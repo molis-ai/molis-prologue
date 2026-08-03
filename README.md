@@ -9,7 +9,7 @@
 
 | 文件 | 说明 |
 |------|------|
-| **[docs/requirements.md](./docs/requirements.md)** | **完整需求文档 v1.0**（背景、能力矩阵、管理与执行指定、端到端对照、验收、里程碑） |
+| **[docs/requirements.md](./docs/requirements.md)** | **完整需求文档 v1.1**（含二次端到端复扫防遗漏） |
 | `docs/01-requirements.md` | 重定向桩（已合并） |
 | `docs/02-e2e-capability-comparison.md` | 重定向桩（已合并至 requirements §6） |
 
@@ -17,7 +17,7 @@
 
 ## 状态
 
-- 阶段：需求完整稿已合并，待评审冻结  
+- 阶段：需求 v1.1（合并 + 二次复扫），待评审冻结  
 - 实现：未开始  
 - 能力源：Adeptify `client-core` / 兼容执行面（抽取策略见需求文档）  
 - 对标：Codex、Claude Code、Grok Build、OpenCode、OpenClaw、Cursor 等（仅引擎层）  

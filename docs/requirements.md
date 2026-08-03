@@ -3,9 +3,10 @@
 | 字段 | 内容 |
 |------|------|
 | 项目名 | Prologue |
-| 文档版本 | **v1.0**（合并稿） |
+| 文档版本 | **v1.1**（合并稿 + 二次端到端复扫） |
 | 状态 | 完整需求（背景 / 范围 / 能力矩阵 / 管理与执行指定 / 端到端对照 / 验收 / 里程碑） |
 | 日期 | 2026-08-03 |
+| 最近复扫 | 2026-08-03 r2：对照 Adeptify public-api/runtime 实码 + Codex/Claude Code/Cursor/OpenCode/OpenClaw |
 | 路径 | `/Users/yijunwang/code/prologue` |
 | 本文定位 | **Prologue 唯一需求真相源**（已合并原 `01-requirements` 与 `02-e2e-capability-comparison`） |
 | 后续文档 | 技术方案另开 `docs/architecture.md`（未冻结前不写） |
@@ -223,14 +224,18 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 | A-05 | TaskBoard snapshot / 恢复 | P0 | A | |
 | A-06 | Worker claim / lease / cancel | P1 | A | 长任务与多进程 |
 | A-07 | 子任务规划（Plan） | P0 | A | 对齐 Codex/Grok 拆任务 |
-| A-08 | Plan-only 模式（只规划不改世界） | P0 | N | 对齐 OpenCode Plan mode |
+| A-08 | Plan-only 模式（只规划不改世界） | P0 | N | 对齐 OpenCode/Claude/Cursor Plan mode |
+| A-08b | **Exit Plan 批准门** | P0 | N | 对标 Claude `ExitPlanMode`：用户/App 明确批准后才进入可写 Build |
 | A-09 | Build/执行模式 | P0 | A | 默认可写策略受 Permission 约束 |
+| A-09b | Ask 模式（只读问答，默认零写） | P1 | N | 对标 Cursor Ask |
+| A-09c | Debug 模式（诊断优先，写受限） | P1 | N | 对标 Cursor Debug；可映射只读 Tool 集 |
 | A-10 | PendingInput：text / single_choice / confirmation | P0 | A | **二次确认**一等公民；UI 归 App |
 | A-11 | DecisionGate：allow/adjust/deny/later | P0 | A | 与 PendingInput 权限隔离 |
 | A-12 | 副作用 one-shot approval | P0 | A | 绑 owner/session/op/capability/input 指纹 |
 | A-13 | 不确定副作用 → reconciliation_required | P0 | A | **禁止**自动重放 |
 | A-14 | 上下文打包 Context Pack | P0 | A/H | 预算、压缩策略可配置 |
 | A-15 | 项目指令文件加载 | P0 | N | 对齐 AGENTS.md / CLAUDE.md 类（路径可配置） |
+| A-15b | **嵌套目录指令 + glob 作用域 rules** | P0 | N | 对标 Cursor `.cursor/rules` + 嵌套 AGENTS.md：子目录覆盖父级；规则可 always/auto/glob/manual |
 | A-16 | 权限模式（Permission Modes） | P0 | N | 对齐 Claude Code：default / 需确认 / 自动允许集合等 |
 | A-17 | 权限规则（路径/命令/工具白黑名单） | P0 | N/H | glob / argv 策略；Host 强制 |
 | A-18 | 子 Agent / 权限岛 | P0 | H/N | 对齐 Claude Code policy island；独立上下文窗口；只回传摘要给父；可映射 Character |
@@ -328,7 +333,7 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 | `mcpServerIds?` | 本 run 启用的 MCP 连接子集 | 否 |
 | `memory` | `{ inject: bool, scopes?, writePolicy? }` | 否 |
 | `artifactRefs?` / `contextSourceRefs?` | 只读挂载进 ContextPack | 否 |
-| `mode` | `plan` \| `build` | 否（默认 build） |
+| `mode` | `plan` \| `build` \| `ask` \| `debug`（后两者 P1） | 否（默认 build）；`plan` 受 A-08b 批准门约束 |
 | `permissionProfile?` | sandbox + approval 档或命名配置 | 否 |
 | `budget?` | 迭代/token/费用上限 | 否 |
 | `idempotencyKey` | 创建类命令幂等 | 是（start） |
@@ -379,6 +384,8 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 | SK-08 | Skill 自动/手动触发策略 | P1 | N | 对标 auto-invocation vs slash/command |
 | SK-09 | Skill 与 Hooks 打包进 Plugin | P0 | N | 见 PL-01 |
 | SK-10 | SkillIntent prepare + accept 前 hash 复验 | P0 | A | 执行时指定；禁止 silent latest |
+| SK-11 | Skill 执行模式 **INLINE / FORK** | P0 | A | Adeptify 已有：INLINE 注入当前会话；FORK 派生子任务隔离上下文 |
+| SK-12 | `$ARGUMENTS`（或等价）参数注入 | P0 | A | Skill 正文占位替换；与 schema 校验一致 |
 
 ### 5.10 Tool（必须纳入）
 
@@ -399,6 +406,11 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 | T-12 | 内置：web_search（可选 Provider） | P1 | N | 需网络档位；默认关 |
 | T-13 | Tool 结果可转 MCP/父 Agent 摘要 | P1 | N | 大结果不撑爆父上下文 |
 | T-14 | 并行 Tool 调度器 | P0 | N | 与 A-24 配套 |
+| T-16 | **ScriptTool** 有界脚本执行 | P0 | A | Adeptify builtin；沙箱/超时/输出有界；非任意 eval |
+| T-17 | **ToolSearch** 工具发现 | P1 | A | 模型可检索可用 Tool；与 catalog 一致 |
+| T-18 | AskUser / 结构化提问 Tool | P0 | A | 与 PendingInput 统一，不双栈 |
+| T-19 | Artifact 领域 Tool（Goal/Task/Knowledge…） | P0 | A | Agent 经 Tool 管资产；与 AR Admin API 同权校验 |
+| T-20 | 权限链 AlwaysAllow → DangerousCommand → PathSecurity | P0 | A | Adeptify tool/permission；可扩展 |
 
 ### 5.11 MCP（纳入 Tool 生态）
 
@@ -410,6 +422,8 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 | MCP-03 | 调用与错误脱敏 | P0 | A | |
 | MCP-04 | auth 不落 SDK 明文记录 | P0 | A | |
 | MCP-05 | 与 Permission 统一审批 | P0 | H/N | |
+| MCP-06 | MCP **Resources / Prompts**（不仅 Tools） | P1 | H/N | 对标 MCP 全协议与 Cursor；Adeptify 有 resource reference 线索 |
+| MCP-07 | MCP 工具 allowlist 自动执行 + 其余 ask | P1 | N | 对标 Cursor Auto-review / safety classifier 思路（规则化，非必须 ML） |
 
 ### 5.12 Artifact 管理（必须纳入）
 
@@ -452,11 +466,18 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 | O-06 | Eval / fixture 回放（同输入回归） | P1 | N | 对照工程成熟度；非产品评测后台 |
 | O-07 | 写文件前 Secrets 扫描（防泄露 key） | P1 | N | 可拦截或 warning 策略 |
 | O-08 | Card 结果协议（引擎事件/schema，无渲染） | P1 | A | Adeptify Card；UI OUT |
-| A-34 | Background agent / 任务队列（可脱离前台） | P1 | N | 对标长任务/常驻；通知用 A-31 |
+| A-34 | Background agent / 任务队列（可脱离前台） | P1 | N | 对标 Cursor Background/Cloud Agent 的**本地队列**；云 VM 仍 P2 |
+| A-37 | **Completion evidence**（完成证据清单） | P1 | A | Adeptify completion-evidence：变更/测试回执可审计，防「口头完成」 |
 | M-10b | Provider failover 链可配置 | P1 | N | 显式链，不静默乱跳 |
 | T-15 | 多模态产出 Tool（图/文件生成，可选） | P1 | N | 输入多模态已有；产出可选 |
 | H-11 | LSP/符号索引上下文 port（可选） | P1 | N | 不绑 IDE 产品 |
 | H-12 | 浏览器/computer-use port | P2 | N | V1 不做实现 |
+| S-09 | Session **tags / favorite / metadata** | P1 | A | Adeptify Session 元数据；列表过滤 |
+| S-10 | Session **privacy** 模式 | P1 | A | 隐藏 reasoning/调试细节；API 开关 |
+| U-01 | **Usage 明细/趋势查询 API** | P1 | A | Adeptify ai-usage；非商业计费后台 |
+| WS-01 | **Workspace 作用域**（可选模块） | P1 | A | 成员/Memory 作用域；**无** Workspace 产品 UI |
+| FEED-01 | Feed/定时拉取 port | P2 | A | 有 FeedApi；V1 Agent 核心可不绑 |
+| CARD-01 | Card 事件与 **card.action** 声明 | P1 | A | 见 O-08；Host 回调由 App 实现 |
 
 ---
 
@@ -641,6 +662,76 @@ Adeptify 列基于 `client-core` public-api / runtime（约 2026-08），非营�
 | 28–29 | Git 写、云沙箱 | P2 | H-09, A-33 |
 | 30 | IM/TUI/IDE 壳 | **不做** | N1 |
 
+### 6.10 二次复扫（2026-08-03 r2）— 防遗漏增补
+
+> 方法：对照 `client-core` 实码目录（public-api types/runtime、tool/builtin、skill INLINE/FORK、memory facade、task-command cards/budget、artifact tools）与 Codex / Claude Code / Cursor / OpenCode / OpenClaw 2026 能力面。  
+> 结论：v1.0 主干无结构性空洞；下列为 **写得不够硬** 或 **市面新增常见面** 的补丁，已写入 §5（本表为审计底稿）。
+
+#### A. Adeptify 已有、需求原先偏弱 → 已补
+
+| Adeptify 实码 | 说明 | 需求 ID |
+|---------------|------|---------|
+| Skill INLINE / FORK | 注入 vs 派生子任务 | SK-11 |
+| `$ARGUMENTS` 注入 | Skill 参数 | SK-12 |
+| ScriptTool | 有界脚本 | T-16 |
+| ToolSearchTool | 工具发现 | T-17 |
+| AskUserQuestionTool | 用户提问 | T-18 |
+| goal/task/knowledge… artifact tools | Agent 管资产 | T-19 |
+| tool/permission 链 | 危险命令/路径 | T-20 |
+| completion-evidence-owner | 完成证据 | A-37 |
+| Session tags/privacy | 元数据/隐私 | S-09, S-10 |
+| ai-usage | 用量查询 | U-01 |
+| Workspace + workspace memory | 作用域 | WS-01 |
+| Card/action 事件 | 引擎 Card | CARD-01 / O-08 |
+| MCP resource reference | 资源引用 | MCP-06 |
+
+#### B. 市面常见、需求原先不足 → 已补
+
+| 市面能力 | 代表 | 需求 ID |
+|----------|------|---------|
+| Exit Plan 用户批准再改代码 | Claude Code | A-08b |
+| Ask / Debug 模式 | Cursor | A-09b/c |
+| 嵌套 AGENTS.md + glob rules | Cursor / CC | A-15b |
+| MCP Resources/Prompts | MCP / Cursor | MCP-06 |
+| MCP allowlist 自动 + 其余审批 | Cursor | MCP-07 |
+| Background 本地队列 | Cursor BG Agent（本地化） | A-34 |
+| 云 VM Agent | Cursor Cloud / Codex cloud | 仍 A-33 **P2** |
+| PR 自动审查 Bot | Cursor BugBot | **OUT/P2**（产品集成，非核心 Runtime） |
+| Tab 补全 / 行内编辑 | Cursor Tab | **OUT**（IDE 产品） |
+| Agent Teams 产品编排 UI | Claude Teams | 引擎用 Board/A-32；**UI OUT** |
+
+#### C. 复扫后仍明确不做（防范围膨胀）
+
+| 项 | 原因 |
+|----|------|
+| Nexus/Cognia/Notebook/Settings 页面 | 产品交互面 |
+| IDE 内核、LSP UI、Tab 补全 | 属编辑器产品 |
+| IM 通道/配对/多端聊天壳 | OpenClaw 产品层 |
+| 商业计费/套餐后台 | 仅 usage 数据 API |
+| PR Bot 即服务 | 可用 MCP+Git 组合，不内置 SaaS |
+| 强制向量数据库 | Memory V1 结构化+关键词即可 |
+
+#### D. 复扫结论（给评审）
+
+| 问题 | 答案 |
+|------|------|
+| Adeptify 引擎是否仍覆盖「半个以上成熟 Agent Runtime」？ | **是**；Board/Character/Artifact/HITL/恢复仍是差异化强项 |
+| 相对 Claude Code / Cursor 最大缺口是否仍成立？ | **是**：统一沙箱×审批、Hooks、Checkpoint、项目 rules 体系、Exit Plan 门、Plugin；**二次复扫无推翻** |
+| 是否发现 v1.0 完全漏掉的整类能力？ | **否**；多为 Adeptify 已有细节（Skill FORK、ScriptTool、Artifact Tool）与模式细分（Ask/Debug、嵌套 rules）未写死 |
+| Admin CRUD + 执行指定是否仍够？ | **够**；§5.6 / 5.6.1 保持；Skill FORK/Artifact Tool 强化「执行时能力包」 |
+
+#### E. 二次复扫场景补丁
+
+| 场景 | 覆盖 |
+|------|------|
+| Skill FORK 长任务不污染父上下文 | SK-11 |
+| Plan 完成需显式批准再写盘 | A-08b |
+| 子目录 rules 覆盖 monorepo 包约定 | A-15b |
+| Agent 直接创建 Knowledge Artifact | T-19 + AR-* |
+| 只问不改的代码讲解 | A-09b |
+| 有界跑 node/python 脚本 | T-16 |
+| 查本月 token/cost | U-01 |
+
 ---
 
 ## 7. 架构原则（需求级）
@@ -800,6 +891,9 @@ Host (tauri | headless)
 | AC-13 Admin CRUD | Character/Skill/Tool/MCP/Memory/Artifact 均能脚本完成增删改查并 list |
 | AC-14 执行指定 | StartInput 指定 character+toolAllowlist+skill 后，未在名单内的 Tool 调用为 0 |
 | AC-15 端到端对照 | 本文 §6.5 中 P0 GAP 已关闭或显式改期 |
+| AC-16 二次复扫 P0 | §6.10 表 A/B 中标 P0 的项均有 API 或显式改期记录 |
+| AC-17 Skill FORK | FORK Skill 不把子任务全文灌回父 messages；仅摘要/结果 ref |
+| AC-18 Exit Plan | Plan 模式未批准前，写文件/命令 Tool 调用次数为 0 |
 
 ---
 
@@ -858,6 +952,7 @@ Host (tauri | headless)
 | 业界补强 | Sandbox×Approval、Hooks、Checkpoint、Compaction、Plugins、Subagent 等入 P0 | v0.2 对标 |
 | 端到端对照 | Adeptify×市面产品防遗漏；Admin CRUD + StartInput 钉死 | v0.3 |
 | 文档合并 | 唯一完整需求文档 `requirements.md` | v1.0 合并 |
+| 二次端到端复扫 | 对照实码 + 市面；补 Skill FORK/ScriptTool/Exit Plan/嵌套 rules 等 | v1.1 |
 | 本文阶段 | **仅需求文档** | 用户 |
 
 ---
@@ -891,11 +986,12 @@ Host (tauri | headless)
 | v0.2 | 2026-08-03 | 对标 Codex/Claude Code/Grok Build/OpenCode/OpenClaw **深度补强**：Sandbox×Approval、Hooks、Checkpoint/Rewind、Compaction、Plugins、Subagent 升 P0、并行 Tool、ignore、完成通知等；扩充第 6 章映射与 6.3 共性清单；里程碑调至 M8；验收 AC-8..12 |
 | v0.3 | 2026-08-03 | 端到端对照防遗漏：Admin CRUD、AgentStartInput；Skill/Tool/Memory/MCP 管理动词；applyPatch 等 |
 | **v1.0** | 2026-08-03 | **合并完整稿**：原 `01-requirements` + `02-e2e-capability-comparison` 并入本文；§6 为端到端对照与防遗漏；废止双文档并行 |
+| **v1.1** | 2026-08-03 | **二次端到端复扫**：对照 Adeptify 实码（Skill INLINE/FORK、ScriptTool、Artifact tools、completion evidence、Session privacy/usage 等）与 Claude Code/Cursor 等；新增 §6.10；补 A-08b/A-09b/c/A-15b/SK-11/12/T-16..20/MCP-06/07/S-09/10/U-01/WS-01 等；验收 AC-16..18 |
 
 ---
 
 ## 16. 下一步
 
-1. 审阅本文 **`docs/requirements.md` v1.0**（唯一需求文档）。  
+1. 审阅本文 **`docs/requirements.md` v1.1**（含二次复扫）。  
 2. 确认 **冻结** 后，另开 `docs/architecture.md`（Adeptify 路径映射 + 包边界）。  
 3. **未授权前不写实现代码、不从 adeptify 自动搬代码。**
