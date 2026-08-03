@@ -3,10 +3,10 @@
 | 字段 | 内容 |
 |------|------|
 | 项目名 | Prologue |
-| 文档版本 | **v1.1**（合并稿 + 二次端到端复扫） |
+| 文档版本 | **v1.2**（独立实现策略 + Pi/qm 对标） |
 | 状态 | 完整需求（背景 / 范围 / 能力矩阵 / 管理与执行指定 / 端到端对照 / 验收 / 里程碑） |
 | 日期 | 2026-08-03 |
-| 最近复扫 | 2026-08-03 r2：对照 Adeptify public-api/runtime 实码 + Codex/Claude Code/Cursor/OpenCode/OpenClaw |
+| 最近修订 | 2026-08-03：删除 N7；**不依赖 Adeptify SDK**（开发期复制源码进 Prologue）；对标补充 Pi、qm |
 | 路径 | `/Users/yijunwang/code/prologue` |
 | 本文定位 | **Prologue 唯一需求真相源**（已合并原 `01-requirements` 与 `02-e2e-capability-comparison`） |
 | 后续文档 | 技术方案另开 `docs/architecture.md`（未冻结前不写） |
@@ -16,7 +16,7 @@
 | 章节 | 内容 |
 |------|------|
 | §1–3 | 背景、目标/非目标、用户与场景 |
-| §4 | 与 Adeptify 关系、包结构、业界对标对象 |
+| §4 | 与 Adeptify **源码参考/复制**关系、包结构、业界对标对象 |
 | §5 | **功能需求能力矩阵**（含 Admin CRUD、执行指定） |
 | §6 | **端到端对照**：Adeptify 现状 × 市面产品 × 防遗漏 |
 | §7–9 | 架构原则、API 面、安全 |
@@ -29,26 +29,22 @@
 
 ### 1.1 背景
 
-Adeptify 在 monorepo（`adeptify-next/client-core`）中已沉淀大量 **客户端优先** 的 AI 能力：
-
-- 已对外毕业方向的 **非 Agent SDK**（`@adeptify/client-core` 1.x）：模型、凭证、Session、Product Function、ResultResource、可选 Tool/MCP、Host v2 等
-- **Adeptify 兼容执行面**：TaskBoard、ReAct、TaskCommand、PendingInput、DecisionGate、Character 绑定等（经 `AiApi` 供 Nexus 等产品使用，**不在默认 SDK 公开菜单里**）
-- 领域与能力模块：Character、Memory、Skill、Tool、Artifact、MCP 等
+行业与参考实现已沉淀大量 **客户端优先 / Agent Runtime** 能力。Adeptify monorepo 中的 `client-core`（模型与凭证、Session、TaskBoard/ReAct、Character/Memory/Skill/Tool/Artifact、Host 安全边界等）是重要的 **功能与实现参考**，但 **不是** Prologue 的运行时依赖。
 
 当前问题：
 
-1. **能力分散在「默认 SDK」与「产品兼容面」**，外部/第二产品很难一次拿到完整引擎。
-2. **Nexus 等产品交互面** 与引擎缠在一起，外界容易误以为「要 Agent 就必须用 Nexus UI」。
-3. 业界 Codex / Claude Code / Grok Build / OpenCode / OpenClaw 等已形成用户对 **Agent Runtime** 的能力预期；Prologue 需在 **无 UI** 前提下对齐这些能力的 **引擎层**，而不是复制产品壳。
+1. 需要一个 **独立仓库、可独立演进** 的无 UI 引擎 SDK，不被 Adeptify 产品发布节奏与 monorepo 绑定。
+2. 业界 Codex / Claude Code / Grok Build / OpenCode / OpenClaw / **Pi** / **qm** 等已形成 Agent Runtime 能力预期；Prologue 对齐 **引擎层**，不复制产品壳。
+3. 能力面要覆盖：安全模型调用、Agent 编排、五域管理（Character/Memory/Skill/Tool/Artifact）、人在回路、沙箱与审批等。
 
 ### 1.2 要解决什么
 
-> 在 **不提供产品交互面** 的前提下，把 Adeptify 现有（及对标补齐后的）能力，以 **可安装、可版本化、可装配的 SDK（Prologue）** 对外提供；消费方只负责 UI / 产品流程 / 领域策略。
+> 在 **不提供产品交互面**、**不依赖 Adeptify 已发布 SDK / monorepo 运行时** 的前提下，交付 **可安装、可版本化、可装配的 Prologue SDK**；开发期可将 Adeptify **源码复制进本仓库** 再改造归属，最终代码与包名均属 Prologue。
 
 ### 1.3 一句话定位
 
-**Prologue = 无 UI 的 AI Client + Agent Runtime SDK。**  
-Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一出口。
+**Prologue = 独立的、无 UI 的 AI Client + Agent Runtime SDK。**  
+与 Adeptify 的关系：可选的 **源码参考与一次性复制**，不是 npm/git 依赖。
 
 ---
 
@@ -60,22 +56,24 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 |----|------|----------|
 | G1 | 对外提供完整引擎能力面（见第 5 章能力矩阵） | 能力矩阵 P0 项均有稳定 public API 与文档 |
 | G2 | **零产品 UI**：不捆绑 Nexus/Cognia/Notebook 等交互 | 包内无业务壳、无产品路由、无产品文案体系依赖 |
-| G3 | 支持 **独立第三方 App** 与 **Adeptify 多产品** 共用 | 至少 1 个非 Adeptify starter + Adeptify 可迁移消费 |
+| G3 | 支持 **独立第三方 App** 嵌入 | 至少 1 个不依赖 Adeptify 的 starter / 消费者 example |
 | G4 | 安全默认：密钥、副作用、恢复语义可承诺 | 密钥不进 JS 明文；不确定副作用不自动重放 |
-| G5 | 对标主流 Agent Runtime 的 **引擎能力**（非 UI） | 见第 6 章对照表；缺口有里程碑收口 |
-| G6 | 与现有 Adeptify monorepo 可演进抽取 | 关系与迁移策略见第 4 章 |
+| G5 | 对标主流 Agent Runtime 的 **引擎能力**（非 UI） | 见第 6 章；含 Pi、qm 等 |
+| G6 | **仓库与运行时完全独立于 Adeptify** | 无 `@adeptify/*` 运行时依赖；无 monorepo 子路径依赖 |
+| G7 | 开发期可 **复制** Adeptify 相关源码进 Prologue 后改造 | 复制后版权/包名/模块边界归 Prologue；不双向 git submodule 绑死 |
 
 ### 2.2 非目标（明确不做）
 
 | ID | 非目标 | 说明 |
 |----|--------|------|
 | N1 | Nexus / Quiet Shell / Working Tabs 等产品 UI | 交互面归消费方 |
-| N2 | Cognia / 资料库 / Notebook 等业务产品 | 可消费 Artifact/Memory API，不内置产品模块 |
+| N2 | Cognia / 资料库 / Notebook 等业务产品 | 可提供 Artifact/Memory API，不内置产品模块 |
 | N3 | 云端运营后台 web-ops、完整 IM 产品 | 若有 relay/sync，仅协议级可选，V1 不强制 |
 | N4 | 移动端 Runtime | 当前 PC / 桌面 Host 优先 |
 | N5 | 保证 Provider 级 exactly-once | 与业界一致：提供幂等键与对账，不承诺模型侧绝对一次 |
 | N6 | 开箱即用「某一个」产品人格/工作流 | Prompt、产品流程归 App；Runtime 只提供机制 |
-| N7 | 本阶段完整实现代码 | **本文档阶段只定义需求**；实现另开里程碑 |
+| N8 | **运行时依赖 Adeptify SDK 或 monorepo** | 禁止 `npm i @adeptify/client-core`、禁止从 adeptify 仓库 path 引用作为生产依赖 |
+| N9 | 与 Adeptify 产品版本强制同步发布 | Prologue 独立版本与发布节奏 |
 
 ---
 
@@ -85,8 +83,8 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 
 | 角色 | 诉求 |
 |------|------|
-| 第三方桌面 AI App 开发者 | 装包 → 配 Host → 调 Agent/模型/工具，自己画 UI |
-| Adeptify 内部多产品 | 共用同一引擎，避免各产品复制 TaskBoard/凭证/审批 |
+| 第三方桌面 AI App 开发者 | 装 Prologue 包 → 配 Host → 调 Agent/模型/工具，自己画 UI |
+| 多产品/内部业务线 | 共用同一引擎，避免各产品复制 TaskBoard/凭证/审批（**可不依赖 Adeptify**） |
 | 平台/集成方 | 嵌入 Agent 能力到自有 IDE、CLI、IM 网关（仅引擎，自备通道 UI） |
 
 ### 3.2 核心场景（无 UI，仅 API）
@@ -106,17 +104,24 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 
 ---
 
-## 4. 与 Adeptify 及业界的关系
+## 4. 独立实现策略与业界关系
 
-### 4.1 与 Adeptify monorepo（已确认：推荐方案 A）
+### 4.1 与 Adeptify：参考复制，不依赖（已确认）
 
 | 项 | 约定 |
 |----|------|
-| 仓库 | Prologue 为 **`/code/prologue` 独立项目** |
-| 实现源 | 以 Adeptify `client-core`（含兼容执行面）为 **能力源与抽取对象** |
-| 短期 | 可 git 依赖 / monorepo 子路径引用，但 **对外只暴露 Prologue 包名与 API** |
-| 中期 | 稳定后抽取或同步发布，避免第三方 deep import Adeptify 内部路径 |
-| 品牌 | Prologue 为对外引擎品牌；`@adeptify/client-core` 可迁移为底层实现或并入 Prologue 版本线（实现期再定） |
+| 仓库 | Prologue 为 **独立 Git 仓库**（如 `adeptify/prologue` / 本地 `/code/prologue`） |
+| 运行时依赖 | **禁止** 依赖 `@adeptify/client-core` 或任何 Adeptify monorepo 包作为 npm/runtime 依赖 |
+| 开发方式 | 需要时把 Adeptify **相关源码复制进 Prologue 树内**，改包名、边界与归属后成为 Prologue 代码 |
+| 复制原则 | 一次性/分批 **vendor-in**；可记录来源路径与日期；**不**以 git submodule / monorepo path 作为生产装配方式 |
+| 后续演进 | Prologue 与 Adeptify **可分叉**；不保证 API 与 Adeptify 内部 AiApi 永久一致 |
+| 品牌 | 对外仅 **Prologue** 包名与文档；不要求安装 Adeptify 才能用 |
+
+**验收（工程）：**
+
+- `package.json` / lockfile 中 **无** `@adeptify/*` 依赖  
+- CI 与 example 在 **无 adeptify 仓库 checkout** 的环境下可构建与测试  
+- 源码树内允许保留 `NOTICE`/`VENDOR.md` 说明复制来源（可选）
 
 ### 4.2 能力分层（对外包结构，推荐）
 
@@ -137,19 +142,36 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 └── ./host/tauri         桌面 Host 适配（可扩 CLI Host 后续）
 ```
 
-**原则**：默认 root **可**只装「安全调模型」；Agent 与领域模块 **opt-in 装配**，但 **全部属于 Prologue 正式对外能力**（不是「永远内部不公开」）。
+**原则**：默认 root **可**只装「安全调模型」；Agent 与领域模块 **opt-in 装配**，但 **全部属于 Prologue 正式对外能力**。
 
 ### 4.3 业界对标对象（引擎层，非产品壳）
 
-| 参考系 | 引擎层借鉴点 | Prologue 对应 |
-|--------|--------------|---------------|
-| **Codex** | 工作区授权、读改文件、命令执行、审批、多轮 continuation、重启不重放 | authorized-root + Tool + Agent 恢复 |
-| **Claude Code** | 权限模式、Skill、子 Agent 权限岛、项目级指令（AGENTS.md 类）、Tool 策略 | Permission Policy + Skill + Character/Agent 边界 |
-| **Grok Build** | 多 Agent/工作流编排、任务拆分、工具调用、长任务 | TaskBoard + TaskCommand + Tool |
-| **OpenCode** | 多 Session 并行、Plan/Build 模式、多模型、LSP/项目上下文、可配置 Agent | Session 多实例 + Plan 模式 + Model + Context Pack |
-| **OpenClaw** | 本机常驻 Agent、通道无关核心、插件/Tool 扩展、与消息通道解耦 | Runtime 与 Channel UI 分离；插件化 Tool/Skill/MCP |
+| 参考系 | 链接/说明 | 引擎层借鉴点 | Prologue 对应 |
+|--------|-----------|--------------|---------------|
+| **Codex** | OpenAI | 工作区授权、审批、沙箱、continuation | authorized-root + Tool + 恢复 |
+| **Claude Code** | Anthropic | 权限、Skill、Hooks、Subagent、Plan 门、Checkpoint | P/HK/SK/A-08b/CP |
+| **Grok Build** | xAI | 多 Agent/工作流、长任务 | TaskBoard + TaskCommand |
+| **OpenCode** | 开源 coding agent | Plan/Build、多 Session、多模型 | A-08/09, S-07 |
+| **OpenClaw** | 本机个人助理 | 通道解耦、插件、Memory | N1 + PL + MEM |
+| **Cursor** | IDE Agent | Ask/Debug、嵌套 rules、BG Agent | A-09b/c, A-15b, A-34 |
+| **Pi** | [earendil-works/pi](https://github.com/earendil-works/pi) | 统一多 Provider LLM API、`agent-core` 循环与状态、coding-agent 工具面、包拆分清晰；权限默认靠进程/容器而非内置细粒度（对照我们的沙箱必须更强） | M-01 统一 Provider；A-01 agent loop；包边界参考；**不**学其「默认无内置权限」 |
+| **qm** | [yc-software/qm](https://github.com/yc-software/qm) | **多玩家/多 scope** harness：个人与共享 scope、per-scope sandbox/memory/skills/cron、可插拔 harness（Pi/OpenCode/Codex/Claude Code）、org 安全姿态（Strict/Auto/Dangerous）、headless core + 可选 Slack/Web 插件 | WS-01 scope；P 姿态；A-34 后台/cron 思路；**IM/Web UI 不做**（仅引擎语义） |
 
-对标含义：**能力与安全语义对齐**，不复制各家 UI、品牌工作流或专有云。
+对标含义：**能力与安全语义对齐**，不复制各家 UI、品牌工作流或专有云。  
+**Pi / qm 专项：**
+
+| 从 Pi 学 | 不照搬 |
+|----------|--------|
+| `pi-ai` 式统一 LLM 面 | TUI / coding CLI 产品壳 |
+| `agent-core` 状态机与 tool 循环清晰分包 | 「无内置权限、靠用户进程权限」的默认安全模型 |
+| 可扩展 coding agent 工具面 | 默认危险全开 |
+
+| 从 qm 学 | 不照搬 |
+|----------|--------|
+| scope 隔离（人/房间/项目）与 per-scope sandbox | Slack/Web 产品与部署平台 |
+| harness 可插拔、core headless | 绑定单一云厂商 microVM 产品 |
+| org 级 Strict/Auto/Dangerous 姿态 | Auto 里的黑盒 ML classifier（可用规则化替代） |
+| 共享 skills + grant | 完整多租户 SaaS 后台 |
 
 ---
 
@@ -160,7 +182,7 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 - **P0**：V1 必须  
 - **P1**：V1.x 应有  
 - **P2**：后续  
-- **来源**：A = Adeptify 已有可抽取；N = 需新建/对标补齐；H = 半有（有实现但未公开/未收口）
+- **来源**：A = Adeptify **参考实现可复制进本仓**（非依赖）；N = 需新建/对标补齐；H = 参考实现半有或需改造后纳入；P = 参考 Pi；Q = 参考 qm
 
 ### 5.1 Runtime 与 Host（底座）
 
@@ -503,8 +525,10 @@ Adeptify 桌面产品只是 Prologue 的一个消费者，不再是引擎唯一�
 | OC | OpenCode | Plan/Build、多 Session、多模型、开源可嵌 |
 | OCL | OpenClaw | 本机助理、通道解耦、插件/Memory |
 | CUR | Cursor Agent | IDE 内 Agent、多文件、规则、MCP |
+| PI | [earendil-works/pi](https://github.com/earendil-works/pi) | 统一 LLM API + agent-core + coding-agent；包拆分清晰 |
+| QM | [yc-software/qm](https://github.com/yc-software/qm) | 多玩家 scope harness、per-scope sandbox、可插拔 harness、org 安全姿态 |
 
-Adeptify 列基于 `client-core` public-api / runtime（约 2026-08），非营销口径。
+「参考实现」列指 Adeptify `client-core` 等可复制源码（约 2026-08），**不是** Prologue 依赖。
 
 ### 6.1 端到端 12 段链路
 
@@ -543,35 +567,23 @@ Adeptify 列基于 `client-core` public-api / runtime（约 2026-08），非营�
 
 ### 6.3 市面 × Adeptify × Prologue 总表
 
-| 能力域 | CDX | CC | GB | OC | OCL | CUR | Adeptify | Prologue |
-|--------|-----|----|----|----|-----|-----|----------|----------|
-| 无 UI SDK | ◐ | ● | ○ | ◐ | ○ | ○ | ◐ | **目标 ●** |
-| 多 Provider | ◐ | ◐ | ◐ | ● | ◐ | ● | ● | IN |
-| 工作区读写 | ● | ● | ● | ● | ● | ● | ● | IN |
-| OS/沙箱 | ● | ● | ○ | ○ | ◐ | ◐ | ◐ | IN P/H |
-| 审批策略 | ● | ● | ◐ | ◐ | ◐ | ● | ● | IN |
-| Agent 循环 | ● | ● | ● | ● | ● | ● | ● | IN |
-| Plan/Build | ◐ | ● | ◐ | ● | ○ | ◐ | ○ | IN A-08/09 |
-| 项目指令 md | ● | ● | ◐ | ● | ● | ● | ○ | IN A-15 |
-| Skills | ● | ● | ◐ | ◐ | ● | ◐ | ● | IN |
-| Hooks | ● | ● | ○ | ◐ | ◐ | ○ | ○ | IN HK |
-| Subagent | ◐ | ● | ● | ● | ◐ | ◐ | ● Board | IN A-18 |
-| Task 图编排 | ○ | ◐ | ● | ◐ | ○ | ○ | ● | IN |
-| Compaction | ● | ● | ● | ● | ◐ | ● | ◐ | IN A-25 |
-| Checkpoint | ◐ | ● | ○ | ○ | ○ | ◐ | ○ | IN CP |
-| MCP | ● | ● | ◐ | ● | ● | ● | ● | IN |
-| Plugins | ● | ● | ○ | ◐ | ● | ◐ | ○ | PL 本地 P0 |
-| Memory | ○ | ○ | ◐ | ○ | ● | ○ | ● | IN **强项** |
-| Character | ○ | ◐ | ◐ | ● | ● | ○ | ● | IN **强项** |
-| Artifact | ○ | ○ | ○ | ○ | ◐ | ○ | ● | IN **强项** |
-| HITL/确认 | ● | ● | ● | ● | ● | ● | ● | IN |
-| DecisionGate | ○ | ○ | ○ | ○ | ○ | ○ | ● | IN **强项** |
-| 崩溃不重放 | ● | ● | ◐ | ◐ | ◐ | ◐ | ● | IN **强项** |
-| 云沙箱 | ● | ○ | ○ | ○ | ○ | ○ | ○ | P2 |
-| IDE/LSP | ● | ● | ○ | ● | ○ | ● | — | P1 port / OUT IDE |
-| Git PR | ● | ● | ○ | ◐ | ○ | ● | ○ | 只读 P1；写 P2 |
-| Computer use | ◐ | ◐ | ○ | ○ | ◐ | ◐ | ○ | P2 |
-| IM/TUI 壳 | — | — | — | TUI | ● | IDE | 产品 | **OUT** |
+| 能力域 | CDX | CC | OC | OCL | CUR | PI | QM | 参考实现 | Prologue |
+|--------|-----|----|----|-----|-----|----|----|----------|----------|
+| 无 UI / headless core | ◐ | ● | ◐ | ○ | ○ | ● core | ● | ◐ | **目标 ●** |
+| 统一多 Provider LLM | ◐ | ◐ | ● | ◐ | ● | ● | ● 可换 | ● | IN |
+| 工作区读写 | ● | ● | ● | ● | ● | ● | ● | ● | IN |
+| 细粒度沙箱×审批 | ● | ● | ○ | ◐ | ◐ | ○ 默弱 | ● 姿态 | ◐ | IN **必强于 Pi 默认** |
+| per-scope 隔离 | ○ | ○ | ○ | ◐ | ○ | ○ | ● | ◐ WS | IN WS-01 |
+| 可插拔 harness | ○ | ○ | ○ | ○ | ○ | 自身 | ● | ○ | P1 可选；V1 自有 loop |
+| Agent 循环 | ● | ● | ● | ● | ● | ● | ● | ● | IN |
+| Skills / 共享 skills | ● | ● | ◐ | ● | ◐ | ◐ | ● grant | ● | IN |
+| Hooks | ● | ● | ◐ | ◐ | ○ | ◐ | ◐ | ○ | IN HK |
+| Task 图 / 多角色 | ○ | ◐ | ◐ | ○ | ○ | ○ | ◐ | ● | IN **差异化** |
+| Memory | ○ | ○ | ○ | ● | ○ | ○ | ● scope | ● | IN |
+| Character / Artifact | ○ | ○ | ○ | ◐ | ○ | ○ | ○ | ● | IN **差异化** |
+| 后台 cron/watch | ○ | ○ | ○ | ● | ● BG | ○ | ● | ○ | A-34 P1 |
+| IM/Web UI | — | — | TUI | ● | IDE | TUI/CLI | ● | 产品 | **OUT** |
+| 云/microVM | ● | ○ | ○ | ○ | ● | 可选容器 | ● 可选 | ○ | P2 |
 
 ### 6.4 管理 + 执行指定闭环
 
@@ -649,6 +661,8 @@ Adeptify 列基于 `client-core` public-api / runtime（约 2026-08），非营�
 | **OpenCode** | A-08/09, S-07, A-32, M-01/09, A-28, A-30, H-11(P1) |
 | **OpenClaw** | N1+A-31, PL/MCP/SK, MEM-*, P-04 保守默认 |
 | **Cursor** | T-04b applyPatch, 规则/MCP；IDE UI OUT |
+| **Pi** | 统一 LLM API、agent-core 分包、coding tool 面；**加强**内置权限（Pi 默认无） |
+| **qm** | scope 隔离、org 安全姿态、共享 skills grant、后台 cron 语义；**不做** Slack/Web/多租户部署产品 |
 
 ### 6.9 共性 30 项是否纳入
 
@@ -857,20 +871,21 @@ Host (tauri | headless)
 
 | 交付物 | 说明 |
 |--------|------|
-| 本文 `docs/requirements.md` | **唯一需求真相源**（完整合并稿） |
-| 后续 `docs/architecture.md` | 技术方案（需求冻结后另开） |
+| 本文 `docs/requirements.md` | **唯一需求真相源** |
+| 后续 `docs/architecture.md` | 技术方案（含源码复制清单与模块落点） |
+| 可选 `docs/VENDOR.md` | 从 Adeptify 等复制的路径/日期/范围记录 |
 | 后续 API Report / Quickstart | 实现期 |
-| 后续 Migration from Adeptify | 抽取映射表 |
 
 ### 10.2 工程交付（实现期）
 
 | 交付物 | 说明 |
 |--------|------|
-| npm 包（名待定） | 多 entry：root + agent + 领域模块 |
-| `examples/minimal-agent` | 无 UI：脚本完成读改文件+审批钩子 |
-| `examples/tauri-shell-thin` | 极薄壳仅证明 Host，**不是** Nexus |
+| npm 包（名待定） | 多 entry：root + agent + 领域模块；**零 `@adeptify/*` 依赖** |
+| 源码树内实现 | 复制改造后的引擎代码均在 Prologue 仓库内 |
+| `examples/minimal-agent` | 无 UI：脚本完成读改文件+审批钩子；不 checkout adeptify |
+| `examples/tauri-shell-thin` | 极薄壳仅证明 Host |
 | 测试 | 状态机单测 + 契约测 + 可选真模型 smoke |
-| RC 门禁 | 安全扫描、包清洁、source stability |
+| RC 门禁 | 安全扫描、包清洁、dependency 禁 Adeptify 包 |
 
 ### 10.3 验收标准（V1）
 
@@ -881,7 +896,8 @@ Host (tauri | headless)
 | AC-3 二次确认 | 程序可拦截 confirmation，确认前零副作用 |
 | AC-4 恢复 | kill 进程后恢复 Session/Board，不重复已确认命令（对账语义成立） |
 | AC-5 Character+Memory+Skill+Tool+Artifact | 五者均有端到端 example 路径（可同一 example 串联） |
-| AC-6 独立消费者 | 仓库外或 example 仅依赖 Prologue 公开包完成 S3 |
+| AC-6 独立消费者 | 仓库外或 example 仅依赖 Prologue 公开包完成 S3；**无** Adeptify 依赖 |
+| AC-19 零 Adeptify 依赖 | lockfile 与 import 扫描无 `@adeptify/`；CI 无 adeptify checkout 可通过 build/test |
 | AC-7 安全默认 | 未配置全自动时，写文件/命令必经 approval 回调 |
 | AC-8 沙箱×审批 | 同一案例可证明：workspace-write + on-request 下，出界/联网必 ask |
 | AC-9 Hooks | PreToolUse 可阻断一次危险调用，且留下审计 |
@@ -901,9 +917,9 @@ Host (tauri | headless)
 
 | 阶段 | 内容 | 产出 |
 |------|------|------|
-| **M0** | 需求冻结（本文评审） | 本文 v1.0 签字 |
-| **M1** | 架构与包边界 / 从 Adeptify 映射表 | `docs/architecture.md` |
-| **M2** | Runtime 底座 + Model/Session/Resource 公开面 | 可安装包 alpha |
+| **M0** | 需求冻结（本文评审） | 本文 v1.2+ 签字 |
+| **M1** | 架构 + **复制进仓清单**（Adeptify 路径 → Prologue 模块）+ 包边界 | `docs/architecture.md` + 可选 VENDOR.md |
+| **M2** | 复制/改写底座 + Model/Session/Resource；切断任何 Adeptify 依赖 | 可安装包 alpha |
 | **M3** | Agent + TaskBoard + 审批 + authorized-root + 内置读写搜命令 | minimal-agent example |
 | **M4** | **Sandbox×Approval 二维权限** + 规则 + Plan/Build + 项目指令 | 对标 Codex/Claude 安全面 |
 | **M5** | Hooks + Checkpoint/Rewind + Compaction + 并行 Tool + Subagent | 对标 Claude Code 运行时深度 |
@@ -921,21 +937,21 @@ Host (tauri | headless)
 
 | 风险 | 影响 | 缓解 |
 |------|------|------|
-| 执行面与 Character/Artifact 耦合深 | 抽取成本高 | M1 映射表；允许过渡期兼容 adapter |
+| 复制代码后与上游 Adeptify 分叉 | 双份维护 | 接受分叉；不追求自动同步；VENDOR 记录来源 |
 | 公开后 API 难收回 | 版本债 | 子路径 opt-in；严格 semver；experimental 标记 |
 | 对标期望膨胀 | 范围失控 | 以第 5 章 P0 为界；P2 进 backlog |
-| M5 级可靠性未关 | 对外承诺翻车 | V1 文档诚实写「已知限制」；危险路径强对账 |
+| 复制范围过大 | 工期失控 | M1 按 P0 能力列最小复制清单，禁止整仓无脑粘贴 |
 | 包体积与领域类型过多 | 第三方负担 | tree-shake 子路径；Artifact 类型可分套件 |
 
 ### 12.2 开放问题（实现前可再拍板，不阻塞需求方向）
 
 | # | 问题 | 默认假设 |
 |---|------|----------|
-| Q1 | npm 作用域名 `@prologue/*` 还是保留 `@adeptify/*`？ | 需求层称 Prologue；发布名实现期定 |
-| Q2 | Artifact 全类型是否 V1 全开，还是 core 子集 + 扩展包？ | V1 提供注册表机制 + Adeptify 已有主类型迁移清单 |
+| Q1 | npm 作用域名 `@prologue/*`？ | 默认 `@prologue/*`，**不用** `@adeptify/*` 发引擎包 |
+| Q2 | Artifact 全类型是否 V1 全开，还是 core 子集 + 扩展包？ | V1 注册表 + 主类型；其余按需复制 |
 | Q3 | Memory 是否强制向量索引？ | V1 可先结构化+关键词；向量为 P1 |
 | Q4 | Headless Host 是否 V1？ | P1；V1 以 Tauri Host 为主 |
-| Q5 | Adeptify 切换时间表？ | 不阻塞 Prologue；先并行 |
+| Q5 | 复制授权/许可证声明形式？ | 实现前确认；仓库内 NOTICE/VENDOR |
 
 ---
 
@@ -945,15 +961,14 @@ Host (tauri | headless)
 |------|------|------|
 | 产品 UI | **不包含** Nexus 等交互面 | 用户 |
 | 默认方案 | 独立项目 + 可选 Agent 子面 + 完整能力对外 | 用户「按推荐做」 |
-| 对标 | Codex / Claude Code / Grok Build / OpenCode / OpenClaw 引擎能力 | 用户 |
-| Agent / Character / Memory / Skill / Tool / Artifact | **全部纳入**正式能力 | 用户 2026-08-03 |
-| Character | 完整支持，且可关闭走单执行者 | 推荐方案 C-08 |
-| authorized-root | V1 **纳入 P0**（对标 coding agent） | 对标后上调为 P0 |
-| 业界补强 | Sandbox×Approval、Hooks、Checkpoint、Compaction、Plugins、Subagent 等入 P0 | v0.2 对标 |
-| 端到端对照 | Adeptify×市面产品防遗漏；Admin CRUD + StartInput 钉死 | v0.3 |
-| 文档合并 | 唯一完整需求文档 `requirements.md` | v1.0 合并 |
-| 二次端到端复扫 | 对照实码 + 市面；补 Skill FORK/ScriptTool/Exit Plan/嵌套 rules 等 | v1.1 |
-| 本文阶段 | **仅需求文档** | 用户 |
+| 对标 | Codex / Claude Code / Grok Build / OpenCode / OpenClaw / Cursor 引擎能力 | 用户 |
+| 对标补充 | **Pi**、**qm** | 用户 2026-08-03 |
+| Agent / Character / Memory / Skill / Tool / Artifact | **全部纳入**正式能力 | 用户 |
+| Character | 完整支持，且可关闭走单执行者 | C-08 |
+| authorized-root | V1 **纳入 P0** | 对标 coding agent |
+| **不依赖 Adeptify** | 运行时/包依赖禁止；开发期 **复制源码进 Prologue** | 用户 2026-08-03 |
+| 删除 N7 | 不再把「本阶段只写需求」写成非目标 | 用户 2026-08-03 |
+| 端到端对照 / 文档合并 / 二次复扫 | 见 v1.0–v1.1 | 既有 |
 
 ---
 
@@ -986,12 +1001,14 @@ Host (tauri | headless)
 | v0.2 | 2026-08-03 | 对标 Codex/Claude Code/Grok Build/OpenCode/OpenClaw **深度补强**：Sandbox×Approval、Hooks、Checkpoint/Rewind、Compaction、Plugins、Subagent 升 P0、并行 Tool、ignore、完成通知等；扩充第 6 章映射与 6.3 共性清单；里程碑调至 M8；验收 AC-8..12 |
 | v0.3 | 2026-08-03 | 端到端对照防遗漏：Admin CRUD、AgentStartInput；Skill/Tool/Memory/MCP 管理动词；applyPatch 等 |
 | **v1.0** | 2026-08-03 | **合并完整稿**：原 `01-requirements` + `02-e2e-capability-comparison` 并入本文；§6 为端到端对照与防遗漏；废止双文档并行 |
-| **v1.1** | 2026-08-03 | **二次端到端复扫**：对照 Adeptify 实码（Skill INLINE/FORK、ScriptTool、Artifact tools、completion evidence、Session privacy/usage 等）与 Claude Code/Cursor 等；新增 §6.10；补 A-08b/A-09b/c/A-15b/SK-11/12/T-16..20/MCP-06/07/S-09/10/U-01/WS-01 等；验收 AC-16..18 |
+| **v1.1** | 2026-08-03 | **二次端到端复扫**：对照实码与 Claude Code/Cursor 等；§6.10；Skill FORK/Exit Plan/嵌套 rules 等 |
+| **v1.2** | 2026-08-03 | **计划优化**：删除 N7；**整体不依赖 Adeptify**（开发期复制源码进仓，禁用 `@adeptify/*` 运行时依赖）；对标补充 [Pi](https://github.com/earendil-works/pi)、[qm](https://github.com/yc-software/qm)；重写 §4；G6/G7/N8/N9/AC-19；里程碑 M1 改为复制清单 |
 
 ---
 
 ## 16. 下一步
 
-1. 审阅本文 **`docs/requirements.md` v1.1**（含二次复扫）。  
-2. 确认 **冻结** 后，另开 `docs/architecture.md`（Adeptify 路径映射 + 包边界）。  
-3. **未授权前不写实现代码、不从 adeptify 自动搬代码。**
+1. 审阅本文 **`docs/requirements.md` v1.2**。  
+2. 你消息中的 **「4.」未写完**——有第 4 点请补全后再改一版。  
+3. 确认 **冻结** 后，开 `docs/architecture.md`（**复制清单** + 包边界 + 零依赖门禁）。  
+4. 授权实现后：按清单 **复制** Adeptify 代码进 Prologue 并改造，**不得** 以依赖方式引用 Adeptify SDK。
