@@ -1,0 +1,22 @@
+# ITEM-11 Context、Instructions 与 Compaction Behavior
+
+| Behavior ID | 场景 | Oracle |
+|---|---|---|
+| BEH-ITEM-11-001 | valid refs/revision/budget构建pack | entries按冻结tiers/order；fingerprint确定；optional omissions安全有界；正文resource-only |
+| BEH-ITEM-11-002 | invalid rule、越root glob、stale/unauthorized ref、manual未请求 | fail closed且unauthorized content read=0；manual不注入；Policy hard deny不受影响 |
+| BEH-ITEM-11-003 | discovery/summarizer timeout/cancel | 停止后续read/model；pack/compaction commit=0；旧Session可用；已发生model usage保留receipt |
+| BEH-ITEM-11-004 | 同Session/source revisions/budget/mode/key重复；同key异输入 | 同input原pack/receipt且不重读；异input `IDEMPOTENCY_CONFLICT` |
+| BEH-ITEM-11-005 | compaction新snapshot commit前/后crash | 前者读旧；后者读新并只补event；summarizer dispatch不重复；无半Session |
+| BEH-ITEM-11-006 | compaction与new turn/model switch/source update并发 | Session CAS仅一方成功；失败方显式重建；不覆盖新消息，不混source fingerprints |
+| BEH-ITEM-11-007 | source含secret/path/reasoning/large body | pack/snapshot/event/export只classification/hash/size/ref；未授权正文与absolute path泄漏0 |
+| BEH-ITEM-11-008 | nested rules/ignore/negation/symlink | root→leaf same-id override；same-level duplicate error；ignore按source/depth/last-match；symlink不可越root |
+| BEH-ITEM-11-009 | P1 branch summary/cwd-root-model switch | summary只覆盖cut point前authorized facts并有provenance；无root grant则switch拒绝；旧Attempt不变 |
+| BEH-ITEM-11-010 | P1 export/import valid或tampered/incompatible | valid exact refs按manifest映射且integrity可验；invalid atomic fail，Session/resource writes=0 |
+
+## Required-over-budget rule
+
+当required tier任一entry或总required token超过可用budget，pack/compaction必须返回`CONTEXT_REQUIRED_ENTRY_TOO_LARGE`。禁止通过裁掉system safety、pending request、Effect/Task ref或current user turn来产生“成功”pack；Consumer只能增加budget、缩小显式input或终结pending facts后重试。
+
+## Crash and rollback
+
+Pack纯计算失败直接丢弃。Compaction的new transcript/resource refs/receipt/outbox同transaction；provider summary call是不可回滚external usage，但invalid summary不得提交。Hook失败策略由ITEM-15 event contract决定；无Hook attachment时不调用，不构造假success Hook。若实现需要不同packing/ignore winner、fallback summarizer改变语义、跨root读取或partial import，停止`contract_review`。

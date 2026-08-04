@@ -1,0 +1,1014 @@
+{
+  "schemaVersion": "1.0.0",
+  "workOrderId": "WO-ITEM-26-012",
+  "revision": 4,
+  "issuedAt": "2026-08-05T00:01:00+08:00",
+  "issuedBy": "gpt-5.6-sol/xhigh",
+  "itemId": "ITEM-26",
+  "actionId": "ACT-ITEM-26-012",
+  "deliveryPriority": "P2",
+  "releaseTarget": "P2",
+  "artifactState": "draft",
+  "blockers": [
+    {
+      "id": "B-SSOT-ITEM-26",
+      "kind": "dependency",
+      "summary": "ITEM-26 remains in SSOT deferred state and is not ready for execution",
+      "source": "docs/development/ssot.md#ITEM-26"
+    },
+    {
+      "id": "B-LUNA-MAX-UNAVAILABLE",
+      "kind": "capability",
+      "summary": "gpt-5.6-luna with max reasoning is unavailable in the current execution environment",
+      "source": "AGENTS.md#模型与-Agent-分工"
+    },
+    {
+      "id": "B-DISPATCH-DECISION",
+      "kind": "capability",
+      "summary": "dispatchDecision=blocked until a new preflight revision proves Luna Max availability and all gates",
+      "source": "docs/development/work-order-schema.md#状态规则"
+    },
+    {
+      "id": "B-PREDECESSOR-EVIDENCE",
+      "kind": "dependency",
+      "summary": "One or more exact predecessor Work Order Evidence Manifests are still pending acceptance",
+      "source": "docs/development/work-order-schema.md#Execution-evidence"
+    }
+  ],
+  "ssotItemStateAtIssue": "deferred",
+  "sourceSnapshot": {
+    "requirements": {
+      "path": "docs/requirements.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:44e977a0fb9bfc5006815a67be6f6b1b72317e1353a96d735ef184b50df3606a"
+    },
+    "architecture": {
+      "path": "docs/architecture.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:ea02a2d418ba5e049e4ea89f2457f53c24b118344c7f01bae2698cf0fd0f6ea2"
+    },
+    "ssot": {
+      "path": "docs/development/ssot.md",
+      "anchor": "ITEM-26",
+      "digestScope": "registry_row",
+      "digest": "sha256:40a1f72fdf55fc26cae2a9c7fcb527c881859e4552cd8c670e428226a89d6afe"
+    },
+    "plan": {
+      "path": "docs/items/ITEM-26-p2-ports/plan.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:aa49e94e0abfac262f38eb399dc3fac71019f647cf675a11eb64b2f374a65f91"
+    },
+    "contract": {
+      "path": "docs/items/ITEM-26-p2-ports/contract.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+    },
+    "behavior": {
+      "path": "docs/items/ITEM-26-p2-ports/behavior.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:182ccf00fc5370cd7fab9272e8d050618f39c2339fecd1d51bf17bc16504ea97"
+    }
+  },
+  "outcome": "Deliver P2 owner and exact Nexus mapping conformance evidence.",
+  "scope": {
+    "included": [
+      "Deliver P2 owner and exact Nexus mapping conformance evidence.",
+      "Exact P2 requirement slice: A-33, H-10, H-12, WS-02, WS-03, WS-04, FEED-01, PL-03, A-35, DST-01, SYNC-01",
+      "Single write owner: packages/sdk/test/item-26/p2-conformance.test.ts"
+    ],
+    "excluded": [
+      "Outputs belonging to another delivery priority or release target",
+      "Public or Port Contract mutation and files outside the write allowlist",
+      "Unapproved vendor-in, product UI, product repositories and consumer-owned lifecycle"
+    ],
+    "singleCommitBoundary": true
+  },
+  "contractCoverage": {
+    "requirements": [
+      "A-33",
+      "H-10",
+      "H-12",
+      "WS-02",
+      "WS-03",
+      "WS-04",
+      "FEED-01",
+      "PL-03",
+      "A-35",
+      "DST-01",
+      "SYNC-01"
+    ],
+    "consumes": [
+      {
+        "id": "CTR-ITEM-02-002",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+        "digest": "sha256:5e80500d0cbf831c81fcaff6e151c3f626961fc06cb3bb29f47a4815358ee2d7"
+      },
+      {
+        "id": "CTR-ITEM-04-002",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-04-session-operation-resource/contract.md",
+        "digest": "sha256:c45397485ff518c1ccadb5386eb8e1c042c88111af4e17ab884faed4e40b1eaa"
+      },
+      {
+        "id": "CTR-ITEM-10-004",
+        "version": "1",
+        "path": "docs/items/ITEM-10-hitl-effect-reconcile/contract.md",
+        "digest": "sha256:54a80afd17d127c4084d675749f941510518aa3c7c73cefb10eb6fbaa403e864"
+      },
+      {
+        "id": "CTR-ITEM-12-001",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-17-001",
+        "version": "1",
+        "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+        "digest": "sha256:27a3a45f95e95b2274bbe19efcdef942f5f745828d5e8d6b4dde1ed5eab99540"
+      },
+      {
+        "id": "CTR-ITEM-20-001",
+        "version": "1.0.0",
+        "path": "docs/items/ITEM-20-skill/contract.md",
+        "digest": "sha256:9776425f28e4a66b37a741f4581c49ce1777b51f6d334726a08c2afe8e3ba155"
+      },
+      {
+        "id": "CTR-ITEM-23-019",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-23-artifact-intake/contract.md",
+        "digest": "sha256:dc4a7f4f620b1fddda87586a24bc24c046cbfc6fc7bed94b611c4af5e08a874a"
+      },
+      {
+        "id": "CTR-ITEM-24-005",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-24-observability-quality/contract.md",
+        "digest": "sha256:f4392db7be833c4fb6cace3bf6ffb513381e76a20496b20373b4de6ba513ab9d"
+      },
+      {
+        "id": "CTR-ITEM-25-011",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-25-headless-background-harness/contract.md",
+        "digest": "sha256:43c01381e54118035ff48dc1a08ef7ba4d65322ccdde22f7d002bc6d0b74740a"
+      },
+      {
+        "id": "CTR-ITEM-26-001",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-002",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-003",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-004",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-005",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-006",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-007",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-008",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-009",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-010",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-011",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-012",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-013",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-014",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-015",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-016",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-017",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-018",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      }
+    ],
+    "produces": [
+      {
+        "id": "CTR-ITEM-26-001",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-002",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-003",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-004",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-005",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-006",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-007",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-008",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-009",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-010",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-011",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-012",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-013",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-014",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-015",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-016",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-017",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      },
+      {
+        "id": "CTR-ITEM-26-018",
+        "version": "0.1.0-design",
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "digest": "sha256:4bb65c2f411467fd6367fc66f8a66385617d71f658abb02db91c4390803b7dc9"
+      }
+    ],
+    "behaviors": [
+      "BEH-ITEM-26-001",
+      "BEH-ITEM-26-002",
+      "BEH-ITEM-26-003",
+      "BEH-ITEM-26-004",
+      "BEH-ITEM-26-005",
+      "BEH-ITEM-26-006",
+      "BEH-ITEM-26-007",
+      "BEH-ITEM-26-008",
+      "BEH-ITEM-26-009",
+      "BEH-ITEM-26-010",
+      "BEH-ITEM-26-011",
+      "BEH-ITEM-26-012",
+      "BEH-ITEM-26-013",
+      "BEH-ITEM-26-014",
+      "BEH-ITEM-26-015",
+      "BEH-ITEM-26-016",
+      "BEH-ITEM-26-017"
+    ],
+    "contractMutationAllowed": false
+  },
+  "prerequisites": {
+    "decisions": [],
+    "workOrders": [
+      {
+        "workOrderId": "WO-ITEM-26-011",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/WO-ITEM-26-011/manifest.json",
+        "manifestDigest": null
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "gpt-5.6-luna-max",
+        "requiredState": "available",
+        "evidenceRef": "environment:model-capability-preflight"
+      },
+      {
+        "id": "node-toolchain",
+        "requiredState": "available",
+        "evidenceRef": "preflight:corepack-pnpm-version"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "action_design",
+      "kind": "artifact",
+      "sourceRef": "docs/items/ITEM-26-p2-ports/plan.md#ACT-ITEM-26-012",
+      "typeOrSchema": "frozen-action-slice-v1",
+      "required": true,
+      "validation": "Action, priority slice, owner paths and predecessor set match the source digest"
+    },
+    {
+      "id": "contract_bundle",
+      "kind": "contract",
+      "sourceRef": "CTR-ITEM-02-002,CTR-ITEM-04-002,CTR-ITEM-10-004,CTR-ITEM-12-001,CTR-ITEM-17-001,CTR-ITEM-20-001,CTR-ITEM-23-019,CTR-ITEM-24-005,CTR-ITEM-25-011,CTR-ITEM-26-001,CTR-ITEM-26-002,CTR-ITEM-26-003,CTR-ITEM-26-004,CTR-ITEM-26-005,CTR-ITEM-26-006,CTR-ITEM-26-007,CTR-ITEM-26-008,CTR-ITEM-26-009,CTR-ITEM-26-010,CTR-ITEM-26-011,CTR-ITEM-26-012,CTR-ITEM-26-013,CTR-ITEM-26-014,CTR-ITEM-26-015,CTR-ITEM-26-016,CTR-ITEM-26-017,CTR-ITEM-26-018",
+      "typeOrSchema": "exact-contract-ref-set-v1",
+      "required": true,
+      "validation": "Every exact CTR id, version, path and digest matches contractCoverage.consumes"
+    },
+    {
+      "id": "oracle_fixtures",
+      "kind": "fixture",
+      "sourceRef": "FX-ITEM-26-001,FX-ITEM-26-002,FX-ITEM-26-003,FX-ITEM-26-004,FX-ITEM-26-005,FX-ITEM-26-006,FX-ITEM-26-007,FX-ITEM-26-008,FX-ITEM-26-009,FX-ITEM-26-010,FX-ITEM-26-011,FX-ITEM-26-012",
+      "typeOrSchema": "exact-fixture-set-v1",
+      "required": true,
+      "validation": "Fixture identifiers, paths, trust class and oracles match the Work Order"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "atomic_output",
+      "kind": "source",
+      "pathOrSymbol": "packages/sdk/test/item-26/p2-conformance.test.ts",
+      "ownerItem": "ITEM-26",
+      "completion": "Only ACT-ITEM-26-012 is produced; all validations and handoff evidence have no unresolved findings"
+    }
+  ],
+  "fileAccess": {
+    "readAllow": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-26-p2-ports/plan.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-26-p2-ports/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-26-p2-ports/behavior.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-04-session-operation-resource/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-10-hitl-effect-reconcile/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-20-skill/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-23-artifact-intake/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-24-observability-quality/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-25-headless-background-harness/contract.md",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/capability-attestation-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/remote-sandbox-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/worktree-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/computer-use-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/collaboration-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/feed-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/external-agent-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/outbound-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/sync-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/remote-plugin-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/unavailable-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-26/fixtures/nexus-feature-map-v1.json",
+        "reason": "Read frozen source, contract, behavior, predecessor or oracle input"
+      }
+    ],
+    "writeAllow": [
+      {
+        "path": "packages/sdk/test/item-26/p2-conformance.test.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-26"
+      }
+    ],
+    "deny": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Requirement truth is Sol-owned and frozen for execution"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Architecture changes require contract review"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Execution Work Orders never update delivery state"
+      },
+      {
+        "path": "docs/items/ITEM-26-p2-ports/**",
+        "reason": "Item design documents are frozen and executor read-only"
+      },
+      {
+        "path": "packages/sdk/src/public/index.ts",
+        "reason": "Shared public root belongs to ITEM-01"
+      },
+      {
+        "path": "packages/sdk/src/composition/create-runtime.ts",
+        "reason": "Shared composition root belongs to ITEM-01"
+      },
+      {
+        "path": "docs/VENDOR.md",
+        "reason": "This Work Order does not authorize vendor-in"
+      },
+      {
+        "path": "**/@adeptify/**",
+        "reason": "Adeptify runtime or path dependency is forbidden"
+      }
+    ],
+    "sharedWrites": []
+  },
+  "fixtures": [
+    {
+      "id": "FX-ITEM-26-001",
+      "path": "packages/sdk/test/item-26/fixtures/capability-attestation-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 1: capability-attestation-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-002",
+      "path": "packages/sdk/test/item-26/fixtures/remote-sandbox-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 2: remote-sandbox-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-003",
+      "path": "packages/sdk/test/item-26/fixtures/worktree-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 3: worktree-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-004",
+      "path": "packages/sdk/test/item-26/fixtures/computer-use-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 4: computer-use-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-005",
+      "path": "packages/sdk/test/item-26/fixtures/collaboration-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 5: collaboration-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-006",
+      "path": "packages/sdk/test/item-26/fixtures/feed-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 6: feed-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-007",
+      "path": "packages/sdk/test/item-26/fixtures/external-agent-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 7: external-agent-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-008",
+      "path": "packages/sdk/test/item-26/fixtures/outbound-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 8: outbound-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-009",
+      "path": "packages/sdk/test/item-26/fixtures/sync-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 9: sync-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-010",
+      "path": "packages/sdk/test/item-26/fixtures/remote-plugin-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 10: remote-plugin-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-011",
+      "path": "packages/sdk/test/item-26/fixtures/unavailable-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 11: unavailable-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-26-012",
+      "path": "packages/sdk/test/item-26/fixtures/nexus-feature-map-v1.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic fixture",
+      "oracle": "ITEM-26 P2 fail-closed oracle 12: nexus-feature-map-v1.json",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    }
+  ],
+  "validation": [
+    {
+      "id": "VAL-ITEM-26-001",
+      "program": "corepack",
+      "args": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "packages/sdk/test/item-26/p2-contract.test.ts",
+        "--reporter=json",
+        "--outputFile=artifacts/evidence/WO-ITEM-26-012/VAL-ITEM-26-001.json"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 420,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-02-002",
+        "CTR-ITEM-04-002",
+        "CTR-ITEM-10-004",
+        "CTR-ITEM-12-001",
+        "CTR-ITEM-17-001",
+        "CTR-ITEM-20-001",
+        "CTR-ITEM-23-019",
+        "CTR-ITEM-24-005",
+        "CTR-ITEM-25-011",
+        "CTR-ITEM-26-001",
+        "CTR-ITEM-26-002",
+        "CTR-ITEM-26-003",
+        "CTR-ITEM-26-004",
+        "CTR-ITEM-26-005",
+        "CTR-ITEM-26-006",
+        "CTR-ITEM-26-007",
+        "CTR-ITEM-26-008",
+        "CTR-ITEM-26-009",
+        "CTR-ITEM-26-010",
+        "CTR-ITEM-26-011",
+        "CTR-ITEM-26-012",
+        "CTR-ITEM-26-013",
+        "CTR-ITEM-26-014",
+        "CTR-ITEM-26-015",
+        "CTR-ITEM-26-016",
+        "CTR-ITEM-26-017",
+        "CTR-ITEM-26-018",
+        "BEH-ITEM-26-001",
+        "BEH-ITEM-26-002",
+        "BEH-ITEM-26-003",
+        "BEH-ITEM-26-004",
+        "BEH-ITEM-26-005",
+        "BEH-ITEM-26-006",
+        "BEH-ITEM-26-007",
+        "BEH-ITEM-26-008",
+        "BEH-ITEM-26-009",
+        "BEH-ITEM-26-010",
+        "BEH-ITEM-26-011",
+        "BEH-ITEM-26-012",
+        "BEH-ITEM-26-013",
+        "BEH-ITEM-26-014",
+        "BEH-ITEM-26-015",
+        "BEH-ITEM-26-016",
+        "BEH-ITEM-26-017"
+      ],
+      "evidencePath": "artifacts/evidence/WO-ITEM-26-012/VAL-ITEM-26-001.json"
+    },
+    {
+      "id": "VAL-ITEM-26-002",
+      "program": "corepack",
+      "args": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "packages/sdk/test/item-26/unavailable-owner.test.ts",
+        "--reporter=json",
+        "--outputFile=artifacts/evidence/WO-ITEM-26-012/VAL-ITEM-26-002.json"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 420,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-02-002",
+        "CTR-ITEM-04-002",
+        "CTR-ITEM-10-004",
+        "CTR-ITEM-12-001",
+        "CTR-ITEM-17-001",
+        "CTR-ITEM-20-001",
+        "CTR-ITEM-23-019",
+        "CTR-ITEM-24-005",
+        "CTR-ITEM-25-011",
+        "CTR-ITEM-26-001",
+        "CTR-ITEM-26-002",
+        "CTR-ITEM-26-003",
+        "CTR-ITEM-26-004",
+        "CTR-ITEM-26-005",
+        "CTR-ITEM-26-006",
+        "CTR-ITEM-26-007",
+        "CTR-ITEM-26-008",
+        "CTR-ITEM-26-009",
+        "CTR-ITEM-26-010",
+        "CTR-ITEM-26-011",
+        "CTR-ITEM-26-012",
+        "CTR-ITEM-26-013",
+        "CTR-ITEM-26-014",
+        "CTR-ITEM-26-015",
+        "CTR-ITEM-26-016",
+        "CTR-ITEM-26-017",
+        "CTR-ITEM-26-018",
+        "BEH-ITEM-26-001",
+        "BEH-ITEM-26-002",
+        "BEH-ITEM-26-003",
+        "BEH-ITEM-26-004",
+        "BEH-ITEM-26-005",
+        "BEH-ITEM-26-006",
+        "BEH-ITEM-26-007",
+        "BEH-ITEM-26-008",
+        "BEH-ITEM-26-009",
+        "BEH-ITEM-26-010",
+        "BEH-ITEM-26-011",
+        "BEH-ITEM-26-012",
+        "BEH-ITEM-26-013",
+        "BEH-ITEM-26-014",
+        "BEH-ITEM-26-015",
+        "BEH-ITEM-26-016",
+        "BEH-ITEM-26-017"
+      ],
+      "evidencePath": "artifacts/evidence/WO-ITEM-26-012/VAL-ITEM-26-002.json"
+    },
+    {
+      "id": "VAL-ITEM-26-003",
+      "program": "corepack",
+      "args": [
+        "pnpm",
+        "exec",
+        "tsc",
+        "-p",
+        "packages/sdk/tsconfig.json",
+        "--noEmit"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 120,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-02-002",
+        "CTR-ITEM-04-002",
+        "CTR-ITEM-10-004",
+        "CTR-ITEM-12-001",
+        "CTR-ITEM-17-001",
+        "CTR-ITEM-20-001",
+        "CTR-ITEM-23-019",
+        "CTR-ITEM-24-005",
+        "CTR-ITEM-25-011",
+        "CTR-ITEM-26-001",
+        "CTR-ITEM-26-002",
+        "CTR-ITEM-26-003",
+        "CTR-ITEM-26-004",
+        "CTR-ITEM-26-005",
+        "CTR-ITEM-26-006",
+        "CTR-ITEM-26-007",
+        "CTR-ITEM-26-008",
+        "CTR-ITEM-26-009",
+        "CTR-ITEM-26-010",
+        "CTR-ITEM-26-011",
+        "CTR-ITEM-26-012",
+        "CTR-ITEM-26-013",
+        "CTR-ITEM-26-014",
+        "CTR-ITEM-26-015",
+        "CTR-ITEM-26-016",
+        "CTR-ITEM-26-017",
+        "CTR-ITEM-26-018",
+        "BEH-ITEM-26-001",
+        "BEH-ITEM-26-002",
+        "BEH-ITEM-26-003",
+        "BEH-ITEM-26-004",
+        "BEH-ITEM-26-005",
+        "BEH-ITEM-26-006",
+        "BEH-ITEM-26-007",
+        "BEH-ITEM-26-008",
+        "BEH-ITEM-26-009",
+        "BEH-ITEM-26-010",
+        "BEH-ITEM-26-011",
+        "BEH-ITEM-26-012",
+        "BEH-ITEM-26-013",
+        "BEH-ITEM-26-014",
+        "BEH-ITEM-26-015",
+        "BEH-ITEM-26-016",
+        "BEH-ITEM-26-017"
+      ],
+      "evidencePath": "artifacts/evidence/WO-ITEM-26-012/VAL-ITEM-26-003.json"
+    }
+  ],
+  "failureHandling": {
+    "beforeCommit": "Publish no source, snapshot, facade, receipt or capability if any pre-commit validation fails.",
+    "partialCommit": "Keep the prior published snapshot unchanged; discard only staging owned by this Work Order and retain failure receipts.",
+    "crashRecovery": "Revalidate source and predecessor digests, then resume only from a durable local receipt; unknown external effects require reconciliation and are never replayed.",
+    "rollbackKind": "revert_patch",
+    "rollbackSteps": [
+      "Revert only files in this Work Order write allowlist",
+      "Restore prior generated/API evidence without deleting failure history"
+    ],
+    "nonRollbackable": [
+      "Durable external Effect, key-destroy, remote dispatch or accepted receipt facts are never erased"
+    ],
+    "contractEscalation": {
+      "triggers": [
+        "public_api",
+        "port_contract",
+        "state_machine",
+        "security",
+        "recovery",
+        "file_owner_conflict"
+      ],
+      "action": "stop_and_request_contract_review"
+    }
+  },
+  "handoff": {
+    "executor": {
+      "model": "gpt-5.6-luna",
+      "reasoning": "max"
+    },
+    "reviewer": {
+      "model": "gpt-5.6-sol",
+      "reasoning": "xhigh"
+    },
+    "evidenceManifestPath": "artifacts/evidence/WO-ITEM-26-012/manifest.json",
+    "summaryRequired": true,
+    "unresolvedMustBeEmpty": true
+  },
+  "evidenceRequirements": [
+    {
+      "id": "EV-ITEM-26-023",
+      "kind": "contract",
+      "proves": [
+        "CTR-ITEM-02-002",
+        "CTR-ITEM-04-002",
+        "CTR-ITEM-10-004",
+        "CTR-ITEM-12-001",
+        "CTR-ITEM-17-001",
+        "CTR-ITEM-20-001",
+        "CTR-ITEM-23-019",
+        "CTR-ITEM-24-005",
+        "CTR-ITEM-25-011",
+        "CTR-ITEM-26-001",
+        "CTR-ITEM-26-002",
+        "CTR-ITEM-26-003",
+        "CTR-ITEM-26-004",
+        "CTR-ITEM-26-005",
+        "CTR-ITEM-26-006",
+        "CTR-ITEM-26-007",
+        "CTR-ITEM-26-008",
+        "CTR-ITEM-26-009",
+        "CTR-ITEM-26-010",
+        "CTR-ITEM-26-011",
+        "CTR-ITEM-26-012",
+        "CTR-ITEM-26-013",
+        "CTR-ITEM-26-014",
+        "CTR-ITEM-26-015",
+        "CTR-ITEM-26-016",
+        "CTR-ITEM-26-017",
+        "CTR-ITEM-26-018"
+      ],
+      "acceptance": "Exact contract inputs and outputs match frozen digests; no public, Port, owner or priority drift exists."
+    },
+    {
+      "id": "EV-ITEM-26-024",
+      "kind": "behavior",
+      "proves": [
+        "BEH-ITEM-26-001",
+        "BEH-ITEM-26-002",
+        "BEH-ITEM-26-003",
+        "BEH-ITEM-26-004",
+        "BEH-ITEM-26-005",
+        "BEH-ITEM-26-006",
+        "BEH-ITEM-26-007",
+        "BEH-ITEM-26-008",
+        "BEH-ITEM-26-009",
+        "BEH-ITEM-26-010",
+        "BEH-ITEM-26-011",
+        "BEH-ITEM-26-012",
+        "BEH-ITEM-26-013",
+        "BEH-ITEM-26-014",
+        "BEH-ITEM-26-015",
+        "BEH-ITEM-26-016",
+        "BEH-ITEM-26-017"
+      ],
+      "acceptance": "Every listed normal, failure, crash, concurrency, security and recovery oracle passes deterministically."
+    }
+  ]
+}

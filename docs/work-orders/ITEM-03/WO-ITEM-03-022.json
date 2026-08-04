@@ -1,0 +1,479 @@
+{
+  "schemaVersion": "1.0.0",
+  "workOrderId": "WO-ITEM-03-022",
+  "revision": 3,
+  "issuedAt": "2026-08-04T05:35:00+08:00",
+  "issuedBy": "gpt-5.6-sol/xhigh",
+  "itemId": "ITEM-03",
+  "actionId": "ACT-ITEM-03-022",
+  "deliveryPriority": "P1",
+  "releaseTarget": "V1.x",
+  "artifactState": "draft",
+  "blockers": [
+    {
+      "id": "DECISION-D-07-UNCONFIRMED",
+      "kind": "decision",
+      "summary": "D-07 remains unconfirmed and blocks this release slice",
+      "source": "docs/development/ssot.md#6"
+    },
+    {
+      "id": "SSOT-ITEM-03-NOT-READY",
+      "kind": "dependency",
+      "summary": "ITEM-03 SSOT state is design; dispatch requires ready",
+      "source": "docs/development/ssot.md#ITEM-03"
+    },
+    {
+      "id": "CAP-GPT-5.6-LUNA-MAX",
+      "kind": "capability",
+      "summary": "Current runtime cannot resolve gpt-5.6-luna with reasoning=max",
+      "source": "docs/development/ssot.md#8"
+    }
+  ],
+  "ssotItemStateAtIssue": "design",
+  "sourceSnapshot": {
+    "requirements": {
+      "path": "docs/requirements.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:44e977a0fb9bfc5006815a67be6f6b1b72317e1353a96d735ef184b50df3606a"
+    },
+    "architecture": {
+      "path": "docs/architecture.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:ea02a2d418ba5e049e4ea89f2457f53c24b118344c7f01bae2698cf0fd0f6ea2"
+    },
+    "ssot": {
+      "path": "docs/development/ssot.md",
+      "anchor": "ITEM-03",
+      "digestScope": "registry_row",
+      "digest": "sha256:774a9bf672a41822ac3cec756e5a9b612f0781eb21c770a0c8e08387676d9e1a"
+    },
+    "plan": {
+      "path": "docs/items/ITEM-03-model-credential-usage/plan.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:663d187448a11bbc02e538c12bf6570f4ff32187be852a260b3968a35d6fc33c"
+    },
+    "contract": {
+      "path": "docs/items/ITEM-03-model-credential-usage/contract.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:15155391911f51ae50a53063923ad37ef5841bb23726cc93c484ed7542352bb1"
+    },
+    "behavior": {
+      "path": "docs/items/ITEM-03-model-credential-usage/behavior.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:b236b94fc4d328e64deac0ee155c3428fe05daa8da2ae62b1a36b053059f6366"
+    }
+  },
+  "outcome": "交付 Host-enforced local/custom OpenAI-compatible endpoint admin、opaque binding 与 DNS/redirect/loopback conformance，关闭 M-09。",
+  "scope": {
+    "included": [
+      "Implement and verify packages/sdk/src/model/domain/model-endpoint.ts",
+      "Implement and verify packages/sdk/src/model/application/model-endpoint-admin.ts",
+      "Implement and verify packages/sdk/src/model/ports/model-endpoint-host.ts",
+      "Implement and verify crates/prologue-host-tauri/src/model_endpoint.rs",
+      "Implement and verify packages/sdk/test/item-03/model-endpoint.test.ts",
+      "Implement and verify crates/prologue-host-tauri/tests/item_03_model_endpoint.rs"
+    ],
+    "excluded": [
+      "禁raw header/credential/userinfo/private non-loopback；loopback connect-time复验；无silent provider-default fallback；不成为P0前置"
+    ],
+    "singleCommitBoundary": true
+  },
+  "contractCoverage": {
+    "requirements": [
+      "M-09"
+    ],
+    "consumes": [
+      {
+        "id": "CTR-ITEM-06-001",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-06-admin-registry/contract.md",
+        "digest": "sha256:fdd10acd045fc0db7989cebdf8c45f2648840113fde1f5c6df0fb533b41b7f16"
+      },
+      {
+        "id": "CTR-ITEM-06-002",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-06-admin-registry/contract.md",
+        "digest": "sha256:fdd10acd045fc0db7989cebdf8c45f2648840113fde1f5c6df0fb533b41b7f16"
+      },
+      {
+        "id": "CTR-ITEM-06-003",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-06-admin-registry/contract.md",
+        "digest": "sha256:fdd10acd045fc0db7989cebdf8c45f2648840113fde1f5c6df0fb533b41b7f16"
+      },
+      {
+        "id": "CTR-ITEM-06-004",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-06-admin-registry/contract.md",
+        "digest": "sha256:fdd10acd045fc0db7989cebdf8c45f2648840113fde1f5c6df0fb533b41b7f16"
+      },
+      {
+        "id": "CTR-ITEM-06-005",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-06-admin-registry/contract.md",
+        "digest": "sha256:fdd10acd045fc0db7989cebdf8c45f2648840113fde1f5c6df0fb533b41b7f16"
+      },
+      {
+        "id": "CTR-ITEM-06-006",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-06-admin-registry/contract.md",
+        "digest": "sha256:fdd10acd045fc0db7989cebdf8c45f2648840113fde1f5c6df0fb533b41b7f16"
+      },
+      {
+        "id": "CTR-ITEM-12-001",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-12-002",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-12-004",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-12-005",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-12-008",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-03-011",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-03-model-credential-usage/contract.md",
+        "digest": "sha256:15155391911f51ae50a53063923ad37ef5841bb23726cc93c484ed7542352bb1"
+      }
+    ],
+    "produces": [
+      {
+        "id": "CTR-ITEM-03-011",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-03-model-credential-usage/contract.md",
+        "digest": "sha256:15155391911f51ae50a53063923ad37ef5841bb23726cc93c484ed7542352bb1"
+      }
+    ],
+    "behaviors": [
+      "BEH-ITEM-03-003",
+      "BEH-ITEM-03-011",
+      "BEH-ITEM-03-019"
+    ],
+    "contractMutationAllowed": false
+  },
+  "prerequisites": {
+    "decisions": [
+      {
+        "id": "D-07",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-07",
+        "digest": "sha256:5ffe9d8e0ae7d00842c7068d08dc0239525b81291e3c414e3b94a2cd0e677890"
+      }
+    ],
+    "workOrders": [
+      {
+        "workOrderId": "WO-ITEM-03-001",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-03-001-r4.manifest.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-03-004",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-03-004-r4.manifest.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-03-007",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-03-007-r4.manifest.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-03-012",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-03-012-r4.manifest.json",
+        "manifestDigest": null
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "gpt-5.6-luna/max",
+        "requiredState": "available",
+        "evidenceRef": "dispatch-preflight:model-capability"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "frozen-action-input",
+      "kind": "contract",
+      "sourceRef": "CTR-ITEM-03-011",
+      "typeOrSchema": "typed locator + exact adapter/model + Host URL policy/opaque endpoint",
+      "required": true,
+      "validation": "All exact refs, source digests, owner scope, revisions, fixtures and prerequisite evidence must match this Work Order revision before the first write"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "atomic-action-output",
+      "kind": "source",
+      "pathOrSymbol": "packages/sdk/src/model/domain/model-endpoint.ts",
+      "ownerItem": "ITEM-03",
+      "completion": "交付 Host-enforced local/custom OpenAI-compatible endpoint admin、opaque binding 与 DNS/redirect/loopback conformance，关闭 M-09。"
+    }
+  ],
+  "fileAccess": {
+    "readAllow": [
+      {
+        "path": "docs/items/ITEM-03-model-credential-usage/plan.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-03-model-credential-usage/contract.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-03-model-credential-usage/behavior.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/requirements.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "packages/sdk/test/fixtures/item-03/model-endpoint-v1.json",
+        "reason": "Read-only frozen fixture required by this Action"
+      }
+    ],
+    "writeAllow": [
+      {
+        "path": "packages/sdk/src/model/domain/model-endpoint.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-03"
+      },
+      {
+        "path": "packages/sdk/src/model/application/model-endpoint-admin.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-03"
+      },
+      {
+        "path": "packages/sdk/src/model/ports/model-endpoint-host.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-03"
+      },
+      {
+        "path": "crates/prologue-host-tauri/src/model_endpoint.rs",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-03"
+      },
+      {
+        "path": "packages/sdk/test/item-03/model-endpoint.test.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-03"
+      },
+      {
+        "path": "crates/prologue-host-tauri/tests/item_03_model_endpoint.rs",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-03"
+      }
+    ],
+    "deny": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Requirements are Sol-owned design truth and immutable during execution"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Architecture is Sol-owned design truth and immutable during execution"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Status truth is controlled by the main session, not the executor"
+      },
+      {
+        "path": "docs/items/",
+        "reason": "Item Plan, Contract and Behavior cannot be changed by Luna execution"
+      },
+      {
+        "path": "docs/work-orders/",
+        "reason": "The immutable authorization package cannot be edited by its executor"
+      },
+      {
+        "path": "vendor-unregistered/**",
+        "reason": "Unregistered vendor-in and external runtime dependencies are forbidden"
+      }
+    ],
+    "sharedWrites": []
+  },
+  "fixtures": [
+    {
+      "id": "FX-ITEM-03-014",
+      "path": "packages/sdk/test/fixtures/item-03/model-endpoint-v1.json",
+      "kind": "fault_injection",
+      "source": "synthetic reserved/public/loopback DNS/redirect matrix；无credential；project-owned",
+      "oracle": "public HTTPS、verified loopback allow；private/rebind/userinfo/header deny；exact drift no fallback",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    }
+  ],
+  "validation": [
+    {
+      "id": "VAL-ITEM-03-007",
+      "program": "corepack",
+      "args": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "packages/sdk/test/item-03/model-endpoint.test.ts",
+        "--reporter=json",
+        "--outputFile=artifacts/evidence/work-orders/WO-ITEM-03-022/VAL-ITEM-03-007-ENDPOINT.json"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 300,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-03-011",
+        "BEH-ITEM-03-003",
+        "BEH-ITEM-03-011",
+        "BEH-ITEM-03-019"
+      ],
+      "evidencePath": "artifacts/evidence/work-orders/WO-ITEM-03-022/VAL-ITEM-03-007.report.json"
+    },
+    {
+      "id": "VAL-ITEM-03-010",
+      "program": "cargo",
+      "args": [
+        "test",
+        "--locked",
+        "-p",
+        "prologue-host-tauri",
+        "--test",
+        "item_03_model_endpoint",
+        "--",
+        "--test-threads=1"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 600,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-03-011",
+        "BEH-ITEM-03-019"
+      ],
+      "evidencePath": "artifacts/evidence/work-orders/WO-ITEM-03-022/VAL-ITEM-03-010.report.json"
+    }
+  ],
+  "failureHandling": {
+    "beforeCommit": "Stop with precondition_failed and leave zero Action-owned writes when any digest, ref, fixture, owner, capability or predecessor evidence check fails.",
+    "partialCommit": "Inspect only the Action-owned paths and durable receipts; never infer success from a partial file set or from an external side effect without its receipt.",
+    "crashRecovery": "Resume from the last verified repository or Host receipt when the frozen behavior permits it; otherwise mark reconciliation_required and do not replay an uncertain effect.",
+    "rollbackKind": "revert_patch",
+    "rollbackSteps": [
+      "Preserve validation and crash evidence before changing the patch",
+      "Revert only files in this Work Order write allowlist when no durable fact was published",
+      "Use a compensating change or reconciliation record for any durable or non-replayable fact"
+    ],
+    "nonRollbackable": [
+      "Published immutable receipts, event journal facts, destroyed keys, dispatched external effects and accepted predecessor evidence are never erased or rewritten"
+    ],
+    "contractEscalation": {
+      "triggers": [
+        "public_api",
+        "port_contract",
+        "state_machine",
+        "security",
+        "recovery",
+        "file_owner_conflict"
+      ],
+      "action": "stop_and_request_contract_review"
+    }
+  },
+  "handoff": {
+    "executor": {
+      "model": "gpt-5.6-luna",
+      "reasoning": "max"
+    },
+    "reviewer": {
+      "model": "gpt-5.6-sol",
+      "reasoning": "xhigh"
+    },
+    "evidenceManifestPath": "artifacts/evidence/work-orders/WO-ITEM-03-022-r3.manifest.json",
+    "summaryRequired": true,
+    "unresolvedMustBeEmpty": true
+  },
+  "evidenceRequirements": [
+    {
+      "id": "EV-ITEM-03-022",
+      "kind": "contract",
+      "proves": [
+        "M-09",
+        "CTR-ITEM-06-001",
+        "CTR-ITEM-06-002",
+        "CTR-ITEM-06-003",
+        "CTR-ITEM-06-004",
+        "CTR-ITEM-06-005",
+        "CTR-ITEM-06-006",
+        "CTR-ITEM-12-001",
+        "CTR-ITEM-12-002",
+        "CTR-ITEM-12-004",
+        "CTR-ITEM-12-005",
+        "CTR-ITEM-12-008",
+        "CTR-ITEM-03-011"
+      ],
+      "acceptance": "Every requirement and exact consumed or produced Contract is pinned to the declared source digest and covered by a passing command receipt."
+    },
+    {
+      "id": "EV-ITEM-03-222",
+      "kind": "behavior",
+      "proves": [
+        "BEH-ITEM-03-003",
+        "BEH-ITEM-03-011",
+        "BEH-ITEM-03-019"
+      ],
+      "acceptance": "All listed normal, deny, failure, cancellation, timeout, idempotency, concurrency, security and recovery oracles that apply to this Action have explicit passing evidence."
+    },
+    {
+      "id": "EV-ITEM-03-422",
+      "kind": "diff",
+      "proves": [
+        "ACT-ITEM-03-022",
+        "packages/sdk/src/model/domain/model-endpoint.ts",
+        "packages/sdk/src/model/application/model-endpoint-admin.ts",
+        "packages/sdk/src/model/ports/model-endpoint-host.ts",
+        "crates/prologue-host-tauri/src/model_endpoint.rs",
+        "packages/sdk/test/item-03/model-endpoint.test.ts",
+        "crates/prologue-host-tauri/tests/item_03_model_endpoint.rs"
+      ],
+      "acceptance": "Changed files are exactly within the write allowlist, preserve single ownership, contain no unrelated refactor, secret, deep import or unregistered vendor content, and unresolved is empty."
+    }
+  ]
+}

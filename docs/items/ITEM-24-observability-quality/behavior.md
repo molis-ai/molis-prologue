@@ -1,0 +1,77 @@
+# ITEM-24 Observability / Quality 行为
+
+## 状态约束
+
+ITEM-04 canonical event append 先完成 schema/基础 redaction；本 Item 从已提交 source event 投影 audit/telemetry。关键安全事件在 durable audit receipt 前不得宣称相关 effect commit；每个 Operation 的 sequence/cursor 由 ITEM-04 保证，本 Item 不创建第二 journal。
+
+### BEH-ITEM-24-001 — happy path
+
+Given 一个含 model、tool、approval 与 completion receipt 的 Operation
+When 订阅 trace 并生成 Completion Evidence
+Then 事件顺序可恢复、payload 有界且脱敏，evidence 指向真实 receipt，并明确列出未运行或失败的检查。
+
+### BEH-ITEM-24-002 — validation / deny
+
+Given emitter 或 Card 提交任意正文、未知大对象、未注册 action 或越权 export
+When schema/redaction/policy 校验
+Then 拒绝或替换为 redacted ref，返回稳定错误；未授权数据不会到达任何 sink。
+
+### BEH-ITEM-24-003 — cancel / timeout
+
+Given diagnostic export、Eval replay 或订阅正在运行
+When caller 取消或 deadline 到达
+Then 停止新读取并返回最后 committed cursor；业务 Operation 不因 best-effort telemetry 取消，关键 audit timeout 按 fail-closed policy 处理。
+
+### BEH-ITEM-24-004 — idempotency
+
+Given 同一 canonical sourceEventRef 或 card action idempotencyKey 被重复投影/提交
+When payload 指纹一致
+Then sink/action 返回原 receipt；指纹不同则拒绝。CompletionEvidence 重建可重复且不会制造虚假新测试 receipt。
+
+### BEH-ITEM-24-005 — crash / recovery
+
+Given audit append 与业务 commit 之间崩溃
+When 重启扫描 journal
+Then 按 receipt 对账并补发可证明未分发的事件；未知副作用保持 reconciliation_required，不通过 telemetry 推断成功。cursor 从最后 durable sequence 恢复。
+
+### BEH-ITEM-24-006 — concurrency
+
+Given ITEM-04 为同一 Operation 提交多个并发 source event 且 telemetry subscriber 很慢
+When projection 到达
+Then保留 source sequence/cursor；sink queue 有界，best-effort telemetry 可产生显式 sink gap，但不能改变 canonical cursor、分配第二 sequence 或静默丢 durable audit。
+
+### BEH-ITEM-24-007 — redaction
+
+Given payload/error 中混入 API key、raw prompt、reasoning、绝对路径、URL token 或 MCP body
+When 发事件、导出 bundle 或保存 fixture
+Then adversarial corpus 中所有敏感值均不存在，只保留允许的 ref/hash/计数；private 模式输出严格少于 standard。
+
+### BEH-ITEM-24-008 — sink 故障与 replay
+
+Given telemetry sink 不可用而 audit sink 正常
+When 普通业务完成
+Then 业务可完成并报告 telemetry degraded。Given durable audit sink 不可用且关键 effect 待 commit，Then fail closed。Eval replay 遇到外部 Tool 时使用已记录终态或拒绝，不真正执行。
+
+### BEH-ITEM-24-009 — pre-write secret scan
+
+Given patch 含 synthetic API key/private key、scanner unavailable、规则漂移或内容在扫描后变化，When ITEM-13 尝试 commit，Then high-confidence/unavailable 分别 block/fail-closed，旧 receipt 因 fingerprint 不匹配失效，文件写入次数为零。Given可 override 的 warn，Then only same-hash one-shot approval 可放行，事件中无 secret 原文。
+
+### BEH-ITEM-24-010 — requirement-aware release gate
+
+Given任一 P0 只有 plan 范围、缺 CTR/BEH/accepted evidence，或 Mock 被用来替代真实 Host，When生成 TraceabilityManifest/M8 verdict，Then稳定 fail 并列出 exact gap。Given P1/P2 明确 gated/deferred，Then保留 disposition而不误报 implemented；重复生成在相同 source/evidence digests 下 byte-stable。
+
+### BEH-ITEM-24-011 — scanner receipt/ITEM-13 pre-write gate
+
+Given `secret-scan-decision` missing/expired/block/unavailable、warn无same-hash override，或 pending content/target/ruleset任一 fingerprint漂移，When ITEM-13 file commit，Then mutation queue保持未写、Host write count=0并发出无secret原文的deny audit。Given allow或有效warn override，Then同 receipt只能授权绑定的exact pending bytes/target一次，不授权其他patch/path。
+
+### BEH-ITEM-24-012 — audit before/after commit crash windows
+
+Given auditBeforeCommit 事实的 sink append失败，When业务准备 commit，Then业务写/dispatch=0。Given auditAfterCommitRecoverable 业务commit后、audit receipt前崩溃，When重启，Then从ITEM-04 sourceEventRef幂等补投影；重复append返回同receipt，不能生成第二canonical event或从telemetry推断业务结果。
+
+### BEH-ITEM-24-013 — evidence acceptance/supersession
+
+Given Luna提交 Evidence Manifest 但未获 Sol review，When生成release verdict，Then state=submitted且P0不pass。Given accepted evidence的source/fixture/command digest变化，Then acceptance自动superseded并列 exact gap；不能沿用旧绿色状态。相同全部digest重复生成byte-stable。
+
+### BEH-ITEM-24-014 — Nexus privacy/usage and UI exclusion
+
+Given Nexus privacy/usage/diagnostic、`NX-EVL-*` eval/fixture/quality、Card action、completion evidence能力，When映射到SDK，Then只保留usage receipt、安全projection、privacy profile、deterministic eval、declarative action与exact evidence refs；产品analytics/dashboard/Card renderer/copy/Shell UI不进入本Item。每个exact feature仍需逐ID映射，Nexus退役/N/A不构成删除privacy/audit/eval/evidence runtime能力的证据。

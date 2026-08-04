@@ -1,0 +1,590 @@
+# ITEM-19 Memory 合同
+
+## 合同版本
+
+Contract version: 1.0.0。公开 surface 位于 @prologue/sdk/memory；breaking change 递增 major，新增可选字段递增 minor，错误码语义不得在 patch 中改变。
+
+## 公共类型
+
+~~~ts
+type MemoryScope =
+  | { kind: "owner" }
+  | { kind: "app" }
+  | { kind: "character"; characterRef: ExactRef<"character"> }
+  | { kind: "session"; sessionRef: ExactRef<"session"> };
+
+type MemorySnapshot = {
+  ref: ExactRef<"memory">;
+  owner: OwnerScope;
+  scope: MemoryScope;
+  state: "active" | "tombstoned" | "purge_pending" | "purged";
+  revision: number;
+  schemaVersion: 1;
+  kind: string;
+  content: SafeInlineText | ResultResourceRef;
+  tags: readonly string[];
+  artifactRefs: readonly ExactRef<"artifact">[];
+  retention: RetentionPolicy;
+  createdAt: string;
+  updatedAt: string;
+};
+~~~
+
+## 条款
+
+### CTR-ITEM-19-001 — input
+
+runtime.memory 提供 create、update、delete、get、list、query、prepareInjection。create 必须含 scope、kind、content、retention 与 idempotencyKey；OwnerScope 由 Runtime 派生，public command 不接受 owner/appId/subjectId 覆盖。update/delete 必须含 exact ref 与 expectedRevision。list/query 同样使用 Runtime owner，limit 有硬上限，cursor 为 opaque。调用方不可提交 Host 路径、明文密钥或未版本化 Character/Artifact 名称。
+
+### CTR-ITEM-19-002 — output
+
+- create/update/get 返回 immutable MemorySnapshot；delete 返回含 tombstoneRef、purgeState、revision 的 receipt。
+- list/query 返回 items、nextCursor、queryReceipt；排序键固定为 score desc、updatedAt desc、id asc，score 相同时仍可复现。
+- prepareInjection 返回有界 ContextFragment 列表、被省略数量、预算使用量与 exact source refs；大正文只返回 ResultResourceRef。
+- 所有写操作均返回 `operationRef: ExactRef<"operation">`、`attemptRef: ExactRef<"attempt">` 与 committed revision。
+
+### CTR-ITEM-19-003 — error
+
+稳定错误冻结为：
+
+| code | category | retryable | recovery |
+|---|---|---:|---|
+| `MEMORY_INVALID_INPUT` | validation | false | none |
+| `MEMORY_NOT_FOUND` | validation | false | none |
+| `MEMORY_SCOPE_DENIED` | policy | false | none |
+| `MEMORY_REVISION_CONFLICT` | conflict | true | resume |
+| `MEMORY_CAPABILITY_UNAVAILABLE` | unavailable | false | none |
+| `MEMORY_QUERY_TIMEOUT` | unavailable | true | retry |
+| `MEMORY_CURSOR_INVALID` | validation | false | none |
+| `MEMORY_CONTENT_TOO_LARGE` | validation | false | none |
+| `MEMORY_RETENTION_DENIED` | policy | false | none |
+| `MEMORY_RECONCILIATION_REQUIRED` | reconciliation | false | reconcile |
+
+错误只携带安全 details/causeRef，不带原文、路径或 secret。
+
+### CTR-ITEM-19-004 — query 与 injection
+
+MemorySearchPort 可以声明 keyword、full_text、vector 能力；未声明能力不得伪装或静默降级。调用方要求 vector 时，能力缺失返回 MEMORY_CAPABILITY_UNAVAILABLE；auto 模式才允许按 receipt 明示的策略回落。注入先做 owner/scope 策略求交，再做去重与预算裁剪；Memory 内容始终按不可信上下文处理，不能变成系统指令。
+
+### CTR-ITEM-19-005 — mock
+
+createMemoryTestKit 注入 deterministic clock/id/search capability，和生产 facade 使用相同 validator、cursor 编码、错误码与 CAS 语义。Mock 不得声称 encryption、vector 或 secure purge 可用，除非测试显式注入对应 capability；crash point 可放在 journal append、content commit、index commit 之间。
+
+### CTR-ITEM-19-006 — consumer
+
+直接消费者是 Agent ContextPack、Character memory policy、Artifact intake relation 和第三方 App Admin。消费者只持有 MemorySnapshot/ExactRef，不持有 repository handle；Agent 的 memory.writePolicy 只收紧 Runtime 策略。
+
+### CTR-ITEM-19-007 — version
+
+MemorySnapshot 的 schemaVersion 与 Contract version 分离；持久化记录迁移必须可重启且幂等。运行中的 Agent 冻结 exact Memory refs，条目被更新或删除时不得 silent latest；旧 snapshot 可继续读到冻结资源，或显式返回 MEMORY_NOT_FOUND。
+
+### CTR-ITEM-19-008 — effect 与恢复
+
+普通本地 CAS 写入在 journal commit 后才发 completed。单条 delete、按 Runtime-derived owner/scope 删除与 retention expiry 共用唯一 delete/purge pipeline：prepare 冻结 scope、exact entry refs/revisions、影响数量/bytes、preview digest 与 retention policy revision；commit 必须复验 preview/Policy/expected scope revision，再逐条 `active → tombstoned → purge_pending → purged`。`tombstoned` 后 get/query/injection 不再把条目当 active；这是真删除流程而不是 hidden flag。owner scope 只能是当前 Runtime owner，character/session scope 必须 exact 且同 owner；public input 不能指定其他 owner。
+
+Purge key-first，并以 bounded batch/lease/fence 记录最后安全 cursor；部分完成如实返回已 tombstone/purged 与 pending 集合，恢复只对账或继续尚未 dispatch 的 frozen entries，不能重新扩展 scope。涉及外部 index 或不可证明原子的 purge，遵循 prepare → policy → execute → receipt；崩溃窗口无法确认结果时进入 reconciliation_required，恢复器只对账，不自动重做。Retention worker 只能 claim exact policy/revision/entry lease，并调用同一 pipeline；不得建立第二 delete owner。
+
+### CTR-ITEM-19-009 — opt-in extraction candidate
+
+自动提取默认关闭。App/Runtime 只有显式启用 exact `MemoryExtractionPolicyRef` 后，才能把已授权 Session/ResultResource refs 交给 `extraction.prepare`；输出只是有界 `MemoryCandidate`（proposed content ref/hash、scope、kind、source refs、retention、confidence/validator receipt），不写长期 Memory。`accept/reject` 需要 exact candidate、expectedRevision、idempotencyKey 与 owner consent；accept 才委托唯一 Memory service create。模型输出/Tool/Skill/Hook 不能自行 accept；跨 owner、secret/private-path candidate、policy drift 或缺 consent 均拒绝。
+
+### CTR-ITEM-19-010 — export
+
+`memory.export` 输入为 scope/filter、exact export schema version、redaction profile、includeContent policy、deadline/idempotencyKey；OwnerScope 由 Runtime 派生，不接受 public owner/app/principal。输出 content-addressed `MemoryExportManifest` + ResultResourceRef，列出条目 exact refs/revisions、source/provenance、tombstone/omission、hash 与 redaction，不包含 credential、root grant、search index internal state 或 opaque cursor。导入属于 ITEM-27/30 migration contract，必须显式 remap owner/scope 并逐条验证，不可通过 export 获得跨 owner access。取消/失败不发布半 manifest；重放返回同一 digest。
+
+### CTR-ITEM-19-011 — Memory → Artifact exact relation（P1）
+
+Memory 只拥有自身 outgoing relation fact；Artifact entity、revision、tombstone/publication 与授权 truth 始终由 ITEM-23 `ArtifactApplicationService` 拥有。Admin、Agent、extraction 与 migration 不得各建第二 relation repository 或直接调用 Artifact repository：
+
+```ts
+type MemoryArtifactRelationState =
+  | "active" | "stale" | "deleted" | "revoked" | "removed";
+
+interface MemoryArtifactRelationSnapshot {
+  ref: ExactRef<"memory-artifact-relation">;
+  memoryRef: ExactRef<"memory">;
+  artifactRef: ExactRef<"artifact">;
+  relationKind: "evidence" | "source" | "derived-from" | "related";
+  state: MemoryArtifactRelationState;
+  relationRevision: number;
+  memoryRevision: number;
+  artifactStatusReceiptRef?: ExactRef<"artifact-status-receipt">;
+  permissionSnapshotRef: ExactRef<"permission-snapshot">;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface MemoryArtifactRelationFacade {
+  associate(input: {
+    memoryRef: ExactRef<"memory">;
+    expectedMemoryRevision: number;
+    artifactRef: ExactRef<"artifact">;
+    relationKind: MemoryArtifactRelationSnapshot["relationKind"];
+    permissionSnapshotRef: ExactRef<"permission-snapshot">;
+    idempotencyKey: string;
+  }): Promise<MemoryArtifactRelationReceipt>;
+  rebind(input: {
+    relationRef: ExactRef<"memory-artifact-relation">;
+    expectedRelationRevision: number;
+    expectedMemoryRevision: number;
+    replacementArtifactRef: ExactRef<"artifact">;
+    permissionSnapshotRef: ExactRef<"permission-snapshot">;
+    idempotencyKey: string;
+  }): Promise<MemoryArtifactRelationReceipt>;
+  remove(input: {
+    relationRef: ExactRef<"memory-artifact-relation">;
+    expectedRelationRevision: number;
+    expectedMemoryRevision: number;
+    idempotencyKey: string;
+  }): Promise<MemoryArtifactRelationReceipt>;
+  get(input: {
+    relationRef: ExactRef<"memory-artifact-relation">;
+    permissionSnapshotRef: ExactRef<"permission-snapshot">;
+  }): Promise<MemoryArtifactRelationSnapshot>;
+  list(input: {
+    memoryRef: ExactRef<"memory">;
+    states?: readonly MemoryArtifactRelationState[];
+    permissionSnapshotRef: ExactRef<"permission-snapshot">;
+    cursor?: string;
+    limit: number; // 1..200
+  }): Promise<MemoryArtifactRelationPage>;
+}
+
+interface ArtifactRelationStatusPort {
+  inspect(input: {
+    artifactRef: ExactRef<"artifact">;
+    permissionSnapshotRef: ExactRef<"permission-snapshot">;
+    ownerFingerprint: string;
+  }): Promise<ArtifactRelationStatusReceipt>;
+}
+```
+
+`associate/rebind/remove` 全部由 Memory application service 对同一 Memory revision 做 CAS，返回新的 Memory/relation revision 与 operation receipt；`artifactRefs` create/update convenience 字段（若 P1 facade 暴露）也只能路由到同一 service。Status port 是 ITEM-23 的只读 application projection，不返回 repository/content handle、不写 Artifact、不调用 `ArtifactFacade.associate`。创建/重绑前必须验证两端同 Runtime owner、exact Artifact revision、当前 permission snapshot 与 relation kind；失败时 Memory/Artifact write count 都为 0。
+
+Durable relation fact 只保存 exact Memory/Artifact refs、kind、revision、创建/移除 receipt；`active | stale | deleted | revoked` 是每次 get/list/query/injection/export 前结合 ITEM-23 status receipt 与当前 permission snapshot 得到的安全 projection：
+
+- `active`：exact Artifact revision 存在、未 tombstone 且当前 actor 可读。
+- `stale`：同 id Artifact 已有不同 revision，旧 exact ref 不再满足；禁止 silent latest，只有显式 `rebind` + 双 CAS 可恢复。
+- `deleted`：ITEM-23 返回 canonical tombstone/deleted truth；relation 保留审计 ref，但正文读取与 Context injection 为 0。
+- `revoked`：Artifact 可能存在，但当前 permission snapshot 无权读；公共输出不泄漏 title/type/content/是否存在的额外细节。
+- `removed`：Memory service 已 tombstone relation；terminal，不因 Artifact 恢复而复活。
+
+Memory delete 会在同一 Memory tombstone/retention pipeline 中 tombstone outgoing relation facts，purge 清理其 metadata；它绝不删除/修改 Artifact。Artifact 删除/revision/permission 变化只改变下一次安全 projection，不反向写 Memory relation truth。只有 `active` relation 可参与 prepareInjection 或 authorized export；其余状态只输出 exact relation/artifact ref、closed state、safe reason/status receipt ref，并 omit Artifact正文。并发 associate/rebind/remove 由 Memory CAS 决胜；同 key/fingerprint replay，异 fingerprint冲突。
+
+稳定错误包括 `MEMORY_ARTIFACT_RELATION_NOT_FOUND`、`MEMORY_ARTIFACT_RELATION_STALE`、`MEMORY_ARTIFACT_RELATION_DENIED`、`MEMORY_ARTIFACT_STATUS_UNAVAILABLE` 与既有 revision/idempotency 错误；error/event/audit 无 Artifact/Memory 正文。Mock 使用同一 reducer/status projection 与 permission matrix，但不能声称证明真实 Artifact durability/ACL。改变 relation owner、state vocabulary、permission revalidation、stale rebind、delete coupling 或 injection/export omission 属 P1 Contract/security review。
+
+## 完整 public / port signatures
+
+```ts
+type MemoryEntryState = "active" | "tombstoned" | "purge_pending" | "purged";
+type MemoryCandidateState = "prepared" | "accepted" | "rejected" | "expired";
+type MemoryQueryStrategy = "keyword" | "full_text" | "vector" | "auto";
+
+interface MemoryCommandMeta {
+  expectedRevision?: number;
+  idempotencyKey: string;
+  abortSignal?: AbortSignal;
+}
+
+interface MemoryFacade {
+  create(input: MemoryCreateInput & { meta: MemoryCommandMeta }): Promise<MemoryMutationReceipt>;
+  update(input: MemoryUpdateInput & { meta: MemoryCommandMeta }): Promise<MemoryMutationReceipt>;
+  delete(input: { memoryRef: ExactRef<"memory">; meta: MemoryCommandMeta }):
+    Promise<MemoryDeleteReceipt>;
+  get(ref: ExactRef<"memory">): Promise<MemorySnapshot>;
+  list(input: MemoryListQuery): Promise<MemoryPage>;
+  query(input: MemoryQuery): Promise<MemoryQueryResult>;
+  prepareInjection(input: MemoryInjectionInput): Promise<MemoryInjectionReceipt>;
+  prepareExtraction(input: {
+    policyRef: ExactRef<"memory-extraction-policy">;
+    sourceRefs: readonly (
+      | ExactRef<"session">
+      | ExactRef<"agent-run">
+      | ExactRef<"turn">
+      | ExactRef<"agent-iteration">
+      | ExactRef<"model-call">
+      | ExactRef<"result-resource">
+      | ExactRef<"artifact">
+    )[];
+    targetScope: MemoryScope;
+    deadlineAt: string;
+    idempotencyKey: string;
+    abortSignal?: AbortSignal;
+  }): Promise<MemoryCandidate>;
+  acceptCandidate(input: {
+    candidateRef: ExactRef<"memory-candidate">;
+    expectedRevision: number;
+    consentReceiptRef: ExactRef<"consent-receipt">;
+    idempotencyKey: string;
+  }): Promise<MemoryMutationReceipt>;
+  rejectCandidate(input: {
+    candidateRef: ExactRef<"memory-candidate">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }): Promise<MemoryCandidateReceipt>;
+  export(input: MemoryExportInput): Promise<MemoryExportReceipt>;
+  prepareDeleteByScope(input: MemoryScopeDeletePrepareInput):
+    Promise<MemoryScopeDeletePreview>;
+  commitDeleteByScope(input: MemoryScopeDeleteCommitInput):
+    Promise<MemoryScopeDeleteReceipt>;
+  artifactRelations: MemoryArtifactRelationFacade;
+}
+
+interface MemoryRepositoryPort {
+  create(input: MemoryCreateRecord): Promise<MemoryMutationReceipt>;
+  compareAndSet(input: MemoryMutationRecord): Promise<MemoryMutationReceipt>;
+  tombstone(input: MemoryDeleteRecord): Promise<MemoryDeleteReceipt>;
+  get(ref: ExactRef<"memory">): Promise<MemorySnapshot | undefined>;
+  list(input: MemoryRepositoryQuery): Promise<MemoryPage>;
+  claimRetention(input: MemoryRetentionClaim): Promise<MemoryRetentionLease>;
+}
+
+interface MemorySearchPort {
+  capabilities(): Promise<readonly ("keyword" | "full_text" | "vector")[]>;
+  query(input: MemorySearchInput): AsyncIterable<MemorySearchHit>;
+  index(input: MemoryIndexMutation): Promise<MemoryIndexReceipt | "unknown">;
+  remove(input: MemoryIndexMutation): Promise<MemoryIndexReceipt | "unknown">;
+}
+
+interface MemoryContentPort {
+  stage(input: MemoryContentStage): Promise<MemoryContentStageReceipt>;
+  commit(input: MemoryContentCommit): Promise<MemoryContentRef>;
+  destroy(input: MemoryContentDestroy): Promise<MemoryPurgeReceipt | "unknown">;
+}
+
+interface MemoryCandidateRepositoryPort {
+  create(input: PreparedMemoryCandidate): Promise<MemoryCandidate>;
+  compareAndSet(input: MemoryCandidateMutation): Promise<MemoryCandidate>;
+}
+```
+
+### Item-owned DTO 闭包
+
+```ts
+type RetentionPolicy =
+  | { kind: "keep" }
+  | { kind: "expires-at"; expiresAt: string }
+  | { kind: "max-age-days"; days: number };
+
+interface MemoryCreateInput {
+  scope: MemoryScope;
+  kind: string;
+  content: SafeInlineText | ResultResourceRef;
+  tags?: readonly string[];
+  artifactRefs?: readonly ExactRef<"artifact">[];
+  retention: RetentionPolicy;
+}
+interface MemoryUpdateInput {
+  memoryRef: ExactRef<"memory">;
+  kind?: string;
+  content?: SafeInlineText | ResultResourceRef;
+  tags?: readonly string[];
+  artifactRefs?: readonly ExactRef<"artifact">[];
+  retention?: RetentionPolicy;
+}
+interface MemoryMutationReceipt {
+  snapshot: MemorySnapshot;
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+  committedRevision: number;
+  replayed: boolean;
+}
+interface MemoryDeleteReceipt {
+  memoryRef: ExactRef<"memory">;
+  tombstoneRef: ExactRef<"memory-tombstone">;
+  revision: number;
+  purgeState: "pending" | "purged" | "reconciliation_required";
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+  replayed: boolean;
+}
+
+interface MemoryScopeDeletePrepareInput {
+  scope: MemoryScope;
+  expectedScopeRevision: number;
+  reason: "owner-request" | "scope-retention" | "policy-expiry";
+  deadlineAt: string;
+  idempotencyKey: string;
+  abortSignal?: AbortSignal;
+}
+interface MemoryScopeDeletePreview {
+  ref: ExactRef<"memory-delete-preview">;
+  revision: number;
+  scope: MemoryScope;
+  scopeRevision: number;
+  entryRefs: readonly ExactRef<"memory">[]; // bounded page, max 500 per preview
+  itemCount: number;
+  contentBytes: number;
+  previewDigest: string;
+  policyRevision: number;
+  expiresAt: string;
+}
+interface MemoryScopeDeleteCommitInput {
+  previewRef: ExactRef<"memory-delete-preview">;
+  expectedRevision: number;
+  expectedPreviewDigest: string;
+  expectedPolicyRevision: number;
+  idempotencyKey: string;
+  abortSignal?: AbortSignal;
+}
+interface MemoryScopeDeleteReceipt {
+  ref: ExactRef<"memory-scope-delete-receipt">;
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+  previewRef: ExactRef<"memory-delete-preview">;
+  tombstonedCount: number;
+  purgedCount: number;
+  pendingCount: number;
+  lastSafeCursor?: string;
+  state: "completed" | "partial" | "reconciliation_required";
+  replayed: boolean;
+}
+interface MemoryArtifactRelationReceipt {
+  relation: MemoryArtifactRelationSnapshot;
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+  committedMemoryRevision: number;
+  replayed: boolean;
+}
+interface MemoryArtifactRelationPage {
+  items: readonly MemoryArtifactRelationSnapshot[];
+  nextCursor?: string;
+}
+interface ArtifactRelationStatusReceipt {
+  ref: ExactRef<"artifact-status-receipt">;
+  requestedArtifactRef: ExactRef<"artifact">;
+  currentArtifactRef?: ExactRef<"artifact">;
+  status: "active" | "stale" | "deleted" | "revoked";
+  permissionSnapshotRef: ExactRef<"permission-snapshot">;
+  checkedAt: string;
+}
+
+interface MemoryListQuery {
+  scope?: MemoryScope;
+  states?: readonly MemoryEntryState[];
+  cursor?: string;
+  limit: number;
+}
+interface MemoryQuery {
+  scope?: MemoryScope;
+  text: SafeInlineText;
+  strategy: MemoryQueryStrategy;
+  tagAny?: readonly string[];
+  cursor?: string;
+  limit: number;
+  deadlineAt: string;
+  abortSignal?: AbortSignal;
+}
+interface MemoryQueryReceipt {
+  ref: ExactRef<"memory-query-receipt">;
+  requestedStrategy: MemoryQueryStrategy;
+  effectiveStrategy: "keyword" | "full_text" | "vector";
+  queryFingerprint: string;
+  capabilityGap?: string;
+  lastSafeCursor?: string;
+}
+interface MemoryPage {
+  items: readonly MemorySnapshot[];
+  nextCursor?: string;
+}
+interface MemoryQueryHit { snapshot: MemorySnapshot; score: number; }
+interface MemoryQueryResult {
+  items: readonly MemoryQueryHit[];
+  nextCursor?: string;
+  queryReceipt: MemoryQueryReceipt;
+}
+interface MemoryInjectionInput {
+  memoryRefs: readonly ExactRef<"memory">[];
+  tokenBudget: number;
+  targetContextPackRef: ExactRef<"context-pack">;
+  abortSignal?: AbortSignal;
+}
+interface MemoryInjectionReceipt {
+  ref: ExactRef<"memory-injection-receipt">;
+  fragmentRefs: readonly ExactRef<"context-fragment">[];
+  sourceRefs: readonly ExactRef<"memory">[];
+  omittedCount: number;
+  tokensUsed: number;
+}
+
+type MemorySourceRef =
+  | ExactRef<"session"> | ExactRef<"agent-run"> | ExactRef<"turn">
+  | ExactRef<"agent-iteration"> | ExactRef<"model-call">
+  | ExactRef<"result-resource"> | ExactRef<"artifact">;
+interface MemoryCandidate {
+  ref: ExactRef<"memory-candidate">;
+  revision: number;
+  state: MemoryCandidateState;
+  policyRef: ExactRef<"memory-extraction-policy">;
+  targetScope: MemoryScope;
+  proposedKind: string;
+  proposedContentRef: ResultResourceRef;
+  contentHash: string;
+  sourceRefs: readonly MemorySourceRef[];
+  sourceFingerprint: string;
+  retention: RetentionPolicy;
+  confidencePermille: number;
+  validatorReceiptRef: ExactRef<"validation-receipt">;
+  expiresAt: string;
+}
+interface MemoryCandidateReceipt {
+  candidate: MemoryCandidate;
+  replayed: boolean;
+}
+
+interface MemoryExportInput {
+  scope?: MemoryScope;
+  states?: readonly MemoryEntryState[];
+  schemaVersion: 1;
+  redactionProfile: "standard" | "private";
+  includeContent: "none" | "authorized";
+  deadlineAt: string;
+  idempotencyKey: string;
+  abortSignal?: AbortSignal;
+}
+interface MemoryExportReceipt {
+  exportRef: ExactRef<"memory-export">;
+  manifestRef: ExactRef<"memory-export-manifest">;
+  resourceRef: ResultResourceRef;
+  digest: string;
+  itemCount: number;
+  omittedCount: number;
+  replayed: boolean;
+}
+
+interface MemoryCreateRecord {
+  ownerFingerprint: string;
+  input: MemoryCreateInput;
+  inputFingerprint: string;
+  idempotencyKey: string;
+}
+interface MemoryMutationRecord {
+  ownerFingerprint: string;
+  input: MemoryUpdateInput;
+  expectedRevision: number;
+  inputFingerprint: string;
+  idempotencyKey: string;
+}
+interface MemoryDeleteRecord {
+  ownerFingerprint: string;
+  memoryRef: ExactRef<"memory">;
+  expectedRevision: number;
+  idempotencyKey: string;
+}
+interface MemoryRepositoryQuery {
+  ownerFingerprint: string;
+  scope?: MemoryScope;
+  states?: readonly MemoryEntryState[];
+  cursor?: string;
+  limit: number;
+}
+interface MemoryRetentionClaim {
+  memoryRef: ExactRef<"memory">;
+  expectedRevision: number;
+  workerRef: ExactRef<"worker">;
+  leaseMs: number;
+}
+interface MemoryRetentionLease {
+  leaseRef: ExactRef<"memory-retention-lease">;
+  memoryRef: ExactRef<"memory">;
+  fence: number;
+  expiresAt: string;
+}
+
+interface MemorySearchInput {
+  ownerFingerprint: string;
+  queryFingerprint: string;
+  text: SafeInlineText;
+  strategy: "keyword" | "full_text" | "vector";
+  scope?: MemoryScope;
+  limit: number;
+  cursor?: string;
+}
+interface MemorySearchHit { memoryRef: ExactRef<"memory">; score: number; }
+interface MemoryIndexMutation {
+  memoryRef: ExactRef<"memory">;
+  revision: number;
+  contentRef?: MemoryContentRef;
+  idempotencyKey: string;
+}
+interface MemoryIndexReceipt {
+  ref: ExactRef<"memory-index-receipt">;
+  memoryRef: ExactRef<"memory">;
+  revision: number;
+  state: "indexed" | "removed";
+}
+type MemoryContentRef = ExactRef<"memory-content">;
+interface MemoryContentStage { content: SafeInlineText | ResultResourceRef; maxBytes: number; }
+interface MemoryContentStageReceipt {
+  stageRef: ExactRef<"memory-content-stage">;
+  contentHash: string;
+  byteLength: number;
+}
+interface MemoryContentCommit {
+  stageRef: ExactRef<"memory-content-stage">;
+  expectedContentHash: string;
+}
+interface MemoryContentDestroy { contentRef: MemoryContentRef; idempotencyKey: string; }
+interface MemoryPurgeReceipt {
+  ref: ExactRef<"memory-purge-receipt">;
+  contentRef: MemoryContentRef;
+  state: "purged";
+}
+interface PreparedMemoryCandidate {
+  ownerFingerprint: string;
+  policyRef: ExactRef<"memory-extraction-policy">;
+  targetScope: MemoryScope;
+  proposedKind: string;
+  proposedContentRef: ResultResourceRef;
+  contentHash: string;
+  sourceRefs: readonly MemorySourceRef[];
+  sourceFingerprint: string;
+  retention: RetentionPolicy;
+  confidencePermille: number;
+  validatorReceiptRef: ExactRef<"validation-receipt">;
+  expiresAt: string;
+  idempotencyKey: string;
+}
+interface MemoryCandidateMutation {
+  candidateRef: ExactRef<"memory-candidate">;
+  expectedRevision: number;
+  from: "prepared";
+  to: "accepted" | "rejected" | "expired";
+  consentReceiptRef?: ExactRef<"consent-receipt">;
+  idempotencyKey: string;
+}
+```
+
+`ExactRef`、`OwnerScope`、`SafeInlineText`、`ResultResourceRef`、`AbortSignal` 属公共/前置 Contract；ITEM-19 不重定义。tags 各≤128 bytes/最多64，artifact/source refs 最多128，list/query limit `1..200`，inline content UTF-8 ≤16 KiB，所有时间 RFC 3339 UTC。
+
+`MemorySnapshot` 必须包含 `state`、`revision`、`schemaVersion`；public output 的 owner 仅是 Runtime-derived opaque OwnerScope projection，不可作为下一命令的 authority。
+
+## explicit harvest、状态与恢复不变量
+
+- extraction/harvest 是同一显式两阶段能力：`prepareExtraction` 只创建 `ExactRef<"memory-candidate">`；只有带 exact consent receipt 的 `acceptCandidate` 委托唯一 Memory create。默认 policy unavailable，Session/Agent/Hook/Skill/Tool terminal event 不触发长期写。
+- harvest source 可绑定 exact Session/Run/Turn/Iteration/Model Call/ResultResource/Artifact；availability/partial/unavailable 与执行状态只消费 ITEM-03/04/08 canonical receipts。stop/retry/restore 不把旧 source ref 重绑到新 Turn，新的来源必须重新 prepare candidate。
+- Candidate 状态 `prepared→accepted|rejected|expired`；accepted/rejected/expired terminal。policy/source/content hash/owner/scope/consent/current revision 任一漂移必须重新 prepare。
+- Entry `active→tombstoned→purge_pending→purged`；purge key-first，unknown 保持 purge_pending + canonical Effect state `reconciliation-required`。普通 CAS 是 `mutating_local`，外部 index 是 `mutating_external`；不发明第二 Effect 词表。
+- Memory→Artifact relation 的 durable owner 只有 Memory application service；ITEM-23 status/permission 只读 projection 决定 `active|stale|deleted|revoked`，`removed` 只由 Memory CAS 写入。非 active relation 不读取/注入/导出 Artifact 正文，stale 不解析 latest。
+- 同 idempotency key + 同 canonical fingerprint replay；异 fingerprint 一律 `IDEMPOTENCY_CONFLICT`，不得映射为 `MEMORY_INVALID_INPUT`。
+- query limit `1..200`，inline content UTF-8 ≤16 KiB；更大内容必须 ResultResourceRef。cursor 绑定 owner/scope/query/schema/strategy fingerprint。
+
+扩展稳定错误：
+
+| code | category | retryable | recovery |
+|---|---|---:|---|
+| `IDEMPOTENCY_CONFLICT` | conflict | false | none |
+| `MEMORY_CANDIDATE_NOT_FOUND` | validation | false | none |
+| `MEMORY_CANDIDATE_STALE` | conflict | true | resume |
+| `MEMORY_EXTRACTION_DISABLED` | policy | false | none |
+| `MEMORY_EXTRACTION_CONSENT_REQUIRED` | policy | false | resume |
+| `MEMORY_EXPORT_SCHEMA_UNSUPPORTED` | validation | false | none |
+| `MEMORY_EXPORT_INCOMPLETE` | persistence | true | retry |
+| `MEMORY_PURGE_UNCERTAIN` | reconciliation | false | reconcile |
+| `MEMORY_INDEX_OUTCOME_UNKNOWN` | reconciliation | false | reconcile |
+| `MEMORY_ARTIFACT_RELATION_NOT_FOUND` | validation | false | none |
+| `MEMORY_ARTIFACT_RELATION_STALE` | conflict | true | resume |
+| `MEMORY_ARTIFACT_RELATION_DENIED` | policy | false | none |
+| `MEMORY_ARTIFACT_STATUS_UNAVAILABLE` | unavailable | false | resume |
+
+Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。

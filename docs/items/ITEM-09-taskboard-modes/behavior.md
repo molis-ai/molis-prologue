@@ -1,0 +1,35 @@
+# ITEM-09 TaskBoard Modes Behavior
+
+## 1. Board readiness
+
+Readiness 与 failure propagation 只由 committed Plan snapshot中的 `DependencyFailurePolicy` 决定。Runtime 不能根据 prompt、worker数或错误文案选策略。Board mutation 以一个 CAS+journal transaction提交，公开 event由 ITEM-04 outbox投影。
+
+## 2. Behavior matrix
+
+| Behavior ID | 场景 | Oracle |
+|---|---|---|
+| BEH-ITEM-09-001 | 原子导入无环 Plan并依次完成 | readiness依 dependency推进；全部必需 nodes succeeded→Board succeeded；snapshot replay一致 |
+| BEH-ITEM-09-002 | cycle/self/dangling/duplicate/超预算/缺 failure policy | 整体拒绝；node/dependency write=0；Board revision不变 |
+| BEH-ITEM-09-003 | Plan 模型请求 file write/command/network Tool | file/command/toolNetwork/otherExternal dispatch=0；mode deny event；ITEM-03 modelTransport可>0且单独受policy |
+| BEH-ITEM-09-004 | valid current confirmation commit Exit Plan | response consume、Run build mode、transition receipt、outbox原子成功；之后每个Effect仍独立求值 |
+| BEH-ITEM-09-005 | old plan/policy、other owner/run、expired/consumed/denied response | transition error；Run仍plan；mode receipt count=0；旧grant不可复用 |
+| BEH-ITEM-09-006 | Plan生成/approval等待/transition cancel或timeout | 未提交Plan无partial Board；request expired/cancelled；不自动build |
+| BEH-ITEM-09-007 | 重复 mutation/ingestion/transition；同key异input | 同输入原receipt；异输入 conflict；node/transition不重复 |
+| BEH-ITEM-09-008 | snapshot/outbox/response-consume/mode-commit任一kill window | restart得到唯一graph/mode；已commit只补event；不能出现approval consumed但mode未知 |
+| BEH-ITEM-09-009 | 两worker更新Node或两个transition | expectedRevision只允许一个；失败者稳定 conflict；terminal state不覆盖 |
+| BEH-ITEM-09-010 | dependency failed/cancelled | 按 frozen fail/cancel/block policy产生精确传递 states；不调度不满足dependency节点 |
+| BEH-ITEM-09-011 | mode切换时Host/parent ceiling更窄 | effective仍是交集；mode名称不增加root/network/tool；不允许silent profile fallback |
+| BEH-ITEM-09-012 | Plan/node含源码、prompt、path、secret | Board/event/page仅bounded summary + ResultResourceRef；error无正文 |
+| BEH-ITEM-09-013 | 同 fixture production domain 与Mock | snapshots/events/errors/receipts/counters一致；真实Host另证dispatch=0 |
+| BEH-ITEM-09-014 | Ask/Debug extension（P1） | P1 ask请求write/network；P1 debug请求非allowlist诊断或任意mutation；Host/parent更窄 | ask仅safe_read；debug仅exact diagnostic allowlist；所有write/network/root counters=0；ceiling仍取交集；experimental Mock parity不进入P0 Gate |
+| BEH-ITEM-09-015 | P0 experimental-mode deny | P0 resolver收到ask/debug/其他unknown discriminant | schema boundary零写/dispatch且无fallback；P0 API/types/report不出现experimental union member |
+
+## 3. Failure propagation examples
+
+- `A failed → B depends A → C depends B`：`fail-dependents` 使 B/C=`failed(upstream-failed)`；`cancel-dependents` 使未开始B/C=`cancelled`；`block-dependents` 使B/C=`blocked`。
+- Sibling D 不依赖 A 时保持原状态；禁止因为“同一个Plan”隐式取消。
+- 正在执行 dependent遇到cancel policy时只收到 ITEM-08 stop request；其最终 failed/cancelled/reconcile事实决定Board terminal，不能伪称已撤销副作用。
+
+## 4. Crash and non-rollbackable facts
+
+Board/Plan/mode store可通过CAS/outbox恢复；已发生 Provider transport、Tool/Host effect不由Board rollback。Exit Plan commit如果无法证明 response consume与mode CAS原子一致，必须保持plan并暴露 conflict/reconcile evidence，绝不能默认build。任何实现把Provider transport计入Agent network effect来禁止Plan模型，或反向把 network Tool伪装为Provider transport，都触发 `contract_review`。

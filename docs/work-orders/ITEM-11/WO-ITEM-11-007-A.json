@@ -1,0 +1,530 @@
+{
+  "schemaVersion": "1.0.0",
+  "workOrderId": "WO-ITEM-11-007-A",
+  "revision": 4,
+  "issuedAt": "2026-08-03T21:57:49.334Z",
+  "issuedBy": "gpt-5.6-sol/xhigh",
+  "itemId": "ITEM-11",
+  "actionId": "ACT-ITEM-11-007",
+  "deliveryPriority": "P0",
+  "releaseTarget": "M4",
+  "artifactState": "draft",
+  "blockers": [
+    {
+      "id": "B-SSOT-ITEM-11",
+      "kind": "dependency",
+      "summary": "ITEM-11 remains in SSOT design state and is not ready for execution",
+      "source": "docs/development/ssot.md#ITEM-11"
+    },
+    {
+      "id": "B-LUNA-MAX-UNAVAILABLE",
+      "kind": "capability",
+      "summary": "gpt-5.6-luna with max reasoning is unavailable in the current execution environment",
+      "source": "AGENTS.md#模型与-Agent-分工"
+    },
+    {
+      "id": "B-D-11",
+      "kind": "decision",
+      "summary": "D-11 is unconfirmed and affects this Work Order boundary",
+      "source": "docs/development/ssot.md#D-11"
+    },
+    {
+      "id": "B-SPLIT-ITEM-11-007",
+      "kind": "contract_conflict",
+      "summary": "P0/P1 validation paths must remain disjoint",
+      "source": "docs/items/ITEM-11-context-instructions-compaction/plan.md#ACT-ITEM-11-007"
+    }
+  ],
+  "ssotItemStateAtIssue": "design",
+  "sourceSnapshot": {
+    "requirements": {
+      "path": "docs/requirements.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:44e977a0fb9bfc5006815a67be6f6b1b72317e1353a96d735ef184b50df3606a"
+    },
+    "architecture": {
+      "path": "docs/architecture.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:ea02a2d418ba5e049e4ea89f2457f53c24b118344c7f01bae2698cf0fd0f6ea2"
+    },
+    "ssot": {
+      "path": "docs/development/ssot.md",
+      "anchor": "ITEM-11",
+      "digestScope": "registry_row",
+      "digest": "sha256:24fb3bb3fafd52e6976b1a508ed77d9df1841b785f425c2cb5236fd77d170240"
+    },
+    "plan": {
+      "path": "docs/items/ITEM-11-context-instructions-compaction/plan.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:730b9932685194e147f6d32eb483bdb591c0bf81ff50bee7fb2cbb86833322c9"
+    },
+    "contract": {
+      "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+    },
+    "behavior": {
+      "path": "docs/items/ITEM-11-context-instructions-compaction/behavior.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:d4f4077c2732e4967336f1c61854e6c08c4222f3c65ee40af19ae00a72efcd61"
+    }
+  },
+  "outcome": "Deliver P0 Context facade, Mock parity and consumer suite with exact refs, bounded outputs, stable errors and evidence for the frozen ACT-ITEM-11-007 boundary.",
+  "scope": {
+    "included": [
+      "P0 Context facade, Mock parity and consumer suite",
+      "Exact requirements: A-14, A-15, A-15b, A-25, A-26",
+      "Single owner boundary: packages/sdk/src/public/agent/context.ts | packages/sdk/src/testing/mock-context-source.ts | packages/sdk/test/item-11/p0/**"
+    ],
+    "excluded": [
+      "Public or Port contract mutation",
+      "Files outside the explicit write allowlist",
+      "Unapproved vendor-in, product UI and consumer-owned state"
+    ],
+    "singleCommitBoundary": true
+  },
+  "contractCoverage": {
+    "requirements": [
+      "A-14",
+      "A-15",
+      "A-15b",
+      "A-25",
+      "A-26"
+    ],
+    "consumes": [
+      {
+        "id": "CTR-ITEM-11-001",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-002",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-003",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-004",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-005",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-007",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-008",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-009",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-010",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      }
+    ],
+    "produces": [
+      {
+        "id": "CTR-ITEM-11-008",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-009",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      },
+      {
+        "id": "CTR-ITEM-11-010",
+        "version": "1",
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "digest": "sha256:d7249dc92eabcfe93fa11829db1f7e5a22fb0f5e7b6aff1e19fdf88407b2ce42"
+      }
+    ],
+    "behaviors": [
+      "BEH-ITEM-11-001",
+      "BEH-ITEM-11-002",
+      "BEH-ITEM-11-003",
+      "BEH-ITEM-11-004",
+      "BEH-ITEM-11-005",
+      "BEH-ITEM-11-006",
+      "BEH-ITEM-11-007",
+      "BEH-ITEM-11-008"
+    ],
+    "contractMutationAllowed": false
+  },
+  "prerequisites": {
+    "decisions": [
+      {
+        "id": "D-11",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-11",
+        "digest": "sha256:931b47a25407ceb1713d3c036668b88bea8a7b76e00467ad918cbb640953f8e3"
+      }
+    ],
+    "workOrders": [
+      {
+        "workOrderId": "WO-ITEM-11-001",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/ITEM-11/WO-ITEM-11-001.evidence.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-11-002",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/ITEM-11/WO-ITEM-11-002.evidence.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-11-003",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/ITEM-11/WO-ITEM-11-003.evidence.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-11-004",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/ITEM-11/WO-ITEM-11-004.evidence.json",
+        "manifestDigest": null
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "gpt-5.6-luna-max",
+        "requiredState": "available",
+        "evidenceRef": "environment:model-capability-preflight"
+      },
+      {
+        "id": "node-toolchain",
+        "requiredState": "available",
+        "evidenceRef": "preflight:corepack-pnpm-version"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "action_design",
+      "kind": "artifact",
+      "sourceRef": "docs/items/ITEM-11-context-instructions-compaction/plan.md#ACT-ITEM-11-007",
+      "typeOrSchema": "frozen-action-row-v1",
+      "required": true,
+      "validation": "Action ID, priority split, input and owner paths must match the source snapshot digest"
+    },
+    {
+      "id": "contract_bundle",
+      "kind": "contract",
+      "sourceRef": "CTR-ITEM-11-001,CTR-ITEM-11-002,CTR-ITEM-11-003,CTR-ITEM-11-004,CTR-ITEM-11-005,CTR-ITEM-11-007,CTR-ITEM-11-008,CTR-ITEM-11-009,CTR-ITEM-11-010",
+      "typeOrSchema": "exact-contract-ref-set-v1",
+      "required": true,
+      "validation": "Every exact CTR id, version, path and digest must match contractCoverage.consumes"
+    },
+    {
+      "id": "oracle_fixture",
+      "kind": "fixture",
+      "sourceRef": "packages/sdk/test/fixtures/item-11/context-pack.v1.json",
+      "typeOrSchema": "FX-ITEM-11-001",
+      "required": true,
+      "validation": "Fixture path, source classification and oracle must match this Work Order"
+    },
+    {
+      "id": "predecessor_1",
+      "kind": "predecessor_evidence",
+      "sourceRef": "artifacts/evidence/ITEM-11/WO-ITEM-11-001.evidence.json",
+      "typeOrSchema": "work-order-evidence-manifest-1.0.0",
+      "required": true,
+      "validation": "Evidence manifest must be accepted and its digest must replace the pending null before dispatch"
+    },
+    {
+      "id": "predecessor_2",
+      "kind": "predecessor_evidence",
+      "sourceRef": "artifacts/evidence/ITEM-11/WO-ITEM-11-002.evidence.json",
+      "typeOrSchema": "work-order-evidence-manifest-1.0.0",
+      "required": true,
+      "validation": "Evidence manifest must be accepted and its digest must replace the pending null before dispatch"
+    },
+    {
+      "id": "predecessor_3",
+      "kind": "predecessor_evidence",
+      "sourceRef": "artifacts/evidence/ITEM-11/WO-ITEM-11-003.evidence.json",
+      "typeOrSchema": "work-order-evidence-manifest-1.0.0",
+      "required": true,
+      "validation": "Evidence manifest must be accepted and its digest must replace the pending null before dispatch"
+    },
+    {
+      "id": "predecessor_4",
+      "kind": "predecessor_evidence",
+      "sourceRef": "artifacts/evidence/ITEM-11/WO-ITEM-11-004.evidence.json",
+      "typeOrSchema": "work-order-evidence-manifest-1.0.0",
+      "required": true,
+      "validation": "Evidence manifest must be accepted and its digest must replace the pending null before dispatch"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "atomic_output",
+      "kind": "source",
+      "pathOrSymbol": "packages/sdk/src/public/agent/context.ts | packages/sdk/src/testing/mock-context-source.ts | packages/sdk/test/item-11/p0/**",
+      "ownerItem": "ITEM-11",
+      "completion": "Every listed path implements only ACT-ITEM-11-007; required validation and handoff evidence are produced without unresolved findings"
+    }
+  ],
+  "fileAccess": {
+    "readAllow": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-11-context-instructions-compaction/plan.md",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-11-context-instructions-compaction/contract.md",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-11-context-instructions-compaction/behavior.md",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/fixtures/item-11/context-pack.v1.json",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/fixtures/item-11/nested-rules.v1/",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/fixtures/item-11/ignore-tree.v1/",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/fixtures/item-11/compaction-crash.v1.json",
+        "reason": "Read frozen source, contract, behavior or oracle input"
+      }
+    ],
+    "writeAllow": [
+      {
+        "path": "packages/sdk/src/public/agent/context.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-11"
+      },
+      {
+        "path": "packages/sdk/src/testing/mock-context-source.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-11"
+      },
+      {
+        "path": "packages/sdk/test/item-11/p0/**",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-11"
+      }
+    ],
+    "deny": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "需求真相源仅由 Sol XHigh 维护"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "架构变更必须进入 contract review"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "执行 Work Order 不更新交付状态"
+      },
+      {
+        "path": "docs/items/ITEM-11-*/**",
+        "reason": "Item 设计文档冻结且不可由执行者修改"
+      },
+      {
+        "path": "packages/sdk/src/composition/index.ts",
+        "reason": "共享 composition root 由 ITEM-01 owner 合入"
+      },
+      {
+        "path": "packages/sdk/src/public/index.ts",
+        "reason": "共享 public barrel 由 ITEM-01 owner 合入"
+      },
+      {
+        "path": "**/@adeptify/**",
+        "reason": "禁止新增 Adeptify runtime/path dependency"
+      },
+      {
+        "path": "docs/VENDOR.md",
+        "reason": "本批次不授权 vendor-in"
+      }
+    ],
+    "sharedWrites": []
+  },
+  "fixtures": [
+    {
+      "id": "FX-ITEM-11-001",
+      "path": "packages/sdk/test/fixtures/item-11/context-pack.v1.json",
+      "kind": "golden",
+      "source": "hand-authored synthetic context entries",
+      "oracle": "固定 entry 顺序、fingerprint、omission 与 required overflow error",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-11-002",
+      "path": "packages/sdk/test/fixtures/item-11/nested-rules.v1/",
+      "kind": "golden",
+      "source": "generated CC0 nested rule tree",
+      "oracle": "root 到 leaf override、same-directory duplicate、manual 与 glob match 精确",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-11-003",
+      "path": "packages/sdk/test/fixtures/item-11/ignore-tree.v1/",
+      "kind": "golden",
+      "source": "generated CC0 ignore tree",
+      "oracle": "hard sensitive、source precedence、nested negation、symlink 与 out-of-root 精确",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    },
+    {
+      "id": "FX-ITEM-11-004",
+      "path": "packages/sdk/test/fixtures/item-11/compaction-crash.v1.json",
+      "kind": "fault_injection",
+      "source": "generated compaction crash schedule",
+      "oracle": "required refs 保留、old-or-new snapshot、terminal commit 后 summarize count 不增加",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    }
+  ],
+  "validation": [
+    {
+      "id": "VAL-ITEM-11-001",
+      "program": "pnpm",
+      "args": [
+        "--filter",
+        "@prologue/sdk",
+        "test",
+        "--",
+        "item-11"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 180,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-11-008",
+        "CTR-ITEM-11-009",
+        "CTR-ITEM-11-010",
+        "BEH-ITEM-11-001",
+        "BEH-ITEM-11-002",
+        "BEH-ITEM-11-003",
+        "BEH-ITEM-11-004",
+        "BEH-ITEM-11-005",
+        "BEH-ITEM-11-006",
+        "BEH-ITEM-11-007",
+        "BEH-ITEM-11-008"
+      ],
+      "evidencePath": "artifacts/evidence/ITEM-11/VAL-ITEM-11-001.json"
+    }
+  ],
+  "failureHandling": {
+    "beforeCommit": "Do not publish a snapshot, facade, receipt or capability when validation fails before the Action commit boundary.",
+    "partialCommit": "Reject the partial source boundary and keep the previous published API or snapshot unchanged.",
+    "crashRecovery": "Re-run deterministic validation from the frozen source digest; no external effect may be inferred from source files.",
+    "rollbackKind": "revert_patch",
+    "rollbackSteps": [
+      "Revert the scoped source patch",
+      "Restore the prior generated/API report if changed"
+    ],
+    "nonRollbackable": [],
+    "contractEscalation": {
+      "triggers": [
+        "public_api",
+        "port_contract",
+        "state_machine",
+        "security",
+        "recovery",
+        "file_owner_conflict"
+      ],
+      "action": "stop_and_request_contract_review"
+    }
+  },
+  "handoff": {
+    "executor": {
+      "model": "gpt-5.6-luna",
+      "reasoning": "max"
+    },
+    "reviewer": {
+      "model": "gpt-5.6-sol",
+      "reasoning": "xhigh"
+    },
+    "evidenceManifestPath": "artifacts/evidence/ITEM-11/WO-ITEM-11-007-A.evidence.json",
+    "summaryRequired": true,
+    "unresolvedMustBeEmpty": true
+  },
+  "evidenceRequirements": [
+    {
+      "id": "EV-ITEM-11-013",
+      "kind": "contract",
+      "proves": [
+        "CTR-ITEM-11-008",
+        "CTR-ITEM-11-009",
+        "CTR-ITEM-11-010"
+      ],
+      "acceptance": "All exact contract outputs and stable errors match the frozen contract digest with no public or Port drift."
+    },
+    {
+      "id": "EV-ITEM-11-014",
+      "kind": "behavior",
+      "proves": [
+        "BEH-ITEM-11-001",
+        "BEH-ITEM-11-002",
+        "BEH-ITEM-11-003",
+        "BEH-ITEM-11-004",
+        "BEH-ITEM-11-005",
+        "BEH-ITEM-11-006",
+        "BEH-ITEM-11-007",
+        "BEH-ITEM-11-008"
+      ],
+      "acceptance": "Every listed behavior oracle passes with deterministic Runtime/Mock-visible facts."
+    }
+  ]
+}

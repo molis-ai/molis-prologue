@@ -1,0 +1,408 @@
+{
+  "schemaVersion": "1.0.0",
+  "workOrderId": "WO-ITEM-02-007",
+  "revision": 5,
+  "issuedAt": "2026-08-04T05:35:00+08:00",
+  "issuedBy": "gpt-5.6-sol/xhigh",
+  "itemId": "ITEM-02",
+  "actionId": "ACT-ITEM-02-007",
+  "deliveryPriority": "P0",
+  "releaseTarget": "M2",
+  "artifactState": "draft",
+  "blockers": [
+    {
+      "id": "DECISION-D-02-UNCONFIRMED",
+      "kind": "decision",
+      "summary": "D-02 remains unconfirmed and blocks this release slice",
+      "source": "docs/development/ssot.md#6"
+    },
+    {
+      "id": "DECISION-D-09-UNCONFIRMED",
+      "kind": "decision",
+      "summary": "D-09 remains unconfirmed and blocks this release slice",
+      "source": "docs/development/ssot.md#6"
+    },
+    {
+      "id": "DECISION-D-11-UNCONFIRMED",
+      "kind": "decision",
+      "summary": "D-11 remains unconfirmed and blocks this release slice",
+      "source": "docs/development/ssot.md#6"
+    },
+    {
+      "id": "SSOT-ITEM-02-NOT-READY",
+      "kind": "dependency",
+      "summary": "ITEM-02 SSOT state is design; dispatch requires ready",
+      "source": "docs/development/ssot.md#ITEM-02"
+    },
+    {
+      "id": "CAP-GPT-5.6-LUNA-MAX",
+      "kind": "capability",
+      "summary": "Current runtime cannot resolve gpt-5.6-luna with reasoning=max",
+      "source": "docs/development/ssot.md#8"
+    }
+  ],
+  "ssotItemStateAtIssue": "design",
+  "sourceSnapshot": {
+    "requirements": {
+      "path": "docs/requirements.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:44e977a0fb9bfc5006815a67be6f6b1b72317e1353a96d735ef184b50df3606a"
+    },
+    "architecture": {
+      "path": "docs/architecture.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:ea02a2d418ba5e049e4ea89f2457f53c24b118344c7f01bae2698cf0fd0f6ea2"
+    },
+    "ssot": {
+      "path": "docs/development/ssot.md",
+      "anchor": "ITEM-02",
+      "digestScope": "registry_row",
+      "digest": "sha256:406ecfd651dbf53ac7b40d084a2c828a3d8e0cf1ab68c66e39c03ef3b1fc9625"
+    },
+    "plan": {
+      "path": "docs/items/ITEM-02-runtime-host-storage/plan.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:b7b30c8b85d82f32d0a3b4e3c5f125a38572dc10b096c566dcdbe34ed482fb23"
+    },
+    "contract": {
+      "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:5e80500d0cbf831c81fcaff6e151c3f626961fc06cb3bb29f47a4815358ee2d7"
+    },
+    "behavior": {
+      "path": "docs/items/ITEM-02-runtime-host-storage/behavior.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:29aa76403daeeb66d89f665dd1ab471240b192a30f7e106a42fa355bdfdf7199"
+    }
+  },
+  "outcome": "写 packages/sdk/src/kernel/lifecycle.ts、packages/sdk/src/composition/create-runtime.ts、packages/sdk/test/item-02/runtime-lifecycle.test.ts；owner ITEM-02",
+  "scope": {
+    "included": [
+      "Implement and verify packages/sdk/src/kernel/lifecycle.ts",
+      "Implement and verify packages/sdk/src/composition/create-runtime.ts",
+      "Implement and verify packages/sdk/test/item-02/runtime-lifecycle.test.ts"
+    ],
+    "excluded": [
+      "startup 不发 Provider/Tool/network；不创建领域 service 第二 owner"
+    ],
+    "singleCommitBoundary": true
+  },
+  "contractCoverage": {
+    "requirements": [
+      "R-01",
+      "R-02",
+      "R-05"
+    ],
+    "consumes": [
+      {
+        "id": "CTR-ITEM-02-001",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+        "digest": "sha256:5e80500d0cbf831c81fcaff6e151c3f626961fc06cb3bb29f47a4815358ee2d7"
+      },
+      {
+        "id": "CTR-ITEM-02-006",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+        "digest": "sha256:5e80500d0cbf831c81fcaff6e151c3f626961fc06cb3bb29f47a4815358ee2d7"
+      },
+      {
+        "id": "CTR-ITEM-02-007",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+        "digest": "sha256:5e80500d0cbf831c81fcaff6e151c3f626961fc06cb3bb29f47a4815358ee2d7"
+      }
+    ],
+    "produces": [
+      {
+        "id": "CTR-ITEM-02-001",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+        "digest": "sha256:5e80500d0cbf831c81fcaff6e151c3f626961fc06cb3bb29f47a4815358ee2d7"
+      },
+      {
+        "id": "CTR-ITEM-02-006",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+        "digest": "sha256:5e80500d0cbf831c81fcaff6e151c3f626961fc06cb3bb29f47a4815358ee2d7"
+      },
+      {
+        "id": "CTR-ITEM-02-007",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+        "digest": "sha256:5e80500d0cbf831c81fcaff6e151c3f626961fc06cb3bb29f47a4815358ee2d7"
+      }
+    ],
+    "behaviors": [
+      "BEH-ITEM-02-001",
+      "BEH-ITEM-02-004",
+      "BEH-ITEM-02-011"
+    ],
+    "contractMutationAllowed": false
+  },
+  "prerequisites": {
+    "decisions": [
+      {
+        "id": "D-02",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-02",
+        "digest": "sha256:f30b1da8946f09949e5c6e226f1b8fbe8f708e49611ad2375c2049671db87876"
+      },
+      {
+        "id": "D-09",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-09",
+        "digest": "sha256:3a9efadc4f342dd97370f4e1e9ecf426a26ed9aebbad20d11b6a7644c9441f2d"
+      },
+      {
+        "id": "D-11",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-11",
+        "digest": "sha256:931b47a25407ceb1713d3c036668b88bea8a7b76e00467ad918cbb640953f8e3"
+      }
+    ],
+    "workOrders": [
+      {
+        "workOrderId": "WO-ITEM-02-001",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-02-001-r4.manifest.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-02-002",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-02-002-r4.manifest.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-02-006",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-02-006-r4.manifest.json",
+        "manifestDigest": null
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "gpt-5.6-luna/max",
+        "requiredState": "available",
+        "evidenceRef": "dispatch-preflight:model-capability"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "frozen-action-input",
+      "kind": "contract",
+      "sourceRef": "CTR-ITEM-02-001",
+      "typeOrSchema": "Host + adapters + lifecycle deadline",
+      "required": true,
+      "validation": "All exact refs, source digests, owner scope, revisions, fixtures and prerequisite evidence must match this Work Order revision before the first write"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "atomic-action-output",
+      "kind": "source",
+      "pathOrSymbol": "packages/sdk/src/kernel/lifecycle.ts",
+      "ownerItem": "ITEM-02",
+      "completion": "写 packages/sdk/src/kernel/lifecycle.ts、packages/sdk/src/composition/create-runtime.ts、packages/sdk/test/item-02/runtime-lifecycle.test.ts；owner ITEM-02"
+    }
+  ],
+  "fileAccess": {
+    "readAllow": [
+      {
+        "path": "docs/items/ITEM-02-runtime-host-storage/plan.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-02-runtime-host-storage/contract.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-02-runtime-host-storage/behavior.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/requirements.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "packages/sdk/test/fixtures/item-02/lease-race-v1.json",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      }
+    ],
+    "writeAllow": [
+      {
+        "path": "packages/sdk/src/kernel/lifecycle.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-02"
+      },
+      {
+        "path": "packages/sdk/src/composition/create-runtime.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-02"
+      },
+      {
+        "path": "packages/sdk/test/item-02/runtime-lifecycle.test.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-02"
+      }
+    ],
+    "deny": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Requirements are Sol-owned design truth and immutable during execution"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Architecture is Sol-owned design truth and immutable during execution"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Status truth is controlled by the main session, not the executor"
+      },
+      {
+        "path": "docs/items/",
+        "reason": "Item Plan, Contract and Behavior cannot be changed by Luna execution"
+      },
+      {
+        "path": "docs/work-orders/",
+        "reason": "The immutable authorization package cannot be edited by its executor"
+      },
+      {
+        "path": "vendor-unregistered/**",
+        "reason": "Unregistered vendor-in and external runtime dependencies are forbidden"
+      }
+    ],
+    "sharedWrites": []
+  },
+  "fixtures": [
+    {
+      "id": "FX-ITEM-02-007",
+      "path": "packages/sdk/test/fixtures/item-02/lease-race-v1.json",
+      "kind": "fault_injection",
+      "source": "virtual clock schedule；无敏感；project-owned",
+      "oracle": "lease takeover 后旧 fence 所有写入 LEASE_LOST",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    }
+  ],
+  "validation": [
+    {
+      "id": "VAL-ITEM-02-002",
+      "program": "corepack",
+      "args": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "packages/sdk/test/item-02/secure-content.contract.test.ts",
+        "packages/sdk/test/item-02/schema-migration.test.ts",
+        "packages/sdk/test/item-02/runtime-lifecycle.test.ts",
+        "packages/sdk/test/item-02/runtime-host-parity.test.ts",
+        "--reporter=json",
+        "--outputFile=artifacts/evidence/work-orders/WO-ITEM-02-007/VAL-ITEM-02-002.json"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 240,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-02-001",
+        "CTR-ITEM-02-006",
+        "CTR-ITEM-02-007",
+        "BEH-ITEM-02-001",
+        "BEH-ITEM-02-004",
+        "BEH-ITEM-02-011"
+      ],
+      "evidencePath": "artifacts/evidence/work-orders/WO-ITEM-02-007/VAL-ITEM-02-002.report.json"
+    }
+  ],
+  "failureHandling": {
+    "beforeCommit": "Stop with precondition_failed and leave zero Action-owned writes when any digest, ref, fixture, owner, capability or predecessor evidence check fails.",
+    "partialCommit": "Inspect only the Action-owned paths and durable receipts; never infer success from a partial file set or from an external side effect without its receipt.",
+    "crashRecovery": "Resume from the last verified repository or Host receipt when the frozen behavior permits it; otherwise mark reconciliation_required and do not replay an uncertain effect.",
+    "rollbackKind": "revert_patch",
+    "rollbackSteps": [
+      "Preserve validation and crash evidence before changing the patch",
+      "Revert only files in this Work Order write allowlist when no durable fact was published",
+      "Use a compensating change or reconciliation record for any durable or non-replayable fact"
+    ],
+    "nonRollbackable": [
+      "Published immutable receipts, event journal facts, destroyed keys, dispatched external effects and accepted predecessor evidence are never erased or rewritten"
+    ],
+    "contractEscalation": {
+      "triggers": [
+        "public_api",
+        "port_contract",
+        "state_machine",
+        "security",
+        "recovery",
+        "file_owner_conflict"
+      ],
+      "action": "stop_and_request_contract_review"
+    }
+  },
+  "handoff": {
+    "executor": {
+      "model": "gpt-5.6-luna",
+      "reasoning": "max"
+    },
+    "reviewer": {
+      "model": "gpt-5.6-sol",
+      "reasoning": "xhigh"
+    },
+    "evidenceManifestPath": "artifacts/evidence/work-orders/WO-ITEM-02-007-r5.manifest.json",
+    "summaryRequired": true,
+    "unresolvedMustBeEmpty": true
+  },
+  "evidenceRequirements": [
+    {
+      "id": "EV-ITEM-02-007",
+      "kind": "contract",
+      "proves": [
+        "CTR-ITEM-02-001",
+        "CTR-ITEM-02-006",
+        "CTR-ITEM-02-007",
+        "R-01",
+        "R-02",
+        "R-05"
+      ],
+      "acceptance": "Every requirement and exact consumed or produced Contract is pinned to the declared source digest and covered by a passing command receipt."
+    },
+    {
+      "id": "EV-ITEM-02-207",
+      "kind": "behavior",
+      "proves": [
+        "BEH-ITEM-02-001",
+        "BEH-ITEM-02-004",
+        "BEH-ITEM-02-011"
+      ],
+      "acceptance": "All listed normal, deny, failure, cancellation, timeout, idempotency, concurrency, security and recovery oracles that apply to this Action have explicit passing evidence."
+    },
+    {
+      "id": "EV-ITEM-02-407",
+      "kind": "diff",
+      "proves": [
+        "ACT-ITEM-02-007",
+        "packages/sdk/src/kernel/lifecycle.ts",
+        "packages/sdk/src/composition/create-runtime.ts",
+        "packages/sdk/test/item-02/runtime-lifecycle.test.ts"
+      ],
+      "acceptance": "Changed files are exactly within the write allowlist, preserve single ownership, contain no unrelated refactor, secret, deep import or unregistered vendor content, and unresolved is empty."
+    }
+  ]
+}

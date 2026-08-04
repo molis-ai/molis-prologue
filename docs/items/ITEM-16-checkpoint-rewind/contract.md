@@ -1,0 +1,326 @@
+# ITEM-16 Checkpoint 与 Rewind Contract
+
+Contract version：1。公开入口为 runtime.agent.checkpoints。
+
+## CTR-ITEM-16-001 创建输入
+
+    interface CreateCheckpointInput {
+      sessionRef: ExactRef<"session">;
+      operationRef: ExactRef<"operation">;
+      rootRef: ExactRef<"authorized-root">;
+      reason: "before_mutation" | "after_batch" | "manual";
+      targetRefs?: readonly OpaquePathRef[];
+      expectedSessionRevision: number;
+      idempotencyKey: string;
+    }
+
+自动 before_mutation checkpoint 由 ITEM-13 mutation pipeline 创建；App 不能提交绝对路径。
+
+## CTR-ITEM-16-002 Checkpoint 输出
+
+CheckpointSnapshot 包含 exact checkpoint ref、Session/root refs、manifest fingerprint、parent checkpoint、covered/excluded counts、createdAt 和关联 Tool/Effect receipts。文件内容存于加密 content-addressed resource；公开 snapshot 不含路径或正文。
+
+## CTR-ITEM-16-003 Rewind preview 输入/输出
+
+    interface PreviewRewindInput {
+      sessionRef: ExactRef<"session">;
+      targetCheckpointRef: ExactRef<"checkpoint">;
+      expectedSessionRevision: number;
+      conflictPolicy: "fail";
+      idempotencyKey: string;
+    }
+
+输出 RewindProposal，列出 create/update/delete/unchanged/conflict/excluded 的安全计数和每项 opaque ref，附 expected current fingerprints。P0 conflictPolicy 固定 fail，不提供 force 覆盖。
+
+## CTR-ITEM-16-004 Confirm rewind
+
+confirm 输入 proposal exact ref、expectedRevision 与 ITEM-10 grant。每个文件通过 ITEM-13 mutation queue 和 atomic replace；产生 RewindReceipt、逐文件 mutation receipt 与新 checkpoint。多文件整体不宣称 OS 原子事务。
+
+## CTR-ITEM-16-005 状态与恢复
+
+Checkpoint 状态为 capturing、ready、failed。Rewind 状态为 prepared、awaiting_approval、dispatching、completed、failed、reconciliation_required。
+
+dispatching 记录每个文件的 planned、started、committed、unknown；恢复只能继续尚未开始且前置 fingerprint 仍成立的项。started 无 receipt 的项进入 reconcile。
+
+## CTR-ITEM-16-006 外部副作用边界
+
+Rewind 只处理 manifest 中受支持的文件内容/存在性。网络请求、已执行命令、Provider 调用、Git remote、系统配置和未接入 ITEM-13 的外部修改均不回滚；receipt 必须返回 exclusions。
+
+## CTR-ITEM-16-007 错误
+
+| code | category | retryable | recovery |
+|---|---|---|---|
+| CHECKPOINT_NOT_FOUND | validation | false | none |
+| CHECKPOINT_INCOMPLETE | conflict | false | none |
+| CHECKPOINT_SESSION_MISMATCH | policy | false | none |
+| CHECKPOINT_CAPTURE_FAILED | persistence | true | retry |
+| REWIND_CONFLICT | conflict | true | resume |
+| REWIND_APPROVAL_REQUIRED | policy | false | resume |
+| REWIND_UNSUPPORTED_FILE | validation | false | none |
+| REWIND_OUTCOME_UNKNOWN | reconciliation | false | reconcile |
+| REWIND_STALE_PROPOSAL | conflict | true | resume |
+
+## CTR-ITEM-16-008 Mock
+
+MockCheckpointHost 使用生产 manifest、fingerprint、state machine 与 mutation queue contract，可注入逐文件 crash。Mock 不证明真实文件系统 atomicity、symlink 或权限位行为。
+
+## CTR-ITEM-16-009 Consumer
+
+Consumer 可列出 checkpoint、显示安全 preview、请求 confirm、展示 exclusions/conflicts。Consumer 不读取 snapshot blob、伪造 file receipt 或声称外部副作用已回滚。
+
+## CTR-ITEM-16-010 Versioning
+
+manifest、supported file kinds、fingerprint、rewind conflict policy 与 receipt 版本化。新增覆盖文件类型必须 capability negotiate；改变默认冲突处理、外部副作用边界或多文件原子性声明属于 breaking change。
+
+## CTR-ITEM-16-011 P0 file support / multi-file boundary
+
+P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16 MiB 的 regular file（空文件、UTF-8/非 UTF-8/binary 都按完整 bytes snapshot），以及这些文件的 create/update/delete/same-root rename。snapshot 保存 bytes hash/length/existence 与 rename lineage，不承诺保存 mtime、owner、mode、ACL、xattr、resource fork、sparse layout。directory、symlink、hardlink topology、socket/FIFO/device、跨 root/volume rename 和超限文件必须 `excluded`，mutation 若要求可 rewind 则在 dispatch 前 `REWIND_UNSUPPORTED_FILE`。
+
+多文件 confirm 先按 canonical opaque path hash 排序获取全部 mutation leases并复验全部 expected fingerprint；任一 preflight 失败时写入为零。dispatch 开始后按该顺序逐文件 atomic replace/rename，**不**宣称跨文件事务原子；取消/崩溃停止尚未开始项，已 started 项按 receipt/fingerprint 分类，整体可能 `reconciliation_required`。同一 batch 的每个 P0 mutation 都必须引用同一个 ready before-checkpoint manifest 和逐文件 entry。
+
+## 完整 public / port signatures
+
+```ts
+type CheckpointState = "capturing" | "ready" | "failed";
+type RewindState =
+  | "prepared"
+  | "awaiting_approval"
+  | "dispatching"
+  | "completed"
+  | "failed"
+  | "reconciliation_required";
+type RewindFileState = "planned" | "started" | "committed" | "unknown" | "not_started";
+
+interface CheckpointFacade {
+  create(input: CreateCheckpointInput): Promise<CheckpointSnapshot>;
+  get(ref: ExactRef<"checkpoint">): Promise<CheckpointSnapshot>;
+  list(input: {
+    sessionRef: ExactRef<"session">;
+    rootRef?: ExactRef<"authorized-root">;
+    cursor?: string;
+    limit: number;
+  }): Promise<{ items: readonly CheckpointSnapshot[]; nextCursor?: string }>;
+  previewRewind(input: PreviewRewindInput): Promise<RewindProposal>;
+  confirmRewind(input: {
+    proposalRef: ExactRef<"rewind-proposal">;
+    expectedRevision: number;
+    authorizationGrantRef: ExactRef<"authorization-grant">;
+    idempotencyKey: string;
+    abortSignal?: AbortSignal;
+  }): Promise<RewindReceipt>;
+  getRewind(ref: ExactRef<"rewind">): Promise<RewindSnapshot>;
+}
+
+interface CheckpointManifestEntry {
+  pathRef: OpaquePathRef;
+  state: "present" | "absent";
+  kind: "regular-file";
+  byteLength: number;
+  bytesHash: string;
+  contentRef?: ExactRef<"result-resource">;
+  renameFromRef?: OpaquePathRef;
+  exclusions: readonly CheckpointExclusionCode[];
+}
+
+interface CheckpointRepositoryPort {
+  beginCapture(input: CheckpointCaptureRecord): Promise<CheckpointSnapshot>;
+  commitReady(input: CheckpointManifestCommit): Promise<CheckpointSnapshot>;
+  markFailed(input: CheckpointFailureCommit): Promise<CheckpointSnapshot>;
+  get(ref: ExactRef<"checkpoint">): Promise<CheckpointSnapshot | undefined>;
+  list(input: CheckpointRepositoryQuery): Promise<CheckpointRepositoryPage>;
+  claimRewind(input: RewindClaim): Promise<RewindSnapshot>;
+  appendFileReceipt(input: RewindFileReceiptCommit): Promise<RewindSnapshot>;
+}
+
+interface CheckpointHostPort {
+  inspect(input: {
+    rootRef: ExactRef<"authorized-root">;
+    pathRefs: readonly OpaquePathRef[];
+  }): Promise<readonly HostFileInspection[]>;
+  captureBytes(input: HostCaptureInput): AsyncIterable<Uint8Array>;
+  acquireMutationLeases(input: {
+    orderedPathRefs: readonly OpaquePathRef[];
+    deadlineAt: string;
+  }): Promise<MutationLeaseSet>;
+  apply(input: HostRewindMutation): Promise<FileMutationReceipt | "unknown">;
+  verify(input: HostFileVerification): Promise<HostFileInspection>;
+}
+```
+
+### Item-owned DTO 闭包
+
+```ts
+type CheckpointExclusionCode =
+  | "directory" | "symlink" | "hardlink-topology" | "socket"
+  | "fifo" | "device" | "cross-root-rename" | "cross-volume-rename"
+  | "file-too-large" | "metadata-not-captured" | "external-side-effect";
+
+interface CheckpointSnapshot {
+  schemaVersion: 1;
+  ref: ExactRef<"checkpoint">;
+  state: CheckpointState;
+  revision: number;
+  sessionRef: ExactRef<"session">;
+  operationRef: ExactRef<"operation">;
+  rootRef: ExactRef<"authorized-root">;
+  parentCheckpointRef?: ExactRef<"checkpoint">;
+  manifestFingerprint?: string;
+  coveredCount: number;
+  excludedCount: number;
+  toolReceiptRefs: readonly ExactRef<"tool-receipt">[];
+  effectRefs: readonly ExactRef<"effect">[];
+  createdAt: string;
+}
+
+interface RewindProposalEntry {
+  pathRef: OpaquePathRef;
+  mutation: "create" | "update" | "delete" | "rename" | "unchanged" | "excluded";
+  expectedCurrentFingerprint: string;
+  targetFingerprint?: string;
+  renameFromRef?: OpaquePathRef;
+  exclusionCode?: CheckpointExclusionCode;
+}
+
+interface RewindProposal {
+  schemaVersion: 1;
+  ref: ExactRef<"rewind-proposal">;
+  revision: number;
+  sessionRef: ExactRef<"session">;
+  targetCheckpointRef: ExactRef<"checkpoint">;
+  expectedSessionRevision: number;
+  entries: readonly RewindProposalEntry[];
+  proposalFingerprint: string;
+  expiresAt: string;
+}
+
+interface RewindFileReceipt {
+  pathRef: OpaquePathRef;
+  state: RewindFileState;
+  mutationReceiptRef?: ExactRef<"file-mutation-receipt">;
+  observedFingerprint?: string;
+  errorCode?: string;
+}
+
+interface RewindSnapshot {
+  schemaVersion: 1;
+  ref: ExactRef<"rewind">;
+  revision: number;
+  state: RewindState;
+  proposalRef: ExactRef<"rewind-proposal">;
+  effectRef: ExactRef<"effect">;
+  fileReceipts: readonly RewindFileReceipt[];
+  exclusionCodes: readonly CheckpointExclusionCode[];
+}
+
+interface RewindReceipt {
+  rewind: RewindSnapshot;
+  resultingCheckpointRef?: ExactRef<"checkpoint">;
+  replayed: boolean;
+}
+
+interface CheckpointCaptureRecord {
+  input: CreateCheckpointInput;
+  ownerFingerprint: string;
+  inputFingerprint: string;
+}
+
+interface CheckpointManifestCommit {
+  checkpointRef: ExactRef<"checkpoint">;
+  expectedRevision: number;
+  entries: readonly CheckpointManifestEntry[];
+  manifestFingerprint: string;
+}
+
+interface CheckpointFailureCommit {
+  checkpointRef: ExactRef<"checkpoint">;
+  expectedRevision: number;
+  errorCode: string;
+}
+
+interface CheckpointRepositoryQuery {
+  ownerFingerprint: string;
+  sessionRef: ExactRef<"session">;
+  rootRef?: ExactRef<"authorized-root">;
+  cursor?: string;
+  limit: number;
+}
+interface CheckpointRepositoryPage { items: readonly CheckpointSnapshot[]; nextCursor?: string; }
+
+interface RewindClaim {
+  proposalRef: ExactRef<"rewind-proposal">;
+  expectedRevision: number;
+  authorizationGrantRef: ExactRef<"authorization-grant">;
+  idempotencyKey: string;
+}
+interface RewindFileReceiptCommit {
+  rewindRef: ExactRef<"rewind">;
+  expectedRevision: number;
+  receipt: RewindFileReceipt;
+}
+
+interface HostFileInspection {
+  pathRef: OpaquePathRef;
+  kind: "regular-file" | "directory" | "symlink" | "hardlink" | "socket" | "fifo" | "device";
+  exists: boolean;
+  byteLength?: number;
+  bytesHash?: string;
+  volumeFingerprint: string;
+}
+interface HostCaptureInput {
+  rootRef: ExactRef<"authorized-root">;
+  pathRef: OpaquePathRef;
+  expectedBytesHash?: string;
+  maxBytes: 16777216;
+}
+interface MutationLeaseSet {
+  leaseRef: ExactRef<"mutation-lease-set">;
+  orderedPathRefs: readonly OpaquePathRef[];
+  fence: number;
+  expiresAt: string;
+}
+interface HostRewindMutation {
+  rewindRef: ExactRef<"rewind">;
+  pathRef: OpaquePathRef;
+  mutation: "create" | "update" | "delete" | "rename";
+  targetContentRef?: ExactRef<"result-resource">;
+  targetBytesHash?: string;
+  expectedCurrentFingerprint: string;
+  leaseRef: ExactRef<"mutation-lease-set">;
+  fence: number;
+}
+interface FileMutationReceipt {
+  ref: ExactRef<"file-mutation-receipt">;
+  pathRef: OpaquePathRef;
+  beforeFingerprint: string;
+  afterFingerprint: string;
+  committedAt: string;
+}
+```
+
+`ExactRef`、`OpaquePathRef`、`AbortSignal` 为前置 Contract 类型；ITEM-16 不重定义其编码。时间为 RFC 3339 UTC，hash/fingerprint 使用公共 canonical digest contract。
+
+Public methods 无 owner/app/principal override，无绝对路径/blob read。所有 ExactRef kind 使用 lower-kebab。
+
+## mandatory checkpoint、状态与恢复不变量
+
+- ITEM-13 的每个 P0 file mutation commit 必须携带 ready `ExactRef<"checkpoint">` 与对应 manifest entry；缺失返回 `CHECKPOINT_REQUIRED`，Host write count=0。before checkpoint capture 失败时禁止降级为“不可 rewind 但继续写”。
+- `capturing → ready | failed`；ready/failed 均 immutable。Rewind 主路径 `prepared → awaiting_approval → dispatching → completed|failed|reconciliation_required`；approval 前可 cancelled 只作为 Operation terminal，不发布 RewindSnapshot 新状态。
+- Rewind 使用 canonical Effect class `mutating_local`；grant/fence/receipt 由 ITEM-10 持有。`dispatching` 文件 unknown 时 Effect=`reconciliation-required`，不自动重放。
+- all-preflight 获取全部 lease、复验全部 fingerprint/支持矩阵后才执行第一写。dispatch 后不存在跨文件 rollback；已 committed 保留，unknown 对账，not_started 可在仍持有效 fingerprint/lease 时显式 resume。
+
+扩展稳定错误：
+
+| code | category | retryable | recovery |
+|---|---|---:|---|
+| `CHECKPOINT_REQUIRED` | policy | true | resume |
+| `CHECKPOINT_FILE_TOO_LARGE` | validation | false | none |
+| `CHECKPOINT_EXCLUSION_REQUIRED` | validation | false | none |
+| `REWIND_PREFLIGHT_FAILED` | conflict | true | resume |
+| `REWIND_LEASE_CONFLICT` | conflict | true | retry |
+| `REWIND_LEASE_LOST` | conflict | true | resume |
+| `REWIND_BATCH_PARTIAL` | reconciliation | false | reconcile |
+| `IDEMPOTENCY_CONFLICT` | conflict | false | none |
+
+错误/event 仅含 exact/opaque refs、hash、count、state、exclusion code。
+
+manifest schema、hash algorithm、16 MiB ceiling、support matrix、lease ordering、proposal/receipt schema 独立版本化。改变 mandatory checkpoint、文件支持、preflight-before-write、conflict fail policy 或 partial recovery 属 breaking/security review。

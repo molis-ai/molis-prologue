@@ -1,0 +1,390 @@
+# ITEM-15 Hooks Contract
+
+Contract version：1。公开入口为 runtime.hooks。
+
+P0 `HookEventType` 固定为：`PreToolUse | PostToolUse | PostToolUseFailure | SessionStart | SessionEnd | Stop | StopFailure`。P1 才可增加 `UserPromptSubmit | PreCompact | PostCompact | SubagentStart | SubagentStop | TaskCreated | TaskCompleted`，且必须以独立 minor schema 与 unavailable gate 发布；不能把 P1 event 当作 P0 完成前置。`SubagentEnd`、`TaskAssigned` 不作为这些 requirement ID 的 alias，若未来需要必须另立 Contract。
+
+## CTR-ITEM-15-001 注册输入
+
+    interface HookDefinition {
+      id: string;
+      version: string;
+      events: readonly HookEventType[];
+      priority: number;
+      filter?: HookFilter;
+      handler:
+        | { kind: "callback"; callbackId: string }
+        | { kind: "command"; commandTemplateRef: ExactRef<"command-template"> }
+        | {
+            kind: "http";
+            endpointRef: ExactRef<"network-endpoint">;
+            configRef: ExactRef<"hook-http-config">;
+          }
+        | {
+            kind: "prompt";
+            contractRef: ExactRef<"app-contract">;
+            functionRef: ExactRef<"product-function">;
+            modelResolutionRef: ExactRef<"model-resolution-receipt">;
+            configRef: ExactRef<"hook-prompt-config">;
+          };
+      timeoutMs: number;
+      capabilityIsland: CapabilityIsland;
+      retrySafety: "pure" | "idempotent_by_delivery_key" | "non_idempotent";
+    }
+
+register 使用 idempotencyKey；update/remove 使用 expectedRevision。P0 只保证 callback/command；http/prompt 需 capability negotiation，所有 P1 exact refs/fingerprints 必须随 Hook snapshot 冻结。
+
+## CTR-ITEM-15-002 事件输入
+
+HookEvent 仅携带 event type、owner/session/operation refs、exact subject ref、safe summary、resource refs 和 trace context。不得携带 credential、裸路径、Provider raw frame 或任意大正文。
+
+## CTR-ITEM-15-003 Hook 输出
+
+    type HookOutcome =
+      | { kind: "continue"; annotations?: readonly SafeAnnotation[] }
+      | { kind: "block"; reasonCode: string }
+      | { kind: "rewrite"; canonicalInput: CanonicalValue; annotations?: readonly SafeAnnotation[] };
+
+只有明确允许 rewrite 的 pre event 可返回 rewrite。post event 只能 continue/annotation；不能改变既成 Tool/Session terminal truth。
+
+## CTR-ITEM-15-004 Ordering 与 failure
+
+同一 snapshot 内按 priority 升序、registration sequence、Hook exact id 排序并串行执行。pre Hook timeout/throw 默认 fail-closed；post/failure Hook 错误记录为独立 Hook receipt，不覆盖原操作结果。递归深度和同 event 重入必须有界。
+
+## CTR-ITEM-15-005 Tool 集成
+
+PreToolUse 顺序为：基础 schema/canonicalize → Hook chain → 最终 schema/canonicalize → ITEM-12 policy → ITEM-10 approval/Effect identity。任何 rewrite 都使先前缓存的 policy/grant 无效。
+
+## CTR-ITEM-15-006 Command/外部 handler
+
+command Hook 通过 ITEM-14/13 与 EffectPipeline 执行，受 bounded argv、timeout、output limit 和 capability island。
+
+P1 `http` / `prompt` 必须复用同一 Hook invocation/receipt 与 canonical Effect owner，不能成为 middleware/callback 旁路：
+
+- `http` 冻结 exact endpoint/config/implementation fingerprint，默认 Effect class=`unknown`；先以 `owner + session + operation + hookRef + deliveryKey + handler refs + canonical input hash + permission snapshot hash` prepare Effect，再经 ITEM-12 Policy/Approval、ITEM-10 fence，最后由 Host network port 对 DNS/redirect/endpoint binding 逐跳复验。Public/handler input 不接收 header、cookie、credential 或任意 body；Host 只为 exact endpoint 注入 opaque credential，响应 cookie 不进入 cookie jar。
+- `prompt` 冻结 exact App Contract、Product Function、Model resolution/config fingerprint，默认 Effect class=`unknown`；同样先 prepare/authorize/fence，再只通过 ITEM-05 Product Function / ITEM-03 Model Call canonical path dispatch。Prompt handler 不直接取得 Provider adapter、credential、raw reasoning 或 transport；模型输出先过 exact output Contract，只有 schema-valid `HookOutcome` 可提交。
+- 两类 handler 的有效 capability 必须是 `Hook capabilityIsland ∩ current Run/Tool/Host/Policy ceiling`。Approval 是 single-use 且绑定 handler exact refs/fingerprint；event、config、model resolution 或 input 任一变化使旧 grant 失效。
+- missing/disabled/stale config、attachment/endpoint/model/contract mismatch、credential/Host enforcement/capability unavailable 在 fence 前返回 `HOOK_HANDLER_UNAVAILABLE` 或 `HOOK_CAPABILITY_DENIED`，外部 dispatch=0。禁止 fallback 到 callback、command、另一 endpoint、另一 model/provider、`web-fetch` 或无凭证模式。
+- fence 前 cancel/timeout 令 dispatch=0；fence 后必须传播 AbortSignal。可证明 known-no-effect 才能 terminal fail/cancel；已 dispatch 且无 durable downstream receipt 时 HookReceipt=`reconciliation_required`，自动 retry/fallback=0。只有 terminal committed receipt 可按同一 deliveryKey/fingerprint replay；changed fingerprint 返回 `IDEMPOTENCY_CONFLICT`。
+- request/event/error/audit/receipt 只含 exact refs、hash、safe summary 和 ResultResourceRef；prompt/body/model output、Authorization、cookie、secret 与裸 endpoint/path 不得进入公共投影。HTTP response 或模型正文超过 bounded inline outcome 时必须先进入 ResultResource，再由 validated outcome 引用。
+
+Mock/scripted port 必须复用 exact selection、Effect identity、policy decision、cancel/reconcile、redaction 与 no-fallback 状态机，但不得声称证明真实 Host network isolation、credential injection 或 Provider policy。
+
+## CTR-ITEM-15-007 错误
+
+| code | category | retryable | recovery |
+|---|---|---|---|
+| HOOK_NOT_FOUND | validation | false | none |
+| HOOK_VERSION_STALE | conflict | true | resume |
+| HOOK_EVENT_UNSUPPORTED | validation | false | none |
+| HOOK_OUTPUT_INVALID | validation | false | none |
+| HOOK_BLOCKED | policy | false | none |
+| HOOK_TIMEOUT | unavailable | true | retry |
+| HOOK_HANDLER_UNAVAILABLE | unavailable | true | resume |
+| HOOK_HANDLER_CONFIG_STALE | conflict | true | resume |
+| HOOK_HANDLER_OUTCOME_UNKNOWN | reconciliation | false | reconcile |
+| HOOK_EVENT_SOURCE_UNAVAILABLE | unavailable | false | resume |
+| HOOK_EVENT_SOURCE_GAP | persistence | true | resume |
+| HOOK_REENTRANCY_LIMIT | policy | false | none |
+| HOOK_CAPABILITY_DENIED | policy | false | none |
+
+## CTR-ITEM-15-008 Mock
+
+MockHookBus 使用生产 ordering、filter、outcome validation 与 failure policy。callback 由 fixture 注册；command/http/prompt 只用脚本化下游 port，不能声称真实 OS/网络安全。
+
+## CTR-ITEM-15-009 Consumer
+
+Consumer 注册 callback identity 和 manifest，订阅 Hook receipts/audit，并通过 Plugin 引用 exact Hook ref。Consumer 不获得内部 Tool input、secret 或绕过 Runtime 调 handler 的能力。
+
+## CTR-ITEM-15-010 Versioning
+
+event payload、outcome、ordering、failure policy 与 handler kind 均版本化。改变 pre Hook 默认失败策略、允许新 rewrite 点或扩大 payload 属 breaking/security review；新增只读 post event 可兼容。
+
+## CTR-ITEM-15-011 P0 lifecycle event catalog
+
+`SessionStart` 只在 Session/Run identity 与 frozen resolution receipt durable 后触发；`SessionEnd` 只投影已提交 terminal truth。`Stop` 在 control command 被接受、开始停止新工作时触发；`StopFailure` 在停止无法证明完成或出现 unknown Effect 时触发。每个 payload 必含 source canonical event ref、owner/session/run/operation exact refs、cause/status enum、idempotent delivery key 和 bounded deadline；不含正文。重复 delivery 复用同一 Hook receipt。
+
+## CTR-ITEM-15-012 PostToolUse / PostToolUseFailure
+
+`PostToolUse` 只消费已提交 ToolReceipt；`PostToolUseFailure` 消费稳定 error code、attempt/effect state 与 safe causeRef。两者均为 observation-only，不能 rewrite、把 failed/unknown 改成 success、触发目标 Tool retry，或阻塞已提交终态。若 post Hook 自身失败，产生独立 Hook receipt，并保留原 Tool truth。
+
+## CTR-ITEM-15-013 P1 lifecycle event catalog / order / replay / redaction
+
+P1 catalog 只有以下七种 exact event；每种都消费 owning Item 的 canonical event/receipt，不建立 Prompt、Compaction、TaskBoard 或 Subagent 第二状态源：
+
+| Event | Source boundary | Allowed outcome / failure |
+|---|---|---|
+| `UserPromptSubmit` | ITEM-08 已验证并 durable 的 exact Turn input，且在新 Model/Tool dispatch 前 | `continue | block | rewrite`；rewrite 只能返回同 owner 的 bounded prompt/context resource refs，重新验证/指纹；failure fail closed，new dispatch=0 |
+| `PreCompact` | ITEM-11 exact compaction Operation 已 prepared、source Context fingerprint 与 strategy/budget 已冻结，commit 前 | `continue | block`；不能改正文/strategy/owner；failure fail closed，compaction commit=0 |
+| `PostCompact` | ITEM-11 compaction receipt、output Context/ResultResource 与 journal commit 已 durable 后 | continue/annotation only；failure 为独立 Hook receipt，不回滚 compaction |
+| `SubagentStart` | ITEM-17 child Run identity、parent link、permission/model/context snapshots 已 durable，child 首个工作 dispatch 前 | `continue | block`；failure fail closed，child work dispatch=0；不删除已 durable identity |
+| `SubagentStop` | ITEM-17 stop/terminal/reconciliation truth 已 durable 后 | continue/annotation only；不能阻止 stop 或把 unknown 改 success |
+| `TaskCreated` | ITEM-09 Board mutation receipt 与 node revision 已 durable 后 | continue/annotation only；不能 uncreate/rewrite task |
+| `TaskCompleted` | ITEM-09 terminal node receipt 与 Board revision 已 durable 后 | continue/annotation only；不能改 terminal state 或触发 task retry |
+
+P1 envelope schema 独立为 additive minor：
+
+```ts
+type P1HookEventType =
+  | "UserPromptSubmit" | "PreCompact" | "PostCompact"
+  | "SubagentStart" | "SubagentStop" | "TaskCreated" | "TaskCompleted";
+
+interface P1LifecycleHookEventEnvelope {
+  schemaVersion: 2;
+  eventRef: ExactRef<"event">;
+  sourceEventRef: ExactRef<"event">;
+  sourceCursor: string;
+  sourceSequence: number;
+  deliveryKey: string;
+  type: P1HookEventType;
+  sessionRef: ExactRef<"session">;
+  runRef: ExactRef<"agent-run">;
+  operationRef: ExactRef<"operation">;
+  subjectRef: HookSubjectRef;
+  causalParentRefs: readonly HookSubjectRef[]; // <= 8
+  safeSummary?: string; // <= 512 bytes
+  resourceRefs: readonly ExactRef<"result-resource">[]; // <= 16
+  capabilityState: "available";
+  deadlineAt: string;
+}
+```
+
+Producer capability、exact subject/source receipt 与 owner/session/run linkage 必须在 delivery 前验证。若 producer 未装配/声明 unavailable、source cursor gap、source receipt missing/corrupt 或 refs 跨 owner，返回 `HOOK_EVENT_SOURCE_UNAVAILABLE | HOOK_EVENT_SOURCE_GAP | HOOK_OUTPUT_INVALID`；不得合成 event、借 P0 event 代替、跳到 latest ref 或触发 handler。
+
+跨 event 的可观察顺序以 ITEM-04 source cursor/sequence 与 owning state machine 的 causal boundary 为准；HookBus 不按 wall clock 重排。单 event 内继续按 `priority → registrationSequence → hook exact id`。`PreCompact` 必须先于同一 compaction receipt 的 `PostCompact`；`SubagentStart` 先于该 child 的首个 work event，`SubagentStop` 不早于 stop/terminal truth；`TaskCreated` 不晚于同 node 可被 assignment/execute 消费，`TaskCompleted` 不早于 terminal commit。并发 child/task 可以交错，但每个 source chain 的 sequence 单调且 receipt 保留 original cursor。
+
+`deliveryKey = hash(event schema version + event type + sourceEventRef + sourceSequence + exact subjectRef + owner/session/run)`。同 `hookRef + deliveryKey + event fingerprint` 最多一个 committed receipt；恢复重复投递只返回原 receipt，changed fingerprint 为 `IDEMPOTENCY_CONFLICT`。Pre event 在 handler outcome unknown 时按 retrySafety 处理，证据不足即 reconciliation；post event failure 只写独立 receipt。
+
+Envelope、receipt、error、audit 只允许 exact refs、closed enum、bounded safe summary、hash/size/count 和 ResultResourceRef。原始 user prompt、compaction before/after正文、child transcript/result正文、task description、credential、路径、reasoning/provider raw frame 泄漏次数为零；需要正文的 handler 必须同时通过 event resource authorization 与 capability island，输出仍只能是 bounded/typed outcome。P1 Mock 复用 catalog/order/replay/redaction/unavailable 状态机，但 capability manifest 必须说明它不证明真实 producer durability。
+
+## 完整 public / port signatures
+
+```ts
+type HookRegistrationState = "active" | "disabled" | "tombstoned";
+type HookInvocationState =
+  | "prepared"
+  | "running"
+  | "continued"
+  | "blocked"
+  | "failed"
+  | "reconciliation_required";
+
+type HookRef = ExactRef<"hook">;
+type HookReceiptRef = ExactRef<"hook-receipt">;
+
+interface HookSnapshot {
+  schemaVersion: 1;
+  ref: HookRef;
+  state: HookRegistrationState;
+  revision: number;
+  definition: HookDefinition;
+  registrationSequence: number;
+  definitionFingerprint: string;
+}
+
+interface HookEventEnvelope {
+  schemaVersion: 1;
+  eventRef: ExactRef<"event">;
+  deliveryKey: string;
+  type: HookEventType;
+  sessionRef?: ExactRef<"session">;
+  runRef?: ExactRef<"agent-run">;
+  turnRef?: ExactRef<"turn">;
+  iterationRef?: ExactRef<"agent-iteration">;
+  modelCallRef?: ExactRef<"model-call">;
+  operationRef?: ExactRef<"operation">;
+  subjectRef: HookSubjectRef;
+  safeSummary?: string;
+  resourceRefs: readonly ExactRef<"result-resource">[];
+  deadlineAt: string;
+}
+
+interface HookReceipt {
+  schemaVersion: 1;
+  ref: HookReceiptRef;
+  hookRef: HookRef;
+  sourceEventRef: ExactRef<"event">;
+  deliveryKey: string;
+  state: HookInvocationState;
+  outcome?: HookOutcome;
+  errorCode?: string;
+  handlerAttemptRef?: ExactRef<"attempt">;
+  effectRef?: ExactRef<"effect">;
+  replayed: boolean;
+}
+
+interface HookFacade {
+  register(input: { definition: HookDefinition; idempotencyKey: string }):
+    Promise<HookSnapshot>;
+  update(input: {
+    hookRef: HookRef;
+    definition: HookDefinition;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }): Promise<HookSnapshot>;
+  remove(input: {
+    hookRef: HookRef;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }): Promise<HookSnapshot>;
+  get(ref: HookRef): Promise<HookSnapshot>;
+  list(input: { states?: readonly HookRegistrationState[]; cursor?: string; limit: number }):
+    Promise<{ items: readonly HookSnapshot[]; nextCursor?: string }>;
+  getReceipt(ref: HookReceiptRef): Promise<HookReceipt>;
+  listReceipts(input: {
+    operationRef?: ExactRef<"operation">;
+    cursor?: string;
+    limit: number;
+  }): Promise<{ items: readonly HookReceipt[]; nextCursor?: string }>;
+}
+
+interface HookBusPort {
+  deliver(input: {
+    event: HookEventEnvelope;
+    frozenHookRefs: readonly HookRef[];
+    abortSignal?: AbortSignal;
+  }): Promise<{ receipts: readonly HookReceipt[]; finalOutcome: HookOutcome }>;
+}
+
+interface HookRepositoryPort {
+  create(input: HookCreateRecord): Promise<HookSnapshot>;
+  compareAndSet(input: HookMutationRecord): Promise<HookSnapshot>;
+  get(ref: HookRef): Promise<HookSnapshot | undefined>;
+  list(input: HookRepositoryQuery): Promise<HookRepositoryPage>;
+}
+
+interface HookReceiptPort {
+  claim(input: { hookRef: HookRef; deliveryKey: string; fingerprint: string }):
+    Promise<"claimed" | HookReceipt>;
+  commit(input: HookReceiptCommit): Promise<HookReceipt>;
+  markReconciliationRequired(input: HookUnknownCommit): Promise<HookReceipt>;
+}
+
+interface HookHandlerPort {
+  invoke(input: {
+    hook: HookSnapshot;
+    event: HookEventEnvelope;
+    abortSignal?: AbortSignal;
+  }): Promise<HookOutcome>;
+}
+```
+
+### Item-owned DTO 闭包
+
+```ts
+type HookEventType =
+  | "PreToolUse" | "PostToolUse" | "PostToolUseFailure"
+  | "SessionStart" | "SessionEnd" | "Stop" | "StopFailure"
+  | "UserPromptSubmit" | "PreCompact" | "PostCompact"
+  | "SubagentStart" | "SubagentStop" | "TaskCreated" | "TaskCompleted";
+type HookSubjectRef =
+  | ExactRef<"tool"> | ExactRef<"tool-receipt"> | ExactRef<"session">
+  | ExactRef<"agent-run"> | ExactRef<"turn"> | ExactRef<"agent-iteration">
+  | ExactRef<"model-call"> | ExactRef<"operation"> | ExactRef<"task-assignment">
+  | ExactRef<"subagent-run">;
+
+interface HookFilter {
+  subjectKinds?: readonly string[];
+  operationKinds?: readonly string[];
+  reasonCodes?: readonly string[];
+}
+
+interface SafeAnnotation { key: string; value: string; }
+
+interface HookCreateRecord {
+  ownerFingerprint: string;
+  definition: HookDefinition;
+  definitionFingerprint: string;
+  idempotencyKey: string;
+}
+
+type HookMutationRecord =
+  | {
+      kind: "update";
+      hookRef: HookRef;
+      expectedRevision: number;
+      definition: HookDefinition;
+      definitionFingerprint: string;
+      idempotencyKey: string;
+    }
+  | {
+      kind: "tombstone";
+      hookRef: HookRef;
+      expectedRevision: number;
+      idempotencyKey: string;
+    };
+
+interface HookRepositoryQuery {
+  ownerFingerprint: string;
+  states?: readonly HookRegistrationState[];
+  cursor?: string;
+  limit: number;
+}
+
+interface HookRepositoryPage {
+  items: readonly HookSnapshot[];
+  nextCursor?: string;
+}
+
+interface HookReceiptCommit {
+  hookRef: HookRef;
+  sourceEventRef: ExactRef<"event">;
+  deliveryKey: string;
+  eventFingerprint: string;
+  terminalState: "continued" | "blocked" | "failed";
+  outcome?: HookOutcome;
+  errorCode?: string;
+  handlerAttemptRef?: ExactRef<"attempt">;
+  effectRef?: ExactRef<"effect">;
+}
+
+interface HookUnknownCommit {
+  hookRef: HookRef;
+  sourceEventRef: ExactRef<"event">;
+  deliveryKey: string;
+  eventFingerprint: string;
+  handlerAttemptRef: ExactRef<"attempt">;
+  effectRef?: ExactRef<"effect">;
+  reasonCode: "callback-outcome-unknown" | "effect-outcome-unknown";
+}
+```
+
+`ExactRef`、`AbortSignal`、`CanonicalValue`、`CapabilityIsland` 属公共/前置 Contract，ITEM-15 逐字消费且不得重定义。字符串 filter/annotation 各字段 UTF-8 ≤256 bytes、数组各≤64；未知字段 fail closed。
+
+Public facade 不接受 owner/app/principal；OwnerScope 由 Runtime 注入。`callbackId` 是 composition attachment key，不是可执行 callback。handler Port 不返回 raw command/network/model response。
+
+reasoning/tool/text lane 的 `available | partial | unavailable`、Call/Iteration/Run/Turn 状态与 retry linkage 分别只来自 `CTR-ITEM-03-004`、`CTR-ITEM-03-007`、`CTR-ITEM-04-002`、`CTR-ITEM-04-008`、`CTR-ITEM-08-002`、`CTR-ITEM-08-006` 的 canonical event projection；Hook payload 只附对应 exact refs/safe summary，不拥有或重算 lane truth。
+
+## event failure policy 与重放不变量
+
+| Event | outcome | handler failure | chain continuation |
+|---|---|---|---|
+| `PreToolUse` | continue/block/rewrite | fail closed；Tool dispatch=0 | block/failure 停止；continue/rewrite 继续 |
+| `SessionStart` | continue/block | 首个 Turn 前 fail closed | block/failure 停止启动工作，不删除已 durable identity |
+| `PostToolUse` / `PostToolUseFailure` | continue/annotation only | 独立 failed receipt | 总是继续，不改变 Tool truth |
+| `SessionEnd` / `Stop` / `StopFailure` | continue/annotation only | 独立 failed receipt | 总是继续，不阻塞安全 stop/terminal truth |
+| `UserPromptSubmit` | continue/block/rewrite bounded refs | fail closed；new model/tool dispatch=0 | block/failure停止；rewrite重验后继续 |
+| `PreCompact` / `SubagentStart` | continue/block | fail closed；target commit/work dispatch=0 | block/failure停止目标新工作 |
+| `PostCompact` / `SubagentStop` / `TaskCreated` / `TaskCompleted` | continue/annotation only | 独立 failed receipt | 总是继续，不改变 source truth |
+
+- 同一 `hookRef + deliveryKey + event fingerprint` 最多一个 committed receipt。同 key 不同 fingerprint 为 `IDEMPOTENCY_CONFLICT`。
+- `pure|idempotent_by_delivery_key` callback 在无 committed outcome 且可证明未外部 dispatch 时可重试；`non_idempotent` callback outcome 未知直接 `reconciliation_required`。
+- command/http/prompt 的副作用严格使用 canonical Effect class：`safe_read | mutating_local | mutating_external | user_visible_effect | unknown`，以及 canonical Effect state；Hook 不发明第二套 effect taxonomy。http/prompt default=`unknown`，只有 exact versioned handler config + Policy 能显式收紧，不能由 handler 自报 `safe_read`。
+- recursion depth 上限 8；检测相同 `hookRef,eventRef` cycle 立即 `HOOK_REENTRANCY_LIMIT`。
+
+## 扩展错误与版本规则
+
+除 `CTR-ITEM-15-007` 外还冻结：
+
+| code | category | retryable | recovery |
+|---|---|---:|---|
+| `HOOK_SNAPSHOT_CORRUPT` | persistence | false | none |
+| `HOOK_RECEIPT_NOT_FOUND` | validation | false | none |
+| `HOOK_RECEIPT_UNKNOWN` | reconciliation | false | reconcile |
+| `HOOK_CALLBACK_RETRY_UNSAFE` | reconciliation | false | reconcile |
+| `HOOK_CURSOR_INVALID` | validation | false | none |
+| `IDEMPOTENCY_CONFLICT` | conflict | false | none |
+
+safeContext 只含 lower-kebab exact refs、revision、state、reason code、limit/hash；无正文、路径、argv、secret。
+
+Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol、receipt schema 分别版本化。改变 retrySafety、event vocabulary/failure table、source-causal ordering、rewrite point、Effect mapping、exact handler selection、redaction/no-fallback 或 default reentrancy 属 breaking/security change；P1 event/handler 必须 capability gate + additive minor。

@@ -1,0 +1,396 @@
+{
+  "schemaVersion": "1.0.0",
+  "workOrderId": "WO-ITEM-01-008",
+  "revision": 4,
+  "issuedAt": "2026-08-04T05:20:00+08:00",
+  "issuedBy": "gpt-5.6-sol/xhigh",
+  "itemId": "ITEM-01",
+  "actionId": "ACT-ITEM-01-008",
+  "deliveryPriority": "governance",
+  "releaseTarget": "M8",
+  "artifactState": "draft",
+  "blockers": [
+    {
+      "id": "DECISION-D-01-UNCONFIRMED",
+      "kind": "decision",
+      "summary": "D-01 remains unconfirmed and blocks this release slice",
+      "source": "docs/development/ssot.md#6"
+    },
+    {
+      "id": "DECISION-D-03-UNCONFIRMED",
+      "kind": "decision",
+      "summary": "D-03 remains unconfirmed and blocks this release slice",
+      "source": "docs/development/ssot.md#6"
+    },
+    {
+      "id": "DECISION-D-06-UNCONFIRMED",
+      "kind": "decision",
+      "summary": "D-06 remains unconfirmed and blocks this release slice",
+      "source": "docs/development/ssot.md#6"
+    },
+    {
+      "id": "DECISION-D-11-UNCONFIRMED",
+      "kind": "decision",
+      "summary": "D-11 remains unconfirmed and blocks this release slice",
+      "source": "docs/development/ssot.md#6"
+    },
+    {
+      "id": "SSOT-ITEM-01-NOT-READY",
+      "kind": "dependency",
+      "summary": "ITEM-01 SSOT state is design; dispatch requires ready",
+      "source": "docs/development/ssot.md#ITEM-01"
+    },
+    {
+      "id": "CAP-GPT-5.6-LUNA-MAX",
+      "kind": "capability",
+      "summary": "Current runtime cannot resolve gpt-5.6-luna with reasoning=max",
+      "source": "docs/development/ssot.md#8"
+    }
+  ],
+  "ssotItemStateAtIssue": "design",
+  "sourceSnapshot": {
+    "requirements": {
+      "path": "docs/requirements.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:44e977a0fb9bfc5006815a67be6f6b1b72317e1353a96d735ef184b50df3606a"
+    },
+    "architecture": {
+      "path": "docs/architecture.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:ea02a2d418ba5e049e4ea89f2457f53c24b118344c7f01bae2698cf0fd0f6ea2"
+    },
+    "ssot": {
+      "path": "docs/development/ssot.md",
+      "anchor": "ITEM-01",
+      "digestScope": "registry_row",
+      "digest": "sha256:534872cb9c3507616ff8c8cfe6f02b45903a56c1ea998ae9739ecdb0fc6fe451"
+    },
+    "plan": {
+      "path": "docs/items/ITEM-01-repository-governance/plan.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:65788d171e1b3d3677c5ec0d829ea6b62082bfc9a7c6f918ef38d5b979857c6c"
+    },
+    "contract": {
+      "path": "docs/items/ITEM-01-repository-governance/contract.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:122dee05ab497152853b355324a3332204ffbe6b147103c5e9c9dd0c82cdd2e1"
+    },
+    "behavior": {
+      "path": "docs/items/ITEM-01-repository-governance/behavior.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:1e0dd0ad1a771ced9546dc3aae9b1e1450cbf38aea9f55cdc1b233c5b7dcecd1"
+    }
+  },
+  "outcome": "写 examples/tauri-thin-shell/package.json、examples/tauri-thin-shell/src/main.ts、examples/tauri-thin-shell/src-tauri/Cargo.toml、examples/tauri-thin-shell/src-tauri/src/lib.rs、scripts/test-tauri-thin.mjs；owner ITEM-01",
+  "scope": {
+    "included": [
+      "Implement and verify examples/tauri-thin-shell/package.json",
+      "Implement and verify examples/tauri-thin-shell/src/main.ts",
+      "Implement and verify examples/tauri-thin-shell/src-tauri/Cargo.toml",
+      "Implement and verify examples/tauri-thin-shell/src-tauri/src/lib.rs",
+      "Implement and verify scripts/test-tauri-thin.mjs"
+    ],
+    "excluded": [
+      "不实现 Headless Host；不模拟安全证明；不放产品 UI"
+    ],
+    "singleCommitBoundary": true
+  },
+  "contractCoverage": {
+    "requirements": [
+      "AC-6",
+      "KIT-04"
+    ],
+    "consumes": [
+      {
+        "id": "CTR-ITEM-01-001",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-01-repository-governance/contract.md",
+        "digest": "sha256:122dee05ab497152853b355324a3332204ffbe6b147103c5e9c9dd0c82cdd2e1"
+      },
+      {
+        "id": "CTR-ITEM-01-003",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-01-repository-governance/contract.md",
+        "digest": "sha256:122dee05ab497152853b355324a3332204ffbe6b147103c5e9c9dd0c82cdd2e1"
+      }
+    ],
+    "produces": [
+      {
+        "id": "CTR-ITEM-01-001",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-01-repository-governance/contract.md",
+        "digest": "sha256:122dee05ab497152853b355324a3332204ffbe6b147103c5e9c9dd0c82cdd2e1"
+      },
+      {
+        "id": "CTR-ITEM-01-003",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-01-repository-governance/contract.md",
+        "digest": "sha256:122dee05ab497152853b355324a3332204ffbe6b147103c5e9c9dd0c82cdd2e1"
+      }
+    ],
+    "behaviors": [
+      "BEH-ITEM-01-001",
+      "BEH-ITEM-01-004"
+    ],
+    "contractMutationAllowed": false
+  },
+  "prerequisites": {
+    "decisions": [
+      {
+        "id": "D-01",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-01",
+        "digest": "sha256:2c2499ea6e7ae9d1ddb09e1547db8058032b92dd8a3b709ec8e73c8a710e5bff"
+      },
+      {
+        "id": "D-03",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-03",
+        "digest": "sha256:6bc4f05918edc6bef5dbdbac1a826c51541eca312e6b3c69d5504a0d679d2878"
+      },
+      {
+        "id": "D-06",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-06",
+        "digest": "sha256:0a6d1d23d110987417ce1b36cad32eac8273e5df25c6dbcee86a3d0de7f76386"
+      },
+      {
+        "id": "D-11",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-11",
+        "digest": "sha256:931b47a25407ceb1713d3c036668b88bea8a7b76e00467ad918cbb640953f8e3"
+      }
+    ],
+    "workOrders": [
+      {
+        "workOrderId": "WO-ITEM-01-006",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-01-006-r4.manifest.json",
+        "manifestDigest": null
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "gpt-5.6-luna/max",
+        "requiredState": "available",
+        "evidenceRef": "dispatch-preflight:model-capability"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "frozen-action-input",
+      "kind": "fixture",
+      "sourceRef": "FX-ITEM-01-007",
+      "typeOrSchema": "RC tarball、D-02/D-06、FX-ITEM-01-007",
+      "required": true,
+      "validation": "All exact refs, source digests, owner scope, revisions, fixtures and prerequisite evidence must match this Work Order revision before the first write"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "atomic-action-output",
+      "kind": "source",
+      "pathOrSymbol": "examples/tauri-thin-shell/package.json",
+      "ownerItem": "ITEM-01",
+      "completion": "写 examples/tauri-thin-shell/package.json、examples/tauri-thin-shell/src/main.ts、examples/tauri-thin-shell/src-tauri/Cargo.toml、examples/tauri-thin-shell/src-tauri/src/lib.rs、scripts/test-tauri-thin.mjs；owner ITEM-01"
+    }
+  ],
+  "fileAccess": {
+    "readAllow": [
+      {
+        "path": "docs/items/ITEM-01-repository-governance/plan.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-01-repository-governance/contract.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-01-repository-governance/behavior.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/requirements.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "packages/sdk/test/fixtures/item-01/tauri-thin-v1/",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      }
+    ],
+    "writeAllow": [
+      {
+        "path": "examples/tauri-thin-shell/package.json",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-01"
+      },
+      {
+        "path": "examples/tauri-thin-shell/src/main.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-01"
+      },
+      {
+        "path": "examples/tauri-thin-shell/src-tauri/Cargo.toml",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-01"
+      },
+      {
+        "path": "examples/tauri-thin-shell/src-tauri/src/lib.rs",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-01"
+      },
+      {
+        "path": "scripts/test-tauri-thin.mjs",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-01"
+      }
+    ],
+    "deny": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Requirements are Sol-owned design truth and immutable during execution"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Architecture is Sol-owned design truth and immutable during execution"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Status truth is controlled by the main session, not the executor"
+      },
+      {
+        "path": "docs/items/",
+        "reason": "Item Plan, Contract and Behavior cannot be changed by Luna execution"
+      },
+      {
+        "path": "docs/work-orders/",
+        "reason": "The immutable authorization package cannot be edited by its executor"
+      },
+      {
+        "path": "vendor-unregistered/**",
+        "reason": "Unregistered vendor-in and external runtime dependencies are forbidden"
+      }
+    ],
+    "sharedWrites": []
+  },
+  "fixtures": [
+    {
+      "id": "FX-ITEM-01-007",
+      "path": "packages/sdk/test/fixtures/item-01/tauri-thin-v1/",
+      "kind": "hand_authored",
+      "source": "hand-authored；无 secret；project-owned",
+      "oracle": "macOS Tauri build 使用 tarball；未安装/缺 Host capability 明确失败",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    }
+  ],
+  "validation": [
+    {
+      "id": "VAL-ITEM-01-004",
+      "program": "node",
+      "args": [
+        "scripts/test-tauri-thin.mjs",
+        "--fixture",
+        "FX-ITEM-01-007",
+        "--evidence",
+        "artifacts/evidence/item-01/VAL-ITEM-01-004.json"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 600,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-01-001",
+        "CTR-ITEM-01-003",
+        "BEH-ITEM-01-001",
+        "BEH-ITEM-01-004"
+      ],
+      "evidencePath": "artifacts/evidence/work-orders/WO-ITEM-01-008/VAL-ITEM-01-004.report.json"
+    }
+  ],
+  "failureHandling": {
+    "beforeCommit": "Stop with precondition_failed and leave zero Action-owned writes when any digest, ref, fixture, owner, capability or predecessor evidence check fails.",
+    "partialCommit": "Inspect only the Action-owned paths and durable receipts; never infer success from a partial file set or from an external side effect without its receipt.",
+    "crashRecovery": "Resume from the last verified repository or Host receipt when the frozen behavior permits it; otherwise mark reconciliation_required and do not replay an uncertain effect.",
+    "rollbackKind": "revert_patch",
+    "rollbackSteps": [
+      "Preserve validation and crash evidence before changing the patch",
+      "Revert only files in this Work Order write allowlist when no durable fact was published",
+      "Use a compensating change or reconciliation record for any durable or non-replayable fact"
+    ],
+    "nonRollbackable": [
+      "Published immutable receipts, event journal facts, destroyed keys, dispatched external effects and accepted predecessor evidence are never erased or rewritten"
+    ],
+    "contractEscalation": {
+      "triggers": [
+        "public_api",
+        "port_contract",
+        "state_machine",
+        "security",
+        "recovery",
+        "file_owner_conflict"
+      ],
+      "action": "stop_and_request_contract_review"
+    }
+  },
+  "handoff": {
+    "executor": {
+      "model": "gpt-5.6-luna",
+      "reasoning": "max"
+    },
+    "reviewer": {
+      "model": "gpt-5.6-sol",
+      "reasoning": "xhigh"
+    },
+    "evidenceManifestPath": "artifacts/evidence/work-orders/WO-ITEM-01-008-r4.manifest.json",
+    "summaryRequired": true,
+    "unresolvedMustBeEmpty": true
+  },
+  "evidenceRequirements": [
+    {
+      "id": "EV-ITEM-01-008",
+      "kind": "contract",
+      "proves": [
+        "AC-6",
+        "KIT-04",
+        "CTR-ITEM-01-001",
+        "CTR-ITEM-01-003"
+      ],
+      "acceptance": "Every requirement and exact consumed or produced Contract is pinned to the declared source digest and covered by a passing command receipt."
+    },
+    {
+      "id": "EV-ITEM-01-208",
+      "kind": "behavior",
+      "proves": [
+        "BEH-ITEM-01-001",
+        "BEH-ITEM-01-004"
+      ],
+      "acceptance": "All listed normal, deny, failure, cancellation, timeout, idempotency, concurrency, security and recovery oracles that apply to this Action have explicit passing evidence."
+    },
+    {
+      "id": "EV-ITEM-01-408",
+      "kind": "diff",
+      "proves": [
+        "ACT-ITEM-01-008",
+        "examples/tauri-thin-shell/package.json",
+        "examples/tauri-thin-shell/src/main.ts",
+        "examples/tauri-thin-shell/src-tauri/Cargo.toml",
+        "examples/tauri-thin-shell/src-tauri/src/lib.rs",
+        "scripts/test-tauri-thin.mjs"
+      ],
+      "acceptance": "Changed files are exactly within the write allowlist, preserve single ownership, contain no unrelated refactor, secret, deep import or unregistered vendor content, and unresolved is empty."
+    }
+  ]
+}

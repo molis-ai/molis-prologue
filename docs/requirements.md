@@ -3,13 +3,14 @@
 | 字段 | 内容 |
 |------|------|
 | 项目名 | Prologue |
-| 文档版本 | **v1.2**（独立实现策略 + Pi/qm 对标） |
+| 文档版本 | **v1.8-draft**（执行追踪优先级原子化 + 四消费者迁移 + Nexus 248 项能力闭环） |
 | 状态 | 完整需求（背景 / 范围 / 能力矩阵 / 管理与执行指定 / 端到端对照 / 验收 / 里程碑） |
-| 日期 | 2026-08-03 |
-| 最近修订 | 2026-08-03：删除 N7；**不依赖 Adeptify SDK**（开发期复制源码进 Prologue）；对标补充 Pi、qm |
+| 日期 | 2026-08-04 |
+| 最近修订 | 2026-08-04：把 Nexus 248 个 exact feature ID 固定为封闭 capability mine；新增通用 ContextSource `SRC-01～10` 与 P2 External Agent / Destination / Sync ports；将混合优先级的 Hook 实现类型与 Memory 导出拆成独立原子需求 |
+| 参考源码 | `/Users/yijunwang/code/adeptify`（主基线）、`/Users/yijunwang/code/reference/{pi,qm}`、`/Users/yijunwang/reference/CodePilot` |
 | 路径 | `/Users/yijunwang/code/prologue` |
 | 本文定位 | **Prologue 唯一需求真相源**（已合并原 `01-requirements` 与 `02-e2e-capability-comparison`） |
-| 后续文档 | 技术方案另开 `docs/architecture.md`（未冻结前不写） |
+| 技术方案 | `docs/architecture.md`（Proposed；关键决策确认后冻结） |
 
 ### 文档导读
 
@@ -36,15 +37,17 @@
 1. 需要一个 **独立仓库、可独立演进** 的无 UI 引擎 SDK，不被 Adeptify 产品发布节奏与 monorepo 绑定。
 2. 业界 Codex / Claude Code / Grok Build / OpenCode / OpenClaw / **Pi** / **qm** 等已形成 Agent Runtime 能力预期；Prologue 对齐 **引擎层**，不复制产品壳。
 3. 能力面要覆盖：安全模型调用、Agent 编排、五域管理（Character/Memory/Skill/Tool/Artifact）、人在回路、沙箱与审批等。
+4. Adeptify 现有 SDK 已验证部分 Runtime/Host/恢复能力，但公开面与产品内部实现仍有重复和耦合；Prologue 要成为其下一代替换内核，而不是长期并存的第四套 Runtime。
+5. Flyleaf 等真实本地优先 AI App 还需要 App 自有数据的安全持久化、跨 Session 投递、数据源查询、产品自定义 Function/Tool 和可删除的迁移兼容层；仅有 Agent loop 不能支撑快速产品迭代。
 
 ### 1.2 要解决什么
 
-> 在 **不提供产品交互面**、**不依赖 Adeptify 已发布 SDK / monorepo 运行时** 的前提下，交付 **可安装、可版本化、可装配的 Prologue SDK**；开发期可将 Adeptify **源码复制进本仓库** 再改造归属，最终代码与包名均属 Prologue。
+> 在 **不提供产品交互面**、**不依赖 Adeptify 已发布 SDK / monorepo 运行时** 的前提下，交付 **可安装、可版本化、可装配的 Prologue SDK**；默认按 Prologue Contract 独立实现。只有复制、修改与再发布授权明确成立时，才可将最小 Adeptify 源码 vendor-in 后改造。
 
 ### 1.3 一句话定位
 
 **Prologue = 独立的、无 UI 的 AI Client + Agent Runtime SDK。**  
-与 Adeptify 的关系：可选的 **源码参考与一次性复制**，不是 npm/git 依赖。
+与 Adeptify 的关系：主要替换目标与行为基线；作者已授权为 Prologue 替换 SDK 复制、修改和再发布源码，但它仍不是 npm/git 依赖。
 
 ---
 
@@ -60,7 +63,10 @@
 | G4 | 安全默认：密钥、副作用、恢复语义可承诺 | 密钥不进 JS 明文；不确定副作用不自动重放 |
 | G5 | 对标主流 Agent Runtime 的 **引擎能力**（非 UI） | 见第 6 章；含 Pi、qm 等 |
 | G6 | **仓库与运行时完全独立于 Adeptify** | 无 `@adeptify/*` 运行时依赖；无 monorepo 子路径依赖 |
-| G7 | 开发期可 **复制** Adeptify 相关源码进 Prologue 后改造 | 复制后版权/包名/模块边界归 Prologue；不双向 git submodule 绑死 |
+| G7 | 作者已授权将 Adeptify 最小相关源码 **vendor-in** 再改造 | 逐文件登记来源/许可；不以改名或移动代码替代登记；不双向 submodule 绑死 |
+| G8 | **替换并优化 Adeptify SDK** | Adeptify 消费者按纵向闭环迁到 Prologue 单一调用链；旧 owner/双写/双调用可删除 |
+| G9 | 支持 Flyleaf 一类本地优先 AI App 的完整引擎底座 | Flyleaf-shaped consumer 覆盖 AppData、Product Function、Source/Change/Command、Thread/Run、恢复与迁移 |
+| G10 | 支持新 AI App 快速迭代 | starter + test kit + capability preset + App-defined Function/Tool/Data 形成短调用链，Mock 与真实 Host 可替换 |
 
 ### 2.2 非目标（明确不做）
 
@@ -74,6 +80,7 @@
 | N6 | 开箱即用「某一个」产品人格/工作流 | Prompt、产品流程归 App；Runtime 只提供机制 |
 | N8 | **运行时依赖 Adeptify SDK 或 monorepo** | 禁止 `npm i @adeptify/client-core`、禁止从 adeptify 仓库 path 引用作为生产依赖 |
 | N9 | 与 Adeptify 产品版本强制同步发布 | Prologue 独立版本与发布节奏 |
+| N10 | **V1 多人协同 / 共享 channel 产品** | qm 的 channel/team/group 协作、Slack 多人会话等 **后置 P2**；V1 聚焦单用户/单 App 引擎 |
 
 ---
 
@@ -86,6 +93,7 @@
 | 第三方桌面 AI App 开发者 | 装 Prologue 包 → 配 Host → 调 Agent/模型/工具，自己画 UI |
 | 多产品/内部业务线 | 共用同一引擎，避免各产品复制 TaskBoard/凭证/审批（**可不依赖 Adeptify**） |
 | 平台/集成方 | 嵌入 Agent 能力到自有 IDE、CLI、IM 网关（仅引擎，自备通道 UI） |
+| 本地优先工作台开发者 | 用 App 自有对象和 UI 组合 Document/Source/Change/Data/Thread 等产品面，Prologue 只提供安全能力与 durable facts |
 
 ### 3.2 核心场景（无 UI，仅 API）
 
@@ -101,19 +109,24 @@
 | S8 技能与工具 | 注册 Skill/Tool/MCP，目录可发现，执行有策略 | Skill / Tool / MCP |
 | S9 资产管理 | Artifact CRUD、关联、发布状态、Intake 候选（无资料库 UI） | Artifact |
 | S10 崩溃恢复 | 进程退出后恢复 Session/Board/审批态，不重复危险副作用 | Session / Recovery |
+| S11 Adeptify 迁移 | 录制行为 fixture → 单一纵切切换到 Prologue → 删除旧 owner；不做生产双请求/双写 | Migration / Conformance |
+| S12 Flyleaf 纵切 | AppData 保存 Project/Document/Thread 投影 → Product Function 研究文档 → Source/Change/Command 走统一 Effect → 重启恢复 | AppData / Function / Tool / Host / Migration |
+| S13 快速新建 AI App | 选择 capability preset → 用 TestKit 开发 → 接 Tauri Host → 保持同一 Contract 切换真实 Provider | App Kit / Testing / Host |
+| S14 数据工作台 | 注册 App-owned DataSource adapter → inspect schema → 执行有界查询 → 结果进 ResultResource → Agent/产品消费 | DataSource / Tool / Resource |
+| S15 跨 Session 协作 | 对精确 recipient 投递 request/handoff → durable receipt → accept/reject/respond → TaskBoard 投影同一事实 | Session Delivery / TaskBoard |
 
 ---
 
 ## 4. 独立实现策略与业界关系
 
-### 4.1 与 Adeptify：参考复制，不依赖（已确认）
+### 4.1 与 Adeptify：行为替换，不依赖；源码复用已获作者授权
 
 | 项 | 约定 |
 |----|------|
 | 仓库 | Prologue 为 **独立 Git 仓库**（如 `adeptify/prologue` / 本地 `/code/prologue`） |
 | 运行时依赖 | **禁止** 依赖 `@adeptify/client-core` 或任何 Adeptify monorepo 包作为 npm/runtime 依赖 |
-| 开发方式 | 需要时把 Adeptify **相关源码复制进 Prologue 树内**，改包名、边界与归属后成为 Prologue 代码 |
-| 复制原则 | 一次性/分批 **vendor-in**；可记录来源路径与日期；**不**以 git submodule / monorepo path 作为生产装配方式 |
+| 开发方式 | 作者已确认复制、修改与再发布授权；仅把最小相关源码 vendor-in，去除产品耦合并按 Prologue 边界改造 |
+| 复制原则 | 分批 vendor-in；必须记录来源 path/commit/license/file/改造点；**不**以 git submodule / monorepo path 作为生产装配方式 |
 | 后续演进 | Prologue 与 Adeptify **可分叉**；不保证 API 与 Adeptify 内部 AiApi 永久一致 |
 | 品牌 | 对外仅 **Prologue** 包名与文档；不要求安装 Adeptify 才能用 |
 
@@ -121,7 +134,7 @@
 
 - `package.json` / lockfile 中 **无** `@adeptify/*` 依赖  
 - CI 与 example 在 **无 adeptify 仓库 checkout** 的环境下可构建与测试  
-- 源码树内允许保留 `NOTICE`/`VENDOR.md` 说明复制来源（可选）
+- 源码树内 `VENDOR.md`/NOTICE 对所有复制内容为必需；作者授权已记录，但每次复制仍须先完成文件级登记和 Prologue 归属审查
 
 ### 4.2 能力分层（对外包结构，推荐）
 
@@ -139,6 +152,10 @@
 ├── ./tool               Tool 注册 / 执行 / 审批钩子
 ├── ./artifact           Artifact 类型化管理
 ├── ./mcp                MCP 客户端能力
+├── ./app-data           App-owned typed collection 与迁移
+├── ./source             ContextSource ingestion/index/search/citation（P1）
+├── ./delivery           Session/Agent durable delivery
+├── ./data-source        App/plugin-owned query driver 合同（P1）
 └── ./host/tauri         桌面 Host 适配（可扩 CLI Host 后续）
 ```
 
@@ -154,24 +171,47 @@
 | **OpenCode** | 开源 coding agent | Plan/Build、多 Session、多模型 | A-08/09, S-07 |
 | **OpenClaw** | 本机个人助理 | 通道解耦、插件、Memory | N1 + PL + MEM |
 | **Cursor** | IDE Agent | Ask/Debug、嵌套 rules、BG Agent | A-09b/c, A-15b, A-34 |
-| **Pi** | [earendil-works/pi](https://github.com/earendil-works/pi) | 统一多 Provider LLM API、`agent-core` 循环与状态、coding-agent 工具面、包拆分清晰；权限默认靠进程/容器而非内置细粒度（对照我们的沙箱必须更强） | M-01 统一 Provider；A-01 agent loop；包边界参考；**不**学其「默认无内置权限」 |
-| **qm** | [yc-software/qm](https://github.com/yc-software/qm) | **多玩家/多 scope** harness：个人与共享 scope、per-scope sandbox/memory/skills/cron、可插拔 harness（Pi/OpenCode/Codex/Claude Code）、org 安全姿态（Strict/Auto/Dangerous）、headless core + 可选 Slack/Web 插件 | WS-01 scope；P 姿态；A-34 后台/cron 思路；**IM/Web UI 不做**（仅引擎语义） |
+| **Vercel AI SDK Core** | TypeScript provider/tool SDK | provider registry、typed schema、stream、middleware、MCP | M/T/MCP/KIT；不让 callback 绕过 Effect/Host |
+| **OpenAI Agents SDK** | TypeScript Agent Runtime | Agent/Tool/Handoff、Session/RunState、HITL、Guardrail、Tracing | A/S/O；pending state 必须 exact-versioned |
+| **LangGraph JS** | durable graph runtime | thread/checkpoint、interrupt、time travel、fault tolerance | S/CP/HI/A；副作用 replay 语义必须更严格 |
+| **Mastra** | TypeScript workflow/agent framework | typed workflow snapshot、suspend/resume、memory/MCP composition | KIT/Product Function/AppData；通用 graph DSL 是否 V1 见 Q12 |
+| **Pi** | [earendil-works/pi](https://github.com/earendil-works/pi) · 本地 `/code/reference/pi` | 见下「实码结论」 | M-01、A-01、T 七件套、A-25、SK 发现、extensions |
+| **qm** | [yc-software/qm](https://github.com/yc-software/qm) · 本地 `/code/reference/qm` | 见下；**多人协同后置** | 安全姿态、command policy、cron、harness 接口；**channel/team 协同 P2** |
+| **CodePilot** | 本地 `/Users/yijunwang/reference/CodePilot` | runtime/capability truth、permission attribution、provider proxy 分层 | 仅 clean-room 行为参考；BUSL-1.1，不复制实现/fixture/API |
 
 对标含义：**能力与安全语义对齐**，不复制各家 UI、品牌工作流或专有云。  
-**Pi / qm 专项：**
+完整实码摘要：[`docs/reference-code-summary.md`](./reference-code-summary.md)。
 
-| 从 Pi 学 | 不照搬 |
-|----------|--------|
-| `pi-ai` 式统一 LLM 面 | TUI / coding CLI 产品壳 |
-| `agent-core` 状态机与 tool 循环清晰分包 | 「无内置权限、靠用户进程权限」的默认安全模型 |
-| 可扩展 coding agent 工具面 | 默认危险全开 |
+**Pi 实码结论（2026-08-04）：**
 
-| 从 qm 学 | 不照搬 |
-|----------|--------|
-| scope 隔离（人/房间/项目）与 per-scope sandbox | Slack/Web 产品与部署平台 |
-| harness 可插拔、core headless | 绑定单一云厂商 microVM 产品 |
-| org 级 Strict/Auto/Dangerous 姿态 | Auto 里的黑盒 ML classifier（可用规则化替代） |
-| 共享 skills + grant | 完整多租户 SaaS 后台 |
+| 学 | 不照搬 / 加强 |
+|----|----------------|
+| `pi-ai` 统一多 Provider + model catalog | TUI / coding CLI 壳、远程 CBOR server（P2） |
+| `agentLoop` / `agentLoopContinue` + EventStream | 「默认无内置 FS/网络权限」——**Prologue 必须自带沙箱×审批** |
+| 工具：read/write/edit/bash/grep/find/ls + file-mutation-queue | — |
+| skills 目录发现 + ignore 文件 | — |
+| compaction + **branch summarization** | — |
+| extensions 动态 tools | 对齐 Hooks/Plugin |
+
+**qm 实码结论（2026-08-04）与优先级：**
+
+| 学（引擎） | 优先级 | 不照搬 / 后置 |
+|------------|--------|----------------|
+| Strict / Auto / Dangerous 安全姿态 + 全姿态 command 硬规则 | **P0/P1** | Auto 可规则化，不强制 ML classifier |
+| headless core + harness 路由（pi/opencode/codex/claude） | **P1** 接口；V1 自有 loop | 绑定外部 harness 二进制为可选 |
+| 本地/容器/microVM sandbox | **P0** 本地/容器 | 云 microVM **P2** |
+| Skill pack git 导入、cron/后台 worker | **P1** | — |
+| **personal/channel/team/org/group 多人 scope、跨人 grant、channel 协同** | **P2 后置** | Slack/Web/admin **OUT** |
+| Postgres 全套多租户 | **P2** | V1 本地存储即可 |
+
+**CodePilot 实码结论（2026-08-04）：**
+
+| 学 | 不照搬 / 加强 |
+|----|----------------|
+| requested/effective Runtime/Provider/Model 的 truth receipt | 显式选择不可用时 fail closed，不静默 fallback |
+| canonical event 的 unknown fallback、per-adapter opaque session ref | 不复制 Electron/Next/UI/SQLite 产品层 |
+| mutation class、子 Agent permission attribution、Provider proxy 分段 | approval 必须 durable；CodePilot 当前进程 secret 重启即失效不适用 |
+| Capability Contract/Matrix 区分 executable/perception/unavailable/undetermined | BUSL-1.1 只作 clean-room 规格参考 |
 
 ---
 
@@ -182,7 +222,7 @@
 - **P0**：V1 必须  
 - **P1**：V1.x 应有  
 - **P2**：后续  
-- **来源**：A = Adeptify **参考实现可复制进本仓**（非依赖）；N = 需新建/对标补齐；H = 参考实现半有或需改造后纳入；P = 参考 Pi；Q = 参考 qm
+- **来源**：A = Adeptify 主行为基线（作者已授权最小 vendor-in，仍须逐文件登记）；F/E/COL/PM = Flyleaf/Elsewhere/Collision/Pocket Museum 真实消费者；N = 需新建/对标补齐；H = 参考实现半有或需改造；P = 参考 Pi；Q = 参考 qm；C = CodePilot clean-room 行为参考
 
 ### 5.1 Runtime 与 Host（底座）
 
@@ -208,7 +248,7 @@
 | M-04 | 凭证状态机 | P0 | A | ready/missing/reauth/unavailable/reconcile |
 | M-05 | Model Call 流式/取消/超时 | P0 | A | connect/idle/total；显式重试上限 |
 | M-06 | usage / cost | P0 | A | reported/estimated/unknown |
-| M-07 | 图文 multipart 输入 | P0 | A | 经 ResultResource ref，不落 base64 持久态 |
+| M-07 | 图文 multipart 输入 | P0 | A/PM | 经 ResultResource ref，不落 base64 持久态；本地大文件必须支持 Host opaque source→ResultResource 原生流式 intake，禁止 WebView `arrayBuffer()` 作为唯一生产路径 |
 | M-08 | 原生 structured / validated_json | P0 | A | 不静默降级 |
 | M-09 | 本地/任意 OpenAI 兼容 endpoint | P1 | A/H | 网络策略与 loopback 规则 |
 | M-10 | 多 Provider 故障转移策略 | P1 | N | App 可配置；默认不静默切换 |
@@ -267,7 +307,8 @@
 | A-22 | 流式 reasoning / tool / text 事件归一 | P0 | A | 统一事件模型给 UI 消费 |
 | A-23 | 预算与熔断（token/费用/迭代） | P0 | A/H | 对标长任务熔断；默认有上限 |
 | A-24 | 并行 Tool 调用 | P0 | N | 同轮多 tool_use；调度与观测顺序可配置 |
-| A-25 | 上下文压缩 / Compaction | P0 | N | 对标 Claude Code 多层 compaction；Pre/PostCompact 钩子可观测 |
+| A-25 | 上下文压缩 / Compaction | P0 | N/P | 对标 Claude Code + Pi `compaction/`；Pre/PostCompact 钩子可观测 |
+| A-25b | **分支/切点摘要**（branch summarization） | P1 | P | 对齐 Pi：导航/分支切换时摘要，避免丢上下文 |
 | A-26 | 忽略规则（ignore） | P0 | N | 对齐 .gitignore / .claudeignore 类：路径不进搜索/读默认集合 |
 | A-27 | 工作目录与 root 切换事件 | P1 | N | cwd 变更可审计；不默认扩大授权 |
 | A-28 | 中途换模型 | P1 | N | 同 Session 切换 Model resolution；保留轨迹 |
@@ -276,6 +317,7 @@
 | A-31 | 完成后通知回调 | P1 | N | 对标 OpenClaw/长任务：App 接 webhook/本地回调，SDK 不绑 IM |
 | A-32 | 多 Agent 并行（同工程） | P1 | H/N | 对齐 OpenCode multi-session / Claude teams；隔离上下文与授权 |
 | A-33 | 远程/云沙箱委派接口 | P2 | N | 对标 Codex cloud task：仅定义 port，V1 不实现云 |
+| A-35 | External / Local Agent connector port | P2 | A/N | Nexus Local Agent 能力下沉：握手、capability、逐能力 grant、invoke/cancel/collect/audit；不携带裸 credential/path/transcript |
 
 ### 5.5.1 权限与沙箱（对标 Codex × Claude Code，独立成组）
 
@@ -285,6 +327,8 @@
 | P-02 | Sandbox 档位 | P0 | N | 至少：`read-only` / `workspace-write` / `danger-full-access`（命名可调整） |
 | P-03 | 默认关网络（workspace 内可写时） | P0 | N | 对标 Codex 默认 no network；需网络走审批或升档 |
 | P-04 | Approval 档位 | P0 | A/N | 至少：`untrusted`（几乎都问）/ `on-request`（越界才问）/ `never`（仅显式危险场景且需 App 声明） |
+| P-04b | **安全姿态** Strict / Auto / Dangerous（可映射到 P-01..04） | P0 | Q | 对齐 qm `security-posture`；单用户可用，**不依赖多人** |
+| P-04c | **Command 硬拒绝策略**（全姿态生效） | P0 | Q | 对齐 qm command-policy：危险命令硬 deny，Dangerous 也不能关 |
 | P-05 | 读/写/命令可分策略 | P1 | N | 对标社区诉求：读自动、写确认、网络必确认等 |
 | P-06 | Deny-first 规则求值 | P0 | N | 对标 Claude Code：默认拒绝，规则显式放行 |
 | P-07 | 规则来源分层 | P0 | N | user / project / org(managed) / runtime 注入；冲突优先级写死 |
@@ -300,7 +344,8 @@
 | HK-04 | 用户输入钩子 | P1 | N | UserPromptSubmit：可注入上下文或拒绝 |
 | HK-05 | 压缩钩子 | P1 | N | PreCompact / PostCompact |
 | HK-06 | 子 Agent 钩子 | P1 | N | SubagentStart / SubagentStop / TaskCreated / TaskCompleted |
-| HK-07 | Hook 实现类型 | P0 | N | 至少：`callback`（SDK 内）、`command`（有界外部命令）；`http`/`prompt` 为 P1 |
+| HK-07 | P0 Hook 实现类型 | P0 | N | 至少：`callback`（SDK 内）、`command`（有界外部命令） |
+| HK-07b | 扩展 Hook 实现类型 | P1 | N | `http` / `prompt`；必须经过统一模型/网络 Effect、Policy、Approval 与审计链，能力不可用时显式失败 |
 | HK-08 | Hook 不可静默吞掉安全拒绝 | P0 | N | 安全类 deny 必须可审计 |
 
 ### 5.5.3 检查点与回滚（对标 Claude Code file checkpoint / rewind）
@@ -320,6 +365,7 @@
 | PL-02 | 本地安装 / 启用 / 禁用 | P0 | N | 无商店 UI；API + 目录约定 |
 | PL-03 | 远程市场 / 分享 | P2 | N | 对标 Codex marketplace；V1 不做 |
 | PL-04 | 插件权限提示 | P0 | N | 安装时声明将获得的工具/网络/路径范围 |
+| PL-05 | **Extensions 动态 Tool 注册**（进程内） | P1 | P | 对齐 Pi extensions/dynamic-tools；与 PL-01 可并存 |
 
 ### 5.6 统一资源管理 Admin（CRUD，P0 钉死）
 
@@ -389,7 +435,8 @@
 | MEM-03 | 注入 Agent 上下文的策略钩子 | P0 | H | App 可自定义；默认安全模板 |
 | MEM-04 | 提取（从对话/结果抽取记忆） | P1 | A/H | 可开关，默认不静默写 |
 | MEM-05 | 作用域：user / app / character / session | P0 | H/N | 隔离与权限 |
-| MEM-06 | 删除 / 导出 / 保留策略 | P0 | N | 删除 P0；导出 P1 |
+| MEM-06 | 删除 / 保留策略 | P0 | N | 支持按 owner/scope 删除与明确的保留策略；不得把删除伪装为仅隐藏 |
+| MEM-06b | 版本化导出 | P1 | N | 导出 manifest、schema version、redaction 与 owner remap 规则明确；不得泄露无权读取的数据 |
 | MEM-07 | 与 Artifact 引用关联 | P1 | H | 记忆可指向资产 ref |
 
 ### 5.9 Skill（必须纳入）
@@ -399,7 +446,8 @@
 | SK-01 | Skill 定义（manifest：输入输出、权限、版本） | P0 | A/H | |
 | SK-02 | 注册 / **更新** / **注销** / 列表 / 精确版本获取 | P0 | A | 见 ADM-02 |
 | SK-03 | 调用与超时/幂等策略 | P0 | A | |
-| SK-04 | 文件系统 Skills 发现 | P0 | N | 对齐 Claude Code `~/.*/skills`、项目级 skills |
+| SK-04 | 文件系统 Skills 发现 | P0 | N/P | 对齐 Claude Code + Pi（含 `.gitignore`/`.ignore` 类过滤） |
+| SK-13 | Skill pack **从 git 导入** | P1 | Q | 对齐 qm pack-fetcher；非多人 grant |
 | SK-05 | Skill 与 Character 绑定 | P0 | A | |
 | SK-06 | Skill 权限岛（allowed tools） | P0 | N | 对标 Claude Code；Skill 激活时收紧工具集 |
 | SK-07 | 有限 Skill（非开放 Agent 包）与完整 Skill 包区分 | P0 | A | 文档写清边界 |
@@ -418,7 +466,8 @@
 | T-03 | needs_confirmation / confirm 链 | P0 | A | |
 | T-04 | prepare → inspect → confirm（文件类） | P0 | A | |
 | T-04b | **applyPatch / 统一 diff 应用** API | P0 | N | 可预览再 apply；对照 Cursor/CC |
-| T-05 | 内置：读文件 / 写文件 / 编辑 / 搜索 / 命令 | P0 | A/H | 均经 authorized-root 或等价授权 |
+| T-05 | 内置：读文件 / 写文件 / 编辑 / 搜索 / 命令 | P0 | A/H/P | 对齐 Pi：read/write/edit/bash/grep/find/ls；均经 authorized-root |
+| T-05b | **文件变更串行队列**（file mutation queue） | P0 | P | 对齐 Pi `file-mutation-queue`；防并发写乱序 |
 | T-06 | 内置：网页只读抓取（安全 inert） | P0 | A | 对标 Claude/OpenClaw 研究能力；非通用 HTTP 后门 |
 | T-07 | 自定义 App Tool | P0 | A | |
 | T-08 | operationId / idempotencyKey | P0 | A | 副作用工具应声明幂等边界 |
@@ -438,7 +487,7 @@
 
 | ID | 能力 | 优先级 | 来源 | 说明 |
 |----|------|--------|------|------|
-| MCP-01 | MCP client（stdio / HTTP 等） | P0 | A/H | |
+| MCP-01 | MCP client（stdio / HTTP / trusted process-local attachment） | P0 | A/H/COL | process-local attachment 仅限 App composition 注入、exact descriptor/fingerprint、不可持久化 executable object，重启必须重挂 |
 | MCP-01b | Server 连接配置 CRUD | P0 | A/H | 见 ADM-04 |
 | MCP-02 | 工具发现与 schema 快照钉死 | P0 | A | 防漂移 |
 | MCP-03 | 调用与错误脱敏 | P0 | A | |
@@ -460,6 +509,23 @@
 | AR-07 | 与 Agent 结果 Harvest | P0 | A | ResultResource → 候选 → Artifact |
 | AR-08 | 外部 Source 连接器接口 | P1 | A | RSS/Web/IM 等为 **connector 插件**，非产品页 |
 | AR-09 | 不强制云同步 | P0 | — | V1 本地优先；sync 为 P2 |
+
+### 5.12.1 Context Source / 本地资料机制（Nexus 能力下沉）
+
+这里的 `ContextSource` 是通用 ingestion/index/citation 机制，不是 Flyleaf Source、资料库页面或 Nexus Source DTO。产品实体、标签、收藏、页面和业务生命周期仍归 App；SDK 只拥有 exact source revision、受控内容、索引与引用回执。
+
+| ID | 能力 | 优先级 | 来源 | 说明 |
+|----|------|--------|------|------|
+| SRC-01 | Source provider/adapter 注册与 exact revision | P1 | A/N | local file/folder、public web、App/plugin connector 都通过 capability truth；不暴露 repository |
+| SRC-02 | 本地文件/文件夹 intake | P1 | A/N | 只接受 Host 签发的 opaque file/root ref；有界 include/exclude、逐项 containment、symlink/sensitive/oversize 拒绝 |
+| SRC-03 | public web one-shot intake | P1 | A/C | 复用安全 URL policy、redirect/DNS/content-type/bytes 限制；默认不订阅、不后台刷新 |
+| SRC-04 | versioned chunk/index manifest | P1 | A/N | 新 revision 全部构建成功后原子切换；失败继续读旧 ready revision；坏 chunk 隔离 |
+| SRC-05 | parsing/summary/index operation | P1 | A/N | 有界进度、取消、partial、restart/resume；长正文进入 ResultResource，不进事件 payload |
+| SRC-06 | search/filter/cursor | P1 | A/F | exact source revision + chunk + score/provenance；cursor 与 actor/query/filter/scope 绑定，漂移显式重开 |
+| SRC-07 | citation / ContextPack binding | P1 | A/F | 引用固定 source+revision+selected chunks；stale/missing/revoked 在 Provider dispatch 前 fail closed |
+| SRC-08 | archive/remove binding/delete content 分权 | P1 | A/F | 从当前 Context 移除不等于删除 Source；delete 需影响预览、CAS、receipt 和 key-first cleanup |
+| SRC-09 | connector checkpoint/auth/health | P1 | A | opaque authorization、incremental checkpoint、schema/MIME drift、unknown fetch reconciliation；具体 connector 归 App/plugin |
+| SRC-10 | Runtime/Mock 与 hostile fixture | P1 | A/F/C/PM | directory interruption、replacement failure、permission loss、cursor drift、partial index、restart；Mock 不伪造 OS grant |
 
 ### 5.13 本机授权根与执行（Host 扩展）
 
@@ -488,25 +554,113 @@
 | O-06 | Eval / fixture 回放（同输入回归） | P1 | N | 对照工程成熟度；非产品评测后台 |
 | O-07 | 写文件前 Secrets 扫描（防泄露 key） | P1 | N | 可拦截或 warning 策略 |
 | O-08 | Card 结果协议（引擎事件/schema，无渲染） | P1 | A | Adeptify Card；UI OUT |
-| A-34 | Background agent / 任务队列（可脱离前台） | P1 | N | 对标 Cursor Background/Cloud Agent 的**本地队列**；云 VM 仍 P2 |
+| A-34 | Background agent / 任务队列 / **cron**（可脱离前台） | P1 | N/Q | 对齐 Cursor BG + qm cron/worker；**本地队列优先**；云 VM 仍 P2 |
 | A-37 | **Completion evidence**（完成证据清单） | P1 | A | Adeptify completion-evidence：变更/测试回执可审计，防「口头完成」 |
+| A-38 | **Harness 适配接口**（可插拔执行后端） | P1 | Q | 对齐 qm harness-router；V1 默认自有 loop，接口预留 Pi/Codex 等 |
+| A-01b | `agentLoopContinue` 式无新 user 续跑 | P0 | P | 对齐 Pi：retry / 已有 toolResult 续转 |
 | M-10b | Provider failover 链可配置 | P1 | N | 显式链，不静默乱跳 |
 | T-15 | 多模态产出 Tool（图/文件生成，可选） | P1 | N | 输入多模态已有；产出可选 |
 | H-11 | LSP/符号索引上下文 port（可选） | P1 | N | 不绑 IDE 产品 |
 | H-12 | 浏览器/computer-use port | P2 | N | V1 不做实现 |
+| DST-01 | typed Destination / OutboundEffect port | P2 | A | webhook/email/message/app callback 只通过版本化 adapter、opaque address、redaction、Effect/receipt/reconcile；不接受任意 URL/token/body |
+| SYNC-01 | remote Sync port | P2 | A | 本地 Session/Event 仍由 ITEM-04 唯一拥有；只同步 content-addressed projection/ref，pull 经 domain import use-case，cursor/conflict/device/audit 显式 |
 | S-09 | Session **tags / favorite / metadata** | P1 | A | Adeptify Session 元数据；列表过滤 |
 | S-10 | Session **privacy** 模式 | P1 | A | 隐藏 reasoning/调试细节；API 开关 |
 | U-01 | **Usage 明细/趋势查询 API** | P1 | A | Adeptify ai-usage；非商业计费后台 |
-| WS-01 | **Workspace 作用域**（可选模块） | P1 | A | 成员/Memory 作用域；**无** Workspace 产品 UI |
+| WS-01 | **单用户 Workspace / personal scope**（可选） | P1 | A/Q | 本地工作区身份与 Memory 作用域；**无** 多人产品 UI |
+| WS-02 | **多人协同 scope**（channel / team / group） | **P2 后置** | Q | qm 核心多人模型；依赖身份与通道；**V1 不做** |
+| WS-03 | **跨人/跨 scope skill·资源 grant** | **P2 后置** | Q | qm ACL/grant；组织协作能力 |
+| WS-04 | **共享会话 overheard / 多参与方上下文** | **P2 后置** | Q | qm harness turn 的协作语境 |
 | FEED-01 | Feed/定时拉取 port | P2 | A | 有 FeedApi；V1 Agent 核心可不绑 |
 | CARD-01 | Card 事件与 **card.action** 声明 | P1 | A | 见 O-08；Host 回调由 App 实现 |
+
+### 5.15 AppData 与 AI App Kit（真实消费者底座）
+
+| ID | 能力 | 优先级 | 来源 | 说明 |
+|----|------|--------|------|------|
+| APP-01 | App 自定义 typed collection 注册 | P0 | A/F | App 提供 collection id、schema/version、敏感度与迁移器；SDK 不认识产品对象 |
+| APP-02 | AppData create/update/delete/get/list + CAS + atomic batch | P0 | A/F | 替代消费方自建 result-resource snapshot；稳定分页、operation id replay |
+| APP-03 | `metadata` / `secure_content` 数据分类 | P0 | A/F/E | 敏感正文进入 SecureContent；普通 header 不得夹带正文或 credential |
+| APP-04 | SecureContent write receipt 与业务 header/reference 原子提交 | P0 | A/E | 支持 Elsewhere save/delete 与 Flyleaf Project/Document 数据，不形成悬挂可读正文 |
+| APP-05 | collection schema migration、损坏隔离与恢复 | P0 | A/F | 幂等、可重启；未知新版本 fail closed；坏记录不拖垮全部 AppData |
+| APP-06 | AppData export/import/purge contract | P0 | F/E | 导出显式、版本化、可校验；purge key-first；不迁移 credential/root grant |
+| APP-07 | AppData Runtime/Mock parity | P0 | F/E/COL/PM | 同一 repository contract tests；Mock 不伪造加密/跨重启能力 |
+| APP-08 | AppData 不暴露 raw SQL、数据库路径或 Host repository | P0 | A/F | App 只持有 typed facade/snapshot/receipt |
+| KIT-01 | capability preset + truth receipt | P0 | F/E/COL/PM | `model_only`、`finite_ai_workflow`、`local_agent` 等只展开装配；能力缺失显式报告 |
+| KIT-02 | App-defined Contract / Product Function / Tool / finite Skill recipe | P0 | E/COL/PM | Prompt、Schema、validator、产品状态归 App；SDK 提供窄执行机制 |
+| KIT-03 | deterministic TestKit 与真实 Host 同合同切换 | P0 | E/COL/PM | virtual clock/id/provider/failure；不得用测试 Host 冒充桌面安全 |
+| KIT-04 | starter matrix | P0 | F/E/COL/PM | minimal model、finite workflow、multimodal、local-first data、agent、Flyleaf-shaped adapter |
+| KIT-05 | clean tarball consumer matrix | P0 | F/E/COL/PM | 无 Prologue 源码 checkout、无 Adeptify checkout、只使用公开 exports |
+| KIT-06 | App adapter boundary template | P0 | F/E/COL/PM | UI/domain 不直接消费 raw events/transport/repository；提供错误/状态投影示例 |
+
+### 5.16 Session Delivery / Invocation（单 App 协作）
+
+| ID | 能力 | 优先级 | 来源 | 说明 |
+|----|------|--------|------|------|
+| DLV-01 | exact source/recipient Session 或 Agent ref | P0 | F/A | 同 app/owner；不存在、关闭或越权时 dispatch 前拒绝 |
+| DLV-02 | `notify/request/response/handoff/status/cancel_request` typed envelope | P0 | F/A | body 有界或使用 ResultResourceRef；含 correlation/replyTo |
+| DLV-03 | queued→delivered→accepted/rejected/expired/responded 状态 | P0 | F/A | delivered 不等于 accepted/completed；状态有 durable receipt |
+| DLV-04 | TTL、hop、fan-out 与循环限制 | P0 | F/Q | 防无限委派、消息风暴和跨 Session 自循环 |
+| DLV-05 | idempotent enqueue/respond 与 CAS | P0 | F/Q | 相同 key+fingerprint replay；不同输入冲突 |
+| DLV-06 | restart/recovery 与 unknown delivery | P0 | F/Q | 重启恢复 receipt；dispatch 结果不确定不自动重发 |
+| DLV-07 | TaskBoard / Run binding projection | P0 | F/A | Board 只投影同一 delivery fact，不复制消息状态 owner |
+| DLV-08 | permission/context narrowing | P0 | F/A | 不隐式携带 credential、裸路径、未授权 Source 或完整子对话 |
+| DLV-09 | cancel/expiry/late response isolation | P0 | F/A | 迟到响应不能写错 Task/Thread/Run；取消不伪称撤销外部动作 |
+| DLV-10 | 多人/跨 App/远程 transport | P2 | Q | V1 只做单 App owner 内 durable delivery；远程留 port |
+
+### 5.17 DataSource / Query Port（Flyleaf Data 等产品面）
+
+| ID | 能力 | 优先级 | 来源 | 说明 |
+|----|------|--------|------|------|
+| DS-01 | App-owned DataSource registry 与 exact driver ref | P1 | F/N | SDK 定义安全合同；数据库驱动由 App/plugin 提供 |
+| DS-02 | opaque credential 与连接健康 | P1 | F/N | credential 只写不读；health 不泄露 host/schema secret |
+| DS-03 | schema/catalog inspect | P1 | F/N | 有界、可取消、版本/指纹化；不返回数据库内部错误全文 |
+| DS-04 | read-only parameterized query | P1 | F/N | 禁止字符串拼接参数；默认只读与行/列/时间/bytes 上限 |
+| DS-05 | mutation query 经 Effect Ledger | P1 | F/N | prepare/preview/approval/execute/receipt；unknown 不自动重放 |
+| DS-06 | cancel/timeout/backpressure/cursor | P1 | F/N | 大结果流式进入 ResultResource；UI 不持有 driver cursor |
+| DS-07 | QueryResult / schema snapshot → ResultResource lineage | P1 | F/N | 支持 Data pane、Agent context 与 Artifact promotion |
+| DS-08 | Agent Tool adapter | P1 | F/N | 复用 Tool/Policy；数据库描述和结果均视为 untrusted input |
+| DS-09 | driver capability truth 与 fail-closed selection | P1 | C/Q | requested/effective driver、dialect、read/write 能力进入 receipt |
+| DS-10 | Mock/conformance driver | P1 | F/N | deterministic tables、slow query、cancel、schema drift、disconnect、partial stream fixtures |
+
+### 5.18 Adeptify 消费者迁移与兼容层
+
+| ID | 能力 | 优先级 | 来源 | 说明 |
+|----|------|--------|------|------|
+| MIG-01 | Adeptify public API/consumer inventory 固定到 exact commit | P0 | A | 每组公开符号/调用/owner 分别记录 capability disposition=`vendor/reshape/app-owned/drop` 与 migration mechanism=`canonical/compat/data-migrate/none` |
+| MIG-02 | 临时 `@prologue/adeptify-compat` 兼容面 | P0 | A | 只覆盖已证明的消费者调用族；canonical API 不继承历史宽 surface |
+| MIG-03 | Flyleaf 迁移 conformance | P0 | F/A | Runtime/AppData/Function/Source/Change/Command/Thread/Resource/Host；产品对象仍归 Flyleaf |
+| MIG-04 | Elsewhere 迁移 conformance | P0 | E/A | Model runtime、atomic AppData、SecureContent、五个 finite Product Functions、privacy cleanup |
+| MIG-05 | Collision 迁移 conformance | P0 | COL/A | multimodal、public web、App Tool/Skill/MCP（含 trusted process-local attachment）、Preference adapter、Effect、lineage/recovery |
+| MIG-06 | Pocket Museum 迁移 conformance | P0 | PM/A | 8–30 项 batch multimodal、Host-side streaming intake、original→preview lineage、typed curatorial Function、generation CAS、key-first purge；128/512 MiB 与取消/崩溃负例 |
+| MIG-07 | Nexus capability mining + product retirement manifest | P0 | A | 以 source revision 中 7 个不计入 feature 总数的 foundations，以及 248 个 exact `NX-*` feature ID 为封闭基线逐项 disposition；清单原始池为 195 本期 + 53 N/A，当前源状态为 187 本期 + 61 N/A；提取 Session/TaskBoard/Character/Plan/Intervention/Context/Result/Harvest/HITL/Host callback/privacy/usage/worker 等可下沉能力；Nexus 的本期/N/A 只作证据，不替代 Prologue scope 决策；只有 UI/Shell/产品 Owner 为 drop |
+| MIG-08 | 数据迁移 manifest | P0 | A/F/E/COL/PM | collection/schema/identity/import/rollback；credential 重新录入，authorized root 重新授权 |
+| MIG-09 | 单调用链 cutover 与兼容层删除 Gate | P0 | A | 禁止生产双写/双 Provider 请求；零 consumer 后删除 compat slice |
+| MIG-10 | consumer-by-consumer clean tarball/Tauri Gate | P0 | A/F/E/COL/PM | 四个 App 各自 build/test/真实 Host gate；一个通过不能代表全部兼容 |
+
+### 5.19 可执行追踪、可靠性与开发者体验
+
+| ID | 能力 | 优先级 | 来源 | 说明 |
+|----|------|--------|------|------|
+| REL-01 | schema migration fence 与 corruption isolation | P0 | A/F | 每个 durable schema 有 exact version、旧→新矩阵、幂等迁移、未知新版本 fail-closed、坏记录隔离与恢复证据 |
+| REL-02 | canonical event cursor/backpressure/overflow | P0 | A/N | ITEM-04 是唯一 journal/sequence/cursor owner；慢消费者有界，gap/overflow 可恢复，不允许第二事件真相源 |
+| REL-03 | ResultResource orphan/expiry/GC | P0 | A/PM | 未发布 chunk 不可读；JS chunk 与 Host opaque-source streaming 共用同一 staging/manifest owner；取消/崩溃仅留 fenced orphan；orphan/expiry 有 lease、重启与 key-first cleanup；GC 不删除有引用资源 |
+| REL-04 | Checkpoint 支持边界与非原子窗口 | P0 | A/F | 明确支持/排除的文件类型、单/多文件 commit 顺序、外部副作用不可 rewind；所有 P0 文件 mutation 在 commit 前必须有 checkpoint 或稳定拒绝 |
+| REL-05 | rate-limit / Retry-After / backoff | P0 | A/C | retry 只发生在未 dispatch 或 Provider 明确可安全重试的 Attempt；服从 deadline/budget、抖动可测试、stream 中断不拼接成伪成功 |
+| REL-06 | 性能与容量基线 | P0 | F/PM | 为 startup、first function、event buffer、resource size、Host intake bytes/parts、Tool output、AppData page/batch 定上限；逐 chunk/累计计数，在分配或 publish 前 fail closed，超限返回稳定错误而非无界内存 |
+| DX-01 | 一页 bootstrap 到首个 typed result | P0 | F/E | clean App 只用公开包、preset、App Contract/Prompt/validator；Mock 与真实 Host 装配差异显式且无需改产品域 |
+| DX-02 | 渐进能力梯度 | P0 | E/COL/PM/F | typed Function → multimodal Resource → bounded Tool/Skill/MCP → Agent；每一级可独立成完整产品且不重写前一级生命周期 |
+| DX-03 | App adapter template 与错误投影 | P0 | F/E/COL/PM | UI/domain 不直接依赖 transport/repository/raw event；adapter 把 snapshot/event/error/receipt 投影成 App-owned 状态 |
+| TRC-01 | 机器可读需求追踪 manifest | P0 | P | 每个需求映射 exact Item/CTR/BEH/Work Order/test/evidence/consumer，引用含 revision/digest |
+| TRC-02 | P0 覆盖 fail-closed | P0 | P | 任一 P0 缺 CTR、BEH、dispatchable Work Order 或 accepted evidence 时，M8/1.0 Gate 必须失败；P1/P2 只能以明确 gate/deferred 关闭 |
+| TRC-03 | Evidence Manifest 与审核分权 | P0 | P | Luna Max 只能提交实现与证据；Sol XHigh 审核 Contract/Behavior/证据并更新 SSOT；未决项不得藏在成功状态内 |
 
 ---
 
 ## 6. 端到端对照与防遗漏
 
 > 对照 **Adeptify 引擎现状** × **市面成熟 Agent Runtime** × **§5 需求**，防止能力遗漏。  
-> 范围仅 **引擎/SDK**；Nexus/TUI/IM 壳只作对照，不纳入 Prologue。
+> 范围仅 **引擎/SDK**；Nexus 产品壳/TUI/IM 壳不纳入 Prologue，但 Nexus runtime/domain 是正式 capability mine，必须逐项 `vendor | reshape | app-owned | drop`。
 
 ### 6.0 图例与对照产品
 
@@ -528,7 +682,7 @@
 | PI | [earendil-works/pi](https://github.com/earendil-works/pi) | 统一 LLM API + agent-core + coding-agent；包拆分清晰 |
 | QM | [yc-software/qm](https://github.com/yc-software/qm) | 多玩家 scope harness、per-scope sandbox、可插拔 harness、org 安全姿态 |
 
-「参考实现」列指 Adeptify `client-core` 等可复制源码（约 2026-08），**不是** Prologue 依赖。
+「参考实现」列指 Adeptify `client-core` 等替换基线（约 2026-08）；作者已授权最小 vendor-in，但任何情况下都**不是** Prologue 依赖。
 
 ### 6.1 端到端 12 段链路
 
@@ -661,8 +815,8 @@
 | **OpenCode** | A-08/09, S-07, A-32, M-01/09, A-28, A-30, H-11(P1) |
 | **OpenClaw** | N1+A-31, PL/MCP/SK, MEM-*, P-04 保守默认 |
 | **Cursor** | T-04b applyPatch, 规则/MCP；IDE UI OUT |
-| **Pi** | 统一 LLM API、agent-core 分包、coding tool 面；**加强**内置权限（Pi 默认无） |
-| **qm** | scope 隔离、org 安全姿态、共享 skills grant、后台 cron 语义；**不做** Slack/Web/多租户部署产品 |
+| **Pi** | 统一 LLM、agentLoopContinue、七件套工具、mutation queue、compaction/branch summary、extensions；**加强**权限 |
+| **qm** | 安全姿态+command 硬规则、cron、harness 接口、skill pack git；**多人/channel/grant 后置 P2**；Slack/Web OUT |
 
 ### 6.9 共性 30 项是否纳入
 
@@ -746,6 +900,43 @@
 | 有界跑 node/python 脚本 | T-16 |
 | 查本月 token/cost | U-01 |
 
+### 6.11 参考仓实码复扫（2026-08-04）
+
+> 源码：`/Users/yijunwang/code/reference/pi`、`/Users/yijunwang/code/reference/qm`
+> 详文：[`reference-code-summary.md`](./reference-code-summary.md)
+
+#### A. 从实码补进需求的能力
+
+| 来源 | 能力 | 需求 ID | 优先级 |
+|------|------|---------|--------|
+| Pi | coding 七件套 + mutation queue | T-05, T-05b | P0 |
+| Pi | agentLoopContinue | A-01b | P0 |
+| Pi | compaction + branch summary | A-25, A-25b | P0/P1 |
+| Pi | extensions 动态 tools | PL-05 | P1 |
+| Pi | skills + ignore 发现 | SK-04 | P0 |
+| qm | 安全姿态 + command 硬规则 | P-04b, P-04c | P0 |
+| qm | skill pack git | SK-13 | P1 |
+| qm | cron/worker 后台 | A-34 | P1 |
+| qm | harness 适配接口 | A-38 | P1 |
+
+#### B. 明确后置（QM 多人/组织）
+
+| 能力 | 优先级 | 说明 |
+|------|--------|------|
+| channel/team/group 多人 scope | **P2** | WS-02 |
+| 跨人 skill/resource grant | **P2** | WS-03 |
+| overheard 多参与方上下文 | **P2** | WS-04 |
+| Slack/Web 多会话产品 | **OUT** | N1/N10 |
+| org 多租户 Postgres 全套 | **P2** | 非 V1 |
+
+#### C. 结论
+
+| 问题 | 答案 |
+|------|------|
+| Pi 对 V1 最有用的是什么？ | 统一 LLM + 标准 agent loop + coding 工具集 + compaction；**权限要我们自己做强** |
+| qm 对 V1 最有用的是什么？ | 安全姿态、command policy、后台任务、skill pack、sandbox 分层；**不是多人协同** |
+| 多人协同何时做？ | **P2**：在单用户引擎、安全与工具稳定之后 |
+
 ---
 
 ## 7. 架构原则（需求级）
@@ -791,6 +982,7 @@ prologue.createRuntime(options) → Runtime
 Runtime
   .models / .credentials / .modelCalls
   .sessions / .operations / .resultResources
+  .appData
   .functions / .contracts
   .agent          // opt-in module
   .characters
@@ -799,6 +991,9 @@ Runtime
   .tools
   .mcp
   .artifacts
+  .sources        // P1 ContextSource mechanism
+  .deliveries
+  .dataSources    // P1 adapter port
   .permissions    // modes + rules
   .diagnostics
   .shutdown()
@@ -830,6 +1025,17 @@ Runtime.artifacts
   .associate / .publish
   .mutations.preview|confirm|revert
   .intake.*
+
+Runtime.appData
+  .collections.register|migrate|inspect
+  .create|update|delete|get|list|commitAtomic
+  .export|import|purge
+
+Runtime.deliveries
+  .enqueue|accept|reject|respond|expire|get|list|subscribe
+
+Runtime.dataSources
+  .register|health|inspectSchema|query|mutate  // P1；driver 由 App/plugin 提供
 
 Host (tauri | headless)
   .storage / .secureContent
@@ -872,8 +1078,10 @@ Host (tauri | headless)
 | 交付物 | 说明 |
 |--------|------|
 | 本文 `docs/requirements.md` | **唯一需求真相源** |
-| 后续 `docs/architecture.md` | 技术方案（含源码复制清单与模块落点） |
-| 可选 `docs/VENDOR.md` | 从 Adeptify 等复制的路径/日期/范围记录 |
+| `docs/architecture.md` | Proposed 技术方案（含模块落点、调用链与迁移路径） |
+| 实现前 `docs/VENDOR.md` | 从 Adeptify/Pi/qm 复制的 path/commit/license/file/改造点记录；有复制即必需 |
+| `docs/development/work-order-schema.md` | 原子执行授权、文件 owner、验证命令、失败处置和 Evidence Manifest 唯一格式 |
+| `docs/coverage/traceability-manifest.yaml` | requirement → CTR → BEH → Work Order → evidence 的机器真相；实现期持续更新 |
 | 后续 API Report / Quickstart | 实现期 |
 
 ### 10.2 工程交付（实现期）
@@ -881,9 +1089,12 @@ Host (tauri | headless)
 | 交付物 | 说明 |
 |--------|------|
 | npm 包（名待定） | 多 entry：root + agent + 领域模块；**零 `@adeptify/*` 依赖** |
-| 源码树内实现 | 复制改造后的引擎代码均在 Prologue 仓库内 |
-| `examples/minimal-agent` | 无 UI：脚本完成读改文件+审批钩子；不 checkout adeptify |
-| `examples/tauri-shell-thin` | 极薄壳仅证明 Host |
+| 源码树内实现 | clean-room 重写或经授权 vendor-in 的代码均在 Prologue 仓库内 |
+| `examples/minimal-agent` | 无 UI 脚本以 Mock Host 证明公开 Contract；不冒充真实 OS 安全证据 |
+| `examples/tauri-shell-thin` | 极薄壳完成真实 authorized-root/读改文件/审批/命令 Host 证据 |
+| `examples/finite-ai-workflow` | Elsewhere/Collision/Pocket Museum 类 App-owned 有限流程：Contract、Function、Capability、AppData、恢复 |
+| `examples/flyleaf-shaped-consumer` | Project/Document/Thread 等仍归 App，只通过 Prologue facade 完成持久化、Source/Change/Command/Run 纵切 |
+| `packages/adeptify-compat` | 迁移期可选包；只覆盖迁移清单，不进入 canonical exports，满足删除 Gate 后退休 |
 | 测试 | 状态机单测 + 契约测 + 可选真模型 smoke |
 | RC 门禁 | 安全扫描、包清洁、dependency 禁 Adeptify 包 |
 
@@ -894,9 +1105,9 @@ Host (tauri | headless)
 | AC-1 无 UI | 包与 example 不依赖 Nexus/Cognia 模块 |
 | AC-2 矩阵 P0 | 第 5 章所有 P0 有 API + 测试 + 文档段落 |
 | AC-3 二次确认 | 程序可拦截 confirmation，确认前零副作用 |
-| AC-4 恢复 | kill 进程后恢复 Session/Board，不重复已确认命令（对账语义成立） |
+| AC-4 恢复 | kill 进程后恢复 Session/Board；确定已执行的不重放，结果不确定的进入 reconciliation 且自动重放为 0 |
 | AC-5 Character+Memory+Skill+Tool+Artifact | 五者均有端到端 example 路径（可同一 example 串联） |
-| AC-6 独立消费者 | 仓库外或 example 仅依赖 Prologue 公开包完成 S3；**无** Adeptify 依赖 |
+| AC-6 独立消费者 | Tauri thin consumer 仅依赖 Prologue 公开包完成真实 S3；脚本 consumer 证明 Mock parity；均无 Adeptify 依赖 |
 | AC-19 零 Adeptify 依赖 | lockfile 与 import 扫描无 `@adeptify/`；CI 无 adeptify checkout 可通过 build/test |
 | AC-7 安全默认 | 未配置全自动时，写文件/命令必经 approval 回调 |
 | AC-8 沙箱×审批 | 同一案例可证明：workspace-write + on-request 下，出界/联网必 ask |
@@ -910,6 +1121,13 @@ Host (tauri | headless)
 | AC-16 二次复扫 P0 | §6.10 表 A/B 中标 P0 的项均有 API 或显式改期记录 |
 | AC-17 Skill FORK | FORK Skill 不把子任务全文灌回父 messages；仅摘要/结果 ref |
 | AC-18 Exit Plan | Plan 模式未批准前，写文件/命令 Tool 调用次数为 0 |
+| AC-20 Adeptify 替换 | 至少一个真实 Adeptify 消费纵切已单调用链切到 Prologue，旧 owner/adapter 已删除且无双写/生产双请求 |
+| AC-21 AppData | typed collection 的 create/update/delete/list/atomic batch、secure body+header commit、schema migration、corrupt row、restart 与 purge 全部通过 |
+| AC-22 四消费者迁移 | Flyleaf、Elsewhere、Collision、Pocket Museum 分别通过 compile + behavior conformance；每个迁移表均无未分类 public 调用 |
+| AC-23 Nexus 能力下沉 | Nexus 能力均有源码/测试/消费证据并映射 vendor/reshape/app-owned/drop；可复用引擎能力进入对应 Prologue Contract，产品 UI/Shell/Owner 不进入；无永久 Nexus runtime |
+| AC-24 快速 App 迭代 | clean consumer 只改 App-owned Contract/Function/Tool 即完成 model-only 与 finite-workflow 两条路径，并可从 TestKit 换到 Tauri Host |
+| AC-25 Session Delivery | request/handoff 在重启后保持唯一 receipt；TTL/hop/权限/迟到响应/未知投递测试通过，TaskBoard 只投影同一事实 |
+| AC-26 DataSource（P1 Gate） | schema inspect、参数化 query、cancel/timeout、ResultResource、mutation approval 与 schema drift conformance 通过后方可宣称 Flyleaf Data adapter ready |
 
 ---
 
@@ -918,14 +1136,14 @@ Host (tauri | headless)
 | 阶段 | 内容 | 产出 |
 |------|------|------|
 | **M0** | 需求冻结（本文评审） | 本文 v1.2+ 签字 |
-| **M1** | 架构 + **复制进仓清单**（Adeptify 路径 → Prologue 模块）+ 包边界 | `docs/architecture.md` + 可选 VENDOR.md |
-| **M2** | 复制/改写底座 + Model/Session/Resource；切断任何 Adeptify 依赖 | 可安装包 alpha |
-| **M3** | Agent + TaskBoard + 审批 + authorized-root + 内置读写搜命令 | minimal-agent example |
-| **M4** | **Sandbox×Approval 二维权限** + 规则 + Plan/Build + 项目指令 | 对标 Codex/Claude 安全面 |
-| **M5** | Hooks + Checkpoint/Rewind + Compaction + 并行 Tool + Subagent | 对标 Claude Code 运行时深度 |
-| **M6** | Character + Memory + Skill + Tool + MCP + Plugin 本地包 | 五域 + 扩展 |
+| **M1** | 架构 + 授权/来源清单 + Item Contract/Behavior + 包边界 | `docs/architecture.md` + `docs/development/ssot.md` + Item 文档 |
+| **M2** | Runtime/Host/Storage + AppData + Model/Session/Resource/Function + **Policy evaluator 基础** | 可安装包 alpha + finite-workflow consumer |
+| **M3** | Host sandbox enforcement + authorized-root + before-mutation Checkpoint core + Tool/审批/Agent；安全门先于写/命令 | Tauri thin + minimal-agent example |
+| **M4** | TaskBoard + Plan/Build + 项目指令/rules/ignore/compaction | 规划与上下文控制面 |
+| **M5** | Hooks + Checkpoint/Rewind + Compaction + 并行 Tool + Subagent + Session Delivery | 对标 Claude Code 运行时深度与 Flyleaf Task/Session 协作 |
+| **M6** | Character + Memory + Skill + Tool + MCP + Plugin 本地包 + DataSource P1 port | 五域 + 扩展 + Data 产品接入合同 |
 | **M7** | Artifact + Intake/Harvest | 资产闭环 |
-| **M8** | RC：文档、安全门禁、双消费者、版本发布 | Prologue 1.0.0 |
+| **M8** | RC：文档、安全门禁、四消费者迁移、Nexus capability manifest 全关闭、兼容层删除条件、版本发布 | Prologue 1.0.0 |
 
 > 实现排期与人员不在本文锁定；M0 通过前 **不写业务代码**（可另开 spike，不进主版本承诺）。
 
@@ -937,7 +1155,9 @@ Host (tauri | headless)
 
 | 风险 | 影响 | 缓解 |
 |------|------|------|
-| 复制代码后与上游 Adeptify 分叉 | 双份维护 | 接受分叉；不追求自动同步；VENDOR 记录来源 |
+| 若获授权并复用代码，后续与 Adeptify 分叉 | 双份维护 | 接受分叉；不追求自动同步；VENDOR 记录来源 |
+| Prologue 未来公开许可证尚未选择 | 公开发布时可能与 vendored 依赖/声明不兼容 | private/proprietary RC 阶段逐文件登记；公开发布前单独完成许可证审查 |
+| CodePilot BUSL-1.1 | 直接复制可能污染 Prologue 许可与商业使用 | 仅行为参考；不复制代码、API、注释、fixture |
 | 公开后 API 难收回 | 版本债 | 子路径 opt-in；严格 semver；experimental 标记 |
 | 对标期望膨胀 | 范围失控 | 以第 5 章 P0 为界；P2 进 backlog |
 | 复制范围过大 | 工期失控 | M1 按 P0 能力列最小复制清单，禁止整仓无脑粘贴 |
@@ -951,7 +1171,14 @@ Host (tauri | headless)
 | Q2 | Artifact 全类型是否 V1 全开，还是 core 子集 + 扩展包？ | V1 注册表 + 主类型；其余按需复制 |
 | Q3 | Memory 是否强制向量索引？ | V1 可先结构化+关键词；向量为 P1 |
 | Q4 | Headless Host 是否 V1？ | P1；V1 以 Tauri Host 为主 |
-| Q5 | 复制授权/许可证声明形式？ | 实现前确认；仓库内 NOTICE/VENDOR |
+| Q5 | 复制授权/许可证声明形式？ | 作者授权已确认；仓库内逐文件 NOTICE/VENDOR；Prologue 暂为 private/proprietary RC |
+| Q6 | 是否签名级 drop-in 兼容 Adeptify？ | 推荐只保证关键行为迁移；adapter 留在 Adeptify consumer 边界 |
+| Q7 | P0 Provider 精确集合？ | 推荐 OpenAI、Anthropic、通用 OpenAI-compatible；DeepSeek 独立 fixture |
+| Q8 | P0 命令是否允许任意 shell？ | 推荐 Host 仅 executable+argv；shell 等真实 sandbox 后再开 |
+| Q9 | P0 多 Character/Subagent 是否真并行？ | 推荐 P0 可串行编排；同工程真并行为 P1 |
+| Q10 | P0 OS/sandbox 保证？ | 推荐 macOS 首发且需 OS/process enforcement；软规则不能称 sandbox |
+| Q11 | 1.0 是否要求全部 P0？ | 推荐是；alpha 可纵向提前发，1.0 不缩减 |
+| Q12 | V1 是否提供 LangGraph/Mastra 类通用 durable workflow graph DSL？ | 推荐不内置；Elsewhere/Collision 等 finite workflow 由 App 定义状态机，SDK 提供 Function、Agent、Operation、Checkpoint、AppData 组合；通用 graph DSL 后置独立评估 |
 
 ---
 
@@ -966,8 +1193,14 @@ Host (tauri | headless)
 | Agent / Character / Memory / Skill / Tool / Artifact | **全部纳入**正式能力 | 用户 |
 | Character | 完整支持，且可关闭走单执行者 | C-08 |
 | authorized-root | V1 **纳入 P0** | 对标 coding agent |
-| **不依赖 Adeptify** | 运行时/包依赖禁止；开发期 **复制源码进 Prologue** | 用户 2026-08-03 |
+| **不依赖 Adeptify** | 运行时/包依赖禁止；只允许文件级最小 vendor-in | 用户 2026-08-03；许可审计 2026-08-04 |
+| **Adeptify 源码授权** | 一骏以作者身份授权 Prologue 为替换 SDK 复制、修改和再发布；Prologue 当前按 private/proprietary RC 管理 | 用户 2026-08-04 |
 | 删除 N7 | 不再把「本阶段只写需求」写成非目标 | 用户 2026-08-03 |
+| 参考仓实码 | `/code/reference/pi`、`qm`；摘要入文档 | 用户 2026-08-04 |
+| **QM 多人协同后置** | channel/team/grant/overheard 等 **P2**；V1 不做多人产品 | 用户 2026-08-04 |
+| **替换 Adeptify SDK** | Adeptify 为主要基线；Prologue 用于替换并优化其 SDK | 用户 2026-08-04 |
+| CodePilot 路径与角色 | `/Users/yijunwang/reference/CodePilot`；补充参考，不取代 Adeptify 基线 | 用户 2026-08-04 |
+| **Nexus 的角色** | 原生产品虽会退役，但 runtime/domain 是正式 capability mine；可跨 App 的机制必须下沉或重塑到对应 SDK Item，只有纯 UI/Shell/产品 owner 可淘汰 | 用户 2026-08-04 |
 | 端到端对照 / 文档合并 / 二次复扫 | 见 v1.0–v1.1 | 既有 |
 
 ---
@@ -1002,13 +1235,19 @@ Host (tauri | headless)
 | v0.3 | 2026-08-03 | 端到端对照防遗漏：Admin CRUD、AgentStartInput；Skill/Tool/Memory/MCP 管理动词；applyPatch 等 |
 | **v1.0** | 2026-08-03 | **合并完整稿**：原 `01-requirements` + `02-e2e-capability-comparison` 并入本文；§6 为端到端对照与防遗漏；废止双文档并行 |
 | **v1.1** | 2026-08-03 | **二次端到端复扫**：对照实码与 Claude Code/Cursor 等；§6.10；Skill FORK/Exit Plan/嵌套 rules 等 |
-| **v1.2** | 2026-08-03 | **计划优化**：删除 N7；**整体不依赖 Adeptify**（开发期复制源码进仓，禁用 `@adeptify/*` 运行时依赖）；对标补充 [Pi](https://github.com/earendil-works/pi)、[qm](https://github.com/yc-software/qm)；重写 §4；G6/G7/N8/N9/AC-19；里程碑 M1 改为复制清单 |
+| **v1.2** | 2026-08-03 | **计划优化**：删除 N7；**整体不依赖 Adeptify**；对标 Pi/qm；§4 重写；G6/G7/N8/N9/AC-19 |
+| **v1.3** | 2026-08-04 | 拉取 `/code/reference/{pi,qm}` 并写 `reference-code-summary.md`；按实码补 T-05b/A-01b/A-25b/P-04b/c/SK-13/PL-05/A-38 等；**QM 多人协同 WS-02..04 后置 P2**（N10）；§6.11 |
+| **v1.4-draft** | 2026-08-04 | 明确 Prologue 替换/优化 Adeptify SDK；补 CodePilot clean-room 参考与许可；修正复制授权假设、恢复/消费者验收和安全 critical path；关键决策待确认 |
+| **v1.5-draft** | 2026-08-04 | 记录 Adeptify 作者授权；以 Flyleaf/Elsewhere/Collision/Pocket Museum 四个真实消费者反推 AppData、AI App Kit、Session Delivery、DataSource 和可删除 compat/migration requirements |
+| **v1.6-draft** | 2026-08-04 | Nexus 改为逐项 capability mine；新增 REL/DX/TRC 原子需求，把 migration、可靠性、开发者体验和 Work Order evidence 纳入 1.0 Gate |
+| **v1.7-draft** | 2026-08-04 | Nexus checklist 以 248 个 exact `NX-*` feature ID fail-closed；新增 ContextSource 与 External Agent/Destination/Sync 通用 ports；补 Vercel AI SDK/OpenAI Agents SDK/LangGraph/Mastra 对照、Q12 workflow DSL 与 D-13 trusted process-local MCP 决策 |
+| **v1.8-draft** | 2026-08-04 | 将 `HK-07` 拆为 P0 callback/command 与 P1 `HK-07b` http/prompt；将 `MEM-06` 拆为 P0 删除/保留与 P1 `MEM-06b` 版本化导出，使 Requirement、Work Order 与 release gate 保持单一优先级 |
 
 ---
 
 ## 16. 下一步
 
-1. 审阅本文 **`docs/requirements.md` v1.2**。  
-2. 你消息中的 **「4.」未写完**——有第 4 点请补全后再改一版。  
-3. 确认 **冻结** 后，开 `docs/architecture.md`（**复制清单** + 包边界 + 零依赖门禁）。  
-4. 授权实现后：按清单 **复制** Adeptify 代码进 Prologue 并改造，**不得** 以依赖方式引用 Adeptify SDK。
+1. 确认 `docs/architecture.md` / `docs/development/ssot.md` 中 D-01～D-13。
+2. Sol XHigh 完成四消费者/API/Nexus capability/需求追踪的最终机器审计；一骏确认 D-01～D-13 后冻结 v1.8、架构和各 Item Contract/Behavior/Work Order。
+3. 一骏明确授权开始开发且 Luna Max 可用后，从 ITEM-01/M2 纵向切片执行。
+4. 任何 vendor-in 先更新 `docs/VENDOR.md` 的文件级清单、改造点和归属，不得依赖 Adeptify runtime/path package。

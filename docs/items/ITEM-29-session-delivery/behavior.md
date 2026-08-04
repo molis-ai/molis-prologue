@@ -1,0 +1,72 @@
+# ITEM-29 Session Delivery Behavior
+
+Behavior version：`1.0.0-draft.1`。以下场景是关闭 Item 的最小行为集，Runtime 与 Mock 必须运行同一套 reducer / error expectation；Host/transport 才能保证的 durability 必须单独验收。
+
+## 行为表
+
+### BEH-ITEM-29-001 — 正常通知与请求回复
+
+给定同 OwnerScope 的有效 source / recipient、允许的 policy 与可用 local durable transport，`notify` 依次记录 `queued → dispatching → delivered`；`request` 投递后由 recipient `accept`，再由 `respond` 原子创建反向 `response` 并把 request 置为 `responded`。回复继承 correlationId、设置 `replyTo`，且两个 receipt 都可按 exact ref 查询。
+
+### BEH-ITEM-29-002 — 输入验证与有界正文
+
+unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 TTL、重复 batch recipient、超过 fan-out ceiling、超过 derived hop ceiling、lineage 重复 source→recipient edge 或 inline 超过 16 KiB 在 durable write 前失败。caller 伪造 parent/source lineage 同样拒绝。大正文的正确路径是先写 ResultResource 再发送 ref；validator 不截断、不落半条 journal，也不把正文放入错误。
+
+### BEH-ITEM-29-003 — 权限与 context narrowing
+
+发送前用 canonical envelope fingerprint 求值；deny 直接失败，ask 停在未 dispatch 的 prepared 边界。即使 source 可读某 ResultResource，recipient 无权读取时也不得把该 ref 投递为可访问 context。prompt、label 或 delivery kind 不能扩大 mode、sandbox、budget 或 Host capability。
+
+### BEH-ITEM-29-004 — 幂等 replay 与 key 冲突
+
+相同 idempotency key + 相同 fingerprint 返回原 receipt，状态和 dispatchAttempt 不增加；相同 key + 不同 body/ref/TTL/recipient 返回 `IDEMPOTENCY_CONFLICT`。重启后结论保持一致。batch replay 返回原有、稳定排序的全部 receipt，不产生部分新增。
+
+### BEH-ITEM-29-005 — 并发 accept / reject / respond
+
+两个 recipient worker 对同一 revision 竞争时只允许一个 CAS 成功。并发两次 respond 只创建一个 response；输家得到 `DELIVERY_ALREADY_RESPONDED` 或 revision conflict，并可读取赢家 receipt。accept 与 cancel、respond 与 expire 同样由 journal 顺序唯一裁决。
+
+### BEH-ITEM-29-006 — 取消、超时与 late response
+
+queued/delivered/accepted request 可以由合法 requester 请求取消；到 `expiresAt` 后 runtime 以虚拟时钟执行 expire。若 cancel/expire 先 commit，后到 response 被拒绝并作为 late-response diagnostic 关联原 ref，不能复活请求或继续 Agent Run；若 response 先 commit，取消返回 terminal replay。AbortSignal 只取消等待和未 dispatch 工作，不伪造已 dispatch effect 被撤销。
+
+### BEH-ITEM-29-007 — dispatch crash windows
+
+崩溃发生在 journal commit 前时重启后无 Delivery；commit 后、claim 前由新 worker claim；claim 后、transport 调用前可在 lease fencing 后安全重试；transport 调用后但 durable receipt 前结果未知时进入 `reconciliation_required`。没有外部证据时禁止自动重发或标记 delivered。
+
+### BEH-ITEM-29-008 — atomic response crash windows
+
+崩溃发生在 `appendResponseAtomically` 前时 request 保持 accepted 且无 response；transaction commit 后无论 caller 是否收到返回，重试都回放原两份 receipt。存储中绝不出现 response 已存在但 request 仍 accepted，或 request responded 却缺少 responseRef 的可见快照。
+
+### BEH-ITEM-29-009 — subscription、backpressure 与恢复
+
+subscriber 从有效 cursor 收到按 delivery journal sequence 排序的 bounded events。慢消费者超过 buffer 时得到显式 overflow/gap error 与可恢复 cursor；不能静默丢事件或把正文塞入补偿 event。取消 subscription 后停止拉取，但不修改 delivery 生命周期。
+
+### BEH-ITEM-29-010 — security / privacy fail-closed
+
+envelope、event、error 与 diagnostic export 对 secret、credential、raw prompt/reasoning、任意本机路径和资源正文运行 deny-by-default redaction probe。Policy/Host/repository capability 不可用时相关动作失败；JS fake 不能生成 Host enforcement 或 remote durability receipt。
+
+### BEH-ITEM-29-011 — Mock parity 与 capability truthfulness
+
+Runtime 与 `createDeliveryTestKit` 对 validation、fingerprint、状态转换、幂等、cursor 和错误码输出一致。默认 test kit 仅声明 in-memory/local capability；只有显式注入 crash-capable durable fake 时才运行 restart 声明，永不把 Mock 结果冒充 OS/remote transport 证据。
+
+### BEH-ITEM-29-012 — Flyleaf-shaped consumer 与遗留迁移
+
+consumer 通过公开 facade 发 request/handoff、订阅 safe progress、响应或取消，并在进程重启后用 exact deliveryRef/cursor 恢复；不得 deep import 或直接写 TaskBoard。ITEM-30 的 Nexus/Flyleaf adapter 必须把 legacy identity/state 显式映射到 `CTR-ITEM-29-012`；未知、含糊或 latest-only ref 以 migration error 失败，不能静默选择目标。
+
+### BEH-ITEM-29-013 — TaskBoard / Agent 单写 owner
+
+Delivery 完成只发布 receipt/event。若业务需要更新 TaskBoard 或继续 Agent Run，consumer 分别调用 ITEM-09 / ITEM-08 的公开 command，并携带 delivery receipt 作为 evidence。projection 更新失败不回滚已提交 delivery，也不允许 DeliveryRepository 代写；恢复器可凭相同 idempotency key 重放 consumer command。
+
+### BEH-ITEM-29-014 — remote transport 边界
+
+P0 transport capabilities 只允许 `scope: "local"`。请求 remote recipient、transport 未声明 durable dispatch receipt 或 envelope 超过 capability ceiling 时返回 `DELIVERY_TRANSPORT_UNSUPPORTED`，不降级为进程内“成功”。未来实现 remote transport 时仍必须保持相同 prepare/policy/dispatch/receipt/reconcile 语义并另行 Contract review。
+
+### BEH-ITEM-29-015 — Runtime-derived owner
+
+同一 public enqueue/query fixture 分别省略 owner、注入 `owner/appId/ownerSubjectId/principalId/subjectId`、使用跨 owner source/recipient。省略 owner 的正常输入由 Runtime attestation 派生 canonical `OwnerScope` 并成功；任何 caller-supplied owner 字段在 schema boundary 拒绝且 journal/query/transport count 均为零；跨 owner exact ref 与不存在保持同形错误。Output envelope 中的 owner projection 不能复制回输入获得 authority。
+
+## 行为退出门
+
+- `BEH-ITEM-29-001`—`015` 均有确定性 fixture 与 Runtime / Mock expectation。
+- crash-window 测试覆盖 journal、dispatch、atomic response；race 测试覆盖 respond/cancel/expire。
+- Flyleaf-shaped consumer 同时覆盖 happy path、取消、restart、late response 与 deep-import scan。
+- 任何安全 probe 泄漏正文/secret、未知 dispatch 自动重发、Mock 虚报 durability 或单写 owner 被绕过，都直接阻止 Item 关闭。

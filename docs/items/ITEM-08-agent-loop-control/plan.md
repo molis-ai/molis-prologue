@@ -1,0 +1,82 @@
+# ITEM-08 Agent Loop Control Plan
+
+## 1. Outcome 与边界
+
+交付唯一 Agent Run/Turn reducer 与 `start/continue/continuePending/stop/pause/resume/retry` 控制面，统一模型轮次、Tool observation、预算与 public Agent events。Loop 只消费 ITEM-07 committed resolution、ITEM-10 HITL/Effect facts、ITEM-14 Tool broker 和 ITEM-04 Operation/Event kernel；不执行 I/O、不建立第二审批、journal 或 Tool executor。
+
+覆盖 `A-01/A-01b/A-02/A-03/A-22/A-23`。TaskBoard/mode 由 ITEM-09，Subagent/worker 由 ITEM-17。
+
+Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCommand 的 exact start/continue/control 与恢复行为，排除 Nexus UI、Shell composition、按钮/view-model 和产品 DTO。
+
+## 2. 冻结前置
+
+| 前置 | Version | 必需事实 |
+|---|---:|---|
+| CTR-ITEM-03-004～006 | 1 | model call handle、canonical stream、usage facts |
+| CTR-ITEM-04-004/005 | 1 | Operation/Attempt/event journal/replay；canonical sequence owner |
+| CTR-ITEM-07-001～005 | 1 | committed start/turn resolution；public owner 不可覆盖 |
+| CTR-ITEM-10-002～005/007 | 1 | PendingInput/Effect states、unknown/reconcile、canonical event projection |
+| CTR-ITEM-14-002/003/005 | 1 | Tool execute/observation/scheduler contract |
+
+依赖顺序遵循 X-05：ITEM-10 先于 ITEM-14，二者 production contract 未就绪时只能注入 scripted ports，不能发布 production Tool path。
+
+## 3. 原子 Actions
+
+| Action | 精确输入 | 唯一输出 / 完成条件 | 前置 CTR | 覆盖 BEH |
+|---|---|---|---|---|
+| ACT-ITEM-08-001 | frozen lifecycle table、Operation/Attempt states | Run/Turn/control pure reducer + exhaustive transition oracle | CTR-ITEM-04-004 | BEH-ITEM-08-003、BEH-ITEM-08-004、BEH-ITEM-08-006、BEH-ITEM-08-008、BEH-ITEM-08-010 |
+| ACT-ITEM-08-002 | committed Start resolution、Session/Operation services、budget | start service 只创建一个 Run/first Turn；无 Tool happy path terminal | CTR-ITEM-07-002；CTR-ITEM-04-004 | BEH-ITEM-08-001、BEH-ITEM-08-006、BEH-ITEM-08-007 |
+| ACT-ITEM-08-003 | continuable Run、committed input/observation/retry boundary | continue service；无伪 user message；active lease CAS | CTR-ITEM-07-003；CTR-ITEM-10-002 | BEH-ITEM-08-003、BEH-ITEM-08-006、BEH-ITEM-08-009 |
+| ACT-ITEM-08-004 | model canonical events、Tool calls、broker observations | loop orchestrator；model→broker→observation→next turn 稳定 transcript | CTR-ITEM-03-004；CTR-ITEM-14-002；CTR-ITEM-14-003 | BEH-ITEM-08-001、BEH-ITEM-08-002、BEH-ITEM-08-003 |
+| ACT-ITEM-08-005 | exact Run ref、control command、dispatch facts | control service；stop/pause/resume/retry 每状态结果唯一 | CTR-ITEM-10-005；CTR-ITEM-04-004 | BEH-ITEM-08-004、BEH-ITEM-08-006、BEH-ITEM-08-010 |
+| ACT-ITEM-08-006 | AgentBudget、virtual clock、known/unknown usage | reservation ledger；unknown 按 full reservation commit，不退款 | CTR-ITEM-03-005；CTR-ITEM-04-004 | BEH-ITEM-08-005、BEH-ITEM-08-007、BEH-ITEM-08-008 |
+| ACT-ITEM-08-007 | canonical ITEM-04 event facts、privacy projection | Agent event projector；不写 sequence/cursor owner | CTR-ITEM-04-005；CTR-ITEM-10-007 | BEH-ITEM-08-001、BEH-ITEM-08-002、BEH-ITEM-08-011 |
+| ACT-ITEM-08-008 | FX-ITEM-08-001～FX-ITEM-08-004、production reducers/ports | crash recovery + scripted conformance；terminal/reconcile 不重放 | CTR-ITEM-08-001～CTR-ITEM-08-006 | BEH-ITEM-08-001～BEH-ITEM-08-012 |
+
+## 4. 唯一 future file owner
+
+| Action | write allowlist |
+|---|---|
+| 001 | `packages/sdk/src/agent/domain/run.ts`、`turn.ts`、`lifecycle.ts`、`control-command.ts` |
+| 002 | `packages/sdk/src/agent/application/start-agent.ts` |
+| 003 | `packages/sdk/src/agent/application/continue-agent.ts` |
+| 004 | `packages/sdk/src/agent/application/agent-loop.ts`、`packages/sdk/src/agent/ports/model-caller.ts`、`tool-broker.ts`、`pending-input-owner.ts` |
+| 005 | `packages/sdk/src/agent/application/control-agent.ts` |
+| 006 | `packages/sdk/src/agent/domain/budget-accounting.ts`、`packages/sdk/src/agent/application/budget-ledger.ts`；`AgentBudget` value object只读消费 ITEM-07 owner |
+| 007 | `packages/sdk/src/agent/domain/event.ts`、`packages/sdk/src/agent/application/project-agent-event.ts`、`packages/sdk/src/public/agent/event.ts` |
+| 008 | `packages/sdk/src/agent/application/recover-agent.ts`、`packages/sdk/src/testing/scripted-agent-driver.ts`、`loop-fixtures.ts`、`packages/sdk/test/item-08/**`、`examples/minimal-agent/basic-loop.ts` |
+
+Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM-10 Effect、ITEM-14 executor/scheduler、Host/provider adapters 为 deny scope。全部 Action还禁止修改 requirements/architecture/SSOT/其他 Item docs、未登记 vendor 或 Adeptify path。
+
+## 5. Fixtures
+
+| ID | Path | Oracle |
+|---|---|---|
+| FX-ITEM-08-001 | `packages/sdk/test/fixtures/item-08/run-transitions.v1.json` | 每个 state×typed `AgentCommandIntent` 得到精确 next state/error；未知 kind/product DTO dispatch=0；无未枚举 transition |
+| FX-ITEM-08-002 | `packages/sdk/test/fixtures/item-08/scripted-loop.v1.json` | no-tool、single-tool、multi-tool logical order、waiting-input transcript snapshot |
+| FX-ITEM-08-003 | `packages/sdk/test/fixtures/item-08/budget-ledger.v1.json` | reserve/known commit/refund；unknown commit full reservation；下一调用 count=0 on exhausted |
+| FX-ITEM-08-004 | `packages/sdk/test/fixtures/item-08/crash-fences.v1.json` | model/tool/observation/terminal 每 fence 的 restart state、dispatch count、reconcile result |
+
+全部 hand-authored/generated、无真实 prompt/secret/path，schema `item-08-fixture/1`；oracle 更新必须说明 Contract version 影响。
+
+## 6. Exact validation
+
+`cwd=/Users/yijunwang/code/prologue`，expected exit `[0]`。
+
+| ID | argv | Timeout | Proves | Evidence |
+|---|---|---:|---|---|
+| VAL-ITEM-08-001 | `pnpm --filter @prologue/sdk test -- item-08` | 180s | CTR-ITEM-08-001～CTR-ITEM-08-006；BEH-ITEM-08-001～BEH-ITEM-08-012 | `artifacts/evidence/ITEM-08/VAL-ITEM-08-001.json` |
+| VAL-ITEM-08-002 | `pnpm --filter @prologue/sdk test:contract -- agent-loop` | 180s | scripted port/Mock parity、recovery | `artifacts/evidence/ITEM-08/VAL-ITEM-08-002.json` |
+| VAL-ITEM-08-003 | `pnpm --filter @prologue/sdk api-report` | 120s | start/continue/control/event API v1 | `artifacts/evidence/ITEM-08/VAL-ITEM-08-003.json` |
+
+## 7. 失败、partial、crash、rollback、handoff
+
+- Action 失败不允许发布新 reducer state/API；实现+fixture+tests 为同一提交边界，失败 `revert_patch`。
+- Durable partial 只可能来自运行时 fence：使用 ITEM-04 journal 恢复到完整 Run/Turn；model/Tool dispatch 未知必须 `reconciliation_required`，不得以代码 rollback 模拟未发生。
+- pause/stop 只在 safe boundary commit；不能证明外部结果时 handoff 到 ITEM-10 reconcile。预算 unknown 非 rollbackable，按 full reservation 记账并留下 receipt。
+- 需要新增 state/command、改变 retry eligibility、事件 sequence owner、unknown refund 或 Tool direct execution时停止并进入 `contract_review`。
+- Handoff 必须包含 Action diff、三条 validation receipt、四组 fixture digest、Run/Turn transition coverage、external-call counters、API Report diff、ITEM-09/17 可消费 symbol list；未决项为空。
+
+## 8. 退出门
+
+一个 Run 同时最多一个 active Turn lease；全部 control transition 唯一；continuePending 不插伪 user message；预算默认有界且 unknown 不退款；stop/retry 不重放未知副作用；public events 只投影 ITEM-04 canonical facts；Mock 不冒充 Provider/Host 安全。

@@ -1,0 +1,470 @@
+schemaVersion: 1.2.0
+kind: prologue.nexus-capability-manifest
+source:
+  repository: /Users/yijunwang/code/adeptify
+  revision: 409f9ff2efb1b8748aeff363757e4fcfd7c71271
+  authorizationRef: docs/VENDOR.md#authorization-record
+sourceFeatureBaseline:
+  checklist: docs/project/nexus-ai-workbench/reference/00-feature-checklist.md
+  checklistDigest: sha256:4a3c4161d7f486a368088ba0b1ee68560d25fdecb09512d2e5897286048640bb
+  foundations: 7
+  foundationsCountedInFeatureIds: false
+  originalPool:
+    inScope: 195
+    notApplicable: 53
+  currentSourceStatus:
+    inScope: 187
+    notApplicable: 61
+  totalFeatureIds: 248
+  dispositionIndex: docs/migration/nexus-feature-disposition.yaml
+  dispositionIndexSchema: 1.0.0
+  dispositionIndexDigest: sha256:42e25aa1d645dfe27ada703f94e52bd14cb1fc805b9b27f4cddf38c4ed12e08e
+  exactDispositionCounts:
+    vendor: 9
+    reshape: 139
+    app-owned: 82
+    drop: 18
+  exactProloguePriorityCounts:
+    P0: 95
+    P1: 93
+    P2: 42
+    OUT: 18
+  exactDesignGapCount: 0
+  invariant: Every one of the 248 exact NX feature IDs must appear once in the disposition index; a Nexus in-scope/not-applicable label is evidence, never Prologue scope disposition.
+publicationAssumption: private-proprietary-rc
+canonicalDispositions: [vendor, reshape, app-owned, drop]
+rules:
+  - A retired Nexus product never implies that its runtime/domain capabilities are dropped.
+  - Every vendor disposition still requires an approved per-file VENDOR entry before copying.
+  - app-owned means Prologue owns only the generic mechanism or port, never the product object lifecycle.
+  - drop is valid by product retirement only for UI, Shell composition, route, copy, view model, or product write owner.
+  - A capability closes only when every target requirement has exact CTR, BEH, Work Order, and accepted evidence.
+  - Capability-family closure is invalid while any of the 248 source feature IDs is missing, duplicated, or mapped only by prefix/range.
+capabilities:
+  - id: NXC-001
+    name: session-lifecycle-continuation
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/runtime/draft-session-lifecycle.ts
+      - adeptify-next/client-app-adeptify/modules/nexus/service/session-service.ts
+      - adeptify-next/client-core/ts/ai/task-command/
+    disposition: reshape
+    targetItems: [ITEM-04, ITEM-07, ITEM-08]
+    targetContracts: [CTR-ITEM-04-001, CTR-ITEM-04-002, CTR-ITEM-04-006, CTR-ITEM-04-010, CTR-ITEM-04-011, CTR-ITEM-04-012]
+    targetBehaviors: [BEH-ITEM-04-015, BEH-ITEM-04-016, BEH-ITEM-04-019, BEH-ITEM-08-010]
+    excludedProductOwner: Nexus draft UI, navigation, view filters
+    requiredEvidence: [create-continue-cancel-restart-purge, terminal-replay-zero-external-call, late-event-isolation]
+  - id: NXC-002
+    name: canonical-stream-and-recovery
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/runtime/stream-subscription.ts
+      - adeptify-next/client-core/ts/ai/task-command/
+    disposition: reshape
+    targetItems: [ITEM-04, ITEM-08, ITEM-24]
+    targetContracts: [CTR-ITEM-04-003, CTR-ITEM-24-001, CTR-ITEM-24-004]
+    targetBehaviors: [BEH-ITEM-04-009, BEH-ITEM-04-013, BEH-ITEM-24-005]
+    excludedProductOwner: Nexus Card and UI event projection
+    requiredEvidence: [sequence-cursor-backpressure, restart-resume, redacted-bounded-payload, no-second-journal]
+  - id: NXC-003
+    name: exact-agent-start-and-control
+    priority: P0
+    sourceEvidence: [adeptify-next/client-core/ts/ai/task-command/]
+    disposition: reshape
+    targetItems: [ITEM-07, ITEM-08]
+    targetContracts: [CTR-ITEM-07-001, CTR-ITEM-07-002, CTR-ITEM-08-001]
+    targetBehaviors: [BEH-ITEM-07-001, BEH-ITEM-08-004]
+    excludedProductOwner: Nexus composer and control buttons
+    requiredEvidence: [exact-resolution-receipt, pause-resume-stop-retry-state-table, runtime-derived-owner]
+  - id: NXC-004
+    name: plan-mode-taskboard-progress
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/ai/task-command/
+    disposition: reshape
+    targetItems: [ITEM-09]
+    targetContracts: [CTR-ITEM-09-001, CTR-ITEM-09-003, CTR-ITEM-09-004, CTR-ITEM-09-005]
+    targetBehaviors: [BEH-ITEM-09-001, BEH-ITEM-09-003, BEH-ITEM-09-004]
+    excludedProductOwner: Board page, Card layout, copy
+    requiredEvidence: [dag-invariants, exit-plan-one-shot, zero-tool-host-write-command-network-before-exit]
+  - id: NXC-005
+    name: pending-input-decision-gate-hitl
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/runtime/
+      - adeptify-next/client-core/ts/ai/task-command/
+    disposition: reshape
+    targetItems: [ITEM-10, ITEM-12]
+    targetContracts: [CTR-ITEM-10-001, CTR-ITEM-10-003, CTR-ITEM-10-004]
+    targetBehaviors: [BEH-ITEM-10-001, BEH-ITEM-10-005, BEH-ITEM-10-009]
+    excludedProductOwner: Modal, toast, approval copy
+    requiredEvidence: [text-choice-confirmation, allow-adjust-deny-later, fingerprint-expiry-one-shot, crash-recovery]
+  - id: NXC-006
+    name: effect-ledger-tool-prepare-confirm
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-core/ts/ai/capability-runtime/
+      - adeptify-next/client-app-adeptify/modules/nexus/
+    disposition: reshape
+    targetItems: [ITEM-10, ITEM-12, ITEM-14]
+    targetContracts: [CTR-ITEM-10-003, CTR-ITEM-14-002, CTR-ITEM-14-004]
+    targetBehaviors: [BEH-ITEM-10-001, BEH-ITEM-14-001, BEH-ITEM-14-005]
+    excludedProductOwner: Nexus tool Card and product tool catalog
+    requiredEvidence: [canonical-effect-class, prepare-policy-approval-execute-receipt, unknown-never-auto-replay]
+  - id: NXC-007
+    name: context-instructions-compaction
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/ai/task-command/
+    disposition: reshape
+    targetItems: [ITEM-11]
+    targetContracts: [CTR-ITEM-11-001, CTR-ITEM-11-003, CTR-ITEM-11-004]
+    targetBehaviors: [BEH-ITEM-11-001, BEH-ITEM-11-008]
+    excludedProductOwner: Product prompt, workspace UI, product source wording
+    requiredEvidence: [rule-precedence, ignore, bounded-context, compaction-preserves-security-and-pending-refs]
+  - id: NXC-008
+    name: authorized-root-file-command-host
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-core/rust/host/src/authorized_root_commands.rs
+      - adeptify-next/client-core/rust/host/src/authorized_root_file_commands.rs
+      - adeptify-next/client-core/rust/host/src/authorized_root_command_execution_commands.rs
+      - adeptify-next/client-core/rust/host/src/secure_content_commands.rs
+      - adeptify-next/client-core/ts/foundation/adapters/tauri-keychain-adapter.ts
+      - adeptify-next/client-core/ts/ai/model-profile/credential-registry.ts
+    disposition: vendor
+    targetItems: [ITEM-12, ITEM-13, ITEM-14, ITEM-16, ITEM-24]
+    targetContracts: [CTR-ITEM-13-001, CTR-ITEM-13-003, CTR-ITEM-13-004, CTR-ITEM-13-005]
+    targetBehaviors: [BEH-ITEM-13-001, BEH-ITEM-13-005, BEH-ITEM-13-008]
+    excludedProductOwner: File browser, diff UI, command presentation
+    requiredEvidence: [opaque-path, symlink-race, executable-argv, checkpoint-required, secret-scan-required, host-receipt]
+  - id: NXC-009
+    name: checkpoint-rewind
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-core/ts/ai/task-command/
+      - adeptify-next/client-app-adeptify/modules/nexus/
+    disposition: reshape
+    targetItems: [ITEM-13, ITEM-16]
+    targetContracts: [CTR-ITEM-16-001, CTR-ITEM-16-002]
+    targetBehaviors: [BEH-ITEM-16-001, BEH-ITEM-16-008, BEH-ITEM-16-011]
+    excludedProductOwner: Nexus history timeline UI
+    requiredEvidence: [before-mutation-required, supported-file-matrix, restart-rewind, external-effects-not-reverted]
+  - id: NXC-010
+    name: hooks-lifecycle
+    priority: P0
+    sourceEvidence: [adeptify-next/client-core/ts/ai/task-command/]
+    disposition: reshape
+    targetItems: [ITEM-15]
+    targetContracts: [CTR-ITEM-15-005, CTR-ITEM-15-011, CTR-ITEM-15-012]
+    targetBehaviors: [BEH-ITEM-15-001, BEH-ITEM-15-009, BEH-ITEM-15-011, BEH-ITEM-15-012]
+    excludedProductOwner: Product callbacks and UI reactions
+    requiredEvidence: [pretool-rewrite-revalidate, session-stop-catalog, posttool-failure-isolation, no-privilege-escalation]
+  - id: NXC-011
+    name: intervention-branch-side-session
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/ai/task-command/
+    disposition: reshape
+    targetItems: [ITEM-17]
+    targetContracts: [CTR-ITEM-17-011, CTR-ITEM-17-012]
+    targetBehaviors: [BEH-ITEM-17-011, BEH-ITEM-17-012, BEH-ITEM-17-015]
+    excludedProductOwner: Branch tabs and product navigation
+    requiredEvidence: [exact-anchor, permission-narrowing, independent-lineage, selected-ref-promotion, late-event-isolation]
+  - id: NXC-012
+    name: assignment-worker-synthesis
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/ai/task-command/
+    disposition: reshape
+    targetItems: [ITEM-09, ITEM-17, ITEM-18, ITEM-25]
+    targetContracts: [CTR-ITEM-17-006, CTR-ITEM-17-013, CTR-ITEM-18-004]
+    targetBehaviors: [BEH-ITEM-17-008, BEH-ITEM-17-013, BEH-ITEM-18-010]
+    excludedProductOwner: Product task board and worker UI
+    requiredEvidence: [lease-reclaim-safety, logical-order, missing-child-policy, no-raw-child-transcript]
+  - id: NXC-013
+    name: character-executor-binding
+    priority: P0
+    sourceEvidence: [adeptify-next/client-core/ts/]
+    disposition: reshape
+    targetItems: [ITEM-18]
+    targetContracts: [CTR-ITEM-18-001, CTR-ITEM-18-004, CTR-ITEM-18-006, CTR-ITEM-18-011]
+    targetBehaviors: [BEH-ITEM-18-008, BEH-ITEM-18-009, BEH-ITEM-18-010, BEH-ITEM-18-011]
+    excludedProductOwner: Character Studio UI and built-in product personalities
+    requiredEvidence: [exact-bindings, frozen-executor, delete-no-drift, default-executor, catalog-opt-in]
+  - id: NXC-014
+    name: skill-and-mcp
+    priority: P0
+    sourceEvidence: [adeptify-next/client-core/ts/]
+    disposition: reshape
+    targetItems: [ITEM-20, ITEM-21]
+    targetContracts: [CTR-ITEM-20-010, CTR-ITEM-21-005, CTR-ITEM-21-009, CTR-ITEM-21-010]
+    targetBehaviors: [BEH-ITEM-20-008, BEH-ITEM-20-012, BEH-ITEM-21-008, BEH-ITEM-21-009, BEH-ITEM-21-010]
+    excludedProductOwner: Built-in product Skill content and connector UI
+    requiredEvidence: [finite-vs-package, exact-snapshot, schema-drift, resource-prompt-untrusted, effect-reconcile]
+  - id: NXC-015
+    name: result-resource-history-replay
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-core/ts/ai/model-runtime/result-resource.ts
+      - adeptify-next/client-core/ts/ai/execution-store/
+    disposition: vendor
+    targetItems: [ITEM-04]
+    targetContracts: [CTR-ITEM-04-002, CTR-ITEM-04-004, CTR-ITEM-04-005, CTR-ITEM-04-006]
+    targetBehaviors: [BEH-ITEM-04-006, BEH-ITEM-04-010, BEH-ITEM-04-017]
+    excludedProductOwner: Result Card and product history view
+    requiredEvidence: [chunk-range-lineage, terminal-replay, orphan-expiry-gc, key-first-purge]
+  - id: NXC-016
+    name: artifact-intake-harvest-mutation
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-core/ts/artifact/
+      - adeptify-next/client-app-adeptify/modules/nexus/
+    disposition: reshape
+    targetItems: [ITEM-10, ITEM-14, ITEM-23]
+    targetContracts: [CTR-ITEM-23-004, CTR-ITEM-23-005, CTR-ITEM-23-009, CTR-ITEM-23-010]
+    targetBehaviors: [BEH-ITEM-23-001, BEH-ITEM-23-005, BEH-ITEM-23-008, BEH-ITEM-23-009]
+    excludedProductOwner: Artifact types, editor, Card, product publication workflow
+    requiredEvidence: [single-writer, candidate-before-promote, preview-confirm, provenance, connector-unknown-reconcile]
+  - id: NXC-017
+    name: host-callback-card-action-writeback
+    priority: P1
+    sourceEvidence: [adeptify-next/client-app-adeptify/modules/nexus/]
+    disposition: reshape
+    targetItems: [ITEM-23, ITEM-24]
+    targetContracts: [CTR-ITEM-24-007, CTR-ITEM-23-009]
+    targetBehaviors: [BEH-ITEM-23-008, BEH-ITEM-23-009, BEH-ITEM-24-014]
+    excludedProductOwner: Card renderer, layout, product action copy
+    requiredEvidence: [declarative-action, exact-target, idempotent-response, effect-policy, late-action-isolation]
+  - id: NXC-018
+    name: cross-session-delivery
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/ai/task-command/
+    disposition: reshape
+    targetItems: [ITEM-09, ITEM-17, ITEM-29]
+    targetContracts: [CTR-ITEM-29-001, CTR-ITEM-29-002, CTR-ITEM-29-003]
+    targetBehaviors: [BEH-ITEM-29-001, BEH-ITEM-29-007, BEH-ITEM-29-013]
+    excludedProductOwner: Inbox, routing UI, product notification copy
+    requiredEvidence: [exact-recipient, durable-receipt, ttl-hop-loop, taskboard-projection, restart-late-response]
+  - id: NXC-019
+    name: app-owned-product-persistence
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/ai/execution-store/
+    disposition: app-owned
+    targetItems: [ITEM-27]
+    targetContracts: [CTR-ITEM-27-001, CTR-ITEM-27-002, CTR-ITEM-27-003]
+    targetBehaviors: [BEH-ITEM-27-001, BEH-ITEM-27-010, BEH-ITEM-27-011]
+    excludedProductOwner: Every Nexus product DTO, query, repository, and lifecycle
+    requiredEvidence: [typed-collection-mechanism-only, secure-body-header-atomic, migration, no-raw-storage]
+  - id: NXC-020
+    name: data-source-query-driver
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/
+    disposition: app-owned
+    targetItems: [ITEM-21, ITEM-22, ITEM-28]
+    targetContracts: [CTR-ITEM-28-001, CTR-ITEM-28-002, CTR-ITEM-28-003]
+    targetBehaviors: [BEH-ITEM-28-001, BEH-ITEM-28-007, BEH-ITEM-28-008, BEH-ITEM-28-012]
+    excludedProductOwner: Concrete connector, Data UI, query history, database domain model
+    requiredEvidence: [app-plugin-driver, parameterized-query, mutation-effect, schema-drift, result-lineage]
+  - id: NXC-021
+    name: privacy-usage-diagnostics
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/
+    disposition: reshape
+    targetItems: [ITEM-03, ITEM-04, ITEM-24]
+    targetContracts: [CTR-ITEM-03-005, CTR-ITEM-24-005, CTR-ITEM-24-009, CTR-ITEM-24-011]
+    targetBehaviors: [BEH-ITEM-03-010, BEH-ITEM-03-015, BEH-ITEM-03-016, BEH-ITEM-03-017, BEH-ITEM-03-018, BEH-ITEM-24-007, BEH-ITEM-24-014]
+    excludedProductOwner: Product analytics and diagnostics UI
+    requiredEvidence: [usage-receipt, privacy-profile, redaction, completion-evidence, requirement-traceability]
+  - id: NXC-022
+    name: local-worker-background-lifecycle
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/ai/task-command/
+    disposition: reshape
+    targetItems: [ITEM-17, ITEM-25]
+    targetContracts: [CTR-ITEM-17-006, CTR-ITEM-25-001, CTR-ITEM-25-002]
+    targetBehaviors: [BEH-ITEM-17-008, BEH-ITEM-25-005, BEH-ITEM-25-010, BEH-ITEM-25-011, BEH-ITEM-25-014]
+    excludedProductOwner: Worker status UI and product notifications
+    requiredEvidence: [claim-lease-heartbeat, restart-resume, unknown-effect-no-reclaim, notification-effect]
+  - id: NXC-023
+    name: nexus-ui-shell-product-owner
+    priority: OUT
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/ui/
+      - adeptify-next/client-app-adeptify/pc/shell/
+    disposition: drop
+    targetItems: []
+    targetContracts: []
+    targetBehaviors: []
+    excludedProductOwner: NexusPage, Deck, Card wall, Working Tabs, composer, routes, themes, copy, view models, product repositories
+    requiredEvidence: [package-scan-no-nexus-ui, no-product-route-copy-theme, no-nexus-write-owner]
+  - id: NXC-024
+    name: context-source-ingestion-index-citation
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/artifact/
+      - adeptify-next/client-core/rust/host/src/authorized_root_file_commands.rs
+    disposition: reshape
+    targetItems: [ITEM-13, ITEM-14, ITEM-23]
+    targetContracts: [CTR-ITEM-23-013, CTR-ITEM-23-014, CTR-ITEM-23-015, CTR-ITEM-23-016, CTR-ITEM-23-017, CTR-ITEM-23-018, CTR-ITEM-23-019, CTR-ITEM-23-020]
+    targetBehaviors: [BEH-ITEM-23-011, BEH-ITEM-23-012, BEH-ITEM-23-013, BEH-ITEM-23-014, BEH-ITEM-23-015, BEH-ITEM-23-016, BEH-ITEM-23-017, BEH-ITEM-23-018, BEH-ITEM-23-019, BEH-ITEM-23-020]
+    excludedProductOwner: Nexus Source/Library pages, tags, favorites, product Source DTO, workspace lifecycle and renderer
+    requiredEvidence: [opaque-local-ref, hostile-directory, safe-web-every-hop, atomic-index-revision, exact-search-citation, binding-preflight, archive-remove-delete-separation]
+  - id: NXC-025
+    name: embedded-command-writeback-workbench
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-app-adeptify/modules/notebook/
+    disposition: app-owned
+    targetItems: [ITEM-05, ITEM-10, ITEM-11, ITEM-17, ITEM-20, ITEM-23, ITEM-27, ITEM-29]
+    targetContracts: [CTR-ITEM-05-008, CTR-ITEM-10-004, CTR-ITEM-11-001, CTR-ITEM-17-011, CTR-ITEM-20-010, CTR-ITEM-23-004, CTR-ITEM-27-003, CTR-ITEM-29-001]
+    targetBehaviors: [BEH-ITEM-05-012, BEH-ITEM-10-008, BEH-ITEM-11-001, BEH-ITEM-17-011, BEH-ITEM-20-009, BEH-ITEM-23-008, BEH-ITEM-27-010, BEH-ITEM-29-003]
+    excludedProductOwner: Notebook blocks, Pills, comment coordinates, embed components, host layout, routes and product document DTO
+    requiredEvidence: [app-adapter-only, typed-command-no-second-owner, exact-anchor, writeback-effect, no-notebook-ui-or-dto]
+  - id: NXC-026
+    name: model-availability-diagnostics-fallback
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-core/ts/ai/model-runtime/
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-app-adeptify/modules/settings/
+    disposition: reshape
+    targetItems: [ITEM-03, ITEM-04, ITEM-06, ITEM-12, ITEM-24]
+    targetContracts: [CTR-ITEM-03-003, CTR-ITEM-03-005, CTR-ITEM-03-007, CTR-ITEM-03-008, CTR-ITEM-03-009]
+    targetBehaviors: [BEH-ITEM-03-002, BEH-ITEM-03-015, BEH-ITEM-03-016, BEH-ITEM-03-017, BEH-ITEM-03-018]
+    excludedProductOwner: Model picker, Settings forms, health/status visuals, fallback dialog and usage charts
+    requiredEvidence: [five-state-availability, diagnostic-normal-operation, explicit-fallback-zero-silent-switch, usage-budget-pre-dispatch]
+  - id: NXC-027
+    name: result-card-preview-projection
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/ai/model-runtime/result-resource.ts
+    disposition: app-owned
+    targetItems: [ITEM-04, ITEM-23, ITEM-24, ITEM-27]
+    targetContracts: [CTR-ITEM-04-005, CTR-ITEM-04-011, CTR-ITEM-23-009, CTR-ITEM-24-007, CTR-ITEM-27-003]
+    targetBehaviors: [BEH-ITEM-04-011, BEH-ITEM-04-017, BEH-ITEM-23-008, BEH-ITEM-24-014, BEH-ITEM-27-010]
+    excludedProductOwner: Result Folio/Card renderer, preview tabs, media/document renderer, split pane, download UI and view model
+    requiredEvidence: [bounded-authorized-resource-read, immutable-lineage, app-renderer-only, no-active-content-in-sdk, no-result-ui-import]
+  - id: NXC-028
+    name: external-local-agent-connector
+    priority: P2
+    sourceEvidence:
+      - adeptify-next/client-core/ts/
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-app-adeptify/modules/settings/
+    disposition: reshape
+    targetItems: [ITEM-10, ITEM-12, ITEM-17, ITEM-24, ITEM-26]
+    targetContracts: [CTR-ITEM-26-015, CTR-ITEM-26-018]
+    targetBehaviors: [BEH-ITEM-26-014, BEH-ITEM-26-017]
+    excludedProductOwner: Local Agent Settings/list/connect UI, endpoint DTO, approval dialog and raw transcript
+    requiredEvidence: [attested-connect, per-capability-grant-intersection, no-raw-root-secret-shell, canonical-effect-audit, unknown-no-reinvoke, v1-unavailable]
+  - id: NXC-029
+    name: local-background-automation
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-core/ts/ai/task-command/
+      - adeptify-next/client-app-adeptify/modules/nexus/
+    disposition: reshape
+    targetItems: [ITEM-24, ITEM-25, ITEM-26]
+    targetContracts: [CTR-ITEM-25-009, CTR-ITEM-25-010, CTR-ITEM-25-012, CTR-ITEM-25-014, CTR-ITEM-25-015]
+    targetBehaviors: [BEH-ITEM-25-003, BEH-ITEM-25-005, BEH-ITEM-25-009, BEH-ITEM-25-010, BEH-ITEM-25-011, BEH-ITEM-25-014]
+    excludedProductOwner: Automation builder, schedule/worker UI, product trigger language, cloud scheduler and remote destination
+    requiredEvidence: [deterministic-tick, lease-fence, crash-reconcile, notification-outbox, app-owned-condition-explicit-enqueue, no-generic-condition-dsl, cloud-p2-boundary]
+  - id: NXC-030
+    name: eval-feedback-quality
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/
+    disposition: app-owned
+    targetItems: [ITEM-03, ITEM-24, ITEM-27]
+    targetContracts: [CTR-ITEM-03-005, CTR-ITEM-24-001, CTR-ITEM-24-002, CTR-ITEM-24-009, CTR-ITEM-27-003]
+    targetBehaviors: [BEH-ITEM-03-010, BEH-ITEM-24-007, BEH-ITEM-24-008, BEH-ITEM-27-010]
+    excludedProductOwner: Feedback/correction taxonomy, experiment assignment, evaluation dashboard, quality/cost charts and product analytics
+    requiredEvidence: [exact-fixture-replay, zero-live-effect-by-default, app-owned-feedback-data, privacy-redaction, usage-truth]
+  - id: NXC-031
+    name: plugin-domain-composition
+    priority: P1
+    sourceEvidence:
+      - adeptify-next/client-core/ts/
+      - adeptify-next/client-app-adeptify/modules/nexus/
+    disposition: app-owned
+    targetItems: [ITEM-14, ITEM-22, ITEM-23, ITEM-28]
+    targetContracts: [CTR-ITEM-22-004, CTR-ITEM-22-005, CTR-ITEM-22-011, CTR-ITEM-23-010, CTR-ITEM-28-001, CTR-ITEM-28-008]
+    targetBehaviors: [BEH-ITEM-22-010, BEH-ITEM-22-012, BEH-ITEM-23-009, BEH-ITEM-28-008]
+    excludedProductOwner: Domain algorithm, prompt, page, business schema, concrete connector/driver and product result workflow
+    requiredEvidence: [atomic-plugin-activation, permission-intersection, dynamic-tool-isolation, app-owned-domain-fixture, result-through-single-owner]
+  - id: NXC-032
+    name: typed-outbound-destination
+    priority: P2
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+    disposition: reshape
+    targetItems: [ITEM-10, ITEM-12, ITEM-24, ITEM-26]
+    targetContracts: [CTR-ITEM-24-005, CTR-ITEM-24-014, CTR-ITEM-26-016, CTR-ITEM-26-018]
+    targetBehaviors: [BEH-ITEM-24-007, BEH-ITEM-24-012, BEH-ITEM-26-015, BEH-ITEM-26-017]
+    excludedProductOwner: Share sheet, email/IM/webhook/public-link product, address book, remote backend and recall UI
+    requiredEvidence: [typed-address, payload-redaction, effect-approval, durable-audit, unknown-no-resend, cancel-not-recall, v1-unavailable]
+  - id: NXC-033
+    name: feed-source-cursor
+    priority: P2
+    sourceEvidence:
+      - adeptify-next/client-app-adeptify/modules/nexus/
+      - adeptify-next/client-core/ts/
+    disposition: app-owned
+    targetItems: [ITEM-23, ITEM-25, ITEM-26, ITEM-27]
+    targetContracts: [CTR-ITEM-23-019, CTR-ITEM-26-014]
+    targetBehaviors: [BEH-ITEM-23-019, BEH-ITEM-26-013, BEH-ITEM-26-017]
+    excludedProductOwner: Feed subscription/article/report pages, presets, business rules, product entities and automation UI
+    requiredEvidence: [at-least-once-dedup, explicit-ack, cursor-gap, bounded-content-ref, source-checkpoint-after-publish, v1-unavailable]
+  - id: NXC-034
+    name: offline-local-truth-and-sync
+    priority: P2
+    sourceEvidence:
+      - adeptify-next/client-core/ts/ai/execution-store/
+      - adeptify-next/client-app-adeptify/modules/nexus/
+    disposition: reshape
+    targetItems: [ITEM-04, ITEM-24, ITEM-26]
+    targetContracts: [CTR-ITEM-04-011, CTR-ITEM-04-013, CTR-ITEM-26-017, CTR-ITEM-26-018]
+    targetBehaviors: [BEH-ITEM-04-016, BEH-ITEM-04-020, BEH-ITEM-26-016, BEH-ITEM-26-017]
+    excludedProductOwner: Cloud account/device/settings UI, remote backend, product sync DTO and conflict dialog
+    requiredEvidence: [offline-zero-network-replay, local-single-truth, staged-pull-validation, cursor-device-attestation, typed-conflict-no-lww, unknown-push-no-resend]
+  - id: NXC-035
+    name: clean-public-api-boundary
+    priority: P0
+    sourceEvidence:
+      - adeptify-next/client-core/ts/public-api/
+      - adeptify-next/client-app-adeptify/modules/nexus/public-api-surface.ts
+    disposition: reshape
+    targetItems: [ITEM-01, ITEM-02, ITEM-23, ITEM-26, ITEM-30]
+    targetContracts: [CTR-ITEM-01-001, CTR-ITEM-01-002, CTR-ITEM-01-003, CTR-ITEM-23-012, CTR-ITEM-30-005]
+    targetBehaviors: [BEH-ITEM-01-002, BEH-ITEM-01-003, BEH-ITEM-01-012, BEH-ITEM-23-002, BEH-ITEM-30-003]
+    excludedProductOwner: Nexus module exports, UI types, legacy duplicate barrels, raw repository/Host ports and permanent compatibility aliases
+    requiredEvidence: [public-export-only, no-deep-import, no-nexus-module, one-write-owner, exact-feature-closure]
+closurePolicy:
+  manifestClosedWhen:
+    - every capability has immutable source evidence at the recorded revision
+    - all 248 exact NX feature IDs occur exactly once in docs/migration/nexus-feature-disposition.yaml
+    - every non-drop capability maps to exact target CTR and BEH
+    - every vendor capability has approved per-file VENDOR entries
+    - every app-owned capability has a named consumer owner and no SDK product entity
+    - every drop capability has package/import/dependency negative evidence
+    - every target Work Order evidence is accepted by gpt-5.6-sol/xhigh
+  productRetiredIsNotClosureEvidence: true

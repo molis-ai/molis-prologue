@@ -1,0 +1,90 @@
+# ITEM-14 Tool Runtime Plan
+
+## 1. Outcome 与边界
+
+实现一个Tool registry/catalog/broker/scheduler，使builtin、App、MCP与domain Tool共用schema、ITEM-12 Policy、ITEM-10 Effect Ledger、ITEM-04 Resource/Event。X-01使用canonical Effect class；X-03冻结ITEM-14为`packages/sdk/src/tool/adapters/builtin/**`唯一owner；X-05生产依赖顺序ITEM-10→ITEM-14。Persistent manifest与executable attachment严格分离。
+
+覆盖 `T-01～T-04/T-06～T-10/T-12～T-15/T-17/T-18`、`A-24`；同时拥有T-05/T-11/T-16的**builtin adapter**，Host ports由ITEM-13拥有。`web-search` 是独立、默认关闭的 P1 Provider adapter，不复用 `web-fetch` 的 URL 输入合同，也不把 fetch 当 search fallback。MCP transport/Artifact service不在本Item。
+
+Nexus capability disposition：`NXC-006 effect-ledger-tool-prepare-confirm = reshape`；保留 exact Tool/Effect/confirm/reconcile 调用链，排除 Nexus Tool Card/catalog UI、Shell composition 与产品 DTO。
+
+## 2. Frozen prerequisites
+
+| 前置 | Version | 使用 |
+|---|---:|---|
+| CTR-ITEM-04-002/004/005 | 1 | Operation/Resource/canonical event journal |
+| CTR-ITEM-06-001～006 | 1 | Tool registry CRUD/freeze/delete semantics |
+| CTR-ITEM-10-004/005/007 | 1 | single Effect pipeline/fence/reconcile/events |
+| CTR-ITEM-12-001～005 | 1 | policy/effect class/Host assert |
+| CTR-ITEM-13-003～008/011 | 1 | file/command/script ports、checkpoint/queue、builtin ownership |
+| X-01/X-03/X-05/X-08 | resolved_design | canonical classes、builtin唯一owner、10→14、file checkpoint required |
+
+## 3. 原子 Actions
+
+| Action | 精确输入 | 唯一输出 / 完成条件 | 前置 CTR | BEH |
+|---|---|---|---|---|
+| ACT-ITEM-14-001 | Tool manifest/attachment/exact ref/effect schema | persistent `ToolManifest`与ephemeral `ToolExecutableAttachment` domain/public types | CTR-ITEM-06-001；CTR-ITEM-10-004 | BEH-ITEM-14-001、BEH-ITEM-14-002、BEH-ITEM-14-007、BEH-ITEM-14-008 |
+| ACT-ITEM-14-002 | manifest、attachment fingerprint、Admin CAS | registry + attachment service + catalog snapshot；restart缺attachment explicit unavailable | CTR-ITEM-06-001～CTR-ITEM-06-006 | BEH-ITEM-14-002、BEH-ITEM-14-004、BEH-ITEM-14-007 |
+| ACT-ITEM-14-003 | exact Tool call、Hook-transformed input、Policy、Effect pipeline、attachment | single broker prepare/execute/observation；all source统一 | CTR-ITEM-10-004；CTR-ITEM-10-005；CTR-ITEM-12-002 | BEH-ITEM-14-001～BEH-ITEM-14-005、BEH-ITEM-14-007、BEH-ITEM-14-008 |
+| ACT-ITEM-14-004 | prepared calls + internal resource lock keys/logical index | parallel scheduler；conflict serialize、transcript stable order | CTR-ITEM-04-005；CTR-ITEM-13-008 | BEH-ITEM-14-002、BEH-ITEM-14-003、BEH-ITEM-14-006 |
+| ACT-ITEM-14-005 | URL、web content Host port、Policy/limits | inert web-fetch adapter + SSRF/redirect/MIME/size security | CTR-ITEM-12-005；CTR-ITEM-04-002 | BEH-ITEM-14-001～BEH-ITEM-14-005、BEH-ITEM-14-007、BEH-ITEM-14-009 |
+| ACT-ITEM-14-006 | ITEM-13 file/command/script ports | read/write/edit/search/command/script builtin adapters；file commits checkpoint required | CTR-ITEM-13-003～CTR-ITEM-13-008 | BEH-ITEM-14-001～BEH-ITEM-14-009 |
+| ACT-ITEM-14-007 | ITEM-10 PendingInput、ResultResource | P0 ask-user builtin + large-output projector | CTR-ITEM-10-001；CTR-ITEM-10-002；CTR-ITEM-04-002 | BEH-ITEM-14-001、BEH-ITEM-14-007、BEH-ITEM-14-010 |
+| ACT-ITEM-14-008 | P1 catalog/web-search/multimodal/parent-summary inputs | tool-search + isolated experimental ports/types；P0无依赖 | CTR-ITEM-04-002；CTR-ITEM-12-002 | BEH-ITEM-14-002、BEH-ITEM-14-003、BEH-ITEM-14-007 |
+| ACT-ITEM-14-009 | FX-ITEM-14-001～FX-ITEM-14-005、production domain/services | Mock parity + clean custom Tool consumer/API report | CTR-ITEM-14-001～CTR-ITEM-14-012 | BEH-ITEM-14-001～BEH-ITEM-14-010 |
+| ACT-ITEM-14-010 | exact web-search provider/config、CTR-ITEM-03-002 opaque credential、ITEM-12 network Policy/Host enforcement、FX-ITEM-14-006 | 独立 `web-search` builtin + provider service/conformance；bounded result/provenance，正文只进 ResultResource，unavailable/no-fallback fail closed | CTR-ITEM-03-002；CTR-ITEM-04-002/005；CTR-ITEM-10-004/005；CTR-ITEM-12-001/002/005；CTR-ITEM-14-003/008/013 | BEH-ITEM-14-001～BEH-ITEM-14-005、BEH-ITEM-14-007、BEH-ITEM-14-011 |
+
+## 4. 唯一 future file owner
+
+| Action | write allowlist |
+|---|---|
+| 001 | `packages/sdk/src/tool/domain/tool-manifest.ts`、`tool-attachment.ts`、`tool-call.ts`、`observation.ts`、`packages/sdk/src/public/tool/types.ts` |
+| 002 | `packages/sdk/src/tool/application/tool-registry.ts`、`tool-attachment-service.ts`、`tool-catalog.ts` |
+| 003 | `packages/sdk/src/tool/application/tool-broker.ts`、`packages/sdk/src/public/tool/index.ts` |
+| 004 | `packages/sdk/src/tool/application/tool-scheduler.ts`、`resource-locks.ts` |
+| 005 | `packages/sdk/src/tool/ports/web-content-port.ts`、`packages/sdk/src/tool/adapters/builtin/web-fetch.ts` |
+| 006 | `packages/sdk/src/tool/adapters/builtin/read-file.ts`、`write-file.ts`、`edit-file.ts`、`search-files.ts`、`run-command.ts`、`script.ts` |
+| 007 | `packages/sdk/src/tool/adapters/builtin/ask-user.ts`、`packages/sdk/src/tool/application/output-projector.ts` |
+| 008 | `packages/sdk/src/tool/adapters/builtin/tool-search.ts`、`packages/sdk/src/tool/ports/web-search-port.ts`、`multimodal-output-port.ts`、`packages/sdk/src/tool/application/parent-summary-projector.ts` |
+| 009 | `packages/sdk/src/testing/mock-tool-runtime.ts`、`packages/sdk/test/item-14/**`、`examples/finite-ai-workflow/custom-tool.ts` |
+| 010 | `packages/sdk/src/tool/application/web-search-service.ts`、`packages/sdk/src/tool/adapters/builtin/web-search.ts`、`packages/sdk/test/item-14/web-search-provider.test.ts`、`packages/sdk/test/fixtures/item-14/web-search-provider.v1.json` |
+
+整个`packages/sdk/src/tool/adapters/builtin/**`禁止其他Item写入。反向deny：ITEM-10 ledger、ITEM-12 evaluator、ITEM-13 ports/Host/Rust、ITEM-21 transport、ITEM-23 repository、shared composition/barrels、共享文档、未登记vendor。Action 008不得写P0 files。
+
+## 5. Fixtures
+
+| ID | Path | Oracle |
+|---|---|---|
+| FX-ITEM-14-001 | `packages/sdk/test/fixtures/item-14/manifest-attachment.v1.json` | persistent snapshot无callback；matching/missing/stale attachment exact results |
+| FX-ITEM-14-002 | `packages/sdk/test/fixtures/item-14/effect-sources.v1.json` | builtin/App/MCP/domain同Effect/Policy/fence/receipt transitions与executor counters |
+| FX-ITEM-14-003 | `packages/sdk/test/fixtures/item-14/scheduler.v1.json` | logical index、read parallel、same resource serial、sibling failure policy order |
+| FX-ITEM-14-004 | `packages/sdk/test/fixtures/item-14/web-security.v1.json` | URL/DNS/redirect/private/credential/MIME/bomb exact deny/truncate/resource oracle |
+| FX-ITEM-14-005 | `packages/sdk/test/fixtures/item-14/builtin-matrix.v1.json` | read/write/edit/search/command/script/ask/search exact port calls；checkpoint/script no-eval gates |
+| FX-ITEM-14-006 | `packages/sdk/test/fixtures/item-14/web-search-provider.v1.json` | exact provider/config/fingerprint、bounded ranking/provenance、Host network deny/redirect、credential/cookie canary、oversize body resource、cancel/unknown/unavailable/no-fallback oracle |
+
+Hand-authored/generated，web transcript不含live credentials；license `generated/CC0`，schema `item-14-fixture/1`。
+
+## 6. Exact validation
+
+`cwd=/Users/yijunwang/code/prologue`，expected exit `[0]`。
+
+| ID | argv | Timeout | Proves | Evidence |
+|---|---|---:|---|---|
+| VAL-ITEM-14-001 | `pnpm --filter @prologue/sdk test -- item-14` | 240s | CTR-ITEM-14-001～CTR-ITEM-14-012；BEH-ITEM-14-001～BEH-ITEM-14-010 | `artifacts/evidence/ITEM-14/VAL-ITEM-14-001.json` |
+| VAL-ITEM-14-002 | `pnpm --filter @prologue/sdk test:contract -- tool-runtime` | 180s | source/Mock/builtin port parity | `artifacts/evidence/ITEM-14/VAL-ITEM-14-002.json` |
+| VAL-ITEM-14-003 | `pnpm --filter @prologue/sdk test:security -- web-tool` | 180s | web hostile corpus/call counts | `artifacts/evidence/ITEM-14/VAL-ITEM-14-003.json` |
+| VAL-ITEM-14-004 | `pnpm --filter @prologue/sdk api-report` | 120s | Tool public API v1、P1 isolation | `artifacts/evidence/ITEM-14/VAL-ITEM-14-004.json` |
+| VAL-ITEM-14-005 | `pnpm --filter @prologue/sdk test -- item-14 web-search-provider` | 240s | CTR-ITEM-14-013；BEH-ITEM-14-011；exact provider/config、network Policy、bounded provenance/resource、redaction、cancel/reconcile/no-fallback | `artifacts/evidence/ITEM-14/VAL-ITEM-14-005.json` |
+
+## 7. Failure / rollback / handoff
+
+- Manifest/registry/broker/scheduler Action失败不发布API/snapshot；code+fixture+tests同提交失败`revert_patch`。
+- Attachment仅内存，不进入durable rollback；restart后未重挂明确`TOOL_IMPLEMENTATION_UNAVAILABLE`，不能silent latest/fallback。
+- Fence前cancel不执行；fence后unknown不可rollback，交ITEM-10 reconcile。Tool output schema失败若Effect已执行，receipt记录effect truth但Tool outcome failed，禁止声称副作用未发生。
+- File builtin checkpoint/Host失败dispatch=0；command/script unknown不可自动retry。Web fetch已发网络请求不可撤销，但无valid response不产成功resource。
+- 需新Effect class、第二approval/receipt、persistent callback、builtin移交、catalog execute、Script eval/shell、P1进入P0依赖时`contract_review`。
+- Handoff：Action diff、5 validation receipts、6 fixture digests、per-source Effect counters、scheduler trace、web fetch/search security reports、API Report、ITEM-08/15/17/20/21/23 consumer symbols；未决项为空。
+
+## 8. 退出门
+
+Manifest/attachment分离；全部source共用broker/Effect；builtin唯一owner14；AskUser单栈；ToolSearch只读catalog；same mutation resource串行；web fetch inert/no credential/private；web search exact provider/config、默认关闭、结果有界且不 fallback 到 fetch/其他 provider；file checkpoint required；Script adapter只调用ITEM-13 bounded port；Mock不冒充Host/network。

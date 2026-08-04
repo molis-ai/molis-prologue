@@ -1,0 +1,83 @@
+# ITEM-19 Memory 行为
+
+## 状态约束
+
+Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增加；删除先写 tombstone，再执行可恢复 purge。query 与 injection 是只读 Operation，不改变长期 Memory。
+
+### BEH-ITEM-19-001 — happy path
+
+Given App 在自己的 owner 下创建 session scope Memory
+When 使用 idempotencyKey 创建、query，并将结果 prepareInjection
+Then 返回 exact revision，query 顺序稳定，ContextFragment 带来源 ref 与预算 receipt；删除后 get 返回 not found 或 tombstone 语义。
+
+### BEH-ITEM-19-002 — validation / deny
+
+Given 请求含跨 owner scope、未版本化 Character ref、超限正文或无权访问的 Artifact ref
+When validator 与 policy 求值
+Then 在写 journal 前返回 MEMORY_INVALID_INPUT 或 MEMORY_SCOPE_DENIED，副作用为零，并写一条脱敏 deny 审计。
+
+### BEH-ITEM-19-003 — cancel / timeout
+
+Given query 或 retention scan 正在执行
+When caller 取消或达到 deadline
+Then 停止后续检索/批次，返回 cancelled 或 MEMORY_QUERY_TIMEOUT；已提交的单条 CAS 不回滚，receipt 明确最后安全 cursor。
+
+### BEH-ITEM-19-004 — idempotency
+
+Given 相同 owner、命令类型和 idempotencyKey 的重复 create
+When 输入指纹相同
+Then 返回同一 snapshot/receipt；指纹不同则返回 IDEMPOTENCY_CONFLICT，不创建第二条记录。
+
+### BEH-ITEM-19-005 — crash / recovery
+
+Given 单条 delete、按当前 owner/scope preview+commit、retention expiry purge 或外部索引同步在 dispatched 后进程崩溃
+When Runtime 重启扫描 journal
+Then preview 固定的 exact refs/revisions/Policy 不重新扩展；已 tombstone 条目保持不可 query/inject，key-first purge 的最后安全 cursor/lease 可恢复。可证明未执行的 attempt 可安全终止或继续 frozen pending batch，可证明已提交的补发 receipt；无法证明的标为 MEMORY_RECONCILIATION_REQUIRED，绝不自动重放删除或外部写。Owner/scope delete 产生真实 tombstone/purge receipt，不以 hidden flag 冒充删除，retention worker 与 public delete 共用同一 writer/pipeline。
+
+### BEH-ITEM-19-006 — concurrency
+
+Given 两个 Runtime 用相同 expectedRevision 更新同一 Memory
+When 同时提交
+Then 仅一个 CAS 成功，另一个收到 MEMORY_REVISION_CONFLICT；retention worker 通过 lease 保证同一条目单 writer。
+
+### BEH-ITEM-19-007 — redaction
+
+Given Memory 正文含密钥、个人信息或路径
+When 发 trace、error、query receipt 或审计事件
+Then 事件只含 ref、kind、大小、hash、scope kind 与 redacted flag，不含正文、opaque cursor 解码值或本机路径。
+
+### BEH-ITEM-19-008 — capability 与降级
+
+Given Host 不支持 vector 或 secure purge
+When caller 显式请求该能力
+Then fail closed 并报告 capability unavailable；只有请求 auto query strategy 时才可使用关键词回落，且 resolution receipt 明示 requested/effective strategy。
+
+### BEH-ITEM-19-009 — no silent extraction
+
+Given extraction 未 opt-in 或模型主动提出长期记忆，When Session/Agent 完成，Then Memory write count 为零。Given policy 已启用并生成 candidate，Then只有 App/user 明确 accept 才创建一条带 source/consent provenance 的 Memory；重复 accept replay，同 candidate policy/source 漂移时拒绝。
+
+### BEH-ITEM-19-010 — export/redaction/restart
+
+Given同 owner 含 secure content、已删除 tombstone 与无权 Artifact ref 的 Memory，When export standard/private profile并中途 crash，Then只发布完整可校验 manifest/resource；无权/敏感项按 profile omit/redact 并列原因，credential/root/index/cursor 不出现。重启同 key 返回相同 digest，跨 owner import 不因持有 export 而获权。
+
+### BEH-ITEM-19-011 — explicit harvest candidate lifecycle
+
+Given Nexus/Agent harvest source refs 已获授权但 extraction policy 未启用，When terminal event 到达，Then candidate/memory writes 均为零。Given policy 已启用，prepare 只创建 bounded memory-candidate；accept 前 source/content/policy/owner/scope/consent 任一漂移都原子拒绝。accept/reject/expiry CAS 决胜且 terminal，不由模型、Tool、Skill、Hook 自动 accept。
+
+### BEH-ITEM-19-012 — entry/content/index partial commit
+
+Given content staged 后 entry journal commit 失败，When recovery，Then staged content 为 orphan 可清理且 Memory 不可见。Given entry 已 commit 但 index unknown，Then entry truth 保留、index Effect reconciliation_required；query receipt 明列 capability/index gap，不回滚 entry或重复外部 index write。
+
+### BEH-ITEM-19-013 — Runtime/Mock/consumer parity
+
+Given 同一 owner-derived CRUD/query/injection/extraction/export 与 crash fixture 进入 Runtime 和 Mock，When success、deny、stale、index unknown、candidate consent drift 与 export restart 路径执行，Then状态、稳定错误、ordering/cursor、receipt/digest 与 redaction projection 相同；Mock capability manifest 必须明确不证明 encryption、vector、secure purge 或外部 index durability。Given consumer 仅经 public facade，Then不得提交 owner override、取得 repository/index handle、解码 cursor 或把 export 当作跨 owner authority。
+
+### BEH-ITEM-19-014 — Harvest execution identity 不跨轮
+
+Given candidate 来源绑定 exact Run/Turn/Iteration/Model Call 且 lane 为 partial/unavailable，When prepare/accept，Then provenance 保留原 availability 与 exact refs，不能补写不存在正文或冒充 complete。Given stop→retry/restore 产生新 Operation/Turn，Then旧 candidate 不重绑；只有重新 prepare 并取得新 consent 才能 harvest 新来源，Memory owner 不写 Model/Run/Event truth。
+
+### BEH-ITEM-19-015 — Artifact relation lifecycle / permission / single owner
+
+Given active Memory 与同 owner、当前 exact revision、可读的 Artifact，When public/Admin/Agent 通过 `memory.artifactRelations.associate`，Then只由 Memory application service 以 expected Memory revision 写一个 outgoing relation fact；ITEM-23 Artifact write/repository/associate count均为0，返回 relation+Memory revision与同一 Operation receipt。相同 key/fingerprint replay不增写；并发 associate/rebind/remove 只有一个 CAS成功。
+
+Given Artifact 出现新 revision、canonical delete tombstone、permission revoke 或 status port unavailable，When get/list/query/prepareInjection/export relation，Then分别投影 `stale/deleted/revoked` 或显式 unavailable；不 silent latest、不读取/注入/导出 Artifact正文、不泄漏额外 title/type/existence信息。只有 exact replacement ref + current permission + relation/Memory双 revision 的显式 rebind 才恢复 active。Given remove 或 Memory delete/retention purge，Then relation 进入 removed/tombstone并按 Memory pipeline清理；Artifact revision/content/write count不变，Artifact恢复也不复活removed relation。Runtime与Mock在state/error/CAS/redaction/omission上相同，Mock不宣称真实Artifact durability/ACL。

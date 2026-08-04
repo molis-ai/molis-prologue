@@ -1,0 +1,297 @@
+# ITEM-29 Session Delivery Contract
+
+Contract version：`1.0.0-draft.1`。公开入口为 `@prologue/sdk/delivery` 与 `runtime.deliveries`。
+
+## 公共类型
+
+```ts
+export type DeliveryKind =
+  | "notify"
+  | "request"
+  | "response"
+  | "handoff"
+  | "status"
+  | "cancel_request";
+
+export type DeliveryState =
+  | "queued"
+  | "dispatching"
+  | "delivered"
+  | "accepted"
+  | "rejected"
+  | "responded"
+  | "expired"
+  | "cancelled"
+  | "reconciliation_required";
+
+export type DeliveryEndpoint =
+  | { readonly kind: "session"; readonly ref: ExactRef<"session"> }
+  | {
+      readonly kind: "agent-run";
+      readonly ref: ExactRef<"agent-run">;
+      readonly sessionRef: ExactRef<"session">;
+    };
+
+export type DeliveryBody =
+  | {
+      readonly kind: "inline";
+      readonly mediaType: "text/plain" | "application/json";
+      readonly text: string;
+    }
+  | { readonly kind: "resource"; readonly ref: ResultResourceRef };
+
+export interface DeliveryContext {
+  readonly operationRefs?: readonly ExactRef<"operation">[];
+  readonly resultResourceRefs?: readonly ResultResourceRef[];
+  readonly taskBoardRefs?: readonly ExactRef<"task-board">[];
+  readonly labels?: Readonly<Record<string, string>>;
+}
+
+export interface DeliveryEnvelope {
+  readonly schemaVersion: 1;
+  readonly deliveryRef: ExactRef<"delivery">;
+  readonly owner: OwnerScope;
+  readonly kind: DeliveryKind;
+  readonly source: DeliveryEndpoint;
+  readonly recipient: DeliveryEndpoint;
+  readonly correlationId: string;
+  readonly replyTo?: ExactRef<"delivery">;
+  readonly parentDeliveryRef?: ExactRef<"delivery">;
+  readonly body: DeliveryBody;
+  readonly context: DeliveryContext;
+  readonly createdAt: string;
+  readonly expiresAt: string;
+  readonly hopCount: number;
+}
+
+export interface DeliverySnapshot {
+  readonly envelope: DeliveryEnvelope;
+  readonly state: DeliveryState;
+  readonly revision: number;
+  readonly dispatchAttempt: number;
+  readonly terminalReceiptRef?: ExactRef<"delivery-receipt">;
+  readonly responseRef?: ExactRef<"delivery">;
+}
+
+export interface DeliveryMutationReceipt {
+  readonly schemaVersion: 1;
+  readonly commandFingerprint: string;
+  readonly beforeRevision?: number;
+  readonly snapshot: DeliverySnapshot;
+  readonly replayed: boolean;
+  readonly eventRefs: readonly ExactRef<"event">[];
+}
+
+export interface DeliveryCommandMeta {
+  readonly idempotencyKey: string;
+  readonly expectedRevision?: number;
+  readonly abortSignal?: AbortSignal;
+}
+
+export interface DeliveryQuery {
+  readonly recipient?: DeliveryEndpoint;
+  readonly source?: DeliveryEndpoint;
+  readonly states?: readonly DeliveryState[];
+  readonly kinds?: readonly DeliveryKind[];
+  readonly correlationId?: string;
+  readonly cursor?: string;
+  readonly limit: number;
+}
+```
+
+`inline.text` 的 UTF-8 大小上限为 16 KiB，`labels` 最多 16 项且 key/value 各不超过 64/256 bytes；超过界限必须改用 `ResultResourceRef`，不得截断后伪装为完整正文。`expiresAt` 必须晚于 `createdAt` 且不超过 policy ceiling。caller 不能直接提交 `hopCount`：无 parent 的 root delivery 为 `0`；有 `parentDeliveryRef` 时 service 校验 exact parent、owner/source lineage 后设为 `parent.hopCount + 1`。默认最大 hop 为 8、batch fan-out 为 32；policy 可以收紧。超过 ceiling 或 lineage 中重复出现相同 source→recipient edge 时 dispatch 前拒绝。response 的 reply-to 关联不增加 delegation hop。
+
+## 公共 facade
+
+```ts
+export interface DeliveryService {
+  enqueue(input: {
+    kind: Exclude<DeliveryKind, "response" | "cancel_request">;
+    source: DeliveryEndpoint;
+    recipient: DeliveryEndpoint;
+    correlationId?: string;
+    body: DeliveryBody;
+    context?: DeliveryContext;
+    parentDeliveryRef?: ExactRef<"delivery">;
+    ttlMs: number;
+    meta: DeliveryCommandMeta;
+  }): Promise<DeliveryMutationReceipt>;
+
+  enqueueBatch(input: {
+    kind: "notify" | "status";
+    source: DeliveryEndpoint;
+    recipients: readonly DeliveryEndpoint[];
+    body: DeliveryBody;
+    context?: DeliveryContext;
+    parentDeliveryRef?: ExactRef<"delivery">;
+    ttlMs: number;
+    batchIdempotencyKey: string;
+    abortSignal?: AbortSignal;
+  }): Promise<{
+    readonly batchFingerprint: string;
+    readonly receipts: readonly DeliveryMutationReceipt[];
+    readonly replayed: boolean;
+  }>;
+
+  accept(input: {
+    deliveryRef: ExactRef<"delivery">;
+    recipient: DeliveryEndpoint;
+    meta: DeliveryCommandMeta;
+  }): Promise<DeliveryMutationReceipt>;
+
+  reject(input: {
+    deliveryRef: ExactRef<"delivery">;
+    recipient: DeliveryEndpoint;
+    reasonCode: string;
+    meta: DeliveryCommandMeta;
+  }): Promise<DeliveryMutationReceipt>;
+
+  respond(input: {
+    requestRef: ExactRef<"delivery">;
+    responder: DeliveryEndpoint;
+    body: DeliveryBody;
+    context?: DeliveryContext;
+    ttlMs: number;
+    meta: DeliveryCommandMeta;
+  }): Promise<{
+    readonly request: DeliveryMutationReceipt;
+    readonly response: DeliveryMutationReceipt;
+  }>;
+
+  cancelRequest(input: {
+    requestRef: ExactRef<"delivery">;
+    requester: DeliveryEndpoint;
+    meta: DeliveryCommandMeta;
+  }): Promise<DeliveryMutationReceipt>;
+
+  get(ref: ExactRef<"delivery">): Promise<DeliverySnapshot>;
+  list(query: DeliveryQuery): Promise<{
+    readonly items: readonly DeliverySnapshot[];
+    readonly nextCursor?: string;
+  }>;
+  subscribe(input: DeliveryQuery & {
+    readonly bufferLimit: number;
+    readonly abortSignal?: AbortSignal;
+  }): AsyncIterable<DeliveryEvent>;
+}
+```
+
+所有 `DeliveryService` command/query 的 `OwnerScope` 均由当前 Runtime identity 派生；public input 明确不存在 `owner/appId/ownerSubjectId/principalId/subjectId`。`DeliveryEnvelope.owner` 是只读安全投影，用于证明归属而非下一条命令的 authority。Application boundary 在验证 source/recipient/session/run 后创建 internal `ResolvedDeliveryCommand { owner, ... }`；repository/transport/policy 只接受该 resolved 形状，不能接受 public draft。
+
+`respond` 是一个 repository transaction：创建 `kind: "response"`、交换 source/recipient、继承 correlationId、设置 `replyTo`，并把原 request/handoff 从 `accepted` 变为 `responded`。不存在“回复已建但原请求仍可再次回复”的成功状态。
+
+## Port Contract
+
+```ts
+export interface DeliveryRepositoryPort {
+  appendPrepared(input: PreparedDeliveryWrite): Promise<DeliveryMutationReceipt>;
+  appendBatchPrepared(input: PreparedDeliveryBatchWrite):
+    Promise<readonly DeliveryMutationReceipt[]>;
+  compareAndAppend(input: DeliveryStateMutation): Promise<DeliveryMutationReceipt>;
+  appendResponseAtomically(input: PreparedResponseWrite): Promise<{
+    request: DeliveryMutationReceipt;
+    response: DeliveryMutationReceipt;
+  }>;
+  claimDispatch(input: {
+    deliveryRef: ExactRef<"delivery">;
+    expectedRevision: number;
+    leaseId: string;
+    leaseExpiresAt: string;
+  }): Promise<DeliverySnapshot>;
+  get(ref: ExactRef<"delivery">): Promise<DeliverySnapshot | undefined>;
+  list(query: DeliveryRepositoryQuery): Promise<DeliveryPage>;
+  subscribe(query: DeliveryRepositorySubscriptionQuery): AsyncIterable<DeliveryJournalEntry>;
+}
+
+export interface DeliveryRepositoryQuery extends DeliveryQuery {
+  readonly owner: OwnerScope;
+}
+
+export interface DeliveryRepositorySubscriptionQuery extends DeliveryRepositoryQuery {
+  readonly bufferLimit: number;
+  readonly abortSignal?: AbortSignal;
+}
+
+export interface DeliveryTransportPort {
+  capabilities(): Promise<{
+    readonly transportId: string;
+    readonly scope: "local" | "remote";
+    readonly durableDispatchReceipt: boolean;
+    readonly maxEnvelopeBytes: number;
+  }>;
+  dispatch(input: {
+    readonly envelope: DeliveryEnvelope;
+    readonly attempt: number;
+    readonly abortSignal?: AbortSignal;
+  }): Promise<
+    | { readonly kind: "delivered"; readonly transportReceiptRef: string }
+    | { readonly kind: "rejected"; readonly reasonCode: string }
+    | { readonly kind: "unknown"; readonly evidenceRef?: string }
+  >;
+}
+
+export interface DeliveryPolicyPort {
+  authorize(input: {
+    readonly envelopeFingerprint: string;
+    readonly owner: OwnerScope;
+    readonly source: DeliveryEndpoint;
+    readonly recipient: DeliveryEndpoint;
+    readonly contextRefs: DeliveryContext;
+  }): Promise<PolicyDecision>;
+}
+```
+
+Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt，不能改 journal。TaskBoard、Session 与 Agent services 通过各自 command surface 消费 delivery receipt，不得由 DeliveryRepository 代写。
+
+## 合同表
+
+| Contract ID | Surface | Input / output | Stable errors | Mock / consumer | Version |
+|---|---|---|---|---|---|
+| `CTR-ITEM-29-001` | envelope / validator | typed draft → immutable v1 envelope + canonical fingerprint | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_TTL_INVALID`、`DELIVERY_HOP_LIMIT_EXCEEDED`、`DELIVERY_LOOP_DETECTED` | boundary fixture；所有 producer | envelope schema `1` |
+| `CTR-ITEM-29-002` | `enqueue` | prepared input + idempotency → queued/delivered receipt | `DELIVERY_SOURCE_NOT_FOUND`、`DELIVERY_RECIPIENT_NOT_FOUND`、`DELIVERY_OWNER_MISMATCH`、`DELIVERY_POLICY_DENIED` | scripted sender；App / Agent | command schema `1` |
+| `CTR-ITEM-29-003` | `enqueueBatch` | unique bounded recipients + batch key → stable ordered receipts | `DELIVERY_BATCH_INVALID`、`DELIVERY_BATCH_TOO_LARGE`、`IDEMPOTENCY_CONFLICT` | partial-failure repository；broadcast producer | batch schema `1` |
+| `CTR-ITEM-29-004` | accept / reject | exact ref + recipient + CAS/idempotency → transition receipt | `DELIVERY_NOT_FOUND`、`DELIVERY_RECIPIENT_MISMATCH`、`DELIVERY_TRANSITION_INVALID`、`DELIVERY_REVISION_CONFLICT` | state-table driver；request consumer | command schema `1` |
+| `CTR-ITEM-29-005` | respond | accepted request/handoff + body → atomic request/response receipts | `DELIVERY_NOT_RESPONDABLE`、`DELIVERY_ALREADY_RESPONDED`、`DELIVERY_RESPONSE_CONFLICT` | atomicity/crash fake；Agent continuation | response protocol `1` |
+| `CTR-ITEM-29-006` | cancel / expire | exact request ref or virtual-clock sweep → terminal receipt | `DELIVERY_NOT_CANCELLABLE`、`DELIVERY_ALREADY_TERMINAL`、`DELIVERY_CANCEL_UNCERTAIN` | virtual clock/race driver；requester/runtime worker | lifecycle `1` |
+| `CTR-ITEM-29-007` | repository journal | append/CAS/claim/atomic response → immutable journal receipts | `DELIVERY_JOURNAL_UNAVAILABLE`、`DELIVERY_JOURNAL_CORRUPT`、`DELIVERY_LEASE_LOST` | memory + crash/corrupt repository；application service | journal schema `1` |
+| `CTR-ITEM-29-008` | transport / recovery | capability + dispatch → delivered/rejected/unknown | `DELIVERY_TRANSPORT_UNAVAILABLE`、`DELIVERY_TRANSPORT_UNSUPPORTED`、`DELIVERY_RECONCILIATION_REQUIRED` | local scripted transport；dispatcher/recovery | Port protocol `1` |
+| `CTR-ITEM-29-009` | get/list/subscribe | owner-bound query/cursor/buffer → stable page/event stream | `DELIVERY_CURSOR_INVALID`、`DELIVERY_EVENT_GAP`、`DELIVERY_SUBSCRIPTION_OVERFLOW`、`DELIVERY_SUBSCRIPTION_CANCELLED` | deterministic journal stream；UI/harness | event envelope `1` |
+| `CTR-ITEM-29-010` | policy / context | narrowed ref-only context → allow/ask/deny receipt | `DELIVERY_CONTEXT_FORBIDDEN`、`DELIVERY_CROSS_OWNER_DENIED`、`DELIVERY_APPROVAL_REQUIRED` | production evaluator + explicit capability fake；broker/consumer | policy fingerprint `1` |
+| `CTR-ITEM-29-011` | Runtime / Mock parity | same public facade/state/error fixtures → parity report | `MOCK_CAPABILITY_NOT_CONFIGURED`、`MOCK_CONTRACT_MISMATCH`、`MOCK_SECURITY_CLAIM_FORBIDDEN` | `createDeliveryTestKit`；tests / clean consumer | follows public major |
+| `CTR-ITEM-29-012` | migration / compatibility | Nexus/Flyleaf-shaped delivery fixtures → conformance and cutover evidence | `DELIVERY_LEGACY_REF_UNRESOLVED`、`DELIVERY_LEGACY_STATE_UNSUPPORTED`、`DELIVERY_MIGRATION_INCOMPLETE` | recorded legacy fixtures；ITEM-30 / Flyleaf | adapter schema versioned；no silent latest |
+
+`CTR-ITEM-29-001/002/003/004/005/006/009` 的 public 输入均遵守 Runtime-derived owner rule；测试必须对每个 command/query 注入伪造 `owner/appId/ownerSubjectId/principalId/subjectId` 并证明 schema validation 在 durable write/query 前拒绝。Internal repository/policy records 必须带 canonical `OwnerScope { appId, ownerSubjectId }`，且只能由 composition/application service 构造。
+
+## 状态与种类约束
+
+允许的转换是 closed set：
+
+```text
+queued -> dispatching | cancelled | expired
+dispatching -> delivered | rejected | cancelled | reconciliation_required
+delivered -> accepted | rejected | cancelled | expired
+accepted -> responded | rejected | cancelled | expired
+```
+
+- `notify | status | response | cancel_request` 在 `delivered` 即业务终态，不能 accept/respond。
+- `request | handoff` 才能进入 `accepted`；只有已 `accepted` 的记录可以 `respond`。
+- `rejected | responded | expired | cancelled | reconciliation_required` 为终态。`reconciliation_required` 只能由显式 reconcile workflow 生成新的 evidence/attempt，不能原地自动重发。
+- cancel 与 respond 以 repository CAS 决胜；失败方收到稳定 conflict receipt，不得覆盖赢家。
+- dispatch lease 到期且不存在 durable transport receipt 时进入 `reconciliation_required`，不能推断 delivered 或未 delivered。
+
+## 身份、幂等与并发不变量
+
+- canonical command fingerprint 包含 owner、kind、source/recipient exact refs、correlation/reply-to、parent exact ref、derived hop/lineage fingerprint、body digest、context ref digest、TTL 与 command schema；同 key 不同 fingerprint 返回 `IDEMPOTENCY_CONFLICT`。
+- 同 key 同 fingerprint 返回原 receipt，不能新建 Delivery 或重新 dispatch。
+- batch 在单一 repository transaction 中完整 commit 或不 commit；返回顺序按 canonical recipient ordering，duplicate recipient 在 validation 阶段拒绝。
+- `correlationId` 是关联键而非 authority；读取/响应仍需 exact ref、owner 和 recipient 校验。
+- 同一 delivery 同时最多一个有效 dispatch lease；fencing token 过期后旧 worker 无权提交。
+
+## 安全、版本与消费方不变量
+
+- source 与 recipient 必须属于同一 App / OwnerScope；跨 owner 永久拒绝。接收方 context 只能是发送方权限与接收方有效 policy 的交集。
+- `PolicyDecision.kind: "ask"` 不等于允许 dispatch；本 Item 不创建 approval UI，需由现有 approval workflow 提交有效 receipt 后重试 prepared command。
+- event/error 只包含 ref、kind、state、大小、hash、计数、reason code 与有界安全摘要；inline body、resource bytes、raw labels 和 policy patterns 不进入 event/error。
+- 新增可选 field 或 DeliveryKind 需要 minor + unknown-kind safe handling；删除/重解释 field、状态转换、幂等 fingerprint、权限或 TTL 语义属于 major/security review。
+- Mock 使用同一 validator、fingerprint、reducer 与 error mapping；未注入 durable repository/transport 时必须声明 capability 不可用，不得声称 crash-safe 或 remote-delivered。
+- 消费方只能从 `@prologue/sdk/delivery` 或 runtime facade 导入；不得 deep import repository/transport 实现。

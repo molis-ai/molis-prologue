@@ -1,0 +1,384 @@
+{
+  "schemaVersion": "1.0.0",
+  "workOrderId": "WO-ITEM-17-007",
+  "revision": 4,
+  "issuedAt": "2026-08-03T21:57:49.334Z",
+  "issuedBy": "gpt-5.6-sol/xhigh",
+  "itemId": "ITEM-17",
+  "actionId": "ACT-ITEM-17-007",
+  "deliveryPriority": "P1",
+  "releaseTarget": "V1.x",
+  "artifactState": "draft",
+  "blockers": [
+    {
+      "id": "B-SSOT-ITEM-17",
+      "kind": "dependency",
+      "summary": "ITEM-17 remains in SSOT design state and is not ready for execution",
+      "source": "docs/development/ssot.md#ITEM-17"
+    },
+    {
+      "id": "B-LUNA-MAX-UNAVAILABLE",
+      "kind": "capability",
+      "summary": "gpt-5.6-luna with max reasoning is unavailable in the current execution environment",
+      "source": "AGENTS.md#模型与-Agent-分工"
+    },
+    {
+      "id": "B-D-10",
+      "kind": "decision",
+      "summary": "D-10 is unconfirmed and affects this Work Order boundary",
+      "source": "docs/development/ssot.md#D-10"
+    }
+  ],
+  "ssotItemStateAtIssue": "design",
+  "sourceSnapshot": {
+    "requirements": {
+      "path": "docs/requirements.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:44e977a0fb9bfc5006815a67be6f6b1b72317e1353a96d735ef184b50df3606a"
+    },
+    "architecture": {
+      "path": "docs/architecture.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:ea02a2d418ba5e049e4ea89f2457f53c24b118344c7f01bae2698cf0fd0f6ea2"
+    },
+    "ssot": {
+      "path": "docs/development/ssot.md",
+      "anchor": "ITEM-17",
+      "digestScope": "registry_row",
+      "digest": "sha256:c6c63f88d07707622b9cc916403d537e32f5f44e7c194fec26434955ad50d836"
+    },
+    "plan": {
+      "path": "docs/items/ITEM-17-subagent-orchestration/plan.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:37380b0dc6c089a6406a3b6379407d0cbb0eb6b511389d1e094debf95d63ac21"
+    },
+    "contract": {
+      "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:27a3a45f95e95b2274bbe19efcdef942f5f745828d5e8d6b4dde1ed5eab99540"
+    },
+    "behavior": {
+      "path": "docs/items/ITEM-17-subagent-orchestration/behavior.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:c270a2e59ed9c53f37c9086f3f7c6c91f27d27ceb1c229c6516ae9cc0a29ff1e"
+    }
+  },
+  "outcome": "Deliver Worker lease claim renew release and safe reclaim with exact refs, bounded outputs, stable errors and evidence for the frozen ACT-ITEM-17-007 boundary.",
+  "scope": {
+    "included": [
+      "Worker lease claim renew release and safe reclaim",
+      "Exact requirements: A-06",
+      "Single owner boundary: packages/sdk/src/subagent/application/worker-lease-service.ts"
+    ],
+    "excluded": [
+      "Public or Port contract mutation",
+      "Files outside the explicit write allowlist",
+      "Unapproved vendor-in, product UI and consumer-owned state"
+    ],
+    "singleCommitBoundary": true
+  },
+  "contractCoverage": {
+    "requirements": [
+      "A-06"
+    ],
+    "consumes": [
+      {
+        "id": "CTR-ITEM-10-005",
+        "version": "1",
+        "path": "docs/items/ITEM-10-hitl-effect-reconcile/contract.md",
+        "digest": "sha256:54a80afd17d127c4084d675749f941510518aa3c7c73cefb10eb6fbaa403e864"
+      },
+      {
+        "id": "CTR-ITEM-17-006",
+        "version": "1",
+        "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+        "digest": "sha256:27a3a45f95e95b2274bbe19efcdef942f5f745828d5e8d6b4dde1ed5eab99540"
+      },
+      {
+        "id": "CTR-ITEM-17-007",
+        "version": "1",
+        "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+        "digest": "sha256:27a3a45f95e95b2274bbe19efcdef942f5f745828d5e8d6b4dde1ed5eab99540"
+      },
+      {
+        "id": "CTR-ITEM-17-010",
+        "version": "1",
+        "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+        "digest": "sha256:27a3a45f95e95b2274bbe19efcdef942f5f745828d5e8d6b4dde1ed5eab99540"
+      }
+    ],
+    "produces": [
+      {
+        "id": "CTR-ITEM-17-006",
+        "version": "1",
+        "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+        "digest": "sha256:27a3a45f95e95b2274bbe19efcdef942f5f745828d5e8d6b4dde1ed5eab99540"
+      },
+      {
+        "id": "CTR-ITEM-17-007",
+        "version": "1",
+        "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+        "digest": "sha256:27a3a45f95e95b2274bbe19efcdef942f5f745828d5e8d6b4dde1ed5eab99540"
+      },
+      {
+        "id": "CTR-ITEM-17-010",
+        "version": "1",
+        "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+        "digest": "sha256:27a3a45f95e95b2274bbe19efcdef942f5f745828d5e8d6b4dde1ed5eab99540"
+      }
+    ],
+    "behaviors": [
+      "BEH-ITEM-17-005",
+      "BEH-ITEM-17-006",
+      "BEH-ITEM-17-008",
+      "BEH-ITEM-17-014",
+      "BEH-ITEM-17-017"
+    ],
+    "contractMutationAllowed": false
+  },
+  "prerequisites": {
+    "decisions": [
+      {
+        "id": "D-10",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-10",
+        "digest": "sha256:3a2f64fe75385a01fe1c7bceee8697b18c694c8e0f638444edaae6cc1cb357cd"
+      }
+    ],
+    "workOrders": [],
+    "capabilities": [
+      {
+        "id": "gpt-5.6-luna-max",
+        "requiredState": "available",
+        "evidenceRef": "environment:model-capability-preflight"
+      },
+      {
+        "id": "node-toolchain",
+        "requiredState": "available",
+        "evidenceRef": "preflight:corepack-pnpm-version"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "action_design",
+      "kind": "artifact",
+      "sourceRef": "docs/items/ITEM-17-subagent-orchestration/plan.md#ACT-ITEM-17-007",
+      "typeOrSchema": "frozen-action-row-v1",
+      "required": true,
+      "validation": "Action ID, priority, exact inputs and owner paths must match the source snapshot digest"
+    },
+    {
+      "id": "contract_bundle",
+      "kind": "contract",
+      "sourceRef": "CTR-ITEM-10-005,CTR-ITEM-17-006,CTR-ITEM-17-007,CTR-ITEM-17-010",
+      "typeOrSchema": "exact-contract-ref-set-v1",
+      "required": true,
+      "validation": "Every exact CTR id, version, path and digest must match contractCoverage.consumes"
+    },
+    {
+      "id": "oracle_fixture",
+      "kind": "fixture",
+      "sourceRef": "packages/sdk/test/item-17/fixtures/worker-lease-crash-v1.json",
+      "typeOrSchema": "FX-ITEM-17-004",
+      "required": true,
+      "validation": "Fixture source classification and oracle must match this Work Order"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "atomic_output",
+      "kind": "source",
+      "pathOrSymbol": "packages/sdk/src/subagent/application/worker-lease-service.ts",
+      "ownerItem": "ITEM-17",
+      "completion": "Every listed path implements only ACT-ITEM-17-007; validation and handoff evidence have no unresolved findings"
+    }
+  ],
+  "fileAccess": {
+    "readAllow": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Read frozen source, exact contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Read frozen source, exact contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Read frozen source, exact contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-17-subagent-orchestration/plan.md",
+        "reason": "Read frozen source, exact contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-17-subagent-orchestration/contract.md",
+        "reason": "Read frozen source, exact contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-17-subagent-orchestration/behavior.md",
+        "reason": "Read frozen source, exact contract, behavior or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-10-hitl-effect-reconcile/contract.md",
+        "reason": "Read frozen source, exact contract, behavior or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-17/fixtures/worker-lease-crash-v1.json",
+        "reason": "Read frozen source, exact contract, behavior or oracle input"
+      }
+    ],
+    "writeAllow": [
+      {
+        "path": "packages/sdk/src/subagent/application/worker-lease-service.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-17"
+      }
+    ],
+    "deny": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "需求真相源仅由 Sol XHigh 维护"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "架构变更必须进入 contract review"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "执行 Work Order 不更新交付状态"
+      },
+      {
+        "path": "docs/items/ITEM-17-*/**",
+        "reason": "Item 设计文档冻结且不可由执行者修改"
+      },
+      {
+        "path": "packages/sdk/src/public/index.ts",
+        "reason": "共享 public barrel 由 ITEM-01 owner 合入"
+      },
+      {
+        "path": "packages/sdk/src/composition/index.ts",
+        "reason": "共享 composition root 由 ITEM-01 owner 合入"
+      },
+      {
+        "path": "**/@adeptify/**",
+        "reason": "禁止新增 Adeptify runtime/path dependency"
+      },
+      {
+        "path": "docs/VENDOR.md",
+        "reason": "本批次不授权 vendor-in"
+      }
+    ],
+    "sharedWrites": []
+  },
+  "fixtures": [
+    {
+      "id": "FX-ITEM-17-004",
+      "path": "packages/sdk/test/item-17/fixtures/worker-lease-crash-v1.json",
+      "kind": "fault_injection",
+      "source": "generated worker lease crash schedule",
+      "oracle": "reclaim only resumable child with no unknown Effect",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    }
+  ],
+  "validation": [
+    {
+      "id": "VAL-ITEM-17-003",
+      "program": "corepack",
+      "args": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "packages/sdk/test/item-17/worker.test.ts",
+        "packages/sdk/test/item-17/intervention.test.ts",
+        "packages/sdk/test/item-17/branch.test.ts",
+        "packages/sdk/test/item-17/synthesis.test.ts",
+        "--reporter=json",
+        "--outputFile=artifacts/evidence/item-17/VAL-ITEM-17-003.json"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 360,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-17-006",
+        "CTR-ITEM-17-007",
+        "CTR-ITEM-17-010",
+        "BEH-ITEM-17-005",
+        "BEH-ITEM-17-006",
+        "BEH-ITEM-17-008",
+        "BEH-ITEM-17-014",
+        "BEH-ITEM-17-017"
+      ],
+      "evidencePath": "artifacts/evidence/item-17/VAL-ITEM-17-003.json"
+    }
+  ],
+  "failureHandling": {
+    "beforeCommit": "Do not publish a snapshot, facade, receipt or capability when validation fails before the Action commit boundary.",
+    "partialCommit": "Preserve proven durable facts, stop new dispatch, classify unknown outcomes as reconciliation_required and never report aggregate success.",
+    "crashRecovery": "Recover only from exact journal, fence and receipt evidence; never repeat an unknown effect.",
+    "rollbackKind": "manual_reconcile",
+    "rollbackSteps": [
+      "Revert only uncommitted source changes",
+      "Preserve committed receipts and audit facts",
+      "Route unknown outcomes to explicit reconciliation"
+    ],
+    "nonRollbackable": [
+      "Host, process, filesystem, Provider or network effects after dispatch fence",
+      "Durable receipts and audit facts"
+    ],
+    "contractEscalation": {
+      "triggers": [
+        "public_api",
+        "port_contract",
+        "state_machine",
+        "security",
+        "recovery",
+        "file_owner_conflict"
+      ],
+      "action": "stop_and_request_contract_review"
+    }
+  },
+  "handoff": {
+    "executor": {
+      "model": "gpt-5.6-luna",
+      "reasoning": "max"
+    },
+    "reviewer": {
+      "model": "gpt-5.6-sol",
+      "reasoning": "xhigh"
+    },
+    "evidenceManifestPath": "artifacts/evidence/ITEM-17/WO-ITEM-17-007.evidence.json",
+    "summaryRequired": true,
+    "unresolvedMustBeEmpty": true
+  },
+  "evidenceRequirements": [
+    {
+      "id": "EV-ITEM-17-013",
+      "kind": "contract",
+      "proves": [
+        "CTR-ITEM-17-006",
+        "CTR-ITEM-17-007",
+        "CTR-ITEM-17-010"
+      ],
+      "acceptance": "All exact Contract outputs and stable errors match the frozen contract digest with no public or Port drift."
+    },
+    {
+      "id": "EV-ITEM-17-014",
+      "kind": "recovery",
+      "proves": [
+        "BEH-ITEM-17-005",
+        "BEH-ITEM-17-006",
+        "BEH-ITEM-17-008",
+        "BEH-ITEM-17-014",
+        "BEH-ITEM-17-017"
+      ],
+      "acceptance": "Crash, cancellation, idempotency and unknown-effect evidence is complete and fail-closed."
+    }
+  ]
+}

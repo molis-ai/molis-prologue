@@ -1,0 +1,278 @@
+# Prologue 设计 Plan Review：建议修改项
+
+| 字段 | 内容 |
+|------|------|
+| 日期 | 2026-08-05 |
+| 性质 | 只读设计评审结论；只列**建议改**的点 |
+| 范围 | 设计缺口、对标可吸收、能力冗余、**非必要不增实体**、**原始 requirements/architecture 错误与遗漏**；不含执行、迁移路径、进度 |
+| 不列入 | Host 边界、Effect 单链、ExactRef 机制本身、Operation/Attempt 两级、Function≠Agent——合理；问题在 kind/字段/类的**增殖方式** |
+| **SDK 边界（全文适用）** | Prologue 只交付**引擎合同与机制**（API/registry/recipe 解析/fingerprint/安全求交）。**不**在 SDK 内实现产品化：Settings UI、配方可视化编辑器、Prompt Builder 拼装界面、插件商店页、Coding/Research 产品壳与品牌工作流。这些由 **App** 消费 SDK 合同后实现；Plugin/Skill **包内容**可作可选 composition 资产，仍无 UI。 |
+
+### 本文已闭合的裁决（消除前后歧义）
+
+| 议题 | 裁决 |
+|------|------|
+| Skill 模型是否可 invoke | **默认 A**：系统 Tool `invoke-skill`（exact skillRef / SkillIntent + args，走 Tool broker + 权限岛）。**B**（仅 Start/App 预绑定、模型不可 invoke）仅作 L1/`model_only` 可选姿态，不是场景包默认 |
+| 1.0 / P0 边界（配合 R1） | **安全内核** + **编码 Agent 内核**可先闭合；编码 Agent 内核显式含：authorized-root、七件套、ask-user、exit-plan、Plan/Build、Checkpoint、Effect/HITL、spawn-subagent（见 R46）。完备矩阵不挡「可称为 Runtime」。G1/AC-2/D-11 与此冲突的记载见 R55（**仅 plan-review 记录，不回写原始文档**） |
+| 多文件 checkpoint 批处理 | **P0 整批零写入**（R7）；禁止模糊 partial success |
+| OS sandbox 声称 | **P0 可证明边界 + truth**；完整 OS isolation = P1（R74/R98） |
+| ModelCall 不支持参数 | **P0 fail-closed**（R75） |
+| StartInput 身份字段 | public **禁止** `ownerSubjectId` / 裸 `sessionId` / 裸 `mcpServerIds`；只用 ExactRef，owner 仅 Host 派生（见 R56） |
+| Subagent 权限 | `childEffective ⊆ parentFrozen ∩ requested ∩ Host ∩ Policy`，**允许集合相等**；禁止扩大；Spawn 深度与禁止子再开子写死 |
+| Memory 是否独立域 | **保留 Memory 为独立 domain**（注入/召回/保留策略）；与 AppData/Artifact/ResultResource 边界写死，**不**降为 AppData 别名 |
+| HITL 词表 | 统一 **`Pending`** 一种 durable 实体；`kind` = `text` \| `single_choice` \| `confirmation` \| `effect_approval`（decision 用 allow/adjust/deny/later）。旧名 PendingInput/DecisionGate 仅 alias |
+| Plugin 与 P0 | **Plugin 合同机制**（manifest、install/enable/disable、recipe/skill/tool 贡献、权限 diff）要有；**远程市场 / 全量 Hooks 打包 / 商店 UI** 后置。场景包（Coding/Research）走 Plugin **数据包**，优先级 P1 |
+| system-tooling | 所有 agent 类 recipe 的 **不可关 atom**；不能被 material 开关或 plugin overlay 关掉 |
+
+---
+
+| ID | 建议改什么 | 来源 | 原因 | 说明 |
+|----|------------|------|------|------|
+| R1 | 拆开「可替换内核」与「对标完备矩阵」两套成功定义；不要默认 1.0 = 全部矩阵 P0 | 自身（范围过满） | 安全内核与 Hooks/全 Admin/场景包等绑成同一出口 | **安全内核**：Runtime/Host/Model/Session/AppData/Function/Policy 基础。**编码 Agent 内核**：root、七件套 Tool、ask-user、exit-plan、Plan/Build、Checkpoint、Effect/`Pending`、spawn-subagent、loop/steer。其余（Delivery、全 Hooks catalog、Coding/Research 包、DataSource…）进矩阵/P1，不挡 Runtime 可替换。G1/AC-2/D-11 冲突见 R55（仅目录，不回写） |
+| R2 | ContextSource 从 Artifact（ITEM-23）拆成独立域 / 独立 primary owner | 自身（归属不合理） | 摄入·索引·搜索·引用 与 类型化业务对象生命周期不同 | 保留 `src/source` 与 SRC-*；Artifact 只持 exact source/revision relation |
+| R3 | 术语表固定 SDK 名与禁止承载的产品语义 | 自身 | Task / Source / Workspace / Artifact / Intervention 多义 | 一行对照：TaskBoard Task ≠ 产品 Task；ContextSource ≠ 产品 Source 等 |
+| R4 | 钉死 `ownerSubjectId` 在无账号桌面 App 的签发规则 | 自身 | Host handshake 要求有、单用户默认算法无 | 设备/安装 identity、多 profile、禁止 App 伪造、restart 稳定 |
+| R5 | 写清 Plan：允许 Provider 调模型，禁止 Tool/Host 网络与写副作用 | 自身 | 易读成「Plan = 完全离线」 | A-08 / 架构 Plan 段一句话钉死两类网络 |
+| R6 | Subagent 权限：`childEffective ⊆ parent…`，**允许相等** | 自身；CodePilot | 「真子集」与「可相等」混用 | 禁止扩大任一分量；Spawn 深度与禁止子再开子；与 R46 ceiling 一致 |
+| R7 | 多文件 mutation 在 Checkpoint 失败/部分成功时的唯一策略 | 自身 | partial 后继续/停止/补偿未唯一 | **P0 固定**：同批任一份 checkpoint 创建/绑定失败 → **整批零写入**（无 partial commit）。逐文件独立 commit 仅可作显式 P1 API，不得与 P0 批处理语义混用 |
+| R8 | 未装配 module 的 facade：不存在 vs `CAPABILITY_UNAVAILABLE` | 自身；Pi | 单包面长，第三方默认全家桶在 | 关闭则稳定错误、零副作用；Mock 不谎称已装配；未装 Coding/Research 插件时 recipe 亦 unavailable |
+| R9 | Agent loop 补齐 steer / 消息队列，并与 stop·pause·`Pending` 区分 | Pi；qm | 缺「人推引擎」中途注入 | 取消 Attempt / 下轮前注入 / queue mode；**Pending = 引擎等人**；**steer = 人推引擎** |
+| R10 | Tool broker 统一模型可见有界视图：inline 预算 → 摘要 + ResultResourceRef | Pi | 截断语义可各工具私自定义 | 禁止 builtin 私自截断；与 redaction 共用规则 |
+| R11 | Model Call 增加 prompt cache / usage 归一字段（可 unknown） | Pi | 长会话成本与 provider 行为难解释 | cacheRetention、命中字段归一；compaction 后失效策略 |
+| R12 | 增加 project trust（配置/扩展信任 ≠ 写权限） | Pi | authorized-root 不覆盖项目配置信任 | trust receipt；未信任不加载项目 Hook/Plugin/自动 Skill |
+| R13 | ContextPack 带 provenance；非 user 来源可收紧工具 | qm（规则化，不抄 ML） | 出站强、入站提权未合同化 | user/tool/mcp/web/memory；非 user 可 ask 或禁提权 tool |
+| R14 | Background 增加有界 ProcessWatch | qm | 缺长跑进程 pattern 唤醒 | processId + 受限 pattern + TTL + cancel |
+| R15 | Subagent 有依赖必须走 Board durable edge + terminal 注入 | CodePilot | 同批 tool 顺序≠结果依赖 | 无 depends_on 可并行；有则启动前注入 upstream receipt |
+| R16 | Run 级 tool snapshot 冻结；动态 Tool 仅后续 Run 或显式 refresh | Pi | 运行中工具集变则恢复/权限不可复现 | 新 fingerprint；running Attempt 默认不可见新工具 |
+| R17 | Credential：OAuth/刷新单飞、失败不降级、env 与 Keychain 优先级 | Pi；Adeptify | refresh 竞态与 env 静默 fallback 未钉 | 串行 refresh；不静默 env 覆盖已存 credential |
+| R18 | 开放决策只保留 SSOT D 表并确认影响合同的项 | 自身（文档冗余） | Q* 与 D* 双表重叠 | D-01～D-13 唯一裁决；确认 D-02/03/05/07/08/09 等后再冻 contract |
+| R19 | **权限对外只留两轴 + rules + hard deny**；posture / permission mode 降为 named preset | 自身（过分冗余）；Codex 两轴 | 多套旋钮并列 | preset 只展开为 sandbox+approval+rule refs；插件可**建议** profile，不建第三求值器 |
+| R20 | **HITL 一种 durable `Pending`**，`kind` 区分 text / single_choice / confirmation / effect_approval | 自身（过分冗余） | 三套状态机易双轨 | 单一 ledger；effect_approval 的 decision = allow/adjust/deny/later；**不**再独立 DecisionGate owner |
+| R21 | **扩展分层**：Hook callback + Tool/Skill 注册为基线；Plugin **合同机制**要有；远程市场/全 Hooks 打包后置 | 自身；与 R51/R52/R54 对齐 | 既要减 P0 膨胀，又要场景包能挂 Plugin | **要有**：Plugin manifest、enable/disable、recipe/skill/tool 贡献、权限 diff。**后置**：远程市场、command/http Hook 全家桶、商店 UI。动态 Tool 注册并入一条合同且服从 R16 |
+| R22 | **写死四桶边界**（AppData / Memory / Artifact / ResultResource） | 自身（冗余风险） | 多套「可召回数据」易双实现 | **Memory 保留独立 domain**（跨会话回忆与注入策略）；AppData=产品实体；Artifact=可发布类型化资产；Resource=大二进制。禁止 Memory 再实现第二套通用 CRUD 存储栈（复用 CAS/journal 内核即可） |
+| R23 | **协作：TaskBoard + Subagent 为一等**；Delivery 不与 Board 边混用 | 自身 | 四条协作路 | Delivery = 同 App 多 Session 邮箱，**P1**；steer 归 loop（R9），不另开 Intervention 产品面 |
+| R24 | **Admin 按 module 启用**：统一 shape，未装配域不要求该域 Admin 关闭证据 | 自身（过分冗余） | 十类 Admin 全 P0 过重 | 保留统一 contract；关闭证据随 composition 启用域 |
+| R25 | **模式 P0 只做 plan + build（+ Exit Plan）**；ask/debug 用 profile 映射 | 自身（过分冗余） | 不宜各开状态机 | 映射到 sandbox+tool set+approval |
+| R26 | **TaskBoard 为唯一 durable 规划图**；Todo 禁止第二写入 owner | 自身（过分冗余） | 三层任务列表 | Todo 若存在，只作 Board 投影或 **非 durable** UI 态；**不得**另存 checklist 库 |
+| R27 | 对外分清 **workspace rewind / artifact revert / typed result replay** | 自身（概念冗余） | 都叫回滚 | CP / AR / Operation replay 分清；CP-04 只对齐语义 |
+| R28 | **嵌套 rules / Hooks 全 catalog 降负**：P0 精简 rules+ignore + Pre/PostTool + Session | 自身（对标过深） | L1 过重 | 完整 Hooks 目录与深层 rules → P1；与 R21 一致 |
+| R29 | DataSource / 外部 Harness / 远程 P2 ports **保持 deferred** | 自身（过早写满） | 合同厚易当 V1 必做 | 可留 port/ADR；不进 R1 内核成功定义 |
+| R30 | `@prologue/adeptify-compat` **只覆盖已证明 callsite** | 自身（不合理膨胀） | MIG 易成第二产品面 | 其余 reshape 到 canonical |
+| R31 | **收敛 ExactRef.kind 爆炸**：一等 kind 只留给 durable 实体 | 自身（实体过多） | 过程回执各成 kind | 过程 outcome 用 `receipt`+`receiptKind` 或父实体字段；`Pending` 保留一等 kind（单一） |
+| R32 | **禁止与 ExactRef 并行的裸 `*Id` 公共字段** | 自身（身份双轨） | sessionId/operationId 与 ExactRef 并存 | 公共 API/事件只认 ExactRef |
+| R33 | **CAS 令牌统一为 `expectedRevision`（附件 `expectedFingerprint`）** | 自身（字段同义） | 多名 + string revision | 实体 `expectedRevision: number`；禁止 string revision |
+| R34 | **指纹字段统一命名 `fingerprint`** | 自身（同义字段） | hash/digest/fingerprint 混用 | 可选 `fingerprintAlg`；同合同禁用三词指同一物 |
+| R35 | **Effect 中间物不各做一等 kind**：Grant/Fence/Policy 折进 Effect 状态+字段 | 自身（实体过多） | 每步独立 kind | 与 R20 一致：审批走 `Pending` kind=effect_approval，grant 作 Effect 字段/短命 token |
+| R36 | **Agent 执行身份收敛**：`session` + `operation` + `agent-run` | 自身（身份链过长） | turn/iteration/model-call 一等 kind 过多 | 轮次用 run 内 sequence；model-call 并入 attempt/operation |
+| R37 | **SourceAnchor 单一 union** | 自身（实体过多） | Memory 源 kind 枚举膨胀 | 一处定义，各域复用 |
+| R38 | **MutationReceipt / Snapshot 用泛型壳** | 自身（类爆炸） | 各域复制字段样板 | 域只填 payload |
+| R39 | **Preview 默认不升格 ExactRef** | 自身（实体过多） | preview/intent 默认可 list | 短 TTL token；仅跨重启必须恢复才 ExactRef |
+| R40 | **状态枚举复用 `RequestLifecycle` / `RunLifecycle`** | 自身（类型冗余） | 同形四态多套名 | `Pending` 与 Run 共用生命周期枚举，域只扩展必要终态 |
+| R41 | **Owner 身份单一：`OwnerScope = appId + ownerSubjectId`** | 自身（守住） | 别名字段易回流 | public 禁止 principal/subject/owner 覆盖 |
+| R42 | **schemaVersion 只挂 durable envelope** | 自身（字段过多） | 瞬时 DTO 处处 schemaVersion | 瞬时靠 API report；实体/export 才带 |
+| R43 | **系统原生 Tool 闭集**：模型可见 = exact Tool id + schema + effectClass + 系统 prompt 片段（R50 atom） | 自身；Adeptify；Pi/CC | facade 有、模型面未钉 | 见「系统 Tool 配对」；未入闭集的只能 App/SDK API，禁止自然语言假装调用 |
+| R44 | **Skill 默认经系统 Tool `invoke-skill` 调用** | Adeptify skill-tool | 有 invoke API、无模型面 | 输入：exact skillRef 或未过期 SkillIntent + args；走 broker+权限岛。**L1 可选**关闭该 Tool（姿态 B），catalog/prompt 同步隐藏 |
+| R45 | **Exit Plan 系统 Tool `exit-plan`** | Claude ExitPlanMode | 仅有 App API | prepare → `Pending` kind=confirmation → commit receipt；与 A-08b 同一证据；未批准写/命令 Tool 调用=0 |
+| R46 | **模型驱动编排：`spawn-subagent` 属编码 Agent 内核；Board 改图按需** | Adeptify/CodePilot | 仅有 application API | **`spawn-subagent`**：编码 Agent 内核（见 R1），ceiling 服从 R6。**`taskboard.ingest-plan` / 改图**：默认可系统 Tool；若产品仅 App 编排则 **不进闭集** 且 prompt 禁止伪 spawn/改图。禁止自然语言假装 |
+| R47 | **AskUser 补齐 schema/prompt；与 effect_approval 分工** | Adeptify；T-18 | schema 薄、与审批混 | `ask-user` → `Pending` kind=text\|single_choice\|confirmation；**副作用审批不走 ask-user**（`Pending` kind=effect_approval）；prompt：缺信息才 ask |
+| R48 | **Todo（P1）**：要么不进模型面，要么单一 `todo` Tool **只写 Board** | Cursor/CC；R26 | 第二写入 owner 风险 | **禁止** session checklist 独立存储；投影可读 Board |
+| R49 | **Artifact 领域 Tool + Memory 策略**（Memory 保持独立域） | Adeptify；T-19；R22 | schema/何时写未钉 | Artifact：每 kind 最多一组 domain tools，Admin 同 owner。Memory：**默认不暴露 write tool**；显式 policy 才暴露；Harvest 默认 candidate；禁止静默长期记忆 |
+| R50 | **`system-tooling` 为不可关 atom**（safety + mode + 已启用系统 Tool 说明） | 自身；ITEM-11 | 工具使用说明易丢 | Runtime 保证进入一切 agent 类 recipe；compaction 不可裁；**App/plugin material 不能关**（与 R51 一致） |
+| R51 | **Prompt 装配合同（SDK 机制；App 产品化；Plugin 可贡献）** | Adeptify PromptBuilder；CC/Codex | 要可配置装配但 SDK 不做 UI | 见草案 A；**仅评审记录** |
+| R52 | **预置 Coding 插件包（P1，composition-only 数据包）** | CC/Codex/Pi/OpenCode | 编程优化不分叉 loop | 见草案 B；依赖 R21 Plugin 合同 + R51 |
+| R53 | **Coding Skill 套件（通用化）** | Adeptify Skill | 与 R44 默认 A 联动 | 见草案 C |
+| R54 | **预置 Research 插件包 + 科研 Skill 套件（P1）** | [nature-skills](https://github.com/Yuan1z0825/nature-skills) | 与 Coding 对等 | 见草案 D |
+| R55 | **回写成功定义：G1 / AC-2 / D-11 与 R1 对齐** | 原始 requirements/architecture 错误 | G1「矩阵 P0 均有 API」、AC-2「第 5 章所有 P0」、D-11「1.0 全部 P0」与「可替换内核 / 纵切 alpha」互斥 | 改为：G1/AC-2 = **R1 内核 + 已启用模块**的 P0；D-11 = 1.0 关闭**已承诺内核门**，矩阵其余项可有明确 deferred/P1 gate；alpha 成功 = 可列出的需求 ID 集合，禁止静默缩表 |
+| R56 | **修正 §5.6.1 StartInput：删除 public owner；裸 id 改为 ExactRef** | 原始 requirements 错误；与 architecture / ITEM-02/07 冲突 | 需求写必填 `sessionId`/`ownerSubjectId`、`mcpServerIds`；架构与 Item 禁止 public owner、要求 ExactRef | public 仅 `sessionRef`、`mcpServerRefs` 等 ExactRef；`ownerSubjectId` 只来自 Host handshake；与 R4/R32/R41 一致；以 Item 合同为准回写 requirements |
+| R57 | **修正 AC-11：子权限为 ⊆（允许相等），非「真子集」** | 原始 AC 错误；ITEM-17 / R6 已允许相等 | AC-11 写「真子集」会逼实现假删权 | 验收改为 `childEffective ⊆ parent…`；与 R6 同一句 |
+| R58 | **T-20 权限链改写为映射，禁止第二求值器** | 原始需求考虑不周 | T-20 `AlwaysAllow→DangerousCommand→PathSecurity` 与 P-01～P-08 正交模型并存，易双轨 | 写明 T-20 只是 hard deny / path·command rules 的 **legacy 别名/检查表**，求值唯一 owner = ITEM-12；与 R19 一致 |
+| R59 | **S-07 多 Session P0 与 R-09 多窗口 P1 对齐证据** | 原始设计不周 | 引擎多 Session 与 Host 多进程锁不同步 | 若宣称 S-07 完成，至少定义：同 app 多 Runtime/多窗口写同一 namespace 的 CAS/lease 证据级别；或 S-07 仅「逻辑多 Session 同进程」并写进 AC |
+| R60 | **补 Clock（及可选 Random）Port 为正式横切合同** | 原始遗漏 | 架构禁止 domain 直取 clock，KIT-03 有 virtual clock，缺需求级唯一时间源 | Runtime/Host 注入 Clock；expiry/TTL/Pending/lease/cron 一律走 Port；Mock 可虚拟；DST/单调钟策略写清 |
+| R61 | **补 Tokenizer / 上下文计数合同** | 原始遗漏 | ContextPack/预算按 token，无稳定计数器则 Mock≠生产、跨 Provider 不可比 | Port 或 adapter：count(messages/tools)→token estimate；标明 estimated vs provider-reported；超限 fail closed（配合 REL-06） |
+| R62 | **同 Session 并发 Operation/Run 上限与串行策略** | 原始遗漏 | S-07 管多 Session，同 Session 多 Agent/Model 并发未钉 | 默认：同 session 写路径 mutation queue/CAS；并行 Model Call 上限与取消传播；超限稳定错误 |
+| R63 | **流式模型输出 × 并行 Tool 的取消/半截 tool_call 边界** | 原始不周 | A-24 并行 Tool + 流式 + 取消交错 | 合同：重复 tool_use_id、半截 call、cancel 时已 fence Effect 的 reconcile；与 R16 逻辑 index 一致 |
+| R64 | **MCP connect/refresh/health 是否进入 Effect Ledger** | 原始不周 | connect 有网络/进程副作用，矩阵未钉 | 明确：建立连接/拉工具快照 = 有界 Effect 或等价 receipt；unknown 不自动重连风暴；失败码稳定 |
+| R65 | **发布 exports 补 `@prologue/sdk/plugin`（及装配相关表面）** | 原始不周 | 有 `src/plugin/`，exports 列表无 plugin；场景包依赖 Plugin 合同 | package exports + API Report 纳入 plugin；禁止 deep import；可选 `permissions` 若独立 facade |
+| R66 | **密钥轮换 / 多凭证绑定合同补强** | 原始偏薄 | M-03/04 有状态机，轮换与多 key 证据弱 | reauth、多 credential ref、按 model 绑定、轮换中 in-flight call 不串 key；失败不降级明文 |
+| R67 | **错误分层：App-safe message vs Host evidence** | 原始偏薄 | O-02 有码，分层可更硬 | public error 仅 safeContext；raw provider/host 细节只进受控 evidence ref；与 SEC-01 一致 |
+| R68 | **离线/无网启动能力矩阵** | 原始遗漏 | 无网时 createRuntime、recipe、MCP、Model 行为分散 | 集中表：无网可启动存储/AppData；Model/MCP/网络 Tool fail-closed；capability truth 显式 offline |
+| R69 | **SDK semver 与 durable schemaVersion 矩阵** | 原始偏薄 | REL-01 有 migration，包版本关系弱 | 文档：minor 不得破坏已落盘 schema 读路径；schema 升级路径与 package major 的对应；未知新 schema fail closed |
+| R70 | **第三方最小嵌入：与 R1 对齐的必装模块表** | 原始 DX 意图未钉死 | DX-01 有 bootstrap，缺「最小必装」清单 | 一页：model_only / finite_function / local_agent 各需哪些 subpath、Host capability、preset；对接 R1/R8 |
+| R71 | **公开 API 要素：requirements「五要素」与 AGENTS「六要素」对齐** | 原始文档错误 | §7.2 写 input/output/error/mock/consumer **五要素**；AGENTS/architecture 纪律要求含 **versioning** 的六要素 | requirements 改为六要素；§5.6 `expectedVersion` 统一为 `expectedRevision`（R33） |
+| R72 | **§8 API 草图与 R20/`Pending`、ExactRef 词表同步** | 原始过期草图 | 仍写 `respondInput`/`respondDecision`、双轨 HITL 名 | 改为统一 `Pending` respond；与 R20/R56 一致后再当逻辑分组参考 |
+| R73 | **F-02「Prompt 构建器归 App」与 Agent 装配合同边界** | 原始表述过宽 | 易被读成「一切 prompt 拼装都在 App」，与 ContextPack / R50–R51 冲突 | 拆清：**Product Function** 的任务 prompt/schema 归 App；**Agent 系统装配**（safety/tooling/recipe/material）归 SDK 合同；App 只调 explain/设置 API，禁止第二 system-prompt 旁路 |
+| R74 | **D-09「P0 真实 OS sandbox」与 P-08「OS 隔离 P1」对齐** | 原始优先级矛盾 | D-09 要求 macOS OS/process enforcement 为 P0 安全门；P-08 写 OS/进程级隔离为 P1 | **已裁决**：P0 = authorized root + no network + Host **能证明**的 process/workspace 边界 + capability truth；**完整 OS sandbox 属 P1/随 Host**。禁止软规则自称 sandbox（与 R98 探测一致） |
+| R75 | **Model Call 采样/工具选择参数面** | 原始遗漏 | 矩阵有流式/structured，无 temperature/max_tokens/tool_choice/parallel_tool_calls 等一等合同 | 版本化 `ModelCallOptions`（允许字段+默认）写入 Attempt receipt；**模型不支持的字段：P0 fail-closed**（禁止静默忽略）；可选 P1「显式 ignore 列表」须进 capability truth |
+| R76 | **多 authorized-root / 次级工作区** | 原始偏单根 | H-01 偏单一 root；真实 monorepo/多包常需多根或只读附加根 | 合同：主 root + 可选只读 secondary roots；扩大触达须 reauth/Policy；path 解析相对哪个 root 显式；或 V1 明确「单 root only」并写 N/A |
+| R77 | **Runtime.shutdown 优雅排空** | 原始仅 API 草图 | shutdown 在 ITEM-02 有 receipt，需求矩阵无「in-flight Effect/Model」语义 | 需求级：deadline 内 cancel 未 fence 工作；已 fence → reconcile 不伪终态；禁止 shutdown 后仍 dispatch；与 R60 Clock 一致 |
+| R78 | **企业网络：代理 / 自定义 CA / IPv6** | 原始偏薄 | SEC-04 有私网/redirect；企业 HTTP(S) proxy、自定义信任锚、IPv6 字面量/DNS64 未钉 | Host network policy：proxy 配置只经 Host；证书不进 JS；IPv6 与私网分类表；不支持则 capability unavailable |
+| R79 | **ITEM-05 对 ITEM-08 的依赖过重** | 原始依赖不周 | SSOT 中 Function 依赖 agent-loop(08)，但 L1 typed Function 不应依赖 Agent | P0 Function 路径依赖改为 03/04/06（+12 若网络）；与 Agent 共用 Session 的 F-04 保持 P1；M2 可先交付 Function 不装 agent 模块 |
+| R80 | **二进制/非文本文件变更边界** | 原始偏文本 | 七件套偏文本 edit；二进制写/大文件 patch 策略弱 | 明确：默认拒绝文本 Tool 改二进制；二进制只经 ResultResource/专用 effect；encoding 探测失败 fail-closed（ITEM-13 有部分，需求矩阵补一句） |
+| R81 | **音频等多模态：明确 N/A 或 P2** | 原始遗漏 | M-07 图文 multipart；音视频/实时语音未表态 | 在非目标或 P2 写清：V1 不承诺 audio/video realtime；避免实现者 silently 加半吊子通道 |
+| R82 | **F-04（Function 与 Agent 共 Session）相对 G9 优先级** | 原始优先级可疑 | F-04 为 P1，但 Flyleaf 等同时用 Function+Agent 同 Session 很常见 | 评估升 P0 或写入 R1「编码/工作台内核」；否则 G9 关闭证据会缺共 Session 语义 |
+| R83 | **指令文件路径配置与安全** | 原始不周 | A-15 路径可配置，未钉「仅 authorized-root 内 + 大小/数量上限」 | 可配置 path 必须 ⊆ root；symlink/越界拒绝；单文件/总 bytes 上限；与 project trust（R12）求交 |
+| R84 | **Admin「十类」与 R24 按 module 启用写回需求** | 原始 ADM 全 P0 | ADM-01～10 钉死全 P0，与 R24 冲突 | requirements 改为：Admin **shape** P0；各资源 Admin **随模块启用**才进入关闭证据 |
+| R85 | **修正 GAP-15 映射：云 Sync → SYNC-01，勿写「已 AR-09」** | 原始对照表错误 | §6.5 GAP-15「云 Sync 多端 Agent」处置写成 **已 AR-09**；AR-09 是「不强制云同步」原则，真正 port 是 **SYNC-01**（P2） | 改为 IN SYNC-01 / OUT V1；避免读者以为 AR-09 已交付 Sync |
+| R86 | **Rate limit 优先级与归属统一** | 原始不一致 | GAP-11 标 P1 且「IN M-05 扩展」；**REL-05** 又是 **P0** rate-limit/Retry-After | 单一 owner：Provider 限流 = REL-05/ITEM-03；App 级并发限流另 ID 或并入 REL；GAP-11 与 REL-05 同优先级/同映射 |
+| R87 | **§12.1 风险表过期措辞** | 原始文档陈旧 | 仍写「**若获**授权并复用」；D-04/已确认授权后应改为「vendor-in 后与上游分叉」 | 同步授权已确认；公开许可证风险保留 |
+| R88 | **§12.2 Q 表与 SSOT D 表废止双轨（落实 R18）** | 原始开放问题未收敛 | Q1–Q12 与 D-01–D-13 重叠；Q11 仍写「1.0 全部 P0」对抗 R55 | requirements 删除或降级 Q 为「已迁 D 的历史」；仅 D 可裁决；Q11 不得与 R1/R55 并存为推荐 |
+| R89 | **AC-5 五域 E2E 与 C-08「可关 Character」** | 原始验收不周 | AC-5 要求五者串联 example；C-08 允许无 Character | AC-5 改为：五域**在启用时**可串联；另需 **default-executor 无 Character** 路径证据（或拆 AC） |
+| R90 | **Subagent / Skill FORK 最大深度与扇出上限** | 原始遗漏 | ITEM 可能有实现细节，需求矩阵无全局 depth/fan-out/并发子 Run 上限 | 需求级：maxSpawnDepth、maxConcurrentChildren、超限稳定错误；防递归炸机 |
+| R91 | **存储命名空间配额与磁盘满** | 原始遗漏 | REL-06 有部分上限，缺「Host 卷满 / App 配额」统一语义 | commit/resource 写：ENOSPC/quota → 稳定错误 + 不损坏 journal；purge/GC 与配额关系 |
+| R92 | **命令 env 注入合同升到需求/SEC** | 原始偏 Item | ITEM-13 有 env allowlist，SEC-03 未写 env | SEC：env key allowlist、value 不得含 secret 明文回传、禁止任意 PATH 劫持；需求一行即可 |
+| R93 | **加密 Session 密钥不可恢复时的产品语义** | 原始偏薄 | S-02/S-03 key-first purge 有，设备密钥丢失后「仅 purge / 迁移」未写用户可观察合同 | 明确：密钥丢失 = 密文不可读；唯一恢复是 re-import/export 策略或接受数据丢失；禁止静默明文降级（对齐 R-04/SEC） |
+| R94 | **Model catalog / 模型下架与 Run 冻结** | 原始偏薄 | M-02 有解析 fail-closed；catalog 更新、已冻结 Run 用旧 model 是否仍可 continue 未钉 | frozen 不解析新「同名」；已冻结 modelResolution receipt 可 continue 直至 ceiling 禁止；下架模型对 **新** Start fail-closed |
+| R95 | **录制 fixture 与真实 Provider 流量的许可/脱敏** | 原始遗漏 | 要求 fixture 回放，未要求录制物许可、脱敏、禁止把真实用户正文当 fixture | fixture 策略：合成优先；录制须脱敏+许可标记；CI 默认只用合成 |
+| R96 | **高基数事件采样 / 背压与 REL-02 联动** | 原始偏薄 | REL-02 有 backpressure，缺「审计/trace 采样」与业务 journal 分离 | 业务 journal 不丢关键状态；telemetry 可采样；采样不得导致 reconcile 证据缺失 |
+| R97 | **architecture.md 版本/决策表与 requirements 同步节奏** | 原始治理不周 | architecture 仍 v0.4 Proposed，与 requirements v1.8 决策表述可能漂移 | 规定：D-* 只在 SSOT 确认后回写 architecture§17；禁止双处推荐值长期不一致 |
+| R98 | **Host 能力矩阵与「假称 sandbox」检测** | 原始可加强 | D-09/P 有原则，缺自动化「capability truth 撒谎」验收 | Mock/Host 自报 sandbox 级别与实测 probe 不一致 → fail；对接 AC-8 |
+| R99 | **O-05 与 S-10 隐私能力合并或正式 alias** | 原始重复 | O-05「隐私模式隐藏 reasoning」与 S-10「Session privacy 隐藏 reasoning/调试」同为 P1、语义重叠 | 单一 primary ID + alias（如 M-10/M-10b 规则）；同一 API 开关与 receipt 字段 |
+| R100 | **CARD-01 相对 O-08 的 alias/覆盖规则写死** | 原始重复风险 | CARD-01 写「见 O-08」但仍独立 P1 行，易双关闭证据 | CARD-01 = O-08 alias 或 card.action 子条款；trace 不得双 primary |
+| R101 | **FEED-01 定时拉取与 A-34 cron/队列的调度 owner** | 原始边界不周 | 两者都涉及时钟触发与后台执行，易双写 schedule | A-34 = 通用 Job/cron/lease；FEED-01 = Feed 语义 adapter 消费 A-34；禁止第二 scheduler |
+| R102 | **A-38 Harness 与 A-35 External Agent 非重叠陈述** | 原始易混 | Harness=可插拔**本机执行后端**（替换 loop 实现）；External Agent=委派**外部 agent 连接器**（grant/invoke） | 需求/architecture 各加一句非重叠；二者不得第二 Effect/Session owner；V1 默认自有 loop |
+| R103 | **全局 Tool 默认 timeout 与最大并行 Tool 数** | 原始偏薄 | manifest 可有 timeout；缺 Runtime 默认与硬上限 | 默认 timeoutMs、maxParallelToolsPerTurn、超限错误；与 A-24/R62 衔接 |
+| R104 | **list/query 在并发 CAS 下的游标/快照隔离** | 原始遗漏 | 写路径有 CAS；list cursor 与并发 mutate 的一致性未钉 | 固定：cursor 绑定 snapshot revision；并发写导致 gap/stale 的稳定错误或可重复读语义 |
+| R105 | **tombstone → hard purge 保留窗口** | 原始偏薄 | 多域有 tombstone；保留多久再物理删/GC 无统一 | 每类资源 retention policy + 默认窗口；与 REL-03 GC、密钥 purge 一致 |
+| R106 | **idempotencyKey 碰撞域** | 原始遗漏 | 多处要求 key，未钉 scope | 推荐 `owner × commandKind × key`；跨 session 是否共享写死；冲突码 `IDEMPOTENCY_CONFLICT` |
+| R107 | **V1 路径正规化合同（即便 macOS-first）** | 原始偏 Item | D-02 延后 Windows；unicode/NFC/case/分隔符未成需求 | 正规化算法版本、拒 NUL/越界、展示 path vs opaque id；Windows 保留扩展点 |
+| R108 | **package exports 与 Runtime facade 对齐（hooks/permissions/plugin）** | 原始不周 | architecture Runtime 有 hooks/plugins/permissions；entrypoint 列表缺对应 subpath（R65 仅 plugin） | exports + API Report 明确 root 字段 vs subpath；禁止 deep import |
+| R109 | **HK-07b http Hook 的认证/签名/重放防护** | 原始遗漏 | P1 http handler 须过网络 Effect，但 webhook 鉴权、签名校验、重放窗口未钉 | 合同：HMAC/签名方案或 Host 注入身份；缺认证 fail-closed；nonce/TTL 防重放；错误不回显 secret |
+| R110 | **Provider 请求体/上下文硬上限（wire size）** | 原始偏薄 | A-23/REL-06 有预算；HTTP 请求体、tools JSON、messages 序列化上限未钉 | Model adapter 层 maxRequestBytes；超限在 dispatch 前失败；与 Tokenizer 估计（R61）分工：估计 vs 实际序列化 |
+| R111 | **跨 appId 隔离对抗验收（AC）** | 原始偏薄 | R-01 有隔离；AC 表无显式跨 app 攻击用例 | 增 AC：异 appId 无法 read/list/commit 邻域数据；错误同形不泄漏存在性 |
+| R112 | **usage/cost 计量单位与精度合同** | 原始遗漏 | M-06 reported/estimated/unknown；缺 microunit/currency/舍入 | 固定单位（如 USD micros 或无量纲 micros）+ 精度 + 未知时 unknown；跨 Provider 换算规则或不做换算 |
+| R113 | **MCP 可选协议能力（sampling/elicitation/roots 等）立场** | 原始遗漏 | 有 tools/resources/prompts；sampling 等未表态 | V1 明确 unsupported → 稳定错误；禁止半实现；与 MCP 版本协商 receipt |
+| R114 | **Plugin 包完整性/签名（供应链）** | 原始偏薄 | PL-04 权限提示；无包签名/校验和强制 | prepareInstall：content digest 必校验；可选签名/trust root；篡改 fail-closed；UI 归 App |
+| R115 | **`@prologue/adeptify-compat` 与 `@prologue/sdk` 版本耦合** | 原始偏薄 | MIG-02 有可删 compat；版本/支持矩阵未钉 | compat 声明 supportedSdkRange + adeptifyApiSnapshot；不匹配 fail-closed；不 pin 进 sdk 依赖 |
+
+
+### 原始方案审计摘要（对照 requirements / architecture）
+
+| 轮次 | 类 | ID | 一句话 |
+|------|----|-----|--------|
+| 1 | **错误** | R55–R58 | G1/D-11；StartInput owner；AC-11；T-20 |
+| 1 | **不周/遗漏** | R59–R70 | 多窗口、流式 Tool、MCP、plugin export、Clock/Tokenizer… |
+| 2 | **错误** | R71–R72, R74 | 五/六要素；§8 草图；D-09 vs P-08 |
+| 2 | **不周/遗漏** | R73, R75–R84 | Prompt 归属；ModelCallOptions；多 root；Function↔Agent 依赖；Admin 全 P0… |
+| 3 | **错误** | R85–R88 | GAP-15→AR-09；限流；授权措辞；Q/D |
+| 3 | **不周/遗漏** | R89–R98 | AC-5/C-08；spawn 深度；配额；env；密钥；catalog；fixture；采样；同步；sandbox 探测 |
+| 4 | **错误/重复** | R99–R100 | O-05/S-10；CARD-01/O-08 |
+| 4 | **不周/遗漏** | R101–R108 | Feed/cron；Harness/External；tool 默认；list 隔离；tombstone；idempotency；path；exports |
+| **5** | **不周/遗漏** | R109–R115 | http Hook 鉴权；request wire 上限；跨 appId AC；cost 单位；MCP 可选能力；plugin 签名；compat 版本耦合 |
+| — | **已覆盖** | R1–R54 | ContextSource、实体、系统 Tool、装配/场景包、HITL… |
+
+**应保留的原设计（不改）：** Effect 单链、Host 强边界、ExactRef 机制、Operation/Attempt、Function≠Agent、Sandbox×Approval 正交、四消费者梯度、Nexus 采矿而非整品迁移、N10 多人后置。
+
+### 重复 / 近义表述索引（不删号，避免断引用）
+
+下列为**语义重叠**（读一份即可），不是互相打架。采用时以 **主条** 为准；从条 = 原文档落点/验收/细节补强。
+
+| 主题 | 主条 | 从条（近义/落点） | 关系 |
+|------|------|------------------|------|
+| 1.0 / P0 成功定义 | **R1** | R55、R88 | R55/R88 钉 G1·AC-2·D-11·Q11 原文；原则在 R1 |
+| owner / 裸 id / ExactRef | **R56** | R4、R32、R41 | R4=签发；R41=禁别名；R32=禁裸 id；R56=§5.6.1 修正 |
+| Subagent 权限 ⊆ | **R6** | R57 | R57 只改 AC-11 措辞 |
+| HITL 统一 Pending | **R20** | R47、R72、R35、R40、R45 | R47=ask-user schema；R72=§8 草图词表；R35/R40=实现形态；R45 复用 Pending.confirmation |
+| Q/D 决策双表 | **R18** | R88 | R88 点名 Q11 与 1.0 冲突 |
+| Admin 按模块启用 | **R24** | R84 | R84 回写 ADM 全 P0 表 |
+| Todo 只认 Board | **R26** | R48 | R48=模型面 todo Tool 约束 |
+| CAS revision 命名 | **R33** | R71（expectedVersion 一句） | R71 主体是五/六要素 |
+| package exports | **R108** | R65 | R65 先提 plugin；R108 扩 hooks/permissions |
+| adeptify-compat | **R30** | R115 | R30=callsites 范围；R115=版本耦合 |
+| sandbox 诚实声称 | **R74** | R98 | R74=P0/P1 切分；R98=探测验收 |
+| 并发上限 | **R62** | R103 | R62=同 Session Operation；R103=Tool 默认 timeout/并行 |
+| 存储生命周期 | **R91** | R105、R93 | 配额/磁盘满；tombstone 窗口；密钥丢失 |
+| 系统 Tool 闭集 vs tooling atom | **R43** | R50 | R43=闭集清单；R50=不可关 prompt atom（互补） |
+| Skill 模型调用 | **R44** | R53、草案 C/D | 场景套件消费 R44，不另开调用语义 |
+| Plugin 合同 | **R21** | R51、R52、R54、R114 | 场景包/签名是 Plugin 机制上的载荷与加固 |
+| 隐私双 ID | **R99** | — | 与 R100 同属「双 ID alias」模式，主题不同 |
+| Card 双 ID | **R100** | — | 同上 |
+| Hooks 降负 | **R28** | R21（Hooks 后置句） | R28=catalog 范围；R21=扩展分层总原则 |
+
+**不是重复、易误判为重复的：** R2（ContextSource 归属）≠ R37（SourceAnchor 类型）；R9 steer ≠ R20 Pending；R25 Plan/Build 模式 ≠ R45 exit-plan Tool；R11 cache 字段 ≠ R61 Tokenizer；R76 多 root ≠ R107 path 正规化。
+
+### 发现饱和裁定（Discovery saturation）
+
+| 字段 | 内容 |
+|------|------|
+| 日期 | 2026-08-05 |
+| 饱和轮次 | 在 R1–R115 目录之上完成 **pass-1（出 R99–R115）** 与 **pass-2（零新增 class b）** |
+| 范围 | `requirements.md` 全文能力/验收/决策/风险表；`architecture.md` 边界/API/决策；`ssot.md` 依赖与计数；ITEM-07/12/13/19 等冲突点抽查 |
+| 裁定 | **不再发现可新增的 plan-review 条目（class b = 0）**。原始文档中仍存在的缺陷均已挂到既有 R-id（尤其 R55–R115）；**默认保留在 plan-review，不自动回写**原始文档。 |
+| 非含义 | 不表示原始方案已无缺陷，也不表示 R 行已落地 requirements。 |
+| 残余开放 R | R1–R54 设计优化建议；**R55–R115** 原始错误/不周/遗漏。**默认不回写** requirements/architecture/ssot；仅当产品方明确要求落地时再动原始文档。 |
+| 明确丢弃样例（class c） | A-36 编号跳号；OTLP 具体格式；web-fetch cookie；远程 Session 存储；V1 原生 PDF 多模态；三重加密成本；G3 与 AC-22 不同成功条 |
+
+
+### 候选需求草案（仅 plan-review；未进 requirements / SSOT）
+
+#### A. Prompt 装配（R51）— SDK 机制 + App 产品化 + Plugin 贡献
+
+| 点 | 建议 |
+|----|------|
+| **分层** | **SDK**：atom 词汇表、recipe/material schema、resolve/validate/explain、Run fingerprint、与 Policy 求交。**App**：设置页、可视化拼装、场景安装入口（App 自己的市场，非 SDK 商店）。**Plugin 包**：可携带 recipe/material 数据。**禁止** SDK 内 Prompt Builder UI |
+| 机制 | 封闭 PromptAtom + 开放 PromptRecipe；Material 开关；结果进 ContextPack / PromptBundle |
+| **不可关 atom** | `hard_safety`、`system-tooling`（R50）、未解决 `Pending`/Effect/Task exact refs——**任何** user/plugin material 不能关闭 |
+| 与 Plugin | 装配是 Plugin **可打包的一等内容**；启用扩展 effective recipe；禁用撤回贡献；用户设置再收紧 |
+| 优先级 | hard safety > managed > user（经 App 写入）> plugin > runtime default；冲突 fail-closed |
+| 默认 recipe | Runtime 内置 `model_only` / `finite_function` / `agent_default`；`coding` / `research` **由可选 Plugin 提供**，未装 → unavailable（R8） |
+
+#### B. Coding 预置插件包（R52）
+
+| 点 | 建议 |
+|----|------|
+| 内容 | Plugin **数据包**：Tool allowlist（七件套 + ask-user + exit-plan + spawn-subagent + invoke-skill）、permission 建议 profile、`coding` recipe + materialDefaults、Hooks/Skill refs |
+| 边界 | composition-only；卸载撤回装配；**Coding UI 不在 Prologue** |
+| 对标 | 引擎习惯 only；不绑外部 harness 二进制为默认 |
+| 能力 truth | 缺 root/系统 Tool → unavailable |
+
+#### C. Coding Skill 套件（R53）
+
+| 点 | 建议 |
+|----|------|
+| 通用化 | 探索/改码/测试/修失败/总结等，无产品品牌 |
+| 调用 | **默认 `invoke-skill`（R44 A）**；Skill `allowedToolRefs` ⊆ coding 系统 Tool 集；FORK 用权限岛（R6） |
+| 与插件 | 可独立注册或被 COD 包引用；插件不拥有第二 Skill runtime |
+
+#### D. Research 插件与 Skill 套件（R54）
+
+参考：[nature-skills](https://github.com/Yuan1z0825/nature-skills)（Apache-2.0）。
+
+| 点 | 建议 |
+|----|------|
+| 学 | Skill 包形态、shared 支撑、可验证工作流、任务向索引、跨 agent 分发→Prologue Plugin/Skill import |
+| 不学 | Nature 品牌、商业运营、整仓 path 依赖、绕过 Host 的下载/登录、密钥进 skill 正文 |
+| 形态 | 与 COD 对称的 **Plugin 数据包** + `research` recipe；composition-only；产品壳不在 SDK |
+| Skill 族（中性 id） | paper-reader、paper-card、polish-translate、section-draft、reviewer-sim、revision-response、figure-workflow、citation-search、ref-verify、stats-report、data-availability、literature-pipeline（P1/cron）、experiment-log（可落 AppData） |
+| 调用 | 默认 **`invoke-skill`（R44 A）**；网络/下载/API 一律 Host+Policy+Effect；结果 untrusted provenance（R13） |
+| 许可 | clean-room 工作流 + 自有 SKILL 正文；vendor 须 VENDOR 登记 |
+| 优先级 | **P1** 场景包；先 reader + polish + reviewer-sim + citation 子集 |
+
+### 系统原生 Tool 配对现状（评审快照）
+
+**词表**：HITL 统一为 `Pending`（R20）。下表「模型可见」指进入 agent 类 recipe 的系统 Tool 闭集（R43）。
+
+| 能力 | 机制/API | 模型可见系统 Tool | 配套 Prompt | 判断 / 目标 |
+|------|----------|-------------------|-------------|-------------|
+| 读/写/编/搜/命令/脚本 | ITEM-13/14 | `read-file` 等（有） | `system-tooling` atom（R50） | 机制合理；补 atom |
+| web-fetch | builtin | 有 | Plan 下禁网络 tool 写入 atom | 补 mode 说明 |
+| ask-user | → `Pending` text/choice/confirm | 有 | 缺信息才问 | 补 schema（R47） |
+| invoke-skill | Skill service | **目标：有** `invoke-skill` | 何时用 Skill | **R44 A** |
+| exit-plan | mode + `Pending` confirmation | **目标：有** `exit-plan` | 未批准零写 | **R45** |
+| spawn-subagent | ITEM-17 | **目标：有**（编码内核） | ceiling/深度 | **R46 + R1** |
+| taskboard.ingest-plan | ITEM-09 | 可选；默认建议有 | 与 Plan 模式配合 | 或 API-only + prompt 禁伪调用 |
+| todo | Board 投影 | P1 可选 `todo` | 限制滥用 | **只写 Board（R48）** |
+| web-search / tool-search | P1 | 规划有 | 后补 | P1 |
+| Artifact 领域 | T-19 | 目标：有（按 kind） | 何时 vs AppData | **R49** |
+| Memory write | Memory API | **默认无** | 禁止静默写 | **R49** |
+| Effect 审批 | `Pending` kind=effect_approval | **非 Tool**（正确） | 勿用 ask-user 代替 | **R20 + R47** |
+| applyPatch | edit-file | 并入 edit | — | 避免第二 tool |
+
+---
+
+**本文默认不回写** `requirements.md` / `architecture.md` / SSOT / Item 合同。R 行是评审建议与问题目录；落地须产品方另开授权。
+
+**若将来授权落地时的建议顺序（非当前动作）：**  
+1. R55–R58、R71–R74、R84–R88、R99–R100  
+2. R56、R72、R108  
+3. R60–R61、R75、R77、R79、R90–R94、R103–R106、R109–R112  
+4. R51–R54、R101–R102、R107、R113–R115 等

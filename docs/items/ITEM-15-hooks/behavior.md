@@ -1,0 +1,77 @@
+# ITEM-15 Hooks 行为
+
+## BEH-ITEM-15-001 Happy path：PreToolUse 注解
+
+Given 两个匹配 callback Hook，When Tool 调用进入 PreToolUse，Then按冻结顺序执行，合并安全 annotations，再进入最终 schema/policy；Tool receipt 记录 Hook snapshot 与 receipts。
+
+## BEH-ITEM-15-002 Validation 与 deny
+
+Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability island 越权，Then fail-closed。Given Hook 返回 block，Then Tool 不执行并产生 HOOK_BLOCKED；后续 Hook 是否运行按 event failure policy 固定且不吞审计。
+
+## BEH-ITEM-15-003 Cancel 与 timeout
+
+Given pre Hook timeout 或 Operation cancel，Then中止剩余 pre chain并且目标 Tool 不执行。Given post Hook timeout，Then原 Tool terminal receipt 保持，另记 Hook failure。
+
+## BEH-ITEM-15-004 Idempotency
+
+Given同一 event delivery 因恢复重复，When Hook receipt 已存在，Then幂等 callback 返回原 outcome或跳过执行；非幂等 command Hook 通过 Effect identity 对账，不直接重放。
+
+## BEH-ITEM-15-005 Crash 与 recovery
+
+Given crash 在 callback outcome 提交前，Then恢复根据 handler 幂等能力重试或要求 reconcile。Given command Hook 已 dispatch 且无 receipt，Then进入 ITEM-10 reconciliation_required，目标 Tool 不继续。
+
+## BEH-ITEM-15-006 Concurrency
+
+Given多个 Operation 同时触发 Hook，Then各自使用冻结 snapshot并可跨 Operation 并行；同一 event chain 内保持串行确定顺序。并发 unregister 不改变已开始 chain。
+
+## BEH-ITEM-15-007 Redaction
+
+Given Tool input、用户 prompt 或 failure cause 含敏感内容，When构造 HookEvent、error/audit，Then只含安全摘要、hash 和 ResultResourceRef；Hook 没有权限时无法读取正文。
+
+## BEH-ITEM-15-008 Rewrite 重新求值
+
+Given PreToolUse 将只读输入改写为写入目标，When chain 完成，Then重新 schema、Policy 与 approval；旧 allow/grant 不可用。新输入被 deny 时 Tool 调用数为零。
+
+## BEH-ITEM-15-009 安全拒绝不可吞
+
+Given Tool 已被 hard deny 或处于 reconciliation_required，When post/failure Hook 返回 continue 或自身失败，Then原安全状态保持且 audit 必须可见。
+
+## BEH-ITEM-15-010 重入限制
+
+Given Hook 执行触发另一个受 Hook 管理的动作，When达到配置深度或形成同 event cycle，Then返回 HOOK_REENTRANCY_LIMIT 并停止递归，不消耗无界预算。
+
+## BEH-ITEM-15-011 Session/Stop lifecycle
+
+Given Session start、正常结束、stop 接受或 stop 失败的 canonical event 重复投递，When HookBus 恢复，Then每个 lifecycle delivery key 只有一个 receipt，顺序保持 source cursor；SessionEnd 不早于 terminal commit，StopFailure 保留 reconciliation_required，Hook 不能伪造结束成功。
+
+## BEH-ITEM-15-012 PostToolUse failure isolation
+
+Given Tool 成功、稳定失败或 dispatch 结果未知，When对应 post event 触发且 Hook block/throw/timeout，Then原 ToolReceipt/Error/Effect state 完全不变；独立 Hook failure 可审计，目标 Tool 调用次数不增加。
+
+## BEH-ITEM-15-013 Callback retry safety
+
+Given callback 在 outcome commit 前 crash，When recovery 读取 frozen Hook snapshot，Then `pure|idempotent_by_delivery_key` 仅在可证明无 committed receipt/外部 dispatch时用原 deliveryKey 重试；`non_idempotent` 或证据不足直接产生 `HOOK_RECEIPT_UNKNOWN` 与 reconciliation_required，不再次 invoke。同 key 异 event fingerprint 返回 IDEMPOTENCY_CONFLICT。
+
+## BEH-ITEM-15-014 Event failure policy closed matrix
+
+Given P0 七类 event 分别触发 throw/timeout/block/rewrite，When按 contract matrix 求值，Then PreToolUse/SessionStart fail closed 且目标新工作为零；PostToolUse/PostToolUseFailure/SessionEnd/Stop/StopFailure 只写独立 Hook receipt并保留原事实。任何未登记 event/policy 以 HOOK_EVENT_UNSUPPORTED 失败，执行者不得选择默认。
+
+## BEH-ITEM-15-015 Runtime/Mock/consumer parity
+
+Given 同一 hook/event/delivery fixture 分别进入 Runtime 与 Mock，When callback/command 成功、deny、timeout、invalid outcome、safe retry 与 unknown 窗口逐项执行，Then ordering、状态、稳定错误、receipt fingerprint 与 public projection 相同；只有真实 Host capability/安全声明允许不同且必须由 capability manifest 明示。Given consumer 仅从 public export 注册并读取 receipt，Then不得 deep import、取得 callback executable、raw Tool input 或 command/network handle。
+
+## BEH-ITEM-15-016 Lane availability 与 exact execution identity
+
+Given Model/Loop canonical event 将 reasoning、tool 或 text lane 标为 available、partial 或 unavailable，When Hook 投影该事件，Then envelope 保留同一 `runRef/turnRef/iterationRef/modelCallRef/operationRef` 与 source event ref，不把 partial 改 completed、不把 unavailable 兜底为 available。Given stop→retry/restore，Then旧 Turn 的 Hook delivery/receipt 保持旧 identity；新 retry 按 ITEM-04/08 建新 Operation/Turn linkage，Hook 不跨轮复用 grant、outcome 或 cursor。
+
+## BEH-ITEM-15-017 P1 lifecycle catalog / causal order / replay / redaction / unavailable
+
+Given `UserPromptSubmit`、`PreCompact/PostCompact`、`SubagentStart/SubagentStop`、`TaskCreated/TaskCompleted` 的 owning service 已提交 exact source event/receipt，When P1 Hook integration 投影，Then只产生同名 catalog event，保留同一 owner/session/run/operation、subject、source cursor/sequence 与 causal refs；单 event 内按 frozen Hook order，跨 event 不越过 CTR-ITEM-15-013 的 pre/post boundary。UserPromptSubmit rewrite 只携同 owner bounded resource refs并在 model/tool dispatch 前重验；PreCompact/SubagentStart block或handler failure使对应 compaction commit/child work dispatch=0；PostCompact/SubagentStop/TaskCreated/TaskCompleted handler block/throw/timeout只产生独立 receipt，原 source truth不变。
+
+Given crash/restart 重投同一 delivery key/fingerprint，Then每个 Hook只存在一个 committed receipt且原 cursor不变；同 key 异 fingerprint 返回 IDEMPOTENCY_CONFLICT。Given producer capability unavailable、source gap/missing/corrupt、跨 owner ref 或仅存在旧 alias `SubagentEnd/TaskAssigned`，Then返回稳定 unavailable/gap/unsupported error，handler/model/tool/compaction/child/task mutation count均为0，不合成 event、不 silent latest。Given prompt、compaction正文、child transcript/result、task description、secret/path/reasoning canary，Then event/error/receipt/audit 只含 bounded safe summary/hash/refs，canary泄漏为0。
+
+## BEH-ITEM-15-018 P1 http/prompt handler canonical Effect / cancel / reconcile / no fallback
+
+Given enabled exact http endpoint/config 或 prompt Contract/Function/model-resolution/config 且 capability island、Host、Policy/Approval允许，When handler运行，Then以 `hookRef + deliveryKey + exact handler refs/fingerprints + canonical input + permission snapshot` 创建一个 canonical Effect，经 authorize/fence 后只 dispatch 对应 Host network 或 Product Function/Model Call path；validated HookOutcome 与 HookReceipt 引用同一 Effect/downstream receipt。Public投影中 request/prompt/model output正文、Authorization、cookie、credential、endpoint secret 与 raw Provider frame泄漏为0。
+
+Given config/attachment/endpoint/model/contract stale、missing、disabled、credential/Host enforcement unavailable、Policy deny、approval missing/expired 或 capability越权，Then fence/network/model dispatch=0并显式失败；fallback到callback、command、alternate endpoint/model/provider、web-fetch或no-auth的次数均为0。Given cancel/timeout在fence前，Then dispatch=0；fence后Abort传播，可证明known-no-effect才terminal cancel/fail。Given external dispatch后crash且无durable receipt，Then Hook=`reconciliation_required`、target pre-chain不继续、自动retry/fallback=0；terminal同 key replay不增加executor count，同 key异fingerprint冲突。

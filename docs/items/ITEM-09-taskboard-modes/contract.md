@@ -1,0 +1,199 @@
+# ITEM-09 TaskBoard Modes Contracts
+
+Contract version `1`. P0 stable surface includes Board、Plan、`plan/build` and Exit Plan. `ask/debug/todo` are `experimental/0.x` and cannot be a P0 dependency.
+
+## 1. Types
+
+```ts
+type BoardState = "created" | "running" | "waiting" | "blocked" |
+  "succeeded" | "failed" | "cancelled";
+type NodeState = "created" | "waiting-dependencies" | "ready" | "running" |
+  "waiting-children" | "waiting-user" | "blocked" |
+  "succeeded" | "failed" | "cancelled";
+type DependencyFailurePolicy = "fail-dependents" | "cancel-dependents" | "block-dependents";
+type ExecutionMode = "plan" | "build";
+type ExperimentalExecutionMode = "ask" | "debug";
+
+interface TaskBoardFacade {
+  create(input: CreateBoardCommand): Promise<BoardMutationReceipt>;
+  mutate(input: BoardCommand): Promise<BoardMutationReceipt>;
+  ingestPlan(input: IngestPlanCommand): Promise<PlanSnapshot>;
+  get(ref: ExactRef<"task-board">): Promise<TaskBoardSnapshot>;
+  listNodes(input: ListBoardNodesInput): Promise<NodePage>;
+  subscribe(input: BoardSubscriptionInput): AsyncIterable<BoardEvent>;
+  prepareExitPlan(input: PrepareExitPlanCommand): Promise<ExactRef<"pending-input">>;
+  commitExitPlan(input: CommitExitPlanCommand): Promise<ModeTransitionReceipt>;
+}
+
+interface CreateBoardCommand {
+  runRef: ExactRef<"agent-run">;
+  titleSummary?: string;
+  failurePolicy: DependencyFailurePolicy;
+  idempotencyKey: string;
+}
+interface TaskNodeDraft {
+  clientNodeKey: string;
+  kind: "agent" | "tool" | "approval" | "checkpoint" | "synthesis";
+  titleSummary: string;
+  assigneeRef?: ExactRef<"character">;
+  inputResourceRefs: readonly ExactRef<"result-resource">[];
+  optional: boolean;
+}
+interface DependencyDraft { fromClientNodeKey: string; toClientNodeKey: string }
+type BoardCommand = {
+  boardRef: ExactRef<"task-board">;
+  expectedRevision: number;
+  idempotencyKey: string;
+} & (
+  | { kind: "add-nodes"; nodes: readonly TaskNodeDraft[]; dependencies: readonly DependencyDraft[] }
+  | { kind: "replace-dependencies"; nodeRef: ExactRef<"task-node">; dependencyRefs: readonly ExactRef<"task-node">[] }
+  | { kind: "start-node"; nodeRef: ExactRef<"task-node">; expectedNodeRevision: number; attemptRef: ExactRef<"attempt"> }
+  | { kind: "complete-node"; nodeRef: ExactRef<"task-node">; expectedNodeRevision: number; resultRefs: readonly ExactRef<"result-resource">[] }
+  | { kind: "fail-node"; nodeRef: ExactRef<"task-node">; expectedNodeRevision: number; errorRef: ExactRef<"error-record"> }
+  | { kind: "cancel-node"; nodeRef: ExactRef<"task-node">; expectedNodeRevision: number; reasonCode: string }
+  | { kind: "cancel-board"; reasonCode: string }
+);
+interface IngestPlanCommand {
+  runRef: ExactRef<"agent-run">;
+  turnRef: ExactRef<"agent-turn">;
+  boardRef?: ExactRef<"task-board">;
+  expectedBoardRevision?: number;
+  nodes: readonly TaskNodeDraft[];
+  dependencies: readonly DependencyDraft[];
+  planResourceRef: ExactRef<"result-resource">;
+  planHash: string;
+  failurePolicy: DependencyFailurePolicy;
+  budget: AgentBudget;
+  idempotencyKey: string;
+}
+interface TaskNodeSnapshot {
+  ref: ExactRef<"task-node">;
+  boardRef: ExactRef<"task-board">;
+  state: NodeState;
+  kind: TaskNodeDraft["kind"];
+  dependencyRefs: readonly ExactRef<"task-node">[];
+  assigneeRef?: ExactRef<"character">;
+  attemptRef?: ExactRef<"attempt">;
+  resultRefs: readonly ExactRef<"result-resource">[];
+  safeSummary: string;
+  revision: number;
+}
+interface TaskBoardSnapshot {
+  ref: ExactRef<"task-board">;
+  runRef: ExactRef<"agent-run">;
+  state: BoardState;
+  failurePolicy: DependencyFailurePolicy;
+  nodeRefs: readonly ExactRef<"task-node">[];
+  currentPlanRef?: ExactRef<"plan-snapshot">;
+  revision: number;
+}
+interface BoardMutationReceipt {
+  ref: ExactRef<"board-mutation-receipt">;
+  boardRef: ExactRef<"task-board">;
+  boardRevision: number;
+  changedNodeRefs: readonly ExactRef<"task-node">[];
+  eventCursor: string;
+}
+interface PlanSnapshot {
+  ref: ExactRef<"plan-snapshot">;
+  boardRef: ExactRef<"task-board">;
+  runRef: ExactRef<"agent-run">;
+  sourceTurnRef: ExactRef<"agent-turn">;
+  resourceRef: ExactRef<"result-resource">;
+  planHash: string;
+  policySnapshotHash: string;
+  failurePolicy: DependencyFailurePolicy;
+  nodeRefs: readonly ExactRef<"task-node">[];
+}
+interface ListBoardNodesInput { boardRef: ExactRef<"task-board">; states?: readonly NodeState[]; afterCursor?: string; limit: number }
+interface NodePage { items: readonly TaskNodeSnapshot[]; nextCursor?: string; snapshotRevision: number }
+interface BoardSubscriptionInput { boardRef: ExactRef<"task-board">; afterCursor?: string; bufferSize: number; signal?: AbortSignal }
+type BoardEvent = EventEnvelope<{ kind: "board-state" | "node-state" | "plan-ingested" | "mode-transition"; boardRef: ExactRef<"task-board">; nodeRef?: ExactRef<"task-node">; revision: number; safeReasonCode?: string }>;
+interface PrepareExitPlanCommand { runRef: ExactRef<"agent-run">; expectedRunRevision: number; planRef: ExactRef<"plan-snapshot">; currentPolicyReceiptRef: ExactRef<"policy-receipt">; expiresAt: string; idempotencyKey: string }
+interface CommitExitPlanCommand { runRef: ExactRef<"agent-run">; expectedRunRevision: number; planRef: ExactRef<"plan-snapshot">; responseReceiptRef: ExactRef<"response-receipt">; currentPolicyReceiptRef: ExactRef<"policy-receipt">; idempotencyKey: string }
+interface ModeTransitionReceipt { ref: ExactRef<"mode-transition-receipt">; runRef: ExactRef<"agent-run">; from: "plan"; to: "build"; runRevision: number; planRef: ExactRef<"plan-snapshot">; planHash: string; policySnapshotHash: string; consumedResponseReceiptRef: ExactRef<"response-receipt"> }
+```
+
+Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency key，mutate/commit 有 expected revision。Board/Node正文只保存有界摘要与 resource ref。
+
+## 2. Contract table
+
+| Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
+|---|---|---|---|---|---|
+| CTR-ITEM-09-001 | Board commands | exact Run/Board refs、typed create/add/update/dependency/start/complete/fail/cancel command、expectedRevision/key | immutable Board/Node snapshot + mutation receipt | `BOARD_NOT_FOUND`、`BOARD_REVISION_CONFLICT`、`BOARD_CYCLE`、`NODE_TRANSITION_INVALID`、`DEPENDENCY_INVALID`、`FAILURE_POLICY_INVALID` | in-memory repository + graph builder；planner/App/ITEM-17；schema `1` |
+| CTR-ITEM-09-002 | Board query/subscription | exact refs、filters、cursor、limit `1..500` | stable page/snapshot + ITEM-04 ordered events | `BOARD_NOT_FOUND`、`CURSOR_INVALID`、`BOARD_SNAPSHOT_CORRUPT`、`LIMIT_INVALID` | snapshot fixture；App/recovery；schema `1` |
+| CTR-ITEM-09-003 | Plan ingestion | exact Run/Turn、typed nodes/deps、plan resource ref/hash、failure policy、budget/key | one atomic Board mutation + immutable Plan snapshot | `PLAN_INVALID`、`PLAN_TOO_LARGE`、`BOARD_CYCLE`、`PLAN_POLICY_DENIED` | scripted planner；loop/App；schema `1` |
+| CTR-ITEM-09-004 | P0 ModeProfile resolver | requested `plan | build`、Host/Policy ceiling、Run baseline | immutable profile + `ModeDispatchCounters` categories | `MODE_UNAVAILABLE`、`MODE_POLICY_CONFLICT`、`MODE_TRANSITION_REQUIRED` | exact P0 mode matrix；ITEM-07/08/14；plan/build schema `1` only |
+| CTR-ITEM-09-005 | Exit Plan | prepare: Run/Plan/hash/policy/key；commit: pending response receipt、expected Run revision/key | pending ref 或 atomically consumed `mode-transition-receipt` | `EXIT_PLAN_APPROVAL_REQUIRED`、`APPROVAL_EXPIRED`、`PLAN_HASH_MISMATCH`、`POLICY_CHANGED`、`TRANSITION_CONFLICT` | ITEM-10 one-shot fixture；App/agent control；receipt `1` |
+| CTR-ITEM-09-006 | Todo Admin P1 | exact Run、typed CRUD/list/CAS | immutable Todo snapshots/page/receipts | `TODO_INVALID`、`TODO_NOT_FOUND`、`TODO_REVISION_CONFLICT`、`CAPABILITY_UNAVAILABLE` | in-memory Todo；Agent/App；experimental `0.x` |
+| CTR-ITEM-09-007 | Ask/Debug ModeProfile extension（P1） | requested `ask | debug` + exact diagnostic/safe-read allowlist + Host/Policy/parent ceiling | immutable experimental profile + same dispatch-counter categories；P0 resolver remains unchanged | `MODE_UNAVAILABLE`、`MODE_POLICY_CONFLICT`、`MODE_CAPABILITY_NOT_ALLOWED` | isolated mode matrix；Agent/App；experimental `0.x`；A-09b/A-09c owner |
+
+## 3. DAG and failure algorithm
+
+- Node 只有所有 dependency=`succeeded` 且 parent允许时为 `ready`。Cycle、自依赖、悬空 ref、重复 node identity使整个 mutation失败。
+- 每个 Plan snapshot 必填一个 `DependencyFailurePolicy`；缺失不是默认猜测，返回 `FAILURE_POLICY_INVALID`。
+- `fail-dependents`：尚未 terminal 的传递 dependent 原子标 `failed(upstream-failed)`；Board=`failed`。
+- `cancel-dependents`：尚未开始的传递 dependent 原子标 `cancelled(upstream-cancelled)`；正在执行的节点发 cancel request，由 ITEM-08 terminal fact决定；Board最终 failed/cancelled按 root outcome。
+- `block-dependents`：未满足依赖的节点标 `blocked`、不调度；Board=`blocked`，只能显式 plan mutation替换依赖或取消，不能自动跳过。
+- Board=`succeeded` 仅当全部非可选 nodes succeeded；任一 failed→failed，全部可取消路径取消且无failed→cancelled。
+
+## 4. Mode and transport contract
+
+```ts
+interface ModeDispatchCounters {
+  modelTransportDispatches: number;
+  fileMutationDispatches: number;
+  commandDispatches: number;
+  toolNetworkEffectDispatches: number;
+  otherExternalEffectDispatches: number;
+}
+
+interface ModeProfile<M extends ExecutionMode | ExperimentalExecutionMode> {
+  readonly schemaVersion: M extends ExecutionMode ? 1 : 0;
+  readonly mode: M;
+  readonly allowedCapabilities: readonly ExactRef<"capability">[];
+  readonly deniedEffectClasses: readonly ("mutating_local" | "mutating_external" | "user_visible_effect" | "unknown")[];
+  readonly hostCeilingFingerprint: string;
+  readonly policyFingerprint: string;
+  readonly parentCeilingFingerprint?: string;
+  readonly profileDigest: string;
+}
+
+interface P0ModeProfileResolver {
+  resolve(input: Readonly<{
+    mode: ExecutionMode;
+    runRef: ExactRef<"agent-run">;
+    hostCeilingRef: ExactRef<"capability-receipt">;
+    policyReceiptRef: ExactRef<"policy-receipt">;
+  }>): Promise<ModeProfile<ExecutionMode>>;
+}
+
+/** P1 independent export；不扩展 P0 resolver input union。 */
+interface ExperimentalModeProfileResolver {
+  resolve(input: Readonly<{
+    mode: ExperimentalExecutionMode;
+    runRef: ExactRef<"agent-run">;
+    safeReadAllowlist?: readonly ExactRef<"capability">[];
+    diagnosticAllowlist?: readonly ExactRef<"capability">[];
+    hostCeilingRef: ExactRef<"capability-receipt">;
+    policyReceiptRef: ExactRef<"policy-receipt">;
+    parentCeilingRef?: ExactRef<"capability-receipt">;
+  }>): Promise<ModeProfile<ExperimentalExecutionMode>>;
+}
+```
+
+- `plan` 允许 read/search/ask capability与 ITEM-03 Provider model transport。后者仍受 model network policy，但不授予 Agent network Tool。
+- `plan` 下 canonical Effect class `mutating_local | mutating_external | user_visible_effect | unknown` 全部 deny；`safe_read` 也须通过 Policy。File mutation、command、Tool/Host network、other external counters在 Exit Plan前必须为0。
+- `build` 只允许“请求”能力，仍与 ITEM-12 sandbox/approval/hard deny 求交。
+- P0 resolver 对 `ask/debug` 输入按 unknown discriminant 在 durable write/dispatch 前拒绝；它既不解析也不 fallback。
+- P1 CTR-ITEM-09-007：`ask` 仅允许 policy-approved `safe_read`；`debug` 仅允许 exact diagnostic allowlist。两者都不能授予 mutation/network/root；effective profile仍与 Host/Policy/parent ceiling取交集。
+
+## 5. Exit Plan atomicity
+
+`prepareExitPlan` 创建 confirmation PendingInput，fingerprint绑定 Runtime-derived owner、session、Run、Plan exact ref/hash、current PolicyReceipt hash、target build、expiry。Expiry固定使 request=`expired`，Run保持 plan，不自动 reprepare。
+
+`commitExitPlan` 仅接受 matching resolved confirmation receipt。消费 response、CAS Run mode、写 transition receipt/outbox是一个 transaction；任一 mismatch/已消费/过期时全部不变。ModeTransitionReceipt 单次可被 ITEM-07 continue consume，重启不复活 grant。
+
+## 6. Versioning
+
+Node/Board state、failure policy、readiness、Plan transport分类、Exit Plan fingerprint/atomicity变化是 breaking。新增可选 Board summary字段可兼容。P1 Ask/Debug 与 Todo surface必须在明确稳定升级前保持独立 export/version；不得把 experimental discriminant 加回 P0 `ExecutionMode` union。

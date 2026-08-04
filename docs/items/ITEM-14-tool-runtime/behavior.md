@@ -1,0 +1,29 @@
+# ITEM-14 Tool Runtime Behavior
+
+| Behavior ID | 场景 | Oracle |
+|---|---|---|
+| BEH-ITEM-14-001 | exact manifest+attachment、valid input、allow policy | single `prepare Effect→Policy/approval→fence→execute→receipt` broker path；schema-valid observation/receipt；large output resource；source不改变security chain |
+| BEH-ITEM-14-002 | unknown/stale/schema invalid/missing-mismatch attachment/Policy deny | implementation/Host executor=0；stable error；no grant/fence；Run snapshot unchanged |
+| BEH-ITEM-14-003 | queued cancel、running timeout/cancel | queued不dispatch；running propagatesAbort；known-no-effect→failed/cancelled，unknown→reconcile；auto retry=0 |
+| BEH-ITEM-14-004 | same key/tool/input terminal replay；same key changed call | former original receipt/executor count unchanged；latter`IDEMPOTENCY_CONFLICT`；Tool own idempotency不替代Effect |
+| BEH-ITEM-14-005 | crash before fence/after dispatch/before event | before fence re-evaluate/reapprove；after dispatch no receipt→reconcile；terminal只补ITEM-04 event，executor=0 |
+| BEH-ITEM-14-006 | two reads、same resource mutation、sibling failure | reads may parallel；same lock FIFO+fingerprint recheck；observations logical order；sibling按frozen policy不隐式cancel |
+| BEH-ITEM-14-007 | input/output/catalog/error含secret/path/large body | only schema-safe summary/hash/size/refs；catalog无attachment/callback；raw正文泄漏0 |
+| BEH-ITEM-14-008 | proposal后target/tool/attachment/Hook input/policy变化 | old confirm rejected；new prepare required；executor/write count=0；oldgrant失效 |
+| BEH-ITEM-14-009 | web redirect private/DNS rebind/credential/non-HTTPS/MIME/bomb | Host每hop abort；no successful content resource；valid page inert/untrusted且active content执行=0 |
+| BEH-ITEM-14-010 | AskUser builtin valid/respond/cancel | exactly one ITEM-10 PendingInput；broker不建waiting state；response成为structured observation；Session cancel使request不可响应 |
+| BEH-ITEM-14-011 | P1 web-search exact Provider/config、network deny/unavailable、bounded result、credential/cookie canary、oversize body、cancel/crash | enabled exact match 时只调用 requested Provider 一次，返回≤20个稳定排序且逐项带 provenance 的 inert result；正文/raw response只进 untrusted ResultResource。missing/disabled/stale/mismatch/Host network unavailable 或任一 DNS/redirect/policy deny 时 dispatch=0，且改用其他 Provider、web-fetch、browser、cookie/no-auth 的次数均为0。credential/cookie/Authorization canary 在 event/error/receipt/resource metadata 中为0；fence前cancel dispatch=0，dispatch后unknown进入reconciliation-required，自动retry/fallback=0；terminal replay executor count不增加 |
+
+## Builtin-specific safety
+
+- Read/search仍走Policy/root/ignore/limits；`safe_read`不是unrestricted。
+- Write/edit必须proposal + current target fingerprint + one-shot grant + Policy/lease/fence + ready matching checkpoint；任一缺失Host write=0。
+- Command只传 exact `CommandIntent { kind: "execute-program", spec: CommandSpec }`；Script只传ITEM-13 `ScriptExecutionSpec`，不得用Tool adapter拼shell、`-e/-c`、stdin code或dynamic interpreter。
+- Web fetch在Plan mode即使Effect class=`safe_read`也被ModeProfile的Tool-network gate拒绝；ITEM-03 Provider model transport不走本adapter。Web search同样必须经过Tool-network gate，但使用独立 exact Provider/config 和 `CTR-ITEM-14-013`，不能拿web-fetch URL合同或Provider model transport代替。
+- ToolSearch P1只返回catalog metadata；调用search本身不执行returned Tool。
+
+## Partial and non-rollbackable effects
+
+Output validation失败时，如果Effect已known succeeded，EffectReceipt必须如实保留，ToolReceipt为failed并引用Effect，不得回滚/改写事实。External network/process/file Effect由ITEM-10/13 truth决定；unknown不自动retry。Attachment是ephemeral，restart缺失explicit unavailable，不回退到latest或另一implementation。
+
+任何实现持久化callback、建立source-specificbroker/approval、让catalog可execute、绕过checkpoint、在ITEM-13创建builtin、把web raw active content交App、让web-search读取cookie/credential或静默fallback、或把P1 feature设为P0 prerequisite，必须停止`contract_review`。

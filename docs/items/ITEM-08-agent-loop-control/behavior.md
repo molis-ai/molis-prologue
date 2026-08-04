@@ -1,0 +1,45 @@
+# ITEM-08 Agent Loop Control Behavior
+
+## 1. State invariants
+
+```text
+Run: prepared → running → completed | failed | cancelled
+                    ├→ waiting-input → running
+                    ├→ paused → running
+                    └→ reconciliation-required
+
+Turn: prepared → model-dispatched → receiving
+          → awaiting-tools → committing → completed
+          └──────────────────────────→ failed | cancelled | reconciliation-required
+```
+
+Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新的 Turn。`waiting-input` 只能由 ITEM-10 open request/gate fact产生；其 resolved fact 经 `continue` 后回 running。
+
+## 2. Behavior matrix
+
+| Behavior ID | 场景 | Oracle |
+|---|---|---|
+| BEH-ITEM-08-001 | 单轮模型返回 final text | Run/Turn/Operation completed；正文按阈值 inline/resource；Provider dispatch=1 |
+| BEH-ITEM-08-002 | 一轮多个 Tool 后继续 | broker calls 有 logical index；observations 按 call index commit；下一 Turn只读 refs |
+| BEH-ITEM-08-003 | 未 committed resolution、active Turn 重入、observation/call mismatch、未知 legacy TaskCommand kind | 外部 dispatch=0；`RUN_NOT_CONTINUABLE/TURN_ALREADY_ACTIVE/CONTINUE_INPUT_INVALID`；Run revision 不变；产品 DTO 不进入 reducer |
+| BEH-ITEM-08-004 | stop/pause 与 model terminal、Tool dispatch、late event 竞态 | CAS 唯一结果；已知无 effect 可 cancel/pause，未知只 reconcile；late terminal 不二次提交 |
+| BEH-ITEM-08-005 | 下一 reservation 超 budget | Provider/Tool dispatch=0；Run failed with budget-exhausted receipt；已提交 local result 可 terminalize |
+| BEH-ITEM-08-006 | 重复 start/continue/control；同 key 异输入 | 同输入原 receipt；异输入 `IDEMPOTENCY_CONFLICT`；Turn/Attempt/create count不增加 |
+| BEH-ITEM-08-007 | model dispatch、Tool dispatch、observation commit、terminal commit 任一 fence crash | 根据 durable fence 恢复；unknown effect dispatch replay=0；terminal event 可补发但 executor=0 |
+| BEH-ITEM-08-008 | 两 worker claim 或两个 continue | 仅一个 active lease/Turn；失败者 revision conflict/lost lease；无 last-write-wins |
+| BEH-ITEM-08-009 | 已有 committed Tool result/retry observation 后 `continuePending` | 不新增 user message；canonical transcript 只加入原 observation ref；创建一个新 Turn |
+| BEH-ITEM-08-010 | safe boundary pause→restart→resume | paused snapshot 可恢复；resume 重新验证 attachment/policy/Host；one-shot grant recovery count=0 |
+| BEH-ITEM-08-011 | reasoning/Tool output/error/prompt 敏感或超大 | public event/Board/log 不含 raw；只含 safe metadata/ref/size/causeRef |
+| BEH-ITEM-08-012 | production reducers 与 Mock 运行同 scripted trace | states/events/budget/errors/dispatch counters 一致；Host/Provider truth 由注入 capability 明示 |
+
+## 3. Control semantics
+
+- `stop(prepared|waiting-input|paused)` 直接 CAS 到 cancelled，并取消未消费 ITEM-10 request；`stop(running)` 发 control signal，到下一 safe boundary提交。无法证明外部结果则 reconcile。
+- `pause(running)` 不打断已 dispatch effect；在模型/Tool/commit 边界暂停。`pause(waiting-input)` 记录 paused，但 request 保持未消费；resume 后仍需该 response。
+- `resume(paused)` 必须重新验证 ITEM-07 frozen ceiling、当前 attachment 与 ITEM-12 Host facts；更窄则应用，更宽绝不自动获得。
+- `retry(failed)` 只在 error `retryable=true`、所有 Effect known-terminal、预算可 reserve 时创建新 Attempt/Turn；保留原失败 facts/resolution。
+- `reconciliation-required` 只能由 ITEM-10 reconcile 事实解除，普通 retry/resume/continue 全拒绝。
+
+## 4. Failure and recovery
+
+Provider/Tool cancel 若 executor 明确返回 `not-dispatched` 可 failed/cancelled；`dispatched` 后无 receipt 一律 reconcile。Budget unknown 消耗 full reservation，属于不可回滚 accounting fact。Event projection失败不回滚已提交业务 state；依据 ITEM-04 outbox/cursor补发。任何实现需要伪造 user message、独立 event sequence、自动 replay unknown、退款 unknown usage 或在 terminal Run 创建 Turn 时必须 `contract_review`。

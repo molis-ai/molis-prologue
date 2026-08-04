@@ -1,0 +1,290 @@
+# ITEM-18 Character Contract
+
+Contract version：1。公开入口为 runtime.characters 与 @prologue/sdk/character。
+
+## CTR-ITEM-18-001 Character 创建/更新输入
+
+    interface CharacterDraft {
+      name: string;
+      role?: string;
+      description?: string;
+      promptRef?: ExactRef<"prompt-template">;
+      modelBinding?: ExactModelSelection;
+      skillRefs: readonly ExactRef<"skill">[];
+      toolRefs: readonly ExactRef<"tool">[];
+      mcpServerRefs: readonly ExactRef<"mcp-server">[];
+      memoryPolicyRef?: ExactRef<"memory-policy">;
+    }
+
+create 需要 idempotencyKey；update/delete 需要 expectedRevision。所有绑定必须是同 owner 可见的 exact ref，不接受名称/latest。
+
+## CTR-ITEM-18-002 CRUD 输出
+
+create/update/get 返回 immutable CharacterSnapshot，包含 exact ref、safe metadata、binding refs、created/updated timestamps 和 integrity fingerprint。list 返回稳定排序、有界 cursor 和 safe summary；默认不返回 prompt 正文。
+
+## CTR-ITEM-18-003 绑定
+
+绑定 add/remove/replace 通过 Character application service 原子更新一个 revision。Character 不持有目标 implementation；执行前验证目标存在、owner/capability 合法，并冻结 target snapshot fingerprints。
+
+## CTR-ITEM-18-004 Executor resolution
+
+    interface ResolveExecutorInput {
+      sessionRef: ExactRef<"session">;
+      characterRef?: ExactRef<"character">;
+      startOverrides?: ExecutorOverrides;
+      permissionSnapshotRef: ExactRef<"permission-snapshot">;
+    }
+
+输出 FrozenExecutorSnapshot，包含可选 characterRef、model/Skill/Tool/MCP/Memory exact refs、prompt fingerprint、effective capability set 和 resolution receipt。Start override 按 ITEM-07/12 只能在授权集合内替换或收紧。
+
+## CTR-ITEM-18-005 Default executor
+
+省略 characterRef 且模块允许时，resolver 返回 kind=default 的 FrozenExecutorSnapshot。它不是持久 Character、没有虚构 ID，也不出现在 Character list；能力来自 Runtime default 与 StartInput 的安全交集。
+
+## CTR-ITEM-18-006 删除与运行中 snapshot
+
+delete 使该 Character 对新 resolution 不可用，但不改写已冻结 Run snapshot。若运行依赖未被 snapshot 完整保存，则 Run 明确失败 CHARACTER_SNAPSHOT_UNAVAILABLE，禁止解析其他 revision/latest。
+
+## CTR-ITEM-18-007 错误
+
+| code | category | retryable | recovery |
+|---|---|---|---|
+| CHARACTER_NOT_FOUND | validation | false | none |
+| CHARACTER_STALE_REVISION | conflict | true | resume |
+| CHARACTER_INPUT_INVALID | validation | false | none |
+| CHARACTER_BINDING_NOT_FOUND | validation | false | none |
+| CHARACTER_BINDING_DENIED | policy | false | none |
+| CHARACTER_BINDING_STALE | conflict | true | resume |
+| CHARACTER_SNAPSHOT_UNAVAILABLE | unavailable | false | none |
+| DEFAULT_EXECUTOR_DISABLED | policy | false | none |
+| IDEMPOTENCY_CONFLICT | conflict | false | none |
+
+## CTR-ITEM-18-008 Mock
+
+MockCharacterRegistry 使用生产 entity、CAS、binding validation 与 resolver；目标域通过 exact-ref fixture 注入。Mock 不自动创建缺失绑定，也不将名称解析为 latest。
+
+## CTR-ITEM-18-009 Consumer
+
+App 管理 Character metadata/绑定，并在 Agent StartInput/TaskBoard assignment 中传 exact characterRef。App 自行渲染角色 UI/文案。无 Character 的消费者使用 default executor，不需要创建占位对象。
+
+## CTR-ITEM-18-010 Versioning
+
+Character snapshot schema 与 executor resolution receipt 版本化。任何影响 prompt、model、capability 或 Memory policy 的变更都创建新 revision；改变绑定求交/default executor 语义属于 breaking/security review。
+
+## CTR-ITEM-18-011 Optional built-in catalog
+
+`CharacterCatalogSourcePort.list/resolve` 只返回 immutable catalog descriptor、provenance/license/content digest 与可选 CharacterDraft；catalog 默认未装配且不自动 install/create。App 必须显式选择 exact catalog entry version，并通过普通 create/validate/policy 产生 owner-scoped Character。catalog 不能携带 executable callback、credential/root grant、自动启用 Tool/Skill/MCP 或产品专属 UI copy；缺失/离线/签名或 license 不合格返回 `CHARACTER_CATALOG_UNAVAILABLE | CHARACTER_CATALOG_ENTRY_INVALID`，不回退到同名 latest。
+
+## 完整 public / port signatures
+
+```ts
+type CharacterState = "active" | "disabled" | "tombstoned";
+
+interface CharacterSnapshot {
+  schemaVersion: 1;
+  ref: ExactRef<"character">;
+  state: CharacterState;
+  revision: number;
+  metadata: CharacterSafeMetadata;
+  promptRef?: ExactRef<"prompt-template">;
+  modelBinding?: ExactModelSelection;
+  skillRefs: readonly ExactRef<"skill">[];
+  toolRefs: readonly ExactRef<"tool">[];
+  mcpServerRefs: readonly ExactRef<"mcp-server">[];
+  memoryPolicyRef?: ExactRef<"memory-policy">;
+  integrityFingerprint: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface CharacterFacade {
+  create(input: { draft: CharacterDraft; idempotencyKey: string }):
+    Promise<CharacterSnapshot>;
+  update(input: {
+    characterRef: ExactRef<"character">;
+    draft: CharacterDraft;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }): Promise<CharacterSnapshot>;
+  delete(input: {
+    characterRef: ExactRef<"character">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }): Promise<CharacterDeleteReceipt>;
+  get(ref: ExactRef<"character">): Promise<CharacterSnapshot>;
+  list(input: {
+    states?: readonly CharacterState[];
+    cursor?: string;
+    limit: number;
+  }): Promise<{ items: readonly CharacterSnapshot[]; nextCursor?: string }>;
+  replaceBindings(input: {
+    characterRef: ExactRef<"character">;
+    bindings: CharacterBindings;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }): Promise<CharacterSnapshot>;
+  resolveExecutor(input: ResolveExecutorInput & { abortSignal?: AbortSignal }):
+    Promise<FrozenExecutorSnapshot>;
+}
+
+interface CharacterCatalogFacade {
+  list(input: { cursor?: string; limit: number }): Promise<CharacterCatalogPage>;
+  resolve(ref: ExactRef<"character-catalog-entry">): Promise<CharacterCatalogEntry>;
+  install(input: {
+    catalogEntryRef: ExactRef<"character-catalog-entry">;
+    expectedDigest: string;
+    idempotencyKey: string;
+  }): Promise<CharacterSnapshot>;
+}
+
+interface CharacterRepositoryPort {
+  create(input: CharacterCreateRecord): Promise<CharacterSnapshot>;
+  compareAndSet(input: CharacterMutationRecord): Promise<CharacterSnapshot>;
+  tombstone(input: CharacterDeleteRecord): Promise<CharacterDeleteReceipt>;
+  get(ref: ExactRef<"character">): Promise<CharacterSnapshot | undefined>;
+  list(input: CharacterRepositoryQuery): Promise<CharacterRepositoryPage>;
+}
+
+interface CharacterBindingResolverPort {
+  resolve(input: CharacterBindings): Promise<ResolvedCharacterBindings>;
+}
+
+interface CharacterPromptSourcePort {
+  resolve(ref: ExactRef<"prompt-template">): Promise<{
+    contentRef: ExactRef<"result-resource">;
+    contentFingerprint: string;
+    sourceVersion: string;
+  }>;
+}
+
+interface CharacterCatalogSourcePort {
+  list(input: CharacterCatalogQuery): Promise<CharacterCatalogPage>;
+  resolve(ref: ExactRef<"character-catalog-entry">): Promise<CharacterCatalogEntry | undefined>;
+}
+```
+
+### Item-owned DTO 闭包
+
+```ts
+interface CharacterSafeMetadata {
+  name: string;
+  role?: string;
+  description?: string;
+}
+interface CharacterBindings {
+  promptRef?: ExactRef<"prompt-template">;
+  modelBinding?: ExactModelSelection;
+  skillRefs: readonly ExactRef<"skill">[];
+  toolRefs: readonly ExactRef<"tool">[];
+  mcpServerRefs: readonly ExactRef<"mcp-server">[];
+  memoryPolicyRef?: ExactRef<"memory-policy">;
+}
+interface ExecutorOverrides {
+  modelBinding?: ExactModelSelection;
+  skillRefs?: readonly ExactRef<"skill">[];
+  toolRefs?: readonly ExactRef<"tool">[];
+  mcpServerRefs?: readonly ExactRef<"mcp-server">[];
+  memoryPolicyRef?: ExactRef<"memory-policy">;
+}
+type CharacterBindingRef =
+  | ExactRef<"prompt-template"> | ExactRef<"model"> | ExactRef<"skill">
+  | ExactRef<"tool"> | ExactRef<"mcp-server"> | ExactRef<"memory-policy">;
+interface ResolvedBinding {
+  ref: CharacterBindingRef;
+  revision: number;
+  fingerprint: string;
+  availability: "available" | "missing" | "disabled" | "stale" | "denied";
+}
+interface ResolvedCharacterBindings {
+  prompt?: ResolvedBinding;
+  model?: ResolvedBinding;
+  skills: readonly ResolvedBinding[];
+  tools: readonly ResolvedBinding[];
+  mcpServers: readonly ResolvedBinding[];
+  memoryPolicy?: ResolvedBinding;
+  bindingsFingerprint: string;
+}
+interface FrozenExecutorSnapshot {
+  ref: ExactRef<"executor-snapshot">;
+  kind: "character" | "default";
+  characterRef?: ExactRef<"character">;
+  characterRevision?: number;
+  promptContentRef?: ExactRef<"result-resource">;
+  bindings: ResolvedCharacterBindings;
+  effectiveCapabilityFingerprint: string;
+  resolutionReceiptRef: ExactRef<"resolution-receipt">;
+  snapshotFingerprint: string;
+}
+interface CharacterDeleteReceipt {
+  characterRef: ExactRef<"character">;
+  revision: number;
+  state: "tombstoned";
+  replayed: boolean;
+}
+
+interface CharacterCatalogEntry {
+  ref: ExactRef<"character-catalog-entry">;
+  semanticVersion: string;
+  safeMetadata: CharacterSafeMetadata;
+  draft?: CharacterDraft;
+  contentDigest: string;
+  provenance: string;
+  licenseId: string;
+}
+interface CharacterCatalogPage { items: readonly CharacterCatalogEntry[]; nextCursor?: string; }
+interface CharacterCatalogQuery { cursor?: string; limit: number; }
+
+interface CharacterCreateRecord {
+  ownerFingerprint: string;
+  draft: CharacterDraft;
+  resolvedBindings: ResolvedCharacterBindings;
+  draftFingerprint: string;
+  idempotencyKey: string;
+}
+interface CharacterMutationRecord {
+  characterRef: ExactRef<"character">;
+  expectedRevision: number;
+  draft?: CharacterDraft;
+  bindings?: ResolvedCharacterBindings;
+  idempotencyKey: string;
+}
+interface CharacterDeleteRecord {
+  characterRef: ExactRef<"character">;
+  expectedRevision: number;
+  idempotencyKey: string;
+}
+interface CharacterRepositoryQuery {
+  ownerFingerprint: string;
+  states?: readonly CharacterState[];
+  cursor?: string;
+  limit: number;
+}
+interface CharacterRepositoryPage { items: readonly CharacterSnapshot[]; nextCursor?: string; }
+```
+
+`ExactRef`、`ExactModelSelection`、`AbortSignal` 属前置 Contract。safe metadata 各字符串 UTF-8 ≤1024 bytes、每类 binding ≤128、list/catalog limit `1..200`；unknown catalog/DTO field fail closed。
+
+Public facade 无 owner/app/principal override；所有 ref kind lower-kebab。Character owns only Character snapshot/bindings；Prompt/App content、Model、Skill、Tool、MCP、Memory 的写 owner 不变。
+
+## availability、binding 与版本不变量
+
+- create/replaceBindings 在单一 revision commit 前解析全部 bindings；任一 missing/stale/cross-owner/disabled/denied 时零 Character mutation。resolution receipt 固定每个 target exact ref/revision/fingerprint 与 availability reason。
+- `active→disabled→tombstoned`；tombstoned 不恢复。disabled/tombstoned 对新 Run unavailable；既有 Run 只使用已 durable `FrozenExecutorSnapshot`，不查询 registry latest。
+- Prompt source callback 是 process attachment；缺失/指纹不匹配返回 `CHARACTER_PROMPT_UNAVAILABLE | CHARACTER_PROMPT_FINGERPRINT_MISMATCH`，不能以内联 prompt 或同名 latest 兜底。
+- catalog list/resolve 只读；install 复验 exact entry/digest/provenance/license/policy 后委托普通 `create`。catalog 更新不改写已创建 Character。
+- catalog/output metadata、prompt/body、binding descriptions 走 bounded safe projection；正文只用 ResultResourceRef。
+
+扩展错误：
+
+| code | category | retryable | recovery |
+|---|---|---:|---|
+| `CHARACTER_DISABLED` | policy | false | none |
+| `CHARACTER_BINDING_VERSION_MISMATCH` | conflict | true | resume |
+| `CHARACTER_PROMPT_UNAVAILABLE` | unavailable | true | retry |
+| `CHARACTER_PROMPT_FINGERPRINT_MISMATCH` | conflict | true | resume |
+| `CHARACTER_CATALOG_UNAVAILABLE` | unavailable | true | retry |
+| `CHARACTER_CATALOG_ENTRY_INVALID` | validation | false | none |
+| `CHARACTER_CATALOG_ENTRY_STALE` | conflict | true | resume |
+| `CHARACTER_RESOLUTION_TIMEOUT` | unavailable | true | retry |
+
+Character snapshot、bindings、FrozenExecutorSnapshot、prompt attachment、catalog descriptor 分别版本化。改变 availability、delete/frozen-run、binding intersection、default executor、catalog install 或 prompt ownership 属 breaking/security review。

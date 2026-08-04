@@ -1,0 +1,61 @@
+# ITEM-18 Character 行为
+
+## BEH-ITEM-18-001 Happy path：绑定后执行
+
+Given 有效 Character 与 model/Skill/Tool/MCP/Memory exact bindings，When Agent start 指定 characterRef，Then resolver 冻结完整 ExecutorSnapshot，TaskBoard assignment 和 Run receipt 引用同一 fingerprint。
+
+## BEH-ITEM-18-002 Validation 与 deny
+
+Given绑定不存在、stale、跨 owner 或要求未授权 capability，When create/update/resolve，Then原子拒绝且不产生部分 binding。Start override 试图扩权时返回 policy deny。
+
+## BEH-ITEM-18-003 Cancel 与 timeout
+
+Given executor resolution 期间依赖查询 timeout/cancel，Then不创建 Run 或半冻结 snapshot。Character CRUD 本身是短事务；cancel 后无后台补写。
+
+## BEH-ITEM-18-004 Idempotency
+
+Given同一 create/update idempotencyKey 和 canonical draft 已提交，When重复调用，Then返回原 snapshot；同 key 不同 draft 返回冲突。相同 Session/start receipt replay 不重新解析 latest。
+
+## BEH-ITEM-18-005 Crash 与 recovery
+
+Given Character update 在 CAS commit 前崩溃，Then旧 revision 保持；commit 后事件未发则恢复补发。Given Run 已冻结后进程崩溃，Then使用持久 resolution receipt恢复，不重新读取当前 Character。
+
+## BEH-ITEM-18-006 Concurrency
+
+Given两个 updater 使用同一 expectedRevision，Then只有一个成功，另一方得到 stale conflict。Given Character 删除与 Agent start 竞态，Then要么 start 完整冻结旧 snapshot，要么明确 not found；不存在半绑定。
+
+## BEH-ITEM-18-007 Redaction
+
+Given prompt/description 或绑定 metadata 含敏感内容，When list/event/error/audit，Then仅返回 safe metadata、exact refs 和 fingerprint；prompt 正文不进入列表、事件或日志。
+
+## BEH-ITEM-18-008 删除后运行不漂移
+
+Given Run 已冻结 Character revision，When管理员更新或删除该 Character，Then现有 Run 保持原 snapshot；新 Run 必须显式使用仍存在的 exact revision，绝不切换到同名最新。
+
+## BEH-ITEM-18-009 Default executor
+
+Given characterRef 省略且 default executor 启用，When Agent start，Then使用 Runtime default 与 StartInput/Policy 求交后的匿名 snapshot执行；Character list 不新增记录。
+
+## BEH-ITEM-18-010 多 Character assignment
+
+Given TaskBoard 将不同任务分配给两个 Character，When按 P0 串行调度，Then每个任务使用自己的 frozen snapshot并独立计费/审计。是否并行由 ITEM-17 capability决定，Character 本身不暗示并发。
+
+## BEH-ITEM-18-011 Catalog opt-in
+
+Given built-in catalog 未装配、entry 已漂移或含越权 bindings，When list/resolve/install，Then分别 unavailable/stale/deny 且 Character registry 写入为零。Given用户显式选择合法 exact entry，Then仍经普通 create 产生新 owner-scoped revision；后续 catalog 更新不改写已创建 Character。
+
+## BEH-ITEM-18-012 Availability / version binding
+
+Given Character active 但任一 prompt/model/Skill/Tool/MCP/Memory binding missing、disabled、revision/hash mismatch 或跨 owner，When create/replaceBindings/resolve，Then全量 preflight 后零 partial mutation/Run，并返回稳定 binding error。Given所有 target available，Then FrozenExecutorSnapshot 固定每个 exact ref/revision/fingerprint；target 后续更新/删除不触发 latest 解析。
+
+## BEH-ITEM-18-013 Prompt source ownership
+
+Given App-owned prompt-template attachment 缺失、fingerprint 漂移、返回超界正文或未授权 resource，When resolver 解析，Then CHARACTER_PROMPT_UNAVAILABLE/FINGERPRINT_MISMATCH 且不创建 Run。Character registry 只保存 exact ref/fingerprint，不复制 prompt repository、产品人格文案或 UI DTO。
+
+## BEH-ITEM-18-014 Runtime/Mock/consumer parity
+
+Given 同一 Character draft、binding availability、catalog entry 与 resolution fixture 进入 Runtime 与 Mock，When create/update/resolve/install、stale 与 dependency missing 路径执行，Then CAS、状态、稳定错误、availability matrix、frozen fingerprint 与 public projection 相同；Mock 不自动创建 binding、prompt 或 catalog。Given Agent/Admin consumer 仅经 public facade，Then不得取得 repository handle、prompt正文、产品 Character DTO 或名称解析 latest。
+
+## BEH-ITEM-18-015 Replacement、协作分配与 Synthesis
+
+Given Character revision/binding replacement 在 Run/child 已冻结后提交，When TaskBoard 后续 assignment 或 Synthesis 执行，Then既有 Run/child/result envelope 继续引用原 Character/executor fingerprint；replacement 只影响明确请求新 exact revision 的新 resolution。Character 仅向 ITEM-09/17 提供 frozen executor ref，不写 Board/child/Synthesis state；缺失/partial child 由冻结 Synthesis policy处理，不能用新 Character revision 重算旧结果。

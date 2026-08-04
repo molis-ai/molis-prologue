@@ -1,0 +1,659 @@
+{
+  "schemaVersion": "1.0.0",
+  "workOrderId": "WO-ITEM-27-011",
+  "revision": 2,
+  "issuedAt": "2026-08-05T00:03:00+08:00",
+  "issuedBy": "gpt-5.6-sol/xhigh",
+  "itemId": "ITEM-27",
+  "actionId": "ACT-ITEM-27-011",
+  "deliveryPriority": "governance",
+  "releaseTarget": "M8",
+  "artifactState": "draft",
+  "blockers": [
+    {
+      "id": "B-SSOT-ITEM-27",
+      "kind": "dependency",
+      "summary": "ITEM-27 remains in SSOT design state and is not ready for execution",
+      "source": "docs/development/ssot.md#ITEM-27"
+    },
+    {
+      "id": "B-LUNA-MAX-UNAVAILABLE",
+      "kind": "capability",
+      "summary": "gpt-5.6-luna with max reasoning is unavailable in the current execution environment",
+      "source": "AGENTS.md#模型与-Agent-分工"
+    },
+    {
+      "id": "B-DISPATCH-DECISION",
+      "kind": "capability",
+      "summary": "dispatchDecision=blocked until a new preflight revision proves Luna Max availability and all gates",
+      "source": "docs/development/work-order-schema.md#状态规则"
+    },
+    {
+      "id": "B-PREDECESSOR-EVIDENCE",
+      "kind": "dependency",
+      "summary": "The ITEM-01 starter evidence and ITEM-27 base conformance evidence are pending acceptance",
+      "source": "docs/development/work-order-schema.md#Execution-evidence"
+    },
+    {
+      "id": "B-D-11",
+      "kind": "decision",
+      "summary": "D-11 is unconfirmed and affects this Work Order boundary",
+      "source": "docs/development/ssot.md#D-11"
+    }
+  ],
+  "ssotItemStateAtIssue": "design",
+  "sourceSnapshot": {
+    "requirements": {
+      "path": "docs/requirements.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:44e977a0fb9bfc5006815a67be6f6b1b72317e1353a96d735ef184b50df3606a"
+    },
+    "architecture": {
+      "path": "docs/architecture.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:ea02a2d418ba5e049e4ea89f2457f53c24b118344c7f01bae2698cf0fd0f6ea2"
+    },
+    "ssot": {
+      "path": "docs/development/ssot.md",
+      "anchor": "ITEM-27",
+      "digestScope": "registry_row",
+      "digest": "sha256:fac04cee5a9977cec3954ef2845ea0a8ebaf0d1a95533546470e601bb1720a2d"
+    },
+    "plan": {
+      "path": "docs/items/ITEM-27-app-data-store/plan.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:5b0555c00cc2146a412407295c58a29c29bd096432b906841f657ed7b7088c6b"
+    },
+    "contract": {
+      "path": "docs/items/ITEM-27-app-data-store/contract.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:a54ddfecaf6aa1ab61efd0aae6b48f7125b5ea69d3171d7162f5ac6e5c2c7d8c"
+    },
+    "behavior": {
+      "path": "docs/items/ITEM-27-app-data-store/behavior.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:3c611a4be3e08ebb1b046249867d8453ac6ba8019987e7331b0cc18e6dcf2537"
+    }
+  },
+  "outcome": "Implement the build/test-only Flyleaf-shaped local-first consumer conformance without expanding the runtime facade or taking starter ownership from ITEM-01.",
+  "scope": {
+    "included": [
+      "Close G9 with an exact Flyleaf-shaped consumer rather than a generic consumer-boundary tuple",
+      "Consume the ITEM-01 flyleaf-shaped-adapter starter manifest, published-package identity, capability truth and exact public refs",
+      "Prove AppData, Product Function, Source/Change/Command, Thread/Run and recovery/migration use one public facade to application/state-machine to Port to Host/Provider to receipt/event chain",
+      "Keep Project, Document and Thread product ownership in the App and report every missing effective capability as explicit unavailable",
+      "Single write owner is limited to the exact conformance test and its project-owned synthetic fixture"
+    ],
+    "excluded": [
+      "Any new runtime facade, public or Port Contract, state-machine or production source implementation",
+      "Any ITEM-01 starter, template, package-export or capability-truth ownership change",
+      "Real Flyleaf migration, Tauri integration, production cutover or product repository modification; those remain ITEM-30 or App-owned",
+      "Moving Project, Document, Thread or another product object into the Prologue Domain",
+      "Raw Host or repository access, deep import, @adeptify dependency, memory fallback, second writer or silent capability emulation"
+    ],
+    "singleCommitBoundary": true
+  },
+  "contractCoverage": {
+    "requirements": [
+      "G9"
+    ],
+    "consumes": [
+      {
+        "id": "CTR-ITEM-01-006",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-01-repository-governance/contract.md",
+        "digest": "sha256:122dee05ab497152853b355324a3332204ffbe6b147103c5e9c9dd0c82cdd2e1"
+      },
+      {
+        "id": "CTR-ITEM-01-007",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-01-repository-governance/contract.md",
+        "digest": "sha256:122dee05ab497152853b355324a3332204ffbe6b147103c5e9c9dd0c82cdd2e1"
+      },
+      {
+        "id": "CTR-ITEM-04-001",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-04-session-operation-resource/contract.md",
+        "digest": "sha256:c45397485ff518c1ccadb5386eb8e1c042c88111af4e17ab884faed4e40b1eaa"
+      },
+      {
+        "id": "CTR-ITEM-04-002",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-04-session-operation-resource/contract.md",
+        "digest": "sha256:c45397485ff518c1ccadb5386eb8e1c042c88111af4e17ab884faed4e40b1eaa"
+      },
+      {
+        "id": "CTR-ITEM-04-005",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-04-session-operation-resource/contract.md",
+        "digest": "sha256:c45397485ff518c1ccadb5386eb8e1c042c88111af4e17ab884faed4e40b1eaa"
+      },
+      {
+        "id": "CTR-ITEM-04-007",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-04-session-operation-resource/contract.md",
+        "digest": "sha256:c45397485ff518c1ccadb5386eb8e1c042c88111af4e17ab884faed4e40b1eaa"
+      },
+      {
+        "id": "CTR-ITEM-05-005",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-05-contract-product-function/contract.md",
+        "digest": "sha256:9dc84f7fec5ec234d8ba78cabb7ee42be658ee5a87d7e3e880c95bf6cf9ae622"
+      },
+      {
+        "id": "CTR-ITEM-05-006",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-05-contract-product-function/contract.md",
+        "digest": "sha256:9dc84f7fec5ec234d8ba78cabb7ee42be658ee5a87d7e3e880c95bf6cf9ae622"
+      },
+      {
+        "id": "CTR-ITEM-08-001",
+        "version": "1",
+        "path": "docs/items/ITEM-08-agent-loop-control/contract.md",
+        "digest": "sha256:eb30b245b8f12cd12767b274ee6f9ead1ed5637f3b12121bcfccc4991801c0e7"
+      },
+      {
+        "id": "CTR-ITEM-08-004",
+        "version": "1",
+        "path": "docs/items/ITEM-08-agent-loop-control/contract.md",
+        "digest": "sha256:eb30b245b8f12cd12767b274ee6f9ead1ed5637f3b12121bcfccc4991801c0e7"
+      },
+      {
+        "id": "CTR-ITEM-13-001",
+        "version": "1",
+        "path": "docs/items/ITEM-13-authorized-root-command/contract.md",
+        "digest": "sha256:d46b752de9900c38eeaa58b64fd68dbd6559fb1ac502ef09026c52eb95b87740"
+      },
+      {
+        "id": "CTR-ITEM-13-003",
+        "version": "1",
+        "path": "docs/items/ITEM-13-authorized-root-command/contract.md",
+        "digest": "sha256:d46b752de9900c38eeaa58b64fd68dbd6559fb1ac502ef09026c52eb95b87740"
+      },
+      {
+        "id": "CTR-ITEM-13-004",
+        "version": "1",
+        "path": "docs/items/ITEM-13-authorized-root-command/contract.md",
+        "digest": "sha256:d46b752de9900c38eeaa58b64fd68dbd6559fb1ac502ef09026c52eb95b87740"
+      },
+      {
+        "id": "CTR-ITEM-13-005",
+        "version": "1",
+        "path": "docs/items/ITEM-13-authorized-root-command/contract.md",
+        "digest": "sha256:d46b752de9900c38eeaa58b64fd68dbd6559fb1ac502ef09026c52eb95b87740"
+      },
+      {
+        "id": "CTR-ITEM-13-007",
+        "version": "1",
+        "path": "docs/items/ITEM-13-authorized-root-command/contract.md",
+        "digest": "sha256:d46b752de9900c38eeaa58b64fd68dbd6559fb1ac502ef09026c52eb95b87740"
+      },
+      {
+        "id": "CTR-ITEM-13-011",
+        "version": "1",
+        "path": "docs/items/ITEM-13-authorized-root-command/contract.md",
+        "digest": "sha256:d46b752de9900c38eeaa58b64fd68dbd6559fb1ac502ef09026c52eb95b87740"
+      },
+      {
+        "id": "CTR-ITEM-16-001",
+        "version": "1",
+        "path": "docs/items/ITEM-16-checkpoint-rewind/contract.md",
+        "digest": "sha256:7df51b0578eff3ef9a90b2351940be99401b89142d47b35ac84794e1f618a4fd"
+      },
+      {
+        "id": "CTR-ITEM-16-002",
+        "version": "1",
+        "path": "docs/items/ITEM-16-checkpoint-rewind/contract.md",
+        "digest": "sha256:7df51b0578eff3ef9a90b2351940be99401b89142d47b35ac84794e1f618a4fd"
+      },
+      {
+        "id": "CTR-ITEM-27-003",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-27-app-data-store/contract.md",
+        "digest": "sha256:a54ddfecaf6aa1ab61efd0aae6b48f7125b5ea69d3171d7162f5ac6e5c2c7d8c"
+      },
+      {
+        "id": "CTR-ITEM-27-004",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-27-app-data-store/contract.md",
+        "digest": "sha256:a54ddfecaf6aa1ab61efd0aae6b48f7125b5ea69d3171d7162f5ac6e5c2c7d8c"
+      },
+      {
+        "id": "CTR-ITEM-27-006",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-27-app-data-store/contract.md",
+        "digest": "sha256:a54ddfecaf6aa1ab61efd0aae6b48f7125b5ea69d3171d7162f5ac6e5c2c7d8c"
+      },
+      {
+        "id": "CTR-ITEM-27-007",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-27-app-data-store/contract.md",
+        "digest": "sha256:a54ddfecaf6aa1ab61efd0aae6b48f7125b5ea69d3171d7162f5ac6e5c2c7d8c"
+      },
+      {
+        "id": "CTR-ITEM-27-008",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-27-app-data-store/contract.md",
+        "digest": "sha256:a54ddfecaf6aa1ab61efd0aae6b48f7125b5ea69d3171d7162f5ac6e5c2c7d8c"
+      },
+      {
+        "id": "CTR-ITEM-27-011",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-27-app-data-store/contract.md",
+        "digest": "sha256:a54ddfecaf6aa1ab61efd0aae6b48f7125b5ea69d3171d7162f5ac6e5c2c7d8c"
+      },
+      {
+        "id": "CTR-ITEM-27-012",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-27-app-data-store/contract.md",
+        "digest": "sha256:a54ddfecaf6aa1ab61efd0aae6b48f7125b5ea69d3171d7162f5ac6e5c2c7d8c"
+      }
+    ],
+    "produces": [
+      {
+        "id": "CTR-ITEM-27-013",
+        "version": "1.0.0-draft",
+        "path": "docs/items/ITEM-27-app-data-store/contract.md",
+        "digest": "sha256:a54ddfecaf6aa1ab61efd0aae6b48f7125b5ea69d3171d7162f5ac6e5c2c7d8c"
+      }
+    ],
+    "behaviors": [
+      "BEH-ITEM-27-013"
+    ],
+    "contractMutationAllowed": false
+  },
+  "prerequisites": {
+    "decisions": [
+      {
+        "id": "D-11",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-11",
+        "digest": "sha256:931b47a25407ceb1713d3c036668b88bea8a7b76e00467ad918cbb640953f8e3"
+      }
+    ],
+    "workOrders": [
+      {
+        "workOrderId": "WO-ITEM-01-011",
+        "revision": 3,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-01-011-r3.manifest.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-01-012",
+        "revision": 3,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/work-orders/WO-ITEM-01-012-r3.manifest.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-27-010",
+        "revision": 5,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/WO-ITEM-27-010/manifest.json",
+        "manifestDigest": null
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "gpt-5.6-luna-max",
+        "requiredState": "available",
+        "evidenceRef": "environment:model-capability-preflight"
+      },
+      {
+        "id": "node-toolchain",
+        "requiredState": "available",
+        "evidenceRef": "preflight:corepack-pnpm-version"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "action_design",
+      "kind": "artifact",
+      "sourceRef": "docs/items/ITEM-27-app-data-store/plan.md#ACT-ITEM-27-011",
+      "typeOrSchema": "frozen-action-slice-v1",
+      "required": true,
+      "validation": "Action, M8 governance scope, exact owner paths and predecessor set match the frozen source digests"
+    },
+    {
+      "id": "contract_bundle",
+      "kind": "contract",
+      "sourceRef": "CTR-ITEM-01-006,CTR-ITEM-01-007,CTR-ITEM-04-001,CTR-ITEM-04-002,CTR-ITEM-04-005,CTR-ITEM-04-007,CTR-ITEM-05-005,CTR-ITEM-05-006,CTR-ITEM-08-001,CTR-ITEM-08-004,CTR-ITEM-13-001,CTR-ITEM-13-003,CTR-ITEM-13-004,CTR-ITEM-13-005,CTR-ITEM-13-007,CTR-ITEM-13-011,CTR-ITEM-16-001,CTR-ITEM-16-002,CTR-ITEM-27-003,CTR-ITEM-27-004,CTR-ITEM-27-006,CTR-ITEM-27-007,CTR-ITEM-27-008,CTR-ITEM-27-011,CTR-ITEM-27-012",
+      "typeOrSchema": "exact-contract-ref-set-v1",
+      "required": true,
+      "validation": "Every exact CTR id, version, path and digest matches contractCoverage.consumes"
+    },
+    {
+      "id": "starter_manifest",
+      "kind": "artifact",
+      "sourceRef": "CTR-ITEM-01-007:flyleaf-shaped-adapter",
+      "typeOrSchema": "AiAppStarterManifest@1",
+      "required": true,
+      "validation": "Manifest id, published tarball identity, exact public refs and requested/effective/unavailable capability truth are ITEM-01-owned and digest-bound"
+    },
+    {
+      "id": "scenario_baseline",
+      "kind": "artifact",
+      "sourceRef": "docs/product-scenarios.md#5",
+      "typeOrSchema": "flyleaf-shaped-e2e-v1",
+      "required": true,
+      "validation": "Scenario preserves App ownership and the exact public call chain, recovery and negative boundary gates",
+      "digest": "sha256:14a9d387afe756c4fc957f2d48ba8b28ca679ef6a946b7f244286f9bb9cb8508"
+    },
+    {
+      "id": "predecessor_evidence",
+      "kind": "predecessor_evidence",
+      "sourceRef": "WO-ITEM-01-011@3,WO-ITEM-01-012@3,WO-ITEM-27-010@5",
+      "typeOrSchema": "accepted-evidence-manifest-set-v1",
+      "required": true,
+      "validation": "Every predecessor revision is exact, accepted and bound to the manifest digest before dispatch"
+    },
+    {
+      "id": "oracle_fixtures",
+      "kind": "fixture",
+      "sourceRef": "FX-ITEM-27-007",
+      "typeOrSchema": "flyleaf-shaped-local-first-conformance-v1",
+      "required": true,
+      "validation": "Synthetic projection, exact refs, capability matrix and every positive and negative oracle match the Work Order"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "conformance_test",
+      "kind": "test",
+      "pathOrSymbol": "packages/sdk/test/item-27/flyleaf-shaped-conformance.test.ts",
+      "ownerItem": "ITEM-27",
+      "completion": "The single-chain, App-owner, unavailable-capability and forbidden-boundary assertions all pass"
+    },
+    {
+      "id": "synthetic_fixture",
+      "kind": "fixture",
+      "pathOrSymbol": "packages/sdk/test/item-27/fixtures/flyleaf-shaped-local-first.json",
+      "ownerItem": "ITEM-27",
+      "completion": "The project-owned synthetic fixture deterministically drives every CTR-ITEM-27-013 and BEH-ITEM-27-013 oracle"
+    }
+  ],
+  "fileAccess": {
+    "readAllow": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Read the frozen governance requirement"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Read the frozen dependency and public-chain invariants"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Read the frozen ITEM-27 registry row and D-11 decision"
+      },
+      {
+        "path": "docs/items/ITEM-27-app-data-store/plan.md",
+        "reason": "Read the frozen Action and unique file owners"
+      },
+      {
+        "path": "docs/items/ITEM-27-app-data-store/contract.md",
+        "reason": "Read the build/test-only conformance contract"
+      },
+      {
+        "path": "docs/items/ITEM-27-app-data-store/behavior.md",
+        "reason": "Read the exact positive, failure and recovery behavior"
+      },
+      {
+        "path": "docs/items/ITEM-01-repository-governance/contract.md",
+        "reason": "Read the ITEM-01-owned capability truth and starter boundary"
+      },
+      {
+        "path": "docs/items/ITEM-04-session-operation-resource/contract.md",
+        "reason": "Read exact Session, Operation, ResultResource and recovery refs"
+      },
+      {
+        "path": "docs/items/ITEM-05-contract-product-function/contract.md",
+        "reason": "Read exact Product Function run and replay/retry refs"
+      },
+      {
+        "path": "docs/items/ITEM-08-agent-loop-control/contract.md",
+        "reason": "Read exact Run start and projection refs"
+      },
+      {
+        "path": "docs/items/ITEM-13-authorized-root-command/contract.md",
+        "reason": "Read exact Source, Change and Command refs"
+      },
+      {
+        "path": "docs/items/ITEM-16-checkpoint-rewind/contract.md",
+        "reason": "Read exact checkpoint and recovery refs"
+      },
+      {
+        "path": "docs/product-scenarios.md",
+        "reason": "Read the reviewed Flyleaf-shaped scenario oracle"
+      },
+      {
+        "path": "templates/ai-app/**",
+        "reason": "Consume the ITEM-01-owned flyleaf-shaped-adapter starter without modifying it"
+      },
+      {
+        "path": "packages/sdk/package.json",
+        "reason": "Resolve the published-package and public-subpath identity used by the synthetic consumer"
+      },
+      {
+        "path": "packages/sdk/test/item-27/flyleaf-shaped-conformance.test.ts",
+        "reason": "Read the Work Order-owned test during implementation and validation"
+      },
+      {
+        "path": "packages/sdk/test/item-27/fixtures/flyleaf-shaped-local-first.json",
+        "reason": "Read the Work Order-owned synthetic fixture during implementation and validation"
+      },
+      {
+        "path": "artifacts/evidence/WO-ITEM-01-011/manifest.json",
+        "reason": "Read accepted ITEM-01 capability/starter predecessor evidence"
+      },
+      {
+        "path": "artifacts/evidence/WO-ITEM-01-012/manifest.json",
+        "reason": "Read accepted ITEM-01 clean-consumer predecessor evidence"
+      },
+      {
+        "path": "artifacts/evidence/WO-ITEM-27-010/manifest.json",
+        "reason": "Read accepted AppData production/Mock conformance predecessor evidence"
+      }
+    ],
+    "writeAllow": [
+      {
+        "path": "packages/sdk/test/item-27/flyleaf-shaped-conformance.test.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-27"
+      },
+      {
+        "path": "packages/sdk/test/item-27/fixtures/flyleaf-shaped-local-first.json",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-27"
+      }
+    ],
+    "deny": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Requirement truth is Sol-owned and frozen for execution"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Architecture changes require contract review"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Execution Work Orders never update delivery state"
+      },
+      {
+        "path": "docs/items/ITEM-27-app-data-store/**",
+        "reason": "Item design documents are frozen and executor read-only"
+      },
+      {
+        "path": "packages/sdk/src/**",
+        "reason": "This Work Order is build/test-only and cannot expand or modify the runtime facade"
+      },
+      {
+        "path": "packages/sdk/src/public/index.ts",
+        "reason": "The shared public root remains ITEM-01-owned"
+      },
+      {
+        "path": "packages/sdk/src/composition/create-runtime.ts",
+        "reason": "The shared composition root remains ITEM-01-owned"
+      },
+      {
+        "path": "templates/ai-app/**",
+        "reason": "Starter and template files remain exclusively ITEM-01-owned"
+      },
+      {
+        "path": "docs/VENDOR.md",
+        "reason": "Synthetic conformance does not authorize vendor-in"
+      },
+      {
+        "path": "**/@adeptify/**",
+        "reason": "Adeptify runtime or path dependency is forbidden"
+      }
+    ],
+    "sharedWrites": []
+  },
+  "fixtures": [
+    {
+      "id": "FX-ITEM-27-007",
+      "path": "packages/sdk/test/item-27/fixtures/flyleaf-shaped-local-first.json",
+      "kind": "golden",
+      "source": "hand-authored project-owned synthetic Flyleaf-shaped projection and capability matrix",
+      "oracle": "AppData, Product Function, Source/Change/Command, Thread/Run and recovery/migration traverse one exact public chain; Project/Document/Thread stay App-owned; unavailable capabilities and every forbidden boundary fail closed",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    }
+  ],
+  "validation": [
+    {
+      "id": "VAL-ITEM-27-004",
+      "program": "corepack",
+      "args": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "packages/sdk/test/item-27/flyleaf-shaped-conformance.test.ts",
+        "--reporter=json",
+        "--outputFile=artifacts/evidence/WO-ITEM-27-011/VAL-ITEM-27-004.json"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 600,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-01-006",
+        "CTR-ITEM-01-007",
+        "CTR-ITEM-04-001",
+        "CTR-ITEM-04-002",
+        "CTR-ITEM-04-005",
+        "CTR-ITEM-04-007",
+        "CTR-ITEM-05-005",
+        "CTR-ITEM-05-006",
+        "CTR-ITEM-08-001",
+        "CTR-ITEM-08-004",
+        "CTR-ITEM-13-001",
+        "CTR-ITEM-13-003",
+        "CTR-ITEM-13-004",
+        "CTR-ITEM-13-005",
+        "CTR-ITEM-13-007",
+        "CTR-ITEM-13-011",
+        "CTR-ITEM-16-001",
+        "CTR-ITEM-16-002",
+        "CTR-ITEM-27-003",
+        "CTR-ITEM-27-004",
+        "CTR-ITEM-27-006",
+        "CTR-ITEM-27-007",
+        "CTR-ITEM-27-008",
+        "CTR-ITEM-27-011",
+        "CTR-ITEM-27-012",
+        "CTR-ITEM-27-013",
+        "BEH-ITEM-27-013"
+      ],
+      "evidencePath": "artifacts/evidence/WO-ITEM-27-011/VAL-ITEM-27-004.json"
+    }
+  ],
+  "failureHandling": {
+    "beforeCommit": "Publish no conformance evidence if fixture or test validation fails; no runtime or consumer state is mutated.",
+    "partialCommit": "Revert only the exact test and fixture paths; do not modify ITEM-01 templates, runtime source, product repositories or accepted predecessor evidence.",
+    "crashRecovery": "Recompute source, starter, predecessor and fixture byte digests, then rerun the deterministic local test from the beginning; this Work Order has no external effect to replay.",
+    "rollbackKind": "revert_patch",
+    "rollbackSteps": [
+      "Revert only packages/sdk/test/item-27/flyleaf-shaped-conformance.test.ts",
+      "Revert only packages/sdk/test/item-27/fixtures/flyleaf-shaped-local-first.json",
+      "Retain any failed validation receipt for review"
+    ],
+    "nonRollbackable": [
+      "Accepted predecessor evidence and existing durable runtime receipts are read-only facts and are never rewritten"
+    ],
+    "contractEscalation": {
+      "triggers": [
+        "public_api",
+        "port_contract",
+        "state_machine",
+        "security",
+        "recovery",
+        "file_owner_conflict"
+      ],
+      "action": "stop_and_request_contract_review"
+    }
+  },
+  "handoff": {
+    "executor": {
+      "model": "gpt-5.6-luna",
+      "reasoning": "max"
+    },
+    "reviewer": {
+      "model": "gpt-5.6-sol",
+      "reasoning": "xhigh"
+    },
+    "evidenceManifestPath": "artifacts/evidence/WO-ITEM-27-011/manifest.json",
+    "summaryRequired": true,
+    "unresolvedMustBeEmpty": true
+  },
+  "evidenceRequirements": [
+    {
+      "id": "EV-ITEM-27-021",
+      "kind": "contract",
+      "proves": [
+        "CTR-ITEM-01-006",
+        "CTR-ITEM-01-007",
+        "CTR-ITEM-04-001",
+        "CTR-ITEM-04-002",
+        "CTR-ITEM-04-005",
+        "CTR-ITEM-04-007",
+        "CTR-ITEM-05-005",
+        "CTR-ITEM-05-006",
+        "CTR-ITEM-08-001",
+        "CTR-ITEM-08-004",
+        "CTR-ITEM-13-001",
+        "CTR-ITEM-13-003",
+        "CTR-ITEM-13-004",
+        "CTR-ITEM-13-005",
+        "CTR-ITEM-13-007",
+        "CTR-ITEM-13-011",
+        "CTR-ITEM-16-001",
+        "CTR-ITEM-16-002",
+        "CTR-ITEM-27-003",
+        "CTR-ITEM-27-004",
+        "CTR-ITEM-27-006",
+        "CTR-ITEM-27-007",
+        "CTR-ITEM-27-008",
+        "CTR-ITEM-27-011",
+        "CTR-ITEM-27-012",
+        "CTR-ITEM-27-013"
+      ],
+      "acceptance": "The exact ITEM-01 starter and public refs drive one public facade/application/state-machine/Port/Host-or-Provider/receipt-or-event chain; ITEM-01 retains template ownership and no runtime facade is added."
+    },
+    {
+      "id": "EV-ITEM-27-022",
+      "kind": "behavior",
+      "proves": [
+        "BEH-ITEM-27-013"
+      ],
+      "acceptance": "Project, Document and Thread remain App-owned; terminal replay is side-effect-free; unknown outcomes reconcile; missing capabilities are explicit unavailable; raw Host/repository, deep import, @adeptify, memory fallback and second-writer probes all fail closed."
+    }
+  ]
+}

@@ -1,0 +1,271 @@
+# ITEM-14 Tool Runtime Contract
+
+Contract version `1`. Public入口=`runtime.tools` / `@prologue/sdk/tool`。Persistent manifest、executable attachment、Effect、Host port各有单一owner；catalog永远read-only。
+
+## CTR-ITEM-14-001 Manifest and attachment
+
+```ts
+interface ToolManifest {
+  id: string;
+  semanticVersion: string;
+  title: string;
+  inputSchema: JsonSchema;
+  outputSchema: JsonSchema;
+  effectClass: "safe_read" | "mutating_local" | "mutating_external" |
+    "user_visible_effect" | "unknown";
+  timeoutMs: number;
+  concurrency: { kind: "parallel" | "serial" };
+  requiredCapabilities: readonly CapabilityDescriptor[];
+  implementationKey: string;
+  implementationFingerprint: string;
+}
+interface ToolExecutableAttachment<I, O> {
+  implementationKey: string;
+  implementationFingerprint: string;
+  validateInput(input: unknown): I;
+  execute(input: ToolExecutionContext<I>): Promise<O>;
+  validateOutput(output: unknown): O;
+}
+interface ToolExecutionContext<I> {
+  callRef: ExactRef<"tool-call">;
+  sessionRef: ExactRef<"session">;
+  operationRef: ExactRef<"operation">;
+  toolRef: ExactRef<"tool">;
+  input: I;
+  signal: AbortSignal;
+  resultResources: ResultResourceWriter;
+}
+```
+
+Durable registry只保存manifest/schema/fingerprints，不保存callback/object。Attachment由App/composition在启动时重挂并匹配exact fingerprint；missing/mismatch explicit unavailable。Registry `revision:number`与App semanticVersion是两维：ExactRef锁registry revision，manifest锁semanticVersion；任何一维变化不silent latest。
+
+## CTR-ITEM-14-002 Public facade and execute input
+
+```ts
+interface ToolsFacade {
+  register(input: { manifest: ToolManifest; attachment: ToolExecutableAttachment<unknown, unknown>; idempotencyKey: string }): Promise<ToolSnapshot>;
+  update(input: { toolRef: ExactRef<"tool">; expectedRevision: number; manifest: ToolManifest; attachment: ToolExecutableAttachment<unknown, unknown>; idempotencyKey: string }): Promise<ToolSnapshot>;
+  unregister(input: { toolRef: ExactRef<"tool">; expectedRevision: number; idempotencyKey: string }): Promise<ToolMutationReceipt>;
+  attach(input: { toolRef: ExactRef<"tool">; attachment: ToolExecutableAttachment<unknown, unknown> }): Promise<ToolAttachmentReceipt>;
+  get(ref: ExactRef<"tool">): Promise<ToolSnapshot>;
+  list(input: ToolCatalogQuery): Promise<ToolCatalogPage>;
+  execute(input: ExecuteToolInput, options?: { signal?: AbortSignal }): Promise<ToolExecutionHandle>;
+}
+interface ExecuteToolInput {
+  sessionRef: ExactRef<"session">;
+  operationRef: ExactRef<"operation">;
+  toolRef: ExactRef<"tool">;
+  input: CanonicalValue;
+  permissionSnapshotRef: ExactRef<"permission-snapshot">;
+  idempotencyKey: string;
+  timeoutMs?: number;
+}
+interface ToolSnapshot {
+  ref: ExactRef<"tool">;
+  manifest: ToolManifest;
+  attachmentState: "attached" | "missing" | "fingerprint-mismatch";
+  revision: number;
+}
+interface ToolMutationReceipt {
+  ref: ExactRef<"tool-mutation-receipt">;
+  toolRef: ExactRef<"tool">;
+  operation: "unregister";
+  revision: number;
+}
+interface ToolAttachmentReceipt {
+  ref: ExactRef<"tool-attachment-receipt">;
+  toolRef: ExactRef<"tool">;
+  implementationFingerprint: string;
+  state: "attached" | "rejected";
+}
+interface ToolCatalogQuery {
+  effectClasses?: readonly EffectClass[];
+  requiredCapabilityKinds?: readonly string[];
+  afterCursor?: string;
+  limit: number; // 1..500
+}
+interface ToolCatalogPage {
+  items: readonly ToolSnapshot[];
+  nextCursor?: string;
+  snapshotRevision: number;
+}
+interface ToolExecutionHandle {
+  callRef: ExactRef<"tool-call">;
+  operationRef: ExactRef<"operation">;
+  toolRef: ExactRef<"tool">;
+  effectRef: ExactRef<"effect">;
+  state: ToolCallState;
+  revision: number;
+  observationRef?: ExactRef<"tool-observation">;
+  receiptRef?: ExactRef<"tool-receipt">;
+}
+```
+
+Public无owner/internal principal。Input先schema/size/JCS；ITEM-15 optional pre-tool transform后必须重validation/hash，再按 Effect prepare→Policy/approval 顺序处理。No same-name latest。
+
+## CTR-ITEM-14-003 Broker/state/output
+
+```ts
+type ToolCallState = "prepared" | "awaiting-approval" | "authorized" |
+  "dispatching" | "observing" | "succeeded" | "failed" | "cancelled" |
+  "reconciliation-required";
+```
+
+Single broker流程：freeze exact manifest+attachment → validate/canonicalize → optional Hook transform + revalidate/hash → ITEM-10 prepare Effect → ITEM-12 evaluate → ITEM-10 authorize/fence → attachment/Host execute → validate output → ResultResource/observation → Effect/Tool receipts/outbox。ToolReceipt含tool ref+semanticVersion+implementation fingerprint、input hash、Effect/Policy/Host refs、timing、output/result refs与truthful side-effect outcome。Output schema失败不抹掉已发生Effect receipt。
+
+## CTR-ITEM-14-004 Proposal prepare/confirm
+
+Proposal Tool prepare产生bounded preview/ref/effect，不执行target effect。Confirm输入proposal exact ref/expected revision/current target fingerprint、matching grant/Policy；implementation/version/input/Hook/policy/target任一变化拒绝。File proposal还必须由ITEM-13验证before-mutation checkpoint；无checkpoint不能dispatch。
+
+## CTR-ITEM-14-005 Scheduler
+
+同turn calls获`logicalIndex`按model call order。Prepared adapter解析internal resource lock keys（caller不可伪造）。无冲突且manifest parallel可并行；serial或同lock key严格FIFO。Completion event有occurredAt和logicalIndex；transcript observations按logicalIndex commit。Sibling失败默认不取消其他无依赖call；Operation显式`cancel-siblings` policy除外且不撤销已dispatch effect。
+
+## CTR-ITEM-14-006 Web fetch
+
+Web fetch只接受`https` public target与bounded options，不接受consumer headers/model credentials/cookies。Host对initial/every DNS+redirect effective target做ITEM-12 assert；private/loopback/link-local/credential URL/non-HTTPS deny。Response MIME allowlist、compressed/decompressed bytes、redirects、time limits固定；output去script/event handler/active content成为inert ResultResource并标untrusted provenance。No browser execution。
+
+## CTR-ITEM-14-007 Builtin adapters and unique owner
+
+ITEM-14唯一拥有：
+
+| Builtin id | Effect/default | Delegates |
+|---|---|---|
+| `read-file` | `safe_read` | ITEM-13 FilePort.readText |
+| `search-files` | `safe_read` | list/find/grep |
+| `write-file` / `edit-file` | `mutating_local` | prepare/commit patch；checkpoint required |
+| `run-command` | `unknown` | CommandPort；Policy可按exact profile收紧 |
+| `script` | `unknown` | ScriptPort；source resource/no eval/declared outputs+checkpoints |
+| `web-fetch` | `safe_read` + required network capability | web content Host port；只读仍须network policy/Plan gate，不因class自动放行 |
+| `ask-user` | `user_visible_effect` | ITEM-10 single PendingInput；不拥有waiting state |
+
+`tool-search`、multimodal output、parent summary是P1 experimental。`web-search` 由 `CTR-ITEM-14-013` 作为独立、默认关闭的 P1 Provider adapter 交付；它与 `web-fetch` 不共享输入语义或 fallback。ToolSearch只返回bounded catalog snapshots，不给execute handle/attachment。
+
+## CTR-ITEM-14-008 Large output / ResultResource
+
+Inline output≤32KiB且过schema/redaction；超过或binary/multimodal必须ResultResource。Observation只含safe summary、schema result/ref/size/provenance。Parent/MCP summary不能把raw大output注入transcript；conversion failure保留original resource并Tool outcome failed/partial truthful。
+
+## CTR-ITEM-14-009 Errors
+
+| code | category | retryable | recovery |
+|---|---|---:|---|
+| `TOOL_NOT_FOUND` | validation | false | none |
+| `TOOL_VERSION_STALE` | conflict | true | resume |
+| `TOOL_INPUT_INVALID` | validation | false | none |
+| `TOOL_OUTPUT_INVALID` | validation | false | none |
+| `TOOL_POLICY_DENIED` | policy | false | none |
+| `TOOL_CONFIRMATION_REQUIRED` | policy | false | resume |
+| `TOOL_TIMEOUT` | unavailable | true | retry |
+| `TOOL_CANCELLED` | unavailable | false | none |
+| `TOOL_OUTCOME_UNKNOWN` | reconciliation | false | reconcile |
+| `TOOL_IMPLEMENTATION_UNAVAILABLE` | unavailable | true | resume |
+| `TOOL_ATTACHMENT_MISMATCH` | conflict | true | resume |
+| `TOOL_RESOURCE_LOCK_CONFLICT` | conflict | true | resume |
+| `WEB_TARGET_DENIED` | policy | false | none |
+| `WEB_RESPONSE_INVALID` | validation | false | none |
+| `WEB_SEARCH_PROVIDER_UNAVAILABLE` | unavailable | false | resume |
+| `WEB_SEARCH_CONFIG_STALE` | conflict | true | resume |
+| `WEB_SEARCH_POLICY_DENIED` | policy | false | none |
+| `WEB_SEARCH_RESULT_INVALID` | validation | false | none |
+| `WEB_SEARCH_OUTCOME_UNKNOWN` | reconciliation | false | reconcile |
+| `CHECKPOINT_REQUIRED` | policy | false | none |
+| `SCRIPT_SOURCE_INVALID` | validation | false | none |
+
+## CTR-ITEM-14-010 Mock
+
+MockToolRuntime使用production manifest/attachment separation、registry、broker、scheduler、schema、ITEM-10/12 contracts；fixture attachment可delay/crash/unknown。Mock不能证明network/file/process/checkpoint security。
+
+## CTR-ITEM-14-011 Consumer
+
+App可register/attach narrow Tool、query catalog、execute finite workflow、subscribe events/respond HITL。Agent loop只消费canonical observation。Consumer不能从catalog取得attachment/port、构造grant/fence或直接call implementation。
+
+## CTR-ITEM-14-012 Versioning
+
+Manifest schema、Effect class、attachment fingerprint、broker order、lock resolution、builtin id/semantics、web policy、output threshold、idempotency均versioned。改变effect/capability/schema/idempotency必须new semanticVersion+registry revision。运行中unregister不改变frozen snapshot；后续execute unavailable或显式old snapshot。
+
+## CTR-ITEM-14-013 Web search Provider adapter（P1）
+
+`web-search` 是与 `web-fetch` 分离的 builtin Tool。它只调用显式选择、已启用且 exact-matched 的 Provider/config；默认未装配且关闭。Public Tool input 不能提交 endpoint、header、cookie、credential、provider callback 或任意 HTTP body：
+
+```ts
+interface WebSearchProviderDescriptor {
+  ref: ExactRef<"web-search-provider">;
+  adapterVersion: string;
+  implementationFingerprint: string;
+  requestSchemaVersion: 1;
+  capabilities: Readonly<{
+    locale: boolean;
+    freshness: boolean;
+    domainFilter: boolean;
+    maximumResults: number; // 1..20
+  }>;
+}
+
+interface WebSearchConfigSnapshot {
+  ref: ExactRef<"web-search-config">;
+  providerRef: ExactRef<"web-search-provider">;
+  endpointRef: ExactRef<"network-endpoint">;
+  credentialRef?: ExactRef<"credential">;
+  enabled: boolean;
+  revision: number;
+  configFingerprint: string;
+}
+
+interface WebSearchInput {
+  query: SafeInlineText; // non-empty UTF-8, <= 2 KiB
+  providerRef: ExactRef<"web-search-provider">;
+  configRef: ExactRef<"web-search-config">;
+  permissionSnapshotRef: ExactRef<"permission-snapshot">;
+  maxResults: number; // 1..min(20, provider capability)
+  locale?: string;
+  freshness?: "day" | "week" | "month" | "year";
+  includeDomains?: readonly string[]; // <= 20 canonical public hostnames
+  excludeDomains?: readonly string[]; // <= 20 canonical public hostnames
+  deadlineAt: string;
+  idempotencyKey: string;
+}
+
+interface WebSearchResultItem {
+  rank: number;
+  canonicalUrl: string;
+  title: string; // inert safe text, <= 512 bytes
+  snippet?: string; // inert safe text, <= 1024 bytes
+  bodyRef?: ResultResourceRef;
+  publishedAt?: string;
+  provenance: Readonly<{
+    providerRef: ExactRef<"web-search-provider">;
+    configRef: ExactRef<"web-search-config">;
+    providerResultIdHash?: string;
+    retrievedAt: string;
+    responseFingerprint: string;
+  }>;
+}
+
+interface WebSearchReceipt {
+  ref: ExactRef<"web-search-receipt">;
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+  effectRef: ExactRef<"effect">;
+  requestedProviderRef: ExactRef<"web-search-provider">;
+  effectiveProviderRef: ExactRef<"web-search-provider">;
+  configRef: ExactRef<"web-search-config">;
+  results: readonly WebSearchResultItem[];
+  rawResponseRef?: ResultResourceRef;
+  truncated: boolean;
+  replayed: boolean;
+}
+
+interface WebSearchProviderPort {
+  describe(): Promise<WebSearchProviderDescriptor>;
+  search(input: WebSearchProviderRequest, context: WebSearchProviderContext):
+    Promise<WebSearchProviderResponse>;
+}
+```
+
+Provider descriptor、config、implementation fingerprint 与 endpoint binding 在 Effect prepare 前冻结；`requestedProviderRef === effectiveProviderRef` 是不变量。missing/disabled/stale config、attachment mismatch、credential unavailable、capability mismatch 或 Host network enforcement unavailable 都在 dispatch 前 fail closed；禁止改用另一 Provider、`web-fetch`、browser 或无凭证模式。
+
+调用链固定为 `web-search builtin → broker prepares canonical network Effect → ITEM-12 Policy/Approval → dispatch fence → Host network port → exact Provider adapter → bounded normalization → ResultResource/receipt`。Host 对 initial endpoint、DNS 与每个 redirect effective target 复验 network policy；private/loopback/link-local、非配置 endpoint、credential URL 与非允许 scheme 拒绝。Adapter 不能接收可读 secret、consumer header/cookie 或 cookie jar；Host 只按 exact config 为目标 endpoint 注入 opaque credential，忽略/隔离 `Set-Cookie`，credential/cookie/authorization 在 request receipt、error、event、result 与 resource metadata 中出现次数为零。
+
+结果按 Provider rank 稳定归一，最多 20 项；重复 canonical URL 只保留首项并记录 truncation。Inline 只允许上面的有界 inert title/snippet；Provider raw response、任意正文、超限 snippet、二进制或扩展 provenance 必须写入标记为 untrusted 的 ResultResource，Tool observation/Event/TaskBoard 只保留安全摘要、计数、hash 与 refs。Provider 返回越界 URL、active content、无 provenance、超限结果或 schema drift 时 `WEB_SEARCH_RESULT_INVALID`，不得发布半成功结果。
+
+取消在 fence 前令 network dispatch=0；fence 后传递 AbortSignal。可证明未 dispatch/known-no-effect 才能失败或取消；已 dispatch 且无 durable receipt 时为 `WEB_SEARCH_OUTCOME_UNKNOWN` / `reconciliation-required`，自动 retry 和 fallback count 均为 0。相同 idempotency key/fingerprint 的 terminal replay 返回原 receipt/resource；不同 fingerprint 为 `IDEMPOTENCY_CONFLICT`。Mock 复用 exact selection、limits、normalization、redaction、cancel/reconcile/no-fallback 状态机，但不能声称证明真实 DNS/redirect、credential injection 或 Host network isolation。改变 selection、config fingerprint、network Effect class、limit、provenance/resource/redaction 或 fallback 语义属于 P1 Contract/security review。

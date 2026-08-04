@@ -1,0 +1,365 @@
+{
+  "schemaVersion": "1.0.0",
+  "workOrderId": "WO-ITEM-07-001",
+  "revision": 4,
+  "issuedAt": "2026-08-04T05:35:00+08:00",
+  "issuedBy": "gpt-5.6-sol/xhigh",
+  "itemId": "ITEM-07",
+  "actionId": "ACT-ITEM-07-001",
+  "deliveryPriority": "P0",
+  "releaseTarget": "M3",
+  "artifactState": "draft",
+  "blockers": [
+    {
+      "id": "DECISION-D-11-UNCONFIRMED",
+      "kind": "decision",
+      "summary": "D-11 remains unconfirmed and blocks this release slice",
+      "source": "docs/development/ssot.md#6"
+    },
+    {
+      "id": "SSOT-ITEM-07-NOT-READY",
+      "kind": "dependency",
+      "summary": "ITEM-07 SSOT state is design; dispatch requires ready",
+      "source": "docs/development/ssot.md#ITEM-07"
+    },
+    {
+      "id": "CAP-GPT-5.6-LUNA-MAX",
+      "kind": "capability",
+      "summary": "Current runtime cannot resolve gpt-5.6-luna with reasoning=max",
+      "source": "docs/development/ssot.md#8"
+    }
+  ],
+  "ssotItemStateAtIssue": "design",
+  "sourceSnapshot": {
+    "requirements": {
+      "path": "docs/requirements.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:44e977a0fb9bfc5006815a67be6f6b1b72317e1353a96d735ef184b50df3606a"
+    },
+    "architecture": {
+      "path": "docs/architecture.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:ea02a2d418ba5e049e4ea89f2457f53c24b118344c7f01bae2698cf0fd0f6ea2"
+    },
+    "ssot": {
+      "path": "docs/development/ssot.md",
+      "anchor": "ITEM-07",
+      "digestScope": "registry_row",
+      "digest": "sha256:a7935238460600c079f492a877a8ded850a9f60fc1943420faf3d1e2942b87c4"
+    },
+    "plan": {
+      "path": "docs/items/ITEM-07-agent-start-input/plan.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:29db8ba912d373b2ff211fa43f28c4112644557f1c9a6b1ae8bff7b45c06fc42"
+    },
+    "contract": {
+      "path": "docs/items/ITEM-07-agent-start-input/contract.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:2af7710253a06eb64e7ae863a52c2c0c9b7eaa422ca46a6ebec64921d2718043"
+    },
+    "behavior": {
+      "path": "docs/items/ITEM-07-agent-start-input/behavior.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:d9cdf0ab73afb45c6bd4850d4e2b12b4983b71e3de5e75121a06cf1324cc1957"
+    }
+  },
+  "outcome": "start/continue schema、mode、budget、mount value objects；schema vectors 全通过",
+  "scope": {
+    "included": [
+      "Implement and verify packages/sdk/src/agent/domain/start-input.ts",
+      "Implement and verify packages/sdk/src/agent/domain/execution-mode.ts",
+      "Implement and verify packages/sdk/src/agent/domain/budget.ts",
+      "Implement and verify packages/sdk/src/public/agent/input.ts"
+    ],
+    "excluded": [
+      "共享文档、共享 composition/barrel、其他 Item owner、Host/Provider adapter、Adeptify path 与未登记 vendor 文件"
+    ],
+    "singleCommitBoundary": true
+  },
+  "contractCoverage": {
+    "requirements": [
+      "GAP-02"
+    ],
+    "consumes": [
+      {
+        "id": "CTR-ITEM-03-001",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-03-model-credential-usage/contract.md",
+        "digest": "sha256:15155391911f51ae50a53063923ad37ef5841bb23726cc93c484ed7542352bb1"
+      },
+      {
+        "id": "CTR-ITEM-04-001",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-04-session-operation-resource/contract.md",
+        "digest": "sha256:c45397485ff518c1ccadb5386eb8e1c042c88111af4e17ab884faed4e40b1eaa"
+      },
+      {
+        "id": "CTR-ITEM-12-001",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-07-001",
+        "version": "1",
+        "path": "docs/items/ITEM-07-agent-start-input/contract.md",
+        "digest": "sha256:2af7710253a06eb64e7ae863a52c2c0c9b7eaa422ca46a6ebec64921d2718043"
+      }
+    ],
+    "produces": [
+      {
+        "id": "CTR-ITEM-07-001",
+        "version": "1",
+        "path": "docs/items/ITEM-07-agent-start-input/contract.md",
+        "digest": "sha256:2af7710253a06eb64e7ae863a52c2c0c9b7eaa422ca46a6ebec64921d2718043"
+      }
+    ],
+    "behaviors": [
+      "BEH-ITEM-07-003",
+      "BEH-ITEM-07-011"
+    ],
+    "contractMutationAllowed": false
+  },
+  "prerequisites": {
+    "decisions": [
+      {
+        "id": "D-11",
+        "state": "unconfirmed",
+        "source": "docs/development/ssot.md#D-11",
+        "digest": "sha256:931b47a25407ceb1713d3c036668b88bea8a7b76e00467ad918cbb640953f8e3"
+      }
+    ],
+    "workOrders": [],
+    "capabilities": [
+      {
+        "id": "gpt-5.6-luna/max",
+        "requiredState": "available",
+        "evidenceRef": "dispatch-preflight:model-capability"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "frozen-action-input",
+      "kind": "contract",
+      "sourceRef": "CTR-ITEM-03-001",
+      "typeOrSchema": "requirements §5.6.1；ExactRef/Model/Policy types v1",
+      "required": true,
+      "validation": "All exact refs, source digests, owner scope, revisions, fixtures and prerequisite evidence must match this Work Order revision before the first write"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "atomic-action-output",
+      "kind": "source",
+      "pathOrSymbol": "packages/sdk/src/agent/domain/start-input.ts",
+      "ownerItem": "ITEM-07",
+      "completion": "start/continue schema、mode、budget、mount value objects；schema vectors 全通过"
+    }
+  ],
+  "fileAccess": {
+    "readAllow": [
+      {
+        "path": "docs/items/ITEM-07-agent-start-input/plan.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-07-agent-start-input/contract.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-07-agent-start-input/behavior.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/requirements.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-03-model-credential-usage/contract.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-04-session-operation-resource/contract.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      },
+      {
+        "path": "packages/sdk/test/fixtures/item-07/start-resolution.v1.json",
+        "reason": "Read-only frozen design, contract, fixture, or prerequisite source required by this Action"
+      }
+    ],
+    "writeAllow": [
+      {
+        "path": "packages/sdk/src/agent/domain/start-input.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-07"
+      },
+      {
+        "path": "packages/sdk/src/agent/domain/execution-mode.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-07"
+      },
+      {
+        "path": "packages/sdk/src/agent/domain/budget.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-07"
+      },
+      {
+        "path": "packages/sdk/src/public/agent/input.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-07"
+      }
+    ],
+    "deny": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Requirements are Sol-owned design truth and immutable during execution"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Architecture is Sol-owned design truth and immutable during execution"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Status truth is controlled by the main session, not the executor"
+      },
+      {
+        "path": "docs/items/",
+        "reason": "Item Plan, Contract and Behavior cannot be changed by Luna execution"
+      },
+      {
+        "path": "docs/work-orders/",
+        "reason": "The immutable authorization package cannot be edited by its executor"
+      },
+      {
+        "path": "vendor-unregistered/**",
+        "reason": "Unregistered vendor-in and external runtime dependencies are forbidden"
+      }
+    ],
+    "sharedWrites": []
+  },
+  "fixtures": [
+    {
+      "id": "FX-ITEM-07-001",
+      "path": "packages/sdk/test/fixtures/item-07/start-resolution.v1.json",
+      "kind": "fault_injection",
+      "source": "hand-authored；无正文/secret",
+      "oracle": "24 组 default/Character/override 生成固定 receipt fingerprint 与 effective refs",
+      "sensitivity": "public",
+      "licenseRef": "project-owned"
+    }
+  ],
+  "validation": [
+    {
+      "id": "VAL-ITEM-07-001",
+      "program": "pnpm",
+      "args": [
+        "--filter",
+        "@prologue/sdk",
+        "test",
+        "--",
+        "item-07"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 120,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-03-001",
+        "CTR-ITEM-04-001",
+        "CTR-ITEM-12-001",
+        "CTR-ITEM-07-001",
+        "BEH-ITEM-07-003",
+        "BEH-ITEM-07-011"
+      ],
+      "evidencePath": "artifacts/evidence/work-orders/WO-ITEM-07-001/VAL-ITEM-07-001.report.json"
+    }
+  ],
+  "failureHandling": {
+    "beforeCommit": "Stop with precondition_failed and leave zero Action-owned writes when any digest, ref, fixture, owner, capability or predecessor evidence check fails.",
+    "partialCommit": "Inspect only the Action-owned paths and durable receipts; never infer success from a partial file set or from an external side effect without its receipt.",
+    "crashRecovery": "Resume from the last verified repository or Host receipt when the frozen behavior permits it; otherwise mark reconciliation_required and do not replay an uncertain effect.",
+    "rollbackKind": "revert_patch",
+    "rollbackSteps": [
+      "Preserve validation and crash evidence before changing the patch",
+      "Revert only files in this Work Order write allowlist when no durable fact was published",
+      "Use a compensating change or reconciliation record for any durable or non-replayable fact"
+    ],
+    "nonRollbackable": [
+      "Published immutable receipts, event journal facts, destroyed keys, dispatched external effects and accepted predecessor evidence are never erased or rewritten"
+    ],
+    "contractEscalation": {
+      "triggers": [
+        "public_api",
+        "port_contract",
+        "state_machine",
+        "security",
+        "recovery",
+        "file_owner_conflict"
+      ],
+      "action": "stop_and_request_contract_review"
+    }
+  },
+  "handoff": {
+    "executor": {
+      "model": "gpt-5.6-luna",
+      "reasoning": "max"
+    },
+    "reviewer": {
+      "model": "gpt-5.6-sol",
+      "reasoning": "xhigh"
+    },
+    "evidenceManifestPath": "artifacts/evidence/work-orders/WO-ITEM-07-001-r4.manifest.json",
+    "summaryRequired": true,
+    "unresolvedMustBeEmpty": true
+  },
+  "evidenceRequirements": [
+    {
+      "id": "EV-ITEM-07-001",
+      "kind": "contract",
+      "proves": [
+        "GAP-02",
+        "CTR-ITEM-03-001",
+        "CTR-ITEM-04-001",
+        "CTR-ITEM-12-001",
+        "CTR-ITEM-07-001"
+      ],
+      "acceptance": "Every requirement and exact consumed or produced Contract is pinned to the declared source digest and covered by a passing command receipt."
+    },
+    {
+      "id": "EV-ITEM-07-201",
+      "kind": "behavior",
+      "proves": [
+        "BEH-ITEM-07-003",
+        "BEH-ITEM-07-011"
+      ],
+      "acceptance": "All listed normal, deny, failure, cancellation, timeout, idempotency, concurrency, security and recovery oracles that apply to this Action have explicit passing evidence."
+    },
+    {
+      "id": "EV-ITEM-07-401",
+      "kind": "diff",
+      "proves": [
+        "ACT-ITEM-07-001",
+        "packages/sdk/src/agent/domain/start-input.ts",
+        "packages/sdk/src/agent/domain/execution-mode.ts",
+        "packages/sdk/src/agent/domain/budget.ts",
+        "packages/sdk/src/public/agent/input.ts"
+      ],
+      "acceptance": "Changed files are exactly within the write allowlist, preserve single ownership, contain no unrelated refactor, secret, deep import or unregistered vendor content, and unresolved is empty."
+    }
+  ]
+}

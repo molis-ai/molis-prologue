@@ -1,0 +1,562 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prologue.local/schemas/traceability-manifest/1.0.0",
+  "title": "PrologueTraceabilityManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "manifestRevision",
+    "canonicalization",
+    "sourceSnapshot",
+    "inventories",
+    "workOrders",
+    "links",
+    "gaps",
+    "release"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "manifestRevision": { "type": "integer", "minimum": 1 },
+    "canonicalization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["encoding", "keyOrder", "arrayOrder", "rowKeyFormat", "digestAlgorithm"],
+      "properties": {
+        "encoding": { "const": "UTF-8" },
+        "keyOrder": { "const": "schema-defined" },
+        "arrayOrder": { "const": "UTF-8 lexical by canonical identity" },
+        "rowKeyFormat": {
+          "const": "requirementId::ownerItem::ctrId::behId::workOrderId"
+        },
+        "digestAlgorithm": { "const": "sha256" }
+      }
+    },
+    "sourceSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requirements",
+        "architecture",
+        "ssot",
+        "traceabilitySchema",
+        "compiler",
+        "itemDocuments",
+        "workOrders",
+        "evidenceManifests",
+        "nexusFeatureIndex"
+      ],
+      "properties": {
+        "requirements": { "$ref": "#/$defs/source" },
+        "architecture": { "$ref": "#/$defs/source" },
+        "ssot": { "$ref": "#/$defs/source" },
+        "traceabilitySchema": { "$ref": "#/$defs/source" },
+        "compiler": { "$ref": "#/$defs/source" },
+        "itemDocuments": { "$ref": "#/$defs/sourceSet" },
+        "workOrders": { "$ref": "#/$defs/sourceSet" },
+        "evidenceManifests": { "$ref": "#/$defs/sourceSet" },
+        "nexusFeatureIndex": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "featureCount", "indexDigest", "fileDigest"],
+          "properties": {
+            "path": { "const": "docs/migration/nexus-feature-disposition.yaml" },
+            "featureCount": { "const": 248 },
+            "indexDigest": {
+              "const": "sha256:42e25aa1d645dfe27ada703f94e52bd14cb1fc805b9b27f4cddf38c4ed12e08e"
+            },
+            "fileDigest": { "$ref": "#/$defs/digest" }
+          }
+        }
+      }
+    },
+    "inventories": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["functional", "goals", "nonGoals", "security", "acceptance", "decisions"],
+      "properties": {
+        "functional": {
+          "allOf": [
+            { "$ref": "#/$defs/inventory" },
+            {
+              "type": "object",
+              "properties": {
+                "expectedTotal": { "const": 279 },
+                "expectedPriorityCounts": {
+                  "const": { "P0": 193, "P1": 74, "P2": 12 }
+                },
+                "entries": {
+                  "type": "array",
+                  "minItems": 279,
+                  "maxItems": 279,
+                  "items": { "$ref": "#/$defs/functionalEntry" }
+                }
+              }
+            }
+          ]
+        },
+        "goals": {
+          "allOf": [
+            { "$ref": "#/$defs/inventory" },
+            {
+              "type": "object",
+              "properties": {
+                "expectedTotal": { "const": 10 },
+                "entries": {
+                  "type": "array",
+                  "minItems": 10,
+                  "maxItems": 10,
+                  "items": { "$ref": "#/$defs/governanceEntry" }
+                }
+              }
+            }
+          ]
+        },
+        "nonGoals": {
+          "allOf": [
+            { "$ref": "#/$defs/inventory" },
+            {
+              "type": "object",
+              "properties": {
+                "expectedTotal": { "const": 9 },
+                "entries": {
+                  "type": "array",
+                  "minItems": 9,
+                  "maxItems": 9,
+                  "items": { "$ref": "#/$defs/governanceEntry" }
+                }
+              }
+            }
+          ]
+        },
+        "security": {
+          "allOf": [
+            { "$ref": "#/$defs/inventory" },
+            {
+              "type": "object",
+              "properties": {
+                "expectedTotal": { "const": 15 },
+                "entries": {
+                  "type": "array",
+                  "minItems": 15,
+                  "maxItems": 15,
+                  "items": { "$ref": "#/$defs/governanceEntry" }
+                }
+              }
+            }
+          ]
+        },
+        "acceptance": {
+          "allOf": [
+            { "$ref": "#/$defs/inventory" },
+            {
+              "type": "object",
+              "properties": {
+                "expectedTotal": { "const": 26 },
+                "entries": {
+                  "type": "array",
+                  "minItems": 26,
+                  "maxItems": 26,
+                  "items": { "$ref": "#/$defs/governanceEntry" }
+                }
+              }
+            }
+          ]
+        },
+        "decisions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["expectedTotal", "entries"],
+          "properties": {
+            "expectedTotal": { "const": 13 },
+            "entries": {
+              "type": "array",
+              "minItems": 13,
+              "maxItems": 13,
+              "items": { "$ref": "#/$defs/decisionEntry" }
+            }
+          }
+        }
+      }
+    },
+    "workOrders": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/workOrderSummary" }
+    },
+    "links": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/link" }
+    },
+    "gaps": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/gap" }
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "p0PassCount", "p0RequiredCount", "blockingDecisionIds", "blockingCapabilityIds"],
+      "properties": {
+        "verdict": { "enum": ["blocked-decision", "blocked-capability"] },
+        "p0PassCount": { "const": 0 },
+        "p0RequiredCount": { "const": 193 },
+        "blockingDecisionIds": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^D-(0[1-9]|1[0-3])$" },
+          "uniqueItems": true
+        },
+        "blockingCapabilityIds": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 2 },
+          "uniqueItems": true
+        }
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "digest"],
+      "properties": {
+        "path": { "type": "string", "minLength": 3 },
+        "digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "sourceSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pathGlob", "fileCount", "digest"],
+      "properties": {
+        "pathGlob": { "type": "string", "minLength": 3 },
+        "fileCount": { "type": "integer", "minimum": 0 },
+        "digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "priorityCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["P0", "P1", "P2"],
+      "properties": {
+        "P0": { "type": "integer", "minimum": 0 },
+        "P1": { "type": "integer", "minimum": 0 },
+        "P2": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "inventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceSection", "expectedTotal", "entries"],
+      "properties": {
+        "sourceSection": { "type": "string", "minLength": 2 },
+        "expectedTotal": { "type": "integer", "minimum": 1 },
+        "expectedPriorityCounts": { "$ref": "#/$defs/priorityCounts" },
+        "entries": { "type": "array" }
+      }
+    },
+    "functionalEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "priority",
+        "sourceTags",
+        "sourceRef",
+        "primaryOwnerItem",
+        "ownerItems",
+        "requiredConsumerItems",
+        "scopeState",
+        "closureRule",
+        "releaseTargets",
+        "linkRowKeys",
+        "gapIds",
+        "releaseVerdict"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9-]*$" },
+        "title": { "type": "string", "minLength": 1 },
+        "priority": { "enum": ["P0", "P1", "P2"] },
+        "sourceTags": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "sourceRef": { "type": "string", "pattern": "^docs/requirements\\.md#5" },
+        "primaryOwnerItem": { "$ref": "#/$defs/itemId" },
+        "ownerItems": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/itemId" },
+          "uniqueItems": true
+        },
+        "requiredConsumerItems": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/itemId" },
+          "uniqueItems": true
+        },
+        "scopeState": { "enum": ["required", "gated", "deferred"] },
+        "closureRule": {
+          "enum": ["all-required-links", "primary-plus-consumer-gates", "deferred"]
+        },
+        "releaseTargets": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "V1.x", "P2"] },
+          "uniqueItems": true
+        },
+        "linkRowKeys": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/rowKey" },
+          "uniqueItems": true
+        },
+        "gapIds": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^GAP-TRC-[0-9]{3}$" },
+          "uniqueItems": true
+        },
+        "releaseVerdict": { "enum": ["blocked-decision", "blocked-capability"] }
+      }
+    },
+    "governanceEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "sourceRef", "ownerItems", "disposition", "closureRule", "closureGateRefs", "linkRowKeys", "gapIds"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^(G(?:[1-9]|10)|N(?:[1-6]|8|9|10)|SEC-(?:0[1-9]|1[0-5])|AC-(?:[1-9]|1[0-9]|2[0-6]))$" },
+        "text": { "type": "string", "minLength": 1 },
+        "sourceRef": { "type": "string", "minLength": 3 },
+        "ownerItems": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/itemId" },
+          "uniqueItems": true
+        },
+        "disposition": { "enum": ["required", "excluded", "acceptance-gate"] },
+        "closureRule": {
+          "enum": ["all-required-links", "primary-plus-consumer-gates", "aggregate-all-P0-links", "excluded-boundary"]
+        },
+        "closureGateRefs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 2 },
+          "uniqueItems": true
+        },
+        "linkRowKeys": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/rowKey" },
+          "uniqueItems": true
+        },
+        "gapIds": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^GAP-TRC-[0-9]{3}$" },
+          "uniqueItems": true
+        }
+      }
+    },
+    "decisionEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "question", "recommended", "state", "blockingItems", "sourceRef"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^D-(0[1-9]|1[0-3])$" },
+        "question": { "type": "string", "minLength": 1 },
+        "recommended": { "type": "string", "minLength": 1 },
+        "state": { "enum": ["confirmed", "unconfirmed"] },
+        "blockingItems": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "sourceRef": { "const": "docs/development/ssot.md#6" }
+      }
+    },
+    "itemId": {
+      "type": "string",
+      "pattern": "^ITEM-(0[1-9]|1[0-9]|2[0-9]|30)$"
+    },
+    "rowKey": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9-]*::ITEM-(0[1-9]|1[0-9]|2[0-9]|30)::CTR-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}::BEH-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}::WO-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}(?:-[A-Z][0-9]*)?$"
+    },
+    "workOrderSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision",
+        "itemId",
+        "actionId",
+        "artifactState",
+        "deliveryPriority",
+        "releaseTarget",
+        "digest",
+        "validationRefs",
+        "evidenceRefs",
+        "evidenceState",
+        "evidenceManifestPath"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^WO-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}(?:-[A-Z][0-9]*)?$" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "itemId": { "$ref": "#/$defs/itemId" },
+        "actionId": { "type": "string", "pattern": "^ACT-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}$" },
+        "artifactState": { "enum": ["draft", "dispatchable", "superseded"] },
+        "deliveryPriority": { "enum": ["P0", "P1", "P2", "governance"] },
+        "releaseTarget": { "enum": ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "V1.x", "P2"] },
+        "digest": { "$ref": "#/$defs/digest" },
+        "validationRefs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/validationRef" }
+        },
+        "evidenceRefs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/evidenceRef" }
+        },
+        "evidenceState": { "const": "missing" },
+        "evidenceManifestPath": { "type": "string", "minLength": 3 }
+      }
+    },
+    "validationRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "commandDigest", "evidencePath"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^VAL-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}$" },
+        "commandDigest": { "$ref": "#/$defs/digest" },
+        "evidencePath": { "type": "string", "minLength": 3 }
+      }
+    },
+    "evidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "state"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^EV-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}$" },
+        "kind": { "enum": ["contract", "behavior", "diff", "host", "recovery", "security", "consumer", "migration", "release"] },
+        "state": { "enum": ["missing", "submitted", "accepted", "rejected", "superseded"] }
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rowKey",
+        "requirementId",
+        "requirementClass",
+        "priority",
+        "ownerItem",
+        "ownerRole",
+        "ctr",
+        "behavior",
+        "workOrder",
+        "validationRefs",
+        "evidenceRefs",
+        "consumerRefs",
+        "gateRefs",
+        "evidenceState",
+        "releaseVerdict"
+      ],
+      "properties": {
+        "rowKey": { "$ref": "#/$defs/rowKey" },
+        "requirementId": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9-]*$" },
+        "requirementClass": { "enum": ["functional", "goal", "non-goal", "security", "acceptance"] },
+        "priority": { "enum": ["P0", "P1", "P2", "governance"] },
+        "ownerItem": { "$ref": "#/$defs/itemId" },
+        "ownerRole": { "enum": ["primary", "composite", "consumer"] },
+        "ctr": { "$ref": "#/$defs/contractRef" },
+        "behavior": { "$ref": "#/$defs/behaviorRef" },
+        "workOrder": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "revision", "artifactState", "deliveryPriority", "releaseTarget", "digest"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^WO-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}(?:-[A-Z][0-9]*)?$" },
+            "revision": { "type": "integer", "minimum": 1 },
+            "artifactState": { "enum": ["draft", "dispatchable", "superseded"] },
+            "deliveryPriority": { "enum": ["P0", "P1", "P2", "governance"] },
+            "releaseTarget": { "enum": ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "V1.x", "P2"] },
+            "digest": { "$ref": "#/$defs/digest" }
+          }
+        },
+        "validationRefs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^VAL-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}$" },
+          "uniqueItems": true
+        },
+        "evidenceRefs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^EV-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}$" },
+          "uniqueItems": true
+        },
+        "consumerRefs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 2 },
+          "uniqueItems": true
+        },
+        "gateRefs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 2 },
+          "uniqueItems": true
+        },
+        "evidenceState": { "const": "missing" },
+        "releaseVerdict": { "enum": ["blocked-decision", "blocked-capability"] }
+      }
+    },
+    "contractRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "path", "digest"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^CTR-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}$" },
+        "version": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "pattern": "^docs/items/ITEM-" },
+        "digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "behaviorRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "path", "digest"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^BEH-ITEM-(0[1-9]|1[0-9]|2[0-9]|30)-[0-9]{3}$" },
+        "path": { "type": "string", "pattern": "^docs/items/ITEM-" },
+        "digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "severity", "kind", "affectedIds", "summary", "evidence", "releaseImpact"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^GAP-TRC-[0-9]{3}$" },
+        "severity": { "enum": ["P0", "P1", "P2", "governance"] },
+        "kind": { "enum": ["missing-owner", "missing-contract", "missing-behavior", "missing-work-order", "priority-mismatch", "release-target-mismatch", "missing-evidence", "decision", "source-drift", "semantic-ambiguity"] },
+        "affectedIds": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "summary": { "type": "string", "minLength": 5 },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 3 },
+          "uniqueItems": true
+        },
+        "releaseImpact": { "enum": ["blocked-decision", "blocked-capability"] }
+      }
+    }
+  }
+}

@@ -1,0 +1,451 @@
+{
+  "schemaVersion": "1.0.0",
+  "workOrderId": "WO-ITEM-15-014",
+  "revision": 1,
+  "issuedAt": "2026-08-04T23:59:45+08:00",
+  "issuedBy": "gpt-5.6-sol/xhigh",
+  "itemId": "ITEM-15",
+  "actionId": "ACT-ITEM-15-014",
+  "deliveryPriority": "P1",
+  "releaseTarget": "V1.x",
+  "artifactState": "draft",
+  "blockers": [
+    {
+      "id": "B-SSOT-ITEM-15",
+      "kind": "dependency",
+      "summary": "ITEM-15 remains in SSOT design state and is not ready for execution",
+      "source": "docs/development/ssot.md#ITEM-15"
+    },
+    {
+      "id": "B-LUNA-MAX-UNAVAILABLE",
+      "kind": "capability",
+      "summary": "gpt-5.6-luna with max reasoning is unavailable in the current execution environment",
+      "source": "AGENTS.md#模型与-Agent-分工"
+    }
+  ],
+  "ssotItemStateAtIssue": "design",
+  "sourceSnapshot": {
+    "requirements": {
+      "path": "docs/requirements.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:44e977a0fb9bfc5006815a67be6f6b1b72317e1353a96d735ef184b50df3606a"
+    },
+    "architecture": {
+      "path": "docs/architecture.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:ea02a2d418ba5e049e4ea89f2457f53c24b118344c7f01bae2698cf0fd0f6ea2"
+    },
+    "ssot": {
+      "path": "docs/development/ssot.md",
+      "anchor": "ITEM-15",
+      "digestScope": "registry_row",
+      "digest": "sha256:3d3f836a9f1eef1ac3aa10d12409f996c4cab4a97897905808c0e6e8dc07d9bc"
+    },
+    "plan": {
+      "path": "docs/items/ITEM-15-hooks/plan.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:199da69d01ca039566b475583ca2e648fe2046f9ff7102e29cb819f8c4a8256f"
+    },
+    "contract": {
+      "path": "docs/items/ITEM-15-hooks/contract.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:604975cfdda025ddb9fd4a131d9ef9bb12fbd887ed15f81bb87855d7407a1ad9"
+    },
+    "behavior": {
+      "path": "docs/items/ITEM-15-hooks/behavior.md",
+      "digestScope": "whole_file",
+      "digest": "sha256:71afdfeb3793d171721c642e05b5031a41455dbcc56c079f32cd2da663f84e9e"
+    }
+  },
+  "outcome": "Deliver P1 http and prompt Hook handlers through the canonical network/model Effect, Policy and Approval chain with exact handler selection, redaction, cancel/reconcile and zero fallback.",
+  "scope": {
+    "included": [
+      "Implement ACT-ITEM-15-014 only for HK-07b",
+      "Use exact endpoint/model/Contract/Function/config refs and canonical Effect/Policy/Approval/fence paths",
+      "Prove unavailable, deny, cancel, unknown, replay, redaction and no-fallback behavior with FX-ITEM-15-009"
+    ],
+    "excluded": [
+      "No callback, command, alternate endpoint/model/provider, web-fetch or unauthenticated fallback",
+      "No direct Provider adapter, readable credential, cookie jar, raw prompt/model/network body or second Effect owner",
+      "No writes outside the three ITEM-15 owner paths"
+    ],
+    "singleCommitBoundary": true
+  },
+  "contractCoverage": {
+    "requirements": [
+      "HK-07b"
+    ],
+    "consumes": [
+      {
+        "id": "CTR-ITEM-03-004",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-03-model-credential-usage/contract.md",
+        "digest": "sha256:15155391911f51ae50a53063923ad37ef5841bb23726cc93c484ed7542352bb1"
+      },
+      {
+        "id": "CTR-ITEM-05-001",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-05-contract-product-function/contract.md",
+        "digest": "sha256:9dc84f7fec5ec234d8ba78cabb7ee42be658ee5a87d7e3e880c95bf6cf9ae622"
+      },
+      {
+        "id": "CTR-ITEM-05-004",
+        "version": "1.0.0-rc.1",
+        "path": "docs/items/ITEM-05-contract-product-function/contract.md",
+        "digest": "sha256:9dc84f7fec5ec234d8ba78cabb7ee42be658ee5a87d7e3e880c95bf6cf9ae622"
+      },
+      {
+        "id": "CTR-ITEM-10-004",
+        "version": "1",
+        "path": "docs/items/ITEM-10-hitl-effect-reconcile/contract.md",
+        "digest": "sha256:54a80afd17d127c4084d675749f941510518aa3c7c73cefb10eb6fbaa403e864"
+      },
+      {
+        "id": "CTR-ITEM-10-005",
+        "version": "1",
+        "path": "docs/items/ITEM-10-hitl-effect-reconcile/contract.md",
+        "digest": "sha256:54a80afd17d127c4084d675749f941510518aa3c7c73cefb10eb6fbaa403e864"
+      },
+      {
+        "id": "CTR-ITEM-12-001",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-12-002",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-12-005",
+        "version": "1",
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "digest": "sha256:f20ad30b8090d29603d34d4d27d5bbd643abad645861fb33ed4e4151bc6472c0"
+      },
+      {
+        "id": "CTR-ITEM-15-006",
+        "version": "1",
+        "path": "docs/items/ITEM-15-hooks/contract.md",
+        "digest": "sha256:604975cfdda025ddb9fd4a131d9ef9bb12fbd887ed15f81bb87855d7407a1ad9"
+      }
+    ],
+    "produces": [
+      {
+        "id": "CTR-ITEM-15-006",
+        "version": "1",
+        "path": "docs/items/ITEM-15-hooks/contract.md",
+        "digest": "sha256:604975cfdda025ddb9fd4a131d9ef9bb12fbd887ed15f81bb87855d7407a1ad9"
+      }
+    ],
+    "behaviors": [
+      "BEH-ITEM-15-018"
+    ],
+    "contractMutationAllowed": false
+  },
+  "prerequisites": {
+    "decisions": [],
+    "workOrders": [
+      {
+        "workOrderId": "WO-ITEM-15-009",
+        "revision": 4,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/ITEM-15/WO-ITEM-15-009.evidence.json",
+        "manifestDigest": null
+      },
+      {
+        "workOrderId": "WO-ITEM-15-004",
+        "revision": 5,
+        "state": "pending",
+        "manifestPath": "artifacts/evidence/ITEM-15/WO-ITEM-15-004.evidence.json",
+        "manifestDigest": null
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "gpt-5.6-luna-max",
+        "requiredState": "available",
+        "evidenceRef": "environment:model-capability-preflight"
+      },
+      {
+        "id": "node-toolchain",
+        "requiredState": "available",
+        "evidenceRef": "preflight:corepack-pnpm-version"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "action_design",
+      "kind": "artifact",
+      "sourceRef": "docs/items/ITEM-15-hooks/plan.md#ACT-ITEM-15-014",
+      "typeOrSchema": "frozen-action-row-v1",
+      "required": true,
+      "validation": "Action, P1 boundary, exact prerequisites, owner paths and deny semantics must match the pinned plan digest"
+    },
+    {
+      "id": "contract_bundle",
+      "kind": "contract",
+      "sourceRef": "CTR-ITEM-03-004,CTR-ITEM-05-001,CTR-ITEM-05-004,CTR-ITEM-10-004,CTR-ITEM-10-005,CTR-ITEM-12-001,CTR-ITEM-12-002,CTR-ITEM-12-005,CTR-ITEM-15-006",
+      "typeOrSchema": "exact-contract-ref-set-v1",
+      "required": true,
+      "validation": "Every CTR id, version, path and digest must match contractCoverage.consumes before the first write"
+    },
+    {
+      "id": "oracle_fixture",
+      "kind": "fixture",
+      "sourceRef": "packages/sdk/test/item-15/fixtures/http-prompt-handler-v1.json",
+      "typeOrSchema": "FX-ITEM-15-009",
+      "required": true,
+      "validation": "Fixture path, exact oracle matrix, sensitivity and license must match this Work Order"
+    },
+    {
+      "id": "predecessor_1",
+      "kind": "predecessor_evidence",
+      "sourceRef": "artifacts/evidence/ITEM-15/WO-ITEM-15-009.evidence.json",
+      "typeOrSchema": "work-order-evidence-manifest-1.0.0",
+      "required": true,
+      "validation": "WO-ITEM-15-009 evidence must be accepted at the pinned revision before dispatch"
+    },
+    {
+      "id": "predecessor_2",
+      "kind": "predecessor_evidence",
+      "sourceRef": "artifacts/evidence/ITEM-15/WO-ITEM-15-004.evidence.json",
+      "typeOrSchema": "work-order-evidence-manifest-1.0.0",
+      "required": true,
+      "validation": "WO-ITEM-15-004 evidence must be accepted at the pinned revision before dispatch"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "http_prompt_handler_slice",
+      "kind": "source",
+      "pathOrSymbol": "packages/sdk/src/hooks/adapters/http-handler.ts | packages/sdk/src/hooks/adapters/prompt-handler.ts | packages/sdk/test/item-15/http-prompt-handler.test.ts",
+      "ownerItem": "ITEM-15",
+      "completion": "All three owner paths implement only ACT-ITEM-15-014 and VAL-ITEM-15-006 proves CTR-ITEM-15-006 with BEH-ITEM-15-018 and no unresolved findings"
+    }
+  ],
+  "fileAccess": {
+    "readAllow": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-15-hooks/plan.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-15-hooks/contract.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-15-hooks/behavior.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-03-model-credential-usage/contract.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-05-contract-product-function/contract.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-10-hitl-effect-reconcile/contract.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "docs/items/ITEM-12-policy-sandbox/contract.md",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      },
+      {
+        "path": "packages/sdk/test/item-15/fixtures/http-prompt-handler-v1.json",
+        "reason": "Read frozen Action, Contract, Behavior, source snapshot, predecessor boundary or oracle input"
+      }
+    ],
+    "writeAllow": [
+      {
+        "path": "packages/sdk/src/hooks/adapters/http-handler.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-15"
+      },
+      {
+        "path": "packages/sdk/src/hooks/adapters/prompt-handler.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-15"
+      },
+      {
+        "path": "packages/sdk/test/item-15/http-prompt-handler.test.ts",
+        "mode": "create_or_modify",
+        "ownerItem": "ITEM-15"
+      }
+    ],
+    "deny": [
+      {
+        "path": "docs/requirements.md",
+        "reason": "Requirements are frozen Sol-owned truth"
+      },
+      {
+        "path": "docs/architecture.md",
+        "reason": "Architecture changes require contract review"
+      },
+      {
+        "path": "docs/development/ssot.md",
+        "reason": "Executor cannot update delivery status or evidence acceptance"
+      },
+      {
+        "path": "docs/items/ITEM-15-*/**",
+        "reason": "Item design documents are immutable during execution"
+      },
+      {
+        "path": "packages/sdk/src/composition/index.ts",
+        "reason": "Shared composition root is integrated by ITEM-01"
+      },
+      {
+        "path": "packages/sdk/src/public/index.ts",
+        "reason": "Shared public barrel is integrated by ITEM-01"
+      },
+      {
+        "path": "docs/VENDOR.md",
+        "reason": "This Work Order authorizes no vendor-in"
+      },
+      {
+        "path": "**/@adeptify/**",
+        "reason": "Adeptify runtime and path dependencies are forbidden"
+      },
+      {
+        "path": "packages/sdk/src/model/**",
+        "reason": "ITEM-03 owns Model Call and Provider selection"
+      },
+      {
+        "path": "packages/sdk/src/function/**",
+        "reason": "ITEM-05 owns Product Function execution"
+      },
+      {
+        "path": "packages/sdk/src/effect/**",
+        "reason": "ITEM-10 owns canonical Effect state and receipts"
+      },
+      {
+        "path": "packages/sdk/src/policy/**",
+        "reason": "ITEM-12 owns Policy evaluation"
+      },
+      {
+        "path": "packages/sdk/src/tool/**",
+        "reason": "ITEM-14 owns Tool and web-fetch execution"
+      },
+      {
+        "path": "packages/host/**",
+        "reason": "Host owns network and credential enforcement"
+      },
+      {
+        "path": "crates/**",
+        "reason": "Rust Host implementation is outside ITEM-15"
+      }
+    ],
+    "sharedWrites": []
+  },
+  "fixtures": [
+    {
+      "id": "FX-ITEM-15-009",
+      "path": "packages/sdk/test/item-15/fixtures/http-prompt-handler-v1.json",
+      "kind": "golden",
+      "source": "synthetic endpoint/model/config refs, secret/cookie canaries and dispatch crash schedule",
+      "oracle": "Exact handler selection and one canonical Effect; deny/unavailable dispatch=0; cancel/unknown/replay exact; body/credential/cookie leak=0; all fallback counters=0",
+      "sensitivity": "synthetic_sensitive",
+      "licenseRef": "project-owned"
+    }
+  ],
+  "validation": [
+    {
+      "id": "VAL-ITEM-15-006",
+      "program": "corepack",
+      "args": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "packages/sdk/test/item-15/http-prompt-handler.test.ts",
+        "--reporter=json",
+        "--outputFile=artifacts/evidence/item-15/VAL-ITEM-15-006.json"
+      ],
+      "cwd": "/Users/yijunwang/code/prologue",
+      "environmentAllowlist": [],
+      "timeoutSeconds": 300,
+      "expectedExitCodes": [
+        0
+      ],
+      "proves": [
+        "CTR-ITEM-15-006",
+        "BEH-ITEM-15-018"
+      ],
+      "evidencePath": "artifacts/evidence/item-15/VAL-ITEM-15-006.json"
+    }
+  ],
+  "failureHandling": {
+    "beforeCommit": "If any exact handler/config/model/endpoint/credential/Host/Policy/Approval, source digest, fixture or predecessor check fails, stop with zero external dispatch and zero allowlisted writes.",
+    "partialCommit": "A partial adapter/test set is not published. Revert only the three allowlisted paths; if an external dispatch occurred, preserve canonical Effect/downstream truth and do not report a successful Hook outcome.",
+    "crashRecovery": "Before fence, cancel with dispatch=0. After network/model dispatch without a durable receipt, mark HOOK_HANDLER_OUTCOME_UNKNOWN and reconciliation-required; target pre-chain, automatic retry and every fallback remain stopped.",
+    "rollbackKind": "revert_patch",
+    "rollbackSteps": [
+      "Preserve validation, Effect, downstream and redaction evidence",
+      "Revert only the three ACT-ITEM-15-014 allowlisted paths when no non-replayable fact was dispatched",
+      "Require a new Sol-reviewed revision for handler selection, Effect, Policy, capability, redaction, retry/fallback, public or owner changes"
+    ],
+    "nonRollbackable": [
+      "Dispatched network/model effects, durable downstream/Hook receipts and accepted predecessor evidence are append-only"
+    ],
+    "contractEscalation": {
+      "triggers": [
+        "public_api",
+        "port_contract",
+        "state_machine",
+        "security",
+        "recovery",
+        "file_owner_conflict"
+      ],
+      "action": "stop_and_request_contract_review"
+    }
+  },
+  "handoff": {
+    "executor": {
+      "model": "gpt-5.6-luna",
+      "reasoning": "max"
+    },
+    "reviewer": {
+      "model": "gpt-5.6-sol",
+      "reasoning": "xhigh"
+    },
+    "evidenceManifestPath": "artifacts/evidence/ITEM-15/WO-ITEM-15-014.evidence.json",
+    "summaryRequired": true,
+    "unresolvedMustBeEmpty": true
+  },
+  "evidenceRequirements": [
+    {
+      "id": "EV-ITEM-15-027",
+      "kind": "contract",
+      "proves": [
+        "HK-07b",
+        "CTR-ITEM-15-006"
+      ],
+      "acceptance": "Exact http/prompt handler selection, canonical Effect/Policy/Approval chain, stable errors, bounded public projection and no-fallback semantics match the frozen contract digest and pass VAL-ITEM-15-006."
+    },
+    {
+      "id": "EV-ITEM-15-028",
+      "kind": "behavior",
+      "proves": [
+        "BEH-ITEM-15-018"
+      ],
+      "acceptance": "Success, deny, unavailable, pre/post-fence cancel, crash/reconcile, terminal replay, zero-canary redaction and zero fallback oracles pass with exact dispatch counters."
+    }
+  ]
+}
