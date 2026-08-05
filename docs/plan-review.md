@@ -23,6 +23,16 @@
 | HITL 词表 | 统一 **`Pending`** 一种 durable 实体；`kind` = `text` \| `single_choice` \| `confirmation` \| `effect_approval`（decision 用 allow/adjust/deny/later）。旧名 PendingInput/DecisionGate 仅 alias |
 | Plugin 与 P0 | **Plugin 合同机制**（manifest、install/enable/disable、recipe/skill/tool 贡献、权限 diff）要有；**远程市场 / 全量 Hooks 打包 / 商店 UI** 后置。场景包（Coding/Research）走 Plugin **数据包**，优先级 P1 |
 | system-tooling | 所有 agent 类 recipe 的 **不可关 atom**；不能被 material 开关或 plugin overlay 关掉 |
+| Refinement 默认 on 的解释 | **`refinement` 默认 on = `standard` 预置的 verification 阶段**（同一 Run 内校验产物）；detached 评审 / 完整 refine 流程仍按策略显式启用，避免默认每 Run 额外烧钱（R120，产品方 2026-08-05 确认默认 on） |
+| Heartbeat 语义 | **Heartbeat P0 = Runtime 存活期间**的 session-attached 线程唤醒；Headless（D-06）保持 P1，不因 Heartbeat 提前；若未来要求 App 关闭仍跑，必须先升 Headless（R101，产品方 2026-08-05 确认 P0） |
+
+### 状态速览（2026-08-05）
+
+| 状态 | 条目 |
+|---|---|
+| **已确认待落地** | 「本文已闭合的裁决」表全部；R9（steer，P0）；R101（Heartbeat，P0）；R116（UI-control Tool，P0）；R117（Composable Core，P0）；R118（Goal 并入 TaskBoard，P0）；R119（wait-any/wait-all，P0）；R120（开关 P0 / 流程 P1）；R121（Character = Agent，P0）；R122（Handoff P2 / Fork P1）；R123（编排控制面，P0） |
+| **已丢弃** | 持久 / 交互式 Shell（产品方 2026-08-05 明确不要，见 class c） |
+| **默认待裁决** | 其余 R 行（评审建议，未获产品方确认前不回写 requirements / architecture / ssot） |
 
 ---
 
@@ -36,11 +46,11 @@
 | R6 | Subagent 权限：`childEffective ⊆ parent…`，**允许相等** | 自身；CodePilot | 「真子集」与「可相等」混用 | 禁止扩大任一分量；Spawn 深度与禁止子再开子；与 R46 ceiling 一致 |
 | R7 | 多文件 mutation 在 Checkpoint 失败/部分成功时的唯一策略 | 自身 | partial 后继续/停止/补偿未唯一 | **P0 固定**：同批任一份 checkpoint 创建/绑定失败 → **整批零写入**（无 partial commit）。逐文件独立 commit 仅可作显式 P1 API，不得与 P0 批处理语义混用 |
 | R8 | 未装配 module 的 facade：不存在 vs `CAPABILITY_UNAVAILABLE` | 自身；Pi | 单包面长，第三方默认全家桶在 | 关闭则稳定错误、零副作用；Mock 不谎称已装配；未装 Coding/Research 插件时 recipe 亦 unavailable |
-| R9 | Agent loop 补齐 steer / 消息队列，并与 stop·pause·`Pending` 区分 | Pi；qm | 缺「人推引擎」中途注入 | 取消 Attempt / 下轮前注入 / queue mode；**Pending = 引擎等人**；**steer = 人推引擎** |
+| R9 | Agent loop 补齐 steer / 消息队列，并与 stop·pause·`Pending` 区分 | Pi；qm；Codex 编排文章对照（2026-08-05） | 缺「人推引擎」中途注入 | **产品方确认 steer = P0（2026-08-05）**。steer 语义钉死：向 running Turn 追加方向、不新建 Turn、**不改变当前 Turn 已冻结的 model/cwd/outputSchema**（对齐 ITEM-07 frozen resolution；本轮内轻推、不重新解析）；空闲线程用 continue / delivery。与 Intervention 分工：intervention = 锚点级重定向，新 continuation 可重新 resolve（新 receipt），但不得扩权、不得改写已提交事实（对齐 ITEM-17 fixture）。取消 Attempt / 下轮前注入 / queue mode；**Pending = 引擎等人**；**steer = 人推引擎** |
 | R10 | Tool broker 统一模型可见有界视图：inline 预算 → 摘要 + ResultResourceRef | Pi | 截断语义可各工具私自定义 | 禁止 builtin 私自截断；与 redaction 共用规则 |
 | R11 | Model Call 增加 prompt cache / usage 归一字段（可 unknown） | Pi | 长会话成本与 provider 行为难解释 | cacheRetention、命中字段归一；compaction 后失效策略 |
 | R12 | 增加 project trust（配置/扩展信任 ≠ 写权限） | Pi | authorized-root 不覆盖项目配置信任 | trust receipt；未信任不加载项目 Hook/Plugin/自动 Skill |
-| R13 | ContextPack 带 provenance；非 user 来源可收紧工具 | qm（规则化，不抄 ML） | 出站强、入站提权未合同化 | user/tool/mcp/web/memory；非 user 可 ask 或禁提权 tool |
+| R13 | ContextPack 带 provenance；非 user 来源可收紧工具；**跨 Session/Delivery 读回内容统一 untrusted 规则族** | qm（规则化，不抄 ML）；Codex 编排文章对照（2026-08-05） | 出站强、入站提权未合同化；跨会话标题/摘要/汇报不得当指令 | user/tool/mcp/web/memory + 跨 Session/Delivery/wait 读回内容 = **数据非指令（never-as-instructions）**，不得提升权限；R119 / R123 / DLV-08 引用同一规则族，不各写一套 |
 | R14 | Background 增加有界 ProcessWatch | qm | 缺长跑进程 pattern 唤醒 | processId + 受限 pattern + TTL + cancel |
 | R15 | Subagent 有依赖必须走 Board durable edge + terminal 注入 | CodePilot | 同批 tool 顺序≠结果依赖 | 无 depends_on 可并行；有则启动前注入 upstream receipt |
 | R16 | Run 级 tool snapshot 冻结；动态 Tool 仅后续 Run 或显式 refresh | Pi | 运行中工具集变则恢复/权限不可复现 | 新 fingerprint；running Attempt 默认不可见新工具 |
@@ -73,7 +83,7 @@
 | R43 | **系统原生 Tool 闭集**：模型可见 = exact Tool id + schema + effectClass + 系统 prompt 片段（R50 atom） | 自身；Adeptify；Pi/CC | facade 有、模型面未钉 | 见「系统 Tool 配对」；未入闭集的只能 App/SDK API，禁止自然语言假装调用 |
 | R44 | **Skill 默认经系统 Tool `invoke-skill` 调用** | Adeptify skill-tool | 有 invoke API、无模型面 | 输入：exact skillRef 或未过期 SkillIntent + args；走 broker+权限岛。**L1 可选**关闭该 Tool（姿态 B），catalog/prompt 同步隐藏 |
 | R45 | **Exit Plan 系统 Tool `exit-plan`** | Claude ExitPlanMode | 仅有 App API | prepare → `Pending` kind=confirmation → commit receipt；与 A-08b 同一证据；未批准写/命令 Tool 调用=0 |
-| R46 | **模型驱动编排：`spawn-subagent` 属编码 Agent 内核；Board 改图按需** | Adeptify/CodePilot | 仅有 application API | **`spawn-subagent`**：编码 Agent 内核（见 R1），ceiling 服从 R6。**`taskboard.ingest-plan` / 改图**：默认可系统 Tool；若产品仅 App 编排则 **不进闭集** 且 prompt 禁止伪 spawn/改图。禁止自然语言假装 |
+| R46 | **模型驱动编排：`spawn-subagent` 属编码 Agent 内核；Board 改图按需** | Adeptify/CodePilot | 仅有 application API | **`spawn-subagent`**：编码 Agent 内核（见 R1），ceiling 服从 R6。**`taskboard.ingest-plan` / 改图**：默认可系统 Tool；若产品仅 App 编排则 **不进闭集** 且 prompt 禁止伪 spawn/改图。禁止自然语言假装。注：R123（产品方确认 P0）已将**跨 Session 编排工具集**统一进闭集（R43 扩展），本条“仅 App 编排则不进闭集”只适用于 taskboard 改图类工具，跨 Session 工具集不再可选 |
 | R47 | **AskUser 补齐 schema/prompt；与 effect_approval 分工** | Adeptify；T-18 | schema 薄、与审批混 | `ask-user` → `Pending` kind=text\|single_choice\|confirmation；**副作用审批不走 ask-user**（`Pending` kind=effect_approval）；prompt：缺信息才 ask |
 | R48 | **Todo（P1）**：要么不进模型面，要么单一 `todo` Tool **只写 Board** | Cursor/CC；R26 | 第二写入 owner 风险 | **禁止** session checklist 独立存储；投影可读 Board |
 | R49 | **Artifact 领域 Tool + Memory 策略**（Memory 保持独立域） | Adeptify；T-19；R22 | schema/何时写未钉 | Artifact：每 kind 最多一组 domain tools，Admin 同 owner。Memory：**默认不暴露 write tool**；显式 policy 才暴露；Harvest 默认 candidate；禁止静默长期记忆 |
@@ -128,7 +138,7 @@
 | R98 | **Host 能力矩阵与「假称 sandbox」检测** | 原始可加强 | D-09/P 有原则，缺自动化「capability truth 撒谎」验收 | Mock/Host 自报 sandbox 级别与实测 probe 不一致 → fail；对接 AC-8 |
 | R99 | **O-05 与 S-10 隐私能力合并或正式 alias** | 原始重复 | O-05「隐私模式隐藏 reasoning」与 S-10「Session privacy 隐藏 reasoning/调试」同为 P1、语义重叠 | 单一 primary ID + alias（如 M-10/M-10b 规则）；同一 API 开关与 receipt 字段 |
 | R100 | **CARD-01 相对 O-08 的 alias/覆盖规则写死** | 原始重复风险 | CARD-01 写「见 O-08」但仍独立 P1 行，易双关闭证据 | CARD-01 = O-08 alias 或 card.action 子条款；trace 不得双 primary |
-| R101 | **FEED-01 定时拉取与 A-34 cron/队列的调度 owner** | 原始边界不周 | 两者都涉及时钟触发与后台执行，易双写 schedule | A-34 = 通用 Job/cron/lease；FEED-01 = Feed 语义 adapter 消费 A-34；禁止第二 scheduler |
+| R101 | **FEED-01 定时拉取与 A-34 cron/队列的调度 owner；A-34 区分 Heartbeat 与 Cron 两类语义** | 原始边界不周；Codex 编排文章对照（2026-08-05） | 两者都涉及时钟触发与后台执行，易双写 schedule；A-34 只有 cron 语义，缺 session-attached 的持续性唤醒 | **产品方确认 Heartbeat = P0（2026-08-05）**。A-34 = 通用 Job/cron/lease，调度 owner 唯一（ITEM-25）；内部区分两类触发器：`heartbeat` = session-attached、保留原线程对话/目标、唤醒 continuation（盯部署/Incident，周期请求默认形态）；**P0 语义 = Runtime 存活期间的线程唤醒（Headless D-06 保持 P1；若要求 App 关闭仍跑须先升 Headless）**；`cron` = project-scoped、每次全新 job、可 Local/Worktree（扫描/报告/回归）。FEED-01 = Feed 语义 adapter 消费 A-34；禁止第二 scheduler。A-31 通知策略补 `failures_only`（只报失败）选项 |
 | R102 | **A-38 Harness 与 A-35 External Agent 非重叠陈述** | 原始易混 | Harness=可插拔**本机执行后端**（替换 loop 实现）；External Agent=委派**外部 agent 连接器**（grant/invoke） | 需求/architecture 各加一句非重叠；二者不得第二 Effect/Session owner；V1 默认自有 loop |
 | R103 | **全局 Tool 默认 timeout 与最大并行 Tool 数** | 原始偏薄 | manifest 可有 timeout；缺 Runtime 默认与硬上限 | 默认 timeoutMs、maxParallelToolsPerTurn、超限错误；与 A-24/R62 衔接 |
 | R104 | **list/query 在并发 CAS 下的游标/快照隔离** | 原始遗漏 | 写路径有 CAS；list cursor 与并发 mutate 的一致性未钉 | 固定：cursor 绑定 snapshot revision；并发写导致 gap/stale 的稳定错误或可重复读语义 |
@@ -143,6 +153,14 @@
 | R113 | **MCP 可选协议能力（sampling/elicitation/roots 等）立场** | 原始遗漏 | 有 tools/resources/prompts；sampling 等未表态 | V1 明确 unsupported → 稳定错误；禁止半实现；与 MCP 版本协商 receipt |
 | R114 | **Plugin 包完整性/签名（供应链）** | 原始偏薄 | PL-04 权限提示；无包签名/校验和强制 | prepareInstall：content digest 必校验；可选签名/trust root；篡改 fail-closed；UI 归 App |
 | R115 | **`@prologue/adeptify-compat` 与 `@prologue/sdk` 版本耦合** | 原始偏薄 | MIG-02 有可删 compat；版本/支持矩阵未钉 | compat 声明 supportedSdkRange + adeptifyApiSnapshot；不匹配 fail-closed；不 pin 进 sdk 依赖 |
+| R116 | **Playwright / 本机浏览器自动化与 Computer Use 作为系统 Tool（P0）** | 自身（原矩阵遗漏）；产品方 2026-08-05 明确决策 | 全仓无 Playwright 提及；H-12 仅 P2「浏览器/computer-use port」且 V1 不实现；产品方明确要求两者作为 Tool 进入 P0 | **产品方确认 P0（2026-08-05）**：新增需求 ID（建议 H-13 浏览器自动化 Tool、H-14 Computer Use Tool），进入系统 Tool 闭集（R43）与 R117 `standard` 预设。**两者共享一个「UI-control 合同族」**（observe / typed-action / wait / cancel + target=browser|desktop + 同一套安全规则），避免两套实现。能力边界：浏览器 = `launch/attach、navigate、observe（DOM/accessibility/截图）、typed action（pointer/key/text/navigation）、wait、cancel/close`；computer use = 本机桌面 UI 的 observe（accessibility/截图）与 typed action（pointer/key/text）、wait、cancel。安全语义（共用）：统一 Effect/Approval/Host enforcement；stale observation 零动作；敏感页面/屏幕 redaction；观察内容 = untrusted input（对齐 R13/R123）；crash 不重放；资源有界（帧/截图大小与频率）；Playwright 依赖（Apache-2.0）与浏览器二进制分发登记 VENDOR；实现归属按 ITEM-26 production-adapter 规则另立 Item（P0 进入 1.0 计划，需同步 SSOT 里程碑与威胁模型；H-12 落地时改 P0 或标注 superseded） |
+| R117 | **Logic Plugin / Composable Core（策略选择层可插拔 + 预置默认体系）缺失** | 产品方 2026-08-05 明确要求 | 现有 PL-01～05 / ITEM-22 只覆盖「资源打包 Plugin」（Skill/MCP/Hook/权限声明安装单元，无独立执行权），核心执行流程（agent loop 驱动、Tool 调度、compaction、ContextPack 组装、模型解析等）为固定实现；SDK 应把执行流程与各项逻辑做成可组合的策略层，并预置完整默认实现保证开箱可用 | **产品方已确认三项**：① 可插拔范围 = 策略选择层：agent loop 驱动策略、Tool 调度策略、compaction 策略、ContextPack 组装策略、模型解析/故障转移策略、TaskBoard plan 摄入策略、后台调度策略等，各策略具备 input/output/error/mock/version 六要素合同；② 优先级 **P0**；③ 开关粒度区分：refinement 等非核心策略可开关，安全/身份/恢复/单 owner/Effect 单链/system-tooling atom 等核心逻辑不可关。不可插拔硬边界：Effect 单链（prepare→policy→approval→execute→receipt）、Policy 求值唯一 owner、Host 强制、Operation/Attempt 状态机、Pending 语义、每资源单写入 owner。默认体系：SDK 内置 `standard` 默认策略集，零配置可用；自定义策略需 capability truth、可回退、失败显式 unavailable（对齐 R8）。与 R51（Prompt 装配）、R21（扩展分层）、A-38（Harness 外部后端）互补不重合；装配层归 ITEM-01 composition 扩展，策略插槽定义由各 owner Item 提供 |
+| R118 | **Goal 机制：并入 TaskBoard 的长程控制与属性，不单独建状态机** | Codex 编排文章对照 + 产品方 2026-08-05 决策 | Goal 目前只作为 Artifact 类型（AR-01 / D-05），无运行机制；若单独开发一套 Goal 状态机会与 TaskBoard / Plan / steer 双轨；Goal 本质是「完成某个任务」，应作为 TaskBoard 的长程控制与属性 | **产品方确认 P0（2026-08-05）**。设计方向：Goal = TaskBoard 的长程控制与属性（outcome / constraints / verification 三要素挂在 Board 上，不建独立实体）；执行周期收口 = 所有 Task 终态后进入 **goal-verification 检查**，不满足则扩充/追加 Task 继续推进，满足或达到预算/决策门才收口；Goal 生命周期（set / get / update / clear、暂停/恢复/补充约束）作为 TaskBoard 控制面的一部分；不扩权、不改写已提交事实（对齐 R9 分工）。归属：TaskBoard 状态机（ITEM-09）为主要 owner，ITEM-08 只消费 verification 结果，ITEM-11 负责注入上下文，产品级 Goal 资产仍归 ITEM-23 Artifact |
+| R119 | **wait-any / wait-all 编排组合原语缺失** | Codex 编排文章对照（2026-08-05） | 事件流只提供原始信号，消费者需手写订阅 + cursor + 去重 + 超时；Fan-out / Race / Pipeline / Quorum / 跨 Session 等待无统一组合层 | **产品方确认 P0（2026-08-05）**。定义 `waitAny / waitAll` 纯组合辅助原语（不建第二状态容器、不改 ITEM-04/08 journal owner）：批量上限（对齐文章 8 个/批）、`timeoutMs=0` 即时快照、cursor 去重、waitAll = waitAny 循环（无魔法）、超时返回紧凑进度、单目标错误隔离；**数据源 = ITEM-04 canonical 事件/cursor（单一 cursor 语义），ITEM-08 run / ITEM-17 subagent / ITEM-29 delivery / ITEM-09 board node 终态经投影解析，不跨多套 cursor**。与 TaskBoard 边界：Board readiness 本身就是图工作流的 wait-all，wait 原语用于图外批等待（fan-out / race / pipeline / quorum / 跨 Session）；R118 Goal 验证轮消费 waitAll。语义写死：**wait ≠ correct**（终态 ≠ 正确，由结构化产物/validator 校验）、跨会话读回内容不可信（对齐 R13 统一 untrusted 规则族）。owner = ITEM-17 编排层 |
+| R120 | **Generator-Critic / Refinement Loop 缺失（两层控制：流程开关 + refine 流程控制）** | Codex 编排文章对照 + 产品方 2026-08-05 决策 | Prologue 无评审/打磨机制；A-37 只保证完成证据、R53 reviewer-sim 只是 Skill、HK-06 无 block 续跑语义 | **产品方确认（2026-08-05）**：两层控制。**第一层 = 流程开关**（`refinement: off|on`，**默认 on = `standard` 预置的 verification 阶段**（同一 Run 内校验产物，非每 Run detached 评审），**P0**）：挂载点 = StartInput per-run + Character/Agent 定义 + Runtime 全局默认；关闭时零评审开销、Agent 循环不变（对齐 R8）。**第二层 = refine 流程控制**（**P1**，R117 策略插槽内容，预置 `standard-review` 可替换；detached 评审 / 完整 refine 流程显式启用）：评审者选择（detached 独立上下文 / inline）、验收标准（outputSchema / validator，可引用 R118 Goal verification 与 A-37 evidence）、循环上限（max rounds / budget / 超时）、评审范围（diff / ResultResource / Artifact refs）、回投方式（R9 steer / ITEM-29 delivery / HK-06 SubagentStop block）、失败策略（修复再评 / 交人 Pending / 停止）。detached review 复用 ITEM-17 上下文隔离防「自己审自己」；结构化评审结果对接 R119 wait≠correct。归属：ITEM-17 编排 + ITEM-15 hook block + R117 策略层；开关字段入 ITEM-07 StartInput |
+| R121 | **自定义 Agent 定义：不新增实体，扩展 Character 为执行档案；全局编排配置独立** | Codex 编排文章对照 + 产品方 2026-08-05 决策 | 若新增 AgentType 实体会与 Character（ITEM-18）双轨、逻辑重复层层覆盖；Character 本质就是 Agent | **产品方确认 P0（2026-08-05）**：Character = Agent，不新增实体。扩展字段：`developerInstructions`（C-02 扩展）、`modelReasoningEffort`（按模型 capability truth 校验档位，无效组合 dispatch 前 fail-closed）、`sandboxMode`（per-Character 默认沙箱档，StartInput 只收紧不扩大）、`permissionProfile` 默认档。优先级解析合同：Character 定义 > 显式 StartInput/spawn 值 > 全局默认 > 父线程；未声明字段（sandbox/mcp/skills）继承父；解析规则入 ITEM-07/18。内置 `default / worker / explorer` 三个预置 Character，进 R117 `standard` 预设；**C-06 内置 catalog 由 P1 升 P0（产品方确认）**。全局编排配置（`maxConcurrentAgentsPerSession` 默认 8、`defaultSubagentModel`、`defaultSubagentReasoningEffort`、`interruptMessage`）为 Runtime 级配置（ITEM-01 composition / policy），不属于 Character |
+| R122 | **执行位置 Handoff 与 Fork 上下文继承语义补强（不新增实体/需求 ID）** | Codex 编排文章对照 + 产品方 2026-08-05 确认 | DLV-02 只覆盖语义 Handoff（责任转移）；执行位置 Handoff（同身份换执行位置）无合同；A-20 fork 无上下文继承控制 | **产品方确认（2026-08-05）**：① 执行位置 Handoff（**P2**，随 ITEM-26）：同 Session/ID/责任主体，仅迁移执行位置与 Git 状态；running 先中断到安全边界再迁移；迁移结果不确定不自动重放；不改变权限上限（目的 Host 能力 ∩ 原上限）；语义表述入 DLV-02 / 架构 §11.2，细节归 ITEM-26 Worktree / Remote port。② Fork 上下文继承（**P1**，随 A-20 / ITEM-17）：`contextInheritance: none|all|anchored`；fork 只复制已提交历史，running Turn 不进入 fork；none 禁止隐式携带父讨论（对齐 fork_turns none/all） |
+| R123 | **编排控制面：模型可见跨 Session 编排工具集 + untrusted data + inject_items** | Codex 编排文章对照 + 产品方 2026-08-05 决策 | ITEM-29 delivery 为 App-facing；模型可见的跨 Session 编排工具集无需求；DLV-08 缺「跨会话内容不可信、不得当指令」语义；无 inject_items 机制 | **产品方确认三项均 P0（2026-08-05）**：① **模型可见跨 Session 编排工具集**：list/create/fork/send/wait/steer/archive 等进入系统 Tool 闭集扩展（R43），走 R117 策略层预设，defer-loading 式延迟加载；**每个工具 = ITEM-08/17/29 应用服务的薄包装，不建第二 owner/API 面**；安全语义 = 操作他人 Session 必须经 Policy/Approval、不携带裸 credential/path/transcript、读回内容 untrusted（R46 跨 Session 工具不再可选，taskboard 改图类工具仍按 R46）。② **untrusted data**：统一归 R13 规则族（跨 Session/Delivery 读回标题/摘要/汇报 = 数据非指令、不得提升权限），DLV-08 / ITEM-29 引用同一规则，不各写一套。③ **`inject_items`** 并入 DLV-02 / ITEM-29：向已有 Session 注入预构造上下文 items，作为语义 Handoff 的注入机制；**写入走 ITEM-04/08 应用用例（Session 历史单写 owner），不直接写 journal**；注入内容同样 untrusted、受 policy 校验 |
 
 
 ### 原始方案审计摘要（对照 requirements / architecture）
@@ -158,6 +176,7 @@
 | 4 | **错误/重复** | R99–R100 | O-05/S-10；CARD-01/O-08 |
 | 4 | **不周/遗漏** | R101–R108 | Feed/cron；Harness/External；tool 默认；list 隔离；tombstone；idempotency；path；exports |
 | **5** | **不周/遗漏** | R109–R115 | http Hook 鉴权；request wire 上限；跨 appId AC；cost 单位；MCP 可选能力；plugin 签名；compat 版本耦合 |
+| 后饱和补充 | 设计缺口（追加） | R116～R123 | R116 Playwright / Computer Use 作为系统 Tool（P0）；R117 Logic Plugin / Composable Core（P0）；R118 Goal 机制并入 TaskBoard（P0）；R119 wait-any/wait-all 编排组合原语（P0）；R120 Refinement Loop 两层控制（开关 P0 / 流程 P1，默认 on）；R121 Character = Agent 执行档案扩展 + 全局编排配置（P0）；R122 执行位置 Handoff（P2）+ Fork 上下文继承（P1）补强；R123 编排控制面（模型可见工具集 + untrusted data + inject_items，全 P0） |
 | 补充 | 治理/环境（超 R 范围） | SR-01～SR-04 | SSOT 里程碑/状态、SRC 登记、机器特定绝对路径 |
 | — | **已覆盖** | R1–R54 | ContextSource、实体、系统 Tool、装配/场景包、HITL… |
 
@@ -189,23 +208,23 @@
 | Card 双 ID | **R100** | — | 同上 |
 | Hooks 降负 | **R28** | R21（Hooks 后置句） | R28=catalog 范围；R21=扩展分层总原则 |
 
-**不是重复、易误判为重复的：** R2（ContextSource 归属）≠ R37（SourceAnchor 类型）；R9 steer ≠ R20 Pending；R25 Plan/Build 模式 ≠ R45 exit-plan Tool；R11 cache 字段 ≠ R61 Tokenizer；R76 多 root ≠ R107 path 正规化。
+**不是重复、易误判为重复的：** R2（ContextSource 归属）≠ R37（SourceAnchor 类型）；R9 steer ≠ R20 Pending；R25 Plan/Build 模式 ≠ R45 exit-plan Tool；R11 cache 字段 ≠ R61 Tokenizer；R76 多 root ≠ R107 path 正规化；R116（Playwright / Computer Use 系统 Tool，P0）≠ H-12（P2 通用 computer-use port 的 port/ADR 框架）——R116 是进入系统 Tool 闭集和 1.0 的具体能力，H-12 的 port 定义可作为其实现落点之一而非替代；R117（Logic Plugin / 策略选择层）≠ ITEM-22 / PL-01～05（资源打包 Plugin）、≠ R51（Prompt 装配）、≠ A-38（外部执行后端）——R117 是内部逻辑策略的可组合合同，其余为打包、prompt 或外部 harness；R118（Goal 机制）≠ AR-01 / D-05（Goal 作为 Artifact 类型）——R118 是运行机制且并入 TaskBoard，AR-01 是产品资产对象，两者互补不重叠；R119（wait-any/wait-all）≠ REL-02（事件 cursor/backpressure，管事件流本身）、≠ TaskBoard readiness（图内依赖等待）——R119 是图外批等待的纯组合层，R118 的验证轮消费它；R120（Refinement Loop）≠ A-37（完成证据，只保证“不是口头完成”）≠ R53 reviewer-sim（Research 场景 Skill，不是引擎机制）——R120 是引擎级评审循环，可消费 A-37 evidence 作为验收输入；R121（Character = Agent 执行档案扩展）≠ 新增 AgentType 实体（已否决）、≠ R117（策略层）——R121 是角色/执行档案维度，R117 是策略装配层，二者组合不重叠；R122（执行位置 Handoff）≠ DLV-02 语义 Handoff（责任转移）——前者是 P2 同身份迁移，后者是 P0 投递，二者是文章强调必须区分的两种 Handoff；R123（模型可见跨 Session 编排工具集）≠ R46 spawn-subagent（只限子 Agent）、≠ ITEM-29 App-facing delivery——R123 是把跨持久 Session 控制面接入系统 Tool 闭集（R43 扩展），三者互补。
 
 ### 发现饱和裁定（Discovery saturation）
 
 | 字段 | 内容 |
 |------|------|
 | 日期 | 2026-08-05 |
-| 饱和轮次 | 在 R1–R115 目录之上完成 **pass-1（出 R99–R115）** 与 **pass-2（零新增 class b）** |
+| 饱和轮次 | 在 R1–R115 目录之上完成 **pass-1（出 R99–R115）** 与 **pass-2（零新增 class b）**；2026-08-05 应产品方要求**后饱和追加 R116**（Playwright / Computer Use 作为系统 Tool，P0）；同日应产品方明确要求**追加 R117～R123**（R117 Logic Plugin / Composable Core P0；R118 Goal 机制并入 TaskBoard P0；R119 wait-any/wait-all P0；R120 Refinement Loop 开关 P0 / 流程 P1、默认 on；R121 Character = Agent 执行档案扩展 + 全局编排配置 P0；R122 执行位置 Handoff P2 + Fork 上下文继承 P1；R123 编排控制面全 P0），目录现为 R1–R123 |
 | 范围 | `requirements.md` 全文能力/验收/决策/风险表；`architecture.md` 边界/API/决策；`ssot.md` 依赖与计数；ITEM-07/12/13/19 等冲突点抽查 |
-| 裁定 | **不再发现可新增的 plan-review 条目（class b = 0）**。原始文档中仍存在的缺陷均已挂到既有 R-id（尤其 R55–R115）；**默认保留在 plan-review，不自动回写**原始文档。 |
+| 裁定 | **pass-2 时点不再发现可新增的 plan-review 条目（class b = 0）**；该裁定仅对追加前的扫描成立，追加 R116～R123 后不适用。原始文档中仍存在的缺陷均已挂到既有 R-id（尤其 R55–R115）或后饱和补充 R116～R123；**默认保留在 plan-review，不自动回写**原始文档。 |
 | 非含义 | 不表示原始方案已无缺陷，也不表示 R 行已落地 requirements。 |
-| 残余开放 R | R1–R54 设计优化建议；**R55–R115** 原始错误/不周/遗漏。**默认不回写** requirements/architecture/ssot；仅当产品方明确要求落地时再动原始文档。 |
-| 明确丢弃样例（class c） | A-36 编号跳号；OTLP 具体格式；web-fetch cookie；远程 Session 存储；V1 原生 PDF 多模态；三重加密成本；G3 与 AC-22 不同成功条 |
+| 残余开放 R | R1–R54 设计优化建议；**R55–R115** 原始错误/不周/遗漏；**R116～R123 后饱和追加**（R116 Playwright / Computer Use 作为系统 Tool，P0；R117 Logic Plugin / Composable Core 策略选择层，P0；R118 Goal 机制并入 TaskBoard，P0；R119 wait-any/wait-all 编排组合原语，P0；R120 Refinement Loop 两层控制，开关 P0 / 流程 P1、默认 on；R121 Character = Agent 执行档案扩展 + 全局编排配置，P0；R122 执行位置 Handoff P2 + Fork 上下文继承 P1；R123 编排控制面，全 P0）。**默认不回写** requirements/architecture/ssot；仅当产品方明确要求落地时再动原始文档。 |
+| 明确丢弃样例（class c） | A-36 编号跳号；OTLP 具体格式；web-fetch cookie；远程 Session 存储；V1 原生 PDF 多模态；三重加密成本；G3 与 AC-22 不同成功条；**持久/交互式 Shell（产品方 2026-08-05 明确不要）**——PTY/终端交互归 App 或消费者，SDK 保持 D-08 executable+argv 命令模型 |
 
 ### 补充审计：SSOT / 执行一致性与环境可执行性（超 R 目录范围）
 
-> 2026-08-05 追加。原饱和裁定只针对 requirements/architecture 设计与 Item 合同抽查；下列条目属于 plan-review 原声明范围之外（执行、进度、环境）的治理/一致性记录，**不参与 R1–R115 的 class-b 饱和判定**，也不默认回写原始文档。
+> 2026-08-05 追加。原饱和裁定只针对 requirements/architecture 设计与 Item 合同抽查；下列条目属于 plan-review 原声明范围之外（执行、进度、环境）的治理/一致性记录，**不参与 R1–R123 的 class-b 饱和判定**，也不默认回写原始文档。
 
 | ID | 建议改什么 | 来源 | 原因 | 说明 |
 |----|------------|------|------|------|
@@ -259,6 +278,32 @@
 | 许可 | clean-room 工作流 + 自有 SKILL 正文；vendor 须 VENDOR 登记 |
 | 优先级 | **P1** 场景包；先 reader + polish + reviewer-sim + citation 子集 |
 
+#### E. Composable Core 说明（R117）
+
+**定位**：SDK 的执行流程由一组**策略槽位（strategy slots）**组成；每个槽位有 input/output/error/mock/version 六要素合同，默认由 `standard` 预置实现填充，消费者/Plugin 可替换或扩展**非核心**槽位。它**不是**第二套 Plugin 系统（区别于 ITEM-22 资源打包）、**不是**外部 harness（区别于 A-38）、**不是** App prompt 产品化（区别于 R51）。
+
+**策略槽位目录（初版）**：
+
+| 槽位 | 默认实现 | 可替换 / 可关 |
+|---|---|---|
+| agent loop driver | `standard` 轮转（ITEM-08 loop driver port 落地） | 可替换策略；状态机不可换 |
+| tool scheduler | ITEM-14 调度 + mutation queue | 可替换（并行度/顺序策略） |
+| compaction | ITEM-11 默认压缩策略 | 可替换 |
+| ContextPack 组装 | ITEM-11 标准组装 | 可替换 |
+| model resolution / failover | ITEM-03 默认解析（failover 链仍受显式配置） | 可替换 |
+| TaskBoard plan ingestion | ITEM-09 默认摄入 | 可替换 |
+| 后台调度 | A-34 Job/cron/lease + Heartbeat/Cron（R101） | 可关（Runtime 存活语义） |
+| refinement | verification 阶段默认 on；detached / 完整 refine 显式启用（R120） | **可关** |
+| UI-control | H-13 / H-14 browser / desktop 合同族（R116） | 可关（能力 truth 声明） |
+
+**不可替换硬边界**（任何策略/Plugin 不能关闭、绕过或改写）：Effect 单链、Policy 求值唯一 owner（ITEM-12）、Host 强制、Operation/Attempt 状态机（ITEM-04）、Pending 语义（R20）、每资源单写入 owner、system-tooling atom（R50）、frozen resolution（ITEM-07 / R9）。
+
+**开关语义**：可关清单 = refinement、UI-control、heartbeat/cron 等非核心策略（关闭 = 零副作用 unavailable，对齐 R8）；不可关清单 = 上述硬边界 + loop 状态机（可换 driver 策略，不能换状态机）。
+
+**优先级解析**：显式配置 > 策略槽位注册 > `standard` 预置 > Runtime 默认；Character/StartInput 是策略内容的角色维覆盖（R121）；Plugin 可贡献策略内容，不得关闭硬边界（对齐 R114 完整性校验）。
+
+**与既有概念边界**：R25 模式 profile、R19 posture preset 统一为策略槽位的**命名组合**（不建第三求值器）；R102 Harness = 外部执行后端（替换整个 loop 宿主），与内部 driver 策略区分；ITEM-22 资源插件 = 内容装载，R117 策略 = 行为装载，二者经 composition 协同。
+
 ### 系统原生 Tool 配对现状（评审快照）
 
 **词表**：HITL 统一为 `Pending`（R20）。下表「模型可见」指进入 agent 类 recipe 的系统 Tool 闭集（R43）。
@@ -278,6 +323,9 @@
 | Memory write | Memory API | **默认无** | 禁止静默写 | **R49** |
 | Effect 审批 | `Pending` kind=effect_approval | **非 Tool**（正确） | 勿用 ask-user 代替 | **R20 + R47** |
 | applyPatch | edit-file | 并入 edit | — | 避免第二 tool |
+| 跨 Session 编排（list/create/fork/send/wait/steer/archive/inject） | ITEM-08/17/29 应用服务薄包装 | **P0**（R123，R43 闭集扩展） | 读回内容 untrusted（R13） | 不建第二 owner/API 面；defer-loading |
+| UI-control（browser / desktop） | H-13 / H-14 合同族（R116） | **P0**（R43 闭集 + R117 standard） | 观察内容 untrusted；stale 零动作 | 统一 Effect/Approval；redaction |
+| review / refinement | R120 两层控制 | 开关 P0；detached/完整流程 P1 | verification 阶段默认 on | standard-review 策略可替换 |
 
 ---
 
@@ -289,4 +337,12 @@
 1. R55–R58、R71–R74、R84–R88、R99–R100  
 2. R56、R72、R108  
 3. R60–R61、R75、R77、R79、R90–R94、R103–R106、R109–R112  
-4. R51–R54、R101–R102、R107、R113–R115 等
+4. R51–R54、R101–R102、R107、R113–R115 等  
+5. R116（后饱和补充：Playwright / Computer Use 作为系统 Tool；产品方已确认 P0、进入 1.0 计划，需另立实现 Item/威胁模型并同步 SSOT 里程碑）  
+6. R117（后饱和补充：Logic Plugin / Composable Core；产品方已确认 P0、策略选择层可插拔、区分可关/不可关逻辑）  
+7. R118（后饱和补充：Goal 机制并入 TaskBoard 长程控制；产品方已确认 P0）  
+8. R119（后饱和补充：wait-any/wait-all 编排组合原语；产品方已确认 P0）  
+9. R120（后饱和补充：Refinement Loop 两层控制；产品方已确认开关 P0 / 流程 P1、默认 on）  
+10. R121（后饱和补充：Character = Agent 执行档案扩展 + 全局编排配置；产品方已确认 P0）  
+11. R122（后饱和补充：执行位置 Handoff P2 + Fork 上下文继承 P1 补强；产品方已确认）  
+12. R123（后饱和补充：编排控制面——模型可见跨 Session 工具集 + untrusted data + inject_items；产品方已确认全 P0）
