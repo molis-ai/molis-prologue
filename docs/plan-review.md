@@ -4,7 +4,7 @@
 |------|------|
 | 日期 | 2026-08-05 |
 | 性质 | 只读设计评审结论；只列**建议改**的点 |
-| 范围 | 设计缺口、对标可吸收、能力冗余、**非必要不增实体**、**原始 requirements/architecture 错误与遗漏**；不含执行、迁移路径、进度 |
+| 范围 | 设计缺口、对标可吸收、能力冗余、**非必要不增实体**、**原始 requirements/architecture 错误与遗漏**；不含执行、迁移路径、进度（超范围但需单列的 SSOT/执行/环境一致性问题见 **SR-01～SR-04**） |
 | 不列入 | Host 边界、Effect 单链、ExactRef 机制本身、Operation/Attempt 两级、Function≠Agent——合理；问题在 kind/字段/类的**增殖方式** |
 | **SDK 边界（全文适用）** | Prologue 只交付**引擎合同与机制**（API/registry/recipe 解析/fingerprint/安全求交）。**不**在 SDK 内实现产品化：Settings UI、配方可视化编辑器、Prompt Builder 拼装界面、插件商店页、Coding/Research 产品壳与品牌工作流。这些由 **App** 消费 SDK 合同后实现；Plugin/Skill **包内容**可作可选 composition 资产，仍无 UI。 |
 
@@ -158,6 +158,7 @@
 | 4 | **错误/重复** | R99–R100 | O-05/S-10；CARD-01/O-08 |
 | 4 | **不周/遗漏** | R101–R108 | Feed/cron；Harness/External；tool 默认；list 隔离；tombstone；idempotency；path；exports |
 | **5** | **不周/遗漏** | R109–R115 | http Hook 鉴权；request wire 上限；跨 appId AC；cost 单位；MCP 可选能力；plugin 签名；compat 版本耦合 |
+| 补充 | 治理/环境（超 R 范围） | SR-01～SR-04 | SSOT 里程碑/状态、SRC 登记、机器特定绝对路径 |
 | — | **已覆盖** | R1–R54 | ContextSource、实体、系统 Tool、装配/场景包、HITL… |
 
 **应保留的原设计（不改）：** Effect 单链、Host 强边界、ExactRef 机制、Operation/Attempt、Function≠Agent、Sandbox×Approval 正交、四消费者梯度、Nexus 采矿而非整品迁移、N10 多人后置。
@@ -201,6 +202,17 @@
 | 非含义 | 不表示原始方案已无缺陷，也不表示 R 行已落地 requirements。 |
 | 残余开放 R | R1–R54 设计优化建议；**R55–R115** 原始错误/不周/遗漏。**默认不回写** requirements/architecture/ssot；仅当产品方明确要求落地时再动原始文档。 |
 | 明确丢弃样例（class c） | A-36 编号跳号；OTLP 具体格式；web-fetch cookie；远程 Session 存储；V1 原生 PDF 多模态；三重加密成本；G3 与 AC-22 不同成功条 |
+
+### 补充审计：SSOT / 执行一致性与环境可执行性（超 R 目录范围）
+
+> 2026-08-05 追加。原饱和裁定只针对 requirements/architecture 设计与 Item 合同抽查；下列条目属于 plan-review 原声明范围之外（执行、进度、环境）的治理/一致性记录，**不参与 R1–R115 的 class-b 饱和判定**，也不默认回写原始文档。
+
+| ID | 建议改什么 | 来源 | 原因 | 说明 |
+|----|------------|------|------|------|
+| SR-01 | 修正 ITEM-16 里程碑与 Work Order releaseTarget：before-mutation checkpoint core 归 M3，完整 Checkpoint/Rewind 归 M5 | `ssot.md` M3 退出门 / critical path / X-08 vs Item Registry / `WO-ITEM-16-*` | M3 要求「before-mutation checkpoint 先于写/命令」，但 ITEM-16 注册行 target 是 M5，P0 core WO（ACT-ITEM-16-001/004/007/011 等）releaseTarget 也全部是 M5 | SSOT 行改「M3 core / M5 full」；对应 P0 core WO 的 releaseTarget 改 M3；P1（CP-04 / ACT-ITEM-16-010-B）保持 V1.x；改动后重跑 trace compiler 校验 |
+| SR-02 | 统一 ITEM-28/29 状态行与 ACT-004B/C、X-09 的完成事实 | `ssot.md` Item Registry vs Action Items | ITEM-28 写「待 Work Order/追踪审计」、ITEM-29 写「待重签」，但 388 份 WO 已存在、ACT-004B/C 标 `completed_design`，X-09 又说 01～30 的 WO 待按新 Action 重签 | 三处只能保留一个事实：建议把 ACT-004B/C 改回 `in_progress`/`blocked`（X-09 未闭环），或把 ITEM-28/29 行改为「WO 已生成、待重签」，并让 X-09 成为唯一待办裁决 |
+| SR-03 | SSOT Item Registry 补登 SRC-01～SRC-10（或按 R2 拆分后另立 owner 行） | `traceability-manifest.yaml` / `ITEM-23` plan vs `ssot.md` ITEM-23 行 | manifest 与 ITEM-23 文档已把 SRC-* 全部映射 ITEM-23，SSOT 唯一真相源却完全未列 SRC | 在 R2 落地前先补 ITEM-23 覆盖列；若按 R2 拆独立域，则新建 Item/owner 行并同步 manifest、依赖与里程碑 |
+| SR-04 | 消除机器特定绝对路径，统一为仓库相对/可配置根 | `requirements.md` 路径行、各 Item plan VAL、Work Order `cwd` | 全仓 docs 内 `/Users/yijunwang/...` 出现 775 次；当前工作区是 `/Users/didi/code/prologue`，参考仓 `/Users/yijunwang/code/adeptify` 等在本机不存在 | VAL `cwd`、fixture、参考源码引用改为相对路径或环境变量解析；至少在任何 WO dispatch 前完成，否则验证命令在当前环境直接失败 |
 
 
 ### 候选需求草案（仅 plan-review；未进 requirements / SSOT）
@@ -270,6 +282,8 @@
 ---
 
 **本文默认不回写** `requirements.md` / `architecture.md` / SSOT / Item 合同。R 行是评审建议与问题目录；落地须产品方另开授权。
+
+**SR-01～SR-04** 属超 R 目录范围的补充记录，同样默认不回写；落地时须先改对应真相源（SSOT / manifest / 环境配置）并另开授权。
 
 **若将来授权落地时的建议顺序（非当前动作）：**  
 1. R55–R58、R71–R74、R84–R88、R99–R100  
