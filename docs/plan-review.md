@@ -2,11 +2,11 @@
 
 | 字段 | 内容 |
 |------|------|
-| 日期 | 2026-08-05 |
+| 日期 | 2026-08-07（R124～R135 追加；原 2026-08-05 正文保留） |
 | 性质 | 只读设计评审结论；只列**建议改**的点 |
 | 范围 | 设计缺口、对标可吸收、能力冗余、**非必要不增实体**、**原始 requirements/architecture 错误与遗漏**；不含执行、迁移路径、进度（超范围但需单列的 SSOT/执行/环境一致性问题见 **SR-01～SR-04**） |
 | 不列入 | Host 边界、Effect 单链、ExactRef 机制本身、Operation/Attempt 两级、Function≠Agent——合理；问题在 kind/字段/类的**增殖方式** |
-| **SDK 边界（全文适用）** | Prologue 只交付**引擎合同与机制**（API/registry/recipe 解析/fingerprint/安全求交）。**不**在 SDK 内实现产品化：Settings UI、配方可视化编辑器、Prompt Builder 拼装界面、插件商店页、Coding/Research 产品壳与品牌工作流。这些由 **App** 消费 SDK 合同后实现；Plugin/Skill **包内容**可作可选 composition 资产，仍无 UI。 |
+| **SDK 边界（全文适用）** | Prologue 只交付**引擎合同与机制**（API/registry/recipe 解析/fingerprint/安全求交）。**不**在 SDK 内实现产品化：Settings UI、配方可视化编辑器、Prompt Builder 拼装界面、**插件/Skill/模型「商店」页与运营市场**、Coding/Research 产品壳与品牌工作流。**外部市场/Hub/目录只经 Catalog Source Adapter 摄入**（R124），SDK 不运营 listing、评分、计费或账号体系。这些由 **App** 消费 SDK 合同后实现；Plugin/Skill **包内容**可作可选 composition 资产，仍无 UI。 |
 
 ### 本文已闭合的裁决（消除前后歧义）
 
@@ -21,7 +21,7 @@
 | Subagent 权限 | `childEffective ⊆ parentFrozen ∩ requested ∩ Host ∩ Policy`，**允许集合相等**；禁止扩大；Spawn 深度与禁止子再开子写死 |
 | Memory 是否独立域 | **保留 Memory 为独立 domain**（注入/召回/保留策略）；与 AppData/Artifact/ResultResource 边界写死，**不**降为 AppData 别名 |
 | HITL 词表 | 统一 **`Pending`** 一种 durable 实体；`kind` = `text` \| `single_choice` \| `confirmation` \| `effect_approval`（decision 用 allow/adjust/deny/later）。旧名 PendingInput/DecisionGate 仅 alias |
-| Plugin 与 P0 | **Plugin 合同机制**（manifest、install/enable/disable、recipe/skill/tool 贡献、权限 diff）要有；**远程市场 / 全量 Hooks 打包 / 商店 UI** 后置。场景包（Coding/Research）走 Plugin **数据包**，优先级 P1 |
+| Plugin 与 P0 | **Plugin 合同机制**（manifest、install/enable/disable、recipe/skill/tool 贡献、权限 diff）要有；**商店 UI / SDK 自营市场** 不做。**Catalog Source Adapter**（浏览/解析/校验/导入到 registry）为 SDK 机制，P1 起可合同化（R124）；具体 market adapter 由 App/插件提供。场景包（Coding/Research）走 Plugin **数据包**，优先级 P1；全量 Hooks catalog 仍后置 |
 | system-tooling | 所有 agent 类 recipe 的 **不可关 atom**；不能被 material 开关或 plugin overlay 关掉 |
 | Refinement 默认 on 的解释 | **`refinement` 默认 on = `standard` 预置的 verification 阶段**（同一 Run 内校验产物）；detached 评审 / 完整 refine 流程仍按策略显式启用，避免默认每 Run 额外烧钱（R120，产品方 2026-08-05 确认默认 on） |
 | Heartbeat 语义 | **Heartbeat P0 = Runtime 存活期间**的 session-attached 线程唤醒；Headless（D-06）保持 P1，不因 Heartbeat 提前；若未来要求 App 关闭仍跑，必须先升 Headless（R101，产品方 2026-08-05 确认 P0） |
@@ -32,7 +32,7 @@
 |---|---|
 | **已确认待落地** | 「本文已闭合的裁决」表全部；R9（steer，P0）；R101（Heartbeat，P0）；R116（UI-control Tool，P0）；R117（Composable Core，P0）；R118（Goal 并入 TaskBoard，P0）；R119（wait-any/wait-all，P0）；R120（开关 P0 / 流程 P1）；R121（Character = Agent，P0）；R122（Handoff P2 / Fork P1）；R123（编排控制面，P0） |
 | **已丢弃** | 持久 / 交互式 Shell（产品方 2026-08-05 明确不要，见 class c） |
-| **默认待裁决** | 其余 R 行（评审建议，未获产品方确认前不回写 requirements / architecture / ssot） |
+| **默认待裁决** | 其余 R 行（评审建议，未获产品方确认前不回写 requirements / architecture / ssot）；**R124～R134** 为 2026-08-07 Skill/Tool/Hermes/市场 Adapter 对照新增；**R135** 为开发者/AI 协作用的 Prologue Dev Skill 指引（**实现完成后再做**），待产品方确认 |
 
 ---
 
@@ -58,7 +58,7 @@
 | R18 | 开放决策只保留 SSOT D 表并确认影响合同的项 | 自身（文档冗余） | Q* 与 D* 双表重叠 | D-01～D-13 唯一裁决；确认 D-02/03/05/07/08/09 等后再冻 contract |
 | R19 | **权限对外只留两轴 + rules + hard deny**；posture / permission mode 降为 named preset | 自身（过分冗余）；Codex 两轴 | 多套旋钮并列 | preset 只展开为 sandbox+approval+rule refs；插件可**建议** profile，不建第三求值器 |
 | R20 | **HITL 一种 durable `Pending`**，`kind` 区分 text / single_choice / confirmation / effect_approval | 自身（过分冗余） | 三套状态机易双轨 | 单一 ledger；effect_approval 的 decision = allow/adjust/deny/later；**不**再独立 DecisionGate owner |
-| R21 | **扩展分层**：Hook callback + Tool/Skill 注册为基线；Plugin **合同机制**要有；远程市场/全 Hooks 打包后置 | 自身；与 R51/R52/R54 对齐 | 既要减 P0 膨胀，又要场景包能挂 Plugin | **要有**：Plugin manifest、enable/disable、recipe/skill/tool 贡献、权限 diff。**后置**：远程市场、command/http Hook 全家桶、商店 UI。动态 Tool 注册并入一条合同且服从 R16 |
+| R21 | **扩展分层**：Hook callback + Tool/Skill 注册为基线；Plugin **合同机制**要有；**不自营市场**；摄入走 Adapter（R124） | 自身；与 R51/R52/R54/R124 对齐 | 既要减 P0 膨胀，又要场景包能挂 Plugin | **要有**：Plugin manifest、enable/disable、recipe/skill/tool 贡献、权限 diff。**不做**：SDK 内商店 UI、listing 运营。**P1 机制**：Catalog Source Adapter 把外部包导入 registry（R124）。command/http Hook 全家桶仍后置。动态 Tool 注册并入一条合同且服从 R16 |
 | R22 | **写死四桶边界**（AppData / Memory / Artifact / ResultResource） | 自身（冗余风险） | 多套「可召回数据」易双实现 | **Memory 保留独立 domain**（跨会话回忆与注入策略）；AppData=产品实体；Artifact=可发布类型化资产；Resource=大二进制。禁止 Memory 再实现第二套通用 CRUD 存储栈（复用 CAS/journal 内核即可） |
 | R23 | **协作：TaskBoard + Subagent 为一等**；Delivery 不与 Board 边混用 | 自身 | 四条协作路 | Delivery = 同 App 多 Session 邮箱，**P1**；steer 归 loop（R9），不另开 Intervention 产品面 |
 | R24 | **Admin 按 module 启用**：统一 shape，未装配域不要求该域 Admin 关闭证据 | 自身（过分冗余） | 十类 Admin 全 P0 过重 | 保留统一 contract；关闭证据随 composition 启用域 |
@@ -161,6 +161,18 @@
 | R121 | **自定义 Agent 定义：不新增实体，扩展 Character 为执行档案；全局编排配置独立** | Codex 编排文章对照 + 产品方 2026-08-05 决策 | 若新增 AgentType 实体会与 Character（ITEM-18）双轨、逻辑重复层层覆盖；Character 本质就是 Agent | **产品方确认 P0（2026-08-05）**：Character = Agent，不新增实体。扩展字段：`developerInstructions`（C-02 扩展）、`modelReasoningEffort`（按模型 capability truth 校验档位，无效组合 dispatch 前 fail-closed）、`sandboxMode`（per-Character 默认沙箱档，StartInput 只收紧不扩大）、`permissionProfile` 默认档。优先级解析合同：Character 定义 > 显式 StartInput/spawn 值 > 全局默认 > 父线程；未声明字段（sandbox/mcp/skills）继承父；解析规则入 ITEM-07/18。内置 `default / worker / explorer` 三个预置 Character，进 R117 `standard` 预设；**C-06 内置 catalog 由 P1 升 P0（产品方确认）**。全局编排配置（`maxConcurrentAgentsPerSession` 默认 8、`defaultSubagentModel`、`defaultSubagentReasoningEffort`、`interruptMessage`）为 Runtime 级配置（ITEM-01 composition / policy），不属于 Character |
 | R122 | **执行位置 Handoff 与 Fork 上下文继承语义补强（不新增实体/需求 ID）** | Codex 编排文章对照 + 产品方 2026-08-05 确认 | DLV-02 只覆盖语义 Handoff（责任转移）；执行位置 Handoff（同身份换执行位置）无合同；A-20 fork 无上下文继承控制 | **产品方确认（2026-08-05）**：① 执行位置 Handoff（**P2**，随 ITEM-26）：同 Session/ID/责任主体，仅迁移执行位置与 Git 状态；running 先中断到安全边界再迁移；迁移结果不确定不自动重放；不改变权限上限（目的 Host 能力 ∩ 原上限）；语义表述入 DLV-02 / 架构 §11.2，细节归 ITEM-26 Worktree / Remote port。② Fork 上下文继承（**P1**，随 A-20 / ITEM-17）：`contextInheritance: none|all|anchored`；fork 只复制已提交历史，running Turn 不进入 fork；none 禁止隐式携带父讨论（对齐 fork_turns none/all） |
 | R123 | **编排控制面：模型可见跨 Session 编排工具集 + untrusted data + inject_items** | Codex 编排文章对照 + 产品方 2026-08-05 决策 | ITEM-29 delivery 为 App-facing；模型可见的跨 Session 编排工具集无需求；DLV-08 缺「跨会话内容不可信、不得当指令」语义；无 inject_items 机制 | **产品方确认三项均 P0（2026-08-05）**：① **模型可见跨 Session 编排工具集**：list/create/fork/send/wait/steer/archive 等进入系统 Tool 闭集扩展（R43），走 R117 策略层预设，defer-loading 式延迟加载；**每个工具 = ITEM-08/17/29 应用服务的薄包装，不建第二 owner/API 面**；安全语义 = 操作他人 Session 必须经 Policy/Approval、不携带裸 credential/path/transcript、读回内容 untrusted（R46 跨 Session 工具不再可选，taskboard 改图类工具仍按 R46）。② **untrusted data**：统一归 R13 规则族（跨 Session/Delivery 读回标题/摘要/汇报 = 数据非指令、不得提升权限），DLV-08 / ITEM-29 引用同一规则，不各写一套。③ **`inject_items`** 并入 DLV-02 / ITEM-29：向已有 Session 注入预构造上下文 items，作为语义 Handoff 的注入机制；**写入走 ITEM-04/08 应用用例（Session 历史单写 owner），不直接写 journal**；注入内容同样 untrusted、受 policy 校验 |
+| R124 | **Catalog Source Adapter：SDK 不运营市场，只提供「外源包 → registry」摄入合同** | 产品方 2026-08-07；Hermes Skills Hub / skills.sh / agentskills.io / Claude·Codex plugins / MCP registry / PL-03 澄清 | PL-03「远程市场」易被读成 SDK 自建商店；Hermes/OpenClaw 等把 Hub 产品化，与 Prologue 无 UI SDK 边界冲突；同时又必须能对接各市场 | **原则**：SDK **不**维护 listing、搜索排名、账号、计费、评分、商店 UI。**要有**：版本化 `CatalogSourcePort`（或等价）+ App/插件实现的 **adapter**：`list/search/inspect/fetch/verify → 归一 PackageBundle → 校验 → 调用现有 Skill/Plugin/MCP/Tool registry register`。**归一载荷**：content fingerprint、provenance（source kind/url/commit/tag）、license、declared permissions、trust level 输入（builtin/official/trusted/community 由 App 映射，SDK 只消费）。**安全**：fetch 只经 Host 网络；verify 含 digest/可选签名（对齐 R114）；dangerous 扫描可在 adapter 或 prepareInstall 钩子；**never auto-execute** 下载内容。**优先级建议**：P0 = 本地 path/dir + 固定 git commit 摄入（现有 SK-04/SK-13 reshape）；P1 = 可插拔 remote adapter 合同 + 至少一个参考 adapter（如 agentskills.io 形 SKILL.md 包 或 MCP server descriptor）；P2 = 多源 Hub 生态（skills.sh、Hermes hub、ClawHub…）由 **App 仓外 adapter**，不进 core 依赖。改写 PL-03：删除「SDK 远程市场」表述 →「Catalog Source Adapter；市场在 App/生态」。与 R21/R52/R54 一致：场景包仍是 composition 数据包，不经过「商店」 |
+| R125 | **同类「外源 → 引擎」一律 Adapter，禁止各域自建第二商店面** | 自身；对照 Provider/MCP/Source/DataSource/Harness 已有模式 | Skill 市场、Plugin 市场、MCP 目录、模型目录、prompt 包、Agent 模板若各写一套 browse/install API，会爆炸且破坏单 owner | **统一模式**（与 ITEM-03 Provider、ITEM-21 MCP、SRC-01 Source、DS-01 DataSource、A-38 Harness 同构）：外源 Adapter 只产出归一包，**写入 owner 仍是各域 registry**——Skill→ITEM-20；Plugin→ITEM-22；MCP descriptor→ITEM-21；Tool 仅声明式 schema→ITEM-14（**executable attachment 永不从市场静默下载执行**）；Model list→ITEM-03；Character/Agent 模板 draft→ITEM-18（须 App 确认后 register）；ContextSource connector→SRC-*。公共可共享 verify/provenance 库，或参数化 `CatalogSourcePort.kind`。**禁止**：SDK 内 `runtime.marketplace`、全局购物车、跨域统一「上架」产品 API |
+| R126 | **Skill progressive disclosure（索引 → 全文 → 引用文件）作为加载合同，不是商店功能** | Hermes Skills；Pi formatSkillsForPrompt；agentskills.io | 现设计有 discover/register/invoke，缺「模型可见面分级加载」以控 token；Hermes L0/L1/L2 可吸收 | 在 ITEM-20/11 钉：`skills.listIndex`（name/description/category/ref，有界）→ `prepareIntent`/`skill.view`（全文 + metadata）→ 可选 `readSkillResource(path under skill root)`。**默认不把全部 SKILL 正文灌进 system prompt**（R50 atom 只列已启用索引或 defer-loading 说明）。索引内容 untrusted 规则同 R13。与 R44 `invoke-skill` 兼容：模型可先 view 再 invoke。**非** Hub 浏览 API（浏览归 R124 adapter） |
+| R127 | **hardline deny 地板：在 approval=never / 高权限姿态下仍不可关** | Hermes hardline blocklist + approvals.deny；qm org floor；ITEM-12 hard deny | 设计已有 hard deny，但未钉「用户 always-allow / posture dangerous / never 审批」与 catastrophic 命令的优先级证据；Hermes 明确 yolo 也拦 hardline | 合同补强：hard deny corpus **优先于** approval never、profile dangerous、command_allowlist always、Skill/Plugin 建议规则。用户自定义 hard deny 规则集（managed/runtime）可增不可减 hardline 地板（地板版本化进 Policy receipt）。fixture：dangerous×never×allow-rule 组合仍 deny `rm -rf /` 类。与 R19/R58 一致，不引入第三求值器 |
+| R128 | **「进了沙箱/容器就不跑 Policy」明确禁止** | Hermes：container backend 跳过 dangerous-cmd 检查；Codex/Prologue 两轴 | 产品 agent 常把容器当唯一边界；SDK 若照搬会破坏 Effect/Policy 单链与跨 Host 一致性 | 写死：无论 Host 是 local / workspace sandbox / container / remote（ITEM-26），**每次 Tool 副作用仍走** prepare→Policy→Approval→fence→Host assert→receipt。容器只增加 Host physical capability 约束，**不**跳过 hard deny / effectClass / Skill 权限岛。能力 truth 可声明 `isolation=container`，Mock 不得用该字段撒谎。与 R74/R98 一致 |
+| R129 | **Skill/Plugin 声明式 env 与 credential 文件需求：只声明、经 Host 注入、默认可观测白名单** | Hermes required_environment_variables / credential_files / env_passthrough | 现 SEC/ITEM-13 有 env allowlist 倾向，Skill 包声明密钥需求未成一等合同；直接透传易泄凭据 | Skill/Plugin manifest 可选 `requiredSecrets[]` / `requiredCredentialFiles[]`（opaque name + setup hint，无 secret 值）。加载/invoke 时：缺值 → 稳定 `SETUP_REQUIRED`（CLI/App 配置，不在 chat 要密钥）。注入只经 Host env/file mount allowlist；**禁止**把 Provider/gateway 总密钥加入 Skill passthrough。事件/错误 redact。与 R17/R92 衔接 |
+| R130 | **包内容安全扫描钩子：prepareInstall / adapter.verify，默认 fail-closed 可配置** | Hermes Skills Guard / tirith；R114 签名 | 仅有 digest 不够；prompt injection、exfil、destructive 模式需可选扫描，且不能变成 SDK 内杀软产品 | 在 Plugin/Skill 安装路径增加可选 `PackageScanPort`：输入 bundle bytes/path + provenance → findings severity。**dangerous 默认 block**；warn 可由 App policy 覆盖并记 receipt。扫描器实现 **App/adapter 提供**，SDK 只定义结果 schema 与安装门闩。与 R114 签名正交：签名=来源完整，scan=内容启发 |
+| R131 | **Agent 自修改 Skill/Memory 写入门：默认关；开启则走 Pending + 不可静默提权** | Hermes skill_manage + write_approval；Memory 默认不写 tool（R49） | 自进化 agent 有价值，但 SDK 默认开放会破坏 registry 不可变 snapshot 与 SEC-14 | **默认**：无 `skill-manage` 系统 Tool；Skill 变更只经 Admin/App/adapter import（R124）。**可选 P1**：`skill-manage` 或 Admin API 的 agent 代理，**一律** `Pending` kind=confirmation 或 effect_approval；create/update 产生 **新 revision**，不改运行中 Run 冻结 snapshot（SEC-14）。禁止 Skill 内容自授网络/root。与 R44/R49 一致 |
+| R132 | **Skill 条件可见性（requires/fallback toolsets）归一到 capability truth，不写死 Hermes 字段** | Hermes fallback_for_toolsets / requires_tools | 有用：无 web 时展示 duckduckgo skill；Prologue 应用 capability 而非 toolset 品牌名 | manifest 可选：`requiresCapabilities` / `hiddenWhenCapabilities`（引用 Runtime capability truth / 已装配 tool effectClass 或 exact toolRef）。discover/listIndex 过滤；**不**在 SDK 硬编码 web/terminal 等 Hermes toolset 名。变更能力集会使 index fingerprint 变，服从 R16 |
+| R133 | **多执行后端（local/container/ssh/cloud）= Host/Execution Environment Port，不是 Tool 分叉** | Hermes 七种 terminal backend；qm harness；A-38 | 若每个 backend 复制一套 Tool/审批，会双实现；若完全不做 port，桌面 SDK 又难接远程沙箱 | 收敛到 **Host capability + ExecutionEnvironmentPort**（可与 ITEM-13/26/A-38 合并表述）：cwd/root、command、file、network 的物理落点可切换；**Tool id/schema/broker 不变**。P0 = 本机 Host；P1 = 容器/SSH 类 environment adapter；P2 = 云 microVM。切换 environment 须新 capability truth + 可能 re-resolve StartInput，不得 silent。与 R128：换后端仍过 Policy |
+| R134 | **开放 Skill 包格式互操作：agentskills.io / SKILL.md 作为 import profile，不是运行时第二模型** | agentskills.io；Hermes/Pi SKILL.md；Claude Code skills | 生态以 SKILL.md+frontmatter 为主；Prologue 自有 SkillManifest 更强（finite/FORK/ExactRef）。缺 import 映射会难对接市场 adapter | 定义 **import profile** `skill.md/v1`（或 agentskills 对齐子集）：adapter 将 frontmatter+正文 → SkillManifest（默认 execution=INLINE 或仅 content 包；finite/FORK 需 Prologue 扩展字段或包装 Plugin）。**运行时只认 Prologue manifest + ExactRef**。export 可选。与 R124/R126 一起构成「能装外源、不绑定一家 Hub」 |
+| R135 | **交付「Prologue Dev」开发者 Skill 指引：面向与 AI 协作的 SDK 使用方，指导如何正确集成/扩展 Prologue** | 产品方 2026-08-07；SDK 后续大概率给「人 + AI」开发者用 | 合同/Item 文档面向引擎实现与评审，对消费方开发者不友好；AI 辅助编码易误用 deep import、绕过 Effect、自建第二存储/商店、误改安全边界 | **定位**：可安装的 **开发指引 Skill**（及可选配套 short doc），不是 Runtime 运行时 Skill 产品面、不是商店。**受众**：用 `@prologue/sdk` 写 App / adapter / Host 接线 / 自定义 Tool·Skill·AppData·策略的开发者（含靠 AI 写代码的）。**内容至少覆盖**：① 最小 bootstrap 与 composition preset；② 该注册什么、不该自己定义什么（Skill/Tool/Memory 用 SDK 形状；业务用 AppData）；③ 自定义流程边界（规则/Hook/finite/策略槽 vs 不可绕过的 Effect/Policy/Host）；④ ExactRef/CAS、attachment 不持久、catalog 不可 execute；⑤ Catalog Source Adapter 用法与「不做市场」；⑥ 安全 fail-closed 清单与常见反模式；⑦ 推荐调用链与 example 索引。**时机**：**核心 SDK 开发完成（至少编码 Agent 内核可嵌入）之后再做**；不阻塞 M0–M3 设计与实现；不进当前 Item Work Order。**形态建议**：仓库内 `skills/prologue-dev/` 或 `docs/dev/prologue-dev.SKILL.md`（import profile 对齐 R134），可被 Claude Code / Cursor / Hermes 等加载；正文保持中立、可版本跟随 package。**优先级**：DX / post-1.0-RC 或 alpha 可嵌入后的 **P1 交付物**，非安全内核 P0。 |
 
 
 ### 原始方案审计摘要（对照 requirements / architecture）
@@ -177,10 +189,12 @@
 | 4 | **不周/遗漏** | R101–R108 | Feed/cron；Harness/External；tool 默认；list 隔离；tombstone；idempotency；path；exports |
 | **5** | **不周/遗漏** | R109–R115 | http Hook 鉴权；request wire 上限；跨 appId AC；cost 单位；MCP 可选能力；plugin 签名；compat 版本耦合 |
 | 后饱和补充 | 设计缺口（追加） | R116～R123 | R116 Playwright / Computer Use 作为系统 Tool（P0）；R117 Logic Plugin / Composable Core（P0）；R118 Goal 机制并入 TaskBoard（P0）；R119 wait-any/wait-all 编排组合原语（P0）；R120 Refinement Loop 两层控制（开关 P0 / 流程 P1，默认 on）；R121 Character = Agent 执行档案扩展 + 全局编排配置（P0）；R122 执行位置 Handoff（P2）+ Fork 上下文继承（P1）补强；R123 编排控制面（模型可见工具集 + untrusted data + inject_items，全 P0） |
+| **6** | **对标吸收 / Adapter 边界** | R124～R134 | R124 Catalog Source Adapter（不自营市场）；R125 外源→引擎统一 Adapter 模式；R126 Skill progressive disclosure；R127 hardline deny 地板；R128 容器不跳过 Policy；R129 Skill 声明式 secret 需求；R130 PackageScanPort；R131 Agent 写 Skill 默认关；R132 条件可见性→capability truth；R133 Execution Environment Port；R134 SKILL.md import profile |
+| **7** | **DX / 消费方指引** | R135 | Prologue Dev Skill：给人与 AI 协作开发者用的集成/扩展指引；**实现完成后再做**，不挡内核开发 |
 | 补充 | 治理/环境（超 R 范围） | SR-01～SR-04 | SSOT 里程碑/状态、SRC 登记、机器特定绝对路径 |
 | — | **已覆盖** | R1–R54 | ContextSource、实体、系统 Tool、装配/场景包、HITL… |
 
-**应保留的原设计（不改）：** Effect 单链、Host 强边界、ExactRef 机制、Operation/Attempt、Function≠Agent、Sandbox×Approval 正交、四消费者梯度、Nexus 采矿而非整品迁移、N10 多人后置。
+**应保留的原设计（不改）：** Effect 单链、Host 强边界、ExactRef 机制、Operation/Attempt、Function≠Agent、Sandbox×Approval 正交、四消费者梯度、Nexus 采矿而非整品迁移、N10 多人后置、**SDK 不运营市场/商店（R124）**。
 
 ### 重复 / 近义表述索引（不删号，避免断引用）
 
@@ -202,8 +216,10 @@
 | 并发上限 | **R62** | R103 | R62=同 Session Operation；R103=Tool 默认 timeout/并行 |
 | 存储生命周期 | **R91** | R105、R93 | 配额/磁盘满；tombstone 窗口；密钥丢失 |
 | 系统 Tool 闭集 vs tooling atom | **R43** | R50 | R43=闭集清单；R50=不可关 prompt atom（互补） |
-| Skill 模型调用 | **R44** | R53、草案 C/D | 场景套件消费 R44，不另开调用语义 |
-| Plugin 合同 | **R21** | R51、R52、R54、R114 | 场景包/签名是 Plugin 机制上的载荷与加固 |
+| Skill 模型调用 | **R44** | R53、R126、R131、草案 C/D | 场景套件与 progressive load / 自写门控消费 R44，不另开 invoke 语义 |
+| Plugin 合同 | **R21** | R51、R52、R54、R114、R124、R130 | 场景包/签名/扫描/市场摄入是 Plugin 机制上的载荷与加固；商店本身不做 |
+| Catalog / 外源摄入 | **R124** | R125、R130、R134、R21、PL-03 改写 | 主条=不自营市场 + Adapter 合同；R125=跨域同构；R130=扫描钩子；R134=SKILL.md profile |
+| hard deny / 姿态 | **R19** | R127、R58、R128 | R127=hardline 地板；R128=换 Host 后端仍过 Policy |
 | 隐私双 ID | **R99** | — | 与 R100 同属「双 ID alias」模式，主题不同 |
 | Card 双 ID | **R100** | — | 同上 |
 | Hooks 降负 | **R28** | R21（Hooks 后置句） | R28=catalog 范围；R21=扩展分层总原则 |
@@ -345,4 +361,8 @@
 9. R120（后饱和补充：Refinement Loop 两层控制；产品方已确认开关 P0 / 流程 P1、默认 on）  
 10. R121（后饱和补充：Character = Agent 执行档案扩展 + 全局编排配置；产品方已确认 P0）  
 11. R122（后饱和补充：执行位置 Handoff P2 + Fork 上下文继承 P1 补强；产品方已确认）  
-12. R123（后饱和补充：编排控制面——模型可见跨 Session 工具集 + untrusted data + inject_items；产品方已确认全 P0）
+12. R123（后饱和补充：编排控制面——模型可见跨 Session 工具集 + untrusted data + inject_items；产品方已确认全 P0）  
+13. R124～R125、R134（Catalog Source Adapter + 跨域外源同构 + SKILL.md import profile；产品方方向 2026-08-07 已示意，待正式确认优先级）  
+14. R126～R128（Skill 分级加载、hardline 地板、容器不跳 Policy——安全补强，宜随 ITEM-12/20）  
+15. R129～R133（secret 声明、扫描钩子、agent 写 Skill 门、条件可见、Execution Environment Port）  
+16. **R135（最后做）**：Prologue Dev 开发者 Skill 指引——**核心 SDK 可嵌入/开发完成后再写**，服务人与 AI 协作的消费方开发，不进当前实现关键路径
