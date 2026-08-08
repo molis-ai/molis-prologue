@@ -366,3 +366,345 @@
 14. R126～R128（Skill 分级加载、hardline 地板、容器不跳 Policy——安全补强，宜随 ITEM-12/20）  
 15. R129～R133（secret 声明、扫描钩子、agent 写 Skill 门、条件可见、Execution Environment Port）  
 16. **R135（最后做）**：Prologue Dev 开发者 Skill 指引——**核心 SDK 可嵌入/开发完成后再写**，服务人与 AI 协作的消费方开发，不进当前实现关键路径
+
+---
+
+## 端到端 Item 审计（2026-08-08）
+
+| 字段 | 内容 |
+|------|------|
+| 日期 | 2026-08-08 |
+| 范围 | 全部 **32** 个 Item（01–32）的 plan/contract/behavior、`docs/development/ssot.md`、work-orders、与 architecture/requirements 交叉；**不修改** Item/SSOT/requirements 原文 |
+| 方法 | 三文件齐全性、CTR/BEH 引用闭合、WO 数量、SSOT 依赖图环、关键词/决策回写一致性、里程碑与 critical path |
+| 机器基线（本轮） | Item dirs=32 三文件齐全；CTR 定义约 376、BEH 约 479、跨文档 dangling CTR/BEH=**0**；WO=418；predecessor 显式缺失=**0**；全 Item 状态仍为 `design`/`deferred`（26） |
+| 总评 | **可交付设计骨架已立**（32 Item + WO + 追踪图闭合）；主要风险是 **SSOT「依赖」列把 hard-dep 与 consumer 混写导致环**、**已确认决策与个别 Item 合同未对齐**、以及 **M3/M8 拓扑对 14↔31 等切片不清晰**。下列 F 为建议修复项，**默认不回写**原文，待授权后按 owner 改 SSOT/Item。 |
+
+### 机器检查通过（本轮未再开 F）
+
+- 32/32 Item 均有 `plan.md` / `contract.md` / `behavior.md`。
+- Item 文档内交叉引用的 `CTR-ITEM-*` / `BEH-ITEM-*` 均可解析（dangling=0）。
+- Work Order JSON 可解析；显式 predecessor 指向的 WO id 未发现悬空。
+- architecture 已含 `src/ui-control`、`src/source`、ITEM-31/32、D-14 等 v1.9 扩展。
+- requirements v1.9 / SSOT 已有 32 Item、M0–M9、D-01～D-22、Core/Full 双 Gate 叙述。
+
+### F 目录（问题 / 矛盾 / 遗漏）
+
+| ID | 严重度 | 类型 | 位置 | 问题 | 建议（仅目录，不改原文） |
+|----|--------|------|------|------|--------------------------|
+| **F-01** | **P0** | 依赖环 / 拓扑错误 | SSOT §3 依赖列；ITEM-14↔31、14↔20、14↔17、14↔08、14↔29、23↔32、13↔16、07↔18、08↔09↔17… | 将 SSOT「依赖」按数字抽取后存在 **多条环**（本轮检出数十条路径）。典型：`14 → 31 → 14`、`14 → 20 → 14`、`23 → 32 → 23`、`13 → 16 → 13`、`07 → 18 → 07`。根因是 **hard prerequisite 与 consumer/thin-adapter 同列**，Luna 若按表拓扑排序会无序或假环。Critical path 写「先 14 后 31」，但 SSOT 又写 14 依赖 31。 | 拆成两列或标注：`hardDeps`（实现前必须 ready）vs `consumes/consumedBy`（合同引用、薄 adapter）。P0 system Tool 薄包装：**ITEM-14 只 hardDep 04/10/12/13；对 08/09/17/20/29/31 为 optional consumer slice / ACT-011 gate**，不得阻塞 M3 broker 核心。ITEM-31 hardDep 14 的 **broker 合同**即可，不依赖 ACT-011 完成。23/32 用 promotion use-case 边，禁止互为 hardDep。 |
+| **F-02** | **P0** | 决策已确认但 Item 未回写 | architecture **D-19**；SSOT ITEM-20 outcome「progressive disclosure」；ITEM-20 三文件 | D-19 冻结 P0 `listIndex→view→readResource` 等；SSOT 已写 progressive disclosure；**ITEM-20 contract 仍只有** `register/list/get/discover/prepareIntent/accept/invoke`，全文 **无** `listIndex` / `view` / `readResource` / progressive 字样。 | 授权后由 Sol 补 CTR/BEH/ACT/WO：模型可见索引 vs 全文 vs skill-root 资源；与 R126、system-tooling atom 对齐；discover（安装发现）与 listIndex（运行索引）命名区分。 |
+| **F-03** | **P0** | 里程碑切片 vs 依赖 | SSOT M3：`07/08/10/12–14/16 core`；ITEM-14 SSOT 依赖含 17/20/29/31；critical path 31 在 M8 前 | M3「minimal-agent 闭环」若按 SSOT 字面依赖 14，会拖入 Skill/Subagent/Delivery/UI-control，**M3 边界膨胀**。ITEM-14 plan 已用 ACT-011 隔离 system Tool 薄包装，但 SSOT 依赖列未反映切片。 | M3 退出门写死：**P0 core = broker+七件套+ask-user+web-fetch**；`ACT-ITEM-14-011` / system Tool 闭集进 M5/M8。SSOT 依赖列与 critical path 同步改写。 |
+| **F-04** | **P1** | 词表残余 | ITEM-15 plan 退出门「Hook 有效权限是当前上下文**真子集**」；ITEM-17 已明确 `⊆` **允许相等** | 与 R6/R57/AC-11 裁决冲突；易逼实现「假删权」。 | ITEM-15 改为 `⊆` 允许相等；全仓再扫「真子集」仅保留否定句（「不得为真子集而虚构删权」）。 |
+| **F-05** | **P1** | Function↔Agent 硬依赖 | SSOT ITEM-05 依赖 `03/04/06/08`；R79 | L1 typed Product Function 不应 hardDep Agent loop；与 M2「先 Function 不装 agent」意图冲突。 | ITEM-05 hardDeps 改为 03/04/06（+12 若网络）；F-04 共 Session 作 optional conformance / P1。 |
+| **F-06** | **P1** | Admin 资源矩阵滞后 | ITEM-06 plan domain 表 | 列出 model/credential/permission/tool/hook/character/memory/skill/mcp/plugin/artifact/app-data 等，**未**见 `context-source`（ITEM-32）、delivery 等；若 SRC 也要 Admin CRUD，owner 未钉。 | 明确：ContextSource Admin 归 ITEM-32 是否复用 ITEM-06 primitive；补 matrix 行或写 N/A。ui-control 无 Admin 资源可接受，但写一句。 |
+| **F-07** | **P1** | ACT 与 WO 数量不对齐 | 多 Item plan 中 ACT 集合 vs `docs/work-orders/ITEM-*/` | 例：ITEM-19 ACT≈12 / WO=15；21≈11/16；22≈10/18；24≈13/18；29≈14/17。可能合理（slice WO），但 **无机器可检的 1:1 或 N:1 声明**，执行期易漏派或重复。 | 每个 WO 必填 `actionId`；plan 表增加「WO 映射」或生成器校验 ACT⊆WO 覆盖。 |
+| **F-08** | **P1** | WO 无 lifecycle 状态字段 | 全部 418 WO | JSON 无统一 `status`（本轮全为 NO_STATUS）；SSOT 说 Item `design`，WO 是否 `dispatchable` 只能靠文档叙述。 | schema 增加 `draft\|dispatchable\|blocked`；M1 completed_design 与「可派发」分离展示。 |
+| **F-09** | **P1** | 状态机未推进 | SSOT 全 Item `design`；M0/M1=`completed_design` | 三文件+WO 已宣称 current，但无 Item 进入 `ready`；与「可生成原子 WO」的 ready 定义（items/README）不一致——**要么降低 ready 门槛并升状态，要么写明 design 已含 dispatchable WO、ready=待开发授权**。 | 在 SSOT 钉一句：`design + 全 WO AJV/pass + 无 design gap = 可授权实现；ready = 一骏授权+Luna 可用后的实现前状态`。避免执行者卡住。 |
+| **F-10** | **P1** | 集成 owner 表未扩 | SSOT §3.1 | 仅 KIT/AC-5/19/24/G9；缺 **AC-27/28/29**、refinement、wait、ui-control、Core Profile Gate 的 primary owner 一行。 | 补：AC-27→ITEM-08/17/29 分工；AC-28/29→ITEM-31 primary；Core Gate→ITEM-01。 |
+| **F-11** | **P1** | ITEM-30 范围 | SSOT ITEM-30 依赖「01～25、27～29」；M9 含 31/32 | 迁移/Nexus mine 是否覆盖 UI-control、ContextSource 能力与 cutover 证据未在依赖列出现；易漏 M9 证据。 | 按切片写 30 对 31/32 的 consumer evidence 或明确 N/A。 |
+| **F-12** | **P2** | 文档残余别名 | requirements/ssot/architecture/product-scenarios/ITEM-10 plan | 仍出现 `PendingInput`/`DecisionGate`（多为 alias 说明）；产品场景文档计数偏高。 | 场景文档改为 canonical `Pending`；历史表保留一行 alias 即可。 |
+| **F-13** | **P2** | plan-review 自身过期 | 本文 R116～R123 落地顺序 vs 现状 | R116→ITEM-31、R118→ITEM-09、R119→ITEM-17 等 **已进方案**；落地顺序表仍写「后饱和补充待做」，易误导。 | 另开「已吸收索引」：R→Item/Decision 映射；未吸收的仅保留 R124 部分细节与 F-02 等。 |
+| **F-14** | **P2** | R126～R134 吸收不全 | ITEM-12/20/22 部分已写；20 progressive 未写（F-02） | D-19 整包「已确认」但 Item-20 未跟全；PackageScan/skill-manage 多在 22/P1，需与 20 交叉引用。 | 做 D-19 checklist 对 ITEM-12/13/20/22 逐条打勾。 |
+| **F-15** | **P2** | ITEM-11↔15 顺序 | SSOT：11 依赖 15；critical path：11 与 15 同段但叙述 15 在后 | Context compaction 依赖 Hook catalog 时，M4 只做 09/11 可能缺 15 的 Pre/PostCompact 钩子合同。 | M4 退出门写清：P0 仅内置 compaction 策略、不要求完整 Hook Item；或 M4 纳入 15 的 compact 子集。 |
+| **F-16** | **P2** | 观测横切 | ITEM-24 依赖「从 M2 横切全部」 | 合理但无 per-milestone 最小证据包，易拖到 M8 才补。 | 每个 M2–M5 退出门挂 24 的最小 trace/error/redaction 切片 ID。 |
+| **F-17** | **P2** | Core Profile 可机读性 | `docs/development/core-release-profile.yaml` 存在 | 与 SSOT Item 覆盖、TRC Core 123 是否单源未在本轮逐 ID  diff。 | CI：profile IDs ⊆ requirements P0 ∩ Core 集合；禁止三处各写一份。 |
+| **F-18** | **info** | 实现空窗 | 全仓仍 docs-only | 非设计 bug；提醒：任何「已 current」不等于可跑代码。 | 开发授权前保持只读审计。 |
+
+### 按 Item 速览（异常才标）
+
+| Item | 审计摘要 |
+|------|----------|
+| 01 | 治理/Core Gate owner 合理；§3.1 需扩 AC-27～29（F-10） |
+| 02–04 | 底座清晰；无新增环 |
+| 05 | **硬依赖 08**（F-05） |
+| 06 | Admin 矩阵缺 ContextSource 等（F-06） |
+| 07 | plan 写 18 未装配 CAPABILITY_UNAVAILABLE；SSOT 依赖 18 → 环（F-01） |
+| 08 | steer/verification 已进；与 14 互引需切片（F-01/F-03） |
+| 09 | Goal/modes 已进；依赖 08 合理 |
+| 10 | Pending 统一 OK；别名可收敛（F-12） |
+| 11 | 依赖 15 与 M4 边界（F-15） |
+| 12 | container 不跳 Policy 已写；hard deny 在；与 D-19 hardline 一致度可再加 fixture 矩阵 |
+| 13↔16 | 互依赖（F-01）：建议 16 core 只依赖 13 ports 合同，13 文件 commit 激活依赖 16 为 **runtime gate** 非 design hardDep |
+| **14** | system Tool 薄包装设计正确；**SSOT 依赖过重**（F-01/F-03） |
+| 15 | **真子集**措辞（F-04） |
+| 17 | `⊆` 允许相等正确；依赖 14/15/29 注意切片 |
+| 18 | Character=Agent 已进；与 07 环（F-01） |
+| 19 | ACT/WO 数差（F-07）；Artifact relation 依赖 23 合理 |
+| **20** | **progressive disclosure 未进合同**（F-02）；与 14 invoke-skill 切片（F-01） |
+| 21–22 | CatalogSource 在 22 清晰；WO 偏多（F-07） |
+| 23↔32 | promotion 双边依赖写法易成环（F-01）；架构「各自单 writer」正确，SSOT 应改 use-case 边 |
+| 24 | 横切无分里程碑切片（F-16） |
+| 25 | Heartbeat 不绑 Headless 已写 |
+| 26 | deferred OK；不抢 22 Catalog owner OK |
+| 27–28 | AppData/DataSource 边界清晰 |
+| 29 | 跨 Session 控制面 consumer；与 14/17 切片（F-01） |
+| 30 | 依赖列未显式 31/32（F-11） |
+| 31 | owner 与 14 薄包装分工正确；**依赖环**（F-01） |
+| 32 | 从 23 拆出正确；**与 23 环**（F-01） |
+
+### 建议处理顺序（授权后，非本轮动作）
+
+1. **F-01 + F-03**：SSOT 依赖列拆 hard/consumer + M3/M8 切片（否则无法安全派发 Luna）。  
+2. **F-02 + F-14**：ITEM-20 回写 D-19 progressive disclosure。  
+3. **F-05、F-04、F-09**：Function 依赖、真子集措辞、ready 语义。  
+4. **F-06～F-08、F-10～F-11**：Admin 矩阵、WO 映射、集成 owner、ITEM-30。  
+5. **F-12～F-13、F-15～F-17**：文档收敛与机读闸。
+
+### 本轮明确不改
+
+- 未修改任何 `docs/items/**`、`ssot.md`、`requirements.md`、`architecture.md`、work-orders。  
+- 未提升任何 Item 状态。  
+- 未重新跑全量 traceability ruby（依赖本机工具链）；CTR/BEH 闭合与 WO 计数为 Python 静态扫描结果。
+
+---
+
+## 端到端 Item 复审 + plan-review 覆盖对照（2026-08-08 第二轮）
+
+| 字段 | 内容 |
+|------|------|
+| 日期 | 2026-08-08（第二轮；承接上一节 F-01～F-18） |
+| 工作树 | 相对 `origin/main` 有大量**未提交** Item/WO/SSOT/requirements 改动（含 ITEM-31/32 新增、WO 增删）；本轮以**当前工作树**为准 |
+| 范围 | 32 Item 三文件 + SSOT + WO + requirements/architecture；并把 **plan-review R1～R135** 与 **F-01～F-18** 做「是否已被方案吸收」对照 |
+| 原则 | **只追加本文件**；不改 Item/SSOT/requirements/architecture/WO 原文 |
+
+### 1. 机器基线（第二轮）
+
+| 检查项 | 结果 |
+|--------|------|
+| Item 三文件齐全 | **32/32** |
+| CTR / BEH 定义量 | ≈376 / ≈479 |
+| Item 内 dangling CTR/BEH | **0** |
+| WO 数量 / JSON 可解析 | **418** / 0 坏文件 |
+| 显式 predecessor 悬空 | **0**（同前） |
+| SSOT 依赖列拓扑环 | **仍存在**（unique cycle ≥15，含 14↔31、14↔20、13↔16、7↔18、23↔32、31↔26…） |
+| Item 状态 | 31×`design` + 1×`deferred`(26)；**无** `ready` |
+| ACT vs WO 明显偏差 | 19/21/22/24/29 等仍偏（同 F-07） |
+
+**结论：** 引用图与 WO 文件健康；**执行拓扑（依赖列）与 D-19→ITEM-20 回写**仍是主阻塞。
+
+### 2. 上一轮 F 目录状态复核
+
+| ID | 状态 | 说明 |
+|----|------|------|
+| F-01 依赖环 | **仍开** | hardDeps 字样仍不存在；14 依赖仍含 08～10/17/20/29/31；31 依赖仍含 14 与 **26(P2)** |
+| F-02 progressive→ITEM-20 | **仍开** | ITEM-20 三文件仍无 `listIndex`/`progressive`/`readResource`/`readSkillResource`；SSOT/D-19 已写 progressive |
+| F-03 M3 vs 14 切片 | **仍开** | M3 仍列 14；14 SSOT 依赖仍过重 |
+| F-04 真子集措辞 | **仍开** | ITEM-15 plan 退出门仍「真子集」；ITEM-17 已 `⊆` 允许相等 |
+| F-05 Function→08 | **仍开** | SSOT ITEM-05 依赖仍 `03/04/06/08` |
+| F-06 Admin 矩阵 | **仍开** | ITEM-06 仍无 `context-source` 行 |
+| F-07 ACT/WO 映射 | **仍开** | 偏差仍在；新增 WO 后更需 `actionId` 绑定 |
+| F-08 WO status | **仍开** | 未见统一 lifecycle 字段被审计脚本消费 |
+| F-09 ready 语义 | **仍开** | 全 design + M1 completed_design 并存 |
+| F-10 §3.1 扩 AC | **仍开/未验证关闭** | 需人工确认是否已补 AC-27～29 primary 行（本轮未视为已关） |
+| F-11 ITEM-30 含 31/32 | **仍开** | 依赖叙述仍偏 01～25、27～29 |
+| F-12 别名残余 | **仍开** | PendingInput/DecisionGate 在非 plan-review 文档仍有 |
+| F-13 plan-review 过期序 | **部分过时** | R116～R123 多已进 Item；落地顺序表未改——本轮用下节 R 表替代 |
+| F-14 D-19 checklist | **仍开** | 与 F-02 绑定 |
+| F-15 11↔15 / M4 | **仍开** | 11 仍依赖 15 |
+| F-16 24 分里程碑 | **仍开** | |
+| F-17 Core profile 机读 | **部分改善** | 存在 `core-release-profile.yaml` + schema（未提交）；需与 123-ID 单源校验 |
+| F-18 无实现代码 | **仍成立** | docs-only |
+
+### 3. plan-review 主建议（R）吸收对照
+
+图例：**已吸收** = requirements/architecture/SSOT/相关 Item 合同有可定位痕迹；**部分** = 需求有、Item 合同薄或仅 Mock 字样；**缺口** = 决策/评审有、Item 合同关键 API/字段缺失；**刻意延后** = 明确 post-impl。
+
+#### 3.1 已较好吸收（抽检通过，不逐条重开 F）
+
+| 簇 | R / 主题 | 主要落点 |
+|----|----------|----------|
+| 范围与双 Gate | R1/R55、D-11/15/22 | SSOT M8/M9、Core profile、requirements v1.9 |
+| ContextSource 拆分 | R2、D-14 | **ITEM-32** + Artifact promotion |
+| 权限 ⊆ 允许相等 | R6/R57 | ITEM-17 contract（ITEM-15 仍漏，见 F-04） |
+| steer | R9 | ITEM-08 |
+| 两轴 Policy | R19 | ITEM-12 |
+| Pending 统一 | R20 | ITEM-10 + requirements |
+| Catalog 不自营市场 | R21/R124/R125 | ITEM-22 CatalogSourcePort / PackageDraft |
+| plan/build | R25/R45 | ITEM-09 + exit-plan system Tool |
+| invoke-skill | R44 | ITEM-14 闭集 + ITEM-20 |
+| system-tooling atom | R50 | ITEM-11 |
+| StartInput 无 public owner | R56 | ITEM-07 / requirements |
+| container 不跳 Policy | R128、D-19 片段 | ITEM-12 `isolation=container` |
+| PackageScan | R130 | ITEM-22 |
+| skill-manage 门控（有痕迹） | R131 | 需对照 20/22 是否默认关（有 skill-manage 字样于生态，ITEM-20 未钉默认关 API） |
+| UI-control | R116 | **ITEM-31** H-13/H-14 |
+| Composable Core | R117 | ITEM-01 |
+| Goal / wait / refinement / Character profile / 跨 Session | R118～R123 | ITEM-09/17/08/18/29 + system Tool 薄包装 |
+| Heartbeat | R101 | ITEM-25 |
+| Execution env / skill.md 方向 | R133/R134 | P2/ITEM-26、ITEM-22 import 叙述（细节可再钉） |
+
+#### 3.2 缺口或名不副实（优先）
+
+| R / 主题 | 状态 | 证据 | 与 F 关系 |
+|----------|------|------|----------|
+| **R126 progressive disclosure** | **缺口** | D-19/SSOT 已确认；**ITEM-20 无 listIndex/view/readResource** | = **F-02** |
+| **R129 Skill requiredSecrets / Host 注入** | **缺口** | 全 Item 无 `requiredSecrets`/`SETUP_REQUIRED` 字样 | 新标 **F-19** |
+| **R79 Function 不硬依赖 Agent** | **缺口** | SSOT ITEM-05 仍依赖 **08** | = **F-05** |
+| **R60 Clock Port 一等合同** | **部分/缺口** | 多处 virtual clock fixture；**无 ClockPort 一等 public/port** | 新标 **F-20** |
+| **R61 Tokenizer 合同** | **缺口** | 无 Tokenizer 标识；仅有 token budget 类叙述 | 新标 **F-21** |
+| **R75 ModelCallOptions** | **部分** | requirements **M-08** 有；ITEM-03 contract **无** ModelCallOptions/temperature 表面 | 新标 **F-22** |
+| **R127 hardline 地板** | **部分** | ITEM-12 有 hard deny / never/dangerous；缺与「yolo/always-allow 仍不可关」同强度的 hardline 语料/fixture 钉名 | 可并 F-14 checklist |
+| **R131 skill-manage 默认关** | **部分** | 未在 ITEM-20 以「默认无系统 Tool / 默认 deny」钉死 | 并 F-19 周边 |
+| **R135 Prologue Dev Skill** | **刻意延后** | 仅 SSOT 提及时机；无 `skills/prologue-dev` 交付物 | 正确，不升 P0 |
+| **依赖 hard/consumer 拆分** | **缺口** | 全仓无 hardDeps 列 | = **F-01** |
+
+#### 3.3 原 plan-review「落地顺序」纠偏（勿再当 todo）
+
+下列 **R116～R123** 在第二轮应视为 **已进方案（Item/需求存在）**，不再是「待设计」；剩余工作是 **实现与 F 类回写**：
+
+- R116 → ITEM-31（设计有；实现无；VENDOR Playwright 仍「实现前」）  
+- R117 → ITEM-01 strategy/`standard`  
+- R118 → ITEM-09 Goal  
+- R119 → ITEM-17 waitAny/All  
+- R120 → ITEM-08 refinement/verification  
+- R121 → ITEM-18 execution profile  
+- R122 → ITEM-17/26 分 P1/P2  
+- R123 → ITEM-29 + system Tool 薄包装  
+
+**真正仍缺设计回写的主轴：R126/R129（ITEM-20）、R79（ITEM-05 依赖）、R60/R61/R75（横切合同厚度）、F-01 拓扑。**
+
+### 4. 本轮新增 F（F-19～F-24）
+
+| ID | 严重度 | 问题 | 建议 |
+|----|--------|------|------|
+| **F-19** | **P1** | D-19/R129 要求 Skill/Plugin 声明式 secret 与 Host 注入；ITEM-20/22 **未**出现 `requiredSecrets` / `SETUP_REQUIRED` / 禁止 chat 要密钥 的合同句 | 在 ITEM-20 manifest + invoke 路径、ITEM-22 install 路径补 CTR/BEH；错误码与 redaction |
+| **F-20** | **P1** | R60：Clock 仅 test virtual clock，缺 Runtime/Host **ClockPort**（TTL/Pending/lease/cron 唯一时间源） | ITEM-02 或横切 kernel 补 Port；Mock 可注入；禁止 domain `Date.now()` |
+| **F-21** | **P1** | R61：ContextPack/预算按 token，无 **Tokenizer/count** 合同 → Mock≠生产、跨 Provider 不可比 | ITEM-11/03 明确 Port 或 adapter：estimated vs provider-reported；超限 fail-closed |
+| **F-22** | **P1** | R75/M-08：ModelCallOptions capability truth 在需求有、**ITEM-03 公开合同未钉字段表与不支持 fail-closed** | 回写 ITEM-03 CTR + receipt 字段；与 resolution capability 绑定 |
+| **F-23** | **P1** | **ITEM-31（P0）SSOT 依赖含 ITEM-26（P2 deferred）**，与 31↔26 环叠加；P0 实现被 P2 拖死风险 | 31 对 26 改为 `remote consumer / P2 only`；hardDep 不含 26 |
+| **F-24** | **P2** | 工作树 WO：ITEM-23 删除多份 WO、他处新增；若未统一 re-sign/trace，易与 manifest 漂移 | 提交前跑 work-order/traceability 审计；保证 23/32 分割后 WO 集与 CTR 一致 |
+
+### 5. 设计不合理 / 矛盾（浓缩）
+
+1. **同一列「依赖」既当编译期 hard graph 又当运行期 consumer** → 假环、无法拓扑派发（F-01）。  
+2. **D-19「已确认」vs ITEM-20 API 未变** → 决策层与合同层分裂（F-02）。  
+3. **Critical path「14 后 31」vs SSOT「14 依赖 31」** → 文档自相矛盾（F-01/F-03）。  
+4. **P0 ITEM-31 依赖 P2 ITEM-26** → 优先级边反向（F-23）。  
+5. **M-08/R75 需求有、Model Item 合同无** → 验收无法对准字段（F-22）。  
+6. **「真子集」与「⊆ 允许相等」并存** → 实现歧义（F-04）。  
+7. **ITEM-05→08** 与 L1 Function 无 Agent 目标冲突（F-05）。  
+
+### 6. 遗漏项（相对完整 Agent Runtime 期望）
+
+| 遗漏 | 说明 |
+|------|------|
+| Progressive skill load API | 上表 R126 |
+| Skill secret 声明 | R129 |
+| 一等 Clock / Tokenizer | R60/R61 |
+| ModelCallOptions 表 | R75/M-08 |
+| hardDeps 机读列 | F-01 |
+| Prologue Dev Skill 正文 | R135 延后 OK |
+| Admin/ContextSource 登记 | F-06 |
+| Core 123 与 trace 单源 CI | F-17 |
+| 实现与 VENDOR Playwright 登记 | ITEM-31 自述「实现前」 |
+
+### 7. 非问题（避免误报）
+
+- CTR/BEH 交叉引用闭合、WO JSON 完整：说明 **合同 ID 体系健康**。  
+- ITEM-14 system Tool **薄包装** + 业务 owner 在 08/09/17/20/29/31：方向正确，问题在 SSOT 依赖列未切片。  
+- ITEM-22 不自营市场、CatalogSourcePort：与 R124 一致。  
+- R135 未做：符合「开发完成后再做」。  
+
+### 8. 建议优先级（授权后）
+
+1. **F-01 + F-03 + F-23**（依赖列 / M3 切片 / 31↛26 hardDep）— 否则不宜派发实现。  
+2. **F-02 + F-14 + F-19**（ITEM-20 对齐 D-19 全包）。  
+3. **F-05 + F-04**（Function 依赖、真子集）。  
+4. **F-20～F-22**（Clock / Tokenizer / ModelCallOptions）。  
+5. **F-06～F-11、F-24**（Admin/WO/30/提交前审计）。  
+6. **R135** 仍置后。
+
+### 9. 本轮明确不改
+
+- 未改 Item、SSOT、requirements、architecture、work-orders。  
+- 未 resolve 工作区未提交变更。  
+- 未声称 F-01～F-18 已关闭；第二轮仅复核并新增 F-19～F-24。
+
+---
+
+## 端到端持续审计（2026-08-08 第三轮 / goal 终态）
+
+| 字段 | 内容 |
+|------|------|
+| 日期 | 2026-08-08 |
+| 触发 | goal：持续检查计划文档直至查不出**未编目**问题；只审计 + 追加本文件 |
+| 工作树 | HEAD `bbae61a` + 大量未提交 docs（含 ITEM-31/32）；以当前 worktree 为准 |
+| 机器门 | `ruby docs/development/audit-item-design.rb` → pass；`ruby docs/development/audit-work-orders.rb` → pass；`python3 docs/development/test_plan_doc_structural_base.py` → PASS |
+
+### 机器结果摘要
+
+| 检查 | 结果 |
+|------|------|
+| Item 三文件 | **32/32** |
+| CTR / BEH | 376 / 479；dangling **0** |
+| WO | **418** JSON；parse **0** 错；均有 `actionId`；`artifactState` 存在（F-08 **关闭**） |
+| SSOT 依赖环 unique | **29**（仍 = F-01，非新 bug） |
+| 新的未编目 P0/P1 | **无** |
+
+### F-01～F-24 终态矩阵（第三轮）
+
+| ID | sev | status | 一句话证据 |
+|----|-----|--------|------------|
+| F-01 | P0 | still-open / **needs-write-auth** | SSOT §3 依赖环 29；无 hardDeps 列 |
+| F-02 | P0 | still-open / **needs-write-auth** | ITEM-20 无 listIndex/progressive/readResource；D-19 已确认 |
+| F-03 | P0 | still-open / **needs-write-auth** | M3 含 14 且 14 依赖 17/20/29/31 |
+| F-04 | P1 | still-open / **needs-write-auth** | ITEM-15 plan「真子集」 |
+| F-05 | P1 | still-open / **needs-write-auth** | SSOT ITEM-05 依赖仍含 08 |
+| F-06 | P1 | still-open / **needs-write-auth** | ITEM-06 matrix 无 context-source |
+| F-07 | P1 | still-open / **needs-write-auth** | ACT vs WO 数差（19/21/22/24/29…）；有 actionId 但无数等校验 |
+| F-08 | P1 | **closed-with-evidence** | WO schema dispatchable；实例 `artifactState`+`actionId`+`ssotItemStateAtIssue` |
+| F-09 | P1 | still-open / **needs-write-auth** | 全 design/deferred；ready 语义未钉 |
+| F-10 | P1 | still-open / **needs-write-auth** | §3.1 无 AC-27～29 primary 行 |
+| F-11 | P1 | still-open / **needs-write-auth** | ITEM-30 依赖叙述省略 31/32 |
+| F-12 | P2 | still-open | PendingInput 别名残余 ~5 文件 |
+| F-13 | P2 | superseded | R116–123 已吸收 |
+| F-14 | P2 | still-open | 随 F-02 |
+| F-15 | P2 | still-open | ITEM-11 依赖 15 |
+| F-16 | P2 | still-open | ITEM-24 无分里程碑证据包 |
+| F-17 | P2 | partial | core-release-profile.yaml 存在 |
+| F-18 | info | informational | 无实现代码 |
+| F-19 | P1 | still-open / **needs-write-auth** | 无 requiredSecrets/SETUP_REQUIRED |
+| F-20 | P1 | still-open / **needs-write-auth** | 无 ClockPort |
+| F-21 | P1 | still-open / **needs-write-auth** | 无 Tokenizer |
+| F-22 | P1 | still-open / **needs-write-auth** | M-08 有、ITEM-03 无 ModelCallOptions 面 |
+| F-23 | P1 | still-open / **needs-write-auth** | ITEM-31 依赖含 26(P2) |
+| F-24 | P2 | informational | 未提交 worktree；ruby WO audit pass |
+
+**本轮无新增 F-25+**（第三轮静态扫描未发现未登记缺陷）。
+
+### plan-review R 缺口终态
+
+| 缺口 | 状态 | 映射 |
+|------|------|------|
+| R126 progressive | still-open / needs-write-auth | F-02 |
+| R129 secrets | still-open / needs-write-auth | F-19 |
+| R79 Function↛08 | still-open / needs-write-auth | F-05 |
+| R60/R61/R75 横切厚度 | still-open / needs-write-auth | F-20～F-22 |
+| hardDeps 列 | still-open / needs-write-auth | F-01 |
+| R135 Dev Skill | **deferred-intentional** | 实现后 DX |
+| R116–R125、R117–R123 等 | **已吸收进 Item/需求** | 见第二轮 §3.1 |
+
+### 可操作基础判定
+
+| 维度 | 判定 |
+|------|------|
+| 合同 ID 图 / WO 文件 | **具备**（audit-item-design + audit-work-orders pass） |
+| 按 SSOT 依赖列拓扑派发 Luna | **不具备**（F-01 环；需 hardDeps 拆分） |
+| D-19 声称 vs ITEM-20 合同 | **不一致**（F-02） |
+| M3 最小纵切边界 | **模糊**（F-03） |
+
+### 终态声明（goal 完成语义）
+
+在 **禁止改 SSOT/Item 正文** 的约束下：
+
+1. **查不出新的未编目设计问题**（第三轮 new_uncatalogued = none）。  
+2. **结构门通过**（32 三文件、dangling 0、WO parse 0）。  
+3. **所有仍开的 P0/P1** 均已编目，且统一归类为 **`needs-write-auth`**（关闭必须改 SSOT/Item，超出本 goal）。  
+4. 因此「直至查不出问题」= **无未跟踪缺陷 + 残余项全部分类**；**不是** F 行清零。
+
+关闭残余 F 的下一步（需用户另开授权）：按 F-01→F-03→F-23→F-02/F-19→F-05/F-04→F-20～F-22 改 SSOT/Item。
+
+### 本轮产物
+
+- `docs/development/test_plan_doc_structural_base.py` — 结构回归门（items/CTR-BEH/WO/F-02 编目）  
+- 未改 Item/SSOT/requirements/architecture/work-orders 正文（仅 plan-review + 上述测试脚本）
