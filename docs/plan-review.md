@@ -670,7 +670,7 @@
 | F-23 | P1 | still-open / **needs-write-auth** | ITEM-31 依赖含 26(P2) |
 | F-24 | P2 | informational | 未提交 worktree；ruby WO audit pass |
 
-**本轮无新增 F-25+**（第三轮静态扫描未发现未登记缺陷）。
+~~**本轮无新增 F-25+**~~（**已更正**：见下方 F-25；skeptic 指出 AC-29 误挂未编目）。
 
 ### plan-review R 缺口终态
 
@@ -708,3 +708,66 @@
 
 - `docs/development/test_plan_doc_structural_base.py` — 结构回归门（items/CTR-BEH/WO/F-02 编目）  
 - 未改 Item/SSOT/requirements/architecture/work-orders 正文（仅 plan-review + 上述测试脚本）
+
+
+---
+
+## F-10 勘误 + F-25（2026-08-08 skeptic 纠偏）
+
+| 字段 | 内容 |
+|------|------|
+| 触发 | 对抗验证：第三轮 F-10「AC-28/29→ITEM-31 primary」**写错**；与 requirements AC 定义矛盾 |
+| 原则 | 只追加本文件；不改 SSOT/Item 正文（closing 仍 **needs-write-auth**） |
+
+### requirements 正本（owner 语义）
+
+| AC | 标题（requirements §验收） | 正确 primary owner |
+|----|---------------------------|-------------------|
+| **AC-28** | UI-control（browser/desktop 共用 observe/action…） | **ITEM-31** |
+| **AC-29** | Composable Core / system Tool（`standard` 预设、strategy slots、不得绕过 Effect/…） | **ITEM-01** |
+| AC-27 | 编排控制面（steer/Goal/wait/inject） | 多 Item 集成：至少 ITEM-08/09/17/29；**须在 §3.1 钉 primary**（非 ITEM-31） |
+
+证据：
+- `docs/requirements.md` AC-28 / AC-29 行（约 1170–1171）
+- ITEM-01 `VAL-ITEM-01-009` 显式覆盖 **AC-29**（Composable Core）
+- ITEM-31 `VAL-ITEM-31-004` 显式覆盖 **AC-28 only**（非 AC-29）
+
+### 矛盾（P1，此前未正确编目）
+
+| 位置 | 错误陈述 |
+|------|----------|
+| SSOT ITEM-31 覆盖列 | `AC-28/29` — **把 AC-29 误挂到 UI-control** |
+| ITEM-31 plan §2 Composite | `` `AC-28/29` `` — 同上 |
+| plan-review 第二/三轮 F-10 建议 | 曾写「AC-28/29→ITEM-31 primary」— **勘误作废** |
+
+SSOT ITEM-01 覆盖列用 `AC-1/2/…/24/29` 斜杠列表**已包含 AC-29**（正确 primary 侧），与 ITEM-31 误列并存 → **双归属假象**。
+
+### F-25
+
+| ID | 严重度 | status | 问题 | 关闭所需（需写授权） |
+|----|--------|--------|------|----------------------|
+| **F-25** | **P1** | still-open / **needs-write-auth** | **AC-29 误挂 ITEM-31**：SSOT ITEM-31 与 ITEM-31 plan 写 `AC-28/29`；requirements 规定 AC-29=Composable Core→**ITEM-01**，AC-28=UI-control→**ITEM-31**。第三轮 F-10 建议沿误写扩大。 | ① SSOT ITEM-31 覆盖改为仅 **AC-28**；② ITEM-31 plan 同步；③ SSOT §3.1 增行：AC-28→ITEM-31 primary，AC-29→ITEM-01 primary，AC-27→明确 multi-owner/primary；④ 作废「AC-28/29 均归 31」的任何审计建议 |
+
+### F-10 勘误
+
+| 原建议（作废） | 正确建议 |
+|----------------|----------|
+| AC-28/29 → ITEM-31 primary | **AC-28 → ITEM-31 primary**；**AC-29 → ITEM-01 primary**；AC-27 单独在 §3.1 钉集成 primary（08/09/17/29 分工） |
+
+### 对其它 AC 的快速重扫（本轮）
+
+| AC | SSOT 覆盖侧 | 明显冲突？ |
+|----|-------------|------------|
+| AC-28 | ITEM-31 only（若去掉 /29） | 误在 /29 连带 |
+| AC-29 | ITEM-01（斜杠列表）+ **ITEM-31 误列** | **是 → F-25** |
+| AC-27 | ITEM-08 registry；plan 17/29 作 evidence | 集成型，缺 §3.1 行（仍属 F-10 范围，不新开号） |
+
+### 第三轮「无新增 F-25+」更正
+
+第三轮声明 **作废**。本勘误追加 **F-25**。`new_uncatalogued_P0_P1` 在纠偏前不成立；纠偏后该矛盾已编目。
+
+### 终态（更新）
+
+- 结构门仍 PASS；无实现代码改动。
+- 开放 P0 仍为 F-01～F-03；开放 P1 **含 F-25**（及 F-04～F-07、F-09～F-11、F-19～F-23）。
+- 全部 still-open 设计缺陷仍 **needs-write-auth** 才能关闭。

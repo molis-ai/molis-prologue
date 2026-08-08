@@ -88,6 +88,35 @@ def main() -> int:
         if "F-02" not in review:
             errors.append("ITEM-20 lacks progressive APIs but F-02 missing from plan-review")
 
+    # AC-29 is Composable Core (ITEM-01), not UI-control (ITEM-31).
+    # requirements.md: AC-28 UI-control; AC-29 Composable Core / system Tool.
+    p31 = next(ITEMS.glob("ITEM-31-*"))
+    t31 = "\n".join(
+        (p31 / f).read_text(errors="replace")
+        for f in ("plan.md", "contract.md", "behavior.md")
+    )
+    ssot = (ROOT / "docs" / "development" / "ssot.md").read_text(errors="replace")
+    line31 = next(l for l in ssot.splitlines() if l.startswith("| ITEM-31"))
+    ac29_on_31 = "AC-28/29" in t31 or "AC-28/29" in line31 or (
+        "AC-29" in line31 and "AC-28" in line31 and "AC-28/29" in line31
+    )
+    # Slash form AC-28/29 on ITEM-31 is the known mis-claim (F-25).
+    if "AC-28/29" in t31 or "AC-28/29" in line31:
+        if "F-25" not in review:
+            errors.append(
+                "ITEM-31/SSOT claim AC-28/29 (AC-29 is ITEM-01 Composable Core) "
+                "but F-25 missing from plan-review"
+            )
+        # Do not fail the structural base solely for this design doc bug;
+        # require it to stay catalogued (above). When backfilled, F-25 must close.
+    p01 = next(ITEMS.glob("ITEM-01-*"))
+    t01 = "\n".join(
+        (p01 / f).read_text(errors="replace")
+        for f in ("plan.md", "contract.md", "behavior.md")
+    )
+    if "AC-29" not in t01 and "AC-29" not in ssot:
+        errors.append("AC-29 not referenced on ITEM-01 side (expected Composable Core owner)")
+
     if errors:
         print("FAIL")
         for e in errors:
