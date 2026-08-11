@@ -1,0 +1,258 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-011",
+  "owners": [
+    {
+      "ownerId": "ownerA",
+      "owner": {
+        "appId": "test.prologue",
+        "ownerSubjectId": "owner-a"
+      },
+      "ownerDigest": "sha256:89bab4c7c04384715e4db07d5ab30538328f7cf632446b2a5c6e10b6c37b7e1d"
+    },
+    {
+      "ownerId": "ownerB",
+      "owner": {
+        "appId": "test.prologue",
+        "ownerSubjectId": "owner-b"
+      },
+      "ownerDigest": "sha256:92cc72a6b023df0da468dc343811e1ad14bdc3b12b354a30fad8d8a5812109a8"
+    }
+  ],
+  "cases": [
+    {
+      "caseId": "CASE-01",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": {
+        "aad": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "purpose": "session",
+        "idempotencyKey": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+      },
+      "backendOutcome": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-happy", "revision": 1 },
+        "digest": "sha256:1ed602c7ef98b1f578cb89230c4ccef3e13b04a06fa4c1d9deeeaea67605eb60"
+      },
+      "expected": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-happy", "revision": 1 },
+        "digest": "sha256:1ed602c7ef98b1f578cb89230c4ccef3e13b04a06fa4c1d9deeeaea67605eb60"
+      },
+      "counters": { "backendCalls": 1, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-02",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:replay", "purpose": "session", "idempotencyKey": "idem-replay" },
+      "backendOutcome": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-replay", "revision": 1 },
+        "digest": "sha256:08abf089441e77862f5d29b078c04da6d90204d327286767cf403a86a843943f"
+      },
+      "expected": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-replay", "revision": 1 },
+        "digest": "sha256:08abf089441e77862f5d29b078c04da6d90204d327286767cf403a86a843943f"
+      },
+      "counters": { "backendCalls": 2, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-03",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:changed", "purpose": "session", "idempotencyKey": "idem-conflict" },
+      "backendOutcome": { "kind": "error", "code": "IDEMPOTENCY_CONFLICT" },
+      "expected": { "kind": "error", "code": "IDEMPOTENCY_CONFLICT" },
+      "counters": { "backendCalls": 2, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-04",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:owner-isolation", "purpose": "session", "idempotencyKey": "idem-shared-owner" },
+      "backendOutcome": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-owner-a", "revision": 1 },
+        "digest": "sha256:185d903e639a29b8685a1df8f1ab22fc30dc3e2163016f0e8dfa20890d9142e2"
+      },
+      "expected": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-owner-a", "revision": 1 },
+        "digest": "sha256:185d903e639a29b8685a1df8f1ab22fc30dc3e2163016f0e8dfa20890d9142e2"
+      },
+      "counters": { "backendCalls": 4, "keyGenerations": 2, "durableRecords": 2, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-05",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:concurrent-same", "purpose": "session", "idempotencyKey": "idem-concurrent-same" },
+      "backendOutcome": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-concurrent-same", "revision": 1 },
+        "digest": "sha256:e4743de8f83cc56b9090607527f30387e6f26f1bde7d354b637aa30fb2fbb738"
+      },
+      "expected": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-concurrent-same", "revision": 1 },
+        "digest": "sha256:e4743de8f83cc56b9090607527f30387e6f26f1bde7d354b637aa30fb2fbb738"
+      },
+      "counters": { "backendCalls": 2, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-06",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:concurrent-race-a", "purpose": "session", "idempotencyKey": "idem-concurrent-race" },
+      "backendOutcome": { "kind": "error", "code": "IDEMPOTENCY_CONFLICT" },
+      "expected": { "kind": "error", "code": "IDEMPOTENCY_CONFLICT" },
+      "counters": { "backendCalls": 2, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-07",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:shape", "purpose": "session", "idempotencyKey": "idem-shape" },
+      "backendOutcome": { "kind": "error", "code": "RUNTIME_OPTIONS_INVALID" },
+      "expected": { "kind": "error", "code": "RUNTIME_OPTIONS_INVALID" },
+      "counters": { "backendCalls": 0, "keyGenerations": 0, "durableRecords": 0, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-08",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": { "invalidKind": "aad-empty", "value": "" }, "purpose": "session", "idempotencyKey": "idem-aad-invalid" },
+      "backendOutcome": { "kind": "error", "code": "RUNTIME_OPTIONS_INVALID" },
+      "expected": { "kind": "error", "code": "RUNTIME_OPTIONS_INVALID" },
+      "counters": { "backendCalls": 0, "keyGenerations": 0, "durableRecords": 0, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-09",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:idempotency-invalid", "purpose": "session", "idempotencyKey": { "invalidKind": "idempotency-empty", "value": "" } },
+      "backendOutcome": { "kind": "error", "code": "RUNTIME_OPTIONS_INVALID" },
+      "expected": { "kind": "error", "code": "RUNTIME_OPTIONS_INVALID" },
+      "counters": { "backendCalls": 0, "keyGenerations": 0, "durableRecords": 0, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-10",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:sync-throw", "purpose": "session", "idempotencyKey": "idem-sync-throw" },
+      "backendOutcome": { "kind": "error", "code": "HOST_TRANSPORT_UNAVAILABLE" },
+      "expected": { "kind": "error", "code": "HOST_TRANSPORT_UNAVAILABLE" },
+      "counters": { "backendCalls": 1, "keyGenerations": 0, "durableRecords": 0, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-11",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:reject", "purpose": "session", "idempotencyKey": "idem-reject" },
+      "backendOutcome": { "kind": "error", "code": "HOST_TRANSPORT_UNAVAILABLE" },
+      "expected": { "kind": "error", "code": "HOST_TRANSPORT_UNAVAILABLE" },
+      "counters": { "backendCalls": 1, "keyGenerations": 0, "durableRecords": 0, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-12",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:malformed", "purpose": "session", "idempotencyKey": "idem-malformed" },
+      "backendOutcome": { "kind": "malformed", "malformation": "success-and-error-shapes" },
+      "expected": { "kind": "error", "code": "HOST_RESPONSE_INVALID" },
+      "counters": { "backendCalls": 2, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-13",
+      "operation": "response-loss",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:response-loss", "purpose": "session", "idempotencyKey": "idem-response-loss" },
+      "backendOutcome": {
+        "kind": "committed-response-lost",
+        "ref": { "kind": "secure-content", "id": "scope-response-loss", "revision": 1 },
+        "digest": "sha256:c82c8cfaebcd273670f8528aa85ef19facaaad57c0a754c36094c180f0c08df5"
+      },
+      "expected": { "kind": "error", "code": "HOST_TRANSPORT_UNAVAILABLE" },
+      "counters": { "backendCalls": 1, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-14",
+      "operation": "response-loss",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:response-loss", "purpose": "session", "idempotencyKey": "idem-response-loss" },
+      "backendOutcome": {
+        "kind": "committed-response-lost",
+        "ref": { "kind": "secure-content", "id": "scope-response-loss", "revision": 1 },
+        "digest": "sha256:c82c8cfaebcd273670f8528aa85ef19facaaad57c0a754c36094c180f0c08df5"
+      },
+      "expected": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-response-loss", "revision": 1 },
+        "digest": "sha256:c82c8cfaebcd273670f8528aa85ef19facaaad57c0a754c36094c180f0c08df5"
+      },
+      "counters": { "backendCalls": 2, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-15",
+      "operation": "destroy",
+      "ownerId": "ownerA",
+      "input": {
+        "ref": { "kind": "secure-content", "id": "scope-destroy", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "destroy-scope"
+      },
+      "backendOutcome": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-destroy", "revision": 1 },
+        "digest": "sha256:b1500aece7e8c554e8f10118ac674b0b466f1be9390ea8f735b210b6377d733b"
+      },
+      "expected": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-destroy", "revision": 1 },
+        "digest": "sha256:b1500aece7e8c554e8f10118ac674b0b466f1be9390ea8f735b210b6377d733b"
+      },
+      "counters": { "backendCalls": 4, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 1 }
+    },
+    {
+      "caseId": "CASE-16",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:post-destroy", "purpose": "session", "idempotencyKey": "idem-post-destroy" },
+      "backendOutcome": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-post-destroy", "revision": 1 },
+        "digest": "sha256:652f880a89f45e67fb6b0f869f9ee66f458094d1b55b15206f4a5906ae6c8edb"
+      },
+      "expected": {
+        "kind": "success",
+        "ref": { "kind": "secure-content", "id": "scope-post-destroy", "revision": 1 },
+        "digest": "sha256:652f880a89f45e67fb6b0f869f9ee66f458094d1b55b15206f4a5906ae6c8edb"
+      },
+      "counters": { "backendCalls": 3, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 1 }
+    },
+    {
+      "caseId": "CASE-17",
+      "operation": "authorize",
+      "ownerId": "ownerA",
+      "input": {
+        "ref": { "kind": "secure-content", "id": "scope-authorize", "revision": 1 },
+        "purpose": "provider_auth",
+        "requestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "backendOutcome": { "kind": "error", "code": "KEY_NOT_FOUND" },
+      "expected": { "kind": "error", "code": "KEY_NOT_FOUND" },
+      "counters": { "backendCalls": 2, "keyGenerations": 1, "durableRecords": 1, "destroyedRecords": 0 }
+    },
+    {
+      "caseId": "CASE-18",
+      "operation": "provision",
+      "ownerId": "ownerA",
+      "input": { "aad": "session:typed-error", "purpose": "session", "idempotencyKey": "idem-typed-error" },
+      "backendOutcome": { "kind": "error", "code": "SECURE_CONTENT_UNAVAILABLE" },
+      "expected": { "kind": "error", "code": "SECURE_CONTENT_UNAVAILABLE" },
+      "counters": { "backendCalls": 1, "keyGenerations": 0, "durableRecords": 0, "destroyedRecords": 0 }
+    }
+  ]
+}

@@ -44,11 +44,11 @@ ITEM-27 独占写入：
 
 共享装配文件如 `packages/sdk/package.json`、`packages/sdk/src/public/index.ts`、`packages/sdk/src/composition/create-runtime.ts`、`crates/prologue-storage/src/lib.rs` 与 workspace manifests 由 ITEM-01/02 owner 修改；ITEM-27 只提供 export/registration patch evidence，不直接并发写入。
 
-禁止触碰：`docs/requirements.md`、`docs/architecture.md`、`docs/development/ssot.md`、其他 Item 文档、Adeptify 源码、其他领域 repository、未登记 vendor 文件和任何 consumer 产品实体。
+禁止触碰：`docs/product/requirements.md`、`docs/product/architecture.md`、`docs/items/ITEM-01-repository-governance/roadmap.md`、其他 Item 文档、Adeptify 源码、其他领域 repository、未登记 vendor 文件和任何 consumer 产品实体。
 
 ## 4. 固定 fixtures
 
-| Fixture ID | 路径 | Oracle |
+| Fixture ID | 路径 | 验收测试 |
 |---|---|---|
 | `FX-ITEM-27-001` | `packages/sdk/test/item-27/fixtures/collection-v1.json` | 合法 collection/schema/limits/attachment fingerprint |
 | `FX-ITEM-27-002` | `packages/sdk/test/item-27/fixtures/atomic-batch-crash.json` | 每个 stage/header commit/finalize crash 点只见完整旧值或完整新值 |
@@ -66,7 +66,7 @@ ITEM-27 独占写入：
 
 | Action | 单一 outcome | 输入 / prerequisite CTR | 输出与唯一 owner | 验证 / 失败与交接 |
 |---|---|---|---|---|
-| `ACT-ITEM-27-001` | 冻结 collection/record/command/value-object 与纯状态机 | `CTR-ITEM-02-003`, `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004` | `src/app-data/domain/**` | `FX-001/003/004`；非法 transition 不写 I/O；Luna Max 自测后交 Sol XHigh 审查类型、不变量与 version |
+| `ACT-ITEM-27-001` | 冻结 collection/record/command/value-object 与纯状态机 | `CTR-ITEM-02-003`, `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004` | `src/app-data/domain/**` | `FX-001/003/004`；非法 transition 不写 I/O；执行者 自测后交维护者审查类型、不变量与 version |
 | `ACT-ITEM-27-002` | 实现 collection registry 与 validator/migrator attachment resolution | `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-06-006` | `src/app-data/application/collection-registry-service.ts` | registry/reattach contract；commit 前失败零 mutation，commit 后补 event 不重写 |
 | `ACT-ITEM-27-003` | 实现 typed create/get/list/update/delete CAS use-cases | `CTR-ITEM-02-003`, `CTR-ITEM-04-002`, `CTR-ITEM-04-003`, `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004`, `CTR-ITEM-12-001`, `CTR-ITEM-12-002`, `CTR-ITEM-12-009` | `src/app-data/application/app-data-service.ts` | CRUD/cursor/idempotency/owner suite；partial result 不发布 |
 | `ACT-ITEM-27-004` | 实现 secure-content stage 与 header/ref 原子可见提交 | `CTR-ITEM-02-005`, `CTR-ITEM-04-004`, `CTR-ITEM-04-005`, `CTR-ITEM-27-003` | `src/app-data/application/secure-record-commit-service.ts` | `FX-002`；stage orphan 可 GC，未知 header commit 进入 reconcile，不自动重写 body |
@@ -75,10 +75,10 @@ ITEM-27 独占写入：
 | `ACT-ITEM-27-007` | 实现 export/import/purge | `CTR-ITEM-02-005`, `CTR-ITEM-04-004`, `CTR-ITEM-04-005`, `CTR-ITEM-27-003`, `CTR-ITEM-27-005` | `src/app-data/application/app-data-portability-service.ts` | `FX-005`；import 原子 staging；purge key-first；不可回滚 key destroy 单独 receipt |
 | `ACT-ITEM-27-008` | 实现窄 repository/commit ports 与 Host adapter | `CTR-ITEM-02-003`, `CTR-ITEM-02-004`, `CTR-ITEM-02-005`, `CTR-ITEM-12-005`, `CTR-ITEM-27-005` | `src/app-data/ports/**`, `src/app-data/adapters/host-app-data-repository.ts`, `crates/prologue-storage/src/app_data/**` | TS/Rust golden + fault injection；协议变化进入 contract review，不改 shared module roots |
 | `ACT-ITEM-27-009` | 暴露 public facade 与 composition module | `CTR-ITEM-01-001`, `CTR-ITEM-27-001`, `CTR-ITEM-27-002`, `CTR-ITEM-27-003`, `CTR-ITEM-27-004`, `CTR-ITEM-27-005`, `CTR-ITEM-27-006`, `CTR-ITEM-27-007`, `CTR-ITEM-27-008` | `src/public/app-data/**`, `src/composition/app-data-module.ts` | API Report/exports；public 不出现 repository/SQL/path/key；需共享 export patch 时交 ITEM-01 owner |
-| `ACT-ITEM-27-010` | 建立 production/Mock conformance 与 clean consumer | `CTR-ITEM-01-005`, `CTR-ITEM-06-007`, `CTR-ITEM-12-010`, `CTR-ITEM-27-001`, `CTR-ITEM-27-002`, `CTR-ITEM-27-003`, `CTR-ITEM-27-004`, `CTR-ITEM-27-005`, `CTR-ITEM-27-006`, `CTR-ITEM-27-007`, `CTR-ITEM-27-008`, `CTR-ITEM-27-009`, `CTR-ITEM-27-010`, `CTR-ITEM-27-011`, `CTR-ITEM-27-012` | `src/testing/app-data-test-kit.ts`, `test/item-27/**`, example 单文件 | `FX-001`～`006`；Mock 缺 Host capability 时拒绝；所有 evidence 无 unresolved 后交 Sol XHigh |
+| `ACT-ITEM-27-010` | 建立 production/Mock conformance 与 clean consumer | `CTR-ITEM-01-005`, `CTR-ITEM-06-007`, `CTR-ITEM-12-010`, `CTR-ITEM-27-001`, `CTR-ITEM-27-002`, `CTR-ITEM-27-003`, `CTR-ITEM-27-004`, `CTR-ITEM-27-005`, `CTR-ITEM-27-006`, `CTR-ITEM-27-007`, `CTR-ITEM-27-008`, `CTR-ITEM-27-009`, `CTR-ITEM-27-010`, `CTR-ITEM-27-011`, `CTR-ITEM-27-012` | `src/testing/app-data-test-kit.ts`, `test/item-27/**`, example 单文件 | `FX-001`～`006`；Mock 缺 Host capability 时拒绝；所有 evidence 无 unresolved 后交 维护者 |
 | `ACT-ITEM-27-011` | 建立 M8 Flyleaf-shaped local-first build/test conformance，不新增 Runtime facade | `CTR-ITEM-01-006/007`；`CTR-ITEM-04-001/002/005/007`；`CTR-ITEM-05-005/006`；`CTR-ITEM-08-001/004`；`CTR-ITEM-13-001/003/004/005/007/011`；`CTR-ITEM-16-001/002`；`CTR-ITEM-27-003/004/006/007/008/011/012`；`ACT-ITEM-01-011/012`、`ACT-ITEM-27-010` | 仅写 `packages/sdk/test/item-27/flyleaf-shaped-conformance.test.ts` 与 `packages/sdk/test/item-27/fixtures/flyleaf-shaped-local-first.json`；ITEM-27；ITEM-01 继续拥有 starter/template | `FX-ITEM-27-007` + `VAL-ITEM-27-004`；验证 AppData、Product Function、Source/Change/Command、Thread/Run、recovery/migration 只走 public exact-ref 单链；Project/Document/Thread 仍 App-owned；缺 capability 显式 unavailable；raw Host/repository/deep/`@adeptify`/memory fallback/第二 writer 任一出现即失败 |
 
-任何 Action 发现 public/port、状态机、安全、恢复或文件 owner 必须变化时，立即停止并请求 `contract_review`；不得由 Luna 修改本 Item Contract。
+任何 Action 发现 public/port、状态机、安全、恢复或文件 owner 必须变化时，立即停止并请求 `contract_review`；不得由 执行者 修改本 Item Contract。
 
 ## 6. 验证命令与证据
 
@@ -91,7 +91,7 @@ pnpm --filter @prologue/sdk test:consumer -- finite-ai-workflow
 pnpm exec vitest run packages/sdk/test/item-27/flyleaf-shaped-conformance.test.ts
 ```
 
-每条命令 Work Order 必须固定 argv、cwd、timeout、expected exit、所证 CTR/BEH 与 evidence path。另需运行 package/deep-import/`@adeptify/*`/secret/未登记 vendor 扫描。Mock 通过不能关闭 SecureContent、Rust atomicity 或真实 restart evidence。
+每条命令 Work Order 必须固定 argv、cwd、timeout、expected exit 以及所验证的 CTR/BEH；测试结果保留在普通终端/CI 日志中，不写额外证据目录。另需运行 package/deep-import/`@adeptify/*`/secret/未登记 vendor 扫描。Mock 通过不能代替 SecureContent、Rust atomicity 或真实 restart 测试。
 
 ## 7. 退出与交接门
 
@@ -100,4 +100,3 @@ pnpm exec vitest run packages/sdk/test/item-27/flyleaf-shaped-conformance.test.t
 - secure body stage、header/ref commit、atomic batch、migration 与 purge 的每个 crash point都有确定 recovery；未知结果只 reconcile。
 - 四消费者只保存自己的产品类型与 Prologue refs；无 raw Host/repository/SQL/path/key 泄漏。
 - Flyleaf-shaped synthetic consumer 只安装发布包并消费 ITEM-01 exact starter manifest/public refs；AppData、Product Function、Source/Change/Command、Thread/Run、recovery/migration 单链通过，Project/Document/Thread owner 未进入 SDK，缺 capability 的负例为 `unavailable`。
-- Luna Max 只在环境可用且 SSOT/Work Order 可 dispatch 时实现；Sol XHigh 审查 Contract/Behavior/安全/迁移后，主 Session 才可验收 evidence。

@@ -36,7 +36,7 @@ interface QueryLimits {
 }
 ```
 
-`statement` 与 `parameters` 必须分离；public validator 拒绝插值 placeholder 不匹配、多 statement、超限参数和 NUL。driver 对 effective dialect/statement kind 给出带 fingerprint 的 truth，无法证明 read 时不得 dispatch。
+`statement` 与 `parameters` 必须分离；public validator 拒绝插值 placeholder 不匹配、多 statement、超限参数和 NUL。driver 对 effective dialect/statement kind 给出带 fingerprint 的 truth，无法证明 read 时不可执行。
 
 ## 2. Public and port signatures
 

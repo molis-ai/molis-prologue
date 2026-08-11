@@ -10,7 +10,7 @@ Then 返回 exact refs、requested/effective receipt 和 bounded result；V1 pro
 
 ### BEH-ITEM-26-002 — validation / deny
 
-Given attestation 无效、scope/grant 越界、worktree 越 root、ComputerUse observation 过期或 plugin digest 不符
+Given attestation 无效、scope/grant 越界、worktree 越 root、UI-control observation 过期或 plugin digest 不符
 When port 校验
 Then dispatch 前返回稳定 deny/validation 错误，远端声明不能覆盖本地 hard deny。
 
@@ -30,7 +30,7 @@ Then adapter 返回原 receipt；指纹不同拒绝。Feed poll 还按 source+cu
 
 Given dispatch 后本地进程或远端 session 丢失
 When 重建连接
-Then 使用 opaque session/effect receipt 对账；无证明时保持 unknown/reconciliation_required，禁止自动重建 worktree、重做 computer action、重复 grant 或安装。
+Then 使用 opaque session/effect receipt 对账；无证明时保持 unknown/reconciliation_required，禁止自动重建 worktree、重做 UI-control action、重复 grant 或安装。
 
 ### BEH-ITEM-26-006 — concurrency
 
@@ -47,7 +47,7 @@ Then 只保留 refs、capability、region、hash、大小和 redaction marker；
 ### BEH-ITEM-26-008 — unavailable boundary
 
 Given V1 Runtime 未装配任何 P2 production adapter
-When consumer 请求 cloud sandbox、worktree、computer use、多人 scope、Feed 或 remote marketplace
+When consumer 请求 cloud sandbox、worktree、remote UI-control、多人 scope、Feed 或 App-owned P2 ecosystem Catalog adapter
 Then 返回 P2_CAPABILITY_UNAVAILABLE，零外部副作用，且不得选择 test fake 或其他 adapter 静默 fallback。
 
 ### BEH-ITEM-26-009 — remote sandbox lifecycle
@@ -58,9 +58,9 @@ Given fake attestation/region/egress 不满足本地 requirement，When prepare/
 
 Given base 漂移、root 越权或 checkpoint 缺失，When prepareMerge，Then零 merge。Given merge dispatch 后断线，Then对账 fingerprint/receipt，不重复 merge；destroy unknown 明示 cleanup pending，不把物理删除误报完成。
 
-### BEH-ITEM-26-011 — computer use observe/act
+### BEH-ITEM-26-011 — remote UI-control conformance
 
-Given action intent 后 observation/viewport/target 变化，When execute，Then stale deny 且 input event count=0。Given pointer/text action已 dispatch但 receipt 丢失，Then reconciliation_required，不重放；frame/tree/input正文只存受限 resource。
+Given remote adapter 声明 ITEM-31 conformance，When observe/prepareAction/execute/status/cancel/close，Then typed action、policy/effect/redaction/stale/reconcile oracle 与 ITEM-31 完全相同，只额外返回 attestation/region/data-residency/opaque session receipt。Given action intent 后 observation/viewport/target 变化，When execute，Then stale deny且input event count=0；pointer/text action已 dispatch 但 receipt 丢失时进入 reconciliation_required，不重放，frame/tree/input正文只存受限 resource。任何第二 action union、local approval bypass 或 silent fallback 都使 conformance 失败。
 
 ### BEH-ITEM-26-012 — collaboration identity/grant/context
 
@@ -85,3 +85,7 @@ Givenlocal ITEM-04 history离线可读，When无Sync adapter，Thenreplay/export
 ### BEH-ITEM-26-017 — Nexus feature closure / no product shell
 
 Given Nexus `NX-LA-*`、`NX-DST-*`、`NX-SYN-*`、`NX-PLG/FED` exact feature evidence，When生成disposition/port conformance，Thengeneric connector/outbound/sync/plugin/feed机制各有唯一CTR/BEH owner，N/A/退役不能直接drop；UI/Settings/account/channel/page/copy/产品DTO明确排除。每个non-drop exact feature须映射具体CTR/BEH，prefix/range只作本行为说明、不能替代248项逐ID manifest。
+
+### BEH-ITEM-26-018 — execution-location handoff single-active
+
+Given 当前 local Run 具有 committed checkpoint、opaque context/resource refs 与 exact execution-location receipt，When prepare/commit 到 remote/harness，Then先暂停新 dispatch、验证 target capability/attestation/data residency，再以 CAS 生成唯一新 location receipt；旧位置停止后目标才可 continuation。active Turn、Pending/grant/secret/root、executable attachment 与 dispatching/unknown Effect 均不迁移。Given 任一边崩溃而无法证明旧位置已停或目标未启，When recover，Then两边自动 continue count=0、Run=`reconciliation-required`；P2 未装配时返回 structured unavailable 且当前 local Run/revision 不变。

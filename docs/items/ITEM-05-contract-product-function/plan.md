@@ -1,6 +1,6 @@
 # ITEM-05 Contract Product Function Plan
 
-规格版本：`1.0.0-rc.1`。本文是冻结实现规格，不是 Work Order。
+规格版本：`1.0.0-rc.2`。本文是冻结实现规格，不是 Work Order。
 
 ## 目标与 owner 边界
 
@@ -29,7 +29,7 @@ Pin rule：上游 ID 只从 `docs/items/ITEM-01-repository-governance/`、`ITEM-
 
 | Action | 精确 prerequisite | Input | 单一 outcome / output（owner） | Deny scope |
 |---|---|---|---|---|
-| ACT-ITEM-05-001 | CTR-ITEM-06-001、CTR-ITEM-06-002、CTR-ITEM-06-003、CTR-ITEM-06-004；CTR-ITEM-05-001；BEH-ITEM-05-002、BEH-ITEM-05-007 | JSON Schema dialect + limits | 写 `packages/sdk/src/function/domain/contract.ts`、`packages/sdk/test/item-05/contract-schema.test.ts`；owner ITEM-05 | 不支持 arbitrary executable schema；不放产品 generated types |
+| ACT-ITEM-05-001 | ACT-ITEM-02-001、CTR-ITEM-02-001；CTR-ITEM-06-001、CTR-ITEM-06-002、CTR-ITEM-06-003、CTR-ITEM-06-004；CTR-ITEM-05-001；BEH-ITEM-05-002、BEH-ITEM-05-007 | dialect-1 definitions + `FX-ITEM-05-001/002` | 写 `packages/sdk/src/function/domain/contract.ts`、`packages/sdk/test/fixtures/item-05/contracts-valid-v1.json`、`packages/sdk/test/fixtures/item-05/contracts-hostile-v1.json`、`packages/sdk/test/item-05/contract-schema.test.ts`；owner ITEM-05 | 不支持 arbitrary executable schema；不放产品 generated types |
 | ACT-ITEM-05-002 | ACT-ITEM-05-001；CTR-ITEM-05-001；BEH-ITEM-05-002、BEH-ITEM-05-003 | `FX-ITEM-05-001、FX-ITEM-05-002` schemas/values | 写 `packages/sdk/src/function/domain/schema-validation.ts`、`packages/sdk/test/item-05/schema-validation.test.ts`；owner ITEM-05 | validation issue 无正文；无 network/I/O |
 | ACT-ITEM-05-003 | CTR-ITEM-06-006；CTR-ITEM-05-002；BEH-ITEM-05-002、BEH-ITEM-05-009 | exact Contract ref + validator descriptor/callback | 写 `packages/sdk/src/function/ports/validator-registry.ts`、`packages/sdk/src/function/application/validator-attachments.ts`、`packages/sdk/test/item-05/validator-attachment.test.ts`；owner ITEM-05 | callback 不持久化；mismatch 不自动替换 |
 | ACT-ITEM-05-004 | ACT-ITEM-05-001、ACT-ITEM-05-002、ACT-ITEM-05-003；CTR-ITEM-06-001、CTR-ITEM-06-002、CTR-ITEM-06-003、CTR-ITEM-06-004；CTR-ITEM-05-001；BEH-ITEM-05-007 | typed definition + CAS/key | 写 `packages/sdk/src/function/application/contract-admin.ts`、`packages/sdk/src/function/ports/contract-repository.ts`、`packages/sdk/test/item-05/contract-admin.test.ts`；owner ITEM-05 | 不写 generic Admin store；无 silent latest |
@@ -47,7 +47,7 @@ Pin rule：上游 ID 只从 `docs/items/ITEM-01-repository-governance/`、`ITEM-
 
 ## Stable fixtures
 
-| ID | Path | Source / sensitivity / license | Oracle |
+| ID | Path | Source / sensitivity / license | 验收测试 |
 |---|---|---|---|
 | FX-ITEM-05-001 | `packages/sdk/test/fixtures/item-05/contracts-valid-v1.json` | hand-authored schemas；synthetic；project-owned | canonical fingerprint、limits、valid/invalid examples exact |
 | FX-ITEM-05-002 | `packages/sdk/test/fixtures/item-05/contracts-hostile-v1.json` | hand-authored recursive/oversized/unsafe regex refs；无敏感；project-owned | rejected before persistence with stable issue code/path |
@@ -69,14 +69,14 @@ Pin rule：上游 ID 只从 `docs/items/ITEM-01-repository-governance/`、`ITEM-
 
 | ID | argv | Timeout | Proves | Evidence |
 |---|---|---:|---|---|
-| VAL-ITEM-05-001 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/contract-schema.test.ts","packages/sdk/test/item-05/schema-validation.test.ts","packages/sdk/test/item-05/validator-attachment.test.ts","packages/sdk/test/item-05/contract-admin.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-05/VAL-ITEM-05-001.json"]` | 240s | CTR-ITEM-05-001、CTR-ITEM-05-002；BEH-ITEM-05-002、BEH-ITEM-05-003、BEH-ITEM-05-007、BEH-ITEM-05-009 | `artifacts/evidence/item-05/VAL-ITEM-05-001.json` |
-| VAL-ITEM-05-002 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/prompt-builder.test.ts","packages/sdk/test/item-05/function-admin.test.ts","packages/sdk/test/item-05/prepare-function.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-05/VAL-ITEM-05-002.json"]` | 240s | CTR-ITEM-05-003、CTR-ITEM-05-004、CTR-ITEM-05-005；BEH-ITEM-05-002、BEH-ITEM-05-004、BEH-ITEM-05-007 | `artifacts/evidence/item-05/VAL-ITEM-05-002.json` |
-| VAL-ITEM-05-003 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/run-function.test.ts","packages/sdk/test/item-05/result-validation.test.ts","packages/sdk/test/item-05/replay-retry.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-05/VAL-ITEM-05-003.json"]` | 300s | CTR-ITEM-05-005、CTR-ITEM-05-006；BEH-ITEM-05-001、BEH-ITEM-05-003、BEH-ITEM-05-004、BEH-ITEM-05-005、BEH-ITEM-05-006、BEH-ITEM-05-007、BEH-ITEM-05-008、BEH-ITEM-05-009 | `artifacts/evidence/item-05/VAL-ITEM-05-003.json` |
-| VAL-ITEM-05-004 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/harness-parity.test.ts","packages/sdk/test/item-05/public-contract.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-05/VAL-ITEM-05-004.json"]` | 240s | CTR-ITEM-05-001、CTR-ITEM-05-002、CTR-ITEM-05-003、CTR-ITEM-05-004、CTR-ITEM-05-005、CTR-ITEM-05-006、CTR-ITEM-05-007；BEH-ITEM-05-010 | `artifacts/evidence/item-05/VAL-ITEM-05-004.json` |
-| VAL-ITEM-05-005 | `["node","scripts/test-clean-consumer.mjs","--fixture","product-function","--evidence","artifacts/evidence/item-05/VAL-ITEM-05-005.json"]` | 240s | public typed consumer、no deep import/product entity；BEH-ITEM-05-011 | `artifacts/evidence/item-05/VAL-ITEM-05-005.json` |
-| VAL-ITEM-05-006 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/product-function-commands.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-05/VAL-ITEM-05-006.json"]` | 180s | CTR-ITEM-05-008；BEH-ITEM-05-012；direct/command parity、single writer、zero UI DTO | `artifacts/evidence/item-05/VAL-ITEM-05-006.json` |
-| VAL-ITEM-05-007 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/fallback-retry-extension.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-05/VAL-ITEM-05-007.json"]` | 240s | P1：CTR-ITEM-05-009；BEH-ITEM-05-013；P0/P1 surface split | `artifacts/evidence/item-05/VAL-ITEM-05-007.json` |
-| VAL-ITEM-05-008 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/agent-function-shared-session.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-05/VAL-ITEM-05-008.json"]` | 360s | P1：CTR-ITEM-05-010；BEH-ITEM-05-014；F-04 single ITEM-04 owner | `artifacts/evidence/item-05/VAL-ITEM-05-008.json` |
+| VAL-ITEM-05-001 | `["node","node_modules/vitest/vitest.mjs","run","--no-cache","--pool=forks","--maxWorkers=1","packages/sdk/test/item-05/contract-schema.test.ts"]` | 180s | ACT-ITEM-05-001；CTR-ITEM-05-001；BEH-ITEM-05-002、BEH-ITEM-05-007 | Git/CI test result |
+| VAL-ITEM-05-002 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/prompt-builder.test.ts","packages/sdk/test/item-05/function-admin.test.ts","packages/sdk/test/item-05/prepare-function.test.ts"]` | 240s | CTR-ITEM-05-003、CTR-ITEM-05-004、CTR-ITEM-05-005；BEH-ITEM-05-002、BEH-ITEM-05-004、BEH-ITEM-05-007 | Git/CI test result |
+| VAL-ITEM-05-003 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/run-function.test.ts","packages/sdk/test/item-05/result-validation.test.ts","packages/sdk/test/item-05/replay-retry.test.ts"]` | 300s | CTR-ITEM-05-005、CTR-ITEM-05-006；BEH-ITEM-05-001、BEH-ITEM-05-003、BEH-ITEM-05-004、BEH-ITEM-05-005、BEH-ITEM-05-006、BEH-ITEM-05-007、BEH-ITEM-05-008、BEH-ITEM-05-009 | Git/CI test result |
+| VAL-ITEM-05-004 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/harness-parity.test.ts","packages/sdk/test/item-05/public-contract.test.ts"]` | 240s | CTR-ITEM-05-001、CTR-ITEM-05-002、CTR-ITEM-05-003、CTR-ITEM-05-004、CTR-ITEM-05-005、CTR-ITEM-05-006、CTR-ITEM-05-007；BEH-ITEM-05-010 | Git/CI test result |
+| VAL-ITEM-05-005 | `["node","scripts/test-clean-consumer.mjs","--fixture","product-function"]` | 240s | public typed consumer、no deep import/product entity；BEH-ITEM-05-011 | Git/CI test result |
+| VAL-ITEM-05-006 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/product-function-commands.test.ts"]` | 180s | CTR-ITEM-05-008；BEH-ITEM-05-012；direct/command parity、single writer、zero UI DTO | Git/CI test result |
+| VAL-ITEM-05-007 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/fallback-retry-extension.test.ts"]` | 240s | P1：CTR-ITEM-05-009；BEH-ITEM-05-013；P0/P1 surface split | Git/CI test result |
+| VAL-ITEM-05-008 | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-05/agent-function-shared-session.test.ts"]` | 360s | P1：CTR-ITEM-05-010；BEH-ITEM-05-014；F-04 single ITEM-04 owner | Git/CI test result |
 
 ## Action failure、partial commit、recovery 与 handoff
 
@@ -86,8 +86,8 @@ Pin rule：上游 ID 只从 `docs/items/ITEM-01-repository-governance/`、`ITEM-
 - output schema/semantic failure保留 bounded evidence/resource ref，永不 commit typed result。terminal Function Operation 不 reopen；retry 经 CTR-ITEM-04-008 创建 linked new Operation。
 - attachment callback、key destruction、已发送 provider request 不可回滚；分别使用 reattach、cleanup/reconcile，不假装撤销。
 - typed command validation 在路由前失败时零副作用；路由后 failure/partial commit 完全复用对应 direct method receipt，不存在 command-local rollback 或第二 idempotency ledger。
-- 出现 PromptBuilder 需要 Host/Tool、callback 序列化、Function 隐式 effect/loop、产品 entity 写入 definition、或第二 Operation/Event owner时，停止并写 `artifacts/evidence/item-05/contract-review.json`。
-- Handoff：P0 scoped diff、VAL-ITEM-05-001～006、fixture digests、provider call-count、attachment restart、validation leakage scan、typed-command direct parity、API report diff、consumer-shape matrix、unresolved=`[]`；P1 fallback/F-04 slices分别另交 VAL-ITEM-05-007/008，不成为P0前置。Sol reviewer核对CTR/BEH与ITEM-03/04/06/08 owner。
+- 出现 PromptBuilder 需要 Host/Tool、callback 序列化、Function 隐式 effect/loop、产品 entity 写入 definition、或第二 Operation/Event owner时，停止并写 Git/CI test result。
+- Handoff：P0 scoped diff、VAL-ITEM-05-001～006、fixture digests、provider call-count、attachment restart、validation leakage scan、typed-command direct parity、API report diff、consumer-shape matrix、无未决问题；P1 fallback/F-04 slices分别另交 VAL-ITEM-05-007/008，不成为P0前置。维护者核对CTR/BEH与ITEM-03/04/06/08 owner。
 
 ## 退出门
 

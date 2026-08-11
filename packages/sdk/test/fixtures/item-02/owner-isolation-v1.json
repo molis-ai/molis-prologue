@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-002",
+  "base": {
+    "app": {
+      "appId": "com.prologue.sample",
+      "appVersion": "1.2.3+build.7",
+      "dataCompatibilityVersion": 7
+    },
+    "verifiedHostIdentity": {
+      "ownerSubjectId": "owner:alice-01",
+      "runtimeInstanceId": "runtime:001",
+      "hostInstanceId": "host:001",
+      "proofRef": "proof:001"
+    },
+    "namespaceDigest": "sha256:4888afd91da6d9ff173aee9aefc40120c5454e99e8717a136c791cb6f43effd9"
+  },
+  "stabilityCases": [
+    {
+      "caseId": "same-owner-upgrade-and-restart",
+      "app": {
+        "appId": "com.prologue.sample",
+        "appVersion": "2.0.0",
+        "dataCompatibilityVersion": 99
+      },
+      "verifiedHostIdentity": {
+        "ownerSubjectId": "owner:alice-01",
+        "runtimeInstanceId": "runtime:002",
+        "hostInstanceId": "host:002",
+        "proofRef": "proof:002"
+      },
+      "namespaceDigest": "sha256:4888afd91da6d9ff173aee9aefc40120c5454e99e8717a136c791cb6f43effd9"
+    },
+    {
+      "caseId": "changed-app",
+      "app": {
+        "appId": "com.prologue.other",
+        "appVersion": "1.2.3+build.7",
+        "dataCompatibilityVersion": 7
+      },
+      "verifiedHostIdentity": {
+        "ownerSubjectId": "owner:alice-01",
+        "runtimeInstanceId": "runtime:003",
+        "hostInstanceId": "host:003",
+        "proofRef": "proof:003"
+      },
+      "namespaceDigest": "sha256:2c38bc27e813f502aab5193621f73aa738eba4432bb11e7786f3d0a7ef80aac0"
+    },
+    {
+      "caseId": "changed-owner",
+      "app": {
+        "appId": "com.prologue.sample",
+        "appVersion": "1.2.3+build.7",
+        "dataCompatibilityVersion": 7
+      },
+      "verifiedHostIdentity": {
+        "ownerSubjectId": "owner:bob-01",
+        "runtimeInstanceId": "runtime:004",
+        "hostInstanceId": "host:004",
+        "proofRef": "proof:004"
+      },
+      "namespaceDigest": "sha256:6cfa7f92fb573db6a4d36f72509244a47dba96a63c01939a5d2ef4d3084bdc90"
+    }
+  ],
+  "negativeCases": [
+    {
+      "caseId": "app-leading-whitespace",
+      "surface": "app",
+      "app": {
+        "appId": " com.prologue.sample",
+        "appVersion": "1.2.3",
+        "dataCompatibilityVersion": 1
+      },
+      "expectedCode": "RUNTIME_OPTIONS_INVALID"
+    },
+    {
+      "caseId": "app-unicode",
+      "surface": "app",
+      "app": {
+        "appId": "com.prologue.sämple",
+        "appVersion": "1.2.3",
+        "dataCompatibilityVersion": 1
+      },
+      "expectedCode": "RUNTIME_OPTIONS_INVALID"
+    },
+    {
+      "caseId": "app-noncanonical-semver",
+      "surface": "app",
+      "app": {
+        "appId": "com.prologue.sample",
+        "appVersion": "v1.2.3",
+        "dataCompatibilityVersion": 1
+      },
+      "expectedCode": "RUNTIME_OPTIONS_INVALID"
+    },
+    {
+      "caseId": "app-coerced-data-version",
+      "surface": "app",
+      "app": {
+        "appId": "com.prologue.sample",
+        "appVersion": "1.2.3",
+        "dataCompatibilityVersion": "1"
+      },
+      "expectedCode": "RUNTIME_OPTIONS_INVALID"
+    },
+    {
+      "caseId": "host-leading-whitespace",
+      "surface": "verified-host",
+      "verifiedHostIdentity": {
+        "ownerSubjectId": " owner:alice-01",
+        "runtimeInstanceId": "runtime:001",
+        "hostInstanceId": "host:001",
+        "proofRef": "proof:001"
+      },
+      "expectedCode": "RUNTIME_IDENTITY_REJECTED"
+    },
+    {
+      "caseId": "host-unicode",
+      "surface": "verified-host",
+      "verifiedHostIdentity": {
+        "ownerSubjectId": "owner:alice-01",
+        "runtimeInstanceId": "runtime:é",
+        "hostInstanceId": "host:001",
+        "proofRef": "proof:001"
+      },
+      "expectedCode": "RUNTIME_IDENTITY_REJECTED"
+    }
+  ]
+}

@@ -93,7 +93,7 @@ ITEM-16 独占 `packages/sdk/src/checkpoint/**`、`packages/sdk/src/public/agent
 
 Deny：共享真相源、其他 Item 文档/owner 文件、任意 consumer 文件、未登记 vendor、直接 filesystem/path、无 checkpoint 的 mutation bypass。
 
-| ID | Path | Source / sensitivity | Oracle |
+| ID | Path | Source / sensitivity | 验收测试 |
 |---|---|---|---|
 | `FX-ITEM-16-001` | `packages/sdk/test/item-16/fixtures/file-support-v1.json` | hand-authored；无敏感 | ≤16 MiB regular bytes/create/update/delete/same-root rename supported；其他 closed exclusions |
 | `FX-ITEM-16-002` | `packages/sdk/test/item-16/fixtures/middle-point-v1.json` | synthetic bytes；无敏感 | 两次编辑 rewind 后精确 bytes hash/existence/name lineage |
@@ -109,7 +109,7 @@ Deny：共享真相源、其他 Item 文档/owner 文件、任意 consumer 文�
 | Action | Exact input | 单一 output/owner | Deny / partial/crash/handoff |
 |---|---|---|---|
 | `ACT-ITEM-16-001` | `CTR-ITEM-16-001`、`CTR-ITEM-16-002`、`CTR-ITEM-16-003`、`CTR-ITEM-16-004`、`CTR-ITEM-16-005`、`CTR-ITEM-16-006`、`CTR-ITEM-16-007`、`CTR-ITEM-16-008`、`CTR-ITEM-16-009`、`CTR-ITEM-16-010`、`CTR-ITEM-16-011`、`FX-ITEM-16-001` | `packages/sdk/src/checkpoint/domain/types.ts`、`packages/sdk/src/checkpoint/domain/reducer.ts`、`packages/sdk/src/checkpoint/domain/file-support.ts`；ITEM-16 | 纯逻辑；支持矩阵/状态不完整即 contract_review |
-| `ACT-ITEM-16-002` | `ACT-ITEM-16-001`、`CTR-ITEM-02-003`、`CTR-ITEM-02-004`、`CTR-ITEM-13-003`、`CTR-ITEM-13-006`、`CTR-ITEM-13-011` | `packages/sdk/src/checkpoint/ports/repository.ts`、`packages/sdk/src/checkpoint/ports/host.ts`；ITEM-16 | 禁止 raw path/transaction；Port 变化交 Sol |
+| `ACT-ITEM-16-002` | `ACT-ITEM-16-001`、`CTR-ITEM-02-003`、`CTR-ITEM-02-004`、`CTR-ITEM-13-003`、`CTR-ITEM-13-006`、`CTR-ITEM-13-011` | `packages/sdk/src/checkpoint/ports/repository.ts`、`packages/sdk/src/checkpoint/ports/host.ts`；ITEM-16 | 禁止 raw path/transaction；Port 变化交 `维护者` |
 | `ACT-ITEM-16-003` | `ACT-ITEM-16-001`、`ACT-ITEM-16-002`、`FX-ITEM-16-001`、`FX-ITEM-16-006` | `crates/prologue-storage/src/checkpoint/store.rs`；ITEM-16 | 单文件 capture commit 前无可见 manifest；orphan blobs 仅 GC |
 | `ACT-ITEM-16-004` | `ACT-ITEM-16-002`、`ACT-ITEM-16-003` | `packages/sdk/src/checkpoint/application/checkpoint-service.ts`；ITEM-16 | before-checkpoint 非 ready 时 mutation dispatch=0；commit 后 event 可补发 |
 | `ACT-ITEM-16-005` | `ACT-ITEM-16-004`、`CTR-ITEM-16-002`、`CTR-ITEM-16-005`、`CTR-ITEM-16-009` | `packages/sdk/src/checkpoint/application/checkpoint-query-service.ts`、`packages/sdk/src/checkpoint/application/checkpoint-retention-service.ts`；ITEM-16 | owner/session cursor fail closed；purge unknown 对账不重做 |
@@ -118,22 +118,22 @@ Deny：共享真相源、其他 Item 文档/owner 文件、任意 consumer 文�
 | `ACT-ITEM-16-008` | `ACT-ITEM-16-007`、`FX-ITEM-16-004`、`FX-ITEM-16-005` | `packages/sdk/src/checkpoint/application/rewind-recovery.ts`；ITEM-16 | 只继续 not-started+fingerprint-valid；started/no receipt 不重写 |
 | `ACT-ITEM-16-009` | `ACT-ITEM-16-004`、`ACT-ITEM-16-006`、`ACT-ITEM-16-007`、`ACT-ITEM-16-008` | `packages/sdk/src/public/agent/checkpoints.ts`、`packages/sdk/src/composition/checkpoint-module.ts`；ITEM-16 | public 只含 opaque refs/safe counts；barrel 交 ITEM-01 |
 | `ACT-ITEM-16-010` | `ACT-ITEM-16-009`、`CTR-ITEM-16-008`、`FX-ITEM-16-001`、`FX-ITEM-16-002`、`FX-ITEM-16-003`、`FX-ITEM-16-004`、`FX-ITEM-16-005`、`FX-ITEM-16-006` | `packages/sdk/src/testing/checkpoint-test-kit.ts`、`packages/sdk/test/item-16/{domain,checkpoint-service,rewind-preview,rewind-apply,recovery,parity}.test.ts`；ITEM-16 | Mock 不证明真实 FS atomicity/symlink/metadata |
-| `ACT-ITEM-16-011` | `ACT-ITEM-16-010`、`CTR-ITEM-13-011`、`CTR-ITEM-24-009`、`CTR-ITEM-24-010`、`FX-ITEM-16-006` | `packages/sdk/test/item-16/evidence/completion-manifest.json`；ITEM-16 | 16 MiB、多文件、AC-10、secret scan、API report 全部 receipt 后交 Sol |
+| `ACT-ITEM-16-011` | `ACT-ITEM-16-010`、`CTR-ITEM-13-011`、`CTR-ITEM-24-009`、`CTR-ITEM-24-010`、`FX-ITEM-16-006` | `packages/sdk/test/item-16/completion.test.ts`；ITEM-16 | 16 MiB、多文件、AC-10、secret scan、API report 全部 receipt 后交 维护者 |
 
 ### 8.4 精确验证
 
 | ID | argv | cwd | timeout | exit | proves/evidence |
 |---|---|---|---:|---|---|
-| `VAL-ITEM-16-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-16/domain.test.ts","packages/sdk/test/item-16/checkpoint-service.test.ts","packages/sdk/test/item-16/rewind-preview.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-16/VAL-ITEM-16-001.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-16-001`、`CTR-ITEM-16-002`、`CTR-ITEM-16-003`、`CTR-ITEM-16-005`、`CTR-ITEM-16-006`、`CTR-ITEM-16-007`、`CTR-ITEM-16-009`、`CTR-ITEM-16-010`、`CTR-ITEM-16-011`；`BEH-ITEM-16-001`、`BEH-ITEM-16-002`、`BEH-ITEM-16-007`、`BEH-ITEM-16-008`、`BEH-ITEM-16-009`、`BEH-ITEM-16-010`、`BEH-ITEM-16-011`；`artifacts/evidence/item-16/VAL-ITEM-16-001.json` |
-| `VAL-ITEM-16-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-16/rewind-apply.test.ts","packages/sdk/test/item-16/recovery.test.ts","packages/sdk/test/item-16/parity.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-16/VAL-ITEM-16-002.json"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-16-004`、`CTR-ITEM-16-005`、`CTR-ITEM-16-006`、`CTR-ITEM-16-007`、`CTR-ITEM-16-008`、`CTR-ITEM-16-011`；`BEH-ITEM-16-002`、`BEH-ITEM-16-003`、`BEH-ITEM-16-004`、`BEH-ITEM-16-005`、`BEH-ITEM-16-006`、`BEH-ITEM-16-010`、`BEH-ITEM-16-011`、`BEH-ITEM-16-012`、`BEH-ITEM-16-013`、`BEH-ITEM-16-014`；`artifacts/evidence/item-16/VAL-ITEM-16-002.json` |
-| `VAL-ITEM-16-003` | `["cargo","test","--locked","-p","prologue-storage","checkpoint","--","--test-threads=1"]` | `/Users/yijunwang/code/prologue` | 600s | `[0]` | `CTR-ITEM-16-002`、`CTR-ITEM-16-004`、`CTR-ITEM-16-005`、`CTR-ITEM-16-011`；`BEH-ITEM-16-005`、`BEH-ITEM-16-006`、`BEH-ITEM-16-010`、`BEH-ITEM-16-012`；`artifacts/evidence/item-16/VAL-ITEM-16-003.command.json` |
-| `VAL-ITEM-16-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | exact public/port/API types；`artifacts/evidence/item-16/VAL-ITEM-16-004.command.json` |
+| `VAL-ITEM-16-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-16/domain.test.ts","packages/sdk/test/item-16/checkpoint-service.test.ts","packages/sdk/test/item-16/rewind-preview.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-16-001`、`CTR-ITEM-16-002`、`CTR-ITEM-16-003`、`CTR-ITEM-16-005`、`CTR-ITEM-16-006`、`CTR-ITEM-16-007`、`CTR-ITEM-16-009`、`CTR-ITEM-16-010`、`CTR-ITEM-16-011`；`BEH-ITEM-16-001`、`BEH-ITEM-16-002`、`BEH-ITEM-16-007`、`BEH-ITEM-16-008`、`BEH-ITEM-16-009`、`BEH-ITEM-16-010`、`BEH-ITEM-16-011`；Git/CI test result |
+| `VAL-ITEM-16-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-16/rewind-apply.test.ts","packages/sdk/test/item-16/recovery.test.ts","packages/sdk/test/item-16/parity.test.ts"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-16-004`、`CTR-ITEM-16-005`、`CTR-ITEM-16-006`、`CTR-ITEM-16-007`、`CTR-ITEM-16-008`、`CTR-ITEM-16-011`；`BEH-ITEM-16-002`、`BEH-ITEM-16-003`、`BEH-ITEM-16-004`、`BEH-ITEM-16-005`、`BEH-ITEM-16-006`、`BEH-ITEM-16-010`、`BEH-ITEM-16-011`、`BEH-ITEM-16-012`、`BEH-ITEM-16-013`、`BEH-ITEM-16-014`；Git/CI test result |
+| `VAL-ITEM-16-003` | `["cargo","test","--locked","-p","prologue-storage","checkpoint","--","--test-threads=1"]` | `/Users/yijunwang/code/prologue` | 600s | `[0]` | `CTR-ITEM-16-002`、`CTR-ITEM-16-004`、`CTR-ITEM-16-005`、`CTR-ITEM-16-011`；`BEH-ITEM-16-005`、`BEH-ITEM-16-006`、`BEH-ITEM-16-010`、`BEH-ITEM-16-012`；Git/CI test result |
+| `VAL-ITEM-16-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | exact public/port/API types；Git/CI test result |
 
 ### 8.5 失败与交接
 
 capture/preview commit 前失败可清理 orphan；ready manifest 不可原地修改。多文件 dispatch 后不做假事务 rollback：保留 committed、对账 started、停止 not-started；不可逆外部效果列 exclusion。合同、16 MiB/文件类型、lease order、checkpoint mandatory 或 canonical Effect 语义变化立即 `contract_review`。
 
-Luna Max 提交 diff、Rust/TS receipts、fixture digests、crash matrix、API report、Mock capability manifest与 unresolved=[]；Sol XHigh 审查 Contract/Behavior/Host安全/恢复。Luna 不可用不派发。
+实现者 提交 diff、Rust/TS receipts、fixture digests、crash matrix、API report、Mock capability manifest与 无未决问题；维护者审查 Contract/Behavior/Host安全/恢复。WO 设计未完成时不开始实现。
 
 ### 8.6 Nexus capability mine / 缺口修正
 

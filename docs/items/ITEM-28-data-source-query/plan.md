@@ -47,7 +47,7 @@ ITEM-28 独占：
 
 ## 4. 固定 fixtures
 
-| Fixture | Path | Oracle |
+| Fixture | Path | 验收测试 |
 |---|---|---|
 | `FX-ITEM-28-001` | `packages/sdk/test/item-28/fixtures/driver-capabilities.json` | requested/effective dialect、read/mutation/cancel/cursor truth |
 | `FX-ITEM-28-002` | `packages/sdk/test/item-28/fixtures/schema-drift.json` | exact schema snapshot 在 drift 后不 silent latest |
@@ -62,16 +62,16 @@ fixtures 使用 synthetic table/rows；真实 Flyleaf driver 由 Flyleaf 拥有�
 
 | Action | 单一 outcome | 前置 CTR | 输出 / 唯一 owner | 验证、失败与交接 |
 |---|---|---|---|---|
-| `ACT-ITEM-28-001` | 冻结 DataSource/driver/schema/query/result value objects | `CTR-ITEM-06-001`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-04-002`, `CTR-ITEM-04-004` | `src/data-source/domain/**` | `FX-001/002/003`；纯 domain 无 I/O；Luna→Sol 类型/状态/version 审查 |
+| `ACT-ITEM-28-001` | 冻结 DataSource/driver/schema/query/result value objects | `CTR-ITEM-06-001`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-04-002`, `CTR-ITEM-04-004` | `src/data-source/domain/**` | `FX-001/002/003`；纯 domain 无 I/O；执行者→维护者完成类型/状态/version 审查 |
 | `ACT-ITEM-28-002` | 实现 DataSource registry 与 driver attachment | `CTR-ITEM-03-002`, `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-06-006`, `CTR-ITEM-27-001`, `CTR-ITEM-27-002`, `CTR-ITEM-27-003`, `CTR-ITEM-27-008` | `src/data-source/application/data-source-registry.ts` | CRUD/reattach/CAS；AppData 只存 definition/attachment metadata；缺 attachment 只可管理不可 query |
 | `ACT-ITEM-28-003` | 实现 driver capability truth、health 与 exact resolution | `CTR-ITEM-02-002`, `CTR-ITEM-12-005`, `CTR-ITEM-28-001`, `CTR-ITEM-28-002` | `src/data-source/application/data-source-resolution-service.ts` | `FX-001`；explicit driver 不可用 fail closed，不 fallback |
 | `ACT-ITEM-28-004` | 实现 bounded schema inspect | `CTR-ITEM-04-002`, `CTR-ITEM-04-003`, `CTR-ITEM-04-004`, `CTR-ITEM-12-001`, `CTR-ITEM-12-002`, `CTR-ITEM-28-003` | `src/data-source/application/schema-inspection-service.ts` | `FX-002/004/006`；partial schema 不发布，timeout 保留安全 cursor/receipt |
 | `ACT-ITEM-28-005` | 实现 read-only parameterized query pipeline | `CTR-ITEM-04-002`, `CTR-ITEM-04-003`, `CTR-ITEM-04-004`, `CTR-ITEM-04-006`, `CTR-ITEM-12-001`, `CTR-ITEM-12-002`, `CTR-ITEM-28-004` | `src/data-source/application/query-service.ts` | `FX-003/004/006`；unknown read classification dispatch=0；partial output orphan/reconcile |
 | `ACT-ITEM-28-006` | 实现 mutation prepare/preview/confirm | `CTR-ITEM-10-003`, `CTR-ITEM-10-004`, `CTR-ITEM-10-005`, `CTR-ITEM-12-001`, `CTR-ITEM-12-002`, `CTR-ITEM-12-005`, `CTR-ITEM-28-005` | `src/data-source/application/mutation-query-service.ts` | `FX-005`；confirm 前 driver mutation=0；未知结果不重发 |
 | `ACT-ITEM-28-007` | 定义并实现 driver ports 与 ResultResource sink adapter | `CTR-ITEM-02-005`, `CTR-ITEM-04-004`, `CTR-ITEM-21-004`, `CTR-ITEM-21-005`, `CTR-ITEM-21-009`, `CTR-ITEM-21-010`, `CTR-ITEM-28-003`, `CTR-ITEM-28-004`, `CTR-ITEM-28-005`, `CTR-ITEM-28-006` | `src/data-source/ports/**`, `src/data-source/adapters/result-resource-query-sink.ts` | driver conformance；credential/raw cursor/row 不泄漏；port 变化 contract review |
-| `ACT-ITEM-28-008` | 实现 Agent Tool adapter | `CTR-ITEM-14-001`, `CTR-ITEM-14-002`, `CTR-ITEM-14-003`, `CTR-ITEM-28-004`, `CTR-ITEM-28-005`, `CTR-ITEM-28-006` | `src/data-source/adapters/data-source-tool-adapter.ts` | exact allowlist/policy/untrusted observation；不直调 driver |
+| `ACT-ITEM-28-008` | `执行者` Tool adapter | `CTR-ITEM-14-001`, `CTR-ITEM-14-002`, `CTR-ITEM-14-003`, `CTR-ITEM-28-004`, `CTR-ITEM-28-005`, `CTR-ITEM-28-006` | `src/data-source/adapters/data-source-tool-adapter.ts` | exact allowlist/policy/untrusted observation；不直调 driver |
 | `ACT-ITEM-28-009` | 暴露 P1 public facade/composition | `CTR-ITEM-01-001`, `CTR-ITEM-28-001`, `CTR-ITEM-28-002`, `CTR-ITEM-28-003`, `CTR-ITEM-28-004`, `CTR-ITEM-28-005`, `CTR-ITEM-28-006`, `CTR-ITEM-28-007`, `CTR-ITEM-28-008`, `CTR-ITEM-28-009`, `CTR-ITEM-28-010` | `src/public/data-source/**`, `src/composition/data-source-module.ts` | exports/API Report；未装配时 structured unavailable；共享 export 交 ITEM-01 |
-| `ACT-ITEM-28-010` | 建 TestKit、conformance 与 Flyleaf-shaped consumer | `CTR-ITEM-01-005`, `CTR-ITEM-06-007`, `CTR-ITEM-21-006`, `CTR-ITEM-27-011`, `CTR-ITEM-27-012`, `CTR-ITEM-28-001`, `CTR-ITEM-28-002`, `CTR-ITEM-28-003`, `CTR-ITEM-28-004`, `CTR-ITEM-28-005`, `CTR-ITEM-28-006`, `CTR-ITEM-28-007`, `CTR-ITEM-28-008`, `CTR-ITEM-28-009`, `CTR-ITEM-28-010`, `CTR-ITEM-28-011`, `CTR-ITEM-28-012` | testing/test/example 独占文件 | `FX-001`～`006`；Mock 不冒充 network/credential/DB；evidence 交 Sol XHigh |
+| `ACT-ITEM-28-010` | 建 TestKit、conformance 与 Flyleaf-shaped consumer | `CTR-ITEM-01-005`, `CTR-ITEM-06-007`, `CTR-ITEM-21-006`, `CTR-ITEM-27-011`, `CTR-ITEM-27-012`, `CTR-ITEM-28-001`, `CTR-ITEM-28-002`, `CTR-ITEM-28-003`, `CTR-ITEM-28-004`, `CTR-ITEM-28-005`, `CTR-ITEM-28-006`, `CTR-ITEM-28-007`, `CTR-ITEM-28-008`, `CTR-ITEM-28-009`, `CTR-ITEM-28-010`, `CTR-ITEM-28-011`, `CTR-ITEM-28-012` | testing/test/example 独占文件 | `FX-001`～`006`；Mock 不冒充 network/credential/DB；evidence 交 维护者 |
 
 若实现需要改变 query classification、Effect、安全、恢复或 shared owner，立即停止并请求 `contract_review`。
 
@@ -93,4 +93,3 @@ pnpm --filter @prologue/sdk test:consumer -- flyleaf-data-source
 - 明确 driver 是 App/plugin attachment，Prologue 是 registry/query/effect owner，数据产品与数据库不归 SDK。
 - read-only 无法证明时拒绝；mutation 统一走 Effect Ledger；未知 dispatch 永不自动重放。
 - 大 schema/rows 只进 ResultResource，public cursor 不暴露 driver cursor，事件无 raw data/error。
-- Luna Max 仅在可用且 Work Order dispatchable 时实现；Sol XHigh 审查 public/port、安全/恢复和 P1 boundary。

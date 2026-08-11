@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-003",
+  "files": {
+    "baseline/alias.d.ts": "export interface Internal {\n  readonly id: string;\n  visit<T extends number>(value: T): T;\n}\n",
+    "baseline/index.d.ts": "export declare const PACKAGE_NAME: \"@prologue/sdk\";\nexport declare const SDK_VERSION: string;\nexport { Internal as PublicAlias } from \"./alias.js\";\nexport declare function resolveExport<T extends string = string>(specifier: T, options?: Options<T>): Result<T>;\nexport declare function resolveExport(specifier: number): boolean;\nexport interface Options<T extends string = string> {\n  readonly value?: T;\n  map<U extends number>(input: U): Array<U>;\n}\nexport type Result<T> = {\n  readonly value: T;\n  options?: Options<T>;\n};\n",
+    "candidate/alias.d.ts": "export interface Internal {\n  readonly id: string;\n  visit<T extends number>(value: T): T;\n}\n",
+    "candidate/index.d.ts": "export declare const PACKAGE_NAME: \"@prologue/sdk\";\nexport declare const SDK_VERSION: string;\nexport declare const SDK_BUILD_CHANNEL: \"rc\";\nexport { Internal as PublicAlias } from \"./alias.js\";\nexport declare function resolveExport<T extends string = string>(specifier: T, options?: Options<T>): Result<T>;\nexport declare function resolveExport(specifier: number): boolean;\nexport interface Options<T extends string = string> {\n  readonly value?: T;\n  map<U extends number>(input: U): Array<U>;\n}\nexport type Result<T> = {\n  readonly value: T;\n  options?: Options<T>;\n};\n"
+  },
+  "oracle": {
+    "releaseType": "minor",
+    "verdict": "compatible",
+    "memberPaths": [
+      "baseline/alias.d.ts",
+      "baseline/index.d.ts",
+      "candidate/alias.d.ts",
+      "candidate/index.d.ts"
+    ]
+  }
+}

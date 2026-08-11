@@ -8,11 +8,11 @@ Contract version: 0.1.0-design。此合同用于未来 adapter conformance，不
 
 ### CTR-ITEM-26-001 — input
 
-各 port 只接受 OwnerScope、ExactRefs、CapabilityRequirement、deadline、idempotencyKey 和 opaque credential/root/session refs。RemoteSandbox 接受 frozen execution bundle；Worktree 接受 authorized root ref/base revision；ComputerUse act 接受已审批 action intent；Collaboration 接受明确 subject/scope/grant；Feed 接受 source ref/cursor；Remote Plugin 接受 immutable digest/version。
+各 port 只接受 OwnerScope、ExactRefs、CapabilityRequirement、deadline、idempotencyKey 和 opaque credential/root/session refs。RemoteSandbox 接受 frozen execution bundle；Worktree 接受 authorized root ref/base revision；remote UI-control adapter 接受已审批 ITEM-31 action intent；Collaboration 接受明确 subject/scope/grant；Feed 接受 source ref/cursor。Catalog P2 仅保留 execution/transport/attestation ADR；可执行 adapter 归 App/独立包并实现 ITEM-22 `CatalogSourcePort`，本 Item 不定义 market、package registry 或第二 source port。
 
 ### CTR-ITEM-26-002 — output
 
-所有 port 返回 requested/effective capability receipt、Operation/Attempt refs 和 adapter attestation。大屏幕帧、feed body、共享 context 或 plugin archive 通过 ResultResourceRef。远程 sandbox/worktree/computer action 返回 effect receipt；collaboration 返回 exact grant/scope revision；Feed 返回 opaque cursor。
+所有 port 返回 requested/effective capability receipt、Operation/Attempt refs 和 adapter attestation。大屏幕帧、feed body、共享 context 或 plugin archive 通过 ResultResourceRef。远程 sandbox/worktree/UI-control action 返回 effect receipt；collaboration 返回 exact grant/scope revision；Feed 返回 opaque cursor。
 
 ### CTR-ITEM-26-003 — error
 
@@ -20,9 +20,9 @@ Contract version: 0.1.0-design。此合同用于未来 adapter conformance，不
 
 ### CTR-ITEM-26-004 — security/effect
 
-effective remote permission 必须是本地 Host/policy 与远端 capability 的交集；远端声明不能取消 hard deny。所有 effect class 只能取 `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`；缺失或冲突为 `unknown`。ComputerUse、worktree mutation、remote sandbox command、grant、feed acknowledgement 和 plugin fetch 均按此词表走 prepare → policy/approval → execute → receipt。未知结果不自动重放。
+effective remote permission 必须是本地 Host/policy 与远端 capability 的交集；远端声明不能取消 hard deny。所有 effect class 只能取 `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`；缺失或冲突为 `unknown`。remote UI-control、worktree mutation、remote sandbox command、grant、feed acknowledgement 均按此词表走 prepare → policy/approval → execute → receipt。未知结果不自动重放。
 
-Remote plugin catalog 的唯一 Contract owner 是 `CTR-ITEM-22-009`，唯一未来 port 文件是 ITEM-22 的 `packages/sdk/src/plugin/ports/remote-plugin-catalog.ts`。本 Item 只允许通过 ADR 为其增加 P2 transport/attestation 要求，不定义 `RemotePluginMarketPort`、不新增另一个 catalog registry，也不在 P2 composition 前声称可用。
+D-18 已冻结：`CTR-ITEM-22-009` 只定义 exact Catalog source → inert PackageDraft，不含 search/rank/account/publish/unpublish。ITEM-26 不复制该 port、不新增 catalog registry，也不声称 SDK 运营 remote catalog；P2 ecosystem adapter 必须由 App/独立包单独完成 threat/release review。
 
 ### CTR-ITEM-26-005 — mock
 
@@ -38,7 +38,7 @@ P2 testing 仅提供 compile/conformance fake，可脚本化超时、attestation
 
 ### CTR-ITEM-26-008 — domain-specific invariants
 
-Worktree 不扩大 authorized root；ComputerUse 每个 act intent 绑定最新 observation hash；grant 明确 grantor/grantee/scope/expiry 且 deny-first；shared context 区分 authored/overheard；Feed cursor 可恢复且去重；Remote Plugin 必须返回 provenance、签名状态与 license，未验证不得安装。
+Worktree 不扩大 authorized root；remote UI-control 每个 act intent 绑定最新 observation fingerprint；grant 明确 grantor/grantee/scope/expiry 且 deny-first；shared context 区分 authored/overheard；Feed cursor 可恢复且去重。Catalog adapter 仍逐 effect 过 Policy/Approval/Host，输出只能是有界 inert PackageDraft，不能执行或写 registry。
 
 ### CTR-ITEM-26-009 — V1 unavailability
 
@@ -52,9 +52,9 @@ V1 composition 对全部 P2 ports 返回结构化 unavailable capability receipt
 
 方法冻结为 `prepareCreate(rootRef, baseRevision, purpose, ttl)`, `create(intentRef, grantRef)`, `status`, `checkpoint`, `diff`, `prepareMerge`, `merge`, `destroy`。输出 opaque worktree ref、same-owner root/base fingerprint、storage/cleanup attestation、checkpoint/diff ResultResource refs 与 Effect receipts；不返回物理路径。Worktree effective root 永远是父 authorized root 的子能力，不能新增磁盘/network/credential。merge 必须绑定 base/current/worktree fingerprints、before checkpoint 与 approval；未知 merge/destroy 不自动重做，TTL cleanup receipt 与不可恢复数据明确。
 
-### CTR-ITEM-26-012 — ComputerUsePort
+### CTR-ITEM-26-012 — Remote UI-control adapter conformance
 
-方法冻结为 `negotiate`, `observe(targetRef, requestedModalities, limits)`, `prepareAction(observationRef/hash, typedAction, targetSelectors, deadline)`, `execute(intentRef, oneShotGrantRef)`, `status`, `cancel`, `close`。observe 输出有界 redacted frame/accessibility-tree refs、viewport/target revision 与 capture attestation；action 只允许版本化 typed union（pointer/key/text/navigation），禁止任意脚本/eval。execute 前必须确认最新 observation hash、目标/selector、privacy class、effect/policy/approval fingerprint；stale observation 零 action。屏幕/输入视为敏感 ResultResource，remote receipt 未证明结果时 reconciliation_required。
+本 Contract 不再定义第二套 ComputerUse 语义。未来远程 adapter 必须逐方法 conform ITEM-31 `UiControlPort.observe/prepareAction/execute/status/cancel/close`，并只增加 remote negotiation、attestation、region/data-residency 与 opaque session receipt。observation/action/policy/effect/redaction/stale/reconcile 语义以 `CTR-ITEM-31-001～006` 为唯一真相；P2 adapter 不能改变 typed action union、绕过 local Policy/Approval 或在 remote unknown 时自动重放。旧 `ComputerUsePort` 名称仅作设计期 alias，不进 public API。
 
 ### CTR-ITEM-26-013 — CollaborativeScope / Grant / SharedContext
 
@@ -128,6 +128,12 @@ interface SyncPort {
 }
 ```
 
-所有新增 refs lower-kebab，public V1 facade/export不存在；P2 fake只能从testing internal entry构造并标 `test-only`。ITEM-22仍唯一拥有RemotePluginCatalogPort；ITEM-26拥有RemoteSandbox/Worktree/ComputerUse/Collaboration/Feed/ExternalAgentConnector/Destination/OutboundEffect/Sync ports。任何production adapter、新public export、真实remote identity/credential/data residency/billing实现必须新Item与独立threat/release review。
+所有新增 refs lower-kebab，public V1 facade/export 不存在；P2 fake 只能从 testing internal entry 构造并标 `test-only`。ITEM-26 拥有 RemoteSandbox/Worktree/remote-UI-control-conformance/Collaboration/Feed/ExternalAgentConnector/Destination/OutboundEffect/Sync 与 execution-location handoff ports/ADR；CatalogSource owner 已固定为 ITEM-22，生态 adapter 归 App/独立包。任何 production adapter、新 public export、真实 remote identity/credential/data residency/billing 实现必须新 Item 与独立 threat/release review。
+
+### CTR-ITEM-26-019 — execution-location handoff（P2）
+
+Execution-location handoff 在同一 Session/Run 身份下将后续执行从 local 迁到 remote/harness 或反向迁回，不是 ITEM-29 的 responsibility/message handoff，也不是 ITEM-17 Fork。`prepare` 输入 exact Session/Run/current execution-location receipt、committed checkpoint/context/resource refs、target adapter descriptor、frozen model/tool/permission/budget ceiling、deadline 与 idempotencyKey；输出有界 diff、required capability/attestation/data-residency 与 expiring intent。`commit` 必须先 pause 新 dispatch，验证 target ready 并用 CAS 生成唯一 execution-location receipt，再允许 target continuation。
+
+只迁移 committed facts 与 opaque refs；active Turn、Pending/grant、secret/plain credential、physical root path、executable attachment、dispatching/unknown Effect 不迁移。原位置停止与目标位置开始无法证明唯一时，Run 进 `reconciliation-required`，两边自动 continue=0。P2 未装配时 prepare/commit 均 structured unavailable 且当前 local Run 不变。
 
 External Agent session 状态固定 `prepared→connected↔degraded→closed | reconciliation-required`，closed terminal；Outbound intent/effect 复用 canonical Effect state；Sync effect 固定 `prepared→dispatched→completed | failed | cancelled | reconciliation-required`，conflict set另为 `open→resolved | superseded`。稳定子码至少包括 `P2_AGENT_CONNECT_DENIED`、`P2_AGENT_GRANT_DENIED`、`P2_AGENT_SESSION_LOST`、`P2_DESTINATION_INVALID`、`P2_OUTBOUND_REDACTION_BLOCKED`、`P2_OUTBOUND_STATUS_UNKNOWN`、`P2_SYNC_CURSOR_INVALID`、`P2_SYNC_CONFLICT`、`P2_SYNC_DEVICE_REVOKED`、`P2_SYNC_SCHEMA_INCOMPATIBLE`；它们不得重解释 `CTR-ITEM-26-003` 公共错误语义。

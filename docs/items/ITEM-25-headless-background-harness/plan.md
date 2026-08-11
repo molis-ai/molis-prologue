@@ -2,7 +2,7 @@
 
 ## 目标与边界
 
-本 Item 规划 CLI/Headless Host、durable background queue/cron、完成通知、可插拔 Harness 和单用户 Personal Workspace，覆盖 R-08、A-31、A-34、A-38、WS-01。D-06 决定 Headless 是否进入 P0；无论排序如何，Headless 都必须实现与 Tauri 相同的 Host contract，不能降低 secret、sandbox、approval 或恢复承诺。
+本 Item 规划 P0 Runtime-attached Heartbeat，以及 P1 CLI/Headless Host、durable background queue/cron、完成通知、可插拔 Harness 和单用户 Personal Workspace，覆盖 R-08、A-31、A-34、A-34b、A-38、WS-01。Heartbeat 只承诺 Runtime 进程存活期内唤醒，不因其 P0 地位把 Headless 提前。D-06 决定 Headless 是否进入 P0；无论排序如何，Headless 都必须实现与 Tauri 相同的 Host contract，不能降低 secret、sandbox、approval 或恢复承诺。
 
 纳入本地单用户能力；云 worker、多人 scope、共享 channel、远程 sandbox 均归 ITEM-26。
 
@@ -28,6 +28,7 @@
 ## 退出门
 
 - D-06 已决定发布排序；若未进入 P0，不得让任何 P0 example 依赖 Headless。
+- Heartbeat P0 只在 Runtime 存活期内工作；不绕过 active Turn/Pending/pause/reconcile，shutdown 后不 catch up。
 - Headless capability receipt 真实区分 executable/unavailable/undetermined；显式 Harness 不可用时 fail closed，不 fallback。
 - queue/cron exactly-once 不被夸大：只承诺一次 claim 与幂等/对账，未知副作用不自动重放。
 - Personal Workspace 仅聚合单用户资源，ownerSubjectId 仍是安全身份。
@@ -56,7 +57,7 @@ ITEM-25 独占 `packages/sdk/src/headless/**`、`packages/sdk/src/public/headles
 
 ### 稳定 fixtures
 
-| ID | Path | 来源/敏感性/许可 | Oracle |
+| ID | Path | 来源/敏感性/许可 | 验收测试 |
 |---|---|---|---|
 | `FX-ITEM-25-001` | `packages/sdk/test/item-25/fixtures/job-template-v1.json` | hand-authored exact refs | frozen resolution/policy/capability/idempotency fingerprint |
 | `FX-ITEM-25-002` | `packages/sdk/test/item-25/fixtures/job-transitions-v1.json` | synthetic transition table | only legal states；lease token/fence/terminal immutability |
@@ -67,6 +68,7 @@ ITEM-25 独占 `packages/sdk/src/headless/**`、`packages/sdk/src/public/headles
 | `FX-ITEM-25-007` | `packages/sdk/test/item-25/fixtures/notification-crash-v1.json` | synthetic callback receipt | outbox/Effect/status/unknown no replay；safe body only |
 | `FX-ITEM-25-008` | `packages/sdk/test/item-25/fixtures/workspace-owner-v1.json` | synthetic two-owner records | current Runtime owner isolation；no ACL/team/sync |
 | `FX-ITEM-25-009` | `packages/sdk/test/item-25/fixtures/headless-capability-v1.json` | synthetic Host manifests | executable/unavailable/undetermined truth；no soft sandbox claim |
+| `FX-ITEM-25-010` | `packages/sdk/test/item-25/fixtures/runtime-heartbeat-v1.json` | virtual Runtime/clock/Run states | attach/detach、single active、tick coalesce、Pending/paused/terminal/reconcile skip、shutdown no catch-up |
 
 ### 原子 Actions
 
@@ -85,6 +87,7 @@ ITEM-25 独占 `packages/sdk/src/headless/**`、`packages/sdk/src/public/headles
 | `ACT-ITEM-25-009` | `ACT-ITEM-25-003`～`008` | opt-in public facade/composition fragment；ITEM-25 | D-06/P1未启用structured unavailable；root export交ITEM-01 |
 | `ACT-ITEM-25-010` | `ACT-ITEM-25-009`、全部 fixtures | TestKit、Runtime/Mock/Host conformance/evidence；ITEM-25 | Mock不虚报OS/background/Harness/notification terminal |
 | `ACT-ITEM-25-011` | `ACT-ITEM-25-010`、Nexus `NX-AUT-*` exact feature evidence | Nexus automation mapping conformance；ITEM-25 | local generic mechanism保留；cloud/UI/Settings/product DTO不进入包 |
+| `ACT-ITEM-25-012` | P0 `A-34b/R-11`、`CTR-ITEM-25-016`、`CTR-ITEM-08-002/003`、`FX-ITEM-25-010` | `packages/sdk/src/background/runtime-heartbeat.ts`、`packages/sdk/test/item-25/runtime-heartbeat.test.ts`；ITEM-25 | Runtime-lifetime only；no queue/cron/headless claim；active Turn coalesce；gated state zero dispatch |
 
 ### Action 的 exact Contract / Behavior / Validation 绑定
 
@@ -101,6 +104,7 @@ ITEM-25 独占 `packages/sdk/src/headless/**`、`packages/sdk/src/public/headles
 | `ACT-ITEM-25-009` | `001～015` | `001/007/008/012～014` | `VAL-ITEM-25-004/005` |
 | `ACT-ITEM-25-010` | `001～015` | `001～014` | `VAL-ITEM-25-001～005` |
 | `ACT-ITEM-25-011` | `012/014/015` | `010/011/014` | `VAL-ITEM-25-001/003/004` |
+| `ACT-ITEM-25-012` | `016` | `015/016` | `VAL-ITEM-25-006` |
 
 ### 精确验证命令
 
@@ -108,17 +112,18 @@ ITEM-25 独占 `packages/sdk/src/headless/**`、`packages/sdk/src/public/headles
 
 | ID | program + argv | cwd | timeout | expected exit | Evidence |
 |---|---|---|---:|---|---|
-| `VAL-ITEM-25-001` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-25/job-domain.test.ts","packages/sdk/test/item-25/queue-lease.test.ts","packages/sdk/test/item-25/worker-recovery.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-25/VAL-ITEM-25-001.json"]` | `/Users/yijunwang/code/prologue` | 360s | `0` | CTR 001～004/009/011/012；BEH 001～006/010 |
-| `VAL-ITEM-25-002` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-25/schedule-dst.test.ts","packages/sdk/test/item-25/missed-run.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-25/VAL-ITEM-25-002.json"]` | same | 300s | `0` | CTR 009/010/014；BEH 004/009；exact tzdb/TickId |
-| `VAL-ITEM-25-003` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-25/harness.test.ts","packages/sdk/test/item-25/notification.test.ts","packages/sdk/test/item-25/workspace.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-25/VAL-ITEM-25-003.json"]` | same | 360s | `0` | CTR 005～008/013～015；BEH 007/008/011～014 |
+| `VAL-ITEM-25-001` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-25/job-domain.test.ts","packages/sdk/test/item-25/queue-lease.test.ts","packages/sdk/test/item-25/worker-recovery.test.ts"]` | `/Users/yijunwang/code/prologue` | 360s | `0` | CTR 001～004/009/011/012；BEH 001～006/010 |
+| `VAL-ITEM-25-002` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-25/schedule-dst.test.ts","packages/sdk/test/item-25/missed-run.test.ts"]` | same | 300s | `0` | CTR 009/010/014；BEH 004/009；exact tzdb/TickId |
+| `VAL-ITEM-25-003` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-25/harness.test.ts","packages/sdk/test/item-25/notification.test.ts","packages/sdk/test/item-25/workspace.test.ts"]` | same | 360s | `0` | CTR 005～008/013～015；BEH 007/008/011～014 |
 | `VAL-ITEM-25-004` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-25/headless-host.test.ts","packages/sdk/test/item-25/parity-redaction.test.ts","packages/sdk/test/architecture/headless-p2-boundary.test.ts","packages/sdk/test/public/headless-package.test.ts"]` | same | 300s | `0` | capability truth/no P2 leak/no product DTO/deep import/Nexus UI |
-| `VAL-ITEM-25-005` | `corepack` + `["pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | same | 120s | `0` | public/port/API typecheck receipt under `artifacts/evidence/item-25/` |
+| `VAL-ITEM-25-005` | `corepack` + `["pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | same | 120s | `0` | public/port/API typecheck receipt under Git/CI test result |
+| `VAL-ITEM-25-006` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-25/runtime-heartbeat.test.ts"]` | same | 240s | `0` | `CTR-ITEM-25-016`；`BEH-ITEM-25-015/016`；`A-34b/R-11` runtime-lifetime heartbeat、Turn coalescing、gate pause、no scheduler/headless claim |
 
-### rollback、部分提交与 Luna→Sol handoff
+### rollback、部分提交与 执行者→维护者 handoff
 
 enqueue/schedule/workspace commit后只新revision/tombstone，不改历史。claim lease可在fence前安全释放，fence后不能rollback为未dispatch；需status/reconcile。notification outbox与Agent terminal分离，callback unknown不重发。Harness session只能由原adapter对账/close，不能切换。tzdb asset/version变化只影响新schedule revision。
 
-Luna handoff 必含 scoped diff、fixture digests、全部 VAL、D-06实际gate、Host capability truth、lease/fence crash matrix、DST/missed-run byte oracle、Harness no-fallback/session-loss、notification Effect、Workspace isolation、Nexus NX-AUT mapping、Runtime/Mock/API/package/vendor scan与 `unresolved=[]`。public/port/cron/lease/fence/Harness/effect/owner边界变化必须停工交Sol；Luna不可用不得派发。
+执行者 handoff 必含 scoped diff、fixture digests、全部 VAL、D-06实际gate、Host capability truth、lease/fence crash matrix、DST/missed-run byte oracle、Harness no-fallback/session-loss、notification Effect、Workspace isolation、Nexus NX-AUT mapping、Runtime/Mock/API/package/vendor scan与 `无未决问题`。public/port/cron/lease/fence/Harness/effect/owner边界变化必须停工交维护者；WO 设计未完成时不得开始实现。
 
 ### Nexus capability mine
 

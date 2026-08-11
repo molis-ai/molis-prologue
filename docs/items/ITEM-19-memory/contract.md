@@ -88,6 +88,8 @@ Purge key-first，并以 bounded batch/lease/fence 记录最后安全 cursor；�
 
 自动提取默认关闭。App/Runtime 只有显式启用 exact `MemoryExtractionPolicyRef` 后，才能把已授权 Session/ResultResource refs 交给 `extraction.prepare`；输出只是有界 `MemoryCandidate`（proposed content ref/hash、scope、kind、source refs、retention、confidence/validator receipt），不写长期 Memory。`accept/reject` 需要 exact candidate、expectedRevision、idempotencyKey 与 owner consent；accept 才委托唯一 Memory service create。模型输出/Tool/Skill/Hook 不能自行 accept；跨 owner、secret/private-path candidate、policy drift 或缺 consent 均拒绝。
 
+**自动长期提炼 pipeline**（触发调度、批 refine、dedupe、session→character/app/owner 升格、manual_batch / 硬门闩 auto_promote）归属 **ITEM-34 / MEM-04b**。ITEM-34 必须经本条款的 prepare/accept 委托写入；不得建立第二 Memory repository，也不得在本 Item 未启用 extraction 时绕过 candidate 直接 create。
+
 ### CTR-ITEM-19-010 — export
 
 `memory.export` 输入为 scope/filter、exact export schema version、redaction profile、includeContent policy、deadline/idempotencyKey；OwnerScope 由 Runtime 派生，不接受 public owner/app/principal。输出 content-addressed `MemoryExportManifest` + ResultResourceRef，列出条目 exact refs/revisions、source/provenance、tombstone/omission、hash 与 redaction，不包含 credential、root grant、search index internal state 或 opaque cursor。导入属于 ITEM-27/30 migration contract，必须显式 remap owner/scope 并逐条验证，不可通过 export 获得跨 owner access。取消/失败不发布半 manifest；重放返回同一 digest。

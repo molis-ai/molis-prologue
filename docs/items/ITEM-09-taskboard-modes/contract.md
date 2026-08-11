@@ -21,8 +21,18 @@ interface TaskBoardFacade {
   get(ref: ExactRef<"task-board">): Promise<TaskBoardSnapshot>;
   listNodes(input: ListBoardNodesInput): Promise<NodePage>;
   subscribe(input: BoardSubscriptionInput): AsyncIterable<BoardEvent>;
-  prepareExitPlan(input: PrepareExitPlanCommand): Promise<ExactRef<"pending-input">>;
+  prepareExitPlan(input: PrepareExitPlanCommand): Promise<ExactRef<"pending">>;
   commitExitPlan(input: CommitExitPlanCommand): Promise<ModeTransitionReceipt>;
+  setGoal(input: SetGoalCommand): Promise<BoardMutationReceipt>;
+  updateGoal(input: UpdateGoalCommand): Promise<BoardMutationReceipt>;
+  clearGoal(input: ClearGoalCommand): Promise<BoardMutationReceipt>;
+}
+
+interface GoalSpec {
+  outcome: string;
+  constraints: readonly GoalConstraint[];
+  verification: GoalVerificationSpec;
+  budgetCeiling?: GoalBudgetCeiling;
 }
 
 interface CreateBoardCommand {
@@ -85,6 +95,8 @@ interface TaskBoardSnapshot {
   failurePolicy: DependencyFailurePolicy;
   nodeRefs: readonly ExactRef<"task-node">[];
   currentPlanRef?: ExactRef<"plan-snapshot">;
+  goal?: GoalSpec;
+  goalVerification?: GoalVerificationProjection;
   revision: number;
 }
 interface BoardMutationReceipt {
@@ -111,10 +123,12 @@ interface BoardSubscriptionInput { boardRef: ExactRef<"task-board">; afterCursor
 type BoardEvent = EventEnvelope<{ kind: "board-state" | "node-state" | "plan-ingested" | "mode-transition"; boardRef: ExactRef<"task-board">; nodeRef?: ExactRef<"task-node">; revision: number; safeReasonCode?: string }>;
 interface PrepareExitPlanCommand { runRef: ExactRef<"agent-run">; expectedRunRevision: number; planRef: ExactRef<"plan-snapshot">; currentPolicyReceiptRef: ExactRef<"policy-receipt">; expiresAt: string; idempotencyKey: string }
 interface CommitExitPlanCommand { runRef: ExactRef<"agent-run">; expectedRunRevision: number; planRef: ExactRef<"plan-snapshot">; responseReceiptRef: ExactRef<"response-receipt">; currentPolicyReceiptRef: ExactRef<"policy-receipt">; idempotencyKey: string }
-interface ModeTransitionReceipt { ref: ExactRef<"mode-transition-receipt">; runRef: ExactRef<"agent-run">; from: "plan"; to: "build"; runRevision: number; planRef: ExactRef<"plan-snapshot">; planHash: string; policySnapshotHash: string; consumedResponseReceiptRef: ExactRef<"response-receipt"> }
+interface ModeTransitionReceipt { ref: ExactRef<"mode-transition-receipt">; runRef: ExactRef<"agent-run">; from: "plan"; to: "build"; runRevision: number; planRef: ExactRef<"plan-snapshot">; planHash: string; policySnapshotHash: string; consumedPendingResponseReceiptRef: ExactRef<"pending-response-receipt"> }
 ```
 
 Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency key，mutate/commit 有 expected revision。Board/Node正文只保存有界摘要与 resource ref。
+
+Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可 CAS 修改的控制字段；Todo 仅是 Board Node 的 P1 兼容投影。
 
 ## 2. Contract table
 
@@ -125,8 +139,10 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 | CTR-ITEM-09-003 | Plan ingestion | exact Run/Turn、typed nodes/deps、plan resource ref/hash、failure policy、budget/key | one atomic Board mutation + immutable Plan snapshot | `PLAN_INVALID`、`PLAN_TOO_LARGE`、`BOARD_CYCLE`、`PLAN_POLICY_DENIED` | scripted planner；loop/App；schema `1` |
 | CTR-ITEM-09-004 | P0 ModeProfile resolver | requested `plan | build`、Host/Policy ceiling、Run baseline | immutable profile + `ModeDispatchCounters` categories | `MODE_UNAVAILABLE`、`MODE_POLICY_CONFLICT`、`MODE_TRANSITION_REQUIRED` | exact P0 mode matrix；ITEM-07/08/14；plan/build schema `1` only |
 | CTR-ITEM-09-005 | Exit Plan | prepare: Run/Plan/hash/policy/key；commit: pending response receipt、expected Run revision/key | pending ref 或 atomically consumed `mode-transition-receipt` | `EXIT_PLAN_APPROVAL_REQUIRED`、`APPROVAL_EXPIRED`、`PLAN_HASH_MISMATCH`、`POLICY_CHANGED`、`TRANSITION_CONFLICT` | ITEM-10 one-shot fixture；App/agent control；receipt `1` |
-| CTR-ITEM-09-006 | Todo Admin P1 | exact Run、typed CRUD/list/CAS | immutable Todo snapshots/page/receipts | `TODO_INVALID`、`TODO_NOT_FOUND`、`TODO_REVISION_CONFLICT`、`CAPABILITY_UNAVAILABLE` | in-memory Todo；Agent/App；experimental `0.x` |
+| CTR-ITEM-09-006 | Todo projection P1 | exact Board/Node refs、projection filters、typed mutation mapped to Board commands | immutable Todo-shaped projections + ordinary Board mutation receipts；no Todo store | `TODO_INVALID`、`TODO_NOT_FOUND`、`BOARD_REVISION_CONFLICT`、`CAPABILITY_UNAVAILABLE` | in-memory Board projection；Agent/App；experimental `0.x` |
 | CTR-ITEM-09-007 | Ask/Debug ModeProfile extension（P1） | requested `ask | debug` + exact diagnostic/safe-read allowlist + Host/Policy/parent ceiling | immutable experimental profile + same dispatch-counter categories；P0 resolver remains unchanged | `MODE_UNAVAILABLE`、`MODE_POLICY_CONFLICT`、`MODE_CAPABILITY_NOT_ALLOWED` | isolated mode matrix；Agent/App；experimental `0.x`；A-09b/A-09c owner |
+| CTR-ITEM-09-008 | Goal control | exact Board ref、GoalSpec、expectedRevision、key | Board mutation receipt + Goal projection in same Board snapshot | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID`、`BOARD_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | Board reducer fixture；App/system Tool/ITEM-08；schema `1` |
+| CTR-ITEM-09-009 | Goal verification | committed Goal、required Task terminal facts、verification receipt、remaining budget | verified success、atomic repair-Task mutation、or Board `blocked` + Pending ref | `GOAL_NOT_SET`、`GOAL_NOT_READY`、`GOAL_VERIFICATION_FAILED`、`GOAL_BUDGET_EXHAUSTED`、`BOARD_REVISION_CONFLICT` | scripted verifier；ITEM-08/17；algorithm `goal-v1` |
 
 ## 3. DAG and failure algorithm
 
@@ -190,7 +206,7 @@ interface ExperimentalModeProfileResolver {
 
 ## 5. Exit Plan atomicity
 
-`prepareExitPlan` 创建 confirmation PendingInput，fingerprint绑定 Runtime-derived owner、session、Run、Plan exact ref/hash、current PolicyReceipt hash、target build、expiry。Expiry固定使 request=`expired`，Run保持 plan，不自动 reprepare。
+`prepareExitPlan` 创建 `kind="confirmation"` 的 Pending，fingerprint绑定 Runtime-derived owner、session、Run、Plan exact ref/fingerprint、current PolicyReceipt fingerprint、target build、expiry。Expiry固定使 Pending=`expired`，Run保持 plan，不自动 reprepare。
 
 `commitExitPlan` 仅接受 matching resolved confirmation receipt。消费 response、CAS Run mode、写 transition receipt/outbox是一个 transaction；任一 mismatch/已消费/过期时全部不变。ModeTransitionReceipt 单次可被 ITEM-07 continue consume，重启不复活 grant。
 

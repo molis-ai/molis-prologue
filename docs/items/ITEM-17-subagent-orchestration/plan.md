@@ -4,11 +4,11 @@
 
 ## 1. 目标
 
-提供独立上下文、独立预算和父权限真子集的 Subagent；与 TaskBoard assignment、Worker lease、Branch/Fork、Synthesis 和 P1 同工程并行统一编排，父 Agent 只消费有界 summary、structured result、evidence 和 resource refs。
+提供独立上下文、独立预算和父权限交集子集（允许相等）的 Subagent；与 TaskBoard assignment、Session wait/control、Worker lease、Branch/Fork、Refinement、Synthesis 和 P1 同工程并行统一编排，父 Agent 只消费有界 summary、structured result、evidence 和 resource refs。
 
 ## 2. 范围
 
-P0 包含 spawn/list/cancel Subagent、权限岛、独立 context、TaskBoard assignment 与摘要回传。P1 包含 Worker claim/lease、Intervention、Branch/Side Session、Synthesis 和多 Agent 并行。
+P0 包含 spawn/list/cancel Subagent、权限岛、独立 context、TaskBoard assignment、`waitAny/waitAll`、Session list/create/archive 和无上下文继承的 fork。P1 包含 Worker claim/lease、Intervention、Branch/Side Session、Synthesis、detached/full refinement、`all/anchored` fork 继承和多 Agent 并行。
 
 不包含远程云 sandbox、多人 channel/team scope、产品编排 UI。
 
@@ -42,7 +42,7 @@ D-10 推荐 P0 允许可串行的多 Character/Subagent，真正同工程并行�
 | Action | 工作 | 产出 | 验证 |
 |---|---|---|---|
 | SUMMARY-ITEM-17-001 | 定义 SubagentRun、Assignment、ParentLink、budget 与状态机 | domain/types | state/transition tests |
-| SUMMARY-ITEM-17-002 | 实现 capability island 真子集验证和 frozen resolution | application | property tests：子集单调、越权拒绝 |
+| SUMMARY-ITEM-17-002 | 实现 capability island `⊆` 验证和 frozen resolution | application | property tests：子集单调、允许相等、越权拒绝 |
 | SUMMARY-ITEM-17-003 | 实现 spawn/list/cancel、TaskBoard 关联和 parent result envelope | service/facade | P0 end-to-end fixture |
 | SUMMARY-ITEM-17-004 | 实现独立 ContextPack 与 summary/resource-only 回传 | context integration | 大输出不进入父 messages |
 | SUMMARY-ITEM-17-005 | 实现 Worker claim/lease/reclaim 与 resumability classifier | P1 queue | crash/lease/idempotency tests |
@@ -58,7 +58,7 @@ D-10 推荐 P0 允许可串行的多 Character/Subagent，真正同工程并行�
 
 ## 7. 测试矩阵
 
-- capability/tool/root/network/budget 真子集。
+- capability/tool/root/network/budget 逐维 `⊆`（允许等于冻结交集，不得扩大）。
 - spawn idempotency、TaskBoard assignment 与 cancel propagation。
 - 子上下文隔离和父 summary 上限。
 - model/tool/effect 各 crash point 与 worker lease expiry。
@@ -100,17 +100,20 @@ ITEM-17 独占 `packages/sdk/src/subagent/**`、`packages/sdk/src/public/agent/s
 
 Deny：共享真相源、其他 Item owner、远程 sandbox/team、consumer UI、直接 child transcript、raw path/secret、未登记 vendor。
 
-| ID | Path | Oracle |
+| ID | Path | 验收测试 |
 |---|---|---|
 | `FX-ITEM-17-001` | `packages/sdk/test/item-17/fixtures/capability-lattice-v1.json` | child effective set=`parent ∩ requested ∩ Host/Policy`，允许集合相等但不允许扩大 |
 | `FX-ITEM-17-002` | `packages/sdk/test/item-17/fixtures/spawn-result-v1.json` | 一个 assignment/key 对应唯一 child；父只收 bounded envelope |
-| `FX-ITEM-17-003` | `packages/sdk/test/item-17/fixtures/cancel-waiting-input-v1.json` | pending input 只由授权 App/parent 经 ITEM-10 响应；cancel/terminal CAS 唯一 |
+| `FX-ITEM-17-003` | `packages/sdk/test/item-17/fixtures/cancel-waiting-input-v1.json` | Pending 只由授权 App/parent 经 ITEM-10 响应；cancel/terminal CAS 唯一 |
 | `FX-ITEM-17-004` | `packages/sdk/test/item-17/fixtures/worker-lease-crash-v1.json` | reclaim 只允许 resumable 且无 unknown Effect |
 | `FX-ITEM-17-005` | `packages/sdk/test/item-17/fixtures/intervention-v1.json` | stale anchor/扩权/terminal 零 mutation；合法 action 单 receipt |
 | `FX-ITEM-17-006` | `packages/sdk/test/item-17/fixtures/branch-v1.json` | 独立 lineage；只 promote selected safe refs |
 | `FX-ITEM-17-007` | `packages/sdk/test/item-17/fixtures/synthesis-v1.json` | logical order 与三种 failure policy 的 exact oracle |
 | `FX-ITEM-17-008` | `packages/sdk/test/item-17/fixtures/redaction-v1.json` | raw transcript/reasoning/tool output/path/secret 零泄漏 |
 | `FX-ITEM-17-009` | `packages/sdk/test/item-17/fixtures/external-agent-v1.json` | P2 unavailable/attestation/grant/dispatch-unknown/collect；invoke count、permission subset、bounded envelope exact |
+| `FX-ITEM-17-010` | `packages/sdk/test/item-17/fixtures/wait-composition-v1.json` | 1..8 targets、immediate/timeout/cancel/terminal/gap、waitAll 仅重复 waitAny、untrusted output |
+| `FX-ITEM-17-011` | `packages/sdk/test/item-17/fixtures/refinement-orchestration-v1.json` | accept/repair/Board-task/blocked、Finalize deny/timeout/crash、无 post-terminal 改写 |
+| `FX-ITEM-17-012` | `packages/sdk/test/item-17/fixtures/fork-inheritance-v1.json` | P0 none、P1 all/anchored、stale anchor、禁继承 Pending/grant/secret/root/unknown/attachment |
 
 全部 fixture synthetic/project-owned；`FX-ITEM-17-008` 为 sensitive-test canary，其余无敏感。
 
@@ -129,24 +132,30 @@ Deny：共享真相源、其他 Item owner、远程 sandbox/team、consumer UI�
 | `ACT-ITEM-17-009` | `CTR-ITEM-17-012`、`CTR-ITEM-17-007`、`CTR-ITEM-17-010`、`CTR-ITEM-11-001`、`CTR-ITEM-11-002`、`FX-ITEM-17-006` | `packages/sdk/src/subagent/application/branch-service.ts`；ITEM-17 | pending approval/credential/root grant/unknown Effect 不复制；promote 失败不回滚 branch |
 | `ACT-ITEM-17-010` | `CTR-ITEM-17-013`、`CTR-ITEM-17-007`、`CTR-ITEM-17-010`、`CTR-ITEM-05-001`、`CTR-ITEM-09-003`、`FX-ITEM-17-007` | `packages/sdk/src/subagent/application/synthesis-service.ts`；ITEM-17 | typed output validation 前无 terminal publish；外部 effect=0 |
 | `ACT-ITEM-17-011` | `ACT-ITEM-17-007`、`CTR-ITEM-08-003`、`CTR-ITEM-09-001`、`CTR-ITEM-09-002`、`CTR-ITEM-09-003`、`CTR-ITEM-13-003`、`FX-ITEM-17-004` | `packages/sdk/src/subagent/application/subagent-scheduler.ts`；ITEM-17 | 同路径写交 ITEM-13 queue；预算 reservation 失败不 claim |
-| `ACT-ITEM-17-012` | `ACT-ITEM-17-004`、`ACT-ITEM-17-005`、`ACT-ITEM-17-006`、`ACT-ITEM-17-007`、`ACT-ITEM-17-008`、`ACT-ITEM-17-009`、`ACT-ITEM-17-010`、`ACT-ITEM-17-011`、`CTR-ITEM-17-008`、`CTR-ITEM-17-009` | `packages/sdk/src/public/agent/subagents.ts`、`packages/sdk/src/composition/subagent-module.ts`、`packages/sdk/src/testing/subagent-test-kit.ts`、`packages/sdk/test/item-17/evidence/completion-manifest.json`；ITEM-17 | P0 API 对 P1 返回 capability unavailable；Mock 不声称 OS isolation；Sol 验收 |
+| `ACT-ITEM-17-012` | `ACT-ITEM-17-004`、`ACT-ITEM-17-005`、`ACT-ITEM-17-006`、`ACT-ITEM-17-007`、`ACT-ITEM-17-008`、`ACT-ITEM-17-009`、`ACT-ITEM-17-010`、`ACT-ITEM-17-011`、`CTR-ITEM-17-008`、`CTR-ITEM-17-009` | `packages/sdk/src/public/agent/subagents.ts`、`packages/sdk/src/composition/subagent-module.ts`、`packages/sdk/src/testing/subagent-test-kit.ts`、`packages/sdk/test/item-17/completion.test.ts`；ITEM-17 | P0 API 对 P1 返回 capability unavailable；Mock 不声称 OS isolation；维护者 验收 |
 | `ACT-ITEM-17-013` | P2；`ACT-ITEM-17-004`、`ACT-ITEM-17-005`、`CTR-ITEM-17-014`、`CTR-ITEM-26-015`、`CTR-ITEM-26-018`、`FX-ITEM-17-009` | `packages/sdk/src/subagent/application/external-agent-delegation.ts`、`packages/sdk/test/item-17/external-agent-delegation.test.ts`；ITEM-17 | 只消费 ITEM-26 port；V1 仅 unavailable；不建第二 connector/agent/event owner，不阻塞 P0/P1 |
+| `ACT-ITEM-17-014` | `A-41/A-44`、`CTR-ITEM-17-015`、`CTR-ITEM-04-005`、`FX-ITEM-17-010` | `packages/sdk/src/subagent/application/orchestration-wait.ts`、`packages/sdk/test/item-17/wait-composition.test.ts`；ITEM-17 | no waiter store/cursor；1..8 bounded；untrusted data；terminal ≠ correct |
+| `ACT-ITEM-17-015` | P1；`A-43`、`CTR-ITEM-17-016`、`CTR-ITEM-08-008`、`CTR-ITEM-09-009`、`CTR-ITEM-15-014`、`FX-ITEM-17-011` | `packages/sdk/src/subagent/application/refinement-orchestrator.ts`、`packages/sdk/test/item-17/refinement-orchestration.test.ts`；ITEM-17 | 不改写 terminal Run；Finalize 是终止前 hook；未装配不伪造 full refinement |
+| `ACT-ITEM-17-016` | `A-20/A-44`、`CTR-ITEM-17-017`、`CTR-ITEM-04-001/005`、`FX-ITEM-17-012` | `packages/sdk/src/subagent/application/session-orchestration.ts`、`packages/sdk/test/item-17/session-fork.test.ts`；ITEM-17 | P0 fork=none；P1 all/anchored；不继承 capability/Pending/unknown effect；ITEM-14 薄 adapter |
 
 ### 9.4 精确验证
 
 | ID | argv | cwd | timeout | exit | proves/evidence |
 |---|---|---|---:|---|---|
-| `VAL-ITEM-17-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/domain.test.ts","packages/sdk/test/item-17/spawn.test.ts","packages/sdk/test/item-17/context-result.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-17/VAL-ITEM-17-001.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-17-001`、`CTR-ITEM-17-002`、`CTR-ITEM-17-003`、`CTR-ITEM-17-004`、`CTR-ITEM-17-005`、`CTR-ITEM-17-006`、`CTR-ITEM-17-007`、`CTR-ITEM-17-008`、`CTR-ITEM-17-009`、`CTR-ITEM-17-010`；`BEH-ITEM-17-001`、`BEH-ITEM-17-002`、`BEH-ITEM-17-003`、`BEH-ITEM-17-004`、`BEH-ITEM-17-005`、`BEH-ITEM-17-006`、`BEH-ITEM-17-007`、`BEH-ITEM-17-008`、`BEH-ITEM-17-009`、`BEH-ITEM-17-010`；`artifacts/evidence/item-17/VAL-ITEM-17-001.json` |
-| `VAL-ITEM-17-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/cancel-recovery.test.ts","packages/sdk/test/item-17/redaction.test.ts","packages/sdk/test/item-17/parity.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-17/VAL-ITEM-17-002.json"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-17-003`、`CTR-ITEM-17-004`、`CTR-ITEM-17-005`、`CTR-ITEM-17-007`、`CTR-ITEM-17-008`、`CTR-ITEM-17-009`、`CTR-ITEM-17-010`；`BEH-ITEM-17-003`、`BEH-ITEM-17-004`、`BEH-ITEM-17-005`、`BEH-ITEM-17-007`、`BEH-ITEM-17-008`、`BEH-ITEM-17-009`、`BEH-ITEM-17-014`、`BEH-ITEM-17-016`；`artifacts/evidence/item-17/VAL-ITEM-17-002.json` |
-| `VAL-ITEM-17-003` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/worker.test.ts","packages/sdk/test/item-17/intervention.test.ts","packages/sdk/test/item-17/branch.test.ts","packages/sdk/test/item-17/synthesis.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-17/VAL-ITEM-17-003.json"]` | `/Users/yijunwang/code/prologue` | 360s | `[0]` | `CTR-ITEM-17-006`、`CTR-ITEM-17-011`、`CTR-ITEM-17-012`、`CTR-ITEM-17-013`；`BEH-ITEM-17-006`、`BEH-ITEM-17-011`、`BEH-ITEM-17-012`、`BEH-ITEM-17-013`、`BEH-ITEM-17-014`、`BEH-ITEM-17-015`、`BEH-ITEM-17-017`；`artifacts/evidence/item-17/VAL-ITEM-17-003.json` |
-| `VAL-ITEM-17-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | exact public/port types；`artifacts/evidence/item-17/VAL-ITEM-17-004.command.json` |
-| `VAL-ITEM-17-005` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/external-agent-delegation.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-17/VAL-ITEM-17-005.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | P2：`CTR-ITEM-17-014`、`CTR-ITEM-26-015`、`CTR-ITEM-26-018`；`BEH-ITEM-17-018`、`BEH-ITEM-26-014`、`BEH-ITEM-26-017`；`artifacts/evidence/item-17/VAL-ITEM-17-005.json` |
+| `VAL-ITEM-17-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/domain.test.ts","packages/sdk/test/item-17/spawn.test.ts","packages/sdk/test/item-17/context-result.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-17-001`、`CTR-ITEM-17-002`、`CTR-ITEM-17-003`、`CTR-ITEM-17-004`、`CTR-ITEM-17-005`、`CTR-ITEM-17-006`、`CTR-ITEM-17-007`、`CTR-ITEM-17-008`、`CTR-ITEM-17-009`、`CTR-ITEM-17-010`；`BEH-ITEM-17-001`、`BEH-ITEM-17-002`、`BEH-ITEM-17-003`、`BEH-ITEM-17-004`、`BEH-ITEM-17-005`、`BEH-ITEM-17-006`、`BEH-ITEM-17-007`、`BEH-ITEM-17-008`、`BEH-ITEM-17-009`、`BEH-ITEM-17-010`；Git/CI test result |
+| `VAL-ITEM-17-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/cancel-recovery.test.ts","packages/sdk/test/item-17/redaction.test.ts","packages/sdk/test/item-17/parity.test.ts"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-17-003`、`CTR-ITEM-17-004`、`CTR-ITEM-17-005`、`CTR-ITEM-17-007`、`CTR-ITEM-17-008`、`CTR-ITEM-17-009`、`CTR-ITEM-17-010`；`BEH-ITEM-17-003`、`BEH-ITEM-17-004`、`BEH-ITEM-17-005`、`BEH-ITEM-17-007`、`BEH-ITEM-17-008`、`BEH-ITEM-17-009`、`BEH-ITEM-17-014`、`BEH-ITEM-17-016`；Git/CI test result |
+| `VAL-ITEM-17-003` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/worker.test.ts","packages/sdk/test/item-17/intervention.test.ts","packages/sdk/test/item-17/branch.test.ts","packages/sdk/test/item-17/synthesis.test.ts"]` | `/Users/yijunwang/code/prologue` | 360s | `[0]` | `CTR-ITEM-17-006`、`CTR-ITEM-17-011`、`CTR-ITEM-17-012`、`CTR-ITEM-17-013`；`BEH-ITEM-17-006`、`BEH-ITEM-17-011`、`BEH-ITEM-17-012`、`BEH-ITEM-17-013`、`BEH-ITEM-17-014`、`BEH-ITEM-17-015`、`BEH-ITEM-17-017`；Git/CI test result |
+| `VAL-ITEM-17-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | exact public/port types；Git/CI test result |
+| `VAL-ITEM-17-005` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/external-agent-delegation.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | P2：`CTR-ITEM-17-014`、`CTR-ITEM-26-015`、`CTR-ITEM-26-018`；`BEH-ITEM-17-018`、`BEH-ITEM-26-014`、`BEH-ITEM-26-017`；Git/CI test result |
+| `VAL-ITEM-17-006` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/wait-composition.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-17-015`；`BEH-ITEM-17-019`、`BEH-ITEM-17-020`；`A-41/A-44/AC-27` waitAny/waitAll、cursor、timeout/cancel、bounded snapshot | Git/CI test result |
+| `VAL-ITEM-17-007` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/refinement.test.ts"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | P1：`CTR-ITEM-17-016`、`CTR-ITEM-15-014`；`BEH-ITEM-17-021`；`A-43` default-off、checkpoint resume、cycle/depth/budget limits、no output laundering | Git/CI test result |
+| `VAL-ITEM-17-008` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-17/session-fork-handoff.test.ts"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-17-017`；`BEH-ITEM-17-022`、`BEH-ITEM-17-023`；`A-20/A-44` inheritance whitelist、handoff distinction、no shared mutable context | Git/CI test result |
 
 ### 9.5 失败与交接
 
 spawn commit 前释放预算且零 child；commit 后 caller 未收到结果以 assignment/key 对账。cancel/terminal 由 CAS 决胜。Branch/promote/Synthesis 不做跨 Session 假事务；已提交 lineage/receipt 不回滚，失败以新补偿 command 或 gap evidence 表达。identity、权限集合、cancel propagation、waiting-input owner、P1 policy、public/Port 改变立即 `contract_review`。
 
-Luna Max handoff 必含 P0/P1 分离 diff、fixture digests、全部 VAL receipts、budget/Effect/recovery matrix、API report、Runtime/Mock parity、unresolved=[]；Sol XHigh 复核。Luna 不可用不派发。
+执行者 handoff 必含 P0/P1 分离 diff、fixture digests、全部 VAL receipts、budget/Effect/recovery matrix、API report、Runtime/Mock parity、无未决问题；维护者复核。WO 设计未完成时不开始实现。
 
 ### 9.6 Nexus capability mine / 缺口修正
 

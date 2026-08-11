@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Structural checks for docs/plan-review.md (design-audit deliverable).
+"""Structural checks for docs/product/plan-review.md (design-audit deliverable).
 
 This is not a product-runtime test; it gates the plan-review catalogue used as
 the discovery sink for original design gaps (R1..Rn + saturation verdict).
@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLAN_REVIEW = ROOT / "docs" / "plan-review.md"
+PLAN_REVIEW = ROOT / "docs" / "product" / "plan-review.md"
 
 
 def main() -> int:

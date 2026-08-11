@@ -75,3 +75,11 @@ Given crash/restart 重投同一 delivery key/fingerprint，Then每个 Hook只�
 Given enabled exact http endpoint/config 或 prompt Contract/Function/model-resolution/config 且 capability island、Host、Policy/Approval允许，When handler运行，Then以 `hookRef + deliveryKey + exact handler refs/fingerprints + canonical input + permission snapshot` 创建一个 canonical Effect，经 authorize/fence 后只 dispatch 对应 Host network 或 Product Function/Model Call path；validated HookOutcome 与 HookReceipt 引用同一 Effect/downstream receipt。Public投影中 request/prompt/model output正文、Authorization、cookie、credential、endpoint secret 与 raw Provider frame泄漏为0。
 
 Given config/attachment/endpoint/model/contract stale、missing、disabled、credential/Host enforcement unavailable、Policy deny、approval missing/expired 或 capability越权，Then fence/network/model dispatch=0并显式失败；fallback到callback、command、alternate endpoint/model/provider、web-fetch或no-auth的次数均为0。Given cancel/timeout在fence前，Then dispatch=0；fence后Abort传播，可证明known-no-effect才terminal cancel/fail。Given external dispatch后crash且无durable receipt，Then Hook=`reconciliation_required`、target pre-chain不继续、自动retry/fallback=0；terminal同 key replay不增加executor count，同 key异fingerprint冲突。
+
+## BEH-ITEM-15-019 SubagentFinalize terminal gate（P1）
+
+Given child candidate/evidence 已提交但 terminal 未提交，When `SubagentFinalize` continue/block/annotate，Then continue 才允许 ITEM-17 terminal CAS，block 保留 child nonterminal 并交 refinement policy，annotation 只增加 safe refs。Given handler throw/timeout/outcome unknown，Then terminal success commit=0，不以 `SubagentStop` 补偿或默认放行。
+
+## BEH-ITEM-15-020 Finalize crash/replay/redaction（P1）
+
+Given Finalize outcome commit 前后 crash 或重复 delivery，When recovery，Then 依 deliveryKey/fingerprint 返回唯一 receipt；无证据不重调 non-idempotent handler。Given child transcript/reasoning/path/secret，Then payload/event/error/receipt 只含 safe summary 与 exact refs，canary=0。

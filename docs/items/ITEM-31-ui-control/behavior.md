@@ -1,0 +1,24 @@
+# ITEM-31 UI-control Behavior
+
+## 1. 行为矩阵
+
+| ID | 场景 | 触发 | 必须行为 |
+|---|---|---|---|
+| `BEH-ITEM-31-001` | Browser/Desktop happy path | ready target 上 observe，用当前 observation prepare typed action，Policy/Approval 通过 | 产生一个 observation、intent、Effect/Attempt/action receipt；目标动作计数=1；Browser/Desktop 只在 target-specific adapter evidence 上有差异 |
+| `BEH-ITEM-31-002` | stale observation 零动作 | page/frame/window/focus/target revision、observation fingerprint、policy/Host truth 任一漂移 | `UI_TARGET_STALE/BROWSER_FRAME_STALE/DESKTOP_WINDOW_STALE/DESKTOP_FOCUS_CHANGED`；dispatch fence/action count=0；要求重新 observe/prepare |
+| `BEH-ITEM-31-003` | validation/unsupported | 非 exact ref、越界坐标、未支持 key/navigation/action kind、非法 timeout/text bytes | 稳定 validation/unsupported error；Policy/Host/action count=0；不把 raw input 写入 error |
+| `BEH-ITEM-31-004` | Policy/Approval/Host deny | hard deny、default deny、Pending deny/expire、grant mismatch、Host capability 不可用 | 保持 prepared/denied evidence；dispatch=0；`never`/Dangerous/容器不能跳过 hard deny |
+| `BEH-ITEM-31-005` | cancel/timeout | observe/wait 超时；未 dispatch Attempt 被 cancel；dispatch 后 cancel race | 未 dispatch 可证明 cancelled；已 dispatch 只在 adapter 证明未执行时 cancelled，否则 status/reconcile；不伪称已撤回可见动作 |
+| `BEH-ITEM-31-006` | crash/recovery | crash 发生于 observe resource commit、intent commit、dispatch fence、Host action、receipt commit 任一窗口 | fence 前零动作可取消/重做 observe；fence 后无 durable receipt 进 reconciliation，自动重放=0；已有 exact Host receipt 只补本地 commit/event |
+| `BEH-ITEM-31-007` | 敏感画面/不可信输入 | password/PII/private window/prompt injection 出现在 DOM/accessibility/screenshot | 按 policy redact 或整个 deny；event/error/Board/Tool result 无原文；model-visible 部分有 `untrusted=true` 与 provenance；不能修改 system/developer/policy |
+| `BEH-ITEM-31-008` | 容量/频率上限 | width/height/nodes/frame rate/total frames/bytes/action count/concurrency/deadline 任一超限 | 在 allocation/dispatch 前稳定 too-large/rate-limit error；大对象不进内存 event payload；action count=0 |
+| `BEH-ITEM-31-009` | 幂等/并发 | same key+fingerprint replay；same key+different input；两 worker 同时 execute；target close race | 前者返回原 receipt；异输入 conflict；只一个 fence token 可 dispatch；loser 返回 revision/lease conflict；无 last-write-wins |
+| `BEH-ITEM-31-010` | capability truth / Mock parity | 模块关闭、Host 只支持 browser 或 desktop、strategy 缺失；production/Mock 跑同 scripted trace | 未装配 target 稳定 unavailable/零外部调用；状态/错误/receipt fingerprint 对等；Mock 必须显式声明不具备真实 OS/Browser 安全 |
+
+## 2. 顺序与单 owner 不变量
+
+1. `observe` 比 `prepareAction` 早，`prepareAction` 比 Policy/Approval 早，Effect grant 比 dispatch fence 早，Host action 比 canonical receipt/event 早。缺任一步不得跳转。
+2. ITEM-31 是 target/observation/action 状态 owner；ITEM-04 是 Operation/Attempt/event cursor owner；ITEM-10 是 Pending/Effect owner；ITEM-12 是 Policy owner；ITEM-14 是 Tool broker owner；ITEM-24 是 audit/privacy projection owner。
+3. Browser/Desktop adapter 不能通过自动 focus、cookie/credential 读取、raw script/macro、direct OS input 或私有 retry 绕过 application service。
+4. Strategy slot 可决定 observation 形式、调度和上限，不能改变 stale/Policy/Approval/Host/fence/reconcile/redaction 语义。
+5. 远程 execution environment 改变 physical target 时必须生成新 capability/strategy receipt；不保留一个跨 Host 可重播 action intent。

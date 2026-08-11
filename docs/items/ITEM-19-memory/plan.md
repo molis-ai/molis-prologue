@@ -11,7 +11,9 @@
 - 默认安全注入模板、预算裁剪、来源引用与 Artifact ExactRef。
 - TTL、保留策略、key-first purge 以及删除回执。
 
-不纳入：强制向量数据库、后台静默提取长期记忆、Memory UI、跨人 scope。
+不纳入：强制向量数据库、Memory UI、跨人 scope。
+
+**自动长期提炼**不在本 Item 实现路径内：归属 **ITEM-34**（`docs/items/ITEM-34-memory-auto-refine/`，需求 **MEM-04b**）。本 Item 仅保留最小 opt-in `candidate → explicit accept`（MEM-04 / CTR-ITEM-19-009）与 **默认零静默长期写**；ITEM-34 在显式 policy 下做调度/批处理/去重/升格/auto_promote 门闩，**promote 仍只委托本 Item accept/create**，不得第二 write path。
 
 ## 依赖
 
@@ -82,7 +84,7 @@ Deny：共享真相源、其他 Item owner、后台默认 extraction、consumer 
 
 ### 稳定 fixtures
 
-| ID | Path | Source/sensitivity | Oracle |
+| ID | Path | Source/sensitivity | 验收测试 |
 |---|---|---|---|
 | `FX-ITEM-19-001` | `packages/sdk/test/item-19/fixtures/crud-scope-v1.json` | synthetic；无敏感 | owner/app/character/session exact scope、CAS、stable page |
 | `FX-ITEM-19-002` | `packages/sdk/test/item-19/fixtures/query-ranking-v1.json` | generated seed `memory-rank-v1` | score desc→updatedAt desc→id asc；explicit capability fail/auto fallback receipt |
@@ -109,24 +111,24 @@ Deny：共享真相源、其他 Item owner、后台默认 extraction、consumer 
 | `ACT-ITEM-19-008` | `ACT-ITEM-19-003`、`CTR-ITEM-19-010`、`CTR-ITEM-24-005`、`CTR-ITEM-24-009`、`FX-ITEM-19-006` | `packages/sdk/src/memory/application/memory-export-service.ts`；ITEM-19 | staging failure/cancel 不 publish；export 不授予访问、不实现 import |
 | `ACT-ITEM-19-009` | `ACT-ITEM-19-003`、`ACT-ITEM-19-004`、`ACT-ITEM-19-005`、`ACT-ITEM-19-006`、`ACT-ITEM-19-007`、`ACT-ITEM-19-008` | `packages/sdk/src/public/memory.ts`、`packages/sdk/src/composition/memory-module.ts`；ITEM-19 | public 无 owner/raw repository/index；shared barrel 交 ITEM-01 |
 | `ACT-ITEM-19-010` | `ACT-ITEM-19-009`、`CTR-ITEM-19-005`、`FX-ITEM-19-001`、`FX-ITEM-19-002`、`FX-ITEM-19-003`、`FX-ITEM-19-004`、`FX-ITEM-19-005`、`FX-ITEM-19-006`、`FX-ITEM-19-007` | `packages/sdk/src/testing/memory-test-kit.ts`、`packages/sdk/test/item-19/{domain,crud,query-injection,extraction,export,recovery,parity,redaction}.test.ts`；ITEM-19 | Mock capability 必须显式，不虚报 encryption/vector/crash durability |
-| `ACT-ITEM-19-011` | `ACT-ITEM-19-010`、`CTR-ITEM-19-006`、`CTR-ITEM-19-007`、`CTR-ITEM-24-009` | `examples/five-domains/src/memory.ts`、`packages/sdk/test/item-19/evidence/completion-manifest.json`；ITEM-19 | 只 public exports；无 Adeptify/deep import；Sol 审查 unresolved=[] |
+| `ACT-ITEM-19-011` | `ACT-ITEM-19-010`、`CTR-ITEM-19-006`、`CTR-ITEM-19-007`、`CTR-ITEM-24-009` | `examples/five-domains/src/memory.ts`、`packages/sdk/test/item-19/completion.test.ts`；ITEM-19 | 只 public exports；无 Adeptify/deep import；维护者 审查 无未决问题 |
 | `ACT-ITEM-19-012` | `ACT-ITEM-19-003`、`CTR-ITEM-19-011`、`CTR-ITEM-23-003`、`CTR-ITEM-23-004`、`CTR-ITEM-23-007`、`CTR-ITEM-23-012`、`FX-ITEM-19-008` | `packages/sdk/src/memory/application/memory-artifact-relation-service.ts`、`packages/sdk/src/memory/ports/artifact-relation-status-port.ts`、`packages/sdk/test/item-19/artifact-relation.test.ts`；ITEM-19 | relation write只经Memory service/CAS；Artifact port只读status/permission；stale/deleted/revoked不silent latest或读取正文，remove/delete不修改Artifact |
 
 ### 精确验证
 
 | ID | argv | cwd | timeout | exit | proves/evidence |
 |---|---|---|---:|---|---|
-| `VAL-ITEM-19-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-19/domain.test.ts","packages/sdk/test/item-19/crud.test.ts","packages/sdk/test/item-19/query-injection.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-19/VAL-ITEM-19-001.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-19-001`、`CTR-ITEM-19-002`、`CTR-ITEM-19-003`、`CTR-ITEM-19-004`、`CTR-ITEM-19-005`、`CTR-ITEM-19-006`、`CTR-ITEM-19-007`、`CTR-ITEM-19-008`；`BEH-ITEM-19-001`、`BEH-ITEM-19-002`、`BEH-ITEM-19-003`、`BEH-ITEM-19-004`、`BEH-ITEM-19-005`、`BEH-ITEM-19-006`、`BEH-ITEM-19-007`、`BEH-ITEM-19-008`；`artifacts/evidence/item-19/VAL-ITEM-19-001.json` |
-| `VAL-ITEM-19-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-19/extraction.test.ts","packages/sdk/test/item-19/export.test.ts","packages/sdk/test/item-19/recovery.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-19/VAL-ITEM-19-002.json"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-19-008`、`CTR-ITEM-19-009`、`CTR-ITEM-19-010`；`BEH-ITEM-19-008`、`BEH-ITEM-19-009`、`BEH-ITEM-19-010`、`BEH-ITEM-19-011`、`BEH-ITEM-19-012`、`BEH-ITEM-19-014`；`artifacts/evidence/item-19/VAL-ITEM-19-002.json` |
-| `VAL-ITEM-19-003` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-19/parity.test.ts","packages/sdk/test/item-19/redaction.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-19/VAL-ITEM-19-003.json"]` | `/Users/yijunwang/code/prologue` | 180s | `[0]` | `CTR-ITEM-19-003`、`CTR-ITEM-19-004`、`CTR-ITEM-19-005`、`CTR-ITEM-19-006`、`CTR-ITEM-19-007`、`CTR-ITEM-19-008`；`BEH-ITEM-19-005`、`BEH-ITEM-19-007`、`BEH-ITEM-19-008`、`BEH-ITEM-19-012`、`BEH-ITEM-19-013`；`artifacts/evidence/item-19/VAL-ITEM-19-003.json` |
-| `VAL-ITEM-19-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | public/port/API types；`artifacts/evidence/item-19/VAL-ITEM-19-004.command.json` |
-| `VAL-ITEM-19-005` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-19/artifact-relation.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-19/VAL-ITEM-19-005.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-19-011`、`BEH-ITEM-19-015`；MEM-07 relation lifecycle/permission/stale-deleted-revoked/no second owner；`artifacts/evidence/item-19/VAL-ITEM-19-005.json` |
+| `VAL-ITEM-19-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-19/domain.test.ts","packages/sdk/test/item-19/crud.test.ts","packages/sdk/test/item-19/query-injection.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-19-001`、`CTR-ITEM-19-002`、`CTR-ITEM-19-003`、`CTR-ITEM-19-004`、`CTR-ITEM-19-005`、`CTR-ITEM-19-006`、`CTR-ITEM-19-007`、`CTR-ITEM-19-008`；`BEH-ITEM-19-001`、`BEH-ITEM-19-002`、`BEH-ITEM-19-003`、`BEH-ITEM-19-004`、`BEH-ITEM-19-005`、`BEH-ITEM-19-006`、`BEH-ITEM-19-007`、`BEH-ITEM-19-008`；Git/CI test result |
+| `VAL-ITEM-19-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-19/extraction.test.ts","packages/sdk/test/item-19/export.test.ts","packages/sdk/test/item-19/recovery.test.ts"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-19-008`、`CTR-ITEM-19-009`、`CTR-ITEM-19-010`；`BEH-ITEM-19-008`、`BEH-ITEM-19-009`、`BEH-ITEM-19-010`、`BEH-ITEM-19-011`、`BEH-ITEM-19-012`、`BEH-ITEM-19-014`；Git/CI test result |
+| `VAL-ITEM-19-003` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-19/parity.test.ts","packages/sdk/test/item-19/redaction.test.ts"]` | `/Users/yijunwang/code/prologue` | 180s | `[0]` | `CTR-ITEM-19-003`、`CTR-ITEM-19-004`、`CTR-ITEM-19-005`、`CTR-ITEM-19-006`、`CTR-ITEM-19-007`、`CTR-ITEM-19-008`；`BEH-ITEM-19-005`、`BEH-ITEM-19-007`、`BEH-ITEM-19-008`、`BEH-ITEM-19-012`、`BEH-ITEM-19-013`；Git/CI test result |
+| `VAL-ITEM-19-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | public/port/API types；Git/CI test result |
+| `VAL-ITEM-19-005` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-19/artifact-relation.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-19-011`、`BEH-ITEM-19-015`；MEM-07 relation lifecycle/permission/stale-deleted-revoked/no second owner；Git/CI test result |
 
 ### 失败与交接
 
 本地 entry commit 前失败可丢弃 staging；commit 后 index/event 失败用独立 receipt/repair，不回滚 entry。purge/外部 index dispatch unknown 不可回滚或自动重放。export 只原子 publish manifest/ref；extraction candidate 可过期/拒绝，accept 后沿 CRUD receipt 对账。scope、Runtime owner、query ordering、extraction consent、export schema/public/Port变化立即 `contract_review`。
 
-Luna Max handoff 必含 scoped diff、fixture digests、全部 VAL receipts、API report、parity/capability manifest、crash/export/redaction evidence、consumer scan、unresolved=[]；Sol XHigh 复核。Luna 不可用不派发。
+执行者 handoff 必含 scoped diff、fixture digests、全部 VAL receipts、API report、parity/capability manifest、crash/export/redaction evidence、consumer scan、无未决问题；维护者复核。WO 设计未完成时不开始实现。
 
 ### Nexus capability mine / 缺口修正
 

@@ -3,7 +3,7 @@
 ### BEH-ITEM-25-001 — happy path
 
 Given 一个单用户 Workspace、有效 schedule 与可执行 Harness
-When cron tick enqueue、worker claim 并执行 Agent
+When cron tick enqueue、worker claim 并`执行者`
 Then 返回唯一 Job/lease、明确 requested/effective Harness receipt，完成后 notification 经 Effect Ledger 发出。
 
 ### BEH-ITEM-25-002 — validation / deny
@@ -71,3 +71,11 @@ Given两个Runtime owner创建同名Workspace，When list/update/archive，Then�
 ### BEH-ITEM-25-014 — Nexus automation boundary
 
 Given Nexus `NX-AUT-*` local schedule/background/worker evidence，When映射Prologue，Then保留cron/tzdb/missed-run、job lease/fence、restart/reconcile与notification Effect；cloud reliability、remote destination、multi-device sync、Worker UI/Settings/产品DTO转ITEM-26 P2或排除。Nexus N/A/退役不能删除本地通用机制。
+
+### BEH-ITEM-25-015 — Runtime-attached Heartbeat happy/state gate
+
+Given active Runtime/Session/Run 且无 active Turn，When nominal tick 到达，Then 只经 ITEM-08 continuation boundary 提交一个 heartbeat trigger fact，同 ordinal replay 不新建 Turn。Given active Turn，Then 重复 tick coalesce 为最多一个 pending wake。Given Pending/paused/terminal/reconciliation-required，Then model/Tool/Host dispatch=0 并返回稳定 skipped reason，不替人回复或绕过对账。
+
+### BEH-ITEM-25-016 — Heartbeat shutdown/restart/parity
+
+Given Runtime shutdown/detach 与 tick 竞态，When lifecycle fence commit，Then 之后新 tick count=0，未消费 tick 不 catch up/不入 BackgroundQueue。Given process restart，Then App 未重新 attach 前 heartbeat unavailable，不伪造 Headless 存活。Runtime/Mock 对同 virtual-clock fixture 产生相同 coalescing/state receipts，Mock capability truth 明示仅证明进程内语义。

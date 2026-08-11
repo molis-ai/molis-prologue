@@ -79,8 +79,20 @@ interface AuthorizedExecution<TIntent> {
   policyReceiptRef: ExactRef<"policy-receipt">;
   sandboxLeaseRef: ExactRef<"sandbox-lease">;
   dispatchFenceRef: ExactRef<"dispatch-fence">;
+  secretInjectionPlan?: HostSecretInjectionPlan;
   canonicalInputHash: string;
   idempotencyKey: string;
+}
+interface HostSecretInjectionPlan {
+  consumerRef: ExactRef<"skill"> | ExactRef<"plugin">;
+  requirementsFingerprint: string;
+  bindings: readonly {
+    requirementId: string;
+    kind: "environment" | "credential-file";
+    injectionName: string;
+    bindingRef: ExactRef<"host-secret-binding">;
+    expectedBindingRevision: number;
+  }[];
 }
 interface CommandSpec {
   executable: { basename: string };
@@ -97,7 +109,11 @@ interface CommandPort {
 }
 ```
 
-`CommandIntent.kind` 必须精确为 `execute-program`；Nexus TaskCommand/CommandRegistry 的产品 DTO 必须先 reshape 为该 typed intent，Host 不接受透传 discriminant 或自由文本命令。`AuthorizedExecution<T>`必含Effect/grant/policy/lease/fence和canonical input hash。P0拒绝shell string、pipe/redirection/substitution、commandline parser与任意`eval/-e/-c`代码参数。env key必须Host allowlist，value过secret policy。Timeout/cancel终止完整descendant tree；结果known/unknown按ITEM-10。
+`CommandIntent.kind` 必须精确为 `execute-program`；Nexus TaskCommand/CommandRegistry 的产品 DTO 必须先 reshape 为该 typed intent，Host 不接受透传 discriminant 或自由文本命令。`AuthorizedExecution<T>`必含Effect/grant/policy/lease/fence和canonical input hash。P0拒绝shell string、pipe/redirection/substitution、commandline parser与任意`eval/-e/-c`代码参数。`CommandSpec.env` 只允许公开、非敏感的 allowlisted literal；secret 不得出现在该 map、argv、canonical input、Effect summary 或 JS heap。Timeout/cancel终止完整descendant tree；结果known/unknown按ITEM-10。
+
+`HostSecretInjectionPlan` 不是 public/App/Skill DTO，只能由 trusted Runtime composition 根据 ITEM-20/22 的 frozen requirement fingerprint 与 Host 配置生成。Host 在 dispatch 前复验 owner/session/consumer exact ref、requirement id/kind/injection name、binding revision、Effect/Policy/grant/lease/fence 与 executable/interpreter profile；随后把 environment value 直接加入 child environment，或把 credential material 写入 Host-private、per-attempt、read-only ephemeral file 并仅向 child 注入逻辑 env name。SDK/Skill/Plugin/Tool/model 不获得 secret value、binding material 或真实 file path。missing/stale/mismatch/revoked/unsupported 时 process count=0；optional missing 不继承 parent environment、不注入空串。cleanup best effort 不能被宣称为撤销已启动 process，dispatch 后无 receipt 仍按 ITEM-10 reconcile。
+
+Host manifest 还必须对每个 logical executable 注册项声明 immutable executable/launcher fingerprint、允许的 env names、argv validator 与有效上限；dispatch receipt 固定该 `registryFingerprint`。Canonical SDK 上限仍以 `CommandSpec` 为准，具体 Host 可以更窄但不能更宽且必须在 dispatch 前拒绝。Flyleaf/Adeptify migration profile 固定：logical program 名 ≤128 bytes、argv≤64、单 arg≤4,096 bytes、argv 总量≤32 KiB、env names≤16、timeout `1,000..240,000ms`；超出返回 `COMMAND_INTENT_INVALID`，不得截断输入或降级为 shell。
 
 ## CTR-ITEM-13-006 ScriptPort (T-16)
 
@@ -126,7 +142,9 @@ Default Effect class=`unknown`且ask；只有Host-approved immutable script prof
 
 ## CTR-ITEM-13-007 Execution receipts
 
-`HostExecutionReceipt`含execution/effect/policy/fence refs、root/path/executable/interpreter/source fingerprints、checkpoint associations、started/ended、`not-dispatched | succeeded | failed | unknown` classification、exitCode/signal安全分类、stdout/stderr ResultResourceRefs/truncation与declared output fingerprints。No raw path/env/OS stack。
+`HostExecutionReceipt`含execution/effect/policy/fence refs、canonical input fingerprint、Host command registry fingerprint、root/path/executable/interpreter/source fingerprints、checkpoint associations、secret requirement/binding fingerprints 与 injected/denied 状态、monotonic `startedAtMs/endedAtMs`、`not-dispatched | succeeded | failed | unknown` classification、exitCode/signal安全分类、stdout/stderr ResultResourceRefs、每条 stream 的 `observedBytes/retainedBytes/returnedBytes/truncated/lossyUtf8`、`outputAvailable/replayed` 与declared output fingerprints。No raw path/env/secret/binding material/credential-file path/OS stack。
+
+三层 byte truth 不得合并：`observed` 是 child pipe 实际读取总量，`retained` 是在 Host cap 内保留下来的 bytes，`returned` 是经过 redaction/encoding 后通过 ResultResource 暴露的 bytes，必须满足 `observed ≥ retained ≥ returned ≥ 0`；`truncated` 当且仅当 `observed > retained`。无效 UTF-8 不能静默冒充原文：text projection 使用 replacement 时 `lossyUtf8=true`，原始 bytes 只能留在受控 resource/evidence；`outputAvailable=false` 时 refs/returned bytes 必须为空/0，但 observed/retained truth 仍不可伪造。inspect/replay 只能返回同一 input/registry fingerprint 与 terminal receipt，不能重跑命令。
 
 ## CTR-ITEM-13-008 Mutation queue
 
@@ -152,9 +170,19 @@ Queue key=`owner + root id/revision + canonical opaque path identity`。同key F
 | `SECRET_SCAN_BLOCKED` | policy | false | none |
 | `SECRET_SCAN_STALE` | conflict | true | resume |
 | `COMMAND_INTENT_INVALID` | validation | false | none |
+| `COMMAND_SECRET_LITERAL_DENIED` | policy | false | none |
+| `SECRET_BINDING_UNAVAILABLE` | unavailable | false | setup |
+| `SECRET_BINDING_MISMATCH` | policy | false | setup |
+| `SECRET_INJECTION_UNSUPPORTED` | unavailable | false | setup |
 | `COMMAND_DENIED` | policy | false | none |
 | `COMMAND_NOT_FOUND` | unavailable | false | none |
+| `COMMAND_OPERATION_CONFLICT` | conflict | false | reconcile |
 | `COMMAND_TIMEOUT` | unavailable | true | retry |
+| `COMMAND_JOURNAL_LOCKED` | unavailable | true | retry |
+| `COMMAND_JOURNAL_CORRUPT` | reconciliation | false | reconcile |
+| `COMMAND_PLATFORM_UNSUPPORTED` | unavailable | false | none |
+| `COMMAND_PROTOCOL_INVALID` | validation | false | none |
+| `COMMAND_EXECUTION_UNAVAILABLE` | unavailable | true | retry |
 | `SCRIPT_SOURCE_INVALID` | validation | false | none |
 | `SCRIPT_INTERPRETER_UNAVAILABLE` | unavailable | false | none |
 | `SCRIPT_OUTPUT_UNDECLARED` | policy | false | none |
@@ -176,7 +204,7 @@ App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports
 
 ## CTR-ITEM-13-012 Versioning
 
-Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、queue、receipt、supported interpreter/file kinds均versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、改变 atomicity/cancel/root lifecycle 均属 breaking/security review；新增只读 metadata 可兼容。
+Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds均versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle 均属 breaking/security review；新增只读 metadata 可兼容。
 
 ## CTR-ITEM-13-013 Opaque native file source streaming（M-07 / P0）
 

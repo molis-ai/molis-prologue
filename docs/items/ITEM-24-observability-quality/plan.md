@@ -29,7 +29,7 @@ Observability 只记录有界安全事实，不是 transcript 备份。安全审
 - 默认事件不含 secret、raw prompt、reasoning、正文、本机路径；privacy 模式进一步隐藏调试细节。
 - audit 与 telemetry 的失败策略有测试，关键 effect 不会因审计缺失被误报 completed。
 - Eval replay 不调用真实 Provider/Tool；Card action 仍走普通 command/policy 合同。
-- M8 聚合证据覆盖 API report、typecheck、lint、unit、contract、mock parity、restart、idempotency、concurrency、tarball 与依赖扫描。
+- M8 direct checks 覆盖 API report、typecheck、lint、unit、contract、Mock parity、restart、idempotency、concurrency、tarball 与依赖扫描。
 
 ## 冻结执行规范
 
@@ -47,13 +47,13 @@ Observability 只记录有界安全事实，不是 transcript 备份。安全审
 
 ### write owner / allowlist / denylist
 
-ITEM-24 独占 `packages/sdk/src/observability/**`、`packages/sdk/src/public/diagnostics.ts`、`packages/sdk/src/composition/observability-module.ts`、`packages/sdk/src/testing/observability-test-kit.ts`、`packages/sdk/test/item-24/**`、`scripts/quality/**`，并生成 `docs/coverage/traceability-manifest.yaml` 与 `artifacts/evidence/**` 中其 schema允许的聚合产物。其他 Item evidence 文件只读，接受状态由主 Session/SSOT owner提交。
+ITEM-24 独占 `packages/sdk/src/observability/**`、`packages/sdk/src/public/diagnostics.ts`、`packages/sdk/src/composition/observability-module.ts`、`packages/sdk/src/testing/observability-test-kit.ts`、`packages/sdk/test/item-24/**`、`scripts/quality/**`。release checker 直接读取 current docs/code/tests/Git revision 并把结果写到 stdout/CI log；它不生成第二份完成状态或独立归档。
 
-禁止写 ITEM-04 journal/sequence/cursor、重定义 domain error code、存 transcript/raw prompt/reasoning/secret/path/URL token、unbounded sink queue、telemetry=durable audit、Mock=real Host、安全扫描旁路、Luna自批 evidence、product analytics/UI/Card renderer/Nexus Shell、未登记 vendor-in。
+禁止写 ITEM-04 journal/sequence/cursor、重定义 domain error code、存 transcript/raw prompt/reasoning/secret/path/URL token、unbounded sink queue、telemetry=durable audit、Mock=real Host、安全扫描旁路、product analytics/UI/Card renderer/Nexus Shell、未登记 vendor-in。
 
 ### 稳定 fixtures
 
-| ID | Path | 来源/敏感性/许可 | Oracle |
+| ID | Path | 来源/敏感性/许可 | 验收测试 |
 |---|---|---|---|
 | `FX-ITEM-24-001` | `packages/sdk/test/item-24/fixtures/canonical-events-v1.json` | ITEM-04 synthetic receipts | source ref/sequence/cursor preserved；no second identity |
 | `FX-ITEM-24-002` | `packages/sdk/test/item-24/fixtures/redaction-corpus-v1.json` | synthetic secret/path/prompt canaries | all deny classes absent；private strict subset |
@@ -63,8 +63,8 @@ ITEM-24 独占 `packages/sdk/src/observability/**`、`packages/sdk/src/public/di
 | `FX-ITEM-24-006` | `packages/sdk/test/item-24/fixtures/card-evidence-v1.json` | synthetic actions/claims | declarative card、exact action target、actual receipt or unresolved |
 | `FX-ITEM-24-007` | `packages/sdk/test/item-24/fixtures/secret-scan-v1.json` | synthetic credential/private-key canaries | allow/warn/block/unavailable、no match plaintext |
 | `FX-ITEM-24-008` | `packages/sdk/test/item-24/fixtures/secret-scan-drift-v1.json` | synthetic content/target/ruleset mutations | exact receipt/fingerprint/expiry/one-shot override gate |
-| `FX-ITEM-24-009` | `packages/sdk/test/item-24/fixtures/traceability-v1.json` | synthetic requirements/WO/evidence digests | P0 fail closed、P1/P2 disposition、canonical byte order |
-| `FX-ITEM-24-010` | `packages/sdk/test/item-24/fixtures/evidence-supersede-v1.json` | synthetic Sol/Luna review receipts | submitted≠accepted、digest drift→superseded |
+| `FX-ITEM-24-009` | `packages/sdk/test/item-24/fixtures/release-gate-v1.json` | synthetic requirements/WO/code/test/Git inputs | P0 fail closed、P1/P2 disposition、canonical byte order |
+| `FX-ITEM-24-010` | `packages/sdk/test/item-24/fixtures/validation-freshness-v1.json` | synthetic source/fixture/argv/revision mutations | failed/not_run 不通过；drift 必须重跑 |
 
 ### 原子 Actions
 
@@ -72,7 +72,7 @@ ITEM-24 独占 `packages/sdk/src/observability/**`、`packages/sdk/src/public/di
 
 | Action | 精确 prerequisites/input | 单一 output 与 write owner | 失败/崩溃/交接边界 |
 |---|---|---|---|
-| `ACT-ITEM-24-001` | 全部本 Item CTR/BEH、`FX-ITEM-24-001/002/004/007/009` | observability/redaction/error/scan/trace domain schemas；ITEM-24 | 无 I/O；canonical cursor/error owner/scan/evidence语义变化→review |
+| `ACT-ITEM-24-001` | 全部本 Item CTR/BEH、`FX-ITEM-24-001/002/004/007/009` | observability/redaction/error/scan/direct-check domain schemas；ITEM-24 | 无 I/O；canonical cursor/error owner/scan/check 语义变化→review |
 | `ACT-ITEM-24-002` | `ACT-ITEM-24-001`、Host/event CTR | Audit/Telemetry/Redactor/Eval/SecretScanner ports；ITEM-24 | ports不接受raw sink/event/path；scanner只pending resource |
 | `ACT-ITEM-24-003` | `ACT-ITEM-24-001/002`、`FX-ITEM-24-001/003` | canonical event→projection service；ITEM-24 | source identity不变；queue有界；telemetry gap不改canonical cursor |
 | `ACT-ITEM-24-004` | `ACT-ITEM-24-001/002`、`FX-ITEM-24-002` | redaction/privacy service；ITEM-24 | redact before sink/export/error；unknown payload default deny |
@@ -82,9 +82,9 @@ ITEM-24 独占 `packages/sdk/src/observability/**`、`packages/sdk/src/public/di
 | `ACT-ITEM-24-008` | `ACT-ITEM-24-002/003`、`FX-ITEM-24-003` | append-only audit + best-effort telemetry adapters；ITEM-24 | before-commit audit down→zero业务commit；after-commit按source ref补投影 |
 | `ACT-ITEM-24-009` | `ACT-ITEM-24-001/002/004`、`FX-ITEM-24-007/008` | SecretScanner service/ruleset/decision receipts；ITEM-24 | missing/stale/block/unavailable/drift→ITEM-13 zero write；无secret原文 |
 | `ACT-ITEM-24-010` | `ACT-ITEM-24-003`～`009` | diagnostics public facade/composition；ITEM-24 | public无sink/scanner bypass/raw payload；root export交ITEM-01 |
-| `ACT-ITEM-24-011` | `ACT-ITEM-24-001/007`、`FX-ITEM-24-009/010` | traceability generator/validator；ITEM-24 | source digest固定；Luna submitted不pass；accepted drift superseded |
-| `ACT-ITEM-24-012` | `ACT-ITEM-24-011`、真实 Item/WO/evidence inputs | generated TraceabilityManifest/release verdict；ITEM-24 | P0任何链路缺口fail；不能改SSOT状态或生成/修补Work Order |
-| `ACT-ITEM-24-013` | `ACT-ITEM-24-010/011`、全部 fixtures | TestKit、parity/adversarial/recovery evidence；ITEM-24 | Mock不伪造durable sink/Host/accepted review；handoff Sol |
+| `ACT-ITEM-24-011` | `ACT-ITEM-24-001/007`、`FX-ITEM-24-009/010` | direct requirement checker/validator；ITEM-24 | source/argv/Git revision 固定；failed/not_run 不 pass；drift 必须重跑 |
+| `ACT-ITEM-24-012` | `ACT-ITEM-24-011`、真实 Item/WO/code/test/consumer/Host inputs | current direct release verdict；ITEM-24 | P0 任何链路缺口 fail；不能改 Item/roadmap 或生成/修补 Work Order |
+| `ACT-ITEM-24-013` | `ACT-ITEM-24-010/011`、全部 fixtures | TestKit、parity/adversarial/recovery tests；ITEM-24 | Mock 不伪造 durable sink/Host；handoff 普通代码审查 |
 
 ### Action 的 exact Contract / Behavior / Validation 绑定
 
@@ -104,24 +104,38 @@ ITEM-24 独占 `packages/sdk/src/observability/**`、`packages/sdk/src/public/di
 | `ACT-ITEM-24-012` | `011/015` | `010/013` | `VAL-ITEM-24-004` |
 | `ACT-ITEM-24-013` | `001～015` | `001～014` | `VAL-ITEM-24-001～006` |
 
+### 分里程碑 direct checks（横切、不制造 hard dependency）
+
+ITEM-24 不等到自身整体关闭才运行检查。每个 milestone gate 直接读取该里程碑 current Work Order、代码、同一 Git revision 的必跑命令结果与真实 consumer/Host gate；结果写入当前 CI run，不成为新的 truth source。任一 source、fixture、argv 或 revision 漂移都必须重跑。它是只读聚合，不把 ITEM-24 变成被检查 Item 的 hard prerequisite，也不能改 Item/roadmap 状态。
+
+| Check | 可在何时运行 | 必须消费的 ITEM-24 Actions / Validation | 关闭该 milestone 时的最小 oracle |
+|---|---|---|---|
+| `OBS-M2` | foundation + model/run/effect/policy/Host 纵切的 WOs 与必跑命令 current | ACT-001～005、008、009、011、012；VAL-001～004 | canonical event/Operation refs 不变；error catalog owner 唯一；Host/Effect/Policy audit 可追；secret/path/prompt canary=0；Core requirements/WO 无缺口 |
+| `OBS-M3` | Agent loop + Tool broker + 本地能力 + `invoke-skill` broker subset 已形成 | ACT-003～005、007～012；VAL-001～005 | broker catalog 与 prompt exposure 同源；Tool/Skill/Effect/Checkpoint receipt 链 exact；deny/crash/reconcile/ResultResource 安全投影通过；M3 不声称全系统 Tool 集闭合 |
+| `OBS-M4` | Context/Instruction/TaskBoard/Memory/Character/HITL 纵切的 WOs 与必跑命令 current | ACT-003～007、010～012；VAL-001/002/004/005 | compaction 前后 attribution、privacy、Pending/decision、TaskBoard/Context safe summary 可重放；ITEM-15 Hook 仅在调用链需要时作为 staged consumer，不是 OBS-M4 硬门 |
+| `OBS-M5` | Subagent/Skill/MCP/Plugin/delivery/background/data/source 等扩展纵切按 release profile 到位 | ACT-003～008、010～012；VAL-001/002/004/005 | parent/child、delivery、heartbeat、attachment/refinement checks 有界且 exact；P1/P2 unavailable/opt-in 不伪装 P0；每个纳入 capability 有 consumer receipt |
+| `OBS-M8` | 全部目标 milestone checks 与 package/consumer/security gates 完成 | ACT-001～013；VAL-001～006 | API report、typecheck/lint/test、Mock parity、restart/idempotency/concurrency、tarball/dependency、migration source lock 全部 current；无未处置 P0 gap |
+
+`OBS-M2～M5` 可先于 ITEM-24 总 completion 运行；后续新增领域只新增对应 check input，不改写旧结果。若某 milestone 不含 P1/P2 capability，row 必须显式 `not_required` 或 `not_in_release_profile`，不得用缺检查冒充通过。
+
 ### 精确验证命令
 
 下表 `same` 的字面值固定为 `/Users/yijunwang/code/prologue`，不得继承调用者 cwd；expected exit `0` 等价 Work Order 的 `[0]`。
 
-| ID | program + argv | cwd | timeout | expected exit | Evidence |
+| ID | program + argv | cwd | timeout | expected exit | Coverage |
 |---|---|---|---:|---|---|
-| `VAL-ITEM-24-001` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-24/projection.test.ts","packages/sdk/test/item-24/audit-durability.test.ts","packages/sdk/test/item-24/sink-recovery.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-24/VAL-ITEM-24-001.json"]` | `/Users/yijunwang/code/prologue` | 360s | `0` | CTR 001～004/012/014；BEH 001/003～006/008/012 |
-| `VAL-ITEM-24-002` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-24/redaction.test.ts","packages/sdk/test/item-24/error-catalog.test.ts","packages/sdk/test/item-24/eval-card-evidence.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-24/VAL-ITEM-24-002.json"]` | same | 360s | `0` | CTR 003/005～009/012/014；BEH 002/007/008/014 |
-| `VAL-ITEM-24-003` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-24/secret-scan.test.ts","packages/sdk/test/item-24/item-13-prewrite-gate.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-24/VAL-ITEM-24-003.json"]` | same | 300s | `0` | CTR 010/013；BEH 009/011；receipt kind/fingerprint/zero-write |
-| `VAL-ITEM-24-004` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-24/traceability.test.ts","packages/sdk/test/item-24/evidence-supersede.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-24/VAL-ITEM-24-004.json"]` | same | 300s | `0` | CTR 011/015；BEH 010/013；deterministic manifest/P0 fail closed |
+| `VAL-ITEM-24-001` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-24/projection.test.ts","packages/sdk/test/item-24/audit-durability.test.ts","packages/sdk/test/item-24/sink-recovery.test.ts"]` | `/Users/yijunwang/code/prologue` | 360s | `0` | CTR 001～004/012/014；BEH 001/003～006/008/012 |
+| `VAL-ITEM-24-002` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-24/redaction.test.ts","packages/sdk/test/item-24/error-catalog.test.ts","packages/sdk/test/item-24/eval-card-evidence.test.ts"]` | same | 360s | `0` | CTR 003/005～009/012/014；BEH 002/007/008/014 |
+| `VAL-ITEM-24-003` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-24/secret-scan.test.ts","packages/sdk/test/item-24/item-13-prewrite-gate.test.ts"]` | same | 300s | `0` | CTR 010/013；BEH 009/011；receipt kind/fingerprint/zero-write |
+| `VAL-ITEM-24-004` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-24/release-gate.test.ts","packages/sdk/test/item-24/validation-freshness.test.ts"]` | same | 300s | `0` | CTR 011/015；BEH 010/013；direct-check determinism/freshness/P0 fail closed |
 | `VAL-ITEM-24-005` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-24/parity.test.ts","packages/sdk/test/architecture/observability-owner.test.ts","packages/sdk/test/public/diagnostics-package.test.ts"]` | same | 240s | `0` | no second journal/error owner/raw payload/deep import/Nexus UI |
-| `VAL-ITEM-24-006` | `corepack` + `["pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | same | 120s | `0` | public/port/API typecheck receipt under `artifacts/evidence/item-24/` |
+| `VAL-ITEM-24-006` | `corepack` + `["pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | same | 120s | `0` | public/port/API typecheck receipt under Git/CI test result |
 
-### rollback、部分提交与 Luna→Sol handoff
+### rollback、部分提交与 handoff
 
-Projection 可按 sourceEventRef 幂等补发；不能回滚/删除 canonical event。telemetry失败只产生 health/gap，auditBeforeCommit失败阻止业务动作；auditAfterCommitRecoverable从source truth补投影。scan decision immutable/短期有效，规则或内容变化只能重扫；不能修改旧 receipt。TraceabilityManifest 是生成物，输入 digest变化生成新 revision并supersede旧 review，不人工改绿色行。
+Projection 可按 sourceEventRef 幂等补发；不能回滚/删除 canonical event。telemetry 失败只产生 health/gap，auditBeforeCommit 失败阻止业务动作；auditAfterCommitRecoverable 从 source truth 补投影。scan decision immutable/短期有效，规则或内容变化只能重扫；不能修改旧 receipt。release check 不持久化绿色状态；输入 bytes、argv 或 Git revision 变化必须重跑。
 
-Luna handoff 必含 scoped diff、fixture digests、全部 VAL receipts、projection owner proof、redaction corpus zero-leak、audit crash matrix、exact `secret-scan-decision` + ITEM-13 zero-write conformance、trace determinism/evidence supersession、Runtime/Mock/API/package/vendor scan与 `unresolved=[]`。Luna只提交 evidence，Sol接受 review；public/scan/audit/privacy/release语义变化进入contract review。Luna不可用不得派发。
+执行者 handoff 必含 scoped diff、fixture digests、全部 VAL 命令结果、对应 `OBS-M*` direct checks、projection owner proof、redaction corpus zero-leak、audit crash matrix、exact `secret-scan-decision` + ITEM-13 zero-write conformance、validation freshness、Runtime/Mock/API/package/vendor scan 与未决问题。public/scan/audit/privacy/release 语义变化进入普通 contract review；WO 设计未完成时不得开始实现。
 
 ### Nexus capability mine
 

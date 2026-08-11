@@ -59,3 +59,15 @@ Given 同一 Character draft、binding availability、catalog entry 与 resoluti
 ## BEH-ITEM-18-015 Replacement、协作分配与 Synthesis
 
 Given Character revision/binding replacement 在 Run/child 已冻结后提交，When TaskBoard 后续 assignment 或 Synthesis 执行，Then既有 Run/child/result envelope 继续引用原 Character/executor fingerprint；replacement 只影响明确请求新 exact revision 的新 resolution。Character 仅向 ITEM-09/17 提供 frozen executor ref，不写 Board/child/Synthesis state；缺失/partial child 由冻结 Synthesis policy处理，不能用新 Character revision 重算旧结果。
+
+## BEH-ITEM-18-016 Execution profile resolution
+
+Given Character execution defaults、explicit Start/spawn selection、Runtime defaults 与 parent/Host/Policy ceilings，When ITEM-07 冻结，Then 按合同优先级产生唯一 effort/sandbox/permission/developer-instruction profile fingerprint，后三层只收紧。Given unsupported effort/sandbox/profile 或越权，Then Run/model/Tool dispatch=0 且说明拒绝层。
+
+## BEH-ITEM-18-017 Built-in profiles
+
+Given `default | worker | explorer` preset，When resolve，Then descriptor/fingerprint 稳定且 Character registry create/list count=0；worker 预算/权限不宽于 default，explorer 只改变上下文/读搜策略，不新增 root/network/write 或覆盖 hard deny。
+
+## BEH-ITEM-18-018 Profile update and Run freeze
+
+Given Character/profile preset 在 Run 已冻结后更新/删除，When current Run 继续，Then 使用原 execution profile receipt 或明确 unavailable，不追 latest；只有新 Run 可解析新 revision。

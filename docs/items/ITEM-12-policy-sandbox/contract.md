@@ -81,6 +81,8 @@ interface HostSandboxPort {
 
 Lease绑定Runtime-derived owner、runtime instance、mode、capability digest、expiry和revocation epoch；不跨process restart恢复。Host每次真实path/process/network触达前assert current physical fact、lease、Policy/Effect/fence/target绑定。缺失/过期/revoked/mismatch全部在executor前拒绝。Apply partial失败必须清理并不返回lease。
 
+P0 `HostSandboxCapabilities` 必须逐项声明并证明 root confinement、network default/egress、process executable+argv/workspace boundary 与当前不可证明项；receipt 只能声称实际验证过的物理边界。完整 namespace/container/VM/OS profile 隔离属于 P1，P0 adapter 不得用 JS rules、工作目录或 Mock capability 冒充。无论 local/container/remote，Policy/Approval/Effect/Host assert 单链始终执行，`isolation=container` 也不能跳过 hard deny。
+
 ## CTR-ITEM-12-006 Public Admin/evaluate/explain
 
 ```ts

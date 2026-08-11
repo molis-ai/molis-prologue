@@ -58,7 +58,7 @@ Given patch 含 synthetic API key/private key、scanner unavailable、规则漂�
 
 ### BEH-ITEM-24-010 — requirement-aware release gate
 
-Given任一 P0 只有 plan 范围、缺 CTR/BEH/accepted evidence，或 Mock 被用来替代真实 Host，When生成 TraceabilityManifest/M8 verdict，Then稳定 fail 并列出 exact gap。Given P1/P2 明确 gated/deferred，Then保留 disposition而不误报 implemented；重复生成在相同 source/evidence digests 下 byte-stable。
+Given 任一 P0 只有 plan 范围、缺 owner/CTR/BEH/非 `incomplete` WO/implementation/passed 必跑命令，或 Mock 被用来替代真实 Host，When 运行 M8 direct release check，Then 稳定 fail 并列出 exact gap。Given P1/P2 明确 gated/deferred/not_required，Then 保留 disposition 而不误报 implemented；相同 current docs/code/test/Git inputs 重复运行产生 byte-stable rows/digest。
 
 ### BEH-ITEM-24-011 — scanner receipt/ITEM-13 pre-write gate
 
@@ -68,9 +68,9 @@ Given `secret-scan-decision` missing/expired/block/unavailable、warn无same-has
 
 Given auditBeforeCommit 事实的 sink append失败，When业务准备 commit，Then业务写/dispatch=0。Given auditAfterCommitRecoverable 业务commit后、audit receipt前崩溃，When重启，Then从ITEM-04 sourceEventRef幂等补投影；重复append返回同receipt，不能生成第二canonical event或从telemetry推断业务结果。
 
-### BEH-ITEM-24-013 — evidence acceptance/supersession
+### BEH-ITEM-24-013 — validation freshness
 
-Given Luna提交 Evidence Manifest 但未获 Sol review，When生成release verdict，Then state=submitted且P0不pass。Given accepted evidence的source/fixture/command digest变化，Then acceptance自动superseded并列 exact gap；不能沿用旧绿色状态。相同全部digest重复生成byte-stable。
+Given required command 未运行、失败或结果来自另一 Git revision，When 生成 release verdict，Then 对应 row=`not_run|failed` 且 P0 不 pass。Given source、fixture、command argv 或 revision 变化，Then 必须重跑并列 exact gap，不能沿用旧绿色结果；相同 current inputs 重复运行 byte-stable。
 
 ### BEH-ITEM-24-014 — Nexus privacy/usage and UI exclusion
 

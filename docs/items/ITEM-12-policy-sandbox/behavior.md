@@ -1,6 +1,6 @@
 # ITEM-12 Policy 与 Sandbox Behavior
 
-| Behavior ID | 场景 | Oracle |
+| Behavior ID | 场景 | 验收测试 |
 |---|---|---|
 | BEH-ITEM-12-001 | Host支持workspace_write、root grant、matching allow、on_request | evaluator allow receipt；Host matching lease/fence assert后才执行；assert count=1+ per touch |
 | BEH-ITEM-12-002 | noncanonical target、unknown capability、stale rule、outside-root或hard deny | fail closed；hard deny在all posture/approval/allow下不变；executor=0 |
@@ -12,6 +12,7 @@
 | BEH-ITEM-12-008 | final ask + never，或untrusted safe/unsafe Effect | never→deny非allow；untrusted safe_read可按显式rule allow，其余ask/deny按matrix |
 | BEH-ITEM-12-009 | handshake后process/network/sandbox capability loss或target change | execution-time assert拒绝、lease失效；SDK不软fallback；executor=0 |
 | BEH-ITEM-12-010 | parent read/write、child/Skill/Start only read | write deny；allowlist不恢复排除；receipt解释最窄ceiling |
+| BEH-ITEM-12-011 | P0 Host 只证明 root/network/process/workspace 子集，或 P1 container/OS adapter 已装配 | capability truth 只列已证明边界；缺项使相应 operation unavailable/deny，不能升级为 full isolation；local/container/remote 每次副作用仍经过同一 Policy/Approval/Effect/Host assert，绕过计数为 0 |
 
 ## Determinism and tie behavior
 

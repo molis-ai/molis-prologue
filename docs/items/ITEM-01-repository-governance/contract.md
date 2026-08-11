@@ -1,6 +1,6 @@
 # ITEM-01 Repository Governance Contracts
 
-Contract version：`1.0.0-rc.1`。
+Contract version：`1.0.0-rc.25`。
 
 ## 公共类型与方法
 
@@ -12,9 +12,14 @@ export type PublicSpecifier =
   | "@prologue/sdk/memory" | "@prologue/sdk/skill" | "@prologue/sdk/tool"
   | "@prologue/sdk/artifact" | "@prologue/sdk/mcp"
   | "@prologue/sdk/source" | "@prologue/sdk/delivery" | "@prologue/sdk/data-source"
+  | "@prologue/sdk/plugin" | "@prologue/sdk/hooks" | "@prologue/sdk/permissions"
+  | "@prologue/sdk/ui-control"
   | "@prologue/sdk/host/tauri" | "@prologue/sdk/testing";
 
 export type ApiCompatibilityVerdict = "compatible" | "review_required" | "breaking";
+export type ApiReleaseType = "patch" | "minor" | "major";
+export type ApiMemberKind = "namespace" | "type" | "value" | "value_type";
+export type ApiChangeCompatibility = "additive" | "breaking";
 
 export interface PackageExportResolution {
   readonly specifier: PublicSpecifier;
@@ -23,13 +28,333 @@ export interface PackageExportResolution {
   readonly environments: readonly ("node" | "browser" | "tauri")[];
 }
 
-export interface ApiCompatibilityReport {
+export type ArchitectureRuleId =
+  | "DOMAIN_DEPENDENCY_DIRECTION"
+  | "APPLICATION_DEPENDENCY_DIRECTION"
+  | "PUBLIC_FACADE_DEPENDENCY_DIRECTION"
+  | "CONSUMER_PUBLIC_IMPORT_BOUNDARY"
+  | "ADEPTIFY_RUNTIME_DEPENDENCY";
+
+export interface ArchitectureFinding {
+  readonly ruleId: ArchitectureRuleId;
+  readonly relativeRef: string;
+  readonly contentDigest: `sha256:${string}`;
+  readonly code:
+    | "ARCHITECTURE_LAYER_VIOLATION"
+    | "DEEP_IMPORT_FORBIDDEN"
+    | "FORBIDDEN_DEPENDENCY";
+}
+
+export interface ArchitectureReport {
   readonly schemaVersion: 1;
+  readonly verdict: "passed" | "failed";
+  readonly fixtureDigest: `sha256:${string}`;
+  readonly ruleSetDigest: `sha256:${string}`;
+  readonly exportManifestDigest: `sha256:${string}`;
+  readonly generationIdentityDigest: `sha256:${string}`;
+  readonly entrypointPlanDigest: `sha256:${string}`;
+  readonly packageManifestSetDigest: `sha256:${string}`;
+  readonly sourceSetDigest: `sha256:${string}`;
+  readonly scannedSourceFileCount: number;
+  readonly scannedPackageManifestCount: number;
+  readonly totalFindingCount: number;
+  readonly truncated: boolean;
+  readonly findings: readonly ArchitectureFinding[];
+  readonly reportDigest: `sha256:${string}`;
+}
+
+export type ArchitectureScanInput =
+  | Readonly<{
+      mode: "production";
+      abort?: Readonly<{
+        signal: AbortSignal;
+        code: "ARCHITECTURE_SCAN_CANCELLED" | "ARCHITECTURE_SCAN_TIMEOUT";
+      }>;
+    }>
+  | Readonly<{
+      mode: "fixture";
+      root: string;
+      abort?: Readonly<{
+        signal: AbortSignal;
+        code: "ARCHITECTURE_SCAN_CANCELLED" | "ARCHITECTURE_SCAN_TIMEOUT";
+      }>;
+    }>;
+
+/**
+ * Hand-authored, build-time public export metadata. It is not a runtime
+ * export and its closed `exports` list is the sole input to the later
+ * entrypoint generator.
+ */
+export interface ExportManifest {
+  readonly schemaVersion: 2;
+  readonly packageName: "@prologue/sdk";
+  readonly exports: readonly PackageExportResolution[];
+}
+
+/** Raw source binding input to the synchronous, I/O-free planner. */
+export interface EntrypointSourceBindingInput {
+  readonly specifier: PublicSpecifier;
+  readonly ownerItem: string;
+  readonly path: string;
+  readonly sourceBytes: Uint8Array;
+}
+
+/** Canonical preimage only; not a runtime named export. */
+export interface GenerationIdentityV1 {
+  readonly schemaVersion: 1;
+  readonly generatorContract: "entrypoint-generation-v3";
+  readonly planSchemaVersion: 1;
+  readonly generatedSourceSchemaVersion: 1;
+  readonly packageName: "@prologue/sdk";
+  readonly packageVersion: "1.0.0-rc.3";
+  readonly exportManifestDigest: `sha256:${string}`;
+  readonly packageManifestDigest: `sha256:${string}`;
+  readonly sourceBindingSetDigest: `sha256:${string}`;
+  readonly entries: readonly {
+    readonly specifier: PublicSpecifier;
+    readonly exportKey: string;
+    readonly importPath: string;
+    readonly typesPath: string;
+    readonly environments: readonly ("node" | "browser" | "tauri")[];
+    readonly state: "implemented" | "unavailable";
+    readonly reasonCode: "ENTRYPOINT_SOURCE_UNAVAILABLE" | null;
+    readonly sourceRefs: readonly {
+      readonly ownerItem: string;
+      readonly path: string;
+      readonly digest: `sha256:${string}`;
+    }[];
+    readonly generatedSourcePath: string;
+    readonly generatedBodyKind:
+      | "root-package-info-reexport-v1"
+      | "unavailable-empty-module-v1";
+  }[];
+}
+
+/** Canonical source-binding and generation plan emitted by ACT-ITEM-01-002. */
+export interface EntrypointPlan {
+  readonly schemaVersion: 1;
+  readonly packageName: "@prologue/sdk";
+  readonly packageVersion: "1.0.0-rc.3";
+  readonly exportManifestDigest: `sha256:${string}`;
+  readonly packageManifestDigest: `sha256:${string}`;
+  readonly sourceBindingSetDigest: `sha256:${string}`;
+  readonly generationIdentityDigest: `sha256:${string}`;
+  readonly entries: readonly {
+    readonly specifier: PublicSpecifier;
+    readonly exportKey: string;
+    readonly importPath: string;
+    readonly typesPath: string;
+    readonly environments: readonly ("node" | "browser" | "tauri")[];
+    readonly state: "implemented" | "unavailable";
+    readonly reasonCode: "ENTRYPOINT_SOURCE_UNAVAILABLE" | null;
+    readonly sourceRefs: readonly {
+      readonly ownerItem: string;
+      readonly path: string;
+      readonly digest: `sha256:${string}`;
+    }[];
+    readonly generatedSourcePath: string;
+    readonly generatedSourceDigest: `sha256:${string}`;
+  }[];
+  readonly planDigest: `sha256:${string}`;
+}
+
+/** Bounded result of one explicit external-scratch emission attempt. */
+export interface EntrypointEmissionReceipt {
+  readonly schemaVersion: 1;
+  readonly status: "passed";
+  readonly outcome: "emitted" | "no_op";
+  readonly generationIdentityDigest: `sha256:${string}`;
+  readonly planDigest: `sha256:${string}`;
+  readonly entrypointRoot: "entrypoints";
+  readonly files: readonly {
+    readonly path: string;
+    readonly digest: `sha256:${string}`;
+  }[];
+  readonly fileSetDigest: `sha256:${string}`;
+  readonly receiptDigest: `sha256:${string}`;
+}
+
+export type EntrypointGenerationErrorCode =
+  | "ENTRYPOINT_INPUT_INVALID"
+  | "ENTRYPOINT_MANIFEST_INVALID"
+  | "ENTRYPOINT_PACKAGE_METADATA_INVALID"
+  | "ENTRYPOINT_SOURCE_BINDING_INVALID"
+  | "ENTRYPOINT_EMPTY_IMPLEMENTATION"
+  | "ENTRYPOINT_PLAN_INVALID"
+  | "ENTRYPOINT_SCRATCH_INVALID"
+  | "ENTRYPOINT_EMIT_CONFLICT"
+  | "ENTRYPOINT_EMIT_CANCELLED"
+  | "ENTRYPOINT_EMIT_TIMEOUT"
+  | "ENTRYPOINT_EMIT_FAILED"
+  | "ENTRYPOINT_CLEANUP_FAILED";
+
+export type EntrypointCauseRef =
+  | "argv" | "cwd" | "export-manifest" | "package-manifest"
+  | "package-info" | "source-binding" | "plan" | "scratch"
+  | "entrypoint-stage" | "entrypoint-target" | "cleanup";
+
+export declare class EntrypointGenerationError extends Error {
+  readonly code: EntrypointGenerationErrorCode;
+  readonly retryable: false;
+  readonly causeRef?: EntrypointCauseRef;
+}
+
+export function createEntrypointPlan(input: Readonly<{
+  readonly exportManifestBytes: Uint8Array;
+  readonly packageManifestBytes: Uint8Array;
+  readonly sourceBindings: readonly EntrypointSourceBindingInput[];
+}>): Readonly<EntrypointPlan>;
+
+export function emitEntrypoints(input: Readonly<{
+  readonly plan: EntrypointPlan;
+  readonly repositoryRoot: string;
+  readonly scratchRoot: string;
+  readonly abort?: Readonly<{
+    readonly signal: AbortSignal;
+    readonly code: "ENTRYPOINT_EMIT_CANCELLED" | "ENTRYPOINT_EMIT_TIMEOUT";
+  }>;
+}>): Promise<Readonly<EntrypointEmissionReceipt>>;
+
+export interface ApiCompatibilityReport {
+  readonly schemaVersion: 2;
+  readonly releaseType: ApiReleaseType;
   readonly verdict: ApiCompatibilityVerdict;
   readonly baselineDigest: string;
   readonly candidateDigest: string;
-  readonly changes: readonly { readonly code: string; readonly symbol: string }[];
+  readonly changes: readonly {
+    readonly code: "added" | "removed" | "changed" | "entrypoint_changed";
+    readonly compatibility: ApiChangeCompatibility;
+    readonly specifier: PublicSpecifier;
+    readonly declarationPath: string;
+    readonly symbol?: string;
+  }[];
+  readonly digest: string;
 }
+
+/**
+ * Canonical build-time description of the exact declaration graph consumed by
+ * the API compatibility gate. This report is not a runtime export. It binds
+ * every frozen package entrypoint, including intentionally unavailable ones,
+ * so an empty module can never be mistaken for implemented capability.
+ */
+export interface ApiSurfaceReport {
+  readonly schemaVersion: 2;
+  readonly packageName: "@prologue/sdk";
+  readonly packageVersion: string;
+  readonly typescriptVersion: "5.9.3";
+  readonly entrypointPlanDigest: string;
+  readonly declarationGraphDigest: string;
+  readonly declarations: readonly {
+    readonly path: string;
+    readonly byteLength: number;
+    readonly digest: string;
+  }[];
+  readonly entrypoints: readonly {
+    readonly specifier: PublicSpecifier;
+    readonly state: "implemented" | "unavailable";
+    readonly importPath: string;
+    readonly typesPath: string;
+    readonly declarationDigest: string;
+    readonly memberCount: number;
+  }[];
+  readonly members: readonly {
+    readonly specifier: PublicSpecifier;
+    readonly declarationPath: string;
+    readonly symbol: string;
+    readonly kind: ApiMemberKind;
+    readonly signature: string;
+  }[];
+  readonly digest: string;
+}
+
+export type ApiReportErrorCode =
+  | "API_INPUT_INVALID" | "API_PLAN_INVALID"
+  | "API_DECLARATION_EMIT_FAILED" | "API_DECLARATION_GRAPH_INVALID"
+  | "API_REPORT_BOUNDS_EXCEEDED" | "API_REPORT_INVALID"
+  | "API_BASELINE_MISSING" | "API_BASELINE_INVALID" | "API_BASELINE_MISMATCH"
+  | "API_COMPAT_INPUT_INVALID" | "BREAKING_CHANGE_UNDECLARED"
+  | "API_REPORT_CANCELLED" | "API_REPORT_TIMEOUT" | "API_REPORT_CLEANUP_FAILED";
+
+export type ApiReportCauseRef =
+  | "argv" | "cwd" | "export-manifest" | "package-manifest" | "source-binding"
+  | "api-scratch" | "entrypoint-scratch"
+  | "entrypoint-plan" | "entrypoint-emission" | "generated-source"
+  | "typescript-compiler" | "declaration-graph" | "api-report"
+  | "baseline" | "candidate" | "compatibility" | "cleanup";
+
+export declare class ApiReportError extends Error {
+  readonly code: ApiReportErrorCode;
+  readonly retryable: false;
+  readonly causeRef?: ApiReportCauseRef;
+}
+
+export interface ApiSurfaceGenerationInput {
+  readonly exportManifestBytes: Uint8Array;
+  readonly packageManifestBytes: Uint8Array;
+  readonly sourceBindings: readonly EntrypointSourceBindingInput[];
+  readonly emissionReceipt: EntrypointEmissionReceipt;
+  readonly generatedSources: readonly Readonly<{
+    readonly path: string;
+    readonly bytes: Uint8Array;
+  }>[];
+}
+
+export function generateApiSurface(
+  input: ApiSurfaceGenerationInput,
+): Readonly<ApiSurfaceReport>;
+
+export function parseApiSurfaceReport(bytes: Uint8Array): Readonly<ApiSurfaceReport>;
+export function parseApiBaselineMarkdown(bytes: Uint8Array): Readonly<ApiSurfaceReport>;
+export function renderApiSurfaceMarkdown(report: ApiSurfaceReport): Uint8Array;
+
+export function buildCurrentApiSurface(input: Readonly<{
+  readonly repositoryRoot: string;
+  readonly abort?: Readonly<{
+    readonly signal: AbortSignal;
+    readonly code: "API_REPORT_CANCELLED" | "API_REPORT_TIMEOUT";
+  }>;
+}>): Promise<Readonly<ApiSurfaceReport>>;
+
+export function compareApi(input: Readonly<{
+  readonly baseline: ApiSurfaceReport;
+  readonly candidate: ApiSurfaceReport;
+  readonly releaseType: ApiReleaseType;
+}>): Readonly<ApiCompatibilityReport>;
+
+/**
+ * `buildCurrentApiSurface` is the only scratch coordinator for the current API
+ * candidate. Its outer input has exactly `repositoryRoot` and optional
+ * `abort`; callers and CLIs cannot provide either scratch path.
+ *
+ * After the outer descriptor and repository root are valid, each invocation
+ * creates two independent direct children of the canonical OS temporary
+ * directory with `mkdtemp`: one `prologue-api-*` orchestration root and one
+ * `prologue-entrypoints-*` emitter root. Both are exact real directories with
+ * non-empty suffixes, distinct path and device/inode identity, mutually
+ * non-containing, outside the repository, empty at issue time and never
+ * reused. The API root remains empty as the outer lifecycle/identity fence;
+ * only the entrypoint root is passed unchanged as `scratchRoot` to the
+ * current validated `emitEntrypoints` API. Nested roots, caller paths and validation
+ * bypasses are not compatible inputs.
+ *
+ * The producer owns both roots from creation through settlement. On every
+ * ordinary success or caught failure it verifies their observable component
+ * identity, removes the entrypoint root before the API root, independently
+ * proves both absent, and emits no success/error bytes before cleanup. Any
+ * unproved cleanup overrides the prior result as
+ * `API_REPORT_CLEANUP_FAILED/cleanup`. A direct process crash may leave one or
+ * both roots, but restart always creates a new pair and never scans, resumes,
+ * classifies or reuses an old prefix. These observable checks do not claim
+ * dirfd/openat protection against a non-cooperating instantaneous path swap.
+ *
+ * API cancel/timeout maps to the current emitter's corresponding abort code
+ * while preserving the same `AbortSignal`; emitter cancel/timeout maps back to
+ * `API_REPORT_CANCELLED`/`API_REPORT_TIMEOUT`. Other validated planner errors
+ * map to `API_PLAN_INVALID/entrypoint-plan`, other emitter errors map to
+ * `API_PLAN_INVALID/entrypoint-emission`, and scratch creation/identity
+ * failures use `API_INPUT_INVALID` with `api-scratch` or
+ * `entrypoint-scratch`. Raw predecessor codes, paths and causes never escape.
+ */
 
 export interface PackageIntegrityReport {
   readonly schemaVersion: 1;
@@ -44,34 +369,335 @@ export interface PackageIntegrityReport {
 }
 
 export interface BuildManifest {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly packageName: "@prologue/sdk";
   readonly packageVersion: string;
   readonly sourceRevision: string;
   readonly toolchainDigest: string;
+  readonly entrypointPlanDigest: string;
+  readonly declarationGraphDigest: string;
   readonly apiReportDigest: string;
+  readonly integrityReportDigest: string;
   readonly tarballDigest: string;
   readonly sbomRef: string;
 }
 
-export type CapabilityCoverageSourceRef =
-  | "docs/requirements.md#6.3"
-  | "docs/requirements.md#6.5"
-  | "docs/requirements.md#6.10";
+/**
+ * Immutable, canonical input to an RC build. It is a build-time contract, not
+ * a runtime export. `sourceInputDigests` is UTF-8/LF SHA-256 and must be
+ * lexicographically sorted by repository-relative path.
+ */
+export interface BuildInput {
+  readonly schemaVersion: 1;
+  readonly packageName: "@prologue/sdk";
+  readonly packageVersion: string;
+  readonly sourceRevision: string;
+  readonly sourceInputDigests: readonly {
+    readonly path: string;
+    readonly digest: string;
+  }[];
+  readonly toolchain: {
+    readonly node: "24.14.0";
+    readonly pnpm: "11.9.0";
+    readonly typescript: "5.9.3";
+    readonly rust: "1.96.0";
+    readonly tauriJsApi: "2.11.1";
+    readonly tauriCli: "2.11.4";
+    readonly tauriRustCrate: "2.11.5";
+  };
+  readonly toolchainDigest: string;
+}
 
-export type CapabilityEvidenceState =
-  | "accepted" | "submitted" | "missing" | "superseded" | "rejected";
+/**
+ * Bounded evidence emitted by the bootstrap verifier. It deliberately
+ * contains only reproducibility identities, never source content, an
+ * absolute path, an environment value or a secret.
+ */
+export interface BootstrapBuildInputReceipt {
+  readonly schemaVersion: 1;
+  readonly status: "passed";
+  readonly sourceRevision: string;
+  readonly sourceInputDigests: BuildInput["sourceInputDigests"];
+  readonly toolchain: BuildInput["toolchain"];
+  readonly toolchainDigest: string;
+  readonly buildInputDigest: string;
+}
+
+/**
+ * Build-time package-consumption evidence. `resolution` proves only that the
+ * frozen package target and declaration can be consumed; it is deliberately
+ * separate from `capabilityEvidence` so an unavailable empty module cannot be
+ * counted as implemented behavior.
+ */
+export interface CleanConsumerRecipe {
+  readonly schemaVersion: 2;
+  readonly fixtureId: "FX-ITEM-01-006";
+  readonly packageName: "@prologue/sdk";
+  readonly harnessEnvironment: "node";
+  readonly network: "disabled";
+  readonly candidate: {
+    readonly packageVersion: string;
+    readonly buildManifestDigest: `sha256:${string}`;
+    readonly apiReportDigest: `sha256:${string}`;
+    readonly entrypointPlanDigest: `sha256:${string}`;
+    readonly tarballDigest: `sha256:${string}`;
+  };
+  readonly dependencySubstitution: {
+    readonly packageManifestSpec: "file:./vendor/prologue-sdk.tgz";
+    readonly tarballRelativeRef: "vendor/prologue-sdk.tgz";
+  };
+  readonly files: {
+    readonly "package.json": string;
+    readonly "tsconfig.json": string;
+    readonly "src/index.ts": string;
+  };
+  readonly entries: readonly {
+    readonly specifier: PublicSpecifier;
+    readonly plannedState: "implemented" | "unavailable";
+    readonly environments: readonly ("node" | "browser" | "tauri")[];
+    readonly importPath: string;
+    readonly typesPath: string;
+    readonly declarationDigest: `sha256:${string}`;
+    readonly memberCount: number;
+    readonly expectedExecution: "passed" | "not_applicable";
+    readonly expectedCapabilityEvidence: "implemented" | "unavailable";
+    readonly reason: "ENTRYPOINT_SOURCE_UNAVAILABLE" | "ENVIRONMENT_NOT_EXECUTABLE" | null;
+  }[];
+  readonly recipeDigest: `sha256:${string}`;
+}
+
+export interface CleanConsumerExecutionPlan {
+  readonly schemaVersion: 1;
+  readonly recipeDigest: `sha256:${string}`;
+  readonly packageVersion: string;
+  readonly tarballDigest: `sha256:${string}`;
+  readonly entrypointPlanDigest: `sha256:${string}`;
+  readonly apiReportDigest: `sha256:${string}`;
+  readonly buildManifestDigest: `sha256:${string}`;
+  readonly entries: CleanConsumerRecipe["entries"];
+  readonly planDigest: `sha256:${string}`;
+}
+
+export interface CleanConsumerReceipt {
+  readonly schemaVersion: 1;
+  readonly packageName: "@prologue/sdk";
+  readonly packageVersion: string;
+  readonly tarballDigest: string;
+  readonly buildManifestDigest: string;
+  readonly apiReportDigest: string;
+  readonly entrypointPlanDigest: string;
+  readonly entries: readonly {
+    readonly specifier: PublicSpecifier;
+    readonly plannedState: "implemented" | "unavailable";
+    readonly resolution: "passed";
+    readonly declarationTypecheck: "passed";
+    readonly execution: "passed" | "not_applicable";
+    readonly capabilityEvidence: "implemented" | "unavailable";
+    readonly reason?: "ENTRYPOINT_SOURCE_UNAVAILABLE" | "ENVIRONMENT_NOT_EXECUTABLE";
+  }[];
+  readonly scratchRef: string;
+  readonly cleanup: "completed";
+  readonly digest: string;
+}
+
+export function validateCleanConsumerRecipe(recipeBytes: Uint8Array): Readonly<CleanConsumerRecipe>;
+export function deriveCleanConsumerExecutionPlan(input: Readonly<{
+  readonly recipe: CleanConsumerRecipe;
+  readonly entrypointPlan: EntrypointPlan;
+  readonly apiReport: ApiSurfaceReport;
+  readonly apiReportDigest: `sha256:${string}`;
+  readonly buildManifest: BuildManifest;
+  readonly buildManifestDigest: `sha256:${string}`;
+}>): Readonly<CleanConsumerExecutionPlan>;
+export function createCleanConsumerReceipt(input: Readonly<{
+  readonly plan: CleanConsumerExecutionPlan;
+  readonly observedEntries: readonly {
+    readonly specifier: PublicSpecifier;
+    readonly resolution: "passed" | "failed";
+    readonly declarationTypecheck: "passed" | "failed";
+    readonly execution: "passed" | "failed" | "not_applicable";
+  }[];
+  readonly scratchRef: `harness://scratch/${string}`;
+  readonly cleanup: "completed" | "failed";
+}>): Readonly<CleanConsumerReceipt>;
+
+/**
+ * Generated inside a Tauri-capable RC tarball. It binds only the current
+ * ITEM-02 Rust sources needed by the public Host plugin; it is not a second
+ * Rust source owner and is never emitted into the repository worktree.
+ */
+export interface NativeBundleManifest {
+  readonly schemaVersion: 1;
+  readonly packageName: "@prologue/sdk";
+  readonly sourceWorkOrder: Readonly<{
+    readonly workOrderId: "WO-ITEM-02-008";
+    readonly revision: number;
+    readonly sourceRevision: string;
+    readonly validationResultDigest: `sha256:${string}`;
+  }>;
+  readonly workspaceManifest: "native/Cargo.toml";
+  readonly workspaceLock: "native/Cargo.lock";
+  readonly crates: readonly [
+    Readonly<{ readonly name: "prologue-host-contract"; readonly root: "native/prologue-host-contract" }>,
+    Readonly<{ readonly name: "tauri-plugin-prologue-host"; readonly root: "native/prologue-host-tauri" }>,
+    Readonly<{ readonly name: "prologue-storage"; readonly root: "native/prologue-storage" }>
+  ];
+  readonly files: readonly Readonly<{
+    readonly path: string;
+    readonly digest: `sha256:${string}`;
+  }>[];
+  readonly nativeCrateTreeDigest: `sha256:${string}`;
+  readonly manifestDigest: `sha256:${string}`;
+}
+
+export interface TauriThinSpec {
+  readonly schemaVersion: 1;
+  readonly fixtureId: "FX-ITEM-01-007";
+  readonly packageName: "@prologue/sdk";
+  readonly hostSpecifier: "@prologue/sdk/host/tauri";
+  readonly publicExports: readonly ["createTauriHost"];
+  readonly nativeCrateRoots: readonly [
+    "native/prologue-host-contract", "native/prologue-host-tauri", "native/prologue-storage"
+  ];
+  readonly nativeWorkspaceManifest: "native/Cargo.toml";
+  readonly nativeWorkspaceLock: "native/Cargo.lock";
+  readonly nativeDependencyPath: "../node_modules/@prologue/sdk/native/prologue-host-tauri";
+  readonly exampleFiles: readonly [
+    "package.json", "src-tauri/Cargo.lock", "src-tauri/Cargo.toml",
+    "src-tauri/capabilities/default.json", "src-tauri/src/lib.rs", "src/main.ts"
+  ];
+  readonly requiredPredecessors: readonly ["WO-ITEM-01-006", "WO-ITEM-02-008", "WO-ITEM-02-012"];
+  readonly specDigest: `sha256:${string}`;
+}
+
+export interface TauriThinConformancePlan {
+  readonly schemaVersion: 1;
+  readonly specDigest: `sha256:${string}`;
+  readonly packageVersion: string;
+  readonly tarballDigest: `sha256:${string}`;
+  readonly buildManifestDigest: `sha256:${string}`;
+  readonly apiReportDigest: `sha256:${string}`;
+  readonly entrypointPlanDigest: `sha256:${string}`;
+  readonly hostDeclarationDigest: `sha256:${string}`;
+  readonly nativeBundleManifestDigest: `sha256:${string}`;
+  readonly nativeCrateTreeDigest: `sha256:${string}`;
+  readonly hostImplementationCheckDigest: `sha256:${string}`;
+  readonly hostClockCheckDigest: `sha256:${string}`;
+  readonly exampleFileSetDigest: `sha256:${string}`;
+  readonly cargoLockDigest: `sha256:${string}`;
+  readonly planDigest: `sha256:${string}`;
+}
+
+export interface TauriThinReceipt {
+  readonly schemaVersion: 1;
+  readonly packageName: "@prologue/sdk";
+  readonly packageVersion: string;
+  readonly tarballDigest: `sha256:${string}`;
+  readonly buildManifestDigest: `sha256:${string}`;
+  readonly apiReportDigest: `sha256:${string}`;
+  readonly entrypointPlanDigest: `sha256:${string}`;
+  readonly nativeBundleManifestDigest: `sha256:${string}`;
+  readonly nativeCrateTreeDigest: `sha256:${string}`;
+  readonly hostImplementationCheckDigest: `sha256:${string}`;
+  readonly hostClockCheckDigest: `sha256:${string}`;
+  readonly javascript: Readonly<{
+    readonly publicExports: readonly ["createTauriHost"];
+    readonly declarationTypecheck: "passed";
+    readonly runtimeExecution: "not_applicable";
+  }>;
+  readonly rust: Readonly<{
+    readonly crate: "prologue-tauri-thin-shell";
+    readonly dependencyPath: "../node_modules/@prologue/sdk/native/prologue-host-tauri";
+    readonly pluginInit: "prologue_host_tauri::init";
+    readonly pluginPermission: "prologue-host:default";
+    readonly cargoMetadata: "passed";
+    readonly cargoCheckLocked: "passed";
+  }>;
+  readonly securityBoundary: "real_tauri_host";
+  readonly scratchRef: `harness://scratch/${string}`;
+  readonly cleanup: "completed";
+  readonly digest: `sha256:${string}`;
+}
+
+export function validateTauriThinSpec(specBytes: Uint8Array): Readonly<TauriThinSpec>;
+export function deriveTauriThinConformancePlan(input: Readonly<{
+  readonly spec: TauriThinSpec;
+  readonly exampleFiles: Readonly<Record<string, string>>;
+  readonly entrypointPlan: EntrypointPlan;
+  readonly apiReport: ApiSurfaceReport;
+  readonly apiReportDigest: `sha256:${string}`;
+  readonly buildManifest: BuildManifest;
+  readonly buildManifestDigest: `sha256:${string}`;
+  readonly tarballDigest: `sha256:${string}`;
+  readonly nativeBundleManifest: NativeBundleManifest;
+  readonly hostImplementationCheck: Readonly<{
+    readonly workOrderId: "WO-ITEM-02-008";
+    readonly revision: number;
+    readonly workOrderDigest: `sha256:${string}`;
+    readonly sourceRevision: string;
+    readonly workOrderState: "done";
+    readonly validationResults: readonly Readonly<{
+      readonly command: string;
+      readonly state: "passed";
+    }>[];
+    readonly outputFiles: readonly Readonly<{ readonly path: string; readonly digest: `sha256:${string}` }>[];
+  }>;
+  readonly hostClockCheck: Readonly<{
+    readonly workOrderId: "WO-ITEM-02-012";
+    readonly revision: number;
+    readonly workOrderDigest: `sha256:${string}`;
+    readonly sourceRevision: string;
+    readonly workOrderState: "done";
+    readonly validationResults: readonly Readonly<{
+      readonly command: string;
+      readonly state: "passed";
+    }>[];
+    readonly hostImplementationCheckDigest: `sha256:${string}`;
+  }>;
+}>): Readonly<TauriThinConformancePlan>;
+export function createTauriThinReceipt(input: Readonly<{
+  readonly plan: TauriThinConformancePlan;
+  readonly javascriptDeclarationTypecheck: "passed" | "failed";
+  readonly cargoMetadata: "passed" | "failed";
+  readonly cargoCheckLocked: "passed" | "failed";
+  readonly scratchRef: `harness://scratch/${string}`;
+  readonly cleanup: "completed" | "failed";
+}>): Readonly<TauriThinReceipt>;
+
+export type CapabilityCoverageSourceRef =
+  | "docs/product/requirements.md#6.3"
+  | "docs/product/requirements.md#6.5"
+  | "docs/product/requirements.md#6.10";
+
+export type CapabilityCoverageGateProfile =
+  | "runtime-1.0-core"
+  | "full-capability-matrix";
+
+export type GovernanceValidationState =
+  | "passed" | "failed" | "not_run" | "not_required";
 
 export type CapabilityCoverageIssueCode =
   | "CAPABILITY_COVERAGE_INPUT_INVALID"
   | "CAPABILITY_COVERAGE_SPEC_INVALID"
   | "CAPABILITY_SCOPE_DRIFT"
-  | "TRACEABILITY_MANIFEST_INVALID"
-  | "CAPABILITY_LINK_MISSING"
-  | "CAPABILITY_GATE_MISSING"
-  | "CAPABILITY_EVIDENCE_MISSING"
-  | "CAPABILITY_EVIDENCE_NOT_ACCEPTED"
-  | "EVIDENCE_SET_DIGEST_MISMATCH";
+  | "CAPABILITY_OWNER_MISSING"
+  | "CAPABILITY_CONTRACT_MISSING"
+  | "CAPABILITY_BEHAVIOR_MISSING"
+  | "CAPABILITY_WORK_ORDER_MISSING"
+  | "CAPABILITY_IMPLEMENTATION_MISSING"
+  | "CAPABILITY_VALIDATION_NOT_PASSED"
+  | "GIT_REVISION_MISMATCH"
+  | "CORE_RELEASE_PROFILE_NOT_FROZEN"
+  | "CORE_RELEASE_PROFILE_INVALID"
+  | "FULL_MATRIX_INPUT_INVALID"
+  | "FULL_MATRIX_SPEC_INVALID"
+  | "FULL_MATRIX_P0_SET_MISMATCH"
+  | "CONSUMER_SOURCE_LOCK_INVALID"
+  | "CONSUMER_CUTOVER_COVERAGE_MISMATCH"
+  | "CONSUMER_CUTOVER_CHECK_FAILED"
+  | "NEXUS_DISPOSITION_SET_MISMATCH"
+  | "NEXUS_DISPOSITION_CHECK_FAILED"
+  | "FULL_MATRIX_REPORT_BOUNDS_EXCEEDED";
 
 export interface CapabilityCoverageSectionSnapshot {
   readonly sourceRef: CapabilityCoverageSourceRef;
@@ -79,40 +705,180 @@ export interface CapabilityCoverageSectionSnapshot {
   readonly rowKeys: readonly string[];
 }
 
-export interface CapabilityCoverageGateInput {
+export interface GovernanceValidationResult {
+  readonly workOrderId: string;
+  readonly sourceRevision: string;
+  readonly command: readonly string[];
+  readonly state: GovernanceValidationState;
+}
+
+export interface CapabilityCoverageSpecRow {
+  readonly sourceRef: CapabilityCoverageSourceRef;
+  readonly sourceRowKey: string;
+  readonly sourceRowDigest: `sha256:${string}`;
+  readonly exactRequirementIds: readonly string[];
+  readonly coreRequirementIds: readonly string[];
+  readonly coreDisposition: "required" | "not_in_core" | "excluded";
+}
+
+export interface CapabilityCoverageSpec {
+  readonly schemaVersion: 1;
+  readonly gateProfile: "runtime-1.0-core";
+  readonly requirementsVersion: "v1.10";
   readonly sectionSnapshots: readonly CapabilityCoverageSectionSnapshot[];
+  readonly rows: readonly CapabilityCoverageSpecRow[];
+}
+
+export interface CapabilityCoverageGateInput {
+  readonly gateProfile: CapabilityCoverageGateProfile;
+  readonly gitRevision: string;
+  readonly requirementsBytes: Uint8Array;
+  readonly sectionSnapshots: readonly CapabilityCoverageSectionSnapshot[];
+  readonly coreReleaseProfileBytes?: Uint8Array;
   readonly coverageSpecBytes: Uint8Array;
-  readonly traceManifestBytes: Uint8Array;
-  readonly acceptedEvidenceSetDigest: string;
+  readonly itemDocuments: readonly Readonly<{ readonly path: string; readonly bytes: Uint8Array }>[];
+  readonly workOrderDocuments: readonly Readonly<{ readonly path: string; readonly bytes: Uint8Array }>[];
+  readonly implementationPaths: readonly string[];
+  readonly validationResults: readonly GovernanceValidationResult[];
+  readonly strategyCoreGateInput: StrategyCoreGateInput;
 }
 
 export interface CapabilityCoverageRow {
-  readonly sourceRef: CapabilityCoverageSourceRef;
-  readonly sourceRowKey: string;
-  readonly exactRequirementIds: readonly string[];
-  readonly traceRowKeys: readonly string[];
-  readonly linkState: "linked" | "missing";
-  readonly gateRefs: readonly string[];
-  readonly gateState: "satisfied" | "missing";
-  readonly evidenceRefs: readonly string[];
-  readonly evidenceState: CapabilityEvidenceState;
+  readonly requirementId: string;
+  readonly ownerItem: string;
+  readonly contractIds: readonly string[];
+  readonly behaviorIds: readonly string[];
+  readonly workOrderIds: readonly string[];
+  readonly implementationPaths: readonly string[];
+  readonly validationCommands: readonly (readonly string[])[];
+  readonly validationState: GovernanceValidationState;
   readonly verdict: "pass" | "fail";
   readonly issueCodes: readonly CapabilityCoverageIssueCode[];
 }
 
 export interface CapabilityCoverageReport {
   readonly schemaVersion: 1;
+  readonly gateProfile: CapabilityCoverageGateProfile;
   readonly verdict: "pass" | "fail";
+  readonly requiredRequirementIds: readonly string[];
+  readonly requiredRequirementCount: number;
+  readonly coreReleaseProfileDigest?: string;
+  readonly gitRevision: string;
+  readonly requirementsDigest: string;
   readonly sectionDigests: readonly {
     readonly sourceRef: CapabilityCoverageSourceRef;
     readonly sourceDigest: string;
   }[];
   readonly coverageSpecDigest: string;
-  readonly traceManifestDigest: string;
-  readonly acceptedEvidenceSetDigest: string;
+  readonly strategyCoreGateInputDigest: string;
+  readonly validationResultDigest: string;
   readonly rows: readonly CapabilityCoverageRow[];
   readonly truncated: boolean;
   readonly reportDigest: string;
+}
+
+export type FullMatrixConsumerId =
+  | "collision" | "elsewhere" | "flyleaf" | "pocket-museum";
+
+export interface FullMatrixConsumerSpecRow {
+  readonly consumerId: FullMatrixConsumerId;
+  readonly conformanceWorkOrderId:
+    | "WO-ITEM-30-008" | "WO-ITEM-30-009" | "WO-ITEM-30-010" | "WO-ITEM-30-011";
+  readonly externalCheckWorkOrderId:
+    | "WO-ITEM-30-015" | "WO-ITEM-30-016" | "WO-ITEM-30-017" | "WO-ITEM-30-018";
+}
+
+export interface FullCapabilityMatrixSpec {
+  readonly schemaVersion: 1;
+  readonly gateProfile: "full-capability-matrix";
+  readonly requirementsVersion: "v1.10";
+  readonly consumerLockSchemaVersion: 1;
+  readonly consumerRows: readonly FullMatrixConsumerSpecRow[];
+  readonly nexusDispositionDigest: `sha256:${string}`;
+  readonly nexusDispositionWorkOrderId: "WO-ITEM-30-003";
+  readonly nexusFeatureIds: readonly string[];
+}
+
+export interface FullMatrixWorkOrderProjection {
+  readonly workOrderId: string;
+  readonly revision: number;
+  readonly digest: `sha256:${string}`;
+  readonly contractIds: readonly string[];
+  readonly behaviorIds: readonly string[];
+}
+
+export interface FullCapabilityMatrixInput {
+  readonly requirementsBytes: Uint8Array;
+  readonly specBytes: Uint8Array;
+  readonly gitRevision: string;
+  readonly itemDocuments: readonly Readonly<{ readonly path: string; readonly bytes: Uint8Array }>[];
+  readonly workOrderDocuments: readonly Readonly<{ readonly path: string; readonly bytes: Uint8Array }>[];
+  readonly implementationPaths: readonly string[];
+  readonly validationResults: readonly GovernanceValidationResult[];
+  readonly consumerSourceLockBytes: Uint8Array;
+  readonly consumerWorkOrders: readonly FullMatrixWorkOrderProjection[];
+  readonly consumerAuditResults: readonly GovernanceValidationResult[];
+  readonly nexusDispositionBytes: Uint8Array;
+  readonly nexusDispositionWorkOrder: FullMatrixWorkOrderProjection;
+  readonly nexusAuditResults: readonly GovernanceValidationResult[];
+}
+
+export interface FullMatrixRequirementRow {
+  readonly category: "requirement";
+  readonly rowKey: string;
+  readonly requirementId: string;
+  readonly ownerItem: string;
+  readonly contractIds: readonly string[];
+  readonly behaviorIds: readonly string[];
+  readonly workOrderIds: readonly string[];
+  readonly validationState: GovernanceValidationState;
+  readonly verdict: "pass" | "fail";
+  readonly issueCodes: readonly CapabilityCoverageIssueCode[];
+}
+
+export interface FullMatrixConsumerRow {
+  readonly category: "consumer";
+  readonly rowKey: FullMatrixConsumerId;
+  readonly consumerRevision: string;
+  readonly targetContractIdsDigest: `sha256:${string}`;
+  readonly targetBehaviorIdsDigest: `sha256:${string}`;
+  readonly requiredWorkOrderIds: readonly string[];
+  readonly verdict: "pass" | "fail";
+  readonly issueCodes: readonly CapabilityCoverageIssueCode[];
+}
+
+export interface FullMatrixNexusRow {
+  readonly category: "nexus";
+  readonly rowKey: string;
+  readonly dispositionDigest: `sha256:${string}`;
+  readonly dispositionWorkOrderId: "WO-ITEM-30-003";
+  readonly verdict: "pass" | "fail";
+  readonly issueCodes: readonly CapabilityCoverageIssueCode[];
+}
+
+export interface FullCapabilityMatrixReport {
+  readonly schemaVersion: 1;
+  readonly gateProfile: "full-capability-matrix";
+  readonly verdict: "pass" | "fail";
+  readonly requirementsVersion: "v1.10";
+  readonly requiredP0IdsDigest: `sha256:${string}`;
+  readonly gitRevision: string;
+  readonly validationResultDigest: `sha256:${string}`;
+  readonly consumerSourceLockDigest: `sha256:${string}`;
+  readonly nexusDispositionDigest: `sha256:${string}`;
+  readonly counts: Readonly<{
+    readonly requirements: 208;
+    readonly consumers: 4;
+    readonly nexusFeatures: 248;
+    readonly total: 460;
+    readonly passed: number;
+    readonly failed: number;
+  }>;
+  readonly rows: readonly (
+    FullMatrixRequirementRow | FullMatrixConsumerRow | FullMatrixNexusRow
+  )[];
+  readonly truncated: false;
+  readonly reportDigest: `sha256:${string}`;
 }
 
 export interface GovernanceGate {
@@ -128,15 +894,37 @@ export interface GovernanceGate {
     vendorRegistryPath: string;
     dependencyPolicyPath: string;
   }): Promise<PackageIntegrityReport>;
-  createBuildManifest(input: Omit<BuildManifest, "schemaVersion" | "tarballDigest"> & {
+  createBuildManifest(input: BuildInput & {
+    readonly apiReportDigest: string;
+    readonly sbomRef: string;
     tarballBytes: Uint8Array;
   }): Promise<BuildManifest>;
   verifyCapabilityCoverage(input: CapabilityCoverageGateInput):
     Promise<CapabilityCoverageReport>;
+  verifyFullCapabilityMatrix(input: FullCapabilityMatrixInput):
+    Promise<FullCapabilityMatrixReport>;
 }
 ```
 
-`GovernanceGate` 与 `CapabilityCoverageReport` 是 build-time tool contract，不从 `@prologue/sdk` runtime root 或 `@prologue/sdk/testing` 导出。Runtime root 在 ITEM-02 前只导出 `PACKAGE_NAME: "@prologue/sdk"` 与 `SDK_VERSION: string`；不伪造 Runtime capability。
+
+```ts
+export function validateCapabilityCoverageSpec(
+  specBytes: Uint8Array,
+  sectionSnapshots: readonly CapabilityCoverageSectionSnapshot[]
+): Readonly<CapabilityCoverageSpec>;
+export function verifyCapabilityCoverage(
+  input: Readonly<CapabilityCoverageGateInput>
+): Readonly<CapabilityCoverageReport>;
+export function deriveCurrentP0Requirements(
+  requirementsBytes: Uint8Array
+): Readonly<{ readonly requirementsVersion: "v1.10"; readonly requirementIds: readonly string[]; readonly requirementIdsDigest: `sha256:${string}` }>;
+export function validateFullCapabilityMatrixSpec(
+  specBytes: Uint8Array
+): Readonly<FullCapabilityMatrixSpec>;
+export function verifyFullCapabilityMatrix(
+  input: Readonly<FullCapabilityMatrixInput>
+): Readonly<FullCapabilityMatrixReport>;
+```
 
 ## Quick AI App composition Contract
 
@@ -144,7 +932,8 @@ export interface GovernanceGate {
 export type CapabilityPresetId = "model_only" | "finite_ai_workflow" | "local_agent";
 export type RuntimeModuleId =
   | "model" | "session" | "function" | "app-data" | "tool" | "skill"
-  | "agent" | "character" | "memory" | "artifact" | "mcp";
+  | "agent" | "character" | "memory" | "artifact" | "mcp"
+  | "plugin" | "hooks" | "permissions" | "ui-control";
 
 export interface RuntimePresetRequest {
   readonly preset: CapabilityPresetId;
@@ -152,56 +941,505 @@ export interface RuntimePresetRequest {
   readonly disable?: readonly RuntimeModuleId[];
 }
 
+// internal composition authority；不接受 App/public caller 自报
+export interface RuntimeModuleDescriptor {
+  readonly schemaVersion: 1;
+  readonly module: RuntimeModuleId;
+  readonly availability: "implemented" | "unavailable";
+  readonly implementationFingerprint?: string;
+  readonly unavailableReasonCode?: string;
+  readonly dependencies: readonly RuntimeModuleId[];
+  readonly requiredHostCapabilities: readonly HostCapabilityRequest[];
+  readonly optionalHostCapabilities: readonly HostCapabilityRequest[];
+}
+
+export interface RuntimeModuleRegistrySnapshot {
+  readonly schemaVersion: 1;
+  readonly descriptors: readonly RuntimeModuleDescriptor[];
+  readonly snapshotDigest: `sha256:${string}`;
+}
+
 export interface RuntimeCompositionPlan {
   readonly schemaVersion: 1;
   readonly preset: CapabilityPresetId;
+  readonly moduleRegistryDigest: `sha256:${string}`;
   readonly requestedModules: readonly RuntimeModuleId[];
-  readonly requiredHostCapabilities: readonly string[];
-  readonly optionalHostCapabilities: readonly string[];
-  readonly planDigest: string;
+  readonly disabledModules: readonly RuntimeModuleId[];
+  readonly requiredHostCapabilities: readonly HostCapabilityRequest[];
+  readonly optionalHostCapabilities: readonly HostCapabilityRequest[];
+  readonly planDigest: `sha256:${string}`;
 }
 
 export interface RuntimeCapabilityTruthReceipt {
   readonly schemaVersion: 1;
-  readonly compositionPlanDigest: string;
-  readonly hostManifestDigest: string;
+  readonly compositionPlanDigest: `sha256:${string}`;
+  readonly moduleRegistryDigest: `sha256:${string}`;
+  readonly hostManifestDigest: `sha256:${string}`;
+  readonly ready: boolean;
   readonly effectiveModules: readonly Readonly<{
     module: RuntimeModuleId;
     state: "ready" | "unavailable" | "disabled";
     implementationFingerprint?: string;
     reasonCode?: string;
+    missingCapabilityIds?: readonly string[];
   }>[];
-  readonly receiptDigest: string;
+  readonly missingRequiredHostCapabilityIds: readonly string[];
+  readonly missingOptionalHostCapabilityIds: readonly string[];
+  readonly receiptDigest: `sha256:${string}`;
 }
+
+export type AiAppStarterId =
+  | "minimal-model" | "finite-workflow" | "multimodal"
+  | "local-first-data" | "local-agent" | "flyleaf-shaped-adapter";
+
+export type StarterValidationId =
+  | "manifest-schema" | "exact-file-set" | "package-boundary"
+  | "public-imports" | "offline-install" | "typecheck"
+  | "testkit-run" | "real-tauri-host-swap";
 
 export interface AiAppStarterManifest {
   readonly schemaVersion: 1;
-  readonly starter:
-    | "minimal-model" | "finite-workflow" | "multimodal"
-    | "local-first-data" | "local-agent" | "flyleaf-shaped-adapter";
-  readonly preset: CapabilityPresetId;
+  readonly kind: "starter";
+  readonly starter: AiAppStarterId;
+  readonly composition: RuntimePresetRequest;
   readonly publicSpecifiers: readonly PublicSpecifier[];
+  readonly requiredRuntimeModules: readonly RuntimeModuleId[];
   readonly appOwnedFiles: readonly string[];
-  readonly sdkOwnedCapabilities: readonly string[];
-  readonly validations: readonly string[];
+  readonly validations: readonly StarterValidationId[];
+}
+
+export interface AppAdapterTemplateManifest {
+  readonly schemaVersion: 1;
+  readonly kind: "app-adapter";
+  readonly template: "app-adapter";
+  readonly supportedPresets: readonly CapabilityPresetId[];
+  readonly publicSpecifiers: readonly ["@prologue/sdk"];
+  readonly appOwnedFiles: readonly ["src/index.ts"];
+  readonly projections: readonly ["error", "event", "receipt", "snapshot"];
+  readonly validations: readonly [
+    "manifest-schema", "exact-file-set", "package-boundary", "public-imports", "typecheck"
+  ];
+}
+
+export interface HostSwapReceipt {
+  readonly schemaVersion: 1;
+  readonly starter: "minimal-model" | "finite-workflow";
+  readonly tarballDigest: `sha256:${string}`;
+  readonly entrypointPlanDigest: `sha256:${string}`;
+  readonly appOwnedFileSetDigestBefore: `sha256:${string}`;
+  readonly appOwnedFileSetDigestAfter: `sha256:${string}`;
+  readonly typedResultProjectionDigest: `sha256:${string}`;
+  readonly stateProjectionDigest: `sha256:${string}`;
+  readonly errorProjectionDigest: `sha256:${string}`;
+  readonly testKitCapabilityTruthDigest: `sha256:${string}`;
+  readonly tauriCapabilityTruthDigest: `sha256:${string}`;
+  readonly tauriHostCheckDigest: `sha256:${string}`;
+  readonly securityBoundary: Readonly<{ readonly testkit: "none"; readonly tauri: "real_host" }>;
+  readonly appOwnedUnchanged: true;
+  readonly receiptDigest: `sha256:${string}`;
 }
 ```
 
+### Starter / App adapter exact matrix 与 Host swap 算法
+
+七个 template 的 code-unit order 是 `app-adapter, finite-workflow, flyleaf-shaped-adapter, local-agent, local-first-data, minimal-model, multimodal`。六个 starter directory 恰好只有 `package.json, prologue.starter.json, src/main.ts, tsconfig.json`；`app-adapter` 恰好只有 `package.json, prologue.starter.json, src/index.ts, tsconfig.json`。任何 symlink、额外/缺失文件、隐藏生成物或目录 traversal 都是 `STARTER_MANIFEST_INVALID`。
+
+本 Action 的 activation cut 是以下 11 个 `state=implemented` public specifier exact set：`@prologue/sdk, @prologue/sdk/agent, @prologue/sdk/app-data, @prologue/sdk/artifact, @prologue/sdk/function, @prologue/sdk/host/tauri, @prologue/sdk/model, @prologue/sdk/permissions, @prologue/sdk/session, @prologue/sdk/testing, @prologue/sdk/tool`。starter materializer 必须从 current ACT-ITEM-01-006 BuildManifest/entrypoint plan 重算 exact set 与 digest；缺一、多一、state 不是 implemented、source-binding 未绑定 current owner facade 或仍为当前 root-only cut，均在物化前返回 `STARTER_ACTIVATION_CUT_MISMATCH`。这不是允许执行者临时把空 subpath 改成 implemented：所需 owner facade 必须先走 Plan 的 source-binding release-cut 闭环。
+
+六个 starter manifest 的唯一 canonical matrix 是：
+
+| starter | composition | required modules | public specifiers（code-unit order） | validations |
+|---|---|---|---|---|
+| `finite-workflow` | `{preset:"finite_ai_workflow"}` | `app-data,function,model,session` | root、`app-data/function/model/session/testing` | common + `testkit-run,real-tauri-host-swap` |
+| `flyleaf-shaped-adapter` | `{preset:"finite_ai_workflow",enable:["artifact"]}` | `app-data,artifact,function,model,session` | root、`app-data/artifact/function/model/session/testing` | common + `testkit-run` |
+| `local-agent` | `{preset:"local_agent"}` | `agent,model,permissions,session,tool` | root、`agent/model/permissions/session/testing/tool` | common + `testkit-run` |
+| `local-first-data` | `{preset:"finite_ai_workflow"}` | `app-data,function,model,session` | root、`app-data/function/model/session/testing` | common + `testkit-run` |
+| `minimal-model` | `{preset:"model_only"}` | `model,session` | root、`model/session/testing` | common + `testkit-run,real-tauri-host-swap` |
+| `multimodal` | `{preset:"model_only",enable:["artifact"]}` | `artifact,model,session` | root、`artifact/model/session/testing` | common + `testkit-run` |
+
+表中 root 指 `@prologue/sdk`；其余均加 `@prologue/sdk/`。common validations 的 exact order 是 `manifest-schema,exact-file-set,package-boundary,public-imports,offline-install,typecheck`；后续 validation 按表顺序追加。`appOwnedFiles=["src/main.ts"]`。`app-adapter` 只允许上面接口的固定字段，`supportedPresets=["finite_ai_workflow","local_agent","model_only"]`；它投影 App-owned state，但不选择 Runtime preset、不实现 Host或领域逻辑。
+
+1. 每个 `package.json` 只能以 exact file dependency `"@prologue/sdk":"file:./prologue-sdk.tgz"` 消费 starter materializer 复制的 current tarball；除 package manager exact toolchain外无其他 runtime dependency。`workspace:`、其他 `file:`/path、git/url/tag/range/link与 lifecycle script全部 `STARTER_PACKAGE_BOUNDARY_INVALID`。安装在 OS `mkdtemp` 外部 scratch，registry network关闭；编译器可由验证 harness注入，但 template不能读取 Prologue源码或 workspace package。
+2. public import scanner按 ExportManifest exact 21-entry truth解析静态/dynamic/type/export/CJS forms；manifest所列 specifier 必须与 source实际集合 exact-match。deep import、`@adeptify/*`、raw event/transport/repository、Host command、相对越界与未列 specifier返回 `ADAPTER_BOUNDARY_VIOLATION`。
+3. `requiredRuntimeModules` 必须等于 composition 经 CTR-ITEM-01-006 registry closure得到的 requested set；Host truth中任一 required row非 `ready` 返回 `STARTER_CAPABILITY_MISMATCH`，不得选择更小 preset或因 package import成功升级 readiness。环境不适用返回 `STARTER_ENVIRONMENT_MISMATCH`，不得执行 Tauri-only或 unavailable entrypoint。
+4. Host swap 只对 `minimal-model` 与 `finite-workflow` 运行。TestKit与 real Tauri Host使用同一 App-owned source及 typed projection contract；TestKit `securityBoundary=none`。Tauri侧必须绑定 current `WO-ITEM-02-008` source revision、done 状态与全部必跑命令的 passed 结果，并消费 CTR-ITEM-02-002；检查未运行或失败、用 MemoryHost/fixture 代替或声称 TestKit 提供生产安全均返回保留的稳定错误码 `HOST_SECURITY_EVIDENCE_INVALID`。
+5. swap前后对 manifest `appOwnedFiles` 的 normalized relative path + file SHA-256 固定数组计算 `SHA256(UTF8("prologue-app-owned-file-set-v1\0" + canonicalJson))`；集合、bytes或symlink identity任一改变返回 `HOST_SWAP_PARITY_FAILED`。typed result/state/error projection digest必须分别相同；capability truth/security boundary 允许且必须不同。
+6. `receiptDigest = SHA256(UTF8("prologue-host-swap-receipt-v1\0" + canonicalHostSwapReceiptJsonWithoutDigest))`；固定键序按 `HostSwapReceipt` 声明顺序，starter receipts按 code-unit order。输出 deep-copy/deep-freeze；证据只含 relative ref/digest/stable code，不含 scratch绝对路径、App正文、Host attestation或secret。
+
+trusted 验收测试 可调用以下 pure seams；real install/build仍由 WO validation执行：
+
+```ts
+export function validateStarterActivationCut(input: Readonly<{
+  validated: true;
+  buildManifestDigest: `sha256:${string}`;
+  entrypointPlanDigest: `sha256:${string}`;
+  entrypoints: readonly Readonly<{
+    specifier: PublicSpecifier;
+    state: "implemented" | "unavailable";
+    ownerCheckDigest?: `sha256:${string}`;
+  }>[];
+}>): Readonly<{ readonly implementedSpecifiers: readonly PublicSpecifier[]; readonly activationCutDigest: `sha256:${string}` }>;
+export function validateStarterManifest(input: unknown): Readonly<AiAppStarterManifest | AppAdapterTemplateManifest>;
+export function createHostSwapReceipt(input: Readonly<{
+  manifest: AiAppStarterManifest;
+  tarballDigest: `sha256:${string}`;
+  entrypointPlanDigest: `sha256:${string}`;
+  appOwnedFilesBefore: Readonly<Record<string, `sha256:${string}`>>;
+  appOwnedFilesAfter: Readonly<Record<string, `sha256:${string}`>>;
+  testKitProjection: Readonly<{ typedResultDigest: `sha256:${string}`; stateDigest: `sha256:${string}`; errorDigest: `sha256:${string}`; capabilityTruthDigest: `sha256:${string}` }>;
+  tauriProjection: Readonly<{ typedResultDigest: `sha256:${string}`; stateDigest: `sha256:${string}`; errorDigest: `sha256:${string}`; capabilityTruthDigest: `sha256:${string}` }>;
+  tauriHostCheckDigest: `sha256:${string}`;
+  tauriHostCheckState: "passed";
+}>): Readonly<HostSwapReceipt>;
+```
+
+### Preset、registry 与 truth 精确算法
+
+`RuntimePresetRequest` 是 public composition input；`RuntimeModuleRegistrySnapshot` 是 Runtime 内部 authority，只能由 ITEM-01 exact source-binding registry 与各 module owner 的 current descriptor 组装；descriptor 必须来自 `done` Work Order、passed commands 与同一 Git revision。App、Plugin、starter、环境变量和 Host 都不能写 descriptor 或 `implementationFingerprint`；Host 只拥有实际 environment capability truth。
+
+closed `RuntimeModuleId` 的 code-unit order 是：
+
+```text
+agent, app-data, artifact, character, function, hooks, mcp, memory,
+model, permissions, plugin, session, skill, tool, ui-control
+```
+
+schema 1 的 preset baseline 是：
+
+| Preset | Exact baseline modules |
+|---|---|
+| `model_only` | `model, session` |
+| `finite_ai_workflow` | `app-data, function, model, session` |
+| `local_agent` | `agent, model, permissions, session, tool` |
+
+resolver 按以下唯一顺序工作：
+
+1. closed-exact 校验 request、两个 override 数组与 registry；module descriptor 恰好 15 个、每个 ID 一次，数组均无重复且按 code-unit canonicalize。`implemented` 必须有 1～256 byte safe ASCII fingerprint 且没有 unavailable reason；`unavailable` 必须没有 fingerprint且有 1～128 byte stable safe reason code。
+2. 验证 `snapshotDigest = SHA256(UTF8("prologue-runtime-module-registry-v1\0" + canonicalRegistryJson))`。registry JSON 固定键序为 `schemaVersion,descriptors`；descriptor 固定键序为 `schemaVersion,module,availability,implementationFingerprint|unavailableReasonCode,dependencies,requiredHostCapabilities,optionalHostCapabilities`。optional 字段缺失时不写 `null`。
+3. `enable`、`disable` 各自不得重复，二者交集不得非空；unknown module、重复、交集或 registry digest/shape 错误均在产生 plan 前拒绝。seed set = `(preset baseline ∪ enable) − disable`；随后递归加入每个 seed descriptor 的 `dependencies`。若 dependency 被显式 disable、形成 self-edge/cycle，或最终缺少所有 preset 都不可删除的 `model/session`，返回 conflict/registry invalid，不生成部分 plan。
+4. `requestedModules` 是 closure 的 code-unit 排序；`disabledModules` 是 closed set 的严格补集。每个 requested descriptor 的 Host request 按 capability `id` 合并：版本要求取 `(minMajor,minMinor)` 字典序最大值；任一 required 声明使同 ID 最终为 required；最终 required/optional 数组按 `id,minMajor,minMinor` code-unit/numeric 稳定排序且不重叠。resolver 不内置各领域 Host capability，也不允许 preset 凭名称自造 capability。
+5. `planDigest = SHA256(UTF8("prologue-runtime-composition-plan-v1\0" + canonicalPlanJsonWithoutDigest))`；固定键序为 `schemaVersion,preset,moduleRegistryDigest,requestedModules,disabledModules,requiredHostCapabilities,optionalHostCapabilities`，Host request 固定键序为 `id,minMajor,minMinor,required`。禁止 locale sort、time、path、random、object insertion order 或 environment 参与。
+6. truth evaluator 必须重新验证 plan digest、registry digest 与二者绑定，再消费 ACT-ITEM-02-002 current `HostCapabilityManifest` 与对应 passed handshake command。capability 只有相同 ID 且 Host `(major,minor) >= (minMajor,minMinor)` 才满足；额外 Host capability 不会激活 module。
+7. `effectiveModules` 恰好覆盖全部 15 个 module 并按 closed order：不在 requested set → `disabled`；descriptor unavailable → `unavailable/MODULE_IMPLEMENTATION_UNAVAILABLE`；required Host request 不满足 → `unavailable/HOST_CAPABILITY_MISSING` + sorted missing IDs；否则 `ready` 并携带 exact implementation fingerprint。optional Host request 缺失只进入 `missingOptionalHostCapabilityIds`，不使 module unavailable。
+8. receipt `ready=true` 当且仅当每个 requested module 都为 `ready` 且 `missingRequiredHostCapabilityIds=[]`。缺 required 时 evaluator仍返回可解释 truth receipt；ITEM-02 `createRuntime` 消费 receipt 后以 `RUNTIME_CAPABILITY_UNAVAILABLE` 保持非 ready、adapter attach/effect=0，不选择较小 preset。
+9. `receiptDigest = SHA256(UTF8("prologue-runtime-capability-truth-v1\0" + canonicalTruthJsonWithoutDigest))`；固定键序为 `schemaVersion,compositionPlanDigest,moduleRegistryDigest,hostManifestDigest,ready,effectiveModules,missingRequiredHostCapabilityIds,missingOptionalHostCapabilityIds`。module row 固定键序为 `module,state,implementationFingerprint?,reasonCode?,missingCapabilityIds?`。
+
+以下 pure seams 是实现与 trusted 验收测试 的合同；它们不使 registry 或 Host truth 成为 public caller authority：
+
+```ts
+export function resolveRuntimePreset(input: Readonly<{
+  request: RuntimePresetRequest;
+  moduleRegistry: RuntimeModuleRegistrySnapshot;
+}>): Readonly<RuntimeCompositionPlan>;
+
+export function createRuntimeCapabilityTruth(input: Readonly<{
+  compositionPlan: RuntimeCompositionPlan;
+  moduleRegistry: RuntimeModuleRegistrySnapshot;
+  hostManifest: HostCapabilityManifest;
+}>): Readonly<RuntimeCapabilityTruthReceipt>;
+
+// packages/sdk/src/composition/capability-presets.ts 的唯一 internal source export
+declare function getCurrentRuntimeModuleRegistrySnapshot(): Readonly<RuntimeModuleRegistrySnapshot>;
+
+// packages/sdk/src/composition/capability-truth.ts 的唯一 internal source export
+declare function createCurrentRuntimeCapabilityTruth(input: Readonly<{
+  compositionPlan: RuntimeCompositionPlan;
+  hostManifest: HostCapabilityManifest;
+}>): Readonly<RuntimeCapabilityTruthReceipt>;
+```
+
+四个 seam 都必须复制并 deep-freeze output，不保留 caller-owned array/object alias。`getCurrentRuntimeModuleRegistrySnapshot` 的唯一声明与实现 owner 是 `capability-presets.ts`，恰好返回 current source-binding cut 生成的 15-row registry；`createCurrentRuntimeCapabilityTruth` 的唯一声明与实现 owner 是 `capability-truth.ts`，只能调用前者取得 snapshot 后委托同一纯 evaluator，不能接收 App/Runtime 注入的第二 registry。两个 internal seam 可以被 `createRuntimeFactory` 注入，但不得从 `@prologue/sdk` 或 public subpath export。registry source cut 改变时必须重签 ACT-011/ITEM-02 lifecycle，不允许运行时扫描文件、package presence、globals 或 mutable latest。invalid input error 只有 stable code、`retryable=false` 与安全 `ruleId/causeRef`；不得回显 Host attestation、路径、环境值或 raw object。
+
 `resolveRuntimePreset` 是纯 composition resolver；它把 preset 展开为显式 module/capability plan，不创建 Runtime、Host、repository 或产品对象。ITEM-02 的 `createRuntime` 消费 plan 并在 Host handshake 后生成 truth receipt；任何 required module/capability unavailable 时 Runtime 不进入 ready。Preset 是便利别名，不是第三套 Policy，也不能使 App 跳过 exact Contract/attachment。
+
+## Composable Core Contract
+
+```ts
+export type StrategySlotId =
+  | "agent-loop-driver"
+  | "tool-scheduler"
+  | "compaction"
+  | "context-pack-assembler"
+  | "model-resolution"
+  | "taskboard-plan-ingestion"
+  | "background-scheduler"
+  | "refinement"
+  | "ui-control";
+
+export type StrategyOwnerItemId =
+  | "ITEM-03" | "ITEM-08" | "ITEM-09" | "ITEM-11"
+  | "ITEM-14" | "ITEM-17" | "ITEM-25" | "ITEM-31";
+
+export interface StrategyFallbackDeclaration {
+  readonly strategyRef: ExactRef<"strategy">;
+  readonly triggers: readonly ("preflight_unavailable" | "execution_failure")[];
+  readonly onErrorCodes: readonly string[];
+}
+
+export interface StrategyDescriptor {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"strategy">;
+  readonly slot: StrategySlotId;
+  readonly ownerItemId: StrategyOwnerItemId;
+  readonly sourceContractRef: ExactRef<"contract">;
+  readonly version: string;
+  readonly availability: "available" | "unavailable";
+  readonly fingerprint?: `sha256:${string}`;
+  readonly unavailableReasonCode?: string;
+  readonly requiredModules: readonly RuntimeModuleId[];
+  readonly presetTags: readonly "standard"[];
+  readonly fallback?: StrategyFallbackDeclaration;
+}
+
+export interface StrategyRegistrySnapshot {
+  readonly schemaVersion: 1;
+  readonly descriptors: readonly StrategyDescriptor[];
+  readonly registryDigest: `sha256:${string}`;
+}
+
+export interface StrategySelectionRequest {
+  readonly preset: "standard";
+  readonly explicitOverrides?: readonly Readonly<{
+    slot: StrategySlotId;
+    strategyRef: ExactRef<"strategy">;
+  }>[];
+  readonly runtimeDefaults?: readonly Readonly<{
+    slot: StrategySlotId;
+    strategyRef: ExactRef<"strategy">;
+  }>[];
+}
+
+export interface StrategyResolutionReceipt {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"strategy-resolution">;
+  readonly runtimeInstanceId: string;
+  readonly runRef: ExactRef<"run">;
+  readonly preset: "standard";
+  readonly registryDigest: `sha256:${string}`;
+  readonly capabilityTruthDigest: `sha256:${string}`;
+  readonly requested: readonly Readonly<{
+    slot: StrategySlotId;
+    source: "explicit" | "runtime_default" | "standard";
+    strategyRef?: ExactRef<"strategy">;
+  }>[];
+  readonly effective: readonly Readonly<{
+    slot: StrategySlotId;
+    strategyRef: ExactRef<"strategy">;
+    ownerItemId: StrategyOwnerItemId;
+    version: string;
+    fingerprint: `sha256:${string}`;
+    source: "explicit" | "runtime_default" | "standard" | "declared_fallback";
+  }>[];
+  readonly unavailable: readonly { readonly slot: StrategySlotId; readonly reasonCode: string }[];
+  readonly fallbacks: readonly Readonly<{
+    slot: StrategySlotId;
+    primaryRef: ExactRef<"strategy">;
+    fallbackRef: ExactRef<"strategy">;
+    triggers: readonly ("preflight_unavailable" | "execution_failure")[];
+    onErrorCodes: readonly string[];
+  }>[];
+  readonly hardBoundaryDigest: `sha256:${string}`;
+  readonly fingerprint: `sha256:${string}`;
+}
+
+export interface StrategyCoreGateInput {
+  readonly schemaVersion: 1;
+  readonly gateProfile: "runtime-1.0-core";
+  readonly coreProfileDigest: `sha256:${string}`;
+  readonly strategyResolutionFingerprint: `sha256:${string}`;
+  readonly effectiveSlots: readonly StrategySlotId[];
+  readonly unavailableSlots: readonly StrategySlotId[];
+  readonly inputDigest: `sha256:${string}`;
+}
+
+export interface CoreReleaseProfile {
+  readonly schemaVersion: "1.0.0";
+  readonly profileId: "runtime-1.0-core";
+  readonly profileRevision: number;
+  readonly status: "design-draft" | "frozen" | "superseded";
+  readonly requirementsVersion: string;
+  readonly requirementIds: readonly string[];
+  readonly blockingDecisionRefs: readonly string[];
+}
+```
+
+### Strategy registry 与 resolution 精确算法
+
+closed slot code-unit order 与 owner/minimum-module truth 是：
+
+| Slot | 允许 descriptor owner | `standard` owner | Minimum ready module |
+|---|---|---|---|
+| `agent-loop-driver` | ITEM-08 | ITEM-08 | `agent` |
+| `background-scheduler` | ITEM-25 | ITEM-25 | `session` |
+| `compaction` | ITEM-11 | ITEM-11 | `agent` |
+| `context-pack-assembler` | ITEM-11 | ITEM-11 | `agent` |
+| `model-resolution` | ITEM-03 | ITEM-03 | `model` |
+| `refinement` | ITEM-08、ITEM-17 | ITEM-08 | `agent` |
+| `taskboard-plan-ingestion` | ITEM-09 | ITEM-09 | `agent` |
+| `tool-scheduler` | ITEM-14 | ITEM-14 | `tool` |
+| `ui-control` | ITEM-31 | ITEM-31 | `ui-control` |
+
+hard-boundary closed order 是 `effect-pipeline, frozen-resolution, host-enforcement, operation-attempt-state, pending-state, policy-evaluator, resource-single-writer, system-tooling`。这些 ID 命中时返回 `STRATEGY_HARD_BOUNDARY_FORBIDDEN`；其他未知 slot 返回 `STRATEGY_SLOT_UNKNOWN`。`hardBoundaryDigest = SHA256(UTF8("prologue-strategy-hard-boundaries-v1\0" + fixed JSON string array))`。
+
+registry/resolver 按以下唯一规则工作：
+
+1. Registry 是 internal Runtime input，只能汇总 exact owner Item 的 current descriptor；每项绑定 `done` Work Order、passed commands 与 source revision。App/Plugin/文件扫描/函数名不能注册。descriptor 是 closed exact object；ref 必须 `kind=strategy`、revision 正整数，version 是 exact SemVer，sourceContractRef 必须 `kind=contract`。owner 必须属于上表，requiredModules 必须包含 slot minimum module并按 CTR-ITEM-01-006 closed module order canonicalize。
+2. `availability=available` 时必须有 lowercase `sha256:<64hex>` fingerprint 且无 unavailableReason；`unavailable` 时必须有 safe stable reason且无 fingerprint。`presetTags` 只能是 `[]` 或 `["standard"]`；每个 slot 最多一个 standard descriptor，且其 owner 必须等于上表 standard owner。Exact strategy ref 全 registry 唯一。
+3. fallback ref 必须指向 registry 内同一 slot 的另一 descriptor；trigger set 只允许上述 closed values、无重复并按 code-unit 排序。包含 `execution_failure` 时 `onErrorCodes` 必须是 1～32 个 safe stable code、排序且无重复；仅 preflight 时必须为空。fallback graph 不得 self-edge/cycle，且 chain depth 最大 1：fallback descriptor 不能再声明 fallback。
+4. `registryDigest = SHA256(UTF8("prologue-strategy-registry-v1\0" + canonicalRegistryJson))`；registry、descriptor、ExactRef、fallback 的固定键序分别按声明顺序，descriptors 按 `slot,ref.id,ref.revision` 排序；禁止 locale/time/path/random/function identity。
+5. selection request、explicitOverrides 与 runtimeDefaults 都是 closed exact；每个来源每 slot 最多一条，ref 必须存在且属于同 slot。两来源同时指定同 slot不是 conflict：唯一 precedence 是 **explicit override → Runtime default → standard tagged descriptor → unavailable**。Registry 本身只是候选池，不是第四个 precedence source；同优先级重复、ref/slot mismatch 才是 `STRATEGY_RESOLUTION_CONFLICT`。
+6. selected descriptor 必须 available，且 `minimum ready module ∪ descriptor.requiredModules` 在 current `RuntimeCapabilityTruthReceipt` 全为 `ready`。否则只在其 frozen fallback 声明包含 `preflight_unavailable`、fallback available、同 slot、required modules ready 时选择一次 `declared_fallback`；否则该 slot进入 unavailable且不执行。额外 ready module不能激活未选择 descriptor。
+7. `execution_failure` fallback 不在 resolution 时提前执行；receipt 只冻结 primary/fallback exact refs与 error allowlist。Runtime 仅在 primary Attempt 返回 allowlist 内 exact stable code时创建一次 linked fallback Attempt；timeout/cancel/unknown effect、未列 code、fallback 再失败均不得继续 fallback或解析 latest。
+8. requested 恰好九行并按 closed slot order；effective 与 unavailable 是其无交叠严格分区。`fingerprint = SHA256(UTF8("prologue-strategy-resolution-v1\0" + canonicalReceiptJsonWithoutRefAndFingerprint))`；`ref={kind:"strategy-resolution",id:"sr_" + fingerprint hex,revision:1}`。input 绑定 `runtimeInstanceId`、exact runRef、registryDigest、capabilityTruthDigest、source/descriptor/fallback 与 hardBoundaryDigest；output deep-copy/deep-freeze且无 caller alias。
+9. `createStrategyCoreGateInput` 只接受 schema-valid、`status=frozen`、`profileId=runtime-1.0-core` 的 Core Profile及已验证 receipt；按 slot order投影 effective/unavailable并绑定 profile file digest。它不读取/输出 Full Matrix allowlist，也不改变 registry；profile不符返回 `STRATEGY_PROFILE_SCOPE_MISMATCH`。
+
+trusted 验收测试 使用以下 pure seams：
+
+```ts
+export function createStrategyRegistry(input: readonly StrategyDescriptor[]): Readonly<StrategyRegistrySnapshot>;
+export function resolveStrategies(input: Readonly<{
+  runtimeInstanceId: string;
+  runRef: ExactRef<"run">;
+  request: StrategySelectionRequest;
+  registry: StrategyRegistrySnapshot;
+  capabilityTruth: RuntimeCapabilityTruthReceipt;
+}>): Readonly<StrategyResolutionReceipt>;
+export function createStrategyCoreGateInput(input: Readonly<{
+  receipt: StrategyResolutionReceipt;
+  coreProfile: CoreReleaseProfile;
+  coreProfileDigest: `sha256:${string}`;
+}>): Readonly<StrategyCoreGateInput>;
+```
+
+所有 invalid input 在 partial registry/receipt/gate output 前返回 stable non-retryable error；error/evidence 不含绝对路径、descriptor implementation、raw capability manifest或用户正文。
+
+ITEM-01 只注册/解析 descriptor 并生成 receipt；strategy 的输入、输出、error、Mock 与行为由对应 owner Item 定义。任一 strategy 都不能持有 Effect/Policy/Host/Operation-Attempt/Pending/单写 owner 或删除 `system-tooling` atom。
+
+### Five-domain clean-tarball E2E 与恢复证明
+
+`FiveDomainSpec/1` 是 `FX-ITEM-01-011` 的 closed canonical schema，也是本集成任务唯一允许由 ITEM-01 拥有的场景定义。它固定：package=`@prologue/sdk`；生产 public specifier exact set=`artifact,character,mcp,memory,skill,tool` 六个 subpath；测试唯一额外入口=`@prologue/sdk/testing`；七张 predecessor Work Order ID；65 个 exact CTR identity；ITEM-19 `examples/five-domains/src/memory.ts` 与 ITEM-23 `examples/five-domains/src/artifact.ts` 两个且仅两个 domain-owned fragment；ITEM-01 六个 root/test/fixture/harness 文件；以下 12 个有序 public operation；四个 crash window；以及 bounded evidence limits。fixture 不复制实现源码、evidence body、用户正文或 mutable latest。
+
+唯一 operation order 是：
+
+```text
+characters.create
+→ characters.resolveExecutor
+→ memory.create
+→ memory.query
+→ skills.register
+→ mcp.servers.create
+→ mcp.servers.connect
+→ mcp.servers.refreshTools
+→ tools.execute
+→ artifacts.harvest.fromResult
+→ artifacts.mutations.confirm
+→ runtime.reattach
+```
+
+MCP registry/transport 仍由 ITEM-21 拥有；MCP-discovered Tool 的 dispatch 只允许汇入 ITEM-14 `tools.execute`，不能由 root 调 MCP raw request/transport。Memory create 是唯一显式 Memory write，query/recall 前后 Memory revision/write count 必须不变。Artifact harvest 只能产生 candidate/intent，最终 entity mutation只由 `artifacts.mutations.confirm` 汇入 ITEM-23 `ArtifactApplicationService`。Character、Memory、Skill、Tool/MCP、Artifact 每个返回 ref 都是 exact `kind + id + revision`，禁止名称或 `latest` 重解析。
+
+```ts
+export interface FiveDomainSpec {
+  readonly schemaVersion: 1;
+  readonly fixtureId: "FX-ITEM-01-011";
+  readonly packageName: "@prologue/sdk";
+  readonly publicSpecifiers: readonly PublicSpecifier[];
+  readonly testingSpecifier: "@prologue/sdk/testing";
+  readonly predecessorWorkOrderIds: readonly string[];
+  readonly contractIds: readonly string[];
+  readonly domainOwnedFragments: readonly string[];
+  readonly rootOwnedFiles: readonly string[];
+  readonly operationOrder: readonly string[];
+  readonly crashWindows: readonly (
+    | "before-dispatch"
+    | "after-dispatch-before-terminal-receipt"
+    | "after-terminal-receipt-before-artifact-confirm"
+    | "after-artifact-confirm-before-reattach"
+  )[];
+  readonly limits: Readonly<{ maxEvents: 64; maxRefs: 32; maxSafeCodeBytes: 128 }>;
+  readonly specDigest: `sha256:${string}`;
+}
+
+export interface FiveDomainPredecessorCheck {
+  readonly workOrderId: string;
+  readonly revision: number;
+  readonly workOrderDigest: `sha256:${string}`;
+  readonly sourceRevision: string;
+  readonly state: "passed";
+}
+
+export interface FiveDomainPlan {
+  readonly schemaVersion: 1;
+  readonly specDigest: `sha256:${string}`;
+  readonly packageIdentity: Readonly<{ name: "@prologue/sdk"; version: string; tarballDigest: `sha256:${string}` }>;
+  readonly contractProjectionDigest: `sha256:${string}`;
+  readonly predecessorCheckDigest: `sha256:${string}`;
+  readonly operationOrder: readonly string[];
+  readonly crashWindows: readonly string[];
+  readonly planDigest: `sha256:${string}`;
+}
+
+export interface FiveDomainReceipt {
+  readonly schemaVersion: 1;
+  readonly verdict: "passed";
+  readonly specDigest: `sha256:${string}`;
+  readonly planDigest: `sha256:${string}`;
+  readonly traceDigest: `sha256:${string}`;
+  readonly terminalTruthDigest: `sha256:${string}`;
+  readonly orderedExactRefs: readonly Readonly<{ kind: string; id: string; revision: number }>[];
+  readonly effect: Readonly<{
+    pipelineStages: readonly ["prepare", "policy", "approval", "execute", "receipt"];
+    dispatchCount: 1;
+    replayed: false;
+    terminalState: "succeeded" | "reconciliation_required";
+  }>;
+  readonly reattach: Readonly<{ cleanProcess: true; sameTerminalTruth: true; duplicateEffectCount: 0 }>;
+  readonly cleanup: "completed";
+  readonly receiptDigest: `sha256:${string}`;
+}
+```
+
+实现脚本必须只暴露以下三个同步 pure seam；输入、输出均 deep-copy/deep-freeze且不得与 caller alias：
+
+```ts
+export function validateFiveDomainSpec(input: unknown): Readonly<FiveDomainSpec>;
+export function deriveFiveDomainPlan(input: Readonly<{
+  spec: FiveDomainSpec;
+  packageIdentity: FiveDomainPlan["packageIdentity"];
+  contractProjections: readonly Readonly<{ id: string; version: string; path: string; digest: `sha256:${string}` }>[];
+  predecessorChecks: readonly FiveDomainPredecessorCheck[];
+}>): Readonly<FiveDomainPlan>;
+export function verifyFiveDomainTrace(input: Readonly<{
+  plan: FiveDomainPlan;
+  trace: unknown;
+}>): Readonly<FiveDomainReceipt>;
+```
+
+`specDigest = SHA256(UTF8("prologue-five-domain-spec-v1\0" + canonical JSON without specDigest))`；plan/receipt 分别使用 `prologue-five-domain-plan-v1\0` 与 `prologue-five-domain-receipt-v1\0`。所有 closed set 先验证无重复，再按合同规定的固定 order 或 code-unit order canonicalize；禁止 `localeCompare`、clock、random、函数 identity、绝对 scratch path 或 provider frame进入 digest。
+
+`deriveFiveDomainPlan` 必须在任何安装/物化前，双向验证 current Work Order 的 65 个 CTR identity 与七张 current predecessor check；missing/extra/wrong revision/digest/state 一律零 plan。真实 CLI 只在该 pure preflight 通过后创建 OS `mkdtemp` 外部空 root，复制 current tarball 为 `vendor/prologue-sdk.tgz`，离线安装且禁止 workspace/link/git/registry fallback；source 与 test 只能 import 上述 public specifier，domain-owned fragment 只能读取两条 exact path。aggregate E2E 用独立子进程执行与重启，不能把内存对象传给 reattach process。
+
+四个 crash window 都必须在 frozen trace 中出现。`before-dispatch` 的 dispatchCount=0；`after-dispatch-before-terminal-receipt` 必须进入 `reconciliation_required` 且 restart 后 dispatchCount仍为1；terminal receipt后的两个 window可从 durable receipt/ref继续，但不得再次 dispatch。reattach process identity必须与初始 process不同，只接收 exact refs与receipt digests；相同 terminal truth digest、duplicateEffectCount=0、cleanup=`completed` 才能产生 passed receipt。
+
+trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边界、WO binding和 mutation matrix；它不伪造真实 tarball install、进程隔离、Effect/Host durability或六领域实现成功。`VAL-ITEM-01-007` 的真实 external clean-process E2E 与 `VAL-ITEM-01-016` 的独立 验收测试必须同时通过；七张 predecessor evidence还必须由 current WO current/accepted检查，三者不能互相替代。
 
 ## 合同表
 
 | Contract ID | Surface | Input / output | Error codes | Test double / consumer | Version |
 |---|---|---|---|---|---|
-| CTR-ITEM-01-001 | Package export resolver | `resolveExport(specifier, environment) → PackageExportResolution`；specifier 只允许上面的 closed union | `PACKAGE_EXPORT_UNKNOWN`、`PACKAGE_TARGET_UNSUPPORTED`、`DEEP_IMPORT_FORBIDDEN` | fixture tarball resolver；第三方 App、ITEM-27、ITEM-30 | npm SemVer；删除/改名/target 变化为 major |
-| CTR-ITEM-01-002 | API compatibility gate | `compareApi` 返回稳定排序 `ApiCompatibilityReport` | `API_REPORT_INVALID`、`API_BASELINE_MISSING`、`BREAKING_CHANGE_UNDECLARED` | additive/breaking reports；CI/release owner | gate schema `1`；分类规则改变升 major |
-| CTR-ITEM-01-003 | Package integrity gate | `inspectPackage` 返回有界 finding；passed 仅在 scanner 全部运行且零 deny finding | `FORBIDDEN_DEPENDENCY`、`UNREGISTERED_VENDOR`、`SECRET_DETECTED`、`PACKAGE_CONTENT_FORBIDDEN`、`SCANNER_UNAVAILABLE` | clean/contaminated tarball；CI、ITEM-30 | report schema `1`；新 deny rule 为 review_required |
-| CTR-ITEM-01-004 | Build identity / RC staging | `createBuildManifest` 绑定 source/toolchain/API/tarball/SBOM digest；同 package version 由 lease fencing | `BUILD_INPUT_INVALID`、`PROVENANCE_INCOMPLETE`、`BUILD_NON_DETERMINISTIC`、`RELEASE_VERSION_CONFLICT`、`STAGING_INCOMPLETE` | deterministic clock/source；release、support | manifest schema `1`；内容寻址 |
+| CTR-ITEM-01-001 | Package export resolver / canonical entrypoint generation / clean package consumption | `createEntrypointPlan` 按 `GenerationIdentity/1 → uniform identity header+payload → generated digests → plan` 无循环顺序纯计算 exact manifest/package/source-binding semantics；`emitEntrypoints` 只向 caller-owned external scratch 原子提交 21-source self-identifying overlay 并返回 identity/plan/file-set receipt；`resolveExport(specifier,environment)` 与 clean-consumer 三 seam 只消费同一 plan truth | `PACKAGE_EXPORT_UNKNOWN`、`PACKAGE_TARGET_UNSUPPORTED`、`DEEP_IMPORT_FORBIDDEN`、`ENTRYPOINT_INPUT_INVALID`、`ENTRYPOINT_MANIFEST_INVALID`、`ENTRYPOINT_PACKAGE_METADATA_INVALID`、`ENTRYPOINT_SOURCE_BINDING_INVALID`、`ENTRYPOINT_EMPTY_IMPLEMENTATION`、`ENTRYPOINT_PLAN_INVALID`、`ENTRYPOINT_SCRATCH_INVALID`、`ENTRYPOINT_EMIT_CONFLICT`、`ENTRYPOINT_EMIT_CANCELLED`、`ENTRYPOINT_EMIT_TIMEOUT`、`ENTRYPOINT_EMIT_FAILED`、`ENTRYPOINT_CLEANUP_FAILED`、`CLEAN_CONSUMER_RECIPE_INVALID`、`CLEAN_CONSUMER_IDENTITY_MISMATCH`、`CLEAN_CONSUMER_DEPENDENCY_INVALID`、`CLEAN_CONSUMER_IMPORT_SET_INVALID`、`CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`、`CLEAN_CONSUMER_RECEIPT_INVALID`、`CLEAN_CONSUMER_INSTALL_FAILED`、`CLEAN_CONSUMER_TYPECHECK_FAILED`、`CLEAN_CONSUMER_RUNTIME_FAILED`、`CLEAN_CONSUMER_CLEANUP_FAILED` | independent 21-row/identity/header/digest oracle + external `mkdtemp` real-fs/fault/crash/mutation 验收测试；WO-003/004/005/006、第三方 App、ITEM-27/30 | design anchor `entrypoint-generation-v4`；wire `generatorContract=entrypoint-generation-v3`、GenerationIdentity/generated-source/EntrypointPlan/EmissionReceipt `1`；ExportManifest `2`；clean recipe `2`、plan/receipt `1`；v4 不改 wire preimage/pins；specifier/target/environment/state/source-binding/identity/header/digest/atomic-commit 语义变化必须 governance/API review |
+| CTR-ITEM-01-002 | API compatibility gate | `buildCurrentApiSurface` 不接受scratch path；每次自行签发独立、never-reused、OS tmpdir直属的`prologue-api-*`与`prologue-entrypoints-*`两根，只把后者原样交给accepted emitter，并从fixed source binding生产同一candidate declaration graph；`generateApiSurface`绑定exact 21-entry plan/emission/source bytes并返回schema 2 report；`compareApi`对validated baseline/candidate/release type返回稳定排序schema 2 compatibility report | `API_INPUT_INVALID`、`API_PLAN_INVALID`、`API_DECLARATION_EMIT_FAILED`、`API_DECLARATION_GRAPH_INVALID`、`API_REPORT_BOUNDS_EXCEEDED`、`API_REPORT_INVALID`、`API_BASELINE_MISSING`、`API_BASELINE_INVALID`、`API_BASELINE_MISMATCH`、`API_COMPAT_INPUT_INVALID`、`BREAKING_CHANGE_UNDECLARED`、`API_REPORT_CANCELLED`、`API_REPORT_TIMEOUT`、`API_REPORT_CLEANUP_FAILED` | closed v2 mutation fixtures + independent declaration/signature/hash/dual-scratch lifecycle oracle；WO-006 BuildManifest、WO-009 CI/release | design anchor `api-surface-compat-v3`；surface/compat/Markdown marker仍为schema `2`、TypeScript `5.9.3`；v3只收窄scratch dispatch、ownership与recovery，不改report/compat preimage；entrypoint state/target、signature graph、preimage或分类规则改变须governance/API major review |
+| CTR-ITEM-01-003 | Package integrity gate | `inspectPackage({tarballPath,vendorRegistryPath,dependencyPolicyPath})` 只接受 regular-file 真实 npm gzip tarball、机器可验证 dependency policy 与已登记 vendor refs，返回有界 finding；passed 仅在全部 scanner 运行且零 deny finding | `FORBIDDEN_DEPENDENCY`、`UNREGISTERED_VENDOR`、`SECRET_DETECTED`、`PACKAGE_CONTENT_FORBIDDEN`、`SCANNER_UNAVAILABLE` | clean/contaminated tarball；CI、ITEM-30 | report/policy schema `1`；新 deny rule 为 review_required |
+| CTR-ITEM-01-004 | Build identity / RC staging | `createBuildManifest(BuildInput,candidateIdentity)` 绑定 source/toolchain/entrypoint plan/declaration graph/API/integrity/tarball/SBOM digest；同 package version 由 lease fencing | `BUILD_INPUT_INVALID`、`PROVENANCE_INCOMPLETE`、`BUILD_NON_DETERMINISTIC`、`RELEASE_VERSION_CONFLICT`、`STAGING_INCOMPLETE` | deterministic clock/source；release、support | manifest schema `2`；内容寻址 |
 | CTR-ITEM-01-005 | Testing entrypoint policy | `@prologue/sdk/testing` 只导出生产 Contract 的显式 test factories 与 capability declarations | `MOCK_CAPABILITY_NOT_CONFIGURED`、`MOCK_CONTRACT_MISMATCH`、`MOCK_SECURITY_CLAIM_FORBIDDEN` | 本身为 test surface；所有 Item 与 clean consumer | 跟随对应 public contract major |
-| CTR-ITEM-01-006 | capability preset / truth receipt | closed preset + explicit module overrides → deterministic composition plan；Host handshake 后返回 requested/effective/unavailable truth | `CAPABILITY_PRESET_UNKNOWN`、`CAPABILITY_OVERRIDE_CONFLICT`、`RUNTIME_CAPABILITY_UNAVAILABLE`、`CAPABILITY_TRUTH_INVALID` | deterministic resolver + Host matrix；ITEM-02/27/30、所有 starter | preset schema 1；module expansion 变化需 API/behavior review |
-| CTR-ITEM-01-007 | starter matrix / App adapter boundary | exact `AiAppStarterManifest`、published tarball、App-owned Contract/Function/Tool inputs → clean model/finite/multimodal/data/agent/adapter consumers + Host-swap receipt | `STARTER_MANIFEST_INVALID`、`STARTER_CAPABILITY_MISMATCH`、`ADAPTER_BOUNDARY_VIOLATION`、`HOST_SWAP_PARITY_FAILED` | copied clean workspaces；new App/AC-24 | starter manifest 1；template files project-owned |
-| CTR-ITEM-01-008 | five-domain integration owner | exact Character/Memory/Skill/Tool/Artifact/MCP public contracts + clean tarball → one root integration manifest/run/evidence | `FIVE_DOMAIN_CONTRACT_MISSING`、`FIVE_DOMAIN_OWNER_VIOLATION`、`FIVE_DOMAIN_E2E_FAILED` | domain test kits + Tauri consumer；AC-5/AC-13 | integration manifest 1；domain schemas remain owned by Items 18–23 |
-| CTR-ITEM-01-009 | exact capability coverage conformance gate | `requirements.md` §6.3/§6.5/§6.10 的三份 exact section snapshot + `FX-ITEM-01-012` reviewed mapping + machine trace manifest + accepted evidence-set digest → 每个 source row 的 exact requirement/link/gate/evidence 状态与 `CapabilityCoverageReport`；仅当 expected exact-set 相等、无 scope drift 且全部 required evidence 为 accepted 时 pass | `CAPABILITY_COVERAGE_INPUT_INVALID`、`CAPABILITY_COVERAGE_SPEC_INVALID`、`CAPABILITY_SCOPE_DRIFT`、`TRACEABILITY_MANIFEST_INVALID`、`CAPABILITY_LINK_MISSING`、`CAPABILITY_GATE_MISSING`、`CAPABILITY_EVIDENCE_MISSING`、`CAPABILITY_EVIDENCE_NOT_ACCEPTED`、`EVIDENCE_SET_DIGEST_MISMATCH` | reviewed golden spec + synthetic trace/evidence manifests；CI、M8/1.0 release owner；关闭 G4/G5/AC-12/AC-15/AC-16 | report/spec schema `1`；任何 row-key、in-scope disposition、required gate 或 acceptance 语义变化必须 security/governance review |
+| CTR-ITEM-01-006 | capability preset / module-registry-bound truth receipt | closed preset + exact override + internal owner-authored module registry → deterministic dependency-closed composition plan；current Host manifest 与 passed handshake command 返回 full requested/effective/unavailable/disabled truth、readiness 与 exact digests | `CAPABILITY_PRESET_UNKNOWN`、`CAPABILITY_MODULE_UNKNOWN`、`CAPABILITY_OVERRIDE_CONFLICT`、`CAPABILITY_REGISTRY_INVALID`、`CAPABILITY_PLAN_INVALID`、`RUNTIME_CAPABILITY_UNAVAILABLE`、`CAPABILITY_TRUTH_INVALID` | contract-frozen resolver/registry/Host matrix + mutation 验收测试；ITEM-02/27/30、所有 starter | preset/registry/plan/truth schema 1；baseline、module set/dependency、digest 或 availability 语义变化需 API/behavior/security review |
+| CTR-ITEM-01-007 | starter matrix / App adapter boundary | current exact 11-specifier activation cut + six `AiAppStarterManifest` + one `AppAdapterTemplateManifest`、tarball/capability truth/real Tauri direct checks、App-owned file digests → clean matrix + frozen `HostSwapReceipt` | `STARTER_ACTIVATION_CUT_MISMATCH`、`STARTER_MANIFEST_INVALID`、`STARTER_PACKAGE_BOUNDARY_INVALID`、`STARTER_CAPABILITY_MISMATCH`、`STARTER_ENVIRONMENT_MISMATCH`、`ADAPTER_BOUNDARY_VIOLATION`、`HOST_SECURITY_EVIDENCE_INVALID`、`HOST_SWAP_PARITY_FAILED` | contract-frozen activation/template/Host-swap mutation 验收测试；new App/AC-24、ITEM-27/30；schema 1 | matrix/manifest/receipt schema 1；template files project-owned；activation/composition/specifier/file/security/digest变化须 API/security review |
+| CTR-ITEM-01-008 | five-domain integration owner | `validateFiveDomainSpec → deriveFiveDomainPlan → verifyFiveDomainTrace` 绑定 exact package/65 CTR/7 current done predecessor checks/12 operations/4 crash windows，真实 CLI 再执行 external clean-process E2E | `FIVE_DOMAIN_SPEC_INVALID`、`FIVE_DOMAIN_CONTRACT_MISSING`、`FIVE_DOMAIN_PREDECESSOR_EVIDENCE_INVALID`、`FIVE_DOMAIN_PACKAGE_IDENTITY_MISMATCH`、`FIVE_DOMAIN_OWNER_VIOLATION`、`FIVE_DOMAIN_EXACT_REF_INVALID`、`FIVE_DOMAIN_MEMORY_MUTATION_INVALID`、`FIVE_DOMAIN_EFFECT_BYPASS`、`FIVE_DOMAIN_DUPLICATE_EFFECT_FORBIDDEN`、`FIVE_DOMAIN_REATTACH_INVALID`、`FIVE_DOMAIN_E2E_FAILED`、`FIVE_DOMAIN_TIMEOUT`、`FIVE_DOMAIN_CANCELLED`、`FIVE_DOMAIN_RECEIPT_INVALID`、`FIVE_DOMAIN_CLEANUP_FAILED` | design-frozen pure/mutation 验收测试 + domain TestKits + real clean-process aggregate E2E；AC-5/AC-13 | spec/plan/receipt schema 1；operation/owner/ref/effect/crash semantics变化需跨 Item contract/recovery review；domain schemas remain owned by Items 14/18～21/23 |
+| CTR-ITEM-01-009 | exact capability coverage conformance engine / Core gate | `gateProfile=runtime-1.0-core` 读取 frozen `core-release-profile.yaml`、current requirements、Item/CTR/BEH/WO、implementation paths、Git revision、必跑命令结果与 `StrategyCoreGateInput`，输出逐 requirement 的 direct-check 状态；不得读取 Full Matrix 来扩大 Core，也不得用 Core 缩减已启用模块的检查门 | `CAPABILITY_COVERAGE_INPUT_INVALID`、`CAPABILITY_COVERAGE_SPEC_INVALID`、`CAPABILITY_SCOPE_DRIFT`、`CAPABILITY_OWNER_MISSING`、`CAPABILITY_CONTRACT_MISSING`、`CAPABILITY_BEHAVIOR_MISSING`、`CAPABILITY_WORK_ORDER_MISSING`、`CAPABILITY_IMPLEMENTATION_MISSING`、`CAPABILITY_VALIDATION_NOT_PASSED`、`GIT_REVISION_MISMATCH`、`CORE_RELEASE_PROFILE_NOT_FROZEN`、`CORE_RELEASE_PROFILE_INVALID` | reviewed Core fixtures；CI、M8 Core release owner；关闭 G1/G4/AC-2 | report/profile/spec schema `1`；Core Profile、row-key 或 required check 语义变化必须 governance/security review |
+| CTR-ITEM-01-010 | Composable Core strategy registry / `standard` preset / Core release projection | exact owner descriptors + explicit overrides + Runtime defaults + standard tag + CTR-ITEM-01-006 capability truth → frozen nine-row `StrategyResolutionReceipt`；frozen Core Profile只生成 Core gate input且不触碰 Full Matrix | `STRATEGY_SLOT_UNKNOWN`、`STRATEGY_DESCRIPTOR_INVALID`、`STRATEGY_REGISTRY_INVALID`、`STRATEGY_RESOLUTION_CONFLICT`、`STRATEGY_PLAN_INVALID`、`STRATEGY_UNAVAILABLE`、`STRATEGY_FALLBACK_UNDECLARED`、`STRATEGY_HARD_BOUNDARY_FORBIDDEN`、`STRATEGY_PROFILE_SCOPE_MISMATCH`、`CORE_RELEASE_PROFILE_INVALID` | contract-frozen registry/selection/fallback/profile matrix + mutation 验收测试；ITEM-03/08/09/11/14/25/31、Runtime composition/Core release；schema `1` | 新 non-standard descriptor additive；slot/owner/minimum-module/precedence/fallback/digest/hard-boundary/Core projection变化必须 governance/security review |
+| CTR-ITEM-01-011 | Full Capability Matrix release gate | current requirements §5 + current Item/CTR/BEH/WO/code/test results + reviewed consumer/Nexus identity spec + current lock/WO/YAML bytes → 208 P0 + 4 consumers + 248 Nexus = 460-row report；已启用模块的 P0 public contract由同一 direct-check closure覆盖，不另建重复状态库；不读取 Core Profile 缩表 | `FULL_MATRIX_INPUT_INVALID`、`FULL_MATRIX_SPEC_INVALID`、`FULL_MATRIX_P0_SET_MISMATCH`、`CAPABILITY_OWNER_MISSING`、`CAPABILITY_CONTRACT_MISSING`、`CAPABILITY_BEHAVIOR_MISSING`、`CAPABILITY_WORK_ORDER_MISSING`、`CAPABILITY_IMPLEMENTATION_MISSING`、`CAPABILITY_VALIDATION_NOT_PASSED`、`GIT_REVISION_MISMATCH`、`CONSUMER_SOURCE_LOCK_INVALID`、`CONSUMER_CUTOVER_COVERAGE_MISMATCH`、`CONSUMER_CUTOVER_CHECK_FAILED`、`NEXUS_DISPOSITION_SET_MISMATCH`、`NEXUS_DISPOSITION_CHECK_FAILED`、`FULL_MATRIX_REPORT_BOUNDS_EXCEEDED` | design-frozen exact fixture/mutation tests + current source/surface audits；M9/ITEM-24/30/所有 P0 owner | spec/report schema `1`；P0从current requirements机械派生，consumer/Nexus identity变化必须重新评审 |
+| CTR-ITEM-01-012 | Tauri thin public-package composition / native bundle + ACL conformance | `validateTauriThinSpec → deriveTauriThinConformancePlan → createTauriThinReceipt` 把同一 current RC 的 implemented `@prologue/sdk/host/tauri`、native workspace/lock + 三 crate + plugin build/permission bundle、六文件 + Cargo.lock + `prologue-host:default` 示例与 current ITEM-02 Host/Clock source revision 和 passed validation 绑定；JS 只 typecheck，Rust 以 installed npm package 内固定 path dependency 做 locked/offline metadata + check | `TAURI_THIN_SPEC_INVALID`、`TAURI_THIN_DEPENDENCY_INVALID`、`TAURI_THIN_PACKAGE_IDENTITY_MISMATCH`、`TAURI_THIN_HOST_SURFACE_INVALID`、`TAURI_THIN_NATIVE_BUNDLE_INVALID`、`TAURI_THIN_SECURITY_EVIDENCE_INVALID`、`TAURI_THIN_BUILD_UNAVAILABLE`、`TAURI_THIN_BUILD_FAILED`、`TAURI_THIN_TIMEOUT`、`TAURI_THIN_CANCELLED`、`TAURI_THIN_RECEIPT_INVALID`、`TAURI_THIN_CLEANUP_FAILED` | design-frozen pure/mutation 验收测试 + real external npm install/Cargo locked-offline validation + current WO-ITEM-02-008/012 必跑命令；AC-6/KIT-04、desktop consumers | spec/native-manifest/plan/receipt schema `1`；public export、native workspace/file/permission set/path、Cargo lock、Host security check 或 environment matrix 变化须 package + Host security review |
+| CTR-ITEM-01-013 | Architecture scanner / package-resolution-only gate | `resolveExport` 只消费 current WO-ITEM-01-002 `entrypoint-generation-v4` planner（wire `generatorContract` 仍 v3）并返回四字段 resolution；`checkArchitecture` 以 TypeScript 5.9.3 AST、fixed roots 与 closed FX-ITEM-01-002 执行五条 dependency rules，返回 canonical bounded `ArchitectureReport/1`；production roots 内的 governance test 与产品 source 同样受 dependency-position nonliteral fail-closed 约束 | `PACKAGE_EXPORT_UNKNOWN`、`PACKAGE_TARGET_UNSUPPORTED`、`DEEP_IMPORT_FORBIDDEN`、`ARCHITECTURE_INPUT_INVALID`、`ARCHITECTURE_FIXTURE_INVALID`、`ARCHITECTURE_PACKAGE_TRUTH_INVALID`、`ARCHITECTURE_PATH_INVALID`、`ARCHITECTURE_SOURCE_UNREADABLE`、`ARCHITECTURE_PARSE_FAILED`、`ARCHITECTURE_DEPENDENCY_UNRESOLVED`、`ARCHITECTURE_REPORT_INVALID`、`ARCHITECTURE_SCAN_CANCELLED`、`ARCHITECTURE_SCAN_TIMEOUT`；finding另用三stable codes | independent AST/path/hash/CLI mutation 验收测试；WO-ITEM-01-002-A source-conformance regression；WO-ITEM-01-009 CI/release、WO-004/005/006；不授予 capability state | design anchor `architecture-scanner-v2`；fixture `2`、report `1`；parser/rule/path class/specifier/report/preimage/exit语义变化必须 governance/architecture review |
 
 ## 错误与安全上下文
 
@@ -211,22 +1449,60 @@ export interface AiAppStarterManifest {
 export interface GovernanceError extends Error {
   readonly code:
     | "PACKAGE_EXPORT_UNKNOWN" | "PACKAGE_TARGET_UNSUPPORTED" | "DEEP_IMPORT_FORBIDDEN"
+    | "ENTRYPOINT_INPUT_INVALID" | "ENTRYPOINT_MANIFEST_INVALID"
+    | "ENTRYPOINT_PACKAGE_METADATA_INVALID" | "ENTRYPOINT_SOURCE_BINDING_INVALID"
+    | "ENTRYPOINT_EMPTY_IMPLEMENTATION" | "ENTRYPOINT_PLAN_INVALID"
+    | "ENTRYPOINT_SCRATCH_INVALID" | "ENTRYPOINT_EMIT_CONFLICT"
+    | "ENTRYPOINT_EMIT_CANCELLED" | "ENTRYPOINT_EMIT_TIMEOUT"
+    | "ENTRYPOINT_EMIT_FAILED" | "ENTRYPOINT_CLEANUP_FAILED"
+    | "CLEAN_CONSUMER_RECIPE_INVALID" | "CLEAN_CONSUMER_IDENTITY_MISMATCH"
+    | "CLEAN_CONSUMER_DEPENDENCY_INVALID" | "CLEAN_CONSUMER_IMPORT_SET_INVALID"
+    | "CLEAN_CONSUMER_EXECUTION_SET_MISMATCH" | "CLEAN_CONSUMER_RECEIPT_INVALID"
+    | "CLEAN_CONSUMER_INSTALL_FAILED" | "CLEAN_CONSUMER_TYPECHECK_FAILED"
+    | "CLEAN_CONSUMER_RUNTIME_FAILED" | "CLEAN_CONSUMER_CLEANUP_FAILED"
     | "API_REPORT_INVALID" | "API_BASELINE_MISSING" | "BREAKING_CHANGE_UNDECLARED"
+    | "ARCHITECTURE_INPUT_INVALID" | "ARCHITECTURE_FIXTURE_INVALID"
+    | "ARCHITECTURE_PACKAGE_TRUTH_INVALID" | "ARCHITECTURE_PATH_INVALID"
+    | "ARCHITECTURE_SOURCE_UNREADABLE" | "ARCHITECTURE_PARSE_FAILED"
+    | "ARCHITECTURE_DEPENDENCY_UNRESOLVED" | "ARCHITECTURE_REPORT_INVALID"
+    | "ARCHITECTURE_SCAN_CANCELLED" | "ARCHITECTURE_SCAN_TIMEOUT"
+    | "ARCHITECTURE_LAYER_VIOLATION"
     | "FORBIDDEN_DEPENDENCY" | "UNREGISTERED_VENDOR" | "SECRET_DETECTED"
     | "PACKAGE_CONTENT_FORBIDDEN" | "SCANNER_UNAVAILABLE" | "BUILD_INPUT_INVALID"
     | "PROVENANCE_INCOMPLETE" | "BUILD_NON_DETERMINISTIC" | "RELEASE_VERSION_CONFLICT"
     | "STAGING_INCOMPLETE" | "MOCK_CAPABILITY_NOT_CONFIGURED"
     | "MOCK_CONTRACT_MISMATCH" | "MOCK_SECURITY_CLAIM_FORBIDDEN"
-    | "CAPABILITY_PRESET_UNKNOWN" | "CAPABILITY_OVERRIDE_CONFLICT"
-    | "RUNTIME_CAPABILITY_UNAVAILABLE" | "CAPABILITY_TRUTH_INVALID"
+    | "CAPABILITY_PRESET_UNKNOWN" | "CAPABILITY_MODULE_UNKNOWN"
+    | "CAPABILITY_OVERRIDE_CONFLICT" | "CAPABILITY_REGISTRY_INVALID"
+    | "CAPABILITY_PLAN_INVALID" | "RUNTIME_CAPABILITY_UNAVAILABLE"
+    | "CAPABILITY_TRUTH_INVALID"
     | "STARTER_MANIFEST_INVALID" | "STARTER_CAPABILITY_MISMATCH"
     | "ADAPTER_BOUNDARY_VIOLATION" | "HOST_SWAP_PARITY_FAILED"
-    | "FIVE_DOMAIN_CONTRACT_MISSING" | "FIVE_DOMAIN_OWNER_VIOLATION"
-    | "FIVE_DOMAIN_E2E_FAILED" | "CAPABILITY_COVERAGE_INPUT_INVALID"
+    | "FIVE_DOMAIN_SPEC_INVALID" | "FIVE_DOMAIN_CONTRACT_MISSING"
+    | "FIVE_DOMAIN_PREDECESSOR_EVIDENCE_INVALID"
+    | "FIVE_DOMAIN_PACKAGE_IDENTITY_MISMATCH" | "FIVE_DOMAIN_OWNER_VIOLATION"
+    | "FIVE_DOMAIN_EXACT_REF_INVALID" | "FIVE_DOMAIN_MEMORY_MUTATION_INVALID"
+    | "FIVE_DOMAIN_EFFECT_BYPASS" | "FIVE_DOMAIN_DUPLICATE_EFFECT_FORBIDDEN"
+    | "FIVE_DOMAIN_REATTACH_INVALID" | "FIVE_DOMAIN_E2E_FAILED"
+    | "FIVE_DOMAIN_TIMEOUT" | "FIVE_DOMAIN_CANCELLED"
+    | "FIVE_DOMAIN_RECEIPT_INVALID" | "FIVE_DOMAIN_CLEANUP_FAILED"
+    | "CAPABILITY_COVERAGE_INPUT_INVALID"
     | "CAPABILITY_COVERAGE_SPEC_INVALID" | "CAPABILITY_SCOPE_DRIFT"
-    | "TRACEABILITY_MANIFEST_INVALID" | "CAPABILITY_LINK_MISSING"
-    | "CAPABILITY_GATE_MISSING" | "CAPABILITY_EVIDENCE_MISSING"
-    | "CAPABILITY_EVIDENCE_NOT_ACCEPTED" | "EVIDENCE_SET_DIGEST_MISMATCH";
+    | "CAPABILITY_OWNER_MISSING" | "CAPABILITY_CONTRACT_MISSING"
+    | "CAPABILITY_BEHAVIOR_MISSING" | "CAPABILITY_WORK_ORDER_MISSING"
+    | "CAPABILITY_IMPLEMENTATION_MISSING" | "CAPABILITY_VALIDATION_NOT_PASSED"
+    | "GIT_REVISION_MISMATCH"
+    | "CORE_RELEASE_PROFILE_NOT_FROZEN" | "FULL_MATRIX_INPUT_INVALID"
+    | "FULL_MATRIX_SPEC_INVALID" | "FULL_MATRIX_P0_SET_MISMATCH"
+    | "CONSUMER_SOURCE_LOCK_INVALID" | "CONSUMER_CUTOVER_COVERAGE_MISMATCH"
+    | "CONSUMER_CUTOVER_CHECK_FAILED" | "NEXUS_DISPOSITION_SET_MISMATCH"
+    | "NEXUS_DISPOSITION_CHECK_FAILED" | "FULL_MATRIX_REPORT_BOUNDS_EXCEEDED"
+    | "STRATEGY_SLOT_UNKNOWN" | "STRATEGY_DESCRIPTOR_INVALID"
+    | "STRATEGY_REGISTRY_INVALID" | "STRATEGY_RESOLUTION_CONFLICT"
+    | "STRATEGY_PLAN_INVALID" | "STRATEGY_UNAVAILABLE"
+    | "STRATEGY_FALLBACK_UNDECLARED" | "STRATEGY_HARD_BOUNDARY_FORBIDDEN"
+    | "STRATEGY_PROFILE_SCOPE_MISMATCH"
+    | "CORE_RELEASE_PROFILE_INVALID";
   readonly retryable: boolean;
   readonly ruleId?: string;
   readonly relativeRef?: string;
@@ -236,15 +1512,197 @@ export interface GovernanceError extends Error {
 
 不得包含绝对路径、环境变量值、文件正文、token、registry credential 或 raw scanner match。Finding 按 `ruleId,relativeRef,contentDigest` 稳定排序；超过 200 条时返回前 200 条和 `truncated: true`，但 verdict 仍失败。
 
+### Architecture scanner v2 与唯一 dependency truth
+
+`scripts/check-architecture.mjs` 是 build-time internal module，不进入 `@prologue/sdk` package export/API report。runtime named exports恰好为 `ArchitectureScannerError`、`resolveExport`、`checkArchitecture`；上文 `Architecture*` interfaces只是本 Contract 的类型记法。module import不扫描仓库、不写文件/输出、不改`process.exitCode`。
+
+```ts
+resolveExport(
+  specifier: unknown,
+  environment: unknown,
+): Promise<Readonly<PackageExportResolution>>;
+
+checkArchitecture(
+  input: ArchitectureScanInput,
+): Promise<Readonly<ArchitectureReport>>;
+```
+
+`resolveExport`只能用accepted `createEntrypointPlan`读取 export manifest、SDK package manifest与唯一root source binding；不得独立扫描目录或复制21-entry registry。它只返回`specifier/importPath/typesPath/environments`；plan的state/reason/source/generation identity不进入output。deep `@prologue/sdk/*` extra、其他unknown与unsupported environment分别为`DEEP_IMPORT_FORBIDDEN/PACKAGE_EXPORT_UNKNOWN/PACKAGE_TARGET_UNSUPPORTED`。
+
+scanner parser固定root exact-pinned `typescript@5.9.3`：每个source调用`ts.createSourceFile(relativeRef,text,ts.ScriptTarget.ES2024,true,ts.getScriptKindFromFileName(relativeRef))`，以version-anchored structural cast读取`parseDiagnostics`，再只用`ts.forEachChild`。提取`ImportDeclaration`、`ExportDeclaration`、external `ImportEqualsDeclaration`、`ImportTypeNode`、literal dynamic `import()`与identifier `require()`；StringLiteral/NoSubstitutionTemplateLiteral以外的dependency argument fail `ARCHITECTURE_DEPENDENCY_UNRESOLVED`。type-only/value edge同规则；comments、ordinary strings、regex与inert template text不形成edge。JSON以fatal UTF-8、`ts.parseJsonText`、parse diagnostics与duplicate-key walk解析，不以`JSON.parse`掩盖duplicate。
+
+`FX-ITEM-01-002` schema 2按固定顺序拥有且只拥有五条rule：
+
+1. `DOMAIN_DEPENDENCY_DIRECTION`：Domain只可依赖同domain Domain或kernel；否则`ARCHITECTURE_LAYER_VIOLATION`。
+2. `APPLICATION_DEPENDENCY_DIRECTION`：Application只可依赖kernel、同domain Domain/Application/Ports或任意explicit Public；否则同code。
+3. `PUBLIC_FACADE_DEPENDENCY_DIRECTION`：Public只可依赖kernel、同domain Application/Public或其他domain explicit Public；否则同code。
+4. `CONSUMER_PUBLIC_IMPORT_BOUNDARY`：`examples/**`/`templates/**`只可使用accepted 21 public specifier且不得reach SDK src/dist；否则`DEEP_IMPORT_FORBIDDEN`。
+5. `ADEPTIFY_RUNTIME_DEPENDENCY`：source edge与package `dependencies/optionalDependencies/peerDependencies`禁止`@adeptify`/`@adeptify/*`；否则`FORBIDDEN_DEPENDENCY`。devDependency不属于runtime rule。
+
+production roots exact为required `packages,scripts`与optional`examples,templates`；source extensions为`.cjs,.cts,.js,.jsx,.mjs,.mts,.ts,.tsx`，ignored real-directory names为`.generated,coverage,dist,node_modules,target`。root package manifest与`packages/examples/templates`下package manifests进入package set。每file最多1 MiB、最多10,000 source/64 MiB source bytes/1,000 package manifests。fixture mode只接受OS`mkdtemp`生成、basename前缀`prologue-architecture-`、与repo互不包含的absolute external root，并镜像同一fixed paths；API不接受自由roots/path数组。
+
+所有root-to-leaf component以`lstat`拒绝symlink/special/escape，再记录`dev/ino/mode/type`与raw bytes；报告前按同路径重验identity/type/bytes。parent/root swap、optional root appear/disappear、delete/recreate或byte drift一律fail且不重试。abort由caller提供exact signal和`ARCHITECTURE_SCAN_CANCELLED/TIMEOUT`，scanner不建timer；input shape优先，此后在每个I/O/parse/evaluate边界检查，命中无partial report。并发scan无shared cache/Map/lock/write；crash后从头运行。
+
+finding按`(ruleId,relativeRef,contentDigest,code)` UTF-16 code-unit去重排序；每source/rule/code最多一行。`totalFindingCount`保留完整unique count，output取前200，超过则`truncated=true`且verdict仍failed。source/package set rows恰好`{relativeRef,byteLength,contentDigest}`并按relativeRef排序。canonical JSON递归按code-unit排序object key、保留contract array order，只接受JSON-safe value。
+
+```text
+ruleSetDigest            = SHA256(UTF8("prologue-architecture-rule-set-v2\0" + canonicalJson(validatedFixture)))
+packageManifestSetDigest = SHA256(UTF8("prologue-architecture-package-set-v1\0" + canonicalJson(packageRows)))
+sourceSetDigest          = SHA256(UTF8("prologue-architecture-source-set-v1\0" + canonicalJson(sourceRows)))
+reportDigest             = SHA256(UTF8("prologue-architecture-report-v1\0" + canonicalJson(reportWithoutReportDigest)))
+```
+
+fixtureDigest是fixture raw bytes；exportManifestDigest/generationIdentityDigest/entrypointPlanDigest直接消费并复验accepted planner output。report无capability/readiness、specifier/source正文、absolute path、dependency value、PID/time/locale/scratch。error class固定`name=ArchitectureScannerError/message=code/retryable=false`，enumerable fields只有`code,retryable,causeRef?`；causeRef closed set为`argv|cwd|fixture|export-manifest|package-manifest|package-info|entrypoint-plan|scan-root|source|report|abort`，不保留raw cause。
+
+CLI只接受`--verify-only`与`--verify-only --json`。clean text输出`ARCHITECTURE_VALID\n` exit0；clean JSON输出canonical report+LF exit0；findings text仅stderr `ARCHITECTURE_VIOLATION\n` exit1；findings JSON仅stdout failed report+LF exit1；operational error仅stderr `<stable-code>\n` exit1。marker不是error code；任一输出在完整构造后一次write。
+
+amendment前`packages/sdk/src/session/domain/operation-ref.ts`与`session.ts` type-import`../../host/contract.js`，按rule 1必须失败，type-only无豁免。execution须等 `WO-ITEM-02-002-D` 与 `WO-ITEM-04-001-A` 均为 `done` 且必跑命令通过：前者把 `ExactRef<K>` / `OwnerScope` 唯一 declaration迁到`kernel/identity.ts`，后者让两份Domain直接消费kernel并将Host destroy receipt在Application exact校验后投影为narrow Domain proof。ITEM-01不得自行移动产品类型、复制owner、新增exception或猜post-amendment SHA。
+
+### Entrypoint generation plan、package metadata 与唯一 emission 边界
+
+`entrypoint-generation-v4` 是 Work Order/安全与验收设计 anchor；它只收窄 caller-owned scratch threat model、冻结 Proxy/error normalization 和 target bounded-read oracle，不修改 generated wire semantics。因此 `GenerationIdentityV1.generatorContract` 仍故意保持 `entrypoint-generation-v3`，GenerationIdentity/header/payload/plan/receipt schemas 与下文全部 current M1 digest pins 均不变。不得因 design anchor 升为 v4 而改写 wire field或现场重签 pins。
+
+`ACT-ITEM-01-002` 的 current M1 cut 只接受 `FX-ITEM-01-001` 的 raw bytes；其 SHA-256 必须为 `sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b`。历史 17-entry inventory、目录扫描、export-map key 推导和实现者自建 allowlist 都不是输入。manifest 必须是 UTF-8、LF、final LF、无 BOM/CR/NUL，顶层与每行 closed exact，21 行按 specifier UTF-16 code-unit 升序；除 `host/tauri` 严格为 `['tauri']` 外，其余均严格为 `['node','browser','tauri']`。
+
+`packages/sdk/package.json` raw bytes 必须是 two-space pretty JSON + final LF，顶层 key 顺序和 exact set 为 `name,version,type,types,exports,peerDependencies,peerDependenciesMeta`：`name='@prologue/sdk'`、`version='1.0.0-rc.3'`、`type='module'`、`types='./dist/index.d.ts'`。`exports` 按 manifest 行顺序生成 21 个 key，root key 为 `.`，其余为 `./<subpath>`；每个 target 只有按 `types,import` 顺序的两键，值与 manifest exact 相等。`peerDependencies` 只有 `'@tauri-apps/api':'2.11.1'`，`peerDependenciesMeta` 只有 `'@tauri-apps/api':{optional:true}`。不允许 `main/module/browser/require/default`、script、lifecycle、dependency/devDependency/optionalDependency、第二 peer、range/tag/path/git/workspace/link/url 或 deep export。optional peer 只避免 Node/browser consumer 被迫安装 Tauri；它不会把 `host/tauri` 变成 Node/browser capability，environment truth 始终来自 manifest/plan，Tauri consumer 必须自行安装 exact peer。
+
+current source-binding input 必须恰好一行：`@prologue/sdk / ITEM-01 / packages/sdk/src/package-info.ts`。source bytes 恰好为两条 named export 加 final LF：`PACKAGE_NAME='@prologue/sdk'` 与 `SDK_VERSION='1.0.0-rc.3'`。其余 20 个 specifier 必须没有 binding；即使仓库中偶然存在同名 source，也不得自动激活。binding path 只允许 repository-relative POSIX path，无 empty/`.`/`..`/backslash/NUL/absolute/drive prefix；source bytes 是 fatal UTF-8、LF、final LF、无 BOM/CR/NUL 且必须含真实 named export，blank/comment-only/`export {}` 不能标记 implemented。
+
+`createEntrypointPlan` 是 synchronous pure function：入口立即拷贝三类 caller-owned bytes/array，不读 filesystem/env/clock/random/process，不打印或改 `process.exitCode`；返回 deep-copied/deep-frozen plain data。它按下列唯一 preimage 签发 schema-1 plan：
+
+1. `exportManifestDigest` 和 `packageManifestDigest` 分别是 raw bytes 的 `sha256:<lowercase hex>`；source ref digest 是 source raw bytes 的同算法。
+2. `sourceBindingSetDigest = SHA256(UTF8('prologue-entrypoint-source-bindings-v1\0' + canonicalJson(sourceRefs)))`；source refs 按 specifier code-unit 排序，字段严格为 `specifier,ownerItem,path,digest`，不携带 source body。
+3. 每个 `generatedSourcePath` 由 import target 唯一映射：去掉 `./dist/`和 `.js`，前缀 `packages/sdk/src/`并加 `.ts`；因此 root 为 `packages/sdk/src/index.ts`、Host 为 `packages/sdk/src/host/tauri.ts`。先按页首 `GenerationIdentityV1` 构造 closed preimage：除 `generatedBodyKind` 外每个 entry field 与未带 generated digest 的 plan semantic row 相同；root body kind 只能 `root-package-info-reexport-v1`，其余只能 `unavailable-empty-module-v1`。`generationIdentityDigest = SHA256(UTF8('prologue-entrypoint-generation-identity-v1\0' + canonicalJson(identity)))`。identity 严禁包含自身 digest、generated digests、plan/fileSet/receipt digest，所以无计算环。
+4. 每个 generated source 第一行 raw bytes 恰好 `// @generated by prologue-entrypoint-v1; identity=<generationIdentityDigest>\n`，其中 digest 是 `sha256:` + 64 lowercase hex；header 不得有 BOM/CR/多余空格/第二 identity/time/PID/path。root payload 恰好 `export * from "./package-info.js";\n`，其余 20 行 payload 恰好 `export {};\n`。`generatedSourceDigest` 对 header + payload 全部 raw bytes 计算。该 header 是 inert TypeScript comment，不是 capability/security/signature evidence。
+5. plan entries 恰好 21 行并按 specifier code-unit 排序。plan 必须带同一 `generationIdentityDigest`；`planDigest = SHA256(UTF8('prologue-entrypoint-plan-v1\0' + canonicalJson(planWithoutPlanDigest)))`。canonical JSON 只接受 plain JSON data，object key 递归按 UTF-16 code-unit 排序，array 保留已冻结的合同顺序，数字必须 finite safe integer；禁止 locale sort、insertion order、time、absolute path、random 和 function identity。
+
+current M1 exact pins 为：package manifest raw `sha256:1740f9a45a21a27b426198979bbfad33d10da371d4d85fb2652fb71886de6073`，package-info raw `sha256:73fbe2beb0757e042ccf9075616c23284ad5c5cf6e33dc0f8323387c2c8442e0`，source-binding set `sha256:ff8f0d1a67ff2c964d664d64d2ba87d4bda8394e9d8d38530c7657a641657071`，generation identity `sha256:d07698cf732348e051af8b5ad3ddc67d7895d84d07d8c5ccdaace0100207ed0f`，root/unavailable generated digests 分别为 `sha256:de113b91ee989eee9ecee09111637fb252fc82be975bc350f60bc3ac6ee9d723` / `sha256:200ee1acedc6cbfbde9bfd68f3286afe0a2a8c642517193a9375e3863fa94205`，file set `sha256:c2601344131630adeb68679b100562d5e04d202e54cf28231f51dd696b3ec4d1`，plan `sha256:1041f5ace368aa8b57dbced512fff25f28b7577ae360f8f0f64e3db2be9698e3`。完整 emitted/no-op receipt digest 分别为 `sha256:f7ff25a16c635212cdbe2efe5f8cf3ed7ca91018894206d4a9261b263e9e7b95` / `sha256:5bad852eabc02fec19c7e11303518176013dcca722ce156245c359d0cf24a92a`。
+
+`emitEntrypoints` 是唯一 I/O API。它首先在零写入下重建 identity preimage、header/payload、generated digests 与 plan digest，然后要求 `repositoryRoot` 与 `scratchRoot` 都是 absolute real directory、输入必须恰好等于 realpath，两者无包含/被包含关系。scratch 必须由 caller 以 OS `mkdtemp` 创建，初始只允许 empty，或恰好含一棵已完成且与 plan 逐字节相等的 `entrypoints/`。same identity exact target 零写入 no-op；exact 21-path、uniform valid header、closed payload 但 identity 不同的 target 是 `ENTRYPOINT_EMIT_CONFLICT`；mixed/malformed identity、调用边界已存在的 symlink、non-regular/special file、extra/missing/wrong payload、过宽 root、repo-local root 一律 `ENTRYPOINT_SCRATCH_INVALID`。每个 existing target file 必须在 `readFile` 前以 `lstat.size` 与该 path 的 exact expected generated byte length比较；不等时不读正文并 fail closed。禁止 Map、sidecar、mtime/xattr 或其他第二 identity owner。
+
+scratch 是 caller-owned 的合作 build boundary。从 API 进入到 Promise settle 期间，caller 与非本 emitter 不得 rename/reparent/replace `scratchRoot`、其 parent 或任一已验证 path component，不得瞬时换入 symlink 后再恢复。emitter 要求在主要 read/write/rename 前后重验可观测的 component `type/dev/ino`、root realpath 与 target bytes，任一可观测 drift 都 fail closed；这些检查不是 dirfd-relative `openat`/`renameat`，不得宣称能阻止或证明不存在检查间隙中的瞬时 swap。这一类非合作替换是 caller precondition violation，不引入 native helper来扩大本 Contract。
+
+emitter 在 scratch 内用 sibling `mkdtemp('.entrypoints-stage-')` 物化 21 个 source，每个 file 用 exclusive create/write/fsync/close，对全部受影响 directory 与 stage root 完成 fsync 后只用一次 same-filesystem directory rename 提交为 `entrypoints/`。rename 是 visible commit fence；其后 abort 不再生效，但必须继续 `fsync(scratch)` 并重读 target exact set/type/size/header/payload/digest，两步都成功后才可签 passed receipt。rename 前 target 不可见；任一 pre-commit write/fsync/cancel/timeout 失败都删除自己的 stage，target 仍不存在。若无法证明 cleanup，返回 `ENTRYPOINT_CLEANUP_FAILED`，caller 必须隔离/删除整个 scratch，不得续跑。rename 已成功但 parent fsync 或 target 重验失败时返回 `ENTRYPOINT_EMIT_FAILED`并不签 passed receipt；从该 Promise reject 起，discard/quarantine 整根 scratch 是 caller obligation，caller 不得将其重新传给 emitter。stateless emitter 禁用 sidecar/Map/xattr 记录该历史，也不声称能从与 direct-crash complete target 相同的 bytes 识别 caller 违规复用。
+
+已存在的 complete exact same-identity target 零写入返回 `outcome='no_op'`，其唯一合法来源是先前已通过的 emit 或没有向 caller 返回 caught failure 的 direct crash。两个合作的同 plan emitter 可在调用期间各自管理 stage，最多一个 rename 成功；另一个必须删除自己 stage、重验 target 的 uniform identity/bytes 并返回 no-op。不同 semantic plan 即使 payload 都是 `export {}`，header bytes 仍不同，竞争返回 `ENTRYPOINT_EMIT_CONFLICT`且不覆盖。direct crash 后若 target 不存在，caller discard 旧 scratch 并在新 `mkdtemp` 重跑；若 target 是 21-path complete uniform identity target，新进程对 current identity 返回 no-op、对 foreign identity 返回 conflict；mixed/malformed/partial/leftover-stage 使整个 scratch discard/quarantine。这是 caller-owned cooperative build atomicity，identity header 不是签名或 OS sandbox。
+
+emitter 只能证明 plan 内部 closed consistency 与 target content identity，不能在未收到 raw inputs 时证明 plan 来源；build owner 必须传入由 current raw package/manifest/source-binding 重算且验证通过的 `createEntrypointPlan` result。伪造整份 self-consistent plan 并控制 caller-owned scratch 的 hostile caller 不在本 Contract 承诺内，不得用 header 声称签名或 Host security。
+
+receipt 的 files 恰好 21 行，按 path code-unit 排序、只含 relative path/digest；其 `generationIdentityDigest` 必须与 plan 与所有 file header 一致。`fileSetDigest = SHA256(UTF8('prologue-entrypoint-file-set-v1\0' + canonicalJson(files)))`；`receiptDigest = SHA256(UTF8('prologue-entrypoint-emission-receipt-v1\0' + canonicalJson(receiptWithoutReceiptDigest)))`。receipt 不包含 absolute path、temp name、PID、clock、abort reason、source body、errno 或 command output。两个 API 对上述失败都抛出 `EntrypointGenerationError`（是 `GovernanceError` 的专用 build-time subtype），`name='EntrypointGenerationError'`、`message=code`、`retryable=false`；可枚举字段只有 `code,retryable,causeRef?`，`causeRef` 只允许 `argv|cwd|export-manifest|package-manifest|package-info|source-binding|plan|scratch|entrypoint-stage|entrypoint-target|cleanup`，不保留 raw cause。`EntrypointGenerationErrorCode`、`EntrypointCauseRef` 与 `GenerationIdentityV1` 只是 TypeScript 合同记法；`.mjs` 的 runtime named exports 仍恰好只有 class与两个函数。
+
+error precedence 按 planner/emitter/CLI control order 的第一个失败：API/argv generic shape 为 `ENTRYPOINT_INPUT_INVALID`；manifest、package、binding、empty implementation、tampered plan、invalid scratch、different-plan rename loser 分别使用同名前缀的 specific code；pre-commit abort 使用 caller 已冻结的 cancel/timeout code；其余 caught emitter I/O/verify 为 `ENTRYPOINT_EMIT_FAILED`。任一 caller-controlled object/array/bytes/plan/abort 上的 `Array.isArray`、prototype、ownKeys、descriptor、length、`instanceof`或其他 Proxy/revoked-proxy introspection trap 都必须在 surface owner 边界捕获，归一为上述 bounded `EntrypointGenerationError`；不得逃逸 raw `Error/TypeError`、trap message、secret 或绝对路径。原失败后的 cleanup 无法证明时，`ENTRYPOINT_CLEANUP_FAILED` 覆盖原 code并要求 caller quarantine。CLI fixed-file lstat/read/window drift 仍归 manifest/package/source-binding owner code，raw errno 永不公开。
+
+`scripts/generate-entrypoints.mjs` import 必须零 fs/stdout/stderr/exitCode 副作用。CLI 只允许 `--verify-only` 与 `--verify-only --json`；不允许 path flag、`--output`、emit 或写 receipt。argv 必须在任一 read 前 closed-exact 验证。CLI 固定按 manifest、package manifest、package-info 的顺序 `lstat→read`，要求 regular/non-symlink/每项最大 1 MiB；plan 完成后以同顺序重读并比对 raw bytes，window drift 失败且不重试。text stdout 恰好 `ENTRYPOINT_PLAN_VALID\n`；JSON stdout 恰好 canonical plan JSON + LF。失败时 stdout empty、stderr 恰好 `<stable-code>\n`、exit `1`；成功 exit `0`。
+
+### Clean consumer schema 2 与唯一调用链
+
+`FX-ITEM-01-006` 是 ACT-ITEM-01-006 从同一 verified candidate 派生的 closed recipe，不是第二套 package truth。顶层、`candidate`、`dependencySubstitution`、`files`、entry 都必须与 `CleanConsumerRecipe` 恰好同键；未知键、非 UTF-8、非 canonical JSON、绝对/反斜线/NUL/`.`/`..` path、非 lowercase `sha256:<64hex>` 或超过 1 MiB 的任一 virtual file均为 `CLEAN_CONSUMER_RECIPE_INVALID`。`recipeDigest = SHA256(UTF8("prologue-clean-consumer-recipe-v2\0" + canonical JSON without recipeDigest))`。
+
+recipe 的 `files` exact set只允许 `package.json,src/index.ts,tsconfig.json`。`package.json` 必须是 private ESM package，只含 `name/version/private/type/dependencies`，且唯一 dependency 是 `"@prologue/sdk":"file:./vendor/prologue-sdk.tgz"`；workspace/link/git/url/tag/range、其他 file/path、script、dev/optional/peer dependency全部 `CLEAN_CONSUMER_DEPENDENCY_INVALID`。`tsconfig.json` 只能包含 frozen `ES2024/NodeNext/strict/noEmit/skipLibCheck/verbatimModuleSyntax` 与 `include=["src/index.ts"]`。`src/index.ts` 必须以静态 public import恰好覆盖21个 closed specifier；Tauri-only与 unavailable import只能是 type-only，root implemented Node import必须是 value import；dynamic/CJS、deep `dist/src`、relative repository source、`@adeptify/*`、绝对路径均 `CLEAN_CONSUMER_IMPORT_SET_INVALID` 或 `DEEP_IMPORT_FORBIDDEN`。
+
+`deriveCleanConsumerExecutionPlan` 按以下顺序 fail-closed，任何失败不进入 install：
+
+1. 对 `EntrypointPlan`、`ApiSurfaceReport`、`BuildManifest` 做 closed schema与各自 canonical digest重算；三者与 recipe 的 packageVersion/entrypointPlanDigest/apiReportDigest/buildManifestDigest/tarballDigest必须五向相等，否则 `CLEAN_CONSUMER_IDENTITY_MISMATCH`。
+2. 三份输入与 recipe 都必须有21个 unique specifier，按 `PublicSpecifier` code-unit order exact相等；每行 `state/environments/importPath/typesPath/declarationDigest/memberCount` exact相等。`implemented` 必须 `memberCount>0`，`unavailable` 必须 `memberCount=0/reasonCode=ENTRYPOINT_SOURCE_UNAVAILABLE`；否则 `CLEAN_CONSUMER_RECIPE_INVALID`。
+3. 每行都要求 package resolution与 declaration typecheck。`expectedExecution=passed` 当且仅当 `plannedState=implemented && environments.includes("node")`；此时 capability=`implemented`、reason=`null`。`unavailable` 必须 `not_applicable/unavailable/ENTRYPOINT_SOURCE_UNAVAILABLE`；已实现但非 Node 环境必须 `not_applicable/implemented/ENVIRONMENT_NOT_EXECUTABLE`。recipe 不得传入或缩减 execution allowlist。当前 M1 source plan由 ACT-ITEM-01-002 唯一决定为 root implemented + 20 unavailable，因此 execution exact set只有 root；未来 source-binding变化只通过新 reviewed revision、current source digest 与 passed validation 进入。
+4. execution plan按 specifier code-unit排序；`planDigest = SHA256(UTF8("prologue-clean-consumer-plan-v1\0" + canonical JSON without planDigest))`。三个 pure seam均同步、无 I/O、deep-copy/deep-freeze且不保留 caller alias。
+
+CLI/harness 只能在 pure plan通过后创建 OS `mkdtemp` 外部空 root，将 current tarball复制为 fixed `vendor/prologue-sdk.tgz`，以 `corepack pnpm install --offline --ignore-scripts --frozen-lockfile=false --config.auto-install-peers=false --store-dir .pnpm-store` 安装；`.pnpm-store` 必须在该外部 root 内且初始为空。它必须确认 installed package name/version/export map/tarball identity，逐21 target resolution与 declaration typecheck，然后仅对 plan 中 `expectedExecution=passed` 的 specifier逐项创建独立 Node process；禁止调用 `buildSdkRc` 重建候选、继承 workspace、使用 registry fallback或把 import success聚合成 capability。
+
+`createCleanConsumerReceipt` 要求 observed rows exact覆盖21行且无重复；每行 resolution/typecheck都必须 `passed`，execution必须逐行等于 frozen plan。漏执行 implemented Node、执行 unavailable/Tauri-only、或把失败/`not_applicable`改成 passed均为 `CLEAN_CONSUMER_EXECUTION_SET_MISMATCH`，不产生 passed receipt。`scratchRef`只允许 `harness://scratch/<lowercase sha256 hex>`，cleanup必须 `completed`；否则分别 `CLEAN_CONSUMER_RECEIPT_INVALID` / `CLEAN_CONSUMER_CLEANUP_FAILED`。`digest = SHA256(UTF8("prologue-clean-consumer-receipt-v1\0" + canonical JSON without digest))`；receipt不含命令输出、绝对路径、cache内容、source正文、环境值或secret。
+
+trusted 验收测试只验证上述三条 pure seam、closed recipe/example静态边界与 mutation matrix；它不调用产品 builder、不伪造 npm install成功。真实 package install、typecheck与逐入口执行只由 `VAL-ITEM-01-003` 证明，验收测试 candidate validation与 aggregate validation二者都通过才可 focused-test-only。
+
+### Tauri thin public-package composition 与唯一调用链
+
+本 Action 证明“第三方桌面 App 只拿到发布包也能接入真实 Rust Host”，不是证明一个 Node mock 可以 import。唯一调用链为：
+
+```text
+Tauri App `src/main.ts`
+→ `@prologue/sdk/host/tauri#createTauriHost()`（唯一 JS public export）
+→ typed Tauri invoke bridge（ITEM-02 owner）
+→ thin Rust library `configure(builder)`
+→ `builder.plugin(prologue_host_tauri::init())`
+→ current ITEM-02 15-command Host / Clock implementation with passed commands
+→ bounded receipt or stable error
+```
+
+一个可供 ACT-ITEM-01-008 消费的 RC 必须是 **Tauri-capable cut**：EntrypointPlan 中 `@prologue/sdk/host/tauri` 恰为 `implemented`、`environments=["tauri"]`，ApiSurfaceReport 对该 specifier 恰有一个 public member且 symbol 是 `createTauriHost`，tarball 同时包含 `package/native/native-bundle.json` 与三个 exact crate root。基础 root-only RC 即使 21 个 target 都能解析，也不得进入本 Action。
+
+`NativeBundleManifest/1` 只由 ACT-ITEM-01-006 在仓库外 staging生成。它从 current `done` `WO-ITEM-02-008` 的 source revision、passed commands 与 output digests 投影，文件exact set只取该Work Order outputs中以下production source：
+
+- `crates/Cargo.toml`、`crates/Cargo.lock`；
+- `crates/prologue-host-contract/Cargo.toml`、`crates/prologue-host-contract/src/**`；
+- `crates/prologue-host-tauri/Cargo.toml`、`crates/prologue-host-tauri/build.rs`、`crates/prologue-host-tauri/permissions/default.toml`、`crates/prologue-host-tauri/src/**`；
+- `crates/prologue-storage/Cargo.toml`、`crates/prologue-storage/src/**`。
+
+测试、fixture、`target/`、generated permission schema、symlink、device、未列crate、绝对/逃逸path一律`TAURI_THIN_NATIVE_BUNDLE_INVALID`；唯一允许lock是exact `crates/Cargo.lock`。源path去掉`crates/`并映射到`native/`；映射后的`(path,digest)`按UTF-8 code-unit排序且不得重复。`native/Cargo.toml` members必须exact指向三root，`native/Cargo.lock`必须current且无git/absolute path；plugin package/lib/name与permission files必须符合CTR-ITEM-02-002。`nativeCrateTreeDigest = SHA256(UTF8("prologue-native-crate-tree-v1\0" + canonical JSON files))`；`manifestDigest = SHA256(UTF8("prologue-native-bundle-manifest-v1\0" + canonical JSON without manifestDigest))`。tarball中的manifest bytes、workspace/lock、三棵production tree与current output digests必须逐项相等；BuildManifest tarballDigest与实际tarball重算值再相等。ACT-ITEM-01-006只复制current validated bytes，不取得ITEM-02 source owner，也不得从目录glob猜新增文件；ITEM-02 source set变化必须先重签该RC cut并重跑命令。
+
+`TauriThinSpec/1`是closed canonical object，`exampleFiles`按code-unit exact等于六项：`package.json`、`src-tauri/Cargo.lock`、`src-tauri/Cargo.toml`、`src-tauri/capabilities/default.json`、`src-tauri/src/lib.rs`、`src/main.ts`；`nativeWorkspaceManifest/Lock`、`nativeCrateRoots`、`nativeDependencyPath`与三个predecessor ID必须等于类型中常量。除`specDigest`外对象以`SHA256(UTF8("prologue-tauri-thin-spec-v1\0" + canonical JSON))`重算。extra/missing/duplicate key、非canonical UTF-8/LF、超过1 MiB单文件、NUL/backslash/absolute/escape path均`TAURI_THIN_SPEC_INVALID`。
+
+示例内容是 closed boundary：
+
+1. `package.json` 恰含 `name="prologue-tauri-thin-shell"`、`version="0.0.0"`、`private=true`、`type="module"` 与 dependencies；dependencies 恰为 `"@prologue/sdk":"file:./vendor/prologue-sdk.tgz"`、`"@tauri-apps/api":"2.11.1"`。script、dev/optional/peer dependency、workspace/link/git/url/tag/range或其他 file/path均 `TAURI_THIN_DEPENDENCY_INVALID`。
+2. `src/main.ts` 只能从 `@prologue/sdk/host/tauri` 静态 value-import `createTauriHost` 并构造 Host；不得 import `@tauri-apps/api` raw invoke、deep `dist/src`、repository source、`@adeptify/*`，也不得包含 generic command/path/secret读取。JS runtime在 Node harness 中固定 `not_applicable`，但 declaration resolution/typecheck必须通过。
+3. `src-tauri/Cargo.toml` package/lib字段必须是`prologue-tauri-thin-shell/0.0.0/edition=2024/publish=false/crate-type=["rlib"]`。dependencies exact为`tauri={version="=2.11.5",default-features=false}`和`prologue-host-tauri={package="tauri-plugin-prologue-host",path="../node_modules/@prologue/sdk/native/prologue-host-tauri"}`；这是唯一允许的path dependency。workspace、git、registry替代、feature扩大、build/dev dependency或第二Host crate均`TAURI_THIN_DEPENDENCY_INVALID`。
+4. `src-tauri/capabilities/default.json`是closed JSON，exact `identifier="prologue-thin-main"`、`windows=["main"]`、`permissions=["prologue-host:default"]`，不含remote URLs/platforms/webviews或core/fs/shell/network permission。missing/extra/duplicate/wildcard/individual command permission都`TAURI_THIN_DEPENDENCY_INVALID`；示例证明consumer显式最小授权，不由plugin或SDK静默开启。
+5. `src-tauri/src/lib.rs`只暴露`configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R>`并返回`builder.plugin(prologue_host_tauri::init())`；不得复制command handler、wire codec、storage/keychain state、raw invoke或产品UI。
+6. `src-tauri/Cargo.lock`必须由frozen Rust/Cargo对上述exact Cargo.toml在外部空scratch执行`cargo generate-lockfile --offline`生成，然后作为示例持久输出；lock只允许registry checksum与上述path packages，不含git、workspace替代、绝对路径或未消费package。真实validation复制六文件到新scratch、安装accepted tarball后先验证installed `native/Cargo.toml`/lock/plugin permission，再运行`cargo metadata --locked --offline --format-version 1`和`cargo check --locked --offline`。不得修改lock让错误依赖通过。
+
+`deriveTauriThinConformancePlan` 按下列顺序同步 fail-closed，任何失败不创建 scratch：
+
+1. 重算 spec、五个 example bytes、EntrypointPlan、ApiSurfaceReport、BuildManifest与真实 tarball digest；packageVersion、entrypointPlanDigest、apiReportDigest、tarballDigest五向 identity不等返回 `TAURI_THIN_PACKAGE_IDENTITY_MISMATCH`。
+2. 证明 host row 为 `implemented/[tauri]`，且 API report `memberCount=1`、members exact只有 `createTauriHost`；空 module、namespace import成功、额外 raw helper或 `unavailable` 均 `TAURI_THIN_HOST_SURFACE_INVALID`。
+3. 按上文从 current `WO-ITEM-02-008` output projection 独立重算 native files/tree/manifest，并与 tarball manifest 逐 byte/digest 相等；任一旧 revision、漏/多/替换 file 或 path drift 返回 `TAURI_THIN_NATIVE_BUNDLE_INVALID`。
+4. `WO-ITEM-02-008` 与 `WO-ITEM-02-012` 必须分别处于 current exact revision、Work Order `done`，且各自必跑命令均在同一 source revision 为 `passed`；后者必须直接绑定同一 008 check digest。fixture、Mock、shape test、focused-test-only、未运行/失败命令或旧 revision 均返回保留的稳定错误码 `TAURI_THIN_SECURITY_EVIDENCE_INVALID`。
+5. 验证六文件closed内容、`prologue-host:default`唯一permission与Cargo.lock identity，按relative path+file digest生成`exampleFileSetDigest`；`cargoLockDigest`单列。plan字段按名字code-unit canonicalize，`planDigest = SHA256(UTF8("prologue-tauri-thin-plan-v1\0" + canonical JSON without planDigest))`。三个pure seam同步、无I/O、deep-copy/deep-freeze、不保留caller alias。
+
+CLI 只在 plan 成功后创建 OS `mkdtemp` 外部空 root，将 current tarball 复制到 `vendor/prologue-sdk.tgz`，以与 clean consumer 相同的 fixed pnpm offline 命令安装，校验 installed package/name/version/export/native manifest，再做 JS declaration typecheck 与 locked/offline Cargo metadata/check。`TAURI_THIN_BUILD_UNAVAILABLE` 只用于 frozen macOS/Rust/Node/pnpm/Cargo 工具不存在；编译/解析/lock 失败为 `TAURI_THIN_BUILD_FAILED`，超时/取消分别为专用 code；任何一种都不得输出 passed receipt 或 real Host claim。
+
+`createTauriThinReceipt` 只接受 plan 与四项实际结果全 passed。`securityBoundary="real_tauri_host"` 绑定两个 current ITEM-02 check digest，不是本例重演 Keychain/sandbox/crash 测试。`scratchRef` 只允许 `harness://scratch/<lowercase sha256 hex>`，cleanup 必须 completed；失败分别 `TAURI_THIN_RECEIPT_INVALID` / `TAURI_THIN_CLEANUP_FAILED`。`digest = SHA256(UTF8("prologue-tauri-thin-receipt-v1\0" + canonical JSON without digest))`，receipt 不含绝对路径、命令 stdout/stderr、source 正文、环境值、cache 或 secret。
+
+trusted 验收测试只验证三个 pure seam、六文件/ACL 静态边界、candidate/WO/fixture binding 与 mutation matrix；不运行 Cargo、不调用产品 builder、不读取真实 secret，也不把 synthetic object 当真实 Host security。`VAL-ITEM-01-004` 的 real external install/typecheck/Cargo 结果、`VAL-ITEM-01-015` 的验收测试结果，以及 current `WO-ITEM-02-008/012` 的 done 状态与 passed 必跑命令必须全部存在；任一项不能互相替代。
+
 ## 状态与版本不变量
 
 - RC staging 状态只有 `building → verified → publish_authorized → published`，以及 `failed | quarantined`；`failed/quarantined` 不可直接进入 `published`。
-- RC exports 固定为上述 17 个 specifier；`model/session/function/app-data/source/delivery/data-source` 是 Nexus 与真实消费者所需的无 UI 原生 SDK 面。新 subpath 是 minor/additive，删除、重命名或改变现有 environment support 是 major/breaking。
+- `BuildInput` 是 `CTR-ITEM-01-004` 的唯一 build-time provenance input。ACT-ITEM-01-001 的 bootstrap receipt 必须恰好覆盖 `.npmrc`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`rust-toolchain.toml`、`tsconfig.base.json` 与 `packages/sdk/test/fixtures/item-01/export-manifest.v2.json`，并以 canonical JSON 连续构造两次得到相同 `toolchainDigest` 与 input bytes。`toolchain` 中 pnpm、TypeScript、Rust和 Tauri版本是这些 raw anchors与 normalized-self固定的配置 identity，不是已执行二进制证明；bootstrap只要求当前 `process.versions.node`匹配，并且只允许 read-only Git HEAD child process。缺一项、绝对/越界路径、任一 root-to-leaf component symlink/non-directory、未排序 path、未锁定配置版本或当前 Node不匹配都返回 `BUILD_INPUT_INVALID`，不写 RC staging。
+- `BuildManifest` schema 2 必须把同一 candidate 的 `entrypointPlanDigest`、`declarationGraphDigest`、`apiReportDigest`、`integrityReportDigest`、`tarballDigest` 与 `sbomRef` 全部固定；SBOM 和 VERIFIED marker 必须反向引用同一组 digest。任一字段缺失、来自另一 build、只重算 marker 不重算 artifact、或 plan/report 声称 implemented 而 tarball 对应 JS/declaration 为空，均为 `PROVENANCE_INCOMPLETE` 或 `STAGING_INCOMPLETE`，不得进入 `verified`。
+- BuildManifest 保持 package-level schema 2；Tauri-capable cut 的 crate-level provenance由 tarball内 `NativeBundleManifest/1`、SBOM rows与tarballDigest三向绑定。host/tauri row为`unavailable`时tarball不得含`package/native/**`；row为`implemented`时必须含manifest与三crate exact tree。该条件是ACT-ITEM-01-006 build gate，不允许等到thin consumer才补文件。
+- RC exports 固定为上述 21 个 specifier；新增的 `plugin/hooks/permissions/ui-control` 必须通过各自 owner 的 API/Mock/clean consumer gate。新 subpath 是 minor/additive，删除、重命名或改变现有 environment support 是 major/breaking。
 - Preset expansion 必须 canonical-sort 后 hash；同一 request/Host manifest 产生 byte-stable plan/truth。`unavailable` 不能投影为 `ready`，TestKit capability 不能冒充 Tauri security；Host swap 只允许 adapter/composition 变化，App-owned Contract/Function/Tool/domain files digest 必须不变。
 - five-domains integration root 只编排各领域 public facade；Character/Memory/Skill/Tool/Artifact/MCP 的 repository/handler/schema owner 仍分别归 ITEM-18～23，integration 不能 deep import 或代写。
-- Capability coverage gate 只读三份 section snapshot、reviewed coverage spec、machine trace manifest 与 accepted evidence-set receipt，不能修改 requirements、trace、evidence 或 SSOT。`sectionSnapshots` 必须恰好覆盖三个 closed `sourceRef`，每个 `sourceRowKey`、exact requirement ID、trace row、gate ref 与 evidence ref 必须 canonical-sort 且不得重复；缺失和额外项都 fail。
-- `acceptedEvidenceSetDigest` 是按 `(workOrderId,revision,evidenceManifestDigest,reviewDecisionDigest)` 排序后的 accepted evidence-set canonical digest；trace manifest 声明的 digest 必须与输入一致。`submitted`、`superseded`、`rejected`、自测成功或 broad test/example 标签都不等于 `accepted`，不能关闭任一 exact row。
-- §6.3/§6.5/§6.10 任一 reviewed row-key、原文 digest 或 in-scope disposition 漂移时返回 `CAPABILITY_SCOPE_DRIFT`，要求先升级 `FX-ITEM-01-012` 并复审；gate 不自动推断新映射。报告按 `(sourceRef,sourceRowKey)` 稳定排序，只保留 stable refs/digests/state/code；最多 500 rows，超过时 `truncated=true` 且 verdict 仍为 fail，不含 evidence body、绝对路径或 secret。
-- API report 从 emitted declaration graph 生成；source barrel 不是 oracle。
+- Capability coverage gate 只读三份 requirements section snapshot、reviewed coverage spec、frozen Core Profile、current Item/CTR/BEH/WO、implementation paths、当前 Git revision、必跑命令结果与 ACT-ITEM-01-015 产生的 `StrategyCoreGateInput`；不能修改这些输入或 roadmap。requirements 先 UTF-8 解码、CRLF→LF；section bytes 从 exact `### 6.3`/`6.5`/`6.10` heading 起到下一同级 `###` 前止并保留末尾 LF，`sourceDigest = SHA256(UTF8("prologue-capability-section-v1\0" + sectionBytes))`。reviewed table row 保留规范 Markdown 原行并去掉行尾空白、补单 LF，`sourceRowDigest = SHA256(UTF8("prologue-capability-source-row-v1\0" + rowLine))`；row-key 恰好使用 6.3 第一 cell、6.5 `GAP-*` ID、6.10 `A:`～`E:` subsection prefix + 第一 cell。`sectionSnapshots` 必须恰好覆盖三个 closed `sourceRef`，按 code-unit order 为 `#6.10,#6.3,#6.5`，rowKeys 合计恰好 70；每个 set 必须排序且不得重复。`StrategyCoreGateInput` 必须是 `runtime-1.0-core`、profile digest 与实际 profile bytes 一致、effective/unavailable slot 严格分区且 input digest 可重算，否则 `CAPABILITY_COVERAGE_INPUT_INVALID`。
+- `GovernanceValidationResult` 直接记录 current Work Order ID、同一 `gitRevision`、exact argv 与 `passed|failed|not_run|not_required`。每个 required requirement 必须能从 current Item docs 唯一找到 owner、至少一个 CTR、一个 BEH、非 `incomplete` 的 WO、实现路径和至少一条 `passed` 必跑命令；不存在额外接受状态。失败、未运行、不同 Git revision、broad test/example 标签或仅有 Mock 但要求真实 Host 时不得通过。
+- `CapabilityCoverageSpec` 是 schema 1 closed object，固定 `gateProfile=runtime-1.0-core`、`requirementsVersion=v1.10`、三个 exact section snapshots 与 reviewed rows。每行固定 `sourceRef/sourceRowKey/sourceRowDigest/exactRequirementIds/coreRequirementIds/coreDisposition` 六键；row 按 `(sourceRef,sourceRowKey)` code-unit 排序，ID 数组排序去重，`coreRequirementIds` 必须恰好等于 `exactRequirementIds ∩ frozen Core requirementIds`。交集非空时 disposition 只能是 `required`，有映射但交集为空时只能是 `not_in_core`，审定为产品/UI/SaaS 非目标且无功能 ID 时只能是 `excluded`。reviewed spec 只拥有 source-row→requirement/disposition；当前 Item/CTR/BEH/WO/code/tests 直接提供闭合事实，fixture 不复制它们。
+- §6.3/§6.5/§6.10 任一 reviewed row-key、原文 digest 或 in-scope disposition 漂移时返回 `CAPABILITY_SCOPE_DRIFT`，要求先升级 `FX-ITEM-01-012` 并复审；gate 不自动推断新映射。每个 Core requirement 和 StrategyCoreGateInput 所指向的 effective slot minimum module都必须通过上述 direct checks；disabled/unavailable slot不计 pass且不能扩大 Core。报告按 requirement ID 稳定排序，只保留 stable refs、Git revision、argv、state/code；最多 500 rows，超过时 `truncated=true` 且 verdict 仍为 fail，不含 stdout正文、绝对路径或 secret。`reportDigest = SHA256(UTF8("prologue-capability-coverage-report-v1\0" + canonical JSON report without reportDigest))`，所有返回对象 deep-copy/deep-freeze且不与 caller alias。
+
+### Full Capability Matrix exact contract
+
+Full Matrix 的三类 truth owner 严格分离：requirements §5 唯一拥有 functional ID/priority；各 Item/CTR/BEH/WO/code/test 直接拥有自身完成事实；`FX-ITEM-01-014` 只拥有 consumer→两张检查 WO 的 reviewed identity mapping、Nexus feature identity set和冻结 disposition digest。fixture 不包含 current P0 list、current WO 状态或测试结果。
+
+`FullCapabilityMatrixSpec/1` 的 consumer rows 按 consumerId code-unit order恰好为：
+
+| consumerId | conformance WO | external check WO |
+|---|---|---|
+| `collision` | `WO-ITEM-30-010` | `WO-ITEM-30-017` |
+| `elsewhere` | `WO-ITEM-30-009` | `WO-ITEM-30-016` |
+| `flyleaf` | `WO-ITEM-30-008` | `WO-ITEM-30-015` |
+| `pocket-museum` | `WO-ITEM-30-011` | `WO-ITEM-30-018` |
+
+Nexus identity必须是 `nexusDispositionDigest=sha256:684b0e763e34c66a633377585465f6e0e917e7a485a4650f822e89c0002ba9f3`、`nexusDispositionWorkOrderId=WO-ITEM-30-003` 与从 raw YAML `^- featureId: (NX-[A-Z0-9]+-[0-9]{3})$` 提取后 code-unit排序的 248 个 unique ID exact set。任一 YAML bytes/digest/ID set变化都要求设计审查方升级 fixture与 Contract，不允许 verifier自行改 spec。
+
+1. `deriveCurrentP0Requirements` 先将 requirements UTF-8/CRLF规范化，截取 exact `## 5.` 到 `## 6.` 前的 Markdown section；只读取首 cell 匹配 frozen functional ID grammar的行，清除 cell中的 `**`/backtick，并从任一 priority cell识别 `P0|P1|P2`（允许 `P0（…）` 与 `P2 后置` 注释）。必须机械得到 303 unique functional rows及 `{P0:208,P1:84,P2:11}`；P0 IDs code-unit排序，`requirementIdsDigest=SHA256(UTF8(ids.join("\n")+"\n"))`。少/多/重复/无 priority/不是 v1.10 都是 `FULL_MATRIX_INPUT_INVALID`。Core Profile、旧 fixture或 caller传入 ID list从不参与派生。
+2. 每个 208 P0 requirement 直接读取 current owner Item 的 Contract/Behavior/WO、implementation path 与同一 Git revision 的必跑命令结果。缺 owner/CTR/BEH/非 incomplete WO/实现/通过命令分别返回对应 `CAPABILITY_*` code；全局 pass不依赖 Core report pass，Core只作为 predecessor，不是 P0 allowlist。
+3. `consumerSourceLockBytes` 必须是 schema 1 closed JSON；consumerId exact set恰好四个，revision为40 hex，productionImports/targetContracts/targetBehaviors非空、unique且 canonical。每个 spec row的两张 current WO projection中，`contractIds` 是该 WO consumes∪produces unique code-unit集合，`behaviorIds`是 behaviors exact set；两张 WO union必须分别等于 lock row targetContracts/targetBehaviors，且对应 direct checks 为 `passed`。coverage不等返回 `CONSUMER_CUTOVER_COVERAGE_MISMATCH`，任一检查失败或未运行返回 `CONSUMER_CUTOVER_CHECK_FAILED`。本 pure seam不读 consumer HEAD；WO validation另以 `audit-consumer-source-lock.rb` 对 exact clean revision/import执行 fail-closed审计。
+4. `nexusDispositionBytes` raw digest必须等于 spec digest，regex投影ID exact等于spec 248 IDs。`WO-ITEM-30-003` projection与 Nexus audit commands 必须 current 且 `passed`；ID/digest错误返回 `NEXUS_DISPOSITION_SET_MISMATCH`，命令未通过返回 `NEXUS_DISPOSITION_CHECK_FAILED`。所有 P0 Nexus target implementation由208 P0 requirement rows证明；P1/P2/OUT只在本 Gate证明其 reviewed disposition/source identity，不被错误提升为M9 implementation requirement。
+5. Report恰好460 rows，固定 category order `requirement → consumer → nexus`，category内按rowKey code-unit排序。requirement 208 rows各聚合 owner/CTR/BEH/WO/code/test；consumer 4 rows各绑定 lock revision、target set digests、两张 WO 与 audit commands；Nexus 248 rows各绑定同一 current disposition digest/WO/checks。少/多/重复或超过460返回 `FULL_MATRIX_REPORT_BOUNDS_EXCEEDED`且不得截出假 pass。`counts.total=460`、passed+failed=460；verdict仅在failed=0时pass。
+6. `targetContractIdsDigest`、`targetBehaviorIdsDigest` 分别是 `SHA256(UTF8(codeUnitSortedIds.join("\n")+"\n"))`。`reportDigest=SHA256(UTF8("prologue-full-capability-matrix-report-v1\0" + canonical JSON report without reportDigest))`；canonical object key/code-unit ordering固定，禁止locale、time、absolute path、filesystem discovery order、body或secret。返回值全部deep-copy/deep-freeze且不保留caller alias。
+7. CLI只做固定相对路径读取、raw digest、八张consumer WO和一张Nexus WO的closed projection、调用三个pure seams并把结果写到 stdout/CI log；不得自行实现第二套判定、扫描mutable consumer HEAD、修改任何truth或publish。
+- Strategy slot exact set 固定为 agent-loop-driver/tool-scheduler/compaction/context-pack-assembler/model-resolution/taskboard-plan-ingestion/background-scheduler/refinement/ui-control。Effect/Policy/Host/Operation-Attempt/Pending/单写 owner/frozen resolution/system-tooling 不能注册为 slot；尝试时以 `STRATEGY_HARD_BOUNDARY_FORBIDDEN` 零装配失败。
+- `StrategyResolutionReceipt` 在 Runtime/Run 开始时冻结 exact strategy ref/version/fingerprint 和 fallback 声明。custom strategy 失败只能按冻结声明 fallback；未声明或 fallback 不可用时稳定 unavailable，不解析同名最新。
+- API surface report 的唯一 current-candidate producer 是 ITEM-01 的 `buildCurrentApiSurface`：它不接受caller scratch path，每次自行创建互异、never-reused、OS tmpdir直属的`prologue-api-*`与`prologue-entrypoints-*`两根，只把后者原样传给 current WO-002 emitter；它读取 current WO-002 raw package/manifest/source binding、取得 exact overlay，再以 TypeScript `5.9.3` closed CompilerHost 先 `emitDeclarationOnly`、后从 emitted `.d.ts` graph 建 checker。普通settle先删除emitter根、再删除API根并证明两者absent；cleanup不明覆盖任何结果，crash restart只新建pair、不扫描或复用旧prefix。不得接受 caller declaration root、扫描 source barrel、绕过 current emitter path validation或重建第二份 21-entry truth。报告必须恰好列出 planner 返回的 21 个 code-unit ordered specifier，并覆盖 package/compiler/plan/declaration-graph identity、完整 declaration file rows、每个 `state/importPath/typesPath/declarationDigest/memberCount` 与每个 public symbol 的 transitive canonical signature。`implemented` 必须有非空 generated source、非空 declaration 与 `memberCount>0`；`unavailable` 只能来自 plan 且 `memberCount=0`。缺/多/重复、receipt/source/plan digest 不一致、orphan declaration、compiler diagnostic、empty implemented、extra member 或 report/preimage不匹配均 fail closed。tracked `.api.md` 只含一个可严格反解析的 canonical schema-2 JSON block，是 review baseline 而非设计真相；verify/compare 不写 baseline。比较以 `(specifier,symbol)` 为 member identity：新增 member 与 `unavailable→implemented` 为 additive；member removal/kind/signature change、target change、`implemented→unavailable` 为 breaking；仅 plan/declaration digest变化但 public rows与signature不变不产生API change。patch additive=`review_required`，minor additive=`compatible`，非 major breaking=`BREAKING_CHANGE_UNDECLARED`，major breaking=`breaking`。
+- `CleanConsumerReceipt` 必须把同一 candidate 的 BuildManifest schema 2、ApiSurfaceReport schema 2、entrypoint plan 与 tarball digest 做四向 identity check，并恰好列出 21 个 specifier。所有 target 都做 package resolution 与 declaration typecheck；runtime execution exact set 只能是 `plannedState=implemented` 且当前 harness environment 可执行的交集。`unavailable` 即使空模块成功 import，也只能记录 `execution=not_applicable`、`capabilityEvidence=unavailable`；Tauri-only runtime 只能由 ACT-ITEM-01-008 的 Tauri harness 证明。缺/多/重复 entry、state/digest 不一致、执行 unavailable、跳过 implemented Node entry 或把 resolution 当 capability 均 fail-closed，不生成 passed receipt。
+- Package integrity policy 是 schema `1` 的 closed JSON：根字段只能是 `schemaVersion` 与 `allowedDependencies`，依赖名必须规范且版本必须 exact SemVer；缺失、额外字段、range/tag/path/git/url/workspace/link spec 或 policy 中不存在的 runtime/dev/optional/peer dependency 均 fail-closed。tar reader 只接受 `package/` 根、regular file/directory 和 npm 本地 PAX 的 closed subset；symlink/hardlink/device/FIFO/global PAX/GNU extension、重复 entry、越界/绝对/反斜线/NUL path、checksum/size/termination 错误、超过 64 MiB 解压或 10,000 entries 均为 `SCANNER_UNAVAILABLE`。Vendor registration 只接受 `docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md` 中规范 ledger path cell 的 exact relative path，不得把任意 Markdown code span 当注册。
 - BuildManifest 不含时间戳、绝对路径或非确定随机值。签名/外部 registry receipt 可作为 manifest 之外的发布 evidence。
 - Mock 与 Runtime 共享 public type/error/state fixture，但 Host-only encryption、keychain、sandbox、network 和 crash durability 必须标为 `unsupported`，不能由 memory fake 宣称。

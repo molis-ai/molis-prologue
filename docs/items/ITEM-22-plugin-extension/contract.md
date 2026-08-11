@@ -2,7 +2,7 @@
 
 ## 合同版本
 
-Contract version: 1.0.0-draft。公开 surface 位于 runtime.plugins；本地 Plugin manifest schemaVersion 独立演进。远程市场 port 为 P2 internal contract，不属于 V1 public export。
+Contract version: 1.1.0-rc.1。公开 surface 位于 `runtime.plugins`；本地 Plugin manifest 与 Catalog package-draft schema 独立演进。D-18 已冻结：SDK 只拥有 package-source ingestion，不拥有 marketplace。
 
 ## 公共类型草案
 
@@ -15,7 +15,17 @@ type PluginManifest = {
   mcpServers: readonly ExactRef<"mcp-server">[];
   hooks: readonly ExactRef<"hook">[];
   dynamicTools?: readonly DynamicToolDeclaration[];
+  requiredSecrets?: readonly PluginSecretRequirement[];
   requestedPermissions: PermissionDeclaration;
+};
+
+type PluginSecretRequirement = {
+  id: string;
+  source: { skillRef: ExactRef<"skill">; requirementId: string } | { kind: "plugin" };
+  kind: "environment" | "credential-file";
+  injectionName: string;
+  required: boolean;
+  setupHintCode: string;
 };
 
 type PluginInstallIntent = {
@@ -41,11 +51,13 @@ inspect 返回 manifest/provenance/hash、依赖诊断和 permission diff，不�
 
 ### CTR-ITEM-22-003 — error
 
-稳定错误码至少包括 PLUGIN_INVALID_MANIFEST、PLUGIN_SOURCE_DENIED、PLUGIN_DEPENDENCY_MISSING、PLUGIN_HASH_MISMATCH、PLUGIN_PERMISSION_DENIED、PLUGIN_INTENT_EXPIRED、PLUGIN_REVISION_CONFLICT、PLUGIN_ACTIVATION_FAILED、PLUGIN_IN_USE、PLUGIN_REMOTE_UNAVAILABLE、PLUGIN_RECONCILIATION_REQUIRED。错误不回显包正文、路径、secret 或 handler stack。
+稳定错误码至少包括 PLUGIN_INVALID_MANIFEST、PLUGIN_SOURCE_DENIED、PLUGIN_DEPENDENCY_MISSING、PLUGIN_HASH_MISMATCH、PLUGIN_PERMISSION_DENIED、PLUGIN_INTENT_EXPIRED、PLUGIN_REVISION_CONFLICT、PLUGIN_ACTIVATION_FAILED、PLUGIN_IN_USE、PLUGIN_SETUP_REQUIRED、PLUGIN_SECRET_REQUIREMENT_CONFLICT、CATALOG_SOURCE_UNAVAILABLE、CATALOG_DRAFT_INVALID、PLUGIN_RECONCILIATION_REQUIRED。错误不回显包正文、路径、secret/binding value 或 handler stack；setup error 只含 Plugin/requirement exact ref、kind/status 与 setupHintCode。
 
 ### CTR-ITEM-22-004 — trust 与 delegation
 
 Plugin 自身没有 execute、storage、network、process 或 secret API。其 Skill/MCP/Hook/Tool refs 在启用时由对应 service 解析并冻结；实际调用继续走各域 policy/approval。requestedPermissions 只是申请，effective permissions 必须经 deny-first evaluator，hard deny 不可关闭。
+
+`requiredSecrets` 只聚合 Plugin 自身与其 exact Skill dependencies 的 opaque setup requirements，不能包含 value、absolute path、credential ref 或 resolver callback。相同 injectionName 若 kind/owner/requirement 不一致则 prepare=fail closed；一致声明去重并进入 permission/setup diff。inspect/prepare 可以报告 `configured | missing | denied | unavailable`，但 accept/install/enable 不注入 secret。只有实际 Skill/Tool invocation 才把 frozen requirement fingerprint 交 ITEM-13 Host-only injection；Plugin loader、handler 与 installer永远不可读回 binding/value/path。required missing 可以允许 package 保持 `installed-disabled`，但 enable/调用对应 capability 必须 `PLUGIN_SETUP_REQUIRED`/`SKILL_SETUP_REQUIRED` 且 dispatch=0。
 
 ### CTR-ITEM-22-005 — dynamic tool
 
@@ -63,11 +75,11 @@ createPluginTestKit 提供虚拟 local source、deterministic hashes、fake regi
 
 Plugin update 创建新 exact revision并重新计算全部依赖与权限 diff；不得沿用旧 approval。增加可选 manifest 字段为 minor，改变权限含义、默认启用行为或 lifecycle 语义为 major。正在运行的 invocation 继续使用冻结 snapshot 或显式失败。
 
-### CTR-ITEM-22-009 — remote boundary
+### CTR-ITEM-22-009 — CatalogSourcePort / inert PackageDraft（PL-03）
 
-`RemotePluginCatalogPort` 是远程市场唯一 owner，冻结 `search/list/resolve/fetch` 与 `publish.prepare/publish.commit/unpublish` 的 P2 contract。读取输出必须含 immutable digest、provenance、signature/attestation、license、visibility 与 catalog revision；publish intent 绑定 exact local plugin snapshot、content/manifest/dependency hashes、publisher identity、license/visibility、policy revision、expiry/idempotencyKey，commit 经 Effect Ledger 返回 remote immutable ref/receipt。远端 metadata 不能授予权限，fetch 后仍走本地 inspect/prepareInstall；publish dispatch 后未知不自动重发。
+P0 `PluginSourcePort` 接受 Host 签发的 opaque local directory/archive ref 或 exact fixed-git worktree+commit ref；不接受 raw path、branch latest、可执行 object 或 lifecycle script。P1 `CatalogSourcePort` 只定义 `capabilities/inspect/fetch`：输入 exact source descriptor、package locator、expected digest、byte/deadline budget 与 opaque authorization ref；输出 immutable `PackageDraft`，包含 bounded bytes/ResultResourceRef、content/manifest/dependency digest、provenance、license、signature/attestation facts、source revision 与 fetch receipt。
 
-V1 production composition 对所有 remote method 没有 adapter，稳定返回 `PLUGIN_REMOTE_UNAVAILABLE`，不产生网络请求或假 share URL；Mock 只能测试 port contract/unavailable。任何 production adapter 须由 ITEM-26 ADR、远端身份/签名/threat model 与独立 release gate 解锁，不得新增第二 `RemotePluginMarketPort`。
+SDK reference adapter 固定为 static signed HTTPS index + exact immutable package locator；每次 redirect/DNS/MIME/bytes/signature 都过 Host/Policy。它没有 search ranking、账号、评分、计费、publish/unpublish、visibility、推荐或商店 UI。`PackageDraft` 永远 inert：必须重新经过 local parser、PackageScanPort/signature gate、permission diff 与 `prepareInstall/acceptInstall`；它不能授予权限、注册 Skill/MCP/Hook/Tool 或携带 handler object。P2 生态 adapter 在 App/独立包实现同一 port，不创建第二 registry/market owner。fetch terminal unknown 进入 reconciliation-required，不自动重抓。
 
 ### CTR-ITEM-22-010 — public facade 与 ports
 
@@ -105,18 +117,14 @@ interface ExtensionLoaderPort {
   }): Promise<DynamicToolHandlerBinding | PluginCapabilityUnavailable>;
 }
 
-interface RemotePluginCatalogPort {
-  search(input: RemotePluginSearch): Promise<RemotePluginPage>;
-  list(input: RemotePluginList): Promise<RemotePluginPage>;
-  resolve(input: RemotePluginResolve): Promise<RemotePluginDescriptor>;
-  fetch(input: RemotePluginFetch): Promise<RemotePluginFetchReceipt>;
-  preparePublish(input: RemotePluginPublishPrepare): Promise<RemotePluginPublishIntent>;
-  commitPublish(input: RemotePluginPublishCommit): Promise<RemotePluginPublishReceipt>;
-  unpublish(input: RemotePluginUnpublish): Promise<RemotePluginPublishReceipt>;
+interface CatalogSourcePort {
+  capabilities(input: CatalogSourceCapabilityInput): Promise<CatalogSourceCapabilityReceipt>;
+  inspect(input: CatalogSourceInspectInput): Promise<CatalogPackageDescriptor>;
+  fetch(input: CatalogSourceFetchInput): Promise<PackageDraft>;
 }
 ```
 
-Public input 不接受 owner/app/principal、filesystem path、loader object、remote credential 或 arbitrary callback；Runtime 派生 OwnerScope，App composition 只可通过可信 `ExtensionLoaderPort` 注入 handler。Plugin source limits 固定 file count、per-file/total bytes、archive depth/ratio、symlink/device policy；解析器只接受 UTF-8 manifest 与明确可读资源，不执行脚本。
+Public input 不接受 owner/app/principal、filesystem path、loader object、remote credential、secret binding 或 arbitrary callback；Runtime 派生 OwnerScope，App composition 只可通过可信 `ExtensionLoaderPort` 注入 handler。Plugin source limits 固定 file count、per-file/total bytes、archive depth/ratio、symlink/device policy；解析器只接受 UTF-8 manifest 与明确可读资源，不执行脚本。
 
 ### CTR-ITEM-22-011 — install state、atomicity 与 activation truth
 
@@ -124,8 +132,8 @@ prepare intent 绑定 owner/source/content/manifest/dependency/permission/policy
 
 disable/uninstall 阻止新 resolution；已冻结 Run 只使用其 snapshot/handler binding 或显式 `PLUGIN_IN_USE`/capability unavailable。卸载不能删除属于 Skill/MCP/Hook/Tool owner 的共享资源，只移除 attachment/binding。
 
-### CTR-ITEM-22-012 — dynamic Tool effect、安全与 remote P2
+### CTR-ITEM-22-012 — dynamic Tool effect、Catalog 安全与 P2 adapter
 
-Dynamic Tool effect 只能为 `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`；缺失/冲突为 `unknown`，handler 不能改写。handler 输入/输出经 ITEM-14 schema/budget/ResultResource，外部副作用经 ITEM-10；Plugin 无 execute。remote fetch 不等于 install，publish/unpublish 是 `mutating_external`，dispatch 后 unknown 必须 `PLUGIN_RECONCILIATION_REQUIRED`。
+Dynamic Tool effect 只能为 `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`；缺失/冲突为 `unknown`，handler 不能改写。handler 输入/输出经 ITEM-14 schema/budget/ResultResource，外部副作用经 ITEM-10；Plugin 无 execute。Catalog inspect/fetch 不等于 install，fetch 是可审计 network Effect，terminal unknown 必须 `PLUGIN_RECONCILIATION_REQUIRED`。
 
-远程 descriptor/ref kinds 全部 lower-kebab，例如 `remote-plugin-descriptor`、`remote-plugin-publication`；remote catalog port 文件和 Contract 唯一 owner 为 ITEM-22。ITEM-26 只可添加 transport/attestation ADR，不能再定义 port、registry 或 V1 export。改变 trust、permission、activation/rollback、dynamic Tool effect/handler、remote publish recovery 属 major/security review。
+Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-descriptor`、`package-draft`。ITEM-22 唯一拥有 port 与 inert draft/import gate；ITEM-26 可提供 remote execution/transport/attestation ADR，但不定义 market、registry、publish API 或第二 port。改变 trust、permission、activation/rollback、dynamic Tool effect/handler、Catalog provenance/recovery 属 major/security review。

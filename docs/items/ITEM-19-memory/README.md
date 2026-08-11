@@ -1,0 +1,37 @@
+# ITEM-19-memory
+
+这里是本 Item 的开工页。理解整个能力时读三份 Item 设计；执行具体任务时只打开对应的 `WO-*.md`。
+
+## Item 设计
+
+- [Plan：目标、范围、依赖与迭代顺序](./plan.md)
+- [Contract：输入、输出、错误、Mock、消费者与版本](./contract.md)
+- [Behavior：正常、失败、恢复、并发与安全行为](./behavior.md)
+
+## 相关但不属于本 Item
+
+- **自动长期提炼**（调度、批抽取、去重、scope 升格、auto_promote）：**[ITEM-34](../ITEM-34-memory-auto-refine/README.md)**（MEM-04b）。本 Item 仍是 Memory 唯一写入 owner；默认未启用提炼时长期写为 0。
+
+## Work Orders
+
+按下表顺序推进。`ready` 只表示逐任务技术设计完整；只有执行状态也为 `ready` 时才允许写代码。
+
+| 顺序 | Work Order | 设计 | 执行 |
+|---:|---|---|---|
+| 1 | [WO-ITEM-19-001](./work-orders/WO-ITEM-19-001.md) | `incomplete` | `blocked` |
+| 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
+| 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
+| 4 | [WO-ITEM-19-004](./work-orders/WO-ITEM-19-004.md) | `incomplete` | `blocked` |
+| 5 | [WO-ITEM-19-005](./work-orders/WO-ITEM-19-005.md) | `incomplete` | `blocked` |
+| 6 | [WO-ITEM-19-006](./work-orders/WO-ITEM-19-006.md) | `incomplete` | `blocked` |
+| 7 | [WO-ITEM-19-007](./work-orders/WO-ITEM-19-007.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-19-008](./work-orders/WO-ITEM-19-008.md) | `incomplete` | `blocked` |
+| 9 | [WO-ITEM-19-009-A](./work-orders/WO-ITEM-19-009-A.md) | `incomplete` | `blocked` |
+| 10 | [WO-ITEM-19-009-B](./work-orders/WO-ITEM-19-009-B.md) | `incomplete` | `blocked` |
+| 11 | [WO-ITEM-19-010-A](./work-orders/WO-ITEM-19-010-A.md) | `incomplete` | `blocked` |
+| 12 | [WO-ITEM-19-010-B](./work-orders/WO-ITEM-19-010-B.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-19-011-A](./work-orders/WO-ITEM-19-011-A.md) | `incomplete` | `blocked` |
+| 14 | [WO-ITEM-19-011-B](./work-orders/WO-ITEM-19-011-B.md) | `incomplete` | `blocked` |
+| 15 | [WO-ITEM-19-012](./work-orders/WO-ITEM-19-012.md) | `incomplete` | `blocked` |
+
+如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

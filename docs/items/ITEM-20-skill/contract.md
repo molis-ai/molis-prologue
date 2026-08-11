@@ -2,7 +2,7 @@
 
 ## 合同版本
 
-Contract version: 1.0.0。公开 surface 位于 @prologue/sdk/skill；manifest schemaVersion 独立于 npm package semver。
+Contract version: 1.1.0-rc.1。公开 surface 位于 @prologue/sdk/skill；manifest schemaVersion 独立于 npm package semver。
 
 ## 公共类型
 
@@ -21,9 +21,27 @@ type SkillManifest = {
     | { kind: "FORK"; contentRef: ResultResourceRef };
   permissions: PermissionNarrowing;
   allowedToolRefs: readonly ExactRef<"tool">[];
+  requiredSecrets?: readonly SkillSecretRequirement[];
+  resources?: readonly SkillResourceDeclaration[];
   trigger: { userInvocable: boolean; autoInvocable: boolean };
   timeoutMs: number;
   idempotency: "none" | "caller_key" | "pure";
+};
+
+type SkillSecretRequirement = {
+  id: string;
+  kind: "environment" | "credential-file";
+  injectionName: string;
+  required: boolean;
+  setupHintCode: string;
+};
+
+type SkillResourceDeclaration = {
+  id: string;
+  relativePath: string;
+  mediaType: string;
+  maxBytes: number;
+  modelVisible: boolean;
 };
 
 type SkillIntent = {
@@ -43,11 +61,11 @@ type SkillIntent = {
 
 ### CTR-ITEM-20-001 — input
 
-runtime.skills 提供 register、update、unregister、get、list、discover、prepareIntent、acceptIntent、invoke。register 必须含 manifest、content 或 content resource、origin、license metadata 与 idempotencyKey；update/unregister 需要 expectedRevision。invoke 只接受 ExactRef 或未过期 SkillIntent，不接受名称解析 latest。
+runtime.skills 提供 register、update、unregister、get、list、discover、listIndex、view、readResource、prepareIntent、acceptIntent、invoke。register 必须含 manifest、content 或 content resource、origin、license metadata 与 idempotencyKey；update/unregister 需要 expectedRevision。invoke 只接受 ExactRef 或未过期 SkillIntent，不接受名称解析 latest。`listIndex/view/readResource` 是运行时渐进披露面，不授予 registry mutation、source handle 或执行能力。
 
 ### CTR-ITEM-20-002 — output
 
-CRUD 返回 immutable SkillSnapshot/receipt；discover 返回候选、冲突、ignored 数量和 source fingerprint，不自动注册。prepareIntent 返回 SkillIntent 与安全预览；accept/invoke 返回 OperationHandle，INLINE 的结果是 ContextFragment/typed result，FORK 的结果仅为 `childRef: ExactRef<"subagent-run">`、summary 与 ResultResourceRef。
+CRUD 返回 immutable SkillSnapshot/receipt；discover 返回候选、冲突、ignored 数量和 source fingerprint，不自动注册。`listIndex` 只返回有界安全索引，`view` 返回 manifest 安全投影与资源 descriptor，`readResource` 把已声明资源发布为 `ResultResourceRef`，三者均返回冻结 snapshot/index fingerprint。prepareIntent 返回 SkillIntent 与安全预览；accept/invoke 返回 OperationHandle，INLINE 的结果是 ContextFragment/typed result，FORK 的结果仅为 `childRef: ExactRef<"subagent-run">`、summary 与 ResultResourceRef。
 
 ### CTR-ITEM-20-003 — error
 
@@ -63,19 +81,36 @@ CRUD 返回 immutable SkillSnapshot/receipt；discover 返回候选、冲突、i
 | `SKILL_INTENT_EXPIRED` | conflict | true | resume |
 | `SKILL_PERMISSION_ESCALATION` | policy | false | none |
 | `SKILL_ARGUMENT_INVALID` | validation | false | none |
+| `SKILL_INDEX_STALE` | conflict | true | resume |
+| `SKILL_RESOURCE_NOT_DECLARED` | validation | false | none |
+| `SKILL_RESOURCE_TOO_LARGE` | validation | false | none |
+| `SKILL_SETUP_REQUIRED` | unavailable | false | setup |
+| `SKILL_SECRET_BINDING_MISMATCH` | policy | false | setup |
 | `SKILL_MODE_UNAVAILABLE` | unavailable | false | none |
 | `SKILL_TIMEOUT` | unavailable | true | retry |
 | `SKILL_RECONCILIATION_REQUIRED` | reconciliation | false | reconcile |
 
-错误 details 不回显 Skill 正文、git credential、路径或子任务 transcript。
+错误 details 不回显 Skill 正文、git credential、secret value/binding、路径或子任务 transcript；`SKILL_SETUP_REQUIRED` 只能暴露 requirement id/kind/setupHintCode 与 Skill exact ref，不得要求模型在对话中提交 secret。
 
 ### CTR-ITEM-20-004 — 权限与调用
 
 effective permissions = Runtime/Host permission ∩ AgentStartInput ∩ Character binding ∩ Plugin grant ∩ Skill manifest。任何 deny 或 hard deny 优先。INLINE 只产生标记为 untrusted skill content 的 ContextFragment；FORK 通过 Subagent use-case 创建权限岛。$ARGUMENTS 替换在 schema 校验后进行，未使用参数和最终内容 hash 进入 receipt。
 
+`requiredSecrets` 只是 opaque setup requirement，不携带值、绝对路径、provider token 或可解析 credential ref。prepare/accept 绑定 requirement fingerprint；实际 invocation 只能把这些 requirements 交给 ITEM-13 Host secret-binding contract，在 Effect/Policy/Approval/dispatch fence 后由 Host 直接注入 allowlisted environment 或 Host-private credential file。SDK、Skill、Plugin、Tool、日志与模型上下文均不可读回值或真实路径。required binding missing/stale/mismatch 时 invocation/effect/child/process 均为 0。
+
 ### CTR-ITEM-20-005 — discovery 与 pack
 
 SkillSourcePort 返回数据与 provenance，不返回可执行对象。目录发现必须拒绝越 root symlink、device file 与超限条目，并合并项目 ignore。git pack 只接受 Host 网络 port、allowlisted URL、immutable commit；branch/tag 只可用于 resolve，最终 snapshot 必须记录 commit。
+
+### CTR-ITEM-20-012 — 渐进式 Skill 索引与资源读取
+
+`listIndex` 输入可选 Run ref、query、cursor、limit，返回按 exact ref 排序的 `SkillIndexPage`；每项只含 exact ref、名称/描述安全摘要、trigger、capability visibility、setup-required boolean 与 snapshot fingerprint。`view` 只接受 exact Skill ref 与可选 expected fingerprint，返回 bounded manifest projection、permission/secret requirement 名称级摘要和 declared resource descriptors，不读取正文。`readResource` 只接受 exact Skill ref、resource id、expected skill/resource fingerprint、byte budget 与 idempotency key；Host 必须在已声明 Skill root 内逐次复验 symlink/type/size/media/fingerprint，把 bytes 直接写入 ITEM-04 staging 并只返回 `ResultResourceRef` 与 receipt。
+
+Run 开始时可冻结一个 `skillIndexFingerprint`；该 Run 的自动发现、prompt/catalog 与 `invoke-skill` 只能消费该 index 中的 exact snapshot。registry/source 变化只能使后续 `view/readResource` 返回 `SKILL_INDEX_STALE` 并要求新 Turn/Run 重建，不能 silent latest。资源内容始终是 untrusted data，不能执行、改变 policy、自动成为 instruction 或绕过 Context budget；`modelVisible=false` 的资源不可进入模型读取面。单页、单项、总字节、并发与 deadline 都必须硬有界。
+
+### CTR-ITEM-20-013 — Skill secret setup 与 Host-only 注入
+
+每个 `SkillSecretRequirement` 的 `id/kind/injectionName` 在单个 manifest revision 内唯一，`injectionName` 必须匹配 Host allowlist 并禁止系统保留名；`credential-file` 只描述逻辑挂载名，不暴露 path。inspect/view/install 可返回 requirement/status=`configured | missing | denied | unavailable` 的安全投影；配置值和 Host binding ref 不属于 public DTO。prepare/accept 冻结 requirements fingerprint；invoke 时由 ITEM-13 Host 按 exact owner/Skill/invocation/attempt/policy/lease/fence 解析并注入，receipt 只保留 requirement id、binding fingerprint 与 injected/denied 状态。Host 不支持该 kind、缺少 required binding、binding revision 漂移或 grant 不匹配时稳定返回 setup/mismatch error，零 dispatch；optional missing 只能保持明确 unavailable capability，不得注入空串、沿用进程环境或从父进程继承。
 
 ### CTR-ITEM-20-006 — mock
 
@@ -98,6 +133,29 @@ register、finite invocation 和 FORK 创建要求 idempotencyKey。INLINE 在 c
 `finite` 是 App-owned、静态有界的 exact step recipe；每步只能引用已冻结的 Product Function、Tool、MCP Tool 或 pure transform ref，并声明 typed input/output binding、onError=`stop | continue_with_error | compensate` 与单步 deadline。注册时 DAG 必须无环，`totalSteps/modelCalls/capabilityCalls` 有硬上限；运行时不得动态追加步骤、ReAct、自主发现新 Tool、spawn Subagent、提升权限或读取未声明上下文。完整 Skill package 使用 `INLINE/FORK`，可携带 instruction content、discovery/provenance 与权限岛，但仍不能绕过 Agent/Tool/Effect。两类拥有不同 snapshot fingerprint，互相转换必须创建新 version。
 
 finite step 的 Tool/MCP 副作用仍逐步进入 Effect Ledger；`compensate` 只是显式调用另一个已声明 step，不声称事务回滚。输出包含每步 Operation/Effect/ResultResource refs、skipped/failed steps 和最终 typed result；任何 unknown Effect 立即停止并进入 `SKILL_RECONCILIATION_REQUIRED`。
+
+### CTR-ITEM-20-011 — `invoke-skill` system Tool target
+
+```ts
+type InvokeSkillTarget =
+  | { skillRef: ExactRef<"skill"> }
+  | { skillIntentRef: ExactRef<"skill-intent"> };
+
+interface InvokeSkillToolInput {
+  sessionRef: ExactRef<"session">;
+  runRef: ExactRef<"agent-run">;
+  turnRef: ExactRef<"turn">;
+  target: InvokeSkillTarget;
+  args: CanonicalValue;
+  idempotencyKey: string;
+}
+
+interface SkillSystemToolTarget {
+  invoke(input: InvokeSkillToolInput, signal?: AbortSignal): Promise<SkillInvocationHandle>;
+}
+```
+
+ITEM-14 `invoke-skill` 只是该 application contract 的薄 Tool adapter。目标必须是 exact Skill ref 或未过期、与当前 owner/Run/Turn 绑定的 SkillIntent；禁止名称 latest。调用前重算 `parent frozen ∩ Runtime ∩ Host ∩ Policy ∩ Plugin ∩ Skill manifest` 权限岛，结果可与 parent 相等但不可扩大。`model_only` 姿态可以关闭该 Tool；关闭时 catalog 与 `system-tooling` atom 必须同步隐藏，直接调用返回 `SKILL_MODE_UNAVAILABLE` 且 invocation/child/effect=0。
 
 ## 完整 public / port signatures
 
@@ -142,6 +200,9 @@ interface SkillFacade {
   get(ref: ExactRef<"skill">): Promise<SkillSnapshot>;
   list(input: SkillListQuery): Promise<SkillPage>;
   discover(input: SkillDiscoveryInput): Promise<SkillDiscoveryReport>;
+  listIndex(input: SkillIndexQuery): Promise<SkillIndexPage>;
+  view(input: SkillViewInput): Promise<SkillView>;
+  readResource(input: SkillResourceReadInput): Promise<SkillResourceReadReceipt>;
   prepareIntent(input: {
     skillRef: ExactRef<"skill">;
     runRef?: ExactRef<"agent-run">;
@@ -176,6 +237,10 @@ interface SkillRepositoryPort {
 interface SkillSourcePort {
   inspect(input: SkillSourceQuery): AsyncIterable<SkillSourceEntry>;
   read(input: SkillSourceRead): Promise<SkillSourceContent>;
+}
+
+interface SkillResourceReadPort {
+  readToResourceStaging(input: SkillResourceHostRead): Promise<SkillResourceHostReceipt>;
 }
 
 interface SkillPackFetchPort {

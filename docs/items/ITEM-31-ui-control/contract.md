@@ -1,0 +1,135 @@
+# ITEM-31 UI-control Contract
+
+## 1. 边界与版本
+
+- Public subpath: `@prologue/sdk/ui-control`。
+- Public facade: optional `runtime.uiControl`；未装配时返回 `CAPABILITY_UNAVAILABLE`且 observe/action/Host dispatch 均为 0。
+- Port: `UiControlPort/v1`；Browser 与 Desktop adapter 必须通过同一 conformance suite。
+- Durable schemas: `ui-observation/v1`、`ui-action-intent/v1`、`ui-action-receipt/v1`。
+- Consumer: ITEM-14 system Tool adapter、minimal-agent/tauri-thin consumer、App 自定义 UI-control flow。
+
+## 2. 核心类型
+
+```ts
+type UiControlTargetKind = "browser" | "desktop";
+
+type UiObservationKind =
+  | "dom"
+  | "accessibility-tree"
+  | "screenshot"
+  | "window-metadata";
+
+type UiAction =
+  | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" }
+  | { kind: "key"; key: string; modifiers?: readonly string[] }
+  | { kind: "text"; textResourceRef: ResultResourceRef }
+  | { kind: "navigate"; url: string }
+  | { kind: "wait"; condition: UiWaitCondition; timeoutMs: number };
+
+interface UiObserveInput {
+  targetRef: ExactRef<"ui-target">;
+  kinds: readonly UiObservationKind[];
+  bounds: UiObservationBounds;
+  abortSignal?: AbortSignal;
+}
+
+interface UiObservationReceipt {
+  ref: ExactRef<"ui-observation">;
+  targetRef: ExactRef<"ui-target">;
+  targetKind: UiControlTargetKind;
+  targetRevision: number;
+  fingerprint: string;
+  capturedAt: string;
+  safeSummary: string;
+  resourceRefs: readonly ResultResourceRef[];
+  untrusted: true;
+  redactionReceiptRef: ExactRef<"redaction-receipt">;
+}
+
+interface UiActionPrepareInput {
+  targetRef: ExactRef<"ui-target">;
+  observationRef: ExactRef<"ui-observation">;
+  action: UiAction;
+  idempotencyKey: string;
+}
+
+interface UiActionIntent {
+  ref: ExactRef<"ui-action-intent">;
+  fingerprint: string;
+  targetFingerprint: string;
+  observationFingerprint: string;
+  effectClass: "safe_read" | "mutating_local" | "mutating_external" | "user_visible_effect" | "unknown";
+  permissionInputRef: ExactRef<"permission-input">;
+  preview: UiActionPreview;
+  expiresAt: string;
+}
+
+interface UiActionCommitInput {
+  intentRef: ExactRef<"ui-action-intent">;
+  grantRef: ExactRef<"effect-grant">;
+  expectedTargetRevision: number;
+  idempotencyKey: string;
+  abortSignal?: AbortSignal;
+}
+
+interface UiActionReceipt {
+  ref: ExactRef<"ui-action-receipt">;
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+  targetRef: ExactRef<"ui-target">;
+  state: "succeeded" | "failed" | "cancelled" | "reconciliation-required";
+  effectReceiptRef?: ExactRef<"effect-receipt">;
+  resultingObservationRef?: ExactRef<"ui-observation">;
+  safeSummary: string;
+}
+
+interface UiControlPort {
+  observe(input: UiObserveInput): Promise<UiObservationReceipt>;
+  prepareAction(input: UiActionPrepareInput): Promise<UiActionIntent>;
+  execute(input: UiActionCommitInput): Promise<UiActionReceipt>;
+  status(ref: ExactRef<"ui-action-attempt">): Promise<UiActionStatus>;
+  cancel(input: UiActionCancelInput): Promise<UiActionReceipt>;
+  close(input: UiTargetCloseInput): Promise<UiCloseReceipt>;
+}
+```
+
+`prepareAction` 是纯准备/预览阶段，不允许隐式 focus/click/key/navigation。`execute` 之前必须复验 target/observation/policy/Host capability fingerprint 和 one-shot grant。
+
+## 3. Browser 与 Desktop adapter 特有输入
+
+Browser adapter 可以使用 `BrowserTargetDescriptor{launch|attach, browserFamily?, endpointRef?, pageRef?}`，但 public/durable record 不保存 raw debugging endpoint、cookie jar、authorization header 或 Playwright object。DOM selector/frame 只能作 observation revision 下的 opaque anchor；重新 navigate/frame replacement 后必须重新 observe。
+
+Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?}`，但 public/durable record 不保存 raw PID、OS accessibility handle、screen recording token 或可读 secret。application/window/focus 任一变化使 observation stale。
+
+## 4. Contract catalog
+
+| ID | Contract | Input / Output | Stable errors | Mock / consumer / version |
+|---|---|---|---|---|
+| `CTR-ITEM-31-001` | 统一 UI-control facade/port | `observe/prepareAction/execute/status/cancel/close` → exact receipt/snapshot | `UI_CONTROL_UNAVAILABLE`、`UI_TARGET_NOT_FOUND`、`UI_TARGET_STALE`、`UI_OBSERVATION_INVALID`、`UI_ACTION_INVALID`、`UI_ACTION_UNSUPPORTED` | scripted port；ITEM-14/App；API/port `1` |
+| `CTR-ITEM-31-002` | Browser adapter | launch/attach/navigation/DOM/accessibility/screenshot/typed action → shared receipts | `BROWSER_CAPABILITY_UNAVAILABLE`、`BROWSER_TARGET_CLOSED`、`BROWSER_FRAME_STALE`、`BROWSER_NAVIGATION_DENIED` | inert local page driver；Tauri/browser host；adapter `1` |
+| `CTR-ITEM-31-003` | Desktop adapter | app/window/accessibility/screenshot/pointer/key/text → shared receipts | `DESKTOP_CAPABILITY_UNAVAILABLE`、`DESKTOP_TARGET_CLOSED`、`DESKTOP_WINDOW_STALE`、`DESKTOP_FOCUS_CHANGED` | synthetic accessibility driver + real Host conformance；desktop App；adapter `1` |
+| `CTR-ITEM-31-004` | Effect/Policy/Host enforcement | intent + exact one-shot grant + current truth → fenced Attempt/receipt | `UI_ACTION_POLICY_DENIED`、`UI_ACTION_APPROVAL_REQUIRED`、`UI_ACTION_GRANT_INVALID`、`UI_ACTION_RECONCILIATION_REQUIRED`、`UI_ACTION_IDEMPOTENCY_CONFLICT` | ITEM-10/12 deterministic fakes；Tool broker；policy input `1` |
+| `CTR-ITEM-31-005` | Observation resource/redaction/untrusted boundary | raw Host observation + limits/privacy policy → safe summary + ResultResource refs + redaction receipt | `UI_OBSERVATION_TOO_LARGE`、`UI_OBSERVATION_RATE_LIMITED`、`UI_REDACTION_FAILED`、`UI_RESOURCE_COMMIT_FAILED` | hostile synthetic observation；model/App/audit；schema `1` |
+| `CTR-ITEM-31-006` | Composition, capability truth, Mock parity, version | requested target/adapter + Host truth + strategy receipt → effective/unavailable facade and parity report | `CAPABILITY_UNAVAILABLE`、`UI_ADAPTER_VERSION_UNSUPPORTED`、`UI_STRATEGY_MISMATCH`、`MOCK_CONTRACT_MISMATCH`、`MOCK_SECURITY_CLAIM_FORBIDDEN` | `createUiControlTestKit`；ITEM-01/26/clean consumer；follows public major |
+
+## 5. 安全与资源上限
+
+- Observation 正文、DOM、accessibility tree 和 screenshot 默认是 untrusted data；不得进 system/developer instruction channel，不得改变 policy/strategy/tool registry。
+- Screenshot/DOM/accessibility 大对象一律进 ResultResource；event/error/TaskBoard/Tool observation 只保留 safe summary、kind、size、fingerprint、resource ref。
+- Adapter 不读/返回 password manager、credential store、clipboard secret、cookie/auth header；敏感区域必须由 Host redaction 或整个 observation deny。
+- `UiObservationBounds` 必须冻结 max width/height/nodes/bytes/frames-per-second/total frames/total bytes/deadline；`UiActionBounds` 必须冻结 max actions/concurrency/text bytes/wait timeout。分配或 dispatch 前检查。
+- UI action 幂等只防止本地重复 commit，不承诺目标 App 副作用 exactly-once。无 durable receipt 的 dispatch 后崩溃只进 reconciliation。
+- Browser/desktop adapter 切换会产生新 capability truth/strategy resolution，不得在 running Attempt 中 silent re-resolve。
+
+## 6. 生命周期与兼容
+
+```text
+UiTarget: detached → ready → observing | closing → closed | unavailable
+UiObservation: captured → published | rejected | expired | stale
+UiActionIntent: prepared → awaiting-approval | authorized → consumed | expired | denied
+UiActionAttempt: prepared → dispatching → succeeded | failed | cancelled | reconciliation-required
+```
+
+- 只能向后增加 optional observation/action kind；删除 kind、改变 effect class、stale 判定、恢复或 redaction 语义为 breaking/security review。
+- 新 adapter 版本必须先通过 CTR-001/004/005 通用 conformance；不能通过增加 adapter-specific public error/state 绕过。
+- ITEM-26 P2 remote adapter 只能实现 `UiControlPort/v1` 并提供 remote attestation/capability truth，不能修改本合同。

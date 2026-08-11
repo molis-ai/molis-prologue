@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-014",
+  "validCases": [
+    {
+      "caseId": "valid-min-id-and-revision",
+      "input": {
+        "kind": "operation",
+        "id": "A",
+        "revision": 1
+      }
+    },
+    {
+      "caseId": "valid-safe-punctuation",
+      "input": {
+        "kind": "operation",
+        "id": "op.ref:@-9",
+        "revision": 17
+      }
+    },
+    {
+      "caseId": "valid-max-id-and-revision",
+      "input": {
+        "kind": "operation",
+        "id": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_",
+        "revision": 2147483647
+      }
+    }
+  ],
+  "invalidCases": [
+    {
+      "caseId": "wrong-kind",
+      "input": {
+        "kind": "session",
+        "id": "op-1",
+        "revision": 1
+      }
+    },
+    {
+      "caseId": "empty-id",
+      "input": {
+        "kind": "operation",
+        "id": "",
+        "revision": 1
+      }
+    },
+    {
+      "caseId": "slash-id",
+      "input": {
+        "kind": "operation",
+        "id": "op/ref",
+        "revision": 1
+      }
+    },
+    {
+      "caseId": "backslash-id",
+      "input": {
+        "kind": "operation",
+        "id": "op\\ref",
+        "revision": 1
+      }
+    },
+    {
+      "caseId": "space-id",
+      "input": {
+        "kind": "operation",
+        "id": "op ref",
+        "revision": 1
+      }
+    },
+    {
+      "caseId": "control-id",
+      "input": {
+        "kind": "operation",
+        "id": "op\u0001ref",
+        "revision": 1
+      }
+    },
+    {
+      "caseId": "unicode-id",
+      "input": {
+        "kind": "operation",
+        "id": "opé",
+        "revision": 1
+      }
+    },
+    {
+      "caseId": "zero-revision",
+      "input": {
+        "kind": "operation",
+        "id": "op-1",
+        "revision": 0
+      }
+    },
+    {
+      "caseId": "negative-zero-revision",
+      "input": {
+        "kind": "operation",
+        "id": "op-1",
+        "revision": -0
+      }
+    },
+    {
+      "caseId": "too-large-revision",
+      "input": {
+        "kind": "operation",
+        "id": "op-1",
+        "revision": 2147483648
+      }
+    },
+    {
+      "caseId": "fractional-revision",
+      "input": {
+        "kind": "operation",
+        "id": "op-1",
+        "revision": 1.5
+      }
+    },
+    {
+      "caseId": "string-revision",
+      "input": {
+        "kind": "operation",
+        "id": "op-1",
+        "revision": "1"
+      }
+    },
+    {
+      "caseId": "null-revision",
+      "input": {
+        "kind": "operation",
+        "id": "op-1",
+        "revision": null
+      }
+    }
+  ],
+  "tupleOrder": [
+    {
+      "kind": "operation",
+      "id": "A",
+      "revision": 1
+    },
+    {
+      "kind": "operation",
+      "id": "Z",
+      "revision": 1
+    },
+    {
+      "kind": "operation",
+      "id": "a",
+      "revision": 1
+    },
+    {
+      "kind": "operation",
+      "id": "a",
+      "revision": 2
+    },
+    {
+      "kind": "operation",
+      "id": "a-1",
+      "revision": 1
+    },
+    {
+      "kind": "operation",
+      "id": "a.1",
+      "revision": 1
+    },
+    {
+      "kind": "operation",
+      "id": "a:1",
+      "revision": 1
+    },
+    {
+      "kind": "operation",
+      "id": "a@1",
+      "revision": 1
+    }
+  ]
+}

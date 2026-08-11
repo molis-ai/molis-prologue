@@ -111,3 +111,27 @@ Notification只在Job terminal commit后由outbox record准备并经ITEM-10 Effe
 ITEM-25只拥有本机 HeadlessHost、local durable queue/schedule、local Harness adapter contract、personal Workspace与local Notification callback。Nexus `NX-AUT-*` 本地schedule/background/worker lifecycle下沉到此处；cloud scheduler/reliability、多设备sync、external/local-agent connection、任意Destination/OutboundEffect、多人scope属于ITEM-26 P2 ports。P1未启用时production composition返回structured unavailable且无timer/worker/process/network；Mock不可把virtual clock/worker声称真实后台存活。
 
 改变cron/DST/TickId、lease/fence/reclaim、Harness resolution/fallback、notification Effect/recovery、workspace owner或local/P2 boundary属major/security review。
+
+### CTR-ITEM-25-016 — Runtime-attached Heartbeat（P0）
+
+```ts
+interface RuntimeHeartbeatFacade {
+  attach(input: {
+    sessionRef: ExactRef<"session">;
+    runRef: ExactRef<"agent-run">;
+    intervalMs: number;
+    triggerRef: ExactRef<"heartbeat-trigger">;
+    idempotencyKey: string;
+  }): Promise<RuntimeHeartbeatReceipt>;
+  detach(input: {
+    heartbeatRef: ExactRef<"runtime-heartbeat">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }): Promise<RuntimeHeartbeatReceipt>;
+  get(ref: ExactRef<"runtime-heartbeat">): Promise<RuntimeHeartbeatSnapshot>;
+}
+```
+
+Heartbeat 是当前 Runtime instance 存活期内的 Session-attached 有界唤醒，不是 BackgroundJob lease heartbeat、cron、HeadlessHost 或 App 关闭后存活保证。`intervalMs` 固定在 5s..24h，同 Session/Run 最多一个 active registration。每个 tick 只通过 ITEM-08 committed continuation/control boundary 提交一个 `heartbeat` trigger fact，不直接调用 model/Tool/Host。Run 已有 active Turn 时 tick coalesce；Pending、paused、terminal、reconciliation-required 时只记录 bounded skipped receipt，不越过 gate。
+
+Runtime shutdown 必须先停止 timer 与新 tick；未消费 tick 不 catch up，不转换为 P1 queue/schedule。重启后只有 App 重新 attach 才继续。Mock 可用 virtual clock 证明 coalescing/idempotency/state gate，但不声称真实后台存活。

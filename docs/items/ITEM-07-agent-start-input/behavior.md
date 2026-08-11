@@ -26,15 +26,17 @@ validating → freezing → committed
 | BEH-ITEM-07-010 | continue 请求 plan→build、预算增加、新 root/profile/Character 或 ceiling 外 capability | 无 matching mode receipt 时 `MODE_TRANSITION_REQUIRED`；其他为 `OVERRIDE_NOT_ALLOWED`；Run baseline 不变 |
 | BEH-ITEM-07-011 | prompt、Character prompt、MCP auth、path/args 参与解析 | receipt/event/error 只有 ref/hash/size/reason；敏感正文匹配扫描数=0 |
 | BEH-ITEM-07-012 | 同 fixture 在 production pure resolver 与 Mock | receipt fingerprint、effective refs、error code/reason/order byte-equivalent；Host capability 必须显式注入 |
+| BEH-ITEM-07-013 | Start 未指定 refinement，或显式指定 `on/off` | 缺省为 `on` 且冻结 `standard` strategy exact ref/fingerprint；`off` 仅使 ITEM-08 的同 Run verification 不调度，其他安全门不变 |
+| BEH-ITEM-07-014 | Character/Start/spawn 指定 model effort、sandbox、permission 或 strategy，而 parent/Host/Policy 不支持或更窄 | 不支持值返回稳定 error 且 Run/model dispatch=0；可收窄的值生成唯一 effective profile，receipt 可说明每个排除层 |
 
 ## 3. Failure, concurrency and recovery rules
 
 - Resolution 不执行外部副作用，失败补偿仅为丢弃未提交 freeze transaction；不得创建“部分可用”receipt。
 - CAS 可在同一 command 内按相同 validated input 最多自动重试一次；第二次变化返回 `REF_STALE`，禁止无界追 latest。
 - cancel 与 commit 竞态由 receipt journal CAS 决定：commit 胜则返回 committed receipt；cancel 胜则 rejected。两者不能都成功。
-- Continue 只能在 ITEM-08 证明 Run 可继续且无 active Turn lease时 commit；竞争 continue 只有一个得到新 Turn resolution，失败者收到 revision conflict。
+- Continue 只能在 ITEM-08 证明 Run 可继续且无 active Turn lease时 commit；竞争 continue 只有一个得到新 Turn resolution，失败者收到 revision conflict。已冻结 execution profile/refinement 不因 Character 或 Runtime defaults 后续变更而重解析。
 - restart 不恢复 executable attachment 或 one-shot approval；下游必须重新验证 attachment availability，Exit Plan receipt 由 ITEM-09/10 原子消费。
 
 ## 4. Contract-review triggers
 
-出现以下任一实现需要时必须停止：public owner 字段、underscore canonical kind、silent latest、第二 merge precedence、continue capability 扩张、默认 budget/permission 放宽、receipt 含正文/secret、在 committed 前调用 Provider/Tool。不得通过新增“内部兼容分支”绕过 review。
+出现以下任一实现需要时必须停止：public owner 字段、underscore canonical kind、silent latest、第二 merge precedence、continue capability 扩张、默认 refinement/effort/sandbox/permission 放宽、receipt 含正文/secret、在 committed 前调用 Provider/Tool。不得通过新增“内部兼容分支”绕过 review。

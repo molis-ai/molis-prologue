@@ -75,3 +75,15 @@ Given 同一 manifest/source/args/permission/finite DAG/FORK crash fixture 进�
 ### BEH-ITEM-20-014 — Run/Turn binding 与 retry/replay
 
 Given SkillIntent 绑定 exact Run/Turn，When stop 后 retry、restore 或 branch replay 试图 accept 旧 intent，Then返回 stale/expired 且 invocation/step/child dispatch=0；新 Turn 必须重新 prepare 并冻结新 permission/content/args hashes。Given full package消费 partial/unavailable lane source，Then只以 canonical safe ref/receipt进入 Context，不补写 lane truth；finite/full runner 不拥有 Model Call/Iteration/Run 状态。
+
+### BEH-ITEM-20-015 — `invoke-skill` system Tool
+
+Given 模型传入 exact SkillRef 或当前 Run/Turn 绑定的未过期 SkillIntent，When ITEM-14 薄 adapter 调用 ITEM-20 target，Then 只产生一个原生 Skill invocation，权限为 parent/Runtime/Host/Policy/Plugin/manifest 交集，可与 parent 相等但不扩大。Given stale/latest-name/other-owner/other-run intent 或 model_only 姿态，Then invocation/child/effect=0，catalog 与 `system-tooling` 可见集中该 Tool count=0。
+
+### BEH-ITEM-20-016 — 渐进式 listIndex / view / readResource
+
+Given registry 中存在大量 Skill 与 declared resources，When 当前 Run 先 `listIndex`、再用 exact ref `view`、最后以 expected fingerprints `readResource`，Then index/page/view/resource bytes 都受独立上限约束，正文只在最后一步经 Host 直写 ITEM-04 staging，并返回有 provenance 的 `ResultResourceRef`；list/view 不读正文，resource 不自动成为 instruction。Given Skill/resource fingerprint 漂移、越 root symlink、device、undeclared id、media/size mismatch、`modelVisible=false` 或 Run index 不含该 snapshot，Then返回 stable stale/deny/validation error，staging publish/model injection/execution=0；不得退回名称 latest 或全量扫描。
+
+### BEH-ITEM-20-017 — requiredSecrets setup 与 Host-only 注入
+
+Given manifest 声明 required environment/credential-file requirements 且 App 已在 Host 配置 matching bindings，When prepare/accept/invoke，Then public preview 只显示 requirement id/kind/status，Host 在 current Effect/Policy/lease/fence 下直接注入 allowlisted target，Skill/SDK/Plugin/Tool/model 无法读回值或路径，receipt 只含 binding fingerprint 与状态。Given required binding missing、stale、denied、wrong owner/Skill/attempt、保留 injection name 或 Host kind unavailable，Then `SKILL_SETUP_REQUIRED`/`SKILL_SECRET_BINDING_MISMATCH` 且 invocation/effect/child/process=0；optional missing 不继承父进程环境、不注入空串，错误/事件/audit/Mock fixture 的 secret value 命中数为 0。

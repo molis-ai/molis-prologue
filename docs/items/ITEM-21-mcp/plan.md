@@ -55,7 +55,7 @@ ITEM-21 独占 `packages/sdk/src/mcp/**`、`packages/sdk/src/public/mcp.ts`、`p
 
 ### 稳定 fixtures
 
-| ID | Path | 来源/敏感性/许可 | Oracle |
+| ID | Path | 来源/敏感性/许可 | 验收测试 |
 |---|---|---|---|
 | `FX-ITEM-21-001` | `packages/sdk/test/item-21/fixtures/server-config-v1.json` | hand-authored；opaque canary；project-owned | config/CAS/limits/protocol revision canonical bytes |
 | `FX-ITEM-21-002` | `packages/sdk/test/item-21/fixtures/initialize-matrix-v1.json` | synthetic JSON-RPC | requested/supported/effective negotiation 与 unavailable |
@@ -84,7 +84,7 @@ ITEM-21 独占 `packages/sdk/src/mcp/**`、`packages/sdk/src/public/mcp.ts`、`p
 | `ACT-ITEM-21-007` | `ACT-ITEM-21-002/004`、`FX-ITEM-21-006/007/008` | stdio/HTTP adapters；ITEM-21 | process/network 只经 Host；partial frame不发布；cleanup unknown显式 |
 | `ACT-ITEM-21-008` | P1 gate、`ACT-ITEM-21-004`、`FX-ITEM-21-005/008` | Resources/Prompts service；ITEM-21 | capability/namespace/trust/budget/cursor fail closed；无半资源/半模板 |
 | `ACT-ITEM-21-009` | `ACT-ITEM-21-003`～`008`、`ACT-ITEM-21-011` | public facade/composition fragment；ITEM-21 | public config只持attachment ref/fingerprint；P1 未装配稳定 unavailable；root export 交 ITEM-01，不越界修改 |
-| `ACT-ITEM-21-010` | `ACT-ITEM-21-009`、`ACT-ITEM-21-011`、全部 fixtures | TestKit、parity/consumer/evidence；ITEM-21 | Mock 不伪造 Host auth/network/process、安全或 remote receipt；Collision in-memory conformance独立receipt；handoff给 Sol |
+| `ACT-ITEM-21-010` | `ACT-ITEM-21-009`、`ACT-ITEM-21-011`、全部 fixtures | TestKit、parity/consumer/evidence；ITEM-21 | Mock 不伪造 Host auth/network/process、安全或 remote receipt；Collision in-memory conformance独立receipt；handoff给 维护者 |
 | `ACT-ITEM-21-011` | P0；`ACT-ITEM-21-001/002/004/005/006`、`CTR-ITEM-21-004/005/009/011/012/013/014`、`BEH-ITEM-21-002/003/005/007/008/011/013/016`、`FX-ITEM-21-009`；`MIG-05` consumer link | process-local attachment descriptor/registry/composition adapter + exact reattach/broker-before-callback tests；ITEM-21；提供 Collision MIG-05 canonical consumer evidence | callback不持久化/不进public config；无Runtime/repository/credential/Host handle；Plugin不可attach；无stdio/HTTP fallback；unknown不重放 |
 
 ### Action 的 exact Contract / Behavior / Validation 绑定
@@ -109,18 +109,18 @@ ITEM-21 独占 `packages/sdk/src/mcp/**`、`packages/sdk/src/public/mcp.ts`、`p
 
 | ID | program + argv | cwd | timeout | expected exit | Evidence |
 |---|---|---|---:|---|---|
-| `VAL-ITEM-21-001` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-21/domain.test.ts","packages/sdk/test/item-21/registry.test.ts","packages/sdk/test/item-21/negotiation.test.ts","packages/sdk/test/item-21/discovery.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-21/VAL-ITEM-21-001.json"]` | `/Users/yijunwang/code/prologue` | 300s | `0` | CTR 001～008、011～013；BEH 001/002/004/006/008/011/013 |
-| `VAL-ITEM-21-002` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-21/tool-policy.test.ts","packages/sdk/test/item-21/recovery.test.ts","packages/sdk/test/item-21/resources-prompts.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-21/VAL-ITEM-21-002.json"]` | same | 360s | `0` | CTR 005/009/010/012/013；BEH 003～005/009/010/012/015 |
-| `VAL-ITEM-21-003` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-21/stdio-hostile.test.ts","packages/sdk/test/item-21/http-hostile.test.ts","packages/sdk/test/item-21/parity-redaction.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-21/VAL-ITEM-21-003.json"]` | same | 360s | `0` | transport/auth/redaction/hostile materialization；BEH 007/014 |
-| `VAL-ITEM-21-004` | `corepack` + `["pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | same | 120s | `0` | public/port typecheck；command receipt写 `artifacts/evidence/item-21/` |
+| `VAL-ITEM-21-001` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-21/domain.test.ts","packages/sdk/test/item-21/registry.test.ts","packages/sdk/test/item-21/negotiation.test.ts","packages/sdk/test/item-21/discovery.test.ts"]` | `/Users/yijunwang/code/prologue` | 300s | `0` | CTR 001～008、011～013；BEH 001/002/004/006/008/011/013 |
+| `VAL-ITEM-21-002` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-21/tool-policy.test.ts","packages/sdk/test/item-21/recovery.test.ts","packages/sdk/test/item-21/resources-prompts.test.ts"]` | same | 360s | `0` | CTR 005/009/010/012/013；BEH 003～005/009/010/012/015 |
+| `VAL-ITEM-21-003` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-21/stdio-hostile.test.ts","packages/sdk/test/item-21/http-hostile.test.ts","packages/sdk/test/item-21/parity-redaction.test.ts"]` | same | 360s | `0` | transport/auth/redaction/hostile materialization；BEH 007/014 |
+| `VAL-ITEM-21-004` | `corepack` + `["pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | same | 120s | `0` | public/port typecheck；command receipt写 Git/CI test result |
 | `VAL-ITEM-21-005` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/architecture/mcp-owner.test.ts","packages/sdk/test/public/mcp-package.test.ts"]` | same | 180s | `0` | no deep import/second owner/Adeptify runtime path/Nexus product DTO；tarball consumer |
-| `VAL-ITEM-21-006` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-21/process-local-attachment.test.ts","packages/sdk/test/item-21/collision-in-memory-conformance.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-21/VAL-ITEM-21-006.json"]` | same | 300s | `0` | CTR-ITEM-21-014；BEH-ITEM-21-016；exact reattach、Plugin deny、broker-before-callback、no object persistence/fallback/unknown replay |
+| `VAL-ITEM-21-006` | `corepack` + `["pnpm","exec","vitest","run","packages/sdk/test/item-21/process-local-attachment.test.ts","packages/sdk/test/item-21/collision-in-memory-conformance.test.ts"]` | same | 300s | `0` | CTR-ITEM-21-014；BEH-ITEM-21-016；exact reattach、Plugin deny、broker-before-callback、no object persistence/fallback/unknown replay |
 
-### rollback、部分提交与 Luna→Sol handoff
+### rollback、部分提交与 执行者→维护者 handoff
 
-Registry/Tool snapshot publish 前 staging 可清理；publish 后不原地回滚，只创建新 revision/tombstone。ResultResource 只在完整 hash/lineage commit 后可见，partial chunks 按 ITEM-04 orphan 规则回收。transport dispatch 后崩溃按 receipt/status 对账；无法证明 terminal 必须 `reconciliation-required`。任何 public/port、effect、namespace、auth、state/recovery 或文件 owner 变化立即停止并交 Sol 改合同。
+Registry/Tool snapshot publish 前 staging 可清理；publish 后不原地回滚，只创建新 revision/tombstone。ResultResource 只在完整 hash/lineage commit 后可见，partial chunks 按 ITEM-04 orphan 规则回收。transport dispatch 后崩溃按 receipt/status 对账；无法证明 terminal 必须 `reconciliation-required`。任何 public/port、effect、namespace、auth、state/recovery 或文件 owner 变化立即停止并交 `维护者` 改合同。
 
-Luna Max handoff 必含 scoped diff、ITEM-21 allowlist 文件清单、fixture digests、全部 VAL receipts、API report、Runtime/Mock parity、hostile transport/redaction scan、process-local exact reattach/Plugin deny/broker-before-callback/Collision conformance、crash-window/unknown-no-replay、package/dependency/vendor scan与 `unresolved=[]`；Sol XHigh 逐 CTR/BEH 复核。Luna 不可用不得派发或替换模型。
+执行者 handoff 必含 scoped diff、ITEM-21 allowlist 文件清单、fixture digests、全部 VAL receipts、API report、Runtime/Mock parity、hostile transport/redaction scan、process-local exact reattach/Plugin deny/broker-before-callback/Collision conformance、crash-window/unknown-no-replay、package/dependency/vendor scan与 `无未决问题`；维护者逐 CTR/BEH 复核。WO 设计未完成时不得开始实现；已授权后也不得静默替换 Runtime。
 
 ### Nexus capability mine
 

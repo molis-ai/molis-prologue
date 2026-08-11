@@ -9,6 +9,7 @@ interface BuildContextPackInput {
   sessionRef: ExactRef<"session">;
   expectedSessionRevision: number;
   operationRef: ExactRef<"operation">;
+  modelResolutionRef: ExactRef<"model-resolution-receipt">;
   idempotencyKey: string;
   rootRef?: ExactRef<"authorized-root">;
   targetPathRefs?: readonly OpaquePathRef[];
@@ -38,7 +39,7 @@ interface ContextPackEntry {
   resourceRef: ExactRef<"result-resource">;
   tier: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   required: boolean;
-  tokenEstimate: number;
+  tokenCount: TokenCountResult;
   provenanceCode: string;
   classification: ContextSourceSnapshot["classification"];
 }
@@ -47,18 +48,21 @@ interface ContextPackSnapshot {
   sessionRef: ExactRef<"session">;
   operationRef: ExactRef<"operation">;
   entries: readonly ContextPackEntry[];
-  omitted: readonly { tier: ContextPackEntry["tier"]; reasonCode: string; count: number; tokenEstimate: number }[];
+  omitted: readonly { tier: ContextPackEntry["tier"]; reasonCode: string; count: number; tokens: number }[];
   ruleReceiptRefs: readonly ExactRef<"context-rule-receipt">[];
   ignoreReceiptRef: ExactRef<"ignore-receipt">;
-  modelReceiptRef?: ExactRef<"model-resolution-receipt">;
+  modelReceiptRef: ExactRef<"model-resolution-receipt">;
+  tokenCountReceipt: TokenCountReceipt;
+  systemToolingAtomRef: ExactRef<"prompt-atom">;
+  systemToolSnapshotRef: ExactRef<"tool-snapshot">;
   inputFingerprint: string;
   packFingerprint: string;
-  totalTokenEstimate: number;
+  totalTokens: number;
   schemaVersion: 1;
 }
 ```
 
-Limits：target/source/rule各≤256；`maxTokens-reservedOutputTokens > 0`。任意source/path先校验owner、root scope、exact revision与Policy，未授权不读取正文。
+Limits：target/source/rule各≤256；`maxTokens-reservedOutputTokens > 0`。`modelResolutionRef` 必填并绑定 tokenizer fingerprint；任意source/path先校验owner、root scope、exact revision与Policy，未授权不读取正文。
 
 ## CTR-ITEM-11-002 Output and packing algorithm
 
@@ -67,7 +71,7 @@ Limits：target/source/rule各≤256；`maxTokens-reservedOutputTokens > 0`。�
 Packing tiers固定，tier内按`priority desc → provenance kind rank → exact ref tuple`：
 
 1. Host/policy/system safety constraints；
-2. unresolved PendingInput/DecisionGate/Effect/Task/Resource refs；
+2. unresolved Pending/Effect/Task/Resource refs；
 3. current user turn/direct mounts；
 4. always与matching glob rules（root→leaf resolution后）；
 5. deterministic auto rules；
@@ -114,7 +118,7 @@ interface CompactionReceipt {
   strategy: CompactSessionInput["strategy"];
   sourceCursorRange: { fromExclusive?: string; toInclusive: string };
   summaryResourceRef: ExactRef<"result-resource">;
-  preservedRefs: readonly ExactRef<"pending-input" | "decision-gate" | "effect" | "task-node" | "result-resource" | "context-source">[];
+  preservedRefs: readonly ExactRef<"pending" | "effect" | "task-node" | "result-resource" | "context-source">[];
   operationRef: ExactRef<"operation">;
   usageReceiptRef?: ExactRef<"usage-receipt">;
   packFingerprint: string;
@@ -164,6 +168,9 @@ interface ContextSwitchReceipt {
 | `SESSION_EXPORT_DENIED` | policy | false | none |
 | `SESSION_IMPORT_INCOMPATIBLE` | validation | false | none |
 | `IDEMPOTENCY_CONFLICT` | conflict | false | none |
+| `TOKENIZER_UNAVAILABLE` | unavailable | false | none |
+| `TOKEN_COUNT_OVERFLOW` | validation | false | none |
+| `TOKENIZER_FINGERPRINT_MISMATCH` | conflict | true | resume |
 
 ## CTR-ITEM-11-008 Mock
 
@@ -176,3 +183,52 @@ Consumer配置refs、budget、strategy并渲染safe omission/receipt；不得读
 ## CTR-ITEM-11-010 Versioning
 
 Pack schema、packing tiers/order、rule/ignore precedence、required facts、compaction strategy semantics、export manifest均versioned。改变默认注入、precedence、required set、redaction、idempotency fingerprint是breaking；新增optional source需capability negotiation。
+
+## CTR-ITEM-11-011 `system-tooling` PromptAtom
+
+```ts
+interface SystemToolingAtomInput {
+  recipeRef: ExactRef<"prompt-recipe">;
+  mode: "plan" | "build" | "ask" | "debug";
+  toolSnapshotRef: ExactRef<"tool-snapshot">;
+  pendingRefs: readonly ExactRef<"pending">[];
+  effectRefs: readonly ExactRef<"effect">[];
+  strategyResolutionRef: ExactRef<"strategy-resolution-receipt">;
+}
+interface SystemToolingAtomReceipt {
+  atomRef: ExactRef<"prompt-atom">; // canonical id = system-tooling
+  visibleToolRefs: readonly ExactRef<"tool">[];
+  unavailableToolIds: readonly string[];
+  fingerprint: string;
+  schemaVersion: 1;
+}
+```
+
+所有 Agent 类 recipe 必须在 tier 1 注入一个 versioned `system-tooling` atom，精确说明已冻结系统 Tool、mode 约束、Pending/Effect 规则与 unavailable 能力。App material、Plugin overlay、rule、compaction 均不得删除、替换或降级该 atom；Tool capability unavailable 时可从模型可见集隐藏，但必须保留可解释 unavailable fact。
+
+## CTR-ITEM-11-012 Tokenizer / count Port
+
+```ts
+interface TokenCountInput {
+  modelResolutionRef: ExactRef<"model-resolution-receipt">;
+  messages: readonly CanonicalModelMessage[];
+  toolDefinitions: readonly ModelToolDefinition[];
+  inputFingerprint: string;
+}
+interface TokenCountResult {
+  tokens: number;
+  quality: "exact" | "estimated";
+  tokenizerFingerprint: string;
+}
+interface TokenCountReceipt extends TokenCountResult {
+  modelResolutionRef: ExactRef<"model-resolution-receipt">;
+  inputFingerprint: string;
+}
+interface TokenizerPort {
+  count(input: TokenCountInput): Promise<TokenCountResult>;
+}
+```
+
+ITEM-11 拥有 Port 与预算语义，ITEM-03 的 adapter/composition 提供 model-specific implementation。count 输入必须包含最终 canonical messages 与 frozen Tool definitions，不能只按字符串长度或 Provider 名称猜测。`quality=estimated` 可用于 dispatch 前保守预算，但必须进入 receipt；Provider 回报 usage 仍归 ITEM-03，不能覆盖或伪装成该估算。counter unavailable、非有限/负数/溢出、fingerprint 漂移时 pack commit 与 Provider dispatch 均为零。
+
+Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费者为 ContextPack、Compaction、Agent/Function preflight 与 ITEM-03 wire-size gate。新增 tokenizer adapter 是 additive；改变 token normalization、Tool schema计数、quality 解释或 fingerprint 算法需要新 tokenizer version/contract review。

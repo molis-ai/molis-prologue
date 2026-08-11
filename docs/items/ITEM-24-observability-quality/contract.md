@@ -2,7 +2,7 @@
 
 ## 合同版本
 
-Contract version: 1.0.0-draft。canonical event、audit event、Card 与 Completion Evidence 各有 schemaVersion；公共 diagnostics facade 遵循 @prologue/sdk semver。
+Contract version: 1.1.0-draft。canonical event、audit event、Card 与 Completion Evidence 各有 schemaVersion；公共 diagnostics facade 遵循 @prologue/sdk semver。1.1 将发布治理收敛为 current docs/code/tests/Git/CI 的直接检查，不新增独立完成状态。
 
 ## 公共类型草案
 
@@ -73,9 +73,9 @@ CompletionEvidence 只能引用实际生成的 test/change/operation receipts；
 
 `SecretScannerPort.scan` 输入为 pending content/patch `ResultResourceRef`、target opaque ref、scanner ruleset exact ref、deadline 与 byte budget；输出 `allow | warn | block | unavailable`、finding classes/locations 的有界摘要、content/ruleset fingerprint 与 immutable decision receipt。默认发现 high-confidence credential/private-key/token 为 `block`；`warn` 的 override 必须经单独 one-shot approval，绑定同 content/target/ruleset hash。scanner unavailable、超预算或崩溃对 P0 file mutation fail closed；不得把完整 secret 写入 finding、event 或 error。ITEM-13 commit 只消费 receipt，不实现第二 scanner。
 
-### CTR-ITEM-24-011 — TraceabilityManifest / release evidence
+### CTR-ITEM-24-011 — direct requirement release check
 
-manifest 每行固定 requirement ID/priority、owner Item、exact CTR/BEH、Work Order id+revision、validation/evidence refs+digests、consumer/gate 与 disposition。P0 缺任一 CTR、BEH、dispatchable/accepted evidence、consumer/host gate 时 release verdict=`fail`；P1/P2 只能是具名 gate 或 deferred，不能空缺。manifest 由治理工具生成并校验，SSOT 只引用其 digest/summary，不复制逐行状态。Luna 只能提交 evidence；Sol XHigh 才能接受 review 并由主 Session 更新 Item 状态。
+release checker 每行固定 requirement ID/priority、owner Item、exact CTR/BEH、current Work Order id+revision/status、implementation refs、同一 Git revision 的 validation command/state，以及 required consumer/Host gate 与 disposition。P0 缺任一 CTR、BEH、非 `incomplete` WO、实现路径、`passed` 必跑命令或 required real consumer/Host gate 时 verdict=`fail`；P1/P2 只能是具名 gate、`not_required` 或 deferred，不能空缺。checker 直接读取当前 truth 并输出 stdout/CI summary，不生成第二份完成清单，也不修改 roadmap/Item 状态。
 
 ### CTR-ITEM-24-012 — public facade、projection 与 sink ports
 
@@ -135,8 +135,8 @@ critical audit kinds 固定包含 policy deny/grant、approval decision、Effect
 
 private profile 只比 standard 更少，不允许 custom profile 扩大默认 allowlist。unknown domain event/error 投影成 bounded unknown envelope并保留 source ref/cursor；错误 code语义仍由 domain owner，catalog 只能索引/验证 uniqueness/shape/retry/reconcile metadata。
 
-### CTR-ITEM-24-015 — traceability schema、determinism 与 release states
+### CTR-ITEM-24-015 — direct-check determinism、freshness 与 release states
 
-TraceabilityManifest 输入固定 requirements/SSOT/Item docs/Work Order/Evidence Manifest 的 exact revision+digest；row key=`requirementId + ownerItem + ctrId + behId + workOrderId`，按 UTF-8 lexical canonical sort，YAML/JSON encoding/version固定。Evidence state closed union=`missing | submitted | accepted | rejected | superseded`；只有 Sol review receipt 能从 submitted 到 accepted，digest变化使旧 acceptance superseded。
+direct-check 输入固定 current requirements、Item docs、Work Order、implementation refs、validation argv/result 和 Git revision；row key=`requirementId + ownerItem + ctrId + behId + workOrderId`，按 UTF-8 lexical canonical sort。Validation state closed union=`passed | failed | not_run | not_required`；required row 只有在 source 与 test result 属于同一 Git revision 且 state=`passed` 时闭合。输入 bytes、command 或 revision 变化必须重新运行，旧结果不自动沿用。
 
-release verdict closed union=`pass | fail | blocked-decision | blocked-capability`：P0 只能 accepted evidence + required real consumer/Host gate 后 pass；决策/环境阻塞必须具名，不可归为 pass；P1/P2 `gated|deferred` 只说明 scope，不冒充 implemented。相同 source/evidence digests 的 manifest bytes/digest完全一致。改变 redaction/critical audit/scan fail-closed/evidence acceptance/release verdict 为 major/security/governance review。
+release verdict closed union=`pass | fail | blocked-decision | blocked-capability`：P0 只能在 current direct checks 与 required real consumer/Host gate 全部通过后 pass；决策/环境阻塞必须具名，不可归为 pass；P1/P2 `gated|deferred|not_required` 只说明 scope，不冒充 implemented。相同 current inputs 产生 byte-stable rows/digest。改变 redaction、critical audit、scan fail-closed、validation freshness 或 release verdict 需 major/security/governance review。

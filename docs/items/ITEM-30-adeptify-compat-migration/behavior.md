@@ -6,11 +6,11 @@ Behavior version：`1.0.0-draft.1`。所有 fixture 固定 source/consumer revis
 
 ### BEH-ITEM-30-001 — exact snapshot 与完整 inventory
 
-给定 clean repository 与 exact revision，scanner 生成 immutable source snapshot，并把 public export、legacy callsite、consumer callsite、capability 和 data entry 稳定排序。相同输入得到相同 digest；源码、API report 或 callsite 任一改变都会生成不同 snapshot。coverage 只有在零未分类 entry 时成功。
+给定 clean repository 与 exact revision/role/scope，scanner 生成 immutable source snapshot，并把 public export、legacy callsite、consumer callsite、capability 和 data entry 稳定排序。Adeptify current SDK/Host/migration 与 frozen Nexus mine 必须生成两个不可互换的 snapshot；相同输入得到相同 digest，源码、API report、callsite 或 role/scope 任一改变都会生成不同 snapshot。`adeptify-sdk-surface-disposition.json` 必须与 API Report 的 5 个入口、442 个 export row、289 个不同名称集合严格相等，每个名称恰好属于一个 group 且 group 的 CTR/BEH 都存在；`consumer-source-lock.json` 另冻结四消费者生产 import file/specifier/symbol 与 scenario-required CTR/BEH。coverage 只有在 surface 与 consumer 两条链都零未分类/重复/漂移，且四个 Work Order exact-set 与 lock 相等时成功。
 
 ### BEH-ITEM-30-002 — disposition validation
 
-每条 entry 只能选择 `vendor | reshape | app-owned | drop` 之一，并且必须选择 `canonical | compat | data-migrate | none` 之一作为 migration mechanism。`keep` 输入必须归一为 vendor/reshape，`adapter` 必须归一为 mechanism=`compat`。vendor 缺 approved VENDOR ref、reshape 缺 exact frozen target CTR、app-owned 缺 named owner/boundary、drop 缺允许的 reason/evidence，或 disposition/mechanism 组合非法，都在生成 compat、复制源码或迁移数据前失败。
+每条 entry 只能选择 `vendor | reshape | app-owned | drop` 之一，并且必须选择 `canonical | compat | data-migrate | none` 之一作为 migration mechanism。published symbol group 还必须声明 `equivalent | expanded | superseded-for-safety | product-owned` functional coverage、canonical exposure 与 replacement；`drop` 只能删除重复/危险签名，仍须绑定接管功能的 exact CTR/BEH。`keep` 输入必须归一为 vendor/reshape，`adapter` 必须归一为 mechanism=`compat`。vendor 缺 approved VENDOR ref、reshape 缺 exact frozen target CTR、app-owned 缺 named owner/boundary、drop 缺允许的 reason/evidence/replacement，或 disposition/mechanism 组合非法，都在生成 compat、复制源码或迁移数据前失败。
 
 ### BEH-ITEM-30-003 — Nexus 是 capability mine
 
@@ -18,7 +18,7 @@ validator 先从固定 revision 与 checklist digest 复算 248 个 exact `NX-*`
 
 ### BEH-ITEM-30-004 — vendor fail-closed
 
-source entry 即使逻辑合格，只要 revision、license、copyright、relative file、destination 或 `docs/VENDOR.md` approved ref 任一缺失，就不得复制。批准后只复制登记文件与范围，并运行来源 header、digest 和 package integrity scan；相邻未登记文件不会因目录级 glob 被带入。
+source entry 即使逻辑合格，只要 revision、license、copyright、relative file、destination 或 `docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md` approved ref 任一缺失，就不得复制。批准后只复制登记文件与范围，并运行来源 header、digest 和 package integrity scan；相邻未登记文件不会因目录级 glob 被带入。
 
 ### BEH-ITEM-30-005 — pure compat happy path
 
@@ -38,7 +38,7 @@ inspect 验证 source schema/count/digest，prepare 生成 deterministic identit
 
 ### BEH-ITEM-30-009 — data crash、corruption 与 rollback
 
-apply 前崩溃无新数据；逐批 commit 后崩溃以 receipt/idempotency 继续，不能重复 identity；结果未知进入 `reconciliation_required`。checksum/schema/corrupt row 失败隔离记录并阻止 cutover。rollback 只删除该 migration receipt 创建的记录或恢复 exact snapshot，不影响切片外数据；rollback 失败保持明确 evidence gap。
+apply 前崩溃无新数据；逐批 commit 后崩溃以 receipt/idempotency 继续，不能重复 identity；结果未知进入 `reconciliation_required`。checksum/schema/corrupt row 失败隔离记录并阻止 cutover。含正文的 reverse package 必须先验证 package/blob checksum、owner 与 `providerKeys/keychainRefs/tokens/rawProviderPayloads` exclusion，再经 Host SecureContent 重加密并保存 source→target content-ref map；secret/root 仍只产生 reenter/reauthorize task。rollback 只删除该 migration receipt 创建的记录或恢复 exact snapshot，不影响切片外数据；产品 Domain materialization 是 App transform；rollback 失败保持明确 evidence gap。
 
 ### BEH-ITEM-30-010 — concurrent migration 与 cutover CAS
 
@@ -54,7 +54,7 @@ commit 前崩溃保持 old live；commit durable 后 caller 未收到结果时�
 
 ### BEH-ITEM-30-013 — 四消费者独立 conformance
 
-Flyleaf、Elsewhere、Collision、Pocket Museum 各自在无 sibling source 的临时目录安装同一 Prologue tarball，并分别运行 compile、行为、Runtime/Mock parity、真实 Tauri Host 与 dependency/import scan。Collision 的 verdict 必须额外复验 `CTR-ITEM-21-014` / `BEH-ITEM-21-016`：exact process-local attachment 重新挂接、descriptor/fingerprint/trust 校验、统一 broker/policy/approval 先于 callback，且 callback/object 不持久化、不退化成 stdio/HTTP fallback。Pocket Museum 的 verdict 必须额外复验 `CTR-ITEM-13-013` / `BEH-ITEM-13-011` 到 `CTR-ITEM-04-014` / `BEH-ITEM-04-021` 的完整链路：8～30 个 Host opaque files、128 MiB 成功与 512 MiB 边界、native direct-to-staging、整批 atomic publish、cancel/crash/orphan reconcile、JS heap/IPC 零 file bytes/path。每个 verdict 绑定其 exact consumer revision、manifest 与 scenario receipt set；一个通过不能补齐另一个失败或未运行的 Gate。
+Flyleaf、Elsewhere、Collision、Pocket Museum 各自在无 sibling source 的临时目录安装同一 Prologue tarball，并分别运行 compile、行为、Runtime/Mock parity、真实 Tauri Host 与 dependency/import scan；运行前 `consumer-source-lock.json` 的 clean HEAD、dependency、production import 与 CTR/BEH exact-set 必须全部通过。Elsewhere 的 connection test 必须调用 `CTR-ITEM-03-010` fixed probe，reasoning disabled、tiny output 且不能注入 prompt/endpoint；五步 journey progress 只映射 canonical Operation events，步骤词汇 App-owned。Collision 的 verdict 固定 2～6 个 ordered mixed text/image/web refs、schema/fingerprint v2 与完整 dynamic lineage，并额外复验 `CTR-ITEM-21-014` / `BEH-ITEM-21-016`：exact process-local attachment 重新挂接、descriptor/fingerprint/trust 校验、统一 broker/policy/approval 先于 callback，且 callback/object 不持久化、不退化成 stdio/HTTP fallback。Pocket Museum 的 verdict 复验 `CTR-ITEM-13-013` / `BEH-ITEM-13-011` 到 `CTR-ITEM-04-014` / `BEH-ITEM-04-021` 的完整链路：8～30 个 Host opaque files、128 MiB 成功与 512 MiB 边界、native direct-to-staging、整批 atomic publish、cancel/crash/orphan reconcile、JS heap/IPC 零 file bytes/path。Flyleaf 的 verdict 额外复验 command input/registry fingerprint、observed/retained/returned bytes、lossy/truncate、journal locked/corrupt、protocol invalid、inspect/replay no-rerun；其 production shell/workspace/search/command UI 仍为 App owner。每个 verdict 绑定其 exact consumer revision、manifest 与 scenario receipt set；一个通过不能补齐另一个失败或未运行的 Gate。
 
 ### BEH-ITEM-30-014 — consumer-specific ownership
 
@@ -66,11 +66,21 @@ test kit 与 production tooling 共享 manifest validator、disposition rules、
 
 ### BEH-ITEM-30-016 — removal 与零 Adeptify 依赖
 
-某 compat slice 只有在 consumer count、imports、dependencies、legacy state keys、old owner calls 全为零且观察窗完成后才能删除；删除使用 API report + clean consumer 验证。最终 lockfile、source、tarball、examples 与 CI 均无 `@adeptify/*`、Adeptify checkout、path/git runtime dependency、deep import 和未登记 vendor。仍有 consumer 时 Gate 返回 blocked receipt，不先删再修。
+某 compat slice 只有在 consumer count、imports、dependencies、legacy state keys、old owner calls 全为零、post-cutover old-owner write guard 连续通过且观察窗完成后才能删除；guard 只允许具名 migration/read-only bridge/docs，不允许旧 durable-write surface 扩张。删除使用 API report + clean consumer 验证。最终 lockfile、source、tarball、examples 与 CI 均无 `@adeptify/*`、Adeptify checkout、path/git runtime dependency、deep import 和未登记 vendor。仍有 consumer、guard receipt 缺失/漂移/violation 时 Gate 返回 blocked receipt，不先删再修。
+
+### BEH-ITEM-30-017 — consumer migration recipe
+
+每个 consumer-shaped fixture 成功后，从 exact source-lock row、同一 Prologue tarball 与 compat slice 生成一份 `ConsumerMigrationRecipe`。recipe 固定 package manager/lockfile、允许改动的相对路径、install/validation argv、cwd、timeout 和所需 macOS/Tauri 能力。它只允许在 exact revision 创建的临时 detached worktree 中执行；不得直接修改开发者的消费者工作区，也不得读取未跟踪文件、`.env`、credential 或 Keychain。
+
+### BEH-ITEM-30-018 — consumer conformance run
+
+runner 在临时 detached worktree 中应用 tarball/compat patch，只改 recipe allowlist，然后按固定顺序运行全部 command。任一命令失败立即停止并返回失败；真实 Tauri Host conformance 不能由 Web/TestKit 替代。只有 changed paths 是 allowlist 子集、所有命令 exit 0、tarball/recipe digest一致，且 `@adeptify/*`、deep import、secret finding 均为零时才返回 `ConsumerConformanceResult(verdict="passed")`。结果写普通测试输出，临时 worktree 始终清理，不在 Prologue 或消费者仓库生成 evidence/manifest 文件。
 
 ## 行为退出门
 
-- `BEH-ITEM-30-001`—`016` 均有确定 fixture、stable error expectation 与实际 receipt ref。
+- `BEH-ITEM-30-001`—`018` 均有确定 fixture、stable error expectation 与实际 receipt ref。
+- Adeptify published SDK 的 5 个入口、442 个 export row、289 个不同名称全部逐 exact symbol 唯一处置；四消费者当前使用的 symbol 没有 `drop/none/no-exposure` 迁移结果。
 - Nexus 248 个 exact feature ID 集合相等、各出现一次、design gap=0，且每项有 source/test/consumer evidence plan；通用能力没有仅因产品退役或 N/A 而 drop。
 - 四消费者 evidence 独立、首个真实纵切为单调用链、data migration 可 restart/rollback、unknown outcome 零自动重放。
+- 四个 synthetic conformance tests 与四个真实 consumer detached-worktree conformance tests 分开计数；只有后者能证明真实 App build/test/Tauri Host 和低成本迁移。
 - 未分类 entry、未经批准源码复制、永久 compat owner、生产 shadow execute、双写/双请求、Mock 虚报 Host 或残余 Adeptify dependency 任一出现，均阻止 Item 关闭。

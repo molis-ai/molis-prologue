@@ -1,0 +1,356 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-007",
+  "owners": {
+    "ownerA": {
+      "appId": "test.prologue",
+      "ownerSubjectId": "owner-a"
+    },
+    "ownerB": {
+      "appId": "test.prologue",
+      "ownerSubjectId": "owner-b"
+    }
+  },
+  "journalOracles": [
+    {
+      "caseId": "J01",
+      "streamKey": "physical-events",
+      "physicalOffset": "0",
+      "bytesBase64": "YWxwaGE=",
+      "digest": "sha256:8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccdda1ed4018e8f2223f8"
+    },
+    {
+      "caseId": "J02",
+      "streamKey": "physical-events",
+      "physicalOffset": "1",
+      "bytesBase64": "AAEC/w==",
+      "digest": "sha256:3d1f57c984978ef98a18378c8166c1cb8ede02c03eeb6aee7e2f121dfeee3e56"
+    },
+    {
+      "caseId": "J03",
+      "streamKey": "physical-events",
+      "physicalOffset": "2",
+      "bytesBase64": "ZmVuY2VkLWVudHJ5",
+      "digest": "sha256:444819d0d193d3c5f2910f6e0970b8f9732adf3e7ef8b9125141fa796e4cd3fb"
+    }
+  ],
+  "leaseSchedule": [
+    {
+      "stepId": "L01",
+      "key": "physical-events",
+      "operation": "acquire",
+      "holder": "runtime-a",
+      "fence": null,
+      "ttlMs": 1000,
+      "reading": {
+        "wallTimeMs": 10000,
+        "monotonicMs": 5000,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "snapshot",
+        "holder": "runtime-a",
+        "fence": "1",
+        "expiresAtMs": 11000,
+        "expiresAtMonotonicMs": 6000,
+        "clockFingerprint": "clock-fixture-01"
+      }
+    },
+    {
+      "stepId": "L02",
+      "key": "physical-events",
+      "operation": "acquire",
+      "holder": "runtime-a",
+      "fence": null,
+      "ttlMs": 2000,
+      "reading": {
+        "wallTimeMs": 10010,
+        "monotonicMs": 5010,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "snapshot",
+        "holder": "runtime-a",
+        "fence": "1",
+        "expiresAtMs": 11000,
+        "expiresAtMonotonicMs": 6000,
+        "clockFingerprint": "clock-fixture-01"
+      }
+    },
+    {
+      "stepId": "L03",
+      "key": "physical-events",
+      "operation": "acquire",
+      "holder": "runtime-b",
+      "fence": null,
+      "ttlMs": 1000,
+      "reading": {
+        "wallTimeMs": 10020,
+        "monotonicMs": 5020,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "error",
+        "code": "LEASE_HELD"
+      }
+    },
+    {
+      "stepId": "L04",
+      "key": "physical-events",
+      "operation": "renew",
+      "holder": "runtime-a",
+      "fence": "1",
+      "ttlMs": 1000,
+      "reading": {
+        "wallTimeMs": 10030,
+        "monotonicMs": 5030,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "snapshot",
+        "holder": "runtime-a",
+        "fence": "1",
+        "expiresAtMs": 11030,
+        "expiresAtMonotonicMs": 6030,
+        "clockFingerprint": "clock-fixture-01"
+      }
+    },
+    {
+      "stepId": "L05",
+      "key": "physical-events",
+      "operation": "assert",
+      "holder": null,
+      "fence": "1",
+      "ttlMs": null,
+      "reading": {
+        "wallTimeMs": 11029,
+        "monotonicMs": 6029,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "asserted"
+      }
+    },
+    {
+      "stepId": "L06",
+      "key": "physical-events",
+      "operation": "acquire",
+      "holder": "runtime-b",
+      "fence": null,
+      "ttlMs": 1000,
+      "reading": {
+        "wallTimeMs": 11029,
+        "monotonicMs": 6030,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "snapshot",
+        "holder": "runtime-b",
+        "fence": "2",
+        "expiresAtMs": 12029,
+        "expiresAtMonotonicMs": 7030,
+        "clockFingerprint": "clock-fixture-01"
+      }
+    },
+    {
+      "stepId": "L07",
+      "key": "physical-events",
+      "operation": "renew",
+      "holder": "runtime-a",
+      "fence": "1",
+      "ttlMs": 1000,
+      "reading": {
+        "wallTimeMs": 11030,
+        "monotonicMs": 6031,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "error",
+        "code": "LEASE_LOST"
+      }
+    },
+    {
+      "stepId": "L08",
+      "key": "physical-events",
+      "operation": "assert",
+      "holder": null,
+      "fence": "1",
+      "ttlMs": null,
+      "reading": {
+        "wallTimeMs": 11031,
+        "monotonicMs": 6032,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "error",
+        "code": "LEASE_LOST"
+      }
+    },
+    {
+      "stepId": "L09",
+      "key": "physical-events",
+      "operation": "assert",
+      "holder": null,
+      "fence": "2",
+      "ttlMs": null,
+      "reading": {
+        "wallTimeMs": 11032,
+        "monotonicMs": 6033,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "asserted"
+      }
+    },
+    {
+      "stepId": "L10",
+      "key": "physical-events",
+      "operation": "release",
+      "holder": "runtime-b",
+      "fence": "2",
+      "ttlMs": null,
+      "reading": {
+        "wallTimeMs": 11033,
+        "monotonicMs": 6034,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "released",
+        "holder": "runtime-b",
+        "fence": "2"
+      }
+    },
+    {
+      "stepId": "L11",
+      "key": "physical-events",
+      "operation": "acquire",
+      "holder": "runtime-a",
+      "fence": null,
+      "ttlMs": 1000,
+      "reading": {
+        "wallTimeMs": 11034,
+        "monotonicMs": 6035,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "snapshot",
+        "holder": "runtime-a",
+        "fence": "3",
+        "expiresAtMs": 12034,
+        "expiresAtMonotonicMs": 7035,
+        "clockFingerprint": "clock-fixture-01"
+      }
+    },
+    {
+      "stepId": "L12",
+      "key": "physical-events",
+      "operation": "assert",
+      "holder": null,
+      "fence": "3",
+      "ttlMs": null,
+      "reading": {
+        "wallTimeMs": 11033,
+        "monotonicMs": 6036,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "error",
+        "code": "CLOCK_UNSAFE"
+      }
+    },
+    {
+      "stepId": "L13",
+      "key": "physical-events",
+      "operation": "assert",
+      "holder": null,
+      "fence": "3",
+      "ttlMs": null,
+      "reading": {
+        "wallTimeMs": 11035,
+        "monotonicMs": 6037,
+        "clockFingerprint": "clock-fixture-02"
+      },
+      "expected": {
+        "kind": "error",
+        "code": "CLOCK_UNSAFE"
+      }
+    },
+    {
+      "stepId": "L14",
+      "key": "physical-events",
+      "operation": "assert",
+      "holder": null,
+      "fence": "3",
+      "ttlMs": null,
+      "reading": {
+        "wallTimeMs": 11035,
+        "monotonicMs": 6034,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "error",
+        "code": "CLOCK_UNSAFE"
+      }
+    },
+    {
+      "stepId": "L15",
+      "key": "lease-overflow",
+      "operation": "acquire",
+      "holder": "runtime-a",
+      "fence": null,
+      "ttlMs": 1000,
+      "reading": {
+        "wallTimeMs": 9007199254740492,
+        "monotonicMs": 9007199254740492,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "error",
+        "code": "CLOCK_UNSAFE"
+      }
+    },
+    {
+      "stepId": "L16",
+      "key": "physical-events",
+      "operation": "release",
+      "holder": "runtime-a",
+      "fence": "3",
+      "ttlMs": null,
+      "reading": {
+        "wallTimeMs": 11036,
+        "monotonicMs": 6037,
+        "clockFingerprint": "clock-fixture-01"
+      },
+      "expected": {
+        "kind": "released",
+        "holder": "runtime-a",
+        "fence": "3"
+      }
+    }
+  ],
+  "negativeCases": [
+    { "caseId": "N01", "mutation": "journal_extra_key", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N02", "mutation": "journal_accessor", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N03", "mutation": "journal_symbol", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N04", "mutation": "invalid_owner", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N05", "mutation": "invalid_key", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N06", "mutation": "invalid_holder", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N07", "mutation": "empty_bytes", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N08", "mutation": "oversize_bytes", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N09", "mutation": "wrong_typed_bytes", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N10", "mutation": "negative_offset", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N11", "mutation": "number_offset", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N12", "mutation": "overflow_offset", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N13", "mutation": "negative_fence", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N14", "mutation": "number_fence", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N15", "mutation": "overflow_fence", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N16", "mutation": "ttl_low", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N17", "mutation": "ttl_high", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N18", "mutation": "limit_low", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N19", "mutation": "limit_high", "expectedCode": "RUNTIME_OPTIONS_INVALID" },
+    { "caseId": "N20", "mutation": "invalid_clock", "expectedCode": "CLOCK_UNSAFE" },
+    { "caseId": "N21", "mutation": "missing_validator", "expectedCode": "LEASE_LOST" },
+    { "caseId": "N22", "mutation": "owner_crossing_read", "expectedCode": "LEASE_LOST" },
+    { "caseId": "N23", "mutation": "owner_crossing_assert", "expectedCode": "LEASE_LOST" }
+  ]
+}

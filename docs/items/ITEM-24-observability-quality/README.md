@@ -1,0 +1,38 @@
+# ITEM-24-observability-quality
+
+这里是本 Item 的开工页。理解整个能力时读三份 Item 设计；执行具体任务时只打开对应的 `WO-*.md`。
+
+## Item 设计
+
+- [Plan：目标、范围、依赖与迭代顺序](./plan.md)
+- [Contract：输入、输出、错误、Mock、消费者与版本](./contract.md)
+- [Behavior：正常、失败、恢复、并发与安全行为](./behavior.md)
+
+## Work Orders
+
+按下表顺序推进。`ready` 只表示逐任务技术设计完整；只有执行状态也为 `ready` 时才允许写代码。
+
+发布治理只运行 current requirements/Item/WO/code/tests/Git/CI/consumer/Host 的直接检查；本 Item 不建立独立 trace、acceptance、signature 或归档体系。CompletionEvidence、audit receipt 与安全事件仍是 Runtime 功能合同，不受该治理简化影响。
+
+| 顺序 | Work Order | 设计 | 执行 |
+|---:|---|---|---|
+| 1 | [WO-ITEM-24-001-A](./work-orders/WO-ITEM-24-001-A.md) | `incomplete` | `blocked` |
+| 2 | [WO-ITEM-24-001-B](./work-orders/WO-ITEM-24-001-B.md) | `incomplete` | `blocked` |
+| 3 | [WO-ITEM-24-002-A](./work-orders/WO-ITEM-24-002-A.md) | `incomplete` | `blocked` |
+| 4 | [WO-ITEM-24-002-B](./work-orders/WO-ITEM-24-002-B.md) | `incomplete` | `blocked` |
+| 5 | [WO-ITEM-24-003](./work-orders/WO-ITEM-24-003.md) | `incomplete` | `blocked` |
+| 6 | [WO-ITEM-24-004-A](./work-orders/WO-ITEM-24-004-A.md) | `incomplete` | `blocked` |
+| 7 | [WO-ITEM-24-004-B](./work-orders/WO-ITEM-24-004-B.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-24-005](./work-orders/WO-ITEM-24-005.md) | `incomplete` | `blocked` |
+| 9 | [WO-ITEM-24-006](./work-orders/WO-ITEM-24-006.md) | `incomplete` | `blocked` |
+| 10 | [WO-ITEM-24-007](./work-orders/WO-ITEM-24-007.md) | `incomplete` | `blocked` |
+| 11 | [WO-ITEM-24-008](./work-orders/WO-ITEM-24-008.md) | `incomplete` | `blocked` |
+| 12 | [WO-ITEM-24-009](./work-orders/WO-ITEM-24-009.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-24-010-A](./work-orders/WO-ITEM-24-010-A.md) | `incomplete` | `blocked` |
+| 14 | [WO-ITEM-24-010-B](./work-orders/WO-ITEM-24-010-B.md) | `incomplete` | `blocked` |
+| 15 | [WO-ITEM-24-011](./work-orders/WO-ITEM-24-011.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-24-012](./work-orders/WO-ITEM-24-012.md) | `incomplete` | `blocked` |
+| 17 | [WO-ITEM-24-013-A](./work-orders/WO-ITEM-24-013-A.md) | `incomplete` | `blocked` |
+| 18 | [WO-ITEM-24-013-B](./work-orders/WO-ITEM-24-013-B.md) | `incomplete` | `blocked` |
+
+如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

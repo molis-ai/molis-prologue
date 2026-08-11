@@ -1,6 +1,6 @@
 # ITEM-14 Tool Runtime Behavior
 
-| Behavior ID | 场景 | Oracle |
+| Behavior ID | 场景 | 验收测试 |
 |---|---|---|
 | BEH-ITEM-14-001 | exact manifest+attachment、valid input、allow policy | single `prepare Effect→Policy/approval→fence→execute→receipt` broker path；schema-valid observation/receipt；large output resource；source不改变security chain |
 | BEH-ITEM-14-002 | unknown/stale/schema invalid/missing-mismatch attachment/Policy deny | implementation/Host executor=0；stable error；no grant/fence；Run snapshot unchanged |
@@ -11,8 +11,10 @@
 | BEH-ITEM-14-007 | input/output/catalog/error含secret/path/large body | only schema-safe summary/hash/size/refs；catalog无attachment/callback；raw正文泄漏0 |
 | BEH-ITEM-14-008 | proposal后target/tool/attachment/Hook input/policy变化 | old confirm rejected；new prepare required；executor/write count=0；oldgrant失效 |
 | BEH-ITEM-14-009 | web redirect private/DNS rebind/credential/non-HTTPS/MIME/bomb | Host每hop abort；no successful content resource；valid page inert/untrusted且active content执行=0 |
-| BEH-ITEM-14-010 | AskUser builtin valid/respond/cancel | exactly one ITEM-10 PendingInput；broker不建waiting state；response成为structured observation；Session cancel使request不可响应 |
+| BEH-ITEM-14-010 | AskUser builtin valid/respond/cancel | exactly one ITEM-10 `Pending`；broker 不建 waiting state；response 成为 structured observation；Session cancel 使 Pending 不可响应 |
 | BEH-ITEM-14-011 | P1 web-search exact Provider/config、network deny/unavailable、bounded result、credential/cookie canary、oversize body、cancel/crash | enabled exact match 时只调用 requested Provider 一次，返回≤20个稳定排序且逐项带 provenance 的 inert result；正文/raw response只进 untrusted ResultResource。missing/disabled/stale/mismatch/Host network unavailable 或任一 DNS/redirect/policy deny 时 dispatch=0，且改用其他 Provider、web-fetch、browser、cookie/no-auth 的次数均为0。credential/cookie/Authorization canary 在 event/error/receipt/resource metadata 中为0；fence前cancel dispatch=0，dispatch后unknown进入reconciliation-required，自动retry/fallback=0；terminal replay executor count不增加 |
+| BEH-ITEM-14-012 | 每个 P0 system Tool 经模型调用 | adapter 只做 schema/exact-ref/projector 并调用表中 primary service 一次；ITEM-14 新增业务 repository/state transition count=0 |
+| BEH-ITEM-14-013 | module disabled/unavailable、大输出、二进制/正文、运行中 Tool registry 变更 | frozen snapshot 不追 latest；unavailable 稳定失败且 delegate/effect=0；超限只返 bounded summary + ResultResourceRef，各 adapter 私有截断分支=0 |
 
 ## Builtin-specific safety
 

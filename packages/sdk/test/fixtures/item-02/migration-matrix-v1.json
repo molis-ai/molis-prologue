@@ -1,0 +1,593 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-005",
+  "owners": [
+    {
+      "ownerId": "owner-a",
+      "owner": {
+        "appId": "prologue.fixture",
+        "ownerSubjectId": "owner:migration-a"
+      },
+      "namespace": "sha256:7b9c15339d31cf244d828cc4b85a641016241187beda3e11f4725035340bb573"
+    },
+    {
+      "ownerId": "owner-b",
+      "owner": {
+        "appId": "prologue.fixture",
+        "ownerSubjectId": "owner:migration-b"
+      },
+      "namespace": "sha256:ec497605313c5428d9f5b82bf4da203804fa6f77e8678bff628d116363d4b12f"
+    }
+  ],
+  "catalogs": [
+    {
+      "catalogId": "catalog-main",
+      "steps": [
+        {
+          "stepId": "migrate-0-1",
+          "fromVersion": 0,
+          "toVersion": 1
+        },
+        {
+          "stepId": "migrate-1-2",
+          "fromVersion": 1,
+          "toVersion": 2
+        },
+        {
+          "stepId": "migrate-2-3",
+          "fromVersion": 2,
+          "toVersion": 3
+        }
+      ]
+    },
+    {
+      "catalogId": "catalog-short",
+      "steps": [
+        {
+          "stepId": "migrate-0-1",
+          "fromVersion": 0,
+          "toVersion": 1
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "caseId": "CASE-01-same",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-main",
+      "targetVersion": 2,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-01",
+          "outcome": "success",
+          "code": null,
+          "finalVersion": 2,
+          "stepIds": []
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 2,
+            "integrityDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ],
+        "apply": []
+      },
+      "expectedCalls": {
+        "inspect": 1,
+        "apply": 0,
+        "executedStepIds": []
+      }
+    },
+    {
+      "caseId": "CASE-02-one-step",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-main",
+      "targetVersion": 2,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-02",
+          "outcome": "success",
+          "code": null,
+          "finalVersion": 2,
+          "stepIds": [
+            "migrate-1-2"
+          ]
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 1,
+            "integrityDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          }
+        ],
+        "apply": [
+          {
+            "status": "ok",
+            "currentVersion": 2,
+            "targetVersion": 2,
+            "stepReceipts": [
+              {
+                "stepId": "migrate-1-2",
+                "state": "verified",
+                "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedCalls": {
+        "inspect": 1,
+        "apply": 1,
+        "executedStepIds": [
+          "migrate-1-2"
+        ]
+      }
+    },
+    {
+      "caseId": "CASE-03-multi-step",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-main",
+      "targetVersion": 3,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-03",
+          "outcome": "success",
+          "code": null,
+          "finalVersion": 3,
+          "stepIds": [
+            "migrate-0-1",
+            "migrate-1-2",
+            "migrate-2-3"
+          ]
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 0,
+            "integrityDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+          }
+        ],
+        "apply": [
+          {
+            "status": "ok",
+            "currentVersion": 3,
+            "targetVersion": 3,
+            "stepReceipts": [
+              {
+                "stepId": "migrate-0-1",
+                "state": "verified",
+                "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              },
+              {
+                "stepId": "migrate-1-2",
+                "state": "verified",
+                "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+              },
+              {
+                "stepId": "migrate-2-3",
+                "state": "verified",
+                "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedCalls": {
+        "inspect": 1,
+        "apply": 1,
+        "executedStepIds": [
+          "migrate-0-1",
+          "migrate-1-2",
+          "migrate-2-3"
+        ]
+      }
+    },
+    {
+      "caseId": "CASE-04-newer",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-main",
+      "targetVersion": 2,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-04",
+          "outcome": "error",
+          "code": "SCHEMA_NEWER_THAN_RUNTIME",
+          "finalVersion": null,
+          "stepIds": []
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 3,
+            "integrityDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "apply": []
+      },
+      "expectedCalls": {
+        "inspect": 1,
+        "apply": 0,
+        "executedStepIds": []
+      }
+    },
+    {
+      "caseId": "CASE-05-missing-path",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-short",
+      "targetVersion": 2,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-05",
+          "outcome": "error",
+          "code": "SCHEMA_PATH_UNAVAILABLE",
+          "finalVersion": null,
+          "stepIds": []
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 0,
+            "integrityDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+          }
+        ],
+        "apply": []
+      },
+      "expectedCalls": {
+        "inspect": 1,
+        "apply": 0,
+        "executedStepIds": []
+      }
+    },
+    {
+      "caseId": "CASE-06-corrupt-inspect",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-main",
+      "targetVersion": 2,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-06",
+          "outcome": "error",
+          "code": "STORAGE_CORRUPT",
+          "finalVersion": null,
+          "stepIds": []
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "malformed",
+            "variant": "uppercase_digest"
+          }
+        ],
+        "apply": []
+      },
+      "expectedCalls": {
+        "inspect": 1,
+        "apply": 0,
+        "executedStepIds": []
+      }
+    },
+    {
+      "caseId": "CASE-07-corrupt-apply",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-main",
+      "targetVersion": 3,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-07",
+          "outcome": "error",
+          "code": "STORAGE_CORRUPT",
+          "finalVersion": null,
+          "stepIds": [
+            "migrate-0-1",
+            "migrate-1-2",
+            "migrate-2-3"
+          ]
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 0,
+            "integrityDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+          }
+        ],
+        "apply": [
+          {
+            "status": "ok",
+            "currentVersion": 3,
+            "targetVersion": 3,
+            "stepReceipts": [
+              {
+                "stepId": "migrate-1-2",
+                "state": "verified",
+                "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+              },
+              {
+                "stepId": "migrate-0-1",
+                "state": "verified",
+                "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+              },
+              {
+                "stepId": "migrate-2-3",
+                "state": "verified",
+                "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedCalls": {
+        "inspect": 1,
+        "apply": 1,
+        "executedStepIds": [
+          "migrate-0-1",
+          "migrate-1-2",
+          "migrate-2-3"
+        ]
+      }
+    },
+    {
+      "caseId": "CASE-08-stale-fence",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-main",
+      "targetVersion": 1,
+      "attempts": [
+        {
+          "leaseFence": "6",
+          "idempotencyKey": "migration-case-08",
+          "outcome": "error",
+          "code": "MIGRATION_LEASE_LOST",
+          "finalVersion": null,
+          "stepIds": [
+            "migrate-0-1"
+          ]
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 0,
+            "integrityDigest": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+          }
+        ],
+        "apply": [
+          {
+            "status": "error",
+            "code": "MIGRATION_LEASE_LOST"
+          }
+        ]
+      },
+      "expectedCalls": {
+        "inspect": 1,
+        "apply": 1,
+        "executedStepIds": []
+      }
+    },
+    {
+      "caseId": "CASE-09-step-failed",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-main",
+      "targetVersion": 2,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-09",
+          "outcome": "error",
+          "code": "MIGRATION_STEP_FAILED",
+          "finalVersion": null,
+          "stepIds": [
+            "migrate-1-2"
+          ]
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 1,
+            "integrityDigest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+          }
+        ],
+        "apply": [
+          {
+            "status": "error",
+            "code": "MIGRATION_STEP_FAILED"
+          }
+        ]
+      },
+      "expectedCalls": {
+        "inspect": 1,
+        "apply": 1,
+        "executedStepIds": []
+      }
+    },
+    {
+      "caseId": "CASE-10-lost-then-target",
+      "ownerId": "owner-a",
+      "catalogId": "catalog-main",
+      "targetVersion": 2,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-10",
+          "outcome": "error",
+          "code": "HOST_TRANSPORT_UNAVAILABLE",
+          "finalVersion": null,
+          "stepIds": [
+            "migrate-0-1",
+            "migrate-1-2"
+          ]
+        },
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-10",
+          "outcome": "success",
+          "code": null,
+          "finalVersion": 2,
+          "stepIds": []
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 0,
+            "integrityDigest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+          },
+          {
+            "status": "ok",
+            "currentVersion": 2,
+            "integrityDigest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+          }
+        ],
+        "apply": [
+          {
+            "status": "transport_lost",
+            "durableVersion": 2,
+            "verifiedStepIds": [
+              "migrate-0-1",
+              "migrate-1-2"
+            ]
+          }
+        ]
+      },
+      "expectedCalls": {
+        "inspect": 2,
+        "apply": 1,
+        "executedStepIds": [
+          "migrate-0-1",
+          "migrate-1-2"
+        ]
+      }
+    },
+    {
+      "caseId": "CASE-11-higher-fence-resume",
+      "ownerId": "owner-b",
+      "catalogId": "catalog-main",
+      "targetVersion": 3,
+      "attempts": [
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-11",
+          "outcome": "error",
+          "code": "HOST_TRANSPORT_UNAVAILABLE",
+          "finalVersion": null,
+          "stepIds": [
+            "migrate-0-1",
+            "migrate-1-2",
+            "migrate-2-3"
+          ]
+        },
+        {
+          "leaseFence": "7",
+          "idempotencyKey": "migration-case-11",
+          "outcome": "error",
+          "code": "MIGRATION_LEASE_LOST",
+          "finalVersion": null,
+          "stepIds": [
+            "migrate-0-1",
+            "migrate-1-2",
+            "migrate-2-3"
+          ]
+        },
+        {
+          "leaseFence": "8",
+          "idempotencyKey": "migration-case-11",
+          "outcome": "success",
+          "code": null,
+          "finalVersion": 3,
+          "stepIds": [
+            "migrate-0-1",
+            "migrate-1-2",
+            "migrate-2-3"
+          ]
+        }
+      ],
+      "hostScript": {
+        "inspect": [
+          {
+            "status": "ok",
+            "currentVersion": 0,
+            "integrityDigest": "sha256:abababababababababababababababababababababababababababababababab"
+          },
+          {
+            "status": "ok",
+            "currentVersion": 0,
+            "integrityDigest": "sha256:abababababababababababababababababababababababababababababababab"
+          },
+          {
+            "status": "ok",
+            "currentVersion": 0,
+            "integrityDigest": "sha256:abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "apply": [
+          {
+            "status": "transport_lost",
+            "durableVersion": 0,
+            "verifiedStepIds": [
+              "migrate-0-1"
+            ]
+          },
+          {
+            "status": "error",
+            "code": "MIGRATION_LEASE_LOST"
+          },
+          {
+            "status": "ok",
+            "currentVersion": 3,
+            "targetVersion": 3,
+            "stepReceipts": [
+              {
+                "stepId": "migrate-0-1",
+                "state": "verified",
+                "digest": "sha256:1212121212121212121212121212121212121212121212121212121212121212"
+              },
+              {
+                "stepId": "migrate-1-2",
+                "state": "verified",
+                "digest": "sha256:3434343434343434343434343434343434343434343434343434343434343434"
+              },
+              {
+                "stepId": "migrate-2-3",
+                "state": "verified",
+                "digest": "sha256:5656565656565656565656565656565656565656565656565656565656565656"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedCalls": {
+        "inspect": 3,
+        "apply": 3,
+        "executedStepIds": [
+          "migrate-0-1",
+          "migrate-1-2",
+          "migrate-2-3"
+        ]
+      }
+    }
+  ]
+}

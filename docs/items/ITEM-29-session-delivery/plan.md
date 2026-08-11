@@ -7,7 +7,7 @@
 ### 目标
 
 - 覆盖 `DLV-01`、`DLV-02`、`DLV-03`、`DLV-04`、`DLV-05`、`DLV-06`、`DLV-07`、`DLV-08`、`DLV-09`、`DLV-10`、验收 `AC-25` 与场景 `S15`。
-- 交付 `notify | request | response | handoff | status | cancel_request` 六类有版本 envelope。
+- 交付 `notify | request | response | handoff | status | cancel_request | inject_items` 七类有版本 envelope；`inject_items` 只承载 untrusted data items，不复用普通正文入口。
 - 支持 correlation / reply-to、TTL、取消、过期、幂等、批量 fan-out 与有界订阅。
 - 大正文只引用 `ResultResourceRef`；小正文使用有界、安全的 inline payload。
 - 投递的 durable commit、业务方 accept/respond 与 TaskBoard projection 各自保持单一写 owner。
@@ -40,7 +40,7 @@
 
 ## 前置 Contract
 
-实现 Work Order 必须冻结并校验以下版本；任一缺失或发生 breaking change 时不得派发：
+实现 Work Order 必须冻结并校验以下版本；任一缺失或发生 breaking change 时不得开始实现：
 
 - `CTR-ITEM-01-001`、`CTR-ITEM-01-005`：公开 subpath 与 test surface。
 - `CTR-ITEM-04-001`、`CTR-ITEM-04-002`、`CTR-ITEM-04-003`、`CTR-ITEM-04-004`、`CTR-ITEM-04-006`：Session、Operation、event、ResultResource 与 recovery classifier。
@@ -81,11 +81,23 @@ packages/sdk/test/item-29/fixtures/crash-windows/*.json
 packages/sdk/test/item-29/fixtures/races/*.json
 packages/sdk/test/item-29/fixtures/security/*.json
 packages/sdk/test/item-29/fixtures/transport-capabilities/*.json
+packages/sdk/test/item-29/fixtures/inject-items/*.json
 packages/sdk/test/item-29/golden/public-api.md
 packages/sdk/test/item-29/golden/runtime-mock-parity.json
 ```
 
 Fixture 必须使用确定时钟、确定 ID、精确 ref/version 和有界正文；不得包含本机绝对路径、secret、真实用户正文或在线 Provider 依赖。
+
+| ID | exact path | kind/source | 验收测试 |
+|---|---|---|---|
+| `FX-ITEM-29-001` | `packages/sdk/test/item-29/fixtures/envelopes/valid-invalid.json` | golden；project-owned synthetic | exact recipient/ref/revision、body/resource bounds、hop/loop 与 Runtime-derived owner 全部逐例验证；invalid 在 journal/transport 前失败 |
+| `FX-ITEM-29-002` | `packages/sdk/test/item-29/fixtures/races/transitions.json` | golden；deterministic transition table | 只允许合同枚举的 request/handoff/response terminal transition；terminal replay 幂等，非法转换零写入 |
+| `FX-ITEM-29-004` | `packages/sdk/test/item-29/fixtures/races/cas.json` | golden；generated interleavings | 并发 accept/cancel/respond 只有一个 CAS winner；loser 返回稳定 conflict 且不产生第二事实 |
+| `FX-ITEM-29-005` | `packages/sdk/test/item-29/fixtures/security/context-narrowing.json` | hostile synthetic data | Delivery/跨 Session 读回内容永远 untrusted/data-only；不能扩大 capability、root、Policy、approval 或指令优先级 |
+| `FX-ITEM-29-006` | `packages/sdk/test/item-29/fixtures/transport-capabilities/local.json` | golden local capability truth | local durable transport 的 requested/effective capability、receipt 与 restart 恢复 byte-stable |
+| `FX-ITEM-29-007` | `packages/sdk/test/item-29/fixtures/transport-capabilities/remote-unavailable.json` | negative capability truth | remote 未装配返回 stable unavailable；不 silent fallback 到 local/process callback |
+| `FX-ITEM-29-008` | `packages/sdk/test/item-29/fixtures/security/forged-owner.json` | synthetic owner-field matrix | owner 省略时由 Runtime 派生；注入 owner/appId/ownerSubjectId/principalId/subjectId 在 journal/query/transport 前拒绝 |
+| `FX-ITEM-29-013` | `packages/sdk/test/item-29/fixtures/inject-items/matrix.v1.json` | hand-authored bounded matrix | 1..64 data-only items 只走 Session single writer；unknown crash status reconcile，automatic replay count=0 |
 
 ## 原子 Actions
 
@@ -93,7 +105,7 @@ Fixture 必须使用确定时钟、确定 ID、精确 ref/version 和有界正�
 
 | Action | 产物 | 前置 / 退出门 |
 |---|---|---|
-| `ACT-ITEM-29-001` | public types、Runtime-derived owner boundary、internal resolved command、error union、API report fixture | 本文与 `CTR-ITEM-29-001`、`CTR-ITEM-29-002`、`CTR-ITEM-29-003`、`CTR-ITEM-29-004`、`CTR-ITEM-29-005`、`CTR-ITEM-29-006`、`CTR-ITEM-29-007`、`CTR-ITEM-29-008`、`CTR-ITEM-29-009`、`CTR-ITEM-29-010`、`CTR-ITEM-29-011`、`CTR-ITEM-29-012` 冻结；类型测试与 forged-owner negative compile/runtime tests 通过 |
+| `ACT-ITEM-29-001` | public types、Runtime-derived owner boundary、internal resolved command、error union、API report fixture | 本文与 `CTR-ITEM-29-001`～`CTR-ITEM-29-013` 冻结；类型测试与 forged-owner negative compile/runtime tests 通过 |
 | `ACT-ITEM-29-002` | envelope validator、canonical fingerprint | `ACT-ITEM-29-001`；`CTR-ITEM-29-001`、`CTR-ITEM-29-010`；边界、exact-ref、payload、hop/loop tests 通过 |
 | `ACT-ITEM-29-003` | pure delivery state reducer | `ACT-ITEM-29-002`；`CTR-ITEM-29-004`、`CTR-ITEM-29-005`、`CTR-ITEM-29-006`；所有合法/非法转换表覆盖 |
 | `ACT-ITEM-29-004` | repository / transport / clock Ports | `ACT-ITEM-29-003`；`CTR-ITEM-29-007`、`CTR-ITEM-29-008`、`CTR-ITEM-29-009`、`CTR-ITEM-29-010`；Port/fake capability tests 通过 |
@@ -105,7 +117,8 @@ Fixture 必须使用确定时钟、确定 ID、精确 ref/version 和有界正�
 | `ACT-ITEM-29-010` | `runtime.deliveries` composition 与 test kit | `ACT-ITEM-29-009`；`CTR-ITEM-29-011`；Runtime / Mock parity 通过，不伪造远程 durability |
 | `ACT-ITEM-29-011` | ITEM-01 / ITEM-24 owner 集成 fragments | `ACT-ITEM-29-010`；`CTR-ITEM-01-001`、`CTR-ITEM-01-002`、`CTR-ITEM-01-005`、`CTR-ITEM-24-001`、`CTR-ITEM-24-005`；subpath、API report、clean package consumer 通过 |
 | `ACT-ITEM-29-012` | Flyleaf-shaped consumer conformance | `ACT-ITEM-29-011`；`CTR-ITEM-29-012`；`AC-25` / `S15`、取消与 restart 流程通过 |
-| `ACT-ITEM-29-013` | 完成证据包 | `ACT-ITEM-29-012`；`CTR-ITEM-24-009`、`CTR-ITEM-29-011`、`CTR-ITEM-29-012`；需求映射、tarball consumer、安全扫描无缺口 |
+| `ACT-ITEM-29-013` | 完成证据包 | `ACT-ITEM-29-012`、`ACT-ITEM-29-014`；`CTR-ITEM-24-009`、`CTR-ITEM-29-011`、`CTR-ITEM-29-012`、`CTR-ITEM-29-013`；需求映射、tarball consumer、安全扫描无缺口 |
+| `ACT-ITEM-29-014` | `inject_items` domain/validator、SessionInjectionPort orchestration 与 system Tool target | `ACT-ITEM-29-009`；`A-44/DLV-02/DLV-08`、`CTR-ITEM-29-013`、ITEM-04/11 Session/Context writer Contract；1..64 bounded、untrusted data-only、crash status/reconcile/no replay tests 通过 |
 
 ## 验证命令
 
@@ -123,9 +136,14 @@ pnpm scan:forbidden
 pnpm scan:secrets
 ```
 
+v1.9 新增切片的 exact command 为：
+
+| ID | argv | cwd | timeout | exit | proves/evidence |
+|---|---|---|---:|---:|---|
+| `VAL-ITEM-29-004` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-29/inject-items.test.ts"]` | `/Users/yijunwang/code/prologue` | 300s | `0` | `CTR-ITEM-29-013`；`BEH-ITEM-29-016/017`；A-44/DLV-02/DLV-08/AC-27 data-only、single-writer、status/reconcile/no replay |
+
 ## 派发、复核与退出门
 
-- 仅在所有前置 Contract 已冻结、Luna 可用且 Work Order 将 executor 固定为 `gpt-5.6-luna` / `max` 时进入实现。
-- 每个 Action 由 Luna 自测并提交 receipt；不得把多个未验收 Action 合并成“实现完成”。
-- `CTR-ITEM-29-001`、`CTR-ITEM-29-002`、`CTR-ITEM-29-003`、`CTR-ITEM-29-004`、`CTR-ITEM-29-005`、`CTR-ITEM-29-006`、`CTR-ITEM-29-007`、`CTR-ITEM-29-008`、`CTR-ITEM-29-009`、`CTR-ITEM-29-010`、`CTR-ITEM-29-011`、`CTR-ITEM-29-012`、状态机、安全/兼容性和公开 API 由 `gpt-5.6-sol` / `xhigh` 复核。
+- 每个 Action 由 实现者 自测并提交 receipt；不得把多个未验收 Action 合并成“实现完成”。
+- `CTR-ITEM-29-001`～`CTR-ITEM-29-013`、`BEH-ITEM-29-001`～`BEH-ITEM-29-017`、状态机、安全/兼容性和公开 API 由获得当前review scope授权的 维护者 复核；具体model/reasoning仅作可选provenance。
 - 关闭前必须具备 contract tests、behavior tests、Runtime / Mock parity、crash-window、clean consumer、tarball、redaction、forbidden dependency 与 `AC-25` 证据；任何 unresolved evidence gap 都阻止关闭。

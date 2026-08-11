@@ -1,6 +1,6 @@
 # ITEM-11 Context、Instructions 与 Compaction Behavior
 
-| Behavior ID | 场景 | Oracle |
+| Behavior ID | 场景 | 验收测试 |
 |---|---|---|
 | BEH-ITEM-11-001 | valid refs/revision/budget构建pack | entries按冻结tiers/order；fingerprint确定；optional omissions安全有界；正文resource-only |
 | BEH-ITEM-11-002 | invalid rule、越root glob、stale/unauthorized ref、manual未请求 | fail closed且unauthorized content read=0；manual不注入；Policy hard deny不受影响 |
@@ -12,10 +12,13 @@
 | BEH-ITEM-11-008 | nested rules/ignore/negation/symlink | root→leaf same-id override；same-level duplicate error；ignore按source/depth/last-match；symlink不可越root |
 | BEH-ITEM-11-009 | P1 branch summary/cwd-root-model switch | summary只覆盖cut point前authorized facts并有provenance；无root grant则switch拒绝；旧Attempt不变 |
 | BEH-ITEM-11-010 | P1 export/import valid或tampered/incompatible | valid exact refs按manifest映射且integrity可验；invalid atomic fail，Session/resource writes=0 |
+| BEH-ITEM-11-011 | Agent recipe 组装、Plugin/material/rule overlay 或 compaction | 输出 pack 恒有唯一 `system-tooling` atom exact ref/fingerprint；overlay 试图删除/替换时整体 fail closed |
+| BEH-ITEM-11-012 | Tool module 未装配、Run 中 registry 变更或 prompt 预算紧张 | atom 只投影 frozen Tool snapshot 与 unavailable facts；新 Tool 不进入当前 Run；atom 不被 compaction/预算裁剪 |
+| BEH-ITEM-11-013 | Tokenizer exact/estimated/unavailable | 同一 model resolution、messages 与 Tool definitions 由 Runtime/Mock 计数；adapter 漂移、溢出或 unavailable | exact/estimated 值与 tokenizer fingerprint 进入 pack receipt；estimated 不冒充 reported usage；漂移/异常时 pack/provider dispatch=0；同 input fingerprint 重放返回同 count |
 
 ## Required-over-budget rule
 
-当required tier任一entry或总required token超过可用budget，pack/compaction必须返回`CONTEXT_REQUIRED_ENTRY_TOO_LARGE`。禁止通过裁掉system safety、pending request、Effect/Task ref或current user turn来产生“成功”pack；Consumer只能增加budget、缩小显式input或终结pending facts后重试。
+当 required tier 任一 entry 或总 required token 超过可用 budget，pack/compaction 必须返回 `CONTEXT_REQUIRED_ENTRY_TOO_LARGE`。禁止通过裁掉 system safety、`system-tooling`、Pending、Effect/Task ref 或 current user turn 来产生“成功”pack；Consumer 只能增加 budget、缩小显式 input 或终结 Pending facts 后重试。
 
 ## Crash and rollback
 

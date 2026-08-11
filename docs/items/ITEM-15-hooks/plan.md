@@ -63,7 +63,7 @@ P0 包含 callback、bounded command Hook，PreToolUse、PostToolUse、PostToolU
 
 - 同一 event 和 snapshot 的 Hook 顺序确定。
 - PreToolUse 最终输入必须重新 schema、policy、approval hash。
-- Hook 有效权限是当前上下文真子集。
+- Hook 有效权限是当前上下文的子集（`effective ⊆ current`，允许完全相等）；任何维度都不得扩大，hard deny 始终优先。
 - command/http 等副作用 handler 不存在 EffectPipeline 旁路。
 - 安全拒绝和 reconciliation 状态不可被 Hook 覆盖或吞掉。
 - Runtime/Mock parity、消费者示例与全部 failure behavior 通过。
@@ -90,11 +90,11 @@ P0 包含 callback、bounded command Hook，PreToolUse、PostToolUse、PostToolU
 
 ITEM-15 独占 `packages/sdk/src/hooks/**`、`packages/sdk/src/public/hooks.ts`、`packages/sdk/src/composition/hooks-module.ts`、`packages/sdk/src/testing/hook-test-kit.ts`、`packages/sdk/test/item-15/**`。原摘要中的 `packages/sdk/src/agent/**` 不再是写入落点。Tool/Run/Effect/Event owner 文件只由对应 Item 修改；本 Item 产出 `packages/sdk/src/hooks/integration/*.ts` 窄 adapter，由其公开 Contract 注入。
 
-所有 Action deny：`docs/requirements.md`、`docs/architecture.md`、`docs/development/ssot.md`、其他 Item 文档、`packages/sdk/src/{tool,effect,policy,agent/session}/**`、Host/Rust、未登记 vendor 与 consumer 产品代码。共享 export/composition root 由 ITEM-01 owner 合入；本 Item 只写上述 module fragment。
+所有 Action deny：`docs/product/requirements.md`、`docs/product/architecture.md`、`docs/items/ITEM-01-repository-governance/roadmap.md`、其他 Item 文档、`packages/sdk/src/{tool,effect,policy,agent/session}/**`、Host/Rust、未登记 vendor 与 consumer 产品代码。共享 export/composition root 由 ITEM-01 owner 合入；本 Item 只写上述 module fragment。
 
 ### 8.3 稳定 fixtures
 
-| ID | Path | Source / sensitivity / license | Oracle |
+| ID | Path | Source / sensitivity / license | 验收测试 |
 |---|---|---|---|
 | `FX-ITEM-15-001` | `packages/sdk/test/item-15/fixtures/event-catalog-v1.json` | hand-authored synthetic；无敏感；project-owned | P0 event payload、rewrite allowance、failure policy closed matrix |
 | `FX-ITEM-15-002` | `packages/sdk/test/item-15/fixtures/ordering-v1.json` | generated seed `hook-order-v1`；无敏感 | priority→registrationSequence→exact id 全序 |
@@ -105,6 +105,7 @@ ITEM-15 独占 `packages/sdk/src/hooks/**`、`packages/sdk/src/public/hooks.ts`�
 | `FX-ITEM-15-007` | `packages/sdk/test/item-15/fixtures/redaction-v1.json` | synthetic canary secret/path；sensitive-test；project-owned | event/error/receipt 零 canary 泄漏 |
 | `FX-ITEM-15-008` | `packages/sdk/test/item-15/fixtures/p1-lifecycle-v1.json` | synthetic exact Turn/compaction/child/task refs；无敏感；project-owned | P1 event catalog、causal order、delivery replay、redaction、source unavailable closed matrix |
 | `FX-ITEM-15-009` | `packages/sdk/test/item-15/fixtures/http-prompt-handler-v1.json` | synthetic endpoint/model/config refs + secret/cookie canary + crash schedule；sensitive-test；project-owned | exact handler selection、Effect/Policy/Approval、cancel/reconcile、redaction、unavailable/no-fallback |
+| `FX-ITEM-15-010` | `packages/sdk/test/item-15/fixtures/subagent-finalize-v1.json` | synthetic child/candidate/evidence refs + crash schedule；project-owned | pre-terminal continue/block/timeout/crash/replay；terminal success gate；SubagentStop 仍 post-only |
 
 Fixture 语义变化必须新增版本文件；不得原地更新 oracle 来适配失败实现。
 
@@ -112,7 +113,7 @@ Fixture 语义变化必须新增版本文件；不得原地更新 oracle 来适�
 
 | Action | Input / prerequisite | 单一 output 与 owner | Deny / failure / handoff |
 |---|---|---|---|
-| `ACT-ITEM-15-001` | `CTR-ITEM-15-001`、`CTR-ITEM-15-002`、`CTR-ITEM-15-003`、`CTR-ITEM-15-004` 设计、`FX-ITEM-15-001`、`FX-ITEM-15-002` | `packages/sdk/src/hooks/domain/types.ts`；ITEM-15 | 纯类型/reducer，无 I/O；schema 不足即 `contract_review`；Luna→Sol 审 public type/state/version |
+| `ACT-ITEM-15-001` | `CTR-ITEM-15-001`、`CTR-ITEM-15-002`、`CTR-ITEM-15-003`、`CTR-ITEM-15-004` 设计、`FX-ITEM-15-001`、`FX-ITEM-15-002` | `packages/sdk/src/hooks/domain/types.ts`；ITEM-15 | 纯类型/reducer，无 I/O；schema 不足即 `contract_review`；执行者→维护者审 public type/state/version |
 | `ACT-ITEM-15-002` | `ACT-ITEM-15-001` evidence、`CTR-ITEM-06-006` | `packages/sdk/src/hooks/ports/hook-repository-port.ts`、`hook-handler-port.ts`；ITEM-15 | Port 不接收 raw callback/Host handle；attachment 语义冲突停止 |
 | `ACT-ITEM-15-003` | `ACT-ITEM-15-001`、`ACT-ITEM-15-002`、`CTR-ITEM-15-001` | `packages/sdk/src/hooks/application/hook-registry.ts`；ITEM-15 | CAS 前失败零写；commit 后 event 缺失只补 event，不回滚 revision |
 | `ACT-ITEM-15-004` | `ACT-ITEM-15-001`、`ACT-ITEM-15-002`、`CTR-ITEM-15-002`、`CTR-ITEM-15-003`、`CTR-ITEM-15-004`、`FX-ITEM-15-002`、`FX-ITEM-15-006` | `packages/sdk/src/hooks/application/hook-bus.ts`；ITEM-15 | callback outcome 未提交按 retrySafety 分类；unknown 不猜测成功，交 recovery receipt |
@@ -123,9 +124,10 @@ Fixture 语义变化必须新增版本文件；不得原地更新 oracle 来适�
 | `ACT-ITEM-15-009` | `ACT-ITEM-15-002`、P1 capability gate | `packages/sdk/src/hooks/ports/http-prompt-handler-port.ts`；ITEM-15 | 仅 Port/unavailable fake；不计入 P0 关闭，不实现网络/模型 adapter |
 | `ACT-ITEM-15-010` | `ACT-ITEM-15-003`、`ACT-ITEM-15-004`、`ACT-ITEM-15-005`、`ACT-ITEM-15-006`、`ACT-ITEM-15-007`、`ACT-ITEM-15-008`、`ACT-ITEM-15-009` | `packages/sdk/src/public/hooks.ts`、`packages/sdk/src/composition/hooks-module.ts`；ITEM-15 | public 不暴露 callback/handler implementation；共享 root patch 交 ITEM-01 owner |
 | `ACT-ITEM-15-011` | `ACT-ITEM-15-010`、`CTR-ITEM-15-008`、`FX-ITEM-15-001`、`FX-ITEM-15-002`、`FX-ITEM-15-003`、`FX-ITEM-15-004`、`FX-ITEM-15-005`、`FX-ITEM-15-006`、`FX-ITEM-15-007` | `packages/sdk/src/testing/hook-test-kit.ts`、`packages/sdk/test/item-15/{domain,registry,hook-bus,pre-tool,post-tool,lifecycle,command-recovery,redaction,parity}.test.ts`；ITEM-15 | Mock 不声称 OS/network/command security；差异即 `contract_review` |
-| `ACT-ITEM-15-012` | `ACT-ITEM-15-011`、`CTR-ITEM-15-009`、`CTR-ITEM-15-010`、`CTR-ITEM-15-011`、`CTR-ITEM-15-012` | `packages/sdk/test/item-15/evidence/completion-manifest.json`；ITEM-15 | unresolved、redaction leak、API drift 任一非空则不交付；Sol XHigh 最终验收 |
+| `ACT-ITEM-15-012` | `ACT-ITEM-15-011`、`CTR-ITEM-15-009`、`CTR-ITEM-15-010`、`CTR-ITEM-15-011`、`CTR-ITEM-15-012` | `packages/sdk/test/item-15/completion.test.ts`；ITEM-15 | unresolved、redaction leak、API drift 任一非空则不交付；获得当前 review scope 授权的 维护者 最终验收 |
 | `ACT-ITEM-15-013` | `ACT-ITEM-15-004`、`ACT-ITEM-15-009`、`CTR-ITEM-08-002`、`CTR-ITEM-09-001/002`、`CTR-ITEM-11-005`、`CTR-ITEM-17-001/003/005`、`CTR-ITEM-15-013`、`FX-ITEM-15-008` | `packages/sdk/src/hooks/domain/p1-lifecycle.ts`、`packages/sdk/src/hooks/integration/p1-lifecycle-events.ts`、`packages/sdk/test/item-15/p1-lifecycle.test.ts`；ITEM-15 | P1-only；只消费 canonical refs/cursors；producer unavailable/gap 不合成 event；改变 event vocabulary/order/replay/redaction 即 `contract_review` |
 | `ACT-ITEM-15-014` | `ACT-ITEM-15-009`、`ACT-ITEM-15-004`、`CTR-ITEM-03-004`、`CTR-ITEM-05-001/004`、`CTR-ITEM-10-004/005`、`CTR-ITEM-12-001/002/005`、`CTR-ITEM-15-006`、`FX-ITEM-15-009` | `packages/sdk/src/hooks/adapters/http-handler.ts`、`packages/sdk/src/hooks/adapters/prompt-handler.ts`、`packages/sdk/test/item-15/http-prompt-handler.test.ts`；ITEM-15 | P1-only；http/prompt只经canonical network/model Effect链；unavailable/unknown不得callback/command/other endpoint/model fallback或自动重放 |
+| `ACT-ITEM-15-015` | P1；`A-43`、`CTR-ITEM-15-014`、`CTR-ITEM-17-016`、`FX-ITEM-15-010` | `packages/sdk/src/hooks/integration/subagent-finalize.ts`、`packages/sdk/test/item-15/subagent-finalize.test.ts`；ITEM-15 | 只在 terminal commit 前 blocking；不改 post-terminal event；unknown 不伪造 continue |
 
 `～` 仅表示本 Item 自身已冻结连续 Contract 集；生成 Work Order 时必须展开成逐个 exact CTR ID/version/digest。
 
@@ -133,19 +135,19 @@ Fixture 语义变化必须新增版本文件；不得原地更新 oracle 来适�
 
 | ID | argv | cwd | timeout | exit | proves | evidence |
 |---|---|---|---:|---|---|---|
-| `VAL-ITEM-15-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/domain.test.ts","packages/sdk/test/item-15/registry.test.ts","packages/sdk/test/item-15/hook-bus.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-15/VAL-ITEM-15-001.json"]` | `/Users/yijunwang/code/prologue` | 180s | `[0]` | `CTR-ITEM-15-001`、`CTR-ITEM-15-002`、`CTR-ITEM-15-003`、`CTR-ITEM-15-004`；`BEH-ITEM-15-001`、`BEH-ITEM-15-002`、`BEH-ITEM-15-003`、`BEH-ITEM-15-004`、`BEH-ITEM-15-005`、`BEH-ITEM-15-006` | `artifacts/evidence/item-15/VAL-ITEM-15-001.json` |
-| `VAL-ITEM-15-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/pre-tool.test.ts","packages/sdk/test/item-15/post-tool.test.ts","packages/sdk/test/item-15/lifecycle.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-15/VAL-ITEM-15-002.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-15-005`、`CTR-ITEM-15-011`、`CTR-ITEM-15-012`；`BEH-ITEM-15-008`、`BEH-ITEM-15-009`、`BEH-ITEM-15-010`、`BEH-ITEM-15-011`、`BEH-ITEM-15-012` | `artifacts/evidence/item-15/VAL-ITEM-15-002.json` |
-| `VAL-ITEM-15-003` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/command-recovery.test.ts","packages/sdk/test/item-15/redaction.test.ts","packages/sdk/test/item-15/parity.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-15/VAL-ITEM-15-003.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-15-006`、`CTR-ITEM-15-007`、`CTR-ITEM-15-008`、`CTR-ITEM-15-009`、`CTR-ITEM-15-010`；`BEH-ITEM-15-005`、`BEH-ITEM-15-006`、`BEH-ITEM-15-007`、`BEH-ITEM-15-008`、`BEH-ITEM-15-009`、`BEH-ITEM-15-010`、`BEH-ITEM-15-013`、`BEH-ITEM-15-014`、`BEH-ITEM-15-015`、`BEH-ITEM-15-016` | `artifacts/evidence/item-15/VAL-ITEM-15-003.json` |
-| `VAL-ITEM-15-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | exact public/port/API types | `artifacts/evidence/item-15/VAL-ITEM-15-004.command.json` |
-| `VAL-ITEM-15-005` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/p1-lifecycle.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-15/VAL-ITEM-15-005.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-15-013`；`BEH-ITEM-15-017`；HK-04/05/06 catalog/order/replay/redaction/unavailable | `artifacts/evidence/item-15/VAL-ITEM-15-005.json` |
-| `VAL-ITEM-15-006` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/http-prompt-handler.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-15/VAL-ITEM-15-006.json"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-15-006`；`BEH-ITEM-15-018`；HK-07b exact handler/Effect/Policy/Approval/cancel/reconcile/redaction/unavailable/no-fallback | `artifacts/evidence/item-15/VAL-ITEM-15-006.json` |
+| `VAL-ITEM-15-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/domain.test.ts","packages/sdk/test/item-15/registry.test.ts","packages/sdk/test/item-15/hook-bus.test.ts"]` | `/Users/yijunwang/code/prologue` | 180s | `[0]` | `CTR-ITEM-15-001`、`CTR-ITEM-15-002`、`CTR-ITEM-15-003`、`CTR-ITEM-15-004`；`BEH-ITEM-15-001`、`BEH-ITEM-15-002`、`BEH-ITEM-15-003`、`BEH-ITEM-15-004`、`BEH-ITEM-15-005`、`BEH-ITEM-15-006` | Git/CI test result |
+| `VAL-ITEM-15-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/pre-tool.test.ts","packages/sdk/test/item-15/post-tool.test.ts","packages/sdk/test/item-15/lifecycle.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-15-005`、`CTR-ITEM-15-011`、`CTR-ITEM-15-012`；`BEH-ITEM-15-008`、`BEH-ITEM-15-009`、`BEH-ITEM-15-010`、`BEH-ITEM-15-011`、`BEH-ITEM-15-012` | Git/CI test result |
+| `VAL-ITEM-15-003` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/command-recovery.test.ts","packages/sdk/test/item-15/redaction.test.ts","packages/sdk/test/item-15/parity.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-15-006`、`CTR-ITEM-15-007`、`CTR-ITEM-15-008`、`CTR-ITEM-15-009`、`CTR-ITEM-15-010`；`BEH-ITEM-15-005`、`BEH-ITEM-15-006`、`BEH-ITEM-15-007`、`BEH-ITEM-15-008`、`BEH-ITEM-15-009`、`BEH-ITEM-15-010`、`BEH-ITEM-15-013`、`BEH-ITEM-15-014`、`BEH-ITEM-15-015`、`BEH-ITEM-15-016` | Git/CI test result |
+| `VAL-ITEM-15-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | exact public/port/API types | Git/CI test result |
+| `VAL-ITEM-15-005` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/p1-lifecycle.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-15-013`；`BEH-ITEM-15-017`；HK-04/05/06 catalog/order/replay/redaction/unavailable | Git/CI test result |
+| `VAL-ITEM-15-006` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/http-prompt-handler.test.ts"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-15-006`；`BEH-ITEM-15-018`；HK-07b exact handler/Effect/Policy/Approval/cancel/reconcile/redaction/unavailable/no-fallback | Git/CI test result |
+| `VAL-ITEM-15-007` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-15/subagent-finalize.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-15-014`；`BEH-ITEM-15-019`、`BEH-ITEM-15-020`；`A-43` final/output verification、bounded repair、fail-closed、replay parity | Git/CI test result |
 
 ### 8.6 失败、回滚与交接
 
 - source commit 前失败：不发布 snapshot/receipt；只保留测试日志。CAS commit 后 projection 失败：补投影，不反写 revision。
 - Hook handler 外部 dispatch 前可取消；dispatch 后无 durable receipt 时不可回滚，产生 `reconciliation-required` evidence。post/lifecycle observation failure 永不回滚原事实。
 - 文件 patch 可由执行者回滚；已提交 registry/data migration 用补偿 revision，不删除历史。安全语义、event catalog、retrySafety、public/Port 变化立即停止并请求 `contract_review`。
-- executor 固定 `gpt-5.6-luna` / `max`，reviewer 固定 `gpt-5.6-sol` / `xhigh`。handoff 必含 scoped diff、fixture digests、全部 VAL receipts、API report、Runtime/Mock parity、redaction scan、未决项（必须为空）。Luna 不可用时不可派发。
 
 ### 8.7 Nexus capability mine / 缺口修正
 

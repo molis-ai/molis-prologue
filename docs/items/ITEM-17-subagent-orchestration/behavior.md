@@ -54,7 +54,7 @@ Given children 以不同 wall-clock 顺序完成且含 failed/missing/reconcilia
 
 ## BEH-ITEM-17-014 Waiting input owner 与父取消传播
 
-Given child 进入 waiting_input，When未授权 worker/模型尝试代答，Then响应为零且 pending input 保持。授权 App/parent 通过 ITEM-10 exact pending-input/revision 响应后才继续。Given parent cancel 与 child response/terminal 并发，Then CAS 决定唯一事实；nonterminal direct child 停止新工作，unknown Effect child 保持 reconciliation_required 并在父 receipt 明列 gap。
+Given child 进入 waiting_input，When 未授权 worker/模型尝试代答，Then 响应为零且 Pending 保持。授权 App/parent 通过 ITEM-10 exact Pending/revision 响应后才继续。Given parent cancel 与 child response/terminal 并发，Then CAS 决定唯一事实；nonterminal direct child 停止新工作，unknown Effect child 保持 reconciliation_required 并在父 receipt 明列 gap。
 
 ## BEH-ITEM-17-015 Replay / Side Session 边界
 
@@ -71,3 +71,23 @@ Given long-running child 在 Turn/Iteration/Model Call/Tool 边界 stop、lease 
 ## BEH-ITEM-17-018 External / Local Agent connector consumption（P2）
 
 Given ITEM-26 connector 未装配、attestation invalid、逐能力 grant 被拒绝或 parent ceiling 在 dispatch 前收紧，When prepare/dispatch external child，Then invoke count=0 且返回稳定 unavailable/deny，不回退为本地 child 或更宽权限。Given dispatch receipt 不确定，Then external child 与 assignment 进入 `reconciliation-required`，重启只 status/reconcile 不自动 invoke；collect 只接受 exact attempt/result refs并投影 bounded `SubagentResultEnvelope`，不接收 raw transcript、secret、裸路径或 connector repository handle。
+
+## BEH-ITEM-17-019 WaitAny / WaitAll
+
+Given 1..8 个 Session refs 与各自 afterCursor，When waitAny 在任一目标有新 fact、terminal、timeout/cancel 或 `timeoutMs=0`，Then 返回当前 canonical snapshots 并不写新 cursor。When waitAll，Then 只重复有界 waitAny 直到所有目标 terminal/unavailable 或 deadline；terminal result 仍须由 Goal/consumer 验证，不被标为 correct。
+
+## BEH-ITEM-17-020 Wait data trust and recovery
+
+Given 跨 Session 标题、摘要、result/resource 或 delivery item，When wait/list 投影，Then 全部为 untrusted data，不进 instruction tier 且不改变 capability。Given process restart/cursor gap，Then 只使用 ITEM-04 recovery/page 规则返回 gap/unavailable，不建 waiter state 或猜测缺失事件。
+
+## BEH-ITEM-17-021 Detached/full refinement
+
+Given P1 已启用 refinement strategy 与 candidate/evidence，When detached reviewer/Branch 完成，Then 只返回 accept/repair/append-board-tasks/blocked receipt，不改写已 terminal Run。Given SubagentFinalize deny/timeout/crash，Then child 不伪造 completed，按冻结 hook failure policy 进入 failed/blocked/reconcile；post-terminal hook 不被偷换为 blocking。
+
+## BEH-ITEM-17-022 Fork inheritance
+
+Given `none | all | anchored`，When fork，Then 只复制对应 committed history/safe refs 并重算权限上限；running Turn、Pending/grant、secret/credential、root capability、unknown Effect 与 attachment 数量均为0。Given stale anchor/cursor gap，Then child Session write=0 且稳定 conflict。
+
+## BEH-ITEM-17-023 Spawn and orchestration bounds
+
+Given child 试图再 spawn、同 Session 超过 8 个 active agents、targets>8 或 duplicate refs，When spawn/wait，Then Session/Operation/lease write=0 且稳定 limit error。Given module unavailable，Then ITEM-14 相应 system Tool 不可见/返 unavailable，不伪造空成功。

@@ -6,7 +6,7 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 ## 2. Behavior matrix
 
-| Behavior ID | 场景 | Oracle |
+| Behavior ID | 场景 | 验收测试 |
 |---|---|---|
 | BEH-ITEM-09-001 | 原子导入无环 Plan并依次完成 | readiness依 dependency推进；全部必需 nodes succeeded→Board succeeded；snapshot replay一致 |
 | BEH-ITEM-09-002 | cycle/self/dangling/duplicate/超预算/缺 failure policy | 整体拒绝；node/dependency write=0；Board revision不变 |
@@ -23,6 +23,10 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 | BEH-ITEM-09-013 | 同 fixture production domain 与Mock | snapshots/events/errors/receipts/counters一致；真实Host另证dispatch=0 |
 | BEH-ITEM-09-014 | Ask/Debug extension（P1） | P1 ask请求write/network；P1 debug请求非allowlist诊断或任意mutation；Host/parent更窄 | ask仅safe_read；debug仅exact diagnostic allowlist；所有write/network/root counters=0；ceiling仍取交集；experimental Mock parity不进入P0 Gate |
 | BEH-ITEM-09-015 | P0 experimental-mode deny | P0 resolver收到ask/debug/其他unknown discriminant | schema boundary零写/dispatch且无fallback；P0 API/types/report不出现experimental union member |
+| BEH-ITEM-09-016 | set/update/clear Goal 或重复 command | 与 Board revision 同一 CAS；同 key+同 fingerprint replay；异输入 conflict；无 `goal` repository/ref/event cursor |
+| BEH-ITEM-09-017 | Goal 约束或预算非法，或试图绑定其他 owner/Run | Board/Node/Goal write=0；稳定 `GOAL_*`错误；安全摘要不包含原始 outcome/constraint 正文 |
+| BEH-ITEM-09-018 | 所有 required Task terminal 且 Goal verification pass/fail | pass 才使 Board succeeded；fail 且预算允许时通过同一 Board command 追加有界 repair Task，不直改 Run 事实 |
+| BEH-ITEM-09-019 | verification 失败且无预算/无可行 repair，或 verifier 结果不可证明 | Board 进入 `blocked`，需人选择时只创建 ITEM-10 Pending；不自动标 success，不创建 detached Run |
 
 ## 3. Failure propagation examples
 

@@ -46,15 +46,15 @@ Given manifest、source path、MCP auth attribution 或 handler error 含敏感�
 When 输出 permission diff、trace 或错误
 Then 只含 capability 名、范围摘要、opaque refs、hash 与 redaction marker；不含绝对路径、auth、正文或 stack locals。
 
-### BEH-ITEM-22-008 — dynamic Tool 与 remote deny
+### BEH-ITEM-22-008 — dynamic Tool 与 Catalog deny
 
-Given Plugin 声明动态 Tool 或远程 marketplace source
-When trusted loader 未提供 handler，或 V1 请求 remote catalog
-Then Tool capability 标为 unavailable，远程请求返回 PLUGIN_REMOTE_UNAVAILABLE；两者均不得被 mock 或 manifest 伪装为 executable。
+Given Plugin 声明动态 Tool 或 Catalog source
+When trusted loader 未提供 handler，或 source capability/authorization/digest 不成立
+Then Tool capability 标为 unavailable，Catalog 返回稳定 deny/unavailable 且 fetch/registry/execute count=0；两者均不得被 mock、manifest 或远端 metadata 伪装为 executable。
 
-### BEH-ITEM-22-009 — remote search/share/publish P2 boundary
+### BEH-ITEM-22-009 — Catalog source / PackageDraft boundary
 
-Given V1 composition 调用 search/fetch/publish/unpublish，When无 P2 adapter，Then统一 `PLUGIN_REMOTE_UNAVAILABLE`、网络/remote mutation count=0、无伪 URL。Given未来 P2 adapter 收到签名/license 不合格结果或 publish receipt unknown，Then fetch/install fail closed；publish 进入 reconciliation_required 且同内容不自动重发，远端声明不改变本地 effective permission。
+Given opaque local/fixed-git source，When inspect/fetch，Then exact commit/content digest 生成 inert PackageDraft，代码执行、registry mutation 与 permission grant 均为 0；随后必须回到 local inspect/scan/permission/prepare/accept。Given P1 static-index adapter 遇 redirect/DNS/MIME/signature drift 或 terminal unknown，Then fail closed/reconcile 且自动 refetch=0。Given App 提供 P2 ecosystem adapter，Then它只实现同一 port，不暴露 market search/ranking/account/publish API，也不成为 registry writer。
 
 ### BEH-ITEM-22-010 — multi-registry activation crash windows
 
@@ -75,3 +75,7 @@ Given两个 Plugin 引用同一 Skill/MCP/Hook/Tool snapshot，When卸载其中�
 ### BEH-ITEM-22-014 — Nexus boundary
 
 Given Nexus 的 Skill/MCP/Hook/extension 组合能力，When形成 Plugin snapshot，Then只打包 exact refs、permission diff、attachment/provenance 与统一执行 owner；Nexus plugin/settings UI、route、built-in content、产品 handler、Shell loader 与产品 DTO 排除。Nexus 退役不允许删除通用 runtime attachment/permission/recovery 能力。
+
+### BEH-ITEM-22-015 — requiredSecrets 聚合与 setup gate
+
+Given Plugin 与 exact Skill dependencies 声明相容的 environment/credential-file requirements，When inspect/prepare，Then按 canonical owner+requirement 去重，permission/setup diff 只显示 id/kind/status/setupHintCode，值/binding/path/父进程 env 均不可见；install 可保持 installed-disabled，实际 enable/invoke 仍由对应域与 ITEM-13 Host gate。Given injectionName 冲突、required binding missing/stale/denied、installer/handler 试图读取 binding/value/path，Then `PLUGIN_SECRET_REQUIREMENT_CONFLICT` 或 setup-required，registry activation/handler/skill/process dispatch=0；错误/event/audit/Mock state 中 secret canary 命中数=0。

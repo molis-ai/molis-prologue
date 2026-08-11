@@ -4,7 +4,7 @@
 
 ## 1. 目标
 
-提供版本化 Character 管理、人格元数据、Prompt/model/Skill/Tool/MCP/Memory 精确绑定、TaskBoard assignment 与可关闭 Character 的 default executor；运行中永不因注册表更新或删除静默漂移。
+提供版本化 Character 管理、人格元数据、Prompt/model/Skill/Tool/MCP/Memory 精确绑定、Agent execution profile、TaskBoard assignment 与可关闭 Character 的 default executor；运行中永不因注册表更新或删除静默漂移。Character 是 Agent 的持久执行档案，不新建 AgentType 实体。
 
 ## 2. 范围
 
@@ -97,7 +97,7 @@ Deny：共享真相源、其他 registry/domain、App prompt/UI/角色文案、�
 
 ### 9.3 稳定 fixtures
 
-| ID | Path | Source/sensitivity | Oracle |
+| ID | Path | Source/sensitivity | 验收测试 |
 |---|---|---|---|
 | `FX-ITEM-18-001` | `packages/sdk/test/item-18/fixtures/character-crud-v1.json` | synthetic；无敏感 | CRUD/CAS/list cursor/Runtime owner exact snapshots |
 | `FX-ITEM-18-002` | `packages/sdk/test/item-18/fixtures/binding-matrix-v1.json` | synthetic exact refs；无敏感 | model/prompt/Skill/Tool/MCP/Memory exists/stale/denied closed matrix |
@@ -105,6 +105,8 @@ Deny：共享真相源、其他 registry/domain、App prompt/UI/角色文案、�
 | `FX-ITEM-18-004` | `packages/sdk/test/item-18/fixtures/default-executor-v1.json` | synthetic | disabled/enabled resolution；registry 永无伪 Character |
 | `FX-ITEM-18-005` | `packages/sdk/test/item-18/fixtures/catalog-v1.json` | hand-authored provenance/license/digest | opt-in exact entry；invalid/offline/stale/denied 零 registry write |
 | `FX-ITEM-18-006` | `packages/sdk/test/item-18/fixtures/redaction-v1.json` | canary prompt/path；sensitive-test | list/event/error/API report 无正文/secret |
+| `FX-ITEM-18-007` | `packages/sdk/test/item-18/fixtures/execution-profile-v1.json` | synthetic effort/sandbox/profile refs | Character/Start/Runtime/parent/Host/Policy 优先级、unsupported zero dispatch、no escalation |
+| `FX-ITEM-18-008` | `packages/sdk/test/item-18/fixtures/profile-presets-v1.json` | project-owned preset descriptors | default/worker/explorer exact fingerprints；Character CRUD count=0；explorer 不新增 root/network/write |
 
 Fixtures 均 project-owned；catalog fixture 只含原创 metadata，不复制第三方 persona。
 
@@ -113,7 +115,7 @@ Fixtures 均 project-owned；catalog fixture 只含原创 metadata，不复制�
 | Action | Input | 单一 output/owner | Deny/failure/handoff |
 |---|---|---|---|
 | `ACT-ITEM-18-001` | `CTR-ITEM-18-001`、`CTR-ITEM-18-002`、`CTR-ITEM-18-003`、`CTR-ITEM-18-004`、`CTR-ITEM-18-005`、`CTR-ITEM-18-006`、`CTR-ITEM-18-007`、`CTR-ITEM-18-008`、`CTR-ITEM-18-009`、`CTR-ITEM-18-010`、`FX-ITEM-18-001`、`FX-ITEM-18-002` | `packages/sdk/src/character/domain/types.ts`、`packages/sdk/src/character/domain/reducer.ts`；ITEM-18 | 无 I/O；prompt/binding/state不完整即 contract_review |
-| `ACT-ITEM-18-002` | `ACT-ITEM-18-001`、`CTR-ITEM-06-001`、`CTR-ITEM-06-002`、`CTR-ITEM-06-003`、`CTR-ITEM-06-006`、`CTR-ITEM-06-007` | `packages/sdk/src/character/ports/character-repository.ts`、`packages/sdk/src/character/ports/prompt-source.ts`、`packages/sdk/src/character/ports/binding-resolver.ts`；ITEM-18 | 不暴露 foreign repository/callback；Port 变更交 Sol |
+| `ACT-ITEM-18-002` | `ACT-ITEM-18-001`、`CTR-ITEM-06-001`、`CTR-ITEM-06-002`、`CTR-ITEM-06-003`、`CTR-ITEM-06-006`、`CTR-ITEM-06-007` | `packages/sdk/src/character/ports/character-repository.ts`、`packages/sdk/src/character/ports/prompt-source.ts`、`packages/sdk/src/character/ports/binding-resolver.ts`；ITEM-18 | 不暴露 foreign repository/callback；Port 变更交 `维护者` |
 | `ACT-ITEM-18-003` | `ACT-ITEM-18-001`、`ACT-ITEM-18-002`、`FX-ITEM-18-001` | `packages/sdk/src/character/application/character-service.ts`；ITEM-18 | CAS 前失败零写；commit 后 event 缺失只补 event |
 | `ACT-ITEM-18-004` | `ACT-ITEM-18-003`、`CTR-ITEM-18-003`、`FX-ITEM-18-002` | `packages/sdk/src/character/application/character-binding-service.ts`；ITEM-18 | 全绑定 preflight 后单 revision commit；任一 stale/deny 零 partial binding |
 | `ACT-ITEM-18-005` | `ACT-ITEM-18-004`、`CTR-ITEM-07-001`、`CTR-ITEM-07-002`、`CTR-ITEM-07-004`、`CTR-ITEM-12-002`、`FX-ITEM-18-003` | `packages/sdk/src/character/application/executor-resolver.ts`、`packages/sdk/src/character/application/executor-resolution-receipt.ts`；ITEM-18 | resolution cancel/timeout 不创建 Run；commit 后不重读 latest |
@@ -121,22 +123,25 @@ Fixtures 均 project-owned；catalog fixture 只含原创 metadata，不复制�
 | `ACT-ITEM-18-007` | `ACT-ITEM-18-005`、`CTR-ITEM-09-001`、`CTR-ITEM-09-003`、`CTR-ITEM-17-001`、`CTR-ITEM-17-005` | `packages/sdk/src/character/adapters/assignment-projector.ts`；ITEM-18 | 不写 Board/child state；调度失败不改 Character |
 | `ACT-ITEM-18-008` | `CTR-ITEM-18-011`、`CTR-ITEM-18-007`、`FX-ITEM-18-005` | `packages/sdk/src/character/adapters/builtin-catalog.ts`；ITEM-18 | 默认未装配；resolve 只读；install 委托普通 create，license/digest 不合格 fail closed |
 | `ACT-ITEM-18-009` | `ACT-ITEM-18-003`、`ACT-ITEM-18-004`、`ACT-ITEM-18-005`、`ACT-ITEM-18-006`、`ACT-ITEM-18-007`、`ACT-ITEM-18-008` | `packages/sdk/src/public/character/index.ts`、`packages/sdk/src/public/character/types.ts`、`packages/sdk/src/composition/character-module.ts`；ITEM-18 | 无 prompt正文/foreign implementation；共享 barrel 交 ITEM-01 |
-| `ACT-ITEM-18-010` | `ACT-ITEM-18-009`、`CTR-ITEM-18-008`、`CTR-ITEM-18-009`、`FX-ITEM-18-001`、`FX-ITEM-18-002`、`FX-ITEM-18-003`、`FX-ITEM-18-004`、`FX-ITEM-18-005`、`FX-ITEM-18-006` | `packages/sdk/src/testing/character-test-kit.ts`、`packages/sdk/test/item-18/{domain,crud,binding,resolver,default-executor,assignment,catalog,redaction,parity}.test.ts`、`packages/sdk/test/item-18/evidence/completion-manifest.json`；ITEM-18 | Mock 不自动创建 binding/catalog；Luna→Sol，unresolved 必须空 |
+| `ACT-ITEM-18-010` | `ACT-ITEM-18-009`、`CTR-ITEM-18-008`、`CTR-ITEM-18-009`、`FX-ITEM-18-001`、`FX-ITEM-18-002`、`FX-ITEM-18-003`、`FX-ITEM-18-004`、`FX-ITEM-18-005`、`FX-ITEM-18-006` | `packages/sdk/src/testing/character-test-kit.ts`、`packages/sdk/test/item-18/{domain,crud,binding,resolver,default-executor,assignment,catalog,redaction,parity}.test.ts`、`packages/sdk/test/item-18/completion.test.ts`；ITEM-18 | Mock 不自动创建 binding/catalog；执行者→维护者，unresolved 必须空 |
+| `ACT-ITEM-18-011` | `C-09`、`CTR-ITEM-18-012`、`CTR-ITEM-07-006`、`CTR-ITEM-12-002`、`FX-ITEM-18-007` | `packages/sdk/src/character/domain/execution-profile.ts`、`packages/sdk/src/character/application/execution-profile-resolver.ts`、`packages/sdk/test/item-18/execution-profile.test.ts`；ITEM-18 | unsupported 零 Run/model dispatch；不写 ITEM-07 resolver；不扩 parent/Host/Policy |
+| `ACT-ITEM-18-012` | `C-06/R-11`、`CTR-ITEM-18-013`、`CTR-ITEM-01-010`、`FX-ITEM-18-008` | `packages/sdk/src/character/adapters/builtin-execution-profiles.ts`、`packages/sdk/test/item-18/profile-presets.test.ts`；ITEM-18 | presets immutable/versioned；无 durable Character；无第三 evaluator |
 
 ### 9.5 精确验证
 
 | ID | argv | cwd | timeout | exit | proves/evidence |
 |---|---|---|---:|---|---|
-| `VAL-ITEM-18-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-18/domain.test.ts","packages/sdk/test/item-18/crud.test.ts","packages/sdk/test/item-18/binding.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-18/VAL-ITEM-18-001.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-18-001`、`CTR-ITEM-18-002`、`CTR-ITEM-18-003`、`CTR-ITEM-18-004`、`CTR-ITEM-18-005`、`CTR-ITEM-18-006`、`CTR-ITEM-18-007`；`BEH-ITEM-18-001`、`BEH-ITEM-18-002`、`BEH-ITEM-18-003`、`BEH-ITEM-18-004`、`BEH-ITEM-18-005`、`BEH-ITEM-18-006`、`BEH-ITEM-18-007`；`artifacts/evidence/item-18/VAL-ITEM-18-001.json` |
-| `VAL-ITEM-18-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-18/resolver.test.ts","packages/sdk/test/item-18/default-executor.test.ts","packages/sdk/test/item-18/assignment.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-18/VAL-ITEM-18-002.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-18-003`、`CTR-ITEM-18-004`、`CTR-ITEM-18-005`、`CTR-ITEM-18-006`、`CTR-ITEM-18-007`、`CTR-ITEM-18-008`、`CTR-ITEM-18-009`、`CTR-ITEM-18-010`；`BEH-ITEM-18-003`、`BEH-ITEM-18-004`、`BEH-ITEM-18-005`、`BEH-ITEM-18-006`、`BEH-ITEM-18-007`、`BEH-ITEM-18-008`、`BEH-ITEM-18-009`、`BEH-ITEM-18-010`、`BEH-ITEM-18-012`、`BEH-ITEM-18-013`、`BEH-ITEM-18-015`；`artifacts/evidence/item-18/VAL-ITEM-18-002.json` |
-| `VAL-ITEM-18-003` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-18/catalog.test.ts","packages/sdk/test/item-18/redaction.test.ts","packages/sdk/test/item-18/parity.test.ts","--reporter=json","--outputFile=artifacts/evidence/item-18/VAL-ITEM-18-003.json"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-18-008`、`CTR-ITEM-18-011`；`BEH-ITEM-18-007`、`BEH-ITEM-18-011`、`BEH-ITEM-18-014`；`artifacts/evidence/item-18/VAL-ITEM-18-003.json` |
-| `VAL-ITEM-18-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | public/port/API types；`artifacts/evidence/item-18/VAL-ITEM-18-004.command.json` |
+| `VAL-ITEM-18-001` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-18/domain.test.ts","packages/sdk/test/item-18/crud.test.ts","packages/sdk/test/item-18/binding.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-18-001`、`CTR-ITEM-18-002`、`CTR-ITEM-18-003`、`CTR-ITEM-18-004`、`CTR-ITEM-18-005`、`CTR-ITEM-18-006`、`CTR-ITEM-18-007`；`BEH-ITEM-18-001`、`BEH-ITEM-18-002`、`BEH-ITEM-18-003`、`BEH-ITEM-18-004`、`BEH-ITEM-18-005`、`BEH-ITEM-18-006`、`BEH-ITEM-18-007`；Git/CI test result |
+| `VAL-ITEM-18-002` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-18/resolver.test.ts","packages/sdk/test/item-18/default-executor.test.ts","packages/sdk/test/item-18/assignment.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-18-003`、`CTR-ITEM-18-004`、`CTR-ITEM-18-005`、`CTR-ITEM-18-006`、`CTR-ITEM-18-007`、`CTR-ITEM-18-008`、`CTR-ITEM-18-009`、`CTR-ITEM-18-010`；`BEH-ITEM-18-003`、`BEH-ITEM-18-004`、`BEH-ITEM-18-005`、`BEH-ITEM-18-006`、`BEH-ITEM-18-007`、`BEH-ITEM-18-008`、`BEH-ITEM-18-009`、`BEH-ITEM-18-010`、`BEH-ITEM-18-012`、`BEH-ITEM-18-013`、`BEH-ITEM-18-015`；Git/CI test result |
+| `VAL-ITEM-18-003` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-18/catalog.test.ts","packages/sdk/test/item-18/redaction.test.ts","packages/sdk/test/item-18/parity.test.ts"]` | `/Users/yijunwang/code/prologue` | 240s | `[0]` | `CTR-ITEM-18-008`、`CTR-ITEM-18-011`；`BEH-ITEM-18-007`、`BEH-ITEM-18-011`、`BEH-ITEM-18-014`；Git/CI test result |
+| `VAL-ITEM-18-004` | `["corepack","pnpm","exec","tsc","-p","packages/sdk/tsconfig.json","--noEmit"]` | `/Users/yijunwang/code/prologue` | 120s | `[0]` | public/port/API types；Git/CI test result |
+| `VAL-ITEM-18-005` | `["corepack","pnpm","exec","vitest","run","packages/sdk/test/item-18/execution-profile.test.ts","packages/sdk/test/item-18/preset-character.test.ts"]` | `/Users/yijunwang/code/prologue` | 300s | `[0]` | `CTR-ITEM-18-012`、`CTR-ITEM-18-013`；`BEH-ITEM-18-016`～`018`；`C-09/R-11` exact execution profile、preset pinning、unavailable fail-fast、compatibility and fallback policy | Git/CI test result |
 
 ### 9.6 失败与交接
 
 Registry/binding commit 前失败零 mutation；commit 后 audit/event 可补发。已经冻结的 executor snapshot 不回滚、不解析新 revision；依赖无法恢复时稳定失败。catalog 选择只读，create 失败不留半 Character。public type、prompt owner、binding delete policy、default executor、catalog 安全边界改变立即 `contract_review`。
 
-Luna Max handoff：scoped diff、fixture digests、VAL receipts、API report、Admin conformance、consumer trace、Runtime/Mock parity、redaction、unresolved=[]；Sol XHigh 复核。Luna 不可用不派发。
+执行者 handoff：scoped diff、fixture digests、VAL receipts、API report、Admin conformance、consumer trace、Runtime/Mock parity、redaction、无未决问题；维护者复核。WO 设计未完成时不开始实现。
 
 ### 9.7 Nexus capability mine / 缺口修正
 

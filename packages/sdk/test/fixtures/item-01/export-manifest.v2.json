@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 2,
+  "packageName": "@prologue/sdk",
+  "exports": [
+    {
+      "specifier": "@prologue/sdk",
+      "importPath": "./dist/index.js",
+      "typesPath": "./dist/index.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/agent",
+      "importPath": "./dist/agent.js",
+      "typesPath": "./dist/agent.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/app-data",
+      "importPath": "./dist/app-data.js",
+      "typesPath": "./dist/app-data.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/artifact",
+      "importPath": "./dist/artifact.js",
+      "typesPath": "./dist/artifact.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/character",
+      "importPath": "./dist/character.js",
+      "typesPath": "./dist/character.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/data-source",
+      "importPath": "./dist/data-source.js",
+      "typesPath": "./dist/data-source.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/delivery",
+      "importPath": "./dist/delivery.js",
+      "typesPath": "./dist/delivery.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/function",
+      "importPath": "./dist/function.js",
+      "typesPath": "./dist/function.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/hooks",
+      "importPath": "./dist/hooks.js",
+      "typesPath": "./dist/hooks.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/host/tauri",
+      "importPath": "./dist/host/tauri.js",
+      "typesPath": "./dist/host/tauri.d.ts",
+      "environments": ["tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/mcp",
+      "importPath": "./dist/mcp.js",
+      "typesPath": "./dist/mcp.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/memory",
+      "importPath": "./dist/memory.js",
+      "typesPath": "./dist/memory.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/model",
+      "importPath": "./dist/model.js",
+      "typesPath": "./dist/model.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/permissions",
+      "importPath": "./dist/permissions.js",
+      "typesPath": "./dist/permissions.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/plugin",
+      "importPath": "./dist/plugin.js",
+      "typesPath": "./dist/plugin.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/session",
+      "importPath": "./dist/session.js",
+      "typesPath": "./dist/session.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/skill",
+      "importPath": "./dist/skill.js",
+      "typesPath": "./dist/skill.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/source",
+      "importPath": "./dist/source.js",
+      "typesPath": "./dist/source.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/testing",
+      "importPath": "./dist/testing.js",
+      "typesPath": "./dist/testing.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/tool",
+      "importPath": "./dist/tool.js",
+      "typesPath": "./dist/tool.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    },
+    {
+      "specifier": "@prologue/sdk/ui-control",
+      "importPath": "./dist/ui-control.js",
+      "typesPath": "./dist/ui-control.d.ts",
+      "environments": ["node", "browser", "tauri"]
+    }
+  ]
+}

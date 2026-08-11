@@ -9,7 +9,11 @@ Contract version：1。公开入口为 runtime.characters 与 @prologue/sdk/char
       role?: string;
       description?: string;
       promptRef?: ExactRef<"prompt-template">;
+      developerInstructionsRef?: ExactRef<"result-resource">;
       modelBinding?: ExactModelSelection;
+      modelReasoningEffort?: ModelReasoningEffort;
+      sandboxMode?: SandboxMode;
+      permissionProfileRef?: ExactRef<"permission-profile">;
       skillRefs: readonly ExactRef<"skill">[];
       toolRefs: readonly ExactRef<"tool">[];
       mcpServerRefs: readonly ExactRef<"mcp-server">[];
@@ -75,6 +79,14 @@ Character snapshot schema 与 executor resolution receipt 版本化。任何影�
 
 `CharacterCatalogSourcePort.list/resolve` 只返回 immutable catalog descriptor、provenance/license/content digest 与可选 CharacterDraft；catalog 默认未装配且不自动 install/create。App 必须显式选择 exact catalog entry version，并通过普通 create/validate/policy 产生 owner-scoped Character。catalog 不能携带 executable callback、credential/root grant、自动启用 Tool/Skill/MCP 或产品专属 UI copy；缺失/离线/签名或 license 不合格返回 `CHARACTER_CATALOG_UNAVAILABLE | CHARACTER_CATALOG_ENTRY_INVALID`，不回退到同名 latest。
 
+## CTR-ITEM-18-012 Character execution profile
+
+Character 可定义 `developerInstructionsRef`、`modelReasoningEffort`、`sandboxMode`、`permissionProfileRef` 作为 Agent 执行档案的可选 defaults。解析结果交给 ITEM-07 冻结，优先级固定为 Character defaults → explicit Start/spawn selection → Runtime defaults → parent → Host/Policy ceiling；后三层只能收紧。不支持的 effort/sandbox/profile 在 Run/model dispatch 前 fail closed，不静默 fallback。
+
+## CTR-ITEM-18-013 Built-in execution-profile presets
+
+Runtime 必须提供 immutable `default | worker | explorer` 三个 versioned execution-profile preset，但 preset 不是 durable Character，不出现在 Character CRUD/list 中。`default` 面向普通 Run；`worker` 默认更窄权限与有界预算；`explorer` 可放宽读取/搜索策略但仍不能超过 parent/Host/Policy，也不授予新 root/network/write。Preset 只是命名组合，不建第三权限 evaluator。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -87,7 +99,11 @@ interface CharacterSnapshot {
   revision: number;
   metadata: CharacterSafeMetadata;
   promptRef?: ExactRef<"prompt-template">;
+  developerInstructionsRef?: ExactRef<"result-resource">;
   modelBinding?: ExactModelSelection;
+  modelReasoningEffort?: ModelReasoningEffort;
+  sandboxMode?: SandboxMode;
+  permissionProfileRef?: ExactRef<"permission-profile">;
   skillRefs: readonly ExactRef<"skill">[];
   toolRefs: readonly ExactRef<"tool">[];
   mcpServerRefs: readonly ExactRef<"mcp-server">[];

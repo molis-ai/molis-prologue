@@ -1,6 +1,6 @@
 # ITEM-05 Contract Product Function Contracts
 
-Contract version：`1.0.0-rc.1`；Contract schema dialect `prologue-json-schema-2020-12@1`；invocation protocol `1`。
+Contract version：`1.0.0-rc.2`；Contract schema dialect `prologue-json-schema-2020-12@1`；invocation protocol `1`。
 
 ## Exact public 与 attachment types
 
@@ -60,10 +60,51 @@ export type CanonicalJson =
   | readonly CanonicalJson[]
   | Readonly<{ readonly [key: string]: CanonicalJson }>;
 
-export interface ExecutableAttachmentDescriptor {
+export type JsonSchemaTypeName =
+  | "null" | "boolean" | "object" | "array" | "number" | "integer" | "string";
+
+/**
+ * ITEM-05 is the sole declaration owner. Runtime validation still rejects any
+ * keyword or shape outside the dialect-1 vocabulary frozen below.
+ */
+export type JsonSchema = Readonly<{
+  readonly $ref?: string;
+  readonly $defs?: Readonly<{ readonly [name: string]: JsonSchema }>;
+  readonly type?: JsonSchemaTypeName;
+  readonly const?: CanonicalJson;
+  readonly enum?: readonly CanonicalJson[];
+  readonly allOf?: readonly JsonSchema[];
+  readonly anyOf?: readonly JsonSchema[];
+  readonly oneOf?: readonly JsonSchema[];
+  readonly properties?: Readonly<{ readonly [name: string]: JsonSchema }>;
+  readonly required?: readonly string[];
+  readonly additionalProperties?: false | JsonSchema;
+  readonly minProperties?: number;
+  readonly maxProperties?: number;
+  readonly prefixItems?: readonly JsonSchema[];
+  readonly items?: false | JsonSchema;
+  readonly minItems?: number;
+  readonly maxItems?: number;
+  readonly uniqueItems?: boolean;
+  readonly minLength?: number;
+  readonly maxLength?: number;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly exclusiveMinimum?: number;
+  readonly exclusiveMaximum?: number;
+}>;
+
+export interface ProductFunctionExecutableDescriptor {
   readonly key: string;
   readonly version: string;
-  readonly fingerprint: string;
+  readonly fingerprint: `sha256:${string}`;
+}
+
+export interface ContractSemanticValidatorDescriptor {
+  readonly kind: "product_function_v1" | "output_only_v1";
+  readonly key: string;
+  readonly version: string;
+  readonly fingerprint: `sha256:${string}`;
 }
 
 export interface DefinitionMutationReceipt<K extends "contract" | "product-function"> {
@@ -77,24 +118,95 @@ export interface DefinitionMutationReceipt<K extends "contract" | "product-funct
 export declare const contractType: unique symbol;
 export declare const preparedOutputType: unique symbol;
 
+export interface ContractLimitsV1 {
+  readonly maxSchemaBytes: number;
+  readonly maxSchemaDepth: number;
+  readonly maxSchemaNodes: number;
+  readonly maxSchemaProperties: number;
+  readonly maxValueBytes: number;
+  readonly maxDepth: number;
+  readonly maxNodes: number;
+  readonly maxObjectProperties: number;
+  readonly maxArrayItems: number;
+  readonly maxStringUtf8Bytes: number;
+  readonly maxIssues: number;
+}
+
 export interface ContractDefinition {
   readonly contractId: string;
   readonly direction: "input" | "output";
   readonly schemaDialect: "prologue-json-schema-2020-12@1";
-  readonly schema: Readonly<{ readonly [keyword: string]: CanonicalJson }>;
-  readonly semanticValidator?: ExecutableAttachmentDescriptor;
-  readonly limits: Readonly<{
-    maxSchemaBytes: number;
-    maxDepth: number;
-    maxProperties: number;
-    maxIssues: number;
-  }>;
+  readonly schema: JsonSchema;
+  readonly semanticValidator?: ContractSemanticValidatorDescriptor;
+  readonly limits: Readonly<ContractLimitsV1>;
 }
+
+export interface ContractSchemaMetrics {
+  readonly canonicalBytes: number;
+  readonly maxDepth: number;
+  readonly nodeCount: number;
+  readonly propertyDeclarationCount: number;
+  readonly maxRefHops: number;
+}
+
+export interface CompiledJsonSchemaV1 {
+  readonly schemaDialect: "prologue-json-schema-2020-12@1";
+  readonly schema: JsonSchema;
+  readonly schemaCanonicalJson: string;
+  readonly schemaFingerprint: `sha256:${string}`;
+  readonly metrics: ContractSchemaMetrics;
+}
+
+export interface CompiledContractDefinitionV1 {
+  readonly definition: ContractDefinition;
+  readonly compiledSchema: CompiledJsonSchemaV1;
+  readonly limitsFingerprint: `sha256:${string}`;
+  readonly definitionCanonicalJson: string;
+  readonly definitionFingerprint: `sha256:${string}`;
+}
+
+export type ContractSchemaIssueCode =
+  | "CONTRACT_SHAPE_INVALID"
+  | "CONTRACT_ID_INVALID"
+  | "CONTRACT_DIRECTION_INVALID"
+  | "CONTRACT_DIALECT_UNSUPPORTED"
+  | "CONTRACT_ATTACHMENT_DESCRIPTOR_INVALID"
+  | "CONTRACT_LIMIT_INVALID"
+  | "SCHEMA_SHAPE_INVALID"
+  | "SCHEMA_UNSUPPORTED_KEYWORD"
+  | "SCHEMA_KEYWORD_INVALID"
+  | "SCHEMA_CONSTRAINT_INVALID"
+  | "SCHEMA_REFERENCE_INVALID"
+  | "SCHEMA_REFERENCE_MISSING"
+  | "SCHEMA_REFERENCE_CYCLE"
+  | "SCHEMA_LIMIT_EXCEEDED";
+
+export interface ContractSchemaError extends Error {
+  readonly code: "CONTRACT_INVALID";
+  readonly retry: "never";
+  readonly recovery: "fix_input";
+  readonly issueRefs: readonly Readonly<{
+    code: ContractSchemaIssueCode;
+    path: string;
+  }>[];
+}
+
+export declare function compileJsonSchemaV1(input: Readonly<{
+  schemaDialect: "prologue-json-schema-2020-12@1";
+  schema: JsonSchema;
+  limits: Readonly<ContractLimitsV1>;
+}>): CompiledJsonSchemaV1;
+
+export declare function compileContractDefinitionV1(
+  input: unknown,
+): CompiledContractDefinitionV1;
 
 export interface ContractSnapshot<T> {
   readonly ref: ExactRef<"contract">;
   readonly definition: ContractDefinition;
-  readonly schemaFingerprint: string;
+  readonly schemaFingerprint: `sha256:${string}`;
+  readonly limitsFingerprint: `sha256:${string}`;
+  readonly definitionFingerprint: `sha256:${string}`;
   readonly state: "active" | "tombstoned";
   readonly [contractType]?: T; // declaration-only phantom；runtime 无字段
 }
@@ -137,13 +249,13 @@ export interface SemanticValidator<TInput, TOutput> {
 
 export interface ValidatorAttachmentInput<T> {
   readonly contractRef: ExactRef<"contract">;
-  readonly descriptor: ExecutableAttachmentDescriptor;
+  readonly descriptor: ContractSemanticValidatorDescriptor;
   readonly validator: SemanticValidator<unknown, T>;
 }
 
 export interface AttachmentReceipt {
   readonly definitionRef: ExactRef<"contract"> | ExactRef<"product-function">;
-  readonly descriptor: ExecutableAttachmentDescriptor;
+  readonly descriptor: ContractSemanticValidatorDescriptor | ProductFunctionExecutableDescriptor;
   readonly attachedAtRuntimeInstanceId: string;
   readonly receiptDigest: string;
 }
@@ -155,6 +267,158 @@ export interface ValidationIssue {
 }
 ```
 
+## Contract schema dialect 1
+
+`JsonSchema` 的唯一 declaration owner 是 ITEM-05 的
+`packages/sdk/src/function/domain/contract.ts`。ITEM-03/14/20/21/27 只做 type-only
+consumer，不重声明 alias、不另起 schema canonicalizer/fingerprint 或在 Provider/Tool
+adapter 内解释第二套 dialect。
+
+Dialect `prologue-json-schema-2020-12@1` 是 JSON Schema 2020-12 的受限 assertion
+profile，不声称实现完整 2020-12 vocabulary。它支持的 schema keyword 闭集为：
+
+| 类别 | 支持的 keyword | 额外约束 |
+|---|---|---|
+| Core | `$ref`、root-only `$defs` | `$ref` 只接受 `#/$defs/<name>`；禁止 remote/dynamic/recursive ref |
+| Any | `type`、`const`、`enum` | `type` 只是单个 closed type name；union 用 `anyOf`/`oneOf` |
+| Applicator | `allOf`、`anyOf`、`oneOf` | 同一 node 最多一种；每组 `1..16` 个 subschema |
+| Object | `properties`、`required`、`additionalProperties`、`minProperties`、`maxProperties` | `additionalProperties` 必填且只能是 `false` 或 subschema |
+| Array | `prefixItems`、`items`、`minItems`、`maxItems`、`uniqueItems` | homogeneous array 显式给 `items`；tuple 同时给 non-empty `prefixItems` 与 tail `items` |
+| String | `minLength`、`maxLength` | 长度按 Unicode code point；UTF-8 bytes 另受 Contract value limit |
+| Number | `minimum`、`maximum`、`exclusiveMinimum`、`exclusiveMaximum` | 同一方向 inclusive/exclusive 二选一 |
+
+其他 keyword 包括 `$schema`、`$id`、`$anchor`、`$dynamicRef`、`$dynamicAnchor`、
+`pattern`、`patternProperties`、`format`、`multipleOf`、`not`、`if/then/else`、
+`contains`、`dependentRequired`、`dependentSchemas`、`propertyNames`、
+`unevaluatedProperties`、`unevaluatedItems`、annotations 与 content/media keywords 全部是
+`SCHEMA_UNSUPPORTED_KEYWORD`。boolean schema 不是 dialect node；`false` 仅作为
+`additionalProperties` 或 `items` 的 closed-tail value。
+
+### Closed shape 与一致性
+
+- `ContractDefinition` 只有 `contractId,direction,schemaDialect,schema,semanticValidator?,limits`
+  这些 own enumerable data properties；拒绝 missing/extra/symbol/inherited/accessor/class/
+  explicit `undefined`。因 ECMAScript 没有可移植的 Proxy 识别原语，此 compiler 不是
+  hostile in-process object 的 sandbox；extension/IPC/Host 边界的 untrusted value 必须先由
+  owner 解码成新的 plain JSON data graph，不得把 Proxy 直接交给 domain。`contractId`
+  是 `1..128` UTF-8 bytes 且 exact 匹配
+  `^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$`。
+- validator descriptor 是 closed `kind,key,version,fingerprint`。`kind` 只是
+  `product_function_v1|output_only_v1`；`key` 为 `1..128` bytes、`version` 为
+  `1..64` bytes，二者 exact 匹配 `^[A-Za-z0-9][A-Za-z0-9._:@-]*$`；
+  fingerprint exact 匹配 `^sha256:[a-f0-9]{64}$`。它是 persisted identity，不是
+  ITEM-06 的 full descriptor；attachment application 后续用 exact Contract ref 与它组装
+  ITEM-06 descriptor。
+- schema node 只接受 ordinary plain object，至少有一个非 `$defs` assertion。
+  同 node 中 `$ref` 与其他 assertion 不并存；只有 root 可同时持有 `$defs`
+  与 `$ref`。`$defs` name exact 匹配 `^[A-Za-z][A-Za-z0-9_-]{0,63}$`。
+- `properties` 与 `required` name exact 匹配
+  `^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$`。`required` 无重复且每项必须存在于
+  同 node `properties`。object-specific keyword 必须与 `type:"object"` 同 node；
+  array/string/number keyword 也遵循同样的 type compatibility。
+- `const` 与 `enum` 互斥；`enum` 长度 `1..128`，按 canonical JSON bytes
+  判重。constant graph 同样受 Contract value limits，不能通过 schema 嵌入无界正文。
+- size/count keywords `minProperties,maxProperties,minItems,maxItems,minLength,maxLength`
+  是 non-negative safe integer，不得超过对应 Contract value limit，且 min
+  不大于 max。numeric bounds 可为负数，但必须是 finite number、非 `-0`，绝对值不大于
+  `Number.MAX_SAFE_INTEGER`；lower/upper 反转或只剩空 exclusive interval 为
+  `SCHEMA_CONSTRAINT_INVALID`。
+- local ref 必须 exact 命中 root `$defs`。缺失 target 为
+  `SCHEMA_REFERENCE_MISSING`；self/mutual/indirect cycle 为 `SCHEMA_REFERENCE_CYCLE`。
+  最长 acyclic ref hops 不得超 `maxSchemaDepth`。
+
+### Limits 与 metrics
+
+`limits` 键集 exact 等于 `ContractDefinition["limits"]` 的 11 项，值都为 positive
+safe integer；不默认、clamp 或从 Host 猜测。允许的 hard range 为：
+
+| Field | Range | 计数语义 |
+|---|---:|---|
+| `maxSchemaBytes` | `1..262144` | canonical schema JSON 的 UTF-8 bytes |
+| `maxSchemaDepth` | `1..64` | root schema depth=`1`；每个 structural child `+1` |
+| `maxSchemaNodes` | `1..4096` | root、`$defs`、property/item/combinator subschema 的 schema object 总数 |
+| `maxSchemaProperties` | `1..4096` | 所有 `properties` entry 总数，不把 `$defs` 当 instance property |
+| `maxValueBytes` | `1..16777216` | WO-002 接受的单个 JSON value source bytes |
+| `maxDepth` | `1..64` | instance root depth=`1` |
+| `maxNodes` | `1..1000000` | instance scalar/container node 总数 |
+| `maxObjectProperties` | `1..100000` | 任一 instance object 的 own property 数 |
+| `maxArrayItems` | `1..100000` | 任一 instance array 的 item 数 |
+| `maxStringUtf8Bytes` | `1..8388608` | decoded instance string UTF-8 bytes |
+| `maxIssues` | `1..100` | syntax/schema/semantic safe issue 上限 |
+
+Compiler 对全部 schema node（包括 unreachable `$defs`）做一次 structural preorder，返回
+`canonicalBytes,maxDepth,nodeCount,propertyDeclarationCount,maxRefHops`。任一 actual metric
+超过 definition limit 是 `SCHEMA_LIMIT_EXCEEDED`。计数在分配/追加下一项前检查；
+不截断 schema、issue 或 canonical bytes 后伪装成功。
+
+### Canonical JSON 与 fingerprint
+
+Canonical JSON 只接受 `null|boolean|string|finite number|array|ordinary plain object`。
+string/key 必须是 well-formed Unicode；number 非 `-0`、绝对值不大于
+`Number.MAX_SAFE_INTEGER`。object key 递归用 JS UTF-16 code-unit comparator
+`a < b ? -1 : a > b ? 1 : 0` 升序，array 保留合同顺序，primitive/string
+使用 ECMAScript `JSON.stringify` lexical/escaping。输出无 whitespace、BOM、newline；禁止
+locale/insertion order、`toJSON`、getter、`undefined`、non-finite、bigint、symbol、cycle。
+
+`FRAME(x)` 为 4-byte unsigned big-endian byte length 后接 exact bytes。所有 SHA-256
+只调用 ITEM-02 accepted `packages/sdk/src/kernel/sha256.ts#sha256Digest`，输出
+lowercase `sha256:<64 hex>`：
+
+```text
+schemaCanonicalBytes = UTF8(schemaCanonicalJson)
+
+schemaFingerprint = SHA256(
+  UTF8("prologue-json-schema-2020-12-v1\0")
+  || FRAME(UTF8("prologue-json-schema-2020-12@1"))
+  || FRAME(schemaCanonicalBytes)
+)
+
+limitsCanonicalBytes = UTF8(canonicalJson(limits))
+limitsFingerprint = SHA256(
+  UTF8("prologue-contract-limits-v1\0")
+  || FRAME(limitsCanonicalBytes)
+)
+
+definitionCanonicalJson = canonicalJson({
+  contractId,
+  direction,
+  limits,
+  schema,
+  schemaDialect,
+  semanticValidator: semanticValidator ?? null
+})
+definitionFingerprint = SHA256(
+  UTF8("prologue-contract-definition-v1\0")
+  || FRAME(UTF8(definitionCanonicalJson))
+)
+```
+
+返回的 definition/schema/metrics 是 detached recursive frozen data；canonical JSON 是 immutable
+string。Compiler 不返回可被 caller 修改后当成 durable truth 的 shared byte buffer。
+
+### Error precedence
+
+Compiler 每次只返回最早的一个 safe issue，`issueRefs` 物理上恒为长度 `1`。
+path 是 RFC 6901（root=`""`），segment 先做 `~ -> ~0`、`/ -> ~1`；不含 schema
+value、property value、descriptor text 或 raw cause。优先级固定为：
+
+1. outer plain/closed shape；
+2. `contractId → direction → schemaDialect → semanticValidator → limits` field order；
+3. schema safe graph/canonical byte hard limit；
+4. schema node preorder；每 node 先拒绝 code-unit 最小的 unknown keyword，再按
+   `$ref,$defs,type,const,enum,allOf,anyOf,oneOf,properties,required,additionalProperties,`
+   `prefixItems,items,minProperties,maxProperties,minItems,maxItems,uniqueItems,minLength,`
+   `maxLength,minimum,exclusiveMinimum,maximum,exclusiveMaximum` 检查；map key code-unit 升序，
+   array index 升序；
+5. cross-keyword consistency；
+6. ref syntax/missing/cycle/max hops；
+7. configured schema metrics/bytes。
+
+throw 的 `ContractSchemaError.message` exact 等于 `CONTRACT_INVALID`，enumerable keys
+只有 `code,retry,recovery,issueRefs`；`stack` 不跨边界，没有 `cause`、`causeRef`、schema
+fragment 或 caller object。这是 CTR-ITEM-05-001 的 domain validation error；WO-004 再把
+ITEM-06 Admin error 映射成 public Contract Admin error，本 compiler 不拥有 Admin error factory。
+
 ```ts
 export type ProductFunctionResultPolicy =
   | Readonly<{ kind: "inline_bounded"; maxEncodedBytes: number }>
@@ -164,7 +428,7 @@ export interface ProductFunctionDefinition {
   readonly functionId: string;
   readonly inputContractRef: ExactRef<"contract">;
   readonly outputContractRef: ExactRef<"contract">;
-  readonly promptBuilder: ExecutableAttachmentDescriptor;
+  readonly promptBuilder: ProductFunctionExecutableDescriptor;
   readonly modelSelection:
     | Readonly<{ kind: "exact"; modelRef: ExactRef<"model"> }>
     | Readonly<{ kind: "purpose"; purpose: string; requirementsFingerprint: string }>;
@@ -209,7 +473,7 @@ export interface ProductFunctionListInput {
 
 export interface PromptBuilderAttachmentInput<TInput> {
   readonly functionRef: ExactRef<"product-function">;
-  readonly descriptor: ExecutableAttachmentDescriptor;
+  readonly descriptor: ProductFunctionExecutableDescriptor;
   readonly builder: PromptBuilder<TInput>;
 }
 
@@ -351,6 +615,12 @@ Owner 由 Runtime 派生。所有 create/update/delete/prepare/run/retry inputs 
 
 ## Definition 与 result policy
 
+`ContractDefinition` 在进入任何 Admin write 前必须经
+`compileContractDefinitionV1(unknown)`。该 compiler 是 synchronous pure domain function，
+仅产出 detached immutable definition、canonical JSON、schema/limits/definition fingerprints
+与 metrics；WO-ITEM-05-002 唯一拥有 instance JSON syntax/schema validation，
+WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
+
 `ProductFunctionDefinition` 必须含：exact input/output Contract refs、exact PromptBuilder attachment descriptor、model resolution policy（exact model 或 purpose+requirements）、`StructuredMode`、timeouts、budget、`resultPolicy`。`resultPolicy` closed union：
 
 - `{ kind: "inline_bounded", maxEncodedBytes }`，其中 `maxEncodedBytes ∈ [1, 65536]`；
@@ -362,7 +632,7 @@ Owner 由 Runtime 派生。所有 create/update/delete/prepare/run/retry inputs 
 
 | Contract ID | Surface | Exact input/output | Error codes | Mock / consumers | Version |
 |---|---|---|---|---|---|
-| CTR-ITEM-05-001 | Contract Admin/schema validation | typed schema、semantic descriptor、key/CAS；CRUD exact methods；snapshot/fingerprint/page/receipt | `CONTRACT_INVALID`、`CONTRACT_NOT_FOUND`、`CONTRACT_REVISION_CONFLICT`、`CONTRACT_IN_USE` | memory registry；Function/Agent/App | schema dialect 1；breaking schema=new revision |
+| CTR-ITEM-05-001 | Contract schema compiler 及后续 Contract Admin | unknown closed definition → detached compiled definition/schema、canonical JSON、metrics 与 exact schema/limits/definition fingerprints；WO-004 再提供 key/CAS CRUD snapshot/page/receipt | compiler 只抛 `CONTRACT_INVALID` + one stable issue；Admin 后续映射 `CONTRACT_NOT_FOUND`、`CONTRACT_REVISION_CONFLICT`、`CONTRACT_IN_USE` | independent canonical/hash oracle；WO-002/004/006 及 ITEM-03/14/20/21/27 | dialect `prologue-json-schema-2020-12@1`；keyword/limit/counting/preimage 变更均为 breaking review |
 | CTR-ITEM-05-002 | Validator attachment | exact Contract ref + key/version/fingerprint + `validate(output,input,context)` callback；process-local receipt | `VALIDATOR_MISSING`、`VALIDATOR_FINGERPRINT_MISMATCH`、`VALIDATOR_DUPLICATE`、`VALIDATOR_THREW`、`VALIDATOR_TIMEOUT` | scripted validator；Runtime/runner | attachment protocol 1；callback never persisted |
 | CTR-ITEM-05-003 | PromptBuilder attachment | exact Function ref + key/version/fingerprint + typed builder；process-local receipt | `PROMPT_BUILDER_MISSING`、`PROMPT_BUILDER_FINGERPRINT_MISMATCH`、`PROMPT_BUILDER_DUPLICATE`、`PROMPT_BUILDER_THREW`、`PROMPT_BUILDER_TIMEOUT`、`PROMPT_OUTPUT_INVALID` | scripted builder；composition/runner | attachment protocol 1；callback never persisted |
 | CTR-ITEM-05-004 | Product Function Admin | exact contracts/model policy/builder descriptor/limits/result policy + key/CAS；snapshot/page/receipt | `FUNCTION_INVALID`、`FUNCTION_NOT_FOUND`、`FUNCTION_REVISION_CONFLICT`、`FUNCTION_IN_USE` | memory Admin；App composition | function schema 1；exact refs |
@@ -389,4 +659,4 @@ NX-DLG-005 draft、NX-DLG-006 split view、status bar 及其 layout/selection st
 
 Public error/event context contains only exact refs、issue code/path、retry/recovery and causeRef；no input/output/prompt/response/callback stack/secret。
 
-`ContractFunctionError.code`、definition state、result kind、typed command action/schemaVersion、structured mode、schema dialect 与 invocation protocol 是 closed discriminant；新增成员为 additive minor，改变 validation order/retry linkage/attachment semantics 是 breaking review。
+`ContractFunctionError.code`、definition state、result kind、typed command action/schemaVersion、structured mode、schema dialect 与 invocation protocol 是 closed discriminant；新增成员为 additive minor。改变 schema keyword、limit/counting、canonical bytes/preimage、validation order、retry linkage 或 attachment semantics 是 breaking review。

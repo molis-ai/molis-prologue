@@ -13,11 +13,12 @@ Contract version：1。公开入口为 runtime.agent.spawnSubagent、listSubagen
       toolAllowlist?: readonly ExactRef<"tool">[];
       skillRefs?: readonly ExactRef<"skill">[];
       permissionProfile?: PermissionProfileRef;
+      refinement?: "off" | "on";
       budget: SubagentBudget;
       idempotencyKey: string;
     }
 
-所有覆盖与父 frozen resolution、Host capability、Task assignment 求交；任何字段只能收紧或显式替换在父允许集合内的 exact ref。
+所有覆盖与父 frozen resolution、Host capability、Task assignment 求交；任何字段只能收紧或显式替换在父允许集合内的 exact ref。P0 `maxConcurrentAgentsPerSession=8`，spawn depth 固定为 1；child 不能再 spawn child。超过 depth/fanout/concurrency 在创建 Session/Operation 前稳定拒绝。
 
 ## CTR-ITEM-17-002 Spawn 输出
 
@@ -29,7 +30,7 @@ SubagentRun 状态为 queued、claimed、running、waiting_input、paused、comp
 
 ## CTR-ITEM-17-004 权限与上下文
 
-child effective capability 必须是父 capability 的真子集或相等受限集；root、network、Tool、Skill、MCP、sandbox 和 approval 分别求交。child 使用独立 ContextPack、event stream 与预算，不能读取父原始 transcript，除非父显式传入安全 source refs。
+child effective capability 必须满足 `childEffective ⊆ parentFrozen ∩ requested ∩ Host ∩ Policy`；允许等于该交集，不要求为了形式上的“真子集”虚构删权。root、network、Tool、Skill、MCP、sandbox、approval 与 budget 分别求交并冻结。child 使用独立 ContextPack、event stream 与预算，不能读取父原始 transcript，除非父显式传入安全 source refs。
 
 ## CTR-ITEM-17-005 Parent result
 
@@ -94,6 +95,53 @@ Subagent snapshot、parent envelope、permission intersection、worker lease 与
 ITEM-17 只消费 ITEM-26 `ExternalAgentConnectorPort`，不重定义 connector、transport、session、grant 或 remote receipt。`externalDelegation.prepare/dispatch/status/cancel/collect` 输入 exact parent Run/Task assignment、connector/agent descriptor、frozen parent capability ceiling、requested narrowed grant、budget/deadline/idempotencyKey；输出仍投影为本 Item 的 `SubagentSnapshot`、`SubagentResultEnvelope` 与 parent gap/evidence refs，另保留 ITEM-26 exact external attempt/attestation/receipt refs。
 
 effective capability 必须满足 `externalGranted ⊆ childRequested ⊆ parentFrozen ∩ Host ∩ Policy`；每项 files/command/network/credential capability 单独 grant，不能携带 credential plaintext、裸路径、完整 parent/child transcript、pending approval 或内部 repository handle。未装配 ITEM-26 时返回 `EXTERNAL_AGENT_CAPABILITY_UNAVAILABLE` 且 connector invoke=0；dispatch 结果 unknown 时 child/assignment 进入 `reconciliation-required`，不可由 worker reclaim 或自动 invoke。此 P2 Contract 不进入 V1 public export、P0/P1 completion gate。
+
+## CTR-ITEM-17-015 Wait composition
+
+```ts
+interface WaitInput {
+  targets: readonly ExactRef<"session">[]; // 1..8, unique
+  afterCursors: Readonly<Record<string, string | undefined>>;
+  timeoutMs: number; // 0 = immediate snapshot
+  signal?: AbortSignal;
+}
+interface WaitTargetSnapshot {
+  sessionRef: ExactRef<"session">;
+  cursor?: string;
+  state: "running" | "waiting" | "terminal" | "unavailable";
+  safeItems: readonly UntrustedOrchestrationItem[];
+}
+interface OrchestrationWaitFacade {
+  waitAny(input: WaitInput): Promise<{ snapshots: readonly WaitTargetSnapshot[]; timedOut: boolean }>;
+  waitAll(input: WaitInput): Promise<{ snapshots: readonly WaitTargetSnapshot[]; timedOut: boolean }>;
+}
+```
+
+`waitAny` 只消费 ITEM-04 canonical cursor/event facts，不持久化新 cursor。`waitAll` 必须是对 `waitAny` 的有界重复组合，不建第二 waiter/repository。返回内容统一标记 untrusted；terminal 只表示状态结束，不代表结果正确。
+
+## CTR-ITEM-17-016 Detached / full refinement orchestration（P1）
+
+P1 refinement 在一个已提交 candidate/evidence 之上创建独立、可审计的 reviewer child/Branch，再由冻结 strategy 决定 `accept | repair_same_run | append_board_tasks | blocked`。它不改写 ITEM-08 同 Run verification、已 terminal Run 或 post-terminal Hook 事实。Subagent 需要终止前评审时只能消费 ITEM-15 `SubagentFinalize` blocking hook；无 hook/module/strategy 时稳定 unavailable，不静默跳过并声称 full refinement 完成。
+
+## CTR-ITEM-17-017 Session orchestration and fork inheritance
+
+```ts
+type ContextInheritance = "none" | "all" | "anchored";
+interface SessionForkCommand {
+  sourceSessionRef: ExactRef<"session">;
+  anchorEventRef?: ExactRef<"event">;
+  contextInheritance: ContextInheritance;
+  idempotencyKey: string;
+}
+interface SessionOrchestrationFacade {
+  list(input: SessionOrchestrationQuery): Promise<SessionOrchestrationPage>;
+  create(input: SessionCreateCommand): Promise<SessionOrchestrationReceipt>;
+  fork(input: SessionForkCommand): Promise<SessionOrchestrationReceipt>;
+  archive(input: SessionArchiveCommand): Promise<SessionOrchestrationReceipt>;
+}
+```
+
+P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 safe-ref 继承是 P1。Fork 只复制冻结 anchor 之前的 committed history、被授权的 safe refs 与 execution-profile ceiling。Running Turn、unresolved Pending、one-shot grant、secret/credential、root capability、unknown Effect 和 executable attachment 永不继承。`all` 表示全部已提交且仍获授权的历史，不是安全能力全量复制；`anchored` 缺 anchor 或 cursor gap 时整体 fail closed。该 facade 只编排 ITEM-04 Session service；ITEM-14 只拥有系统 Tool adapter。跨执行位置 handoff 是 ITEM-26 P2 语义，不得与 Fork 或 ITEM-29 responsibility delivery 混合。
 
 ## 完整 public / port signatures
 
@@ -206,7 +254,7 @@ interface SubagentSnapshot {
   budget: SubagentBudget;
   reservedUsage: UsageSummary;
   eventCursor?: string;
-  pendingInputRef?: ExactRef<"pending-input">;
+  pendingRef?: ExactRef<"pending">;
 }
 interface SubagentHandle {
   childRef: ExactRef<"subagent-run">;

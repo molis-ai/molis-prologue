@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "fixtureId": "FX-ITEM-01-002",
+  "parser": {
+    "package": "typescript",
+    "version": "5.9.3",
+    "scriptTarget": "ES2024",
+    "sourceExtensions": [".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"],
+    "dependencyForms": ["import-declaration", "export-declaration", "import-equals", "import-type", "dynamic-import", "commonjs-require"]
+  },
+  "scan": {
+    "sourceRoots": [
+      {"path": "packages", "required": true},
+      {"path": "scripts", "required": true},
+      {"path": "examples", "required": false},
+      {"path": "templates", "required": false}
+    ],
+    "packageManifestRoots": ["package.json", "packages", "examples", "templates"],
+    "ignoredDirectoryNames": [".generated", "coverage", "dist", "node_modules", "target"],
+    "limits": {"maxFileBytes": 1048576, "maxSourceFiles": 10000, "maxSourceBytes": 67108864, "maxPackageManifests": 1000}
+  },
+  "rules": [
+    {"ruleId": "DOMAIN_DEPENDENCY_DIRECTION", "fromClass": "domain", "decision": "same-domain-domain-or-kernel-only", "stableCode": "ARCHITECTURE_LAYER_VIOLATION"},
+    {"ruleId": "APPLICATION_DEPENDENCY_DIRECTION", "fromClass": "application", "decision": "same-domain-domain-application-ports-or-explicit-public-or-kernel-only", "stableCode": "ARCHITECTURE_LAYER_VIOLATION"},
+    {"ruleId": "PUBLIC_FACADE_DEPENDENCY_DIRECTION", "fromClass": "public", "decision": "same-domain-application-public-or-cross-domain-public-or-kernel-only", "stableCode": "ARCHITECTURE_LAYER_VIOLATION"},
+    {"ruleId": "CONSUMER_PUBLIC_IMPORT_BOUNDARY", "fromClass": "consumer", "decision": "exact-21-public-specifiers-only", "stableCode": "DEEP_IMPORT_FORBIDDEN"},
+    {"ruleId": "ADEPTIFY_RUNTIME_DEPENDENCY", "fromClass": "source-and-runtime-package-maps", "decision": "deny-adeptify-runtime", "stableCode": "FORBIDDEN_DEPENDENCY"}
+  ],
+  "allowedPublicSpecifiers": [
+    "@prologue/sdk", "@prologue/sdk/agent", "@prologue/sdk/app-data", "@prologue/sdk/artifact", "@prologue/sdk/character", "@prologue/sdk/data-source", "@prologue/sdk/delivery", "@prologue/sdk/function", "@prologue/sdk/hooks", "@prologue/sdk/host/tauri", "@prologue/sdk/mcp", "@prologue/sdk/memory", "@prologue/sdk/model", "@prologue/sdk/permissions", "@prologue/sdk/plugin", "@prologue/sdk/session", "@prologue/sdk/skill", "@prologue/sdk/source", "@prologue/sdk/testing", "@prologue/sdk/tool", "@prologue/sdk/ui-control"
+  ],
+  "inputPaths": {
+    "exportManifest": "packages/sdk/test/fixtures/item-01/export-manifest.v2.json",
+    "packageManifest": "packages/sdk/package.json",
+    "packageInfo": "packages/sdk/src/package-info.ts",
+    "entrypointPlanner": "scripts/generate-entrypoints.mjs"
+  }
+}

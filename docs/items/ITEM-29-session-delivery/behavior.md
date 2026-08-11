@@ -64,9 +64,17 @@ P0 transport capabilities 只允许 `scope: "local"`。请求 remote recipient�
 
 同一 public enqueue/query fixture 分别省略 owner、注入 `owner/appId/ownerSubjectId/principalId/subjectId`、使用跨 owner source/recipient。省略 owner 的正常输入由 Runtime attestation 派生 canonical `OwnerScope` 并成功；任何 caller-supplied owner 字段在 schema boundary 拒绝且 journal/query/transport count 均为零；跨 owner exact ref 与不存在保持同形错误。Output envelope 中的 owner projection 不能复制回输入获得 authority。
 
+### BEH-ITEM-29-016 — inject_items untrusted single-writer path
+
+Given 1..64 个 bounded text/resource items 与 exact local recipient Session，When `injectItems`，Then 只创建一个 `inject_items` Delivery 并以同一 deliveryRef/idempotency identity 调用 SessionInjectionPort；每项均标 `instructionRole=data` 与 untrusted provenance，Session/Context write 只发生在 ITEM-04/11 owner。Given 试图注入 instruction/Pending response/grant/attachment/secret/path 或超限，Then delivery/session/effect writes=0。
+
+### BEH-ITEM-29-017 — inject_items crash/recovery/no replay
+
+Given Delivery journal 已 commit 但 Session injection receipt 未返回时 crash，When restart，Then 先查 exact delivery status；committed 只补 terminal event，proven absent 才允许原 identity 继续，unknown 进 reconciliation_required 且自动重放=0。Given 目标 Run 已冻结，Then injected data 只在下一明确 continuation/context rebuild 可见，不改当前 Turn model/cwd/outputSchema/permission。
+
 ## 行为退出门
 
-- `BEH-ITEM-29-001`—`015` 均有确定性 fixture 与 Runtime / Mock expectation。
+- `BEH-ITEM-29-001`—`017` 均有确定性 fixture 与 Runtime / Mock expectation。
 - crash-window 测试覆盖 journal、dispatch、atomic response；race 测试覆盖 respond/cancel/expire。
 - Flyleaf-shaped consumer 同时覆盖 happy path、取消、restart、late response 与 deep-import scan。
 - 任何安全 probe 泄漏正文/secret、未知 dispatch 自动重发、Mock 虚报 durability 或单写 owner 被绕过，都直接阻止 Item 关闭。

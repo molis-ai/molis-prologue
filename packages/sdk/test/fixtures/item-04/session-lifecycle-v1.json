@@ -1,0 +1,969 @@
+{
+  "schemaVersion": 1,
+  "metadataOracle": {
+    "domainSeparator": "prologue-session-metadata-v1\u0000",
+    "canonicalJson": "{\"title\":null,\"tags\":[],\"favorite\":false}",
+    "expectedDigest": "sha256:000b2414d77bc1d9ff7d82471b20cbf96463b73b57a435735ca23d8904270ee5"
+  },
+  "cases": [
+    {
+      "caseId": "CASE-01-create-encrypted",
+      "operation": "create",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "sessionId": "session-encrypted",
+        "persistence": "encrypted",
+        "createdAtMs": 1000,
+        "keyScopeRef": {
+          "kind": "secure-content",
+          "id": "key-primary",
+          "revision": 1
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 1
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 1000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "caseId": "CASE-02-create-ephemeral",
+      "operation": "create",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "sessionId": "session-ephemeral",
+        "persistence": "ephemeral",
+        "createdAtMs": 1100
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-ephemeral",
+            "revision": 1
+          },
+          "state": "active",
+          "persistence": "ephemeral",
+          "createdAtMs": 1100,
+          "updatedAtMs": 1100
+        }
+      }
+    },
+    {
+      "caseId": "CASE-03-create-restart-stable-owner",
+      "operation": "create",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "2.0.0",
+            "dataCompatibilityVersion": 2
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:two",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "sessionId": "session-stable",
+        "persistence": "encrypted",
+        "createdAtMs": 1200,
+        "keyScopeRef": {
+          "kind": "secure-content",
+          "id": "key-stable",
+          "revision": 1
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-stable",
+            "revision": 1
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 1200,
+          "updatedAtMs": 1200,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-stable",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "caseId": "CASE-04-create-same-id-owner-isolated",
+      "operation": "create",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.beta",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:beta",
+          "runtimeInstanceId": "runtime:other",
+          "namespaceDigest": "sha256:756d689dcb45b0bbb49fb03b3ecf1a259e809f99decdf8bafb395ec732ccd722"
+        },
+        "sessionId": "session-stable",
+        "persistence": "encrypted",
+        "createdAtMs": 1200,
+        "keyScopeRef": {
+          "kind": "secure-content",
+          "id": "key-isolated",
+          "revision": 1
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.beta",
+            "ownerSubjectId": "owner:beta"
+          },
+          "ownerNamespaceDigest": "sha256:756d689dcb45b0bbb49fb03b3ecf1a259e809f99decdf8bafb395ec732ccd722",
+          "ref": {
+            "kind": "session",
+            "id": "session-stable",
+            "revision": 1
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 1200,
+          "updatedAtMs": 1200,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-isolated",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "caseId": "CASE-05-create-key-policy-deny",
+      "operation": "create",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "sessionId": "session-key-deny",
+        "persistence": "encrypted",
+        "createdAtMs": 1000
+      },
+      "expected": {
+        "status": "error",
+        "code": "SESSION_INVALID"
+      }
+    },
+    {
+      "caseId": "CASE-06-create-shape-value-deny",
+      "operation": "create",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "sessionId": "bad/session",
+        "persistence": "ephemeral",
+        "createdAtMs": 1000
+      },
+      "expected": {
+        "status": "error",
+        "code": "SESSION_INVALID"
+      }
+    },
+    {
+      "caseId": "CASE-07-project-default-metadata",
+      "operation": "project",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 1
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 1000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 1
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "tags": [],
+          "favorite": false,
+          "metadataFingerprint": "sha256:000b2414d77bc1d9ff7d82471b20cbf96463b73b57a435735ca23d8904270ee5",
+          "createdAtMs": 1000,
+          "updatedAtMs": 1000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "caseId": "CASE-08-transition-archive",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 1
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 1000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        },
+        "expectedRevision": 1,
+        "command": {
+          "kind": "set-archive-state",
+          "targetState": "archived"
+        },
+        "updatedAtMs": 2000
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 2
+          },
+          "state": "archived",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 2000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "caseId": "CASE-09-transition-restore",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 2
+          },
+          "state": "archived",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 2000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        },
+        "expectedRevision": 2,
+        "command": {
+          "kind": "set-archive-state",
+          "targetState": "active"
+        },
+        "updatedAtMs": 3000
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 3
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 3000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "caseId": "CASE-10-transition-purge-active",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 1
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 1000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        },
+        "expectedRevision": 1,
+        "command": {
+          "kind": "begin-purge"
+        },
+        "updatedAtMs": 2000
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 2
+          },
+          "state": "purging",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 2000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "caseId": "CASE-11-transition-purge-archived",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 2
+          },
+          "state": "archived",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 2000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        },
+        "expectedRevision": 2,
+        "command": {
+          "kind": "begin-purge"
+        },
+        "updatedAtMs": 3000
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 3
+          },
+          "state": "purging",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 3000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "caseId": "CASE-12-transition-finish-encrypted-pending",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 2
+          },
+          "state": "purging",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 2000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        },
+        "expectedRevision": 2,
+        "command": {
+          "kind": "finish-purge",
+          "keyDisposition": {
+            "kind": "destroyed",
+            "receipt": {
+              "ref": {
+                "kind": "secure-content",
+                "id": "key-primary",
+                "revision": 2
+              },
+              "keyDestroyed": true,
+              "cleanup": "pending",
+              "idempotencyKey": "destroy-key-primary"
+            }
+          }
+        },
+        "updatedAtMs": 3000
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 3
+          },
+          "state": "purged",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 3000
+        }
+      }
+    },
+    {
+      "caseId": "CASE-13-transition-finish-ephemeral",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-ephemeral",
+            "revision": 2
+          },
+          "state": "purging",
+          "persistence": "ephemeral",
+          "createdAtMs": 1100,
+          "updatedAtMs": 2000
+        },
+        "expectedRevision": 2,
+        "command": {
+          "kind": "finish-purge",
+          "keyDisposition": {
+            "kind": "not-required"
+          }
+        },
+        "updatedAtMs": 3000
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-ephemeral",
+            "revision": 3
+          },
+          "state": "purged",
+          "persistence": "ephemeral",
+          "createdAtMs": 1100,
+          "updatedAtMs": 3000
+        }
+      }
+    },
+    {
+      "caseId": "CASE-14-transition-key-proof-uncertain",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 2
+          },
+          "state": "purging",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 2000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        },
+        "expectedRevision": 2,
+        "command": {
+          "kind": "finish-purge",
+          "keyDisposition": {
+            "kind": "unknown"
+          }
+        },
+        "updatedAtMs": 3000
+      },
+      "expected": {
+        "status": "error",
+        "code": "PURGE_UNCERTAIN"
+      }
+    },
+    {
+      "caseId": "CASE-15-transition-illegal-terminal",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 3
+          },
+          "state": "purged",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 3000
+        },
+        "expectedRevision": 3,
+        "command": {
+          "kind": "begin-purge"
+        },
+        "updatedAtMs": 4000
+      },
+      "expected": {
+        "status": "error",
+        "code": "INVALID_TRANSITION"
+      }
+    },
+    {
+      "caseId": "CASE-16-transition-revision-conflict",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-encrypted",
+            "revision": 2
+          },
+          "state": "archived",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 2000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-primary",
+            "revision": 1
+          }
+        },
+        "expectedRevision": 1,
+        "command": {
+          "kind": "set-archive-state",
+          "targetState": "active"
+        },
+        "updatedAtMs": 3000
+      },
+      "expected": {
+        "status": "error",
+        "code": "REVISION_CONFLICT",
+        "currentRevision": 2
+      }
+    },
+    {
+      "caseId": "CASE-17-transition-time-revision-bound",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-max-revision",
+            "revision": 2147483647
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 1000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-max-revision",
+            "revision": 1
+          }
+        },
+        "expectedRevision": 2147483647,
+        "command": {
+          "kind": "begin-purge"
+        },
+        "updatedAtMs": 2000
+      },
+      "expected": {
+        "status": "error",
+        "code": "SESSION_INVALID"
+      }
+    },
+    {
+      "caseId": "CASE-18-transition-repeat-concurrent-proposals",
+      "operation": "transition",
+      "input": {
+        "runtimeIdentity": {
+          "app": {
+            "appId": "com.prologue.alpha",
+            "appVersion": "1.0.0",
+            "dataCompatibilityVersion": 1
+          },
+          "ownerSubjectId": "owner:alpha",
+          "runtimeInstanceId": "runtime:one",
+          "namespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3"
+        },
+        "record": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-concurrent",
+            "revision": 1
+          },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 1000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-concurrent",
+            "revision": 1
+          }
+        },
+        "expectedRevision": 1,
+        "command": {
+          "kind": "begin-purge"
+        },
+        "updatedAtMs": 2000
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "owner": {
+            "appId": "com.prologue.alpha",
+            "ownerSubjectId": "owner:alpha"
+          },
+          "ownerNamespaceDigest": "sha256:0297dfdfec0d39cb4540a07940a7b2d68bd51d76117f69689811166029bd82c3",
+          "ref": {
+            "kind": "session",
+            "id": "session-concurrent",
+            "revision": 2
+          },
+          "state": "purging",
+          "persistence": "encrypted",
+          "createdAtMs": 1000,
+          "updatedAtMs": 2000,
+          "keyScopeRef": {
+            "kind": "secure-content",
+            "id": "key-concurrent",
+            "revision": 1
+          }
+        }
+      }
+    }
+  ]
+}

@@ -22,6 +22,8 @@ export interface SourceSnapshot {
   readonly repositoryId: string;
   readonly revision: string;
   readonly clean: boolean;
+  readonly role: "current-sdk-host-migration" | "frozen-nexus-capability-mine" | "consumer";
+  readonly sourceScope: readonly string[];
   readonly apiDigest: string;
   readonly callsiteDigest: string;
   readonly capturedByToolVersion: string;
@@ -79,6 +81,29 @@ export interface MigrationInventoryEntry {
   readonly mechanism: MigrationMechanism;
 }
 
+export interface AdeptifySdkSurfaceGroup {
+  readonly groupId: string;
+  readonly symbols: readonly string[]; // exact names; set equality against pinned API Report
+  readonly sourceEntrypoints: readonly string[];
+  readonly disposition: MigrationDisposition;
+  readonly functionalCoverage:
+    | "equivalent"
+    | "expanded"
+    | "superseded-for-safety"
+    | "product-owned";
+  readonly canonicalExposure:
+    | "public"
+    | "public-subpath"
+    | "internal-port"
+    | "test-only"
+    | "none";
+  readonly migrationMechanism: "canonical" | "consumer-compat" | "none";
+  readonly consumerCompatEligible: boolean;
+  readonly targetContractIds: readonly ContractId[];
+  readonly targetBehaviorIds: readonly string[];
+  readonly canonicalReplacement: string;
+}
+
 export interface NexusExactFeatureRecord {
   readonly schemaVersion: 1;
   readonly featureId: string; // exact NX-* ID; validator requires membership in the pinned checklist
@@ -106,19 +131,78 @@ export interface ConsumerMigrationManifest {
   readonly schemaVersion: 1;
   readonly consumerId: "flyleaf" | "elsewhere" | "collision" | "pocket_museum";
   readonly sourceSnapshot: SourceSnapshot;
+  readonly consumerSourceLockDigest: string;
   readonly usedEntryIds: readonly string[];
   readonly targetContractIds: readonly ContractId[];
+  readonly targetBehaviorIds: readonly string[];
   readonly compatExportIds: readonly string[];
   readonly dataManifestRefs: readonly ExactRef<"data-migration-manifest">[];
   readonly hostGate: "tauri_required";
 }
+
+export interface ExternalConsumerCommand {
+  readonly id: string;
+  readonly program: "npm" | "pnpm" | "cargo";
+  readonly args: readonly string[];
+  readonly cwd: ".";
+  readonly environmentAllowlist: readonly []; // recorded fixtures only; no Provider key
+  readonly timeoutSeconds: number;
+  readonly expectedExitCodes: readonly [0];
+}
+
+export interface ConsumerMigrationRecipe {
+  readonly schemaVersion: 1;
+  readonly consumerId: "flyleaf" | "elsewhere" | "collision" | "pocket-museum";
+  readonly repositoryId: string;
+  readonly sourceRevision: string;
+  readonly sourceLockDigest: string;
+  readonly sdkSurfaceDispositionDigest: string;
+  readonly prologueTarballDigest: string;
+  readonly compatSliceDigest: string;
+  readonly readPolicy: "git-tracked-files-at-exact-revision";
+  readonly writeAllowlist: readonly string[];
+  readonly install: ExternalConsumerCommand;
+  readonly validations: readonly ExternalConsumerCommand[];
+  readonly requiredCapabilities: readonly ("node20" | "rust-stable" | "tauri2" | "macos")[];
+  readonly executionRoot: "temporary-detached-worktree";
+  readonly recipeDigest: string;
+}
+
+export interface ConsumerConformanceResult {
+  readonly schemaVersion: 1;
+  readonly consumerId: ConsumerMigrationRecipe["consumerId"];
+  readonly repositoryId: string;
+  readonly sourceRevision: string;
+  readonly recipeDigest: string;
+  readonly prologueTarballDigest: string;
+  readonly changedPaths: readonly string[];
+  readonly commandResults: readonly {
+    readonly commandId: string;
+    readonly exitCode: 0;
+    readonly durationMs: number;
+  }[];
+  readonly forbiddenDependencyCount: 0;
+  readonly forbiddenImportCount: 0;
+  readonly deepImportCount: 0;
+  readonly secretFindingCount: 0;
+  readonly hostConformance: "passed";
+  readonly verdict: "passed";
+}
 ```
+
+同一 Adeptify repository 必须同时容纳两个不同 role 的 snapshot：current SDK/Host/migration snapshot 跟随真实替换面，frozen Nexus snapshot 只证明 248 exact feature mine。validator 禁止用 current HEAD 重写 Nexus feature identity，也禁止用旧 Nexus revision 掩盖 current command/migration 行为。四消费者的 `targetContractIds/targetBehaviorIds` 必须与 `docs/items/ITEM-30-adeptify-compat-migration/migration/consumer-source-lock.json` 对应 row exact-set 相等，并与 WO-ITEM-30-008～011 的 frozen coverage 相等。
 
 `ContractId` 必须是单个、存在且已冻结的 `CTR-ITEM-xx-yyy`；validator 禁止 wildcard、range、Item ID 或 “latest”。一个 entry 必须且只能有一个 decision variant 和一个 mechanism。旧 `keep` 根据是否复制实现归一为 `vendor` 或 `reshape`；旧 `adapter` 归一为 mechanism=`compat`，不能作为 disposition。`vendor|reshape` 通常配 `canonical`，需要临时输入/输出翻译时可配 `compat`；持久数据转换必须配 `data-migrate`；`drop` 只能配 `none`；`app-owned` 只能配 `canonical|compat|data-migrate` 且必须有 named App owner。非法组合在生成代码或复制数据前失败。
 
+## Adeptify published SDK exact surface closure
+
+`docs/items/ITEM-30-adeptify-compat-migration/migration/adeptify-sdk-surface-disposition.json` 是 published SDK surface 的机器真相。validator 从 pinned `API_REPORT.md` 复算 entrypoint、declaration graph、symbol name/kind 与重复关系，并要求：恰好 5 个 entrypoint、442 条 export row、289 个 unique symbol、每个 unique symbol 恰好进入一个 canonical-sorted group。每个 group 必须绑定存在的 exact CTR/BEH；`drop` 也必须以 `superseded-for-safety` 说明旧签名为何删除、由什么 typed Contract 接管功能，不能把“当前消费者没用”当作功能缺失许可。
+
+签名兼容与功能覆盖是两条不同的 Gate：compat package 只覆盖真实 consumer 的调用族，但 canonical functionality 必须覆盖全部 289 个 published name 的能力语义。`consumer-source-lock.json` 中出现的任一 symbol 都必须在 surface manifest 中存在，且对应 group 必须 `consumerCompatEligible=true`、migration mechanism 非 `none`、canonical exposure 非 `none`；否则低成本迁移 Gate fail closed。
+
 ## Nexus 248 exact feature closure
 
-唯一源清单为 Adeptify fixed revision 的 `docs/project/nexus-ai-workbench/reference/00-feature-checklist.md`，其 checklist digest、7 个不计入 feature 总数的 foundations、原始 `195 in-scope + 53 N/A` 与当前 `187 in-scope + 61 N/A` 必须写入 source snapshot。validator 从这份 pinned checklist 得到恰好 248 个 exact `NX-*` ID；`docs/migration/nexus-feature-disposition.yaml` 中每个 ID 必须恰好出现一次，不能用 family、prefix、range、标题或“同类能力”替代。
+唯一源清单为 Adeptify fixed revision 的 `docs/product/nexus-ai-workbench/reference/00-feature-checklist.md`，其 checklist digest、7 个不计入 feature 总数的 foundations、原始 `195 in-scope + 53 N/A` 与当前 `187 in-scope + 61 N/A` 必须写入 source snapshot。validator 从这份 pinned checklist 得到恰好 248 个 exact `NX-*` ID；`docs/items/ITEM-30-adeptify-compat-migration/migration/nexus-feature-disposition.yaml` 中每个 ID 必须恰好出现一次，不能用 family、prefix、range、标题或“同类能力”替代。
 
 `familyId` 只用于导航、批量审查和 owner 一致性检查；family 数量或分组变化本身不能制造、删除或关闭 feature。每条非 `drop` record 必须具名至少一个真实且已冻结的 `CTR-ITEM-xx-yyy`、一个真实 `BEH-ITEM-xx-yyy`、SDK mechanism 与排除的产品 surface。`app-owned` 必须给出 named App owner，同时保留承载通用 exact ref/status/receipt 的 SDK mechanism；不能把产品 DTO 与底层协议一起排除。
 
@@ -194,8 +278,22 @@ export interface CutoverReceipt {
   readonly oldOwnerEnabled: boolean;
   readonly newOwnerEnabled: boolean;
   readonly liveCallOwner: "old" | "new" | "none";
+  readonly oldOwnerWriteGuardReceiptRef?: ExactRef<"post-cutover-write-guard">;
   readonly dataReceiptRefs: readonly ExactRef<"data-migration-receipt">[];
   readonly verificationDigest?: string;
+}
+
+export interface PostCutoverWriteGuardReceipt {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"post-cutover-write-guard">;
+  readonly consumerId: ConsumerId;
+  readonly guardedOwner: "old";
+  readonly sourceRevision: string;
+  readonly ruleVersion: string;
+  readonly blockedPathDigest: string;
+  readonly allowedMigrationBridgeDigest: string;
+  readonly violationCount: number;
+  readonly checkedAtRevision: string;
 }
 ```
 
@@ -254,6 +352,17 @@ export interface MigrationCutoverPort {
   rollback(input: CutoverRollbackInput): Promise<CutoverReceipt>;
   evaluateRemoval(input: RemovalGateInput): Promise<RemovalGateReceipt>;
 }
+
+export interface ConsumerConformancePort {
+  createRecipe(input: {
+    readonly consumerManifest: ConsumerMigrationManifest;
+    readonly prologueTarballDigest: string;
+    readonly compatSliceDigest: string;
+  }): Promise<ConsumerMigrationRecipe>;
+  run(input: {
+    readonly recipe: ConsumerMigrationRecipe;
+  }): Promise<ConsumerConformanceResult>;
+}
 ```
 
 Inventory Port 只读 source。DataMigrationPort 只能调用 manifest 指定的 canonical target owner；不得直写 storage。Cutover Port 只能编排 owner-provided fencing/enable receipts，不成为业务数据 writer。
@@ -262,20 +371,22 @@ Inventory Port 只读 source。DataMigrationPort 只能调用 manifest 指定的
 
 | Contract ID | Surface | Input / output | Stable errors | Mock / consumer | Version |
 |---|---|---|---|---|---|
-| `CTR-ITEM-30-001` | source snapshot | exact repo/revision → immutable digest-bound snapshot | `MIGRATION_SOURCE_NOT_FOUND`、`MIGRATION_SOURCE_DIRTY`、`MIGRATION_REVISION_MISMATCH` | fixture repository；inventory tool | snapshot schema `1` |
+| `CTR-ITEM-30-001` | source snapshot | exact repo/revision/role/scope → immutable digest-bound snapshot；current Adeptify 与 frozen Nexus 双基线分离 | `MIGRATION_SOURCE_NOT_FOUND`、`MIGRATION_SOURCE_DIRTY`、`MIGRATION_REVISION_MISMATCH`、`MIGRATION_SOURCE_ROLE_MISMATCH` | fixture repository；inventory tool | snapshot schema `1` |
 | `CTR-ITEM-30-002` | inventory / disposition / mechanism | source/callsite evidence → one classified entry | `MIGRATION_ENTRY_INVALID`、`MIGRATION_DISPOSITION_INVALID`、`MIGRATION_MECHANISM_INVALID`、`MIGRATION_EVIDENCE_INCOMPLETE` | AST/report fixtures；planner | entry schema `1` |
 | `CTR-ITEM-30-003` | target Contract validation | exact IDs → frozen target set | `MIGRATION_TARGET_CONTRACT_MISSING`、`MIGRATION_TARGET_CONTRACT_UNFROZEN`、`MIGRATION_TARGET_CONTRACT_PATTERN_FORBIDDEN` | contract catalog fake；all entries | catalog revision pinned |
-| `CTR-ITEM-30-004` | coverage | inventory + consumer manifests → zero-gap receipt | `MIGRATION_CALLSITE_UNCLASSIFIED`、`MIGRATION_EXPORT_UNCLASSIFIED`、`MIGRATION_MANIFEST_STALE` | add/remove callsite fixtures；release Gate | coverage algorithm versioned |
+| `CTR-ITEM-30-004` | coverage | pinned API Report + exact surface disposition + consumer source lock/manifests → 5/442/289 surface、production import file/specifier/symbol 与 exact target CTR/BEH/WO 投影零 gap receipt | `MIGRATION_CALLSITE_UNCLASSIFIED`、`MIGRATION_EXPORT_UNCLASSIFIED`、`MIGRATION_SURFACE_DUPLICATE`、`MIGRATION_CONSUMER_SYMBOL_UNMAPPED`、`MIGRATION_MANIFEST_STALE`、`MIGRATION_TARGET_SET_DRIFT` | add/remove/duplicate symbol/callsite/target fixtures；release Gate | coverage algorithm + surface schema versioned |
 | `CTR-ITEM-30-005` | Nexus capability mine | pinned checklist + 248 exact feature records → set equality、unique disposition、target/evidence coverage 与 deterministic index digest | `NEXUS_FEATURE_MISSING`、`NEXUS_FEATURE_DUPLICATE`、`NEXUS_SOURCE_MISMATCH`、`NEXUS_TARGET_MISSING`、`NEXUS_DROP_UNJUSTIFIED`、`NEXUS_PRODUCT_BOUNDARY_INVALID` | exact feature disposition fixture；AC-23 Gate | checklist/index schema versioned；feature identity/decision/target semantics change requires migration review |
 | `CTR-ITEM-30-006` | vendor provenance | vendor decision → approved provenance receipt | `VENDOR_ENTRY_MISSING`、`VENDOR_REVISION_MISMATCH`、`VENDOR_LICENSE_UNAPPROVED`、`VENDOR_DESTINATION_CONFLICT` | approved/denied registry fake；governance | registry entry immutable |
 | `CTR-ITEM-30-007` | compat export / adapter | proven legacy call → pure canonical translation | `COMPAT_EXPORT_UNPROVEN`、`COMPAT_INPUT_UNSUPPORTED`、`COMPAT_IDENTITY_AMBIGUOUS`、`COMPAT_ERROR_UNMAPPABLE` | per-consumer adapter fixture；four consumers | package SemVer + sunset gate |
 | `CTR-ITEM-30-008` | data inspect / prepare | exact manifest/source snapshot → bounded plan | `DATA_MIGRATION_SCHEMA_UNSUPPORTED`、`DATA_MIGRATION_IDENTITY_CONFLICT`、`DATA_MIGRATION_SECRET_REENTRY_REQUIRED`、`DATA_MIGRATION_ROOT_REAUTH_REQUIRED` | recorded stores；consumer owner | manifest/transform version pinned |
 | `CTR-ITEM-30-009` | data apply / verify / rollback | plan + idempotency → receipt/checksum/rollback | `DATA_MIGRATION_CHECKSUM_MISMATCH`、`DATA_MIGRATION_PARTIAL`、`DATA_MIGRATION_ROLLBACK_FAILED`、`DATA_MIGRATION_RECONCILIATION_REQUIRED` | crash/corrupt/CAS store；cutover | receipt schema `1` |
-| `CTR-ITEM-30-010` | cutover state machine | fenced owner receipts + CAS/idempotency → cutover receipt | `CUTOVER_INVALID_TRANSITION`、`CUTOVER_REVISION_CONFLICT`、`CUTOVER_DOUBLE_OWNER`、`CUTOVER_RESULT_UNKNOWN` | deterministic coordinator；consumer owner | protocol `1` |
+| `CTR-ITEM-30-010` | cutover state machine | fenced owner receipts + CAS/idempotency + old-owner write-guard receipt → cutover receipt | `CUTOVER_INVALID_TRANSITION`、`CUTOVER_REVISION_CONFLICT`、`CUTOVER_DOUBLE_OWNER`、`CUTOVER_WRITE_GUARD_MISSING`、`CUTOVER_WRITE_GUARD_VIOLATION`、`CUTOVER_RESULT_UNKNOWN` | deterministic coordinator；consumer owner | protocol `1` |
 | `CTR-ITEM-30-011` | no-double-call/write probe | operation/owner evidence → one-live-owner verdict | `CUTOVER_DOUBLE_PROVIDER_CALL`、`CUTOVER_DOUBLE_EFFECT`、`CUTOVER_DOUBLE_WRITE`、`CUTOVER_SHADOW_EXECUTE_FORBIDDEN` | call/write counters；AC-20 Gate | probe schema `1` |
-| `CTR-ITEM-30-012` | consumer conformance | exact consumer manifest + tarball + all scenario-required canonical receipts → independent verdict；Collision 必须带 `CTR-ITEM-21-014` process-local attachment receipt，Pocket Museum 必须带 `CTR-ITEM-13-013`→`CTR-ITEM-04-014` native intake receipt，Quick App 只消费 ITEM-01 的 preset/starter truth | `CONSUMER_COMPILE_FAILED`、`CONSUMER_BEHAVIOR_FAILED`、`CONSUMER_HOST_GATE_FAILED`、`CONSUMER_DEPENDENCY_DIRTY`、`CONSUMER_CANONICAL_RECEIPT_MISSING` | four isolated fixtures；AC-22 Gate；AC-24 consumer evidence only | each manifest independently versioned；scenario-required receipt set is digest-bound |
-| `CTR-ITEM-30-013` | removal Gate | exact compat slice + consumer/import/dependency/state evidence → removable/blocked | `COMPAT_CONSUMERS_REMAIN`、`COMPAT_IMPORTS_REMAIN`、`COMPAT_STATE_REMAINS`、`COMPAT_OBSERVATION_INCOMPLETE` | stale/clean graph fixtures；release owner | Gate rule versioned |
+| `CTR-ITEM-30-012` | consumer conformance | exact source-lock row + tarball + row 中全部 scenario-required CTR/BEH receipts → independent verdict；Elsewhere 固定 reasoning-disabled diagnostic，Collision 固定 2～6 dynamic lineage + `CTR-ITEM-21-014`，Pocket Museum 固定 `CTR-ITEM-13-013`→`CTR-ITEM-04-014`，Flyleaf 固定 command byte/journal/protocol truth；Quick App 只消费 ITEM-01 preset/starter truth | `CONSUMER_SOURCE_DRIFT`、`CONSUMER_TARGET_SET_DRIFT`、`CONSUMER_COMPILE_FAILED`、`CONSUMER_BEHAVIOR_FAILED`、`CONSUMER_HOST_GATE_FAILED`、`CONSUMER_DEPENDENCY_DIRTY`、`CONSUMER_CANONICAL_RECEIPT_MISSING` | four isolated fixtures；AC-22 Gate；AC-24 consumer evidence only | each manifest independently versioned；source-lock + scenario receipt set digest-bound |
+| `CTR-ITEM-30-013` | removal Gate | exact compat slice + consumer/import/dependency/state + post-cutover old-owner write-guard evidence → removable/blocked | `COMPAT_CONSUMERS_REMAIN`、`COMPAT_IMPORTS_REMAIN`、`COMPAT_STATE_REMAINS`、`COMPAT_OLD_OWNER_WRITE_GUARD_MISSING`、`COMPAT_OBSERVATION_INCOMPLETE` | stale/clean graph/write-guard fixtures；release owner | Gate rule versioned |
 | `CTR-ITEM-30-014` | Runtime / Mock / evidence parity | same manifests/errors/state fixtures → parity + completion evidence | `MIGRATION_MOCK_CONTRACT_MISMATCH`、`MIGRATION_MOCK_HOST_CLAIM_FORBIDDEN`、`MIGRATION_EVIDENCE_INCOMPLETE` | deterministic migration test kit；release/clean CI | follows public major |
+| `CTR-ITEM-30-015` | external consumer migration recipe | exact consumer source-lock row + Prologue tarball/compat digests → validated migration recipe with tracked-file read policy, exact external write allowlist and install/validation argv | `CONSUMER_PACKET_INVALID`、`CONSUMER_PACKET_SOURCE_DRIFT`、`CONSUMER_PACKET_PATH_INVALID`、`CONSUMER_PACKET_COMMAND_INVALID` | fixtures for four consumers；consumer owner/runtime | recipe schema 1；source row or command/write policy change requires review |
+| `CTR-ITEM-30-016` | external consumer conformance runner | exact migration recipe + detached worktree + Prologue tarball → `ConsumerConformanceResult` only after revision/path/command/tarball/Host/forbidden scans all match | `CONSUMER_SOURCE_DRIFT`、`CONSUMER_EXTERNAL_WRITE_SCOPE_VIOLATION`、`CONSUMER_EXTERNAL_COMMAND_INCOMPLETE`、`CONSUMER_EXTERNAL_HOST_CONFORMANCE_MISSING`、`CONSUMER_CLEANUP_FAILED` | tampered/missing/complete recipes；MIG-03～06/MIG-10/AC-22 Gate | result schema 1；synthetic fixture never substitutes for real detached-worktree build/test |
 
 ## 错误、安全与版本不变量
 
@@ -286,4 +397,6 @@ Inventory Port 只读 source。DataMigrationPort 只能调用 manifest 指定的
 - `drop` 必须有未消费、重复入口、产品 UI/Shell 或不安全 escape hatch 的证据；不能因为 Nexus 退役而 drop 通用能力。
 - compat 只能依赖 `@prologue/sdk`；SDK、clean new App 与 canonical examples 禁止依赖 compat。compat 不能依赖 Adeptify checkout、path 或 git runtime package。
 - manifest / receipt 按内容寻址且不可覆盖。新增可选 evidence 为 minor；改变 disposition 语义、cutover invariant、identity mapping、security Gate 或 error meaning 为 major + migration review。
+- post-cutover guard 不是产品仓库的第二 owner：它只阻止旧 durable-write surface 扩张，并允许具名 migration/read-only bridge/docs 路径；`violationCount>0`、规则 digest 漂移或 receipt 缺失都阻止 `cutover_committed→observing` 与 compat removal。Cognia 的 reverse package/bridge 是真实 source evidence，包内 secret/keychain/token/raw Provider payload 必须显式 excluded，正文重加密后才进入 canonical owner；Adeptify 产品 Domain materialization 仍是 App-owned transform，不能进入通用 DataMigration API。
 - Mock 共享 manifest validator、state reducer、idempotency与 error mapping，但不能证明真实 Tauri Host、Keychain、sandbox、network、filesystem 或 crash durability。
+- Prologue Work Order 只生成 content-addressed external packet 与验证器，不从当前 checkout 越权写另一个产品仓库。外部 Runtime 必须在 consumer owner 授权后、exact clean revision 上执行，只能写 packet allowlist，且不得读取未跟踪文件、`.env`、Keychain 或真实 Provider key；回传 manifest 只含 digest、bounded command receipt 与 Host receipt ref。没有 authorization 或 imported external evidence 时，synthetic conformance 不能关闭 MIG-03～06/MIG-10/AC-22。

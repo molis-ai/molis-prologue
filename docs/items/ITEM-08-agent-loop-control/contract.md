@@ -18,6 +18,7 @@ interface AgentRuntimeFacade {
   start(input: AgentStartInput, options?: { signal?: AbortSignal }): Promise<AgentRunHandle>;
   continue(input: AgentContinueInput, options?: { signal?: AbortSignal }): Promise<AgentRunHandle>;
   continuePending(input: ContinuePendingCommand): Promise<AgentRunHandle>;
+  steer(input: AgentSteerCommand): Promise<AgentSteerReceipt>;
   stop(input: AgentControlCommand): Promise<AgentControlReceipt>;
   pause(input: AgentControlCommand): Promise<AgentControlReceipt>;
   resume(input: AgentControlCommand): Promise<AgentControlReceipt>;
@@ -31,6 +32,21 @@ interface AgentControlCommand {
   expectedRevision: number;
   idempotencyKey: string;
   reasonCode?: string;
+}
+
+interface AgentSteerCommand {
+  runRef: ExactRef<"agent-run">;
+  expectedRevision: number;
+  idempotencyKey: string;
+  message: TextOrResourceInput;
+}
+
+interface AgentSteerReceipt {
+  runRef: ExactRef<"agent-run">;
+  acceptedForTurnRef: ExactRef<"agent-turn">;
+  queueOrdinal: number;
+  state: "queued" | "consumed";
+  fingerprint: string;
 }
 
 type ContinuePendingCommand =
@@ -66,7 +82,7 @@ interface AgentRunSnapshot extends AgentRunHandle {
   resolutionReceiptRef: ExactRef<"agent-resolution-receipt">;
   mode: AgentExecutionMode;
   turnRefs: readonly ExactRef<"agent-turn">[];
-  pendingInputRefs: readonly ExactRef<"pending-input">[];
+  pendingRefs: readonly ExactRef<"pending">[];
   budgetReceiptRef: ExactRef<"agent-budget-receipt">;
   terminalResultRef?: ExactRef<"result-resource">;
 }
@@ -85,7 +101,7 @@ type AgentEventPayload =
   | { kind: "text-delta"; turnRef: ExactRef<"agent-turn">; resourceRef: ExactRef<"result-resource">; ordinal: number }
   | { kind: "reasoning-metadata"; turnRef: ExactRef<"agent-turn">; summaryCode: string }
   | { kind: "tool-call" | "tool-observation"; ref: ExactRef<"tool-call"> | ExactRef<"tool-observation">; logicalIndex: number }
-  | { kind: "pending-input"; requestRef: ExactRef<"pending-input">; state: PendingInputState }
+  | { kind: "pending"; pendingRef: ExactRef<"pending">; pendingKind: PendingKind; state: PendingState }
   | { kind: "budget"; receiptRef: ExactRef<"agent-budget-receipt"> }
   | { kind: "result-ref"; resultRef: ExactRef<"result-resource"> }
   | { kind: "source-event-unknown"; sourceType: string; safeTypeHash: string };
@@ -95,6 +111,7 @@ type AgentCommandIntent =
   | { kind: "start"; input: AgentStartInput }
   | { kind: "continue"; input: AgentContinueInput }
   | { kind: "continue-pending"; input: ContinuePendingCommand }
+  | { kind: "steer"; input: AgentSteerCommand }
   | { kind: "stop" | "pause" | "resume"; input: AgentControlCommand }
   | { kind: "retry"; input: AgentRetryCommand };
 ```
@@ -127,6 +144,8 @@ Runtime 从 Run/Session 派生 owner。所有 command refs 使用 lower-kebab ki
 | CTR-ITEM-08-004 | `get/subscribe` | Run/Session ref、ITEM-04 cursor、privacy projection、bounded buffer、AbortSignal | ordered Agent projection stream/snapshot | `CURSOR_INVALID`、`EVENT_GAP`、`SUBSCRIPTION_OVERFLOW`、`RUN_NOT_FOUND` | ITEM-04 scripted event source；App/observability；payload `1` |
 | CTR-ITEM-08-005 | Budget ledger | frozen budget、reservation、known/estimated/unknown usage、clock | reserve/commit/refund/exhaustion receipt | `BUDGET_INVALID`、`BUDGET_EXHAUSTED`、`BUDGET_ACCOUNTING_UNCERTAIN` | virtual clock/meter；loop/scheduler；rule `budget-v1` |
 | CTR-ITEM-08-006 | Loop driver port | exact Turn context、canonical model events、Tool observations、control signal | `continue | wait-input | terminal | reconcile` decision + refs | `LOOP_PROTOCOL_VIOLATION`、`MAX_ITERATIONS_REACHED`、`MODEL_CALL_FAILED`、`TOOL_OBSERVATION_INVALID` | deterministic scripted loop；application service；port `1` |
+| CTR-ITEM-08-007 | `steer` queue | running Run/active Turn exact refs、expectedRevision、bounded message/ref、key | durable ordinal receipt consumed at next safe model boundary in the same Turn | `RUN_NOT_RUNNING`、`TURN_NOT_ACTIVE`、`STEER_TOO_LARGE`、`STEER_QUEUE_FULL`、`RUN_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | virtual-boundary queue；App/session-steer Tool；command `1` |
+| CTR-ITEM-08-008 | same-Run verification | candidate result/evidence refs、frozen refinement mode/strategy、remaining budget | pass receipt、bounded repair continuation或 terminal verification failure；Run identity 不变 | `VERIFICATION_INPUT_INVALID`、`REFINEMENT_STRATEGY_UNAVAILABLE`、`REFINEMENT_BUDGET_EXHAUSTED`、`VERIFICATION_FAILED` | scripted verifier；Goal/Runtime；strategy contract `1` |
 
 ## 4. Budget accounting rule `budget-v1`
 
@@ -139,9 +158,11 @@ Runtime 从 Run/Session 派生 owner。所有 command refs 使用 lower-kebab ki
 
 ## 5. Event and privacy contract
 
-Agent events are projections of ITEM-04 envelopes and reuse its `sequence/cursor`. Payload types: `run-state`、`turn-state`、`text-delta`、`reasoning-metadata`、`tool-call`、`tool-observation`、`pending-input`、`budget`、`result-ref`、`source-event-unknown`. Raw Provider frames, full reasoning, secret, path and large Tool output are forbidden; large content uses `ResultResourceRef`.
+Agent events are projections of ITEM-04 envelopes and reuse its `sequence/cursor`. Payload types: `run-state`、`turn-state`、`text-delta`、`reasoning-metadata`、`tool-call`、`tool-observation`、`pending`、`budget`、`result-ref`、`source-event-unknown`. Raw Provider frames, full reasoning, secret, path and large Tool output are forbidden; large content uses `ResultResourceRef`.
 
 Parallel Tool completion may arrive by actual time, but transcript commit order is original logical tool-call index. ITEM-08 cannot allocate an independent canonical sequence.
+
+`steer` 不新建 Turn，不改变当前 Turn 已冻结的 model/cwd/output schema/permission/tool snapshot，也不可代替 Pending 回复。Run 空闲或 terminal 时必须使用 continue 或 ITEM-29 delivery。同 Run verification 只在 refinement=`on` 时调度，候选结果通过前不提交 terminal success；detached/full refinement 不属于本 Contract。
 
 ## 6. Versioning
 

@@ -31,7 +31,8 @@ ITEM-18～21 未装配时 resolver 必须返回 `CAPABILITY_UNAVAILABLE`，不�
 | ACT-ITEM-07-005 | prepared intent、canonical args、owner/run binding、expiry | intent verifier；tamper/stale/other-run 全部 fail closed | CTR-ITEM-06-005；CTR-ITEM-12-002 | BEH-ITEM-07-005、BEH-ITEM-07-011 |
 | ACT-ITEM-07-006 | frozen Run ceiling、continue command、current mode/remaining budget | continue reducer；只接受合同枚举的 override，plan→build 要求 ITEM-09 receipt | CTR-ITEM-04-005；CTR-ITEM-12-002 | BEH-ITEM-07-003、BEH-ITEM-07-004、BEH-ITEM-07-010 |
 | ACT-ITEM-07-007 | committed receipt、requesting Runtime identity、redaction policy | bounded explanation projector；AC-14 capability removal reason 可机器断言 | CTR-ITEM-04-005 | BEH-ITEM-07-004、BEH-ITEM-07-011 |
-| ACT-ITEM-07-008 | FX-ITEM-07-001～FX-ITEM-07-004、生产纯 reducers | TestKit builders/conformance tests；Mock/production fingerprint 与 reason 相同 | CTR-ITEM-07-001～CTR-ITEM-07-005 | BEH-ITEM-07-001～BEH-ITEM-07-012 |
+| ACT-ITEM-07-008 | FX-ITEM-07-001～FX-ITEM-07-004、生产纯 reducers | 写 `packages/sdk/src/testing/agent-input-builder.ts`、`packages/sdk/src/testing/resolution-fixtures.ts`、`packages/sdk/test/item-07/resolution-conformance.test.ts`、`packages/sdk/test/item-07/mock-parity.test.ts`；Mock/production fingerprint 与 reason 相同；禁止目录 glob | CTR-ITEM-07-001～CTR-ITEM-07-005 | BEH-ITEM-07-001～BEH-ITEM-07-012 |
+| ACT-ITEM-07-009 | A-42/C-09/R-10；CTR-ITEM-18-012、CTR-ITEM-01-010；FX-ITEM-07-005 | 新增 `refinement?: off|on`、Character execution profile 与 Runtime strategy defaults 解析；冻结 `AgentExecutionResolutionReceipt` fragment | CTR-ITEM-01-010、CTR-ITEM-18-012、CTR-ITEM-12-002 | BEH-ITEM-07-013、BEH-ITEM-07-014 |
 
 Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并行生成，因为它们只形成一个 resolver boundary，且不得写其他 Action owner 文件。
 
@@ -47,17 +48,19 @@ Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并
 | 006 | `packages/sdk/src/agent/application/resolve-continue-input.ts` |
 | 007 | `packages/sdk/src/agent/application/project-resolution-explanation.ts`、`packages/sdk/src/public/agent/resolution.ts` |
 | 008 | `packages/sdk/src/testing/agent-input-builder.ts`、`resolution-fixtures.ts`、`packages/sdk/test/item-07/**` |
+| 009 | `packages/sdk/src/agent/domain/execution-profile-resolution.ts`、`packages/sdk/src/agent/application/resolve-execution-profile.ts`、`packages/sdk/test/item-07/execution-profile.test.ts` |
 
-Read allowlist 为本 Item 三文件、上述前置 Contract/architecture、以及前置导出的 public types。所有 Action deny：`docs/requirements.md`、`docs/architecture.md`、`docs/development/ssot.md`、其他 Item 文档、`packages/sdk/src/agent/application/agent-loop.ts`、registry repository、Host/Provider adapters、任何 Adeptify path 或未登记 vendor 文件。Composition/public export 汇总留在共享集成边界，本 Item Action 不顺带修改共享 barrel。
+Read allowlist 为本 Item 三文件、上述前置 Contract/architecture、以及前置导出的 public types。所有 Action deny：`docs/product/requirements.md`、`docs/product/architecture.md`、`docs/items/ITEM-01-repository-governance/roadmap.md`、其他 Item 文档、`packages/sdk/src/agent/application/agent-loop.ts`、registry repository、Host/Provider adapters、任何 Adeptify path 或未登记 vendor 文件。Composition/public export 汇总留在共享集成边界，本 Item Action 不顺带修改共享 barrel。
 
 ## 5. Fixtures
 
-| ID | Path | 来源 / 敏感性 | Oracle |
+| ID | Path | 来源 / 敏感性 | 验收测试 |
 |---|---|---|---|
 | FX-ITEM-07-001 | `packages/sdk/test/fixtures/item-07/start-resolution.v1.json` | hand-authored；无正文/secret | 24 组 default/Character/override 生成固定 receipt fingerprint 与 effective refs |
 | FX-ITEM-07-002 | `packages/sdk/test/fixtures/item-07/intent-integrity.v1.json` | generated canonical values；public | stale、tampered、expired、other-run 各返回精确 error code；executor count=0 |
 | FX-ITEM-07-003 | `packages/sdk/test/fixtures/item-07/continue-overrides.v1.json` | hand-authored；public | allow/deny 字段矩阵、budget 不增、plan→build 无 receipt 必拒绝 |
 | FX-ITEM-07-004 | `packages/sdk/test/fixtures/item-07/freeze-races.v1.json` | deterministic revision schedule；public | receipt 要么使用一个完整 revision set，要么整体 conflict；不混版 |
+| FX-ITEM-07-005 | `packages/sdk/test/fixtures/item-07/execution-profile-refinement.v1.json` | Character/StartInput/Runtime/parent/Host/Policy 组合向量；public | Character → explicit StartInput/spawn → Runtime standard → parent 优先级与 parent∩Host∩Policy 上限精确；默认 refinement=on |
 
 Fixture schema 为 `item-07-fixture/1`；修改 input 或 oracle 必须同提交更新 fixture version/reason，禁止录制 secret、prompt 正文或真实路径。
 
@@ -67,9 +70,9 @@ Fixture schema 为 `item-07-fixture/1`；修改 input 或 oracle 必须同提交
 
 | ID | argv | Timeout | Proves | Evidence path |
 |---|---|---:|---|---|
-| VAL-ITEM-07-001 | `pnpm --filter @prologue/sdk test -- item-07` | 120s | CTR-ITEM-07-001～CTR-ITEM-07-005；BEH-ITEM-07-001～BEH-ITEM-07-012 | `artifacts/evidence/ITEM-07/VAL-ITEM-07-001.json` |
-| VAL-ITEM-07-002 | `pnpm --filter @prologue/sdk test:contract -- agent-resolution` | 120s | Runtime/Mock parity、exact refs、owner derivation | `artifacts/evidence/ITEM-07/VAL-ITEM-07-002.json` |
-| VAL-ITEM-07-003 | `pnpm --filter @prologue/sdk api-report` | 120s | public input/receipt surface v1 | `artifacts/evidence/ITEM-07/VAL-ITEM-07-003.json` |
+| VAL-ITEM-07-001 | `pnpm --filter @prologue/sdk test -- item-07` | 120s | CTR-ITEM-07-001～CTR-ITEM-07-006；BEH-ITEM-07-001～BEH-ITEM-07-014 | Git/CI test result |
+| VAL-ITEM-07-002 | `pnpm --filter @prologue/sdk test:contract -- agent-resolution` | 120s | Runtime/Mock parity、exact refs、owner derivation | Git/CI test result |
+| VAL-ITEM-07-003 | `pnpm --filter @prologue/sdk api-report` | 120s | public input/receipt surface v1 | Git/CI test result |
 
 ## 7. Action 失败、回滚与交接
 
@@ -77,8 +80,8 @@ Fixture schema 为 `item-07-fixture/1`；修改 input 或 oracle 必须同提交
 - 部分写入：同一 Action 的实现、测试与 fixture 是一个提交边界；任一验证失败均 `revert_patch` 到 Action 输入 revision，不用后续 Action 补洞。
 - crash：只有 CTR-ITEM-07-004 的 committed receipt 可恢复；临时 snapshot/attachment 全部丢弃。已提交 receipt、未创建 Run 时由 BEH-ITEM-07-008 本地续接，不重新解析 latest。
 - 不可回滚项：无外部副作用。若实现需要新增 public 字段、可变 continue 字段、错误码或 resolver method，立即停止，提交差异说明并请求 `contract_review`。
-- handoff 给 Sol XHigh 必须包含：按 Action 分组 diff、三条 validation receipt、四个 fixture oracle digest、API Report diff、CTR/BEH 覆盖表、下游 ITEM-08 可消费的 exported symbol list；`unresolved` 必须为空。
+- handoff 给 维护者 必须包含：按 Action 分组 diff、三条 validation receipt、四个 fixture oracle digest、API Report diff、CTR/BEH 覆盖表、下游 ITEM-08 可消费的 exported symbol list；`unresolved` 必须为空。
 
 ## 8. 退出门
 
-`agent.start/continue` 只有一个输入族和一个冻结 receipt；所有运行 ref 使用 lower-kebab exact kind；public command 无 owner principal；default executor 不伪造 Character；continue 不扩大 frozen ceiling；未在 effective allowlist 的 Tool dispatch 为零；ITEM-08 只消费 receipt，禁止重新解析 registry。
+`agent.start/continue` 只有一个输入族和一个冻结 receipt；所有运行 ref 使用 lower-kebab exact kind；public command 无 owner principal；default executor 不伪造 Character；continue 不扩大 frozen ceiling；refinement 默认 on 仅解析为同 Run standard verification；Character/StartInput 不能扩大 parent/Host/Policy；ITEM-08 只消费 receipt，禁止重新解析 registry。

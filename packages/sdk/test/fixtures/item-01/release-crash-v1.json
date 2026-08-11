@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-008",
+  "crashPoints": ["pack", "sbom", "manifest", "complete"],
+  "tamperTargets": ["tarball", "sbom", "manifest", "marker-only"],
+  "oracle": {
+    "afterCrash": {
+      "eligibleForAuthorization": false,
+      "publishable": false
+    },
+    "afterTamper": {
+      "eligibleForAuthorization": false,
+      "publishable": false
+    },
+    "afterSuccessfulRebuild": {
+      "status": "verified",
+      "byteIdenticalTarball": true
+    }
+  }
+}

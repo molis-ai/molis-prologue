@@ -17,7 +17,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 ## 2. Behavior matrix
 
-| Behavior ID | 场景 | Oracle |
+| Behavior ID | 场景 | 验收测试 |
 |---|---|---|
 | BEH-ITEM-08-001 | 单轮模型返回 final text | Run/Turn/Operation completed；正文按阈值 inline/resource；Provider dispatch=1 |
 | BEH-ITEM-08-002 | 一轮多个 Tool 后继续 | broker calls 有 logical index；observations 按 call index commit；下一 Turn只读 refs |
@@ -31,6 +31,10 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 | BEH-ITEM-08-010 | safe boundary pause→restart→resume | paused snapshot 可恢复；resume 重新验证 attachment/policy/Host；one-shot grant recovery count=0 |
 | BEH-ITEM-08-011 | reasoning/Tool output/error/prompt 敏感或超大 | public event/Board/log 不含 raw；只含 safe metadata/ref/size/causeRef |
 | BEH-ITEM-08-012 | production reducers 与 Mock 运行同 scripted trace | states/events/budget/errors/dispatch counters 一致；Host/Provider truth 由注入 capability 明示 |
+| BEH-ITEM-08-013 | running Turn 在 receiving/awaiting-tools 阶段收到一个或多个 steer | 按 committed ordinal 在下一 safe model boundary 消费；Run/Turn ref、model receipt、cwd、output schema、permission snapshot 全不变 |
+| BEH-ITEM-08-014 | steer 与 stop/pause/Pending/terminal/duplicate/overflow 竞态 | journal CAS 产生唯一可解释结果；未被接受的消息不进 transcript；不自动改为 continue/delivery |
+| BEH-ITEM-08-015 | refinement=`on` 且 candidate 生成 | terminal success 前运行冻结 verifier；pass 提交 evidence receipt；fail 且预算足时在同 Run 生成有界 repair continuation |
+| BEH-ITEM-08-016 | refinement=`off`、验证预算耗尽、verifier crash/cancel | off 精确跳过可替换 verification；其他情况不伪造 success，保留 candidate/evidence refs 并稳定 failed/reconcile；不创建 detached Run |
 
 ## 3. Control semantics
 

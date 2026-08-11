@@ -4,7 +4,7 @@
 
 实现一个Tool registry/catalog/broker/scheduler，使builtin、App、MCP与domain Tool共用schema、ITEM-12 Policy、ITEM-10 Effect Ledger、ITEM-04 Resource/Event。X-01使用canonical Effect class；X-03冻结ITEM-14为`packages/sdk/src/tool/adapters/builtin/**`唯一owner；X-05生产依赖顺序ITEM-10→ITEM-14。Persistent manifest与executable attachment严格分离。
 
-覆盖 `T-01～T-04/T-06～T-10/T-12～T-15/T-17/T-18`、`A-24`；同时拥有T-05/T-11/T-16的**builtin adapter**，Host ports由ITEM-13拥有。`web-search` 是独立、默认关闭的 P1 Provider adapter，不复用 `web-fetch` 的 URL 输入合同，也不把 fetch 当 search fallback。MCP transport/Artifact service不在本Item。
+覆盖 `T-01～T-04/T-06～T-10/T-12～T-15/T-17/T-18/T-21`、`A-24`；同时拥有 T-05/T-11/T-16 的 **builtin adapter**，Host ports 由 ITEM-13 拥有。`web-search` 是独立、默认关闭的 P1 Provider adapter，不复用 `web-fetch` 的 URL 输入合同，也不把 fetch 当 search fallback。MCP transport/Artifact service 不在本 Item；其他域的系统 Tool 仅在本 Item 拥有薄 adapter，业务状态仍归 primary Item。
 
 Nexus capability disposition：`NXC-006 effect-ledger-tool-prepare-confirm = reshape`；保留 exact Tool/Effect/confirm/reconcile 调用链，排除 Nexus Tool Card/catalog UI、Shell composition 与产品 DTO。
 
@@ -29,10 +29,11 @@ Nexus capability disposition：`NXC-006 effect-ledger-tool-prepare-confirm = res
 | ACT-ITEM-14-004 | prepared calls + internal resource lock keys/logical index | parallel scheduler；conflict serialize、transcript stable order | CTR-ITEM-04-005；CTR-ITEM-13-008 | BEH-ITEM-14-002、BEH-ITEM-14-003、BEH-ITEM-14-006 |
 | ACT-ITEM-14-005 | URL、web content Host port、Policy/limits | inert web-fetch adapter + SSRF/redirect/MIME/size security | CTR-ITEM-12-005；CTR-ITEM-04-002 | BEH-ITEM-14-001～BEH-ITEM-14-005、BEH-ITEM-14-007、BEH-ITEM-14-009 |
 | ACT-ITEM-14-006 | ITEM-13 file/command/script ports | read/write/edit/search/command/script builtin adapters；file commits checkpoint required | CTR-ITEM-13-003～CTR-ITEM-13-008 | BEH-ITEM-14-001～BEH-ITEM-14-009 |
-| ACT-ITEM-14-007 | ITEM-10 PendingInput、ResultResource | P0 ask-user builtin + large-output projector | CTR-ITEM-10-001；CTR-ITEM-10-002；CTR-ITEM-04-002 | BEH-ITEM-14-001、BEH-ITEM-14-007、BEH-ITEM-14-010 |
+| ACT-ITEM-14-007 | ITEM-10 canonical `Pending`、ResultResource | P0 ask-user builtin + large-output projector | CTR-ITEM-10-001；CTR-ITEM-10-002；CTR-ITEM-04-002 | BEH-ITEM-14-001、BEH-ITEM-14-007、BEH-ITEM-14-010 |
 | ACT-ITEM-14-008 | P1 catalog/web-search/multimodal/parent-summary inputs | tool-search + isolated experimental ports/types；P0无依赖 | CTR-ITEM-04-002；CTR-ITEM-12-002 | BEH-ITEM-14-002、BEH-ITEM-14-003、BEH-ITEM-14-007 |
-| ACT-ITEM-14-009 | FX-ITEM-14-001～FX-ITEM-14-005、production domain/services | Mock parity + clean custom Tool consumer/API report | CTR-ITEM-14-001～CTR-ITEM-14-012 | BEH-ITEM-14-001～BEH-ITEM-14-010 |
+| ACT-ITEM-14-009 | FX-ITEM-14-001～FX-ITEM-14-005、production domain/services | P0 写 `packages/sdk/src/testing/mock-tool-runtime.ts`、`packages/sdk/test/item-14/p0/tool-contract.test.ts`、`mock-parity.test.ts`、`examples/finite-ai-workflow/custom-tool.ts`；P1 写 `packages/sdk/test/item-14/p1/experimental-surface.test.ts`、`experimental-parity.test.ts`；禁止目录 glob | CTR-ITEM-14-001～CTR-ITEM-14-012 | BEH-ITEM-14-001～BEH-ITEM-14-010 |
 | ACT-ITEM-14-010 | exact web-search provider/config、CTR-ITEM-03-002 opaque credential、ITEM-12 network Policy/Host enforcement、FX-ITEM-14-006 | 独立 `web-search` builtin + provider service/conformance；bounded result/provenance，正文只进 ResultResource，unavailable/no-fallback fail closed | CTR-ITEM-03-002；CTR-ITEM-04-002/005；CTR-ITEM-10-004/005；CTR-ITEM-12-001/002/005；CTR-ITEM-14-003/008/013 | BEH-ITEM-14-001～BEH-ITEM-14-005、BEH-ITEM-14-007、BEH-ITEM-14-011 |
+| ACT-ITEM-14-011 | T-21 exact id set、ITEM-08/09/10/17/20/29/31 primary Contracts、system-tooling atom | 写 `packages/sdk/src/tool/adapters/system/system-tool-manifests.ts`、`system-tool-adapters.ts`、`model-output-projector.ts` 与 `packages/sdk/test/item-14/system-tool-adapters.test.ts`；22 个 P0 system Tool 仅为 primary application owner 的薄适配；无第二业务 state/repository；禁止目录 glob | CTR-ITEM-08-007；CTR-ITEM-09-001/003/005；CTR-ITEM-10-001；CTR-ITEM-17-015～017；CTR-ITEM-20-011；CTR-ITEM-29-013；CTR-ITEM-31-001～006 | BEH-ITEM-14-012、BEH-ITEM-14-013 |
 
 ## 4. 唯一 future file owner
 
@@ -48,12 +49,13 @@ Nexus capability disposition：`NXC-006 effect-ledger-tool-prepare-confirm = res
 | 008 | `packages/sdk/src/tool/adapters/builtin/tool-search.ts`、`packages/sdk/src/tool/ports/web-search-port.ts`、`multimodal-output-port.ts`、`packages/sdk/src/tool/application/parent-summary-projector.ts` |
 | 009 | `packages/sdk/src/testing/mock-tool-runtime.ts`、`packages/sdk/test/item-14/**`、`examples/finite-ai-workflow/custom-tool.ts` |
 | 010 | `packages/sdk/src/tool/application/web-search-service.ts`、`packages/sdk/src/tool/adapters/builtin/web-search.ts`、`packages/sdk/test/item-14/web-search-provider.test.ts`、`packages/sdk/test/fixtures/item-14/web-search-provider.v1.json` |
+| 011 | `packages/sdk/src/tool/adapters/system/**`、`packages/sdk/src/tool/application/model-output-projector.ts`、`packages/sdk/test/item-14/system-tool-closed-set.test.ts`、`packages/sdk/test/fixtures/item-14/system-tools.v1.json` |
 
 整个`packages/sdk/src/tool/adapters/builtin/**`禁止其他Item写入。反向deny：ITEM-10 ledger、ITEM-12 evaluator、ITEM-13 ports/Host/Rust、ITEM-21 transport、ITEM-23 repository、shared composition/barrels、共享文档、未登记vendor。Action 008不得写P0 files。
 
 ## 5. Fixtures
 
-| ID | Path | Oracle |
+| ID | Path | 验收测试 |
 |---|---|---|
 | FX-ITEM-14-001 | `packages/sdk/test/fixtures/item-14/manifest-attachment.v1.json` | persistent snapshot无callback；matching/missing/stale attachment exact results |
 | FX-ITEM-14-002 | `packages/sdk/test/fixtures/item-14/effect-sources.v1.json` | builtin/App/MCP/domain同Effect/Policy/fence/receipt transitions与executor counters |
@@ -61,6 +63,7 @@ Nexus capability disposition：`NXC-006 effect-ledger-tool-prepare-confirm = res
 | FX-ITEM-14-004 | `packages/sdk/test/fixtures/item-14/web-security.v1.json` | URL/DNS/redirect/private/credential/MIME/bomb exact deny/truncate/resource oracle |
 | FX-ITEM-14-005 | `packages/sdk/test/fixtures/item-14/builtin-matrix.v1.json` | read/write/edit/search/command/script/ask/search exact port calls；checkpoint/script no-eval gates |
 | FX-ITEM-14-006 | `packages/sdk/test/fixtures/item-14/web-search-provider.v1.json` | exact provider/config/fingerprint、bounded ranking/provenance、Host network deny/redirect、credential/cookie canary、oversize body resource、cancel/unknown/unavailable/no-fallback oracle |
+| FX-ITEM-14-007 | `packages/sdk/test/fixtures/item-14/system-tools.v1.json` | 22 exact ids、primary delegate、effect/Pending path、module unavailable、bounded inline/resource output、no duplicate state owner |
 
 Hand-authored/generated，web transcript不含live credentials；license `generated/CC0`，schema `item-14-fixture/1`。
 
@@ -70,11 +73,11 @@ Hand-authored/generated，web transcript不含live credentials；license `genera
 
 | ID | argv | Timeout | Proves | Evidence |
 |---|---|---:|---|---|
-| VAL-ITEM-14-001 | `pnpm --filter @prologue/sdk test -- item-14` | 240s | CTR-ITEM-14-001～CTR-ITEM-14-012；BEH-ITEM-14-001～BEH-ITEM-14-010 | `artifacts/evidence/ITEM-14/VAL-ITEM-14-001.json` |
-| VAL-ITEM-14-002 | `pnpm --filter @prologue/sdk test:contract -- tool-runtime` | 180s | source/Mock/builtin port parity | `artifacts/evidence/ITEM-14/VAL-ITEM-14-002.json` |
-| VAL-ITEM-14-003 | `pnpm --filter @prologue/sdk test:security -- web-tool` | 180s | web hostile corpus/call counts | `artifacts/evidence/ITEM-14/VAL-ITEM-14-003.json` |
-| VAL-ITEM-14-004 | `pnpm --filter @prologue/sdk api-report` | 120s | Tool public API v1、P1 isolation | `artifacts/evidence/ITEM-14/VAL-ITEM-14-004.json` |
-| VAL-ITEM-14-005 | `pnpm --filter @prologue/sdk test -- item-14 web-search-provider` | 240s | CTR-ITEM-14-013；BEH-ITEM-14-011；exact provider/config、network Policy、bounded provenance/resource、redaction、cancel/reconcile/no-fallback | `artifacts/evidence/ITEM-14/VAL-ITEM-14-005.json` |
+| VAL-ITEM-14-001 | `pnpm --filter @prologue/sdk test -- item-14` | 240s | CTR-ITEM-14-001～CTR-ITEM-14-014；BEH-ITEM-14-001～BEH-ITEM-14-013 | Git/CI test result |
+| VAL-ITEM-14-002 | `pnpm --filter @prologue/sdk test:contract -- tool-runtime` | 180s | source/Mock/builtin port parity | Git/CI test result |
+| VAL-ITEM-14-003 | `pnpm --filter @prologue/sdk test:security -- web-tool` | 180s | web hostile corpus/call counts | Git/CI test result |
+| VAL-ITEM-14-004 | `pnpm --filter @prologue/sdk api-report` | 120s | Tool public API v1、P1 isolation | Git/CI test result |
+| VAL-ITEM-14-005 | `pnpm --filter @prologue/sdk test -- item-14 web-search-provider` | 240s | CTR-ITEM-14-013；BEH-ITEM-14-011；exact provider/config、network Policy、bounded provenance/resource、redaction、cancel/reconcile/no-fallback | Git/CI test result |
 
 ## 7. Failure / rollback / handoff
 
@@ -87,4 +90,4 @@ Hand-authored/generated，web transcript不含live credentials；license `genera
 
 ## 8. 退出门
 
-Manifest/attachment分离；全部source共用broker/Effect；builtin唯一owner14；AskUser单栈；ToolSearch只读catalog；same mutation resource串行；web fetch inert/no credential/private；web search exact provider/config、默认关闭、结果有界且不 fallback 到 fetch/其他 provider；file checkpoint required；Script adapter只调用ITEM-13 bounded port；Mock不冒充Host/network。
+Manifest/attachment 分离；全部 source 共用 broker/Effect；22 个 P0 system Tool id 精确且只有薄 adapter，业务状态回到 primary Item；AskUser 只创建单一 Pending；所有模型可见输出共用有界 projector；ToolSearch 只读 catalog；same mutation resource 串行；web fetch inert/no credential/private；web search exact provider/config、默认关闭、结果有界且不 fallback 到 fetch/其他 provider；file checkpoint required；Script adapter 只调用 ITEM-13 bounded port；Mock 不冒充 Host/network。

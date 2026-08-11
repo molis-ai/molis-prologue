@@ -2,9 +2,9 @@
 
 ## 1. Outcome 与边界
 
-交付唯一 Agent Run/Turn reducer 与 `start/continue/continuePending/stop/pause/resume/retry` 控制面，统一模型轮次、Tool observation、预算与 public Agent events。Loop 只消费 ITEM-07 committed resolution、ITEM-10 HITL/Effect facts、ITEM-14 Tool broker 和 ITEM-04 Operation/Event kernel；不执行 I/O、不建立第二审批、journal 或 Tool executor。
+交付唯一 Agent Run/Turn reducer 与 `start/continue/continuePending/steer/stop/pause/resume/retry` 控制面，统一模型轮次、Tool observation、预算与 public Agent events。Loop 只消费 ITEM-07 committed resolution、ITEM-10 Pending/Effect facts、ITEM-14 Tool broker 和 ITEM-04 Operation/Event kernel；不执 I/O，不建立第二审批、journal 或 Tool executor。
 
-覆盖 `A-01/A-01b/A-02/A-03/A-22/A-23`。TaskBoard/mode 由 ITEM-09，Subagent/worker 由 ITEM-17。
+覆盖 `A-01/A-01b/A-02/A-02b/A-03/A-22/A-23/A-42`。TaskBoard/Goal/mode 由 ITEM-09，Subagent/worker 与 detached refinement 由 ITEM-17。
 
 Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCommand 的 exact start/continue/control 与恢复行为，排除 Nexus UI、Shell composition、按钮/view-model 和产品 DTO。
 
@@ -14,8 +14,8 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 |---|---:|---|
 | CTR-ITEM-03-004～006 | 1 | model call handle、canonical stream、usage facts |
 | CTR-ITEM-04-004/005 | 1 | Operation/Attempt/event journal/replay；canonical sequence owner |
-| CTR-ITEM-07-001～005 | 1 | committed start/turn resolution；public owner 不可覆盖 |
-| CTR-ITEM-10-002～005/007 | 1 | PendingInput/Effect states、unknown/reconcile、canonical event projection |
+| CTR-ITEM-07-001～006 | 1 | committed start/turn/execution-profile resolution；public owner 不可覆盖 |
+| CTR-ITEM-10-001～005/007 | 1 | Pending/Effect states、unknown/reconcile、canonical event projection |
 | CTR-ITEM-14-002/003/005 | 1 | Tool execute/observation/scheduler contract |
 
 依赖顺序遵循 X-05：ITEM-10 先于 ITEM-14，二者 production contract 未就绪时只能注入 scripted ports，不能发布 production Tool path。
@@ -31,7 +31,9 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 | ACT-ITEM-08-005 | exact Run ref、control command、dispatch facts | control service；stop/pause/resume/retry 每状态结果唯一 | CTR-ITEM-10-005；CTR-ITEM-04-004 | BEH-ITEM-08-004、BEH-ITEM-08-006、BEH-ITEM-08-010 |
 | ACT-ITEM-08-006 | AgentBudget、virtual clock、known/unknown usage | reservation ledger；unknown 按 full reservation commit，不退款 | CTR-ITEM-03-005；CTR-ITEM-04-004 | BEH-ITEM-08-005、BEH-ITEM-08-007、BEH-ITEM-08-008 |
 | ACT-ITEM-08-007 | canonical ITEM-04 event facts、privacy projection | Agent event projector；不写 sequence/cursor owner | CTR-ITEM-04-005；CTR-ITEM-10-007 | BEH-ITEM-08-001、BEH-ITEM-08-002、BEH-ITEM-08-011 |
-| ACT-ITEM-08-008 | FX-ITEM-08-001～FX-ITEM-08-004、production reducers/ports | crash recovery + scripted conformance；terminal/reconcile 不重放 | CTR-ITEM-08-001～CTR-ITEM-08-006 | BEH-ITEM-08-001～BEH-ITEM-08-012 |
+| ACT-ITEM-08-008 | FX-ITEM-08-001～FX-ITEM-08-004、production reducers/ports | 写 `packages/sdk/src/agent/application/recover-agent.ts`、`packages/sdk/src/testing/scripted-agent-driver.ts`、`packages/sdk/src/testing/loop-fixtures.ts`、`packages/sdk/test/item-08/recovery.test.ts`、`packages/sdk/test/item-08/scripted-conformance.test.ts`、`examples/minimal-agent/basic-loop.ts`；terminal/reconcile 不重放；禁止目录 glob | CTR-ITEM-08-001～CTR-ITEM-08-006 | BEH-ITEM-08-001～BEH-ITEM-08-012 |
+| ACT-ITEM-08-009 | A-02b、active Turn frozen resolution、safe-boundary cursor、ITEM-04 journal | durable bounded steer queue + `steer` command；不新建 Turn、不重解析当前 Turn | CTR-ITEM-07-002/006；CTR-ITEM-04-004/005 | BEH-ITEM-08-013、BEH-ITEM-08-014 |
+| ACT-ITEM-08-010 | A-42、committed candidate result/evidence、frozen refinement strategy | 同 Run verification phase；默认 `standard`，可确定跳过或返回修复 continuation | CTR-ITEM-07-006；CTR-ITEM-01-010；CTR-ITEM-09-008/009 | BEH-ITEM-08-015、BEH-ITEM-08-016 |
 
 ## 4. 唯一 future file owner
 
@@ -40,22 +42,26 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 | 001 | `packages/sdk/src/agent/domain/run.ts`、`turn.ts`、`lifecycle.ts`、`control-command.ts` |
 | 002 | `packages/sdk/src/agent/application/start-agent.ts` |
 | 003 | `packages/sdk/src/agent/application/continue-agent.ts` |
-| 004 | `packages/sdk/src/agent/application/agent-loop.ts`、`packages/sdk/src/agent/ports/model-caller.ts`、`tool-broker.ts`、`pending-input-owner.ts` |
+| 004 | `packages/sdk/src/agent/application/agent-loop.ts`、`packages/sdk/src/agent/ports/model-caller.ts`、`tool-broker.ts`、`pending-owner.ts` |
 | 005 | `packages/sdk/src/agent/application/control-agent.ts` |
 | 006 | `packages/sdk/src/agent/domain/budget-accounting.ts`、`packages/sdk/src/agent/application/budget-ledger.ts`；`AgentBudget` value object只读消费 ITEM-07 owner |
 | 007 | `packages/sdk/src/agent/domain/event.ts`、`packages/sdk/src/agent/application/project-agent-event.ts`、`packages/sdk/src/public/agent/event.ts` |
 | 008 | `packages/sdk/src/agent/application/recover-agent.ts`、`packages/sdk/src/testing/scripted-agent-driver.ts`、`loop-fixtures.ts`、`packages/sdk/test/item-08/**`、`examples/minimal-agent/basic-loop.ts` |
+| 009 | `packages/sdk/src/agent/domain/steer.ts`、`packages/sdk/src/agent/application/steer-agent.ts`、`packages/sdk/test/item-08/steer.test.ts` |
+| 010 | `packages/sdk/src/agent/domain/refinement.ts`、`packages/sdk/src/agent/application/run-verification.ts`、`packages/sdk/test/item-08/refinement.test.ts` |
 
 Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM-10 Effect、ITEM-14 executor/scheduler、Host/provider adapters 为 deny scope。全部 Action还禁止修改 requirements/architecture/SSOT/其他 Item docs、未登记 vendor 或 Adeptify path。
 
 ## 5. Fixtures
 
-| ID | Path | Oracle |
+| ID | Path | 验收测试 |
 |---|---|---|
 | FX-ITEM-08-001 | `packages/sdk/test/fixtures/item-08/run-transitions.v1.json` | 每个 state×typed `AgentCommandIntent` 得到精确 next state/error；未知 kind/product DTO dispatch=0；无未枚举 transition |
 | FX-ITEM-08-002 | `packages/sdk/test/fixtures/item-08/scripted-loop.v1.json` | no-tool、single-tool、multi-tool logical order、waiting-input transcript snapshot |
 | FX-ITEM-08-003 | `packages/sdk/test/fixtures/item-08/budget-ledger.v1.json` | reserve/known commit/refund；unknown commit full reservation；下一调用 count=0 on exhausted |
 | FX-ITEM-08-004 | `packages/sdk/test/fixtures/item-08/crash-fences.v1.json` | model/tool/observation/terminal 每 fence 的 restart state、dispatch count、reconcile result |
+| FX-ITEM-08-005 | `packages/sdk/test/fixtures/item-08/steer-races.v1.json` | enqueue/replay/overflow/stop/pause/Pending 竞态；仅下一 safe model boundary 消费，Turn/model/cwd/output schema 不变 |
+| FX-ITEM-08-006 | `packages/sdk/test/fixtures/item-08/refinement.v1.json` | on/off、verification pass/fail/repair-budget-exhausted/crash 的唯一同 Run 结果 |
 
 全部 hand-authored/generated、无真实 prompt/secret/path，schema `item-08-fixture/1`；oracle 更新必须说明 Contract version 影响。
 
@@ -65,9 +71,9 @@ Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM
 
 | ID | argv | Timeout | Proves | Evidence |
 |---|---|---:|---|---|
-| VAL-ITEM-08-001 | `pnpm --filter @prologue/sdk test -- item-08` | 180s | CTR-ITEM-08-001～CTR-ITEM-08-006；BEH-ITEM-08-001～BEH-ITEM-08-012 | `artifacts/evidence/ITEM-08/VAL-ITEM-08-001.json` |
-| VAL-ITEM-08-002 | `pnpm --filter @prologue/sdk test:contract -- agent-loop` | 180s | scripted port/Mock parity、recovery | `artifacts/evidence/ITEM-08/VAL-ITEM-08-002.json` |
-| VAL-ITEM-08-003 | `pnpm --filter @prologue/sdk api-report` | 120s | start/continue/control/event API v1 | `artifacts/evidence/ITEM-08/VAL-ITEM-08-003.json` |
+| VAL-ITEM-08-001 | `pnpm --filter @prologue/sdk test -- item-08` | 180s | CTR-ITEM-08-001～CTR-ITEM-08-008；BEH-ITEM-08-001～BEH-ITEM-08-016 | Git/CI test result |
+| VAL-ITEM-08-002 | `pnpm --filter @prologue/sdk test:contract -- agent-loop` | 180s | scripted port/Mock parity、recovery | Git/CI test result |
+| VAL-ITEM-08-003 | `pnpm --filter @prologue/sdk api-report` | 120s | start/continue/control/event API v1 | Git/CI test result |
 
 ## 7. 失败、partial、crash、rollback、handoff
 
@@ -79,4 +85,4 @@ Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM
 
 ## 8. 退出门
 
-一个 Run 同时最多一个 active Turn lease；全部 control transition 唯一；continuePending 不插伪 user message；预算默认有界且 unknown 不退款；stop/retry 不重放未知副作用；public events 只投影 ITEM-04 canonical facts；Mock 不冒充 Provider/Host 安全。
+一个 Run 同时最多一个 active Turn lease；全部 control transition 唯一；continuePending 不插伪 user message；steer 只在当前 Turn 的下一安全模型边界消费且不改变冻结解析；refinement=on 默认执行同 Run standard verification；预算默认有界且 unknown 不退款；stop/retry 不重放未知副作用；public events 只投影 ITEM-04 canonical facts；Mock 不冒充 Provider/Host 安全。

@@ -1,75 +1,55 @@
 # ITEM-10 HITL 与 Effect Contract
 
-Contract version `1`. Public HITL入口属于 `@prologue/sdk/agent`；internal `EffectPipeline` 是 ITEM-14/15/21/23/28 的唯一副作用 application contract。Refs 使用 `pending-input`、`decision-gate`、`effect`、`authorization-grant` 等 lower-kebab kind；owner由Runtime派生。
+Contract version `2`. Public HITL 入口属于 `@prologue/sdk/agent`；internal `EffectPipeline` 是 ITEM-14/15/21/23/28 的唯一副作用 application contract。全部等人状态只使用一个 durable `pending` kind；`pending-input` / `decision-gate` 仅是迁移期读取 alias，canonical write/event/output 不再产生旧 kind。owner 由 Runtime 派生。
 
 ## CTR-ITEM-10-001 Public commands and identity
 
 ```ts
-type PendingInputState = "open" | "resolved" | "cancelled" | "expired";
-type DecisionGateState = "open" | "resolved" | "cancelled" | "expired";
+type PendingState = "open" | "resolved" | "cancelled" | "expired";
+type PendingKind = "text" | "single_choice" | "confirmation" | "effect_approval";
 
-interface RespondInputCommand {
-  requestRef: ExactRef<"pending-input">;
+interface RespondPendingCommand {
+  pendingRef: ExactRef<"pending">;
   expectedRevision: number;
   idempotencyKey: string;
   response:
     | { kind: "text"; text: string }
-    | { kind: "single-choice"; optionId: string }
-    | { kind: "confirmation"; confirmed: boolean };
-}
-interface RespondDecisionCommand {
-  gateRef: ExactRef<"decision-gate">;
-  expectedRevision: number;
-  idempotencyKey: string;
-  decision:
+    | { kind: "single_choice"; optionId: string }
+    | { kind: "confirmation"; confirmed: boolean }
     | { kind: "allow" }
     | { kind: "adjust"; canonicalInput: CanonicalValue }
     | { kind: "deny"; reasonCode?: string }
     | { kind: "later" };
 }
 interface HitlFacade {
-  respondInput(input: RespondInputCommand): Promise<ResponseReceipt>;
-  respondDecision(input: RespondDecisionCommand): Promise<DecisionReceipt>;
-  getPendingInput(ref: ExactRef<"pending-input">): Promise<PendingInputSnapshot>;
-  getDecisionGate(ref: ExactRef<"decision-gate">): Promise<DecisionGateSnapshot>;
+  respondPending(input: RespondPendingCommand): Promise<PendingResponseReceipt>;
+  getPending(ref: ExactRef<"pending">): Promise<PendingSnapshot>;
   getEffect(ref: ExactRef<"effect">): Promise<EffectSnapshot>;
   reconcileEffect(input: ReconcileEffectCommand): Promise<EffectReceipt | EffectSnapshot>;
 }
 
-interface PendingInputSnapshot {
-  ref: ExactRef<"pending-input">;
+interface PendingSnapshot {
+  ref: ExactRef<"pending">;
   sessionRef: ExactRef<"session">;
   operationRef: ExactRef<"operation">;
-  state: PendingInputState;
-  responseKind: "text" | "single-choice" | "confirmation";
+  effectRef?: ExactRef<"effect">;
+  state: PendingState;
+  kind: PendingKind;
   optionIds?: readonly string[];
   safePromptSummary: string;
   expiresAt: string;
   revision: number;
 }
-interface DecisionGateSnapshot {
-  ref: ExactRef<"decision-gate">;
-  effectRef: ExactRef<"effect">;
-  state: DecisionGateState;
-  safeSummary: SafeApprovalSummary;
-  expiresAt: string;
-  revision: number;
-}
-interface ResponseReceipt {
-  ref: ExactRef<"response-receipt">;
-  requestRef: ExactRef<"pending-input">;
+interface PendingResponseReceipt {
+  ref: ExactRef<"pending-response-receipt">;
+  pendingRef: ExactRef<"pending">;
   responseRevision: number;
-  outcome: "accepted" | "rejected";
+  outcome: "accepted" | "rejected" | "deferred";
+  decision?: "allow" | "adjust" | "deny" | "later";
+  effectRef?: ExactRef<"effect">;
   operationRef: ExactRef<"operation">;
   respondedAt: string;
-  responseFingerprint: string;
-}
-interface DecisionReceipt {
-  ref: ExactRef<"decision-receipt">;
-  gateRef: ExactRef<"decision-gate">;
-  effectRef: ExactRef<"effect">;
-  decision: "allow" | "adjust" | "deny" | "later";
-  gateRevision: number;
+  fingerprint: string;
   grantRef?: ExactRef<"authorization-grant">;
   denialRef?: ExactRef<"denial-receipt">;
   adjustedEffectRef?: ExactRef<"effect">;
@@ -84,21 +64,21 @@ interface ReconcileEffectCommand {
 }
 ```
 
-Command不得包含 app/owner/principal。文本、option、adjustment持久化前经过size/schema/sensitivity校验；public snapshot/event不回显正文。
+Command 不得包含 app/owner/principal。响应 union 必须与已冻结 `Pending.kind` 匹配；`allow/adjust/deny/later` 只对 `effect_approval` 有效。文本、option、adjustment 持久化前经过 size/schema/sensitivity 校验；public snapshot/event 不回显正文。
 
-## CTR-ITEM-10-002 PendingInput output
+## CTR-ITEM-10-002 Pending output
 
-`respondInput` 返回 immutable `ResponseReceipt`：requestRef、responseRevision、`accepted | rejected` outcome、operationRef、respondedAt。仅 open/current revision可响应。Operation cancel使 request=`cancelled`；clock expiry使 request=`expired`；二者均不可再响应且executor=0。
+`respondPending` 返回 immutable `PendingResponseReceipt`；pendingRef、responseRevision、outcome、operationRef、respondedAt 与 fingerprint。仅 open/current revision 可响应。Operation cancel 使 Pending=`cancelled`；clock expiry 使 Pending=`expired`；二者均不可再响应且 executor=0。
 
 同 idempotencyKey + canonical command返回原receipt；同key异input=`IDEMPOTENCY_CONFLICT`。
 
-## CTR-ITEM-10-003 DecisionGate and approval
+## CTR-ITEM-10-003 Effect approval via Pending
 
 - allow：产生 one-shot `AuthorizationGrant`。
 - adjust：创建新 Effect revision，旧fingerprint/grant全部失效并回`prepared`。
 - deny：Effect=`denied` + `DenialReceipt`。
-- later：Gate保持`open`的新revision，不产生grant、不延长Effect input expiry；Consumer需按新revision响应。
-- Gate/approval expiry：Gate=`expired`、Effect=`denied(reason=approval-expired)`；**不得自动 reprepare**。
+- later：Pending 保持 `open` 的新 revision，不产生 grant、不延长 Effect input expiry；Consumer 需按新 revision 响应。
+- approval expiry：Pending=`expired`、Effect=`denied(reason=approval-expired)`；**不得自动 reprepare**。
 
 Grant绑定 Runtime-derived owner、session、operation、Effect ref/revision、canonical Effect class、capability、exact implementation ref、input hash、permission snapshot hash、expiry、single-use nonce与response-channel proof。
 
@@ -145,7 +125,7 @@ interface AuthorizeEffectInput {
 }
 type AuthorizationOutcome =
   | { kind: "authorized"; effect: EffectSnapshot & { state: "authorized" }; grantRef?: ExactRef<"authorization-grant"> }
-  | { kind: "awaiting-approval"; effect: EffectSnapshot & { state: "awaiting-approval" }; gateRef: ExactRef<"decision-gate"> }
+  | { kind: "awaiting-approval"; effect: EffectSnapshot & { state: "awaiting-approval" }; pendingRef: ExactRef<"pending"> }
   | { kind: "denied"; effect: EffectSnapshot & { state: "denied" }; denialRef: ExactRef<"denial-receipt"> };
 interface BeginDispatchInput {
   effectRef: ExactRef<"effect">;
@@ -196,7 +176,7 @@ interface EffectSnapshot {
   inputHash: string;
   permissionSnapshotRef: ExactRef<"permission-snapshot">;
   policyReceiptRef?: ExactRef<"policy-receipt">;
-  gateRef?: ExactRef<"decision-gate">;
+  approvalPendingRef?: ExactRef<"pending">;
   grantRef?: ExactRef<"authorization-grant">;
   fenceRef?: ExactRef<"dispatch-fence">;
   terminalReceiptRef?: ExactRef<"effect-receipt">;
@@ -230,12 +210,13 @@ reconciliation-required → succeeded | failed | reconciliation-required
 
 | code | category | retryable | recovery |
 |---|---|---:|---|
-| `HITL_REQUEST_NOT_FOUND` | validation | false | none |
-| `HITL_RESPONSE_INVALID` | validation | false | none |
-| `HITL_STALE_REVISION` | conflict | true | resume |
-| `HITL_ALREADY_RESOLVED` | conflict | false | resume |
-| `HITL_CANCELLED` | conflict | false | none |
-| `HITL_EXPIRED` | policy | false | none |
+| `PENDING_NOT_FOUND` | validation | false | none |
+| `PENDING_RESPONSE_INVALID` | validation | false | none |
+| `PENDING_KIND_MISMATCH` | validation | false | none |
+| `PENDING_STALE_REVISION` | conflict | true | resume |
+| `PENDING_ALREADY_RESOLVED` | conflict | false | resume |
+| `PENDING_CANCELLED` | conflict | false | none |
+| `PENDING_EXPIRED` | policy | false | none |
 | `EFFECT_CLASS_INVALID` | validation | false | none |
 | `EFFECT_POLICY_DENIED` | policy | false | none |
 | `EFFECT_APPROVAL_REQUIRED` | policy | false | resume |
@@ -250,11 +231,11 @@ safeContext只允许 refs/revision/state/reason/size；canonical input、secret�
 
 ## CTR-ITEM-10-007 Events
 
-公开payload types为 `pending-input.opened/resolved/cancelled/expired`、`decision-gate.opened/resolved/cancelled/expired`、`effect.prepared/authorized/dispatching/terminal/reconciliation-required`。全部经ITEM-04 journal/outbox分配sequence/cursor；本Item不得有第二emitter sequence。正文只进授权的ResultResource。
+公开 payload types 为 `pending.opened/resolved/cancelled/expired` 和 `effect.prepared/authorized/dispatching/terminal/reconciliation-required`；Pending event 必带非敏感 `kind`，不带响应正文。全部经 ITEM-04 journal/outbox 分配 sequence/cursor；本 Item 不得有第二 emitter sequence。正文只进授权的 ResultResource。
 
 ## CTR-ITEM-10-008 Mock
 
-MockHitlController/MockEffectLedger运行生产reducers、CAS、hash、virtual clock和crash fixtures。Mock executor只能返回脚本化`not-dispatched | durable-receipt | unknown`，不能证明真实Host安全。
+MockPendingController/MockEffectLedger 运行生产 reducers、CAS、fingerprint、virtual clock 和 crash fixtures。Mock executor 只能返回脚本化 `not-dispatched | durable-receipt | unknown`，不能证明真实 Host 安全。
 
 ## CTR-ITEM-10-009 Consumer
 
@@ -262,4 +243,4 @@ Consumer订阅安全snapshot/event并调用public methods；不能构造Grant/Fe
 
 ## CTR-ITEM-10-010 Versioning
 
-新增response/decision/Effect state/class、fingerprint字段、expiry/adjust/unknown恢复变化均breaking。新增可选安全摘要字段可兼容。任何grant scope放宽必须security breaking review；canonical Effect class不允许domain alias。
+新增 Pending kind/response、Effect state/class、fingerprint 字段、expiry/adjust/unknown 恢复变化均 breaking。新增可选安全摘要字段可兼容。任何 grant scope 放宽必须 security breaking review；canonical Effect class 不允许 domain alias。Legacy `pending-input/decision-gate` 只许由一次性 migration adapter 读取并映射到 `Pending`，禁止新写或双写。

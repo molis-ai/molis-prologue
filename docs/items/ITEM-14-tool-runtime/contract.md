@@ -137,7 +137,7 @@ ITEM-14唯一拥有：
 | `run-command` | `unknown` | CommandPort；Policy可按exact profile收紧 |
 | `script` | `unknown` | ScriptPort；source resource/no eval/declared outputs+checkpoints |
 | `web-fetch` | `safe_read` + required network capability | web content Host port；只读仍须network policy/Plan gate，不因class自动放行 |
-| `ask-user` | `user_visible_effect` | ITEM-10 single PendingInput；不拥有waiting state |
+| `ask-user` | `user_visible_effect` | ITEM-10 single `Pending`；不拥有 waiting state |
 
 `tool-search`、multimodal output、parent summary是P1 experimental。`web-search` 由 `CTR-ITEM-14-013` 作为独立、默认关闭的 P1 Provider adapter 交付；它与 `web-fetch` 不共享输入语义或 fallback。ToolSearch只返回bounded catalog snapshots，不给execute handle/attachment。
 
@@ -269,3 +269,32 @@ Provider descriptor、config、implementation fingerprint 与 endpoint binding �
 结果按 Provider rank 稳定归一，最多 20 项；重复 canonical URL 只保留首项并记录 truncation。Inline 只允许上面的有界 inert title/snippet；Provider raw response、任意正文、超限 snippet、二进制或扩展 provenance 必须写入标记为 untrusted 的 ResultResource，Tool observation/Event/TaskBoard 只保留安全摘要、计数、hash 与 refs。Provider 返回越界 URL、active content、无 provenance、超限结果或 schema drift 时 `WEB_SEARCH_RESULT_INVALID`，不得发布半成功结果。
 
 取消在 fence 前令 network dispatch=0；fence 后传递 AbortSignal。可证明未 dispatch/known-no-effect 才能失败或取消；已 dispatch 且无 durable receipt 时为 `WEB_SEARCH_OUTCOME_UNKNOWN` / `reconciliation-required`，自动 retry 和 fallback count 均为 0。相同 idempotency key/fingerprint 的 terminal replay 返回原 receipt/resource；不同 fingerprint 为 `IDEMPOTENCY_CONFLICT`。Mock 复用 exact selection、limits、normalization、redaction、cancel/reconcile/no-fallback 状态机，但不能声称证明真实 DNS/redirect、credential injection 或 Host network isolation。改变 selection、config fingerprint、network Effect class、limit、provenance/resource/redaction 或 fallback 语义属于 P1 Contract/security review。
+
+## CTR-ITEM-14-014 P0 system Tool closed set and thin adapters
+
+P0 agent recipe 只能暴露以下 exact builtin ids：
+
+```text
+read-file, write-file, edit-file, search-files, run-command, script, web-fetch,
+ask-user, exit-plan, spawn-subagent, invoke-skill, taskboard-ingest-plan,
+session-list, session-create, session-fork, session-send, session-wait,
+session-steer, session-archive, session-inject-items,
+browser-control, desktop-control
+```
+
+ITEM-14 只拥有这些 Tool 的 manifest、schema、broker adapter 与统一 model-visible output projection；不拥有对应业务状态。Primary service owner 为：
+
+| Tool ids | Delegated primary Contract |
+|---|---|
+| read/write/edit/search/run/script/web-fetch | CTR-ITEM-14-006/007 及 ITEM-13 ports |
+| ask-user | ITEM-10 `Pending(kind=text|single_choice|confirmation)` |
+| exit-plan / taskboard-ingest-plan | ITEM-09 mode/Board service |
+| spawn-subagent / session-list/create/fork/wait/archive | ITEM-17 orchestration service |
+| session-steer | ITEM-08 `steer` |
+| invoke-skill | ITEM-20 Skill invocation |
+| session-send / session-inject-items | ITEM-29 delivery service |
+| browser-control / desktop-control | ITEM-31 UI-control service |
+
+每个 adapter 只做 schema validation、exact-ref 解析、调用 primary application service、将结果投影为统一有界模型视图。Inline 结果共享唯一级限额；超限/正文/二进制只返回 summary + ResultResourceRef，禁止各 builtin 私自截断。模块未装配时 Tool 在 frozen snapshot 中为 unavailable/不可见，调用返回 `CAPABILITY_UNAVAILABLE` 且 primary service/effect dispatch=0。
+
+`web-search` / `tool-search` 保持 P1；Artifact Tool 按 ITEM-23 module-gated 扩展；Memory write 默认不暴露；Effect approval 是 ITEM-10 Pending 而非 Tool。任何新增 P0 system Tool id 或 adapter 改为状态 owner 均是 breaking review。

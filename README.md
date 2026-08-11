@@ -6,29 +6,20 @@
 - 不提供：Nexus / Cognia 等产品交互面与业务壳  
 - **不依赖** Adeptify SDK / monorepo 运行时；实现以 Prologue 自有 Contract 重建，任何源码复用必须先通过授权与 `VENDOR.md` 审查
 
-## 文档（唯一需求真相源）
+## 文档
 
-| 文件 | 说明 |
-|------|------|
-| **[docs/requirements.md](./docs/requirements.md)** | **完整需求文档 v1.8-draft** |
-| [docs/architecture.md](./docs/architecture.md) | Proposed 技术方案与调用链 |
-| [docs/development/ssot.md](./docs/development/ssot.md) | 里程碑、Item、依赖与状态唯一真相源 |
-| [docs/development/work-order-schema.md](./docs/development/work-order-schema.md) | Sol 设计到 Luna 执行的原子授权与证据格式 |
-| [docs/migration/README.md](./docs/migration/README.md) | Adeptify API、四消费者与 Nexus capability 迁移索引 |
-| [docs/product-scenarios.md](./docs/product-scenarios.md) | 快速 AI App 梯度与真实消费者 E2E |
-| [docs/reference-code-summary.md](./docs/reference-code-summary.md) | Adeptify / Pi / qm / CodePilot 本地源码实现摘要 |
-| [docs/VENDOR.md](./docs/VENDOR.md) | 来源、许可、授权与源码复用台账 |
+- 总入口：[docs/README.md](./docs/README.md)
+- 产品需求：[docs/product/requirements.md](./docs/product/requirements.md)
+- 开发入口：[docs/items/README.md](./docs/items/README.md)
+- 单个任务：从 Item README 打开对应的 `WO-*.md` 技术任务书。
 
 参考源码检出：`/Users/yijunwang/code/reference/{pi,qm}`（见该目录 README）。
 
-每个开发 Item 的 Plan / Contract / Behavior 位于 `docs/items/ITEM-*/`。
+每个 Item 的设计、Work Order 与附属资料全部位于自己的 `docs/items/ITEM-*/` 目录。
 
 ## 状态
 
-- 阶段：需求 v1.8-draft + Proposed 架构，30 个 Item、四消费者迁移与执行就绪设计进行中；Nexus 248 项已逐项完成设计 disposition，尚未关闭实现/消费者/负面证据
-- 实现：未开始  
-- 主基线：Adeptify SDK；目标是替换并优化其 SDK，同时保持第三方 App 独立嵌入
-- 补充对标：CodePilot、Codex、Claude Code、Grok Build、OpenCode、OpenClaw、Cursor、Vercel AI SDK、OpenAI Agents SDK、LangGraph、Mastra、[Pi](https://github.com/earendil-works/pi)、[qm](https://github.com/yc-software/qm)（仅引擎层；多人协同 P2）
+实时阶段、36 个 Item、依赖、阻塞和完成状态只看 [roadmap.md](./docs/items/ITEM-01-repository-governance/roadmap.md)。本 README 不复制进度。主基线是 Adeptify SDK；补充参考包括 CodePilot、Codex、Claude Code、Grok Build、OpenCode、OpenClaw、Cursor、Vercel AI SDK、OpenAI Agents SDK、LangGraph、Mastra、[Pi](https://github.com/earendil-works/pi) 与 [qm](https://github.com/yc-software/qm)。
 
 ## 与 Adeptify
 

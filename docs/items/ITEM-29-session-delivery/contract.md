@@ -1,6 +1,6 @@
 # ITEM-29 Session Delivery Contract
 
-Contract version：`1.0.0-draft.1`。公开入口为 `@prologue/sdk/delivery` 与 `runtime.deliveries`。
+Contract version：`1.0.0-draft.2`。公开入口为 `@prologue/sdk/delivery` 与 `runtime.deliveries`。
 
 ## 公共类型
 
@@ -11,7 +11,8 @@ export type DeliveryKind =
   | "response"
   | "handoff"
   | "status"
-  | "cancel_request";
+  | "cancel_request"
+  | "inject_items";
 
 export type DeliveryState =
   | "queued"
@@ -47,22 +48,38 @@ export interface DeliveryContext {
   readonly labels?: Readonly<Record<string, string>>;
 }
 
-export interface DeliveryEnvelope {
+export type DeliveryInjectionItem =
+  | { readonly kind: "text"; readonly text: string; readonly provenanceCode: string; readonly instructionRole: "data" }
+  | { readonly kind: "resource"; readonly ref: ResultResourceRef; readonly provenanceCode: string; readonly instructionRole: "data" };
+
+export interface DeliveryEnvelopeBase {
   readonly schemaVersion: 1;
   readonly deliveryRef: ExactRef<"delivery">;
   readonly owner: OwnerScope;
-  readonly kind: DeliveryKind;
   readonly source: DeliveryEndpoint;
   readonly recipient: DeliveryEndpoint;
   readonly correlationId: string;
   readonly replyTo?: ExactRef<"delivery">;
   readonly parentDeliveryRef?: ExactRef<"delivery">;
-  readonly body: DeliveryBody;
   readonly context: DeliveryContext;
   readonly createdAt: string;
   readonly expiresAt: string;
   readonly hopCount: number;
 }
+
+export type DeliveryEnvelope = DeliveryEnvelopeBase &
+  (
+    | {
+        readonly kind: Exclude<DeliveryKind, "inject_items">;
+        readonly body: DeliveryBody;
+        readonly injectedItems?: never;
+      }
+    | {
+        readonly kind: "inject_items";
+        readonly body?: never;
+        readonly injectedItems: readonly DeliveryInjectionItem[]; // runtime validator enforces 1..64
+      }
+  );
 
 export interface DeliverySnapshot {
   readonly envelope: DeliveryEnvelope;
@@ -99,14 +116,14 @@ export interface DeliveryQuery {
 }
 ```
 
-`inline.text` 的 UTF-8 大小上限为 16 KiB，`labels` 最多 16 项且 key/value 各不超过 64/256 bytes；超过界限必须改用 `ResultResourceRef`，不得截断后伪装为完整正文。`expiresAt` 必须晚于 `createdAt` 且不超过 policy ceiling。caller 不能直接提交 `hopCount`：无 parent 的 root delivery 为 `0`；有 `parentDeliveryRef` 时 service 校验 exact parent、owner/source lineage 后设为 `parent.hopCount + 1`。默认最大 hop 为 8、batch fan-out 为 32；policy 可以收紧。超过 ceiling 或 lineage 中重复出现相同 source→recipient edge 时 dispatch 前拒绝。response 的 reply-to 关联不增加 delegation hop。
+`inline.text` 的 UTF-8 大小上限为 16 KiB，`labels` 最多 16 项且 key/value 各不超过 64/256 bytes；超过界限必须改用 `ResultResourceRef`，不得截断后伪装为完整正文。普通种类必须有 `body` 且不得有 `injectedItems`；`inject_items` 必须有 1..64 个 `injectedItems` 且不得有 `body`，只能经 `injectItems` 创建。`expiresAt` 必须晚于 `createdAt` 且不超过 policy ceiling。caller 不能直接提交 `hopCount`：无 parent 的 root delivery 为 `0`；有 `parentDeliveryRef` 时 service 校验 exact parent、owner/source lineage 后设为 `parent.hopCount + 1`。默认最大 hop 为 8、batch fan-out 为 32；policy 可以收紧。超过 ceiling 或 lineage 中重复出现相同 source→recipient edge 时 dispatch 前拒绝。response 的 reply-to 关联不增加 delegation hop。
 
 ## 公共 facade
 
 ```ts
 export interface DeliveryService {
   enqueue(input: {
-    kind: Exclude<DeliveryKind, "response" | "cancel_request">;
+    kind: Exclude<DeliveryKind, "response" | "cancel_request" | "inject_items">;
     source: DeliveryEndpoint;
     recipient: DeliveryEndpoint;
     correlationId?: string;
@@ -132,6 +149,15 @@ export interface DeliveryService {
     readonly receipts: readonly DeliveryMutationReceipt[];
     readonly replayed: boolean;
   }>;
+
+  injectItems(input: {
+    source: DeliveryEndpoint;
+    recipient: DeliveryEndpoint;
+    items: readonly DeliveryInjectionItem[]; // 1..64
+    correlationId?: string;
+    ttlMs: number;
+    meta: DeliveryCommandMeta;
+  }): Promise<DeliveryMutationReceipt>;
 
   accept(input: {
     deliveryRef: ExactRef<"delivery">;
@@ -239,6 +265,16 @@ export interface DeliveryPolicyPort {
     readonly contextRefs: DeliveryContext;
   }): Promise<PolicyDecision>;
 }
+
+export interface SessionInjectionPort {
+  commit(input: {
+    deliveryRef: ExactRef<"delivery">;
+    recipientSessionRef: ExactRef<"session">;
+    items: readonly DeliveryInjectionItem[];
+    idempotencyKey: string;
+  }): Promise<ExactRef<"session-injection-receipt">>;
+  status(deliveryRef: ExactRef<"delivery">): Promise<"absent" | "committed" | "unknown">;
+}
 ```
 
 Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt，不能改 journal。TaskBoard、Session 与 Agent services 通过各自 command surface 消费 delivery receipt，不得由 DeliveryRepository 代写。
@@ -259,6 +295,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 | `CTR-ITEM-29-010` | policy / context | narrowed ref-only context → allow/ask/deny receipt | `DELIVERY_CONTEXT_FORBIDDEN`、`DELIVERY_CROSS_OWNER_DENIED`、`DELIVERY_APPROVAL_REQUIRED` | production evaluator + explicit capability fake；broker/consumer | policy fingerprint `1` |
 | `CTR-ITEM-29-011` | Runtime / Mock parity | same public facade/state/error fixtures → parity report | `MOCK_CAPABILITY_NOT_CONFIGURED`、`MOCK_CONTRACT_MISMATCH`、`MOCK_SECURITY_CLAIM_FORBIDDEN` | `createDeliveryTestKit`；tests / clean consumer | follows public major |
 | `CTR-ITEM-29-012` | migration / compatibility | Nexus/Flyleaf-shaped delivery fixtures → conformance and cutover evidence | `DELIVERY_LEGACY_REF_UNRESOLVED`、`DELIVERY_LEGACY_STATE_UNSUPPORTED`、`DELIVERY_MIGRATION_INCOMPLETE` | recorded legacy fixtures；ITEM-30 / Flyleaf | adapter schema versioned；no silent latest |
+| `CTR-ITEM-29-013` | `injectItems` / session-inject-items target | 1..64 typed data-only items + exact source/recipient → delivery + exact Session injection receipt | `DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`、`DELIVERY_RECIPIENT_NOT_FOUND`、`DELIVERY_POLICY_DENIED`、`DELIVERY_RECONCILIATION_REQUIRED` | scripted SessionInjectionPort；ITEM-14 system Tool/Agent | protocol `1`；item always untrusted |
 
 `CTR-ITEM-29-001/002/003/004/005/006/009` 的 public 输入均遵守 Runtime-derived owner rule；测试必须对每个 command/query 注入伪造 `owner/appId/ownerSubjectId/principalId/subjectId` 并证明 schema validation 在 durable write/query 前拒绝。Internal repository/policy records 必须带 canonical `OwnerScope { appId, ownerSubjectId }`，且只能由 composition/application service 构造。
 
@@ -273,7 +310,7 @@ delivered -> accepted | rejected | cancelled | expired
 accepted -> responded | rejected | cancelled | expired
 ```
 
-- `notify | status | response | cancel_request` 在 `delivered` 即业务终态，不能 accept/respond。
+- `notify | status | response | cancel_request | inject_items` 在 `delivered` 即业务终态，不能 accept/respond。`inject_items` 只有在 exact Session injection receipt 已 durable 后才能标 delivered。
 - `request | handoff` 才能进入 `accepted`；只有已 `accepted` 的记录可以 `respond`。
 - `rejected | responded | expired | cancelled | reconciliation_required` 为终态。`reconciliation_required` 只能由显式 reconcile workflow 生成新的 evidence/attempt，不能原地自动重发。
 - cancel 与 respond 以 repository CAS 决胜；失败方收到稳定 conflict receipt，不得覆盖赢家。
@@ -281,7 +318,7 @@ accepted -> responded | rejected | cancelled | expired
 
 ## 身份、幂等与并发不变量
 
-- canonical command fingerprint 包含 owner、kind、source/recipient exact refs、correlation/reply-to、parent exact ref、derived hop/lineage fingerprint、body digest、context ref digest、TTL 与 command schema；同 key 不同 fingerprint 返回 `IDEMPOTENCY_CONFLICT`。
+- canonical command fingerprint 包含 owner、kind、source/recipient exact refs、correlation/reply-to、parent exact ref、derived hop/lineage fingerprint、普通 body digest 或 canonical injected-items digest、context ref digest、TTL 与 command schema；同 key 不同 fingerprint 返回 `IDEMPOTENCY_CONFLICT`。
 - 同 key 同 fingerprint 返回原 receipt，不能新建 Delivery 或重新 dispatch。
 - batch 在单一 repository transaction 中完整 commit 或不 commit；返回顺序按 canonical recipient ordering，duplicate recipient 在 validation 阶段拒绝。
 - `correlationId` 是关联键而非 authority；读取/响应仍需 exact ref、owner 和 recipient 校验。
@@ -295,3 +332,9 @@ accepted -> responded | rejected | cancelled | expired
 - 新增可选 field 或 DeliveryKind 需要 minor + unknown-kind safe handling；删除/重解释 field、状态转换、幂等 fingerprint、权限或 TTL 语义属于 major/security review。
 - Mock 使用同一 validator、fingerprint、reducer 与 error mapping；未注入 durable repository/transport 时必须声明 capability 不可用，不得声称 crash-safe 或 remote-delivered。
 - 消费方只能从 `@prologue/sdk/delivery` 或 runtime facade 导入；不得 deep import repository/transport 实现。
+
+### `inject_items` trust / crash boundary
+
+`inject_items` 只向目标 Session 注入数据项，不允许 system/developer instruction、Pending response、permission/grant、Tool attachment 或裸路径。所有项均以 `instructionRole="data"` 进入 ITEM-11 untrusted provenance 规则，不能提权或改变冻结 Run。ITEM-29 只编排 `SessionInjectionPort`，Session/Context journal 的唯一 writer 仍是 ITEM-04/11。
+
+Delivery journal commit 后、Session injection receipt 前 crash 时必须先查 `status(deliveryRef)`；`committed` 只补 delivery terminal，`absent` 仅在可证明未调用时允许用原 idempotency identity 调用，`unknown` 进 `reconciliation_required` 且自动重放=0。

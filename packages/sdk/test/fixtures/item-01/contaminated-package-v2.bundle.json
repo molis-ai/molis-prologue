@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "fixtureId": "FX-ITEM-01-005",
+  "files": {
+    "package.json": "{\n  \"name\": \"@prologue/sdk\",\n  \"version\": \"1.0.0-rc.3\",\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"@adeptify/client-core\": \"1.0.0\"\n  }\n}\n",
+    "dist/index.js": "export const token = \"sk-fakeSecretValue000111222333\";\n",
+    "vendor/unregistered-slice.js": "/* SOURCE: unregistered copy */\nexport const x = 1;\n"
+  },
+  "archiveMutationIds": [
+    "gzip-bad-magic",
+    "gzip-reserved-flags",
+    "gzip-crc",
+    "gzip-isize",
+    "gzip-concatenated",
+    "gzip-trailing",
+    "tar-bad-checksum",
+    "tar-bad-magic",
+    "tar-base256",
+    "tar-short-terminator",
+    "tar-nonzero-tail",
+    "path-absolute",
+    "path-traversal",
+    "path-backslash",
+    "path-nul",
+    "duplicate-raw",
+    "duplicate-pax",
+    "symlink",
+    "hardlink",
+    "device",
+    "fifo",
+    "global-pax",
+    "gnu-long-path",
+    "unknown-type"
+  ],
+  "oracle": {
+    "requiredRuleIds": [
+      "FORBIDDEN_DEPENDENCY",
+      "PACKAGE_CONTENT_FORBIDDEN",
+      "SECRET_DETECTED",
+      "UNREGISTERED_VENDOR"
+    ],
+    "mustNotContain": [
+      "sk-fakeSecretValue000111222333",
+      "fakeSecretValue",
+      "/Users/",
+      "\\\\Users\\\\"
+    ]
+  }
+}

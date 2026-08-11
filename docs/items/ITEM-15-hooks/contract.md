@@ -2,7 +2,7 @@
 
 Contract version：1。公开入口为 runtime.hooks。
 
-P0 `HookEventType` 固定为：`PreToolUse | PostToolUse | PostToolUseFailure | SessionStart | SessionEnd | Stop | StopFailure`。P1 才可增加 `UserPromptSubmit | PreCompact | PostCompact | SubagentStart | SubagentStop | TaskCreated | TaskCompleted`，且必须以独立 minor schema 与 unavailable gate 发布；不能把 P1 event 当作 P0 完成前置。`SubagentEnd`、`TaskAssigned` 不作为这些 requirement ID 的 alias，若未来需要必须另立 Contract。
+P0 `HookEventType` 固定为：`PreToolUse | PostToolUse | PostToolUseFailure | SessionStart | SessionEnd | Stop | StopFailure`。P1 才可增加 `UserPromptSubmit | PreCompact | PostCompact | SubagentStart | SubagentFinalize | SubagentStop | TaskCreated | TaskCompleted`，且必须以独立 minor schema 与 unavailable gate 发布；不能把 P1 event 当作 P0 完成前置。`SubagentEnd`、`TaskAssigned` 不作为这些 requirement ID 的 alias，若未来需要必须另立 Contract。
 
 ## CTR-ITEM-15-001 注册输入
 
@@ -110,7 +110,7 @@ event payload、outcome、ordering、failure policy 与 handler kind 均版本�
 
 ## CTR-ITEM-15-013 P1 lifecycle event catalog / order / replay / redaction
 
-P1 catalog 只有以下七种 exact event；每种都消费 owning Item 的 canonical event/receipt，不建立 Prompt、Compaction、TaskBoard 或 Subagent 第二状态源：
+P1 catalog 只有以下八种 exact event；每种都消费 owning Item 的 canonical event/receipt，不建立 Prompt、Compaction、TaskBoard 或 Subagent 第二状态源：
 
 | Event | Source boundary | Allowed outcome / failure |
 |---|---|---|
@@ -118,6 +118,7 @@ P1 catalog 只有以下七种 exact event；每种都消费 owning Item 的 cano
 | `PreCompact` | ITEM-11 exact compaction Operation 已 prepared、source Context fingerprint 与 strategy/budget 已冻结，commit 前 | `continue | block`；不能改正文/strategy/owner；failure fail closed，compaction commit=0 |
 | `PostCompact` | ITEM-11 compaction receipt、output Context/ResultResource 与 journal commit 已 durable 后 | continue/annotation only；failure 为独立 Hook receipt，不回滚 compaction |
 | `SubagentStart` | ITEM-17 child Run identity、parent link、permission/model/context snapshots 已 durable，child 首个工作 dispatch 前 | `continue | block`；failure fail closed，child work dispatch=0；不删除已 durable identity |
+| `SubagentFinalize` | ITEM-17 candidate result/evidence 已 durable、terminal success CAS 前 | `continue | block | annotation`；failure fail closed，terminal success commit=0 |
 | `SubagentStop` | ITEM-17 stop/terminal/reconciliation truth 已 durable 后 | continue/annotation only；不能阻止 stop 或把 unknown 改 success |
 | `TaskCreated` | ITEM-09 Board mutation receipt 与 node revision 已 durable 后 | continue/annotation only；不能 uncreate/rewrite task |
 | `TaskCompleted` | ITEM-09 terminal node receipt 与 Board revision 已 durable 后 | continue/annotation only；不能改 terminal state 或触发 task retry |
@@ -127,7 +128,8 @@ P1 envelope schema 独立为 additive minor：
 ```ts
 type P1HookEventType =
   | "UserPromptSubmit" | "PreCompact" | "PostCompact"
-  | "SubagentStart" | "SubagentStop" | "TaskCreated" | "TaskCompleted";
+  | "SubagentStart" | "SubagentFinalize" | "SubagentStop"
+  | "TaskCreated" | "TaskCompleted";
 
 interface P1LifecycleHookEventEnvelope {
   schemaVersion: 2;
@@ -151,7 +153,7 @@ interface P1LifecycleHookEventEnvelope {
 
 Producer capability、exact subject/source receipt 与 owner/session/run linkage 必须在 delivery 前验证。若 producer 未装配/声明 unavailable、source cursor gap、source receipt missing/corrupt 或 refs 跨 owner，返回 `HOOK_EVENT_SOURCE_UNAVAILABLE | HOOK_EVENT_SOURCE_GAP | HOOK_OUTPUT_INVALID`；不得合成 event、借 P0 event 代替、跳到 latest ref 或触发 handler。
 
-跨 event 的可观察顺序以 ITEM-04 source cursor/sequence 与 owning state machine 的 causal boundary 为准；HookBus 不按 wall clock 重排。单 event 内继续按 `priority → registrationSequence → hook exact id`。`PreCompact` 必须先于同一 compaction receipt 的 `PostCompact`；`SubagentStart` 先于该 child 的首个 work event，`SubagentStop` 不早于 stop/terminal truth；`TaskCreated` 不晚于同 node 可被 assignment/execute 消费，`TaskCompleted` 不早于 terminal commit。并发 child/task 可以交错，但每个 source chain 的 sequence 单调且 receipt 保留 original cursor。
+跨 event 的可观察顺序以 ITEM-04 source cursor/sequence 与 owning state machine 的 causal boundary 为准；HookBus 不按 wall clock 重排。单 event 内继续按 `priority → registrationSequence → hook exact id`。`PreCompact` 必须先于同一 compaction receipt 的 `PostCompact`；`SubagentStart` 先于该 child 的首个 work event，`SubagentFinalize` 在 candidate durable 之后、terminal success CAS 之前，`SubagentStop` 不早于 stop/terminal truth；`TaskCreated` 不晚于同 node 可被 assignment/execute 消费，`TaskCompleted` 不早于 terminal commit。并发 child/task 可以交错，但每个 source chain 的 sequence 单调且 receipt 保留 original cursor。
 
 `deliveryKey = hash(event schema version + event type + sourceEventRef + sourceSequence + exact subjectRef + owner/session/run)`。同 `hookRef + deliveryKey + event fingerprint` 最多一个 committed receipt；恢复重复投递只返回原 receipt，changed fingerprint 为 `IDEMPOTENCY_CONFLICT`。Pre event 在 handler outcome unknown 时按 retrySafety 处理，证据不足即 reconciliation；post event failure 只写独立 receipt。
 
@@ -276,7 +278,8 @@ type HookEventType =
   | "PreToolUse" | "PostToolUse" | "PostToolUseFailure"
   | "SessionStart" | "SessionEnd" | "Stop" | "StopFailure"
   | "UserPromptSubmit" | "PreCompact" | "PostCompact"
-  | "SubagentStart" | "SubagentStop" | "TaskCreated" | "TaskCompleted";
+  | "SubagentStart" | "SubagentFinalize" | "SubagentStop"
+  | "TaskCreated" | "TaskCompleted";
 type HookSubjectRef =
   | ExactRef<"tool"> | ExactRef<"tool-receipt"> | ExactRef<"session">
   | ExactRef<"agent-run"> | ExactRef<"turn"> | ExactRef<"agent-iteration">
@@ -366,6 +369,7 @@ reasoning/tool/text lane 的 `available | partial | unavailable`、Call/Iteratio
 | `UserPromptSubmit` | continue/block/rewrite bounded refs | fail closed；new model/tool dispatch=0 | block/failure停止；rewrite重验后继续 |
 | `PreCompact` / `SubagentStart` | continue/block | fail closed；target commit/work dispatch=0 | block/failure停止目标新工作 |
 | `PostCompact` / `SubagentStop` / `TaskCreated` / `TaskCompleted` | continue/annotation only | 独立 failed receipt | 总是继续，不改变 source truth |
+| `SubagentFinalize` | continue/block/annotation | fail closed；child terminal commit=0 | 终止前唯一 blocking review hook；不改写 post-terminal `SubagentStop` |
 
 - 同一 `hookRef + deliveryKey + event fingerprint` 最多一个 committed receipt。同 key 不同 fingerprint 为 `IDEMPOTENCY_CONFLICT`。
 - `pure|idempotent_by_delivery_key` callback 在无 committed outcome 且可证明未外部 dispatch 时可重试；`non_idempotent` callback outcome 未知直接 `reconciliation_required`。
@@ -388,3 +392,7 @@ reasoning/tool/text lane 的 `available | partial | unavailable`、Call/Iteratio
 safeContext 只含 lower-kebab exact refs、revision、state、reason code、limit/hash；无正文、路径、argv、secret。
 
 Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol、receipt schema 分别版本化。改变 retrySafety、event vocabulary/failure table、source-causal ordering、rewrite point、Effect mapping、exact handler selection、redaction/no-fallback 或 default reentrancy 属 breaking/security change；P1 event/handler 必须 capability gate + additive minor。
+
+## CTR-ITEM-15-014 `SubagentFinalize` pre-terminal hook（P1）
+
+`SubagentFinalize` 只能在 ITEM-17 child 已有 candidate result/evidence、但 terminal state 尚未提交时触发。Payload 只含 child/Run/assignment exact refs、candidate ResultResource/evidence refs、frozen refinement strategy ref、remaining budget 与 safe summary；不含 raw transcript/reasoning/secret/path。Outcome 固定为 `continue | block | annotate`；block/handler failure/timeout 使 terminal success commit=0，后续由 ITEM-17 按冻结 refinement policy 处理。一旦 child terminal 已 durable，该 Hook 不得补发或改写事实；post-terminal `SubagentStop` 继续保持 observation-only。
