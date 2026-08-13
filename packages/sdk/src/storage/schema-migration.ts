@@ -43,6 +43,14 @@ const INSPECT_RECEIPT_KEYS = ["currentVersion", "integrityDigest"] as const;
 const APPLY_RECEIPT_KEYS = ["currentVersion", "targetVersion", "stepReceipts"] as const;
 const STEP_RECEIPT_KEYS = ["stepId", "state", "digest"] as const;
 
+const CURRENT_RUNTIME_MIGRATION_CATALOG = Object.freeze([
+  Object.freeze({
+    stepId: "runtime-schema.compat-epoch:0-1",
+    fromVersion: 0,
+    toVersion: 1,
+  }),
+] as const);
+
 const MAX_SCHEMA_VERSION = 2_147_483_647;
 const MAX_FENCE = 18_446_744_073_709_551_615n;
 const MIGRATION_SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
@@ -459,6 +467,21 @@ function normalizeHostFailure(error: unknown): RuntimeHostError {
 
   const context = readSafeErrorContext(error);
   return createRuntimeHostError(codeDescriptor.value, context);
+}
+
+export function getCurrentRuntimeMigrationCatalog(): readonly Readonly<{
+  stepId: string;
+  fromVersion: number;
+  toVersion: number;
+}>[] {
+  const step = CURRENT_RUNTIME_MIGRATION_CATALOG[0];
+  return Object.freeze([
+    Object.freeze({
+      stepId: step.stepId,
+      fromVersion: step.fromVersion,
+      toVersion: step.toVersion,
+    }),
+  ]);
 }
 
 export function createSchemaMigrationCoordinator(input: Readonly<{

@@ -6,7 +6,7 @@
 |---|---|
 | 版本 | v0.28 |
 | 日期 | 2026-08-11 |
-| 当前阶段 | M1/M2 主链路推进；ITEM-01已验收至WO-011-A，ITEM-02已验收至WO-006-A。WO-011-A完成pre-Host plan-validator authority并通过focused `38/38`、strict与fresh review `0/0/0`；ITEM-02 WO-007当前仅余production migration catalog authority blocker，Designer按design starvation正在冻结最近amendment，不提前升 ready |
+| 当前阶段 | M1/M2 主链路推进；ITEM-01已验收至WO-011-A，ITEM-02已验收至WO-006-B。Pre-Host plan validator与production migration catalog authority已闭合；ITEM-02 WO-007仍有receipt version、lease key与fence fingerprint三项Host owner blocker，Designer按design starvation收敛最近correction，不提前升 ready |
 | 开发顺序 | 按 Work Order 前置关系执行；前置相同且文件不冲突时可并行，不机械按 Item 编号串行 |
 | 执行者 | 不绑定模型或 Agent 产品；任何 Runtime 只要遵守 WO 边界并通过测试即可执行 |
 | 状态 owner | 本文件；其他文档只做入口或设计说明 |
@@ -55,7 +55,7 @@
 | Item | Outcome | 覆盖 | 起始 hard prerequisites / 分阶段 consumes-gates | 目标 | 状态 | 完成情况 |
 |---|---|---|---|---|---|---|
 | ITEM-01 repository-governance | 独立安装、测试和发布的单包多入口 SDK；工程守门、Composable Core 与 Quick App 基线 | G1～G8；N1～N6/N8～N10；R-06/R-10/R-11；O-03/O-04；KIT-01～KIT-06；DX-01～DX-03；TRC-01～TRC-03；相关 AC integration owner | hard: —；staged: 各 enabled module、Core/Full profile、consumer/package gates | M1/M2/M7/M8/M9 | `implementing` | accepted列表已推进至WO-011-A revision 1。WO-011交付current registry/truth；WO-011-A exact两文件交付package-internal pre-Host plan validator，复用唯一registry/plan parser且不进入public/API surface。Focused `38/38`、strict/boundary/docs/diff与fresh review `0/0/0`均通过，已关闭ITEM-02 WO-007 Blocker A；其余后继仍按current前置推进 |
-| ITEM-02 runtime-host-storage | App/owner 隔离、Host 握手、Clock、CAS、SecureContent 与稳定存储底座 | R-01～R-05；SEC-01/06；REL-01；R-09 P1 real multi-process conformance | hard: 01 | M2/V1.x | `implementing` | WO-001/002/002-A/002-B/002-C/002-D/002-E/003/004/005/005-A/006/006-A已验收。WO-006-A revision 2交付六个Runtime type source与total-budget scheduler，focused/strict/strict-unhandled全绿，fresh review Blocker/P1/P2=`0/0/0`。WO-007 source前置已齐，但缺pre-Host plan/digest authority seam与production migration catalog authority，保持blocked并先做最小设计纠偏 |
+| ITEM-02 runtime-host-storage | App/owner 隔离、Host 握手、Clock、CAS、SecureContent 与稳定存储底座 | R-01～R-05；SEC-01/06；REL-01；R-09 P1 real multi-process conformance | hard: 01 | M2/V1.x | `implementing` | 已验收至WO-006-B。006-A交付Runtime types/total-budget scheduler；006-B交付唯一production catalog getter，focused `21/21`、strict、Cargo boundary与fresh review Blocker/P1=`0/0`。WO-007仍因apply receipt version、schema lease key与fence-independent operation identity三项Host owner错位保持`incomplete/blocked` |
 | ITEM-03 model-credential-usage | 多 Provider、opaque credential、流式调用、能力/费用与显式 failover | M-01～M-10/M-10b；U-01；ADM-07；SEC-01/SEC-04；REL-05 | hard: 02；联网依赖 12 | M2/V1.x | `design` | canonical 22 个 WO 均已逐项审计：001～007 的技术设计为 `ready`（执行仍受各自 source 前置约束），008～022 已写明真实上游缺口并保持 `incomplete/blocked`；不存在 ACT/WO-023，四消费者迁移归 ITEM-30 |
 | ITEM-04 session-operation-resource | Durable Session/Operation/Attempt/ResultResource/事件与 replay | S-01～S-10；SEC-05/SEC-06；REL-01～REL-03/REL-05/REL-06 | hard: 02 | M2 | `implementing` | 5个WO已accepted：WO-003-A、WO-001、WO-001-A、WO-002-A与WO-002 revision 5。WO-003～006已逐项审计并保持`incomplete/blocked`，其Domain/aggregate/event前置与解锁条件均已写实；其余继续设计 |
 | ITEM-05 contract-product-function | App Contract 与 typed Product Function | F-01～F-04；KIT-02、DX-01/DX-02 consumer；F-04 Agent/Function shared Session/Resource conformance | hard: 03/04/06；staged: 08（F-04 Agent shared conformance） | M2/V1.x | `design` | 待实现 |

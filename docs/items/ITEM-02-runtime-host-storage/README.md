@@ -27,7 +27,8 @@
 | 11 | [WO-ITEM-02-005-A](./work-orders/WO-ITEM-02-005-A.md) | `ready` | `done` |
 | 12 | [WO-ITEM-02-006](./work-orders/WO-ITEM-02-006.md) | `ready` | `done` |
 | 13 | [WO-ITEM-02-006-A](./work-orders/WO-ITEM-02-006-A.md) | `ready` | `done` |
-| 14 | [WO-ITEM-02-007](./work-orders/WO-ITEM-02-007.md) | `ready` | `blocked` |
+| 13B | [WO-ITEM-02-006-B](./work-orders/WO-ITEM-02-006-B.md) | `ready` | `done` |
+| 14 | [WO-ITEM-02-007](./work-orders/WO-ITEM-02-007.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-02-008](./work-orders/WO-ITEM-02-008.md) | `ready` | `blocked` |
 | 16 | [WO-ITEM-02-009](./work-orders/WO-ITEM-02-009.md) | `ready` | `blocked` |
 | 17 | [WO-ITEM-02-010](./work-orders/WO-ITEM-02-010.md) | `ready` | `blocked` |
@@ -36,7 +37,9 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-WO-ITEM-02-007 的七项 source Contract 设计已分别收敛到 ITEM-01/02/04 权威 owner，因此设计状态为 `ready`。其 execution 仍须等待 `WO-ITEM-01-011`、`WO-ITEM-02-002-B`、`WO-ITEM-02-002-C`、`WO-ITEM-02-006`、`WO-ITEM-02-006-A`、`WO-ITEM-04-003-A` 全部验收；未满足时不得写入 lifecycle 产品文件。
+WO-ITEM-02-006-B 已 `done/accepted`：current production migration catalog的唯一internal getter冻结exact one row `runtime-schema.compat-epoch:0-1 (0→1)`，每次返回fresh/frozen closed copy且不进入package/public/API Report。Focused `21/21`、strict、Cargo exact boundary与diff全绿，fresh review Blocker/P1/P2=`0/0/1`；唯一non-blocking P2记录later。
+
+WO-ITEM-02-007 仍为 `incomplete/blocked`：pre-Host plan validator与production catalog均已accepted，但apply receipt version、lease key与fence fingerprint三项Host owner错位仍须纠正；不得让writer猜Contract或用scripted Host冒充真实Tauri链。
 
 WO-ITEM-02-005-A 的 additive SecureContent source amendment 已通过 Terra 实现、自测与 Sol 独立复审：Host 内生 Session key scope，JS 永不接触 key bytes。它已解除 WO-ITEM-04-002 的 source blocker；真实 Tauri 与 MemoryHost 实装仍分别归 WO-ITEM-02-008/009。
 

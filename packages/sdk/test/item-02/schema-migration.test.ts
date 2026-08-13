@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 import type { OwnerScope, SchemaMigrationHostPort } from "../../src/host/contract.js";
 import { createRuntimeHostError } from "../../src/host/errors.js";
 import type { RuntimeHostErrorCode } from "../../src/host/errors.js";
-import { createSchemaMigrationCoordinator } from "../../src/storage/schema-migration.js";
+import {
+  createSchemaMigrationCoordinator,
+  getCurrentRuntimeMigrationCatalog,
+} from "../../src/storage/schema-migration.js";
 
 type FixtureOwner = Readonly<{
   ownerId: "owner-a" | "owner-b";
@@ -150,6 +153,13 @@ const FIXTURE_ERROR_CODES = new Set<RuntimeHostErrorCode>([
   "SCHEMA_PATH_UNAVAILABLE",
   "STORAGE_CORRUPT",
 ]);
+const CURRENT_RUNTIME_CATALOG_ORACLE = [
+  {
+    stepId: "runtime-schema.compat-epoch:0-1",
+    fromVersion: 0,
+    toVersion: 1,
+  },
+] as const;
 
 function expectClosedFixtureObject(value: unknown, expectedKeys: readonly string[]): object {
   expect(value).not.toBeNull();
@@ -1690,13 +1700,15 @@ describe("schema migration coordinator", () => {
     expect(resultA.stepReceipts).not.toBe(resultB.stepReceipts);
   });
 
-  it("TEST-16 keeps the internal source closed to its three accepted owners and scope", () => {
+  it("TEST-16 keeps the internal source closed to its accepted owners and scope", () => {
     const source = readFileSync(
       new URL("../../src/storage/schema-migration.ts", import.meta.url),
       "utf8",
     );
-    expect(source.match(/^export\s+/gm)).toHaveLength(1);
-    expect(source).toContain("export function createSchemaMigrationCoordinator");
+    expect([...source.matchAll(/^export function\s+([A-Za-z0-9_]+)/gm)].map((match) => match[1])).toEqual([
+      "getCurrentRuntimeMigrationCatalog",
+      "createSchemaMigrationCoordinator",
+    ]);
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(imports)).toEqual(new Set([
       "../kernel/identity.js",
@@ -1705,5 +1717,212 @@ describe("schema migration coordinator", () => {
     ]));
     expect(source.match(/\bhost\.apply\b/g)).toHaveLength(1);
     expect(source).not.toMatch(/\b(?:Date|performance|setTimeout|setInterval|Math\.random|ClockPort|latest|debug|repair|SQL|callback)\b/);
+  });
+
+  it("TEST-17 returns the exact current catalog as fresh frozen closed values", () => {
+    const first = getCurrentRuntimeMigrationCatalog();
+    const second = getCurrentRuntimeMigrationCatalog();
+
+    expect(first).toEqual(CURRENT_RUNTIME_CATALOG_ORACLE);
+    expect(second).toEqual(CURRENT_RUNTIME_CATALOG_ORACLE);
+    expect(first).not.toBe(second);
+    expect(first[0]).not.toBe(second[0]);
+    expect(Object.getPrototypeOf(first)).toBe(Array.prototype);
+    expect(Object.getPrototypeOf(first[0])).toBe(Object.prototype);
+    expect(Reflect.ownKeys(first)).toEqual(["0", "length"]);
+    expect(Reflect.ownKeys(first[0]!)).toEqual(["stepId", "fromVersion", "toVersion"]);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(first[0]!)).toBe(true);
+    expect(Object.getOwnPropertyDescriptors(first)).toEqual({
+      0: {
+        value: first[0],
+        writable: false,
+        enumerable: true,
+        configurable: false,
+      },
+      length: {
+        value: 1,
+        writable: false,
+        enumerable: false,
+        configurable: false,
+      },
+    });
+    expect(Object.getOwnPropertyDescriptors(first[0]!)).toEqual({
+      stepId: {
+        value: "runtime-schema.compat-epoch:0-1",
+        writable: false,
+        enumerable: true,
+        configurable: false,
+      },
+      fromVersion: {
+        value: 0,
+        writable: false,
+        enumerable: true,
+        configurable: false,
+      },
+      toVersion: {
+        value: 1,
+        writable: false,
+        enumerable: true,
+        configurable: false,
+      },
+    });
+  });
+
+  it("TEST-18 does not expose the private catalog through caller mutation or invocation receiver", () => {
+    const first = getCurrentRuntimeMigrationCatalog();
+    const mutableArray = first as Array<{
+      stepId: string;
+      fromVersion: number;
+      toVersion: number;
+    }>;
+    const mutableRow = mutableArray[0]!;
+
+    expect(Reflect.set(mutableRow, "stepId", "caller-tamper")).toBe(false);
+    expect(Reflect.set(mutableArray, "0", {
+      stepId: "caller-replacement",
+      fromVersion: 9,
+      toVersion: 10,
+    })).toBe(false);
+    expect(() => mutableArray.push({
+      stepId: "caller-extra",
+      fromVersion: 1,
+      toVersion: 2,
+    })).toThrow(TypeError);
+    expect(() => Object.defineProperty(mutableRow, "extra", {
+      enumerable: true,
+      value: true,
+    })).toThrow(TypeError);
+
+    const hostileReceiver = Object.freeze({
+      catalog: Object.freeze([{ stepId: "receiver-row", fromVersion: 4, toVersion: 5 }]),
+      host: Object.freeze({ apply: "not-a-function" }),
+    });
+    const fromReceiver = Reflect.apply(getCurrentRuntimeMigrationCatalog, hostileReceiver, []);
+    expect(fromReceiver).toEqual(CURRENT_RUNTIME_CATALOG_ORACLE);
+    expect(fromReceiver).not.toBe(first);
+    expect(fromReceiver[0]).not.toBe(first[0]);
+    expect(getCurrentRuntimeMigrationCatalog()).toEqual(CURRENT_RUNTIME_CATALOG_ORACLE);
+  });
+
+  it("TEST-19 gives the accepted coordinator only the exact 0-to-1 production path", async () => {
+    const owner = ownerForId("owner-a");
+    const applyCommands: ApplyCommand[] = [];
+    const host: SchemaMigrationHostPort = {
+      async inspect() {
+        return { currentVersion: 0, integrityDigest: DIGEST_0 };
+      },
+      async apply(input) {
+        applyCommands.push(input);
+        expect(input.stepIds).toEqual(["runtime-schema.compat-epoch:0-1"]);
+        expect(Reflect.set(input.stepIds as string[], "0", "host-tamper")).toBe(false);
+        return {
+          currentVersion: 1,
+          targetVersion: 1,
+          stepReceipts: [makeVerifiedReceipt("runtime-schema.compat-epoch:0-1", DIGEST_1)],
+        };
+      },
+    };
+    const coordinator = createSchemaMigrationCoordinator({
+      host,
+      catalog: getCurrentRuntimeMigrationCatalog(),
+    });
+    const result = await coordinator.inspectAndMigrate({
+      owner: cloneOwner(owner),
+      namespace: owner.namespace,
+      targetVersion: 1,
+      leaseFence: 7n,
+      idempotencyKey: "production-catalog-0-1",
+    });
+
+    expect(applyCommands).toHaveLength(1);
+    expect(applyCommands[0]!.stepIds).toEqual(["runtime-schema.compat-epoch:0-1"]);
+    expect(result).toEqual({
+      currentVersion: 1,
+      targetVersion: 1,
+      stepReceipts: [makeVerifiedReceipt("runtime-schema.compat-epoch:0-1", DIGEST_1)],
+    });
+    expect(getCurrentRuntimeMigrationCatalog()).toEqual(CURRENT_RUNTIME_CATALOG_ORACLE);
+  });
+
+  it("TEST-20 keeps same-version as no-op and target 2+ unavailable with zero apply", async () => {
+    const owner = ownerForId("owner-a");
+    for (const testCase of [
+      { currentVersion: 0, targetVersion: 2, outcome: "unavailable" },
+      { currentVersion: 1, targetVersion: 2, outcome: "unavailable" },
+      { currentVersion: 1, targetVersion: 1, outcome: "noop" },
+    ] as const) {
+      let inspectCalls = 0;
+      let applyCalls = 0;
+      const host: SchemaMigrationHostPort = {
+        async inspect() {
+          inspectCalls += 1;
+          return {
+            currentVersion: testCase.currentVersion,
+            integrityDigest: testCase.currentVersion === 0 ? DIGEST_0 : DIGEST_1,
+          };
+        },
+        async apply() {
+          applyCalls += 1;
+          throw new Error("production target boundary must not apply");
+        },
+      };
+      const coordinator = createSchemaMigrationCoordinator({
+        host,
+        catalog: getCurrentRuntimeMigrationCatalog(),
+      });
+      const action = coordinator.inspectAndMigrate({
+        owner: cloneOwner(owner),
+        namespace: owner.namespace,
+        targetVersion: testCase.targetVersion,
+        leaseFence: 7n,
+        idempotencyKey: `production-boundary-${testCase.currentVersion}-${testCase.targetVersion}`,
+      });
+
+      if (testCase.outcome === "unavailable") {
+        await expectMigrationFailure(action, "SCHEMA_PATH_UNAVAILABLE");
+      } else {
+        await expect(action).resolves.toEqual({
+          currentVersion: 1,
+          targetVersion: 1,
+          stepReceipts: [],
+        });
+      }
+      expect(inspectCalls).toBe(1);
+      expect(applyCalls).toBe(0);
+    }
+  });
+
+  it("TEST-21 keeps the catalog internal, literal-owned, and discovery-free", () => {
+    const source = readFileSync(
+      new URL("../../src/storage/schema-migration.ts", import.meta.url),
+      "utf8",
+    );
+    const exportNames = [...source.matchAll(/^export function\s+([A-Za-z0-9_]+)/gm)]
+      .map((match) => match[1]);
+    const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
+
+    expect(exportNames).toEqual([
+      "getCurrentRuntimeMigrationCatalog",
+      "createSchemaMigrationCoordinator",
+    ]);
+    expect(new Set(imports)).toEqual(new Set([
+      "../kernel/identity.js",
+      "../host/contract.js",
+      "../host/errors.js",
+    ]));
+    expect(source.match(/runtime-schema\.compat-epoch:0-1/g)).toHaveLength(1);
+    expect(source.match(/const CURRENT_RUNTIME_MIGRATION_CATALOG\s*=/g)).toHaveLength(1);
+    expect(source.match(/CURRENT_RUNTIME_MIGRATION_CATALOG/g)).toHaveLength(2);
+    expect(source).not.toMatch(/migration-matrix-v1|\.json["']|node:fs|\bprocess\b|\bimport\.meta\b|\breaddir\b|\bfetch\b|\bDeno\b|\bBun\b/);
+
+    for (const publicSource of [
+      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+      readFileSync(new URL("../../src/package-info.ts", import.meta.url), "utf8"),
+      readFileSync(new URL("../fixtures/item-01/export-manifest.v2.json", import.meta.url), "utf8"),
+      readFileSync(new URL("../../../../api-report/@prologue-sdk.api.md", import.meta.url), "utf8"),
+    ]) {
+      expect(publicSource).not.toContain("getCurrentRuntimeMigrationCatalog");
+    }
   });
 });
