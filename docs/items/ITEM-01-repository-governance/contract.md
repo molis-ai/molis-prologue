@@ -1,6 +1,6 @@
 # ITEM-01 Repository Governance Contracts
 
-Contract version：`1.0.0-rc.25`。
+Contract version：`1.0.0-rc.29`。
 
 ## 公共类型与方法
 
@@ -942,16 +942,27 @@ export interface RuntimePresetRequest {
 }
 
 // internal composition authority；不接受 App/public caller 自报
-export interface RuntimeModuleDescriptor {
-  readonly schemaVersion: 1;
-  readonly module: RuntimeModuleId;
-  readonly availability: "implemented" | "unavailable";
-  readonly implementationFingerprint?: string;
-  readonly unavailableReasonCode?: string;
-  readonly dependencies: readonly RuntimeModuleId[];
-  readonly requiredHostCapabilities: readonly HostCapabilityRequest[];
-  readonly optionalHostCapabilities: readonly HostCapabilityRequest[];
-}
+export type RuntimeModuleDescriptor =
+  | Readonly<{
+      schemaVersion: 1;
+      module: RuntimeModuleId;
+      availability: "implemented";
+      implementationFingerprint: string;
+      unavailableReasonCode?: never;
+      dependencies: readonly RuntimeModuleId[];
+      requiredHostCapabilities: readonly HostCapabilityRequest[];
+      optionalHostCapabilities: readonly HostCapabilityRequest[];
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      module: RuntimeModuleId;
+      availability: "unavailable";
+      implementationFingerprint?: never;
+      unavailableReasonCode: string;
+      dependencies: readonly RuntimeModuleId[];
+      requiredHostCapabilities: readonly HostCapabilityRequest[];
+      optionalHostCapabilities: readonly HostCapabilityRequest[];
+    }>;
 
 export interface RuntimeModuleRegistrySnapshot {
   readonly schemaVersion: 1;
@@ -970,22 +981,60 @@ export interface RuntimeCompositionPlan {
   readonly planDigest: `sha256:${string}`;
 }
 
+export type RuntimeCapabilityModuleTruth =
+  | Readonly<{ module: RuntimeModuleId; state: "disabled" }>
+  | Readonly<{
+      module: RuntimeModuleId;
+      state: "ready";
+      implementationFingerprint: string;
+    }>
+  | Readonly<{
+      module: RuntimeModuleId;
+      state: "unavailable";
+      reasonCode: "MODULE_IMPLEMENTATION_UNAVAILABLE";
+    }>
+  | Readonly<{
+      module: RuntimeModuleId;
+      state: "unavailable";
+      reasonCode: "HOST_CAPABILITY_MISSING";
+      missingCapabilityIds: readonly string[];
+    }>;
+
 export interface RuntimeCapabilityTruthReceipt {
   readonly schemaVersion: 1;
   readonly compositionPlanDigest: `sha256:${string}`;
   readonly moduleRegistryDigest: `sha256:${string}`;
   readonly hostManifestDigest: `sha256:${string}`;
   readonly ready: boolean;
-  readonly effectiveModules: readonly Readonly<{
-    module: RuntimeModuleId;
-    state: "ready" | "unavailable" | "disabled";
-    implementationFingerprint?: string;
-    reasonCode?: string;
-    missingCapabilityIds?: readonly string[];
-  }>[];
+  readonly effectiveModules: readonly RuntimeCapabilityModuleTruth[];
   readonly missingRequiredHostCapabilityIds: readonly string[];
   readonly missingOptionalHostCapabilityIds: readonly string[];
   readonly receiptDigest: `sha256:${string}`;
+}
+
+export type CapabilityCompositionErrorCode =
+  | "CAPABILITY_PRESET_UNKNOWN"
+  | "CAPABILITY_MODULE_UNKNOWN"
+  | "CAPABILITY_OVERRIDE_CONFLICT"
+  | "CAPABILITY_REGISTRY_INVALID"
+  | "CAPABILITY_PLAN_INVALID"
+  | "CAPABILITY_TRUTH_INVALID";
+
+export type CapabilityCompositionCauseRef =
+  | "request"
+  | "module-registry"
+  | "composition-plan"
+  | "host-manifest"
+  | "truth";
+
+export declare class CapabilityCompositionError extends Error {
+  readonly code: CapabilityCompositionErrorCode;
+  readonly retryable: false;
+  readonly causeRef: CapabilityCompositionCauseRef;
+  constructor(
+    code: CapabilityCompositionErrorCode,
+    causeRef: CapabilityCompositionCauseRef,
+  );
 }
 
 export type AiAppStarterId =
@@ -1039,6 +1088,8 @@ export interface HostSwapReceipt {
   readonly receiptDigest: `sha256:${string}`;
 }
 ```
+
+以上 capability composition declarations 的唯一 source owner 是 `packages/sdk/src/composition/capability-presets.ts`，但 `RuntimeCapabilityModuleTruth` 与 `RuntimeCapabilityTruthReceipt` 的唯一 source owner 是 `packages/sdk/src/composition/capability-truth.ts`；后者从前者 type-import module/plan/error declarations。`HostCapabilityRequest`、`HostCapabilityManifest` 的唯一 source owner 仍是 tracked `packages/sdk/src/host/contract.ts`，Host manifest validator owner 仍是 tracked `packages/sdk/src/host/manifest.ts`。这些 source declarations 与下文四个函数都只在 SDK source 内部被 ITEM-02 lifecycle 消费，不从 `@prologue/sdk` root、任一 public subpath或 API Report 暴露。
 
 ### Starter / App adapter exact matrix 与 Host swap 算法
 
@@ -1095,7 +1146,7 @@ export function createHostSwapReceipt(input: Readonly<{
 
 ### Preset、registry 与 truth 精确算法
 
-`RuntimePresetRequest` 是 public composition input；`RuntimeModuleRegistrySnapshot` 是 Runtime 内部 authority，只能由 ITEM-01 exact source-binding registry 与各 module owner 的 current descriptor 组装；descriptor 必须来自 `done` Work Order、passed commands 与同一 Git revision。App、Plugin、starter、环境变量和 Host 都不能写 descriptor 或 `implementationFingerprint`；Host 只拥有实际 environment capability truth。
+`RuntimePresetRequest` 是 public composition input；`RuntimeModuleRegistrySnapshot` 是 Runtime 内部 authority，只能由 ITEM-01 exact source-binding registry 与各 module owner 的 current descriptor 组装。`implemented` descriptor 必须来自 owner 的 `done/accepted` Work Order、passed commands 与同一 reviewed source-binding revision；尚无该事实时，ITEM-01 只能按 current source-binding absence 签发下表 exact `unavailable` descriptor。App、Plugin、starter、环境变量和 Host 都不能写 descriptor 或 `implementationFingerprint`；Host 只拥有实际 environment capability truth。
 
 closed `RuntimeModuleId` 的 code-unit order 是：
 
@@ -1103,6 +1154,46 @@ closed `RuntimeModuleId` 的 code-unit order 是：
 agent, app-data, artifact, character, function, hooks, mcp, memory,
 model, permissions, plugin, session, skill, tool, ui-control
 ```
+
+current accepted source-binding cut 的 15 行 descriptor 由下表完整冻结。每一行的 exact descriptor 都是
+`{schemaVersion:1,module:<表中 module>,availability:"unavailable",unavailableReasonCode:"ENTRYPOINT_SOURCE_UNAVAILABLE",dependencies:[],requiredHostCapabilities:[],optionalHostCapabilities:[]}`，且 `implementationFingerprint` 字段必须缺省。owner/specifier 是 ITEM-01 构造 current registry 时的 source-binding authority，不进入 descriptor wire 或 digest preimage；`agent` 的 public Runtime facade owner 是 ITEM-08，ITEM-07 只提供它消费的 start-input public types。
+
+| Module | Source-binding authority | Public source binding |
+|---|---|---|
+| `agent` | `ITEM-08` | `@prologue/sdk/agent` |
+| `app-data` | `ITEM-27` | `@prologue/sdk/app-data` |
+| `artifact` | `ITEM-23` | `@prologue/sdk/artifact` |
+| `character` | `ITEM-18` | `@prologue/sdk/character` |
+| `function` | `ITEM-05` | `@prologue/sdk/function` |
+| `hooks` | `ITEM-15` | `@prologue/sdk/hooks` |
+| `mcp` | `ITEM-21` | `@prologue/sdk/mcp` |
+| `memory` | `ITEM-19` | `@prologue/sdk/memory` |
+| `model` | `ITEM-03` | `@prologue/sdk/model` |
+| `permissions` | `ITEM-12` | `@prologue/sdk/permissions` |
+| `plugin` | `ITEM-22` | `@prologue/sdk/plugin` |
+| `session` | `ITEM-04` | `@prologue/sdk/session` |
+| `skill` | `ITEM-20` | `@prologue/sdk/skill` |
+| `tool` | `ITEM-14` | `@prologue/sdk/tool` |
+| `ui-control` | `ITEM-31` | `@prologue/sdk/ui-control` |
+
+这是诚实的 current registry，不是未来目标状态：current release cut 只有 root entrypoint implemented，以上 15 个领域 subpath 都没有 accepted source binding，所以 getter 必须返回全 unavailable snapshot。空 dependency/Host request 是当前 descriptor 的冻结事实，不表示未来领域实现没有依赖；任何一行只有在对应 owner facade 的 Work Order `done/accepted`、必跑命令通过且 ITEM-01 重新签发 reviewed source-binding cut 后才能改成 `implemented`。届时 dependency 与 required/optional Host request 必须来自 owner accepted descriptor，`implementationFingerprint` 必须是 owner 定义的稳定实现身份，禁止使用普通 source/test/WO hash、mtime、路径或 mutable latest。`snapshotDigest` 每次从上述 canonical rows 重算，不在文档或 fixture pin 一个普通 source hash。
+
+`FX-ITEM-01-009` 必须把 `currentRegistryOracle` 与 `syntheticImplementedRegistry` 分开：前者逐行复写上述 current descriptor并冻结semantic `expectedSnapshotDigest=sha256:f04adc0c1fdc13f35ba01565414a68d528ed4241d9e0c29703877f0cc084b2fa`；后者只供 pure resolver/truth 的 dependency、required/optional Host merge 与 ready-path测试，冻结semantic `expectedSnapshotDigest=sha256:2d8901053186ad5b51c01a09acedfb900af61602904c5535716689dc1f8ed8ef`。这两项是schema-1 registry value的Contract digest，不是普通source/test/WO hash。synthetic descriptor使用显式`fixture-module:<module>:v1` fingerprint且不得被`getCurrentRuntimeModuleRegistrySnapshot`、ITEM-02 lifecycle或任何public Runtime消费；测试中synthetic implemented成功不改变current availability。
+
+fixture 顶层 exact key/order 是 `schemaVersion,fixtureId,moduleOrder,presetProfiles,currentRegistryOracle,syntheticImplementedRegistry,hostProfiles,cases,mutants`，其中 `schemaVersion=1`、`fixtureId=FX-ITEM-01-009`。`moduleOrder` 等于上文15项closed order；`presetProfiles`按preset code-unit排序且每行exact keys=`preset,baselineModules`；两个registry section都exact keys=`schemaVersion,descriptors,expectedSnapshotDigest`。`hostProfiles`按profileId code-unit排序且每行exact keys=`profileId,manifest`。`cases`按caseId递增，每行exact keys=`caseId,registry,request,hostProfileId,mutantId,expected`；`registry`只能是`current|synthetic`，前者驱动current getter/wrapper，后者驱动显式pure seam，current-wrapper隔离负例由对应mutant明确切换调用seam。fixture request无optional wire，固定keys=`preset,enable,disable`，可携带negative raw string并只作为`unknown`交给seam。`expected`固定keys=`phase,errorCode,causeRef,requestedModules,disabledModules,readyModules,unavailableModules,missingRequiredHostCapabilityIds,missingOptionalHostCapabilityIds,ready,planDigest,receiptDigest`；不用的scalar为`null`、不用的array为空。unavailable oracle row固定keys=`module,reasonCode,missingCapabilityIds`。`mutants`每行固定keys=`mutantId,target,operation,expectedPhase,expectedCode`。missing/extra/duplicate key、非canonical顺序、错误literal或超出这些closed union都使fixture invalid。
+
+`syntheticImplementedRegistry.descriptors`恰好复写同一15项order，全部`availability=implemented`、fingerprint=`fixture-module:<module>:v1`；未列项的三类array全空。唯一overrides是：`skill.dependencies=["tool"]`；`model.requiredHostCapabilities=[{id:"clock.monotonic@1",minMajor:1,minMinor:0,required:true}]`；`session.requiredHostCapabilities=[{id:"storage.atomic@1",minMajor:1,minMinor:4,required:true}]`；`session.optionalHostCapabilities=[{id:"secure-content@1",minMajor:1,minMinor:0,required:false}]`。
+
+四个Host profile必须逐个通过tracked `packages/sdk/src/host/manifest.ts#validateHostManifest`，不由ITEM-01复制Host validator。每份manifest顶层exact key/order=`schemaVersion,protocol,hostInstanceId,platform,capabilities,attestationRef,manifestDigest`，共同字段exact为`schemaVersion=1`、`protocol={major:1,minor:0}`、`hostInstanceId="host:fx-item-01-009"`、`platform="macos"`、`attestationRef="attest:fx-item-01-009"`。capability row exact key/order=`id,major,minor,commandIds`，major恒1、row与commandIds按code-unit排序。唯一四份manifest是：
+
+| profileId | exact capability `id@major.minor` rows | manifestDigest |
+|---|---|---|
+| `complete` | `clock.monotonic@1@1.0,secure-content@1@1.0,storage.atomic@1@1.4` | `sha256:b77191d8a0c1ec13fe809988c905e653d0d9e1e68c4149f22c9f8daf29bb006d` |
+| `optional-missing` | `clock.monotonic@1@1.0,storage.atomic@1@1.4` | `sha256:3c09e3cebdd2cd9170cc2e2c95fbd9702c5816743df550203f82950a7679d234` |
+| `required-missing` | `clock.monotonic@1@1.0,secure-content@1@1.0` | `sha256:8c2f36a979bdf3e38dd4fad537d4b630d4ebfec1af36941ff13af51e4c012d5a` |
+| `unrelated-extra` | complete三行 + `storage.journal@1@1.0` | `sha256:a88b8e1a03c761c1e7368b27979fc495512c4868a4646628b6a1b69486f86999` |
+
+对应current known-command literal只能是：clock=`clock_sample_v1`；atomic=`atomic_commit_v1,atomic_get_v1,atomic_list_v1`；journal=`journal_append_v1,journal_read_v1`；secure=`secure_authorize_use_v1,secure_destroy_v1,secure_provision_key_scope_v1,secure_write_v1`，每项都带exact `plugin:prologue-host|` 前缀。`unrelated-extra`明确选择current tracked九项known map中的`storage.journal@1`；其他五项不进入这四份manifest。required/optional missing只删除上表对应整行并重算manifest product digest，不删command、不降版本、不伪造unknown capability。
 
 schema 1 的 preset baseline 是：
 
@@ -1114,41 +1205,45 @@ schema 1 的 preset baseline 是：
 
 resolver 按以下唯一顺序工作：
 
-1. closed-exact 校验 request、两个 override 数组与 registry；module descriptor 恰好 15 个、每个 ID 一次，数组均无重复且按 code-unit canonicalize。`implemented` 必须有 1～256 byte safe ASCII fingerprint 且没有 unavailable reason；`unavailable` 必须没有 fingerprint且有 1～128 byte stable safe reason code。
-2. 验证 `snapshotDigest = SHA256(UTF8("prologue-runtime-module-registry-v1\0" + canonicalRegistryJson))`。registry JSON 固定键序为 `schemaVersion,descriptors`；descriptor 固定键序为 `schemaVersion,module,availability,implementationFingerprint|unavailableReasonCode,dependencies,requiredHostCapabilities,optionalHostCapabilities`。optional 字段缺失时不写 `null`。
-3. `enable`、`disable` 各自不得重复，二者交集不得非空；unknown module、重复、交集或 registry digest/shape 错误均在产生 plan 前拒绝。seed set = `(preset baseline ∪ enable) − disable`；随后递归加入每个 seed descriptor 的 `dependencies`。若 dependency 被显式 disable、形成 self-edge/cycle，或最终缺少所有 preset 都不可删除的 `model/session`，返回 conflict/registry invalid，不生成部分 plan。
+1. closed-exact 校验 request、两个 override 数组与 registry；module descriptor 恰好15个、每个ID一次，数组均无重复且按code-unit canonicalize。`implemented`必须有1～256 byte safe ASCII fingerprint且没有unavailable reason；`unavailable`必须没有fingerprint且有1～128 byte stable safe reason code。unknown preset=`CAPABILITY_PRESET_UNKNOWN/request`；override中的unknown module=`CAPABILITY_MODULE_UNKNOWN/request`；registry unknown/missing/duplicate descriptor、unknown dependency、self-edge/cycle或variant/shape错误=`CAPABILITY_REGISTRY_INVALID/module-registry`。
+2. 验证 `snapshotDigest = SHA256(UTF8("prologue-runtime-module-registry-v1\0" + canonicalRegistryJson))`。registry JSON固定键序为`schemaVersion,descriptors`；descriptor固定键序为`schemaVersion,module,availability,implementationFingerprint|unavailableReasonCode,dependencies,requiredHostCapabilities,optionalHostCapabilities`；Host request固定键序为`id,minMajor,minMinor,required`。optional variant字段缺失时不写`null`。实现必须source-import tracked `packages/sdk/src/kernel/sha256.ts#sha256Digest`并对`TextEncoder`bytes计算；两个composition文件只实现本DTO的fixed-key direct serializer，禁止依赖当前untracked `packages/sdk/src/kernel/canonical-json.ts`、Node crypto、Web Crypto或第二SHA实现。
+3. `enable`、`disable`各自不得重复，二者交集不得非空；duplicate/交集、dependency被显式disable或最终缺少不可删除的`model/session`统一=`CAPABILITY_OVERRIDE_CONFLICT/request`且不产生plan。seed set=`(preset baseline ∪ enable) − disable`；随后按closed order递归加入每个seed descriptor的dependencies。registry self-edge/cycle在request-independent validation阶段已按第1步拒绝，不能根据caseId改变code。
 4. `requestedModules` 是 closure 的 code-unit 排序；`disabledModules` 是 closed set 的严格补集。每个 requested descriptor 的 Host request 按 capability `id` 合并：版本要求取 `(minMajor,minMinor)` 字典序最大值；任一 required 声明使同 ID 最终为 required；最终 required/optional 数组按 `id,minMajor,minMinor` code-unit/numeric 稳定排序且不重叠。resolver 不内置各领域 Host capability，也不允许 preset 凭名称自造 capability。
-5. `planDigest = SHA256(UTF8("prologue-runtime-composition-plan-v1\0" + canonicalPlanJsonWithoutDigest))`；固定键序为 `schemaVersion,preset,moduleRegistryDigest,requestedModules,disabledModules,requiredHostCapabilities,optionalHostCapabilities`，Host request 固定键序为 `id,minMajor,minMinor,required`。禁止 locale sort、time、path、random、object insertion order 或 environment 参与。
-6. truth evaluator 必须重新验证 plan digest、registry digest 与二者绑定，再消费 ACT-ITEM-02-002 current `HostCapabilityManifest` 与对应 passed handshake command。capability 只有相同 ID 且 Host `(major,minor) >= (minMajor,minMinor)` 才满足；额外 Host capability 不会激活 module。
+5. `planDigest = SHA256(UTF8("prologue-runtime-composition-plan-v1\0" + canonicalPlanJsonWithoutDigest))`；固定键序为`schemaVersion,preset,moduleRegistryDigest,requestedModules,disabledModules,requiredHostCapabilities,optionalHostCapabilities`，Host request固定键序仍为`id,minMajor,minMinor,required`。禁止locale sort、time、path、random、object insertion order或environment参与。plan missing/extra/variant、digest、15项partition、registry binding或merged Host request drift=`CAPABILITY_PLAN_INVALID/composition-plan`。
+6. truth evaluator必须按`input shape → registry validation/digest → plan validation/digest/registry binding → tracked validateHostManifest → Host intersection → receipt`唯一顺序工作。它调用tracked`packages/sdk/src/host/manifest.ts#validateHostManifest`取得copied/frozen accepted manifest，绝不复制known-command validator；该validator任一reject在pure seam边界归一为`CAPABILITY_TRUTH_INVALID/host-manifest`且不保留raw cause。production handshake在调用本seam前仍按ITEM-02原code失败。capability只有相同ID且Host `(major,minor) >= (minMajor,minMinor)`才满足；额外Host capability不会激活module。
 7. `effectiveModules` 恰好覆盖全部 15 个 module 并按 closed order：不在 requested set → `disabled`；descriptor unavailable → `unavailable/MODULE_IMPLEMENTATION_UNAVAILABLE`；required Host request 不满足 → `unavailable/HOST_CAPABILITY_MISSING` + sorted missing IDs；否则 `ready` 并携带 exact implementation fingerprint。optional Host request 缺失只进入 `missingOptionalHostCapabilityIds`，不使 module unavailable。
-8. receipt `ready=true` 当且仅当每个 requested module 都为 `ready` 且 `missingRequiredHostCapabilityIds=[]`。缺 required 时 evaluator仍返回可解释 truth receipt；ITEM-02 `createRuntime` 消费 receipt 后以 `RUNTIME_CAPABILITY_UNAVAILABLE` 保持非 ready、adapter attach/effect=0，不选择较小 preset。
-9. `receiptDigest = SHA256(UTF8("prologue-runtime-capability-truth-v1\0" + canonicalTruthJsonWithoutDigest))`；固定键序为 `schemaVersion,compositionPlanDigest,moduleRegistryDigest,hostManifestDigest,ready,effectiveModules,missingRequiredHostCapabilityIds,missingOptionalHostCapabilityIds`。module row 固定键序为 `module,state,implementationFingerprint?,reasonCode?,missingCapabilityIds?`。
+8. receipt `ready=true`当且仅当每个requested module都为`ready`且`missingRequiredHostCapabilityIds=[]`。descriptor unavailable或required Host missing都是正常、可解释的truth outcome：evaluator只返回完整`ready=false` receipt，不抛`RUNTIME_CAPABILITY_UNAVAILABLE`。该Runtime error、较小preset禁止、migration/adapter attach前拒绝与attach/effect=0由后继`WO-ITEM-02-007`的`createRuntime`唯一拥有和验收；ACT-ITEM-01-011没有Runtime/adapter/effect Port，不能提前声称完成该下游行为。
+9. `receiptDigest = SHA256(UTF8("prologue-runtime-capability-truth-v1\0" + canonicalTruthJsonWithoutDigest))`；固定键序为`schemaVersion,compositionPlanDigest,moduleRegistryDigest,hostManifestDigest,ready,effectiveModules,missingRequiredHostCapabilityIds,missingOptionalHostCapabilityIds`。module row是closed variant：disabled=`module,state`；ready=`module,state,implementationFingerprint`；descriptor unavailable=`module,state,reasonCode`；Host unavailable=`module,state,reasonCode,missingCapabilityIds`。任何其他字段/null/undefined、receipt construction inconsistency或digest mismatch=`CAPABILITY_TRUTH_INVALID/truth`。
 
 以下 pure seams 是实现与 trusted 验收测试 的合同；它们不使 registry 或 Host truth 成为 public caller authority：
 
 ```ts
+// packages/sdk/src/composition/capability-presets.ts
 export function resolveRuntimePreset(input: Readonly<{
-  request: RuntimePresetRequest;
-  moduleRegistry: RuntimeModuleRegistrySnapshot;
+  readonly request: RuntimePresetRequest;
+  readonly moduleRegistry: RuntimeModuleRegistrySnapshot;
 }>): Readonly<RuntimeCompositionPlan>;
 
+// packages/sdk/src/composition/capability-truth.ts
 export function createRuntimeCapabilityTruth(input: Readonly<{
-  compositionPlan: RuntimeCompositionPlan;
-  moduleRegistry: RuntimeModuleRegistrySnapshot;
-  hostManifest: HostCapabilityManifest;
+  readonly compositionPlan: RuntimeCompositionPlan;
+  readonly moduleRegistry: RuntimeModuleRegistrySnapshot;
+  readonly hostManifest: HostCapabilityManifest;
 }>): Readonly<RuntimeCapabilityTruthReceipt>;
 
 // packages/sdk/src/composition/capability-presets.ts 的唯一 internal source export
-declare function getCurrentRuntimeModuleRegistrySnapshot(): Readonly<RuntimeModuleRegistrySnapshot>;
+export function getCurrentRuntimeModuleRegistrySnapshot(): Readonly<RuntimeModuleRegistrySnapshot>;
 
 // packages/sdk/src/composition/capability-truth.ts 的唯一 internal source export
-declare function createCurrentRuntimeCapabilityTruth(input: Readonly<{
-  compositionPlan: RuntimeCompositionPlan;
-  hostManifest: HostCapabilityManifest;
+export function createCurrentRuntimeCapabilityTruth(input: Readonly<{
+  readonly compositionPlan: RuntimeCompositionPlan;
+  readonly hostManifest: HostCapabilityManifest;
 }>): Readonly<RuntimeCapabilityTruthReceipt>;
 ```
 
-四个 seam 都必须复制并 deep-freeze output，不保留 caller-owned array/object alias。`getCurrentRuntimeModuleRegistrySnapshot` 的唯一声明与实现 owner 是 `capability-presets.ts`，恰好返回 current source-binding cut 生成的 15-row registry；`createCurrentRuntimeCapabilityTruth` 的唯一声明与实现 owner 是 `capability-truth.ts`，只能调用前者取得 snapshot 后委托同一纯 evaluator，不能接收 App/Runtime 注入的第二 registry。两个 internal seam 可以被 `createRuntimeFactory` 注入，但不得从 `@prologue/sdk` 或 public subpath export。registry source cut 改变时必须重签 ACT-011/ITEM-02 lifecycle，不允许运行时扫描文件、package presence、globals 或 mutable latest。invalid input error 只有 stable code、`retryable=false` 与安全 `ruleId/causeRef`；不得回显 Host attestation、路径、环境值或 raw object。
+四个seam都是同步pure function，入口先closed-read并复制caller input，输出递归deep-freeze且不保留caller-owned array/object alias。`resolveRuntimePreset`与`getCurrentRuntimeModuleRegistrySnapshot`的唯一声明/实现owner是`capability-presets.ts`；后者恰好返回上表current source-binding cut生成的15-row all-unavailable registry。`createRuntimeCapabilityTruth`与`createCurrentRuntimeCapabilityTruth`的唯一声明/实现owner是`capability-truth.ts`；后者只能调用current getter取得snapshot后委托同一pure evaluator，不能接收App/Runtime注入的第二registry。current snapshot对任一preset仍可生成canonical plan，但每个requested row都投影为`unavailable/MODULE_IMPLEMENTATION_UNAVAILABLE`、receipt `ready=false`。两个current seam可被后继`createRuntime` source-import，但四者都不得从`@prologue/sdk`或public subpath export。registry source cut改变时必须重签ACT-011/ITEM-02 lifecycle，不允许运行时扫描文件、package presence、globals或mutable latest。
+
+`CapabilityCompositionError`的唯一declaration/constructor owner是`capability-presets.ts`，`capability-truth.ts`必须import并抛同一class identity。runtime exact为`name="CapabilityCompositionError"`、`message=code`、`retryable=false`；own enumerable fields恰为`code,retryable,causeRef`，没有`ruleId`、relative/absolute path、raw cause、Host attestation、input值或stack正文。`name/message/stack`不进入enumerable safe evidence；class instance可冻结但不得让构造失败覆盖原stable code。六个`CapabilityCompositionErrorCode`只按上文phase/causeRef分配；`RUNTIME_CAPABILITY_UNAVAILABLE`不属于此class或四个pure seam。
 
 `resolveRuntimePreset` 是纯 composition resolver；它把 preset 展开为显式 module/capability plan，不创建 Runtime、Host、repository 或产品对象。ITEM-02 的 `createRuntime` 消费 plan 并在 Host handshake 后生成 truth receipt；任何 required module/capability unavailable 时 Runtime 不进入 ready。Preset 是便利别名，不是第三套 Policy，也不能使 App 跳过 exact Contract/attachment。
 
@@ -1432,7 +1527,7 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 | CTR-ITEM-01-003 | Package integrity gate | `inspectPackage({tarballPath,vendorRegistryPath,dependencyPolicyPath})` 只接受 regular-file 真实 npm gzip tarball、机器可验证 dependency policy 与已登记 vendor refs，返回有界 finding；passed 仅在全部 scanner 运行且零 deny finding | `FORBIDDEN_DEPENDENCY`、`UNREGISTERED_VENDOR`、`SECRET_DETECTED`、`PACKAGE_CONTENT_FORBIDDEN`、`SCANNER_UNAVAILABLE` | clean/contaminated tarball；CI、ITEM-30 | report/policy schema `1`；新 deny rule 为 review_required |
 | CTR-ITEM-01-004 | Build identity / RC staging | `createBuildManifest(BuildInput,candidateIdentity)` 绑定 source/toolchain/entrypoint plan/declaration graph/API/integrity/tarball/SBOM digest；同 package version 由 lease fencing | `BUILD_INPUT_INVALID`、`PROVENANCE_INCOMPLETE`、`BUILD_NON_DETERMINISTIC`、`RELEASE_VERSION_CONFLICT`、`STAGING_INCOMPLETE` | deterministic clock/source；release、support | manifest schema `2`；内容寻址 |
 | CTR-ITEM-01-005 | Testing entrypoint policy | `@prologue/sdk/testing` 只导出生产 Contract 的显式 test factories 与 capability declarations | `MOCK_CAPABILITY_NOT_CONFIGURED`、`MOCK_CONTRACT_MISMATCH`、`MOCK_SECURITY_CLAIM_FORBIDDEN` | 本身为 test surface；所有 Item 与 clean consumer | 跟随对应 public contract major |
-| CTR-ITEM-01-006 | capability preset / module-registry-bound truth receipt | closed preset + exact override + internal owner-authored module registry → deterministic dependency-closed composition plan；current Host manifest 与 passed handshake command 返回 full requested/effective/unavailable/disabled truth、readiness 与 exact digests | `CAPABILITY_PRESET_UNKNOWN`、`CAPABILITY_MODULE_UNKNOWN`、`CAPABILITY_OVERRIDE_CONFLICT`、`CAPABILITY_REGISTRY_INVALID`、`CAPABILITY_PLAN_INVALID`、`RUNTIME_CAPABILITY_UNAVAILABLE`、`CAPABILITY_TRUTH_INVALID` | contract-frozen resolver/registry/Host matrix + mutation 验收测试；ITEM-02/27/30、所有 starter | preset/registry/plan/truth schema 1；baseline、module set/dependency、digest 或 availability 语义变化需 API/behavior/security review |
+| CTR-ITEM-01-006 | capability preset / module-registry-bound truth receipt | closed preset + exact override + internal owner-authored module registry → deterministic dependency-closed composition plan；tracked validator接受的current Host manifest返回full requested/effective/unavailable/disabled truth、readiness与exact digests；required missing是`ready=false` receipt，不是evaluator error | `CAPABILITY_PRESET_UNKNOWN`、`CAPABILITY_MODULE_UNKNOWN`、`CAPABILITY_OVERRIDE_CONFLICT`、`CAPABILITY_REGISTRY_INVALID`、`CAPABILITY_PLAN_INVALID`、`CAPABILITY_TRUTH_INVALID`；`RUNTIME_CAPABILITY_UNAVAILABLE`只属后继CTR-ITEM-02-001 lifecycle | contract-frozen resolver/registry/Host matrix + mutation 验收测试；ITEM-02/27/30、所有 starter | preset/registry/plan/truth schema 1；baseline、module set/dependency、digest 或 availability 语义变化需 API/behavior/security review |
 | CTR-ITEM-01-007 | starter matrix / App adapter boundary | current exact 11-specifier activation cut + six `AiAppStarterManifest` + one `AppAdapterTemplateManifest`、tarball/capability truth/real Tauri direct checks、App-owned file digests → clean matrix + frozen `HostSwapReceipt` | `STARTER_ACTIVATION_CUT_MISMATCH`、`STARTER_MANIFEST_INVALID`、`STARTER_PACKAGE_BOUNDARY_INVALID`、`STARTER_CAPABILITY_MISMATCH`、`STARTER_ENVIRONMENT_MISMATCH`、`ADAPTER_BOUNDARY_VIOLATION`、`HOST_SECURITY_EVIDENCE_INVALID`、`HOST_SWAP_PARITY_FAILED` | contract-frozen activation/template/Host-swap mutation 验收测试；new App/AC-24、ITEM-27/30；schema 1 | matrix/manifest/receipt schema 1；template files project-owned；activation/composition/specifier/file/security/digest变化须 API/security review |
 | CTR-ITEM-01-008 | five-domain integration owner | `validateFiveDomainSpec → deriveFiveDomainPlan → verifyFiveDomainTrace` 绑定 exact package/65 CTR/7 current done predecessor checks/12 operations/4 crash windows，真实 CLI 再执行 external clean-process E2E | `FIVE_DOMAIN_SPEC_INVALID`、`FIVE_DOMAIN_CONTRACT_MISSING`、`FIVE_DOMAIN_PREDECESSOR_EVIDENCE_INVALID`、`FIVE_DOMAIN_PACKAGE_IDENTITY_MISMATCH`、`FIVE_DOMAIN_OWNER_VIOLATION`、`FIVE_DOMAIN_EXACT_REF_INVALID`、`FIVE_DOMAIN_MEMORY_MUTATION_INVALID`、`FIVE_DOMAIN_EFFECT_BYPASS`、`FIVE_DOMAIN_DUPLICATE_EFFECT_FORBIDDEN`、`FIVE_DOMAIN_REATTACH_INVALID`、`FIVE_DOMAIN_E2E_FAILED`、`FIVE_DOMAIN_TIMEOUT`、`FIVE_DOMAIN_CANCELLED`、`FIVE_DOMAIN_RECEIPT_INVALID`、`FIVE_DOMAIN_CLEANUP_FAILED` | design-frozen pure/mutation 验收测试 + domain TestKits + real clean-process aggregate E2E；AC-5/AC-13 | spec/plan/receipt schema 1；operation/owner/ref/effect/crash semantics变化需跨 Item contract/recovery review；domain schemas remain owned by Items 14/18～21/23 |
 | CTR-ITEM-01-009 | exact capability coverage conformance engine / Core gate | `gateProfile=runtime-1.0-core` 读取 frozen `core-release-profile.yaml`、current requirements、Item/CTR/BEH/WO、implementation paths、Git revision、必跑命令结果与 `StrategyCoreGateInput`，输出逐 requirement 的 direct-check 状态；不得读取 Full Matrix 来扩大 Core，也不得用 Core 缩减已启用模块的检查门 | `CAPABILITY_COVERAGE_INPUT_INVALID`、`CAPABILITY_COVERAGE_SPEC_INVALID`、`CAPABILITY_SCOPE_DRIFT`、`CAPABILITY_OWNER_MISSING`、`CAPABILITY_CONTRACT_MISSING`、`CAPABILITY_BEHAVIOR_MISSING`、`CAPABILITY_WORK_ORDER_MISSING`、`CAPABILITY_IMPLEMENTATION_MISSING`、`CAPABILITY_VALIDATION_NOT_PASSED`、`GIT_REVISION_MISMATCH`、`CORE_RELEASE_PROFILE_NOT_FROZEN`、`CORE_RELEASE_PROFILE_INVALID` | reviewed Core fixtures；CI、M8 Core release owner；关闭 G1/G4/AC-2 | report/profile/spec schema `1`；Core Profile、row-key 或 required check 语义变化必须 governance/security review |
@@ -1474,8 +1569,7 @@ export interface GovernanceError extends Error {
     | "MOCK_CONTRACT_MISMATCH" | "MOCK_SECURITY_CLAIM_FORBIDDEN"
     | "CAPABILITY_PRESET_UNKNOWN" | "CAPABILITY_MODULE_UNKNOWN"
     | "CAPABILITY_OVERRIDE_CONFLICT" | "CAPABILITY_REGISTRY_INVALID"
-    | "CAPABILITY_PLAN_INVALID" | "RUNTIME_CAPABILITY_UNAVAILABLE"
-    | "CAPABILITY_TRUTH_INVALID"
+    | "CAPABILITY_PLAN_INVALID" | "CAPABILITY_TRUTH_INVALID"
     | "STARTER_MANIFEST_INVALID" | "STARTER_CAPABILITY_MISMATCH"
     | "ADAPTER_BOUNDARY_VIOLATION" | "HOST_SWAP_PARITY_FAILED"
     | "FIVE_DOMAIN_SPEC_INVALID" | "FIVE_DOMAIN_CONTRACT_MISSING"

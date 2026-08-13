@@ -31,7 +31,7 @@
 | 8 | [WO-ITEM-01-008](./work-orders/WO-ITEM-01-008.md) | `ready` | `blocked` |
 | 9 | [WO-ITEM-01-009](./work-orders/WO-ITEM-01-009.md) | `ready` | `blocked` |
 | 10 | [WO-ITEM-01-010](./work-orders/WO-ITEM-01-010.md) | `ready` | `blocked` |
-| 11 | [WO-ITEM-01-011](./work-orders/WO-ITEM-01-011.md) | `ready` | `blocked` |
+| 11 | [WO-ITEM-01-011](./work-orders/WO-ITEM-01-011.md) | `ready` | `done` |
 | 12 | [WO-ITEM-01-012](./work-orders/WO-ITEM-01-012.md) | `ready` | `blocked` |
 | 13 | [WO-ITEM-01-013](./work-orders/WO-ITEM-01-013.md) | `ready` | `blocked` |
 | 14 | [WO-ITEM-01-014](./work-orders/WO-ITEM-01-014.md) | `ready` | `blocked` |
@@ -49,5 +49,7 @@
 `WO-ITEM-01-004-A` revision 2 已 `done`：唯一实现改动是 `api-report.test.ts`。Static-literal child runner 已补齐 closed descriptor/envelope、bounded recovery journal + unique token discovery、所有 child 结局的 strict `rm + lstat(ENOENT)`、raw/transport failure 脱敏 oracle，以及 string/number 各 fresh child 的 transitive projection；原18-case与API/architecture/package-integrity回归均通过，scanner/rule/fixture/Contract/Behavior未改。
 
 `WO-ITEM-01-005` revision 3 已 `done`：真实 one-member gzip、USTAR/local-PAX、package/policy/VENDOR binding、四类 finding、完整 bounds、final read-window 与 canonical CLI 均已实现；22/22 cases、13 个 semantic mutants + 1 个 shallow-tar mutant、strict TypeScript、architecture、docs 与 scoped review 全部通过。最终复审额外关闭了 BOM、VENDOR HTML、错误对象注入脱敏、final reread 后 inode/path swap 和 PAX 负例真实性缺口，结论为 Blocker/P1/P2 均 0。WO-006/009仍须分别满足自身current设计与其他前置，不能仅凭本行`done`自动开工。
+
+`WO-ITEM-01-011` revision 3 已 `done/accepted`：exact 四文件交付 15-row current all-unavailable registry、隔离的 synthetic preset/dependency/Host truth、30-row `FX-ITEM-01-009`、13 mutants 与三类独立 digest oracle；focused `34/34`、strict TypeScript、source/public boundary 和 scoped diff 均通过，fresh review Blocker/P1=`0/0`。唯一非阻塞 P2 是 truth 通过 source-internal resolver 复用 registry validation 的未来维护耦合，留作 later；本 WO 未激活领域 subpath，也未替代后继 ITEM-02 lifecycle 的 Runtime 拒绝与 effect 验收。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

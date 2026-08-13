@@ -1,0 +1,1753 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-009",
+  "moduleOrder": [
+    "agent",
+    "app-data",
+    "artifact",
+    "character",
+    "function",
+    "hooks",
+    "mcp",
+    "memory",
+    "model",
+    "permissions",
+    "plugin",
+    "session",
+    "skill",
+    "tool",
+    "ui-control"
+  ],
+  "presetProfiles": [
+    {
+      "preset": "finite_ai_workflow",
+      "baselineModules": [
+        "app-data",
+        "function",
+        "model",
+        "session"
+      ]
+    },
+    {
+      "preset": "local_agent",
+      "baselineModules": [
+        "agent",
+        "model",
+        "permissions",
+        "session",
+        "tool"
+      ]
+    },
+    {
+      "preset": "model_only",
+      "baselineModules": [
+        "model",
+        "session"
+      ]
+    }
+  ],
+  "currentRegistryOracle": {
+    "schemaVersion": 1,
+    "descriptors": [
+      {
+        "schemaVersion": 1,
+        "module": "agent",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "app-data",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "artifact",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "character",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "function",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "hooks",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "mcp",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "memory",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "model",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "permissions",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "plugin",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "session",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "skill",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "tool",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "ui-control",
+        "availability": "unavailable",
+        "unavailableReasonCode": "ENTRYPOINT_SOURCE_UNAVAILABLE",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      }
+    ],
+    "expectedSnapshotDigest": "sha256:f04adc0c1fdc13f35ba01565414a68d528ed4241d9e0c29703877f0cc084b2fa"
+  },
+  "syntheticImplementedRegistry": {
+    "schemaVersion": 1,
+    "descriptors": [
+      {
+        "schemaVersion": 1,
+        "module": "agent",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:agent:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "app-data",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:app-data:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "artifact",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:artifact:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "character",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:character:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "function",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:function:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "hooks",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:hooks:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "mcp",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:mcp:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "memory",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:memory:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "model",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:model:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [
+          {
+            "id": "clock.monotonic@1",
+            "minMajor": 1,
+            "minMinor": 0,
+            "required": true
+          }
+        ],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "permissions",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:permissions:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "plugin",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:plugin:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "session",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:session:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [
+          {
+            "id": "storage.atomic@1",
+            "minMajor": 1,
+            "minMinor": 4,
+            "required": true
+          }
+        ],
+        "optionalHostCapabilities": [
+          {
+            "id": "secure-content@1",
+            "minMajor": 1,
+            "minMinor": 0,
+            "required": false
+          }
+        ]
+      },
+      {
+        "schemaVersion": 1,
+        "module": "skill",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:skill:v1",
+        "dependencies": [
+          "tool"
+        ],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "tool",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:tool:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      },
+      {
+        "schemaVersion": 1,
+        "module": "ui-control",
+        "availability": "implemented",
+        "implementationFingerprint": "fixture-module:ui-control:v1",
+        "dependencies": [],
+        "requiredHostCapabilities": [],
+        "optionalHostCapabilities": []
+      }
+    ],
+    "expectedSnapshotDigest": "sha256:2d8901053186ad5b51c01a09acedfb900af61602904c5535716689dc1f8ed8ef"
+  },
+  "hostProfiles": [
+    {
+      "profileId": "complete",
+      "manifest": {
+        "schemaVersion": 1,
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "hostInstanceId": "host:fx-item-01-009",
+        "platform": "macos",
+        "capabilities": [
+          {
+            "id": "clock.monotonic@1",
+            "major": 1,
+            "minor": 0,
+            "commandIds": [
+              "plugin:prologue-host|clock_sample_v1"
+            ]
+          },
+          {
+            "id": "secure-content@1",
+            "major": 1,
+            "minor": 0,
+            "commandIds": [
+              "plugin:prologue-host|secure_authorize_use_v1",
+              "plugin:prologue-host|secure_destroy_v1",
+              "plugin:prologue-host|secure_provision_key_scope_v1",
+              "plugin:prologue-host|secure_write_v1"
+            ]
+          },
+          {
+            "id": "storage.atomic@1",
+            "major": 1,
+            "minor": 4,
+            "commandIds": [
+              "plugin:prologue-host|atomic_commit_v1",
+              "plugin:prologue-host|atomic_get_v1",
+              "plugin:prologue-host|atomic_list_v1"
+            ]
+          }
+        ],
+        "attestationRef": "attest:fx-item-01-009",
+        "manifestDigest": "sha256:b77191d8a0c1ec13fe809988c905e653d0d9e1e68c4149f22c9f8daf29bb006d"
+      }
+    },
+    {
+      "profileId": "optional-missing",
+      "manifest": {
+        "schemaVersion": 1,
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "hostInstanceId": "host:fx-item-01-009",
+        "platform": "macos",
+        "capabilities": [
+          {
+            "id": "clock.monotonic@1",
+            "major": 1,
+            "minor": 0,
+            "commandIds": [
+              "plugin:prologue-host|clock_sample_v1"
+            ]
+          },
+          {
+            "id": "storage.atomic@1",
+            "major": 1,
+            "minor": 4,
+            "commandIds": [
+              "plugin:prologue-host|atomic_commit_v1",
+              "plugin:prologue-host|atomic_get_v1",
+              "plugin:prologue-host|atomic_list_v1"
+            ]
+          }
+        ],
+        "attestationRef": "attest:fx-item-01-009",
+        "manifestDigest": "sha256:3c09e3cebdd2cd9170cc2e2c95fbd9702c5816743df550203f82950a7679d234"
+      }
+    },
+    {
+      "profileId": "required-missing",
+      "manifest": {
+        "schemaVersion": 1,
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "hostInstanceId": "host:fx-item-01-009",
+        "platform": "macos",
+        "capabilities": [
+          {
+            "id": "clock.monotonic@1",
+            "major": 1,
+            "minor": 0,
+            "commandIds": [
+              "plugin:prologue-host|clock_sample_v1"
+            ]
+          },
+          {
+            "id": "secure-content@1",
+            "major": 1,
+            "minor": 0,
+            "commandIds": [
+              "plugin:prologue-host|secure_authorize_use_v1",
+              "plugin:prologue-host|secure_destroy_v1",
+              "plugin:prologue-host|secure_provision_key_scope_v1",
+              "plugin:prologue-host|secure_write_v1"
+            ]
+          }
+        ],
+        "attestationRef": "attest:fx-item-01-009",
+        "manifestDigest": "sha256:8c2f36a979bdf3e38dd4fad537d4b630d4ebfec1af36941ff13af51e4c012d5a"
+      }
+    },
+    {
+      "profileId": "unrelated-extra",
+      "manifest": {
+        "schemaVersion": 1,
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "hostInstanceId": "host:fx-item-01-009",
+        "platform": "macos",
+        "capabilities": [
+          {
+            "id": "clock.monotonic@1",
+            "major": 1,
+            "minor": 0,
+            "commandIds": [
+              "plugin:prologue-host|clock_sample_v1"
+            ]
+          },
+          {
+            "id": "secure-content@1",
+            "major": 1,
+            "minor": 0,
+            "commandIds": [
+              "plugin:prologue-host|secure_authorize_use_v1",
+              "plugin:prologue-host|secure_destroy_v1",
+              "plugin:prologue-host|secure_provision_key_scope_v1",
+              "plugin:prologue-host|secure_write_v1"
+            ]
+          },
+          {
+            "id": "storage.atomic@1",
+            "major": 1,
+            "minor": 4,
+            "commandIds": [
+              "plugin:prologue-host|atomic_commit_v1",
+              "plugin:prologue-host|atomic_get_v1",
+              "plugin:prologue-host|atomic_list_v1"
+            ]
+          },
+          {
+            "id": "storage.journal@1",
+            "major": 1,
+            "minor": 0,
+            "commandIds": [
+              "plugin:prologue-host|journal_append_v1",
+              "plugin:prologue-host|journal_read_v1"
+            ]
+          }
+        ],
+        "attestationRef": "attest:fx-item-01-009",
+        "manifestDigest": "sha256:a88b8e1a03c761c1e7368b27979fc495512c4868a4646628b6a1b69486f86999"
+      }
+    }
+  ],
+  "cases": [
+    {
+      "caseId": "FX009-001-current-model",
+      "registry": "current",
+      "request": {
+        "preset": "model_only",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "app-data",
+          "artifact",
+          "character",
+          "function",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [],
+        "unavailableModules": [
+          {
+            "module": "model",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          },
+          {
+            "module": "session",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          }
+        ],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": false,
+        "planDigest": "sha256:f1cd72ae1d5ef4298bd9dcff446e47b864d7f3decdea464af00a4b1e59468f7b",
+        "receiptDigest": "sha256:57f83059e880b94056a324356975818422d15fe81ad203961816decc7b90509e"
+      }
+    },
+    {
+      "caseId": "FX009-002-current-finite",
+      "registry": "current",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "artifact",
+          "character",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [],
+        "unavailableModules": [
+          {
+            "module": "app-data",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          },
+          {
+            "module": "function",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          },
+          {
+            "module": "model",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          },
+          {
+            "module": "session",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          }
+        ],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": false,
+        "planDigest": "sha256:8ef4c1e188e650ea21e000f194ff828f8f030492b93cc8981ce42e21cbcc9991",
+        "receiptDigest": "sha256:304be9dfed36ed439f61000c7452a22a890d52844027671ee83707f302e5975f"
+      }
+    },
+    {
+      "caseId": "FX009-003-current-local",
+      "registry": "current",
+      "request": {
+        "preset": "local_agent",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "agent",
+          "model",
+          "permissions",
+          "session",
+          "tool"
+        ],
+        "disabledModules": [
+          "app-data",
+          "artifact",
+          "character",
+          "function",
+          "hooks",
+          "mcp",
+          "memory",
+          "plugin",
+          "skill",
+          "ui-control"
+        ],
+        "readyModules": [],
+        "unavailableModules": [
+          {
+            "module": "agent",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          },
+          {
+            "module": "model",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          },
+          {
+            "module": "permissions",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          },
+          {
+            "module": "session",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          },
+          {
+            "module": "tool",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          }
+        ],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": false,
+        "planDigest": "sha256:77df2b64fce1d7c19a1d6816a4ca86f46889e59d9bb73cd3d22e1775025bbb17",
+        "receiptDigest": "sha256:c75bd4faf11344df44eef703e4c77b88e16cab752c5708649370b3f03bff0db7"
+      }
+    },
+    {
+      "caseId": "FX009-004-synthetic-model",
+      "registry": "synthetic",
+      "request": {
+        "preset": "model_only",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "app-data",
+          "artifact",
+          "character",
+          "function",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [
+          "model",
+          "session"
+        ],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": true,
+        "planDigest": "sha256:d397080e0ff81086431b68a9ee4168e7e734b5453eb6ac194b94c5cbb0aad9c1",
+        "receiptDigest": "sha256:c6cd1625904d47cd4aa6b49ee03d18c5cfca7ee1006f5f309685493b2b56851c"
+      }
+    },
+    {
+      "caseId": "FX009-005-synthetic-finite",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "artifact",
+          "character",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": true,
+        "planDigest": "sha256:fa575c6f03c90767759a3096f0ef046f42ed1a0eec5c1773e5aba15d5ae31288",
+        "receiptDigest": "sha256:d358de92b417f407184b1305c1fecb8f5b8d1170d1ca77dfc7529ef989ddff2c"
+      }
+    },
+    {
+      "caseId": "FX009-006-synthetic-local",
+      "registry": "synthetic",
+      "request": {
+        "preset": "local_agent",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "agent",
+          "model",
+          "permissions",
+          "session",
+          "tool"
+        ],
+        "disabledModules": [
+          "app-data",
+          "artifact",
+          "character",
+          "function",
+          "hooks",
+          "mcp",
+          "memory",
+          "plugin",
+          "skill",
+          "ui-control"
+        ],
+        "readyModules": [
+          "agent",
+          "model",
+          "permissions",
+          "session",
+          "tool"
+        ],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": true,
+        "planDigest": "sha256:4fce9c30509d26f9e7aca0692161da7efb914294221e58bd3f03167863a07bf2",
+        "receiptDigest": "sha256:f993e9f324e341c704af6d72b04789d7d5d18fd4f1c6098513810683ad0ed9ce"
+      }
+    },
+    {
+      "caseId": "FX009-007-skill-closure",
+      "registry": "synthetic",
+      "request": {
+        "preset": "model_only",
+        "enable": [
+          "skill"
+        ],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "model",
+          "session",
+          "skill",
+          "tool"
+        ],
+        "disabledModules": [
+          "agent",
+          "app-data",
+          "artifact",
+          "character",
+          "function",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "ui-control"
+        ],
+        "readyModules": [
+          "model",
+          "session",
+          "skill",
+          "tool"
+        ],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": true,
+        "planDigest": "sha256:bde3387e157ff374ea4e855bfb5a3fddd87bdc7d7d2e5aa97bfe4eb980300f8b",
+        "receiptDigest": "sha256:98f340556d37fe62e9eb128e1c022fc4026b0e955b30742a45ac8e8cb6b0d902"
+      }
+    },
+    {
+      "caseId": "FX009-008-required-missing",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "required-missing",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "artifact",
+          "character",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [
+          "app-data",
+          "function",
+          "model"
+        ],
+        "unavailableModules": [
+          {
+            "module": "session",
+            "reasonCode": "HOST_CAPABILITY_MISSING",
+            "missingCapabilityIds": [
+              "storage.atomic@1"
+            ]
+          }
+        ],
+        "missingRequiredHostCapabilityIds": [
+          "storage.atomic@1"
+        ],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": false,
+        "planDigest": "sha256:fa575c6f03c90767759a3096f0ef046f42ed1a0eec5c1773e5aba15d5ae31288",
+        "receiptDigest": "sha256:ef060cad55b301a6fee44afdf73ffe5b99b8ab57413b345235432f82c769a8e3"
+      }
+    },
+    {
+      "caseId": "FX009-009-optional-missing",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "optional-missing",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "artifact",
+          "character",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [
+          "secure-content@1"
+        ],
+        "ready": true,
+        "planDigest": "sha256:fa575c6f03c90767759a3096f0ef046f42ed1a0eec5c1773e5aba15d5ae31288",
+        "receiptDigest": "sha256:3bdef862697a5dcb8fcb0cd9c33b4e0b9c932632040c5a01025820619fc9aceb"
+      }
+    },
+    {
+      "caseId": "FX009-010-unrelated-extra",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "unrelated-extra",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "artifact",
+          "character",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": true,
+        "planDigest": "sha256:fa575c6f03c90767759a3096f0ef046f42ed1a0eec5c1773e5aba15d5ae31288",
+        "receiptDigest": "sha256:f0e36ace9b5abb26a1e03defdfcfda57f19f4a57396565689686c1232079faaf"
+      }
+    },
+    {
+      "caseId": "FX009-011-disable-function",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": [
+          "function"
+        ]
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "app-data",
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "artifact",
+          "character",
+          "function",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [
+          "app-data",
+          "model",
+          "session"
+        ],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": true,
+        "planDigest": "sha256:068a1f5886797733cae06cf43d6ee75189f266bf983e6c8b46575efdbd310fc4",
+        "receiptDigest": "sha256:80c1b1a207f905860a1be038fe04dd2433d9bba56a2296182ba111a5730ecd37"
+      }
+    },
+    {
+      "caseId": "FX009-012-unknown-preset",
+      "registry": "synthetic",
+      "request": {
+        "preset": "unknown",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_PRESET_UNKNOWN",
+        "causeRef": "request",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-013-unknown-module",
+      "registry": "synthetic",
+      "request": {
+        "preset": "model_only",
+        "enable": [
+          "unknown"
+        ],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_MODULE_UNKNOWN",
+        "causeRef": "request",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-014-overlap",
+      "registry": "synthetic",
+      "request": {
+        "preset": "model_only",
+        "enable": [
+          "tool"
+        ],
+        "disable": [
+          "tool"
+        ]
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_OVERRIDE_CONFLICT",
+        "causeRef": "request",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-015-disabled-dependency",
+      "registry": "synthetic",
+      "request": {
+        "preset": "model_only",
+        "enable": [
+          "skill"
+        ],
+        "disable": [
+          "tool"
+        ]
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_OVERRIDE_CONFLICT",
+        "causeRef": "request",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-016-core-disabled",
+      "registry": "synthetic",
+      "request": {
+        "preset": "model_only",
+        "enable": [],
+        "disable": [
+          "model"
+        ]
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_OVERRIDE_CONFLICT",
+        "causeRef": "request",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-017-duplicate-override",
+      "registry": "synthetic",
+      "request": {
+        "preset": "model_only",
+        "enable": [
+          "tool",
+          "tool"
+        ],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": null,
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_OVERRIDE_CONFLICT",
+        "causeRef": "request",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-018-duplicate-descriptor",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-001",
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_REGISTRY_INVALID",
+        "causeRef": "module-registry",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-019-missing-descriptor",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-002",
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_REGISTRY_INVALID",
+        "causeRef": "module-registry",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-020-registry-digest",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-003",
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_REGISTRY_INVALID",
+        "causeRef": "module-registry",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-021-cycle",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-004",
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_REGISTRY_INVALID",
+        "causeRef": "module-registry",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-022-missing-fingerprint",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-005",
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_REGISTRY_INVALID",
+        "causeRef": "module-registry",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-023-illegal-fingerprint",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-006",
+      "expected": {
+        "phase": "resolver-error",
+        "errorCode": "CAPABILITY_REGISTRY_INVALID",
+        "causeRef": "module-registry",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-024-plan-registry-mismatch",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-007",
+      "expected": {
+        "phase": "truth-error",
+        "errorCode": "CAPABILITY_PLAN_INVALID",
+        "causeRef": "composition-plan",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-025-plan-digest",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-008",
+      "expected": {
+        "phase": "truth-error",
+        "errorCode": "CAPABILITY_PLAN_INVALID",
+        "causeRef": "composition-plan",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-026-host-digest",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-009",
+      "expected": {
+        "phase": "truth-error",
+        "errorCode": "CAPABILITY_TRUTH_INVALID",
+        "causeRef": "host-manifest",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    },
+    {
+      "caseId": "FX009-027-descriptor-unavailable",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-010",
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "artifact",
+          "character",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [
+          "app-data",
+          "model",
+          "session"
+        ],
+        "unavailableModules": [
+          {
+            "module": "function",
+            "reasonCode": "MODULE_IMPLEMENTATION_UNAVAILABLE",
+            "missingCapabilityIds": []
+          }
+        ],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": false,
+        "planDigest": "sha256:7b75132167486cd415eacdbafcd79eca3b656f2849e25c09bb9b282338c84be6",
+        "receiptDigest": "sha256:806c653c63af23bff92ee08ea5b372c463d9a020f96c89bbd268a59827cfd6c7"
+      }
+    },
+    {
+      "caseId": "FX009-028-permutation",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-011",
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "artifact",
+          "character",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": true,
+        "planDigest": "sha256:fa575c6f03c90767759a3096f0ef046f42ed1a0eec5c1773e5aba15d5ae31288",
+        "receiptDigest": "sha256:d358de92b417f407184b1305c1fecb8f5b8d1170d1ca77dfc7529ef989ddff2c"
+      }
+    },
+    {
+      "caseId": "FX009-029-alias-freeze",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-012",
+      "expected": {
+        "phase": "receipt",
+        "errorCode": null,
+        "causeRef": null,
+        "requestedModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "disabledModules": [
+          "agent",
+          "artifact",
+          "character",
+          "hooks",
+          "mcp",
+          "memory",
+          "permissions",
+          "plugin",
+          "skill",
+          "tool",
+          "ui-control"
+        ],
+        "readyModules": [
+          "app-data",
+          "function",
+          "model",
+          "session"
+        ],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": true,
+        "planDigest": "sha256:fa575c6f03c90767759a3096f0ef046f42ed1a0eec5c1773e5aba15d5ae31288",
+        "receiptDigest": "sha256:d358de92b417f407184b1305c1fecb8f5b8d1170d1ca77dfc7529ef989ddff2c"
+      }
+    },
+    {
+      "caseId": "FX009-030-current-wrapper-isolation",
+      "registry": "synthetic",
+      "request": {
+        "preset": "finite_ai_workflow",
+        "enable": [],
+        "disable": []
+      },
+      "hostProfileId": "complete",
+      "mutantId": "MUT-013",
+      "expected": {
+        "phase": "truth-error",
+        "errorCode": "CAPABILITY_PLAN_INVALID",
+        "causeRef": "composition-plan",
+        "requestedModules": [],
+        "disabledModules": [],
+        "readyModules": [],
+        "unavailableModules": [],
+        "missingRequiredHostCapabilityIds": [],
+        "missingOptionalHostCapabilityIds": [],
+        "ready": null,
+        "planDigest": null,
+        "receiptDigest": null
+      }
+    }
+  ],
+  "mutants": [
+    {
+      "mutantId": "MUT-001",
+      "target": "registry",
+      "operation": "append_duplicate_model_descriptor",
+      "expectedPhase": "resolver-error",
+      "expectedCode": "CAPABILITY_REGISTRY_INVALID"
+    },
+    {
+      "mutantId": "MUT-002",
+      "target": "registry",
+      "operation": "delete_model_descriptor",
+      "expectedPhase": "resolver-error",
+      "expectedCode": "CAPABILITY_REGISTRY_INVALID"
+    },
+    {
+      "mutantId": "MUT-003",
+      "target": "registry",
+      "operation": "flip_snapshot_digest_last_hex",
+      "expectedPhase": "resolver-error",
+      "expectedCode": "CAPABILITY_REGISTRY_INVALID"
+    },
+    {
+      "mutantId": "MUT-004",
+      "target": "registry",
+      "operation": "set_tool_dependency_skill",
+      "expectedPhase": "resolver-error",
+      "expectedCode": "CAPABILITY_REGISTRY_INVALID"
+    },
+    {
+      "mutantId": "MUT-005",
+      "target": "registry",
+      "operation": "delete_model_fingerprint",
+      "expectedPhase": "resolver-error",
+      "expectedCode": "CAPABILITY_REGISTRY_INVALID"
+    },
+    {
+      "mutantId": "MUT-006",
+      "target": "registry",
+      "operation": "retain_fingerprint_on_unavailable_function",
+      "expectedPhase": "resolver-error",
+      "expectedCode": "CAPABILITY_REGISTRY_INVALID"
+    },
+    {
+      "mutantId": "MUT-007",
+      "target": "plan",
+      "operation": "bind_plan_to_current_registry",
+      "expectedPhase": "truth-error",
+      "expectedCode": "CAPABILITY_PLAN_INVALID"
+    },
+    {
+      "mutantId": "MUT-008",
+      "target": "plan",
+      "operation": "flip_plan_digest_last_hex",
+      "expectedPhase": "truth-error",
+      "expectedCode": "CAPABILITY_PLAN_INVALID"
+    },
+    {
+      "mutantId": "MUT-009",
+      "target": "host-manifest",
+      "operation": "flip_host_manifest_digest_last_hex",
+      "expectedPhase": "truth-error",
+      "expectedCode": "CAPABILITY_TRUTH_INVALID"
+    },
+    {
+      "mutantId": "MUT-010",
+      "target": "registry",
+      "operation": "make_function_unavailable_and_recompute",
+      "expectedPhase": "receipt",
+      "expectedCode": null
+    },
+    {
+      "mutantId": "MUT-011",
+      "target": "permutation",
+      "operation": "reverse_input_arrays",
+      "expectedPhase": "receipt",
+      "expectedCode": null
+    },
+    {
+      "mutantId": "MUT-012",
+      "target": "aliases",
+      "operation": "mutate_aliases_and_outputs",
+      "expectedPhase": "receipt",
+      "expectedCode": null
+    },
+    {
+      "mutantId": "MUT-013",
+      "target": "seam",
+      "operation": "use_current_truth_wrapper",
+      "expectedPhase": "truth-error",
+      "expectedCode": "CAPABILITY_PLAN_INVALID"
+    }
+  ]
+}
