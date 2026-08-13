@@ -26,7 +26,7 @@
 | 10 | [WO-ITEM-02-005](./work-orders/WO-ITEM-02-005.md) | `ready` | `done` |
 | 11 | [WO-ITEM-02-005-A](./work-orders/WO-ITEM-02-005-A.md) | `ready` | `done` |
 | 12 | [WO-ITEM-02-006](./work-orders/WO-ITEM-02-006.md) | `ready` | `done` |
-| 13 | [WO-ITEM-02-006-A](./work-orders/WO-ITEM-02-006-A.md) | `ready` | `blocked` |
+| 13 | [WO-ITEM-02-006-A](./work-orders/WO-ITEM-02-006-A.md) | `ready` | `done` |
 | 14 | [WO-ITEM-02-007](./work-orders/WO-ITEM-02-007.md) | `ready` | `blocked` |
 | 15 | [WO-ITEM-02-008](./work-orders/WO-ITEM-02-008.md) | `ready` | `blocked` |
 | 16 | [WO-ITEM-02-009](./work-orders/WO-ITEM-02-009.md) | `ready` | `blocked` |
