@@ -1,0 +1,24 @@
+import { PACKAGE_NAME, SDK_VERSION } from "@prologue/sdk";
+import type * as Agent from "@prologue/sdk/agent";
+import type * as AppData from "@prologue/sdk/app-data";
+import type * as Artifact from "@prologue/sdk/artifact";
+import type * as Character from "@prologue/sdk/character";
+import type * as DataSource from "@prologue/sdk/data-source";
+import type * as Delivery from "@prologue/sdk/delivery";
+import type * as FunctionSurface from "@prologue/sdk/function";
+import type * as Hooks from "@prologue/sdk/hooks";
+import type * as TauriHost from "@prologue/sdk/host/tauri";
+import type * as Mcp from "@prologue/sdk/mcp";
+import type * as Memory from "@prologue/sdk/memory";
+import type * as Model from "@prologue/sdk/model";
+import type * as Permissions from "@prologue/sdk/permissions";
+import type * as Plugin from "@prologue/sdk/plugin";
+import type * as Session from "@prologue/sdk/session";
+import type * as Skill from "@prologue/sdk/skill";
+import type * as Source from "@prologue/sdk/source";
+import type * as Testing from "@prologue/sdk/testing";
+import type * as Tool from "@prologue/sdk/tool";
+import type * as UiControl from "@prologue/sdk/ui-control";
+
+void PACKAGE_NAME;
+void SDK_VERSION;

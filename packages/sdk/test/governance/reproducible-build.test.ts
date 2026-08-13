@@ -1,30 +1,37 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { watch } from "node:fs";
 import {
-  access,
   appendFile,
-  copyFile,
+  chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
+  realpath,
+  rename,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  allocateScratchRoot,
   buildSdkRc,
+  buildSdkRcManifestMutationForTest,
   BuildError,
+  canonicalJson,
   createBuildManifest,
-  validateApiReportIdentity,
-  validateBuildInputReceipt,
+  sha256,
+  validateSdkPackage,
 } from "../../../../scripts/build-sdk-rc.mjs";
 import { inspectPackage } from "../../../../scripts/check-package-integrity.mjs";
+import { buildCurrentApiSurface, generateApiSurface, parseApiSurfaceReport } from "../../../../scripts/generate-api-report.mjs";
+import { createEntrypointPlan, emitEntrypoints } from "../../../../scripts/generate-entrypoints.mjs";
 import {
   acquirePublishLease,
   advanceReleaseFence,
@@ -32,144 +39,483 @@ import {
   releaseLease,
   ReleaseError,
 } from "../../../../scripts/release-staging.mjs";
-import { verifyBuildInput } from "../../../../scripts/verify-toolchain-bootstrap.mjs";
 
-const execFileAsync = promisify(execFile);
 const ROOT = resolve(import.meta.dirname, "../../../../");
-const EXPORT_MANIFEST = resolve(ROOT, "packages/sdk/test/fixtures/item-01/export-manifest.v2.json");
-const CLEAN_CONSUMER_FIXTURE = resolve(ROOT, "packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundle.json");
-const RELEASE_CRASH_FIXTURE = resolve(ROOT, "packages/sdk/test/fixtures/item-01/release-crash-v1.json");
+const SDK_PACKAGE_PATH = join(ROOT, "packages/sdk/package.json");
+const PACKAGE_INFO_PATH = join(ROOT, "packages/sdk/src/package-info.ts");
+const EXPORT_MANIFEST_PATH = join(ROOT, "packages/sdk/test/fixtures/item-01/export-manifest.v2.json");
+const CLEAN_CONSUMER_FIXTURE_PATH = join(ROOT, "packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundle.json");
+const RELEASE_CRASH_FIXTURE_PATH = join(ROOT, "packages/sdk/test/fixtures/item-01/release-crash-v2.json");
+const POLICY_PATH = join(ROOT, "packages/sdk/test/fixtures/item-01/package-integrity-policy.v1.json");
+const VENDOR_PATH = join(ROOT, "docs/items/ITEM-30-adeptify-compat-migration/migration/VENDOR.md");
+const SECRET = "sk-ReceiptSecretNeverPresent000000";
+const CURRENT_TOOLCHAIN = {
+  node: "24.14.0",
+  pnpm: "11.9.0",
+  typescript: "5.9.3",
+  rust: "1.96.0",
+  tauriJsApi: "2.11.1",
+  tauriCli: "2.11.4",
+  tauriRustCrate: "2.11.5",
+} as const;
+const CURRENT_TOOLCHAIN_CANONICAL = "{\"node\":\"24.14.0\",\"pnpm\":\"11.9.0\",\"rust\":\"1.96.0\",\"tauriCli\":\"2.11.4\",\"tauriJsApi\":\"2.11.1\",\"tauriRustCrate\":\"2.11.5\",\"typescript\":\"5.9.3\"}";
+const CURRENT_BUILD_INPUT_PATHS = [
+  ".npmrc",
+  "package.json",
+  "packages/sdk/test/fixtures/item-01/export-manifest.v2.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "rust-toolchain.toml",
+  "tsconfig.base.json",
+] as const;
 
-const temporaryDirectories: string[] = [];
+const temporaryRoots: string[] = [];
 
-type RuntimeEnvironment = "node" | "browser" | "tauri";
-
-type ExportEntry = {
-  specifier: string;
-  importPath: string;
-  typesPath: string;
-  environments: RuntimeEnvironment[];
+type UnknownRecord = Record<string, unknown>;
+type Build = Awaited<ReturnType<typeof buildSdkRc>>;
+type Inspection = Awaited<ReturnType<typeof inspectStaging>>;
+type Plan = ReturnType<typeof createEntrypointPlan>;
+type Lease = Awaited<ReturnType<typeof acquirePublishLease>>;
+type BuildExtra = {
+  abort?: { signal: AbortSignal; code: "cancel" | "timeout" };
+  faultAt?: CrashPoint;
 };
-
-type ExportManifest = {
+type SdkPackageJson = {
+  name: string;
+  version: string;
+  type: string;
+  types: string;
+  exports: UnknownRecord;
+  peerDependencies: { "@tauri-apps/api": string };
+  peerDependenciesMeta: { "@tauri-apps/api": { optional: boolean } };
+};
+type ExportRow = { specifier: string; importPath: string; typesPath: string; environments: string[] };
+type VerifiedMarker = {
   schemaVersion: 2;
-  packageName: "@prologue/sdk";
-  exports: ExportEntry[];
-};
-
-type CleanConsumerFixture = {
-  schemaVersion: 1;
-  fixtureId: "FX-ITEM-01-006";
-  dependencySubstitution: {
-    packageName: "@prologue/sdk";
-    packageManifestSpec: "file:./vendor/prologue-sdk.tgz";
-    tarballRelativeRef: "vendor/prologue-sdk.tgz";
-  };
-  files: Record<"package.json" | "tsconfig.json" | "src/typecheck.ts" | "src/run.mjs", string>;
-  oracle: {
-    allSpecifiers: string[];
-    nodeSpecifiers: string[];
-    tauriOnlySpecifier: "@prologue/sdk/host/tauri";
-    network: "disabled";
-    prohibits: string[];
-  };
-};
-
-type CrashFixture = {
-  schemaVersion: 1;
-  fixtureId: "FX-ITEM-01-008";
-  crashPoints: Array<"pack" | "sbom" | "manifest" | "complete">;
-  tamperTargets: Array<"tarball" | "sbom" | "manifest" | "marker-only">;
-  oracle: {
-    afterCrash: { eligibleForAuthorization: false; publishable: false };
-    afterTamper: { eligibleForAuthorization: false; publishable: false };
-    afterSuccessfulRebuild: { status: "verified"; byteIdenticalTarball: true };
-  };
-};
-
-type BootstrapReceipt = {
-  schemaVersion: 1;
-  status: "passed";
-  sourceRevision: string;
-  sourceInputDigests: Array<{ path: string; digest: string }>;
-  toolchain: Record<string, string>;
-  toolchainDigest: string;
-  buildInputDigest: string;
-};
-
-type LeaseRecord = {
-  schemaVersion: 1;
-  packageName: "@prologue/sdk";
-  packageVersion: string;
+  state: "verified";
   tarballDigest: string;
   sbomDigest: string;
   buildManifestDigest: string;
-  buildId: string;
-  holderId: string;
-  state: "held" | "publish_authorized" | "released" | "quarantined";
-  fence: number;
-  leaseDigest: string;
+  cleanConsumerRecipeDigest: string;
+  entrypointPlanRef: string;
+  apiSurfaceReportRef: string;
+  rcCandidateLocatorRef: string;
+};
+const CRASH_POINTS = [
+  "after-incomplete", "after-compile", "after-tarball", "after-integrity", "after-sbom", "after-manifest",
+  "after-entrypoint-plan", "after-api-surface-report", "after-recipe", "after-candidate-locator",
+] as const;
+const TAMPER_TARGETS = [
+  "tarball", "sbom", "manifest", "entrypoint-plan", "api-surface-report", "recipe", "candidate-locator", "verified-marker",
+] as const;
+type CrashPoint = typeof CRASH_POINTS[number];
+type TamperTarget = typeof TAMPER_TARGETS[number];
+type NonPublishableOracle = { eligibleForAuthorization: false; publishable: false };
+type CrashSchedule = {
+  schemaVersion: 2;
+  fixtureId: "FX-ITEM-01-008";
+  crashPoints: CrashPoint[];
+  tamperTargets: TamperTarget[];
+  oracle: {
+    afterCrash: NonPublishableOracle;
+    afterTamper: NonPublishableOracle;
+    afterSuccessfulRebuild: { status: "verified"; byteIdenticalTarball: true };
+  };
+};
+type FixtureExpectation = {
+  specifier: string;
+  plannedState: string;
+  environments: string[];
+  expectedExecution: string;
+  expectedCapabilityEvidence: string;
+  reason: string | null;
+};
+type CleanConsumerFixture = {
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-01-006";
+  harnessEnvironment: "node";
+  network: "disabled";
+  dependencySubstitution: { packageManifestSpec: string; tarballRelativeRef: string };
+  files: { "package.json": string; "src/index.ts": string; "tsconfig.json": string };
+  entrypointExpectations: FixtureExpectation[];
+};
+type RecipeCandidate = {
+  packageVersion: string;
+  buildManifestDigest: string;
+  apiReportDigest: string;
+  entrypointPlanDigest: string;
+  tarballDigest: string;
+};
+type RecipeEntry = FixtureExpectation & {
+  importPath: string;
+  typesPath: string;
+  declarationDigest: string;
+  memberCount: number;
+};
+type CleanConsumerRecipe = {
+  schemaVersion: 2;
+  fixtureId: string;
+  packageName: string;
+  harnessEnvironment: string;
+  network: string;
+  candidate: RecipeCandidate;
+  dependencySubstitution: UnknownRecord;
+  files: UnknownRecord;
+  entries: RecipeEntry[];
+  recipeDigest: string;
+};
+type LocatorArtifact = { path: string; byteDigest: string };
+type CandidateLocator = {
+  schemaVersion: 1;
+  packageName: "@prologue/sdk";
+  packageVersion: string;
+  artifacts: {
+    apiSurfaceReport: LocatorArtifact & { reportDigest: string };
+    buildManifest: LocatorArtifact;
+    cleanConsumerRecipe: LocatorArtifact;
+    entrypointPlan: LocatorArtifact & { planDigest: string };
+    sbom: LocatorArtifact;
+    tarball: LocatorArtifact;
+  };
 };
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories.splice(0).map(async (directory) => {
-      await rm(directory, { force: true, recursive: true });
-    }),
-  );
+  const roots = temporaryRoots.splice(0);
+  for (const root of roots) {
+    await rm(root, { recursive: true, force: true, maxRetries: 0 });
+    await expect(lstat(root)).rejects.toMatchObject({ code: "ENOENT" });
+  }
 });
 
 function compareText(left: string, right: string) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+function fixedDigest(character: string) {
+  return `sha256:${character.repeat(64)}`;
 }
 
-function hasExactKeys(value: unknown, expected: readonly string[]) {
-  return isPlainObject(value) &&
-    Object.keys(value).sort(compareText).join("\0") === [...expected].sort(compareText).join("\0");
+function isPlainObject(value: unknown): value is UnknownRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function requireFixture(condition: unknown, code: string): asserts condition {
-  if (!condition) {
-    throw new Error(code);
+function exactKeys(value: unknown, keys: readonly string[]) {
+  return isPlainObject(value) && Object.keys(value).sort(compareText).join("\0") === [...keys].sort(compareText).join("\0");
+}
+
+function apiEntryPairs(value: unknown): Array<readonly [string, string]> {
+  if (!Array.isArray(value)) throw new Error("TEST_API_ENTRY_ROWS_INVALID");
+  return value.map((entry: unknown) => {
+    if (!isPlainObject(entry) || typeof entry.specifier !== "string" || typeof entry.state !== "string") {
+      throw new Error("TEST_API_ENTRY_ROW_INVALID");
+    }
+    return [entry.specifier, entry.state] as const;
+  });
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function testSha256(value: string) {
+  return `sha256:${createHash("sha256").update(value, "utf8").digest("hex")}`;
+}
+
+function syntheticBuildManifestFixture() {
+  const toolchainDigest = testSha256(CURRENT_TOOLCHAIN_CANONICAL);
+  const input = {
+    schemaVersion: 1,
+    packageName: "@prologue/sdk",
+    packageVersion: "1.2.3-test.1",
+    sourceRevision: "a".repeat(40),
+    sourceInputDigests: CURRENT_BUILD_INPUT_PATHS.map((path) => ({ path, digest: fixedDigest("a") })),
+    toolchain: { ...CURRENT_TOOLCHAIN },
+    toolchainDigest,
+    entrypointPlanDigest: fixedDigest("b"),
+    declarationGraphDigest: fixedDigest("c"),
+    apiReportDigest: fixedDigest("d"),
+    integrityReportDigest: fixedDigest("e"),
+    tarballDigest: fixedDigest("f"),
+    sbomRef: fixedDigest("0"),
+  };
+  const expected = {
+    schemaVersion: 2,
+    packageName: "@prologue/sdk",
+    packageVersion: "1.2.3-test.1",
+    sourceRevision: "a".repeat(40),
+    toolchainDigest,
+    entrypointPlanDigest: fixedDigest("b"),
+    declarationGraphDigest: fixedDigest("c"),
+    apiReportDigest: fixedDigest("d"),
+    integrityReportDigest: fixedDigest("e"),
+    tarballDigest: fixedDigest("f"),
+    sbomRef: fixedDigest("0"),
+  };
+  return { input, expected };
+}
+
+async function readJson(path: string): Promise<unknown> {
+  return JSON.parse(await readFile(path, "utf8")) as unknown;
+}
+
+function testInvalid(code: string): never {
+  throw new Error(code);
+}
+
+function objectValue(value: unknown, code: string): UnknownRecord {
+  if (!isPlainObject(value)) testInvalid(code);
+  return value;
+}
+
+function parseExportManifest(value: unknown): { schemaVersion: 2; packageName: "@prologue/sdk"; exports: ExportRow[] } {
+  const root = objectValue(value, "TEST_EXPORT_MANIFEST_INVALID");
+  if (!exactKeys(root, ["schemaVersion", "packageName", "exports"]) || root.schemaVersion !== 2 ||
+    root.packageName !== "@prologue/sdk" || !Array.isArray(root.exports)) testInvalid("TEST_EXPORT_MANIFEST_INVALID");
+  const exports = root.exports.map((candidate) => {
+    const row = objectValue(candidate, "TEST_EXPORT_ROW_INVALID");
+    if (!exactKeys(row, ["specifier", "importPath", "typesPath", "environments"]) ||
+      typeof row.specifier !== "string" || typeof row.importPath !== "string" || typeof row.typesPath !== "string" ||
+      !Array.isArray(row.environments) || row.environments.some((entry) => typeof entry !== "string")) {
+      testInvalid("TEST_EXPORT_ROW_INVALID");
+    }
+    return { specifier: row.specifier, importPath: row.importPath, typesPath: row.typesPath, environments: [...row.environments] };
+  });
+  return { schemaVersion: 2, packageName: "@prologue/sdk", exports };
+}
+
+function parseSdkPackage(value: unknown): SdkPackageJson {
+  const root = objectValue(value, "TEST_PACKAGE_INVALID");
+  if (!exactKeys(root, ["exports", "name", "peerDependencies", "peerDependenciesMeta", "type", "types", "version"]) ||
+    typeof root.name !== "string" || typeof root.version !== "string" || typeof root.type !== "string" ||
+    typeof root.types !== "string") testInvalid("TEST_PACKAGE_INVALID");
+  const exports = objectValue(root.exports, "TEST_PACKAGE_INVALID");
+  const peers = objectValue(root.peerDependencies, "TEST_PACKAGE_INVALID");
+  const peerMeta = objectValue(root.peerDependenciesMeta, "TEST_PACKAGE_INVALID");
+  const tauriMeta = objectValue(peerMeta["@tauri-apps/api"], "TEST_PACKAGE_INVALID");
+  if (!exactKeys(peers, ["@tauri-apps/api"]) || typeof peers["@tauri-apps/api"] !== "string" ||
+    !exactKeys(peerMeta, ["@tauri-apps/api"]) || !exactKeys(tauriMeta, ["optional"]) || typeof tauriMeta.optional !== "boolean") {
+    testInvalid("TEST_PACKAGE_INVALID");
   }
+  return {
+    name: root.name,
+    version: root.version,
+    type: root.type,
+    types: root.types,
+    exports,
+    peerDependencies: { "@tauri-apps/api": peers["@tauri-apps/api"] },
+    peerDependenciesMeta: { "@tauri-apps/api": { optional: tauriMeta.optional } },
+  };
 }
 
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value === "string" || typeof value === "boolean") {
-    return JSON.stringify(value);
+function parseVerifiedMarker(value: unknown): VerifiedMarker {
+  const root = objectValue(value, "TEST_VERIFIED_MARKER_INVALID");
+  if (!exactKeys(root, [
+    "schemaVersion", "state", "tarballDigest", "sbomDigest", "buildManifestDigest", "cleanConsumerRecipeDigest",
+    "entrypointPlanRef", "apiSurfaceReportRef", "rcCandidateLocatorRef",
+  ]) || root.schemaVersion !== 2 || root.state !== "verified" || typeof root.tarballDigest !== "string" ||
+    typeof root.sbomDigest !== "string" || typeof root.buildManifestDigest !== "string" ||
+    typeof root.cleanConsumerRecipeDigest !== "string" || typeof root.entrypointPlanRef !== "string" ||
+    typeof root.apiSurfaceReportRef !== "string" || typeof root.rcCandidateLocatorRef !== "string") {
+    testInvalid("TEST_VERIFIED_MARKER_INVALID");
   }
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error("TEST_CANONICAL_JSON_INVALID");
-    return JSON.stringify(value);
+  return {
+    schemaVersion: 2,
+    state: "verified",
+    tarballDigest: root.tarballDigest,
+    sbomDigest: root.sbomDigest,
+    buildManifestDigest: root.buildManifestDigest,
+    cleanConsumerRecipeDigest: root.cleanConsumerRecipeDigest,
+    entrypointPlanRef: root.entrypointPlanRef,
+    apiSurfaceReportRef: root.apiSurfaceReportRef,
+    rcCandidateLocatorRef: root.rcCandidateLocatorRef,
+  };
+}
+
+function nonPublishableOracle(value: unknown, code: string): NonPublishableOracle {
+  const root = objectValue(value, code);
+  if (!exactKeys(root, ["eligibleForAuthorization", "publishable"]) ||
+    root.eligibleForAuthorization !== false || root.publishable !== false) testInvalid(code);
+  return { eligibleForAuthorization: false, publishable: false };
+}
+
+async function readCrashSchedule(): Promise<CrashSchedule> {
+  const root = objectValue(await readJson(RELEASE_CRASH_FIXTURE_PATH), "TEST_CRASH_FIXTURE_INVALID");
+  if (!exactKeys(root, ["schemaVersion", "fixtureId", "crashPoints", "tamperTargets", "oracle"]) ||
+    root.schemaVersion !== 2 || root.fixtureId !== "FX-ITEM-01-008" || !Array.isArray(root.crashPoints) ||
+    root.crashPoints.length !== CRASH_POINTS.length || root.crashPoints.some((entry, index) => entry !== CRASH_POINTS[index]) ||
+    !Array.isArray(root.tamperTargets) || root.tamperTargets.length !== TAMPER_TARGETS.length ||
+    root.tamperTargets.some((entry, index) => entry !== TAMPER_TARGETS[index])) testInvalid("TEST_CRASH_FIXTURE_INVALID");
+  const oracle = objectValue(root.oracle, "TEST_CRASH_ORACLE_INVALID");
+  if (!exactKeys(oracle, ["afterCrash", "afterTamper", "afterSuccessfulRebuild"])) testInvalid("TEST_CRASH_ORACLE_INVALID");
+  const rebuild = objectValue(oracle.afterSuccessfulRebuild, "TEST_CRASH_ORACLE_INVALID");
+  if (!exactKeys(rebuild, ["status", "byteIdenticalTarball"]) || rebuild.status !== "verified" ||
+    rebuild.byteIdenticalTarball !== true) testInvalid("TEST_CRASH_ORACLE_INVALID");
+  return {
+    schemaVersion: 2,
+    fixtureId: "FX-ITEM-01-008",
+    crashPoints: [...CRASH_POINTS],
+    tamperTargets: [...TAMPER_TARGETS],
+    oracle: {
+      afterCrash: nonPublishableOracle(oracle.afterCrash, "TEST_CRASH_ORACLE_INVALID"),
+      afterTamper: nonPublishableOracle(oracle.afterTamper, "TEST_CRASH_ORACLE_INVALID"),
+      afterSuccessfulRebuild: { status: "verified", byteIdenticalTarball: true },
+    },
+  };
+}
+
+function parseFixtureExpectation(value: unknown): FixtureExpectation {
+  const row = objectValue(value, "TEST_CONSUMER_EXPECTATION_INVALID");
+  if (!exactKeys(row, ["specifier", "plannedState", "environments", "expectedExecution", "expectedCapabilityEvidence", "reason"]) ||
+    typeof row.specifier !== "string" || typeof row.plannedState !== "string" || !Array.isArray(row.environments) ||
+    row.environments.some((entry) => typeof entry !== "string") || typeof row.expectedExecution !== "string" ||
+    typeof row.expectedCapabilityEvidence !== "string" || !(typeof row.reason === "string" || row.reason === null)) {
+    testInvalid("TEST_CONSUMER_EXPECTATION_INVALID");
   }
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-  if (!isPlainObject(value)) throw new Error("TEST_CANONICAL_JSON_INVALID");
-  return `{${Object.keys(value).sort(compareText).map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+  return {
+    specifier: row.specifier,
+    plannedState: row.plannedState,
+    environments: [...row.environments],
+    expectedExecution: row.expectedExecution,
+    expectedCapabilityEvidence: row.expectedCapabilityEvidence,
+    reason: row.reason,
+  };
 }
 
-function sha256(value: string | Uint8Array) {
-  return `sha256:${createHash("sha256").update(value).digest("hex")}`;
+function parseCleanConsumerFixture(value: unknown): CleanConsumerFixture {
+  const root = objectValue(value, "TEST_CONSUMER_FIXTURE_INVALID");
+  if (!exactKeys(root, ["schemaVersion", "fixtureId", "harnessEnvironment", "network", "dependencySubstitution", "files", "entrypointExpectations"]) ||
+    root.schemaVersion !== 1 || root.fixtureId !== "FX-ITEM-01-006" || root.harnessEnvironment !== "node" ||
+    root.network !== "disabled" || !Array.isArray(root.entrypointExpectations)) testInvalid("TEST_CONSUMER_FIXTURE_INVALID");
+  const dependency = objectValue(root.dependencySubstitution, "TEST_CONSUMER_FIXTURE_INVALID");
+  const files = objectValue(root.files, "TEST_CONSUMER_FIXTURE_INVALID");
+  if (!exactKeys(dependency, ["packageManifestSpec", "tarballRelativeRef"]) ||
+    typeof dependency.packageManifestSpec !== "string" || typeof dependency.tarballRelativeRef !== "string" ||
+    !exactKeys(files, ["package.json", "src/index.ts", "tsconfig.json"]) || typeof files["package.json"] !== "string" ||
+    typeof files["src/index.ts"] !== "string" || typeof files["tsconfig.json"] !== "string") testInvalid("TEST_CONSUMER_FIXTURE_INVALID");
+  return {
+    schemaVersion: 1,
+    fixtureId: "FX-ITEM-01-006",
+    harnessEnvironment: "node",
+    network: "disabled",
+    dependencySubstitution: {
+      packageManifestSpec: dependency.packageManifestSpec,
+      tarballRelativeRef: dependency.tarballRelativeRef,
+    },
+    files: {
+      "package.json": files["package.json"],
+      "src/index.ts": files["src/index.ts"],
+      "tsconfig.json": files["tsconfig.json"],
+    },
+    entrypointExpectations: root.entrypointExpectations.map(parseFixtureExpectation),
+  };
 }
 
-function fixedDigest(letter: string) {
-  return `sha256:${letter.repeat(64)}`;
+function parseRecipeEntry(value: unknown): RecipeEntry {
+  const row = objectValue(value, "TEST_RECIPE_ENTRY_INVALID");
+  if (!exactKeys(row, [
+    "specifier", "plannedState", "environments", "importPath", "typesPath", "declarationDigest", "memberCount",
+    "expectedExecution", "expectedCapabilityEvidence", "reason",
+  ]) || typeof row.importPath !== "string" || typeof row.typesPath !== "string" || typeof row.declarationDigest !== "string" ||
+    typeof row.memberCount !== "number") testInvalid("TEST_RECIPE_ENTRY_INVALID");
+  return { ...parseFixtureExpectation({
+    specifier: row.specifier,
+    plannedState: row.plannedState,
+    environments: row.environments,
+    expectedExecution: row.expectedExecution,
+    expectedCapabilityEvidence: row.expectedCapabilityEvidence,
+    reason: row.reason,
+  }), importPath: row.importPath, typesPath: row.typesPath, declarationDigest: row.declarationDigest, memberCount: row.memberCount };
 }
 
-async function readJson<T>(path: string): Promise<T> {
-  return JSON.parse(await readFile(path, "utf8")) as T;
+function parseCleanConsumerRecipe(value: unknown): CleanConsumerRecipe {
+  const root = objectValue(value, "TEST_RECIPE_INVALID");
+  if (!exactKeys(root, [
+    "schemaVersion", "fixtureId", "packageName", "harnessEnvironment", "network", "candidate", "dependencySubstitution", "files", "entries", "recipeDigest",
+  ]) || root.schemaVersion !== 2 || typeof root.fixtureId !== "string" || typeof root.packageName !== "string" ||
+    typeof root.harnessEnvironment !== "string" || typeof root.network !== "string" || !Array.isArray(root.entries) ||
+    typeof root.recipeDigest !== "string") testInvalid("TEST_RECIPE_INVALID");
+  const candidate = objectValue(root.candidate, "TEST_RECIPE_INVALID");
+  if (!exactKeys(candidate, ["packageVersion", "buildManifestDigest", "apiReportDigest", "entrypointPlanDigest", "tarballDigest"]) ||
+    typeof candidate.packageVersion !== "string" || typeof candidate.buildManifestDigest !== "string" ||
+    typeof candidate.apiReportDigest !== "string" || typeof candidate.entrypointPlanDigest !== "string" ||
+    typeof candidate.tarballDigest !== "string") testInvalid("TEST_RECIPE_INVALID");
+  return {
+    schemaVersion: 2,
+    fixtureId: root.fixtureId,
+    packageName: root.packageName,
+    harnessEnvironment: root.harnessEnvironment,
+    network: root.network,
+    candidate: {
+      packageVersion: candidate.packageVersion,
+      buildManifestDigest: candidate.buildManifestDigest,
+      apiReportDigest: candidate.apiReportDigest,
+      entrypointPlanDigest: candidate.entrypointPlanDigest,
+      tarballDigest: candidate.tarballDigest,
+    },
+    dependencySubstitution: objectValue(root.dependencySubstitution, "TEST_RECIPE_INVALID"),
+    files: objectValue(root.files, "TEST_RECIPE_INVALID"),
+    entries: root.entries.map(parseRecipeEntry),
+    recipeDigest: root.recipeDigest,
+  };
 }
 
-async function freshTemporaryDirectory(prefix: string) {
-  const directory = await mkdtemp(join(tmpdir(), prefix));
-  temporaryDirectories.push(directory);
-  return directory;
+function parseLocatorArtifact(value: unknown, expectedKeys: readonly string[]): LocatorArtifact & UnknownRecord {
+  const row = objectValue(value, "TEST_LOCATOR_ARTIFACT_INVALID");
+  if (!exactKeys(row, expectedKeys) || typeof row.path !== "string" || typeof row.byteDigest !== "string") {
+    testInvalid("TEST_LOCATOR_ARTIFACT_INVALID");
+  }
+  return { ...row, path: row.path, byteDigest: row.byteDigest };
 }
 
-async function fromRepository<T>(operation: () => Promise<T>): Promise<T> {
+function parseCandidateLocator(value: unknown): CandidateLocator {
+  const root = objectValue(value, "TEST_LOCATOR_INVALID");
+  if (!exactKeys(root, ["schemaVersion", "packageName", "packageVersion", "artifacts"]) || root.schemaVersion !== 1 ||
+    root.packageName !== "@prologue/sdk" || typeof root.packageVersion !== "string") testInvalid("TEST_LOCATOR_INVALID");
+  const artifacts = objectValue(root.artifacts, "TEST_LOCATOR_INVALID");
+  if (!exactKeys(artifacts, [
+    "apiSurfaceReport", "buildManifest", "cleanConsumerRecipe", "entrypointPlan", "sbom", "tarball",
+  ])) testInvalid("TEST_LOCATOR_INVALID");
+  const apiSurfaceReport = parseLocatorArtifact(artifacts.apiSurfaceReport, ["path", "byteDigest", "reportDigest"]);
+  const buildManifest = parseLocatorArtifact(artifacts.buildManifest, ["path", "byteDigest"]);
+  const cleanConsumerRecipe = parseLocatorArtifact(artifacts.cleanConsumerRecipe, ["path", "byteDigest"]);
+  const entrypointPlan = parseLocatorArtifact(artifacts.entrypointPlan, ["path", "byteDigest", "planDigest"]);
+  const sbom = parseLocatorArtifact(artifacts.sbom, ["path", "byteDigest"]);
+  const tarball = parseLocatorArtifact(artifacts.tarball, ["path", "byteDigest"]);
+  if (typeof apiSurfaceReport.reportDigest !== "string" || typeof entrypointPlan.planDigest !== "string") {
+    testInvalid("TEST_LOCATOR_ARTIFACT_INVALID");
+  }
+  return {
+    schemaVersion: 1,
+    packageName: "@prologue/sdk",
+    packageVersion: root.packageVersion,
+    artifacts: {
+      apiSurfaceReport: { path: apiSurfaceReport.path, byteDigest: apiSurfaceReport.byteDigest, reportDigest: apiSurfaceReport.reportDigest },
+      buildManifest: { path: buildManifest.path, byteDigest: buildManifest.byteDigest },
+      cleanConsumerRecipe: { path: cleanConsumerRecipe.path, byteDigest: cleanConsumerRecipe.byteDigest },
+      entrypointPlan: { path: entrypointPlan.path, byteDigest: entrypointPlan.byteDigest, planDigest: entrypointPlan.planDigest },
+      sbom: { path: sbom.path, byteDigest: sbom.byteDigest },
+      tarball: { path: tarball.path, byteDigest: tarball.byteDigest },
+    },
+  };
+}
+
+function declarationRows(value: unknown): Array<{ path: string; digest: string }> {
+  if (!Array.isArray(value)) testInvalid("TEST_API_DECLARATIONS_INVALID");
+  return value.map((candidate) => {
+    const row = objectValue(candidate, "TEST_API_DECLARATION_INVALID");
+    if (!exactKeys(row, ["path", "byteLength", "digest"]) || typeof row.path !== "string" ||
+      typeof row.byteLength !== "number" || typeof row.digest !== "string") testInvalid("TEST_API_DECLARATION_INVALID");
+    return { path: row.path, digest: row.digest };
+  });
+}
+
+async function temporaryRoot(prefix: string) {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  temporaryRoots.push(root);
+  return root;
+}
+
+async function inRepository<T>(operation: () => Promise<T>): Promise<T> {
   const previous = process.cwd();
   process.chdir(ROOT);
   try {
@@ -179,546 +525,803 @@ async function fromRepository<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-async function build(scratchRoot: string, buildId: string, crashBefore?: CrashFixture["crashPoints"][number]) {
-  return fromRepository(() => buildSdkRc({ scratchRoot, buildId, crashBefore }));
+async function build(scratchRoot: string, buildId: string, extra: BuildExtra = {}): Promise<Build> {
+  return inRepository(() => buildSdkRc({ scratchRoot, buildId, ...extra }));
 }
 
-function expectedTarEntries(entries: readonly ExportEntry[]) {
+async function runNode(args: string[]) {
+  return new Promise<{ exitCode: number | null; stdout: string; stderr: string }>((resolveResult, rejectResult) => {
+    const child = spawn(process.execPath, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
+    if (!child.stdout || !child.stderr) {
+      rejectResult(new Error("TEST_CHILD_STDIO_UNAVAILABLE"));
+      return;
+    }
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
+    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
+    child.once("error", rejectResult);
+    child.once("close", (exitCode) => resolveResult({ exitCode, stdout, stderr }));
+  });
+}
+
+function waitForEmitterCreation() {
+  return new Promise<void>((resolveCreation, rejectCreation) => {
+    const watcher = watch(tmpdir(), { persistent: false }, (_eventType, filename) => {
+      if (typeof filename === "string" && filename.startsWith("prologue-entrypoints-")) {
+        clearTimeout(timeout);
+        watcher.close();
+        resolveCreation();
+      }
+    });
+    const timeout = setTimeout(() => {
+      watcher.close();
+      rejectCreation(new Error("TEST_EMITTER_CREATION_NOT_OBSERVED"));
+    }, 5_000);
+  });
+}
+
+function parseTarball(bytes: Uint8Array) {
+  const tar = Buffer.from(gunzipSync(bytes));
+  /** @type {Map<string, Buffer>} */
+  const entries = new Map<string, Buffer>();
+  let offset = 0;
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) {
+      expect(tar.subarray(offset)).toEqual(Buffer.alloc(tar.length - offset));
+      break;
+    }
+    const read = (start: number, length: number) => header.subarray(start, start + length).toString("utf8").replace(/\0.*$/u, "");
+    const name = read(0, 100);
+    const prefix = read(345, 155);
+    const sizeText = read(124, 12).trim();
+    const size = Number.parseInt(sizeText || "0", 8);
+    expect(name).not.toBe("");
+    expect(Number.isSafeInteger(size)).toBe(true);
+    const path = prefix === "" ? name : `${prefix}/${name}`;
+    expect(entries.has(path)).toBe(false);
+    const bodyStart = offset + 512;
+    const bodyEnd = bodyStart + size;
+    expect(bodyEnd).toBeLessThanOrEqual(tar.length);
+    entries.set(path, tar.subarray(bodyStart, bodyEnd));
+    offset = bodyStart + Math.ceil(size / 512) * 512;
+  }
+  return entries;
+}
+
+function expectedTarPaths(plan: Plan) {
   return [
     "package/package.json",
-    ...entries.flatMap((entry) => [
-      `package/${entry.importPath.slice(2)}`,
-      `package/${entry.typesPath.slice(2)}`,
+    ...plan.entries.flatMap((entry) => [
+      `package/${entry.importPath.slice("./".length)}`,
+      `package/${entry.typesPath.slice("./".length)}`,
     ]),
+    "package/dist/package-info.js",
+    "package/dist/package-info.d.ts",
   ].sort(compareText);
 }
 
-function assertSafeVirtualRef(ref: string) {
-  requireFixture(
-    ref.length > 0 &&
-      !ref.includes("\\") &&
-      !ref.includes("\0") &&
-      !ref.startsWith("/") &&
-      !/^[A-Za-z]:/.test(ref) &&
-      ref.split("/").every((part) => part.length > 0 && part !== "." && part !== ".."),
-    "CLEAN_CONSUMER_FIXTURE_PATH_INVALID",
-  );
+function stableError(error: unknown, code: string) {
+  expect(error).toMatchObject({ message: code, code });
+  const record = error as Error & { code?: string; retryable?: boolean; cause?: unknown };
+  expect(typeof record.name).toBe("string");
+  expect(record.stack).toBe(`${record.name}: ${code}`);
+  expect(record.cause).toBeUndefined();
+  const wire = JSON.stringify(error);
+  expect(wire).not.toContain(ROOT);
+  expect(wire).not.toContain(SECRET);
+  expect(wire).not.toContain("EACCES");
 }
 
-function validateCleanConsumerFixture(value: unknown, exports: readonly ExportEntry[]): asserts value is CleanConsumerFixture {
-  requireFixture(isPlainObject(value), "CLEAN_CONSUMER_FIXTURE_SCHEMA_INVALID");
-  const fixture = value as CleanConsumerFixture;
-  requireFixture(hasExactKeys(fixture, ["schemaVersion", "fixtureId", "dependencySubstitution", "files", "oracle"]), "CLEAN_CONSUMER_FIXTURE_SCHEMA_INVALID");
-  requireFixture(fixture.schemaVersion === 1 && fixture.fixtureId === "FX-ITEM-01-006", "CLEAN_CONSUMER_FIXTURE_SCHEMA_INVALID");
-  requireFixture(
-    hasExactKeys(fixture.dependencySubstitution, ["packageName", "packageManifestSpec", "tarballRelativeRef"]) &&
-      fixture.dependencySubstitution.packageName === "@prologue/sdk" &&
-      fixture.dependencySubstitution.packageManifestSpec === "file:./vendor/prologue-sdk.tgz" &&
-      fixture.dependencySubstitution.tarballRelativeRef === "vendor/prologue-sdk.tgz",
-    "CLEAN_CONSUMER_SUBSTITUTION_INVALID",
-  );
-  requireFixture(
-    hasExactKeys(fixture.files, ["package.json", "tsconfig.json", "src/typecheck.ts", "src/run.mjs"]) &&
-      Object.values(fixture.files).every((file) => typeof file === "string"),
-    "CLEAN_CONSUMER_FILES_INVALID",
-  );
-  for (const ref of Object.keys(fixture.files)) assertSafeVirtualRef(ref);
-
-  const packageJson = JSON.parse(fixture.files["package.json"]);
-  requireFixture(
-    hasExactKeys(packageJson, ["name", "version", "private", "type", "dependencies"]) &&
-      packageJson.name === "prologue-clean-consumer" &&
-      packageJson.version === "0.0.0" &&
-      packageJson.private === true &&
-      packageJson.type === "module" &&
-      hasExactKeys(packageJson.dependencies, ["@prologue/sdk"]) &&
-      packageJson.dependencies["@prologue/sdk"] === fixture.dependencySubstitution.packageManifestSpec,
-    "CLEAN_CONSUMER_DEPENDENCY_INVALID",
-  );
-  requireFixture(!/(?:workspace:|link:|git\+|git:|github:|https?:|ssh:)/i.test(fixture.files["package.json"]), "CLEAN_CONSUMER_DEPENDENCY_INVALID");
-
-  requireFixture(
-    hasExactKeys(fixture.oracle, ["allSpecifiers", "nodeSpecifiers", "tauriOnlySpecifier", "network", "prohibits"]) &&
-      Array.isArray(fixture.oracle.allSpecifiers) &&
-      Array.isArray(fixture.oracle.nodeSpecifiers) &&
-      Array.isArray(fixture.oracle.prohibits) &&
-      fixture.oracle.tauriOnlySpecifier === "@prologue/sdk/host/tauri" &&
-      fixture.oracle.network === "disabled",
-    "CLEAN_CONSUMER_ORACLE_INVALID",
-  );
-  const expectedAll = exports.map((entry) => entry.specifier);
-  const expectedNode = exports.filter((entry) => entry.environments.includes("node")).map((entry) => entry.specifier);
-  requireFixture(
-    fixture.oracle.allSpecifiers.join("\0") === expectedAll.join("\0") &&
-      fixture.oracle.nodeSpecifiers.join("\0") === expectedNode.join("\0") &&
-      new Set(fixture.oracle.allSpecifiers).size === 21 &&
-      new Set(fixture.oracle.nodeSpecifiers).size === 20 &&
-      fixture.oracle.prohibits.join("\0") === ["workspace", "path", "git", "link", "deep-import"].join("\0"),
-    "CLEAN_CONSUMER_ORACLE_INVALID",
-  );
-  for (const specifier of expectedAll) {
-    requireFixture(fixture.files["src/typecheck.ts"].includes(`"${specifier}"`), "CLEAN_CONSUMER_TYPECHECK_COVERAGE_INVALID");
+async function expectRejected(operation: Promise<unknown>, code: string) {
+  try {
+    await operation;
+    throw new Error("TEST_EXPECTED_REJECTION");
+  } catch (error) {
+    if (error instanceof Error && error.message === "TEST_EXPECTED_REJECTION") throw error;
+    stableError(error, code);
+    return error;
   }
-  for (const specifier of expectedNode) {
-    requireFixture(fixture.files["src/run.mjs"].includes(`"${specifier}"`), "CLEAN_CONSUMER_NODE_COVERAGE_INVALID");
+}
+
+function expectThrown(operation: () => unknown, code: string) {
+  try {
+    operation();
+    throw new Error("TEST_EXPECTED_REJECTION");
+  } catch (error) {
+    if (error instanceof Error && error.message === "TEST_EXPECTED_REJECTION") throw error;
+    stableError(error, code);
+    return error;
   }
-  requireFixture(!fixture.files["src/run.mjs"].includes(fixture.oracle.tauriOnlySpecifier), "CLEAN_CONSUMER_TAURI_RUNTIME_CLAIM");
-  requireFixture(!/@prologue\/sdk\/(?:dist|src)\//.test(fixture.files["src/typecheck.ts"]), "CLEAN_CONSUMER_DEEP_IMPORT");
 }
 
-function validateCrashFixture(value: unknown): asserts value is CrashFixture {
-  requireFixture(isPlainObject(value), "RELEASE_CRASH_FIXTURE_SCHEMA_INVALID");
-  const fixture = value as CrashFixture;
-  requireFixture(hasExactKeys(fixture, ["schemaVersion", "fixtureId", "crashPoints", "tamperTargets", "oracle"]), "RELEASE_CRASH_FIXTURE_SCHEMA_INVALID");
-  requireFixture(fixture.schemaVersion === 1 && fixture.fixtureId === "FX-ITEM-01-008", "RELEASE_CRASH_FIXTURE_SCHEMA_INVALID");
-  requireFixture(
-    Array.isArray(fixture.crashPoints) &&
-      fixture.crashPoints.join("\0") === ["pack", "sbom", "manifest", "complete"].join("\0") &&
-      Array.isArray(fixture.tamperTargets) &&
-      fixture.tamperTargets.join("\0") === ["tarball", "sbom", "manifest", "marker-only"].join("\0") &&
-      hasExactKeys(fixture.oracle, ["afterCrash", "afterTamper", "afterSuccessfulRebuild"]) &&
-      hasExactKeys(fixture.oracle.afterCrash, ["eligibleForAuthorization", "publishable"]) &&
-      hasExactKeys(fixture.oracle.afterTamper, ["eligibleForAuthorization", "publishable"]) &&
-      hasExactKeys(fixture.oracle.afterSuccessfulRebuild, ["status", "byteIdenticalTarball"]),
-    "RELEASE_CRASH_FIXTURE_SCHEMA_INVALID",
-  );
-}
-
-async function materializeFixture(directory: string, fixture: CleanConsumerFixture, tarballPath: string) {
-  for (const [relativeRef, contents] of Object.entries(fixture.files)) {
-    assertSafeVirtualRef(relativeRef);
-    const destination = join(directory, ...relativeRef.split("/"));
-    await mkdir(dirname(destination), { recursive: true });
-    await writeFile(destination, contents, "utf8");
-  }
-  const tarballDestination = join(directory, ...fixture.dependencySubstitution.tarballRelativeRef.split("/"));
-  await mkdir(dirname(tarballDestination), { recursive: true });
-  await copyFile(tarballPath, tarballDestination);
-}
-
-async function writeIntegrityInputs(directory: string) {
-  const vendorRegistryPath = join(directory, "vendor-registry.md");
-  const dependencyPolicyPath = join(directory, "dependency-policy.json");
-  await writeFile(vendorRegistryPath, "# External validation registry\n", "utf8");
-  await writeFile(dependencyPolicyPath, `${canonicalJson({ schemaVersion: 1, allowedDependencies: {} })}\n`, "utf8");
-  return { vendorRegistryPath, dependencyPolicyPath };
-}
-
-function leaseInput(
-  scratchRoot: string,
-  built: Awaited<ReturnType<typeof buildSdkRc>>,
-  holderId: string,
-) {
+function leaseInput(scratchRoot: string, inspection: Inspection, holderId: string) {
+  if (!inspection.eligibleForAuthorization) throw new Error("TEST_VERIFIED_STAGING_REQUIRED");
   return {
     scratchRoot,
-    packageVersion: built.buildManifest.packageVersion,
-    tarballDigest: built.tarballDigest,
-    sbomDigest: built.sbomDigest,
-    buildManifestDigest: built.buildManifestDigest,
-    buildId: built.buildId,
+    packageVersion: inspection.packageVersion,
+    buildId: inspection.buildId,
     holderId,
+    tarballDigest: inspection.tarballDigest,
+    sbomDigest: inspection.sbomDigest,
+    buildManifestDigest: inspection.buildManifestDigest,
+    cleanConsumerRecipeDigest: inspection.cleanConsumerRecipeDigest,
   };
 }
 
-function leasePathFor(scratchRoot: string, lease: LeaseRecord) {
-  return join(
-    scratchRoot,
-    "leases",
-    "prologue-sdk",
-    lease.packageVersion,
-    lease.buildId,
-    lease.holderId,
-    "lease.json",
-  );
+function leasePath(scratchRoot: string, lease: Lease) {
+  return join(scratchRoot, "leases", "prologue-sdk", lease.packageVersion, lease.buildId, lease.holderId, "lease.json");
 }
 
-function quarantinedLease(lease: LeaseRecord): LeaseRecord {
+function quarantinedLease(lease: Lease) {
   const payload = {
-    schemaVersion: 1 as const,
-    packageName: "@prologue/sdk" as const,
+    schemaVersion: 2,
+    packageName: "@prologue/sdk",
     packageVersion: lease.packageVersion,
     tarballDigest: lease.tarballDigest,
     sbomDigest: lease.sbomDigest,
     buildManifestDigest: lease.buildManifestDigest,
+    cleanConsumerRecipeDigest: lease.cleanConsumerRecipeDigest,
     buildId: lease.buildId,
     holderId: lease.holderId,
-    state: "quarantined" as const,
+    state: "quarantined",
     fence: lease.fence + 1,
   };
-  return { ...payload, leaseDigest: sha256(canonicalJson(payload)) };
+  return { ...payload, leaseDigest: sha256(`prologue-release-lease-v2\0${canonicalJson(payload)}`) };
 }
 
-describe.sequential("CTR-ITEM-01-004 reproducible RC build and release staging", () => {
-  it("keeps both output fixtures strict, external, and closed over the frozen public surface", async () => {
-    const [manifest, cleanFixture, crashFixture] = await Promise.all([
-      readJson<ExportManifest>(EXPORT_MANIFEST),
-      readJson<unknown>(CLEAN_CONSUMER_FIXTURE),
-      readJson<unknown>(RELEASE_CRASH_FIXTURE),
+async function emittedCandidateInput() {
+  const [exportManifestBytes, packageManifestBytes, sourceBytes] = await Promise.all([
+    readFile(EXPORT_MANIFEST_PATH),
+    readFile(SDK_PACKAGE_PATH),
+    readFile(PACKAGE_INFO_PATH),
+  ]);
+  const plan = createEntrypointPlan({
+    exportManifestBytes,
+    packageManifestBytes,
+    sourceBindings: [{
+      specifier: "@prologue/sdk",
+      ownerItem: "ITEM-01",
+      path: "packages/sdk/src/package-info.ts",
+      sourceBytes,
+    }],
+  });
+  const scratchRoot = await mkdtemp(join(await realpath(tmpdir()), "prologue-entrypoints-api-mutant-"));
+  temporaryRoots.push(scratchRoot);
+  const receipt = await inRepository(() => emitEntrypoints({ plan, repositoryRoot: ROOT, scratchRoot }));
+  const generatedSources = await Promise.all(receipt.files.map(async (file) => ({
+    path: file.path,
+    bytes: await readFile(join(scratchRoot, "entrypoints", file.path)),
+  })));
+  return {
+    plan,
+    exportManifestBytes,
+    packageManifestBytes,
+    sourceBindings: [{
+      specifier: "@prologue/sdk",
+      ownerItem: "ITEM-01",
+      path: "packages/sdk/src/package-info.ts",
+      sourceBytes,
+    }],
+    emissionReceipt: receipt,
+    generatedSources,
+  };
+}
+
+describe.sequential("sdk-rc-staging-current revision 2", () => {
+  it("RC2-01 imports without effects and rejects the exact invalid CLI argv matrix before work", async () => {
+    const importProbe = await runNode([
+      "--input-type=module",
+      "-e",
+      `await import(${JSON.stringify(pathToFileURL(join(ROOT, "scripts/build-sdk-rc.mjs")).href)}); await import(${JSON.stringify(pathToFileURL(join(ROOT, "scripts/release-staging.mjs")).href)});`,
     ]);
-    expect(manifest.schemaVersion).toBe(2);
-    expect(manifest.packageName).toBe("@prologue/sdk");
-    expect(manifest.exports).toHaveLength(21);
-    validateCleanConsumerFixture(cleanFixture, manifest.exports);
-    validateCrashFixture(crashFixture);
+    expect(importProbe).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+    const builder = join(ROOT, "scripts/build-sdk-rc.mjs");
+    const release = join(ROOT, "scripts/release-staging.mjs");
+    for (const args of [[builder], [builder, "--build-id", "x"], [builder, "--scratch", "/tmp", "--build-id", "x", "--extra"]]) {
+      const result = await runNode(args);
+      expect(result).toEqual({ exitCode: 1, stdout: "", stderr: "BUILD_INPUT_INVALID\n" });
+    }
+    for (const args of [[release], [release, "--command", "inspect", "--scratch", "/tmp"], [release, "--command", "bad", "--scratch", "/tmp", "--build-id", "x"]]) {
+      const result = await runNode(args);
+      expect(result).toEqual({ exitCode: 1, stdout: "", stderr: "STAGING_INCOMPLETE\n" });
+    }
+    const scratch = await temporaryRoot("prologue-rc-cli-success-");
+    const built = await runNode([builder, "--scratch", scratch, "--build-id", "cli-success"]);
+    expect(built.exitCode).toBe(0);
+    expect(built.stderr).toBe("");
+    const buildProjection = objectValue(JSON.parse(built.stdout) as unknown, "TEST_BUILD_PROJECTION_INVALID");
+    expect(exactKeys(buildProjection, [
+      "status", "buildId", "tarballDigest", "sbomDigest", "buildManifestDigest", "cleanConsumerRecipeDigest",
+      "entrypointPlanRef", "apiSurfaceReportRef", "rcCandidateLocatorRef",
+    ])).toBe(true);
+    expect(buildProjection).toMatchObject({ status: "verified", buildId: "cli-success" });
+    expect(built.stdout).not.toContain(scratch);
+    const inspected = await runNode([
+      release, "--command", "inspect", "--scratch", scratch, "--build-id", "cli-success",
+    ]);
+    expect(inspected.exitCode).toBe(0);
+    expect(inspected.stderr).toBe("");
+    const inspectProjection = objectValue(JSON.parse(inspected.stdout) as unknown, "TEST_INSPECT_PROJECTION_INVALID");
+    expect(exactKeys(inspectProjection, [
+      "state", "publishable", "eligibleForAuthorization", "reason", "buildId", "packageVersion", "tarballDigest",
+      "sbomDigest", "buildManifestDigest", "cleanConsumerRecipeDigest", "entrypointPlanRef", "apiSurfaceReportRef",
+      "rcCandidateLocatorRef",
+    ])).toBe(true);
+    expect(inspectProjection).toMatchObject({ state: "verified", eligibleForAuthorization: true, publishable: false });
+    expect(inspectProjection.entrypointPlanRef).toBe(buildProjection.entrypointPlanRef);
+    expect(inspectProjection.apiSurfaceReportRef).toBe(buildProjection.apiSurfaceReportRef);
+    expect(inspectProjection.rcCandidateLocatorRef).toBe(buildProjection.rcCandidateLocatorRef);
+    expect(inspected.stdout).not.toContain(scratch);
   });
 
-  it("produces byte-identical npm tarballs and manifests with 43 package-prefixed entries", async () => {
-    const manifest = await readJson<ExportManifest>(EXPORT_MANIFEST);
-    const scratch = await freshTemporaryDirectory("prologue-rc-repro-");
-    const first = await build(scratch, "repro-first");
-    const second = await build(scratch, "repro-second");
-    const [firstTarball, secondTarball, firstManifest, secondManifest] = await Promise.all([
-      readFile(first.tarballPath),
-      readFile(second.tarballPath),
-      readFile(first.buildManifestPath),
-      readFile(second.buildManifestPath),
+  it("RC2-02 accepts current seven-key package truth and rejects package metadata drift", async () => {
+    const [packageValue, exportValue] = await Promise.all([readJson(SDK_PACKAGE_PATH), readJson(EXPORT_MANIFEST_PATH)]);
+    const packageJson = parseSdkPackage(packageValue);
+    const exportManifest = parseExportManifest(exportValue);
+    expect(Object.keys(packageJson).sort(compareText)).toEqual([
+      "exports", "name", "peerDependencies", "peerDependenciesMeta", "type", "types", "version",
     ]);
+    expect(() => validateSdkPackage(packageJson, exportManifest.exports)).not.toThrow();
+    const { types: omittedTypes, ...withoutTypes } = clone(packageJson);
+    expect(omittedTypes).toBe("./dist/index.d.ts");
+    for (const mutation of [
+      withoutTypes,
+      (() => { const value = clone(packageJson); value.peerDependencies["@tauri-apps/api"] = "0.0.0"; return value; })(),
+      { ...clone(packageJson), extra: true },
+    ]) {
+      expect(() => validateSdkPackage(mutation, exportManifest.exports)).toThrow("BUILD_INPUT_INVALID");
+    }
+    const scratch = await temporaryRoot("prologue-rc-package-");
+    const built = await build(scratch, "package");
+    const packageTarball = parseTarball(await readFile(built.tarballPath)).get("package/package.json");
+    expect(packageTarball).toBeDefined();
+    expect(JSON.parse(packageTarball!.toString("utf8"))).toEqual(packageJson);
+  });
 
-    expect(Buffer.compare(firstTarball, secondTarball)).toBe(0);
-    expect(Buffer.compare(firstManifest, secondManifest)).toBe(0);
+  it("RC2-03 binds the current root-only 21-row plan and excludes native output", async () => {
+    const scratch = await temporaryRoot("prologue-rc-plan-");
+    const built = await build(scratch, "plan");
+    const entries = built.plan.entries;
+    expect(entries).toHaveLength(21);
+    expect(entries[0]).toMatchObject({ specifier: "@prologue/sdk", state: "implemented" });
+    expect(entries.filter((entry) => entry.state === "unavailable")).toHaveLength(20);
+    expect(entries.find((entry) => entry.specifier === "@prologue/sdk/host/tauri")).toMatchObject({ state: "unavailable" });
+    expect(apiEntryPairs(built.apiReport.entrypoints))
+      .toEqual(entries.map((entry) => [entry.specifier, entry.state]));
+    expect([...parseTarball(await readFile(built.tarballPath)).keys()].some((path) => path.startsWith("package/native/"))).toBe(false);
+  });
+
+  it("RC2-04 cross-binds actual TypeScript declarations to the current API producer and rejects an empty mutant", async () => {
+    const scratch = await temporaryRoot("prologue-rc-api-");
+    const built = await build(scratch, "api");
+    const current = await inRepository(() => buildCurrentApiSurface({ repositoryRoot: ROOT }));
+    expect(built.apiReport.digest).toBe(current.digest);
+    expect(built.apiReport.entrypointPlanDigest).toBe(built.plan.planDigest);
+    expect(built.apiReport.declarationGraphDigest).toBe(current.declarationGraphDigest);
+    const tar = parseTarball(await readFile(built.tarballPath));
+    for (const declaration of declarationRows(built.apiReport.declarations)) {
+      const bytes = tar.get(`package/${declaration.path}`);
+      expect(bytes).toBeDefined();
+      expect(sha256(bytes!)).toBe(declaration.digest);
+    }
+    const input = await emittedCandidateInput();
+    const rootEntry = input.plan.entries[0];
+    if (!rootEntry) throw new Error("TEST_ROOT_ENTRY_MISSING");
+    const rootSource = rootEntry.generatedSourcePath;
+    expect(() => generateApiSurface({
+      ...input,
+      generatedSources: input.generatedSources.map((source) => source.path === rootSource ? { ...source, bytes: Buffer.alloc(0) } : source),
+    })).toThrow("API_INPUT_INVALID");
+  });
+
+  it("RC2-05 produces byte-identical tarball, SBOM, manifest, and recipe in isolated roots", async () => {
+    const firstRoot = await temporaryRoot("prologue-rc-repro-a-");
+    const secondRoot = await temporaryRoot("prologue-rc-repro-b-");
+    const first = await build(firstRoot, "first");
+    const second = await build(secondRoot, "second");
+    for (const [left, right] of [
+      [first.tarballPath, second.tarballPath],
+      [first.sbomPath, second.sbomPath],
+      [first.buildManifestPath, second.buildManifestPath],
+      [first.entrypointPlanPath, second.entrypointPlanPath],
+      [first.apiSurfaceReportPath, second.apiSurfaceReportPath],
+      [first.cleanConsumerRecipePath, second.cleanConsumerRecipePath],
+      [first.rcCandidateLocatorPath, second.rcCandidateLocatorPath],
+      [first.verifiedPath, second.verifiedPath],
+    ] as const) {
+      if (left === undefined || right === undefined) throw new Error("TEST_BUILD_ARTIFACT_PATH_MISSING");
+      expect(await readFile(left)).toEqual(await readFile(right));
+    }
     expect(first.tarballDigest).toBe(second.tarballDigest);
+    expect(first.sbomDigest).toBe(second.sbomDigest);
     expect(first.buildManifestDigest).toBe(second.buildManifestDigest);
-    expect(first.buildManifest).toMatchObject({
+    expect(first.cleanConsumerRecipeDigest).toBe(second.cleanConsumerRecipeDigest);
+    expect(first.entrypointPlanRef).toBe(second.entrypointPlanRef);
+    expect(first.apiSurfaceReportRef).toBe(second.apiSurfaceReportRef);
+    expect(first.rcCandidateLocatorRef).toBe(second.rcCandidateLocatorRef);
+    const tarballName = `prologue-sdk-${first.buildManifest.packageVersion}.tgz`;
+    expect((await readdir(first.stagingRoot)).sort(compareText)).toEqual([
+      "VERIFIED", "api-surface-report.json", "build-manifest.json", "clean-consumer-recipe.json", "entrypoint-plan.json",
+      "rc-candidate-locator.json", "sbom.json", tarballName,
+    ].sort(compareText));
+    const entrypointPlanBytes = await readFile(first.entrypointPlanPath);
+    const apiSurfaceReportBytes = await readFile(first.apiSurfaceReportPath);
+    const locatorBytes = await readFile(first.rcCandidateLocatorPath);
+    const markerBytes = await readFile(first.verifiedPath);
+    expect(entrypointPlanBytes).toEqual(Buffer.from(canonicalJson(first.plan), "utf8"));
+    expect(apiSurfaceReportBytes).toEqual(Buffer.from(canonicalJson(first.apiReport), "utf8"));
+    expect(entrypointPlanBytes.includes(0x0a)).toBe(false);
+    expect(apiSurfaceReportBytes.includes(0x0a)).toBe(false);
+    expect(parseApiSurfaceReport(Uint8Array.from(apiSurfaceReportBytes))).toEqual(first.apiReport);
+    const locator = parseCandidateLocator(JSON.parse(locatorBytes.toString("utf8")) as unknown);
+    expect(locatorBytes.toString("utf8")).toBe(`${canonicalJson(locator)}\n`);
+    expect(locator).toEqual({
       schemaVersion: 1,
       packageName: "@prologue/sdk",
-      tarballDigest: first.tarballDigest,
-      sbomRef: first.sbomDigest,
+      packageVersion: first.buildManifest.packageVersion,
+      artifacts: {
+        apiSurfaceReport: { path: "api-surface-report.json", byteDigest: first.apiSurfaceReportRef, reportDigest: first.apiReport.digest },
+        buildManifest: { path: "build-manifest.json", byteDigest: first.buildManifestDigest },
+        cleanConsumerRecipe: { path: "clean-consumer-recipe.json", byteDigest: first.cleanConsumerRecipeDigest },
+        entrypointPlan: { path: "entrypoint-plan.json", byteDigest: first.entrypointPlanRef, planDigest: first.plan.planDigest },
+        sbom: { path: "sbom.json", byteDigest: first.sbomDigest },
+        tarball: { path: tarballName, byteDigest: first.tarballDigest },
+      },
     });
-
-    const { stdout } = await execFileAsync("tar", ["-tzf", first.tarballPath], { maxBuffer: 1024 * 1024 });
-    const listed = stdout.trim().split("\n");
-    expect(listed).toHaveLength(43);
-    expect(listed.every((entry) => entry.startsWith("package/"))).toBe(true);
-    expect([...listed].sort(compareText)).toEqual(expectedTarEntries(manifest.exports));
+    const marker = parseVerifiedMarker(JSON.parse(markerBytes.toString("utf8")) as unknown);
+    expect(markerBytes.toString("utf8")).toBe(`${canonicalJson(marker)}\n`);
+    expect(marker).toMatchObject({
+      schemaVersion: 2,
+      entrypointPlanRef: sha256(entrypointPlanBytes),
+      apiSurfaceReportRef: sha256(apiSurfaceReportBytes),
+      rcCandidateLocatorRef: sha256(locatorBytes),
+    });
+    const { input: manifestInput, expected: expectedManifest } = syntheticBuildManifestFixture();
+    const projectedManifest = createBuildManifest(manifestInput);
+    expect(projectedManifest).toStrictEqual(expectedManifest);
+    expect(projectedManifest).not.toBe(manifestInput);
+    expect(exactKeys(projectedManifest, [
+      "schemaVersion", "packageName", "packageVersion", "sourceRevision", "toolchainDigest", "entrypointPlanDigest",
+      "declarationGraphDigest", "apiReportDigest", "integrityReportDigest", "tarballDigest", "sbomRef",
+    ])).toBe(true);
+    expect(Object.hasOwn(projectedManifest, "sourceInputDigests")).toBe(false);
+    expect(Object.hasOwn(projectedManifest, "toolchain")).toBe(false);
+    const projectedTarballDigest = projectedManifest.tarballDigest;
+    manifestInput.tarballDigest = fixedDigest("9");
+    (manifestInput.toolchain as UnknownRecord).node = "0.0.0";
+    expect(projectedManifest.tarballDigest).toBe(projectedTarballDigest);
+    expect(projectedManifest).toStrictEqual(expectedManifest);
+    expect([...parseTarball(await readFile(first.tarballPath)).keys()].sort(compareText)).toEqual(expectedTarPaths(first.plan));
   });
 
-  it("feeds the produced tarball through the real external package-integrity gate", async () => {
-    const scratch = await freshTemporaryDirectory("prologue-rc-integrity-");
+  it("RC2-06 runs the current scanner against the real staged tarball and binds its digest", async () => {
+    const scratch = await temporaryRoot("prologue-rc-integrity-");
     const built = await build(scratch, "integrity");
-    const inputs = await writeIntegrityInputs(await freshTemporaryDirectory("prologue-rc-integrity-inputs-"));
-    const report = await inspectPackage({
-      tarballPath: built.tarballPath,
-      vendorRegistryPath: inputs.vendorRegistryPath,
-      dependencyPolicyPath: inputs.dependencyPolicyPath,
-    });
-
-    expect(report).toMatchObject({ schemaVersion: 1, passed: true, truncated: false, findings: [] });
-    expect(report.tarballDigest).toBe(built.tarballDigest);
-    const serialized = JSON.stringify(report);
-    expect(serialized).not.toContain(ROOT);
-    expect(serialized).not.toContain("sk-ReceiptSecretNeverPresent000000");
+    const report = await inspectPackage({ tarballPath: built.tarballPath, vendorRegistryPath: VENDOR_PATH, dependencyPolicyPath: POLICY_PATH });
+    expect(report).toMatchObject({ schemaVersion: 1, passed: true, truncated: false, findings: [], tarballDigest: built.tarballDigest });
+    const integrityDigest = sha256(canonicalJson(report));
+    const sbom = objectValue(await readJson(built.sbomPath), "TEST_SBOM_INVALID");
+    expect(sbom.integrityReportDigest).toBe(integrityDigest);
+    expect(built.buildManifest.integrityReportDigest).toBe(integrityDigest);
   });
 
-  it("installs only the produced tarball in an offline external consumer, typechecks 21 imports, runs 20 node imports, and only shapes the Tauri target", async () => {
-    const manifest = await readJson<ExportManifest>(EXPORT_MANIFEST);
-    const fixtureValue = await readJson<unknown>(CLEAN_CONSUMER_FIXTURE);
-    validateCleanConsumerFixture(fixtureValue, manifest.exports);
-    const scratch = await freshTemporaryDirectory("prologue-rc-consumer-build-");
-    const built = await build(scratch, "clean-consumer");
-    const consumer = await freshTemporaryDirectory("prologue-clean-consumer-");
-    await materializeFixture(consumer, fixtureValue, built.tarballPath);
-
-    const cache = join(consumer, ".empty-npm-cache");
-    await mkdir(cache);
-    expect(await readdir(cache)).toEqual([]);
-    await execFileAsync(
-      "npm",
-      ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache],
-      {
-        cwd: consumer,
-        env: {
-          ...process.env,
-          npm_config_offline: "true",
-          npm_config_registry: "http://127.0.0.1:9/",
-          npm_config_audit: "false",
-          npm_config_fund: "false",
-          npm_config_ignore_scripts: "true",
-        },
-        maxBuffer: 4 * 1024 * 1024,
-      },
-    );
-    await execFileAsync(process.execPath, [join(ROOT, "node_modules/typescript/bin/tsc"), "--project", "tsconfig.json"], {
-      cwd: consumer,
-      maxBuffer: 4 * 1024 * 1024,
-    });
-    const executed = await execFileAsync(process.execPath, ["src/run.mjs"], { cwd: consumer, maxBuffer: 1024 * 1024 });
-    expect(JSON.parse(executed.stdout)).toEqual({ executed: 20 });
-
-    const installedPackageDirectory = join(consumer, "node_modules", "@prologue", "sdk");
-    const installedPackage = await readJson<Record<string, unknown>>(join(installedPackageDirectory, "package.json"));
-    expect(installedPackage.name).toBe("@prologue/sdk");
-    expect(installedPackage.version).toBe("1.0.0-rc.3");
-    expect(isPlainObject(installedPackage.exports)).toBe(true);
-    const tauriTarget = (installedPackage.exports as Record<string, unknown>)["./host/tauri"];
-    expect(tauriTarget).toEqual({ types: "./dist/host/tauri.d.ts", import: "./dist/host/tauri.js" });
-    for (const entry of manifest.exports) {
-      await access(join(installedPackageDirectory, entry.importPath.slice(2)));
-      await access(join(installedPackageDirectory, entry.typesPath.slice(2)));
+  it("RC2-07 rejects missing, mixed, and schema-1 manifest identities without VERIFIED output", async () => {
+    const { input: manifestInput, expected: expectedManifest } = syntheticBuildManifestFixture();
+    expect(createBuildManifest(clone(manifestInput))).toStrictEqual(expectedManifest);
+    for (const variant of ["missing-identity", "schema-1"] as const) {
+      const mutantScratch = await temporaryRoot(`prologue-rc-manifest-${variant}-`);
+      const buildId = `manifest-${variant}`;
+      await expectRejected(inRepository(() => buildSdkRcManifestMutationForTest({
+        scratchRoot: mutantScratch,
+        buildId,
+        variant,
+      })), "PROVENANCE_INCOMPLETE");
+      const mutantStaging = join(mutantScratch, "staging", buildId);
+      const durableManifest = objectValue(await readJson(join(mutantStaging, "build-manifest.json")), "TEST_MUTANT_MANIFEST_INVALID");
+      if (variant === "missing-identity") expect(Object.hasOwn(durableManifest, "apiReportDigest")).toBe(false);
+      else expect(durableManifest.schemaVersion).toBe(1);
+      await expect(lstat(join(mutantStaging, "VERIFIED"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await inspectStaging({ scratchRoot: mutantScratch, buildId })).toMatchObject({
+        eligibleForAuthorization: false,
+        publishable: false,
+      });
     }
-    expect(fixtureValue.files["src/run.mjs"]).not.toContain(fixtureValue.oracle.tauriOnlySpecifier);
-  });
-
-  it("fails closed before staging for malformed provenance, unsafe build ids, repository roots, nonempty roots, and symlinks", async () => {
-    const receipt = await fromRepository(() => verifyBuildInput()) as BootstrapReceipt;
-    const packageJson = await readJson<{ version: string }>(resolve(ROOT, "packages/sdk/package.json"));
-    await expect(validateBuildInputReceipt({ schemaVersion: 1 })).rejects.toMatchObject({ code: "BUILD_INPUT_INVALID" });
-    await expect(validateBuildInputReceipt({ ...receipt, sourceInputDigests: [] })).rejects.toMatchObject({ code: "BUILD_INPUT_INVALID" });
-    await expect(validateBuildInputReceipt({ ...receipt, toolchain: {} })).rejects.toMatchObject({ code: "BUILD_INPUT_INVALID" });
-    const apiReportBytes = await readFile(resolve(ROOT, "api-report/@prologue-sdk.api.md"));
-    const declaredApiDigest = /^digest:\s*(sha256:[a-f0-9]{64})$/m.exec(apiReportBytes.toString("utf8"))?.[1];
-    expect(declaredApiDigest).toMatch(/^sha256:[a-f0-9]{64}$/);
-    expect(validateApiReportIdentity(apiReportBytes, declaredApiDigest!)).toBe(declaredApiDigest);
-    expect(() => validateApiReportIdentity(new Uint8Array(), declaredApiDigest!)).toThrow("PROVENANCE_INCOMPLETE");
-    expect(() => validateApiReportIdentity(apiReportBytes, fixedDigest("a"))).toThrow("PROVENANCE_INCOMPLETE");
-    const validInput = {
-      schemaVersion: receipt.schemaVersion,
-      packageName: "@prologue/sdk" as const,
-      packageVersion: packageJson.version,
-      sourceRevision: receipt.sourceRevision,
-      sourceInputDigests: receipt.sourceInputDigests,
-      toolchain: receipt.toolchain,
-      toolchainDigest: receipt.toolchainDigest,
-    };
-    const invalidInputCases = [
-      { name: "source", input: { ...validInput, sourceRevision: "0".repeat(40) } },
-      {
-        name: "source-digest",
-        input: {
-          ...validInput,
-          sourceInputDigests: validInput.sourceInputDigests.map((entry, index) =>
-            index === 0 ? { ...entry, digest: fixedDigest("a") } : entry,
-          ),
-        },
-      },
-      { name: "toolchain", input: { ...validInput, toolchain: { ...validInput.toolchain, node: "0.0.0" } } },
-    ];
-    for (const invalid of invalidInputCases) {
-      const scratch = await freshTemporaryDirectory(`prologue-rc-invalid-${invalid.name}-`);
-      await expect(
-        fromRepository(() => buildSdkRc({ scratchRoot: scratch, buildId: `invalid-${invalid.name}`, buildInput: invalid.input })),
-      ).rejects.toMatchObject({ code: "BUILD_INPUT_INVALID" });
-      expect(await readdir(scratch)).toEqual([]);
+    const artifactMutations = [
+      "plan-missing", "plan-extra", "plan-old-schema", "report-mixed-semantic", "report-byte-ref",
+      "locator-missing", "locator-extra", "locator-old-schema", "locator-byte-ref",
+    ] as const;
+    for (const variant of artifactMutations) {
+      const mutantScratch = await temporaryRoot(`prologue-rc-artifact-${variant}-`);
+      const buildId = `artifact-${variant}`;
+      await expectRejected(inRepository(() => buildSdkRcManifestMutationForTest({
+        scratchRoot: mutantScratch,
+        buildId,
+        variant,
+      })), "PROVENANCE_INCOMPLETE");
+      const mutantStaging = join(mutantScratch, "staging", buildId);
+      const target = variant.startsWith("plan-") ? "entrypoint-plan.json"
+        : variant.startsWith("report-") ? "api-surface-report.json"
+          : "rc-candidate-locator.json";
+      expect((await lstat(join(mutantStaging, target))).isFile()).toBe(true);
+      await expect(lstat(join(mutantStaging, "VERIFIED"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await inspectStaging({ scratchRoot: mutantScratch, buildId })).toMatchObject({
+        eligibleForAuthorization: false,
+        publishable: false,
+      });
     }
-    expect(() => createBuildManifest({
-      ...validInput,
-      apiReportDigest: "not-a-digest",
-      sbomRef: fixedDigest("b"),
-      tarballBytes: Buffer.from("not-a-tarball", "utf8"),
-    })).toThrow("PROVENANCE_INCOMPLETE");
 
-    const safeIdScratch = await freshTemporaryDirectory("prologue-rc-unsafe-id-");
-    await expect(build(safeIdScratch, "../../escaped")).rejects.toMatchObject({ code: "BUILD_INPUT_INVALID" });
-    expect(await readdir(safeIdScratch)).toEqual([]);
-    await expect(build(ROOT, "repository-root")).rejects.toMatchObject({ code: "STAGING_INCOMPLETE" });
+    const scratch = await temporaryRoot("prologue-rc-manifest-");
+    const built = await build(scratch, "manifest");
+    const manifest = built.buildManifest;
+    expectThrown(() => createBuildManifest(expectedManifest), "BUILD_INPUT_INVALID");
+    expectThrown(() => createBuildManifest({ ...clone(expectedManifest), schemaVersion: 1 }), "BUILD_INPUT_INVALID");
+    const { apiReportDigest: omittedApiReportDigest, ...missingIdentity } = clone(manifestInput);
+    expect(omittedApiReportDigest).toBe(expectedManifest.apiReportDigest);
+    expectThrown(() => createBuildManifest(missingIdentity), "BUILD_INPUT_INVALID");
+    expectThrown(() => createBuildManifest({ ...clone(manifestInput), extra: true }), "BUILD_INPUT_INVALID");
+    expectThrown(() => createBuildManifest({ ...clone(manifestInput), schemaVersion: 2 }), "BUILD_INPUT_INVALID");
+    expectThrown(() => createBuildManifest({ ...clone(manifestInput), apiReportDigest: "not-a-digest" }), "PROVENANCE_INCOMPLETE");
+    expectThrown(() => createBuildManifest({
+      ...clone(manifestInput),
+      sourceInputDigests: [...manifestInput.sourceInputDigests].reverse(),
+    }), "BUILD_INPUT_INVALID");
+    expectThrown(() => createBuildManifest({
+      ...clone(manifestInput),
+      sourceInputDigests: manifestInput.sourceInputDigests.map((row, index) => index === 0 ? { ...row, extra: true } : row),
+    }), "BUILD_INPUT_INVALID");
+    expectThrown(() => createBuildManifest({ ...clone(manifestInput), toolchainDigest: fixedDigest("8") }), "BUILD_INPUT_INVALID");
+    expectThrown(() => createBuildManifest({
+      ...clone(manifestInput),
+      toolchain: { ...manifestInput.toolchain, node: "0.0.0" },
+    }), "BUILD_INPUT_INVALID");
 
-    const nonemptyScratch = await freshTemporaryDirectory("prologue-rc-nonempty-");
-    await writeFile(join(nonemptyScratch, "foreign.txt"), "foreign", "utf8");
-    await expect(build(nonemptyScratch, "nonempty")).rejects.toMatchObject({ code: "STAGING_INCOMPLETE" });
-    expect(await readdir(nonemptyScratch)).toEqual(["foreign.txt"]);
+    // Keep the staged tarball/SBOM bindings coherent so this passes the
+    // marker/byte prefilter and is rejected only by current-candidate
+    // reconstruction.
+    const alteredManifestBytes = Buffer.from(`${canonicalJson({ ...clone(manifest), apiReportDigest: fixedDigest("f") })}\n`, "utf8");
+    const marker = parseVerifiedMarker(await readJson(built.verifiedPath));
+    const locator = parseCandidateLocator(await readJson(built.rcCandidateLocatorPath));
+    marker.buildManifestDigest = sha256(alteredManifestBytes);
+    locator.artifacts.buildManifest.byteDigest = marker.buildManifestDigest;
+    const alteredLocatorBytes = Buffer.from(`${canonicalJson(locator)}\n`, "utf8");
+    marker.rcCandidateLocatorRef = sha256(alteredLocatorBytes);
+    await writeFile(built.buildManifestPath, alteredManifestBytes);
+    await writeFile(built.rcCandidateLocatorPath, alteredLocatorBytes);
+    await writeFile(built.verifiedPath, `${canonicalJson(marker)}\n`, "utf8");
+    expect(await inspectStaging({ scratchRoot: scratch, buildId: built.buildId })).toMatchObject({
+      state: "quarantined",
+      reason: "tampered",
+      eligibleForAuthorization: false,
+      publishable: false,
+    });
+  }, 60_000);
 
-    const symlinkTarget = await freshTemporaryDirectory("prologue-rc-symlink-target-");
-    const symlinkParent = await freshTemporaryDirectory("prologue-rc-symlink-parent-");
-    const symlinkScratch = join(symlinkParent, "scratch-link");
-    await symlink(symlinkTarget, symlinkScratch);
-    await expect(build(symlinkScratch, "symlink")).rejects.toMatchObject({ code: "STAGING_INCOMPLETE" });
-    expect(await readdir(symlinkTarget)).toEqual([]);
+  it("RC2-08 rejects unsafe scratch roots and build ids before durable staging", async () => {
+    const empty = await temporaryRoot("prologue-rc-unsafe-");
+    await expectRejected(build(empty, "../../escape"), "BUILD_INPUT_INVALID");
+    expect(await readdir(empty)).toEqual([]);
+    await expectRejected(inRepository(() => buildSdkRc({ scratchRoot: ROOT, buildId: "repo" })), "STAGING_INCOMPLETE");
+    const nonempty = await temporaryRoot("prologue-rc-nonempty-");
+    await writeFile(join(nonempty, "foreign"), "foreign", "utf8");
+    await expectRejected(build(nonempty, "nonempty"), "STAGING_INCOMPLETE");
+    expect(await readdir(nonempty)).toEqual(["foreign"]);
+    const target = await temporaryRoot("prologue-rc-symlink-target-");
+    const parent = await temporaryRoot("prologue-rc-symlink-parent-");
+    const alias = join(parent, "scratch-link");
+    await symlink(target, alias);
+    await expectRejected(build(alias, "symlink"), "STAGING_INCOMPLETE");
+    const file = join(parent, "not-a-directory");
+    await writeFile(file, "not-a-directory", "utf8");
+    await expectRejected(build(file, "special"), "STAGING_INCOMPLETE");
   });
 
-  it("keeps every declared crash point non-publishable and recovers with a deterministic identity", async () => {
-    const fixtureValue = await readJson<unknown>(RELEASE_CRASH_FIXTURE);
-    validateCrashFixture(fixtureValue);
-    const cleanScratch = await freshTemporaryDirectory("prologue-rc-clean-reference-");
-    const clean = await build(cleanScratch, "clean-reference");
-
-    for (const crashBefore of fixtureValue.crashPoints) {
-      const scratch = await freshTemporaryDirectory(`prologue-rc-crash-${crashBefore}-`);
-      await expect(build(scratch, `crash-${crashBefore}`, crashBefore)).rejects.toMatchObject({ code: "STAGING_INCOMPLETE" });
-      const inspection = await inspectStaging({ scratchRoot: scratch, buildId: `crash-${crashBefore}` });
-      expect(inspection).toMatchObject(fixtureValue.oracle.afterCrash);
-      const recovered = await build(scratch, `recovered-${crashBefore}`);
-      expect(recovered.status).toBe(fixtureValue.oracle.afterSuccessfulRebuild.status);
+  it("RC2-09 leaves cancel, timeout, and every crash window non-publishable then rebuilds deterministically", async () => {
+    const schedule = await readCrashSchedule();
+    expect(schedule.crashPoints).toEqual(CRASH_POINTS);
+    const cleanRoot = await temporaryRoot("prologue-rc-crash-clean-");
+    const clean = await build(cleanRoot, "clean");
+    for (const code of ["cancel", "timeout"] as const) {
+      const scratch = await temporaryRoot(`prologue-rc-${code}-`);
+      const controller = new AbortController();
+      controller.abort();
+      await expectRejected(build(scratch, code, { abort: { signal: controller.signal, code } }), "STAGING_INCOMPLETE");
+      expect(await inspectStaging({ scratchRoot: scratch, buildId: code })).toMatchObject(schedule.oracle.afterCrash);
+    }
+    const executedCrashPoints = new Set<CrashPoint>();
+    for (const point of schedule.crashPoints) {
+      executedCrashPoints.add(point);
+      const scratch = await temporaryRoot(`prologue-rc-crash-${point}-`);
+      const buildId = `crash-${point}`;
+      await expectRejected(build(scratch, buildId, { faultAt: point }), "STAGING_INCOMPLETE");
+      expect(await inspectStaging({ scratchRoot: scratch, buildId })).toMatchObject(schedule.oracle.afterCrash);
+      const recovered = await build(scratch, `recovered-${point}`);
+      expect(recovered.status).toBe(schedule.oracle.afterSuccessfulRebuild.status);
+      expect(schedule.oracle.afterSuccessfulRebuild.byteIdenticalTarball).toBe(true);
       expect(recovered.tarballDigest).toBe(clean.tarballDigest);
-      expect(recovered.buildManifestDigest).toBe(clean.buildManifestDigest);
+      expect(recovered.cleanConsumerRecipeDigest).toBe(clean.cleanConsumerRecipeDigest);
+      expect(recovered.entrypointPlanRef).toBe(clean.entrypointPlanRef);
+      expect(recovered.apiSurfaceReportRef).toBe(clean.apiSurfaceReportRef);
+      expect(recovered.rcCandidateLocatorRef).toBe(clean.rcCandidateLocatorRef);
     }
-  });
+    expect([...executedCrashPoints]).toEqual([...CRASH_POINTS]);
+  }, 60_000);
 
-  it("allows exactly one concurrent lease winner and never reopens released, authorized, corrupt, or quarantined leases", async () => {
-    const raceScratch = await freshTemporaryDirectory("prologue-rc-lease-race-");
-    const raceBuild = await build(raceScratch, "lease-race");
-    const contenders = await Promise.allSettled(
-      Array.from({ length: 12 }, (_, index) => acquirePublishLease(leaseInput(raceScratch, raceBuild, `holder-${index + 1}`))),
-    );
-    const winners = contenders.filter(
-      (result): result is PromiseFulfilledResult<LeaseRecord> => result.status === "fulfilled",
-    );
-    expect(winners).toHaveLength(1);
-    for (const loser of contenders.filter((result) => result.status === "rejected")) {
-      expect((loser as PromiseRejectedResult).reason).toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-    }
-    const winner = winners[0]!.value;
-    const idempotent = await acquirePublishLease(leaseInput(raceScratch, raceBuild, winner.holderId));
-    expect(idempotent).toEqual(winner);
-
-    const releasedScratch = await freshTemporaryDirectory("prologue-rc-lease-released-");
-    const releasedBuild = await build(releasedScratch, "lease-released");
-    const releasedInput = leaseInput(releasedScratch, releasedBuild, "release-holder");
-    const heldForRelease = await acquirePublishLease(releasedInput) as LeaseRecord;
-    const released = await releaseLease({
-      scratchRoot: releasedScratch,
-      packageVersion: releasedInput.packageVersion,
-      buildId: releasedInput.buildId,
-      holderId: releasedInput.holderId,
-      expectedLeaseDigest: heldForRelease.leaseDigest,
-    }) as LeaseRecord;
-    expect(released.state).toBe("released");
-    await expect(acquirePublishLease(releasedInput)).rejects.toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-    await expect(releaseLease({
-      scratchRoot: releasedScratch,
-      packageVersion: releasedInput.packageVersion,
-      buildId: releasedInput.buildId,
-      holderId: releasedInput.holderId,
-      expectedLeaseDigest: released.leaseDigest,
-    })).rejects.toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-
-    const authorizedScratch = await freshTemporaryDirectory("prologue-rc-lease-authorized-");
-    const authorizedBuild = await build(authorizedScratch, "lease-authorized");
-    const authorizedInput = leaseInput(authorizedScratch, authorizedBuild, "authorized-holder");
-    const heldForAuthorization = await acquirePublishLease(authorizedInput) as LeaseRecord;
-    const authorized = await advanceReleaseFence({
-      scratchRoot: authorizedScratch,
-      packageVersion: authorizedInput.packageVersion,
-      buildId: authorizedInput.buildId,
-      holderId: authorizedInput.holderId,
-      expectedLeaseDigest: heldForAuthorization.leaseDigest,
-    }) as LeaseRecord;
-    expect(authorized.state).toBe("publish_authorized");
-    await expect(acquirePublishLease(authorizedInput)).rejects.toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-    await expect(releaseLease({
-      scratchRoot: authorizedScratch,
-      packageVersion: authorizedInput.packageVersion,
-      buildId: authorizedInput.buildId,
-      holderId: authorizedInput.holderId,
-      expectedLeaseDigest: authorized.leaseDigest,
-    })).rejects.toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-
-    const corruptScratch = await freshTemporaryDirectory("prologue-rc-lease-corrupt-");
-    const corruptBuild = await build(corruptScratch, "lease-corrupt");
-    const corruptInput = leaseInput(corruptScratch, corruptBuild, "corrupt-holder");
-    const heldForCorruption = await acquirePublishLease(corruptInput) as LeaseRecord;
-    await writeFile(leasePathFor(corruptScratch, heldForCorruption), "{}\n", "utf8");
-    await expect(acquirePublishLease(corruptInput)).rejects.toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-    await expect(releaseLease({
-      scratchRoot: corruptScratch,
-      packageVersion: corruptInput.packageVersion,
-      buildId: corruptInput.buildId,
-      holderId: corruptInput.holderId,
-      expectedLeaseDigest: heldForCorruption.leaseDigest,
-    })).rejects.toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-
-    const quarantinedScratch = await freshTemporaryDirectory("prologue-rc-lease-quarantined-");
-    const quarantinedBuild = await build(quarantinedScratch, "lease-quarantined");
-    const quarantinedInput = leaseInput(quarantinedScratch, quarantinedBuild, "quarantined-holder");
-    const heldForQuarantine = await acquirePublishLease(quarantinedInput) as LeaseRecord;
-    const quarantine = quarantinedLease(heldForQuarantine);
-    await writeFile(leasePathFor(quarantinedScratch, heldForQuarantine), `${canonicalJson(quarantine)}\n`, "utf8");
-    await expect(acquirePublishLease(quarantinedInput)).rejects.toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-    await expect(releaseLease({
-      scratchRoot: quarantinedScratch,
-      packageVersion: quarantinedInput.packageVersion,
-      buildId: quarantinedInput.buildId,
-      holderId: quarantinedInput.holderId,
-      expectedLeaseDigest: quarantine.leaseDigest,
-    })).rejects.toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-  });
-
-  it("requires a matching lease digest and complete artifact receipts before authorization; marker-only or tampered staging is never publishable", async () => {
-    const fixtureValue = await readJson<unknown>(RELEASE_CRASH_FIXTURE);
-    validateCrashFixture(fixtureValue);
-    for (const target of fixtureValue.tamperTargets.filter((entry) => entry !== "marker-only")) {
-      const scratch = await freshTemporaryDirectory(`prologue-rc-tamper-${target}-`);
+  it("RC2-10 quarantines all tampered staged artifacts and rejects authorization", async () => {
+    const schedule = await readCrashSchedule();
+    const targets: Array<TamperTarget | "extra-entry"> = [...schedule.tamperTargets, "extra-entry"];
+    const executedTamperTargets = new Set<TamperTarget>();
+    for (const target of targets) {
+      if (target !== "extra-entry") executedTamperTargets.add(target);
+      const scratch = await temporaryRoot(`prologue-rc-tamper-${target}-`);
       const built = await build(scratch, `tamper-${target}`);
-      const input = leaseInput(scratch, built, `tamper-holder-${target}`);
-      const held = await acquirePublishLease(input) as LeaseRecord;
-      const tamperPath = target === "tarball"
-        ? built.tarballPath
-        : target === "sbom"
-          ? built.sbomPath
-          : built.buildManifestPath;
-      await appendFile(tamperPath, "tampered", "utf8");
+      const verified = await inspectStaging({ scratchRoot: scratch, buildId: built.buildId });
+      const input = leaseInput(scratch, verified, `holder-${target}`);
+      const held = await acquirePublishLease(input);
+      const path = target === "tarball" ? built.tarballPath
+        : target === "sbom" ? built.sbomPath
+          : target === "manifest" ? built.buildManifestPath
+            : target === "entrypoint-plan" ? built.entrypointPlanPath
+              : target === "api-surface-report" ? built.apiSurfaceReportPath
+                : target === "recipe" ? built.cleanConsumerRecipePath
+                  : target === "candidate-locator" ? built.rcCandidateLocatorPath
+                    : target === "verified-marker" ? built.verifiedPath
+                      : join(built.stagingRoot, "unexpected");
+      await appendFile(path, "x", "utf8");
       const inspection = await inspectStaging({ scratchRoot: scratch, buildId: built.buildId });
-      expect(inspection).toMatchObject(fixtureValue.oracle.afterTamper);
-      await expect(advanceReleaseFence({
+      expect(inspection).toMatchObject(schedule.oracle.afterTamper);
+      expect(inspection.state).toBe("quarantined");
+      await expectRejected(advanceReleaseFence({
         scratchRoot: scratch,
         packageVersion: input.packageVersion,
         buildId: input.buildId,
         holderId: input.holderId,
         expectedLeaseDigest: held.leaseDigest,
-      })).rejects.toMatchObject({ code: "STAGING_INCOMPLETE" });
+      }), "STAGING_INCOMPLETE");
     }
+    expect([...executedTamperTargets]).toEqual([...TAMPER_TARGETS]);
+    const swapScratch = await temporaryRoot("prologue-rc-tamper-same-bytes-");
+    const swapBuild = await build(swapScratch, "tamper-same-bytes");
+    const replacement = `${swapScratch}-same-bytes-source`;
+    temporaryRoots.push(replacement);
+    await writeFile(replacement, await readFile(swapBuild.tarballPath));
+    const emitterCreation = waitForEmitterCreation();
+    const swapInspectionPromise = inspectStaging({ scratchRoot: swapScratch, buildId: swapBuild.buildId });
+    await emitterCreation;
+    await rename(replacement, swapBuild.tarballPath);
+    expect(await swapInspectionPromise).toMatchObject({ eligibleForAuthorization: false, publishable: false });
+  }, 60_000);
 
-    const markerScratch = await freshTemporaryDirectory("prologue-rc-marker-only-");
-    await mkdir(join(markerScratch, "staging", "marker-only"), { recursive: true });
-    await writeFile(join(markerScratch, "staging", "marker-only", "VERIFIED"), "marker-only", "utf8");
-    const markerInspection = await inspectStaging({ scratchRoot: markerScratch, buildId: "marker-only" });
-    expect(markerInspection).toMatchObject(fixtureValue.oracle.afterTamper);
-    const markerHeld = await acquirePublishLease({
-      scratchRoot: markerScratch,
-      packageVersion: "1.0.0-rc.3",
-      buildId: "marker-only",
-      holderId: "marker-holder",
-      tarballDigest: fixedDigest("c"),
-      sbomDigest: fixedDigest("d"),
-      buildManifestDigest: fixedDigest("e"),
-    }) as LeaseRecord;
-    await expect(advanceReleaseFence({
-      scratchRoot: markerScratch,
-      packageVersion: markerHeld.packageVersion,
-      buildId: markerHeld.buildId,
-      holderId: markerHeld.holderId,
-      expectedLeaseDigest: markerHeld.leaseDigest,
-    })).rejects.toMatchObject({ code: "STAGING_INCOMPLETE" });
-
-    const verifiedScratch = await freshTemporaryDirectory("prologue-rc-fence-verified-");
-    const verifiedBuild = await build(verifiedScratch, "fence-verified");
-    const verifiedInput = leaseInput(verifiedScratch, verifiedBuild, "fence-holder");
-    const verifiedHeld = await acquirePublishLease(verifiedInput) as LeaseRecord;
-    const verifiedInspection = await inspectStaging({ scratchRoot: verifiedScratch, buildId: verifiedBuild.buildId });
-    expect(verifiedInspection).toMatchObject({
-      state: "verified",
-      publishable: false,
-      eligibleForAuthorization: true,
-      tarballDigest: verifiedInput.tarballDigest,
-      sbomDigest: verifiedInput.sbomDigest,
-      buildManifestDigest: verifiedInput.buildManifestDigest,
-    });
-    await expect(advanceReleaseFence({
-      scratchRoot: verifiedScratch,
-      packageVersion: verifiedInput.packageVersion,
-      buildId: verifiedInput.buildId,
-      holderId: verifiedInput.holderId,
-      expectedLeaseDigest: fixedDigest("f"),
-    })).rejects.toMatchObject({ code: "RELEASE_VERSION_CONFLICT" });
-    const authorized = await advanceReleaseFence({
-      scratchRoot: verifiedScratch,
-      packageVersion: verifiedInput.packageVersion,
-      buildId: verifiedInput.buildId,
-      holderId: verifiedInput.holderId,
-      expectedLeaseDigest: verifiedHeld.leaseDigest,
-    }) as LeaseRecord;
-    expect(authorized.state).toBe("publish_authorized");
-  });
-
-  it("keeps errors and durable identity receipts redacted", async () => {
-    const scratch = await freshTemporaryDirectory("prologue-rc-redaction-");
-    const built = await build(scratch, "redaction");
-    const input = leaseInput(scratch, built, "redaction-holder");
-    const lease = await acquirePublishLease(input) as LeaseRecord;
+  it("RC2-11 grants exactly one of twelve concurrent holders and makes the winner retry idempotent", async () => {
+    const scratch = await temporaryRoot("prologue-rc-lease-race-");
+    const built = await build(scratch, "lease-race");
     const inspection = await inspectStaging({ scratchRoot: scratch, buildId: built.buildId });
-    const receipt = JSON.stringify({ buildManifest: built.buildManifest, inspection, lease });
-    expect(receipt).not.toContain(ROOT);
-    expect(receipt).not.toContain("sk-ReceiptSecretNeverPresent000000");
-    expect(receipt).not.toContain("body-never-report");
-    expect(new BuildError("BUILD_INPUT_INVALID").message).toBe("BUILD_INPUT_INVALID");
-    expect(new ReleaseError("RELEASE_VERSION_CONFLICT").message).toBe("RELEASE_VERSION_CONFLICT");
+    const outcomes = await Promise.allSettled(Array.from({ length: 12 }, (_, index) =>
+      acquirePublishLease(leaseInput(scratch, inspection, `holder-${index + 1}`)),
+    ));
+    const winners = outcomes.filter((outcome): outcome is PromiseFulfilledResult<Lease> => outcome.status === "fulfilled");
+    expect(winners).toHaveLength(1);
+    for (const outcome of outcomes.filter((result): result is PromiseRejectedResult => result.status === "rejected")) {
+      stableError(outcome.reason, "RELEASE_VERSION_CONFLICT");
+    }
+    const winner = winners[0]!.value;
+    expect(await acquirePublishLease(leaseInput(scratch, inspection, winner.holderId))).toEqual(winner);
   });
+
+  it("RC2-12 advances the CAS fence once and never reopens authorized, released, quarantined, or corrupt leases", async () => {
+    const authorizedRoot = await temporaryRoot("prologue-rc-authorized-");
+    const authorizedBuild = await build(authorizedRoot, "authorized");
+    const authorizedInspection = await inspectStaging({ scratchRoot: authorizedRoot, buildId: authorizedBuild.buildId });
+    const authorizedInput = leaseInput(authorizedRoot, authorizedInspection, "authorized-holder");
+    const held = await acquirePublishLease(authorizedInput);
+    const authorized = await advanceReleaseFence({
+      scratchRoot: authorizedRoot, packageVersion: authorizedInput.packageVersion, buildId: authorizedInput.buildId,
+      holderId: authorizedInput.holderId, expectedLeaseDigest: held.leaseDigest,
+    });
+    expect(authorized).toMatchObject({ state: "publish_authorized", fence: 2 });
+    await expectRejected(advanceReleaseFence({
+      scratchRoot: authorizedRoot, packageVersion: authorizedInput.packageVersion, buildId: authorizedInput.buildId,
+      holderId: authorizedInput.holderId, expectedLeaseDigest: held.leaseDigest,
+    }), "RELEASE_VERSION_CONFLICT");
+    await expectRejected(acquirePublishLease(authorizedInput), "RELEASE_VERSION_CONFLICT");
+    await expectRejected(releaseLease({
+      scratchRoot: authorizedRoot, packageVersion: authorizedInput.packageVersion, buildId: authorizedInput.buildId,
+      holderId: authorizedInput.holderId, expectedLeaseDigest: authorized.leaseDigest,
+    }), "RELEASE_VERSION_CONFLICT");
+
+    const releasedRoot = await temporaryRoot("prologue-rc-released-");
+    const releasedBuild = await build(releasedRoot, "released");
+    const releasedInspection = await inspectStaging({ scratchRoot: releasedRoot, buildId: releasedBuild.buildId });
+    const releasedInput = leaseInput(releasedRoot, releasedInspection, "released-holder");
+    const releasedHeld = await acquirePublishLease(releasedInput);
+    const released = await releaseLease({
+      scratchRoot: releasedRoot, packageVersion: releasedInput.packageVersion, buildId: releasedInput.buildId,
+      holderId: releasedInput.holderId, expectedLeaseDigest: releasedHeld.leaseDigest,
+    });
+    expect(released).toMatchObject({ state: "released", fence: 2, released: true });
+    await expectRejected(acquirePublishLease(releasedInput), "RELEASE_VERSION_CONFLICT");
+
+    const terminalRoot = await temporaryRoot("prologue-rc-terminal-");
+    const terminalBuild = await build(terminalRoot, "terminal");
+    const terminalInspection = await inspectStaging({ scratchRoot: terminalRoot, buildId: terminalBuild.buildId });
+    const terminalInput = leaseInput(terminalRoot, terminalInspection, "terminal-holder");
+    const terminalHeld = await acquirePublishLease(terminalInput);
+    await writeFile(leasePath(terminalRoot, terminalHeld), `${canonicalJson(quarantinedLease(terminalHeld))}\n`, "utf8");
+    await expectRejected(acquirePublishLease(terminalInput), "RELEASE_VERSION_CONFLICT");
+    await writeFile(leasePath(terminalRoot, terminalHeld), "{}\n", "utf8");
+    await expectRejected(acquirePublishLease(terminalInput), "RELEASE_VERSION_CONFLICT");
+    await expectRejected(releaseLease({
+      scratchRoot: terminalRoot, packageVersion: terminalInput.packageVersion, buildId: terminalInput.buildId,
+      holderId: terminalInput.holderId, expectedLeaseDigest: terminalHeld.leaseDigest,
+    }), "RELEASE_VERSION_CONFLICT");
+  }, 60_000);
+
+  it("RC2-13 preserves the static handoff spec and rejects recipe identity, declaration, member, and digest mutations", async () => {
+    const fixture = parseCleanConsumerFixture(await readJson(CLEAN_CONSUMER_FIXTURE_PATH));
+    expect(exactKeys(fixture, ["schemaVersion", "fixtureId", "harnessEnvironment", "network", "dependencySubstitution", "files", "entrypointExpectations"])).toBe(true);
+    expect(fixture).toMatchObject({ schemaVersion: 1, fixtureId: "FX-ITEM-01-006", harnessEnvironment: "node", network: "disabled" });
+    expect(Object.keys(fixture.files).sort(compareText)).toEqual(["package.json", "src/index.ts", "tsconfig.json"]);
+    expect(fixture.entrypointExpectations).toHaveLength(21);
+    expect(fixture.entrypointExpectations.map((entry) => entry.specifier)).toEqual(
+      [...fixture.entrypointExpectations].map((entry) => entry.specifier).sort(compareText),
+    );
+    const scratch = await temporaryRoot("prologue-rc-recipe-");
+    const built = await build(scratch, "recipe");
+    const original = await readFile(built.cleanConsumerRecipePath);
+    const originalMarker = await readFile(built.verifiedPath);
+    const originalLocator = await readFile(built.rcCandidateLocatorPath);
+    const recipe = parseCleanConsumerRecipe(JSON.parse(original.toString("utf8")) as unknown);
+    const locator = parseCandidateLocator(JSON.parse(originalLocator.toString("utf8")) as unknown);
+    const durablePlan = objectValue(await readJson(built.entrypointPlanPath), "TEST_DURABLE_PLAN_INVALID");
+    const durableReport = objectValue(await readJson(built.apiSurfaceReportPath), "TEST_DURABLE_REPORT_INVALID");
+    expect(exactKeys(recipe, [
+      "schemaVersion", "fixtureId", "packageName", "harnessEnvironment", "network", "candidate", "dependencySubstitution", "files", "entries", "recipeDigest",
+    ])).toBe(true);
+    expect(recipe.entries).toHaveLength(21);
+    expect(recipe.candidate).toEqual({
+      packageVersion: durablePlan.packageVersion,
+      buildManifestDigest: built.buildManifestDigest,
+      apiReportDigest: durableReport.digest,
+      entrypointPlanDigest: durablePlan.planDigest,
+      tarballDigest: built.tarballDigest,
+    });
+    expect(locator.packageVersion).toBe(recipe.candidate.packageVersion);
+    expect(locator.artifacts).toEqual({
+      apiSurfaceReport: { path: "api-surface-report.json", byteDigest: built.apiSurfaceReportRef, reportDigest: recipe.candidate.apiReportDigest },
+      buildManifest: { path: "build-manifest.json", byteDigest: recipe.candidate.buildManifestDigest },
+      cleanConsumerRecipe: { path: "clean-consumer-recipe.json", byteDigest: built.cleanConsumerRecipeDigest },
+      entrypointPlan: { path: "entrypoint-plan.json", byteDigest: built.entrypointPlanRef, planDigest: recipe.candidate.entrypointPlanDigest },
+      sbom: { path: "sbom.json", byteDigest: built.sbomDigest },
+      tarball: { path: `prologue-sdk-${recipe.candidate.packageVersion}.tgz`, byteDigest: recipe.candidate.tarballDigest },
+    });
+    expect(recipe.entries.map((entry) => [entry.specifier, entry.plannedState, entry.declarationDigest, entry.memberCount]))
+      .toEqual((durableReport.entrypoints as Array<UnknownRecord>).map((entry) => [
+        entry.specifier, entry.state, entry.declarationDigest, entry.memberCount,
+      ]));
+    const firstEntry = (value: CleanConsumerRecipe) => value.entries[0] ?? testInvalid("TEST_RECIPE_ENTRY_MISSING");
+    const mutations: Array<{ recomputeRecipeDigest: boolean; mutate: (value: CleanConsumerRecipe) => void }> = [
+      { recomputeRecipeDigest: true, mutate: (value) => { value.candidate.packageVersion = "0.0.0"; } },
+      { recomputeRecipeDigest: true, mutate: (value) => { value.candidate.buildManifestDigest = fixedDigest("a"); } },
+      { recomputeRecipeDigest: true, mutate: (value) => { value.candidate.apiReportDigest = fixedDigest("b"); } },
+      { recomputeRecipeDigest: true, mutate: (value) => { value.candidate.entrypointPlanDigest = fixedDigest("c"); } },
+      { recomputeRecipeDigest: true, mutate: (value) => { value.candidate.tarballDigest = fixedDigest("d"); } },
+      { recomputeRecipeDigest: true, mutate: (value) => { firstEntry(value).declarationDigest = fixedDigest("e"); } },
+      { recomputeRecipeDigest: true, mutate: (value) => { firstEntry(value).memberCount += 1; } },
+      { recomputeRecipeDigest: false, mutate: (value) => { value.recipeDigest = fixedDigest("f"); } },
+    ];
+    for (const { recomputeRecipeDigest, mutate } of mutations) {
+      const altered = clone(recipe);
+      mutate(altered);
+      if (recomputeRecipeDigest) {
+        const { recipeDigest: previousDigest, ...withoutDigest } = altered;
+        expect(previousDigest).toMatch(/^sha256:/u);
+        altered.recipeDigest = sha256(`prologue-clean-consumer-recipe-v2\0${canonicalJson(withoutDigest)}`);
+      }
+      const alteredBytes = Buffer.from(`${canonicalJson(altered)}\n`, "utf8");
+      const marker = parseVerifiedMarker(JSON.parse(originalMarker.toString("utf8")) as unknown);
+      marker.cleanConsumerRecipeDigest = sha256(alteredBytes);
+      const alteredLocator = clone(locator);
+      alteredLocator.artifacts.cleanConsumerRecipe.byteDigest = marker.cleanConsumerRecipeDigest;
+      const alteredLocatorBytes = Buffer.from(`${canonicalJson(alteredLocator)}\n`, "utf8");
+      marker.rcCandidateLocatorRef = sha256(alteredLocatorBytes);
+      await writeFile(built.cleanConsumerRecipePath, alteredBytes);
+      await writeFile(built.rcCandidateLocatorPath, alteredLocatorBytes);
+      await writeFile(built.verifiedPath, `${canonicalJson(marker)}\n`, "utf8");
+      const inspection = await inspectStaging({ scratchRoot: scratch, buildId: built.buildId });
+      expect(inspection).toMatchObject({ state: "quarantined", reason: "tampered", eligibleForAuthorization: false, publishable: false });
+      await writeFile(built.cleanConsumerRecipePath, original);
+      await writeFile(built.rcCandidateLocatorPath, originalLocator);
+      await writeFile(built.verifiedPath, originalMarker);
+    }
+  }, 60_000);
+
+  it("RC2-14 redacts hostile inputs, errors, paths, and write failures behind stable codes", async () => {
+    const { input: manifestInput, expected: expectedManifest } = syntheticBuildManifestFixture();
+    expect(createBuildManifest(clone(manifestInput))).toStrictEqual(expectedManifest);
+    const proxy = new Proxy({}, { ownKeys: () => { throw new Error(SECRET); } });
+    await expectRejected(buildSdkRc(proxy), "BUILD_INPUT_INVALID");
+    await expectRejected(inspectStaging(proxy), "STAGING_INCOMPLETE");
+    expectThrown(() => createBuildManifest(proxy), "BUILD_INPUT_INVALID");
+    const accessorInput = clone(manifestInput);
+    Object.defineProperty(accessorInput, "tarballDigest", { enumerable: true, get: () => { throw new Error(SECRET); } });
+    expectThrown(() => createBuildManifest(accessorInput), "BUILD_INPUT_INVALID");
+    expectThrown(() => createBuildManifest({ ...clone(manifestInput), [Symbol("extra")]: true }), "BUILD_INPUT_INVALID");
+    const revokedManifestInput = Proxy.revocable(manifestInput, {});
+    revokedManifestInput.revoke();
+    expectThrown(() => createBuildManifest(revokedManifestInput.proxy), "BUILD_INPUT_INVALID");
+    const priorBuildError = new BuildError("PROVENANCE_INCOMPLETE");
+    const injectedBuildError = await expectRejected(buildSdkRc(new Proxy({}, {
+      ownKeys: () => { throw priorBuildError; },
+    })), "BUILD_INPUT_INVALID");
+    expect(injectedBuildError).not.toBe(priorBuildError);
+    const injectedManifestError = expectThrown(() => createBuildManifest(new Proxy({}, {
+      ownKeys: () => { throw priorBuildError; },
+    })), "BUILD_INPUT_INVALID");
+    expect(injectedManifestError).not.toBe(priorBuildError);
+    const priorReleaseError = new ReleaseError("RELEASE_VERSION_CONFLICT");
+    const injectedReleaseError = await expectRejected(inspectStaging(new Proxy({}, {
+      ownKeys: () => { throw priorReleaseError; },
+    })), "STAGING_INCOMPLETE");
+    expect(injectedReleaseError).not.toBe(priorReleaseError);
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    await expectRejected(buildSdkRc(revoked.proxy), "BUILD_INPUT_INVALID");
+    await expectRejected(inspectStaging(revoked.proxy), "STAGING_INCOMPLETE");
+    const revokedBuildError = Proxy.revocable(new BuildError("PROVENANCE_INCOMPLETE"), {});
+    const revokedBuildErrorProxy = revokedBuildError.proxy;
+    revokedBuildError.revoke();
+    const reissuedRevokedBuildError = await expectRejected(buildSdkRc(new Proxy({}, {
+      ownKeys: () => { throw revokedBuildErrorProxy; },
+    })), "BUILD_INPUT_INVALID");
+    expect(Object.is(reissuedRevokedBuildError, revokedBuildErrorProxy)).toBe(false);
+    const revokedReleaseError = Proxy.revocable(new ReleaseError("RELEASE_VERSION_CONFLICT"), {});
+    const revokedReleaseErrorProxy = revokedReleaseError.proxy;
+    revokedReleaseError.revoke();
+    const reissuedRevokedReleaseError = await expectRejected(inspectStaging(new Proxy({}, {
+      ownKeys: () => { throw revokedReleaseErrorProxy; },
+    })), "STAGING_INCOMPLETE");
+    expect(Object.is(reissuedRevokedReleaseError, revokedReleaseErrorProxy)).toBe(false);
+    await expectRejected(inRepository(() => buildSdkRc({ scratchRoot: "/definitely/not/a/real/path", buildId: SECRET })), "STAGING_INCOMPLETE");
+    const scratch = await temporaryRoot("prologue-rc-write-failure-");
+    const staging = join(scratch, "staging");
+    await mkdir(staging);
+    await chmod(staging, 0o500);
+    try {
+      await expectRejected(build(scratch, "write-failure"), "STAGING_INCOMPLETE");
+    } finally {
+      await chmod(staging, 0o700);
+    }
+    const rejectAsyncWrites = [
+      "const rejectWrite = (...args) => {",
+      "  const callback = args.findLast((entry) => typeof entry === 'function');",
+      "  queueMicrotask(() => callback?.(new Error('async-stream-failure')));",
+      "  return false;",
+      "};",
+      "process.stdout.write = rejectWrite;",
+      "process.stderr.write = rejectWrite;",
+    ].join("\n");
+    const releaseAsyncWriteFailure = await runNode([
+      "--import",
+      `data:text/javascript,${encodeURIComponent(rejectAsyncWrites)}`,
+      join(ROOT, "scripts/release-staging.mjs"),
+      "--help",
+    ]);
+    expect(releaseAsyncWriteFailure).toEqual({ exitCode: 1, stdout: "", stderr: "" });
+    const cliScratch = await temporaryRoot("prologue-rc-cli-write-failure-");
+    const buildAsyncWriteFailure = await runNode([
+      "--import",
+      `data:text/javascript,${encodeURIComponent(rejectAsyncWrites)}`,
+      join(ROOT, "scripts/build-sdk-rc.mjs"),
+      "--scratch",
+      cliScratch,
+      "--build-id",
+      "async-write-failure",
+    ]);
+    expect(buildAsyncWriteFailure).toEqual({ exitCode: 1, stdout: "", stderr: "" });
+    stableError(new BuildError("BUILD_INPUT_INVALID"), "BUILD_INPUT_INVALID");
+    stableError(new ReleaseError("RELEASE_VERSION_CONFLICT"), "RELEASE_VERSION_CONFLICT");
+  }, 30_000);
 });

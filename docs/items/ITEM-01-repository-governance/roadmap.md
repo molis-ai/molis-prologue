@@ -6,7 +6,7 @@
 |---|---|
 | 版本 | v0.28 |
 | 日期 | 2026-08-11 |
-| 当前阶段 | M1 工程基线与 Item 级技术设计；ITEM-04 WO-002、ITEM-01 WO-003 revision 5、ITEM-01 WO-004 revision 3、WO-004-A revision 2 与 WO-005 revision 3 均为 `done` 且对应测试与代码审查通过。WO-005 已关闭 gzip/tar/PAX、bounds、VENDOR、CLI、error-redaction、read-window 与 cleanup review findings；WO-006/009 仍须按自身current设计和其余前置分别解锁 |
+| 当前阶段 | M1/M2 主链路推进；ITEM-01 WO-006 revision 2、WO-006-A revision 1、WO-007 revision 3与WO-011 revision 3均已 `done/accepted`，相关 focused、strict、API、architecture/docs 与 fresh scoped review 均通过。WO-011 已完成本地 checkpoint `baa0a5d`并解锁 ITEM-02 WO-006-A；WO-008/009/010/012及以后仍按各自 current 前置推进，不提前升 ready |
 | 开发顺序 | 按 Work Order 前置关系执行；前置相同且文件不冲突时可并行，不机械按 Item 编号串行 |
 | 执行者 | 不绑定模型或 Agent 产品；任何 Runtime 只要遵守 WO 边界并通过测试即可执行 |
 | 状态 owner | 本文件；其他文档只做入口或设计说明 |

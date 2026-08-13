@@ -1,65 +1,38 @@
 {
   "schemaVersion": 1,
   "fixtureId": "FX-ITEM-01-006",
+  "harnessEnvironment": "node",
+  "network": "disabled",
   "dependencySubstitution": {
-    "packageName": "@prologue/sdk",
     "packageManifestSpec": "file:./vendor/prologue-sdk.tgz",
     "tarballRelativeRef": "vendor/prologue-sdk.tgz"
   },
   "files": {
     "package.json": "{\n  \"name\": \"prologue-clean-consumer\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"@prologue/sdk\": \"file:./vendor/prologue-sdk.tgz\"\n  }\n}\n",
-    "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2024\",\n    \"module\": \"NodeNext\",\n    \"moduleResolution\": \"NodeNext\",\n    \"strict\": true,\n    \"noEmit\": true,\n    \"skipLibCheck\": true,\n    \"verbatimModuleSyntax\": true\n  },\n  \"include\": [\"src/typecheck.ts\"]\n}\n",
-    "src/typecheck.ts": "import * as root from \"@prologue/sdk\";\nimport * as agent from \"@prologue/sdk/agent\";\nimport * as appData from \"@prologue/sdk/app-data\";\nimport * as artifact from \"@prologue/sdk/artifact\";\nimport * as character from \"@prologue/sdk/character\";\nimport * as dataSource from \"@prologue/sdk/data-source\";\nimport * as delivery from \"@prologue/sdk/delivery\";\nimport * as functionSurface from \"@prologue/sdk/function\";\nimport * as hooks from \"@prologue/sdk/hooks\";\nimport * as tauriHost from \"@prologue/sdk/host/tauri\";\nimport * as mcp from \"@prologue/sdk/mcp\";\nimport * as memory from \"@prologue/sdk/memory\";\nimport * as model from \"@prologue/sdk/model\";\nimport * as permissions from \"@prologue/sdk/permissions\";\nimport * as plugin from \"@prologue/sdk/plugin\";\nimport * as session from \"@prologue/sdk/session\";\nimport * as skill from \"@prologue/sdk/skill\";\nimport * as source from \"@prologue/sdk/source\";\nimport * as testing from \"@prologue/sdk/testing\";\nimport * as tool from \"@prologue/sdk/tool\";\nimport * as uiControl from \"@prologue/sdk/ui-control\";\n\nconst allPublicSurfaces = [root, agent, appData, artifact, character, dataSource, delivery, functionSurface, hooks, tauriHost, mcp, memory, model, permissions, plugin, session, skill, source, testing, tool, uiControl] as const;\nvoid allPublicSurfaces;\n\nconst packageName: \"@prologue/sdk\" = root.PACKAGE_NAME;\nconst version: string = root.SDK_VERSION;\nvoid packageName;\nvoid version;\n",
-    "src/run.mjs": "const nodeSpecifiers = [\n  \"@prologue/sdk\",\n  \"@prologue/sdk/agent\",\n  \"@prologue/sdk/app-data\",\n  \"@prologue/sdk/artifact\",\n  \"@prologue/sdk/character\",\n  \"@prologue/sdk/data-source\",\n  \"@prologue/sdk/delivery\",\n  \"@prologue/sdk/function\",\n  \"@prologue/sdk/hooks\",\n  \"@prologue/sdk/mcp\",\n  \"@prologue/sdk/memory\",\n  \"@prologue/sdk/model\",\n  \"@prologue/sdk/permissions\",\n  \"@prologue/sdk/plugin\",\n  \"@prologue/sdk/session\",\n  \"@prologue/sdk/skill\",\n  \"@prologue/sdk/source\",\n  \"@prologue/sdk/testing\",\n  \"@prologue/sdk/tool\",\n  \"@prologue/sdk/ui-control\"\n];\n\nfor (const specifier of nodeSpecifiers) {\n  await import(specifier);\n}\n\nconst root = await import(\"@prologue/sdk\");\nif (root.PACKAGE_NAME !== \"@prologue/sdk\" || typeof root.SDK_VERSION !== \"string\" || root.SDK_VERSION.length === 0) {\n  throw new Error(\"CLEAN_CONSUMER_ROOT_EXPORT_INVALID\");\n}\n\nprocess.stdout.write(JSON.stringify({ executed: nodeSpecifiers.length }) + \"\\n\");\n"
+    "src/index.ts": "import { PACKAGE_NAME, SDK_VERSION } from \"@prologue/sdk\";\nimport type * as Agent from \"@prologue/sdk/agent\";\nimport type * as AppData from \"@prologue/sdk/app-data\";\nimport type * as Artifact from \"@prologue/sdk/artifact\";\nimport type * as Character from \"@prologue/sdk/character\";\nimport type * as DataSource from \"@prologue/sdk/data-source\";\nimport type * as Delivery from \"@prologue/sdk/delivery\";\nimport type * as FunctionSurface from \"@prologue/sdk/function\";\nimport type * as Hooks from \"@prologue/sdk/hooks\";\nimport type * as TauriHost from \"@prologue/sdk/host/tauri\";\nimport type * as Mcp from \"@prologue/sdk/mcp\";\nimport type * as Memory from \"@prologue/sdk/memory\";\nimport type * as Model from \"@prologue/sdk/model\";\nimport type * as Permissions from \"@prologue/sdk/permissions\";\nimport type * as Plugin from \"@prologue/sdk/plugin\";\nimport type * as Session from \"@prologue/sdk/session\";\nimport type * as Skill from \"@prologue/sdk/skill\";\nimport type * as Source from \"@prologue/sdk/source\";\nimport type * as Testing from \"@prologue/sdk/testing\";\nimport type * as Tool from \"@prologue/sdk/tool\";\nimport type * as UiControl from \"@prologue/sdk/ui-control\";\n\nvoid PACKAGE_NAME;\nvoid SDK_VERSION;\n",
+    "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2024\",\n    \"module\": \"NodeNext\",\n    \"moduleResolution\": \"NodeNext\",\n    \"strict\": true,\n    \"noEmit\": true,\n    \"skipLibCheck\": true,\n    \"verbatimModuleSyntax\": true\n  },\n  \"include\": [\"src/index.ts\"]\n}\n"
   },
-  "oracle": {
-    "allSpecifiers": [
-      "@prologue/sdk",
-      "@prologue/sdk/agent",
-      "@prologue/sdk/app-data",
-      "@prologue/sdk/artifact",
-      "@prologue/sdk/character",
-      "@prologue/sdk/data-source",
-      "@prologue/sdk/delivery",
-      "@prologue/sdk/function",
-      "@prologue/sdk/hooks",
-      "@prologue/sdk/host/tauri",
-      "@prologue/sdk/mcp",
-      "@prologue/sdk/memory",
-      "@prologue/sdk/model",
-      "@prologue/sdk/permissions",
-      "@prologue/sdk/plugin",
-      "@prologue/sdk/session",
-      "@prologue/sdk/skill",
-      "@prologue/sdk/source",
-      "@prologue/sdk/testing",
-      "@prologue/sdk/tool",
-      "@prologue/sdk/ui-control"
-    ],
-    "nodeSpecifiers": [
-      "@prologue/sdk",
-      "@prologue/sdk/agent",
-      "@prologue/sdk/app-data",
-      "@prologue/sdk/artifact",
-      "@prologue/sdk/character",
-      "@prologue/sdk/data-source",
-      "@prologue/sdk/delivery",
-      "@prologue/sdk/function",
-      "@prologue/sdk/hooks",
-      "@prologue/sdk/mcp",
-      "@prologue/sdk/memory",
-      "@prologue/sdk/model",
-      "@prologue/sdk/permissions",
-      "@prologue/sdk/plugin",
-      "@prologue/sdk/session",
-      "@prologue/sdk/skill",
-      "@prologue/sdk/source",
-      "@prologue/sdk/testing",
-      "@prologue/sdk/tool",
-      "@prologue/sdk/ui-control"
-    ],
-    "tauriOnlySpecifier": "@prologue/sdk/host/tauri",
-    "network": "disabled",
-    "prohibits": ["workspace", "path", "git", "link", "deep-import"]
-  }
+  "entrypointExpectations": [
+    { "specifier": "@prologue/sdk", "plannedState": "implemented", "environments": ["node", "browser", "tauri"], "expectedExecution": "passed", "expectedCapabilityEvidence": "implemented", "reason": null },
+    { "specifier": "@prologue/sdk/agent", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/app-data", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/artifact", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/character", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/data-source", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/delivery", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/function", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/hooks", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/host/tauri", "plannedState": "unavailable", "environments": ["tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/mcp", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/memory", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/model", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/permissions", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/plugin", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/session", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/skill", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/source", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/testing", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/tool", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" },
+    { "specifier": "@prologue/sdk/ui-control", "plannedState": "unavailable", "environments": ["node", "browser", "tauri"], "expectedExecution": "not_applicable", "expectedCapabilityEvidence": "unavailable", "reason": "ENTRYPOINT_SOURCE_UNAVAILABLE" }
+  ]
 }
