@@ -33,6 +33,7 @@
 | 9 | [WO-ITEM-01-009](./work-orders/WO-ITEM-01-009.md) | `ready` | `blocked` |
 | 10 | [WO-ITEM-01-010](./work-orders/WO-ITEM-01-010.md) | `ready` | `blocked` |
 | 11 | [WO-ITEM-01-011](./work-orders/WO-ITEM-01-011.md) | `ready` | `done` |
+| 11A | [WO-ITEM-01-011-A](./work-orders/WO-ITEM-01-011-A.md) | `ready` | `done` |
 | 12 | [WO-ITEM-01-012](./work-orders/WO-ITEM-01-012.md) | `ready` | `blocked` |
 | 13 | [WO-ITEM-01-013](./work-orders/WO-ITEM-01-013.md) | `ready` | `blocked` |
 | 14 | [WO-ITEM-01-014](./work-orders/WO-ITEM-01-014.md) | `ready` | `blocked` |
@@ -58,5 +59,7 @@
 `WO-ITEM-01-007` revision 3已`ready/done/accepted`：exact五文件通过focused `10/10`、strict、architecture、API baseline、docs、diff与独立终验；fresh external coordinator真实验证21行resolution/typecheck、root-only执行、20行not_applicable及consumer/external root清理。Consumer不反向调用builder、inspector、planner/API/scanner，也不从static spec重建candidate。WO-008及以后仍按各自真实前置推进。
 
 `WO-ITEM-01-011` revision 3 已 `done/accepted`：exact 四文件交付 15-row current all-unavailable registry、隔离的 synthetic preset/dependency/Host truth、30-row `FX-ITEM-01-009`、13 mutants 与三类独立 digest oracle；focused `34/34`、strict TypeScript、source/public boundary 和 scoped diff 均通过，fresh review Blocker/P1=`0/0`。唯一非阻塞 P2 是 truth 通过 source-internal resolver 复用 registry validation 的未来维护耦合，留作 later；本 WO 未激活领域 subpath，也未替代后继 ITEM-02 lifecycle 的 Runtime 拒绝与 effect 验收。
+
+`WO-ITEM-01-011-A` revision 1 已 `done/accepted`：exact 两文件新增 package-internal `validateRuntimeCompositionPlan`，直接复用同文件 private `parsePlan` 与既有 registry validation 路径，使 ITEM-02 lifecycle 能在任何 Host call 前 fail-closed 校验 closed plan shape、registry binding、requirements 与 `planDigest`。Focused `38/38`、strict、exact public/API boundary、docs/diff全绿，fresh review Blocker/P1/P2=`0/0/0`；fixture、current registry、preset/truth digest与public package/API surface均未改变。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

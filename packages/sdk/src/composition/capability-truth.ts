@@ -64,6 +64,7 @@ const MODULE_ORDER = Object.freeze([
 ] as const satisfies readonly RuntimeModuleId[]);
 
 const TRUTH_INPUT_KEYS = ["compositionPlan", "moduleRegistry", "hostManifest"] as const;
+const PLAN_VALIDATION_INPUT_KEYS = ["compositionPlan", "moduleRegistry"] as const;
 const CURRENT_TRUTH_INPUT_KEYS = ["compositionPlan", "hostManifest"] as const;
 const REGISTRY_KEYS = ["schemaVersion", "descriptors", "snapshotDigest"] as const;
 const IMPLEMENTED_DESCRIPTOR_KEYS = [
@@ -630,6 +631,18 @@ function deriveTruthDigest(
   return sha256Digest(new TextEncoder().encode(
     TRUTH_DIGEST_PREFIX + serializeTruthWithoutDigest(receipt),
   ));
+}
+
+export function validateRuntimeCompositionPlan(input: Readonly<{
+  readonly compositionPlan: RuntimeCompositionPlan;
+  readonly moduleRegistry: RuntimeModuleRegistrySnapshot;
+}>): Readonly<RuntimeCompositionPlan> {
+  const outerValues = readExactDataValues(input, PLAN_VALIDATION_INPUT_KEYS);
+  if (!outerValues) {
+    return rejectPlan();
+  }
+  const registry = cloneRegistryCandidate(outerValues[1]);
+  return parsePlan(outerValues[0], registry);
 }
 
 export function createRuntimeCapabilityTruth(input: Readonly<{

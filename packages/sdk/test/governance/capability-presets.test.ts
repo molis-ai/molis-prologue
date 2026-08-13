@@ -19,6 +19,7 @@ import * as truthSourceValues from "../../src/composition/capability-truth.js";
 import {
   createCurrentRuntimeCapabilityTruth,
   createRuntimeCapabilityTruth,
+  validateRuntimeCompositionPlan,
 } from "../../src/composition/capability-truth.js";
 import type {
   RuntimeCapabilityModuleTruth,
@@ -166,8 +167,16 @@ const FIXTURE_URL = new URL(
 );
 const PACKAGE_JSON_URL = new URL("../../package.json", import.meta.url);
 const PACKAGE_INFO_URL = new URL("../../src/package-info.ts", import.meta.url);
+const CAPABILITY_TRUTH_SOURCE_URL = new URL(
+  "../../src/composition/capability-truth.ts",
+  import.meta.url,
+);
 const EXPORT_MANIFEST_URL = new URL(
   "../fixtures/item-01/export-manifest.v2.json",
+  import.meta.url,
+);
+const API_REPORT_URL = new URL(
+  "../../../../api-report/@prologue-sdk.api.md",
   import.meta.url,
 );
 
@@ -996,6 +1005,241 @@ describe("CTR-ITEM-01-006 capability preset, registry, and Host truth", () => {
     assertDeepFrozen(truth);
   });
 
+  it("validates synthetic and current plans before Host input and returns copied deep-frozen data", () => {
+    const syntheticRegistry = registryFromSection(FIXTURE.syntheticImplementedRegistry);
+    const syntheticPlanInput = mutablePlan(resolveRuntimePreset({
+      request: { preset: "finite_ai_workflow", enable: [], disable: [] },
+      moduleRegistry: productRegistry(syntheticRegistry),
+    }));
+    const accepted = validateRuntimeCompositionPlan({
+      compositionPlan: syntheticPlanInput as unknown as RuntimeCompositionPlan,
+      moduleRegistry: productRegistry(syntheticRegistry),
+    });
+
+    expect(accepted).toEqual(syntheticPlanInput);
+    expect(accepted).not.toBe(syntheticPlanInput);
+    expect(accepted.requestedModules).not.toBe(syntheticPlanInput.requestedModules);
+    expect(accepted.disabledModules).not.toBe(syntheticPlanInput.disabledModules);
+    expect(accepted.requiredHostCapabilities).not.toBe(
+      syntheticPlanInput.requiredHostCapabilities,
+    );
+    expect(accepted.optionalHostCapabilities).not.toBe(
+      syntheticPlanInput.optionalHostCapabilities,
+    );
+    expect(accepted.requiredHostCapabilities[0]).not.toBe(
+      syntheticPlanInput.requiredHostCapabilities[0],
+    );
+    expect(accepted.optionalHostCapabilities[0]).not.toBe(
+      syntheticPlanInput.optionalHostCapabilities[0],
+    );
+    assertDeepFrozen(accepted);
+
+    const acceptedBeforeCallerMutation = JSON.stringify(accepted);
+    syntheticPlanInput.requestedModules.reverse();
+    syntheticPlanInput.requiredHostCapabilities[0]!.minMinor += 1;
+    syntheticRegistry.descriptors.reverse();
+    requireDescriptor(syntheticRegistry, "model").implementationFingerprint =
+      "fixture-module:model:caller-mutated";
+    expect(JSON.stringify(accepted)).toBe(acceptedBeforeCallerMutation);
+
+    const currentRegistry = getCurrentRuntimeModuleRegistrySnapshot();
+    const currentPlan = resolveRuntimePreset({
+      request: { preset: "model_only" },
+      moduleRegistry: currentRegistry,
+    });
+    const acceptedCurrent = validateRuntimeCompositionPlan({
+      compositionPlan: currentPlan,
+      moduleRegistry: currentRegistry,
+    });
+    expect(acceptedCurrent).toEqual(currentPlan);
+    expect(acceptedCurrent).not.toBe(currentPlan);
+    expect(Object.keys(acceptedCurrent)).toEqual([
+      "schemaVersion",
+      "preset",
+      "moduleRegistryDigest",
+      "requestedModules",
+      "disabledModules",
+      "requiredHostCapabilities",
+      "optionalHostCapabilities",
+      "planDigest",
+    ]);
+    assertDeepFrozen(acceptedCurrent);
+  });
+
+  it("rejects every invalid pre-Host validator outer shape with one redacted plan error", () => {
+    const registry = productRegistry(
+      registryFromSection(FIXTURE.syntheticImplementedRegistry),
+    );
+    const plan = resolveRuntimePreset({
+      request: { preset: "model_only", enable: [], disable: [] },
+      moduleRegistry: registry,
+    });
+    const validInput = { compositionPlan: plan, moduleRegistry: registry };
+
+    const extra = { ...validInput, unexpected: "secret-/absolute/path" };
+    const symbol = { ...validInput };
+    Object.defineProperty(symbol, Symbol("injected"), {
+      enumerable: true,
+      value: "secret-/absolute/path",
+    });
+    const inherited = Object.create(validInput) as object;
+    let accessorReads = 0;
+    const accessor = { moduleRegistry: registry } as Record<string, unknown>;
+    Object.defineProperty(accessor, "compositionPlan", {
+      enumerable: true,
+      get() {
+        accessorReads += 1;
+        throw new Error("secret-/absolute/path");
+      },
+    });
+    const nonEnumerable = { compositionPlan: plan } as Record<string, unknown>;
+    Object.defineProperty(nonEnumerable, "moduleRegistry", {
+      enumerable: false,
+      value: registry,
+    });
+    const classInput = Object.assign(new (class ValidatorInput {})(), validInput);
+    const proxy = new Proxy(validInput, {
+      ownKeys() {
+        throw new Error("secret-/absolute/path");
+      },
+    });
+    const revoked = Proxy.revocable(validInput, {});
+    revoked.revoke();
+
+    for (const candidate of [
+      {},
+      { compositionPlan: plan },
+      extra,
+      symbol,
+      inherited,
+      accessor,
+      nonEnumerable,
+      [plan, registry],
+      classInput,
+      proxy,
+      revoked.proxy,
+    ]) {
+      let captured: unknown;
+      try {
+        validateRuntimeCompositionPlan(candidate as never);
+      } catch (error) {
+        captured = error;
+      }
+      expectStableCompositionError(
+        captured,
+        "CAPABILITY_PLAN_INVALID",
+        "composition-plan",
+      );
+    }
+    expect(accessorReads).toBe(0);
+  });
+
+  it("preserves registry phase for MUT-003/004 and plan phase for MUT-007/008", () => {
+    const canonicalRegistry = registryFromSection(FIXTURE.syntheticImplementedRegistry);
+    const canonicalPlan = resolveRuntimePreset({
+      request: { preset: "finite_ai_workflow", enable: [], disable: [] },
+      moduleRegistry: productRegistry(canonicalRegistry),
+    });
+    const invalidPlan = mutablePlan(canonicalPlan);
+    invalidPlan.planDigest = flipDigestLastHex(invalidPlan.planDigest);
+
+    for (const mutantId of ["MUT-003", "MUT-004"] as const) {
+      const registry = registryFromSection(FIXTURE.syntheticImplementedRegistry);
+      const mutant = FIXTURE.mutants.find((candidate) => candidate.mutantId === mutantId);
+      expect(mutant).toBeDefined();
+      applyPreResolverMutation(mutant!.operation, registry, findHost("complete"));
+      let captured: unknown;
+      try {
+        validateRuntimeCompositionPlan({
+          compositionPlan: invalidPlan as unknown as RuntimeCompositionPlan,
+          moduleRegistry: productRegistry(registry),
+        });
+      } catch (error) {
+        captured = error;
+      }
+      expectStableCompositionError(
+        captured,
+        "CAPABILITY_REGISTRY_INVALID",
+        "module-registry",
+      );
+    }
+
+    for (const mutantId of ["MUT-007", "MUT-008"] as const) {
+      const plan = mutablePlan(canonicalPlan);
+      const mutant = FIXTURE.mutants.find((candidate) => candidate.mutantId === mutantId);
+      expect(mutant).toBeDefined();
+      applyPostResolverMutation(mutant!.operation, plan);
+      let captured: unknown;
+      try {
+        validateRuntimeCompositionPlan({
+          compositionPlan: plan as unknown as RuntimeCompositionPlan,
+          moduleRegistry: productRegistry(canonicalRegistry),
+        });
+      } catch (error) {
+        captured = error;
+      }
+      expectStableCompositionError(
+        captured,
+        "CAPABILITY_PLAN_INVALID",
+        "composition-plan",
+      );
+    }
+  });
+
+  it("rejects re-signed partition, dependency, and Host requirement drift", () => {
+    const registry = registryFromSection(FIXTURE.syntheticImplementedRegistry);
+    const finitePlan = mutablePlan(resolveRuntimePreset({
+      request: { preset: "finite_ai_workflow", enable: [], disable: [] },
+      moduleRegistry: productRegistry(registry),
+    }));
+
+    const partitionDrift = clone(finitePlan);
+    partitionDrift.requestedModules = partitionDrift.requestedModules
+      .map((module) => module === "app-data" ? "artifact" : module)
+      .sort(compareCodeUnits);
+    partitionDrift.planDigest = planDigestOracle(partitionDrift);
+
+    const dependencyDrift = mutablePlan(resolveRuntimePreset({
+      request: { preset: "finite_ai_workflow", enable: ["skill"], disable: [] },
+      moduleRegistry: productRegistry(registry),
+    }));
+    dependencyDrift.requestedModules = dependencyDrift.requestedModules
+      .filter((module) => module !== "tool");
+    dependencyDrift.disabledModules = [...dependencyDrift.disabledModules, "tool"]
+      .sort(compareCodeUnits);
+    dependencyDrift.planDigest = planDigestOracle(dependencyDrift);
+
+    const requiredDrift = clone(finitePlan);
+    requiredDrift.requiredHostCapabilities[0]!.minMinor += 1;
+    requiredDrift.planDigest = planDigestOracle(requiredDrift);
+
+    const optionalDrift = clone(finitePlan);
+    optionalDrift.optionalHostCapabilities[0]!.minMinor += 1;
+    optionalDrift.planDigest = planDigestOracle(optionalDrift);
+
+    for (const candidate of [
+      partitionDrift,
+      dependencyDrift,
+      requiredDrift,
+      optionalDrift,
+    ]) {
+      let captured: unknown;
+      try {
+        validateRuntimeCompositionPlan({
+          compositionPlan: candidate as unknown as RuntimeCompositionPlan,
+          moduleRegistry: productRegistry(registry),
+        });
+      } catch (error) {
+        captured = error;
+      }
+      expectStableCompositionError(
+        captured,
+        "CAPABILITY_PLAN_INVALID",
+        "composition-plan",
+      );
+    }
+  });
+
   it("rejects closed-shape, accessor, class, array, and Proxy attacks with stable redacted errors", () => {
     const registry = productRegistry(
       registryFromSection(FIXTURE.syntheticImplementedRegistry),
@@ -1208,7 +1452,7 @@ describe("CTR-ITEM-01-006 capability preset, registry, and Host truth", () => {
     expectStableCompositionError(captured, "CAPABILITY_TRUTH_INVALID", "truth");
   });
 
-  it("keeps all four seams source-internal and exposes no composition package subpath", () => {
+  it("keeps validateRuntimeCompositionPlan source-internal and public API unchanged", () => {
     expect(Object.keys(presetSourceValues).sort(compareCodeUnits)).toEqual([
       "CapabilityCompositionError",
       "getCurrentRuntimeModuleRegistrySnapshot",
@@ -1217,17 +1461,35 @@ describe("CTR-ITEM-01-006 capability preset, registry, and Host truth", () => {
     expect(Object.keys(truthSourceValues).sort(compareCodeUnits)).toEqual([
       "createCurrentRuntimeCapabilityTruth",
       "createRuntimeCapabilityTruth",
+      "validateRuntimeCompositionPlan",
     ]);
 
-    const packageJson = JSON.parse(readFileSync(PACKAGE_JSON_URL, "utf8")) as {
+    const packageJsonSource = readFileSync(PACKAGE_JSON_URL, "utf8");
+    const packageJson = JSON.parse(packageJsonSource) as {
       name: string;
       exports: Record<string, unknown>;
     };
     const packageInfoSource = readFileSync(PACKAGE_INFO_URL, "utf8");
-    const exportManifest = JSON.parse(readFileSync(EXPORT_MANIFEST_URL, "utf8")) as {
+    const exportManifestSource = readFileSync(EXPORT_MANIFEST_URL, "utf8");
+    const exportManifest = JSON.parse(exportManifestSource) as {
       packageName: string;
       exports: Array<{ specifier: string }>;
     };
+    const apiReportSource = readFileSync(API_REPORT_URL, "utf8");
+    const truthSource = readFileSync(CAPABILITY_TRUTH_SOURCE_URL, "utf8");
+    const validatorStart = truthSource.indexOf(
+      "export function validateRuntimeCompositionPlan",
+    );
+    const truthStart = truthSource.indexOf(
+      "export function createRuntimeCapabilityTruth",
+      validatorStart,
+    );
+    expect(validatorStart).toBeGreaterThanOrEqual(0);
+    expect(truthStart).toBeGreaterThan(validatorStart);
+    const validatorSource = truthSource.slice(validatorStart, truthStart);
+    expect(validatorSource).not.toContain("validateHostManifest");
+    expect(validatorSource).not.toContain("hostManifest");
+
     expect(packageJson.name).toBe("@prologue/sdk");
     expect(exportManifest.packageName).toBe("@prologue/sdk");
     expect(Object.keys(packageJson.exports)).not.toContain("./composition");
@@ -1239,5 +1501,9 @@ describe("CTR-ITEM-01-006 capability preset, registry, and Host truth", () => {
     expect(packageInfoSource).not.toContain("capability-truth");
     expect(packageInfoSource).not.toContain("createRuntimeCapabilityTruth");
     expect(packageInfoSource).not.toContain("resolveRuntimePreset");
+    expect(packageJsonSource).not.toContain("validateRuntimeCompositionPlan");
+    expect(exportManifestSource).not.toContain("validateRuntimeCompositionPlan");
+    expect(packageInfoSource).not.toContain("validateRuntimeCompositionPlan");
+    expect(apiReportSource).not.toContain("validateRuntimeCompositionPlan");
   });
 });
