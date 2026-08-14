@@ -1,0 +1,2104 @@
+{
+  "concurrencyCases": [
+    {
+      "caseId": "RES-CON-purpose-vs-freeze-left",
+      "category": "concurrency",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": { "kind": "purpose", "purpose": "chat" },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-con-purpose-vs-freeze"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "purpose-chat",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_REF_STALE",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "left",
+      "fault": "purpose_vs_freeze"
+    },
+    {
+      "caseId": "RES-CON-purpose-vs-freeze-right",
+      "category": "concurrency",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": { "kind": "purpose", "purpose": "chat" },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-con-purpose-vs-freeze-right"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "purpose-chat",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": null,
+      "expectedSource": "purpose_binding",
+      "frozenResourceCount": 2,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "right",
+      "fault": "purpose_vs_freeze"
+    },
+    {
+      "caseId": "RES-CON-model-update-vs-freeze-left",
+      "category": "concurrency",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-con-model-update-vs-freeze"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_REF_STALE",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "left",
+      "fault": "model_update_vs_freeze"
+    },
+    {
+      "caseId": "RES-CON-model-update-vs-freeze-right",
+      "category": "concurrency",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-con-model-update-vs-freeze-right"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "right",
+      "fault": "model_update_vs_freeze"
+    },
+    {
+      "caseId": "RES-CON-model-delete-vs-use-left",
+      "category": "concurrency",
+      "input": null,
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": "RES-POS-exact-one-row"
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "left",
+      "fault": "model_delete_vs_use"
+    },
+    {
+      "caseId": "RES-CON-model-delete-vs-use-right",
+      "category": "concurrency",
+      "input": null,
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": "RES-POS-exact-one-row"
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "right",
+      "fault": "model_delete_vs_use"
+    },
+    {
+      "caseId": "RES-CON-credential-replace-vs-inspect-left",
+      "category": "concurrency",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-con-credential-replace-vs-inspect-left"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "CREDENTIAL_UNAVAILABLE",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "left",
+      "fault": "credential_replace_vs_inspect"
+    },
+    {
+      "caseId": "RES-CON-credential-replace-vs-inspect-right",
+      "category": "concurrency",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-con-credential-replace-vs-inspect-right"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "right",
+      "fault": "credential_replace_vs_inspect"
+    },
+    {
+      "caseId": "RES-CON-credential-delete-vs-inspect-left",
+      "category": "concurrency",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-con-credential-delete-vs-inspect-left"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "CREDENTIAL_NOT_FOUND",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "left",
+      "fault": "credential_delete_vs_inspect"
+    },
+    {
+      "caseId": "RES-CON-credential-delete-vs-inspect-right",
+      "category": "concurrency",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-con-credential-delete-vs-inspect-right"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "right",
+      "fault": "credential_delete_vs_inspect"
+    },
+    {
+      "caseId": "RES-CON-attachment-detach-vs-lease-left",
+      "category": "concurrency",
+      "input": null,
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": "RES-POS-exact-one-row"
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "ATTACHMENT_MISSING",
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "left",
+      "fault": "attachment_detach_vs_lease"
+    },
+    {
+      "caseId": "RES-CON-attachment-detach-vs-lease-right",
+      "category": "concurrency",
+      "input": null,
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": "RES-POS-exact-one-row"
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": "right",
+      "fault": "attachment_detach_vs_lease"
+    }
+  ],
+  "fixtureId": "FX-ITEM-03-024",
+  "localSeeds": {
+    "model-full": {
+      "resourceId": "model:gpt-4-full",
+      "modelId": "gpt-4-full",
+      "providerSeedId": "provider-a",
+      "credentialSeedId": "credential-a",
+      "enabled": true,
+      "capabilities": {
+        "input": ["image", "text"],
+        "toolCalls": true,
+        "nativeStructuredOutput": true,
+        "reasoning": "required",
+        "maxInputTokens": 128000,
+        "maxOutputTokens": 4096,
+        "options": {
+          "temperature": { "min": 0, "max": 2 },
+          "topP": { "min": 0, "max": 1 },
+          "stopSequences": { "maxItems": 8, "maxUtf8BytesPerItem": 64 },
+          "seed": true,
+          "toolChoice": ["auto", "exact_tool", "none", "required"],
+          "parallelToolCalls": true,
+          "reasoningEfforts": ["high", "low", "medium", "minimal", "xhigh"]
+        }
+      }
+    },
+    "model-tokens": {
+      "resourceId": "model:gpt-4-tokens",
+      "modelId": "gpt-4-tokens",
+      "providerSeedId": "provider-a",
+      "credentialSeedId": "credential-a",
+      "enabled": true,
+      "maxInputTokens": 8192,
+      "maxOutputTokens": 1024
+    },
+    "purpose-draft": {
+      "purpose": "draft",
+      "modelRef": { "kind": "model", "id": "model:gpt-4-tokens", "revision": 1 }
+    }
+  },
+  "negativeCases": [
+    {
+      "caseId": "RES-NEG-input-invalid",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-input-invalid",
+        "providerId": "openai"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "input_extra_key"
+    },
+    {
+      "caseId": "RES-NEG-scope-denied",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008-other", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-scope-denied"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_RESOLUTION_DENIED",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "scope_mismatch"
+    },
+    {
+      "caseId": "RES-NEG-purpose-absent",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": { "kind": "purpose", "purpose": "missing" },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-purpose-absent"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "purpose-chat",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_RESOLUTION_AMBIGUOUS",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "purpose_absent"
+    },
+    {
+      "caseId": "RES-NEG-purpose-cleared",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": { "kind": "purpose", "purpose": "chat" },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-purpose-cleared"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "cleared",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_RESOLUTION_AMBIGUOUS",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "purpose_cleared"
+    },
+    {
+      "caseId": "RES-NEG-purpose-drift",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": { "kind": "purpose", "purpose": "chat" },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-purpose-drift"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "purpose-chat",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": "stale-target",
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_REF_STALE",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "purpose_target_stale"
+    },
+    {
+      "caseId": "RES-NEG-model-stale",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-model-stale"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": "stale-revision",
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_REF_STALE",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "model_ref_stale"
+    },
+    {
+      "caseId": "RES-NEG-model-disabled",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4-mini", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-model-disabled"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-disabled",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_RESOLUTION_DENIED",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "model_disabled"
+    },
+    {
+      "caseId": "RES-NEG-binding-digest-drift",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-binding-digest-drift"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": "raw-store-overlay",
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "ATTACHMENT_MISMATCH",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "binding_digest_drift"
+    },
+    {
+      "caseId": "RES-NEG-credential-missing",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-credential-missing"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "absent",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "CREDENTIAL_NOT_FOUND",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "credential_absent"
+    },
+    {
+      "caseId": "RES-NEG-credential-reauth",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-credential-reauth"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "reauth_required",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "REAUTH_REQUIRED",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "credential_reauth"
+    },
+    {
+      "caseId": "RES-NEG-credential-unavailable",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-credential-unavailable"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "unavailable",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "CREDENTIAL_UNAVAILABLE",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "credential_unavailable"
+    },
+    {
+      "caseId": "RES-NEG-credential-provider-mismatch",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-credential-provider-mismatch"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": "anthropic",
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "ATTACHMENT_MISMATCH",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "credential_provider_mismatch"
+    },
+    {
+      "caseId": "RES-NEG-capability-input",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["image"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-capability-input"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["image"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_CAPABILITY_MISMATCH",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "capability_input"
+    },
+    {
+      "caseId": "RES-NEG-capability-option",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "temperature": 0.5, "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-capability-option"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "temperature": 0.5, "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_CAPABILITY_MISMATCH",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "capability_option"
+    },
+    {
+      "caseId": "RES-NEG-capability-token",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "minInputTokens": 1,
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-neg-capability-token"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "minInputTokens": 1,
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "MODEL_CAPABILITY_MISMATCH",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "capability_token"
+    },
+    {
+      "caseId": "RES-NEG-idempotency-conflict",
+      "category": "negative",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:claude-3", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-pos-exact-one-row"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-b",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-b",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": "RES-POS-exact-one-row"
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "IDEMPOTENCY_CONFLICT",
+      "expectedSource": null,
+      "frozenResourceCount": 0,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "idempotency_conflict"
+    },
+    {
+      "caseId": "RES-NEG-attachment-missing",
+      "category": "negative",
+      "input": null,
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "missing",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": "RES-POS-exact-one-row"
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "ATTACHMENT_MISSING",
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "attachment_never"
+    },
+    {
+      "caseId": "RES-NEG-attachment-mismatch",
+      "category": "negative",
+      "input": null,
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "mismatch",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": "RES-POS-exact-one-row"
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "ATTACHMENT_MISMATCH",
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "attachment_drift"
+    }
+  ],
+  "pinned": {
+    "owner": { "appId": "prologue.test.item03", "ownerSubjectId": "item03-res-008" },
+    "clock": {
+      "wallTimeMs": 1700000000000,
+      "monotonicMs": 1000,
+      "clockFingerprint": "item03-res-008-clock-v1"
+    },
+    "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+    "expectedSessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 }
+  },
+  "positiveCases": [
+    {
+      "caseId": "RES-POS-exact-one-row",
+      "category": "positive",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-pos-exact-one-row"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": {
+        "owner": { "appId": "prologue.test.item03", "ownerSubjectId": "item03-res-008" },
+        "clock": {
+          "wallTimeMs": 1700000000000,
+          "monotonicMs": 1000,
+          "clockFingerprint": "item03-res-008-clock-v1"
+        },
+        "seedId": "model-a",
+        "idempotencyKey": "res-pos-exact-one-row",
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "operationRef": null,
+        "selectionKindForDigest": "exact",
+        "selector": { "kind": "model", "id": "model:gpt-4", "revision": 1 },
+        "requirementCanonicalJson": "{\"schemaVersion\":1,\"input\":[\"text\"],\"toolCalls\":false,\"nativeStructuredOutput\":false,\"reasoning\":\"none\",\"minInputTokens\":null,\"minOutputTokens\":null,\"options\":{\"temperature\":null,\"topP\":null,\"stopSequenceCount\":null,\"maxStopSequenceUtf8Bytes\":null,\"seed\":false,\"toolChoice\":null,\"parallelToolCalls\":false,\"reasoningEffort\":null}}"
+      },
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": null
+    },
+    {
+      "caseId": "RES-POS-purpose-two-row",
+      "category": "positive",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": { "kind": "purpose", "purpose": "chat" },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-pos-purpose-two-row"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "purpose-chat",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": {
+        "owner": { "appId": "prologue.test.item03", "ownerSubjectId": "item03-res-008" },
+        "clock": {
+          "wallTimeMs": 1700000000000,
+          "monotonicMs": 1000,
+          "clockFingerprint": "item03-res-008-clock-v1"
+        },
+        "seedId": "model-a",
+        "idempotencyKey": "res-pos-purpose-two-row",
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "operationRef": null,
+        "selectionKindForDigest": "purpose",
+        "selector": "chat",
+        "requirementCanonicalJson": "{\"schemaVersion\":1,\"input\":[\"text\"],\"toolCalls\":false,\"nativeStructuredOutput\":false,\"reasoning\":\"none\",\"minInputTokens\":null,\"minOutputTokens\":null,\"options\":{\"temperature\":null,\"topP\":null,\"stopSequenceCount\":null,\"maxStopSequenceUtf8Bytes\":null,\"seed\":false,\"toolChoice\":null,\"parallelToolCalls\":false,\"reasoningEffort\":null}}"
+      },
+      "expectedCode": null,
+      "expectedSource": "purpose_binding",
+      "frozenResourceCount": 2,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": null
+    },
+    {
+      "caseId": "RES-POS-exact-full-option",
+      "category": "positive",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation:res-008-full", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4-full", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text", "image"],
+          "toolCalls": true,
+          "nativeStructuredOutput": true,
+          "reasoning": "required",
+          "minInputTokens": 1,
+          "minOutputTokens": 1,
+          "options": {
+            "temperature": 0.7,
+            "topP": 0.9,
+            "stopSequenceCount": 2,
+            "maxStopSequenceUtf8Bytes": 16,
+            "seed": true,
+            "toolChoice": "auto",
+            "parallelToolCalls": true,
+            "reasoningEffort": "high"
+          }
+        },
+        "idempotencyKey": "res-pos-exact-full-option"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-full",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text", "image"],
+        "toolCalls": true,
+        "nativeStructuredOutput": true,
+        "reasoning": "required",
+        "minInputTokens": 1,
+        "minOutputTokens": 1,
+        "options": {
+          "temperature": 0.7,
+          "topP": 0.9,
+          "stopSequenceCount": 2,
+          "maxStopSequenceUtf8Bytes": 16,
+          "seed": true,
+          "toolChoice": "auto",
+          "parallelToolCalls": true,
+          "reasoningEffort": "high"
+        }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": {
+        "owner": { "appId": "prologue.test.item03", "ownerSubjectId": "item03-res-008" },
+        "clock": {
+          "wallTimeMs": 1700000000000,
+          "monotonicMs": 1000,
+          "clockFingerprint": "item03-res-008-clock-v1"
+        },
+        "seedId": "model-full",
+        "idempotencyKey": "res-pos-exact-full-option",
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation:res-008-full", "revision": 1 },
+        "selectionKindForDigest": "exact",
+        "selector": { "kind": "model", "id": "model:gpt-4-full", "revision": 1 },
+        "requirementCanonicalJson": "{\"schemaVersion\":1,\"input\":[\"text\",\"image\"],\"toolCalls\":true,\"nativeStructuredOutput\":true,\"reasoning\":\"required\",\"minInputTokens\":1,\"minOutputTokens\":1,\"options\":{\"temperature\":0.7,\"topP\":0.9,\"stopSequenceCount\":2,\"maxStopSequenceUtf8Bytes\":16,\"seed\":true,\"toolChoice\":\"auto\",\"parallelToolCalls\":true,\"reasoningEffort\":\"high\"}}"
+      },
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": null
+    },
+    {
+      "caseId": "RES-POS-purpose-min-tokens",
+      "category": "positive",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": { "kind": "purpose", "purpose": "draft" },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "minInputTokens": 1000,
+          "minOutputTokens": 256,
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-pos-purpose-min-tokens"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-tokens",
+        "purposeSeedId": "purpose-draft",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "minInputTokens": 1000,
+        "minOutputTokens": 256,
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": {
+        "owner": { "appId": "prologue.test.item03", "ownerSubjectId": "item03-res-008" },
+        "clock": {
+          "wallTimeMs": 1700000000000,
+          "monotonicMs": 1000,
+          "clockFingerprint": "item03-res-008-clock-v1"
+        },
+        "seedId": "model-tokens",
+        "idempotencyKey": "res-pos-purpose-min-tokens",
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "operationRef": null,
+        "selectionKindForDigest": "purpose",
+        "selector": "draft",
+        "requirementCanonicalJson": "{\"schemaVersion\":1,\"input\":[\"text\"],\"toolCalls\":false,\"nativeStructuredOutput\":false,\"reasoning\":\"none\",\"minInputTokens\":1000,\"minOutputTokens\":256,\"options\":{\"temperature\":null,\"topP\":null,\"stopSequenceCount\":null,\"maxStopSequenceUtf8Bytes\":null,\"seed\":false,\"toolChoice\":null,\"parallelToolCalls\":false,\"reasoningEffort\":null}}"
+      },
+      "expectedCode": null,
+      "expectedSource": "purpose_binding",
+      "frozenResourceCount": 2,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": null
+    }
+  ],
+  "recoveryCases": [
+    {
+      "caseId": "RES-REC-bundle-commit-response-loss",
+      "category": "recovery",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-rec-bundle-commit-response-loss"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "RECONCILIATION_REQUIRED",
+      "expectedSource": null,
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "bundle_commit_response_loss"
+    },
+    {
+      "caseId": "RES-REC-receipt-response-loss",
+      "category": "recovery",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-rec-receipt-response-loss"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": null
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "receipt_response_loss"
+    },
+    {
+      "caseId": "RES-REC-restart-before-reattach",
+      "category": "recovery",
+      "input": null,
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "missing",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": "RES-POS-exact-one-row"
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": "ATTACHMENT_MISSING",
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 0,
+      "expectedCredentialCalls": 0,
+      "expectedAttachmentCalls": 1,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "restart_before_reattach"
+    },
+    {
+      "caseId": "RES-REC-explicit-retry-after-bundle-commit",
+      "category": "recovery",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "session:res-008", "revision": 1 },
+        "selection": {
+          "kind": "exact",
+          "modelRef": { "kind": "model", "id": "model:gpt-4", "revision": 1 }
+        },
+        "requiredCapabilities": {
+          "schemaVersion": 1,
+          "input": ["text"],
+          "toolCalls": false,
+          "nativeStructuredOutput": false,
+          "reasoning": "none",
+          "options": { "seed": false, "parallelToolCalls": false }
+        },
+        "idempotencyKey": "res-rec-bundle-commit-response-loss"
+      },
+      "seed": {
+        "catalogBase": "FX-ITEM-03-005",
+        "modelSeedId": "model-a",
+        "purposeSeedId": "absent",
+        "credentialSeedId": "credential-a",
+        "credentialState": "ready",
+        "credentialProviderIdOverride": null,
+        "attachmentState": "attached",
+        "liveGetOverlay": null,
+        "priorReceiptCaseId": "RES-REC-bundle-commit-response-loss"
+      },
+      "requirement": {
+        "schemaVersion": 1,
+        "input": ["text"],
+        "toolCalls": false,
+        "nativeStructuredOutput": false,
+        "reasoning": "none",
+        "options": { "seed": false, "parallelToolCalls": false }
+      },
+      "clock": "pinned",
+      "owner": "pinned",
+      "digestInputs": null,
+      "expectedCode": null,
+      "expectedSource": "exact",
+      "frozenResourceCount": 1,
+      "expectedFreezeCalls": 1,
+      "expectedCredentialCalls": 1,
+      "expectedAttachmentCalls": 0,
+      "expectedProofCalls": 0,
+      "expectedDispatchCalls": 0,
+      "expectedFenceWrites": 0,
+      "expectedProviderReplay": 0,
+      "winner": null,
+      "fault": "explicit_retry_after_bundle_commit"
+    }
+  ],
+  "schemaVersion": 1
+}

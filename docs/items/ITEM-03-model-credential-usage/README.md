@@ -14,42 +14,72 @@
 
 ## Work Orders
 
-按下表顺序推进。`ready` 只表示逐任务技术设计完整；只有执行状态也为 `ready` 时才允许写代码。
+主链按下表顺序推进。带字母后缀的窄拆分 WO 只遵守自身显式前置，不反向阻塞不消费其输出的主链任务；`ready`只表示逐任务技术设计完整，只有执行状态也为`ready`时才允许写代码。
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-03-001](./work-orders/WO-ITEM-03-001.md) | `ready` | `blocked` |
-| 2 | [WO-ITEM-03-002](./work-orders/WO-ITEM-03-002.md) | `ready` | `blocked` |
-| 3 | [WO-ITEM-03-003](./work-orders/WO-ITEM-03-003.md) | `ready` | `blocked` |
-| 4 | [WO-ITEM-03-004](./work-orders/WO-ITEM-03-004.md) | `ready` | `blocked` |
-| 5 | [WO-ITEM-03-005](./work-orders/WO-ITEM-03-005.md) | `ready` | `blocked` |
-| 6 | [WO-ITEM-03-006](./work-orders/WO-ITEM-03-006.md) | `ready` | `blocked` |
-| 7 | [WO-ITEM-03-007](./work-orders/WO-ITEM-03-007.md) | `ready` | `blocked` |
-| 8 | [WO-ITEM-03-008](./work-orders/WO-ITEM-03-008.md) | `incomplete` | `blocked` |
-| 9 | [WO-ITEM-03-009](./work-orders/WO-ITEM-03-009.md) | `incomplete` | `blocked` |
-| 10 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `incomplete` | `blocked` |
-| 11 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
-| 12 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
-| 13 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
-| 14 | [WO-ITEM-03-014](./work-orders/WO-ITEM-03-014.md) | `incomplete` | `blocked` |
-| 15 | [WO-ITEM-03-015](./work-orders/WO-ITEM-03-015.md) | `incomplete` | `blocked` |
-| 16 | [WO-ITEM-03-016](./work-orders/WO-ITEM-03-016.md) | `incomplete` | `blocked` |
-| 17 | [WO-ITEM-03-017](./work-orders/WO-ITEM-03-017.md) | `incomplete` | `blocked` |
-| 18 | [WO-ITEM-03-018](./work-orders/WO-ITEM-03-018.md) | `incomplete` | `blocked` |
-| 19 | [WO-ITEM-03-019](./work-orders/WO-ITEM-03-019.md) | `incomplete` | `blocked` |
-| 20 | [WO-ITEM-03-020](./work-orders/WO-ITEM-03-020.md) | `incomplete` | `blocked` |
-| 21 | [WO-ITEM-03-021](./work-orders/WO-ITEM-03-021.md) | `incomplete` | `blocked` |
-| 22 | [WO-ITEM-03-022](./work-orders/WO-ITEM-03-022.md) | `incomplete` | `blocked` |
+| 1 | [WO-ITEM-03-001](./work-orders/WO-ITEM-03-001.md) | `ready` | `done` |
+| 2 | [WO-ITEM-03-001-A](./work-orders/WO-ITEM-03-001-A.md) | `ready` | `done` |
+| 2B | [WO-ITEM-03-001-B](./work-orders/WO-ITEM-03-001-B.md) | `ready` | `done` |
+| 3 | [WO-ITEM-03-002](./work-orders/WO-ITEM-03-002.md) | `ready` | `done` |
+| 4 | [WO-ITEM-03-003](./work-orders/WO-ITEM-03-003.md) | `ready` | `done` |
+| 5 | [WO-ITEM-03-004](./work-orders/WO-ITEM-03-004.md) | `ready` | `done` |
+| 6 | [WO-ITEM-03-005](./work-orders/WO-ITEM-03-005.md) | `ready` | `done` |
+| 7 | [WO-ITEM-03-005-A](./work-orders/WO-ITEM-03-005-A.md) | `ready` | `done` |
+| 7B | [WO-ITEM-03-005-B](./work-orders/WO-ITEM-03-005-B.md) | `ready` | `done` |
+| 8 | [WO-ITEM-03-006](./work-orders/WO-ITEM-03-006.md) | `ready` | `done` |
+| 9 | [WO-ITEM-03-007](./work-orders/WO-ITEM-03-007.md) | `ready` | `done` |
+| 9A | [WO-ITEM-03-007-A](./work-orders/WO-ITEM-03-007-A.md) | `ready` | `done` |
+| 10 | [WO-ITEM-03-008](./work-orders/WO-ITEM-03-008.md) | `ready` | `done` |
+| 11 | [WO-ITEM-03-009-A](./work-orders/WO-ITEM-03-009-A.md) | `ready` | `done` |
+| 12 | [WO-ITEM-03-009-B](./work-orders/WO-ITEM-03-009-B.md) | `ready` | `done` |
+| 12C | [WO-ITEM-03-009-C](./work-orders/WO-ITEM-03-009-C.md) | `ready` | `done` |
+| 13 | [WO-ITEM-03-009](./work-orders/WO-ITEM-03-009.md) | `incomplete` | `blocked` |
+| 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `incomplete` | `blocked` |
+| 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
+| 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
+| 18 | [WO-ITEM-03-014](./work-orders/WO-ITEM-03-014.md) | `incomplete` | `blocked` |
+| 19 | [WO-ITEM-03-015](./work-orders/WO-ITEM-03-015.md) | `incomplete` | `blocked` |
+| 20 | [WO-ITEM-03-016](./work-orders/WO-ITEM-03-016.md) | `incomplete` | `blocked` |
+| 21 | [WO-ITEM-03-017](./work-orders/WO-ITEM-03-017.md) | `incomplete` | `blocked` |
+| 22 | [WO-ITEM-03-018](./work-orders/WO-ITEM-03-018.md) | `incomplete` | `blocked` |
+| 23 | [WO-ITEM-03-019](./work-orders/WO-ITEM-03-019.md) | `incomplete` | `blocked` |
+| 24 | [WO-ITEM-03-020](./work-orders/WO-ITEM-03-020.md) | `incomplete` | `blocked` |
+| 25 | [WO-ITEM-03-021](./work-orders/WO-ITEM-03-021.md) | `incomplete` | `blocked` |
+| 26 | [WO-ITEM-03-022](./work-orders/WO-ITEM-03-022.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-03-006` 的技术设计已经闭合，但必须等待 `WO-ITEM-03-005` 与 `WO-ITEM-02-008` 同时 accepted 才能执行。它只拥有 Credential domain 到 accepted SecureContent Port 的两个 TypeScript 文件；真实 Tauri/Rust、Keychain、AEAD、ACL 与 native ledger 仍由 ITEM-02 唯一拥有。
+`WO-ITEM-03-001` production surface与两份raw Provider fixture correction均已完成，状态恢复为 `ready / done`。OpenAI独立empty-choices usage chunk、Anthropic named-SSE完整字段与独立oracle已通过focused 5/5、strict、scoped及Grok byte-exact复验；production protocol/registry bytes未因correction改变。
 
-`WO-ITEM-03-007` 现为 `ready / blocked`：它只实现Model typed CRUD/catalog；provider以Model revision内的validated `ProviderAdapterBindingV1`持久化，purpose以同一`model` registration/ledger内的bounded singleton catalog做weak binding。Definition/Patch/Filter/Summary、preimage、error、FX-005、五文件allowlist与focused argv均已冻结。Model只硬编码CTR-ITEM-03-003 no-active declaration，target-row adapter由`WO-ITEM-06-004`唯一交付，因此两者不存在registration/adapter互等。执行只等待`WO-ITEM-03-001`、`WO-ITEM-06-003/004`真实source accepted（`WO-ITEM-02-003`已done）；freeze/use guard精确留给仍为`incomplete / blocked`的WO-008及其`WO-ITEM-06-005`前置。不得用Map、latest/name lookup、第二registry或多行伪事务替代。
+`WO-ITEM-03-001-A` owner-convergence correction已`ready / done / accepted`：exact四文件、focused 5/5、strict、source-owner与scoped diff均通过，final Sol复审Blocker/P1/P2=`0/0/0`。Runtime composition注入同一个ITEM-06 registry，Provider facade只做full descriptor、receipt/use-lease与closed error projection；旧Map/WeakMap/tombstone/receipt mint/直接resolve已删除，detach使用ITEM-06 current receipt guard并继承ABA/restart语义；不得恢复callable wrapper/cache/第二identity或兼容shim。
 
-`WO-ITEM-03-008` 已完成逐任务审计并写出目标API、控制顺序、错误优先级、race/crash矩阵、独立fixture与focused命令，但仍为 `incomplete / blocked`：CTR-ITEM-06-005 frozen truth、ITEM-03 resolution identity、Provider attachment单owner、ITEM-12 capability proof、ITEM-04/10 dispatch guard及ITEM-03 focused fixture尚未形成accepted source fixed point。执行者不得按WO中的待上收候选先写产品代码。
+`WO-ITEM-03-001-B`已`ready / done / accepted`：`CompiledJsonSchemaV1`只在`kernel/contract-schema.ts`声明，Canonical Model与Anthropic只做NodeNext type-only direct import。Focused 33/33、strict、full architecture、diff与独立终验全绿，Blocker/P1/P2=`0/0/0`；无runtime/parser/wire/fingerprint/API漂移。
 
-`WO-ITEM-03-009` 已完成multipart逐任务审计并写出untrusted input→resolved message两层schema、ResultResource metadata-only binding需求、role/Tool grammar、preimage、purge race、FX-021与focused命令，但仍为 `incomplete / blocked`：`WO-ITEM-04-007`尚未冻结resource use binding/guard，ITEM-03当前caller-owned mediaType与错误表未收敛，且三个Provider `1.0.0`均明确拒绝resource而Plan没有M-07 P0 adapter consumer。不得在本WO读取body/path、修改text-only adapter或创建第二resource/use owner。
+`WO-ITEM-03-002/003/004` 已实现并完成交叉验收：OpenAI focused 26/26、Anthropic focused 28/28、OpenAI-compatible focused 16/16，三者 exact-source strict TypeScript 与 scoped diff-check均通过。004严格复用002 accepted shared core，只实现exact三文件compatible thin wrapper且零修订，Grok cross-accept=`ACCEPT`；002/003均未复制Adeptify源码，迁移分类分别为greenfield与行为/测试partial migration + production greenfield。
+
+`WO-ITEM-03-005` exact六文件实现已`done/accepted`：focused 24/24、strict、scoped与有效空白检查均通过，独立Sol复审确认create/replace/delete恢复、same-revision CAS、secret copy/zeroization、same-Store owner isolation及20-case literal oracle闭合。它仍只用one shared ledger/same codec/no-active adapter；未引入第二Store或Host secret旁路。
+
+`WO-ITEM-03-005-A` exact两文件activation已`done/accepted`：真实Credential registration与freeze/read/resolve共用同一owner/Store/Clock/codec/policy，direct accepted kit得到10 scenario与`domainMatrixEligible=true`。原CRUD 24/24与activation 1/1联跑25/25，strict、whitespace、独立复审全绿；无fake Summary字段、scripted pass、第二Store/ledger/freeze owner或handle泄露。
+
+`WO-ITEM-03-005-B`已`ready / done / accepted`：Port declaration移入`model/ports/credential-admin.ts`，Application从Credential Host Port参数派生secret type并拥有secret-bearing commands/copy/zeroize，Domain删除Host edge；nested Proxy/getter也fail closed。Focused 24/24、strict、architecture、diff与独立复审全绿，已释放共享`admin-registration.ts`并解锁007-A。
+
+`WO-ITEM-03-006` exact两文件实现已`done/accepted`：focused 15/15、strict、scoped/effective whitespace和独立复审全绿。canonical RuntimeHostError重建、accessor/method capture、每场景单一Host invocation、expiry/idempotency drift均已闭合；真实 Tauri/Rust、Keychain、AEAD、16-command ACL 与 native ledger仍由ITEM-02唯一拥有。
+
+`WO-ITEM-03-007` 现为 `ready / done / accepted`：它只实现Model typed CRUD/catalog；provider以Model revision内的validated `ProviderAdapterBindingV1`持久化，purpose以同一`model` registration/ledger内的bounded singleton catalog做weak binding。exact五文件已通过focused 22/22、strict TypeScript、scoped diff-check与final Sol `ACCEPT`（Blocker/P1/P2=`0/0/0`）；Definition/Patch/Filter/Summary canonical bytes、22+19 fixture executions、shared ledger/CAS/crash/restart/no-active composition、purpose cursor fail-closed及adversarial error mapping均已闭合。它不依赖testing-only `TypedAdminService`，也不实现freeze/use/dispatch；后者仍属于`incomplete / blocked`的WO-008。
+
+`WO-ITEM-03-007-A`已`ready / done / accepted`：Model Admin Port唯一移入Ports，service/list page projection归还Application，Domain删除Host/Application/Ports edge；purpose singleton与错误投影保持closed。Focused 22/22、strict、full architecture、diff与独立终验全绿，Blocker/P1/P2=`0/0/0`。
+
+`WO-ITEM-03-008` 已 `done / accepted`：exact/purpose resolution 投影 ITEM-06 frozen bundle 为唯一 durable truth；receipt 无 Policy proof、无第二 ledger；`prepareUse` 只发当次 lease。focused 3/3、38-row oracle、`ARCHITECTURE_VALID`；Domain 不依赖 Application。ITEM-12 proof 与 ITEM-04 fence 仍归 ACT-010/012。
+
+`WO-ITEM-03-009-A` 是编号无碰撞的declaration foundation：exact two-file实现已`done/accepted`，`model-input.ts`与冻结声明逐字一致，最小compile-time test覆盖`TYPE-01～06`，strict、unique declaration/runtime-zero与scoped diff均exit 0。它冻结ITEM-03唯一拥有的`ModelMessageInputPartV1` / `ModelMessageInputV1` source-level named exports，不实现runtime validator、codec、durable intent或package public export；其accepted source已解除ITEM-05 WO-005的type source执行门。
+
+`WO-ITEM-03-009-B` 是同一declaration owner上的最小correction，现已`ready / done / accepted`：exact two-file diff补充Contract已冻结的named `StructuredMode`三variant并保持runtime-zero，final Sol review=`ACCEPT`、Blocker/P1/P2=`0/0/0`且三条direct gate全绿。它不等待ModelCall、resolution、Provider或structured-output runtime；其accepted source已解除ITEM-05 WO-006的type source执行门，WO-005也已accepted。
+
+`WO-ITEM-03-009-C`已按owner-safe DAG作为`ready / done / accepted`的docs-only delegation收口：产品allowlist为空，冻结`kernel/model-input.ts`为未来唯一物理owner，并把“创建kernel owner、删除旧owner、更新compile-time test、切换两个Function consumers”的exact五文件原子union唯一委托给ITEM-05 WO-006-C；不得先删旧source留下broken shared tree，也不得保留compat shim。
+
+`WO-ITEM-03-009` 已完成multipart逐任务审计并写出resolved message、ResultResource metadata-only binding需求、runtime role/Tool validation、preimage、purge race、FX-021与focused命令，但仍为 `incomplete / blocked`：`WO-ITEM-04-007`尚未冻结resource use binding/guard，ITEM-03 resource错误与media capability映射未收敛，且三个Provider `1.0.0`均明确拒绝resource而Plan没有M-07 P0 adapter consumer。Public untrusted declaration已拆给WO-009-A，不再由本WO重声明；不得读取body/path、修改text-only adapter或创建第二resource/use owner。
 
 `WO-ITEM-03-010` 已完成ModelCall逐任务审计并写出single orchestrator、options/Tool preimage、Operation/Attempt fence、两阶段dispatch、single-terminal、crash/response-loss矩阵、FX-006/FX-016与focused命令，但仍为 `incomplete / blocked`：ITEM-04 snapshots缺调用所需revision/prepare outcome且Operation/Event/Resource producer WOs未冻结，WO-008/009 guards未accepted，Tool freeze、safe正文流、ACT-012 dispatch outcome和ACT-011 typed-result seam均未形成source fixed point。不得在本WO创建第二Operation/Event/Resource/Tool owner、直接联网或用JS latch/Map补持久化语义。
 
