@@ -30,7 +30,7 @@
 | 14 | [WO-ITEM-02-006-A](./work-orders/WO-ITEM-02-006-A.md) | `ready` | `done` |
 | 15 | [WO-ITEM-02-006-B](./work-orders/WO-ITEM-02-006-B.md) | `ready` | `done` |
 | 16 | [WO-ITEM-02-006-C](./work-orders/WO-ITEM-02-006-C.md) | `ready` | `done` |
-| 17 | [WO-ITEM-02-007](./work-orders/WO-ITEM-02-007.md) | `ready` | `ready` |
+| 17 | [WO-ITEM-02-007](./work-orders/WO-ITEM-02-007.md) | `ready` | `done` |
 | 18 | [WO-ITEM-02-008](./work-orders/WO-ITEM-02-008.md) | `ready` | `done` |
 | 19 | [WO-ITEM-02-008-A](./work-orders/WO-ITEM-02-008-A.md) | `ready` | `done` |
 | 20 | [WO-ITEM-02-008-B](./work-orders/WO-ITEM-02-008-B.md) | `ready` | `done` |
@@ -56,7 +56,7 @@ WO-ITEM-02-006-B 已 `done / accepted`：current production migration catalog的
 
 WO-ITEM-02-006-C 已 `done / accepted`：exact六文件修正真实Host schema apply target receipt、canonical `runtime-schema` lease key、fence-independent operation fingerprint、current-fence replay授权与retained relation验证；legacy fence-bound row只fail closed、不adopt。Fresh correction review Blocker/P1/P2=`0/0/0`；Storage、Tauri plugin、adapter、strict TypeScript、Rust fmt与scoped diff门全绿。该WO不改Host Contract、JS coordinator、lifecycle、command/ACL或public surface。
 
-WO-ITEM-02-007 revision 5 已闭合为 `ready / ready`：ITEM-01 pre-Host plan validator、WO-ITEM-02-006-B production catalog与WO-ITEM-02-006-C真实Host migration alignment均已accepted，adapter metadata/callable snapshot与14个injected seam的lifecycle direct-call计数边界已冻结。它现在是ready buffer队首，可由fresh writer直接领取；不得用fixture/`[]`或scripted Host替代Tauri end-to-end migration证据。
+WO-ITEM-02-007 revision 5 已 `done / accepted`：exact三文件交付closed preflight、one-budget startup/shutdown、真实schema lease/migration/release、ordered adapter ownership、single operation gate与immutable partial receipt。Fresh scoped review发现的known handshake error映射P1已定点修正并复核清零；focused `22/22`、scoped ES2024 strict TypeScript、architecture与whitespace门全绿，相关predecessor regression `66/66`。current 15-row registry仍诚实all-unavailable，完整happy仅证明internal synthetic factory，不升级production availability或Mock安全证据。
 
 WO-ITEM-02-005-A 的 additive SecureContent source amendment 已通过 Terra 实现、自测与 Sol 独立复审：Host 内生 Session key scope，JS 永不接触 key bytes。它已解除 WO-ITEM-04-002 的 source blocker；真实 Tauri 与 MemoryHost 实装仍分别归 WO-ITEM-02-008/009。
 

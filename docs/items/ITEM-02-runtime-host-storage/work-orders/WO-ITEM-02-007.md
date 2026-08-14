@@ -1,19 +1,19 @@
 # WO-ITEM-02-007 Runtime lifecycle 与 composition
 
-> 本文件是本任务的唯一技术需求书。revision 5已核对accepted plan/catalog/real-Host migration authority，并闭合adapter snapshot与injected-seam accounting；本页现为产品代码开工的唯一ready Contract。
+> 本文件是本任务的唯一技术需求书。revision 5已完成实现、验收与fresh scoped review；accepted结果保持plan/catalog/real-Host migration authority、adapter snapshot与injected-seam accounting不变。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-02` / `ACT-ITEM-02-007` |
 | 设计修订 | `5` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 迁移分类 | `借鉴 + 全新实现`；不复制 Adeptify 源码 |
 | 冻结设计基线 | `WO-ITEM-01-011` revision `3` + `WO-ITEM-01-011-A` revision `1`（均accepted）；ITEM-02 plan `1.0.0-rc.28`、contract `1.0.0-rc.30`、behavior `1.0.0-rc.26`；ITEM-04 plan `1.0.0-rc.13`、contract `1.0.0-rc.13`、behavior `1.0.0-rc.14`；`WO-ITEM-02-006-A` revision `2`、`WO-ITEM-02-006-B/006-C` revision `1` |
 | 已验收 source 前置 | `WO-ITEM-01-011/011-A`、`WO-ITEM-02-001`、`WO-ITEM-02-002`、`WO-ITEM-02-002-A/B/C`、`WO-ITEM-02-003/004/005/006/006-A/006-B/006-C`、`WO-ITEM-04-003-A` |
 | execution 前置 | 全部已满足；`WO-ITEM-02-006-C done / accepted`，fresh correction review Blocker/P1/P2=`0/0/0` |
-| 主链路 ready depth | 本页现为ready buffer队首，可由fresh writer直接领取 |
+| 主链路 ready depth | 本页已`done / accepted`，不再计入ready buffer |
 
 ## 0. Fresh readiness audit 与最小纠偏
 
@@ -406,9 +406,9 @@ packages/sdk/test/item-02/runtime-lifecycle.test.ts
 - [x] ITEM-02 `getCurrentRuntimeMigrationCatalog` amendment已accepted；exact production row/Host语义冻结且empty namespace `0→1`可解释；无fixture/`[]`替代。
 - [x] ITEM-02 `WO-ITEM-02-006-C`已`done/accepted`；real Host migration alignment与fresh correction review `0/0/0`已核对。
 - [x] 第2.2节source cut已与actual source exact核对，design/execution=`ready/ready`。
-- [ ] 三文件 allowlist 完成唯一 startup chain、single gate、reverse cleanup、late settlement guard 和 immutable Runtime/receipt。
-- [ ] `CASE-01`～`CASE-20` 逐项有 independent assertion，accepted fixtures 只读，expected 不由 candidate 生成。
-- [ ] focused Vitest、ES2024 strict TypeScript 与 scoped whitespace 全部 exit 0；无第四文件/package/docs/artifact 改动。
+- [x] 三文件 allowlist 完成唯一 startup chain、single gate、reverse cleanup、late settlement guard 和 immutable Runtime/receipt。
+- [x] `CASE-01`～`CASE-20` 逐项有 independent assertion，accepted fixtures 只读，expected 不由 candidate 生成。
+- [x] focused Vitest、ES2024 strict TypeScript 与 scoped whitespace 全部 exit 0；无第四文件/package/docs/artifact 改动。
 
 ### 7.4 必跑命令
 
