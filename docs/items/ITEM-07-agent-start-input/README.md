@@ -15,7 +15,7 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-07-001](./work-orders/WO-ITEM-07-001.md) | `ready` | `done` |
-| 2 | [WO-ITEM-07-002](./work-orders/WO-ITEM-07-002.md) | `incomplete` | `blocked` |
+| 2 | [WO-ITEM-07-002](./work-orders/WO-ITEM-07-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-07-003](./work-orders/WO-ITEM-07-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-07-004](./work-orders/WO-ITEM-07-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-07-005](./work-orders/WO-ITEM-07-005.md) | `incomplete` | `blocked` |
@@ -27,6 +27,10 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-WO-ITEM-07-001 是第一份可实现切片：Start/Continue closed values、canonical command 与 input fingerprint；result 为 `{status:"valid", value, inputFingerprint}` 或 `{status:"invalid", error}`；不创建 Run，也不拥有 permission current。
+WO-ITEM-07-001 已 `done/accepted`：Start/Continue closed values、canonical command 与 input fingerprint。
+
+WO-ITEM-07-002 已 `done/accepted`：三个窄 resolver ports 与 `resolveDefaultExecutorV1`；Character 关闭或未传 `characterRef` 时 executor 为 `{kind:"default"}` 且无 synthetic Character ref。
+
+WO-ITEM-07-003 是下一份 merge 切片：把 executor 选择与 capability/policy source 收成可冻结的 resolution 输入。不创建 Run/receipt，也不拥有 permission current。
 
 WO-ITEM-07-010 仍是 BLOCK-12-009-01/06 的 ITEM-07 owner correction：`AgentResolutionReceipt.ref` 是 authoritative permission composition locator，receipt 本身不再携带任何 permission-snapshot candidate/current ref。ITEM-12 另行发布唯一 candidate，root current relation 仍只由 ITEM-08 `agent-run` owner 写入。ITEM-18/20 的 source contribution 与 ITEM-08 exact attach surface 未 accepted 前，010 不冻结实现 API、fixture、argv 或文件 allowlist。
