@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Contracts
 
-Contract version：`1.0.0-rc.30`；Host protocol：`1.0`；manifest schema：`1`。
+Contract version：`1.0.0-rc.33`；Host protocol：`1.0`；manifest schema：`1`。
 
 ## 核心 public types
 
@@ -249,7 +249,7 @@ current Runtime client protocol range固定为 exact `{min:{major:1,minor:0},max
 
 ## Host 与 storage ports
 
-`AuthorizedRootPort`唯一由ITEM-13 `agent/ports/authorized-root-port.ts`声明，`PolicyReceiptPort`唯一由ITEM-12 `policy/ports/policy-receipt-port.ts`声明；`host/contract.ts`只通过separate type-only import组合这两个internal Port。下列投影记录accepted WO-ITEM-02-008-A/WO-ITEM-13-001与WO-ITEM-02-008-B/WO-ITEM-12-008的current topology，不转移declaration owner，也不新增public export、runtime import、capability、command或ACL。
+`AuthorizedRootPort`唯一由ITEM-13 `agent/ports/authorized-root-port.ts`声明，`PolicyReceiptPort`唯一由ITEM-12 `policy/ports/policy-receipt-port.ts`声明；`host/contract.ts`只通过separate type-only import组合这两个internal Port。下列投影记录accepted WO-ITEM-02-008-A/WO-ITEM-13-001与WO-ITEM-02-008-B/WO-ITEM-12-008的current topology，不转移declaration owner，也不新增public export、runtime import、capability、command或ACL。Required object field只冻结TypeScript composition topology，不等于该Host广告或实现对应capability；`permission-snapshot-relation@1`没有`PrologueHost` field，任何adapter/Mock都不得凭method shape推导它。
 
 ```ts
 export interface PrologueHost {
@@ -863,9 +863,9 @@ before boundary每次到达先增加该point的`reached`；达到occurrence时�
 
 FaultHost/fixture/test只证明caller在known call boundary的recovery分类、no-auto-replay与MemoryHost parity。真实SQLite transaction old/new、migration prepared/applied/verified、Keychain key-first purge、cross-process lease与process crash仍只能由ACT-008/011 Rust/real Host evidence证明；任何mock/fixture通过的receipt必须保持`securityEvidence=none`且不能投影为production capability。
 
-### MemoryHost test-only public contract 与唯一机制
+### MemoryHost test-only source contract 与唯一机制
 
-`@prologue/sdk/testing` 的 MemoryHost surface exact 为以下四个 exports；package root、`@prologue/sdk/host/tauri`与其他public subpath不重导出它们。Adeptify `createMemoryClientCoreHost`只通过ITEM-30 compat映射到本factory，旧`kind:"tauri"`、caller manifest、model fetch、fault hooks与readable secure-content行为不进入canonical surface：
+ACT-ITEM-02-009 revision 4 只交付以下四个未来testing-surface source exports；它不修改package entrypoint、export map或API Report，也不使`@prologue/sdk/testing`可消费，发布激活唯一归ITEM-01。除此四个之外，`memory-host.ts`必须named source-export `createMemoryHostFactory`供同一package source与honesty test direct import；该factory同样不进入package/API surface，也不计为第五个testing-surface export。revision 3未accepted honesty test因把不可观察私有事实交给AST/self-report而作废，只保留为`BLOCK-ITEM-02-009-04`失败证据。激活后package root、`@prologue/sdk/host/tauri`与其他public subpath仍不得重导出它们。Adeptify `createMemoryClientCoreHost`只作为行为参考，旧`kind:"tauri"`、caller manifest、model fetch、fault hooks与readable secure-content行为不进入canonical surface；ITEM-30日后拥有compat cutover：
 
 ```ts
 export type MemoryHostCapabilityId =
@@ -896,7 +896,7 @@ export function createMemoryHost(options: CreateMemoryHostOptions): MemoryHost;
 
 outer options必须是plain closed exact object。`seed` exact regex为`^sha256:[a-f0-9]{64}$`；`ownerSubjectId`沿用CTR-ITEM-02-001 safe Host identity规则；`platform`只是显式测试目标并进入manifest，不读取当前OS。`capabilities`必须按code-unit严格递增、无duplicate、只含上述六个ID且必须含`clock.monotonic@1`；`secureContentMode="opaque_test_vault"`当且仅当list含`secure-content@1`，否则`RUNTIME_OPTIONS_INVALID`。`clock`是调用方持有的窄Port，factory只验证同步`now` callable并保留该Port引用；它不接管advance/restart、不读取其额外test-control成员。无默认options、无manifest override、无fallback capability。
 
-source-level internal seam `createMemoryHostFactory(dependencies)`不从任何package export；dependencies exact为accepted validators/kernel factories与SHA-256/base64url primitives，验收测试可替换这些pure seams但不能改变public options或state machine。default `createMemoryHost`只组合ACT-001～007 accepted source，不复制其算法：
+source-level internal seam `createMemoryHostFactory(dependencies)`不从任何package export；dependencies exact eight，验收测试可wrap这些reference但不能改变public options或state machine。default `createMemoryHost`组合ACT-001～007 accepted validators/kernels、`sha256Digest`与一个只服务test identity的source-local base64url primitive，不复制Host validator或store state machine：
 
 ```ts
 declare function createMemoryHostFactory(dependencies: Readonly<{
@@ -911,15 +911,35 @@ declare function createMemoryHostFactory(dependencies: Readonly<{
 }>): (options: CreateMemoryHostOptions) => MemoryHost;
 ```
 
+八项真实source signature边界冻结为：`validateAppIdentity(input: unknown)`、`validateHostHandshakeReceipt(input: unknown)`；`createAtomicStoreKernel({cursorEpoch,assertCurrentFence?}) -> AtomicStorePort`；`createJournalStoreKernel({assertCurrentFence?}) -> JournalStorePort`；`createLeaseStoreKernel({clock}) -> LeaseStoreKernel`（含`assertCurrentFence`）；`createSecureContentBoundary({backend,clock}) -> SecureContentHostPort`；`sha256` exact等于`sha256Digest(Uint8Array)`；`base64url(Uint8Array)->string`是factory-owned窄primitive，仓库当前没有第二个package/source authority。Schema不在八项内：MemoryHost只实现public `SchemaMigrationHostPort.inspect/apply`，测试编排可消费accepted `createSchemaMigrationCoordinator({host,catalog}) -> {inspectAndMigrate}`，但不能把coordinator/private callback变成candidate counter。`getKnownCommands`、neutral parser/decoder、schema coordinator/private schema state、inspect/evidence hook都不能为验收临时扩入factory dependency。
+
+为避免MemoryHost复制manifest command truth，ACT-ITEM-02-009只把`packages/sdk/src/host/manifest.ts`现有private getter改为以下source-internal named export，`memory-host.ts`直接import；factory dependency list不增加它、不inject、不建第三map。此修订只允许在声明前加入`export`，`KNOWN_CAPABILITY_COMMANDS`表、lookup算法、返回值与所有manifest/digest行为逐字节不变；它不进入package export或API Report：
+
+```ts
+export function getKnownCommands(id: string): readonly string[] | undefined;
+```
+
 MemoryHost lifecycle exact为`created → handshaking → ready`，handshake protocol/input/manifest/receipt/error仍由CTR-ITEM-02-002验证；business Port在ready前一律`RUNTIME_NOT_READY`。首次handshake按固定domain separators从seed与canonical request导出test-only `hostInstanceId`、43-char nonce、`runtimeInstanceId`、`proofRef`、`attestationRef`与negotiated digest；same object对byte-equivalent request返回原deep-frozen receipt且不重采clock，不同request为`IDEMPOTENCY_CONFLICT`。两个factory instance在相同seed/options/request/schedule下故意byte-deterministic；需要模拟新Runtime identity时测试必须给不同seed。所有test-only ref以`memory-test:` safe prefix标识，不能冒充Host attestation strength。
 
-manifest只包含configured capability exact rows；每行major=1/minor=0并使用CTR-ITEM-02-002冻结的capability→command exact map。未配置required capability在任何mutation前为`HOST_CAPABILITY_MISSING`；optional缺失只从accepted manifest省略。MemoryHost的`kind/securityEvidence`是test surface honesty，manifest `platform`只是显式模拟值；任何测试或capability truth不得从shape/command map推导Tauri、Keychain、AEAD、sandbox、跨进程或crash durability。
+manifest只包含configured capability exact rows；候选闭集永远只为`clock.monotonic@1`、`secure-content@1`、`storage.atomic@1`、`storage.journal@1`、`storage.lease@1`、`storage.schema-migration@1`，每行major=1/minor=0并经`getKnownCommands`读取CTR-ITEM-02-002唯一command map。即使`PrologueHost`有required topology fields，MemoryHost也绝不广告`authorized-root@1`、`policy-receipt@1`或`permission-snapshot-relation@1`；后者也绝不成为MemoryHost/PrologueHost field。未配置required capability在任何mutation前为`HOST_CAPABILITY_MISSING`；optional缺失只从accepted manifest省略。MemoryHost的`kind/securityEvidence`是test surface honesty，manifest `platform`只是显式模拟值；任何测试或capability truth不得从shape/command map推导Tauri、Keychain、AEAD、sandbox、跨进程或crash durability。
 
-state owner exact如下：Atomic/Journal/Lease直接组合accepted kernels和private copied-byte Map backend；schema private state只实现Host `inspect/apply`并由accepted coordinator验证catalog/path/fence；每个owner namespace独立。missing capability的direct Port调用分别返回`STORAGE_UNAVAILABLE`、`SECURE_CONTENT_UNAVAILABLE`或`SCHEMA_PATH_UNAVAILABLE`，且state digest不变。Map不得保存caller object、generic record bag、raw error或unsorted enumeration；所有keys、pages、receipts和errors按前置Contract canonical copy/freeze。
+`authorizedRoot`与`policyReceipt`是现有`PrologueHost` required fields，MemoryHost object shape必须分别保留四方法与三方法的capability-honest topology stubs；只有`permission-snapshot-relation`不得成为Host field。stubs不复用/调用`createTauriAuthorizedRootPort`、`createTauriPolicyReceiptPort`或任何Tauri bridge/wire decoder。四个root methods必须消费ITEM-13 `WO-ITEM-13-010` accepted的四个neutral parser；三个receipt methods必须消费ITEM-12既有pure domain input decoders `decodePolicyReceiptIssueFacts`、`decodePolicyReceiptInspectInput`、`decodePolicyReceiptRevokeInput`。这些pure parser/domain decoder是必需的input裁决，不计作side effect；其reject或throw统一映射central `RUNTIME_OPTIONS_INVALID`，不得复制任一grammar。合法input在`created/handshaking`返回`RUNTIME_NOT_READY`，在`ready`返回`HOST_CAPABILITY_MISSING`。七个method在所有分支对Tauri wire/transport decoder、Clock、Atomic/Journal/Lease/SecureContent/Schema、picker、secret与IPC的调用数仍必须为0，永不返回`ROOT_*`、`POLICY_RECEIPT_*`或`SANDBOX_*`；下述证据分层决定每项由runtime还是review证明，不允许把未接线计数器或方法体AST写成运行时证据。
 
-`opaque_test_vault`不是JS encryption：write通过`createSecureContentBoundary`复制transport，private backend只保存owner digest、AAD keyed-input fingerprint、opaque ref/revision、receipt/token/destroy facts，不保留plaintext、ciphertext、DEK或可逆材料；transport copy在finally归零且caller buffer不变。provision只生成deterministic fake ref/receipt事实，不生成或保存key bytes；authorize/destroy跑CTR-ITEM-02-005同状态机；`securityEvidence`仍为`none`。disabled模式不建立backend record且所有四方法为`SECURE_CONTENT_UNAVAILABLE`。
+state owner exact如下：Atomic/Journal/Lease直接组合accepted kernels和private copied-byte Map backend；schema private state只实现Host `inspect/apply`并由accepted coordinator验证catalog/path/fence；每个owner namespace独立。missing capability的direct Port调用分别返回`STORAGE_UNAVAILABLE`、`SECURE_CONTENT_UNAVAILABLE`或`SCHEMA_PATH_UNAVAILABLE`，public Port事实/receipt不变；private state未触达由fresh scoped review核对，不由`stateDigest`自报。Map不得保存caller object、generic record bag、raw error或unsorted enumeration；所有keys、pages、receipts和errors按前置Contract canonical copy/freeze。
 
-shared suite也是`@prologue/sdk/testing` test-only export，exact为：
+`opaque_test_vault`不是JS encryption：write通过`createSecureContentBoundary`复制transport，private backend只保存owner digest、AAD keyed-input fingerprint、opaque ref/revision、receipt/token/destroy facts，不保留plaintext、ciphertext、DEK或可逆材料；transport copy在finally归零且caller buffer不变。provision只生成deterministic fake ref/receipt事实，不生成或保存key bytes；authorize/destroy跑CTR-ITEM-02-005同状态机；`securityEvidence`仍为`none`。disabled模式不建立backend record且所有四方法为`SECURE_CONTENT_UNAVAILABLE`。runtime instrumentation必须wrap `createSecureContentBoundary`收到的四个backend callbacks并证明stub期间调用增量为0、write结束后captured transport buffer已归零；private backend是否另存副本只能由fresh scoped review裁决，公共返回值的字符串扫描不能替代该结论。
+
+#### MemoryHost honesty evidence boundary
+
+revision 4的证据分成三个互不替代的层：
+
+1. **runtime direct facts**：只读created/ready Host、真实handshake/manifest与public Port结果；instrument caller-owned `clock.now`、exact-eight reference及其返回的Atomic/Journal/Lease/Secure Ports，并在secure factory boundary wrap同一backend callbacks。首次handshake必须在`handshaking`状态对自产receipt调用注入的`validateHostHandshakeReceipt` exact一次，validator wrapper可在该调用栈上直接调用七个public stub观察pre-ready code；这不是candidate inspect。
+2. **real shared-suite receipt**：Phase B honesty test必须实际调用`runItem02ContractSuite`两次并独立decode返回值；`memory-host.contract.test.ts`通过或suite自报IDs都不能替代此层。
+3. **fresh scoped code review**：沿actual scoped diff核对direct named imports与owner、七parser/decoder调用、`getKnownCommands`唯一command source、private schema零stub引用、无picker/IPC/Tauri wire/transport/第二secret路径，以及Map不留plaintext/key/ciphertext/DEK。AST只可机械读取ImportDeclaration/module specifier/owner名字；不得用method-body regex、inline call-count、reachable-call-graph或assignment allowlist冒充runtime或review裁决。
+
+MemoryHost、factory与suite不得增加`inspect()`、state dump、call-counter export、candidate-owned evidence object或第二digest API。不可由现有边界运行时观察的事实必须留在第三层；若验收坚持把它们全部移入Vitest runtime，WO重新`blocked`，不得用自报seam补洞。
+
+shared suite同样只作为本 revision 的未激活test source fragment，ITEM-01日后可从`@prologue/sdk/testing`激活；source contract exact为：
 
 ```ts
 export interface Item02ContractHarnessClock extends ClockPort {
@@ -942,7 +962,36 @@ export interface Item02ContractSuiteReceipt {
 export function runItem02ContractSuite(input: Item02ContractSuiteInput): Promise<Item02ContractSuiteReceipt>;
 ```
 
-suite input是closed exact object，`options`仍按factory规则验证且不得含clock；suite内部固定运行`ASSERT-01`～`ASSERT-13`，caller不能传cases、skip、expected result或security override。它至少创建same-seed两Host和different-seed一Host，验证handshake/capability honesty、identity replay、owner isolation、CAS/idempotency、physical journal、lease/clock、secure disabled/fake、schema、stable error/redaction与deterministic state digest。receipt只在全部assertions通过后生成并deep-freeze；不含seed、owner、secret、raw state、clock绝对值或异常正文。
+suite input是closed exact object，`options`仍按factory规则验证且不得含clock；suite内部固定运行`ASSERT-01`～`ASSERT-12`产品场景，并以`ASSERT-13`作为closed receipt projection step，caller不能传cases、skip、expected result或security override。suite不拥有“自己的receipt可信”这一验收结论；receipt只在前12项通过后生成并deep-freeze，不含seed、owner、secret、raw state、clock绝对值或异常正文。Phase B honesty的13项都必须绑定真实direct fact，不存在candidate observation provider：
+
+| ID | 必须由Phase B直接得到的fact |
+|---|---|
+| `ASSERT-01` | missing/extra options均为`RUNTIME_OPTIONS_INVALID`，且Clock/exact-eight factory增量为0 |
+| `ASSERT-02` | same seed/options/request identity facts byte-equivalent；different seed改变test identity但不改变owner namespace算法 |
+| `ASSERT-03` | same Host/input replay原frozen receipt且Clock不增；changed request=`IDEMPOTENCY_CONFLICT` |
+| `ASSERT-04` | 真handshake manifest是configured exact six rows、command IDs等于Contract独立literal投影，三项forbidden capability缺席 |
+| `ASSERT-05` | 七stub在invalid/created/handshaking/ready的直接code矩阵、forbidden-family=0、可instrument边界增量=0、handshake receipt不变 |
+| `ASSERT-06` | Atomic revision/replay/conflict/copy/owner-isolation的public commit/get结果 |
+| `ASSERT-07` | Journal offset/replay/copied bytes的public append/read结果 |
+| `ASSERT-08` | Lease injected-clock expiry/takeover/stale/restart的public acquire/renew结果 |
+| `ASSERT-09` | disabled SecureContent四方法fail closed，secret getter读取数0 |
+| `ASSERT-10` | fake provision/write/use/destroy public receipts不透明、captured transport已归零、destroy后`KEY_NOT_FOUND`；private retained state另由review裁决；`FX-ITEM-02-004`的`CASE-20-fake-state-no-retention/inspect-test-state`不得进入honesty oracle |
+| `ASSERT-11` | 同一Host/owner先以public `leaseStore.acquire`取得exact key `runtime-schema`的current fence，再以该fence验证Schema public inspect/apply/same-fence replay；Clock推进与takeover后old fence stale、higher current fence replay，并覆盖unavailable；不以coordinator/private callback计数自证 |
+| `ASSERT-12` | frozen redacted stable error与两个同schedule Host的独立bounded public transcript core byte-equivalent |
+| `ASSERT-13` | honesty oracle实际调用shared suite两次所得receipt的exact keys/order/freeze/redaction/repeatability与independent digest equality |
+
+`stateDigest`不是private Map/state证明。suite与honesty oracle各自建立exact transcript core `{schemaVersion:1,facts}`；`facts`必须是按`ASSERT-01`～`ASSERT-12`顺序的dense 12-row array，每row exact `{assertionId,outcome,errorCode,factDigest}`：`outcome`只为`passed|errored`，`errorCode`只为`null`或ASCII 1..64-byte stable code，`factDigest`只为`sha256:${64-lower-hex}`。每项fact preimage只允许对应direct-observation矩阵中的boolean、0..64 bounded count、stable code、canonical ref/digest和bounded enum；fixed-key no-whitespace JSON不得超过4096 UTF-8 bytes。整个core的fixed-key JSON不得超过8192 UTF-8 bytes；禁止seed、owner、idempotency key、raw receipt/body/bytes/error/message/cause/path、absolute Clock reading、secret/AAD/plaintext/ciphertext/key/DEK。两边分别从每项preimage计算`factDigest=SHA256(UTF8(fixed-key no-whitespace JSON))`，再按ID顺序计算：
+
+```text
+SHA256(UTF8("prologue-item-02-contract-transcript-v1\0" +
+            factDigest(ASSERT-01) + "\n" + ... + factDigest(ASSERT-12)))
+```
+
+`ASSERT-12`的fact record只含stable-error判定与两个独立public transcript core的digest/equality，不含最终`stateDigest`，因此无循环。suite的`ASSERT-13`只投影receipt；Phase B honesty才要求两次真实suite output的`stateDigest` repeatable且exact等于oracle独立计算值。任何handshake receipt hash、candidate `stateDigest()/inspect()`、内部Map dump或oracle自行投影suite-shaped receipt均不是合法preimage。
+
+独立honesty oracle必须在candidate source之前由fresh acceptance-test author写入并冻结。Phase A只验证runner mechanics：literal 13 assertion IDs、六mutant IDs、closed observation decoder、同一judge接受最小runner fixture并拒绝mutants及missing/forged/skipped records；fixture不实现handshake/Atomic/Journal/Lease/Secure/Schema，且不得把`ASSERT-06`～`ASSERT-13`标记为产品通过。Phase A candidate/suite/getter load count必须为0。Phase B才由同一judge收集上表真实direct observations、实际调用suite并验证receipt；implementation writer不得修改honesty file。
+
+六mutant仍是对同一subject的mechanical wrapper/transform：MUT-01/02改manifest/relation shape，MUT-03交换stage code，MUT-04替换为forbidden error family，MUT-05只让caller Clock、Atomic/Journal/Lease/Secure Port或captured backend runtime counter增量非0，MUT-06只在source projection加入forbidden Tauri named import/module specifier。禁止按mutant ID、`expectedKilled`、caseId、expected value或literal存在性直接失败。MUT-05未运行时覆盖的private schema/picker/IPC/Tauri-wire/second-secret半边必须由fresh scoped review逐项确认；MUT-06的AST只解析import/static owner boundary，不得扩成method-body或call-graph判定。
 
 ### Clock exact reading 与 projection
 
@@ -1205,5 +1254,5 @@ Accepted WO-ITEM-12-009-A已把CTR-ITEM-12-006 Admin factory closed input改为r
 - `OwnerScope` 的字段只允许 `appId + ownerSubjectId`，且只在 `kernel/identity.ts` 声明；`principalId`/`subjectId` 不是 wire alias。public facade 不接受 `OwnerScope` command input，只有 Runtime-derived internal Port/record 可以携带它；TypeScript结构与Host兼容re-export均不替代运行时认证/授权。
 - `SecretIngress.plaintext` 上限 64 KiB；Host 接收后必须 zeroize transport buffer。Public error/event/evidence 不得出现 secret、AAD 原文、绝对路径或 Host raw cause。
 - schema migration 是 forward-only；每个 step 持久化 `prepared → applied → verified` receipt。stable operation identity绑定path而非fence；只允许Host验证后的更高current fence接管，旧fence永远拒绝。无法证明 applied/verified 时 namespace 不进入 ready。
-- capability manifest closed entries：`storage.atomic@1`、`storage.journal@1`、`storage.lease@1`、`secure-content@1`、`storage.schema-migration@1`、`clock.monotonic@1`。未来 optional 能力 additive；伪造已知 capability/command map 是 `HOST_MANIFEST_INVALID`。
+- global known capability manifest closed entries为九项：MemoryHost可广告闭集只含`storage.atomic@1`、`storage.journal@1`、`storage.lease@1`、`secure-content@1`、`storage.schema-migration@1`、`clock.monotonic@1`；真实Host另有explicit opt-in `authorized-root@1`、`policy-receipt@1`、`permission-snapshot-relation@1`，MemoryHost永不广告后三项。未来optional能力仍须先做Contract review；伪造已知capability/command map是`HOST_MANIFEST_INVALID`。
 - `RuntimeHostError.code`、Runtime state、Host protocol major、manifest/envelope/migration schema version 都是 closed public discriminant；`currentRevision` 仅属于 `REVISION_CONFLICT` 的 closed control fact。新增 code/state 是 additive minor；改变 error field-code relation、wire number规则、现有语义或移除字段是 major/contract review。

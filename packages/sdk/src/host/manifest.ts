@@ -262,7 +262,7 @@ function isDigest(value: unknown): value is `sha256:${string}` {
   return typeof value === "string" && matchesExactly(DIGEST_PATTERN, value);
 }
 
-function getKnownCommands(id: string): readonly string[] | undefined {
+export function getKnownCommands(id: string): readonly string[] | undefined {
   if (!Object.prototype.hasOwnProperty.call(KNOWN_CAPABILITY_COMMANDS, id)) {
     return undefined;
   }
