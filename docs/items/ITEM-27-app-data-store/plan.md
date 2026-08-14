@@ -1,6 +1,6 @@
 # ITEM-27 AppData Store Plan
 
-本文件只定义交付方法；Item、依赖、里程碑、状态与关闭证据仍只以 `../../development/ssot.md` 为准。
+本文件只定义交付方法；Item、依赖、里程碑与状态仍只以 `../ITEM-01-repository-governance/roadmap.md` 为准。
 
 ## 1. 目标与非目标
 
@@ -46,7 +46,9 @@ ITEM-27 独占写入：
 
 禁止触碰：`docs/product/requirements.md`、`docs/product/architecture.md`、`docs/items/ITEM-01-repository-governance/roadmap.md`、其他 Item 文档、Adeptify 源码、其他领域 repository、未登记 vendor 文件和任何 consumer 产品实体。
 
-## 4. 固定 fixtures
+## 4. Fixtures
+
+Fixture **file schema**、全部 ACT-001 行 ID / input recipe / error expected 已在 Contract `1.0.0-draft.3` §0.1.9 冻结。`BLOCK-27-001-07` 只剩 success-path `sha256:` hex（§0.1.9.6），仍挡 ACT-001 `ready`。不得用 candidate helper 生成 expected。其余 fixture 仍只是后继 Action 的验收意图。
 
 | Fixture ID | 路径 | 验收测试 |
 |---|---|---|
@@ -66,7 +68,7 @@ ITEM-27 独占写入：
 
 | Action | 单一 outcome | 输入 / prerequisite CTR | 输出与唯一 owner | 验证 / 失败与交接 |
 |---|---|---|---|---|
-| `ACT-ITEM-27-001` | 冻结 collection/record/command/value-object 与纯状态机 | `CTR-ITEM-02-003`, `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004` | `src/app-data/domain/**` | `FX-001/003/004`；非法 transition 不写 I/O；执行者 自测后交维护者审查类型、不变量与 version |
+| `ACT-ITEM-27-001` | 无 I/O 的 collection/record/command 与纯状态机；Domain shapes 与 fixture rows 已冻结 | ITEM-02 identity/SHA；ITEM-05 `CompiledJsonSchemaV1` + `encodeCanonicalJsonValueV1` + accepted `validateCompiledJsonSchemaOutputV1`（WO-002-B / `248041d`）；ITEM-06 exact-ref / executable protocol shape | `src/app-data/domain/{errors,collection,record,commands}.ts` 与 `FX-001/003/004`；I/O=0 | `incomplete / blocked`；`BLOCK-27-001-02` 已关；`BLOCK-27-001-07` 仍开，只剩独立 hex。hex 齐备后才重新签发 `ready/ready` |
 | `ACT-ITEM-27-002` | 实现 collection registry 与 validator/migrator attachment resolution | `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-06-006` | `src/app-data/application/collection-registry-service.ts` | registry/reattach contract；commit 前失败零 mutation，commit 后补 event 不重写 |
 | `ACT-ITEM-27-003` | 实现 typed create/get/list/update/delete CAS use-cases | `CTR-ITEM-02-003`, `CTR-ITEM-04-002`, `CTR-ITEM-04-003`, `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004`, `CTR-ITEM-12-001`, `CTR-ITEM-12-002`, `CTR-ITEM-12-009` | `src/app-data/application/app-data-service.ts` | CRUD/cursor/idempotency/owner suite；partial result 不发布 |
 | `ACT-ITEM-27-004` | 实现 secure-content stage 与 header/ref 原子可见提交 | `CTR-ITEM-02-005`, `CTR-ITEM-04-004`, `CTR-ITEM-04-005`, `CTR-ITEM-27-003` | `src/app-data/application/secure-record-commit-service.ts` | `FX-002`；stage orphan 可 GC，未知 header commit 进入 reconcile，不自动重写 body |
@@ -79,6 +81,8 @@ ITEM-27 独占写入：
 | `ACT-ITEM-27-011` | 建立 M8 Flyleaf-shaped local-first build/test conformance，不新增 Runtime facade | `CTR-ITEM-01-006/007`；`CTR-ITEM-04-001/002/005/007`；`CTR-ITEM-05-005/006`；`CTR-ITEM-08-001/004`；`CTR-ITEM-13-001/003/004/005/007/011`；`CTR-ITEM-16-001/002`；`CTR-ITEM-27-003/004/006/007/008/011/012`；`ACT-ITEM-01-011/012`、`ACT-ITEM-27-010` | 仅写 `packages/sdk/test/item-27/flyleaf-shaped-conformance.test.ts` 与 `packages/sdk/test/item-27/fixtures/flyleaf-shaped-local-first.json`；ITEM-27；ITEM-01 继续拥有 starter/template | `FX-ITEM-27-007` + `VAL-ITEM-27-004`；验证 AppData、Product Function、Source/Change/Command、Thread/Run、recovery/migration 只走 public exact-ref 单链；Project/Document/Thread 仍 App-owned；缺 capability 显式 unavailable；raw Host/repository/deep/`@adeptify`/memory fallback/第二 writer 任一出现即失败 |
 
 任何 Action 发现 public/port、状态机、安全、恢复或文件 owner 必须变化时，立即停止并请求 `contract_review`；不得由 执行者 修改本 Item Contract。
+
+ACT-001 nearest unblock：`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。rows / error expected 已冻。剩余动作是用 accepted encoder + SHA-256 手写 §0.1.9.6 的 success hex。Domain shapes 与 ITEM-05 compiled-schema seam 已关闭。不跳步升状态。
 
 ## 6. 验证命令与证据
 

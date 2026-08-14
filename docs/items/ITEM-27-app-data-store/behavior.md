@@ -2,7 +2,57 @@
 
 ## 1. 状态机
 
-Collection：`registered → migration_required → migrating → ready | ready_with_quarantine | failed`；`ready → purging → purged | reconciliation_required`。Record mutation 复用 Operation/Attempt；record revision 单调增加，delete 产生 tombstone，purge 不改写历史 receipt。
+ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-draft.2` §0.1 为准。实现仍被 ITEM-05 compiled-schema seam 与 hand-authored fixture digest 挡住。
+
+### 1.1 ACT-ITEM-27-001 collection state
+
+`createRegisteredAppDataCollectionSnapshotV1` 只产生 `registered` 且 `terminal.presence="absent"`。`reduceAppDataCollectionStateV1` 只接受 `current.presence="present"`。表外 intent、owner/ref/definitionFingerprint 漂移、newer-definition 规则失败全部返回 `APP_DATA_COLLECTION_INCOMPATIBLE` 且无 next。成功时 `createdAtMs` 保留，`updatedAtMs=transition.clockMs` 且不得回退。`migration_required` 从 ready 三态带 present newer definition 时，next.definition 换成 newer；其余边保留 current.definition。进入 `purged` 时写 `terminal.presence="present"` 并填 `previousState/purgeOutcome`；离开或未进入 `purged` 的 next 必须 `terminal.presence="absent"`。
+
+| Current | Intent | Next | Extra guard |
+|---|---|---|---|
+| `registered` | `compatibility_ready` | `ready` | `acceptedNewerDefinition.presence="absent"` |
+| `registered` | `migration_required` | `migration_required` | same absent |
+| `registered` | `compatibility_failed` | `failed` | same absent |
+| `ready` / `ready_with_quarantine` / `failed` | `migration_required` | `migration_required` | newer present；`newer.recordSchemaVersion > current`；`newer.migrationBaseSchemaVersion <= current.recordSchemaVersion`；同 `collectionId`；fingerprint 不同 |
+| `migration_required` | `migration_started` | `migrating` | newer absent |
+| `migrating` | `migration_completed_clean` | `ready` | newer absent |
+| `migrating` | `migration_completed_with_quarantine` | `ready_with_quarantine` | newer absent；`quarantinePolicy="allow_healthy_records"`，否则 incompatible |
+| `migrating` | `migration_failed` | `failed` | newer absent |
+| `ready` / `ready_with_quarantine` / `failed` | `purge_started` | `purging` | newer absent |
+| `purging` | `purge_completed` | `purged` | newer absent |
+| `purging` | `purge_uncertain` | `reconciliation_required` | newer absent |
+| `reconciliation_required` | `reconciled_destroyed` | `purged` | newer absent |
+| `reconciliation_required` | `reconciled_not_destroyed` | `purging` | newer absent |
+
+`purged` 终态。reducer 同步返回 `adminProjection`，但不写 Admin、不开事务、不调用 delete/tombstone codec。
+
+`projectAppDataCollectionAdminStateV1`：
+
+| Domain state | Projection |
+|---|---|
+| `ready`, `ready_with_quarantine` | `live_state` + `adminState="active"` |
+| `registered`, `migration_required`, `migrating`, `failed`, `purging`, `reconciliation_required` | `live_state` + `adminState="disabled"` |
+| `purged` | `tombstone_intent`；`previousState` 为进入 `purged` 前的 `purging` 或 `reconciliation_required`；`purgeOutcome` 为 `completed` 或 `reconciled_destroyed` |
+
+后继 WO-007 Application 可以消费 `tombstone_intent` 再走 ITEM-06 delete。Admin 失败/unknown 由 Application 标 `reconciliation_required`，不得由 Domain 重放或假装 tombstone 已提交。
+
+`ready_with_quarantine`：健康 live record 对普通 get/list/mutate 可见；quarantined record 走 §1.2 可见性。
+
+### 1.2 ACT-ITEM-27-001 record state
+
+| Current | Command | Next |
+|---|---|---|
+| absent | `create` (`expectedRevision=0`) | live revision 1 |
+| live N | `update` (`expectedRevision=N`) | live N+1 |
+| live N | `delete` (`expectedRevision=N`) | tombstone N+1 |
+| live N | `quarantine` (`expectedRevision=N`) | quarantined N+1 |
+| quarantined N | `repair` (`expectedRevision=N`) | live N+1 |
+
+Tombstone 终态。quarantined 拒绝 create/update/delete/quarantine，错误 `APP_DATA_RECORD_QUARANTINED`。repair 只接受 quarantined。owner、collection ref、definition fingerprint 或 envelope fingerprint 漂移在产生 next 前 `APP_DATA_RECORD_INVALID`。revision 不一致 `APP_DATA_REVISION_CONFLICT`。`N=2147483647` 再 +1 为 `APP_DATA_RECORD_INVALID`。
+
+`inspectAppDataRecordVisibilityV1`：live/tombstone 返回 envelope；quarantined 返回 `APP_DATA_RECORD_QUARANTINED`。普通 get/list 必须先走它。quarantine envelope 只含 `sourceValueDigest`、bounded issue code/path、last valid live binding，不含损坏 raw value。
+
+纯 reducer 不做 CAS、I/O、系统 Clock、retry、Operation 或 idempotency ledger。同 revision 两条不同 update 只得到各自 `commandFingerprint`；winner 由后继 single writer / Host CAS 决定。
 
 ## 2. Behaviors
 
@@ -36,7 +86,7 @@ Given一个 batch 同时 create/update/delete 多个 record，When任一 schema/
 
 ### BEH-ITEM-27-008 — Security / redaction
 
-Given metadata/body/schema issue/Host cause 含 secret、个人信息、绝对路径或正文，When list/event/error/audit/export summary，Then只保留 ref、schema/version、field path、hash、大小、计数和 redaction marker；普通 metadata query 不能读取 secure body。
+Given metadata/body/schema issue/Host cause 含 secret、个人信息、绝对路径或正文，When list/event/error/audit/export summary，Then只保留 ref、schema/version、bounded redacted issue path、hash、大小、计数和 redaction marker；`message` 不含 path；普通 metadata query 不能读取 secure body。
 
 ### BEH-ITEM-27-009 — Mock parity
 

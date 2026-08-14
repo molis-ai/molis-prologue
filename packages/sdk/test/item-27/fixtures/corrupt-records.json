@@ -1,0 +1,3183 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-004",
+  "rows": [
+    {
+      "id": "REC-04-quarantine-rev2",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "quarantine",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.quarantine.01",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "sourceValueDigest": "sha256:f7e3cf885bde6e4c554acb0379cb710e5c14dca3b127c1e570cf42139f2c928d",
+          "issues": [
+            {
+              "code": "METADATA_INVALID",
+              "path": "/name"
+            }
+          ]
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "ok",
+        "nextState": "quarantined",
+        "nextRevision": 2,
+        "fingerprints": {
+          "commandFingerprint": "sha256:68b17fa909e1d317805f8e68af85e081943deac07367ffb1114450166a64e95f",
+          "recordFingerprint": "sha256:bc598a021e175033ed431564e357dfb4b9f5ca08f3d72e63050b2a1b864608ad"
+        }
+      }
+    },
+    {
+      "id": "REC-05-repair-live-rev3",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 2
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000003000,
+            "recordFingerprint": "sha256:bc598a021e175033ed431564e357dfb4b9f5ca08f3d72e63050b2a1b864608ad",
+            "state": "quarantined",
+            "sourceValueDigest": "sha256:f7e3cf885bde6e4c554acb0379cb710e5c14dca3b127c1e570cf42139f2c928d",
+            "issues": [
+              {
+                "code": "METADATA_INVALID",
+                "path": "/name"
+              }
+            ],
+            "lastValidLive": {
+              "presence": "present",
+              "ref": {
+                "kind": "app-data-record",
+                "id": "rec.note.01",
+                "revision": 1
+              },
+              "fingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "repair",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.repair.01",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 2
+          },
+          "expectedRevision": 2,
+          "metadata": {
+            "enabled": true,
+            "name": "note-01"
+          },
+          "secureBody": {
+            "presence": "absent"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000004000
+      },
+      "expected": {
+        "status": "ok",
+        "nextState": "live",
+        "nextRevision": 3,
+        "fingerprints": {
+          "commandFingerprint": "sha256:662ff0b4f6979feffeb2592554c3d35052e71014dbb8a0f8c8ec6050335dcc1d",
+          "recordFingerprint": "sha256:690ca77bc084699a017685ed74cc970a5654f1833dfec5f003c0c0076ca01605"
+        }
+      }
+    },
+    {
+      "id": "REC-06-create-secure-rev1",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "absent"
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "create",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.secure.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:1e8bc7f376b079e2fae479ac13fdac36ef704c5d87e65e1598a12d2126f90fc7",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.create.secure.01",
+          "recordId": "rec.note.01",
+          "expectedRevision": 0,
+          "metadata": {
+            "enabled": true,
+            "name": "note-01"
+          },
+          "secureBody": {
+            "presence": "present",
+            "ref": {
+              "kind": "secure-content",
+              "id": "sec.note.01",
+              "revision": 1
+            }
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.secure.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "secure_content",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "present",
+            "schema": {
+              "schemaDialect": "prologue-json-schema-2020-12@1",
+              "schema": {
+                "type": "null"
+              },
+              "schemaCanonicalJson": "{\"type\":\"null\"}",
+              "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+              "metrics": {
+                "canonicalBytes": 15,
+                "maxDepth": 1,
+                "nodeCount": 1,
+                "propertyDeclarationCount": 0,
+                "maxRefHops": 0
+              }
+            }
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "fail_collection",
+          "definitionFingerprint": "sha256:1e8bc7f376b079e2fae479ac13fdac36ef704c5d87e65e1598a12d2126f90fc7"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000002000
+      },
+      "expected": {
+        "status": "ok",
+        "nextState": "live",
+        "nextRevision": 1,
+        "fingerprints": {
+          "commandFingerprint": "sha256:3a29b0811bfac2add334a1a78c409ac05b2ecbf7306a2139db19102a614aff7e",
+          "recordFingerprint": "sha256:c224a941e58adf5119e26fecca3374574c63ffabd3a8dd63978a824cd7bc1e65"
+        }
+      }
+    },
+    {
+      "id": "REC-07-create-mixed-rev1",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "absent"
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "create",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.mixed.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.create.mixed.01",
+          "recordId": "rec.note.01",
+          "expectedRevision": 0,
+          "metadata": {
+            "enabled": true,
+            "name": "note-01"
+          },
+          "secureBody": {
+            "presence": "present",
+            "ref": {
+              "kind": "secure-content",
+              "id": "sec.note.01",
+              "revision": 1
+            }
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.mixed.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "mixed",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "present",
+            "schema": {
+              "schemaDialect": "prologue-json-schema-2020-12@1",
+              "schema": {
+                "type": "null"
+              },
+              "schemaCanonicalJson": "{\"type\":\"null\"}",
+              "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+              "metrics": {
+                "canonicalBytes": 15,
+                "maxDepth": 1,
+                "nodeCount": 1,
+                "propertyDeclarationCount": 0,
+                "maxRefHops": 0
+              }
+            }
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000002000
+      },
+      "expected": {
+        "status": "ok",
+        "nextState": "live",
+        "nextRevision": 1,
+        "fingerprints": {
+          "commandFingerprint": "sha256:6e58b5d61108f7426d0e63f36bb89a387bf555f7d6839674103dd3d27356a27e",
+          "recordFingerprint": "sha256:25961154029887abfda24a509a9bb4d30b9ffc07bed9b083aa75373ac8ea3f57"
+        }
+      }
+    },
+    {
+      "id": "REC-08-update-replace-rev2",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.mixed.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:25961154029887abfda24a509a9bb4d30b9ffc07bed9b083aa75373ac8ea3f57",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "present",
+              "ref": {
+                "kind": "secure-content",
+                "id": "sec.note.01",
+                "revision": 1
+              }
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.mixed.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.replace",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "replace",
+            "secureBodyRef": {
+              "kind": "secure-content",
+              "id": "sec.note.02",
+              "revision": 1
+            }
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.mixed.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "mixed",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "present",
+            "schema": {
+              "schemaDialect": "prologue-json-schema-2020-12@1",
+              "schema": {
+                "type": "null"
+              },
+              "schemaCanonicalJson": "{\"type\":\"null\"}",
+              "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+              "metrics": {
+                "canonicalBytes": 15,
+                "maxDepth": 1,
+                "nodeCount": 1,
+                "propertyDeclarationCount": 0,
+                "maxRefHops": 0
+              }
+            }
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "ok",
+        "nextState": "live",
+        "nextRevision": 2,
+        "fingerprints": {
+          "commandFingerprint": "sha256:4170757b6fdc716d6e816f942aac8c91ea5f1f31431b40a29cc29247527bd414",
+          "recordFingerprint": "sha256:92a718455d517dd8ed4b77039768493c51e59248e3f5ccc696031bee14418a70"
+        }
+      }
+    },
+    {
+      "id": "REC-09-update-purge-rev2",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.mixed.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:25961154029887abfda24a509a9bb4d30b9ffc07bed9b083aa75373ac8ea3f57",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "present",
+              "ref": {
+                "kind": "secure-content",
+                "id": "sec.note.01",
+                "revision": 1
+              }
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.mixed.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.purge",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "purge"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.mixed.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "mixed",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "present",
+            "schema": {
+              "schemaDialect": "prologue-json-schema-2020-12@1",
+              "schema": {
+                "type": "null"
+              },
+              "schemaCanonicalJson": "{\"type\":\"null\"}",
+              "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+              "metrics": {
+                "canonicalBytes": 15,
+                "maxDepth": 1,
+                "nodeCount": 1,
+                "propertyDeclarationCount": 0,
+                "maxRefHops": 0
+              }
+            }
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "ok",
+        "nextState": "live",
+        "nextRevision": 2,
+        "fingerprints": {
+          "commandFingerprint": "sha256:16236d812031f792b067818474e801035a7d8b8ac6569ea25bb0ea40b646a3a9",
+          "recordFingerprint": "sha256:a505155c6004b5f37b6a184790de5e67b4888434a8297d437a551375937c8e6b"
+        }
+      }
+    },
+    {
+      "id": "VIS-01-live",
+      "kind": "visibility",
+      "input": {
+        "envelopeSchemaVersion": 1,
+        "ref": {
+          "kind": "app-data-record",
+          "id": "rec.note.01",
+          "revision": 1
+        },
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+        "recordSchemaVersion": 1,
+        "createdAtMs": 1700000002000,
+        "updatedAtMs": 1700000002000,
+        "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+        "state": "live",
+        "metadata": {
+          "enabled": true,
+          "name": "note-01"
+        },
+        "secureBody": {
+          "presence": "absent"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "fingerprints": {
+          "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+        }
+      }
+    },
+    {
+      "id": "VIS-02-tombstone",
+      "kind": "visibility",
+      "input": {
+        "envelopeSchemaVersion": 1,
+        "ref": {
+          "kind": "app-data-record",
+          "id": "rec.note.01",
+          "revision": 2
+        },
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+        "recordSchemaVersion": 1,
+        "createdAtMs": 1700000002000,
+        "updatedAtMs": 1700000003000,
+        "recordFingerprint": "sha256:97d93ac2e5982d8232dfb2fe62bee87260b6f6d0bcb6b1fd711d04e6a5bd3362",
+        "state": "tombstone",
+        "lastLiveRef": {
+          "kind": "app-data-record",
+          "id": "rec.note.01",
+          "revision": 1
+        },
+        "lastLiveFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+      },
+      "expected": {
+        "status": "ok",
+        "fingerprints": {
+          "recordFingerprint": "sha256:97d93ac2e5982d8232dfb2fe62bee87260b6f6d0bcb6b1fd711d04e6a5bd3362"
+        }
+      }
+    },
+    {
+      "id": "VIS-03-quarantined",
+      "kind": "visibility",
+      "input": {
+        "envelopeSchemaVersion": 1,
+        "ref": {
+          "kind": "app-data-record",
+          "id": "rec.note.01",
+          "revision": 2
+        },
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+        "recordSchemaVersion": 1,
+        "createdAtMs": 1700000002000,
+        "updatedAtMs": 1700000003000,
+        "recordFingerprint": "sha256:bc598a021e175033ed431564e357dfb4b9f5ca08f3d72e63050b2a1b864608ad",
+        "state": "quarantined",
+        "sourceValueDigest": "sha256:f7e3cf885bde6e4c554acb0379cb710e5c14dca3b127c1e570cf42139f2c928d",
+        "issues": [
+          {
+            "code": "METADATA_INVALID",
+            "path": "/name"
+          }
+        ],
+        "lastValidLive": {
+          "presence": "present",
+          "ref": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "fingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_QUARANTINED"
+      }
+    },
+    {
+      "id": "NEG-REC-tombstone-update",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 2
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000003000,
+            "recordFingerprint": "sha256:97d93ac2e5982d8232dfb2fe62bee87260b6f6d0bcb6b1fd711d04e6a5bd3362",
+            "state": "tombstone",
+            "lastLiveRef": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "lastLiveFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.a",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 2
+          },
+          "expectedRevision": 2,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "preserve"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000004000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID"
+      }
+    },
+    {
+      "id": "NEG-REC-quarantined-update",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 2
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000003000,
+            "recordFingerprint": "sha256:bc598a021e175033ed431564e357dfb4b9f5ca08f3d72e63050b2a1b864608ad",
+            "state": "quarantined",
+            "sourceValueDigest": "sha256:f7e3cf885bde6e4c554acb0379cb710e5c14dca3b127c1e570cf42139f2c928d",
+            "issues": [
+              {
+                "code": "METADATA_INVALID",
+                "path": "/name"
+              }
+            ],
+            "lastValidLive": {
+              "presence": "present",
+              "ref": {
+                "kind": "app-data-record",
+                "id": "rec.note.01",
+                "revision": 1
+              },
+              "fingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.a",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 2
+          },
+          "expectedRevision": 2,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "preserve"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000004000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_QUARANTINED"
+      }
+    },
+    {
+      "id": "NEG-REC-quarantined-delete",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 2
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000003000,
+            "recordFingerprint": "sha256:bc598a021e175033ed431564e357dfb4b9f5ca08f3d72e63050b2a1b864608ad",
+            "state": "quarantined",
+            "sourceValueDigest": "sha256:f7e3cf885bde6e4c554acb0379cb710e5c14dca3b127c1e570cf42139f2c928d",
+            "issues": [
+              {
+                "code": "METADATA_INVALID",
+                "path": "/name"
+              }
+            ],
+            "lastValidLive": {
+              "presence": "present",
+              "ref": {
+                "kind": "app-data-record",
+                "id": "rec.note.01",
+                "revision": 1
+              },
+              "fingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "delete",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.delete.01",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 2
+          },
+          "expectedRevision": 2
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000004000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_QUARANTINED"
+      }
+    },
+    {
+      "id": "NEG-REC-quarantined-create",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 2
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000003000,
+            "recordFingerprint": "sha256:bc598a021e175033ed431564e357dfb4b9f5ca08f3d72e63050b2a1b864608ad",
+            "state": "quarantined",
+            "sourceValueDigest": "sha256:f7e3cf885bde6e4c554acb0379cb710e5c14dca3b127c1e570cf42139f2c928d",
+            "issues": [
+              {
+                "code": "METADATA_INVALID",
+                "path": "/name"
+              }
+            ],
+            "lastValidLive": {
+              "presence": "present",
+              "ref": {
+                "kind": "app-data-record",
+                "id": "rec.note.01",
+                "revision": 1
+              },
+              "fingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "create",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.create.01",
+          "recordId": "rec.note.01",
+          "expectedRevision": 0,
+          "metadata": {
+            "enabled": true,
+            "name": "note-01"
+          },
+          "secureBody": {
+            "presence": "absent"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000004000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_QUARANTINED"
+      }
+    },
+    {
+      "id": "NEG-REC-repair-on-live",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "repair",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.repair.01",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "metadata": {
+            "enabled": true,
+            "name": "note-01"
+          },
+          "secureBody": {
+            "presence": "absent"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID"
+      }
+    },
+    {
+      "id": "NEG-REC-create-on-present",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "create",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.create.01",
+          "recordId": "rec.note.01",
+          "expectedRevision": 0,
+          "metadata": {
+            "enabled": true,
+            "name": "note-01"
+          },
+          "secureBody": {
+            "presence": "absent"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID"
+      }
+    },
+    {
+      "id": "NEG-REC-revision-conflict",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.a",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 2
+          },
+          "expectedRevision": 2,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "preserve"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_REVISION_CONFLICT"
+      }
+    },
+    {
+      "id": "NEG-REC-revision-overflow",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 2147483647
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:52a8c565259769e3c03342064439d2c2654aec0fae78736ee9cb171b6b4a5458",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.a",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 2147483647
+          },
+          "expectedRevision": 2147483647,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "preserve"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID"
+      }
+    },
+    {
+      "id": "NEG-REC-owner-drift",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.OTHER"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.a",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "preserve"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID"
+      }
+    },
+    {
+      "id": "NEG-REC-collection-drift",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.other.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.a",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "preserve"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID"
+      }
+    },
+    {
+      "id": "NEG-REC-definition-drift",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a798",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.a",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "preserve"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID"
+      }
+    },
+    {
+      "id": "NEG-REC-metadata-replace-secure",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000002000,
+            "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.a",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "replace",
+            "secureBodyRef": {
+              "kind": "secure-content",
+              "id": "sec.note.01",
+              "revision": 1
+            }
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000003000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issuePath": "/secureAction"
+      }
+    },
+    {
+      "id": "NEG-REC-clock-rollback",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "present",
+          "envelope": {
+            "envelopeSchemaVersion": 1,
+            "ref": {
+              "kind": "app-data-record",
+              "id": "rec.note.01",
+              "revision": 1
+            },
+            "collectionRef": {
+              "kind": "app-data-collection",
+              "id": "notes.v1",
+              "revision": 1
+            },
+            "owner": {
+              "appId": "app.item27.fx",
+              "ownerSubjectId": "owner.item27.fx.001"
+            },
+            "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+            "recordSchemaVersion": 1,
+            "createdAtMs": 1700000002000,
+            "updatedAtMs": 1700000003000,
+            "recordFingerprint": "sha256:a6b87c6418aff7289f374593d3a75fc3259bb3dc20917036b6f817d701d7268e",
+            "state": "live",
+            "metadata": {
+              "enabled": true,
+              "name": "note-01"
+            },
+            "secureBody": {
+              "presence": "absent"
+            }
+          }
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "update",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.update.a",
+          "recordRef": {
+            "kind": "app-data-record",
+            "id": "rec.note.01",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "metadata": {
+            "enabled": false,
+            "name": "note-02"
+          },
+          "secureAction": {
+            "kind": "preserve"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000002000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issuePath": "/clockMs"
+      }
+    },
+    {
+      "id": "NEG-REC-schema-version-drift",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "absent"
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "create",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 2,
+          "idempotencyKey": "idem.create.01",
+          "recordId": "rec.note.01",
+          "expectedRevision": 0,
+          "metadata": {
+            "enabled": true,
+            "name": "note-01"
+          },
+          "secureBody": {
+            "presence": "absent"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "ready",
+        "clockMs": 1700000002000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_MIGRATION_REQUIRED"
+      }
+    },
+    {
+      "id": "NEG-REC-collection-state-registered",
+      "kind": "record-reduce",
+      "input": {
+        "current": {
+          "presence": "absent"
+        },
+        "command": {
+          "commandSchemaVersion": 1,
+          "kind": "create",
+          "collectionRef": {
+            "kind": "app-data-collection",
+            "id": "notes.v1",
+            "revision": 1
+          },
+          "owner": {
+            "appId": "app.item27.fx",
+            "ownerSubjectId": "owner.item27.fx.001"
+          },
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+          "recordSchemaVersion": 1,
+          "idempotencyKey": "idem.create.01",
+          "recordId": "rec.note.01",
+          "expectedRevision": 0,
+          "metadata": {
+            "enabled": true,
+            "name": "note-01"
+          },
+          "secureBody": {
+            "presence": "absent"
+          }
+        },
+        "definition": {
+          "definitionSchemaVersion": 1,
+          "collectionId": "notes.v1",
+          "recordSchemaVersion": 1,
+          "migrationBaseSchemaVersion": 1,
+          "dataClass": "metadata",
+          "metadataSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2
+            },
+            "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+            "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+            "metrics": {
+              "canonicalBytes": 200,
+              "maxDepth": 2,
+              "nodeCount": 3,
+              "propertyDeclarationCount": 2,
+              "maxRefHops": 0
+            }
+          },
+          "secureBodySchema": {
+            "presence": "absent"
+          },
+          "validator": {
+            "key": "appdata.validator.v1",
+            "version": "1.0.0",
+            "fingerprint": "sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb"
+          },
+          "migrationChain": [],
+          "limits": {
+            "maxMetadataBytes": 4096,
+            "maxSecureBodyBytes": 1024,
+            "maxBatchMutations": 10,
+            "maxPageSize": 50
+          },
+          "retention": {
+            "kind": "until_explicit_purge"
+          },
+          "quarantinePolicy": "allow_healthy_records",
+          "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f"
+        },
+        "collectionState": "registered",
+        "clockMs": 1700000002000
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_MIGRATION_REQUIRED"
+      }
+    },
+    {
+      "id": "CMD-04-delete",
+      "kind": "record-command",
+      "input": {
+        "commandSchemaVersion": 1,
+        "kind": "delete",
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+        "recordSchemaVersion": 1,
+        "idempotencyKey": "idem.delete.01",
+        "recordRef": {
+          "kind": "app-data-record",
+          "id": "rec.note.01",
+          "revision": 1
+        },
+        "expectedRevision": 1
+      },
+      "expected": {
+        "status": "ok",
+        "fingerprints": {
+          "commandFingerprint": "sha256:3482f5aeb1ca2e081675f74dfbb9aa1f834ea10470bfd54a06b35676e62eff79"
+        }
+      }
+    },
+    {
+      "id": "CMD-05-quarantine",
+      "kind": "record-command",
+      "input": {
+        "commandSchemaVersion": 1,
+        "kind": "quarantine",
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+        "recordSchemaVersion": 1,
+        "idempotencyKey": "idem.quarantine.01",
+        "recordRef": {
+          "kind": "app-data-record",
+          "id": "rec.note.01",
+          "revision": 1
+        },
+        "expectedRevision": 1,
+        "sourceValueDigest": "sha256:f7e3cf885bde6e4c554acb0379cb710e5c14dca3b127c1e570cf42139f2c928d",
+        "issues": [
+          {
+            "code": "METADATA_INVALID",
+            "path": "/name"
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "fingerprints": {
+          "commandFingerprint": "sha256:68b17fa909e1d317805f8e68af85e081943deac07367ffb1114450166a64e95f"
+        }
+      }
+    },
+    {
+      "id": "CMD-06-repair",
+      "kind": "record-command",
+      "input": {
+        "commandSchemaVersion": 1,
+        "kind": "repair",
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f",
+        "recordSchemaVersion": 1,
+        "idempotencyKey": "idem.repair.01",
+        "recordRef": {
+          "kind": "app-data-record",
+          "id": "rec.note.01",
+          "revision": 2
+        },
+        "expectedRevision": 2,
+        "metadata": {
+          "enabled": true,
+          "name": "note-01"
+        },
+        "secureBody": {
+          "presence": "absent"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "fingerprints": {
+          "commandFingerprint": "sha256:662ff0b4f6979feffeb2592554c3d35052e71014dbb8a0f8c8ec6050335dcc1d"
+        }
+      }
+    },
+    {
+      "id": "CMD-07-create-secure",
+      "kind": "record-command",
+      "input": {
+        "commandSchemaVersion": 1,
+        "kind": "create",
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.secure.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:1e8bc7f376b079e2fae479ac13fdac36ef704c5d87e65e1598a12d2126f90fc7",
+        "recordSchemaVersion": 1,
+        "idempotencyKey": "idem.create.secure.01",
+        "recordId": "rec.note.01",
+        "expectedRevision": 0,
+        "metadata": {
+          "enabled": true,
+          "name": "note-01"
+        },
+        "secureBody": {
+          "presence": "present",
+          "ref": {
+            "kind": "secure-content",
+            "id": "sec.note.01",
+            "revision": 1
+          }
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "fingerprints": {
+          "commandFingerprint": "sha256:3a29b0811bfac2add334a1a78c409ac05b2ecbf7306a2139db19102a614aff7e"
+        }
+      }
+    },
+    {
+      "id": "CMD-08-create-mixed",
+      "kind": "record-command",
+      "input": {
+        "commandSchemaVersion": 1,
+        "kind": "create",
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.mixed.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9",
+        "recordSchemaVersion": 1,
+        "idempotencyKey": "idem.create.mixed.01",
+        "recordId": "rec.note.01",
+        "expectedRevision": 0,
+        "metadata": {
+          "enabled": true,
+          "name": "note-01"
+        },
+        "secureBody": {
+          "presence": "present",
+          "ref": {
+            "kind": "secure-content",
+            "id": "sec.note.01",
+            "revision": 1
+          }
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "fingerprints": {
+          "commandFingerprint": "sha256:6e58b5d61108f7426d0e63f36bb89a387bf555f7d6839674103dd3d27356a27e"
+        }
+      }
+    },
+    {
+      "id": "CMD-09-update-replace",
+      "kind": "record-command",
+      "input": {
+        "commandSchemaVersion": 1,
+        "kind": "update",
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.mixed.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9",
+        "recordSchemaVersion": 1,
+        "idempotencyKey": "idem.update.replace",
+        "recordRef": {
+          "kind": "app-data-record",
+          "id": "rec.note.01",
+          "revision": 1
+        },
+        "expectedRevision": 1,
+        "metadata": {
+          "enabled": false,
+          "name": "note-02"
+        },
+        "secureAction": {
+          "kind": "replace",
+          "secureBodyRef": {
+            "kind": "secure-content",
+            "id": "sec.note.02",
+            "revision": 1
+          }
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "fingerprints": {
+          "commandFingerprint": "sha256:4170757b6fdc716d6e816f942aac8c91ea5f1f31431b40a29cc29247527bd414"
+        }
+      }
+    },
+    {
+      "id": "CMD-10-update-purge",
+      "kind": "record-command",
+      "input": {
+        "commandSchemaVersion": 1,
+        "kind": "update",
+        "collectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.mixed.v1",
+          "revision": 1
+        },
+        "owner": {
+          "appId": "app.item27.fx",
+          "ownerSubjectId": "owner.item27.fx.001"
+        },
+        "definitionFingerprint": "sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9",
+        "recordSchemaVersion": 1,
+        "idempotencyKey": "idem.update.purge",
+        "recordRef": {
+          "kind": "app-data-record",
+          "id": "rec.note.01",
+          "revision": 1
+        },
+        "expectedRevision": 1,
+        "metadata": {
+          "enabled": false,
+          "name": "note-02"
+        },
+        "secureAction": {
+          "kind": "purge"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "fingerprints": {
+          "commandFingerprint": "sha256:16236d812031f792b067818474e801035a7d8b8ac6569ea25bb0ea40b646a3a9"
+        }
+      }
+    }
+  ]
+}

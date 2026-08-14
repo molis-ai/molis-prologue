@@ -1,8 +1,919 @@
 # ITEM-27 AppData Store Contract
 
-Contract version：`1.0.0-draft`。公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+Contract version：`1.0.0-draft.3`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes、reducer、errors、issue-path 与 Domain-owned `purged` projection 已冻结。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：§0.1.9 行目录、error expected 与 success-path `sha256:` hex 均由 accepted kernel（`encodeCanonicalJsonValueV1` + `sha256Digest` + `deriveOwnerNamespaceDigest` + `canonicalExactRefBytes`）独立算出并写入 §0.1.9.6。禁止 ITEM-27 candidate 回填。公开入口、Port、Host 与后继 capability 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+
+### 0.1 ACT-ITEM-27-001 Domain boundary（shapes + fixture hex frozen）
+
+本切片只产生 detached、deep-frozen、无 I/O 的值。AppData collection definition 是未来 ITEM-06 `app-data-collection` Admin registration 的 typed value；AppData record 由 ITEM-27 保持唯一写 owner。ACT-001 不得 import `AtomicStorePort`、Admin mutation/delete/tombstone writer、Host、Function compiler 或 `Date`/`performance`/`random`。
+
+| Blocker | 状态 | Owner / 剩余动作 |
+|---|---|---|
+| `BLOCK-27-001-01` exact Domain shapes | **closed** | 本节冻结 envelope、五类 command、reducer、transition 与四类 projection |
+| `BLOCK-27-001-02` schema provenance | **closed** | WO-ITEM-05-002-B `done/accepted`，checkpoint `248041d`。accepted path：`packages/sdk/src/kernel/compiled-schema.ts#validateCompiledJsonSchemaOutputV1`（见 §0.1.8）。ITEM-27 只 import 该 kernel path；禁止 type assertion、复制 ITEM-03 `parseCompiledJsonSchema`、调用 `compileJsonSchemaV1` 或信任 caller fingerprint |
+| `BLOCK-27-001-03` chain bound | **closed** | 采用 bounded suffix + 显式 `migrationBaseSchemaVersion`；version 保持 `1..2147483647`，chain 最多 64 步 |
+| `BLOCK-27-001-04` quarantine errors | **closed** | 复用 `APP_DATA_RECORD_QUARANTINED`；创建成功不是错误；precedence/retry 见 §0.1.7 |
+| `BLOCK-27-001-05` issue-path privacy | **closed** | 允许 structured `issue.path`（bounded redacted RFC 6901）；`message` 永不含 path |
+| `BLOCK-27-001-06` purged handoff | **closed** | ACT-001 只返回 Domain-owned `tombstone_intent` projection，不写 Admin tombstone、不做跨 Item 事务 |
+| `BLOCK-27-001-07` fixture/preimage oracle | **closed** | rows / error expected / projection recipe 与 success-path hex 均已写入 §0.1.9.6；算法只用 accepted kernel |
+| `BLOCK-27-001-08` source checkpoint | **closed** | 三份 kernel source 已追踪且匹配 accepted ITEM-05 WO-001-A / WO-002-A 与 ITEM-06 WO-006/006-A。runtime compiled-output seam 现由 WO-002-B `compiled-schema.ts` 承载（见 §0.1.8）；`contract-schema.ts` 仍是 type-only cluster |
+
+#### 0.1.1 Closed types
+
+```ts
+type AppDataDigest = `sha256:${string}`;
+type AppDataClass = "metadata" | "secure_content" | "mixed";
+type AppDataCollectionState =
+  | "registered" | "migration_required" | "migrating"
+  | "ready" | "ready_with_quarantine" | "failed"
+  | "purging" | "reconciliation_required" | "purged";
+type AppDataRecordState = "live" | "tombstone" | "quarantined";
+type AppDataQuarantinePolicy = "allow_healthy_records" | "fail_collection";
+type AppDataClockMs = number; // integer, not -0, 0..Number.MAX_SAFE_INTEGER
+type AppDataSchemaVersion = number; // integer, not -0, 1..2147483647
+type AppDataRevision = number; // ExactRef revision: integer, not -0, 1..2147483647
+
+type AppDataPresence<T> =
+  | Readonly<{ presence: "absent" }>
+  | Readonly<{ presence: "present" } & T>;
+
+interface AppDataExecutableProtocolV1 {
+  readonly key: string;       // 1..128 UTF-8, ^[A-Za-z0-9][A-Za-z0-9._:@-]*$
+  readonly version: string;   // 1..64 UTF-8, same grammar
+  readonly fingerprint: AppDataDigest;
+}
+
+interface AppDataMigrationStepV1 {
+  readonly fromSchemaVersion: AppDataSchemaVersion;
+  readonly toSchemaVersion: AppDataSchemaVersion; // exact from+1
+  readonly migrator: AppDataExecutableProtocolV1;
+}
+
+interface AppDataCollectionLimitsV1 {
+  readonly maxMetadataBytes: number;    // 1..524288
+  readonly maxSecureBodyBytes: number;  // 1..65536
+  readonly maxBatchMutations: number;   // 1..100
+  readonly maxPageSize: number;         // 1..200
+}
+
+interface CanonicalAppDataCollectionDefinitionV1 {
+  readonly definitionSchemaVersion: 1;
+  readonly collectionId: string; // 1..128 UTF-8, ^[a-z0-9]+(?:[._:-][a-z0-9]+)*$
+  readonly recordSchemaVersion: AppDataSchemaVersion;
+  readonly migrationBaseSchemaVersion: AppDataSchemaVersion;
+  readonly dataClass: AppDataClass;
+  readonly metadataSchema: CompiledJsonSchemaV1;
+  readonly secureBodySchema: AppDataPresence<{ readonly schema: CompiledJsonSchemaV1 }>;
+  readonly validator: AppDataExecutableProtocolV1;
+  readonly migrationChain: readonly AppDataMigrationStepV1[]; // 0..64
+  readonly limits: AppDataCollectionLimitsV1;
+  readonly retention: Readonly<{ kind: "until_explicit_purge" }>;
+  readonly quarantinePolicy: AppDataQuarantinePolicy;
+  readonly definitionFingerprint: AppDataDigest;
+}
+
+interface AppDataCollectionStateSnapshotV1 {
+  readonly stateSchemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly owner: OwnerScope;
+  readonly definition: CanonicalAppDataCollectionDefinitionV1;
+  readonly state: AppDataCollectionState;
+  readonly terminal: AppDataPresence<{
+    readonly previousState: "purging" | "reconciliation_required";
+    readonly purgeOutcome: "completed" | "reconciled_destroyed";
+  }>;
+  readonly createdAtMs: AppDataClockMs;
+  readonly updatedAtMs: AppDataClockMs;
+}
+
+type AppDataCollectionTransitionIntentV1 =
+  | "compatibility_ready"
+  | "migration_required"
+  | "compatibility_failed"
+  | "migration_started"
+  | "migration_completed_clean"
+  | "migration_completed_with_quarantine"
+  | "migration_failed"
+  | "purge_started"
+  | "purge_completed"
+  | "purge_uncertain"
+  | "reconciled_destroyed"
+  | "reconciled_not_destroyed";
+
+interface AppDataCollectionTransitionCommandV1 {
+  readonly transitionSchemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly owner: OwnerScope;
+  readonly definitionFingerprint: AppDataDigest;
+  readonly intent: AppDataCollectionTransitionIntentV1;
+  readonly acceptedNewerDefinition: AppDataPresence<{
+    readonly definition: CanonicalAppDataCollectionDefinitionV1;
+  }>;
+  readonly clockMs: AppDataClockMs;
+}
+
+type AppDataCollectionAdminProjectionV1 =
+  | Readonly<{
+      kind: "live_state";
+      collectionRef: ExactRef<"app-data-collection">;
+      ownerDigest: AppDataDigest;
+      definitionFingerprint: AppDataDigest;
+      adminState: "active" | "disabled";
+      updatedAtMs: AppDataClockMs;
+    }>
+  | Readonly<{
+      kind: "tombstone_intent";
+      collectionRef: ExactRef<"app-data-collection">;
+      ownerDigest: AppDataDigest;
+      definitionFingerprint: AppDataDigest;
+      previousState: "purging" | "reconciliation_required";
+      purgeOutcome: "completed" | "reconciled_destroyed";
+      updatedAtMs: AppDataClockMs;
+    }>;
+
+type AppDataSecureBodyBindingV1 = AppDataPresence<{
+  readonly ref: ExactRef<"secure-content">;
+}>;
+
+interface AppDataRecordEnvelopeBaseV1 {
+  readonly envelopeSchemaVersion: 1;
+  readonly ref: ExactRef<"app-data-record">;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly owner: OwnerScope;
+  readonly definitionFingerprint: AppDataDigest;
+  readonly recordSchemaVersion: AppDataSchemaVersion;
+  readonly createdAtMs: AppDataClockMs;
+  readonly updatedAtMs: AppDataClockMs;
+  readonly recordFingerprint: AppDataDigest;
+}
+
+interface AppDataLiveRecordEnvelopeV1 extends AppDataRecordEnvelopeBaseV1 {
+  readonly state: "live";
+  readonly metadata: CanonicalJson;
+  readonly secureBody: AppDataSecureBodyBindingV1;
+}
+
+interface AppDataTombstoneRecordEnvelopeV1 extends AppDataRecordEnvelopeBaseV1 {
+  readonly state: "tombstone";
+  readonly lastLiveRef: ExactRef<"app-data-record">;
+  readonly lastLiveFingerprint: AppDataDigest;
+}
+
+interface AppDataQuarantineIssueV1 {
+  readonly code: string; // 1..64 UTF-8, ^[A-Z][A-Z0-9_]*$
+  readonly path: string; // AppDataIssuePathV1
+}
+
+interface AppDataQuarantinedRecordEnvelopeV1 extends AppDataRecordEnvelopeBaseV1 {
+  readonly state: "quarantined";
+  readonly sourceValueDigest: AppDataDigest;
+  readonly issues: readonly AppDataQuarantineIssueV1[]; // 1..16
+  readonly lastValidLive: AppDataPresence<{
+    readonly ref: ExactRef<"app-data-record">;
+    readonly fingerprint: AppDataDigest;
+  }>;
+}
+
+type AppDataRecordEnvelopeV1 =
+  | AppDataLiveRecordEnvelopeV1
+  | AppDataTombstoneRecordEnvelopeV1
+  | AppDataQuarantinedRecordEnvelopeV1;
+
+type AppDataSecureActionV1 =
+  | Readonly<{ kind: "preserve" }>
+  | Readonly<{ kind: "replace"; secureBodyRef: ExactRef<"secure-content"> }>
+  | Readonly<{ kind: "purge" }>;
+
+interface AppDataRecordCommandBaseV1 {
+  readonly commandSchemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly owner: OwnerScope;
+  readonly definitionFingerprint: AppDataDigest;
+  readonly recordSchemaVersion: AppDataSchemaVersion;
+  readonly idempotencyKey: string; // ExactRef id grammar, 1..256
+}
+
+interface AppDataCreateRecordCommandV1 extends AppDataRecordCommandBaseV1 {
+  readonly kind: "create";
+  readonly recordId: string; // ExactRef id grammar
+  readonly expectedRevision: 0;
+  readonly metadata: CanonicalJson;
+  readonly secureBody: AppDataSecureBodyBindingV1;
+}
+
+interface AppDataUpdateRecordCommandV1 extends AppDataRecordCommandBaseV1 {
+  readonly kind: "update";
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision; // === recordRef.revision
+  readonly metadata: CanonicalJson;
+  readonly secureAction: AppDataSecureActionV1;
+}
+
+interface AppDataDeleteRecordCommandV1 extends AppDataRecordCommandBaseV1 {
+  readonly kind: "delete";
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+}
+
+interface AppDataQuarantineRecordCommandV1 extends AppDataRecordCommandBaseV1 {
+  readonly kind: "quarantine";
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+  readonly sourceValueDigest: AppDataDigest;
+  readonly issues: readonly AppDataQuarantineIssueV1[]; // 1..16
+}
+
+interface AppDataRepairRecordCommandV1 extends AppDataRecordCommandBaseV1 {
+  readonly kind: "repair";
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+  readonly metadata: CanonicalJson;
+  readonly secureBody: AppDataSecureBodyBindingV1;
+}
+
+type AppDataRecordCommandV1 =
+  | AppDataCreateRecordCommandV1
+  | AppDataUpdateRecordCommandV1
+  | AppDataDeleteRecordCommandV1
+  | AppDataQuarantineRecordCommandV1
+  | AppDataRepairRecordCommandV1;
+
+type AppDataDomainErrorCode =
+  | "APP_DATA_COLLECTION_INVALID"
+  | "APP_DATA_COLLECTION_INCOMPATIBLE"
+  | "APP_DATA_RECORD_INVALID"
+  | "APP_DATA_RECORD_QUARANTINED"
+  | "APP_DATA_REVISION_CONFLICT"
+  | "APP_DATA_MIGRATION_REQUIRED"
+  | "IDEMPOTENCY_CONFLICT";
+
+interface AppDataDomainError extends Error {
+  readonly code: AppDataDomainErrorCode;
+  readonly retry: "never" | "after_refresh";
+  readonly recovery: "fix_input" | "refresh_ref" | "reconcile" | "migrate";
+  readonly collectionRef?: ExactRef<"app-data-collection">;
+  readonly recordRef?: ExactRef<"app-data-record">;
+  readonly currentRevision?: AppDataRevision;
+  readonly currentSchemaVersion?: AppDataSchemaVersion;
+  readonly targetSchemaVersion?: AppDataSchemaVersion;
+  readonly currentState?: AppDataCollectionState | AppDataRecordState;
+  readonly issue?: Readonly<{ code: string; path: string }>;
+}
+
+type AppDataDomainResult<T> =
+  | Readonly<{ status: "ok"; value: T }>
+  | Readonly<{ status: "error"; error: AppDataDomainError }>;
+```
+
+`message` exact 等于 `code`；`stack` 删除。error 不得携带 owner、schema/metadata/body 值、绝对路径、raw cause 或 Admin/Host error。`issue` 只在 shape/field 校验失败时出现。
+
+#### 0.1.2 Migration chain bound
+
+保留 `recordSchemaVersion ∈ 1..2147483647`，**不**要求 definition 携带完整 `1→N`。
+
+- `migrationBaseSchemaVersion ∈ 1..recordSchemaVersion`
+- `chain.length === recordSchemaVersion - migrationBaseSchemaVersion`
+- `chain.length ∈ 0..64`，因此 `recordSchemaVersion - migrationBaseSchemaVersion ≤ 64`
+- `recordSchemaVersion === 1` 时：`migrationBaseSchemaVersion === 1` 且 `chain` 为空
+- `recordSchemaVersion > 1` 时：`chain.length ≥ 1`；`chain[0].fromSchemaVersion === migrationBaseSchemaVersion`；`chain[i].toSchemaVersion === chain[i].fromSchemaVersion + 1`；`chain[i].fromSchemaVersion === chain[i-1].toSchemaVersion`；`chain[last].toSchemaVersion === recordSchemaVersion`
+- 禁止重复、倒退、跳步、多余步骤、`to !== from+1`
+
+低于 `migrationBaseSchemaVersion` 的既有 record 不能被该 definition 迁移；后继 WO-006 必须 fail closed（`APP_DATA_COLLECTION_INCOMPATIBLE` 或对普通 command 的 `APP_DATA_MIGRATION_REQUIRED`）。P0 retention 只有 `until_explicit_purge`。
+
+`metadata` 的 `secureBodySchema.presence` 必须是 `absent`；`secure_content|mixed` 必须是 `present`。
+
+#### 0.1.3 Canonical projections and identity
+
+Optional 一律用 `presence` discriminant，禁止 missing / `null` / `""` 互换。投影排除正在计算的 output fingerprint。`encodeCanonicalJsonValueV1` wrapper 固定 `{ schemaVersion: 1, value, limits }`。
+
+投影 limits：
+
+```ts
+const APP_DATA_PROJECTION_ENCODING_LIMITS_V1 = {
+  maxDepth: 64,
+  maxNodes: 100000,
+  maxObjectProperties: 10000,
+  maxArrayItems: 10000,
+  maxStringUtf8Bytes: 262144,
+  maxCanonicalBytes: 524288,
+} as const;
+```
+
+metadata 编码复用同一 depth/nodes/container/string ceiling，但 `maxCanonicalBytes = min(definition.limits.maxMetadataBytes, 524288)`。
+
+```text
+refBinding(ref, kind) =
+  SHA256(UTF8("prologue-app-data-ref-binding-v1\0") || canonicalExactRefBytes(ref, kind))
+ownerDigest(owner) = deriveOwnerNamespaceDigest(owner)
+
+definitionFingerprint = SHA256(
+  UTF8("prologue-app-data-collection-definition-v1\0")
+  || CANONICAL_JSON_BYTES(definitionProjection))
+recordFingerprint = SHA256(
+  UTF8("prologue-app-data-record-envelope-v1\0")
+  || CANONICAL_JSON_BYTES(envelopeProjection))
+commandFingerprint = SHA256(
+  UTF8("prologue-app-data-record-command-v1\0")
+  || CANONICAL_JSON_BYTES(commandProjection))
+transitionFingerprint = SHA256(
+  UTF8("prologue-app-data-collection-transition-v1\0")
+  || CANONICAL_JSON_BYTES(transitionProjection))
+```
+
+AppData identity **不**使用 ITEM-05 `FRAME`。`Canonical JSON` 决定 key 顺序。
+
+definitionProjection own keys（不含 `definitionFingerprint`）：
+
+`collectionId`, `dataClass`, `definitionSchemaVersion`, `limits`（内层 `maxBatchMutations`, `maxMetadataBytes`, `maxPageSize`, `maxSecureBodyBytes`）, `metadataSchemaFingerprint`, `migrationBaseSchemaVersion`, `migrationChain`（每步 `fromSchemaVersion`, `migrator.{fingerprint,key,version}`, `toSchemaVersion`）, `quarantinePolicy`, `recordSchemaVersion`, `retention.kind`, `secureBodySchema`（`{presence:"absent"}` 或 `{presence:"present", schemaFingerprint}`）, `validator.{fingerprint,key,version}`。
+
+live envelopeProjection（不含 `recordFingerprint`）：
+
+`collectionRefBinding`, `createdAtMs`, `definitionFingerprint`, `envelopeSchemaVersion`, `metadata`（detached CanonicalJson）, `ownerDigest`, `recordRefBinding`, `recordSchemaVersion`, `secureBody`（`absent` 或 `{presence:"present", refBinding}`）, `state:"live"`, `updatedAtMs`。
+
+tombstone envelopeProjection：
+
+`collectionRefBinding`, `createdAtMs`, `definitionFingerprint`, `envelopeSchemaVersion`, `lastLiveFingerprint`, `lastLiveRefBinding`, `ownerDigest`, `recordRefBinding`, `recordSchemaVersion`, `state:"tombstone"`, `updatedAtMs`。
+
+quarantined envelopeProjection：
+
+`collectionRefBinding`, `createdAtMs`, `definitionFingerprint`, `envelopeSchemaVersion`, `issues`（`{code,path}`）, `lastValidLive`（`absent` 或 `{presence:"present", fingerprint, refBinding}`）, `ownerDigest`, `recordRefBinding`, `recordSchemaVersion`, `sourceValueDigest`, `state:"quarantined"`, `updatedAtMs`。
+
+commandProjection 按 `kind` 闭集：共有 `collectionRefBinding`, `commandSchemaVersion`, `definitionFingerprint`, `idempotencyKey`, `kind`, `ownerDigest`, `recordSchemaVersion`。create 另含 `expectedRevision:0`, `metadata`, `recordId`, `secureBody`。update 另含 `expectedRevision`, `metadata`, `recordRefBinding`, `secureAction`（`preserve` / `{kind:"replace", refBinding}` / `purge`）。delete 另含 `expectedRevision`, `recordRefBinding`。quarantine 另含 `expectedRevision`, `issues`, `recordRefBinding`, `sourceValueDigest`。repair 另含 `expectedRevision`, `metadata`, `recordRefBinding`, `secureBody`。
+
+transitionProjection（不含 `transitionFingerprint`）：
+
+`acceptedNewerDefinition`（`absent` 或 `{presence:"present", definitionFingerprint}`）, `clockMs`, `collectionRefBinding`, `definitionFingerprint`, `intent`, `ownerDigest`, `transitionSchemaVersion`。
+
+Schema 只放 ITEM-05 `schemaFingerprint`。attachment protocol 只放 `key/version/fingerprint`。callback、Clock 对象、random、filesystem path、raw body 永不入值或 preimage。current envelope 的 `recordFingerprint` 必须等于重算值，否则 `APP_DATA_RECORD_INVALID`。
+
+#### 0.1.4 Reducer signatures
+
+所有入口吃 `unknown` closed own-enumerable data object。额外 / symbol / inherited / accessor / class / Proxy trap / cycle / 显式 `undefined` → 对应 `*_INVALID`，不再读其余字段。成功值 detached/deep-frozen，不 alias caller。不 throw 业务错误。
+
+```ts
+function validateCanonicalAppDataCollectionDefinitionV1(
+  input: unknown,
+): AppDataDomainResult<CanonicalAppDataCollectionDefinitionV1>;
+// input 不含 definitionFingerprint；输出填入重算 fingerprint。
+
+function createRegisteredAppDataCollectionSnapshotV1(
+  input: unknown,
+): AppDataDomainResult<AppDataCollectionStateSnapshotV1>;
+// closed keys: definition, owner, collectionRevision, clockMs
+// → state=registered, collectionRef={kind:"app-data-collection", id:collectionId, revision}
+
+function reduceAppDataCollectionStateV1(
+  input: unknown,
+): AppDataDomainResult<Readonly<{
+  next: AppDataCollectionStateSnapshotV1;
+  transitionFingerprint: AppDataDigest;
+  adminProjection: AppDataCollectionAdminProjectionV1;
+}>>;
+// closed keys: current:{presence:"present", snapshot}, transition
+
+function projectAppDataCollectionAdminStateV1(
+  snapshot: AppDataCollectionStateSnapshotV1,
+): AppDataCollectionAdminProjectionV1;
+
+function canonicalizeAppDataRecordCommandV1(
+  input: unknown,
+): AppDataDomainResult<Readonly<{
+  command: AppDataRecordCommandV1;
+  commandFingerprint: AppDataDigest;
+}>>;
+
+function validateAppDataRecordEnvelopeV1(
+  input: unknown,
+): AppDataDomainResult<AppDataRecordEnvelopeV1>;
+
+function reduceAppDataRecordV1(
+  input: unknown,
+): AppDataDomainResult<Readonly<{
+  next: AppDataRecordEnvelopeV1;
+  commandFingerprint: AppDataDigest;
+}>>;
+// closed keys: current, command, definition, collectionState, clockMs
+// current = {presence:"absent"} | {presence:"present", envelope}
+// collectionState = "ready" | "ready_with_quarantine" | "migrating"
+
+function inspectAppDataRecordVisibilityV1(
+  input: unknown,
+): AppDataDomainResult<Readonly<{
+  visibility: "live" | "tombstone";
+  envelope: AppDataRecordEnvelopeV1;
+}>>;
+```
+
+`state === "purged"` 时 `terminal.presence` 必须是 `present`；其余 state 必须是 `absent`。`projectAppDataCollectionAdminStateV1` 只读 snapshot，不查 Admin。
+
+`create/update/delete` 只允许 `collectionState ∈ {ready, ready_with_quarantine}`。`quarantine/repair` 允许再加上 `migrating`。其他 collection state → `APP_DATA_MIGRATION_REQUIRED`。`command.recordSchemaVersion` 必须等于 `definition.recordSchemaVersion`，否则同样 `APP_DATA_MIGRATION_REQUIRED`。
+
+Record 规则：
+
+- create：current absent；`expectedRevision=0`；next live revision 1；`createdAtMs=updatedAtMs=clockMs`
+- update/delete/quarantine：current live；`recordRef`/`expectedRevision` 均等于 current revision；next revision `N+1`（`N=2147483647` → `APP_DATA_RECORD_INVALID`）；`createdAtMs` 保留；`clockMs >= current.updatedAtMs`
+- update `preserve` 复制 current `secureBody`；`replace` 写 present ref；`purge` 写 absent。`dataClass="metadata"` 禁止 `replace` 或 present secure body
+- delete → tombstone；`lastLiveRef/lastLiveFingerprint` 取 current
+- quarantine → quarantined；`lastValidLive.presence="present"` 绑 current；不保存 raw value
+- repair：current quarantined → live；metadata/secure 来自 command
+- tombstone 上任何 command → `APP_DATA_RECORD_INVALID`
+- quarantined 上 create/update/delete/quarantine → `APP_DATA_RECORD_QUARANTINED`
+- live/absent/tombstone 上 repair → `APP_DATA_RECORD_INVALID`
+- present current 上 create → `APP_DATA_RECORD_INVALID`
+- owner / collectionRef / definitionFingerprint 漂移 → `APP_DATA_RECORD_INVALID`
+- revision mismatch → `APP_DATA_REVISION_CONFLICT`
+- ACT-001 不发 `IDEMPOTENCY_CONFLICT`，只签发 `commandFingerprint`
+
+`inspectAppDataRecordVisibilityV1`：live/tombstone 成功；quarantined → `APP_DATA_RECORD_QUARANTINED`。普通 get/list 必须走该函数；repair 不走它。
+
+Collection transition 见 Behavior §1.1。`migration_required` 从 `ready|ready_with_quarantine|failed` 出发时，`acceptedNewerDefinition.presence` 必须是 `present`，且 `newer.collectionId` 相同、`newer.recordSchemaVersion > current.recordSchemaVersion`、`newer.migrationBaseSchemaVersion <= current.recordSchemaVersion`、`newer.definitionFingerprint` 不同。从 `registered` 出发的 `migration_required` 要求 `acceptedNewerDefinition.presence="absent"`（当前 definition 自己就是 target）。`migration_completed_with_quarantine` 仅当 `quarantinePolicy="allow_healthy_records"`。`purged` 终态。非法边 → `APP_DATA_COLLECTION_INCOMPATIBLE`，无 next。
+
+`projectAppDataCollectionAdminStateV1`：`ready|ready_with_quarantine` → `live_state/active`；其余非 `purged` → `live_state/disabled`；`purged` → `tombstone_intent`。这不是 Admin 写入，也不构造 `AdminTombstone`。
+
+Clock 非法或回退 → 对应 `*_INVALID`。Domain 不读系统时钟。
+
+#### 0.1.5 Issue path
+
+选择：**允许** bounded redacted issue path，且只出现在 `error.issue.path`。
+
+`AppDataIssuePathV1`：
+
+- RFC 6901 JSON Pointer；`""` 表示 wrapper root
+- UTF-8 `0..256` bytes；超长截到最后一个仍满足上限的 `/` 段（同 `canonical-json` `boundPath`）
+- 无 unpaired surrogate
+- 段只能是：闭集字段名的 RFC 6901 escape、无前导零的十进制数组下标、或字面量 `<redacted>`
+- 调用方自带的 extra key、任意 string value、绝对路径、secret-shaped 名字不得进入 path；一律写成 `/<redacted>` 并停止下降
+
+`error.message`、log、audit 不得重复 path。schema/metadata 值永不回显。
+
+#### 0.1.6 Compiled schema consumption
+
+ACT-001 不是 raw-schema 入口。`metadataSchema` / `secureBodySchema.schema` 必须是未来 Application 从 ITEM-05 `compileJsonSchemaV1` 拿到的 internal `CompiledJsonSchemaV1`。Domain 只调用 §0.1.8 的 kernel seam 做 closed output + fingerprint 复验，再复制 detached schema / `schemaCanonicalJson` / `schemaFingerprint` / metrics。
+
+禁止：import `packages/sdk/src/function/domain/contract.ts`、复制 compiler、自签第二 schema fingerprint、把 caller digest 当 provenance。Raw compile 与 Admin attachment 解析归 WO-002。
+
+在 `BLOCK-27-001-07` 关闭且 WO-001 重新签发 `ready/ready` 前，`validateCanonicalAppDataCollectionDefinitionV1` 不得实现。
+
+#### 0.1.7 ACT-001 errors
+
+| Code | 触发 | retry | recovery | safe context |
+|---|---|---|---|---|
+| `APP_DATA_COLLECTION_INVALID` | definition/limit/data-class/descriptor/clock/owner shape 非法；compiled-schema seam invalid | never | fix_input | optional `issue` |
+| `APP_DATA_COLLECTION_INCOMPATIBLE` | chain/base-version/state 边/newer definition 不兼容 | never | fix_input | collectionRef, versions, state, optional `issue.code` |
+| `APP_DATA_RECORD_INVALID` | envelope/command/secure action/ref binding/tombstone 复活/repair 用错状态 | never | fix_input | optional record/collection ref, optional `issue` |
+| `APP_DATA_RECORD_QUARANTINED` | 普通可见性或 create/update/delete/quarantine 命中 quarantined | never | reconcile | recordRef, collectionRef, `currentState:"quarantined"` |
+| `APP_DATA_REVISION_CONFLICT` | expectedRevision 或 recordRef.revision ≠ current | after_refresh | refresh_ref | recordRef, `currentRevision` |
+| `APP_DATA_MIGRATION_REQUIRED` | 普通 command 命中非允许 collection state 或 schema version 漂移 | after_refresh | migrate | collectionRef, current/target version, collection state |
+| `IDEMPOTENCY_CONFLICT` | 本 WO 不发射；仅预留 factory | never | fix_input | none |
+
+Precedence（先匹配先返回）：
+
+1. descriptor / hostile graph
+2. 字段 grammar / range
+3. data-class ↔ secure schema/body
+4. compiled-schema seam
+5. migration chain / newer-definition
+6. owner / collection / definition binding
+7. collection state / schema version gate
+8. tombstone 终态、create-on-present、repair-on-non-quarantine
+9. quarantined 普通访问/mutate
+10. revision mismatch
+
+quarantine **成功**不是错误。后继 attachment/Host/batch/purge-uncertain/reconciliation/NOT_FOUND 不在本切片。
+
+#### 0.1.8 Accepted ITEM-05 seam（`BLOCK-27-001-02` closed）
+
+`kernel/contract-schema.ts` 按 accepted WO-001-A 仍是 **type-only**，不能加 runtime。compiler 在 Function Domain，AppData Domain 不得 import。ITEM-03 `parseCompiledJsonSchema` 是 caller-digest 自证，禁止复制。
+
+WO-ITEM-05-002-B `done/accepted`，checkpoint `248041d`，交付唯一 kernel-safe compiled-output provenance owner：
+
+```ts
+// packages/sdk/src/kernel/compiled-schema.ts   owner: ITEM-05
+export type CompiledJsonSchemaOutputIssueCodeV1 =
+  | "COMPILED_SCHEMA_SHAPE_INVALID"
+  | "COMPILED_SCHEMA_DIALECT_UNSUPPORTED"
+  | "COMPILED_SCHEMA_METRICS_INVALID"
+  | "COMPILED_SCHEMA_CANONICAL_MISMATCH"
+  | "COMPILED_SCHEMA_FINGERPRINT_MISMATCH";
+
+export type CompiledJsonSchemaOutputValidationResultV1 =
+  | Readonly<{ status: "valid"; schema: CompiledJsonSchemaV1 }>
+  | Readonly<{
+      status: "invalid";
+      issue: Readonly<{ code: CompiledJsonSchemaOutputIssueCodeV1; path: string }>;
+    }>;
+
+export function validateCompiledJsonSchemaOutputV1(
+  input: unknown,
+): CompiledJsonSchemaOutputValidationResultV1;
+```
+
+算法（ITEM-27 只消费，不复制第二套）：closed-read 恰好 `schemaDialect, schema, schemaCanonicalJson, schemaFingerprint, metrics`；wrapper/metrics extra-first；dialect exact `prologue-json-schema-2020-12@1`；`schemaCanonicalJson` 为 well-formed Unicode 且 UTF-8 `1..262144`；fingerprint `^sha256:[0-9a-f]{64}$`；metrics 闭集且 `canonicalBytes∈1..262144`、`maxDepth∈1..64`、`nodeCount∈1..4096`、`propertyDeclarationCount∈0..4096`、`maxRefHops∈0..64`；用 ITEM-05 private `acceptedSchemaEncodingLimits`（kernel hard caps，`maxCanonicalBytes=262144`）调用 `encodeCanonicalJsonValueV1`；fatal UTF-8(encoder bytes) 必须等于 `schemaCanonicalJson` 且 `metrics.canonicalBytes === bytes.byteLength`；按 CTR-ITEM-05-001 对 **encoder bytes** 复算
+
+`SHA256(UTF8("prologue-json-schema-2020-12-v1\0") || FRAME(UTF8("prologue-json-schema-2020-12@1")) || FRAME(schemaCanonicalBytes))`
+
+必须等于 caller fingerprint。禁止 `UTF8(claimed canonical text)` 在未证明与 encoder bytes 一致时进入 preimage。返回 detached frozen copy。不解释 keyword、不调用 `compileJsonSchemaV1`、不重算除 `canonicalBytes` 外的 metrics。
+
+ITEM-27 只 `import { validateCompiledJsonSchemaOutputV1 } from "../../kernel/compiled-schema.js"`。
+
+#### 0.1.9 Fixture catalog（`BLOCK-27-001-07` open：只剩 success hex）
+
+Fixture file schema 不变。Writer 必须按本表抄写 `packages/sdk/test/item-27/fixtures/{collection-v1,schema-migration-chain,corrupt-records}.json`；不得增删行、改 ID 顺序或自造 expected。
+
+```ts
+interface AppDataDomainFixtureFileV1 {
+  readonly schemaVersion: 1;
+  readonly fixtureId: "FX-ITEM-27-001" | "FX-ITEM-27-003" | "FX-ITEM-27-004";
+  readonly rows: readonly AppDataDomainFixtureRowV1[];
+}
+
+type AppDataDomainFixtureExpectedV1 =
+  | Readonly<{
+      status: "ok";
+      fingerprints: Readonly<Record<string, AppDataDigest>>;
+      nextState?: AppDataCollectionState | AppDataRecordState;
+      nextRevision?: AppDataRevision;
+    }>
+  | Readonly<{
+      status: "error";
+      code: AppDataDomainErrorCode;
+      issuePath?: string;
+    }>;
+
+interface AppDataDomainFixtureRowV1 {
+  readonly id: string;
+  readonly kind: "definition" | "collection-transition" | "record-command" | "record-reduce" | "visibility";
+  readonly input: unknown;
+  readonly expected: AppDataDomainFixtureExpectedV1;
+}
+```
+
+ok 行 `fingerprints` 键闭集：`definition` → `definitionFingerprint`；`collection-transition` → `transitionFingerprint`；`record-command` → `commandFingerprint`；`record-reduce` → `commandFingerprint` + `recordFingerprint`；`visibility` → `recordFingerprint`。success hex 以 §0.1.9.6 为唯一 literal。error 行已是完整 expected，writer 不得改 code / issuePath。
+
+JSON 不能表示的 getter / symbol / inherited / revoked Proxy：只在 `app-data-domain.test.ts` 构造，expected `APP_DATA_COLLECTION_INVALID` 或 `APP_DATA_RECORD_INVALID`，`issuePath=""`，无 digest。
+
+##### 0.1.9.1 Independent digest oracle
+
+只允许 accepted kernel + Node SHA-256，禁止 import `app-data/**`。
+
+1. `CANONICAL_JSON_BYTES(value)` = `encodeCanonicalJsonValueV1({ schemaVersion: 1, value, limits: APP_DATA_PROJECTION_ENCODING_LIMITS_V1 })` 的 `bytes`。失败则本向量非法。
+2. `SHA256` = Node `createHash("sha256")` 或 accepted `sha256Digest`；输出 `sha256:` + 64 lowercase hex。
+3. `ownerDigest`、`refBinding`、四个 fingerprint 公式见 §0.1.3。`deriveOwnerNamespaceDigest` / `canonicalExactRefBytes` 用 accepted ITEM-02 / ITEM-06 实现或与之 byte-equal 的公式。
+4. Protocol 字段不是 Domain 重算值。本 fixture 的 validator / migrator fingerprint 固定为  
+   `SHA256(UTF8("prologue-app-data-fx-protocol-v1\0" + key + ":" + version))`。
+5. `sourceValueDigest` 固定为  
+   `SHA256(UTF8("prologue-app-data-fx-source-v1\0rec.note.01"))`。
+6. 填 hex 时必须先独立复算 ITEM-05 `valid-object-closed-reversed` / `valid-scalar-null` 的 schema fingerprint，分别等于  
+   `sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e` 与  
+   `sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9`。
+7. `update.secureAction` 投影字面量是 `"preserve"` / `"purge"` / `{kind:"replace", refBinding}`，不是 command 对象原样。
+8. `suffix64Chain[i]`（`i=0..63`）：`fromSchemaVersion=1+i`，`toSchemaVersion=2+i`，`migrator.key="appdata.migrator.step."+(1+i)`，`migrator.version="1.0."+(1+i)`，fingerprint 按第 4 步。`suffix65Chain` 同规则 `i=0..64`。
+
+##### 0.1.9.2 Shared literals
+
+```text
+OWNER = { appId: "app.item27.fx", ownerSubjectId: "owner.item27.fx.001" }
+CLOCK0 = 1700000000000
+CLOCK1 = 1700000001000
+CLOCK2 = 1700000002000
+CLOCK3 = 1700000003000
+CLOCK4 = 1700000004000
+REC_ID = "rec.note.01"
+SEC_ID = "sec.note.01"
+META = { enabled: true, name: "note-01" }
+META_B = { enabled: false, name: "note-02" }
+META_ALT = { enabled: true, name: "note-alt" }
+ISSUE = { code: "METADATA_INVALID", path: "/name" }
+```
+
+`SCHEMA_OBJECT` / `SCHEMA_NULL` 分别是 ITEM-05 `FX-ITEM-05-017` 的 `valid-object-closed-reversed` / `valid-scalar-null` **input** 整对象（含已接受的 `schemaCanonicalJson` / `schemaFingerprint` / `metrics`）。
+
+```text
+VALIDATOR = { key: "appdata.validator.v1", version: "1.0.0", fingerprint: sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb }
+MIG_1_2 = { key: "appdata.migrator.1to2", version: "1.0.0", fingerprint: sha256:1143a76bb16b8cae59ce334eeb62c1e416fea7acb303fc9e3ca0eb779d695a03 }
+MIG_2_3 = { key: "appdata.migrator.2to3", version: "1.0.0", fingerprint: sha256:fb85d982e77330fef4f58f7c357b342768152fbaac5a780397ef5b20238bc0f5 }
+LIMITS_DEFAULT = { maxMetadataBytes: 4096, maxSecureBodyBytes: 1024, maxBatchMutations: 10, maxPageSize: 50 }
+LIMITS_MIN = { maxMetadataBytes: 1, maxSecureBodyBytes: 1, maxBatchMutations: 1, maxPageSize: 1 }
+LIMITS_MAX = { maxMetadataBytes: 524288, maxSecureBodyBytes: 65536, maxBatchMutations: 100, maxPageSize: 200 }
+```
+
+`DEF(overrides)` 默认：`collectionId="notes.v1"`，`recordSchemaVersion=1`，`migrationBaseSchemaVersion=1`，`dataClass="metadata"`，`metadataSchema=SCHEMA_OBJECT`，`secureBodySchema={presence:"absent"}`，`validator=VALIDATOR`，`migrationChain=[]`，`limits=LIMITS_DEFAULT`，`retention={kind:"until_explicit_purge"}`，`quarantinePolicy="allow_healthy_records"`。definition **input 不含** `definitionFingerprint`。
+
+| 名 | overrides |
+|---|---|
+| `DEF-01` | （默认） |
+| `DEF-02` | `collectionId="notes.secure.v1"`，`dataClass="secure_content"`，`secureBodySchema={presence:"present", schema:SCHEMA_NULL}`，`quarantinePolicy="fail_collection"` |
+| `DEF-03` | `collectionId="notes.mixed.v1"`，`dataClass="mixed"`，`secureBodySchema={presence:"present", schema:SCHEMA_NULL}` |
+| `DEF-04` | `recordSchemaVersion=3`，`migrationChain=[{from:1,to:2,migrator:MIG_1_2},{from:2,to:3,migrator:MIG_2_3}]` |
+| `DEF-05` | `collectionId="notes.limits.min"`，`limits=LIMITS_MIN` |
+| `DEF-06` | `collectionId="notes.limits.max"`，`limits=LIMITS_MAX` |
+| `DEF-07` | `collectionId="notes.suffix64.v1"`，`recordSchemaVersion=65`，`migrationChain=suffix64Chain` |
+
+`CANON(def)` = `DEF(overrides)` 加上独立算出的 `definitionFingerprint`。`collectionRef(id)` = `{kind:"app-data-collection", id, revision:1}`。`recordRef(rev)` = `{kind:"app-data-record", id:REC_ID, revision:rev}`。`secureRef(id, rev=1)` = `{kind:"secure-content", id, revision:rev}`。
+
+`SNAP(def, state, updatedAtMs, terminal?)`：
+
+```text
+{
+  stateSchemaVersion: 1,
+  collectionRef: collectionRef(def.collectionId),
+  owner: OWNER,
+  definition: CANON(def),
+  state,
+  terminal: terminal ?? { presence: "absent" },
+  createdAtMs: CLOCK0,
+  updatedAtMs
+}
+```
+
+`TR(def, intent, newer?)`：
+
+```text
+{
+  transitionSchemaVersion: 1,
+  collectionRef: collectionRef(def.collectionId),
+  owner: OWNER,
+  definitionFingerprint: CANON(def).definitionFingerprint,
+  intent,
+  acceptedNewerDefinition: newer
+    ? { presence: "present", definition: CANON(newer) }
+    : { presence: "absent" },
+  clockMs: CLOCK1
+}
+```
+
+`reduceCollection` input = `{ current: { presence: "present", snapshot }, transition }`。
+
+##### 0.1.9.3 `FX-ITEM-27-001` 行序（`collection-v1.json`）
+
+| id | kind | input | expected |
+|---|---|---|---|
+| `DEF-01-metadata-v1-empty-chain` | definition | `DEF-01` | ok；`definitionFingerprint=UNCOMPUTED` |
+| `DEF-01-key-order-permutation` | definition | `DEF-01` 顶层 own key 换成 `validator,retention,limits,quarantinePolicy,secureBodySchema,migrationChain,metadataSchema,dataClass,migrationBaseSchemaVersion,recordSchemaVersion,collectionId` 的字面顺序；值相同 | ok；fingerprint **必须等于** `DEF-01` |
+| `DEF-02-secure-v1` | definition | `DEF-02` | ok；`UNCOMPUTED` |
+| `DEF-03-mixed-v1` | definition | `DEF-03` | ok；`UNCOMPUTED` |
+| `DEF-05-limits-min` | definition | `DEF-05` | ok；`UNCOMPUTED` |
+| `DEF-06-limits-max` | definition | `DEF-06` | ok；`UNCOMPUTED` |
+| `NEG-DEF-extra-key` | definition | `DEF-01` + own key `note:true` | error `APP_DATA_COLLECTION_INVALID`；`issuePath="/<redacted>"` |
+| `NEG-DEF-raw-schema` | definition | `DEF-01` 但 `metadataSchema={type:"object"}` | error `APP_DATA_COLLECTION_INVALID`；`issuePath="/metadataSchema/<redacted>"` |
+| `NEG-DEF-compiled-fingerprint-tamper` | definition | `DEF-01` 但 `metadataSchema.schemaFingerprint` 末位改 `8` | error `APP_DATA_COLLECTION_INVALID`；`issuePath="/metadataSchema/schemaFingerprint"` |
+| `NEG-DEF-metadata-with-secure-schema` | definition | `DEF-01` + `secureBodySchema={presence:"present", schema:SCHEMA_NULL}` | error `APP_DATA_COLLECTION_INVALID`；`issuePath="/secureBodySchema"` |
+| `NEG-DEF-secure-without-schema` | definition | `DEF-02` 但 `secureBodySchema={presence:"absent"}` | error `APP_DATA_COLLECTION_INVALID`；`issuePath="/secureBodySchema"` |
+| `NEG-DEF-limits-max-plus-1` | definition | `DEF-01` 但 `limits.maxMetadataBytes=524289` | error `APP_DATA_COLLECTION_INVALID`；`issuePath="/limits/maxMetadataBytes"` |
+| `TR-01-registered-to-ready` | collection-transition | `SNAP(DEF-01,"registered",CLOCK0)` + `TR(DEF-01,"compatibility_ready")` | ok；`nextState="ready"`；`transitionFingerprint=UNCOMPUTED` |
+| `TR-02-registered-to-migration-required` | collection-transition | registered + `migration_required`；newer absent | ok；`nextState="migration_required"`；`UNCOMPUTED` |
+| `TR-03-registered-to-failed` | collection-transition | registered + `compatibility_failed` | ok；`nextState="failed"`；`UNCOMPUTED` |
+| `TR-11-ready-to-purging` | collection-transition | `SNAP(DEF-01,"ready",CLOCK0)` + `purge_started` | ok；`nextState="purging"`；`UNCOMPUTED` |
+| `TR-12-ready-with-quarantine-to-purging` | collection-transition | `ready_with_quarantine` + `purge_started` | ok；`nextState="purging"`；`UNCOMPUTED` |
+| `TR-13-failed-to-purging` | collection-transition | `failed` + `purge_started` | ok；`nextState="purging"`；`UNCOMPUTED` |
+| `TR-14-purging-to-purged` | collection-transition | `purging` + `purge_completed` | ok；`nextState="purged"`；`UNCOMPUTED`。next.terminal=`{presence:"present", previousState:"purging", purgeOutcome:"completed"}` |
+| `TR-15-purging-to-reconciliation` | collection-transition | `purging` + `purge_uncertain` | ok；`nextState="reconciliation_required"`；`UNCOMPUTED` |
+| `TR-16-reconciliation-to-purged` | collection-transition | `reconciliation_required` + `reconciled_destroyed` | ok；`nextState="purged"`；`UNCOMPUTED`。next.terminal=`{presence:"present", previousState:"reconciliation_required", purgeOutcome:"reconciled_destroyed"}` |
+| `TR-17-reconciliation-to-purging` | collection-transition | `reconciliation_required` + `reconciled_not_destroyed` | ok；`nextState="purging"`；`UNCOMPUTED`。next.terminal absent |
+| `NEG-TR-purged-terminal` | collection-transition | `SNAP(DEF-01,"purged",CLOCK0,{presence:"present", previousState:"purging", purgeOutcome:"completed"})` + `compatibility_ready` | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-registered-with-newer` | collection-transition | registered + `migration_required` + newer=`DEF-04` | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-ready-compatibility-ready` | collection-transition | ready + `compatibility_ready` | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-owner-drift` | collection-transition | ready；transition.owner.ownerSubjectId=`owner.item27.fx.OTHER` | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-ref-drift` | collection-transition | ready；transition.collectionRef.id=`notes.other.v1` | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-definition-fp-drift` | collection-transition | ready；transition.definitionFingerprint 末位改 `8` | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-clock-rollback` | collection-transition | `SNAP(DEF-01,"ready",CLOCK1)` + `purge_started` 但 `clockMs=CLOCK0` | error `APP_DATA_COLLECTION_INVALID`；`issuePath="/clockMs"` |
+| `CMD-01-create-metadata` | record-command | 见 §0.1.9.5 `CMD_CREATE` | ok；`commandFingerprint=UNCOMPUTED` |
+| `CMD-02-update-a` | record-command | `CMD_UPDATE_A` | ok；`UNCOMPUTED` |
+| `CMD-03-update-b` | record-command | `CMD_UPDATE_B` | ok；`UNCOMPUTED`，且 **必须 ≠** `CMD-02` |
+| `REC-01-create-live-rev1` | record-reduce | current absent；`CMD_CREATE`；`definition=CANON(DEF-01)`；`collectionState="ready"`；`clockMs=CLOCK2` | ok；`nextState="live"`；`nextRevision=1`；`UNCOMPUTED` |
+| `REC-02-update-live-rev2` | record-reduce | current=`LIVE1`；`CMD_UPDATE_A`；ready；`CLOCK3` | ok；`nextState="live"`；`nextRevision=2`；`UNCOMPUTED` |
+| `REC-03-delete-tombstone-rev2` | record-reduce | current=`LIVE1`；`CMD_DELETE`；ready；`CLOCK3` | ok；`nextState="tombstone"`；`nextRevision=2`；`UNCOMPUTED` |
+
+`CMD-01` 与把 `CMD_CREATE` own key 打乱后的 canonicalize 必须得到同一 `commandFingerprint`（fingerprint permutation）。该 permutation 只在 test 内再喂一次，不另占 JSON 行。
+
+##### 0.1.9.4 `FX-ITEM-27-003` 行序（`schema-migration-chain.json`）
+
+| id | kind | input | expected |
+|---|---|---|---|
+| `DEF-04-suffix-base-to-plus2` | definition | `DEF-04` | ok；`UNCOMPUTED` |
+| `DEF-07-suffix-64` | definition | `DEF-07` | ok；`UNCOMPUTED` |
+| `NEG-DEF-chain-gap` | definition | `DEF-04` 但第二步 `fromSchemaVersion=3,toSchemaVersion=4` | error `APP_DATA_COLLECTION_INCOMPATIBLE`；`issuePath="/migrationChain/1/fromSchemaVersion"` |
+| `NEG-DEF-base-mismatch` | definition | `recordSchemaVersion=3`，`migrationBaseSchemaVersion=2`，`migrationChain=[{from:1,to:2,migrator:MIG_1_2}]` | error `APP_DATA_COLLECTION_INCOMPATIBLE`；`issuePath="/migrationChain/0/fromSchemaVersion"` |
+| `NEG-DEF-suffix-65` | definition | `collectionId="notes.suffix65.v1"`，`recordSchemaVersion=66`，`migrationBaseSchemaVersion=1`，`migrationChain=suffix65Chain` | error `APP_DATA_COLLECTION_INCOMPATIBLE`；`issuePath="/migrationChain"` |
+| `NEG-DEF-chain-duplicate` | definition | `record=3,base=1`，chain 两步均为 `{from:1,to:2,migrator:MIG_1_2}` | error `APP_DATA_COLLECTION_INCOMPATIBLE`；`issuePath="/migrationChain/1/fromSchemaVersion"` |
+| `NEG-DEF-chain-backward` | definition | `record=3,base=1`，`[{from:1,to:2,MIG_1_2},{from:2,to:1,MIG_2_3}]` | error `APP_DATA_COLLECTION_INCOMPATIBLE`；`issuePath="/migrationChain/1/toSchemaVersion"` |
+| `NEG-DEF-chain-extra` | definition | `record=2,base=1`，chain=`DEF-04` 的两步 | error `APP_DATA_COLLECTION_INCOMPATIBLE`；`issuePath="/migrationChain"` |
+| `TR-04-ready-to-migration-required` | collection-transition | `SNAP(DEF-01,"ready",CLOCK0)` + `TR(DEF-01,"migration_required",DEF-04)` | ok；`nextState="migration_required"`；next.definition=`CANON(DEF-04)`；`UNCOMPUTED` |
+| `TR-05-ready-with-quarantine-to-migration-required` | collection-transition | `ready_with_quarantine` + newer `DEF-04` | ok；`nextState="migration_required"`；`UNCOMPUTED` |
+| `TR-06-failed-to-migration-required` | collection-transition | `failed` + newer `DEF-04` | ok；`nextState="migration_required"`；`UNCOMPUTED` |
+| `TR-07-migration-required-to-migrating` | collection-transition | `SNAP(DEF-04,"migration_required",CLOCK0)` + `migration_started` | ok；`nextState="migrating"`；`UNCOMPUTED` |
+| `TR-08-migrating-to-ready` | collection-transition | `SNAP(DEF-04,"migrating",CLOCK0)` + `migration_completed_clean` | ok；`nextState="ready"`；`UNCOMPUTED` |
+| `TR-09-migrating-to-ready-with-quarantine` | collection-transition | `SNAP(DEF-01,"migrating",CLOCK0)` + `migration_completed_with_quarantine` | ok；`nextState="ready_with_quarantine"`；`UNCOMPUTED` |
+| `TR-10-migrating-to-failed` | collection-transition | `SNAP(DEF-01,"migrating",CLOCK0)` + `migration_failed` | ok；`nextState="failed"`；`UNCOMPUTED` |
+| `NEG-TR-ready-migration-required-absent-newer` | collection-transition | ready + `migration_required` + newer absent | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-newer-same-fingerprint` | collection-transition | ready `DEF-01` + newer 也是 `DEF-01`（同 fingerprint） | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-newer-version-not-greater` | collection-transition | ready `DEF-04` + newer `DEF-01`（v3→v1） | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-newer-base-above-current` | collection-transition | ready `DEF-01` + newer=`DEF-04` 但 `migrationBaseSchemaVersion=2` | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-newer-collection-id-mismatch` | collection-transition | ready `DEF-01` + newer=`DEF-04` 但 `collectionId="notes.other.v1"` | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+| `NEG-TR-migrating-quarantine-fail-policy` | collection-transition | `SNAP(DEF-02,"migrating",CLOCK0)` + `migration_completed_with_quarantine` | error `APP_DATA_COLLECTION_INCOMPATIBLE` |
+
+##### 0.1.9.5 Record / visibility 积木与 `FX-ITEM-27-004`
+
+```text
+CMD_CREATE = {
+  commandSchemaVersion: 1, kind: "create",
+  collectionRef: collectionRef("notes.v1"), owner: OWNER,
+  definitionFingerprint: CANON(DEF-01).definitionFingerprint,
+  recordSchemaVersion: 1, idempotencyKey: "idem.create.01",
+  recordId: REC_ID, expectedRevision: 0, metadata: META,
+  secureBody: { presence: "absent" }
+}
+CMD_UPDATE_A = { kind:"update", idempotencyKey:"idem.update.a",
+  recordRef: recordRef(1), expectedRevision: 1, metadata: META_B,
+  secureAction: { kind: "preserve" }, 其余同 CMD_CREATE 的 collection/owner/definition/schema }
+CMD_UPDATE_B = CMD_UPDATE_A 但 idempotencyKey="idem.update.b" 且 metadata=META_ALT
+CMD_DELETE = { kind:"delete", idempotencyKey:"idem.delete.01",
+  recordRef: recordRef(1), expectedRevision: 1, 无 metadata/secure }
+CMD_QUARANTINE = { kind:"quarantine", idempotencyKey:"idem.quarantine.01",
+  recordRef: recordRef(1), expectedRevision: 1,
+  sourceValueDigest: §0.1.9.1 第 5 步, issues: [ISSUE] }
+CMD_REPAIR = { kind:"repair", idempotencyKey:"idem.repair.01",
+  recordRef: recordRef(2), expectedRevision: 2, metadata: META,
+  secureBody: { presence: "absent" } }
+CMD_CREATE_SECURE / CMD_CREATE_MIXED = create；collection/definition 换 DEF-02 / DEF-03；
+  idempotencyKey = "idem.create.secure.01" / "idem.create.mixed.01"；
+  secureBody = { presence:"present", ref: secureRef(SEC_ID) }
+CMD_UPDATE_REPLACE = mixed update；idempotencyKey="idem.update.replace"；
+  recordRef(1)；metadata=META_B；
+  secureAction={ kind:"replace", secureBodyRef: secureRef("sec.note.02") }
+CMD_UPDATE_PURGE = 同上但 idempotencyKey="idem.update.purge"；secureAction={kind:"purge"}
+```
+
+`LIVE1` / `LIVE2` / `TOMB2` / `QUAR2` / `LIVE3` / `LIVE_MAX` / `LIVE1_SECURE` / `LIVE1_MIXED` 是按 §0.1.3 由对应 next envelope 独立投影后的 **完整 envelope 值**（含 `recordFingerprint=UNCOMPUTED`）。`createdAtMs` 一律 `CLOCK2`；create 的 `updatedAtMs=CLOCK2`；update/delete/quarantine 的 `updatedAtMs=CLOCK3`；repair 的 `updatedAtMs=CLOCK4`。`LIVE_MAX.ref.revision=2147483647`。`QUAR2.issues=[ISSUE]`，`lastValidLive` 绑 `LIVE1`。
+
+`reduceRecord` input = `{ current, command, definition, collectionState, clockMs }`。create 的 `current={presence:"absent"}`；其余 `{presence:"present", envelope}`。
+
+| id | kind | input | expected |
+|---|---|---|---|
+| `REC-04-quarantine-rev2` | record-reduce | `LIVE1` + `CMD_QUARANTINE`；ready；`CLOCK3` | ok；`nextState="quarantined"`；`nextRevision=2`；`UNCOMPUTED`。next 不得含 raw metadata/body |
+| `REC-05-repair-live-rev3` | record-reduce | `QUAR2` + `CMD_REPAIR`；ready；`CLOCK4` | ok；`nextState="live"`；`nextRevision=3`；`UNCOMPUTED` |
+| `REC-06-create-secure-rev1` | record-reduce | absent + `CMD_CREATE_SECURE`；`CANON(DEF-02)`；ready；`CLOCK2` | ok；`live` / `1`；`UNCOMPUTED` |
+| `REC-07-create-mixed-rev1` | record-reduce | absent + `CMD_CREATE_MIXED`；`CANON(DEF-03)`；ready；`CLOCK2` | ok；`live` / `1`；`UNCOMPUTED` |
+| `REC-08-update-replace-rev2` | record-reduce | `LIVE1_MIXED` + `CMD_UPDATE_REPLACE`；ready；`CLOCK3` | ok；`live` / `2`；`UNCOMPUTED` |
+| `REC-09-update-purge-rev2` | record-reduce | `LIVE1_MIXED` + `CMD_UPDATE_PURGE`；ready；`CLOCK3` | ok；`live` / `2`；secureBody absent；`UNCOMPUTED` |
+| `VIS-01-live` | visibility | `LIVE1` | ok；`UNCOMPUTED`（= `LIVE1` 的 recordFingerprint） |
+| `VIS-02-tombstone` | visibility | `TOMB2` | ok；`UNCOMPUTED` |
+| `VIS-03-quarantined` | visibility | `QUAR2` | error `APP_DATA_RECORD_QUARANTINED` |
+| `NEG-REC-tombstone-update` | record-reduce | `TOMB2` + `CMD_UPDATE_A`（recordRef/expected 改为 2） | error `APP_DATA_RECORD_INVALID` |
+| `NEG-REC-quarantined-update` | record-reduce | `QUAR2` + update expected 2 | error `APP_DATA_RECORD_QUARANTINED` |
+| `NEG-REC-quarantined-delete` | record-reduce | `QUAR2` + delete expected 2 | error `APP_DATA_RECORD_QUARANTINED` |
+| `NEG-REC-quarantined-create` | record-reduce | `QUAR2` + `CMD_CREATE` | error `APP_DATA_RECORD_QUARANTINED` |
+| `NEG-REC-repair-on-live` | record-reduce | `LIVE1` + repair expected 1 | error `APP_DATA_RECORD_INVALID` |
+| `NEG-REC-create-on-present` | record-reduce | `LIVE1` + `CMD_CREATE` | error `APP_DATA_RECORD_INVALID` |
+| `NEG-REC-revision-conflict` | record-reduce | `LIVE1` + `CMD_UPDATE_A` 但 `expectedRevision=2` 且 `recordRef.revision=2` | error `APP_DATA_REVISION_CONFLICT` |
+| `NEG-REC-revision-overflow` | record-reduce | `LIVE_MAX` + update `expectedRevision=2147483647` | error `APP_DATA_RECORD_INVALID` |
+| `NEG-REC-owner-drift` | record-reduce | `LIVE1` + `CMD_UPDATE_A` 但 ownerSubjectId=`owner.item27.fx.OTHER` | error `APP_DATA_RECORD_INVALID` |
+| `NEG-REC-collection-drift` | record-reduce | `LIVE1` + update 但 `collectionRef.id="notes.other.v1"` | error `APP_DATA_RECORD_INVALID` |
+| `NEG-REC-definition-drift` | record-reduce | `LIVE1` + update 但 definitionFingerprint 末位改 `8` | error `APP_DATA_RECORD_INVALID` |
+| `NEG-REC-metadata-replace-secure` | record-reduce | `LIVE1` + update `secureAction={kind:"replace", secureBodyRef:secureRef(SEC_ID)}` | error `APP_DATA_RECORD_INVALID`；`issuePath="/secureAction"` |
+| `NEG-REC-clock-rollback` | record-reduce | `LIVE1`（updatedAtMs=`CLOCK3`）+ update `clockMs=CLOCK2` | error `APP_DATA_RECORD_INVALID`；`issuePath="/clockMs"` |
+| `NEG-REC-schema-version-drift` | record-reduce | absent + `CMD_CREATE` 但 `recordSchemaVersion=2`；`CANON(DEF-01)`；ready | error `APP_DATA_MIGRATION_REQUIRED` |
+| `NEG-REC-collection-state-registered` | record-reduce | absent + `CMD_CREATE`；`collectionState="registered"` | error `APP_DATA_MIGRATION_REQUIRED` |
+| `CMD-04-delete` | record-command | `CMD_DELETE` | ok；`UNCOMPUTED` |
+| `CMD-05-quarantine` | record-command | `CMD_QUARANTINE` | ok；`UNCOMPUTED` |
+| `CMD-06-repair` | record-command | `CMD_REPAIR` | ok；`UNCOMPUTED` |
+| `CMD-07-create-secure` | record-command | `CMD_CREATE_SECURE` | ok；`UNCOMPUTED` |
+| `CMD-08-create-mixed` | record-command | `CMD_CREATE_MIXED` | ok；`UNCOMPUTED` |
+| `CMD-09-update-replace` | record-command | `CMD_UPDATE_REPLACE` | ok；`UNCOMPUTED` |
+| `CMD-10-update-purge` | record-command | `CMD_UPDATE_PURGE` | ok；`UNCOMPUTED` |
+
+`LIVE1` / `TOMB2` / `QUAR2` 的 `recordFingerprint` 必须分别等于 `REC-01` / `REC-03` / `REC-04` 的 next `recordFingerprint`。`createRegisteredAppDataCollectionSnapshotV1({definition:DEF-01, owner:OWNER, collectionRevision:1, clockMs:CLOCK0})` 的成功值必须 byte-equal `SNAP(DEF-01,"registered",CLOCK0)`；不另占 fixture 行。
+
+##### 0.1.9.6 Independent success-path hex（关 07）
+
+下列 hex 由 accepted kernel 独立算出：`encodeCanonicalJsonValueV1` + `sha256Digest` + `deriveOwnerNamespaceDigest` + `canonicalExactRefBytes`。复算时先核对 ITEM-05 `valid-object-closed-reversed` / `valid-scalar-null` fingerprint 仍为 `sha256:316083f1…75d36e` / `sha256:d3306531…ae6ac9`。禁止 import `app-data/**` 或用 candidate 回填。
+
+```text
+ownerDigest = sha256:c480f3ae532d5394594d4c39dbf7d7295fa6001ec0043dea08d6cebda7e9a4f7
+sourceValueDigest = sha256:f7e3cf885bde6e4c554acb0379cb710e5c14dca3b127c1e570cf42139f2c928d
+VALIDATOR.fingerprint = sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb
+MIG_1_2.fingerprint = sha256:1143a76bb16b8cae59ce334eeb62c1e416fea7acb303fc9e3ca0eb779d695a03
+MIG_2_3.fingerprint = sha256:fb85d982e77330fef4f58f7c357b342768152fbaac5a780397ef5b20238bc0f5
+DEF-01.definitionFingerprint = sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f
+DEF-02.definitionFingerprint = sha256:1e8bc7f376b079e2fae479ac13fdac36ef704c5d87e65e1598a12d2126f90fc7
+DEF-03.definitionFingerprint = sha256:36537417316cc2084e56b092f4ffb83c3ebc3dbee0ee5598388679ce5e254af9
+DEF-04.definitionFingerprint = sha256:e03b67e508ae295df2053827c43ab95d9b183a20a8b3b1d56fe8f14f13ca4a93
+DEF-05.definitionFingerprint = sha256:c181ed8061468abf7a25f8729a3d3449a88621d7fe3d213ed67d4660d798baac
+DEF-06.definitionFingerprint = sha256:9db5fea2fd3f0d8568852bc2403ea532c81d79843c1fd9440f1c49fe6ff750c3
+DEF-07.definitionFingerprint = sha256:ceb7e85db299e081b4dc00af521f0950d7a665ba819c302439d02a29a7b64a19
+TR-01.transitionFingerprint = sha256:e554477a7e260aa3752ebfd65c5160eded8d5b047ab7b1f39466b57b790abd67
+TR-02.transitionFingerprint = sha256:d2489ee507c195c2e4835e7123d31a5cedd0e48dd9cd3e5e29cf24f027fb5181
+TR-03.transitionFingerprint = sha256:5be6b0739e60887b6307cde101a3588d82c997e9a9a5f72b322220358ecdc022
+TR-04.transitionFingerprint = sha256:2c5e6a25ee1957f3914398fbf1a28cdc35dff5aed7fb9edcf71e9f01e2b43e77
+TR-05.transitionFingerprint = sha256:2c5e6a25ee1957f3914398fbf1a28cdc35dff5aed7fb9edcf71e9f01e2b43e77
+TR-06.transitionFingerprint = sha256:2c5e6a25ee1957f3914398fbf1a28cdc35dff5aed7fb9edcf71e9f01e2b43e77
+TR-07.transitionFingerprint = sha256:548d94bdc98f19435e56f25bc9b4c76675c6f21b4ea66894342178fe0a87e016
+TR-08.transitionFingerprint = sha256:3e61cf8795eec21b15736ce4a78f0f2e711d17b0633664c48910fd11e476f842
+TR-09.transitionFingerprint = sha256:21c6ccdf10f28c8b7d9697b5c54cc8dd2b5b86d97de4dc4d3637bcc1b7077cfa
+TR-10.transitionFingerprint = sha256:92943765050fab3d5929e9db584f7e408b6f2c496157c9e29e516244d9a61264
+TR-11.transitionFingerprint = sha256:0667b44cd45c2dbc8ff6bc6823602623d49128aa37d4bb5aa8f32f926d1ac784
+TR-12.transitionFingerprint = sha256:0667b44cd45c2dbc8ff6bc6823602623d49128aa37d4bb5aa8f32f926d1ac784
+TR-13.transitionFingerprint = sha256:0667b44cd45c2dbc8ff6bc6823602623d49128aa37d4bb5aa8f32f926d1ac784
+TR-14.transitionFingerprint = sha256:2fd418d150b598f2b1b680c68c826c868b829d5636278d71ff1ea256b153db98
+TR-15.transitionFingerprint = sha256:6322c719876a5da7ef251cc996540119064bf64a521ce78238eabac36ee10cd0
+TR-16.transitionFingerprint = sha256:bee6ed71b648949f30ac30d94b93d6a54ba867bb03752a3350d93de57c3a919a
+TR-17.transitionFingerprint = sha256:8b7d1ae3bcb600d6499e23d315f9af5607fc477c26de292a705b98c33834c72e
+CMD-01.commandFingerprint = sha256:d795cf19c71061428ed21e525f5f7f00f3d471840219d70f37fe279a6b507056
+CMD-02.commandFingerprint = sha256:7e039d5a3518b4baa091a1d4f1e291036854166b79bea15728085545194d4d12
+CMD-03.commandFingerprint = sha256:ef3a1141256a20e583c7bcd87bd1ef8d4669bd6814f2bf0be620ca9e7f18d4c2
+CMD-04.commandFingerprint = sha256:3482f5aeb1ca2e081675f74dfbb9aa1f834ea10470bfd54a06b35676e62eff79
+CMD-05.commandFingerprint = sha256:68b17fa909e1d317805f8e68af85e081943deac07367ffb1114450166a64e95f
+CMD-06.commandFingerprint = sha256:662ff0b4f6979feffeb2592554c3d35052e71014dbb8a0f8c8ec6050335dcc1d
+CMD-07.commandFingerprint = sha256:3a29b0811bfac2add334a1a78c409ac05b2ecbf7306a2139db19102a614aff7e
+CMD-08.commandFingerprint = sha256:6e58b5d61108f7426d0e63f36bb89a387bf555f7d6839674103dd3d27356a27e
+CMD-09.commandFingerprint = sha256:4170757b6fdc716d6e816f942aac8c91ea5f1f31431b40a29cc29247527bd414
+CMD-10.commandFingerprint = sha256:16236d812031f792b067818474e801035a7d8b8ac6569ea25bb0ea40b646a3a9
+REC-01.recordFingerprint = sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71
+REC-02.recordFingerprint = sha256:78bda7ee288357b8c28a01966bc0f78727cc34e1235de9ef4ae642f2dabc5d41
+REC-03.recordFingerprint = sha256:97d93ac2e5982d8232dfb2fe62bee87260b6f6d0bcb6b1fd711d04e6a5bd3362
+REC-04.recordFingerprint = sha256:bc598a021e175033ed431564e357dfb4b9f5ca08f3d72e63050b2a1b864608ad
+REC-05.recordFingerprint = sha256:690ca77bc084699a017685ed74cc970a5654f1833dfec5f003c0c0076ca01605
+REC-06.recordFingerprint = sha256:c224a941e58adf5119e26fecca3374574c63ffabd3a8dd63978a824cd7bc1e65
+REC-07.recordFingerprint = sha256:25961154029887abfda24a509a9bb4d30b9ffc07bed9b083aa75373ac8ea3f57
+REC-08.recordFingerprint = sha256:92a718455d517dd8ed4b77039768493c51e59248e3f5ccc696031bee14418a70
+REC-09.recordFingerprint = sha256:a505155c6004b5f37b6a184790de5e67b4888434a8297d437a551375937c8e6b
+VIS-01.recordFingerprint = sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71
+VIS-02.recordFingerprint = sha256:97d93ac2e5982d8232dfb2fe62bee87260b6f6d0bcb6b1fd711d04e6a5bd3362
+```
+
+`suffix64Chain[i].migrator.fingerprint`（`i=0..63`）按 §0.1.9.1 第 4 步独立算出，顺序如下：
+
+```text
+c47e687575c1ac9b3f3849df3492a6e3ac00a45b0a63c171aa7d27895c1f3ace
+8af0d4da4722025f4a8f9313a8b6c681b6c0b5b8ab0cddc68e958ce72cec43dd
+850f4394780098546ff628618d2190c602c5af502aebbd79313998ba1f5ad596
+c9e8f9ca67603da9fc118dd72cea235bc780b67f7fbf1255e36a6935fc1cf6d8
+f53a72d13c9770bada7ca35cfe69ac18c4bc17c4cd42999e1941297be38732bc
+7a6e477798c551a1520ad27202e7eb49022cecb888d4eccb72188216f7fc2a80
+b7ff15aa6f8ddb4addf70cdb4736de6f14c3350426333bd9f5d008d71b92aad7
+df2570aa56180bde2898d442baa275006260591f29cdcfbb9b1bb82274a88eed
+7126b41f79bd92d068b2c9b350cc782a844b5313de5d78afe0bec1cd6d981230
+b5624004cda54fcec51857f47ac750a2952ef7c88fa5da88569f2051243a9e48
+0e6a09216f3666f4f89f32f18ab0fc559644230c6f0635e2fdc35740dc0a0013
+162fd81d974d09445149ea670b9b99f19f29a5d7da1be8efdcc9ab4439fc2ac9
+e246b9ae578278deee8bc3d797a691a48ed73fbabcdb4da174d525bd30633080
+5427354db6488613f4e0309b8eb3c058edf971e3872964fb600d966b258bb5cf
+e8da895e1a689dc719a04a4d3248ea04728ee67aa2c7ef3f016e1bc150bb2754
+5a199727b3faf231eb664acd1ee877a5fbcf31e4c610b9c01df8b6f0ca61ca65
+84294de7a5634223eb28b00b35dc8ee4f0043a11e0e70d5df06df1a42a4e45ef
+fb56e3d3e6e63c2843f29bca523de8d99ed560f1cc113694590c632d10e83f35
+3274ccca62d4bf5fff1119b438047fe20d0b7f6ef9227ab736655ff818e7334b
+8dc04cc8bee30dc9cd5facb4a83bea86190dad7eeb6e7aa4945f08f052fd23a9
+ffd48e5de40e7cd76269daf0ce24df6d854a779fe52ab9a125abb7462a3e4fc1
+cfa2f4076da39e52f288beecf418cf48609256abe9d853d89a717091eefb31ec
+9245dd4487a1d35295d899c1f1e51e01c5a9ea802223c7e139be219ed202891d
+d0ecb8c391f191f2de68900219cc2d636e1e0b329145bda159ae05eb66eb562a
+974e527d8bfbcfa9a2b704f669fd7b3b78ff652e95351649febf464dead30d88
+73f149006f7412f813f4cd12609ce15ba0cf7c2c53486cafe6e3b236d5a26892
+3da07c0d8e806ede852e1bffefbf1f23e7c7272a3fd67e5955fb21e31923c7ab
+816a9daa4864d5a2c4ce71dd570d6090dd255daa4f40fc7936bc35b9a2c2d64a
+c8d6093ed557b8873dd3e34a70102c0f390bcbd5dd587c14116e1ba2fcb6c90a
+769d3c6e41e98d1f24d872c31f4c64f00ab2431cc0eb9e798f95e641642fe9d5
+178c22dcb4ee6231166125ba401ff62fdf610b4eca1d7bdb97343011dda156b5
+b52c412b42e70ab765fba366f51b36595ba7342f613ab6f0ad8816cf46930b32
+38dee88bc8b7924d049ce0fde76a3a35d405af0bdb5e8dc34958ba91f1e0c2dc
+6dc289a07933ba429fd514c9cacaee0581d82f8975391b71dc19b1b59755320f
+4e350828ed549c6811045cf083007690cc4155071695bcaf68f480cb3603b67b
+6b9ce6380e7f3ac54e4ab231921c363c2c40f0a148c273222ca0658d8eec9fc0
+cfc75b159a1439dbc06f205b73e5145cd18cd1f6d0494122c2b6c760ce91ccd2
+ab3208d651ac7b5680d419bebf042262b89e9ced17fe5dad80f9c6d468bf4d02
+c2c355316b4317db1578c802a3a2513c020974c6fa404ffdb584f3830734889f
+f18a70dd3c28367ada8fe131c73b213ff14b4d4fa0c77a0f32384b92e2601cf5
+1c4ec2aa0dff4bd49969db990fad195d636128b63a209af769be645845421473
+973a5783c853eb39c907a2aa765a3ddc53da04d753702b99c2da9dbcf2cfcb63
+8976e08d97807cb0dbacd2d130ddf1e7aed189abd65ecfd26a8df3286b1d91f7
+0eedaee87313e9d165eec7c2d07507658de562a4a1d91dbe0c89bf2dc61e3103
+5d2f0d103ef865c97df586d9834334db647e28596827759224af42c643b9bcee
+ee04321b97c44cd0aaf338d9112e47f1da4a81aadb4fffba23788df3826c7a73
+a42ff4dce06b27692936d88cdaca2b7b153a6104cd4b7aa5d3a5c279ecd4faef
+33745d8d0d79817c784f6831aad7d3a375d8c7f6d08f9eba33206db27ac7cd2f
+726b084ffbe6ac97f5111ce5a3c870c69aa574df72b06231460ff581d5c91293
+bd8fb9768563087f7d31c7166baa70b9b6bb11c93ccc874285426f4426754c29
+8fb942a83908c1cbfdcf66303953a1f02dacdce5d1d16d19564d428b26d4a179
+270f469a3e6f42a49d6d02b8524da9426b0ae172032b00b6e37f24c36f949302
+275d7928b2e74e304442b78fb24350ba4971cf3f929785fddf83dc0b09b94ad6
+96e1a5e33ff3dba1f704ce8cd982bbaa6fc4b7ac7ed0479cab4482adbf3062cb
+eb8e6b59d55b6956c62d8b15a7a4b0ec4457e09fa4b9f759c579651a5fa7e3ad
+41be7dca452535cfbc4ecf6a17c4fb0c7bb8059619de9963b09f34bd1c171dcb
+009b9f25c7eb8a4d31404310a1f0ad9d7d443f94e308565f2513c5ea23f8c034
+7d009245f489bd821193ea2b9faa6eba8ba360a618de78c19ee269857c53edb1
+6db5b365b7d8deb4818ad15ef9c91956543e1532cb1884a33dbeb75b92f316bc
+4ab553982095c63e554622a90398aee72d1a88a0fdba15323ce1cdca2e06e930
+2ceb9f955dff333bbf681e3bd5e0dce00d120cdcd263ecfaf1d9b0b484560e82
+7d4630bfb6155bf35fc012263aa2c02d9f389e725ca225fbc60a270123c4cee9
+9262cf27adf8573f05d6099f96136bbf4754c0dc11edb68fe3dc39c5840b9fcb
+f33287467e7a10dd19ae238de34f782627fee87e1de9bed9f405f071c2818958
+```
+
+`CMD-02.commandFingerprint` 必须 ≠ `CMD-03.commandFingerprint`。`VIS-01` / `VIS-02` 分别等于 `REC-01` / `REC-03`。writer 把这些 hex 抄进 fixture `expected`；不得另算或从 candidate 回填。
 
 ## 1. Public types
+
+本节与第2节是后继public facade的target surface，不由ACT-001激活；若与§0.1 internal canonical type不同，WO-002/009必须提供单向validation/projection，不能让public raw input直达Domain reducer。
 
 ```ts
 type AppDataClass = "metadata" | "secure_content" | "mixed";
@@ -138,7 +1049,7 @@ Export 输出 versioned manifest 与 encrypted `ResultResourceRef`，列出 coll
 | `APP_DATA_RECONCILIATION_REQUIRED` | reconciliation | false | reconcile |
 | `IDEMPOTENCY_CONFLICT` | conflict | false | none |
 
-Errors 只带安全 ref/version/state/count/reason code；schema issue 只返回 code/path，不回显值。
+Errors 只带安全 ref/version/state/count/reason code。ACT-001 起 schema/field issue 允许 structured `issue.code` + bounded redacted `issue.path`（§0.1.5）；`message` exact 等于 code，不回显值、owner、绝对路径或 raw body。后继 public facade 不得把未 redact 的 caller key 投影进错误。
 
 ### CTR-ITEM-27-010 — Mock/test double
 
