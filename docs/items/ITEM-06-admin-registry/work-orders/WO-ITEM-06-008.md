@@ -11,17 +11,16 @@
 
 ## 当前结论与精确 blockers
 
-**不可开始开发，也不可创建“先填 pending 行”的 manifest。** matrix 只接受完整、当次重跑得到的 production-adapter result；scripted self-test、手填 digest、Memory-only Host claim 或缺行的 partial aggregate 都不是可提交证据。
+**不可开始开发，也不可创建“先填 pending 行”的 manifest。** WO-005 与 WO-007 已完成并 `done/accepted`；matrix 只接受完整、当次重跑得到的 production-adapter result。scripted self-test、手填 digest、Memory-only Host claim 或缺行的 partial aggregate 都不是可提交证据。
 
 | ID | 当前缺口 | 为什么阻塞 | 最小 source 修订 |
 |---|---|---|---|
-| `BLOCK-01` | `WO-ITEM-06-007` 仍为 `incomplete/blocked`；accepted `AdminConformanceAdapter` 尚无 CTR-ITEM-06-005 typed frozen-use driver | 十个 scenario 中 `frozen-resolution` 无可编译的 production input/output；任何当前 result 都只能跳过它或用 untyped/scripted 替代 | 先关闭 WO-005 的 source blockers，把 required typed frozen-use driver加入 `CTR-ITEM-06-007` adapter；WO-007 改为 `ready`、实现并通过 `VAL-ITEM-06-014/015` |
 | `BLOCK-02` | 下表 13 个领域 Item 都尚未给 registration/conformance factory 分配 accepted Action/WO 和 exact named export | ACT-008 不拥有这些文件，不能自行创建 domain adapter；也不能通过动态 export 枚举或 cast 猜 factory | 每个领域 owner 在自己的 Plan/WO 接受下表 exact module、named export与production factory责任；对应 exact CTR 完成后产出可静态导入的 factory |
 | `BLOCK-03` | ITEM-29 `CTR-ITEM-29-011` 与 ITEM-31 `CTR-ITEM-31-006` 只说明 composition/capability parity，尚未明写“不是 Admin definition registration” | 仅凭“当前没有文件”不能成为稳定 N/A source truth；未来新增文件会让 negative assertion失去依据 | ITEM-29/31 各自在 owner Contract 增加一句：target 是 composition/Host capability，不注册 Admin definition，并冻结下表 forbidden kind/path；不改变其领域 state owner |
 
-`BLOCK-01～03` 未全部 accepted 前，本页保持 `incomplete/blocked`。关闭 blocker 时只核对本页表格与 actual source：完全一致即可把设计改为 `ready`；若 named export、N/A kind/path或 `AdminConformanceResult` shape 漂移，只同步相关表格/schema，不增加第二 aggregator、domain writer或 artifact 目录。
+`BLOCK-02～03` 未全部 accepted 前，本页保持 `incomplete/blocked`。关闭 blocker 时只核对本页表格与 actual source：完全一致即可把设计改为 `ready`；若 named export、N/A kind/path或 `AdminConformanceResult` shape 漂移，只同步相关表格/schema，不增加第二 aggregator、domain writer或 artifact 目录。
 
-设计 blocker关闭后，执行的真实顺序仍是：`WO-ITEM-06-007` 完成 → 14 个 domain production factories 及其 exact CTR 完成 → ITEM-29/31 N/A Contract accepted → 本 WO。WO-009/010不是前置。WO-004/005要求的真实 reference/frozen/dispatch transaction evidence仍由其 source owner证明；本 matrix不会把七项 excluded Host claims改成pass。
+WO-005 与 WO-007 已完成并通过各自验收。剩余真实顺序是：14 个 domain production factories 及其 exact CTR 完成 → ITEM-29/31 N/A Contract accepted → 本 WO。WO-009/010不是前置。WO-004/005要求的真实 reference/frozen/dispatch transaction evidence仍由其 source owner证明；本 matrix不会把七项 excluded Host claims改成pass。
 
 ## 1. 功能与目标
 
@@ -46,7 +45,7 @@
 |---:|---|---|---|---|
 | 1 | `model` | ITEM-03 / `CTR-ITEM-03-003` | `packages/sdk/src/model/admin-registration.ts` / `modelAdminConformanceFactory` | `enabled` / `preserve_frozen_snapshot` |
 | 2 | `credential` | ITEM-03 / `CTR-ITEM-03-002` | `packages/sdk/src/model/admin-registration.ts` / `credentialAdminConformanceFactory` | `enabled` / `revoke_on_next_use` |
-| 3 | `permission-rule` | ITEM-12 / `CTR-ITEM-12-001`、`CTR-ITEM-12-006` | `packages/sdk/src/policy/admin-registration.ts` / `permissionRuleAdminConformanceFactory` | `enabled` / `revoke_on_next_use` |
+| 3 | `permission-rule-set` | ITEM-12 / `CTR-ITEM-12-001`、`CTR-ITEM-12-006` | `packages/sdk/src/policy/admin-registration.ts` / `permissionRuleSetAdminConformanceFactory` | `enabled` / `revoke_on_next_use` |
 | 4 | `tool` | ITEM-14 / `CTR-ITEM-14-001` | `packages/sdk/src/tool/admin-registration.ts` / `toolAdminConformanceFactory` | `enabled` / `revoke_on_next_use` |
 | 5 | `hook` | ITEM-15 / `CTR-ITEM-15-001`、`CTR-ITEM-15-004` | `packages/sdk/src/hook/admin-registration.ts` / `hookAdminConformanceFactory` | `enabled` / `revoke_on_next_use` |
 | 6 | `character` | ITEM-18 / `CTR-ITEM-18-001`、`CTR-ITEM-18-002`、`CTR-ITEM-18-006` | `packages/sdk/src/character/admin-registration.ts` / `characterAdminConformanceFactory` | `enabled` / `preserve_frozen_snapshot` |
@@ -121,7 +120,7 @@ CI / focused Vitest
 type MatrixDigest = `sha256:${string}`;
 type MatrixEvidenceScope = "typed_production_adapter_contract_and_behavior";
 type MatrixDomainKind =
-  | "model" | "credential" | "permission-rule" | "tool" | "hook"
+  | "model" | "credential" | "permission-rule-set" | "tool" | "hook"
   | "character" | "memory" | "skill" | "mcp-server" | "plugin"
   | "artifact" | "app-data-collection" | "data-source-driver"
   | "context-source-provider";
@@ -145,7 +144,7 @@ type MatrixRegistrationModule =
   | "packages/sdk/src/context-source/admin-registration.ts";
 type MatrixFactoryExport =
   | "modelAdminConformanceFactory" | "credentialAdminConformanceFactory"
-  | "permissionRuleAdminConformanceFactory" | "toolAdminConformanceFactory"
+  | "permissionRuleSetAdminConformanceFactory" | "toolAdminConformanceFactory"
   | "hookAdminConformanceFactory" | "characterAdminConformanceFactory"
   | "memoryAdminConformanceFactory" | "skillAdminConformanceFactory"
   | "mcpServerAdminConformanceFactory" | "pluginAdminConformanceFactory"
@@ -460,7 +459,7 @@ row-digest-drift | matrix-digest-drift | private-marker
 
 ### 7.3 目标必跑命令
 
-全部`cwd=/Users/yijunwang/code/prologue`、expected exit`0`；仅在`BLOCK-01～03`关闭且页首变为`ready/ready`后运行。
+全部`cwd=/Users/yijunwang/code/prologue`、expected exit`0`；仅在`BLOCK-02～03`关闭且页首变为`ready/ready`后运行。
 
 #### VAL-ITEM-06-016（focused Vitest，timeout 300s）
 
@@ -478,7 +477,7 @@ corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --m
 
 ### Definition of Done（当前均不可勾选）
 
-- [ ] `DOD-01` `BLOCK-01～03`全部由source owner关闭，WO-007与14 domain factory前置完成；页首变为`ready/ready`。
+- [ ] `DOD-01` `BLOCK-02～03`全部由source owner关闭，14 domain factory与ITEM-29/31 N/A前置完成；页首变为`ready/ready`。
 - [ ] `DOD-02` 恰好三个allowlist文件修改；无domain/N/A owner/package/public/artifact夹带。
 - [ ] `DOD-03` fixture/manifest exact14+2 topology、source/CTR/version/SHA pins、closed schema与literal digest vectors通过。
 - [ ] `DOD-04` 14个actual factory全部由static named import取得并在本次run返回production eligible完整result；无scripted/手填/partial evidence。
@@ -500,7 +499,7 @@ corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --m
 
 ## 9. 开工顺序
 
-1. 先关闭`BLOCK-01`：accepted frozen-use driver → WO-007 `ready` → 实现并通过`VAL-ITEM-06-014/015`。
+1. 已完成：WO-005 与 WO-007 均 `done/accepted`，typed frozen-use driver及`VAL-ITEM-06-014/015`已通过。
 2. 由13个domain owner接受并实现第2.1节exact module/named export/CTR；ITEM-29/31接受第2.2节N/A声明。ACT-008不代写。
 3. 维护者逐项核对actual source与本页；一致才把本页设计改`ready`，全部execution前置完成才改执行`ready`。
 4. 只修改三个allowlist文件：先fixture/closed parser与negative cases，再static factory runs/source pins，最后manifest literal evidence与digests。

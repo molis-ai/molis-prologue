@@ -1,17 +1,25 @@
-# WO-ITEM-06-006 技术任务书
+# WO-ITEM-06-006 技术任务书（current-owner/readiness revision 2）
 
-> 这是本 Work Order 的唯一开工入口。Executable attachment 的 Item-local Contract 已闭合；执行者不得从 WO-005、领域实现、历史代码或聊天记录补猜 callback/lease/detach 语义。
+> Revision 2 取代 revision 1 的旧前置与 import-owner 描述。Executable attachment 的 Item-local Contract 已闭合；执行者不得从 WO-005、领域实现、历史代码或聊天记录补猜 callback/lease/detach 语义。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-06` / `ACT-ITEM-06-006` |
+| Design anchor / revision | `admin-attachment-registry-current-owner-v2` / `2` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
+| Item design binding | Plan `1.0.0-rc.9`；Contract `1.0.0-rc.7`；Behavior `1.0.0-rc.8` |
+| 已完成直接前置 | `WO-ITEM-02-002`、`WO-ITEM-06-001` 均 `done/accepted`；shared-kernel owner amendment `WO-ITEM-02-002-D` 已由 WO-001 消费 |
+| 实现 allowlist | `attachment-registry.ts` + `attachment-restart-v1.json` + `attachment-registry.test.ts`，恰好三文件 |
 
-**当前 blocker 只有 accepted 前置实现：** `WO-ITEM-02-002` 已完成并提供Host-minted verified `runtimeInstanceId`；但 `WO-ITEM-06-001` 尚未完成并验收，它本身仍等待 `WO-ITEM-02-001/002` 的唯一同步 SHA、`ExactRef` / `OwnerScope` types。前置完成前，本任务不得复制 SHA、重声明 exact ref、另建 AdminError factory，或先写临时 callback Map。执行状态只有在 `WO-ITEM-06-001` 完成且 `VAL-ITEM-06-006` 及其 exact strict typecheck通过后才能改为 `ready`。
+**Revision 2 readiness 裁决：** `WO-ITEM-06-001` 已完成；current `kernel/identity.ts`、`kernel/sha256.ts`、`kernel/admin/errors.ts` 与 `kernel/admin/exact-ref.ts` 已提供本 Action 所需的唯一 declarations、同步 digest primitive、Admin error factory/policy及 exact-ref helpers。`WO-ITEM-02-002` 的 verified `RuntimeIdentity.runtimeInstanceId` 边界也已完成。因此当前没有 source 或 Contract blocker，设计/执行签为 `ready / ready`。执行者仍不得复制 hash primitive、重声明 exact ref、另建 AdminError factory，或创建临时/第二 callback Map。
 
-本页已经关闭 WO-ITEM-06-005 的 `BLOCK-03` 所指出的 attachment Contract gap：full descriptor、resolve-use-lease、detach/restart race 都已冻结。但这不关闭 WO-005 的其他 durable frozen registry、dispatch fence、capability evaluator等跨 Item blockers，也不授权实现 WO-005。
+**实现验收：** 三文件 allowlist 已完成并经独立代码复审接受。Focused Vitest 的 `CASE-01`～`CASE-14` 全部通过，direct strict TypeScript 通过；primitive invalid-return 的 closed-shape/frozen/value equality、fixture-driven lease/detach 顺序、restart/ABA/并发与零状态泄漏均已由实际测试覆盖。执行状态据此更新为 `done`。
+
+本 revision 按当前单人仓库流程读取 current owner/source 与实际 diff，不建立普通源码 SHA pin、历史 pre/postimage、全树 snapshot、zero-drift 或独立 evidence/result 目录；Plan rc.9 的旧generic source-pin/action-evidence流程不作为本Action执行门。下文所有 `sha256:`、receipt/lease digest及 literal digest vector都是产品协议语义，必须保留并按固定 preimage验收。
+
+本页在当时关闭了 WO-ITEM-06-005 的 attachment Contract gap：full descriptor、resolve-use-lease、detach/restart race 都已冻结。后续 WO-005 revision 2 已独立完成并 `done/accepted`；Policy、dispatch fence 与 capability evaluator 继续属于各自下游 owner，不是 WO-005 或本页尚未关闭的前置。
 
 ## 1. 功能与目标
 
@@ -34,13 +42,14 @@
 
 | 前置 | Accepted source | 本任务只消费的事实 |
 |---|---|---|
-| `WO-ITEM-02-001`（经WO-001） | `packages/sdk/src/kernel/sha256.ts` | 全SDK唯一同步browser-safe `sha256Digest`；receipt/lease digest只调用它 |
-| `WO-ITEM-02-002` / CTR-ITEM-02-002 | `packages/sdk/src/host/contract.ts`、`packages/sdk/src/kernel/identity.ts` | 唯一 `ExactRef<K>` type与validated `RuntimeIdentity.runtimeInstanceId`；new adapter/Runtime必须由Host mint新instance ID，App/JS不能补造 |
-| `WO-ITEM-06-001` | `admin/errors.ts`、`admin/exact-ref.ts` | 唯一AdminError factory/policy、exact ref validation/canonical bytes、safe copy/freeze primitive |
-| `CTR-ITEM-06-006` / `BEH-ITEM-06-008/010` | 本Item `contract.md` / `behavior.md` version `1.0.0-rc.5` | full descriptor、single owner、receipt/lease preimage、linearization、restart、redaction与stable errors |
-| `FX-ITEM-06-005` | 本Action创建的fixture | descriptor/generation/restart/race literal oracle；不提供callback源码或Host claim |
+| `WO-ITEM-02-001`（经 accepted WO-001） | `packages/sdk/src/kernel/sha256.ts` | current value export `sha256Digest`；receipt/lease产品 digest只调用它，不复制算法/constants |
+| `WO-ITEM-02-002`、`WO-ITEM-02-002-D`（经 accepted WO-001） | `packages/sdk/src/kernel/identity.ts` | current declarations `ExactRef<K>` / `RuntimeIdentity`；composition只把已验证的`RuntimeIdentity.runtimeInstanceId`交给factory，App/JS不能补造 |
+| CTR-ITEM-02-002 Host boundary | `packages/sdk/src/host/contract.ts` | 只拥有handshake/Port边界与identity type compatibility re-export；本Action production target不得import Host |
+| `WO-ITEM-06-001` | `packages/sdk/src/kernel/admin/errors.ts`、`packages/sdk/src/kernel/admin/exact-ref.ts` | current `AdminError` / `createAdminError`与`validateExactRef` / `canonicalExactRefBytes`唯一owners；`snapshot.ts`是accepted sibling但本Action不import |
+| `CTR-ITEM-06-006` / `BEH-ITEM-06-008/010` | Plan `1.0.0-rc.9`、Contract `1.0.0-rc.7`、Behavior `1.0.0-rc.8` | three-file owner、full descriptor、single owner、receipt/lease preimage、linearization、restart、redaction与stable errors |
+| `FX-ITEM-06-005` | 本Action在allowlist内创建的fixture | descriptor/generation/restart/race literal oracle；不提供callback源码或Host claim |
 
-执行前必须核对actual exports、canonical exact-ref bytes和AdminError policy。任何surface或version drift都进入contract review；不得创建alias、近似helper、第二digest或宽松fallback。
+执行前只需读取上述current paths并核对actual exports、canonical exact-ref bytes与AdminError policy；不计算或回填普通文件checksum。任何语义surface或design version漂移都进入contract review；不得创建alias、近似helper、第二产品digest实现或宽松fallback。
 
 ### 2.2 Owner与真实消费者
 
@@ -157,7 +166,7 @@ export function createExecutableAttachmentRegistry<K extends string, Callback>(
 ): ExecutableAttachmentRegistry<K, Callback>;
 ```
 
-Imports固定：`ExactRef`只从`../../host/contract.js` type-import；`sha256Digest`只从`../sha256.js`；`AdminError/createAdminError`只从`./errors.js`；`validateExactRef/canonicalExactRefBytes`只从`./exact-ref.js`。不得导入WO-002～005/007 outputs、Store/Clock/Host errors、Node crypto或Web Crypto，不得重声明任何前置type/factory。
+Imports固定：`ExactRef`直接从`../identity.js` type-import；`sha256Digest`只从`../sha256.js` value-import；`AdminError` type与`createAdminError` value只从`./errors.js`；`validateExactRef` / `canonicalExactRefBytes`只从`./exact-ref.js`。`RuntimeIdentity`仅属于上游composition的verified identity handoff；`attachment-registry.ts`接收其已验证`runtimeInstanceId`字符串，不得import `host/contract.js`、Host adapter或Port。不得导入WO-002～005/007 outputs、Store/Clock/Host errors、Node crypto或Web Crypto，不得重声明任何前置type/factory。
 
 registry facade、receipt、lease outer和所有metadata/ref/descriptor必须frozen。callback generic在runtime必须满足`typeof callback === "function"`；type参数不构成安全证明。registry只保存和返回原opaque function reference，唯一允许的identity检查是`Object.is(input.callback, storedCallback)`。不得读callback own keys/name/length/prototype/toString、执行、bind、clone、deep-copy、freeze或hash。
 
@@ -303,7 +312,7 @@ callback invocation失败、fence后process crash或effect outcome unknown不回
 - WO-005 frozen receipt只能保存本页full descriptor；callback/attachment receipt/use lease均不持久化。
 - WO-005 `resolveForUse`必须提交bundle中exact descriptor调用`resolveUseLease`；missing/mismatch保持本页error，不silent reattach或切latest。
 - use lease只能在ITEM-04/10 dispatch fence成功后由current attempt消费；detach不改写already issued lease或existing dispatch truth。
-- 本任务不读取tombstone/delete policy，不产生`RESOURCE_REVOKED`，不修改WO-005仍未关闭的cross-Item blockers。
+- 本任务不读取tombstone/delete policy，不产生`RESOURCE_REVOKED`；WO-005 已独立 `done/accepted`，其下游 Policy、dispatch fence 与 capability evaluator 边界仍由对应 owner 负责。
 
 ### BEH-ITEM-06-008 / BEH-ITEM-06-010
 
@@ -335,8 +344,8 @@ callback invocation失败、fence后process crash或effect outcome unknown不回
 
 - WO-001 predecessor：`errors.ts`、`exact-ref.ts`、`snapshot.ts`；缺export时contract review，不偷改。
 - 任何ITEM-02/04/05/10/12 source/test、Host/Store/Clock/Rust/Tauri/file adapter、其他ITEM-06 source/test/fixture或领域registration/repository/service。
-- package exports、API report、Item README/plan/contract/behavior、roadmap、产品文档、package/lockfile、artifact/evidence目录；这些SSOT已在设计阶段同步，执行WO不得再改。
-- 第二SHA/AdminError/ExactRef/registry/callback map/lease map/receipt cache、module singleton、WeakMap、Store/file persistence、Date/random/timer/path、callback serialization/invocation。
+- package exports、API report、Item README/plan/contract/behavior、roadmap、产品文档、package/lockfile或任何额外artifact/result目录；这些SSOT已在设计阶段同步，执行WO不得再改。
+- 第二产品digest实现/AdminError/ExactRef/registry/callback map/lease map/receipt cache、module singleton、WeakMap、Store/file persistence、Date/random/timer/path、callback serialization/invocation。
 
 实现中若必须改变public/Port Contract、descriptor/preimage、error trigger、linearization、file owner或allowlist，立即停止并先修订设计；不用实现或宽松测试反向定义Contract。
 
@@ -420,6 +429,8 @@ fixture必须包含：
 
 literal SHA由test-only Node `createHash("sha256")`独立离线计算后写入fixture；运行时不能调用production helper动态改expected。fixture不放callback源码、function text、产品entity、secret、prompt、owner credential、path、真实runtime token或Host key；`callback-a/b`仅是test构造选择标签。
 
+fixture schema与focused test必须共同关闭下列exact 14-case matrix：`CASE-01`～`CASE-14`逐项唯一、顺序固定、无skip/todo/only。可JSON表达的descriptor/digest/generation/race/restart/invalid rows必须来自fixture；function、accessor、Proxy及source scan由test按fixture的closed label/variant构造，不能用一行字符串登记代替真实production调用或静态oracle。14项以本节表为完整集合，不允许执行者删项、合并成更弱的happy-path assertion或新增未设计的第15项。
+
 ### 7.2 Focused验收案例
 
 | Case | 触发 | 必须观察到 |
@@ -446,31 +457,31 @@ literal SHA由test-only Node `createHash("sha256")`独立离线计算后写入fi
 #### VAL-ITEM-06-012（focused Vitest，timeout 120s）
 
 ```bash
-corepack pnpm exec vitest run packages/sdk/test/item-06/attachment-registry.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-06/attachment-registry.test.ts
 ```
 
 #### VAL-ITEM-06-013（ES2024 / NodeNext complete strict surface，timeout 120s）
 
 ```bash
-corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/kernel/admin/attachment-registry.ts packages/sdk/test/item-06/attachment-registry.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024 --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/kernel/admin/attachment-registry.ts packages/sdk/test/item-06/attachment-registry.test.ts
 ```
 
-当前仓库没有已配置lint script/linter；不为本WO引入依赖。Item聚合`VAL-ITEM-06-002`由维护者集成时另跑，不替代上述focused gates。
+两条命令直接使用已安装的Vitest/TypeScript入口，不经`corepack`、package-manager wrapper或隐式脚本。当前仓库没有已配置lint script/linter；不为本WO引入依赖。Item聚合`VAL-ITEM-06-002`由维护者集成时另跑，不替代上述focused gates。
 
 ### Definition of Done
 
-- [ ] `DOD-01` 页首accepted前置已完成，恰好三个allowlist文件修改；无package/lockfile、docs、Host、domain或artifact夹带。
-- [ ] `DOD-02` full descriptor exact包含ref/key/version/fingerprint；expectedKind只从own enumerable data descriptor取得且不触发getter/Proxy求值；validation/canonical bytes/receipt/lease literal vectors全部通过，只消费accepted SHA/ref/error。
-- [ ] `DOD-03` 每registry实例exactly one callback slot Map；无module singleton、second registry/receipt cache/lease Map/Store/file persistence。
-- [ ] `DOD-04` same callback retry、different callback duplicate、descriptor mismatch均为唯一结果；callback不silent replace、不被inspect/call/freeze/hash。
-- [ ] `DOD-05` resolve-use-lease、detach current receipt guard、two attach与resolve/detach/ABA races全部按matrix线性化；已发lease不追溯撤销。
-- [ ] `DOD-06` restart missing/exact reattach、bigint sequence、cancel/crash和callback failure boundary通过；无durable recovery或自动execute伪造。
-- [ ] `DOD-07` descriptor/receipt/lease metadata copied/frozen/no alias；error/log/fixture无callback/private/raw cause/runtime ID/path泄漏。
-- [ ] `DOD-08` `VAL-ITEM-06-012/013`均exit0；测试未删除、放宽或动态重算fixture oracle。
+- [x] `DOD-01` 页首accepted前置已完成，恰好三个allowlist文件修改；无package/lockfile、docs、Host、domain或额外artifact/result夹带。
+- [x] `DOD-02` full descriptor exact包含ref/key/version/fingerprint；expectedKind只从own enumerable data descriptor取得且不触发getter/Proxy求值；validation/canonical bytes/receipt/lease literal vectors全部通过，只消费current `sha256Digest` / kernel `ExactRef` / Admin error owners。
+- [x] `DOD-03` 每registry实例exactly one callback slot Map；无module singleton、second registry/receipt cache/lease Map/Store/file persistence。
+- [x] `DOD-04` same callback retry、different callback duplicate、descriptor mismatch均为唯一结果；callback不silent replace、不被inspect/call/freeze/hash。
+- [x] `DOD-05` resolve-use-lease、detach current receipt guard、two attach与resolve/detach/ABA races全部按matrix线性化；已发lease不追溯撤销。
+- [x] `DOD-06` restart missing/exact reattach、bigint sequence、cancel/crash和callback failure boundary通过；无durable recovery或自动execute伪造。
+- [x] `DOD-07` descriptor/receipt/lease metadata copied/frozen/no alias；error/log/fixture无callback/private/raw cause/runtime ID/path泄漏。
+- [x] `DOD-08` `VAL-ITEM-06-012/013` direct Node argv均exit0；14/14 case IDs与所有closed fixture variants真实执行，测试未删除、放宽或动态重算fixture oracle。
 
 ## 8. 失败与恢复
 
-- 当前blocker未解除时零产品写入，只报告缺失的accepted WO-001 outputs；不能先建临时Map或复制primitive。
+- current accepted owners在开工读取时若缺export、发生语义漂移或有并行同路径写入，则零产品写入并回到设计review；不能先建临时Map、Host alias或复制primitive。
 - method validation/digest失败发生在线性化点前，slot/counter无partial state；修正本WO三个文件后可clean retry。
 - attach/resolve/detach都是sync process fact；返回后不伪造rollback。process在任意时刻崩溃，整个registry/lease消失，restart以new runtime ID empty registry开始并要求exact reattach。
 - issued lease后的callback/fence/effect失败不由registry恢复或重放；已有dispatch truth进入ITEM-04/10 reconciliation，未fenced则丢弃lease并按上游规则重新resolve。
@@ -480,8 +491,8 @@ corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --m
 
 ## 9. 开工顺序
 
-1. 页首必须同时`设计状态=ready`、`执行状态=ready`；当前blocked时不得写产品代码。
-2. 确认WO-001已完成，逐项核对accepted SHA/AdminError/ExactRef exports，并确认factory值来自CTR-ITEM-02-002 current verified Runtime identity；漂移即停。
+1. 确认页首为`设计状态=ready / 执行状态=ready`、revision `2`，并完整读取本页。
+2. 确认WO-001已`done`，逐项核对current `sha256Digest`、`AdminError/createAdminError`、`ExactRef`与exact-ref helper exports，并确认factory值来自CTR-ITEM-02-002 current verified Runtime identity；语义漂移即停，不做普通source hash pin。
 3. 先实现closed descriptor/canonical bytes，再实现single-slot state machine与digests，最后fixture/test；只改三个allowlist文件。
 4. 运行`VAL-ITEM-06-012/013`和source scan；失败不删case、不放宽race、不同步改前置或引入第二owner制造通过。
 5. 交付只报告三个文件、两条authoritative命令结果和真实未决项；维护者审查后更新执行/完成状态。

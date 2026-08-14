@@ -21,13 +21,16 @@
 | 5 | [WO-ITEM-06-003](./work-orders/WO-ITEM-06-003.md) | `ready` | `done` |
 | 6 | [WO-ITEM-06-003-A](./work-orders/WO-ITEM-06-003-A.md) | `ready` | `done` |
 | 7 | [WO-ITEM-06-004](./work-orders/WO-ITEM-06-004.md) | `ready` | `done` |
-| 8 | [WO-ITEM-06-005](./work-orders/WO-ITEM-06-005.md) | `incomplete` | `blocked` |
-| 9 | [WO-ITEM-06-006](./work-orders/WO-ITEM-06-006.md) | `ready` | `blocked` |
-| 10 | [WO-ITEM-06-007](./work-orders/WO-ITEM-06-007.md) | `incomplete` | `blocked` |
-| 11 | [WO-ITEM-06-008-A](./work-orders/WO-ITEM-06-008-A.md) | `ready` | `done` |
-| 12 | [WO-ITEM-06-008](./work-orders/WO-ITEM-06-008.md) | `incomplete` | `blocked` |
-| 13 | [WO-ITEM-06-009](./work-orders/WO-ITEM-06-009.md) | `incomplete` | `blocked` |
-| 14 | [WO-ITEM-06-010](./work-orders/WO-ITEM-06-010.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-06-005](./work-orders/WO-ITEM-06-005.md) | `ready` | `done` |
+| 9 | [WO-ITEM-06-006](./work-orders/WO-ITEM-06-006.md) | `ready` | `done` |
+| 10 | [WO-ITEM-06-006-A](./work-orders/WO-ITEM-06-006-A.md) | `ready` | `done` |
+| 11 | [WO-ITEM-06-006-B](./work-orders/WO-ITEM-06-006-B.md) | `ready` | `done` |
+| 12 | [WO-ITEM-06-007](./work-orders/WO-ITEM-06-007.md) | `ready` | `done` |
+| 13 | [WO-ITEM-06-007-A](./work-orders/WO-ITEM-06-007-A.md) | `ready` | `done` |
+| 14 | [WO-ITEM-06-008-A](./work-orders/WO-ITEM-06-008-A.md) | `ready` | `done` |
+| 15 | [WO-ITEM-06-008](./work-orders/WO-ITEM-06-008.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-06-009](./work-orders/WO-ITEM-06-009.md) | `incomplete` | `blocked` |
+| 17 | [WO-ITEM-06-010](./work-orders/WO-ITEM-06-010.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -45,4 +48,20 @@ WO-ITEM-06-003-A 窄correction已`ready/done`并accepted：filter ceiling保持6
 
 WO-ITEM-06-004 已完成并通过独立复审。六文件实现交付 typed delete policy、no-active reference production adapter、minimal tombstone codec/preimage 与复用 WO-002 shared ledger 的 delete service；focused Vitest 22/22 和 strict TypeScript 通过。最大 live revision 保持 fresh nonterminal fail-closed，不写 ledger 或 reference effect。
 
+WO-ITEM-06-006 current-owner/readiness revision 2 已完成并通过独立代码复审。实现严格限定为 attachment registry、hand-authored restart fixture 与 focused test 三文件；14项 closed matrix 和 direct strict TypeScript 均通过。`ExactRef`直接 type-import shared kernel；Host只保留 verified `RuntimeIdentity`/Port 边界，不是 registry import owner。
+
+WO-ITEM-06-006-A owner-safe opaque identity correction已`ready/done/accepted`：exact registry/test两文件已把callback runtime allowlist从function扩大为non-null object或function，identity仍唯一使用`Object.is`，不读、不调用、不冻结、不hash、不serialize。原14/14 CASE、object/primitive与M01～M10、strict TypeScript及scoped diff-check全绿；fixture、descriptor、receipt/lease preimage、generation、detach ABA、restart和既有function消费者全部不变。该accepted source只解除ITEM-03 WO-001-A的唯一execution blocker，不代替其独立实现与验收。
+
+WO-ITEM-06-006-B已`ready/done/accepted`：exact1只把accepted `attachment-registry.test.ts`中hostile dependency helper的唯一registry runtime import改为exact static literal，保持`doUnmock → resetModules → setup/doMock → import`顺序、14 CASE、OBJ-01～07、PRIM-01、M01～M10、fixture/source/preimage不变；独立终验focused `14/14`、strict、aggregate architecture `ARCHITECTURE_VALID`与diff-check全绿，未修改scanner。
+
+WO-ITEM-06-005 revision 2 已完成并通过 Terra 自测与 Grok 交叉验收：focused Vitest 16/16、strict TypeScript 与 scoped diff-check 均通过，未发现 Blocker/P1。三文件交付 same-kind immutable bundle、single-row AtomicStore state、two-pass freeze、只读bundle recovery、一次 frozen-use lease及三种 tombstone policy；因此状态为`ready/done/accepted`。
+
+WO-ITEM-06-003/004 source均已完成并通过独立复审接受；两者没有相互依赖且allowlist不重叠。WO-004不等待任何domain registration：它自己交付唯一production `createNoActiveReferenceTruthAdapter`，只供owner Contract明确没有active reference create path的kind消费，并以target-row Store seam验收。Model在WO-ITEM-03-007只硬编码declaration后消费该factory，因此没有互等；Artifact/AppData已有active relation，仍禁止使用此factory，它们各自的deny-while-referenced activation/conformance继续等待真实domain transaction adapter。
+
+WO-ITEM-06-007 revision 2 exact三文件实现已`done/accepted`：focused 23/23、M01～M20 20/20、strict、source boundary与scoped whitespace全绿；独立Sol复审确认scripted/production十scenario oracle、固定typed trace、copy/detachment与19-key recovery delta闭合。它不等待ACT-008/009/010或任何domain registration，也未用untyped callback、scripted result或Memory result冒充production资格。
+
+WO-ITEM-06-007-A 窄correction已`ready/done`并accepted：原三个testing文件把list结果与fixture-owned `expectedSummaries`做完整closed safe-data exact comparison，并以无顶层id的synthetic Summary、projection/order/raw alias与receiver guard真实回归。focused 23/23、M01～M20 20/20、strict/source/whitespace与独立复审全绿；未新增identity accessor、Summary union、type/preimage或domain shim，Credential activation blocker已关闭。
+
 WO-ITEM-06-008-A docs-only topology correction已`ready/done/accepted`：14行矩阵中的ITEM-12行由逐rule `permission-rule`替换为immutable single-row aggregate `permission-rule-set`，owner path仍是ITEM-12的`packages/sdk/src/policy/admin-registration.ts`，delete固定`enabled/revoke_on_next_use`，current no-active declaration资格由`CTR-ITEM-12-006`支撑。该correction没有产品allowlist，不修改generic Kernel或ACT-008 shared matrix文件；ITEM-12 WO-004 exact四文件仍是registration唯一写owner，ACT-008继续等待完整14 factory/N/A前置。
+
+WO-ITEM-06-008 的14 registration + 2 N/A topology、manifest聚合和focused validation也已细化，但仍直接依赖accepted WO-007 production result，以及13个domain owner尚未分配的14个named production factory exports；ITEM-29/31还需把N/A边界写入owner Contract。因此WO-008保持`incomplete/blocked`，不得先提交pending、scripted、手填digest或partial matrix。

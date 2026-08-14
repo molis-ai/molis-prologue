@@ -1,0 +1,566 @@
+{
+  "schemaVersion": 1,
+  "runtimeInstances": [
+    { "id": "rt-instance-a-001" },
+    { "id": "rt-instance-b-002" }
+  ],
+  "descriptors": [
+    {
+      "descriptorId": "d-base",
+      "kind": "synthetic-executable",
+      "id": "exec-tool-1",
+      "revision": 1,
+      "key": "main",
+      "version": "1.0.0",
+      "fingerprint": "sha256:7a1e1483f6b6d11bee14d9852668c063554ca06c9128715ad6c3b8a62bc97d24"
+    },
+    {
+      "descriptorId": "d-version-drift",
+      "kind": "synthetic-executable",
+      "id": "exec-tool-1",
+      "revision": 1,
+      "key": "main",
+      "version": "1.0.1",
+      "fingerprint": "sha256:7a1e1483f6b6d11bee14d9852668c063554ca06c9128715ad6c3b8a62bc97d24"
+    },
+    {
+      "descriptorId": "d-fingerprint-drift",
+      "kind": "synthetic-executable",
+      "id": "exec-tool-1",
+      "revision": 1,
+      "key": "main",
+      "version": "1.0.0",
+      "fingerprint": "sha256:6b6c69bcf5650e7398546a8b0631d373a5ce17a4363cf40966b3ae507297996d"
+    },
+    {
+      "descriptorId": "d-key-min",
+      "kind": "synthetic-executable",
+      "id": "exec-tool-1",
+      "revision": 1,
+      "key": "a",
+      "version": "1.0.0",
+      "fingerprint": "sha256:7a1e1483f6b6d11bee14d9852668c063554ca06c9128715ad6c3b8a62bc97d24"
+    },
+    {
+      "descriptorId": "d-key-max",
+      "kind": "synthetic-executable",
+      "id": "exec-tool-1",
+      "revision": 1,
+      "key": "Kxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "version": "1.0.0",
+      "fingerprint": "sha256:7a1e1483f6b6d11bee14d9852668c063554ca06c9128715ad6c3b8a62bc97d24"
+    },
+    {
+      "descriptorId": "d-version-min",
+      "kind": "synthetic-executable",
+      "id": "exec-tool-1",
+      "revision": 1,
+      "key": "main",
+      "version": "1",
+      "fingerprint": "sha256:7a1e1483f6b6d11bee14d9852668c063554ca06c9128715ad6c3b8a62bc97d24"
+    },
+    {
+      "descriptorId": "d-version-max",
+      "kind": "synthetic-executable",
+      "id": "exec-tool-1",
+      "revision": 1,
+      "key": "main",
+      "version": "Vyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "fingerprint": "sha256:7a1e1483f6b6d11bee14d9852668c063554ca06c9128715ad6c3b8a62bc97d24"
+    }
+  ],
+  "attachCases": [
+    {
+      "caseId": "attach-success-base",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "firstDescriptorId": "d-base",
+      "retryDescriptorId": "d-base",
+      "firstCallbackLabel": "callback-a",
+      "retryCallbackLabel": "callback-a",
+      "relation": "same",
+      "expected": "SUCCESS",
+      "expectedReceiptDigest": "sha256:2880a1f6358fd8a0f36f0f80e640da80923def980203cb41fb25589e65b80561"
+    },
+    {
+      "caseId": "attach-retry-same-callback",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "firstDescriptorId": "d-base",
+      "retryDescriptorId": "d-base",
+      "firstCallbackLabel": "callback-a",
+      "retryCallbackLabel": "callback-a",
+      "relation": "same",
+      "expected": "SUCCESS",
+      "expectedReceiptDigest": "sha256:2880a1f6358fd8a0f36f0f80e640da80923def980203cb41fb25589e65b80561"
+    },
+    {
+      "caseId": "attach-duplicate-different-callback",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "firstDescriptorId": "d-base",
+      "retryDescriptorId": "d-base",
+      "firstCallbackLabel": "callback-a",
+      "retryCallbackLabel": "callback-b",
+      "relation": "different-callback",
+      "expected": "ATTACHMENT_DUPLICATE"
+    },
+    {
+      "caseId": "attach-version-drift",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "firstDescriptorId": "d-base",
+      "retryDescriptorId": "d-version-drift",
+      "firstCallbackLabel": "callback-a",
+      "retryCallbackLabel": "callback-a",
+      "relation": "version-drift",
+      "expected": "ATTACHMENT_MISMATCH"
+    },
+    {
+      "caseId": "attach-fingerprint-drift",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "firstDescriptorId": "d-base",
+      "retryDescriptorId": "d-fingerprint-drift",
+      "firstCallbackLabel": "callback-a",
+      "retryCallbackLabel": "callback-a",
+      "relation": "fingerprint-drift",
+      "expected": "ATTACHMENT_MISMATCH"
+    },
+    {
+      "caseId": "attach-key-min",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "firstDescriptorId": "d-key-min",
+      "retryDescriptorId": "d-key-min",
+      "firstCallbackLabel": "callback-a",
+      "retryCallbackLabel": "callback-a",
+      "relation": "same",
+      "expected": "SUCCESS",
+      "expectedReceiptDigest": "sha256:aeb330830da6eb1ae2e9b2002edc2a3c58640f11e719cb4db1f1905d35f62942"
+    },
+    {
+      "caseId": "attach-key-max",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "firstDescriptorId": "d-key-max",
+      "retryDescriptorId": "d-key-max",
+      "firstCallbackLabel": "callback-a",
+      "retryCallbackLabel": "callback-a",
+      "relation": "same",
+      "expected": "SUCCESS",
+      "expectedReceiptDigest": "sha256:966495db43b54b0663a9e32f028df47a268af64d7bce7bc049417e32567fecff"
+    },
+    {
+      "caseId": "attach-version-min",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "firstDescriptorId": "d-version-min",
+      "retryDescriptorId": "d-version-min",
+      "firstCallbackLabel": "callback-a",
+      "retryCallbackLabel": "callback-a",
+      "relation": "same",
+      "expected": "SUCCESS",
+      "expectedReceiptDigest": "sha256:b5eb8b257f2e2f0d03595599399cd9179b86b3c4eb5dc9070e0011eb2486e017"
+    },
+    {
+      "caseId": "attach-version-max",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "firstDescriptorId": "d-version-max",
+      "retryDescriptorId": "d-version-max",
+      "firstCallbackLabel": "callback-a",
+      "retryCallbackLabel": "callback-a",
+      "relation": "same",
+      "expected": "SUCCESS",
+      "expectedReceiptDigest": "sha256:d20db69a5b767009ea0ff99f206ded6540e2b23c2850a51bdd6b78d34ea2a0ea"
+    }
+  ],
+  "leaseDetachCases": [
+    {
+      "caseId": "lease-two-resolves",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "descriptorId": "d-base",
+      "initialCallbackLabel": "callback-a",
+      "order": "two-resolves",
+      "expectedResolveResults": ["SUCCESS", "SUCCESS"],
+      "expectedDetachResults": [],
+      "expectedLeaseDigests": [
+        "sha256:acbe4a9d710b90d05d66718515883cb2bed49cb32a01458bf3647f2c3a699c1c",
+        "sha256:02d4414bd8f8dea117aca4784c78303cd251338ec4e39453b2e46a0bd090725d"
+      ]
+    },
+    {
+      "caseId": "lease-resolve-then-detach",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "descriptorId": "d-base",
+      "initialCallbackLabel": "callback-a",
+      "order": "resolve-then-detach",
+      "expectedResolveResults": ["SUCCESS", "ATTACHMENT_MISSING"],
+      "expectedDetachResults": ["SUCCESS"],
+      "expectedLeaseDigests": [
+        "sha256:acbe4a9d710b90d05d66718515883cb2bed49cb32a01458bf3647f2c3a699c1c"
+      ]
+    },
+    {
+      "caseId": "lease-detach-then-resolve",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "descriptorId": "d-base",
+      "initialCallbackLabel": "callback-a",
+      "order": "detach-then-resolve",
+      "expectedResolveResults": ["ATTACHMENT_MISSING"],
+      "expectedDetachResults": ["SUCCESS"],
+      "expectedLeaseDigests": []
+    },
+    {
+      "caseId": "lease-detach-reattach-old-detach",
+      "runtimeInstanceId": "rt-instance-a-001",
+      "descriptorId": "d-base",
+      "initialCallbackLabel": "callback-a",
+      "reattachCallbackLabel": "callback-b",
+      "order": "detach-reattach-old-detach",
+      "expectedResolveResults": ["SUCCESS"],
+      "expectedDetachResults": ["SUCCESS", "ATTACHMENT_MISMATCH"],
+      "expectedLeaseDigests": [
+        "sha256:2acfb0c4ab87f952e1c4571f9c92b74c2afdbe4b4a375946076beaffb26462c9"
+      ]
+    }
+  ],
+  "restartCases": [
+    {
+      "caseId": "restart-missing",
+      "descriptorId": "d-base",
+      "oldRuntimeInstanceId": "rt-instance-a-001",
+      "newRuntimeInstanceId": "rt-instance-b-002",
+      "reattach": false,
+      "callbackLabel": "callback-a",
+      "expected": "ATTACHMENT_MISSING"
+    },
+    {
+      "caseId": "restart-reattach-success",
+      "descriptorId": "d-base",
+      "oldRuntimeInstanceId": "rt-instance-a-001",
+      "newRuntimeInstanceId": "rt-instance-b-002",
+      "reattach": true,
+      "callbackLabel": "callback-a",
+      "expected": "SUCCESS"
+    }
+  ],
+  "invalidCases": [
+    {
+      "caseId": "inv-factory-extra-key",
+      "target": "factory",
+      "variant": "extra-key",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-factory-accessor",
+      "target": "factory",
+      "variant": "accessor",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-factory-inherited",
+      "target": "factory",
+      "variant": "inherited",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-factory-proxy-throw",
+      "target": "factory",
+      "variant": "proxy-throw",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-factory-runtime-id-shape",
+      "target": "factory",
+      "variant": "runtime-id-shape",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-attach-extra-key",
+      "target": "attach",
+      "variant": "extra-key",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-attach-accessor",
+      "target": "attach",
+      "variant": "accessor",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-attach-inherited",
+      "target": "attach",
+      "variant": "inherited",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-attach-proxy-throw",
+      "target": "attach",
+      "variant": "proxy-throw",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-resolve-extra-key",
+      "target": "resolve",
+      "variant": "extra-key",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-resolve-accessor",
+      "target": "resolve",
+      "variant": "accessor",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-resolve-inherited",
+      "target": "resolve",
+      "variant": "inherited",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-resolve-proxy-throw",
+      "target": "resolve",
+      "variant": "proxy-throw",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-detach-extra-key",
+      "target": "detach",
+      "variant": "extra-key",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-detach-accessor",
+      "target": "detach",
+      "variant": "accessor",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-detach-inherited",
+      "target": "detach",
+      "variant": "inherited",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-detach-proxy-throw",
+      "target": "detach",
+      "variant": "proxy-throw",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-extra-key",
+      "target": "descriptor",
+      "variant": "extra-key",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-accessor",
+      "target": "descriptor",
+      "variant": "accessor",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-inherited",
+      "target": "descriptor",
+      "variant": "inherited",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-proxy-throw",
+      "target": "descriptor",
+      "variant": "proxy-throw",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-ref-kind-accessor",
+      "target": "descriptor",
+      "variant": "ref-kind-accessor",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-ref-kind-non-enumerable",
+      "target": "descriptor",
+      "variant": "ref-kind-non-enumerable",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-ref-kind-proxy-throw",
+      "target": "descriptor",
+      "variant": "ref-kind-proxy-throw",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-ref-shape",
+      "target": "descriptor",
+      "variant": "ref-shape",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-key-empty",
+      "target": "descriptor",
+      "variant": "key-empty",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-key-over-max",
+      "target": "descriptor",
+      "variant": "key-over-max",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-key-control",
+      "target": "descriptor",
+      "variant": "key-control",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-version-empty",
+      "target": "descriptor",
+      "variant": "version-empty",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-version-over-max",
+      "target": "descriptor",
+      "variant": "version-over-max",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-fingerprint-uppercase",
+      "target": "descriptor",
+      "variant": "fingerprint-uppercase",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-descriptor-fingerprint-shape",
+      "target": "descriptor",
+      "variant": "fingerprint-shape",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-detach-receipt-digest-shape",
+      "target": "detach",
+      "variant": "receipt-digest-shape",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-callback-non-callable",
+      "target": "callback",
+      "variant": "callback-non-callable",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-detach-stale-receipt",
+      "target": "detach",
+      "variant": "stale-receipt",
+      "expectedCode": "ATTACHMENT_MISMATCH",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    },
+    {
+      "caseId": "inv-private-marker",
+      "target": "callback",
+      "variant": "private-marker",
+      "expectedCode": "ADMIN_INPUT_INVALID",
+      "expectedSlotDelta": 0,
+      "expectedGenerationDelta": 0,
+      "expectedLeaseDelta": 0
+    }
+  ]
+}

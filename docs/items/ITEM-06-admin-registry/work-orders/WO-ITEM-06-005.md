@@ -1,135 +1,106 @@
-# WO-ITEM-06-005 技术任务书
+# WO-ITEM-06-005 技术任务书（frozen-use lease revision 2）
 
-> 这是本 Work Order 的唯一设计入口。frozen snapshot 的目标行为已经收敛，但 source Contract 仍缺少唯一 frozen truth、attachment use lease 与 dispatch-fence guard，因此当前任务不可交给执行者写产品代码。
+> 这是本 Work Order 的唯一开工入口。Revision 2 删除旧稿把 ITEM-04/10 dispatch fence、ITEM-12 Policy evaluator、ITEM-07 跨 kind aggregate 与不存在的 generic multi-row Host transaction当作反向前置的设计；本任务只交付 ITEM-06 自有的 same-kind immutable bundle 与一次 pre-dispatch frozen-use lease。Revision 2 correction 又把业务`commandFingerprint`与AtomicStore `commitFingerprint`分层，不改public/internal service API、state owner或三文件实现allowlist。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-06` / `ACT-ITEM-06-005` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| Design anchor / revision | `admin-frozen-use-lease-v2` / `2` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
+| Frozen design | Plan `1.0.0-rc.14`；Contract `1.0.0-rc.12`；Behavior `1.0.0-rc.13` |
 
-## 当前结论与精确 blockers
-
-**不可开始开发。** 下表是 source Contract 缺口，不是执行者可在 `freeze-service.ts` 内自行决定的实现细节。
-
-| ID | 缺口 | 为什么当前不能实现 | 最小 source 收敛 |
-|---|---|---|---|
-| `BLOCK-01` | `CTR-ITEM-06-005` 只有 `bundleRef`/receipt shape，没有 durable frozen registry 的 row/codec/Port、idempotency identity、原子 compare-and-commit 或 resolve method | 无法证明多资源来自同一 freeze boundary；crash/response loss 后无法返回原 `issuedAtMs`/receipt；也无法保证同 key 异 input 在资源读取前冲突。ITEM-07 若顺序提交多个per-kind bundle，同样不能证明跨kind的单一boundary | 在 ITEM-06 Contract 冻结唯一 immutable bundle row、key/command/content preimage、codec 与 narrow `commitIfResourcesMatch`/`get` Port；它是唯一 frozen truth，不复用或复制 mutation ledger。跨kind消费者必须由同一Host transaction一次复验全部kind guards，或由ITEM-07另有accepted aggregate guard transaction |
-| `BLOCK-02` | 当前 `FreezeExactInput` 允许 session/operation 两者都缺或 operation-only；digest 仍是普通 `string`；`issuedAtMs` 没有 Clock prerequisite | owner/scope/时间/指纹无法 closed-validate，重放会因重新采时漂移 | 把 scope 改为 `session` 或 `session+operation` 的 closed union；digest 固定 lowercase SHA-256；ACT-005 增加 CTR-ITEM-02-009 Clock prerequisite，并把首次 reading 原子写入唯一 bundle row |
-| `BLOCK-03` | `FrozenResourceReceipt.resources` 没有 executable attachment descriptor；ACT-005 不依赖 ACT-006；CTR-006 `resolve/detach` 只收 key+fingerprint，漏掉 version，且没有一次 use 的 process-local lease 语义 | 不能把 callback 与 frozen exact ref/version/fingerprint绑定，也无法定义 detach/restart race；把 callback 放进 receipt 又违反 Contract | 先收敛 WO-006；receipt 只持久化 exact descriptor，不持久化 callback；CTR-006 的 resolve 输入改为 full descriptor，并返回只供当前 pre-dispatch call 持有的 process-local use lease |
-| `BLOCK-04` | ITEM-04 Attempt 与 ITEM-10 Effect 有 dispatch fence truth，但 `beginAttempt/beginDispatch` 不能原子复验 ITEM-06 record guards | `resolveForUse` 读 live 后，delete 可先 tombstone，再由旧 decision dispatch；这会违反“delete先赢则下一次未dispatch use必须 revoked” | ITEM-04/10 dispatch owner 增加 narrow frozen-use guard：同一 dispatch-fence transaction 复验 decision 中全部 current Admin row ref/valueDigest；guard drift不写 fence并要求重新 resolve；不能接受 caller boolean 或 JS mutex |
-| `BLOCK-05` | `capabilityContextDigest` 没有唯一 producer、proof ref 或 use-time evaluator | 无法判断“capability 仍满足”是 digest equality、重新 Policy 求交还是 Host capability truth；`RESOLUTION_DENIED` 触发不唯一 | ITEM-12/consumer Contract 提供 narrow capability-use evaluator；freeze 只保存 trusted requirement digest，use 保存/返回有界 proof digest，不让 App 提供或扩大 capability |
-| `BLOCK-06` | `CTR-ITEM-06-005` 的错误表没有 `RESOURCE_TOMBSTONED`/attachment errors；`deny_while_referenced` 的历史 receipt 与 pre-dispatch use结果未冻结 | 新 freeze 命中 tombstone、existing deny receipt、attachment missing/mismatch 都需要执行者猜错误；`RESOURCE_REVOKED` 的唯一触发会被污染 | 在 Contract/Behavior 增加本页第 4.6 节 error precedence 与 use matrix；`RESOURCE_REVOKED` 只保留给 exact revoke tombstone + 尚无 dispatch fence |
-| `BLOCK-07` | `FX-ITEM-06-004` 已列入 Stable fixtures，但 ACT-005 output/allowlist没有该文件；Plan 也没有 ACT-005 focused Vitest/strict tsc ID | 执行者要么越界创建 fixture，要么丢失 race/crash oracle；聚合 VAL-002 无法单独验收本 WO | ACT-005 output 增加 `freeze-races-v1.json`，Plan 新增 focused Vitest 与 ES2024/NodeNext strict tsc 两条 validation |
-
-### 必须先改的 SSOT（本 WO 不代替这些 source）
-
-1. `docs/items/ITEM-06-admin-registry/contract.md`：冻结第 4.1～4.7 节所列 type/Port/preimage/error；将 `content-addressed bundleRef` 收敛为“唯一 immutable key-addressed bundle row + content-bound receipt digest”，或提供同等可证明的单 truth 方案。推荐前者，避免为 public idempotency key 再建第二 ledger/index。
-2. `docs/items/ITEM-06-admin-registry/behavior.md`：加入 freeze/delete/update 与 use/delete/dispatch-fence 的线性化矩阵。
-3. `docs/items/ITEM-06-admin-registry/plan.md`：补 ACT-005 prerequisites、fixture owner、真实 Host/storage output owner 与 focused validation；不得只在本 WO 偷增 allowlist。
-4. `docs/items/ITEM-06-admin-registry/work-orders/WO-ITEM-06-006.md` 与 CTR-ITEM-06-006：先冻结 exact descriptor resolve/use-lease/restart/detach 行为。
-5. `docs/items/ITEM-04-session-operation-resource/contract.md`、`docs/items/ITEM-10-hitl-effect-reconcile/contract.md`：dispatch fence 接受并原子复验 frozen-use record guards；真实 source owner应落在既有 `operation-service/repository` 与 `effect-service/ledger-repository` 链路，不另建 dispatch ledger。
-6. ITEM-12 的 accepted internal evaluator Contract：明确 trusted capability requirement/proof；ITEM-06 不建第二 Policy evaluator。
-
-上述最小修改尚未 accepted，所以本页后续 signature 是**推荐的待上收 Contract delta**，用于消除歧义，不授权执行者先写代码。
+**当前完成裁决：** 三文件实现已经完成 Terra 自测与 Grok 交叉验收。focused Vitest `16/16`、exact strict TypeScript 与 scoped diff-check 均通过；Grok 复验未发现 Blocker/P1，且未修改候选代码。bundle-first replay、dual fingerprint、same-kind two-pass、readBundle recovery、frozen-use linearization、三种 tombstone policy 与 attachment use lease 均已由行为测试驱动。因此本页为`ready/done`，并正式解除 `WO-ITEM-06-007` 的唯一执行前置。
 
 ## 1. 功能与目标
 
-为 concrete domain Admin service提供两段能力：
+为 concrete domain Admin service交付三个 internal capability：
 
-1. `freeze`：把同一 owner、同一 registration kind 的一组 exact refs/fingerprints，在一个可证明的 freeze boundary提交为唯一 immutable bundle；bundle保存 exact snapshots、registration-fixed delete policy、capability requirement digest与需要的 executable attachment descriptor。
-2. `resolveForUse`：仅在 ITEM-04/10 尚未写 dispatch fence 时消费已提交 bundle。它永远返回 frozen snapshot，不切换 latest；根据当前 `AdminStoredRecord live|tombstone`、registration-fixed policy、当前 capability proof与exact attachment use lease产生 ephemeral pre-dispatch decision。
+1. `freeze`：把同一 owner、同一 registration kind 的 `1..64` 个 exact live refs/fingerprints冻结成一个 durable、immutable、revision-1 bundle。首次成功读取采用 canonical same-order two-pass；两遍 ref/valueDigest完全相同就证明存在一个所有资源同时为该组 facts 的重叠窗口。bundle随后写入现有 `AtomicStorePort` 单 row，不要求新增 multi-row Port。
+2. `readBundle`：持有exact bundle ref/receipt digest/scope/context的domain recovery只读恢复原receipt，不deep-read AtomicStore或复制private codec。
+3. `resolveForUse`：从 bundle 取一个 exact frozen snapshot，读取一次 current `AdminStoredRecord`并按 registration-fixed delete policy签发一次 process-local frozen-use lease；有 executable descriptor 时同时消费 WO-006 的 current-process attachment use lease。
 
-用户可观察结果必须唯一：
+用户可观察结果固定为：
 
-- resource update发生在freeze之后：后续 use仍使用receipt中的旧exact snapshot，不读取latest definition替换它；
-- `preserve_frozen_snapshot` delete：下一次pre-dispatch use在capability/attachment仍满足时继续exact snapshot；
-- `revoke_on_next_use` delete：delete前已成功写入dispatch fence的Attempt/Effect按原receipt/reconcile链继续；delete先赢时下一次尚无fence的use稳定`RESOURCE_REVOKED`；
-- `deny_while_referenced` delete：合法tombstone表示没有active reference；历史bundle不是active dispatch权，之后pre-dispatch use稳定`RESOLUTION_DENIED`；
-- restart后bundle仍可验证；callback不恢复，未重新exact attach时use为`ATTACHMENT_MISSING`；
-- same idempotency key/same command、response loss和A→B→A都返回原bundle；同key异command在resource/Clock/capability/attachment调用前`IDEMPOTENCY_CONFLICT`。
+- freeze 后 resource update：use始终返回 bundle 内旧 exact snapshot，不切换 latest；
+- readBundle在restart/recovery只返回原receipt，resource/Clock/binding/attachment调用0；
+- `preserve_frozen_snapshot` tombstone：新 use仍可取得旧 snapshot；
+- `revoke_on_next_use` tombstone：tombstone read先线性化时新 use唯一返回 `RESOURCE_REVOKED`；
+- `deny_while_referenced` tombstone：历史 bundle 不是 active reference，新 use返回 `RESOLUTION_DENIED`；
+- use read先于 update/delete线性化时，已签发 frozen-use lease不被后续 mutation追溯撤销；这与 WO-006 已签发 attachment lease不被 detach追溯撤销一致；
+- restart后 durable bundle仍可读取，但 callback registry为空；exact reattach前有descriptor的use为`ATTACHMENT_MISSING`；
+- same idempotency key + same command、commit response loss的显式retry与 A→B→A 均返回原 bundle；same key + different command在resource/Clock/attachment binding前`IDEMPOTENCY_CONFLICT`；same command即使因各自accepted Clock reading不同生成不同bundle和Store commit fingerprint，也只返回durable winner。
 
 ## 2. 必要背景与系统边界
 
-### 2.1 Accepted前置（source gaps关闭后的目标集合）
+### 2.1 精确前置
 
-| 前置 | 本任务消费的唯一事实 |
-|---|---|
-| `WO-ITEM-02-001/002/003/012` | 唯一SHA、`ExactRef/OwnerScope`、AtomicStore types/errors、Clock；本任务不复制 |
-| `WO-ITEM-06-001` | 唯一AdminError、exact-ref、immutable snapshot与safe deep-freeze |
-| `WO-ITEM-06-002` | 唯一`AdminStoredRecord<K,T> = live|tombstone` outer codec；freeze不建另一resource codec或mutation ledger |
-| `WO-ITEM-06-004` | registration-fixed delete policy、typed tombstone及其previous ref/fingerprint/policy；`RESOURCE_REVOKED`留给本任务use path |
-| `WO-ITEM-06-006` | full descriptor exact resolve、process-local attachment use lease、restart/detach semantics |
-| CTR-ITEM-04-002 / CTR-ITEM-10-004 | Attempt/Effect唯一dispatch-fence owner；已经fenced的truth不由ITEM-06改写 |
-| CTR-ITEM-12-001/002/005 | capability requirement、Policy proof与Host enforcement；ITEM-06只消费窄adapter |
+| 前置 | 本任务消费的唯一事实 | 当前状态 |
+|---|---|---|
+| `WO-ITEM-02-001` | `kernel/sha256.ts` 唯一同步 SHA | `done/accepted` |
+| `WO-ITEM-02-002-C/002-D/002-E` | accepted Clock reading validator；`ExactRef/OwnerScope`与 Runtime error唯一 kernel owner | `done/accepted` |
+| `WO-ITEM-02-003` / `CTR-ITEM-02-003` | owner-bound AtomicStore get/commit、single-row CAS/idempotency、1 MiB canonical value、accepted `computeAtomicCommitFingerprint`与stable errors | `done/accepted` |
+| `WO-ITEM-06-001` | 唯一 AdminError、exact-ref、immutable snapshot/deep-copy helpers | `done/accepted` |
+| `WO-ITEM-06-002` | 唯一 `AdminStoredRecord<K,T> = live|tombstone` codec owner；bundle只嵌入其 canonical live bytes | `done/accepted` |
+| `WO-ITEM-06-004` | registration-fixed delete policy与已验证 typed tombstone事实 | `done/accepted` |
+| `WO-ITEM-06-006` | full executable descriptor、唯一 process-local registry与 attachment use lease | `done/accepted` |
 
-实际source、version、preimage或error policy任一漂移时停止；不写shim、近似类型或fallback。
+`WO-ITEM-02-012`不是前置：本任务只消费已accepted injected `ClockPort`与`validateClockReading`。WO-003 query service不会返回 Store `valueDigest`/tombstone，因此本任务不把它伪装成source dependency；它只是现已通过的Item正常顺序门。
 
 ### 2.2 单一 owner
 
-- **ITEM-06 frozen registry：** 唯一拥有bundle key、row codec、immutable bundle commit/get和receipt digest；一条bundle只有这一份durable truth。
-- **WO-002 mutation ledger：** 只拥有`create|update|delete` terminal；freeze/use绝不写入、复制或扩展该ledger。
-- **Domain registration：** 唯一拥有kind、snapshot/stored-record codec、delete policy和从typed snapshot提取attachment descriptor的pure binding；App不能选择。
-- **ITEM-04/10 dispatch owner：** 唯一拥有Attempt/Effect state、dispatch fence与terminal/reconcile receipt；frozen use decision只是fence前的ephemeral guard，不是第二dispatch receipt。
-- **WO-006 attachment registry：** 唯一拥有当前process callback与use lease；bundle只保存descriptor。
-- **ITEM-12/Host：** 唯一拥有当前capability/Policy/physical enforcement truth；bundle digest不是执行授权。
-- **Domain existing reference owner：** `deny_while_referenced` 的active relation仍由WO-004的existing truth链处理；本任务不建global reference index。dispatch guard若形成active use，必须由同一domain transaction owner记账/释放。
+| Fact | 唯一 owner | 本任务行为 |
+|---|---|---|
+| current resource row与single-row CAS/idempotency | ITEM-02 AtomicStore / concrete domain adapter | 只按 accepted codec get/commit |
+| resource definition、registrationVersion、delete policy、attachment binding | concrete domain registration | factory固定注入，不接受 method/public override |
+| immutable frozen bundle row/codec/use algorithm | ITEM-06 `freeze-service.ts` | 本任务唯一生产 owner |
+| create/update/delete terminal ledger | WO-002 | freeze/read/use不读写、不扩展该ledger |
+| typed tombstone/reference transaction | WO-004 / domain owner | 本任务只读已提交 tombstone，不写 reference truth |
+| callback slot与attachment use lease | WO-006 registry | bundle只保存descriptor；不复制callback |
+| Policy/approval/Host capability/dispatch fence/effect receipt | ITEM-12 / ITEM-10 / ITEM-04 | downstream仍须各自执行；不是本任务前置或证据 |
+| 跨 kind Agent/Function aggregate receipt | 对应 consumer Item | 组合多个bundle refs；不得把其跨 kind 原子性反推给本 service |
 
 ### 2.3 明确非目标
 
-- 不实现create/update/delete/query、callback attach/detach、Policy evaluator、Attempt/Effect reducer、reference graph、audit/event或public generic JSON registry。
-- 不复制definition到第二latest cache，不创建`frozen-snapshot-map`、Map/mutex、第二receipt ledger或第二reference index。
-- 不物理删除Admin row，不用AtomicStore `null`代表tombstone，不修改已dispatch或terminal receipt。
-- 不在bundle持久化callback/function/object identity、grant nonce、secret、prompt/body、auth metadata、owner原文、裸路径或raw error。
-- 不把MemoryHost/scripted fence测试称为真实cross-record transaction证据。
+- 不实现 create/update/delete/query、reference graph、Policy evaluator、approval、Attempt/Effect reducer、dispatch fence、callback invocation、audit/event或public generic JSON registry。
+- 不建第二 mutation ledger、latest cache、reference index、cursor、Map/mutex durability、multi-row Host Port或bundle外的idempotency index。
+- 不让 App 提供 owner、delete policy、codec、Clock、attachment registry或 callback。session/operation refs与`capabilityContextDigest`都只是trusted internal equality binding，不验证Session授权，也不是Policy allow receipt或Host execution authority。
+- 不声称 Memory/scripted tests证明SQLite、跨进程、Policy、dispatch或OS sandbox；本任务只证明 generic observable algorithm与现有 AtomicStore single-row Contract。
 
 ## 3. 架构位置与调用链
 
-### 3.1 Freeze
-
 ```text
-Agent/Function/Character concrete resolver
-→ concrete domain application Admin service（Runtime派生owner/scope/capability requirement）
-→ ITEM-06 AdminFreezeService.freeze
-→ unique frozen registry get-by-idempotency identity
-→ read exact AdminStoredRecord rows with accepted codec
-→ domain pure attachment descriptor binding
-→ narrow frozen registry commitIfResourcesMatch
-   （同一transaction复验全部 row ref/valueDigest，并只提交一个bundle row）
-→ immutable FrozenResourceReceipt
-→ outer ITEM-07/Function resolution receipt只保存bundleRef/digest，不复制snapshot truth
+concrete domain resolver/application service
+→ createAdminFreezeService（Runtime owner + registration facts）
+→ freeze(input)
+   → bundle row first-read（idempotency replay/conflict）
+   → canonical resource pass A → pass B
+   → accepted Clock once
+   → AtomicStore revision-1 immutable bundle row
+→ concrete resolution receipt保存 bundleRef + receiptDigest
+
+domain recovery / inspection
+→ readBundle(bundle/scope/context/receiptDigest)
+→ bundle row only → original immutable receipt
+
+pre-dispatch consumer（尚未取得本次 use lease）
+→ resolveForUse(bundle/scope/resource/context)
+→ bundle row → current resource row（use linearization point）
+→ preserve/revoke/deny + disabled decision
+→ optional WO-006 resolveUseLease(full descriptor)
+→ process-local FrozenResourceUseLease
+→ downstream Policy/approval/dispatch owner继续自己的既有流程
 ```
 
-### 3.2 Pre-dispatch use
+`resolveForUse`返回成功即表示本次use已在current row read处线性化；后续delete/detach不追溯撤销该lease。consumer不得持久化、跨attempt缓存或在已有dispatch truth时重新resolve；这些是consumer Contract，不需要 ITEM-04/10 扩大 fence input来完成本Action。
 
-```text
-ITEM-04 Attempt / ITEM-10 Effect application owner（state仍pre-dispatch）
-→ AdminFreezeService.resolveForUse
-→ unique bundle get + owner/scope/digest校验
-→ current AdminStoredRecord live|tombstone read
-→ delete-policy decision
-→ ITEM-12 capability-use adapter
-→ WO-006 exact attachment resolve → process-local use lease
-→ ephemeral FrozenUseDecision(snapshot + current-row guard + proof/descriptor digests)
-→ ITEM-04/10 beginAttempt/beginDispatch
-   （同一fence transaction复验全部current-row guards并持久化decisionDigest）
-→ fence success后才可调用held callback / Host executor
-→ existing receipt/reconcile chain
-```
+## 4. 技术逻辑
 
-若Attempt/Effect已有dispatch fence，application owner必须在调用ITEM-06前直接走existing fence/receipt/reconcile路径；`resolveForUse`调用数为0，也不得重新resolve callback后重复execute。
-
-## 4. 技术逻辑（待上收的精确设计）
-
-### 4.1 Exact public/internal types
-
-推荐把当前optional scope收敛为以下closed union；每次bundle只属于一个registration kind。跨kind的Agent resolution由ITEM-07 aggregate receipt保存多个bundle refs，不能把不同Definition塞进`unknown` bag。
-
-仅“保存多个bundle refs”不等于共同freeze boundary：ITEM-07 ACT-004在commit aggregate receipt时还必须通过accepted Host transaction一次复验所有per-kind bundle的source guards。若该transaction不存在，就必须把`BLOCK-01`继续记在ITEM-07，不能以顺序调用本service宣称BEH-ITEM-07-009通过。
+下列surface只供SDK内部/concrete domain service使用，本WO不修改package export或API Report：
 
 ```ts
-export type AdminDigest = `sha256:${string}`;
+export type AdminFreezeDigest = `sha256:${string}`;
 
 export type FreezeExactInput<K extends string> =
   | Readonly<{
@@ -137,9 +108,9 @@ export type FreezeExactInput<K extends string> =
       operationRef?: never;
       resources: readonly Readonly<{
         ref: ExactRef<K>;
-        expectedFingerprint: AdminDigest;
+        expectedFingerprint: AdminFreezeDigest;
       }>[];
-      capabilityContextDigest: AdminDigest;
+      capabilityContextDigest: AdminFreezeDigest;
       idempotencyKey: string;
     }>
   | Readonly<{
@@ -147,20 +118,18 @@ export type FreezeExactInput<K extends string> =
       operationRef: ExactRef<"operation">;
       resources: readonly Readonly<{
         ref: ExactRef<K>;
-        expectedFingerprint: AdminDigest;
+        expectedFingerprint: AdminFreezeDigest;
       }>[];
-      capabilityContextDigest: AdminDigest;
+      capabilityContextDigest: AdminFreezeDigest;
       idempotencyKey: string;
     }>;
-
-export interface FrozenAttachmentBinding {
-  readonly descriptor: ExecutableAttachmentDescriptor;
-}
 
 export interface FrozenResourceEntry<K extends string, Definition> {
   readonly snapshot: AdminSnapshot<K, Definition>;
   readonly deletePolicy: DeletePolicy;
-  readonly attachment?: FrozenAttachmentBinding;
+  readonly attachment?: Readonly<{
+    descriptor: ExecutableAttachmentDescriptor<K>;
+  }>;
 }
 
 export interface FrozenResourceReceipt<K extends string, Definition> {
@@ -168,153 +137,142 @@ export interface FrozenResourceReceipt<K extends string, Definition> {
   readonly sessionRef: ExactRef<"session">;
   readonly operationRef?: ExactRef<"operation">;
   readonly resources: readonly FrozenResourceEntry<K, Definition>[];
-  readonly capabilityContextDigest: AdminDigest;
+  readonly capabilityContextDigest: AdminFreezeDigest;
   readonly issuedAtMs: number;
-  readonly commandFingerprint: AdminDigest;
-  readonly receiptDigest: AdminDigest;
+  readonly commandFingerprint: AdminFreezeDigest;
+  readonly receiptDigest: AdminFreezeDigest;
 }
 
 export interface AdminFrozenBundleRecord<K extends string, Definition> {
   readonly schemaVersion: 1;
-  readonly ownerNamespaceDigest: AdminDigest;
+  readonly ownerNamespaceDigest: AdminFreezeDigest;
+  readonly resourceKind: K;
+  readonly storedRecordCodecId: string;
+  readonly storedRecordCodecVersion: number;
+  readonly attachmentBindingVersion?: string;
   readonly clockReading: ClockReading;
   readonly receipt: FrozenResourceReceipt<K, Definition>;
 }
 
-export interface FrozenAdminRecordGuard<K extends string> {
-  readonly ref: ExactRef<K>;
-  readonly valueDigest: AdminDigest;
-  readonly recordType: "live" | "tombstone";
-}
-
-export interface AttachmentUseLease<K extends string, Callback> {
-  readonly ref: ExactRef<K>;
-  readonly descriptor: ExecutableAttachmentDescriptor;
-  readonly runtimeInstanceId: string;
-  readonly leaseDigest: AdminDigest;
-  readonly callback: Callback; // process-local only；never encoded/frozen into durable bytes
-}
-
-export interface FrozenUseDecision<K extends string, Definition, Callback> {
+export interface ReadFrozenBundleInput {
   readonly bundleRef: ExactRef<"frozen-resource-bundle">;
+  readonly expectedReceiptDigest: AdminFreezeDigest;
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef?: ExactRef<"operation">;
+  readonly capabilityContextDigest: AdminFreezeDigest;
+}
+
+export interface FrozenResourceUseLease<
+  K extends string,
+  Definition,
+  Callback = never,
+> {
+  readonly bundleRef: ExactRef<"frozen-resource-bundle">;
+  readonly receiptDigest: AdminFreezeDigest;
   readonly resourceRef: ExactRef<K>;
   readonly snapshot: AdminSnapshot<K, Definition>;
-  readonly recordGuard: FrozenAdminRecordGuard<K>;
-  readonly capabilityProofDigest: AdminDigest;
+  readonly observedRecord: Readonly<{
+    ref: ExactRef<K>;
+    valueDigest: AdminFreezeDigest;
+    recordType: "live" | "tombstone";
+  }>;
+  readonly capabilityContextDigest: AdminFreezeDigest;
+  readonly useDigest: AdminFreezeDigest;
   readonly attachment?: AttachmentUseLease<K, Callback>;
-  readonly decisionDigest: AdminDigest;
 }
 
 export interface AdminFreezeService<K extends string, Definition, Callback = never> {
   freeze(input: FreezeExactInput<K>): Promise<FrozenResourceReceipt<K, Definition>>;
+  readBundle(input: ReadFrozenBundleInput): Promise<
+    FrozenResourceReceipt<K, Definition>
+  >;
   resolveForUse(input: Readonly<{
     bundleRef: ExactRef<"frozen-resource-bundle">;
-    expectedReceiptDigest: AdminDigest;
-    resourceRef: ExactRef<K>;
-    sessionRef: ExactRef<"session">;
-    operationRef?: ExactRef<"operation">;
-  }>): Promise<FrozenUseDecision<K, Definition, Callback>>;
-}
-```
-
-`resolveForUse`是internal application capability，不进入App-friendly root。它故意不接受`alreadyDispatched` boolean、policy、capability result、owner、current record、attachment descriptor或callback override。ITEM-04/10只有在pre-dispatch state才可调用；已有fence时必须short-circuit。
-
-### 4.2 必须由 source Contract 新增的窄 Ports
-
-```ts
-export type FrozenBundleCommitResult<K extends string, Definition> =
-  | Readonly<{ outcome: "committed"; record: AdminFrozenBundleRecord<K, Definition> }>
-  | Readonly<{ outcome: "existing"; record: AdminFrozenBundleRecord<K, Definition> }>
-  | Readonly<{ outcome: "idempotency_conflict" }>
-  | Readonly<{ outcome: "resource_changed"; ref: ExactRef<K> }>;
-
-export interface AdminFrozenRegistryPort<K extends string, Definition> {
-  get(input: Readonly<{
-    owner: OwnerScope;
-    bundleId: AdminDigest;
-  }>): Promise<AdminFrozenBundleRecord<K, Definition> | null>;
-
-  commitIfResourcesMatch(input: Readonly<{
-    owner: OwnerScope;
-    bundleId: AdminDigest;
-    commandFingerprint: AdminDigest;
-    expectedRows: readonly FrozenAdminRecordGuard<K>[];
-    record: AdminFrozenBundleRecord<K, Definition>;
-    storeIdempotencyKey: AdminDigest;
-  }>): Promise<FrozenBundleCommitResult<K, Definition>>;
-}
-
-export interface AdminCapabilityUseAdapter<K extends string> {
-  evaluate(input: Readonly<{
+    expectedReceiptDigest: AdminFreezeDigest;
     sessionRef: ExactRef<"session">;
     operationRef?: ExactRef<"operation">;
     resourceRef: ExactRef<K>;
-    frozenRequirementDigest: AdminDigest;
-  }>): Promise<
-    | Readonly<{ outcome: "satisfied"; proofDigest: AdminDigest }>
-    | Readonly<{ outcome: "denied" }>
-  >;
-}
-
-export interface AdminFreezeScopeTruthAdapter {
-  validate(input: Readonly<{
-    owner: OwnerScope;
-    sessionRef: ExactRef<"session">;
-    operationRef?: ExactRef<"operation">;
-  }>): Promise<
-    | Readonly<{ outcome: "valid" }>
-    | Readonly<{ outcome: "denied" }>
-  >;
+    capabilityContextDigest: AdminFreezeDigest;
+  }>): Promise<FrozenResourceUseLease<K, Definition, Callback>>;
 }
 
 export interface AdminFrozenAttachmentBinding<K extends string, Definition> {
+  readonly bindingVersion: string;
   descriptorFor(
     snapshot: Readonly<AdminSnapshot<K, Definition>>,
-  ): ExecutableAttachmentDescriptor | null;
+  ): ExecutableAttachmentDescriptor<K> | null;
 }
 
-export interface ExecutableAttachmentUseRegistry<K extends string, Callback> {
-  resolveUse(input: Readonly<{
-    ref: ExactRef<K>;
-    descriptor: ExecutableAttachmentDescriptor;
-  }>): AttachmentUseLease<K, Callback>;
-}
-
-export function createAdminFreezeService<K extends string, Definition, Callback = never>(
-  options: Readonly<{
-    owner: OwnerScope;
-    resourceKind: K;
-    deletePolicy: DeletePolicy;
-    store: AtomicStorePort;
-    clock: ClockPort;
-    storedRecordCodec: CanonicalStoreCodec<AdminStoredRecord<K, Definition>>;
-    frozenRegistry: AdminFrozenRegistryPort<K, Definition>;
-    scopeTruth: AdminFreezeScopeTruthAdapter;
-    capabilityUse: AdminCapabilityUseAdapter<K>;
-    attachment?: Readonly<{
-      binding: AdminFrozenAttachmentBinding<K, Definition>;
-      registry: ExecutableAttachmentUseRegistry<K, Callback>;
-    }>;
-  }>,
-): AdminFreezeService<K, Definition, Callback>;
+export function createAdminFreezeService<
+  K extends string,
+  Definition,
+  Callback = never,
+>(options: Readonly<{
+  owner: OwnerScope;
+  resourceKind: K;
+  deletePolicy: DeletePolicy;
+  store: AtomicStorePort;
+  clock: ClockPort;
+  storedRecordCodec: CanonicalStoreCodec<AdminStoredRecord<K, Definition>>;
+  attachment?: Readonly<{
+    binding: AdminFrozenAttachmentBinding<K, Definition>;
+    registry: ExecutableAttachmentRegistry<K, Callback>;
+  }>;
+}>): AdminFreezeService<K, Definition, Callback>;
 ```
 
-`AdminFrozenRegistryPort`必须由真实Host/storage transaction实现：同一线性化点复验所有expected rows并提交一个bundle row；普通循环`get`后单独commit、JS lock、lease或Map不满足。Port不接收callback，也不成为generic multi-row transaction API。
+Import owner固定：identity/runtime error/Clock validator/SHA直接从kernel owner消费；Port/Clock/codec/envelope types从Host contract type-import；Store commit fingerprint从accepted AtomicStore source；AdminError/exact-ref/snapshot/stored-record/commands/attachment只从各自accepted sibling消费。不得import Host error compatibility re-export、WO-003 query实现或WO-004 delete service。
 
-ITEM-04/10 的 dispatch command需消费`FrozenUseDecision.decisionDigest + recordGuard`，并在写fence的同一transaction逐项复验guards。guard drift返回其existing conflict，不写fence；application owner重新调用`resolveForUse`。若当前Host依赖无法提供这项真正原子guard，本WO必须继续blocked；不能以“先check再dispatch”交付。
+## 5. Contract
 
-### 4.3 Closed validation、canonical order与 scope binding
+### CTR-ITEM-06-005
 
-1. factory options必须closed exact，固定owner/kind/deletePolicy/storedRecordCodec/frozenRegistry/Clock/capability adapter/optional attachment binder+registry；App method不得出现这些字段。
-2. `sessionRef`必需；`operationRef`若有，scope truth必须证明其同owner且属于该session。cross-owner/foreign scope与不存在同形`RESOLUTION_DENIED`，不带owner/current revision。
-3. resources数量`1..256`；全部kind等于factory kind；ref/fingerprint exact；禁止duplicate exact ref或同ID多个revision。先按`id` UTF-16 code-unit、再revision numeric排序并detached/deep-freeze；receipt沿用这一canonical order，不保留caller order。
-4. key是1～256 UTF-8 bytes safe token、无control/NUL/path；所有digest exact lowercase`sha256:<64 hex>`；descriptor key/version使用CTR-006 safe token，fingerprint exact SHA。
-5. capability digest必须来自trusted resolver/application composition；concrete public facade不得让App提交raw digest。若现有`TypedAdminService.freeze`保留public形状，domain facade必须先移除该字段并在application layer注入。
-6. bundle、entry、snapshot、descriptor、guard、decision与safe proof都detached/deep-frozen。callback只在`AttachmentUseLease` process-local对象中保留，不进入任何codec/digest/error/log。
+- **Surface：** SDK internal `createAdminFreezeService`与`AdminFreezeService.freeze/readBundle/resolveForUse`；不进入App-friendly package export或API Report。
+- **输入 / 输出：** Runtime/concrete registration固定owner、kind、delete policy、stored-record codec、Clock与optional attachment binding/registry；closed exact scope/resources/context/key → immutable same-kind bundle receipt、只读recovery receipt或一次process-local frozen-use lease。
+- **稳定错误：** `ADMIN_INPUT_INVALID`、`IDEMPOTENCY_CONFLICT`、`REF_STALE`、`RESOURCE_TOMBSTONED`、`FINGERPRINT_MISMATCH`、`RESOURCE_DISABLED`、`RESOURCE_REVOKED`、`RESOLUTION_DENIED`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH`、`CONTRACT_MISMATCH`；ITEM-02 Store/Clock errors保持Runtime owner。
+- **Mock / 消费方：** deterministic AtomicStore/Clock/codec/binding + accepted CTR-006 registry跑同一算法；concrete domain recovery/resolver及Agent/Function/Character/Model/Tool/Skill pre-dispatch composition消费，不声明Host/Policy/dispatch能力。
+- **版本：** bundle/receipt/use schema `1`；scope/preimage/two-pass/read/use-linearization/delete-policy/attachment-binding变化为breaking Contract review。
 
-### 4.4 Freeze key、command、row与receipt preimages
+### 5.1 Factory 与 method input
 
-`FRAME(bytes)`是4-byte unsigned big-endian length + exact bytes；`EMPTY`是zero-length byte string；SHA只调用accepted `sha256Digest`；owner只使用accepted owner namespace digest，不把raw owner写入receipt/log。
+- factory options、optional attachment block、binding descriptor与三个method input都是plain closed own-enumerable data object；拒绝missing/extra/symbol/inherited/accessor/class/array/Proxy/coercion/explicit `undefined`。
+- owner、kind、refs、stored-record codec与Clock沿用accepted validators。`storedRecordCodec.codecId` exact为`admin-stored-record-${resourceKind}`；version为positive safe integer。
+- delete policy是factory固定三值。attachment `bindingVersion`为UTF-8 `1..64` bytes且exact匹配`^[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}$`；`descriptorFor`与registry `resolveUseLease`必须callable。
+- resources数量`1..64`；kind必须等于factory kind；fingerprint与所有digest exact lowercase SHA。禁止duplicate exact ref和同一ID多个revision；按`id` UTF-16 code-unit、再revision numeric排序，receipt不保留caller顺序。
+- sessionRef必需，operationRef只能与sessionRef同时存在；idempotency key为UTF-8 `1..256` bytes且exact匹配`^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$`。public/concrete facade不得暴露owner/policy/codec/Clock/binding/registry覆盖。
+
+### 5.2 Durable state
+
+唯一新durable fact是 AtomicStore row：
+
+```text
+owner = Runtime-derived OwnerScope
+kind = "frozen-resource-bundle"
+id = freezeKey
+expectedRevision = 0
+codecId = "admin-frozen-resource-bundle-" + resourceKind
+codecVersion = storedRecordCodec.codecVersion
+idempotencyKey = freezeKey
+value = AdminFrozenBundleRecord schema 1
+commitFingerprint = computeAtomicCommitFingerprint(exact no-control tuple above)
+inputFingerprint = commitFingerprint
+```
+
+bundle row只创建revision1，永不update/delete/GC；retention若未来需要由scope owner另立Contract。bundle row不写WO-002 mutation ledger，且没有第二key index。`bundleRef` exact为`{kind:"frozen-resource-bundle",id:freezeKey,revision:1}`。
+
+`commandFingerprint`是业务request/idempotency事实，在resource read/Clock前确定并保存于bundle receipt。`commitFingerprint`是Store-local fact，必须直接import `../../storage/atomic-store.js` 的accepted `computeAtomicCommitFingerprint`，并在完整bundle构造后对exact tuple `{owner,kind:"frozen-resource-bundle",id:freezeKey,expectedRevision:0,value:bundleRecord,codec:bundleCodec}`计算；tuple无lease、无`idempotencyKey`、无caller-supplied fingerprint。helper会用bundle codec计算canonical `valueDigest`，再按accepted CTR-ITEM-02-003 owner/kind/id/revision/codec/valueDigest/null-lease preimage生成fingerprint，不得在ITEM-06复制算法。
+
+bundle `get` envelope必须满足ref exact=`bundleRef`、ownerDigest exact=`ownerNamespaceDigest`、codecVersion exact=`storedRecordCodec.codecVersion`、valueDigest=`SHA256(bundleBytes)`；record header的owner/kind/stored-record codec ID/version/optional attachment binding version必须与factory exact。commit receipt必须满足同一ref、previousRevision=`0`、revision=`1`、inputFingerprint=`commitFingerprint`、同一non-null valueDigest且无leaseFence。resource `get` envelope的ownerDigest必须匹配factory owner，codecVersion必须匹配injected stored-record codec，decoded snapshot/tombstone ref必须与envelope ref cross-link；违反这些Host/codec不可能关系为ITEM-02 `STORAGE_CORRUPT`，不降级成stale或not-found。
+
+bundle codec用accepted stored-record codec把每个snapshot编码为`AdminStoredRecord.live` canonical bytes；不声明第二snapshot/stored-record codec。full encoded bundle必须在AtomicStore 1,048,576-byte上限内；超限在commit前`CONTRACT_MISMATCH`，无partial row。
+
+指纹关系必须无环：`request → commandFingerprint`，`commandFingerprint + snapshots/descriptors + Clock → receiptPreimage/bundleBytes/valueDigest`，`complete bundle Store tuple → commitFingerprint`。`commitFingerprint`、Store receipt/ledger不得进入`AdminFrozenBundleRecord`、`FrozenResourceReceipt`、receipt preimage或bundle bytes；`commandFingerprint`不得包含Clock、snapshot、bundle/value digest或`commitFingerprint`。
+
+## 6. 行为与边界
+
+### 6.1 Canonical bytes 与 digest
+
+`FRAME(bytes)`为4-byte unsigned big-endian length + exact bytes；`EMPTY`为zero-length bytes；SHA只调用accepted `sha256Digest`。bundle header/key只使用`deriveOwnerNamespaceDigest`；raw owner不另行复制到header/error/log。embedded canonical live record仍保留accepted `AdminSnapshot.owner`，decoder必须验证它与factory owner exact一致。
 
 ```text
 scopeBytes = UTF8("prologue-admin-freeze-scope-v1\0")
@@ -322,12 +280,17 @@ scopeBytes = UTF8("prologue-admin-freeze-scope-v1\0")
   || FRAME(operationRef ? canonicalExactRefBytes(operationRef, "operation") : EMPTY)
 
 requestEntryBytes = UTF8("prologue-admin-freeze-request-entry-v1\0")
-  || FRAME(canonicalExactRefBytes(resource.ref, kind))
-  || FRAME(UTF8(resource.expectedFingerprint))
+  || FRAME(canonicalExactRefBytes(ref, resourceKind))
+  || FRAME(UTF8(expectedFingerprint))
+
+attachmentBindingToken = attachment binding absent
+  ? UTF8("absent")
+  : UTF8("present:" + attachmentBindingVersion)
 
 freezeKey = SHA256(
   UTF8("prologue-admin-freeze-key-v1\0")
   || FRAME(UTF8(ownerNamespaceDigest))
+  || FRAME(UTF8(resourceKind))
   || FRAME(UTF8(idempotencyKey))
 )
 
@@ -335,297 +298,321 @@ commandFingerprint = SHA256(
   UTF8("prologue-admin-freeze-command-v1\0")
   || FRAME(UTF8(ownerNamespaceDigest))
   || FRAME(scopeBytes)
-  || FRAME(UTF8(kind))
-  || FRAME(UTF8(storedRecordCodecId))
-  || FRAME(UTF8(base10StoredRecordCodecVersion))
-  || FRAME(UTF8(registrationDeletePolicy))
+  || FRAME(UTF8(resourceKind))
+  || FRAME(UTF8(storedRecordCodec.codecId))
+  || FRAME(UTF8(base10CodecVersion))
+  || FRAME(UTF8(deletePolicy))
+  || FRAME(attachmentBindingToken)
   || FRAME(UTF8(capabilityContextDigest))
   || FRAME(requestEntryBytes[0]) ... FRAME(requestEntryBytes[n-1])
   || FRAME(UTF8(idempotencyKey))
 )
 
-attachmentBytes = descriptor absent ? UTF8("none") :
+frozenAttachmentBytes = descriptor absent ? EMPTY :
   UTF8("prologue-admin-frozen-attachment-v1\0")
+  || FRAME(canonicalExactRefBytes(descriptor.ref, resourceKind))
   || FRAME(UTF8(descriptor.key))
   || FRAME(UTF8(descriptor.version))
   || FRAME(UTF8(descriptor.fingerprint))
 
-receiptEntryBytes = UTF8("prologue-admin-frozen-entry-v1\0")
-  || FRAME(canonicalExactRefBytes(snapshot.ref, kind))
-  || FRAME(UTF8(snapshot.fingerprint))
+frozenEntryBytes = UTF8("prologue-admin-frozen-entry-v1\0")
+  || FRAME(storedLiveRecordBytes)
   || FRAME(UTF8(deletePolicy))
-  || FRAME(attachmentBytes)
+  || FRAME(frozenAttachmentBytes)
 
-receiptDigest = SHA256(
-  UTF8("prologue-admin-frozen-bundle-v1\0")
+receiptPreimage = UTF8("prologue-admin-frozen-bundle-receipt-v1\0")
   || FRAME(UTF8(freezeKey))
   || FRAME(UTF8(commandFingerprint))
   || FRAME(scopeBytes)
-  || FRAME(UTF8(kind))
+  || FRAME(UTF8(resourceKind))
   || FRAME(UTF8(capabilityContextDigest))
-  || FRAME(UTF8(base10IssuedAtMs))
-  || FRAME(UTF8(base10ClockMonotonicMs))
+  || FRAME(UTF8(base10WallTimeMs))
+  || FRAME(UTF8(base10MonotonicMs))
   || FRAME(UTF8(clockFingerprint))
-  || FRAME(receiptEntryBytes[0]) ... FRAME(receiptEntryBytes[n-1])
-)
+  || FRAME(frozenEntryBytes[0]) ... FRAME(frozenEntryBytes[n-1])
 
-storeIdempotencyKey = SHA256(
-  UTF8("prologue-admin-freeze-store-phase-v1\0")
-  || FRAME(UTF8(freezeKey))
-  || FRAME(UTF8(commandFingerprint))
-  || FRAME(UTF8(base10IssuedAtMs))
-  || FRAME(UTF8(base10ClockMonotonicMs))
-  || FRAME(UTF8(clockFingerprint))
-)
+receiptDigest = SHA256(receiptPreimage)
 
-decisionDigest = SHA256(
-  UTF8("prologue-admin-frozen-use-decision-v1\0")
+bundleBytes = UTF8("prologue-admin-frozen-bundle-record-v1\0")
+  || FRAME(UTF8(ownerNamespaceDigest))
+  || FRAME(UTF8(resourceKind))
+  || FRAME(UTF8(storedRecordCodec.codecId))
+  || FRAME(UTF8(base10CodecVersion))
+  || FRAME(attachmentBindingToken)
+  || FRAME(receiptPreimage)
+  || FRAME(UTF8(receiptDigest))
+
+bundleValueDigest = SHA256(bundleBytes)
+
+bundleCommitBase = exact {
+  owner: Runtime-derived OwnerScope,
+  kind: "frozen-resource-bundle",
+  id: freezeKey,
+  expectedRevision: 0,
+  value: AdminFrozenBundleRecord schema 1,
+  codec: private bundleCodec
+}
+
+commitFingerprint = computeAtomicCommitFingerprint(bundleCommitBase)
+
+useDigest = SHA256(
+  UTF8("prologue-admin-frozen-use-lease-v1\0")
   || FRAME(canonicalExactRefBytes(bundleRef, "frozen-resource-bundle"))
   || FRAME(UTF8(receiptDigest))
-  || FRAME(canonicalExactRefBytes(resourceRef, kind))
+  || FRAME(canonicalExactRefBytes(resourceRef, resourceKind))
   || FRAME(UTF8(snapshot.fingerprint))
-  || FRAME(canonicalExactRefBytes(recordGuard.ref, kind))
-  || FRAME(UTF8(recordGuard.valueDigest))
-  || FRAME(UTF8(recordGuard.recordType))
-  || FRAME(UTF8(capabilityProofDigest))
-  || FRAME(attachmentBytes)
-  || FRAME(attachmentUseLease ? UTF8(attachmentUseLease.leaseDigest) : EMPTY)
+  || FRAME(canonicalExactRefBytes(observedRecord.ref, resourceKind))
+  || FRAME(UTF8(observedRecord.valueDigest))
+  || FRAME(UTF8(observedRecord.recordType))
+  || FRAME(UTF8(capabilityContextDigest))
+  || FRAME(attachment ? UTF8(attachment.leaseDigest) : EMPTY)
 )
 ```
 
-`bundleRef` exact为`{kind:"frozen-resource-bundle",id:freezeKey,revision:1}`。它是owner×idempotency-key寻址的唯一immutable row；`receiptDigest`才是content digest。这样retry可在resource/Clock前get原row并比较`commandFingerprint`，不需要第二freeze ledger。若维护者坚持`bundleRef.id=content digest`，必须另给唯一idempotency lookup owner；在该owner冻结前本WO仍blocked。
+bundle decoder必须复验prefix/frame count、header owner/kind/codec/binding、scope/Clock/refs/order/policy/descriptors/stored live record、command/receipt digests与canonical re-encode。unknown/trailing/alternate bytes、tombstone entry、cross-link或self-field drift为ITEM-02 `STORAGE_CORRUPT`。
 
-bundle codec ID=`admin-frozen-resource-bundle-${kind}`、version1。canonical bytes必须编码完整`AdminFrozenBundleRecord`：上述全部非callback receipt字段、由accepted stored-record codec对`{recordType:"live",snapshot}`编码得到的exact bytes、首次Clock reading的`wallTimeMs/monotonicMs/clockFingerprint`与receipt digest；不得另声明snapshot codec。`issuedAtMs`必须exact等于`clockReading.wallTimeMs`。decode复验owner namespace、scope、refs、canonical order、stored-record/snapshot/descriptor/policy/Clock/digests并exact re-encode。unknown tag、trailing bytes、noncanonical或cross-link drift为ITEM-02 `STORAGE_CORRUPT`。
+`bundleCommitBase`只是交给accepted helper的no-control object；Store实际commit只在其后additive加`idempotencyKey: freezeKey`与`inputFingerprint: commitFingerprint`。fixture/test必须以literal `expectedBundleValueDigest`与`expectedCommitFingerprint`交叉验证helper输入/输出，不调用production helper生成expected。
 
-### 4.5 Freeze固定控制顺序
+### 6.2 固定控制顺序
 
-1. closed-validate factory/method/scope/resources/digests/key；失败`ADMIN_INPUT_INVALID`，所有Port/Clock调用0。
-2. 调用`scopeTruth.validate`恰好一次，证明session/operation同owner且彼此绑定；denied为`RESOLUTION_DENIED`，frozen registry/resource/Clock/capability/attachment调用0。malformed result为`CONTRACT_MISMATCH`。
-3. 计算freezeKey/command fingerprint，先`frozenRegistry.get`。existing record中receipt同fingerprint返回原byte-equivalent receipt；异fingerprint=`IDEMPOTENCY_CONFLICT`；两者resource/Clock/capability/attachment调用0。
-4. 按canonical order读每个resource的当前`AdminStoredRecord`：
-   - `null`/foreign-shaped absent或live current ref不同：`REF_STALE`；
-   - tombstone：这是新的freeze/resolve，返回`RESOURCE_TOMBSTONED`，不从tombstone伪造snapshot；
-   - exact live但fingerprint不等于expected：`FINGERPRINT_MISMATCH`；
-   - exact live state disabled：`RESOURCE_DISABLED`；
-   - exact active live：保存snapshot与Store envelope ref/valueDigest guard。
-5. 若registration有attachment binding，对每个snapshot连续调用`descriptorFor`两次并立即复制；两次必须都为null或full descriptor byte-equivalent。freeze不resolve callback，因此restart/missing callback不妨碍bundle commit。binder throw/shape/非确定为`CONTRACT_MISMATCH`。
-6. 所有资源准备完成后Clock恰好调用一次；构造完整receipt与`AdminFrozenBundleRecord`。Clock/Store RuntimeHostError保留accepted policy，不包装AdminError。
-7. `commitIfResourcesMatch`在一个transaction复验全部guards并写revision1 row。resource changed返回`REF_STALE`，公开receipt为0；concurrent同command winner返回existing original；同key异fingerprint冲突。
-8. commit response loss后retry从步骤3读取原row；不重新取Clock/资源/descriptor。A→B→A用各自freezeKey读取各自row，B不覆盖A。
+#### 6.2.1 Freeze
 
-### 4.6 Pre-dispatch use、policy与唯一错误触发
+1. closed-validate/copy/canonical-sort factory与input；失败`ADMIN_INPUT_INVALID`，Store/Clock/binding调用0。
+2. 计算freezeKey/业务command fingerprint，先读bundle row。existing same fingerprint返回原byte-equivalent receipt；different fingerprint=`IDEMPOTENCY_CONFLICT`；resource/Clock/binding/commit-fingerprint-helper/Store commit调用0。
+3. pass A按canonical order逐个`store.get` current resource：先验证owner/codec/envelope/record cross-link；不可能关系=`STORAGE_CORRUPT`。null或current live ref不同=`REF_STALE`；tombstone=`RESOURCE_TOMBSTONED`；fingerprint不同=`FINGERPRINT_MISMATCH`；live disabled=`RESOURCE_DISABLED`；exact active保存snapshot、envelope ref/valueDigest与canonical live bytes。
+4. 有attachment binding时，对每个snapshot连续调用`descriptorFor`两次；每次立即closed copy。两次必须同为null或full descriptor byte-equivalent，且descriptor ref exact等于snapshot ref；否则`CONTRACT_MISMATCH`。freeze不resolve callback。
+5. pass B以同一order再次逐row读取。每个 envelope ref/valueDigest/recordType/snapshot fingerprint必须与pass A exact；任一缺失、tombstone或变化统一`REF_STALE`，bundle/Clock写0。两遍同序读取的全部稳定区间在 pass A last read 与 pass B first read之间相交，因此该组snapshot存在同一可线性化窗口。
+6. Clock恰好一次并交给accepted reading validator；构造完整bundle/receipt/value并确认`issuedAtMs === clockReading.wallTimeMs`。`commandFingerprint`已在receipt内，但bundle/receipt/preimage都不得有`commitFingerprint`或Store receipt字段。
+7. 构造第5.2/6.1节exact `bundleCommitBase`，恰好一次调用accepted `computeAtomicCommitFingerprint`得到`commitFingerprint`；以expectedRevision0、idempotencyKey=freezeKey、inputFingerprint=commitFingerprint提交唯一bundle row，并复验Store receipt的ref、`0/1`、`inputFingerprint=commitFingerprint`、`valueDigest=bundleValueDigest`与leaseFence absent。helper或private bundle codec在此无法产生exact tuple为`CONTRACT_MISMATCH`，Store commit 0。concurrent commit在该exact site返回结构有效`REVISION_CONFLICT|IDEMPOTENCY_CONFLICT`时只重读bundle winner恰好一次：winner业务`commandFingerprint`相同即返回winner original，即使败者候选bundle/value/`commitFingerprint`不同；不同才返回Admin `IDEMPOTENCY_CONFLICT`；winner缺失/畸形为`STORAGE_CORRUPT`。
+8. after-commit response loss保持该Runtime error，当次不自动重读或发第二次commit。caller显式same-input retry从步骤2进行bundle-first inspection；row已存在则返回原winner，resource/Clock/binding/helper/commit调用0；row absent才跑完整新attempt。新attempt若与迟到旧commit产生Store conflict，只按步骤7 winner业务fingerprint裁决。A→B→A按各自freezeKey读取各自row。
 
-固定顺序：input shape → scope authority → bundle integrity → current stored record → delete policy/state → capability → attachment → ephemeral decision。ITEM-04/10已有fence时在进入本顺序前short-circuit，所有ITEM-06调用0。
+#### 6.2.2 Read bundle
 
-1. `resolveForUse`只接受exact bundle/resource/scope/expected receipt digest；shape通过后先调用`scopeTruth.validate`，denied同形`RESOLUTION_DENIED`且bundle/resource/capability/attachment调用0。
-2. 读取唯一bundle并复验owner/scope/kind/entry/receiptDigest。bundle absent/foreign为`RESOLUTION_DENIED`；caller digest mismatch为`FINGERPRINT_MISMATCH`；corrupt row为ITEM-02 `STORAGE_CORRUPT`。
-3. 读取当前same-owner `AdminStoredRecord`并保留envelope ref/valueDigest作为dispatch guard。frozen snapshot自身永远来自bundle，不被current live value替换。
-4. current live：同kind/id的revision可高于frozen revision；active继续使用旧snapshot，disabled唯一返回`RESOURCE_DISABLED`。live ref/valueDigest只用于fence前guard，不改变receipt。
-5. current tombstone：其kind/id必须等于frozen resource，且`tombstone.previousRef.revision >= frozen snapshot.ref.revision`；policy必须等于bundle registration policy，否则`STORAGE_CORRUPT`。
+1. closed-validate bundle ref revision1、expected digest与scope/context，读取bundle row恰好一次并按5.2/6节完整复验。
+2. row absent、scope/context不等=`RESOLUTION_DENIED`；只有owner/scope/context exact后expected receipt digest不等才=`FINGERPRINT_MISMATCH`。resource/current row/Clock/binding/attachment调用0。
+3. 返回bundle内原detached/deep-frozen receipt；不重新签发receipt、不改issuedAt、不读latest。该seam只供持有bundle fact的domain recovery/inspection，避免consumer deep-read AtomicStore/private codec。
 
-| Tombstone policy | 尚无dispatch fence的use | 已有dispatch fence |
+#### 6.2.3 Resolve for use
+
+1. closed-validate bundle/receipt/scope/resource/context；以7.2相同private read path读取bundle恰好一次。absent、foreign-shaped absent、scope或resource membership不匹配=`RESOLUTION_DENIED`；只有scope/member exact后expected receipt digest不符=`FINGERPRINT_MISMATCH`。
+2. capability context必须与bundle exact相等；不等=`RESOLUTION_DENIED`，current resource/attachment调用0。这里仅做 frozen context binding，不求值Policy。
+3. current resource row恰好读取一次；该read是本次use的线性化点。null、owner/kind/id/ref/valueDigest/cross-link不可能关系为`STORAGE_CORRUPT`；frozen snapshot永远来自bundle。
+4. current live可为同ID更高revision；state active继续old snapshot，disabled=`RESOURCE_DISABLED`。比frozen revision更低，或same revision的snapshot fingerprint/valueDigest不等于bundle内canonical live bytes digest，均=`STORAGE_CORRUPT`。
+5. current tombstone必须同kind/id、previous revision不小于frozen revision且policy与bundle一致。preserve继续；revoke=`RESOURCE_REVOKED`；deny=`RESOLUTION_DENIED`。
+6. entry有descriptor时调用同一Runtime唯一registry `resolveUseLease`恰好一次；missing/mismatch原样保持。无descriptor时registry调用0。
+7. 返回detached/frozen `FrozenResourceUseLease`。callback只存在optional attachment lease，绝不进入bundle/use digest/error/log。use lease签发后current mutation或detach不追溯撤销；新use必须重新走本顺序。
+
+### 6.3 Error、并发、恢复与安全
+
+| 触发 | 稳定结果 | 状态 / 调用 |
 |---|---|---|
-| `preserve_frozen_snapshot` | 继续exact frozen snapshot，再过capability/attachment；guard绑定当前tombstone | ITEM-04/10只replay existing fence/receipt；ITEM-06调用0 |
-| `revoke_on_next_use` | **唯一**返回`RESOURCE_REVOKED`；capability/attachment/executor调用0 | existing truth不改写，不重新execute或返回revoked |
-| `deny_while_referenced` | `RESOLUTION_DENIED`；历史bundle不等于active reference | existing truth不改写 |
+| malformed/authority override/duplicate resource | `ADMIN_INPUT_INVALID` | 所有I/O 0 |
+| existing same freeze identity、different business command | `IDEMPOTENCY_CONFLICT` | resource/Clock/binding/helper/commit 0；原bundle不变 |
+| concurrent same business command、different bundle/Store fingerprint | winner original receipt | loser只在Store conflict后winner get一次；候选value不重放、不误报Admin conflict |
+| after-commit response loss | 当次Runtime error；explicit retry返回winner original receipt | 当次automatic reread/second commit 0；retry只bundle-first get一次，resource/Clock/binding/helper/commit 0 |
+| freeze first pass absent/stale/tombstone/fingerprint/disabled | `REF_STALE` / `RESOURCE_TOMBSTONED` / `FINGERPRINT_MISMATCH` / `RESOURCE_DISABLED` | bundle/Clock 0 |
+| pass B任一row变化 | `REF_STALE` | bundle/Clock 0；不重试第三遍 |
+| bundle absent/scope/resource/context mismatch | `RESOLUTION_DENIED` | fail closed；不泄漏owner/其他entry |
+| readBundle exact bundle fact | original frozen receipt | current resource/Clock/binding/attachment调用0；无新durable fact |
+| current revoke/deny tombstone | `RESOURCE_REVOKED` / `RESOLUTION_DENIED` | attachment 0 |
+| current live disabled | `RESOURCE_DISABLED` | attachment 0 |
+| attachment missing/mismatch | `ATTACHMENT_MISSING` / `ATTACHMENT_MISMATCH` | bundle/current row不改；不silent reattach |
+| codec/binder/result/cross-link违约 | `CONTRACT_MISMATCH`或ITEM-02 `STORAGE_CORRUPT` | 不发布partial bundle/lease |
+| Store/Clock accepted failure | 保持 kernel Runtime error policy；transport/unknown按调用点安全归一 | 不包装为Admin业务success，不猜commit |
 
-6. `AdminCapabilityUseAdapter`返回denied时唯一映射`RESOLUTION_DENIED`；它不能返回`RESOURCE_REVOKED`，也不能扩大frozen requirement。malformed proof=`CONTRACT_MISMATCH`。
-7. 有descriptor时用full`ref + key + version + fingerprint`向WO-006 resolve一次。restart/未attach=`ATTACHMENT_MISSING`；同key但version/fingerprint不符=`ATTACHMENT_MISMATCH`；callback不进入decision digest或durable row。无descriptor时registry调用0。
-8. 构造ephemeral decision；decision digest绑定bundle/ref/snapshot fingerprint/current record guard/capability proof/descriptor+lease digest，但不绑定callback identity。ITEM-04/10原子写fence前必须复验record guard；失败不dispatch并重新resolve。
+所有catch只按own enumerable data descriptors读取closed safe projection，再交给kernel唯一Runtime/Admin error factory重建；禁止`instanceof`、constructor/name/message duck typing或透传raw cause。只有bundle-row commit site结构有效的Runtime `REVISION_CONFLICT|IDEMPOTENCY_CONFLICT`允许在当次调用进入winner reread；同码来自bundle/resource get、Clock、codec或binding时不得洗成idempotency结果。commit transport/response loss不触发当次winner read或automatic replay，保持Runtime owner；只有caller后续显式same-input invocation才按步骤2进行inspection。CTR-006 `resolveUseLease`只透传accepted `ATTACHMENT_MISSING|ATTACHMENT_MISMATCH`；其余throw/code在已验证descriptor下都是`CONTRACT_MISMATCH`。
 
-`REF_STALE`只属于新freeze时expected exact ref不再current或fence guard drift后刷新；`FINGERPRINT_MISMATCH`只属于caller expected fingerprint/receipt digest与same exact fact不符；`RESOURCE_DISABLED`只属于current live disabled；`RESOURCE_REVOKED`只属于上表唯一cell。delete/create/update/get/list和capability/attachment错误都不得借用`RESOURCE_REVOKED`。
+Concurrency唯一结果：
 
-### 4.7 Concurrency、crash、cancel与禁止实现
+- freeze vs update/delete：两遍内mutation→freeze `REF_STALE`；两遍之后mutation→freeze先在线性化窗口成功并保存old snapshot；无mixed set。
+- two same-key freeze：一个bundle row winner。same command的两个candidate可因各自accepted Clock reading不同而有不同bundle value/Store fingerprint，loser观察Store conflict后以winner内业务fingerprint返回同winner receipt；different command才有一个Admin `IDEMPOTENCY_CONFLICT`。
+- use vs update/delete：current read先→use lease有效且old snapshot不变；mutation先→read current winner并按live/tombstone matrix；没有dispatch-fence反向依赖。
+- use vs detach：WO-006 resolve先→held attachment lease有效；detach先→missing/mismatch。
+- crash before bundle commit无bundle；commit outcome unknown用same key读取；bundle committed后不可覆盖。use lease是process-local，crash后丢失并重新resolve；下游已dispatch truth仍由其receipt/reconciliation owner处理。
+- API故意不接收`AbortSignal`、deadline或hidden timeout。caller在调用前取消则不得调用service；调用中的outer取消/超时不推断Store outcome，freeze只允许same input/key bundle-first retry。被放弃的resolve结果不执行callback、不写durable fact；至多已消费一个CTR-006 process-local lease sequence，后续use仍重新resolve。
 
-- freeze vs update/delete：bundle transaction先线性化则提交完整old exact set；resource mutation先线性化则guard drift，freeze零commit并`REF_STALE/RESOURCE_TOMBSTONED`。不能提交一个不曾同时current的混合set。
-- use vs revoke-delete：fence transaction先复验并提交则use已dispatch；delete先commit tombstone则old live guard失败，重新resolve得到`RESOURCE_REVOKED`。两边不能都以“先check后写”成功。
-- use vs preserve-delete：两种顺序都可继续old snapshot；fence guard必须对应winner后的live或tombstone row，不能忽略race。
-- attachment detach vs use：exact use lease先取得则只授权这一attempt的held callback；detach先赢则missing/mismatch。process crash丢lease，尚无fence可重新attach后resolve；已有fence按ITEM-04/10 unknown/reconcile，绝不自动重新execute。
-- cancel/timeout在bundle commit/fence前可零事实结束；commit/fence开始后不能伪造rollback。bundle outcome unknown按same key get；dispatch outcome unknown按ITEM-04/10 receipt/reconcile。
-- 禁止用mutation ledger保存freeze、用reference index保存bundle、用bundle row保存use decision、用Map/mutex模拟transaction、用caller boolean判断dispatch、用latest lookup替换snapshot、或在test中接受“继续/失败均可”。
+所有bundle/receipt/entry/snapshot/descriptor/observed record/use metadata copied/deep-frozen；非空`Uint8Array`逐seam detached copy，不声称物理freeze。definition body与owner只存在于owner-scoped durable typed snapshot及internal lease，不进入error/log/summary；callback、raw cause、cursor、secret、auth metadata、绝对路径永不进入bundle或use metadata、error或log。
 
-## 5. Contract 映射
+## 7. 验收
 
-### CTR-ITEM-06-005（待source修订）
+### 7.1 文件范围
 
-- **Surface：** concrete domain internal `AdminFreezeService.freeze/resolveForUse`、unique frozen registry codec/Port与ephemeral use decision；不作为generic public repository export。
-- **输入 / 输出：** Runtime-derived owner/scope + same-kind exact refs/fingerprints + trusted capability requirement + registration binding/key → one immutable revision1 bundle；pre-dispatch exact bundle/ref/scope → frozen snapshot + current-row guard + capability proof + optional attachment use lease。
-- **稳定错误：** `ADMIN_INPUT_INVALID`、`IDEMPOTENCY_CONFLICT`、`REF_STALE`、`FINGERPRINT_MISMATCH`、`RESOURCE_TOMBSTONED`、`RESOURCE_DISABLED`、`RESOURCE_REVOKED`、`RESOLUTION_DENIED`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH`、`CONTRACT_MISMATCH`；ITEM-02 Clock/Store errors保持accepted policy。
-- **Mock / 消费方：** scripted atomic frozen registry、deterministic Clock、scripted capability/attachment/fence guard；Agent/Function/Character与ITEM-04/10 dispatch owner。Mock不证明real cross-record transaction。
-- **版本：** freeze command、bundle row/receipt、decision digest schema1；scope、preimage、policy/error trigger、dispatch guard或attachment binding变化为breaking/security review。
-
-### CTR-ITEM-06-003 / BEH-ITEM-06-007
-
-- 本任务只读取accepted `AdminStoredRecord`/tombstone policy；不写tombstone、不调用reference inspect/commit、不改delete receipt。
-- preserve/revoke/deny按第4.6节唯一matrix；new freeze见tombstone不创建receipt；already dispatched事实只由ITEM-04/10拥有。
-- `RESOURCE_REVOKED`不进入delete matrix；只有pre-dispatch existing receipt + current revoke tombstone触发。
-
-### CTR-ITEM-06-006（前置）
-
-- bundle只保存descriptor；use按full key/version/fingerprint取得process-local lease。callback永不codec/persist/hash/log。
-- restart后bundle可get，attachment lease不可恢复；重新exact attach前`ATTACHMENT_MISSING`。
-
-### CTR-ITEM-04-002 / CTR-ITEM-10-004（跨Item source blocker）
-
-- dispatch owner先调用resolve，再在同一fence transaction复验decision record guards并持久化decision digest。
-- fence成功后registry delete/update不改写已有Attempt/Effect truth；fence失败executor call0，不能拿旧decision重试。
-
-## 6. 行为与边界
-
-| 类别 | 场景 | 固定结果 |
-|---|---|---|
-| Happy | exact active set freeze→pre-dispatch use | one immutable bundle；old exact snapshot + capability proof + optional attachment lease；fence后才execute |
-| Update | freeze后resource update | receipt不变；use old snapshot；current row只做fence guard，不silent latest |
-| Preserve delete | delete前后use race | fence先则existing truth；delete先则tombstone guard+old snapshot；capability/attachment仍必须通过 |
-| Revoke delete | delete前后use race | fence先不改写；delete先则唯一`RESOURCE_REVOKED`；无both-success ambiguity |
-| Deny delete | historical bundle在合法tombstone后use | `RESOLUTION_DENIED`；不把历史bundle当active relation |
-| Idempotency | same/different/A→B→A | original bundle或pre-read conflict；无Clock/resource重复读取、无第二ledger |
-| Crash | before commit、commit response loss、after decision、after fence | absent重做；row replay；ephemeral decision丢弃；fence后只reconcile，不自动execute |
-| Restart | callback未reattach | bundle inspect/verify正常；pre-dispatch use `ATTACHMENT_MISSING` |
-| Security | body/secret/path/raw error/callback marker | durable bundle公开projection/error/log无marker；owner只用于namespace binding |
-
-### 目标 allowlist（BLOCK-07关闭后恰好三个文件）
+#### 允许修改（恰好三个文件）
 
 - `packages/sdk/src/kernel/admin/freeze-service.ts` (`create_or_modify`)
 - `packages/sdk/test/fixtures/item-06/freeze-races-v1.json` (`create_or_modify`)
 - `packages/sdk/test/item-06/freeze-service.test.ts` (`create_or_modify`)
 
-当前Plan只授权前后两个文件，未授权fixture；所以在Plan正式补齐前，上述目标allowlist仍不生效。
+#### 永久禁止修改
 
-### 永久禁止修改
+- WO-001/002/003/004/006 predecessor source与tests；缺seam时停止，不偷改。
+- ITEM-02/03/04/07/10/12、domain registration/repository、Rust/Tauri/Host adapter、package export/API report与任何其他docs。
+- 第二SHA/AdminError/ExactRef/OwnerScope/Clock/stored-record/mutation ledger/attachment registry；multi-row Port、Map/mutex durability、Date/random/path、latest lookup、callback persistence/invocation。
+- spec/evidence/artifact/result/checksum/full-tree snapshot、模型/Runtime gating或额外fixture。
 
-- WO-002/004 predecessor：`commands.ts`、`stored-record.ts`、`mutation-service.ts`、`delete-policy.ts`、`tombstone.ts`、`delete-service.ts`。
-- WO-006 predecessor：`attachment-registry.ts`；缺seam时停止，不从本WO偷改。
-- ITEM-02/04/10/12 source、Rust/Tauri/Host transaction、domain registration/repository、package exports/API report与其他fixture/test/docs；source gap由对应owner先单独修订。
-- 第二SHA/AdminError/ExactRef/OwnerScope/Clock/ledger/frozen truth/reference index/cursor、AtomicStore null tombstone、Date/random/path、callback serialization。
+### 7.2 Closed fixture 与 focused cases
 
-## 7. 验收设计
-
-### 7.1 FX-ITEM-06-004 目标 schema（待Plan授权）
+`FX-ITEM-06-004`路径固定为`packages/sdk/test/fixtures/item-06/freeze-races-v1.json`，是 hand-authored project-owned JSON。top-level own key顺序恰好：
 
 ```ts
+interface FreezeCallCountsV1 {
+  readonly bundleFirstGet: number;
+  readonly resourceGet: number;
+  readonly descriptorFor: number;
+  readonly clockNow: number;
+  readonly commitFingerprint: number;
+  readonly bundleCommit: number;
+  readonly winnerGet: number;
+}
+
+type FreezeStoreAttemptV1 =
+  | Readonly<{
+      phase: "candidate";
+      candidateId: "candidate-a" | "candidate-b";
+      expectedCommandFingerprint: AdminFreezeDigest;
+      expectedReceiptDigest: AdminFreezeDigest;
+      expectedBundleValueDigest: AdminFreezeDigest;
+      expectedCommitFingerprint: AdminFreezeDigest;
+      expectedStoreResult: "COMMITTED" | "IDEMPOTENCY_CONFLICT" |
+        "RECEIPT_LOST";
+      expectedServiceResult: "WINNER_RECEIPT" | "IDEMPOTENCY_CONFLICT" |
+        "HOST_TRANSPORT_UNAVAILABLE";
+      expectedCalls: FreezeCallCountsV1;
+    }>
+  | Readonly<{
+      phase: "explicit-retry";
+      expectedStoreResult: "NOT_CALLED";
+      expectedServiceResult: "WINNER_RECEIPT";
+      expectedCalls: FreezeCallCountsV1;
+    }>;
+
 interface FreezeRacesFixtureV1 {
   readonly schemaVersion: 1;
   readonly kind: "synthetic-resource";
-  readonly freezeCases: readonly Readonly<{
+  readonly bundleCases: readonly Readonly<{
     caseId: string;
     scope: "session" | "operation";
     resourceRevisions: readonly number[];
-    expectedFingerprints: readonly `sha256:${string}`[];
-    capabilityContextDigest: `sha256:${string}`;
+    expectedFingerprints: readonly AdminFreezeDigest[];
+    capabilityContextDigest: AdminFreezeDigest;
     attachment: "none" | "exact";
-    expectedCommandFingerprint: `sha256:${string}`;
-    expectedReceiptDigest: `sha256:${string}`;
+    expectedFreezeKey: AdminFreezeDigest;
+    expectedCommandFingerprint: AdminFreezeDigest;
+    expectedReceiptDigest: AdminFreezeDigest;
+    expectedBundleValueDigest: AdminFreezeDigest;
+    expectedCommitFingerprint: AdminFreezeDigest;
+    expectedBundleHex: string;
+    expectedFirstCalls: FreezeCallCountsV1;
+    expectedExistingReplayCalls: FreezeCallCountsV1;
+  }>[];
+  readonly storeCases: readonly Readonly<{
+    caseId: string;
+    scenario: "same-command-different-bundle" |
+      "different-command-same-key" | "after-commit-response-loss";
+    attempts: readonly FreezeStoreAttemptV1[];
   }>[];
   readonly useCases: readonly Readonly<{
     caseId: string;
     current: "live-same" | "live-newer" | "live-disabled" |
       "tombstone-preserve" | "tombstone-revoke" | "tombstone-deny";
-    dispatch: "not-fenced" | "fenced";
-    capability: "satisfied" | "denied";
+    capability: "same" | "different";
     attachment: "none" | "attached" | "missing" | "mismatch";
-    expected: "READY" | "EXISTING_DISPATCH" | "RESOURCE_DISABLED" |
-      "RESOURCE_REVOKED" | "RESOLUTION_DENIED" |
-      "ATTACHMENT_MISSING" | "ATTACHMENT_MISMATCH";
+    expected: "READY" | "RESOURCE_DISABLED" | "RESOURCE_REVOKED" |
+      "RESOLUTION_DENIED" | "ATTACHMENT_MISSING" | "ATTACHMENT_MISMATCH";
+    expectedUseDigest?: AdminFreezeDigest;
   }>[];
   readonly raceCases: readonly Readonly<{
     caseId: string;
     race: "freeze-vs-update" | "freeze-vs-delete" |
-      "use-fence-vs-preserve-delete" | "use-fence-vs-revoke-delete" |
-      "attachment-detach-vs-use";
-    winner: "freeze" | "mutation" | "fence" | "delete" | "attach-use" | "detach";
-    expectedFreeze: "SUCCESS" | "REF_STALE" | "RESOURCE_TOMBSTONED";
+      "use-vs-update" | "use-vs-delete" | "attachment-detach-vs-use";
+    winner: "freeze" | "mutation" | "use" | "detach";
+    expectedFreeze: "SUCCESS" | "REF_STALE";
     expectedUse: "READY" | "RESOURCE_REVOKED" | "ATTACHMENT_MISSING";
-    expectedFenceWrites: 0 | 1;
-    expectedExecutorCalls: 0 | 1;
-  }>[];
-  readonly crashCases: readonly Readonly<{
-    caseId: string;
-    point: "before-bundle-commit" | "bundle-commit-response-loss" |
-      "after-use-decision" | "after-dispatch-fence";
-    expectedBundleRows: 0 | 1;
-    expectedResourceReadsOnRetry: 0 | 1;
-    expectedExecutorReplay: 0;
   }>[];
   readonly invalidCases: readonly Readonly<{
     caseId: string;
-    variant: "scope-missing" | "operation-without-session" | "foreign-scope" |
-      "duplicate-ref" | "mixed-revision-same-id" | "fingerprint-shape" |
-      "receipt-digest-mismatch" | "bundle-cross-link" | "policy-drift" |
-      "attachment-version-drift" | "guard-drift" | "private-marker";
-    expectedCode: "ADMIN_INPUT_INVALID" | "RESOLUTION_DENIED" |
-      "FINGERPRINT_MISMATCH" | "STORAGE_CORRUPT" |
-      "ATTACHMENT_MISMATCH" | "REF_STALE";
+    variant: "scope-missing" | "operation-without-session" | "duplicate-ref" |
+      "mixed-revision-same-id" | "digest-shape" | "same-key-different-command" |
+      "pass-b-ref-drift" | "pass-b-value-digest-drift" | "bundle-cross-link" |
+      "receipt-digest-mismatch" | "policy-drift" | "binding-nondeterministic" |
+      "bundle-oversize" | "private-marker";
+    expectedCode: "ADMIN_INPUT_INVALID" | "IDEMPOTENCY_CONFLICT" |
+      "REF_STALE" | "FINGERPRINT_MISMATCH" | "CONTRACT_MISMATCH" |
+      "STORAGE_CORRUPT";
   }>[];
 }
 ```
 
-fixture必须至少覆盖2/256资源边界、canonical order、same/different/A→B→A、三个policy、live newer/disabled、full attachment descriptor、capability deny、五类race和四个crash point。literal SHA/hex由test-only Node crypto离线生成后写入fixture；test运行时不调用production helper改expected。无产品entity、secret、prompt、owner凭据、callback或真实Host token。
+`FreezeCallCountsV1`的七个key顺序如上，每个值是nonnegative safe integer，并按单个service invocation计数：`bundleFirstGet`是步骤2的初始inspection，`winnerGet`只是步骤7 Store structured conflict后的一次读，二者不得混合。`commitFingerprint`是accepted helper的逻辑调用次数；test以captured Store input与literal fingerprint证明它，不注入或复制第二helper。first freeze固定`bundleFirstGet=1/resourceGet=2*n/descriptorFor=attachment ? 2*n : 0/clockNow=1/commitFingerprint=1/bundleCommit=1/winnerGet=0`；existing replay固定`1/0/0/0/0/0/0`。
 
-### 7.2 Focused cases
+fixture至少覆盖1/64资源、canonical order、session/session+operation、same/different/A→B→A、两个read pass、三个policy、live newer/disabled、full descriptor/restart、五类race，以及三个exact Store cases：（1）same business command + different bundle value/commit fingerprint时Store loser conflict但两个service result同为winner receipt；（2）different business command + same key时一winner/一Admin conflict；（3）after-commit response loss的candidate返回`HOST_TRANSPORT_UNAVAILABLE`且winnerGet/automatic second commit为0，explicit retry只有bundleFirstGet=1并返回winner。每个candidate必须携带literal command/receipt/bundle-value/commit fingerprints；前两个case还必须显式断言same-command的command fingerprint相同而value/commit fingerprint不同，different-command的command fingerprint不同。literal digest/hex由作者以test-only Node crypto离线计算后写入；candidate test不得调用production encoder/digest/helper或更新模式生成expected。fixture无产品entity、owner credential、callback、secret、prompt、path或真实Host token。
 
-| Case | 触发 | 必须观察到 |
-|---|---|---|
-| `CASE-01` | 1/256个exact active resources freeze | one revision1 bundle；canonical order、fingerprints、issuedAt与literal digest exact |
-| `CASE-02` | missing/operation-only/foreign scope，duplicate/mixed ref，malformed digest/key | stable pre-I/O error；所有Port/Clock call0 |
-| `CASE-03` | source absent/stale/tombstone/fingerprint mismatch/disabled | `REF_STALE/RESOURCE_TOMBSTONED/FINGERPRINT_MISMATCH/RESOURCE_DISABLED`唯一映射；零bundle |
-| `CASE-04` | same key same/different command、A→B→A | pre-read original/conflict；原receipt byte-equivalent；无第二ledger |
-| `CASE-05` | resource update/delete between prepare and bundle commit | transaction只允许完整set或零commit；无mixed epoch |
-| `CASE-06` | bundle commit response loss/restart | same key先get原row；Clock/resource/binder call0 |
-| `CASE-07` | use current live newer | 返回old frozen snapshot；guard绑定current live；不返回latest value |
-| `CASE-08` | preserve tombstone | capability/attachment满足时ready；guard绑定tombstone；snapshot仍old |
-| `CASE-09` | revoke tombstone not-fenced | 唯一`RESOURCE_REVOKED`；capability/attachment/fence/executor call0 |
-| `CASE-10` | deny tombstone not-fenced | `RESOLUTION_DENIED`；不新建reference/index |
-| `CASE-11` | capability deny；attachment missing/version/fingerprint mismatch | exact error precedence；无fence/executor；callback/marker不泄漏 |
-| `CASE-12` | revoke delete vs dispatch fence | fence first→existing truth；delete first→guard drift后revoked；无both-success |
-| `CASE-13` | preserve delete vs fence | 两种winner均可继续，但decision guard必须对应winner current row；旧guard不能写fence |
-| `CASE-14` | crash after decision/before fence；after fence/before executor receipt | 前者丢弃decision并重resolve；后者不reexecute，进入existing unknown/reconcile链 |
-| `CASE-15` | restart attachment absent/reattach exact | bundle可get；前者missing，后者ready；mismatch不silent replace |
-| `CASE-16` | source scan | 无mutation ledger/reference index/second frozen truth/Map/mutex/caller dispatch boolean/latest/callback persistence |
+Focused test固定16个top-level case：
 
-### 7.3 目标必跑命令（source/Plan收敛后）
+| Case | 必须观察到 |
+|---|---|
+| `CASE-01` | 1/64 active resources exact freeze；canonical order与literal bundle hex/value digest/business command fingerprint/Store commit fingerprint；commit receipt只回显Store fingerprint |
+| `CASE-02` | closed input/scope/digest/key/duplicate validation，I/O 0 |
+| `CASE-03` | first pass stale/tombstone/fingerprint/disabled唯一error |
+| `CASE-04` | pass A/B overlap proof；drift统一REF_STALE，无第三遍 |
+| `CASE-05` | deterministic optional descriptor binding；freeze不resolve callback |
+| `CASE-06` | same/different key与A→B→A；bundle-first replay/readBundle recovery的literal per-invocation call counts，existing replay的helper/commit为0 |
+| `CASE-07` | concurrent same-key same-command/different-bundle的Store conflict→winner receipt；different command→Admin conflict；after-commit response loss当次无auto replay、explicit retry只inspection |
+| `CASE-08` | live same/newer use返回old snapshot与current observation |
+| `CASE-09` | preserve/revoke/deny tombstone exact matrix |
+| `CASE-10` | capability mismatch在current row前deny；不冒充Policy proof |
+| `CASE-11` | attachment attached/missing/mismatch/restart与callback redaction |
+| `CASE-12` | freeze-vs-mutation与use-vs-mutation唯一linearization |
+| `CASE-13` | use-vs-detach沿用WO-006已签发lease语义 |
+| `CASE-14` | bundle codec roundtrip/cross-link/1 MiB bound/typed-array detach；commit fingerprint/Store receipt不回填bundle、fingerprint DAG无环 |
+| `CASE-15` | Store/Clock/codec/binder/helper hostile error安全归一、receipt input/value digest mismatch fail closed、无partial fact |
+| `CASE-16` | source scan直接import/call accepted helper且无本地Atomic fingerprint copy、第二owner/latest/Map/multi-row Port/dispatch或Policy实现 |
 
-全部`cwd=/Users/yijunwang/code/prologue`、expected exit0。
+### 7.3 Direct validation 与 Definition of Done
 
-Focused Vitest（建议新增Plan validation，timeout 180s）：
+全部`cwd=/Users/yijunwang/code/prologue`、network off、expected exit0；使用已安装Node/Vitest/TypeScript direct argv，不经package manager、package script或wrapper。
 
-```bash
-corepack pnpm exec vitest run packages/sdk/test/item-06/freeze-service.test.ts
+Focused Vitest，timeout 180s：
+
+```text
+["node","node_modules/vitest/vitest.mjs","run","--no-cache",
+ "packages/sdk/test/item-06/freeze-service.test.ts"]
 ```
 
-Exact two-file strict typecheck（建议新增Plan validation，timeout 120s）：
+Exact strict TypeScript，timeout 120s：
 
-```bash
-corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/kernel/admin/freeze-service.ts packages/sdk/test/item-06/freeze-service.test.ts
+```text
+["node","node_modules/typescript/bin/tsc",
+ "--noEmit","--pretty","false","--strict","--noUncheckedIndexedAccess",
+ "--exactOptionalPropertyTypes","--useUnknownInCatchVariables",
+ "--verbatimModuleSyntax","--isolatedModules","--noEmitOnError",
+ "--forceConsistentCasingInFileNames","--skipLibCheck","false",
+ "--target","ES2024","--module","NodeNext","--moduleResolution","NodeNext",
+ "--lib","ES2024,DOM,DOM.Iterable","--types","node,vitest","--resolveJsonModule",
+ "packages/sdk/src/kernel/admin/freeze-service.ts",
+ "packages/sdk/test/item-06/freeze-service.test.ts"]
 ```
 
-当前没有配置好的lint script；本WO不新增lint依赖。真实Host/storage race evidence必须由source owner自己的测试提供，不能用本focused scripted Port代替。
+当前仓库无配置好的lint script；本WO不新增依赖。
 
-### Definition of Done（当前均不可勾选）
-
-- [ ] `DOD-01` `BLOCK-01～07`全部由对应SSOT/source owner关闭，本页更新为`ready`且前置均accepted。
-- [ ] `DOD-02` 恰好三个最终allowlist文件修改；无predecessor、public export、domain、Host或其他docs夹带。
-- [ ] `DOD-03` 唯一bundle row/key/command/receipt codec与literal vectors exact；same/different/A→B→A和三crash window通过，无第二ledger/frozen truth。
-- [ ] `DOD-04` freeze transaction证明全部resource guards同一线性化点；update/delete race不存在mixed revision set。
-- [ ] `DOD-05` live/update与三tombstone policy、capability、attachment/restart/error precedence全部通过；`RESOURCE_REVOKED`只有一个触发cell。
-- [ ] `DOD-06` dispatch fence原子复验record guards；revoke/preserve delete race与already-dispatched truth通过真实owner evidence，executor不自动replay。
-- [ ] `DOD-07` callback/secret/body/owner/path/raw cause不进入bundle/decision/error/log；所有facts deep-frozen且不alias。
-- [ ] `DOD-08` focused Vitest、strict tsc、Item聚合测试和真实Host/storage race测试全部exit0。
+- [x] `DOD-01` WO-003/004已`done/accepted`，恰好三个allowlist文件修改。
+- [x] `DOD-02` exact API/import owner/closed validation与fixture schema一致；无public/export/domain/Host改动。
+- [x] `DOD-03` bundle-first业务identity、two-pass overlap、single-row immutable bundle、business/Store dual fingerprints、same-command/different-bundle Store conflict、same/different/A→B→A与after-commit response-loss explicit retry通过。
+- [x] `DOD-04` readBundle exact recovery、live/update与三tombstone policy、use-read linearization、capability context equality与attachment/restart通过。
+- [x] `DOD-05` owner只存在于owner-scoped typed snapshot且cross-link exact；callback保持opaque且不被复制/冻结/codec/digest/log；其余metadata graph frozen、bytes detached，secret/path/raw cause不进入bundle/use metadata、error/log。
+- [x] `DOD-06` focused 16/16与strict tsc均exit0；无skip/todo/only、dynamic expected或Mock Host claim。
 
 ## 8. 失败与恢复
 
-- 当前blocker未关闭时零产品写入；本页只允许维护者继续source设计，不允许执行者先做“可跑的内存版本”。
-- bundle commit前失败不发布row；commit outcome unknown以samefreezeKey读取唯一row。无法证明old/new时保持RuntimeHost error，不猜success。
-- use decision是ephemeral：fence前crash可重新resolve；fence后crash只走ITEM-04/10 receipt/reconciliation，不能拿decision再次调用callback。
-- committed bundle和dispatch receipt不可回滚/覆盖。Session purge/retention若未来删除bundle，必须由scope owner显式Contract处理，不能在本WO加GC。
-- 若实现要求改变scope/public surface、preimage、Port、policy/error trigger、dispatch linearization或allowlist，停止并先修订Item Contract/Behavior/Plan及本页。
-- rollback只限最终三个allowlist文件，不覆盖用户或并行任务改动。
+- `WO-ITEM-06-003/004`现已accepted；若执行前其accepted source/status发生真实回退或漂移，零产品写入并报告该唯一predecessor blocker。
+- validation/first/second pass失败无bundle；complete bundle前不得计算Store fingerprint。bundle commit outcome unknown保持Runtime failure，当次无automatic reread/second commit；只允许caller以same input/key显式重进并bundle-first读取。row absent时新attempt从新的complete bundle经accepted helper产生自己Store fingerprint；若与迟到旧commit冲突，只以durable winner内业务fingerprint裁决，不猜success。
+- committed bundle immutable。use lease只在当前process/call有效；crash后重新resolve，已有downstream dispatch truth只走其existing receipt/reconciliation，不自动execute。
+- 若实现需要改变API/preimage/state/error/allowlist、增加multi-row Port/second ledger、或修改predecessor/其他Item，停止并先回到ITEM-06设计review。
+- rollback只限三个allowlist文件，不覆盖用户或并行任务改动。
 
 ## 9. 开工顺序
 
-1. 先按页首清单收敛 ITEM-06 Contract/Behavior/Plan、WO-006、ITEM-04/10 dispatch guard与ITEM-12 capability adapter；当前不得写产品代码。
-2. 维护者确认真实Host/storage可实现multi-row bundle compare-and-commit与dispatch-fence record-guard transaction；若不能，保持本WO blocked并只修改对应source Contract，不降级语义。
-3. source accepted后，把本页type/preimage与actual exports逐项核对；一致才改`设计状态=ready`，全部实现前置完成才改`执行状态=ready`。
-4. 实现顺序固定为bundle validation/codec → freeze transaction → use policy/capability/attachment → dispatch guard fixture/tests；只改最终allowlist。
-5. 运行第7节全部验证；失败不删case、不放宽race oracle、不用mock替代production evidence。
-6. 交付只报告三个文件、命令结果、真实transaction evidence与未决项；维护者审查后更新状态。
+1. 已确认 WO-003/004 source `done/accepted`，本页与Item README均已投影为`ready/done/accepted`。
+2. 实现closed input/bundle codec与bundle-first replay，再实现two-pass freeze/readBundle；complete bundle后直接调accepted helper构造Store fingerprint，最后实现use-policy/attachment lease。
+3. 只写三个allowlist文件，运行两条direct gate；失败不删case、不动态重算expected、不扩大范围。
+4. handoff只报告三个文件、16/16 case、两条命令结果和真实未决项；不生成checksum/evidence/artifact/full-tree snapshot，不报告模型或reasoning门。
