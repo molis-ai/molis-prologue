@@ -37,7 +37,7 @@
 | 21 | [WO-ITEM-02-008-C](./work-orders/WO-ITEM-02-008-C.md) | `ready` | `done` |
 | 22 | [WO-ITEM-02-009](./work-orders/WO-ITEM-02-009.md) | `ready` | `done` |
 | 23 | [WO-ITEM-02-009-A](./work-orders/WO-ITEM-02-009-A.md) | `ready` | `done` |
-| 24 | [WO-ITEM-02-010](./work-orders/WO-ITEM-02-010.md) | `incomplete` | `blocked` |
+| 24 | [WO-ITEM-02-010](./work-orders/WO-ITEM-02-010.md) | `ready` | `done` |
 | 25 | [WO-ITEM-02-011](./work-orders/WO-ITEM-02-011.md) | `ready` | `blocked` |
 | 26 | [WO-ITEM-02-012](./work-orders/WO-ITEM-02-012.md) | `incomplete` | `blocked` |
 
@@ -45,7 +45,9 @@
 
 WO-ITEM-02-009 revision 4 已 `done / accepted`：exact five-path union交付deterministic MemoryHost、fixed shared suite与独立honesty oracle；manifest existing getter仅增加source-level `export`，package/API仍零变化。Phase A整文件替换失效oracle并冻结runner，Phase B以public Port、caller Clock、exact-eight instrumentation、captured SecureContent callbacks与两次真实suite调用完成13 observations并拒绝六mutants。Final correction review Blocker/P1/P2=`0/0/0`；VAL-017 `5/5`、VAL-025 `2/2`、VAL-010 `23/23`、相关predecessor `105/105`、strict TypeScript与architecture全绿。MemoryHost只广告六项ITEM-02 capability，Host保留required root/receipt stubs且无relation field；Secure Map不保留plaintext/key/ciphertext/DEK，仍明确`securityEvidence="none"`，package export与发布激活归ITEM-01。
 
-WO-ITEM-02-009-A 已 `done / accepted`：它在 ITEM-02 Host/storage ledger owner 内交付 source-internal `MutationRecoveryInspectionPort` / `RecoveryCapableHost`，以 Atomic/Journal/Schema/Secure 既有 durable operation identity返回closed recovery union。Atomic full preimage、caller/server双指纹与existing rows零迁移，Schema/Secure shared pure snapshot seam，existing command additive inspect modes及27/9/27零拓扑增量均已验收。Final adversarial review Blocker/P1/P2=`0/0/0`；VAL-040 `67/67`、Storage `9/9`、Plugin `8/8`、Memory related `24/24`及strict/architecture/API/protected/docs/diff gates全绿。public `MemoryHost/createMemoryHost/createTauriHost` declarations保持不变。WO-ITEM-02-010 经 post-009-A readiness review仍有独立oracle、first-fire/reached语义、pass-through闭集与迁移分类四项缺口，现为 `incomplete / blocked`；ITEM-02 ready depth=`0`，不得把已完成前置误算为设计闭合。
+WO-ITEM-02-009-A 已 `done / accepted`：它在 ITEM-02 Host/storage ledger owner 内交付 source-internal `MutationRecoveryInspectionPort` / `RecoveryCapableHost`，以 Atomic/Journal/Schema/Secure 既有 durable operation identity返回closed recovery union。Atomic full preimage、caller/server双指纹与existing rows零迁移，Schema/Secure shared pure snapshot seam，existing command additive inspect modes及27/9/27零拓扑增量均已验收。Final adversarial review Blocker/P1/P2=`0/0/0`；VAL-040 `67/67`、Storage `9/9`、Plugin `8/8`、Memory related `24/24`及strict/architecture/API/protected/docs/diff gates全绿。public `MemoryHost/createMemoryHost/createTauriHost` declarations保持不变，accepted local checkpoint为`74b8e63`。
+
+WO-ITEM-02-010 已 `done / accepted`：test-only one-shot FaultHost 以 public `PrologueHost` 包裹 accepted MemoryHost，只在八个冻结 before/after 点丢失回执；Phase A `ORACLE-02` 不可变，Phase B 只交付 exact 三文件。VAL-026 `2/2`、VAL-016 `8/8`、fresh review Blocker/P1=`0/0`（P2 later-only 4）。`faultId` 遵循 Shared closed input（不含 `/`）；package/testing 未激活；vendor-in=`0`。ITEM-02 ready depth=`0`，下一 P0 设计队首为 WO-012。
 
 WO-ITEM-02-004-A 是 current normal-order correction，已 `done / accepted`：它在existing Journal/SQLite/Tauri shared owner文件内增加retained append identity与bounded `inspectAppend`，并复用同一`journal_append_v1` mode union；stream retained count与relation digest使metadata整组丢失、合法fence改写等half state稳定`STORAGE_CORRUPT`。Vitest 24/24、Storage 5/5、Plugin 5/5及strict/source/diff/docs均通过，final review Blocker/P1/P2=`0/0/0`；Atomic/Lease与exact 16-command/ACL/manifest不变，WO-ITEM-04-005 execution blocker已解除。
 

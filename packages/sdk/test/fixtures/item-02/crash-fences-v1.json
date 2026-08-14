@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "caseId": "CASE-01-atomic-before-call",
+      "pointId": "atomic.commit.before-call",
+      "operation": "atomic.commit",
+      "phase": "before_call",
+      "occurrence": 1,
+      "expectedDelegateCalls": 0,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "absent",
+      "expectedVerdict": "old",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-02-atomic-after-commit",
+      "pointId": "atomic.commit.after-commit-before-receipt",
+      "operation": "atomic.commit",
+      "phase": "after_commit_before_receipt",
+      "occurrence": 1,
+      "expectedDelegateCalls": 1,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "committed",
+      "expectedVerdict": "new",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-03-journal-before-call",
+      "pointId": "journal.append.before-call",
+      "operation": "journal.append",
+      "phase": "before_call",
+      "occurrence": 1,
+      "expectedDelegateCalls": 0,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "absent",
+      "expectedVerdict": "old",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-04-journal-after-commit",
+      "pointId": "journal.append.after-commit-before-receipt",
+      "operation": "journal.append",
+      "phase": "after_commit_before_receipt",
+      "occurrence": 1,
+      "expectedDelegateCalls": 1,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "committed",
+      "expectedVerdict": "new",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-05-schema-before-call",
+      "pointId": "schema.apply.before-call",
+      "operation": "schema.apply",
+      "phase": "before_call",
+      "occurrence": 1,
+      "expectedDelegateCalls": 0,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "absent",
+      "expectedVerdict": "old",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-06-schema-after-commit",
+      "pointId": "schema.apply.after-commit-before-receipt",
+      "operation": "schema.apply",
+      "phase": "after_commit_before_receipt",
+      "occurrence": 1,
+      "expectedDelegateCalls": 1,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "committed",
+      "expectedVerdict": "new",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-07-secure-before-call",
+      "pointId": "secure.destroy.before-call",
+      "operation": "secure.destroy",
+      "phase": "before_call",
+      "occurrence": 1,
+      "expectedDelegateCalls": 0,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "not_committed",
+      "expectedVerdict": "old",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-08-secure-after-commit",
+      "pointId": "secure.destroy.after-commit-before-receipt",
+      "operation": "secure.destroy",
+      "phase": "after_commit_before_receipt",
+      "occurrence": 1,
+      "expectedDelegateCalls": 1,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "committed",
+      "expectedVerdict": "new",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-09-atomic-conflict",
+      "pointId": "atomic.commit.after-commit-before-receipt",
+      "operation": "atomic.commit",
+      "phase": "ambiguous_inspection",
+      "occurrence": 1,
+      "expectedDelegateCalls": 1,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "conflict",
+      "expectedVerdict": "reconciliation_required",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-10-journal-conflict",
+      "pointId": "journal.append.after-commit-before-receipt",
+      "operation": "journal.append",
+      "phase": "ambiguous_inspection",
+      "occurrence": 1,
+      "expectedDelegateCalls": 1,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "conflict",
+      "expectedVerdict": "reconciliation_required",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-11-schema-conflict",
+      "pointId": "schema.apply.after-commit-before-receipt",
+      "operation": "schema.apply",
+      "phase": "ambiguous_inspection",
+      "occurrence": 1,
+      "expectedDelegateCalls": 1,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "conflict",
+      "expectedVerdict": "reconciliation_required",
+      "autoReplayAllowed": false
+    },
+    {
+      "caseId": "CASE-12-secure-unknown",
+      "pointId": "secure.destroy.after-commit-before-receipt",
+      "operation": "secure.destroy",
+      "phase": "ambiguous_inspection",
+      "occurrence": 1,
+      "expectedDelegateCalls": 1,
+      "callerErrorCode": "HOST_TRANSPORT_UNAVAILABLE",
+      "inspectionKind": "unknown",
+      "expectedVerdict": "reconciliation_required",
+      "autoReplayAllowed": false
+    }
+  ]
+}
