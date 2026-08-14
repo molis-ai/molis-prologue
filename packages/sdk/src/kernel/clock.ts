@@ -106,3 +106,32 @@ export function assertClockContinuity(input: Readonly<{
   }
   return copyClockReading(current.wallTimeMs, current.monotonicMs, current.clockFingerprint);
 }
+
+const CLOCK_PROJECTION_KEYS = ["baseline", "elapsedMs"] as const;
+
+export function projectClockReading(input: Readonly<{
+  baseline: ClockReading;
+  elapsedMs: number;
+}>): ClockReading {
+  const values = readExactDataValues(input, CLOCK_PROJECTION_KEYS);
+  if (!values) {
+    return rejectResponse();
+  }
+
+  const baseline = validateClockReading(values[0]);
+  const elapsedMs = values[1];
+  if (!isClockTime(elapsedMs)) {
+    return rejectUnsafeClock();
+  }
+  if (
+    elapsedMs > Number.MAX_SAFE_INTEGER - baseline.wallTimeMs ||
+    elapsedMs > Number.MAX_SAFE_INTEGER - baseline.monotonicMs
+  ) {
+    return rejectUnsafeClock();
+  }
+  return copyClockReading(
+    baseline.wallTimeMs + elapsedMs,
+    baseline.monotonicMs + elapsedMs,
+    baseline.clockFingerprint,
+  );
+}
