@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-001",
+  "evaluatorVersion": "policy-v1",
+  "caseCount": 14,
+  "mutantCount": 8,
+  "cases": [
+    {
+      "caseId": "EVAL-HARD-DENY-WINS",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "on_request",
+        "capability": { "kind": "path", "operation": "read" },
+        "target": { "kind": "path", "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 }, "relativeSegments": ["src", "index.ts"] },
+        "rules": [
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.path.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "managed", "capability": { "kind": "path", "operation": "read" }, "targetPattern": { "kind": "path", "root": { "kind": "any" }, "relativeSegments": [{ "kind": "rest" }] }, "hard": false, "enabled": true, "fingerprint": "sha256:2eb1bb2f640ce7f4ef42f4743f426bb8a1b8b44e14e4edf36ac81eb12d61485f" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.path.deny", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "deny", "source": "user", "capability": { "kind": "path", "operation": "read" }, "targetPattern": { "kind": "path", "root": { "kind": "any" }, "relativeSegments": [{ "kind": "rest" }] }, "hard": false, "enabled": true, "fingerprint": "sha256:029d03f4b4b9e49aa270e5cb306d7d2c03f4e82a2ba678794ae5fd45f4f3fbab" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.path.hard", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "deny", "source": "managed", "capability": { "kind": "path", "operation": "read" }, "targetPattern": { "kind": "path", "root": { "kind": "any" }, "relativeSegments": [{ "kind": "rest" }] }, "hard": true, "enabled": true, "fingerprint": "sha256:ef3e70fdf9173b83b2b059c8c4fb8e42c6415cf733708b7524c8d929006d3929" }
+        ]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "deny", "reasonCode": "HARD_DENY_MATCHED", "hard": true, "targetFingerprint": "sha256:30ac0cc02c7caab8150f08e103873f5d036de28302e5f4cf1c8e25a71127bfba", "matchedRuleCount": 3, "winner": { "ruleRef": { "kind": "permission-rule", "id": "rule.path.hard", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "ruleFingerprint": "sha256:ef3e70fdf9173b83b2b059c8c4fb8e42c6415cf733708b7524c8d929006d3929", "action": "deny", "source": "managed", "hard": true, "targetFingerprint": "sha256:30ac0cc02c7caab8150f08e103873f5d036de28302e5f4cf1c8e25a71127bfba", "specificity": { "literalSegmentCount": 0, "wildcardCount": 2, "canonicalPatternByteLength": 108 } } }
+    },
+    {
+      "caseId": "EVAL-DENY-WINS",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "on_request",
+        "capability": { "kind": "process", "operation": "execute" },
+        "target": { "kind": "process", "executableBasename": "node", "argv": ["--no-warnings", "script.mjs"] },
+        "rules": [
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.process.allow-exact", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "user", "capability": { "kind": "process", "operation": "execute" }, "targetPattern": { "kind": "process", "executable": { "kind": "exact", "value": "node" }, "argv": [{ "kind": "literal", "value": "--no-warnings" }, { "kind": "literal", "value": "script.mjs" }] }, "hard": false, "enabled": true, "fingerprint": "sha256:e8aa1203c4d9bdb876a0038042e1c4281f24f60592243bf29ceaa8b2b85ce98e" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.process.ask", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "ask", "source": "runtime", "capability": { "kind": "process", "operation": "execute" }, "targetPattern": { "kind": "process", "executable": { "kind": "any" }, "argv": [{ "kind": "rest" }] }, "hard": false, "enabled": true, "fingerprint": "sha256:13483ba9c54a886f89d8f0cea5e6147867c03b505e36f909dc521b7b6af4f012" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.process.deny", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "deny", "source": "project", "capability": { "kind": "process", "operation": "execute" }, "targetPattern": { "kind": "process", "executable": { "kind": "any" }, "argv": [{ "kind": "rest" }] }, "hard": false, "enabled": true, "fingerprint": "sha256:927715cecefaae3cb75b3356707a4d9944c291a9bc2553dffeeb80127e90a5ca" }
+        ]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "deny", "reasonCode": "POLICY_RULE_DENY", "hard": false, "targetFingerprint": "sha256:8fee8380b3ae684aad71fb4f76ed3535f6bcd63aa957bf6f23f325c6f0bd07e3", "matchedRuleCount": 3, "winner": { "ruleRef": { "kind": "permission-rule", "id": "rule.process.deny", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "ruleFingerprint": "sha256:927715cecefaae3cb75b3356707a4d9944c291a9bc2553dffeeb80127e90a5ca", "action": "deny", "source": "project", "hard": false, "targetFingerprint": "sha256:8fee8380b3ae684aad71fb4f76ed3535f6bcd63aa957bf6f23f325c6f0bd07e3", "specificity": { "literalSegmentCount": 0, "wildcardCount": 2, "canonicalPatternByteLength": 105 } } }
+    },
+    {
+      "caseId": "EVAL-ASK-WINS",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "on_request",
+        "capability": { "kind": "network", "operation": "connect" },
+        "target": { "kind": "network", "origin": "https://example.com:8443" },
+        "rules": [
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.network.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "project", "capability": { "kind": "network", "operation": "connect" }, "targetPattern": { "kind": "network", "origin": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:1acda05d54a9fe979a5e7dd6bb8a93cc23a3ab60813d46fa489051d581e6136e" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.network.ask", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "ask", "source": "user", "capability": { "kind": "network", "operation": "connect" }, "targetPattern": { "kind": "network", "origin": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:f243c5d362b251c4484f7c3e2eb5f6157271c9c8320393ec15793fcf72345cb9" }
+        ]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "ask", "reasonCode": "POLICY_RULE_ASK", "hard": false, "targetFingerprint": "sha256:72b908d119766fda88fb7a71042fb8ace719f0652973397f10cee71155ff9c13", "matchedRuleCount": 2, "winner": { "ruleRef": { "kind": "permission-rule", "id": "rule.network.ask", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "ruleFingerprint": "sha256:f243c5d362b251c4484f7c3e2eb5f6157271c9c8320393ec15793fcf72345cb9", "action": "ask", "source": "user", "hard": false, "targetFingerprint": "sha256:72b908d119766fda88fb7a71042fb8ace719f0652973397f10cee71155ff9c13", "specificity": { "literalSegmentCount": 0, "wildcardCount": 1, "canonicalPatternByteLength": 76 } } }
+    },
+    {
+      "caseId": "EVAL-ALLOW",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "untrusted",
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } },
+        "rules": [{ "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "project", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4" }]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "allow", "reasonCode": "POLICY_RULE_ALLOW", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "matchedRuleCount": 1, "winner": { "ruleRef": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "ruleFingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4", "action": "allow", "source": "project", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "specificity": { "literalSegmentCount": 0, "wildcardCount": 1, "canonicalPatternByteLength": 71 } } }
+    },
+    {
+      "caseId": "EVAL-DEFAULT-DENY",
+      "category": "decision",
+      "input": { "schemaVersion": 1, "approvalPolicy": "on_request", "capability": { "kind": "tool", "operation": "invoke" }, "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } }, "rules": [] },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "deny", "reasonCode": "POLICY_DEFAULT_DENY", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "matchedRuleCount": 0, "winner": null }
+    },
+    {
+      "caseId": "EVAL-NEVER-ASK-DENY",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "never",
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } },
+        "rules": [{ "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.ask", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "ask", "source": "runtime", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:f18465702ae9014f4ff29e7a47f78df386763b48f10f47f4638401fd1652a6c9" }]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "deny", "reasonCode": "POLICY_APPROVAL_DISABLED", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "matchedRuleCount": 1, "winner": { "ruleRef": { "kind": "permission-rule", "id": "rule.tool.ask", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "ruleFingerprint": "sha256:f18465702ae9014f4ff29e7a47f78df386763b48f10f47f4638401fd1652a6c9", "action": "ask", "source": "runtime", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "specificity": { "literalSegmentCount": 0, "wildcardCount": 1, "canonicalPatternByteLength": 71 } } }
+    },
+    {
+      "caseId": "EVAL-NEVER-ALLOW",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "never",
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } },
+        "rules": [{ "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "project", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4" }]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "allow", "reasonCode": "POLICY_RULE_ALLOW", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "matchedRuleCount": 1, "winner": { "ruleRef": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "ruleFingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4", "action": "allow", "source": "project", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "specificity": { "literalSegmentCount": 0, "wildcardCount": 1, "canonicalPatternByteLength": 71 } } }
+    },
+    {
+      "caseId": "EVAL-NEVER-DENY",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "never",
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } },
+        "rules": [{ "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.deny", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "deny", "source": "user", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:846c0d4d959e8890430b5741b94e8ed4825d952e4653523700d5a04d44936a7f" }]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "deny", "reasonCode": "POLICY_RULE_DENY", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "matchedRuleCount": 1, "winner": { "ruleRef": { "kind": "permission-rule", "id": "rule.tool.deny", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "ruleFingerprint": "sha256:846c0d4d959e8890430b5741b94e8ed4825d952e4653523700d5a04d44936a7f", "action": "deny", "source": "user", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "specificity": { "literalSegmentCount": 0, "wildcardCount": 1, "canonicalPatternByteLength": 71 } } }
+    },
+    {
+      "caseId": "EVAL-WINNER-TOTAL-ORDER",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "on_request",
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } },
+        "rules": [
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.order-any", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "project", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:b70d6bbe86ad8e9045df32b8b421f9a7ef3c5d0bcdd329d1c21be8595501b3d6" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.order-exact", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "project", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "exact", "ref": { "kind": "tool", "id": "tool.search", "revision": 1 } } }, "hard": false, "enabled": true, "fingerprint": "sha256:3e2c0f8a626a9802ccdbf524db6a38562f15d685f04d4eadd38b70e199d317f2" }
+        ]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "allow", "reasonCode": "POLICY_RULE_ALLOW", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "matchedRuleCount": 2, "winner": { "ruleRef": { "kind": "permission-rule", "id": "rule.tool.order-exact", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "ruleFingerprint": "sha256:3e2c0f8a626a9802ccdbf524db6a38562f15d685f04d4eadd38b70e199d317f2", "action": "allow", "source": "project", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "specificity": { "literalSegmentCount": 1, "wildcardCount": 0, "canonicalPatternByteLength": 127 } } }
+    },
+    {
+      "caseId": "EVAL-DUPLICATE-COLLAPSE",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "on_request",
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } },
+        "rules": [
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "project", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "project", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "project", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": true, "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4" }
+        ]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "allow", "reasonCode": "POLICY_RULE_ALLOW", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "matchedRuleCount": 1, "winner": { "ruleRef": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "ruleFingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4", "action": "allow", "source": "project", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "specificity": { "literalSegmentCount": 0, "wildcardCount": 1, "canonicalPatternByteLength": 71 } } }
+    },
+    {
+      "caseId": "EVAL-DISABLED-UNMATCHED",
+      "category": "decision",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "on_request",
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } },
+        "rules": [
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.disabled-deny", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "deny", "source": "managed", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": false, "fingerprint": "sha256:c5ee2c8de4e7c05314124f3f778f4cf6189498b3101848f86e3eaf4661e2660d" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.tool.other-allow", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "user", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "exact", "ref": { "kind": "tool", "id": "tool.other", "revision": 1 } } }, "hard": false, "enabled": true, "fingerprint": "sha256:fd9ee06bfd1b36547280a664b1b86177a18014d92806278c747a1dda7be78335" }
+        ]
+      },
+      "expected": { "schemaVersion": 1, "evaluatorVersion": "policy-v1", "decision": "deny", "reasonCode": "POLICY_DEFAULT_DENY", "hard": false, "targetFingerprint": "sha256:b13386a00ef2a4e36d459f3330cfcf2c4c4fc82763007ae119c9c365ad5d65e1", "matchedRuleCount": 0, "winner": null }
+    },
+    {
+      "caseId": "INV-OUTER-EXTRA",
+      "category": "invalid",
+      "input": { "schemaVersion": 1, "approvalPolicy": "on_request", "capability": { "kind": "tool", "operation": "invoke" }, "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } }, "rules": [], "extra": true },
+      "expectedCode": "POLICY_INPUT_INVALID",
+      "expectedReason": "invalid_shape"
+    },
+    {
+      "caseId": "INV-CAPABILITY-TARGET",
+      "category": "invalid",
+      "input": { "schemaVersion": 1, "approvalPolicy": "on_request", "capability": { "kind": "path", "operation": "read" }, "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } }, "rules": [] },
+      "expectedCode": "POLICY_INPUT_INVALID",
+      "expectedReason": "capability_target_mismatch"
+    },
+    {
+      "caseId": "INV-RULE-COLLISION",
+      "category": "invalid",
+      "input": {
+        "schemaVersion": 1,
+        "approvalPolicy": "on_request",
+        "capability": { "kind": "tool", "operation": "invoke" },
+        "target": { "kind": "tool", "toolRef": { "kind": "tool", "id": "tool.search", "revision": 1 } },
+        "rules": [
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.collision", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "allow", "source": "user", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "exact", "ref": { "kind": "tool", "id": "tool.other", "revision": 1 } } }, "hard": false, "enabled": true, "fingerprint": "sha256:adbbfae3df43e7ddc78b493e5cd3116793450609cc4964867dda5d6fd7c0889b" },
+          { "schemaVersion": 1, "ref": { "kind": "permission-rule", "id": "rule.collision", "revision": 1 }, "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 }, "action": "deny", "source": "managed", "capability": { "kind": "tool", "operation": "invoke" }, "targetPattern": { "kind": "tool", "tool": { "kind": "any" } }, "hard": false, "enabled": false, "fingerprint": "sha256:be2d0f76a526def20e537622b6426984e523e61e3a6cd66ef24955d3cb36359d" }
+        ]
+      },
+      "expectedCode": "POLICY_INPUT_INVALID",
+      "expectedReason": "rule_collision"
+    }
+  ],
+  "mutants": [
+    { "mutantId": "M01-default-allow", "expectedKilled": true },
+    { "mutantId": "M02-allow-over-deny", "expectedKilled": true },
+    { "mutantId": "M03-allow-over-ask", "expectedKilled": true },
+    { "mutantId": "M04-specificity-over-action", "expectedKilled": true },
+    { "mutantId": "M05-hard-deny-ignored", "expectedKilled": true },
+    { "mutantId": "M06-never-ask-survives", "expectedKilled": true },
+    { "mutantId": "M07-first-match-winner", "expectedKilled": true },
+    { "mutantId": "M08-rule-collision-hidden", "expectedKilled": true }
+  ]
+}

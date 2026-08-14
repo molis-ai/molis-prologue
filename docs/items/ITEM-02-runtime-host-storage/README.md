@@ -23,26 +23,45 @@
 | 7 | [WO-ITEM-02-002-E](./work-orders/WO-ITEM-02-002-E.md) | `ready` | `done` |
 | 8 | [WO-ITEM-02-003](./work-orders/WO-ITEM-02-003.md) | `ready` | `done` |
 | 9 | [WO-ITEM-02-004](./work-orders/WO-ITEM-02-004.md) | `ready` | `done` |
-| 10 | [WO-ITEM-02-005](./work-orders/WO-ITEM-02-005.md) | `ready` | `done` |
-| 11 | [WO-ITEM-02-005-A](./work-orders/WO-ITEM-02-005-A.md) | `ready` | `done` |
-| 12 | [WO-ITEM-02-006](./work-orders/WO-ITEM-02-006.md) | `ready` | `done` |
-| 13 | [WO-ITEM-02-006-A](./work-orders/WO-ITEM-02-006-A.md) | `ready` | `done` |
-| 13B | [WO-ITEM-02-006-B](./work-orders/WO-ITEM-02-006-B.md) | `ready` | `done` |
-| 14 | [WO-ITEM-02-007](./work-orders/WO-ITEM-02-007.md) | `incomplete` | `blocked` |
-| 15 | [WO-ITEM-02-008](./work-orders/WO-ITEM-02-008.md) | `ready` | `blocked` |
-| 16 | [WO-ITEM-02-009](./work-orders/WO-ITEM-02-009.md) | `ready` | `blocked` |
-| 17 | [WO-ITEM-02-010](./work-orders/WO-ITEM-02-010.md) | `ready` | `blocked` |
-| 18 | [WO-ITEM-02-011](./work-orders/WO-ITEM-02-011.md) | `ready` | `blocked` |
-| 19 | [WO-ITEM-02-012](./work-orders/WO-ITEM-02-012.md) | `ready` | `blocked` |
+| 10 | [WO-ITEM-02-004-A](./work-orders/WO-ITEM-02-004-A.md) | `ready` | `done` |
+| 11 | [WO-ITEM-02-005](./work-orders/WO-ITEM-02-005.md) | `ready` | `done` |
+| 12 | [WO-ITEM-02-005-A](./work-orders/WO-ITEM-02-005-A.md) | `ready` | `done` |
+| 13 | [WO-ITEM-02-006](./work-orders/WO-ITEM-02-006.md) | `ready` | `done` |
+| 14 | [WO-ITEM-02-006-A](./work-orders/WO-ITEM-02-006-A.md) | `ready` | `done` |
+| 15 | [WO-ITEM-02-006-B](./work-orders/WO-ITEM-02-006-B.md) | `ready` | `done` |
+| 16 | [WO-ITEM-02-006-C](./work-orders/WO-ITEM-02-006-C.md) | `ready` | `done` |
+| 17 | [WO-ITEM-02-007](./work-orders/WO-ITEM-02-007.md) | `ready` | `ready` |
+| 18 | [WO-ITEM-02-008](./work-orders/WO-ITEM-02-008.md) | `ready` | `done` |
+| 19 | [WO-ITEM-02-008-A](./work-orders/WO-ITEM-02-008-A.md) | `ready` | `done` |
+| 20 | [WO-ITEM-02-008-B](./work-orders/WO-ITEM-02-008-B.md) | `ready` | `done` |
+| 21 | [WO-ITEM-02-008-C](./work-orders/WO-ITEM-02-008-C.md) | `ready` | `done` |
+| 22 | [WO-ITEM-02-009](./work-orders/WO-ITEM-02-009.md) | `ready` | `blocked` |
+| 23 | [WO-ITEM-02-010](./work-orders/WO-ITEM-02-010.md) | `ready` | `blocked` |
+| 24 | [WO-ITEM-02-011](./work-orders/WO-ITEM-02-011.md) | `ready` | `blocked` |
+| 25 | [WO-ITEM-02-012](./work-orders/WO-ITEM-02-012.md) | `ready` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-WO-ITEM-02-006-B 已 `done/accepted`：current production migration catalog的唯一internal getter冻结exact one row `runtime-schema.compat-epoch:0-1 (0→1)`，每次返回fresh/frozen closed copy且不进入package/public/API Report。Focused `21/21`、strict、Cargo exact boundary与diff全绿，fresh review Blocker/P1/P2=`0/0/1`；唯一non-blocking P2记录later。
+WO-ITEM-02-004-A 是 current normal-order correction，已 `done / accepted`：它在existing Journal/SQLite/Tauri shared owner文件内增加retained append identity与bounded `inspectAppend`，并复用同一`journal_append_v1` mode union；stream retained count与relation digest使metadata整组丢失、合法fence改写等half state稳定`STORAGE_CORRUPT`。Vitest 24/24、Storage 5/5、Plugin 5/5及strict/source/diff/docs均通过，final review Blocker/P1/P2=`0/0/0`；Atomic/Lease与exact 16-command/ACL/manifest不变，WO-ITEM-04-005 execution blocker已解除。
 
-WO-ITEM-02-007 仍为 `incomplete/blocked`：pre-Host plan validator与production catalog均已accepted，但apply receipt version、lease key与fence fingerprint三项Host owner错位仍须纠正；不得让writer猜Contract或用scripted Host冒充真实Tauri链。
+WO-ITEM-02-008 revision 3 已完成并通过独立交叉复审：Contract rc.23 的16-method bridge、public `host/tauri.ts`、SQLite/Keychain/AES-GCM Host 路径与 exact 29-file owner 均已实现；`VAL-024` 5/5、adapter focused 6/6、strict TypeScript 与 real Keychain smoke 1/1 均通过。执行状态现为 `ready/done`。
+
+WO-ITEM-02-008-A docs-only topology delegation已`ready/done/accepted`：它委托的WO-ITEM-13-001 union22与后继WO-ITEM-13-002 exact3现均已`done/accepted`；20/7、default16、root4、真实selected/cancel Gate4，以及private `root_guard`注册与physical revalidation均已验收。未新建第三topology WO，shared `lib.rs`长期owner仍是ITEM-02；008-A本身仍只是docs-only delegation，产品实现与验收分别归WO-ITEM-13-001/002。
+
+WO-ITEM-02-008-B docs-only topology delegation已`ready/done/accepted`：产品allowlist为空；它登记optional `policy-receipt@1`、三个typed commands与独立`prologue-host:policy-receipt` opt-in ACL，保持accepted default16与authorized-root root4逐项不变，并把exact 20-file产品union一次性委托给WO-ITEM-12-008。该委托已在WO-ITEM-13-001/002均`done/accepted`、root guard完成`lib.rs`注册与20/7回归后，由WO-ITEM-12-008完整实现并`done/accepted`，accepted topology现为23/8；sandbox、Effect/fence仍未被该委托实现，caller decision/AtomicStore row仍不能充当Host authority。
+
+WO-ITEM-02-008-C docs-only topology delegation已`ready/done/accepted`：产品allowlist为空；它为WO-ITEM-12-009 `BLOCK-12-009-05`剩余relation半边登记optional `permission-snapshot-relation@1`、exact publish/get/reference-inspect/guarded-tombstone四命令、独立opt-in ACL与marker/edge/guard SQLite truth。后继WO-ITEM-12-009-A已修正CTR-006/011、完整实现union31并`done/accepted`，accepted topology现为27/9，default16/root4/receipt3保持不变；typed get、reserved-kind fence、single transaction、retained/legacy replay与Admin真实reference truth均已验收。Release/GC、context-current与完整snapshot aggregate仍不在该切片；registration/codec保持`1/1`，exact legacy no-active prepared只在edges0/head absent时收口同一command，不构成generic migration/adopt。
+
+WO-ITEM-02-006-B 已 `done / accepted`：current production migration catalog的唯一internal getter冻结exact one row `runtime-schema.compat-epoch:0-1 (0→1)`，每次返回fresh/frozen closed copy且不进入package/public/API Report。Focused `21/21`、strict、Cargo exact boundary与diff全绿，fresh review Blocker/P1/P2=`0/0/1`；唯一non-blocking P2记录later。该row只发布owner-namespace compatibility epoch与verified receipt，物理SQLite DDL仍由Host open-time owner执行。
+
+WO-ITEM-02-006-C 已 `done / accepted`：exact六文件修正真实Host schema apply target receipt、canonical `runtime-schema` lease key、fence-independent operation fingerprint、current-fence replay授权与retained relation验证；legacy fence-bound row只fail closed、不adopt。Fresh correction review Blocker/P1/P2=`0/0/0`；Storage、Tauri plugin、adapter、strict TypeScript、Rust fmt与scoped diff门全绿。该WO不改Host Contract、JS coordinator、lifecycle、command/ACL或public surface。
+
+WO-ITEM-02-007 revision 5 已闭合为 `ready / ready`：ITEM-01 pre-Host plan validator、WO-ITEM-02-006-B production catalog与WO-ITEM-02-006-C真实Host migration alignment均已accepted，adapter metadata/callable snapshot与14个injected seam的lifecycle direct-call计数边界已冻结。它现在是ready buffer队首，可由fresh writer直接领取；不得用fixture/`[]`或scripted Host替代Tauri end-to-end migration证据。
 
 WO-ITEM-02-005-A 的 additive SecureContent source amendment 已通过 Terra 实现、自测与 Sol 独立复审：Host 内生 Session key scope，JS 永不接触 key bytes。它已解除 WO-ITEM-04-002 的 source blocker；真实 Tauri 与 MemoryHost 实装仍分别归 WO-ITEM-02-008/009。
 
-WO-ITEM-02-002-D 的 `shared-kernel-ref-owner-v1` 已通过 Terra Max 实现、自测与 Sol XHigh 独立复审：`ExactRef<K>` / `OwnerScope` 的唯一 declaration owner位于 `kernel/identity.ts`，Host contract只保留 type-only compatibility re-export且未扩大 package surface。四个 accepted post-amendment SHA已写回任务书，ITEM-04 的 Domain source-conformance amendment现可执行。
+WO-ITEM-02-002-D 的 `shared-kernel-ref-owner-v1` 已通过实现、自测与独立复审：`ExactRef<K>` / `OwnerScope` 的唯一 declaration owner位于 `kernel/identity.ts`，Host contract只保留 type-only compatibility re-export且未扩大 package surface。ITEM-04 的 Domain source-conformance amendment现可执行。
 
-WO-ITEM-02-002-E revision 2 已 `done/accepted`：Kernel是稳定runtime error唯一implementation owner，Host仅exact compatibility re-export，Clock改为同层import；四suite `46/46`、strict与zero-drift通过，34个code/policy/context/descriptor无漂移，Atomic CASE-A01～A11保持不变。五个accepted output SHA已回填任务书，现已解锁WO-ITEM-04-002-A。
+Historical product integration checkpoint另暴露了WO-ITEM-02-002-D CASE-02的P1 oracle漂移：revision 1把当时整个`host/contract.ts`的ImportDeclaration数量锁成exact one，后续accepted WO-ITEM-13-001与WO-ITEM-12-008却按各自owner Contract合法加入`AuthorizedRootPort`、`PolicyReceiptPort`两条type-only composition import。类型owner没有漂移，两个Port也不得迁入Host；同一历史WO的revision 2 correction现为`ready/ready`，产品allowlist empty、测试allowlist只含`shared-kernel-type-owner.test.ts`。修正后的gate只锁exact identity import/re-export，并把其余Host import限制为accepted topology闭集且全部type-only。
+
+WO-ITEM-02-002-E revision 2 已 `done/accepted`：Kernel是稳定runtime error唯一implementation owner，Host仅exact compatibility re-export，Clock改为同层import；四suite `46/46`与strict通过，34个code/policy/context/descriptor无漂移，Atomic CASE-A01～A11保持不变，现已解锁WO-ITEM-04-002-A。

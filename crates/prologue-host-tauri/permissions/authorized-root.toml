@@ -1,0 +1,9 @@
+[[set]]
+identifier = "authorized-root"
+description = "Explicit authorized-root lifecycle commands"
+permissions = [
+  "allow-root-inspect-v1",
+  "allow-root-reauthorize-v1",
+  "allow-root-request-v1",
+  "allow-root-revoke-v1",
+]

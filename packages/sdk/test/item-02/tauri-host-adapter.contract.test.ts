@@ -1,0 +1,871 @@
+/// <reference lib="dom" />
+
+import { describe, expect, it } from "vitest";
+
+import type { HostHandshakeRequest, OwnerScope } from "../../src/host/contract.js";
+import {
+  createRuntimeHostHandshakeRequest,
+  deriveHostManifestDigest,
+  deriveHostNegotiatedDigest,
+  validateHostHandshakeReceipt,
+} from "../../src/host/manifest.js";
+import { createRuntimeHostError } from "../../src/host/errors.js";
+import { createTauriHost } from "../../src/host/tauri.js";
+import { createTauriHostFactory } from "../../src/host/tauri/adapter.js";
+import { createTauriBridge } from "../../src/host/tauri/bridge.js";
+import type { TauriBridge } from "../../src/host/tauri/bridge.js";
+
+type Digest = `sha256:${string}`;
+
+type Counts = {
+  handshake: number;
+  clock: number;
+  provision: number;
+  allCalls: number;
+};
+
+const COMMANDS = Object.freeze([
+  "plugin:prologue-host|atomic_commit_v1",
+  "plugin:prologue-host|atomic_get_v1",
+  "plugin:prologue-host|atomic_list_v1",
+  "plugin:prologue-host|clock_sample_v1",
+  "plugin:prologue-host|handshake_v1",
+  "plugin:prologue-host|journal_append_v1",
+  "plugin:prologue-host|journal_read_v1",
+  "plugin:prologue-host|lease_acquire_v1",
+  "plugin:prologue-host|lease_release_v1",
+  "plugin:prologue-host|lease_renew_v1",
+  "plugin:prologue-host|permission_rule_set_reference_inspect_v1",
+  "plugin:prologue-host|permission_rule_set_tombstone_v1",
+  "plugin:prologue-host|permission_snapshot_get_v1",
+  "plugin:prologue-host|permission_snapshot_publish_v1",
+  "plugin:prologue-host|policy_receipt_inspect_v1",
+  "plugin:prologue-host|policy_receipt_issue_v1",
+  "plugin:prologue-host|policy_receipt_revoke_v1",
+  "plugin:prologue-host|root_inspect_v1",
+  "plugin:prologue-host|root_reauthorize_v1",
+  "plugin:prologue-host|root_request_v1",
+  "plugin:prologue-host|root_revoke_v1",
+  "plugin:prologue-host|schema_apply_v1",
+  "plugin:prologue-host|schema_inspect_v1",
+  "plugin:prologue-host|secure_authorize_use_v1",
+  "plugin:prologue-host|secure_destroy_v1",
+  "plugin:prologue-host|secure_provision_key_scope_v1",
+  "plugin:prologue-host|secure_write_v1",
+] as const);
+
+const OWNER: OwnerScope = Object.freeze({
+  appId: "com.prologue.tauri.contract",
+  ownerSubjectId: "owner:tauri-contract",
+});
+const DIGEST = `sha256:${"a".repeat(64)}` as Digest;
+const BASELINE = Object.freeze({
+  wallTimeMs: 10_000,
+  monotonicMs: 5_000,
+  clockFingerprint: "clock:tauri-contract",
+});
+
+function exact(input: unknown, keys: readonly string[]): readonly unknown[] | undefined {
+  if (typeof input !== "object" || input === null || Object.getPrototypeOf(input) !== Object.prototype) {
+    return undefined;
+  }
+  const ownKeys = Reflect.ownKeys(input);
+  if (ownKeys.length !== keys.length || ownKeys.some((key) => typeof key !== "string" || !keys.includes(key))) {
+    return undefined;
+  }
+  const values: unknown[] = [];
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+      return undefined;
+    }
+    values.push(descriptor.value);
+  }
+  return values;
+}
+
+function hostRequest(appVersion = "1.0.0"): HostHandshakeRequest {
+  return createRuntimeHostHandshakeRequest({
+    app: Object.freeze({
+      appId: OWNER.appId,
+      appVersion,
+      dataCompatibilityVersion: 1,
+    }),
+    requiredCapabilities: Object.freeze([
+      Object.freeze({ id: "secure-content@1", minMajor: 1, minMinor: 0, required: true }),
+    ]),
+    optionalCapabilities: Object.freeze([]),
+  });
+}
+
+function manifest() {
+  const capabilityRows = Object.freeze([
+    Object.freeze({ id: "authorized-root@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|root_inspect_v1", "plugin:prologue-host|root_reauthorize_v1", "plugin:prologue-host|root_request_v1", "plugin:prologue-host|root_revoke_v1"]) }),
+    Object.freeze({ id: "clock.monotonic@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|clock_sample_v1"]) }),
+    Object.freeze({ id: "permission-snapshot-relation@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|permission_rule_set_reference_inspect_v1", "plugin:prologue-host|permission_rule_set_tombstone_v1", "plugin:prologue-host|permission_snapshot_get_v1", "plugin:prologue-host|permission_snapshot_publish_v1"]) }),
+    Object.freeze({ id: "policy-receipt@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|policy_receipt_inspect_v1", "plugin:prologue-host|policy_receipt_issue_v1", "plugin:prologue-host|policy_receipt_revoke_v1"]) }),
+    Object.freeze({ id: "secure-content@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|secure_authorize_use_v1", "plugin:prologue-host|secure_destroy_v1", "plugin:prologue-host|secure_provision_key_scope_v1", "plugin:prologue-host|secure_write_v1"]) }),
+    Object.freeze({ id: "storage.atomic@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|atomic_commit_v1", "plugin:prologue-host|atomic_get_v1", "plugin:prologue-host|atomic_list_v1"]) }),
+    Object.freeze({ id: "storage.journal@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|journal_append_v1", "plugin:prologue-host|journal_read_v1"]) }),
+    Object.freeze({ id: "storage.lease@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|lease_acquire_v1", "plugin:prologue-host|lease_release_v1", "plugin:prologue-host|lease_renew_v1"]) }),
+    Object.freeze({ id: "storage.schema-migration@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|schema_apply_v1", "plugin:prologue-host|schema_inspect_v1"]) }),
+  ]);
+  const preimage = Object.freeze({
+    schemaVersion: 1 as const,
+    protocol: Object.freeze({ major: 1 as const, minor: 0 }),
+    hostInstanceId: "host:tauri-contract",
+    platform: "macos" as const,
+    capabilities: capabilityRows,
+    attestationRef: "attestation:tauri-contract",
+  });
+  return Object.freeze({ ...preimage, manifestDigest: deriveHostManifestDigest(preimage) });
+}
+
+function wireHandshake(input: unknown, runtimeInstanceId: string) {
+  const values = exact(input, ["clientHandshakeNonce", "request"]);
+  if (!values || typeof values[0] !== "string") {
+    throw new Error("fake received malformed handshake request");
+  }
+  const resultManifest = manifest();
+  const identityProof = Object.freeze({
+    clientHandshakeNonce: values[0],
+    ownerSubjectId: OWNER.ownerSubjectId,
+    runtimeInstanceId,
+    proofRef: `proof:${runtimeInstanceId}`,
+  });
+  return Object.freeze({
+    identityProof,
+    manifest: resultManifest,
+    negotiatedDigest: deriveHostNegotiatedDigest(Object.freeze({
+      request: values[1],
+      identityProof,
+      hostInstanceId: resultManifest.hostInstanceId,
+      attestationRef: resultManifest.attestationRef,
+      manifestDigest: resultManifest.manifestDigest,
+    })),
+  });
+}
+
+function fakeBridge(
+  counts: Counts,
+  runtimeInstanceId: string,
+  provisionInputs: unknown[],
+  malformedHandshake = false,
+  malformedSecureProvision = false,
+): TauriBridge {
+  const unavailable = async (): Promise<unknown> => {
+    counts.allCalls += 1;
+    throw new Error("raw transport argument must never be public");
+  };
+  return Object.freeze({
+    async handshake(input) {
+      counts.handshake += 1;
+      counts.allCalls += 1;
+      if (malformedHandshake) return Object.freeze({ secret: "not-a-receipt" });
+      return wireHandshake(input, runtimeInstanceId);
+    },
+    async clockSample() {
+      counts.clock += 1;
+      counts.allCalls += 1;
+      return BASELINE;
+    },
+    atomicCommit: unavailable,
+    atomicGet: unavailable,
+    atomicList: unavailable,
+    journalAppend: unavailable,
+    journalRead: unavailable,
+    leaseAcquire: unavailable,
+    leaseRelease: unavailable,
+    leaseRenew: unavailable,
+    secureAuthorizeUse: unavailable,
+    secureDestroy: unavailable,
+    async secureProvisionKeyScope(input) {
+      counts.provision += 1;
+      counts.allCalls += 1;
+      provisionInputs.push(input);
+      if (malformedSecureProvision) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+      return Object.freeze({
+        ref: Object.freeze({ kind: "secure-content" as const, id: "secure:tauri-contract", revision: 1 }),
+        digest: DIGEST,
+      });
+    },
+    secureWrite: unavailable,
+    schemaApply: unavailable,
+    schemaInspect: unavailable,
+    rootInspect: unavailable,
+    rootReauthorize: unavailable,
+    rootRequest: unavailable,
+    rootRevoke: unavailable,
+    policyReceiptInspect: unavailable,
+    policyReceiptIssue: unavailable,
+    policyReceiptRevoke: unavailable,
+    permissionRuleSetReferenceInspect: unavailable,
+    permissionRuleSetTombstone: unavailable,
+    permissionSnapshotGet: unavailable,
+    permissionSnapshotPublish: unavailable,
+  });
+}
+
+function dataBridge(
+  counts: { atomicGet: number; transportCalls: number },
+  mode: { atomicGet: "data" | "malformed" | "transport" },
+): TauriBridge {
+  const unavailable = async (): Promise<unknown> => {
+    throw new Error("unreachable transport method");
+  };
+  return Object.freeze({
+    async handshake(input) { return wireHandshake(input, "runtime:data"); },
+    async clockSample() { return BASELINE; },
+    async atomicGet() {
+      counts.atomicGet += 1;
+      counts.transportCalls += 1;
+      if (mode.atomicGet === "transport") throw new Error("raw transport failure");
+      if (mode.atomicGet === "malformed") return Object.freeze({ bad: "response" });
+      return Object.freeze({
+        ref: Object.freeze({ kind: "settings", id: "alpha", revision: 1 }),
+        ownerDigest: DIGEST,
+        codecVersion: 1,
+        value: "aGVsbG8=",
+        valueDigest: DIGEST,
+      });
+    },
+    async atomicList() {
+      return Object.freeze({
+        items: Object.freeze([Object.freeze({
+          ref: Object.freeze({ kind: "settings", id: "alpha", revision: 1 }),
+          ownerDigest: DIGEST,
+          codecVersion: 1,
+          value: "aGVsbG8=",
+          valueDigest: DIGEST,
+        })]),
+        snapshotDigest: DIGEST,
+        nextCursor: "cursor:one",
+      });
+    },
+    async journalRead() {
+      return Object.freeze({
+        entries: Object.freeze([Object.freeze({ physicalOffset: "7", bytes: "AQI=", digest: DIGEST })]),
+        end: true,
+      });
+    },
+    async schemaApply() {
+      return Object.freeze({
+        currentVersion: 1,
+        targetVersion: 1,
+        stepReceipts: Object.freeze([Object.freeze({ stepId: "step-1", state: "verified" as const, digest: DIGEST })]),
+      });
+    },
+    atomicCommit: unavailable,
+    journalAppend: unavailable,
+    leaseAcquire: unavailable,
+    leaseRelease: unavailable,
+    leaseRenew: unavailable,
+    secureAuthorizeUse: unavailable,
+    secureDestroy: unavailable,
+    secureProvisionKeyScope: unavailable,
+    secureWrite: unavailable,
+    schemaInspect: unavailable,
+    rootInspect: unavailable,
+    rootReauthorize: unavailable,
+    rootRequest: unavailable,
+    rootRevoke: unavailable,
+    policyReceiptInspect: unavailable,
+    policyReceiptIssue: unavailable,
+    policyReceiptRevoke: unavailable,
+    permissionRuleSetReferenceInspect: unavailable,
+    permissionRuleSetTombstone: unavailable,
+    permissionSnapshotGet: unavailable,
+    permissionSnapshotPublish: unavailable,
+  });
+}
+
+async function rejected(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a rejected promise");
+}
+
+async function expectCode(promise: Promise<unknown>, code: string): Promise<void> {
+  await expect(rejected(promise)).resolves.toMatchObject({ code });
+}
+
+describe("ITEM-02 Tauri Host adapter", () => {
+  it("keeps the public factory as the exact adapter identity", () => {
+    expect(createTauriHost).toBeDefined();
+  });
+
+  it("CASE-01/03/04/05/10/15 gates ports, replays only the same handshake, and never forwards ownerDigest", async () => {
+    let nonceCounter = 0;
+    let runtimeCounter = 0;
+    const counts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const provisionInputs: unknown[] = [];
+    let monotonic = 20;
+    const factory = createTauriHostFactory(Object.freeze({
+      createBridge: () => fakeBridge(counts, `runtime:${++runtimeCounter}`, provisionInputs),
+      createHandshakeNonce: () => {
+        nonceCounter += 1;
+        return nonceCounter === 1 ? "A".repeat(43) : `${"A".repeat(42)}Q`;
+      },
+      monotonicNow: () => monotonic,
+      validateHostHandshakeReceipt,
+    }));
+    const host = factory();
+    const request = hostRequest();
+
+    await expectCode(host.secureContent.provisionKeyScope({
+      owner: OWNER,
+      aad: "session:tauri-contract",
+      purpose: "session",
+      idempotencyKey: "provision-contract",
+    }), "RUNTIME_NOT_READY");
+    expect(counts.allCalls).toBe(0);
+
+    const [first, replay] = await Promise.all([host.handshake(request), host.handshake(structuredClone(request))]);
+    expect(first).toBe(replay);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(counts).toMatchObject({ handshake: 1, clock: 1 });
+
+    await expectCode(host.handshake(hostRequest("2.0.0")), "IDEMPOTENCY_CONFLICT");
+    expect(counts).toMatchObject({ handshake: 1, clock: 1 });
+
+    const receipt = await host.secureContent.provisionKeyScope({
+      owner: Object.freeze({ ...OWNER }),
+      aad: "session:tauri-contract",
+      purpose: "session",
+      idempotencyKey: "provision-contract",
+    });
+    expect(Object.isFrozen(receipt)).toBe(true);
+    expect(receipt).toMatchObject({ ref: { kind: "secure-content" }, digest: DIGEST });
+    expect(Reflect.ownKeys(provisionInputs[0] ?? {})).toEqual(["owner", "aad", "purpose", "idempotencyKey"]);
+    expect(JSON.stringify(provisionInputs[0])).not.toContain("ownerDigest");
+
+    await expectCode(host.secureContent.provisionKeyScope({
+      owner: Object.freeze({ appId: OWNER.appId, ownerSubjectId: "owner:wrong" }),
+      aad: "session:tauri-contract",
+      purpose: "session",
+      idempotencyKey: "wrong-owner",
+    }), "RUNTIME_IDENTITY_REJECTED");
+    expect(counts.provision).toBe(1);
+
+    monotonic = Number.NaN;
+    try {
+      host.clock.now();
+      throw new Error("expected unsafe clock");
+    } catch (error) {
+      expect(error).toMatchObject({ code: "CLOCK_UNSAFE" });
+    }
+    const callsAtQuarantine = counts.allCalls;
+    await expectCode(host.secureContent.provisionKeyScope({
+      owner: OWNER,
+      aad: "session:tauri-contract",
+      purpose: "session",
+      idempotencyKey: "after-clock-failure",
+    }), "HOST_RESPONSE_INVALID");
+    expect(counts.allCalls).toBe(callsAtQuarantine);
+
+    const another = factory();
+    const second = await another.handshake(request);
+    expect(second.identityProof.clientHandshakeNonce).not.toBe(first.identityProof.clientHandshakeNonce);
+    expect(second.identityProof.runtimeInstanceId).not.toBe(first.identityProof.runtimeInstanceId);
+  });
+
+  it("CASE-02/08/09 rejects bad nonce and malformed bridge output without leaking raw transport data", async () => {
+    const counts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const noNonceFactory = createTauriHostFactory(Object.freeze({
+      createBridge: () => fakeBridge(counts, "runtime:bad-nonce", []),
+      createHandshakeNonce: () => "not-a-32-byte-nonce",
+      monotonicNow: () => 1,
+      validateHostHandshakeReceipt,
+    }));
+    await expectCode(noNonceFactory().handshake(hostRequest()), "HOST_TRANSPORT_UNAVAILABLE");
+    expect(counts.allCalls).toBe(0);
+
+    const malformedFactory = createTauriHostFactory(Object.freeze({
+      createBridge: () => fakeBridge(counts, "runtime:malformed", [], true),
+      createHandshakeNonce: () => "B".repeat(43),
+      monotonicNow: () => 1,
+      validateHostHandshakeReceipt,
+    }));
+    const malformedHost = malformedFactory();
+    const error = await rejected(malformedHost.handshake(hostRequest()));
+    expect(error).toMatchObject({ code: "HOST_RESPONSE_INVALID" });
+    expect(JSON.stringify(error)).not.toContain("not-a-receipt");
+    const callsAtQuarantine = counts.allCalls;
+    await expectCode(malformedHost.secureContent.provisionKeyScope({
+      owner: OWNER,
+      aad: "session:tauri-contract",
+      purpose: "session",
+      idempotencyKey: "after-malformed",
+    }), "HOST_RESPONSE_INVALID");
+    expect(counts.allCalls).toBe(callsAtQuarantine);
+
+    const revokedArray = Proxy.revocable([] as unknown[], {});
+    revokedArray.revoke();
+    const hostileRequest = { ...hostRequest(), optionalCapabilities: revokedArray.proxy };
+    const hostileHost = malformedFactory();
+    await expectCode(hostileHost.handshake(hostileRequest as never), "RUNTIME_OPTIONS_INVALID");
+    expect(counts.allCalls).toBe(callsAtQuarantine);
+
+    const revokedBridgeInput = Proxy.revocable({} as Record<string, unknown>, {});
+    revokedBridgeInput.revoke();
+    expect(() => createTauriBridge(revokedBridgeInput.proxy as never)).toThrowError(expect.objectContaining({ code: "RUNTIME_OPTIONS_INVALID" }));
+
+    const revokedTransportError = Proxy.revocable({ code: "HOST_RESPONSE_INVALID" }, {});
+    revokedTransportError.revoke();
+    const bridgeMethods = Object.fromEntries(COMMANDS.map((_, index) => [
+      ["handshake", "clockSample", "atomicCommit", "atomicGet", "atomicList", "journalAppend", "journalRead", "leaseAcquire", "leaseRelease", "leaseRenew", "secureAuthorizeUse", "secureDestroy", "secureProvisionKeyScope", "secureWrite", "schemaApply", "schemaInspect", "rootInspect", "rootReauthorize", "rootRequest", "rootRevoke", "policyReceiptInspect", "policyReceiptIssue", "policyReceiptRevoke", "permissionRuleSetReferenceInspect", "permissionRuleSetTombstone", "permissionSnapshotGet", "permissionSnapshotPublish"][index],
+      async () => { throw revokedTransportError.proxy; },
+    ]));
+    const revokedBridge = createTauriBridge(bridgeMethods as never);
+    await expectCode(revokedBridge.handshake({}), "HOST_TRANSPORT_UNAVAILABLE");
+  });
+
+  it("preserves malformed secure response errors while terminally quarantining", async () => {
+    const counts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const host = createTauriHostFactory(Object.freeze({
+      createBridge: () => fakeBridge(counts, "runtime:one", [], false, true),
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 1,
+      validateHostHandshakeReceipt,
+    }))();
+    await host.handshake(hostRequest());
+    await expectCode(host.secureContent.provisionKeyScope({
+      owner: OWNER,
+      aad: "session:malformed-secure",
+      purpose: "session",
+      idempotencyKey: "malformed-secure",
+    }), "HOST_RESPONSE_INVALID");
+    const callsAtQuarantine = counts.allCalls;
+    await expectCode(host.secureContent.provisionKeyScope({
+      owner: OWNER,
+      aad: "session:malformed-secure",
+      purpose: "session",
+      idempotencyKey: "after-malformed-secure",
+    }), "HOST_RESPONSE_INVALID");
+    expect(counts.allCalls).toBe(callsAtQuarantine);
+  });
+
+  it("CASE-08 rejects drifted schema success receipts and terminally quarantines", async () => {
+    const verified = (stepId: string) => Object.freeze({ stepId, state: "verified" as const, digest: DIGEST });
+    const cases = Object.freeze([
+      Object.freeze({ name: "old-current", currentVersion: 0, stepReceipts: Object.freeze([verified("step-1"), verified("step-2")]) }),
+      Object.freeze({ name: "missing", currentVersion: 2, stepReceipts: Object.freeze([verified("step-1")]) }),
+      Object.freeze({ name: "extra", currentVersion: 2, stepReceipts: Object.freeze([verified("step-1"), verified("step-2"), verified("step-3")]) }),
+      Object.freeze({ name: "reordered", currentVersion: 2, stepReceipts: Object.freeze([verified("step-2"), verified("step-1")]) }),
+      Object.freeze({
+        name: "nonverified",
+        currentVersion: 2,
+        stepReceipts: Object.freeze([
+          verified("step-1"),
+          Object.freeze({ stepId: "step-2", state: "applied" as const, digest: DIGEST }),
+        ]),
+      }),
+    ]);
+    for (const candidate of cases) {
+      const counts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+      let schemaCalls = 0;
+      const base = fakeBridge(counts, `runtime:schema-${candidate.name}`, []);
+      const host = createTauriHostFactory(Object.freeze({
+        createBridge: () => Object.freeze({
+          ...base,
+          async schemaApply() {
+            schemaCalls += 1;
+            counts.allCalls += 1;
+            return Object.freeze({
+              currentVersion: candidate.currentVersion,
+              targetVersion: 2,
+              stepReceipts: candidate.stepReceipts,
+            });
+          },
+        }),
+        createHandshakeNonce: () => "A".repeat(43),
+        monotonicNow: () => 20,
+        validateHostHandshakeReceipt,
+      }))();
+      await host.handshake(hostRequest());
+      const input = Object.freeze({
+        owner: OWNER,
+        namespace: DIGEST,
+        currentVersion: 0,
+        targetVersion: 2,
+        stepIds: Object.freeze(["step-1", "step-2"]),
+        leaseFence: 1n,
+        idempotencyKey: `schema-${candidate.name}`,
+      });
+      await expectCode(host.schema.apply(input), "HOST_RESPONSE_INVALID");
+      expect(schemaCalls, candidate.name).toBe(1);
+      const callsAtQuarantine = counts.allCalls;
+      await expectCode(host.schema.apply(input), "HOST_RESPONSE_INVALID");
+      expect(schemaCalls, candidate.name).toBe(1);
+      expect(counts.allCalls, candidate.name).toBe(callsAtQuarantine);
+    }
+  });
+
+  it("projects retained journal append/inspect through one closed command and quarantines malformed receipts", async () => {
+    const counts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const journalInputs: unknown[] = [];
+    const base = fakeBridge(counts, "runtime:journal", []);
+    const bridge: TauriBridge = Object.freeze({
+      ...base,
+      async journalAppend(input) {
+        journalInputs.push(input);
+        const mode = typeof input === "object" && input !== null ? (input as { readonly mode?: unknown }).mode : undefined;
+        if (mode === "append") {
+          return Object.freeze({ streamKey: "retained", physicalOffset: "0", digest: DIGEST, leaseFence: "7" });
+        }
+        if (mode === "inspect") {
+          return Object.freeze({ kind: "committed", receipt: Object.freeze({ streamKey: "retained", physicalOffset: "0", digest: DIGEST, leaseFence: "7" }) });
+        }
+        throw new Error("unexpected journal mode");
+      },
+    });
+    const host = createTauriHostFactory(Object.freeze({
+      createBridge: () => bridge,
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await host.handshake(hostRequest());
+    const identity = { idempotencyKey: "command-1", inputFingerprint: DIGEST } as const;
+    const appended = await host.journalStore.append({
+      owner: OWNER,
+      streamKey: "retained",
+      expectedPhysicalOffset: 0n,
+      bytes: Uint8Array.from([1, 2]),
+      leaseFence: 7n,
+      identity,
+    }).catch((error: unknown) => { throw new Error(`append failed: ${JSON.stringify(error)}`); });
+    expect(appended).toEqual({ streamKey: "retained", physicalOffset: 0n, digest: DIGEST, leaseFence: 7n });
+    const inspected = await host.journalStore.inspectAppend({ owner: OWNER, streamKey: "retained", identity }).catch((error: unknown) => { throw new Error(`inspect failed: ${JSON.stringify(error)}`); });
+    expect(inspected).toEqual({
+      kind: "committed",
+      receipt: { streamKey: "retained", physicalOffset: 0n, digest: DIGEST, leaseFence: 7n },
+    });
+    expect(exact(journalInputs[0], ["mode", "owner", "streamKey", "expectedPhysicalOffset", "bytes", "leaseFence", "identity", "clock"])?.[0]).toBe("append");
+    expect(exact(journalInputs[1], ["mode", "owner", "streamKey", "identity"])?.[0]).toBe("inspect");
+    expect(JSON.stringify(journalInputs)).not.toContain("ownerDigest");
+
+    const malformedCounts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const malformedBase = fakeBridge(malformedCounts, "runtime:journal-malformed", []);
+    const malformedHost = createTauriHostFactory(Object.freeze({
+      createBridge: () => Object.freeze({
+        ...malformedBase,
+        async journalAppend() {
+          malformedCounts.allCalls += 1;
+          return Object.freeze({ kind: "committed", receipt: Object.freeze({ streamKey: "retained", physicalOffset: "0", digest: DIGEST, secret: true }) });
+        },
+      }),
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await malformedHost.handshake(hostRequest());
+    await expectCode(malformedHost.journalStore.inspectAppend({ owner: OWNER, streamKey: "retained", identity }), "HOST_RESPONSE_INVALID");
+    const callsAtQuarantine = malformedCounts.allCalls;
+    await expectCode(malformedHost.journalStore.inspectAppend({ owner: OWNER, streamKey: "retained", identity }), "HOST_RESPONSE_INVALID");
+    expect(malformedCounts.allCalls).toBe(callsAtQuarantine);
+  });
+
+  it("CASE-06 keeps all 27 bridge methods bound to their one exact command", async () => {
+    const calls: Array<Readonly<{ command: string; payload: unknown }>> = [];
+    const response = Object.freeze({ schemaVersion: 1, status: "ok", value: Object.freeze({}) });
+    const bridge = createTauriBridge({
+      async handshake(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|handshake_v1", payload })); return response; },
+      async clockSample(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|clock_sample_v1", payload })); return response; },
+      async atomicCommit(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|atomic_commit_v1", payload })); return response; },
+      async atomicGet(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|atomic_get_v1", payload })); return response; },
+      async atomicList(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|atomic_list_v1", payload })); return response; },
+      async journalAppend(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|journal_append_v1", payload })); return response; },
+      async journalRead(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|journal_read_v1", payload })); return response; },
+      async leaseAcquire(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|lease_acquire_v1", payload })); return response; },
+      async leaseRelease(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|lease_release_v1", payload })); return response; },
+      async leaseRenew(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|lease_renew_v1", payload })); return response; },
+      async secureAuthorizeUse(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_authorize_use_v1", payload })); return response; },
+      async secureDestroy(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_destroy_v1", payload })); return response; },
+      async secureProvisionKeyScope(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_provision_key_scope_v1", payload })); return response; },
+      async secureWrite(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|secure_write_v1", payload })); return response; },
+      async schemaApply(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|schema_apply_v1", payload })); return response; },
+      async schemaInspect(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|schema_inspect_v1", payload })); return response; },
+      async rootInspect(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|root_inspect_v1", payload })); return response; },
+      async rootReauthorize(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|root_reauthorize_v1", payload })); return response; },
+      async rootRequest(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|root_request_v1", payload })); return response; },
+      async rootRevoke(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|root_revoke_v1", payload })); return response; },
+      async policyReceiptInspect(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|policy_receipt_inspect_v1", payload })); return response; },
+      async policyReceiptIssue(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|policy_receipt_issue_v1", payload })); return response; },
+      async policyReceiptRevoke(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|policy_receipt_revoke_v1", payload })); return response; },
+      async permissionRuleSetReferenceInspect(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|permission_rule_set_reference_inspect_v1", payload })); return response; },
+      async permissionRuleSetTombstone(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|permission_rule_set_tombstone_v1", payload })); return response; },
+      async permissionSnapshotGet(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|permission_snapshot_get_v1", payload })); return response; },
+      async permissionSnapshotPublish(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|permission_snapshot_publish_v1", payload })); return response; },
+    });
+    const owner = Object.freeze({ ...OWNER });
+    await Promise.all([
+      bridge.handshake(Object.freeze({})), bridge.clockSample(Object.freeze({})),
+      bridge.atomicCommit(Object.freeze({})), bridge.atomicGet(Object.freeze({})), bridge.atomicList(Object.freeze({})),
+      bridge.journalAppend(Object.freeze({})), bridge.journalRead(Object.freeze({})),
+      bridge.leaseAcquire(Object.freeze({})), bridge.leaseRelease(Object.freeze({})), bridge.leaseRenew(Object.freeze({})),
+      bridge.secureAuthorizeUse(Object.freeze({})), bridge.secureDestroy(Object.freeze({})),
+      bridge.secureProvisionKeyScope(Object.freeze({ owner, aad: "session:tauri-contract", purpose: "session", idempotencyKey: "command-map" })),
+      bridge.secureWrite(Object.freeze({})), bridge.schemaApply(Object.freeze({})), bridge.schemaInspect(Object.freeze({})),
+      bridge.rootInspect(Object.freeze({})), bridge.rootReauthorize(Object.freeze({})),
+      bridge.rootRequest(Object.freeze({})), bridge.rootRevoke(Object.freeze({})),
+      bridge.policyReceiptInspect(Object.freeze({})), bridge.policyReceiptIssue(Object.freeze({})),
+      bridge.policyReceiptRevoke(Object.freeze({})),
+      bridge.permissionRuleSetReferenceInspect(Object.freeze({})), bridge.permissionRuleSetTombstone(Object.freeze({})),
+      bridge.permissionSnapshotGet(Object.freeze({})), bridge.permissionSnapshotPublish(Object.freeze({})),
+    ]);
+    expect([...new Set(calls.map((call) => call.command))].sort()).toEqual([...COMMANDS]);
+    expect(calls).toHaveLength(27);
+    for (const call of calls) {
+      expect(exact(call.payload, ["schemaVersion", "payload"])?.[0]).toBe(1);
+    }
+  });
+
+  it("preserves Host raw atomic/journal/schema data and terminally quarantines malformed or transport replies", async () => {
+    const counts = { atomicGet: 0, transportCalls: 0 };
+    const mode: { atomicGet: "data" | "malformed" | "transport" } = { atomicGet: "data" };
+    const host = createTauriHostFactory(Object.freeze({
+      createBridge: () => dataBridge(counts, mode),
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await host.handshake(hostRequest());
+    const codec = Object.freeze({
+      codecId: "utf8",
+      codecVersion: 1,
+      encode(value: Readonly<string>): Uint8Array { return new TextEncoder().encode(value); },
+      decode(bytes: Uint8Array): Readonly<string> { return new TextDecoder().decode(bytes); },
+    });
+    const stored = await host.atomicStore.get({ owner: OWNER, kind: "settings", id: "alpha", codec });
+    expect(stored).toMatchObject({ ref: { id: "alpha", revision: 1 }, value: "hello", valueDigest: DIGEST });
+    const page = await host.atomicStore.list({ owner: OWNER, kind: "settings", queryFingerprint: DIGEST, limit: 10, codec });
+    expect(page).toMatchObject({ snapshotDigest: DIGEST, nextCursor: "cursor:one" });
+    expect(page.items[0]).toMatchObject({ value: "hello", ref: { id: "alpha" } });
+    const journal = await host.journalStore.read({ owner: OWNER, streamKey: "events", limit: 10 });
+    expect(journal.entries[0]).toMatchObject({ physicalOffset: 7n, digest: DIGEST });
+    expect([...journal.entries[0]!.bytes]).toEqual([1, 2]);
+    const schema = await host.schema.apply({
+      owner: OWNER,
+      namespace: DIGEST,
+      currentVersion: 0,
+      targetVersion: 1,
+      stepIds: Object.freeze(["step-1"]),
+      leaseFence: 1n,
+      idempotencyKey: "migration-1",
+    });
+    expect(schema).toMatchObject({ currentVersion: 1, targetVersion: 1 });
+    expect(schema.stepReceipts).toEqual([expect.objectContaining({ stepId: "step-1", state: "verified", digest: DIGEST })]);
+
+    mode.atomicGet = "malformed";
+    await expectCode(host.atomicStore.get({ owner: OWNER, kind: "settings", id: "alpha", codec }), "HOST_RESPONSE_INVALID");
+    const callsAtMalformedQuarantine = counts.transportCalls;
+    await expectCode(host.atomicStore.get({ owner: OWNER, kind: "settings", id: "alpha", codec }), "HOST_RESPONSE_INVALID");
+    expect(counts.transportCalls).toBe(callsAtMalformedQuarantine);
+
+    const transportCounts = { atomicGet: 0, transportCalls: 0 };
+    const transportMode: { atomicGet: "data" | "malformed" | "transport" } = { atomicGet: "transport" };
+    const transportHost = createTauriHostFactory(Object.freeze({
+      createBridge: () => dataBridge(transportCounts, transportMode),
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await transportHost.handshake(hostRequest());
+    await expectCode(transportHost.atomicStore.get({ owner: OWNER, kind: "settings", id: "alpha", codec }), "HOST_TRANSPORT_UNAVAILABLE");
+    const callsAtTransportQuarantine = transportCounts.transportCalls;
+    await expectCode(transportHost.atomicStore.get({ owner: OWNER, kind: "settings", id: "alpha", codec }), "HOST_RESPONSE_INVALID");
+    expect(transportCounts.transportCalls).toBe(callsAtTransportQuarantine);
+  });
+});
+
+describe("ITEM-13 authorized-root shared Host topology", () => {
+  const existingCommands = Object.freeze({
+    "clock.monotonic@1": Object.freeze(["plugin:prologue-host|clock_sample_v1"]),
+    "secure-content@1": Object.freeze([
+      "plugin:prologue-host|secure_authorize_use_v1",
+      "plugin:prologue-host|secure_destroy_v1",
+      "plugin:prologue-host|secure_provision_key_scope_v1",
+      "plugin:prologue-host|secure_write_v1",
+    ]),
+    "storage.atomic@1": Object.freeze([
+      "plugin:prologue-host|atomic_commit_v1",
+      "plugin:prologue-host|atomic_get_v1",
+      "plugin:prologue-host|atomic_list_v1",
+    ]),
+    "storage.journal@1": Object.freeze([
+      "plugin:prologue-host|journal_append_v1",
+      "plugin:prologue-host|journal_read_v1",
+    ]),
+    "storage.lease@1": Object.freeze([
+      "plugin:prologue-host|lease_acquire_v1",
+      "plugin:prologue-host|lease_release_v1",
+      "plugin:prologue-host|lease_renew_v1",
+    ]),
+    "storage.schema-migration@1": Object.freeze([
+      "plugin:prologue-host|schema_apply_v1",
+      "plugin:prologue-host|schema_inspect_v1",
+    ]),
+  });
+  const rootCommands = Object.freeze([
+    "plugin:prologue-host|root_inspect_v1",
+    "plugin:prologue-host|root_reauthorize_v1",
+    "plugin:prologue-host|root_request_v1",
+    "plugin:prologue-host|root_revoke_v1",
+  ]);
+
+  function capabilityPreimage(includeRoot: boolean, commandIds = rootCommands) {
+    const capabilityRows = [
+      ...(includeRoot
+        ? [Object.freeze({ id: "authorized-root@1", major: 1 as const, minor: 0, commandIds: Object.freeze([...commandIds]) })]
+        : []),
+      Object.freeze({ id: "clock.monotonic@1", major: 1 as const, minor: 0, commandIds: existingCommands["clock.monotonic@1"] }),
+      Object.freeze({ id: "secure-content@1", major: 1 as const, minor: 0, commandIds: existingCommands["secure-content@1"] }),
+      Object.freeze({ id: "storage.atomic@1", major: 1 as const, minor: 0, commandIds: existingCommands["storage.atomic@1"] }),
+      Object.freeze({ id: "storage.journal@1", major: 1 as const, minor: 0, commandIds: existingCommands["storage.journal@1"] }),
+      Object.freeze({ id: "storage.lease@1", major: 1 as const, minor: 0, commandIds: existingCommands["storage.lease@1"] }),
+      Object.freeze({ id: "storage.schema-migration@1", major: 1 as const, minor: 0, commandIds: existingCommands["storage.schema-migration@1"] }),
+    ];
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      protocol: Object.freeze({ major: 1 as const, minor: 0 }),
+      hostInstanceId: "host:tauri-contract",
+      platform: "macos" as const,
+      capabilities: Object.freeze(capabilityRows),
+      attestationRef: "attestation:tauri-contract",
+    });
+  }
+
+  it("TOPO-01/02/03 keeps existing 16/6 and adds exact root 4 as capability 7", () => {
+    const rows = manifest().capabilities;
+    const receiptCommands = Object.freeze([
+      "plugin:prologue-host|policy_receipt_inspect_v1",
+      "plugin:prologue-host|policy_receipt_issue_v1",
+      "plugin:prologue-host|policy_receipt_revoke_v1",
+    ]);
+    const relationCommands = Object.freeze([
+      "plugin:prologue-host|permission_rule_set_reference_inspect_v1",
+      "plugin:prologue-host|permission_rule_set_tombstone_v1",
+      "plugin:prologue-host|permission_snapshot_get_v1",
+      "plugin:prologue-host|permission_snapshot_publish_v1",
+    ]);
+    expect(rows).toHaveLength(9);
+    expect(rows.map((row) => row.id)).toEqual([
+      "authorized-root@1", "clock.monotonic@1", "permission-snapshot-relation@1", "policy-receipt@1",
+      "secure-content@1", "storage.atomic@1", "storage.journal@1", "storage.lease@1",
+      "storage.schema-migration@1",
+    ]);
+    for (const [id, commandIds] of Object.entries(existingCommands)) {
+      expect(rows.find((row) => row.id === id)?.commandIds).toEqual([...commandIds]);
+    }
+    expect(rows.find((row) => row.id === "authorized-root@1")?.commandIds).toEqual([...rootCommands]);
+    expect(rows.find((row) => row.id === "policy-receipt@1")?.commandIds).toEqual([...receiptCommands]);
+    expect(rows.find((row) => row.id === "permission-snapshot-relation@1")?.commandIds).toEqual([...relationCommands]);
+    expect(COMMANDS).toHaveLength(27);
+    expect(COMMANDS.filter((command) => command.includes("root_"))).toEqual([...rootCommands]);
+    expect(COMMANDS.filter((command) => command.includes("policy_receipt_"))).toEqual([...receiptCommands]);
+    expect(COMMANDS.filter((command) => command.includes("permission_"))).toEqual([...relationCommands]);
+    expect(COMMANDS.filter((command) =>
+      !command.includes("root_") && !command.includes("policy_receipt_") && !command.includes("permission_")
+    )).toHaveLength(16);
+  });
+
+  it("TOPO-04/05 default denies root and explicit capability reaches the four typed methods", async () => {
+    let rootCalls = 0;
+    const deniedCounts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const deniedBase = fakeBridge(deniedCounts, "runtime:default-denies", []);
+    const deniedManifest = capabilityPreimage(false);
+    const deniedHost = createTauriHostFactory(Object.freeze({
+      createBridge: () => Object.freeze({
+        ...deniedBase,
+        async handshake(input: unknown) {
+          const values = exact(input, ["clientHandshakeNonce", "request"]);
+          if (!values || typeof values[0] !== "string") throw new Error("malformed handshake");
+          const identityProof = Object.freeze({
+            clientHandshakeNonce: values[0], ownerSubjectId: OWNER.ownerSubjectId,
+            runtimeInstanceId: "runtime:default-denies", proofRef: "proof:runtime:default-denies",
+          });
+          return Object.freeze({
+            identityProof,
+            manifest: Object.freeze({ ...deniedManifest, manifestDigest: deriveHostManifestDigest(deniedManifest) }),
+            negotiatedDigest: deriveHostNegotiatedDigest(Object.freeze({
+              request: values[1], identityProof, hostInstanceId: deniedManifest.hostInstanceId,
+              attestationRef: deniedManifest.attestationRef,
+              manifestDigest: deriveHostManifestDigest(deniedManifest),
+            })),
+          });
+        },
+        async rootRequest() { rootCalls += 1; return Object.freeze({ kind: "cancelled" }); },
+        async rootInspect() { rootCalls += 1; return Object.freeze({ kind: "cancelled" }); },
+        async rootReauthorize() { rootCalls += 1; return Object.freeze({ kind: "cancelled" }); },
+        async rootRevoke() { rootCalls += 1; return Object.freeze({ kind: "cancelled" }); },
+      }),
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await deniedHost.handshake(hostRequest());
+    await expectCode(deniedHost.authorizedRoot.requestGrant({
+      schemaVersion: 1, purpose: "read-context", capabilities: ["read"], idempotencyKey: "denied",
+    }), "ROOT_NATIVE_PICKER_UNAVAILABLE");
+    expect(rootCalls).toBe(0);
+
+    const allowedCounts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const seen: string[] = [];
+    const allowedBase = fakeBridge(allowedCounts, "runtime:opt-in", []);
+    const allowedHost = createTauriHostFactory(Object.freeze({
+      createBridge: () => Object.freeze({
+        ...allowedBase,
+        async rootInspect() { seen.push("rootInspect"); return Object.freeze({ kind: "reauthorization-required", rootRef: Object.freeze({ kind: "authorized-root", id: "root:unknown", revision: 1 }), reason: "host-restarted-or-unknown" }); },
+        async rootReauthorize() { seen.push("rootReauthorize"); return Object.freeze({ kind: "cancelled" }); },
+        async rootRequest() { seen.push("rootRequest"); return Object.freeze({ kind: "cancelled" }); },
+        async rootRevoke() { seen.push("rootRevoke"); return Object.freeze({ schemaVersion: 1, rootRef: Object.freeze({ kind: "authorized-root", id: "root:unknown", revision: 1 }), revokedRevision: 1, state: "revoked" }); },
+      }),
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await allowedHost.handshake(hostRequest());
+    expect(await allowedHost.authorizedRoot.requestGrant({
+      schemaVersion: 1, purpose: "read-context", capabilities: ["read"], idempotencyKey: "opt-in",
+    })).toEqual({ kind: "cancelled" });
+    expect(await allowedHost.authorizedRoot.inspect({
+      schemaVersion: 1, rootRef: Object.freeze({ kind: "authorized-root", id: "root:unknown", revision: 1 }),
+    })).toMatchObject({ kind: "reauthorization-required", reason: "host-restarted-or-unknown" });
+    expect(seen).toEqual(["rootRequest", "rootInspect"]);
+  });
+
+  it("TOPO-06/07/08 delegates to ITEM-13 methods, rejects drift, and redacts raw transport", async () => {
+    expect(createTauriHost).toBeDefined();
+    expect(() => deriveHostManifestDigest(capabilityPreimage(true, Object.freeze(["plugin:prologue-host|root_request_v1"])))).toThrowError(
+      expect.objectContaining({ code: "HOST_COMMAND_MISSING" }),
+    );
+    expect(() => deriveHostManifestDigest(capabilityPreimage(true, Object.freeze([
+      ...rootCommands, "plugin:prologue-host|handshake_v1",
+    ])))).toThrowError(expect.objectContaining({ code: "HOST_MANIFEST_INVALID" }));
+
+    const leakCounts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const leakHost = createTauriHostFactory(Object.freeze({
+      createBridge: () => Object.freeze({
+        ...fakeBridge(leakCounts, "runtime:redacted", []),
+        async rootRequest() { throw new Error("/Users/secret/path"); },
+        async rootInspect() { throw new Error("/Users/secret/path"); },
+        async rootReauthorize() { throw new Error("/Users/secret/path"); },
+        async rootRevoke() { throw new Error("/Users/secret/path"); },
+      }),
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await leakHost.handshake(hostRequest());
+    const error = await rejected(leakHost.authorizedRoot.requestGrant({
+      schemaVersion: 1, purpose: "read-context", capabilities: ["read"], idempotencyKey: "redacted",
+    }));
+    expect(error).toMatchObject({ code: "ROOT_NATIVE_PICKER_UNAVAILABLE" });
+    expect(JSON.stringify(error)).not.toContain("secret");
+    expect(JSON.stringify(error)).not.toContain("/Users");
+  });
+});

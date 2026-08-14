@@ -3,6 +3,8 @@ import type {
   ExactRef,
   OwnerScope,
 } from "../kernel/identity.js";
+import type { AuthorizedRootPort } from "../agent/ports/authorized-root-port.js";
+import type { PolicyReceiptPort } from "../policy/ports/policy-receipt-port.js";
 
 export type { ExactRef, OwnerScope } from "../kernel/identity.js";
 
@@ -62,6 +64,8 @@ export interface ClockPort {
 
 export interface PrologueHost {
   handshake(input: HostHandshakeRequest): Promise<HostHandshakeReceipt>;
+  readonly authorizedRoot: AuthorizedRootPort;
+  readonly policyReceipt: PolicyReceiptPort;
   readonly clock: ClockPort;
   readonly atomicStore: AtomicStorePort;
   readonly journalStore: JournalStorePort;
@@ -142,31 +146,50 @@ export interface StablePage<T> {
   readonly snapshotDigest: string;
 }
 
+export interface JournalAppendReceipt {
+  readonly streamKey: string;
+  readonly physicalOffset: bigint;
+  readonly digest: string;
+  readonly leaseFence?: bigint;
+}
+
+export interface JournalAppendIdentity {
+  readonly idempotencyKey: string;
+  readonly inputFingerprint: `sha256:${string}`;
+}
+
+export type JournalAppendInspection =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{ kind: "committed"; receipt: JournalAppendReceipt }>
+  | Readonly<{ kind: "conflict" }>;
+
 export interface JournalStorePort {
-  append(input: {
+  append(input: Readonly<{
     owner: OwnerScope;
     streamKey: string;
     expectedPhysicalOffset: bigint;
     bytes: Uint8Array;
     leaseFence?: bigint;
-  }): Promise<{
+    identity?: JournalAppendIdentity;
+  }>): Promise<JournalAppendReceipt>;
+  inspectAppend(input: Readonly<{
+    owner: OwnerScope;
     streamKey: string;
-    physicalOffset: bigint;
-    digest: string;
-  }>;
-  read(input: {
+    identity: JournalAppendIdentity;
+  }>): Promise<JournalAppendInspection>;
+  read(input: Readonly<{
     owner: OwnerScope;
     streamKey: string;
     afterPhysicalOffset?: bigint;
     limit: number;
-  }): Promise<{
-    entries: readonly {
+  }>): Promise<Readonly<{
+    entries: readonly Readonly<{
       physicalOffset: bigint;
       bytes: Uint8Array;
       digest: string;
-    }[];
+    }>[];
     end: boolean;
-  }>;
+  }>>;
 }
 
 export interface LeaseSnapshot {

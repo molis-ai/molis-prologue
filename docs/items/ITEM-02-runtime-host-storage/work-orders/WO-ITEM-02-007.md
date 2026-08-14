@@ -1,19 +1,21 @@
 # WO-ITEM-02-007 Runtime lifecycle 与 composition
 
-> 本文件是本任务的唯一技术需求书。七项 source Contract 设计已由各自唯一 owner 闭合，但对应 source Work Order 尚未全部验收；因此本页已经可评审，尚不是产品代码开工许可。
+> 本文件是本任务的唯一技术需求书。revision 5已核对accepted plan/catalog/real-Host migration authority，并闭合adapter snapshot与injected-seam accounting；本页现为产品代码开工的唯一ready Contract。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-02` / `ACT-ITEM-02-007` |
+| 设计修订 | `5` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
-| 冻结设计基线 | ITEM-01 plan `1.0.0-rc.15`、contract `1.0.0-rc.16`；ITEM-02 plan `1.0.0-rc.15`、contract `1.0.0-rc.17`、behavior `1.0.0-rc.12`；ITEM-04 plan/contract/behavior `1.0.0-rc.2` |
-| 已完成直接前置 | `WO-ITEM-02-001`、`WO-ITEM-02-002`、`WO-ITEM-02-002-A`、`WO-ITEM-02-003`、`WO-ITEM-02-004`、`WO-ITEM-02-005` |
-| 未完成 source 前置 | `WO-ITEM-01-011`、`WO-ITEM-02-002-B`、`WO-ITEM-02-002-C`、`WO-ITEM-02-006`、`WO-ITEM-02-006-A`、`WO-ITEM-04-003-A` |
-| execution 解锁条件 | 上述六份 source 前置全部 accepted/done，且第 2.2 节 path/symbol/signature 与实际 source exact 一致 |
+| 迁移分类 | `借鉴 + 全新实现`；不复制 Adeptify 源码 |
+| 冻结设计基线 | `WO-ITEM-01-011` revision `3` + `WO-ITEM-01-011-A` revision `1`（均accepted）；ITEM-02 plan `1.0.0-rc.28`、contract `1.0.0-rc.30`、behavior `1.0.0-rc.26`；ITEM-04 plan `1.0.0-rc.13`、contract `1.0.0-rc.13`、behavior `1.0.0-rc.14`；`WO-ITEM-02-006-A` revision `2`、`WO-ITEM-02-006-B/006-C` revision `1` |
+| 已验收 source 前置 | `WO-ITEM-01-011/011-A`、`WO-ITEM-02-001`、`WO-ITEM-02-002`、`WO-ITEM-02-002-A/B/C`、`WO-ITEM-02-003/004/005/006/006-A/006-B/006-C`、`WO-ITEM-04-003-A` |
+| execution 前置 | 全部已满足；`WO-ITEM-02-006-C done / accepted`，fresh correction review Blocker/P1/P2=`0/0/0` |
+| 主链路 ready depth | 本页现为ready buffer队首，可由fresh writer直接领取 |
 
-## 0. Source Contract 设计闭合结论
+## 0. Fresh readiness audit 与最小纠偏
 
 ### 0.1 已冻结的 lifecycle 不变项
 
@@ -24,19 +26,22 @@
 - scheduler 只决定 JS 停止等待的时刻，不取消或授权 Host mutation；Host Clock 只产生可验证 receipt time，不是 budget scheduler。
 - lifecycle 不按 MemoryHost/Tauri/custom Host 分支，不将 Mock 测试升级为 authentication、Keychain、SQLite、sandbox、crash 或 multi-process 证据。
 
-### 0.2 七项 blocker 的唯一权威解答
+### 0.2 Accepted source audit
 
-| 原 blocker | 唯一 source owner / action | Exact accepted Contract | 当前 execution fact |
+| 输入 | 唯一 source owner / action | Exact accepted Contract | 当前 fact |
 |---|---|---|---|
-| Runtime public/source types | `packages/sdk/src/composition/runtime-contract.ts` / `ACT-ITEM-02-006-A` | 恰好 source-export `RuntimeState`、`Runtime`、`RuntimeAdapter`、`RuntimeOperationGate`、`RuntimeAdapterAttachment`、`ShutdownReceipt`；`create-runtime.ts` 只 source-export `createRuntime` + internal factory，`lifecycle.ts` 只 source-export internal controller | 设计已闭合；等 `WO-ITEM-02-006-A` 验收 |
-| Handshake request / protocol / migration bytes | `packages/sdk/src/host/manifest.ts` / `ACT-ITEM-02-002-B` | `createRuntimeHostHandshakeRequest({app,requiredCapabilities,optionalCapabilities})`；current range exact `[1.0,1.0]`；migration preimage为 domain UTF-8 bytes + **single byte `0x00`** + fixed-order canonical JSON UTF-8 bytes | 设计已闭合；等 `WO-ITEM-02-002-B` 验收 |
-| Current-registry preflight | `capability-presets.ts` + `capability-truth.ts` / `ACT-ITEM-01-011` | `getCurrentRuntimeModuleRegistrySnapshot()` 是 current 15-row registry 唯一 getter；`createCurrentRuntimeCapabilityTruth({compositionPlan,hostManifest})` 只内部调用该 getter；factory 注入这两个 seam，App 不注入第二 registry | 设计已闭合；等 `WO-ITEM-01-011` 验收 |
-| Startup signal / total budget | `packages/sdk/src/kernel/lifecycle-scheduler.ts` / `ACT-ITEM-02-006-A` | `race({phase,deadlineMs,signal?,operation})` 返回 closed `completed/failed/deadline/cancelled`；每条 startup 和 shutdown 各调用 exact 一次；already-aborted startup 在 thunk 前 `cancelled` | 设计已闭合；等 `WO-ITEM-02-006-A` 验收 |
-| Clock validation / continuity | `packages/sdk/src/kernel/clock.ts` / `ACT-ITEM-02-002-C` | `validateClockReading(input)` 与 `assertClockContinuity({previous,current})` 唯一 internal source owner；handshake/lifecycle 只调用它们；ACT-012 以后只 additive 增加 projection/VirtualClock/parity | 设计已闭合；等 `WO-ITEM-02-002-C` 验收 |
-| Operation ref validation | `packages/sdk/src/session/domain/operation-ref.ts` / `ACT-ITEM-04-003-A` | non-throwing `validateOperationRef(input)` 返回 frozen `valid(ref)/invalid`；ID regex `^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$`、UTF-8 1..256 bytes、revision `1..2147483647`且拒绝 `-0` | 设计已闭合；等 `WO-ITEM-04-003-A` 验收 |
+| Runtime public/source types | `packages/sdk/src/composition/runtime-contract.ts` / `ACT-ITEM-02-006-A` | 恰好 source-export `RuntimeState`、`Runtime`、`RuntimeAdapter`、`RuntimeOperationGate`、`RuntimeAdapterAttachment`、`ShutdownReceipt`；`create-runtime.ts` 只 source-export `createRuntime` + internal factory，`lifecycle.ts` 只 source-export internal controller | accepted at `70aa7c1` |
+| Handshake request / protocol / migration bytes | `packages/sdk/src/host/manifest.ts` / `ACT-ITEM-02-002-B` | `createRuntimeHostHandshakeRequest({app,requiredCapabilities,optionalCapabilities})`；current range exact `[1.0,1.0]`；migration preimage为 domain UTF-8 bytes + **single byte `0x00`** + fixed-order canonical JSON UTF-8 bytes | accepted；request/receipt/digest helper source存在 |
+| Current-registry getter/truth | `capability-presets.ts` + `capability-truth.ts` / accepted `ACT-ITEM-01-011` | getter返回15-row current registry；truth wrapper在accepted Host manifest后重验plan并投影truth | accepted；current descriptors仍全unavailable |
+| pre-Host plan authority | `capability-truth.ts` / accepted `ACT-ITEM-01-011-A` | package-internal `validateRuntimeCompositionPlan({compositionPlan,moduleRegistry})`复用唯一private `cloneRegistryCandidate/parsePlan`，返回copied/deep-frozen plan，不进package/public/API Report | `done/accepted`；actual symbol/signature/public boundary已fresh核对 |
+| default production migration catalog | `schema-migration.ts` / accepted `ACT-ITEM-02-006-B` | package-internal `getCurrentRuntimeMigrationCatalog()`返回fresh/frozen exact one row `runtime-schema.compat-epoch:0-1 (0→1)`，fixture/`[]`/目录发现不是producer | `done/accepted`；actual getter/row/public boundary已fresh核对 |
+| real Host migration alignment | Rust storage/Tauri/adapter exact six files / accepted `ACT-ITEM-02-006-C` | target receipt、exact `runtime-schema` lease、fence-independent fingerprint、conflict→current-fence→relation replay order | `done/accepted`；fresh correction review Blocker/P1/P2=`0/0/0` |
+| Startup signal / total budget | `packages/sdk/src/kernel/lifecycle-scheduler.ts` / `ACT-ITEM-02-006-A` | `race({phase,deadlineMs,signal?,operation})` 返回 closed `completed/failed/deadline/cancelled`；每条 startup 和 shutdown 各调用 exact 一次；already-aborted startup 在 thunk 前 `cancelled` | accepted at `70aa7c1` |
+| Clock validation / continuity | `packages/sdk/src/kernel/clock.ts` / `ACT-ITEM-02-002-C` | `validateClockReading(input)` 与 `assertClockContinuity({previous,current})` 唯一 internal source owner | accepted |
+| Operation ref validation | `packages/sdk/src/session/domain/operation-ref.ts` / `ACT-ITEM-04-003-A` | non-throwing `validateOperationRef(input)` 返回 frozen `valid(ref)/invalid`；ID regex `^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$`、UTF-8 1..256 bytes、revision `1..2147483647`且拒绝 `-0` | accepted |
 | Late settlement / shutdown partial receipt | ITEM-02 `contract.md` + `behavior.md` / `ACT-ITEM-02-007` | adapter ownership transfer、startup late-stage cleanup、one-total-budget shutdown、clock fallback、receipt discriminated union 与 partial-fact/error-priority matrix均已在 authority docs 固定 | 设计已闭合；无额外 source owner |
 
-上表是正式设计结论，不是候选签名。执行者不得在本 WO 中替换 owner、改 signature、复制 validator/type/scheduler 或用测试 helper 充当 accepted source。
+`WO-ITEM-01-011-A`、`WO-ITEM-02-006-B/006-C`均已`done/accepted`，本revision没有未满足的execution前置。执行者仍不得在本WO中替换owner、复制validator/type/scheduler/catalog，或用测试helper/fixture充当accepted source。
 
 ### 0.3 Exact factory/controller dependencies
 
@@ -49,18 +54,40 @@ createRuntimeFactory({
   validateHostHandshakeReceipt,
   finalizeRuntimeIdentity,
   getCurrentRuntimeModuleRegistrySnapshot,
+  validateRuntimeCompositionPlan,
   createCurrentRuntimeCapabilityTruth,
   createSchemaMigrationCoordinator,
   createRuntimeLifecycleController,
   validateClockReading,
   assertClockContinuity,
   validateOperationRef,
-  migrationCatalog,
+  getCurrentRuntimeMigrationCatalog,
   lifecycleScheduler,
 })
 ```
 
-factory 不接受 registry/capability arrays/protocol range/第二 clock/ref grammar。controller exact shape 为：
+`validateRuntimeCompositionPlan` exact shape为：
+
+```ts
+declare function validateRuntimeCompositionPlan(input: Readonly<{
+  readonly compositionPlan: RuntimeCompositionPlan;
+  readonly moduleRegistry: RuntimeModuleRegistrySnapshot;
+}>): Readonly<RuntimeCompositionPlan>;
+```
+
+它由`capability-truth.ts`唯一source-export且package不导出：closed outer→同一registry validator→private `parsePlan`，完整验证registry/plan digest、15-row partition、dependency closure及merged requirements并返回copied/deep-frozen plan。`getCurrentRuntimeMigrationCatalog` exact shape为：
+
+```ts
+declare function getCurrentRuntimeMigrationCatalog(): readonly Readonly<{
+  stepId: string;
+  fromVersion: number;
+  toVersion: number;
+}>[];
+```
+
+它由`schema-migration.ts`唯一source-export且package不导出，返回source-owned copied/deep-frozen exact one row `runtime-schema.compat-epoch:0-1 (0→1)`；不得读取fixture/filesystem/environment或返回`[]`规避empty namespace `0→target>=1`。
+
+factory 不接受 registry/capability arrays/protocol range/第二 clock/ref grammar或raw catalog value。controller exact shape 为：
 
 ```ts
 interface RuntimeLifecycleController {
@@ -87,9 +114,23 @@ declare function createRuntimeLifecycleController(input: Readonly<{
 }>): RuntimeLifecycleController;
 ```
 
-`createRuntimeFactory` exact接收上述13个dependency keys，function type exact等于各authority source export，`migrationCatalog` exact等于ACT-006 coordinator `catalog` input，`lifecycleScheduler` exact实现`RuntimeLifecycleScheduler`；返回`typeof createRuntime`。controller factory只接收上述exact six-key input，复制/capture preflight已验证的adapter order并保留唯一Host/scheduler/validator authority；不发现global/package fallback。
+上述14个dependency keys均已有accepted authority source；`createRuntimeFactory`对每个function使用该source export的exact `typeof`，`lifecycleScheduler` exact实现`RuntimeLifecycleScheduler`，返回`typeof createRuntime`。controller factory只接收上述exact six-key input，复制/capture preflight已验证的adapter order并保留唯一Host/scheduler/validator authority；不发现global/package fallback。
+
+exact-once/zero-call验收只统计本WO两个产品文件对这14个factory-injected references的direct call，并按stage reached断言：authority wrapper内部复用的validator/getter不计为lifecycle第二次调用；coordinator/controller factory与其returned methods分开计数；`scheduler.race`在startup/shutdown链各自到达时一次；clock/ref validator按ready/shutdown/gate实际直接调用计数。测试必须wrap injected references，不patch authority modules，不得简化为“每个key对每次createRuntime均exact一次”。
 
 `ShutdownReceipt` 必须使用 `runtime-contract.ts` 的 discriminated union：`state="stopped"` 禁止 `errorCode`；`state="failed"` 必须有 `SHUTDOWN_TIMEOUT | SHUTDOWN_INCOMPLETE`。
+
+### 0.4 Current 与 synthetic claim 边界
+
+- accepted current registry 15行全部`availability="unavailable"`、无fingerprint/dependency/Host requirements；default `createRuntime`目前不存在production happy path或可匹配的implemented adapter set，因而在Host前稳定`RUNTIME_OPTIONS_INVALID`且后续调用=0；不能用fixture-module fingerprint或Host extra capability升级availability。
+- `CASE-10`完整happy lifecycle只允许通过internal `createRuntimeFactory`显式注入synthetic implemented registry getter、与其绑定的plan validator/truth evaluator及synthetic catalog getter；该case只证明编排/状态机，不证明current production module或migration availability。
+- default factory只验收honest fail-closed与Host/lease/migration/attach side-effect边界；MemoryHost/Tauri-shaped double不改变registry/catalog authority。
+
+### 0.5 Adeptify 迁移边界
+
+- 只借鉴 Host handshake required/optional fail-closed、持久操作不确定时不自动重发、以及 ready 前不暴露可消费能力的局部不变量。
+- one-total-budget scheduler、startup late-settlement 矩阵、adapter ownership transfer、单一 operation gate、shutdown partial receipt 与 migration higher-fence takeover 均为全新实现。
+- 不得迁入 Adeptify 的分阶段 model-call timeout/retry、timeout 后 abort Host work、可重入 handshake、void shutdown 或多个 `writeTail/startTail` 当作本 Contract 的 scheduler/gate。
 
 ## 1. 功能与目标
 
@@ -109,30 +150,33 @@ packages/sdk/test/item-02/runtime-lifecycle.test.ts
 
 ### 2.1 当前 execution 状态
 
-- 七项设计 blocker 全部已在权威 Item Contract/Plan/Behavior 闭合，本 WO 不再有签名或矩阵选择题。
-- 页首六份 source 前置尚未全部验收，所以 execution 继续 `blocked`，三条产品/测试 allowlist path 目前仍是零写入。
-- 所有前置 accepted 后，维护者只需核对下表 source cut；不再修改 lifecycle Contract 才能解锁。
+- plan validator与production catalog两项旧authority blocker已由`WO-ITEM-01-011-A`与`WO-ITEM-02-006-B` `done/accepted`；actual source symbol/signature/row/public boundary已fresh核对。
+- revision 5已冻结adapter exact metadata/callable snapshot与14个injected seam的lifecycle direct-call计数语义，因此design=`ready`。
+- `WO-ITEM-02-006-C`已`done/accepted`，fresh correction review Blocker/P1/P2=`0/0/0`；因此execution=`ready`，本WO是ready buffer队首，可由fresh writer只在三条产品/测试allowlist path内开工。
 
-### 2.2 Execution 解锁时的唯一 accepted source cut
+### 2.2 唯一 accepted source cut
 
 | Owner / action | Accepted path | Exact read-only symbols / facts |
 |---|---|---|
-| ACT-ITEM-02-001 | `packages/sdk/src/kernel/identity.ts` | `validateAppIdentity`、`finalizeRuntimeIdentity`、identity types |
+| ACT-ITEM-02-001/002-D | `packages/sdk/src/kernel/identity.ts` | `validateAppIdentity`、`finalizeRuntimeIdentity`、`ExactRef`、`OwnerScope` 与 identity types |
 | ACT-ITEM-02-001 | `packages/sdk/src/kernel/sha256.ts` | `sha256Digest`；stable migration id 的唯一 sync browser-safe SHA source |
-| ACT-ITEM-02-002/002-A | `packages/sdk/src/host/contract.ts` | Host/lease/clock/ref types；不重声明 |
-| ACT-ITEM-02-002/002-A | `packages/sdk/src/host/errors.ts` | `createRuntimeHostError` 唯一 stable policy/factory |
-| ACT-ITEM-02-002-B | `packages/sdk/src/host/manifest.ts` | `createRuntimeHostHandshakeRequest`、`validateHostHandshakeReceipt` |
+| ACT-ITEM-02-002/002-A/002-D | `packages/sdk/src/host/contract.ts` | Host/handshake/lease/clock/schema types；`ExactRef` / `OwnerScope` 只保留 type-only compatibility re-export，不是 declaration owner |
+| ACT-ITEM-02-002-E | `packages/sdk/src/kernel/runtime-error.ts` | `RuntimeHostError` types 与 `createRuntimeHostError` 的唯一 implementation/policy owner；`host/errors.ts` 只是 compatibility re-export |
+| ACT-ITEM-02-002-B | `packages/sdk/src/host/manifest.ts` | product消费`createRuntimeHostHandshakeRequest`、`validateHostHandshakeReceipt`；test oracle可只读internal `deriveHostManifestDigest`、`deriveHostNegotiatedDigest`，四者都不在package public surface |
 | ACT-ITEM-02-002-C | `packages/sdk/src/kernel/clock.ts` | `validateClockReading`、`assertClockContinuity` |
 | ACT-ITEM-01-011 | `packages/sdk/src/composition/capability-presets.ts` | `getCurrentRuntimeModuleRegistrySnapshot`、registry/plan types |
-| ACT-ITEM-01-011 | `packages/sdk/src/composition/capability-truth.ts` | `createCurrentRuntimeCapabilityTruth`、truth receipt type |
+| accepted ACT-ITEM-01-011/011-A | `packages/sdk/src/composition/capability-truth.ts` | `createCurrentRuntimeCapabilityTruth`、truth receipt type与exact `validateRuntimeCompositionPlan`；后者复用该文件private `cloneRegistryCandidate/parsePlan`，不进package public surface |
 | ACT-ITEM-01-011 | `packages/sdk/test/fixtures/item-01/capability-preset-matrix-v1.json` | 15-row current registry/plan/truth literal oracle |
-| ACT-ITEM-02-006 | `packages/sdk/src/storage/schema-migration.ts` | `createSchemaMigrationCoordinator` |
+| accepted ACT-ITEM-02-006/006-B | `packages/sdk/src/storage/schema-migration.ts` | `createSchemaMigrationCoordinator`与exact `getCurrentRuntimeMigrationCatalog`；production catalog只含`runtime-schema.compat-epoch:0-1 (0→1)` fresh/frozen row，不得用fixture/`[]` |
 | ACT-ITEM-02-006 | `packages/sdk/test/fixtures/item-02/migration-matrix-v1.json` | namespace/path/resume literal oracle |
+| accepted ACT-ITEM-02-006-C | Rust storage/Tauri/adapter exact six-file source cut | real Host schema apply target receipt、canonical `runtime-schema` lease、fence-independent operation fingerprint、current-fence replay authorization与retained relation验证；legacy fence-bound row只fail closed、不adopt |
 | ACT-ITEM-02-006-A | `packages/sdk/src/composition/runtime-contract.ts` | 六个 exact Runtime source types |
 | ACT-ITEM-02-006-A | `packages/sdk/src/kernel/lifecycle-scheduler.ts` | exact scheduler outcome/interface/factory |
 | ACT-ITEM-04-003-A | `packages/sdk/src/session/domain/operation-ref.ts` | `validateOperationRef` + `OperationRefValidationResult` |
 
 `atomic-store.ts`、`journal-store.ts`、`lease-store.ts` 和 `secure-content.ts` 是传递前置；本任务不 deep-import 这些 kernel。所有 lease/migration 访问只通过 injected `PrologueHost` 和 accepted coordinator。
+
+Runtime error mapping 必须直接 value-import `kernel/runtime-error.ts` 的唯一 factory；`host/errors.ts` 不是 lifecycle authority，也不为 `createRuntimeFactory` 增加额外 dependency key。exact 14-key factory以plan validator与catalog getter取代旧raw catalog value（`13 + validator - migrationCatalog + catalogGetter = 14`），不建立第二error/registry/clock owner。
 
 ### 2.3 明确非目标
 
@@ -181,9 +225,9 @@ runtime.shutdown(first accepted deadline)
 
 1. outer input exact `app,host,compositionPlan,adapters,startup`；missing/extra/symbol/accessor/inherited/class/array/Proxy exception fail closed。
 2. `validateAppIdentity` exact一次；public input 禁止 owner/subject/instance/proof/nonce。
-3. `getCurrentRuntimeModuleRegistrySnapshot()` exact一次；plan schema/digest 必须绑定该 15-row snapshot，requested descriptor 必须 implemented。
+3. `getCurrentRuntimeModuleRegistrySnapshot()` exact一次；随后`validateRuntimeCompositionPlan({compositionPlan,moduleRegistry:snapshot})` exact一次，完整验证plan closed shape、registry/plan digest、15-row partition、dependency closure与merged Host requirements，并只保留其copied/frozen返回值。只比`moduleRegistryDigest`不合格；ITEM-02不得复制private `parsePlan`或digest算法。
 4. startup exact `{deadlineMs}` 或 `{deadlineMs,signal}`；deadline integer `1..300000`，signal 是真实 `AbortSignal` 或缺省，already-aborted 允许通过 preflight。
-5. adapter array dense/closed，module order/length exact等于 plan；module/adapterId unique，version canonical SemVer，fingerprint 与 requiredCapabilities byte-equivalent 等于 current descriptor，attach 是 captured own callable。
+5. adapter array dense/closed，module order/length exact等于validated plan；每项必须是plain closed object，own enumerable data keys恰好`module,adapterId,version,fingerprint,requiredCapabilities,attach`且无symbol/accessor/inherited/extra/missing key。`adapterId`必须是UTF-8 `1..256` bytes并匹配`^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$`；`version`复用App version的UTF-8 `1..64` bytes canonical SemVer 2.0.0语义，但在本文件局部验证且不新增dependency key/private helper import。requested descriptor必须implemented，module/adapterId unique，fingerprint与requiredCapabilities byte-equivalent等于current descriptor。preflight复制并deep-freeze metadata/capability snapshots，并安全capture+bind own `attach`到原adapter receiver；此后caller mutation不得改变order、callable identity或调用receiver。current production registry 15行全unavailable，因此default path不得伪造happy adapter set；synthetic happy只走internal factory injection。
 6. Host 只按 accepted `PrologueHost` Contract 验证/capture本链所需 `handshake`、`leaseStore.acquire/release`、`schema`、`clock.now`；允许 MemoryHost/Tauri/custom Host 的合法 subtype metadata，不用“exact Host outer object”拒绝它们。
 7. 任何 mismatch 统一 `RUNTIME_OPTIONS_INVALID`，scheduler/handshake/clock/lease/migration/attach 均为 0。
 
@@ -191,20 +235,20 @@ runtime.shutdown(first accepted deadline)
 
 preflight 完成后对整条 startup async chain 调用 `lifecycleScheduler.race` exact一次：
 
-1. 用 plan 两组 capability arrays 调用唯一 request builder，然后 handshake exact一次。
+1. 用preflight validator返回plan的两组 capability arrays 调用唯一 request builder，然后 handshake exact一次。
 2. 验证 receipt 后才 finalize identity；再调用 `createCurrentRuntimeCapabilityTruth({compositionPlan,hostManifest})` exact一次。
 3. truth必须 ready、digest 绑定完整且 requested adapter/fingerprint exact；否则 `RUNTIME_CAPABILITY_UNAVAILABLE`，lease/migration/attach=0。
 4. owner exact `{appId,ownerSubjectId}`，lease key exact `runtime-schema`，holder exact `runtimeInstanceId`，TTL exact startup deadline。
-5. migration target exact `dataCompatibilityVersion`，stable id bytes为 `UTF8("prologue-runtime-schema-migration-v1") + byte 0x00 + UTF8(canonical JSON)`；JSON key order exact `namespace,targetVersion`、无空白。
+5. migration target exact `dataCompatibilityVersion`；factory只调用injected `getCurrentRuntimeMigrationCatalog()`取得source-owned catalog并交给coordinator，default getter不得读取fixture/环境/filesystem或返回`[]`。stable id bytes为 `UTF8("prologue-runtime-schema-migration-v1") + byte 0x00 + UTF8(canonical JSON)`；JSON key order exact `namespace,targetVersion`、无空白。
 6. migration成功后验证并 release same owner/key/holder/fence；release accepted 后才 attach。
-7. adapter 按 plan 次序串行 attach；每个 resolved attachment 必须 metadata exact 等于 adapter后才记入 stack。
+7. adapter按plan次序调用preflight已capture/bind的`attach`并串行等待。resolved attachment必须是plain closed object，own enumerable data keys恰好`module,adapterId,fingerprint,detach`；只对重叠metadata `module/adapterId/fingerprint`与preflight snapshot做exact比较。合法后立即capture+bind own `detach`到原attachment receiver，再把copied/frozen metadata与bound cleanup target记入stack；caller后续mutation不得改变cleanup target。
 8. 最后取一次 `host.clock.now()`，依次 `validateClockReading`、`assertClockContinuity({previous:clockBaseline,current:readyAt})`，再 publish ready。
 
 scheduler `cancelled/deadline` 分别映射 `RUNTIME_CANCELLED/RUNTIME_STARTUP_TIMEOUT`；`failed` 依 stage 和 central policy 安全映射。lifecycle 不读 exception name/message/stack。任何 failure 使 controller 永久 `failed`、gate closed、publication token invalid。
 
 ### 4.3 Adapter ownership transfer 与 startup late settlement
 
-transfer Contract exact 为：attach resolve一个 valid attachment 时，detach ownership 才从 adapter 转给 lifecycle；reject 保证 adapter 自己已维持/恢复 unattached；pending 时 ownership 仍属于 adapter。malformed resolved value 不调用其不可信 callable。
+transfer Contract exact 为：preflight安全capture+bind own `attach`，attach resolve一个exact valid attachment并安全capture+bind own `detach`时，detach ownership才从adapter转给lifecycle；reject保证adapter自己已维持/恢复unattached；pending时ownership仍属于adapter。malformed resolved value不调用其不可信callable；合法attachment只比较重叠metadata `module/adapterId/fingerprint`，不要求它重复adapter-only `version/requiredCapabilities/attach`字段。
 
 startup public Promise 因 cancel/deadline 结束后，underlying Promise 可以 late settle，但只允许下列处理：
 
@@ -304,7 +348,7 @@ Host 拥有 prepared/applied/verified、current-fence takeover 与 durable idemp
 
 ## 6. 行为与边界
 
-### 6.1 Execution 解锁后唯一允许修改
+### 6.1 唯一允许修改
 
 ```text
 packages/sdk/src/composition/create-runtime.ts
@@ -312,7 +356,7 @@ packages/sdk/src/kernel/lifecycle.ts
 packages/sdk/test/item-02/runtime-lifecycle.test.ts
 ```
 
-只允许上述 exact 3 paths。当前 execution=`blocked`，三者都不得因本 WO 创建或修改。
+只允许上述exact 3 paths；execution=`ready`不扩大allowlist，也不授权修改任何owner source、fixture或docs。
 
 ### 6.2 禁止修改 / 越界
 
@@ -328,22 +372,23 @@ packages/sdk/test/item-02/runtime-lifecycle.test.ts
 
 - current-registry expected 只读 accepted `FX-ITEM-01-009`，migration expected 只读 accepted `FX-ITEM-02-005`。candidate 不生成 expected digest/truth/receipt。
 - runtime test 可定义 typed synthetic Host/adapter/scheduler，但 call order、error code、refs、deadline cuts、IDs 必须是手写 literal oracle。
-- handshake receipt必须用 accepted Host test helper/builder；不复制 manifest/digest algorithm。
+- handshake receipt必须只读accepted internal `host/manifest.ts#deriveHostManifestDigest`与`deriveHostNegotiatedDigest`构造，不复制manifest/negotiation digest算法；这两个helper仅是test oracle dependency，不进入product import或public package surface。
+- default/current cases只断言15-row all-unavailable下的honest deny与side-effect=0；`CASE-10`及forward migration/attach happy使用internal factory显式注入synthetic implemented registry getter、对应plan validator/truth evaluator与synthetic catalog getter，且必须在case名称/claim中标注`synthetic`。
 
 ### 7.2 Focused cases
 
 | Case | Trigger | Exact assertions |
 |---|---|---|
-| `CASE-01` | outer/plan/startup/adapter closed-shape/order/fingerprint/capability mismatch | `RUNTIME_OPTIONS_INVALID`；scheduler/Host/clock/lease/migration/attach=0 |
+| `CASE-01` | outer/plan/startup/adapter closed-shape/order/fingerprint/capability mismatch；adapterId UTF-8/regex、version canonical SemVer、own callable或extra/accessor错误；plan registry digest相同但partition/requirements/planDigest drift | unique ITEM-01 plan validator或本WO adapter boundary拒绝并归一`RUNTIME_OPTIONS_INVALID`；scheduler/Host/clock/lease/migration/attach=0；无lifecycle-local plan parser |
 | `CASE-02` | valid preflight + request builder | range/arrays exact accepted oracle；handshake exact 1 |
 | `CASE-03` | handshake malformed/raw/identity binding failure | exact safe code；truth/lease/attach=0；no raw cause |
-| `CASE-04` | current truth unavailable/mismatch | `RUNTIME_CAPABILITY_UNAVAILABLE`；lease/migration/attach=0 |
-| `CASE-05` | schema already target | acquire→inspect/no-apply→release→attach；stable key匹配independent NUL oracle |
-| `CASE-06` | forward migration | one coordinator call；owner/namespace/target/holder/TTL/fence/key exact |
+| `CASE-04` | synthetic implemented registry或future current implemented descriptor通过preflight，Host gap使truth unavailable/mismatch | `RUNTIME_CAPABILITY_UNAVAILABLE`；lease/migration/attach=0；现有all-unavailable current cut另在CASE-01证明pre-Host `RUNTIME_OPTIONS_INVALID`/Host=0 |
+| `CASE-05` | synthetic catalog + schema already target | acquire→inspect/no-apply→release→attach；stable key匹配independent NUL oracle |
+| `CASE-06` | synthetic catalog + forward migration | one coordinator call；owner/namespace/target/holder/TTL/fence/key exact；default getter另有source/row oracle且不读fixture |
 | `CASE-07` | response loss/stale fence/step/release failure | 不发布；same-call无reacquire/replay/attach |
 | `CASE-08` | later adapter rejects after earlier accepted | confirmed stack反序detach exact一次；primary safe error |
 | `CASE-09` | timeout/cancel during each async startup stage then late settle | public finite settle；ready=0；late release/detach按matrix exact-once |
-| `CASE-10` | happy path | exact call log/sequential attach/clock continuity/frozen Runtime/dynamic ready |
+| `CASE-10` | internal factory注入synthetic implemented registry/validator/truth/catalog的happy path | exact 14-key injected-reference direct-call log、sequential attach/clock continuity/frozen Runtime/dynamic ready；wrapper内部验证不重复计数，factory call与returned method call分开；明确不声称default/current production happy |
 | `CASE-11` | invalid/duplicate refs、same ID two revisions、double complete | invalid零mutation；tuple独立；exact stable errors |
 | `CASE-12` | shutdown starts then active work completes | gate first closes；drain后reverse detach；stopped frozen receipt |
 | `CASE-13` | drain deadline with active refs | `SHUTDOWN_TIMEOUT`；exact sorted snapshot；storage false；其他partial facts不丢 |
@@ -351,14 +396,16 @@ packages/sdk/test/item-02/runtime-lifecycle.test.ts
 | `CASE-15` | shutdown-start/final clock invalid/regress/drift | exact fallback matrix；completedAt=last continuous accepted reading |
 | `CASE-16` | concurrent same deadline then different deadline | same Promise/receipt identity；different conflict；one chain |
 | `CASE-17` | owner A/B same local IDs | owner/namespace isolation；no override/cross-owner state |
-| `CASE-18` | honest MemoryHost and Tauri-shaped Host double | only PrologueHost/manifest/truth calls；no Host-kind branch/security overclaim |
-| `CASE-19` | caller mutates inputs/results | commands/Runtime/truth/refs/receipt no alias |
+| `CASE-18` | honest MemoryHost and Tauri-shaped Host double；current default与synthetic factory分开 | only PrologueHost/manifest/truth calls；no Host-kind branch/security overclaim；Host shape不升级current registry/catalog authority |
+| `CASE-19` | preflight/attach后caller mutation adapter metadata/capabilities/attach receiver或attachment metadata/detach receiver，以及其他inputs/results | copied/deep-frozen snapshots、captured/bound callable identity与cleanup target均不变；commands/Runtime/truth/refs/receipt no alias |
 | `CASE-20` | static source/export/diff scan | no duplicate owner/system clock/parallel attach/flush/allowlist-extra |
 
 ### 7.3 Definition of Done
 
-- [x] 七项 source Contract 均已在唯一 authority docs 闭合，本页不含建议签名或待选矩阵。
-- [ ] 页首六份 source 前置全部 accepted/done，第 2.2 节已核对 actual source。
+- [x] ITEM-01 `validateRuntimeCompositionPlan` amendment已accepted；actual symbol/shape复用private parser且无public export。
+- [x] ITEM-02 `getCurrentRuntimeMigrationCatalog` amendment已accepted；exact production row/Host语义冻结且empty namespace `0→1`可解释；无fixture/`[]`替代。
+- [x] ITEM-02 `WO-ITEM-02-006-C`已`done/accepted`；real Host migration alignment与fresh correction review `0/0/0`已核对。
+- [x] 第2.2节source cut已与actual source exact核对，design/execution=`ready/ready`。
 - [ ] 三文件 allowlist 完成唯一 startup chain、single gate、reverse cleanup、late settlement guard 和 immutable Runtime/receipt。
 - [ ] `CASE-01`～`CASE-20` 逐项有 independent assertion，accepted fixtures 只读，expected 不由 candidate 生成。
 - [ ] focused Vitest、ES2024 strict TypeScript 与 scoped whitespace 全部 exit 0；无第四文件/package/docs/artifact 改动。
@@ -371,8 +418,9 @@ packages/sdk/test/item-02/runtime-lifecycle.test.ts
 
 ## 8. 失败与恢复
 
-- execution 不是 `ready` 或第 2.2 节 accepted source 不完整：零产品/测试写入，报告 exact source predecessor。
+- 页首不是`ready/ready`或第2.2节accepted source发生漂移：零产品/测试写入并精确报告缺失/漂移项。
 - source path/symbol/signature 漂移：零产品写入，报告 `contract_review_required`；不在 allowlist 加 cast/duplicate validator/type/error/compatibility layer。
+- migration catalog或real Host migration authority回退/缺失：不读取`migration-matrix-v1.json`作为production input，不用`[]`、硬编码test rows或Host `current==target`假设跳过；停止并报告`contract_review_required`。
 - preflight failure：Host/clock/lease/migration/adapter=0，无恢复状态。
 - migration apply outcome unknown：当前 startup 失败且不 replay；新 Runtime 重新 handshake、取 current fence，以 same stable key 交 coordinator inspect/resume。
 - attach/lease/migration late settle：只按第 4.3 节 cleanup，永不继续 stage 或 publish partial Runtime。
@@ -381,9 +429,8 @@ packages/sdk/test/item-02/runtime-lifecycle.test.ts
 
 ## 9. 开工顺序
 
-1. 等待页首六份 source 前置全部 accepted/done；未满足时保持零产品写入。
-2. 维护者按第 2.2 节核对 actual source path/symbol/signature，只有 exact 一致时把 execution 改为 `ready`。
-3. 执行者只读第 2.2 节 accepted source，先实现 closed preflight + one-total-budget startup，再实现 migration/attach/late cleanup，最后实现 gate/shutdown。
-4. 在单个 focused test 中完成 `CASE-01`～`CASE-20`，不新建 fixture/helper product file。
-5. 运行第 7.4 节全部命令，确认 actual patch 只有第 6.1 节三条 path。
-6. 交付只报告改动文件、命令结果与未解 Contract 冲突；不生成额外结果目录。
+1. fresh writer先确认页首`ready/ready`，并只读第2.2节核对`WO-ITEM-01-011-A`、`WO-ITEM-02-006-B/006-C` accepted source cut仍exact一致；若漂移则零写入报告`contract_review_required`。
+2. 先实现closed preflight + one-total-budget startup，再实现migration/attach/late cleanup，最后实现gate/shutdown；全程只修改第6.1节三条path。
+3. 在单个focused test中完成`CASE-01`～`CASE-20`，不新建fixture/helper product file；CASE-10显式synthetic。
+4. 运行第7.4节全部命令，确认actual patch只有第6.1节三条path。
+5. 交付只报告改动文件、命令结果与未解Contract冲突；不生成额外结果目录。

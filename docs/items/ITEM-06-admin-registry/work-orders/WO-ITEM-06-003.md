@@ -6,10 +6,10 @@
 |---|---|
 | Item / Action | `ITEM-06` / `ACT-ITEM-06-003` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 
-**当前 blocker 只是前置实现，不是设计缺口：** `WO-ITEM-02-003` 必须先产出accepted AtomicStore raw-window/cursor kernel，`WO-ITEM-06-001`必须产出AdminError/exact-ref/snapshot primitive，`WO-ITEM-06-002`必须产出唯一`AdminStoredRecord live|tombstone` codec owner。三者完成并验收后才能把执行状态改为`ready`；不得用本地Map、第二cursor、AtomicStore null tombstone或重声明类型绕过。
+**实现验收：** 本任务已更新为 `ready / done`。三文件 allowlist 已完成；focused Vitest 9/9、strict TypeScript 与 scoped diff gate 均通过。独立 Grok 初审确认 production 的 typed canonical query、exact get、single raw-page sparse/empty list、opaque cursor、copy/freeze 与 Host/Admin error owner 符合 Contract；correction 复验进一步确认 401 rows + limit 200 三页固定顺序、binding drift 与同 token 真并发、cursor 消费后 projection failure/禁 replay，以及 no-second-owner 与 `mutationAfterPage` 均由真实测试闭合。未决项为无。
 
 ## 1. 功能与目标
 
@@ -36,10 +36,12 @@
 | 前置 | 实现者需要的产物 | 本任务只消费的事实 |
 |---|---|---|
 | `WO-ITEM-02-001` | `packages/sdk/src/kernel/sha256.ts` | 唯一同步 browser-safe `sha256Digest`；不复制 SHA |
-| `WO-ITEM-02-002` | `packages/sdk/src/host/contract.ts`、`host/errors.ts` | `ExactRef`、`OwnerScope`、`AtomicStorePort`、`CanonicalStoreCodec`、`StablePage`、accepted RuntimeHostError factory |
-| `WO-ITEM-02-003` | `packages/sdk/src/storage/atomic-store.ts` | CTR-ITEM-02-003 `1.0.0-rc.15`；fixed raw order、constant immutable window digest、Host-only single-use cursor 及 binding/error 语义 |
-| `WO-ITEM-06-001` | `packages/sdk/src/kernel/admin/errors.ts`、`exact-ref.ts`、`snapshot.ts` | ITEM-06 Contract `1.0.0-rc.4`；唯一AdminError factory、exact ref validator、typed immutable `AdminSnapshot` |
-| `WO-ITEM-06-002` | `packages/sdk/src/kernel/admin/stored-record.ts` | ITEM-06 Contract `1.0.0-rc.4`；唯一`AdminStoredRecord<K,T>`与outer codec，live/tombstone exact tag、cross-link、registrationVersion语义 |
+| `WO-ITEM-02-002` | `packages/sdk/src/host/contract.ts` | `AtomicStorePort`、`CanonicalStoreCodec`、`StablePage`等真实Port/page types；Host identity alias仅是compatibility re-export |
+| `WO-ITEM-02-002-D` | `packages/sdk/src/kernel/identity.ts` | `ExactRef<K>` / `OwnerScope`唯一declaration owner与`deriveOwnerNamespaceDigest` |
+| `WO-ITEM-02-002-E` | `packages/sdk/src/kernel/runtime-error.ts` | `RuntimeHostError` types/policy与`createRuntimeHostError`唯一implementation owner；`host/errors.ts`仅compatibility re-export |
+| `WO-ITEM-02-003` | `packages/sdk/src/storage/atomic-store.ts` | CTR-ITEM-02-003 `1.0.0-rc.16`；fixed raw order、constant immutable window digest、Host-only single-use cursor 及 binding/error 语义 |
+| `WO-ITEM-06-001` | `packages/sdk/src/kernel/admin/errors.ts`、`exact-ref.ts`、`snapshot.ts` | ITEM-06 Contract `1.0.0-rc.9`；唯一AdminError factory、exact ref validator、typed immutable `AdminSnapshot` |
+| `WO-ITEM-06-002` | `packages/sdk/src/kernel/admin/stored-record.ts` | ITEM-06 Contract `1.0.0-rc.9` / Behavior `1.0.0-rc.10`；唯一`AdminStoredRecord<K,T>`与outer codec，live/tombstone exact tag、cross-link、registrationVersion语义；source已`done/accepted` |
 
 开工前检查上述文件存在，且前置 WO 已由维护者标记完成。任一缺失或 surface 与本页不同，停止并报告 contract conflict；不在本 WO 补前置。
 
@@ -153,10 +155,10 @@ export function createAdminQueryService<K extends string, Definition, Filter, Su
 
 Import 边界固定为：
 
-- `ExactRef`、`OwnerScope`、`AtomicStorePort`、`CanonicalStoreCodec`、`StablePage`只从 `../../host/contract.js` type-import。
-- `RuntimeHostError` type 和 accepted `createRuntimeHostError` factory 只从 `../../host/errors.js` import；本文下述 Store-error normalization 不得复制 policy table。
+- `ExactRef`、`OwnerScope`只从`../identity.js` type-import；`deriveOwnerNamespaceDigest`也只从该唯一owner import。
+- `AtomicStorePort`、`CanonicalStoreCodec`、`StablePage`只从`../../host/contract.js` type-import。
+- `RuntimeHostError` type 和 accepted `createRuntimeHostError` factory 只从`../runtime-error.js` import；`host/errors.ts`仅是compatibility re-export，本文下述 Store-error normalization 不得复制 policy table。
 - `sha256Digest` 只从 `../sha256.js` import；不复制 SHA、不用 `node:crypto`/Web Crypto。
-- `deriveOwnerNamespaceDigest`只从`../identity.js` import；不复制owner namespace preimage或把query owner JSON digest冒充Store owner digest。
 - `AdminError/createAdminError`、`validateExactRef`、`AdminSnapshot`、`AdminStoredRecord`只从同目录accepted `errors.js`、`exact-ref.js`、`snapshot.js`、`stored-record.js` import。
 
 ### 4.2 Closed validation 与 typed safe graph
@@ -420,35 +422,44 @@ v1 已发布后不原地修改 oracle；语义变更新建 fixture schema/versio
 
 ### 7.3 必跑命令与 Definition of Done
 
-全部命令 `cwd=/Users/yijunwang/code/prologue`，expected exit `0`。
+全部命令`cwd=/Users/yijunwang/code/prologue`、network off、expected exit `0`；使用仓库已安装的Node/Vitest/TypeScript direct argv，不调用package manager，不创建cache/coverage/snapshot/evidence。
 
 #### VAL-ITEM-06-008（focused behavior，timeout 180s）
 
-```bash
-corepack pnpm exec vitest run packages/sdk/test/item-06/query-cursor.test.ts
+```text
+["node","node_modules/vitest/vitest.mjs","run","--no-cache",
+ "packages/sdk/test/item-06/query-cursor.test.ts"]
 ```
 
 #### VAL-ITEM-06-009（exact surface typecheck，timeout 120s）
 
-```bash
-corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/kernel/admin/queries.ts packages/sdk/test/item-06/query-cursor.test.ts
+```text
+["node","node_modules/typescript/bin/tsc",
+ "--noEmit","--pretty","false","--strict","--noUncheckedIndexedAccess",
+ "--exactOptionalPropertyTypes","--useUnknownInCatchVariables",
+ "--verbatimModuleSyntax","--isolatedModules","--noEmitOnError",
+ "--forceConsistentCasingInFileNames","--skipLibCheck","false",
+ "--target","ES2024","--module","NodeNext","--moduleResolution","NodeNext",
+ "--lib","ES2024,DOM,DOM.Iterable","--types","node,vitest","--resolveJsonModule",
+ "packages/sdk/src/kernel/admin/queries.ts",
+ "packages/sdk/test/item-06/query-cursor.test.ts"]
 ```
 
 当前仓库没有已配置 lint script/linter；本 WO 不引入 lint 依赖。Item 聚合 `VAL-ITEM-06-001` 由维护者集成时另跑，不替代本 WO 的 focused gates。
 
 #### Definition of Done
 
-- [ ] `DOD-01` 恰好三个 allowlist 文件有改动；无 `cursor.ts`、public export、domain code、Port shadow、第二 Store/cache 或额外文档。
-- [ ] `DOD-02` canonical filter/sort/query bytes 与 fixture literal vectors exact；只消费 accepted SHA/ExactRef/OwnerScope/AdminError/Store types。
-- [ ] `DOD-03` exact get的same-owner live、tombstone previous/current、absent/stale/cross-owner和corrupt union envelope语义全部通过。
-- [ ] `DOD-04` list 每次 Store call exact 1；固定 raw order、sparse page、empty continuation、terminal empty、immutable mutation window 全部通过。
-- [ ] `DOD-05` Host cursor owner/binding/single-use/tamper/restart/response-loss 全部通过；ITEM-06 只 pass-through token，无 mint/parse/cache/replay。
-- [ ] `DOD-06` filter/summary determinism、deep immutability、redaction、stable Admin/RuntimeHost error mapping 全部通过，无 partial page/raw cause。
-- [ ] `DOD-07` `VAL-ITEM-06-008` 与 `VAL-ITEM-06-009` 均 exit 0，测试不删除/宽松任何本页 oracle。
+- [x] `DOD-01` 恰好三个 allowlist 文件有改动；无 `cursor.ts`、public export、domain code、Port shadow、第二 Store/cache 或额外文档。
+- [x] `DOD-02` canonical filter/sort/query bytes 与 fixture literal vectors exact；只消费 accepted SHA/ExactRef/OwnerScope/AdminError/Store types。
+- [x] `DOD-03` exact get的same-owner live、tombstone previous/current、absent/stale/cross-owner和corrupt union envelope语义全部通过。
+- [x] `DOD-04` list 每次 Store call exact 1；固定 raw order、sparse page、empty continuation、terminal empty、immutable mutation window 全部通过。
+- [x] `DOD-05` Host cursor owner/binding/single-use/tamper/restart/response-loss 全部通过；ITEM-06 只 pass-through token，无 mint/parse/cache/replay。
+- [x] `DOD-06` filter/summary determinism、deep immutability、redaction、stable Admin/RuntimeHost error mapping 全部通过，无 partial page/raw cause。
+- [x] `DOD-07` `VAL-ITEM-06-008` 与 `VAL-ITEM-06-009` 均 exit 0，测试不删除/宽松任何本页 oracle。
 
 ## 8. 失败与恢复
 
-- 开工前 blocker 未解除：零产品写入，报告缺失的 exact 前置，不复制实现。
+- 历史 blocker `WO-ITEM-06-002` source已`done/accepted`；当前失败只按下列query/cursor恢复语义处理，不复制前置实现。
 - canonicalization 在 Store 前失败：Store call 0，无 durable fact，修正本 WO 文件后重跑。
 - Store 返回后 filter/projection 失败：不返回 partial page。若该调用带 cursor，token 可能已被 Host 消费；不 replay/不猜结果，无 cursor 开始新 query。
 - process crash/response loss：query 无 registry mutation 或 compensation；cursor consumption 仍是 Host fact，恢复同上。
@@ -456,8 +467,8 @@ corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --m
 
 ## 9. 开工顺序
 
-1. 确认页首 `设计状态=ready`、`执行状态=ready`；后者仍为 `blocked` 时不改代码。
-2. 确认 `WO-ITEM-02-003`、`WO-ITEM-06-001` 已完成，并核对第 2 节 accepted import surface。
+1. 页首与Item README已同步为`ready/done`，本WO已完成全部DoD并accepted；不再存在历史execution blocker。
+2. 确认`WO-ITEM-06-002` source code已独立ACCEPT，并核对第2节actual exports；这是唯一状态切换条件。WO-004与本WO无相互依赖且allowlist不重叠，可在同一ACCEPT后并行执行。
 3. 只修改第 6 节三个文件；先实现 pure canonicalization/exact get，再实现 one-raw-page projection，最后写 fixture/test。
 4. 运行 `VAL-ITEM-06-008/009`；失败时按第 8 节处理，不扩大范围或修改验收制造通过。
 5. 交付只报告三个改动文件、两条命令结果和真实未决项；通过代码审查后由维护者更新状态。

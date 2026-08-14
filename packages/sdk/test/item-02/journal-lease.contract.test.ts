@@ -120,7 +120,7 @@ function decodeBase64(value: string): Uint8Array {
   return Uint8Array.from(Buffer.from(value, "base64"));
 }
 
-function nodeDigest(value: Uint8Array): string {
+function nodeDigest(value: Uint8Array): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(value).digest("hex")}`;
 }
 
@@ -1013,6 +1013,57 @@ describe("CTR-ITEM-02-004 JournalStore and LeaseStore kernels", () => {
       owner: owner(ownerA), streamKey: "entry-capacity", expectedPhysicalOffset: U64_MAX + 1n, bytes: Uint8Array.from([1]),
     }), "RUNTIME_OPTIONS_INVALID");
   }, 30_000);
+
+  it("CASE-17 retains append identity for replay, inspection, isolation, and stale-fence recovery", async () => {
+    const clock = createClock(reading(0, 0));
+    const lease = makeLease(clock);
+    const firstLease = await lease.acquire({ owner: owner(ownerA), key: "retained", holder: "runtime-a", ttlMs: 1_000 });
+    let fenceCalls = 0;
+    const journal = createJournalStoreKernel({
+      assertCurrentFence(input): void {
+        fenceCalls += 1;
+        lease.assertCurrentFence(input);
+      },
+    });
+    const bytes = Uint8Array.from([4, 5, 6]);
+    const identity = { idempotencyKey: "command-1", inputFingerprint: nodeDigest(Uint8Array.from([1])) } as const;
+    const first = await journal.append({
+      owner: owner(ownerA), streamKey: "retained", expectedPhysicalOffset: 0n, bytes,
+      leaseFence: firstLease.fence, identity,
+    });
+    expect(first).toEqual({ streamKey: "retained", physicalOffset: 0n, digest: nodeDigest(bytes), leaseFence: 1n });
+    bytes[0] = 99;
+    await journal.append({
+      owner: owner(ownerA), streamKey: "retained", expectedPhysicalOffset: 1n, bytes: Uint8Array.from([7]),
+    });
+    expect(await journal.inspectAppend({ owner: owner(ownerA), streamKey: "retained", identity })).toEqual({ kind: "committed", receipt: first });
+    expect(await journal.inspectAppend({ owner: owner(ownerA), streamKey: "retained", identity: { ...identity, inputFingerprint: nodeDigest(Uint8Array.from([2])) } })).toEqual({ kind: "conflict" });
+    expect(await journal.inspectAppend({ owner: owner(ownerB), streamKey: "retained", identity })).toEqual({ kind: "absent" });
+    expect(await journal.inspectAppend({ owner: owner(ownerA), streamKey: "other", identity })).toEqual({ kind: "absent" });
+
+    clock.set(reading(1_001, 1_001));
+    expect((await lease.acquire({ owner: owner(ownerA), key: "retained", holder: "runtime-b", ttlMs: 1_000 })).fence).toBe(2n);
+    const replay = await journal.append({
+      owner: owner(ownerA), streamKey: "retained", expectedPhysicalOffset: 0n, bytes: Uint8Array.from([4, 5, 6]),
+      leaseFence: firstLease.fence, identity,
+    });
+    expect(replay).toEqual(first);
+    expect(replay).not.toBe(first);
+    expect(fenceCalls).toBe(1);
+    await expectRejected(journal.append({
+      owner: owner(ownerA), streamKey: "retained", expectedPhysicalOffset: 0n, bytes: Uint8Array.from([4, 5, 6]),
+      identity: { ...identity, inputFingerprint: nodeDigest(Uint8Array.from([3])) },
+    }), "IDEMPOTENCY_CONFLICT");
+    await expectRejected(journal.append({
+      owner: owner(ownerA), streamKey: "retained", expectedPhysicalOffset: 1n, bytes: Uint8Array.from([4, 5, 6]), identity,
+    }), "STORAGE_CORRUPT");
+
+    const hostileIdentity = new Proxy(identity, { getPrototypeOf() { throw new Error("revoked"); } });
+    await expectRejected((journal.inspectAppend as (input: unknown) => Promise<unknown>)({
+      owner: owner(ownerA), streamKey: "retained", identity: hostileIdentity,
+    }), "RUNTIME_OPTIONS_INVALID");
+    expect((await journal.read({ owner: owner(ownerA), streamKey: "retained", limit: 10 })).entries).toHaveLength(2);
+  });
 
   it("CASE-16 validates fixture schema, source seams, no forbidden exports, and all negative mutations", async () => {
     validateFixtureSchema(fixtureRaw);

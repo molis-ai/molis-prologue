@@ -1,268 +1,399 @@
-# WO-ITEM-02-008 技术任务书
+# WO-ITEM-02-008 — Tauri v2 macOS production Host
 
-> 这是本 Work Order 的唯一开工入口。实现者只需阅读本文件以及下文明确列出的代码/前置产物；不得自行拼接其他治理文档来猜需求。
+> 这是本 Work Order 的 revision 3 唯一开工入口。执行者只需读取本文件及第2.2.1节列出的current accepted source；不得从聊天、旧revision、相邻Item或未来实现猜设计。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-02` / `ACT-ITEM-02-008` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
+| Work Order revision | `3` |
+| current Item design | Plan `1.0.0-rc.21`；Contract `1.0.0-rc.23`；Behavior `1.0.0-rc.18` |
+| 已完成 source 前置 | `WO-ITEM-02-002/003/004/005/005-A/006` 均 `done` |
+| current blocker | 无；实现与独立交叉复审均已通过 |
+
+**实现验收：** exact 29-file allowlist 已完成并经 Terra 自测与 Grok 独立对抗复审接受。VAL-024 5/5、Tauri adapter focused 6/6、strict TypeScript 与真实 macOS Keychain smoke 1/1 均通过；true-NUL domain separator、canonical content/wrapped-key AAD、malformed secure response terminal quarantine、Keychain attestation HMAC 与 length-framed write-idempotency HMAC 已实际覆盖。临时 generated permissions/schema 已清理，仅保留 `permissions/default.toml`。执行状态据此更新为 `done`。
 
 ## 1. 功能与目标
 
-Desktop App can create one real Prologue Host from the published Tauri adapter, complete an authenticated and capability-bound handshake, then use atomic storage, journals, leases, schema migration, secure content and Host-derived time without exposing raw commands, paths, keys or plaintext to Runtime JavaScript.
+Desktop App 通过已发布的 `@prologue/sdk/host/tauri` 创建一个真实 macOS Host。该 Host 在完成 nonce-bound、capability-bound 握手后，提供 AtomicStore、physical Journal、Lease fencing、schema migration、SecureContent 与 Host-derived Clock；Runtime JavaScript 永远不能获得 raw command/path、Keychain key、DEK/KEK、明文读取或 generic invoke。
 
-**本次交付：** 交付可由Tauri v2 App显式授权的真实macOS Host：exact Rust workspace/lock、closed protocol、SQLite durable backend、Keychain+AEAD secure-content、15-command generated ACL、typed WebView bridge、Host-derived clock与permanent quarantine；public JS只暴露无参数createTauriHost()，Rust library只暴露prologue_host_tauri::init()。
+本 Action 的目标交付是：
+
+- resolver-3、edition-2024、Rust 1.96 的 exact 三成员 locked workspace；
+- protocol 1.0 / wire schema 1 的 closed Rust/TypeScript codec 与 exact 16-command map；
+- SQLite 单 transaction owner 的 CAS、journal、lease、migration、secure ledger；
+- macOS Keychain identity/wrapping authority、AES-256-GCM、Host-only Session key provisioning 与 key-first destroy；
+- Tauri v2 generated ACL，只通过 `prologue-host:default` 授予 exact 16 commands；
+- handshake-first、same-input replay、changed-input conflict、Host clock projection与 terminal quarantine；
+- public JavaScript runtime export 恰好只有无参数 `createTauriHost(): PrologueHost`，Rust library export 恰好只有 `prologue_host_tauri::init()`。
+
+本任务不实现 Provider、Tool、file/network/command/shell/process/sandbox、Headless Host、MemoryHost、public Clock ergonomics或多进程 P1 conformance。后两类分别归后续 `WO-ITEM-02-009/011/012`。
 
 ## 2. 必要背景与系统边界
 
-This is the first production Host implementation and the security root for every later Runtime service. The previous Work Order named broad files and tests but left the Rust workspace, Tauri v2 ACL, handshake replay identity, Keychain ownership, SQLite transaction boundary and real-host cleanup open to executor inference; that ambiguity is unsafe for weaker models and blocks an honest package cut.
+### 2.1 Readiness fixed point
 
-**系统位置：** The TypeScript adapter is the sole public-to-internal Host composition edge; the closed typed bridge crosses Tauri IPC; the plugin owns command admission and Host state; prologue-storage owns durable SQLite transactions; macOS Keychain owns non-exportable identity and wrapping keys. Domain services consume PrologueHost ports and never import these implementation modules directly.
+前置 source 已全部存在；Plan rc.21、Contract rc.23与Behavior rc.18共同关闭revision 2的三项owner blocker。下表是本revision的可执行裁决，不再留给implementation选择：
 
-**上游已冻结事实**
+| revision 2 gap | current closure | execution consequence |
+|---|---|---|
+| closed bridge漏Session key provision | Contract rc.23把`secureProvisionKeyScope`冻结为第16个method，并定义exact input、untrusted output validation、safe receipt/error、no-timeout/explicit-replay与mock/consumer边界 | bridge/manifest/handler/permission均按16-set实现；不得删method或另造key API |
+| exact 28-file scope漏public source | Plan rc.21把`packages/sdk/src/host/tauri.ts`指定为ITEM-02唯一public source并把allowlist重签为exact 29 paths；Contract固定same-identity named re-export及current package binding | implementation创建该source且不改`package.json`；public runtime export exact只有`createTauriHost` |
+| `VAL-ITEM-02-024`无定义 | Plan/Contract rc.21/rc.23定义focused `plugin_contract.rs` direct Cargo gate、300s和positive/negative/recovery oracle | 必跑且不能由workspace compile、VAL-008、VAL-032或real smoke互相替代 |
 
-- WO-ITEM-02-002 owns the canonical Host handshake contract, manifest validation, safe Host errors and retry/recovery policy.
-- WO-ITEM-02-003 owns AtomicStorePort CAS semantics and the atomic-cas fixture; this task implements the durable backend without changing the port.
-- WO-ITEM-02-004 owns JournalStorePort and LeaseStorePort fencing semantics and race fixture; this task maps them to one SQLite transaction owner.
-- WO-ITEM-02-005 owns opaque SecureContentPort contracts, authorization and destroy semantics; JavaScript must never receive readable secret bytes.
-- WO-ITEM-02-006 owns declarative schema inspection/migration, stable path idempotency and current-fence recovery.
-- CTR-ITEM-02-002/003/004/005/006/007/009 and BEH-ITEM-02-001 through 011 plus 016 freeze the protocol, state, recovery and security behavior consumed here.
+`VAL-ITEM-02-032` 继续只回归accepted JS Session key-scope source；`VAL-024`只证明focused Rust plugin/ACL，`VAL-029`才证明real macOS Keychain。三者claim互斥且全部必跑。
 
-**下游消费者**
+当前无剩余Contract/file-owner/validation blocker，因此本revision可签 `ready/ready`。
 
-- WO-ITEM-01-008 packages the exact reviewed production Rust bytes and verifies a six-file public-package-only Tauri thin shell with prologue-host:default ACL.
-- WO-ITEM-01-012 uses this task's exact Host evidence in release capability coverage; it cannot infer real Host availability from package shape.
-- WO-ITEM-02-011 layers public Clock and secure-content ergonomics over this exact adapter without gaining a second Host state or clock authority.
-- WO-ITEM-02-012 binds MemoryHost/Clock parity to this real Host identity so tests cannot overclaim Keychain, durability or sandbox properties.
+### 2.2 已完成前置与 current source truth
 
-**不做**
+#### 2.2.1 必须直接消费的 accepted source
 
-- Do not implement Provider, Tool, filesystem, command execution, network, Agent, UI, product routing or Headless Host.
-- Do not add a generic invoke/dispatch API, raw Tauri frames, arbitrary command names, arbitrary paths or readable secret return values.
-- Do not change public Host ports, command count, protocol version, error policy, schema state machine or file ownership from inside the implementation.
-- Do not treat fixture, Rust compile, MemoryHost, mock or static permission text as real Keychain or production Host evidence.
-- Do not persist worktree scratch, use wall-clock time for monotonic decisions, or silently retry a mutation with unknown outcome.
+实现者不得复制这些 owner 的类型、validator、digest、error policy或内存算法：
+
+```text
+packages/sdk/src/kernel/identity.ts
+packages/sdk/src/kernel/clock.ts
+packages/sdk/src/kernel/runtime-error.ts
+packages/sdk/src/kernel/sha256.ts
+packages/sdk/src/host/contract.ts
+packages/sdk/src/host/errors.ts
+packages/sdk/src/host/manifest.ts
+packages/sdk/src/host/secure-content.ts
+packages/sdk/src/storage/atomic-store.ts
+packages/sdk/src/storage/journal-store.ts
+packages/sdk/src/storage/lease-store.ts
+packages/sdk/src/storage/schema-migration.ts
+```
+
+当前权威事实：
+
+- `ExactRef<K>` / `OwnerScope` 只在 `kernel/identity.ts` 声明；Host仅type compatibility re-export。
+- stable runtime error implementation/policy/factory只在 `kernel/runtime-error.ts`；`host/errors.ts` 仅 exact compatibility re-export。
+- `manifest.ts` 的 known capability registry当前包含 16 commands，其中 `secure-content@1` 有四个 business commands。
+- `SecureContentHostPort.provisionKeyScope`、`createSecureContentBoundary` 与 single accepted AAD/identifier validators 已由 `WO-ITEM-02-005-A` 完成；Rust Host只能实现它们的 backend truth，不能另写JS validator。
+- Atomic、Journal、Lease、Schema current source是语义 oracle/consumer，不证明 SQLite、Keychain、Tauri ACL或crash durability。
+
+#### 2.2.2 current package/tool boundary
+
+- Node `24.14.0`、TypeScript `5.9.3`、Vitest `4.1.10` 来自 current root package/lock；验收只调用 checked-in `node_modules` 的 direct binary。
+- JavaScript Tauri peer/runtime import版本是 current exact `@tauri-apps/api@2.11.1`；`bridge.ts` 只动态加载 `@tauri-apps/api/core` 的 `invoke`。
+- Rust Tauri contract是 exact `tauri = "=2.11.5"`；不得把 JS API `2.11.1` 与 Rust Tauri `2.11.5` 合并成一个模糊的“Tauri v2”版本。
+- Cargo/Rust toolchain是 `1.96.0`；所有 Rust acceptance使用 `--locked`。`crates/Cargo.lock` 是唯一 Rust dependency lock，禁止 git dependency、absolute/path escape 或 member-local workspace。
+- implementation可按 Contract选择完成 backend 所必需的 registry crates/features，但必须锁入 `crates/Cargo.lock`，不允许浮动major、未使用依赖或绕过exact Tauri version；dependency choice不得改变公开/Port/wire/security Contract。
+
+不使用普通 source SHA、全树 snapshot、zero-drift wrapper、独立结果目录、模型/Runtime绑定或额外签名链。产品语义中的 manifest/negotiated/input/value/receipt/snapshot digest 仍按各自 Contract 保留。
 
 ## 3. 架构位置与调用链
 
-| # | 组件 / owner | 输入 → 输出 | 副作用边界 |
-|---:|---|---|---|
-| 2 | Rust workspace and protocol crate<br>crates/Cargo.toml and prologue-host-contract | Frozen TypeScript Host contracts and protocol-v1 fixture → Resolver-3 locked workspace plus closed Rust wire types and codec tests | No OS or Tauri effect; protocol crate owns serialization shape only |
-| 3 | Plugin state and identity bootstrap<br>tauri-plugin-prologue-host | App identity, database root and macOS Keychain service namespace → One managed Host state with SQLite pool, Keychain identity key and command handlers | Plugin initialization is the sole creator of production Host state; failure installs no partial command surface |
-| 4 | Nonce-bound Host handshake<br>adapter.ts plus handshake.rs | Canonical public request and internal per-adapter 32-byte WebCrypto nonce → Validated manifest, identity proof, negotiated digest and clock baseline | Nonce is internal and non-injectable; Keychain signs/binds proof, JavaScript receives only opaque proof refs |
-| 5 | Host-derived Clock projection<br>clock.rs plus adapter.ts | Accepted Host wall/monotonic baseline and adapter-local performance.now origin → Monotonic non-regressing ClockReading | No Date.now or performance.timeOrigin; regression/overflow quarantines the adapter |
-| 6 | Closed Tauri v2 bridge and ACL<br>bridge.ts, build.rs, permissions/default.toml and plugin lib.rs | One of 15 typed Host method calls → One exact plugin:prologue-host command response or stable error | App must grant prologue-host:default; ACL admission is necessary but never replaces owner, Policy, fence or input checks |
-| 7 | SQLite durable transaction owner<br>prologue-storage sqlite/atomic/journal/lease/schema modules | Validated owner-scoped command, expected revision/fence and idempotency identity → Committed atomic/journal/lease/schema receipt | One immediate SQLite transaction owns compare, mutation and receipt facts; unknown outcome is never auto-replayed |
-| 8 | Secure-content envelope and authorization<br>prologue-storage secure_content plus plugin secure_content | Owner, AAD, plaintext-at-Host-boundary and idempotency identity → Opaque ref/use token/destroy receipt | AEAD encrypts under per-record DEK wrapped by Keychain key; plaintext and unwrap key never cross into Runtime JavaScript |
-| 9 | Quarantine and recovery<br>adapter.ts | Malformed response, bridge failure, clock regression or changed replay request → Stable safe error and quarantined or conflict state | Quarantine blocks all later IPC; recovery requires a newly constructed adapter and a new handshake nonce |
+```text
+App capability grants prologue-host:default
+→ public createTauriHost()
+→ adapter closed input + lifecycle gate
+→ bridge exact method + exact command-specific envelope
+→ @tauri-apps/api/core invoke(exact constant, exact payload)
+→ Tauri generated ACL
+→ exact Rust command decoder
+→ process-owned HostState
+→ prologue-storage one BEGIN IMMEDIATE transaction when mutating
+→ closed success | stable typed-error envelope
+→ bridge exact output validation
+→ frozen PrologueHost receipt / terminal quarantine
+```
+
+| owner | 只负责 | 不得负责 |
+|---|---|---|
+| `prologue-host-contract` | protocol/wire DTO、closed codec、canonical u64/base64、安全error envelope、fixture parity | OS、Tauri、SQLite、Keychain |
+| `prologue-storage` | SQLite schema/connection/transaction、Atomic/Journal/Lease/Schema/Secure durable rows、idempotency/fence/recovery fact | Tauri ACL、App identity、JS/public API |
+| `tauri-plugin-prologue-host` | plugin state、nonce/identity proof、Host clock、Keychain/key provider、exact command handlers与safe conversion | public JS、第二份Port语义、generic handler |
+| `bridge.ts` | internal exact typed transport与command-specific wire encode/decode | public export、generic dispatch、owner authorization |
+| `adapter.ts` | handshake-first state、replay、Clock projection、Port composition、quarantine | raw Host state、Keychain/SQLite、system wall clock |
+| public `host/tauri.ts` | ITEM-02唯一public source；只做 `export { createTauriHost } from "./tauri/adapter.js"` 并保持same function identity | transport/decoder/factory dependency injection、wrapper或第二Host composition |
 
 ## 4. 技术逻辑
 
-### 模块职责
+### 4.1 exact command map
 
-- **RESP-01** prologue-host-contract owns only the closed Rust wire DTOs, canonical serialization helpers and protocol fixture parity.
-- **RESP-02** prologue-storage owns SQLite connection, transaction, schema, atomic, journal, lease and encrypted-record durability but no Tauri command admission.
-- **RESP-03** tauri-plugin-prologue-host owns plugin state, Keychain identity, exact command handlers, ACL metadata and stable Host error conversion.
-- **RESP-04** bridge.ts owns the exact typed 15-method IPC map and adapter.ts owns handshake-first lifecycle, local Clock projection and quarantine.
+总数是 **16**：bootstrap 1 + business 15。manifest/capability rows和generated permission按code-unit排序；method到command必须一一固定，禁止alias、fallback、extra、duplicate或跨capability复用。
 
-### 必须实现的机制
+| bridge method | exact command | scope |
+|---|---|---|
+| `handshake` | `plugin:prologue-host|handshake_v1` | bootstrap |
+| `clockSample` | `plugin:prologue-host|clock_sample_v1` | `clock.monotonic@1` |
+| `atomicCommit` | `plugin:prologue-host|atomic_commit_v1` | `storage.atomic@1` |
+| `atomicGet` | `plugin:prologue-host|atomic_get_v1` | `storage.atomic@1` |
+| `atomicList` | `plugin:prologue-host|atomic_list_v1` | `storage.atomic@1` |
+| `journalAppend` | `plugin:prologue-host|journal_append_v1` | `storage.journal@1` |
+| `journalRead` | `plugin:prologue-host|journal_read_v1` | `storage.journal@1` |
+| `leaseAcquire` | `plugin:prologue-host|lease_acquire_v1` | `storage.lease@1` |
+| `leaseRelease` | `plugin:prologue-host|lease_release_v1` | `storage.lease@1` |
+| `leaseRenew` | `plugin:prologue-host|lease_renew_v1` | `storage.lease@1` |
+| `secureAuthorizeUse` | `plugin:prologue-host|secure_authorize_use_v1` | `secure-content@1` |
+| `secureDestroy` | `plugin:prologue-host|secure_destroy_v1` | `secure-content@1` |
+| `secureProvisionKeyScope` | `plugin:prologue-host|secure_provision_key_scope_v1` | `secure-content@1` |
+| `secureWrite` | `plugin:prologue-host|secure_write_v1` | `secure-content@1` |
+| `schemaApply` | `plugin:prologue-host|schema_apply_v1` | `storage.schema-migration@1` |
+| `schemaInspect` | `plugin:prologue-host|schema_inspect_v1` | `storage.schema-migration@1` |
 
-- **MECH-01** Create a resolver-3 Cargo workspace with exactly three members, edition 2024, rust-version 1.96 and a current Cargo.lock used by all Rust validations with --locked.
-- **MECH-02** Use Tauri plugin build generation and default.toml to grant exactly the 15 allow-command permissions; require the App capability prologue-host:default separately.
-- **MECH-03** Generate one non-injectable 32-byte WebCrypto nonce per adapter, encode it as 43-character base64url, and bind it into Host identity proof and negotiated digest.
-- **MECH-04** Make handshake the only pre-ready IPC: same adapter plus byte-equivalent request returns the same receipt; changed request conflicts; new adapter obtains new nonce and runtimeInstanceId.
-- **MECH-05** Store Host identity and HMAC/wrapping keys as macOS Keychain entries under owner-scoped service/account names; expose only proof or key references.
-- **MECH-06** Run CAS, journal append, lease mutation and schema mutation as compare-plus-write-plus-receipt facts inside one SQLite immediate transaction.
-- **MECH-07** Encrypt secure content with AEAD under a random per-record DEK, wrap the DEK with a Keychain-backed key, bind owner/ref/revision as AAD and zeroize transient plaintext/key buffers.
-- **MECH-08** Destroy secure content key-first: remove or invalidate the wrapped key before best-effort ciphertext cleanup and make replay return the same destroyed fact.
-- **MECH-09** Project Clock only from the accepted Host baseline plus floor(performance.now minus adapter origin), rejecting regression, overflow or non-finite readings.
-- **MECH-10** On any malformed native response, transport failure or unsafe Clock, atomically quarantine the adapter and reject every later call before IPC.
+`build.rs` 只为上述16个 snake_case command生成allow/deny permission；`permissions/default.toml` 的 `default` set只聚合对应16个 `allow-*`。不得增加wildcard、core/fs/path/network/process/shell/window/global permission，也不得由App复制handler。
 
-### 状态转换
+### 4.2 closed wire
 
-| From | 事件 | To | 必须保持 |
-|---|---|---|---|
-| adapter_created | valid handshake begins with fresh internal nonce | handshaking | no business IPC has occurred<br>nonce is exact 32-byte base64url and caller cannot set it |
-| handshaking | proof, manifest, negotiated digest and clock baseline validate | ready | receipt binds the exact nonce and request<br>performance.now origin captured after validation |
-| ready | same byte-equivalent handshake repeats | ready | same immutable receipt<br>zero additional IPC |
-| ready | different handshake request repeats | ready | IDEMPOTENCY_CONFLICT<br>original identity and receipt remain unchanged |
-| ready | one typed business command commits | ready | one exact command ID<br>native transaction receipt validates before success |
-| created_or_handshaking_or_ready | malformed response, transport failure or unsafe clock | quarantined | stable redacted error<br>all future operations fail before IPC |
-| secure_content_live | destroy removes key authority | secure_content_destroyed | keyDestroyed true is authoritative<br>ciphertext cleanup may be retried but content cannot become readable |
+- request exact `{schemaVersion:1,payload:<command-specific exact object>}`；success exact `{schemaVersion:1,status:"ok",value:<exact object>}`；failure exact `{schemaVersion:1,status:"error",error:{code,retry,recovery,safeRef?,causeRef?,currentRevision?}}`。
+- missing/extra/symbol/accessor/inherited key、unknown discriminant、duplicate row、非法field-code relation全部拒绝；raw Rust error、OS stack、绝对路径、AAD、plaintext、key material或payload不得复制进public error。
+- `currentRevision` 仅对 `REVISION_CONFLICT` required，wire为非negative-zero integer `0..2147483647`；其他code携带该字段或任意非法值都使envelope为 `HOST_RESPONSE_INVALID`。
+- public `bigint` 使用 canonical unsigned decimal `0|[1-9][0-9]*`，最大 `u64::MAX`；bytes使用无换行RFC 4648 standard base64并decode后复算canonical form/limit。
+- journal entry最大1 MiB；page最大200 entries / 8 MiB；secure plaintext最大64 KiB；optional字段只允许缺省，不得用 `undefined/null` 代替。
+- provisioning request只含 accepted owner、AAD、literal `purpose="session"` 与 idempotency key；response只含opaque ref和safe receipt digest，绝无key/seed bytes。
+- adapter ready时capture handshake-attested exact owner；每个owner-bound Port先做same-owner gate，mismatch=`RUNTIME_IDENTITY_REJECTED`且IPC=0。accepted `createSecureContentBoundary`随后验证provision input并把private `{owner,ownerDigest,aad,purpose,idempotencyKey}`交给adapter backend；backend只向bridge/wire发送closed `{owner,aad,purpose:"session",idempotencyKey}`，Rust从attested owner重算digest，caller/JS-derived `ownerDigest`不跨IPC。
+- success投影为copied/deep-frozen `{ref:ExactRef<"secure-content">,digest:"sha256:<64 lowercase hex>"}`。invalid/pre-ready分别`RUNTIME_OPTIONS_INVALID/RUNTIME_NOT_READY`且IPC=0，changed fingerprint=`IDEMPOTENCY_CONFLICT`，backend/transport/malformed response分别按`SECURE_CONTENT_UNAVAILABLE/HOST_TRANSPORT_UNAVAILABLE/HOST_RESPONSE_INVALID`。
+- provision Port/bridge无caller `AbortSignal`、deadline或hidden per-call timer；pending invoke可永久pending，Runtime lifecycle budget只报告unfinished而不settle/cancel/retry underlying mutation。commit-response-loss不自动retry，caller只可显式same-input/key replay；terminal adapter只能创建new `createTauriHost()`恢复。source-level fake bridge只验证Contract且`securityEvidence=none`，不能证明Rust ACL/CSPRNG/Keychain。
 
-### 禁止替代实现
+### 4.3 adapter state
 
-- **NO-01** Do not export or accept generic invoke, dispatch, command, raw frame, arbitrary path or untyped Record payload seams.
-- **NO-02** Do not use Date.now, performance.timeOrigin, Math.random, process identity or localeCompare for identity, time, ordering or receipt facts.
-- **NO-03** Do not put identity keys, wrapping keys, plaintext, decrypted content or authorization bearer material in JavaScript, SQLite, logs, errors or evidence.
-- **NO-04** Do not implement CAS or lease fencing as read-then-write across transactions, last-write-wins, process-local mutex only or wall-clock expiry only.
-- **NO-05** Do not treat Tauri ACL as owner authorization, Policy approval, lease fencing or input validation.
-- **NO-06** Do not automatically retry mutations after transport loss or synthesize success when the native commit outcome is unknown.
-- **NO-07** Do not use Mock, fixture, compile, static shape or candidate-authored tests as proof of real Keychain, SQLite crash safety or Tauri security.
-- **NO-08** Do not add a fourth workspace member, extra command, wildcard permission, App-owned handler or a second native persistence owner.
+```text
+created → handshaking → sampling_clock → ready
+   └──────── malformed/transport/unsafe clock ─────→ quarantined
+```
+
+- 首次handshake才生成并freeze一个Web Crypto CSPRNG 32-byte nonce，编码为43-character unpadded base64url；public/caller不能传nonce、proof、ownerSubjectId、runtimeInstanceId或hostInstanceId override。
+- `created/handshaking/sampling_clock` 的任一business Port call返回 `RUNTIME_NOT_READY`，IPC=0。
+- same adapter + byte-equivalent accepted request返回same frozen receipt，第二次handshake/clock IPC=0；changed request返回 `IDEMPOTENCY_CONFLICT`，原identity不变；new adapter必须新nonce和runtimeInstanceId。
+- accepted handshake后exact调用一次 `clock_sample_v1`。first finite nonnegative `performance.now()`只建origin，elapsed=0；后续用 `floor(current-origin)`同时投影wall/monotonic。
+- transport/malformed envelope/nonce-proof-binding/manifest/clock regression、nonfinite、negative或safe overflow使adapter terminal quarantine；后续全部调用在IPC前拒绝。不得读取 `Date.now()`、`new Date()`、`performance.timeOrigin`、timezone、process identity或fallback clock。
+
+### 4.4 Durable Host 与安全机制
+
+#### 4.4.1 SQLite transaction owner
+
+- owner namespace digest进入每个primary/unique key；业务kind/id只能是prepared value，永不拼SQL identifier/path。
+- schema至少分离 `atomic_records`、`atomic_idempotency`、`journal_entries`、`journal_streams`、`leases`（含historical max fence）、`schema_state`、`schema_steps`、`secure_content`、`secure_idempotency`、`secure_use_tokens`。
+- CAS+idempotency、journal entry+next offset、lease current+historical fence、migration step transition、secure key deletion+tombstone各自由同一 `BEGIN IMMEDIATE` transaction compare→mutate→receipt。
+- retained idempotency key先于current record/fence/capacity检查；same key/same fingerprint replay原receipt，changed fingerprint=`IDEMPOTENCY_CONFLICT`。mutation response丢失时不得自动重放；只有caller新调用以same key显式恢复。
+- Atomic list按 `(kind,id,revision)` code-unit/numeric稳定顺序，在first page冻结完整raw window与constant snapshot digest；cursor one-shot并绑定owner/kind/query/codec/window/last raw tuple。Host不得decode domain value。
+- stale lease/fence、clock fingerprint drift、CAS loser与migration takeover必须在publish前fail closed；不得read-then-write、last-writer-wins或process-local mutex冒充transaction。
+
+#### 4.4.2 Keychain、AEAD 与 SecureContent
+
+- production Host identity/HMAC/wrapping authority存于owner-scoped macOS Keychain service/account；SQLite/JS/log/error不保存identity key、KEK、DEK、plaintext或authorization bearer。
+- content使用OS CSPRNG fresh 32-byte DEK + fresh 96-bit nonce做AES-256-GCM；DEK由Keychain KEK以独立fresh nonce包装。content/wrapped-key AAD分别绑定owner/ref/revision/cipher format与accepted caller AAD。
+- `secureProvisionKeyScope` 在Rust Host内exact一次生成32-byte key，与write共用accepted owner/AAD/idempotency/ref/token/destroy ledger；same input replay，changed fingerprint conflict，并发只一个durable fact，cross-owner与不存在同形。
+- authorize token Host-state内opaque、60秒、single-use，只能由future Host-owned operation按exact purpose+requestDigest consume；JS不获得plaintext或可回读bearer。
+- destroy transaction先删除/不可逆失效wrapped key并提交destroyed tombstone，再best-effort清理ciphertext；cleanup pending也不能恢复。key deletion不确定=`PURGE_UNCERTAIN`，不得重建key或自动重放。
+- plaintext/DEK/KEK/transport copy在success/error/cancel/panic guard中zeroize；测试只能断言边界，不得把synthetic KeyProvider声称为真实Keychain。
 
 ## 5. Contract
 
+本 Action 只实现 current owner 已冻结的 Contract，不新增第二种 public/Port/wire 解释。
+
 ### CTR-ITEM-02-002
 
-- **Surface：** `createTauriHost` / `Host.handshake` / closed IPC+ACL bridge
-- **输入 / 输出：** factory无参数且public runtime export只有`createTauriHost`；每adapter内部生成32-byte nonce，handshake接收ACT-002-B builder生成的current client range exact `[1.0,1.0]`、app、required/optional requests，按canonical bytes、fixed command map与`prologue-host:default`最小ACL返回Host-attested owner/runtime/host identity+manifest+Host clock baseline；same adapter/input幂等，新adapter nonce/runtime identity不同；ACT-002只验证shape/digest/binding，真实Keychain/HMAC authentication与quarantine归ACT-008；非handshake Port只在ready可调用
-- **稳定错误：** `HOST_PROTOCOL_INCOMPATIBLE`、`HOST_MANIFEST_INVALID`、`HOST_CAPABILITY_MISSING`、`HOST_COMMAND_MISSING`、`RUNTIME_IDENTITY_REJECTED`、`HOST_TRANSPORT_UNAVAILABLE`、`HOST_RESPONSE_INVALID`、`RUNTIME_NOT_READY`、`IDEMPOTENCY_CONFLICT`
-- **Mock / 消费方：** independent typed transport+ACL 验收测试、Rust mock IPC与real macOS Keychain smoke；Runtime、MemoryHost、Tauri thin consumer
-- **版本：** protocol major；manifest/wire schema 1；nonce/proof/canonical digest、command/permission map、trust boundary或public export变化为contract review
+- **Surface：** `packages/sdk/src/host/tauri.ts`、无参数 `createTauriHost`、`Host.handshake` 与exact closed IPC/ACL bridge。
+- **输入 / 输出：** public source只same-identity re-export adapter factory；factory input为空；每adapter内部生成nonce，接收current frozen handshake request，通过第4.1节exact 16-method/16-command map与`prologue-host:default`返回frozen attested identity、manifest和Host clock baseline；ready前或quarantine后business Port IPC=0。
+- **稳定错误：** `HOST_PROTOCOL_INCOMPATIBLE`、`HOST_MANIFEST_INVALID`、`HOST_CAPABILITY_MISSING`、`HOST_COMMAND_MISSING`、`RUNTIME_IDENTITY_REJECTED`、`HOST_TRANSPORT_UNAVAILABLE`、`HOST_RESPONSE_INVALID`、`RUNTIME_NOT_READY`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** VAL-008 typed fake bridge、VAL-024 Rust plugin/ACL、VAL-029 real Keychain；Runtime/App/Tauri thin consumer只从`@prologue/sdk/host/tauri`导入。
+- **版本：** Host protocol `1.0`、wire schema `1`、JS API `2.11.1`、Rust Tauri `=2.11.5`；public export、bridge/command/permission set或trust boundary变化先做Contract review。
 
 ### CTR-ITEM-02-003
 
-- **Surface：** `AtomicStorePort`
-- **输入 / 输出：** owner-bound typed key/query、`expectedRevision`、canonical bytes；返回 envelope/page/commit receipt
-- **稳定错误：** `NOT_FOUND`、`REVISION_CONFLICT`、`CURSOR_INVALID`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE`
-- **Mock / 消费方：** CAS memory store；all repositories、ITEM-27
-- **版本：** envelope schema 1；capability `storage.atomic@1`
+- **Surface：** owner-bound `AtomicStorePort`的get/list/commit与Rust SQLite backend。
+- **输入 / 输出：** exact owner/key/query、canonical value、expected revision、retained idempotency key与optional exact lease pair；返回immutable envelope、frozen raw window/single-use cursor或commit receipt，mutation在single transaction内CAS并复验fence。
+- **稳定错误：** `RUNTIME_OPTIONS_INVALID`、`NOT_FOUND`、`REVISION_CONFLICT`、`CURSOR_INVALID`、`IDEMPOTENCY_CONFLICT`、`LEASE_LOST`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE`。
+- **Mock / 消费方：** accepted JS deterministic kernel用于parity，ITEM-02 Rust conformance证明durability；Runtime repositories与ITEM-27消费。
+- **版本：** envelope schema `1`、capability `storage.atomic@1`；codec、revision、cursor、idempotency或lease语义变化先做Contract review。
 
 ### CTR-ITEM-02-004
 
-- **Surface：** physical `JournalStorePort` / `LeaseStorePort`
-- **输入 / 输出：** exact physical offset 或 lease fence；返回 append/lease receipt
-- **稳定错误：** `SEQUENCE_CONFLICT`、`LEASE_HELD`、`LEASE_LOST`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`
-- **Mock / 消费方：** deterministic stores；ITEM-04/10/23
-- **版本：** capabilities `storage.journal@1`,`storage.lease@1`
+- **Surface：** physical `JournalStorePort`、`LeaseStorePort`与Rust SQLite transaction owner。
+- **输入 / 输出：** exact physical offset/bytes或lease key/holder/dual-clock reading/fence；返回append或lease receipt；takeover递增fence，所有迟到mutation在同一transaction内拒绝。
+- **稳定错误：** `SEQUENCE_CONFLICT`、`LEASE_HELD`、`LEASE_LOST`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE`。
+- **Mock / 消费方：** accepted deterministic stores用于parity，Rust storage conformance证明真实transaction；ITEM-04/10/23消费。
+- **版本：** capabilities `storage.journal@1`、`storage.lease@1`；offset/fence/clock authority变化先做Contract review。
 
 ### CTR-ITEM-02-005
 
-- **Surface：** `SecureContentHostPort`
-- **输入 / 输出：** ingress/write、authorize-use、destroy；永无 plaintext read output
-- **稳定错误：** `SECURE_CONTENT_UNAVAILABLE`、`AAD_MISMATCH`、`KEY_NOT_FOUND`、`PURGE_UNCERTAIN`、`IDEMPOTENCY_CONFLICT`
-- **Mock / 消费方：** opaque fake vault；Credential/Resource/ITEM-27
-- **版本：** capability `secure-content@1`；cipher format 独立版本
+- **Surface：** `SecureContentHostPort`、typed `secureProvisionKeyScope` bridge、Rust secure ledger与macOS Keychain authority。
+- **输入 / 输出：** adapter先以handshake-attested identity做same-owner gate，再接收exact `{owner,aad,purpose:"session",idempotencyKey}`；wire不传derived `ownerDigest`，Rust从attested owner重算；成功只返回frozen exact secure-content ref与receipt digest。该method无`AbortSignal`、deadline或hidden timeout，pending invoke保持pending；response loss只允许caller显式same-input replay，terminal adapter只由new Host恢复。write/authorize/destroy共用owner/AAD/idempotency/ref/token/destroy truth，永无plaintext/key read。
+- **稳定错误：** `RUNTIME_OPTIONS_INVALID`、`RUNTIME_NOT_READY`、`RUNTIME_IDENTITY_REJECTED`、`HOST_CAPABILITY_MISSING`、`HOST_COMMAND_MISSING`、`HOST_TRANSPORT_UNAVAILABLE`、`HOST_RESPONSE_INVALID`、`SECURE_CONTENT_UNAVAILABLE`、`AAD_MISMATCH`、`KEY_NOT_FOUND`、`PURGE_UNCERTAIN`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** VAL-032只回归accepted JS key-scope boundary；VAL-008证明typed adapter，VAL-024证明Rust plugin/ACL，VAL-029证明real Keychain；ITEM-04 Session及Credential/Resource/ITEM-27消费。
+- **版本：** capability `secure-content@1`、Host protocol仍`1.0`；input/receipt/owner、timeout/replay、key/destroy boundary变化先做Contract review，cipher format独立版本。
 
 ### CTR-ITEM-02-006
 
-- **Surface：** `runtime.shutdown`
-- **输入 / 输出：** closed deadline `[1,300000]`；单 operation gate先拒新请求、等待drain、reverse detach；返回 schema-1 frozen stopped/failed receipt、sorted unfinished refs/incomplete adapters、Host clock与exact errorCode；同deadline重放同receipt
-- **稳定错误：** `SHUTDOWN_TIMEOUT`、`SHUTDOWN_INCOMPLETE`、`RUNTIME_NOT_READY`、`IDEMPOTENCY_CONFLICT`
-- **Mock / 消费方：** controllable lifecycle Host；App/process
-- **版本：** receipt schema 1；gate/order/partial-fact语义变化 breaking
+- **Surface：** accepted Runtime lifecycle只读消费本任务的ready/quarantined Host与Clock事实。
+- **输入 / 输出：** 本任务交付Host methods及其pending/terminal事实，不复制shutdown gate、deadline、detach order或receipt state owner，也不新增shutdown IPC command。
+- **稳定错误：** Host-side调用只返回各Port stable code；Runtime的`SHUTDOWN_TIMEOUT`、`SHUTDOWN_INCOMPLETE`、`RUNTIME_NOT_READY`、`IDEMPOTENCY_CONFLICT`继续由accepted lifecycle owner归一。
+- **Mock / 消费方：** VAL-008可观察Host pending/quarantine；accepted lifecycle tests与App/process是实际consumer。
+- **版本：** shutdown receipt schema仍`1`；本任务不得改变gate/order/budget/cut/replay语义。
 
 ### CTR-ITEM-02-007
 
-- **Surface：** schema compatibility / migration
-- **输入 / 输出：** namespace、current/target integer version、ordered exact step IDs、stable idempotency identity、current lease fence；返回每步 receipt 和 final version；同一path可由Host验证的更高fence接管，旧fence拒绝
-- **稳定错误：** `SCHEMA_NEWER_THAN_RUNTIME`、`SCHEMA_PATH_UNAVAILABLE`、`MIGRATION_LEASE_LOST`、`MIGRATION_STEP_FAILED`、`STORAGE_CORRUPT`、`IDEMPOTENCY_CONFLICT`
-- **Mock / 消费方：** scripted migration Host；startup/ITEM-30
-- **版本：** migration protocol 1；steps/idempotency path immutable；fence是可替换授权epoch
+- **Surface：** `schemaInspect`、`schemaApply`与Rust forward-only migration transaction。
+- **输入 / 输出：** namespace、current/target integer version、ordered exact step IDs、stable idempotency identity与current fence；返回每步receipt和final version，只有Host验证的更高current fence可接管。
+- **稳定错误：** `SCHEMA_NEWER_THAN_RUNTIME`、`SCHEMA_PATH_UNAVAILABLE`、`MIGRATION_LEASE_LOST`、`MIGRATION_STEP_FAILED`、`STORAGE_CORRUPT`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** accepted scripted migration Host用于parity，Rust storage conformance证明transaction；startup与ITEM-30消费。
+- **版本：** migration protocol `1`；step/idempotency path immutable，fence只作为可替换authorization epoch。
 
 ### CTR-ITEM-02-009
 
-- **Surface：** `ClockPort` / deterministic time
-- **输入 / 输出：** public type只由Host contract声明；Host/Runtime注入同步`now()`；internal kernel负责closed reading validation、same-epoch continuity与checked projection；testing subpath只增加closed VirtualClock。Tauri从handshake确认的Host baseline与同adapter monotonic elapsed投影；TTL/lease/timeout/Heartbeat/retry-window只消费monotonic，持久deadline保存wall与原receipt并在restart重新分类
-- **稳定错误：** `CLOCK_UNSAFE`、`HOST_CAPABILITY_MISSING`、`HOST_RESPONSE_INVALID`、`RUNTIME_NOT_READY`
-- **Mock / 消费方：** deterministic VirtualClock + injected Host clock；Runtime、lease、timeout、Heartbeat与retry consumers
-- **版本：** capability `clock.monotonic@1`；reading/wire/fixture schema 1；public type、projection、epoch/restart、testing export或error解释变化均breaking
+- **Surface：** `ClockPort`、handshake Host baseline、same-adapter projection与Rust mutation clock复验。
+- **输入 / 输出：** accepted baseline加同adapter `performance.now()` elapsed生成closed reading；durable mutation携带reading并由Rust current clock/fence复验；任何invalid/regressing/new-epoch reading fail closed且无system fallback。
+- **稳定错误：** `CLOCK_UNSAFE`、`HOST_CAPABILITY_MISSING`、`HOST_RESPONSE_INVALID`、`RUNTIME_NOT_READY`。
+- **Mock / 消费方：** deterministic Clock validator/VirtualClock与VAL-008 fake monotonic source；Runtime、lease、timeout、Heartbeat与retry消费。
+- **版本：** capability `clock.monotonic@1`、reading/wire schema `1`；baseline/projection/epoch或error解释变化先做Contract review。
+
+改变public factory、Port signature、bridge closed surface、command map、wire/schema、error relation、nonce/proof/digest preimage、transaction/key authority或recovery规则都必须先回到ITEM-02 Contract/Behavior revision，不能在implementation内兼容扩张。
 
 ## 6. 行为与边界
 
-| Behavior | 场景 | 可观察结果 |
-|---|---|---|
-| `BEH-ITEM-02-001` Happy path | valid App/current-registry plan/exact adapter set、compatible Host、空或可迁 namespace 创建 Runtime | preflight→handshake→identity→truth→schema lease/migration/release→module-order attach→ready；truth 在任何 mutation/attach 前 ready；startup 零 Provider/Tool/network calls；只向 caller 发布 frozen ready Runtime |
-| `BEH-ITEM-02-002` Validation / deny | AppIdentity或verified Host identity有missing/extra/ambiguous/coerced/超界字段，caller注入任一owner/instance/proof/nonce override，Web Crypto nonce非法，principal attestation/binding invalid，canonical manifest/negotiated digest不同，Tauri capability未授予`prologue-host:default`，protocol/capability/15-command permission set不足，或wire有missing/extra/duplicate/unknown key/discriminant | App错误为`RUNTIME_OPTIONS_INVALID`；Host handshake按CTR-ITEM-02-002 exact error table分类，identity/attestation binding错误为`RUNTIME_IDENTITY_REJECTED`；ACL deny/transport unavailable不走fallback；均在verified identity与领域service可观察前fail closed且错误不回显输入。ACT-002只产生pure validation/error result；ACT-008真实Tauri adapter在任一nonce/manifest/wire/clock typed envelope错误后永久quarantined，非handshake Port在ready前及quarantine后IPC=0；无raw/generic invoke；failed Runtime/adapter不可复用 |
-| `BEH-ITEM-02-003` Isolation / stability | 同 appId+owner 在不同 appVersion、dataCompatibilityVersion、runtimeInstanceId、hostInstanceId 下创建 Runtime；或改变 appId/owner；caller 在返回后修改原 input/返回对象；两个 app/owner 使用相同业务 ID | 同 appId+owner 的 exact namespace digest 恒定；改变 appId 或 owner 必须改变 digest；version/migration/restart 不换 namespace；RuntimeIdentity nested/outer 深不可变且不 alias input；namespace、AAD、cursor、lease、secure ref 均不可交叉读取/消费；跨 owner 与不存在同形 |
-| `BEH-ITEM-02-004` Cancel / timeout | startup signal abort/deadline，或 shutdown operation drain deadline | startup 分别稳定 `RUNTIME_CANCELLED`/`RUNTIME_STARTUP_TIMEOUT`，不发布半 Runtime；已提交 Host mutation不伪造回滚，已 attach 反序 best-effort detach。shutdown 先关单一 gate，超时返回 frozen failed receipt + sorted真实 unfinished refs + `SHUTDOWN_TIMEOUT`，不把 running 伪报 completed |
-| `BEH-ITEM-02-005` Idempotency | 相同 key+fingerprint 重放 commit/secret write/destroy | 返回原 receipt；同 key 异 fingerprint 为 `IDEMPOTENCY_CONFLICT` |
-| `BEH-ITEM-02-006` Crash / recovery | CAS commit、physical journal append、schema migration或secure destroy在call boundary失联/真实Host内部crash | caller不能从exception猜commit；必须按atomic revision+digest、journal exact offset+bytes digest、schema version+verified path、secure key authority+destroy revision检查，只在完整事实可证时判old/new；其他进入`reconciliation_required`或stable corrupt/uncertain error且不自动重放。FaultHost只模拟before/after receipt-loss boundary；真实transaction内部old/new仍由Rust证据证明 |
-| `BEH-ITEM-02-007` Key-first purge | key 销毁后、cipher cleanup 前崩溃 | ref 永久不可解密；重启只继续 cleanup，不重建 key；receipt 为 pending/complete |
-| `BEH-ITEM-02-008` Concurrency | 两 writer 同 expectedRevision | 仅一个成功；失败方仅得安全 current revision，需新 command/key 显式重试 |
-| `BEH-ITEM-02-009` Lease fencing | 新 holder 接管后旧 holder 迟到 | 所有带旧 fence 的 append/commit 被 `LEASE_LOST` 拒绝 |
-| `BEH-ITEM-02-010` Corruption/migration | envelope/journal/migration receipt 损坏或 schema 较新 | namespace/object unavailable + safe causeRef；不猜测修复/降级 |
-| `BEH-ITEM-02-011` Redaction | Host/Keychain/storage/Tauri transport/adapter/lifecycle cause 含路径、secret、App input、attestation、raw args 或 debug text | public error 只有 code、retry/recovery、relative/safe ref；raw cause 留 Host 受控 evidence；transport reject归一 `HOST_TRANSPORT_UNAVAILABLE`，malformed response=`HOST_RESPONSE_INVALID`，unknown adapter/lifecycle=`RUNTIME_FAILED`/`SHUTDOWN_INCOMPLETE`；shutdown partial facts只含safe refs/adapter IDs/clock |
-| `BEH-ITEM-02-016` Clock determinism / restart | Pending/lease/timeout/Heartbeat共用virtual schedule；Tauri handshake后以Host baseline+同adapter lifetime `performance.now()` elapsed投影；wall clock回拨、monotonic regression、non-finite/negative/overflow、navigation/restart产生新fingerprint | 同epoch的deadline verdict完全一致；projection不读`Date.now()`或`performance.timeOrigin`；异常clock fail closed并quarantine；旧lease/grant不续期；所有durable mutation仍由Rust Host clock/fence复验；Runtime/Mock的reading/verdict/error相同且没有domain clock旁路 |
+Behavior binding固定为 `BEH-ITEM-02-001/002/003/004/005/006/007/008/009/010/011/016/017`：happy path只能发布完整ready Host；validation/ACL/wire/clock fail closed；owner/cursor/key/ref隔离；mutation unknown进入reconcile；replay、concurrency、fence、migration/corruption、redaction和Host-only key scope按第4节保持。Mock/fixture只可复验相同Contract，不取得真实Host安全claim。
 
-**允许修改**
+### 6.1 exact 29-file output scope
 
-- `crates/Cargo.lock` (create_or_modify)
-- `crates/Cargo.toml` (create_or_modify)
-- `crates/prologue-host-contract/Cargo.toml` (create_or_modify)
-- `crates/prologue-host-contract/src/lib.rs` (create_or_modify)
-- `crates/prologue-host-contract/tests/fixtures/protocol-v1.bundle.json` (create_or_modify)
-- `crates/prologue-host-contract/tests/protocol_v1.rs` (create_or_modify)
-- `crates/prologue-host-tauri/Cargo.toml` (create_or_modify)
-- `crates/prologue-host-tauri/build.rs` (create_or_modify)
-- `crates/prologue-host-tauri/permissions/default.toml` (create_or_modify)
-- `crates/prologue-host-tauri/src/clock.rs` (create_or_modify)
-- `crates/prologue-host-tauri/src/handshake.rs` (create_or_modify)
-- `crates/prologue-host-tauri/src/lib.rs` (create_or_modify)
-- `crates/prologue-host-tauri/src/secure_content.rs` (create_or_modify)
-- `crates/prologue-host-tauri/src/storage.rs` (create_or_modify)
-- `crates/prologue-host-tauri/tests/item_02_macos_keychain.rs` (create_or_modify)
-- `crates/prologue-host-tauri/tests/plugin_contract.rs` (create_or_modify)
-- `crates/prologue-storage/Cargo.toml` (create_or_modify)
-- `crates/prologue-storage/src/atomic.rs` (create_or_modify)
-- `crates/prologue-storage/src/journal.rs` (create_or_modify)
-- `crates/prologue-storage/src/lease.rs` (create_or_modify)
-- `crates/prologue-storage/src/lib.rs` (create_or_modify)
-- `crates/prologue-storage/src/schema.rs` (create_or_modify)
-- `crates/prologue-storage/src/secure_content.rs` (create_or_modify)
-- `crates/prologue-storage/src/sqlite.rs` (create_or_modify)
-- `crates/prologue-storage/tests/storage_conformance.rs` (create_or_modify)
-- `packages/sdk/src/host/tauri/adapter.ts` (create_or_modify)
-- `packages/sdk/src/host/tauri/bridge.ts` (create_or_modify)
-- `packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts` (create_or_modify)
+Current Plan列出以下 **29** 个 candidate-owned output；除此之外产品、测试、package/lock或文档均禁止修改：
 
-**禁止修改 / 越界**
+```text
+crates/Cargo.lock
+crates/Cargo.toml
+crates/prologue-host-contract/Cargo.toml
+crates/prologue-host-contract/src/lib.rs
+crates/prologue-host-contract/tests/fixtures/protocol-v1.bundle.json
+crates/prologue-host-contract/tests/protocol_v1.rs
+crates/prologue-host-tauri/Cargo.toml
+crates/prologue-host-tauri/build.rs
+crates/prologue-host-tauri/permissions/default.toml
+crates/prologue-host-tauri/src/clock.rs
+crates/prologue-host-tauri/src/handshake.rs
+crates/prologue-host-tauri/src/lib.rs
+crates/prologue-host-tauri/src/secure_content.rs
+crates/prologue-host-tauri/src/storage.rs
+crates/prologue-host-tauri/tests/item_02_macos_keychain.rs
+crates/prologue-host-tauri/tests/plugin_contract.rs
+crates/prologue-storage/Cargo.toml
+crates/prologue-storage/src/atomic.rs
+crates/prologue-storage/src/journal.rs
+crates/prologue-storage/src/lease.rs
+crates/prologue-storage/src/lib.rs
+crates/prologue-storage/src/schema.rs
+crates/prologue-storage/src/secure_content.rs
+crates/prologue-storage/src/sqlite.rs
+crates/prologue-storage/tests/storage_conformance.rs
+packages/sdk/src/host/tauri.ts
+packages/sdk/src/host/tauri/adapter.ts
+packages/sdk/src/host/tauri/bridge.ts
+packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts
+```
 
-- `docs/product/requirements.md`：Requirements are design-frozen design truth and immutable during execution
-- `docs/product/architecture.md`：Architecture is design-frozen design truth and immutable during execution
-- `docs/items/ITEM-01-repository-governance/roadmap.md`：实现代码不顺带修改项目状态
-- `docs/items/`：发现设计冲突时停止实现，先修订本 Item 设计
-- `vendor-unregistered/**`：禁止未登记 vendor-in 和外部运行时依赖
-- No network, file, command, shell, process or sandbox capability; no generic invoke/dispatch public method; no exported transport/decoder/command ID; no JS Date.now/performance.timeOrigin/Math.random; no App-owned handler; no wildcard/core/fs/shell/network Tauri permission
-- No compile, Mock, fixture or candidate-owned test may be reported as real Tauri/Keychain/ACL security evidence; no production Keychain service may be used by validation
+该清单是revision 3的完整可执行allowlist。`packages/sdk/src/host/tauri.ts`只允许same-identity named re-export；不得修改 `packages/sdk/package.json` 或另建barrel/wrapper绕开public mapping。
+
+明确禁止：
+
+- 修改 current predecessor source/fixture/test、root/package lock、API report、Item design或roadmap；
+- public/internal generic `invoke(name,payload)`、raw decoder/command constants export、arbitrary `Record<string,unknown>` payload seam；
+- fourth workspace member、member-local workspace、git dependency、absolute/path escape、unlocked validation；
+- production Keychain smoke以外的真实OS record；测试record必须使用 `com.prologue.test.item02.` prefix并finally逐record确认不存在；
+- 把compile、fixture、mock transport、Tauri MockRuntime或candidate-owned test扩大解释成真实WebView/navigation、ACL enforcement、Keychain、SQLite crash或OS restart结论。
 
 ## 7. 验收
 
-### 验收案例
+### 7.1 验收案例
 
-| Case | 触发 | 期望 |
+`tauri-host-adapter.contract.test.ts`、Rust workspace tests与real macOS smoke至少覆盖以下 closed cases；同一case可table-drive多个invalid variant，但不能删减oracle：
+
+| Case | trigger | exact oracle |
 |---|---|---|
-| `CASE-01` | Any business Port is called before a successful handshake | RUNTIME_NOT_READY and zero IPC |
-| `CASE-02` | The adapter nonce is wrong length, padded, non-base64url or caller supplied | HOST_TRANSPORT_UNAVAILABLE and no ready state |
-| `CASE-03` | The same adapter repeats the same handshake request | The exact frozen receipt is returned with no second handshake or clock call |
-| `CASE-04` | The same adapter repeats a changed handshake request | IDEMPOTENCY_CONFLICT without identity replacement |
-| `CASE-05` | A new adapter uses the same public request | A new nonce and runtimeInstanceId are required |
-| `CASE-06` | A typed method maps to another command or a generic dispatch appears | Contract test rejects the candidate |
-| `CASE-07` | The App omits prologue-host:default or the plugin permission set drifts | Tauri denies the command or the static contract test fails; no wildcard fallback |
-| `CASE-08` | A Host response has an extra, missing or malformed field | HOST_RESPONSE_INVALID, quarantine and no later IPC |
-| `CASE-09` | performance.now regresses, is non-finite or projects outside safe integer range | CLOCK_UNSAFE followed by quarantine |
-| `CASE-10` | Two writers commit the same expected revision or a stale lease fence mutates | Exactly one transaction wins and the other receives the frozen conflict code |
-| `CASE-11` | Transport is lost after a mutation may have committed | No automatic replay; return stable reconciliation-required facts |
-| `CASE-12` | Process crashes after wrapped-key deletion but before ciphertext cleanup | The content remains cryptographically destroyed and cleanup is resumable |
-| `CASE-13` | Real macOS Keychain smoke fails or panics after creating records | finally removes isolated Keychain/database records and absence is verified before failure returns |
+| `CASE-01` | business Port before ready | `RUNTIME_NOT_READY`；IPC=0 |
+| `CASE-02` | nonce wrong length/alphabet/padding、caller override或nonce generator malformed | safe handshake failure；不进入ready；不回显input |
+| `CASE-03` | same adapter repeats byte-equivalent handshake | same frozen receipt；handshake/clock各只IPC一次 |
+| `CASE-04` | same adapter repeats changed handshake | `IDEMPOTENCY_CONFLICT`；原identity/receipt不变；IPC不增加 |
+| `CASE-05` | new adapter uses same public request | new 32-byte nonce、runtimeInstanceId与Host proof binding |
+| `CASE-06` | method↔command alias/swap、missing/extra/duplicate command或generic dispatch | test拒绝；exact 16-method/16-command set保持 |
+| `CASE-07` | `prologue-host:default` absent/partial、permission/handler/manifest set drift | ACL/static contract拒绝；无wildcard/core alias/App handler fallback |
+| `CASE-08` | success/error envelope missing/extra/inherited/accessor/symbol/discriminant或currentRevision relation非法 | local `HOST_RESPONSE_INVALID`；terminal quarantine；raw context不泄漏 |
+| `CASE-09` | transport reject含secret/path/stack/raw args | `HOST_TRANSPORT_UNAVAILABLE`；terminal quarantine；public error redacted |
+| `CASE-10` | local clock regression/nonfinite/negative/overflow或Host fingerprint drift | `CLOCK_UNSAFE`；last accepted不替换；之后IPC=0 |
+| `CASE-11` | two writers same expected revision、stale lease fence或clock-unsafe fence | one transaction wins；loser stable frozen code；record/ledger零partial mutation |
+| `CASE-12` | retained A→B→replay A、same key changed fingerprint | replay original A receipt且B current不回退；changed=`IDEMPOTENCY_CONFLICT` |
+| `CASE-13` | mutation可能commit后transport loss | 不自动重放/不猜success；只返回stable reconciliation-required facts |
+| `CASE-14` | list mutation between pages、cursor owner/query/window/replay/tamper mismatch | frozen raw window/constant digest；invalid=`CURSOR_INVALID`；无live fallback |
+| `CASE-15` | provision exact boundary、replay/conflict/concurrency/cross-owner/response-loss/destroy replay | accepted single AAD/identifier validator；Host-only one 32-byte generation；same durable ledger；destroy不复活；IPC/error/log无key bytes |
+| `CASE-16` | secure write/authorize/destroy happy/failure/crash boundaries | opaque output、single-use token、key-first truth；plaintext/key buffers清理；unknown key deletion=`PURGE_UNCERTAIN` |
+| `CASE-17` | Rust protocol fixture roundtrip/canonical negative variants | 16 command/capability map和closed envelope逐byte相等；u64/base64 noncanonical全部拒绝 |
+| `CASE-18` | real macOS Keychain roundtrip任一assert/panic/early failure | isolatedrecords/database finally清理；返回前逐record absence verified；不输出secret/path |
 
-### Definition of Done
+`FX-ITEM-02-008` 必须固定 protocol schema 1、bootstrap + 15 business commands、capability→command exact set、success/error envelopes、canonical decimal u64与RFC4648 base64，以及unknown/duplicate/missing/extra/field-relation negatives。`FX-ITEM-02-011` 已由 predecessor存在且保持18-case Host-only key-scope oracle；本任务消费它，不修改它。
 
-- [ ] **DOD-01** The exact three-member locked Rust workspace, protocol crate and 15-command Tauri plugin/permission surface compile and pass all workspace tests.
-- [ ] **DOD-02** The TypeScript adapter implements handshake-first replay/new-instance identity, Host-derived Clock and all public Ports through only the exact typed bridge.
-- [ ] **DOD-03** SQLite CAS, journal, lease and schema operations are one-transaction, fenced, idempotent and fail closed on unknown outcomes or stale owners.
-- [ ] **DOD-04** Keychain identity, encrypted secure content, opaque authorization and key-first crash-safe destruction pass native tests and leave no readable secret in JS, storage or evidence.
-- [ ] **DOD-05** All four frozen validations pass, the contract test suite reports 13 assertions and three mutation detections, real macOS smoke proves cleanup, exact output scope is unchanged and unresolved issues are empty.
+### 7.2 必跑命令
 
-### 必跑命令
+全部命令 `cwd=/Users/yijunwang/code/prologue`、expected exit `0`。不得运行JavaScript package manager/install或改变root/package lock；Cargo仅消费本任务创建并review的 `crates/Cargo.lock`。普通命令不接触真实Keychain；只有显式smoke使用隔离test prefix并强制cleanup。
 
-- **VAL-ITEM-02-003** `cargo test --locked --manifest-path crates/Cargo.toml --workspace --all-targets -- --test-threads=1` (cwd `.`, timeout 900s, exit 0)
-- **VAL-ITEM-02-008** `corepack pnpm exec vitest run packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts` (cwd `.`, timeout 180s, exit 0)
-- **VAL-ITEM-02-029** `env PROLOGUE_RUN_REAL_HOST_SMOKE=1 cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_02_macos_keychain -- --ignored --exact item_02_macos_keychain_roundtrip --test-threads=1` (cwd `.`, timeout 300s, exit 0)
+1. **VAL-ITEM-02-003 — Rust workspace**，timeout 900s：
+
+   ```text
+   cargo test --locked --manifest-path crates/Cargo.toml --workspace --all-targets -- --test-threads=1
+   ```
+
+2. **VAL-ITEM-02-008 — focused Tauri adapter contract**，timeout 180s：
+
+   ```text
+   node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts
+   ```
+
+3. **VAL-ITEM-02-024 — focused Rust plugin/ACL contract**，timeout 300s：
+
+   ```text
+   cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test plugin_contract -- --test-threads=1
+   ```
+
+   Positive：Tauri 2.11.5 test app安装`prologue_host_tauri::init()`，manifest/handler/generated/default-permission exact 16-set相等，handshake/clock/provision typed happy path到synthetic backend可达。Negative：absent/partial/extra/swap ACL/handler、malformed wire与attested-owner mismatch safe deny且key generation/storage mutation=0。Recovery：同一installed test app在denied call后接受correctly-bound valid request，command/permission set不变。它不证明real WebView/Keychain，也不能由VAL-032替代。
+
+4. **VAL-ITEM-02-029 — real macOS Keychain smoke**，timeout 300s：
+
+   ```text
+   env PROLOGUE_RUN_REAL_HOST_SMOKE=1 cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_02_macos_keychain -- --ignored --exact item_02_macos_keychain_roundtrip --test-threads=1
+   ```
+
+5. **VAL-ITEM-02-032 — accepted Session key-scope regression**，timeout 180s：
+
+   ```text
+   node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-02/secure-key-scope.contract.test.ts packages/sdk/test/item-02/secure-content.contract.test.ts packages/sdk/test/item-02/handshake.test.ts
+   ```
+
+6. **direct scoped ES2024 strict TypeScript**，timeout 180s：
+
+   ```text
+   node node_modules/typescript/bin/tsc --noEmit --pretty false --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --noEmitOnError --forceConsistentCasingInFileNames --skipLibCheck false --target ES2024 --module NodeNext --moduleResolution NodeNext --lib ES2024,DOM,DOM.Iterable --types node,vitest packages/sdk/src/host/tauri.ts packages/sdk/src/host/tauri/adapter.ts packages/sdk/src/host/tauri/bridge.ts packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts packages/sdk/test/item-02/secure-key-scope.contract.test.ts packages/sdk/test/item-02/secure-content.contract.test.ts packages/sdk/test/item-02/handshake.test.ts
+   ```
+
+上述strict argv必须包含public source、internal adapter/bridge、focused Tauri test与accepted key-scope regressions；不得删路径、降strictness或改用package-manager wrapper制造通过。
+
+### 7.3 Definition of Done
+
+完成实现后逐项勾选：
+
+- [x] exact public source owner与完整allowlist已重签；实际diff只落在该清单。
+- [x] exact三成员workspace、single lock、Rust 1.96、Tauri `=2.11.5`、JS API `2.11.1`与16-command generated ACL全部一致。
+- [x] protocol/bridge/plugin manifest/permission/handler五个set逐项相等，Host-only provision method存在且无generic seam。
+- [x] Atomic/Journal/Lease/Schema/Secure durable mutation分别由single SQLite transaction owner线性化，idempotency/crash/reconcile/fence oracle通过。
+- [x] Keychain/AEAD/provision/authorize/destroy真实安全边界通过；real smoke无残留record且不泄漏secret/path。
+- [x] CASE-01～18、resolved `VAL-024`、本页其余direct Node/Cargo命令全部exit 0；未决项为空。
 
 ## 8. 失败与恢复
 
-- 开始前：确认前置任务、输入文件和允许修改范围；不满足时停止，不产生产品改动。
-- 部分实现或测试失败：只保留便于检查的代码改动，不伪造通过，不通过修改需求或删除断言来解决。
-- 崩溃或外部副作用结果不确定：按本任务的 Behavior/Contract 检查持久状态；无法证明结果时进入 `reconciliation_required`，不得自动重放。
-- 若实现必须改变公共 API、Port Contract、状态机、安全、恢复语义或文件 owner：停止实现，先修订 Item 设计和本 WO。
+失败规则：
+
+- 开工前任一 predecessor/source/allowlist不满足：零产品写入，报告exact mismatch。
+- command/test失败：保留聚焦diff供review，不删assert、不改Contract/Behavior/fixture制造通过。
+- transport/crash结果不确定：按durable fact进入 `reconciliation_required`，不自动重放、不从exception猜commit。
+- implementation需要改变public/Port/wire/error/security/recovery/file owner：停止实现，先修订ITEM-02 Plan/Contract/Behavior和本WO。
+- Keychain smoke无论success/assert/panic都必须finally清理；无法确认absence时测试失败，不能报告完成。
+
 ## 9. 开工顺序
 
-1. 先确认本页顶部 `设计状态=ready`、`执行状态=ready`；否则零写入并报告 blocker。
-2. 确认前置 Work Order 和本任务声明的输入已完成。
-3. 只修改“允许修改”清单，按第 3–6 节实现。
-4. 运行第 7 节全部命令；失败时按第 8 节处理，不改需求或验收来制造通过。
-5. 输出改动摘要、命令结果和未决项；通过代码审查后更新任务状态。
+1. 确认页首 `ready/ready`、六项source前置仍为`done`，并直接重读第2.2.1节current source；不计算普通source SHA或全树snapshot。
+2. 只在第6.1节exact 29 paths内按 protocol→storage→plugin/ACL→adapter 四个checkpoint小步实现，每阶段先跑focused check。
+3. 运行第7.2节全部direct Node/Cargo命令；任一失败按第8节处理，不改需求/assertion制造通过。
+4. code review逐项核对16-method/command set、public one-export、transaction/key authority、redaction与真实claim边界。
+5. 全部通过后报告改动文件、命令结果和未决项；review accepted后再把execution更新为`done`。

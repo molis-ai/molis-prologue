@@ -1,0 +1,791 @@
+use std::collections::BTreeSet;
+
+use prologue_host_contract::{
+    COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS, command_set, full_command_set,
+    sha256_digest,
+};
+use serde_json::{Value, json};
+use tauri::{
+    WebviewWindowBuilder,
+    ipc::{CallbackFn, InvokeBody},
+    test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets},
+    webview::InvokeRequest,
+};
+
+#[allow(dead_code)]
+#[path = "../src/lib.rs"]
+mod plugin_under_test;
+
+fn request(command: &str, payload: Value) -> InvokeRequest {
+    InvokeRequest {
+        cmd: command.to_owned(),
+        callback: CallbackFn(0),
+        error: CallbackFn(1),
+        url: "tauri://localhost".parse().expect("local url"),
+        body: InvokeBody::Json(payload),
+        headers: Default::default(),
+        invoke_key: INVOKE_KEY.to_owned(),
+    }
+}
+
+fn invoke(
+    webview: &tauri::WebviewWindow<MockRuntime>,
+    command: &str,
+    payload: Value,
+) -> Result<Value, Value> {
+    get_ipc_response(webview, request(command, payload))
+        .map(|body| body.deserialize::<Value>().expect("json response"))
+}
+
+fn handshake_request(nonce: &str) -> Value {
+    json!({
+        "schemaVersion": 1,
+        "payload": {
+            "clientHandshakeNonce": nonce,
+            "request": {
+                "clientProtocol": {
+                    "min": { "major": 1, "minor": 0 },
+                    "max": { "major": 1, "minor": 0 }
+                },
+                "app": {
+                    "appId": "com.prologue.plugin-contract",
+                    "appVersion": "1.0.0",
+                    "dataCompatibilityVersion": 1
+                },
+                "requiredCapabilities": [{
+                    "id": "secure-content@1",
+                    "minMajor": 1,
+                    "minMinor": 0,
+                    "required": true
+                }],
+                "optionalCapabilities": []
+            }
+        }
+    })
+}
+
+fn envelope_code(value: &Value) -> Option<&str> {
+    value.pointer("/error/code").and_then(Value::as_str)
+}
+
+#[test]
+fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
+    let default_toml = include_str!("../permissions/default.toml");
+    let observed_permissions: BTreeSet<String> = default_toml
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix('"'))
+        .map(|line| line.trim_end_matches(',').trim_end_matches('"'))
+        .filter_map(|line| line.strip_prefix("allow-").map(ToOwned::to_owned))
+        .collect();
+    let expected_permissions: BTreeSet<String> = DEFAULT_COMMAND_NAMES
+        .into_iter()
+        .map(|command| command.replace('_', "-"))
+        .collect();
+    assert_eq!(observed_permissions, expected_permissions);
+    assert_eq!(observed_permissions.len(), 16);
+    assert_eq!(command_set().len(), 27);
+    assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
+    let root_toml = include_str!("../permissions/authorized-root.toml");
+    let root_permissions: BTreeSet<String> = root_toml
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix('"'))
+        .map(|line| line.trim_end_matches(',').trim_end_matches('"'))
+        .filter_map(|line| line.strip_prefix("allow-").map(ToOwned::to_owned))
+        .collect();
+    assert_eq!(
+        root_permissions,
+        [
+            "root-inspect-v1",
+            "root-reauthorize-v1",
+            "root-request-v1",
+            "root-revoke-v1"
+        ]
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+    );
+    assert!(root_permissions.is_disjoint(&observed_permissions));
+    let receipt_toml = include_str!("../permissions/policy-receipt.toml");
+    let receipt_permissions: BTreeSet<String> = receipt_toml
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix('"'))
+        .map(|line| line.trim_end_matches(',').trim_end_matches('"'))
+        .filter_map(|line| line.strip_prefix("allow-").map(ToOwned::to_owned))
+        .collect();
+    assert_eq!(
+        receipt_permissions,
+        [
+            "policy-receipt-inspect-v1",
+            "policy-receipt-issue-v1",
+            "policy-receipt-revoke-v1"
+        ]
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+    );
+    assert!(receipt_permissions.is_disjoint(&observed_permissions));
+    assert!(receipt_permissions.is_disjoint(&root_permissions));
+    let relation_toml = include_str!("../permissions/permission-snapshot-relation.toml");
+    let relation_permissions: BTreeSet<String> = relation_toml
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix('"'))
+        .map(|line| line.trim_end_matches(',').trim_end_matches('"'))
+        .filter_map(|line| line.strip_prefix("allow-").map(ToOwned::to_owned))
+        .collect();
+    assert_eq!(
+        relation_permissions,
+        [
+            "permission-rule-set-reference-inspect-v1",
+            "permission-rule-set-tombstone-v1",
+            "permission-snapshot-get-v1",
+            "permission-snapshot-publish-v1"
+        ]
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+    );
+    assert!(relation_permissions.is_disjoint(&observed_permissions));
+    assert!(relation_permissions.is_disjoint(&root_permissions));
+    assert!(relation_permissions.is_disjoint(&receipt_permissions));
+    assert_eq!(COMMAND_NAMES.len(), 27);
+    assert_eq!(command_set().len(), 27);
+    let _initializer = prologue_host_tauri::init::<tauri::test::MockRuntime>;
+}
+
+#[test]
+fn acl_has_no_core_or_wildcard_escape() {
+    let default_toml = include_str!("../permissions/default.toml");
+    for forbidden in [
+        "core:", "path", "network", "process", "shell", "window", "global", "*", "deny-",
+    ] {
+        assert!(
+            !default_toml.contains(forbidden),
+            "forbidden permission fragment: {forbidden}"
+        );
+    }
+}
+
+#[test]
+fn owner_digest_and_aad_bytes_match_the_js_identity_contract() {
+    let owner_digest =
+        plugin_under_test::test_owner_digest("com.prologue.sample", "owner:alice-01");
+    assert_eq!(
+        owner_digest, "sha256:4888afd91da6d9ff173aee9aefc40120c5454e99e8717a136c791cb6f43effd9",
+        "matches packages/sdk/src/kernel/identity.ts and FX-ITEM-02-002",
+    );
+    let content = plugin_under_test::test_content_aad_bytes(
+        &owner_digest,
+        "secure:literal-aad",
+        1,
+        "session:literal-aad",
+    );
+    let expected_content = b"prologue-secure-content-aad-v1\0{\"ownerDigest\":\"sha256:4888afd91da6d9ff173aee9aefc40120c5454e99e8717a136c791cb6f43effd9\",\"refKind\":\"secure-content\",\"refId\":\"secure:literal-aad\",\"refRevision\":1,\"aad\":\"session:literal-aad\"}";
+    assert_eq!(content, expected_content);
+    assert_eq!(
+        sha256_digest(&content),
+        "sha256:08a52f3fcef6fb8aa0450a2c8f7f9bf0cd105217f1577c902790a6f33aa99600",
+    );
+    let wrapped = plugin_under_test::test_wrapped_key_aad_bytes(
+        &owner_digest,
+        "secure:literal-aad",
+        1,
+        "session:literal-aad",
+    );
+    let expected_wrapped = b"prologue-secure-content-wrapped-key-aad-v1\0{\"ownerDigest\":\"sha256:4888afd91da6d9ff173aee9aefc40120c5454e99e8717a136c791cb6f43effd9\",\"refKind\":\"secure-content\",\"refId\":\"secure:literal-aad\",\"refRevision\":1,\"cipherFormat\":\"aes-256-gcm@1\",\"aad\":\"session:literal-aad\"}";
+    assert_eq!(wrapped, expected_wrapped);
+    assert_eq!(
+        sha256_digest(&wrapped),
+        "sha256:5b30cf46a9e97cca33bf410c73cdb6d7714463806f62e08ea19c29fb50beff4b",
+    );
+}
+
+#[test]
+fn mock_runtime_loads_the_generated_default_permission() {
+    let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+    for command in FULL_COMMAND_IDS {
+        context
+            .runtime_authority_mut()
+            .__allow_command(command.to_owned(), Default::default());
+    }
+    let app = tauri::test::mock_builder()
+        .plugin(prologue_host_tauri::init())
+        .build(context)
+        .expect("mock app installs production plugin surface");
+    drop(app);
+}
+
+#[test]
+fn mock_plugin_invokes_typed_handlers_denies_missing_acl_and_recovers_without_key_effect() {
+    let allowed = [
+        "plugin:prologue-host|handshake_v1",
+        "plugin:prologue-host|clock_sample_v1",
+        "plugin:prologue-host|journal_append_v1",
+        "plugin:prologue-host|secure_provision_key_scope_v1",
+    ];
+    let mut context = mock_context(noop_assets());
+    for command in allowed {
+        context
+            .runtime_authority_mut()
+            .__allow_command(command.to_owned(), Default::default());
+    }
+    let app = mock_builder()
+        .plugin(plugin_under_test::init_for_test())
+        .build(context)
+        .expect("synthetic plugin test app");
+    let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("mock webview");
+
+    let denied = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_get_v1",
+        json!({ "schemaVersion": 1, "payload": {} }),
+    );
+    assert!(
+        denied.is_err(),
+        "missing ACL command must be rejected before the handler"
+    );
+    assert_eq!(
+        plugin_under_test::test_synthetic_key_effect_count(app.handle()),
+        0
+    );
+
+    let malformed = invoke(
+        &webview,
+        "plugin:prologue-host|handshake_v1",
+        json!({ "schemaVersion": 1, "payload": { "unexpected": true } }),
+    )
+    .expect("typed error envelope");
+    assert_eq!(envelope_code(&malformed), Some("HOST_RESPONSE_INVALID"));
+    assert_eq!(
+        plugin_under_test::test_synthetic_key_effect_count(app.handle()),
+        0
+    );
+
+    let handshake = invoke(
+        &webview,
+        "plugin:prologue-host|handshake_v1",
+        handshake_request(&"A".repeat(43)),
+    )
+    .expect("handshake invoke");
+    assert_eq!(
+        handshake.get("status"),
+        Some(&Value::String("ok".to_owned()))
+    );
+    let owner_subject_id = handshake
+        .pointer("/value/identityProof/ownerSubjectId")
+        .and_then(Value::as_str)
+        .expect("attested owner")
+        .to_owned();
+    let proof_ref = handshake
+        .pointer("/value/identityProof/proofRef")
+        .and_then(Value::as_str)
+        .expect("Keychain-held attestation proof");
+    assert!(proof_ref.starts_with("proof:") && proof_ref.len() == "proof:".len() + 43);
+    assert_eq!(
+        plugin_under_test::test_synthetic_key_effect_count(app.handle()),
+        2
+    );
+
+    let clock = invoke(
+        &webview,
+        "plugin:prologue-host|clock_sample_v1",
+        json!({ "schemaVersion": 1, "payload": {} }),
+    )
+    .expect("clock invoke");
+    assert_eq!(clock.get("status"), Some(&Value::String("ok".to_owned())));
+    let clock_value = clock.get("value").expect("clock value").clone();
+
+    let identity = json!({
+        "idempotencyKey": "journal-command-1",
+        "inputFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    });
+    let journal_append_payload = json!({
+        "schemaVersion": 1,
+        "payload": {
+            "mode": "append",
+            "owner": { "appId": "com.prologue.plugin-contract", "ownerSubjectId": owner_subject_id },
+            "streamKey": "events",
+            "expectedPhysicalOffset": "0",
+            "bytes": "AQI=",
+            "identity": identity,
+            "clock": clock_value
+        }
+    });
+    let journal_receipt = invoke(
+        &webview,
+        "plugin:prologue-host|journal_append_v1",
+        journal_append_payload.clone(),
+    )
+    .expect("journal append invoke");
+    assert_eq!(
+        journal_receipt
+            .pointer("/value/physicalOffset")
+            .and_then(Value::as_str),
+        Some("0")
+    );
+    let journal_inspect = invoke(
+        &webview,
+        "plugin:prologue-host|journal_append_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": { "appId": "com.prologue.plugin-contract", "ownerSubjectId": owner_subject_id },
+                "streamKey": "events",
+                "identity": identity
+            }
+        }),
+    ).expect("journal inspect invoke");
+    assert_eq!(
+        journal_inspect
+            .pointer("/value/kind")
+            .and_then(Value::as_str),
+        Some("committed")
+    );
+    assert_eq!(
+        journal_inspect.pointer("/value/receipt"),
+        journal_receipt.get("value")
+    );
+    let journal_replay = invoke(
+        &webview,
+        "plugin:prologue-host|journal_append_v1",
+        journal_append_payload,
+    )
+    .expect("journal replay invoke");
+    assert_eq!(journal_replay, journal_receipt);
+    let wrong_journal_owner = invoke(
+        &webview,
+        "plugin:prologue-host|journal_append_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": { "appId": "com.prologue.plugin-contract", "ownerSubjectId": "owner:wrong" },
+                "streamKey": "events",
+                "identity": identity
+            }
+        }),
+    ).expect("journal owner mismatch envelope");
+    assert_eq!(
+        envelope_code(&wrong_journal_owner),
+        Some("RUNTIME_IDENTITY_REJECTED")
+    );
+    let malformed_journal = invoke(
+        &webview,
+        "plugin:prologue-host|journal_append_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": { "appId": "com.prologue.plugin-contract", "ownerSubjectId": owner_subject_id },
+                "streamKey": "events",
+                "identity": identity,
+                "unexpected": true
+            }
+        }),
+    ).expect("malformed journal envelope");
+    assert_eq!(
+        envelope_code(&malformed_journal),
+        Some("RUNTIME_OPTIONS_INVALID")
+    );
+
+    let wrong_owner = invoke(
+        &webview,
+        "plugin:prologue-host|secure_provision_key_scope_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "owner": { "appId": "com.prologue.plugin-contract", "ownerSubjectId": "owner:wrong" },
+                "aad": "session:plugin-contract",
+                "purpose": "session",
+                "idempotencyKey": "scope-1"
+            }
+        }),
+    ).expect("owner mismatch envelope");
+    assert_eq!(
+        envelope_code(&wrong_owner),
+        Some("RUNTIME_IDENTITY_REJECTED")
+    );
+    assert_eq!(
+        plugin_under_test::test_synthetic_key_effect_count(app.handle()),
+        2
+    );
+
+    let provision_payload = json!({
+        "schemaVersion": 1,
+        "payload": {
+            "owner": { "appId": "com.prologue.plugin-contract", "ownerSubjectId": owner_subject_id },
+            "aad": "session:plugin-contract",
+            "purpose": "session",
+            "idempotencyKey": "scope-1"
+        }
+    });
+    let provision = invoke(
+        &webview,
+        "plugin:prologue-host|secure_provision_key_scope_v1",
+        provision_payload.clone(),
+    )
+    .expect("recovered provision");
+    assert_eq!(
+        provision.get("status"),
+        Some(&Value::String("ok".to_owned()))
+    );
+    assert_eq!(
+        plugin_under_test::test_synthetic_key_effect_count(app.handle()),
+        3
+    );
+    let replay = invoke(
+        &webview,
+        "plugin:prologue-host|secure_provision_key_scope_v1",
+        provision_payload,
+    )
+    .expect("same-input replay");
+    assert_eq!(replay, provision);
+    assert_eq!(
+        plugin_under_test::test_synthetic_key_effect_count(app.handle()),
+        3
+    );
+}
+
+#[test]
+fn schema_apply_uses_runtime_schema_lease_and_current_fence() {
+    let mut context = mock_context(noop_assets());
+    for command in [
+        "plugin:prologue-host|handshake_v1",
+        "plugin:prologue-host|clock_sample_v1",
+        "plugin:prologue-host|lease_acquire_v1",
+        "plugin:prologue-host|schema_apply_v1",
+    ] {
+        context
+            .runtime_authority_mut()
+            .__allow_command(command.to_owned(), Default::default());
+    }
+    let app = mock_builder()
+        .plugin(plugin_under_test::init_for_test())
+        .build(context)
+        .expect("schema plugin test app");
+    let webview = WebviewWindowBuilder::new(&app, "schema", Default::default())
+        .build()
+        .expect("schema webview");
+    let handshake = invoke(
+        &webview,
+        "plugin:prologue-host|handshake_v1",
+        handshake_request(&format!("{}Q", "A".repeat(42))),
+    )
+    .expect("schema handshake");
+    let owner_subject_id = handshake
+        .pointer("/value/identityProof/ownerSubjectId")
+        .and_then(Value::as_str)
+        .expect("schema attested owner")
+        .to_owned();
+    let sampled = invoke(
+        &webview,
+        "plugin:prologue-host|clock_sample_v1",
+        json!({ "schemaVersion": 1, "payload": {} }),
+    )
+    .expect("schema clock");
+    let baseline = sampled.get("value").expect("clock value");
+    let wall = baseline
+        .get("wallTimeMs")
+        .and_then(Value::as_u64)
+        .expect("clock wall");
+    let monotonic = baseline
+        .get("monotonicMs")
+        .and_then(Value::as_u64)
+        .expect("clock monotonic");
+    let clock_fingerprint = baseline
+        .get("clockFingerprint")
+        .and_then(Value::as_str)
+        .expect("clock fingerprint");
+    let clock = |delta: u64| {
+        json!({
+            "wallTimeMs": wall.checked_add(delta).expect("wall delta"),
+            "monotonicMs": monotonic.checked_add(delta).expect("monotonic delta"),
+            "clockFingerprint": clock_fingerprint,
+        })
+    };
+    let owner = || {
+        json!({
+            "appId": "com.prologue.plugin-contract",
+            "ownerSubjectId": owner_subject_id,
+        })
+    };
+    let first_lease = invoke(
+        &webview,
+        "plugin:prologue-host|lease_acquire_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "owner": owner(),
+                "key": "runtime-schema",
+                "holder": "runtime-a",
+                "ttlMs": 100,
+                "clock": clock(0),
+            }
+        }),
+    )
+    .expect("first schema lease");
+    let first_fence = first_lease
+        .pointer("/value/fence")
+        .and_then(Value::as_str)
+        .expect("first fence")
+        .to_owned();
+    let apply_payload = |fence: &str, delta: u64, step_id: &str| {
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "owner": owner(),
+                "namespace": "runtime",
+                "currentVersion": 0,
+                "targetVersion": 1,
+                "stepIds": [step_id],
+                "leaseFence": fence,
+                "idempotencyKey": "runtime-schema-migration",
+                "clock": clock(delta),
+            }
+        })
+    };
+    let first = invoke(
+        &webview,
+        "plugin:prologue-host|schema_apply_v1",
+        apply_payload(&first_fence, 1, "runtime-schema.compat-epoch:0-1"),
+    )
+    .expect("first schema apply");
+    assert_eq!(first.pointer("/value/currentVersion"), Some(&json!(1)));
+    assert_eq!(first.pointer("/value/targetVersion"), Some(&json!(1)));
+    assert_eq!(
+        first.pointer("/value/stepReceipts/0/state"),
+        Some(&json!("verified")),
+    );
+    let same_fence = invoke(
+        &webview,
+        "plugin:prologue-host|schema_apply_v1",
+        apply_payload(&first_fence, 2, "runtime-schema.compat-epoch:0-1"),
+    )
+    .expect("same-fence replay");
+    assert_eq!(same_fence, first);
+    let mut conflict_payload = apply_payload("0", 0, "changed-step");
+    *conflict_payload
+        .pointer_mut("/payload/clock/clockFingerprint")
+        .expect("conflict clock fingerprint") = json!("clock:noncurrent");
+    let conflict = invoke(
+        &webview,
+        "plugin:prologue-host|schema_apply_v1",
+        conflict_payload,
+    )
+    .expect("identity conflict envelope");
+    assert_eq!(envelope_code(&conflict), Some("IDEMPOTENCY_CONFLICT"));
+    let mut same_identity_clock_drift =
+        apply_payload(&first_fence, 3, "runtime-schema.compat-epoch:0-1");
+    *same_identity_clock_drift
+        .pointer_mut("/payload/clock/clockFingerprint")
+        .expect("same-identity clock fingerprint") = json!("clock:noncurrent");
+    let clock_unsafe = invoke(
+        &webview,
+        "plugin:prologue-host|schema_apply_v1",
+        same_identity_clock_drift,
+    )
+    .expect("clock drift envelope");
+    assert_eq!(envelope_code(&clock_unsafe), Some("CLOCK_UNSAFE"));
+
+    let takeover = invoke(
+        &webview,
+        "plugin:prologue-host|lease_acquire_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "owner": owner(),
+                "key": "runtime-schema",
+                "holder": "runtime-b",
+                "ttlMs": 100,
+                "clock": clock(100),
+            }
+        }),
+    )
+    .expect("schema lease takeover");
+    let second_fence = takeover
+        .pointer("/value/fence")
+        .and_then(Value::as_str)
+        .expect("second fence")
+        .to_owned();
+    assert_ne!(second_fence, first_fence);
+    let old_fence = invoke(
+        &webview,
+        "plugin:prologue-host|schema_apply_v1",
+        apply_payload(&first_fence, 101, "runtime-schema.compat-epoch:0-1"),
+    )
+    .expect("old fence envelope");
+    assert_eq!(envelope_code(&old_fence), Some("MIGRATION_LEASE_LOST"));
+    assert_eq!(old_fence.pointer("/error/retry"), Some(&json!("never")));
+    assert_eq!(
+        old_fence.pointer("/error/recovery"),
+        Some(&json!("retry_with_current_state")),
+    );
+    let higher_fence = invoke(
+        &webview,
+        "plugin:prologue-host|schema_apply_v1",
+        apply_payload(&second_fence, 102, "runtime-schema.compat-epoch:0-1"),
+    )
+    .expect("higher-fence replay");
+    assert_eq!(higher_fence, first);
+
+    let source = include_str!("../src/lib.rs");
+    let fingerprint_start = source
+        .find("let server_fingerprint = fingerprint(\n        \"prologue-schema-apply-v1\"")
+        .expect("schema fingerprint source");
+    let fingerprint_end = source[fingerprint_start..]
+        .find("let receipt = schema::apply")
+        .map(|offset| fingerprint_start + offset)
+        .expect("schema apply source");
+    let fingerprint_source = &source[fingerprint_start..fingerprint_end];
+    for field in [
+        "ownerDigest",
+        "namespace",
+        "currentVersion",
+        "targetVersion",
+        "stepIds",
+    ] {
+        assert!(
+            fingerprint_source.contains(field),
+            "fingerprint must bind {field}"
+        );
+    }
+    assert!(!fingerprint_source.contains("leaseFence"));
+    assert!(source.contains("lease_key: \"runtime-schema\""));
+}
+
+#[test]
+fn explicit_root_acl_reaches_typed_handler_and_rejects_unattested_authority_without_picker() {
+    let mut denied_context = mock_context(noop_assets());
+    denied_context.runtime_authority_mut().__allow_command(
+        "plugin:prologue-host|handshake_v1".to_owned(),
+        Default::default(),
+    );
+    let denied_app = mock_builder()
+        .plugin(plugin_under_test::init_for_test())
+        .build(denied_context)
+        .expect("denied root app");
+    let denied_webview = WebviewWindowBuilder::new(&denied_app, "denied-root", Default::default())
+        .build()
+        .expect("denied root webview");
+    assert!(
+        invoke(
+            &denied_webview,
+            "plugin:prologue-host|root_inspect_v1",
+            json!({ "schemaVersion": 1, "payload": {} })
+        )
+        .is_err()
+    );
+
+    let mut allowed_context = mock_context(noop_assets());
+    for command in [
+        "plugin:prologue-host|handshake_v1",
+        "plugin:prologue-host|root_inspect_v1",
+    ] {
+        allowed_context
+            .runtime_authority_mut()
+            .__allow_command(command.to_owned(), Default::default());
+    }
+    let allowed_app = mock_builder()
+        .plugin(plugin_under_test::init_for_test())
+        .build(allowed_context)
+        .expect("allowed root app");
+    let allowed_webview =
+        WebviewWindowBuilder::new(&allowed_app, "allowed-root", Default::default())
+            .build()
+            .expect("allowed root webview");
+    let second_webview =
+        WebviewWindowBuilder::new(&allowed_app, "allowed-root-second", Default::default())
+            .build()
+            .expect("second allowed root webview");
+    let first_handshake = invoke(
+        &allowed_webview,
+        "plugin:prologue-host|handshake_v1",
+        handshake_request(&format!("{}Q", "A".repeat(42))),
+    )
+    .expect("first accepted session");
+    let second_handshake = invoke(
+        &second_webview,
+        "plugin:prologue-host|handshake_v1",
+        handshake_request(&format!("{}g", "A".repeat(42))),
+    )
+    .expect("second accepted session");
+    let first_runtime = first_handshake
+        .pointer("/value/identityProof/runtimeInstanceId")
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("first runtime from {first_handshake}"));
+    let second_runtime = second_handshake
+        .pointer("/value/identityProof/runtimeInstanceId")
+        .and_then(Value::as_str)
+        .expect("second runtime");
+    let owner_subject = first_handshake
+        .pointer("/value/identityProof/ownerSubjectId")
+        .and_then(Value::as_str)
+        .expect("attested owner");
+    assert_ne!(first_runtime, second_runtime);
+    let root_payload = |runtime_instance_id: &str| {
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "authority": {
+                    "owner": { "appId": "com.prologue.plugin-contract", "ownerSubjectId": owner_subject },
+                    "runtimeInstanceId": runtime_instance_id
+                },
+                "input": { "schemaVersion": 1, "rootRef": { "kind": "authorized-root", "id": "root:unknown", "revision": 1 } }
+            }
+        })
+    };
+    let first_own = invoke(
+        &allowed_webview,
+        "plugin:prologue-host|root_inspect_v1",
+        root_payload(first_runtime),
+    )
+    .expect("first session uses its transport binding");
+    assert_eq!(
+        first_own.pointer("/value/kind"),
+        Some(&json!("reauthorization-required"))
+    );
+    let cross_use = invoke(
+        &allowed_webview,
+        "plugin:prologue-host|root_inspect_v1",
+        root_payload(second_runtime),
+    )
+    .expect("cross-session attempt has typed error envelope");
+    assert_eq!(envelope_code(&cross_use), Some("ROOT_GRANT_REQUIRED"));
+    let second_own = invoke(
+        &second_webview,
+        "plugin:prologue-host|root_inspect_v1",
+        root_payload(second_runtime),
+    )
+    .expect("second session uses its transport binding");
+    assert_eq!(
+        second_own.pointer("/value/kind"),
+        Some(&json!("reauthorization-required"))
+    );
+    let reverse_cross_use = invoke(
+        &second_webview,
+        "plugin:prologue-host|root_inspect_v1",
+        root_payload(first_runtime),
+    )
+    .expect("reverse cross-session attempt has typed error envelope");
+    assert_eq!(
+        envelope_code(&reverse_cross_use),
+        Some("ROOT_GRANT_REQUIRED")
+    );
+    let response = invoke(&allowed_webview, "plugin:prologue-host|root_inspect_v1", json!({
+        "schemaVersion": 1,
+        "payload": {
+            "authority": {
+                "owner": { "appId": "com.prologue.plugin-contract", "ownerSubjectId": "owner:not-attested" },
+                "runtimeInstanceId": "runtime:not-attested"
+            },
+            "input": { "schemaVersion": 1, "rootRef": { "kind": "authorized-root", "id": "root:unknown", "revision": 1 } }
+        }
+    })).expect("typed root error envelope");
+    assert_eq!(envelope_code(&response), Some("ROOT_GRANT_REQUIRED"));
+}

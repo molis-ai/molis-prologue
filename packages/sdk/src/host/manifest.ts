@@ -17,8 +17,25 @@ import { createRuntimeHostError } from "./errors.js";
 import type { RuntimeHostErrorCode } from "./errors.js";
 
 const KNOWN_CAPABILITY_COMMANDS = Object.freeze({
+  "authorized-root@1": Object.freeze([
+    "plugin:prologue-host|root_inspect_v1",
+    "plugin:prologue-host|root_reauthorize_v1",
+    "plugin:prologue-host|root_request_v1",
+    "plugin:prologue-host|root_revoke_v1",
+  ]),
   "clock.monotonic@1": Object.freeze([
     "plugin:prologue-host|clock_sample_v1",
+  ]),
+  "permission-snapshot-relation@1": Object.freeze([
+    "plugin:prologue-host|permission_rule_set_reference_inspect_v1",
+    "plugin:prologue-host|permission_rule_set_tombstone_v1",
+    "plugin:prologue-host|permission_snapshot_get_v1",
+    "plugin:prologue-host|permission_snapshot_publish_v1",
+  ]),
+  "policy-receipt@1": Object.freeze([
+    "plugin:prologue-host|policy_receipt_inspect_v1",
+    "plugin:prologue-host|policy_receipt_issue_v1",
+    "plugin:prologue-host|policy_receipt_revoke_v1",
   ]),
   "secure-content@1": Object.freeze([
     "plugin:prologue-host|secure_authorize_use_v1",

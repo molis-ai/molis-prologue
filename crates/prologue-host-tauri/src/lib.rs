@@ -1,0 +1,1533 @@
+//! Closed Tauri Host boundary. Every command below has an explicit typed
+//! decoder and delegates durable facts to `prologue-storage`; there is no
+//! generic business-command dispatcher or application-owned storage fallback.
+
+mod authorized_root;
+mod clock;
+mod handshake;
+mod permission_snapshot_relation;
+mod policy_receipt;
+mod root_guard;
+mod secure_content;
+
+use std::{fs, sync::Mutex};
+
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
+use getrandom::fill;
+use prologue_host_contract::{
+    WIRE_SCHEMA_VERSION, decode_canonical_base64, parse_canonical_u64, sha256_digest, success,
+    typed_error,
+};
+use prologue_storage::{
+    SqliteStore, StorageError,
+    atomic::{self, AtomicCommit, AtomicLease},
+    journal::{self, JournalAppend, JournalAppendIdentity, JournalAppendInspection, JournalLease},
+    lease::{self, LeaseClock},
+    schema::{self, SchemaApply},
+    secure_content::{self as secure_store, SecureAuthorize, SecureCreate},
+    sqlite::MutationClock,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use tauri::{Manager, State, Webview};
+use zeroize::Zeroize;
+
+use self::{
+    authorized_root::{AuthorizedRootState, RootAuthority, RootFault},
+    clock::HostClock,
+    handshake::HandshakeState,
+    policy_receipt::PolicyReceiptState,
+    secure_content::{
+        KeychainVault, aad_digest, owner_digest, provision_fingerprint, provision_material,
+        secure_reference, write_material,
+    },
+};
+
+pub(crate) struct HostState {
+    pub(crate) clock: HostClock,
+    handshakes: Mutex<HandshakeState>,
+    vault: KeychainVault,
+    pub(crate) store: SqliteStore,
+    roots: AuthorizedRootState,
+    policy_receipts: PolicyReceiptState,
+}
+
+impl HostState {
+    fn production<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Self, ()> {
+        let directory = app.path().app_data_dir().map_err(|_| ())?;
+        fs::create_dir_all(&directory).map_err(|_| ())?;
+        let database = directory.join("prologue-host-v1.sqlite3");
+        Ok(Self {
+            clock: HostClock::new()?,
+            handshakes: Mutex::new(HandshakeState::new()?),
+            vault: KeychainVault::production(),
+            store: SqliteStore::open(&database).map_err(|_| ())?,
+            roots: AuthorizedRootState::production(),
+            policy_receipts: PolicyReceiptState::new(),
+        })
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    fn in_memory(vault: KeychainVault) -> Result<Self, ()> {
+        Ok(Self {
+            clock: HostClock::new()?,
+            handshakes: Mutex::new(HandshakeState::new()?),
+            vault,
+            store: SqliteStore::open_in_memory().map_err(|_| ())?,
+            roots: AuthorizedRootState::production(),
+            policy_receipts: PolicyReceiptState::new(),
+        })
+    }
+
+    fn owner_subject(&self) -> Result<String, WireFault> {
+        self.vault
+            .owner_subject()
+            .map_err(|_| WireFault::new("RUNTIME_IDENTITY_REJECTED"))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct WireFault {
+    pub(crate) code: &'static str,
+    current_revision: Option<u32>,
+}
+
+impl WireFault {
+    pub(crate) const fn new(code: &'static str) -> Self {
+        Self {
+            code,
+            current_revision: None,
+        }
+    }
+    const fn revision(current_revision: u32) -> Self {
+        Self {
+            code: "REVISION_CONFLICT",
+            current_revision: Some(current_revision),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Owner {
+    app_id: String,
+    owner_subject_id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AtomicCursor {
+    owner_digest: String,
+    kind: String,
+    query_fingerprint: String,
+    codec_id: String,
+    codec_version: u32,
+    snapshot_digest: String,
+    offset: usize,
+}
+
+fn build_plugin<R, F>(setup: F) -> tauri::plugin::TauriPlugin<R>
+where
+    R: tauri::Runtime,
+    F: FnOnce(&tauri::AppHandle<R>) -> Result<HostState, ()> + Send + 'static,
+{
+    tauri::plugin::Builder::new(prologue_host_contract::PLUGIN_IDENTIFIER)
+        .setup(move |app, _api| {
+            let state =
+                setup(app).map_err(|_| std::io::Error::other("prologue host state unavailable"))?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            handshake_v1,
+            clock_sample_v1,
+            atomic_commit_v1,
+            atomic_get_v1,
+            atomic_list_v1,
+            journal_append_v1,
+            journal_read_v1,
+            lease_acquire_v1,
+            lease_release_v1,
+            lease_renew_v1,
+            root_inspect_v1,
+            root_reauthorize_v1,
+            root_request_v1,
+            root_revoke_v1,
+            secure_authorize_use_v1,
+            secure_destroy_v1,
+            secure_provision_key_scope_v1,
+            secure_write_v1,
+            schema_apply_v1,
+            schema_inspect_v1,
+            policy_receipt_inspect_v1,
+            policy_receipt_issue_v1,
+            policy_receipt_revoke_v1,
+            permission_rule_set_reference_inspect_v1,
+            permission_rule_set_tombstone_v1,
+            permission_snapshot_get_v1,
+            permission_snapshot_publish_v1,
+        ])
+        .build()
+}
+
+/// Installs the closed protocol-v1 command set. The production store is
+/// rooted at Tauri's existing app-data path; test-only construction below is
+/// deliberately unavailable from this library's public surface.
+pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    build_plugin(HostState::production)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_owner_digest(app_id: &str, owner_subject_id: &str) -> String {
+    owner_digest(app_id, owner_subject_id)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_content_aad_bytes(
+    owner_digest: &str,
+    reference: &str,
+    revision: u32,
+    aad: &str,
+) -> Vec<u8> {
+    secure_content::content_aad_bytes(owner_digest, reference, revision, aad)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_wrapped_key_aad_bytes(
+    owner_digest: &str,
+    reference: &str,
+    revision: u32,
+    aad: &str,
+) -> Vec<u8> {
+    secure_content::wrapped_key_aad_bytes(owner_digest, reference, revision, aad)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn init_for_test<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    build_plugin(|_| {
+        HostState::in_memory(KeychainVault::isolated(
+            "com.prologue.test.item02.synthetic".to_owned(),
+        ))
+    })
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_synthetic_key_effect_count<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> usize {
+    app.state::<HostState>().vault.synthetic_key_effect_count()
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_policy_receipt_row_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> usize {
+    app.state::<HostState>().policy_receipts.row_count()
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_policy_receipt_mint_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u64 {
+    app.state::<HostState>().policy_receipts.mint_count()
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_relation_row_counts<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    owner_digest: &str,
+) -> (u64, u64, u64, u64, u64) {
+    prologue_storage::permission_relation::count_relation_rows(
+        &app.state::<HostState>().store,
+        owner_digest,
+    )
+    .unwrap_or((0, 0, 0, 0, 0))
+}
+
+#[tauri::command]
+fn handshake_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    if schema_version != WIRE_SCHEMA_VERSION {
+        return err(WireFault::new("HOST_RESPONSE_INVALID"));
+    }
+    let outcome = (|| {
+        handshake::validate_input(&payload).map_err(WireFault::new)?;
+        let owner = state.owner_subject()?;
+        let mut handshakes = state
+            .handshakes
+            .lock()
+            .map_err(|_| WireFault::new("HOST_TRANSPORT_UNAVAILABLE"))?;
+        let response = handshakes
+            .handshake(&payload, &owner, &state.vault)
+            .map_err(WireFault::new)?;
+        let app_id = payload
+            .pointer("/request/app/appId")
+            .and_then(Value::as_str)
+            .ok_or(WireFault::new("HOST_RESPONSE_INVALID"))?;
+        let runtime_instance_id = response
+            .pointer("/identityProof/runtimeInstanceId")
+            .and_then(Value::as_str)
+            .ok_or(WireFault::new("HOST_RESPONSE_INVALID"))?;
+        let attested_owner = owner_digest(app_id, &owner);
+        state
+            .roots
+            .bind_transport(
+                webview.label(),
+                &RootAuthority {
+                    owner_digest: attested_owner.clone(),
+                    runtime_instance_id: runtime_instance_id.to_owned(),
+                },
+            )
+            .map_err(root_fault)?;
+        let host_epoch = handshakes.host_instance_id.clone();
+        state.policy_receipts.bind_transport(
+            webview.label(),
+            policy_receipt::ReceiptAuthority {
+                owner_digest: attested_owner,
+                runtime_instance: runtime_instance_id.to_owned(),
+                host_instance_epoch: host_epoch,
+            },
+        );
+        Ok(response)
+    })();
+    envelope(outcome)
+}
+
+#[tauri::command]
+fn clock_sample_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    if schema_version != WIRE_SCHEMA_VERSION || !empty_object(&payload) {
+        return err(WireFault::new("HOST_RESPONSE_INVALID"));
+    }
+    envelope(
+        state
+            .clock
+            .sample()
+            .map(|reading| serde_json::to_value(reading).unwrap_or(Value::Null))
+            .map_err(|_| WireFault::new("CLOCK_UNSAFE")),
+    )
+}
+
+#[tauri::command]
+fn atomic_commit_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_atomic_commit(&state, &payload))
+}
+
+#[tauri::command]
+fn atomic_get_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_atomic_get(&state, &payload))
+}
+
+#[tauri::command]
+fn atomic_list_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_atomic_list(&state, &payload))
+}
+
+#[tauri::command]
+fn journal_append_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_journal_append(&state, &payload))
+}
+
+#[tauri::command]
+fn journal_read_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_journal_read(&state, &payload))
+}
+
+#[tauri::command]
+fn lease_acquire_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_lease_acquire(&state, &payload))
+}
+
+#[tauri::command]
+fn lease_release_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_lease_release(&state, &payload))
+}
+
+#[tauri::command]
+fn lease_renew_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_lease_renew(&state, &payload))
+}
+
+#[tauri::command]
+fn secure_provision_key_scope_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(schema_version, handle_secure_provision(&state, &payload))
+}
+
+#[tauri::command]
+fn secure_write_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_secure_write(&state, &payload))
+}
+
+#[tauri::command]
+fn secure_authorize_use_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(schema_version, handle_secure_authorize(&state, &payload))
+}
+
+#[tauri::command]
+fn secure_destroy_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_secure_destroy(&state, &payload))
+}
+
+#[tauri::command]
+fn schema_apply_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_schema_apply(&state, &payload))
+}
+
+#[tauri::command]
+fn schema_inspect_v1(state: State<'_, HostState>, schema_version: u8, payload: Value) -> Value {
+    command(schema_version, handle_schema_inspect(&state, &payload))
+}
+
+#[tauri::command]
+fn root_inspect_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_root(&state, webview.label(), &payload, "inspect"),
+    )
+}
+
+#[tauri::command]
+fn root_reauthorize_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_root(&state, webview.label(), &payload, "reauthorize"),
+    )
+}
+
+#[tauri::command]
+fn root_request_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_root(&state, webview.label(), &payload, "request"),
+    )
+}
+
+#[tauri::command]
+fn root_revoke_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_root(&state, webview.label(), &payload, "revoke"),
+    )
+}
+
+#[tauri::command]
+fn policy_receipt_inspect_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    if schema_version != WIRE_SCHEMA_VERSION {
+        return err(WireFault::new("HOST_RESPONSE_INVALID"));
+    }
+    envelope(handle_policy_receipt(
+        &state,
+        webview.label(),
+        &payload,
+        "inspect",
+    ))
+}
+
+#[tauri::command]
+fn policy_receipt_issue_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    if schema_version != WIRE_SCHEMA_VERSION {
+        return err(WireFault::new("HOST_RESPONSE_INVALID"));
+    }
+    envelope(handle_policy_receipt(
+        &state,
+        webview.label(),
+        &payload,
+        "issue",
+    ))
+}
+
+#[tauri::command]
+fn policy_receipt_revoke_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    if schema_version != WIRE_SCHEMA_VERSION {
+        return err(WireFault::new("HOST_RESPONSE_INVALID"));
+    }
+    envelope(handle_policy_receipt(
+        &state,
+        webview.label(),
+        &payload,
+        "revoke",
+    ))
+}
+
+#[tauri::command]
+fn permission_rule_set_reference_inspect_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        permission_snapshot_relation::handle_inspect(&state, &payload),
+    )
+}
+
+#[tauri::command]
+fn permission_rule_set_tombstone_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        permission_snapshot_relation::handle_tombstone(&state, &payload),
+    )
+}
+
+#[tauri::command]
+fn permission_snapshot_get_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        permission_snapshot_relation::handle_get(&state, &payload),
+    )
+}
+
+#[tauri::command]
+fn permission_snapshot_publish_v1(
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        permission_snapshot_relation::handle_publish(&state, &payload),
+    )
+}
+
+fn command(schema_version: u8, outcome: Result<Value, WireFault>) -> Value {
+    if schema_version != WIRE_SCHEMA_VERSION {
+        err(WireFault::new("HOST_RESPONSE_INVALID"))
+    } else {
+        envelope(outcome)
+    }
+}
+
+fn envelope(outcome: Result<Value, WireFault>) -> Value {
+    outcome.map_or_else(err, ok)
+}
+
+fn ok(value: Value) -> Value {
+    serde_json::to_value(success(value))
+        .unwrap_or_else(|_| err(WireFault::new("HOST_RESPONSE_INVALID")))
+}
+
+fn policy(code: &str) -> (&'static str, &'static str) {
+    match code {
+        "RUNTIME_OPTIONS_INVALID" => ("never", "fix_input"),
+        "RUNTIME_IDENTITY_REJECTED" => ("never", "reopen_runtime"),
+        "HOST_PROTOCOL_INCOMPATIBLE" | "HOST_MANIFEST_INVALID" => ("never", "upgrade_host"),
+        "HOST_CAPABILITY_MISSING" | "HOST_COMMAND_MISSING" | "SECURE_CONTENT_UNAVAILABLE" => {
+            ("after_capability_change", "upgrade_host")
+        }
+        "HOST_TRANSPORT_UNAVAILABLE"
+        | "HOST_RESPONSE_INVALID"
+        | "STORAGE_UNAVAILABLE"
+        | "CLOCK_UNSAFE" => ("after_restart", "reopen_runtime"),
+        "NOT_FOUND" | "REVISION_CONFLICT" | "SEQUENCE_CONFLICT" | "LEASE_LOST"
+        | "KEY_NOT_FOUND" => ("never", "retry_with_current_state"),
+        "CURSOR_INVALID" | "IDEMPOTENCY_CONFLICT" | "AAD_MISMATCH" => ("never", "fix_input"),
+        "LEASE_HELD" => ("same_input", "retry_with_current_state"),
+        "STORAGE_CORRUPT" | "MIGRATION_STEP_FAILED" => ("never", "manual_storage_repair"),
+        "SCHEMA_NEWER_THAN_RUNTIME" | "SCHEMA_PATH_UNAVAILABLE" => ("never", "upgrade_runtime"),
+        "MIGRATION_LEASE_LOST" => ("never", "retry_with_current_state"),
+        "PURGE_UNCERTAIN" => ("never", "reconcile_purge"),
+        "ROOT_INPUT_INVALID" => ("never", "fix_input"),
+        "ROOT_NATIVE_PICKER_UNAVAILABLE" => ("same_input", "retry_picker"),
+        "ROOT_SELECTION_DENIED" => ("same_input", "select_another_root"),
+        "ROOT_GRANT_REQUIRED" | "ROOT_GRANT_REVOKED" => ("same_input", "reauthorize"),
+        "ROOT_REVISION_CONFLICT" => ("never", "inspect_root"),
+        "ROOT_IDEMPOTENCY_CONFLICT" => ("never", "fix_input"),
+        "ROOT_PROTOCOL_INVALID" => ("after_restart", "reopen_runtime"),
+        "POLICY_RECEIPT_INPUT_INVALID" | "POLICY_RECEIPT_IDEMPOTENCY_CONFLICT" => {
+            ("never", "fix_input")
+        }
+        "POLICY_RECEIPT_NOT_FOUND" | "POLICY_RECEIPT_REVOKED" => ("never", "re_evaluate"),
+        "POLICY_RECEIPT_EXPIRED" => ("same_input", "re_evaluate"),
+        "POLICY_RECEIPT_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
+        "POLICY_RECEIPT_UNAVAILABLE" | "POLICY_RECEIPT_PROTOCOL_INVALID" => {
+            ("after_restart", "reopen_runtime")
+        }
+        _ => ("after_restart", "reopen_runtime"),
+    }
+}
+
+fn err(fault: WireFault) -> Value {
+    let (retry, recovery) = policy(fault.code);
+    if let Some(current_revision) = fault.current_revision {
+        json!({
+            "schemaVersion": WIRE_SCHEMA_VERSION,
+            "status": "error",
+            "error": { "code": fault.code, "retry": retry, "recovery": recovery, "currentRevision": current_revision },
+        })
+    } else {
+        serde_json::to_value(typed_error(fault.code, retry, recovery)).unwrap_or(Value::Null)
+    }
+}
+
+pub(crate) fn storage_fault(error: StorageError) -> WireFault {
+    match error {
+        StorageError::RevisionConflict { current_revision } => {
+            WireFault::revision(current_revision)
+        }
+        StorageError::OptionsInvalid => WireFault::new("RUNTIME_OPTIONS_INVALID"),
+        StorageError::NotFound => WireFault::new("NOT_FOUND"),
+        StorageError::CursorInvalid => WireFault::new("CURSOR_INVALID"),
+        StorageError::IdempotencyConflict => WireFault::new("IDEMPOTENCY_CONFLICT"),
+        StorageError::LeaseHeld => WireFault::new("LEASE_HELD"),
+        StorageError::LeaseLost => WireFault::new("LEASE_LOST"),
+        StorageError::ClockUnsafe => WireFault::new("CLOCK_UNSAFE"),
+        StorageError::SequenceConflict => WireFault::new("SEQUENCE_CONFLICT"),
+        StorageError::SchemaNewerThanRuntime => WireFault::new("SCHEMA_NEWER_THAN_RUNTIME"),
+        StorageError::SchemaPathUnavailable => WireFault::new("SCHEMA_PATH_UNAVAILABLE"),
+        StorageError::MigrationLeaseLost => WireFault::new("MIGRATION_LEASE_LOST"),
+        StorageError::MigrationStepFailed => WireFault::new("MIGRATION_STEP_FAILED"),
+        StorageError::KeyNotFound => WireFault::new("KEY_NOT_FOUND"),
+        StorageError::PurgeUncertain => WireFault::new("PURGE_UNCERTAIN"),
+        StorageError::SecureContentUnavailable => WireFault::new("SECURE_CONTENT_UNAVAILABLE"),
+        StorageError::Corrupt => WireFault::new("STORAGE_CORRUPT"),
+        StorageError::Unavailable => WireFault::new("STORAGE_UNAVAILABLE"),
+    }
+}
+
+fn root_fault(fault: RootFault) -> WireFault {
+    WireFault {
+        code: fault.code,
+        current_revision: fault.current_revision,
+    }
+}
+
+fn receipt_fault(fault: policy_receipt::ReceiptFault) -> WireFault {
+    WireFault::new(fault.code)
+}
+
+fn handle_policy_receipt(
+    state: &HostState,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+) -> Result<Value, WireFault> {
+    let authority = state
+        .policy_receipts
+        .authority_for(transport_id)
+        .map_err(receipt_fault)?;
+    let now_ms = state
+        .clock
+        .sample()
+        .map_err(|_| WireFault::new("CLOCK_UNSAFE"))?
+        .monotonic_ms;
+    match operation {
+        "issue" => state.policy_receipts.issue(&authority, payload, now_ms),
+        "inspect" => state.policy_receipts.inspect(&authority, payload, now_ms),
+        "revoke" => state.policy_receipts.revoke(&authority, payload, now_ms),
+        _ => Err(policy_receipt::ReceiptFault {
+            code: "POLICY_RECEIPT_PROTOCOL_INVALID",
+        }),
+    }
+    .map_err(receipt_fault)
+}
+
+fn handle_root(
+    state: &HostState,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+) -> Result<Value, WireFault> {
+    let body = payload
+        .as_object()
+        .filter(|body| {
+            body.len() == 2 && body.contains_key("authority") && body.contains_key("input")
+        })
+        .ok_or(WireFault::new("ROOT_INPUT_INVALID"))?;
+    let authority_value = body
+        .get("authority")
+        .and_then(Value::as_object)
+        .filter(|authority| {
+            authority.len() == 2
+                && authority.contains_key("owner")
+                && authority.contains_key("runtimeInstanceId")
+        })
+        .ok_or(WireFault::new("ROOT_INPUT_INVALID"))?;
+    let owner = parse_owner(authority_value.get("owner"))
+        .map_err(|_| WireFault::new("ROOT_INPUT_INVALID"))?;
+    let runtime_instance_id = text(authority_value.get("runtimeInstanceId"))
+        .map_err(|_| WireFault::new("ROOT_INPUT_INVALID"))?;
+    let presented_authority = RootAuthority {
+        owner_digest: attested_owner(state, &owner)
+            .map_err(|_| WireFault::new("ROOT_GRANT_REQUIRED"))?,
+        runtime_instance_id: runtime_instance_id.to_owned(),
+    };
+    let authority = state
+        .roots
+        .authority_for_transport(transport_id)
+        .map_err(root_fault)?;
+    if presented_authority != authority {
+        return Err(WireFault::new("ROOT_GRANT_REQUIRED"));
+    }
+    let input = body
+        .get("input")
+        .ok_or(WireFault::new("ROOT_INPUT_INVALID"))?;
+    match operation {
+        "inspect" => state.roots.inspect(&authority, input),
+        "reauthorize" => state.roots.reauthorize(&authority, input),
+        "request" => state.roots.request(&authority, input),
+        "revoke" => state.roots.revoke(&authority, input),
+        _ => Err(RootFault::new("ROOT_PROTOCOL_INVALID")),
+    }
+    .map_err(root_fault)
+}
+
+pub(crate) fn exact<'a>(
+    value: &'a Value,
+    keys: &[&str],
+) -> Result<&'a Map<String, Value>, WireFault> {
+    let object = value
+        .as_object()
+        .ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    if object.len() != keys.len()
+        || keys.iter().any(|key| !object.contains_key(*key))
+        || object.keys().any(|key| !keys.contains(&key.as_str()))
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    Ok(object)
+}
+
+fn exact_allowed<'a>(
+    value: &'a Value,
+    required: &[&str],
+    allowed: &[&str],
+) -> Result<&'a Map<String, Value>, WireFault> {
+    let object = value
+        .as_object()
+        .ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    if required.iter().any(|key| !object.contains_key(*key))
+        || object.keys().any(|key| !allowed.contains(&key.as_str()))
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    Ok(object)
+}
+
+fn empty_object(value: &Value) -> bool {
+    value.as_object().is_some_and(Map::is_empty)
+}
+
+pub(crate) fn text<'a>(value: Option<&'a Value>) -> Result<&'a str, WireFault> {
+    let value = value
+        .and_then(Value::as_str)
+        .ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    if value.is_empty() || value.len() > 4_096 {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    Ok(value)
+}
+
+pub(crate) fn u32_number(value: Option<&Value>) -> Result<u32, WireFault> {
+    value
+        .and_then(Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))
+}
+
+fn u64_number(value: Option<&Value>) -> Result<u64, WireFault> {
+    value
+        .and_then(Value::as_u64)
+        .ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))
+}
+
+fn u64_decimal(value: Option<&Value>) -> Result<u64, WireFault> {
+    parse_canonical_u64(value.ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?)
+        .map_err(|_| WireFault::new("RUNTIME_OPTIONS_INVALID"))
+}
+
+pub(crate) fn bytes(value: Option<&Value>, maximum: usize) -> Result<Vec<u8>, WireFault> {
+    decode_canonical_base64(
+        value.ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?,
+        maximum,
+    )
+    .map_err(|_| WireFault::new("RUNTIME_OPTIONS_INVALID"))
+}
+
+pub(crate) fn parse_owner(value: Option<&Value>) -> Result<Owner, WireFault> {
+    let value = value.ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    let object = exact(value, &["appId", "ownerSubjectId"])?;
+    Ok(Owner {
+        app_id: text(object.get("appId"))?.to_owned(),
+        owner_subject_id: text(object.get("ownerSubjectId"))?.to_owned(),
+    })
+}
+
+pub(crate) fn attested_owner(state: &HostState, owner: &Owner) -> Result<String, WireFault> {
+    let expected_owner = state.owner_subject()?;
+    let handshakes = state
+        .handshakes
+        .lock()
+        .map_err(|_| WireFault::new("HOST_TRANSPORT_UNAVAILABLE"))?;
+    if !handshakes.app_is_attested(&owner.app_id, &owner.owner_subject_id, &expected_owner) {
+        return Err(WireFault::new("RUNTIME_IDENTITY_REJECTED"));
+    }
+    Ok(owner_digest(&owner.app_id, &owner.owner_subject_id))
+}
+
+fn parse_clock_shape(value: Option<&Value>) -> Result<MutationClock<'_>, WireFault> {
+    let value = value.ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    let object = exact(value, &["wallTimeMs", "monotonicMs", "clockFingerprint"])?;
+    let fingerprint = text(object.get("clockFingerprint"))?;
+    Ok(MutationClock {
+        wall_time_ms: u64_number(object.get("wallTimeMs"))?,
+        monotonic_ms: u64_number(object.get("monotonicMs"))?,
+        fingerprint,
+    })
+}
+
+fn authorize_clock(state: &HostState, clock: MutationClock<'_>) -> Result<(), WireFault> {
+    if !state.clock.matches_fingerprint(clock.fingerprint) {
+        return Err(WireFault::new("CLOCK_UNSAFE"));
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_clock<'a>(
+    state: &HostState,
+    value: Option<&'a Value>,
+) -> Result<MutationClock<'a>, WireFault> {
+    let clock = parse_clock_shape(value)?;
+    authorize_clock(state, clock)?;
+    Ok(clock)
+}
+
+fn parse_ref(value: Option<&Value>) -> Result<(String, u32), WireFault> {
+    let value = value.ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    let object = exact(value, &["kind", "id", "revision"])?;
+    if text(object.get("kind"))? != "secure-content" {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    Ok((
+        text(object.get("id"))?.to_owned(),
+        u32_number(object.get("revision"))?,
+    ))
+}
+
+fn string_array(value: Option<&Value>) -> Result<Vec<String>, WireFault> {
+    let values = value
+        .and_then(Value::as_array)
+        .ok_or(WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    let mut output = Vec::with_capacity(values.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for entry in values {
+        let step_id = text(Some(entry))?.to_owned();
+        if !seen.insert(step_id.clone()) {
+            return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+        }
+        output.push(step_id);
+    }
+    Ok(output)
+}
+
+fn fingerprint(prefix: &str, input: Value) -> String {
+    sha256_digest(
+        format!(
+            "{prefix}\0{}",
+            serde_json::to_string(&input).unwrap_or_default()
+        )
+        .as_bytes(),
+    )
+}
+
+fn snapshot_cursor(cursor: &AtomicCursor) -> Result<String, WireFault> {
+    let bytes = serde_json::to_vec(cursor).map_err(|_| WireFault::new("CURSOR_INVALID"))?;
+    Ok(STANDARD.encode(bytes))
+}
+
+fn parse_cursor(value: &str) -> Result<AtomicCursor, WireFault> {
+    let bytes = decode_canonical_base64(&Value::String(value.to_owned()), 4_096)
+        .map_err(|_| WireFault::new("CURSOR_INVALID"))?;
+    serde_json::from_slice(&bytes).map_err(|_| WireFault::new("CURSOR_INVALID"))
+}
+
+fn handle_atomic_commit(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact_allowed(
+        payload,
+        &[
+            "owner",
+            "kind",
+            "id",
+            "expectedRevision",
+            "value",
+            "codecId",
+            "codecVersion",
+            "idempotencyKey",
+            "inputFingerprint",
+            "clock",
+        ],
+        &[
+            "owner",
+            "kind",
+            "id",
+            "expectedRevision",
+            "value",
+            "codecId",
+            "codecVersion",
+            "idempotencyKey",
+            "inputFingerprint",
+            "leaseKey",
+            "leaseFence",
+            "clock",
+        ],
+    )?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let kind = text(body.get("kind"))?;
+    if kind == prologue_storage::permission_relation::SNAPSHOT_KIND {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let id = text(body.get("id"))?;
+    let value = match body.get("value") {
+        Some(Value::Null) => None,
+        value => Some(bytes(value, 8 * 1_024 * 1_024)?),
+    };
+    let codec_id = text(body.get("codecId"))?;
+    let codec_version = u32_number(body.get("codecVersion"))?;
+    let input_fingerprint = text(body.get("inputFingerprint"))?;
+    let clock = parse_clock(state, body.get("clock"))?;
+    let lease = match (body.get("leaseKey"), body.get("leaseFence")) {
+        (None, None) => None,
+        (Some(key), Some(fence)) => Some(AtomicLease {
+            key: text(Some(key))?,
+            fence: u64_decimal(Some(fence))?,
+        }),
+        _ => return Err(WireFault::new("RUNTIME_OPTIONS_INVALID")),
+    };
+    let server_fingerprint = fingerprint(
+        "prologue-atomic-commit-v1",
+        json!({
+            "ownerDigest": owner_digest, "kind": kind, "id": id, "expectedRevision": u32_number(body.get("expectedRevision"))?,
+            "valueDigest": value.as_ref().map(|bytes| sha256_digest(bytes)), "codecId": codec_id,
+            "codecVersion": codec_version, "leaseKey": lease.map(|lease| lease.key), "leaseFence": lease.map(|lease| lease.fence),
+        }),
+    );
+    let receipt = atomic::commit(
+        &state.store,
+        AtomicCommit {
+            owner_digest: &owner_digest,
+            kind,
+            id,
+            expected_revision: u32_number(body.get("expectedRevision"))?,
+            value: value.as_deref(),
+            codec_id,
+            codec_version,
+            idempotency_key: text(body.get("idempotencyKey"))?,
+            fingerprint: &server_fingerprint,
+            lease,
+            clock,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(json!({
+        "ref": { "kind": kind, "id": id, "revision": receipt.revision },
+        "previousRevision": receipt.previous_revision, "revision": receipt.revision,
+        "inputFingerprint": input_fingerprint, "valueDigest": receipt.value_digest,
+    }))
+}
+
+fn handle_atomic_get(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(payload, &["owner", "kind", "id", "codecId", "codecVersion"])?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let kind = text(body.get("kind"))?;
+    let id = text(body.get("id"))?;
+    let codec_id = text(body.get("codecId"))?;
+    let codec_version = u32_number(body.get("codecVersion"))?;
+    let record = atomic::get(&state.store, &owner_digest, kind, id).map_err(storage_fault)?;
+    let Some(record) = record else {
+        return Ok(Value::Null);
+    };
+    if record.codec_id != codec_id || record.codec_version != codec_version {
+        return Err(WireFault::new("STORAGE_CORRUPT"));
+    }
+    Ok(json!({
+        "ref": { "kind": kind, "id": id, "revision": record.revision },
+        "ownerDigest": owner_digest, "codecVersion": record.codec_version,
+        "value": STANDARD.encode(record.value), "valueDigest": record.value_digest,
+    }))
+}
+
+fn handle_atomic_list(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact_allowed(
+        payload,
+        &[
+            "owner",
+            "kind",
+            "queryFingerprint",
+            "limit",
+            "codecId",
+            "codecVersion",
+        ],
+        &[
+            "owner",
+            "kind",
+            "queryFingerprint",
+            "limit",
+            "cursor",
+            "codecId",
+            "codecVersion",
+        ],
+    )?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let kind = text(body.get("kind"))?;
+    if kind == prologue_storage::permission_relation::SNAPSHOT_KIND {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let query_fingerprint = text(body.get("queryFingerprint"))?;
+    let codec_id = text(body.get("codecId"))?;
+    let codec_version = u32_number(body.get("codecVersion"))?;
+    let limit = usize::try_from(u32_number(body.get("limit"))?)
+        .map_err(|_| WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    if limit == 0 || limit > 200 {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let window = atomic::list(&state.store, &owner_digest, kind, codec_id, codec_version)
+        .map_err(storage_fault)?;
+    let offset = if let Some(cursor) = body.get("cursor") {
+        let cursor = parse_cursor(text(Some(cursor))?)?;
+        if cursor.owner_digest != owner_digest
+            || cursor.kind != kind
+            || cursor.query_fingerprint != query_fingerprint
+            || cursor.codec_id != codec_id
+            || cursor.codec_version != codec_version
+            || cursor.snapshot_digest != window.snapshot_digest
+            || cursor.offset > window.records.len()
+        {
+            return Err(WireFault::new("CURSOR_INVALID"));
+        }
+        cursor.offset
+    } else {
+        0
+    };
+    let end = offset.saturating_add(limit).min(window.records.len());
+    let items = window.records[offset..end]
+        .iter()
+        .map(|record| {
+            json!({
+                "ref": { "kind": kind, "id": record.id, "revision": record.revision },
+                "ownerDigest": owner_digest, "codecVersion": record.codec_version,
+                "value": STANDARD.encode(&record.value), "valueDigest": record.value_digest,
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut output = Map::new();
+    output.insert("items".to_owned(), Value::Array(items));
+    output.insert(
+        "snapshotDigest".to_owned(),
+        Value::String(window.snapshot_digest.clone()),
+    );
+    if end < window.records.len() {
+        output.insert(
+            "nextCursor".to_owned(),
+            Value::String(snapshot_cursor(&AtomicCursor {
+                owner_digest,
+                kind: kind.to_owned(),
+                query_fingerprint: query_fingerprint.to_owned(),
+                codec_id: codec_id.to_owned(),
+                codec_version,
+                snapshot_digest: window.snapshot_digest,
+                offset: end,
+            })?),
+        );
+    }
+    Ok(Value::Object(output))
+}
+
+fn handle_journal_append(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let mode_body = exact_allowed(
+        payload,
+        &["mode", "owner", "streamKey"],
+        &[
+            "mode",
+            "owner",
+            "streamKey",
+            "expectedPhysicalOffset",
+            "bytes",
+            "leaseFence",
+            "identity",
+            "clock",
+        ],
+    )?;
+    let mode = text(mode_body.get("mode"))?;
+    let body = match mode {
+        "append" => exact_allowed(
+            payload,
+            &[
+                "mode",
+                "owner",
+                "streamKey",
+                "expectedPhysicalOffset",
+                "bytes",
+                "clock",
+            ],
+            &[
+                "mode",
+                "owner",
+                "streamKey",
+                "expectedPhysicalOffset",
+                "bytes",
+                "leaseFence",
+                "identity",
+                "clock",
+            ],
+        )?,
+        "inspect" => exact(payload, &["mode", "owner", "streamKey", "identity"])?,
+        _ => return Err(WireFault::new("RUNTIME_OPTIONS_INVALID")),
+    };
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let stream_key = text(body.get("streamKey"))?;
+    let identity = body
+        .get("identity")
+        .map(|value| -> Result<JournalAppendIdentity<'_>, WireFault> {
+            let identity = exact(value, &["idempotencyKey", "inputFingerprint"])?;
+            Ok(JournalAppendIdentity {
+                idempotency_key: text(identity.get("idempotencyKey"))?,
+                input_fingerprint: text(identity.get("inputFingerprint"))?,
+            })
+        })
+        .transpose()?;
+    if mode == "inspect" {
+        return match journal::inspect_append(
+            &state.store,
+            &owner_digest,
+            stream_key,
+            identity.ok_or_else(|| WireFault::new("RUNTIME_OPTIONS_INVALID"))?,
+        )
+        .map_err(storage_fault)?
+        {
+            JournalAppendInspection::Absent => Ok(json!({ "kind": "absent" })),
+            JournalAppendInspection::Conflict => Ok(json!({ "kind": "conflict" })),
+            JournalAppendInspection::Committed(receipt) => {
+                Ok(json!({ "kind": "committed", "receipt": journal_receipt_value(receipt) }))
+            }
+        };
+    }
+    let lease = body
+        .get("leaseFence")
+        .map(|fence| -> Result<JournalLease<'_>, WireFault> {
+            Ok(JournalLease {
+                key: stream_key,
+                fence: u64_decimal(Some(fence))?,
+            })
+        })
+        .transpose()?;
+    let receipt = journal::append(
+        &state.store,
+        JournalAppend {
+            owner_digest: &owner_digest,
+            stream_key,
+            expected_physical_offset: u64_decimal(body.get("expectedPhysicalOffset"))?,
+            bytes: &bytes(body.get("bytes"), 1_048_576)?,
+            lease,
+            identity,
+            clock: parse_clock(state, body.get("clock"))?,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(journal_receipt_value(receipt))
+}
+
+fn journal_receipt_value(receipt: journal::JournalReceipt) -> Value {
+    let mut output = Map::from_iter([
+        ("streamKey".to_owned(), Value::String(receipt.stream_key)),
+        (
+            "physicalOffset".to_owned(),
+            Value::String(receipt.physical_offset.to_string()),
+        ),
+        ("digest".to_owned(), Value::String(receipt.digest)),
+    ]);
+    if let Some(lease_fence) = receipt.lease_fence {
+        output.insert(
+            "leaseFence".to_owned(),
+            Value::String(lease_fence.to_string()),
+        );
+    }
+    Value::Object(output)
+}
+
+fn handle_journal_read(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact_allowed(
+        payload,
+        &["owner", "streamKey", "limit"],
+        &["owner", "streamKey", "afterPhysicalOffset", "limit"],
+    )?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let limit = usize::try_from(u32_number(body.get("limit"))?)
+        .map_err(|_| WireFault::new("RUNTIME_OPTIONS_INVALID"))?;
+    let entries = journal::read(
+        &state.store,
+        &owner_digest,
+        text(body.get("streamKey"))?,
+        body.get("afterPhysicalOffset")
+            .map(|value| u64_decimal(Some(value)))
+            .transpose()?,
+        limit,
+    )
+    .map_err(storage_fault)?;
+    let end = entries.len() < limit;
+    Ok(
+        json!({ "entries": entries.into_iter().map(|entry| json!({ "physicalOffset": entry.physical_offset.to_string(), "bytes": STANDARD.encode(entry.bytes), "digest": entry.digest })).collect::<Vec<_>>(), "end": end }),
+    )
+}
+
+fn parse_lease_clock(clock: MutationClock<'_>) -> LeaseClock<'_> {
+    LeaseClock {
+        wall_time_ms: clock.wall_time_ms,
+        monotonic_ms: clock.monotonic_ms,
+        fingerprint: clock.fingerprint,
+    }
+}
+
+fn lease_value(snapshot: lease::LeaseSnapshot) -> Value {
+    json!({ "key": snapshot.key, "holder": snapshot.holder, "fence": snapshot.fence.to_string(), "expiresAtMs": snapshot.expires_at_ms, "expiresAtMonotonicMs": snapshot.expires_at_monotonic_ms, "clockFingerprint": snapshot.clock_fingerprint })
+}
+
+fn handle_lease_acquire(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(payload, &["owner", "key", "holder", "ttlMs", "clock"])?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let clock = parse_clock(state, body.get("clock"))?;
+    lease::acquire(
+        &state.store,
+        &owner_digest,
+        text(body.get("key"))?,
+        text(body.get("holder"))?,
+        u64_number(body.get("ttlMs"))?,
+        parse_lease_clock(clock),
+    )
+    .map(lease_value)
+    .map_err(storage_fault)
+}
+
+fn handle_lease_renew(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(
+        payload,
+        &["owner", "key", "holder", "fence", "ttlMs", "clock"],
+    )?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let clock = parse_clock(state, body.get("clock"))?;
+    lease::renew(
+        &state.store,
+        &owner_digest,
+        text(body.get("key"))?,
+        text(body.get("holder"))?,
+        u64_decimal(body.get("fence"))?,
+        u64_number(body.get("ttlMs"))?,
+        parse_lease_clock(clock),
+    )
+    .map(lease_value)
+    .map_err(storage_fault)
+}
+
+fn handle_lease_release(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(payload, &["owner", "key", "holder", "fence"])?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let key = text(body.get("key"))?;
+    let holder = text(body.get("holder"))?;
+    let fence = u64_decimal(body.get("fence"))?;
+    lease::release(&state.store, &owner_digest, key, holder, fence).map_err(storage_fault)?;
+    Ok(json!({ "key": key, "holder": holder, "fence": fence.to_string(), "released": true }))
+}
+
+fn handle_schema_inspect(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(payload, &["owner", "namespace"])?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let inspection = schema::inspect(&state.store, &owner_digest, text(body.get("namespace"))?)
+        .map_err(storage_fault)?;
+    Ok(
+        json!({ "currentVersion": inspection.current_version, "integrityDigest": inspection.integrity_digest }),
+    )
+}
+
+fn handle_schema_apply(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(
+        payload,
+        &[
+            "owner",
+            "namespace",
+            "currentVersion",
+            "targetVersion",
+            "stepIds",
+            "leaseFence",
+            "idempotencyKey",
+            "clock",
+        ],
+    )?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let namespace = text(body.get("namespace"))?;
+    let current_version = u32_number(body.get("currentVersion"))?;
+    let target_version = u32_number(body.get("targetVersion"))?;
+    let step_ids = string_array(body.get("stepIds"))?;
+    let lease_fence = u64_decimal(body.get("leaseFence"))?;
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    let clock = parse_clock_shape(body.get("clock"))?;
+    let server_fingerprint = fingerprint(
+        "prologue-schema-apply-v1",
+        json!({ "ownerDigest": owner_digest, "namespace": namespace, "currentVersion": current_version, "targetVersion": target_version, "stepIds": step_ids }),
+    );
+    schema::preflight_identity(
+        &state.store,
+        &owner_digest,
+        namespace,
+        idempotency_key,
+        &server_fingerprint,
+    )
+    .map_err(storage_fault)?;
+    authorize_clock(state, clock)?;
+    let receipt = schema::apply(
+        &state.store,
+        SchemaApply {
+            owner_digest: &owner_digest,
+            namespace,
+            current_version,
+            target_version,
+            step_ids: &step_ids,
+            lease_key: "runtime-schema",
+            lease_fence,
+            idempotency_key,
+            fingerprint: &server_fingerprint,
+            clock,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(
+        json!({ "currentVersion": receipt.current_version, "targetVersion": receipt.target_version, "stepReceipts": receipt.step_receipts.into_iter().map(|step| json!({ "stepId": step.step_id, "state": step.state, "digest": step.digest })).collect::<Vec<_>>() }),
+    )
+}
+
+fn handle_secure_provision(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(payload, &["owner", "aad", "purpose", "idempotencyKey"])?;
+    if body.get("purpose") != Some(&Value::String("session".to_owned())) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let aad = text(body.get("aad"))?;
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    let reference = secure_reference().map_err(storage_fault)?;
+    let receipt_digest = sha256_digest(
+        format!(
+            "prologue-secure-provision-receipt-v1\0{owner_digest}\0{reference}\0{idempotency_key}"
+        )
+        .as_bytes(),
+    );
+    let receipt = secure_store::create_with(
+        &state.store,
+        SecureCreate {
+            owner_digest: &owner_digest,
+            operation: "provision-key-scope",
+            idempotency_key,
+            fingerprint: &provision_fingerprint(&owner_digest, aad),
+            ref_id: &reference,
+            content_kind: "key_scope",
+            aad_digest: &aad_digest(aad),
+            digest: &receipt_digest,
+        },
+        || provision_material(&state.vault, &owner_digest, &reference, aad),
+    )
+    .map_err(storage_fault)?;
+    Ok(
+        json!({ "ref": { "kind": "secure-content", "id": receipt.ref_id, "revision": receipt.revision }, "digest": receipt.digest }),
+    )
+}
+
+fn handle_secure_write(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(payload, &["owner", "aad", "plaintext", "idempotencyKey"])?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let aad = text(body.get("aad"))?;
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    let reference = secure_reference().map_err(storage_fault)?;
+    let mut plaintext = bytes(body.get("plaintext"), 65_536)?;
+    let server_fingerprint = state
+        .vault
+        .write_fingerprint(&owner_digest, aad, &plaintext)
+        .map_err(storage_fault)?;
+    let receipt_digest = sha256_digest(
+        format!("prologue-secure-write-receipt-v1\0{owner_digest}\0{reference}\0{idempotency_key}")
+            .as_bytes(),
+    );
+    let outcome = secure_store::create_with(
+        &state.store,
+        SecureCreate {
+            owner_digest: &owner_digest,
+            operation: "write",
+            idempotency_key,
+            fingerprint: &server_fingerprint,
+            ref_id: &reference,
+            content_kind: "content",
+            aad_digest: &aad_digest(aad),
+            digest: &receipt_digest,
+        },
+        || write_material(&state.vault, &owner_digest, &reference, aad, &plaintext),
+    );
+    plaintext.zeroize();
+    let receipt = outcome.map_err(storage_fault)?;
+    Ok(
+        json!({ "ref": { "kind": "secure-content", "id": receipt.ref_id, "revision": receipt.revision }, "digest": receipt.digest }),
+    )
+}
+
+fn token_reference() -> Result<String, WireFault> {
+    let mut bytes = [0_u8; 24];
+    fill(&mut bytes).map_err(|_| WireFault::new("SECURE_CONTENT_UNAVAILABLE"))?;
+    let reference = format!("use:{}", URL_SAFE_NO_PAD.encode(bytes));
+    bytes.zeroize();
+    Ok(reference)
+}
+
+fn handle_secure_authorize(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(
+        payload,
+        &[
+            "owner",
+            "ref",
+            "purpose",
+            "requestDigest",
+            "issuedAt",
+            "ttlMs",
+            "expiresAtMs",
+            "expiresAtMonotonicMs",
+            "singleUse",
+        ],
+    )?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let (ref_id, revision) = parse_ref(body.get("ref"))?;
+    let purpose = text(body.get("purpose"))?;
+    if purpose != "provider_auth" && purpose != "resource_decrypt" {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let issued = parse_clock(state, body.get("issuedAt"))?;
+    let ttl_ms = u64_number(body.get("ttlMs"))?;
+    let expires_at_ms = u64_number(body.get("expiresAtMs"))?;
+    let expires_at_monotonic_ms = u64_number(body.get("expiresAtMonotonicMs"))?;
+    if ttl_ms != 60_000
+        || body.get("singleUse") != Some(&Value::Bool(true))
+        || issued.wall_time_ms.checked_add(ttl_ms) != Some(expires_at_ms)
+        || issued.monotonic_ms.checked_add(ttl_ms) != Some(expires_at_monotonic_ms)
+    {
+        return Err(WireFault::new("CLOCK_UNSAFE"));
+    }
+    let token = token_reference()?;
+    secure_store::authorize(
+        &state.store,
+        SecureAuthorize {
+            owner_digest: &owner_digest,
+            ref_id: &ref_id,
+            revision,
+            token_ref: &token,
+            purpose,
+            request_digest: text(body.get("requestDigest"))?,
+            expires_at_monotonic_ms,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(json!({ "useTokenRef": token, "expiresAtMs": expires_at_ms }))
+}
+
+fn handle_secure_destroy(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(
+        payload,
+        &["owner", "ref", "expectedRevision", "idempotencyKey"],
+    )?;
+    let owner = parse_owner(body.get("owner"))?;
+    let owner_digest = attested_owner(state, &owner)?;
+    let (ref_id, revision) = parse_ref(body.get("ref"))?;
+    let expected_revision = u32_number(body.get("expectedRevision"))?;
+    if revision != expected_revision {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    let server_fingerprint = fingerprint(
+        "prologue-secure-destroy-v1",
+        json!({ "ownerDigest": owner_digest, "refId": ref_id, "expectedRevision": expected_revision }),
+    );
+    let digest = sha256_digest(
+        format!(
+            "prologue-secure-destroy-receipt-v1\0{owner_digest}\0{ref_id}\0{expected_revision}"
+        )
+        .as_bytes(),
+    );
+    let receipt = secure_store::destroy(
+        &state.store,
+        &owner_digest,
+        &ref_id,
+        expected_revision,
+        idempotency_key,
+        &server_fingerprint,
+        &digest,
+    )
+    .map_err(storage_fault)?;
+    Ok(
+        json!({ "ref": { "kind": "secure-content", "id": receipt.ref_id, "revision": receipt.revision }, "keyDestroyed": true, "cleanup": receipt.cleanup, "idempotencyKey": idempotency_key }),
+    )
+}

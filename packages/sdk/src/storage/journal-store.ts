@@ -2,7 +2,12 @@ import { deriveOwnerNamespaceDigest } from "../kernel/identity.js";
 import { sha256Digest } from "../kernel/sha256.js";
 import { createRuntimeHostError } from "../host/errors.js";
 import type { RuntimeHostErrorCode } from "../host/errors.js";
-import type { JournalStorePort } from "../host/contract.js";
+import type {
+  JournalAppendIdentity,
+  JournalAppendInspection,
+  JournalAppendReceipt,
+  JournalStorePort,
+} from "../host/contract.js";
 import type { LeaseFenceValidator } from "./lease-store.js";
 
 export interface JournalStoreKernelOptions {
@@ -26,6 +31,7 @@ const PUBLIC_ERROR_CODES = [
   "STORAGE_CORRUPT",
   "STORAGE_UNAVAILABLE",
   "SEQUENCE_CONFLICT",
+  "IDEMPOTENCY_CONFLICT",
   "LEASE_LOST",
   "CLOCK_UNSAFE",
 ] as const satisfies readonly RuntimeHostErrorCode[];
@@ -51,6 +57,13 @@ interface PreparedAppend {
   readonly expectedPhysicalOffset: bigint;
   readonly bytes: Uint8Array;
   readonly leaseFence?: bigint;
+  readonly identity?: JournalAppendIdentity;
+}
+
+interface PreparedInspection {
+  readonly owner: PreparedOwner;
+  readonly streamKey: string;
+  readonly identity: JournalAppendIdentity;
 }
 
 interface PreparedRead {
@@ -66,9 +79,17 @@ interface JournalEntryState {
   readonly digest: `sha256:${string}`;
 }
 
+interface JournalIdentityState {
+  readonly inputFingerprint: `sha256:${string}`;
+  readonly expectedPhysicalOffset: bigint;
+  readonly bytesDigest: `sha256:${string}`;
+  readonly receipt: JournalAppendReceipt;
+}
+
 interface JournalStreamState {
   nextPhysicalOffset: bigint;
   readonly entries: Map<bigint, JournalEntryState>;
+  readonly identities: Map<string, JournalIdentityState>;
 }
 
 interface RecoveredError {
@@ -170,6 +191,16 @@ function isDigest(value: unknown): value is `sha256:${string}` {
   return typeof value === "string" && DIGEST_PATTERN.test(value);
 }
 
+function prepareIdentity(value: unknown): JournalAppendIdentity {
+  const values = readClosedDataObject(value, ["idempotencyKey", "inputFingerprint"]);
+  const idempotencyKey = values?.get("idempotencyKey");
+  const inputFingerprint = values?.get("inputFingerprint");
+  if (!isStreamKey(idempotencyKey) || !isDigest(inputFingerprint)) {
+    return hostFault("RUNTIME_OPTIONS_INVALID");
+  }
+  return Object.freeze({ idempotencyKey, inputFingerprint });
+}
+
 function isSafeRef(value: unknown): value is string {
   return typeof value === "string" &&
     hasUtf8ByteLength(value, 1, 256) &&
@@ -226,7 +257,7 @@ function prepareAppend(input: unknown): PreparedAppend {
   const values = readClosedDataObject(
     input,
     ["owner", "streamKey", "expectedPhysicalOffset", "bytes"],
-    ["leaseFence"],
+    ["leaseFence", "identity"],
   );
   const owner = prepareOwner(values?.get("owner"));
   const streamKey = values?.get("streamKey");
@@ -234,6 +265,7 @@ function prepareAppend(input: unknown): PreparedAppend {
   const bytes = copyBytes(values?.get("bytes"));
   const hasLeaseFence = values?.has("leaseFence") ?? false;
   const leaseFence = values?.get("leaseFence");
+  const hasIdentity = values?.has("identity") ?? false;
   if (
     !isStreamKey(streamKey) ||
     !isOffset(expectedPhysicalOffset) ||
@@ -249,11 +281,25 @@ function prepareAppend(input: unknown): PreparedAppend {
     expectedPhysicalOffset: bigint;
     bytes: Uint8Array;
     leaseFence?: bigint;
+    identity?: JournalAppendIdentity;
   } = { owner, streamKey, expectedPhysicalOffset, bytes };
   if (hasLeaseFence) {
     prepared.leaseFence = leaseFence as bigint;
   }
+  if (hasIdentity) {
+    prepared.identity = prepareIdentity(values?.get("identity"));
+  }
   return Object.freeze(prepared);
+}
+
+function prepareInspection(input: unknown): PreparedInspection {
+  const values = readClosedDataObject(input, ["owner", "streamKey", "identity"]);
+  const owner = prepareOwner(values?.get("owner"));
+  const streamKey = values?.get("streamKey");
+  if (!isStreamKey(streamKey)) {
+    return hostFault("RUNTIME_OPTIONS_INVALID");
+  }
+  return Object.freeze({ owner, streamKey, identity: prepareIdentity(values?.get("identity")) });
 }
 
 function prepareRead(input: unknown): PreparedRead {
@@ -408,7 +454,9 @@ function assertStreamInvariant(stream: JournalStreamState): void {
     typeof stream.nextPhysicalOffset !== "bigint" ||
     stream.nextPhysicalOffset < 0n ||
     stream.nextPhysicalOffset > EXHAUSTED_OFFSET ||
-    !(stream.entries instanceof Map)
+    !(stream.entries instanceof Map) ||
+    !(stream.identities instanceof Map) ||
+    stream.identities.size > stream.entries.size
   ) {
     return hostFault("STORAGE_CORRUPT");
   }
@@ -425,6 +473,9 @@ function assertStreamInvariant(stream: JournalStreamState): void {
   if (expectedOffset !== stream.nextPhysicalOffset) {
     return hostFault("STORAGE_CORRUPT");
   }
+  for (const [key, identity] of stream.identities) {
+    assertIdentityInvariant(stream, key, identity);
+  }
 }
 
 function assertAppendStreamInvariant(stream: JournalStreamState): void {
@@ -432,7 +483,9 @@ function assertAppendStreamInvariant(stream: JournalStreamState): void {
     typeof stream.nextPhysicalOffset !== "bigint" ||
     stream.nextPhysicalOffset < 0n ||
     stream.nextPhysicalOffset > EXHAUSTED_OFFSET ||
-    !(stream.entries instanceof Map)
+    !(stream.entries instanceof Map) ||
+    !(stream.identities instanceof Map) ||
+    stream.identities.size > stream.entries.size
   ) {
     return hostFault("STORAGE_CORRUPT");
   }
@@ -460,8 +513,46 @@ function freshReceipt(
   streamKey: string,
   physicalOffset: bigint,
   digest: `sha256:${string}`,
-): Readonly<{ streamKey: string; physicalOffset: bigint; digest: string }> {
-  return Object.freeze({ streamKey, physicalOffset, digest });
+  leaseFence?: bigint,
+): JournalAppendReceipt {
+  return Object.freeze({
+    streamKey,
+    physicalOffset,
+    digest,
+    ...(leaseFence === undefined ? {} : { leaseFence }),
+  });
+}
+
+function assertIdentityInvariant(
+  stream: JournalStreamState,
+  key: string,
+  identity: JournalIdentityState,
+): JournalAppendReceipt {
+  if (
+    !isStreamKey(key) ||
+    !isDigest(identity.inputFingerprint) ||
+    !isOffset(identity.expectedPhysicalOffset) ||
+    !isDigest(identity.bytesDigest) ||
+    identity.receipt.physicalOffset !== identity.expectedPhysicalOffset ||
+    identity.receipt.digest !== identity.bytesDigest ||
+    (identity.receipt.leaseFence !== undefined && !isOffset(identity.receipt.leaseFence))
+  ) {
+    return hostFault("STORAGE_CORRUPT");
+  }
+  const entry = stream.entries.get(identity.expectedPhysicalOffset);
+  if (!entry) {
+    return hostFault("STORAGE_CORRUPT");
+  }
+  assertEntryInvariant(entry, identity.expectedPhysicalOffset);
+  if (entry.digest !== identity.bytesDigest || sha256Digest(entry.bytes) !== identity.bytesDigest) {
+    return hostFault("STORAGE_CORRUPT");
+  }
+  return freshReceipt(
+    identity.receipt.streamKey,
+    identity.receipt.physicalOffset,
+    identity.bytesDigest,
+    identity.receipt.leaseFence,
+  );
 }
 
 function emptyPage(): Readonly<{
@@ -539,9 +630,32 @@ export function createJournalStoreKernel(
     streamKey: string;
     physicalOffset: bigint;
     digest: string;
+    leaseFence?: bigint;
   }> {
-    assertFence(command);
     const stream = getStream(command.owner, command.streamKey);
+    const commandDigest = sha256Digest(command.bytes);
+    if (!isDigest(commandDigest)) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+    if (command.identity && stream) {
+      const retained = stream.identities.get(command.identity.idempotencyKey);
+      if (retained) {
+        const receipt = assertIdentityInvariant(stream, command.identity.idempotencyKey, retained);
+        if (retained.inputFingerprint !== command.identity.inputFingerprint) {
+          return hostFault("IDEMPOTENCY_CONFLICT");
+        }
+        if (
+          retained.expectedPhysicalOffset !== command.expectedPhysicalOffset ||
+          retained.bytesDigest !== commandDigest ||
+          receipt.streamKey !== command.streamKey
+        ) {
+          return hostFault("STORAGE_CORRUPT");
+        }
+        return receipt;
+      }
+    }
+
+    assertFence(command);
     const nextOffset = stream?.nextPhysicalOffset ?? 0n;
     if (stream) {
       assertAppendStreamInvariant(stream);
@@ -561,10 +675,7 @@ export function createJournalStoreKernel(
       return hostFault("STORAGE_UNAVAILABLE");
     }
 
-    const digest = sha256Digest(command.bytes);
-    if (!isDigest(digest)) {
-      return hostFault("STORAGE_CORRUPT");
-    }
+    const digest = commandDigest;
     const nextPhysicalOffset = nextOffset === U64_MAX ? EXHAUSTED_OFFSET : nextOffset + 1n;
     const entry: JournalEntryState = Object.freeze({
       physicalOffset: nextOffset,
@@ -581,6 +692,7 @@ export function createJournalStoreKernel(
       const nextStream: JournalStreamState = {
         nextPhysicalOffset,
         entries: nextEntries,
+        identities: new Map<string, JournalIdentityState>(),
       };
       let ownerStreams = streams.get(command.owner.namespaceDigest);
       if (!ownerStreams) {
@@ -590,9 +702,42 @@ export function createJournalStoreKernel(
       ownerStreams.set(command.streamKey, nextStream);
       streamCount += 1;
     }
+    const committedStream = getStream(command.owner, command.streamKey);
+    if (!committedStream) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+    const receipt = freshReceipt(command.streamKey, nextOffset, digest, command.leaseFence);
+    if (command.identity) {
+      committedStream.identities.set(command.identity.idempotencyKey, Object.freeze({
+        inputFingerprint: command.identity.inputFingerprint,
+        expectedPhysicalOffset: nextOffset,
+        bytesDigest: digest,
+        receipt,
+      }));
+    }
     entryCount += 1;
     privateByteCount += command.bytes.byteLength;
-    return freshReceipt(command.streamKey, nextOffset, digest);
+    return receipt;
+  }
+
+  function transitionInspection(command: PreparedInspection): JournalAppendInspection {
+    const stream = getStream(command.owner, command.streamKey);
+    if (!stream) {
+      return Object.freeze({ kind: "absent" });
+    }
+    assertStreamInvariant(stream);
+    const retained = stream.identities.get(command.identity.idempotencyKey);
+    if (!retained) {
+      return Object.freeze({ kind: "absent" });
+    }
+    const receipt = assertIdentityInvariant(stream, command.identity.idempotencyKey, retained);
+    if (receipt.streamKey !== command.streamKey) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+    if (retained.inputFingerprint !== command.identity.inputFingerprint) {
+      return Object.freeze({ kind: "conflict" });
+    }
+    return Object.freeze({ kind: "committed", receipt });
   }
 
   function transitionRead(command: PreparedRead): Readonly<{
@@ -673,5 +818,19 @@ export function createJournalStoreKernel(
     }
   });
 
-  return Object.freeze({ append, read });
+  const inspectAppend: JournalStorePort["inspectAppend"] = Object.freeze((command) => {
+    let prepared: PreparedInspection;
+    try {
+      prepared = prepareInspection(command);
+    } catch (error) {
+      return Promise.reject(normalizePublicFailure(error));
+    }
+    try {
+      return Promise.resolve(runGate(() => transitionInspection(prepared)));
+    } catch (error) {
+      return Promise.reject(normalizePublicFailure(error));
+    }
+  });
+
+  return Object.freeze({ append, inspectAppend, read });
 }

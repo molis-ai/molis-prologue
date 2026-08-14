@@ -1,0 +1,33 @@
+fn main() {
+    // Generate Tauri's command permission inputs from this exact closed list.
+    tauri_plugin::Builder::new(&[
+        "atomic_commit_v1",
+        "atomic_get_v1",
+        "atomic_list_v1",
+        "clock_sample_v1",
+        "handshake_v1",
+        "journal_append_v1",
+        "journal_read_v1",
+        "lease_acquire_v1",
+        "lease_release_v1",
+        "lease_renew_v1",
+        "permission_rule_set_reference_inspect_v1",
+        "permission_rule_set_tombstone_v1",
+        "permission_snapshot_get_v1",
+        "permission_snapshot_publish_v1",
+        "policy_receipt_inspect_v1",
+        "policy_receipt_issue_v1",
+        "policy_receipt_revoke_v1",
+        "root_inspect_v1",
+        "root_reauthorize_v1",
+        "root_request_v1",
+        "root_revoke_v1",
+        "schema_apply_v1",
+        "schema_inspect_v1",
+        "secure_authorize_use_v1",
+        "secure_destroy_v1",
+        "secure_provision_key_scope_v1",
+        "secure_write_v1",
+    ])
+    .build();
+}

@@ -1,0 +1,416 @@
+use prologue_host_contract::sha256_digest;
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    SqliteStore, StorageError,
+    lease::{LeaseClock, assert_current_fence_in_transaction},
+    sqlite::{MutationClock, assert_mutation_clock, to_i64, to_u64},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtomicLease<'a> {
+    pub key: &'a str,
+    pub fence: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtomicCommit<'a> {
+    pub owner_digest: &'a str,
+    pub kind: &'a str,
+    pub id: &'a str,
+    pub expected_revision: u32,
+    pub value: Option<&'a [u8]>,
+    pub codec_id: &'a str,
+    pub codec_version: u32,
+    pub idempotency_key: &'a str,
+    pub fingerprint: &'a str,
+    pub lease: Option<AtomicLease<'a>>,
+    pub clock: MutationClock<'a>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AtomicReceipt {
+    pub kind: String,
+    pub id: String,
+    pub previous_revision: u32,
+    pub revision: u32,
+    pub value_digest: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtomicRecord {
+    pub revision: u32,
+    pub codec_id: String,
+    pub codec_version: u32,
+    pub value: Vec<u8>,
+    pub value_digest: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtomicListRecord {
+    pub id: String,
+    pub revision: u32,
+    pub codec_id: String,
+    pub codec_version: u32,
+    pub value: Vec<u8>,
+    pub value_digest: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtomicList {
+    pub records: Vec<AtomicListRecord>,
+    pub snapshot_digest: String,
+}
+
+pub(crate) const RESERVED_SNAPSHOT_KIND: &str = "permission-snapshot";
+
+fn reject_reserved_kind(kind: &str) -> Result<(), StorageError> {
+    if kind == RESERVED_SNAPSHOT_KIND {
+        return Err(StorageError::OptionsInvalid);
+    }
+    Ok(())
+}
+
+fn validate_input(input: &AtomicCommit<'_>) -> Result<(), StorageError> {
+    if input.owner_digest.is_empty()
+        || input.kind.is_empty()
+        || input.id.is_empty()
+        || input.codec_id.is_empty()
+        || input.idempotency_key.is_empty()
+        || input.fingerprint.is_empty()
+        || input.lease.is_some_and(|lease| lease.key.is_empty())
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    Ok(())
+}
+
+fn lease_clock(clock: MutationClock<'_>) -> LeaseClock<'_> {
+    LeaseClock {
+        wall_time_ms: clock.wall_time_ms,
+        monotonic_ms: clock.monotonic_ms,
+        fingerprint: clock.fingerprint,
+    }
+}
+
+/// Writes exactly one atomic record (or a durable deletion tombstone) under
+/// retained idempotency, an attested clock epoch and optional current fence.
+pub fn commit(store: &SqliteStore, input: AtomicCommit<'_>) -> Result<AtomicReceipt, StorageError> {
+    reject_reserved_kind(input.kind)?;
+    validate_input(&input)?;
+    store.immediate(|transaction| {
+        let replay: Option<(String, String)> = transaction
+            .query_row(
+                "SELECT fingerprint, receipt_json FROM atomic_idempotency
+                 WHERE owner_digest = ?1 AND operation = 'commit' AND idempotency_key = ?2",
+                params![input.owner_digest, input.idempotency_key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|_| StorageError::Unavailable)?;
+        if let Some((fingerprint, receipt)) = replay {
+            if fingerprint != input.fingerprint {
+                return Err(StorageError::IdempotencyConflict);
+            }
+            return serde_json::from_str(&receipt).map_err(|_| StorageError::Corrupt);
+        }
+        // An explicit same-key recovery publishes no new clock or fence fact.
+        // It must survive a later writer and an expired lease exactly as its
+        // retained receipt did, before any current-state authorization check.
+        assert_mutation_clock(transaction, input.owner_digest, input.clock)?;
+        if let Some(lease) = input.lease {
+            assert_current_fence_in_transaction(
+                transaction,
+                input.owner_digest,
+                lease.key,
+                lease.fence,
+                lease_clock(input.clock),
+            )?;
+        }
+
+        let current: Option<i64> = transaction
+            .query_row(
+                "SELECT revision FROM atomic_records WHERE owner_digest = ?1 AND kind = ?2 AND id = ?3",
+                params![input.owner_digest, input.kind, input.id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| StorageError::Unavailable)?;
+        let observed = current.map(to_u64).transpose()?.unwrap_or(0);
+        if observed != u64::from(input.expected_revision) {
+            return Err(StorageError::RevisionConflict {
+                current_revision: u32::try_from(observed).map_err(|_| StorageError::Corrupt)?,
+            });
+        }
+        let revision = input.expected_revision.checked_add(1).ok_or(StorageError::OptionsInvalid)?;
+        let value_digest = input.value.map(sha256_digest);
+        let deleted = i64::from(input.value.is_none());
+        transaction
+            .execute(
+                "INSERT INTO atomic_records (owner_digest, kind, id, revision, codec_id, codec_version, value, value_digest, deleted)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(owner_digest, kind, id) DO UPDATE SET
+                   revision = excluded.revision, codec_id = excluded.codec_id,
+                   codec_version = excluded.codec_version, value = excluded.value,
+                   value_digest = excluded.value_digest, deleted = excluded.deleted",
+                params![
+                    input.owner_digest,
+                    input.kind,
+                    input.id,
+                    to_i64(u64::from(revision))?,
+                    input.codec_id,
+                    to_i64(u64::from(input.codec_version))?,
+                    input.value,
+                    value_digest,
+                    deleted,
+                ],
+            )
+            .map_err(|_| StorageError::Unavailable)?;
+        let receipt = AtomicReceipt {
+            kind: input.kind.to_owned(),
+            id: input.id.to_owned(),
+            previous_revision: input.expected_revision,
+            revision,
+            value_digest,
+        };
+        let receipt_json = serde_json::to_string(&receipt).map_err(|_| StorageError::Corrupt)?;
+        transaction
+            .execute(
+                "INSERT INTO atomic_idempotency (owner_digest, operation, idempotency_key, fingerprint, receipt_json)
+                 VALUES (?1, 'commit', ?2, ?3, ?4)",
+                params![input.owner_digest, input.idempotency_key, input.fingerprint, receipt_json],
+            )
+            .map_err(|_| StorageError::Unavailable)?;
+        Ok(receipt)
+    })
+}
+
+pub fn get(
+    store: &SqliteStore,
+    owner_digest: &str,
+    kind: &str,
+    id: &str,
+) -> Result<Option<AtomicRecord>, StorageError> {
+    if owner_digest.is_empty() || kind.is_empty() || id.is_empty() {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.immediate(|transaction| {
+        transaction
+            .query_row(
+                "SELECT revision, codec_id, codec_version, value, value_digest, deleted
+                 FROM atomic_records WHERE owner_digest = ?1 AND kind = ?2 AND id = ?3",
+                params![owner_digest, kind, id],
+                |row| {
+                    let deleted = row.get::<_, i64>(5)? != 0;
+                    if deleted {
+                        return Err(rusqlite::Error::QueryReturnedNoRows);
+                    }
+                    Ok(AtomicRecord {
+                        revision: u32::try_from(row.get::<_, i64>(0)?)
+                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                        codec_id: row.get(1)?,
+                        codec_version: u32::try_from(row.get::<_, i64>(2)?)
+                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                        value: row.get(3)?,
+                        value_digest: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|_| StorageError::Unavailable)
+    })
+}
+
+/// Returns the full raw window for a Host-owned cursor. The caller may slice
+/// it after validating its opaque cursor; this function never decodes a domain
+/// value.
+pub fn list(
+    store: &SqliteStore,
+    owner_digest: &str,
+    kind: &str,
+    codec_id: &str,
+    codec_version: u32,
+) -> Result<AtomicList, StorageError> {
+    reject_reserved_kind(kind)?;
+    if owner_digest.is_empty() || kind.is_empty() || codec_id.is_empty() {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.immediate(|transaction| {
+        let mut statement = transaction
+            .prepare(
+                "SELECT id, revision, codec_id, codec_version, value, value_digest
+                 FROM atomic_records
+                 WHERE owner_digest = ?1 AND kind = ?2 AND codec_id = ?3 AND codec_version = ?4 AND deleted = 0
+                 ORDER BY id COLLATE BINARY ASC, revision ASC",
+            )
+            .map_err(|_| StorageError::Unavailable)?;
+        let rows = statement
+            .query_map(
+                params![owner_digest, kind, codec_id, to_i64(u64::from(codec_version))?],
+                |row| {
+                    Ok(AtomicListRecord {
+                        id: row.get(0)?,
+                        revision: u32::try_from(row.get::<_, i64>(1)?)
+                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                        codec_id: row.get(2)?,
+                        codec_version: u32::try_from(row.get::<_, i64>(3)?)
+                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                        value: row.get(4)?,
+                        value_digest: row.get(5)?,
+                    })
+                },
+            )
+            .map_err(|_| StorageError::Unavailable)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| StorageError::Unavailable)?;
+        let mut preimage = String::from("prologue-atomic-window-v1\0");
+        preimage.push_str(owner_digest);
+        preimage.push('\u{0}');
+        preimage.push_str(kind);
+        for row in &rows {
+            preimage.push('\u{0}');
+            preimage.push_str(&row.id);
+            preimage.push('\u{0}');
+            preimage.push_str(&row.revision.to_string());
+            preimage.push('\u{0}');
+            preimage.push_str(&row.value_digest);
+        }
+        Ok(AtomicList { records: rows, snapshot_digest: sha256_digest(preimage.as_bytes()) })
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AtomicRecordRow {
+    pub revision: u32,
+    pub codec_id: String,
+    pub codec_version: u32,
+    pub value: Option<Vec<u8>>,
+    pub value_digest: Option<String>,
+    pub deleted: bool,
+}
+
+pub(crate) fn lookup_idempotency(
+    transaction: &rusqlite::Transaction<'_>,
+    owner_digest: &str,
+    operation: &str,
+    idempotency_key: &str,
+) -> Result<Option<(String, String)>, StorageError> {
+    transaction
+        .query_row(
+            "SELECT fingerprint, receipt_json FROM atomic_idempotency
+             WHERE owner_digest = ?1 AND operation = ?2 AND idempotency_key = ?3",
+            params![owner_digest, operation, idempotency_key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| StorageError::Unavailable)
+}
+
+pub(crate) fn insert_idempotency(
+    transaction: &rusqlite::Transaction<'_>,
+    owner_digest: &str,
+    operation: &str,
+    idempotency_key: &str,
+    fingerprint: &str,
+    receipt_json: &str,
+) -> Result<(), StorageError> {
+    transaction
+        .execute(
+            "INSERT INTO atomic_idempotency (owner_digest, operation, idempotency_key, fingerprint, receipt_json)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                owner_digest,
+                operation,
+                idempotency_key,
+                fingerprint,
+                receipt_json
+            ],
+        )
+        .map_err(|_| StorageError::Unavailable)?;
+    Ok(())
+}
+
+pub(crate) fn get_record_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    owner_digest: &str,
+    kind: &str,
+    id: &str,
+) -> Result<Option<AtomicRecordRow>, StorageError> {
+    transaction
+        .query_row(
+            "SELECT revision, codec_id, codec_version, value, value_digest, deleted
+             FROM atomic_records WHERE owner_digest = ?1 AND kind = ?2 AND id = ?3",
+            params![owner_digest, kind, id],
+            |row| {
+                Ok(AtomicRecordRow {
+                    revision: u32::try_from(row.get::<_, i64>(0)?)
+                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                    codec_id: row.get(1)?,
+                    codec_version: u32::try_from(row.get::<_, i64>(2)?)
+                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                    value: row.get(3)?,
+                    value_digest: row.get(4)?,
+                    deleted: row.get::<_, i64>(5)? != 0,
+                })
+            },
+        )
+        .optional()
+        .map_err(|_| StorageError::Unavailable)
+}
+
+pub(crate) fn upsert_record_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    owner_digest: &str,
+    kind: &str,
+    id: &str,
+    revision: u32,
+    codec_id: &str,
+    codec_version: u32,
+    value: Option<&[u8]>,
+    value_digest: Option<&str>,
+    deleted: bool,
+) -> Result<(), StorageError> {
+    transaction
+        .execute(
+            "INSERT INTO atomic_records (owner_digest, kind, id, revision, codec_id, codec_version, value, value_digest, deleted)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(owner_digest, kind, id) DO UPDATE SET
+               revision = excluded.revision, codec_id = excluded.codec_id,
+               codec_version = excluded.codec_version, value = excluded.value,
+               value_digest = excluded.value_digest, deleted = excluded.deleted",
+            params![
+                owner_digest,
+                kind,
+                id,
+                to_i64(u64::from(revision))?,
+                codec_id,
+                to_i64(u64::from(codec_version))?,
+                value,
+                value_digest,
+                i64::from(deleted),
+            ],
+        )
+        .map_err(|_| StorageError::Unavailable)?;
+    Ok(())
+}
+
+pub(crate) fn list_commit_receipts_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    owner_digest: &str,
+) -> Result<Vec<(String, String, String)>, StorageError> {
+    let mut statement = transaction
+        .prepare(
+            "SELECT idempotency_key, fingerprint, receipt_json FROM atomic_idempotency
+             WHERE owner_digest = ?1 AND operation = 'commit'",
+        )
+        .map_err(|_| StorageError::Unavailable)?;
+    let rows = statement
+        .query_map(params![owner_digest], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .map_err(|_| StorageError::Unavailable)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| StorageError::Unavailable)?;
+    Ok(rows)
+}

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-008",
+  "commands": [
+    "plugin:prologue-host|atomic_commit_v1",
+    "plugin:prologue-host|atomic_get_v1",
+    "plugin:prologue-host|atomic_list_v1",
+    "plugin:prologue-host|clock_sample_v1",
+    "plugin:prologue-host|handshake_v1",
+    "plugin:prologue-host|journal_append_v1",
+    "plugin:prologue-host|journal_read_v1",
+    "plugin:prologue-host|lease_acquire_v1",
+    "plugin:prologue-host|lease_release_v1",
+    "plugin:prologue-host|lease_renew_v1",
+    "plugin:prologue-host|permission_rule_set_reference_inspect_v1",
+    "plugin:prologue-host|permission_rule_set_tombstone_v1",
+    "plugin:prologue-host|permission_snapshot_get_v1",
+    "plugin:prologue-host|permission_snapshot_publish_v1",
+    "plugin:prologue-host|policy_receipt_inspect_v1",
+    "plugin:prologue-host|policy_receipt_issue_v1",
+    "plugin:prologue-host|policy_receipt_revoke_v1",
+    "plugin:prologue-host|root_inspect_v1",
+    "plugin:prologue-host|root_reauthorize_v1",
+    "plugin:prologue-host|root_request_v1",
+    "plugin:prologue-host|root_revoke_v1",
+    "plugin:prologue-host|schema_apply_v1",
+    "plugin:prologue-host|schema_inspect_v1",
+    "plugin:prologue-host|secure_authorize_use_v1",
+    "plugin:prologue-host|secure_destroy_v1",
+    "plugin:prologue-host|secure_provision_key_scope_v1",
+    "plugin:prologue-host|secure_write_v1"
+  ],
+  "defaultCommands": [
+    "atomic_commit_v1",
+    "atomic_get_v1",
+    "atomic_list_v1",
+    "clock_sample_v1",
+    "handshake_v1",
+    "journal_append_v1",
+    "journal_read_v1",
+    "lease_acquire_v1",
+    "lease_release_v1",
+    "lease_renew_v1",
+    "schema_apply_v1",
+    "schema_inspect_v1",
+    "secure_authorize_use_v1",
+    "secure_destroy_v1",
+    "secure_provision_key_scope_v1",
+    "secure_write_v1"
+  ],
+  "canonical": {
+    "u64": ["0", "1", "18446744073709551615"],
+    "base64": ["", "AA==", "AQID"]
+  },
+  "negative": {
+    "nonCanonicalU64": ["00", "-0", "1e0", "18446744073709551616"],
+    "nonCanonicalBase64": ["A", "AA", "AA=", "AA==\n"],
+    "envelope": ["missing", "extra", "duplicate", "field-relation"]
+  }
+}

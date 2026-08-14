@@ -6,14 +6,10 @@
 |---|---|
 | Item / Action | `ITEM-06` / `ACT-ITEM-06-004` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 
-**精确执行 blocker：**
-
-1. `WO-ITEM-02-001/002/003`当前均为`done`，唯一SHA/Host/Store前置已满足；执行时只需复核其accepted exports未漂移。
-2. 唯一未满足的source前置是`WO-ITEM-06-001/002`（均`ready / blocked`）：它们必须先完成实现验收，提供Admin error/exact-ref/snapshot、shared ledger与stored-record codec。
-3. 解锁条件仅为第2项完成且五项actual exports与本页第2节accepted Contract一致；届时只把执行状态改为`ready`。`WO-ITEM-03-007`或任何其他domain registration不是本任务前置。
+**实现验收：** 本任务已更新为 `ready / done`。六文件 allowlist 已完成；focused Vitest 22/22、strict TypeScript 与 scoped boundary 检查均通过。独立 Grok 复审确认三类 delete policy、no-active declaration/adapter、WO-002 shared ledger 控制序、tombstone codec/preimage、reference truth、CAS/幂等/并发/四个 crash window、错误归属与 redaction 均符合 Contract；live revision `2147483646` 可删除至最大值，`2147483647` 连续调用均为 fresh nonterminal `CONTRACT_MISMATCH` 且 ledger/reference effect 为 0。未决项为无。
 
 本WO自己交付唯一production `createNoActiveReferenceTruthAdapter`，以scripted linearization + real AtomicStore contract test验收target-row语义，从而没有Model registration互等。已有active relation的kind仍必须由领域owner交付真实transaction adapter：ITEM-23在`packages/sdk/src/artifact/ports/admin-reference-truth.ts`与`packages/sdk/src/artifact/adapters/host-artifact-reference-truth.ts`接入其relation repository transaction；ITEM-27在`packages/sdk/src/app-data/ports/admin-reference-truth.ts`、`packages/sdk/src/app-data/adapters/host-admin-reference-truth.ts`与`crates/prologue-storage/src/app_data/admin_reference_truth.rs`接入现有AppData transaction owner。它们只阻塞各自registration activation/conformance，不阻塞本WO；scripted active-relation adapter仍不得冒充真实原子性。
 
@@ -36,10 +32,14 @@
 
 | 前置 | 本任务消费 |
 |---|---|
-| WO-ITEM-02-001/002/003 | accepted SHA、`ExactRef/OwnerScope`、AtomicStore types/commit fingerprint/Store errors |
+| WO-ITEM-02-001 | `packages/sdk/src/kernel/sha256.ts`唯一同步SHA |
+| WO-ITEM-02-002 | `packages/sdk/src/host/contract.ts`拥有真实AtomicStore command/codec/receipt types；identity alias仅是compatibility re-export |
+| WO-ITEM-02-002-D | `packages/sdk/src/kernel/identity.ts`拥有`ExactRef/OwnerScope`唯一declaration与owner canonical truth |
+| WO-ITEM-02-002-E | `packages/sdk/src/kernel/runtime-error.ts`拥有Runtime error types/policy/factory；`host/errors.ts`仅compatibility re-export |
+| WO-ITEM-02-003 | `packages/sdk/src/storage/atomic-store.ts`的CTR-ITEM-02-003 `1.0.0-rc.16` typed Store、commit fingerprint与Store errors |
 | WO-ITEM-06-001 | 唯一AdminError factory、exact-ref canonical bytes、immutable snapshot |
-| WO-ITEM-06-002 | `CanonicalAdminDeleteCommand`、`AdminStoredRecord/AdminTombstone` types、唯一outer codec、`AdminMutationLedger`、`AdminDeleteReceipt` |
-| Item Contract `1.0.0-rc.7` / Behavior `1.0.0-rc.8` | capability/policy/error唯一触发、shared-ledger state、same-owner tombstone、active-reference linearization与no-active declaration factory |
+| WO-ITEM-06-002 | 已`done/accepted`的`CanonicalAdminDeleteCommand`、`AdminStoredRecord/AdminTombstone` types、唯一outer codec、`AdminMutationLedger`、`AdminDeleteReceipt` |
+| Item Contract `1.0.0-rc.9` / Behavior `1.0.0-rc.10` | capability/policy/error唯一触发、shared-ledger state、same-owner tombstone、active-reference linearization与no-active declaration factory |
 
 任一actual export或schema与本文不同即停止；ACT-004不能修改predecessor source来临时补接口。
 
@@ -188,7 +188,7 @@ export function createAdminDeleteService<K extends string, T>(options: Readonly<
 }>): AdminDeleteService<K>;
 ```
 
-Import owner固定：`ExactRef/OwnerScope/AtomicStorePort/CanonicalStoreCodec/StoreCommit/StoreCommitReceipt`只从`../../host/contract.js` type-import；`RuntimeHostError`识别只消费`../../host/errors.js` accepted helper；`AdminError/createAdminError`只从`./errors.js`；`validateExactRef/canonicalExactRefBytes`只从`./exact-ref.js`；`AdminSnapshot`只从`./snapshot.js`；capability/policy/delete command/digest只从`./commands.js`；`AdminStoredRecord/AdminTombstone/AdminNestedTombstoneCodec/createTombstoneAdminStoredRecord`只从`./stored-record.js`；`AdminMutationLedger/AdminDeleteReceipt`只从`./mutation-service.js`；`sha256Digest`只从`../sha256.js`；`computeAtomicCommitFingerprint`只从accepted`../../storage/atomic-store.js`。不得重声明、复制或用近似helper替换。
+Import owner固定：`ExactRef/OwnerScope`只从`../identity.js` type-import；`AtomicStorePort/CanonicalStoreCodec/StoreCommit/StoreCommitReceipt`只从`../../host/contract.js` type-import；`RuntimeHostError` type与`createRuntimeHostError`只从`../runtime-error.js`消费，`host/errors.ts`仅是compatibility re-export；`AdminError/createAdminError`只从`./errors.js`；`validateExactRef/canonicalExactRefBytes`只从`./exact-ref.js`；`AdminSnapshot`只从`./snapshot.js`；capability/policy/delete command/digest只从`./commands.js`；`AdminStoredRecord/AdminTombstone/AdminNestedTombstoneCodec/createTombstoneAdminStoredRecord`只从`./stored-record.js`；`AdminMutationLedger/AdminDeleteReceipt`只从`./mutation-service.js`；`sha256Digest`只从`../sha256.js`；`computeAtomicCommitFingerprint`只从accepted`../../storage/atomic-store.js`。不得重声明、复制或用近似helper替换。
 
 所有options/method/result是plain closed exact object；输入/输出detached/deep-frozen。Port methods和codec functions可保留引用但不进入digest、tombstone、receipt或log。public delete中出现owner/app/principal/policy/capability/guard/count/digest/phase/receipt override一律`ADMIN_INPUT_INVALID`且所有Port call0。
 
@@ -321,7 +321,7 @@ phase codec双encode/decode/re-encode必须canonical。shared ledger是唯一ter
 1. closed-validate input并canonicalize delete command；invalid为`ADMIN_INPUT_INVALID`，所有I/O 0。
 2. shared ledger first：terminal same fingerprint返回原receipt/error；different fingerprint=`IDEMPOTENCY_CONFLICT`且resource/reference 0；prepared same fingerprint直接进入步骤6。
 3. ledger absent且capability disabled→rejected r1 `DELETE_NOT_ALLOWED`，resource/reference 0。
-4. Store get current union：null/foreign→`RESOURCE_NOT_FOUND`；tombstone→`RESOURCE_TOMBSTONED`；live ref/expected drift→`REVISION_CONFLICT`；revision2147483647→`CONTRACT_MISMATCH`。这些均rejected r1，reference 0。same original delete identity不会到这里，因为步骤2已replay terminal。
+4. Store get current union：null/foreign→`RESOURCE_NOT_FOUND`；tombstone→`RESOURCE_TOMBSTONED`；live ref/expected drift→`REVISION_CONFLICT`；这三类phase-allowlisted business verdict写shared ledger rejected r1且reference 0。exact live revision `2147483647`无法构造revision+1 tombstone，必须在reference inspect前以nonterminal `CONTRACT_MISMATCH`退出：ledger保持absent、reference 0，不得返回`{outcome:"rejected",error:CONTRACT_MISMATCH}`、扩大WO-002 delete allowlist或写rejected r1。same original delete identity不会到这里，因为步骤2已replay terminal。
 5. exact live时调用referenceTruth.inspect一次并validate。RuntimeHost/contract failure按4.2退出且ledger仍absent；deny+count>0→`RESOURCE_IN_USE` rejected r1。否则构造tombstone/StoreCommit/intent并shared ledger prepared r1；prepared CAS loser丢弃本地guard并读winner。
 6. 只从durable intent重建same StoreCommit，调用`referenceTruth.commitTombstone`一次。不能重新inspect、换guard/policy/count、重建别的tombstone或新key。
 7. committed result逐项证明Store receipt/guard/valueDigest/inputFingerprint/ref/revision；构造receipt并shared ledger committed r2。deterministic result按4.2映射并rejected r2。Host unknown/corrupt/unavailable不finalize、不猜成功。
@@ -449,7 +449,7 @@ interface DeletePoliciesFixtureV1 {
 }
 ```
 
-`noActiveCases`的两个optional digest字段只允许在`declarationVariant="valid"`时同时出现，其他variant必须同时absent；valid declaration固定`{schemaVersion:1,kind:"synthetic-resource",registrationVersion:1,contractId:"CTR-ITEM-06-003",activeReferenceCreatePaths:"none"}`，runtime-override case验证public/delete input不能注入或改变它。fixture至少覆盖capability两值、三policy各0/1/N refs、revision1/2147483646/2147483647、三种digest drift、四crash point、same/different/A→B→A、two delete与reference add/remove race，以及no-active success/restart/revision-conflict/unavailable/六种declaration variant。literal SHA/hex用test-only Node crypto离线写入；运行时不动态生成expected。无definition、reference IDs、owner、secret、prompt、path或真实Host token。
+`noActiveCases`的两个optional digest字段只允许在`declarationVariant="valid"`时同时出现，其他variant必须同时absent；valid declaration固定`{schemaVersion:1,kind:"synthetic-resource",registrationVersion:1,contractId:"CTR-ITEM-06-003",activeReferenceCreatePaths:"none"}`，runtime-override case验证public/delete input不能注入或改变它。fixture至少覆盖capability两值、三policy各0/1/N refs、revision1/2147483646/2147483647、三种digest drift、四crash point、same/different/A→B→A、two delete与reference add/remove race，以及no-active success/restart/revision-conflict/unavailable/六种declaration variant。revision `2147483647`的focused driver还必须断言shared ledger仍absent、ledger commit 0、reference inspect/commit 0，并以same command重试证明它不会replay terminal row。literal SHA/hex用test-only Node crypto离线写入；运行时不动态生成expected。无definition、reference IDs、owner、secret、prompt、path或真实Host token。
 
 ### Focused cases
 
@@ -467,7 +467,7 @@ interface DeletePoliciesFixtureV1 {
 | `CASE-10` | same identity/different target/revision/policy/capability | `IDEMPOTENCY_CONFLICT`；resource/reference 0 |
 | `CASE-11` | prepare/apply/finalize response loss | exact shared-ledger recovery；无第二tombstone/revision |
 | `CASE-12` | absent/foreign/stale/already tombstoned different key | not-found/conflict/tombstoned exact；无owner/body leak |
-| `CASE-13` | revision2147483646/2147483647 | 前者生成max ref；后者commit前contract mismatch |
+| `CASE-13` | revision2147483646/2147483647 | 前者生成max ref；后者reference前nonterminal `CONTRACT_MISMATCH`、ledger保持absent且same-command retry重做safe check，不写rejected r1 |
 | `CASE-14` | tombstone encode/decode/caller mutation | literal bytes/fingerprint exact；deep-frozen/no alias |
 | `CASE-15` | malformed guard/result/Store receipt/digest drift | contract/storage fail closed；不finalize |
 | `CASE-16` | private marker | tombstone/receipt/error/log无marker/reference IDs |
@@ -480,31 +480,43 @@ interface DeletePoliciesFixtureV1 {
 
 ### 必跑命令
 
-全部`cwd=/Users/yijunwang/code/prologue`、expected exit0：
+全部`cwd=/Users/yijunwang/code/prologue`、network off、expected exit0；使用仓库已安装的Node/Vitest/TypeScript direct argv，不调用package manager，不创建cache/coverage/snapshot/evidence：
 
-```bash
-corepack pnpm exec vitest run packages/sdk/test/item-06/delete-policy.test.ts
+```text
+["node","node_modules/vitest/vitest.mjs","run","--no-cache",
+ "packages/sdk/test/item-06/delete-policy.test.ts"]
 ```
 
-```bash
-corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/kernel/admin/delete-policy.ts packages/sdk/src/kernel/admin/no-active-reference.ts packages/sdk/src/kernel/admin/tombstone.ts packages/sdk/src/kernel/admin/delete-service.ts packages/sdk/test/item-06/delete-policy.test.ts
+```text
+["node","node_modules/typescript/bin/tsc",
+ "--noEmit","--pretty","false","--strict","--noUncheckedIndexedAccess",
+ "--exactOptionalPropertyTypes","--useUnknownInCatchVariables",
+ "--verbatimModuleSyntax","--isolatedModules","--noEmitOnError",
+ "--forceConsistentCasingInFileNames","--skipLibCheck","false",
+ "--target","ES2024","--module","NodeNext","--moduleResolution","NodeNext",
+ "--lib","ES2024,DOM,DOM.Iterable","--types","node,vitest","--resolveJsonModule",
+ "packages/sdk/src/kernel/admin/delete-policy.ts",
+ "packages/sdk/src/kernel/admin/no-active-reference.ts",
+ "packages/sdk/src/kernel/admin/tombstone.ts",
+ "packages/sdk/src/kernel/admin/delete-service.ts",
+ "packages/sdk/test/item-06/delete-policy.test.ts"]
 ```
 
 当前无配置好的lint script；不为本WO引入依赖。Item聚合与SDK typecheck由维护者集成时另跑。
 
 ### Definition of Done
 
-- [ ] `DOD-01` 页首三个done predecessor复核无漂移、WO-ITEM-06-001/002新近accepted；恰好六个allowlist文件修改，不等待任何domain registration/adapter。
-- [ ] `DOD-02` delete复用WO-002唯一command/ledger/stored-record与terminal receipt owner，无predecessor patch或第二cache。
-- [ ] `DOD-03` capability/error唯一触发、三policy、minimal tombstone exact bytes/fingerprint与deep immutability通过。
-- [ ] `DOD-04` active path的scripted adapter证明generic guarded control order；production no-active factory exact验证declaration、稳定产生0/0 guard且只提交target row，明确不声称active relation原子性。
-- [ ] `DOD-05` four crash windows、same/different/A→B→A、two deletes与Store/guard proof全部通过。
-- [ ] `DOD-06` tombstone/receipt/error/log无definition/private/reference IDs/owner，`RESOURCE_REVOKED`只留给WO-005。
-- [ ] `DOD-07` 两条focused命令与集成typecheck/test全部exit0；production no-active factory通过real Store seam，scripted adapter未被当作active-relation production evidence。
+- [x] `DOD-01` 页首三个done predecessor复核无漂移、WO-ITEM-06-001/002新近accepted；恰好六个allowlist文件修改，不等待任何domain registration/adapter。
+- [x] `DOD-02` delete复用WO-002唯一command/ledger/stored-record与terminal receipt owner，无predecessor patch或第二cache。
+- [x] `DOD-03` capability/error唯一触发、三policy、minimal tombstone exact bytes/fingerprint与deep immutability通过。
+- [x] `DOD-04` active path的scripted adapter证明generic guarded control order；production no-active factory exact验证declaration、稳定产生0/0 guard且只提交target row，明确不声称active relation原子性。
+- [x] `DOD-05` four crash windows、same/different/A→B→A、two deletes与Store/guard proof全部通过。
+- [x] `DOD-06` tombstone/receipt/error/log无definition/private/reference IDs/owner，`RESOURCE_REVOKED`只留给WO-005。
+- [x] `DOD-07` 两条focused命令与集成typecheck/test全部exit0；production no-active factory通过real Store seam，scripted adapter未被当作active-relation production evidence。
 
 ## 8. 失败与恢复
 
-- predecessor blocker未解除时零产品写入；不要求领域owner先实现registration/reference transaction adapter。
+- 历史 blocker `WO-ITEM-06-002` source已`done/accepted`；本WO仍不要求领域owner实现registration/reference transaction adapter。
 - validation/direct rejection在prepared前，只有可重放的ledger rejected terminal或零状态；不写resource。
 - prepared后只信durable intent与domain transaction fact；不重新inspect/换guard/policy/tombstone/key。
 - guarded commit outcome unknown时以same phase key向同一transaction owner对账。无法证明old/new保持RuntimeHost error；不返回success、不建revision+2。
@@ -514,8 +526,8 @@ corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --m
 
 ## 9. 开工顺序
 
-1. 当前`ready/blocked`不写产品代码；保留已done的WO-ITEM-02-001/002/003，先完成WO-ITEM-06-001/002，不能等待或要求Model/Artifact/AppData registration先落地。
-2. 维护者复核accepted SHA/Store未漂移，并核对新accepted WO-002 shared ledger/stored-record actual surface；全部相符后改执行状态ready。
+1. 页首与Item README已同步为`ready/done`；ITEM-02、WO-ITEM-06-001与WO-ITEM-06-002前置均已accepted，本WO已完成全部DoD。
+2. 维护者已核对accepted WO-002 shared ledger/stored-record actual surface并完成本WO验收；不再重放历史状态切换。
 3. 先实现pure policy与`no-active-reference.ts` declaration factory，再实现tombstone/delete service，最后fixture/test；只改六文件。
 4. 运行第7节命令；active relation race用scripted linearization验证generic control order，no-active production factory用real Store seam验证。不能删case、放宽declaration或把scripted证据升级为domain production proof。
 5. 交付只报告六个文件、命令结果、no-active factory evidence与真实未决项；Artifact/AppData adapter仍由对应owner另行报告，不进入本WO DoD。

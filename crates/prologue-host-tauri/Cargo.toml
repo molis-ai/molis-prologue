@@ -1,0 +1,40 @@
+[package]
+name = "tauri-plugin-prologue-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+links = "tauri-plugin-prologue-host"
+build = "build.rs"
+
+[lib]
+name = "prologue_host_tauri"
+path = "src/lib.rs"
+
+[dependencies]
+aes-gcm.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+keyring.workspace = true
+prologue-host-contract = { path = "../prologue-host-contract" }
+prologue-storage = { path = "../prologue-storage" }
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tauri.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[build-dependencies]
+tauri-plugin.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tauri = { workspace = true, features = ["test"] }
+
+[[test]]
+name = "item_13_authorized_root_lifecycle"
+path = "tests/item_13_authorized_root_lifecycle.rs"
+harness = false

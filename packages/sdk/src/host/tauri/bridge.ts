@@ -1,0 +1,534 @@
+import { createRuntimeHostError } from "../errors.js";
+import type { RuntimeHostError, RuntimeHostErrorCode } from "../errors.js";
+import type { OwnerScope, ExactRef } from "../contract.js";
+import { decodeAuthorizedRootTransport } from "./authorized-root.js";
+import { decodePolicyReceiptTransport } from "./policy-receipt.js";
+
+const WIRE_SCHEMA_VERSION = 1 as const;
+const HANDSHAKE_COMMAND = "plugin:prologue-host|handshake_v1";
+const CLOCK_SAMPLE_COMMAND = "plugin:prologue-host|clock_sample_v1";
+const ATOMIC_COMMIT_COMMAND = "plugin:prologue-host|atomic_commit_v1";
+const ATOMIC_GET_COMMAND = "plugin:prologue-host|atomic_get_v1";
+const ATOMIC_LIST_COMMAND = "plugin:prologue-host|atomic_list_v1";
+const JOURNAL_APPEND_COMMAND = "plugin:prologue-host|journal_append_v1";
+const JOURNAL_READ_COMMAND = "plugin:prologue-host|journal_read_v1";
+const LEASE_ACQUIRE_COMMAND = "plugin:prologue-host|lease_acquire_v1";
+const LEASE_RELEASE_COMMAND = "plugin:prologue-host|lease_release_v1";
+const LEASE_RENEW_COMMAND = "plugin:prologue-host|lease_renew_v1";
+const SECURE_AUTHORIZE_USE_COMMAND = "plugin:prologue-host|secure_authorize_use_v1";
+const SECURE_DESTROY_COMMAND = "plugin:prologue-host|secure_destroy_v1";
+const SECURE_PROVISION_KEY_SCOPE_COMMAND = "plugin:prologue-host|secure_provision_key_scope_v1";
+const SECURE_WRITE_COMMAND = "plugin:prologue-host|secure_write_v1";
+const SCHEMA_APPLY_COMMAND = "plugin:prologue-host|schema_apply_v1";
+const SCHEMA_INSPECT_COMMAND = "plugin:prologue-host|schema_inspect_v1";
+const ROOT_INSPECT_COMMAND = "plugin:prologue-host|root_inspect_v1";
+const ROOT_REAUTHORIZE_COMMAND = "plugin:prologue-host|root_reauthorize_v1";
+const ROOT_REQUEST_COMMAND = "plugin:prologue-host|root_request_v1";
+const ROOT_REVOKE_COMMAND = "plugin:prologue-host|root_revoke_v1";
+const POLICY_RECEIPT_INSPECT_COMMAND = "plugin:prologue-host|policy_receipt_inspect_v1";
+const POLICY_RECEIPT_ISSUE_COMMAND = "plugin:prologue-host|policy_receipt_issue_v1";
+const POLICY_RECEIPT_REVOKE_COMMAND = "plugin:prologue-host|policy_receipt_revoke_v1";
+const PERMISSION_RULE_SET_REFERENCE_INSPECT_COMMAND = "plugin:prologue-host|permission_rule_set_reference_inspect_v1";
+const PERMISSION_RULE_SET_TOMBSTONE_COMMAND = "plugin:prologue-host|permission_rule_set_tombstone_v1";
+const PERMISSION_SNAPSHOT_GET_COMMAND = "plugin:prologue-host|permission_snapshot_get_v1";
+const PERMISSION_SNAPSHOT_PUBLISH_COMMAND = "plugin:prologue-host|permission_snapshot_publish_v1";
+
+const ERROR_CODES: readonly RuntimeHostErrorCode[] = [
+  "RUNTIME_OPTIONS_INVALID", "RUNTIME_IDENTITY_REJECTED", "STORAGE_OPEN_FAILED",
+  "RUNTIME_FAILED", "RUNTIME_CANCELLED", "RUNTIME_STARTUP_TIMEOUT",
+  "RUNTIME_CAPABILITY_UNAVAILABLE", "HOST_PROTOCOL_INCOMPATIBLE",
+  "HOST_MANIFEST_INVALID", "HOST_CAPABILITY_MISSING", "HOST_COMMAND_MISSING",
+  "HOST_TRANSPORT_UNAVAILABLE", "HOST_RESPONSE_INVALID", "NOT_FOUND",
+  "REVISION_CONFLICT", "CURSOR_INVALID", "STORAGE_CORRUPT", "STORAGE_UNAVAILABLE",
+  "SEQUENCE_CONFLICT", "LEASE_HELD", "LEASE_LOST", "CLOCK_UNSAFE",
+  "SECURE_CONTENT_UNAVAILABLE", "AAD_MISMATCH", "KEY_NOT_FOUND", "PURGE_UNCERTAIN",
+  "IDEMPOTENCY_CONFLICT", "SHUTDOWN_TIMEOUT", "SHUTDOWN_INCOMPLETE", "RUNTIME_NOT_READY",
+  "SCHEMA_NEWER_THAN_RUNTIME", "SCHEMA_PATH_UNAVAILABLE", "MIGRATION_LEASE_LOST",
+  "MIGRATION_STEP_FAILED",
+];
+
+const SAFE_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
+
+export type TauriSecureProvisionKeyScopeInputV1 = Readonly<{
+  owner: OwnerScope;
+  aad: string;
+  purpose: "session";
+  idempotencyKey: string;
+}>;
+
+export type TauriSecureProvisionKeyScopeReceiptV1 = Readonly<{
+  ref: ExactRef<"secure-content">;
+  digest: `sha256:${string}`;
+}>;
+
+export type TauriBridge = Readonly<{
+  handshake(input: unknown): Promise<unknown>;
+  clockSample(input: unknown): Promise<unknown>;
+  atomicCommit(input: unknown): Promise<unknown>;
+  atomicGet(input: unknown): Promise<unknown>;
+  atomicList(input: unknown): Promise<unknown>;
+  journalAppend(input: unknown): Promise<unknown>;
+  journalRead(input: unknown): Promise<unknown>;
+  leaseAcquire(input: unknown): Promise<unknown>;
+  leaseRelease(input: unknown): Promise<unknown>;
+  leaseRenew(input: unknown): Promise<unknown>;
+  secureAuthorizeUse(input: unknown): Promise<unknown>;
+  secureDestroy(input: unknown): Promise<unknown>;
+  secureProvisionKeyScope(input: TauriSecureProvisionKeyScopeInputV1): Promise<unknown>;
+  secureWrite(input: unknown): Promise<unknown>;
+  schemaApply(input: unknown): Promise<unknown>;
+  schemaInspect(input: unknown): Promise<unknown>;
+  rootInspect(input: unknown): Promise<unknown>;
+  rootReauthorize(input: unknown): Promise<unknown>;
+  rootRequest(input: unknown): Promise<unknown>;
+  rootRevoke(input: unknown): Promise<unknown>;
+  policyReceiptInspect(input: unknown): Promise<unknown>;
+  policyReceiptIssue(input: unknown): Promise<unknown>;
+  policyReceiptRevoke(input: unknown): Promise<unknown>;
+  permissionRuleSetReferenceInspect(input: unknown): Promise<unknown>;
+  permissionRuleSetTombstone(input: unknown): Promise<unknown>;
+  permissionSnapshotGet(input: unknown): Promise<unknown>;
+  permissionSnapshotPublish(input: unknown): Promise<unknown>;
+}>;
+
+type TauriBridgeTransport = Readonly<{
+  handshake(payload: unknown): Promise<unknown>;
+  clockSample(payload: unknown): Promise<unknown>;
+  atomicCommit(payload: unknown): Promise<unknown>;
+  atomicGet(payload: unknown): Promise<unknown>;
+  atomicList(payload: unknown): Promise<unknown>;
+  journalAppend(payload: unknown): Promise<unknown>;
+  journalRead(payload: unknown): Promise<unknown>;
+  leaseAcquire(payload: unknown): Promise<unknown>;
+  leaseRelease(payload: unknown): Promise<unknown>;
+  leaseRenew(payload: unknown): Promise<unknown>;
+  secureAuthorizeUse(payload: unknown): Promise<unknown>;
+  secureDestroy(payload: unknown): Promise<unknown>;
+  secureProvisionKeyScope(payload: unknown): Promise<unknown>;
+  secureWrite(payload: unknown): Promise<unknown>;
+  schemaApply(payload: unknown): Promise<unknown>;
+  schemaInspect(payload: unknown): Promise<unknown>;
+  rootInspect(payload: unknown): Promise<unknown>;
+  rootReauthorize(payload: unknown): Promise<unknown>;
+  rootRequest(payload: unknown): Promise<unknown>;
+  rootRevoke(payload: unknown): Promise<unknown>;
+  policyReceiptInspect(payload: unknown): Promise<unknown>;
+  policyReceiptIssue(payload: unknown): Promise<unknown>;
+  policyReceiptRevoke(payload: unknown): Promise<unknown>;
+  permissionRuleSetReferenceInspect(payload: unknown): Promise<unknown>;
+  permissionRuleSetTombstone(payload: unknown): Promise<unknown>;
+  permissionSnapshotGet(payload: unknown): Promise<unknown>;
+  permissionSnapshotPublish(payload: unknown): Promise<unknown>;
+}>;
+
+const BRIDGE_METHOD_NAMES = [
+  "handshake", "clockSample", "atomicCommit", "atomicGet", "atomicList",
+  "journalAppend", "journalRead", "leaseAcquire", "leaseRelease", "leaseRenew",
+  "secureAuthorizeUse", "secureDestroy", "secureProvisionKeyScope", "secureWrite",
+  "schemaApply", "schemaInspect", "rootInspect", "rootReauthorize", "rootRequest", "rootRevoke",
+  "policyReceiptInspect", "policyReceiptIssue", "policyReceiptRevoke",
+  "permissionRuleSetReferenceInspect", "permissionRuleSetTombstone",
+  "permissionSnapshotGet", "permissionSnapshotPublish",
+] as const;
+
+function isPlainObject(input: unknown): input is object {
+  if (typeof input !== "object" || input === null) {
+    return false;
+  }
+  try {
+    return Object.getPrototypeOf(input) === Object.prototype;
+  } catch {
+    return false;
+  }
+}
+
+function readExact(input: unknown, keys: readonly string[]): readonly unknown[] | undefined {
+  if (!isPlainObject(input)) {
+    return undefined;
+  }
+  try {
+    const ownKeys = Reflect.ownKeys(input);
+    if (ownKeys.length !== keys.length || ownKeys.some((key) => typeof key !== "string" || !keys.includes(key))) {
+      return undefined;
+    }
+    const values: unknown[] = [];
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      values.push(descriptor.value);
+    }
+    return values;
+  } catch {
+    return undefined;
+  }
+}
+
+function isSafeRef(input: unknown): input is string {
+  return typeof input === "string" && new TextEncoder().encode(input).byteLength <= 256 && SAFE_REF_PATTERN.test(input);
+}
+
+function isCurrentRevision(input: unknown): input is number {
+  return typeof input === "number" && Number.isInteger(input) && !Object.is(input, -0) && input >= 0 && input <= 2_147_483_647;
+}
+
+function isRuntimeCode(input: unknown): input is RuntimeHostErrorCode {
+  return typeof input === "string" && ERROR_CODES.includes(input as RuntimeHostErrorCode);
+}
+
+function makeWireEnvelope(payload: unknown): Readonly<{ schemaVersion: 1; payload: unknown }> {
+  return Object.freeze({ schemaVersion: WIRE_SCHEMA_VERSION, payload });
+}
+
+function parseWireError(input: unknown): RuntimeHostError {
+  const optional = readWireErrorOptional(input);
+  if (!optional || !isRuntimeCode(optional.code) || !matchesErrorPolicy(optional.code, optional.retry, optional.recovery)) {
+    throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+  }
+  const context: { safeRef?: string; causeRef?: string; currentRevision?: number } = {};
+  if (optional.safeRef !== undefined) {
+    if (!isSafeRef(optional.safeRef)) {
+      throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+    }
+    context.safeRef = optional.safeRef;
+  }
+  if (optional.causeRef !== undefined) {
+    if (!isSafeRef(optional.causeRef)) {
+      throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+    }
+    context.causeRef = optional.causeRef;
+  }
+  if (optional.currentRevision !== undefined) {
+    if (!isCurrentRevision(optional.currentRevision)) {
+      throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+    }
+    context.currentRevision = optional.currentRevision;
+  }
+  if ((optional.code === "REVISION_CONFLICT") !== (optional.currentRevision !== undefined)) {
+    throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+  }
+  return createRuntimeHostError(optional.code, context);
+}
+
+function matchesErrorPolicy(code: RuntimeHostErrorCode, retry: unknown, recovery: unknown): boolean {
+  const expected = (() => {
+    switch (code) {
+      case "RUNTIME_OPTIONS_INVALID": return ["never", "fix_input"] as const;
+      case "RUNTIME_IDENTITY_REJECTED": return ["never", "reopen_runtime"] as const;
+      case "STORAGE_OPEN_FAILED": return ["never", "manual_storage_repair"] as const;
+      case "RUNTIME_FAILED": case "RUNTIME_CANCELLED": case "RUNTIME_STARTUP_TIMEOUT": return ["never", "reopen_runtime"] as const;
+      case "RUNTIME_CAPABILITY_UNAVAILABLE": return ["after_capability_change", "upgrade_host"] as const;
+      case "HOST_PROTOCOL_INCOMPATIBLE": case "HOST_MANIFEST_INVALID": return ["never", "upgrade_host"] as const;
+      case "HOST_CAPABILITY_MISSING": case "HOST_COMMAND_MISSING": case "SECURE_CONTENT_UNAVAILABLE": return ["after_capability_change", "upgrade_host"] as const;
+      case "HOST_TRANSPORT_UNAVAILABLE": case "HOST_RESPONSE_INVALID": case "STORAGE_UNAVAILABLE": case "CLOCK_UNSAFE": return ["after_restart", "reopen_runtime"] as const;
+      case "NOT_FOUND": case "REVISION_CONFLICT": case "SEQUENCE_CONFLICT": case "LEASE_LOST": case "KEY_NOT_FOUND": return ["never", "retry_with_current_state"] as const;
+      case "CURSOR_INVALID": case "AAD_MISMATCH": case "IDEMPOTENCY_CONFLICT": return ["never", "fix_input"] as const;
+      case "STORAGE_CORRUPT": case "MIGRATION_STEP_FAILED": return ["never", "manual_storage_repair"] as const;
+      case "LEASE_HELD": case "RUNTIME_NOT_READY": return ["same_input", "retry_with_current_state"] as const;
+      case "PURGE_UNCERTAIN": return ["never", "reconcile_purge"] as const;
+      case "SHUTDOWN_TIMEOUT": return ["never", "reopen_runtime"] as const;
+      case "SHUTDOWN_INCOMPLETE": return ["after_restart", "reopen_runtime"] as const;
+      case "SCHEMA_NEWER_THAN_RUNTIME": case "SCHEMA_PATH_UNAVAILABLE": return ["never", "upgrade_runtime"] as const;
+      case "MIGRATION_LEASE_LOST": return ["never", "retry_with_current_state"] as const;
+    }
+  })();
+  return retry === expected[0] && recovery === expected[1];
+}
+
+function readWireErrorOptional(input: unknown): Readonly<{
+  code: unknown;
+  retry: unknown;
+  recovery: unknown;
+  safeRef?: unknown;
+  causeRef?: unknown;
+  currentRevision?: unknown;
+}> | undefined {
+  if (!isPlainObject(input)) {
+    return undefined;
+  }
+  try {
+    const ownKeys = Reflect.ownKeys(input);
+    const allowed = ["code", "retry", "recovery", "safeRef", "causeRef", "currentRevision"];
+    if (
+      ownKeys.length < 3 || ownKeys.length > allowed.length ||
+      ownKeys.some((key) => typeof key !== "string" || !allowed.includes(key))
+    ) {
+      return undefined;
+    }
+    let code: unknown;
+    let retry: unknown;
+    let recovery: unknown;
+    let safeRef: unknown;
+    let causeRef: unknown;
+    let currentRevision: unknown;
+    let hasCode = false;
+    let hasRetry = false;
+    let hasRecovery = false;
+    let hasSafeRef = false;
+    let hasCauseRef = false;
+    let hasCurrentRevision = false;
+    for (const key of ownKeys) {
+      if (typeof key !== "string") {
+        return undefined;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      if (key === "code") {
+        code = descriptor.value;
+        hasCode = true;
+      } else if (key === "retry") {
+        retry = descriptor.value;
+        hasRetry = true;
+      } else if (key === "recovery") {
+        recovery = descriptor.value;
+        hasRecovery = true;
+      } else if (key === "safeRef") {
+        safeRef = descriptor.value;
+        hasSafeRef = true;
+      } else if (key === "causeRef") {
+        causeRef = descriptor.value;
+        hasCauseRef = true;
+      } else {
+        currentRevision = descriptor.value;
+        hasCurrentRevision = true;
+      }
+    }
+    if (!hasCode || !hasRetry || !hasRecovery) {
+      return undefined;
+    }
+    const result: { code: unknown; retry: unknown; recovery: unknown; safeRef?: unknown; causeRef?: unknown; currentRevision?: unknown } = {
+      code,
+      retry,
+      recovery,
+    };
+    if (hasSafeRef) result.safeRef = safeRef;
+    if (hasCauseRef) result.causeRef = causeRef;
+    if (hasCurrentRevision) result.currentRevision = currentRevision;
+    return Object.freeze(result);
+  } catch {
+    return undefined;
+  }
+}
+
+function decodeWireEnvelope(input: unknown): unknown {
+  const success = readExact(input, ["schemaVersion", "status", "value"]);
+  if (success && success[0] === WIRE_SCHEMA_VERSION && success[1] === "ok") {
+    return success[2];
+  }
+  const failure = readExact(input, ["schemaVersion", "status", "error"]);
+  if (failure && failure[0] === WIRE_SCHEMA_VERSION && failure[1] === "error") {
+    throw parseWireError(failure[2]);
+  }
+  throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+}
+
+async function decodeTransport(result: Promise<unknown>): Promise<unknown> {
+  try {
+    return decodeWireEnvelope(await result);
+  } catch (error) {
+    if (isRuntimeHostError(error)) {
+      throw error;
+    }
+    throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE");
+  }
+}
+
+function isRuntimeHostError(input: unknown): input is RuntimeHostError {
+  try {
+    if (typeof input !== "object" || input === null) return false;
+    const code = Object.getOwnPropertyDescriptor(input, "code");
+    return Boolean(code && "value" in code && isRuntimeCode(code.value));
+  } catch {
+    return false;
+  }
+}
+
+export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
+  const values = readExact(input, BRIDGE_METHOD_NAMES);
+  if (!values || values.some((value) => typeof value !== "function")) {
+    throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+  }
+  const transport = Object.freeze({
+    handshake: values[0] as TauriBridgeTransport["handshake"],
+    clockSample: values[1] as TauriBridgeTransport["clockSample"],
+    atomicCommit: values[2] as TauriBridgeTransport["atomicCommit"],
+    atomicGet: values[3] as TauriBridgeTransport["atomicGet"],
+    atomicList: values[4] as TauriBridgeTransport["atomicList"],
+    journalAppend: values[5] as TauriBridgeTransport["journalAppend"],
+    journalRead: values[6] as TauriBridgeTransport["journalRead"],
+    leaseAcquire: values[7] as TauriBridgeTransport["leaseAcquire"],
+    leaseRelease: values[8] as TauriBridgeTransport["leaseRelease"],
+    leaseRenew: values[9] as TauriBridgeTransport["leaseRenew"],
+    secureAuthorizeUse: values[10] as TauriBridgeTransport["secureAuthorizeUse"],
+    secureDestroy: values[11] as TauriBridgeTransport["secureDestroy"],
+    secureProvisionKeyScope: values[12] as TauriBridgeTransport["secureProvisionKeyScope"],
+    secureWrite: values[13] as TauriBridgeTransport["secureWrite"],
+    schemaApply: values[14] as TauriBridgeTransport["schemaApply"],
+    schemaInspect: values[15] as TauriBridgeTransport["schemaInspect"],
+    rootInspect: values[16] as TauriBridgeTransport["rootInspect"],
+    rootReauthorize: values[17] as TauriBridgeTransport["rootReauthorize"],
+    rootRequest: values[18] as TauriBridgeTransport["rootRequest"],
+    rootRevoke: values[19] as TauriBridgeTransport["rootRevoke"],
+    policyReceiptInspect: values[20] as TauriBridgeTransport["policyReceiptInspect"],
+    policyReceiptIssue: values[21] as TauriBridgeTransport["policyReceiptIssue"],
+    policyReceiptRevoke: values[22] as TauriBridgeTransport["policyReceiptRevoke"],
+    permissionRuleSetReferenceInspect: values[23] as TauriBridgeTransport["permissionRuleSetReferenceInspect"],
+    permissionRuleSetTombstone: values[24] as TauriBridgeTransport["permissionRuleSetTombstone"],
+    permissionSnapshotGet: values[25] as TauriBridgeTransport["permissionSnapshotGet"],
+    permissionSnapshotPublish: values[26] as TauriBridgeTransport["permissionSnapshotPublish"],
+  });
+  return Object.freeze({
+    handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
+    clockSample: async (payload) => decodeTransport(transport.clockSample(makeWireEnvelope(payload))),
+    atomicCommit: async (payload) => decodeTransport(transport.atomicCommit(makeWireEnvelope(payload))),
+    atomicGet: async (payload) => decodeTransport(transport.atomicGet(makeWireEnvelope(payload))),
+    atomicList: async (payload) => decodeTransport(transport.atomicList(makeWireEnvelope(payload))),
+    journalAppend: async (payload) => decodeTransport(transport.journalAppend(makeWireEnvelope(payload))),
+    journalRead: async (payload) => decodeTransport(transport.journalRead(makeWireEnvelope(payload))),
+    leaseAcquire: async (payload) => decodeTransport(transport.leaseAcquire(makeWireEnvelope(payload))),
+    leaseRelease: async (payload) => decodeTransport(transport.leaseRelease(makeWireEnvelope(payload))),
+    leaseRenew: async (payload) => decodeTransport(transport.leaseRenew(makeWireEnvelope(payload))),
+    secureAuthorizeUse: async (payload) => decodeTransport(transport.secureAuthorizeUse(makeWireEnvelope(payload))),
+    secureDestroy: async (payload) => decodeTransport(transport.secureDestroy(makeWireEnvelope(payload))),
+    secureProvisionKeyScope: async (payload) => decodeTransport(transport.secureProvisionKeyScope(makeWireEnvelope(payload))),
+    secureWrite: async (payload) => decodeTransport(transport.secureWrite(makeWireEnvelope(payload))),
+    schemaApply: async (payload) => decodeTransport(transport.schemaApply(makeWireEnvelope(payload))),
+    schemaInspect: async (payload) => decodeTransport(transport.schemaInspect(makeWireEnvelope(payload))),
+    rootInspect: async (payload) => decodeAuthorizedRootTransport(transport.rootInspect(makeWireEnvelope(payload)), "inspect"),
+    rootReauthorize: async (payload) => decodeAuthorizedRootTransport(transport.rootReauthorize(makeWireEnvelope(payload)), "reauthorize"),
+    rootRequest: async (payload) => decodeAuthorizedRootTransport(transport.rootRequest(makeWireEnvelope(payload)), "request"),
+    rootRevoke: async (payload) => decodeAuthorizedRootTransport(transport.rootRevoke(makeWireEnvelope(payload)), "revoke"),
+    policyReceiptInspect: async (payload) => decodePolicyReceiptTransport(transport.policyReceiptInspect(makeWireEnvelope(payload))),
+    policyReceiptIssue: async (payload) => decodePolicyReceiptTransport(transport.policyReceiptIssue(makeWireEnvelope(payload))),
+    policyReceiptRevoke: async (payload) => decodePolicyReceiptTransport(transport.policyReceiptRevoke(makeWireEnvelope(payload))),
+    permissionRuleSetReferenceInspect: async (payload) => decodeTransport(transport.permissionRuleSetReferenceInspect(makeWireEnvelope(payload))),
+    permissionRuleSetTombstone: async (payload) => decodeTransport(transport.permissionRuleSetTombstone(makeWireEnvelope(payload))),
+    permissionSnapshotGet: async (payload) => decodeTransport(transport.permissionSnapshotGet(makeWireEnvelope(payload))),
+    permissionSnapshotPublish: async (payload) => decodeTransport(transport.permissionSnapshotPublish(makeWireEnvelope(payload))),
+  });
+}
+
+async function tauriInvoke(): Promise<(command: string, payload: unknown) => Promise<unknown>> {
+  const core: unknown = await import("@tauri-apps/api/core");
+  if (typeof core !== "object" || core === null || !("invoke" in core)) throw new Error("unavailable");
+  const candidate = (core as { invoke?: unknown }).invoke;
+  if (typeof candidate !== "function") throw new Error("unavailable");
+  return candidate as (command: string, payload: unknown) => Promise<unknown>;
+}
+
+async function invokeHandshake(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(HANDSHAKE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeClockSample(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(CLOCK_SAMPLE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeAtomicCommit(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ATOMIC_COMMIT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeAtomicGet(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ATOMIC_GET_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeAtomicList(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ATOMIC_LIST_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeJournalAppend(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(JOURNAL_APPEND_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeJournalRead(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(JOURNAL_READ_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeLeaseAcquire(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(LEASE_ACQUIRE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeLeaseRelease(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(LEASE_RELEASE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeLeaseRenew(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(LEASE_RENEW_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSecureAuthorizeUse(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SECURE_AUTHORIZE_USE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSecureDestroy(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SECURE_DESTROY_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSecureProvisionKeyScope(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SECURE_PROVISION_KEY_SCOPE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSecureWrite(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SECURE_WRITE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSchemaApply(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SCHEMA_APPLY_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeSchemaInspect(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(SCHEMA_INSPECT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeRootInspect(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ROOT_INSPECT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeRootReauthorize(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ROOT_REAUTHORIZE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeRootRequest(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ROOT_REQUEST_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeRootRevoke(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(ROOT_REVOKE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokePolicyReceiptInspect(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(POLICY_RECEIPT_INSPECT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokePolicyReceiptIssue(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(POLICY_RECEIPT_ISSUE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokePolicyReceiptRevoke(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(POLICY_RECEIPT_REVOKE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokePermissionRuleSetReferenceInspect(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(PERMISSION_RULE_SET_REFERENCE_INSPECT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokePermissionRuleSetTombstone(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(PERMISSION_RULE_SET_TOMBSTONE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokePermissionSnapshotGet(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(PERMISSION_SNAPSHOT_GET_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokePermissionSnapshotPublish(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(PERMISSION_SNAPSHOT_PUBLISH_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+
+export function createDefaultTauriBridge(): TauriBridge {
+  return createTauriBridge(Object.freeze({
+    handshake: invokeHandshake,
+    clockSample: invokeClockSample,
+    atomicCommit: invokeAtomicCommit,
+    atomicGet: invokeAtomicGet,
+    atomicList: invokeAtomicList,
+    journalAppend: invokeJournalAppend,
+    journalRead: invokeJournalRead,
+    leaseAcquire: invokeLeaseAcquire,
+    leaseRelease: invokeLeaseRelease,
+    leaseRenew: invokeLeaseRenew,
+    secureAuthorizeUse: invokeSecureAuthorizeUse,
+    secureDestroy: invokeSecureDestroy,
+    secureProvisionKeyScope: invokeSecureProvisionKeyScope,
+    secureWrite: invokeSecureWrite,
+    schemaApply: invokeSchemaApply,
+    schemaInspect: invokeSchemaInspect,
+    rootInspect: invokeRootInspect,
+    rootReauthorize: invokeRootReauthorize,
+    rootRequest: invokeRootRequest,
+    rootRevoke: invokeRootRevoke,
+    policyReceiptInspect: invokePolicyReceiptInspect,
+    policyReceiptIssue: invokePolicyReceiptIssue,
+    policyReceiptRevoke: invokePolicyReceiptRevoke,
+    permissionRuleSetReferenceInspect: invokePermissionRuleSetReferenceInspect,
+    permissionRuleSetTombstone: invokePermissionRuleSetTombstone,
+    permissionSnapshotGet: invokePermissionSnapshotGet,
+    permissionSnapshotPublish: invokePermissionSnapshotPublish,
+  }));
+}
