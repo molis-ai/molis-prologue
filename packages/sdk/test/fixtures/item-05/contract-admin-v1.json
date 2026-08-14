@@ -1,0 +1,1755 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-012",
+  "seeds": [
+    {
+      "seedId": "contract-a",
+      "sourceCaseId": "scalar-null",
+      "definitionFingerprint": "sha256:b33a41e0837d4e93f389c64fbc731196782c498912bc2c7ff1ca8a5d52622796",
+      "adminDefinitionFingerprint": "sha256:1b67a3f775bf157d313cf43f73007a0c6231cc2794e6197dcd8409e4ed1eb748",
+      "patchFingerprint": "sha256:508dfee85796a3ff409c207acfdcbe777380403df6b43319e9c64a42a899c893",
+      "createChangedFieldsDigest": "sha256:1c0b654e41ba346000ca42cb371676627c1f23c9158bb55ef4476e9f7adb6c22",
+      "updateChangedFieldsDigest": "sha256:3dd76ba30c985aa1d6b2b62847f200d687ce2e0eeb9c62ad833e88819d660f21"
+    },
+    {
+      "seedId": "contract-b",
+      "sourceCaseId": "object-closed",
+      "definitionFingerprint": "sha256:c3359cf347e12a9e8db2ee58d56afcf4d99c11968c075e12155c49ace9412898",
+      "adminDefinitionFingerprint": "sha256:3cffb06619fc07adb987b1cacf7ed9fc82cdb4a14217cd2309c2fa19b109c311",
+      "patchFingerprint": "sha256:b2c1e5b2a3537dee1cd1b37c4374f89d7db317112b8259e0719e55eb58c90a67",
+      "createChangedFieldsDigest": "sha256:1c0b654e41ba346000ca42cb371676627c1f23c9158bb55ef4476e9f7adb6c22",
+      "updateChangedFieldsDigest": "sha256:3dd76ba30c985aa1d6b2b62847f200d687ce2e0eeb9c62ad833e88819d660f21"
+    },
+    {
+      "seedId": "contract-c",
+      "sourceCaseId": "semantic-validator",
+      "definitionFingerprint": "sha256:080f353f9edac5ebf7265c579175e9b41000472f55c04048b0a85ad8528fdbdd",
+      "adminDefinitionFingerprint": "sha256:7115d576c25832e161de022bba169c0a43fa407a88f66a33a7590e72445d8e99",
+      "patchFingerprint": "sha256:f0e0768f27659c43a71ab6117c8d3214c1f270d01d5a618ee7e64014cd5bce0f",
+      "createChangedFieldsDigest": "sha256:1c0b654e41ba346000ca42cb371676627c1f23c9158bb55ef4476e9f7adb6c22",
+      "updateChangedFieldsDigest": "sha256:3dd76ba30c985aa1d6b2b62847f200d687ce2e0eeb9c62ad833e88819d660f21"
+    }
+  ],
+  "cases": [
+    {
+      "caseId": "ADM-01-registration",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-reg-a"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1"
+        ]
+      },
+      "expected": {
+        "outcome": "snapshot",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": "sha256:db7cfe3927af543659534eadb591c16cd67df20fc01eafc8065dd36756618808",
+        "mutationReceiptRef": {
+          "kind": "admin-mutation-receipt",
+          "id": "sha256:2f8792af00d732e6e72dc65a66dac7743f797924cd47347982300b7ae4053cce",
+          "revision": 2
+        },
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 2,
+          "storeCommit": 3,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-02-create",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-create-a"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1"
+        ]
+      },
+      "expected": {
+        "outcome": "snapshot",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": "sha256:e90b56df62d52ceec20a9d56fece96865096001722a4df0afeeec05021ebc6b1",
+        "mutationReceiptRef": {
+          "kind": "admin-mutation-receipt",
+          "id": "sha256:2e4b00f0ec2752d16c325800b4c27d27afbab6d02e9aa34d049461ebc3578f77",
+          "revision": 2
+        },
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 2,
+          "storeCommit": 3,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-03-create-replay",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-create-replay"
+        },
+        {
+          "commandId": "c2",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-create-replay"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2"
+        ]
+      },
+      "expected": {
+        "outcome": "snapshot",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": "sha256:1640bd80468c569edec3abb10f6331e6537c95241250f7b959153c82f93ef092",
+        "mutationReceiptRef": {
+          "kind": "admin-mutation-receipt",
+          "id": "sha256:b4086d9828d7c942db0b84fc0bcce9a198e81d627286f8956328a6478a2523d1",
+          "revision": 2
+        },
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 2,
+          "adminCreate": 2,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 3,
+          "storeCommit": 3,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-04-create-key-conflict",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-conflict"
+        },
+        {
+          "commandId": "c2",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-b"
+          },
+          "key": "key-conflict"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2"
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "IDEMPOTENCY_CONFLICT",
+        "ref": null,
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 2,
+          "adminCreate": 2,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 3,
+          "storeCommit": 3,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-05-create-existing",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-exist-1"
+        },
+        {
+          "commandId": "c2",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-exist-2"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2"
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_ALREADY_EXISTS",
+        "ref": null,
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "rejected"
+        },
+        "calls": {
+          "compiler": 2,
+          "adminCreate": 2,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 4,
+          "storeCommit": 4,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-06-create-invalid",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "hostile",
+            "sourceCaseId": "contract-id-invalid"
+          },
+          "key": "bad key"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1"
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_INVALID",
+        "ref": null,
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": null,
+          "resourceState": "absent",
+          "ledgerState": "absent"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 0,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 0,
+          "storeGet": 0,
+          "storeCommit": 0,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-07-get-exact",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-get-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "get",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          }
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2"
+        ]
+      },
+      "expected": {
+        "outcome": "snapshot",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 1,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 3,
+          "storeCommit": 3,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-08-get-stale-or-tombstone",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-stale-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "get",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 9
+          }
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2"
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_NOT_FOUND",
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 9
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 1,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 3,
+          "storeCommit": 3,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-09-list-direction",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-list-a"
+        },
+        {
+          "commandId": "c2",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-c"
+          },
+          "key": "key-list-c"
+        },
+        {
+          "commandId": "c3",
+          "kind": "list",
+          "direction": "output",
+          "limit": 10,
+          "cursorToken": "absent"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2",
+          "c3"
+        ]
+      },
+      "expected": {
+        "outcome": "page",
+        "code": null,
+        "ref": null,
+        "previousRef": null,
+        "itemRefs": [
+          {
+            "kind": "contract",
+            "id": "contract.semantic-validator",
+            "revision": 1
+          }
+        ],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": "sha256:dab570ab1d0bce3b40781e248a3fced36ed072da1570afa1595d479fa1bcdcd7",
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 2,
+          "adminCreate": 2,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 1,
+          "clock": 2,
+          "storeGet": 4,
+          "storeCommit": 6,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-10-list-sparse-page",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-sparse-a"
+        },
+        {
+          "commandId": "c2",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-b"
+          },
+          "key": "key-sparse-b"
+        },
+        {
+          "commandId": "c3",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-c"
+          },
+          "key": "key-sparse-c"
+        },
+        {
+          "commandId": "c4",
+          "kind": "list",
+          "direction": "output",
+          "limit": 1,
+          "cursorToken": "absent"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2",
+          "c3",
+          "c4"
+        ]
+      },
+      "expected": {
+        "outcome": "page",
+        "code": null,
+        "ref": null,
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": "sha256:86d86f3a1e054f65ddde17abab9b336ecec5fbd9a1d6f209b8208366accffd60",
+        "nextCursor": "opaque-a",
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 3,
+          "adminCreate": 3,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 1,
+          "clock": 3,
+          "storeGet": 6,
+          "storeCommit": 9,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-11-list-cursor-invalid",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "list",
+          "direction": null,
+          "limit": 10,
+          "cursorToken": "consumed-a"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1"
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CURSOR_INVALID",
+        "ref": null,
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": null,
+          "resourceState": "absent",
+          "ledgerState": "absent"
+        },
+        "calls": {
+          "compiler": 0,
+          "adminCreate": 0,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 1,
+          "clock": 0,
+          "storeGet": 0,
+          "storeCommit": 0,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-12-update",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-upd-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "update",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-update-a"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2"
+        ]
+      },
+      "expected": {
+        "outcome": "snapshot",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 2
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": "sha256:c78c494e82b3a93707f298401bc7a5c3c52fff97dd5adb480cd7f509904933ec",
+        "mutationReceiptRef": {
+          "kind": "admin-mutation-receipt",
+          "id": "sha256:f2322cad56a748ffb2170eab137ea633d2f5f52a3f61966bd878923dc0ab9eee",
+          "revision": 2
+        },
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 2,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 2,
+          "adminCreate": 1,
+          "adminUpdate": 1,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 2,
+          "storeGet": 4,
+          "storeCommit": 6,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-13-update-replay",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-updr-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "update",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-update-replay"
+        },
+        {
+          "commandId": "c3",
+          "kind": "update",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-update-replay"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2",
+          "c3"
+        ]
+      },
+      "expected": {
+        "outcome": "snapshot",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 2
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": "sha256:8f8cd28fadebff5945c985741e56645a5bbffdcd2022d218fe33af78cc434d9c",
+        "mutationReceiptRef": {
+          "kind": "admin-mutation-receipt",
+          "id": "sha256:eff0d076f4c30ab7e08bc2e3173141023bf8452b8c0472f57331a6d22641ab2a",
+          "revision": 2
+        },
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 2,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 3,
+          "adminCreate": 1,
+          "adminUpdate": 2,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 2,
+          "storeGet": 5,
+          "storeCommit": 6,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-14-update-rename",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-rename-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "update",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-b"
+          },
+          "key": "key-rename"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2"
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_INVALID",
+        "ref": null,
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 2,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 2,
+          "storeCommit": 3,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-15-update-noop",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-noop-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "update",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-noop"
+        },
+        {
+          "commandId": "c3",
+          "kind": "update",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-noop"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2",
+          "c3"
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_INVALID",
+        "ref": null,
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "rejected"
+        },
+        "calls": {
+          "compiler": 3,
+          "adminCreate": 1,
+          "adminUpdate": 2,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 5,
+          "storeCommit": 4,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-16-update-cas-race",
+      "commands": [
+        {
+          "commandId": "c0",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-cas-seed"
+        },
+        {
+          "commandId": "c1",
+          "kind": "update",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-cas-a"
+        },
+        {
+          "commandId": "c2",
+          "kind": "update",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-cas-b"
+        }
+      ],
+      "schedule": {
+        "kind": "parallel",
+        "lanes": [
+          [
+            "c0"
+          ],
+          [
+            "c1",
+            "c2"
+          ]
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_REVISION_CONFLICT",
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 2,
+          "resourceState": "active",
+          "ledgerState": "rejected"
+        },
+        "calls": {
+          "compiler": 3,
+          "adminCreate": 1,
+          "adminUpdate": 2,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 3,
+          "storeGet": 6,
+          "storeCommit": 9,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-17-delete",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-del-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "delete",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "key": "key-delete-a"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2"
+        ]
+      },
+      "expected": {
+        "outcome": "delete_receipt",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 2
+        },
+        "previousRef": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "itemRefs": [],
+        "commandFingerprint": "sha256:30d3b586e17cb79774b94817f787ebe0de33be1f49df8b8b2e798fc5608d8e44",
+        "mutationReceiptRef": {
+          "kind": "admin-mutation-receipt",
+          "id": "sha256:221aa26d19101804451bab53fddbe55f6e7e6e8c7b6369435ab0e195a45b55e2",
+          "revision": 2
+        },
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 2,
+          "resourceState": "tombstoned",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 1,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 4,
+          "storeCommit": 6,
+          "referenceInspect": 1,
+          "referenceCommit": 1,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-18-delete-replay",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-delr-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "delete",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "key": "key-delete-replay"
+        },
+        {
+          "commandId": "c3",
+          "kind": "delete",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "key": "key-delete-replay"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2",
+          "c3"
+        ]
+      },
+      "expected": {
+        "outcome": "delete_receipt",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 2
+        },
+        "previousRef": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "itemRefs": [],
+        "commandFingerprint": "sha256:605682f7986b8b82324c7481bbe8c0282a92f06365a72f6b1b929a35882cfb69",
+        "mutationReceiptRef": {
+          "kind": "admin-mutation-receipt",
+          "id": "sha256:7aee78d446b4415ce907a68049ec57e7aa74a35e38d3cb0bef826b377d391ff8",
+          "revision": 2
+        },
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 2,
+          "resourceState": "tombstoned",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 2,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 5,
+          "storeCommit": 6,
+          "referenceInspect": 1,
+          "referenceCommit": 1,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-19-delete-in-use",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-inuse-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "delete",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "key": "key-inuse"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1",
+          "c2"
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_IN_USE",
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "rejected"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 1,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 4,
+          "storeCommit": 4,
+          "referenceInspect": 1,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-20-delete-add-race",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-race-seed"
+        },
+        {
+          "commandId": "c2",
+          "kind": "delete",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "key": "key-race-del"
+        }
+      ],
+      "schedule": {
+        "kind": "reference-race",
+        "order": [
+          "c1",
+          "c2"
+        ],
+        "commandId": "c2",
+        "winner": "add"
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_IN_USE",
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "rejected"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 1,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 4,
+          "storeCommit": 4,
+          "referenceInspect": 1,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-21-delete-double-race",
+      "commands": [
+        {
+          "commandId": "c0",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-dd-seed"
+        },
+        {
+          "commandId": "c1",
+          "kind": "delete",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "key": "key-dd-a"
+        },
+        {
+          "commandId": "c2",
+          "kind": "delete",
+          "ref": {
+            "kind": "contract",
+            "id": "contract.scalar-null",
+            "revision": 1
+          },
+          "expectedRevision": 1,
+          "key": "key-dd-b"
+        }
+      ],
+      "schedule": {
+        "kind": "parallel",
+        "lanes": [
+          [
+            "c0"
+          ],
+          [
+            "c1",
+            "c2"
+          ]
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_REVISION_CONFLICT",
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 2,
+          "resourceState": "tombstoned",
+          "ledgerState": "rejected"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 2,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 6,
+          "storeCommit": 9,
+          "referenceInspect": 2,
+          "referenceCommit": 2,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-22-crash-prepared-restart",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-crash"
+        }
+      ],
+      "schedule": {
+        "kind": "fault",
+        "order": [
+          "c1"
+        ],
+        "commandId": "c1",
+        "point": "after-prepared",
+        "restart": true
+      },
+      "expected": {
+        "outcome": "snapshot",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": "sha256:c67ae2e1b530eea2ef23ed0a64a389ab9671e2299c3bc5d0dda0722cd938e13d",
+        "mutationReceiptRef": {
+          "kind": "admin-mutation-receipt",
+          "id": "sha256:2c2b622e337df8d84b03aba71953928f956b094bfa3917bd0924e21c34322e34",
+          "revision": 2
+        },
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 2,
+          "adminCreate": 2,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 3,
+          "storeCommit": 4,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-23-host-failure-redaction",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-host-fail"
+        }
+      ],
+      "schedule": {
+        "kind": "serial",
+        "order": [
+          "c1"
+        ]
+      },
+      "expected": {
+        "outcome": "error",
+        "code": "CONTRACT_ADMIN_UNAVAILABLE",
+        "ref": null,
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": null,
+        "mutationReceiptRef": null,
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": null,
+          "resourceState": "absent",
+          "ledgerState": "absent"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 0,
+          "adminList": 0,
+          "clock": 0,
+          "storeGet": 1,
+          "storeCommit": 0,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    },
+    {
+      "caseId": "ADM-24-caller-mutation-promise-drop",
+      "commands": [
+        {
+          "commandId": "c1",
+          "kind": "create",
+          "definitionSource": {
+            "kind": "valid",
+            "seedId": "contract-a"
+          },
+          "key": "key-drop"
+        }
+      ],
+      "schedule": {
+        "kind": "promise-drop",
+        "order": [
+          "c1"
+        ],
+        "commandId": "c1"
+      },
+      "expected": {
+        "outcome": "snapshot",
+        "code": null,
+        "ref": {
+          "kind": "contract",
+          "id": "contract.scalar-null",
+          "revision": 1
+        },
+        "previousRef": null,
+        "itemRefs": [],
+        "commandFingerprint": "sha256:5c25847035bf11f25815bf83b5fcadc8258d81d55bf311ccf885eb1798324c03",
+        "mutationReceiptRef": {
+          "kind": "admin-mutation-receipt",
+          "id": "sha256:574f0b6b86b2f7c6ca25b780d100708517d7700a9c567c884c08e37116867c1a",
+          "revision": 2
+        },
+        "snapshotDigest": null,
+        "nextCursor": null,
+        "durable": {
+          "resourceRevision": 1,
+          "resourceState": "active",
+          "ledgerState": "committed"
+        },
+        "calls": {
+          "compiler": 1,
+          "adminCreate": 1,
+          "adminUpdate": 0,
+          "adminDelete": 0,
+          "adminGet": 1,
+          "adminList": 0,
+          "clock": 1,
+          "storeGet": 3,
+          "storeCommit": 3,
+          "referenceInspect": 0,
+          "referenceCommit": 0,
+          "valueValidator": 0,
+          "attachmentRegistry": 0
+        }
+      }
+    }
+  ],
+  "mutants": [
+    {
+      "mutantId": "MUT-01-skip-compiler",
+      "killedBy": [
+        "ADM-06-create-invalid"
+      ]
+    },
+    {
+      "mutantId": "MUT-02-prefix-resource-id",
+      "killedBy": [
+        "ADM-02-create",
+        "ADM-07-get-exact"
+      ]
+    },
+    {
+      "mutantId": "MUT-03-allow-rename",
+      "killedBy": [
+        "ADM-14-update-rename"
+      ]
+    },
+    {
+      "mutantId": "MUT-04-latest-get",
+      "killedBy": [
+        "ADM-08-get-stale-or-tombstone"
+      ]
+    },
+    {
+      "mutantId": "MUT-05-ledger-per-method",
+      "killedBy": [
+        "ADM-17-delete",
+        "ADM-18-delete-replay"
+      ]
+    },
+    {
+      "mutantId": "MUT-06-no-active-fallback",
+      "killedBy": [
+        "ADM-19-delete-in-use"
+      ]
+    },
+    {
+      "mutantId": "MUT-07-auto-retry-cas",
+      "killedBy": [
+        "ADM-16-update-cas-race"
+      ]
+    },
+    {
+      "mutantId": "MUT-08-tombstoned-snapshot",
+      "killedBy": [
+        "ADM-17-delete",
+        "ADM-08-get-stale-or-tombstone"
+      ]
+    },
+    {
+      "mutantId": "MUT-09-refill-sparse-page",
+      "killedBy": [
+        "ADM-10-list-sparse-page"
+      ]
+    },
+    {
+      "mutantId": "MUT-10-shallow-copy-or-leak",
+      "killedBy": [
+        "ADM-23-host-failure-redaction",
+        "ADM-24-caller-mutation-promise-drop"
+      ]
+    }
+  ]
+}

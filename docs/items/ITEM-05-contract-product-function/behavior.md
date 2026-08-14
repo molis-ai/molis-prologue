@@ -1,6 +1,6 @@
 # ITEM-05 Contract Product Function Behavior
 
-Behavior version：`1.0.0-rc.2`。
+Behavior version：`1.0.0-rc.12`。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
@@ -10,7 +10,7 @@ Behavior version：`1.0.0-rc.2`。
 | BEH-ITEM-05-004 | Cancel/timeout | builder、provider、validator、total deadline 超时/cancel | single terminal；pre-dispatch zero call；post-dispatch 按 ITEM-04 receipt cancelled/failed/reconcile |
 | BEH-ITEM-05-005 | Idempotency | same function/input/key prepare/run repeated | same Operation join/replay；builder/provider call count 不增；异 input conflict |
 | BEH-ITEM-05-006 | Crash/recovery | provider completed、result commit前 crash | durable provider/result receipt→local settle；otherwise reconciliation；never automatic request |
-| BEH-ITEM-05-007 | Concurrency/version | 等价 schema 只改 object insertion order，concurrent compile/caller 在返回后修改原 input，或 Function/Contract/model update/delete while running | compile canonical JSON/fingerprints byte-identical 且返回值 detached deep-frozen；Operation uses frozen exact snapshots；new calls explicit new refs；never silent latest |
+| BEH-ITEM-05-007 | Concurrency/version | 等价 schema 只改 object insertion order，Product Function same-semantic update，same-ref Contract role guard，concurrent compile/caller 在返回后修改原 input，或 Function/Contract/model update/delete while running | compile canonical JSON/fingerprints byte-identical 且返回值 detached deep-frozen；Function application不pre-read/cache/public fingerprint，repository exact-current reducer以一次Port call durable reject no-op且row/relation/Clock为0、replay Contract truth增量0；role精确且row+relation all-or-zero；Operation uses frozen exact snapshots；new calls explicit new refs；never silent latest |
 | BEH-ITEM-05-008 | Retry | terminal failed/cancelled explicit retry | old Operation immutable；new linked Operation；new Attempt only after new run；old evidence retained |
 | BEH-ITEM-05-009 | Redaction | builder/validator throw contains input/output/secret | public error only attachment/exact refs、issue code/path、causeRef；body/stack absent |
 | BEH-ITEM-05-010 | Mock parity | scripted builder/provider/validator/faults | same Operation/Event/Error/result lineage as production orchestration；no fake Host guarantees |
@@ -18,6 +18,14 @@ Behavior version：`1.0.0-rc.2`。
 | BEH-ITEM-05-012 | Typed finite command | 同一 prepare/run/replay/retry 通过 direct method 与 schema-v1 command dispatch | command/direct fingerprint、receipt、state/error 相同；unknown action/version 零副作用；无 Agent/Shell/UI DTO |
 | BEH-ITEM-05-013 | Fallback extension split（P1） | P0 retry携带fallback字段、P1 valid/stale/unauthorized confirmation、direct/schema-v2 command replay | P0 schema在写入前拒绝未知字段且不依赖CTR-ITEM-03-008；P1全量重验后只创建new Operation，stale/unauthorized dispatch=0；direct/command receipt相同 |
 | BEH-ITEM-05-014 | Agent shared Session/Resource（P1） | 同一owner/session的Agent调用ProductFunction，跨owner/session伪造，Function/Agent并发完成与restart | success只有ITEM-04一个Operation/Attempt/Resource writer与source-first refs；Agent只消费handle/result；跨scope零Provider/写入；restart无duplicate Operation/Resource |
+| BEH-ITEM-05-015 | Canonical JSON bytes owner | Function compiler/validator、Effect identity或prepared-input对同一accepted CanonicalJson graph编码；hostile descriptor/Proxy、limit boundary、caller mutation | 所有consumer只调用`kernel/canonical-json.ts#encodeCanonicalJsonValueV1`；accepted output是同一JCS-compatible subset UTF-8 bytes，getter reads=0、invalid不throw/无partial output；value detached frozen、bytes fresh copy；无第二canonicalizer或package export |
+
+## Architecture owner corrections
+
+- Contract schema五type cluster只在`kernel/contract-schema.ts`声明；Function Contract source只type-import并显式type re-export以保持原source compatibility。任一duplicate declaration、runtime export或compiler behavior漂移都fail closed。
+- CanonicalJson subset与bytes只在`kernel/canonical-json.ts`实现；`contract.ts`删除private canonical text/graph truth，`schema-validation.ts`删除private graph copier/byte counter并消费该owner。其private CVF只服务`prologue-json-value-frame-v1` equality/fingerprint，不是JCS encoder。ITEM-10/后续prepared input不得import Function Domain或复制sort/escape。
+- Contract Admin与Product Function Admin的list runtime行为不变；两个Application source分别从同域Repository Port `list` ReturnType派生page type。Host import、local page shape、第二owner或Port变更都是验收失败。
+- ITEM-03继续语义拥有model-input cluster，其WO-009-C只steward Contract与docs-only delegation。ITEM-05 WO-006-C以唯一串行owner在exact5中同时创建kernel source、删除old Model Domain source、更新declaration test并切换两个Function consumers；partial move、old-path shim、duplicate union或中间broken tree均不可交付。
 
 ## Contract schema compilation matrix
 
@@ -36,6 +44,107 @@ Behavior version：`1.0.0-rc.2`。
 - Security：compiler 只消费由 trusted application boundary 交付的 plain data graph；
   extension/IPC/Host 的 untrusted object 先 JSON-decode/copy。domain 不触碰 network、
   filesystem、secret、absolute path 或 executable callback。
+
+## Canonical JSON kernel matrix
+
+- Happy/equivalence：null/boolean、accepted number/string、nested array/object与不同object insertion order返回byte-identical UTF-8；object raw key按UTF-16 code units排序，array保序，string不normalize。Existing schema/limits/definition canonical text、fingerprint与value receipt bytes不变。
+- JCS boundary：对accepted subset输出与RFC 8785 primitive/sort/UTF-8规则一致；`-0`、绝对值大于`Number.MAX_SAFE_INTEGER`的finite number与non-closed JS graph仍拒绝，因此不声称full JCS。小数在safe magnitude内保留，`integer`仍是schema assertion。
+- Descriptor/security：outer、limits与每个container先检查ordinary prototype、全部own descriptors，再读取descriptor value；accessor/symbol/hidden non-enumerable/custom或null prototype及其inherited application field/sparse/extra array/cycle/unsafe Unicode稳定invalid，getter invocation=0；array intrinsic `length`和标准`Object.prototype`成员不是graph data。throwing/revoked Proxy不throw且不泄trap；transparent Proxy只按可观察plain-data行为裁决，不伪称检测identity或trap=0。
+- Bounds/allocation：root depth/node=`1`；value consumer逐项传Contract value limits，compiled schema保持semantic depth/nodes/properties优先后才判canonical bytes，ITEM-10使用自己的更窄profile。先detached graph与六项bounds，后byte-count，再exact single allocation/direct token write；无整树string、recursive join、growable unbounded buffer或partial success。
+- Ownership/copy：success value recursively frozen且不保留caller alias；每次bytes有fresh `ArrayBuffer`，caller mutation不影响value/其他call/future output。Typed array不冒充runtime frozen；invalid union无value/bytes/count。
+- Idempotency/concurrency/restart：模块无key/cache/Clock/I/O；same input/limits任意repeat/interleaving byte-identical。return前crash无事实，同input重算；consumer hash/resource durability由各自owner负责。
+
+## Semantic validator attachment matrix
+
+- Happy/idempotent：same exact Contract ref + descriptor + same function identity重复attach返回同一
+  receipt；resolve返回原function identity，lifecycle从不执行或inspect callback。
+- Mismatch/duplicate：kind、version、callback fingerprint任一变化都因kind-bound binding产生
+  `VALIDATOR_FINGERPRINT_MISMATCH`；same descriptor下different function为`VALIDATOR_DUPLICATE`，
+  old function仍是current owner，不允许last-writer-wins。
+- Linearization：resolve先于detach时已发lease保持old callback；detach先于resolve时future resolve
+  `VALIDATOR_MISSING`；detach必须带current attachment receipt，旧receipt不能删除reattach的新slot。
+- Restart：new Runtime的唯一ITEM-06 registry为空，durable descriptor不能伪恢复callback；exact
+  reattach后才能resolve。Attach本身不查询Contract repository，不证明definition exists/active。
+- Safety/redaction：callback、lease、runtime slot永不持久化；function own property/name/body/closure、
+  generic raw error、runtime ID和digest不进入public error。Lifecycle只产生invalid/missing/mismatch/
+  duplicate/contract-mismatch；callback issue/throw/timeout/cancel归结果验证owner。
+- Resolution seam：attachment lifecycle只拥有ITEM-05 bounded resolution context的type，不构造或读取
+  context，也不依赖未落地ITEM-03 receipt；WO-009在invocation时复制四项safe facts并负责validation。
+
+## Contract Admin matrix
+
+- Create/update：definition先经WO-001 compiler，invalid时Admin I/O为0；resource ID exact等于
+  `contractId`。Update只替换exact revision且禁止rename/no-op/latest/automatic CAS retry；application在compiler与rename检查后只调用repository update一次，不pre-get或吞掉get错误。same-definition由ITEM-06 ledger-first exact-current reducer返回durable `ADMIN_INPUT_INVALID`，再投影为`CONTRACT_INVALID` + `/replacement`。
+- Get/list：get只认caller exact ref；tombstone不返回旧definition。List只消费Host一个raw page，
+  direction过滤后允许sparse/empty page + nextCursor，不解析、缓存或自动replay opaque cursor；Contract完整definition summary canonical bytes上限524288，filter上限仍为65536。
+- Delete/reference：policy固定`deny_while_referenced`；reference add/remove与guarded tombstone只由注入的
+  relation truth owner线性化。reference先赢则in-use/conflict，delete先赢则future add失败；不能双方成功。
+- Idempotency/concurrency：same owner/command/key/fingerprint重放原terminal；same identity/different
+  payload在resource/reference/Clock前conflict。不同key的same-revision mutations最多一个CAS winner。
+- Crash/restart：prepared intent、resource/tombstone commit和terminal receipt由ITEM-06 ledger恢复；
+  application不建memory replay flag，不猜response-loss结果，不复活tombstone。
+- Security：public snapshot只为active metadata，不是freeze/use/attachment lease；error/receipt不含
+  definition/schema/key/cursor/owner/reference set/Store bytes/raw cause。Value validator和attachment calls恒0。
+
+## PromptBuilder attachment matrix
+
+- Readiness：lifecycle API/registry/error/state已冻结；builder output引用ITEM-03-owned `ModelMessageInputV1`。WO-005已accepted；WO-006-C是declaration cluster与kernel consumers的唯一原子迁移owner。ITEM-05不得复制message grammar、保留old-path re-export或以`unknown`绕过typed output。
+- Happy/idempotent：same exact Function ref + `prompt_builder_v1` descriptor + same function identity重复
+  attach返回同一receipt；resolve返回原function identity，lifecycle从不调用或inspect builder。
+- Mismatch/duplicate：kind/version/original fingerprint任一变化都改变kind-bound binding；same descriptor下
+  different function为`PROMPT_BUILDER_DUPLICATE`，old function仍current，不允许last-writer-wins。
+- Linearization：resolve先于detach时issued lease保持old builder；detach先于resolve时future resolve
+  `PROMPT_BUILDER_MISSING`；detach必须带current receipt，旧receipt不能删除reattach后的new generation。
+- Restart/orphan：new Runtime唯一ITEM-06 registry为空；durable descriptor不能伪恢复callback。Attach可先于
+  durable Function存在，但不是use proof；真正use只由后续frozen exact Function definition驱动。
+- Invocation handoff：builder invocation、outer output validation、ITEM-03 message resolution、timeout/cancel、
+  late output和dispatch fence唯一归WO-008；WO-005只拥有descriptor/callable/receipt/use lease lifecycle。
+- Dependency direction：WO-009-A不消费ITEM-05 source；WO-005只type-import其declaration。ITEM-03后置
+  resource resolver/codec/durable intent/fence继续阻塞WO-008 invocation，但不反向阻塞attachment lifecycle。
+- Safety/redaction：callback/lease/receipt/runtime ID不持久化；function own properties/body/closure、generic raw
+  error、prompt/input/messages/digest不进入public error。Lifecycle只产生invalid/missing/mismatch/duplicate/
+  contract-mismatch，不产生builder throw/timeout/output-invalid。
+
+## Product Function definition declaration handoff
+
+- `ProductFunctionDefinition.structuredMode`只从原子迁移后的`packages/sdk/src/kernel/model-input.ts#StructuredMode` type-import。三variant与exact output Contract ref仍由ITEM-03语义拥有；ITEM-05不得复制union、建立alias owner、re-export或保留old Domain source。
+- Source declaration本身不证明runtime closed validation、native capability、schema/semantic validation或dispatch。
+  WO-006 compiler仍负责definition closed shape、structured output Contract equality与safe issue；后置ModelCall owner
+  负责capability和执行。
+- WO-009-B与正常顺序的WO-005均已`done / accepted`，因此WO-006设计与execution现均为`ready`。
+  ModelCall、resolution、Provider和ITEM-04 dispatch fence不反向阻塞Product Function Admin。
+
+## Product Function Admin no-op matrix
+
+- Contract guard：missing/tombstoned/direction failure使用Function repository专属closed role-bearing rejection，
+  application先验证role与exact input/output ref cross-link，再映射四个safe issue。input/output为同一exact ref时，
+  `role=input`与`role=output`仍分别准确；不得按ref先匹配input或复用generic `ADMIN_INPUT_INVALID`猜role。
+- Public ergonomics：`ProductFunctionUpdateInput`保持`ref,expectedRevision,replacement,idempotencyKey`，
+  不新增current/expected fingerprint。Application compile与rename检查后只调用`repository.update`一次，
+  不为no-op调用`get`、latest、第二Store、cache或prior-read seam。
+- Linearization：ledger absent时repository先证明exact current live/revision，再在同一CAS/reference owner边界
+  比较current/replacement definition fingerprint。相同则generic reducer返回closed
+  `ADMIN_INPUT_INVALID`并durable commit `rejected-r1`；Function row write、Contract truth/relation call/write、
+  Clock call均为0。Repository Port拒绝Promise，不伪造revision N+1 snapshot或mutation receipt。
+- Projection：Application只把该closed repository rejection映射为`FUNCTION_INVALID / never / fix_input`
+  与单一issue `FUNCTION_ADMIN_INPUT_INVALID /replacement`；foreign、malformed或unknown repository结果仍为
+  `RECONCILIATION_REQUIRED`，不能按message/name猜no-op。
+- Idempotency/restart：same owner/update/key/command fingerprint重放同一terminal public error；第二次
+  application调用仍有一次repository Port call，但current row/reducer/Contract truth/relation/Clock增量0。same key/different
+  command先于resource/reference/Clock返回`IDEMPOTENCY_CONFLICT`。response loss/restart后只以same key replay，
+  不换key、不补偿、不重新写row/relation。
+- Concurrency：真实different-key update先线性化时，旧exact no-op caller得到revision conflict而非no-op；
+  no-op先线性化时只记录自己的rejected terminal，随后真实update仍可CAS成功。不同key的same-semantic
+  requests可各自durable reject，但均不改变Function revision或Contract relations。
+- Delete/reference：delete result的normalized references必须经domain唯一helper重算digest；ref/role/order/digest
+  任一不一致均reconcile。Memory oracle维护真实active/tombstone row与relation set，证明delete后不resurrect、
+  row+relation fault all-or-zero，以及Function relation add与Contract tombstone两种先后均只有一个winner。
+- Bounded/redaction：definition parser先closed outer再按固定字段深度读取，不递归扫描extra graph；repository
+  success/rejection所有`Object.isFrozen`、`Array.isArray`、prototype/key/descriptor reflection均fail-safe，throwing或
+  revoked Proxy只产生`RECONCILIATION_REQUIRED`，不泄raw TypeError/stack。
+- Fixture strength：FX-014 runner消费30 case的全部literal字段；18个mutant均有实际执行的mutation，并由其
+  named `killedBy` oracle失败。Restart用共享durable state重建new repository + new service，不以同一process
+  object replay冒充恢复；FADM-19 replay显式证明Contract truth增量0。
 
 ## 实现期 failure 与 handoff 行为
 

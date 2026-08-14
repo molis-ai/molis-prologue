@@ -1,6 +1,6 @@
 # ITEM-05 Contract Product Function Contracts
 
-Contract version：`1.0.0-rc.2`；Contract schema dialect `prologue-json-schema-2020-12@1`；invocation protocol `1`。
+Contract version：`1.0.0-rc.11`；Contract schema dialect `prologue-json-schema-2020-12@1`；Canonical JSON encoding `1`；invocation protocol `1`。
 
 ## Exact public 与 attachment types
 
@@ -11,21 +11,82 @@ export interface ContractApi {
   delete(input: ContractDeleteInput): Promise<DefinitionMutationReceipt<"contract">>;
   get<T>(ref: ExactRef<"contract">): Promise<ContractSnapshot<T>>;
   list(input: ContractListInput): Promise<StablePage<ContractSnapshot<unknown>>>;
-  attachValidator<T>(input: ValidatorAttachmentInput<T>): Promise<AttachmentReceipt>;
+  attachValidator<TInput, TOutput>(
+    input: ValidatorAttachmentInputV1<TInput, TOutput>,
+  ): Promise<ValidatorAttachmentReceiptV1>;
 }
 
-export interface PromptBuilder<TInput> {
-  build(input: Readonly<{
-    functionSnapshot: ProductFunctionSnapshot;
-    value: Readonly<TInput>;
-    sessionRef: ExactRef<"session">;
-    operationRef: ExactRef<"operation">;
-    modelResolution: ModelResolutionReceipt;
-  }>): Promise<Readonly<{
-    messages: readonly CanonicalModelMessage[];
-    resourceRefs: readonly ExactRef<"result-resource">[];
-  }>>;
+export interface PromptBuilderDescriptorV1 {
+  readonly kind: "prompt_builder_v1";
+  readonly key: string;
+  readonly version: string;
+  readonly fingerprint: `sha256:${string}`;
 }
+
+export interface PromptBuilderInvocationV1<TInput> {
+  readonly functionRef: ExactRef<"product-function">;
+  readonly inputContractRef: ExactRef<"contract">;
+  readonly outputContractRef: ExactRef<"contract">;
+  readonly value: Readonly<TInput>;
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly modelRef: ExactRef<"model">;
+  readonly modelResolutionSource: "exact" | "purpose_binding";
+  readonly modelResolutionReceiptDigest: `sha256:${string}`;
+  readonly signal: AbortSignal;
+}
+
+export interface PromptBuilderOutputV1 {
+  readonly schemaVersion: 1;
+  readonly messages: readonly ModelMessageInputV1[];
+}
+
+export type PromptBuilderV1<TInput> = (
+  input: Readonly<PromptBuilderInvocationV1<TInput>>,
+) => Promise<Readonly<PromptBuilderOutputV1>>;
+
+export interface PromptBuilderAttachmentInputV1<TInput> {
+  readonly functionRef: ExactRef<"product-function">;
+  readonly descriptor: PromptBuilderDescriptorV1;
+  readonly builder: PromptBuilderV1<TInput>;
+}
+
+export interface PromptBuilderAttachmentReceiptV1 {
+  readonly definitionRef: ExactRef<"product-function">;
+  readonly descriptor: PromptBuilderDescriptorV1;
+  readonly attachedAtRuntimeInstanceId: string;
+  readonly receiptDigest: `sha256:${string}`;
+}
+
+export type PromptBuilderAttachmentErrorV1 =
+  | (Error & Readonly<{
+      code: "FUNCTION_INVALID";
+      retry: "never";
+      recovery: "fix_input";
+      issueRefs: readonly Readonly<{
+        code: "FUNCTION_PROMPT_BUILDER_ATTACHMENT_INVALID";
+        path: string;
+      }>[];
+    }>)
+  | (Error & Readonly<{
+      code: "PROMPT_BUILDER_MISSING" | "PROMPT_BUILDER_FINGERPRINT_MISMATCH";
+      retry: "after_reattach";
+      recovery: "reattach";
+      functionRef: ExactRef<"product-function">;
+    }>)
+  | (Error & Readonly<{
+      code: "PROMPT_BUILDER_DUPLICATE";
+      retry: "never";
+      recovery: "reattach";
+      functionRef: ExactRef<"product-function">;
+    }>)
+  | (Error & Readonly<{
+      code: "CONTRACT_MISMATCH";
+      retry: "never";
+      recovery: "contract_review";
+      functionRef: ExactRef<"product-function">;
+    }>);
 
 export interface ProductFunctionApi {
   create<TInput, TOutput>(input: ProductFunctionCreateInput): Promise<ProductFunctionSnapshot>;
@@ -33,7 +94,8 @@ export interface ProductFunctionApi {
   delete(input: ProductFunctionDeleteInput): Promise<DefinitionMutationReceipt<"product-function">>;
   get(ref: ExactRef<"product-function">): Promise<ProductFunctionSnapshot>;
   list(input: ProductFunctionListInput): Promise<StablePage<ProductFunctionSnapshot>>;
-  attachPromptBuilder<TInput>(input: PromptBuilderAttachmentInput<TInput>): Promise<AttachmentReceipt>;
+  attachPromptBuilder<TInput>(input: PromptBuilderAttachmentInputV1<TInput>):
+    Promise<PromptBuilderAttachmentReceiptV1>;
   prepare<TInput, TOutput>(input: PrepareProductFunctionInput<TInput>):
     Promise<PreparedProductFunctionRun<TOutput>>;
   run<TOutput>(input: { preparedOperationRef: ExactRef<"operation">; idempotencyKey: string }):
@@ -53,6 +115,12 @@ export interface ProductFunctionRecoveryExtensionApi {
     Promise<PreparedProductFunctionRun<TOutput>>;
 }
 ```
+
+`ModelMessageInputV1`由ITEM-03 CTR-ITEM-03-004 / WO-ITEM-03-009-A语义拥有。ITEM-03 WO-009-C以docs-only delegation冻结原子迁移union；ITEM-05 WO-006-C是唯一串行implementation owner，在同exact5中将完整cluster迁到`packages/sdk/src/kernel/model-input.ts`、删除old Model Domain source、更新declaration test并切换Function consumers。迁移后ITEM-05只能使用`import type { ModelMessageInputV1 } from "../../kernel/model-input.js"`；不得本地声明alias、复制role/part/resource grammar、保留old-path re-export或import resolved/resource-binding metadata。后置runtime resolver、resource guard、codec、durable prompt intent与Provider multipart不是该owner correction前置。
+
+`StructuredMode`同由ITEM-03 CTR-ITEM-03-004语义拥有，union只含`none`、`native_required(outputContract: ExactRef<"contract">)`与`validated_json(outputContract: ExactRef<"contract">)`。WO-006-C同一原子迁移后，named declaration的唯一source path为`packages/sdk/src/kernel/model-input.ts`；Product Function只能使用`import type { StructuredMode } from "../../kernel/model-input.js"`，不得复制union、建立alias owner或compat re-export。ModelCall、resolution、Provider与structured-output runtime不是Product Function Admin或本owner correction前置。
+
+`ContractApi.list`与`ProductFunctionApi.list`的public structural outputs不变。Function Application内部不得直接import Host `StablePage`；`contract-admin.ts`与`function-admin.ts`分别从同域`ContractRepositoryPortV1["list"]`与`ProductFunctionRepositoryPortV1["list"]`的`Awaited<ReturnType<...>>`派生non-exported page type，不声明第二page owner或复制shape。
 
 ```ts
 export type CanonicalJson =
@@ -94,11 +162,7 @@ export type JsonSchema = Readonly<{
   readonly exclusiveMaximum?: number;
 }>;
 
-export interface ProductFunctionExecutableDescriptor {
-  readonly key: string;
-  readonly version: string;
-  readonly fingerprint: `sha256:${string}`;
-}
+export type ProductFunctionExecutableDescriptor = PromptBuilderDescriptorV1;
 
 export interface ContractSemanticValidatorDescriptor {
   readonly kind: "product_function_v1" | "output_only_v1";
@@ -108,11 +172,11 @@ export interface ContractSemanticValidatorDescriptor {
 }
 
 export interface DefinitionMutationReceipt<K extends "contract" | "product-function"> {
+  readonly previousRef: ExactRef<K>;
   readonly ref: ExactRef<K>;
-  readonly commandFingerprint: string;
-  readonly changedFieldsDigest: string;
-  readonly state: "active" | "tombstoned";
-  readonly idempotencyReplay: boolean;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly mutationReceiptRef: ExactRef<"admin-mutation-receipt">;
+  readonly state: "tombstoned";
 }
 
 export declare const contractType: unique symbol;
@@ -207,7 +271,7 @@ export interface ContractSnapshot<T> {
   readonly schemaFingerprint: `sha256:${string}`;
   readonly limitsFingerprint: `sha256:${string}`;
   readonly definitionFingerprint: `sha256:${string}`;
-  readonly state: "active" | "tombstoned";
+  readonly state: "active";
   readonly [contractType]?: T; // declaration-only phantom；runtime 无字段
 }
 
@@ -235,29 +299,58 @@ export interface ContractListInput {
   readonly cursor?: string;
 }
 
-export interface SemanticValidator<TInput, TOutput> {
-  validate(input: Readonly<{
+export interface SemanticValidationResolutionContextV1 {
+  readonly schemaVersion: 1;
+  readonly modelRef: ExactRef<"model">;
+  readonly source: "exact" | "purpose_binding";
+  readonly resolutionReceiptDigest: `sha256:${string}`;
+}
+
+export type ProductFunctionSemanticValidatorV1<TInput, TOutput> =
+  (input: Readonly<{
     output: Readonly<TOutput>;
     input: Readonly<TInput>;
     context: Readonly<{
+      consumer: "product_function";
       functionRef: ExactRef<"product-function">;
       operationRef: ExactRef<"operation">;
-      modelResolution: ModelResolutionReceipt;
+      attemptRef: ExactRef<"attempt">;
+      resolution: SemanticValidationResolutionContextV1;
+      signal: AbortSignal;
     }>;
-  }>): Promise<readonly ValidationIssue[]>;
-}
+  }>) => Promise<readonly ValidationIssue[]>;
 
-export interface ValidatorAttachmentInput<T> {
-  readonly contractRef: ExactRef<"contract">;
+export type OutputOnlySemanticValidatorV1<TOutput> =
+  (input: Readonly<{
+    output: Readonly<TOutput>;
+    context: Readonly<{
+      consumer: "model_call" | "product_function";
+      operationRef: ExactRef<"operation">;
+      attemptRef: ExactRef<"attempt">;
+      resolution: SemanticValidationResolutionContextV1;
+      signal: AbortSignal;
+    }>;
+  }>) => Promise<readonly ValidationIssue[]>;
+
+export type ValidatorAttachmentInputV1<TInput, TOutput> =
+  | Readonly<{
+      contractRef: ExactRef<"contract">;
+      descriptor: ContractSemanticValidatorDescriptor &
+        Readonly<{ kind: "product_function_v1" }>;
+      validator: ProductFunctionSemanticValidatorV1<TInput, TOutput>;
+    }>
+  | Readonly<{
+      contractRef: ExactRef<"contract">;
+      descriptor: ContractSemanticValidatorDescriptor &
+        Readonly<{ kind: "output_only_v1" }>;
+      validator: OutputOnlySemanticValidatorV1<TOutput>;
+    }>;
+
+export interface ValidatorAttachmentReceiptV1 {
+  readonly definitionRef: ExactRef<"contract">;
   readonly descriptor: ContractSemanticValidatorDescriptor;
-  readonly validator: SemanticValidator<unknown, T>;
-}
-
-export interface AttachmentReceipt {
-  readonly definitionRef: ExactRef<"contract"> | ExactRef<"product-function">;
-  readonly descriptor: ContractSemanticValidatorDescriptor | ProductFunctionExecutableDescriptor;
   readonly attachedAtRuntimeInstanceId: string;
-  readonly receiptDigest: string;
+  readonly receiptDigest: `sha256:${string}`;
 }
 
 export interface ValidationIssue {
@@ -267,12 +360,26 @@ export interface ValidationIssue {
 }
 ```
 
+`CanonicalJson` declaration仍只在`packages/sdk/src/kernel/contract-schema.ts`；其唯一runtime validator/encoder是ITEM-05拥有的`packages/sdk/src/kernel/canonical-json.ts#encodeCanonicalJsonValueV1`。该internal kernel source不经package entrypoint公开；Function compiler/validator、ITEM-10 Effect identity与prepared-input consumer direct-import该owner，不得从Function Domain deep import或复制canonicalizer。
+
+Attachment lifecycle内部还提供 `attachValidator / resolveUseLease / detach` 三个同步方法；
+public protocol 1只投影异步 `attachValidator`，不公开generic registry、detach或hot replace。
+ITEM-06 executable attachment registry是slot/receipt/lease/detach linearization的唯一state owner；
+ITEM-05只产生kind-bound descriptor并投影domain receipt/error。Lifecycle不查询Contract repository，
+因此attach不证明definition存在、direction或active；真正use只能由accepted frozen Contract descriptor驱动。
+
+`product_function_v1`只由ProductFunction result-validation consumer调用，context必须含original
+input/function/operation/attempt、ITEM-05-owned bounded resolution context与signal；`output_only_v1`可由direct ModelCall或
+ProductFunction调用，不伪造input/functionRef。Callback必须是function object，不能用带`validate`
+method的object，也不得bind/wrap/freeze/serialize。Lifecycle不调用callback；return issue的closed
+shape、`maxIssues <= 100`、path `<= 256` UTF-8 bytes、deadline/cancel、throw/timeout归结果验证owner。
+`SemanticValidationResolutionContextV1`不import或别名化未落地的ITEM-03 receipt；WO-009只从其
+accepted resolution result复制这四个bounded facts并负责closed validation，credential/provider/adapter
+细节不进入validator callback。
+
 ## Contract schema dialect 1
 
-`JsonSchema` 的唯一 declaration owner 是 ITEM-05 的
-`packages/sdk/src/function/domain/contract.ts`。ITEM-03/14/20/21/27 只做 type-only
-consumer，不重声明 alias、不另起 schema canonicalizer/fingerprint 或在 Provider/Tool
-adapter 内解释第二套 dialect。
+`CanonicalJson`、`JsonSchemaTypeName`、`JsonSchema`、`ContractSchemaMetrics`、`CompiledJsonSchemaV1`的语义owner均是ITEM-05，唯一物理declaration source是`packages/sdk/src/kernel/contract-schema.ts`。`packages/sdk/src/function/domain/contract.ts`只type-import并显式type re-export这五个names以保持原source compatibility，不得保留local declaration。ITEM-03/14/20/21/27只做type-only consumer，不重声明 alias、不另起 schema canonicalizer/fingerprint 或在 Provider/Tool adapter 内解释第二套 dialect。
 
 Dialect `prologue-json-schema-2020-12@1` 是 JSON Schema 2020-12 的受限 assertion
 profile，不声称实现完整 2020-12 vocabulary。它支持的 schema keyword 闭集为：
@@ -353,19 +460,49 @@ Compiler 对全部 schema node（包括 unreachable `$defs`）做一次 structur
 
 ### Canonical JSON 与 fingerprint
 
-Canonical JSON 只接受 `null|boolean|string|finite number|array|ordinary plain object`。
-string/key 必须是 well-formed Unicode；number 非 `-0`、绝对值不大于
-`Number.MAX_SAFE_INTEGER`。object key 递归用 JS UTF-16 code-unit comparator
-`a < b ? -1 : a > b ? 1 : 0` 升序，array 保留合同顺序，primitive/string
-使用 ECMAScript `JSON.stringify` lexical/escaping。输出无 whitespace、BOM、newline；禁止
-locale/insertion order、`toJSON`、getter、`undefined`、non-finite、bigint、symbol、cycle。
+Canonical JSON encoding v1 只接受 `null|boolean|string|finite number|dense Array.prototype array|Object.prototype ordinary plain object`。string/key 必须是 well-formed Unicode且不做normalization；number非`-0`、绝对值不大于`Number.MAX_SAFE_INTEGER`（小数仍允许）。object key递归按raw decoded JS string的UTF-16 code units，用`a < b ? -1 : a > b ? 1 : 0`升序；array保留顺序；primitive/string lexical与escaping等于ECMAScript JSON serialization。输出是UTF-8、无whitespace/BOM/newline。对accepted values其bytes与RFC 8785 JCS一致，但Prologue额外拒绝部分JCS可编码number与non-closed JS graph，因此只称JCS-compatible accepted subset，不声称完整RFC 8785支持。
+
+唯一callable surface同步接受closed unknown wrapper：
+
+```ts
+interface CanonicalJsonEncodingLimitsV1 {
+  readonly maxDepth: number;                 // kernel hard max 256；value consumers hard max 64
+  readonly maxNodes: number;                 // hard max 1000000
+  readonly maxObjectProperties: number;      // hard max 100000
+  readonly maxArrayItems: number;            // hard max 100000
+  readonly maxStringUtf8Bytes: number;        // hard max 8388608
+  readonly maxCanonicalBytes: number;         // hard max 16777216
+}
+
+type CanonicalJsonEncodingResultV1 =
+  | Readonly<{
+      status: "valid";
+      value: CanonicalJson;
+      bytes: Readonly<Uint8Array>;
+      canonicalJsonUtf8Bytes: number;
+    }>
+  | Readonly<{
+      status: "invalid";
+      issue: Readonly<{ code: CanonicalJsonEncodingIssueCodeV1; path: string }>;
+    }>;
+
+function encodeCanonicalJsonValueV1(input: unknown): CanonicalJsonEncodingResultV1;
+// input own-data keys exact: schemaVersion=1, value, limits
+```
+
+Issue code闭集为call/limit/shape/number/Unicode与六类limit failures；path是wrapper-relative、UTF-8≤256 bytes的safe RFC 6901 pointer，invalid物理上无value/bytes/count。Accessor/getter读取0；symbol、custom/null prototype及其inherited application field、hidden non-enumerable/accessor、sparse/extra array、active cycle、unsafe number/Unicode与throwing/revoked Proxy均safe invalid；array intrinsic non-enumerable `length`和标准`Object.prototype`成员不是graph data。ECMAScript无法portable识别完全透明Proxy，因此只按可观察closed-graph行为裁决，不声称识别Proxy identity。返回value detached/deep-frozen；bytes每次为fresh caller-owned ArrayBuffer copy，因non-empty typed array不能可靠freeze而不宣称runtime immutable，mutating一份bytes不影响value、其他call或未来输出。
+
+实现先descriptor-only复制并检查depth/nodes/container/string bounds，再精确计canonical bytes；只分配一次exact output并逐token写入。Value consumer逐项传Contract value limits；compiled schema保持semantic depth/nodes/properties优先，再用kernel graph depth `256`和`maxSchemaBytes`，所以不改变既有issue precedence。禁止整树canonical string、递归join、localeCompare、toJSON、getter、unbounded concatenate/cache或Node/WebCrypto/I/O。`schema-validation.ts`的CVF仍是独立`prologue-json-value-frame-v1` owner，不属于本JCS seam。
 
 `FRAME(x)` 为 4-byte unsigned big-endian byte length 后接 exact bytes。所有 SHA-256
 只调用 ITEM-02 accepted `packages/sdk/src/kernel/sha256.ts#sha256Digest`，输出
 lowercase `sha256:<64 hex>`：
 
 ```text
-schemaCanonicalBytes = UTF8(schemaCanonicalJson)
+schemaCanonicalBytes = encodeCanonicalJsonValueV1({
+  schemaVersion: 1, value: schema, limits: acceptedSchemaEncodingLimits
+}).bytes
+schemaCanonicalJson = UTF8_DECODE(schemaCanonicalBytes)
 
 schemaFingerprint = SHA256(
   UTF8("prologue-json-schema-2020-12-v1\0")
@@ -373,25 +510,34 @@ schemaFingerprint = SHA256(
   || FRAME(schemaCanonicalBytes)
 )
 
-limitsCanonicalBytes = UTF8(canonicalJson(limits))
+limitsCanonicalBytes = encodeCanonicalJsonValueV1({
+  schemaVersion: 1, value: limits, limits: acceptedDefinitionEncodingLimits
+}).bytes
 limitsFingerprint = SHA256(
   UTF8("prologue-contract-limits-v1\0")
   || FRAME(limitsCanonicalBytes)
 )
 
-definitionCanonicalJson = canonicalJson({
-  contractId,
-  direction,
-  limits,
-  schema,
-  schemaDialect,
-  semanticValidator: semanticValidator ?? null
-})
+definitionCanonicalBytes = encodeCanonicalJsonValueV1({
+  schemaVersion: 1,
+  value: {
+    contractId,
+    direction,
+    limits,
+    schema,
+    schemaDialect,
+    semanticValidator: semanticValidator ?? null
+  },
+  limits: acceptedDefinitionEncodingLimits
+}).bytes
+definitionCanonicalJson = UTF8_DECODE(definitionCanonicalBytes)
 definitionFingerprint = SHA256(
   UTF8("prologue-contract-definition-v1\0")
-  || FRAME(UTF8(definitionCanonicalJson))
+  || FRAME(definitionCanonicalBytes)
 )
 ```
+
+`acceptedSchemaEncodingLimits`使用kernel hard caps，`maxCanonicalBytes=limits.maxSchemaBytes`；schema compiler仍以自身`maxSchemaDepth/maxSchemaNodes/maxSchemaProperties`定义schema metrics。Kernel `maxDepth=256`只覆盖schema node之间的`$defs/properties/combinator` map/array包装层。`acceptedDefinitionEncodingLimits`使用六项kernel hard caps。Const/enum与instance validation则逐项传入Contract的`maxDepth/maxNodes/maxObjectProperties/maxArrayItems/maxStringUtf8Bytes/maxValueBytes`，因此其既有value边界仍hard max depth `64`、bytes `16777216`。
 
 返回的 definition/schema/metrics 是 detached recursive frozen data；canonical JSON 是 immutable
 string。Compiler 不返回可被 caller 修改后当成 durable truth 的 shared byte buffer。
@@ -469,12 +615,6 @@ export interface ProductFunctionListInput {
   readonly outputContractRef?: ExactRef<"contract">;
   readonly limit: number;
   readonly cursor?: string;
-}
-
-export interface PromptBuilderAttachmentInput<TInput> {
-  readonly functionRef: ExactRef<"product-function">;
-  readonly descriptor: ProductFunctionExecutableDescriptor;
-  readonly builder: PromptBuilder<TInput>;
 }
 
 export interface PrepareProductFunctionInput<TInput> {
@@ -587,8 +727,10 @@ export type ProductFunctionResult<T> =
 ```ts
 export interface ContractFunctionError extends Error {
   readonly code:
-    | "CONTRACT_INVALID" | "CONTRACT_NOT_FOUND" | "CONTRACT_REVISION_CONFLICT"
-    | "CONTRACT_IN_USE" | "VALIDATOR_MISSING" | "VALIDATOR_FINGERPRINT_MISMATCH"
+    | "CONTRACT_INVALID" | "CONTRACT_ALREADY_EXISTS" | "CONTRACT_NOT_FOUND"
+    | "CONTRACT_REVISION_CONFLICT" | "CONTRACT_IN_USE" | "CONTRACT_ADMIN_UNAVAILABLE"
+    | "IDEMPOTENCY_CONFLICT" | "CURSOR_INVALID"
+    | "VALIDATOR_MISSING" | "VALIDATOR_FINGERPRINT_MISMATCH"
     | "VALIDATOR_DUPLICATE" | "VALIDATOR_THREW" | "VALIDATOR_TIMEOUT"
     | "PROMPT_BUILDER_MISSING" | "PROMPT_BUILDER_FINGERPRINT_MISMATCH"
     | "PROMPT_BUILDER_DUPLICATE" | "PROMPT_BUILDER_THREW" | "PROMPT_BUILDER_TIMEOUT"
@@ -602,7 +744,7 @@ export interface ContractFunctionError extends Error {
     | "FUNCTION_COMMAND_UNSUPPORTED_VERSION" | "FUNCTION_SESSION_MISMATCH"
     | "FUNCTION_RESOURCE_SCOPE_DENIED" | "FUNCTION_OPERATION_OWNER_VIOLATION";
   readonly retry: "never" | "same_prepared_operation" | "new_operation" | "after_reattach";
-  readonly recovery: "fix_input" | "refresh_ref" | "reattach" | "retry_as_new" | "reconcile" | "contract_review";
+  readonly recovery: "fix_input" | "refresh_ref" | "remove_references" | "reattach" | "retry_as_new" | "reconcile" | "contract_review";
   readonly functionRef?: ExactRef<"product-function">;
   readonly contractRef?: ExactRef<"contract">;
   readonly operationRef?: ExactRef<"operation">;
@@ -613,12 +755,38 @@ export interface ContractFunctionError extends Error {
 
 Owner 由 Runtime 派生。所有 create/update/delete/prepare/run/retry inputs 带 idempotency key；update/delete 带 expectedRevision。
 
+`ProductFunctionUpdateInput`有意不携带current/expected definition fingerprint。Application在closed
+wrapper、exact ref/revision、replacement compile与rename检查后恰好调用一次
+`ProductFunctionRepositoryPortV1.update`，不得先调用`get`、读取latest、维护cache或要求caller先读
+snapshot。Repository在同一个ledger-first exact-current CAS/reference linearization内比较accepted current
+definition fingerprint与replacement fingerprint：相同则以shared closed `ADMIN_INPUT_INVALID`写durable
+`rejected-r1`，不返回snapshot；Application把它唯一投影为`FUNCTION_INVALID / never / fix_input`与
+`[{ code: "FUNCTION_ADMIN_INPUT_INVALID", path: "/replacement" }]`。首次no-op的application repository
+call count为1，Function row、Contract relation与Clock write/call均为0；same key/same command再次调用
+repository但只replay terminal rejection，current row/reducer/relation/Clock增量均为0。same key/different
+command仍在resource/reference/Clock前返回`IDEMPOTENCY_CONFLICT`。
+
+Contract availability/direction guard不复用generic `ADMIN_INPUT_INVALID`。`ProductFunctionRepositoryPortV1`
+为该窄范围声明closed `ProductFunctionContractGuardRejectionV1`：code只含
+`PRODUCT_FUNCTION_CONTRACT_GUARD_UNAVAILABLE | PRODUCT_FUNCTION_CONTRACT_GUARD_DIRECTION_MISMATCH`，
+并携带`role: input | output`、exact `contractRef`、`never/fix_input`。Application验证frozen Error shape和
+role/ref cross-link后，分别投影为input/output unavailable或direction issue；当input/output是同一exact ref
+时仍以role为唯一真相，不按ref匹配顺序猜测。该seam只补足Function repository语义，不建立第二generic
+error owner；其他Admin/Host errors继续使用accepted channel，malformed/foreign guard统一reconcile。
+
+Product Function domain另拥有internal `productFunctionContractReferenceDigestV1(references)`，复用definition
+compiler的唯一reference normalization/preimage。Delete success必须用它重算`removedContractReferences`并与
+repository `contractReferenceDigest`一致；digest仅语法有效不足以返回receipt。Application对repository
+success/rejection的全部Proxy-sensitive reflection置于safe boundary，任意trap/revoked Proxy都稳定
+`RECONCILIATION_REQUIRED`且不泄raw TypeError/stack。Definition compiler只沿固定十字段和bounded nested
+shape读取；不得在outer closed-shape前whole-graph递归prewalk extra graph。
+
 ## Definition 与 result policy
 
 `ContractDefinition` 在进入任何 Admin write 前必须经
 `compileContractDefinitionV1(unknown)`。该 compiler 是 synchronous pure domain function，
 仅产出 detached immutable definition、canonical JSON、schema/limits/definition fingerprints
-与 metrics；WO-ITEM-05-002 唯一拥有 instance JSON syntax/schema validation，
+与 metrics；其CanonicalJson graph/bytes只调用CTR-ITEM-05-013唯一kernel owner。WO-ITEM-05-002 唯一拥有 instance JSON syntax/schema validation与CVF，
 WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 `ProductFunctionDefinition` 必须含：exact input/output Contract refs、exact PromptBuilder attachment descriptor、model resolution policy（exact model 或 purpose+requirements）、`StructuredMode`、timeouts、budget、`resultPolicy`。`resultPolicy` closed union：
@@ -632,26 +800,33 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 | Contract ID | Surface | Exact input/output | Error codes | Mock / consumers | Version |
 |---|---|---|---|---|---|
-| CTR-ITEM-05-001 | Contract schema compiler 及后续 Contract Admin | unknown closed definition → detached compiled definition/schema、canonical JSON、metrics 与 exact schema/limits/definition fingerprints；WO-004 再提供 key/CAS CRUD snapshot/page/receipt | compiler 只抛 `CONTRACT_INVALID` + one stable issue；Admin 后续映射 `CONTRACT_NOT_FOUND`、`CONTRACT_REVISION_CONFLICT`、`CONTRACT_IN_USE` | independent canonical/hash oracle；WO-002/004/006 及 ITEM-03/14/20/21/27 | dialect `prologue-json-schema-2020-12@1`；keyword/limit/counting/preimage 变更均为 breaking review |
-| CTR-ITEM-05-002 | Validator attachment | exact Contract ref + key/version/fingerprint + `validate(output,input,context)` callback；process-local receipt | `VALIDATOR_MISSING`、`VALIDATOR_FINGERPRINT_MISMATCH`、`VALIDATOR_DUPLICATE`、`VALIDATOR_THREW`、`VALIDATOR_TIMEOUT` | scripted validator；Runtime/runner | attachment protocol 1；callback never persisted |
-| CTR-ITEM-05-003 | PromptBuilder attachment | exact Function ref + key/version/fingerprint + typed builder；process-local receipt | `PROMPT_BUILDER_MISSING`、`PROMPT_BUILDER_FINGERPRINT_MISMATCH`、`PROMPT_BUILDER_DUPLICATE`、`PROMPT_BUILDER_THREW`、`PROMPT_BUILDER_TIMEOUT`、`PROMPT_OUTPUT_INVALID` | scripted builder；composition/runner | attachment protocol 1；callback never persisted |
-| CTR-ITEM-05-004 | Product Function Admin | exact contracts/model policy/builder descriptor/limits/result policy + key/CAS；snapshot/page/receipt | `FUNCTION_INVALID`、`FUNCTION_NOT_FOUND`、`FUNCTION_REVISION_CONFLICT`、`FUNCTION_IN_USE` | memory Admin；App composition | function schema 1；exact refs |
+| CTR-ITEM-05-001 | Contract compiler + durable Admin；schema cluster唯一kernel declaration owner；Application page从同域Repository Port `list` ReturnType派生 | unknown closed definition → detached compiled definition；create/update/delete/get/list → active snapshot/page或tombstone receipt；exact CAS/key/cursor/reference guard | compiler `CONTRACT_INVALID`；Admin `CONTRACT_INVALID`、`CONTRACT_ALREADY_EXISTS`、`CONTRACT_NOT_FOUND`、`CONTRACT_REVISION_CONFLICT`、`CONTRACT_IN_USE`、`IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`、`CONTRACT_ADMIN_UNAVAILABLE`、`RECONCILIATION_REQUIRED` | independent compiler/Admin oracle；WO-001-A/002/004/006-B/013及ITEM-03/14/20/21/27 | dialect `prologue-json-schema-2020-12@1`；Admin registration 1；owner path/page type dependency不改public schema；keyword/codec/CAS/cursor/delete/preimage变更均breaking review |
+| CTR-ITEM-05-002 | Validator attachment | exact Contract ref + kind/key/version/fingerprint + discriminated callable；process-local attach receipt/use lease；receipt-guarded internal detach | lifecycle：`CONTRACT_INVALID` + `CONTRACT_VALIDATOR_ATTACHMENT_INVALID` issue、`VALIDATOR_MISSING`、`VALIDATOR_FINGERPRINT_MISMATCH`、`VALIDATOR_DUPLICATE`、`CONTRACT_MISMATCH`；invocation owner：`VALIDATOR_THREW`、`VALIDATOR_TIMEOUT` | scripted validator；WO-008 pre-dispatch resolve、WO-009 invoke、Runtime/public facade | attachment protocol 1；callback/lease never persisted；ITEM-06 registry唯一slot owner |
+| CTR-ITEM-05-003 | PromptBuilder attachment + kernel model-input type consumer | exact Function ref + `prompt_builder_v1` descriptor + typed builder whose output type-only consumes ITEM-03-owned `ModelMessageInputV1`；process-local receipt/use lease；receipt-guarded internal detach | lifecycle：`FUNCTION_INVALID` + `FUNCTION_PROMPT_BUILDER_ATTACHMENT_INVALID` issue、`PROMPT_BUILDER_MISSING`、`PROMPT_BUILDER_FINGERPRINT_MISMATCH`、`PROMPT_BUILDER_DUPLICATE`、`CONTRACT_MISMATCH`；invocation owner：`PROMPT_BUILDER_THREW`、`PROMPT_BUILDER_TIMEOUT`、`PROMPT_OUTPUT_INVALID` | accepted ITEM-06 registry + scripted functions；ITEM-03 semantic owner/kernel declaration source；WO-006-C owner migration；WO-006 descriptor、WO-007 frozen facts、WO-008 resolve/invoke、WO-011/013 projection | attachment protocol 1；output wrapper schema 1；message declaration schema 1；callback/receipt/lease never persisted；ITEM-06 registry唯一slot owner |
+| CTR-ITEM-05-004 | Product Function Admin + kernel StructuredMode consumer；Application page从同域Repository Port `list` ReturnType派生 | exact contracts/model policy/builder descriptor + ITEM-03-owned StructuredMode + limits/result policy + key/CAS；snapshot/page/receipt；update no-op由repository exact-current reducer线性化判定，不增加public fingerprint或application read；Contract guard携带role；delete重算reference digest | `FUNCTION_INVALID`（role-bearing unavailable/direction issue；repository `ADMIN_INPUT_INVALID` no-op exact映射为`FUNCTION_ADMIN_INPUT_INVALID /replacement`）、`FUNCTION_NOT_FOUND`、`FUNCTION_REVISION_CONFLICT`、`FUNCTION_IN_USE`、malformed/Proxy trap→`RECONCILIATION_REQUIRED` | executable mutation + durable-state memory Admin；WO-006-B/006-C architecture correction；App composition | function schema 1；exact refs；StructuredMode declaration schema 1；owner/page dependency不改public protocol；role guard/reference digest/no-op durable rejection/call order改变需breaking review |
 | CTR-ITEM-05-005 | prepare/run | prepare typed input/session/function/key；run exact prepared Operation/key；OperationHandle/result refs | `FUNCTION_INPUT_INVALID`、`FUNCTION_NOT_EXECUTABLE`、`MODEL_RESOLUTION_FAILED`、`FUNCTION_OUTPUT_INVALID`、`FUNCTION_CANCELLED`、`FUNCTION_TIMEOUT`、`RECONCILIATION_REQUIRED` | builder/provider/validator harness；four consumers | invocation protocol 1；output type locks Contract revision |
 | CTR-ITEM-05-006 | replay/retry | replay terminal exact Operation；retry failed/cancelled Operation + new key + allowed overrides；typed result 或 new prepared linked Operation | `OPERATION_NOT_TERMINAL`、`RETRY_NOT_SAFE`、`FUNCTION_REVISION_UNAVAILABLE`、`ATTACHMENT_MISSING` | operation fixture；App recovery/ITEM-30 | reuses ITEM-04 schema/linkage |
 | CTR-ITEM-05-007 | deterministic harness | typed definition, attachments, scripted provider/clock/fault schedule；machine receipt by CTR/BEH | `HARNESS_INPUT_INVALID`、`CONTRACT_MISMATCH`、`UNSCRIPTED_PROVIDER_CALL` | shared test surface；clean consumers | harness protocol 1 |
 | CTR-ITEM-05-008 | typed finite command port | closed `prepare/run/replay/retry` union，schemaVersion/commandId + exact typed payload；delegates the same ProductFunction application service | `FUNCTION_COMMAND_INVALID`、`FUNCTION_COMMAND_UNSUPPORTED_VERSION` plus delegated stable error | command fixture；native shell adapters/ITEM-30 | command envelope 1；no Agent TaskCommand/UI DTO |
 | CTR-ITEM-05-009 | explicit fallback retry extension（P1） | terminal retryable Function Operation + CTR-ITEM-03-008 confirmation + new operation/key → prepared linked Operation；optional schema-v2 `retry_with_fallback` command | `RETRY_NOT_SAFE`、`MODEL_FALLBACK_CANDIDATE_STALE`、`MODEL_FALLBACK_NOT_AUTHORIZED`、`FUNCTION_COMMAND_UNSUPPORTED_VERSION` | changing catalog/function fixture；App/Agent recovery | extension schema 1 / command 2；P1；P0 API/command无依赖 |
 | CTR-ITEM-05-010 | Agent / ProductFunction shared Session-Resource conformance（P1） | same Runtime-derived owner + exact Session，Agent turn invokes ProductFunction public facade；returns one ITEM-04 Operation/Attempt/ResultResource lineage consumed by Agent result | `FUNCTION_SESSION_MISMATCH`、`FUNCTION_RESOURCE_SCOPE_DENIED`、`FUNCTION_OPERATION_OWNER_VIOLATION` | shared repository writer probe；Agent/F-04/AC consumer | conformance 1；无第二 facade/repository；P1 |
+| CTR-ITEM-05-011 | Function Application page dependency correction | `contract-admin.ts` / `function-admin.ts`分别从同域Repository Port `list` ReturnType派生non-exported page type；public list input/output和runtime bytes不变 | 无新增runtime错误；existing Admin errors与scoped architecture findings为0 | Contract Admin 30-case、Function Admin 19-title tests；future public facades | correction 1；无schema/package/API版本变化；Host import、page copy或Port shape变更需Contract review |
+| CTR-ITEM-05-012 | Atomic shared Model-input owner migration | exact5同时创建kernel唯一declaration source、删除old Model Domain source、更新declaration test并切换PromptBuilder/Product Function type imports；union与resolved shapes不变 | 无新增runtime错误；partial/duplicate/old-path/invalid literals由strict/source/architecture gates fail closed | ITEM-03 declaration test、PromptBuilder 14-title、Function Admin 19-title tests；ITEM-03 semantic owner与future model/function consumers | message/StructuredMode schema 1；correction 2；无package/API export；union或runtime semantics变更需ITEM-03/05联合breaking review |
+| CTR-ITEM-05-013 | Internal Canonical JSON UTF-8 bytes owner | closed schemaVersion/value/limits unknown wrapper → valid detached frozen `CanonicalJson` + fresh caller-owned canonical bytes/count，或一个safe invalid issue；sync、descriptor-safe、bounded、JCS-compatible Prologue subset | `CANONICAL_JSON_CALL_INVALID`、`CANONICAL_JSON_LIMIT_INVALID`、`CANONICAL_JSON_SHAPE_INVALID`、`CANONICAL_JSON_NUMBER_UNSAFE`、`CANONICAL_JSON_UNICODE_INVALID`与六类`*_EXCEEDED`；invalid不throw/无partial output | literal independent oracle；Contract compiler、instance validator、ITEM-10 Effect identity、WO-007 prepared input | encoding/schema 1；internal-only；subset、UTF-16 order、escaping/number lexical、limit/counting、issue precedence、fresh-copy或consumer ownership变化均breaking review |
 
 ## Invocation algorithm 与 limits
 
 1. `prepare` resolves exact Function/Contract/attachments/model, validates input, freezes fingerprints, and calls ITEM-04 prepare。Provider call count remains 0。
-2. `run` verifies prepared fingerprint and one-shot run key, calls PromptBuilder (deadline max 30s), validates canonical messages, then delegates to ITEM-03 ModelCall using the same ITEM-04 Operation context。
+2. `run` verifies prepared fingerprint and one-shot run key, resolves one PromptBuilder use lease, invokes the same builder identity (deadline max 30s), validates the `PromptBuilderOutputV1` outer wrapper, then delegates `messages` to the accepted ITEM-03 input-resolution service and ModelCall using the same ITEM-04 Operation context。
 3. Provider output goes syntax→schema→`validator(output,input,context)`；issue list stable sort and max 100 issues，each path max 256 chars。
 4. Result and terminal event commit through ITEM-04；large/raw invalid output only via controlled ResultResource ref。
 5. terminal replay has zero callback/provider/effect calls。retry creates a new Operation via CTR-ITEM-04-008 and re-resolves only fields explicitly allowed by Function policy；old Operation remains terminal。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
+
+CTR-ITEM-05-003的type owner已冻结：`PromptBuilderOutputV1.messages`只消费ITEM-03语义拥有的`ModelMessageInputV1`；WO-ITEM-05-006-C作为唯一串行implementation owner，在exact5内将其完整declaration cluster与所有current consumers原子迁到kernel。ITEM-05不得复制message/resource/tool grammar、保留old-path shim或以`unknown`绕过typed output。Lifecycle只负责
+attach/resolve/detach；builder invocation、runtime output/message validation、resource resolve、codec、
+durable intent、timeout/cancel/late output与dispatch fence唯一归WO-008及其ITEM-03/04前置。
 
 PromptBuilder context has no Runtime, Host, Tool, network, clock, random or repository handle. If an App needs external data, it resolves that in its own application service before `prepare` and passes validated typed input/ref。
 
@@ -659,4 +834,4 @@ NX-DLG-005 draft、NX-DLG-006 split view、status bar 及其 layout/selection st
 
 Public error/event context contains only exact refs、issue code/path、retry/recovery and causeRef；no input/output/prompt/response/callback stack/secret。
 
-`ContractFunctionError.code`、definition state、result kind、typed command action/schemaVersion、structured mode、schema dialect 与 invocation protocol 是 closed discriminant；新增成员为 additive minor。改变 schema keyword、limit/counting、canonical bytes/preimage、validation order、retry linkage 或 attachment semantics 是 breaking review。
+`ContractFunctionError.code`、definition state、result kind、typed command action/schemaVersion、structured mode、schema dialect、Canonical JSON encoding与 invocation protocol 是 closed discriminant；新增成员为 additive minor。改变 schema keyword、CanonicalJson subset、limit/counting、canonical bytes/preimage、validation order、retry linkage 或 attachment semantics 是 breaking review。

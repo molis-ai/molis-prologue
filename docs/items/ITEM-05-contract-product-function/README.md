@@ -14,12 +14,17 @@
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-05-001](./work-orders/WO-ITEM-05-001.md) | `ready` | `blocked` |
-| 2 | [WO-ITEM-05-002](./work-orders/WO-ITEM-05-002.md) | `ready` | `blocked` |
-| 3 | [WO-ITEM-05-003](./work-orders/WO-ITEM-05-003.md) | `incomplete` | `blocked` |
-| 4 | [WO-ITEM-05-004](./work-orders/WO-ITEM-05-004.md) | `incomplete` | `blocked` |
-| 5 | [WO-ITEM-05-005](./work-orders/WO-ITEM-05-005.md) | `incomplete` | `blocked` |
-| 6 | [WO-ITEM-05-006](./work-orders/WO-ITEM-05-006.md) | `incomplete` | `blocked` |
+| 1 | [WO-ITEM-05-001](./work-orders/WO-ITEM-05-001.md) | `ready` | `done` |
+| 1A | [WO-ITEM-05-001-A](./work-orders/WO-ITEM-05-001-A.md) | `ready` | `done` |
+| 2 | [WO-ITEM-05-002](./work-orders/WO-ITEM-05-002.md) | `ready` | `done` |
+| 2A | [WO-ITEM-05-002-A](./work-orders/WO-ITEM-05-002-A.md) | `ready` | `done` |
+| 3 | [WO-ITEM-05-003](./work-orders/WO-ITEM-05-003.md) | `ready` | `done` |
+| 4 | [WO-ITEM-05-004](./work-orders/WO-ITEM-05-004.md) | `ready` | `done` |
+| 5 | [WO-ITEM-05-005](./work-orders/WO-ITEM-05-005.md) | `ready` | `done` |
+| 6 | [WO-ITEM-05-006](./work-orders/WO-ITEM-05-006.md) | `ready` | `done` |
+| 6A | [WO-ITEM-05-006-A](./work-orders/WO-ITEM-05-006-A.md) | `ready` | `done` |
+| 6B | [WO-ITEM-05-006-B](./work-orders/WO-ITEM-05-006-B.md) | `ready` | `done` |
+| 6C | [WO-ITEM-05-006-C](./work-orders/WO-ITEM-05-006-C.md) | `ready` | `done` |
 | 7 | [WO-ITEM-05-007](./work-orders/WO-ITEM-05-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
@@ -29,5 +34,26 @@
 | 13 | [WO-ITEM-05-013](./work-orders/WO-ITEM-05-013.md) | `incomplete` | `blocked` |
 | 14 | [WO-ITEM-05-014](./work-orders/WO-ITEM-05-014.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-05-015](./work-orders/WO-ITEM-05-015.md) | `incomplete` | `blocked` |
+
+当前 handoff：WO-001～006均已accepted。WO-004 exact五文件已通过focused 30/30、冻结六门与独立复审；
+ledger-first invalid rejection、summary 524288、active-only codec、24-case literal truth、10个真实behavior mutants、
+same-key no-op replay与metadata/cross-link adversarial均闭合，没有新增产品Contract或扩大allowlist。
+WO-005的attachment lifecycle与跨Item type owner已实现并accepted，第二次Sol final review=`ACCEPT`。
+Descriptor compiler按可观察plain-target语义处理完全透明Proxy，并拒绝trap/unreadable或无法完成closed
+own-data复制/验证的Proxy；不声称检测Proxy identity。ITEM-05只type-import ITEM-03 accepted
+`ModelMessageInputV1`，不得复制message grammar，也不等待后置resource resolver/codec/fence。
+
+WO-006 exact四文件已完成definition compiler、Admin/Port、Contract reference truth、错误/恢复、
+embedded FX-014与direct gates；final Sol review=`ACCEPT`，第7.4节G1～G6全绿、focused `19/19`。
+ITEM-03 `WO-ITEM-03-009-B`交付的唯一`StructuredMode` source与WO-004/005前置均已accepted；
+WO-006现为`ready / done`。WO-007仍为`incomplete / blocked`，其他blocker不变。
+
+WO-006-A已`done / accepted`：exact1只把accepted `function-admin.test.ts`两处dependency-position import改为exact static literal，保持fixture-first、19 titles、30 cases、18个真实executable mutants与production bytes不变；独立终验focused `19/19`、strict、aggregate architecture `ARCHITECTURE_VALID`与diff-check全绿，未修改scanner或其他Item。
+
+WO-001-A已`ready / done / accepted`：`kernel/contract-schema.ts`是五个schema types的唯一declaration source，`function/domain/contract.ts`只type-import并显式type re-export以保持原source compatibility；exact3 focused `6/6`、strict、scoped architecture、whitespace与独立复审全绿。它已解锁ITEM-03 WO-001-B。
+
+WO-002-A已`ready / done / accepted`：ITEM-05不新增requirement或architecture scope，在`kernel/canonical-json.ts`建立唯一同步、descriptor-safe、bounded CanonicalJson→fresh canonical UTF-8 bytes/value owner，并把Contract compiler与instance validator的private canonical JSON usage收敛到该owner。Adeptify迁移分类=`借鉴`、vendor copy=0；focused `9/9`、两个accepted consumer regression `15/15`、strict、owner/architecture与diff全绿，fresh Grok scoped review Blocker/P1/P2=`0/0/0`。ITEM-10 `BLOCK-10-002-01`已关闭。
+
+WO-006-B已`done / accepted`：exact2仅改`contract-admin.ts`与`function-admin.ts`，页面类型分别从同域Repository Port `list` ReturnType派生，不新建page owner、不导入Host；独立终验focused `49/49`、strict、scoped architecture与diff-check全绿。WO-006-C已`done / accepted`：ITEM-03 WO-009-C只steward语义Contract并docs-only delegated；本WO以唯一串行implementation owner原子交付exact5，kernel bytes与accepted 009-A/B declarations逐字一致（只改`ExactRef` import path），old source/path/shim/duplicate为0，runtime emission为0；独立终验focused `33/33`、strict、owner/architecture与diff-check全绿。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

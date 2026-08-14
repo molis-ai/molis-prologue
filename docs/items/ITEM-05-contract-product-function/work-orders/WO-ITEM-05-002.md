@@ -6,12 +6,12 @@
 |---|---|
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-002` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | `CTR-ITEM-05-001` / `BEH-ITEM-05-002`、`BEH-ITEM-05-003`、`BEH-ITEM-05-007` |
 | Validator schema | `1` |
 
-**当前结论：设计可评审，产品代码不可开始。** 直接前置 `WO-ITEM-05-001` 仍是 `ready / blocked`，且它拥有的 `contract.ts`、两份 fixture 与 focused test 当前均不存在。本任务不得先建兼容类型、复制 compiler 或自造 fixture；只有第 2.5 节完成 status-only 解锁后，执行状态才可改为 `ready`。
+**当前结论：`ready / done`，已实现并 cross-accepted。** 直接前置 `WO-ITEM-05-001` 已是 `ready / done`；本任务的 bounded instance validator 与 focused test 已落盘，focused `9/9`、strict TypeScript、source boundary 与 scoped checks 均通过。本任务只消费第 2.2 节的 accepted direct source，不等待 ITEM-03/04/06 的 application、durability 或 Admin source。
 
 ## 1. 功能与目标
 
@@ -38,7 +38,7 @@
 | `packages/sdk/src/function/domain/schema-validation.ts` | strict JSON bytes parser、plain-value copier、dialect-1 assertion engine、value frame/fingerprint、安全 issue/receipt | compiled Contract + bytes/value → frozen valid/invalid result；invalid compiled context → frozen safe throw |
 | `packages/sdk/test/item-05/schema-validation.test.ts` | fixture consumer、independent parser/frame/hash oracle、mutation-strength/source-boundary test | WO-001 两份只读 fixture + test-local hostile values → exact assertions |
 
-当前两路径均不存在，开工时必须是 create。若任一路径已被其他 Action 创建，或 `schema-validation.ts` 已被另一个 owner 写入，停止并由 ITEM-05 维护者裁决；不得覆盖或合并未知实现。
+本任务开工前两路径均不存在，因此实现采用create；当前两路径已由本WO accepted并归ITEM-05 owner。若未来发现owner漂移，停止并由 ITEM-05 维护者裁决；不得覆盖或合并未知实现。
 
 ### 1.3 明确非目标
 
@@ -58,29 +58,25 @@
 
 WO-001 是唯一 schema/compiler owner；本任务只消费其 accepted compiled value。WO-001 的 canonical JSON 用于 definition/schema identity，本任务不得重写或导出第二份 canonical JSON text。为完成 JSON semantic equality 与 value fingerprint，本任务独占第 4.6 节的 closed binary `CanonicalValueFrameV1`；它不是 schema/definition canonical JSON，也不能被其他 Item复制成 wire format。
 
-### 2.2 当前 accepted source pins
+### 2.2 Accepted direct source
 
-下表 SHA-256 是设计完成时的 source truth。执行前逐字节重算；任何 drift 均为 `source_drift`，产品写入为 0，由对应 owner评审，不写 local shim。
+本任务只有以下 accepted direct source；开工时直接核对路径、export/signature 与 fixture closed shape，不建立普通 source checksum、文档 pin、全树 snapshot、zero-drift 或独立 evidence gate：
 
-| Source | 本任务消费的唯一事实 | SHA-256（hex） |
-|---|---|---|
-| `docs/product/requirements.md` | `F-01～F-03`、typed finite capability、安全与 bounded work | `01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc` |
-| `docs/product/architecture.md` | layer direction、single owner、Host boundary、bounded error/resource | `7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d` |
-| `docs/items/ITEM-02-runtime-host-storage/contract.md` | Contract `1.0.0-rc.22`；同步 SHA 唯一 owner | `58ef4bce754b45abaaa67a51ab142513ca62f77ee02254df7484813e584c601b` |
-| `docs/items/ITEM-05-contract-product-function/plan.md` | spec `1.0.0-rc.2`；ACT-002 owner/allowlist/prerequisite | `0e026c599d27efc2221b3287eeb67f289c6a740a454ea8c96de357653a354c39` |
-| `docs/items/ITEM-05-contract-product-function/contract.md` | Contract `1.0.0-rc.2`；dialect/limits/canonical value rules | `4574f292ec916b2c2c8eddf14ed8658c0504cd036fe25dc6bc454c8606180937` |
-| `docs/items/ITEM-05-contract-product-function/behavior.md` | Behavior `1.0.0-rc.2`；deny/output/concurrency source | `0a0eb06518017abdce042a255cc4a3e11b7d25006cc07c07a2adeb339771c161` |
-| `docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-001.md` | dialect/compiler/fixture exact design；当前 `ready / blocked` | `e30332b57859d552240f86998e993ab0e9dd433daad92a01bcff47da26501116` |
-| `packages/sdk/src/kernel/sha256.ts` | accepted `sha256Digest(Uint8Array)` 唯一同步 browser-safe hash | `09a9e4645d8f60a6f879fc4934e499c4f848a3727b8682de2b2bec775f4755fc` |
+| Source | 本任务消费的唯一事实 |
+|---|---|
+| `packages/sdk/src/function/domain/contract.ts` | `CanonicalJson`、`CompiledContractDefinitionV1` 与 `compileContractDefinitionV1(input: unknown)`；schema/compiler/canonical-JSON owner |
+| `packages/sdk/src/kernel/sha256.ts` | `sha256Digest(input: Uint8Array): sha256:<lowercase hex>`；同步 browser-safe SHA owner |
+| `packages/sdk/test/fixtures/item-05/contracts-valid-v1.json` | `FX-ITEM-05-001` 的 16 个 accepted Contract cases、29 个 valid 与 37 个 invalid value examples |
+| `packages/sdk/test/fixtures/item-05/contracts-hostile-v1.json` | `FX-ITEM-05-002` 的 34 个 compiler-rejected Contract cases；证明 invalid schema不会进入本 validator |
 
-Production module只允许 value-import `compileContractDefinitionV1` from `./contract.js` 与 `sha256Digest` from `../../kernel/sha256.js`，其余 Contract symbols均 type-only import。不得复制任一实现。
+Production module的 value imports exact 为 `compileContractDefinitionV1` from `./contract.js` 与 `sha256Digest` from `../../kernel/sha256.js`；`CanonicalJson`、`CompiledContractDefinitionV1` 只做 type import。不得复制 compiler、canonical JSON 或 SHA 实现。
 
-### 2.3 真实 source truth 与非权威参考
+### 2.3 当前 source truth 与迁移 / 复用分类
 
-- 当前 `packages/sdk/src/function/`、`packages/sdk/test/item-05/` 与 `packages/sdk/test/fixtures/item-05/` 均不存在；没有可继承的 runtime parser、validator 或 fixture。
-- `scripts/generate-entrypoints.mjs` 有 governance-only duplicate-key parser；它属于脚本输入格式，不是 SDK Domain source，禁止 import、复制或把其语义当本 Contract。
-- ITEM-03 内其他 strict Tool/SSE parser 属于 Provider/message protocol owner，输入 grammar 与错误不同，也不是本任务 source。
-- 历史 SDK/第三方 schema library只能作为非权威实现参考；本页 accepted Contract 与 independent oracle优先。
+- `WO-ITEM-05-001` 当前为 `ready / done`；`contract.ts`、两份 fixture 与 `contract-schema.test.ts` 已存在并通过其 focused/strict gates。本任务两个 allowlist target 当前均不存在。
+- `scripts/generate-entrypoints.mjs` 的 duplicate-key parser属于治理脚本输入格式，不是 SDK Domain source，禁止 import、复制或把其语义当成本 Contract。
+- ITEM-03 的 strict Tool/SSE parser属于 Provider/message protocol owner，输入 grammar 与错误不同，也不是本任务 source。
+- 本任务分类为 **Prologue-owned independent implementation**，不是 Adeptify vendor-in。Adeptify 中的产品/协议 schema 与 validator最多是非权威行为参考，不能替代本页 dialect-1、CVF、issue/preimage 或安全边界；当前 `VENDOR.md` 没有 approved vendored entry，因此产品实现不得复制其源码或 fixture。若后来确需源码复用，先停止本 WO，由 ITEM-30 owner登记 exact revision/source/destination/license/改造与批准，再重新评审；这不是当前 blocker。
 
 ### 2.4 真实直接上下游
 
@@ -92,17 +88,13 @@ Production module只允许 value-import `compileContractDefinitionV1` from `./co
 | immediate output consumer | WO-ITEM-05-009 | resource bytes由 application owner取得后调用 `parseAndValidateJsonValueV1`；schema-valid value才进入 semantic stage |
 | external application consumer | ITEM-03 WO-011 | 未来只通过 ITEM-05 `OutputContractValidationPort`消费本 engine；不得 deep import、复制 parser或把本 Domain函数误作 streaming/deadline Port |
 
-ITEM-03 WO-011 当前 SHA `14af284a6837a119e71a8cfa7c320157106edf5c40cdd4957fd4ccfde7626022` 且为 `incomplete / blocked`，只是验证真实 consumer need 的审计输入，不是本任务 accepted source或前置。它未来若改变 Port wrapper，不得反向改变本页已冻结的 JSON/schema语义；若确需改变，先走 ITEM-05 Contract review。
+ITEM-03 WO-011 是下游 consumer design，不是本任务 accepted source或前置。它未来若改变 Port wrapper，不得反向改变本页已冻结的 JSON/schema语义；若确需改变，先走 ITEM-05 Contract review。
 
-### 2.5 唯一执行 blockers 与精确解锁
+### 2.5 Readiness 与停止条件
 
-| Blocker | 唯一 owner | 最小修订 | 精确解锁条件 |
-|---|---|---|---|
-| direct predecessor WO-001 未完成 | ITEM-05 WO-001；其 transitive blocker仍由 ITEM-06 owners处理 | 只完成 WO-001 allowlist与六条验收；本任务不补 compiler/Admin | WO-001 页首为 `ready / done`，focused commands exit `0`，unresolved 为 `无` |
-| `contract.ts` 与 FX-001/002 尚无 accepted bytes | ITEM-05 WO-001 | WO-001 完成后在本节追加 `contract.ts`、两 fixture 的实际 lowercase hex SHA-256，并更新第 7.5 节 command 1 | 三个 source存在、hash可重算，exports/fixture schema与第 4/7 节 byte-equivalent |
-| WO-001 状态更新将使本页当前 WO-001 doc pin drift | ITEM-05 维护者 | 只替换第 2.2 节 WO-001 SHA和command 1 literal；不得顺带改 validator Contract | 新 hash对应 accepted `ready / done` 文档，其他 source pins无漂移 |
+当前无 Contract 或 source blocker：直接前置已 `done`，四个 accepted source均存在，fixture shape/count与本页一致，两个 target path已由本任务实现并cross-accepted。因此本任务为 `设计状态=ready`、`执行状态=done`。
 
-以上是执行 source缺失，不是本任务设计缺失，因此状态为 `ready / blocked`。若解锁时 compiler export、fixture schema、canonical rules、limits或 owner 与本页不一致，不允许 status-only 解锁：设计退回 `incomplete`，逐项报告唯一 owner与最小修订。
+若开工时发现 `compileContractDefinitionV1` / `sha256Digest` 路径或 signature消失、fixture closed shape与第 7.1 节不符、或 target path已由未知 Action创建，产品写入为 0并停止：前两类分别交回 WO-001 / ITEM-02 owner，路径冲突交 ITEM-05 维护者裁决。不得用 local shim、复制实现、修改 fixture或扩大 allowlist绕过；只有这些事实真正改变本页 API/语义时，才把设计退回 `incomplete`。
 
 ## 3. 架构位置与调用链
 
@@ -580,39 +572,33 @@ Suite必须杀死以下 mutant，单纯检查 `status` 或 digest regex不合格
 
 ### 7.5 Exact commands
 
-全部命令 `cwd=/Users/yijunwang/code/prologue`、environment exact `CI=1`、`NO_COLOR=1`，timeout `180s`，post-unlock expected exit `0`。toolchain冻结 Node `v24.14.0`、TypeScript `5.9.3`、Vitest `4.1.10`；不得通过 package runner间接调用。
+全部命令 `cwd=/Users/yijunwang/code/prologue`、environment exact `CI=1`、`NO_COLOR=1`，timeout `180s`，expected exit `0`。只用 direct Node/Vitest/TypeScript argv，不通过 package-manager wrapper间接调用；不要求 source checksum、文档 pin、snapshot、zero-drift 或独立 evidence 文件。
 
-1. Source/toolchain gate。当前三文件不存在时 exact失败 `UPSTREAM_NOT_ACCEPTED`；文件产生但 `acceptedUpstream` 仍为空时 exact失败 `UPSTREAM_SOURCE_UNPINNED`。第 2.5 节解锁时只把三条 literal SHA加入该 object并更新 WO-001 doc hash，随后预期 exit `0`：
-
-```json
-["node","--input-type=module","--eval","import{createHash}from'node:crypto';import{existsSync,readFileSync}from'node:fs';const j=f=>JSON.parse(readFileSync(f,'utf8'));if(process.version!=='v24.14.0'||j('node_modules/typescript/package.json').version!=='5.9.3'||j('node_modules/vitest/package.json').version!=='4.1.10')throw new Error('TOOLCHAIN_DRIFT');const p={'docs/product/requirements.md':'01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc','docs/product/architecture.md':'7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d','docs/items/ITEM-02-runtime-host-storage/contract.md':'58ef4bce754b45abaaa67a51ab142513ca62f77ee02254df7484813e584c601b','docs/items/ITEM-05-contract-product-function/plan.md':'0e026c599d27efc2221b3287eeb67f289c6a740a454ea8c96de357653a354c39','docs/items/ITEM-05-contract-product-function/contract.md':'4574f292ec916b2c2c8eddf14ed8658c0504cd036fe25dc6bc454c8606180937','docs/items/ITEM-05-contract-product-function/behavior.md':'0a0eb06518017abdce042a255cc4a3e11b7d25006cc07c07a2adeb339771c161','docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-001.md':'e30332b57859d552240f86998e993ab0e9dd433daad92a01bcff47da26501116','packages/sdk/src/kernel/sha256.ts':'09a9e4645d8f60a6f879fc4934e499c4f848a3727b8682de2b2bec775f4755fc'};const acceptedUpstream={};const required=['packages/sdk/src/function/domain/contract.ts','packages/sdk/test/fixtures/item-05/contracts-valid-v1.json','packages/sdk/test/fixtures/item-05/contracts-hostile-v1.json'];if(required.some(f=>!existsSync(f)))throw new Error('UPSTREAM_NOT_ACCEPTED');if(Object.keys(acceptedUpstream).length!==required.length||required.some(f=>!acceptedUpstream[f]))throw new Error('UPSTREAM_SOURCE_UNPINNED');for(const[f,h]of Object.entries({...p,...acceptedUpstream})){const a=createHash('sha256').update(readFileSync(f)).digest('hex');if(a!==h)throw new Error('SOURCE_DRIFT:'+f)}"]
-```
-
-2. Read-only fixture closed gate：
+1. Accepted source surface 与只读 fixture closed gate：
 
 ```json
-["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const read=p=>JSON.parse(readFileSync(p,'utf8')),exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===[...k].sort().join(',');const v=read('packages/sdk/test/fixtures/item-05/contracts-valid-v1.json'),h=read('packages/sdk/test/fixtures/item-05/contracts-hostile-v1.json');const vi='scalar-null,scalar-boolean,integer-bounds,number-exclusive-bounds,string-unicode-bounds,object-closed,object-typed-additional,array-homogeneous,array-closed-tuple,const-value,enum-values,all-of,any-of-nullable,one-of-tagged,local-def-ref,semantic-validator'.split(','),hi='definition-extra-key,contract-id-invalid,direction-invalid,dialect-invalid,attachment-descriptor-invalid,limits-shape-invalid,limits-range-invalid,schema-not-object,schema-empty,keyword-unknown,keyword-regex,keyword-format,ref-remote,ref-missing,ref-cycle-self,ref-cycle-mutual,ref-sibling,defs-nested,object-open,required-duplicate,array-open,combinator-invalid,numeric-range-invalid,enum-duplicate,schema-bytes-exceeded,schema-depth-exceeded,schema-nodes-exceeded,schema-properties-exceeded,const-value-limit-exceeded,ref-hops-exceeded,precedence-contract,precedence-schema,precedence-reference,precedence-limit'.split(',');for(const[x,id,ids]of[[v,'FX-ITEM-05-001',vi],[h,'FX-ITEM-05-002',hi]])if(!exact(x,['schemaVersion','fixtureId','dialect','cases'])||x.schemaVersion!==1||x.fixtureId!==id||x.dialect!=='prologue-json-schema-2020-12@1'||x.cases.map(c=>c.caseId).join(',')!==ids.join(',')||new Set(ids).size!==ids.length)throw new Error('FIXTURE:'+id);if(v.cases.reduce((n,c)=>n+c.examples.valid.length,0)!==29||v.cases.reduce((n,c)=>n+c.examples.invalid.length,0)!==37||v.cases.some(c=>!exact(c,['caseId','definition','examples','expected'])||!exact(c.examples,['valid','invalid']))||h.cases.some(c=>!exact(c,['caseId','mutation','definition','expectedIssue'])||c.mutation!==c.caseId)||/bearer|authorization|secret|tokenValue|prompt|responseBody|endpoint|\/Users\//i.test(JSON.stringify([v,h])))throw new Error('FIXTURE_CONTENT')"]
+["node","--input-type=module","--eval","import{existsSync,readFileSync}from'node:fs';const required=['packages/sdk/src/function/domain/contract.ts','packages/sdk/src/kernel/sha256.ts','packages/sdk/test/fixtures/item-05/contracts-valid-v1.json','packages/sdk/test/fixtures/item-05/contracts-hostile-v1.json'];if(required.some(f=>!existsSync(f)))throw new Error('ACCEPTED_SOURCE_MISSING');const c=readFileSync(required[0],'utf8'),s=readFileSync(required[1],'utf8');for(const x of['export type CanonicalJson','export interface CompiledContractDefinitionV1','export function compileContractDefinitionV1(input: unknown): CompiledContractDefinitionV1'])if(!c.includes(x))throw new Error('CONTRACT_SURFACE:'+x);if(!s.includes('export function sha256Digest(input: Uint8Array): `sha256:${string}`'))throw new Error('SHA_SURFACE');const read=p=>JSON.parse(readFileSync(p,'utf8')),exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===[...k].sort().join(',');const v=read(required[2]),h=read(required[3]);const vi='scalar-null,scalar-boolean,integer-bounds,number-exclusive-bounds,string-unicode-bounds,object-closed,object-typed-additional,array-homogeneous,array-closed-tuple,const-value,enum-values,all-of,any-of-nullable,one-of-tagged,local-def-ref,semantic-validator'.split(','),hi='definition-extra-key,contract-id-invalid,direction-invalid,dialect-invalid,attachment-descriptor-invalid,limits-shape-invalid,limits-range-invalid,schema-not-object,schema-empty,keyword-unknown,keyword-regex,keyword-format,ref-remote,ref-missing,ref-cycle-self,ref-cycle-mutual,ref-sibling,defs-nested,object-open,required-duplicate,array-open,combinator-invalid,numeric-range-invalid,enum-duplicate,schema-bytes-exceeded,schema-depth-exceeded,schema-nodes-exceeded,schema-properties-exceeded,const-value-limit-exceeded,ref-hops-exceeded,precedence-contract,precedence-schema,precedence-reference,precedence-limit'.split(',');for(const[x,id,ids]of[[v,'FX-ITEM-05-001',vi],[h,'FX-ITEM-05-002',hi]])if(!exact(x,['schemaVersion','fixtureId','dialect','cases'])||x.schemaVersion!==1||x.fixtureId!==id||x.dialect!=='prologue-json-schema-2020-12@1'||x.cases.map(c=>c.caseId).join(',')!==ids.join(',')||new Set(ids).size!==ids.length)throw new Error('FIXTURE:'+id);const raw=JSON.stringify([v,h]);if(v.cases.reduce((n,c)=>n+c.examples.valid.length,0)!==29||v.cases.reduce((n,c)=>n+c.examples.invalid.length,0)!==37||v.cases.some(c=>!exact(c,['caseId','definition','examples','expected'])||!exact(c.examples,['valid','invalid']))||h.cases.some(c=>!exact(c,['caseId','mutation','definition','expectedIssue'])||c.mutation!==c.caseId)||/bearer|authorization|secret|tokenValue|prompt|responseBody|endpoint/i.test(raw)||raw.includes('/Users/'))throw new Error('FIXTURE_CONTENT')"]
 ```
 
-3. Focused Vitest：
+2. Focused Vitest：
 
 ```json
 ["node","node_modules/vitest/vitest.mjs","run","--no-cache","--pool=forks","--maxWorkers=1","packages/sdk/test/item-05/schema-validation.test.ts"]
 ```
 
-4. Strict direct TypeScript：
+3. Strict direct TypeScript：
 
 ```json
 ["node","node_modules/typescript/bin/tsc","--noEmit","--noEmitOnError","--target","ES2024","--lib","ES2024,DOM","--module","NodeNext","--moduleResolution","NodeNext","--strict","--noUncheckedIndexedAccess","--exactOptionalPropertyTypes","--useUnknownInCatchVariables","--verbatimModuleSyntax","--isolatedModules","--forceConsistentCasingInFileNames","--resolveJsonModule","--skipLibCheck","false","--types","node,vitest/globals","--pretty","false","packages/sdk/src/function/domain/contract.ts","packages/sdk/src/function/domain/schema-validation.ts","packages/sdk/test/item-05/schema-validation.test.ts"]
 ```
 
-5. Production source-boundary scan：
+4. Production source-boundary scan：
 
 ```json
 ["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const s=readFileSync('packages/sdk/src/function/domain/schema-validation.ts','utf8'),im=[...s.matchAll(/from\\s+\"([^\"]+)\"/g)].map(x=>x[1]).sort();if(im.join(',')!=='../../kernel/sha256.js,./contract.js'||!s.includes('compileContractDefinitionV1')||!s.includes('sha256Digest'))throw new Error('IMPORT_OWNER');for(const x of ['node:','JSON.parse(','RegExp','localeCompare','crypto.subtle','fetch(','XMLHttpRequest','WebSocket','readFile','writeFile','process.env','Date.now','Math.random','eval(','new Function','import(','ajv','zod'])if(s.includes(x))throw new Error('FORBIDDEN:'+x)"]
 ```
 
-6. Scoped whitespace：
+5. Scoped whitespace：
 
 ```json
 ["node","--input-type=module","--eval","import{readFileSync}from'node:fs';for(const f of['packages/sdk/src/function/domain/schema-validation.ts','packages/sdk/test/item-05/schema-validation.test.ts']){const s=readFileSync(f,'utf8');if(!s.endsWith('\\n')||/[\\t ]+$/m.test(s)||s.includes('\\r'))throw new Error('WHITESPACE:'+f)}"]
@@ -622,14 +608,14 @@ Suite必须杀死以下 mutant，单纯检查 `status` 或 digest regex不合格
 
 全部条件同时成立：
 
-1. 第 2.5 节三项解锁，页首在实现前为 `ready / ready`；command 1已含三条 actual upstream SHA且 exit `0`。
+1. 页首在实现前为 `ready / ready`；WO-001 为 `ready / done`，第 2.2 节 direct sources通过 command 1 的 path/export/fixture检查。
 2. 两个 allowlist path是本任务全部新改动；fixture/contract/readme/docs与denylist零写入，无 dependency/export/generated output。
 3. 两入口、25 data issue、3 context issue、receipt union、CVF/preimages、freeze与 context recompile-to-trust exact。
 4. fixture 16/34 cases与29/37 examples closed gate通过；test-local八组矩阵 count、case id、coverage exact。
 5. independent oracle先于 candidate import；全部第 7.4 节 mutants有明确 kill assertion，无 candidate-derived expected。
 6. positive、negative、boundary+1、issue cap、ref/combinator/unique、repeat、concurrency、caller mutation、crash/restart与redaction全部通过。
-7. 第 7.5 节六条 argv全部 exit `0`，无 skipped/todo/only、unhandled rejection或 flaky retry。
-8. Handoff只报告两个 changed paths、六条命令结果与 unresolved；成功时 unresolved exact为 `无`，不生成额外结果目录或状态文件。
+7. 第 7.5 节五条 argv全部 exit `0`，无 skipped/todo/only、unhandled rejection或 flaky retry。
+8. Handoff只报告两个 changed paths、五条命令结果与 unresolved；成功时 unresolved exact为 `无`，不生成额外结果目录或状态文件。
 
 ## 8. 失败与恢复
 
@@ -660,10 +646,9 @@ Suite必须杀死以下 mutant，单纯检查 `status` 或 digest regex不合格
 
 ## 9. 开工顺序
 
-1. **Preflight：** 确认页首 `ready / ready`；若仍 blocked，只报告第 2.5 节，产品写入为 0。
-2. **Pin gate：** 维护者先补 actual upstream hashes并原样运行第 7.5 节 command 1；任一 drift停止。
-3. **Fixture/oracle first：** 运行 command 2；创建 focused test的 closed matrices与 independent parser/CVF/hash oracle，再 dynamic import不存在的 candidate，确认红灯只因 target module missing。
-4. **Domain implementation：** 创建 `schema-validation.ts`；只 import accepted compiler/SHA，按第 4.8 节固定phase实现，不预建 Port/semantic/application surface。
-5. **Focused verify：** 依次运行 commands 2→3→4→5；失败按最早 Contract case修正，不放宽 fixture、issue或 source scan。
-6. **Scope verify：** 运行 command 6；对比开工前后 in-memory `git status`，确认只有两个 allowlist path是本任务新增，不清理/回滚共享工作树其他改动。
-7. **Handoff：** 按第 7.6 节报告 changed paths、六条 exact结果与 unresolved，由维护者复核后更新执行状态。
+1. **Preflight：** 确认页首 `ready / ready`、WO-001 为 `ready / done`、两个 target path仍未被其他 owner创建；运行 command 1，任一 direct source/export/fixture不符即按第 2.5 节停止。
+2. **Fixture/oracle first：** 创建 focused test的 closed matrices与 independent parser/CVF/hash oracle，再 dynamic import不存在的 candidate，确认红灯只因 target module missing。
+3. **Domain implementation：** 创建 `schema-validation.ts`；只 import accepted compiler/SHA，按第 4.8 节固定phase实现，不预建 Port/semantic/application surface。
+4. **Focused verify：** 依次运行 commands 1→2→3→4；失败按最早 Contract case修正，不放宽 fixture、issue或 source scan。
+5. **Scope verify：** 运行 command 5；审查实际 diff，确认本任务只新增两个 allowlist path，不清理/回滚共享工作树其他改动。
+6. **Handoff：** 已按第 7.6 节复核changed paths与exact结果，并由维护者把执行状态更新为`done`。

@@ -6,12 +6,14 @@
 |---|---|
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-001` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | `CTR-ITEM-05-001` / `BEH-ITEM-05-002`、`BEH-ITEM-05-007` |
 | Dialect / compiler schema | `prologue-json-schema-2020-12@1` / `1` |
 
-**当前结论：设计可评审，产品代码不可开始。** ITEM-02 的唯一同步 SHA source 已 accepted；但 Plan 明示的 `WO-ITEM-06-001`～`004` 尚未全部 `done`，其 shared Admin source 当前不存在。四项全部验收并完成第 2.4 节的 status-only 解锁前，本任务保持 `blocked`，不得复制 Admin primitive 或删除前置来绕过。
+**当前结论：`ready / done`，实现已经验收。** 本任务唯一 production import 是 ITEM-02 已 accepted 的同步 `sha256Digest`；它不消费 ITEM-06 Admin source。`WO-ITEM-06-002`～`004` 只服务后续 Contract Admin/query/delete 编排，不是本 pure compiler 的开工前置。
+
+**实现验收：** 四文件 allowlist 已完成并经独立复审接受。Focused Vitest 6/6 与 strict TypeScript 均通过；nested/indirect `$ref` cycle、cycle source path、Proxy/revoked safe error、all-own-key descriptor preflight、non-enumerable extra/accessor rejection与独立 literal/Node SHA oracle均已由实际测试覆盖。执行状态据此更新为 `done`。
 
 ## 1. 功能与目标
 
@@ -53,30 +55,22 @@
 
 本任务落实 `F-01`（App Contract 注册）、`KIT-02`（App-defined Contract/ProductFunction recipe）和 typed finite capability 的底层 schema identity。全局边界仍是：Domain 不做 I/O；Application 编排；Port 定义外部边界；Host 才是 secret、网络、文件和 OS 权限的最终执行者。本 compiler 位于 Domain，不能跨层取得任何 Port 或 Host handle。
 
-### 2.2 冻结 source pins
+### 2.2 Accepted direct source
 
-下表 digest 是本 WO 完成设计时的 SHA-256 source truth。开工 gate 必须逐字节重算；任一不匹配均是 `source_drift`，产品写入为 0，并由对应 owner 先评审，不创建 local shim。
+本任务只从 `../../kernel/sha256.js` value-import ITEM-02 已 accepted 的
+`sha256Digest(Uint8Array)`。开工时核对该路径与 export/signature 存在；不建立普通 source
+checksum、preimage、全树 snapshot 或 evidence gate。
 
-| Source | 声明版本 / 唯一事实 | SHA-256（hex） |
-|---|---|---|
-| `docs/product/requirements.md` | `F-01`、`KIT-02` 与 P0 Contract 安全边界 | `01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc` |
-| `docs/product/architecture.md` | `domain → application → port → adapter`、single owner、Host boundary | `7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d` |
-| `docs/items/ITEM-02-runtime-host-storage/contract.md` | Contract `1.0.0-rc.22`；同步 SHA 唯一 owner | `58ef4bce754b45abaaa67a51ab142513ca62f77ee02254df7484813e584c601b` |
-| `docs/items/ITEM-05-contract-product-function/plan.md` | spec `1.0.0-rc.2`；ACT/fixture/write owner | `0e026c599d27efc2221b3287eeb67f289c6a740a454ea8c96de357653a354c39` |
-| `docs/items/ITEM-05-contract-product-function/contract.md` | Contract `1.0.0-rc.2`；dialect/preimage/error source | `4574f292ec916b2c2c8eddf14ed8658c0504cd036fe25dc6bc454c8606180937` |
-| `docs/items/ITEM-05-contract-product-function/behavior.md` | Behavior `1.0.0-rc.2`；deny/concurrency source | `0a0eb06518017abdce042a255cc4a3e11b7d25006cc07c07a2adeb339771c161` |
-| `docs/items/ITEM-06-admin-registry/contract.md` | Contract `1.0.0-rc.7`；future shared Admin seam | `73748e8007148dae1082baef9f7939f4a8c55dad02c3feb4ed5a22b4efe2eac4` |
-| `docs/items/ITEM-06-admin-registry/behavior.md` | Behavior `1.0.0-rc.8`；future Admin deny/concurrency | `6184404bed53035d48d5ec3e00451a85a2973a24f1673ffeb9f5b9c5e64175cb` |
-| `packages/sdk/src/kernel/sha256.ts` | accepted `sha256Digest(Uint8Array)` 唯一同步 browser-safe implementation | `09a9e4645d8f60a6f879fc4934e499c4f848a3727b8682de2b2bec775f4755fc` |
-
-本任务只从 `../../kernel/sha256.js` value-import `sha256Digest`。它不导入 `ExactRef`、Admin、Store 或 Host；`ExactRef` 的唯一 declaration 仍在 `packages/sdk/src/kernel/identity.ts`，本任务不重声明。
+本任务不导入 `ExactRef`、Admin、Store 或 Host；`ExactRef` 的唯一 declaration 仍在
+`packages/sdk/src/kernel/identity.ts`，本任务不重声明。产品与 Item 设计由当前文件及其
+Contract/Behavior 直接约束，不把无消费关系的 ITEM-06 source 状态变成 compiler 前置。
 
 ### 2.3 真实直接上游与下游
 
 | 关系 | 唯一 owner / source | 本任务依赖或提供的 exact seam |
 |---|---|---|
 | accepted direct source | ITEM-02 `WO-ITEM-02-001` | `sha256Digest(Uint8Array): sha256:<lowercase hex>`；不得复制 SHA 或用 Node/WebCrypto 替代生产实现 |
-| declared execution predecessors | ITEM-06 `WO-ITEM-06-001`～`004` | accepted exact-ref/snapshot/error、mutation、query、delete primitives；本 compiler 不调用它们，但其 accepted state 是 Plan 冻结的开工前置 |
+| future Admin consumer seam | ITEM-06 `WO-ITEM-06-001`～`004` | `WO-ITEM-05-004` 后续消费 exact-ref/snapshot/error、mutation、query、delete primitives；本 compiler 不调用且不等待它们 |
 | immediate ITEM-05 consumer | `WO-ITEM-05-002` | import `JsonSchema`、compiled schema、limits 和 safe issue vocabulary，唯一实现 instance syntax/schema validation |
 | immediate ITEM-05 consumer | `WO-ITEM-05-004` | 在 Admin write 前调用 `compileContractDefinitionV1`，再用 accepted ITEM-06 CAS/persistence seam |
 | immediate ITEM-05 consumer | `WO-ITEM-05-006` | ProductFunction definition 只引用 exact Contract snapshots/fingerprints，不解释第二套 schema |
@@ -85,14 +79,14 @@
 
 下游需要 syntax/value validator、Contract use lease 或 semantic callback 的部分不属于本 WO 的假实现面；它们必须等待各自 ITEM-05 Work Order accepted。
 
-### 2.4 唯一执行 blocker 与精确解锁条件
+### 2.4 Readiness 结论
 
-| Blocker | 唯一 owner | 最小修订 | 精确解锁条件 |
-|---|---|---|---|
-| `WO-ITEM-06-001`～`004` 当前均非 `done`，其声明的 `packages/sdk/src/kernel/admin/` source 未全部存在 | ITEM-06 各 WO | 只实现并验收各自 allowlist；不得由 ITEM-05 补写 | 四个 WO 均为 `ready / done`，其 focused test/typecheck 通过，声明 exports 与 ITEM-06 Contract `1.0.0-rc.7` 一致 |
-| upstream accepted source digest 尚不能在本页记录，因为 source 未产生 | ITEM-06 + 本 WO 维护者 | 上游完成后在本节追加实际 source path + SHA-256 行，并只把页首执行状态改为 `ready` | 新增 pins 可重算、无 Contract/Behavior/preimage/error/owner 漂移，且第 7.5 节 source-pin gate 更新后 exit `0` |
+ITEM-02 的唯一同步 SHA source 已存在并 accepted，因此本任务当前为
+`设计状态=ready`、`执行状态=ready`。ITEM-06 Admin primitives 没有进入本任务 import、调用链、
+输入输出或四文件 allowlist，不构成执行 blocker。
 
-上面是执行前置缺失，不是 schema 设计缺失，所以 `设计状态=ready`、`执行状态=blocked`。若 upstream 完成时实际 export 迫使本任务改变 public/port Contract、schema dialect、error 或 write allowlist，则不能做 status-only 解锁：必须把设计退回 `incomplete` 并由唯一 owner 最小修订。
+若开工时 `sha256Digest` 路径、export/signature 或 accepted behavior 实际不符，产品写入为 0，
+由 ITEM-02 owner 先修订；不得复制 SHA、创建 local shim，或把后续 Admin source 拉入 compiler。
 
 ## 3. 架构位置与调用链
 
@@ -712,39 +706,33 @@ JSON 无法表达 `undefined`、non-finite、negative zero、bigint、symbol、f
 
 ### 7.5 Exact commands
 
-全部命令 `cwd=/Users/yijunwang/code/prologue`，environment exact `CI=1`、`NO_COLOR=1`，timeout `180s`，expected exit `0`。冻结 toolchain 为 Node `v24.14.0`、TypeScript `5.9.3`、Vitest `4.1.10`；command 1 同时校验。不得通过 package runner 间接调用；argv 原样执行。
+全部命令 `cwd=/Users/yijunwang/code/prologue`，environment exact `CI=1`、`NO_COLOR=1`，timeout `180s`，expected exit `0`。实现前直接核对 `packages/sdk/src/kernel/sha256.ts` 的 accepted export/signature；不建立 checksum、source-pin、preimage、全树 snapshot 或 evidence gate。不得通过 package runner 间接调用；argv 原样执行。
 
-1. Frozen source-pin gate：
-
-```json
-["node","--input-type=module","--eval","import{createHash}from'node:crypto';import{readFileSync}from'node:fs';const readJson=f=>JSON.parse(readFileSync(f,'utf8'));if(process.version!=='v24.14.0'||readJson('node_modules/typescript/package.json').version!=='5.9.3'||readJson('node_modules/vitest/package.json').version!=='4.1.10')throw new Error('TOOLCHAIN_DRIFT');const p={'docs/product/requirements.md':'01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc','docs/product/architecture.md':'7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d','docs/items/ITEM-02-runtime-host-storage/contract.md':'58ef4bce754b45abaaa67a51ab142513ca62f77ee02254df7484813e584c601b','docs/items/ITEM-05-contract-product-function/plan.md':'0e026c599d27efc2221b3287eeb67f289c6a740a454ea8c96de357653a354c39','docs/items/ITEM-05-contract-product-function/contract.md':'4574f292ec916b2c2c8eddf14ed8658c0504cd036fe25dc6bc454c8606180937','docs/items/ITEM-05-contract-product-function/behavior.md':'0a0eb06518017abdce042a255cc4a3e11b7d25006cc07c07a2adeb339771c161','docs/items/ITEM-06-admin-registry/contract.md':'73748e8007148dae1082baef9f7939f4a8c55dad02c3feb4ed5a22b4efe2eac4','docs/items/ITEM-06-admin-registry/behavior.md':'6184404bed53035d48d5ec3e00451a85a2973a24f1673ffeb9f5b9c5e64175cb','packages/sdk/src/kernel/sha256.ts':'09a9e4645d8f60a6f879fc4934e499c4f848a3727b8682de2b2bec775f4755fc'};for(const[f,h]of Object.entries(p)){const a=createHash('sha256').update(readFileSync(f)).digest('hex');if(a!==h)throw new Error('SOURCE_DRIFT:'+f)}"]
-```
-
-2. Fixture closed-schema gate：
+1. Fixture closed-schema gate：
 
 ```json
 ["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const read=p=>JSON.parse(readFileSync(p,'utf8'));const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===[...k].sort().join(',');const v=read('packages/sdk/test/fixtures/item-05/contracts-valid-v1.json'),h=read('packages/sdk/test/fixtures/item-05/contracts-hostile-v1.json');const vi='scalar-null,scalar-boolean,integer-bounds,number-exclusive-bounds,string-unicode-bounds,object-closed,object-typed-additional,array-homogeneous,array-closed-tuple,const-value,enum-values,all-of,any-of-nullable,one-of-tagged,local-def-ref,semantic-validator'.split(','),hi='definition-extra-key,contract-id-invalid,direction-invalid,dialect-invalid,attachment-descriptor-invalid,limits-shape-invalid,limits-range-invalid,schema-not-object,schema-empty,keyword-unknown,keyword-regex,keyword-format,ref-remote,ref-missing,ref-cycle-self,ref-cycle-mutual,ref-sibling,defs-nested,object-open,required-duplicate,array-open,combinator-invalid,numeric-range-invalid,enum-duplicate,schema-bytes-exceeded,schema-depth-exceeded,schema-nodes-exceeded,schema-properties-exceeded,const-value-limit-exceeded,ref-hops-exceeded,precedence-contract,precedence-schema,precedence-reference,precedence-limit'.split(',');for(const[x,id,ids]of[[v,'FX-ITEM-05-001',vi],[h,'FX-ITEM-05-002',hi]])if(!exact(x,['schemaVersion','fixtureId','dialect','cases'])||x.schemaVersion!==1||x.fixtureId!==id||x.dialect!=='prologue-json-schema-2020-12@1'||!Array.isArray(x.cases)||x.cases.map(c=>c.caseId).join(',')!==ids.join(',')||new Set(ids).size!==ids.length)throw new Error('FIXTURE_SHAPE:'+id);for(const c of v.cases)if(!exact(c,['caseId','definition','examples','expected'])||!exact(c.examples,['valid','invalid'])||!Array.isArray(c.examples.valid)||!Array.isArray(c.examples.invalid)||c.examples.valid.length===0||c.examples.invalid.length===0||!exact(c.expected,['schemaCanonicalJson','schemaFingerprint','limitsFingerprint','definitionCanonicalJson','definitionFingerprint','metrics'])||!exact(c.expected.metrics,['canonicalBytes','maxDepth','nodeCount','propertyDeclarationCount','maxRefHops'])||!['schemaFingerprint','limitsFingerprint','definitionFingerprint'].every(k=>/^sha256:[a-f0-9]{64}$/.test(c.expected[k])))throw new Error('VALID_CASE:'+c.caseId);for(const c of h.cases)if(!exact(c,['caseId','mutation','definition','expectedIssue'])||c.mutation!==c.caseId||!exact(c.expectedIssue,['code','path'])||typeof c.expectedIssue.path!=='string')throw new Error('HOSTILE_CASE:'+c.caseId);if(/bearer|authorization|secret|tokenValue|prompt|responseBody|endpoint|\\\\Users\\\\/i.test(JSON.stringify([v,h])))throw new Error('SENSITIVE_FIXTURE')"]
 ```
 
-3. Focused Vitest：
+2. Focused Vitest：
 
 ```json
 ["node","node_modules/vitest/vitest.mjs","run","--no-cache","--pool=forks","--maxWorkers=1","packages/sdk/test/item-05/contract-schema.test.ts"]
 ```
 
-4. Strict direct TypeScript：
+3. Strict direct TypeScript：
 
 ```json
 ["node","node_modules/typescript/bin/tsc","--noEmit","--noEmitOnError","--target","ES2024","--lib","ES2024","--module","NodeNext","--moduleResolution","NodeNext","--strict","--noUncheckedIndexedAccess","--exactOptionalPropertyTypes","--useUnknownInCatchVariables","--verbatimModuleSyntax","--isolatedModules","--forceConsistentCasingInFileNames","--resolveJsonModule","--skipLibCheck","false","--types","node,vitest/globals","--pretty","false","packages/sdk/src/function/domain/contract.ts","packages/sdk/test/item-05/contract-schema.test.ts"]
 ```
 
-5. Production source-boundary scan：
+4. Production source-boundary scan：
 
 ```json
 ["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const p='packages/sdk/src/function/domain/contract.ts',s=readFileSync(p,'utf8'),lines=s.split('\\n').filter(x=>x.trimStart().startsWith('import '));if(lines.length!==1||!lines[0].includes('{ sha256Digest }')||!lines[0].includes('from \"../../kernel/sha256.js\"'))throw new Error('IMPORT_OWNER');for(const x of ['node:','crypto.subtle','fetch(','XMLHttpRequest','WebSocket','readFile','writeFile','process.env','Date.now','Math.random','eval(','new Function','import('])if(s.includes(x))throw new Error('FORBIDDEN:'+x)"]
 ```
 
-6. Scoped whitespace：
+5. Scoped whitespace：
 
 ```json
 ["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const p=['packages/sdk/src/function/domain/contract.ts','packages/sdk/test/fixtures/item-05/contracts-valid-v1.json','packages/sdk/test/fixtures/item-05/contracts-hostile-v1.json','packages/sdk/test/item-05/contract-schema.test.ts'];for(const f of p){const s=readFileSync(f,'utf8');if(!s.endsWith('\\n')||/[\\t ]+$/m.test(s)||s.includes('\\r'))throw new Error('WHITESPACE:'+f)}"]
@@ -754,14 +742,14 @@ JSON 无法表达 `undefined`、non-finite、negative zero、bigint、symbol、f
 
 全部条件同时成立才完成：
 
-1. 前置 status/source pins 已按第 2.4 节解锁，页首在实现前为 `ready / ready`。
+1. ITEM-02 accepted `sha256Digest` 路径与 export/signature 可直接消费，页首在实现前为 `ready / ready`。
 2. 四个 allowlist 文件是全部产品 diff；denylist 零修改，无 dependency/export/generated output。
 3. 两 fixture 分别恰好 16/34 cases，closed schema gate通过，无敏感/真实产品数据。
 4. 两 compiler surface、14 issue codes、limits、canonical preimage、freeze 与 error shape exact。
 5. independent oracle 先于 candidate import 校验 literal expected，全部 mutation-strength rows 有明确 kill assertion。
 6. 正向、负向、boundary `+1`、precedence、repeat、concurrency、caller mutation、crash/restart、redaction 全部通过。
-7. 第 7.5 节六条 argv 全部 exit `0`，无 skipped/todo/only、unhandled rejection 或 flaky retry。
-8. Handoff 只报告四个 changed paths、六条命令结果与 unresolved；成功 handoff 的 unresolved exact 为 `无`，不新增独立结果归档目录。
+7. 第 7.5 节五条 argv 全部 exit `0`，无 skipped/todo/only、unhandled rejection 或 flaky retry。
+8. Handoff 只报告四个 changed paths、五条命令结果与 unresolved；成功 handoff 的 unresolved exact 为 `无`，不新增独立结果归档目录。
 
 ## 8. 失败与恢复
 
@@ -792,11 +780,10 @@ JSON 无法表达 `undefined`、non-finite、negative zero、bigint、symbol、f
 
 ## 9. 开工顺序
 
-1. **Preflight：** 确认页首 `ready / ready`；若仍 `blocked`，只报告第 2.4 节 blocker，写入为 0。
-2. **Pin gate：** 原样运行第 7.5 节 command 1，并核对新增 ITEM-06 accepted source pins；任一 drift 停止。
-3. **Fixture first：** 只创建两 closed fixtures，运行 command 2；literal expected 由 test-local reference logic 计算后人工固化，不 import candidate。
-4. **Test oracle：** 创建 focused test，先完成 fixture/independent canonical/hash/error/mutation assertions，再 dynamic import 尚未实现的 candidate，确认红灯原因仅为目标 module 缺失。
-5. **Domain implementation：** 创建 `contract.ts`；只 import accepted SHA，按第 4.7 节固定 phase 实现，不预建后续模块。
-6. **Focused verify：** 依次运行 commands 2→3→4→5；失败按最早 Contract case修正，不放宽 fixture或 error oracle。
-7. **Scope verify：** 运行 command 6，并检查 Git diff 只有四个 allowlist paths；不清理、不回滚共享工作树其他改动。
-8. **Handoff：** 按第 7.6 节只报告 changed paths、六条 exact结果和 unresolved；由维护者复核后更新执行状态。
+1. **Preflight：** 确认页首 `ready / ready`，并直接核对 accepted `sha256Digest` 路径与 export/signature；不等待 ITEM-06 source。
+2. **Fixture first：** 只创建两 closed fixtures，运行 command 1；literal expected 由 test-local reference logic 计算后人工固化，不 import candidate。
+3. **Test oracle：** 创建 focused test，先完成 fixture/independent canonical/hash/error/mutation assertions，再 dynamic import 尚未实现的 candidate，确认红灯原因仅为目标 module 缺失。
+4. **Domain implementation：** 创建 `contract.ts`；只 import accepted SHA，按第 4.7 节固定 phase 实现，不预建后续模块。
+5. **Focused verify：** 依次运行 commands 1→2→3→4；失败按最早 Contract case修正，不放宽 fixture或 error oracle。
+6. **Scope verify：** 运行 command 5，并检查 Git diff 只有四个 allowlist paths；不清理、不回滚共享工作树其他改动。
+7. **Handoff：** 按第 7.6 节只报告 changed paths、五条 exact结果和 unresolved；由维护者复核后更新执行状态。

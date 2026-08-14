@@ -1,389 +1,470 @@
-# WO-ITEM-05-006 Product Function definition / Admin / Contract relation truth
+# WO-ITEM-05-006 Product Function definition 与 Admin
 
-> 本文件是本 Work Order 的唯一设计入口。真实 source、直接上下游、generic Admin 与 Host transaction 能力已经审计；但 shared Contract 还没有形成可实现 fixed point。第 4～8 节冻结唯一可接受的最小修订目标，不授权执行者先写第二 ledger、普通 read-then-CAS relation、进程锁或产品代码。
+> 本文件是本 Work Order 的唯一技术需求书。执行者只读取本页与第 2.2 节列出的 accepted source；不得从后置 prepare/run、历史 SDK、产品 consumer、聊天记录或未验收实现补猜 definition、repository、error、state 或恢复语义。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-006` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 设计 blockers | `无`；`WO-ITEM-03-009-B done / accepted`已交付owner/path/union/gates |
+| 执行 blockers | `无`；WO-004、WO-005与WO-ITEM-03-009-B declaration source均已`done / accepted` |
+| 验收结论 | final Sol review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；第7.4节G1～G6全绿，focused `19/19` |
 | 优先级 / Milestone | `P0` / `M2` |
-| Contract / Behavior | `CTR-ITEM-05-004` / `BEH-ITEM-05-002`、`BEH-ITEM-05-007`（conditional） |
-| Conditional definition / registration / fixture schema | `1` / `1` / `1` |
+| Contract / Behavior | `CTR-ITEM-05-004` / `BEH-ITEM-05-007` |
+| Definition / Admin protocol | `1` / `1` |
 
-**不可开始开发。** 本 Action 是 ProductFunction definition Admin 的唯一业务写 owner，也是 ProductFunction→Contract definition relation 的唯一领域 owner；但当前 ITEM-06 create/update 只能提交一条 resource row，ITEM-02 `AtomicStorePort` 也只有单 row CAS，无法与两个 Contract relation delta 在同一线性化点提交。与此同时，public definition 缺 compiler、完整 model requirement、JSON-safe budget、closed bounds、canonical bytes、registration、错误映射和 fixture。任何 Runtime 现在实现都必须猜 Contract 或制造非原子引用真相，因此本页保持 `incomplete / blocked`。
+**验收裁决：ACT-006 准确为 `ready / done`，final Sol review=`ACCEPT`。** 四文件allowlist已实现，第7.4节G1～G6全绿且focused `19/19`。第 3～8 节已冻结 Product Function definition compiler、Admin service、repository Port、Contract reference truth、状态、错误、并发、取消、超时、崩溃恢复、Mock、消费者、版本、四文件 allowlist、test-local closed fixture、cases、mutants 与 direct gates。no-op correction选择repository exact-current reducer：public input不加fingerprint，application不pre-read/cache，compiled replacement经一次`repository.update`进入同一CAS/reference owner linearization。final review correction另冻结最窄role-bearing Contract guard rejection、delete reference digest重算、repository success/rejection hostile reflection fail-reconcile、bounded field parser以及真实消费30 cases/18 executable mutants的FX-014 runner；这些都是原Contract内的闭合修正，不扩大public facade、Host adapter或四文件allowlist。跨Item `StructuredMode` owner/path/union/source已由`WO-ITEM-03-009-B done / accepted`交付，WO-004/005也已accepted；本页不等待后置runtime。旧稿要求的普通 source SHA、文档 pin、evidence manifest、模型绑定、ITEM-04 dispatch guard、ITEM-03 resolution implementation与跨行 Host transaction均不是本 Action 的直接开工条件。
 
-## 0. 当前 blockers 与唯一解锁路径
+## 0. 已关闭的设计缺口与最短执行解锁顺序
 
-| ID | exact gap | 唯一 owner | 最小上游修订 | 精确解锁条件 |
+| ID | design resolution | 唯一 owner | source execution | machine unlock |
 |---|---|---|---|---|
-| `BLOCK-05-006-01` | Plan allowlist 没有 ProductFunction domain registration/composition 与 closed fixture；若把 codec、query、ledger wiring 塞进 application/Port 会破坏层次并产生第二 owner | ITEM-05 Plan / ACT-006 owner | 接受第 3.2/7.1 节新增 `function-admin-registration.ts` 与 `product-function-admin-v1.json`，fixture ID 固定 `FX-ITEM-05-014` | Plan action/fixture/validation 表与本页逐字一致；registration 是唯一 ProductFunction Admin composition，Port type-only、application 不 import Store/Clock |
-| `BLOCK-05-006-02` | `ProductFunctionDefinition` 没有 schemaVersion/compiler/closed object 规则；function/ref/descriptor/model/structured/timeouts/budget/result/retry 的 bounds、optional/absent 与 validation precedence 均未冻结 | ITEM-05 CTR-004 owner | 接受第 4.1～4.4 节 `compileProductFunctionDefinitionV1(unknown)`、exact schema、关系约束与 canonical JSON | shared Contract 逐字段/逐字节等价；fixture 对每字段、边界、missing/extra/undefined、order 和一位 mutation 都敏感 |
-| `BLOCK-05-006-03` | 当前 purpose selection 只保存 `requirementsFingerprint`，不能在 prepare 时重建或验证 ITEM-03 `ModelCapabilityRequirementV1`；exact selection 又没有 requirement | ITEM-03 CTR-003/ACT-008 与 ITEM-05 CTR-004共同 owner | ITEM-03 接受 closed requirement compiler/canonical bytes；ITEM-05 definition 改为第 4.1 节 `modelPolicy={selection,requiredCapabilities}`，不接受 caller digest | 同一 accepted requirement type/compiler由 Admin 与 resolution共同消费；definition保存完整 safe requirement，fingerprint只由 compiler派生；无第二能力语义 |
-| `BLOCK-05-006-04` | `StructuredMode.outputContract` 可与 `outputContractRef` 漂移；`native_required` 又未要求 native structured capability | ITEM-05 CTR-004 + ITEM-03 StructuredMode owner | 接受第 4.2 节 equality/capability invariants | compiler negative vectors分别拒绝 wrong kind/id/revision、native capability false；prepare不需要猜哪一个 output ref |
-| `BLOCK-05-006-05` | `budget.maxCostMicros: bigint` 不能通过当前 `AtomicStorePort` safe data clone/codec round trip；timeouts、token、cost、media type 与 canonical omission 也无唯一范围 | ITEM-05 CTR-004 owner；ITEM-02只提供现有safe graph | 将 public cost 改为 positive safe integer并接受第 4.2 节 bounds；若要 bigint，必须先由 ITEM-02 接受新 durable scalar/codec，不得在本 Action stringify 偷换 public type | definition、snapshot、Store decode可 detached/deep-freeze；boundary/literal hash vectors exact；无 bigint、NaN、Infinity、`-0` 进入 Store value |
-| `BLOCK-05-006-06` | ProductFunction create/update/delete必须与 outgoing Contract relation add/remove 原子提交，Contract delete也必须与 relation truth共用线性化点；generic mutation和Host均无该 seam | ITEM-06 mutation primitive + ITEM-02 Host transaction owner；ACT-006是领域 adapter owner | 接受第 3.3/4.8 节 narrow `AdminResourceMutationTransactionAdapter` 与 ProductFunction relation transaction；create/update/delete/relation/Contract tombstone由真实Host transaction复验并一次提交 | accepted source可证明 all-or-zero；add先赢→Contract delete in-use，delete先赢→Function mutation失败；禁止循环 commit、JS mutex、lease、Map、eventual index或补偿冒充原子性 |
-| `BLOCK-05-006-07` | WO-004 要求同一 truth 链持有 pre-dispatch Contract use guard，但 ITEM-04 dispatch fence 与 terminal/reconciliation release proof 尚无 accepted窄接口 | ITEM-04 fence owner + ITEM-05 WO-007/008；ACT-006 relation Port owner | 接受第 3.4/6.5 节 guard handoff：guard建立与dispatch fence同transaction，释放只凭durable terminal/reconciliation proof | `function-repository.ts` 的 accepted Port 能被 WO-007/008直接消费；crash/unknown保持guard；delete/dispatch最多一个合法顺序；无wall-clock/进程退出释放 |
-| `BLOCK-05-006-08` | ProductFunction delete policy与snapshot/receipt冲突：shared snapshot允许`tombstoned`，receipt含generic无法证明的字段，`FUNCTION_IN_USE`又没有当前P0触发 | ITEM-05 public Contract owner | 接受第 4.6/5.3 节：live snapshot只`active`；delete=`preserve_frozen_snapshot`并原子移除outgoing definition relations；P0 Admin不产生`FUNCTION_IN_USE` | shared types、CTR表、WO-013一致；旧frozen run仍用exact snapshot，新freeze/get失败；无旧definition tombstone snapshot、memory replay flag或伪changed digest |
-| `BLOCK-05-006-09` | generic duplicate/tombstone/idempotency/cursor/Host/transaction failures没有closed Function映射；Contract relation/model/descriptor validation路径与优先级不唯一 | ITEM-05 shared error owner | 接受第 5.2/5.3 节 error factory、safe issue code/path、mapping与precedence | 每个source code唯一target；malformed/foreign/unknown同safe投影；definition、owner、key、cursor、relation set、raw cause与path不泄漏 |
-| `BLOCK-05-006-10` | ACT-005 descriptor candidate尚未 accepted/source不存在；ACT-001/004与ITEM-06 primitive也未完成，ACT-008 model requirement仍 incomplete | 各 predecessor source owner | 仅完成各自 accepted WO allowlist/tests；本 Action只import，不复制compiler/descriptor/Admin/model requirement | WO-001/004/005、ITEM-06 WO-001～004与accepted model requirement均`ready / done`，source/test通过并在第2.2节替换actual pins |
-| `BLOCK-05-006-11` | 当前没有 Function Admin fixture、literal preimage oracle、relation race/crash oracle或focused direct argv | ITEM-05 Plan / ACT-006 fixture owner | 接受第 7.2～7.4 节 exact closed schema、38 case、20 mutant与direct argv | Plan登记 `FX-ITEM-05-014`；fixture schema/IDs/order exact；expected digest不由production helper生成；全部direct命令可在clean tree运行 |
+| `BLOCK-05-006-D1`（design/execution gate closed） | `WO-ITEM-03-009-B`已交付唯一source `packages/sdk/src/model/domain/model-input.ts`、named `export type StructuredMode`、三variant exact union、两文件allowlist和direct gates；ITEM-05只type-import，不再猜path或复制union | ITEM-03 shared declaration owner；ITEM-05只做type-only consumer | WO-009-B exact source/test已`done / accepted`；不要求ModelCall/resolution/Provider/validator | unlock已满足；gate 1确认named export，本页strict gate消费同一path |
 
-解锁顺序固定：先由 shared owners关闭 `01～09、11`，同步 Plan/Contract/Behavior、README投影及受影响WO pins；逐节评审本页conditional target。全部字段、byte、owner、transaction语义等价后，设计状态才可改为`ready`。随后关闭execution-only `10`并填actual source pins；只有直接前置全部`ready / done`且设计无漂移，执行状态才可改为`ready`。任何上游接受值与本页不等价时必须重审，不能只改状态。
+已满足的解锁事实：
+
+1. ITEM-03 `WO-ITEM-03-009-B`最小 declaration correction已`done / accepted`；不得要求后置 Model resolution、ModelCall、resource resolver、Provider codec或dispatch fence。
+2. WO-004与WO-005已经`done / accepted`，不再构成执行门。
+3. 本页实现前已为`ready / ready`；执行者按顺序运行gate 1与strict source gate，只做source确认，不重开本页设计。
+4. 产品实现只修改第5.3节四个文件。
+
+当前不存在其他设计 blocker。特别地：
+
+- `WO-ITEM-03-008` 的 capability requirement/resolution不是 ACT-006 前置；definition只保存当前 CTR-004 已冻结的 `modelSelection`，purpose variant的 `requirementsFingerprint`是 bounded opaque digest，真正 resolution归后置 WO-007/008。
+- `WO-ITEM-04` 的 Operation/Attempt/dispatch fence不是 Admin 前置；ACT-006不创建、冻结或执行 Operation。
+- ITEM-06 `WO-001～005` 已 `done / accepted`。本 Action通过窄 repository Port消费 Admin/frozen-compatible行为，不在本页创建 generic ledger、Host transaction或第二 Store owner。
+- Contract reference add/remove/delete linearization由同一个 injected `ProductFunctionRepositoryPortV1` Contract 负责；本 Action不声称四文件中交付真实 Host adapter，也不以 scripted repository冒充跨进程 durability。
 
 ## 1. 功能与目标
 
-### 1.1 真实职责
+### 1.1 唯一 outcome
 
-本 Action 交付一个原子能力变化：把 closed ProductFunction definition 变成 owner-isolated、versioned、CAS/idempotent Admin resource，并同步维护它对 exact input/output Contract revisions 的 durable definition relations。
+交付 Product Function definition 与其 application-level Admin boundary：
 
-- `compileProductFunctionDefinitionV1` 在任何 Admin/Host I/O 前校验并 canonicalize完整definition；输出detached、deep-frozen definition/canonical JSON/fingerprint/relation set。
-- create/update/get/list/delete只经ITEM-06同一generic Admin ledger/query/tombstone语义；本Action不复制CAS、cursor或receipt状态机。
-- create/update/delete的Function row与Contract relation delta必须在一个domain transaction内all-or-zero；Contract delete读取同一truth。
-- ProductFunction metadata可以在PromptBuilder未attach、exact Model已删除或purpose未绑定时存在；可管理不等于可执行。WO-007才冻结/证明可用性。
+```text
+closed ProductFunctionDefinition
+→ compileProductFunctionDefinitionV1（pure Domain）
+→ exact refs / descriptor / model policy / limits / canonical fingerprint
+→ ProductFunctionAdminServiceV1
+→ injected ProductFunctionRepositoryPortV1
+→ Function row + Contract reference truth 的唯一 repository linearization
+→ immutable active snapshot / stable page / tombstone receipt
+```
 
-### 1.2 用户结果
+App可以用 exact input/output Contract revisions、PromptBuilder descriptor、model selection、structured mode、timeouts、budget、result policy与允许重试的字段定义一个 finite Product Function。Definition可管理不等于可执行：Admin不检查builder是否已attach，也不读取Model/purpose当前状态。WO-007在 prepare 时才冻结并证明 Function、Contract、builder与model facts。
 
-- App能注册一个输入Contract、输出Contract、PromptBuilder descriptor、Model resolution requirement及有界运行策略明确的ProductFunction，并通过exact revision管理它。
-- Contract不会因并发delete与Function mutation形成悬挂definition；stale Function ref不会silent latest。
-- same key/same command在crash/restart后返回原terminal truth且不重复Clock、row或relation mutation；same key/different command在任何domain write前冲突。
-- Function update/delete不改变已冻结Operation；新prepare只接受新explicit ref，delete后新get/freeze失败。
+### 1.2 用户可观察结果
+
+- create/update在 repository I/O 前完成 closed definition compile；非法值与rename为零repository call。same-semantic update经恰好一次`repository.update`，由exact-current reducer durable reject；Function row、Contract relation与Clock call/write为0。
+- same semantic definition不受object insertion order影响；returned definition/snapshot递归 detached/frozen，caller后续mutation不改变 durable request或结果。
+- get只认caller exact ref；update/delete只认exact revision与CAS；list只消费一个repository page，不追latest、不自动补页。
+- update public input保持`ref,expectedRevision,replacement,idempotencyKey`；不要求caller提供current fingerprint，也不为no-op增加prior get/cache/second Store。
+- Function create/update/delete与其input/output Contract reference set由同一repository Port线性化；Contract delete与Function relation mutation不能双方成功并留下悬挂引用。
+- PromptBuilder descriptor只作为持久化identity；callback、attachment receipt/use lease、runtime ID不进definition。
+- Function update/delete不改变已经由后置流程冻结的旧exact snapshot；新调用必须显式使用新ref，绝不silent latest。
 
 ### 1.3 明确非目标
 
-- 不执行PromptBuilder，不检查callback是否已attach，不调用Model resolution/Provider，不校验input/output instance，不创建Operation/Attempt/Event/ResultResource。
-- 不在Admin时读取exact Model或purpose catalog；这类读取无法与未来mutation形成有效可用性保证，只由WO-007/ITEM-03 resolution负责。
-- 不实现Tool/MCP/Agent loop、任意外部effect、App repository/entity、draft/view/status对象或consumer-specific schema。
-- 不创建第二generic Admin、ledger、tombstone、cursor、SHA、ExactRef、Clock、relation index、retry queue、Map/mutex或latest cache。
-- 不序列化callback，不把Admin snapshot当freeze/use/dispatch授权，不新增package export、public facade、example、dependency、config或lockfile。
+- 不attach/resolve/call PromptBuilder，不读取callback property，不处理builder throw/timeout/cancel/output。
+- 不解析或执行Model selection，不读取Model/purpose catalog，不声明capability requirement，不做fallback。
+- 不验证Function input/output instance，不调用semantic validator，不创建Operation/Attempt/Event/ResultResource。
+- 不实现Tool/MCP/Agent loop/任意外部effect，不保存App repository/entity、product schema、prompt、draft/view/status UI对象。
+- 不实现generic Admin algorithm、AtomicStore/Clock/Host adapter、第二ledger/cursor/reference index、Map/mutex/latest cache或background retry；不新增public current/expected fingerprint，不以prior read规避repository exact-current reducer。
+- 不新增public facade/package export/API report/example/dependency/lockfile、artifact/evidence/checksum目录或VENDOR登记。
+
+### 1.4 Adeptify迁移 / 借鉴边界
+
+| 分类 | 裁决 |
+|---|---|
+| 迁移 | 不直接复制源码。Adeptify `product-function.ts` 以process `Map`/registration tail管理descriptor/handle，并把callback与run orchestration放在同一registry，不符合Prologue exact Admin/Port/single-owner边界 |
+| 借鉴 | 保留typed input/output Contract、request builder descriptor、structured output、typed result只能来自Function validation链，以及definition与process callback分离的用户结果 |
+| partial | Adeptify 的`define/get/list`、same-definition retry、revision identity与durable descriptor可作为行为oracle；其`purpose`文案、request object、operation Map、random ID、retry与session/model execution不迁入ACT-006 |
+| greenfield | closed compiler、domain-separated fingerprint、exact CAS/idempotency/cursor、Contract reference truth Port、safe error/redaction、embedded FX-014与mutant matrix均为Prologue-owned |
+
+本 Action不复制Adeptify源文件、fixture或prompt，无需VENDOR登记。ITEM-30若以后选择vendor-in，必须单独登记exact revision/path/license/destination，不反向改变本页Contract。
 
 ## 2. 必要背景与系统边界
 
-### 2.1 架构边界
+### 2.1 唯一 owner
 
-固定全局方向是 `App adapter → public facade → application → Port → Host → receipt`。本Action分层如下：Domain compiler只做有界pure computation；Application拥有public-shaped顺序/error projection；Port只声明repository与relation transaction边界；registration拥有domain codec与ITEM-06组合；Host拥有storage、Clock、cursor和真实transaction。JS不能声称用进程锁获得跨进程原子性。
+- ITEM-05 ACT-006唯一拥有 Product Function definition compiler、Admin application control与窄repository Contract。
+- WO-001唯一拥有 `JsonSchema`/Contract compiler；ACT-006只保存 exact Contract refs，不解析第二套schema。
+- WO-005唯一拥有 PromptBuilder descriptor compiler与callback lifecycle；ACT-006只调用descriptor compiler，不取得registry。
+- ITEM-03唯一拥有 `StructuredMode` declaration；ACT-006只type-import。Model selection在Admin只做closed lexical validation，resolution/use归后置owner。
+- ITEM-06唯一拥有generic Admin/freeze primitives；`ProductFunctionRepositoryPortV1`必须由具体Runtime composition适配它们及同一Contract relation truth。
+- WO-004 Contract Admin注入的`ContractReferenceTruthPortV1`与本repository必须来自同一truth owner；ACT-006不实现第二reference index。
 
-ProductFunction definition是声明，不是可执行代码。PromptBuilder字段只保存WO-005 accepted descriptor；Model字段只保存ITEM-03 accepted safe requirement；Contract字段只保存exact refs。callback、secret、provider endpoint、owner、Store handle与dispatch token都不得进入definition/codec/error。
+No-op设计只在以下三案中裁决，B为冻结方案：
 
-### 2.2 当前 source pins
-
-这些SHA仅记录本次审计的current truth，不是执行许可。上游修订会改变部分SHA；reviewer必须逐项替换literal，禁止目录hash或相近ID替代。
-
-| Source | 当前事实 | SHA-256（hex） |
+| 方案 | 裁决 | 原因 |
 |---|---|---|
-| `AGENTS.md` | WO/single-owner/Host/security/verification规则 | `9ec4f5490330206013503e6967609897809a74f2d4892765831411cf4d5399f5` |
-| `docs/product/requirements.md` | `F-01～F-03` | `01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc` |
-| `docs/product/architecture.md` | layer、exact ref、single writer、CAS/Host/security边界 | `7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d` |
-| `ITEM-05/README.md` | ACT-006 `incomplete / blocked` | `99e85484f0290c20f04d78d6633f6f92a2b2695bc6be7abef7da8cce156daa63` |
-| `ITEM-05/plan.md` | spec `1.0.0-rc.2`；registration/fixture/transaction gap | `0e026c599d27efc2221b3287eeb67f289c6a740a454ea8c96de357653a354c39` |
-| `ITEM-05/contract.md` | Contract `1.0.0-rc.2`；definition/Admin gap | `4574f292ec916b2c2c8eddf14ed8658c0504cd036fe25dc6bc454c8606180937` |
-| `ITEM-05/behavior.md` | Behavior `1.0.0-rc.2`；only frozen/no-latest principle | `0a0eb06518017abdce042a255cc4a3e11b7d25006cc07c07a2adeb339771c161` |
-| `WO-ITEM-05-001.md` | Contract compiler `ready / blocked` | `e30332b57859d552240f86998e993ab0e9dd433daad92a01bcff47da26501116` |
-| `WO-ITEM-05-004.md` | Contract Admin/relation handoff `incomplete / blocked` | `abadb789cdc10c689e1e4e9d2f8049ecfd721ae13fdbbae2006b6fac90dcfaf2` |
-| `WO-ITEM-05-005.md` | PromptBuilder descriptor/lifecycle `incomplete / blocked` | `5838c1e54bf90292131a7692e710bbc315ebc131fa1a214bbaae508a5ff2ca38` |
-| `WO-ITEM-05-007.md` | immediate prepare consumer placeholder | `974f4db4721e814a9c358801785ce86a367a8861c955b1e1a5e3c337ace742d8` |
-| `WO-ITEM-05-008.md` | run consumer placeholder | `8f6c62ef42c081714b2f0f260e3da8beb62c61fcdd5b8da8e1b2fa50a11c8303` |
-| `ITEM-03/contract.md` | Model Contract `1.0.0-rc.10`；public requirement仍`Partial` | `bb2ae632a0e1769717bd0597011efab646dd2df37cd40fa8f7498a74585fc4ea` |
-| `WO-ITEM-03-007.md` | Model Admin design `ready / blocked` | `107eb8ca022cc0ceab11bd412dd46df9d79eb2764568ef44ec7811425383df2d` |
-| `WO-ITEM-03-008.md` | closed requirement/resolution candidate `incomplete / blocked` | `7f625ca965d32e18340de4d8a8a6a202b0473604e8a03d46794706b3426255fa` |
-| `ITEM-06/contract.md` / `behavior.md` | generic Admin `rc.7` / Behavior `rc.8` | `73748e8007148dae1082baef9f7939f4a8c55dad02c3feb4ed5a22b4efe2eac4` / `6184404bed53035d48d5ec3e00451a85a2973a24f1673ffeb9f5b9c5e64175cb` |
-| `WO-ITEM-06-001/002/003/004/005.md` | Admin primitives；freeze仍incomplete | `ebc8d7562dae2e991669d1ac6e1f5d86b60c53da7ad46a2c38bc11b0a72b1fb0` / `d480cf2661d8f20e098053d99873adeb03c9c4a941118bcba2d6c44d2a6ca608` / `7b8ab84c20736e75ede97df81c46d1d73bd5223ba299c04d28e975ec54289b67` / `d8d8ce9b54b551f48234f2c4af11a3851a522cb43e2832b1ea7bc5598f56d407` / `fa8b4a7a8653919178d1e387dff843ef01f7cf94502249674cd0b7465ec4911f` |
-| `packages/sdk/src/host/contract.ts` | accepted Host；AtomicStore只有single-row get/list/commit | `fb5651f6d587db71ecd5cbdc65b9f49050b954e42b5a873568d425ef14dcea83` |
-| `packages/sdk/src/storage/atomic-store.ts` | accepted single-row CAS/safe data graph | `d597793093553a40bf0118b958f1f93aa86b91a697e126b8ee216eec2f30b5d1` |
-| `packages/sdk/src/kernel/sha256.ts` / `clock.ts` | accepted SHA / Clock helpers | `09a9e4645d8f60a6f879fc4934e499c4f848a3727b8682de2b2bec775f4755fc` / `417b02a9475f4c6e414a82547d46e6f6a9a8b81c9e9474b4af0af93ea188e545` |
-| `packages/sdk/src/host/errors.ts` | accepted safe Host error factory | `4a9fa8532638dad0b3a1d176c3f5421a2850fcaef50d4bf00502ec4e8d8af48e` |
+| A caller expected fingerprint | reject | 扩大public update input并迫使普通caller先持有snapshot/fingerprint；仍需repository CAS处理并发，且local rejection不能形成durable key terminal |
+| B repository exact-current reducer | **accept** | current Function row、CAS、idempotency ledger与Contract relation本就属于同一repository owner；复用ITEM-06 accepted `ADMIN_INPUT_INVALID` rejected-r1，不新增public field/read/cache/Store |
+| C application prior read | reject | 需要`get + update`两次Port call，引入TOCTOU与新的error precedence；违反single writer与本页no latest/pre-read边界 |
 
-### 2.3 当前真实 source truth
+B不要求ACT-006四文件实现Host adapter；它冻结`ProductFunctionRepositoryPortV1`的atomic behavior，focused
+double验证同一Contract，production composition后续必须把该Port接到已有generic mutation/relation owner。
 
-- `packages/sdk/src/function/`、`packages/sdk/test/item-05/`、`packages/sdk/test/fixtures/item-05/`不存在；没有ProductFunction compiler/repository/registration/test/fixture。
-- `packages/sdk/src/kernel/admin/`不存在；ITEM-06 WO-001～005都是文档设计而非可import source。
-- Host没有multi-row/domain transaction Port；`AtomicStorePort.commit`一次只提交一个kind/id row，不能证明Function row与Contract relations同一线性化点。
-- 当前toolchain事实为Node `v24.14.0`、TypeScript `5.9.3`、Vitest `4.1.10`；只用于第7.4节exact argv pin，不改变Contract。
+### 2.2 Direct source table
 
-### 2.4 真实直接上下游
-
-| 关系 | 唯一owner | 本任务消费/提供 |
+| source | 状态 | 本任务消费的exact fact |
 |---|---|---|
-| Contract compiler/Admin | ITEM-05 WO-001/004 | exact active Contract rows、direction与Contract reference truth；本任务不解释第二套schema |
-| PromptBuilder descriptor | ITEM-05 WO-005 | `PromptBuilderDescriptorV1`与safe compiler；本任务不attach/resolve/call callback |
-| Model requirement | ITEM-03 ACT-008 | closed `ModelCapabilityRequirementV1` compiler/canonical bytes；本任务保存full requirement，不读取catalog |
-| generic Admin | ITEM-06 WO-001～004 | exact ref、immutable snapshot、one ledger、one-page query、tombstone；需要新增resource transaction seam |
-| Host/storage | ITEM-02 | Runtime-derived owner、Clock、single-row Store及待接受真实transaction；public input永无这些handle |
-| immediate consumer | ITEM-05 WO-007 | exact Function ref→frozen Function/Contract/model/attachment facts→prepare；CRUD snapshot不是use authority |
-| execution consumer | ITEM-05 WO-008 | frozen definition的timeouts/budget/result/retry policy；不读取latest Function |
-| public consumer | ITEM-05 WO-013 | ProductFunction create/update/delete/get/list facade；不得exportrepository/codec/transaction |
-| bounded capability consumers | ITEM-07/08/27/30 | 只经public exact refs/typed input；产品entity、prompt和真实consumer schema不进入本source/fixture |
+| `packages/sdk/src/function/domain/contract.ts` | WO-001 `done / accepted` | `ContractDefinition`与compiler identity；ACT-006只引用exact Contract ref，不deep importschema engine |
+| `packages/sdk/src/function/application/contract-admin.ts` | WO-004 `done / accepted` | `DefinitionMutationReceipt<"product-function">` public-shaped tombstone receipt |
+| `packages/sdk/src/function/ports/contract-repository.ts` | WO-004 `done / accepted` | `ContractReferenceTruthPortV1`；Function repository须实现同一Contract reference truth，不建second index |
+| `packages/sdk/src/function/domain/prompt-builder.ts` | WO-005 `done / accepted` | `PromptBuilderDescriptorV1`、`compilePromptBuilderDescriptorV1`；callback/registry不import |
+| `packages/sdk/src/model/domain/model-input.ts` | WO-ITEM-03-009-B `done / accepted` | named type-only `StructuredMode`；exact union为shared Contract当前三variant；ITEM-05 import path固定 |
+| `packages/sdk/src/kernel/identity.ts` | accepted | `ExactRef`唯一declaration |
+| `packages/sdk/src/kernel/sha256.ts` | accepted | `sha256Digest(Uint8Array)`唯一sync SHA helper |
+| `packages/sdk/src/kernel/admin/exact-ref.ts` | ITEM-06 WO-001 accepted | exact-ref validation/canonical bytes；不复制ref grammar |
+| `packages/sdk/src/kernel/admin/errors.ts`、`packages/sdk/src/kernel/runtime-error.ts` | accepted | 只识别closed branded generic/Host error；raw throw不透传 |
+| `packages/sdk/src/kernel/admin/freeze-service.ts` | ITEM-06 WO-005 accepted | future WO-007能冻结本registration的exact Function snapshot；本Admin method call count固定0 |
+
+本页不建立普通source checksum、document pin、全树snapshot、zero-drift或独立evidence gate。开工时只核对path/export/signature与direct predecessor状态。任一source缺失或signature漂移，产品diff为0，由表中owner做最小修订；不得写local alias/shim或扩大allowlist。
+
+### 2.3 完整调用链与consumer
+
+```text
+App adapter
+→ future ProductFunctionApi（WO-013）
+→ ProductFunctionAdminServiceV1（本Action application）
+→ compileProductFunctionDefinitionV1（本Action Domain）
+→ ProductFunctionRepositoryPortV1（本Action Port）
+   ├─ concrete Function Admin registration / ITEM-06 primitives（Runtime composition）
+   └─ same Contract reference truth injected into WO-004 Contract Admin
+→ Host storage/clock/cursor truth
+→ active snapshot / page / delete receipt
+
+future WO-007 only:
+exact ProductFunctionSnapshot
+→ ITEM-06 frozen bundle/use seam
+→ exact Contract/model/attachment resolution
+→ prepare Operation（Provider call 0）
+```
+
+直接消费者：WO-007 prepare、WO-008 run读取frozen policy、WO-010 retry读取`retryOverrides`、WO-013 public facade，以及ITEM-07/08/27/30的public callers。消费者不得deep import repository、compiler internal result或Contract reference truth handle。
 
 ## 3. 架构位置与调用链
 
-### 3.1 Conditional Admin调用链
+### 3.1 `function/domain/product-function.ts`
 
-```text
-ProductFunctionApi.create/update/delete/get/list（WO-013 later）
-→ FunctionAdminService（本Action；closed wrapper、compiler、safe projection）
-→ ProductFunctionRepositoryPort（本Action；narrow typed Admin Port）
-→ createProductFunctionAdminRegistration（本Action；domain codec/query/composition）
-   ├─ ITEM-06 one shared mutation ledger
-   ├─ ITEM-06 mutation/query/delete services
-   └─ ProductFunctionRelationTransactionPort（本Action domain Port）
-      → accepted ITEM-06 mutation-transaction seam
-      → real Host transaction（Function row + Contract relation rows/guards）
-→ immutable Admin receipt/snapshot/page
-→ FunctionAdminService cross-link validation + public projection
-```
-
-compiler失败时repository/Clock/transaction call count均为0。create/update合法时generic ledger先决定replay/conflict/intent，只有durable prepared intent才进入relation transaction；delete复用同ledger并在一个transaction写Function tombstone、移除definition relations。get/list不读取relation rows。
-
-### 3.2 Conditional module owner matrix
-
-| File | 唯一职责 | 永久禁止 |
-|---|---|---|
-| `function/domain/product-function.ts` | definition/types/compiler、canonical JSON、fingerprint、relation set、pure validation error | Store/Clock/Admin service、Model/Contract lookup、attachment callback、I/O、Date/random/cache |
-| `function/application/function-admin.ts` | public-shaped create/update/delete/get/list顺序、compiler调用、repository output/error safe projection | Store/Clock/codec/ledger/preimage、relation implementation、freeze/use/model lookup |
-| `function/ports/function-repository.ts` | typed Admin repository、ProductFunction relation transaction与后续use-guard窄Port declarations | implementation/state、AtomicStore loop、Map/mutex、public export、generic bag |
-| `function/function-admin-registration.ts` | ProductFunction nested codecs/query/patch/registration、one shared ledger wiring、relation transaction adapter composition | Contract registration、second generic algorithm/ledger、public facade、callback registry、latest lookup |
-| `fixtures/item-05/product-function-admin-v1.json` | closed literal definition/Admin/relation/race/crash oracle |产品schema/prompt/body/secret/owner/path/callback、runtime-generated expected |
-| `test/item-05/function-admin.test.ts` | independent literal/hash oracle、recording Admin/transaction probes、mutant rejection | production implementation、real Host transaction security claim、写fixture |
-
-### 3.3 Missing generic/Host transaction seam
-
-Conditional ProductFunction relation Port只接受closed typed facts；它不暴露任意multi-row batch：
+`StructuredMode`的唯一import path已由ITEM-03 owner冻结；其余imports固定。该文件只导出以下surface，不预建prepare/run/public types：
 
 ```ts
-export interface ProductFunctionDefinitionRelationV1 {
-  readonly contractRef: ExactRef<"contract">;
-  readonly roles: readonly ("input" | "output")[];
-}
+import type { ExactRef } from "../../kernel/identity.js";
+import type { StructuredMode } from "../../model/domain/model-input.js";
+import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
 
-export interface ProductFunctionRelationCommitInputV1 {
-  readonly schemaVersion: 1;
-  readonly commandKind: "create" | "update" | "delete";
-  readonly functionRefBefore?: ExactRef<"product-function">;
-  readonly functionRefAfter: ExactRef<"product-function">;
-  readonly functionCommit: StoreCommit<
-    AdminStoredRecord<"product-function", ProductFunctionAdminDefinitionV1>
-  >;
-  readonly remove: readonly ProductFunctionDefinitionRelationV1[];
-  readonly add: readonly ProductFunctionDefinitionRelationV1[];
-  readonly relationSetBeforeDigest: `sha256:${string}`;
-  readonly relationSetAfterDigest: `sha256:${string}`;
-  readonly commandFingerprint: `sha256:${string}`;
-  readonly resourcePhaseKey: `sha256:${string}`;
-}
+export type ProductFunctionResultPolicy =
+  | Readonly<{ kind: "inline_bounded"; maxEncodedBytes: number }>
+  | Readonly<{ kind: "resource"; mediaType: string; maxBytes: number }>;
 
-export type ProductFunctionRelationCommitResultV1 =
-  | Readonly<{ outcome: "committed"; storeReceipt: StoreCommitReceipt;
-      relationReceiptDigest: `sha256:${string}` }>
-  | Readonly<{ outcome: "contract_unavailable";
-      role: "input" | "output" }>
-  | Readonly<{ outcome: "contract_direction_mismatch";
-      role: "input" | "output" }>
-  | Readonly<{ outcome: "resource_conflict"; currentRevision: number }>
-  | Readonly<{ outcome: "relation_guard_changed" }>;
-
-export interface ProductFunctionRelationTransactionPort
-  extends AdminReferenceTruthAdapter<
-    "contract",
-    ContractAdminDefinitionV1
-  > {
-  commitDefinitionMutation(
-    input: ProductFunctionRelationCommitInputV1,
-  ): Promise<ProductFunctionRelationCommitResultV1>;
-  inspectFunction(input: Readonly<{
-    targetRef: ExactRef<"product-function">;
-    commandFingerprint: `sha256:${string}`;
-  }>): Promise<ReferenceGuardSnapshot<"product-function">>;
-  commitFunctionTombstone(input: Readonly<{
-    prepared: ReferenceGuardSnapshot<"product-function">;
-    mutation: ProductFunctionRelationCommitInputV1;
-  }>): Promise<ProductFunctionRelationCommitResultV1>;
-}
-```
-
-`functionCommit`仍由ITEM-06 prepared intent唯一产生；domain Port不能改变row bytes、Clock、revision、receipt或key。transaction复验：owner；Function expected row/revision/value digest；remove exact等于旧live definition relation set；add Contract rows仍为same-owner exact active revisions且direction匹配role；Contract delete guard revisions；然后all-or-zero提交Function row及relation delta。返回proof必须被ITEM-06 resource phase codec保存并在恢复时逐项重验。ProductFunction registration把`inspectFunction/commitFunctionTombstone`适配成自己的`AdminReferenceTruthAdapter<"product-function",...>`；inspect固定incoming count `0`，但commit必须原子移除outgoing relations，所以禁止用ITEM-06 no-active single-row factory。
-
-当前generic `AdminMutationService`没有注入该Port的位置，Host也没有实现，因此这是设计/执行硬门。最小接受面是ITEM-06新增domain-owned resource mutation adapter seam，ITEM-02提供真实atomic实现；不得把普通多个`AtomicStorePort.commit`封装进同名method。
-
-### 3.4 WO-007/008 active-use guard handoff
-
-Definition relation只证明active Function definition引用Contract。WO-007/008在prepare/dispatch期间还需要同truth owner持有use guard：
-
-- guard identity至少绑定exact Function、input/output Contract、Operation、Attempt与dispatch-fence digest；同一Contract承担两种role时只建一个guard entry但roles保留固定顺序。
-- guard add必须与ITEM-04 dispatch fence同transaction；guard先线性化则Contract delete拒绝，Contract tombstone先线性化则guard失败且Provider call 0。
-- terminal success/failure/cancel只有在ITEM-04 durable terminal proof已同transaction确认后才能release；post-dispatch unknown/reconciliation不release。
-- crash、restart、Promise drop、wall-clock、lease expiry、callback detach都不释放guard。历史freeze receipt本身不是active guard。
-
-当前ITEM-04未冻结所需fence/release proof，所以本页不伪造method字段。关闭BLOCK-07时，ACT-006 owner必须把accepted exact types加进同一个`ProductFunctionRelationTransactionPort`；WO-007/008只能消费该Port，不能另建use index。
-
-## 4. 技术逻辑
-
-### 4.1 Public definition、compiled output与Admin types
-
-shared Contract必须接受以下byte-equivalent shape；`ModelCapabilityRequirementV1`与`PromptBuilderDescriptorV1`只能import accepted upstream source：
-
-```ts
-export interface ProductFunctionDefinitionV1 {
-  readonly schemaVersion: 1;
+export interface ProductFunctionDefinition {
   readonly functionId: string;
   readonly inputContractRef: ExactRef<"contract">;
   readonly outputContractRef: ExactRef<"contract">;
   readonly promptBuilder: PromptBuilderDescriptorV1;
-  readonly modelPolicy: Readonly<{
-    readonly selection:
-      | Readonly<{ kind: "exact"; modelRef: ExactRef<"model"> }>
-      | Readonly<{ kind: "purpose"; purpose: string }>;
-    readonly requiredCapabilities: ModelCapabilityRequirementV1;
-  }>;
+  readonly modelSelection:
+    | Readonly<{ kind: "exact"; modelRef: ExactRef<"model"> }>
+    | Readonly<{
+        kind: "purpose";
+        purpose: string;
+        requirementsFingerprint: `sha256:${string}`;
+      }>;
   readonly structuredMode: StructuredMode;
   readonly timeouts: Readonly<{
-    readonly builderMs: number;
-    readonly modelTotalMs: number;
-    readonly validatorMs: number;
-    readonly operationTotalMs: number;
+    builderMs: number;
+    modelTotalMs: number;
+    validatorMs: number;
+    operationTotalMs: number;
   }>;
   readonly budget: Readonly<{
-    readonly maxOutputTokens?: number;
-    readonly maxCostMicros?: number;
+    maxOutputTokens?: number;
+    maxCostMicros?: bigint;
   }>;
-  readonly resultPolicy:
-    | Readonly<{ kind: "inline_bounded"; maxEncodedBytes: number }>
-    | Readonly<{ kind: "resource"; mediaType: string; maxBytes: number }>;
-  readonly retryOverrides: readonly (
-    "timeouts" | "budget" | "model_selection"
-  )[];
+  readonly resultPolicy: ProductFunctionResultPolicy;
+  readonly retryOverrides: readonly ("timeouts" | "budget" | "model_selection")[];
+}
+
+export interface ProductFunctionContractReferenceV1 {
+  readonly contractRef: ExactRef<"contract">;
+  readonly roles: readonly ("input" | "output")[];
 }
 
 export interface CompiledProductFunctionDefinitionV1 {
-  readonly definition: ProductFunctionDefinitionV1;
+  readonly definition: ProductFunctionDefinition;
   readonly definitionCanonicalJson: string;
   readonly definitionFingerprint: `sha256:${string}`;
-  readonly relationSet: readonly ProductFunctionDefinitionRelationV1[];
-  readonly relationSetDigest: `sha256:${string}`;
-  readonly metrics: Readonly<{ canonicalUtf8Bytes: number }>;
+  readonly contractReferences: readonly ProductFunctionContractReferenceV1[];
+  readonly contractReferenceDigest: `sha256:${string}`;
+  readonly canonicalUtf8Bytes: number;
 }
 
-export function compileProductFunctionDefinitionV1(
-  input: unknown,
-): CompiledProductFunctionDefinitionV1;
+/** Internal domain helper；不从future public facade导出。 */
+export function productFunctionContractReferenceDigestV1(
+  references: readonly ProductFunctionContractReferenceV1[],
+): `sha256:${string}`;
 
-export interface ProductFunctionSnapshot {
-  readonly ref: ExactRef<"product-function">;
-  readonly definition: ProductFunctionDefinitionV1;
-  readonly fingerprint: `sha256:${string}`;
-  readonly state: "active";
-}
-```
-
-`ProductFunctionCreateInput/UpdateInput/DeleteInput/ListInput`保留当前method意图，但definition/replacement改为V1；list optional refs保持optional。delete receipt改用WO-004 conditional `DefinitionMutationReceipt`：`previousRef,ref(tombstone),commandFingerprint,mutationReceiptRef,state="tombstoned"`。snapshot不允许`tombstoned` value。
-
-source-internal Admin declarations：
-
-```ts
-export interface ProductFunctionAdminDefinitionV1 {
-  readonly schemaVersion: 1;
-  readonly compiled: CompiledProductFunctionDefinitionV1;
-}
-
-export interface ProductFunctionAdminPatchV1 {
-  readonly schemaVersion: 1;
-  readonly replacement: CompiledProductFunctionDefinitionV1;
-}
-
-export interface ProductFunctionAdminFilterV1 {
-  readonly schemaVersion: 1;
-  readonly inputContractRef: ExactRef<"contract"> | null;
-  readonly outputContractRef: ExactRef<"contract"> | null;
-}
-
-export type ProductFunctionAdminSummaryV1 = ProductFunctionSnapshot;
-
-export type ProductFunctionRepositoryPort = Pick<
-  TypedAdminService<
-    "product-function",
-    ProductFunctionAdminDefinitionV1,
-    ProductFunctionAdminPatchV1,
-    ProductFunctionAdminFilterV1,
-    ProductFunctionAdminSummaryV1
-  >,
-  "create" | "update" | "delete" | "get" | "list"
->;
-```
-
-### 4.2 Closed validation、bounds与cross-field invariants
-
-所有compiler/factory/public inputs是plain closed own-enumerable data graph；拒绝missing/extra/symbol/inherited/accessor/class/proxy/coercion/explicit `undefined`/cycle/nonfinite/unsafe integer/`-0`。optional字段只能真实absent。成功输出fresh-copy递归freeze；opaque callback根本不在graph中。
-
-| Field | exact conditional rule |
-|---|---|
-| `schemaVersion` | literal `1` |
-| `functionId` | UTF-8 `1..128` bytes；`^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$`；也是Admin resourceId，不trim/casefold/normalize |
-| Contract refs | kind exact `contract`；id同上；revision integer `1..2147483647`；input/output可为同exact ref |
-| PromptBuilder | exact WO-005 `kind="prompt_builder_v1",key,version,fingerprint` compiler；不接受旧三字段descriptor |
-| Model exact ref | kind `model`；id UTF-8 `1..128`，regex `^[a-z0-9]+(?:[._-][a-z0-9]+)*$`；revision `1..2147483647` |
-| purpose | UTF-8 `1..64`；`^[a-z0-9]+(?:[._-][a-z0-9]+)*$` |
-| required capabilities | exact accepted ITEM-03 compiler；input fixed enum order/no duplicate `1..2`；token/option bounds沿用其Contract；caller不提供fingerprint |
-| `structuredMode` | `none`键恰好kind；另两variant键恰好`kind,outputContract`且outputContract code-unit/field exact等于definition `outputContractRef` |
-| native relation | `native_required`要求`requiredCapabilities.nativeStructuredOutput===true`；其他mode不反向改写requirement |
-| `builderMs`,`validatorMs` | integer `1..30000` |
-| `modelTotalMs` | integer `1..600000` |
-| `operationTotalMs` | integer `1..900000`且分别`>= builderMs,modelTotalMs,validatorMs`；三个phase和不要求`<= operationTotalMs` |
-| `maxOutputTokens` | absent或integer `1..2147483647`；若requirement有`minOutputTokens`则必须`>=`它 |
-| `maxCostMicros` | absent或positive safe integer `1..9007199254740991`；不是bigint/string/float |
-| inline policy | keys恰好`kind,maxEncodedBytes`；integer `1..65536` |
-| resource policy | keys恰好`kind,mediaType,maxBytes`；maxBytes integer `1..2147483648` |
-| media type | lowercase UTF-8 `3..255`，无参数；`^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$` |
-| retry overrides | length `0..3`、无重复，且必须按`timeouts,budget,model_selection`相对顺序；compiler不排序caller array |
-| canonical bytes | whole `definitionCanonicalJson` UTF-8 `1..32768` bytes |
-
-Contract active/direction不是pure compiler事实：create/update只有relation transaction确认input ref的compiled Contract direction=`input`、output=`output`后才能commit。Model/PromptBuilder live availability不在Admin读取；WO-007 resolve失败时才`FUNCTION_NOT_EXECUTABLE`。
-
-### 4.3 唯一 validation precedence 与 safe issue
-
-compiler只抛一个frozen `ProductFunctionDefinitionError`，`message="FUNCTION_INVALID"`，enumerable keys恰好`code,retry,recovery,issueRefs`；`issueRefs` exact长度1。path为RFC6901，不含value。优先级：
-
-1. outer plain/closed shape；
-2. 字段顺序 `schemaVersion,functionId,inputContractRef,outputContractRef,promptBuilder,modelPolicy,structuredMode,timeouts,budget,resultPolicy,retryOverrides`；
-3. 每个nested object按第4.1节声明顺序；array index升序；
-4. primitive lexical/range与upstream compiler issue；
-5. cross-field：structured output equality→native requirement→operation timeout comparisons→output token comparison；
-6. retry order/duplicate；
-7. canonical byte limit。
-
-closed `ProductFunctionDefinitionIssueCodeV1`：
-
-```ts
 export type ProductFunctionDefinitionIssueCodeV1 =
   | "FUNCTION_DEFINITION_INVALID"
   | "FUNCTION_ID_INVALID"
   | "FUNCTION_INPUT_CONTRACT_REF_INVALID"
   | "FUNCTION_OUTPUT_CONTRACT_REF_INVALID"
   | "PROMPT_BUILDER_DESCRIPTOR_INVALID"
-  | "MODEL_POLICY_INVALID"
-  | "MODEL_REQUIREMENT_INVALID"
-  | "STRUCTURED_MODE_INVALID"
-  | "STRUCTURED_OUTPUT_CONTRACT_MISMATCH"
-  | "NATIVE_STRUCTURED_CAPABILITY_REQUIRED"
+  | "FUNCTION_MODEL_SELECTION_INVALID"
+  | "FUNCTION_STRUCTURED_MODE_INVALID"
+  | "FUNCTION_STRUCTURED_OUTPUT_CONTRACT_MISMATCH"
   | "FUNCTION_TIMEOUT_INVALID"
   | "FUNCTION_BUDGET_INVALID"
   | "FUNCTION_RESULT_POLICY_INVALID"
   | "FUNCTION_RETRY_OVERRIDE_INVALID"
   | "FUNCTION_DEFINITION_TOO_LARGE";
+
+export interface ProductFunctionDefinitionErrorV1 extends Error {
+  readonly code: "FUNCTION_INVALID";
+  readonly retry: "never";
+  readonly recovery: "fix_input";
+  readonly issueRefs: readonly [Readonly<{
+    code: ProductFunctionDefinitionIssueCodeV1;
+    path: string;
+  }>];
+}
+
+export function compileProductFunctionDefinitionV1(
+  input: unknown,
+): CompiledProductFunctionDefinitionV1;
 ```
 
-Admin relation phase另有safe issues `FUNCTION_INPUT_CONTRACT_UNAVAILABLE`、`FUNCTION_OUTPUT_CONTRACT_UNAVAILABLE`、`FUNCTION_INPUT_CONTRACT_DIRECTION_MISMATCH`、`FUNCTION_OUTPUT_CONTRACT_DIRECTION_MISMATCH`；path分别固定`/inputContractRef`或`/outputContractRef`。不回显ref/value/current direction。
+`requirementsFingerprint`不是capability proof、catalog lookup key或caller authorization；这里只接受opaque lowercase SHA-256。后置resolution必须自行取得对应requirement truth并验证digest，不能把本字段单独当allow。
 
-### 4.4 Canonical JSON、definition/relation preimages
+### 3.2 `function/ports/function-repository.ts`
 
-`UTF8`为无BOM `TextEncoder`；`FRAME`为4-byte unsigned big-endian length加bytes；production SHA只调用accepted `sha256Digest`。Canonical JSON是固定key拼接，不对arbitrary object依赖enumeration/`toJSON`。所有string用`JSON.stringify`，number用canonical base10；optional numeric缺省在canonical JSON写literal `null`，returned definition仍保持absent。
+```ts
+import type { StablePage } from "../../host/contract.js";
+import type { ExactRef } from "../../kernel/identity.js";
+import type { ContractReferenceTruthPortV1 } from "./contract-repository.js";
+import type {
+  CompiledProductFunctionDefinitionV1,
+  ProductFunctionContractReferenceV1,
+} from "../domain/product-function.js";
+import type { ProductFunctionSnapshot } from "../application/function-admin.js";
 
-顶层键序exact：
+export interface ProductFunctionRepositoryFilterV1 {
+  readonly schemaVersion: 1;
+  readonly inputContractRef: ExactRef<"contract"> | null;
+  readonly outputContractRef: ExactRef<"contract"> | null;
+}
+
+export interface ProductFunctionRepositoryWriteResultV1 {
+  readonly snapshot: ProductFunctionSnapshot;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly changedFieldsDigest: `sha256:${string}`;
+  readonly mutationReceiptRef: ExactRef<"admin-mutation-receipt">;
+  readonly contractReferenceDigest: `sha256:${string}`;
+}
+
+export interface ProductFunctionRepositoryDeleteResultV1 {
+  readonly previousRef: ExactRef<"product-function">;
+  readonly tombstoneRef: ExactRef<"product-function">;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly mutationReceiptRef: ExactRef<"admin-mutation-receipt">;
+  readonly removedContractReferences: readonly ProductFunctionContractReferenceV1[];
+  readonly contractReferenceDigest: `sha256:${string}`;
+}
+
+export type ProductFunctionContractGuardRejectionV1 = Error & Readonly<{
+  readonly code:
+    | "PRODUCT_FUNCTION_CONTRACT_GUARD_UNAVAILABLE"
+    | "PRODUCT_FUNCTION_CONTRACT_GUARD_DIRECTION_MISMATCH";
+  readonly role: "input" | "output";
+  readonly contractRef: ExactRef<"contract">;
+  readonly retry: "never";
+  readonly recovery: "fix_input";
+}>;
+
+export interface ProductFunctionRepositoryPortV1
+  extends ContractReferenceTruthPortV1 {
+  create(input: Readonly<{
+    resourceId: string;
+    compiled: CompiledProductFunctionDefinitionV1;
+    idempotencyKey: string;
+  }>): Promise<ProductFunctionRepositoryWriteResultV1>;
+  update(input: Readonly<{
+    ref: ExactRef<"product-function">;
+    expectedRevision: number;
+    replacement: CompiledProductFunctionDefinitionV1;
+    idempotencyKey: string;
+  }>): Promise<ProductFunctionRepositoryWriteResultV1>;
+  delete(input: Readonly<{
+    ref: ExactRef<"product-function">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }>): Promise<ProductFunctionRepositoryDeleteResultV1>;
+  get(ref: ExactRef<"product-function">): Promise<ProductFunctionSnapshot>;
+  list(input: Readonly<{
+    filter: ProductFunctionRepositoryFilterV1;
+    limit: number;
+    cursor?: string;
+  }>): Promise<StablePage<ProductFunctionSnapshot>>;
+}
+```
+
+Port Contract而非本Action Host实现必须保证：
+
+- create在同一linearization中验证input Contract active+direction=`input`、output active+direction=`output`，写Function revision 1并add normalized references；任一失败all zero。
+- update在同一ledger-first linearization中复验Function exact revision和old reference digest，并在任何Contract truth/relation/Clock或Function row write前比较current/replacement `definitionFingerprint`。fingerprint相同则generic exact-current reducer产生durable rejected terminal；不相同才写N+1并应用old→new relation delta；无temporary dangling/double-count窗口。
+- delete在同一linearization中tombstone Function并remove definition references；已有frozen bundle不是active reference，旧bundle行为沿ITEM-06 `preserve_frozen_snapshot`。
+- `inspect/commitTombstone`正是WO-004 Contract Admin注入的same truth。Function relation add先赢时Contract delete为in-use；Contract tombstone先赢时Function mutation失败；不能双方success。
+- Port可由Memory/scripted double实现behavior测试，但生产composition必须由真实domain repository/Host adapter提供；ACT-006的四文件不冒充这项durability证据。
+
+Contract missing/tombstoned或direction mismatch只使用上面的role-bearing closed rejection；它是Function
+repository对同一Contract truth的窄语义投影，不替代或复制generic Admin error owner。Own keys exact为
+`message,stack,code,role,contractRef,retry,recovery`，prototype exact `Error.prototype`，全部data descriptor
+non-configurable/non-writable，`message===code`、`stack=undefined`且整图frozen。`role=input`的`contractRef`
+必须exact等于compiled input ref，`role=output`必须exact等于compiled output ref；即使两者是同一exact ref，
+application也只按`role`决定public issue。code/ref/role、descriptor或cross-link malformed，以及generic
+`ADMIN_INPUT_INVALID`携带Contract ref，统一`RECONCILIATION_REQUIRED`。其他CAS/not-found/in-use/key/cursor/
+Host错误继续复用accepted generic channel；no-op仍只使用下一段的factory-origin `ADMIN_INPUT_INVALID`。
+
+`update`的no-op error channel exact冻结如下：repository内层reducer返回closed
+`{ outcome: "rejected", error: AdminError("ADMIN_INPUT_INVALID") }`，shared mutation owner写
+`rejected-r1`后，Port Promise以factory-origin closed `ADMIN_INPUT_INVALID / never / fix_input`拒绝；Port不返回
+`ProductFunctionRepositoryWriteResultV1`、N+1 snapshot或mutation receipt。Application只接受该safe branded
+projection并映射为`FUNCTION_INVALID / never / fix_input`，`issueRefs` exact为
+`[{ code: "FUNCTION_ADMIN_INPUT_INVALID", path: "/replacement" }]`。foreign、forged、malformed rejection和
+unknown commit不按message/name当no-op，统一`RECONCILIATION_REQUIRED`。
+
+首次no-op调用计数固定为application compiler 1、`repository.update` 1、repository exact-current Function
+read 1、Contract truth/relation 0、Function row commit 0、Clock 0；durable mutation ledger可写唯一
+`rejected-r1`，不计作Function row。same key/same command replay时application仍调用`repository.update`一次，
+但只读terminal ledger；Function read、reducer、Contract truth/relation、Function row commit与Clock相对首次
+checkpoint的增量全为0。same key/different command在Function read/reference/Clock前为
+`IDEMPOTENCY_CONFLICT`。
+
+### 3.3 `function/application/function-admin.ts`
+
+```ts
+import type { StablePage } from "../../host/contract.js";
+import type { ExactRef } from "../../kernel/identity.js";
+import type { DefinitionMutationReceipt } from "./contract-admin.js";
+import {
+  compileProductFunctionDefinitionV1,
+  productFunctionContractReferenceDigestV1,
+  type ProductFunctionDefinition,
+} from "../domain/product-function.js";
+import type { ProductFunctionRepositoryPortV1 } from "../ports/function-repository.js";
+
+export interface ProductFunctionSnapshot {
+  readonly ref: ExactRef<"product-function">;
+  readonly definition: ProductFunctionDefinition;
+  readonly fingerprint: `sha256:${string}`;
+  readonly state: "active";
+}
+
+export interface ProductFunctionCreateInput {
+  readonly definition: ProductFunctionDefinition;
+  readonly idempotencyKey: string;
+}
+
+export interface ProductFunctionUpdateInput {
+  readonly ref: ExactRef<"product-function">;
+  readonly expectedRevision: number;
+  readonly replacement: ProductFunctionDefinition;
+  readonly idempotencyKey: string;
+}
+
+export interface ProductFunctionDeleteInput {
+  readonly ref: ExactRef<"product-function">;
+  readonly expectedRevision: number;
+  readonly idempotencyKey: string;
+}
+
+export interface ProductFunctionListInput {
+  readonly inputContractRef?: ExactRef<"contract">;
+  readonly outputContractRef?: ExactRef<"contract">;
+  readonly limit: number;
+  readonly cursor?: string;
+}
+
+export interface ProductFunctionAdminServiceV1 {
+  create(input: ProductFunctionCreateInput): Promise<ProductFunctionSnapshot>;
+  update(input: ProductFunctionUpdateInput): Promise<ProductFunctionSnapshot>;
+  delete(input: ProductFunctionDeleteInput):
+    Promise<DefinitionMutationReceipt<"product-function">>;
+  get(ref: ExactRef<"product-function">): Promise<ProductFunctionSnapshot>;
+  list(input: ProductFunctionListInput): Promise<StablePage<ProductFunctionSnapshot>>;
+}
+
+export function createProductFunctionAdminServiceV1(input: Readonly<{
+  repository: ProductFunctionRepositoryPortV1;
+}>): ProductFunctionAdminServiceV1;
+```
+
+Factory与所有method input都必须是ordinary plain closed own-enumerable data；optional只允许own property真实absent，explicit `undefined`拒绝。Service与success/error projection递归frozen，不保留caller或repository alias。
+
+## 4. 技术逻辑
+
+### 4.1 Closed field rules 与 bounds
+
+| field | exact rule |
+|---|---|
+| outer definition | keys exact为shared `ProductFunctionDefinition`十项；拒绝missing/extra/symbol/inherited/accessor/class/array/Proxy trap/explicit undefined/cycle/coercion；只沿十个accepted field及其固定深度读取，不做whole-graph cycle prewalk |
+| `functionId` | UTF-8 `1..128` bytes；exact `^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$` |
+| Contract refs | kind=`contract`；id沿用stable id；revision integer `1..2147483647`；input/output允许同exact ref |
+| `promptBuilder` | 只调用WO-005 `compilePromptBuilderDescriptorV1`；不得复制descriptor compiler或接受旧三字段shape |
+| exact model | keys exact `kind,modelRef`；kind=`exact`；model ref exact kind=`model`、revision `1..2147483647` |
+| purpose model | keys exact `kind,purpose,requirementsFingerprint`；purpose UTF-8 `1..64`、`^[a-z0-9]+(?:[._:-][a-z0-9]+)*$`；fingerprint exact lowercase SHA-256 |
+| structured mode | `none` keys exact `kind`；其他variant keys exact `kind,outputContract`；outputContract必须field-by-field等于definition `outputContractRef` |
+| `builderMs`,`validatorMs` | positive integer `1..30000` |
+| `modelTotalMs` | positive integer `1..600000` |
+| `operationTotalMs` | positive integer `1..900000`且分别不小于builder/model/validator；不要求phase sum小于total |
+| `maxOutputTokens` | absent或integer `1..2147483647` |
+| `maxCostMicros` | absent或bigint `1n..9223372036854775807n`；不接受number/string |
+| inline result | keys exact `kind,maxEncodedBytes`；integer `1..65536` |
+| resource result | keys exact `kind,mediaType,maxBytes`；maxBytes integer `1..2147483648`；media type lowercase、无参数、UTF-8 `3..255`、regex `^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$` |
+| retry overrides | dense array length `0..3`，无重复，只能按`timeouts,budget,model_selection`相对顺序出现；compiler不排序caller array |
+| canonical bound | definition canonical UTF-8 bytes `1..32768` |
+
+String必须well-formed Unicode；number必须finite safe integer且非`-0`。Compiler在任何SHA或repository call前完成detached copy。Definition没有递归合法成员，因此cycle随对应bounded field的closed-shape检查拒绝；禁止在outer shape之前递归遍历extra/caller graph，避免深额外字段导致无界工作或把user invalid误投影为source invariant。ECMAScript没有portable live Proxy识别；extension/IPC/Host owner必须先bounded decode/copy，不把Proxy直接交给Domain。
+
+### 4.2 Validation precedence 与 error
+
+每次只抛第一个issue，顺序固定：
+
+1. outer plain/closed shape；
+2. 字段顺序 `functionId,inputContractRef,outputContractRef,promptBuilder,modelSelection,structuredMode,timeouts,budget,resultPolicy,retryOverrides`；
+3. nested字段按第3.1节声明顺序，array index升序；
+4. primitive lexical/range与upstream PromptBuilder descriptor issue；
+5. cross-field structured output equality → operation timeout comparisons；
+6. retry duplicate/order；
+7. canonical byte limit。
+
+`ProductFunctionDefinitionErrorV1.message` exact为`FUNCTION_INVALID`；enumerable keys exact `code,retry,recovery,issueRefs`，issue array长度1。`name/message` non-enumerable，`stack=undefined`，无cause/causeRef、actual value、definition fragment、descriptor text、path、secret或absolute filesystem path。Error及nested issue冻结。
+
+Repository阶段Contract缺失/方向错误使用application-safe issue：
+
+- input absent/tombstoned：`FUNCTION_INPUT_CONTRACT_UNAVAILABLE /inputContractRef`
+- output absent/tombstoned：`FUNCTION_OUTPUT_CONTRACT_UNAVAILABLE /outputContractRef`
+- input direction mismatch：`FUNCTION_INPUT_CONTRACT_DIRECTION_MISMATCH /inputContractRef`
+- output direction mismatch：`FUNCTION_OUTPUT_CONTRACT_DIRECTION_MISMATCH /outputContractRef`
+
+四者统一public `FUNCTION_INVALID / never / fix_input`，不回显Contract ref或current direction。
+它们只由第3.2节role-bearing guard rejection映射。Application必须先验证closed shape、exact role/ref
+cross-link，再按role选择issue；相同input/output exact ref不得以“先匹配input”的顺序猜失败角色。
+
+### 4.3 Canonical JSON 与 fingerprints
+
+`UTF8`无BOM；`FRAME(x)`为4-byte unsigned big-endian length + bytes。Exact-ref bytes只调用ITEM-06 accepted canonical exact-ref helper；SHA只调用ITEM-02 accepted `sha256Digest`。
+
+Definition canonical projection使用fixed key order，不依赖object insertion order、locale或`toJSON`：
 
 ```text
-schemaVersion,functionId,inputContractRef,outputContractRef,promptBuilder,
-modelPolicy,structuredMode,timeouts,budget,resultPolicy,retryOverrides
+functionId,inputContractRef,outputContractRef,promptBuilder,modelSelection,
+structuredMode,timeouts,budget,resultPolicy,retryOverrides
 ```
 
-nested键序：ExactRef=`kind,id,revision`；descriptor=`kind,key,version,fingerprint`；modelPolicy=`selection,requiredCapabilities`；selection exact=`kind,modelRef`、purpose=`kind,purpose`；requirements exact采用ITEM-03 accepted canonical JSON；timeouts=`builderMs,modelTotalMs,validatorMs,operationTotalMs`；budget=`maxOutputTokens,maxCostMicros`；result按variant声明顺序。数组保留accepted caller order。
+Nested order按第3.1节声明。Optional budget字段在canonical projection中总存在：absent `maxOutputTokens`写`null`，absent `maxCostMicros`写`null`；present bigint写base-10 JSON string（例如`"1234"`），returned definition仍保留bigint。Array保持accepted order。
 
 ```text
 definitionFingerprint = SHA256(
@@ -391,443 +472,310 @@ definitionFingerprint = SHA256(
   || FRAME(UTF8(definitionCanonicalJson))
 )
 
-relationEntryBytes =
-  UTF8("prologue-product-function-contract-relation-entry-v1\0")
-  || FRAME(canonicalExactRefBytes(contractRef,"contract"))
+contractReferenceEntry =
+  UTF8("prologue-product-function-contract-reference-v1\0")
+  || FRAME(canonicalExactRefBytes(contractRef, "contract"))
   || FRAME(UTF8(fixedJson(roles)))
 
-relationSetDigest = SHA256(
-  UTF8("prologue-product-function-contract-relation-set-v1\0")
-  || FRAME(relationEntryBytes[0])
+contractReferenceDigest = SHA256(
+  UTF8("prologue-product-function-contract-reference-set-v1\0")
+  || FRAME(contractReferenceEntry[0])
   || ...
 )
-
-relationMutationDigest = SHA256(
-  UTF8("prologue-product-function-contract-relation-mutation-v1\0")
-  || FRAME(UTF8(commandKind))
-  || FRAME(functionRefBefore
-      ? canonicalExactRefBytes(functionRefBefore,"product-function")
-      : EMPTY)
-  || FRAME(canonicalExactRefBytes(functionRefAfter,"product-function"))
-  || FRAME(UTF8(relationSetBeforeDigest))
-  || FRAME(UTF8(relationSetAfterDigest))
-  || FRAME(UTF8(commandFingerprint))
-  || FRAME(UTF8(resourcePhaseKey))
-)
-
-relationReceiptDigest = SHA256(
-  UTF8("prologue-product-function-contract-relation-receipt-v1\0")
-  || FRAME(UTF8(relationMutationDigest))
-  || FRAME(canonicalExactRefBytes(storeReceipt.ref,"product-function"))
-  || FRAME(UTF8(base10PreviousRevision))
-  || FRAME(UTF8(base10Revision))
-  || FRAME(UTF8(storeReceipt.valueDigest ?? "null"))
-  || FRAME(UTF8(storeReceipt.inputFingerprint))
-)
-
-functionIncomingReferenceSetDigest = SHA256(
-  UTF8("prologue-product-function-incoming-reference-set-v1\0")
-  || FRAME(canonicalExactRefBytes(targetRef,"product-function"))
-  || FRAME(UTF8(currentRelationSetDigest))
-  || FRAME(UTF8("0"))
-)
 ```
 
-relation set先按Contract ref `id` UTF-16 code unit、再revision numeric排序；同exact ref合并，roles只可能`["input"]`、`["output"]`、`["input","output"]`。空set不合法。`EMPTY`是zero-length bytes，不是字符串；revision用无符号base10。caller order、object insertion order不影响bytes；任一ref/role变化必须改变digest。`inspectFunction`固定`guardRevision=targetRef.revision,referenceCount=0`，但digest绑定current outgoing relation set；tombstone transaction必须复验该digest。relation transaction result中的digest必须exact等于上述receipt preimage，不能接受Host任意字符串。
+Reference set按Contract id的UTF-16 code-unit顺序、再revision numeric排序。不同exact refs分别产生`["input"]`或`["output"]`；相同exact ref合并成一项`["input","output"]`。Caller order不参与。任一ref/role变化必须改变digest。
 
-Admin domain bytes：
+### 4.4 Application control order
 
-```text
-adminDefinitionBytes =
-  UTF8("prologue-product-function-admin-definition-v1\0")
-  || FRAME(UTF8(definitionCanonicalJson))
+- create：closed wrapper → compile definition → idempotency key → repository.create once → validate returned snapshot/ref/id/fingerprint/reference digest → detached projection。
+- update：wrapper → Function exact ref → expected revision equality → compile replacement → `replacement.functionId===ref.id` → repository.update once。Application不拥有current fingerprint，禁止pre-get/cache/local no-op比较；repository先按ledger/key replay规则处理，再在exact-current revision fence内比较fingerprint。no-op走第3.2节durable rejection映射；非no-op才返回N+1并由application验证all cross-links。
+- delete：wrapper → exact ref → expected equality → repository.delete once → validate previous/tombstone revision、command/ref/receipt/reference removal → minimal `DefinitionMutationReceipt`。
+- get：exact ref → repository.get once → validate exact same ref、active state、recompile definition与fingerprint；stale不查latest。
+- list：closed optional filters → `limit 1..200` → cursor absent或UTF-8 `1..4096` bytes opaque string → repository.list once。Filter absent映射internal null；两个filter同时存在为AND。Service不解析cursor、不补下一页、不排序repository结果。
 
-adminPatchBytes =
-  UTF8("prologue-product-function-admin-patch-v1\0")
-  || FRAME(UTF8(replacement.definitionCanonicalJson))
+Idempotency key是UTF-8 `1..256` bytes且exact `^[A-Za-z0-9][A-Za-z0-9._:@/-]*$`。update/delete要求`ref.revision===expectedRevision`且base revision最多`2147483646`。所有success-looking repository result先closed/cross-link validation；malformed结果为`RECONCILIATION_REQUIRED`且无partial output。Delete projection还必须用`productFunctionContractReferenceDigestV1`对已验证、已normalized的`removedContractReferences`重算digest，并与repository result的`contractReferenceDigest` byte-equal；只验证lowercase SHA语法不算cross-link成立。所有repository success/rejection reflection（包括`Object.isFrozen`、`Array.isArray`、prototype/ownKeys/descriptor）必须在统一safe boundary内；throwing/revoked Proxy或任意trap都只产生`RECONCILIATION_REQUIRED`，raw `TypeError`/stack不得逃逸。
 
-patchFingerprint = SHA256(adminPatchBytes)
+### 4.5 Stable public error mapping
 
-createChangedFields =
-  "[\"functionId\",\"inputContractRef\",\"outputContractRef\",\"promptBuilder\",\"modelPolicy\",\"structuredMode\",\"timeouts\",\"budget\",\"resultPolicy\",\"retryOverrides\"]"
+只使用shared `ContractFunctionError`当前已有codes：
 
-updateChangedFields =
-  "[\"inputContractRef\",\"outputContractRef\",\"promptBuilder\",\"modelPolicy\",\"structuredMode\",\"timeouts\",\"budget\",\"resultPolicy\",\"retryOverrides\"]"
+| trigger/source | code | retry / recovery |
+|---|---|---|
+| local/compiler/duplicate create，或closed role-bearing Contract guard unavailable/direction mismatch | `FUNCTION_INVALID` + role-exact issue | `never / fix_input` |
+| repository exact-current no-op `ADMIN_INPUT_INVALID` | `FUNCTION_INVALID` + exact `FUNCTION_ADMIN_INPUT_INVALID /replacement` issue | `never / fix_input` |
+| absent/stale get target、tombstone | `FUNCTION_NOT_FOUND` | `never / refresh_ref` |
+| CAS/ref/Contract guard drift | `FUNCTION_REVISION_CONFLICT` | `never / refresh_ref` |
+| repository active incoming reference deny | `FUNCTION_IN_USE` | `never / remove_references` |
+| same key different command | `IDEMPOTENCY_CONFLICT` | `never / fix_input` |
+| bad/consumed cursor | `CURSOR_INVALID` | `never / refresh_ref` |
+| unexpected generic/Host error、storage unavailable/corrupt、unknown commit、malformed success/cross-link | `RECONCILIATION_REQUIRED` | `never / reconcile` |
+| accepted source invariant drift | `CONTRACT_MISMATCH` | `never / contract_review` |
 
-changedFieldsDigest = SHA256(
-  UTF8("prologue-product-function-admin-changed-fields-v1\0" + changedFields)
-)
-```
-
-### 4.5 Admin registration、query与snapshot codec
-
-| registration fact | exact value |
-|---|---|
-| kind | `product-function` |
-| definition/filter/summary schema | `product-function-admin-definition-v1` / `1` / `1` |
-| registrationVersion | `1` |
-| stable sort | exact readonly `['id','revision']` |
-| delete capability / policy | `enabled` / `preserve_frozen_snapshot` |
-| generic ledger | factory构造恰好一个；create/update/delete共享 |
-| resource transaction | required injected ProductFunction relation transaction；无single-row/no-active fallback |
-| freeze/attachment | 不由本Port暴露；WO-007 later composition |
-
-Definition codec对caller compiled value重新运行compiler，要求definition/canonical JSON/fingerprint/relation set/digest/metrics逐项exact；max `32768` bytes。Patch同样recompile replacement。update要求`replacement.functionId===ref.id`，禁止rename；same definition fingerprint是`FUNCTION_INVALID` no-op，Clock/transaction commit 0。
-
-Filter public optional refs投影为internal explicit null；filter JSON固定键序`schemaVersion,inputContractRef,outputContractRef`，null或canonical exact ref。list limit `1..200`；cursor absent或opaque UTF-8 `1..4096` bytes且无C0/DEL，不trim/decode/replay/fallback。`matches`只对active ProductFunction definition exact ref equality；两个filter都非null时AND。one Host raw page可产生sparse/empty items，必须原样保留`nextCursor/snapshotDigest`。
-
-snapshot codec ID=`product-function-admin-snapshot`、version1；fixed bytes：
-
-```text
-headerJson =
-  {"schemaVersion":1,"kind":"product-function","id":id,
-   "revision":revision,"appId":appId,"ownerSubjectId":ownerSubjectId,
-   "state":"active","fingerprint":definitionFingerprint,
-   "createdAtMs":createdAtMs,"updatedAtMs":updatedAtMs}
-
-snapshotBytes =
-  UTF8("prologue-product-function-admin-snapshot-v1\0")
-  || FRAME(UTF8(headerJson))
-  || FRAME(UTF8(definitionCanonicalJson))
-```
-
-上面换行仅供阅读；production JSON无whitespace。decode严格tag/two frames/no trailing，closed JSON decode→compiler→rebuild immutable Admin snapshot→re-encode exact。unknown、invalid UTF-8/JSON、cross-link/noncanonical/fingerprint/owner/ref/time drift为Host `STORAGE_CORRUPT`。outer live/tombstone codec只调用ITEM-06 accepted owner，业务delete不使用AtomicStore null。
-
-### 4.6 Public projection与delete语义
-
-- create/update从`AdminMutationReceipt.snapshot.value.compiled`投影ProductFunction active snapshot；要求receipt/snapshot/ref/functionId/fingerprint/relation proof exact。generic snapshot fingerprint必须等于definition fingerprint。
-- get只接受exact live revision；absent/foreign/stale/tombstone同形`FUNCTION_NOT_FOUND`，不读取latest。
-- list保持one raw page顺序和cursor；summary是full bounded ProductFunctionSnapshot，不含owner/timestamps/Admin receipt/codec/relation set。
-- delete policy固定`preserve_frozen_snapshot`。transaction在同一点tombstone Function row并移除其outgoing definition relations；既有active-use guard由其Operation/Attempt生命周期独立保留。
-- old frozen bundle/Operation继续使用其exact immutable snapshot；delete后new get/freeze/mutate=`FUNCTION_NOT_FOUND`。callback是否仍attach不改变delete事实。
-- P0没有incoming active ProductFunction relation，故Admin不产生`FUNCTION_IN_USE`；shared CTR-004 error表移除此触发。未来新增active relation必须先修订policy/transaction，不得复用旧声明。
-- delete public receipt只含`previousRef,ref,commandFingerprint,mutationReceiptRef,state`；无definition、relation count、changedFieldsDigest或replay boolean。
-
-### 4.7 Fixed Admin control order
-
-1. Factory closed-check owner/dependencies/registration/codec/query/transaction descriptor；失败不返回service，所有Host call 0。
-2. create：outer exact keys与primitive shape→definition compiler→`resourceId=functionId`→repository.create一次→generic ledger→relation transaction→cross-link/project。
-3. update：outer→exact ref/expected equality与base revision `1..2147483646`→replacement compiler→ID equality→repository.update；ledger miss后current live/stale检查优先于no-op reducer；prepared intent后relation transaction一次。
-4. delete：outer→exact ref/expected equality/base bound→repository.delete；ledger→current row→Function reference guard count0→prepared tombstone→relation transaction移除old set→terminal receipt。
-5. get：exact ref validation→repository.get一次→success cross-link/project；stale不retry。
-6. list：outer/ref filters→repository.list一次→ITEM-06 validation/query/one raw page→safe projection；cursor failure不fallback。
-7. success-looking output先closed/cross-link/proof validate；malformed或unknown outcome不返回partial。
-
-create/update definition compiler总在ledger lookup前。因此同key replay若caller现在传invalid definition仍先`FUNCTION_INVALID`；另一合法definition则ledger identity conflict优先于resource/Contract/Clock。application不为计算digest预读repository/Contract。
-
-### 4.8 Relation transaction state/CAS/idempotency
-
-```text
-Function absent --create prepared+transaction--> live revision 1 + relation set R1
-live N --update prepared+transaction----------> live N+1 + (RN → RN+1)
-live N --delete prepared+transaction----------> tombstone N+1 + (RN → empty)
-tombstone N+1 -------------------------------> never resurrect
-```
-
-- public idempotency identity仍是ITEM-06 `owner × commandKind × idempotencyKey`；definition/patch/target/expected/policy/changed fields进入唯一command fingerprint。relation phase key由该prepared command派生，不建第二ledger/key。
-- same terminal command直接返回original bytes，relation/Clock/Contract read 0；prepared replay只重放durable `functionCommit + remove/add + digests`，不重compile、重采Clock或改relation delta。
-- create/update Contract validation与Function row/relation commit必须同transaction。任一Contract absent/tombstone/wrong direction或guard drift时Function row和all relations均0 commit。
-- update delta以old compiled relation set和new compiled relation set纯计算；transaction复验old exact。相同Contract不同role的变化仍反映roles与digest，不多计resource relation。
-- same Function revision两个不同key update/delete最多一个winner；loser由exact resource/guard truth返回revision conflict/not-found，不自动read latest、merge、换key或补偿。
-- transaction response loss只能以same prepared phase key取得原proof；若Host无法证明committed/not committed，ledger保持prepared并公开Admin unavailable/reconciliation，绝不猜或重复非幂等relation write。
+Application只识别closed branded local/Admin/Runtime error，不按foreign object的`name/message/stack`猜code。Optional `functionRef`只在not-found/revision/in-use出现且为validated caller ref；issueRefs只在invalid出现。Enumerable keys exact为`code,retry,recovery`加存在时的`functionRef/issueRefs`；message exact code、stack undefined，无definition、key、cursor、owner、current revision、relation set、Store bytes或raw cause。
 
 ## 5. Contract
 
-### 5.1 Surface / Port / consumers
+### CTR-ITEM-05-004
 
-- **Public surface：** `ProductFunctionApi.create/update/delete/get/list`的definition Admin部分；WO-013只转发同一service，不另建writer。
-- **Internal surface：** compiler、typed repository、registration、relation transaction Port；不从package root/testing subpath导出。
-- **Input/output：** closed V1 definition + key/CAS/query → immutable active snapshot/page或minimal delete receipt。
-- **Mock：** deterministic Clock、accepted generic Admin doubles、scripted transaction proof；Memory double只证明调用/状态，不证明真实cross-row durability。
-- **Consumers：** WO-007/008/013与ITEM-07/08/27/30 public callers；所有消费者使用exact ref，不deep import。
-- **Version：** definition/registration/fixture/canonical preimage schema1。字段、bounds、regex、numeric representation、ordering、policy、transaction/error trigger变化均需breaking/security review。
+**Surface：** internal Product Function compiler、`ProductFunctionAdminServiceV1`、`ProductFunctionRepositoryPortV1`和public-shaped definition/snapshot/input types；WO-013 later只转发同一service。
 
-### 5.2 Error precedence
+**输入 / 输出：** closed definition + exact key/CAS/filter/cursor → immutable active snapshot/page或minimal tombstone receipt。Update no-op以repository durable rejected terminal结束，不产生snapshot/receipt/revision；public update input不增加fingerprint。Definition保存exact Contract refs、PromptBuilder descriptor、model selection和bounded policies；无callback、owner、Store或runtime handle。
 
-| Priority | condition | public result | later calls |
-|---:|---|---|---|
-| 1 | malformed public wrapper/ref/expected/filter | `FUNCTION_INVALID` | compiler/repository/Host 0（definition wrapper已进入compiler者按compiler issue） |
-| 2 | definition compiler issue | `FUNCTION_INVALID` + exact one issue | repository/ledger/Contract/Clock 0 |
-| 3 | same ledger identity/different fingerprint | `IDEMPOTENCY_CONFLICT` | resource/Contract/Clock 0 |
-| 4 | current Function absent/foreign/stale/tombstone/already-live | not-found/revision/already-exists mapping | relation/Clock按ITEM-06 fence为0 |
-| 5 | update no-op | `FUNCTION_INVALID` | Clock/transaction commit 0 |
-| 6 | Contract unavailable/wrong direction at transaction | `FUNCTION_INVALID` + role-specific issue | Function row/relation 0 |
-| 7 | concurrent Function/Contract guard drift | `FUNCTION_REVISION_CONFLICT` | no retry/latest |
-| 8 | Host unavailable/unknown transaction result | `FUNCTION_ADMIN_UNAVAILABLE`或`RECONCILIATION_REQUIRED` | no auto replay |
-| 9 | malformed success/codec/proof | `RECONCILIATION_REQUIRED` | no partial output/repair |
+**稳定错误：** 第4.5节八个shared public codes与第4.2节safe issue；Contract unavailable/direction只由closed role-bearing guard rejection映射，repository `ADMIN_INPUT_INVALID`只在exact-current no-op映射为`FUNCTION_ADMIN_INPUT_INVALID /replacement`；raw/Proxy-trapping repository/Admin/Host error不穿透。
 
-`function-admin.ts`拥有本Action唯一`createFunctionAdminError`；只识别accepted branded ProductFunction error、AdminError、RuntimeHostError和transaction result，不按message/name/stack猜code。exact mapping：
+**Mock / 消费方：** deterministic repository double；WO-007/008/010/013、ITEM-07/08/27/30。Mock不声称Host durability/security。
 
-| Source | ProductFunction public code |
-|---|---|
-| compiler/outer/no-op/Contract unavailable/direction mismatch | `FUNCTION_INVALID` |
-| Admin `RESOURCE_ALREADY_EXISTS` | `FUNCTION_ALREADY_EXISTS` |
-| Admin `RESOURCE_NOT_FOUND\|RESOURCE_TOMBSTONED` | `FUNCTION_NOT_FOUND` |
-| Admin/Host `REVISION_CONFLICT`；transaction resource/guard changed | `FUNCTION_REVISION_CONFLICT` |
-| Admin/Host `IDEMPOTENCY_CONFLICT` | `IDEMPOTENCY_CONFLICT` |
-| Admin/Host `CURSOR_INVALID` | `CURSOR_INVALID` |
-| Host `STORAGE_UNAVAILABLE\|CLOCK_UNSAFE\|HOST_TRANSPORT_UNAVAILABLE`；transaction明确unavailable且无unknown commit | `FUNCTION_ADMIN_UNAVAILABLE` |
-| Admin contract mismatch/security/delete unexpected；Host corrupt/invalid response；malformed/unknown/commit uncertain | `RECONCILIATION_REQUIRED` |
+**版本：** definition compiler `1`、Admin protocol `1`、test-local fixture `1`。改变field/key/variant、bounds、bigint encoding、canonical order/preimage、reference normalization/digest verifier、role-bearing Contract guard、CAS/idempotency/cursor、no-op linearization/call count/durable rejection、state/delete、error trigger或Port atomicity是breaking/security review。
 
-### 5.3 Stable policy 与safe context
+### 5.2 Compatibility
 
-shared code union必须新增`FUNCTION_ALREADY_EXISTS`、`FUNCTION_ADMIN_UNAVAILABLE`；并接受WO-004的global `IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`。固定policy：
+- Add optional future field前必须先增加compiler/canonical/version规则；unknown field在v1 fail closed。
+- `requirementsFingerprint`只可由后置extension替换为新definition revision，不能原地解释为full requirement。
+- P1 fallback extension不得给P0 definition/command暗加字段；它由WO-014独立surface处理。
+- Public consumer只能从future `@prologue/sdk`导入；本Action不创建package export，禁止deep import。
 
-| Code | retry | recovery |
-|---|---|---|
-| `FUNCTION_INVALID` | `never` | `fix_input` |
-| `FUNCTION_ALREADY_EXISTS` | `never` | `fix_input` |
-| `FUNCTION_NOT_FOUND` | `never` | `refresh_ref` |
-| `FUNCTION_REVISION_CONFLICT` | `never` | `refresh_ref` |
-| `IDEMPOTENCY_CONFLICT` | `never` | `fix_input` |
-| `CURSOR_INVALID` | `never` | `refresh_ref` |
-| `FUNCTION_ADMIN_UNAVAILABLE` | `never` | `reconcile` |
-| `RECONCILIATION_REQUIRED` | `never` | `reconcile` |
+### 5.3 Exact four-file allowlist
 
-error own enumerable keys只允许`name,code,retry,recovery`加存在时fresh-copied `functionRef/contractRef/issueRefs`；`name="ContractFunctionError"`、`message===code`、`stack=undefined`且frozen。relation errors的optional `contractRef`也不得公开，避免same-owner存在性oracle；issue只有code/path。owner、definition/canonical JSON、model requirement、descriptor、key、cursor、current revision/direction、relation/guard count、Store bytes、Host path、raw cause均不得出现。
-
-## 6. 行为与边界
-
-### 6.1 Cancel / timeout
-
-Admin methods没有`AbortSignal`、deadline或timer；definition里的timeouts只供future invocation，绝不控制CRUD。caller只能在调用前不调用；一旦service开始，丢弃Promise不撤销ledger/transaction。禁止`Promise.race`或timer把已commit结果改称cancelled。
-
-list cursor可能在Host call时已消费；response loss、projection failure或outer cancellation后不自动重放token，只能从无cursor开启新window。future cancellable Admin需要新Contract，不能接收extra `signal`。
-
-### 6.2 Crash / restart / reconciliation
-
-- compiler/ledger prepared前crash：无durable mutation；原合法command可同key重入。
-- ledger prepared后crash：只从durable intent恢复same Function commit/relation delta/Clock proof；不重跑patch reducer、Contract selection或Clock。
-- transaction committed但response loss：same phase key返回原proof；ledger finalize后same public key返回original terminal receipt。
-- transaction outcome unknown：保持prepared，`RECONCILIATION_REQUIRED`；禁止新key绕过、自动补偿、重发关系delta或宣布成功。
-- restart必须重建byte-equivalent compiler/codec/registration；PromptBuilder registry为空不改变definition。Function/relations/ledger只由durable Host truth恢复。
-- tombstone不physical delete、不复活；旧frozen Operation不因metadata delete被回滚。回滚只可能是未来新显式mutation，不改旧exact ref。
-
-### 6.3 Concurrency / idempotency matrix
-
-| Race | first linearization | fixed loser/result |
-|---|---|---|
-| same create key/same command | one ledger terminal | byte-equivalent replay；Clock/transaction不增 |
-| same key/different valid definition | ledger identity | `IDEMPOTENCY_CONFLICT` before Function/Contract/Clock |
-| two update keys at same Function N | one Function+relation transaction | loser `FUNCTION_REVISION_CONFLICT`；不latest retry |
-| update vs delete at N | one transaction | other revision conflict/not-found；不能双方success |
-| Function relation add vs Contract delete | add first→delete in-use；delete first→add unavailable | Function+relations all-or-zero |
-| relation delta vs Contract update | exact Contract revision immutable；both可按各自rows提交 | existing Function仍引用old exact revision；new prepare显式选择 |
-| Function delete vs frozen run | either order | frozen old run继续；new freeze/get失败；active use guard仍存在 |
-| Contract delete vs dispatch use guard | guard first→delete in-use；delete first→guard fail | Provider call只有guard/fence winner可发生 |
-| caller mutates input after call | compiler copied first | stored/returned bytes不变 |
-
-### 6.4 Security / privacy boundary
-
-- Runtime-derived OwnerScope只在composition注入；public出现owner/store/clock/policy/capability digest/relation proof/receipt override均closed reject。
-- Domain不读network/filesystem/environment/secret，不执行callback/schema，不访问Model/Contract repository；application也不取得Host handle。
-- error/log/event/page/receipt不得含definition、prompt、input/output、Model capability body、descriptor fingerprint、key/cursor、owner、relation set、callback、endpoint、path或stack。
-- media type只是validated data；不能触发parser/plugin/dynamic import。禁止`eval`、`Function`、dynamic import、fetch、Date/random进入compiler/digest。
-- Host是durability/transaction/cursor最终边界；recording double不能证明跨进程原子性、cursor真实性或OS安全。
-- consumer不得deep importPort/registration/codec，也不得把product entity塞入definition的extra字段。
-
-### 6.5 Relation/use guard truth table
-
-| Current truth | operation | result | forbidden alternative |
-|---|---|---|---|
-| both Contracts active, Function absent | create | Function r1 + normalized relations one transaction | row先写、relations later |
-| one Contract tombstoned | create/update | `FUNCTION_INVALID`；zero Function/relation write | commit manageable dangling definition |
-| role direction wrong | create/update | role-specific safe issue；zero write | defer direction check toprepare |
-| Contract delete after definition relation | guarded delete in-use | Contract remains active | eventual scan/count0 |
-| Function update changes one Contract | delta transaction | Function N+1、remove old/add new all-or-zero | temporary no-ref/double-ref window |
-| Function delete with no use guard | tombstone + outgoing remove | old freeze preserved | leave relation leak或delete Contract first |
-| Function delete with active run guard | tombstone + definition remove；use guard remains | Contract delete仍in-use until durable terminal release | Function delete releasesrun guard |
-| crash/unknown run | Contract delete | in-use | timeout/lease/process exit releases |
-
-## 7. 验收
-
-### 7.1 Conditional唯一 write allowlist / denylist
-
-只有BLOCK-01/06/11的shared修订accepted后，执行allowlist才恰好为：
+WO-ITEM-03-009-B declaration source已`done / accepted`，本Action也已`ready / done`；验收的唯一write allowlist是：
 
 1. `packages/sdk/src/function/domain/product-function.ts`
 2. `packages/sdk/src/function/application/function-admin.ts`
 3. `packages/sdk/src/function/ports/function-repository.ts`
-4. `packages/sdk/src/function/function-admin-registration.ts`
-5. `packages/sdk/test/fixtures/item-05/product-function-admin-v1.json`
-6. `packages/sdk/test/item-05/function-admin.test.ts`
+4. `packages/sdk/test/item-05/function-admin.test.ts`
 
-永久deny：WO-001～005及ACT-007以后任何source/test/fixture；ITEM-02/03/04/06 source；public/testing entrypoint、API report、example；Host/Rust/Tauri/Provider/Operation/Event/ResultResource；package/lock/config/dependency；其他Item与其他fixture。若accepted transaction implementation需新文件，先由其唯一owner修订对应WO/allowlist，本Action不能越界补写。
+### 5.4 Permanent denylist
 
-### 7.2 `FX-ITEM-05-014` closed schema
+- 其他ITEM-05 source/test/fixture/docs；WO-001～005 outputs只读；WO-007以后全部source/test只读。
+- ITEM-02/03/04/06 source、Host/Rust/Tauri、Provider/Model resolution/Operation/Event/ResultResource。
+- public/testing entrypoint、example、package/lock/config/export/API report/generated output。
+- second Store/ledger/reference index/cursor/Map/mutex/latest cache、product entity/schema/prompt、artifact/evidence/checksum/vendor目录。
 
-不重编号既有FX-001～011及WO-004/005条件预留的FX-012/013。root与每个nested object/union均等价JSON Schema `additionalProperties:false`；数组dense且按本节固定顺序；optional用discriminant或absent，不出现`undefined`。所有digest是literal lowercase `sha256:<64 hex>`，test不得调用production helper生成expected。
+Allowlist不足时停止，报告exact missing symbol、唯一owner、最小revision与machine unlock；不得顺手扩大scope。
+
+## 6. 行为与边界
+
+### 6.1 State machine
+
+```text
+absent --create--> active revision 1
+active N --update exact N--> active N+1
+active N --same-semantic update exact N--> active N + durable rejected terminal
+active N --delete exact N--> tombstone N+1
+tombstone --create/update/delete/get--> stable deny; never resurrect/latest
+```
+
+Definition commit与PromptBuilder process attachment彼此独立：可先保存definition再attach；restart后definition仍active但registry为空，后置prepare/run必须报告missing并要求reattach。Attachment failure不自动删除definition。
+
+### 6.2 幂等与并发
+
+- same repository owner × command kind × key × command fingerprint重放原terminal；application每次仍调用对应repository method，repository内部current read/reducer/Clock/relation增量0。
+- same key/different valid command在Function/Contract/Clock前`IDEMPOTENCY_CONFLICT`。
+- no-op不是application local validation：首次调用必须经过一次`repository.update`与一次exact-current Function read，写durable rejected terminal；Function row、Contract truth/relation与Clock为0。same-key replay再次经过一次Port call，但从terminal ledger返回，Function read/reducer/relation/Clock增量0。
+- same revision两个不同key update/delete最多一个winner；loserrevision conflict/not-found，不merge/retry/latest。
+- no-op与different-key real update竞态按repository顺序线性化：no-op先赢只记录rejected terminal且real update仍可随后CAS；real update先赢则旧exact no-op caller得到revision conflict。两个different-key same-semantic请求可各自reject，但都不增加Function revision或relations。
+- Contract relation add先赢→Contract delete in-use；Contract tombstone先赢→Function mutationinvalid；Function row与relations all-or-zero。
+- Scripted repository必须实际维护active/tombstone row与normalized relation set，不能用纯计数器冒充truth；delete后保留tombstone，任意新key create/update/delete/get都稳定deny且不能resurrect。可注入的row-commit前、row后/relation前、relation后/terminal前fault必须证明只有all-zero或完整commit；禁止只返回malformed digest来替代atomic fault。
+- caller在调用后修改原definition/ref/filter不改变已compiled input或return；returned graph递归frozen。
+- Function update/delete与已经冻结的old exact bundle可并发；old bundle沿ITEM-06 policy消费old snapshot，新freeze必须显式new ref。
+
+### 6.3 Cancel / timeout
+
+Admin API没有`AbortSignal`、deadline或timer；definition里的timeouts只是future run data，不控制CRUD。Caller只能在调用前不调用；Promise drop不撤销已经进入repository的命令。禁止`Promise.race`/timer把已commit mutation改称cancelled。
+
+Cursor可能在repository/Host call时已消费；response loss或projection failure后不自动replay cursor，只能以absent cursor开启新window。后置Function run的builder/model/validator/operation timeout完全不属于本Action。
+
+### 6.4 Crash / restart / reconciliation
+
+- compile/repository调用前crash：无durable mutation；合法command可same key重入。
+- repository prepared后crash：只由具体repository/generic Admin durable intent恢复；application不缓存、重编relation delta或重采Clock。
+- Function+relation commit后response loss：same key必须回放原terminal snapshot/receipt；不能再次add relation。
+- no-op `rejected-r1` commit后response loss：same key回放相同`FUNCTION_INVALID`与exact issue；不重新读取Function、不重跑reducer、不触碰Contract truth/relation/Clock。rejected terminal写入前crash可same key重入并重新判定；仍不得改Function row/relation。
+- commit结果unknown：公开`RECONCILIATION_REQUIRED`；禁止换key、补偿、自动update/delete或宣称success。
+- restart重建service与repository composition；durable Function/relations由Host truth恢复，PromptBuilder process registry保持empty直到exact reattach。
+- Focused restart oracle必须以共享durable state创建新的repository instance和新的service，旧process `Map`/closure不能继续被调用；create/update/delete/no-op terminal、tombstone与relations都从该state replay/恢复。
+- tombstone不可rollback/resurrect/physical delete；旧frozen snapshot不因metadata delete失效。
+
+### 6.5 Mock 与真实保证
+
+Focused test使用deterministic in-memory `ProductFunctionRepositoryPortV1`，实现同一closed call/result/error、CAS/idempotency/page/reference race与crash script。它必须以共享durable state + 可重建repository/service、真实tombstone/relation set和atomic fault checkpoints证明behavior parity；只在单一对象内重放、`rows.delete()`后允许create、以relation计数器或malformed result代替transaction fault均不合格。它不证明SQLite/Keychain、跨进程transaction、opaque cursor authenticity、Host owner isolation、attachment identity、Policy或OS sandbox。Production Runtime必须注入真实repository；service factory不提供memory fallback。
+
+## 7. 验收
+
+### 7.1 Test-local closed fixture `FX-ITEM-05-014`
+
+Plan为ACT-006只允许一个test文件，因此fixture是`function-admin.test.ts`内的hand-authored frozen constant，不新增JSON文件。Root own keys exact：
 
 ```ts
-interface FxItem05014V1 {
+interface FunctionAdminFixtureV1 {
   readonly schemaVersion: 1;
   readonly fixtureId: "FX-ITEM-05-014";
-  readonly source: Readonly<{
-    contractAdminFixtureId: "FX-ITEM-05-012";
-    contractAdminFixtureSha256: `sha256:${string}`;
-    promptBuilderFixtureId: "FX-ITEM-05-013";
-    promptBuilderFixtureSha256: `sha256:${string}`;
-    modelRequirementContractSha256: `sha256:${string}`;
-  }>;
-  readonly registration: Readonly<{
-    kind: "product-function";
-    definitionSchemaVersion: "product-function-admin-definition-v1";
-    filterSchemaVersion: "1";
-    summarySchemaVersion: "1";
-    registrationVersion: 1;
-    sort: readonly ["id", "revision"];
-    deleteCapability: "enabled";
-    deletePolicy: "preserve_frozen_snapshot";
-  }>;
-  readonly definitions: readonly FxFunctionDefinitionSeedV1[]; // exact 4
-  readonly cases: readonly FxFunctionAdminCaseV1[]; // exact 38 IDs
-  readonly mutants: readonly FxFunctionAdminMutantV1[]; // exact 20 IDs
-}
-
-interface FxFunctionDefinitionSeedV1 {
-  readonly seedId: "exact-inline" | "purpose-resource" |
-    "same-contract" | "native-structured";
-  readonly definition: ProductFunctionDefinitionV1;
-  readonly definitionCanonicalJson: string;
-  readonly definitionFingerprint: `sha256:${string}`;
-  readonly relationSetBytesHex: string;
-  readonly relationSetDigest: `sha256:${string}`;
-  readonly adminDefinitionBytesHex: string;
-  readonly patchFingerprint: `sha256:${string}`;
-  readonly createChangedFieldsDigest: `sha256:${string}`;
-  readonly updateChangedFieldsDigest: `sha256:${string}`;
-}
-
-interface FxFunctionAdminCaseV1 {
-  readonly caseId: string;
-  readonly seedId: FxFunctionDefinitionSeedV1["seedId"];
-  readonly scenario: "compile" | "create" | "get" | "list" |
-    "update" | "delete" | "race" | "crash" | "restart" | "redaction";
-  readonly expectedOutcome: "snapshot" | "page" | "delete_receipt" | "error";
-  readonly expectedCode: string | null;
-  readonly expectedFunctionRevision: number;
-  readonly expectedRelationCount: number;
-  readonly expectedClockCalls: number;
-  readonly expectedRepositoryCalls: number;
-  readonly expectedTransactionCalls: number;
-  readonly expectedDigest: `sha256:${string}`;
-}
-
-interface FxFunctionAdminMutantV1 {
-  readonly mutantId: string;
-  readonly baseSeedId: FxFunctionDefinitionSeedV1["seedId"];
-  readonly mutation: string;
-  readonly expectedCode: string;
-  readonly expectedIssuePath: string;
-  readonly expectedZeroCalls: readonly ("repository" | "clock" | "transaction")[];
+  readonly definitions: readonly FunctionDefinitionSeedV1[];
+  readonly cases: readonly FunctionAdminCaseV1[];
+  readonly mutants: readonly FunctionAdminMutantV1[];
 }
 ```
 
-case IDs/order exact：
+Definitions exact 4/order：
+
+```text
+exact-inline,purpose-resource,same-contract,native-structured
+```
+
+每个seed keys exact `seedId,definition,definitionCanonicalJson,definitionFingerprint,contractReferenceDigest`；所有digest为literal lowercase SHA。`maxCostMicros`在TS literal中使用bigint，expected canonical中使用decimal string。Test-local independent UTF-8/frame/Node SHA oracle先验证literal，再dynamic import candidate；expected不得由production helper生成。
+
+Cases exact 30/order：
 
 ```text
 FADM-01-compile-exact,FADM-02-compile-purpose,FADM-03-compile-same-contract,
 FADM-04-compile-native,FADM-05-create,FADM-06-create-replay,
-FADM-07-create-key-conflict,FADM-08-create-existing,FADM-09-create-invalid-vs-key,
-FADM-10-create-contract-missing,FADM-11-create-direction-mismatch,
-FADM-12-get-exact,FADM-13-get-stale,FADM-14-get-tombstone,
-FADM-15-list-all,FADM-16-list-input-filter,FADM-17-list-output-filter,
-FADM-18-list-both-filter,FADM-19-list-sparse-page,FADM-20-list-cursor-error,
-FADM-21-update,FADM-22-update-replay,FADM-23-update-key-conflict,
-FADM-24-update-rename,FADM-25-update-noop,FADM-26-update-cas-race,
-FADM-27-update-contract-delete-race,FADM-28-delete,FADM-29-delete-replay,
-FADM-30-delete-update-race,FADM-31-delete-frozen-run,FADM-32-delete-use-guard,
-FADM-33-crash-before-prepared,FADM-34-crash-after-prepared,
-FADM-35-crash-after-transaction,FADM-36-restart-terminal-replay,
-FADM-37-caller-mutation-detach,FADM-38-redaction
+FADM-07-create-key-conflict,FADM-08-create-existing,
+FADM-09-create-contract-missing,FADM-10-create-direction-mismatch,
+FADM-11-get-exact,FADM-12-get-stale,FADM-13-list-filter-and,
+FADM-14-list-sparse-page,FADM-15-list-cursor-invalid,
+FADM-16-update,FADM-17-update-replay,FADM-18-update-rename,
+FADM-19-update-noop,FADM-20-update-cas-race,
+FADM-21-update-contract-delete-race,FADM-22-delete,
+FADM-23-delete-replay,FADM-24-delete-in-use,FADM-25-delete-update-race,
+FADM-26-caller-mutation,FADM-27-promise-drop,
+FADM-28-crash-before-repository,FADM-29-crash-after-commit-restart,
+FADM-30-redaction
 ```
 
-mutant IDs/order exact：
+每case own keys exact `caseId,seedId,scenario,expectedOutcome,expectedCode,expectedRevision,expectedRepositoryCalls,expectedContractTruthCalls,expectedDigest`。Expected call counters与digest均literal。Mutation、race与crash由recording repository script表达；fixture不包含owner、cursor token、definition正文之外的prompt/input/output、secret、endpoint、absolute path或callback。
+
+Runner必须维护`consumedCaseIds`并exact等于上述30项顺序；每个case的九个literal fields都必须参与对应
+oracle，不得只验证own keys/ID存在，也不得只从少数case读取call counter。Success/error、code、revision、
+repository/Contract truth call count与digest各有统一assertion；某场景不产生revision/code时仍消费并exact断言
+literal `null`。四definition digest继续由candidate import前的independent oracle验证。
+
+`FADM-19-update-noop` literal改为`expectedRepositoryCalls=1`、`expectedContractTruthCalls=0`，
+`expectedCode=FUNCTION_INVALID`、`expectedRevision=null`；assert exact issue
+`FUNCTION_ADMIN_INPUT_INVALID /replacement`。同一named case内必须再以same key/same command replay一次：累计
+application repository call为2，但replay checkpoint相对首次rejection的Function read、reducer、Function row
+commit、Contract truth/relation、Clock增量exact全0，且public error byte-equivalent。首次checkpoint必须证明
+Function read 1、Function row/relation/Clock 0与durable `rejected-r1` 1；禁止把ledger rejection计成Function
+revision。另以different key real update与no-op两种顺序脚本证明第6.2节竞态；real update先赢时no-op为
+`FUNCTION_REVISION_CONFLICT`，no-op先赢不阻塞real update。
+
+FADM-19 replay checkpoint必须显式assert `contractTruth`增量0，不能从首次checkpoint或relation counter间接
+推断；replay后再次读取exact revision 1。另以same key/different valid update证明terminal ledger在Function
+read、reducer、Contract truth/relation与Clock前返回`IDEMPOTENCY_CONFLICT`。
+
+Mutants exact 18/order且每项`killedBy`非空：
 
 ```text
-FMUT-01-extra-key,FMUT-02-explicit-undefined,FMUT-03-bigint-cost,
-FMUT-04-structured-output-drift,FMUT-05-native-capability-false,
-FMUT-06-timeout-overflow,FMUT-07-operation-timeout-too-small,
-FMUT-08-output-token-below-requirement,FMUT-09-media-type-parameter,
-FMUT-10-retry-order,FMUT-11-descriptor-without-kind,
-FMUT-12-purpose-fingerprint-only,FMUT-13-function-rename,
-FMUT-14-latest-get,FMUT-15-ledger-per-method,FMUT-16-row-before-relation,
-FMUT-17-read-then-cas-delete,FMUT-18-release-guard-on-crash,
-FMUT-19-shallow-freeze,FMUT-20-leak-definition
+FMUT-01-extra-key,FMUT-02-explicit-undefined,FMUT-03-bigint-as-number,
+FMUT-04-structured-output-drift,FMUT-05-timeout-overflow,
+FMUT-06-operation-timeout-too-small,FMUT-07-media-type-parameter,
+FMUT-08-retry-order,FMUT-09-descriptor-without-kind,
+FMUT-10-purpose-digest-loose,FMUT-11-native-json-stringify-bigint,
+FMUT-12-latest-get,FMUT-13-auto-retry-cas,FMUT-14-row-before-reference,
+FMUT-15-shallow-freeze,FMUT-16-leak-definition,
+FMUT-17-application-noop-short-circuit,FMUT-18-noop-writes-function-or-relation
 ```
 
-`test/item-05/function-admin.test.ts`必须用test-only independent UTF-8/frame/SHA implementation校验literal；对每个seed逐一翻转definition/relation/admin preimage的tag、field order、null/absent、ref/role与一个byte，并证明expected digest变化。production helper只能作为actual，被测actual与literal比较；mutant必须真能杀死相应错误实现，不能只断言ID存在。
+`FMUT-17`模拟application以caller replacement fingerprint本地短路、pre-get或cache后令Port call为0；
+`FMUT-18`模拟repository把same-semantic replacement当成功更新、改revision/reference或采Clock。二者
+`killedBy` exact均含`FADM-19-update-noop`。
 
-### 7.3 Acceptance matrix
+Test-local另建与fixture分离的`executableMutations` closed map，keys exact为18个mutant ID；每项实际改变
+candidate input、application projection或scripted repository behavior，然后运行其`killedBy`所指named case
+oracle并确认至少一个失败。只把mutant description列进fixture、断言`killedBy.length>0`、或让production
+candidate通过negative input均不算kill。Runner维护`executedMutantIds`与`killedMutantIds`，两者都必须
+exact等于18项顺序；FMUT-11必须真实模拟native `JSON.stringify(bigint)`路径，FMUT-12～18必须执行behavior
+mutation而不是依靠对应happy-path名称宣称覆盖。
 
-| 类别 | 必须通过 |
+### 7.2 Required behavior matrix
+
+| 类别 | exact oracle |
 |---|---|
-| Happy | 四definition compile；create/get/list/update/delete exact snapshots/receipts；same Contract role合并 |
-| Negative | closed graph、bounds、descriptor/model/structured/timeout/budget/result/retry、rename/no-op、missing/wrong Contract、foreign/stale/tombstone、unsafe outputs |
-| Boundary | UTF-8 1/64/128/255、revision、30s/600s/900s、token/cost/byte maxima、list 1/200、canonical 32768、same ref roles |
-| Idempotency | same/different key、A→B→A、prepared/transaction/finalize response loss；same replay relation/Clock 0 |
-| Concurrency | create/update/delete CAS；Contract delete/add；relation delta；frozen run与use guard truth tables |
-| Cancel/timeout | no Admin timer/signal；Promise drop不撤销；definition timeout只存data；cursor不自动replay |
-| Crash/restart | four crash points；prepared exact recovery；unknown reconcile；registration byte-equivalent；no relation leak |
-| Security | owner injection/unsafe graph/secret-like fields拒绝；error/page/receipt无definition/key/cursor/owner/raw cause；no effect/dynamic code |
-| Mutation strength | 20 mutants逐一失败；独立literal oracle对tag/order/field/ref/role/byte mutation敏感 |
+| happy | 4 definitions compile；CRUD/list receipts/refs/fingerprints exact；same Contract合并roles |
+| negative | closed graph、all field/range/variant、descriptor/model/structured/timeout/budget/result/retry、rename、repository-linearized no-op、Contract missing/direction（含same-ref两种role）、stale/tombstone/no-resurrection、delete ref/digest mismatch、throwing/revoked Proxy |
+| boundary | UTF-8 1/64/128/255、revision、30s/600s/900s、token/cost/result byte、list1/200、canonical32768与每项`+1` |
+| idempotency | same/different command key、prepared/commit response loss；no-op首次Port=1/current read=1/row+relation+Clock=0，same-key replay仅Port call增加且Function read/reducer/Contract truth/relation/row/Clock增量0 |
+| concurrency | two update、update/delete、no-op/real-update双顺序、Function relation add先赢/Contract tombstone先赢双向race、row/relation fault all-or-zero、caller mutation、sparse cursor |
+| cancel/timeout | no signal/timer；Promise drop不撤销；definition timeout只是data；cursor不自动replay |
+| crash/restart | before repository、after prepared、row/relation/terminal各fault、after commit response loss、以new repository+service重建terminal/tombstone/relation truth、unknown reconcile |
+| security | error/receipt/page不含definition/key/cursor/owner/relation set/raw cause；no Tool/MCP/effect/dynamic code |
+| mutation strength | 18 mutants逐一被named case杀死；FADM-19杀application short-circuit与repository false write；independent literal oracle对tag/order/null/bigint/ref/role/byte mutation敏感 |
 
-### 7.4 Direct exact argv
+### 7.3 Source-boundary assertions
 
-全部`cwd=/Users/yijunwang/code/prologue`。设计未accepted时第一条预期抛`DESIGN_NOT_ACCEPTED`且后续不得执行；维护者关闭BLOCK后把`accepted=true`及`pins`填成reviewed actual SHA，届时以下全部expected exit `0`。不得改用wrapper或包管理器命令。
+- `product-function.ts` value imports exact为`sha256Digest`、accepted exact-ref helper与WO-005 descriptor compiler；`StructuredMode`、refs/descriptor只type-import；同文件导出internal reference digest helper供delete projection重算，不复制第二preimage。
+- `function-admin.ts`只value-import ProductFunction compiler与同module reference digest helper；不得importStore/Clock/generic Admin factory/SHA。
+- `function-admin.ts`全文件只允许public get path出现一次`repository.get`、update path出现一次`repository.update`；update不得调用get/list、保存current fingerprint或增加expected/current fingerprint input。
+- `function-repository.ts`只含types/interfaces与role-bearing guard rejection type，无runtime state/value import或第二error factory。
+- 三production files无`new Map/WeakMap`、Date/random/timer、network/filesystem/environment、dynamic code、Model/Provider/Operation implementation、`Record<string, unknown>` bag或product literals。
+
+### 7.4 Direct gates
+
+全部`cwd=/Users/yijunwang/code/prologue`、`CI=1 NO_COLOR=1`、timeout `240s`、expected exit `0`。不通过package-manager wrapper，不生成checksum/evidence。Gate 1与gate 3已固定消费ITEM-03 owner path；WO-009-B现已`done / accepted`，若source以后漂移则gate失败并停止本Action产品写入。
+
+1. Accepted direct source/export gate：
 
 ```json
-["node","--input-type=module","--eval","import{existsSync,readFileSync}from'node:fs';import{createHash}from'node:crypto';const accepted=false;const pins={};const required=['packages/sdk/src/function/domain/contract.ts','packages/sdk/src/function/application/contract-admin.ts','packages/sdk/src/function/ports/contract-repository.ts','packages/sdk/src/function/contract-admin-registration.ts','packages/sdk/src/function/domain/prompt-builder.ts','packages/sdk/src/model/domain/resolution.ts','packages/sdk/src/function/domain/product-function.ts','packages/sdk/src/function/application/function-admin.ts','packages/sdk/src/function/ports/function-repository.ts','packages/sdk/src/function/function-admin-registration.ts','packages/sdk/src/kernel/sha256.ts','packages/sdk/src/host/contract.ts','packages/sdk/src/host/errors.ts','packages/sdk/src/storage/atomic-store.ts','packages/sdk/src/kernel/admin/errors.ts','packages/sdk/src/kernel/admin/exact-ref.ts','packages/sdk/src/kernel/admin/snapshot.ts','packages/sdk/src/kernel/admin/commands.ts','packages/sdk/src/kernel/admin/stored-record.ts','packages/sdk/src/kernel/admin/mutation-service.ts','packages/sdk/src/kernel/admin/queries.ts','packages/sdk/src/kernel/admin/delete-policy.ts','packages/sdk/src/kernel/admin/tombstone.ts','packages/sdk/src/kernel/admin/delete-service.ts'];if(!accepted)throw new Error('DESIGN_NOT_ACCEPTED');for(const p of required){if(!existsSync(p))throw new Error('MISSING:'+p);const h=createHash('sha256').update(readFileSync(p)).digest('hex');if(pins[p]!==h)throw new Error('SHA_DRIFT:'+p)}"]
+["node","--input-type=module","--eval","import{existsSync,readFileSync}from'node:fs';const structured='packages/sdk/src/model/domain/model-input.ts',q=[['packages/sdk/src/function/domain/contract.ts',['export interface ContractDefinition']],['packages/sdk/src/function/application/contract-admin.ts',['export interface DefinitionMutationReceipt']],['packages/sdk/src/function/ports/contract-repository.ts',['export type ContractReferenceTruthPortV1']],['packages/sdk/src/function/domain/prompt-builder.ts',['export interface PromptBuilderDescriptorV1','export function compilePromptBuilderDescriptorV1']],['packages/sdk/src/kernel/identity.ts',['export type ExactRef']],['packages/sdk/src/kernel/sha256.ts',['export function sha256Digest']],['packages/sdk/src/kernel/admin/exact-ref.ts',['export function validateExactRef']],['packages/sdk/src/kernel/admin/freeze-service.ts',['export interface AdminFreezeService']],[structured,['export type StructuredMode']]];for(const[p,x]of q){if(!existsSync(p))throw new Error('UPSTREAM_MISSING:'+p);const s=readFileSync(p,'utf8');for(const y of x)if(!s.includes(y))throw new Error('SURFACE:'+p+':'+y)}"]
 ```
 
-```json
-["node","--input-type=module","--eval","import{execFileSync}from'node:child_process';const exact=(a,b)=>{if(a.trim()!==b)throw new Error(a+' != '+b)};exact(process.version,'v24.14.0');exact(execFileSync(process.execPath,['node_modules/typescript/bin/tsc','--version'],{encoding:'utf8'}),'Version 5.9.3');if(!execFileSync(process.execPath,['node_modules/vitest/vitest.mjs','--version'],{encoding:'utf8'}).startsWith('vitest/4.1.10 '))throw new Error('VITEST_DRIFT')"]
-```
-
-```json
-["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const p='packages/sdk/test/fixtures/item-05/product-function-admin-v1.json',x=JSON.parse(readFileSync(p,'utf8')),keys=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===[...k].sort().join(','),cases='FADM-01-compile-exact,FADM-02-compile-purpose,FADM-03-compile-same-contract,FADM-04-compile-native,FADM-05-create,FADM-06-create-replay,FADM-07-create-key-conflict,FADM-08-create-existing,FADM-09-create-invalid-vs-key,FADM-10-create-contract-missing,FADM-11-create-direction-mismatch,FADM-12-get-exact,FADM-13-get-stale,FADM-14-get-tombstone,FADM-15-list-all,FADM-16-list-input-filter,FADM-17-list-output-filter,FADM-18-list-both-filter,FADM-19-list-sparse-page,FADM-20-list-cursor-error,FADM-21-update,FADM-22-update-replay,FADM-23-update-key-conflict,FADM-24-update-rename,FADM-25-update-noop,FADM-26-update-cas-race,FADM-27-update-contract-delete-race,FADM-28-delete,FADM-29-delete-replay,FADM-30-delete-update-race,FADM-31-delete-frozen-run,FADM-32-delete-use-guard,FADM-33-crash-before-prepared,FADM-34-crash-after-prepared,FADM-35-crash-after-transaction,FADM-36-restart-terminal-replay,FADM-37-caller-mutation-detach,FADM-38-redaction'.split(','),mutants='FMUT-01-extra-key,FMUT-02-explicit-undefined,FMUT-03-bigint-cost,FMUT-04-structured-output-drift,FMUT-05-native-capability-false,FMUT-06-timeout-overflow,FMUT-07-operation-timeout-too-small,FMUT-08-output-token-below-requirement,FMUT-09-media-type-parameter,FMUT-10-retry-order,FMUT-11-descriptor-without-kind,FMUT-12-purpose-fingerprint-only,FMUT-13-function-rename,FMUT-14-latest-get,FMUT-15-ledger-per-method,FMUT-16-row-before-relation,FMUT-17-read-then-cas-delete,FMUT-18-release-guard-on-crash,FMUT-19-shallow-freeze,FMUT-20-leak-definition'.split(',');if(!keys(x,['schemaVersion','fixtureId','source','registration','definitions','cases','mutants'])||x.schemaVersion!==1||x.fixtureId!=='FX-ITEM-05-014'||x.definitions.map(v=>v.seedId).join(',')!=='exact-inline,purpose-resource,same-contract,native-structured'||x.cases.map(v=>v.caseId).join(',')!==cases.join(',')||x.mutants.map(v=>v.mutantId).join(',')!==mutants.join(',')||new Set(cases).size!==38||new Set(mutants).size!==20)throw new Error('FIXTURE_SHAPE');const raw=JSON.stringify(x);if(/authorization|bearer|secret|responseBody|prompt|endpoint/i.test(raw)||raw.includes('/Users/'))throw new Error('SENSITIVE_FIXTURE')"]
-```
+2. Focused Vitest：
 
 ```json
 ["node","node_modules/vitest/vitest.mjs","run","--no-cache","--pool=forks","--maxWorkers=1","packages/sdk/test/item-05/function-admin.test.ts"]
 ```
 
-```json
-["node","node_modules/typescript/bin/tsc","--noEmit","--noEmitOnError","--target","ES2024","--lib","ES2024","--module","NodeNext","--moduleResolution","NodeNext","--strict","--noUncheckedIndexedAccess","--exactOptionalPropertyTypes","--useUnknownInCatchVariables","--verbatimModuleSyntax","--isolatedModules","--forceConsistentCasingInFileNames","--resolveJsonModule","--skipLibCheck","false","--types","node,vitest/globals","packages/sdk/src/function/domain/product-function.ts","packages/sdk/src/function/application/function-admin.ts","packages/sdk/src/function/ports/function-repository.ts","packages/sdk/src/function/function-admin-registration.ts","packages/sdk/test/item-05/function-admin.test.ts"]
-```
+3. Strict direct TypeScript：
 
 ```json
-["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const fs=['packages/sdk/src/function/domain/product-function.ts','packages/sdk/src/function/application/function-admin.ts','packages/sdk/src/function/ports/function-repository.ts','packages/sdk/src/function/function-admin-registration.ts'],s=fs.map(p=>readFileSync(p,'utf8')).join('\\n');for(const[x,r]of[['node crypto',/node:crypto|createHash\\s*\\(/],['web crypto',/subtle\\.digest|crypto\\.subtle/],['ambient time',/Date\\.now|setTimeout|setInterval/],['dynamic effect',/\\beval\\s*\\(|new Function|\\bfetch\\s*\\(|import\\s*\\(/],['process state',/\\b(?:Weak)?Map\\s*[<(]|mutex|latest/i],['generic bag',/Record\\s*<\\s*string\\s*,\\s*unknown\\s*>/],['bigint definition',/maxCostMicros\\??\\s*:\\s*bigint/]])if(r.test(s))throw new Error('FORBIDDEN:'+x);for(const p of fs.slice(0,3)){const x=readFileSync(p,'utf8');if(/AtomicStorePort|ClockPort|createAdminMutationLedger/.test(x))throw new Error('LAYER_IO:'+p)}"]
+["node","node_modules/typescript/bin/tsc","--noEmit","--noEmitOnError","--target","ES2024","--lib","ES2024,DOM","--module","NodeNext","--moduleResolution","NodeNext","--strict","--noUncheckedIndexedAccess","--exactOptionalPropertyTypes","--useUnknownInCatchVariables","--verbatimModuleSyntax","--isolatedModules","--forceConsistentCasingInFileNames","--resolveJsonModule","--skipLibCheck","false","--types","node,vitest/globals","--pretty","false","packages/sdk/src/model/domain/model-input.ts","packages/sdk/src/function/domain/prompt-builder.ts","packages/sdk/src/function/domain/product-function.ts","packages/sdk/src/function/application/contract-admin.ts","packages/sdk/src/function/application/function-admin.ts","packages/sdk/src/function/ports/contract-repository.ts","packages/sdk/src/function/ports/function-repository.ts","packages/sdk/test/item-05/function-admin.test.ts"]
 ```
 
+4. Production source boundary：
+
 ```json
-["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const fs=['packages/sdk/src/function/domain/product-function.ts','packages/sdk/src/function/application/function-admin.ts','packages/sdk/src/function/ports/function-repository.ts','packages/sdk/src/function/function-admin-registration.ts','packages/sdk/test/fixtures/item-05/product-function-admin-v1.json','packages/sdk/test/item-05/function-admin.test.ts'];for(const p of fs){const s=readFileSync(p,'utf8');if(/\\r/.test(s)||!/\\n$/.test(s)||/[ \\t]+$/m.test(s))throw new Error('WHITESPACE:'+p)}"]
+["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const fs=['packages/sdk/src/function/domain/product-function.ts','packages/sdk/src/function/application/function-admin.ts','packages/sdk/src/function/ports/function-repository.ts'],s=fs.map(p=>readFileSync(p,'utf8')).join('\\n'),admin=readFileSync(fs[1],'utf8');for(const[x,r]of[['node crypto',/node:crypto|createHash\\s*\\(/],['web crypto',/subtle\\.digest|crypto\\.subtle/],['ambient time',/Date\\.now|setTimeout|setInterval/],['dynamic effect',/\\beval\\s*\\(|new Function|\\bfetch\\s*\\(|import\\s*\\(/],['process state',/\\b(?:Weak)?Map\\s*[<(]|mutex|latest/i],['generic bag',/Record\\s*<\\s*string\\s*,\\s*unknown\\s*>/],['public current fingerprint',/expectedDefinitionFingerprint|currentDefinitionFingerprint/],['product data',/summarize-note|pocket-museum|flyleaf|collision|elsewhere/i]])if(r.test(s))throw new Error('FORBIDDEN:'+x);for(const p of fs.slice(1)){const x=readFileSync(p,'utf8');if(/AtomicStorePort|ClockPort|createAdminMutationLedger/.test(x))throw new Error('LAYER_IO:'+p)}const count=r=>(admin.match(r)||[]).length;if(count(/repository\\.get\\s*\\(/g)!==1||count(/repository\\.update\\s*\\(/g)!==1)throw new Error('ADMIN_REPOSITORY_CALL_SHAPE')"]
 ```
+
+5. Scoped whitespace：
+
+```json
+["node","--input-type=module","--eval","import{readFileSync}from'node:fs';for(const p of['packages/sdk/src/function/domain/product-function.ts','packages/sdk/src/function/application/function-admin.ts','packages/sdk/src/function/ports/function-repository.ts','packages/sdk/test/item-05/function-admin.test.ts']){const s=readFileSync(p,'utf8');if(/\\r/.test(s)||!/\\n$/.test(s)||/[ \\t]+$/m.test(s))throw new Error('WHITESPACE:'+p)}"]
+```
+
+6. Scoped diff：
+
+```json
+["git","diff","--check","--","packages/sdk/src/function/domain/product-function.ts","packages/sdk/src/function/application/function-admin.ts","packages/sdk/src/function/ports/function-repository.ts","packages/sdk/test/item-05/function-admin.test.ts"]
+```
+
+Gate 6只检查allowlist文件的patch质量；执行者还必须用`git status --short`和actual diff逐项确认本Action没有写allowlist之外的路径，不清理、不回滚共享worktree中的其他改动。
+
+### 7.5 Definition of Done
+
+1. `BLOCK-05-006-D1`设计与execution gate均已关闭，WO-005及WO-009-B declaration source均accepted，页首为`ready / done`。
+2. 四allowlist paths是全部ACT-006产品diff，denylist与上游零写入。
+3. exact types、compiler、bounds、precedence、canonical JSON/bigint、definition/reference fingerprints闭合。
+4. CRUD/CAS/key/cursor/reference truth、state/error/projection与consumer/versionexact。
+5. FX-014 4 definitions、30 cases、18 mutants closed且independent literal oracle先于candidate import；30项九字段全部被runner消费，18项全部实际execute并由named `killedBy` oracle失败；FADM-19 literal repository call为1且两个新增mutant均被杀死。
+6. 正向、负向、boundary、idempotency、concurrency、cancel/timeout、crash/restart、redaction全部通过；same-ref role映射、delete digest重算、Proxy fail-reconcile、tombstone/no-resurrection、row+relation all-or-zero与双向Contract race有直接oracle；no-op first/replay checkpoints证明Port 1-per-application-call、durable rejected terminal与Function row/relation/Clock零写入/零replay增量，replay Contract truth增量也为0。
+7. 第7.4节六条direct argv exit0，无skip/todo/only、flaky retry或candidate-derived expected。
+8. Handoff只报告四个changed paths、StructuredMode accepted source、六条命令结果与unresolved；成功时unresolved exact `无`。
 
 ## 8. 失败与恢复
 
-第6.2节定义逐crash-point恢复，第4.8节定义prepared relation phase恢复，第5.2节定义unknown outcome precedence。任何失败都不得创建第二补偿writer：compiler/prepare前失败为零durable mutation；prepared后只重放same durable intent；transaction unknown保持prepared并reconcile；Function tombstone与已dispatch外部事实不可回滚；restart只接受byte-equivalent registration与exact Host truth。
-
-### 8.1 Definition of Done 与 handoff
-
-- [ ] `DOD-01` BLOCK-01～11全部关闭；shared Plan/Contract/Behavior、README/affected WO pins逐字段/逐byte一致；页首设计`ready`。
-- [ ] `DOD-02` direct predecessors全部`ready / done`且actual source pins reviewed；页首执行`ready`后才写allowlist。
-- [ ] `DOD-03` compiler exact schema/bounds/precedence/canonical JSON/fingerprints/relation set通过；caller mutation与object insertion order不漂移。
-- [ ] `DOD-04` Model full requirement、PromptBuilder kind descriptor、structured output equality、JSON-safe budget与result/retry policies完整；无caller digest或bigint Store value。
-- [ ] `DOD-05` create/update/delete共享ITEM-06 one ledger，Function row与Contract relation delta由真实transaction all-or-zero；无第二writer/index/lock/read-then-CAS。
-- [ ] `DOD-06` relation add/delete、update delta、Function delete/frozen run、Contract use guard/fence races按唯一truth table；crash/unknown不释放guard。
-- [ ] `DOD-07` snapshot/page/delete receipt与8-code error policy/cross-links exact；tombstone无definition，P0 Admin不伪造`FUNCTION_IN_USE`。
-- [ ] `DOD-08` cancel/timeout/crash/restart/idempotency/reconciliation安全边界完整；same terminal replay的Clock/repository/transaction增量为0。
-- [ ] `DOD-09` FX-014 exact root/nested schema、4 seeds、38 cases、20 mutants通过；literal oracle独立且逐mutant有真实kill assertion。
-- [ ] `DOD-10` 第7.4节全部direct argv exit0；`node scripts/check-docs.mjs` exit0；scoped whitespace与diff只含allowlist。
-- [ ] `DOD-11` review确认无Tool/MCP/loop/effect、callback serialization、product entity、secret/path leakage、deep import、latest、package/lock或其他Item修改。
-
-Handoff只报告：六个allowlist文件、actual source pins、direct命令结果、Function/Contract transaction实现owner与真实Host测试位置、fixture SHA、public type/API review、未决项。任一blocker非空、Host transaction只由Memory/脚本模拟、source pin漂移、或必须越过allowlist时，停止并把本页保持`incomplete / blocked`；不得把后续WO状态当作本Action完成。
+- Compiler/local validation失败：repository/Contract/Clock/freeze/attachment calls全部0，local copy/hash丢弃。
+- Repository明确deny：按第4.5节投影；Contract availability/direction只接受第3.2节closed role-bearing guard，no-op只有factory-origin closed `ADMIN_INPUT_INVALID`可投影为exact Function invalid issue，application无partial cache、rollback、pre-read或第二retry。
+- Repository success/rejection的任意reflection trap、role/ref/digest cross-link mismatch或malformed frozen graph统一`RECONCILIATION_REQUIRED`；不得泄出raw error/stack，也不得把digest语法有效当成reference removal已证明。
+- Function row/reference partial或unknown：不返回snapshot/receipt，稳定`RECONCILIATION_REQUIRED`；由same repository truth处理，application不补偿。
+- accepted SHA/ref/descriptor helper throw或返回malformed值是source/implementation violation，不伪装user issue。
+- 若实现必须改变shared type、bounds、preimage、reference atomicity、error code、allowlist或需要Host adapter文件，立即停止且ACT-006产品diff保持0；由对应owner先修订Contract/Plan/WO。
+- 不得把后置WO-007/008未完成、Model resolution未落地或没有真实Provider key写成ACT-006 blocker。
 
 ## 9. 开工顺序
 
-1. ITEM-05、ITEM-03、ITEM-06与ITEM-02/04 owners按第0节关闭设计 blockers，并同步shared docs、受影响WO与literal source pins。
-2. Reviewer逐字段复核第3～6节的schema、preimage、error、transaction与guard语义；不接受近似API或Memory-only原子性。
-3. 设计状态改为`ready`后，等待第0节execution predecessor全部`ready / done`；source gate实际通过才可把执行状态改为`ready`。
-4. 执行者只修改第7.1节六个文件，依次完成compiler→Port/registration→application→fixture/test，不触碰denylist。
-5. 运行第7.4节全部direct argv、docs检查和scoped diff；逐项满足第8.1节DoD后handoff。任何漂移先回到对应唯一owner修订设计，不从实现反推Contract。
+1. ITEM-03 owner已按WO-009-B完成并accepted exact declaration source；执行者开工先运行source gate确认actual export。
+2. WO-004与WO-005均已`done / accepted`，不复开已冻结ACT-006设计。
+3. 实施前确认页首`ready / ready`与四target未被未知owner创建；先在test内写FX-014和independent digest oracle，candidate missing为唯一预期红灯。
+4. 实现Domain compiler → repository types → application service；不写Host adapter、generic Admin或后置prepare/run。
+5. 依次运行gates 1→2→3→4→5→6、`node scripts/check-docs.mjs`和actual scoped diff。
+6. 按第7.5节handoff；不生成source pin、checksum、evidence、结果归档或模型信息。
