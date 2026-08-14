@@ -8,6 +8,32 @@ use crate::{
     sqlite::{MutationClock, to_i64},
 };
 
+const MAX_SCHEMA_VERSION: u32 = 2_147_483_647;
+
+fn canonical_digest(value: &str) -> bool {
+    value.len() == 71
+        && value.starts_with("sha256:")
+        && value.as_bytes()[7..]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+}
+
+fn safe_identifier(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=256).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..].iter().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'-')
+        })
+}
+
+fn unique_safe_identifiers<'a>(values: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    values
+        .into_iter()
+        .all(|value| safe_identifier(value) && seen.insert(value))
+}
+
 fn schema_read_error(error: rusqlite::Error) -> StorageError {
     match error {
         rusqlite::Error::InvalidColumnType(..)
@@ -52,6 +78,24 @@ pub struct SchemaApply<'a> {
     pub idempotency_key: &'a str,
     pub fingerprint: &'a str,
     pub clock: MutationClock<'a>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchemaApplyInspection<'a> {
+    pub owner_digest: &'a str,
+    pub namespace: &'a str,
+    pub current_version: u32,
+    pub target_version: u32,
+    pub step_ids: &'a [String],
+    pub idempotency_key: &'a str,
+    pub fingerprint: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SchemaApplyRecoveryInspection {
+    Absent { state: SchemaInspection },
+    Committed { receipt: SchemaApplyReceipt },
+    Conflict,
 }
 
 fn lease_clock(clock: MutationClock<'_>) -> LeaseClock<'_> {
@@ -120,6 +164,158 @@ pub fn preflight_identity(
             return Err(StorageError::IdempotencyConflict);
         }
         Ok(())
+    })
+}
+
+/// Reads the retained apply receipt, schema state and every ordered step in a
+/// single transaction without consulting a clock/fence or resuming a step.
+pub fn inspect_apply(
+    store: &SqliteStore,
+    input: SchemaApplyInspection<'_>,
+) -> Result<SchemaApplyRecoveryInspection, StorageError> {
+    if input.owner_digest.is_empty()
+        || !safe_identifier(input.namespace)
+        || !safe_identifier(input.idempotency_key)
+        || !canonical_digest(input.fingerprint)
+        || input.current_version >= MAX_SCHEMA_VERSION
+        || input.target_version > MAX_SCHEMA_VERSION
+        || input.target_version <= input.current_version
+        || input.step_ids.len()
+            != usize::try_from(input.target_version - input.current_version)
+                .map_err(|_| StorageError::OptionsInvalid)?
+        || !unique_safe_identifiers(input.step_ids.iter().map(String::as_str))
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.immediate(|transaction| {
+        let retained: Option<(String, String)> = transaction
+            .query_row(
+                "SELECT fingerprint, receipt_json FROM schema_idempotency
+                 WHERE owner_digest = ?1 AND namespace = ?2 AND idempotency_key = ?3",
+                params![input.owner_digest, input.namespace, input.idempotency_key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(schema_read_error)?;
+        let Some((retained_fingerprint, receipt_json)) = retained else {
+            let state = transaction
+                .query_row(
+                    "SELECT current_version, integrity_digest FROM schema_state
+                     WHERE owner_digest = ?1 AND namespace = ?2",
+                    params![input.owner_digest, input.namespace],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()
+                .map_err(schema_read_error)?;
+            let state = match state {
+                Some((version, integrity_digest)) => {
+                    let current_version =
+                        u32::try_from(version).map_err(|_| StorageError::Corrupt)?;
+                    if current_version > MAX_SCHEMA_VERSION || !canonical_digest(&integrity_digest)
+                    {
+                        return Err(StorageError::Corrupt);
+                    }
+                    SchemaInspection {
+                        current_version,
+                        integrity_digest,
+                    }
+                }
+                None => SchemaInspection {
+                    current_version: 0,
+                    integrity_digest: sha256_digest(b"prologue-schema-empty-v1"),
+                },
+            };
+            return Ok(SchemaApplyRecoveryInspection::Absent { state });
+        };
+        let receipt: SchemaApplyReceipt =
+            serde_json::from_str(&receipt_json).map_err(|_| StorageError::Corrupt)?;
+        if !canonical_digest(&retained_fingerprint)
+            || receipt.current_version != receipt.target_version
+            || receipt.target_version == 0
+            || receipt.target_version > MAX_SCHEMA_VERSION
+            || !canonical_digest(&receipt.integrity_digest)
+            || receipt.step_receipts.is_empty()
+            || !unique_safe_identifiers(
+                receipt
+                    .step_receipts
+                    .iter()
+                    .map(|step| step.step_id.as_str()),
+            )
+            || receipt
+                .step_receipts
+                .iter()
+                .any(|step| step.state != "verified" || !canonical_digest(&step.digest))
+        {
+            return Err(StorageError::Corrupt);
+        }
+        if retained_fingerprint != input.fingerprint {
+            return Ok(SchemaApplyRecoveryInspection::Conflict);
+        }
+        let expected_integrity = sha256_digest(input.step_ids.join("\u{0}").as_bytes());
+        if receipt.current_version != input.target_version
+            || receipt.target_version != input.target_version
+            || receipt.integrity_digest != expected_integrity
+            || receipt.step_receipts.len() != input.step_ids.len()
+        {
+            return Err(StorageError::Corrupt);
+        }
+        let state = transaction
+            .query_row(
+                "SELECT current_version, integrity_digest FROM schema_state
+                 WHERE owner_digest = ?1 AND namespace = ?2",
+                params![input.owner_digest, input.namespace],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()
+            .map_err(schema_read_error)?;
+        let (state_version, state_integrity) = state.ok_or(StorageError::Corrupt)?;
+        let state_version = u32::try_from(state_version).map_err(|_| StorageError::Corrupt)?;
+        if state_version > MAX_SCHEMA_VERSION
+            || !canonical_digest(&state_integrity)
+            || state_version < input.target_version
+            || (state_version == input.target_version && state_integrity != expected_integrity)
+        {
+            return Err(StorageError::Corrupt);
+        }
+        for (offset, (step_id, step_receipt)) in input
+            .step_ids
+            .iter()
+            .zip(&receipt.step_receipts)
+            .enumerate()
+        {
+            let version = input
+                .current_version
+                .checked_add(u32::try_from(offset).map_err(|_| StorageError::Corrupt)?)
+                .and_then(|value| value.checked_add(1))
+                .ok_or(StorageError::Corrupt)?;
+            let expected_digest = sha256_digest(
+                format!(
+                    "prologue-schema-step-v1\0{}\0{}\0{version}",
+                    input.namespace, step_id
+                )
+                .as_bytes(),
+            );
+            if step_receipt.step_id != *step_id
+                || step_receipt.state != "verified"
+                || step_receipt.digest != expected_digest
+            {
+                return Err(StorageError::Corrupt);
+            }
+            let retained_step = transaction
+                .query_row(
+                    "SELECT state, digest FROM schema_steps
+                     WHERE owner_digest = ?1 AND namespace = ?2 AND step_id = ?3",
+                    params![input.owner_digest, input.namespace, step_id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()
+                .map_err(schema_read_error)?
+                .ok_or(StorageError::Corrupt)?;
+            if retained_step.0 != "verified" || retained_step.1 != expected_digest {
+                return Err(StorageError::Corrupt);
+            }
+        }
+        Ok(SchemaApplyRecoveryInspection::Committed { receipt })
     })
 }
 

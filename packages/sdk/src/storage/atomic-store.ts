@@ -1,6 +1,7 @@
 import { deriveOwnerNamespaceDigest } from "../kernel/identity.js";
 import { sha256Digest, sha256Hex } from "../kernel/sha256.js";
 import { createRuntimeHostError } from "../host/errors.js";
+import { ATOMIC_COMMIT_RECOVERY_INSPECTION } from "../host/recovery-inspection.js";
 import type {
   AtomicStorePort,
   CanonicalStoreData,
@@ -14,6 +15,13 @@ import type {
   StoreList,
 } from "../host/contract.js";
 import type { RuntimeHostErrorCode } from "../host/errors.js";
+import type {
+  AtomicCommitRecoveryInput,
+  AtomicCommitRecoveryInspection,
+  AtomicRecoveryReceipt,
+  AtomicTargetFact,
+  RecoveryInspectableAtomicStore,
+} from "../host/recovery-inspection.js";
 
 type WithoutAtomicCommitControl<T> = T extends unknown
   ? Readonly<Omit<T, "idempotencyKey" | "inputFingerprint">>
@@ -69,6 +77,32 @@ type PreparedCommitCore = Readonly<{
 
 type PreparedCommit = Readonly<PreparedCommitCore & {
   idempotencyKey: string;
+}>;
+
+type PreparedRecoveryCommit = Readonly<{
+  owner: OwnerScope;
+  ownerDigest: AtomicDigest;
+  kind: string;
+  id: string;
+  expectedRevision: number;
+  codecId: string;
+  codecVersion: number;
+  valueDigest: AtomicDigest | null;
+  lease: PreparedLease | undefined;
+  idempotencyKey: string;
+  inputFingerprint: AtomicDigest;
+  fingerprint: AtomicDigest;
+}>;
+
+type AtomicCommitIdentity = Readonly<{
+  ownerDigest: AtomicDigest;
+  kind: string;
+  id: string;
+  expectedRevision: number;
+  codecId: string;
+  codecVersion: number;
+  valueDigest: AtomicDigest | null;
+  lease: PreparedLease | undefined;
 }>;
 
 type PreparedGet = Readonly<{
@@ -635,8 +669,8 @@ function jsonString(value: string): string {
   return JSON.stringify(value);
 }
 
-function commitFingerprintPreimage(input: PreparedCommitCore): Uint8Array {
-  const valueDigest = input.value === null ? "null" : jsonString(input.value.valueDigest);
+function commitFingerprintPreimage(input: AtomicCommitIdentity): Uint8Array {
+  const valueDigest = input.valueDigest === null ? "null" : jsonString(input.valueDigest);
   const leaseKey = input.lease === undefined ? "null" : jsonString(input.lease.key);
   const leaseFence = input.lease === undefined ? "null" : jsonString(input.lease.fence.toString(10));
   const canonicalJson =
@@ -644,8 +678,8 @@ function commitFingerprintPreimage(input: PreparedCommitCore): Uint8Array {
     `"kind":${jsonString(input.kind)},` +
     `"id":${jsonString(input.id)},` +
     `"expectedRevision":${input.expectedRevision},` +
-    `"codecId":${jsonString(input.codec.codecId)},` +
-    `"codecVersion":${input.codec.codecVersion},` +
+    `"codecId":${jsonString(input.codecId)},` +
+    `"codecVersion":${input.codecVersion},` +
     `"valueDigest":${valueDigest},` +
     `"leaseKey":${leaseKey},` +
     `"leaseFence":${leaseFence}}`;
@@ -702,9 +736,79 @@ function prepareCommitCoreFromSnapshot(
     value,
     lease,
   });
+  const identity: AtomicCommitIdentity = Object.freeze({
+    ownerDigest: base.ownerDigest,
+    kind: base.kind,
+    id: base.id,
+    expectedRevision: base.expectedRevision,
+    codecId: base.codec.codecId,
+    codecVersion: base.codec.codecVersion,
+    valueDigest: base.value?.valueDigest ?? null,
+    lease: base.lease,
+  });
   return Object.freeze({
     ...base,
-    fingerprint: sha256Digest(commitFingerprintPreimage(base as PreparedCommitCore)),
+    fingerprint: sha256Digest(commitFingerprintPreimage(identity)),
+  });
+}
+
+function prepareRecoveryCommit(input: unknown): PreparedRecoveryCommit {
+  const values = readClosedDataObject(
+    input,
+    [
+      "owner",
+      "kind",
+      "id",
+      "expectedRevision",
+      "codecId",
+      "codecVersion",
+      "valueDigest",
+      "idempotencyKey",
+      "inputFingerprint",
+    ],
+    ["leaseKey", "leaseFence"],
+  );
+  if (!values) {
+    return hostFault("RUNTIME_OPTIONS_INVALID");
+  }
+  const owner = readOwner(snapshotValue(values, "owner"));
+  const kind = snapshotValue(values, "kind");
+  const id = snapshotValue(values, "id");
+  const expectedRevision = snapshotValue(values, "expectedRevision");
+  const codecId = snapshotValue(values, "codecId");
+  const codecVersion = snapshotValue(values, "codecVersion");
+  const valueDigest = snapshotValue(values, "valueDigest");
+  const idempotencyKey = snapshotValue(values, "idempotencyKey");
+  const inputFingerprint = snapshotValue(values, "inputFingerprint");
+  const lease = readPreparedLease(values);
+  if (
+    !isKind(kind) ||
+    !isKey(id) ||
+    !isRevision(expectedRevision) ||
+    !isKind(codecId) ||
+    !isCodecVersion(codecVersion) ||
+    (valueDigest !== null && !isDigest(valueDigest)) ||
+    !isKey(idempotencyKey) ||
+    !isDigest(inputFingerprint)
+  ) {
+    return hostFault("RUNTIME_OPTIONS_INVALID");
+  }
+  const identity: AtomicCommitIdentity = Object.freeze({
+    ownerDigest: owner.ownerDigest,
+    kind,
+    id,
+    expectedRevision,
+    codecId,
+    codecVersion,
+    valueDigest,
+    lease,
+  });
+  return Object.freeze({
+    owner: owner.owner,
+    ...identity,
+    idempotencyKey,
+    inputFingerprint,
+    fingerprint: sha256Digest(commitFingerprintPreimage(identity)),
   });
 }
 
@@ -896,7 +1000,9 @@ function assertLedgerInvariant(
     !isKey(receipt.ref.id) ||
     !isPositiveRevision(receipt.ref.revision) ||
     !isRevision(receipt.previousRevision) ||
+    receipt.previousRevision >= MAX_REVISION ||
     receipt.revision !== receipt.ref.revision ||
+    receipt.revision !== receipt.previousRevision + 1 ||
     !isDigest(receipt.inputFingerprint) ||
     (receipt.valueDigest !== null && !isDigest(receipt.valueDigest))
   ) {
@@ -925,6 +1031,19 @@ function assertLedgerBoundToCommand(state: AtomicIdempotencyState, command: Prep
   ) {
     return hostFault("STORAGE_CORRUPT");
   }
+}
+
+function atomicRecoveryReceipt(
+  receipt: StoreCommitReceipt,
+  inputFingerprint: AtomicDigest,
+): AtomicRecoveryReceipt {
+  return Object.freeze({
+    ref: frozenRef(receipt.ref.kind, receipt.ref.id, receipt.ref.revision),
+    previousRevision: receipt.previousRevision,
+    revision: receipt.revision,
+    inputFingerprint,
+    valueDigest: receipt.valueDigest,
+  });
 }
 
 function compareRows(left: AtomicWindowRowState, right: AtomicWindowRowState): number {
@@ -1011,9 +1130,27 @@ function cursorPreimage(input: Readonly<{
  * idempotency key or caller-supplied fingerprint.
  */
 export function computeAtomicCommitFingerprint<T extends CanonicalStoreData>(
-  input: AtomicCommitFingerprintInput<T>,
+  input: AtomicCommitFingerprintInput<T> | AtomicCommitRecoveryInput,
 ): `sha256:${string}` {
   try {
+    const recoveryShape = readClosedDataObject(
+      input,
+      [
+        "owner",
+        "kind",
+        "id",
+        "expectedRevision",
+        "codecId",
+        "codecVersion",
+        "valueDigest",
+        "idempotencyKey",
+        "inputFingerprint",
+      ],
+      ["leaseKey", "leaseFence"],
+    );
+    if (recoveryShape) {
+      return prepareRecoveryCommit(input).fingerprint;
+    }
     return prepareCommitCore(input, "absent").fingerprint;
   } catch {
     throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
@@ -1022,7 +1159,7 @@ export function computeAtomicCommitFingerprint<T extends CanonicalStoreData>(
 
 export function createAtomicStoreKernel(
   input: Readonly<AtomicStoreKernelOptions>,
-): AtomicStorePort {
+): RecoveryInspectableAtomicStore {
   const options = readClosedDataObject(input, ["cursorEpoch"], ["assertCurrentFence"]);
   if (!options) {
     return hostFault("RUNTIME_OPTIONS_INVALID");
@@ -1227,6 +1364,87 @@ export function createAtomicStoreKernel(
     }
     ledgerRowCount += 1;
     return copyReceipt(receipt);
+  };
+
+  const inspectCurrentFact = (command: PreparedRecoveryCommit): AtomicTargetFact => {
+    const current = lookupRecord(command.ownerDigest, command.kind, command.id);
+    if (!current) {
+      return Object.freeze({ kind: "absent" });
+    }
+    assertRecordInvariant(current, command.ownerDigest, command.kind, command.id);
+    if (current.tombstone) {
+      return Object.freeze({
+        kind: "tombstone",
+        revision: current.revision,
+        codecId: current.codecId,
+        codecVersion: current.codecVersion,
+      });
+    }
+    if (current.valueDigest === null) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+    return Object.freeze({
+      kind: "live",
+      revision: current.revision,
+      codecId: current.codecId,
+      codecVersion: current.codecVersion,
+      valueDigest: current.valueDigest,
+    });
+  };
+
+  const inspectAtomicCommitState = (
+    command: PreparedRecoveryCommit,
+  ): AtomicCommitRecoveryInspection => {
+    const retained = lookupLedger(command.ownerDigest, command.idempotencyKey);
+    if (!retained) {
+      return Object.freeze({
+        kind: "absent",
+        current: inspectCurrentFact(command),
+      });
+    }
+    assertLedgerInvariant(retained, command.ownerDigest, command.idempotencyKey);
+    if (retained.inputFingerprint !== command.fingerprint) {
+      return Object.freeze({ kind: "conflict" });
+    }
+
+    const receipt = retained.receipt;
+    if (
+      receipt.ref.kind !== command.kind ||
+      receipt.ref.id !== command.id ||
+      receipt.previousRevision !== command.expectedRevision ||
+      receipt.revision !== command.expectedRevision + 1 ||
+      receipt.ref.revision !== command.expectedRevision + 1 ||
+      receipt.inputFingerprint !== command.fingerprint ||
+      receipt.valueDigest !== command.valueDigest ||
+      hasOwnLeaseFence(receipt) !== (command.lease !== undefined) ||
+      (command.lease !== undefined && receipt.leaseFence !== command.lease.fence)
+    ) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+
+    const current = lookupRecord(command.ownerDigest, command.kind, command.id);
+    if (!current) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+    assertRecordInvariant(current, command.ownerDigest, command.kind, command.id);
+    if (current.revision < receipt.revision) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+    if (
+      current.revision === receipt.revision &&
+      (
+        current.codecId !== command.codecId ||
+        current.codecVersion !== command.codecVersion ||
+        current.tombstone !== (command.valueDigest === null) ||
+        current.valueDigest !== command.valueDigest
+      )
+    ) {
+      return hostFault("STORAGE_CORRUPT");
+    }
+    return Object.freeze({
+      kind: "committed",
+      receipt: atomicRecoveryReceipt(receipt, command.inputFingerprint),
+    });
   };
 
   const captureRecord = (request: PreparedGet): AtomicWindowRowState | null => {
@@ -1598,8 +1816,35 @@ export function createAtomicStoreKernel(
     return enqueue(() => commitState(command));
   };
 
+  const inspectAtomicCommit = (
+    inputValue: AtomicCommitRecoveryInput,
+  ): Promise<AtomicCommitRecoveryInspection> => {
+    let command: PreparedRecoveryCommit;
+    try {
+      const expectedFingerprint = computeAtomicCommitFingerprint(inputValue);
+      command = prepareRecoveryCommit(inputValue);
+      if (
+        expectedFingerprint !== command.fingerprint ||
+        command.inputFingerprint !== expectedFingerprint
+      ) {
+        return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
+      }
+    } catch {
+      return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
+    }
+    return enqueue(() => inspectAtomicCommitState(command));
+  };
+
   Object.freeze(get);
   Object.freeze(list);
   Object.freeze(commit);
-  return Object.freeze({ get, list, commit });
+  Object.freeze(inspectAtomicCommit);
+  const kernel = { get, list, commit } as RecoveryInspectableAtomicStore;
+  Object.defineProperty(kernel, ATOMIC_COMMIT_RECOVERY_INSPECTION, {
+    configurable: false,
+    enumerable: false,
+    value: inspectAtomicCommit,
+    writable: false,
+  });
+  return Object.freeze(kernel);
 }

@@ -1,8 +1,11 @@
+use prologue_host_contract::sha256_digest;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 use crate::{SqliteStore, StorageError};
+
+const MAX_REVISION: u32 = 2_147_483_647;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SecureReceipt {
@@ -12,6 +15,7 @@ pub struct SecureReceipt {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct SecureDestroyReceipt {
     pub ref_id: String,
     pub revision: u32,
@@ -83,8 +87,70 @@ pub struct SecureUseToken {
     pub expires_at_monotonic_ms: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecureDestroyInspection<'a> {
+    pub owner_digest: &'a str,
+    pub ref_id: &'a str,
+    pub expected_revision: u32,
+    pub idempotency_key: &'a str,
+    pub fingerprint: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecureDestroyRecoveryInspection {
+    NotCommitted { active_revision: u32 },
+    Committed { receipt: SecureDestroyReceipt },
+    Conflict,
+    Unknown,
+}
+
 fn empty(values: &[&str]) -> bool {
     values.iter().any(|value| value.is_empty())
+}
+
+fn secure_inspection_read_error(error: rusqlite::Error) -> StorageError {
+    match error {
+        rusqlite::Error::InvalidColumnType(..)
+        | rusqlite::Error::IntegralValueOutOfRange(..)
+        | rusqlite::Error::FromSqlConversionFailure(..) => StorageError::PurgeUncertain,
+        rusqlite::Error::SqliteFailure(failure, _)
+            if matches!(
+                failure.code,
+                rusqlite::ErrorCode::DatabaseCorrupt
+                    | rusqlite::ErrorCode::NotADatabase
+                    | rusqlite::ErrorCode::TypeMismatch
+            ) =>
+        {
+            StorageError::PurgeUncertain
+        }
+        _ => StorageError::SecureContentUnavailable,
+    }
+}
+
+fn canonical_digest(value: &str) -> bool {
+    value.len() == 71
+        && value.starts_with("sha256:")
+        && value.as_bytes()[7..]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+}
+
+fn safe_identifier(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=256).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..].iter().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'-')
+        })
+}
+
+fn safe_reference(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=256).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..].iter().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'/' | b'-')
+        })
 }
 
 /// The callback runs only after retained idempotency lookup in the same
@@ -107,7 +173,8 @@ pub fn create_with(
     ]) {
         return Err(StorageError::OptionsInvalid);
     }
-    store.immediate(|transaction| {
+    store
+        .immediate(|transaction| {
         let replay: Option<(String, String)> = transaction.query_row(
             "SELECT fingerprint, receipt_json FROM secure_idempotency WHERE owner_digest = ?1 AND operation = ?2 AND idempotency_key = ?3",
             params![input.owner_digest, input.operation, input.idempotency_key],
@@ -242,4 +309,140 @@ pub fn destroy(
         ).map_err(|_| StorageError::Unavailable)?;
         Ok(receipt)
     })
+}
+
+/// Reads the destroy ledger and wrapped-key tombstone authority together. A
+/// half purge is never repaired or treated as successful.
+pub fn inspect_destroy(
+    store: &SqliteStore,
+    input: SecureDestroyInspection<'_>,
+) -> Result<SecureDestroyRecoveryInspection, StorageError> {
+    if empty(&[input.owner_digest, input.fingerprint])
+        || !safe_reference(input.ref_id)
+        || !safe_identifier(input.idempotency_key)
+        || input.expected_revision == 0
+        || input.expected_revision > MAX_REVISION
+        || !canonical_digest(input.fingerprint)
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store
+        .immediate(|transaction| {
+            let retained: Option<(String, String)> = transaction
+                .query_row(
+                    "SELECT fingerprint, receipt_json FROM secure_idempotency
+                 WHERE owner_digest = ?1 AND operation = 'destroy' AND idempotency_key = ?2",
+                    params![input.owner_digest, input.idempotency_key],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(secure_inspection_read_error)?;
+            let Some((retained_fingerprint, receipt_json)) = retained else {
+                let record: Option<(i64, i64, Option<Vec<u8>>, Option<Vec<u8>>, String)> =
+                    transaction
+                        .query_row(
+                            "SELECT revision, destroyed, wrapped_key, wrapped_key_nonce, cleanup
+                         FROM secure_content WHERE owner_digest = ?1 AND ref_id = ?2",
+                            params![input.owner_digest, input.ref_id],
+                            |row| {
+                                Ok((
+                                    row.get(0)?,
+                                    row.get(1)?,
+                                    row.get(2)?,
+                                    row.get(3)?,
+                                    row.get(4)?,
+                                ))
+                            },
+                        )
+                        .optional()
+                        .map_err(secure_inspection_read_error)?;
+                let Some((revision, destroyed, wrapped_key, wrapped_key_nonce, cleanup)) = record
+                else {
+                    return Ok(SecureDestroyRecoveryInspection::Unknown);
+                };
+                let revision = u32::try_from(revision).map_err(|_| StorageError::PurgeUncertain)?;
+                if revision > MAX_REVISION {
+                    return Ok(SecureDestroyRecoveryInspection::Unknown);
+                }
+                if destroyed == 0
+                    && revision == input.expected_revision
+                    && wrapped_key.as_ref().is_some_and(|value| !value.is_empty())
+                    && wrapped_key_nonce
+                        .as_ref()
+                        .is_some_and(|value| value.len() == 12)
+                    && cleanup == "complete"
+                {
+                    return Ok(SecureDestroyRecoveryInspection::NotCommitted {
+                        active_revision: revision,
+                    });
+                }
+                return Ok(SecureDestroyRecoveryInspection::Unknown);
+            };
+            let receipt: SecureDestroyReceipt =
+                serde_json::from_str(&receipt_json).map_err(|_| StorageError::PurgeUncertain)?;
+            if !canonical_digest(&retained_fingerprint)
+                || !safe_reference(&receipt.ref_id)
+                || receipt.revision == 0
+                || receipt.revision > MAX_REVISION
+                || !canonical_digest(&receipt.digest)
+                || (receipt.cleanup != "pending" && receipt.cleanup != "complete")
+            {
+                return Err(StorageError::PurgeUncertain);
+            }
+            if retained_fingerprint != input.fingerprint {
+                return Ok(SecureDestroyRecoveryInspection::Conflict);
+            }
+            let next_revision = input
+                .expected_revision
+                .checked_add(1)
+                .ok_or(StorageError::PurgeUncertain)?;
+            let expected_digest = sha256_digest(
+                format!(
+                    "prologue-secure-destroy-receipt-v1\0{}\0{}\0{}",
+                    input.owner_digest, input.ref_id, input.expected_revision
+                )
+                .as_bytes(),
+            );
+            if receipt.ref_id != input.ref_id
+                || receipt.revision != next_revision
+                || receipt.digest != expected_digest
+            {
+                return Err(StorageError::PurgeUncertain);
+            }
+            let record: Option<(i64, i64, Option<Vec<u8>>, Option<Vec<u8>>, String)> = transaction
+                .query_row(
+                    "SELECT revision, destroyed, wrapped_key, wrapped_key_nonce, cleanup
+                 FROM secure_content WHERE owner_digest = ?1 AND ref_id = ?2",
+                    params![input.owner_digest, input.ref_id],
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(secure_inspection_read_error)?;
+            let Some((revision, destroyed, wrapped_key, wrapped_key_nonce, cleanup)) = record
+            else {
+                return Err(StorageError::PurgeUncertain);
+            };
+            if u32::try_from(revision).map_err(|_| StorageError::PurgeUncertain)? != next_revision
+                || destroyed != 1
+                || wrapped_key.is_some()
+                || wrapped_key_nonce.is_some()
+                || (cleanup != "pending" && cleanup != "complete")
+                || (receipt.cleanup == "complete" && cleanup != "complete")
+            {
+                return Err(StorageError::PurgeUncertain);
+            }
+            Ok(SecureDestroyRecoveryInspection::Committed { receipt })
+        })
+        .map_err(|error| match error {
+            StorageError::Unavailable => StorageError::SecureContentUnavailable,
+            other => other,
+        })
 }

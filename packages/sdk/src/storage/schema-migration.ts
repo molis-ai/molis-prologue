@@ -484,6 +484,123 @@ export function getCurrentRuntimeMigrationCatalog(): readonly Readonly<{
   ]);
 }
 
+export function snapshotSchemaApplyInput(
+  input: unknown,
+  form: "mutation" | "inspection",
+): Readonly<{
+  form: "inspection";
+  owner: OwnerScope;
+  ownerDigest: `sha256:${string}`;
+  namespace: string;
+  currentVersion: number;
+  targetVersion: number;
+  stepIds: readonly string[];
+  idempotencyKey: string;
+}> | Readonly<{
+  form: "mutation";
+  owner: OwnerScope;
+  ownerDigest: `sha256:${string}`;
+  namespace: string;
+  currentVersion: number;
+  targetVersion: number;
+  stepIds: readonly string[];
+  leaseFence: bigint;
+  idempotencyKey: string;
+}> {
+  if (form !== "mutation" && form !== "inspection") {
+    return rejectOptions();
+  }
+  const expectedKeys = form === "mutation"
+    ? [
+      "owner",
+      "namespace",
+      "currentVersion",
+      "targetVersion",
+      "stepIds",
+      "leaseFence",
+      "idempotencyKey",
+    ] as const
+    : [
+      "owner",
+      "namespace",
+      "currentVersion",
+      "targetVersion",
+      "stepIds",
+      "idempotencyKey",
+    ] as const;
+  const values = readExactDataValues(input, expectedKeys);
+  if (!values) {
+    return rejectOptions();
+  }
+  const ownerValues = readExactDataValues(values[0], OWNER_SCOPE_KEYS);
+  if (!ownerValues || typeof ownerValues[0] !== "string" || typeof ownerValues[1] !== "string") {
+    return rejectOptions();
+  }
+  const owner = Object.freeze({
+    appId: ownerValues[0],
+    ownerSubjectId: ownerValues[1],
+  });
+  let ownerDigest: string;
+  try {
+    ownerDigest = deriveOwnerNamespaceDigest(owner);
+  } catch {
+    return rejectOptions();
+  }
+  const namespace = values[1];
+  const currentVersion = values[2];
+  const targetVersion = values[3];
+  const rawStepIds = readDenseArrayDataValues(values[4]);
+  const leaseFence = form === "mutation" ? values[5] : undefined;
+  const idempotencyKey = values[form === "mutation" ? 6 : 5];
+  if (
+    !isCanonicalDigest(ownerDigest) ||
+    namespace !== ownerDigest ||
+    !isSchemaVersion(currentVersion) ||
+    currentVersion >= MAX_SCHEMA_VERSION ||
+    !isTargetVersion(targetVersion) ||
+    targetVersion <= currentVersion ||
+    !rawStepIds ||
+    rawStepIds.length !== targetVersion - currentVersion ||
+    (form === "mutation" && !isFence(leaseFence)) ||
+    !isMigrationSafeId(idempotencyKey)
+  ) {
+    return rejectOptions();
+  }
+  const stepIds: string[] = [];
+  const seen = new Set<string>();
+  for (const stepId of rawStepIds) {
+    if (!isMigrationSafeId(stepId) || seen.has(stepId)) {
+      return rejectOptions();
+    }
+    seen.add(stepId);
+    stepIds.push(stepId);
+  }
+  const frozenSteps = Object.freeze(stepIds);
+  if (form === "mutation") {
+    return Object.freeze({
+      form,
+      owner,
+      ownerDigest: ownerDigest as `sha256:${string}`,
+      namespace,
+      currentVersion,
+      targetVersion,
+      stepIds: frozenSteps,
+      leaseFence: leaseFence as bigint,
+      idempotencyKey,
+    });
+  }
+  return Object.freeze({
+    form,
+    owner,
+    ownerDigest: ownerDigest as `sha256:${string}`,
+    namespace,
+    currentVersion,
+    targetVersion,
+    stepIds: frozenSteps,
+    idempotencyKey,
+  });
+}
+
 export function createSchemaMigrationCoordinator(input: Readonly<{
   host: SchemaMigrationHostPort;
   catalog: readonly Readonly<{
@@ -554,7 +671,7 @@ export function createSchemaMigrationCoordinator(input: Readonly<{
       throw createRuntimeHostError("SCHEMA_PATH_UNAVAILABLE");
     }
 
-    const applyCommand = Object.freeze({
+    const applySnapshot = snapshotSchemaApplyInput({
       owner: invocation.owner,
       namespace: invocation.namespace,
       currentVersion,
@@ -562,6 +679,18 @@ export function createSchemaMigrationCoordinator(input: Readonly<{
       stepIds,
       leaseFence: invocation.leaseFence,
       idempotencyKey: invocation.idempotencyKey,
+    }, "mutation");
+    if (applySnapshot.form !== "mutation") {
+      throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+    }
+    const applyCommand = Object.freeze({
+      owner: applySnapshot.owner,
+      namespace: applySnapshot.namespace,
+      currentVersion: applySnapshot.currentVersion,
+      targetVersion: applySnapshot.targetVersion,
+      stepIds: applySnapshot.stepIds,
+      leaseFence: applySnapshot.leaseFence,
+      idempotencyKey: applySnapshot.idempotencyKey,
     });
 
     let applyResponse: Readonly<{

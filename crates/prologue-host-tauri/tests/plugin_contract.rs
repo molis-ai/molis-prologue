@@ -4,9 +4,10 @@ use prologue_host_contract::{
     COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS, command_set, full_command_set,
     sha256_digest,
 };
+use prologue_storage::StorageError;
 use serde_json::{Value, json};
 use tauri::{
-    WebviewWindowBuilder,
+    Manager, WebviewWindowBuilder,
     ipc::{CallbackFn, InvokeBody},
     test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets},
     webview::InvokeRequest,
@@ -154,6 +155,386 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
     assert_eq!(COMMAND_NAMES.len(), 27);
     assert_eq!(command_set().len(), 27);
     let _initializer = prologue_host_tauri::init::<tauri::test::MockRuntime>;
+}
+
+#[test]
+fn mutation_recovery_inspection_reuses_existing_command_topology() {
+    assert_eq!(COMMAND_NAMES.len(), 27);
+    assert_eq!(command_set().len(), 27);
+    assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
+    assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
+
+    let mut context = mock_context(noop_assets());
+    for command in [
+        "plugin:prologue-host|handshake_v1",
+        "plugin:prologue-host|clock_sample_v1",
+        "plugin:prologue-host|lease_acquire_v1",
+        "plugin:prologue-host|atomic_commit_v1",
+        "plugin:prologue-host|atomic_get_v1",
+        "plugin:prologue-host|schema_inspect_v1",
+        "plugin:prologue-host|secure_destroy_v1",
+    ] {
+        context
+            .runtime_authority_mut()
+            .__allow_command(command.to_owned(), Default::default());
+    }
+    let app = mock_builder()
+        .plugin(plugin_under_test::init_for_test())
+        .build(context)
+        .expect("recovery plugin test app");
+    let webview = WebviewWindowBuilder::new(&app, "recovery", Default::default())
+        .build()
+        .expect("recovery webview");
+    let handshake = invoke(
+        &webview,
+        "plugin:prologue-host|handshake_v1",
+        handshake_request(&"A".repeat(43)),
+    )
+    .expect("recovery handshake");
+    assert_eq!(
+        handshake.get("status"),
+        Some(&Value::String("ok".to_owned())),
+        "unexpected handshake envelope: {handshake}",
+    );
+    let owner_subject_id = handshake
+        .pointer("/value/identityProof/ownerSubjectId")
+        .and_then(Value::as_str)
+        .expect("attested owner")
+        .to_owned();
+    let owner_digest =
+        plugin_under_test::test_owner_digest("com.prologue.plugin-contract", &owner_subject_id);
+    let caller_fingerprint = |id: &str| {
+        let caller_frame = format!(
+            "{{\"ownerDigest\":{},\"kind\":\"settings\",\"id\":{},\"expectedRevision\":0,\"codecId\":\"utf8\",\"codecVersion\":1,\"valueDigest\":null,\"leaseKey\":null,\"leaseFence\":null}}",
+            serde_json::to_string(&owner_digest).expect("owner JSON"),
+            serde_json::to_string(id).expect("id JSON"),
+        );
+        sha256_digest(format!("prologue-atomic-commit-v1\0{caller_frame}").as_bytes())
+    };
+    let owner = || {
+        json!({
+            "appId": "com.prologue.plugin-contract",
+            "ownerSubjectId": owner_subject_id,
+        })
+    };
+    let atomic_payload = |id: &str, fingerprint: &str| {
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": owner(),
+                "kind": "settings",
+                "id": id,
+                "expectedRevision": 0,
+                "codecId": "utf8",
+                "codecVersion": 1,
+                "valueDigest": null,
+                "idempotencyKey": "atomic-recovery",
+                "inputFingerprint": fingerprint,
+            }
+        })
+    };
+    let mismatch = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_get_v1",
+        atomic_payload(
+            "alpha",
+            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ),
+    )
+    .expect("caller mismatch envelope");
+    assert_eq!(envelope_code(&mismatch), Some("RUNTIME_OPTIONS_INVALID"));
+    let atomic = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_get_v1",
+        atomic_payload("alpha", &caller_fingerprint("alpha")),
+    )
+    .expect("atomic recovery inspect");
+    assert_eq!(atomic.pointer("/value/kind"), Some(&json!("absent")));
+    assert_eq!(
+        atomic.pointer("/value/current/kind"),
+        Some(&json!("absent"))
+    );
+    let clock = invoke(
+        &webview,
+        "plugin:prologue-host|clock_sample_v1",
+        json!({ "schemaVersion": 1, "payload": {} }),
+    )
+    .expect("recovery clock");
+    let commit = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_commit_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "owner": owner(),
+                "kind": "settings",
+                "id": "alpha",
+                "expectedRevision": 0,
+                "value": null,
+                "codecId": "utf8",
+                "codecVersion": 1,
+                "idempotencyKey": "atomic-recovery",
+                "inputFingerprint": caller_fingerprint("alpha"),
+                "clock": clock.get("value").expect("clock value"),
+            }
+        }),
+    )
+    .expect("legacy atomic commit");
+    assert_eq!(commit.pointer("/value/revision"), Some(&json!(1)));
+    let committed = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_get_v1",
+        atomic_payload("alpha", &caller_fingerprint("alpha")),
+    )
+    .expect("committed atomic inspection");
+    assert_eq!(committed.pointer("/value/kind"), Some(&json!("committed")));
+    assert_eq!(
+        committed.pointer("/value/receipt/inputFingerprint"),
+        Some(&json!(caller_fingerprint("alpha"))),
+    );
+    let conflict = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_get_v1",
+        atomic_payload("different", &caller_fingerprint("different")),
+    )
+    .expect("atomic identity conflict");
+    assert_eq!(conflict.pointer("/value/kind"), Some(&json!("conflict")));
+    let atomic_legacy = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_get_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "owner": owner(),
+                "kind": "settings",
+                "id": "alpha",
+                "codecId": "utf8",
+                "codecVersion": 1,
+            }
+        }),
+    )
+    .expect("legacy atomic get");
+    assert_eq!(atomic_legacy.pointer("/value"), Some(&Value::Null));
+
+    let lease_clock = invoke(
+        &webview,
+        "plugin:prologue-host|clock_sample_v1",
+        json!({ "schemaVersion": 1, "payload": {} }),
+    )
+    .expect("atomic lease clock");
+    let lease = invoke(
+        &webview,
+        "plugin:prologue-host|lease_acquire_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "owner": owner(),
+                "key": "settings-lease",
+                "holder": "atomic-recovery",
+                "ttlMs": 100,
+                "clock": lease_clock.get("value").expect("lease clock value"),
+            }
+        }),
+    )
+    .expect("atomic recovery lease");
+    let lease_fence = lease
+        .pointer("/value/fence")
+        .and_then(Value::as_str)
+        .expect("atomic recovery fence")
+        .to_owned();
+    let leased_caller_frame = format!(
+        "{{\"ownerDigest\":{},\"kind\":\"settings\",\"id\":\"leased\",\"expectedRevision\":0,\"codecId\":\"utf8\",\"codecVersion\":1,\"valueDigest\":null,\"leaseKey\":\"settings-lease\",\"leaseFence\":{}}}",
+        serde_json::to_string(&owner_digest).expect("owner JSON"),
+        serde_json::to_string(&lease_fence).expect("lease fence JSON"),
+    );
+    let leased_caller_fingerprint =
+        sha256_digest(format!("prologue-atomic-commit-v1\0{leased_caller_frame}").as_bytes());
+    let commit_clock = invoke(
+        &webview,
+        "plugin:prologue-host|clock_sample_v1",
+        json!({ "schemaVersion": 1, "payload": {} }),
+    )
+    .expect("leased atomic clock");
+    let leased_commit = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_commit_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "owner": owner(),
+                "kind": "settings",
+                "id": "leased",
+                "expectedRevision": 0,
+                "value": null,
+                "codecId": "utf8",
+                "codecVersion": 1,
+                "idempotencyKey": "atomic-recovery-lease",
+                "inputFingerprint": leased_caller_fingerprint,
+                "leaseKey": "settings-lease",
+                "leaseFence": lease_fence,
+                "clock": commit_clock.get("value").expect("commit clock value"),
+            }
+        }),
+    )
+    .expect("leased legacy atomic commit");
+    assert_eq!(leased_commit.pointer("/value/revision"), Some(&json!(1)));
+    let leased_inspection = invoke(
+        &webview,
+        "plugin:prologue-host|atomic_get_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": owner(),
+                "kind": "settings",
+                "id": "leased",
+                "expectedRevision": 0,
+                "codecId": "utf8",
+                "codecVersion": 1,
+                "valueDigest": null,
+                "leaseKey": "settings-lease",
+                "leaseFence": lease_fence,
+                "idempotencyKey": "atomic-recovery-lease",
+                "inputFingerprint": leased_caller_fingerprint,
+            }
+        }),
+    )
+    .expect("leased atomic inspection");
+    assert_eq!(
+        leased_inspection.pointer("/value/kind"),
+        Some(&json!("committed")),
+    );
+
+    let schema = invoke(
+        &webview,
+        "plugin:prologue-host|schema_inspect_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": owner(),
+                "namespace": owner_digest,
+                "currentVersion": 0,
+                "targetVersion": 1,
+                "stepIds": ["runtime-schema.compat-epoch:0-1"],
+                "idempotencyKey": "schema-recovery",
+            }
+        }),
+    )
+    .expect("schema recovery inspect");
+    assert_eq!(schema.pointer("/value/kind"), Some(&json!("absent")));
+    let schema_legacy = invoke(
+        &webview,
+        "plugin:prologue-host|schema_inspect_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": { "owner": owner(), "namespace": owner_digest }
+        }),
+    )
+    .expect("legacy schema inspect");
+    assert_eq!(
+        schema_legacy.pointer("/value/currentVersion"),
+        Some(&json!(0))
+    );
+
+    let secure = invoke(
+        &webview,
+        "plugin:prologue-host|secure_destroy_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": owner(),
+                "ref": { "kind": "secure-content", "id": "secure:missing", "revision": 1 },
+                "expectedRevision": 1,
+                "idempotencyKey": "secure-recovery",
+            }
+        }),
+    )
+    .expect("secure recovery inspect");
+    assert_eq!(secure.pointer("/value/kind"), Some(&json!("unknown")));
+
+    app.state::<plugin_under_test::HostState>()
+        .store
+        .immediate(|transaction| {
+            transaction
+                .execute(
+                    "INSERT INTO secure_idempotency
+                     (owner_digest, operation, idempotency_key, fingerprint, receipt_json)
+                     VALUES (?1, 'destroy', 'secure-ambiguous', ?2, X'00')",
+                    [
+                        owner_digest.as_str(),
+                        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    ],
+                )
+                .map(|_| ())
+                .map_err(|_| StorageError::Unavailable)
+        })
+        .expect("insert type-ambiguous secure receipt");
+    let purge_uncertain = invoke(
+        &webview,
+        "plugin:prologue-host|secure_destroy_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": owner(),
+                "ref": { "kind": "secure-content", "id": "secure:ambiguous", "revision": 1 },
+                "expectedRevision": 1,
+                "idempotencyKey": "secure-ambiguous",
+            }
+        }),
+    )
+    .expect("secure ambiguous read error envelope");
+    assert_eq!(envelope_code(&purge_uncertain), Some("PURGE_UNCERTAIN"));
+    assert_eq!(
+        purge_uncertain.pointer("/error/retry"),
+        Some(&json!("never"))
+    );
+    assert_eq!(
+        purge_uncertain.pointer("/error/recovery"),
+        Some(&json!("reconcile_purge")),
+    );
+
+    app.state::<plugin_under_test::HostState>()
+        .store
+        .immediate(|transaction| {
+            transaction
+                .execute_batch("DROP TABLE secure_idempotency")
+                .map_err(|_| StorageError::Unavailable)
+        })
+        .expect("remove secure inspection ledger");
+    let unavailable = invoke(
+        &webview,
+        "plugin:prologue-host|secure_destroy_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "mode": "inspect",
+                "owner": owner(),
+                "ref": { "kind": "secure-content", "id": "secure:missing", "revision": 1 },
+                "expectedRevision": 1,
+                "idempotencyKey": "secure-recovery",
+            }
+        }),
+    )
+    .expect("secure operational read error envelope");
+    assert_eq!(
+        envelope_code(&unavailable),
+        Some("SECURE_CONTENT_UNAVAILABLE")
+    );
+    assert_eq!(
+        unavailable.pointer("/error/retry"),
+        Some(&json!("after_capability_change")),
+    );
+    assert_eq!(
+        unavailable.pointer("/error/recovery"),
+        Some(&json!("upgrade_host"))
+    );
+
+    assert_eq!(COMMAND_NAMES.len(), 27);
+    assert_eq!(command_set().len(), 27);
 }
 
 #[test]
@@ -636,13 +1017,24 @@ fn schema_apply_uses_runtime_schema_lease_and_current_fence() {
 
     let source = include_str!("../src/lib.rs");
     let fingerprint_start = source
-        .find("let server_fingerprint = fingerprint(\n        \"prologue-schema-apply-v1\"")
-        .expect("schema fingerprint source");
+        .find("fn schema_apply_server_fingerprint(")
+        .expect("shared schema fingerprint source");
     let fingerprint_end = source[fingerprint_start..]
-        .find("let receipt = schema::apply")
+        .find("fn secure_destroy_server_fingerprint(")
         .map(|offset| fingerprint_start + offset)
-        .expect("schema apply source");
+        .expect("shared schema fingerprint boundary");
     let fingerprint_source = &source[fingerprint_start..fingerprint_end];
+    let apply_handler_start = source
+        .find("fn handle_schema_apply(state")
+        .expect("schema apply handler source");
+    let apply_handler_end = source[apply_handler_start..]
+        .find("let receipt = schema::apply")
+        .map(|offset| apply_handler_start + offset)
+        .expect("schema apply source");
+    assert!(
+        source[apply_handler_start..apply_handler_end].contains("schema_apply_server_fingerprint("),
+        "mutation must use the shared schema fingerprint owner",
+    );
     for field in [
         "ownerDigest",
         "namespace",

@@ -1057,6 +1057,7 @@ describe("ITEM-02 SecureContent boundary", () => {
       "SecureContentBackendErrorCode",
       "SecureContentBackendResult",
       "SecureContentBackend",
+      "snapshotSecureDestroyInput",
       "createSecureContentBoundary",
     ]);
     expect(source).not.toMatch(/\b(?:crypto|webcrypto|aes|base64|map|date|random|read|decrypt|debug)\b/i);

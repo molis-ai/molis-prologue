@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "topology": {
+    "commandCount": 27,
+    "capabilityCount": 9,
+    "bridgeMethodCount": 27
+  },
+  "variants": [
+    {
+      "operation": "atomic",
+      "commandId": "plugin:prologue-host|atomic_get_v1",
+      "bridgeMethod": "atomicGet",
+      "legacyRequestKeys": ["owner", "kind", "id", "codecId", "codecVersion"],
+      "inspectRequestKeys": ["mode", "owner", "kind", "id", "expectedRevision", "codecId", "codecVersion", "valueDigest", "idempotencyKey", "inputFingerprint"],
+      "inspectLeaseRequestKeys": ["mode", "owner", "kind", "id", "expectedRevision", "codecId", "codecVersion", "valueDigest", "leaseKey", "leaseFence", "idempotencyKey", "inputFingerprint"],
+      "inspectionKinds": ["absent", "committed", "conflict"],
+      "currentKinds": ["absent", "live", "tombstone"]
+    },
+    {
+      "operation": "journal",
+      "commandId": "plugin:prologue-host|journal_append_v1",
+      "bridgeMethod": "journalAppend",
+      "legacyRequestKeys": ["mode", "owner", "streamKey", "expectedPhysicalOffset", "bytes", "clock"],
+      "inspectRequestKeys": ["mode", "owner", "streamKey", "identity"],
+      "inspectionKinds": ["absent", "committed", "conflict"]
+    },
+    {
+      "operation": "schema",
+      "commandId": "plugin:prologue-host|schema_inspect_v1",
+      "bridgeMethod": "schemaInspect",
+      "legacyRequestKeys": ["owner", "namespace"],
+      "inspectRequestKeys": ["mode", "owner", "namespace", "currentVersion", "targetVersion", "stepIds", "idempotencyKey"],
+      "inspectionKinds": ["absent", "committed", "conflict"]
+    },
+    {
+      "operation": "secure",
+      "commandId": "plugin:prologue-host|secure_destroy_v1",
+      "bridgeMethod": "secureDestroy",
+      "legacyRequestKeys": ["owner", "ref", "expectedRevision", "idempotencyKey"],
+      "inspectRequestKeys": ["mode", "owner", "ref", "expectedRevision", "idempotencyKey"],
+      "inspectionKinds": ["committed", "conflict", "not_committed", "unknown"]
+    }
+  ]
+}

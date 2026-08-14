@@ -2,21 +2,32 @@ use std::{
     cell::Cell,
     fs,
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc, Barrier,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
 };
 
 use prologue_host_contract::sha256_digest;
 use prologue_storage::{
     SqliteStore, StorageError,
-    atomic::{AtomicCommit, commit, get, list},
+    atomic::{
+        AtomicCommit, AtomicCommitInspection, AtomicCommitRecoveryInspection, AtomicTargetFact,
+        commit, get, inspect_commit, list,
+    },
     journal::{
         JournalAppend, JournalAppendIdentity, JournalAppendInspection, JournalLease, append,
         inspect_append, read,
     },
     lease::{LeaseClock, acquire, assert_current_fence, renew},
-    schema::{SchemaApply, apply, inspect},
+    schema::{
+        SchemaApply, SchemaApplyInspection, SchemaApplyRecoveryInspection, apply, inspect,
+        inspect_apply,
+    },
     secure_content::{
-        SecureAuthorize, SecureCreate, SecureMaterial, authorize, create_with, destroy, load,
+        SecureAuthorize, SecureCreate, SecureDestroyInspection, SecureDestroyRecoveryInspection,
+        SecureMaterial, authorize, create_with, destroy, inspect_destroy, load,
     },
     sqlite::MutationClock,
 };
@@ -867,4 +878,640 @@ fn permission_snapshot_kind_is_reserved_before_clock_and_sql() {
             .expect("generic get remains available")
             .is_none()
     );
+}
+
+#[test]
+fn mutation_recovery_inspection_reopens_and_rejects_corrupt_relations() {
+    const FINGERPRINT: &str =
+        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const CHANGED: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let path = temp_database("mutation-recovery-inspection");
+    let value_digest = sha256_digest(b"A");
+    let schema_steps = vec!["runtime-schema.compat-epoch:0-1".to_owned()];
+    let schema_fingerprint = sha256_digest(b"prologue-schema-apply-v1\0schema-recovery-inspection");
+    let secure_fingerprint =
+        sha256_digest(b"prologue-secure-destroy-v1\0secure-recovery-inspection");
+    let secure_receipt_digest = sha256_digest(
+        format!("prologue-secure-destroy-receipt-v1\0{OWNER}\0secure:recovery\01").as_bytes(),
+    );
+
+    {
+        let store = SqliteStore::open(&path).expect("store");
+        assert_eq!(
+            inspect_commit(
+                &store,
+                AtomicCommitInspection {
+                    owner_digest: OWNER,
+                    kind: "kind",
+                    id: "id",
+                    expected_revision: 0,
+                    codec_id: "utf8",
+                    codec_version: 1,
+                    value_digest: Some(&value_digest),
+                    lease_key: None,
+                    lease_fence: None,
+                    idempotency_key: "atomic-recovery",
+                    fingerprint: FINGERPRINT,
+                },
+            ),
+            Ok(AtomicCommitRecoveryInspection::Absent {
+                current: AtomicTargetFact::Absent,
+            }),
+        );
+        commit(
+            &store,
+            atomic_input(0, Some(b"A"), "atomic-recovery", FINGERPRINT, 1),
+        )
+        .expect("atomic commit");
+
+        let lease = acquire(
+            &store,
+            OWNER,
+            "runtime-schema",
+            "recovery",
+            100,
+            lease_clock(10),
+        )
+        .expect("schema lease");
+        assert!(matches!(
+            inspect_apply(
+                &store,
+                SchemaApplyInspection {
+                    owner_digest: OWNER,
+                    namespace: "runtime",
+                    current_version: 0,
+                    target_version: 1,
+                    step_ids: &schema_steps,
+                    idempotency_key: "schema-recovery",
+                    fingerprint: &schema_fingerprint,
+                },
+            ),
+            Ok(SchemaApplyRecoveryInspection::Absent {
+                state: prologue_storage::schema::SchemaInspection {
+                    current_version: 0,
+                    ..
+                },
+            })
+        ));
+        apply(
+            &store,
+            SchemaApply {
+                owner_digest: OWNER,
+                namespace: "runtime",
+                current_version: 0,
+                target_version: 1,
+                step_ids: &schema_steps,
+                lease_key: "runtime-schema",
+                lease_fence: lease.fence,
+                idempotency_key: "schema-recovery",
+                fingerprint: &schema_fingerprint,
+                clock: mutation_clock(11),
+            },
+        )
+        .expect("schema apply");
+
+        create_with(
+            &store,
+            SecureCreate {
+                owner_digest: OWNER,
+                operation: "provision",
+                idempotency_key: "secure-create",
+                fingerprint: FINGERPRINT,
+                ref_id: "secure:recovery",
+                content_kind: "key_scope",
+                aad_digest: FINGERPRINT,
+                digest: FINGERPRINT,
+            },
+            || {
+                Ok(SecureMaterial {
+                    ciphertext: None,
+                    ciphertext_nonce: None,
+                    wrapped_key: vec![7; 32],
+                    wrapped_key_nonce: vec![8; 12],
+                })
+            },
+        )
+        .expect("secure create");
+        assert_eq!(
+            inspect_destroy(
+                &store,
+                SecureDestroyInspection {
+                    owner_digest: OWNER,
+                    ref_id: "secure:recovery",
+                    expected_revision: 1,
+                    idempotency_key: "secure-destroy",
+                    fingerprint: &secure_fingerprint,
+                },
+            ),
+            Ok(SecureDestroyRecoveryInspection::NotCommitted { active_revision: 1 }),
+        );
+        destroy(
+            &store,
+            OWNER,
+            "secure:recovery",
+            1,
+            "secure-destroy",
+            &secure_fingerprint,
+            &secure_receipt_digest,
+        )
+        .expect("secure destroy");
+    }
+
+    let reopened = SqliteStore::open(&path).expect("reopen");
+    assert!(matches!(
+        inspect_commit(
+            &reopened,
+            AtomicCommitInspection {
+                owner_digest: OWNER,
+                kind: "kind",
+                id: "id",
+                expected_revision: 0,
+                codec_id: "utf8",
+                codec_version: 1,
+                value_digest: Some(&value_digest),
+                lease_key: None,
+                lease_fence: None,
+                idempotency_key: "atomic-recovery",
+                fingerprint: FINGERPRINT,
+            },
+        ),
+        Ok(AtomicCommitRecoveryInspection::Committed { .. })
+    ));
+    assert_eq!(
+        inspect_commit(
+            &reopened,
+            AtomicCommitInspection {
+                owner_digest: OWNER,
+                kind: "kind",
+                id: "id",
+                expected_revision: 0,
+                codec_id: "utf8",
+                codec_version: 1,
+                value_digest: Some(&value_digest),
+                lease_key: None,
+                lease_fence: None,
+                idempotency_key: "atomic-recovery",
+                fingerprint: CHANGED,
+            },
+        ),
+        Ok(AtomicCommitRecoveryInspection::Conflict),
+    );
+    assert!(matches!(
+        inspect_apply(
+            &reopened,
+            SchemaApplyInspection {
+                owner_digest: OWNER,
+                namespace: "runtime",
+                current_version: 0,
+                target_version: 1,
+                step_ids: &schema_steps,
+                idempotency_key: "schema-recovery",
+                fingerprint: &schema_fingerprint,
+            },
+        ),
+        Ok(SchemaApplyRecoveryInspection::Committed { .. })
+    ));
+    assert_eq!(
+        inspect_apply(
+            &reopened,
+            SchemaApplyInspection {
+                owner_digest: OWNER,
+                namespace: "runtime",
+                current_version: 0,
+                target_version: 1,
+                step_ids: &schema_steps,
+                idempotency_key: "schema-recovery",
+                fingerprint: CHANGED,
+            },
+        ),
+        Ok(SchemaApplyRecoveryInspection::Conflict),
+    );
+    assert!(matches!(
+        inspect_destroy(
+            &reopened,
+            SecureDestroyInspection {
+                owner_digest: OWNER,
+                ref_id: "secure:recovery",
+                expected_revision: 1,
+                idempotency_key: "secure-destroy",
+                fingerprint: &secure_fingerprint,
+            },
+        ),
+        Ok(SecureDestroyRecoveryInspection::Committed { .. })
+    ));
+    assert_eq!(
+        inspect_destroy(
+            &reopened,
+            SecureDestroyInspection {
+                owner_digest: OWNER,
+                ref_id: "secure:recovery",
+                expected_revision: 1,
+                idempotency_key: "secure-destroy",
+                fingerprint: CHANGED,
+            },
+        ),
+        Ok(SecureDestroyRecoveryInspection::Conflict),
+    );
+    commit(
+        &reopened,
+        atomic_input(1, Some(b"B"), "atomic-higher", CHANGED, 12),
+    )
+    .expect("later atomic mutation");
+    assert!(matches!(
+        inspect_commit(
+            &reopened,
+            AtomicCommitInspection {
+                owner_digest: OWNER,
+                kind: "kind",
+                id: "id",
+                expected_revision: 0,
+                codec_id: "utf8",
+                codec_version: 1,
+                value_digest: Some(&value_digest),
+                lease_key: None,
+                lease_fence: None,
+                idempotency_key: "atomic-recovery",
+                fingerprint: FINGERPRINT,
+            },
+        ),
+        Ok(AtomicCommitRecoveryInspection::Committed { .. })
+    ));
+    drop(reopened);
+
+    let connection = rusqlite::Connection::open(&path).expect("invalid boolean connection");
+    connection
+        .execute(
+            "UPDATE atomic_records SET deleted = 2 WHERE owner_digest = ?1 AND kind = 'kind' AND id = 'id'",
+            [OWNER],
+        )
+        .expect("corrupt atomic deleted flag");
+    drop(connection);
+    let invalid_boolean = SqliteStore::open(&path).expect("invalid boolean reopen");
+    assert_eq!(
+        inspect_commit(
+            &invalid_boolean,
+            AtomicCommitInspection {
+                owner_digest: OWNER,
+                kind: "kind",
+                id: "id",
+                expected_revision: 0,
+                codec_id: "utf8",
+                codec_version: 1,
+                value_digest: Some(&value_digest),
+                lease_key: None,
+                lease_fence: None,
+                idempotency_key: "atomic-recovery",
+                fingerprint: FINGERPRINT,
+            },
+        ),
+        Err(StorageError::Corrupt),
+    );
+    drop(invalid_boolean);
+    rusqlite::Connection::open(&path)
+        .expect("restore boolean connection")
+        .execute(
+            "UPDATE atomic_records SET deleted = 0 WHERE owner_digest = ?1 AND kind = 'kind' AND id = 'id'",
+            [OWNER],
+        )
+        .expect("restore atomic deleted flag");
+
+    let connection = rusqlite::Connection::open(&path).expect("corruption connection");
+    connection
+        .execute(
+            "UPDATE atomic_idempotency SET receipt_json = '{}' WHERE idempotency_key = 'atomic-recovery'",
+            [],
+        )
+        .expect("corrupt atomic receipt");
+    connection
+        .execute(
+            "DELETE FROM schema_steps WHERE step_id = 'runtime-schema.compat-epoch:0-1'",
+            [],
+        )
+        .expect("remove schema step");
+    connection
+        .execute(
+            "UPDATE secure_content SET wrapped_key = X'01' WHERE ref_id = 'secure:recovery'",
+            [],
+        )
+        .expect("restore half secure key");
+    drop(connection);
+    let corrupt = SqliteStore::open(&path).expect("corrupt reopen");
+    assert_eq!(
+        inspect_commit(
+            &corrupt,
+            AtomicCommitInspection {
+                owner_digest: OWNER,
+                kind: "kind",
+                id: "id",
+                expected_revision: 0,
+                codec_id: "utf8",
+                codec_version: 1,
+                value_digest: Some(&value_digest),
+                lease_key: None,
+                lease_fence: None,
+                idempotency_key: "atomic-recovery",
+                fingerprint: FINGERPRINT,
+            },
+        ),
+        Err(StorageError::Corrupt),
+    );
+    assert_eq!(
+        inspect_apply(
+            &corrupt,
+            SchemaApplyInspection {
+                owner_digest: OWNER,
+                namespace: "runtime",
+                current_version: 0,
+                target_version: 1,
+                step_ids: &schema_steps,
+                idempotency_key: "schema-recovery",
+                fingerprint: &schema_fingerprint,
+            },
+        ),
+        Err(StorageError::Corrupt),
+    );
+    assert_eq!(
+        inspect_destroy(
+            &corrupt,
+            SecureDestroyInspection {
+                owner_digest: OWNER,
+                ref_id: "secure:recovery",
+                expected_revision: 1,
+                idempotency_key: "secure-destroy",
+                fingerprint: &secure_fingerprint,
+            },
+        ),
+        Err(StorageError::PurgeUncertain),
+    );
+    drop(corrupt);
+    let _ = fs::remove_file(path);
+
+    let concurrent = Arc::new(SqliteStore::open_in_memory().expect("concurrent store"));
+    let barrier = Arc::new(Barrier::new(2));
+    let writer_store = Arc::clone(&concurrent);
+    let writer_barrier = Arc::clone(&barrier);
+    let writer = thread::spawn(move || {
+        writer_barrier.wait();
+        commit(
+            &writer_store,
+            atomic_input(0, Some(b"A"), "concurrent-recovery", FINGERPRINT, 1),
+        )
+    });
+    let reader_store = Arc::clone(&concurrent);
+    let reader_barrier = Arc::clone(&barrier);
+    let reader = thread::spawn(move || {
+        let digest = sha256_digest(b"A");
+        reader_barrier.wait();
+        inspect_commit(
+            &reader_store,
+            AtomicCommitInspection {
+                owner_digest: OWNER,
+                kind: "kind",
+                id: "id",
+                expected_revision: 0,
+                codec_id: "utf8",
+                codec_version: 1,
+                value_digest: Some(&digest),
+                lease_key: None,
+                lease_fence: None,
+                idempotency_key: "concurrent-recovery",
+                fingerprint: FINGERPRINT,
+            },
+        )
+    });
+    writer
+        .join()
+        .expect("writer thread")
+        .expect("writer result");
+    match reader
+        .join()
+        .expect("reader thread")
+        .expect("reader result")
+    {
+        AtomicCommitRecoveryInspection::Absent {
+            current: AtomicTargetFact::Absent,
+        }
+        | AtomicCommitRecoveryInspection::Committed { .. } => {}
+        other => panic!("inspection observed a half relation: {other:?}"),
+    }
+
+    let concurrent_schema = Arc::new(SqliteStore::open_in_memory().expect("schema concurrent"));
+    let schema_lease = acquire(
+        &concurrent_schema,
+        OWNER,
+        "runtime-schema",
+        "schema-concurrent",
+        100,
+        lease_clock(20),
+    )
+    .expect("schema concurrent lease");
+    let schema_barrier = Arc::new(Barrier::new(2));
+    let writer_store = Arc::clone(&concurrent_schema);
+    let writer_barrier = Arc::clone(&schema_barrier);
+    let writer = thread::spawn(move || {
+        let steps = vec!["runtime-schema.concurrent:0-1".to_owned()];
+        let fingerprint = sha256_digest(b"prologue-schema-apply-v1\0schema-concurrent");
+        writer_barrier.wait();
+        apply(
+            &writer_store,
+            SchemaApply {
+                owner_digest: OWNER,
+                namespace: "runtime-concurrent",
+                current_version: 0,
+                target_version: 1,
+                step_ids: &steps,
+                lease_key: "runtime-schema",
+                lease_fence: schema_lease.fence,
+                idempotency_key: "schema-concurrent",
+                fingerprint: &fingerprint,
+                clock: mutation_clock(21),
+            },
+        )
+    });
+    let reader_store = Arc::clone(&concurrent_schema);
+    let reader_barrier = Arc::clone(&schema_barrier);
+    let reader = thread::spawn(move || {
+        let steps = vec!["runtime-schema.concurrent:0-1".to_owned()];
+        let fingerprint = sha256_digest(b"prologue-schema-apply-v1\0schema-concurrent");
+        reader_barrier.wait();
+        inspect_apply(
+            &reader_store,
+            SchemaApplyInspection {
+                owner_digest: OWNER,
+                namespace: "runtime-concurrent",
+                current_version: 0,
+                target_version: 1,
+                step_ids: &steps,
+                idempotency_key: "schema-concurrent",
+                fingerprint: &fingerprint,
+            },
+        )
+    });
+    writer
+        .join()
+        .expect("schema writer thread")
+        .expect("schema writer result");
+    match reader
+        .join()
+        .expect("schema reader thread")
+        .expect("schema reader result")
+    {
+        SchemaApplyRecoveryInspection::Absent { state } if state.current_version == 0 => {}
+        SchemaApplyRecoveryInspection::Committed { .. } => {}
+        other => panic!("schema inspection observed a half relation: {other:?}"),
+    }
+
+    let concurrent_secure = Arc::new(SqliteStore::open_in_memory().expect("secure concurrent"));
+    create_with(
+        &concurrent_secure,
+        SecureCreate {
+            owner_digest: OWNER,
+            operation: "provision",
+            idempotency_key: "secure-concurrent-create",
+            fingerprint: FINGERPRINT,
+            ref_id: "secure:concurrent",
+            content_kind: "key_scope",
+            aad_digest: FINGERPRINT,
+            digest: FINGERPRINT,
+        },
+        || {
+            Ok(SecureMaterial {
+                ciphertext: None,
+                ciphertext_nonce: None,
+                wrapped_key: vec![9; 32],
+                wrapped_key_nonce: vec![10; 12],
+            })
+        },
+    )
+    .expect("secure concurrent create");
+    let secure_barrier = Arc::new(Barrier::new(2));
+    let writer_store = Arc::clone(&concurrent_secure);
+    let writer_barrier = Arc::clone(&secure_barrier);
+    let writer = thread::spawn(move || {
+        let fingerprint = sha256_digest(b"prologue-secure-destroy-v1\0secure-concurrent");
+        let receipt_digest = sha256_digest(
+            format!("prologue-secure-destroy-receipt-v1\0{OWNER}\0secure:concurrent\01").as_bytes(),
+        );
+        writer_barrier.wait();
+        destroy(
+            &writer_store,
+            OWNER,
+            "secure:concurrent",
+            1,
+            "secure-concurrent-destroy",
+            &fingerprint,
+            &receipt_digest,
+        )
+    });
+    let reader_store = Arc::clone(&concurrent_secure);
+    let reader_barrier = Arc::clone(&secure_barrier);
+    let reader = thread::spawn(move || {
+        let fingerprint = sha256_digest(b"prologue-secure-destroy-v1\0secure-concurrent");
+        reader_barrier.wait();
+        inspect_destroy(
+            &reader_store,
+            SecureDestroyInspection {
+                owner_digest: OWNER,
+                ref_id: "secure:concurrent",
+                expected_revision: 1,
+                idempotency_key: "secure-concurrent-destroy",
+                fingerprint: &fingerprint,
+            },
+        )
+    });
+    writer
+        .join()
+        .expect("secure writer thread")
+        .expect("secure writer result");
+    match reader
+        .join()
+        .expect("secure reader thread")
+        .expect("secure reader result")
+    {
+        SecureDestroyRecoveryInspection::NotCommitted { active_revision: 1 }
+        | SecureDestroyRecoveryInspection::Committed { .. } => {}
+        other => panic!("secure inspection observed a half relation: {other:?}"),
+    }
+}
+
+#[test]
+fn secure_destroy_inspection_separates_operational_reads_from_ambiguous_types() {
+    const FINGERPRINT: &str =
+        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let unavailable_path = temp_database("secure-inspection-unavailable");
+    let unavailable_store = SqliteStore::open(&unavailable_path).expect("unavailable seed store");
+    rusqlite::Connection::open(&unavailable_path)
+        .expect("unavailable mutation connection")
+        .execute_batch("DROP TABLE secure_idempotency")
+        .expect("remove secure inspection ledger");
+    assert_eq!(
+        inspect_destroy(
+            &unavailable_store,
+            SecureDestroyInspection {
+                owner_digest: OWNER,
+                ref_id: "secure:unavailable",
+                expected_revision: 1,
+                idempotency_key: "secure-unavailable",
+                fingerprint: FINGERPRINT,
+            },
+        ),
+        Err(StorageError::SecureContentUnavailable),
+    );
+    drop(unavailable_store);
+    let _ = fs::remove_file(unavailable_path);
+
+    let ambiguous_path = temp_database("secure-inspection-ambiguous-type");
+    let ambiguous_store = SqliteStore::open(&ambiguous_path).expect("ambiguous seed store");
+    rusqlite::Connection::open(&ambiguous_path)
+        .expect("ambiguous mutation connection")
+        .execute(
+            "INSERT INTO secure_idempotency
+             (owner_digest, operation, idempotency_key, fingerprint, receipt_json)
+             VALUES (?1, 'destroy', 'secure-ambiguous', ?2, X'00')",
+            [OWNER, FINGERPRINT],
+        )
+        .expect("insert type-ambiguous secure receipt");
+    assert_eq!(
+        inspect_destroy(
+            &ambiguous_store,
+            SecureDestroyInspection {
+                owner_digest: OWNER,
+                ref_id: "secure:ambiguous",
+                expected_revision: 1,
+                idempotency_key: "secure-ambiguous",
+                fingerprint: FINGERPRINT,
+            },
+        ),
+        Err(StorageError::PurgeUncertain),
+    );
+    drop(ambiguous_store);
+    let _ = fs::remove_file(ambiguous_path);
+
+    let corrupt_path = temp_database("secure-inspection-native-corrupt");
+    let corrupt_store = SqliteStore::open(&corrupt_path).expect("native corruption seed store");
+    rusqlite::Connection::open(&corrupt_path)
+        .expect("native corruption connection")
+        .execute_batch(
+            "PRAGMA writable_schema = ON;
+             UPDATE sqlite_schema SET rootpage = 2147483647
+             WHERE type = 'table' AND name = 'secure_idempotency';
+             PRAGMA schema_version = 2147483646;
+             PRAGMA writable_schema = OFF;",
+        )
+        .expect("install native corrupt root page");
+    assert_eq!(
+        inspect_destroy(
+            &corrupt_store,
+            SecureDestroyInspection {
+                owner_digest: OWNER,
+                ref_id: "secure:corrupt",
+                expected_revision: 1,
+                idempotency_key: "secure-corrupt",
+                fingerprint: FINGERPRINT,
+            },
+        ),
+        Err(StorageError::PurgeUncertain),
+    );
+    drop(corrupt_store);
+    let _ = fs::remove_file(corrupt_path);
 }

@@ -494,7 +494,7 @@ function inspectAuthorizePreflight(input: unknown): AuthorizePreflight {
   });
 }
 
-function inspectDestroyPreflight(input: unknown): DestroyPreflight {
+export function snapshotSecureDestroyInput(input: unknown): DestroyPreflight {
   const values = inspectExactValues(input, [
     "owner",
     "ref",
@@ -849,7 +849,7 @@ async function destroySecureContent(
   input: unknown,
   backendDestroy: SecureContentBackend["destroy"],
 ): Promise<SecureContentDestroyReceipt> {
-  const preflight = inspectDestroyPreflight(input);
+  const preflight = snapshotSecureDestroyInput(input);
   const command = Object.freeze({
     owner: preflight.owner,
     ownerDigest: preflight.ownerDigest,

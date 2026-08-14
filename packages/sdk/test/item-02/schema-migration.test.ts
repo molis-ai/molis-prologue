@@ -1707,6 +1707,7 @@ describe("schema migration coordinator", () => {
     );
     expect([...source.matchAll(/^export function\s+([A-Za-z0-9_]+)/gm)].map((match) => match[1])).toEqual([
       "getCurrentRuntimeMigrationCatalog",
+      "snapshotSchemaApplyInput",
       "createSchemaMigrationCoordinator",
     ]);
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
@@ -1904,6 +1905,7 @@ describe("schema migration coordinator", () => {
 
     expect(exportNames).toEqual([
       "getCurrentRuntimeMigrationCatalog",
+      "snapshotSchemaApplyInput",
       "createSchemaMigrationCoordinator",
     ]);
     expect(new Set(imports)).toEqual(new Set([

@@ -2,7 +2,20 @@ import { assertClockContinuity, validateClockReading } from "../../kernel/clock.
 import { createRuntimeHostError } from "../errors.js";
 import type { RuntimeHostError, RuntimeHostErrorCode } from "../errors.js";
 import { validateHostHandshakeReceipt } from "../manifest.js";
-import { createSecureContentBoundary } from "../secure-content.js";
+import {
+  createSecureContentBoundary,
+  snapshotSecureDestroyInput,
+} from "../secure-content.js";
+import { RECOVERY_INSPECTION } from "../recovery-inspection.js";
+import type {
+  AtomicCommitRecoveryInput,
+  AtomicCommitRecoveryInspection,
+  AtomicTargetFact,
+  MutationRecoveryInspectionPort,
+  RecoveryCapableHost,
+  SchemaApplyRecoveryInspection,
+  SecureDestroyRecoveryInspection,
+} from "../recovery-inspection.js";
 import type {
   AtomicStorePort,
   CanonicalStoreData,
@@ -28,6 +41,8 @@ import type {
 import {
   createDefaultTauriBridge,
 } from "./bridge.js";
+import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
+import { snapshotSchemaApplyInput } from "../../storage/schema-migration.js";
 import { createTauriAuthorizedRootPort } from "./authorized-root.js";
 import { createTauriPolicyReceiptPort } from "./policy-receipt.js";
 import {
@@ -272,6 +287,120 @@ function asStableError(error: unknown, fallback: RuntimeHostErrorCode): RuntimeH
   return isRuntimeHostError(error) ? error : createRuntimeHostError(fallback);
 }
 
+type RecoveryMode = "atomic" | "schema" | "secure";
+
+const RECOVERY_ERROR_CODES = Object.freeze({
+  atomic: Object.freeze([
+    "RUNTIME_OPTIONS_INVALID",
+    "RUNTIME_IDENTITY_REJECTED",
+    "HOST_TRANSPORT_UNAVAILABLE",
+    "HOST_RESPONSE_INVALID",
+    "STORAGE_CORRUPT",
+    "STORAGE_UNAVAILABLE",
+  ] as const satisfies readonly RuntimeHostErrorCode[]),
+  schema: Object.freeze([
+    "RUNTIME_OPTIONS_INVALID",
+    "RUNTIME_IDENTITY_REJECTED",
+    "HOST_TRANSPORT_UNAVAILABLE",
+    "HOST_RESPONSE_INVALID",
+    "SCHEMA_PATH_UNAVAILABLE",
+    "STORAGE_CORRUPT",
+    "STORAGE_UNAVAILABLE",
+  ] as const satisfies readonly RuntimeHostErrorCode[]),
+  secure: Object.freeze([
+    "RUNTIME_OPTIONS_INVALID",
+    "RUNTIME_IDENTITY_REJECTED",
+    "HOST_TRANSPORT_UNAVAILABLE",
+    "HOST_RESPONSE_INVALID",
+    "SECURE_CONTENT_UNAVAILABLE",
+    "PURGE_UNCERTAIN",
+  ] as const satisfies readonly RuntimeHostErrorCode[]),
+}) satisfies Readonly<Record<RecoveryMode, readonly RuntimeHostErrorCode[]>>;
+
+const CAPTURED_ERROR_IS_ERROR = (Error as ErrorConstructor & Readonly<{
+  isError?: (input: unknown) => boolean;
+}>).isError;
+
+function readRecoveryRejection(error: unknown, mode: RecoveryMode): RuntimeHostError | undefined {
+  try {
+    if (
+      typeof error !== "object" || error === null ||
+      typeof CAPTURED_ERROR_IS_ERROR !== "function" ||
+      !CAPTURED_ERROR_IS_ERROR(error) ||
+      Object.getPrototypeOf(error) !== Error.prototype ||
+      !Object.isFrozen(error)
+    ) {
+      return undefined;
+    }
+    const keys = Reflect.ownKeys(error);
+    const mandatory = ["stack", "message", "name", "code", "retry", "recovery"] as const;
+    const allowed = [...mandatory, "safeRef", "causeRef"];
+    if (
+      keys.length < mandatory.length || keys.length > allowed.length ||
+      keys.some((key) => typeof key !== "string" || !allowed.includes(key as typeof allowed[number])) ||
+      mandatory.some((key) => !keys.includes(key))
+    ) {
+      return undefined;
+    }
+    const values = new Map<string, unknown>();
+    for (const key of keys) {
+      if (typeof key !== "string") return undefined;
+      const descriptor = Object.getOwnPropertyDescriptor(error, key);
+      const enumerable = key !== "stack" && key !== "message" && key !== "name";
+      if (
+        !descriptor || !("value" in descriptor) || descriptor.enumerable !== enumerable ||
+        descriptor.configurable !== false || descriptor.writable !== false
+      ) {
+        return undefined;
+      }
+      values.set(key, descriptor.value);
+    }
+    const code = values.get("code");
+    const allowedCodes: readonly RuntimeHostErrorCode[] = RECOVERY_ERROR_CODES[mode];
+    if (
+      typeof code !== "string" ||
+      !allowedCodes.includes(code as RuntimeHostErrorCode) ||
+      values.get("name") !== "RuntimeHostError" ||
+      values.get("message") !== code ||
+      values.get("stack") !== undefined
+    ) {
+      return undefined;
+    }
+    const typedCode = code as RuntimeHostErrorCode;
+    const expected = createRuntimeHostError(typedCode);
+    const expectedRetry = Object.getOwnPropertyDescriptor(expected, "retry");
+    const expectedRecovery = Object.getOwnPropertyDescriptor(expected, "recovery");
+    if (
+      !expectedRetry || !("value" in expectedRetry) || values.get("retry") !== expectedRetry.value ||
+      !expectedRecovery || !("value" in expectedRecovery) || values.get("recovery") !== expectedRecovery.value
+    ) {
+      return undefined;
+    }
+    const safeRef = values.get("safeRef");
+    const causeRef = values.get("causeRef");
+    const context: { safeRef?: string; causeRef?: string } = {};
+    if (keys.includes("safeRef")) {
+      if (typeof safeRef !== "string") return undefined;
+      context.safeRef = safeRef;
+    }
+    if (keys.includes("causeRef")) {
+      if (typeof causeRef !== "string") return undefined;
+      context.causeRef = causeRef;
+    }
+    const rebuilt = createRuntimeHostError(typedCode, Object.freeze(context));
+    if (
+      rebuilt.code !== typedCode ||
+      (keys.includes("safeRef") && Object.getOwnPropertyDescriptor(rebuilt, "safeRef")?.value !== safeRef) ||
+      (keys.includes("causeRef") && Object.getOwnPropertyDescriptor(rebuilt, "causeRef")?.value !== causeRef)
+    ) {
+      return undefined;
+    }
+    return rebuilt;
+  } catch {
+    return undefined;
+  }
+}
+
 function isMonotonicReading(input: unknown): input is number {
   return typeof input === "number" && Number.isFinite(input) && input >= 0 && input <= Number.MAX_SAFE_INTEGER;
 }
@@ -454,6 +583,262 @@ function projectDestroy(value: unknown): Readonly<{ ref: ExactRef<"secure-conten
   return Object.freeze({ ref, keyDestroyed: true, cleanup: values[2], idempotencyKey: values[3] });
 }
 
+function isRevision(input: unknown, allowZero = false): input is number {
+  return typeof input === "number" &&
+    Number.isInteger(input) &&
+    !Object.is(input, -0) &&
+    input >= (allowZero ? 0 : 1) &&
+    input <= 2_147_483_647;
+}
+
+function isAtomicKind(input: unknown): input is string {
+  return typeof input === "string" &&
+    input.length >= 1 &&
+    input.length <= 128 &&
+    /^[a-z0-9]+(?:[._:-][a-z0-9]+)*$/.test(input);
+}
+
+function snapshotAtomicRecoveryInput(input: unknown): AtomicCommitRecoveryInput | undefined {
+  const values = readAllowed(
+    input,
+    [
+      "owner",
+      "kind",
+      "id",
+      "expectedRevision",
+      "codecId",
+      "codecVersion",
+      "valueDigest",
+      "idempotencyKey",
+      "inputFingerprint",
+    ],
+    [
+      "owner",
+      "kind",
+      "id",
+      "expectedRevision",
+      "codecId",
+      "codecVersion",
+      "valueDigest",
+      "leaseKey",
+      "leaseFence",
+      "idempotencyKey",
+      "inputFingerprint",
+    ],
+  );
+  const owner = values ? copyOwner(values.values[0]) : undefined;
+  if (!values || !owner) return undefined;
+  const candidate = Object.freeze({
+    owner,
+    kind: values.values[1],
+    id: values.values[2],
+    expectedRevision: values.values[3],
+    codecId: values.values[4],
+    codecVersion: values.values[5],
+    valueDigest: values.values[6],
+    ...(values.has("leaseKey") ? { leaseKey: values.value("leaseKey") } : {}),
+    ...(values.has("leaseFence") ? { leaseFence: values.value("leaseFence") } : {}),
+    idempotencyKey: values.values[7],
+    inputFingerprint: values.values[8],
+  }) as AtomicCommitRecoveryInput;
+  try {
+    const expectedFingerprint = computeAtomicCommitFingerprint(candidate);
+    return candidate.inputFingerprint === expectedFingerprint ? candidate : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function projectAtomicTargetFact(input: unknown): AtomicTargetFact | undefined {
+  const header = readAllowed(
+    input,
+    ["kind"],
+    ["kind", "revision", "codecId", "codecVersion", "valueDigest"],
+  );
+  if (!header) return undefined;
+  if (header.values[0] === "absent") {
+    return readExact(input, ["kind"])
+      ? Object.freeze({ kind: "absent" as const })
+      : undefined;
+  }
+  if (header.values[0] === "tombstone") {
+    const values = readExact(input, ["kind", "revision", "codecId", "codecVersion"]);
+    if (
+      !values ||
+      values[0] !== "tombstone" ||
+      !isRevision(values[1]) ||
+      !isAtomicKind(values[2]) ||
+      !isRevision(values[3])
+    ) return undefined;
+    return Object.freeze({
+      kind: "tombstone" as const,
+      revision: values[1],
+      codecId: values[2],
+      codecVersion: values[3],
+    });
+  }
+  if (header.values[0] !== "live") return undefined;
+  const values = readExact(input, ["kind", "revision", "codecId", "codecVersion", "valueDigest"]);
+  if (
+    !values ||
+    values[0] !== "live" ||
+    !isRevision(values[1]) ||
+    !isAtomicKind(values[2]) ||
+    !isRevision(values[3]) ||
+    !isDigest(values[4])
+  ) return undefined;
+  return Object.freeze({
+    kind: "live" as const,
+    revision: values[1],
+    codecId: values[2],
+    codecVersion: values[3],
+    valueDigest: values[4],
+  });
+}
+
+function projectAtomicRecoveryInspection(
+  input: unknown,
+  command: AtomicCommitRecoveryInput,
+): AtomicCommitRecoveryInspection | undefined {
+  const header = readAllowed(input, ["kind"], ["kind", "current", "receipt"]);
+  if (!header) return undefined;
+  if (header.values[0] === "conflict") {
+    return readExact(input, ["kind"])
+      ? Object.freeze({ kind: "conflict" as const })
+      : undefined;
+  }
+  if (header.values[0] === "absent") {
+    const values = readExact(input, ["kind", "current"]);
+    const current = values ? projectAtomicTargetFact(values[1]) : undefined;
+    return values && current
+      ? Object.freeze({ kind: "absent" as const, current })
+      : undefined;
+  }
+  if (header.values[0] !== "committed") return undefined;
+  const outer = readExact(input, ["kind", "receipt"]);
+  const values = outer
+    ? readExact(outer[1], ["ref", "previousRevision", "revision", "inputFingerprint", "valueDigest"])
+    : undefined;
+  const ref = values ? copyRef(values[0]) : undefined;
+  if (
+    !outer ||
+    !values ||
+    !ref ||
+    ref.kind !== command.kind ||
+    ref.id !== command.id ||
+    ref.revision !== command.expectedRevision + 1 ||
+    values[1] !== command.expectedRevision ||
+    values[2] !== command.expectedRevision + 1 ||
+    values[2] !== ref.revision ||
+    values[3] !== command.inputFingerprint ||
+    values[4] !== command.valueDigest
+  ) return undefined;
+  return Object.freeze({
+    kind: "committed" as const,
+    receipt: Object.freeze({
+      ref,
+      previousRevision: values[1] as number,
+      revision: values[2] as number,
+      inputFingerprint: values[3] as `sha256:${string}`,
+      valueDigest: values[4] as `sha256:${string}` | null,
+    }),
+  });
+}
+
+function projectSchemaRecoveryInspection(
+  input: unknown,
+  command: Readonly<{
+    currentVersion: number;
+    targetVersion: number;
+    stepIds: readonly string[];
+  }>,
+): SchemaApplyRecoveryInspection | undefined {
+  const header = readAllowed(input, ["kind"], ["kind", "state", "receipt"]);
+  if (!header) return undefined;
+  if (header.values[0] === "conflict") {
+    return readExact(input, ["kind"])
+      ? Object.freeze({ kind: "conflict" as const })
+      : undefined;
+  }
+  if (header.values[0] === "absent") {
+    const outer = readExact(input, ["kind", "state"]);
+    const values = outer ? readExact(outer[1], ["currentVersion", "integrityDigest"]) : undefined;
+    if (!values || !isRevision(values[0], true) || !isDigest(values[1])) return undefined;
+    return Object.freeze({
+      kind: "absent" as const,
+      state: Object.freeze({ currentVersion: values[0], integrityDigest: values[1] }),
+    });
+  }
+  if (header.values[0] !== "committed") return undefined;
+  const outer = readExact(input, ["kind", "receipt"]);
+  const values = outer
+    ? readExact(outer[1], ["currentVersion", "targetVersion", "stepReceipts"])
+    : undefined;
+  const steps = values ? readExactArray(values[2]) : undefined;
+  if (
+    !values ||
+    values[0] !== command.targetVersion ||
+    values[1] !== command.targetVersion ||
+    !steps ||
+    steps.length !== command.stepIds.length
+  ) return undefined;
+  const projected: Array<Readonly<{ stepId: string; state: "verified"; digest: `sha256:${string}` }>> = [];
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = readExact(steps[index], ["stepId", "state", "digest"]);
+    if (
+      !step ||
+      step[0] !== command.stepIds[index] ||
+      step[1] !== "verified" ||
+      !isDigest(step[2])
+    ) return undefined;
+    projected.push(Object.freeze({
+      stepId: step[0] as string,
+      state: "verified" as const,
+      digest: step[2],
+    }));
+  }
+  return Object.freeze({
+    kind: "committed" as const,
+    receipt: Object.freeze({
+      currentVersion: values[0] as number,
+      targetVersion: values[1] as number,
+      stepReceipts: Object.freeze(projected),
+    }),
+  });
+}
+
+function projectSecureRecoveryInspection(
+  input: unknown,
+  command: Readonly<{
+    ref: ExactRef<"secure-content">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }>,
+): SecureDestroyRecoveryInspection | undefined {
+  const header = readAllowed(input, ["kind"], ["kind", "activeRevision", "receipt"]);
+  if (!header) return undefined;
+  if (header.values[0] === "conflict" || header.values[0] === "unknown") {
+    return readExact(input, ["kind"])
+      ? Object.freeze({ kind: header.values[0] }) as SecureDestroyRecoveryInspection
+      : undefined;
+  }
+  if (header.values[0] === "not_committed") {
+    const values = readExact(input, ["kind", "activeRevision"]);
+    if (!values || values[1] !== command.expectedRevision || !isRevision(values[1])) return undefined;
+    return Object.freeze({ kind: "not_committed" as const, activeRevision: values[1] });
+  }
+  if (header.values[0] !== "committed") return undefined;
+  const values = readExact(input, ["kind", "receipt"]);
+  const receipt = values ? projectDestroy(values[1]) : undefined;
+  if (
+    !receipt ||
+    receipt.ref.id !== command.ref.id ||
+    receipt.ref.revision !== command.expectedRevision + 1 ||
+    receipt.idempotencyKey !== command.idempotencyKey
+  ) return undefined;
+  return Object.freeze({ kind: "committed" as const, receipt });
+}
+
 function projectBackendError(error: unknown): Readonly<{ status: "error"; code: "SECURE_CONTENT_UNAVAILABLE" | "AAD_MISMATCH" | "KEY_NOT_FOUND" | "PURGE_UNCERTAIN" | "IDEMPOTENCY_CONFLICT" | "HOST_TRANSPORT_UNAVAILABLE" | "HOST_RESPONSE_INVALID" | "CLOCK_UNSAFE" }> {
   const code = asStableError(error, "HOST_TRANSPORT_UNAVAILABLE").code;
   const secureCode = code === "SECURE_CONTENT_UNAVAILABLE" || code === "AAD_MISMATCH" || code === "KEY_NOT_FOUND" ||
@@ -463,7 +848,9 @@ function projectBackendError(error: unknown): Readonly<{ status: "error"; code: 
   return Object.freeze({ status: "error" as const, code: secureCode });
 }
 
-export function createTauriHostFactory(dependencies: TauriHostFactoryDependencies): () => PrologueHost {
+export function createTauriHostFactory(
+  dependencies: TauriHostFactoryDependencies,
+): () => PrologueHost & RecoveryCapableHost {
   const dependencyValues = readExact(dependencies, ["createBridge", "createHandshakeNonce", "monotonicNow", "validateHostHandshakeReceipt"]);
   if (!dependencyValues || dependencyValues.some((value) => typeof value !== "function")) {
     throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
@@ -501,6 +888,22 @@ export function createTauriHostFactory(dependencies: TauriHostFactoryDependencie
       } catch (error) {
         const stable = asStableError(error, "HOST_TRANSPORT_UNAVAILABLE");
         if (stable.code === "HOST_TRANSPORT_UNAVAILABLE" || stable.code === "HOST_RESPONSE_INVALID" || stable.code === "CLOCK_UNSAFE") {
+          return quarantine(stable);
+        }
+        throw stable;
+      }
+    };
+
+    const guardedRecoveryOperation = async <T>(
+      mode: RecoveryMode,
+      operation: () => T | Promise<T>,
+    ): Promise<T> => {
+      try {
+        return await operation();
+      } catch (error) {
+        const stable = readRecoveryRejection(error, mode);
+        if (!stable) return quarantine(createRuntimeHostError("HOST_RESPONSE_INVALID"));
+        if (stable.code === "HOST_TRANSPORT_UNAVAILABLE" || stable.code === "HOST_RESPONSE_INVALID") {
           return quarantine(stable);
         }
         throw stable;
@@ -632,10 +1035,21 @@ export function createTauriHostFactory(dependencies: TauriHostFactoryDependencie
         });
       },
       async destroy(input: Parameters<SecureContentHostPort["destroy"]>[0]) {
+        let snapshot: ReturnType<typeof snapshotSecureDestroyInput>;
+        try {
+          snapshot = snapshotSecureDestroyInput(input);
+        } catch (error) {
+          throw asStableError(error, "RUNTIME_OPTIONS_INVALID");
+        }
         return guardedReadyOperation(async () => {
           const active = ready();
-          ownerMatches(active, input.owner);
-          return secureBoundary.destroy(input);
+          ownerMatches(active, snapshot.owner);
+          return secureBoundary.destroy(Object.freeze({
+            owner: snapshot.owner,
+            ref: snapshot.ref,
+            expectedRevision: snapshot.expectedRevision,
+            idempotencyKey: snapshot.idempotencyKey,
+          }));
         });
       },
     });
@@ -776,21 +1190,134 @@ export function createTauriHostFactory(dependencies: TauriHostFactoryDependencie
         });
       },
       async apply(input: Parameters<SchemaMigrationHostPort["apply"]>[0]) {
+        let snapshot: ReturnType<typeof snapshotSchemaApplyInput>;
+        try {
+          snapshot = snapshotSchemaApplyInput(input, "mutation");
+        } catch (error) {
+          throw asStableError(error, "RUNTIME_OPTIONS_INVALID");
+        }
+        if (snapshot.form !== "mutation") throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
         return guardedReadyOperation(async () => {
-          const active = ready(); ownerMatches(active, input.owner); hasCommand(active, "storage.schema-migration@1", COMMANDS.schemaApply);
-          const result = await active.bridge.schemaApply(Object.freeze({ ...input, leaseFence: input.leaseFence.toString(), clock: hostClock.now() }));
+          const active = ready(); ownerMatches(active, snapshot.owner); hasCommand(active, "storage.schema-migration@1", COMMANDS.schemaApply);
+          const result = await active.bridge.schemaApply(Object.freeze({
+            owner: snapshot.owner,
+            namespace: snapshot.namespace,
+            currentVersion: snapshot.currentVersion,
+            targetVersion: snapshot.targetVersion,
+            stepIds: snapshot.stepIds,
+            leaseFence: snapshot.leaseFence.toString(),
+            idempotencyKey: snapshot.idempotencyKey,
+            clock: hostClock.now(),
+          }));
           const values = readExact(result, ["currentVersion", "targetVersion", "stepReceipts"]);
           const steps = values ? readExactArray(values[2]) : undefined;
-          if (!values || values[0] !== input.targetVersion || values[1] !== input.targetVersion || !steps || steps.length !== input.stepIds.length) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+          if (!values || values[0] !== snapshot.targetVersion || values[1] !== snapshot.targetVersion || !steps || steps.length !== snapshot.stepIds.length) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
           const projected: Array<Readonly<{ stepId: string; state: "prepared" | "applied" | "verified"; digest: string }>> = [];
           for (const [index, step] of steps.entries()) {
             const receipt = projectSchemaStep(step);
-            if (!receipt || receipt.stepId !== input.stepIds[index]) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+            if (!receipt || receipt.stepId !== snapshot.stepIds[index]) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
             projected.push(receipt);
           }
           return Object.freeze({ currentVersion: values[0], targetVersion: values[1], stepReceipts: Object.freeze(projected) });
         });
       },
+    });
+
+    const inspectAtomicCommit: MutationRecoveryInspectionPort["inspectAtomicCommit"] = async (input) => {
+      let snapshot: AtomicCommitRecoveryInput;
+      try {
+        const captured = snapshotAtomicRecoveryInput(input);
+        if (!captured) {
+          throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+        }
+        snapshot = captured;
+      } catch {
+        throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      }
+      const active = ready();
+      ownerMatches(active, snapshot.owner);
+      hasCommand(active, "storage.atomic@1", COMMANDS.atomicGet);
+      return guardedRecoveryOperation("atomic", async () => {
+        const result = await active.bridge.atomicGet(Object.freeze({
+          mode: "inspect" as const,
+          owner: snapshot.owner,
+          kind: snapshot.kind,
+          id: snapshot.id,
+          expectedRevision: snapshot.expectedRevision,
+          codecId: snapshot.codecId,
+          codecVersion: snapshot.codecVersion,
+          valueDigest: snapshot.valueDigest,
+          ...(snapshot.leaseKey === undefined
+            ? {}
+            : { leaseKey: snapshot.leaseKey, leaseFence: snapshot.leaseFence!.toString() }),
+          idempotencyKey: snapshot.idempotencyKey,
+          inputFingerprint: snapshot.inputFingerprint,
+        }));
+        const projected = projectAtomicRecoveryInspection(result, snapshot);
+        if (!projected) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+        return projected;
+      });
+    };
+    const inspectJournalAppend: MutationRecoveryInspectionPort["inspectJournalAppend"] = (input) =>
+      journalStore.inspectAppend(input);
+    const inspectSchemaApply: MutationRecoveryInspectionPort["inspectSchemaApply"] = async (input) => {
+      let snapshot: ReturnType<typeof snapshotSchemaApplyInput>;
+      try {
+        snapshot = snapshotSchemaApplyInput(input, "inspection");
+      } catch {
+        throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      }
+      if (snapshot.form !== "inspection") throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      const active = ready();
+      ownerMatches(active, snapshot.owner);
+      hasCommand(active, "storage.schema-migration@1", COMMANDS.schemaInspect);
+      return guardedRecoveryOperation("schema", async () => {
+        const result = await active.bridge.schemaInspect(Object.freeze({
+          mode: "inspect" as const,
+          owner: snapshot.owner,
+          namespace: snapshot.namespace,
+          currentVersion: snapshot.currentVersion,
+          targetVersion: snapshot.targetVersion,
+          stepIds: snapshot.stepIds,
+          idempotencyKey: snapshot.idempotencyKey,
+        }));
+        const projected = projectSchemaRecoveryInspection(result, snapshot);
+        if (!projected) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+        return projected;
+      });
+    };
+    const inspectSecureDestroy: MutationRecoveryInspectionPort["inspectSecureDestroy"] = async (input) => {
+      let snapshot: ReturnType<typeof snapshotSecureDestroyInput>;
+      try {
+        snapshot = snapshotSecureDestroyInput(input);
+      } catch {
+        throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+      }
+      const active = ready();
+      ownerMatches(active, snapshot.owner);
+      hasCommand(active, "secure-content@1", COMMANDS.secureDestroy);
+      return guardedRecoveryOperation("secure", async () => {
+        const result = await active.bridge.secureDestroy(Object.freeze({
+          mode: "inspect" as const,
+          owner: snapshot.owner,
+          ref: snapshot.ref,
+          expectedRevision: snapshot.expectedRevision,
+          idempotencyKey: snapshot.idempotencyKey,
+        }));
+        const projected = projectSecureRecoveryInspection(result, snapshot);
+        if (!projected) throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+        return projected;
+      });
+    };
+    Object.freeze(inspectAtomicCommit);
+    Object.freeze(inspectJournalAppend);
+    Object.freeze(inspectSchemaApply);
+    Object.freeze(inspectSecureDestroy);
+    const recoveryInspection: MutationRecoveryInspectionPort = Object.freeze({
+      inspectAtomicCommit,
+      inspectJournalAppend,
+      inspectSchemaApply,
+      inspectSecureDestroy,
     });
 
     const policyReceipt = createTauriPolicyReceiptPort(Object.freeze({
@@ -859,7 +1386,7 @@ export function createTauriHostFactory(dependencies: TauriHostFactoryDependencie
       },
     }));
 
-    const host: PrologueHost = Object.freeze({
+    const host: PrologueHost = {
       handshake(input: HostHandshakeRequest): Promise<HostHandshakeReceipt> {
         const canonical = canonicalJson(input);
         if (canonical === undefined) return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
@@ -912,8 +1439,14 @@ export function createTauriHostFactory(dependencies: TauriHostFactoryDependencie
       leaseStore,
       secureContent,
       schema,
+    };
+    Object.defineProperty(host, RECOVERY_INSPECTION, {
+      configurable: false,
+      enumerable: false,
+      value: recoveryInspection,
+      writable: false,
     });
-    return host;
+    return Object.freeze(host) as PrologueHost & RecoveryCapableHost;
   };
 }
 

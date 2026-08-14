@@ -30,6 +30,7 @@ pub struct AtomicCommit<'a> {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct AtomicReceipt {
     pub kind: String,
     pub id: String,
@@ -63,7 +64,56 @@ pub struct AtomicList {
     pub snapshot_digest: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtomicCommitInspection<'a> {
+    pub owner_digest: &'a str,
+    pub kind: &'a str,
+    pub id: &'a str,
+    pub expected_revision: u32,
+    pub codec_id: &'a str,
+    pub codec_version: u32,
+    pub value_digest: Option<&'a str>,
+    pub lease_key: Option<&'a str>,
+    pub lease_fence: Option<u64>,
+    pub idempotency_key: &'a str,
+    pub fingerprint: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AtomicTargetFact {
+    Absent,
+    Live {
+        revision: u32,
+        codec_id: String,
+        codec_version: u32,
+        value_digest: String,
+    },
+    Tombstone {
+        revision: u32,
+        codec_id: String,
+        codec_version: u32,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AtomicCommitRecoveryInspection {
+    Absent { current: AtomicTargetFact },
+    Committed { receipt: AtomicReceipt },
+    Conflict,
+}
+
 pub(crate) const RESERVED_SNAPSHOT_KIND: &str = "permission-snapshot";
+const MAX_REVISION: u32 = 2_147_483_647;
+
+fn atomic_read_error(error: rusqlite::Error) -> StorageError {
+    match error {
+        rusqlite::Error::InvalidColumnType(..)
+        | rusqlite::Error::IntegralValueOutOfRange(..)
+        | rusqlite::Error::FromSqlConversionFailure(..)
+        | rusqlite::Error::InvalidQuery => StorageError::Corrupt,
+        _ => StorageError::Unavailable,
+    }
+}
 
 fn reject_reserved_kind(kind: &str) -> Result<(), StorageError> {
     if kind == RESERVED_SNAPSHOT_KIND {
@@ -84,6 +134,177 @@ fn validate_input(input: &AtomicCommit<'_>) -> Result<(), StorageError> {
         return Err(StorageError::OptionsInvalid);
     }
     Ok(())
+}
+
+fn canonical_digest(value: &str) -> bool {
+    value.len() == 71
+        && value.starts_with("sha256:")
+        && value.as_bytes()[7..]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+}
+
+fn atomic_kind(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=128).contains(&bytes.len())
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && (bytes[bytes.len() - 1].is_ascii_lowercase() || bytes[bytes.len() - 1].is_ascii_digit())
+        && bytes.windows(2).all(|pair| {
+            !(matches!(pair[0], b'.' | b'_' | b':' | b'-')
+                && matches!(pair[1], b'.' | b'_' | b':' | b'-'))
+        })
+        && bytes.iter().all(|byte| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || matches!(byte, b'.' | b'_' | b':' | b'-')
+        })
+}
+
+fn safe_identifier(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=256).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..].iter().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'-')
+        })
+}
+
+fn validate_raw_record(row: &AtomicRecordRow) -> Result<(), StorageError> {
+    if row.revision == 0
+        || row.revision > MAX_REVISION
+        || !atomic_kind(&row.codec_id)
+        || row.codec_version == 0
+        || row.codec_version > MAX_REVISION
+        || !matches!(row.deleted_raw, 0 | 1)
+    {
+        return Err(StorageError::Corrupt);
+    }
+    if row.deleted {
+        if row.value.is_some() || row.value_digest.is_some() {
+            return Err(StorageError::Corrupt);
+        }
+        return Ok(());
+    }
+    let (Some(value), Some(value_digest)) = (&row.value, &row.value_digest) else {
+        return Err(StorageError::Corrupt);
+    };
+    if !canonical_digest(value_digest) || sha256_digest(value) != *value_digest {
+        return Err(StorageError::Corrupt);
+    }
+    Ok(())
+}
+
+fn validate_retained_receipt(receipt: &AtomicReceipt) -> Result<(), StorageError> {
+    if !atomic_kind(&receipt.kind)
+        || receipt.kind == RESERVED_SNAPSHOT_KIND
+        || !safe_identifier(&receipt.id)
+        || receipt.revision == 0
+        || receipt.revision > MAX_REVISION
+        || receipt.previous_revision > MAX_REVISION
+        || receipt.previous_revision.checked_add(1) != Some(receipt.revision)
+        || receipt
+            .value_digest
+            .as_deref()
+            .is_some_and(|digest| !canonical_digest(digest))
+    {
+        return Err(StorageError::Corrupt);
+    }
+    Ok(())
+}
+
+/// Reads one retained commit identity and its primary record in the same
+/// transaction. It never validates a clock/fence and never writes or repairs.
+pub fn inspect_commit(
+    store: &SqliteStore,
+    input: AtomicCommitInspection<'_>,
+) -> Result<AtomicCommitRecoveryInspection, StorageError> {
+    reject_reserved_kind(input.kind)?;
+    if input.owner_digest.is_empty()
+        || !atomic_kind(input.kind)
+        || !safe_identifier(input.id)
+        || !atomic_kind(input.codec_id)
+        || input.codec_version == 0
+        || input.expected_revision > MAX_REVISION
+        || input.codec_version > MAX_REVISION
+        || !safe_identifier(input.idempotency_key)
+        || !canonical_digest(input.fingerprint)
+        || input
+            .value_digest
+            .is_some_and(|digest| !canonical_digest(digest))
+        || input.lease_key.is_some() != input.lease_fence.is_some()
+        || input.lease_key.is_some_and(|key| !safe_identifier(key))
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    store.immediate(|transaction| {
+        let retained = lookup_idempotency(
+            transaction,
+            input.owner_digest,
+            "commit",
+            input.idempotency_key,
+        )?;
+        let Some((fingerprint, receipt_json)) = retained else {
+            let record =
+                get_record_in_transaction(transaction, input.owner_digest, input.kind, input.id)?;
+            let current = match record {
+                None => AtomicTargetFact::Absent,
+                Some(row) => {
+                    validate_raw_record(&row)?;
+                    if row.deleted {
+                        AtomicTargetFact::Tombstone {
+                            revision: row.revision,
+                            codec_id: row.codec_id,
+                            codec_version: row.codec_version,
+                        }
+                    } else {
+                        AtomicTargetFact::Live {
+                            revision: row.revision,
+                            codec_id: row.codec_id,
+                            codec_version: row.codec_version,
+                            value_digest: row.value_digest.ok_or(StorageError::Corrupt)?,
+                        }
+                    }
+                }
+            };
+            return Ok(AtomicCommitRecoveryInspection::Absent { current });
+        };
+        if !canonical_digest(&fingerprint) {
+            return Err(StorageError::Corrupt);
+        }
+        let receipt: AtomicReceipt =
+            serde_json::from_str(&receipt_json).map_err(|_| StorageError::Corrupt)?;
+        validate_retained_receipt(&receipt)?;
+        if fingerprint != input.fingerprint {
+            return Ok(AtomicCommitRecoveryInspection::Conflict);
+        }
+        if receipt.kind != input.kind
+            || receipt.id != input.id
+            || receipt.previous_revision != input.expected_revision
+            || receipt.revision
+                != input
+                    .expected_revision
+                    .checked_add(1)
+                    .ok_or(StorageError::Corrupt)?
+            || receipt.value_digest.as_deref() != input.value_digest
+        {
+            return Err(StorageError::Corrupt);
+        }
+        let row = get_record_in_transaction(transaction, input.owner_digest, input.kind, input.id)?
+            .ok_or(StorageError::Corrupt)?;
+        validate_raw_record(&row)?;
+        if row.revision < receipt.revision {
+            return Err(StorageError::Corrupt);
+        }
+        if row.revision == receipt.revision
+            && (row.codec_id != input.codec_id
+                || row.codec_version != input.codec_version
+                || row.deleted != input.value_digest.is_none()
+                || row.value_digest.as_deref() != input.value_digest)
+        {
+            return Err(StorageError::Corrupt);
+        }
+        Ok(AtomicCommitRecoveryInspection::Committed { receipt })
+    })
 }
 
 fn lease_clock(clock: MutationClock<'_>) -> LeaseClock<'_> {
@@ -288,6 +509,7 @@ pub(crate) struct AtomicRecordRow {
     pub value: Option<Vec<u8>>,
     pub value_digest: Option<String>,
     pub deleted: bool,
+    deleted_raw: i64,
 }
 
 pub(crate) fn lookup_idempotency(
@@ -304,7 +526,7 @@ pub(crate) fn lookup_idempotency(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
-        .map_err(|_| StorageError::Unavailable)
+        .map_err(atomic_read_error)
 }
 
 pub(crate) fn insert_idempotency(
@@ -343,6 +565,7 @@ pub(crate) fn get_record_in_transaction(
              FROM atomic_records WHERE owner_digest = ?1 AND kind = ?2 AND id = ?3",
             params![owner_digest, kind, id],
             |row| {
+                let deleted_raw = row.get::<_, i64>(5)?;
                 Ok(AtomicRecordRow {
                     revision: u32::try_from(row.get::<_, i64>(0)?)
                         .map_err(|_| rusqlite::Error::InvalidQuery)?,
@@ -351,12 +574,13 @@ pub(crate) fn get_record_in_transaction(
                         .map_err(|_| rusqlite::Error::InvalidQuery)?,
                     value: row.get(3)?,
                     value_digest: row.get(4)?,
-                    deleted: row.get::<_, i64>(5)? != 0,
+                    deleted: deleted_raw != 0,
+                    deleted_raw,
                 })
             },
         )
         .optional()
-        .map_err(|_| StorageError::Unavailable)
+        .map_err(atomic_read_error)
 }
 
 pub(crate) fn upsert_record_in_transaction(

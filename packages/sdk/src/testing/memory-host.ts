@@ -34,11 +34,24 @@ import type {
 } from "../host/contract.js";
 import { createRuntimeHostError } from "../host/errors.js";
 import {
+  ATOMIC_COMMIT_RECOVERY_INSPECTION,
+  RECOVERY_INSPECTION,
+} from "../host/recovery-inspection.js";
+import type {
+  AtomicCommitRecoveryInput,
+  MutationRecoveryInspectionPort,
+  RecoveryCapableHost,
+  RecoveryInspectableAtomicStore,
+  SchemaApplyRecoveryInspection,
+  SecureDestroyRecoveryInspection,
+} from "../host/recovery-inspection.js";
+import {
   getKnownCommands,
   validateHostHandshakeReceipt,
 } from "../host/manifest.js";
 import {
   createSecureContentBoundary,
+  snapshotSecureDestroyInput,
 } from "../host/secure-content.js";
 import type {
   SecureContentBackend,
@@ -50,7 +63,10 @@ import {
   decodePolicyReceiptRevokeInput,
 } from "../policy/domain/policy-receipt.js";
 import type { PolicyReceiptPort } from "../policy/ports/policy-receipt-port.js";
-import { createAtomicStoreKernel } from "../storage/atomic-store.js";
+import {
+  computeAtomicCommitFingerprint,
+  createAtomicStoreKernel,
+} from "../storage/atomic-store.js";
 import type { AtomicStoreKernelOptions } from "../storage/atomic-store.js";
 import { createJournalStoreKernel } from "../storage/journal-store.js";
 import type { JournalStoreKernelOptions } from "../storage/journal-store.js";
@@ -59,6 +75,7 @@ import type {
   LeaseFenceAssertion,
   LeaseStoreKernel,
 } from "../storage/lease-store.js";
+import { snapshotSchemaApplyInput } from "../storage/schema-migration.js";
 
 const MEMORY_HOST_CAPABILITY_IDS = Object.freeze([
   "clock.monotonic@1",
@@ -104,7 +121,9 @@ type ValidatedHandshake = Readonly<{
 interface MemoryHostDependencies {
   readonly validateAppIdentity: (input: unknown) => Readonly<AppIdentity>;
   readonly validateHostHandshakeReceipt: (input: unknown) => ValidatedHandshake;
-  readonly createAtomicStoreKernel: (input: Readonly<AtomicStoreKernelOptions>) => AtomicStorePort;
+  readonly createAtomicStoreKernel: (
+    input: Readonly<AtomicStoreKernelOptions>,
+  ) => RecoveryInspectableAtomicStore;
   readonly createJournalStoreKernel: (input: Readonly<JournalStoreKernelOptions>) => JournalStorePort;
   readonly createLeaseStoreKernel: (input: Readonly<{ clock: ClockPort }>) => LeaseStoreKernel;
   readonly createSecureContentBoundary: (input: Readonly<{
@@ -153,7 +172,7 @@ type SecureFactRecord = {
   readonly contentKind: "key_scope" | "content";
   readonly ownerDigest: Digest;
   readonly aadFact: Digest;
-  readonly ref: ExactRef<"secure-content">;
+  ref: ExactRef<"secure-content">;
   readonly receiptDigest: Digest;
   destroyed: boolean;
 };
@@ -169,6 +188,16 @@ type SecureReplay = Readonly<{
 type SecureDestroyReplay = Readonly<{
   fingerprint: Digest;
   value: Awaited<ReturnType<SecureContentHostPort["destroy"]>>;
+}>;
+
+type MemorySecureKernel = Readonly<{
+  backend: SecureContentBackend;
+  inspectDestroy: MutationRecoveryInspectionPort["inspectSecureDestroy"];
+}>;
+
+type MemorySchemaKernel = Readonly<{
+  port: SchemaMigrationHostPort;
+  inspectApply: MutationRecoveryInspectionPort["inspectSchemaApply"];
 }>;
 
 const TEXT_ENCODER = new TextEncoder();
@@ -503,7 +532,7 @@ function digestToBytes(input: Digest): Uint8Array {
 function createFakeSecureBackend(
   dependencies: CapturedDependencies,
   seed: Digest,
-): SecureContentBackend {
+): MemorySecureKernel {
   const records = new Map<string, SecureFactRecord>();
   const replays = new Map<string, SecureReplay>();
   const destroyReplays = new Map<string, SecureDestroyReplay>();
@@ -544,6 +573,18 @@ function createFakeSecureBackend(
       receiptDigest,
       destroyed: false,
     });
+  }
+
+  function secureDestroyFingerprint(input: Readonly<{
+    ownerDigest: Digest;
+    refId: string;
+    expectedRevision: number;
+  }>): Digest {
+    return digestText(
+      dependencies,
+      "prologue-memory-secure-destroy-v1",
+      input.ownerDigest + "\0" + input.refId + "\0" + String(input.expectedRevision),
+    );
   }
 
   const backend: SecureContentBackend = {
@@ -615,11 +656,11 @@ function createFakeSecureBackend(
       })));
     },
     destroy(input) {
-      const fingerprint = digestText(
-        dependencies,
-        "prologue-memory-secure-destroy-v1",
-        input.ownerDigest + "\0" + input.ref.id + "\0" + String(input.expectedRevision),
-      );
+      const fingerprint = secureDestroyFingerprint(Object.freeze({
+        ownerDigest: input.ownerDigest,
+        refId: input.ref.id,
+        expectedRevision: input.expectedRevision,
+      }));
       const key = replayKey(input.ownerDigest, "destroy", input.idempotencyKey);
       const retainedReplay = destroyReplays.get(key);
       if (retainedReplay) {
@@ -634,7 +675,6 @@ function createFakeSecureBackend(
         || retained.ref.revision !== input.expectedRevision
         || input.ref.revision !== input.expectedRevision
       ) return Promise.resolve(error("KEY_NOT_FOUND"));
-      retained.destroyed = true;
       const value = Object.freeze({
         ref: Object.freeze({
           kind: "secure-content" as const,
@@ -645,11 +685,82 @@ function createFakeSecureBackend(
         cleanup: "complete" as const,
         idempotencyKey: input.idempotencyKey,
       });
+      retained.destroyed = true;
+      retained.ref = value.ref;
       destroyReplays.set(key, Object.freeze({ fingerprint, value }));
       return Promise.resolve(success(value));
     },
   };
-  return Object.freeze(backend);
+  const inspectDestroy: MutationRecoveryInspectionPort["inspectSecureDestroy"] = (input) => {
+    try {
+      const snapshot = snapshotSecureDestroyInput(input);
+      const fingerprint = secureDestroyFingerprint(Object.freeze({
+        ownerDigest: snapshot.ownerDigest,
+        refId: snapshot.ref.id,
+        expectedRevision: snapshot.expectedRevision,
+      }));
+      const key = replayKey(snapshot.ownerDigest, "destroy", snapshot.idempotencyKey);
+      const retainedReplay = destroyReplays.get(key);
+      if (retainedReplay) {
+        if (!isDigest(retainedReplay.fingerprint)) {
+          return Promise.reject(createRuntimeHostError("PURGE_UNCERTAIN"));
+        }
+        if (retainedReplay.fingerprint !== fingerprint) {
+          return Promise.resolve(Object.freeze({ kind: "conflict" as const }));
+        }
+        const receipt = retainedReplay.value;
+        const record = records.get(recordKey(snapshot.ownerDigest, snapshot.ref.id));
+        if (
+          !record ||
+          record.ownerDigest !== snapshot.ownerDigest ||
+          !record.destroyed ||
+          record.ref.kind !== "secure-content" ||
+          record.ref.id !== snapshot.ref.id ||
+          record.ref.revision !== snapshot.expectedRevision + 1 ||
+          receipt.ref.kind !== "secure-content" ||
+          receipt.ref.id !== snapshot.ref.id ||
+          receipt.ref.revision !== snapshot.expectedRevision + 1 ||
+          receipt.keyDestroyed !== true ||
+          (receipt.cleanup !== "pending" && receipt.cleanup !== "complete") ||
+          receipt.idempotencyKey !== snapshot.idempotencyKey
+        ) {
+          return Promise.reject(createRuntimeHostError("PURGE_UNCERTAIN"));
+        }
+        return Promise.resolve(Object.freeze({
+          kind: "committed" as const,
+          receipt: Object.freeze({
+            ref: Object.freeze({
+              kind: "secure-content" as const,
+              id: receipt.ref.id,
+              revision: receipt.ref.revision,
+            }),
+            keyDestroyed: true,
+            cleanup: receipt.cleanup,
+            idempotencyKey: receipt.idempotencyKey,
+          }),
+        }));
+      }
+      const record = records.get(recordKey(snapshot.ownerDigest, snapshot.ref.id));
+      if (
+        record &&
+        record.ownerDigest === snapshot.ownerDigest &&
+        !record.destroyed &&
+        record.ref.kind === "secure-content" &&
+        record.ref.id === snapshot.ref.id &&
+        record.ref.revision === snapshot.expectedRevision
+      ) {
+        return Promise.resolve(Object.freeze({
+          kind: "not_committed" as const,
+          activeRevision: record.ref.revision,
+        }));
+      }
+      return Promise.resolve(Object.freeze({ kind: "unknown" as const }));
+    } catch (failure: unknown) {
+      return Promise.reject(failure);
+    }
+  };
+  Object.freeze(inspectDestroy);
+  return Object.freeze({ backend: Object.freeze(backend), inspectDestroy });
 }
 
 function readErrorCode(input: unknown): string | undefined {
@@ -667,7 +778,7 @@ function readErrorCode(input: unknown): string | undefined {
 function createSchemaPort(
   dependencies: CapturedDependencies,
   leaseStore: LeaseStoreKernel,
-): SchemaMigrationHostPort {
+): MemorySchemaKernel {
   const states = new Map<string, SchemaState>();
   const replays = new Map<string, SchemaReplay>();
 
@@ -697,6 +808,31 @@ function createSchemaPort(
     }
   }
 
+  function schemaFingerprint(input: Readonly<{
+    ownerDigest: Digest;
+    currentVersion: number;
+    targetVersion: number;
+    stepIds: readonly string[];
+  }>): Digest {
+    return digestText(
+      dependencies,
+      "prologue-memory-schema-apply-v1",
+      input.ownerDigest + "\0" + String(input.currentVersion) + "\0" + String(input.targetVersion)
+        + "\0" + input.stepIds.join("\0"),
+    );
+  }
+
+  function currentSchemaState(ownerDigest: Digest): SchemaState {
+    return states.get(ownerDigest) ?? Object.freeze({
+      currentVersion: 0,
+      integrityDigest: digestText(
+        dependencies,
+        "prologue-memory-schema-state-v1",
+        ownerDigest + "\0" + "0",
+      ),
+    });
+  }
+
   const port: SchemaMigrationHostPort = {
     inspect(input) {
       try {
@@ -717,44 +853,15 @@ function createSchemaPort(
     },
     apply(input) {
       try {
-        const values = readExactDataValues(input, [
-          "owner",
-          "namespace",
-          "currentVersion",
-          "targetVersion",
-          "stepIds",
-          "leaseFence",
-          "idempotencyKey",
-        ]);
-        const prepared = values ? snapshotOwner(values[0]) : rejectOptions();
-        const stepValues = values ? readDenseArray(values[4]) : undefined;
-        if (
-          !values
-          || values[1] !== prepared.digest
-          || typeof values[2] !== "number"
-          || !Number.isInteger(values[2])
-          || values[2] < 0
-          || typeof values[3] !== "number"
-          || !Number.isInteger(values[3])
-          || values[3] < 1
-          || !stepValues
-          || stepValues.some((step) => !isSafeReference(step))
-          || typeof values[5] !== "bigint"
-          || values[5] < 0n
-          || !isSafeReference(values[6])
-        ) return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
-        const currentVersion = values[2];
-        const targetVersion = values[3];
-        const leaseFence = values[5];
-        const idempotencyKey = values[6];
-        const stepIds = Object.freeze(stepValues as string[]);
-        const fingerprint = digestText(
-          dependencies,
-          "prologue-memory-schema-apply-v1",
-          prepared.digest + "\0" + String(currentVersion) + "\0" + String(targetVersion)
-            + "\0" + stepIds.join("\0"),
-        );
-        const replayKey = prepared.digest + "\0" + idempotencyKey;
+        const prepared = snapshotSchemaApplyInput(input, "mutation");
+        if (prepared.form !== "mutation") return rejectOptions();
+        const currentVersion = prepared.currentVersion;
+        const targetVersion = prepared.targetVersion;
+        const leaseFence = prepared.leaseFence;
+        const idempotencyKey = prepared.idempotencyKey;
+        const stepIds = prepared.stepIds;
+        const fingerprint = schemaFingerprint(prepared);
+        const replayKey = prepared.ownerDigest + "\0" + idempotencyKey;
         const retained = replays.get(replayKey);
         if (retained) {
           if (retained.fingerprint !== fingerprint) return Promise.reject(createRuntimeHostError("IDEMPOTENCY_CONFLICT"));
@@ -762,10 +869,7 @@ function createSchemaPort(
           return Promise.resolve(retained.receipt);
         }
         assertFence(prepared.owner, leaseFence);
-        const state = states.get(prepared.digest) ?? Object.freeze({
-          currentVersion: 0,
-          integrityDigest: digestText(dependencies, "prologue-memory-schema-state-v1", prepared.digest + "\0" + "0"),
-        });
+        const state = currentSchemaState(prepared.ownerDigest);
         if (state.currentVersion > targetVersion) return Promise.reject(createRuntimeHostError("SCHEMA_NEWER_THAN_RUNTIME"));
         if (
           currentVersion !== state.currentVersion
@@ -777,7 +881,7 @@ function createSchemaPort(
         const stepDigest = digestText(
           dependencies,
           "prologue-memory-schema-step-v1",
-          prepared.digest + "\0" + SCHEMA_STEP_ID + "\0" + "1",
+          prepared.ownerDigest + "\0" + SCHEMA_STEP_ID + "\0" + "1",
         );
         const receipt: SchemaReceipt = Object.freeze({
           currentVersion: 1,
@@ -788,9 +892,9 @@ function createSchemaPort(
             digest: stepDigest,
           })]),
         });
-        states.set(prepared.digest, Object.freeze({
+        states.set(prepared.ownerDigest, Object.freeze({
           currentVersion: 1,
-          integrityDigest: digestText(dependencies, "prologue-memory-schema-state-v1", prepared.digest + "\0" + "1"),
+          integrityDigest: digestText(dependencies, "prologue-memory-schema-state-v1", prepared.ownerDigest + "\0" + "1"),
         }));
         replays.set(replayKey, Object.freeze({ fingerprint, receipt }));
         return Promise.resolve(receipt);
@@ -799,7 +903,98 @@ function createSchemaPort(
       }
     },
   };
-  return Object.freeze(port);
+  const inspectApply: MutationRecoveryInspectionPort["inspectSchemaApply"] = (input) => {
+    try {
+      const prepared = snapshotSchemaApplyInput(input, "inspection");
+      if (prepared.form !== "inspection") return rejectOptions();
+      const fingerprint = schemaFingerprint(prepared);
+      const replayKey = prepared.ownerDigest + "\0" + prepared.idempotencyKey;
+      const retained = replays.get(replayKey);
+      if (!retained) {
+        const state = currentSchemaState(prepared.ownerDigest);
+        return Promise.resolve(Object.freeze({
+          kind: "absent" as const,
+          state: Object.freeze({
+            currentVersion: state.currentVersion,
+            integrityDigest: state.integrityDigest,
+          }),
+        }));
+      }
+      if (!isDigest(retained.fingerprint)) {
+        return Promise.reject(createRuntimeHostError("STORAGE_CORRUPT"));
+      }
+      if (retained.fingerprint !== fingerprint) {
+        return Promise.resolve(Object.freeze({ kind: "conflict" as const }));
+      }
+      const receipt = retained.receipt;
+      if (
+        receipt.currentVersion !== prepared.targetVersion ||
+        receipt.targetVersion !== prepared.targetVersion ||
+        !Array.isArray(receipt.stepReceipts) ||
+        receipt.stepReceipts.length !== prepared.stepIds.length
+      ) {
+        return Promise.reject(createRuntimeHostError("STORAGE_CORRUPT"));
+      }
+      const copiedSteps: Array<Readonly<{
+        stepId: string;
+        state: "verified";
+        digest: Digest;
+      }>> = [];
+      for (let index = 0; index < prepared.stepIds.length; index += 1) {
+        const stepId = prepared.stepIds[index];
+        const step = receipt.stepReceipts[index];
+        const version = prepared.currentVersion + index + 1;
+        const expectedDigest = stepId === undefined
+          ? undefined
+          : digestText(
+            dependencies,
+            "prologue-memory-schema-step-v1",
+            prepared.ownerDigest + "\0" + stepId + "\0" + String(version),
+          );
+        if (
+          stepId === undefined ||
+          !step ||
+          step.stepId !== stepId ||
+          step.state !== "verified" ||
+          !isDigest(step.digest) ||
+          step.digest !== expectedDigest
+        ) {
+          return Promise.reject(createRuntimeHostError("STORAGE_CORRUPT"));
+        }
+        copiedSteps.push(Object.freeze({
+          stepId,
+          state: "verified" as const,
+          digest: step.digest,
+        }));
+      }
+      const state = states.get(prepared.ownerDigest);
+      if (!state || state.currentVersion < prepared.targetVersion || !isDigest(state.integrityDigest)) {
+        return Promise.reject(createRuntimeHostError("STORAGE_CORRUPT"));
+      }
+      if (
+        state.currentVersion === prepared.targetVersion &&
+        state.integrityDigest !== digestText(
+          dependencies,
+          "prologue-memory-schema-state-v1",
+          prepared.ownerDigest + "\0" + String(prepared.targetVersion),
+        )
+      ) {
+        return Promise.reject(createRuntimeHostError("STORAGE_CORRUPT"));
+      }
+      return Promise.resolve(Object.freeze({
+        kind: "committed" as const,
+        receipt: Object.freeze({
+          currentVersion: receipt.currentVersion,
+          targetVersion: receipt.targetVersion,
+          stepReceipts: Object.freeze(copiedSteps),
+        }),
+      }));
+    } catch (failure: unknown) {
+      return Promise.reject(failure);
+    }
+  };
+  Object.freeze(inspectApply);
+  return Object.freeze({ port: Object.freeze(port), inspectApply });
 }
 
 function sourceBase64Url(input: Uint8Array): string {
@@ -817,12 +1012,38 @@ function sourceBase64Url(input: Uint8Array): string {
   return output;
 }
 
+function captureAtomicRecoveryInspector(
+  input: RecoveryInspectableAtomicStore,
+): MutationRecoveryInspectionPort["inspectAtomicCommit"] {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      input,
+      ATOMIC_COMMIT_RECOVERY_INSPECTION,
+    );
+    if (
+      !descriptor ||
+      !("value" in descriptor) ||
+      typeof descriptor.value !== "function" ||
+      descriptor.enumerable !== false ||
+      descriptor.writable !== false ||
+      descriptor.configurable !== false
+    ) {
+      return rejectOptions();
+    }
+    return descriptor.value as MutationRecoveryInspectionPort["inspectAtomicCommit"];
+  } catch {
+    return rejectOptions();
+  }
+}
+
 export function createMemoryHostFactory(
   dependencyInput: Readonly<MemoryHostDependencies>,
-): (options: CreateMemoryHostOptions) => MemoryHost {
+): (options: CreateMemoryHostOptions) => MemoryHost & RecoveryCapableHost {
   const dependencies = captureDependencies(dependencyInput);
 
-  return function createHost(optionsInput: CreateMemoryHostOptions): MemoryHost {
+  return function createHost(
+    optionsInput: CreateMemoryHostOptions,
+  ): MemoryHost & RecoveryCapableHost {
     const options = snapshotOptions(optionsInput);
     const capabilitySet = new Set<MemoryHostCapabilityId>(options.capabilities);
     const cursorEpoch = digestText(dependencies, "prologue-memory-atomic-cursor-v1", options.seed);
@@ -831,12 +1052,15 @@ export function createMemoryHostFactory(
       leaseKernel.assertCurrentFence(input);
     });
     const atomicKernel = dependencies.createAtomicStoreKernel(Object.freeze({ cursorEpoch, assertCurrentFence }));
+    const inspectAtomicKernel = captureAtomicRecoveryInspector(atomicKernel);
     const journalKernel = dependencies.createJournalStoreKernel(Object.freeze({ assertCurrentFence }));
+    const secureState = createFakeSecureBackend(dependencies, options.seed);
     const secureKernel = dependencies.createSecureContentBoundary(Object.freeze({
-      backend: createFakeSecureBackend(dependencies, options.seed),
+      backend: secureState.backend,
       clock: Object.freeze({ now: options.now }),
     }));
-    const schemaKernel = createSchemaPort(dependencies, leaseKernel);
+    const schemaState = createSchemaPort(dependencies, leaseKernel);
+    const schemaKernel = schemaState.port;
     let stage: LifecycleStage = "created";
     let handshakeFingerprint: string | undefined;
     let handshakeReceipt: Readonly<HostHandshakeReceipt> | undefined;
@@ -945,6 +1169,63 @@ export function createMemoryHostFactory(
       apply(input: Parameters<SchemaMigrationHostPort["apply"]>[0]) { return gatePromise("storage.schema-migration@1", "SCHEMA_PATH_UNAVAILABLE", () => schemaKernel.apply(input)); },
     });
 
+    const inspectAtomicCommit: MutationRecoveryInspectionPort["inspectAtomicCommit"] = (input) => {
+      try {
+        const expected = computeAtomicCommitFingerprint(input);
+        const descriptor = Object.getOwnPropertyDescriptor(input, "inputFingerprint");
+        if (!descriptor || !("value" in descriptor) || descriptor.value !== expected) {
+          return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
+        }
+      } catch {
+        return Promise.reject(createRuntimeHostError("RUNTIME_OPTIONS_INVALID"));
+      }
+      return gatePromise(
+        "storage.atomic@1",
+        "STORAGE_UNAVAILABLE",
+        () => inspectAtomicKernel(input),
+      );
+    };
+    const inspectJournalAppend: MutationRecoveryInspectionPort["inspectJournalAppend"] = (input) =>
+      gatePromise(
+        "storage.journal@1",
+        "STORAGE_UNAVAILABLE",
+        () => journalKernel.inspectAppend(input),
+      );
+    const inspectSchemaApply: MutationRecoveryInspectionPort["inspectSchemaApply"] = (input) => {
+      try {
+        snapshotSchemaApplyInput(input, "inspection");
+      } catch (failure: unknown) {
+        return Promise.reject(failure);
+      }
+      return gatePromise(
+        "storage.schema-migration@1",
+        "SCHEMA_PATH_UNAVAILABLE",
+        () => schemaState.inspectApply(input),
+      );
+    };
+    const inspectSecureDestroy: MutationRecoveryInspectionPort["inspectSecureDestroy"] = (input) => {
+      try {
+        snapshotSecureDestroyInput(input);
+      } catch (failure: unknown) {
+        return Promise.reject(failure);
+      }
+      return gatePromise(
+        "secure-content@1",
+        "SECURE_CONTENT_UNAVAILABLE",
+        () => secureState.inspectDestroy(input),
+      );
+    };
+    Object.freeze(inspectAtomicCommit);
+    Object.freeze(inspectJournalAppend);
+    Object.freeze(inspectSchemaApply);
+    Object.freeze(inspectSecureDestroy);
+    const recoveryInspection: MutationRecoveryInspectionPort = Object.freeze({
+      inspectAtomicCommit,
+      inspectJournalAppend,
+      inspectSchemaApply,
+      inspectSecureDestroy,
+    });
+
     async function handshake(input: HostHandshakeRequest): Promise<Readonly<HostHandshakeReceipt>> {
       const request = snapshotHandshake(input, dependencies);
       const canonicalRequest = canonicalHandshake(request);
@@ -1039,7 +1320,7 @@ export function createMemoryHostFactory(
       }
     }
 
-    return Object.freeze({
+    const host: MemoryHost = {
       kind: "memory" as const,
       securityEvidence: "none" as const,
       handshake,
@@ -1053,7 +1334,14 @@ export function createMemoryHostFactory(
       leaseStore,
       secureContent,
       schema,
+    };
+    Object.defineProperty(host, RECOVERY_INSPECTION, {
+      configurable: false,
+      enumerable: false,
+      value: recoveryInspection,
+      writable: false,
     });
+    return Object.freeze(host) as MemoryHost & RecoveryCapableHost;
   };
 }
 

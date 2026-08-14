@@ -5,6 +5,8 @@ import { isDeepStrictEqual } from "node:util";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 
+import { ATOMIC_COMMIT_RECOVERY_INSPECTION } from "../../src/host/recovery-inspection.js";
+
 const ASSERTION_IDS = Object.freeze([
   "ASSERT-01",
   "ASSERT-02",
@@ -340,6 +342,7 @@ interface CandidateAtomicPort {
   get(input: unknown): Promise<unknown>;
   list(input: unknown): Promise<unknown>;
   commit(input: unknown): Promise<unknown>;
+  readonly [ATOMIC_COMMIT_RECOVERY_INSPECTION]: AsyncUnknownFunction;
 }
 
 interface CandidateJournalPort {
@@ -1432,20 +1435,43 @@ function createInstrumentation(modules: PhaseBModules): Instrumentation {
     if (TOPOLOGY_SCOPE.getStore() === true) topologySideEffectCalls += 1;
   };
 
-  const wrapAtomic = (port: CandidateAtomicPort): CandidateAtomicPort => Object.freeze({
-    get(input: unknown) {
-      incrementTopology();
-      return port.get.call(port, input);
-    },
-    list(input: unknown) {
-      incrementTopology();
-      return port.list.call(port, input);
-    },
-    commit(input: unknown) {
-      incrementTopology();
-      return port.commit.call(port, input);
-    },
-  });
+  const wrapAtomic = (port: CandidateAtomicPort): CandidateAtomicPort => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      port,
+      ATOMIC_COMMIT_RECOVERY_INSPECTION,
+    );
+    if (
+      !descriptor ||
+      !("value" in descriptor) ||
+      typeof descriptor.value !== "function" ||
+      descriptor.enumerable !== false ||
+      descriptor.writable !== false ||
+      descriptor.configurable !== false
+    ) {
+      throw new Error("atomic recovery carrier missing or malformed");
+    }
+    const wrapped = {
+      get(input: unknown) {
+        incrementTopology();
+        return port.get.call(port, input);
+      },
+      list(input: unknown) {
+        incrementTopology();
+        return port.list.call(port, input);
+      },
+      commit(input: unknown) {
+        incrementTopology();
+        return port.commit.call(port, input);
+      },
+    } as CandidateAtomicPort;
+    Object.defineProperty(wrapped, ATOMIC_COMMIT_RECOVERY_INSPECTION, {
+      configurable: false,
+      enumerable: false,
+      value: descriptor.value,
+      writable: false,
+    });
+    return Object.freeze(wrapped);
+  };
   const wrapJournal = (port: CandidateJournalPort): CandidateJournalPort => Object.freeze({
     append(input: unknown) {
       incrementTopology();

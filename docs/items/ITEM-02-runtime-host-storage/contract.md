@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Contracts
 
-Contract version：`1.0.0-rc.33`；Host protocol：`1.0`；manifest schema：`1`。
+Contract version：`1.0.0-rc.35`；Host protocol：`1.0`；manifest schema：`1`。
 
 ## 核心 public types
 
@@ -797,9 +797,150 @@ shutdown partial receipt矩阵唯一为：
 - MemoryHost 与真实 Host 跑同一 validation/codec/state-machine suite，使用显式 deterministic seed + 注入 ClockPort（ACT-012 的 VirtualClock 是后续标准实现），不读真实 clock/random。它只广告实际实现的 capability，永不广告 `kind=tauri`、Keychain、AEAD、OS sandbox、跨进程/crash durability或真实 authentication。
 - FaultHost 只包裹测试 Port并按冻结 crash-point ID 在调用前或delegate成功后/receipt交付前注入；production source 不含 fault branch。它必须允许 caller 继续通过typed read/inspect检查durable state再给 `old/new/reconciliation_required` verdict，不能依据抛出的 exception、plan或observation猜是否提交。
 
+### Bounded mutation recovery inspection companion
+
+ACT-ITEM-02-009-A 的 companion 是 SDK source-internal Host/storage seam，不是 public `PrologueHost` field、manifest capability、package export 或 API Report surface。`packages/sdk/src/host/recovery-inspection.ts` 是以下 symbols/types 与runtime narrow helper的唯一 owner。public `MemoryHost extends PrologueHost`不变；source-internal/non-package `createMemoryHostFactory/createTauriHostFactory`的return declarations分别加强为`(CreateMemoryHostOptions)=>MemoryHost & RecoveryCapableHost`、`()=>PrologueHost & RecoveryCapableHost`，而public/future-public `createMemoryHost/createTauriHost`仍显式擦除为`MemoryHost`、`PrologueHost`。后续FaultHost public DTO/return type也只引用`PrologueHost`；它的source-private builder才保留intersection：
+
+```ts
+export const RECOVERY_INSPECTION: unique symbol;
+export const ATOMIC_COMMIT_RECOVERY_INSPECTION: unique symbol;
+
+export type AtomicCommitRecoveryInput = Readonly<{
+  owner: OwnerScope;
+  kind: string;
+  id: string;
+  expectedRevision: number;
+  codecId: string;
+  codecVersion: number;
+  valueDigest: `sha256:${string}` | null;
+  leaseKey?: string;
+  leaseFence?: bigint;
+  idempotencyKey: string;
+  inputFingerprint: `sha256:${string}`;
+}>;
+export type AtomicTargetFact =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+      kind: "live";
+      revision: number;
+      codecId: string;
+      codecVersion: number;
+      valueDigest: `sha256:${string}`;
+    }>
+  | Readonly<{
+      kind: "tombstone";
+      revision: number;
+      codecId: string;
+      codecVersion: number;
+    }>;
+export type AtomicRecoveryReceipt = Readonly<{
+  ref: ExactRef<string>;
+  previousRevision: number;
+  revision: number;
+  inputFingerprint: `sha256:${string}`;
+  valueDigest: `sha256:${string}` | null;
+}>;
+export type AtomicCommitRecoveryInspection =
+  | Readonly<{ kind: "absent"; current: AtomicTargetFact }>
+  | Readonly<{ kind: "committed"; receipt: AtomicRecoveryReceipt }>
+  | Readonly<{ kind: "conflict" }>;
+
+export type SchemaApplyRecoveryInput = Readonly<{
+  owner: OwnerScope;
+  namespace: string;
+  currentVersion: number;
+  targetVersion: number;
+  stepIds: readonly string[];
+  idempotencyKey: string;
+}>;
+export type SchemaApplyRecoveryInspection =
+  | Readonly<{
+      kind: "absent";
+      state: Readonly<{ currentVersion: number; integrityDigest: `sha256:${string}` }>;
+    }>
+  | Readonly<{
+      kind: "committed";
+      receipt: Readonly<{
+        currentVersion: number;
+        targetVersion: number;
+        stepReceipts: readonly Readonly<{
+          stepId: string;
+          state: "verified";
+          digest: `sha256:${string}`;
+        }>[];
+      }>;
+    }>
+  | Readonly<{ kind: "conflict" }>;
+
+export type SecureDestroyRecoveryInput = Readonly<{
+  owner: OwnerScope;
+  ref: ExactRef<"secure-content">;
+  expectedRevision: number;
+  idempotencyKey: string;
+}>;
+export type SecureDestroyRecoveryInspection =
+  | Readonly<{ kind: "not_committed"; activeRevision: number }>
+  | Readonly<{ kind: "committed"; receipt: SecureContentDestroyReceipt }>
+  | Readonly<{ kind: "conflict" }>
+  | Readonly<{ kind: "unknown" }>;
+
+export interface MutationRecoveryInspectionPort {
+  inspectAtomicCommit(input: AtomicCommitRecoveryInput): Promise<AtomicCommitRecoveryInspection>;
+  inspectJournalAppend(input: Parameters<JournalStorePort["inspectAppend"]>[0]):
+    ReturnType<JournalStorePort["inspectAppend"]>;
+  inspectSchemaApply(input: SchemaApplyRecoveryInput): Promise<SchemaApplyRecoveryInspection>;
+  inspectSecureDestroy(input: SecureDestroyRecoveryInput): Promise<SecureDestroyRecoveryInspection>;
+}
+
+export interface RecoveryCapableHost extends PrologueHost {
+  readonly [RECOVERY_INSPECTION]: MutationRecoveryInspectionPort;
+}
+
+export type RecoveryInspectableAtomicStore = AtomicStorePort & Readonly<{
+  [ATOMIC_COMMIT_RECOVERY_INSPECTION]:
+    MutationRecoveryInspectionPort["inspectAtomicCommit"];
+}>;
+
+export function getMutationRecoveryInspection(
+  host: PrologueHost,
+): MutationRecoveryInspectionPort | undefined;
+```
+
+所有 input 遵守 Shared closed input；不合法时在 ledger/Clock/storage 前 `RUNTIME_OPTIONS_INVALID`。Host lifecycle/capability/command/attested-owner admission 不得弱于对应 ordinary Port；identity fingerprint drift投影为 union `conflict`，不抛 `IDEMPOTENCY_CONFLICT`。返回值全部 copied/deep-frozen，不含 raw bytes/value/path/error/Clock/lease/token/key material。Host的`RECOVERY_INSPECTION`与Atomic kernel的`ATOMIC_COMMIT_RECOVERY_INSPECTION`都必须是own data symbol descriptor，exact flags `enumerable=false,writable=false,configurable=false`。`getMutationRecoveryInspection()`只读Host该symbol descriptor，不枚举Host string keys、不调用Host；它再要求companion `Object.isFrozen=true`、own string names exact四方法、own symbols为0、每项均为data-function descriptor且无extra/accessor，shape不符返回`undefined`。FaultHost在新wrapper上用同样descriptor传递**同一**companion object identity；类型不进public declaration。
+
+Atomic carrier 的类型流固定为：source-internal `createAtomicStoreKernel(...) -> RecoveryInspectableAtomicStore`；`MemoryHostDependencies`与`CapturedDependencies`仍是exact-eight own-key object，但其中`createAtomicStoreKernel`的private return必须保留该intersection，existing bind/cast不得降成ordinary Port；private `atomicKernel`同时供public Port与companion closure使用。honesty `CandidateAtomicPort`/exact-eight return type也加入同一intersection，`wrapAtomic`读取已验证的hidden data descriptor，把**同一 function value identity**用同样non-enumerable/non-writable/non-configurable descriptor装到wrapped Port；不包裹、不计side-effect、不按任意symbol枚举，missing/malformed立即使oracle失败。public host object的`atomicStore`字段显式标成`AtomicStorePort`，public `MemoryHost`与`createMemoryHost` declaration只见ordinary Port；source-internal factory可见intersection但不得被package/barrel重导出。Tauri同理由source-internal factory保留intersection，public `createTauriHost`仍按`PrologueHost`return；任何package/API declaration出现hidden symbol/type均为失败。
+
+companion 的 thrown code 闭集固定如下；表外的 `NOT_FOUND/KEY_NOT_FOUND/REVISION_CONFLICT/IDEMPOTENCY_CONFLICT/CLOCK_UNSAFE/LEASE_*` 不得从inspection抛出，其中absence、identity drift与key visibility已由closed union表达：
+
+| Method | Allowed thrown codes beyond the common Host gate |
+|---|---|
+| all four common gate | `RUNTIME_OPTIONS_INVALID`、`RUNTIME_NOT_READY`、`RUNTIME_IDENTITY_REJECTED`、`HOST_CAPABILITY_MISSING`、`HOST_COMMAND_MISSING`、`HOST_TRANSPORT_UNAVAILABLE`、`HOST_RESPONSE_INVALID` |
+| `inspectAtomicCommit` / `inspectJournalAppend` | `STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE` |
+| `inspectSchemaApply` | `SCHEMA_PATH_UNAVAILABLE`（Memory capability absent only）、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE` |
+| `inspectSecureDestroy` | `SECURE_CONTENT_UNAVAILABLE`、`PURGE_UNCERTAIN` |
+
+字段grammar必须复用对应mutation已accepted validator，不建立inspection-only宽松路径。Atomic不增加第五个named export：`atomic-store.ts` existing `computeAtomicCommitFingerprint`的单一exported signature接收ordinary input或source-internal `AtomicCommitRecoveryInput` exact-shape union，先按互斥own-key set裁决shape，再共用同一private owner/kind/id/revision/codec/digest/lease validators与`commitFingerprintPreimage`；`leaseKey/leaseFence`必须同时缺省或同时存在。Atomic hidden method与Tauri adapter都调用该函数并自行比较supplied digest；该file source export闭集仍exact `AtomicCommitFingerprintInput/AtomicStoreKernelOptions/computeAtomicCommitFingerprint/createAtomicStoreKernel`，不得用多条exported overload declaration制造重复export。Journal原样复用`inspectAppend`。`schema-migration.ts` source-internal pure `snapshotSchemaApplyInput(input, "mutation"|"inspection")`是owner/namespace/version/ordered steps/idempotency与mutation-only fence两种closed shape的唯一validator/snapshot seam；`secure-content.ts`把existing private destroy preflight提升为source-internal pure `snapshotSecureDestroyInput(input)`，是owner/ref/revision/idempotency grammar的唯一seam。两个seam均返回fresh frozen owner+ownerDigest+identity copy，只抛`RUNTIME_OPTIONS_INVALID`；mutation form可复制leaseFence scalar，但seam不读stage/capability/ledger、不调用Clock/Lease Port或验证current authority，也不计算Host-private fingerprint。Memory mutation+inspection与Tauri adapter mutation+inspection必须共用，禁止在consumer复制grammar。
+
+两个新增pure seam的单一exported signature/output也冻结：`snapshotSchemaApplyInput(input: unknown, form: "mutation"|"inspection")`返回以own `form`判别的fresh frozen union；两支共同exact keys为`form,owner,ownerDigest,namespace,currentVersion,targetVersion,stepIds,idempotencyKey`，mutation支在`stepIds`后exact多`leaseFence`。`namespace===ownerDigest`，`currentVersion`为`0..2147483646`、`targetVersion`为`currentVersion+1..2147483647`（coordinator的`current==target`从不进入apply），dense copied `stepIds.length===target-current`并且safe/unique/order-preserved；mutation fence沿用canonical u64 bigint。`snapshotSecureDestroyInput(input: unknown)`返回exact frozen `owner,ownerDigest,ref,expectedRevision,idempotencyKey`且`ref.kind="secure-content"`、`ref.revision===expectedRevision`。两个source regression的export-owner oracle必须加入这些唯一函数名，并用同一boundary corpus同时调用ordinary mutation与inspection；Memory/adapter只能named import，禁止本地复制owner/ref/version/step validator。
+
+- **Atomic full identity：** source input的logical field order固定为`owner,kind,id,expectedRevision,codecId,codecVersion,valueDigest,leaseKey?,leaseFence?,idempotencyKey,inputFingerprint`；accepted existing grammar仍是revision整数`0..2147483647`、codecVersion整数`1..2147483647`、canonical SHA-256 digest与lease fence bigint`0..18446744073709551615`。caller canonical preimage exact为 UTF-8 `prologue-atomic-commit-v1\0` + **无空白** JSON `{"ownerDigest":<JSON string>,"kind":<JSON string>,"id":<JSON string>,"expectedRevision":<JSON integer>,"codecId":<JSON string>,"codecVersion":<JSON integer>,"valueDigest":<JSON digest string|null>,"leaseKey":<JSON string|null>,"leaseFence":<JSON quoted canonical u64 decimal|null>}`；string必须用`JSON.stringify` escape，不得依赖object insertion。`inputFingerprint` 必须等于该preimage的SHA-256；Atomic hidden method/Tauri adapter在queue/bridge前、direct Rust `atomic_get_v1 mode="inspect"` handler在transaction/SQL前分别重算，mismatch=`RUNTIME_OPTIONS_INVALID`且bridge/SQL/ledger read/mutation=0。
+- **Atomic accepted Rust ledger frame：** current `handle_atomic_commit` 对value bytes重算`valueDigest`，再以current `fingerprint("prologue-atomic-commit-v1", json!(...))`产生并传给`atomic.rs::commit`的server fingerprint；`atomic_idempotency.fingerprint`持久化的是该server值，不是caller `inputFingerprint`。current Cargo未开`serde_json/preserve_order`，因此`serde_json::to_string(json!(...))`的server JSON无空白、key顺序exact为`codecId,codecVersion,expectedRevision,id,kind,leaseFence,leaseKey,ownerDigest,valueDigest`；strings用serde JSON escape，revision/version/fence为JSON unsigned number，缺lease两值为`null`。inspect handler必须调用同一helper/json frame重算server fingerprint，不用caller digest查ledger。
+- **Atomic result/legacy：** 唯一 authority 为同一 JS records/idempotency closure 或 SQLite `atomic_records/atomic_idempotency`。well-formed same-key row与server fingerprint不同返回`conflict`且零mutation；matching row必须绑定full preimage的`kind/id/expectedRevision/codec/valueDigest/optional lease identity`，且receipt内`kind/id`等于input、`previousRevision===expectedRevision`、`revision===expectedRevision+1`、`valueDigest`等于input，再把已单独验证的caller fingerprint投影到source receipt。Rust existing receipt JSON不新增field；所有由pre-009-A、Contract-valid `atomic_commit_v1`写入的旧row按原server frame直接可读，不建migration owner、不adopt/rewrite/delete；越过accepted numeric/shape grammar的历史数据不升级为兼容承诺，稳定fail closed。malformed ledger/fingerprint/receipt=`STORAGE_CORRUPT`。任何current raw row先过exact invariant：live重算bytes digest且bytes/digest同时存在，tombstone两者同时缺省；current revision小于receipt，或equal时live/tombstone/codec/valueDigest与preimage/receipt relation不匹配，稳定`STORAGE_CORRUPT`。current更高可为后续mutation；无ledger返回带codec的current `absent|live|tombstone`。literal `permission-snapshot` 继续 `RUNTIME_OPTIONS_INVALID`；Rust ledger未保留的lease fence不得虚构。
+- **Journal：** companion 原样委托 accepted `inspectAppend`，不增 ledger、wire 或 relation validator。
+- **Schema：** 每个Host复用自己apply mutation的exact fingerprint owner：Memory existing `prologue-memory-schema-apply-v1` preimage，Tauri/Rust existing `prologue-schema-apply-v1` canonical JSON；两者均排除`leaseFence/idempotencyKey/clock/holder`。matching ledger必须在同一只读线性化区间验证 receipt、state、input顺序的全部 verified steps 与 digest；half/drift=`STORAGE_CORRUPT`。无 ledger 只返回当前 state，不apply/resume、不读 Clock/获取或验证lease。
+- **Secure destroy：** 唯一 authority为同一 records/destroy ledger，且每个Host复用自己destroy mutation fingerprint：Memory existing `prologue-memory-secure-destroy-v1`，Tauri/Rust existing `prologue-secure-destroy-v1`。matching fingerprint且receipt/exact destroyed tombstone/wrapped-key absent relation完整才`committed`，half/malformed/key authority不可证=`PURGE_UNCERTAIN`。无 ledger且exact ref在expected revision仍active/wrapped-key present才`not_committed`；missing/already-destroyed/wrong revision/inaccessible均`unknown`，避免存在性oracle。禁止调用`authorizeUse`、mint token、读Clock、改cleanup或重建key。
+
+三个 Tauri additive DTO 复用 existing command/method。Atomic no-lease literal serialization order exact为`mode,owner,kind,id,expectedRevision,codecId,codecVersion,valueDigest,idempotencyKey,inputFingerprint`；full-lease在`valueDigest`后增`leaseKey,leaseFence`，其中wire fence是canonical u64 decimal string。Schema exact为`mode,owner,namespace,currentVersion,targetVersion,stepIds,idempotencyKey`；Secure exact为`mode,owner,ref,expectedRevision,idempotencyKey`。legacy exact request不加 `mode`且serialized bytes不变；Journal 复用已有 mode union。current `TauriBridge.atomicGet/schemaInspect/secureDestroy` 均接受`unknown`，所以无需修改`bridge.ts`；topology继续 exact 27 commands / 9 capabilities / 27 bridge methods，default16/root4/receipt3/relation4/ACL 都不变，但 adapter decoder/projector、Rust handler/storage 与tests必须真实修改，不得声称“零 DTO 变化”。
+
+inspection result own-key闭集也不得扩张：Atomic outer为`kind,current`或`kind,receipt`或仅`kind`；current分别仅`kind`、`kind,revision,codecId,codecVersion,valueDigest`、`kind,revision,codecId,codecVersion`，receipt仅`ref,previousRevision,revision,inputFingerprint,valueDigest`。Schema outer同样为`kind,state`/`kind,receipt`/仅`kind`，state仅`currentVersion,integrityDigest`，receipt仅`currentVersion,targetVersion,stepReceipts`且每步仅`stepId,state,digest`。Secure outer为`kind,activeRevision`、`kind,receipt`或仅`kind`，committed receipt沿accepted exact `ref,keyDestroyed,cleanup,idempotencyKey`且`keyDestroyed=true`。adapter对missing/extra/accessor/inherited/malformed result永久quarantine为`HOST_RESPONSE_INVALID`；JSON key顺序只在上段明确冻结的request serialization与fingerprint frame有语义，result只冻结own-key set/type/value。
+
+`FX-ITEM-02-013` 顶层exact为`schemaVersion/topology/variants`；topology exact `{commandCount:27,capabilityCount:9,bridgeMethodCount:27}`。variants是按`operation` code-unit排序的atomic/journal/schema/secure四行，普通行exact keys为`operation,commandId,bridgeMethod,legacyRequestKeys,inspectRequestKeys,inspectionKinds`；atomic行exact多`inspectLeaseRequestKeys,currentKinds`，两个inspect key arrays分别冻结上述no-lease/full-lease literal order，`currentKinds` exact为`["absent","live","tombstone"]`。该fixture只冻结wire/topology，不作caseId-dispatched fake、不以expected值反向配置实现。
+
+每个inspection可复用Memory mutation queue或SQLite `BEGIN IMMEDIATE`获得pre/post线性化视图，但insert/update/delete必须为0；不新增Map/table/relation digest/fact cache/shadow ledger。Memory只证明same-instance parity且`securityEvidence="none"`；OS-temp SQLite close/reopen证明Atomic/Schema/Secure retained facts，Journal沿用accepted reopen证据。FaultHost、ITEM-04/12/13都不持有这些ledger，caller也不得自动replay/repair/compensate。
+
 ### FaultHost test-only public contract 与唯一机制
 
-`@prologue/sdk/testing` 的 FaultHost surface exact为以下六个exports；package root、Host production subpath与其他package subpath不得重导出。它只模拟call boundary的transport loss，不模拟process kill、SQLite/Keychain内部crash或真实durability：
+`fault-host.ts` 的future `@prologue/sdk/testing` source surface exact为以下六个exports；WO-010不激活package entrypoint，package root、Host production subpath与其他package subpath不得重导出，发布归ITEM-01。即使未发布，source declaration emit也必须按下面public形状擦除internal type/symbol。它只模拟call boundary的transport loss，不模拟process kill、SQLite/Keychain内部crash或真实durability：
 
 ```ts
 export type FaultHostPointId =
@@ -841,9 +982,9 @@ export interface FaultHost {
 export function createFaultHost(options: CreateFaultHostOptions): FaultHost;
 ```
 
-options/plan都是closed copied/deep-frozen input；extra/missing/symbol/accessor/inherited/coerced字段一律`RUNTIME_OPTIONS_INVALID`。`faultId`遵循Shared closed input的safe-ref规则且只作test correlation；`occurrence`是`1..32`整数。delegate必须具备closed `PrologueHost` methods；factory只读取方法shape并建立显式typed wrapper，不调用handshake/clock/storage、不改变delegate。返回`FaultHost` outer object与每次`inspect()`结果deep-frozen；`inspect`无参数且不会读取delegate，结果exact五个key，不含delegate identity、request、receipt、outcome、error、secret、path或任意正文。没有reset、rearm、append plan、public scheduler或动态point mutation；新fault必须创建新harness。
+options/plan都是closed copied/deep-frozen input；extra/missing/symbol/accessor/inherited/coerced字段一律`RUNTIME_OPTIONS_INVALID`。`faultId`遵循Shared closed input的safe-ref规则且只作test correlation；`occurrence`是`1..32`整数。public delegate只是`PrologueHost`；factory在建立state前调用009-A source-internal `getMutationRecoveryInspection(delegate)`做own-symbol runtime narrow，缺失或malformed则`RUNTIME_OPTIONS_INVALID`且零delegate call。source-private builder可持有`PrologueHost & RecoveryCapableHost`以传递同一companion object identity，但public `CreateFaultHostOptions/FaultHost/createFaultHost`声明中不得出现internal type或symbol；future testing source declaration emit也必须擦除，且本WO不改package entrypoint/API Report。wrapper不自己持有durable fact；factory只读取方法/symbol shape，不调用handshake/clock/storage、不改变delegate。返回outer object与每次`inspect()`结果deep-frozen；`inspect`无参数且不会读取delegate，结果exact五个key，不含delegate identity、request、receipt、outcome、error、secret、path或任意正文。没有reset、rearm、append plan、public scheduler或动态point mutation；新fault必须创建新harness。
 
-wrapper不用`Proxy`/Reflect/generic method-name dispatch，必须逐Port构造exact pass-through：handshake、clock、AtomicStore get/list、Journal read、全部Lease、SecureContent write/authorizeUse与Schema inspect都直接调用同名delegate method；只允许以下四个mutation method经过fault gate：
+wrapper不用`Proxy`/Reflect/generic method-name dispatch，必须逐Port构造exact pass-through：handshake、clock、AtomicStore get/list、Journal read、全部Lease、SecureContent write/authorizeUse与Schema inspect都直接调用同名delegate method，`RECOVERY_INSPECTION`必须传递同一companion object且不经fault gate；只允许以下四个mutation method经过fault gate：
 
 | Mutation | before point | after point |
 |---|---|---|
@@ -854,12 +995,12 @@ wrapper不用`Proxy`/Reflect/generic method-name dispatch，必须逐Port构造e
 
 before boundary每次到达先增加该point的`reached`；达到occurrence时原子转`fired`，delegate调用数保持0，抛由accepted RuntimeHostError factory产生的`HOST_TRANSPORT_UNAVAILABLE / after_restart / reopen_runtime`。after boundary只有delegate成功返回closed receipt后才增加`reached`；达到occurrence时先丢弃receipt、原子转`fired`再抛同一safe error，caller永远拿不到receipt。delegate自身抛错时原stable error按accepted safe-error normalization透出，after point不计数且仍armed；before point已在delegate之前触发则不可能观察delegate error。point fired后不再注入，所有方法正常typed pass-through，以便caller用read/inspect完成reconciliation。wrapper不缓存mutation input/receipt，不自动retry/replay/rollback，也不把after成功事实放进observation side channel。
 
-`FX-ITEM-02-006` exact为schema-1、12 rows且以`caseId` code-unit排序：每个8-point各一healthy delegate case，另有atomic/journal/schema/secure各一ambiguous/corrupt inspection case。每row closed包含`caseId`、`pointId`、`operation`、`phase`、`occurrence`、`expectedDelegateCalls`、`callerErrorCode`、`inspectionKind`、`expectedVerdict`、`autoReplayAllowed`；phase只为`before_call|after_commit_before_receipt|ambiguous_inspection`，verdict只为`old|new|reconciliation_required`，autoReplayAllowed恒false。verdict由operation-specific durable inspection决定：
+`FX-ITEM-02-006` exact为schema-1、12 rows且以`caseId` code-unit排序：每个8-point各一healthy delegate case，另有atomic/journal/schema/secure各一ambiguous/corrupt inspection case。每row closed包含`caseId`、`pointId`、`operation`、`phase`、`occurrence`、`expectedDelegateCalls`、`callerErrorCode`、`inspectionKind`、`expectedVerdict`、`autoReplayAllowed`；phase只为`before_call|after_commit_before_receipt|ambiguous_inspection`，verdict只为`old|new|reconciliation_required`，autoReplayAllowed恒false。verdict只消费 `RECOVERY_INSPECTION` 的 closed union：
 
-- atomic：目标key absent/old exact revision证明old；current revision与intended valueDigest exact证明new；revision跳变、digest不符、半envelope或read失败为`reconciliation_required`/`STORAGE_CORRUPT`。
-- journal：目标physicalOffset不存在且next offset未前进证明old；该offset bytes/digest exact证明new；其他entry、gap、offset前进但entry缺失或digest不符为current-state conflict或`reconciliation_required`/`STORAGE_CORRUPT`，不得自动append。
-- schema：inspect仍为old version且integrity valid证明old；target version与ordered verified path facts exact证明new；intermediate/unknown/corrupt为`reconciliation_required`，只能交给accepted same-idempotency/fence resume规则。
-- secure destroy：same ref仍可authorize且revision未变证明old；`KEY_NOT_FOUND`加destroy revision/keyDestroyed durable fact证明new；`PURGE_UNCERTAIN`或无法证明key authority为`reconciliation_required`，绝不重放destroy或重建key。
+- atomic：`absent.current`只在与caller原old fact exact相符时判old；`committed.receipt`与caller intended revision/digest exact相符时判new；`conflict`、跳revision或stable error都reconcile。
+- journal：`absent`判old，matching `committed.receipt`判new，`conflict`或stable error判reconcile；不自动append。
+- schema：`absent.state`只在与caller原state exact相符时判old，matching ordered `committed.receipt`判new，`conflict`、advanced/unknown state或stable error都reconcile；companion不resume。
+- secure destroy：`not_committed`且activeRevision exact判old，matching `committed.receipt`判new，`conflict|unknown`或`PURGE_UNCERTAIN`判reconcile；不以`KEY_NOT_FOUND`或authorizeUse作证据。
 
 FaultHost/fixture/test只证明caller在known call boundary的recovery分类、no-auto-replay与MemoryHost parity。真实SQLite transaction old/new、migration prepared/applied/verified、Keychain key-first purge、cross-process lease与process crash仍只能由ACT-008/011 Rust/real Host evidence证明；任何mock/fixture通过的receipt必须保持`securityEvidence=none`且不能投影为production capability。
 
@@ -908,10 +1049,10 @@ declare function createMemoryHostFactory(dependencies: Readonly<{
   createSecureContentBoundary: typeof createSecureContentBoundary;
   sha256(input: Uint8Array): `sha256:${string}`;
   base64url(input: Uint8Array): string;
-}>): (options: CreateMemoryHostOptions) => MemoryHost;
+}>): (options: CreateMemoryHostOptions) => MemoryHost & RecoveryCapableHost;
 ```
 
-八项真实source signature边界冻结为：`validateAppIdentity(input: unknown)`、`validateHostHandshakeReceipt(input: unknown)`；`createAtomicStoreKernel({cursorEpoch,assertCurrentFence?}) -> AtomicStorePort`；`createJournalStoreKernel({assertCurrentFence?}) -> JournalStorePort`；`createLeaseStoreKernel({clock}) -> LeaseStoreKernel`（含`assertCurrentFence`）；`createSecureContentBoundary({backend,clock}) -> SecureContentHostPort`；`sha256` exact等于`sha256Digest(Uint8Array)`；`base64url(Uint8Array)->string`是factory-owned窄primitive，仓库当前没有第二个package/source authority。Schema不在八项内：MemoryHost只实现public `SchemaMigrationHostPort.inspect/apply`，测试编排可消费accepted `createSchemaMigrationCoordinator({host,catalog}) -> {inspectAndMigrate}`，但不能把coordinator/private callback变成candidate counter。`getKnownCommands`、neutral parser/decoder、schema coordinator/private schema state、inspect/evidence hook都不能为验收临时扩入factory dependency。
+八项真实source signature边界冻结为：`validateAppIdentity(input: unknown)`、`validateHostHandshakeReceipt(input: unknown)`；`createAtomicStoreKernel({cursorEpoch,assertCurrentFence?}) -> RecoveryInspectableAtomicStore`，且`MemoryHostDependencies/CapturedDependencies`不得把返回类型降回`AtomicStorePort`；`createJournalStoreKernel({assertCurrentFence?}) -> JournalStorePort`；`createLeaseStoreKernel({clock}) -> LeaseStoreKernel`（含`assertCurrentFence`）；`createSecureContentBoundary({backend,clock}) -> SecureContentHostPort`；`sha256` exact等于`sha256Digest(Uint8Array)`；`base64url(Uint8Array)->string`是factory-owned窄primitive，仓库当前没有第二个package/source authority。Schema不在八项内：MemoryHost只实现public `SchemaMigrationHostPort.inspect/apply`，测试编排可消费accepted `createSchemaMigrationCoordinator({host,catalog}) -> {inspectAndMigrate}`，但不能把coordinator/private callback变成candidate counter。`getKnownCommands`、neutral parser/decoder、schema coordinator/private schema state、inspect/evidence hook都不能为验收临时扩入factory dependency。public `createMemoryHost`仍在factory result的return boundary显式上转型为`MemoryHost`。
 
 为避免MemoryHost复制manifest command truth，ACT-ITEM-02-009只把`packages/sdk/src/host/manifest.ts`现有private getter改为以下source-internal named export，`memory-host.ts`直接import；factory dependency list不增加它、不inject、不建第三map。此修订只允许在声明前加入`export`，`KNOWN_CAPABILITY_COMMANDS`表、lookup算法、返回值与所有manifest/digest行为逐字节不变；它不进入package export或API Report：
 
@@ -1093,10 +1234,10 @@ declare function createTauriHostFactory(dependencies: Readonly<{
   createHandshakeNonce(): string;
   monotonicNow(): number;
   validateHostHandshakeReceipt: typeof validateHostHandshakeReceipt;
-}>): () => PrologueHost;
+}>): () => PrologueHost & RecoveryCapableHost;
 ```
 
-`invoke`与unknown只存在于未发布构造boundary；返回bridge没有generic dispatch、command-name参数或public decoder。`createTauriHost`必须等于由default dependencies构造的factory result：dynamic Tauri invoke、Web Crypto 32-byte nonce和`performance.now()`；tests只能注入internal factory，不能改变public factory签名或API Report。
+`invoke`与unknown只存在于未发布构造boundary；返回bridge没有generic dispatch、command-name参数或public decoder。source-internal factory保留recovery intersection，但public `createTauriHost`必须将由default dependencies构造的factory result显式上转型为`PrologueHost`：dynamic Tauri invoke、Web Crypto 32-byte nonce和`performance.now()`；tests只能注入internal factory，不能改变public factory签名或API Report。
 
 `secureProvisionKeyScope` 是closed bridge的第16个、也是唯一Host-only key provision method：
 
@@ -1235,11 +1376,11 @@ Accepted WO-ITEM-12-009-A已把CTR-ITEM-12-006 Admin factory closed input改为r
 |---|---|---|---|---|---|
 | CTR-ITEM-02-001 | `createRuntime` / identity / internal identity seam | public input只含closed AppIdentity、Host、current-registry composition plan、owner-authored adapters与startup total deadline/signal；capability arrays/registry无第二输入；current snapshot preflight→唯一`[1.0,1.0]` request→handshake→identity→truth→migration lease→ordered attach→continuous ready clock；每链scheduler一次，already/later abort均cancel；成功只返回frozen ready Runtime+truth；public input无owner/principal/subject/instance/proof override | `RUNTIME_OPTIONS_INVALID`、`RUNTIME_IDENTITY_REJECTED`、`RUNTIME_CANCELLED`、`RUNTIME_STARTUP_TIMEOUT`、`STORAGE_OPEN_FAILED`、`RUNTIME_FAILED`、`RUNTIME_CAPABILITY_UNAVAILABLE` 及 exact Host/migration code | synthetic verified lifecycle + MemoryHost；App composition、ITEM-27/30 | SDK SemVer；public type owner/input/startup order/budget、attestation/registry authority、namespace或migration preimage bytes变化均breaking |
 | CTR-ITEM-02-002 | `createTauriHost` / `Host.handshake` / closed IPC+ACL bridge | 唯一public source `packages/sdk/src/host/tauri.ts`只做同identity named re-export，package `./host/tauri`只发布无参数`createTauriHost`；current Runtime request builder唯一冻结client range`[1.0,1.0]`并复制app/plan required/optional requests；每adapter内部生成32-byte nonce，按canonical bytes、exact 16-method bridge/command map与`prologue-host:default`最小ACL返回Host-attested identity+manifest+Host clock baseline；same adapter/input幂等，新adapter nonce/runtime identity不同；baseline使用唯一clock validator；真实Keychain/HMAC与quarantine归ACT-008 | `HOST_PROTOCOL_INCOMPATIBLE`、`HOST_MANIFEST_INVALID`、`HOST_CAPABILITY_MISSING`、`HOST_COMMAND_MISSING`、`RUNTIME_IDENTITY_REJECTED`、`HOST_TRANSPORT_UNAVAILABLE`、`HOST_RESPONSE_INVALID`、`RUNTIME_NOT_READY`、`IDEMPOTENCY_CONFLICT` | VAL-008 typed adapter、VAL-024 Rust plugin/ACL、VAL-029 real macOS Keychain；Runtime、MemoryHost、App composition与Tauri thin consumer只从public subpath导入 | protocol major/current range；manifest/wire schema 1；request builder、nonce/proof/canonical digest、bridge/command/permission map、trust boundary或public export变化为contract review |
-| CTR-ITEM-02-003 | `AtomicStorePort` / internal permission-snapshot physical relation seam | owner-bound typed key/query、`CanonicalStoreData` codec、`expectedRevision`、canonical bytes、full-retained idempotency key与optional exact lease key/fence；返回 immutable envelope/constant-digest raw page/single-use cursor/nullable-digest commit receipt。Literal `permission-snapshot`由relation private transaction唯一写：public Rust generic atomic commit/list在ordinary validation/DB前拒绝，generic get无marker authority；typed relation get核对marker+row+edge set；specialized/atomic receipt cross-check，exact legacy prepared only same-command completion | `RUNTIME_OPTIONS_INVALID`、`NOT_FOUND`、`REVISION_CONFLICT(currentRevision)`、`CURSOR_INVALID`、`IDEMPOTENCY_CONFLICT`、`LEASE_LOST`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE` | deterministic CAS JS kernel；all repositories、ITEM-27；ITEM-12 relation只消费008-C union31；14/8 scripted count-zero adapter不证明Rust durability | envelope schema 1；capabilities `storage.atomic@1`及optional `permission-snapshot-relation@1`；value domain/bounds、reserved-kind fence、marker/edge/guard/receipt transaction、legacy prepared digest、fingerprint frame、retention/revision/lease/cursor语义变化均需 contract review |
+| CTR-ITEM-02-003 | `AtomicStorePort` / internal permission-snapshot physical relation seam | owner-bound typed key/query、`CanonicalStoreData` codec、`expectedRevision`、canonical bytes、full-retained idempotency key与optional exact lease key/fence；返回 immutable envelope/constant-digest raw page/single-use cursor/nullable-digest commit receipt。Source-internal recovery companion以owner/kind/id/expectedRevision/codec/valueDigest/optional lease/key/caller fingerprint完整preimage查询同ledger/record，先独立验证caller digest，再按current Rust server frame重算retained fingerprint，返回`absent(current absent|live|tombstone)|committed(receipt)|conflict`；existing row零迁移且全程不读Clock/lease。Literal `permission-snapshot`由relation private transaction唯一写：public Rust generic atomic commit/list/companion在ordinary validation/DB前拒绝，generic get无marker authority；typed relation get核对marker+row+edge set；specialized/atomic receipt cross-check，exact legacy prepared only same-command completion | `RUNTIME_OPTIONS_INVALID`、`NOT_FOUND`、`REVISION_CONFLICT(currentRevision)`、`CURSOR_INVALID`、`IDEMPOTENCY_CONFLICT`、`LEASE_LOST`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE` | deterministic CAS JS kernel + source-internal Memory/Tauri recovery parity；all repositories、ITEM-27；ITEM-12 relation只消费008-C union31；14/8 scripted count-zero adapter不证明Rust durability | envelope schema 1；capabilities `storage.atomic@1`及optional `permission-snapshot-relation@1`；companion不进package/API；value domain/bounds、reserved-kind fence、marker/edge/guard/receipt transaction、legacy prepared digest、fingerprint frame、retention/revision/lease/cursor语义变化均需 contract review |
 | CTR-ITEM-02-004 | physical `JournalStorePort` / `LeaseStorePort` | exact physical offset或lease fence；identity-bearing append另带optional retained `{idempotencyKey,inputFingerprint}`，entry+identity row同linearization point；`inspectAppend`按owner+stream+identity返回`absent/committed/conflict`，committed含原append receipt | `SEQUENCE_CONFLICT`、`IDEMPOTENCY_CONFLICT`、`LEASE_HELD`、`LEASE_LOST`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE` | deterministic JS + SQLite/Tauri parity；ITEM-04/10/23 | capabilities `storage.journal@1`,`storage.lease@1`；retained append identity schema 1；command set仍exact16 |
-| CTR-ITEM-02-005 | `SecureContentHostPort` | caller-secret ingress/write；Host-attested same-owner gate先于IPC，Host-only `provisionKeyScope({owner,aad,purpose:"session",idempotencyKey})->{ref,digest}`返回frozen exact secure-content ref与receipt digest；provision AAD与write共用single `isValidAad`（well-formed/control-free UTF-8 `1..1024` bytes），provision idempotency key与write/destroy共用single `isValidIdentifier`（safe-ASCII `1..256` bytes）；该Port无`AbortSignal`、deadline或hidden timeout，pending invoke保持pending；response loss只允许caller显式same-input replay，新Host才恢复terminal adapter；authorize-use、destroy共享durable owner/idempotency/ref/token/destroy truth；永无 plaintext/key read output | `RUNTIME_OPTIONS_INVALID`、`RUNTIME_NOT_READY`、`RUNTIME_IDENTITY_REJECTED`、`HOST_CAPABILITY_MISSING`、`HOST_COMMAND_MISSING`、`HOST_TRANSPORT_UNAVAILABLE`、`HOST_RESPONSE_INVALID`、`SECURE_CONTENT_UNAVAILABLE`、`AAD_MISMATCH`、`KEY_NOT_FOUND`、`PURGE_UNCERTAIN`、`IDEMPOTENCY_CONFLICT` | VAL-032 JS fake boundary只证明key-scope predecessor；VAL-008 typed bridge、VAL-024 Rust plugin/ACL、VAL-029 real Keychain分别证明其边界；Credential/Resource/ITEM-27、ITEM-04 Session为消费者 | capability `secure-content@1`；Host protocol仍1.0；validator/preimage/command/owner、receipt、timeout/replay或key/destroy boundary变化需contract review；cipher format 独立版本 |
+| CTR-ITEM-02-005 | `SecureContentHostPort` | caller-secret ingress/write；Host-attested same-owner gate先于IPC，Host-only `provisionKeyScope({owner,aad,purpose:"session",idempotencyKey})->{ref,digest}`返回frozen exact secure-content ref与receipt digest；provision AAD与write共用single validators；该Port无`AbortSignal`、deadline或hidden timeout，pending invoke保持pending；response loss只允许caller显式same-input replay；authorize-use、destroy共享durable owner/idempotency/ref/token/destroy truth。Source-internal destroy companion只读同destroy ledger+tombstone+wrapped-key authority，返回`not_committed|committed|conflict|unknown`，不authorize/mint token/read Clock；永无 plaintext/key read output | `RUNTIME_OPTIONS_INVALID`、`RUNTIME_NOT_READY`、`RUNTIME_IDENTITY_REJECTED`、`HOST_CAPABILITY_MISSING`、`HOST_COMMAND_MISSING`、`HOST_TRANSPORT_UNAVAILABLE`、`HOST_RESPONSE_INVALID`、`SECURE_CONTENT_UNAVAILABLE`、`AAD_MISMATCH`、`KEY_NOT_FOUND`、`PURGE_UNCERTAIN`、`IDEMPOTENCY_CONFLICT` | VAL-032 JS fake boundary只证明key-scope predecessor；VAL-008 typed bridge、VAL-024 Rust plugin/ACL、VAL-029 real Keychain与source-internal recovery parity分别证明其边界；Credential/Resource/ITEM-27、ITEM-04 Session为消费者 | capability `secure-content@1`；Host protocol仍1.0；companion不进package/API；validator/preimage/command/owner、receipt、timeout/replay或key/destroy boundary变化需contract review；cipher format 独立版本 |
 | CTR-ITEM-02-006 | `runtime.shutdown` | closed total deadline `[1,300000]`；单gate先拒新请求，start clock后对drain→sequential reverse detach→final clock只race一次；按exact cut矩阵返回schema-1 frozen discriminated stopped/failed receipt、真实sorted unfinished refs/incomplete adapters、storage fact与最后连续Host clock；同deadline共享同Promise/receipt | `SHUTDOWN_TIMEOUT`、`SHUTDOWN_INCOMPLETE`、`RUNTIME_NOT_READY`、`IDEMPOTENCY_CONFLICT` | controllable lifecycle Host + never-settle/late-settle matrix；App/process | receipt schema 1；gate/order/total-budget/cut/error-priority/partial-fact/fallback/replay语义变化 breaking |
-| CTR-ITEM-02-007 | schema compatibility / migration | namespace、current/target integer version、ordered exact step IDs、stable idempotency identity、current lease fence；current production catalog exact只有internal `runtime-schema.compat-epoch:0-1 (0→1)`，只发布compatibility epoch/verified receipt，不拥有物理DDL；返回每步 receipt 和 final version；同一path可由Host验证的更高fence接管，旧fence拒绝 | `SCHEMA_NEWER_THAN_RUNTIME`、`SCHEMA_PATH_UNAVAILABLE`、`MIGRATION_LEASE_LOST`、`MIGRATION_STEP_FAILED`、`STORAGE_CORRUPT`、`IDEMPOTENCY_CONFLICT` | scripted migration Host；startup/ITEM-30 | migration protocol 1；steps/idempotency path immutable；target `2+`无current path；fence是可替换授权epoch |
+| CTR-ITEM-02-007 | schema compatibility / migration | namespace、current/target integer version、ordered exact step IDs、stable idempotency identity、current lease fence；current production catalog exact只有internal `runtime-schema.compat-epoch:0-1 (0→1)`，只发布compatibility epoch/verified receipt，不拥有物理DDL；返回每步 receipt 和 final version；同一path可由Host验证的更高fence接管，旧fence拒绝。Source-internal companion从同idempotency/state/ordered-step relation返回`absent(state)|committed(receipt)|conflict`，不读Clock/lease且不apply/resume | `SCHEMA_NEWER_THAN_RUNTIME`、`SCHEMA_PATH_UNAVAILABLE`、`MIGRATION_LEASE_LOST`、`MIGRATION_STEP_FAILED`、`STORAGE_CORRUPT`、`IDEMPOTENCY_CONFLICT` | scripted migration Host + source-internal Memory/Tauri recovery parity；startup/ITEM-30 | migration protocol 1；companion不进package/API；steps/idempotency path immutable；target `2+`无current path；fence是可替换授权epoch |
 | CTR-ITEM-02-008 | 多窗口/多进程 lease conformance（P1） | parent编排两个`current_exe` child process；两者独立连接同一OS-temp SQLite并通过typed storage seam执行winner-relative exact 10-case acquire/renew/takeover/late fenced atomic/clock-unsafe schedule；返回bounded redacted process proof与case receipts | `LEASE_HELD`、`LEASE_LOST`、`CLOCK_UNSAFE`、`STORAGE_UNAVAILABLE` | real two-process deterministic harness + fixture/TS/independent static-model 验收测试；Headless/worker/mutation owner | `storage.lease@1` conformance；P1；只有real child-process Cargo evidence可关闭R-09，primitive/mock/fixture availability不能 |
 | CTR-ITEM-02-009 | `ClockPort` / deterministic time | public type只由Host contract声明；ACT-002-C先拥有closed reading validation/same-epoch continuity并供handshake/lifecycle只读消费；ACT-012后续只additive交付checked projection/VirtualClock/parity。Tauri从accepted baseline与同adapter monotonic elapsed投影；receipt始终保留最后连续accepted reading，无system fallback | `CLOCK_UNSAFE`、`HOST_CAPABILITY_MISSING`、`HOST_RESPONSE_INVALID`、`RUNTIME_NOT_READY` | deterministic validation/VirtualClock + injected Host clock；Runtime、lease、timeout、Heartbeat与retry consumers | capability `clock.monotonic@1`；reading/wire/fixture schema 1；source owner、public type、continuity/projection、epoch/restart、testing export或error解释变化均breaking |
 

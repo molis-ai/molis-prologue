@@ -23,11 +23,17 @@ use prologue_host_contract::{
 };
 use prologue_storage::{
     SqliteStore, StorageError,
-    atomic::{self, AtomicCommit, AtomicLease},
+    atomic::{
+        self, AtomicCommit, AtomicCommitInspection, AtomicCommitRecoveryInspection, AtomicLease,
+        AtomicTargetFact,
+    },
     journal::{self, JournalAppend, JournalAppendIdentity, JournalAppendInspection, JournalLease},
     lease::{self, LeaseClock},
-    schema::{self, SchemaApply},
-    secure_content::{self as secure_store, SecureAuthorize, SecureCreate},
+    schema::{self, SchemaApply, SchemaApplyInspection, SchemaApplyRecoveryInspection},
+    secure_content::{
+        self as secure_store, SecureAuthorize, SecureCreate, SecureDestroyInspection,
+        SecureDestroyRecoveryInspection,
+    },
     sqlite::MutationClock,
 };
 use serde::{Deserialize, Serialize};
@@ -880,6 +886,103 @@ fn string_array(value: Option<&Value>) -> Result<Vec<String>, WireFault> {
     Ok(output)
 }
 
+fn canonical_sha256(value: &str) -> bool {
+    value.len() == 71
+        && value.starts_with("sha256:")
+        && value.as_bytes()[7..]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+}
+
+fn safe_identifier(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=256).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..].iter().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'-')
+        })
+}
+
+fn safe_reference(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=256).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..].iter().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'/' | b'-')
+        })
+}
+
+fn atomic_kind(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=128).contains(&bytes.len())
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && (bytes[bytes.len() - 1].is_ascii_lowercase() || bytes[bytes.len() - 1].is_ascii_digit())
+        && bytes.windows(2).all(|pair| {
+            !(matches!(pair[0], b'.' | b'_' | b':' | b'-')
+                && matches!(pair[1], b'.' | b'_' | b':' | b'-'))
+        })
+        && bytes.iter().all(|byte| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || matches!(byte, b'.' | b'_' | b':' | b'-')
+        })
+}
+
+fn valid_owner_shape(owner: &Owner) -> bool {
+    atomic_kind(&owner.app_id) && safe_reference(&owner.owner_subject_id)
+}
+
+fn bounded_revision(value: Option<&Value>, allow_zero: bool) -> Result<u32, WireFault> {
+    let value = u32_number(value)?;
+    if value > 2_147_483_647 || (!allow_zero && value == 0) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    Ok(value)
+}
+
+fn atomic_caller_fingerprint(
+    owner_digest: &str,
+    kind: &str,
+    id: &str,
+    expected_revision: u32,
+    codec_id: &str,
+    codec_version: u32,
+    value_digest: Option<&str>,
+    lease_key: Option<&str>,
+    lease_fence: Option<u64>,
+) -> Result<String, WireFault> {
+    let quoted = |value: &str| {
+        serde_json::to_string(value).map_err(|_| WireFault::new("RUNTIME_OPTIONS_INVALID"))
+    };
+    let value_digest = value_digest
+        .map(quoted)
+        .transpose()?
+        .unwrap_or_else(|| "null".to_owned());
+    let lease_key = lease_key
+        .map(quoted)
+        .transpose()?
+        .unwrap_or_else(|| "null".to_owned());
+    let lease_fence = lease_fence
+        .map(|value| quoted(&value.to_string()))
+        .transpose()?
+        .unwrap_or_else(|| "null".to_owned());
+    let frame = format!(
+        "{{\"ownerDigest\":{},\"kind\":{},\"id\":{},\"expectedRevision\":{},\"codecId\":{},\"codecVersion\":{},\"valueDigest\":{},\"leaseKey\":{},\"leaseFence\":{}}}",
+        quoted(owner_digest)?,
+        quoted(kind)?,
+        quoted(id)?,
+        expected_revision,
+        quoted(codec_id)?,
+        codec_version,
+        value_digest,
+        lease_key,
+        lease_fence,
+    );
+    Ok(sha256_digest(
+        format!("prologue-atomic-commit-v1\0{frame}").as_bytes(),
+    ))
+}
+
 fn fingerprint(prefix: &str, input: Value) -> String {
     sha256_digest(
         format!(
@@ -887,6 +990,67 @@ fn fingerprint(prefix: &str, input: Value) -> String {
             serde_json::to_string(&input).unwrap_or_default()
         )
         .as_bytes(),
+    )
+}
+
+fn atomic_server_fingerprint(
+    owner_digest: &str,
+    kind: &str,
+    id: &str,
+    expected_revision: u32,
+    value_digest: Option<&str>,
+    codec_id: &str,
+    codec_version: u32,
+    lease_key: Option<&str>,
+    lease_fence: Option<u64>,
+) -> String {
+    fingerprint(
+        "prologue-atomic-commit-v1",
+        json!({
+            "ownerDigest": owner_digest,
+            "kind": kind,
+            "id": id,
+            "expectedRevision": expected_revision,
+            "valueDigest": value_digest,
+            "codecId": codec_id,
+            "codecVersion": codec_version,
+            "leaseKey": lease_key,
+            "leaseFence": lease_fence,
+        }),
+    )
+}
+
+fn schema_apply_server_fingerprint(
+    owner_digest: &str,
+    namespace: &str,
+    current_version: u32,
+    target_version: u32,
+    step_ids: &[String],
+) -> String {
+    fingerprint(
+        "prologue-schema-apply-v1",
+        json!({
+            "ownerDigest": owner_digest,
+            "namespace": namespace,
+            "currentVersion": current_version,
+            "targetVersion": target_version,
+            "stepIds": step_ids,
+        }),
+    )
+}
+
+fn secure_destroy_server_fingerprint(
+    owner_digest: &str,
+    ref_id: &str,
+    expected_revision: u32,
+) -> String {
+    fingerprint(
+        "prologue-secure-destroy-v1",
+        json!({
+            "ownerDigest": owner_digest,
+            "refId": ref_id,
+            "expectedRevision": expected_revision,
+        }),
     )
 }
 
@@ -954,13 +1118,18 @@ fn handle_atomic_commit(state: &HostState, payload: &Value) -> Result<Value, Wir
         }),
         _ => return Err(WireFault::new("RUNTIME_OPTIONS_INVALID")),
     };
-    let server_fingerprint = fingerprint(
-        "prologue-atomic-commit-v1",
-        json!({
-            "ownerDigest": owner_digest, "kind": kind, "id": id, "expectedRevision": u32_number(body.get("expectedRevision"))?,
-            "valueDigest": value.as_ref().map(|bytes| sha256_digest(bytes)), "codecId": codec_id,
-            "codecVersion": codec_version, "leaseKey": lease.map(|lease| lease.key), "leaseFence": lease.map(|lease| lease.fence),
-        }),
+    let expected_revision = u32_number(body.get("expectedRevision"))?;
+    let value_digest = value.as_ref().map(|bytes| sha256_digest(bytes));
+    let server_fingerprint = atomic_server_fingerprint(
+        &owner_digest,
+        kind,
+        id,
+        expected_revision,
+        value_digest.as_deref(),
+        codec_id,
+        codec_version,
+        lease.map(|lease| lease.key),
+        lease.map(|lease| lease.fence),
     );
     let receipt = atomic::commit(
         &state.store,
@@ -968,7 +1137,7 @@ fn handle_atomic_commit(state: &HostState, payload: &Value) -> Result<Value, Wir
             owner_digest: &owner_digest,
             kind,
             id,
-            expected_revision: u32_number(body.get("expectedRevision"))?,
+            expected_revision,
             value: value.as_deref(),
             codec_id,
             codec_version,
@@ -986,7 +1155,181 @@ fn handle_atomic_commit(state: &HostState, payload: &Value) -> Result<Value, Wir
     }))
 }
 
+fn handle_atomic_inspect(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact_allowed(
+        payload,
+        &[
+            "mode",
+            "owner",
+            "kind",
+            "id",
+            "expectedRevision",
+            "codecId",
+            "codecVersion",
+            "valueDigest",
+            "idempotencyKey",
+            "inputFingerprint",
+        ],
+        &[
+            "mode",
+            "owner",
+            "kind",
+            "id",
+            "expectedRevision",
+            "codecId",
+            "codecVersion",
+            "valueDigest",
+            "leaseKey",
+            "leaseFence",
+            "idempotencyKey",
+            "inputFingerprint",
+        ],
+    )?;
+    if body.get("mode").and_then(Value::as_str) != Some("inspect") {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner = parse_owner(body.get("owner"))?;
+    if !valid_owner_shape(&owner) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let kind = text(body.get("kind"))?;
+    if !atomic_kind(kind) || kind == prologue_storage::permission_relation::SNAPSHOT_KIND {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let id = text(body.get("id"))?;
+    if !safe_identifier(id) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let expected_revision = bounded_revision(body.get("expectedRevision"), true)?;
+    let codec_id = text(body.get("codecId"))?;
+    if !atomic_kind(codec_id) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let codec_version = bounded_revision(body.get("codecVersion"), false)?;
+    let value_digest = match body.get("valueDigest") {
+        Some(Value::Null) => None,
+        value => {
+            let digest = text(value)?;
+            if !canonical_sha256(digest) {
+                return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+            }
+            Some(digest)
+        }
+    };
+    let (lease_key, lease_fence) = match (body.get("leaseKey"), body.get("leaseFence")) {
+        (None, None) => (None, None),
+        (Some(key), Some(fence)) => {
+            let key = text(Some(key))?;
+            if !safe_identifier(key) {
+                return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+            }
+            (Some(key), Some(u64_decimal(Some(fence))?))
+        }
+        _ => return Err(WireFault::new("RUNTIME_OPTIONS_INVALID")),
+    };
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    if !safe_identifier(idempotency_key) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let caller_fingerprint = text(body.get("inputFingerprint"))?;
+    if !canonical_sha256(caller_fingerprint) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = owner_digest(&owner.app_id, &owner.owner_subject_id);
+    if atomic_caller_fingerprint(
+        &owner_digest,
+        kind,
+        id,
+        expected_revision,
+        codec_id,
+        codec_version,
+        value_digest,
+        lease_key,
+        lease_fence,
+    )? != caller_fingerprint
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    attested_owner(state, &owner)?;
+    let server_fingerprint = atomic_server_fingerprint(
+        &owner_digest,
+        kind,
+        id,
+        expected_revision,
+        value_digest,
+        codec_id,
+        codec_version,
+        lease_key,
+        lease_fence,
+    );
+    let inspection = atomic::inspect_commit(
+        &state.store,
+        AtomicCommitInspection {
+            owner_digest: &owner_digest,
+            kind,
+            id,
+            expected_revision,
+            codec_id,
+            codec_version,
+            value_digest,
+            lease_key,
+            lease_fence,
+            idempotency_key,
+            fingerprint: &server_fingerprint,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(match inspection {
+        AtomicCommitRecoveryInspection::Conflict => json!({ "kind": "conflict" }),
+        AtomicCommitRecoveryInspection::Committed { receipt } => json!({
+            "kind": "committed",
+            "receipt": {
+                "ref": { "kind": receipt.kind, "id": receipt.id, "revision": receipt.revision },
+                "previousRevision": receipt.previous_revision,
+                "revision": receipt.revision,
+                "inputFingerprint": caller_fingerprint,
+                "valueDigest": receipt.value_digest,
+            },
+        }),
+        AtomicCommitRecoveryInspection::Absent { current } => {
+            let current = match current {
+                AtomicTargetFact::Absent => json!({ "kind": "absent" }),
+                AtomicTargetFact::Live {
+                    revision,
+                    codec_id,
+                    codec_version,
+                    value_digest,
+                } => json!({
+                    "kind": "live",
+                    "revision": revision,
+                    "codecId": codec_id,
+                    "codecVersion": codec_version,
+                    "valueDigest": value_digest,
+                }),
+                AtomicTargetFact::Tombstone {
+                    revision,
+                    codec_id,
+                    codec_version,
+                } => json!({
+                    "kind": "tombstone",
+                    "revision": revision,
+                    "codecId": codec_id,
+                    "codecVersion": codec_version,
+                }),
+            };
+            json!({ "kind": "absent", "current": current })
+        }
+    })
+}
+
 fn handle_atomic_get(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    if payload
+        .as_object()
+        .and_then(|body| body.get("mode"))
+        .is_some()
+    {
+        return handle_atomic_inspect(state, payload);
+    }
     let body = exact(payload, &["owner", "kind", "id", "codecId", "codecVersion"])?;
     let owner = parse_owner(body.get("owner"))?;
     let owner_digest = attested_owner(state, &owner)?;
@@ -1295,7 +1638,101 @@ fn handle_lease_release(state: &HostState, payload: &Value) -> Result<Value, Wir
     Ok(json!({ "key": key, "holder": holder, "fence": fence.to_string(), "released": true }))
 }
 
+fn handle_schema_apply_inspect(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(
+        payload,
+        &[
+            "mode",
+            "owner",
+            "namespace",
+            "currentVersion",
+            "targetVersion",
+            "stepIds",
+            "idempotencyKey",
+        ],
+    )?;
+    if body.get("mode").and_then(Value::as_str) != Some("inspect") {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner = parse_owner(body.get("owner"))?;
+    if !valid_owner_shape(&owner) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let namespace = text(body.get("namespace"))?;
+    let current_version = bounded_revision(body.get("currentVersion"), true)?;
+    let target_version = bounded_revision(body.get("targetVersion"), false)?;
+    if target_version <= current_version {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let step_ids = string_array(body.get("stepIds"))?;
+    if step_ids.len()
+        != usize::try_from(target_version - current_version)
+            .map_err(|_| WireFault::new("RUNTIME_OPTIONS_INVALID"))?
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    if step_ids.iter().any(|step_id| !safe_identifier(step_id)) || !safe_identifier(idempotency_key)
+    {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = owner_digest(&owner.app_id, &owner.owner_subject_id);
+    if namespace != owner_digest {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    attested_owner(state, &owner)?;
+    let server_fingerprint = schema_apply_server_fingerprint(
+        &owner_digest,
+        namespace,
+        current_version,
+        target_version,
+        &step_ids,
+    );
+    let inspection = schema::inspect_apply(
+        &state.store,
+        SchemaApplyInspection {
+            owner_digest: &owner_digest,
+            namespace,
+            current_version,
+            target_version,
+            step_ids: &step_ids,
+            idempotency_key,
+            fingerprint: &server_fingerprint,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(match inspection {
+        SchemaApplyRecoveryInspection::Conflict => json!({ "kind": "conflict" }),
+        SchemaApplyRecoveryInspection::Absent { state } => json!({
+            "kind": "absent",
+            "state": {
+                "currentVersion": state.current_version,
+                "integrityDigest": state.integrity_digest,
+            },
+        }),
+        SchemaApplyRecoveryInspection::Committed { receipt } => json!({
+            "kind": "committed",
+            "receipt": {
+                "currentVersion": receipt.current_version,
+                "targetVersion": receipt.target_version,
+                "stepReceipts": receipt.step_receipts.into_iter().map(|step| json!({
+                    "stepId": step.step_id,
+                    "state": step.state,
+                    "digest": step.digest,
+                })).collect::<Vec<_>>(),
+            },
+        }),
+    })
+}
+
 fn handle_schema_inspect(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    if payload
+        .as_object()
+        .and_then(|body| body.get("mode"))
+        .is_some()
+    {
+        return handle_schema_apply_inspect(state, payload);
+    }
     let body = exact(payload, &["owner", "namespace"])?;
     let owner = parse_owner(body.get("owner"))?;
     let owner_digest = attested_owner(state, &owner)?;
@@ -1329,9 +1766,12 @@ fn handle_schema_apply(state: &HostState, payload: &Value) -> Result<Value, Wire
     let lease_fence = u64_decimal(body.get("leaseFence"))?;
     let idempotency_key = text(body.get("idempotencyKey"))?;
     let clock = parse_clock_shape(body.get("clock"))?;
-    let server_fingerprint = fingerprint(
-        "prologue-schema-apply-v1",
-        json!({ "ownerDigest": owner_digest, "namespace": namespace, "currentVersion": current_version, "targetVersion": target_version, "stepIds": step_ids }),
+    let server_fingerprint = schema_apply_server_fingerprint(
+        &owner_digest,
+        namespace,
+        current_version,
+        target_version,
+        &step_ids,
     );
     schema::preflight_identity(
         &state.store,
@@ -1494,7 +1934,75 @@ fn handle_secure_authorize(state: &HostState, payload: &Value) -> Result<Value, 
     Ok(json!({ "useTokenRef": token, "expiresAtMs": expires_at_ms }))
 }
 
+fn handle_secure_destroy_inspect(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    let body = exact(
+        payload,
+        &["mode", "owner", "ref", "expectedRevision", "idempotencyKey"],
+    )?;
+    if body.get("mode").and_then(Value::as_str) != Some("inspect") {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner = parse_owner(body.get("owner"))?;
+    if !valid_owner_shape(&owner) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let (ref_id, revision) = parse_ref(body.get("ref"))?;
+    if !safe_reference(&ref_id) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let expected_revision = bounded_revision(body.get("expectedRevision"), false)?;
+    if revision != expected_revision {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    if !safe_identifier(idempotency_key) {
+        return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
+    }
+    let owner_digest = attested_owner(state, &owner)?;
+    let server_fingerprint =
+        secure_destroy_server_fingerprint(&owner_digest, &ref_id, expected_revision);
+    let inspection = secure_store::inspect_destroy(
+        &state.store,
+        SecureDestroyInspection {
+            owner_digest: &owner_digest,
+            ref_id: &ref_id,
+            expected_revision,
+            idempotency_key,
+            fingerprint: &server_fingerprint,
+        },
+    )
+    .map_err(storage_fault)?;
+    Ok(match inspection {
+        SecureDestroyRecoveryInspection::Conflict => json!({ "kind": "conflict" }),
+        SecureDestroyRecoveryInspection::Unknown => json!({ "kind": "unknown" }),
+        SecureDestroyRecoveryInspection::NotCommitted { active_revision } => json!({
+            "kind": "not_committed",
+            "activeRevision": active_revision,
+        }),
+        SecureDestroyRecoveryInspection::Committed { receipt } => json!({
+            "kind": "committed",
+            "receipt": {
+                "ref": {
+                    "kind": "secure-content",
+                    "id": receipt.ref_id,
+                    "revision": receipt.revision,
+                },
+                "keyDestroyed": true,
+                "cleanup": receipt.cleanup,
+                "idempotencyKey": idempotency_key,
+            },
+        }),
+    })
+}
+
 fn handle_secure_destroy(state: &HostState, payload: &Value) -> Result<Value, WireFault> {
+    if payload
+        .as_object()
+        .and_then(|body| body.get("mode"))
+        .is_some()
+    {
+        return handle_secure_destroy_inspect(state, payload);
+    }
     let body = exact(
         payload,
         &["owner", "ref", "expectedRevision", "idempotencyKey"],
@@ -1507,10 +2015,8 @@ fn handle_secure_destroy(state: &HostState, payload: &Value) -> Result<Value, Wi
         return Err(WireFault::new("RUNTIME_OPTIONS_INVALID"));
     }
     let idempotency_key = text(body.get("idempotencyKey"))?;
-    let server_fingerprint = fingerprint(
-        "prologue-secure-destroy-v1",
-        json!({ "ownerDigest": owner_digest, "refId": ref_id, "expectedRevision": expected_revision }),
-    );
+    let server_fingerprint =
+        secure_destroy_server_fingerprint(&owner_digest, &ref_id, expected_revision);
     let digest = sha256_digest(
         format!(
             "prologue-secure-destroy-receipt-v1\0{owner_digest}\0{ref_id}\0{expected_revision}"

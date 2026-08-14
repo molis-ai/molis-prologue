@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { HostHandshakeRequest, OwnerScope } from "../../src/host/contract.js";
+import { deriveOwnerNamespaceDigest } from "../../src/kernel/identity.js";
 import {
   createRuntimeHostHandshakeRequest,
   deriveHostManifestDigest,
@@ -10,10 +11,12 @@ import {
   validateHostHandshakeReceipt,
 } from "../../src/host/manifest.js";
 import { createRuntimeHostError } from "../../src/host/errors.js";
+import { getMutationRecoveryInspection } from "../../src/host/recovery-inspection.js";
 import { createTauriHost } from "../../src/host/tauri.js";
 import { createTauriHostFactory } from "../../src/host/tauri/adapter.js";
 import { createTauriBridge } from "../../src/host/tauri/bridge.js";
 import type { TauriBridge } from "../../src/host/tauri/bridge.js";
+import { computeAtomicCommitFingerprint } from "../../src/storage/atomic-store.js";
 
 type Digest = `sha256:${string}`;
 
@@ -59,6 +62,7 @@ const OWNER: OwnerScope = Object.freeze({
   ownerSubjectId: "owner:tauri-contract",
 });
 const DIGEST = `sha256:${"a".repeat(64)}` as Digest;
+const OWNER_NAMESPACE = deriveOwnerNamespaceDigest(OWNER);
 const BASELINE = Object.freeze({
   wallTimeMs: 10_000,
   monotonicMs: 5_000,
@@ -488,7 +492,7 @@ describe("ITEM-02 Tauri Host adapter", () => {
       await host.handshake(hostRequest());
       const input = Object.freeze({
         owner: OWNER,
-        namespace: DIGEST,
+        namespace: OWNER_NAMESPACE,
         currentVersion: 0,
         targetVersion: 2,
         stepIds: Object.freeze(["step-1", "step-2"]),
@@ -650,7 +654,7 @@ describe("ITEM-02 Tauri Host adapter", () => {
     expect([...journal.entries[0]!.bytes]).toEqual([1, 2]);
     const schema = await host.schema.apply({
       owner: OWNER,
-      namespace: DIGEST,
+      namespace: OWNER_NAMESPACE,
       currentVersion: 0,
       targetVersion: 1,
       stepIds: Object.freeze(["step-1"]),
@@ -679,6 +683,400 @@ describe("ITEM-02 Tauri Host adapter", () => {
     const callsAtTransportQuarantine = transportCounts.transportCalls;
     await expectCode(transportHost.atomicStore.get({ owner: OWNER, kind: "settings", id: "alpha", codec }), "HOST_RESPONSE_INVALID");
     expect(transportCounts.transportCalls).toBe(callsAtTransportQuarantine);
+  });
+
+  it("projects additive atomic recovery old/new/conflict modes without changing the legacy command", async () => {
+    const counts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const requests: unknown[] = [];
+    let result: unknown = Object.freeze({
+      kind: "absent",
+      current: Object.freeze({ kind: "absent" }),
+    });
+    const base = fakeBridge(counts, "runtime:atomic-recovery", []);
+    const bridge: TauriBridge = Object.freeze({
+      ...base,
+      async atomicGet(input) {
+        counts.allCalls += 1;
+        requests.push(input);
+        return result;
+      },
+    });
+    const host = createTauriHostFactory(Object.freeze({
+      createBridge: () => bridge,
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await host.handshake(hostRequest());
+    const draft = Object.freeze({
+      owner: OWNER,
+      kind: "settings",
+      id: "alpha",
+      expectedRevision: 0,
+      codecId: "utf8",
+      codecVersion: 1,
+      valueDigest: DIGEST,
+      idempotencyKey: "atomic-recovery",
+      inputFingerprint: DIGEST,
+    });
+    const input = Object.freeze({
+      ...draft,
+      inputFingerprint: computeAtomicCommitFingerprint(draft),
+    });
+    const recovery = getMutationRecoveryInspection(host);
+    expect(recovery).toBeDefined();
+    await expect(recovery!.inspectAtomicCommit(input)).resolves.toEqual({
+      kind: "absent",
+      current: { kind: "absent" },
+    });
+    result = Object.freeze({
+      kind: "committed",
+      receipt: Object.freeze({
+        ref: Object.freeze({ kind: input.kind, id: input.id, revision: 1 }),
+        previousRevision: 0,
+        revision: 1,
+        inputFingerprint: input.inputFingerprint,
+        valueDigest: input.valueDigest,
+      }),
+    });
+    await expect(recovery!.inspectAtomicCommit(input)).resolves.toMatchObject({ kind: "committed" });
+    result = Object.freeze({ kind: "conflict" });
+    await expect(recovery!.inspectAtomicCommit(input)).resolves.toEqual({ kind: "conflict" });
+    expect(requests).toHaveLength(3);
+    expect(Reflect.ownKeys(requests[0]!)).toEqual([
+      "mode",
+      "owner",
+      "kind",
+      "id",
+      "expectedRevision",
+      "codecId",
+      "codecVersion",
+      "valueDigest",
+      "idempotencyKey",
+      "inputFingerprint",
+    ]);
+    expect(requests[0]).toMatchObject({ mode: "inspect", inputFingerprint: input.inputFingerprint });
+    const leasedDraft = Object.freeze({
+      ...draft,
+      id: "leased",
+      valueDigest: null,
+      leaseKey: "settings-lease",
+      leaseFence: 9n,
+      idempotencyKey: "atomic-recovery-lease",
+    });
+    const leasedInput = Object.freeze({
+      ...leasedDraft,
+      inputFingerprint: computeAtomicCommitFingerprint(leasedDraft),
+    });
+    result = Object.freeze({ kind: "absent", current: Object.freeze({ kind: "absent" }) });
+    await expect(recovery!.inspectAtomicCommit(leasedInput)).resolves.toEqual({
+      kind: "absent",
+      current: { kind: "absent" },
+    });
+    expect(Reflect.ownKeys(requests[3]!)).toEqual([
+      "mode",
+      "owner",
+      "kind",
+      "id",
+      "expectedRevision",
+      "codecId",
+      "codecVersion",
+      "valueDigest",
+      "leaseKey",
+      "leaseFence",
+      "idempotencyKey",
+      "inputFingerprint",
+    ]);
+    expect(requests[3]).toMatchObject({
+      leaseKey: "settings-lease",
+      leaseFence: "9",
+      inputFingerprint: leasedInput.inputFingerprint,
+    });
+    result = Object.freeze({
+      kind: "absent",
+      current: Object.freeze({ kind: "absent", extra: true }),
+    });
+    await expectCode(recovery!.inspectAtomicCommit(input), "HOST_RESPONSE_INVALID");
+    const callsAtQuarantine = requests.length;
+    await expectCode(recovery!.inspectAtomicCommit(input), "HOST_RESPONSE_INVALID");
+    expect(requests).toHaveLength(callsAtQuarantine);
+  });
+
+  it("projects additive schema/secure recovery DTOs and quarantines malformed closed results", async () => {
+    const counts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+    const schemaRequests: unknown[] = [];
+    const secureRequests: unknown[] = [];
+    let schemaResult: unknown = Object.freeze({
+      kind: "absent",
+      state: Object.freeze({ currentVersion: 0, integrityDigest: DIGEST }),
+    });
+    let secureResult: unknown = Object.freeze({ kind: "unknown" });
+    const base = fakeBridge(counts, "runtime:schema-secure-recovery", []);
+    const bridge: TauriBridge = Object.freeze({
+      ...base,
+      async schemaInspect(input) {
+        counts.allCalls += 1;
+        schemaRequests.push(input);
+        return schemaResult;
+      },
+      async secureDestroy(input) {
+        counts.allCalls += 1;
+        secureRequests.push(input);
+        return secureResult;
+      },
+    });
+    const host = createTauriHostFactory(Object.freeze({
+      createBridge: () => bridge,
+      createHandshakeNonce: () => "A".repeat(43),
+      monotonicNow: () => 20,
+      validateHostHandshakeReceipt,
+    }))();
+    await host.handshake(hostRequest());
+    const recovery = getMutationRecoveryInspection(host);
+    expect(recovery).toBeDefined();
+    const schemaInput = Object.freeze({
+      owner: OWNER,
+      namespace: OWNER_NAMESPACE,
+      currentVersion: 0,
+      targetVersion: 1,
+      stepIds: Object.freeze(["runtime-schema.compat-epoch:0-1"]),
+      idempotencyKey: "schema-recovery",
+    });
+    const secureInput = Object.freeze({
+      owner: OWNER,
+      ref: Object.freeze({ kind: "secure-content" as const, id: "secure:recovery", revision: 1 }),
+      expectedRevision: 1,
+      idempotencyKey: "secure-recovery",
+    });
+    await expect(recovery!.inspectSchemaApply(schemaInput)).resolves.toEqual({
+      kind: "absent",
+      state: { currentVersion: 0, integrityDigest: DIGEST },
+    });
+    schemaResult = Object.freeze({
+      kind: "committed",
+      receipt: Object.freeze({
+        currentVersion: 1,
+        targetVersion: 1,
+        stepReceipts: Object.freeze([Object.freeze({
+          stepId: "runtime-schema.compat-epoch:0-1",
+          state: "verified",
+          digest: DIGEST,
+        })]),
+      }),
+    });
+    await expect(recovery!.inspectSchemaApply(schemaInput)).resolves.toMatchObject({
+      kind: "committed",
+      receipt: { currentVersion: 1, targetVersion: 1 },
+    });
+    schemaResult = Object.freeze({ kind: "conflict" });
+    await expect(recovery!.inspectSchemaApply(schemaInput)).resolves.toEqual({ kind: "conflict" });
+
+    await expect(recovery!.inspectSecureDestroy(secureInput)).resolves.toEqual({ kind: "unknown" });
+    secureResult = Object.freeze({ kind: "not_committed", activeRevision: 1 });
+    await expect(recovery!.inspectSecureDestroy(secureInput)).resolves.toEqual({
+      kind: "not_committed",
+      activeRevision: 1,
+    });
+    secureResult = Object.freeze({
+      kind: "committed",
+      receipt: Object.freeze({
+        ref: Object.freeze({ kind: "secure-content", id: "secure:recovery", revision: 2 }),
+        keyDestroyed: true,
+        cleanup: "pending",
+        idempotencyKey: "secure-recovery",
+      }),
+    });
+    await expect(recovery!.inspectSecureDestroy(secureInput)).resolves.toMatchObject({
+      kind: "committed",
+      receipt: { keyDestroyed: true, cleanup: "pending" },
+    });
+    secureResult = Object.freeze({ kind: "conflict" });
+    await expect(recovery!.inspectSecureDestroy(secureInput)).resolves.toEqual({ kind: "conflict" });
+
+    expect(Reflect.ownKeys(schemaRequests[0]!)).toEqual([
+      "mode", "owner", "namespace", "currentVersion", "targetVersion", "stepIds",
+      "idempotencyKey",
+    ]);
+    expect(Reflect.ownKeys(secureRequests[0]!)).toEqual([
+      "mode", "owner", "ref", "expectedRevision", "idempotencyKey",
+    ]);
+    secureResult = Object.freeze({ kind: "unknown", extra: true });
+    await expectCode(recovery!.inspectSecureDestroy(secureInput), "HOST_RESPONSE_INVALID");
+    const callsAtQuarantine = secureRequests.length;
+    await expectCode(recovery!.inspectSecureDestroy(secureInput), "HOST_RESPONSE_INVALID");
+    expect(secureRequests).toHaveLength(callsAtQuarantine);
+  });
+
+  it("closes recovery rejection codes and rebuilds only validated safe error context", async () => {
+    const atomicDraft = Object.freeze({
+      owner: OWNER,
+      kind: "settings",
+      id: "rejection",
+      expectedRevision: 0,
+      codecId: "utf8",
+      codecVersion: 1,
+      valueDigest: DIGEST,
+      idempotencyKey: "atomic-rejection",
+      inputFingerprint: DIGEST,
+    });
+    const atomicInput = Object.freeze({
+      ...atomicDraft,
+      inputFingerprint: computeAtomicCommitFingerprint(atomicDraft),
+    });
+    const schemaInput = Object.freeze({
+      owner: OWNER,
+      namespace: OWNER_NAMESPACE,
+      currentVersion: 0,
+      targetVersion: 1,
+      stepIds: Object.freeze(["runtime-schema.compat-epoch:0-1"]),
+      idempotencyKey: "schema-rejection",
+    });
+    const secureInput = Object.freeze({
+      owner: OWNER,
+      ref: Object.freeze({ kind: "secure-content" as const, id: "secure:rejection", revision: 1 }),
+      expectedRevision: 1,
+      idempotencyKey: "secure-rejection",
+    });
+    type RecoveryMethod = "atomic" | "schema" | "secure";
+
+    const exercise = async (
+      method: RecoveryMethod,
+      rejection: unknown,
+      expectedCode: string,
+      terminal: boolean,
+      afterFirstRejection?: () => void,
+    ) => {
+      const counts: Counts = { handshake: 0, clock: 0, provision: 0, allCalls: 0 };
+      let recoveryCalls = 0;
+      const base = fakeBridge(counts, `runtime:rejection-${method}`, []);
+      const reject = async () => {
+        counts.allCalls += 1;
+        recoveryCalls += 1;
+        throw rejection;
+      };
+      const bridge: TauriBridge = Object.freeze({
+        ...base,
+        atomicGet: method === "atomic" ? reject : base.atomicGet,
+        schemaInspect: method === "schema" ? reject : base.schemaInspect,
+        secureDestroy: method === "secure" ? reject : base.secureDestroy,
+      });
+      const host = createTauriHostFactory(Object.freeze({
+        createBridge: () => bridge,
+        createHandshakeNonce: () => "A".repeat(43),
+        monotonicNow: () => 20,
+        validateHostHandshakeReceipt,
+      }))();
+      await host.handshake(hostRequest());
+      const recovery = getMutationRecoveryInspection(host)!;
+      const invokeInspection = () => method === "atomic"
+        ? recovery.inspectAtomicCommit(atomicInput)
+        : method === "schema"
+          ? recovery.inspectSchemaApply(schemaInput)
+          : recovery.inspectSecureDestroy(secureInput);
+      const projected = await rejected(invokeInspection());
+      afterFirstRejection?.();
+      expect(projected).toMatchObject({ code: expectedCode, message: expectedCode });
+      expect(Object.isFrozen(projected)).toBe(true);
+      expect(projected).not.toBe(rejection);
+      expect(Reflect.ownKeys(projected as object)).not.toContain("secret");
+      const callsAfterFirst = recoveryCalls;
+      await expectCode(invokeInspection(), terminal ? "HOST_RESPONSE_INVALID" : expectedCode);
+      expect(recoveryCalls).toBe(terminal ? callsAfterFirst : callsAfterFirst + 1);
+      return projected;
+    };
+
+    for (const [method, code] of [
+      ["atomic", "STORAGE_CORRUPT"],
+      ["schema", "SCHEMA_PATH_UNAVAILABLE"],
+      ["secure", "PURGE_UNCERTAIN"],
+    ] as const) {
+      const rejection = createRuntimeHostError(code, Object.freeze({
+        safeRef: `safe:${method}`,
+        causeRef: `cause:${method}`,
+      }));
+      const projected = await exercise(method, rejection, code, false) as {
+        safeRef?: string;
+        causeRef?: string;
+      };
+      expect(projected.safeRef).toBe(`safe:${method}`);
+      expect(projected.causeRef).toBe(`cause:${method}`);
+    }
+
+    await exercise(
+      "atomic",
+      createRuntimeHostError("REVISION_CONFLICT", Object.freeze({ currentRevision: 1 })),
+      "HOST_RESPONSE_INVALID",
+      true,
+    );
+    await exercise("schema", Object.freeze(Object.defineProperty(new Error("raw-secret"), "code", {
+      enumerable: true,
+      get: () => "STORAGE_CORRUPT",
+    })), "HOST_RESPONSE_INVALID", true);
+    const symbolError = new Error("STORAGE_CORRUPT") as Error & { code: string; retry: string; recovery: string };
+    Object.assign(symbolError, {
+      code: "STORAGE_CORRUPT",
+      retry: "never",
+      recovery: "manual_storage_repair",
+      [Symbol("secret")]: "raw-secret",
+    });
+    await exercise("schema", Object.freeze(symbolError), "HOST_RESPONSE_INVALID", true);
+    const extraError = new Error("PURGE_UNCERTAIN") as Error & {
+      code: string;
+      retry: string;
+      recovery: string;
+      secret: string;
+    };
+    Object.assign(extraError, {
+      code: "PURGE_UNCERTAIN",
+      retry: "never",
+      recovery: "reconcile_purge",
+      secret: "/private/raw-secret",
+    });
+    await exercise("secure", Object.freeze(extraError), "HOST_RESPONSE_INVALID", true);
+    let proxyTrapCalls = 0;
+    const proxyTarget = createRuntimeHostError("PURGE_UNCERTAIN");
+    const proxyError = new Proxy(proxyTarget, {
+      get(target, property, receiver) {
+        proxyTrapCalls += 1;
+        if (property === Symbol.toStringTag) return "Error";
+        return Reflect.get(target, property, receiver);
+      },
+      getOwnPropertyDescriptor(target, property) {
+        proxyTrapCalls += 1;
+        return Reflect.getOwnPropertyDescriptor(target, property);
+      },
+      getPrototypeOf(target) {
+        proxyTrapCalls += 1;
+        return Reflect.getPrototypeOf(target);
+      },
+      isExtensible(target) {
+        proxyTrapCalls += 1;
+        return Reflect.isExtensible(target);
+      },
+      ownKeys(target) {
+        proxyTrapCalls += 1;
+        return Reflect.ownKeys(target);
+      },
+    });
+    await exercise(
+      "secure",
+      proxyError,
+      "HOST_RESPONSE_INVALID",
+      true,
+      () => expect(proxyTrapCalls).toBe(0),
+    );
+    await exercise(
+      "atomic",
+      createRuntimeHostError("PURGE_UNCERTAIN"),
+      "HOST_RESPONSE_INVALID",
+      true,
+    );
+    await exercise(
+      "secure",
+      createRuntimeHostError("STORAGE_CORRUPT"),
+      "HOST_RESPONSE_INVALID",
+      true,
+    );
   });
 });
 
