@@ -1,5 +1,11 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import {
+  parseInspectRootInputV1,
+  parseReauthorizeRootInputV1,
+  parseRequestRootGrantInputV1,
+  parseRevokeRootInputV1,
+} from "../../agent/ports/authorized-root-input.js";
 import type {
   AuthorizedRootError,
   AuthorizedRootErrorCode,
@@ -29,7 +35,6 @@ const ROOT_ERROR_CODES = Object.freeze([
 ] as const);
 
 const SAFE_ASCII_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
-const IDEMPOTENCY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
 
 type RootAuthorityV1 = Readonly<{
   readonly owner: OwnerScope;
@@ -73,10 +78,6 @@ function hasUtf8Length(value: string, minimum: number, maximum: number): boolean
 
 function isSafeAscii(input: unknown): input is string {
   return typeof input === "string" && hasUtf8Length(input, 1, 256) && SAFE_ASCII_PATTERN.test(input);
-}
-
-function isIdempotencyKey(input: unknown): input is string {
-  return typeof input === "string" && hasUtf8Length(input, 1, 256) && IDEMPOTENCY_PATTERN.test(input);
 }
 
 function isRevision(input: unknown): input is number {
@@ -249,50 +250,6 @@ function protocolError(operation: AuthorizedRootOperation): never {
   throw createError("ROOT_PROTOCOL_INVALID", operation);
 }
 
-function copyRequestInput(input: unknown, operation: "request"): RequestRootGrantInputV1;
-function copyRequestInput(input: unknown, operation: "reauthorize"): ReauthorizeRootInputV1;
-function copyRequestInput(
-  input: unknown,
-  operation: "request" | "reauthorize",
-): RequestRootGrantInputV1 | ReauthorizeRootInputV1 {
-  const keys = operation === "request"
-    ? ["schemaVersion", "purpose", "capabilities", "idempotencyKey"]
-    : ["schemaVersion", "purpose", "capabilities", "idempotencyKey", "rootRef", "expectedRevision"];
-  const values = readExact(input, keys);
-  const purpose = values ? copyPurpose(values[1]) : undefined;
-  const capabilities = purpose && values ? copyCapabilities(values[2], purpose) : undefined;
-  if (!values || values[0] !== 1 || !purpose || !capabilities || !isIdempotencyKey(values[3])) {
-    return inputError(operation);
-  }
-  const base = {
-    schemaVersion: 1 as const,
-    purpose,
-    capabilities,
-    idempotencyKey: values[3],
-  };
-  if (operation === "request") return Object.freeze(base);
-  const rootRef = copyRootRef(values[4]);
-  if (!rootRef || !isRevision(values[5]) || values[5] !== rootRef.revision) return inputError(operation);
-  return Object.freeze({ ...base, rootRef, expectedRevision: values[5] });
-}
-
-function copyInspectInput(input: unknown): InspectRootInputV1 {
-  const values = readExact(input, ["schemaVersion", "rootRef"]);
-  const rootRef = values ? copyRootRef(values[1]) : undefined;
-  if (!values || values[0] !== 1 || !rootRef) return inputError("inspect");
-  return Object.freeze({ schemaVersion: 1, rootRef });
-}
-
-function copyRevokeInput(input: unknown): RevokeRootInputV1 {
-  const values = readExact(input, ["schemaVersion", "rootRef", "expectedRevision", "idempotencyKey"]);
-  const rootRef = values ? copyRootRef(values[1]) : undefined;
-  if (
-    !values || values[0] !== 1 || !rootRef || !isRevision(values[2]) ||
-    values[2] !== rootRef.revision || !isIdempotencyKey(values[3])
-  ) return inputError("revoke");
-  return Object.freeze({ schemaVersion: 1, rootRef, expectedRevision: values[2], idempotencyKey: values[3] });
-}
-
 function copyOwner(input: unknown): OwnerScope | undefined {
   const values = readExact(input, ["appId", "ownerSubjectId"]);
   if (!values || !isSafeAscii(values[0]) || !isSafeAscii(values[1])) return undefined;
@@ -430,22 +387,22 @@ export function createTauriAuthorizedRootPort(input: Dependencies): AuthorizedRo
 
   return Object.freeze({
     async requestGrant(rawInput: RequestRootGrantInputV1) {
-      const normalized = copyRequestInput(rawInput, "request");
+      const normalized = parseRequestRootGrantInputV1(rawInput) ?? inputError("request");
       const result = await invoke("request", (value) => value.rootRequest(Object.freeze({ authority: authority("request"), input: normalized })));
       return copySelection(result, "request");
     },
     async reauthorize(rawInput: ReauthorizeRootInputV1) {
-      const normalized = copyRequestInput(rawInput, "reauthorize");
+      const normalized = parseReauthorizeRootInputV1(rawInput) ?? inputError("reauthorize");
       const result = await invoke("reauthorize", (value) => value.rootReauthorize(Object.freeze({ authority: authority("reauthorize"), input: normalized })));
       return copySelection(result, "reauthorize");
     },
     async inspect(rawInput: InspectRootInputV1) {
-      const normalized = copyInspectInput(rawInput);
+      const normalized = parseInspectRootInputV1(rawInput) ?? inputError("inspect");
       const result = await invoke("inspect", (value) => value.rootInspect(Object.freeze({ authority: authority("inspect"), input: normalized })));
       return copySnapshot(result);
     },
     async revoke(rawInput: RevokeRootInputV1) {
-      const normalized = copyRevokeInput(rawInput);
+      const normalized = parseRevokeRootInputV1(rawInput) ?? inputError("revoke");
       const result = await invoke("revoke", (value) => value.rootRevoke(Object.freeze({ authority: authority("revoke"), input: normalized })));
       return copyRevocation(result);
     },

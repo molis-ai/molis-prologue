@@ -24,9 +24,12 @@
 | 8 | [WO-ITEM-13-008-A](./work-orders/WO-ITEM-13-008-A.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-13-008-B](./work-orders/WO-ITEM-13-008-B.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-13-009](./work-orders/WO-ITEM-13-009.md) | `incomplete` | `blocked` |
+| 11 | [WO-ITEM-13-010](./work-orders/WO-ITEM-13-010.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 WO-ITEM-13-001已`ready/done/accepted`：exact union22完整交付20-command/7-capability topology、default16不变、explicit-only root4与lifecycle；TS focused 15/15、Rust protocol/storage/plugin/lifecycle、workspace、strict、fmt、diff与fresh review全绿。既有`harness=false` main-thread runner已真实完成selected后cancel，Gate4 exit 0且JS/path canary泄漏0；前序shared Host writer已退出。
 
 WO-ITEM-13-002已`ready/done/accepted`：exact3交付产品private `root_guard`、closed lexical/grant/capability、no-follow/sensitive/device guard、ITEM-12 target fingerprint与Policy后第二次physical revalidation。focused 26/26、workspace protocol 3/3、storage 5/5、plugin 6/6、root-guard 26/26、scoped rustfmt/diff与fresh review全绿，Blocker/P1/必要P2=`0/0/0`；窗口内leaf symlink/regular replacement真实返回`PATH_STALE`且无path/I/O泄漏。它不lookup PolicyReceipt/lease/fence、不执行touch；shared Host writer已退出并解锁ITEM-12 WO-008 union20。
+
+WO-ITEM-13-010已`ready/done/accepted`：ACT-001的最小source-owner与descriptor-safe grammar correction把request/reauthorize/inspect/revoke canonical input grammar从Tauri adapter私有实现上提为ITEM-13 neutral Port-input parser；Tauri与后续MemoryHost/Mock只能消费四个throwing-free seam并映射各自错误，不复制grammar。新owner有意移除旧Tauri array validator的`input.length` property get：own prototype/keys/data descriptors/canonical values均合法的Array Proxy即使`get` trap会throw也会accepted，且trap调用数为0；throwing structural trap与revoked Proxy仍返回`undefined`。Exact3交付通过focused `15/15`、strict TypeScript、docs/diff/status gates，fresh scoped review Blocker/P1/P2=`0/0/0`；public schema/error/authority/wire/output/state、Rust与package/API surface均不变。它已解除ITEM-02 WO-009的root parser owner blocker。

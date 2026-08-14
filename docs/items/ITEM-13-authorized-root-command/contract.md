@@ -1,28 +1,71 @@
 # ITEM-13 Authorized Root、File、Command 与 Script Host Contract
 
-Contract version `1`. Host adapter types are under `@prologue/sdk/host/tauri`; file/process/script ports are internal application boundaries consumed by ITEM-14. No public App bypass. Refs use `authorized-root`、`patch-proposal`、`checkpoint`、`script-interpreter` lower-kebab kinds。
+Contract version `1`. Host adapter types are under `@prologue/sdk/host/tauri`; file/process/script ports are internal application boundaries consumed by ITEM-14. No public App bypass. Refs use `authorized-root`、`opaque-path`、`patch-proposal`、`checkpoint`、`script-interpreter` lower-kebab kinds。
 
 ## CTR-ITEM-13-001 Root lifecycle
 
 ```ts
-interface RequestRootGrantInput {
-  purpose: "agent-workspace" | "read-context";
-  capabilities: readonly ("read" | "write" | "execute")[];
-  idempotencyKey: string;
-}
+type RootPurpose = "agent-workspace" | "read-context";
+type RootCapability = "read" | "write" | "execute";
+interface RootGrantV1 { readonly schemaVersion: 1; readonly rootRef: ExactRef<"authorized-root">; readonly purpose: RootPurpose; readonly capabilities: readonly RootCapability[]; readonly safeDisplayName: string; }
+type RootSelectionOutcomeV1 = Readonly<{kind:"selected"; grant:RootGrantV1}> | Readonly<{kind:"cancelled"}>;
+interface RequestRootGrantInputV1 { readonly schemaVersion: 1; readonly purpose: RootPurpose; readonly capabilities: readonly RootCapability[]; readonly idempotencyKey: string; }
+interface ReauthorizeRootInputV1 extends RequestRootGrantInputV1 { readonly rootRef: ExactRef<"authorized-root">; readonly expectedRevision: number; }
+interface InspectRootInputV1 { readonly schemaVersion: 1; readonly rootRef: ExactRef<"authorized-root">; }
+type RootSnapshotV1 = Readonly<{kind:"active"; grant:RootGrantV1}> | Readonly<{kind:"reauthorization-required"; rootRef:ExactRef<"authorized-root">; reason:"revoked"|"host-restarted-or-unknown"}>;
+interface RevokeRootInputV1 { readonly schemaVersion: 1; readonly rootRef: ExactRef<"authorized-root">; readonly expectedRevision: number; readonly idempotencyKey: string; }
+interface RootRevocationReceiptV1 { readonly schemaVersion: 1; readonly rootRef: ExactRef<"authorized-root">; readonly revokedRevision: number; readonly state:"revoked"; }
 interface AuthorizedRootPort {
-  requestGrant(input: RequestRootGrantInput): Promise<AuthorizedRootGrant>;
-  reauthorize(input: { rootRef: ExactRef<"authorized-root">; expectedRevision: number; idempotencyKey: string }): Promise<AuthorizedRootGrant>;
-  revoke(input: { rootRef: ExactRef<"authorized-root">; expectedRevision: number; idempotencyKey: string }): Promise<RootRevocationReceipt>;
-  inspect(ref: ExactRef<"authorized-root">): Promise<AuthorizedRootSnapshot>;
+  requestGrant(input: RequestRootGrantInputV1): Promise<RootSelectionOutcomeV1>;
+  reauthorize(input: ReauthorizeRootInputV1): Promise<RootSelectionOutcomeV1>;
+  revoke(input: RevokeRootInputV1): Promise<RootRevocationReceiptV1>;
+  inspect(input: InspectRootInputV1): Promise<RootSnapshotV1>;
 }
+
+// Internal runtime source; not a package/public export.
+function parseRequestRootGrantInputV1(input: unknown): RequestRootGrantInputV1 | undefined;
+function parseReauthorizeRootInputV1(input: unknown): ReauthorizeRootInputV1 | undefined;
+function parseInspectRootInputV1(input: unknown): InspectRootInputV1 | undefined;
+function parseRevokeRootInputV1(input: unknown): RevokeRootInputV1 | undefined;
 ```
 
-Trusted native picker/preconfiguration owns real path. JS receivesref、safe display name、capabilities、expiry、reauth status；never absolute path。Grant不跨process restart恢复；reauthorize创建新revision，旧ref stale；revoke立即使future I/O fail。
+`read-context`只允许exact `["read"]`；`agent-workspace`只允许canonical `["read"] | ["read","write"] | ["read","write","execute"]`。Trusted native Rust picker是唯一path authority，JS只收到detached/deep-frozen ref/safe display/purpose/capability/revision，never absolute path/native handle。
+
+Grant与idempotency outcome只存在于当前Host process。Same-process reauthorize selected后same id revision+1，cancel不改old row；restart后unknown old ref只能返回`host-restarted-or-unknown`并重新picker，成功时new random id revision1，不能恢复old path/authority。Revoke linearize tombstone并立即使future I/O fail；same-key same fingerprint replayoriginal outcome，changed fingerprint=`ROOT_IDEMPOTENCY_CONFLICT`。Shared Tauri topology的长期Contract owner仍是ITEM-02，但accepted WO-ITEM-02-008-A是docs-only且产品allowlist empty；它把shared Host/plugin contract16（含已被`plugin_contract.rs` include的`permissions/default.toml`，且default保持exact16）与root lifecycle6作为exact union22一次性委托给WO-ITEM-13-001单一串行实现，避免双owner、漏列default-ACL或前置环。同一页在WO-001 `done/accepted`后把exact 3-file root_guard注册串行委托给WO-002，不形成第三topology WO或同时双writer。
+
+四个input parser是CTR-001 canonical input grammar的唯一Host-neutral source owner，固定在`packages/sdk/src/agent/ports/authorized-root-input.ts`。它们是pure、throwing-free seam：只返回detached/deep-frozen typed copy或`undefined`，不创建任何Root/Admin/Runtime error，不读取authority、Clock、state、bridge、wire或Host。Tauri把`undefined`映射为既有`ROOT_INPUT_INVALID`；MemoryHost/Mock把它映射为自身已冻结的错误与lifecycle/capability顺序。消费者不得复刻parser、导入Tauri Port/decoder或把parser返回语义扩成`null`/reason/error union。
+
+Parser只接受`Object.prototype` plain object的exact own enumerable data descriptors；拒绝missing/extra/non-enumerable/symbol/accessor key、null/custom prototype与throwing structural trap/revoked Proxy。Array只接受`Array.prototype`、dense exact numeric enumerable data descriptors加内建own `length` data descriptor，拒绝hole、named/symbol extra、accessor index与custom prototype。Array length与所有值只能从own descriptor读取，禁止`input.length`或`input[index]`等property get。因而，Proxy包裹的Array若own prototype/keys/data descriptors/canonical values全部合法，即使其`get` trap会throw也必须accepted，且`get` trap count=`0`；`getPrototypeOf`、`ownKeys`或`getOwnPropertyDescriptor` trap throwing以及revoked Proxy必须被吸收为`undefined`。透明identity Proxy在JavaScript中无可靠可移植识别，本Contract不声称全部拒绝。
+
+上述Array Proxy裁决是对旧Tauri input parser的有意descriptor-safe安全语义修正：旧实现通过`input.length`触发property get，本owner不得保留该行为。因此本Contract不声称全部Tauri input behavior不变；只冻结public input schema、稳定错误及其precedence、authority边界、wire、output、state machine与package/API surface不变。`ExactRef`只允许由新owner用`import { validateExactRef } from "../../kernel/admin/exact-ref.js"`复用accepted Kernel validator；其任意Admin error必须在parser边界被catch并收敛为`undefined`。purpose、capability canonical tuple、idempotency safe-ASCII `1..256` bytes、revision `1..2_147_483_647`及`expectedRevision === rootRef.revision`完全保持WO-001语义。所有允许的字符串都是closed literal或ASCII grammar，unpaired surrogate不得被trim/normalize后接受。nested ref与capabilities必须重新复制/冻结，caller事后改原object/array不得改变parsed value。
 
 ## CTR-ITEM-13-002 Path resolution
 
-Output=`OpaquePathRef` + kind/size class/mtime/fingerprint/root-relative safe display。Create target input=`rootRef + normalized relative segments`。Reject absolute、`..`、NUL、device/reserved path。Host在prepare与execution时都canonicalize，execution result为authority；symlink/rename race不可依赖JS check。
+Host-internal execution-time guard（ACT-002）是 path authority。JS / IPC 永不携带绝对路径、native handle 或 lexical string authority。Input 只接受已有 `ExactRef<"authorized-root">`、ITEM-12 `PolicyTarget` path 的 `relativeSegments`、required `RootCapability`，以及 accepted `fingerprintPolicyTarget` 的 `sha256:` digest。本 Contract 不新增 public Port、Tauri command、Path DTO 或 policy evaluator。
+
+```ts
+type OpaquePathKind = "file" | "directory" | "absent-leaf";
+type OpaquePathSizeClass = "empty" | "bounded" | "large";
+interface OpaquePathRef {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"opaque-path">;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly grantRevision: number;
+  readonly kind: OpaquePathKind;
+  readonly sizeClass: OpaquePathSizeClass;
+  readonly mtimeMs: number | null;
+  readonly identityFingerprint: `sha256:${string}`;
+  readonly safeRelativeDisplay: string;
+}
+```
+
+Create target input=`rootRef + normalized relative segments`（ancestors 必须是现存 directory；leaf 允许 `absent-leaf`）。Existing target 要求 leaf 为 file 或 directory。Reject absolute、`.`/`..`、NUL/control、非 NFC、`/` `\`、reserved device 名（`NUL`/`CON`/`PRN`/`AUX`/`COM1-9`/`LPT1-9`，segment 大小写不敏感）。Relative segments 必须同时满足 ITEM-12 accepted path target 的 `1..256` 个、每段 UTF-8 `1..255` bytes、全部 segment UTF-8 bytes 合计 `<=4096`；Host guard 不得接受无法由 ITEM-12 canonicalize 的更大 lexical target。
+
+Host 在 prepare 与每次 execution 都重新 canonicalize + assert；execution 物理结果为 authority。Walk 对每一段 `lstat`/`symlink_metadata`，不 follow 任何 symlink（含 root 内 symlink）；随后 component-wise ancestor 证明 target 在 current root 之下且不等于 root。macOS 字符/块设备、FIFO、socket 与 `/dev` 子树为 `PATH_UNSUPPORTED_TYPE`。Sensitive prefix（filesystem root、`/bin` `/sbin` `/usr` `/etc` `/dev` `/private/etc` `/private/var/root` `/System` `/Library` `/proc` `/sys`，以及 `$HOME` 下 `.ssh` `.aws` `.gnupg` `.kube` `.config/gcloud` `Library/Keychains`）为 `PATH_OUTSIDE_ROOT`。HOME 缺失时只跳过 HOME-derived prefix，system-sensitive checks 仍生效；不得用尾段匹配把任意 workspace 内的 `.ssh` 等目录扩成新 deny set。P0 仅 macOS；其他 OS fail closed。
+
+Policy binding 只复算 ITEM-12 `prologue-policy-target-v1\0` + canonical path JSON，与 caller 提供的 current `targetFingerprint` 比等。`ExactRef<"policy-receipt">` 不是本 slice 的 lookup key；Host-authoritative receipt/lease/fence 由 CTR-ITEM-12-005 在同一 native executor command 内证明后，把已验证 fingerprint/capability/root revision 交给本 guard。Fingerprint 通过后必须再读 current grant/root，并以相同 mode 第二次 no-follow 重走全部 ancestor + leaf；第二次 walk error 或 kind/dev/ino/size/mtime facts 与第一次不完全相同都固定为 `PATH_STALE`。因此 Policy 后发生的 rename、regular replacement 或 symlink-swap 不能返回旧 `GuardedPath`，file/process I/O=0。
+
+`OpaquePathRef` 是后续 file/command port 对 Host-private `GuardedPath` 的投影；guard 本身不公开、不跨 IPC。`identityFingerprint` 绑定 root id/revision、relative segments、kind 与现存 inode 事实，不是内容 hash，也不是 mutable source hash。其 v1 preimage 使用 NUL 分隔字段；`segments` 固定为 UTF-8 `relativeSegments.join("/")`（segment grammar 禁止 `/`，因此无歧义），整数使用无前导零十进制，absent-leaf 固定 parent dev/ino、size=`0`、mtime=`0`，且 leaf 名已包含在 segments。`sizeClass` 对同一次 `symlink_metadata` 的 `len` 分类：`empty=0`、`bounded=1..1_048_576`、`large>1_048_576`；它不是 read allowance，directory 也不表示 entry count。`safeRelativeDisplay` 使用相同 join，受 segment 总量约束最多 4351 UTF-8 bytes。产品 crate 必须在 `crates/prologue-host-tauri/src/lib.rs` 以一行 private `mod root_guard;` 编译该 module；测试 `#[path]` 不能替代。该一行的 write 由 accepted WO-ITEM-02-008-A 后继委托、且仅在 WO-001 `done/accepted` 后交给 WO-002；不得改 commands/ACL/HostState/handlers/Cargo/`authorized_root.rs`/`plugin_contract.rs`。
 
 ## CTR-ITEM-13-003 FilePort bounded reads
 
@@ -154,9 +197,14 @@ Queue key=`owner + root id/revision + canonical opaque path identity`。同key F
 
 | code | category | retryable | recovery |
 |---|---|---:|---|
+| `ROOT_INPUT_INVALID` | validation | false | none |
+| `ROOT_NATIVE_PICKER_UNAVAILABLE` | unavailable | true | retry/setup |
+| `ROOT_SELECTION_DENIED` | policy | true | select another root |
 | `ROOT_GRANT_REQUIRED` | policy | true | reauth |
-| `ROOT_GRANT_EXPIRED` | policy | true | reauth |
 | `ROOT_GRANT_REVOKED` | policy | true | reauth |
+| `ROOT_REVISION_CONFLICT` | conflict | true | inspect/reauth |
+| `ROOT_IDEMPOTENCY_CONFLICT` | conflict | false | new key |
+| `ROOT_PROTOCOL_INVALID` | validation | false | setup |
 | `PATH_OUTSIDE_ROOT` | policy | false | none |
 | `PATH_STALE` | conflict | true | resume |
 | `PATH_UNSUPPORTED_TYPE` | validation | false | none |
@@ -196,7 +244,7 @@ Queue key=`owner + root id/revision + canonical opaque path identity`。同key F
 
 ## CTR-ITEM-13-010 Mock
 
-Mock root/files usevirtual refs/fingerprints/CAS/queue；Mock command/script use scripted receipts、virtual process tree/resource。Mock不得执行真实process或声称symlink/OS sandbox/Keychain enforcement。
+Mock root/files usevirtual refs/fingerprints/CAS/queue；Mock command/script use scripted receipts、virtual process tree/resource。Mock不得执行真实process或声称symlink/OS sandbox/Keychain enforcement。WO-001真实selected/cancel picker不得用scripted/mock chooser替代；该证明只属于既有`item_13_authorized_root_lifecycle.rs`的`harness=false` main-thread runner，且仅在exact smoke过滤参数与既有opt-in同时满足时执行。
 
 ## CTR-ITEM-13-011 Consumer and owner
 
