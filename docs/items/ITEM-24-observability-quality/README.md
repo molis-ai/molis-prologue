@@ -14,9 +14,11 @@
 
 发布治理只运行 current requirements/Item/WO/code/tests/Git/CI/consumer/Host 的直接检查；本 Item 不建立独立 trace、acceptance、signature 或归档体系。CompletionEvidence、audit receipt 与安全事件仍是 Runtime 功能合同，不受该治理简化影响。
 
+OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：SafeEvent/Audit/unknown 投影、recursive deny-key、10-row owned catalog 与 `FX-ITEM-24-011` 16 行字面 oracle。focused 7/7，fresh review Blocker/P1=`0/0`。它不关闭整个 `OBS-M2` 门；secret-scan / release-check / Eval / Card / Port / sink 仍按 JIT 后继 WO 冻结。
+
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-24-001-A](./work-orders/WO-ITEM-24-001-A.md) | `incomplete` | `blocked` |
+| 1 | [WO-ITEM-24-001-A](./work-orders/WO-ITEM-24-001-A.md) | `ready` | `done` |
 | 2 | [WO-ITEM-24-001-B](./work-orders/WO-ITEM-24-001-B.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-24-002-A](./work-orders/WO-ITEM-24-002-A.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-24-002-B](./work-orders/WO-ITEM-24-002-B.md) | `incomplete` | `blocked` |

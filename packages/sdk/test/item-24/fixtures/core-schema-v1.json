@@ -1,0 +1,807 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-24-011",
+  "rows": [
+    {
+      "id": "HAPPY-SAFE-EVENT-STANDARD",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-std",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "attemptRef": {
+            "kind": "attempt",
+            "id": "at1",
+            "revision": 1
+          },
+          "safePayload": {
+            "count": 1,
+            "ok": true,
+            "toolArguments": {
+              "name": "echo"
+            }
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "safe_event",
+          "privacy": "standard",
+          "source": {
+            "eventId": "evt-std",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1"
+          },
+          "kind": "session.note",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "attemptRef": {
+            "kind": "attempt",
+            "id": "at1",
+            "revision": 1
+          },
+          "payload": {
+            "count": 1,
+            "ok": true,
+            "toolArguments": {
+              "name": "echo"
+            }
+          },
+          "payloadSchemaVersion": 1,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "prevDigest": null
+        }
+      }
+    },
+    {
+      "id": "HAPPY-AUDIT-KEY-DESTROY",
+      "operation": "projectAudit",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-kd",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "host.key.destroy",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "safePayload": {
+            "phase": "destroyed"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        },
+        "auditKind": "key_destroy",
+        "auditGate": "auditBeforeCommit"
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "audit",
+          "privacy": "standard",
+          "source": {
+            "eventId": "evt-kd",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1"
+          },
+          "kind": "host.key.destroy",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "auditKind": "key_destroy",
+          "auditGate": "auditBeforeCommit",
+          "payload": {
+            "phase": "destroyed"
+          }
+        }
+      }
+    },
+    {
+      "id": "HAPPY-AUDIT-HOST-HANDSHAKE",
+      "operation": "projectAudit",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-hh",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "host.handshake",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "safePayload": {
+            "phase": "accepted"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        },
+        "auditKind": "host_handshake",
+        "auditGate": "auditAfterCommitRecoverable"
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "audit",
+          "privacy": "standard",
+          "source": {
+            "eventId": "evt-hh",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1"
+          },
+          "kind": "host.handshake",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "auditKind": "host_handshake",
+          "auditGate": "auditAfterCommitRecoverable",
+          "payload": {
+            "phase": "accepted"
+          }
+        }
+      }
+    },
+    {
+      "id": "HAPPY-AUDIT-CREDENTIAL-LIFECYCLE",
+      "operation": "projectAudit",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-cl",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "credential.lifecycle",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "safePayload": {
+            "phase": "rotated"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        },
+        "auditKind": "credential_lifecycle",
+        "auditGate": "auditBeforeCommit"
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "audit",
+          "privacy": "standard",
+          "source": {
+            "eventId": "evt-cl",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1"
+          },
+          "kind": "credential.lifecycle",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "auditKind": "credential_lifecycle",
+          "auditGate": "auditBeforeCommit",
+          "payload": {
+            "phase": "rotated"
+          }
+        }
+      }
+    },
+    {
+      "id": "HAPPY-UNKNOWN-ENVELOPE",
+      "operation": "projectUnknownEnvelope",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-unk",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "attemptRef": {
+            "kind": "attempt",
+            "id": "at1",
+            "revision": 1
+          },
+          "safePayload": {
+            "secret": 1
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "unknown_envelope",
+          "privacy": "standard",
+          "source": {
+            "eventId": "evt-unk",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1"
+          },
+          "kind": "session.note",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "payload": {
+            "redacted": true,
+            "class": "unknown_payload"
+          }
+        }
+      }
+    },
+    {
+      "id": "HAPPY-SAFE-EVENT-PRIVATE",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "private",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-prv",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "attemptRef": {
+            "kind": "attempt",
+            "id": "at1",
+            "revision": 1
+          },
+          "safePayload": {
+            "count": 1,
+            "ok": true
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "safe_event",
+          "privacy": "private",
+          "source": {
+            "eventId": "evt-prv",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1"
+          },
+          "kind": "session.note",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "attemptRef": {
+            "kind": "attempt",
+            "id": "at1",
+            "revision": 1
+          },
+          "payload": {
+            "count": 1,
+            "ok": true
+          },
+          "payloadSchemaVersion": 1,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "prevDigest": null
+        }
+      }
+    },
+    {
+      "id": "NEG-EXTRA-KEY",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-xtra",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "safePayload": {
+            "count": 1
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1",
+          "sourceEventRef": "evt-xtra"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "OBS_EVENT_INVALID"
+      }
+    },
+    {
+      "id": "NEG-SEQUENCE-PREV-MISMATCH",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-seq",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "2",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "safePayload": {
+            "count": 1
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "OBS_EVENT_INVALID"
+      }
+    },
+    {
+      "id": "NEG-DENY-KEY-SECRET",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-deny",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "safePayload": {
+            "wrap": {
+              "secret": 1
+            }
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "OBS_PAYLOAD_REDACTED"
+      }
+    },
+    {
+      "id": "NEG-CUSTOM-PRIVACY",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "debug",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-dbg",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "safePayload": {
+            "count": 1
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "OBS_EVENT_INVALID"
+      }
+    },
+    {
+      "id": "NEG-DUPLICATE-CATALOG-CODE",
+      "operation": "indexErrorCatalog",
+      "input": [
+        {
+          "schemaVersion": 1,
+          "code": "OBS_EVENT_INVALID",
+          "ownerItem": "ITEM-24",
+          "retry": "never",
+          "recovery": "fix_input",
+          "reconcile": "none",
+          "safeMessageKind": "code-equals-message"
+        },
+        {
+          "schemaVersion": 1,
+          "code": "OBS_EVENT_INVALID",
+          "ownerItem": "ITEM-24",
+          "retry": "never",
+          "recovery": "fix_input",
+          "reconcile": "none",
+          "safeMessageKind": "code-equals-message"
+        }
+      ],
+      "expected": {
+        "status": "error",
+        "code": "OBS_EVENT_INVALID"
+      }
+    },
+    {
+      "id": "BND-SEQUENCE-DECIMAL-STRING",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-max",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "9223372036854775807",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "safePayload": {
+            "count": 1
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "safe_event",
+          "privacy": "standard",
+          "source": {
+            "eventId": "evt-max",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "9223372036854775807"
+          },
+          "kind": "session.note",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "payload": {
+            "count": 1
+          },
+          "payloadSchemaVersion": 1,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "prevDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    },
+    {
+      "id": "BND-PAYLOAD-MAX-STRING",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-maxs",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "safePayload": {
+            "note": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "safe_event",
+          "privacy": "standard",
+          "source": {
+            "eventId": "evt-maxs",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1"
+          },
+          "kind": "session.note",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "payload": {
+            "note": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "payloadSchemaVersion": 1,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "prevDigest": null
+        }
+      }
+    },
+    {
+      "id": "NEG-PRIVATE-TOOL-ARGUMENTS",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "private",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-ta",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "safePayload": {
+            "toolArguments": {
+              "name": "echo"
+            }
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "OBS_PAYLOAD_REDACTED"
+      }
+    },
+    {
+      "id": "REC-REPEAT-IDENTICAL",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-rec",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "attemptRef": {
+            "kind": "attempt",
+            "id": "at1",
+            "revision": 1
+          },
+          "safePayload": {
+            "count": 1,
+            "ok": true
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "safe_event",
+          "privacy": "standard",
+          "source": {
+            "eventId": "evt-rec",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1"
+          },
+          "kind": "session.note",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "attemptRef": {
+            "kind": "attempt",
+            "id": "at1",
+            "revision": 1
+          },
+          "payload": {
+            "count": 1,
+            "ok": true
+          },
+          "payloadSchemaVersion": 1,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "prevDigest": null
+        }
+      }
+    },
+    {
+      "id": "CON-DETACH-FROM-MUTABLE-INPUT",
+      "operation": "projectSafeEvent",
+      "input": {
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-con",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "safePayload": {
+            "count": 1
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "value": {
+          "schemaVersion": 1,
+          "projectionKind": "safe_event",
+          "privacy": "standard",
+          "source": {
+            "eventId": "evt-con",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1"
+          },
+          "kind": "session.note",
+          "cursor": "c1",
+          "occurredAtMs": 0,
+          "payload": {
+            "count": 1
+          },
+          "payloadSchemaVersion": 1,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "prevDigest": null
+        }
+      }
+    }
+  ]
+}
