@@ -1,0 +1,1229 @@
+import {
+  deriveOwnerNamespaceDigest,
+  type ExactRef,
+  type OwnerScope,
+} from "../../kernel/identity.js";
+import { validateClockReading } from "../../kernel/clock.js";
+import { sha256Digest } from "../../kernel/sha256.js";
+import {
+  RESULT_RESOURCE_CHUNK_BYTES,
+  RESULT_RESOURCE_MAX_BIND_REFS,
+  RESULT_RESOURCE_MAX_LINEAGE_REFS,
+  RESULT_RESOURCE_MAX_LIST_LIMIT,
+  RESULT_RESOURCE_MAX_RANGE_BYTES,
+  RESULT_RESOURCE_MAX_SOURCE_YIELD_BYTES,
+  computeResultResourceBatchGuardDigest,
+  computeResultResourceCommandFingerprint,
+  computeResultResourceManifestDigest,
+  computeResultResourceUseGuardDigest,
+  projectResultResourceSnapshot,
+  proposeResultResourceCreate,
+  proposeResultResourceRegeneration,
+  validateResultResourcePublishedManifest,
+  type ResultResourceKind,
+  type ResultResourcePublishedManifestV1,
+  type ResultResourceRetention,
+  type ResultResourceSnapshot,
+  type ResultResourceUsePurpose,
+  type Sha256Digest,
+} from "../domain/result-resource.js";
+import type {
+  AttemptResourceFence,
+  ResultResourceAttemptBindingPort,
+  ResultResourceClockPort,
+  ResultResourceReadStream,
+  ResultResourceSessionBindingPort,
+  ResultResourceUseBindingPort,
+  SessionResourceBinding,
+} from "../ports/resource-prerequisites.js";
+import type {
+  ResultResourceStageRef,
+  ResultResourceStorePort,
+  ResultResourceWriteInspection,
+} from "../ports/resource-store.js";
+
+type AcceptedClockReading = ReturnType<typeof validateClockReading>;
+
+export interface ResultResourceCreateInput {
+  readonly resourceId: string;
+  readonly sessionRef: ExactRef<"session">;
+  readonly kind: ResultResourceKind;
+  readonly mediaType: string;
+  readonly chunks: AsyncIterable<Uint8Array>;
+  readonly declaredBytes: number;
+  readonly maxBytes: number;
+  readonly expectedContentDigest: Sha256Digest;
+  readonly lineage: readonly ExactRef<"result-resource">[];
+  readonly producedByAttemptRef?: ExactRef<"attempt">;
+  readonly retention: ResultResourceRetention;
+  readonly idempotencyKey: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface ResultResourceRegenerateInput
+  extends Omit<ResultResourceCreateInput, "resourceId" | "lineage" | "producedByAttemptRef"> {
+  readonly sourceRef: ExactRef<"result-resource">;
+  readonly expectedRevision: number;
+  readonly regenerationAttemptRef: ExactRef<"attempt">;
+  readonly additionalLineage?: readonly ExactRef<"result-resource">[];
+}
+
+export interface ResultResourceListInput {
+  readonly sessionRef: ExactRef<"session">;
+  readonly kinds?: readonly ResultResourceKind[];
+  readonly retentionKinds?: readonly ResultResourceRetention["kind"][];
+  readonly limit: number;
+  readonly cursor?: string;
+}
+
+export interface ResultResourceReadInput {
+  readonly ref: ExactRef<"result-resource">;
+  readonly range?: Readonly<{ offset: number; length: number }>;
+  readonly signal?: AbortSignal;
+}
+
+export type { ResultResourceReadStream } from "../ports/resource-prerequisites.js";
+
+export interface ResultResourcePage {
+  readonly items: readonly ResultResourceSnapshot[];
+  readonly nextCursor?: string;
+}
+
+export interface ResultResourceApi {
+  create(input: ResultResourceCreateInput): Promise<ResultResourceSnapshot>;
+  regenerate(input: ResultResourceRegenerateInput): Promise<ResultResourceSnapshot>;
+  get(ref: ExactRef<"result-resource">): Promise<ResultResourceSnapshot>;
+  list(input: ResultResourceListInput): Promise<ResultResourcePage>;
+  read(input: ResultResourceReadInput): ResultResourceReadStream;
+}
+
+type ResourceErrorCode =
+  | "RESOURCE_INVALID" | "RESOURCE_CANCELLED" | "RESOURCE_NOT_FOUND" | "RESOURCE_EXPIRED"
+  | "IDEMPOTENCY_CONFLICT" | "RESOURCE_REGENERATION_ATTEMPT_INVALID" | "RANGE_INVALID"
+  | "RESOURCE_TOO_LARGE" | "RESOURCE_INTEGRITY_FAILED" | "REVISION_CONFLICT"
+  | "RESOURCE_READ_CONCURRENT_NEXT" | "RESOURCE_UNAVAILABLE" | "RECONCILIATION_REQUIRED"
+  | "CLOCK_UNSAFE";
+
+type ErrorRetry = "never" | "same_input" | "new_operation" | "after_reconcile";
+type ErrorRecovery = "fix_input" | "refresh_ref" | "reconcile" | "repair_storage";
+
+class ResultResourceError extends Error {
+  declare readonly code: ResourceErrorCode;
+  declare readonly retry: ErrorRetry;
+  declare readonly recovery: ErrorRecovery;
+  declare readonly currentRevision?: number;
+  declare readonly sessionRef?: ExactRef<"session">;
+  declare readonly resourceRef?: ExactRef<"result-resource">;
+  declare readonly attemptRef?: ExactRef<"attempt">;
+
+  constructor(code: ResourceErrorCode, context?: Readonly<{
+    currentRevision?: number;
+    sessionRef?: ExactRef<"session">;
+    resourceRef?: ExactRef<"result-resource">;
+    attemptRef?: ExactRef<"attempt">;
+  }>) {
+    super(code);
+    const retry: ErrorRetry = code === "REVISION_CONFLICT" ? "new_operation" : code === "RECONCILIATION_REQUIRED" ? "after_reconcile" : code === "RESOURCE_CANCELLED" || code === "RESOURCE_UNAVAILABLE" ? "same_input" : "never";
+    const recovery: ErrorRecovery = code === "REVISION_CONFLICT"
+      ? "refresh_ref"
+      : code === "RECONCILIATION_REQUIRED"
+        ? "reconcile"
+        : code === "RESOURCE_UNAVAILABLE"
+          ? "repair_storage"
+          : "fix_input";
+    const descriptors: PropertyDescriptorMap = {
+      name: { configurable: false, enumerable: false, value: "SessionOperationError", writable: false },
+      stack: { configurable: false, enumerable: false, value: undefined, writable: false },
+      code: { configurable: false, enumerable: true, value: code, writable: false },
+      retry: { configurable: false, enumerable: true, value: retry, writable: false },
+      recovery: { configurable: false, enumerable: true, value: recovery, writable: false },
+    };
+    if (code === "REVISION_CONFLICT" && context?.currentRevision !== undefined) descriptors.currentRevision = { configurable: false, enumerable: true, value: context.currentRevision, writable: false };
+    if (context?.sessionRef) descriptors.sessionRef = { configurable: false, enumerable: true, value: copyRef(context.sessionRef, "session"), writable: false };
+    if (context?.resourceRef) descriptors.resourceRef = { configurable: false, enumerable: true, value: copyRef(context.resourceRef, "result-resource"), writable: false };
+    if (context?.attemptRef) descriptors.attemptRef = { configurable: false, enumerable: true, value: copyRef(context.attemptRef, "attempt"), writable: false };
+    Object.defineProperties(this, descriptors);
+    Object.freeze(this);
+  }
+}
+
+type ExactData = Readonly<{ values: ReadonlyMap<string, unknown> }>;
+const ENCODER = new TextEncoder();
+const ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
+const DIGEST = /^sha256:[a-f0-9]{64}$/;
+const MEDIA_TYPE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+(?:;[a-z0-9!#$&^_.+-]+=[a-z0-9!#$&^_.+-]+)*$/;
+const KINDS = Object.freeze(["text", "binary", "json", "multimodal", "evidence"] as const);
+const RETENTIONS = Object.freeze(["session", "until", "pinned"] as const);
+const USE_PURPOSES = Object.freeze([
+  "model-input",
+  "function-input",
+  "tool-input",
+  "artifact-read",
+  "export",
+] as const);
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function fault(code: ResourceErrorCode, context?: ConstructorParameters<typeof ResultResourceError>[1]): never {
+  throw new ResultResourceError(code, context);
+}
+
+function acceptedStoreError(error: unknown): Readonly<{
+  code: "RESOURCE_TOO_LARGE" | "REVISION_CONFLICT" | "RESOURCE_NOT_FOUND" | "IDEMPOTENCY_CONFLICT";
+  currentRevision?: number;
+}> | undefined {
+  try {
+    if (!Object.isFrozen(error)) return undefined;
+    const data = readExact(error, ["code", "retry", "recovery"], ["currentRevision"]);
+    if (!data) return undefined;
+    const code = data.values.get("code");
+    const retry = data.values.get("retry");
+    const recovery = data.values.get("recovery");
+    if (code === "RESOURCE_TOO_LARGE" && retry === "never" && recovery === "fix_input" && !data.values.has("currentRevision")) {
+      return Object.freeze({ code });
+    }
+    if (code === "RESOURCE_NOT_FOUND" && retry === "never" && recovery === "fix_input" && !data.values.has("currentRevision")) {
+      return Object.freeze({ code });
+    }
+    if (code === "IDEMPOTENCY_CONFLICT" && retry === "never" && recovery === "fix_input" && !data.values.has("currentRevision")) {
+      return Object.freeze({ code });
+    }
+    const currentRevision = data.values.get("currentRevision");
+    if (code === "REVISION_CONFLICT" && retry === "new_operation" && recovery === "refresh_ref" && integer(currentRevision, 1, 2_147_483_647)) {
+      return Object.freeze({ code, currentRevision });
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readExact(input: unknown, required: readonly string[], optional: readonly string[] = []): ExactData | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+    const keys = Reflect.ownKeys(input);
+    if (keys.length < required.length || keys.length > required.length + optional.length) return undefined;
+    const values = new Map<string, unknown>();
+    for (const key of keys) {
+      if (typeof key !== "string" || (!required.includes(key) && !optional.includes(key))) return undefined;
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true || descriptor.value === undefined) return undefined;
+      values.set(key, descriptor.value);
+    }
+    if (required.some((key) => !values.has(key))) return undefined;
+    return Object.freeze({ values });
+  } catch {
+    return undefined;
+  }
+}
+
+type ClosedIteratorStep = Readonly<{ done: boolean; value?: unknown }>;
+
+function readIteratorStep(input: unknown): ClosedIteratorStep | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+    const keys = Reflect.ownKeys(input);
+    if (keys.length < 1 || keys.length > 2 || !keys.includes("done") || keys.some((key) => key !== "done" && key !== "value")) return undefined;
+    const doneDescriptor = Object.getOwnPropertyDescriptor(input, "done");
+    if (!doneDescriptor || !("value" in doneDescriptor) || doneDescriptor.enumerable !== true || typeof doneDescriptor.value !== "boolean") return undefined;
+    const valueDescriptor = Object.getOwnPropertyDescriptor(input, "value");
+    if (valueDescriptor && (!("value" in valueDescriptor) || valueDescriptor.enumerable !== true)) return undefined;
+    if (doneDescriptor.value && valueDescriptor && "value" in valueDescriptor && valueDescriptor.value !== undefined) return undefined;
+    if (!doneDescriptor.value && !valueDescriptor) return undefined;
+    return Object.freeze({ done: doneDescriptor.value, ...(valueDescriptor && "value" in valueDescriptor ? { value: valueDescriptor.value } : {}) });
+  } catch {
+    return undefined;
+  }
+}
+
+function integer(input: unknown, minimum: number, maximum: number): input is number {
+  return typeof input === "number" && Number.isInteger(input) && !Object.is(input, -0) && input >= minimum && input <= maximum;
+}
+
+function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
+  const data = readExact(input, ["kind", "id", "revision"]);
+  const id = data?.values.get("id");
+  const revision = data?.values.get("revision");
+  if (!data || data.values.get("kind") !== kind || typeof id !== "string" || ENCODER.encode(id).byteLength > 256 || !ID.test(id) || !integer(revision, 1, 2_147_483_647)) return fault("RESOURCE_INVALID");
+  return Object.freeze({ kind, id, revision });
+}
+
+function tryCopyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
+  try {
+    return copyRef(input, kind);
+  } catch {
+    return undefined;
+  }
+}
+
+function copyBindRefs(input: unknown): readonly ExactRef<"result-resource">[] {
+  try {
+    if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype) return fault("RESOURCE_INVALID");
+    if (input.length < 1 || input.length > RESULT_RESOURCE_MAX_BIND_REFS) return fault("RESOURCE_INVALID");
+    const keys = Reflect.ownKeys(input);
+    if (keys.length !== input.length + 1 || !keys.includes("length")) return fault("RESOURCE_INVALID");
+    const output: ExactRef<"result-resource">[] = [];
+    const seen = new Set<string>();
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || !descriptor.enumerable) return fault("RESOURCE_INVALID");
+      const ref = copyRef(descriptor.value, "result-resource");
+      const key = `${ref.id}\0${ref.revision}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      output.push(ref);
+    }
+    return Object.freeze(output);
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    return fault("RESOURCE_INVALID");
+  }
+}
+
+type ValidBindForUse = Readonly<{
+  sessionRef: ExactRef<"session">;
+  refs: readonly ExactRef<"result-resource">[];
+  purpose: ResultResourceUsePurpose;
+}>;
+
+function copyBindForUse(input: unknown): ValidBindForUse {
+  const data = readExact(input, ["sessionRef", "refs", "purpose"]);
+  if (!data) return fault("RESOURCE_INVALID");
+  const purpose = data.values.get("purpose");
+  if (!USE_PURPOSES.includes(purpose as ResultResourceUsePurpose)) return fault("RESOURCE_INVALID");
+  return Object.freeze({
+    sessionRef: copyRef(data.values.get("sessionRef"), "session"),
+    refs: copyBindRefs(data.values.get("refs")),
+    purpose: purpose as ResultResourceUsePurpose,
+  });
+}
+
+function acceptedUnavailableStoreError(error: unknown): boolean {
+  try {
+    if (!Object.isFrozen(error)) return false;
+    const data = readExact(error, ["code", "retry", "recovery"]);
+    return !!data
+      && data.values.get("code") === "RESOURCE_UNAVAILABLE"
+      && data.values.get("retry") === "same_input"
+      && data.values.get("recovery") === "repair_storage";
+  } catch {
+    return false;
+  }
+}
+
+function copyRefArray(input: unknown): readonly ExactRef<"result-resource">[] {
+  try {
+    if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype || input.length > RESULT_RESOURCE_MAX_LINEAGE_REFS) return fault("RESOURCE_INVALID");
+    const keys = Reflect.ownKeys(input);
+    if (keys.length !== input.length + 1 || !keys.includes("length")) return fault("RESOURCE_INVALID");
+    const output: ExactRef<"result-resource">[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || !descriptor.enumerable) return fault("RESOURCE_INVALID");
+      output.push(copyRef(descriptor.value, "result-resource"));
+    }
+    return Object.freeze(output);
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    return fault("RESOURCE_INVALID");
+  }
+}
+
+function copyExactArray(input: unknown): readonly unknown[] | undefined {
+  try {
+    if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype) return undefined;
+    const keys = Reflect.ownKeys(input);
+    if (keys.length !== input.length + 1 || !keys.includes("length")) return undefined;
+    const output: unknown[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true || descriptor.value === undefined) return undefined;
+      output.push(descriptor.value);
+    }
+    return Object.freeze(output);
+  } catch {
+    return undefined;
+  }
+}
+
+function copyRetention(input: unknown): ResultResourceRetention {
+  const data = readExact(input, ["kind"], ["expiresAtMs"]);
+  const kind = data?.values.get("kind");
+  if (!data || !RETENTIONS.includes(kind as ResultResourceRetention["kind"])) return fault("RESOURCE_INVALID");
+  if (kind === "until") {
+    const expiresAtMs = data.values.get("expiresAtMs");
+    if (data.values.size !== 2 || !integer(expiresAtMs, 0, Number.MAX_SAFE_INTEGER)) return fault("RESOURCE_INVALID");
+    return Object.freeze({ kind, expiresAtMs });
+  }
+  if (data.values.size !== 1 || (kind !== "session" && kind !== "pinned")) return fault("RESOURCE_INVALID");
+  return Object.freeze({ kind });
+}
+
+function copyDigest(input: unknown): Sha256Digest {
+  if (typeof input !== "string" || !DIGEST.test(input)) return fault("RESOURCE_INVALID");
+  return input as Sha256Digest;
+}
+
+function copySafeText(input: unknown): string {
+  if (typeof input !== "string" || ENCODER.encode(input).byteLength < 1 || ENCODER.encode(input).byteLength > 256 || !ID.test(input)) return fault("RESOURCE_INVALID");
+  return input;
+}
+
+function copyKinds(input: unknown): readonly ResultResourceKind[] | undefined {
+  if (input === undefined) return undefined;
+  try {
+    if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype || input.length === 0 || input.length > KINDS.length) return fault("RESOURCE_INVALID");
+    const keys = Reflect.ownKeys(input);
+    if (keys.length !== input.length + 1 || !keys.includes("length")) return fault("RESOURCE_INVALID");
+    const output: ResultResourceKind[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      const value = descriptor && "value" in descriptor ? descriptor.value : undefined;
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true || !KINDS.includes(value as ResultResourceKind)) return fault("RESOURCE_INVALID");
+      if (!output.includes(value as ResultResourceKind)) output.push(value as ResultResourceKind);
+    }
+    return Object.freeze([...output].sort((left, right) => KINDS.indexOf(left) - KINDS.indexOf(right)));
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    return fault("RESOURCE_INVALID");
+  }
+}
+
+function copyRetentionKinds(input: unknown): readonly ResultResourceRetention["kind"][] | undefined {
+  if (input === undefined) return undefined;
+  try {
+    if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype || input.length === 0 || input.length > RETENTIONS.length) return fault("RESOURCE_INVALID");
+    const keys = Reflect.ownKeys(input);
+    if (keys.length !== input.length + 1 || !keys.includes("length")) return fault("RESOURCE_INVALID");
+    const output: ResultResourceRetention["kind"][] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      const value = descriptor && "value" in descriptor ? descriptor.value : undefined;
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true || !RETENTIONS.includes(value as ResultResourceRetention["kind"])) return fault("RESOURCE_INVALID");
+      if (!output.includes(value as ResultResourceRetention["kind"])) output.push(value as ResultResourceRetention["kind"]);
+    }
+    return Object.freeze([...output].sort((left, right) => RETENTIONS.indexOf(left) - RETENTIONS.indexOf(right)));
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    return fault("RESOURCE_INVALID");
+  }
+}
+
+type CapturedSignal = Readonly<{ raw: AbortSignal; readAborted: () => boolean | undefined }>;
+
+function captureSignal(input: unknown): CapturedSignal | undefined {
+  if (input === undefined) return undefined;
+  if (typeof input !== "object" || input === null) return fault("RESOURCE_INVALID");
+  const raw = input as AbortSignal;
+  const readAborted = (): boolean | undefined => {
+    try { return typeof raw.aborted === "boolean" ? raw.aborted : undefined; } catch { return undefined; }
+  };
+  if (readAborted() === undefined) return fault("RESOURCE_INVALID");
+  return Object.freeze({ raw, readAborted });
+}
+
+type CapturedSource = Readonly<{ iterator: () => AsyncIterator<Uint8Array> }>;
+
+function captureDataMethod(owner: object, key: PropertyKey): ((...args: readonly unknown[]) => unknown) | undefined {
+  try {
+    let current: object | null = owner;
+    for (let depth = 0; current && depth < 16; depth += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(current, key);
+      if (descriptor) return "value" in descriptor && typeof descriptor.value === "function" ? descriptor.value as (...args: readonly unknown[]) => unknown : undefined;
+      current = Object.getPrototypeOf(current);
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function captureSource(input: unknown): CapturedSource {
+  if (typeof input !== "object" || input === null) return fault("RESOURCE_INVALID");
+  try {
+    const method = captureDataMethod(input, Symbol.asyncIterator);
+    if (!method) return fault("RESOURCE_INVALID");
+    return Object.freeze({
+      iterator: (): AsyncIterator<Uint8Array> => {
+        const raw = Reflect.apply(method, input, []);
+        if (typeof raw !== "object" || raw === null) return fault("RESOURCE_INVALID");
+        const next = captureDataMethod(raw, "next");
+        const release = captureDataMethod(raw, "return");
+        if (!next) return fault("RESOURCE_INVALID");
+        return Object.freeze({
+          next: () => Reflect.apply(next, raw, []) as Promise<IteratorResult<Uint8Array>>,
+          ...(release ? { return: () => Reflect.apply(release, raw, []) as Promise<IteratorResult<Uint8Array>> } : {}),
+        });
+      },
+    });
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    return fault("RESOURCE_INVALID");
+  }
+}
+
+type ValidCreate = Readonly<{
+  resourceId: string;
+  sessionRef: ExactRef<"session">;
+  kind: ResultResourceKind;
+  mediaType: string;
+  source: CapturedSource;
+  declaredBytes: number;
+  maxBytes: number;
+  expectedContentDigest: Sha256Digest;
+  lineage: readonly ExactRef<"result-resource">[];
+  producedByAttemptRef?: ExactRef<"attempt">;
+  retention: ResultResourceRetention;
+  idempotencyKey: string;
+  signal?: CapturedSignal;
+}>;
+
+function copyCreate(input: unknown): ValidCreate {
+  const data = readExact(input, ["resourceId","sessionRef","kind","mediaType","chunks","declaredBytes","maxBytes","expectedContentDigest","lineage","retention","idempotencyKey"], ["producedByAttemptRef","signal"]);
+  if (!data) return fault("RESOURCE_INVALID");
+  const resourceId = copySafeText(data.values.get("resourceId"));
+  const sessionRef = copyRef(data.values.get("sessionRef"), "session");
+  const resourceKind = data.values.get("kind");
+  const mediaType = data.values.get("mediaType");
+  const declaredBytes = data.values.get("declaredBytes");
+  const maxBytes = data.values.get("maxBytes");
+  if (!KINDS.includes(resourceKind as ResultResourceKind) || typeof mediaType !== "string" || ENCODER.encode(mediaType).byteLength > 256 || !MEDIA_TYPE.test(mediaType) || !integer(declaredBytes, 0, Number.MAX_SAFE_INTEGER) || !integer(maxBytes, 0, Number.MAX_SAFE_INTEGER) || declaredBytes > maxBytes) return fault("RESOURCE_INVALID");
+  const producedByAttemptRef = data.values.has("producedByAttemptRef") ? copyRef(data.values.get("producedByAttemptRef"), "attempt") : undefined;
+  const expectedContentDigest = copyDigest(data.values.get("expectedContentDigest"));
+  const lineage = copyRefArray(data.values.get("lineage"));
+  const retention = copyRetention(data.values.get("retention"));
+  const idempotencyKey = copySafeText(data.values.get("idempotencyKey"));
+  const signal = captureSignal(data.values.get("signal"));
+  const source = captureSource(data.values.get("chunks"));
+  return Object.freeze({ resourceId, sessionRef, kind: resourceKind as ResultResourceKind, mediaType, source, declaredBytes, maxBytes, expectedContentDigest, lineage, ...(producedByAttemptRef ? { producedByAttemptRef } : {}), retention, idempotencyKey, ...(signal ? { signal } : {}) });
+}
+
+type ValidRegenerate = Readonly<{
+  sourceRef: ExactRef<"result-resource">;
+  expectedRevision: number;
+  regenerationAttemptRef: ExactRef<"attempt">;
+  additionalLineage: readonly ExactRef<"result-resource">[];
+  sessionRef: ExactRef<"session">;
+  kind: ResultResourceKind;
+  mediaType: string;
+  source: CapturedSource;
+  declaredBytes: number;
+  maxBytes: number;
+  expectedContentDigest: Sha256Digest;
+  retention: ResultResourceRetention;
+  idempotencyKey: string;
+  signal?: CapturedSignal;
+}>;
+
+function copyRegenerate(input: unknown): ValidRegenerate {
+  const data = readExact(input, ["sourceRef","expectedRevision","regenerationAttemptRef","sessionRef","kind","mediaType","chunks","declaredBytes","maxBytes","expectedContentDigest","retention","idempotencyKey"], ["additionalLineage","signal"]);
+  if (!data) return fault("RESOURCE_INVALID");
+  const projected = copyCreate({
+    resourceId: copyRef(data.values.get("sourceRef"), "result-resource").id,
+    sessionRef: data.values.get("sessionRef"), kind: data.values.get("kind"), mediaType: data.values.get("mediaType"), chunks: data.values.get("chunks"), declaredBytes: data.values.get("declaredBytes"), maxBytes: data.values.get("maxBytes"), expectedContentDigest: data.values.get("expectedContentDigest"), lineage: [], retention: data.values.get("retention"), idempotencyKey: data.values.get("idempotencyKey"), ...(data.values.has("signal") ? { signal: data.values.get("signal") } : {}),
+  });
+  const expectedRevision = data.values.get("expectedRevision");
+  if (!integer(expectedRevision, 1, 2_147_483_647)) return fault("RESOURCE_INVALID");
+  return Object.freeze({ sourceRef: copyRef(data.values.get("sourceRef"), "result-resource"), expectedRevision, regenerationAttemptRef: copyRef(data.values.get("regenerationAttemptRef"), "attempt"), additionalLineage: data.values.has("additionalLineage") ? copyRefArray(data.values.get("additionalLineage")) : Object.freeze([]), sessionRef: projected.sessionRef, kind: projected.kind, mediaType: projected.mediaType, source: projected.source, declaredBytes: projected.declaredBytes, maxBytes: projected.maxBytes, expectedContentDigest: projected.expectedContentDigest, retention: projected.retention, idempotencyKey: projected.idempotencyKey, ...(projected.signal ? { signal: projected.signal } : {}) });
+}
+
+type CapturedDependencies = Readonly<{
+  store: ResultResourceStorePort;
+  sessions: ResultResourceSessionBindingPort;
+  attempts: ResultResourceAttemptBindingPort;
+  clock: ResultResourceClockPort;
+  ownerScopeDigest: Sha256Digest;
+}>;
+
+function captureMethod<T extends object, K extends keyof T>(owner: T, key: K): T[K] {
+  try {
+    let current: object | null = owner;
+    for (let depth = 0; depth < 16 && current && current !== Object.prototype; depth += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(current, key);
+      if (descriptor) {
+        if (!("value" in descriptor) || typeof descriptor.value !== "function") return fault("RESOURCE_UNAVAILABLE");
+        return descriptor.value as T[K];
+      }
+      current = Object.getPrototypeOf(current);
+    }
+  } catch {
+    return fault("RESOURCE_UNAVAILABLE");
+  }
+  return fault("RESOURCE_UNAVAILABLE");
+}
+
+function captureDependencies(input: Readonly<{
+  store: ResultResourceStorePort;
+  sessionBindings: ResultResourceSessionBindingPort;
+  attemptBindings: ResultResourceAttemptBindingPort;
+  clock: ResultResourceClockPort;
+  ownerScope: OwnerScope;
+}>): CapturedDependencies {
+  const data = readExact(input, ["store","sessionBindings","attemptBindings","clock","ownerScope"]);
+  if (!data) return fault("RESOURCE_UNAVAILABLE");
+  const store = data.values.get("store") as ResultResourceStorePort;
+  const sessions = data.values.get("sessionBindings") as ResultResourceSessionBindingPort;
+  const attempts = data.values.get("attemptBindings") as ResultResourceAttemptBindingPort;
+  const clock = data.values.get("clock") as ResultResourceClockPort;
+  const ownerScope = data.values.get("ownerScope") as OwnerScope;
+  if (!store || !sessions || !attempts || !clock || !ownerScope) return fault("RESOURCE_UNAVAILABLE");
+  let ownerScopeDigest: Sha256Digest;
+  try {
+    ownerScopeDigest = deriveOwnerNamespaceDigest(ownerScope);
+  } catch {
+    return fault("RESOURCE_UNAVAILABLE");
+  }
+  const capturedStore: ResultResourceStorePort = Object.freeze({
+    capabilities: captureMethod(store, "capabilities").bind(store),
+    inspectWrite: captureMethod(store, "inspectWrite").bind(store),
+    beginStage: captureMethod(store, "beginStage").bind(store),
+    appendChunk: captureMethod(store, "appendChunk").bind(store),
+    finalizeIndex: captureMethod(store, "finalizeIndex").bind(store),
+    publish: captureMethod(store, "publish").bind(store),
+    getPublished: captureMethod(store, "getPublished").bind(store),
+    listPublished: captureMethod(store, "listPublished").bind(store),
+    openVerifiedRead: captureMethod(store, "openVerifiedRead").bind(store),
+  });
+  return Object.freeze({
+    store: capturedStore,
+    sessions: Object.freeze({ bindForResource: captureMethod(sessions, "bindForResource").bind(sessions) }),
+    attempts: Object.freeze({ bindDispatchedAttempt: captureMethod(attempts, "bindDispatchedAttempt").bind(attempts) }),
+    clock: Object.freeze({ sampleClock: captureMethod(clock, "sampleClock").bind(clock) }),
+    ownerScopeDigest,
+  });
+}
+
+function refsEqual<K extends string>(left: ExactRef<K>, right: ExactRef<K>): boolean {
+  return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
+}
+
+function digestBytes(domain: string, index: number, bytes: Uint8Array): Sha256Digest {
+  const prefix = ENCODER.encode(`${domain}\0`);
+  const indexBytes = new Uint8Array(8);
+  const view = new DataView(indexBytes.buffer);
+  view.setBigUint64(0, BigInt(index), false);
+  const input = new Uint8Array(prefix.byteLength + indexBytes.byteLength + bytes.byteLength);
+  input.set(prefix);
+  input.set(indexBytes, prefix.byteLength);
+  input.set(bytes, prefix.byteLength + indexBytes.byteLength);
+  return sha256Digest(input);
+}
+
+async function safeIteratorReturn(iterator: AsyncIterator<Uint8Array> | AsyncIterator<Readonly<{ bytes: Uint8Array }>>): Promise<void> {
+  try { await iterator.return?.(); } catch { /* release is best effort; durable truth is unchanged */ }
+}
+
+async function bindSession(
+  dependencies: CapturedDependencies,
+  sessionRef: ExactRef<"session">,
+  mode: "direct-create" | "attempt-output" | "regeneration" | "read" | "list",
+): Promise<SessionResourceBinding> {
+  try {
+    const raw = await dependencies.sessions.bindForResource(Object.freeze({ sessionRef, mode }));
+    const data = readExact(raw, ["sessionRef","stateAtFence","resourceFenceDigest"]);
+    const returnedRef = data ? tryCopyRef(data.values.get("sessionRef"), "session") : undefined;
+    const state = data?.values.get("stateAtFence");
+    const resourceFenceDigest = data?.values.get("resourceFenceDigest");
+    if (!data || !returnedRef || !refsEqual(returnedRef, sessionRef) || (state !== "active" && state !== "archived") || typeof resourceFenceDigest !== "string" || !DIGEST.test(resourceFenceDigest)) return fault("RECONCILIATION_REQUIRED");
+    if ((mode === "direct-create" || mode === "regeneration") && state !== "active") return fault("RESOURCE_NOT_FOUND");
+    return Object.freeze({ sessionRef: returnedRef, stateAtFence: state, resourceFenceDigest: resourceFenceDigest as Sha256Digest });
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    return fault("RESOURCE_NOT_FOUND");
+  }
+}
+
+async function bindAttempt(
+  dependencies: CapturedDependencies,
+  attemptRef: ExactRef<"attempt">,
+  sessionRef: ExactRef<"session">,
+  purpose: "resource-create" | "resource-regenerate",
+  sourceRef?: ExactRef<"result-resource">,
+): Promise<AttemptResourceFence> {
+  try {
+    const raw = await dependencies.attempts.bindDispatchedAttempt(Object.freeze({ attemptRef, sessionRef, purpose, ...(sourceRef ? { sourceRef } : {}) }));
+    const data = readExact(raw, ["attemptRef","operationRef","sessionRef","dispatchFenceDigest","purpose"]);
+    if (!data) return fault("RECONCILIATION_REQUIRED");
+    const returnedAttempt = tryCopyRef(data.values.get("attemptRef"), "attempt");
+    const operationRef = tryCopyRef(data.values.get("operationRef"), "operation");
+    const returnedSession = tryCopyRef(data.values.get("sessionRef"), "session");
+    const fence = data.values.get("dispatchFenceDigest");
+    if (!returnedAttempt || !operationRef || !returnedSession || !refsEqual(returnedAttempt, attemptRef) || !refsEqual(returnedSession, sessionRef) || data.values.get("purpose") !== purpose || typeof fence !== "string" || !DIGEST.test(fence)) return fault("RECONCILIATION_REQUIRED");
+    return Object.freeze({ attemptRef: returnedAttempt, operationRef, sessionRef: returnedSession, dispatchFenceDigest: fence as Sha256Digest, purpose });
+  } catch (error) {
+    if (error instanceof ResultResourceError && error.code === "RECONCILIATION_REQUIRED") throw error;
+    return fault("RESOURCE_REGENERATION_ATTEMPT_INVALID", { attemptRef });
+  }
+}
+
+async function getPublishedForBind(
+  dependencies: CapturedDependencies,
+  ref: ExactRef<"result-resource">,
+  sessionRef: ExactRef<"session">,
+): Promise<ResultResourcePublishedManifestV1> {
+  let raw: unknown;
+  try {
+    raw = await dependencies.store.getPublished(ref);
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    if (acceptedUnavailableStoreError(error)) return fault("RESOURCE_UNAVAILABLE", { sessionRef, resourceRef: ref });
+    return fault("RECONCILIATION_REQUIRED", { sessionRef, resourceRef: ref });
+  }
+  if (raw === null || raw === undefined) return fault("RESOURCE_NOT_FOUND", { sessionRef, resourceRef: ref });
+  if (typeof raw === "object") {
+    const descriptor = Object.getOwnPropertyDescriptor(raw, "sessionRef");
+    const publishedSession = descriptor && "value" in descriptor ? tryCopyRef(descriptor.value, "session") : undefined;
+    if (publishedSession && !refsEqual(publishedSession, sessionRef)) return fault("RESOURCE_NOT_FOUND", { sessionRef, resourceRef: ref });
+  }
+  let manifest: ResultResourcePublishedManifestV1;
+  try {
+    manifest = validateResultResourcePublishedManifest(raw);
+  } catch {
+    return fault("RECONCILIATION_REQUIRED", { sessionRef, resourceRef: ref });
+  }
+  if (!refsEqual(manifest.ref, ref)) return fault("RECONCILIATION_REQUIRED", { sessionRef, resourceRef: ref });
+  return manifest;
+}
+
+async function getManifest(dependencies: CapturedDependencies, ref: ExactRef<"result-resource">): Promise<ResultResourcePublishedManifestV1> {
+  try {
+    const raw = await dependencies.store.getPublished(ref);
+    if (!raw) return fault("RESOURCE_NOT_FOUND", { resourceRef: ref });
+    const manifest = validateResultResourcePublishedManifest(raw);
+    if (!refsEqual(manifest.ref, ref)) return fault("RESOURCE_INTEGRITY_FAILED");
+    return manifest;
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    if (error instanceof TypeError && error.message === "RESOURCE_INVALID") return fault("RESOURCE_INTEGRITY_FAILED");
+    return fault("RECONCILIATION_REQUIRED", { resourceRef: ref });
+  }
+}
+
+function checkExpiry(manifest: ResultResourcePublishedManifestV1, clock: AcceptedClockReading): void {
+  if (manifest.retention.kind === "until" && manifest.retention.expiresAtMs <= clock.wallTimeMs) fault("RESOURCE_EXPIRED", { resourceRef: manifest.ref });
+}
+
+async function inspectWrite(
+  dependencies: CapturedDependencies,
+  idempotencyKey: string,
+  commandFingerprint: Sha256Digest,
+  unavailableCode: "RESOURCE_UNAVAILABLE" | "RECONCILIATION_REQUIRED" = "RECONCILIATION_REQUIRED",
+): Promise<ResultResourceWriteInspection> {
+  try {
+    const raw = await dependencies.store.inspectWrite(Object.freeze({ idempotencyKey, commandFingerprint }));
+    const base = readExact(raw, ["kind"], ["commandFingerprint","stageRef","nextChunkIndex","durableBytes","acceptedClock","manifest","replayed"]);
+    if (!base) return fault("RECONCILIATION_REQUIRED");
+    const kind = base.values.get("kind");
+    if (kind === "absent" && base.values.size === 1) return Object.freeze({ kind });
+    const storedFingerprint = base.values.get("commandFingerprint");
+    if (typeof storedFingerprint !== "string" || !DIGEST.test(storedFingerprint)) return fault("RECONCILIATION_REQUIRED");
+    if (storedFingerprint !== commandFingerprint) return fault("IDEMPOTENCY_CONFLICT");
+    if (kind === "published") {
+      if (base.values.size !== 4 || base.values.get("replayed") !== true) return fault("RECONCILIATION_REQUIRED");
+      try {
+        return Object.freeze({ kind, commandFingerprint, manifest: validateResultResourcePublishedManifest(base.values.get("manifest")), replayed: true as const });
+      } catch {
+        return fault("RECONCILIATION_REQUIRED");
+      }
+    }
+    const stageRef = base.values.get("stageRef");
+    const nextChunkIndex = base.values.get("nextChunkIndex");
+    const durableBytes = base.values.get("durableBytes");
+    if (kind !== "staging" || base.values.size !== 6 || typeof stageRef !== "string" || !integer(nextChunkIndex, 0, Number.MAX_SAFE_INTEGER) || !integer(durableBytes, 0, Number.MAX_SAFE_INTEGER)) return fault("RECONCILIATION_REQUIRED");
+    let acceptedClock: AcceptedClockReading;
+    try { acceptedClock = validateClockReading(base.values.get("acceptedClock")); } catch { return fault("RECONCILIATION_REQUIRED"); }
+    return Object.freeze({ kind, commandFingerprint, stageRef: stageRef as ResultResourceStageRef, nextChunkIndex, durableBytes, acceptedClock });
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    return fault(unavailableCode);
+  }
+}
+
+async function materializeLineage(dependencies: CapturedDependencies, refs: readonly ExactRef<"result-resource">[], sessionRef: ExactRef<"session">): Promise<readonly ResultResourcePublishedManifestV1[]> {
+  const output: ResultResourcePublishedManifestV1[] = [];
+  const seen = new Set<string>();
+  for (const ref of refs) {
+    const key = `${ref.id}\0${ref.revision}`;
+    if (seen.has(key)) continue;
+    const manifest = await getManifest(dependencies, ref);
+    if (!refsEqual(manifest.sessionRef, sessionRef)) return fault("RESOURCE_NOT_FOUND", { resourceRef: ref });
+    seen.add(key);
+    output.push(manifest);
+  }
+  if (output.length > RESULT_RESOURCE_MAX_LINEAGE_REFS) return fault("RESOURCE_INVALID");
+  return Object.freeze(output);
+}
+
+async function requireCurrentSource(
+  dependencies: CapturedDependencies,
+  source: ResultResourcePublishedManifestV1,
+): Promise<void> {
+  if (source.ref.revision === 2_147_483_647) return fault("RESOURCE_INVALID");
+  const successor = Object.freeze({
+    kind: "result-resource" as const,
+    id: source.ref.id,
+    revision: source.ref.revision + 1,
+  });
+  let raw: ResultResourcePublishedManifestV1 | null;
+  try {
+    raw = await dependencies.store.getPublished(successor);
+  } catch {
+    return fault("RECONCILIATION_REQUIRED");
+  }
+  if (raw === null) return;
+  let observed: ResultResourcePublishedManifestV1;
+  try {
+    observed = validateResultResourcePublishedManifest(raw);
+  } catch {
+    return fault("RECONCILIATION_REQUIRED");
+  }
+  if (!refsEqual(observed.ref, successor)) return fault("RECONCILIATION_REQUIRED");
+  return fault("REVISION_CONFLICT", { currentRevision: observed.ref.revision });
+}
+
+async function consumeAndPublish(input: Readonly<{
+  dependencies: CapturedDependencies;
+  valid: ValidCreate | ValidRegenerate;
+  resourceId: string;
+  session: SessionResourceBinding;
+  attempt?: AttemptResourceFence;
+  lineage: readonly ResultResourcePublishedManifestV1[];
+  expectedHeadRevision: number;
+  targetRef: ExactRef<"result-resource">;
+  commandFingerprint: Sha256Digest;
+  inspection: ResultResourceWriteInspection;
+}>): Promise<ResultResourceSnapshot> {
+  const { dependencies, valid, session, attempt, lineage, expectedHeadRevision, targetRef, commandFingerprint } = input;
+  if (input.inspection.kind === "published") return projectResultResourceSnapshot(input.inspection.manifest);
+  if (valid.signal) {
+    const aborted = valid.signal.readAborted();
+    if (aborted === undefined) return fault("RESOURCE_INVALID");
+    if (aborted) return fault("RESOURCE_CANCELLED");
+  }
+  const capsRaw = await dependencies.store.capabilities().catch(() => fault("RESOURCE_UNAVAILABLE"));
+  const caps = readExact(capsRaw, ["schemaVersion","maxResourceBytes","maxOpenStages"]);
+  const maxResourceBytes = caps?.values.get("maxResourceBytes");
+  const maxOpenStages = caps?.values.get("maxOpenStages");
+  if (!caps || caps.values.get("schemaVersion") !== 1 || !integer(maxResourceBytes, 0, Number.MAX_SAFE_INTEGER) || !integer(maxOpenStages, 1, Number.MAX_SAFE_INTEGER)) return fault("RECONCILIATION_REQUIRED");
+  if (valid.maxBytes > maxResourceBytes) return fault("RESOURCE_TOO_LARGE");
+  let acceptedClock: AcceptedClockReading;
+  let stageRef: ResultResourceStageRef;
+  let nextChunkIndex = 0;
+  let durableBytes = 0;
+  if (input.inspection.kind === "staging") {
+    acceptedClock = input.inspection.acceptedClock;
+    stageRef = input.inspection.stageRef;
+    nextChunkIndex = input.inspection.nextChunkIndex;
+    durableBytes = input.inspection.durableBytes;
+    if (valid.retention.kind === "until" && valid.retention.expiresAtMs <= acceptedClock.wallTimeMs) return fault("RESOURCE_INVALID");
+  } else {
+    try { acceptedClock = validateClockReading(dependencies.clock.sampleClock()); } catch { return fault("CLOCK_UNSAFE"); }
+    if (valid.retention.kind === "until" && valid.retention.expiresAtMs <= acceptedClock.wallTimeMs) return fault("RESOURCE_INVALID");
+    const beginRaw = await dependencies.store.beginStage(Object.freeze({ idempotencyKey: valid.idempotencyKey, commandFingerprint, resourceId: input.resourceId, sessionRef: valid.sessionRef, expectedHeadRevision, maxBytes: valid.maxBytes, clockReading: acceptedClock, sessionFenceDigest: session.resourceFenceDigest, ...(attempt ? { attemptFenceDigest: attempt.dispatchFenceDigest } : {}) })).catch(async (error: unknown) => {
+      const definite = acceptedStoreError(error);
+      if (definite?.code === "REVISION_CONFLICT" && definite.currentRevision !== undefined) return fault(definite.code, { currentRevision: definite.currentRevision });
+      if (definite) return fault(definite.code);
+      const afterLoss = await inspectWrite(dependencies, valid.idempotencyKey, commandFingerprint);
+      if (afterLoss.kind === "published") return Object.freeze({ stageRef: "published" as ResultResourceStageRef, nextChunkIndex: 0 as const, acceptedClock, replayed: true, published: afterLoss.manifest });
+      if (afterLoss.kind === "staging") return Object.freeze({ stageRef: afterLoss.stageRef, nextChunkIndex: 0 as const, acceptedClock: afterLoss.acceptedClock, replayed: true });
+      return fault("RECONCILIATION_REQUIRED");
+    });
+    if ("published" in beginRaw) return projectResultResourceSnapshot(validateResultResourcePublishedManifest(beginRaw.published));
+    const begin = readExact(beginRaw, ["stageRef","nextChunkIndex","acceptedClock","replayed"]);
+    if (!begin || typeof begin.values.get("stageRef") !== "string" || begin.values.get("nextChunkIndex") !== 0 || typeof begin.values.get("replayed") !== "boolean") return fault("RECONCILIATION_REQUIRED");
+    let returnedClock: AcceptedClockReading;
+    try { returnedClock = validateClockReading(begin.values.get("acceptedClock")); } catch { return fault("RECONCILIATION_REQUIRED"); }
+    if (returnedClock.wallTimeMs !== acceptedClock.wallTimeMs || returnedClock.monotonicMs !== acceptedClock.monotonicMs || returnedClock.clockFingerprint !== acceptedClock.clockFingerprint) return fault("RECONCILIATION_REQUIRED");
+    stageRef = begin.values.get("stageRef") as ResultResourceStageRef;
+  }
+  if (valid.signal?.readAborted() !== false && valid.signal) return fault(valid.signal.readAborted() === true ? "RESOURCE_CANCELLED" : "RESOURCE_INVALID");
+  let iterator: AsyncIterator<Uint8Array>;
+  try { iterator = valid.source.iterator(); } catch { return fault("RESOURCE_INVALID"); }
+  let pending = new Uint8Array(0);
+  let sourceBytes = 0;
+  let canonicalBytes = 0;
+  let appendIndex = 0;
+  let durablePrefixBytes = nextChunkIndex === 0 ? 0 : -1;
+  let sourceCompleted = false;
+
+  const appendCanonicalChunk = async (chunk: Uint8Array): Promise<void> => {
+    const chunkIndex = appendIndex;
+    const expectedDurableBytes = canonicalBytes;
+    const nextDurableBytes = canonicalBytes + chunk.byteLength;
+    let receiptRaw: Awaited<ReturnType<ResultResourceStorePort["appendChunk"]>>;
+    try {
+      receiptRaw = await dependencies.store.appendChunk(Object.freeze({
+        stageRef,
+        commandFingerprint,
+        chunkIndex,
+        expectedDurableBytes,
+        bytes: new Uint8Array(chunk),
+      }));
+    } catch (error) {
+      const definite = acceptedStoreError(error);
+      if (definite?.code === "REVISION_CONFLICT" && definite.currentRevision !== undefined) return fault(definite.code, { currentRevision: definite.currentRevision });
+      if (definite) return fault(definite.code);
+      return fault("RESOURCE_UNAVAILABLE");
+    }
+    const receipt = readExact(receiptRaw, ["chunkIndex","chunkDigest","durableBytes","replayed"]);
+    const expectedChunkDigest = digestBytes("prologue.resource.chunk.v1", chunkIndex, chunk);
+    if (
+      !receipt ||
+      receipt.values.get("chunkIndex") !== chunkIndex ||
+      receipt.values.get("durableBytes") !== nextDurableBytes ||
+      receipt.values.get("chunkDigest") !== expectedChunkDigest ||
+      typeof receipt.values.get("replayed") !== "boolean"
+    ) return fault("RESOURCE_INTEGRITY_FAILED");
+    if (chunkIndex < nextChunkIndex && receipt.values.get("replayed") !== true) return fault("RESOURCE_INTEGRITY_FAILED");
+    canonicalBytes = nextDurableBytes;
+    appendIndex += 1;
+    if (appendIndex === nextChunkIndex) durablePrefixBytes = canonicalBytes;
+  };
+
+  try {
+    for (;;) {
+      if (valid.signal) {
+        const aborted = valid.signal.readAborted();
+        if (aborted === undefined) return fault("RESOURCE_INVALID");
+        if (aborted) return fault("RESOURCE_CANCELLED");
+      }
+      let rawStep: unknown;
+      try {
+        rawStep = await iterator.next();
+      } catch {
+        return fault("RESOURCE_INVALID");
+      }
+      const step = readIteratorStep(rawStep);
+      if (!step) return fault("RESOURCE_INVALID");
+      if (step.done) { sourceCompleted = true; break; }
+      if (!(step.value instanceof Uint8Array) || step.value.byteLength === 0) return fault("RESOURCE_INVALID");
+      if (step.value.byteLength > RESULT_RESOURCE_MAX_SOURCE_YIELD_BYTES) return fault("RESOURCE_TOO_LARGE");
+      const copy = new Uint8Array(step.value);
+      if (sourceBytes + copy.byteLength > valid.declaredBytes || sourceBytes + copy.byteLength > valid.maxBytes || sourceBytes + copy.byteLength > maxResourceBytes) return fault("RESOURCE_TOO_LARGE");
+      sourceBytes += copy.byteLength;
+      const combined = new Uint8Array(pending.byteLength + copy.byteLength);
+      combined.set(pending);
+      combined.set(copy, pending.byteLength);
+      let offset = 0;
+      while (combined.byteLength - offset >= RESULT_RESOURCE_CHUNK_BYTES) {
+        await appendCanonicalChunk(combined.slice(offset, offset + RESULT_RESOURCE_CHUNK_BYTES));
+        offset += RESULT_RESOURCE_CHUNK_BYTES;
+      }
+      pending = combined.slice(offset);
+    }
+    if (pending.byteLength > 0) await appendCanonicalChunk(pending);
+    if (sourceBytes !== valid.declaredBytes || canonicalBytes !== sourceBytes) {
+      await safeIteratorReturn(iterator);
+      sourceCompleted = true;
+      return fault("RESOURCE_INVALID");
+    }
+    if (nextChunkIndex > appendIndex || durablePrefixBytes !== durableBytes) return fault("RESOURCE_INTEGRITY_FAILED");
+    const finalRaw = await dependencies.store.finalizeIndex(Object.freeze({ stageRef, commandFingerprint, chunkCount: appendIndex, byteLength: canonicalBytes }));
+    const final = readExact(finalRaw, ["chunkIndexRootDigest","contentDigest","indexPageCount","replayed"]);
+    const indexRoot = final?.values.get("chunkIndexRootDigest");
+    if (!final || typeof indexRoot !== "string" || !DIGEST.test(indexRoot) || final.values.get("contentDigest") !== valid.expectedContentDigest || !integer(final.values.get("indexPageCount"), 0, Number.MAX_SAFE_INTEGER) || typeof final.values.get("replayed") !== "boolean") return fault("RESOURCE_INTEGRITY_FAILED");
+    const manifestWithoutDigest = Object.freeze({ schemaVersion: 1 as const, ref: targetRef, sessionRef: valid.sessionRef, kind: valid.kind, mediaType: valid.mediaType, byteLength: canonicalBytes, contentDigest: valid.expectedContentDigest, chunkSize: RESULT_RESOURCE_CHUNK_BYTES, chunkCount: appendIndex, chunkIndexRootDigest: indexRoot as Sha256Digest, lineage: Object.freeze(lineage.map((item) => item.ref)), ...(attempt ? { producedByAttemptRef: attempt.attemptRef } : {}), retention: valid.retention, createdAtMs: acceptedClock.wallTimeMs, updatedAtMs: acceptedClock.wallTimeMs, sessionFenceDigest: session.resourceFenceDigest, ...(attempt ? { attemptFenceDigest: attempt.dispatchFenceDigest } : {}) });
+    const manifestDigest = computeResultResourceManifestDigest(manifestWithoutDigest);
+    const publishRaw = await dependencies.store.publish(Object.freeze({ stageRef, idempotencyKey: valid.idempotencyKey, commandFingerprint, expectedHeadRevision, expectedByteLength: canonicalBytes, expectedContentDigest: valid.expectedContentDigest, manifest: manifestWithoutDigest })).catch(async (error: unknown) => {
+      const definite = acceptedStoreError(error);
+      if (definite?.code === "REVISION_CONFLICT" && definite.currentRevision !== undefined) return fault(definite.code, { currentRevision: definite.currentRevision });
+      if (definite) return fault(definite.code);
+      const afterLoss = await inspectWrite(dependencies, valid.idempotencyKey, commandFingerprint, "RECONCILIATION_REQUIRED");
+      if (afterLoss.kind === "published") return Object.freeze({ manifest: afterLoss.manifest, replayed: true });
+      if (afterLoss.kind === "staging") {
+        const aborted = valid.signal?.readAborted();
+        if (aborted === undefined && valid.signal) return fault("RECONCILIATION_REQUIRED");
+        return fault(aborted ? "RESOURCE_CANCELLED" : "RESOURCE_UNAVAILABLE");
+      }
+      return fault("RECONCILIATION_REQUIRED");
+    });
+    const published = readExact(publishRaw, ["manifest","replayed"]);
+    if (!published || typeof published.values.get("replayed") !== "boolean") return fault("RESOURCE_INTEGRITY_FAILED");
+    const manifest = validateResultResourcePublishedManifest(published.values.get("manifest"));
+    if (!refsEqual(manifest.ref, targetRef) || manifest.manifestDigest !== manifestDigest) return fault("RESOURCE_INTEGRITY_FAILED");
+    return projectResultResourceSnapshot(manifest);
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    if (error instanceof TypeError && error.message === "RESOURCE_INVALID") return fault("RESOURCE_INTEGRITY_FAILED");
+    return fault("RESOURCE_UNAVAILABLE");
+  } finally {
+    if (!sourceCompleted) await safeIteratorReturn(iterator);
+  }
+}
+
+function manifestForProposal(
+  manifest: ResultResourcePublishedManifestV1,
+): ResultResourcePublishedManifestV1 {
+  return manifest;
+}
+
+class ResourceReadIterator implements ResultResourceReadStream {
+  readonly #dependencies: CapturedDependencies;
+  readonly #ref: ExactRef<"result-resource">;
+  readonly #range?: Readonly<{ offset: number; length: number }>;
+  readonly #signal?: CapturedSignal;
+  #underlying?: AsyncIterableIterator<Readonly<{ chunkIndex: number; absoluteOffset: number; bytes: Uint8Array; chunkDigest: Sha256Digest; chunkIndexRootDigest: Sha256Digest }>>;
+  #manifest?: ResultResourcePublishedManifestV1;
+  #pending = false;
+  #closed = false;
+  #expectedOffset = 0;
+  #delivered = 0;
+
+  constructor(dependencies: CapturedDependencies, ref: ExactRef<"result-resource">, range?: Readonly<{ offset: number; length: number }>, signal?: CapturedSignal) {
+    this.#dependencies = dependencies;
+    this.#ref = ref;
+    if (range) this.#range = range;
+    if (signal) this.#signal = signal;
+  }
+
+  [Symbol.asyncIterator](): ResultResourceReadStream { return this; }
+
+  async #open(): Promise<void> {
+    const clock = (() => { try { return validateClockReading(this.#dependencies.clock.sampleClock()); } catch { return fault("CLOCK_UNSAFE"); } })();
+    const manifest = await getManifest(this.#dependencies, this.#ref);
+    await bindSession(this.#dependencies, manifest.sessionRef, "read");
+    checkExpiry(manifest, clock);
+    const offset = this.#range?.offset ?? 0;
+    const length = this.#range?.length ?? manifest.byteLength;
+    if (this.#range && (offset > manifest.byteLength || length > RESULT_RESOURCE_MAX_RANGE_BYTES || offset + length > manifest.byteLength || !Number.isSafeInteger(offset + length))) return fault("RANGE_INVALID", { resourceRef: this.#ref });
+    try {
+      this.#underlying = this.#dependencies.store.openVerifiedRead(Object.freeze({ manifest, offset, length, ...(this.#signal ? { signal: this.#signal.raw } : {}) }));
+    } catch {
+      return fault("RESOURCE_UNAVAILABLE");
+    }
+    this.#manifest = manifest;
+    this.#expectedOffset = offset;
+    if (length === 0) this.#closed = true;
+  }
+
+  async next(): Promise<IteratorResult<Uint8Array, undefined>> {
+    if (this.#closed) return Object.freeze({ done: true as const, value: undefined });
+    if (this.#pending) return Promise.reject(new ResultResourceError("RESOURCE_READ_CONCURRENT_NEXT"));
+    this.#pending = true;
+    try {
+      if (this.#signal) {
+        const aborted = this.#signal.readAborted();
+        if (aborted === undefined) return fault("RESOURCE_INVALID");
+        if (aborted) { this.#closed = true; return fault("RESOURCE_CANCELLED"); }
+      }
+      if (!this.#underlying) await this.#open();
+      if (this.#signal) {
+        const aborted = this.#signal.readAborted();
+        if (aborted === undefined) return fault("RESOURCE_INVALID");
+        if (aborted) {
+          if (this.#underlying) await safeIteratorReturn(this.#underlying);
+          this.#closed = true;
+          return fault("RESOURCE_CANCELLED");
+        }
+      }
+      if (this.#closed) return Object.freeze({ done: true as const, value: undefined });
+      const underlying = this.#underlying;
+      const manifest = this.#manifest;
+      if (!underlying || !manifest) return fault("RECONCILIATION_REQUIRED");
+      const step = readIteratorStep(await underlying.next());
+      if (!step) return fault("RESOURCE_INTEGRITY_FAILED");
+      if (step.done) {
+        const expectedLength = this.#range?.length ?? manifest.byteLength;
+        if (this.#delivered !== expectedLength) return fault("RESOURCE_INTEGRITY_FAILED");
+        this.#closed = true;
+        return Object.freeze({ done: true as const, value: undefined });
+      }
+      const receipt = readExact(step.value, ["chunkIndex","absoluteOffset","bytes","chunkDigest","chunkIndexRootDigest"]);
+      const bytes = receipt?.values.get("bytes");
+      const chunkIndex = receipt?.values.get("chunkIndex");
+      const absoluteOffset = receipt?.values.get("absoluteOffset");
+      const chunkDigest = receipt?.values.get("chunkDigest");
+      if (!receipt || !(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > RESULT_RESOURCE_CHUNK_BYTES || !integer(chunkIndex, 0, Number.MAX_SAFE_INTEGER) || absoluteOffset !== this.#expectedOffset || receipt.values.get("chunkIndexRootDigest") !== manifest.chunkIndexRootDigest || chunkDigest !== digestBytes("prologue.resource.chunk.v1", chunkIndex, bytes)) return fault("RESOURCE_INTEGRITY_FAILED");
+      const copy = new Uint8Array(bytes);
+      this.#expectedOffset += copy.byteLength;
+      this.#delivered += copy.byteLength;
+      const expectedLength = this.#range?.length ?? manifest.byteLength;
+      if (this.#delivered > expectedLength) return fault("RESOURCE_INTEGRITY_FAILED");
+      return Object.freeze({ done: false as const, value: copy });
+    } catch (error) {
+      if (this.#underlying && !this.#closed) await safeIteratorReturn(this.#underlying);
+      this.#closed = true;
+      if (error instanceof ResultResourceError) throw error;
+      return fault("RESOURCE_INTEGRITY_FAILED");
+    } finally {
+      this.#pending = false;
+    }
+  }
+
+  async return(): Promise<IteratorResult<Uint8Array, undefined>> {
+    if (!this.#closed && this.#underlying) await safeIteratorReturn(this.#underlying);
+    this.#closed = true;
+    return Object.freeze({ done: true as const, value: undefined });
+  }
+}
+
+export function createResultResourceApplicationService(input: Readonly<{
+  store: ResultResourceStorePort;
+  sessionBindings: ResultResourceSessionBindingPort;
+  attemptBindings: ResultResourceAttemptBindingPort;
+  clock: ResultResourceClockPort;
+  ownerScope: OwnerScope;
+}>): ResultResourceApi & ResultResourceUseBindingPort {
+  const dependencies = captureDependencies(input);
+
+  const create = async (raw: ResultResourceCreateInput): Promise<ResultResourceSnapshot> => {
+    const valid = copyCreate(raw);
+    if (valid.signal?.readAborted() === true) return fault("RESOURCE_CANCELLED");
+    const mode = valid.producedByAttemptRef ? "attempt-output" : "direct-create";
+    const session = await bindSession(dependencies, valid.sessionRef, mode);
+    const attempt = valid.producedByAttemptRef ? await bindAttempt(dependencies, valid.producedByAttemptRef, valid.sessionRef, "resource-create") : undefined;
+    const lineage = await materializeLineage(dependencies, valid.lineage, valid.sessionRef);
+    const commandFingerprint = computeResultResourceCommandFingerprint(Object.freeze({ ownerScopeDigest: dependencies.ownerScopeDigest, commandKind: "create", resourceId: valid.resourceId, sessionRef: valid.sessionRef, kind: valid.kind, mediaType: valid.mediaType, declaredBytes: valid.declaredBytes, maxBytes: valid.maxBytes, expectedContentDigest: valid.expectedContentDigest, lineage: lineage.map((item) => item.ref), ...(attempt ? { producedByAttemptRef: attempt.attemptRef, attemptFenceDigest: attempt.dispatchFenceDigest } : {}), retention: valid.retention, idempotencyKey: valid.idempotencyKey, sessionFenceDigest: session.resourceFenceDigest }));
+    const inspection = await inspectWrite(dependencies, valid.idempotencyKey, commandFingerprint);
+    if (inspection.kind === "published") return projectResultResourceSnapshot(inspection.manifest);
+    const clockForProposal = inspection.kind === "staging" ? inspection.acceptedClock : Object.freeze({ wallTimeMs: 0, monotonicMs: 0, clockFingerprint: "pending" });
+    proposeResultResourceCreate(Object.freeze({ resourceId: valid.resourceId, sessionRef: valid.sessionRef, kind: valid.kind, mediaType: valid.mediaType, declaredBytes: valid.declaredBytes, contentDigest: valid.expectedContentDigest, lineage, ...(attempt ? { producedByAttemptRef: attempt.attemptRef, attemptFenceDigest: attempt.dispatchFenceDigest } : {}), retention: valid.retention, createdAtMs: clockForProposal.wallTimeMs, sessionFenceDigest: session.resourceFenceDigest }));
+    return consumeAndPublish({ dependencies, valid, resourceId: valid.resourceId, session, ...(attempt ? { attempt } : {}), lineage, expectedHeadRevision: 0, targetRef: Object.freeze({ kind: "result-resource", id: valid.resourceId, revision: 1 }), commandFingerprint, inspection });
+  };
+
+  const regenerate = async (raw: ResultResourceRegenerateInput): Promise<ResultResourceSnapshot> => {
+    const valid = copyRegenerate(raw);
+    if (valid.signal?.readAborted() === true) return fault("RESOURCE_CANCELLED");
+    const session = await bindSession(dependencies, valid.sessionRef, "regeneration");
+    const source = await getManifest(dependencies, valid.sourceRef);
+    if (!refsEqual(source.sessionRef, valid.sessionRef)) return fault("RESOURCE_NOT_FOUND", { resourceRef: valid.sourceRef });
+    if (valid.expectedRevision !== source.ref.revision) return fault("REVISION_CONFLICT", { currentRevision: source.ref.revision });
+    await requireCurrentSource(dependencies, source);
+    const distinctAdditionalRefs: ExactRef<"result-resource">[] = [];
+    const seenLineageRefs = new Set([`${source.ref.id}\0${source.ref.revision}`]);
+    for (const ref of valid.additionalLineage) {
+      const key = `${ref.id}\0${ref.revision}`;
+      if (seenLineageRefs.has(key)) continue;
+      seenLineageRefs.add(key);
+      if (seenLineageRefs.size > RESULT_RESOURCE_MAX_LINEAGE_REFS) return fault("RESOURCE_INVALID");
+      distinctAdditionalRefs.push(ref);
+    }
+    const additional = await materializeLineage(dependencies, Object.freeze(distinctAdditionalRefs), valid.sessionRef);
+    const attempt = await bindAttempt(dependencies, valid.regenerationAttemptRef, valid.sessionRef, "resource-regenerate", source.ref);
+    if (source.producedByAttemptRef && refsEqual(source.producedByAttemptRef, attempt.attemptRef)) return fault("RESOURCE_REGENERATION_ATTEMPT_INVALID", { attemptRef: attempt.attemptRef });
+    const lineage = Object.freeze([source, ...additional.filter((item) => !refsEqual(item.ref, source.ref))]);
+    if (lineage.length > RESULT_RESOURCE_MAX_LINEAGE_REFS) return fault("RESOURCE_INVALID");
+    const commandFingerprint = computeResultResourceCommandFingerprint(Object.freeze({ ownerScopeDigest: dependencies.ownerScopeDigest, commandKind: "regenerate", sourceRef: source.ref, sessionRef: valid.sessionRef, kind: valid.kind, mediaType: valid.mediaType, declaredBytes: valid.declaredBytes, maxBytes: valid.maxBytes, expectedContentDigest: valid.expectedContentDigest, lineage: lineage.map((item) => item.ref), regenerationAttemptRef: attempt.attemptRef, attemptFenceDigest: attempt.dispatchFenceDigest, retention: valid.retention, idempotencyKey: valid.idempotencyKey, sessionFenceDigest: session.resourceFenceDigest }));
+    const inspection = await inspectWrite(dependencies, valid.idempotencyKey, commandFingerprint);
+    if (inspection.kind === "published") return projectResultResourceSnapshot(inspection.manifest);
+    const proposalClock = inspection.kind === "staging" ? inspection.acceptedClock.wallTimeMs : 0;
+    proposeResultResourceRegeneration(Object.freeze({ source: manifestForProposal(source), expectedRevision: valid.expectedRevision, regenerationAttemptRef: attempt.attemptRef, attemptFenceDigest: attempt.dispatchFenceDigest, additionalLineage: additional, createdAtMs: proposalClock }));
+    return consumeAndPublish({ dependencies, valid, resourceId: source.ref.id, session, attempt, lineage, expectedHeadRevision: source.ref.revision, targetRef: Object.freeze({ kind: "result-resource", id: source.ref.id, revision: source.ref.revision + 1 }), commandFingerprint, inspection });
+  };
+
+  const get = async (raw: ExactRef<"result-resource">): Promise<ResultResourceSnapshot> => {
+    const ref = copyRef(raw, "result-resource");
+    let clock: AcceptedClockReading;
+    try { clock = validateClockReading(dependencies.clock.sampleClock()); } catch { return fault("CLOCK_UNSAFE"); }
+    const manifest = await getManifest(dependencies, ref);
+    await bindSession(dependencies, manifest.sessionRef, "read");
+    checkExpiry(manifest, clock);
+    return projectResultResourceSnapshot(manifest);
+  };
+
+  const list = async (raw: ResultResourceListInput): Promise<ResultResourcePage> => {
+    const data = readExact(raw, ["sessionRef","limit"], ["kinds","retentionKinds","cursor"]);
+    if (!data) return fault("RESOURCE_INVALID");
+    const sessionRef = copyRef(data.values.get("sessionRef"), "session");
+    const limit = data.values.get("limit");
+    if (!integer(limit, 1, RESULT_RESOURCE_MAX_LIST_LIMIT)) return fault("RESOURCE_INVALID");
+    const kinds = copyKinds(data.values.get("kinds"));
+    const retentionKinds = copyRetentionKinds(data.values.get("retentionKinds"));
+    const cursor = data.values.get("cursor");
+    if (cursor !== undefined && (typeof cursor !== "string" || ENCODER.encode(cursor).byteLength < 1 || ENCODER.encode(cursor).byteLength > 256)) return fault("RESOURCE_INVALID");
+    const session = await bindSession(dependencies, sessionRef, "list");
+    void session;
+    let clock: AcceptedClockReading;
+    try { clock = validateClockReading(dependencies.clock.sampleClock()); } catch { return fault("CLOCK_UNSAFE"); }
+    let rawPage: Awaited<ReturnType<ResultResourceStorePort["listPublished"]>>;
+    try { rawPage = await dependencies.store.listPublished(Object.freeze({ sessionRef, ...(kinds ? { kinds } : {}), ...(retentionKinds ? { retentionKinds } : {}), limit, ...(typeof cursor === "string" ? { cursor } : {}), snapshotWallTimeMs: clock.wallTimeMs })); } catch { return fault("RECONCILIATION_REQUIRED"); }
+    const page = readExact(rawPage, ["manifests"], ["nextCursor"]);
+    const rawManifests = page ? copyExactArray(page.values.get("manifests")) : undefined;
+    if (!page || !rawManifests) return fault("RECONCILIATION_REQUIRED");
+    let manifests: readonly ResultResourcePublishedManifestV1[];
+    try { manifests = Object.freeze(rawManifests.map((item) => validateResultResourcePublishedManifest(item))); } catch { return fault("RECONCILIATION_REQUIRED"); }
+    const seenRefs = new Set<string>();
+    if (manifests.length > limit || manifests.some((item) => {
+      const key = `${item.ref.id}\0${item.ref.revision}`;
+      if (seenRefs.has(key)) return true;
+      seenRefs.add(key);
+      return !refsEqual(item.sessionRef, sessionRef);
+    })) return fault("RECONCILIATION_REQUIRED");
+    const visible = manifests.filter((item) => item.retention.kind !== "until" || item.retention.expiresAtMs > clock.wallTimeMs);
+    const sorted = [...visible].sort((left, right) => left.createdAtMs - right.createdAtMs || compareCodeUnits(left.ref.id, right.ref.id) || left.ref.revision - right.ref.revision);
+    if (sorted.some((item, index) => item !== visible[index])) return fault("RECONCILIATION_REQUIRED");
+    const nextCursor = page.values.get("nextCursor");
+    if (nextCursor !== undefined && (typeof nextCursor !== "string" || ENCODER.encode(nextCursor).byteLength > 256)) return fault("RECONCILIATION_REQUIRED");
+    return Object.freeze({ items: Object.freeze(sorted.map(projectResultResourceSnapshot)), ...(typeof nextCursor === "string" ? { nextCursor } : {}) });
+  };
+
+  const read = (raw: ResultResourceReadInput): ResultResourceReadStream => {
+    const data = readExact(raw, ["ref"], ["range","signal"]);
+    if (!data) return fault("RESOURCE_INVALID");
+    const ref = copyRef(data.values.get("ref"), "result-resource");
+    let range: Readonly<{ offset: number; length: number }> | undefined;
+    if (data.values.has("range")) {
+      const rangeData = readExact(data.values.get("range"), ["offset","length"]);
+      const offset = rangeData?.values.get("offset");
+      const length = rangeData?.values.get("length");
+      if (!rangeData || !integer(offset, 0, Number.MAX_SAFE_INTEGER) || !integer(length, 1, RESULT_RESOURCE_MAX_RANGE_BYTES) || !Number.isSafeInteger(offset + length)) return fault("RANGE_INVALID", { resourceRef: ref });
+      range = Object.freeze({ offset, length });
+    }
+    const signal = captureSignal(data.values.get("signal"));
+    return new ResourceReadIterator(dependencies, ref, range, signal);
+  };
+
+  const bindForUse: ResultResourceUseBindingPort["bindForUse"] = async (raw) => {
+    const valid = copyBindForUse(raw);
+    await bindSession(dependencies, valid.sessionRef, "read");
+    let clock: AcceptedClockReading;
+    try { clock = validateClockReading(dependencies.clock.sampleClock()); } catch { return fault("CLOCK_UNSAFE"); }
+    const bindings = [];
+    const useGuardDigests: Sha256Digest[] = [];
+    for (const ref of valid.refs) {
+      const manifest = await getPublishedForBind(dependencies, ref, valid.sessionRef);
+      checkExpiry(manifest, clock);
+      let useGuardDigest: Sha256Digest;
+      try {
+        useGuardDigest = computeResultResourceUseGuardDigest(Object.freeze({
+          manifestDigest: manifest.manifestDigest,
+          ownerScopeDigest: dependencies.ownerScopeDigest,
+          ref: manifest.ref,
+          retention: manifest.retention,
+          sessionRef: valid.sessionRef,
+        }));
+      } catch {
+        return fault("RECONCILIATION_REQUIRED", { sessionRef: valid.sessionRef, resourceRef: ref });
+      }
+      bindings.push(Object.freeze({
+        ref: manifest.ref,
+        sessionRef: valid.sessionRef,
+        kind: manifest.kind,
+        mediaType: manifest.mediaType,
+        byteLength: manifest.byteLength,
+        contentDigest: manifest.contentDigest,
+        manifestDigest: manifest.manifestDigest,
+        useGuardDigest,
+      }));
+      useGuardDigests.push(useGuardDigest);
+    }
+    let batchGuardDigest: Sha256Digest;
+    try {
+      batchGuardDigest = computeResultResourceBatchGuardDigest(Object.freeze({
+        ownerScopeDigest: dependencies.ownerScopeDigest,
+        purpose: valid.purpose,
+        sessionRef: valid.sessionRef,
+        useGuardDigests: Object.freeze(useGuardDigests),
+      }));
+    } catch {
+      return fault("RECONCILIATION_REQUIRED", { sessionRef: valid.sessionRef });
+    }
+    return Object.freeze({ bindings: Object.freeze(bindings), batchGuardDigest });
+  };
+
+  return Object.freeze({ create, regenerate, get, list, read, bindForUse });
+}
