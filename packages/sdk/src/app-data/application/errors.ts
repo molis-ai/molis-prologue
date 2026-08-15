@@ -16,7 +16,8 @@ export type AppDataApplicationErrorCode =
   | "APP_DATA_RECORD_NOT_FOUND"
   | "APP_DATA_CURSOR_INVALID"
   | "APP_DATA_SECURE_CONTENT_UNAVAILABLE"
-  | "APP_DATA_RECONCILIATION_REQUIRED";
+  | "APP_DATA_RECONCILIATION_REQUIRED"
+  | "APP_DATA_BATCH_UNSUPPORTED";
 
 export interface AppDataApplicationError extends Error {
   readonly code: AppDataApplicationErrorCode;
@@ -60,6 +61,7 @@ const ERROR_POLICY = Object.freeze({
   APP_DATA_CURSOR_INVALID: Object.freeze({ retry: "never" as const, recovery: "fix_input" as const }),
   APP_DATA_SECURE_CONTENT_UNAVAILABLE: Object.freeze({ retry: "after_refresh" as const, recovery: "refresh_ref" as const }),
   APP_DATA_RECONCILIATION_REQUIRED: Object.freeze({ retry: "never" as const, recovery: "reconcile" as const }),
+  APP_DATA_BATCH_UNSUPPORTED: Object.freeze({ retry: "never" as const, recovery: "fix_input" as const }),
 });
 
 class AppDataApplicationErrorImpl extends Error implements AppDataApplicationError {

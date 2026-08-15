@@ -1,0 +1,292 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-002",
+  "cases": [
+    {
+      "id": "CAS-01-create-two",
+      "given": "ready-def01",
+      "capability": "available",
+      "crash": "none",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.create.two",
+        "mutations": [
+          { "kind": "create", "recordId": "rec.note.01", "metadata": { "enabled": true, "name": "note-01" } },
+          { "kind": "create", "recordId": "rec.note.02", "metadata": { "enabled": true, "name": "note-02" } }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "mutationCount": 2,
+        "records": [
+          { "state": "live", "revision": 1 },
+          { "state": "live", "revision": 1 }
+        ],
+        "commitAtomicCount": 1,
+        "storeCommitCount": 0,
+        "observe": [
+          { "id": "rec.note.01", "presence": "present", "state": "live", "revision": 1 },
+          { "id": "rec.note.02", "presence": "present", "state": "live", "revision": 1 }
+        ]
+      }
+    },
+    {
+      "id": "CAS-02-update-delete",
+      "given": "ready-def01-two-live",
+      "capability": "available",
+      "crash": "none",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.update.delete",
+        "mutations": [
+          {
+            "kind": "update",
+            "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+            "expectedRevision": 1,
+            "metadata": { "enabled": false, "name": "note-02" }
+          },
+          {
+            "kind": "delete",
+            "recordRef": { "kind": "app-data-record", "id": "rec.note.02", "revision": 1 },
+            "expectedRevision": 1
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "mutationCount": 2,
+        "records": [
+          { "state": "live", "revision": 2 },
+          { "state": "tombstone", "revision": 2 }
+        ],
+        "commitAtomicCount": 1,
+        "storeCommitCount": 0,
+        "observe": [
+          { "id": "rec.note.01", "presence": "present", "state": "live", "revision": 2 },
+          { "id": "rec.note.02", "presence": "present", "state": "tombstone", "revision": 2 }
+        ]
+      }
+    },
+    {
+      "id": "NEG-01-no-capability",
+      "given": "ready-def01-two-live",
+      "capability": "unavailable",
+      "crash": "none",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.no.capability",
+        "mutations": [
+          {
+            "kind": "update",
+            "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+            "expectedRevision": 1,
+            "metadata": { "enabled": false, "name": "note-02" }
+          },
+          {
+            "kind": "delete",
+            "recordRef": { "kind": "app-data-record", "id": "rec.note.02", "revision": 1 },
+            "expectedRevision": 1
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_BATCH_UNSUPPORTED",
+        "commitAtomicCount": 0,
+        "storeCommitCount": 0,
+        "observe": [
+          { "id": "rec.note.01", "presence": "present", "state": "live", "revision": 1 },
+          { "id": "rec.note.02", "presence": "present", "state": "live", "revision": 1 }
+        ]
+      }
+    },
+    {
+      "id": "NEG-02-over-limit",
+      "given": "ready-def01",
+      "capability": "available",
+      "crash": "none",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.over.limit",
+        "mutations": [
+          { "kind": "create", "recordId": "rec.note.01", "metadata": { "enabled": true, "name": "note-01" } },
+          { "kind": "create", "recordId": "rec.note.02", "metadata": { "enabled": true, "name": "note-02" } },
+          { "kind": "create", "recordId": "rec.note.03", "metadata": { "enabled": true, "name": "note-03" } },
+          { "kind": "create", "recordId": "rec.note.04", "metadata": { "enabled": true, "name": "note-04" } },
+          { "kind": "create", "recordId": "rec.note.05", "metadata": { "enabled": true, "name": "note-05" } },
+          { "kind": "create", "recordId": "rec.note.06", "metadata": { "enabled": true, "name": "note-06" } },
+          { "kind": "create", "recordId": "rec.note.07", "metadata": { "enabled": true, "name": "note-07" } },
+          { "kind": "create", "recordId": "rec.note.08", "metadata": { "enabled": true, "name": "note-08" } },
+          { "kind": "create", "recordId": "rec.note.09", "metadata": { "enabled": true, "name": "note-09" } },
+          { "kind": "create", "recordId": "rec.note.10", "metadata": { "enabled": true, "name": "note-10" } },
+          { "kind": "create", "recordId": "rec.note.11", "metadata": { "enabled": true, "name": "note-11" } }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issue": { "path": "/mutations" },
+        "commitAtomicCount": 0,
+        "storeCommitCount": 0
+      }
+    },
+    {
+      "id": "NEG-03-duplicate-id",
+      "given": "ready-def01",
+      "capability": "available",
+      "crash": "none",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.duplicate.id",
+        "mutations": [
+          { "kind": "create", "recordId": "rec.note.01", "metadata": { "enabled": true, "name": "note-01" } },
+          { "kind": "create", "recordId": "rec.note.01", "metadata": { "enabled": true, "name": "note-02" } }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issue": { "path": "/mutations" },
+        "commitAtomicCount": 0,
+        "storeCommitCount": 0
+      }
+    },
+    {
+      "id": "NEG-04-extra-key",
+      "given": "ready-def01",
+      "capability": "available",
+      "crash": "none",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.extra.key",
+        "mutations": [
+          { "kind": "create", "recordId": "rec.note.01", "metadata": { "enabled": true, "name": "note-01" } }
+        ],
+        "note": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issue": { "path": "/<redacted>" },
+        "commitAtomicCount": 0,
+        "storeCommitCount": 0
+      }
+    },
+    {
+      "id": "NEG-05-one-invalid-metadata",
+      "given": "ready-def01-two-live",
+      "capability": "available",
+      "crash": "none",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.invalid.metadata",
+        "mutations": [
+          {
+            "kind": "update",
+            "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+            "expectedRevision": 1,
+            "metadata": { "enabled": false, "name": "note-02" }
+          },
+          {
+            "kind": "update",
+            "recordRef": { "kind": "app-data-record", "id": "rec.note.02", "revision": 1 },
+            "expectedRevision": 1,
+            "metadata": { "enabled": true, "name": "" }
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "commitAtomicCount": 0,
+        "storeCommitCount": 0,
+        "observe": [
+          { "id": "rec.note.01", "presence": "present", "state": "live", "revision": 1 },
+          { "id": "rec.note.02", "presence": "present", "state": "live", "revision": 1 }
+        ]
+      }
+    },
+    {
+      "id": "NEG-06-cas-conflict",
+      "given": "ready-def01-two-live",
+      "capability": "available",
+      "crash": "none",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.cas.conflict",
+        "mutations": [
+          {
+            "kind": "update",
+            "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+            "expectedRevision": 1,
+            "metadata": { "enabled": false, "name": "note-02" }
+          },
+          {
+            "kind": "update",
+            "recordRef": { "kind": "app-data-record", "id": "rec.note.02", "revision": 2 },
+            "expectedRevision": 2,
+            "metadata": { "enabled": false, "name": "note-alt" }
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_REVISION_CONFLICT",
+        "commitAtomicCount": 0,
+        "storeCommitCount": 0,
+        "observe": [
+          { "id": "rec.note.01", "presence": "present", "state": "live", "revision": 1 },
+          { "id": "rec.note.02", "presence": "present", "state": "live", "revision": 1 }
+        ]
+      }
+    },
+    {
+      "id": "REC-01-before-commit",
+      "given": "ready-def01",
+      "capability": "available",
+      "crash": "before",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.crash.before",
+        "mutations": [
+          { "kind": "create", "recordId": "rec.note.01", "metadata": { "enabled": true, "name": "note-01" } },
+          { "kind": "create", "recordId": "rec.note.02", "metadata": { "enabled": true, "name": "note-02" } }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECONCILIATION_REQUIRED",
+        "commitAtomicCount": 1,
+        "storeCommitCount": 0,
+        "observe": [
+          { "id": "rec.note.01", "presence": "absent" },
+          { "id": "rec.note.02", "presence": "absent" }
+        ]
+      }
+    },
+    {
+      "id": "REC-02-after-commit-unknown",
+      "given": "ready-def01",
+      "capability": "available",
+      "crash": "after",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.batch.crash.after",
+        "mutations": [
+          { "kind": "create", "recordId": "rec.note.01", "metadata": { "enabled": true, "name": "note-01" } },
+          { "kind": "create", "recordId": "rec.note.02", "metadata": { "enabled": true, "name": "note-02" } }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECONCILIATION_REQUIRED",
+        "commitAtomicCount": 1,
+        "storeCommitCount": 0,
+        "observe": [
+          { "id": "rec.note.01", "presence": "present", "state": "live", "revision": 1 },
+          { "id": "rec.note.02", "presence": "present", "state": "live", "revision": 1 }
+        ]
+      }
+    }
+  ]
+}

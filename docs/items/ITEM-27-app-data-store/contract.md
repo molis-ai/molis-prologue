@@ -1,6 +1,6 @@
 # ITEM-27 AppData Store Contract
 
-Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。ACT-005 第一刀权威见 §0.5：metadata-only bounded atomic batch；header 只走窄 `commitAtomic`；缺 capability → `APP_DATA_BATCH_UNSUPPORTED`；零 Operation / 零 `AppDataCommitPort` / 零逐条 `store.commit`。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
 
 ### 0.1 ACT-ITEM-27-001 Domain boundary（shapes + fixture hex frozen）
 
@@ -1589,6 +1589,165 @@ Harness：002 registry 种 `dataClass="secure_content"`、`secureBodySchema.pres
 | `REC-02-header-unknown` | commit 抛 `STORAGE_CORRUPT` | `APP_DATA_RECONCILIATION_REQUIRED`；不第二 commit |
 | `CON-01-one-header` | 同 expectedRevision 两 replace | 恰好一个新 header |
 
+### 0.5 ACT-ITEM-27-005 bounded atomic batch（metadata 第一刀）
+
+本小节冻结 application batch 权威、窄 Memory `commitAtomic`、错误映射与 `FX-ITEM-27-002` 第一刀。不激活 `runtime.appData`。不发明 `AppDataCommitPort`（scan/quarantine/Host adapter 仍归 ACT-008）。不创建 Operation、不 append event、不写 ResultResource、不调用 SecureContent。
+
+#### 0.5.0 选定
+
+| 选择 | 裁决 |
+|---|---|
+| Header 原子边界 | 只走注入的 `AppDataAtomicHeaderCommitPortV1.commitAtomic`。服务对 batch header 的 `AtomicStorePort.commit` 次数必须为 0 |
+| 缺 capability | `APP_DATA_BATCH_UNSUPPORTED`；validate 之后、`commitAtomic` 之前；Store 写 = 0 |
+| 降级 | **禁止**逐条 `store.commit` / last-write-wins / 部分成功 receipt |
+| Operation / event / ResultResource | **out of scope**（与 003/004 相同） |
+| Secure / mixed mutation | **out of scope**（后继刀）。本刀只接受 `dataClass="metadata"`，mutation 不得带 `secureBody` / `secureAction` |
+| Host `app-data@1` | **禁止** |
+
+#### 0.5.1 Factory / surface
+
+```ts
+type AppDataAtomicBatchCapabilityV1 = "available" | "unavailable";
+
+interface AppDataAtomicHeaderItemV1 {
+  readonly id: string;
+  readonly expectedRevision: number;
+  readonly value: AppDataRecordEnvelopeV1;
+  readonly inputFingerprint: string;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataAtomicHeaderBatchV1 {
+  readonly owner: OwnerScope;
+  readonly items: readonly AppDataAtomicHeaderItemV1[];
+}
+
+type AppDataAtomicHeaderCommitResultV1 =
+  | Readonly<{ status: "ok"; items: readonly StoreCommitReceipt[] }>
+  | Readonly<{ status: "conflict"; recordId: string; currentRevision: number }>
+  | Readonly<{ status: "unknown" }>;
+
+interface AppDataAtomicHeaderCommitPortV1 {
+  readonly capability: AppDataAtomicBatchCapabilityV1;
+  commitAtomic(
+    input: AppDataAtomicHeaderBatchV1,
+  ): Promise<AppDataAtomicHeaderCommitResultV1>;
+}
+
+interface AppDataBatchServiceDepsV1 {
+  readonly owner: OwnerScope;
+  readonly runtimeInstanceId: string;
+  readonly store: AtomicStorePort;
+  readonly clock: ClockPort;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly atomicBatch: AppDataAtomicHeaderCommitPortV1;
+}
+
+type AppDataBatchMutationV1 =
+  | Readonly<{
+      kind: "create";
+      recordId: string;
+      metadata: unknown;
+    }>
+  | Readonly<{
+      kind: "update";
+      recordRef: ExactRef<"app-data-record">;
+      expectedRevision: AppDataRevision;
+      metadata: unknown;
+    }>
+  | Readonly<{
+      kind: "delete";
+      recordRef: ExactRef<"app-data-record">;
+      expectedRevision: AppDataRevision;
+    }>;
+
+interface AppDataBatchCommitInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly idempotencyKey: string;
+  readonly mutations: readonly AppDataBatchMutationV1[];
+}
+
+interface AppDataAtomicBatchRecordReceiptV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly state: "live" | "tombstone";
+  readonly previousRevision: number;
+  readonly revision: number;
+}
+
+interface AppDataAtomicBatchReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly mutationCount: number;
+  readonly records: readonly AppDataAtomicBatchRecordReceiptV1[];
+}
+
+function createAppDataBatchService(
+  input: AppDataBatchServiceDepsV1,
+): AppDataBatchServiceV1;
+
+interface AppDataBatchServiceV1 {
+  commit(
+    input: AppDataBatchCommitInputV1,
+  ): Promise<AppDataApplicationResult<AppDataAtomicBatchReceiptV1>>;
+}
+
+function createMemoryAppDataAtomicHeaderCommit(input: {
+  readonly store: AtomicStorePort;
+  readonly capability: AppDataAtomicBatchCapabilityV1;
+  readonly crash?: "none" | "before" | "after";
+}): AppDataAtomicHeaderCommitPortV1;
+```
+
+构造闭集恰好五字段。`owner` / `runtimeInstanceId` 只来自构造。命令不得接受 `appId`、Store handle、`secureBody`、`secureAction`。不进入 `@prologue/sdk`。get/list 仍用 003。
+
+`createMemoryAppDataAtomicHeaderCommit` 不是 Host Port，不得称为跨进程 durable。`crash:"before"` 在任何 `store.commit` 前返回 `unknown`（或 throw，由 service 映射为 `APP_DATA_RECONCILIATION_REQUIRED`）且底层 header 写 = 0。`crash:"after"` 先对全部 item 调用 `store.commit`，再返回 `unknown`。`crash:"none"` 在一次调用内提交全部 item；任一条 CAS 失败则返回 `conflict`，**不得**留下部分新 header（Memory 必须先校验全部 `expectedRevision` 再写）。禁止提供 `crash:"mid"`。
+
+#### 0.5.2 控制顺序
+
+1. closed-read。extra/symbol/accessor → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`；`commitAtomic`=0、`store.commit`=0。`mutations` 必须是稠密 `Array.prototype`。
+2. `collections.get`。缺席/跨 owner/tombstone → `APP_DATA_COLLECTION_NOT_FOUND`。`registered` → `APP_DATA_ATTACHMENT_MISSING`。非 `ready` → `APP_DATA_MIGRATION_REQUIRED`。`dataClass!=="metadata"` → `APP_DATA_RECORD_INVALID`，`issue.path="/collectionRef"`。
+3. `mutations.length` 必须 ∈ `1..definition.limits.maxBatchMutations`。否则 `APP_DATA_RECORD_INVALID`，`issue.path="/mutations"`。batch 内 record id 必须唯一（create 用 `recordId`，update/delete 用 `recordRef.id`）；重复 → 同码，`issue.path="/mutations"`。
+4. 逐条 mutation closed-read：create 闭集 `kind,recordId,metadata`；update 闭集 `kind,recordRef,expectedRevision,metadata`；delete 闭集 `kind,recordRef,expectedRevision`。禁止 `secureBody`/`secureAction`/`idempotencyKey` 出现在 mutation 上（batch key 只在顶层）。非法 → `APP_DATA_RECORD_INVALID`，零写入。
+5. metadata 走 003 同一 `validateJsonValueAgainstCompiledSchemaV1`。再 Domain `reduceAppDataRecordV1`（create：`current.absent` + `secureBody.absent`，即使 Store 已有 live 行——same-key 交给下一步 Store idempotency，与 003 相同；update `secureAction.preserve`；delete tombstone）。`clockMs=clock.now().wallTimeMs`。任一条 Domain/schema 失败 → 该错误，`commitAtomic`=0。不得先写后验。
+6. `atomicBatch.capability!=="available"` → `APP_DATA_BATCH_UNSUPPORTED`，`commitAtomic`=0。
+7. 一次 `commitAtomic`。items 顺序与 input mutations 相同。每条 `idempotencyKey` 使用顶层 batch key（Memory/Host 用 item id 隔离）。`inputFingerprint` 用 `computeAtomicCommitFingerprint`，与 003 相同。create 的 `expectedRevision` 恒为 `0`。
+8. Memory/`commitAtomic` 是 CAS 与 batch-key idempotency 的线性化点：必须先预检全部 item，再写或不写。全部将 same-key replay（同 batch key + 同 fingerprint）→ 返回原 receipts，revision 不增，零部分新。任一条将 `IDEMPOTENCY_CONFLICT` 或 CAS 失败 → 零新 header；service 映射 `IDEMPOTENCY_CONFLICT` 或 `APP_DATA_REVISION_CONFLICT`。禁止「先写几条再失败」。
+9. `conflict` → `APP_DATA_REVISION_CONFLICT`（`currentRevision` 抄回）。`unknown` / throw / `STORAGE_CORRUPT` / `HOST_RESPONSE_INVALID` → `APP_DATA_RECONCILIATION_REQUIRED`；不得自动再 `commitAtomic`。
+10. 成功 receipt：`schemaVersion:1`；`mutationCount===mutations.length`；每条 `recordRef.revision` 等于提交后 header；delete 的 `state="tombstone"`。禁止 `commit(null)`。get/list 经同一 backing store 可见完整新集合或完整旧集合，禁止部分新。
+
+#### 0.5.3 Error mapping
+
+`application/errors.ts` **只追加**：
+
+| code | retry | recovery |
+|---|---|---|
+| `APP_DATA_BATCH_UNSUPPORTED` | `never` | `fix_input` |
+
+其余映射同 §0.3.6 / §0.4.3。`message===code`。
+
+#### 0.5.4 `FX-ITEM-27-002`
+
+路径：`packages/sdk/test/item-27/fixtures/atomic-batch-crash.json`。005 第一刀专用。禁止 UNCOMPUTED，禁止发明 command/record fingerprint hex（断言结构 / state / mutation 计数 / `commitAtomic` 计数 / `store.commit` 计数）。
+
+`fixtureId` 字面 `FX-ITEM-27-002`。root 恰好 `schemaVersion,fixtureId,cases`。
+
+Harness：002 registry 种 `dataClass="metadata"` 的 ready collection（与 003 `ready-def01` 相同 raw）；`createAtomicStoreKernel` + `createVirtualClock` + `createMemoryAppDataAtomicHeaderCommit`。不得调用 003 `create`/`update`/`delete` 作为 batch 写入路径；seed 可用 003 或 Memory `commitAtomic` 单条。
+
+| id | 意图 | expected |
+|---|---|---|
+| `CAS-01-create-two` | 两条 create | ok；两条 live rev1；get 两条；`commitAtomic=1`；服务 `store.commit=0` |
+| `CAS-02-update-delete` | 一条 update + 一条 delete | ok；一条 live 新 rev；一条 tombstone；`commitAtomic=1` |
+| `NEG-01-no-capability` | capability unavailable | `APP_DATA_BATCH_UNSUPPORTED`；header 仍旧；`commitAtomic=0` |
+| `NEG-02-over-limit` | mutations.length = maxBatchMutations+1 | `APP_DATA_RECORD_INVALID`；`issue.path="/mutations"`；`commitAtomic=0` |
+| `NEG-03-duplicate-id` | 两条 create 同一 recordId | `APP_DATA_RECORD_INVALID`；`commitAtomic=0` |
+| `NEG-04-extra-key` | 顶层 extra own key | `APP_DATA_RECORD_INVALID`；`commitAtomic=0` |
+| `NEG-05-one-invalid-metadata` | 第二条 metadata 非法 | `APP_DATA_RECORD_INVALID`；已有 header 不变；`commitAtomic=0` |
+| `NEG-06-cas-conflict` | 一条 stale expectedRevision | `APP_DATA_REVISION_CONFLICT`；全部旧 header；`commitAtomic=1` 或 0（若 Memory 预检失败则 0，但不得部分新） |
+| `REC-01-before-commit` | crash=before | `APP_DATA_RECONCILIATION_REQUIRED` 或同等零写入失败；全部旧 header；底层 `store.commit=0` |
+| `REC-02-after-commit-unknown` | crash=after | `APP_DATA_RECONCILIATION_REQUIRED`；全部新 header；不第二 `commitAtomic` |
+
+`NEG-06`：Memory 预检 CAS 时允许 `commitAtomic` 调用次数为 0，只要零部分成功。`CON` 场景由 focused test 独立断言：两并发 `commit` 同两条 create，恰好一套 live rev1。
+
 ## 1. Public types
 
 本节与第2节是后继 public facade 的 target surface，不由 ACT-001/002 激活。ACT-002 已提供 raw `JsonSchema` → Domain compiled definition 的单向 compile/validate；WO-009 不得让 public raw input 直达 Domain reducer。
@@ -1695,6 +1854,8 @@ interface AppDataCommitPort {
 ```
 
 Batch 的 collection 数、mutation 数、metadata/body bytes 均受 collection/Host 上限。所有 header mutations 在一个 Host atomic boundary 中提交；任一 validation/CAS 失败时 header 全部不变，staged secure bodies 变 orphan。Host 不声明 atomic batch capability 时返回 unavailable，不退化为逐条 last-write-wins。
+
+ACT-005 第一刀以 §0.5 为准：只做 metadata collection 的 application `commit` + 窄 `AppDataAtomicHeaderCommitPortV1`。不得实现本条 `AppDataCommitPort`（scan/quarantine/Host adapter 归 ACT-008）。不得逐条 `AtomicStorePort.commit` 冒充 batch。
 
 ACT-003 不得发明或等待本 Port。record 单行 CAS 走 §0.3 generic `AtomicStorePort`。
 

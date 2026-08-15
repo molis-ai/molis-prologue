@@ -83,6 +83,11 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 ### 1.6 ACT-ITEM-27-004 unpublished stage + header
 
 `createAppDataSecureRecordCommitService` 只服务 `ready` 且 `dataClass ∈ {secure_content, mixed}`。控制顺序见 Contract §0.4.2。成功 envelope 只带 SecureContent ref。Mock 未注入 / Tauri `HOST_COMMAND_MISSING` → `APP_DATA_SECURE_CONTENT_UNAVAILABLE`。header unknown → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。不创建 Operation、不写 ResultResource、不调用 `write()`。
+
+### 1.7 ACT-ITEM-27-005 metadata atomic batch
+
+`createAppDataBatchService` 只服务 `ready` 且 `dataClass="metadata"`。控制顺序见 Contract §0.5.2。全部 header 经一次 `commitAtomic` 可见，或全部仍旧。缺 capability → `APP_DATA_BATCH_UNSUPPORTED`。unknown → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。不创建 Operation、不发明 `AppDataCommitPort`、不对 batch header 调用 `store.commit`。secure/mixed mutation 不在本刀。
+
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body

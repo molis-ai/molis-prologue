@@ -18,7 +18,7 @@
 | 2 | [WO-ITEM-27-002](./work-orders/WO-ITEM-27-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-27-003](./work-orders/WO-ITEM-27-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
-| 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `incomplete` | `blocked` |
+| 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `ready` | `done` |
 | 6 | [WO-ITEM-27-006](./work-orders/WO-ITEM-27-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
@@ -34,4 +34,6 @@
 
 `WO-ITEM-27-003` 已 `ready / done / accepted`：typed create/get/list/update/delete CAS。focused 23/23，Domain 99/99，registry 23/23，tsc 0。review Blocker/P1=`0/0`。generic Atomic kind `app-data-record`；tombstone 是 live value。不发明 Host capability。
 
-`WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。005–011 仍 blocked。
+`WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
+
+`WO-ITEM-27-005` 已 `done/accepted`：metadata-only bounded atomic batch。focused 13/13，001–004 回归 153/153。review Blocker/P1=`0/0`。缺 capability → `APP_DATA_BATCH_UNSUPPORTED`。不发明 `AppDataCommitPort`，不对 batch header 逐条 `store.commit`。secure/mixed batch 与 Host adapter 仍后置。006–011 仍 blocked。
