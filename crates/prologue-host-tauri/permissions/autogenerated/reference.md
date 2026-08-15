@@ -127,6 +127,110 @@ Denies the clock_sample_v1 command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host:allow-file-find-v1`
+
+</td>
+<td>
+
+Enables the file_find_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-file-find-v1`
+
+</td>
+<td>
+
+Denies the file_find_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-file-grep-v1`
+
+</td>
+<td>
+
+Enables the file_grep_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-file-grep-v1`
+
+</td>
+<td>
+
+Denies the file_grep_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-file-list-v1`
+
+</td>
+<td>
+
+Enables the file_list_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-file-list-v1`
+
+</td>
+<td>
+
+Denies the file_list_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-file-read-text-v1`
+
+</td>
+<td>
+
+Enables the file_read_text_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-file-read-text-v1`
+
+</td>
+<td>
+
+Denies the file_read_text_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-handshake-v1`
 
 </td>
@@ -731,6 +835,19 @@ Denies the secure_write_v1 command without any pre-configured scope.
 <td>
 
 Accepted Host transport allow list
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:file-read`
+
+</td>
+<td>
+
+Explicit file-read list/find/grep/readText commands
 
 </td>
 </tr>

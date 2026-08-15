@@ -586,6 +586,65 @@ impl AuthorizedRootState {
             .map_err(|_| RootFault::new("ROOT_NATIVE_PICKER_UNAVAILABLE"))?;
         Ok((inner.picker_calls, inner.rows.len()))
     }
+
+    pub(crate) fn current_grant(
+        &self,
+        authority: &RootAuthority,
+        root_id: &str,
+    ) -> Result<GrantSnapshot, RootFault> {
+        let inner = self.lock_authorized(authority)?;
+        let row = inner
+            .rows
+            .get(&row_key(authority, root_id))
+            .ok_or(RootFault::new("ROOT_GRANT_REQUIRED"))?;
+        if row.authority != *authority {
+            return Err(RootFault::new("ROOT_GRANT_REQUIRED"));
+        }
+        Ok(GrantSnapshot {
+            id: row.reference.id.clone(),
+            revision: row.reference.revision,
+            purpose: row.purpose.clone(),
+            capabilities: row.capabilities.clone(),
+            canonical_root: row.canonical_path.clone(),
+            revoked: row.revoked,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn insert_grant_for_test(
+        &self,
+        authority: &RootAuthority,
+        root_id: &str,
+        revision: u32,
+        canonical_root: PathBuf,
+        safe_display_name: &str,
+    ) -> Result<(), RootFault> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| RootFault::new("ROOT_NATIVE_PICKER_UNAVAILABLE"))?;
+        inner.authorities.insert(authority_key(authority));
+        let row = RootRow {
+            authority: authority.clone(),
+            reference: RootRef {
+                id: root_id.to_owned(),
+                revision,
+            },
+            purpose: Purpose::AgentWorkspace,
+            capabilities: vec![
+                "read".to_owned(),
+                "write".to_owned(),
+                "execute".to_owned(),
+            ],
+            safe_display_name: safe_display_name.to_owned(),
+            canonical_path: canonical_root,
+            revoked: false,
+        };
+        inner
+            .rows
+            .insert(row_key(authority, &row.reference.id), row);
+        Ok(())
+    }
 }
 
 fn replay(
@@ -790,6 +849,17 @@ fn ref_value(reference: &RootRef) -> Value {
         "id": reference.id,
         "revision": reference.revision,
     })
+}
+
+#[derive(Clone)]
+pub(crate) struct GrantSnapshot {
+    pub id: String,
+    pub revision: u32,
+    #[allow(dead_code)]
+    purpose: Purpose,
+    pub capabilities: Vec<String>,
+    pub canonical_root: PathBuf,
+    pub revoked: bool,
 }
 
 fn grant_value(row: &RootRow) -> Value {

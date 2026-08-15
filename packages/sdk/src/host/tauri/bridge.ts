@@ -2,6 +2,7 @@ import { createRuntimeHostError } from "../errors.js";
 import type { RuntimeHostError, RuntimeHostErrorCode } from "../errors.js";
 import type { OwnerScope, ExactRef } from "../contract.js";
 import { decodeAuthorizedRootTransport } from "./authorized-root.js";
+import { decodeFileReadTransport } from "./files.js";
 import { decodePolicyReceiptTransport } from "./policy-receipt.js";
 
 const WIRE_SCHEMA_VERSION = 1 as const;
@@ -32,6 +33,10 @@ const PERMISSION_RULE_SET_REFERENCE_INSPECT_COMMAND = "plugin:prologue-host|perm
 const PERMISSION_RULE_SET_TOMBSTONE_COMMAND = "plugin:prologue-host|permission_rule_set_tombstone_v1";
 const PERMISSION_SNAPSHOT_GET_COMMAND = "plugin:prologue-host|permission_snapshot_get_v1";
 const PERMISSION_SNAPSHOT_PUBLISH_COMMAND = "plugin:prologue-host|permission_snapshot_publish_v1";
+const FILE_LIST_COMMAND = "plugin:prologue-host|file_list_v1";
+const FILE_FIND_COMMAND = "plugin:prologue-host|file_find_v1";
+const FILE_GREP_COMMAND = "plugin:prologue-host|file_grep_v1";
+const FILE_READ_TEXT_COMMAND = "plugin:prologue-host|file_read_text_v1";
 
 const ERROR_CODES: readonly RuntimeHostErrorCode[] = [
   "RUNTIME_OPTIONS_INVALID", "RUNTIME_IDENTITY_REJECTED", "STORAGE_OPEN_FAILED",
@@ -89,6 +94,10 @@ export type TauriBridge = Readonly<{
   permissionRuleSetTombstone(input: unknown): Promise<unknown>;
   permissionSnapshotGet(input: unknown): Promise<unknown>;
   permissionSnapshotPublish(input: unknown): Promise<unknown>;
+  fileList(input: unknown): Promise<unknown>;
+  fileFind(input: unknown): Promise<unknown>;
+  fileGrep(input: unknown): Promise<unknown>;
+  fileReadText(input: unknown): Promise<unknown>;
 }>;
 
 type TauriBridgeTransport = Readonly<{
@@ -119,6 +128,10 @@ type TauriBridgeTransport = Readonly<{
   permissionRuleSetTombstone(payload: unknown): Promise<unknown>;
   permissionSnapshotGet(payload: unknown): Promise<unknown>;
   permissionSnapshotPublish(payload: unknown): Promise<unknown>;
+  fileList(payload: unknown): Promise<unknown>;
+  fileFind(payload: unknown): Promise<unknown>;
+  fileGrep(payload: unknown): Promise<unknown>;
+  fileReadText(payload: unknown): Promise<unknown>;
 }>;
 
 const BRIDGE_METHOD_NAMES = [
@@ -129,6 +142,7 @@ const BRIDGE_METHOD_NAMES = [
   "policyReceiptInspect", "policyReceiptIssue", "policyReceiptRevoke",
   "permissionRuleSetReferenceInspect", "permissionRuleSetTombstone",
   "permissionSnapshotGet", "permissionSnapshotPublish",
+  "fileList", "fileFind", "fileGrep", "fileReadText",
 ] as const;
 
 function isPlainObject(input: unknown): input is object {
@@ -379,6 +393,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     permissionRuleSetTombstone: values[24] as TauriBridgeTransport["permissionRuleSetTombstone"],
     permissionSnapshotGet: values[25] as TauriBridgeTransport["permissionSnapshotGet"],
     permissionSnapshotPublish: values[26] as TauriBridgeTransport["permissionSnapshotPublish"],
+    fileList: values[27] as TauriBridgeTransport["fileList"],
+    fileFind: values[28] as TauriBridgeTransport["fileFind"],
+    fileGrep: values[29] as TauriBridgeTransport["fileGrep"],
+    fileReadText: values[30] as TauriBridgeTransport["fileReadText"],
   });
   return Object.freeze({
     handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
@@ -408,6 +426,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     permissionRuleSetTombstone: async (payload) => decodeTransport(transport.permissionRuleSetTombstone(makeWireEnvelope(payload))),
     permissionSnapshotGet: async (payload) => decodeTransport(transport.permissionSnapshotGet(makeWireEnvelope(payload))),
     permissionSnapshotPublish: async (payload) => decodeTransport(transport.permissionSnapshotPublish(makeWireEnvelope(payload))),
+    fileList: async (payload) => decodeFileReadTransport(transport.fileList(makeWireEnvelope(payload)), "list"),
+    fileFind: async (payload) => decodeFileReadTransport(transport.fileFind(makeWireEnvelope(payload)), "find"),
+    fileGrep: async (payload) => decodeFileReadTransport(transport.fileGrep(makeWireEnvelope(payload)), "grep"),
+    fileReadText: async (payload) => decodeFileReadTransport(transport.fileReadText(makeWireEnvelope(payload)), "readText"),
   });
 }
 
@@ -500,6 +522,18 @@ async function invokePermissionSnapshotGet(payload: unknown): Promise<unknown> {
 async function invokePermissionSnapshotPublish(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(PERMISSION_SNAPSHOT_PUBLISH_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
+async function invokeFileList(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(FILE_LIST_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeFileFind(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(FILE_FIND_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeFileGrep(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(FILE_GREP_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeFileReadText(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(FILE_READ_TEXT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
 
 export function createDefaultTauriBridge(): TauriBridge {
   return createTauriBridge(Object.freeze({
@@ -530,5 +564,9 @@ export function createDefaultTauriBridge(): TauriBridge {
     permissionRuleSetTombstone: invokePermissionRuleSetTombstone,
     permissionSnapshotGet: invokePermissionSnapshotGet,
     permissionSnapshotPublish: invokePermissionSnapshotPublish,
+    fileList: invokeFileList,
+    fileFind: invokeFileFind,
+    fileGrep: invokeFileGrep,
+    fileReadText: invokeFileReadText,
   }));
 }

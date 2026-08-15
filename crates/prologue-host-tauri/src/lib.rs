@@ -4,6 +4,7 @@
 
 mod authorized_root;
 mod clock;
+mod files;
 mod handshake;
 mod permission_snapshot_relation;
 mod policy_receipt;
@@ -57,8 +58,9 @@ pub(crate) struct HostState {
     handshakes: Mutex<HandshakeState>,
     vault: KeychainVault,
     pub(crate) store: SqliteStore,
-    roots: AuthorizedRootState,
-    policy_receipts: PolicyReceiptState,
+    pub(crate) roots: AuthorizedRootState,
+    pub(crate) policy_receipts: PolicyReceiptState,
+    pub(crate) files: files::FileReadState,
 }
 
 impl HostState {
@@ -73,6 +75,7 @@ impl HostState {
             store: SqliteStore::open(&database).map_err(|_| ())?,
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
+            files: files::FileReadState::new(),
         })
     }
 
@@ -86,6 +89,7 @@ impl HostState {
             store: SqliteStore::open_in_memory().map_err(|_| ())?,
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
+            files: files::FileReadState::new(),
         })
     }
 
@@ -99,7 +103,7 @@ impl HostState {
 #[derive(Clone, Copy)]
 pub(crate) struct WireFault {
     pub(crate) code: &'static str,
-    current_revision: Option<u32>,
+    pub(crate) current_revision: Option<u32>,
 }
 
 impl WireFault {
@@ -175,6 +179,10 @@ where
             permission_rule_set_tombstone_v1,
             permission_snapshot_get_v1,
             permission_snapshot_publish_v1,
+            file_list_v1,
+            file_find_v1,
+            file_grep_v1,
+            file_read_text_v1,
         ])
         .build()
 }
@@ -242,6 +250,38 @@ pub(crate) fn test_policy_receipt_row_count<R: tauri::Runtime>(app: &tauri::AppH
 #[allow(dead_code)]
 pub(crate) fn test_policy_receipt_mint_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u64 {
     app.state::<HostState>().policy_receipts.mint_count()
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_file_io_ops<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u64 {
+    app.state::<HostState>().files.io_ops()
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_restart_file_cursors<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    app.state::<HostState>().files.restart();
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_insert_workspace_grant<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    owner_digest: &str,
+    runtime_instance_id: &str,
+    root_id: &str,
+    revision: u32,
+    canonical_root: std::path::PathBuf,
+) {
+    let authority = authorized_root::RootAuthority {
+        owner_digest: owner_digest.to_owned(),
+        runtime_instance_id: runtime_instance_id.to_owned(),
+    };
+    app.state::<HostState>()
+        .roots
+        .insert_grant_for_test(&authority, root_id, revision, canonical_root, "Files")
+        .expect("insert grant");
 }
 
 #[cfg(test)]
@@ -556,6 +596,58 @@ fn permission_snapshot_publish_v1(
     )
 }
 
+#[tauri::command]
+fn file_list_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        files::handle(&state, webview.label(), &payload, "list"),
+    )
+}
+
+#[tauri::command]
+fn file_find_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        files::handle(&state, webview.label(), &payload, "find"),
+    )
+}
+
+#[tauri::command]
+fn file_grep_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        files::handle(&state, webview.label(), &payload, "grep"),
+    )
+}
+
+#[tauri::command]
+fn file_read_text_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        files::handle(&state, webview.label(), &payload, "readText"),
+    )
+}
+
 fn command(schema_version: u8, outcome: Result<Value, WireFault>) -> Value {
     if schema_version != WIRE_SCHEMA_VERSION {
         err(WireFault::new("HOST_RESPONSE_INVALID"))
@@ -609,6 +701,11 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         "POLICY_RECEIPT_UNAVAILABLE" | "POLICY_RECEIPT_PROTOCOL_INVALID" => {
             ("after_restart", "reopen_runtime")
         }
+        "FILE_INPUT_INVALID" | "FILE_CURSOR_INVALID" => ("never", "fix_input"),
+        "FILE_POLICY_DENIED" | "FILE_TOO_LARGE" | "PATH_OUTSIDE_ROOT" | "PATH_UNSUPPORTED_TYPE" => {
+            ("never", "none")
+        }
+        "PATH_STALE" => ("same_input", "resume"),
         _ => ("after_restart", "reopen_runtime"),
     }
 }

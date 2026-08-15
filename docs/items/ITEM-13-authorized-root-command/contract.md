@@ -69,7 +69,110 @@ Policy binding 只复算 ITEM-12 `prologue-policy-target-v1\0` + canonical path 
 
 ## CTR-ITEM-13-003 FilePort bounded reads
 
+Internal application Port。只读四方法由 WO-ITEM-13-003 实现；`preparePatch` / `commitPatch` 仍归 ACT-004，本条不实现。Port 不进 `@prologue/sdk`。Host composition 由 `WO-ITEM-02-008-D`（`ready/ready`，docs-only）冻结：internal `createTauriFileReadPort` 只暴露四只读方法，不加 `PrologueHost` field，不是完整 `FilePort`。
+
 ```ts
+type FilePageCursor = Readonly<{
+  readonly schemaVersion: 1;
+  readonly token: string; // Host-opaque; accepted safe ASCII 1..512 bytes
+}>;
+
+type FileNameQuery = Readonly<{
+  readonly grammar: "literal-utf8-v1";
+  readonly pattern: string; // UTF-8 1..256 bytes, NFC, no NUL/control/unpaired surrogate
+}>;
+
+type FileGrepQuery = FileNameQuery;
+
+interface ListFilesInput {
+  readonly schemaVersion: 1;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly relativeSegments: readonly string[];
+  readonly targetFingerprint: `sha256:${string}`;
+  readonly policyReceiptRef: ExactRef<"policy-receipt">;
+  readonly sandboxLeaseRef: ExactRef<"sandbox-lease">;
+  readonly limit: number;            // 1..256
+  readonly byteBudget: number;       // 1..65_536
+  readonly cursor: FilePageCursor | null;
+  readonly expectedFingerprint?: `sha256:${string}`;
+}
+
+interface FindFilesInput {
+  readonly schemaVersion: 1;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly relativeSegments: readonly string[];
+  readonly targetFingerprint: `sha256:${string}`;
+  readonly policyReceiptRef: ExactRef<"policy-receipt">;
+  readonly sandboxLeaseRef: ExactRef<"sandbox-lease">;
+  readonly query: FileNameQuery;
+  readonly limit: number;            // 1..200
+  readonly byteBudget: number;       // 1..8_388_608
+  readonly cursor: FilePageCursor | null;
+  readonly expectedFingerprint?: `sha256:${string}`;
+}
+
+interface GrepFilesInput {
+  readonly schemaVersion: 1;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly relativeSegments: readonly string[];
+  readonly targetFingerprint: `sha256:${string}`;
+  readonly policyReceiptRef: ExactRef<"policy-receipt">;
+  readonly sandboxLeaseRef: ExactRef<"sandbox-lease">;
+  readonly query: FileGrepQuery;
+  readonly limit: number;            // 1..200
+  readonly byteBudget: number;       // 1..8_388_608
+  readonly cursor: FilePageCursor | null;
+  readonly expectedFingerprint?: `sha256:${string}`;
+}
+
+interface ReadTextInput {
+  readonly schemaVersion: 1;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly relativeSegments: readonly string[]; // 1..256; existing file
+  readonly targetFingerprint: `sha256:${string}`;
+  readonly policyReceiptRef: ExactRef<"policy-receipt">;
+  readonly sandboxLeaseRef: ExactRef<"sandbox-lease">;
+  readonly byteBudget: number;       // 1..1_048_576
+  readonly expectedFingerprint?: `sha256:${string}`;
+}
+
+interface OpaquePathPage {
+  readonly schemaVersion: 1;
+  readonly items: readonly OpaquePathRef[];
+  readonly nextCursor: FilePageCursor | null;
+  readonly exhausted: boolean;
+  readonly scannedFileCount: number;
+  readonly scannedByteCount: number;
+}
+
+interface GrepMatch {
+  readonly schemaVersion: 1;
+  readonly path: OpaquePathRef;
+  readonly line: number;             // 1-based Unicode scalar
+  readonly column: number;           // 1-based Unicode scalar
+  readonly excerpt: string;          // UTF-8 1..200 bytes; no absolute path
+}
+
+interface GrepResultPage {
+  readonly schemaVersion: 1;
+  readonly items: readonly GrepMatch[];
+  readonly nextCursor: FilePageCursor | null;
+  readonly exhausted: boolean;
+  readonly scannedFileCount: number;
+  readonly scannedByteCount: number;
+}
+
+interface BoundedText {
+  readonly kind: "text";
+  readonly schemaVersion: 1;
+  readonly path: OpaquePathRef;
+  readonly text: string;
+  readonly byteLength: number;
+  readonly truncated: false;
+}
+
+type BoundedTextOrResource = BoundedText; // resource 臂留后继；本条永不返回
+
 interface FilePort {
   list(input: ListFilesInput): Promise<OpaquePathPage>;
   find(input: FindFilesInput): Promise<OpaquePathPage>;
@@ -78,9 +181,42 @@ interface FilePort {
   preparePatch(input: PreparePatchInput): Promise<PatchProposal>;
   commitPatch(input: CommitPatchInput): Promise<HostExecutionReceipt>;
 }
+
+type FileReadPort = Pick<FilePort, "list" | "find" | "grep" | "readText">;
+function createTauriFileReadPort(input: unknown): FileReadPort;
 ```
 
-每个read/search input必须有root/path/query、limit、byteBudget、PolicyReceipt、sandbox lease；可选expectedFingerprint。稳定排序=`normalized relative display + opaque id`，cursor opaque且绑定query/root revision。Binary/unsupported encoding不默转文本。
+**Exact keys：** 上列 required key 必须全部作为 own enumerable data 出现；`expectedFingerprint` 是唯一 optional。list 禁止 `query`；readText 禁止 `query` / `limit` / `cursor`。missing/extra/symbol/accessor/inherited/explicit `undefined`=`FILE_INPUT_INVALID`，Host/I/O=0。
+
+**Start path：** `relativeSegments` 服从 ITEM-12 path target：`0..256` 段、每段 UTF-8 `1..255`、合计 `<=4096`、NFC、禁 `.`/`..`/slash/NUL/control。**空数组只表示授权根**（ITEM-12 已冻结）。`targetFingerprint` 必须等于 `fingerprintPolicyTarget({kind:"path", rootRef, relativeSegments})`。
+
+**assert_path 组合：** accepted `assert_path` 要求 `1..256` 段且 target ≠ root。因此空 start **不得**调用 `assert_path([])`；Host 复验 current grant 后，对每一个被触及的后代（`1+` 段）调用 `assert_path(..., Read, existing)`。非空 start 先对 start directory/file 调一次，再对每个后代调。任一次失败立即停，已读 bytes 不回传。
+
+**`expectedFingerprint`：** 仅当 `relativeSegments.length >= 1` 合法，且必须等于该 start 的 `OpaquePathRef.identityFingerprint`。空 start 携带该字段=`FILE_INPUT_INVALID`。
+
+**Policy / lease：** 每个 command 只对 **start** PolicyTarget 调一次 `assert_active(receipt, capability, targetFingerprint)`。capability 固定为：
+
+- `list` → `{kind:"path", operation:"list"}`
+- `find` / `grep` → `{kind:"path", operation:"search"}`
+- `readText` → `{kind:"path", operation:"read"}`
+
+shape-only receipt 无 authority。expired/revoked/mismatch/not-found/unavailable 一律投影 `FILE_POLICY_DENIED`，不泄漏 `POLICY_RECEIPT_*` raw code。`sandboxLeaseRef` 只要求 own-key 存在且 kind=`sandbox-lease`；不 lookup lease 表，不声称 OS sandbox。CTR-ITEM-12-005 继续约束未来 write/process。
+
+**list：** 单目录、不递归、不 follow。返回该目录的 file/directory 子女，不含 `.`/`..`。`limit`=`1..256`；`byteBudget`=`1..65_536` 计已收录 `safeRelativeDisplay` UTF-8 bytes。
+
+**find：** 有界递归。`query.grammar` 必须 exact `"literal-utf8-v1"`；`pattern` 对 `safeRelativeDisplay` 做 **case-sensitive code-unit 子串** 匹配。不读文件内容，不支持 glob/regex。`limit`=`1..200`；`byteBudget`=`1..8_388_608` 计 walk 元数据；单次最多 walk `1024` 个 extant file/dir，超出出下一页。
+
+**grep：** 有界递归内容搜索。同一 `literal-utf8-v1` grammar；**只匹配 UTF-8 文本内容**，不匹配路径（禁止 Adeptify 合并 search）。case-sensitive；无 regex、无 case-fold。按 `\n` 分行；每个 hit 一行。NUL 或非 UTF-8 文件跳过、不当文本。`limit`=`1..200` hits；`byteBudget`=`1..8_388_608` 计已读内容 bytes；单次最多 walk `1024` 个 file。excerpt 截 `pattern` 周围 UTF-8 `1..200` bytes。
+
+**readText：** 单 existing file。`relativeSegments` 必须 `1..256`。`byteBudget`=`1..1_048_576`。lstat size `>` `byteBudget` 或 `>` `1_048_576` → `FILE_TOO_LARGE`。NUL / 非 UTF-8 → `PATH_UNSUPPORTED_TYPE`。成功只返回 inline `BoundedText`，`truncated` 恒 `false`；越 cap 是错误不是截断成功。ResultResource 臂不在本条。
+
+**排序：** `safeRelativeDisplay` code-unit，其次 opaque path `ref.id`。grep 再按 `line`、`column` 升序。cursor opaque，绑定 method + query fingerprint + `rootRef.id/revision` + start segments；错绑/过期/跨 process=`FILE_CURSOR_INVALID`，禁止静默从头。cursor 只活在当前 Host process。`exhausted=true` 当且仅当本 query 在当前 grant 下已无下一页。
+
+**取消：** 本条无第五 cancel command。list/read 无长任务。find/grep 是 one-shot 有界页；命中 limit/budget/walk cap 时必须带 `nextCursor` 或 `exhausted=true`，不得把半页当成功且无 cursor。
+
+**错误：** 输入/closed shape=`FILE_INPUT_INVALID`；坏 cursor=`FILE_CURSOR_INVALID`；policy=`FILE_POLICY_DENIED`；path/grant 用已有 `ROOT_*` / `PATH_*`；过大=`FILE_TOO_LARGE`。error/log 无绝对路径、inode、OS cause、secret。
+
+接线必须消费 `WO-ITEM-02-008-D` 已冻的 `file-read@1` 与四 command/method/ACL。accepted Host 在 13-003 产品 accepted 前仍为 27/9。禁止发明未登记 command，禁止把 file 写入 default16/root4/receipt3/relation4。
 
 ## CTR-ITEM-13-004 Patch prepare/commit and checkpoint
 
@@ -204,11 +340,14 @@ Queue key=`owner + root id/revision + canonical opaque path identity`。同key F
 | `ROOT_GRANT_REVOKED` | policy | true | reauth |
 | `ROOT_REVISION_CONFLICT` | conflict | true | inspect/reauth |
 | `ROOT_IDEMPOTENCY_CONFLICT` | conflict | false | new key |
-| `ROOT_PROTOCOL_INVALID` | validation | false | setup |
+| `ROOT_PROTOCOL_INVALID` | validation | false | none |
 | `PATH_OUTSIDE_ROOT` | policy | false | none |
 | `PATH_STALE` | conflict | true | resume |
 | `PATH_UNSUPPORTED_TYPE` | validation | false | none |
 | `FILE_TOO_LARGE` | validation | false | none |
+| `FILE_INPUT_INVALID` | validation | false | none |
+| `FILE_CURSOR_INVALID` | validation | false | none |
+| `FILE_POLICY_DENIED` | policy | false | none |
 | `PATCH_INVALID` | validation | false | none |
 | `PATCH_CONFLICT` | conflict | true | resume |
 | `CHECKPOINT_REQUIRED` | policy | false | none |
@@ -252,7 +391,7 @@ App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports
 
 ## CTR-ITEM-13-012 Versioning
 
-Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds均versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle 均属 breaking/security review；新增只读 metadata 可兼容。
+Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。
 
 ## CTR-ITEM-13-013 Opaque native file source streaming（M-07 / P0）
 

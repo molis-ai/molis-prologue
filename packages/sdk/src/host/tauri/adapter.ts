@@ -61,6 +61,7 @@ import type {
 const COMMAND_BY_CAPABILITY = Object.freeze({
   "authorized-root@1": "plugin:prologue-host|root_request_v1",
   "clock.monotonic@1": "plugin:prologue-host|clock_sample_v1",
+  "file-read@1": "plugin:prologue-host|file_list_v1",
   "permission-snapshot-relation@1": "plugin:prologue-host|permission_snapshot_publish_v1",
   "policy-receipt@1": "plugin:prologue-host|policy_receipt_issue_v1",
   "storage.atomic@1": "plugin:prologue-host|atomic_commit_v1",
@@ -96,6 +97,10 @@ const COMMANDS = Object.freeze({
   permissionRuleSetTombstone: "plugin:prologue-host|permission_rule_set_tombstone_v1",
   permissionSnapshotGet: "plugin:prologue-host|permission_snapshot_get_v1",
   permissionSnapshotPublish: "plugin:prologue-host|permission_snapshot_publish_v1",
+  fileList: "plugin:prologue-host|file_list_v1",
+  fileFind: "plugin:prologue-host|file_find_v1",
+  fileGrep: "plugin:prologue-host|file_grep_v1",
+  fileReadText: "plugin:prologue-host|file_read_text_v1",
 });
 
 type TauriHostFactoryDependencies = Readonly<{

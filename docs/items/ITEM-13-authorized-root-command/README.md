@@ -16,7 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-13-001](./work-orders/WO-ITEM-13-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-13-002](./work-orders/WO-ITEM-13-002.md) | `ready` | `done` |
-| 3 | [WO-ITEM-13-003](./work-orders/WO-ITEM-13-003.md) | `incomplete` | `blocked` |
+| 3 | [WO-ITEM-13-003](./work-orders/WO-ITEM-13-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-13-004](./work-orders/WO-ITEM-13-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `incomplete` | `blocked` |
@@ -31,5 +31,7 @@
 WO-ITEM-13-001已`ready/done/accepted`：exact union22完整交付20-command/7-capability topology、default16不变、explicit-only root4与lifecycle；TS focused 15/15、Rust protocol/storage/plugin/lifecycle、workspace、strict、fmt、diff与fresh review全绿。既有`harness=false` main-thread runner已真实完成selected后cancel，Gate4 exit 0且JS/path canary泄漏0；前序shared Host writer已退出。
 
 WO-ITEM-13-002已`ready/done/accepted`：exact3交付产品private `root_guard`、closed lexical/grant/capability、no-follow/sensitive/device guard、ITEM-12 target fingerprint与Policy后第二次physical revalidation。focused 26/26、workspace protocol 3/3、storage 5/5、plugin 6/6、root-guard 26/26、scoped rustfmt/diff与fresh review全绿，Blocker/P1/必要P2=`0/0/0`；窗口内leaf symlink/regular replacement真实返回`PATH_STALE`且无path/I/O泄漏。它不lookup PolicyReceipt/lease/fence、不执行touch；shared Host writer已退出并解锁ITEM-12 WO-008 union20。
+
+WO-ITEM-13-003现为`ready/ready`：`BLOCK-13-003-02/03`已关闭。008-D 已冻 `file-read@1` 与四只读 command/method/ACL；CTR-ITEM-13-003 已冻 exact keys/bounds/cursor/`literal-utf8-v1`。12-005 仍只收成 lease own-key + `assert_active` + 每次 `assert_path`。accepted Host 数字在本 WO 产品 accepted 前仍为 27/9。不得发明第五 command，不得实现 patch。
 
 WO-ITEM-13-010已`ready/done/accepted`：ACT-001的最小source-owner与descriptor-safe grammar correction把request/reauthorize/inspect/revoke canonical input grammar从Tauri adapter私有实现上提为ITEM-13 neutral Port-input parser；Tauri与后续MemoryHost/Mock只能消费四个throwing-free seam并映射各自错误，不复制grammar。新owner有意移除旧Tauri array validator的`input.length` property get：own prototype/keys/data descriptors/canonical values均合法的Array Proxy即使`get` trap会throw也会accepted，且trap调用数为0；throwing structural trap与revoked Proxy仍返回`undefined`。Exact3交付通过focused `15/15`、strict TypeScript、docs/diff/status gates，fresh scoped review Blocker/P1/P2=`0/0/0`；public schema/error/authority/wire/output/state、Rust与package/API surface均不变。它已解除ITEM-02 WO-009的root parser owner blocker。

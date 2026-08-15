@@ -712,8 +712,8 @@ fn envelope_code(value: &Value) -> Option<&str> {
 
 #[test]
 fn default_acl_denies_receipt_before_handler_and_explicit_acl_reaches_state() {
-    assert_eq!(COMMAND_NAMES.len(), 27);
-    assert_eq!(FULL_COMMAND_IDS.len(), 27);
+    assert_eq!(COMMAND_NAMES.len(), 31);
+    assert_eq!(FULL_COMMAND_IDS.len(), 31);
     assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
 
     let acl_case = fixture()["cases"]

@@ -257,6 +257,10 @@ async function runTauriCase(row: ClockFixtureCase): Promise<void> {
     permissionRuleSetTombstone: unavailable,
     permissionSnapshotGet: unavailable,
     permissionSnapshotPublish: unavailable,
+    fileList: unavailable,
+    fileFind: unavailable,
+    fileGrep: unavailable,
+    fileReadText: unavailable,
   });
   const host = createTauriHostFactory(Object.freeze({
     createBridge: () => bridge,
