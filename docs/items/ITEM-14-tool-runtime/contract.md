@@ -2,23 +2,68 @@
 
 Contract version `1`. Public入口=`runtime.tools` / `@prologue/sdk/tool`。Persistent manifest、executable attachment、Effect、Host port各有单一owner；catalog永远read-only。
 
-## CTR-ITEM-14-001 Manifest and attachment
+## CTR-ITEM-14-001 Manifest and attachment identity
+
+ACT-001 只冻结 durable decode。`tool/domain` 不得 import `policy/domain`；`EffectClass` / `CapabilityDescriptor` 使用与 CTR-ITEM-12-001 相同的字面闭集。`@prologue/sdk/tool` 本切片不激活。
 
 ```ts
-interface ToolManifest {
-  id: string;
-  semanticVersion: string;
-  title: string;
-  inputSchema: JsonSchema;
-  outputSchema: JsonSchema;
-  effectClass: "safe_read" | "mutating_local" | "mutating_external" |
-    "user_visible_effect" | "unknown";
-  timeoutMs: number;
-  concurrency: { kind: "parallel" | "serial" };
-  requiredCapabilities: readonly CapabilityDescriptor[];
-  implementationKey: string;
-  implementationFingerprint: string;
+type ToolDigest = `sha256:${string}`;
+type EffectClass =
+  | "safe_read"
+  | "mutating_local"
+  | "mutating_external"
+  | "user_visible_effect"
+  | "unknown";
+type CapabilityDescriptor =
+  | Readonly<{ kind: "path"; operation: "read" | "list" | "search" | "create" | "write" | "delete" }>
+  | Readonly<{ kind: "process"; operation: "execute" }>
+  | Readonly<{ kind: "network"; operation: "connect" }>
+  | Readonly<{ kind: "tool"; operation: "invoke" }>;
+type ToolAttachmentState = "attached" | "missing" | "fingerprint-mismatch";
+
+interface CanonicalToolManifestV1 {
+  schemaVersion: 1;
+  id: string;                       // 1..256 UTF-8; ExactRef id grammar
+  semanticVersion: string;          // SemVer 2.0.0, no build metadata, 1..64
+  title: string;                    // 1..256 UTF-8; no C0/DEL/unpaired surrogate
+  inputSchema: CompiledJsonSchemaV1;
+  outputSchema: CompiledJsonSchemaV1;
+  effectClass: EffectClass;
+  timeoutMs: number;                // integer 100..300000; not -0
+  concurrency: Readonly<{ kind: "parallel" | "serial" }>;
+  requiredCapabilities: readonly CapabilityDescriptor[]; // 0..16, sorted unique
+  implementationKey: string;        // 1..128; ITEM-06 key grammar
+  implementationFingerprint: ToolDigest;
 }
+
+interface CanonicalToolAttachmentDescriptorV1 {
+  implementationKey: string;
+  implementationFingerprint: ToolDigest;
+}
+
+type ToolManifestResultV1 =
+  | Readonly<{ status: "valid"; value: CanonicalToolManifestV1; manifestFingerprint: ToolDigest }>
+  | Readonly<{ status: "invalid"; error: ToolManifestError }>;
+
+function canonicalizeToolManifest(input: unknown): ToolManifestResultV1;
+function canonicalizeToolAttachmentDescriptor(input: unknown):
+  | Readonly<{ status: "valid"; value: CanonicalToolAttachmentDescriptorV1 }>
+  | Readonly<{ status: "invalid"; error: ToolManifestError }>;
+function matchToolAttachment(
+  manifest: CanonicalToolManifestV1,
+  descriptor: CanonicalToolAttachmentDescriptorV1 | undefined,
+): ToolAttachmentState;
+```
+
+Durable registry只保存manifest/schema/fingerprints，不保存callback/object。Domain 只复验已 compiled 的 `CompiledJsonSchemaV1`，不 compile 原始 `JsonSchema`。`manifestFingerprint` 对 schema 只纳入两个 `schemaFingerprint`，prefix=`prologue-tool-manifest-v1`。`matchToolAttachment`：缺 descriptor=`missing`；key 或 fingerprint 不等=`fingerprint-mismatch`；两者 exact 相等=`attached`。不比较 object identity，不调用函数。
+
+Registry `revision:number`与App semanticVersion是两维：ExactRef锁registry revision，manifest锁semanticVersion；任何一维变化不silent latest。execute / `ToolExecutionContext` / `ResultResourceWriter` 不属于本 CTR，见 CTR-002 / ACT-003。
+
+ACT-001 只发射 `TOOL_INPUT_INVALID`。禁止键：`owner`、`callback`、`execute`、`executor`、`attachment`、`validateInput`、`validateOutput`、`permissionSnapshotRef`、`latest`、`version`。
+
+## CTR-ITEM-14-002 Public facade and execute input
+
+```ts
 interface ToolExecutableAttachment<I, O> {
   implementationKey: string;
   implementationFingerprint: string;
@@ -33,18 +78,11 @@ interface ToolExecutionContext<I> {
   toolRef: ExactRef<"tool">;
   input: I;
   signal: AbortSignal;
-  resultResources: ResultResourceWriter;
+  resultResources: ResultResourceWriter; // ITEM-04 writer；ACT-003 前不得实现
 }
-```
-
-Durable registry只保存manifest/schema/fingerprints，不保存callback/object。Attachment由App/composition在启动时重挂并匹配exact fingerprint；missing/mismatch explicit unavailable。Registry `revision:number`与App semanticVersion是两维：ExactRef锁registry revision，manifest锁semanticVersion；任何一维变化不silent latest。
-
-## CTR-ITEM-14-002 Public facade and execute input
-
-```ts
 interface ToolsFacade {
-  register(input: { manifest: ToolManifest; attachment: ToolExecutableAttachment<unknown, unknown>; idempotencyKey: string }): Promise<ToolSnapshot>;
-  update(input: { toolRef: ExactRef<"tool">; expectedRevision: number; manifest: ToolManifest; attachment: ToolExecutableAttachment<unknown, unknown>; idempotencyKey: string }): Promise<ToolSnapshot>;
+  register(input: { manifest: CanonicalToolManifestV1; attachment: ToolExecutableAttachment<unknown, unknown>; idempotencyKey: string }): Promise<ToolSnapshot>;
+  update(input: { toolRef: ExactRef<"tool">; expectedRevision: number; manifest: CanonicalToolManifestV1; attachment: ToolExecutableAttachment<unknown, unknown>; idempotencyKey: string }): Promise<ToolSnapshot>;
   unregister(input: { toolRef: ExactRef<"tool">; expectedRevision: number; idempotencyKey: string }): Promise<ToolMutationReceipt>;
   attach(input: { toolRef: ExactRef<"tool">; attachment: ToolExecutableAttachment<unknown, unknown> }): Promise<ToolAttachmentReceipt>;
   get(ref: ExactRef<"tool">): Promise<ToolSnapshot>;
@@ -62,8 +100,8 @@ interface ExecuteToolInput {
 }
 interface ToolSnapshot {
   ref: ExactRef<"tool">;
-  manifest: ToolManifest;
-  attachmentState: "attached" | "missing" | "fingerprint-mismatch";
+  manifest: CanonicalToolManifestV1;
+  attachmentState: ToolAttachmentState;
   revision: number;
 }
 interface ToolMutationReceipt {
@@ -101,7 +139,7 @@ interface ToolExecutionHandle {
 }
 ```
 
-Public无owner/internal principal。Input先schema/size/JCS；ITEM-15 optional pre-tool transform后必须重validation/hash，再按 Effect prepare→Policy/approval 顺序处理。No same-name latest。
+Public无owner/internal principal。Input先schema/size/JCS；ITEM-15 optional pre-tool transform后必须重validation/hash，再按 Effect prepare→Policy/approval 顺序处理。No same-name latest。Application 若接受原始 `JsonSchema`，必须先 compile 再交 ACT-001 decoder。`ToolExecutableAttachment.execute` 与 `ResultResourceWriter` 仍是 ACT-003 的外国 producer，ACT-001/002 不得实现。
 
 ## CTR-ITEM-14-003 Broker/state/output
 
@@ -171,6 +209,8 @@ Inline output≤32KiB且过schema/redaction；超过或binary/multimodal必须Re
 | `CHECKPOINT_REQUIRED` | policy | false | none |
 | `SCRIPT_SOURCE_INVALID` | validation | false | none |
 
+ACT-001 只发射 `TOOL_INPUT_INVALID`。`TOOL_ATTACHMENT_MISMATCH` / `TOOL_IMPLEMENTATION_UNAVAILABLE` 是 registry/broker 码；decode 的 mismatch 只表现为 `ToolAttachmentState`。
+
 ## CTR-ITEM-14-010 Mock
 
 MockToolRuntime使用production manifest/attachment separation、registry、broker、scheduler、schema、ITEM-10/12 contracts；fixture attachment可delay/crash/unknown。Mock不能证明network/file/process/checkpoint security。
@@ -181,7 +221,7 @@ App可register/attach narrow Tool、query catalog、execute finite workflow、su
 
 ## CTR-ITEM-14-012 Versioning
 
-Manifest schema、Effect class、attachment fingerprint、broker order、lock resolution、builtin id/semantics、web policy、output threshold、idempotency均versioned。改变effect/capability/schema/idempotency必须new semanticVersion+registry revision。运行中unregister不改变frozen snapshot；后续execute unavailable或显式old snapshot。
+Manifest schema、Effect class、attachment fingerprint、broker order、lock resolution、builtin id/semantics、web policy、output threshold、idempotency均versioned。改变effect/capability/schema/idempotency必须new semanticVersion+registry revision。运行中unregister不改变frozen snapshot；后续execute unavailable或显式old snapshot。ACT-001 decode schema / fixture `item-14-fixture/1`；改 bounds、fingerprint prefix、禁止集或把 execute 放回 Domain 均须 review。
 
 ## CTR-ITEM-14-013 Web search Provider adapter（P1）
 

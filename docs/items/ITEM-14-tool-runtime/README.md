@@ -14,7 +14,7 @@
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-14-001](./work-orders/WO-ITEM-14-001.md) | `incomplete` | `blocked` |
+| 1 | [WO-ITEM-14-001](./work-orders/WO-ITEM-14-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-14-002](./work-orders/WO-ITEM-14-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-14-003](./work-orders/WO-ITEM-14-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-14-004](./work-orders/WO-ITEM-14-004.md) | `incomplete` | `blocked` |
@@ -28,3 +28,5 @@
 | 12 | [WO-ITEM-14-011](./work-orders/WO-ITEM-14-011.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+WO-ITEM-14-001 已 `done / accepted`：纯 Domain manifest / attachment identity decode。focused 10/10，ITEM-05 回归绿，allowlist tsc 0。review Blocker/P1=`0/0`。不实现 registry、broker、execute 或 Host command。

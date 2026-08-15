@@ -8,22 +8,26 @@
 
 Nexus capability disposition：`NXC-006 effect-ledger-tool-prepare-confirm = reshape`；保留 exact Tool/Effect/confirm/reconcile 调用链，排除 Nexus Tool Card/catalog UI、Shell composition 与产品 DTO。
 
+ACT-001 是 M3 第一刀，只交付无 I/O 的 manifest/attachment identity decode。ITEM-10/12/13 production 仍是 003+ / 005+ 的前置，不是 001 的 runtime pin。
+
 ## 2. Frozen prerequisites
 
 | 前置 | Version | 使用 |
 |---|---:|---|
-| CTR-ITEM-04-002/004/005 | 1 | Operation/Resource/canonical event journal |
-| CTR-ITEM-06-001～006 | 1 | Tool registry CRUD/freeze/delete semantics |
-| CTR-ITEM-10-004/005/007 | 1 | single Effect pipeline/fence/reconcile/events |
-| CTR-ITEM-12-001～005 | 1 | policy/effect class/Host assert |
-| CTR-ITEM-13-003～008/011 | 1 | file/command/script ports、checkpoint/queue、builtin ownership |
+| CTR-ITEM-02-001 / CTR-ITEM-05-002 | 1 | ACT-001：`sha256Digest`、`encodeCanonicalJsonValueV1`、`validateCompiledJsonSchemaOutputV1` |
+| CTR-ITEM-06-001～006 | 1 | ACT-001 只对照 ExactRef id / attachment key grammar；registry/attach 从 ACT-002 才调用 |
+| CTR-ITEM-12-001 字面闭集 | 1 | ACT-001 本地 membership `EffectClass` / `CapabilityDescriptor`；禁止 `tool/domain` import `policy/domain` |
+| CTR-ITEM-04-002/004/005 | 1 | Operation/Resource/canonical event journal（ACT-003+） |
+| CTR-ITEM-10-004/005/007 | 1 | single Effect pipeline/fence/reconcile/events（ACT-003+） |
+| CTR-ITEM-12-001～005 | 1 | policy/effect class/Host assert（ACT-003+ evaluator，不是 001 source） |
+| CTR-ITEM-13-003～008/011 | 1 | file/command/script ports、checkpoint/queue、builtin ownership（ACT-005+） |
 | X-01/X-03/X-05/X-08 | resolved_design | canonical classes、builtin唯一owner、10→14、file checkpoint required |
 
 ## 3. 原子 Actions
 
 | Action | 精确输入 | 唯一输出 / 完成条件 | 前置 CTR | BEH |
 |---|---|---|---|---|
-| ACT-ITEM-14-001 | Tool manifest/attachment/exact ref/effect schema | persistent `ToolManifest`与ephemeral `ToolExecutableAttachment` domain/public types | CTR-ITEM-06-001；CTR-ITEM-10-004 | BEH-ITEM-14-001、BEH-ITEM-14-002、BEH-ITEM-14-007、BEH-ITEM-14-008 |
+| ACT-ITEM-14-001 | public-shaped Tool manifest / attachment descriptor | persistent `CanonicalToolManifestV1` 与 ephemeral attachment identity decode/match；无 registry/broker/execute | CTR-ITEM-05-002；CTR-ITEM-12-001 字面闭集 | BEH-ITEM-14-002 的 schema-invalid / missing-mismatch；BEH-ITEM-14-007 的无 callback |
 | ACT-ITEM-14-002 | manifest、attachment fingerprint、Admin CAS | registry + attachment service + catalog snapshot；restart缺attachment explicit unavailable | CTR-ITEM-06-001～CTR-ITEM-06-006 | BEH-ITEM-14-002、BEH-ITEM-14-004、BEH-ITEM-14-007 |
 | ACT-ITEM-14-003 | exact Tool call、Hook-transformed input、Policy、Effect pipeline、attachment | single broker prepare/execute/observation；all source统一 | CTR-ITEM-10-004；CTR-ITEM-10-005；CTR-ITEM-12-002 | BEH-ITEM-14-001～BEH-ITEM-14-005、BEH-ITEM-14-007、BEH-ITEM-14-008 |
 | ACT-ITEM-14-004 | prepared calls + internal resource lock keys/logical index | parallel scheduler；conflict serialize、transcript stable order | CTR-ITEM-04-005；CTR-ITEM-13-008 | BEH-ITEM-14-002、BEH-ITEM-14-003、BEH-ITEM-14-006 |
@@ -39,9 +43,9 @@ Nexus capability disposition：`NXC-006 effect-ledger-tool-prepare-confirm = res
 
 | Action | write allowlist |
 |---|---|
-| 001 | `packages/sdk/src/tool/domain/tool-manifest.ts`、`tool-attachment.ts`、`tool-call.ts`、`observation.ts`、`packages/sdk/src/public/tool/types.ts` |
+| 001 | `packages/sdk/src/tool/domain/tool-manifest.ts`、`tool-attachment.ts`、`packages/sdk/test/fixtures/item-14/manifest-attachment.v1.json`、`packages/sdk/test/item-14/p0/manifest-attachment.test.ts` |
 | 002 | `packages/sdk/src/tool/application/tool-registry.ts`、`tool-attachment-service.ts`、`tool-catalog.ts` |
-| 003 | `packages/sdk/src/tool/application/tool-broker.ts`、`packages/sdk/src/public/tool/index.ts` |
+| 003 | `packages/sdk/src/tool/domain/tool-call.ts`、`observation.ts`、`packages/sdk/src/tool/application/tool-broker.ts`、`packages/sdk/src/public/tool/types.ts`、`packages/sdk/src/public/tool/index.ts` |
 | 004 | `packages/sdk/src/tool/application/tool-scheduler.ts`、`resource-locks.ts` |
 | 005 | `packages/sdk/src/tool/ports/web-content-port.ts`、`packages/sdk/src/tool/adapters/builtin/web-fetch.ts` |
 | 006 | `packages/sdk/src/tool/adapters/builtin/read-file.ts`、`write-file.ts`、`edit-file.ts`、`search-files.ts`、`run-command.ts`、`script.ts` |
@@ -51,7 +55,7 @@ Nexus capability disposition：`NXC-006 effect-ledger-tool-prepare-confirm = res
 | 010 | `packages/sdk/src/tool/application/web-search-service.ts`、`packages/sdk/src/tool/adapters/builtin/web-search.ts`、`packages/sdk/test/item-14/web-search-provider.test.ts`、`packages/sdk/test/fixtures/item-14/web-search-provider.v1.json` |
 | 011 | `packages/sdk/src/tool/adapters/system/**`、`packages/sdk/src/tool/application/model-output-projector.ts`、`packages/sdk/test/item-14/system-tool-closed-set.test.ts`、`packages/sdk/test/fixtures/item-14/system-tools.v1.json` |
 
-整个`packages/sdk/src/tool/adapters/builtin/**`禁止其他Item写入。反向deny：ITEM-10 ledger、ITEM-12 evaluator、ITEM-13 ports/Host/Rust、ITEM-21 transport、ITEM-23 repository、shared composition/barrels、共享文档、未登记vendor。Action 008不得写P0 files。
+ACT-001 独占上表四路径；后继不得改它们的 decode 语义。`packages/sdk/src/public/tool/**` 因 architecture `public → domain` 非法，推迟到 ACT-003 与 application 一并接线；001 的 public-shaped types 就住在 domain 文件。整个`packages/sdk/src/tool/adapters/builtin/**`禁止其他Item写入。反向deny：ITEM-10 ledger、ITEM-12 evaluator、ITEM-13 ports/Host/Rust、ITEM-21 transport、ITEM-23 repository、shared composition/barrels、共享文档、未登记vendor。Action 008不得写P0 files。ACT-001 禁止发明 Host command。
 
 ## 5. Fixtures
 
@@ -65,7 +69,7 @@ Nexus capability disposition：`NXC-006 effect-ledger-tool-prepare-confirm = res
 | FX-ITEM-14-006 | `packages/sdk/test/fixtures/item-14/web-search-provider.v1.json` | exact provider/config/fingerprint、bounded ranking/provenance、Host network deny/redirect、credential/cookie canary、oversize body resource、cancel/unknown/unavailable/no-fallback oracle |
 | FX-ITEM-14-007 | `packages/sdk/test/fixtures/item-14/system-tools.v1.json` | 22 exact ids、primary delegate、effect/Pending path、module unavailable、bounded inline/resource output、no duplicate state owner |
 
-Hand-authored/generated，web transcript不含live credentials；license `generated/CC0`，schema `item-14-fixture/1`。
+Hand-authored/generated，web transcript不含live credentials；license `generated/CC0`，schema `item-14-fixture/1`。ACT-001 只写 FX-ITEM-14-001。
 
 ## 6. Exact validation
 
@@ -79,6 +83,8 @@ Hand-authored/generated，web transcript不含live credentials；license `genera
 | VAL-ITEM-14-004 | `pnpm --filter @prologue/sdk api-report` | 120s | Tool public API v1、P1 isolation | Git/CI test result |
 | VAL-ITEM-14-005 | `pnpm --filter @prologue/sdk test -- item-14 web-search-provider` | 240s | CTR-ITEM-14-013；BEH-ITEM-14-011；exact provider/config、network Policy、bounded provenance/resource、redaction、cancel/reconcile/no-fallback | Git/CI test result |
 
+ACT-001 不跑上表全量门；只跑 WO-ITEM-14-001 §7 五条 focused argv。
+
 ## 7. Failure / rollback / handoff
 
 - Manifest/registry/broker/scheduler Action失败不发布API/snapshot；code+fixture+tests同提交失败`revert_patch`。
@@ -86,7 +92,7 @@ Hand-authored/generated，web transcript不含live credentials；license `genera
 - Fence前cancel不执行；fence后unknown不可rollback，交ITEM-10 reconcile。Tool output schema失败若Effect已执行，receipt记录effect truth但Tool outcome failed，禁止声称副作用未发生。
 - File builtin checkpoint/Host失败dispatch=0；command/script unknown不可自动retry。Web fetch已发网络请求不可撤销，但无valid response不产成功resource。
 - 需新Effect class、第二approval/receipt、persistent callback、builtin移交、catalog execute、Script eval/shell、P1进入P0依赖时`contract_review`。
-- Handoff：Action diff、5 validation receipts、6 fixture digests、per-source Effect counters、scheduler trace、web fetch/search security reports、API Report、ITEM-08/15/17/20/21/23 consumer symbols；未决项为空。
+- Handoff：Action diff、5 validation receipts、6 fixture digests、per-source Effect counters、scheduler trace、web fetch/search security reports、API Report、ITEM-08/15/17/20/21/23 consumer symbols；未决项为空。ACT-001 handoff 只交四文件 scoped diff 与 §7 五条命令。
 
 ## 8. 退出门
 

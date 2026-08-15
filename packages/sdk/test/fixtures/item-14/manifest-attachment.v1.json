@@ -1,0 +1,985 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-001",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "manifest-min",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": { "status": "valid" }
+    },
+    {
+      "id": "manifest-capabilities-sorted",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [
+          { "kind": "network", "operation": "connect" },
+          { "kind": "path", "operation": "read" }
+        ],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": { "status": "valid" }
+    },
+    {
+      "id": "manifest-capabilities-unsorted",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [
+          { "kind": "path", "operation": "read" },
+          { "kind": "network", "operation": "connect" }
+        ],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": { "status": "valid" }
+    },
+    {
+      "id": "manifest-schema-object",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 32 },
+              "enabled": { "type": "boolean" }
+            },
+            "required": ["name"],
+            "additionalProperties": false,
+            "minProperties": 1,
+            "maxProperties": 2
+          },
+          "schemaCanonicalJson": "{\"additionalProperties\":false,\"maxProperties\":2,\"minProperties\":1,\"properties\":{\"enabled\":{\"type\":\"boolean\"},\"name\":{\"maxLength\":32,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+          "schemaFingerprint": "sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e",
+          "metrics": {
+            "canonicalBytes": 200,
+            "maxDepth": 2,
+            "nodeCount": 3,
+            "propertyDeclarationCount": 2,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": { "status": "valid" }
+    },
+    {
+      "id": "descriptor-min",
+      "operation": "canonicalize-descriptor",
+      "input": {
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": { "status": "valid" }
+    },
+    {
+      "id": "match-attached",
+      "operation": "match",
+      "input": {
+        "manifest": {
+          "schemaVersion": 1,
+          "id": "tool.example",
+          "semanticVersion": "1.0.0",
+          "title": "Example",
+          "inputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "outputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "effectClass": "safe_read",
+          "timeoutMs": 1000,
+          "concurrency": { "kind": "parallel" },
+          "requiredCapabilities": [],
+          "implementationKey": "tool-example",
+          "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+        },
+        "descriptor": {
+          "implementationKey": "tool-example",
+          "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+        }
+      },
+      "expected": { "state": "attached" }
+    },
+    {
+      "id": "match-missing",
+      "operation": "match",
+      "input": {
+        "manifest": {
+          "schemaVersion": 1,
+          "id": "tool.example",
+          "semanticVersion": "1.0.0",
+          "title": "Example",
+          "inputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "outputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "effectClass": "safe_read",
+          "timeoutMs": 1000,
+          "concurrency": { "kind": "parallel" },
+          "requiredCapabilities": [],
+          "implementationKey": "tool-example",
+          "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+        }
+      },
+      "expected": { "state": "missing" }
+    },
+    {
+      "id": "match-fingerprint-mismatch",
+      "operation": "match",
+      "input": {
+        "manifest": {
+          "schemaVersion": 1,
+          "id": "tool.example",
+          "semanticVersion": "1.0.0",
+          "title": "Example",
+          "inputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "outputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "effectClass": "safe_read",
+          "timeoutMs": 1000,
+          "concurrency": { "kind": "parallel" },
+          "requiredCapabilities": [],
+          "implementationKey": "tool-example",
+          "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+        },
+        "descriptor": {
+          "implementationKey": "tool-example",
+          "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+        }
+      },
+      "expected": { "state": "fingerprint-mismatch" }
+    },
+    {
+      "id": "match-key-mismatch",
+      "operation": "match",
+      "input": {
+        "manifest": {
+          "schemaVersion": 1,
+          "id": "tool.example",
+          "semanticVersion": "1.0.0",
+          "title": "Example",
+          "inputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "outputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "effectClass": "safe_read",
+          "timeoutMs": 1000,
+          "concurrency": { "kind": "parallel" },
+          "requiredCapabilities": [],
+          "implementationKey": "tool-example",
+          "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+        },
+        "descriptor": {
+          "implementationKey": "other-key",
+          "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+        }
+      },
+      "expected": { "state": "fingerprint-mismatch" }
+    },
+    {
+      "id": "manifest-unknown-key",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "extra": true
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "unknown_key",
+        "field": "/input/extra"
+      }
+    },
+    {
+      "id": "manifest-missing-id",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "missing_field",
+        "field": "/input/id"
+      }
+    },
+    {
+      "id": "manifest-semver-build",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0+build",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "invalid_value",
+        "field": "/input/semanticVersion"
+      }
+    },
+    {
+      "id": "manifest-effect-alias",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "invalid_value",
+        "field": "/input/effectClass"
+      }
+    },
+    {
+      "id": "manifest-timeout-low",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 99,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "invalid_value",
+        "field": "/input/timeoutMs"
+      }
+    },
+    {
+      "id": "manifest-timeout-high",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 300001,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "invalid_value",
+        "field": "/input/timeoutMs"
+      }
+    },
+    {
+      "id": "manifest-capabilities-overflow",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [
+          { "kind": "path", "operation": "read" },
+          { "kind": "path", "operation": "list" },
+          { "kind": "path", "operation": "search" },
+          { "kind": "path", "operation": "create" },
+          { "kind": "path", "operation": "write" },
+          { "kind": "path", "operation": "delete" },
+          { "kind": "process", "operation": "execute" },
+          { "kind": "network", "operation": "connect" },
+          { "kind": "tool", "operation": "invoke" },
+          { "kind": "path", "operation": "read" },
+          { "kind": "path", "operation": "list" },
+          { "kind": "path", "operation": "search" },
+          { "kind": "path", "operation": "create" },
+          { "kind": "path", "operation": "write" },
+          { "kind": "path", "operation": "delete" },
+          { "kind": "process", "operation": "execute" },
+          { "kind": "network", "operation": "connect" }
+        ],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "list_limit_exceeded",
+        "field": "/input/requiredCapabilities",
+        "limit": 16
+      }
+    },
+    {
+      "id": "manifest-capabilities-duplicate",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [
+          { "kind": "path", "operation": "read" },
+          { "kind": "path", "operation": "read" }
+        ],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "duplicate_value",
+        "field": "/input/requiredCapabilities/1"
+      }
+    },
+    {
+      "id": "manifest-schema-invalid",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": { "schemaDialect": "x" },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "schema_invalid",
+        "field": "/input/inputSchema"
+      }
+    },
+    {
+      "id": "manifest-forbidden-owner",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "owner": true
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "invalid_value",
+        "field": "/input/owner"
+      }
+    },
+    {
+      "id": "manifest-forbidden-callback",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "Example",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "callback": true
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "invalid_value",
+        "field": "/input/callback"
+      }
+    },
+    {
+      "id": "manifest-title-not-in-error",
+      "operation": "canonicalize-manifest",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "SECRET_TOOL_TITLE_TOKEN",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "extra": true
+      },
+      "expected": {
+        "status": "invalid",
+        "code": "TOOL_INPUT_INVALID",
+        "reasonCode": "unknown_key",
+        "field": "/input/extra"
+      }
+    }
+  ]
+}
