@@ -26,17 +26,18 @@
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
 | 12 | [WO-ITEM-04-007-B](./work-orders/WO-ITEM-04-007-B.md) | `ready` | `done` |
-| 13 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `incomplete` | `blocked` |
-| 14 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `incomplete` | `blocked` |
-| 15 | [WO-ITEM-04-010](./work-orders/WO-ITEM-04-010.md) | `incomplete` | `blocked` |
-| 16 | [WO-ITEM-04-011](./work-orders/WO-ITEM-04-011.md) | `incomplete` | `blocked` |
-| 17 | [WO-ITEM-04-012-A](./work-orders/WO-ITEM-04-012-A.md) | `incomplete` | `blocked` |
-| 18 | [WO-ITEM-04-012-B](./work-orders/WO-ITEM-04-012-B.md) | `incomplete` | `blocked` |
-| 19 | [WO-ITEM-04-013](./work-orders/WO-ITEM-04-013.md) | `incomplete` | `blocked` |
-| 20 | [WO-ITEM-04-014-A](./work-orders/WO-ITEM-04-014-A.md) | `incomplete` | `blocked` |
-| 21 | [WO-ITEM-04-014-B](./work-orders/WO-ITEM-04-014-B.md) | `incomplete` | `blocked` |
-| 22 | [WO-ITEM-04-015](./work-orders/WO-ITEM-04-015.md) | `incomplete` | `blocked` |
-| 23 | [WO-ITEM-04-016](./work-orders/WO-ITEM-04-016.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `ready` |
+| 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `incomplete` | `blocked` |
+| 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-04-010](./work-orders/WO-ITEM-04-010.md) | `incomplete` | `blocked` |
+| 17 | [WO-ITEM-04-011](./work-orders/WO-ITEM-04-011.md) | `incomplete` | `blocked` |
+| 18 | [WO-ITEM-04-012-A](./work-orders/WO-ITEM-04-012-A.md) | `incomplete` | `blocked` |
+| 19 | [WO-ITEM-04-012-B](./work-orders/WO-ITEM-04-012-B.md) | `incomplete` | `blocked` |
+| 20 | [WO-ITEM-04-013](./work-orders/WO-ITEM-04-013.md) | `incomplete` | `blocked` |
+| 21 | [WO-ITEM-04-014-A](./work-orders/WO-ITEM-04-014-A.md) | `incomplete` | `blocked` |
+| 22 | [WO-ITEM-04-014-B](./work-orders/WO-ITEM-04-014-B.md) | `incomplete` | `blocked` |
+| 23 | [WO-ITEM-04-015](./work-orders/WO-ITEM-04-015.md) | `incomplete` | `blocked` |
+| 24 | [WO-ITEM-04-016](./work-orders/WO-ITEM-04-016.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -55,6 +56,8 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 `WO-ITEM-04-007` 已 `ready / done / accepted`：ACT-007 exact六文件交付ResultResource Domain/Application/semantic Store、readonly Session/Attempt prerequisite Ports、create/get/list/full+range read/regenerate、immutable staging→manifest truth与exact136 independent oracle。最终独立验收Blocker/P1/P2=`0/0/0`，focused `142/142`、Operation `32/32`、Session `18/18`及strict/source/fixture/constants/diff门全绿；六组durable三方oracle、publish-loss三态、owner-bound fingerprint、current-head precheck与concurrent-next均有直接证据。真实encrypted Rust/native adapter仍后置ACT-011，fake不声称encryption或process-crash durability；本WO未取得retention/purge/GC、Host intake或public facade owner。accepted source只**声明** `ResultResourceUseBindingPort`，没有 `bindForUse` 实现、use-guard preimage 或 no-body-read 证据。
 
 `WO-ITEM-04-007-B` 已 `done / accepted`：metadata-only `bindForUse`、first-occurrence max32、same-Session published、foreign/absent/purged 同形、expired/unavailable/integrity 分码、真实 `bodyReadsDuringBind` spy。focused 28/28，007 回归 142/142。不实现 fence/purge/in-use，不把 ITEM-03 WO-009 标 ready，不关闭 `BLOCK-03-009-04`。
+
+`WO-ITEM-04-004-B` 现为 `ready / ready`：`WO-ITEM-02-013` 已交付一次 `BEGIN IMMEDIATE` 的 resource-reference txn。本页实现 `markDispatched` + optional `resourceUse` 接到该 Port。不实现 008 purge，不发明 multi-record AtomicStore，不把 ITEM-03 WO-009 标 ready（仍等本页 accepted）。
 
 Historical product integration checkpoint发现的ACT-007唯一source-graph P1也已完成同一WO correction并`done/accepted`：`resource-service.ts`删除Application→Host type import，改用source-private `ReturnType<typeof validateClockReading>`；`ClockReading`声明owner、`ResourceStorePort`类型、wire/durable facts、fixture和runtime行为不变。Production architecture=`ARCHITECTURE_VALID`、ResultResource focused=`142/142`、direct strict与source/scoped gates全绿，fresh review Blocker/P1/P2=`0/0/0`。
 
