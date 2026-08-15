@@ -6,24 +6,25 @@
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-007` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
+| 验收结论 | final Sol review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；VAL-ITEM-03-024 22/22、VAL-ITEM-03-025/026 exit `0` |
 | 优先级 / Milestone | `P0` / `M2` |
-| 设计版本 | ITEM-03 Contract `1.0.0-rc.10` / model catalog schema `1` / registration `1` |
+| 设计版本 | ITEM-03 Contract `1.0.0-rc.15` / model catalog schema `1` / registration `1` |
 
-## 0. 当前裁决与精确执行 blocker
+## 0. 当前裁决与前置验收
 
 本任务的 source Contract 已闭合。它只交付 Model typed Admin CRUD/catalog 与 durable purpose binding，不实现 resolution、freeze、attachment use lease 或 dispatch guard。因此 incomplete 的 `WO-ITEM-06-005` 已从本任务移到 `WO-ITEM-03-008`，不能再成为本页的设计 blocker。
 
-执行仍为 `blocked`，原因仅是以下真实 source 尚未全部 accepted：
+以下四个真实 producer 现均已完成实现与独立验收；本页消费的 actual source/export 与当前 Contract 一致：
 
 | 前置 | 当前事实 | 本任务消费的唯一产物 |
 |---|---|---|
-| `WO-ITEM-02-003` | `done` | `AtomicStorePort` durable CAS/idempotency/raw-page cursor |
-| `WO-ITEM-03-001` | `ready / blocked` | provider descriptor canonical bytes、deterministic adapter ref、`create/validateProviderAdapterBinding` |
-| `WO-ITEM-06-003` | `ready / blocked` | `AdminQueryService`、one-raw-page typed filter/summary/cursor semantics |
-| `WO-ITEM-06-004` | `ready / blocked` | `AdminDeleteService`、shared ledger tombstone、唯一production `createNoActiveReferenceTruthAdapter` |
+| `WO-ITEM-02-003` | `ready / done` | `AtomicStorePort` durable CAS/idempotency/raw-page cursor与 deterministic `createAtomicStoreKernel` test seam |
+| `WO-ITEM-03-001` | `ready / done` | provider descriptor canonical bytes、deterministic adapter ref、`create/validateProviderAdapterBinding` |
+| `WO-ITEM-06-003` | `ready / done` | `AdminQueryService`、one-raw-page typed filter/summary/cursor semantics |
+| `WO-ITEM-06-004` | `ready / done` | `AdminDeleteService`、shared ledger tombstone、唯一production `createNoActiveReferenceTruthAdapter` |
 
-解锁条件：四项均完成实现验收，且实际 export 与本页引用的 accepted Contract byte-equivalent；随后只把本页执行状态改为 `ready`。缺任一 source 时零产品写入，不得用 Map、手写 repository、第二 ledger、latest lookup或跳过 delete代替。
+因此本任务现为 `ready / done / accepted`。exact五文件实现已通过focused 22/22、strict TypeScript、scoped diff-check与最终独立复审；canonical separator/digest、22+19 fixture executions、shared ledger/CAS/crash/restart/no-active composition、purpose cursor fail-closed和adversarial error mapping均已闭合。`WO-ITEM-03-005-A`与本任务共享的`admin-registration.ts`已按串行边界完成，且本任务没有消费其conformance export；`WO-ITEM-03-006`也不是本任务隐含前置。
 
 ## 1. 功能与目标
 
@@ -50,18 +51,21 @@ App 需要稳定管理 Model：创建、读取、分页、更新、删除，并�
 
 ### 2.1 执行者可读取的 accepted source
 
-前置完成后，除本页外只读取这些生产source及其同名focused tests；若路径/export漂移，停止并报告：
+除本页外只读取这些已验收 source 及所列 focused tests；若路径/export漂移，停止并报告：
 
-- `packages/sdk/src/host/contract.ts`：`ExactRef`、`OwnerScope`、`AtomicStorePort`、`ClockPort`、`StablePage`。
-- `packages/sdk/src/host/errors.ts`：唯一 `RuntimeHostError` factory/shape。
+- `packages/sdk/src/kernel/identity.ts`：`ExactRef<K>` / `OwnerScope`唯一 declaration owner；`host/contract.ts`的同名type只是compatibility re-export。
+- `packages/sdk/src/host/contract.ts`：`AtomicStorePort`、`ClockPort`、`StablePage`与canonical Store types。
+- `packages/sdk/src/kernel/runtime-error.ts`：唯一 `RuntimeHostError` type/policy/factory owner；`host/errors.ts`只是compatibility re-export。
 - `packages/sdk/src/kernel/sha256.ts`：唯一 SHA helper。
+- `packages/sdk/src/storage/atomic-store.ts`：accepted deterministic `createAtomicStoreKernel`，仅供 focused production-composition test；产品registration只消费injected `AtomicStorePort`。
 - `packages/sdk/src/model/domain/provider.ts`：descriptor/binding canonical helpers。
 - `packages/sdk/src/kernel/admin/errors.ts`、`exact-ref.ts`、`snapshot.ts`。
 - `packages/sdk/src/kernel/admin/commands.ts`、`stored-record.ts`、`mutation-service.ts`。
 - `packages/sdk/src/kernel/admin/queries.ts`。
 - `packages/sdk/src/kernel/admin/delete-policy.ts`、`no-active-reference.ts`、`tombstone.ts`、`delete-service.ts`。
+- focused acceptance tests：`provider-contract.test.ts`、`atomic-store.contract.test.ts`、`mutation-service.test.ts`、`query-cursor.test.ts`、`delete-policy.test.ts`。
 
-不得读取/依赖 `WO-ITEM-06-005` candidate source、ACT-008 future source、Adeptify implementation、任何现存临时 Model code或未列出的领域 registration来补语义。
+不得依赖`packages/sdk/src/testing/admin-conformance.ts`的`TypedAdminService`：它是WO-ITEM-06-007 testing/conformance seam，不是production registration aggregate。也不得读取/依赖ACT-008 future source、Adeptify implementation、任何现存临时 Model code或未列出的领域 registration来补语义。
 
 ### 2.2 唯一 owner
 
@@ -372,16 +376,32 @@ export interface ModelAdminService {
 ### 4.3 Source-internal production declarations
 
 ```ts
-export type ModelCatalogAdminPort = Pick<
-  TypedAdminService<
-    "model",
-    ModelCatalogDefinitionV1,
-    ModelCatalogPatchV1,
-    ModelCatalogFilterV1,
-    ModelCatalogSummaryV1
-  >,
-  "create" | "update" | "delete" | "get" | "list"
->;
+export interface ModelCatalogAdminPort {
+  create(input: Readonly<{
+    resourceId: string;
+    definition: Readonly<ModelCatalogDefinitionV1>;
+    idempotencyKey: string;
+  }>): Promise<AdminMutationReceipt<"model", ModelCatalogDefinitionV1>>;
+  update(input: Readonly<{
+    ref: ExactRef<"model">;
+    expectedRevision: number;
+    patch: Readonly<ModelCatalogPatchV1>;
+    idempotencyKey: string;
+  }>): Promise<AdminMutationReceipt<"model", ModelCatalogDefinitionV1>>;
+  delete(input: Readonly<{
+    ref: ExactRef<"model">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }>): Promise<AdminDeleteReceipt<"model">>;
+  get(ref: ExactRef<"model">): Promise<
+    AdminSnapshot<"model", ModelCatalogDefinitionV1>
+  >;
+  list(input: Readonly<{
+    filter: Readonly<ModelCatalogFilterV1>;
+    limit: number;
+    cursor?: string;
+  }>): Promise<StablePage<ModelCatalogSummaryV1>>;
+}
 
 export function createModelAdminRegistration(input: Readonly<{
   owner: OwnerScope;
@@ -418,6 +438,8 @@ changedFieldsDigest = "sha256:" + lowercaseHex(SHA256(
 ))
 ```
 
+这里的`\0`逐字表示canonical bytes中的**一个literal NUL byte `0x00`**，不是两个可见字符`\\`与`0`。`catalogDefinitionBytes`与`catalogPatchBytes`自身已经包含各自domain separator；`domainDefinitionDigest`与`patchFingerprint`分别对这两个完整byte array直接做一次SHA-256。实现不得在digest helper中再次拼接separator、再次frame或对canonical bytes二次JSON编码。
+
 fixed field order：
 
 - Model definition JSON：`modelId,provider,credentialRef,providerModelName,capabilities,pricing,enabled`。
@@ -437,7 +459,7 @@ bindingFingerprint = "sha256:" + lowercaseHex(SHA256(
 ))
 ```
 
-`FRAME`为4-byte unsigned big-endian length + bytes。binding projection固定`bindingRevision=purposeCatalogRef.revision`、`catalogFingerprint=AdminSnapshot.fingerprint`；clear receipt不含`modelRef`或`bindingFingerprint`。
+`canonicalExactRefBytes`必须直接import accepted `packages/sdk/src/kernel/admin/exact-ref.ts` owner并使用其已验证返回值；不得在ITEM-03复制ExactRef canonicalizer、用`JSON.stringify(ref)`替代或在传给`FRAME`前后再加另一层ExactRef separator。`FRAME`为4-byte unsigned big-endian length + accepted canonical ExactRef bytes。binding projection固定`bindingRevision=purposeCatalogRef.revision`、`catalogFingerprint=AdminSnapshot.fingerprint`；clear receipt不含`modelRef`或`bindingFingerprint`。
 
 ITEM-06继续唯一拥有definition/snapshot/command/query/tombstone/ledger preimage。domain不得复制generic digest；它只把domain canonical bytes、patch fingerprint与changed-fields digest交给accepted primitive。
 
@@ -587,7 +609,7 @@ error own enumerable keys exact为`name,code,retry,recovery`；`name="ModelDomai
 
 ### 7.1 FX-ITEM-03-005 closed fixture shape
 
-`model-resolution-v1.json` root及每个nested object/union都等价于JSON Schema `additionalProperties:false`；数组有本节bounds；所有SHA字段必须是literal lowercase `sha256:<64 hex>`，不能由test运行时用production helper填充或改写。
+`model-resolution-v1.json` root及每个nested object/union都等价于JSON Schema `additionalProperties:false`；数组有本节bounds；所有SHA字段必须是literal lowercase `sha256:<64 hex>`，不能由test运行时用production helper填充或改写。22个顶层case ID及顺序保持不变；普通case使用closed `initial → steps → stepOutcomes → final`，只有本节列出的四个复杂case使用bounded nested submatrix。
 
 ```ts
 interface FxItem03005V1 {
@@ -612,6 +634,35 @@ type FxAdminCaseId =
   | "ADM-17-purpose-get-clear-rebind" | "ADM-18-purpose-boundary"
   | "ADM-19-model-delete" | "ADM-20-delete-bind-race"
   | "ADM-21-crash-replay" | "ADM-22-restart-redaction";
+
+type FxComplexCaseId =
+  | "ADM-11-model-update-invalid"
+  | "ADM-18-purpose-boundary"
+  | "ADM-21-crash-replay"
+  | "ADM-22-restart-redaction";
+
+type FxNormalCaseId = Exclude<FxAdminCaseId, FxComplexCaseId>;
+
+type FxComplexSubcaseId =
+  | "ADM-11-A-model-id-change"
+  | "ADM-11-B-capability-expansion"
+  | "ADM-11-C-new-key-no-op"
+  | "ADM-11-D-bad-ref"
+  | "ADM-11-E-explicit-undefined"
+  | "ADM-11-F-extra-field"
+  | "ADM-18-A-purpose-64"
+  | "ADM-18-B-purpose-empty"
+  | "ADM-18-C-purpose-65"
+  | "ADM-18-D-bindings-128"
+  | "ADM-18-E-bindings-129"
+  | "ADM-18-F-bindings-duplicate"
+  | "ADM-18-G-bindings-unsorted"
+  | "ADM-21-A-after-ledger-prepare"
+  | "ADM-21-B-after-resource-commit"
+  | "ADM-21-C-after-receipt-finalize"
+  | "ADM-22-A-same-owner-restart"
+  | "ADM-22-B-redaction"
+  | "ADM-22-C-registry-absence";
 
 interface FxProviderSeed {
   readonly seedId: "provider-a" | "provider-b";
@@ -652,12 +703,75 @@ type FxAdminAtomicStep =
   | Readonly<{ kind: "bind_purpose"; purpose: string; modelRef: ExactRef<"model">; expectedBindingRevision: number; key: string }>
   | Readonly<{ kind: "clear_purpose"; purpose: string; expectedBindingRevision: number; key: string }>
   | Readonly<{ kind: "restart_same_owner" }>
-  | Readonly<{ kind: "tamper_binding"; seedId: FxProviderSeed["seedId"]; field: "adapterRef" | "descriptor" | "descriptorDigest" | "extra" }>
-  | Readonly<{ kind: "inject_fault"; point: "after_ledger_prepare" | "after_resource_commit" | "after_receipt_finalize" }>;
+  | Readonly<{ kind: "tamper_binding"; seedId: FxProviderSeed["seedId"]; field: "adapterRef" | "descriptor" | "descriptorDigest" | "extra" }>;
 
 type FxAdminStep =
   | FxAdminAtomicStep
   | Readonly<{ kind: "race"; left: FxAdminAtomicStep; right: FxAdminAtomicStep }>;
+
+type FxTestLocalConstructor =
+  | Readonly<{
+      kind: "model_id_change";
+      path: "replacement.modelId";
+      value: "different-model";
+    }>
+  | Readonly<{
+      kind: "capability_expansion";
+      path: "replacement.capabilities.options.temperature.max";
+      value: 3;
+    }>
+  | Readonly<{
+      kind: "explicit_undefined";
+      path: "replacement.pricing";
+    }>
+  | Readonly<{
+      kind: "extra_field";
+      path: "command.extra";
+      value: true;
+    }>
+  | Readonly<{
+      kind: "purpose_value";
+      utf8Bytes: 0 | 64 | 65;
+      fill: "a";
+    }>
+  | Readonly<{
+      kind: "purpose_catalog_entries";
+      count: 128 | 129;
+      order: "strict" | "duplicate_last" | "reverse";
+      purposePrefix: "p";
+      modelSeedId: "model-a";
+    }>;
+
+type FxComplexStep =
+  | FxAdminStep
+  | Readonly<{
+      kind: "update_model_constructed";
+      constructedFrom: FxComplexSubcaseId;
+      ref: ExactRef<"model">;
+      expectedRevision: number;
+      replacementSeedId: FxModelSeed["seedId"];
+      key: string;
+    }>
+  | Readonly<{
+      kind: "bind_purpose_constructed";
+      constructedFrom: FxComplexSubcaseId;
+      modelRef: ExactRef<"model">;
+      expectedBindingRevision: number;
+      key: string;
+    }>
+  | Readonly<{
+      kind: "parse_purpose_catalog_constructed";
+      constructedFrom: FxComplexSubcaseId;
+    }>
+  | Readonly<{
+      kind: "arm_fault";
+      point: "after_ledger_prepare" | "after_resource_commit" | "after_receipt_finalize";
+    }>
+  | Readonly<{
+      kind: "scan_redaction";
+      source: "snapshot" | "error" | "fixture";
+    }>
+  | Readonly<{ kind: "assert_registry_absent" }>;
 
 type FxAdminSuccessProjection =
   | Readonly<{ kind: "none" }>
@@ -689,44 +803,184 @@ type FxAdminResult =
 
 type FxAdminStepOutcome =
   | Readonly<{ kind: "single"; result: FxAdminResult }>
-  | Readonly<{ kind: "race"; left: FxAdminResult; right: FxAdminResult }>;
+  | Readonly<{ kind: "race"; left: FxAdminResult; right: FxAdminResult }>
+  | Readonly<{ kind: "observation"; value: FxAdminObservation }>;
 
-interface FxAdminCase {
-  readonly caseId: FxAdminCaseId;
-  readonly category: "positive" | "negative" | "boundary" | "idempotency" | "concurrency" | "recovery" | "security";
-  readonly initial: Readonly<{
-    primaryModelSeedIds: readonly FxModelSeed["seedId"][];
-    foreignModelSeedIds: readonly FxModelSeed["seedId"][];
-    purposeCatalogOwner: "absent" | "primary" | "foreign";
-  }>;
-  readonly steps: readonly FxAdminStep[]; // 1..8
-  readonly expected: Readonly<{
-    stepOutcomes: readonly FxAdminStepOutcome[]; // exact same length/order as steps
-    liveRows: readonly Readonly<{ id: string; revision: number; entryType: "model" | "purpose_catalog" }>[];
-    tombstones: readonly Readonly<{ id: string; revision: number }>[];
-    calls: Readonly<{
-      create: number;
-      update: number;
-      delete: number;
-      get: number;
-      list: number;
-      ledgerRead: number;
-      resourceRead: number;
-      rawPageRead: number;
-      ledgerCommit: number;
-      resourceCommit: number;
-      clockNow: number;
-      referenceInspect: number;
-      referenceCommit: number;
+type FxAdminObservation =
+  | Readonly<{
+      kind: "constructor_consumed";
+      constructedFrom: FxComplexSubcaseId;
+      count: 1;
+    }>
+  | Readonly<{
+      kind: "fault_replay";
+      point: "after_ledger_prepare" | "after_resource_commit" | "after_receipt_finalize";
+      replayUsesOriginalKey: true;
+      newKeyCount: 0;
+      additionalResourceCommits: 0;
+    }>
+  | Readonly<{
+      kind: "restart_recovered";
+      sameOwner: true;
+      durableRowsRecovered: true;
+      durableLedgerRecovered: true;
+    }>
+  | Readonly<{
+      kind: "redaction_scan";
+      source: "snapshot" | "error" | "fixture";
+      forbiddenLiterals: readonly string[]; // 1..16 safe literal tokens
+      matchCount: 0;
+    }>
+  | Readonly<{
+      kind: "registry_absence";
       registryResolve: 0;
       freeze: 0;
       networkDispatch: 0;
     }>;
+
+type FxExpectedReceipt =
+  | Readonly<{ observationId: string; kind: "model_mutation"; value: ModelMutationReceipt }>
+  | Readonly<{ observationId: string; kind: "model_delete"; value: ModelDeleteReceipt }>
+  | Readonly<{ observationId: string; kind: "purpose_mutation"; value: ModelPurposeBindingReceipt }>;
+
+interface FxFinalOracle {
+  readonly liveRows: readonly Readonly<{
+    id: string;
+    revision: number;
+    entryType: "model" | "purpose_catalog";
+    domainDefinitionDigest: `sha256:${string}`;
+  }>[];
+  readonly tombstones: readonly Readonly<{
+    id: string;
+    revision: number;
+    tombstoneFingerprint: `sha256:${string}`;
+  }>[];
+  readonly receipts: readonly FxExpectedReceipt[];
+  readonly pages: readonly Readonly<{
+    observationId: string;
+    items: readonly ModelSnapshot[];
+    nextCursor: string | null; // null means property absent in production
+    snapshotDigest: `sha256:${string}`;
+  }>[];
+  readonly digests: readonly Readonly<{
+    observationId: string;
+    kind: "definition" | "patch" | "changed_fields" | "binding" | "command" | "receipt" | "page";
+    value: `sha256:${string}`;
+  }>[];
+  readonly calls: Readonly<{
+    create: number;
+    update: number;
+    delete: number;
+    get: number;
+    list: number;
+    ledgerRead: number;
+    resourceRead: number;
+    rawPageRead: number;
+    ledgerCommit: number;
+    resourceCommit: number;
+    clockNow: number;
+    referenceInspect: number;
+    referenceCommit: number;
+    registryResolve: 0;
+    freeze: 0;
+    networkDispatch: 0;
   }>;
+  readonly observations: readonly FxAdminObservation[]; // 0..8, literal order
 }
+
+interface FxAdminInitial {
+  readonly primaryModelSeedIds: readonly FxModelSeed["seedId"][];
+  readonly foreignModelSeedIds: readonly FxModelSeed["seedId"][];
+  readonly purposeCatalogOwner: "absent" | "primary" | "foreign";
+}
+
+interface FxExecutionExpected {
+  readonly stepOutcomes: readonly FxAdminStepOutcome[];
+  readonly final: FxFinalOracle;
+}
+
+type FxCaseCategory =
+  | "positive" | "negative" | "boundary" | "idempotency"
+  | "concurrency" | "recovery" | "security";
+
+type FxNormalAdminCase = Readonly<{
+  caseId: FxNormalCaseId;
+  category: FxCaseCategory;
+  matrixKind: "normal";
+  initial: FxAdminInitial;
+  steps: readonly FxAdminStep[]; // 1..8
+  expected: FxExecutionExpected;
+}>;
+
+interface FxComplexSubcase<I extends FxComplexSubcaseId> {
+  readonly subcaseId: I;
+  readonly initial: FxAdminInitial;
+  readonly constructor: FxTestLocalConstructor | null;
+  readonly steps: readonly FxComplexStep[]; // 1..8
+  readonly expected: FxExecutionExpected;
+}
+
+type FxAdm11Submatrix = readonly [
+  FxComplexSubcase<"ADM-11-A-model-id-change">,
+  FxComplexSubcase<"ADM-11-B-capability-expansion">,
+  FxComplexSubcase<"ADM-11-C-new-key-no-op">,
+  FxComplexSubcase<"ADM-11-D-bad-ref">,
+  FxComplexSubcase<"ADM-11-E-explicit-undefined">,
+  FxComplexSubcase<"ADM-11-F-extra-field">,
+];
+
+type FxAdm18Submatrix = readonly [
+  FxComplexSubcase<"ADM-18-A-purpose-64">,
+  FxComplexSubcase<"ADM-18-B-purpose-empty">,
+  FxComplexSubcase<"ADM-18-C-purpose-65">,
+  FxComplexSubcase<"ADM-18-D-bindings-128">,
+  FxComplexSubcase<"ADM-18-E-bindings-129">,
+  FxComplexSubcase<"ADM-18-F-bindings-duplicate">,
+  FxComplexSubcase<"ADM-18-G-bindings-unsorted">,
+];
+
+type FxAdm21Submatrix = readonly [
+  FxComplexSubcase<"ADM-21-A-after-ledger-prepare">,
+  FxComplexSubcase<"ADM-21-B-after-resource-commit">,
+  FxComplexSubcase<"ADM-21-C-after-receipt-finalize">,
+];
+
+type FxAdm22Submatrix = readonly [
+  FxComplexSubcase<"ADM-22-A-same-owner-restart">,
+  FxComplexSubcase<"ADM-22-B-redaction">,
+  FxComplexSubcase<"ADM-22-C-registry-absence">,
+];
+
+type FxComplexAdminCase =
+  | Readonly<{ caseId: "ADM-11-model-update-invalid"; category: "negative"; matrixKind: "submatrix"; subcases: FxAdm11Submatrix }>
+  | Readonly<{ caseId: "ADM-18-purpose-boundary"; category: "boundary"; matrixKind: "submatrix"; subcases: FxAdm18Submatrix }>
+  | Readonly<{ caseId: "ADM-21-crash-replay"; category: "recovery"; matrixKind: "submatrix"; subcases: FxAdm21Submatrix }>
+  | Readonly<{ caseId: "ADM-22-restart-redaction"; category: "recovery"; matrixKind: "submatrix"; subcases: FxAdm22Submatrix }>;
+
+type FxAdminCase = FxNormalAdminCase | FxComplexAdminCase;
 ```
 
-每个case从fresh deterministic Store/Clock开始；harness按`initial`用accepted codec写入revision1 seed rows后归零observable call counters，cases之间绝不共享ledger/row/cursor。seed ID数组按本文件seed order严格升序且无重复；同一seed不得同时出现在primary/foreign；`purposeCatalogOwner`选择唯一singleton初始owner。`cursor:null`表示property absent；JSON中不得出现`undefined`。fixture只含synthetic safe metadata、无secret/prompt/endpoint/header/path/callback/runtime id。ACT-008只读复用seed facts；它不能修改本fixture或把这些seed称作attachment/Host evidence。
+普通case的`stepOutcomes.length`必须等于`steps.length`。复杂case中每个subcase都是fresh deterministic Store/Clock execution，自己的`stepOutcomes.length`同样等于`steps.length`；subcase之间及顶层case之间绝不共享ledger/row/cursor。harness按各execution的`initial`用accepted codec写入revision1 seed rows后归零observable call counters。seed ID数组按本文件seed order严格升序且无重复；同一seed不得同时出现在primary/foreign；`purposeCatalogOwner`选择唯一singleton初始owner。
+
+四个submatrix的subcase ID、数量与顺序必须exact如下，不能增删、重排或用参数循环替代fixture rows：
+
+- `ADM-11-model-update-invalid`：依次为`ADM-11-A`至`ADM-11-F`上述6个完整ID。
+- `ADM-18-purpose-boundary`：依次为`ADM-18-A`至`ADM-18-G`上述7个完整ID。
+- `ADM-21-crash-replay`：依次为`ADM-21-A`至`ADM-21-C`上述3个完整ID。
+- `ADM-22-restart-redaction`：依次为`ADM-22-A`至`ADM-22-C`上述3个完整ID；`ADM-22-B-redaction`的steps与observations必须分别声明并消费`snapshot/error/fixture`三种source。
+
+每组row还必须满足以下closed sequence；这些是fixture字段，不是runner按ID补出的流程：
+
+- ADM-11 A/B/E/F各声明同名constructor recipe并由一个`update_model_constructed`消费；C声明`constructor:null`与一个new-key exact no-op `update_model`；D声明`constructor:null`与一个revision/ref mismatch `update_model`。六行都以已有target为initial，error exact为`MODEL_INPUT_INVALID`，final target revision/digest不变且mutation effect为0。
+- ADM-18 A/B/C分别声明`purpose_value`的64/0/65 UTF-8 bytes recipe并由`bind_purpose_constructed`消费；D/E/F/G分别声明`purpose_catalog_entries`的`128+strict`、`129+strict`、`128+duplicate_last`、`128+reverse`并由`parse_purpose_catalog_constructed`消费。A与D success，其余`MODEL_INPUT_INVALID`；每行final与calls独立写literal，不能把七行调用累计成顶层总数。
+- ADM-21 A/B/C均为`constructor:null`，其`arm_fault.point`必须分别与subcase ID对应；随后steps逐字声明original create、same-key/same-preimage replay、same-key/changed-preimage conflict。首轮实际settlement、replay terminal receipt、`IDEMPOTENCY_CONFLICT`及final resource/ledger commit counts都由该row literal决定，runner不得catch后自行选择新key或跳过replay。
+- ADM-22 A为`constructor:null`且逐字声明create/bind、`restart_same_owner`和restart后的get/list；B逐字声明产生snapshot与safe error的operations，再各执行`snapshot/error/fixture` scan；C只经`assert_registry_absent`观察process-local absence。三行均禁止attach/resolve/freeze/dispatch，A的final receipts/rows证明ledger与catalog跨restart保留。
+
+`FxTestLocalConstructor`只允许在test内把fixture已声明的一个literal recipe物化为JSON无法直接表示或不宜展开的输入（显式`undefined`、extra field、capability expansion、0/64/65-byte purpose、128/129/duplicate/unsorted catalog）。constructor不得调用production helper、service、Store或digest，不得选择预期结果；非null constructor必须只被同subcase内`constructedFrom === subcaseId`的一个step消费一次，并留下exact `constructor_consumed/count=1` observation。fixture未声明的mutation、fault point、restart、scan source、循环count或隐式补充断言一律禁止。
+
+test必须先closed-validate整个fixture，再按`matrixKind`遍历全部normal executions与全部subcases；允许按`step.kind`/`constructor.kind`分派通用runner，禁止任何`switch(caseId)`、`if (caseId === ...)`或以case/subcase ID生成未声明流程。case ID只可用于日志、exact coverage集合和fixture lookup。最终必须对每个execution的完整`stepOutcomes`以及`final.liveRows/tombstones/receipts/pages/digests/calls/observations`逐项literal `toEqual`；不得只比较长度、regex、部分shape、累计总calls或由运行时反算expected。receipt replay必须在`final.receipts`中重复声明原literal receipt；page cursor缺省在fixture写`null`，test比较production property absent语义。
+
+JSON中不得出现`undefined`；只有`explicit_undefined` constructor在内存中创建一个own enumerable `undefined` property。fixture只含synthetic safe metadata、无secret/prompt/endpoint/header/path/callback/runtime id。ACT-008只读复用seed facts；它不能修改本fixture或把这些seed称作attachment/Host evidence。
 
 ### 7.2 Exact 22 cases
 
@@ -742,20 +996,20 @@ interface FxAdminCase {
 | `ADM-08-model-list-filter` | positive | enabled/providerId/adapterRef exact filters、fixed raw order、safe summaries |
 | `ADM-09-model-list-sparse` | boundary | first raw row为purpose catalog时允许empty+cursor，不overscan |
 | `ADM-10-model-update` | positive | same modelId、revision N→N+1、patch/changed digest exact |
-| `ADM-11-model-update-invalid` | negative | id change、capability expansion、new-key no-op、bad ref/undefined/extra均零mutation |
+| `ADM-11-model-update-invalid` | negative | exact 6-row submatrix逐项声明id change、capability expansion、new-key no-op、bad ref、explicit undefined、extra；每row独立fresh initial且final零mutation |
 | `ADM-12-model-update-race` | concurrency | same revision两update仅一winner；loser revision conflict、无自动retry |
 | `ADM-13-purpose-first-bind` | positive | expected 0直接create singleton revision1、entry有序、query/target lookup=0 |
 | `ADM-14-purpose-bind-replay` | idempotency | A→B→A same key/preimage在query/resource read前返回A原receipt，catalog revision/effect不增 |
 | `ADM-15-purpose-bind-conflict` | negative | same key/different target冲突；new-key exact no-op input invalid |
 | `ADM-16-purpose-bind-race` | concurrency | 两个closed operation直接update同catalog revision，仅一winner；loser refresh、application query=0 |
 | `ADM-17-purpose-get-clear-rebind` | positive | get exact binding；clear删entry留singleton；新revision可rebind |
-| `ADM-18-purpose-boundary` | boundary | 64-byte/128 entries接受；空/65-byte/duplicate/unsorted/129拒绝，零write |
+| `ADM-18-purpose-boundary` | boundary | exact 7-row submatrix逐项声明64-byte/empty/65-byte与128/129/duplicate/unsorted；接受row的final literal truth与拒绝row零write分别独立比较 |
 | `ADM-19-model-delete` | positive | hardcoded declaration exact并消费ITEM-06 factory；0/0 guard + one target commit；revision N→N+1 tombstone；purpose未改 |
 | `ADM-20-delete-bind-race` | concurrency | delete与bind可各自提交；stale weak entry显式保留，无active-reference claim |
-| `ADM-21-crash-replay` | recovery | 三fault point原key恢复原terminal或reconcile；无第二commit/new key |
-| `ADM-22-restart-redaction` | recovery/security | same-owner restart保留rows/ledger，registry仍未resolve；snapshot/error/fixture无owner/raw body/secret/callback/path |
+| `ADM-21-crash-replay` | recovery | exact 3-row submatrix分别声明ledger prepare/resource commit/receipt finalize fault、首轮outcome、原key replay与changed-preimage conflict；final receipts/digests/calls证明无第二resource commit/new key |
+| `ADM-22-restart-redaction` | recovery/security | exact 3-row submatrix分别声明same-owner restart、snapshot/error/fixture三source redaction observations、registry absence；final rows/ledger receipts保留且resolve/freeze/dispatch均0 |
 
-fixture literal canonical JSON/digests以本页preimage由test-only Node `createHash("sha256")`一次独立计算后手写；生产test复算并比较，但不得运行时生成期望值、写文件或调用production digest得到expected。
+fixture literal canonical JSON/digests以本页preimage由test-only Node `createHash("sha256")`一次独立计算后手写；生产test复算actual并与fixture literal比较，但不得运行时生成expected、写文件或调用production digest得到expected。每个normal execution与complex subcase都必须显式写出`final`七个字段，即使某个数组为空或call count为0；顶层case aggregate不能替代逐subcase oracle。
 
 ### 7.3 Allowlist、命令与 Definition of Done
 
@@ -778,13 +1032,13 @@ fixture literal canonical JSON/digests以本页preimage由test-only Node `create
 1. VAL-ITEM-03-024，timeout 180s：
 
    ```bash
-   corepack pnpm exec vitest run packages/sdk/test/item-03/model-admin.test.ts
+   node node_modules/vitest/vitest.mjs run --no-cache --pool=forks --maxWorkers=1 packages/sdk/test/item-03/model-admin.test.ts
    ```
 
 2. VAL-ITEM-03-025，timeout 180s：
 
    ```bash
-   corepack pnpm exec tsc --noEmit --noEmitOnError --target ES2024 --lib ES2024 --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/model/domain/model.ts packages/sdk/src/model/admin-registration.ts packages/sdk/src/model/application/model-admin.ts packages/sdk/test/item-03/model-admin.test.ts
+   node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024 --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/model/domain/model.ts packages/sdk/src/model/admin-registration.ts packages/sdk/src/model/application/model-admin.ts packages/sdk/test/item-03/model-admin.test.ts
    ```
 
 3. VAL-ITEM-03-026，timeout 60s：
@@ -804,7 +1058,7 @@ fixture literal canonical JSON/digests以本页preimage由test-only Node `create
 - [ ] `DOD-05` Model CRUD与purpose bind/get/clear/rebind的CAS/idempotency/concurrency/owner隔离通过；bind/clear ledger-first且application query=0，A→B→A返回原receipt；new-key no-op与variant混用拒绝。
 - [ ] `DOD-06` Model no-active declaration只证明当前无active relation；declaration不可由runtime覆盖，ITEM-06 factory的不可逆target-row effect不重复；delete/bind竞态保留stale weak entry且不做跨行安全声明。
 - [ ] `DOD-07` crash三个窗口与same-owner restart只用原key恢复，rows/ledger durable；adapter availability仍未声称。
-- [ ] `DOD-08` FX-ITEM-03-005 strict closed schema、exact 22 IDs、literal canonical/digest/effect oracle全部通过；无敏感/owner/path/callback。
+- [ ] `DOD-08` FX-ITEM-03-005 strict closed schema、exact 22顶层IDs与exact 19 nested subcase IDs全部通过；normal/submatrix runner逐项消费fixture literal，不以caseId隐藏流程；每个execution的final live/tombstone/receipt/page/digests/calls/observations完整`toEqual`；无敏感/owner/path/callback。
 - [ ] `DOD-09` `registryResolve=freeze=networkDispatch=0`在全部case成立；ACT-008/WO-ITEM-06-005没有被复制或scripted伪造。
 - [ ] `DOD-10` VAL-ITEM-03-024/025/026全0退出；reviewer可仅凭本页、accepted source和五file diff复验。
 
@@ -818,7 +1072,7 @@ fixture literal canonical JSON/digests以本页preimage由test-only Node `create
 
 ## 9. 开工顺序
 
-1. 只有页首`ready / ready`且四个前置都accepted后才开工。
+1. 本页现为`ready / done / accepted`，四个前置与exact五文件验收均已完成；后续任务只消费accepted source/export，不重开本实现。
 2. 先核对source exports，再一次性实现domain→registration→application→fixture/test；不从未来public facade倒推。
 3. validation/preimage/source drift时停止，报告exact file/export/Contract冲突；不写兼容shim或第二owner。
 4. 命令失败保留聚焦diff供review，不删断言、不改fixture expected制造通过。

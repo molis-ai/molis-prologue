@@ -1,48 +1,33 @@
 # WO-ITEM-04-005 canonical event journal
 
-> 本页已完成逐任务 source 审计，但 WO-ITEM-04-003/004 尚未 accepted，且 CTR-ITEM-04-003 没有冻结 producer intent/outbox、stream topology、幂等 journal primitive、cursor codec、payload registry或 terminal/result/usage 与 event 的事务边界。第 4～8 节给出唯一 source owner 必须接受的闭环目标；这些 gap 关闭前，本页不授权写产品 source、fixture或测试。
+> 本页已基于accepted WO-ITEM-04-003/004、accepted `WO-ITEM-02-004-A`与current ITEM-04 Contract完成设计闭合，当前没有execution blocker。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-04` / `ACT-ITEM-04-005` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
-| 当前基线 | ITEM-04 Contract `1.0.0-rc.8` / event envelope target `1` / cursor target `1` / payload target `1` / `FX-ITEM-04-004` target `1` |
-| 直接前置 | accepted ITEM-02 Journal/Lease primitive；WO-ITEM-04-003/004 当前 `incomplete / blocked` |
+| 当前基线 | ITEM-04 Contract `1.0.0-rc.11` / Operation aggregate event-intent extension `1` / event envelope/cursor/payload registry `1` / `FX-ITEM-04-004` `1` |
+| 直接前置 | accepted WO-ITEM-04-003/004与ITEM-02 Journal/Lease/WO-ITEM-02-004-A；全部`done/accepted` |
 | 直接后继 | ACT-006/009/010/011/013/014，ITEM-03/05/08/10/14/16/24/30 的 writer/reader consumer |
 
-## 0. 当前裁决与 exact blockers
+## 0. 当前裁决与 execution readiness
 
-**不可开始开发。** accepted `JournalStorePort` 只提供 owner-bound opaque bytes、physical offset CAS与可选 lease fence；它没有 event idempotency ledger、logical sequence、stream generation、cursor或跨 Atomic/Journal 事务。current CTR 同时把 `subscribe` 放进 ACT-005 surface、让 producer传 `expectedSequence`、允许 operation-only read，却没有 stream locator和 response-loss identity。若直接编码，执行者必须发明第二 event owner或把 terminal、usage、resource与 event 做成不可恢复的顺序双写。
+**设计已ready，执行已done/accepted。** Accepted `WO-ITEM-02-004-A`已在同一Journal owner内实现entry+retained identity同transaction与`inspectAppend`，stream继续前进或reopen后仍可按旧intent identity有界恢复原receipt，half state与receipt relation drift稳定`STORAGE_CORRUPT`。Operation outbox、writer/page-reader拆分、stream/sequence/wire/cursor/payload/error/fixture与module owner均已在current ITEM-04 Plan/Contract/Behavior及本WO冻结；exact九文件实现与独立终验均已通过。
+
+下表是本次设计审计的**历史gap与闭合来源**，不是current blocker；全部已关闭。
 
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
-| `BLOCK-04-005-01` | WO-ITEM-04-003/004 均未 accepted；不存在可引用的 Operation/Attempt terminal record、exact refs、terminal fingerprint、usage/resource digest binding或 command recovery fact | CTR-ITEM-04-002 / WO-003/004 owner | 先关闭两份 WO 的 source gaps并真实 accepted；本 WO 只消费 exact refs与immutable terminal/event intent，不复制 reducer/repository |
-| `BLOCK-04-005-02` | BEH-001称 terminal/resource/event“原子可关联”，但 AtomicStore 与 JournalStore没有跨-store transaction；current Operation aggregate也没有 event intent/outbox | architecture + CTR-ITEM-04-002/003 + BEH-001/005 owner | 接受第 4.2 节 business-fact+intent 同 aggregate、event eventual append 的单一边界，或 ITEM-02先提供真实跨-store primitive；禁止两个顺序write冒充atomic |
-| `BLOCK-04-005-03` | `CanonicalEventJournal` 同时含 append/read/subscribe，而 Plan 明确 ACT-005只交付journal、ACT-006交付subscription/backpressure | CTR-ITEM-04-003/004 surface owner | 按第5.2节拆成 ACT-005 writer/page-reader与 ACT-006 subscriber/composite facade；ACT-005 source不得声明subscribe实现 |
-| `BLOCK-04-005-04` | public append要求caller提供 `expectedSequence`，与 ITEM-04 sole sequencer冲突；producer race会把物理竞争语义外泄 | CTR-ITEM-04-003 sequencing owner | 接受第5.2节 `appendIntent`：producer只提交durable intent identity，ITEM-04 service在stream lease内分配next sequence；若保留caller CAS，必须明确只允许ITEM-04 internal drain调用而非public producer |
-| `BLOCK-04-005-05` | Journal append没有 `idempotencyKey/inputFingerprint`，只在同expected offset response-loss时可inspection；crash后其他event前进会使old intent无法bounded定位 | ITEM-02 Journal Contract owner + CTR-ITEM-04-003 | 推荐给Journal primitive增加full-retained `(owner,streamKey,idempotencyKey,inputFingerprint)→receipt` identity；或接受一个同等durable、bounded、单owner primitive。不得在本WO用Memory map、unbounded scan或第二event ledger补猜 |
-| `BLOCK-04-005-06` | `streamRef`没有create/derive owner、Session relation、revision/generation规则；`streamKey` derivation与purge/recreate语义缺失 | CTR-ITEM-04-001/003 stream identity owner | 接受第4.3节一Session一canonical stream、exact derivation/generation和owner-bound locator；否则不能冻结sequence/cursor/replay |
-| `BLOCK-04-005-07` | `ReadCanonicalEventsInput`允许只传operationRef，但 Operation ref不能反推出stream，ACT-005也没有Operation index/query dependency | CTR-ITEM-04-003 read owner | 要求`streamRef`必填、`operationRef`仅为同stream filter；或提供accepted read-only Operation→Session→stream locator Port。禁止global scan/第二index |
-| `BLOCK-04-005-08` | sequence starts 1，但 sequence↔physical offset、first prevDigest、tail discovery、journal gap/corrupt规则未冻结 | CTR-ITEM-04-003 codec/store owner | 接受第4.4/5.4节 `sequence=physicalOffset+1`、first `prevDigest=null`、contiguous chain与exact inspection；任何不同mapping须source version change |
-| `BLOCK-04-005-09` | `eventId` grammar/mint owner及其与intent/idempotency identity关系缺失 | CTR-ITEM-04-003 identity owner | 接受 deterministic `eventId` from producer-owned immutable intent ID或accepted opaque grammar；same identity必须same fingerprint，changed input=`IDEMPOTENCY_CONFLICT` |
-| `BLOCK-04-005-10` | event semantic digest、Journal bytes digest、`prevDigest`、cursor digest及 canonical bigint/undefined/object key encoding没有定义 | CTR-ITEM-04-003 wire owner | 接受第5.3节 domain-separated canonical UTF-8 frame与independent digest关系；禁止JSON.stringify平台漂移或把Journal digest当event digest |
-| `BLOCK-04-005-11` | `SafeEventValue`只是recursive TS union；没有descriptor closure、depth/node/key/string/array/number限制、encoded 16KiB测量点或 prototype/alias规则 | CTR-ITEM-04-003 payload owner | 接受第5.3节 closed safe-value validator与canonical copy；getter/Proxy fail closed、getter call 0，正文/raw frame/secret/path始终拒绝 |
-| `BLOCK-04-005-12` | `kind:string`与`payloadSchemaVersion:number`无registry owner；ITEM-08/10 payload families与`source_event_unknown`没有closed schemas | CTR-ITEM-04-003 + 各producer semantic owner | ITEM-04冻结registry/registration Contract与通用 envelope，producer owner冻结各payload schema；未知source event只能用第5.5节bounded ref-only payload，不能复制raw frame |
-| `BLOCK-04-005-13` | `occurredAtMs`由任意caller提供，ACT-005无Clock seam，也未说明eventual outbox应使用business occurrence time还是append time | producer application + CTR-ITEM-04-003 time owner | 接受intent携带already-accepted business ClockReading projection；ACT-005 Clock call 0且不使用`Date.now`。若append time另有用途须另字段/version |
-| `BLOCK-04-005-14` | cursor只声明brand；owner、stream/filter digest、last sequence/digest、generation、tamper/gap验证和base64url grammar未冻结 | CTR-ITEM-04-003 cursor owner | 接受第5.6节 cursor V1 exact body/codec及read-before-return verification；cursor不能暴露physical offset或成为write capability |
-| `BLOCK-04-005-15` | public error只有4个event code，无法区分 idempotency conflict、lease held/lost、definite storage failure与append outcome unknown；error precedence/安全context缺失 | CTR-ITEM-04-003 error owner | 接受第4.7节closed mapping和precedence；unknown必须`RECONCILIATION_REQUIRED`且不自动换key/sequence重放 |
-| `BLOCK-04-005-16` | Lease是否必需、lease key/holder/TTL/renew/release、held interval与physical append fence未定义 | CTR-ITEM-04-003 concurrency owner | 接受第4.6节per-stream lease：key exact derived streamKey、holder runtimeInstanceId、TTL 30000ms target、read-tail→append/inspect期间持有；caller不得传raw fence |
-| `BLOCK-04-005-17` | append/read没有AbortSignal/timeout；BEH只描述crash，没有调用前取消、in-flight取消、timeout/response-loss边界 | CTR-ITEM-04-003 behavior owner | 接受第4.8节ACT-005 local durable calls不支持mid-flight abort：pre-call cancel零write，invoke后只按receipt/inspect判断；timeout/transport loss不等于未写 |
-| `BLOCK-04-005-18` | terminal ResultResource与Usage receipt均须先生成并绑定Operation terminal，但event payload/intent何时生成、哪些ref+digest可见、event lag是否回滚business fact未定义 | CTR-ITEM-04-002/003 + ITEM-03 usage + ACT-007 resource owner | 接受第3.3/4.2节唯一顺序；event只复制terminal aggregate已验证的safe refs/digests，正文读取0，event lag不回滚terminal |
-| `BLOCK-04-005-19` | first content `markReceiving`需要canonical event已append，但WO-003/004没有event receipt/ref/digest binding或重复恢复seam | CTR-ITEM-04-002/003 operation-event boundary owner | 冻结event receipt如何作为下一Operation CAS preimage，或改为producer intent durable即允许receiving；两者必须选一且response-loss可恢复 |
-| `BLOCK-04-005-20` | `FX-ITEM-04-004` 不存在，Plan把它列为stable fixture但ACT-005 output/write scope漏掉；无closed schema/count/oracle | ITEM-04 Plan / ACT-005 fixture owner | 把第7.1节path加入ACT-005唯一output与allowlist，接受exact 100 cases及independent oracle；或建立accepted无重叠predecessor |
-| `BLOCK-04-005-21` | Plan四产品文件中没有额外adapter path，而Port file需既声明narrow Port又将accepted Journal/Lease映射成实现；模块/exports边界未冻结 | ITEM-04 Plan / CTR-003 module owner | 接受第5.1节本Item惯例：`ports/event-journal-store.ts`可含internal factory+Port，Application只依Port；或新增唯一adapter文件并改Plan/allowlist，不能让service direct Store |
-| `BLOCK-04-005-22` | ITEM-24 draft把sequence写成number，ITEM-08/10把event/outbox原子性与buffer语义各自描述，可能形成第二sequencer或类型漂移 | ITEM-24/08/10 consumer owner + CTR-003 source | 在本WO accepted后逐consumer改为opaque cursor/`bigint` sequence/read-only writer capability；consumer不拥有stream head、cursor codec或event writer implementation |
-| `BLOCK-04-005-23` | current与本页target都只有caller-supplied source ref/digest；没有accepted producer intent receipt/capability，public caller可伪造“已与terminal同事务”的assertion | CTR-ITEM-04-002/003 + 各producer application owner | writer保持internal injected capability，并由producer service直接传同aggregate内的immutable intent；或冻结可验证的narrow source-intent receipt Port。public facade不得接收raw source assertion，ACT-005不得反向query所有producer repository |
+| `BLOCK-04-005-01` | WO-003/004 source | accepted WO-003/004 | **closed**：single Operation aggregate/ref/terminal/command fact source已accepted |
+| `BLOCK-04-005-02` | business fact与event不可跨store原子 | CTR-002/003 + BEH-001/005 | **closed**：event intent嵌入同一Operation aggregate；Journal是eventual projection，lag不回滚business fact |
+| `BLOCK-04-005-03` | writer/read/subscribe owner混合 | CTR-003/004 | **closed**：ACT-005只有writer/page-reader；ACT-006独立subscribe |
+| `BLOCK-04-005-04` | caller expected sequence | CTR-003 | **closed**：producer只提交immutable intent，ITEM-04在lease内分配sequence |
+| `BLOCK-04-005-05` | Journal没有full-lifetime retained identity | ITEM-02 WO-004-A | **closed**：WO-ITEM-02-004-A已`done/accepted`，retained append/inspect、reopen/replay与half-state relation均通过final review；不得用Map/scan/第二ledger代替 |
+| `BLOCK-04-005-06..23` | stream/sequence/wire/payload/cursor/error/lease/recovery/fixture/module/consumer边界 | current CTR-003、Plan rc.11、Behavior rc.11与本WO第4～7节 | **closed**：全部exact declarations、bounds、owner、case counts、allowlist与direct gates已冻结 |
 
-解锁顺序固定为：`WO-003/004 accepted → Architecture/CTR/Behavior关闭02/03/04/06/07/08/18/19/23 → ITEM-02或等价source关闭05 → CTR关闭09～17/21 → Plan关闭20 → consumer conformance关闭22 → 重新pin全部source SHA → 设计评审`。即使设计转为 `ready`，执行也必须等待所有真实predecessor accepted。
+其余`BLOCK-04-005-06..23`均由current rc.11与第4～7节精确冻结：streamRef必填且generation规则唯一；sequence=`physicalOffset+1`；event ID/wire/digest/safe value/registry/occurredAt/cursor/error/lease/cancel/terminal binding/module/fixture/consumer capability均已闭合。执行者重读current accepted symbols与exact九文件后直接实现，无需再启动其他owner correction。
 
 ## 1. 功能与目标
 
@@ -94,18 +79,17 @@
 Producer use-case
 → producer-owned business transaction
    ├→ immutable business fact / terminal refs
-   └→ ITEM-04-owned CanonicalEventIntentV1 embedded in same aggregate
+   └→ ITEM-04-owned CanonicalEventIntentV1 embedded in the new OperationCommandFactV1
 → ACT-005 CanonicalEventJournalWriter（唯一intent drain capability）
 → ACT-005 EventJournalStorePort
    ├→ accepted LeaseStorePort：per-stream sequencing fence
    └→ accepted/idempotency-amended JournalStorePort：one canonical frame append
 → CanonicalEventReceipt
-→ producer command marks only that intent projected
 → ACT-005 CanonicalEventPageReader
 → ACT-006 subscription / ACT-013 replay / ITEM-24 projection
 ```
 
-Application不importHost Store；producer不importevent repository；Domain event codec不做I/O；reader无writer method。`EventIntentDrainPort` 是 producer handoff capability，不是第二queue：pending intent仍在producer唯一aggregate中，ACT-005只接受一条immutable intent并返回receipt。
+Application不importHost Store；producer不importevent repository；Domain event codec不做I/O；reader无writer method。Operation command fact中的intent是唯一durable outbox，不建pending table：drain可重复提交同一immutable intent，Journal retained identity使已提交intent恒replay原receipt，因而无需第二Operation CAS或mutable projected marker。
 
 ### 2.3 producer / consumer矩阵
 
@@ -123,23 +107,28 @@ Application不importHost Store；producer不importevent repository；Domain even
 
 | Source | SHA-256 | 本任务可依赖的事实 |
 |---|---|---|
-| `docs/product/requirements.md` | `01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc` | P0 event/resource/security/recovery结果 |
-| `docs/product/architecture.md` | `7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d` | sole writer、cursor recovery、resource ref-only、external effect边界 |
-| ITEM-04 `plan.md` | `a023c68912f97416ef29540b8096b68b7c2c007fd90620a88f04096c753106c2` | ACT-005四产品文件；fixture producer遗漏 |
-| ITEM-04 `contract.md` | `2c696f27ba54368fcc9d7d94d87e056e7714560fbde6236cdb03f818bbbe91dd` | current public-shaped envelope/read/write；未冻结internal mapping |
-| ITEM-04 `behavior.md` | `baf57d1350b3d008c969533f2d7fcea477647e8d22e81447eeac05c8876af65e` | sequence/crash/redaction/single-owner目标；atomic wording有gap |
-| `WO-ITEM-04-003.md` | `cbb922ee42f32599822eba13d8bfc6cd33ed95675b95568e8ee031ee012c94a9` | Operation pure target；当前未accepted |
-| `WO-ITEM-04-004.md` | `43cbcecad9ea25b94d00a1991c43ad21de785043f7c718743e1a89be6ce33928` | Operation application/repository target；当前未accepted |
-| ITEM-02 `contract.md` | `58ef4bce754b45abaaa67a51ab142513ca62f77ee02254df7484813e584c601b` | accepted Journal/Lease exact Contract；无idempotency |
-| ITEM-02 `behavior.md` | `05ae1a6fff8201ad03e949addf7bf13106bf21941f353e9a692d05518c821e71` | physical CAS/response-loss/lease行为 |
+| `docs/product/requirements.md` | `c90d68e9d535cf79be84b83f4f3f1b41c4a31dab6effbafa78ea8b13f896a762` | P0 event/resource/security/recovery结果 |
+| `docs/product/architecture.md` | `2fa63184a8f04cb9781d66a772eba25cf4ba92bf502b699d9a13402f3b9298f6` | sole writer、cursor recovery、resource ref-only、external effect边界 |
+| ITEM-04 `plan.md` | `128006d46be5b0fc995ddc05b49e8cd85e0cfdc93de635fe0e66bfa89da2a58e` | ACT-005 exact九文件与single aggregate outbox owner |
+| ITEM-04 `contract.md` | `28b6acbc4699f453e69822143a628ef60114c794f4952e464622cee9a2fd7662` | exact outbox/envelope/writer/page-reader/Store mapping |
+| ITEM-04 `behavior.md` | `e453a85f9b12aaf37065a72ce96e3e4236ac8f685eb312ea4514130d4ff85dda` | event lag/no projected CAS/crash/redaction/single-owner |
+| `WO-ITEM-04-003.md` | `2772d2934e2a867e98a052504c3225ca6712d43e26c7be7e33a56706a0d20cfb` | accepted Operation pure source |
+| `WO-ITEM-04-004.md` | `8fe9b4c0d94195282636ab76182db31113fcfd60a095493c7982586894419fcd` | accepted Operation application/repository source |
+| ITEM-02 `contract.md` | `44339dfe4fe0945417f56566ac6b08ae5790ded4da17d6303d1ac4942ba08623` | accepted retained append identity/inspect Contract |
+| ITEM-02 `behavior.md` | `36b60cc839b45187ced72c25cdec157a4cec62a1fd71df4a234d36c3023e1d45` | accepted physical CAS/retained response-loss/lease行为 |
 | `WO-ITEM-02-004.md` | `362020668944c7235c6e8565dd4bad1b81d67efb852213d4aaf94b846c3b7a04` | accepted Journal/Lease implementation handoff |
-| `host/contract.ts` | `fb5651f6d587db71ecd5cbdc65b9f49050b954e42b5a873568d425ef14dcea83` | current Store types |
-| `storage/journal-store.ts` | `3ac83b707aabe619aedfd618d8d200896a16c6ba13f5994a8539fa870ef052ec` | accepted JS Journal primitive |
+| `WO-ITEM-02-004-A.md` | `32ce230dc32e8d47e426224062d139f701d5086a4e3420775a85d43fa4451d40` | done/accepted retained append correction；final Blocker/P1/P2=`0/0/0` |
+| `host/contract.ts` | `d7565bdda9cfe2591e4c39b357e93acd3d66b3dd7fc0627c4fefca56f0bee076` | accepted retained Journal Store types |
+| `storage/journal-store.ts` | `a72efef84be54fafb73d2934b35dd7cb4efa2a9983763f83987367c2dce74eb1` | accepted JS retained Journal primitive |
 | `storage/lease-store.ts` | `45e1ea4e3da7d812d186cf85dbc20a834a3c94745a46bee2c4c79e1eaca1ec8e` | accepted JS Lease primitive |
 | `WO-ITEM-03-010.md` | `7410d91ffbafeb7eac920555dad374393daef232dd567055792504757f4e8290` | Model output→event/resource/terminal sink缺口 |
 | `WO-ITEM-03-013.md` | `b63094921dd4f7d7ba560a38cbdcc5e45462255df165925feb36bf0fedabcd94` | usage receipt先于terminal CAS并只由terminal binding传播 |
 
 任一pin漂移必须先重审blockers、API、fixture与allowlist。未存在的ACT-005 source无权反向定义Contract。
+
+### 2.5 Adeptify迁移分类
+
+本WO分类为 **behavior reference / no-copy**：Adeptify的session event/outbox只能用于核对事件命名与consumer期待，不能作为runtime dependency或源代码来源。Prologue的single Operation aggregate outbox、retained Journal identity、cursor/wire/digest和reader capability均按本Contract独立实现；本WO不产生vendor-in，因此不修改`ITEM-30 .../migration/VENDOR.md`。若执行中发现必须复制Adeptify源码，立即停止并先由ITEM-30建立独立VENDOR correction。
 
 ## 3. 架构位置与调用链
 
@@ -180,12 +169,12 @@ source owner必须接受以下推荐边界，或提供byte-equivalent真实trans
 
 1. ResultResource owner先publish完整manifest，产出exact resource ref+manifest digest；正文仍只在resource。
 2. ITEM-03先幂等commit immutable Usage receipt，产出exact usage ref+receipt digest；orphan receipt在未terminal binding前不可list消费。
-3. Operation application一次aggregate CAS把Attempt/Operation terminal、terminal fingerprint、accepted resource/usage refs+digests和`CanonicalEventIntentV1`写入同一business record。
+3. Operation application一次aggregate CAS把Attempt/Operation state、terminal fingerprint、accepted resource/usage refs+digests和`CanonicalEventIntentV1`写入同一新`OperationCommandFactV1`；command fingerprint必须绑定完整intent。
 4. terminal CAS成功即business truth；event尚未append只表示projection pending，不能回滚terminal、重写usage/result或自动new Attempt。
-5. ACT-005 drain读取immutable intent并append；receipt返回后producer用另一次same-owner CAS只把该intent标为projected并绑定sequence/digest/cursor。
-6. crash after append before mark时，必须由accepted journal idempotency/inspect恢复原receipt；event consumer可重复projection但event不可重复append。
+5. ACT-005 drain读取immutable intent并append；receipt不回写Operation aggregate。再次drain同一fact只通过Journal retained identity返回同一sequence/digest/cursor，write 0。
+6. crash after append beforereceipt时，由accepted Journal retained identity/inspect恢复原receipt；event consumer可重复projection但event不可重复append。
 
-`markReceiving`必须由CTR owner另行裁决：推荐以first content intent durable为transition proof，event append可eventual；若坚持receipt-before-receiving，则Operation command必须保存exact event receipt preimage并覆盖append response-loss。WO内不能混用两种语义。
+`markReceiving`的proof固定为same `mark-receiving` command fact内first-content safe intent durable；event append可eventual。receipt不是Operation transition preimage，event lag不阻塞receiving；不存在receipt-before-receiving分支。
 
 ### 3.3 terminal event safe binding
 
@@ -213,21 +202,31 @@ safe error/reason code, occurredAtMs
 | `test/fixtures/item-04/event-journal-v1.jsonl` | literal closed oracle corpus | candidate生成expected、正文/secret/raw frames |
 | `test/item-04/event-journal.test.ts` | pure/application/store/fixture/conformance tests | fake accepted predecessor、network/real key依赖 |
 
-### 4.2 intent/outbox state
+### 4.2 single Operation aggregate outbox
 
-本WO不拥有producer aggregate，但要求其source amendment提供closed状态：
+`OperationCommandFactV1` additive增加optional `eventIntent`，不是第二record/ledger：
 
 ```ts
-type EventIntentProjectionState =
-  | Readonly<{ kind: "pending"; intent: CanonicalEventIntentV1 }>
-  | Readonly<{ kind: "projected"; intent: CanonicalEventIntentV1; receipt: CanonicalEventReceipt }>;
+export interface OperationCommandFactV1 {
+  readonly schemaVersion: 1;
+  readonly commandId: `sha256:${string}`;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly kind: OperationCommandKindV1;
+  readonly acceptedClock: OperationAcceptedClockV1;
+  readonly committedOperationRef: ExactRef<"operation">;
+  readonly changedAttemptRef?: ExactRef<"attempt">;
+  readonly eventIntent?: CanonicalEventIntentV1;
+}
 ```
 
-合法edge只有`pending → projected`且receipt必须绑定same eventId/streamRef/intent fingerprint。same receipt replay为no-op；different receipt、sequence或digest为source mismatch。不存在`failed`后丢弃intent、projected→pending、rewrite payload或另建eventId。扫描pending intent、排程与producer CAS由对应business aggregate owner负责；ACT-005 writer对单intent原子工作。
+- `mark-receiving`、`settle-attempt`、`mark-unknown`、`reconcile-attempt`、`cancel-operation`、`fail-validation` command必须携带exactly one intent；其他command不携带。
+- intent `source.ref` exact等于`committedOperationRef`，其`operationRef`相同；有`attemptRef`时exact等于`changedAttemptRef`。`occurredAtMs`等于fact accepted Clock wall time；event ID deterministic等于command ID去掉`sha256:`后加`evt_`前缀，intent fingerprint进入command fingerprint preimage。
+- aggregate validator要求old facts byte-equivalent retained；new fact/intention与post-Operation state relation exact。same command replay只读同fact，changed intent命中command fingerprint conflict。
+- intent永远immutable，不增加`projected`mutation。drain枚举当前aggregate facts的intent只读projection；Journal retained row是projection truth。该设计保持Atomic revision=Operation revision=commandFacts length，不引入额外CAS、状态edge或依赖环。
 
 ### 4.3 stream topology目标
 
-推荐source amendment固定：
+current source固定：
 
 - 每个exact Session revision family只有一个canonical event stream；`streamRef.kind="event-stream"`。
 - `streamRef.id = sessionRef.id`，`streamRef.revision`是journal generation，初始`1`；archive/restore不换generation，purge后不可复用旧ID，migration/repair换generation须显式receipt。
@@ -236,7 +235,6 @@ type EventIntentProjectionState =
 - read必须携带exact streamRef；operationRef/attemptRef只是event-level filter并必须属于该stream的accepted relation。
 - `journalGeneration = streamRef.revision`；cursor跨generation稳定`CURSOR_INVALID`，不自动跳latest。
 
-如果 source owner不接受上述mapping，必须给出同等唯一stream locator、generation lifecycle与purge/migration规则后才能开工。
 
 ### 4.4 sequence / append算法
 
@@ -270,7 +268,7 @@ type EventIntentProjectionState =
 | lease lost after append | event immutable；inspect/replay原receipt，不append第二条 |
 | process restart | 无Memory state依赖；从durable intent + idempotency/Journal inspection恢复 |
 
-CAS术语只指Journal expected physical offset与accepted idempotency primitive；ACT-005不得新增Atomic event head/index。producer projected mark的business CAS归producer owner，不在本WO实现。
+CAS术语只指Journal expected physical offset与accepted retained identity primitive；ACT-005不得新增Atomic event head/index或producer projected mark。
 
 ### 4.6 lease lifecycle
 
@@ -296,7 +294,7 @@ source owner必须接受以下从先到后的唯一precedence；上一层失败�
 9. append outcome unknown → `RECONCILIATION_REQUIRED`，`retry="after_reconcile"`；不换key、不自动append。
 10. definite storage unavailable before write → source必须新增/复用稳定unavailable code；不能误报`EVENT_INVALID`。
 
-current `SessionOperationError`没有足够的append storage/lease distinctions，因此第7～10项未accepted前不能实现。错误context最多含safe exact event/stream/operation/attempt ref与last verified cursor；禁止bytes、payload正文、raw key、owner digest、streamKey、physical offset、lease、path或cause message。
+错误只使用CTR-ITEM-04-003与accepted ITEM-02 stable mappings；错误context最多含safe exact event/stream/operation/attempt ref与last verified cursor，禁止bytes、payload正文、raw key、owner digest、streamKey、physical offset、lease、path或cause message。
 
 ### 4.8 cancel / timeout / crash / restart
 
@@ -306,7 +304,7 @@ current `SessionOperationError`没有足够的append storage/lease distinctions�
 - crash before lease/acquire：零write；same durable intent重调。
 - crash after lease before append：Journal零write；lease expiry/takeover后same intent恢复。
 - crash after append before receipt：inspection重建same receipt；不能回滚frame。
-- crash after receipt before producer projected mark：pending intent重投，writer idem replay原receipt，producer CAS mark projected。
+- crash after append before receipt：same immutable fact重投，writer retained identity replay原receipt；Operation write 0。
 - corrupt/gap/different bytes：停止该stream后续append，`reconciliation_required/repair_storage`；不能跳过sequence。
 - restart不使用process cache、timer或replayed Model/Tool/Effect调用；external effect call count 0。
 
@@ -322,7 +320,19 @@ read exact顺序：validate input/cursor → bind owner/stream/filter/generation
 
 ## 5. Contract
 
-以下是推荐上收至 CTR-ITEM-04-003 的 exact target；在source owner接受前属于proposal，不是可编码API。
+以下是current CTR-ITEM-04-003的exact implementation Contract；执行只等待ITEM-02 retained Journal primitive accepted。
+
+### CTR-ITEM-04-003
+
+**Surface：** ITEM-04 internal `CanonicalEventJournalWriter`、zero-write `CanonicalEventPageReader`、pure event codec/payload registry与internal `EventJournalStorePort`；ACT-005不含subscribe/public writer。
+
+**输入 / 输出：** producer传同一Operation aggregate内持久化的exact `CanonicalEventIntentV1`，writer分配sequence并返回`CanonicalEventReceipt`；reader要求exact streamRef、optional operation/attempt filter、opaque cursor与limit `1..200`，返回verified immutable page。
+
+**稳定错误：** `EVENT_INVALID`、`IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`、`EVENT_GAP`、`EVENT_SEQUENCE_CONFLICT`、`RECONCILIATION_REQUIRED`及accepted ITEM-02 Lease/Storage safe errors；上一层失败使下一层I/O 0。
+
+**Mock / 消费方：** exact 100-case `FX-ITEM-04-004`、accepted Journal/Lease fake与independent Node SHA oracle；producer Items只消费internal writer，ACT-006/013与ITEM-24只消费reader/cursor。
+
+**版本：** Operation aggregate event-intent extension、event envelope、cursor、payload registry均schema `1`；sequence/generation/digest/Port method set变化breaking。execution只阻塞于`WO-ITEM-02-004-A accepted`。
 
 ### 5.1 Domain target declarations
 
@@ -346,9 +356,10 @@ export interface CanonicalEventIntentV1 {
   readonly safePayload: SafeEventValue;
   readonly payloadSchemaVersion: number;
   readonly source: Readonly<{
-    kind: "business-aggregate";
-    ref: ExactRef<string>;
-    valueDigest: `sha256:${string}`;
+    kind: "operation-command-fact";
+    ref: ExactRef<"operation">;
+    commandId: `sha256:${string}`;
+    commandFingerprint: `sha256:${string}`;
   }>;
 }
 
@@ -500,7 +511,7 @@ export function createEventJournalStore(input: Readonly<{
 }>): EventJournalStorePort;
 ```
 
-`append`在repository持有stream lease并读到tail后调用pure `materializeCanonicalEvent`与encoder；Application不会先猜sequence/prevDigest。`inspect`只有在`BLOCK-04-005-05`的accepted durable idempotency primitive存在后才可实现；不得用每次from-zero scan。Store factory internal-only，不从package public export。event/bytes必须fresh copy，caller mutation不影响write/read。
+`append`在repository持有stream lease并读到tail后调用pure `materializeCanonicalEvent`与encoder；Application不会先猜sequence/prevDigest。`inspect`唯一映射到`WO-ITEM-02-004-A`的retained `JournalStorePort.inspectAppend`，不得用from-zero scan。Store factory internal-only，不从package public export。event/bytes必须fresh copy，caller mutation不影响write/read。
 
 ### 5.5 payload registry与unknown source event
 
@@ -616,18 +627,18 @@ interface EventJournalFixtureCaseV1 {
 `InitialJournalV1/EventCommandV1/EventScheduleStepV1/EventExpectedV1`必须是CTR接受的closed discriminated unions，不允许generic object/path/patch/eval。schedule只允许：
 
 ```text
-validate | fifo.enter | lease.acquire | journal.read | journal.append |
-journal.response_lost | journal.inspect | lease.release | producer.mark |
+validate | operation.fact.commit | operation.fact.read | fifo.enter | lease.acquire |
+journal.read | journal.append | journal.response_lost | journal.inspect | lease.release |
 restart | cursor.verify | return
 ```
 
-expected必须literal列出result variant或stable error、event/Journal digests、sequence/cursor、final literal journal entries、producer mark、Domain/Lease/Journal/read/append/inspect/Clock/Operation/Result/Usage/external effect call counts。不可只写`success:true`。
+expected必须literal列出result variant或stable error、event/Journal digests、sequence/cursor、final literal journal entries、Operation fact/intent relation、Domain/Lease/Journal/read/append/inspect/Clock/Operation/Result/Usage/external effect call counts。不可只写`success:true`。
 
 ### 7.2 exact case counts
 
 - `append`: exact `28`。empty/next append、multiple kinds、optional refs、first/next prevDigest、16KiB boundary、same idem replay、changed conflict、semantic/journal digest distinction、filtered refs与typed registry。
 - `readCursor`: exact `16`。initial/page/end、exclusive reconnect、sparse filter、operation/attempt filter、foreign stream/filter/generation、bad grammar、anchor missing/digest mismatch、gap/corrupt、limit 1/200/0/201。
-- `recovery`: exact `16`。before/after lease、tail read、idem reserve、Journal append、append response、producer mark、release的crash/response-loss与same/new runtime restart；unknown never duplicate。
+- `recovery`: exact `16`。before/after Operation fact commit、lease、tail read、retained inspect、Journal append/response、release的crash/response-loss与same/new runtime restart；unknown never duplicate。
 - `concurrencyLease`: exact `16`。same event same/different fingerprint、same stream two intents FIFO、two runtime lease race、old fence、exact expiry takeover、CAS loser、different stream parallel、late response与gap stop。
 - `descriptorSecurity`: exact `24`。missing/extra/symbol/inherited/accessor/class/array/throwing Proxy/getter0/undefined/caller mutation/freeze，invalid ref/id/kind/version/time/number/depth/nodes/key/string/size，secret/body/path/raw frame/forged source receipt。
 - total exact `100` case lines + `1` header line。JSONL不能表示getter/Proxy/symbol/-0/bigint时，command用closed constructor discriminant，由test boundary构造，仍只计一个caseId。
@@ -666,9 +677,13 @@ packages/sdk/src/session/application/event-journal.ts
 packages/sdk/src/session/ports/event-journal-store.ts
 packages/sdk/test/fixtures/item-04/event-journal-v1.jsonl
 packages/sdk/test/item-04/event-journal.test.ts
+packages/sdk/src/session/application/operation-service.ts
+packages/sdk/src/session/ports/operation-repository.ts
+packages/sdk/test/fixtures/item-04/operation-service-v1.json
+packages/sdk/test/item-04/operation-service.test.ts
 ```
 
-current Plan漏fixture，因此上述allowlist当前**不生效**。设计阶段本轮只允许本 `WO-ITEM-04-005.md` 与ITEM-04 `README.md`状态投影。
+上述exact九文件allowlist已由Plan rc.11接受；四个ACT-004 shared files只允许additive event-intent/fact relation与对应existing fixture/test变更，必须串行消费accepted WO004，不能改既有Operation state/error/CAS/lease语义。
 
 execution exact denylist：
 
@@ -676,8 +691,6 @@ execution exact denylist：
 packages/sdk/src/session/domain/operation*.ts
 packages/sdk/src/session/domain/attempt.ts
 packages/sdk/src/session/domain/transitions.ts
-packages/sdk/src/session/application/operation-service.ts
-packages/sdk/src/session/ports/operation-repository.ts
 packages/sdk/src/session/application/event-subscription.ts
 packages/sdk/src/session/application/resource-*.ts
 packages/sdk/src/session/ports/resource-*.ts
@@ -698,16 +711,16 @@ docs/product/**
 docs/items/ITEM-*/**
 ```
 
-例外仅为设计阶段本页/README；任何ITEM-02 primitive amendment、CTR/Behavior/Plan修订必须由对应owner先单独accepted并重新pin，不能夹进ACT-005 execution。
+任何ITEM-02 primitive amendment不得夹进ACT-005 execution；WO-ITEM-02-004-A必须先独立accepted。
 
 ### 7.6 direct validation argv
 
-下列命令只在全部blockers关闭、五个allowlist文件及accepted predecessor存在后执行。cwd固定`/Users/yijunwang/code/prologue`，env固定`CI=1`、`NO_COLOR=1`；逐元素原样传参，不经shell重组。
+下列命令只在唯一blocker关闭、九个allowlist文件及accepted predecessor存在后执行。cwd固定`/Users/yijunwang/code/prologue`，env固定`CI=1`、`NO_COLOR=1`；逐元素原样传参，不经shell重组。
 
 #### 7.6.1 focused Vitest
 
 ```json
-["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-04/event-journal.test.ts"]
+["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-04/event-journal.test.ts","packages/sdk/test/item-04/operation-service.test.ts"]
 ```
 
 - timeout `240000 ms`；success exit `0`，exact 100 cases全部执行，no skip/todo/only。
@@ -731,7 +744,7 @@ docs/items/ITEM-*/**
 #### 7.6.4 direct ES2024 strict TypeScript
 
 ```json
-["node","node_modules/typescript/bin/tsc","--noEmit","--noEmitOnError","--target","ES2024","--lib","ES2024","--module","NodeNext","--moduleResolution","NodeNext","--strict","--noUncheckedIndexedAccess","--exactOptionalPropertyTypes","--useUnknownInCatchVariables","--verbatimModuleSyntax","--isolatedModules","--forceConsistentCasingInFileNames","--resolveJsonModule","--skipLibCheck","false","--types","node,vitest/globals","packages/sdk/src/kernel/identity.ts","packages/sdk/src/host/contract.ts","packages/sdk/src/storage/journal-store.ts","packages/sdk/src/storage/lease-store.ts","packages/sdk/src/session/domain/event.ts","packages/sdk/src/session/application/event-journal.ts","packages/sdk/src/session/ports/event-journal-store.ts","packages/sdk/test/item-04/event-journal.test.ts"]
+["node","node_modules/typescript/bin/tsc","--noEmit","--noEmitOnError","--target","ES2024","--lib","ES2024","--module","NodeNext","--moduleResolution","NodeNext","--strict","--noUncheckedIndexedAccess","--exactOptionalPropertyTypes","--useUnknownInCatchVariables","--verbatimModuleSyntax","--isolatedModules","--forceConsistentCasingInFileNames","--resolveJsonModule","--skipLibCheck","false","--types","node,vitest/globals","packages/sdk/src/kernel/identity.ts","packages/sdk/src/host/contract.ts","packages/sdk/src/storage/journal-store.ts","packages/sdk/src/storage/lease-store.ts","packages/sdk/src/session/domain/event.ts","packages/sdk/src/session/application/event-journal.ts","packages/sdk/src/session/ports/event-journal-store.ts","packages/sdk/src/session/application/operation-service.ts","packages/sdk/src/session/ports/operation-repository.ts","packages/sdk/test/item-04/event-journal.test.ts","packages/sdk/test/item-04/operation-service.test.ts"]
 ```
 
 - timeout `240000 ms`；success exit `0`，no emit/diagnostic/ambient tsconfig drift。
@@ -739,7 +752,7 @@ docs/items/ITEM-*/**
 #### 7.6.5 direct source-conformance Node
 
 ```json
-["node","--input-type=module","--eval","import fs from 'node:fs';const d=fs.readFileSync('packages/sdk/src/session/domain/event.ts','utf8');const a=fs.readFileSync('packages/sdk/src/session/application/event-journal.ts','utf8');const p=fs.readFileSync('packages/sdk/src/session/ports/event-journal-store.ts','utf8');for(const q of ['Date.now','Math.random','fetch(','node:fs','node:path','Record<string, unknown>',': any',' as any','as unknown as'])if(d.includes(q)||a.includes(q)||p.includes(q))throw new Error(q);for(const q of ['JournalStorePort','LeaseStorePort','physicalOffset','streamKey'])if(a.includes(q))throw new Error('application:'+q);for(const q of ['subscribe(','OperationRepository','ResultResourceApi','UsageReceipt','Provider','ToolExecutor','EffectPipeline'])if(d.includes(q)||a.includes(q)||p.includes(q))throw new Error('forbidden:'+q);"]
+["node","--input-type=module","--eval","import fs from 'node:fs';const d=fs.readFileSync('packages/sdk/src/session/domain/event.ts','utf8');const a=fs.readFileSync('packages/sdk/src/session/application/event-journal.ts','utf8');const p=fs.readFileSync('packages/sdk/src/session/ports/event-journal-store.ts','utf8');const o=fs.readFileSync('packages/sdk/src/session/application/operation-service.ts','utf8');const r=fs.readFileSync('packages/sdk/src/session/ports/operation-repository.ts','utf8');for(const q of ['Date.now','Math.random','fetch(','node:fs','node:path','Record<string, unknown>',': any',' as any','as unknown as'])if(d.includes(q)||a.includes(q)||p.includes(q)||o.includes(q)||r.includes(q))throw new Error(q);for(const q of ['JournalStorePort','LeaseStorePort','physicalOffset','streamKey'])if(a.includes(q)||o.includes(q))throw new Error('application:'+q);for(const q of ['subscribe(','ResultResourceApi','UsageReceipt','Provider','ToolExecutor','EffectPipeline'])if(d.includes(q)||a.includes(q)||p.includes(q))throw new Error('forbidden:'+q);for(const q of ['eventIntent','commandFingerprint'])if(!o.includes(q)||!r.includes(q))throw new Error('outbox:'+q);"]
 ```
 
 - timeout `60000 ms`；success exit `0`。accepted source若使用不同format，先修订本argv；不能删除gate。
@@ -755,7 +768,7 @@ docs/items/ITEM-*/**
 #### 7.6.7 scoped whitespace
 
 ```json
-["git","diff","--check","--","packages/sdk/src/session/domain/event.ts","packages/sdk/src/session/application/event-journal.ts","packages/sdk/src/session/ports/event-journal-store.ts","packages/sdk/test/fixtures/item-04/event-journal-v1.jsonl","packages/sdk/test/item-04/event-journal.test.ts"]
+["git","diff","--check","--","packages/sdk/src/session/domain/event.ts","packages/sdk/src/session/application/event-journal.ts","packages/sdk/src/session/ports/event-journal-store.ts","packages/sdk/test/fixtures/item-04/event-journal-v1.jsonl","packages/sdk/test/item-04/event-journal.test.ts","packages/sdk/src/session/application/operation-service.ts","packages/sdk/src/session/ports/operation-repository.ts","packages/sdk/test/fixtures/item-04/operation-service-v1.json","packages/sdk/test/item-04/operation-service.test.ts"]
 ```
 
 - timeout `60000 ms`；success exit `0`。
@@ -769,35 +782,35 @@ docs/items/ITEM-*/**
 | 最后known fence | restart inspection | 唯一后续 | 禁止 |
 |---|---|---|---|
 | intent未durable | producer business aggregate无intent | producer按原business command恢复 | ACT-005合成intent |
-| intent pending，lease未得 | producer intent | same intent调用writer | new eventId/key |
+| fact+intent durable，lease未得 | Operation command fact | same intent调用writer | new eventId/key |
 | lease得，append未开始 | Journal/idempotency absent | expiry/takeover后same intent | old fence append |
 | append可能提交、response lost | idem receipt + exact offset bytes | same bytes重建receipt；不确定则reconcile | blind retry/next sequence |
-| append known，producer mark未提交 | committed event + pending intent | idem replayreceipt，再CAS mark | duplicate event |
-| producer marked projected | exact receipt | replay原result，write 0 | rewrite payload/cursor |
+| append known但receipt未交付 | retained row + exact entry | replay原receipt；Operation write 0 | duplicate event/projected CAS |
 | journal gap/corrupt | verified prefix + first bad offset内部事实 | stop stream/repair storage | skip gap/continue |
 | lease release response lost | committed event receipt | return known result；lease自然过期 | 回滚event |
 
 ### 8.2 Definition of Done
 
-- [ ] `DOD-01` 第0节23个blocker均由唯一source owner关闭并重新pin；WO-003/004及任何Journal idem amendment真实accepted。
-- [ ] `DOD-02` CTR明确writer/page-reader/subscriber split；consumer拿不到sequence/physical offset/lease/store或second writer。
-- [ ] `DOD-03` exact intent/event/receipt/page/cursor/payload registry/API/Port declarations与版本落入Contract，no generic/unbounded T。
-- [ ] `DOD-04` business terminal+intent transaction与event eventual projection落入Architecture/Behavior；event lag不回滚terminal/result/usage。
-- [ ] `DOD-05` stream/generation/key/sequence-offset/prevDigest/wire/digest/cursor规则byte exact且independent oracle通过。
-- [ ] `DOD-06` same identity replay、changed conflict、FIFO/lease/CAS、response-loss/restart不依赖Memory map、unbounded scan或第二ledger。
-- [ ] `DOD-07` all descriptor/security/16KiB cases通过；正文/raw frame/secret/path/owner/lease/physical offset零泄漏。
-- [ ] `DOD-08` exact 100-case fixture、focused suite、predecessor/Journal regression、ES2024 strict TS、source-conformance、JSONL与whitespace argv全部exit0。
-- [ ] `DOD-09` allowlist exact五文件；Git diff无denylist/source owner越界，无artifact/evidence目录。
-- [ ] `DOD-10` ACT-006/009/011/013与ITEM-03/08/10/24 handoff记录writer/reader capability、cursor/sequence类型和pending-intent recovery，无未决second owner。
+- [x] `DOD-01` accepted WO-003/004保持green；WO-ITEM-02-004-A真实`done/accepted`，final Blocker/P1/P2=`0/0/0`。
+- [x] `DOD-02` CTR明确writer/page-reader/subscriber split；consumer拿不到sequence/physical offset/lease/store或second writer。
+- [x] `DOD-03` exact intent/event/receipt/page/cursor/payload registry/API/Port declarations与版本落入Contract，no generic/unbounded T。
+- [x] `DOD-04` Operation command fact+intent同single aggregate commit；无projected CAS；event eventual projection lag不回滚terminal/result/usage。
+- [x] `DOD-05` stream/generation/key/sequence-offset/prevDigest/wire/digest/cursor规则byte exact且independent oracle通过。
+- [x] `DOD-06` same identity replay、changed conflict、FIFO/lease/CAS、response-loss/restart不依赖Memory map、unbounded scan或第二ledger。
+- [x] `DOD-07` all descriptor/security/16KiB cases通过；正文/raw frame/secret/path/owner/lease/physical offset零泄漏。
+- [x] `DOD-08` exact 100-case fixture、focused suite、predecessor/Journal regression、ES2024 strict TS、source-conformance、JSONL与whitespace argv全部exit0。
+- [x] `DOD-09` allowlist exact九文件；ACT-004 shared四文件只做outbox additive correction；Git diff无其他越界或artifact/evidence目录。
+- [x] `DOD-10` ACT-006/009/011/013与ITEM-03/08/10/24 handoff记录writer/reader capability、cursor/sequence类型和pending-intent recovery，无未决second owner。
 
 ### 8.3 Handoff
 
-执行完成只交付：五个allowlist文件、测试/类型检查/Git diff结果和仍未决问题。ACT-006接收page-reader与cursor，不接收Journal/Lease；ACT-009接收known receipt/gap/reconcile fact，不执行append；ACT-011接收canonical frame/sequence-offset fixture；ACT-013/ITEM-24只接收reader；producer Items只接收narrow writer/intent receipt。
+执行完成只交付：九个allowlist文件、测试/类型检查/Git diff结果和仍未决问题。ACT-006接收page-reader与cursor，不接收Journal/Lease；ACT-009接收known receipt/gap/reconcile fact，不执行append；ACT-011接收canonical frame/sequence-offset fixture；ACT-013/ITEM-24只接收reader；producer Items只接收narrow writer与fact-embedded intent。
+
+最终独立验收：`ACCEPT`，Blocker/P1/P2=`0/0/0`。Focused event+Operation `134/134`、Journal/Lease `17/17`、Operation predecessor `74/74`，strict TypeScript、source conformance、fixture 101-row closed gate与exact9 diff-check全部通过。100行fixture逐行消费initial state、真实ordered schedule、完整result/calls/append/final entries；nested revoked Proxy稳定`EVENT_INVALID`且I/O为0，application/store/lease telemetry分层后乱序与重复阶段不能伪装FIFO。
 
 ## 9. 开工顺序
 
-1. 保持本WO `incomplete / blocked`，先按第0节解锁顺序关闭source，不写产品/fixture/test。
-2. source accepted后重新读取全部pins、direct predecessors和consumer Contract；任何漂移重新审计。
-3. reviewer逐项确认第5节exact declarations、事务边界、error precedence、fixture counts和五文件allowlist，再把设计状态改为`ready`。
-4. 只有WO-003/004与storage amendment accepted、页首`ready / ready`时，执行者按allowlist实现并运行第7.6节全部direct argv。
-5. handoff后才允许设计/执行WO-ITEM-04-006；不得在本WO提前实现subscription或扩到后续Action。
+1. 确认本WO `ready / ready`、WO-ITEM-02-004-A `done/accepted`并重读current Port symbols/direct gates；若actual export漂移则零写停报。
+2. Terra按exact九文件先完成Operation fact+intent vertical slice与existing regression，再实现event codec/store/writer/page reader与100-case fixture。
+3. 运行第7.6节全部direct argv；Sol按single aggregate/no projected CAS/retained Journal relation独立验收。
+4. 本WO accepted后才推进WO-ITEM-04-006；不得提前实现subscription或扩到后续Action。

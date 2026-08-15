@@ -2043,15 +2043,35 @@ describe("CTR-ITEM-04-001-A Session Domain source conformance", () => {
   it("[AMENDMENT-03] holds both Domain sources to kernel-only type imports and zero forbidden edges", async () => {
     const fixture = await loadSourceConformanceFixture();
     const records = await scanDomainSources();
-    expect(records.map((record) => record.source)).toEqual(fixture.imports.map((row) => row.source));
+    const isForbiddenModuleSpecifier = (specifier: string): boolean =>
+      fixture.forbiddenDependencySegments.some((segment) => specifier.includes(segment));
+
+    expect(records.map((record) => record.source)).toEqual(expect.arrayContaining([
+      "packages/sdk/src/session/domain/attempt.ts",
+      "packages/sdk/src/session/domain/operation.ts",
+      "packages/sdk/src/session/domain/transitions.ts",
+    ]));
 
     for (const row of fixture.imports) {
       const record = sourceRecord(records, row.source);
       expect(typeOnlyImportedNames(record.sourceFile, row.moduleSpecifier)).toEqual(row.typeNames);
+    }
+
+    for (const record of records) {
       for (const specifier of allModuleSpecifiers(record.sourceFile)) {
-        expect(fixture.forbiddenDependencySegments.some((segment) => specifier.includes(segment))).toBe(false);
+        expect(isForbiddenModuleSpecifier(specifier)).toBe(false);
       }
     }
+
+    const syntheticForbiddenSource = ts.createSourceFile(
+      "synthetic-forbidden-import.ts",
+      'import type { ForbiddenPort } from "../ports/forbidden-port.js";\n',
+      ts.ScriptTarget.ES2024,
+      true,
+      ts.ScriptKind.TS,
+    );
+    expect(parseDiagnosticsOf(syntheticForbiddenSource)).toEqual([]);
+    expect(allModuleSpecifiers(syntheticForbiddenSource).some(isForbiddenModuleSpecifier)).toBe(true);
 
     const operation = sourceRecord(records, "packages/sdk/src/session/domain/operation-ref.ts");
     const operationFirstStatement = operation.sourceFile.statements[0];

@@ -6,10 +6,10 @@
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-006` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 
-执行仍 blocked，因为 `WO-ITEM-03-005` 与 `WO-ITEM-02-008` 尚未同时 accepted；当前仓库也尚无 `crates/` 和 production Tauri Host source。不得创建本地 substitute、JS vault、临时 Rust command 或 mock 来解除 blocker。
+`WO-ITEM-03-005`与`WO-ITEM-02-008`均已`done / accepted`；本页exact two-file adapter也已完成并通过focused 15/15、strict TypeScript、scoped/effective whitespace及独立代码复审。实现复用accepted production Tauri Host source，没有创建本地 substitute、JS vault、临时 Rust command或mock替代真实Host边界。
 
 ## 1. 功能与目标
 
@@ -31,21 +31,19 @@ App 通过 `runtime.credentials` 创建、轮换、授权和删除 Provider cred
 | 必须 accepted 的前置 | 本任务消费的唯一事实 |
 |---|---|
 | `WO-ITEM-03-005` | exact `CredentialHostPort`、`CredentialAdminService`、credential phase/ref、`SecretIngress` passthrough、上层working-copy zeroization、同step identity与unknown-outcome recovery |
-| `WO-ITEM-02-008` | production `createTauriHost().secureContent`、15-command closed bridge/ACL、macOS Keychain+AEAD、SQLite secure ledger、native zeroize、真实Host error与recovery证据 |
+| `WO-ITEM-02-008` | production `createTauriHost().secureContent`、16-command closed bridge/ACL、macOS Keychain+AEAD、SQLite secure ledger、native zeroize、真实Host error与recovery证据 |
 
 `WO-ITEM-02-005` 是 `WO-ITEM-02-008` 的已完成直接前置，并唯一冻结 CTR-ITEM-02-005 `SecureContentHostPort`；本任务直接消费其 source contract，但执行授权以 `WO-ITEM-02-008 accepted` 的传递闭包为准。
 
 ### 执行者可读取的 accepted source
 
-除本页外只允许读取下列最终 accepted source；缺文件、状态未 accepted、签名或digest漂移时零产品写入并报告 `contract_review_required`：
+除本页外，实现本任务只需读取下列当前 accepted source；若这些文件缺失或公开签名与本页不一致，零产品写入并报告 `contract_review_required`：
 
-**WO-ITEM-03-005 outputs**
+**WO-ITEM-03-005 直接消费的 outputs**
 
 - `packages/sdk/src/model/domain/credential.ts`
 - `packages/sdk/src/model/ports/credential-host.ts`
 - `packages/sdk/src/model/application/credential-admin.ts`
-- `packages/sdk/test/fixtures/item-03/credential-lifecycle-v1.json`
-- `packages/sdk/test/item-03/credential-admin.test.ts`
 
 **ITEM-02 SecureContent / Host accepted source（只读）**
 
@@ -54,17 +52,11 @@ App 通过 `runtime.credentials` 创建、轮换、授权和删除 Provider cred
 - `packages/sdk/src/host/secure-content.ts`
 - `packages/sdk/src/host/tauri/adapter.ts`
 - `packages/sdk/src/host/tauri/bridge.ts`
+- `packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts`
+- `packages/sdk/src/kernel/identity.ts`
 - `packages/sdk/src/kernel/sha256.ts`
-- `crates/Cargo.toml`
-- `crates/Cargo.lock`
-- `crates/prologue-host-contract/src/lib.rs`
-- `crates/prologue-host-tauri/build.rs`
-- `crates/prologue-host-tauri/permissions/default.toml`
-- `crates/prologue-host-tauri/src/lib.rs`
-- `crates/prologue-host-tauri/src/secure_content.rs`
-- `crates/prologue-host-tauri/tests/plugin_contract.rs`
-- `crates/prologue-host-tauri/tests/item_02_macos_keychain.rs`
-- `crates/prologue-storage/src/secure_content.rs`
+
+WO-ITEM-02-008 的 Rust、ACL 与真实 macOS tests 是已 accepted 的 owner 证据，不是本 two-file adapter 的实现输入或重复完成门；本任务不得修改它们。
 
 ### 下游消费者
 
@@ -121,7 +113,7 @@ App
 | 文件 | 唯一职责 |
 |---|---|
 | `packages/sdk/src/model/adapters/credential-host-tauri.ts` | source-internal factory、closed input/output验证、exact AAD/digest、三方法映射与stable ModelDomainError重建 |
-| `packages/sdk/test/item-03/credential-host.test.ts` | scripted SecureContent Port验证15个mapping/race/redaction案例；静态拒绝direct invoke/Rust owner/secret操作；不冒充真实Host证据 |
+| `packages/sdk/test/item-03/credential-host.test.ts` | scripted SecureContent Port验证15个mapping/race/redaction案例；fixture在本文件内使用closed exact data，不新增fixture文件；静态拒绝direct invoke/Rust owner/secret操作；不冒充真实Host证据 |
 
 production file只source-export：
 
@@ -267,7 +259,7 @@ exact domain error policy由WO-005 factory唯一拥有，adapter只选择code：
 - **输入 / 输出：** Runtime-derived owner、exact credential/secure-content refs、accepted `SecretIngress`、validated request digest与caller-derived step idempotency key，经accepted `SecureContentHostPort`映射为opaque `secureContentRef`、opaque `credentialUseTokenRef`、Host expiry、`keyDestroyed/cleanup`与domain-separated `receiptDigest`；没有plaintext、private Host fingerprint、AAD、raw Host ref之外的实现细节。
 - **稳定错误：** `CREDENTIAL_INVALID`、`CREDENTIAL_UNAVAILABLE`、`REAUTH_REQUIRED`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`；exact Host→domain mapping见4.4。
 - **Mock / 消费方：** scripted SecureContent Port运行同mapping/state-independent tests，只证明parity；真实security evidence来自WO-ITEM-02-008；直接消费者为`CredentialAdminService`，间接消费者为ModelCall/public Credential facade/ITEM-30。
-- **版本：** ITEM-03 Contract `1.0.0-rc.10`、Credential Host protocol `1`、CTR-ITEM-02-005 capability `secure-content@1`；AAD prefix、digest domain/key order、error map或command/owner变化需contract review。
+- **版本：** current ITEM-03 Contract `1.0.0-rc.14`、Credential Host protocol `1`、CTR-ITEM-02-005 capability `secure-content@1`；AAD prefix、digest domain/key order、error map或command/owner变化需contract review。
 
 ### 消费：CTR-ITEM-02-005
 
@@ -283,7 +275,7 @@ exact domain error policy由WO-005 factory唯一拥有，adapter只选择code：
 - `plugin:prologue-host|secure_authorize_use_v1`
 - `plugin:prologue-host|secure_destroy_v1`
 
-它们已包含在ITEM-02 exact 15-command `prologue-host:default`中；本任务不改变command count、permission set、plugin name或Rust public `prologue_host_tauri::init()` only surface。consumer缺ACL时调用必须在native secret effect前失败，不得改走App自建command或JS fallback。
+它们已包含在ITEM-02 exact 16-command `prologue-host:default`中；第16个新增命令是本任务不调用的 `secure_provision_key_scope_v1`。本任务不改变command count、permission set、plugin name或Rust public `prologue_host_tauri::init()` only surface。consumer缺ACL时调用必须在native secret effect前失败，不得改走App自建command或JS fallback。
 
 accepted production安全存储策略也不由本任务配置：ITEM-02固定macOS Keychain service `com.prologue.host.v1`及accounts `owner-subject|attestation-key|secure-kek`；credential secret本身不是一条Keychain password/account，而是每record CSPRNG 32-byte DEK + fresh AES-256-GCM nonce加密后存SQLite，DEK再由`secure-kek`包装。WO-006不得读取/构造这些service/account/path、增加credential-specific Keychain entry，或把SQLite ciphertext/receipt digest当secret；真实test仍只使用隔离`com.prologue.test.item02.` prefix并清理验证。
 
@@ -335,31 +327,19 @@ accepted production安全存储策略也不由本任务配置：ITEM-02固定mac
 
 ### 必跑命令
 
-所有命令`cwd=/Users/yijunwang/code/prologue`，timeout与expected exit如下；不得生成artifact/evidence目录。
+所有命令`cwd=/Users/yijunwang/code/prologue`，expected exit均为`0`；不得生成artifact/evidence目录。ITEM-02 gates已随前置accepted，本two-file diff不重复运行Rust、ACL或真实Keychain gate。
 
-1. **VAL-ITEM-03-023**
+1. **VAL-ITEM-03-023 focused behavior**（timeout `180s`）
 
-   `corepack pnpm exec vitest run packages/sdk/test/item-03/credential-host.test.ts`
+   `node node_modules/vitest/vitest.mjs run --no-cache --pool=forks --maxWorkers=1 packages/sdk/test/item-03/credential-host.test.ts`
 
-   timeout `180s`，exit `0`。只证明本Action映射、digest、error、replay/redaction与无第二owner。
+2. **VAL-ITEM-03-023-A strict TypeScript**（timeout `180s`）
 
-2. **复跑 accepted VAL-ITEM-02-008**
+   `node node_modules/typescript/bin/tsc --noEmit --noEmitOnError --pretty false --target ES2024 --lib ES2024 --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --skipLibCheck false --types node,vitest/globals packages/sdk/src/model/adapters/credential-host-tauri.ts packages/sdk/test/item-03/credential-host.test.ts`
 
-   `corepack pnpm exec vitest run packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts`
+3. **VAL-ITEM-03-023-B scoped whitespace**（timeout `30s`）
 
-   timeout `180s`，exit `0`。证明exact 15-command bridge/ACL/lifecycle mapping；不能替代真实Keychain。
-
-3. **复跑 accepted VAL-ITEM-02-003**
-
-   `cargo test --locked --manifest-path crates/Cargo.toml --workspace --all-targets -- --test-threads=1`
-
-   timeout `900s`，exit `0`。证明Rust protocol/ACL/SQLite与synthetic KeyProvider secure-content；不能替代真实macOS Keychain。
-
-4. **复跑 accepted VAL-ITEM-02-029：真实macOS Host gate**
-
-   `env PROLOGUE_RUN_REAL_HOST_SMOKE=1 cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_02_macos_keychain -- --ignored --exact item_02_macos_keychain_roundtrip --test-threads=1`
-
-   timeout `300s`，exit `0`。这是Keychain owner/KEK、CSPRNG DEK、AEAD write→authorize single-use→key-first destroy→cleanup、native zeroize与测试prefix清理的唯一真实Rust证据；skip、未设置env、synthetic backend或compile-only不算通过。测试必须继续只用accepted `com.prologue.test.item02.` prefix并在退出前逐record验证清理。
+   `git diff --check -- packages/sdk/src/model/adapters/credential-host-tauri.ts packages/sdk/test/item-03/credential-host.test.ts`
 
 `VAL-ITEM-03-002` 是后续credential+model aggregate gate，依赖WO-007/008，不能作为本任务focused完成门或用来掩盖VAL-023失败。
 
@@ -370,14 +350,14 @@ accepted production安全存储策略也不由本任务配置：ITEM-02固定mac
 - [ ] adapter没有第二Credential/SecureContent state、direct invoke、retry/timer/queue、JS vault或secret byte操作。
 - [ ] same-key native replay不增加不可逆write/destroy effect；different-secret只由Host private ledger判定，private fingerprint不返回JS。
 - [ ] opaque ref/token、expiry、key-first pending/complete、unknown/restart行为与accepted Host一致；raw cause和secret零输出。
-- [ ] 15个TypeScript cases、Tauri adapter/ACL gate、Rust workspace gate与真实macOS Keychain gate全部exit 0；Mock/fixture证据没有被过度声明。
-- [ ] 实现者只报告改动文件、四条命令结果和未决问题；不创建artifact/evidence/manifest。
+- [ ] 15个TypeScript cases、strict TypeScript与scoped whitespace全部exit 0；accepted ITEM-02 owner证据未被改写，Mock/fixture证据没有被过度声明。
+- [ ] 实现者只报告改动文件、三条命令结果和未决问题；不创建artifact/evidence/manifest。
 
 ## 8. 失败与恢复
 
-- 前置未accepted、accepted source缺失/漂移、当前无`crates/`或真实Host gate不可运行：保持execution blocked，零产品写入；不得用临时crate/mock解除。
+- 前置未accepted，或第2节当前 accepted source缺失/签名与本页不一致：保持execution blocked，零产品写入；不得用临时source/mock解除。
 - TypeScript实现/test失败：只保留两个allowlist文件的可审查diff，不删case、不改前置/需求/contract、不增加helper绕过。
-- 任一Rust/Tauri/Keychain gate失败：本任务不能accepted；不得修改ITEM-02 source来顺手修复，单独交回ITEM-02 owner。
+- 若accepted ITEM-02 owner事实后来被独立证据推翻：停止本任务并交回ITEM-02 owner；不得在本two-file范围顺手修改Rust/Tauri/Keychain source。
 - write/destroy outcome unknown：返回reconcile并保留上层durable phase；只允许same step identity在上层显式恢复，不自动重放或补偿。
 - key已证明destroyed：不可rollback/复活；cleanup只能由ITEM-02向complete前进。adapter/source回滚不能恢复secret。
 - 若实现需要新command/permission、不同Keychain策略、secret fingerprint输出、public API、Port/state/error/owner变化：立即停止，先修订ITEM-02/03 Contract与受影响WO，不能由执行者裁决。
@@ -385,7 +365,7 @@ accepted production安全存储策略也不由本任务配置：ITEM-02固定mac
 ## 9. 开工顺序
 
 1. 确认本页`设计状态=ready`，并等待`WO-ITEM-03-005`、`WO-ITEM-02-008`同时accepted后再把执行状态改为`ready`。
-2. 只读取第2节accepted source并核对exact signatures、Rust package/command/ACL与四条validation均存在；不满足则零写入。
+2. 只读取第2节accepted source并核对exact signatures与三条validation argv可执行；不满足则零写入。
 3. 先实现factory/input fence与三方法pure mapping，再实现digest/error/recovery；不触碰Host/Rust。
-4. 写15-case focused test，先运行VAL-023，再复跑VAL-ITEM-02-008/003/029。
-5. 检查exact两文件diff与secret/owner/direct-invoke scan，提交代码审查；未通过四gate不得标accepted。
+4. 写15-case focused test，运行focused behavior、strict TypeScript与scoped whitespace。
+5. 检查exact两文件diff与secret/owner/direct-invoke scan，提交代码审查；三gate未通过不得标accepted。

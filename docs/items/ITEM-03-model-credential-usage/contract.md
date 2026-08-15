@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Contracts
 
-Contract version：`1.0.0-rc.10`；credential record schema：`1`；model catalog schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
+Contract version：`1.0.0-rc.21`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
 
 ## Public types 与 methods
 
@@ -11,14 +11,22 @@ export type StructuredMode =
   | { readonly kind: "native_required"; readonly outputContract: ExactRef<"contract"> }
   | { readonly kind: "validated_json"; readonly outputContract: ExactRef<"contract"> };
 
-export interface CredentialSnapshot {
-  readonly ref: ExactRef<"credential">;
-  readonly providerId: string;
-  readonly label: string;
-  readonly state: CredentialState;
-  readonly createdAtMs: number;
-  readonly updatedAtMs: number;
-}
+export type CredentialLiveState = Exclude<CredentialState, "deleted">;
+
+export type CredentialSnapshot =
+  | Readonly<{
+      ref: ExactRef<"credential">;
+      providerId: string;
+      label: string;
+      state: CredentialLiveState;
+      createdAtMs: number;
+      updatedAtMs: number;
+    }>
+  | Readonly<{
+      /** The exact same-owner ref supplied to inspect/replay; not recovered metadata. */
+      ref: ExactRef<"credential">;
+      state: "deleted";
+    }>;
 
 export interface CredentialApi {
   create(input: CredentialCreateInput): Promise<CredentialMutationReceipt>;
@@ -107,6 +115,8 @@ export interface UsageBudgetApi {
 }
 ```
 
+`StructuredMode`是ITEM-03唯一拥有的source-level named declaration。物理owner已由accepted `WO-ITEM-03-009-C` + `WO-ITEM-05-006-C`迁到`packages/sdk/src/kernel/model-input.ts`；旧`model/domain/model-input.ts`不存在、无re-export shim。该foundation不实现runtime validation、native capability preflight、schema/semantic validation、ModelCall、resolution、Provider mapping或package public export。
+
 `CredentialCreateInput.secret` 与 `CredentialReplaceInput.secret` **直接使用 CTR-ITEM-02-005 唯一拥有的** `SecretIngress { readonly plaintext: Uint8Array }`。ITEM-03 不声明第二个同名类型、不接受 `bytes/mediaType` alias，也不把 string/base64/env/path 作为 secret 输入。
 
 ```ts
@@ -146,7 +156,7 @@ export type CredentialMutationReceipt =
       state: "deleted";
       receiptDigest: `sha256:${string}`;
       keyDestroyed: true;
-      cleanup: "pending" | "complete";
+      cleanup: "complete";
     }>;
 
 export type CredentialErrorCode =
@@ -247,10 +257,39 @@ export interface CredentialAdminService extends CredentialApi {
   }>): Promise<CredentialUseReceipt>;
 }
 
+export type CredentialFilterV1 =
+  | Readonly<{ schemaVersion: 1; kind: "all" }>
+  | Readonly<{ schemaVersion: 1; kind: "provider"; providerId: string }>
+  | Readonly<{ schemaVersion: 1; kind: "phase"; phase: CredentialDefinitionV1["phase"] }>;
+
+export type CredentialLiveSnapshot = Extract<
+  CredentialSnapshot,
+  Readonly<{ state: CredentialLiveState }>
+>;
+
+/** Internal production registration; list is an Admin/testing seam, not CredentialApi. */
+export type CredentialAdminRegistration = Pick<
+  TypedAdminService<
+    "credential",
+    CredentialDefinitionV1,
+    CredentialPatchV1,
+    CredentialFilterV1,
+    CredentialLiveSnapshot
+  >,
+  "create" | "update" | "delete" | "get" | "list"
+>;
+
 export type CredentialTypedAdminPort = Pick<
-  TypedAdminService<"credential", CredentialDefinitionV1, CredentialPatchV1, never, CredentialSnapshot>,
+  CredentialAdminRegistration,
   "create" | "update" | "delete" | "get"
 >;
+
+/** Internal registration factory; not re-exported from `@prologue/sdk`. */
+export declare function createCredentialAdminRegistration(input: Readonly<{
+  owner: OwnerScope;
+  store: AtomicStorePort;
+  clock: ClockPort;
+}>): CredentialAdminRegistration;
 
 export interface CredentialAdminDependencies {
   readonly owner: OwnerScope;
@@ -264,9 +303,38 @@ export declare function createCredentialAdminService(
 ): CredentialAdminService;
 ```
 
+`createCredentialAdminRegistration` 是本 Contract 的 concrete production composition owner。它固定 `kind="credential"`、definition/filter/summary schema `"1"`、registration version `1`、stable sort `id,revision`、delete capability `enabled` 与 delete policy `revoke_on_next_use`；同一 factory 内只创建一个 shared mutation ledger，并用同一 stored-record codec组合 accepted ITEM-06 mutation/query/delete services。它必须消费accepted `WO-ITEM-06-002-A` 的registration-fixed state projection seam，不能用WO-002旧hardcode或在application二次改snapshot。它硬编码且验证 declaration `{schemaVersion:1,kind:"credential",registrationVersion:1,contractId:"CTR-ITEM-03-002",activeReferenceCreatePaths:"none"}`，再消费 ITEM-06 唯一 `createNoActiveReferenceTruthAdapter`。当前 Model 对 Credential 仅保存 weak exact selector，create/update 不创建 active reference，ACT-008 在 use 前重验；未来若增加 active-reference create path，必须先改本 Contract，不能继续沿用该 declaration。
+
+registration 的 row ID exact 为 `credential:<credentialId>`。definition、patch、filter、summary与 changed-fields 均由 `admin-registration.ts` 的 closed codec/reducer投影；任何 extra/inherited/accessor/symbol/显式 `undefined`、非法 phase transition、codec round-trip漂移或跨 owner事实均 fail closed。`CredentialApi` 不暴露 `list`、generic Admin service、registration factory、Store/Clock或 declaration；production oracle可直接调用 internal registration的 CRUD/get/list来证明真实 composition，而不能用 scripted aggregate替代。
+
+Credential phase到generic Admin state的唯一映射为：`ready|cleanup_pending → active`，`provisioning|reauth_required|rotation_pending|deletion_pending → disabled`。`admin-registration.ts`必须构造closed exact `{projectState}` descriptor并注入同一个`createAdminMutationService` factory；该同步pure function只读取完整canonical `CredentialDefinitionV1.phase`，用exhaustive switch返回上述两值，default/unknown必须throw并由ITEM-06关闭为nonterminal `CONTRACT_MISMATCH`。每次create/reducer update都从next完整definition重新派生，不能读取current snapshot state、Clock、Store、Host、environment或App override；因此generic freeze对不可用phase稳定返回`RESOURCE_DISABLED`，而public projection仍只使用本Contract的Credential state语义。shared ledger terminal replay/prepared recovery不重新调用projection，state只来自原durable intent。
+
+完整conformance activation不属于`createCredentialAdminRegistration`的开工前置。只有WO-ITEM-03-005与WO-ITEM-06-005/007均accepted后，WO-ITEM-03-005-A才可在同一owner文件增量提供：
+
+```ts
+/** Internal/testing activation; never re-exported from the App package root. */
+export declare const credentialAdminConformanceFactory:
+  AdminConformanceProductionAdapterFactory<
+    "credential",
+    CredentialDefinitionV1,
+    CredentialPatchV1,
+    CredentialFilterV1,
+    CredentialLiveSnapshot,
+    never
+  >;
+```
+
+该factory descriptor固定kind/schema/registration=`credential/1/1`、capabilities按ITEM-06顺序为`create,update,delete,get,list,freeze`、delete=`enabled/revoke_on_next_use`、sort=`id,revision`且attachment absent；必须组合真实registration与CTR-ITEM-06-005 freeze/read/resolve，direct消费CTR-ITEM-06-007 runner并保留全部Host-only exclusions。scripted factory、CRUD focused pass或伪造freeze driver都不能成为domain conformance。
+
 `CredentialSnapshot` 与 `CredentialMutationReceipt` 均不得返回 `activeSecureContentRef`、`pendingSecureContentRef`、`retiringSecureContentRef` 或其他 secure-content ref；这些 ref 只存在于 internal record、Port 调用与 Host receipt 中。
 
 `provisioning`、`rotation_pending` 与 `deletion_pending` 对外投影 `unavailable`，且 `authorizeUse` 必须为零 Host call；`cleanup_pending` 已有新的 `activeSecureContentRef`，对外投影 `ready`，只允许新调用使用该 ref，同时后台/重放继续销毁 `retiringSecureContentRef`；`reauth_required` 对外同名并拒绝 use。delete 必须先 CAS 为 `deletion_pending` 保留待销毁 opaque ref并阻断新 use，Host key destruction 已证明后才提交 ITEM-06 tombstone；ITEM-06 tombstone 是 `deleted` 的唯一 durable truth，不在 `CredentialDefinitionV1` 复制第二个 `tombstoned` phase。
+
+same-owner exact get 对 live record 投影完整 live variant；对 tombstone 只依据 accepted `RESOURCE_TOMBSTONED` 与已验证的调用 ref投影 `{ref,state:"deleted"}`。deleted variant不伪造或保留 `providerId`、`label`、`createdAtMs`、`updatedAtMs`；absent、cross-owner与无法归属当前调用 ref的事实仍同形映射 `CREDENTIAL_NOT_FOUND`。
+
+delete 的 public terminal receipt只从 durable `AdminDeleteReceipt` 派生，不依赖已丢失的 Host destroy receipt。domain-separated preimage exact 为 UTF-8 `"prologue-credential-delete-receipt-v1\0" + canonicalJson({previousRef,tombstoneRef,policy,referenceCountAtCommit,commandFingerprint,mutationReceiptRef,keyDestroyed:true,cleanup:"complete"})`，key order如写、exact ref field order固定为 `kind,id,revision`；SHA-256结果写入`receiptDigest`，public `ref`为`tombstoneRef`。这里的 `cleanup:"complete"` 表示 Credential logical cleanup（Host已证明key destruction且Admin tombstone已durable commit），不覆盖或伪造 SecureContent Port 自己的physical cleanup状态。Host destroy receipt的`cleanup:"pending"|"complete"`仍按Host Contract验证，但不进入最终public delete receipt。
+
+delete恢复顺序固定为：live可用phase先CAS到`deletion_pending`；该phase只用原destroy step key重放Host destroy；`keyDestroyed:true`成立后才用原final-delete key调用Admin delete。若crash/response loss发生在Admin delete前，重试继续相同Host step后提交delete；若Admin delete已提交，exact get只见tombstone，重试必须以原final-delete key重放durable Admin ledger且Host调用数为0，再从重放的`AdminDeleteReceipt`重建byte-equivalent public receipt。不同idempotency key不能借tombstone恢复原命令，仍稳定拒绝；不得扩展generic tombstone、建立第二store或再次调用Host。
 
 ### Credential → SecureContent Host adapter exact semantics
 
@@ -303,7 +371,7 @@ Host safe error 必须经唯一 `createCredentialDomainError` 重建为 `ModelDo
 | `IDEMPOTENCY_CONFLICT` | `never` | `fix_input` |
 | `RECONCILIATION_REQUIRED` | `never` | `reconcile` |
 
-当真实 Tauri Host 被使用时，唯一 native command 仍是 accepted 15-command ACL中的 `secure_write_v1`、`secure_authorize_use_v1`、`secure_destroy_v1`，consumer只显式授权`prologue-host:default`；本 Item 不增加 `credential_*` command、permission、Rust module、Keychain service/account或第二 Host state owner。
+当真实 Tauri Host 被使用时，本adapter唯一调用的native commands仍是accepted 16-command ACL中的`secure_write_v1`、`secure_authorize_use_v1`、`secure_destroy_v1`；新增的`secure_provision_key_scope_v1`不由本adapter消费。consumer只显式授权`prologue-host:default`；本 Item 不增加 `credential_*` command、permission、Rust module、Keychain service/account或第二 Host state owner。
 
 ```ts
 
@@ -408,27 +476,74 @@ export interface ModelListInput {
   readonly cursor?: string;
 }
 
+export interface ModelCapabilityRequirementV1 {
+  readonly schemaVersion: 1;
+  readonly input: readonly ("text" | "image")[];
+  readonly toolCalls: boolean;
+  readonly nativeStructuredOutput: boolean;
+  readonly reasoning: "none" | "optional" | "required";
+  readonly minInputTokens?: number;
+  readonly minOutputTokens?: number;
+  readonly options: Readonly<{
+    readonly temperature?: number;
+    readonly topP?: number;
+    readonly stopSequenceCount?: number;
+    readonly maxStopSequenceUtf8Bytes?: number;
+    readonly seed: boolean;
+    readonly toolChoice?: "auto" | "none" | "required" | "exact_tool";
+    readonly parallelToolCalls: boolean;
+    readonly reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh";
+  }>;
+}
+
 export interface ResolveModelInput {
+  readonly schemaVersion: 1;
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef?: ExactRef<"operation">;
   readonly selection:
     | Readonly<{ kind: "exact"; modelRef: ExactRef<"model"> }>
     | Readonly<{ kind: "purpose"; purpose: string }>;
-  readonly requiredCapabilities: Readonly<Partial<ModelCapabilities>>;
+  readonly requiredCapabilities: ModelCapabilityRequirementV1;
+  readonly idempotencyKey: string;
 }
+
+export type ResolveModelInputV1 = ResolveModelInput;
 
 export interface ModelResolutionReceipt {
   readonly schemaVersion: 1;
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef?: ExactRef<"operation">;
+  readonly source: "exact" | "purpose_binding";
   readonly modelRef: ExactRef<"model">;
+  readonly modelFingerprint: `sha256:${string}`;
   readonly providerId: string;
   readonly credentialRef: ExactRef<"credential">;
   readonly adapterRef: ExactRef<"provider-adapter">;
   readonly adapterDescriptorDigest: `sha256:${string}`;
-  /** Exact provider-side model name copied from the accepted Model revision. */
   readonly providerModelName: string;
-  readonly modelFingerprint: string;
-  readonly capabilityFingerprint: string;
-  readonly source: "exact" | "purpose_binding";
-  readonly purposeBindingRevision?: number;
+  readonly capabilityRequirementDigest: `sha256:${string}`;
+  readonly capabilityFingerprint: `sha256:${string}`;
+  readonly frozenBundleRef: ExactRef<"frozen-resource-bundle">;
+  readonly frozenBundleReceiptDigest: `sha256:${string}`;
+  readonly purposeBinding?: Readonly<{
+    readonly purpose: string;
+    readonly catalogRef: ExactRef<"model">;
+    readonly catalogFingerprint: `sha256:${string}`;
+    readonly bindingFingerprint: `sha256:${string}`;
+  }>;
   readonly receiptDigest: `sha256:${string}`;
+}
+
+export type ModelResolutionReceiptV1 = ModelResolutionReceipt;
+
+/** Process-local pre-dispatch projection. Not durable, not a public facade method. */
+export interface ModelResolvedUseV1 {
+  readonly schemaVersion: 1;
+  readonly receipt: ModelResolutionReceiptV1;
+  readonly frozenModel: ModelSnapshot;
+  readonly modelUseDigest: `sha256:${string}`;
+  readonly providerLeaseDigest: `sha256:${string}`;
+  readonly providerUseLease: ProviderAdapterUseLease;
 }
 
 export interface ModelMutationReceipt {
@@ -541,16 +656,32 @@ export type ModelAdminErrorCode =
 /** Source-internal single Model Admin policy owner; never exported by a package entrypoint. */
 export declare function createModelAdminError(code: ModelAdminErrorCode): ModelDomainError;
 
-export type ModelCatalogAdminPort = Pick<
-  TypedAdminService<
-    "model",
-    ModelCatalogDefinitionV1,
-    ModelCatalogPatchV1,
-    ModelCatalogFilterV1,
-    ModelCatalogSummaryV1
-  >,
-  "create" | "update" | "delete" | "get" | "list"
->;
+export interface ModelCatalogAdminPort {
+  create(input: Readonly<{
+    resourceId: string;
+    definition: Readonly<ModelCatalogDefinitionV1>;
+    idempotencyKey: string;
+  }>): Promise<AdminMutationReceipt<"model", ModelCatalogDefinitionV1>>;
+  update(input: Readonly<{
+    ref: ExactRef<"model">;
+    expectedRevision: number;
+    patch: Readonly<ModelCatalogPatchV1>;
+    idempotencyKey: string;
+  }>): Promise<AdminMutationReceipt<"model", ModelCatalogDefinitionV1>>;
+  delete(input: Readonly<{
+    ref: ExactRef<"model">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }>): Promise<AdminDeleteReceipt<"model">>;
+  get(ref: ExactRef<"model">): Promise<
+    AdminSnapshot<"model", ModelCatalogDefinitionV1>
+  >;
+  list(input: Readonly<{
+    filter: Readonly<ModelCatalogFilterV1>;
+    limit: number;
+    cursor?: string;
+  }>): Promise<StablePage<ModelCatalogSummaryV1>>;
+}
 
 /** Internal registration/composition; owner/store/clock are Runtime-derived and never public input. */
 export declare function createModelAdminRegistration(input: Readonly<{
@@ -573,7 +704,25 @@ export interface ModelAdminService {
 export declare function createModelAdminService(input: Readonly<{
   admin: ModelCatalogAdminPort;
 }>): ModelAdminService;
+
+export interface ModelResolutionService {
+  resolve(input: ResolveModelInputV1): Promise<ModelResolutionReceiptV1>;
+  prepareUse(receipt: ModelResolutionReceiptV1): Promise<ModelResolvedUseV1>;
+}
+
+export declare function createModelResolutionService(input: Readonly<{
+  owner: OwnerScope;
+  models: Pick<ModelAdminService, "get" | "getPurposeBinding">;
+  credentials: Pick<CredentialAdminService, "inspect">;
+  freeze: AdminFreezeService<"model", ModelCatalogDefinitionV1>;
+  attachments: Pick<ProviderAdapterRegistry, "resolveUseLease">;
+  expectedSessionRef?: ExactRef<"session">;
+}>): ModelResolutionService;
+
+export declare function createModelResolutionError(code: ModelResolutionErrorCode): ModelDomainError;
 ```
+
+`createModelResolutionService` 与 `prepareUse` 是 Runtime / ACT-010 内部 seam，不进入 public `ModelApi`。factory 的 `owner`、`freeze` 与 `expectedSessionRef` 由 composition 注入；public/input 不得携带 owner、proof、digest、callback、lease 或 guard。
 
 ### CTR-ITEM-03-003 exact Model catalog semantics
 
@@ -604,11 +753,11 @@ export declare function createModelAdminService(input: Readonly<{
 - `ModelCapabilities.input`、`toolChoice`、`reasoningEfforts`须按CTR-ITEM-03-001固定enum order排序且无重复；tokens是integer `1..2147483647`；temperature范围在`0..2`、topP在`0..1`且`min<=max`；所有limits为positive safe integer。逐字段narrowing exact为：input/toolChoice/reasoningEfforts均为descriptor集合子集；`toolCalls/nativeStructuredOutput/seed/parallelToolCalls`只有descriptor同字段true时Model才可true；Model reasoning=`optional|required`要求descriptor `reasoningMetadata=true`，`none`总允许；Model temperature/topP range存在时descriptor range必须存在且完整包住；stop limits不得超过descriptor。Model token maxima是model-specific bounded事实，因为descriptor不声明token window；不能反向扩大其他能力。
 - pricing缺省或exact `{currency:"USD",inputUsdMicrosPerMillion,outputUsdMicrosPerMillion,priceVersion}`；两个金额是integer `0..Number.MAX_SAFE_INTEGER`，version是1～64-byte safe token。无float currency arithmetic。
 - definition canonical JSON固定键序为 `modelId,provider,credentialRef,providerModelName,capabilities,pricing,enabled`；binding固定 `schemaVersion,adapterRef,descriptor,descriptorDigest`；capabilities固定 `input,toolCalls,nativeStructuredOutput,reasoning,maxInputTokens,maxOutputTokens,options`；options固定 `temperature,topP,stopSequences,seed,toolChoice,parallelToolCalls,reasoningEfforts`。optional缺省在canonical JSON中写literal `null`。ExactRef键序固定`kind,id,revision`，descriptor沿用CTR-ITEM-03-001；无空白、UTF-8、ECMAScript `JSON.stringify` string/finite-number lexical form。
-- `ModelCatalogDefinitionV1` canonical bytes为 UTF-8 prefix `prologue-model-catalog-definition-v1\0` + variant canonical JSON；model variant固定键序`schemaVersion,entryType,model`，purpose-catalog variant固定`schemaVersion,entryType,bindings`，entry固定`purpose,modelRef`。最大65536 bytes。
-- patch canonical bytes为 UTF-8 prefix `prologue-model-catalog-patch-v1\0` + exact patch canonical JSON：Model variant固定键序`schemaVersion,entryType,replacement`且replacement使用model definition canonical JSON；purpose variant固定键序`schemaVersion,entryType,operation`，bind operation键序`kind,purpose,modelRef`，clear键序`kind,purpose`。patch fingerprint是其SHA-256。update不允许variant转换；Model `replacement.modelId`必须与current modelId一致；purpose reducer对current sorted entries应用bind/clear后重建完整sorted/unique/bounded definition，new-key no-op稳定拒绝。
+- `ModelCatalogDefinitionV1` canonical bytes为 UTF-8 prefix `prologue-model-catalog-definition-v1\0` + variant canonical JSON；model variant固定键序`schemaVersion,entryType,model`，purpose-catalog variant固定`schemaVersion,entryType,bindings`，entry固定`purpose,modelRef`。这里的`\0`是canonical bytes自身包含的一个literal NUL byte `0x00`；`domainDefinitionDigest` exact为对该完整canonical byte array直接做一次SHA-256，不得再次拼separator、frame或JSON编码。最大65536 bytes。
+- patch canonical bytes为 UTF-8 prefix `prologue-model-catalog-patch-v1\0` + exact patch canonical JSON：Model variant固定键序`schemaVersion,entryType,replacement`且replacement使用model definition canonical JSON；purpose variant固定键序`schemaVersion,entryType,operation`，bind operation键序`kind,purpose,modelRef`，clear键序`kind,purpose`。`\0`同样是canonical bytes自身的literal NUL；patch fingerprint exact为对该完整canonical byte array直接做一次SHA-256，不得二次加入separator。update不允许variant转换；Model `replacement.modelId`必须与current modelId一致；purpose reducer对current sorted entries应用bind/clear后重建完整sorted/unique/bounded definition，new-key no-op稳定拒绝。
 - changed field names表示typed command的replacement intent，不要求ledger前读取current：Model create固定=`modelId,provider,credentialRef,providerModelName,capabilities,pricing,enabled`；Model full-replacement update固定=`provider,credentialRef,providerModelName,capabilities,pricing,enabled`；purpose catalog create/update固定=`bindings`。digest exact为 SHA-256 of UTF-8 `"prologue-model-changed-fields-v1\0" + JSON.stringify(names)`。actual no-op只由ledger miss后的prepare reducer比较current判定；不得为计算digest先读resource。
 - filter canonical JSON固定`schemaVersion,entryType,enabled,providerId,adapterRef`，不适用/缺省字段写null；最大4096 bytes。summary canonical JSON固定`schemaVersion,entryType,snapshot,purposeCatalog`，不适用variant写null；最大65536 bytes。query只按definition facts exact match，不读registry/credential；public Model list只构造model variant filter。
-- 每个public binding projection的`bindingFingerprint` exact为SHA-256 of `UTF8("prologue-model-purpose-binding-v1\0") || FRAME(canonicalExactRefBytes(purposeCatalogRef,"model")) || FRAME(UTF8(purpose)) || FRAME(canonicalExactRefBytes(modelRef,"model"))`；`bindingRevision=purposeCatalogRef.revision`、`catalogFingerprint=AdminSnapshot.fingerprint`。clear receipt只含`state="unbound"`且没有`modelRef/bindingFingerprint`。
+- 每个public binding projection的`bindingFingerprint` exact为SHA-256 of `UTF8("prologue-model-purpose-binding-v1\0") || FRAME(canonicalExactRefBytes(purposeCatalogRef,"model")) || FRAME(UTF8(purpose)) || FRAME(canonicalExactRefBytes(modelRef,"model"))`。`canonicalExactRefBytes`必须直接消费accepted `packages/sdk/src/kernel/admin/exact-ref.ts` owner的返回bytes；ITEM-03不得复制canonicalizer、以`JSON.stringify(ref)`替代或再包一层ExactRef separator，purpose binding只对accepted bytes做本式规定的single `FRAME`。`bindingRevision=purposeCatalogRef.revision`、`catalogFingerprint=AdminSnapshot.fingerprint`。clear receipt只含`state="unbound"`且没有`modelRef/bindingFingerprint`。
 - ITEM-06 generic command、definition/snapshot/query/delete fingerprints与ledger identity保持其accepted preimage；本domain只提供上述canonical definition、patch fingerprint与changed-fields digest，不能复制或改写generic preimage。
 
 #### Projection、错误与 failure policy
@@ -628,7 +777,323 @@ Model public CRUD只接受/返回model variant；crafted singleton exact ref对`
 
 `createModelAdminError`唯一冻结policy：`MODEL_INPUT_INVALID=(never,fix_input)`、`MODEL_ALREADY_EXISTS=(never,fix_input)`、`MODEL_NOT_FOUND=(never,refresh_ref)`、`MODEL_REVISION_CONFLICT=(never,refresh_ref)`、`MODEL_ADMIN_UNAVAILABLE=(same_operation,reconcile)`、`IDEMPOTENCY_CONFLICT=(never,fix_input)`、`CURSOR_INVALID=(never,refresh_ref)`、`RECONCILIATION_REQUIRED=(never,reconcile)`。返回Admin error own enumerable keys exact为`name,code,retry,recovery`，其中`name="ModelDomainError"`、`message===code`、`stack=undefined`且object frozen。错误不得含definition/filter/cursor、owner、raw ref/currentRevision/cause、path、callback或secret；same-owner/cross-owner/absent同形。结果不确定不自动重放；caller只可用原idempotency key重新进入ITEM-06 durable ledger并接受原terminal receipt或显式对账错误。
 
+#### ACT-008 Model resolution
+
+ACT-008 把 ACT-007 已持久化的 exact Model 或 purpose binding 投影成不可 silent-latest 的 resolution receipt。唯一 durable truth 是 accepted ITEM-06 same-kind `frozen-resource-bundle`；ITEM-03 **不**创建 `ExactRef<"model-resolution-receipt">`、resolution repository、第二 bundle codec 或 lookup Port。architecture 里 Tokenizer 草图的该 kind 不得反向要求本 Item 开第二 ledger。
+
+**Closed input。** `ResolveModelInput` 必须是 plain closed own-enumerable data graph；拒绝 missing/extra/symbol/inherited/accessor/class/Proxy/coercion/显式 `undefined`/cycle/nonfinite/unsafe integer。public 不接受 owner、providerId、credentialRef、adapter descriptor、Policy proof/digest、attachment、callback 或 guard。`sessionRef` 必填；`operationRef` 只能作为 session 下的 optional ExactRef 出现。若 factory 注入 `expectedSessionRef`，input.sessionRef 必须逐字段 exact 相等，否则 `MODEL_RESOLUTION_DENIED` 且 Model/freeze/Credential/attachment 调用 0。本任务不调用 ITEM-04 Session/Operation repository；scope 只做 closed ExactRef + 可选 trusted equality。`idempotencyKey` 沿用 accepted ITEM-06 safe key（UTF-8 `1..256` bytes，`^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$`）。purpose 沿用 CTR-003。`requiredCapabilities` 不是 `Partial<ModelCapabilities>`。
+
+Requirement 封闭语法：`input` 按 `text,image` 固定顺序、无重复、长度 `1..2`；`toolCalls` / `nativeStructuredOutput` / `options.seed` / `options.parallelToolCalls` 为 required boolean，`true` 表示本次要求支持，`false` 表示不要求；`reasoning` 为 `"none"|"optional"|"required"`；`minInputTokens` / `minOutputTokens` 若出现则为 integer `1..2147483647`；`temperature` 若出现则 finite 且 `0..2`；`topP` 若出现则 finite 且 `0..1`；`stopSequenceCount` 与 `maxStopSequenceUtf8Bytes` 必须同时缺省或同时为 positive safe integer；`toolChoice` 若出现则属于 closed enum；`reasoningEffort` 若出现则属于 closed enum。缺省 option 不由 Provider 默认补齐。
+
+**唯一 bundle 投影。** exact 一次 freeze 一个 Model row；purpose 在同一次 same-kind bundle 内 freeze purpose singleton（`id="model-purpose-bindings"`）与 target Model 两 row。pre-read 只用于构造 `FreezeExactInput.resources[].expectedFingerprint`，不是最终 truth。freeze 之后只消费 bundle 内 frozen snapshots，并重证 purpose→Model 唯一映射。delete policy 固定复用 ACT-007 `preserve_frozen_snapshot`。Model freeze **无** attachment binding；Provider callback 不进入 bundle。
+
+`capabilityContextDigest` 由 ITEM-03 内部计算，只做 ITEM-06 trusted equality binding，**不是** ITEM-12 Policy / approval / Host capability / dispatch proof。`resolve` 与 `prepareUse` 必须得到 byte-identical digest；二者只是输入投影不同，公式本身只有一份。
+
+```text
+capabilityContextDigest = SHA256(
+  UTF8("prologue-model-resolution-capability-context-v1\0")
+  || FRAME(canonicalExactRefBytes(sessionRef,"session"))
+  || FRAME(operationRef ? canonicalExactRefBytes(operationRef,"operation") : EMPTY)
+  || FRAME(UTF8(selectionKindForDigest))
+  || FRAME(selectorBytes)
+  || FRAME(UTF8(capabilityRequirementDigest))
+)
+```
+
+`FRAME` 为 4-byte unsigned big-endian length + bytes；`EMPTY` 为零长度 frame payload；ExactRef 直接消费 accepted `canonicalExactRefBytes`。`selectionKindForDigest` 只允许 UTF-8 `"exact"` 或 `"purpose"`，**禁止** `"purpose_binding"`。
+
+**`resolve` 从 closed input 取帧：**
+
+| `input.selection.kind` | `selectionKindForDigest` | `selectorBytes` |
+|---|---|---|
+| `"exact"` | `"exact"` | `canonicalExactRefBytes(input.selection.modelRef,"model")` |
+| `"purpose"` | `"purpose"` | `UTF8(input.selection.purpose)` |
+
+**`prepareUse` 从 closed receipt 重算同一 digest，不得读 live `models.get` / `getPurposeBinding`，也不得把 `receipt.source` 原样写入 FRAME：**
+
+| `receipt.source` | `purposeBinding` | `selectionKindForDigest` | `selectorBytes` |
+|---|---|---|---|
+| `"exact"` | **必须缺省**（own key 不存在）。purpose 缺省时 receipt digest 的 purposeBinding 帧为 `EMPTY` | `"exact"` | `canonicalExactRefBytes(receipt.modelRef,"model")` |
+| `"purpose_binding"` | **必填**且 closed：`purpose` / `catalogRef` / `catalogFingerprint` / `bindingFingerprint` 四键齐全 | `"purpose"`（**不是** `"purpose_binding"`） | `UTF8(receipt.purposeBinding.purpose)` |
+
+`prepareUse` 在重算前若发现：`source` 非上述两值、`source==="exact"` 却带 `purposeBinding`、`source==="purpose_binding"` 却缺 `purposeBinding` 或其 `purpose`，一律 `MODEL_INPUT_INVALID`，`readBundle` / `resolveForUse` / attachment = 0。`readBundle` 与 `resolveForUse` 的 `capabilityContextDigest` 参数必须是这次重算值，禁止 caller 注入、禁止 `UTF8(receipt.source)`、禁止把缺省 purpose 误写成 `EMPTY` selector（exact 的 selector 是 `modelRef`，不是 `EMPTY`）。
+
+same key / same closed input 走 ITEM-06 bundle-first replay；same key / different command（含不同 selection、requirement 或 scope）在 freeze 处 `IDEMPOTENCY_CONFLICT`，Credential/prepareUse=0。ITEM-03 不另建 idempotency row。
+
+**Receipt 不含 Policy proof。** `ModelResolutionReceipt` 没有 `policyReceipt` / `proofDigest` / `decision` 字段。Model/Provider 能力只做 ITEM-03 纯比较：`required ⊆ frozen Model.capabilities`，并重验 frozen Model.capabilities ⊆ frozen Provider descriptor（token maxima 除外，descriptor 不声明 window）。比较失败 `MODEL_CAPABILITY_MISMATCH`。ITEM-12 PolicyReceipt / enforcement lease 是 ACT-010/012 在 dispatch 前另取的独立事实，不得由本 receipt 伪造或回填。
+
+逐字段比较：`required.input ⊆ model.input`；`toolCalls/nativeStructuredOutput/options.seed/options.parallelToolCalls` 仅当 required 为 `true` 时要求 Model 同字段为 `true`；`reasoning="none"` 总满足，`"optional"` 要求 Model `optional|required`，`"required"` 要求 Model `required`；`minInputTokens`/`minOutputTokens` 要求对应 Model `max*` 存在且 `>=`；`temperature`/`topP` 要求 Model range 存在且包含该值；两个 stop 字段要求 Model `stopSequences` 存在且 `maxItems>=count`、`maxUtf8BytesPerItem>=bytes`；`toolChoice`/`reasoningEffort` 必须属于 Model 对应 closed set。boolean `false` 与缺省 option 不构成要求。
+
+```text
+capabilityRequirementDigest = SHA256(
+  UTF8("prologue-model-capability-requirement-v1\0")
+  || FRAME(fixedCanonicalRequirementBytes)
+)
+
+capabilityFingerprint = SHA256(
+  UTF8("prologue-model-capability-fingerprint-v1\0")
+  || FRAME(fixedCanonicalModelCapabilitiesBytes)
+)
+
+resolutionReceiptDigest = SHA256(
+  UTF8("prologue-model-resolution-receipt-v1\0")
+  || FRAME(canonicalExactRefBytes(sessionRef,"session"))
+  || FRAME(operationRef ? canonicalExactRefBytes(operationRef,"operation") : EMPTY)
+  || FRAME(UTF8(source))
+  || FRAME(canonicalExactRefBytes(modelRef,"model"))
+  || FRAME(UTF8(modelFingerprint))
+  || FRAME(UTF8(providerId))
+  || FRAME(canonicalExactRefBytes(credentialRef,"credential"))
+  || FRAME(canonicalExactRefBytes(adapterRef,"provider-adapter"))
+  || FRAME(UTF8(adapterDescriptorDigest))
+  || FRAME(UTF8(providerModelName))
+  || FRAME(UTF8(capabilityRequirementDigest))
+  || FRAME(UTF8(capabilityFingerprint))
+  || FRAME(canonicalExactRefBytes(frozenBundleRef,"frozen-resource-bundle"))
+  || FRAME(UTF8(frozenBundleReceiptDigest))
+  || FRAME(purposeBinding ? fixedCanonicalPurposeBindingBytes : EMPTY)
+)
+```
+
+requirement canonical bytes 与 ACT-007 definition bytes 同一编码器：无空白、UTF-8、ECMAScript `JSON.stringify` 的 string / finite-number lexical form。禁止 pretty-print、BOM、platform newline、`toJSON`、getter 或依赖对象插入顺序的 `JSON.stringify(requirement)`（除非该对象已是下列固定键序且缺省已写成 `null`）。固定键序 `schemaVersion,input,toolCalls,nativeStructuredOutput,reasoning,minInputTokens,minOutputTokens,options`；options 固定 `temperature,topP,stopSequenceCount,maxStopSequenceUtf8Bytes,seed,toolChoice,parallelToolCalls,reasoningEffort`；optional 缺省写 literal `null`。`input` 按 requirement 语法 `text,image` 排序；整数用十进制、无前导零、与 `JSON.stringify(n)` / `String(n)` 相同。`fixedCanonicalRequirementBytes` 就是该 JSON 字符串的 UTF-8 bytes，不再包第二层 JSON。
+
+Model capabilities bytes 复用 ACT-007 已冻结 `capabilitiesJson` 键序（`input` 为 ACT-007 `image,text`，**不要**改成 requirement 的 `text,image`），不新造第二 capabilities codec。purpose binding bytes = `UTF8("prologue-model-resolution-purpose-binding-v1\0") || FRAME(UTF8(purpose)) || FRAME(canonicalExactRefBytes(catalogRef,"model")) || FRAME(UTF8(catalogFingerprint)) || FRAME(UTF8(bindingFingerprint))`。`bindingFingerprint` 复用 CTR-003 已接受公式。SHA 只调用 accepted `sha256Digest`。receipt 是 detached/deep-frozen 内存投影；不持久化 callback、use lease、credential token/secret、endpoint/header、prompt/body、owner 原文。
+
+**Receipt 字段来源（禁止 live get）。** `resolve` 在 `freeze` 返回后只读 bundle 内 frozen snapshots 投影 receipt。下列字段不得取自 freeze 前的 `models.get` / `getPurposeBinding`、不得取自 live Credential inspect 以外的 catalog 重读，也不得在 `prepareUse` 时改读 latest：
+
+| Receipt 字段 | 唯一来源 | 禁止 |
+|---|---|---|
+| `sessionRef` / `operationRef` | closed input | live Session/Operation |
+| `source` | `input.selection.kind==="purpose"` → `"purpose_binding"`，否则 `"exact"` | live catalog |
+| `modelRef` | frozen bundle **model variant** ExactRef | live `models.get` |
+| `modelFingerprint` | 同一 frozen model variant 的 `AdminSnapshot.fingerprint` | live get fingerprint |
+| `providerId` | frozen model `provider.descriptor.providerId` | live descriptor / inspect |
+| `credentialRef` | frozen model `credentialRef` | live get / inspect 回填 |
+| `adapterRef` | frozen model `provider.adapterRef` | live registry |
+| `adapterDescriptorDigest` | frozen model `provider.descriptorDigest` | 用 current descriptor 重算 |
+| `providerModelName` | frozen model `providerModelName` | live get |
+| `capabilityRequirementDigest` | closed input requirement canonical bytes | live |
+| `capabilityFingerprint` | frozen model `capabilities` 的 ACT-007 bytes | live capabilities |
+| `frozenBundleRef` / `frozenBundleReceiptDigest` | 当次 ITEM-06 freeze receipt | 自造第二 ledger |
+| `purposeBinding.purpose` | frozen purpose catalog 命中 entry | 只信 input.purpose |
+| `purposeBinding.catalogRef` | frozen purpose catalog row ExactRef（`id="model-purpose-bindings"`） | live `getPurposeBinding` |
+| `purposeBinding.catalogFingerprint` | 同一 frozen purpose row 的 `AdminSnapshot.fingerprint` | live |
+| `purposeBinding.bindingFingerprint` | CTR-003 公式，参数全部来自 frozen catalogRef + frozen purpose + frozen modelRef | live |
+| `receiptDigest` | 上表字段代入 `resolutionReceiptDigest` | live |
+
+exact receipt **不得**带 `purposeBinding`（purpose 缺省，`resolutionReceiptDigest` 最后一帧 `EMPTY`）。purpose receipt 四键必填。`prepareUse` 返回的 `receipt` 必须与输入 receipt byte-equivalent，不得用 live 字段替换。
+
+**resolve 控制顺序。** closed-validate input → scope equality → exact `models.get` 一次，或 purpose `getPurposeBinding` + `get(target)` 各一次 → 一次 `freeze`（exact 1 row / purpose 2 row）→ 只读 frozen snapshots 并重证 purpose 映射、enabled、binding ref/descriptor/digest/providerId → `credentials.inspect(exact credentialRef)` 恰好一次 → 纯能力比较 → 投影 receipt。`inspect` 必须 `state="ready"` 且 `providerId` 与 frozen descriptor exact 相同；本任务不调用 `authorizeUse`。freeze replay 后仍必须重跑 inspect 与能力比较，不得因 bundle 已存在而跳过。
+
+**prepareUse 与 lease 语义。** `prepareUse` 是 ACT-010 消费的 ITEM-03 内部 seam，不是 public API，也不写 ITEM-04/10 fence。顺序固定：closed-validate receipt 与 `receiptDigest` → 按上表从 receipt 重算 `capabilityContextDigest` → `readBundle` 一次（exact scope + 该重算 digest + `frozenBundleReceiptDigest`）→ 对 receipt.modelRef `resolveForUse` 一次（同一 digest）→ 从 **frozen** Provider binding 构造 CTR-001 full descriptor 并 `attachments.resolveUseLease` 一次。返回的 `frozenModel` 必须是 bundle 内 frozen **model variant** 经 ACT-007 `projectModelSnapshot` 得到的 public snapshot，不得改读 latest，也不得投影 purpose catalog row；`modelUseDigest` / `providerLeaseDigest` 逐字投影 ITEM-06 / ACT-001-A owner digest。已签发的 Model frozen-use 与 Provider attachment lease 采用 accepted CTR-ITEM-06-005 / CTR-ITEM-06-006：**不追溯撤销**；use-read 先赢则 issued lease 继续有效，mutation 先赢则按 live/tombstone/disabled 固定矩阵裁决。本 WO 不发明 `recordGuardDigest` / caller boolean / JS mutex，也不在 receipt 上增加 fence 字段。ACT-010 必须每次 dispatch 重新 `prepareUse`，再把 `receiptDigest + frozenBundleRef + frozenBundleReceiptDigest + capabilityRequirementDigest + capabilityFingerprint + modelUseDigest + providerLeaseDigest` 纳入它自己的 Attempt command fingerprint；唯一 dispatch fence 仍是 ITEM-04 `prepareAttempt`/`markDispatched`。ITEM-10 Effect fence 不适用于 Model resolution。Credential authorize 与 Provider execute 仍为 0，直到 ACT-010 fence 成功。
+
+**ITEM-04/10/12 消费缝（本 Item 只声明，不实现对方 producer）。**
+
+| 下游 | 本 receipt / prepareUse 提供的唯一事实 | 明确不提供 |
+|---|---|---|
+| ACT-010 / ITEM-04 | 上列 bundle 坐标 + requirement/capability digest + `frozenModel` + 当次 process-local `modelUseDigest`/`providerLeaseDigest`/`providerUseLease` | `ExactRef<"model-resolution-receipt">`、`recordGuardDigest`、Attempt/dispatch fence |
+| ACT-010 / ITEM-12 | 无。Policy proof 不在 ACT-008 receipt 上 | PolicyReceipt、evaluatePolicy 调用、capability-use proof digest |
+| ITEM-10 | 无。ModelCall 不是 Effect | Effect identity / grant / dispatch fence |
+
+**错误优先级（resolve / prepareUse）。** 唯一 factory 为 `createModelResolutionError`。
+
+| 顺序 | condition | code | 后续调用 |
+|---:|---|---|---|
+| 1 | malformed input/receipt/ref/key | `MODEL_INPUT_INVALID` | 全部 0 |
+| 2 | scope absent/foreign/mismatch | `MODEL_RESOLUTION_DENIED` | Model 及以后 0 |
+| 3 | purpose absent/cleared/non-unique/corrupt | `MODEL_RESOLUTION_AMBIGUOUS` | freeze 及以后 0 |
+| 4 | Model absent/stale/tombstone、freeze drift、purpose→Model 重证失败 | `MODEL_REF_STALE` | Credential/prepareUse 0 |
+| 5 | frozen Model disabled | `MODEL_RESOLUTION_DENIED` | Credential/prepareUse 0 |
+| 6 | Model/Provider binding digest 漂移 | `ATTACHMENT_MISMATCH` | Credential/prepareUse 0 |
+| 7 | Credential absent / deleted | `CREDENTIAL_NOT_FOUND` | prepareUse 0 |
+| 8 | Credential `reauth_required` | `REAUTH_REQUIRED` | prepareUse 0 |
+| 9 | Credential `unavailable` | `CREDENTIAL_UNAVAILABLE` | prepareUse 0 |
+| 10 | Credential providerId 不匹配 | `ATTACHMENT_MISMATCH` | prepareUse 0 |
+| 11 | 纯 Model/Provider 能力不足 | `MODEL_CAPABILITY_MISMATCH` | prepareUse 0 |
+| 12 | same key / different freeze command | `IDEMPOTENCY_CONFLICT` | Credential/prepareUse 0 |
+| 13 | Provider callback 未 reattach | `ATTACHMENT_MISSING` | dispatch 0 |
+| 14 | Provider descriptor/version/fingerprint 漂移 | `ATTACHMENT_MISMATCH` | dispatch 0 |
+| 15 | Store/Clock/codec/source contract failure | `RECONCILIATION_REQUIRED` 或 accepted Admin/Runtime 投影 | dispatch 0 |
+
+resolution error policy：`MODEL_INPUT_INVALID=(never,fix_input)`、`MODEL_RESOLUTION_DENIED=(never,refresh_ref)`、`MODEL_RESOLUTION_AMBIGUOUS=(never,refresh_ref)`、`MODEL_REF_STALE=(never,refresh_ref)`、`MODEL_CAPABILITY_MISMATCH=(never,fix_input)`、`IDEMPOTENCY_CONFLICT=(never,fix_input)`、`CREDENTIAL_NOT_FOUND=(never,refresh_ref)`、`REAUTH_REQUIRED=(after_reauth,reauthenticate)`、`CREDENTIAL_UNAVAILABLE=(same_operation,reconcile)`、`ATTACHMENT_MISSING=(never,recompose_runtime)`、`ATTACHMENT_MISMATCH=(never,recompose_runtime)`、`RECONCILIATION_REQUIRED=(never,reconcile)`。freeze/use Admin 投影：`ADMIN_INPUT_INVALID→MODEL_INPUT_INVALID`；`IDEMPOTENCY_CONFLICT` 原样；`REF_STALE|RESOURCE_TOMBSTONED|FINGERPRINT_MISMATCH|RESOURCE_REVOKED→MODEL_REF_STALE`；`RESOURCE_DISABLED|RESOLUTION_DENIED→MODEL_RESOLUTION_DENIED`；`ATTACHMENT_MISSING` 原样；其余 `ATTACHMENT_*|CONTRACT_MISMATCH` 与 Host 完整性错误按上表。error/log/event 不含 owner、catalog 正文、Model definition、credential label/secret/token、callback、endpoint/header、prompt/body 或 path。cross-owner 与 absent 同形。
+
+**恢复。** crash 在 bundle commit 前无 bundle；commit outcome unknown 只用原 closed input/key 显式重进，不自动 second commit。bundle 后 / receipt 前不得新增 resolution row。restart 后 `readBundle` 可恢复 bundle，但 Provider registry 为空；exact reattach 前 `prepareUse` 为 `ATTACHMENT_MISSING`。本任务无 timer/signal；取消不回滚 bundle、不撤销已发 lease、不伪称 detach。
+
+**Composition。** freeze service 必须与 ACT-007 共用同一 owner/Store/Clock，`resourceKind="model"`，`deletePolicy="preserve_frozen_snapshot"`，stored-record codec 为 accepted `createAdminStoredRecordCodec` + snapshot codec id `admin-snapshot-model` / version `1` + ACT-007 `parseModelCatalogDefinition` / `canonicalModelCatalogDefinitionBytes`。本 WO 不修改 `admin-registration.ts`；test/Runtime 按上述 accepted helpers 重建 byte-compatible codec。Mock 与 production 共用 validator、preimage、错误和 race 语义；Mock 不声称 Host durability、Policy、fence、attachment authenticity 或 secret 安全。
+
+##### FX-ITEM-03-024 closed oracle
+
+路径：`packages/sdk/test/fixtures/item-03/model-resolution-use-v1.json`。writer 必须手写该 JSON；禁止 production helper 生成 expected。根 own keys 恰好按字母序核验为 `concurrencyCases,fixtureId,localSeeds,negativeCases,pinned,positiveCases,recoveryCases,schemaVersion`。`schemaVersion=1`，`fixtureId="FX-ITEM-03-024"`。四组长度恰好 `4/18/4/12`，合计 38 行，`caseId` 全局唯一且顺序固定为下表。
+
+`pinned` 字面量（全部 positive 与未改写的 row 必须逐字复用；不得换 Clock/owner/session）：
+
+```text
+owner = { appId: "prologue.test.item03", ownerSubjectId: "item03-res-008" }
+clock = { wallTimeMs: 1700000000000, monotonicMs: 1000, clockFingerprint: "item03-res-008-clock-v1" }
+sessionRef = { kind: "session", id: "session:res-008", revision: 1 }
+expectedSessionRef = sessionRef
+```
+
+`localSeeds` 只允许下列三项；FX-005 只读复用 `model-a` / `model-b` / `model-disabled` / `credential-a` / `credential-b` / `credential-foreign` / purpose `chat`。不得改 FX-005 catalog schema 或 preimage。
+
+| seedId | 安装 | 关键事实 |
+|---|---|---|
+| `model-full` | ACT-007 create | `id="model:gpt-4-full"` rev 1；provider/credential 同 `model-a`；`enabled=true`；capabilities `input=["image","text"]`，`toolCalls/nativeStructuredOutput=true`，`reasoning="required"`，`maxInputTokens=128000`，`maxOutputTokens=4096`，options `temperature={0,2}`，`topP={0,1}`，`stopSequences={maxItems:8,maxUtf8BytesPerItem:64}`，`seed=true`，`toolChoice=["auto","exact_tool","none","required"]`，`parallelToolCalls=true`，`reasoningEfforts=["high","low","medium","minimal","xhigh"]` |
+| `model-tokens` | ACT-007 create | `id="model:gpt-4-tokens"` rev 1；provider/credential/capabilities 同 `model-a`，另加 `maxInputTokens=8192`，`maxOutputTokens=1024` |
+| `purpose-draft` | ACT-007 bind | singleton 增加 `{purpose:"draft", modelRef:{kind:"model",id:"model:gpt-4-tokens",revision:1}}`；不得改 `chat→model:gpt-4@1` |
+
+**Closed row schema。** 每行 own keys 恰好：`caseId,category,input,seed,requirement,clock,owner,digestInputs,expectedCode,expectedSource,frozenResourceCount,expectedFreezeCalls,expectedCredentialCalls,expectedAttachmentCalls,expectedProofCalls,expectedDispatchCalls,expectedFenceWrites,expectedProviderReplay,winner,fault`。JSON 中不得出现 `undefined`；缺省用 `null`。
+
+```text
+input = closed ResolveModelInput 或 null（仅 prepareUse-only 行；此时 seed.priorReceiptCaseId 必填）
+seed = {
+  catalogBase: "FX-ITEM-03-005",
+  modelSeedId,
+  purposeSeedId: "purpose-chat" | "purpose-draft" | "absent" | "cleared",
+  credentialSeedId,
+  credentialState: "ready" | "reauth_required" | "unavailable" | "deleted" | "absent",
+  credentialProviderIdOverride: string | null,
+  attachmentState: "attached" | "missing" | "mismatch" | "detached",
+  liveGetOverlay: null | "stale-target" | "stale-revision" | "disabled" | "binding-digest-drift" | "raw-store-overlay",
+  priorReceiptCaseId: caseId | null
+}
+requirement = closed ModelCapabilityRequirementV1 或 null（input 已含 requirement 时仍必须再写同一对象，便于 VAL 对账）
+clock = "pinned" | 与 pinned.clock 逐字段相等的对象
+owner = "pinned" | "foreign"
+digestInputs = null | {
+  owner, clock, seedId, idempotencyKey, sessionRef,
+  operationRef: ExactRef<"operation"> | null,
+  selectionKindForDigest: "exact" | "purpose",
+  selector: ExactRef<"model"> | purpose string,
+  requirementCanonicalJson
+}
+expectedCode = null（成功）或 ModelResolutionErrorCode
+expectedSource = "exact" | "purpose_binding" | null
+frozenResourceCount = 0 | 1 | 2
+expectedFreezeCalls / expectedCredentialCalls / expectedAttachmentCalls = 0 | 1
+expectedProofCalls = 0
+expectedDispatchCalls = 0
+expectedFenceWrites = 0
+expectedProviderReplay = 0
+winner = "left" | "right" | null
+fault = null | 下表 fault 字面量
+```
+
+四个 positive 的 `digestInputs` 必填；`selectionKindForDigest` 在 purpose 行必须是 `"purpose"`，禁止 `"purpose_binding"`。`requirementCanonicalJson` 必须是下表无空白 JSON。bundle 坐标不手写 hex：`frozenBundleRef = {kind:"frozen-resource-bundle", id: ITEM-06 freezeKey(ownerNamespaceDigest(pinned.owner), resourceKind="model", idempotencyKey), revision:1}`；`frozenBundleReceiptDigest` / `modelFingerprint` / `catalogFingerprint` / `receiptDigest` 由 focused test 用 pinned Clock/owner/seed + accepted ITEM-06 / ACT-007 / 本页公式独立重算，禁止调用 production resolution helper 生成 expected。
+
+**固定 requirement canonical JSON（无空白）：**
+
+- `REQ-MINIMAL`：`{"schemaVersion":1,"input":["text"],"toolCalls":false,"nativeStructuredOutput":false,"reasoning":"none","minInputTokens":null,"minOutputTokens":null,"options":{"temperature":null,"topP":null,"stopSequenceCount":null,"maxStopSequenceUtf8Bytes":null,"seed":false,"toolChoice":null,"parallelToolCalls":false,"reasoningEffort":null}}`
+- `REQ-FULL`：`{"schemaVersion":1,"input":["text","image"],"toolCalls":true,"nativeStructuredOutput":true,"reasoning":"required","minInputTokens":1,"minOutputTokens":1,"options":{"temperature":0.7,"topP":0.9,"stopSequenceCount":2,"maxStopSequenceUtf8Bytes":16,"seed":true,"toolChoice":"auto","parallelToolCalls":true,"reasoningEffort":"high"}}`
+- `REQ-TOKENS`：`{"schemaVersion":1,"input":["text"],"toolCalls":false,"nativeStructuredOutput":false,"reasoning":"none","minInputTokens":1000,"minOutputTokens":256,"options":{"temperature":null,"topP":null,"stopSequenceCount":null,"maxStopSequenceUtf8Bytes":null,"seed":false,"toolChoice":null,"parallelToolCalls":false,"reasoningEffort":null}}`
+- `REQ-CAP-INPUT`：`{"schemaVersion":1,"input":["image"],"toolCalls":false,"nativeStructuredOutput":false,"reasoning":"none","minInputTokens":null,"minOutputTokens":null,"options":{"temperature":null,"topP":null,"stopSequenceCount":null,"maxStopSequenceUtf8Bytes":null,"seed":false,"toolChoice":null,"parallelToolCalls":false,"reasoningEffort":null}}`
+- `REQ-CAP-OPTION`：`{"schemaVersion":1,"input":["text"],"toolCalls":false,"nativeStructuredOutput":false,"reasoning":"none","minInputTokens":null,"minOutputTokens":null,"options":{"temperature":0.5,"topP":null,"stopSequenceCount":null,"maxStopSequenceUtf8Bytes":null,"seed":false,"toolChoice":null,"parallelToolCalls":false,"reasoningEffort":null}}`
+- `REQ-CAP-TOKEN`：`{"schemaVersion":1,"input":["text"],"toolCalls":false,"nativeStructuredOutput":false,"reasoning":"none","minInputTokens":1,"minOutputTokens":null,"options":{"temperature":null,"topP":null,"stopSequenceCount":null,"maxStopSequenceUtf8Bytes":null,"seed":false,"toolChoice":null,"parallelToolCalls":false,"reasoningEffort":null}}`
+
+**38 行字面 oracle。** 列 `code` 为 `expectedCode`（`ok` = JSON `null`）。`src` 为 `expectedSource`。`n` 为 `frozenResourceCount`。`F/C/A` 为 freeze / credential inspect / attachment。`proof/dispatch/fence/replay` 全表恒 0，不再占列。positive 含 `resolve` 后立刻 `prepareUse`。`left` = mutation 先赢；`right` = resolve / prepareUse 先赢。
+
+| caseId | 触发（seed / input / fault） | code | src | n | F | C | A | winner | fault |
+|---|---|---|---|---:|---:|---:|---:|---|---|
+| `RES-POS-exact-one-row` | FX-005 `model-a`；exact `{kind:model,id:model:gpt-4,revision:1}`；`REQ-MINIMAL`；key=`res-pos-exact-one-row`；无 operationRef；cred ready；adapter attached | ok | exact | 1 | 1 | 1 | 1 | null | null |
+| `RES-POS-purpose-two-row` | purpose `"chat"` → `model-a`；`REQ-MINIMAL`；key=`res-pos-purpose-two-row`；无 operationRef；digestInputs.selectionKindForDigest=`purpose`，selector=`chat` | ok | purpose_binding | 2 | 1 | 1 | 1 | null | null |
+| `RES-POS-exact-full-option` | local `model-full`；exact `{id:model:gpt-4-full,revision:1}`；`REQ-FULL`；key=`res-pos-exact-full-option`；`operationRef={kind:operation,id:operation:res-008-full,revision:1}` | ok | exact | 1 | 1 | 1 | 1 | null | null |
+| `RES-POS-purpose-min-tokens` | local `purpose-draft` + `model-tokens`；purpose `"draft"`；`REQ-TOKENS`；key=`res-pos-purpose-min-tokens`；无 operationRef；selectionKindForDigest=`purpose` | ok | purpose_binding | 2 | 1 | 1 | 1 | null | null |
+| `RES-NEG-input-invalid` | closed input 多一个 own key `providerId` | MODEL_INPUT_INVALID | null | 0 | 0 | 0 | 0 | null | `input_extra_key` |
+| `RES-NEG-scope-denied` | input.sessionRef 与 factory `expectedSessionRef` 不等 | MODEL_RESOLUTION_DENIED | null | 0 | 0 | 0 | 0 | null | `scope_mismatch` |
+| `RES-NEG-purpose-absent` | purpose `"missing"`；catalog 仅 `chat` | MODEL_RESOLUTION_AMBIGUOUS | null | 0 | 0 | 0 | 0 | null | `purpose_absent` |
+| `RES-NEG-purpose-cleared` | purpose `"chat"`；`purposeSeedId="cleared"`（bindings=[]） | MODEL_RESOLUTION_AMBIGUOUS | null | 0 | 0 | 0 | 0 | null | `purpose_cleared` |
+| `RES-NEG-purpose-drift` | purpose `"chat"` 仍指向 `{id:model:gpt-4,revision:1}`，live 该 ref 已不存在（`liveGetOverlay="stale-target"`）；getPurposeBinding 成功，`models.get` 失败 | MODEL_REF_STALE | null | 0 | 0 | 0 | 0 | null | `purpose_target_stale` |
+| `RES-NEG-model-stale` | exact `{id:model:gpt-4,revision:1}`，live 已是 revision 2（`liveGetOverlay="stale-revision"`） | MODEL_REF_STALE | null | 0 | 0 | 0 | 0 | null | `model_ref_stale` |
+| `RES-NEG-model-disabled` | exact FX-005 `model-disabled`；`freeze()` 调用后 ITEM-06 `RESOURCE_DISABLED` → 本码 | MODEL_RESOLUTION_DENIED | null | 0 | 1 | 0 | 0 | null | `model_disabled` |
+| `RES-NEG-binding-digest-drift` | `liveGetOverlay="raw-store-overlay"`：live model-a 的 `descriptorDigest` 改为 `sha256:`+64 个 `0`，descriptor 字节不变；freeze 成功后 ACT-008 重验 | ATTACHMENT_MISMATCH | null | 1 | 1 | 0 | 0 | null | `binding_digest_drift` |
+| `RES-NEG-credential-missing` | `credentialState="absent"`；inspect `CREDENTIAL_NOT_FOUND` | CREDENTIAL_NOT_FOUND | null | 1 | 1 | 1 | 0 | null | `credential_absent` |
+| `RES-NEG-credential-reauth` | `credentialState="reauth_required"` | REAUTH_REQUIRED | null | 1 | 1 | 1 | 0 | null | `credential_reauth` |
+| `RES-NEG-credential-unavailable` | `credentialState="unavailable"` | CREDENTIAL_UNAVAILABLE | null | 1 | 1 | 1 | 0 | null | `credential_unavailable` |
+| `RES-NEG-credential-provider-mismatch` | model-a + `credentialProviderIdOverride="anthropic"` | ATTACHMENT_MISMATCH | null | 1 | 1 | 1 | 0 | null | `credential_provider_mismatch` |
+| `RES-NEG-capability-input` | model-a + `REQ-CAP-INPUT` | MODEL_CAPABILITY_MISMATCH | null | 1 | 1 | 1 | 0 | null | `capability_input` |
+| `RES-NEG-capability-option` | model-a + `REQ-CAP-OPTION` | MODEL_CAPABILITY_MISMATCH | null | 1 | 1 | 1 | 0 | null | `capability_option` |
+| `RES-NEG-capability-token` | model-a + `REQ-CAP-TOKEN` | MODEL_CAPABILITY_MISMATCH | null | 1 | 1 | 1 | 0 | null | `capability_token` |
+| `RES-NEG-idempotency-conflict` | 先跑 `RES-POS-exact-one-row` 同 key，再 exact `model-b` / 同 key | IDEMPOTENCY_CONFLICT | null | 0 | 1 | 0 | 0 | null | `idempotency_conflict` |
+| `RES-NEG-attachment-missing` | 已有 POS-01 receipt；同进程从未 attach；`prepareUse` | ATTACHMENT_MISSING | exact | 1 | 0 | 0 | 1 | null | `attachment_never` |
+| `RES-NEG-attachment-mismatch` | 已有 POS-01 receipt；slot 上 descriptor/version/fingerprint 漂移；`prepareUse` | ATTACHMENT_MISMATCH | exact | 1 | 0 | 0 | 1 | null | `attachment_drift` |
+| `RES-REC-bundle-commit-response-loss` | freeze Store commit 已成功，当次抛 Runtime transport；禁止 second commit | RECONCILIATION_REQUIRED | null | 1 | 1 | 0 | 0 | null | `bundle_commit_response_loss` |
+| `RES-REC-receipt-response-loss` | bundle 已在；receipt 投影丢失后同 input 重进；inspect/capability 仍跑；同一 bundle | ok | exact | 1 | 1 | 1 | 0 | null | `receipt_response_loss` |
+| `RES-REC-restart-before-reattach` | 已有 POS-01 bundle；新进程 registry 空；`prepareUse` | ATTACHMENT_MISSING | exact | 1 | 0 | 0 | 1 | null | `restart_before_reattach` |
+| `RES-REC-explicit-retry-after-bundle-commit` | 接 `bundle_commit_response_loss` 后同 key 显式重进；bundle-first 原 winner | ok | exact | 1 | 1 | 1 | 0 | null | `explicit_retry_after_bundle_commit` |
+| `RES-CON-purpose-vs-freeze-left` | purpose clear 先提交；resolve freeze 见 catalog fingerprint 变 | MODEL_REF_STALE | null | 0 | 1 | 0 | 0 | left | `purpose_vs_freeze` |
+| `RES-CON-purpose-vs-freeze-right` | freeze 先捕获旧 purpose+model | ok | purpose_binding | 2 | 1 | 1 | 0 | right | `purpose_vs_freeze` |
+| `RES-CON-model-update-vs-freeze-left` | model update 先提交；freeze `FINGERPRINT_MISMATCH` | MODEL_REF_STALE | null | 0 | 1 | 0 | 0 | left | `model_update_vs_freeze` |
+| `RES-CON-model-update-vs-freeze-right` | freeze 先捕获旧 snapshot | ok | exact | 1 | 1 | 1 | 0 | right | `model_update_vs_freeze` |
+| `RES-CON-model-delete-vs-use-left` | 已有 POS-01 receipt；delete 先，`preserve_frozen_snapshot`；`prepareUse` 仍 old snapshot | ok | exact | 1 | 0 | 0 | 1 | left | `model_delete_vs_use` |
+| `RES-CON-model-delete-vs-use-right` | `prepareUse` 先发 lease，再 delete；lease 不追溯撤销 | ok | exact | 1 | 0 | 0 | 1 | right | `model_delete_vs_use` |
+| `RES-CON-credential-replace-vs-inspect-left` | replace 先进入 `rotation_pending/unavailable`；inspect 见 unavailable | CREDENTIAL_UNAVAILABLE | null | 1 | 1 | 1 | 0 | left | `credential_replace_vs_inspect` |
+| `RES-CON-credential-replace-vs-inspect-right` | inspect 先见 ready | ok | exact | 1 | 1 | 1 | 0 | right | `credential_replace_vs_inspect` |
+| `RES-CON-credential-delete-vs-inspect-left` | delete 先；inspect absent/deleted | CREDENTIAL_NOT_FOUND | null | 1 | 1 | 1 | 0 | left | `credential_delete_vs_inspect` |
+| `RES-CON-credential-delete-vs-inspect-right` | inspect 先见 ready | ok | exact | 1 | 1 | 1 | 0 | right | `credential_delete_vs_inspect` |
+| `RES-CON-attachment-detach-vs-lease-left` | 已有 POS-01 receipt；detach 先；`prepareUse` | ATTACHMENT_MISSING | exact | 1 | 0 | 0 | 1 | left | `attachment_detach_vs_lease` |
+| `RES-CON-attachment-detach-vs-lease-right` | lease 先发；detach 后当次 lease 仍有效 | ok | exact | 1 | 0 | 0 | 1 | right | `attachment_detach_vs_lease` |
+
+positive `digestInputs` 字面量：
+
+| caseId | seedId | idempotencyKey | operationRef | selectionKindForDigest | selector | requirementCanonicalJson |
+|---|---|---|---|---|---|---|
+| `RES-POS-exact-one-row` | `model-a` | `res-pos-exact-one-row` | null | `exact` | `{kind:model,id:model:gpt-4,revision:1}` | `REQ-MINIMAL` |
+| `RES-POS-purpose-two-row` | `model-a` | `res-pos-purpose-two-row` | null | `purpose` | `chat` | `REQ-MINIMAL` |
+| `RES-POS-exact-full-option` | `model-full` | `res-pos-exact-full-option` | `{kind:operation,id:operation:res-008-full,revision:1}` | `exact` | `{kind:model,id:model:gpt-4-full,revision:1}` | `REQ-FULL` |
+| `RES-POS-purpose-min-tokens` | `model-tokens` | `res-pos-purpose-min-tokens` | null | `purpose` | `draft` | `REQ-TOKENS` |
+
+VAL-ITEM-03-033 必须核验：根键、`fixtureId`、38 个 `caseId` 顺序、每行 required keys、上表 `expectedCode/source/n/F/C/A/winner/fault`、四条 positive 的 `digestInputs` 键与 `selectionKindForDigest∈{exact,purpose}`，以及 fixture 全文不含 secret/callback/prompt/endpoint/raw owner/绝对路径。不得只数 4/18/4/12。
+
 ```ts
+type ModelMessageTextInputPartV1 = Readonly<{
+  kind: "text";
+  text: string;
+}>;
+
+type ModelMessageResourceInputPartV1 = Readonly<{
+  kind: "resource";
+  ref: ExactRef<"result-resource">;
+}>;
+
+type ModelMessageToolCallInputPartV1 = Readonly<{
+  kind: "tool_call";
+  toolCallId: string;
+  name: string;
+  argumentsText: string;
+}>;
+
+type ModelMessageToolResultInputPartV1 =
+  | Readonly<{
+      kind: "tool_result";
+      toolCallId: string;
+      text: string;
+      resourceRef?: ExactRef<"result-resource">;
+    }>
+  | Readonly<{
+      kind: "tool_result";
+      toolCallId: string;
+      text?: never;
+      resourceRef: ExactRef<"result-resource">;
+    }>;
+
+export type ModelMessageInputPartV1 =
+  | ModelMessageTextInputPartV1
+  | ModelMessageResourceInputPartV1
+  | ModelMessageToolCallInputPartV1
+  | ModelMessageToolResultInputPartV1;
+
+export type ModelMessageInputV1 =
+  | Readonly<{ role: "system"; parts: readonly ModelMessageTextInputPartV1[] }>
+  | Readonly<{
+      role: "user";
+      parts: readonly (ModelMessageTextInputPartV1 | ModelMessageResourceInputPartV1)[];
+    }>
+  | Readonly<{
+      role: "assistant";
+      parts: readonly (ModelMessageTextInputPartV1 | ModelMessageToolCallInputPartV1)[];
+    }>
+  | Readonly<{ role: "tool"; parts: readonly ModelMessageToolResultInputPartV1[] }>;
+
 export type CanonicalModelPart =
   | Readonly<{ kind: "text"; text: string }>
   | Readonly<{ kind: "resource"; ref: ExactRef<"result-resource">; mediaType: string }>
@@ -677,7 +1142,7 @@ export interface ModelOptionResolutionReceipt {
 export interface ModelCallStartInput<T> {
   readonly sessionRef: ExactRef<"session">;
   readonly resolution: ModelResolutionReceipt;
-  readonly messages: readonly CanonicalModelMessage[];
+  readonly messages: readonly ModelMessageInputV1[];
   readonly toolDefinitions: readonly ModelToolDefinition[];
   readonly structuredMode: StructuredMode;
   readonly options: ModelCallOptions;
@@ -925,6 +1390,18 @@ export interface UsageSummary {
 }
 ```
 
+`ModelMessageInputPartV1`与`ModelMessageInputV1`是accepted public-shaped untrusted declaration schema 1。语义owner仍为ITEM-03；唯一物理source是`packages/sdk/src/kernel/model-input.ts`。Source始终精确named export三个type且不修改package root/subpath，最终public package投影仍归WO-ITEM-03-019。ITEM-05 `prompt-builder.ts`与Product Function只能direct type-import kernel owner；不得重声明alias、复制union/grammar、保留旧path shim或import resolved/resource-binding metadata。
+
+Credential与Model Admin的application依赖只允许经同域Ports：`CredentialAdminRegistration`唯一声明owner为`model/ports/credential-admin.ts`，`ModelCatalogAdminPort`唯一声明owner为`model/ports/model-admin.ts`。Composition实现这些Ports，Application消费Ports；Domain不得导入composition或Host。Credential secret-bearing command与copy/validate/zeroize逻辑归Application，并从`CredentialHostPort.writeSecret`参数派生ITEM-02 accepted `SecretIngress` identity；Model service/list page projection归Application并从Model Admin Port list返回值派生，不建立第二page owner。
+
+Canonical Model与Provider adapter只允许从accepted `kernel/contract-schema.ts`消费共享schema declarations；ITEM-05 compiler仍是schema语义与runtime唯一owner。Model不得从Function Domain绕行import，也不得复算第二schema fingerprint。
+
+Declaration在类型层冻结四个role的part vocabulary：system只含text，user只含text/resource exact ref，assistant只含text/tool call，tool只含至少有text或resourceRef之一的tool result；resource input除discriminant `kind: "resource"`与exact ref外，没有`mediaType|inputKind|byteLength|contentDigest|bytes|path|base64|url` authority。TypeScript structural assignability不是untrusted runtime validator：plain closed own-data graph、non-empty/bounds、Tool call/result时序、strict arguments JSON、detached copy、resource resolve/guard、canonical bytes/error仍归WO-ITEM-03-009，不能因declaration accepted而提前声称ModelCall可执行。
+
+现有`CanonicalModelPart/CanonicalModelMessage`不再是`ModelCallStartInput.messages`的public input owner。Runtime resolved schema由`WO-ITEM-03-009`拥有，唯一声明在`packages/sdk/src/model/domain/resolved-model-input.ts`：`ResolvedModelInputV1`携带 resolved messages、`ModelInputResourceBindingV1[]`、`batchGuardDigest`、`messageIntentFingerprint`（Port 调用前）与`messagesFingerprint`。kernel 三 type 保持 runtime-zero，不得并入 resolved/runtime。ITEM-03 same-domain consumer Port 必须与 accepted `packages/sdk/src/session/ports/resource-prerequisites.ts` 的 `ResultResourceUseBindingPort` 结构逐字相同；`purpose` 恒 `"model-input"`；只读 manifest metadata，body/path/read=0。该 Port 的 type 与 metadata-only `bindForUse` 已由 `WO-ITEM-04-007-B` accepted；`markDispatched` same-txn use fence 已由 `WO-ITEM-04-004-B` accepted。ACT-009 只消费、不实现 bind/fence/purge。`1.0.0` adapter 继续拒绝 resource；Provider media capability 归 ACT-010。
+
+`createModelInputError` 是 resolved input 唯一 factory。closed codes：`MODEL_INPUT_INVALID=(never,fix_input)`、`MODEL_INPUT_RESOURCE_STALE=(never,refresh_ref)`、`MODEL_INPUT_RESOURCE_UNSUPPORTED=(never,fix_input)`、`MODEL_INPUT_RESOURCE_UNAVAILABLE=(same_operation,reconcile)`、`RECONCILIATION_REQUIRED=(never,reconcile)`。ITEM-04 `RESOURCE_NOT_FOUND|RESOURCE_EXPIRED` 投影为 `STALE`，`RESOURCE_UNAVAILABLE` 投影为 `UNAVAILABLE`，integrity/shape drift 投影为 `RECONCILIATION_REQUIRED`。error/log 不含 text、Tool arguments、resource metadata 原文、digest、path、body。`inputKind` 只按 WO-009 第 4.3 节从 Port `kind`+`mediaType` 分类，不 sniff、不按 Provider/model 名猜。
+
 所有 mutation input 都包含 `idempotencyKey`；update/replace/delete包含`expectedRevision`，bind/clear包含`expectedBindingRevision`。Owner/principal 由 Runtime 注入，不是 public input。
 
 ## Canonical Provider port
@@ -934,17 +1411,27 @@ export interface ProviderAdapterDescriptor {
   readonly protocolVersion: 1;
   readonly providerId: string;
   readonly semanticVersion: string;
-  readonly implementationFingerprint: string;
+  readonly implementationFingerprint: `sha256:${string}`;
   readonly capabilities: ProviderAdapterCapabilities;
 }
 
 export interface ProviderAdapterCapabilities {
-  readonly input: readonly ("text" | "image")[];
-  readonly streaming: boolean;
+  readonly input: readonly ("image" | "text")[];
+  readonly streaming: true;
   readonly toolCalls: boolean;
   readonly nativeStructuredOutput: boolean;
   readonly reasoningMetadata: boolean;
-  readonly options: ModelOptionCapabilities;
+  readonly options: ProviderOptionCapabilities;
+}
+
+export interface ProviderOptionCapabilities {
+  readonly temperature?: Readonly<{ min: number; max: number }>;
+  readonly topP?: Readonly<{ min: number; max: number }>;
+  readonly stopSequences?: Readonly<{ maxItems: number; maxUtf8BytesPerItem: number }>;
+  readonly seed: boolean;
+  readonly toolChoice: readonly ("auto" | "exact_tool" | "none" | "required")[];
+  readonly parallelToolCalls: boolean;
+  readonly reasoningEfforts: readonly ("high" | "low" | "medium" | "minimal" | "xhigh")[];
 }
 
 export interface ProviderAttachmentReceipt {
@@ -954,6 +1441,30 @@ export interface ProviderAttachmentReceipt {
   readonly descriptorDigest: `sha256:${string}`;
   readonly implementationFingerprint: `sha256:${string}`;
   readonly receiptDigest: `sha256:${string}`;
+}
+
+export interface ProviderAdapterUseLease {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"provider-adapter">;
+  readonly runtimeInstanceId: string;
+  readonly descriptorDigest: `sha256:${string}`;
+  readonly implementationFingerprint: `sha256:${string}`;
+  readonly attachmentReceiptDigest: `sha256:${string}`;
+  readonly leaseDigest: `sha256:${string}`;
+  readonly adapter: ProviderAdapter;
+}
+
+export type ProviderProtocolErrorCode =
+  | "PROVIDER_INVALID"
+  | "PROVIDER_VERSION_CONFLICT"
+  | "PROVIDER_CAPABILITY_INVALID"
+  | "ATTACHMENT_MISSING"
+  | "ATTACHMENT_MISMATCH";
+
+export interface ProviderProtocolError extends Error {
+  readonly code: ProviderProtocolErrorCode;
+  readonly retry: "never";
+  readonly recovery: "fix_input" | "recompose_runtime";
 }
 
 export declare function validateProviderAdapterDescriptor(
@@ -971,29 +1482,72 @@ export declare function createProviderAdapterBinding(
 export declare function validateProviderAdapterBinding(
   input: unknown
 ): Readonly<ProviderAdapterBindingV1>;
+export declare function validateCanonicalModelRequest(
+  input: unknown
+): Readonly<CanonicalModelRequest>;
+export declare function validateProviderWireRequest(
+  input: unknown
+): Readonly<ProviderWireRequest>;
 export declare function validateProviderWireFrame(input: unknown): Readonly<ProviderWireFrame>;
 export declare function validateCanonicalModelEvents(
   input: unknown
 ): readonly CanonicalModelEvent[];
 export declare function validateProviderFailure(input: unknown): Readonly<ProviderFailure>;
 
-export interface ResolvedStructuredOutput {
-  readonly kind: "native_required" | "validated_json";
-  readonly outputContract: ExactRef<"contract">;
-  readonly schema: JsonSchema;
-  readonly schemaFingerprint: `sha256:${string}`;
+export type ProviderMessagePart =
+  | Readonly<{ kind: "text"; text: string }>
+  | Readonly<{ kind: "resource"; ref: ExactRef<"result-resource">; mediaType: string }>
+  | Readonly<{ kind: "tool_call"; toolCallId: string; name: string; argumentsText: string }>
+  | Readonly<{ kind: "tool_result"; toolCallId: string; resourceRef?: ExactRef<"result-resource">; text?: string }>;
+
+export interface ProviderMessage {
+  readonly role: "system" | "user" | "assistant" | "tool";
+  readonly parts: readonly ProviderMessagePart[];
+}
+
+/** ITEM-05 owns JsonSchema, CompiledJsonSchemaV1 and schemaFingerprint. */
+export interface ProviderToolDefinition {
+  readonly toolRef: ExactRef<"tool">;
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: CompiledJsonSchemaV1;
+}
+
+export type ProviderToolChoice =
+  | Readonly<{ kind: "auto" | "none" | "required" }>
+  | Readonly<{ kind: "exact_tool"; toolRef: ExactRef<"tool"> }>;
+
+export type ProviderStructuredOutput =
+  | Readonly<{ kind: "none" }>
+  | Readonly<{
+      kind: "native_required" | "validated_json";
+      outputContract: ExactRef<"contract">;
+      compiledSchema: CompiledJsonSchemaV1;
+    }>;
+
+export interface ProviderRequestOptions {
+  readonly maxOutputTokens?: number;
+  readonly temperature?: number;
+  readonly topP?: number;
+  readonly stopSequences?: readonly string[];
+  readonly seed?: number;
+  readonly toolChoice?: ProviderToolChoice;
+  readonly parallelToolCalls?: boolean;
+  readonly reasoningEffort?: "high" | "low" | "medium" | "minimal" | "xhigh";
 }
 
 export interface CanonicalModelRequest {
+  readonly schemaVersion: 1;
   readonly callId: string;
-  readonly resolution: ModelResolutionReceipt;
-  readonly messages: readonly CanonicalModelMessage[];
-  readonly toolDefinitions: readonly ModelToolDefinition[];
-  readonly structuredMode: StructuredMode;
-  /** Present iff structuredMode is not none; produced by the Contract owner, never by an adapter. */
-  readonly resolvedStructuredOutput?: ResolvedStructuredOutput;
-  readonly options: ModelCallOptions;
-  readonly optionResolution: ModelOptionResolutionReceipt;
+  readonly adapterRef: ExactRef<"provider-adapter">;
+  readonly adapterDescriptorDigest: `sha256:${string}`;
+  readonly providerModelName: string;
+  readonly messages: readonly ProviderMessage[];
+  readonly toolDefinitions: readonly ProviderToolDefinition[];
+  readonly structuredOutput: ProviderStructuredOutput;
+  readonly options: ProviderRequestOptions;
+  readonly modelCapabilityFingerprint: `sha256:${string}`;
+  readonly optionResolutionFingerprint: `sha256:${string}`;
 }
 
 export interface ProviderWireRequest {
@@ -1012,10 +1566,11 @@ export type ProviderWireFrame =
 export interface ProviderStreamState {
   readonly adapterRef: ExactRef<"provider-adapter">;
   readonly callId: string;
-  readonly phase: "awaiting_response" | "streaming" | "ended" | "failed";
+  readonly phase: "awaiting_response" | "streaming" | "ended" | "failed" | "cancelled";
   readonly nextWireSequence: number;
   readonly bufferedBytes: number;
-  readonly stateDigest: string;
+  readonly terminalEventEmitted: boolean;
+  readonly stateDigest: `sha256:${string}`;
 }
 
 export interface PreparedProviderCall<State extends ProviderStreamState = ProviderStreamState> {
@@ -1031,15 +1586,14 @@ export type CanonicalModelEvent =
   | Readonly<{ kind: "usage"; inputTokens: number | null; outputTokens: number | null; provenance: "reported" | "estimated" | "unknown" }>
   | Readonly<{ kind: "finished"; finishReason: "stop" | "length" | "tool_calls" }>
   | Readonly<{ kind: "failed"; failure: ProviderFailure }>
-  | Readonly<{ kind: "cancelled" }>
-  | Readonly<{ kind: "reconciliation_required"; reasonCode: string }>;
+  | Readonly<{ kind: "cancelled"; reason: ProviderCancellationReason }>;
 
-export interface CanonicalModelResult {
-  readonly terminal: "finished" | "failed" | "cancelled" | "reconciliation_required";
-  readonly textResourceRef?: ExactRef<"result-resource">;
-  readonly usage?: Readonly<{ inputTokens: number | null; outputTokens: number | null; provenance: "reported" | "estimated" | "unknown" }>;
-  readonly resultFingerprint: string;
-}
+export type ProviderCancellationReason = "caller" | "connect_timeout" | "idle_timeout" | "total_timeout";
+
+export type CanonicalModelResult =
+  | Readonly<{ terminal: "finished"; finishReason: "stop" | "length" | "tool_calls"; usage?: Readonly<{ inputTokens: number | null; outputTokens: number | null; provenance: "reported" | "estimated" | "unknown" }>; resultFingerprint: `sha256:${string}` }>
+  | Readonly<{ terminal: "failed"; failure: ProviderFailure; resultFingerprint: `sha256:${string}` }>
+  | Readonly<{ terminal: "cancelled"; reason: ProviderCancellationReason; resultFingerprint: `sha256:${string}` }>;
 
 export interface ProviderFailure {
   readonly code: "AUTH" | "RATE_LIMIT" | "INVALID_REQUEST" | "CONTENT_FILTER" | "UNAVAILABLE" | "TIMEOUT" | "PROTOCOL" | "UNKNOWN";
@@ -1057,6 +1611,10 @@ export interface ProviderAdapter<State extends ProviderStreamState = ProviderStr
     state: State;
     events: readonly CanonicalModelEvent[];
   }>;
+  cancel(reason: ProviderCancellationReason, state: State): Readonly<{
+    state: State;
+    events: readonly CanonicalModelEvent[];
+  }>;
   finalize(state: State): CanonicalModelResult;
   classify(error: unknown): ProviderFailure;
 }
@@ -1067,39 +1625,43 @@ export interface ProviderAdapterRegistry {
     adapter: ProviderAdapter;
   }>): ProviderAttachmentReceipt;
   detach(input: Readonly<{
-    ref: ExactRef<"provider-adapter">;
-    expectedFingerprint: string;
+    descriptor: ProviderAdapterDescriptor;
+    expectedDescriptorDigest: `sha256:${string}`;
+    expectedAttachmentReceiptDigest: `sha256:${string}`;
   }>): void;
-  resolve(input: Readonly<{
-    ref: ExactRef<"provider-adapter">;
-    expectedFingerprint: string;
-  }>): ProviderAdapter;
+  resolveUseLease(input: Readonly<{
+    descriptor: ProviderAdapterDescriptor;
+    expectedDescriptorDigest: `sha256:${string}`;
+  }>): ProviderAdapterUseLease;
 }
 
 export declare function createProviderAdapterRegistry(input: Readonly<{
-  runtimeInstanceId: string;
+  attachments: ExecutableAttachmentRegistry<"provider-adapter", ProviderAdapter>;
 }>): ProviderAdapterRegistry;
 ```
 
 ### Descriptor, attachment 与 stream exact semantics
 
 - 所有 validator input 必须是 plain closed exact object/array；missing/extra/symbol/inherited/accessor/class/proxy/coercion 都拒绝。返回 object与普通array必须重建并递归冻结。非空 `Uint8Array` 在 JavaScript 中不可物理 freeze；每个 byte view 必须 copy、绝不保留 caller-owned buffer/view、纳入相邻 request/state digest，并由下一消费者在使用前复算。只写 `Readonly<Uint8Array>`、只 freeze 外层对象或信任未复算 digest 均不满足不可变合同。
-- `providerId` 是 1～128 UTF-8 bytes 的 lowercase ASCII stable id，exact regex `^[a-z0-9]+(?:[._-][a-z0-9]+)*$`；`semanticVersion` 是 1～64 bytes 的 exact SemVer 2.0.0；`implementationFingerprint`必须是 lowercase `sha256:<64 hex>`。不 trim、不接受 `v` prefix/range/leading-zero/coercion。
+- `providerId` 是 1～128 UTF-8 bytes 的 lowercase ASCII stable id，exact regex `^[a-z0-9]+(?:[._-][a-z0-9]+)*$`；`semanticVersion` 是 1～64 bytes 的 exact SemVer 2.0.0且build metadata必须absent，形成与CTR-ITEM-06-006 `version` grammar的exact intersection；prerelease仍按SemVer合法，`1.0.0+build`必须在attachment调用前`PROVIDER_INVALID`，不得encode/replace/hash或丢弃`+build`。`implementationFingerprint`必须是 lowercase `sha256:<64 hex>`。不 trim、不接受 `v` prefix/range/leading-zero/coercion。
 - `capabilities.input` 是按 UTF-16 code-unit 升序且无重复的 closed set；`options.toolChoice` 与 `reasoningEfforts` 也必须排序且无重复。range 两端必须 finite，`min <= max`；limit 必须 safe integer。未声明即不支持，不得用 provider/model name 补默认。
 - descriptor digest 用 UTF-8 `"prologue-provider-adapter-descriptor-v1\0" + canonical-json(descriptor)` 做 SHA-256。canonical JSON 键顺序固定为 `protocolVersion,providerId,semanticVersion,implementationFingerprint,capabilities`，capabilities 与 options 也按合同声明顺序逐项连接；数组使用已验证的 code-unit 顺序。禁止 locale sort、通用 serializer 自决定键顺序或平台换行。
-- attachment identity digest 用 UTF-8 `"prologue-provider-adapter-ref-v1\0" + providerId + "\0" + semanticVersion`；ref 固定为 `{kind:"provider-adapter",id:"provider-adapter:" + <64 lowercase hex>,revision:1}`。`receiptDigest` 用域隔离前缀 `prologue-provider-attachment-receipt-v1\0` 绑定 ref、runtimeInstanceId、descriptorDigest 和 implementationFingerprint。
+- attachment identity digest 用 UTF-8 `"prologue-provider-adapter-ref-v1\0" + providerId + "\0" + semanticVersion`；ref 固定为 `{kind:"provider-adapter",id:"provider-adapter:" + <64 lowercase hex>,revision:1}`。Provider不再拥有attachment receipt/lease preimage：`ProviderAttachmentReceipt.receiptDigest`逐字投影ITEM-06 `AttachmentReceipt.receiptDigest`，`ProviderAdapterUseLease.attachmentReceiptDigest/leaseDigest`逐字投影ITEM-06 lease；generation、sequence与domain separation只由CTR-ITEM-06-006拥有。
 - `canonicalProviderAdapterDescriptorBytes`只返回上项descriptor canonical JSON的fresh copied bytes；`createProviderAdapterBinding`重用同一validator/bytes/ref算法并返回deep-frozen `{schemaVersion:1,adapterRef,descriptor,descriptorDigest}`。`validateProviderAdapterBinding`必须closed-parse persisted shape、重算三项并拒绝任一漂移。它们不捕获adapter object、runtimeInstanceId、receipt或registry状态，也不public export。
-- `createProviderAdapterRegistry` 只接受 CTR-ITEM-02-002 已验证的 safe ASCII `runtimeInstanceId`。attach 必须先验证 input descriptor 与 `adapter.descriptor` canonical bytes 相等，再记录 object identity。同 adapter object/同 descriptor 重放返回原 receipt；同 providerId+version/不同 fingerprint 返回 `PROVIDER_VERSION_CONFLICT`；同 fingerprint 但 descriptor 或 object 不同返回 `ATTACHMENT_MISMATCH`。
-- detach 保留 tombstone；同 ref+fingerprint 重复 detach 是无副作用幂等，其他 mismatch 一律 `ATTACHMENT_MISMATCH`。detached ref 的 resolve/重 attach 永久拒绝，只能用新 Runtime/registry 重新组装。Registry 不持久化、不联网、不读 environment/path/clock/random。
-- `ModelResolutionReceipt.providerModelName` 必须由 accepted exact Model revision复制并进入 resolution `receiptDigest`；长度 `1..128` UTF-8 bytes，符合 `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`，不 trim/default，不得从 `modelRef.id`、provider id、endpoint或环境推导。Adapter只消费该值，不查询 Model registry。
-- `CanonicalModelPart` 的 role/part 组合由 closed validator冻结：`tool_call` 只允许 assistant，`tool_result` 只允许 tool；`toolCallId` 为 `1..128` safe ASCII且同一 request 内唯一，Tool name符合 `^[A-Za-z_][A-Za-z0-9_-]{0,63}$`。每个 Tool `schemaFingerprint` exact 为 `sha256("prologue-model-tool-schema-v1\0" + canonicalJson(inputSchema))`；Adapter可以进一步收窄自身能力，但不能重新解释 canonical part或自行选择schema hash。
-- `structuredMode.kind="none"` 时 `resolvedStructuredOutput` 必须缺失；其他 mode 时必须存在、exact ref相等、schema为已由 Contract owner closed/canonical验证的复制值且 `schemaFingerprint` exact 为 `sha256("prologue-model-output-schema-v1\0" + canonicalJson(schema))`。Adapter不能自行读取 Contract registry、附件或 callback，也不能把 `native_required` 静默降级。
-- `prepare` 必须产生 copied/frozen `ProviderWireRequest` 和 initial state：`phase="awaiting_response"`、`nextWireSequence=0`、`bufferedBytes=0`；`adapterRef` exact 等于 request.resolution.adapterRef，`callId` exact 等于 request.callId。caller 不能另行 mint state。
+- `createProviderAdapterRegistry` closed input只接受Runtime composition注入的同一ITEM-06 registry object，或composition-owned、direct-forward、零state的closed typing view，surface为 `ExecutableAttachmentRegistry<"provider-adapter", ProviderAdapter>`；两者都指向每Runtime唯一slot owner，不得保存/替换adapter identity。factory不再接收/mint `runtimeInstanceId`，捕获其三个own enumerable data method references一次，并以captured original registry/view为receiver调用；不重读或`bind` method，不创建、clone、decorate或fallback到第二registry。malformed/accessor/inherited/extra/proxy dependency在slot调用前安全关闭。
+- Provider full descriptor唯一映射为 `{ref:providerAdapterRef(descriptor),key:"provider-adapter",version:descriptor.semanticVersion,fingerprint:descriptor.implementationFingerprint}`。attach先验证input descriptor与`adapter.descriptor` canonical bytes相等，再把原adapter object identity直接交给ITEM-06；不wrap/bind/clone/cache。same identity retry、different identity duplicate与version/fingerprint mismatch由ITEM-06唯一slot线性化；Provider不得读取current slot。旧attach的`PROVIDER_VERSION_CONFLICT`trigger明确移除，slot duplicate/mismatch经closed projection统一为`ATTACHMENT_MISMATCH`；该code只可留给ITEM-03已同时持有两份validated descriptor/binding的pure comparison。
+- `resolveUseLease`与detach都必须提交full Provider descriptor及matching descriptor digest。resolve逐字投影ITEM-06 lease并以`adapter`返回同一opaque object reference，不调用、不freeze、不cache；detach还必须提交current `expectedAttachmentReceiptDigest`。first detach删除ITEM-06 slot，repeat为`ATTACHMENT_MISSING`；exact reattach产生new receipt，old guard不能删除new generation；已发lease不追溯撤销。restart的新registry在exact reattach前missing，不恢复callback/receipt/lease。
+- dependency error不靠`instanceof`/constructor/name，必须从unknown读取accepted ITEM-06 error的closed enumerable own-data `code,retry,recovery`与optional safe `ref` projection；extra enumerable/symbol/accessor/inherited field或Proxy trap拒绝，standard non-enumerable Error metadata不读不传。随后由ITEM-03 factory重建：`ATTACHMENT_MISSING→ATTACHMENT_MISSING`，`ATTACHMENT_MISMATCH|ATTACHMENT_DUPLICATE|ADMIN_INPUT_INVALID|CONTRACT_MISMATCH|unknown/malformed→ATTACHMENT_MISMATCH`，recovery均为`recompose_runtime`；raw dependency error/cause不穿透。Provider自身validation仍只产生`PROVIDER_INVALID|PROVIDER_CAPABILITY_INVALID`。Registry facade不持久化、不联网、不读 environment/path/clock/random，不拥有Map/WeakMap/tombstone/counter/receipt mint。
+- `CanonicalModelRequest.providerModelName` 必须由 future ModelCall 从 accepted exact Model revision复制；长度 `1..128` UTF-8 bytes，符合 `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`，不 trim/default，不得从 `modelRef.id`、provider id、endpoint或环境推导。Adapter只消费该值，不查询 Model registry。
+- `ProviderMessage` 的 role/part 组合由 closed validator冻结：`tool_call` 只允许 assistant，`tool_result` 只允许 tool；`toolCallId` 为 `1..128` safe ASCII且同一 request 内唯一，Tool name符合 `^[A-Za-z_][A-Za-z0-9_-]{0,63}$`。Public/upstream `ModelMessageInputV1` 先经WO-ITEM-03-009 runtime resolver，再由后续 ModelCall owner单向转换到`ProviderMessage`；declaration foundation不能直通adapter。concrete adapter只接收本协议的一种 message type。Tool与structured output只携带accepted ITEM-05 `CompiledJsonSchemaV1`及其唯一`schemaFingerprint`；wire只消费`compiled.schema`，request/state/result关联沿用`compiled.schemaFingerprint`，ITEM-03不得重声明schema dialect/canonicalizer或复算第二schema fingerprint。
+- `structuredOutput.kind="none"` 不携带schema；其他variant必须有exact Contract ref与compiled schema。Adapter不能自行读取 Contract registry、附件或 callback，也不能把 `native_required` 静默降级。
+- `prepare` 必须产生 copied/frozen `ProviderWireRequest` 和 initial state：`phase="awaiting_response"`、`nextWireSequence=0`、`bufferedBytes=0`、`terminalEventEmitted=false`；`adapterRef` 与 `callId` exact 等于request字段。caller不能另行mint state。
 - `ProviderWireRequest.body` 是 `1..1,048,576` bytes 的 copied `Uint8Array`；`bodyDigest` exact 为 lowercase SHA-256 of UTF-8/bytes `"prologue-provider-wire-body-v1\0" + body`。Host dispatch 前必须复算 digest；body view 被 caller 改过即零 network dispatch。routeKey、public headers与body都必须由 adapter确定性产生；不得携带 endpoint、credential、authorization、cookie或任意 Host header。
 - wire envelope 必须严格为 `response_start(sequence=0) → body(sequence+1)* → response_end(sequence+1)`。status 是 integer `100..599`；public header 最多 64 个，name 符合 `^[a-z0-9][a-z0-9-]{0,127}$`，value 为 0～4096 safe ASCII bytes 且禁 `authorization|proxy-authorization|cookie|set-cookie|x-api-key`；body frame 是 1～65536 bytes 的 copied `Uint8Array`。
-- duplicate/gap/reorder/body-before-start/second-start/frame-after-end 必须产生 terminal `failed(PROTOCOL)`，不调用 provider retry、不丢帧或调整 sequence。partial buffer 不得超 262144 bytes，单次 consume 不得产生超过 256 events；超限同样 terminal PROTOCOL。`finalize` 只在 `ended|failed` 调用，提前 finalize 是 PROTOCOL。
+- duplicate/gap/reorder/body-before-start/second-start/frame-after-terminal 必须产生 terminal `failed(PROTOCOL)`，不调用 provider retry、不丢帧或调整 sequence。partial buffer 不得超 262144 bytes，单次 consume 不得产生超过 256 events；超限同样 terminal PROTOCOL。`cancel`在awaiting/streaming只发一次cancelled，cancel先发生时late frame无新event；finish先发生时cancel no-op。`finalize`只接受`ended|failed|cancelled`，提前finalize是PROTOCOL。
 - canonical event/failure 是 closed discriminant。token/status/retryAfter/sequence/buffer count 必须为 bounded safe integer；`causeRef` 为 1～256 safe ASCII opaque ref。`ProviderFailure` 不得含 message/stack/raw error/header/body/prompt/response；`classify` 对任意 unknown 只返回 closed safe failure，不抛 raw cause。
 - ACT-001 不把上述 internal types/registry 从 `@prologue/sdk`或子路径导出。它们只由 Runtime composition 与 ITEM-03 后续 Actions 使用；ACT-019 仍不得 public-export adapter registry/raw wire/protocol fixture。
+- process restart只从durable `ProviderAdapterBindingV1`与Runtime composition exact reattach；binding不证明callback attached。prepare后但network dispatch前可由future orchestrator重建；dispatch可能发生后崩溃必须交ITEM-04/12标记unknown/reconciliation，Provider protocol自身不得自动重放。
 
 ## Built-in OpenAI Chat Completions adapter `1.0.0`
 
@@ -1153,10 +1715,10 @@ export declare function createOpenAIChatCompletionsAdapter():
 - `openai-chat-completions-core.ts` 是该协议族唯一 request/SSE/state/error engine；`openai.ts` 只是 exact descriptor/config wrapper。config 是 plain closed object，两个 dialect discriminant 与所有 enum/boolean/descriptor/route 组合都必须严格验证并复制冻结；config canonical digest进入 state/result fingerprint。它不能携带 callback、endpoint、header、credential、arbitrary field mapper或动态 parser hook。该 core 是 internal module，不得从 `@prologue/sdk` 或任一 public subpath 导出。
 - descriptor exact identity 是 `providerId="openai"`、`semanticVersion="1.0.0"`、`implementationFingerprint="sha256:bfb5653717578fd8fdb104487afe8e7e246d9d341411bff0121d2064ca92cd39"`。Capabilities exact：`input=["text"]`、`streaming=true`、`toolCalls=true`、`nativeStructuredOutput=true`、`reasoningMetadata=false`；temperature `0..2`、topP `0..1`、stop最多4项/每项1..1024 UTF-8 bytes、seed=true、toolChoice=`["auto","exact_tool","none","required"]` code-unit排序、parallelToolCalls=true、reasoningEfforts=`["high","low","medium","minimal","xhigh"]` code-unit排序。它不声称 image/audio/document、Responses API 或可见 reasoning summary。
 - `prepare` 返回 `routeKey="openai.chat-completions.v1"`、POST、唯一 public header `{name:"content-type",value:"application/json"}`。body 是下面映射的 strict canonical JSON UTF-8；任意 object keys 用 UTF-16 code-unit 升序、array 保持语义顺序、primitive用标准 JSON lexical form、无 whitespace/BOM/newline。禁止调用 input `toJSON`/getter或序列化未验证 object。
-- top-level required keys：`messages`、`model=resolution.providerModelName`、`n=1`、`stream=true`、`stream_options={include_usage:true}`。Optional keys只按 closed option存在：`max_completion_tokens`、`parallel_tool_calls`、`reasoning_effort`、`response_format`、`seed`、`stop`、`temperature`、`tool_choice`、`tools`、`top_p`；没有其他 body key、provider default或 hostname/model-name special case。
+- top-level required keys：`messages`、`model=request.providerModelName`、`n=1`、`stream=true`、`stream_options={include_usage:true}`。Optional keys只按 closed option存在：`max_completion_tokens`、`parallel_tool_calls`、`reasoning_effort`、`response_format`、`seed`、`stop`、`temperature`、`tool_choice`、`tools`、`top_p`；没有其他 body key、provider default或 hostname/model-name special case。
 - system/user text parts按原顺序转为 `{type:"text",text}` array。assistant只接受 text + `tool_call`：text array或无 text 时 `content=null`，tool call为 `{id,type:"function",function:{name,arguments}}`。tool role必须恰好一个 text-bearing `tool_result`且无 resourceRef，映射 `{role:"tool",tool_call_id,content}`。v1.0任何 `resource`、resource-only tool result、空/错误 role组合、duplicate call id/name/ref均 `PROVIDER_INVALID`且不产生 request。
-- Tool definitions保持输入顺序，先复算 `sha256("prologue-model-tool-schema-v1\0" + canonicalJson(inputSchema))`，再 exact mapping为 `{type:"function",function:{name,description,parameters:inputSchema,strict:true}}`。`tool_choice` 的 auto/none/required为同名string；`exact_tool`必须按 exact toolRef找到唯一 Tool并映射 `{type:"function",function:{name}}`，找不到/重复为 `PROVIDER_CAPABILITY_INVALID`。
-- `native_required` 先复算 `sha256("prologue-model-output-schema-v1\0" + canonicalJson(schema))`，再映射 `response_format={type:"json_schema",json_schema:{name,schema,strict:true}}`；name为 `schema_` 加 `sha256("prologue-openai-json-schema-name-v1\0" + canonicalJson(exact outputContract ref))` 前32 hex。`validated_json`映射 `{type:"json_object"}`但不改变下游强制验证。resolved schema/ref/fingerprint缺失或漂移都 `PROVIDER_CAPABILITY_INVALID`、request=0。
+- Tool definitions保持输入顺序，使用accepted `inputSchema.schemaFingerprint`关联request/state/result，并 exact mapping为 `{type:"function",function:{name,description,parameters:inputSchema.schema,strict:true}}`。adapter不得对compiled envelope或raw schema复算`prologue-model-tool-schema-v1`等第二schema fingerprint。`tool_choice` 的 auto/none/required为同名string；`exact_tool`必须按 exact toolRef找到唯一 Tool并映射 `{type:"function",function:{name}}`，找不到/重复为 `PROVIDER_CAPABILITY_INVALID`。
+- `native_required` 直接使用accepted `compiledSchema.schemaFingerprint`关联request/state/result，并映射 `response_format={type:"json_schema",json_schema:{name,schema:compiledSchema.schema,strict:true}}`；name为 `schema_` 加 `sha256("prologue-openai-json-schema-name-v1\0" + canonicalJson(exact outputContract ref))` 前32 hex，它只是Provider字段名而不是第二schema identity。`validated_json`映射 `{type:"json_object"}`但不改变下游强制验证。compiled envelope/ref缺失、非法或不满足capability都 `PROVIDER_CAPABILITY_INVALID`、request=0。
 
 ### SSE、Tool、usage 与终态
 
@@ -1216,13 +1778,13 @@ export declare function createAnthropicMessagesAdapter():
 
 - descriptor exact identity 为 `providerId="anthropic"`、`semanticVersion="1.0.0"`、`implementationFingerprint="sha256:a0715258a70486f71853d0c22fbb3ebb2dc430babe6d50bd5a42edf5c95fffa2"`。Capabilities exact：`input=["text"]`、`streaming=true`、`toolCalls=true`、`nativeStructuredOutput=true`、`reasoningMetadata=false`；temperature/topP各`0..1`、stop最多4项/每项1..1024 UTF-8 bytes、seed=false、toolChoice=`["auto","exact_tool","none","required"]`、parallelToolCalls=true、reasoningEfforts=`["high","low","medium","xhigh"]`，所有set按code-unit排序。
 - `prepare`固定 `routeKey="anthropic.messages.v1"`、POST、唯一public header `{name:"content-type",value:"application/json"}`。`x-api-key`、`anthropic-version`、`anthropic-beta`、user-profile、endpoint和任意authorization/cookie header都归Host route配置；adapter不得读取或产生。
-- body是strict canonical JSON UTF-8且不带BOM/whitespace/newline；required keys exact 为`max_tokens/messages/model/stream`。`model=resolution.providerModelName`；`stream=true`；`max_tokens=options.maxOutputTokens`且字段必须存在、为`1..2147483647` safe integer。缺失、推断、clamp或Provider default均`PROVIDER_CAPABILITY_INVALID`、request=0。
+- body是strict canonical JSON UTF-8且不带BOM/whitespace/newline；required keys exact 为`max_tokens/messages/model/stream`。`model=request.providerModelName`；`stream=true`；`max_tokens=request.options.maxOutputTokens`且字段必须存在、为`1..2147483647` safe integer。缺失、推断、clamp或Provider default均`PROVIDER_CAPABILITY_INVALID`、request=0。
 - optional top-level keys只允许`output_config/stop_sequences/system/temperature/tool_choice/tools/top_p`。temperature与topP不能同时出现；stop保持输入顺序；seed拒绝。reasoning effort映射为`output_config.effort`且仅接受`low|medium|high|xhigh`；structured output存在时与`format`共享同一个`output_config`。
 - system只接受request最前连续system messages且每个part均为text；它们保持message/part顺序映射top-level `system:[{type:"text",text}]`。其余第一项与最后一项均必须为user映射，user/assistant交替；不让Anthropic隐式combine consecutive roles。连续canonical tool messages唯一允许合为同一个user content array，且所有tool_result block保持原序。
 - user message只接受text part并映射`{type:"text",text}`；assistant只接受text与tool_call并分别映射`text`/`tool_use` block。tool message每个part必须是有text、无resourceRef的tool_result，映射`{type:"tool_result",tool_use_id,content:text,is_error:false}`。所有call id必须在request内唯一且每个tool_result恰好引用一个先前未消费的assistant tool_call；missing/duplicate/result-before-call/result-twice都`PROVIDER_INVALID`。
 - historical tool_call的`argumentsText`由内置strict JSON tokenizer解析：UTF-8/深度/节点有界，拒绝duplicate key、non-JSON number、trailing token与非object root；成功后把重建plain object映射为`tool_use.input`。它不按Tool schema执行/补值/重排；stream输出仍保持原始partial text。
-- Tool definition保持输入顺序并复算`prologue-model-tool-schema-v1`，exact映射`{name,description,input_schema,strict:true}`。tool choice mapping为auto→`{type:"auto"}`、none→`{type:"none"}`、required→`{type:"any"}`、exact_tool→`{type:"tool",name}`；显式parallel字段加入`disable_parallel_tool_use=!parallelToolCalls`。non-none choice无Tool、exact ref非唯一、none与parallel并存均`PROVIDER_CAPABILITY_INVALID`。
-- `native_required`与`validated_json`均复算`prologue-model-output-schema-v1`并映射`output_config.format={type:"json_schema",schema}`；validated_json仍必须经过ACT-011下游验证。adapter/model未声明native、resolved ref/schema/fingerprint缺失或漂移时不得降级为prompt、Tool或普通text。
+- Tool definition保持输入顺序，以accepted `inputSchema.schemaFingerprint`关联request/state/result，并 exact映射`{name,description,input_schema:inputSchema.schema,strict:true}`；不得复算第二schema fingerprint。tool choice mapping为auto→`{type:"auto"}`、none→`{type:"none"}`、required→`{type:"any"}`、exact_tool→`{type:"tool",name}`；显式parallel字段加入`disable_parallel_tool_use=!parallelToolCalls`。non-none choice无Tool、exact ref非唯一、none与parallel并存均`PROVIDER_CAPABILITY_INVALID`。
+- `native_required`与`validated_json`均沿用accepted `compiledSchema.schemaFingerprint`，并映射`output_config.format={type:"json_schema",schema:compiledSchema.schema}`；不得复算第二schema fingerprint，validated_json仍必须经过ACT-011下游验证。adapter/model未声明native或compiled envelope/ref非法时不得降级为prompt、Tool或普通text。
 - body最大1,048,576 bytes且digest exact沿用`prologue-provider-wire-body-v1`。所有input object已由canonical validator冻结；adapter仍重建Provider body，禁止调用input getter/toJSON、通用SDK serializer、locale排序或按Model名注入字段。
 
 ### Named SSE、content block、usage 与终态
@@ -1261,11 +1823,11 @@ export declare function createOpenAICompatibleChatCompletionsAdapter():
 - descriptor exact identity 为 `providerId="openai-compatible"`、`semanticVersion="1.0.0"`、`implementationFingerprint="sha256:14a45b48c0f0607d4de0fd84c5071e7c5f15fb823b7fa49b31deb7f9b845c48f"`。Capabilities exact：`input=["text"]`、`streaming=true`、`toolCalls=true`、`nativeStructuredOutput=false`、`reasoningMetadata=true`；temperature `0..2`、topP `0..1`、stop最多4项/每项1..1024 UTF-8 bytes、seed=false、toolChoice=`["auto","exact_tool","none","required"]`、parallelToolCalls=false、reasoningEfforts=`[]`，所有set按code-unit排序。Descriptor 表示 portable protocol upper bound；每个 exact Model revision仍可进一步收窄，二者不一致时 dispatch=0。
 - `openai-compatible.ts` 必须只构造上述 descriptor 与 exact frozen compatible dialect config，然后调用 accepted ACT-002 `createOpenAIChatCompletionsDialectAdapter`。config exact：`schemaVersion=1`、`dialectId="openai-compatible-chat-completions-v1"`、`routeKey="openai-compatible.chat-completions.v1"`、`messageContentMode="concatenated_text"`、`maxOutputTokensField="max_tokens"`、`toolDefinitionStrict=false`、`structuredOutputMode="json_object_only"`、`reasoningDeltaField="reasoning_content"`、`insufficientSystemResourceFailure=true`。wrapper 不得出现第二套 TextDecoder/SSE/JSON-record/Tool/state/status/retry-after parser。
 - prepared request 固定 route、POST 与唯一 `{name:"content-type",value:"application/json"}`；endpoint、base URL、route path resolution、authorization/key/cookie/arbitrary header归 ACT-ITEM-03-022/ITEM-12。adapter source、body、state、failure、fixture output和evidence均不得出现它们，也不得从 environment、providerModelName、brandHint或hostname推断。
-- body沿 shared core 的 UTF-16 code-unit strict canonical JSON、UTF-8、1,048,576-byte上限与 `prologue-provider-wire-body-v1` digest。required keys exact为`messages/model/n/stream/stream_options`，值固定 `model=resolution.providerModelName`、`n=1`、`stream=true`、`stream_options={include_usage:true}`。optional keys只允许`max_tokens/response_format/stop/temperature/tool_choice/tools/top_p`。
+- body沿 shared core 的 UTF-16 code-unit strict canonical JSON、UTF-8、1,048,576-byte上限与 `prologue-provider-wire-body-v1` digest。required keys exact为`messages/model/n/stream/stream_options`，值固定 `model=request.providerModelName`、`n=1`、`stream=true`、`stream_options={include_usage:true}`。optional keys只允许`max_tokens/response_format/stop/temperature/tool_choice/tools/top_p`。
 - 每条 system/user/assistant message 的 text parts 按 canonical part顺序无分隔拼接为一个 content string；assistant 可同时有 historical tool_calls，只有无text时content为null。tool message必须恰好一个含text、无resourceRef的tool_result并映射`tool_call_id`。empty messages/parts、resource、错误role-part、duplicate/unmatched call id、越界text均 `PROVIDER_INVALID`、零 request。portable v1.0不得按 endpoint 自动切到 typed content-part array。
-- Tool definitions保持冻结顺序并复算`prologue-model-tool-schema-v1`，映射为`{type:"function",function:{name,description,parameters}}`，**不发送**`strict`。tool choice使用OpenAI形状，`exact_tool`必须按exact ref唯一解析；unsupported/model-disabled Tool在dispatch前拒绝，不能因为DeepSeek或其他品牌名启用。
+- Tool definitions保持冻结顺序，以accepted `inputSchema.schemaFingerprint`关联request/state/result，并把`inputSchema.schema`映射为`{type:"function",function:{name,description,parameters}}`，**不发送**`strict`，也不复算第二schema fingerprint。tool choice使用OpenAI形状，`exact_tool`必须按exact ref唯一解析；unsupported/model-disabled Tool在dispatch前拒绝，不能因为DeepSeek或其他品牌名启用。
 - `maxOutputTokens`映射`max_tokens`；temperature/topP/stop只有在adapter + exact Model capability receipt共同允许时按原值发送。seed、parallelToolCalls、reasoningEffort不受支持，显式出现即`PROVIDER_CAPABILITY_INVALID`、request=0；不得丢弃或把reasoning effort映射到当前供应商私有`thinking`字段。reasoningMetadata只声明**解析输出**能力，不声明可控制thinking。
-- `native_required`稳定`PROVIDER_CAPABILITY_INVALID`且request=0。`validated_json`必须先复算 resolved schema/ref/fingerprint，再只映射`response_format={type:"json_object"}`并由ACT-011完成最终syntax/schema/semantic验证；不得把native_required降级为json_object/Tool/prompt，或发送`json_schema`/strict扩展。
+- `native_required`稳定`PROVIDER_CAPABILITY_INVALID`且request=0。`validated_json`沿用accepted `compiledSchema.schemaFingerprint`关联request/state/result，只映射`response_format={type:"json_object"}`并由ACT-011完成最终syntax/schema/semantic验证；不得复算第二schema fingerprint，不得把native_required降级为json_object/Tool/prompt，或发送`json_schema`/strict扩展。
 
 ### Reasoning delta、SSE、usage 与 failure
 
@@ -1279,7 +1841,7 @@ export declare function createOpenAICompatibleChatCompletionsAdapter():
 
 - 不承诺任意OpenAI-compatible endpoint的自动兼容；不做hostname/model/provider品牌识别、protocol sniff、payload-driven capability升级、fallback parser或per-endpoint silent patch。
 - 不实现image/audio/file/resource input、native JSON Schema、seed、parallel Tool、reasoning effort/thinking control、strict Tool schema、prompt cache、service tier、logprobs或provider-specificbeta字段。
-- 不做network、endpoint、credential/header注入、timeout/cancel/retry/failover、Operation/Event/ResultResource持久化。供应商字段或SSE语义变化须新semantic version + Contract review；真实smoke不能替代static/runtime 验收测试。
+- 不做network、endpoint、credential/header注入、timeout/cancel/retry/failover、Operation/Event/ResultResource持久化。供应商字段或SSE语义变化须新semantic version + Contract review；真实smoke不能替代focused synthetic fixture regression、strict TypeScript与scoped whitespace门。
 
 ```ts
 export interface ModelNetworkHostPort {
@@ -1299,15 +1861,31 @@ export interface ModelNetworkHostPort {
 `ProviderWireRequest/Frame` 是 adapter-internal、不能从 public entrypoint 导出或进入 event/error/evidence。
 
 ```ts
+export type ModelResolutionErrorCode =
+  | "MODEL_INPUT_INVALID"
+  | "MODEL_RESOLUTION_DENIED"
+  | "MODEL_RESOLUTION_AMBIGUOUS"
+  | "MODEL_REF_STALE"
+  | "MODEL_CAPABILITY_MISMATCH"
+  | "IDEMPOTENCY_CONFLICT"
+  | "CREDENTIAL_NOT_FOUND"
+  | "REAUTH_REQUIRED"
+  | "CREDENTIAL_UNAVAILABLE"
+  | "ATTACHMENT_MISSING"
+  | "ATTACHMENT_MISMATCH"
+  | "RECONCILIATION_REQUIRED";
+
 export interface ModelDomainError extends Error {
   readonly code:
     | "PROVIDER_INVALID" | "PROVIDER_VERSION_CONFLICT" | "PROVIDER_CAPABILITY_INVALID"
-    | "ATTACHMENT_MISMATCH" | "CREDENTIAL_INVALID" | "CREDENTIAL_NOT_FOUND"
+    | "ATTACHMENT_MISSING" | "ATTACHMENT_MISMATCH" | "CREDENTIAL_INVALID" | "CREDENTIAL_NOT_FOUND"
     | "CREDENTIAL_UNAVAILABLE" | "CREDENTIAL_REVISION_CONFLICT" | "REAUTH_REQUIRED"
     | "IDEMPOTENCY_CONFLICT" | "MODEL_ALREADY_EXISTS" | "MODEL_NOT_FOUND"
-    | "MODEL_REVISION_CONFLICT" | "MODEL_ADMIN_UNAVAILABLE" | "MODEL_RESOLUTION_AMBIGUOUS"
+    | "MODEL_REVISION_CONFLICT" | "MODEL_ADMIN_UNAVAILABLE" | "MODEL_RESOLUTION_DENIED"
+    | "MODEL_RESOLUTION_AMBIGUOUS"
     | "MODEL_CAPABILITY_MISMATCH" | "MODEL_REF_STALE" | "REVISION_CONFLICT"
-    | "MODEL_INPUT_INVALID" | "MODEL_OPTION_UNSUPPORTED" | "MODEL_TOOL_DEFINITION_STALE"
+    | "MODEL_INPUT_INVALID" | "MODEL_INPUT_RESOURCE_STALE" | "MODEL_INPUT_RESOURCE_UNSUPPORTED"
+    | "MODEL_INPUT_RESOURCE_UNAVAILABLE" | "MODEL_OPTION_UNSUPPORTED" | "MODEL_TOOL_DEFINITION_STALE"
     | "MODEL_TOOL_CHOICE_UNAVAILABLE" | "NETWORK_DENIED" | "NETWORK_ENFORCEMENT_UNAVAILABLE"
     | "MODEL_TIMEOUT" | "MODEL_CANCELLED" | "PROVIDER_ERROR"
     | "OUTPUT_VALIDATION_FAILED" | "RECONCILIATION_REQUIRED" | "USAGE_QUERY_INVALID"
@@ -1325,7 +1903,7 @@ export interface ModelDomainError extends Error {
     | "MODEL_ENDPOINT_NOT_FOUND" | "MODEL_ENDPOINT_REVISION_CONFLICT"
     | "MODEL_ENDPOINT_BINDING_STALE" | "MODEL_ENDPOINT_UNAVAILABLE";
   readonly retry: "never" | "same_operation" | "new_operation" | "after_reauth" | "after_policy_change";
-  readonly recovery: "fix_input" | "refresh_ref" | "reauthenticate" | "retry_as_new" | "reconcile" | "contract_review";
+  readonly recovery: "fix_input" | "refresh_ref" | "reauthenticate" | "retry_as_new" | "reconcile" | "contract_review" | "recompose_runtime";
   readonly providerId?: string;
   readonly modelRef?: ExactRef<"model">;
   readonly operationRef?: ExactRef<"operation">;
@@ -1337,10 +1915,10 @@ export interface ModelDomainError extends Error {
 
 | Contract ID | Surface | Exact input/output | Error codes | Mock / consumers | Version |
 |---|---|---|---|---|---|
-| CTR-ITEM-03-001 | Provider adapter attachment | exact provider id + semantic adapter version + capabilities + implementation fingerprint；返回 process-local exact attachment receipt | `PROVIDER_INVALID`、`PROVIDER_VERSION_CONFLICT`、`PROVIDER_CAPABILITY_INVALID`、`ATTACHMENT_MISMATCH` | scripted adapter/stream；composition | adapter protocol `1.0`; implementation exact |
+| CTR-ITEM-03-001 | Provider canonical protocol + attachment facade | exact Provider descriptor → durable binding；Runtime composition注入同一个CTR-ITEM-06-006 registry，Provider descriptor exact映射并委托`attach/resolveUseLease/detach`，receipt/lease/error只做closed projection且adapter保持原object identity；Model-independent canonical request + ITEM-05 compiled schema → wire request；ordered frame/cancel → canonical events/result | `PROVIDER_INVALID`、`PROVIDER_VERSION_CONFLICT`（仅pure validated descriptor/binding comparison）、`PROVIDER_CAPABILITY_INVALID`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH`；stream failure为closed `ProviderFailure` | real ITEM-06 registry + scripted adapter/stream；Runtime composition、Model Admin、ACT-008 Model resolution、ModelCall、三个built-in adapter | adapter protocol `1.0`; binding/Provider projection schema 1；internal factory/resolve/detach correction breaking且consumer handoff required；不改public API Report |
 | CTR-ITEM-03-002 | `runtime.credentials` + internal `CredentialHostPort` | create/replace直接复用CTR-ITEM-02-005 one-way `SecretIngress`；typed Admin阶段化commit；credential adapter只映射accepted SecureContent三方法并返回opaque ref/token、Host原生安全字段与domain `receiptDigest`；inspect/delete exact ref；无read/export/private input fingerprint | `CREDENTIAL_INVALID`、`CREDENTIAL_NOT_FOUND`、`CREDENTIAL_UNAVAILABLE`、`CREDENTIAL_REVISION_CONFLICT`、`REAUTH_REQUIRED`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | scripted CredentialHost / SecureContent Port只证明parity；Settings、accepted Tauri Host、ModelCall、ITEM-30 | credential record schema 1；Credential Host protocol 1；SecureContent capability `secure-content@1`；public SemVer |
-| CTR-ITEM-03-003 | `runtime.models` typed catalog + purpose binding；ACT-008 exact resolve | ACT-007持久化exact `ProviderAdapterBindingV1`、credential ref、Model definition及同一`model` registration内唯一weak purpose-catalog singleton；ACT-008才消费freeze/use guard并生成resolution receipt | Admin：`MODEL_INPUT_INVALID`、`MODEL_ALREADY_EXISTS`、`MODEL_NOT_FOUND`、`MODEL_REVISION_CONFLICT`、`MODEL_ADMIN_UNAVAILABLE`、`IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`、`RECONCILIATION_REQUIRED`；resolution另含`MODEL_RESOLUTION_AMBIGUOUS`、`MODEL_CAPABILITY_MISMATCH`、`MODEL_REF_STALE` | deterministic typed catalog；Function/Agent/four consumers；Mock同codec/CAS但不声称Host durability或attachment authenticity | model catalog/definition/filter/summary/purpose catalog schema 1；registration 1；resolution receipt 1 |
-| CTR-ITEM-03-004 | `runtime.modelCalls.start` | session ref、resolution receipt、canonical messages/resource refs、frozen exact Tool definitions、closed `ModelCallOptions`、structured mode、timeouts/budget/key；逐字段 capability preflight 后返回 option-resolution receipt + ITEM-04 OperationHandle/cursor | `MODEL_INPUT_INVALID`、`MODEL_OPTION_UNSUPPORTED`、`MODEL_TOOL_DEFINITION_STALE`、`MODEL_TOOL_CHOICE_UNAVAILABLE`、`NETWORK_DENIED`、`NETWORK_ENFORCEMENT_UNAVAILABLE`、`MODEL_TIMEOUT`、`MODEL_CANCELLED`、`PROVIDER_ERROR`、`OUTPUT_VALIDATION_FAILED`、`RECONCILIATION_REQUIRED` | scripted option/capability provider + virtual clock；Function/Agent/direct consumer/ITEM-11 tokenizer | call protocol 1；options/option-receipt schema 1；Operation schema from ITEM-04 |
+| CTR-ITEM-03-003 | `runtime.models` typed catalog + purpose binding；ACT-008 exact resolve | ACT-007持久化exact `ProviderAdapterBindingV1`、credential ref、Model definition及同一`model` registration内唯一weak purpose-catalog singleton；ACT-008消费 ITEM-06 freeze/readBundle/resolveForUse 与 ACT-001-A Provider lease，投影 closed `ResolveModelInput`/`ModelResolutionReceipt`（bundle 为唯一 durable truth，无 Policy proof 字段、无第二 resolution ledger）；内部 `prepareUse` 只发当次 process-local lease | Admin：`MODEL_INPUT_INVALID`、`MODEL_ALREADY_EXISTS`、`MODEL_NOT_FOUND`、`MODEL_REVISION_CONFLICT`、`MODEL_ADMIN_UNAVAILABLE`、`IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`、`RECONCILIATION_REQUIRED`；resolution另含`MODEL_RESOLUTION_DENIED`、`MODEL_RESOLUTION_AMBIGUOUS`、`MODEL_CAPABILITY_MISMATCH`、`MODEL_REF_STALE`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH` 及 Credential inspect 三码 | deterministic typed catalog + freeze/inspect doubles；Function/Agent/ACT-010/four consumers；Mock同codec/CAS但不声称Host durability、Policy、fence或attachment authenticity | model catalog/definition/filter/summary/purpose catalog schema 1；registration 1；resolution input/requirement/receipt schema 1 |
+| CTR-ITEM-03-004 | `ModelMessageInputV1` / `StructuredMode` declarations + ACT-009 `ResolvedModelInputV1` + `runtime.modelCalls.start` | declaration foundations：closed role/text/resource-ref/Tool compile-time input与closed三variant structured mode，kernel runtime-zero；ACT-009 消费 kernel types + ITEM-04 `ResultResourceUseBindingPort.bindForUse({purpose:"model-input"})`，产出 resolved messages/bindings/`messageIntentFingerprint`/`messagesFingerprint`/`batchGuardDigest`，body/path/read=0。后续start消费session ref、resolution receipt、untrusted messages、frozen exact Tool definitions、closed options/structured mode/timeouts/budget/key，经runtime resolution与capability preflight后走 ITEM-04 `prepare`/`prepareAttempt`/`markDispatched`，返回 option receipt + `committedOperationRef`（public handle 后置 ACT-019/014） | declarations无runtime error；ACT-009 另含`MODEL_INPUT_INVALID`、`MODEL_INPUT_RESOURCE_STALE`、`MODEL_INPUT_RESOURCE_UNSUPPORTED`、`MODEL_INPUT_RESOURCE_UNAVAILABLE`、`RECONCILIATION_REQUIRED`；后续call另含`MODEL_OPTION_UNSUPPORTED`、`MODEL_TOOL_DEFINITION_STALE`、`MODEL_TOOL_CHOICE_UNAVAILABLE`、`NETWORK_DENIED`、`NETWORK_ENFORCEMENT_UNAVAILABLE`、`MODEL_TIMEOUT`、`MODEL_CANCELLED`、`PROVIDER_ERROR`、`OUTPUT_VALIDATION_FAILED` | compile-time type test；Function只type-import；ACT-009 scripted UseBinding Port；后续scripted resolver/provider + virtual clock、Agent/direct/ITEM-11 | message/StructuredMode declaration schema 1；resolved input schema 1；call/options/receipt schema 1；package export后置；Operation schema from ITEM-04；禁止 `beginAttempt`/`recordGuardDigest`；bindForUse 与 dispatch fence 已 accepted，ACT-009 只消费 |
 | CTR-ITEM-03-005 | Usage/cost receipt ledger（P0） | terminal Attempt + exact Model ref + stable providerId + reported/estimated/unknown values/rule version；append immutable receipt、按 exact ref read；不含 time/filter/trend query | `USAGE_UNAVAILABLE`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | deterministic append ledger；budget/ModelCall | receipt schema 1；P0 canonical usage truth |
 | CTR-ITEM-03-006 | `runtime.modelFailoverPolicies`（P1, disabled-by-default） | `freeze/get`；ordered exact resolution receipts、closed eligible codes、`maxAttempts ∈ [1,8]`、positive total budget、explicit `enabled`；返回 immutable exact-ref snapshot；P1 `ModelCallStartInput.failoverPolicyRef` 的首项须等于 active resolution | `FAILOVER_POLICY_INVALID`、`FAILOVER_EXHAUSTED`、`FAILOVER_NOT_ALLOWED`、`IDEMPOTENCY_CONFLICT` | deterministic multi-provider driver；future Agent policy | experimental schema 1；P0 不实现/不 export |
 | CTR-ITEM-03-007 | model availability | exact Model ref 或 owner-bound page；derived five-state snapshot | `MODEL_NOT_FOUND`、`MODEL_AVAILABILITY_UNAVAILABLE` | isolated-source availability；native App/ITEM-24 | availability schema 1；P0；no UI route |
@@ -1349,24 +1927,25 @@ export interface ModelDomainError extends Error {
 | CTR-ITEM-03-010 | model diagnostic（P1） | exact Model ref、fixed minimal connectivity probe、session/key/deadline；through normal Operation/Host policy；durable receipt/history | `MODEL_DIAGNOSTIC_NOT_FOUND`、`MODEL_DIAGNOSTIC_CAPABILITY_UNSUPPORTED`、`MODEL_DIAGNOSTIC_DENIED`、`MODEL_DIAGNOSTIC_TIMEOUT`、`MODEL_DIAGNOSTIC_CANCELLED`、`MODEL_DIAGNOSTIC_INTERRUPTED`、`MODEL_DIAGNOSTIC_PERSISTENCE_FAILED` | scripted diagnostic；native App/ITEM-24 | diagnostic schema 1；P1 independent release gate；no UI route |
 | CTR-ITEM-03-011 | local/custom OpenAI-compatible endpoint（P1） | typed locator + exact adapter/model refs + CAS/key → Host-issued opaque endpoint snapshot/binding receipt；HTTPS public或 HTTP(S) loopback only | `MODEL_ENDPOINT_INVALID`、`MODEL_ENDPOINT_DENIED`、`MODEL_ENDPOINT_NOT_FOUND`、`MODEL_ENDPOINT_REVISION_CONFLICT`、`MODEL_ENDPOINT_BINDING_STALE`、`MODEL_ENDPOINT_UNAVAILABLE` | Host URL-policy matrix + loopback server；local model/custom provider | endpoint schema 1；P1；M-09 owner |
 | CTR-ITEM-03-012 | usage detail/trend query（P1） | Runtime-derived owner、time/model/provider filter、`limit ∈ [1,200]`、cursor；只读 CTR-ITEM-03-005 receipts → stable page/summary | `USAGE_QUERY_INVALID`、`CURSOR_INVALID`、`USAGE_UNAVAILABLE` | deterministic ledger projection；diagnostics/App analytics adapter | query schema 1；P1；U-01 owner；不改变 receipt truth |
-| CTR-ITEM-03-013 | internal OpenAI Chat Completions adapter | exact canonical request + text/tool/native-structured capability receipt → deterministic route/body/state；strict SSE→canonical delta/usage/terminal + safe status/error mapping | `PROVIDER_INVALID`、`PROVIDER_CAPABILITY_INVALID` and closed `ProviderFailure` codes including `CONTENT_FILTER|PROTOCOL` | independent static/runtime 验收测试 + scripted frames；ModelCall composition | provider `openai` adapter `1.0.0`；Responses API/多模态须新version |
-| CTR-ITEM-03-014 | internal Anthropic Messages adapter | exact canonical text/client-tool/native-structured request + required max tokens → deterministic route/body/state；strict named SSE/content-block/cumulative usage/terminal + bounded unknown-event/error mapping | `PROVIDER_INVALID`、`PROVIDER_CAPABILITY_INVALID` and closed `ProviderFailure` codes including `CONTENT_FILTER|PROTOCOL|UNKNOWN` | independent static/runtime 验收测试 + scripted frames；ModelCall composition | provider `anthropic` adapter `1.0.0`；thinking/server Tool/resource须新version |
-| CTR-ITEM-03-015 | internal portable OpenAI-compatible Chat Completions adapter | exact canonical text/tool/validated-json request + conservative capability receipt → deterministic legacy-compatible route/body over accepted shared core；strict reasoning/text/tool/usage/SSE→canonical events and safe failure | `PROVIDER_INVALID`、`PROVIDER_CAPABILITY_INVALID` and closed `ProviderFailure` codes including `CONTENT_FILTER|UNAVAILABLE|PROTOCOL` | independent static/runtime 验收测试 + complete DeepSeek-shaped fixture；ModelCall/custom endpoint composition | provider `openai-compatible` adapter `1.0.0`；native schema/reasoning control/provider extensions须新version |
+| CTR-ITEM-03-013 | internal OpenAI Chat Completions adapter | exact canonical request + text/tool/native-structured capability receipt → deterministic route/body/state；strict SSE→canonical delta/usage/terminal + safe status/error mapping | `PROVIDER_INVALID`、`PROVIDER_CAPABILITY_INVALID` and closed `ProviderFailure` codes including `CONTENT_FILTER|PROTOCOL` | focused fixture regression + strict TypeScript/scoped whitespace；scripted frames、ModelCall composition | provider `openai` adapter `1.0.0`；Responses API/多模态须新version |
+| CTR-ITEM-03-014 | internal Anthropic Messages adapter | exact canonical text/client-tool/native-structured request + required max tokens → deterministic route/body/state；strict named SSE/content-block/cumulative usage/terminal + bounded unknown-event/error mapping | `PROVIDER_INVALID`、`PROVIDER_CAPABILITY_INVALID` and closed `ProviderFailure` codes including `CONTENT_FILTER|PROTOCOL|UNKNOWN` | focused fixture regression + strict TypeScript/scoped whitespace；scripted frames、ModelCall composition | provider `anthropic` adapter `1.0.0`；thinking/server Tool/resource须新version |
+| CTR-ITEM-03-015 | internal portable OpenAI-compatible Chat Completions adapter | exact canonical text/tool/validated-json request + conservative capability receipt → deterministic legacy-compatible route/body over accepted shared core；strict reasoning/text/tool/usage/SSE→canonical events and safe failure | `PROVIDER_INVALID`、`PROVIDER_CAPABILITY_INVALID` and closed `ProviderFailure` codes including `CONTENT_FILTER|UNAVAILABLE|PROTOCOL` | focused fixture regression + strict TypeScript/scoped whitespace；complete DeepSeek-shaped fixture、ModelCall/custom endpoint composition | provider `openai-compatible` adapter `1.0.0`；native schema/reasoning control/provider extensions须新version |
 
 ## Model Call ownership 与状态
 
-1. `ModelCallApi.start` 调用 ITEM-04 `OperationCommandPort.prepare(kind="model_call")`；ITEM-04 返回唯一 Operation。
-2. dispatch 前，ITEM-03 取得 exact resolution、credential use token 和 ITEM-12 enforcement lease，再调用 ITEM-04 `beginAttempt` 写 dispatch fence。
-3. canonical frames 通过 ITEM-04 EventJournal append；ITEM-03 不创建 sequence/cursor/emitter。
-4. terminal result/usage/resource refs 通过 ITEM-04 `settleAttempt` 原子提交。dispatch 后结果未知时只能 `markAttemptUnknown`。
-5. 若 Runtime/Session 有 active UsageBudget，ITEM-03 在 `beginAttempt` 前自动计算 CTR-ITEM-03-009 decision；`deny` 不 dispatch，`allow_with_warning` 必须进入安全 event metadata。
+1. `ModelCallApi.start` 调用 ITEM-04 `OperationCommandPort.prepare(kind="model_call")`。same-key replay 由 `disposition` + `operation.state` 判定 join/terminal replay；ITEM-03 不发明 `prepareOrReplay`。public `OperationHandle<T>` 由 ACT-019/014 包装 `committedOperationRef`。
+2. 每次 dispatch 重跑 ACT-008 `prepareUse`。ITEM-03 把 `receiptDigest + frozenBundleRef + frozenBundleReceiptDigest + capabilityRequirementDigest + capabilityFingerprint + modelUseDigest + providerLeaseDigest` 纳入自己的 `dispatchFingerprint`。receipt 无 Policy proof，也不发明 `recordGuardDigest`。
+3. dispatch fence 固定为 `prepareAttempt` 之后的 `markDispatched`；只有 `disposition="applied"` 授权该 caller 一次 transport execute。禁止 `beginAttempt`。
+4. ITEM-03 不 append journal、不 mint sequence/cursor。safe event 由 ITEM-04 从 command fact 派生 eventIntent。Provider 正文只在 adapter `finalize` 后一次 `ResultResourceApi.create`。
+5. terminal result/usage/resource refs 通过 ITEM-04 `settleAttempt` 原子提交。dispatch 后结果未知时只能 `markAttemptUnknown`。
+6. 若 Runtime/Session 有 active UsageBudget，ITEM-03 在 `markDispatched` 前自动计算 CTR-ITEM-03-009 decision；`deny` 不 dispatch，`allow_with_warning` 必须进入安全 event metadata。该 budget 切片属于 ACT-017，不是 ACT-010 P0 实现范围。
 
 ## Limits、errors 与版本
 
 - message count `∈ [1, 1024]`；inline UTF-8 part 每项最大 256 KiB；更大或 binary 必须 exact ResultResource ref；总 canonical request metadata 最大 1 MiB。
 - timeout：connect `∈ [100, 120000]ms`、idle `∈ [100, 300000]ms`、total `∈ [100, 1800000]ms`，且 `connect≤total`、`idle≤total`。
 - stream canonical event 顺序：`started`，零或多 `text_delta|reasoning_metadata|tool_call_delta`，零或一 `usage`，恰好一个 `finished|failed|cancelled|reconciliation_required`。
-- `ModelCallOptions` 是 closed input。adapter/model capability 必须逐字段声明范围；显式字段缺失支持、超范围、exact toolRef 不在 frozen definitions、`parallelToolCalls=true` 不受支持或 reasoning effort 不受支持，均在创建 dispatch fence 前稳定拒绝，provider call count=0。禁止删字段、改默认、按 provider 名猜支持或把 required tool choice 降为 auto。
+- `ModelCallOptions` 是 closed input。`maxOutputTokens` integer `1..2147483647`；`temperature` finite `0..2`；`topP` finite `0..1`；`seed` integer `-2147483648..2147483647` 且非 `-0`。显式 `stopSequences` items `1..64`、每项 UTF-8 `1..1024`、总 bytes `1..16384`，保持顺序与 duplicate。absence 不等于 provider default；空 Tool 的 effective choice 固定 `none` 且 parallel=false，非空且未给 choice 时固定 `auto` 且 parallel=false。`options.maxOutputTokens` 是 Provider request 值，`budget.maxOutputTokens` 只是上限，前者必须 `<=` 后者且 budget 不 clamp。adapter/model capability 必须逐字段声明范围；显式字段缺失支持、超范围、required max absent、exact toolRef 不在 frozen definitions、`parallelToolCalls=true` 不受支持或 reasoning effort 不受支持，均在 `markDispatched` 前稳定拒绝，provider call count=0。success `unsupportedFields` exact `[]`。禁止删字段、改默认、按 provider 名猜支持或把 required tool choice 降为 auto。
 - usage provenance closed union `reported|estimated|unknown`；unknown value 必须 `null`，不能填 0。Estimate 包含 immutable rule version。
 - P0 Usage owner 只 append/read exact immutable receipt；time/model/provider pagination 与 summarize/trend 是 P1 CTR-ITEM-03-012。P1 query 失败不能改变 Attempt/receipt/budget state，P0 public facade 不导出 `UsageApi`。
 - `native_required` capability 不足在 dispatch fence 前失败；`validated_json` 依次执行 syntax→schema→semantic validation。

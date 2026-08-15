@@ -1,55 +1,35 @@
 # WO-ITEM-04-007 ResultResource native lifecycle
 
-> 本页已完成逐任务 source 审计，但直接前置 WO-ITEM-04-004 仍为 `incomplete / blocked`，accepted ITEM-02 Host 也没有 encrypted resource/chunk/range/staging capability。第 4～8 节给出唯一 source owner 必须接受的闭环目标；这些 gap 关闭前，本页不授权产品 source、fixture 或 test 写入。
+> 本页已按 current accepted source 完成 readiness 纠偏。WO-ITEM-04-004 已 `done/accepted`；ACT-007 交付 ResultResource semantic core 与窄 Store/prerequisite Ports，真实 encrypted native adapter 后置 ACT-011。Memory/corruptible fake 只证明语义、错误与恢复，不宣称 encryption 或 process-crash durability。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-04` / `ACT-ITEM-04-007` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
-| 当前基线 | ITEM-04 Contract `1.0.0-rc.8` / resource manifest target `1` / chunk-index target `1` / resource command target `1` / `FX-ITEM-04-006` target `1` |
-| 直接前置 | WO-ITEM-04-004 当前 `incomplete / blocked`；accepted ITEM-02 Atomic/SecureContent 不是 resource substrate |
+| 当前基线 | ITEM-04 Contract `1.0.0-rc.13` / resource manifest `1` / chunk-index `1` / resource command `1` / `FX-ITEM-04-006` `1` |
+| 直接前置 | WO-ITEM-04-004 `done/accepted`；accepted ExactRef/OwnerScope/Clock；Session/Operation/Attempt source |
 | 直接后继 | ACT-008/009/010/011/014/016；ITEM-03 Model input/output、ITEM-05 Function、ITEM-14 Tool、ITEM-23 Artifact、ITEM-27 AppData/export、ITEM-30 compat |
+| Historical checkpoint correction | `ready / done / accepted`；只删除`resource-service.ts`的Application→Host type edge，原ResultResource行为验收保持accepted |
 
-## 0. 当前裁决与 exact blockers
+## 0. readiness 裁决与 closed owner 边界
 
-**不可开始开发。** ACT-007 的真实唯一 owner 是 `ResultResource` domain、application service 与 semantic store Port：create/get/list/range/regenerate、immutable published generation、lineage、integrity 与 invisible staging 都在这里。它不是 Operation terminal projector、Event writer、Usage ledger、Artifact attachment、App business index、retention/purge/GC use-case 或 Host file intake owner。
+**设计ready，执行done/accepted。** ACT-007 唯一拥有 `ResultResource` Domain、Application service、semantic Store Port、read-only prerequisite Ports与closed fixture/test：create/get/list/read/regenerate、immutable published generation、lineage、integrity、invisible staging与retained command truth都在本WO。它不拥有Operation terminal、Event、Usage、Artifact/AppData、retention/purge/GC、native adapter或Host file intake。
 
-current Plan 把 `CTR-ITEM-02-003 AtomicStore` 与 `CTR-ITEM-02-005 SecureContent` 列为 substrate，但 accepted Atomic 一次只提交一个 logical record；accepted SecureContent 单次明文上限 65,536 bytes、没有 read/range API。它们无法证明 256 KiB encrypted chunks、chunk index、不可见 staging、manifest/head/command-fact 原子 publish 或 verified range read。直接编码只能把正文放进 Atomic/SecureContent、用多个顺序 commit 冒充 atomic publish，或在 JS 建第二 blob store，三者都违反 architecture。
+旧28项blocker已按current source重审：
 
-| ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
-|---|---|---|---|
-| `BLOCK-04-007-01` | direct predecessor WO-ITEM-04-004 尚有 Operation/Attempt aggregate、repository、command replay、dispatch fence 与 terminal transaction blockers，产品 source 不存在 | CTR-ITEM-04-002 / WO-004 owner | 先关闭 WO-003/004 全部 source gap并真实 accepted；ACT-007只消费 exact Session/Attempt resource fence，不复制 reducer/repository |
-| `BLOCK-04-007-02` | Plan 未把 ACT-002 Session service列为前置；create/list需要 owner-bound exact Session，publish还必须与 Session purging race 闭合 | CTR-ITEM-04-001 / ACT-002 + ITEM-04 Plan owner | 增加 accepted Session resource-binding Port及 ACT-002 prerequisite；冻结 active/archived/purging 规则与 purge race，foreign/missing同形 |
-| `BLOCK-04-007-03` | accepted SecureContent只允许 ≤65,536 bytes write且无read；不能作为256KiB chunk/range source | ITEM-02 Host/storage capability owner | 增加 Host-owned encrypted resource primitive，或另一个同等 narrow capability；必须支持staging/chunk index/verified range/atomic publish且JS无key/path |
-| `BLOCK-04-007-04` | accepted AtomicStore只提交一个logical record；manifest、head、command fact、chunk/index visibility无法跨record原子提交 | ITEM-02 resource transaction owner + architecture | 接受第5.4节一个 authoritative `publish` transaction；禁止多个Atomic commit、补偿write或第二command ledger冒充atomic |
-| `BLOCK-04-007-05` | `ResourceStorePort` production adapter、Host command/capability、composition wiring与ACT-011 Rust surface之间没有owner/path | ITEM-04 Plan ACT-011 + ITEM-02 Host manifest/composition owner | 冻结TS semantic Port→Host command→Rust adapter的唯一链路与capability truth；ACT-007只声明/消费Port，不直连IPC/SQL/filesystem |
-| `BLOCK-04-007-06` | current create的`declaredBytes` optional、无`maxBytes`或expected digest；same key+changed chunks无法在response-loss replay前验证fingerprint | CTR-ITEM-04-005 idempotency/input owner | 接受第5.2节required declared/max/expected digest，或给出同等可证明的two-stage producer receipt；不能把AsyncIterable object identity当preimage |
-| `BLOCK-04-007-07` | `AsyncIterable<Uint8Array>`没有iterator acquire/return、source chunk bound、re-chunk、empty chunk、throw/abort、concurrent mutation与buffer cap语义 | CTR-ITEM-04-005 streaming owner | 接受第4.6节single-consumer算法、1MiB source-yield cap、256KiB canonical chunk与exact cleanup；getter/alias/coercion均fail closed |
-| `BLOCK-04-007-08` | create/regenerate/read没有AbortSignal；timeout、pre-call abort、in-flight abort与publish response-loss无法区分 | CTR-ITEM-04-005 behavior/error owner | 接受第4.9/4.10节signal与stable cancel/unknown mapping；timeout由consumer转AbortSignal，ACT-007无timer/自动重放 |
-| `BLOCK-04-007-09` | resourceId、mediaType、SHA-256、idempotency key、lineage count、revision/head关系与ExactRef validator source未冻结 | CTR-ITEM-04-005 + shared identity owner | 接受第4.3/5.1节closed grammar和唯一validators；不得trim/coerce、latest lookup或复制ExactRef grammar |
-| `BLOCK-04-007-10` | current `ResultResourceState`暴露`staging/purged`，Snapshot却只允许published；internal stage/manifest/head/public projection之间无record schema | CTR-ITEM-04-005/006 schema owner | 拆分internal stage/published manifest/retention-purge control record与published-only public snapshot；staging永不public/list |
-| `BLOCK-04-007-11` | manifest 64KiB与256KiB chunks已给上限，但无chunk-index page/root格式、canonical bytes、digest domain separation或corruption proof | CTR-ITEM-04-005 wire owner + ITEM-02 resource codec | 接受第4.4/5.4节manifest/index/chunk schema1、literal SHA-256 preimages与range proof；禁止`JSON.stringify`或裸array of all chunks |
-| `BLOCK-04-007-12` | content digest、chunk digest、index root、manifest digest与encrypted AAD的关系未定义；Store可返回bytes却无法独立证明属于exact manifest | CTR-ITEM-04-005 integrity owner + Host codec | 冻结第4.4/4.8节四层digest与verified chunk receipt；integrity drift fail closed，不能返回partial corrupt body |
-| `BLOCK-04-007-13` | lineage是否same owner/Session/published、最大数量、order/dedupe与cycle规则仅对regenerate部分描述 | CTR-ITEM-04-005 lineage owner | 接受第4.5节same owner/Session exact refs、max64、first-occurrence dedupe与source-first；foreign/missing不泄漏existence |
-| `BLOCK-04-007-14` | `producedByAttemptRef`只有ref，无immutable dispatch/resource fence；create可绑定foreign Session、prepared、unknown或伪造Attempt | CTR-ITEM-04-002 / ACT-004 operation owner | 产出第5.3节只读 `ResultResourceAttemptBindingPort` 与immutable fence receipt；ACT-007不读repository、不创建/settleAttempt |
-| `BLOCK-04-007-15` | regenerate只说distinct new Attempt；`sourceRef.revision`与`expectedRevision`关系、next ref、head CAS、Attempt fence合法期未冻结 | CTR-ITEM-04-002/005 owner | 接受第4.7节source exact revision必须等于expected、new revision=source+1、immutable dispatch fence与single head CAS |
-| `BLOCK-04-007-16` | create/read/regenerate 与 Operation terminal/resource binding没有durable handoff；BEH-001“原子可关联”在两个store间无真实transaction | CTR-ITEM-04-002/005 + BEH-001/005 owner | 接受resource先publish、terminal aggregate只绑定exact ref/digests的durable ordering，或先提供真实跨-store primitive；event/terminal lag不回滚resource |
-| `BLOCK-04-007-17` | ITEM-03需要metadata-only `bindForUse`与dispatch fence recheck，ACT-008 purge又必须看in-use truth；current Resource API没有guard/use relation | CTR-ITEM-04-002/005/006 owner | 接受第5.5节Resource metadata guard + ACT-004 durable operation-use relation + ACT-008 read-only query；bind/read body calls=0且purge/fence不可both-success |
-| `BLOCK-04-007-18` | create/list/read未定义 Session archive/purge、resource expiry、retention clock采样；ACT-007 Plan还漏 CTR-ITEM-02-009 Clock | CTR-ITEM-02-009 + CTR-ITEM-04-001/005/006 | 增加唯一Clock prerequisite与第4.2节sample点；不读Date/performance，expiry与purging priority固定 |
-| `BLOCK-04-007-19` | list limit/cursor/sort/snapshot window、是否列历史generation、filters去重和expired/staging visibility未冻结 | CTR-ITEM-04-005 query owner | 接受第5.2/5.4节limit1..200、all exact published generations、stable order/window/cursor；若产品要current-only必须先source version裁决 |
-| `BLOCK-04-007-20` | read的lazy lifecycle、full/range边界、zero-length resource、chunk yield、concurrent next/return、mid-stream integrity error未冻结 | CTR-ITEM-04-005 reader owner | 接受第4.8/5.2节exact AsyncIterator；range length1..4MiB，full read可empty，one pending next，return cleanup |
-| `BLOCK-04-007-21` | error catalog缺resource cancelled/read-concurrent/store-unavailable等code，underlying Host error与public error precedence/context不闭合 | CTR-ITEM-04-005 central error owner | 接受第4.10节code additions、precedence、retry/recovery与field legality；unknown只映reconcile，不回显body/path/owner |
-| `BLOCK-04-007-22` | crash在reserve/chunk/index/publish invocation/response各fence后的inspect/resume语义缺失；没有full-retained resource command fact | CTR-ITEM-04-005 + resource store owner | 接受第4.11/5.4节stage inspection、chunk replay与publish command fact；unknown不自动换key、重建Attempt或删除stage |
-| `BLOCK-04-007-23` | ACT-008只列retention application/test，未说明它如何消费ACT-007 store/domain seam；retention mutation是否改immutable manifest亦不明确 | CTR-ITEM-04-006 / ACT-008 owner | 冻结immutable content manifest与separate retention/purge control revision；ACT-008 import窄Port，不重写resource/domain/store owner |
-| `BLOCK-04-007-24` | ACT-010 Memory与ACT-011 Rust消费者没有同一Port/manifest/index/error suite；Mock可误称encryption/durability | ACT-010/011 Plan owner | 接受第7节同fixture/Contract harness；Memory只证明state/error，不证明Keychain/AEAD/crash durability |
-| `BLOCK-04-007-25` | ACT-016 Host opaque intake必须共用同staging/manifest owner，但current ACT-007没有one-item/batch stage capability或manifest-set transaction seam | CTR-ITEM-04-014 / ACT-016 + resource store owner | ACT-016只取得opaque staging sink并调用同Port publication primitive；禁止第二native manifest、逐项提前publish或WebView bytes |
-| `BLOCK-04-007-26` | `FX-ITEM-04-006`不存在，Plan把它列stable fixture但ACT-007 output/write scope漏掉；无closed schema/count/oracle | ITEM-04 Plan / ACT-007 fixture owner | 将第7.1节fixture加入ACT-007唯一output/allowlist并接受exact136 cases；或建立accepted无重叠producer |
-| `BLOCK-04-007-27` | clean port layering需要Session/Attempt/resource-use guard declarations，Plan只有`ports/resource-store.ts`；把repository queries写进service会破坏边界 | ITEM-04 Plan/module owner | 加`packages/sdk/src/session/ports/resource-prerequisites.ts`，只放三个read-only narrow Ports；Application不importOperation/Session repository |
-| `BLOCK-04-007-28` | ITEM-03 WO-009/010/011分别需要metadata bind、streaming output sink、bounded validation read；ITEM-14/23/30也以未冻结别名消费，可能各建第二reader/writer | 各consumer Contract owner + CTR-ITEM-04-005 source | 先由本source接受第5.5/8.3节窄capability，再逐consumer byte-equivalent import；consumer不得读Store、mint ref或写manifest |
+| 类别 | 当前裁决 | owner-safe处理 |
+|---|---|---|
+| WO-003/004 source | 已 `done/accepted`，旧BLOCK-01关闭 | ACT-007只消费窄Session/Attempt fence，不import reducer/repository |
+| Session/Attempt/use binding | 本WO可定义consumer-side readonly Port，非外部source blocker | `resource-prerequisites.ts`只声明verified capability；production wiring后置composition |
+| chunk/index/publish/range semantic transaction | 本WO Store Port自身Contract，非ITEM-02 Atomic扩展 | 一个authoritative `publish` method；禁止Application顺序多commit或直接用Atomic/SecureContent |
+| encrypted physical codec/Host command/Rust adapter | ACT-011后继实现，不反向阻塞semantic core | ACT-007 fake只证明semantic state/error/recovery；未注入native adapter时capability unavailable |
+| input/stream/cancel/identity/schema/digest/lineage/list/read/error/recovery | 全部由本WO第4～6节冻结 | implementation不得自行改常量、顺序、preimage、error或恢复语义 |
+| ACT-008/010/011/016与ITEM-03/05/14/23/27/30 | downstream consumer handoff，不是ACT-007前置 | 只消费第5.4/5.5窄seam；各自负责adapter、retention、native intake或产品集成 |
+| fixture/allowlist/gates | 本WO已有唯一producer | exact六文件、136 rows与八条direct gates生效 |
 
-解锁顺序固定：`WO-003/004 accepted → ITEM-02 encrypted resource primitive + Host capability accepted → CTR/BEH/Plan关闭02～22/27 → ACT-008/010/011/016 consumer seams关闭23～25 → Plan关闭26 → downstream consumers关闭28 → 重pin全部source SHA → design review`。28项全部关闭才可把设计状态改为`ready`；execution仍等待所有真实前置产品 source accepted。
+关键边界：accepted Atomic/SecureContent不能被组合成Resource substrate；ACT-007也不要求它们具备该能力。`ResourceStorePort.publish`是semantic linearization contract，真实SQLite/AEAD/chunk storage与Host capability truth由ACT-011实现并复用同fixture/codec关系。这样既不建立JS第二blob store，也不以Memory fake冒充production encryption。
 
 ## 1. 功能与目标
 
@@ -146,27 +126,27 @@ or
 
 ## 3. 架构位置与调用链
 
-### 3.1 source pins
+### 3.1 source authority snapshot
 
-执行前必须重算并byte-match；下表是本轮审计pin，不是永久免审：
+执行前按下表路径直接读取current source，核对稳定版本、accepted状态、export path、owner与本WO消费的语义。不计算、记录或比对mutable source hash；验收事实来自current source、scoped diff与第7.6节直接测试。
 
-| source | version / revision | SHA-256 | 已确认事实 |
-|---|---|---|---|
-| `AGENTS.md` | 2026-08-10 current | `9ec4f5490330206013503e6967609897809a74f2d4892765831411cf4d5399f5` | 单WO、owner、Host、安全、无artifact/evidence |
-| `docs/product/requirements.md` | current | `01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc` | S-06/M-07/REL-03/06/MIG-05/06 |
-| `docs/product/architecture.md` | current | `7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d` | Resource唯一owner、encrypted chunk/range、Host boundary |
-| ITEM-02 `contract.md` | current | `58ef4bce754b45abaaa67a51ab142513ca62f77ee02254df7484813e584c601b` | Atomic single logical record；SecureContent ≤64KiB/no read；Clock source |
-| `packages/sdk/src/host/contract.ts` | accepted source | `fb5651f6d587db71ecd5cbdc65b9f49050b954e42b5a873568d425ef14dcea83` | 当前Host无resource capability |
-| ITEM-04 `plan.md` | `1.0.0-rc.8` | `a023c68912f97416ef29540b8096b68b7c2c007fd90620a88f04096c753106c2` | ACT-007四文件候选、FX-006 path、后继 |
-| ITEM-04 `contract.md` | `1.0.0-rc.8` | `2c696f27ba54368fcc9d7d94d87e056e7714560fbde6236cdb03f818bbbe91dd` | current ResultResource public candidate |
-| ITEM-04 `behavior.md` | `1.0.0-rc.8` | `baf57d1350b3d008c969533f2d7fcea477647e8d22e81447eeac05c8876af65e` | BEH-006/011/017 |
-| WO-ITEM-04-003 | target only | `cbb922ee42f32599822eba13d8bfc6cd33ed95675b95568e8ee031ee012c94a9` | pure Operation/Attempt仍blocked |
-| WO-ITEM-04-004 | target only | `43cbcecad9ea25b94d00a1991c43ad21de785043f7c718743e1a89be6ce33928` | application/repository/fence仍blocked |
-| WO-ITEM-04-005 | target only | `3b3ae8a0160fb2a3ea45c2cd43129295b8d4decd770b15e7970efa76c1ad01d1` | Event只消费ref/digest，非Resource owner |
-| WO-ITEM-04-006 | target only | `b8898d18d7950a89a90f94edd40b172c34dbaed3bf6881854ef2974db6ed4acb` | subscribe非Resource owner |
-| ITEM-03 WO-009/010/011 | target consumers | `706a0b0e…` / `7410d91f…` / `14af284a…` | metadata bind / output sink / bounded validation read |
+| source | 稳定版本 / 状态 | 已确认事实 |
+|---|---|---|
+| `AGENTS.md` | 2026-08-12 current rules | 单WO、owner、Host、安全；不用source checksum / mutable source hash作协调或开工机制 |
+| `docs/product/requirements.md` | current requirement owner | S-06/M-07/REL-03/06/MIG-05/06 |
+| `docs/product/architecture.md` | current architecture owner | Resource唯一owner、encrypted chunk/range、Host boundary |
+| ITEM-02 `contract.md` | current Contract owner | Atomic single logical record；SecureContent ≤64KiB/no read；Clock source；ACT-007不拼装为resource substrate |
+| `packages/sdk/src/host/contract.ts` | accepted source path | 当前Host无resource capability；真实adapter后置ACT-011 |
+| ITEM-04 `plan.md` | `1.0.0-rc.13` | ACT-007 exact六文件、FX-006 producer、后继 |
+| ITEM-04 `contract.md` | `1.0.0-rc.13` | frozen ResultResource semantic API/Port/error + closed fixture given topology |
+| ITEM-04 `behavior.md` | `1.0.0-rc.13` | BEH-006/011/017 |
+| WO-ITEM-04-003 | `done/accepted` | pure Operation/Attempt accepted |
+| WO-ITEM-04-004 | `done/accepted` | durable application/repository accepted；ACT-007不deep import |
+| WO-ITEM-04-005 | `done/accepted` | Event只消费ref/digest，非Resource owner |
+| WO-ITEM-04-006 | `done/accepted` | subscribe非Resource owner |
+| ITEM-03 WO-009/010/011 | target consumers | metadata bind / output sink / bounded validation read |
 
-若任一source hash、export path、error/state/preimage或owner发生漂移，execution停止并回到design review。短hash只作导航，执行pin必须记录完整SHA。
+若current source显示稳定版本、accepted前置、export path、error/state/preimage或owner的**语义**与本WO不一致，execution停止并回到design review；仅文件bytes或mutable hash改变不构成执行门。这不影响content/manifest/chunk/index/fence/idempotency digest等产品Contract校验。
 
 ### 3.2 reference implementation disposition
 
@@ -174,10 +154,10 @@ Adeptify是作者授权的行为基线；本轮只读审计pin为repo commit `02
 
 ### 3.3 accepted与target边界
 
-- accepted：shared `ExactRef<K>` / `OwnerScope`、Clock type/validator、Atomic/Journal/Lease/SecureContent primitive、Session core/application source。
-- target但未accepted：Operation/Attempt resource fence、ResultResource domain/API/store/preimage/error、Host encrypted resource capability、FX-006、consumer capability imports。
-- ACT-007不得把第5节target类型当成已存在import；source owners接受后，必须以actual path/signature替换本页pin并重新评审。
-- current product tree只有Session source，没有Operation/Event/Resource产品source或FX-006；缺文件是blocker，不是执行者“顺手创建上游”的许可。
+- accepted：shared `ExactRef<K>` / `OwnerScope`、Clock type/validator、Atomic/Journal/Lease/SecureContent primitive、Session core/application、Operation/Attempt Domain与durable application/repository、Event writer/reader/subscriber source。
+- 本WO唯一新source：ResultResource domain/API/store/preimage/error、prerequisite capability declarations、FX-006与focused test。
+- ACT-007不得把native Host adapter或consumer integration当成已存在import；factory只接受第5节窄Ports。真实adapter未注入时composition必须报告capability unavailable。
+- exact六个allowlist路径是本WO的create-only output；当前已有由本WO writer生成的未跟踪候选，且无same-path owner collision。候选须继续通过第7.6节验收，不因文件已存在变成上游source或第二owner。
 
 ## 4. 技术逻辑
 
@@ -205,7 +185,7 @@ factory由Runtime注入且闭包绑定一个`OwnerScope`；public input永远没
 
 ### 4.3 closed grammar、bounds与preimages
 
-source接受后下列常量必须exact：
+下列常量在本WO中冻结并必须exact：
 
 ```ts
 export const RESULT_RESOURCE_CHUNK_BYTES = 262_144;
@@ -277,12 +257,12 @@ Host adapter负责AEAD/key与physical codec；AAD至少绑定ownerScopeDigest、
 7. acquire iterator恰好一次；逐yield copy/rechunk，在写下一chunk前检查cumulative `<= declaredBytes <= maxBytes`，append index严格从0开始。
 8. source throw/abort/invalid chunk/underflow/overflow时调用iterator.return at most once；不publish、不删除stage，返回safe definite error。
 9. finalize index并核对actual bytes、content digest、chunk/page counts；mismatch=`RESOURCE_INTEGRITY_FAILED`或`RESOURCE_INVALID`按source表，publish=0。
-10. 调用single `publish`；definite success返回fresh frozen snapshot，definite conflict/error保持stage orphan，unknown先inspect command。
-11. inspect证明published same fingerprint→`replayed:true` internal receipt并返回same snapshot；证明未publish→caller可显式same command resume；无法证明→`RECONCILIATION_REQUIRED`，不自动重consume iterator。
+10. 调用single `publish`；definite success返回fresh frozen snapshot，definite conflict/error保持stage orphan；publish response丢失或raw reject时先inspect command。
+11. inspect证明published same fingerprint→`replayed:true` internal receipt并返回same snapshot；signal已abort且证明同fingerprint仍为staging→`RESOURCE_CANCELLED`；signal未abort且证明同fingerprint仍为staging→`RESOURCE_UNAVAILABLE`，固定`retry="same_input"`、`recovery="repair_storage"`，由caller使用同一idempotency key与完全相同command显式resume；返回`absent`、关系不匹配、malformed或仍无法证明→`RECONCILIATION_REQUIRED`，不自动重consume iterator。
 
 ### 4.7 regenerate与CAS
 
-regenerate复用create stream步骤，但validation order固定：descriptor → Session → source exact manifest → expectedRevision relation/current head → distinct Attempt fence → additional lineage → idempotency inspect → stage/stream → publish CAS。source/current/CAS drift发生在iterator acquire前时bytes consumed=0；若publish时late CAS lost，new manifest count=0且stage成为orphan，旧source/head unchanged。
+regenerate复用create stream步骤，但validation order固定：descriptor → Session → source exact manifest → expectedRevision relation/current head → additional lineage的source-relative去重/总量预检 → additional exact manifest → distinct Attempt fence → idempotency inspect → stage/stream → publish CAS。总量预检只读source，不为已知超限的additional发起读取；missing/foreign additional在Attempt bind前fail closed。source/current/CAS drift发生在iterator acquire前时bytes consumed=0；若publish时late CAS lost，new manifest count=0且stage成为orphan，旧source/head unchanged。
 
 两个并发regenerate同source只有一个`source revision→revision+1` winner。same command join/replay winner；different keys loser=`REVISION_CONFLICT(currentRevision)`。绝不自动把loser重base到new head，不改source，不复用winner Attempt。
 
@@ -307,11 +287,11 @@ regenerate复用create stream步骤，但validation order固定：descriptor →
 
 ### 4.10 stable error precedence target
 
-source必须把下列新增code加入唯一`SessionOperationError` factory并冻结field legality；本页不新建第二error class：
+`resource-service.ts`是下列resource code的唯一source-local error implementation owner；它必须结构符合统一`SessionOperationError` surface并冻结field legality，不建立central factory或第二resource error owner：
 
 | 顺序 | condition | stable code | writes / later calls |
 |---:|---|---|---|
-| 1 | malformed/extra/unsafe input、grammar/bounds/revision/retention | `RESOURCE_INVALID` | all Ports/iterator 0 |
+| 1 | malformed/extra/unsafe input、owner-independent grammar/bounds/revision/retention | `RESOURCE_INVALID` | all Ports/iterator 0；source-relative lineage总量只允许既定Session/source读取 |
 | 2 | already aborted / pre-publish definite abort | `RESOURCE_CANCELLED`（新增） | publish 0 |
 | 3 | Session/ref/lineage missing或foreign、purging不可用 | `RESOURCE_NOT_FOUND` | stage/iterator 0；no existence leak |
 | 4 | exact resource expired | `RESOURCE_EXPIRED` | read/body 0 |
@@ -322,10 +302,10 @@ source必须把下列新增code加入唯一`SessionOperationError` factory并冻
 | 9 | manifest/chunk/index/digest/proof corrupt | `RESOURCE_INTEGRITY_FAILED` | terminal read/write error |
 | 10 | source/current head CAS lost | `REVISION_CONFLICT(currentRevision)` | manifest/head unchanged |
 | 11 | second concurrent read next | `RESOURCE_READ_CONCURRENT_NEXT`（新增） | first next unaffected |
-| 12 | definite substrate unavailable before dispatch | `RESOURCE_UNAVAILABLE`（新增） | no new durable fact |
-| 13 | publish/read outcome or integrity scope unknowable | `RECONCILIATION_REQUIRED` | no auto replay/delete |
+| 12 | substrate在publish dispatch前definite unavailable；或publish response丢失/raw reject后，signal未abort且inspect证明同fingerprint仍为staging | `RESOURCE_UNAVAILABLE`（新增） | `retry="same_input"`、`recovery="repair_storage"`；保留不可见stage，只允许caller显式same-command resume |
+| 13 | publish/read outcome不可判定，或publish后inspect返回`absent`/矛盾关系/malformed | `RECONCILIATION_REQUIRED` | `retry="after_reconcile"`、`recovery="reconcile"`；no auto replay/delete |
 
-`message` exact等于code；retry/recovery target：invalid/not-found/expired/attempt/range/too-large/integrity/concurrent=`never`，idempotency=`never`，revision=`new_operation + refresh_ref`，cancel=`same_input` only when inspect proved unpublished，unavailable=`same_input` only before dispatch，unknown=`after_reconcile`。safe context只允许exact session/resource/attempt refs与`currentRevision` on revision conflict；不得含resourceId existence、media/body/digest、stage/index、owner、key、path、Host raw error或Abort reason。
+`message` exact等于code；retry/recovery target：invalid/not-found/expired/attempt/range/too-large/integrity/concurrent=`never`，idempotency=`never`，revision=`new_operation + refresh_ref`。cancel只表示signal已abort且authoritative inspection证明未publish；non-abort unavailable固定`same_input + repair_storage`，其中publish已dispatch时还必须证明同fingerprint stage仍存在且未published；unknown固定`after_reconcile + reconcile`。safe context只允许exact session/resource/attempt refs与`currentRevision` on revision conflict；不得含resourceId existence、media/body/digest、stage/index、owner、key、path、Host raw error或Abort reason。
 
 ### 4.11 crash、response-loss、restart与rollback
 
@@ -337,7 +317,7 @@ source必须把下列新增code加入唯一`SessionOperationError` factory并冻
 | chunks 0..n durable | stage + exact chunk digests/count | reconsume from0，same index same bytes replay；continue n+1 | trust caller skip count |
 | index pages durable | stage/index root candidate | finalize/reverify | publish unverified root |
 | publish not invoked | no public resource | explicit same command resume | expose staging |
-| publish invoked、response lost | stage或published command fact或unknown | inspect; success/cancel/reconcile | automatic stream/Attempt replay |
+| publish invoked、response lost/raw reject | exact same-fingerprint staging、published command fact，或absent/矛盾/unknown | inspect；published返回原snapshot；staging + aborted返回cancel；staging + non-aborted返回unavailable；其余reconcile | automatic stream/Attempt replay；把non-abort staging伪装成cancel |
 | published、service response lost | immutable generation/head/command receipt | same key returns same snapshot | second revision |
 | resource published、terminal未写 | resource remains published | ACT-004 binds exact ref/digests on recovery | delete/rollbackresource |
 | read prefix delivered、response lost | immutable resource only | caller starts new exact read/range | claimconsumer receipt |
@@ -345,7 +325,21 @@ source必须把下列新增code加入唯一`SessionOperationError` factory并冻
 
 Application没有rollback delete。unpublished stage只由ACT-008 lease/fence GC；published generation只由ACT-008 key-first purge。iterator.return、abort、exception只释放ephemeral handles，不改变durable resource truth。
 
-## 5. Contract target（source接受后才生效）
+## 5. Contract
+
+以下是 CTR-ITEM-04-005 的 exact execution Contract。
+
+### CTR-ITEM-04-007
+
+**Surface：** ITEM-04 internal `ResultResourceApi`、pure manifest/domain functions、`ResourceStorePort`、readonly Session/Attempt/use prerequisite Ports与consumer metadata/validation-read capabilities；retention/purge/GC、native adapter、Host intake与public facade均不在surface。
+
+**输入 / 输出：** Runtime-bound owner下的exact Session/resource/Attempt refs、closed metadata、required declared/max/content digest、single-consumer bounded byte source、lineage/retention/key/signal → immutable published snapshot、stable owner+Session page、verified full/range iterator；regenerate以source exact revision、distinct dispatched Attempt fence与single head CAS产出revision+1。
+
+**稳定错误：** 只允许第4.10节resource code/policy/context；`resource-service.ts`是该family唯一source-local implementation，malformed dependency/Proxy/raw Host error统一fresh frozen safe映射，无body/path/key/stage/owner/raw cause泄漏。
+
+**Mock / 消费方：** hand-authored `FX-ITEM-04-006` exact136 + independent digest/state/race oracle与corruptible semantic Store；ITEM-03/05/14/23/27/30及ACT-008/010/011/016只消费窄capability。fake不证明encryption/native durability，ACT-011实现同Port并提供真实证据。
+
+**版本：** resource manifest/index/chunk/command/cursor schema `1`；chunk size、digest preimage、visibility、head/CAS、stage/publish、iterator/error trigger变化均为breaking/security review。
 
 ### 5.1 Domain types与pure API
 
@@ -426,7 +420,7 @@ export function proposeResultResourceRegeneration(input: Readonly<{
 }>;
 ```
 
-所有函数pure、sync、fresh frozen output；invalid只走central safe error factory。Domain不接受chunks、Store receipt、ClockPort、owner、idempotency key、Host error或retention/purge mutation。
+所有函数pure、sync、fresh frozen output；invalid只走本Domain的closed non-throwing verdict或由Application重建source-local safe error，具体以第5.1签名为准。Domain不接受chunks、Store receipt、ClockPort、owner、idempotency key、Host error或retention/purge mutation。
 
 ### 5.2 Application API
 
@@ -561,9 +555,6 @@ export type ResultResourceStageRef = string & { readonly [resultResourceStageBra
 
 export interface ResultResourceStoreCapabilities {
   readonly schemaVersion: 1;
-  readonly encryptedAtRest: true;
-  readonly atomicManifestPublish: true;
-  readonly verifiedRangeRead: true;
   readonly maxResourceBytes: number;
   readonly maxOpenStages: number;
 }
@@ -576,7 +567,7 @@ export type ResultResourceWriteInspection =
       stageRef: ResultResourceStageRef;
       nextChunkIndex: number;
       durableBytes: number;
-      clockReadingDigest: Sha256Digest;
+      acceptedClock: import("../../host/contract.js").ClockReading;
     }>
   | Readonly<{
       kind: "published";
@@ -604,6 +595,7 @@ export interface ResultResourceStorePort {
   }>): Promise<Readonly<{
     stageRef: ResultResourceStageRef;
     nextChunkIndex: 0;
+    acceptedClock: import("../../host/contract.js").ClockReading;
     replayed: boolean;
   }>>;
   appendChunk(input: Readonly<{
@@ -670,6 +662,10 @@ export interface ResultResourceStorePort {
 
 `appendChunk`同stage/index/same bytes digest replay同receipt，different bytes=`IDEMPOTENCY_CONFLICT`。`publish`是唯一visibility/CAS/idempotency linearization；caller永远不传lease fence。Port response必须fresh closed data；bytes在Application再copy，Port不得返shared mutable view。Port无`deleteStage`、`deletePublished`、`setRetention`、`purge`、`gc`，这些由ACT-008扩展窄capability，防止ACT-007取消路径误删。
 
+`beginStage`必须把经accepted `validateClockReading`复制的完整`acceptedClock`与command fact同一durable边界保存并回显；`inspectWrite(kind="staging")`返回该reading的fresh validated copy。restart从它恢复`createdAtMs/updatedAtMs`与clock fingerprint，Clock calls=0。只返回不可逆clock digest、只存wall time或restart重新sample都违反immutable replay。
+
+`capabilities()`只返回semantic bounds，不返回`encryptedAtRest`之类物理安全声明；atomic publish与verified read是method本身的behavioral Contract。corruptible fake可证明调用关系与fail-closed，但不能宣称AEAD/native durability。ACT-011/composition必须在安装production capability前独立证明同Port的encrypted physical implementation；缺adapter时对外能力保持unavailable。
+
 ### 5.5 consumer capabilities
 
 metadata bind属于ACT-007 Resource owner；durable use relation仍由ACT-004 Operation owner写：
@@ -717,7 +713,7 @@ export interface ResultResourceValidationReadPort {
 ### 5.6 Contract六要素
 
 - **Input / output：** Runtime-derived owner + exact refs + closed metadata/bounds/digest/chunks → immutable published snapshot/page/verified byte stream；no owner/path/key/stage public。
-- **Errors：** 只用第4.10节central stable codes；malformed Host/Port response统一fail closed，无raw cause/partial success。
+- **Errors：** 只用第4.10节stable codes；resource-service是该code family唯一source-local implementation，malformed Host/Port response统一fail closed，无raw cause/partial success。
 - **Mock：** scripted stage/corrupt store与Operation/Session guards跑同domain/application suite；不声称AEAD、Keychain、OS sandbox、cross-process/crash durability。
 - **Consumers：** ACT-008/009/010/011/014/016、ITEM-03/05/08/14/23/25/27/30；只发窄capability。
 - **Version：** manifest/index/chunk/command/cursor schema1；chunk size、digest preimage、head/CAS、visibility、error trigger、Port stage/publish、use guard变化breaking/security review。
@@ -727,7 +723,7 @@ export interface ResultResourceValidationReadPort {
 
 ### 6.1 idempotency / CAS / lease / FIFO / concurrency
 
-- idempotency scope为owner-bound Resource command；full-retained command fact不因purge/expiry/cleanup删除。same key same fingerprint返回same exact snapshot，即使body已purged也返回purged-safe outcome由source冻结；target建议返回`RESOURCE_NOT_FOUND`但绝不新建。
+- idempotency scope为owner-bound Resource command；full-retained command fact不因purge/expiry/cleanup删除。same key same fingerprint返回same exact published snapshot；若body已purged则返回`RESOURCE_NOT_FOUND`且绝不新建。
 - resourceId create以expected head0；已有任何head即`REVISION_CONFLICT(currentRevision)`，不把create变regenerate。regenerate只允许source current revision→+1。
 - same key并发begin/append/publish join同stage/receipts；different keys same head只有一个publish winner；different resourceId可并行，无global lock/FIFO。
 - 同stage chunk index严格FIFO；future index、gap、rollback durableBytes、duplicate different digest均fail closed。Application只保持一个in-flight append。
@@ -765,7 +761,7 @@ export interface ResultResourceValidationReadPort {
 
 ### 7.1 `FX-ITEM-04-006` closed schema
 
-Plan接受producer后，fixture path exact：
+fixture path exact：
 
 ```text
 packages/sdk/test/fixtures/item-04/result-resource-v1.bundle.json
@@ -776,7 +772,7 @@ root keys顺序与类型exact：
 ```ts
 interface ResultResourceFixtureBundleV1 {
   readonly schemaVersion: 1;
-  readonly sourceContractVersion: "1.0.0-rc.8+resource-target.1";
+  readonly sourceContractVersion: "1.0.0-rc.13+resource.1";
   readonly constants: Readonly<{
     chunkBytes: 262144;
     indexEntriesPerPage: 512;
@@ -842,6 +838,35 @@ interface ResourceCreateDescriptorFixtureV1 {
   readonly idempotencyKey: string;
   readonly signalState: "absent" | "active" | "aborted";
 }
+interface ResourceRegenerateDescriptorFixtureV1 {
+  readonly sessionRef: FixtureExactRefV1;
+  readonly kind: "text" | "binary" | "json" | "multimodal" | "evidence";
+  readonly mediaType: string;
+  readonly patternIds: readonly string[];
+  readonly declaredBytes: number;
+  readonly maxBytes: number;
+  readonly expectedContentDigest: `sha256:${string}`;
+  readonly retention: FixtureRetentionV1;
+  readonly idempotencyKey: string;
+  readonly signalState: "absent" | "active" | "aborted";
+}
+type ResourceExecutableCommandFixtureV1 =
+  | Readonly<{ operation: "create"; descriptor: ResourceCreateDescriptorFixtureV1 }>
+  | Readonly<{
+      operation: "regenerate";
+      descriptor: ResourceRegenerateDescriptorFixtureV1;
+      sourceRef: FixtureExactRefV1;
+      expectedRevision: number;
+      regenerationAttemptRef: FixtureExactRefV1;
+      additionalLineage: readonly FixtureExactRefV1[];
+    }>
+  | Readonly<{ operation: "get"; ref: FixtureExactRefV1 }>
+  | Readonly<{
+      operation: "read-full" | "read-range";
+      ref: FixtureExactRefV1;
+      range?: Readonly<{ offset: number; length: number }>;
+      signalState: "absent" | "active" | "aborted";
+    }>;
 interface ResourceExpectedPortCallsV1 {
   readonly sessionBind: number;
   readonly attemptBind: number;
@@ -861,8 +886,60 @@ interface ResourceExpectedPortCallsV1 {
   readonly usageWrite: 0;
   readonly retentionWrite: 0;
 }
+interface ResourceManifestFixtureV1 {
+  readonly ref: FixtureExactRefV1;
+  readonly sessionRef: FixtureExactRefV1;
+  readonly kind: "text" | "binary" | "json" | "multimodal" | "evidence";
+  readonly mediaType: string;
+  readonly patternIds: readonly string[];
+  readonly byteLength: number;
+  readonly contentDigest: `sha256:${string}`;
+  readonly chunkIndexRootDigest: `sha256:${string}`;
+  readonly lineage: readonly FixtureExactRefV1[];
+  readonly producedByAttemptRef?: FixtureExactRefV1;
+  readonly retention: FixtureRetentionV1;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly sessionFenceDigest: `sha256:${string}`;
+  readonly attemptFenceDigest?: `sha256:${string}`;
+  readonly manifestDigest: `sha256:${string}`;
+}
+type ResourceWriteInspectionFixtureV1 =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{
+      kind: "staging";
+      patternIds: readonly string[];
+      nextChunkIndex: number;
+      durableBytes: number;
+    }>
+  | Readonly<{ kind: "published"; manifestRef: FixtureExactRefV1 }>
+  | Readonly<{ kind: "unknown" }>;
+interface ResourceGivenV1 {
+  readonly acceptedClock: Readonly<{
+    readonly wallTimeMs: number;
+    readonly monotonicMs: number;
+    readonly clockFingerprint: string;
+  }>;
+  readonly sessionBinding: "active" | "archived" | "missing" | "foreign" | "purging";
+  readonly attemptBinding: "none" | "valid-create" | "valid-regenerate" | "same-as-source" | "foreign" | "prepared" | "missing";
+  readonly sourcePlan: "descriptor-patterns" | "throw" | "empty-yield" | "oversize-yield" | "mutate-after-yield";
+  readonly initialManifests: readonly ResourceManifestFixtureV1[];
+  readonly initialDirectory: readonly ResourceManifestFixtureV1[];
+  readonly writeInspections: readonly ResourceWriteInspectionFixtureV1[];
+  readonly storeFault: "none" | "manifest-too-large" | "publish-corrupt" | "publish-response-loss" |
+    "publish-revision-conflict" | "publish-source-missing" | "finalize-corrupt" |
+    "read-proof-corrupt" | "definite-unavailable";
+  readonly readPlan: readonly Readonly<{
+    readonly ref: FixtureExactRefV1;
+    readonly patternIds: readonly string[];
+    readonly chunkByteLengths: readonly number[];
+    readonly corruptField?: "chunkDigest" | "indexRoot" | "offset" | "order";
+  }>[];
+  readonly racePlan: "none" | "join-left" | "join-right" | "left-wins" | "right-wins" | "publish-unknown";
+}
 interface ResourceCaseBaseV1 {
   readonly caseId: string;
+  readonly given: ResourceGivenV1;
   readonly patternId?: string;
   readonly schedule: readonly ResourceScheduleStepV1[];
   readonly expectedCode?: FixtureResourceErrorCode;
@@ -888,6 +965,7 @@ interface ResourceReadListRangeCaseV1 extends ResourceCaseBaseV1 {
   readonly expectedPageRefs?: readonly FixtureExactRefV1[];
 }
 interface ResourceRegenerateCaseV1 extends ResourceCaseBaseV1 {
+  readonly descriptor: ResourceRegenerateDescriptorFixtureV1;
   readonly sourceRef: FixtureExactRefV1;
   readonly expectedRevision: number;
   readonly regenerationAttemptRef: FixtureExactRefV1;
@@ -896,6 +974,7 @@ interface ResourceRegenerateCaseV1 extends ResourceCaseBaseV1 {
   readonly expectedNewRevision?: number;
 }
 interface ResourceRecoveryCaseV1 extends ResourceCaseBaseV1 {
+  readonly command: ResourceExecutableCommandFixtureV1;
   readonly crashPoint: "before-stage" | "after-stage" | "after-chunk" | "after-index" |
     "before-publish" | "publish-response-loss-unpublished" |
     "publish-response-loss-published" | "publish-response-loss-unknown" |
@@ -904,12 +983,14 @@ interface ResourceRecoveryCaseV1 extends ResourceCaseBaseV1 {
   readonly expectedProviderReplay: 0;
 }
 interface ResourceConcurrencyCaseV1 extends ResourceCaseBaseV1 {
+  readonly commands: readonly [ResourceExecutableCommandFixtureV1, ResourceExecutableCommandFixtureV1?];
   readonly race: "same-key-same-input" | "same-key-changed-input" | "two-create-keys" |
     "two-regenerate-keys" | "abort-vs-publish" | "bind-vs-purge" |
     "read-vs-purge" | "caller-mutation-vs-copy";
   readonly expectedWinner: "left" | "right" | "joined" | "reconcile";
 }
 interface ResourceDescriptorSecurityCaseV1 extends ResourceCaseBaseV1 {
+  readonly descriptor: ResourceCreateDescriptorFixtureV1;
   readonly hostileKind: "missing" | "extra" | "symbol" | "inherited" | "accessor" |
     "class" | "proxy" | "cycle" | "undefined" | "oversize" | "unsafe-ref" |
     "digest" | "media-type" | "path-leak" | "secret-leak";
@@ -918,6 +999,8 @@ interface ResourceDescriptorSecurityCaseV1 extends ResourceCaseBaseV1 {
 ```
 
 每个operation另有exact allowed-key表；optional字段在不适用operation中出现即invalid。actual Proxy/accessor/class/Uint8Array/AbortSignal/AsyncIterable由test constructor根据closed descriptor生成，不把JS对象或body base64塞入fixture。`expectedPortCalls`不得缺key或增key；所有count是`0..136` integer。
+
+`given`是每row唯一fake输入事实，不是expected的镜像：loader逐字段closed验证，runner只能从`given`构造Clock、Session/Attempt receipts、initial store/directory、inspect序列、fault、read receipts与race barriers。create/read的顶层input、regenerate的`descriptor`、recovery的`command`、concurrency的`commands`与security的hostile descriptor都是closed action literals；不得用category默认补齐。`caseId`只能作为test label；不得用caseId/resourceId/expectedCode/expected calls/state digest选择fake行为。缺少`given`或command、extra key、impossible manifest/read relation或schedule与given矛盾均在candidate import前拒绝。
 
 ### 7.2 exact case counts
 
@@ -932,8 +1015,10 @@ interface ResourceDescriptorSecurityCaseV1 extends ResourceCaseBaseV1 {
 ### 7.3 independent oracle
 
 - fixture hand-authored，loader先验证exact root/nested keys、counts、caseId、closed enums/constants；不得importcandidate defaults/schema生成expected。
+- 每row的`given`必须驱动真实fake prestate/outcomes，schedule逐step驱动candidate；expected只比较结果/calls/durable state，禁止从expected反向配置fake、从observed回填literal或按caseId/category走隐藏happy path。
 - test-only byte materializer只实现`utf8/hex/fill`三个literal pattern；SHA-256使用Node test oracle或precomputed literal，绝不importcandidate digest helper。每个pattern先核对expected bytes/digest。
 - independent model维护stage map、chunk list/index pages/head/retained command facts/public visibility；它不调用candidate reducer/store/domain。
+- publish-response-loss的scripted inspection必须来自该model的真实durable state：staging分支不得先commit manifest/head再把inspection覆写成staging；一旦publish已durable，唯一合法inspection是同fingerprint `published`。
 - manifest/index canonical encoder为test-only minimal reference，字段顺序与domain separators literal；candidate只作为observed。至少每个digest field有mutation-kill row。
 - scripted Session/Attempt guard receipts全部literal；fake不能调用candidate ref/error/guard helper生成expected。foreign/missing同safe expected。
 - race用explicit barriers/schedule steps，不sleep、wall clock、Promise timing或固定winner；winner按observed linearization映射fixture role。
@@ -957,7 +1042,7 @@ interface ResourceDescriptorSecurityCaseV1 extends ResourceCaseBaseV1 {
 
 ### 7.5 唯一write allowlist / denylist
 
-Plan接受prerequisite Port与fixture producer后，execution唯一allowlist target：
+execution唯一allowlist：
 
 ```text
 packages/sdk/src/session/domain/result-resource.ts
@@ -968,7 +1053,7 @@ packages/sdk/test/fixtures/item-04/result-resource-v1.bundle.json
 packages/sdk/test/item-04/result-resource.test.ts
 ```
 
-current Plan只列前三个产品文件和test，因此此allowlist当前**不生效**。设计阶段本轮只允许本`WO-ITEM-04-007.md`与ITEM-04 `README.md`状态投影。
+ITEM-04 Plan已登记同一exact六文件；本allowlist立即生效。初始implementation preflight时六个path必须全部absent并由本WOcreate-only；当前六文件已是本WO候选output。若出现非本WO writer、第二source或owner漂移则停止。
 
 execution exact denylist：
 
@@ -1006,11 +1091,11 @@ docs/product/**
 docs/items/ITEM-*/**
 ```
 
-例外只有设计阶段本页/README。ITEM-02 Host primitive、ITEM-04 Plan/Contract/Behavior、WO-004或consumer修订必须由对应owner单独accepted并重pin，不能夹进ACT-007 execution。
+ITEM-02 Host、ACT-011 Rust/native adapter、ACT-008 retention、ACT-016 intake、public facade与consumer修订不在execution allowlist，不能夹进ACT-007 implementation。
 
 ### 7.6 direct validation argv
 
-以下命令只在28个blocker关闭、六个allowlist文件与accepted WO-004/Host resource source存在后运行。cwd固定`/Users/yijunwang/code/prologue`，env固定`CI=1`、`NO_COLOR=1`；executor逐元素传参，不经shell重组。
+以下命令在六个allowlist文件实现后直接运行。cwd固定`/Users/yijunwang/code/prologue`，env固定`CI=1`、`NO_COLOR=1`；executor逐元素传参，不经shell重组。
 
 #### 7.6.1 focused Vitest
 
@@ -1031,10 +1116,10 @@ docs/items/ITEM-*/**
 #### 7.6.3 accepted Session predecessor regression
 
 ```json
-["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-04/session-application.test.ts"]
+["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-04/session-service.test.ts"]
 ```
 
-- timeout`240000 ms`；success exit`0`，owner/Session/purge binding无回归。actual accepted path当前为`session-application.test.ts`。
+- timeout`240000 ms`；success exit`0`，owner/Session/purge binding无回归。
 
 #### 7.6.4 direct ES2024 strict TypeScript
 
@@ -1084,18 +1169,20 @@ docs/items/ITEM-*/**
 
 ### 8.1 Definition of Done
 
-- [ ] `DOD-01` 第0节28个blocker全部由唯一owner关闭，WO-003/004与Host resource primitive真实accepted并重pin。
-- [ ] `DOD-02` CTR/Plan/Behavior冻结closed create/get/list/read/regenerate API、domain/preimage/error/expiry/list/range语义，无第二owner。
-- [ ] `DOD-03` manifest/index/chunk/command schema1与一个authoritative publish transaction进入source；SecureContent/多个Atomic write不再冒充resource。
-- [ ] `DOD-04` Session/Attempt immutable resource fence与Operation durable use relationaccepted；foreign/purge/terminal race每格唯一winner。
-- [ ] `DOD-05` required size/digest/idempotency identity、source iterator lifecycle、cancel/unknown/inspect/restart逐step闭合。
-- [ ] `DOD-06` create/regenerate CAS、source-first lineage、distinct Attempt、old immutable与revision overflow完整通过。
-- [ ] `DOD-07` list cursor/window、full/range read、integrity proof、one-next/return/abort无alias且exact bounded。
-- [ ] `DOD-08` ACT-008/010/011/016都只消费本Action seam；Memory不冒充Host，native intake不建第二manifest owner。
-- [ ] `DOD-09` ITEM-03/05/14/23/27/30消费窄bind/read/write capability，Store/stage/manifest writer不公开。
-- [ ] `DOD-10` exact136 fixture rows与independent digest/state/race oracle通过，mutation-kill覆盖每个digest/CAS/fence。
-- [ ] `DOD-11` focused/predecessor Vitest、ES2024 strict TS、JSON counts、两项Node gate与whitespace全部exit0。
-- [ ] `DOD-12` execution diff exact六文件，无denylist、upstream、consumer、artifact/evidence越界；errors/logs无正文/secret/path/owner/raw cause。
+- [x] `DOD-01` 第0节readiness裁决保持成立，WO-003/004/005/006真实accepted且六个allowlist path无owner collision。
+- [x] `DOD-02` CTR/Plan/Behavior冻结closed create/get/list/read/regenerate API、domain/preimage/error/expiry/list/range语义，无第二owner。
+- [x] `DOD-03` manifest/index/chunk/command schema1与一个authoritative publish transaction进入source；SecureContent/多个Atomic write不再冒充resource。
+- [x] `DOD-04` Session/Attempt immutable resource fence与Operation durable use relationaccepted；foreign/purge/terminal race每格唯一winner。
+- [x] `DOD-05` required size/digest/idempotency identity、source iterator lifecycle、cancel/unknown/inspect/restart逐step闭合。
+- [x] `DOD-06` create/regenerate CAS、source-first lineage、distinct Attempt、old immutable与revision overflow完整通过。
+- [x] `DOD-07` list cursor/window、full/range read、integrity proof、one-next/return/abort无alias且exact bounded。
+- [x] `DOD-08` ACT-008/010/011/016 handoff只消费本Action seam；本WO测试不冒充Host，native intake不建第二manifest owner。
+- [x] `DOD-09` ITEM-03/05/14/23/27/30消费窄bind/read/write capability，Store/stage/manifest writer不公开。
+- [x] `DOD-10` exact136 fixture rows与independent digest/state/race oracle通过，mutation-kill覆盖每个digest/CAS/fence。
+- [x] `DOD-11` focused/predecessor Vitest、ES2024 strict TS、JSON counts、两项Node gate与whitespace全部exit0。
+- [x] `DOD-12` execution diff exact六文件，无denylist、upstream、consumer、artifact/evidence越界；errors/logs无正文/secret/path/owner/raw cause。
+
+最终独立验收：`ACCEPT`，Blocker/P1/P2=`0/0/0`。Focused 为`142/142`（exact136 literal rows、3项loader/mutation与3项定点seam），Operation predecessor `32/32`、Session predecessor `18/18`；strict TypeScript、fixture cardinality、source ownership、constants与scoped diff-check全部exit0。六组durable state均由candidate state、独立model与literal digest三方核对；publish-response-loss staged/published/unknown、owner-bound fingerprint、regenerate current-head precheck与concurrent-next均有直接反例。fake只证明semantic/recovery行为，不声明native encryption或process-crash durability。
 
 ### 8.2 handoff
 
@@ -1124,8 +1211,44 @@ docs/items/ITEM-*/**
 
 ## 9. 开工顺序
 
-1. 保持本WO`incomplete / blocked`，按第0节先关闭WO-003/004、Host encrypted resource primitive、CTR/Plan/Behavior与consumer source；不写产品/fixture/test。
-2. source accepted后完整重读pins、actual Operation/Session fences、Host commands与Rust/composition owner；任一漂移重审第4～7节。
-3. reviewer确认API/Port/preimages、manifest/index transaction、136-case oracle、六文件allowlist与错误/恢复矩阵后，才可把设计状态改为`ready`。
-4. 只有页首`ready / ready`且真实前置accepted时，执行者按allowlist实现并运行第7.6节全部direct argv。
-5. handoff后才进入WO-ITEM-04-008；不得在本WO实现retention/purge/GC、Operation terminal、Event/Usage、Memory/Rust adapter、Host intake或public facade。
+1. preflight按第3.1节直接核对current source的稳定版本、accepted前置、export path、owner和语义，确认页首`ready / ready`、WO-004 accepted、exact六文件无same-path owner冲突。
+2. 先在唯一test/fixture内建立hand-authored exact136 closed oracle与candidate-missing红灯；expected不得从candidate生成。
+3. 按Domain → prerequisite/store Ports → Application最小vertical slice实现create/get/read，再闭合list/regenerate、stream/integrity/recovery/concurrency。
+4. 完整运行第7.6节八条direct argv；Memory/corruptible fake只证明semantic Contract，报告中不得宣称encryption/native durability。
+5. 独立review accepted后才进入WO-ITEM-04-008；不得在本WO实现retention/purge/GC、Operation terminal、Event/Usage、Memory/Rust adapter、Host intake或public facade。
+
+## 10. Historical integration checkpoint P1 correction（2026-08-14）
+
+### 10.1 Root cause 与不变 Contract
+
+原ACT-007行为、Port与六文件验收保持`done/accepted`，但integration architecture scan在`packages/sdk/src/session/application/resource-service.ts`发现唯一`APPLICATION_DEPENDENCY_DIRECTION` finding：文件同时import accepted kernel `validateClockReading`，却另从`../../host/contract.js` type-import `ClockReading`。Architecture对type/value edge一视同仁；第4.1节“direct Host”禁令没有type-only例外。
+
+最小完整修正固定为：删除该Host import，在文件内声明且不得export `type AcceptedClockReading = ReturnType<typeof validateClockReading>;`，并只把原本的source-private `ClockReading` annotations改为`AcceptedClockReading`。不得移动、复制、re-export或shadow ITEM-02 `ClockReading`；不得修改`kernel/clock.ts`、`resource-store.ts`、`resource-prerequisites.ts`、public/API report、fixture或test。Store Port仍以ITEM-02 `ClockReading`表达durable `acceptedClock/clockReading`，validator返回值结构与它可赋值；create/get/list/read/regenerate、expiry、restart replay、error、state、calls与bytes全部不变。
+
+### 10.2 Exact correction allowlist
+
+唯一产品write path：
+
+```text
+packages/sdk/src/session/application/resource-service.ts
+```
+
+全部test/fixture、其余`packages/sdk/src/**`、`crates/**`、package/API report与其他Item产品source均deny。Docs由Designer在本节及ITEM-04 README/plan/contract/behavior记录；实现者不得借correction增加scanner exemption、Port re-export、第二Clock type或新依赖。
+
+### 10.3 Direct correction gates
+
+全部`cwd=/Users/yijunwang/code/prologue`、`CI=1 NO_COLOR=1`、expected exit`0`：
+
+1. Architecture：`node scripts/check-architecture.mjs --verify-only`；必须输出`ARCHITECTURE_VALID`，不得改scanner、fixture或allowlist。
+2. Focused：`node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/result-resource.test.ts`；现有`142/142`与exact136 literal rows不回退。
+3. Strict：沿用§7.6.4 exact ES2024 NodeNext argv；diagnostic 0，`resource-store.ts`的合法Port→Host type edge继续编译。
+4. Scoped：`git diff --check -- packages/sdk/src/session/application/resource-service.ts`，且scoped diff只能包含删除Host import、加入一个non-exported validator `ReturnType` alias与替换对应private annotations。
+
+### 10.4 Correction DoD / handoff
+
+- [x] production architecture finding总数为0，`resource-service.ts`无任何`host/**` / adapter / storage import。
+- [x] `AcceptedClockReading`只在本文件source-private存在，derive自accepted validator且不从任何barrel/public path导出。
+- [x] focused与strict gates通过；Port/public/wire/fixture/runtime output byte/behavior无变化。
+- [x] fresh scoped review Blocker/P1/P2=`0/0/0`；本checkpoint correction已accepted，可创建historical product integration checkpoint。
+
+验收结果（2026-08-14）：production architecture=`ARCHITECTURE_VALID`；focused=`142/142`；§7.6.4 strict TypeScript exit `0`；source/whitespace/scoped checks exit `0`。Fresh reviewer确认只删除一条Host type import、增加一个non-exported validator `ReturnType` alias并替换六处private annotation，runtime/public/Port/wire/fixture行为不变。

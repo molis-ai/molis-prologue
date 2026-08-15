@@ -1,6 +1,6 @@
 # WO-ITEM-03-010 技术任务书
 
-> 这是本 Work Order 的唯一设计入口。逐任务审计已经完成，但 Operation/Attempt fence、Tool freeze、safe streaming 与 transport source 尚未形成 fixed point；第 4～8 节是必须上收的目标设计，不授权执行者先写产品代码。
+> 这是本 Work Order 的唯一设计入口。ITEM-03 已消费 accepted WO-008、WO-009 与 ITEM-04 Operation/Event/ResultResource source，并上收本页 options/output-mode/Clock/FX 规则；Tool freeze 与两阶段 streaming transport 仍无 foreign producer。第 4～8 节是必须上收的目标设计，不授权执行者先写产品代码。
 
 | 项目 | 值 |
 |---|---|
@@ -8,47 +8,57 @@
 | 设计状态 | `incomplete` |
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `P0` / `M2` |
-| 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / call-options target schema `1` / model-call target schema `1` |
+| 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
+| 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
+| 已验收可消费 | `WO-ITEM-03-001/002/003/004/008`、`WO-ITEM-04-004/005/007`、ITEM-02 Clock / `WO-ITEM-02-012` VirtualClock 均为 `ready / done / accepted` |
 
 ## 0. 当前裁决与精确 blockers
 
-**不可开始开发。** 现有 Contract 能说明“ModelCall 应经过 ITEM-04”，但不能让一个 runtime 在不补猜 owner、revision、dispatch outcome 或正文通道的情况下完成这条链。
+**不可开始开发。** `ResolvedModelInputV1` 已 accepted。仍缺 ITEM-14 Tool freeze 与 ACT-012 两阶段 transport，不能完成 dispatch。
+
+### 0.1 已关闭（本页不再当作开工缺口）
+
+| ID | 原 gap | 裁决 | 本页消费的 accepted 事实 |
+|---|---|---|---|
+| `BLOCK-03-010-01` | Plan 只列 `WO-ITEM-04-009`；004/005/007 未冻结 | **关闭。** 004/005/007 均 `ready / done / accepted`。Plan 改为直接源。`WO-ITEM-04-009` 只是 recovery classifier，不是 command producer | `OperationCommandPort` / `OperationQueryApi`；eventIntent 由 ITEM-04 从 command fact 派生；`ResultResourceApi.create` |
+| `BLOCK-03-010-02` | snapshot 无 revision；prepare 无 new/join/replay；无 handle；ID 未冻结 | **关闭。** 不发明 `prepareOrReplay` / `beginAttempt` / 第二 fence。revision 在 `ExactRef`；new/join/replay 由 `prepare` 的 `disposition` + `operation.state` 判定 | 见第 4.2、4.4 节 |
+| `BLOCK-03-010-03` | WO-008 未冻结 receipt / lease / capability | **关闭。** 008 `done / accepted`。**禁止**发明 `recordGuardDigest`、第二 resolution row 或把 Policy/fence 写回 receipt。008 已把 fence 明确后置为本页 + ITEM-04 `prepareAttempt`/`markDispatched` | 每次 dispatch 重跑 `prepareUse`；`dispatchFingerprint` 纳入 `receiptDigest + frozenBundleRef + frozenBundleReceiptDigest + capabilityRequirementDigest + capabilityFingerprint + modelUseDigest + providerLeaseDigest` |
+| `BLOCK-03-010-06` | options bounds / absent / budget / unsupportedFields | **关闭。** 接受第 4.3、5.1～5.3 节；Contract/Behavior 已同步 | 显式值不 clamp/drop/provider-default；success `unsupportedFields` exact `[]` |
+| `BLOCK-03-010-08` | 无 journal / 无正文 sink | **关闭（ITEM-03 消费裁决）。** 不发明 incremental writer 或第二 live-body channel。005 禁止正文入 journal；007 明确 incremental sink 须另改 CTR，本页不创建 | 正文只在 adapter `finalize` 后一次 `ResultResourceApi.create`；safe progress 只经 ITEM-04 command→eventIntent；live handle/subscribe 归 ACT-014/006 |
+| `BLOCK-03-010-09` | typed `T` / validator 关系 | **关闭。** 接受第 4.6 节 consumer seam。ACT-011 仍是 validator producer | `none` 只返回 closed `CanonicalModelResult`；typed `T` 必须等 ACT-011 exact attachment |
+| `BLOCK-03-010-10` | 无 Clock owner | **关闭。** 接受第 4.7 节。Clock 只采 accepted ITEM-02 monotonic reading | Host connect/idle/total 仍归 ACT-012；本页只做一次 terminal CAS |
+| `BLOCK-03-010-11` | 无 fixture schema / VAL | **关闭。** 接受第 7 节 schema/counts 与 `VAL-ITEM-03-041～045` | allowlist 六文件；argv 以第 7.4 节为准 |
+
+### 0.2 仍阻塞
 
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
-| `BLOCK-03-010-01` | Plan 只列 `WO-ITEM-04-009`；该 WO 实际交付 recovery classifier/status。真正产出 Operation、journal、ResultResource 的 `WO-ITEM-04-004/005/007` 均仍为 `incomplete / blocked` | ITEM-04；ITEM-03 Plan 只修正依赖投影 | `WO-ITEM-04-004/005/007` 分别达到 design `ready`，Plan 把它们列为direct source；`WO-ITEM-04-009`只能作为recovery gate，不能冒充command producer |
-| `BLOCK-03-010-02` | CTR-ITEM-04-002 的 `OperationSnapshot` 无revision却要求 `expectedOperationRevision`；`AttemptSnapshot` 无revision却要求 `expectedAttemptRevision`；`prepare`不区分new/join/terminal replay，不返回可用handle；prepared validation failure有transition却无command；Operation/Attempt ID与event-stream ref由谁mint未冻结 | ITEM-04 Operation application/repository | 冻结一个可执行的prepare outcome、prepared Attempt reservation、revision-bearing snapshots、pre-dispatch fail、handle factory与ID/ref owner；同key replay必须零新Attempt/dispatch |
-| `BLOCK-03-010-03` | `WO-ITEM-03-008`仍未冻结resolution receipt identity、attachment use lease与dispatch-time record guard；当前receipt只有opaque capability fingerprint，ACT-010无法逐字段复验Model与adapter能力 | ITEM-03 ACT-008 + ITEM-06/12/04 source owners | 关闭WO-008全部blocker；accepted receipt/use lease必须提供本页第4节需要的exact capability projection和fence guard，不创建第二resolution row |
-| `BLOCK-03-010-04` | `WO-ITEM-03-009`仍未冻结public input→resolved input、pre-I/O message-intent fingerprint、ResultResource metadata bind/use guard与真实multipart consumer；ACT-010无法在Operation replay前计算command identity，也无法把resolved resource guard交给fence | ITEM-03 ACT-009 + ITEM-04 Resource/fence | 关闭WO-009全部blocker；accepted pure message-intent fingerprint、`ResolvedModelInputV1`与resource guards分别服务idempotency和同一Attempt fence |
-| `BLOCK-03-010-05` | `ModelToolDefinition[]`由caller直接提交，当前无owner/Runtime-scoped Tool snapshot/freeze producer、use guard、duplicate ref/name规则或delete-vs-fence语义；这违反SEC-14且无法证明`MODEL_TOOL_DEFINITION_STALE` | ITEM-14 Tool registry + ITEM-06 freeze；ITEM-03只投影 | 冻结metadata-only `FrozenModelToolBundleV1`或等价窄seam：exact ref/revision/name/description/schema fingerprint/snapshot digest/use guard；Attempt fence原子复验scope/guard，ACT-010不读Tool repository/attachment |
-| `BLOCK-03-010-06` | options缺全局bounds、absent/default语义、`options.maxOutputTokens`与`budget.maxOutputTokens`关系、Anthropic required max-token语义、success receipt中`unsupportedFields`语义、tool choice/parallel false语义及canonical preimage | ITEM-03 / CTR-ITEM-03-004、BEH-ITEM-03-021 | 接受第4.3、5.1～5.3节closed规则并同步Contract/error/version；任何显式值不clamp/drop/provider-default |
-| `BLOCK-03-010-07` | ACT-010先于ACT-012，但现有 `ModelNetworkHostPort.dispatch(): AsyncIterable`既没有preflight authorization，也不能区分`known_not_dispatched`、`dispatched`与response-loss `unknown`；Credential/Policy lease也无法纳入Attempt fence | ITEM-03 ACT-012 + ITEM-12 enforcement；ACT-010只消费 | 接受第4.5节两阶段consumer Port或byte-equivalent方案；`prepare`零Provider effect，`execute`只可在fence后，opening outcome closed且Host可对账 |
-| `BLOCK-03-010-08` | Provider event含正文`text_delta/reasoning_metadata/tool arguments`，ITEM-04 journal明确禁止正文/raw frame；当前又没有owner-authorized live content stream或ResultResource staging sink，terminal resource publish与journal/Attempt settle也无原子边界 | ITEM-04 Resource/Event owner + ITEM-03 event projection | 冻结唯一output sink/live delivery方案和safe event projection；正文只进入受控content channel/ResultResource，journal只含bounded ref/count/digest；publish/terminal窗口可恢复且不双写 |
-| `BLOCK-03-010-09` | `start<T>`允许phantom `T`，但`structuredMode`、optional `outputValidator`与terminal `T`的关系未冻结；ACT-011后置，ACT-010无法证明未验证object可作为typed result | ITEM-03 CTR-004 / ACT-011 / ACT-019 facade | 冻结第4.6节output-mode seam与public overload/projection；`none`返回closed raw result，typed result必须有exact Contract+validator attachment且由ACT-011验证 |
-| `BLOCK-03-010-10` | virtual clock虽写入CTR-004 Mock描述，ACT-010依赖没有accepted Clock/timer owner；connect/idle/total/cancel/terminal竞态与Host timeout的单一裁决者未冻结 | ITEM-02 Clock + ITEM-03 ACT-010/012 | 接受第4.7节deadline owner：Clock只采accepted monotonic reading，Host执行connect/idle/total，application只做一次terminal CAS；restart不恢复旧AbortSignal |
-| `BLOCK-03-010-11` | FX-006/FX-016已登记但无closed case schema/count，ACT-010无focused Node/Vitest/strict TS/allowlist gate | ITEM-03 Plan | 接受第7节两个fixture schema、六文件allowlist与五个direct gate，并分配focused validation IDs |
+| `BLOCK-03-010-04` | **关闭。** `WO-ITEM-03-009` `done/accepted`（`4783a9f`）。本页只消费 `ResolvedModelInputV1` / fingerprints / batch guard | ITEM-03 ACT-009 | 不重做 resolve；不读 body |
+| `BLOCK-03-010-05` | 非空 `ModelToolDefinition[]` 无 Runtime-scoped freeze/use guard/delete-vs-fence producer，无法证明 `MODEL_TOOL_DEFINITION_STALE`。空 definitions 由本页第 4.3 节关闭，不等待 ITEM-14 | ITEM-14 + ITEM-06 freeze；ITEM-03 只投影 | 冻结 metadata-only `FrozenModelToolBundleV1` 或 byte-equivalent：exact ref/revision/name/description/schema fingerprint/snapshot digest/use guard。本页不读 Tool repository |
+| `BLOCK-03-010-07` | 现有 `ModelNetworkHostPort.dispatch(): AsyncIterable` 仍是一阶段，不能区分 `known_not_dispatched` / `dispatched` / `unknown`；ITEM-12 / Host network / ACT-012 无 producer | ITEM-03 ACT-012 + ITEM-12 / ITEM-02 Host；本页只消费 | 接受第 4.5 节两阶段 Port 或 byte-equivalent；`prepare` 零 Provider effect，`execute` 只在 `markDispatched(applied)` 之后。scripted double 不能声称真实 network |
 
-解锁顺序固定为：先关闭ITEM-04/06/12/14 source（`01/02/05/07/08/10`），再关闭WO-008/009（`03/04`），最后上收ITEM-03本地规则（`06/09/11`）。十一项全部accepted后才可把设计状态改为`ready`；执行还必须等待所有真实producer实现accepted。
+解锁顺序：先关闭 `04/05/07` 的真实 producer，三项全部 accepted 后才可把设计状态改为 `ready`。执行还必须等待这些 producer 实现 accepted。不得把 008 已拒绝的 `recordGuardDigest` / Policy-on-receipt 或 ITEM-04 已否定的 `beginAttempt` 当作解锁条件。
 
 ## 1. 功能与目标
 
-本任务是Model调用的唯一application orchestrator。它把一个already-closed用户意图绑定到唯一Operation/Attempt，完成resolution/input/Tool/options/output-mode preflight，准备Provider request，在所有guards同时进入durable dispatch fence后才调用transport，并把流、资源、usage摘要和terminal结果交回各自唯一owner。
+本任务是 Model 调用的唯一 application orchestrator。它把 already-closed 用户意图绑定到唯一 Operation/Attempt，完成 resolution/input/Tool/options/output-mode preflight，准备 Provider request，在 `markDispatched(applied)` 之后才调用 transport，并把资源、usage 摘要和 terminal 交回各自唯一 owner。
 
 用户结果：
 
-- 同一`idempotencyKey + commandFingerprint`只产生一个Operation和至多一个P0 dispatch；running调用join，terminal调用local replay。
-- unsupported option、stale Tool/resource/model、structured capability不足、budget deny、Credential/Policy unavailable全部在dispatch fence前失败，Provider call count=0。
-- cancel/connect/idle/total timeout、Provider terminal、journal/resource failure与caller race只有一个terminal CAS winner；late frames不改变结果。
-- dispatch fence后无法证明Provider结果时进入`reconciliation_required`，不自动创建第二个可能计费的请求。
-- Runtime与scripted transport共用同domain validator、preimage、state reducer和error projection；scripted实现不声称真实network/secret/Host durability。
+- 同一 `idempotencyKey + commandFingerprint` 只 `prepare` 一个 Operation，至多一次 P0 dispatch；running 调用 join，terminal 调用 `replayTerminal`。
+- unsupported option、stale Tool/resource/model、structured 不足、budget deny、Credential/Policy unavailable 全部在 dispatch 前失败，Provider call count=0。
+- cancel/connect/idle/total timeout、Provider terminal、resource failure 与 caller race 只有一个 ITEM-04 terminal CAS winner；late frames 不改变结果。
+- `markDispatched(applied)` 之后无法证明 Provider 结果时 `markAttemptUnknown`，不自动创建第二个可能计费的请求。
+- Runtime 与 scripted transport 共用同 domain validator、preimage、state reducer 和 error projection；scripted 实现不声称真实 network/secret/Host durability。
 
 非目标：
 
-- 不实现真实network/Credential注入/Policy enforcement（ACT-012），不实现structured syntax/schema/semantic validator（ACT-011），不追加immutable usage ledger（ACT-013），不做automatic retry/failover（ACT-018）。
-- 不直接new/persist Operation、Attempt、Event或ResultResource，不读其repository/Store，不mint sequence/cursor/resource manifest。
-- 不读取secret、endpoint、authorization/header、raw path、resource bytes，不把Provider raw frame/body/error写入public error或journal。
-- 不建立第二Tool/Model/Resource freeze registry、第二event emitter、第二terminal latch或module-global idempotency Map。
-- 不联网，不要求真实Provider key，不修改任何built-in adapter或public facade。
+- 不实现真实 network / Credential 注入 / Policy enforcement（ACT-012），不实现 structured validator（ACT-011），不追加 usage ledger（ACT-013），不做 automatic retry/failover（ACT-018）。
+- 不直接 new/persist Operation、Attempt、Event 或 ResultResource，不读其 repository/Store，不 mint sequence/cursor/resource manifest，不调用 CanonicalEventJournalWriter。
+- 不读取 secret、endpoint、authorization/header、raw path、resource bytes，不把 Provider raw frame/body/error 写入 public error 或 journal。
+- 不建立第二 Tool/Model/Resource freeze registry、第二 event emitter、第二 terminal latch 或 module-global idempotency Map。
+- 不发明 `beginAttempt`、`prepareOrReplay`、`recordGuardDigest` 或 incremental ResultResource writer。
+- 不联网，不要求真实 Provider key，不修改任何 built-in adapter 或 public facade。
 
 需求：`M-02`、`M-05`、`M-07`、`M-08`、`S-04`、`S-05`、`REL-02`、`REL-05`、`REL-06`、`SEC-01`、`SEC-04`、`SEC-05`、`SEC-14`。行为：`BEH-ITEM-03-005/006/007/008/012/021`。
 
@@ -58,61 +68,64 @@
 
 | source | 本任务只消费 |
 |---|---|
-| WO-ITEM-03-001/002/003/004 | canonical Provider request/frame/event/result、exact adapter、safe ProviderFailure；不修改parser或descriptor |
-| WO-ITEM-03-008 | immutable resolution-use receipt、Model/adapter capabilities、attachment lease与dispatch guard |
-| WO-ITEM-03-009 | resolved messages/resource bindings/messages fingerprint与resource guards |
-| WO-ITEM-04-004 | prepare/join/replay、prepared Attempt、revision/CAS、dispatch fence、settle/unknown、OperationHandle |
-| WO-ITEM-04-005 | sole canonical safe journal append；sequence/cursor/ref由ITEM-04拥有 |
-| WO-ITEM-04-007 | output staging/publish、ResultResource ref与resource-use guard |
-| ITEM-14 + ITEM-06 accepted Tool freeze source | `FrozenModelToolBundleV1`与fence guard；不提供execute capability |
-| CTR-ITEM-02-002/003/004 | ExactRef/SHA、AtomicStore语义与accepted Clock；本任务不复制实现 |
-| ACT-ITEM-03-011 consumer seam | structured mode prepare/final validation；ACT-010只定义窄consumer边界 |
-| ACT-ITEM-03-012 consumer seam | Credential/Policy/network两阶段dispatch；ACT-010只有scripted test double |
+| WO-ITEM-03-001/002/003/004 | canonical Provider request/frame/event/result、exact adapter、safe ProviderFailure |
+| WO-ITEM-03-008 | `ModelResolutionReceipt`、`prepareUse` → `ModelResolvedUseV1`；无 Policy proof、无 `recordGuardDigest` |
+| WO-ITEM-03-009（仍 blocked；ITEM-03 design 已收口，等 ITEM-04 `07/04`） | resolved messages / `messageIntentFingerprint` / `messagesFingerprint` / `batchGuardDigest` |
+| WO-ITEM-04-004 | `prepare` / `prepareAttempt` / `markDispatched` / `markReceiving` / `settleAttempt` / `markAttemptUnknown` / `reconcileAttempt` / `cancel` / `failValidation` / `get` / `replayTerminal` |
+| WO-ITEM-04-005 | command fact 内派生的 safe eventIntent；本页不 append journal |
+| WO-ITEM-04-007 | `ResultResourceApi.create` 一次发布正文；`bindForUse` 由 009 调用后交给本页 |
+| ITEM-14 + ITEM-06（仍 blocked） | 非空 Tool 的 `FrozenModelToolBundleV1` |
+| CTR-ITEM-02-002/003 | ExactRef/SHA、accepted Clock |
+| ACT-011 consumer seam | 第 4.6 节；本页不实现 validator |
+| ACT-012 consumer seam | 第 4.5 节；本页只有 scripted test double |
 
-任一source export/path/signature/preimage/error/state漂移时停止，不写shim、overload、`as unknown as`、local Map、fake lease或direct repository fallback。
+任一 source export/path/signature/preimage/error/state 漂移时停止，不写 shim、overload、`as unknown as`、local Map、fake lease 或 direct repository fallback。
 
-### 2.2 owner与文件职责
+### 2.2 owner 与文件职责
 
 | 文件 | 唯一职责 | 禁止承担 |
 |---|---|---|
 | `domain/model-call.ts` | closed intent/preflight/dispatch/terminal values、option/Tool checks、canonical bytes/digests、pure reducer、safe error projection | I/O、Clock、AbortController、Operation/Event/Resource persistence、adapter/network |
-| `application/call-model.ts` | 唯一控制顺序、只调用accepted capabilities、single-terminal coordinator、handle返回 | direct Store/repository、ID/sequence mint、secret/network、parser、automatic retry |
-| `model-call-races-v1.json` | FX-006 independent literal call-count/fence/race/recovery oracle | raw prompt/response/secret/header、production helper生成expected |
-| `model-call-options-v1.json` | FX-016 independent literal option/Tool/preimage oracle | provider-name heuristic、dynamic defaults、production helper生成expected |
-| `model-call.test.ts` | orchestration/Operation/transport/resource/event/recovery tests | 第二state machine、real network/Host claim |
-| `model-call-options.test.ts` | pure closed validator/preimage/capability mutation-kill | 改adapter/source Contract、联网 |
+| `application/call-model.ts` | 唯一控制顺序、只调用 accepted capabilities、single-terminal coordinator | direct Store/repository、sequence mint、secret/network、parser、automatic retry、journal append |
+| `model-call-races-v1.json` | FX-006 independent literal call-count/fence/race/recovery oracle | raw prompt/response/secret/header、production helper 生成 expected |
+| `model-call-options-v1.json` | FX-016 independent literal option/Tool/preimage oracle | provider-name heuristic、dynamic defaults、production helper 生成 expected |
+| `model-call.test.ts` | orchestration/Operation/transport/resource/event/recovery tests | 第二 state machine、real network/Host claim |
+| `model-call-options.test.ts` | pure closed validator/preimage/capability mutation-kill | 改 adapter/source Contract、联网 |
 
-ITEM-04始终是Operation/Attempt/Event/ResultResource唯一writer；ITEM-14/06始终是Tool truth owner；ITEM-12/Host始终是network enforcement owner。ACT-010只拥有ModelCall用例与pure request policy。
+ITEM-04 始终是 Operation/Attempt/Event/ResultResource 唯一 writer；ITEM-14/06 始终是 Tool truth owner；ITEM-12/Host 始终是 network enforcement owner。ACT-010 只拥有 ModelCall 用例与 pure request policy。
 
 ## 3. 架构位置与调用链
 
 ```text
 App / Function / Agent
-→ future runtime.modelCalls.start (ACT-019 thin facade)
-→ synchronous closed copy + ModelCall intent fingerprint
-→ ITEM-04 Operation.prepare-or-replay + prepared Attempt reservation
-   replay/join → existing OperationHandle，后续调用0
-→ WO-008 resolution use + WO-009 input/resource bind + ITEM-14 Tool freeze
+→ future runtime.modelCalls.start (ACT-019 thin facade → ITEM-04 OperationHandle)
+→ ModelCall application
+→ closed copy + commandFingerprint
+→ OperationCommandPort.prepare(kind="model_call", operationId, inputFingerprint=commandFingerprint, idempotencyKey)
+   replayed + running  → 下游 0，返回 committedOperationRef
+   replayed + terminal → replayTerminal，下游 0
+   applied + prepared  → 继续
+→ WO-008 prepareUse + WO-009 resolved input + ITEM-14 Tool freeze
 → ACT-011 output-mode prepare + option/Tool/budget preflight
-→ exact ProviderAdapter.prepare (pure request bytes)
-→ ACT-012 ModelCallDispatchPort.prepare
-   Credential authorize + ITEM-12 enforcement lease，Provider effect=0
-→ ITEM-04 beginAttempt
-   atomically recheck resolution/resource/Tool/credential/policy guards
+→ exact ProviderAdapter.prepare（纯 request bytes）
+→ ModelCallDispatchPort.prepare（Credential/Policy，Provider effect=0）
+→ OperationCommandPort.prepareAttempt
+→ OperationCommandPort.markDispatched（唯 applied 授权 execute）
 → ModelCallDispatchPort.execute
 → ProviderWireFrame → exact adapter.consume/finalize
-→ ITEM-04 output sink + safe CanonicalEventJournal append
-→ ITEM-04 settleAttempt or markAttemptUnknown
-→ existing OperationHandle<T>
+→ first content → markReceiving
+→ ResultResourceApi.create（finalize 后一次）
+→ settleAttempt 或 markAttemptUnknown
+→ committedOperationRef / snapshot（public handle 后置 ACT-019/014）
 ```
 
-硬顺序是`prepare Operation → complete preflight → prepare authorization → durable fence → execute once → terminal once`。任何分支都不得先调用Provider再补fence，也不得把preflight bool当作durable guard。
+硬顺序是 `prepare Operation → complete preflight → prepare authorization → prepareAttempt → markDispatched(applied) → execute once → terminal once`。任何分支都不得先调用 Provider 再补 fence，也不得把 preflight bool 当作 durable guard。
 
 ## 4. 技术逻辑
 
-本节是待上收target。source未accepted前，类型名只表达消费要求，不允许在ACT-010本地实现其owner。
+本节是待上收 target。`04/05/07` 未 accepted 前，类型名只表达消费要求，不允许在 ACT-010 本地实现其 owner。
 
-### 4.1 本任务拥有的closed domain values
+### 4.1 本任务拥有的 closed domain values
 
 ```ts
 export interface ModelCallIntentV1 {
@@ -176,57 +189,72 @@ export type ModelCallTerminalV1 =
     }>;
 ```
 
-所有values都是closed plain own-enumerable graph、fresh copy、deep frozen；拒绝extra/missing/symbol/inherited/accessor/class/proxy/coercion/explicit undefined/nonfinite/negative zero/cycle。`AbortSignal`是application-only capability：入口同步读取一次并保存identity，不进入domain graph、fingerprint、持久化或日志。
+所有 values 都是 closed plain own-enumerable graph、fresh copy、deep frozen；拒绝 extra/missing/symbol/inherited/accessor/class/proxy/coercion/explicit undefined/nonfinite/negative zero/cycle。`AbortSignal` 是 application-only capability：入口同步读取一次并保存 identity，不进入 domain graph、fingerprint、持久化或日志。
 
-### 4.2 source-owned inputs必须具备的最小shape
+### 4.2 source-owned inputs 必须具备的最小 shape
 
-ACT-010不得重声明下列实体，只能从accepted source import：
+ACT-010 不得重声明下列实体，只能从 accepted source import：
 
-- `ModelResolutionUseReceiptV1`：exact Model/Credential/adapter refs、provider id/model name、model+adapter capability projections、attachment use lease、record guard、receipt digest。
-- WO-009 pure input source：在任何I/O前从caller text/resource refs/Tool history生成`messageIntentFingerprint`；`ResolvedModelInputV1`另含resolved messages、resource bindings/guards与`messagesFingerprint`。两者不可混用，正文graph不写journal。
-- `FrozenModelToolBundleV1`：保持caller order的definitions、unique exact refs/names、schema/snapshot fingerprints、guard set、bundle digest；没有attachment/execute capability。
-- ITEM-04 prepare outcome：`new | join_running | replay_terminal` closed discriminant；new分支带OperationHandle、revision-bearing Operation和prepared Attempt，其他分支只返回existing handle。
-- ITEM-04 output sink：只有owner-authorized append/finalize/abort capability，publish后返回exact ResultResource refs；无raw repository/path/chunk manifest。
+- `ModelResolutionReceipt` + `ModelResolvedUseV1`：每次 dispatch 重跑 `prepareUse`。能力来自 `frozenModel` 与 frozen adapter descriptor。lease 是 process-local，不持久化、不追溯撤销。**不得**新增 `recordGuardDigest`。
+- WO-009 pure input（仍 blocked）：I/O 前的 `messageIntentFingerprint`；`ResolvedModelInputV1` 另含 resolved messages、resource bindings/guards 与 `messagesFingerprint`。正文 graph 不写 journal。
+- 非空 Tool：`FrozenModelToolBundleV1`（仍 blocked）保持 caller order、unique exact refs/names、schema/snapshot fingerprints、guard set、bundle digest；无 attachment/execute capability。空 definitions 不调用 ITEM-14。
+- ITEM-04 command/query：`prepare` 返回 `OperationMutationReceipt`。`applied` + `state="prepared"` = new；`replayed` + `running` = join；`replayed` + terminal = local replay。`IDEMPOTENCY_CONFLICT` 不创建新 Operation。`markDispatched` 只有 `disposition="applied"` 授权该 caller 一次 execute；`replayed/no_change` 的 Provider call=0。
+- ITEM-04 正文：`ResultResourceApi.create` 在 finalize 后一次 publish；无 raw repository/path/chunk manifest。本页不传 `eventIntent`，不调用 journal writer。
 
-这些shape有任何一项缺失都按第0节回到唯一owner，禁止在`model-call.ts`创建local substitute。
+这些 shape 有任何一项缺失都按第 0 节回到唯一 owner，禁止在 `model-call.ts` 创建 local substitute。
 
-### 4.3 options与Tool closed policy target
+### 4.3 options 与 Tool closed policy target
 
-P0 target规则必须整体accepted，不能挑一部分实现：
+P0 target 规则必须整体 accepted，不能挑一部分实现：
 
-- `maxOutputTokens`为integer `1..2147483647`；`temperature` finite `0..2`；`topP` finite `0..1`；`seed`为integer `-2147483648..2147483647`且非negative zero。
-- `stopSequences`显式存在时items `1..64`，每项UTF-8 `1..1024` bytes，总bytes `1..16384`；保持顺序与duplicate，不trim/dedupe。
-- absence不等于provider default：除Tool字段外effective保持absent。Tool definitions为空时effective choice固定`none`且parallel=false；非空且caller未给choice时固定`auto`且parallel=false。这个SDK default必须进入receipt/preimage。
-- `options.maxOutputTokens`是Provider request值；`budget.maxOutputTokens`只是上限。二者都存在时前者必须`<=`后者；budget不会静默clamp或补一个required Provider option。需要max tokens而effective仍absent的adapter在preflight失败。
-- 每个显式option都必须同时落在exact Model与adapter capability交集；unsupported、out-of-range或adapter-required absent稳定拒绝。success的`unsupportedFields`必须exact `[]`，不得返回“成功但忽略”。
-- Tool definitions `0..128`；exact ref与name分别唯一；name沿既有regex；description UTF-8 `0..4096` bytes；canonical schema bytes `1..65536`；复算schema fingerprint并匹配frozen snapshot。
-- `exact_tool`必须在bundle中按exact ref恰好命中一项；`required|auto|exact_tool`要求definitions非空；`none`要求`parallelToolCalls=false`；显式`parallelToolCalls=true`要求Model与adapter都支持。
-- Tool bundle/schema/guard drift使用`MODEL_TOOL_DEFINITION_STALE`；choice关系错误使用`MODEL_TOOL_CHOICE_UNAVAILABLE`；option support/range/required absent使用`MODEL_OPTION_UNSUPPORTED`；malformed graph/bounds使用`MODEL_INPUT_INVALID`。
+- `maxOutputTokens` 为 integer `1..2147483647`；`temperature` finite `0..2`；`topP` finite `0..1`；`seed` 为 integer `-2147483648..2147483647` 且非 negative zero。
+- `stopSequences` 显式存在时 items `1..64`，每项 UTF-8 `1..1024` bytes，总 bytes `1..16384`；保持顺序与 duplicate，不 trim/dedupe。
+- absence 不等于 provider default：除 Tool 字段外 effective 保持 absent。Tool definitions 为空时 effective choice 固定 `none` 且 parallel=false；非空且 caller 未给 choice 时固定 `auto` 且 parallel=false。这个 SDK default 必须进入 receipt/preimage。
+- `options.maxOutputTokens` 是 Provider request 值；`budget.maxOutputTokens` 只是上限。二者都存在时前者必须 `<=` 后者；budget 不会静默 clamp 或补一个 required Provider option。需要 max tokens 而 effective 仍 absent 的 adapter 在 preflight 失败。
+- 每个显式 option 都必须同时落在 exact Model 与 adapter capability 交集；unsupported、out-of-range 或 adapter-required absent 稳定拒绝。success 的 `unsupportedFields` 必须 exact `[]`，不得返回“成功但忽略”。
+- Tool definitions `0..128`；exact ref 与 name 分别唯一；name 沿既有 regex；description UTF-8 `0..4096` bytes；canonical schema bytes `1..65536`；复算 schema fingerprint 并匹配 frozen snapshot。
+- `exact_tool` 必须在 bundle 中按 exact ref 恰好命中一项；`required|auto|exact_tool` 要求 definitions 非空；`none` 要求 `parallelToolCalls=false`；显式 `parallelToolCalls=true` 要求 Model 与 adapter 都支持。
+- Tool bundle/schema/guard drift 使用 `MODEL_TOOL_DEFINITION_STALE`；choice 关系错误使用 `MODEL_TOOL_CHOICE_UNAVAILABLE`；option support/range/required absent 使用 `MODEL_OPTION_UNSUPPORTED`；malformed graph/bounds 使用 `MODEL_INPUT_INVALID`。
 
-### 4.4 pure reducer与application控制顺序
+### 4.4 pure reducer 与 application 控制顺序
 
-1. 在第一个`await`前closed-copy public input，捕获signal identity与entry-aborted fact，验证Session/key/timeouts/budget/options/message/ref形状并计算command preimage。malformed失败直接reject `start`，Operation calls=0；aborted不是malformed，继续用于same-key replay判定。
-2. 调ITEM-04 `prepareOrReplay`。idempotency conflict直接reject且后续0。`join_running|replay_terminal`立即返回existing handle，不重新resolve、bind、freeze、prepare adapter或dispatch。
-3. `new`分支若entry已aborted，先经ITEM-04取消prepared Operation/Attempt并返回handle，所有preflight/Provider调用0；否则只使用source-mintedprepared Attempt，按固定顺序取得WO-008 resolution use、WO-009 resolved input、Tool frozen bundle。任一失败经ITEM-04 `failPrepared`终结Operation，Attempt仍prepared/cancelled且dispatch=0。
-4. 调output-mode prepare；再按`input → Tool → structured mode → options → timeouts → budget`顺序preflight。P0 `failoverPolicyRef`必须absent；存在即`FAILOVER_NOT_ALLOWED`且dispatch=0。
-5. 组装closed `CanonicalModelRequest`；调用exact adapter `prepare`一次。复验body `1..1048576` bytes、body digest、route/public headers与initial state；纯失败终结prepared Operation。
-6. 调dispatch Port `prepare`一次，取得Credential/Policy/network guards和expiry；它不得触达Provider。若signal已abort或deadline不足，终结cancel/timeout，不写dispatch fence。
-7. 构造preflight/guard/dispatch fingerprints；调用ITEM-04 `beginAttempt`一次，由其原子复验resolution/resource/Tool/credential/policy guards并写fence。CAS/guard loser Provider calls=0。
-8. fence成功后恰好调用dispatch Port `execute`一次。`known_not_dispatched`可settle failed/cancelled；`unknown`必须mark unknown；只有`dispatched`消费frames。
-9. wire frame只进exact adapter `consume`。application按顺序把正文交output sink，把safe projection交ITEM-04 journal；首个accepted content推进receiving。任何gap/reorder/parser/limit failure只产生一个terminal candidate。
-10. exact adapter `finalize`后，output-mode完成验证，output sink publish exact resources；再以current revisions调用`settleAttempt`一次。Usage只作为provider terminal fact传递，ACT-013另行append immutable receipt。
-11. 所有terminal候选经过pure first-winner reducer；CAS loser读取ITEM-04 current terminal并返回同handle。late frame、late timer、late cancel和late sink callback调用数可见但state/event/resource写入0。
+ID 与 command key 必须确定性，禁止 `Date.now` / `Math.random`：
 
-只有步骤1的malformed input、步骤2的idempotency conflict可让`start`本身reject。new Operation建立后发生的所有preflight/dispatch/terminal失败都必须成为existing handle可查询的closed terminal/reconcile状态，不能既reject又留下无人可找的Operation。
+```text
+operationId = "mcall_" || hex(SHA256(UTF8("prologue-model-call-operation-id-v1\0") || FRAME(ownerNamespaceDigest) || FRAME(idempotencyKey)))
+attemptId   = "matt_"  || hex(SHA256(UTF8("prologue-model-call-attempt-id-v1\0") || FRAME(operationId) || FRAME("1")))
+prepareKey          = caller idempotencyKey
+prepareAttemptKey   = "mcall-attempt-1:"  || caller key
+markDispatchedKey   = "mcall-dispatch:"   || caller key
+markReceivingKey    = "mcall-receiving:"  || caller key
+settleKey           = "mcall-settle:"     || caller key
+failValidationKey   = "mcall-fail:"       || caller key
+cancelKey           = "mcall-cancel:"     || caller key
+markUnknownKey      = "mcall-unknown:"    || caller key
+```
 
-### 4.5 两阶段dispatch consumer Port target
+1. 在第一个 `await` 前 closed-copy public input，捕获 signal identity 与 entry-aborted fact，验证 Session/key/timeouts/budget/options/message/ref 形状并计算 command preimage。malformed 失败直接 reject `start`，Operation calls=0；aborted 不是 malformed，继续用于 same-key replay 判定。
+2. 调 ITEM-04 `prepare({kind:"model_call", sessionRef, operationId, inputFingerprint:commandFingerprint, idempotencyKey:prepareKey})`。`IDEMPOTENCY_CONFLICT` 直接 reject 且后续 0。`replayed` 且 `operation.state` 为 running：立即返回 `committedOperationRef`，不重新 resolve/bind/freeze/prepare adapter 或 dispatch。`replayed` 且 terminal：`replayTerminal`，下游 0。只有 `applied` 且 `prepared` 继续。
+3. new 分支若 entry 已 aborted，先 `cancel` prepared Operation 并返回 snapshot，所有 preflight/Provider 调用 0；否则只使用本页派生的 `attemptId`，按固定顺序取得 WO-008 `prepareUse`、WO-009 resolved input、Tool frozen bundle（空 Tool 跳过 ITEM-14）。任一失败经 `failValidation` 终结 Operation，Attempt 仍未 `markDispatched` 且 dispatch=0。
+4. 调 output-mode prepare；再按 `input → Tool → structured mode → options → timeouts → budget` 顺序 preflight。P0 `failoverPolicyRef` 必须 absent；存在即 `FAILOVER_NOT_ALLOWED` 且 dispatch=0。P0 不调用 UsageBudget。
+5. 组装 closed `CanonicalModelRequest`；调用 exact adapter `prepare` 一次。复验 body `1..1048576` bytes、body digest、route/public headers 与 initial state；纯失败 `failValidation`。
+6. 调 dispatch Port `prepare` 一次，取得 Credential/Policy/network guards 和 expiry；它不得触达 Provider。若 signal 已 abort 或 deadline 不足，`cancel`，不写 `markDispatched`。
+7. 构造 preflight/guard/dispatch fingerprints；`prepareAttempt` 一次，再 `markDispatched` 一次。`resolutionReceiptRef` = `receipt.receiptDigest`（string，不是第二 ledger ref）。只有 `markDispatched.disposition="applied"` 可 execute；`replayed/no_change` Provider=0。CAS/revision loser Provider=0。
+8. fence 成功后恰好调用 dispatch Port `execute` 一次。`known_not_dispatched` 可 `settleAttempt` failed/cancelled；`unknown` 必须 `markAttemptUnknown`；只有 `dispatched` 消费 frames。
+9. wire frame 只进 exact adapter `consume`。application 把正文留在内存直到 finalize；safe progress 只通过后续 ITEM-04 command 派生 event。首个 accepted content 调 `markReceiving`。任何 gap/reorder/parser/limit failure 只产生一个 terminal candidate。
+10. exact adapter `finalize` 后，output-mode 完成验证，`ResultResourceApi.create` 一次得到 exact refs；再以 current revisions 调用 `settleAttempt` 一次。Usage 只作为 provider terminal fact 传递，ACT-013 另行 append immutable receipt。
+11. 所有 terminal 候选经过 pure first-winner reducer；CAS loser 读取 ITEM-04 current terminal 并返回同 `committedOperationRef`。late frame、late timer、late cancel 调用数可见但 state/event/resource 写入 0。
+
+只有步骤 1 的 malformed input、步骤 2 的 idempotency conflict 可让 `start` 本身 reject。new Operation 建立后发生的所有 preflight/dispatch/terminal 失败都必须成为 existing snapshot 可查询的 closed terminal/reconcile 状态，不能既 reject 又留下无人可找的 Operation。
+
+### 4.5 两阶段 dispatch consumer Port target
 
 ```ts
 export interface ModelCallDispatchPort {
   prepare(input: Readonly<{
     operationRef: ExactRef<"operation">;
     attemptRef: ExactRef<"attempt">;
-    resolution: ModelResolutionUseReceiptV1;
+    resolution: ModelResolvedUseV1;
     request: ProviderWireRequest;
     requestBodyDigest: `sha256:${string}`;
     connectTimeoutMs: number;
@@ -273,9 +301,9 @@ export type ModelDispatchOpenResultV1 =
     }>;
 ```
 
-`prepare`只形成opaque Host authorization facts；JS不得读取token内容或持久化可复用secret handle。`execute` invocation本身是外部副作用起点：Promise pending时进程退出、response loss或畸形outcome一律unknown。`known_not_dispatched.failure.dispatchKnown`必须false；`dispatched`后任何failure的`dispatchKnown`必须true；矛盾shape是Contract violation并进入reconcile。
+`prepare` 只形成 opaque Host authorization facts；JS 不得读取 token 内容或持久化可复用 secret handle。`execute` invocation 本身是外部副作用起点：Promise pending 时进程退出、response loss 或畸形 outcome 一律 unknown。`known_not_dispatched.failure.dispatchKnown` 必须 false；`dispatched` 后任何 failure 的 `dispatchKnown` 必须 true；矛盾 shape 是 Contract violation 并进入 reconcile。本 Port 在 `BLOCK-03-010-07` 关闭前不得由本 WO 实现真实 Host。
 
-### 4.6 output-mode seam与typed result
+### 4.6 output-mode seam 与 typed result
 
 ```ts
 export interface ModelCallOutputModePort {
@@ -297,21 +325,21 @@ export interface ModelCallOutputModePort {
 }
 ```
 
-最终public target必须区分：`structuredMode=none`且无validator时只返回closed `CanonicalModelResult` projection；typed `T`要求non-none mode、matching exact Contract ref/schema fingerprint和attached validator。`outputValidator`不能只是caller声称的fingerprint；attachment由ACT-011/Runtime composition复验。未验证对象永不作为`T` terminal value。
+最终 public target 必须区分：`structuredMode=none` 且无 validator 时只返回 closed `CanonicalModelResult` projection；typed `T` 要求 non-none mode、matching exact Contract ref/schema fingerprint 和 attached validator。`outputValidator` 不能只是 caller 声称的 fingerprint；attachment 由 ACT-011/Runtime composition 复验。未验证对象永不作为 `T` terminal value。本页内部返回 `committedOperationRef` + snapshot；`OperationHandle<T>` 由 ACT-019/014 包装。
 
-### 4.7 deadline、cancel与single-terminal
+### 4.7 deadline、cancel 与 single-terminal
 
-- timeouts closed范围沿CTR-004：connect `100..120000`、idle `100..300000`、total `100..1800000`，connect/idle均不大于total。
-- accepted Clock在new Operation分支只取一个monotonic start/deadline basis；wall time、`Date.now()`、test sleep和caller clock不得参与裁决或fingerprint。
-- Host负责connect/idle/total计时和abort真实transport；application负责把Host closed outcome映射到唯一terminal CAS。JS timer只能作为wake-up，不能凭自身声明network未dispatch。
-- entry已aborted：closed input仍先进入ITEM-04 idempotency判定；existing running/terminal照常返回原handle，new则提交prepared cancel并返回handle，preflight/fence/Provider均为0。fence前后续abort同样cancel prepared；fence后abort必须等待Host outcome，不能把unknown改成cancelled。
-- restart不恢复旧AbortSignal、timer或stream iterator。只读ITEM-04 durable Attempt：pre-fence允许caller同key重入，post-fence非terminal进入unknown/reconcile，terminal只local replay。
+- timeouts closed 范围沿 CTR-004：connect `100..120000`、idle `100..300000`、total `100..1800000`，connect/idle 均不大于 total。
+- accepted Clock 在 new Operation 分支只取一个 monotonic start/deadline basis；wall time、`Date.now()`、test sleep 和 caller clock 不得参与裁决或 fingerprint。
+- Host 负责 connect/idle/total 计时和 abort 真实 transport（ACT-012）；application 负责把 Host closed outcome 映射到唯一 terminal CAS。JS timer 只能作为 wake-up，不能凭自身声明 network 未 dispatch。
+- entry 已 aborted：closed input 仍先进入 ITEM-04 idempotency 判定；existing running/terminal 照常返回原 ref，new 则 `cancel` prepared 并返回 snapshot，preflight/fence/Provider 均为 0。`markDispatched` 前后续 abort 同样 cancel prepared；其后 abort 必须等待 Host outcome，不能把 unknown 改成 cancelled。
+- restart 不恢复旧 AbortSignal、timer 或 stream iterator。只读 ITEM-04 durable Attempt：pre-fence 允许 caller 同 key 重入，post-fence 非 terminal 进入 unknown/reconcile，terminal 只 local replay。
 
 ## 5. Contract
 
 ### 5.1 canonical preimages
 
-所有可变段用4-byte unsigned big-endian `FRAME`；exact string为UTF-8，不normalize/trim；optional用single byte `0x00` absent、`0x01 || FRAME(value)` present；ExactRef使用CTR-ITEM-02-002唯一canonical bytes；SHA只用唯一kernel helper。
+所有可变段用 4-byte unsigned big-endian `FRAME`；exact string 为 UTF-8，不 normalize/trim；optional 用 single byte `0x00` absent、`0x01 || FRAME(value)` present；ExactRef 使用 CTR-ITEM-02-002 唯一 canonical bytes；SHA 只用唯一 kernel helper。
 
 ```text
 requestedOptionsFingerprint = SHA256(
@@ -344,6 +372,14 @@ guardSetDigest = SHA256(
   || FRAME(toolGuardDigest) || FRAME(dispatchPreparationGuardDigest)
 )
 
+resolutionGuardDigest = SHA256(
+  UTF8("prologue-model-call-resolution-guard-v1\0")
+  || FRAME(receiptDigest) || FRAME(frozenBundleRef)
+  || FRAME(frozenBundleReceiptDigest) || FRAME(capabilityRequirementDigest)
+  || FRAME(capabilityFingerprint) || FRAME(modelUseDigest)
+  || FRAME(providerLeaseDigest)
+)
+
 dispatchFingerprint = SHA256(
   UTF8("prologue-model-call-dispatch-v1\0")
   || FRAME(operationRef) || FRAME(attemptRef) || FRAME(commandFingerprint)
@@ -360,76 +396,76 @@ terminalFingerprint = SHA256(
 )
 ```
 
-`idempotencyKey`、signal、Clock reading、raw message/tool正文、Provider body、secret/token、owner原文不进入command preimage。正文只通过既有messages/schema/resource/body digest间接绑定。
+`idempotencyKey`、signal、Clock reading、raw message/tool 正文、Provider body、secret/token、owner 原文不进入 command preimage。正文只通过既有 messages/schema/resource/body digest 间接绑定。
 
-### 5.2 error precedence与可观察结果
+### 5.2 error precedence 与可观察结果
 
 | 顺序 | trigger | stable result | Operation / Attempt / Provider |
 |---:|---|---|---|
 | 1 | malformed/extra/bounds/ref/signal shape | `MODEL_INPUT_INVALID` | 0 / 0 / 0；`start` reject |
 | 2 | same key different command fingerprint | `IDEMPOTENCY_CONFLICT` | existing unchanged / 0 new / 0；`start` reject |
-| 3 | same key running/terminal | existing handle join/replay | 0 new / 0 new / 0 new |
-| 4 | stale resolution/attachment/model guard | `MODEL_REF_STALE`或accepted resolution code | prepared→failed / 0 dispatched / 0 |
+| 3 | same key running/terminal | existing ref join/replay | 0 new / 0 new / 0 new |
+| 4 | stale resolution/attachment/model guard | `MODEL_REF_STALE` 或 accepted resolution code | prepared→failed / 0 dispatched / 0 |
 | 5 | stale/missing/foreign resource binding | accepted WO-009 safe code | prepared→failed / 0 dispatched / 0 |
 | 6 | stale Tool bundle/schema/use guard | `MODEL_TOOL_DEFINITION_STALE` | prepared→failed / 0 dispatched / 0 |
 | 7 | Tool choice relation | `MODEL_TOOL_CHOICE_UNAVAILABLE` | prepared→failed / 0 dispatched / 0 |
-| 8 | structured/output-mode unavailable | `MODEL_OPTION_UNSUPPORTED`或`OUTPUT_VALIDATION_FAILED` | prepared→failed / 0 dispatched / 0 |
+| 8 | structured/output-mode unavailable | `MODEL_OPTION_UNSUPPORTED` 或 `OUTPUT_VALIDATION_FAILED` | prepared→failed / 0 dispatched / 0 |
 | 9 | option capability/range/required absent | `MODEL_OPTION_UNSUPPORTED` | prepared→failed / 0 dispatched / 0 |
 | 10 | budget deny/unknown fail-closed | accepted budget code | prepared→failed / 0 dispatched / 0 |
-| 11 | Credential/Policy/network prepare deny | `REAUTH_REQUIRED|NETWORK_DENIED|NETWORK_ENFORCEMENT_UNAVAILABLE` | prepared→failed / 0 dispatched / 0 |
-| 12 | guard/CAS/lease drift at fence | source stale/`LEASE_LOST` projection | prepared/failed / 0 dispatched / 0 |
+| 11 | Credential/Policy/network prepare deny | `REAUTH_REQUIRED\|NETWORK_DENIED\|NETWORK_ENFORCEMENT_UNAVAILABLE` | prepared→failed / 0 dispatched / 0 |
+| 12 | guard/CAS/lease drift at `markDispatched` | source stale/`LEASE_LOST`/`REVISION_CONFLICT` projection | prepared/failed / 0 dispatched / 0 |
 | 13 | execute known-not-dispatched | mapped cancelled/timeout/provider code | running→terminal / fenced but known zero provider / 0 |
 | 14 | execute pending loss/unknown/contract violation | `RECONCILIATION_REQUIRED` | reconcile / unknown / ≤1 possible |
-| 15 | stream Provider failure | `MODEL_TIMEOUT|PROVIDER_ERROR|MODEL_CANCELLED` | terminal CAS / failed/cancelled / exactly1 |
-| 16 | output validation after dispatched response | `OUTPUT_VALIDATION_FAILED` | failed；raw output只受控resource / failed / exactly1 |
+| 15 | stream Provider failure | `MODEL_TIMEOUT\|PROVIDER_ERROR\|MODEL_CANCELLED` | terminal CAS / failed/cancelled / exactly1 |
+| 16 | output validation after dispatched response | `OUTPUT_VALIDATION_FAILED` | failed；raw output 只受控 resource / failed / exactly1 |
 | 17 | resource/journal/terminal commit outcome unknown | `RECONCILIATION_REQUIRED` | reconcile / unknown / exactly1；不重发 |
 
-同一时刻多个错误只返回表中较早且已被durably observed的winner；不得为了返回更早code覆盖已提交terminal。public error只允许现有safe fields，message exact等于code，stack/raw cause/body/header/prompt/response/token/path不得出现。
+同一时刻多个错误只返回表中较早且已被 durably observed 的 winner；不得为了返回更早 code 覆盖已提交 terminal。public error 只允许现有 safe fields，message exact 等于 code，stack/raw cause/body/header/prompt/response/token/path 不得出现。
 
-### 5.3 Contract六要素
+### 5.3 Contract 六要素
 
-- **Input / output：** closed public start input→single ITEM-04 OperationHandle；internal preflight/dispatch/terminal values schema1。
-- **Errors：** 只使用第5.2节stable codes；source unknown或shape contradiction fail closed为reconcile。
-- **Mock：** scripted Operation/Event/Resource/Tool/dispatch/output-mode/Clock capabilities共用production domain；不声明真实Keychain/network/policy/durability。
-- **Consumers：** direct App、ITEM-05 Function、ITEM-08 Agent、ITEM-11 Tokenizer/Context、ACT-015 diagnostics与四个迁移consumer。
-- **Version：** call/options/receipt/preimage schema1；default、field bounds、error precedence、fence/terminal或dispatch outcome变化为breaking/security review。
-- **Owner：** ITEM-03 only ModelCall orchestration/pure policy；ITEM-04/06/12/14 owner不变。
+- **Input / output：** closed public start input→ITEM-04 `committedOperationRef` + snapshot；public `OperationHandle<T>` 后置 ACT-019/014。internal preflight/dispatch/terminal values schema1。
+- **Errors：** 只使用第 5.2 节 stable codes；source unknown 或 shape contradiction fail closed 为 reconcile。
+- **Mock：** scripted Operation/Event/Resource/Tool/dispatch/output-mode/Clock capabilities 共用 production domain；不声明真实 Keychain/network/policy/durability。
+- **Consumers：** direct App、ITEM-05 Function、ITEM-08 Agent、ITEM-11 Tokenizer/Context、ACT-015 diagnostics 与四个迁移 consumer。
+- **Version：** call/options/receipt/preimage schema1；default、field bounds、error precedence、fence/terminal 或 dispatch outcome 变化为 breaking/security review。
+- **Owner：** ITEM-03 only ModelCall orchestration/pure policy；ITEM-04/06/12/14 owner 不变。
 
 ## 6. 行为与边界
 
-### 6.1 idempotency、CAS与并发
+### 6.1 idempotency、CAS 与并发
 
-- same key/same fingerprint并发时ITEM-04 linearize一个new winner，其余join；resolution/input/Tool/adapter/dispatch call count分别至多1。
-- same key/different fingerprint无新Operation/Attempt/freeze/Provider；key不写event/error/log。
-- different keys可并行且互不共享mutable adapter state/output sink/timer；每次adapter `prepare`获得fresh state。
-- cancel vs finished、timeout vs Provider failure、resource publish vs terminal settle均由ITEM-04 expected revisions决定一个winner；ACT-010不得以JS boolean覆盖CAS。
-- resolution/resource/Tool/dispatch guard在fence前改变：mutation先赢则dispatch=0；fence先赢则本Attempt继续使用冻结facts，后续调用只见new revision。
-- same Provider frame不得消费两次；frame/event/sink sequence各自严格单调。journal conflict不能跳sequence重试成另一事实。
-- explicit retry不属于本任务；old terminal不reopen。P1 failover不得修改本P0 loop加入隐藏Attempt。
+- same key/same fingerprint 并发时 ITEM-04 linearize 一个 new `prepare` winner，其余 `replayed` join；resolution/input/Tool/adapter/dispatch call count 分别至多 1。
+- same key/different fingerprint 无新 Operation/Attempt/freeze/Provider；key 不写 event/error/log。
+- different keys 可并行且互不共享 mutable adapter state/output sink/timer；每次 adapter `prepare` 获得 fresh state。
+- cancel vs finished、timeout vs Provider failure、resource publish vs terminal settle 均由 ITEM-04 expected revisions 决定一个 winner；ACT-010 不得以 JS boolean 覆盖 CAS。
+- resolution/resource/Tool/dispatch 事实在 `markDispatched` 前改变：mutation 先赢则 dispatch=0；fence 先赢则本 Attempt 继续使用已纳入 `dispatchFingerprint` 的冻结 facts。本页不要求 ITEM-04 新增 guard 字段。
+- same Provider frame 不得消费两次；frame/event/sink sequence 各自严格单调。
+- explicit retry 不属于本任务；old terminal 不 reopen。P1 failover 不得修改本 P0 loop 加入隐藏 Attempt。
 
-### 6.2 crash、response loss与restart
+### 6.2 crash、response loss 与 restart
 
 | crash / loss point | restart truth | 允许动作 | 禁止动作 |
 |---|---|---|---|
-| closed validation前 | no durable write | caller重调 | 恢复caller object/signal |
-| Operation prepare commit前 | no Operation或same-key winner | same key重入 | 猜Operation id |
-| prepare commit response loss | ITEM-04 command truth | same key取得original handle | new key自动替代 |
-| prepared、preflight/fence前 | prepared Attempt、Provider 0 | same key重算pure/bind facts | 使用旧in-memory lease |
-| dispatch prepare response loss、fence前 | Provider effect 0；Host auth outcome可能unknown | source exact reconcile或fail prepared | 进入Provider execute |
-| fence commit response loss | Attempt可能dispatched | ITEM-04 query；不能证明则unknown | 调execute“试试看” |
-| fence后、execute outcome前 | ≤1 Provider effect可能发生 | mark unknown/reconcile | 第二execute |
-| stream中断/进程崩溃 | dispatched/receiving，无terminal receipt | unknown/reconcile | 拼接新response或重发 |
-| output publish response loss | Resource/manifest truth由ITEM-04决定 | exact query + terminal reconcile | 新建同正文第二resource猜结果 |
-| terminal commit response loss | ITEM-04 terminal或unknown | local replay/query | Provider replay |
-| terminal后restart | immutable Operation/Attempt/resource refs | local replay | re-resolve/revalidate/rebill |
+| closed validation 前 | no durable write | caller 重调 | 恢复 caller object/signal |
+| Operation prepare commit 前 | no Operation 或 same-key winner | same key 重入（同 operationId） | 猜 Operation id / 换 key |
+| prepare commit response loss | ITEM-04 command truth | same key 取得 original receipt | new key 自动替代 |
+| prepared、preflight/`markDispatched` 前 | prepared Attempt 或尚无 Attempt、Provider 0 | same key 重算 pure/bind facts | 使用旧 in-memory lease |
+| dispatch prepare response loss、fence 前 | Provider effect 0；Host auth outcome 可能 unknown | source exact reconcile 或 `failValidation` | 进入 Provider execute |
+| `markDispatched` response loss | Attempt 可能 dispatched | ITEM-04 query；`applied` 才可 execute；不能证明则 unknown | 调 execute“试试看” |
+| fence 后、execute outcome 前 | ≤1 Provider effect 可能发生 | `markAttemptUnknown`/reconcile | 第二 execute |
+| stream 中断/进程崩溃 | dispatched/receiving，无 terminal receipt | unknown/reconcile | 拼接新 response 或重发 |
+| resource create response loss | Resource/manifest truth 由 ITEM-04 决定 | exact query + terminal reconcile | 新建同正文第二 resource 猜结果 |
+| terminal commit response loss | ITEM-04 terminal 或 unknown | local replay/query | Provider replay |
+| terminal 后 restart | immutable Operation/Attempt/resource refs | local replay | re-resolve/revalidate/rebill |
 
-### 6.3 security、privacy与limits
+### 6.3 security、privacy 与 limits
 
-- raw message/tool/response/reasoning正文、wire bytes、authorization、cookie、endpoint、Credential token、Policy lease、owner、absolute path永不进入journal safe payload、public error或fixture。
-- safe progress事件最多含exact refs、sequence、kind、UTF-8 byte count、cumulative count与domain-separated digest；正文通过BLOCK-08 accepted content path。
-- canonical request metadata最大1MiB；wire body最大1MiB；single frame与adapter buffer沿CTR-001；output sink/ResultResource上限由ITEM-04/Policy更窄值决定，超限不truncate成功。
-- Host request digest在Credential authorization、Policy enforcement、Attempt fence与execute四处exact相同；任一漂移零network或reconcile。
-- script transport只能返回synthetic safe frames；测试不读取environment key、不监听端口、不访问DNS。
+- raw message/tool/response/reasoning 正文、wire bytes、authorization、cookie、endpoint、Credential token、Policy lease、owner、absolute path 永不进入 journal safe payload、public error 或 fixture。
+- safe progress 事件最多含 exact refs、sequence、kind、UTF-8 byte count、cumulative count 与 domain-separated digest；正文只经 finalize 后的 ResultResource。
+- canonical request metadata 最大 1MiB；wire body 最大 1MiB；single frame 与 adapter buffer 沿 CTR-001；ResultResource 上限由 ITEM-04/Policy 更窄值决定，超限不 truncate 成功。
+- Host request digest 在 Credential authorization、Policy enforcement、`markDispatched` 与 execute 四处 exact 相同；任一漂移零 network 或 reconcile。
+- script transport 只能返回 synthetic safe frames；测试不读取 environment key、不监听端口、不访问 DNS。
 
 ## 7. 验收
 
@@ -480,7 +516,7 @@ interface ModelCallRacesFixtureV1 {
 }
 ```
 
-fixture恰好6 positive、18 negative、8 recovery、20 concurrency（十类race各两个winner）；caseId全局唯一。每行写死call counts与terminal，expected digest由独立Node `crypto`离线计算，不调用production helper。
+fixture 恰好 6 positive、18 negative、8 recovery、20 concurrency（十类 race 各两个 winner）；caseId 全局唯一。每行写死 call counts 与 terminal，expected digest 由独立 Node `crypto` 离线计算，不调用 production helper。
 
 ### 7.2 FX-ITEM-03-016 target schema
 
@@ -526,32 +562,32 @@ interface ModelCallOptionsFixtureV1 {
 }
 ```
 
-fixture恰好12 positive、28 negative、4 recovery、6 concurrency（三类race各两个winner）；caseId全局唯一。fixture不得含真实prompt/response、secret/token/header/endpoint/path、raw owner或Provider body。
+fixture 恰好 12 positive、28 negative、4 recovery、6 concurrency（三类 race 各两个 winner）；caseId 全局唯一。fixture 不得含真实 prompt/response、secret/token/header/endpoint/path、raw owner 或 Provider body。
 
 ### 7.3 focused matrix
 
 | Case | 必须证明 |
 |---|---|
-| `CASE-01` | new/join/replay三分支call count exact；replay不触发任何下游 |
-| `CASE-02` | same key异fingerprint conflict；same fingerprint并发只有一个fence/dispatch |
-| `CASE-03` | resolution/resource/Tool guards逐个mutation，fence loser dispatch=0 |
-| `CASE-04` | 每个option min/max/absent/explicit false/unsupported/required缺失语义 |
-| `CASE-05` | Tool unique ref/name/schema/choice/parallel/default与preimage exact |
-| `CASE-06` | adapter.prepare只在全部pure preflight后调用一次且body mutation在Host前被捕获 |
-| `CASE-07` | dispatch prepare零Provider effect；execute只在durable fence后一次 |
-| `CASE-08` | known-not-dispatched/dispatched/unknown三outcome及矛盾shape fail closed |
-| `CASE-09` | started/content/usage/terminal顺序；正文不进入safe journal |
-| `CASE-10` | cancel/connect/idle/total/Provider terminal两两race只有一个terminal winner |
-| `CASE-11` | journal/resource/output validation failure保留真实Provider side-effect truth |
-| `CASE-12` | 八个crash/response-loss窗口restart动作与second dispatch=0 |
-| `CASE-13` | late frames/timers/cancel callbacks写入0，不污染下一Operation |
-| `CASE-14` | Runtime/scripted同reducer/preimage/error/call counts；scripted无Host安全声明 |
-| `CASE-15` | mutation kill删除任一guard/fence/body digest/terminal CAS/late-drop时suite失败 |
-| `CASE-16` | source scan无Map/mutex/Date.now/fetch/network/repository/raw log/automatic retry |
+| `CASE-01` | new/join/replay 三分支 call count exact；replay 不触发任何下游 |
+| `CASE-02` | same key 异 fingerprint conflict；same fingerprint 并发只有一个 fence/dispatch |
+| `CASE-03` | resolution/resource/Tool guards 逐个 mutation，fence loser dispatch=0 |
+| `CASE-04` | 每个 option min/max/absent/explicit false/unsupported/required 缺失语义 |
+| `CASE-05` | Tool unique ref/name/schema/choice/parallel/default 与 preimage exact |
+| `CASE-06` | adapter.prepare 只在全部 pure preflight 后调用一次且 body mutation 在 Host 前被捕获 |
+| `CASE-07` | dispatch prepare 零 Provider effect；execute 只在 `markDispatched(applied)` 后一次 |
+| `CASE-08` | known-not-dispatched/dispatched/unknown 三 outcome 及矛盾 shape fail closed |
+| `CASE-09` | started/content/usage/terminal 顺序；正文不进入 safe journal |
+| `CASE-10` | cancel/connect/idle/total/Provider terminal 两两 race 只有一个 terminal winner |
+| `CASE-11` | journal/resource/output validation failure 保留真实 Provider side-effect truth |
+| `CASE-12` | 八个 crash/response-loss 窗口 restart 动作与 second dispatch=0 |
+| `CASE-13` | late frames/timers/cancel callbacks 写入 0，不污染下一 Operation |
+| `CASE-14` | Runtime/scripted 同 reducer/preimage/error/call counts；scripted 无 Host 安全声明 |
+| `CASE-15` | mutation kill 删除任一 guard/fence/body digest/terminal CAS/late-drop 时 suite 失败 |
+| `CASE-16` | source scan 无 Map/mutex/Date.now/fetch/network/repository/raw log/automatic retry/`beginAttempt`/`recordGuardDigest` |
 
-### 7.4 exact文件边界与direct commands
+### 7.4 exact 文件边界与 direct commands
 
-#### 产品实现allowlist（十一项blocker关闭后才生效）
+#### 产品实现 allowlist（`04/05/07` 关闭且本页 `ready` 后才生效）
 
 - `packages/sdk/src/model/application/call-model.ts` (`create_or_modify`)
 - `packages/sdk/src/model/domain/model-call.ts` (`create_or_modify`)
@@ -560,41 +596,41 @@ fixture恰好12 positive、28 negative、4 recovery、6 concurrency（三类race
 - `packages/sdk/test/item-03/model-call.test.ts` (`create_or_modify`)
 - `packages/sdk/test/item-03/model-call-options.test.ts` (`create_or_modify`)
 
-永久deny：所有predecessor source/tests；ITEM-02/04/06/12/14/24/27/30；Rust/Tauri/ACL/Host；public/testing exports、API Report、examples、migration/consumer、其他fixture；adapter/provider parser；Operation/Event/Resource/Tool repository；第二ref/SHA/error/registry/ledger/journal/terminal latch；fetch/undici/http/net/DNS/environment secret/path/Date/random/automatic retry。缺seam即contract review，不扩大allowlist。
+永久 deny：所有 predecessor source/tests；ITEM-02/04/06/12/14/24/27/30；Rust/Tauri/ACL/Host；public/testing exports、API Report、examples、migration/consumer、其他 fixture；adapter/provider parser；Operation/Event/Resource/Tool repository；第二 ref/SHA/error/registry/ledger/journal/terminal latch；fetch/undici/http/net/DNS/environment secret/path/Date/random/automatic retry。缺 seam 即 contract review，不扩大 allowlist。
 
-全部命令`cwd=/Users/yijunwang/code/prologue`、environment exact `CI=1`、`NO_COLOR=1`、expected exit0。
+全部命令 `cwd=/Users/yijunwang/code/prologue`、environment exact `CI=1`、`NO_COLOR=1`、expected exit0。Plan 已分配 `VAL-ITEM-03-041～045`。
 
-FX-006 Node closed-fixture gate，timeout 60s：
+FX-006 Node closed-fixture gate，timeout 60s；`VAL-ITEM-03-041`：
 
 ```json
 ["node","--input-type=module","--eval","import fs from 'node:fs';const p='packages/sdk/test/fixtures/item-03/model-call-races-v1.json';const x=JSON.parse(fs.readFileSync(p,'utf8'));const g=[['positiveCases',6],['negativeCases',18],['recoveryCases',8],['concurrencyCases',20]];if(x.schemaVersion!==1||Object.keys(x).sort().join(',')!=='concurrencyCases,negativeCases,positiveCases,recoveryCases,schemaVersion')process.exit(1);const r=g.flatMap(([k,n])=>{if(!Array.isArray(x[k])||x[k].length!==n)process.exit(1);return x[k]});const ids=r.map(v=>v.caseId);if(new Set(ids).size!==ids.length||/authorization|bearer|secret|tokenValue|prompt|responseBody|rawOwner|endpoint|\\/Users\\//i.test(JSON.stringify(x)))process.exit(1);"]
 ```
 
-FX-016 Node closed-fixture gate，timeout 60s：
+FX-016 Node closed-fixture gate，timeout 60s；`VAL-ITEM-03-042`：
 
 ```json
 ["node","--input-type=module","--eval","import fs from 'node:fs';const p='packages/sdk/test/fixtures/item-03/model-call-options-v1.json';const x=JSON.parse(fs.readFileSync(p,'utf8'));const g=[['positiveCases',12],['negativeCases',28],['recoveryCases',4],['concurrencyCases',6]];if(x.schemaVersion!==1||Object.keys(x).sort().join(',')!=='concurrencyCases,negativeCases,positiveCases,recoveryCases,schemaVersion')process.exit(1);const r=g.flatMap(([k,n])=>{if(!Array.isArray(x[k])||x[k].length!==n)process.exit(1);return x[k]});const ids=r.map(v=>v.caseId);if(new Set(ids).size!==ids.length||/authorization|bearer|secret|tokenValue|prompt|responseBody|rawOwner|endpoint|\\/Users\\//i.test(JSON.stringify(x)))process.exit(1);"]
 ```
 
-Vitest focused gate，timeout 180s：
+Vitest focused gate，timeout 180s；`VAL-ITEM-03-043`：
 
 ```json
 ["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-03/model-call.test.ts","packages/sdk/test/item-03/model-call-options.test.ts"]
 ```
 
-ES2024 / NodeNext strict TypeScript gate，timeout 180s：
+ES2024 / NodeNext strict TypeScript gate，timeout 180s；`VAL-ITEM-03-044`：
 
 ```json
 ["node","node_modules/typescript/bin/tsc","--noEmit","--noEmitOnError","--target","ES2024","--lib","ES2024,DOM","--module","NodeNext","--moduleResolution","NodeNext","--strict","--noUncheckedIndexedAccess","--exactOptionalPropertyTypes","--useUnknownInCatchVariables","--verbatimModuleSyntax","--isolatedModules","--forceConsistentCasingInFileNames","--resolveJsonModule","--skipLibCheck","false","--types","node,vitest/globals","packages/sdk/src/model/domain/model-call.ts","packages/sdk/src/model/application/call-model.ts","packages/sdk/test/item-03/model-call.test.ts","packages/sdk/test/item-03/model-call-options.test.ts"]
 ```
 
-allowlist whitespace gate，timeout 60s：
+allowlist whitespace gate，timeout 60s；`VAL-ITEM-03-045`：
 
 ```json
 ["git","diff","--check","--","packages/sdk/src/model/application/call-model.ts","packages/sdk/src/model/domain/model-call.ts","packages/sdk/test/fixtures/item-03/model-call-races-v1.json","packages/sdk/test/fixtures/item-03/model-call-options-v1.json","packages/sdk/test/item-03/model-call.test.ts","packages/sdk/test/item-03/model-call-options.test.ts"]
 ```
 
-Plan接受后必须为五条命令分配focused validation IDs；aggregate ITEM-03 gate不能代替。
+aggregate `VAL-ITEM-03-003` 不能代替上述五门。
 
 ## 8. 失败与恢复
 
@@ -602,24 +638,23 @@ Plan接受后必须为五条命令分配focused validation IDs；aggregate ITEM-
 
 只有同时满足以下条件才可关闭：
 
-1. 第0节十一项blocker全部由唯一owner关闭；Item Contract/Behavior/Plan/README、本页和accepted source无签名、owner、preimage、error、state或argv漂移。
-2. 六个allowlist文件是全部产品diff；denylist零修改，未新增dependency/export/Host command/registry/repository。
-3. 第7.3节全部自动化通过；五个direct命令exit0；fixture counts、independent digests与mutation kills全部命中。
-4. same-key new/join/replay/conflict逐分支call count exact；每个guard与dispatch fence的winner/loser都可重现。
-5. dispatch三outcome、四timeout/cancel race、八个crash/response-loss窗口全部证明至多一次Provider execute与single terminal。
-6. Provider正文/raw frame不进入journal/error/log；ResultResource与terminal窗口由ITEM-04唯一truth恢复。
-7. Runtime/scripted parity覆盖state/preimage/error/call count；scripted测试不声称真实Credential、Policy、network或durability。
-8. public typed result只有ACT-011 exact validator路径可产生；none路径closed result不能被phantom generic伪装。
+1. 第 0.2 节三项 remaining blocker 全部由唯一 owner 关闭；Item Contract/Behavior/Plan/README、本页和 accepted source 无签名、owner、preimage、error、state 或 argv 漂移。
+2. 六个 allowlist 文件是全部产品 diff；denylist 零修改，未新增 dependency/export/Host command/registry/repository。
+3. 第 7.3 节全部自动化通过；`VAL-ITEM-03-041～045` exit0；fixture counts、independent digests 与 mutation kills 全部命中。
+4. same-key new/join/replay/conflict 逐分支 call count exact；每个 guard 与 `markDispatched` 的 winner/loser 都可重现。
+5. dispatch 三 outcome、四 timeout/cancel race、八个 crash/response-loss 窗口全部证明至多一次 Provider execute 与 single terminal。
+6. Provider 正文/raw frame 不进入 journal/error/log；ResultResource 与 terminal 窗口由 ITEM-04 唯一 truth 恢复。
+7. Runtime/scripted parity 覆盖 state/preimage/error/call count；scripted 测试不声称真实 Credential、Policy、network 或 durability。
+8. public typed result 只有 ACT-011 exact validator 路径可产生；none 路径 closed result 不能被 phantom generic 伪装。
+9. source 无 `beginAttempt`、`prepareOrReplay`、`recordGuardDigest`。
 
-若实现需要改变public/port Contract、owner、option default/bounds、preimage、error precedence、fence/terminal/stream/recovery状态机或allowlist，立即停止；报告exact symbol、失败case、唯一owner与最小修订，不在本WO修改相邻Item继续。
+若实现需要改变 public/port Contract、owner、option default/bounds、preimage、error precedence、fence/terminal/stream/recovery 状态机或 allowlist，立即停止；报告 exact symbol、失败 case、唯一 owner 与最小修订，不在本 WO 修改相邻 Item 继续。
 
-交接只包含scoped Git diff、五个命令结果和未决问题列表；不生成额外目录或旁路状态文件。
+交接只包含 scoped Git diff、五个命令结果和未决问题列表；不生成额外目录或旁路状态文件。
 
 ## 9. 开工顺序
 
-1. ITEM-04关闭`BLOCK-01/02/08`，ITEM-06/14关闭`05`，ITEM-12/ACT-012关闭`07/10`。
-2. ITEM-03按顺序关闭WO-008/009的`03/04` source blockers。
-3. ITEM-03维护者上收`06/09/11`，同步Contract/Behavior/Plan与受影响的ACT-011/012/019输入。
-4. Sol复审accepted source与第3～8节byte-equivalent，再把设计状态改为`ready`。
-5. 等所有direct producer实现accepted后，执行状态才改为`ready`。
-6. 执行者只改六个allowlist文件并运行五个direct命令；任何漂移按第8节停止。
+1. ITEM-14/06 关闭 `05`；ITEM-03 关闭 WO-009 的 `04`；ACT-012 + ITEM-12/02 关闭 `07`。
+2. 三项 remaining blocker accepted 后，维护者复核第 3～8 节与 accepted source byte-equivalent，再把设计状态改为 `ready`。
+3. 等所有 direct producer 实现 accepted 后，执行状态才改为 `ready`。
+4. 执行者只改六个 allowlist 文件并运行 `VAL-ITEM-03-041～045`；任何漂移按第 8 节停止。

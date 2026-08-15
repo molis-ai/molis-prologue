@@ -15,7 +15,8 @@
 | Blocker | 唯一 owner | 最小修订 | Unlock |
 |---|---|---|---|
 | <code>memory_refinement</code> Operation kind/admission metadata 未冻结 | ITEM-04 | additive domain extension，descriptor绑定request/source-request/policy/timing/coalescing，不改变通用terminal词表 | owner WO done；exact Contract/source/tests与direct commands通过 |
-| start→OperationHandle / getProgress / cancel / target-union reconcile seam 未冻结 | ITEM-04 | typed narrow consumer surface；所有ordinary/reconcile transition由ITEM-04 reducer返回绑定ordered ITEM-34 proposal set的exact next-core proposal；draft cleanup转交WO-004 coordinator | owner WO done；symbols+proposal behavior fixtures与direct commands通过 |
+| start→OperationHandle / getProgress / cancel / target-union reconcile seam 未冻结 | ITEM-04 | public start只接受explicit并回handle；ITEM-34 application另有internal automatic dispatcher返回operation_handle或无payload advanced marker，后者不inspect；所有ordinary/reconcile transition仍由ITEM-04 reducer返回绑定ordered ITEM-34 proposal set的exact next-core proposal | owner WO done；symbols+dispatch/proposal fixtures与direct commands通过 |
+| automatic command owner proof 未冻结 | ITEM-04 | read-only <code>verifyStartIntentBound</code>从durable delivery claim逐字段校验claim id/revision/request fingerprint/claimKey/digest/full intent；不把caller command当authority | owner WO done；foreign/stale/advanced/response-loss fixtures与direct commands通过 |
 | authorized source snapshot / event payload consumer 未冻结 | ITEM-04 | request→EventCursor/bigint snapshot；增加<code>MemoryRefinementEventV1</code> payload与reconciliation target projection，ITEM-04仍拥有envelope/cursor | owner WO done；source/event symbols+tests与direct commands通过 |
 | awaiting-confirmation cancel seam 未闭合 | ITEM-10 | 直接复用 open Pending→cancelled owner transition；late response effect=0，不生成 reject receipt | owner WO done；current Contract/source/test revision + direct commands pass |
 | Operation aggregate generic transition seam 未冻结 | ITEM-04 | initial aggregate显式progress(requested source)+candidate/execution absent；owner-safe core snapshot；每次ITEM-34产canonical-key ordered三proposal，ITEM-04 core proposal只绑定set digest，single aggregate CAS/inspect all-or-none | owner WO done；foreign/stale/wrong-order/next+2/partial/recompute/direct commands通过 |
@@ -31,8 +32,10 @@
 
 ~~~ts
 interface MemoryRefinementOrchestrator {
-  start(input: MemoryRefinementStartCommand):
+  start(input: MemoryRefinementExplicitStartCommand):
     Promise<OperationHandle<MemoryRefinementResult>>;
+  dispatchAutomaticStart(input: MemoryRefinementAutomaticStartCommand):
+    Promise<MemoryRefinementAutomaticStartDispatchResult>;
   getProgress(operationRef: ExactRef<"operation">):
     Promise<MemoryRefinementProgress>;
   cancel(input: MemoryRefinementCancelCommand):
@@ -45,7 +48,8 @@ interface MemoryRefinementOrchestrator {
   }): Promise<MemoryRefinementProgress>;
 }
 
-interface MemoryRefinementStartBase {
+interface MemoryRefinementExplicitStartCommand {
+  trigger: "explicit";
   policyRef: ExactRef<"memory-extraction-policy">;
   sources: readonly MemoryRefinementSourceRequest[];
   targetScope: MemoryScope;
@@ -53,14 +57,6 @@ interface MemoryRefinementStartBase {
   deadlineMs: number;
   abortSignal?: AbortSignal;
 }
-
-type MemoryRefinementStartCommand = MemoryRefinementStartBase & (
-  | { trigger: "explicit" }
-  | {
-      trigger: "turn_terminal" | "session_archive" | "scheduled_background_job";
-      triggerAuthority: MemoryRefinementTriggerAuthority;
-    }
-);
 
 interface MemoryRefinementPipelinePort {
   run(input: {
@@ -82,7 +78,7 @@ interface MemoryRefinementPipelinePort {
 }
 ~~~
 
-Public <code>trigger</code>只允许 explicit 且不存在 authority 字段；internal adapter 的 other triggers 必须带 owner-issued <code>MemoryRefinementTriggerAuthority</code>。该名称只是本 WO 的 conditional source placeholder，ready 前必须直接替换为 ITEM-08/25 owner-frozen union/import；本 WO 不定义 receipt kind 或 durable entity。
+Public <code>start</code>只允许explicit且不存在authority字段，返回类型始终为handle。Internal automatic adapter不得调用public start；它只能把ITEM-04 owner返回的<code>start_intent_bound</code> claim逐字段投影为Contract唯一command，再调用<code>dispatchAutomaticStart</code>。Dispatcher结果闭集只有<code>operation_handle</code>或无payload <code>claim_state_advanced</code>；后者不携claim identity/authority/callback，本WO也不调用delivery inspect。
 
 ### 非目标
 
@@ -102,23 +98,35 @@ Producer：WO-009 public 与 WO-007 triggers。Consumer：WO-004～006 pipeline�
 - extension corrupt可由owner receipts形成next repair proposal，Operation missing不可从extension合成；
 - projection无 source body、candidate body、raw owner，public只返回ITEM-34 safe projector结果。
 
-Operation descriptor 初始必须绑定：kind=<code>memory_refinement</code>、owner、startRequestFingerprint、sourceRequestSetDigest、policy exact ref/fingerprint、targetScope、closed <code>MemoryRefinementStartTimingBinding</code>、coalescingIdentity，以及triggerKind+authority identity/expiry presence。Explicit两个presence=0；automatic两个presence=1。具体Operation字段由ITEM-04 owner冻结；本WO只消费。Request command truth必须把request fingerprint/timing/coalescing与Operation ref原子绑定；authorized snapshot完成后再以CAS附加resolvedStartFingerprint/sourceSetDigest，不能让大正文读取阻塞handle。
+Operation descriptor 初始必须绑定：kind=<code>memory_refinement</code>、owner、startRequestFingerprint、sourceRequestSetDigest、policy exact ref/fingerprint、targetScope、closed <code>MemoryRefinementStartTimingBinding</code>、coalescingIdentity，以及triggerKind+authority identity/expiry presence。Explicit两个presence=0；automatic两个presence=1，且全部字段必须byte-equal validated frozen intent。具体Operation字段由ITEM-04 owner冻结；本WO只消费。Request command truth必须把request fingerprint/timing/coalescing与Operation ref原子绑定；authorized snapshot完成后再以CAS附加resolvedStartFingerprint/sourceSetDigest，不能让大正文读取阻塞handle。Automatic command不得以current Clock/routing/authority expiry覆写descriptor。
 
 ## 3. 架构位置与调用链
 
 ~~~text
-start command
+explicit command
   -> closed validate / derive owner
   -> WO-001 compute sourceRequestSetDigest + startRequestFingerprint
-     from exact policyRef/public requests/target/closed trigger union/deadline
-  -> ITEM-04 idempotency ledger lookup: hit -> original OperationHandle (zero policy/source I/O)
-  -> on miss only: WO-002 resolve exact policy with mode != off
-  -> ITEM-04 Clock once -> closed effective deadline
-  -> compute coalescingIdentity from policy + sourceRequestSetDigest + target + effective deadline
+  -> ITEM-04 request lookup: hit -> original OperationHandle
+  -> miss: WO-002 exact policy + one ITEM-04 Clock read
+  -> compute timing + coalescingIdentity
+
+automatic_start_intent command
+  -> closed shape validate
+  -> ITEM-04 verifyStartIntentBound against durable owner claim
+     [the only allowed pre-Operation owner read]
+  -> claim_state_advanced -> return payload-free advanced marker to WO-007 (stop)
+  -> compare command === owner verified claim tuple
+  -> WO-001 independently recompute source-request/resolved-input/start-request/intent/coalescing digests
+  -> ITEM-04 Operation request lookup with the exact claimKey: hit -> original OperationHandle
+  -> miss: load only the intent's exact policy revision/fingerprint
+  -> consume frozen Clock/timing/effective deadline/coalescing (Clock/routing/current-expiry reads = 0)
+
+both branches
   -> ITEM-34 supplies initial progress(requested source); candidate/execution absent
   -> atomically bind request/timing/coalescing and replay-or-start Operation/initial Attempt
      with progress rev1 plus explicit candidate/execution absence
-  -> immediately return OperationHandle
+  -> explicit start returns OperationHandle
+  -> automatic dispatcher returns { outcome: operation_handle, handle }
   -> acquire owner-issued operation lease
   -> inside Operation: ITEM-04 resolve public requests to authorized snapshots
   -> WO-001 compile sourceSet + resolvedStartFingerprint
@@ -126,7 +134,8 @@ start command
   -> pipeline.run (WO-004..006)
   -> ITEM-04 append bounded MemoryRefinementEventV1 payload
   -> ITEM-04 commit terminal or reconciliation
-  -> start returns OperationHandle; getProgress returns projection reduced against Operation truth
+  -> explicit start returns handle; automatic operation_handle wraps the same handle
+  -> getProgress returns projection reduced against Operation truth
 ~~~
 
 getProgress/cancel/reconcile先读取一个owner-safe aggregate snapshot，core与三extension envelopes由同一receipt绑定。每个ordinary/reconcile命令都走generic transition：ITEM-34产恰三条ordered proposals（包括explicit retain），ITEM-04产绑定set digest的next-core，repository在一个aggregate revision all-or-none。Source availability unknown不建target；public reconcile闭集为acceptance_dispatch、draft_cleanup、draft_stage、candidate_preparation，分别只消费对应ITEM-19/04 owner inspect proof。Physical owner不得decode/recompute或external dereference。
@@ -135,12 +144,12 @@ getProgress/cancel/reconcile先读取一个owner-safe aggregate snapshot，core�
 
 ### Start control order
 
-1. closed input/public-vs-internal trigger authority；
-2. Runtime owner/capability；canonical public source request shape / bounds；
-3. compute sourceRequestSetDigest/startRequestFingerprint；ITEM-04 idempotency lookup：same replay original handle，different conflict；ledger hit 时 policy/source calls=0；
-4. command miss 才 policy resolve（default off 在此结束，Operation=0）；
-5. 采一次ITEM-04 owner Clock，closed计算effective deadline；Clock unsafe/expired automatic authority时Operation=0；计算不依赖source body且包含effective deadline的coalescingIdentity；
-6. ITEM-34生成initial set：progress rev1/source=requested、confirmation/seeds/targets空，candidate/execution absent；ITEM-04 request/timing/coalescing+Operation/Attempt+initial set原子提交并立即返回handle；
+1. method boundary：public facade只可调用<code>start(explicit)</code>并获得handle；WO-007只可调用<code>dispatchAutomaticStart(automatic_start_intent)</code>并获得closed dispatch result。两者任何字段或调用面混用均在lower calls前拒绝；
+2. Runtime owner/capability。Explicit校验canonical public source request shape/bounds。Automatic只做command closed shape后，立即以claim id/revision/request fingerprint/claimKey/startIntentDigest/full intent调用ITEM-04 narrow <code>verifyStartIntentBound</code>；该read-only owner call是此时唯一允许的Port call；
+3. Automatic仅接受owner直接返回的<code>verified_start_intent_bound</code>，逐字段比较command/verified value/intent并重算全部digests。not_found/preimage mismatch稳定失败且inspect=0；<code>claim_state_advanced</code>只返回exact无payload marker，本WO到此停止且不inspect、不callback。Verify transport/response loss先same exact input retry；重试advanced同样只返回marker。WO-007收到marker后才从其原command取claimId+requestFingerprint inspect；
+4. Explicit以public idempotency key，automatic以<code>claimKey</code>做ITEM-04 Operation request lookup；automatic必须证明该key byte-equal reserve、bindStartIntent、durable claim、intent和command中的key。Same key/fingerprint replay original handle，same key/different fingerprint conflict；hit时policy/source/Clock/routing=0；
+5. Miss时explicit才resolve exact policy/default-off/deadline ceiling并只采一次ITEM-04 owner Clock，closed计算effective deadline/coalescingIdentity。Automatic只加载intent指定的exact policy revision并验证fingerprint/ceiling，直接消费frozen timing/effective deadline/coalescing；不得读取current Clock、routing/binding或authority expiry，也不得以redelivery时已过expiry拒绝；
+6. ITEM-34生成initial set：progress rev1/source=requested、confirmation/seeds/targets空，candidate/execution absent；ITEM-04 request/timing/coalescing+Operation/Attempt+initial set原子提交并产生handle。Explicit start直接返回handle；automatic dispatcher返回exact operation_handle wrapper；automatic Operation descriptor必须与intent byte-equal；
 7. 后续读取都从ITEM-04 aggregate snapshot验证并decode progress；不得get/create外部progress record；
 8. lease；
 9. Operation内执行authorized snapshot；generic bind_resolved_source CAS一次写resolved sourceSetDigest/fingerprint，之后immutable；
@@ -168,7 +177,9 @@ Source snapshot/read与Pipeline都不可在Operation/Attempt truth前运行。Pu
 
 | Window | Recovery |
 |---|---|
-| policy/timing resolve 前 | zero Operation/effects；Clock只在首次command miss采样 |
+| explicit policy/timing resolve 前 | zero Operation/effects；Clock只在首次explicit command miss采样一次 |
+| automatic verify response loss | dispatcher以same exact command重调read-only verify；重试verified才继续，重试advanced只返回无payload marker；本WO永不inspect。not_found/preimage mismatch稳定失败 |
+| automatic intent validation / Operation response loss | verified owner value逐字段相等后才重算；Operation ledger使用同一claimKey+startRequestFingerprint replay，并把原handle包装成operation_handle result；即使current authority已expiry也不重采Clock/routing |
 | Operation response loss | same request fingerprint replay；即使 current policy/source unavailable 也返回 original truth |
 | Operation committed、progress extension absent/corrupt | owner aggregate Contract mismatch；不创建外部record、不猜repair；保留core truth并交ITEM-04 owner storage recovery，恢复到byte-exact aggregate snapshot后才继续 |
 | Operation committed、snapshot 未开始 | lease 后从 source_validation stage恢复，不创建第二 Operation |
@@ -183,7 +194,7 @@ Source snapshot/read与Pipeline都不可在Operation/Attempt truth前运行。Pu
 
 ### Concurrency
 
-active coalescing identity统一为owner+policy exact ref/fingerprint+canonical sourceRequestSetDigest+targetScope+effectiveDeadlineAt，不包含trigger名称、signal identity或尚未读取的sourceSetDigest；只有deadline exact相同才可命中同一active Operation。same idempotency same fingerprint一个Operation；different fingerprint conflict。单Operation一个lease holder。lease lost后停止新effect；已dispatch先按target exact inspect reconcile。无last-write-wins。
+active coalescing identity统一为owner+policy exact ref/fingerprint+canonical sourceRequestSetDigest+targetScope+effectiveDeadlineAt，不包含trigger名称、signal identity或尚未读取的sourceSetDigest；只有deadline exact相同才可命中同一active Operation。Automatic使用WO-007已冻结的identity，不在WO-003再算一个current-time版本。same idempotency same fingerprint一个Operation；different fingerprint conflict。单Operation一个lease holder。lease lost后停止新effect；已dispatch先按target exact inspect reconcile。无last-write-wins。
 
 ## 5. Contract
 
@@ -191,7 +202,9 @@ Owner：<code>CTR-ITEM-34-003</code>；consumes <code>CTR-ITEM-34-001/002</code>
 
 Error precedence 遵循 Item Contract。global Operation / lease / storage errors 原样；ITEM-34 source / policy errors 只在对应阶段产生。pipeline 返回 contract 外 progress / event → <code>MEMORY_REFINEMENT_CONTRACT_MISMATCH</code>，且不伪造 terminal。
 
-Version：orchestration / progress / event schema1。改变 Operation primary owner、handle result、start / coalescing fingerprint、phase / terminal 关系、cancel / reconcile binding 或 event payload 为 breaking / security review。
+Automatic dispatcher的closed precedence：not_found/preimage mismatch稳定失败且inspect=0；state_advanced返回exact<code>{outcome:"claim_state_advanced"}</code>，无其他key，且本WO inspect/callback=0；verified才可进入Operation request lookup并返回exact<code>{outcome:"operation_handle",handle}</code>。Verify transport/response loss只same-command retry，重试advanced仍只返回marker。Public explicit start不暴露该union，internal marker不携authority或错误细节。
+
+Version：orchestration / progress / event schema1。改变public explicit handle、internal automatic dispatcher result union/owner、Operation primary owner、start/coalescing fingerprint、phase/terminal、cancel/reconcile或event payload为breaking/security review。
 
 ## 6. 行为与边界
 
@@ -206,7 +219,7 @@ Version：orchestration / progress / event schema1。改变 Operation primary ow
 - CAS/lease/concurrency 5；
 - corrupt/contract mismatch 2。
 
-每row exact keys：<code>caseId,category,initialAggregate,initialDocuments,command,script,expected</code>。Oracle独立encode/decode/reduce three extensions并手写ordered proposals/ITEM-04 core/inspect；36 rows覆盖initial absent presence、source bind、policy/scan intents、stage/preparation targets、confirmation describe/reserve/bind、pre-dispatch/limit/pipeline/deadline batch、cleanup seed remove。Logical progress/execution无updatedAt；public timestamp仅来自ITEM-04 same-key owner receipt。禁止foreign/stale/wrong-order/next+2/external dereference/recompute/partial state。
+每row exact keys：<code>caseId,category,initialAggregate,initialDocuments,command,script,expected</code>。Oracle独立encode/decode/reduce three extensions并手写ordered proposals/ITEM-04 core/inspect；36 rows不增减。Start rows明确区分public start与internal dispatcher：explicit exact handle；verified automatic exact<code>operation_handle,handle</code>两key；advanced exact单key<code>claim_state_advanced</code>且不携command/claim/authority/error，WO-003 inspect/callback=0；not_found/preimage mismatch稳定失败。Transport loss先same-command dispatch/verify retry。Oracle证明WO-003只产marker，不执行WO-007 inspect；matching started/completed与所有非法inspect result属于WO-007 fixture。Verify成功后才独立重算resolved-input/intent并逐字段比对Operation descriptor；所有failure分支Operation/policy/Clock/routing=0，valid automatic Clock/routing=0。其余36-row source/checkpoint/confirmation/aggregate coverage不变。
 
 ### Allowlist
 
@@ -216,6 +229,8 @@ Version：orchestration / progress / event schema1。改变 Operation primary ow
 4. <code>packages/sdk/src/memory/refinement/adapters/storage-projection-repository.ts</code>
 5. <code>packages/sdk/test/fixtures/item-34/operation-recovery-v1.json</code>
 6. <code>packages/sdk/test/item-34/operation-orchestrator.test.ts</code>
+
+<code>dispatchAutomaticStart</code>的唯一implementation owner是allowlist第1项；WO-007只消费该internal boundary，不得在trigger adapter复制verify、Operation lookup或dispatcher状态机。
 
 ### Denylist
 
@@ -235,6 +250,7 @@ DoD：
 
 - 36 rows及call-order通过；
 - default-off Operation/source/pipeline=0；
+- public explicit start只回handle且不接受automatic command；internal dispatcher verified时只回operation_handle wrapper，advanced时只回无payload marker并保持inspect/callback=0。WO-007独占marker后的original-command inspect；transport loss先same-command retry。跨expiry复用原timing/request/coalescing且Clock/routing read=0；
 - no duplicate Operation/Attempt/aggregate extension；
 - cancel/timeout/lease/response-loss/unknown 矩阵闭合；
 - 所有ordinary/reconcile commands用generic seam；ITEM34生成/验证ordered three proposals，ITEM04绑定set digest/next core并single-CAS all-or-none；found/not_dispatched与same unknown闭合，foreign/stale/wrong-order/next+2/external-deref/recompute拒绝；

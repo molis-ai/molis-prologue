@@ -8,22 +8,27 @@
 
 Nexus capability disposition：`NXC-005/NXC-006 = reshape`；保留等人、Effect prepare/confirm/receipt/reconcile 行为并收敛为 `Pending`，排除 modal/toast/Tool Card、Shell composition 与产品 DTO。
 
+迁移分类：**部分直接迁移（统一 reducer 本身全新实现）**。可迁移Adeptify的Pending kind/response exact匹配、option id+value冻结、invalid零变化、legacy缺responseMode只读按confirmation，以及DecisionGate的allow/adjust/deny/later和CapabilityOperation的unknown→reconcile/零自动重放行为；Prologue必须重做单一Pending+Effect records、expected revision proposal、Grant/Fence分离与全部cross-record edge。只借鉴行为与测试，不复制源码；路径与分类由WO-001记录，vendor-in=`N/A`。
+
 ## 2. 冻结前置
 
 | 前置 | Version | 使用 |
 |---|---:|---|
 | CTR-ITEM-02-002/005 | 1 | Runtime-derived owner、error shape、CAS storage |
 | CTR-ITEM-04-004/005 | 1 | Operation/Attempt/journal/outbox/recovery scan |
-| CTR-ITEM-12-001～004 | 1 | PolicyDecision/Receipt、permission snapshot、hard deny |
+| CTR-ITEM-12-001/002/004/006 | 1 | accepted capability/effect-class vocabulary、PolicyDecision、rule-set与evaluator facts；不冒充permission-snapshot hash owner |
+| CTR-ITEM-12-003 / WO-ITEM-12-008 | 1 | PolicyReceipt authority source已`done/accepted`；`authorize`/`beginDispatch`只消费Host-private authority seam，不得以ref shape或JS object替代 |
+| ITEM-05 CanonicalJson/JCS value seam | **done/accepted；BLOCK-10-002-01 closed** | `kernel/canonical-json.ts#encodeCanonicalJsonValueV1`是ITEM-05唯一同步、descriptor-safe、bounded canonical JSON bytes owner；ITEM-10只调用不复制算法 |
+| Permission snapshot hash truth | **缺失 / BLOCK-10-002-02** | Architecture §9需要snapshot hash，不能以`ExactRef<"permission-snapshot">`或PolicyReceipt digest替代；需语义owner冻结exact digest fact/source/version |
 | Architecture §9 / X-01/X-05/X-06 | 1 | Effect states/vocabulary、10→14、lower-kebab refs |
 
 ## 3. 原子 Actions
 
 | Action | 精确输入 | 唯一输出 / 完成条件 | 前置 CTR | BEH |
 |---|---|---|---|---|
-| ACT-ITEM-10-001 | frozen state tables | 单一 Pending/Effect pure reducers；kind 与 response union exhaustive；全部 transition exhaustive | CTR-ITEM-04-004 | BEH-ITEM-10-001～BEH-ITEM-10-006、BEH-ITEM-10-008、BEH-ITEM-10-009 |
-| ACT-ITEM-10-002 | CanonicalValue、ExactRef、Effect class、owner/session/op/capability facts | `EffectIdentity` + JCS hash/fingerprint value object | CTR-ITEM-02-002；CTR-ITEM-12-002 | BEH-ITEM-10-002、BEH-ITEM-10-004、BEH-ITEM-10-007、BEH-ITEM-10-008 |
-| ACT-ITEM-10-003 | reducers、PolicyDecision、executor receipt protocol | Effect application service methods；expiry固定deny，unknown固定reconcile | CTR-ITEM-12-002；CTR-ITEM-04-004 | BEH-ITEM-10-001～BEH-ITEM-10-006、BEH-ITEM-10-008、BEH-ITEM-10-009 |
+| ACT-ITEM-10-001 | accepted ExactRef/CanonicalJson owners + CTR-ITEM-12-001/CTR-004/X-01 frozen capability/effect-class literal vocabularies + frozen state tables | schema-v1 internal Pending/Effect records、descriptor-safe closed decoders/safe projections、exhaustive pure proposal reducers与247-row literal oracle；cross-record只输出atomic proposal，adjust只输出non-committable intent；已`done/accepted` | CTR-ITEM-02-001；CTR-ITEM-04-002；CTR-ITEM-05-001；CTR-ITEM-12-001；CTR-ITEM-10-004 | BEH-ITEM-10-001～006、008、009的pure state slice |
+| ACT-ITEM-10-002 | Runtime-derived owner、exact session/operation/implementation refs、canonical capability/input、permission snapshot hash；request另消费exact Effect ref/effect class/expiry | 候选`EffectIdentityV1`、canonical input hash、identity fingerprint与request fingerprint；BLOCK-10-002-01已关闭，当前仅因BLOCK-10-002-02不可实现 | accepted ITEM-02 SHA/OwnerScope、ITEM-05 JCS seam、ITEM-06 ref bytes、ITEM-12 vocabulary；待permission hash truth | BEH-ITEM-10-002、BEH-ITEM-10-004、BEH-ITEM-10-007、BEH-ITEM-10-008 |
+| ACT-ITEM-10-003 | reducers、PolicyDecision、PolicyReceipt、executor receipt protocol | Effect application service methods；expiry固定deny，unknown固定reconcile | CTR-ITEM-12-002；CTR-ITEM-12-003 accepted source；CTR-ITEM-04-004 | BEH-ITEM-10-001～BEH-ITEM-10-006、BEH-ITEM-10-008、BEH-ITEM-10-009 |
 | ACT-ITEM-10-004 | ITEM-04 journal/repository/outbox ports | durable ledger adapter + startup classifier；不自动replay | CTR-ITEM-04-004；CTR-ITEM-04-005 | BEH-ITEM-10-004、BEH-ITEM-10-005、BEH-ITEM-10-006、BEH-ITEM-10-009 |
 | ACT-ITEM-10-005 | public Runtime identity、Pending/Effect refs、CAS commands | `respondPending/getPending/reconcileEffect` public facade + safe projections；legacy read adapter 不双写 | CTR-ITEM-02-002；CTR-ITEM-04-005 | BEH-ITEM-10-001～BEH-ITEM-10-004、BEH-ITEM-10-007、BEH-ITEM-10-009 |
 | ACT-ITEM-10-006 | FX-ITEM-10-001～FX-ITEM-10-004、production reducers | 写 `packages/sdk/src/testing/mock-effect-ledger.ts`、`packages/sdk/src/testing/mock-hitl-controller.ts`、`packages/sdk/test/item-10/contract/effect-contract.test.ts`、`pending-contract.test.ts`、`mock-parity.test.ts`；禁止目录 glob | CTR-ITEM-10-001～CTR-ITEM-10-010 | BEH-ITEM-10-001～BEH-ITEM-10-009 |
@@ -33,7 +38,7 @@ Nexus capability disposition：`NXC-005/NXC-006 = reshape`；保留等人、Effe
 
 | Action | write allowlist |
 |---|---|
-| 001 | `packages/sdk/src/agent/domain/effect.ts`、`pending.ts` |
+| 001 | `packages/sdk/src/agent/domain/pending.ts`、`effect.ts`、`packages/sdk/test/fixtures/item-10/state-transitions.v2.json`、`packages/sdk/test/item-10/p0/state-transitions.test.ts` |
 | 002 | `packages/sdk/src/kernel/effect-identity.ts` |
 | 003 | `packages/sdk/src/agent/application/effect-service.ts`、`pending-service.ts` |
 | 004 | `packages/sdk/src/agent/ports/effect-ledger-repository.ts`、`packages/sdk/src/agent/application/recover-effects.ts` |
@@ -43,16 +48,25 @@ Nexus capability disposition：`NXC-005/NXC-006 = reshape`；保留等人、Effe
 
 Deny：ITEM-04 journal实现、ITEM-12 evaluator、ITEM-13 Host执行、ITEM-14 broker/executable、ITEM-15 Hook、ITEM-23 Artifact、shared composition/barrels、共享文档和未登记 vendor。其他领域只消费 `EffectPipeline`，不得写本目录。
 
+依赖方向固定为ITEM-12 evaluator → ITEM-12 PolicyReceipt authority → ITEM-10 dispatch fence → ITEM-12 sandbox/ITEM-13 native executor；ITEM-10不反向拥有或签发PolicyReceipt，因此不形成依赖环。
+
 ## 5. Fixtures
 
 | ID | Path | 验收测试 |
 |---|---|---|
-| FX-ITEM-10-001 | `packages/sdk/test/fixtures/item-10/state-transitions.v2.json` | 四种 Pending kind/response 与 Effect 全部 legal/illegal transitions、legacy alias 只读、新写为0 |
-| FX-ITEM-10-002 | `packages/sdk/test/fixtures/item-10/effect-hash.v1.json` | JCS key order/Unicode/number/ref revision生成固定sha256；任一identity field变化hash变化 |
+| FX-ITEM-10-001 | `packages/sdk/test/fixtures/item-10/state-transitions.v2.json` | ACT-001 accepted hand-authored 247-row closed literal：四种Pending kind×response family与Effect state×command family的全部legal/illegal矩阵、adjust/later/cancel/expiry pair、projection/revision/lineage边界；hostile descriptor由test-local真实对象补充，legacy迁移不在pure writer内 |
+| FX-ITEM-10-002 | `packages/sdk/test/fixtures/item-10/effect-hash.v1.json` | **blocked candidate，尚未登记为ACT-002 write allowlist**；待accepted JCS bytes/permission hash truth后才冻结经独立oracle计算的key order/Unicode/number/ref revision vectors |
 | FX-ITEM-10-003 | `packages/sdk/test/fixtures/item-10/crash-windows.v1.json` | prepared/awaiting/authorized/dispatching/terminal每kill point恢复state与executor replay count |
 | FX-ITEM-10-004 | `packages/sdk/test/fixtures/item-10/respond-races.v1.json` | allow/adjust/deny/later/expiry/cancel并发只有一个CAS winner；expiry精确denied |
 
-Hand-authored/generated，无真实input正文/secret/path；schema `item-10-fixture/1`。
+FX-001 hand-authored；其余fixture在各自WO冻结时裁决hand-authored/generated。均无真实input正文/secret/path；schema `item-10-fixture/1`。固定case数不是质量指标，runner必须按row声明的operation实际调用candidate，禁止按caseId返回结果、用expected反配fake、source scan或candidate output生成expected。
+
+### 5.1 ACT-ITEM-10-002 已裁决候选边界与解锁条件
+
+- 迁移分类=`借鉴`，vendor copy=`0`。Adeptify只提供“输入/绑定变化必须改fingerprint、adjust后重算、tamper拒绝”的行为参考；其recursive key sort/`stableJson`/WebCrypto不是accepted JCS，不复制。
+- Architecture §9的Effect identity exact绑定`owner + session + operation + capability + exact implementation ref + canonical input hash + permission snapshot hash`。`effectClass`、`effectRef`/revision和optional expiry不改该identity，但必须进入单独request fingerprint，所以任一变化都使旧Policy/approval/grant binding失效。
+- Adjust必须用accepted JCS seam重算input hash与identity fingerprint，再以下一个exact Effect revision算request fingerprint。即使adjusted input与原input canonical-equivalent，Effect revision变化仍使request fingerprint变化，旧grant不得复活。
+- BLOCK-10-002-01已由ITEM-05 WO-002-A关闭；只有BLOCK-10-002-02的exact source path/export/signature/version均`done/accepted`，且独立复核证明ITEM-10无第二permission truth owner时，才能冻结精确function/test/fixture allowlist并把WO-002改为`ready/ready`。
 
 ## 6. Exact validation
 
@@ -60,6 +74,7 @@ Hand-authored/generated，无真实input正文/secret/path；schema `item-10-fix
 
 | ID | argv | Timeout | Proves | Evidence |
 |---|---|---:|---|---|
+| VAL-ITEM-10-000 | `node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-10/p0/state-transitions.test.ts` | 180s | ACT-001 records/decoders/projections/reducers/literal oracle | Git/CI test result |
 | VAL-ITEM-10-001 | `pnpm --filter @prologue/sdk test -- item-10` | 180s | CTR-ITEM-10-001～CTR-ITEM-10-010；BEH-ITEM-10-001～BEH-ITEM-10-009 | Git/CI test result |
 | VAL-ITEM-10-002 | `pnpm --filter @prologue/sdk test:contract -- hitl-effect` | 180s | Runtime/Mock/consumer Effect parity | Git/CI test result |
 | VAL-ITEM-10-003 | `pnpm --filter @prologue/sdk api-report` | 120s | HITL/Effect public API v1 | Git/CI test result |
@@ -71,7 +86,7 @@ Hand-authored/generated，无真实input正文/secret/path；schema `item-10-fix
 - crash恢复完全由 FX-10-003 oracle；authorized无fence时grant失效，awaiting expiry时确定denied，terminal只local replay。
 - 调整 canonical input必须新 revision回prepared，旧grant失效；不能对旧Effect原地改hash。
 - 需要新增Effect class/state、把expiry改成重prepare、允许public构造grant、引入第二receipt owner或改变unknown replay时必须停止并 `contract_review`。
-- Handoff：Action diff、3 validation receipts、4 fixture digests、transition coverage、executor-before-confirm/unknown-replay counters、API Report、ITEM-14/15/21～23 integration type list；未决项为空。
+- Handoff：Action scoped diff、validation结果、transition coverage、executor-before-confirm/unknown-replay counters、API Report、ITEM-14/15/21～23 integration type list；不生成fixture digest、evidence目录或独立验收档案。
 
 ## 8. 退出门
 

@@ -124,6 +124,8 @@ declare function computeMemoryRefinementAggregateTransitionProposalSetDigest(inp
 declare function deriveMemoryRefinementAggregateTransitionKey(input: Sha256Digest): string;
 declare function computeMemoryPromotionDispatchFingerprint(input: PromotionDispatchInput): Sha256Digest;
 declare function deriveMemoryRefinementCandidateAcceptanceIdempotencyKey(input: CandidateAcceptanceIdentityInput): string;
+declare function computeMemoryRefinementAutomaticStartResolvedInputDigest(input: AutomaticStartResolvedInputDigestInput): Sha256Digest;
+declare function computeMemoryRefinementAutomaticStartIntentDigest(input: AutomaticStartIntentDigestInput): Sha256Digest;
 declare function computeMemoryRefinementStartRequestFingerprint(input: StartRequestFingerprintInput): Sha256Digest;
 declare function computeMemoryRefinementResolvedStartFingerprint(input: ResolvedStartFingerprintInput): Sha256Digest;
 declare function computeMemoryRefinementCoalescingIdentity(input: CoalescingIdentityInput): Sha256Digest;
@@ -269,6 +271,8 @@ Fixture <code>FX-ITEM-34-001</code> header不变；<code>candidateCheckpoints</c
 
 <code>digestKeyVectors.manualConfirmationCommand</code>至少有一个hand-authored positive vector，并逐字段mutate stable Operation identity、Plan ref/digest、每个selected row id/digest与顺序、selection ref/digest/createdAt、promotion budget的每个字段、public key、pending expiry、Clock observedAt/ref/digest。Exclusion mutants改变expectedPendingRef、descriptor/owner receipt、ITEM-10 fp/key、intent/aggregate/extension/proposal-set bytes时manual fingerprint必须保持不变；反向依赖或循环必须失败。Oracle再从expected manual fingerprint单向计算ITEM-10 request fingerprint/key，构造owner describe input，最后证明intentDigest才因expectedPendingRef/descriptor/ITEM-10 pair变化而改变。
 
+<code>digestKeyVectors.automaticStartIntent</code>至少有一个hand-authored positive vector，独立oracle按Contract两个literal prefix先计算<code>automaticStartResolvedInputDigest</code>，再以claimId/boundClaimRevision/claimRequestFingerprint/claimKey计算<code>automaticStartIntentDigest</code>。Every-field mutants覆盖schemaVersion、四个claim facts、owner、trigger authority identity/expiry、policy ref/fingerprint、routing fingerprint、source每个字段与canonical顺序、sourceRequestSetDigest、target、deadline、Clock ref/digest/observedAt、admission proof ref/digest、effectiveDeadlineAt、startRequestFingerprint与coalescingIdentity；alias、extra/inherited/symbol/accessor/Proxy、source乱序及任一caller digest漂移都必须在Operation call前失败。Command oracle必须script ITEM-04 narrow verification Port，从durable<code>start_intent_bound</code>逐字段返回owner value，再比对command、verified value与full frozen intent；foreign/stale/changed claim或verify response loss不可信时Operation/policy/Clock/routing calls=0。Oracle还证明<code>reserve.idempotencyKey===bindStartIntent.idempotencyKey===claim/intent/command claimKey===Operation request-ledger idempotencyKey</code>；任一key替换/后缀/派生mutant失败。
+
 ### Exact write allowlist
 
 1. <code>packages/sdk/src/memory/refinement/domain.ts</code>
@@ -297,6 +301,7 @@ Definition of Done：
 - 122-case matrix全部通过；每个hostile层至少一case；
 - Contract第7节每个ITEM-34 digest/ID/key公式都有同名export、hand-authored positive vector与field mutation；WO-002～009静态扫描不得内联相同domain prefix；
 - <code>computeMemoryRefinementCandidateRejectionSemanticBasisDigest</code>与Contract literal/tuple byte-exact；staged/not_staged positive vectors、every-field/presence/order/owner-proof mutants全部通过，并证明candidateRejection与businessOutcome都从full inputs独立重算相同basis而非信任alias；
+- automatic start resolved-input/intent两个helpers与Contract literal/tuple byte-exact；positive vector、every-field/source-order/claim-identity/digest/key mutants通过；ITEM-04 verify是Operation前唯一允许owner read，foreign/stale/unknown时Operation/policy/Clock/routing calls=0；
 - manual confirmation vector证明semantic command fingerprint只消费describe前稳定字段；ITEM-10 fingerprint/key严格单向派生，expected Pending/descriptor/owner receipt只进入intent digest，所有反向依赖/cycle mutants被杀死；
 - staged disposition parser拒绝prepared携Effect；cleanup seed/record/effectBinding关系闭合。Vectors证明ITEM34 three codecs/reducers/ordered proposals与ITEM04 next-core/single aggregate CAS职责分离；initial absent→candidate/execution rev1、retain/replace、foreign/stale/wrong-order/next+2/external dereference均在write前失败；
 - candidate-preparation logical revision必须等于opaque extension revision；progress/execution IDs只由stable Operation identity（execution另绑定immutable Plan identity/digest）派生，Operation revision变化不改ID；logical bytes无updatedAt，same semantic command在restart可重算同transition/proposal/key；

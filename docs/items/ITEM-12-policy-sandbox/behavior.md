@@ -1,6 +1,118 @@
 # ITEM-12 Policy 与 Sandbox Behavior
 
-| Behavior ID | 场景 | 验收测试 |
+ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-12-003 named-profile projection、ACT-ITEM-12-004 internal permission-rule-set aggregate Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny canonical source与ACT-ITEM-12-009-A relation transaction均已 `done/accepted`。Profile current/precedence、approval ledger、public、sandbox Host与ACT-006-B fact integration仍由后续WO及外部owner逐项细化；后续consumer不得反向扩大已accepted slice的输入或让它们承担未声明I/O/authority。
+
+## ACT-ITEM-12-001 focused behavior
+
+| Focused ID | 场景 | exact结果 |
+|---|---|---|
+| `FOCUS-001` | canonical path/process/network/tool target与typed pattern | 返回detached/deep-frozen copy；fixed-key canonical bytes与independent SHA相同；match只携带safe ref/fingerprint/enum/count |
+| `FOCUS-002` | missing/extra/symbol/inherited/accessor/Proxy/sparse/bounds、wrong ref kind、absolute/dot path、shell basename、noncanonical origin | `POLICY_INPUT_INVALID` closed reason；matcher/consumer/I/O调用0；error不含raw input |
+| `FOCUS-003` | literal/one/rest、exact/any selector | `one`恰好1项、末尾`rest`匹配0..n；capability/pattern/target cross-kind不匹配；disabled rule不匹配 |
+| `FOCUS-004` | 同action多个matching rule | source→literal desc→wildcard asc→canonical byte length desc→exact ref tuple得到total order；action/hard不参与specificity |
+| `FOCUS-005` | managed hard deny与伪造hard allow | 仅`managed+deny`可hard；其他组合input invalid；comparator不实现最终deny/ask/allow precedence |
+| `FOCUS-006` | 重复、反序、caller mutation、并发、失败后重跑 | 相同frozen input逐字段相同；same ref/different fact fail closed；无cache/state/cleanup/recovery side effect |
+
+## ACT-ITEM-12-002 focused evaluator behavior
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-012` | matching hard deny与任意normal deny/ask/allow同时存在 | `deny/HARD_DENY_MATCHED/hard=true`；winner来自ordered hard set，allow无法覆盖 |
+| `BEH-ITEM-12-013` | normal deny/ask/allow组合、空规则或全部unmatched/disabled | fixed `deny > ask > allow > default deny`；空或无match=`deny/POLICY_DEFAULT_DENY/winner=null` |
+| `BEH-ITEM-12-014` | selected ask + never；selected allow/deny + never | ask变`deny/POLICY_APPROVAL_DISABLED`并保留ask winner；allow/deny逐字段不变 |
+| `BEH-ITEM-12-015` | 同action多match、规则反序、重复同ref+同fingerprint | accepted total ordering选择同一winner；exact重复collapse；unique matched count稳定 |
+| `BEH-ITEM-12-016` | 同ref不同fingerprint、outer/array/capability-target非法 | matching前`POLICY_INPUT_INVALID` closed reason；normal decision/consumer/I/O count 0 |
+| `BEH-ITEM-12-017` | 重复、caller mutation、并发、一次throw后重跑 | output detached/deep-frozen且逐字段相同；raw target/pattern/rule body泄漏0；无state/cleanup/recovery side effect |
+
+## ACT-ITEM-12-003 focused profile behavior
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-018` | strict/auto/dangerous + empty refs | exact映射分别为`read_only+untrusted`、`workspace_write+on_request`、`danger_full_access+never`；不产生decision/rule |
+| `BEH-ITEM-12-019` | refs原序/反序、same exact duplicate、same id different revision | exact tuple stable sort；same exact collapse；不同revision均保留且不选latest |
+| `BEH-ITEM-12-020` | unknown posture、wrong ref kind/id/revision、extra/missing/sparse/65 refs | `POLICY_INPUT_INVALID` closed reason；dependency/raw error和partial profile泄漏0 |
+| `BEH-ITEM-12-021` | dangerous + refs，后续hard deny/Host unavailable | resolver只返回两轴+refs，不声称bypass/authority；hard deny和Host求交仍归后续owner |
+| `BEH-ITEM-12-022` | 两次、caller mutation、并发、一次throw后重跑 | request/result detached/deep-frozen且逐字段相同；无cache/current/state/cleanup |
+| `BEH-ITEM-12-023` | consumer将resolved axes/refs送往evaluator composition | resolver不dereference rule、不调用evaluator、不拥有ProfileReceipt；第三求值器调用0 |
+
+## ACT-ITEM-12-004 focused permission-rule-set Admin behavior
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-024` | Runtime-derived owner创建0..1024条accepted rules的set | 单个`permission-rule-set` revision 1原子提交；每个child `ruleSetRef`与rule revision均exact等于set ref/revision；full get detached/deep-frozen |
+| `BEH-ITEM-12-025` | replace exact current set，增加/删除/修改/不变rules | 单行CAS产生set revision+1；全部child refs/ruleSetRefs同步到新revision且fingerprint已由accepted validator证明；旧exact get逐字段不变 |
+| `BEH-ITEM-12-026` | malformed/extra/sparse、bad rule fingerprint、same id不同exact fact、child set/ref revision drift、1025 rules | mutation/Clock/Store写0；same exact collapse；其余统一`ADMIN_INPUT_INVALID`，不泄漏`POLICY_INPUT_INVALID`、raw pattern/path/argv或dependency cause |
+| `BEH-ITEM-12-027` | same key replay、response loss/restart、两个replace同expected revision | replay原receipt且不重跑Clock/reducer/commit；并发one success/one accepted conflict；无last-write-wins、半新半旧set |
+| `BEH-ITEM-12-028` | get/list、cursor continuation、remove/tombstone | exact get返回full set；list只返回`ref/ruleCount/fingerprint/updatedAtMs` summary并透传Host cursor；remove使用`enabled/revoke_on_next_use`且不physical delete |
+| `BEH-ITEM-12-029` | future resolver/public/approval/Host消费 | 本WO不解析profile current、不调用evaluator、不产生decision/explanation/receipt/grant/lease；public input无owner/source/hard override；consumer不能反向改变aggregate bytes |
+
+## ACT-ITEM-12-004-A rule-set content identity behavior
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-054` | empty、少量unique rules原序/反序、1024 same-exact duplicates | domain serializer先复用accepted canonical definition；bytes使用原prefix+fixed-key JSON且逐字节稳定，direct SHA-256 digest稳定；少量unique按accepted ref order排序，1024 same-exact collapse后与single-rule bytes/digest相同 |
+| `BEH-ITEM-12-055` | same rule id不同exact fact、1025 rules、1024 long unique使canonical definition bytes >262144 | 统一`ADMIN_INPUT_INVALID`；collision不返回bytes/digest，1025在child read前拒绝，byte overlimit在SHA-256前拒绝；无Clock/Store/Admin mutation |
+| `BEH-ITEM-12-056` | 同一definition计算content digest、Admin definitionFingerprint、snapshot fingerprint与create/replace operation digests | content digest只等于`sha256(prefix+fixed-key definition JSON)`；与三类非content fingerprint/digest全部不同，任一都不能替代WO-009 source binding |
+| `BEH-ITEM-12-057` | Admin create/replace/get/list/replay/restart与原14-case/8-mutant fixture | Admin删除私有第二serializer并消费domain bytes owner；codec IDs/version、registrationVersion、operation prefixes、persisted bytes、receipt/snapshot行为与call count逐字节/逐字段不变 |
+| `BEH-ITEM-12-058` | future permission snapshot resolver消费digest export | 只可deep-import internal domain module并重算definition content；无package root/subpath export、current声明或authority。BLOCK-12-009-05已由accepted 008-C + done/accepted 009-A关闭 |
+
+## ACT-ITEM-12-009-A permission snapshot relation behavior
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-059` | Admin factory production/Memory组装及旧v1 row/ledger | closed input required exact `{owner,store,clock,referenceTruth}`，missing/extra/default/fallback全部input invalid且I/O 0；production显式注入internal Tauri relation，14/8 suite只注入count-zero scripted double；registration/stored-record codec `1/1`、旧live/tombstone/prepared/committed bytes不变 |
+| `BEH-ITEM-12-060` | exact4 request/response的missing/extra/symbol/accessor/inherited/undefined，bindings反序或duplicate | plain exact own-data和canonical scalar/base64才进Host；bindings必须0..1024、exact-ref code-unit严格升序且唯一；违反时`RUNTIME_OPTIONS_INVALID`、IPC/DB 0；malformed success=`HOST_RESPONSE_INVALID`并quarantine |
+| `BEH-ITEM-12-061` | publish zero/multiple edges、typed get、commit中SQL failure或child abort/reopen | 唯一`BEGIN IMMEDIATE`同时产生row+mandatory marker+all edges+each target guard head once+specialized/atomic receipts；crash只all-none；typed get核对marker/row/full edge set后可读，generic get无authority，generic commit/list在Clock/DB前拒绝reserved kind |
+| `BEH-ITEM-12-062` | publish/tombstone same-key replay、changed fingerprint、response loss/restart及任一half state | replay在Clock/current/guard前；same fingerprint交叉核对specialized+atomic receipt与durable truth后返原结果，changed=`IDEMPOTENCY_CONFLICT`；missing/drift/collision/marker-row-edge-head half state=`STORAGE_CORRUPT`，不自动adopt/repair |
+| `BEH-ITEM-12-063` | publish preflight遇valid/missing/tombstone/raced/malformed permission-rule-set target或caller digest错 | Rust只解FRAME→snapshot fixed-key JSON→definition fixed-key JSON，以004-A exact prefix bytes重算SHA-256；不复制rule canonicalizer/sort/dedupe。Durable malformed=`STORAGE_CORRUPT`，caller digest/wire/duplicate=`RUNTIME_OPTIONS_INVALID`，missing/tombstone=`NOT_FOUND`，race=`REVISION_CONFLICT` |
+| `BEH-ITEM-12-064` | inspect/tombstone、exact legacy prepared、old atomic receipt与old committed ledger | current `0 edges + absent head`且prepared exact `guardRevision/referenceCount=0/0 + accepted no-active digest`才等价empty；commit成功仍返原prepared guard；matching old atomic receipt只same-command completion；任一edge/head/digest漂移=`guard_changed`；old committed ledger ledger-first且relation call 0 |
+| `BEH-ITEM-12-065` | publish与guarded delete并发，或两个snapshot并发add同same publish replay | 只有publish-first（delete看到new guard/count）或delete-first（publish live proof失败且row/marker/edges 0）；guard单调、每target每transaction只增1，same replay不增head，无last-write-wins |
+| `BEH-ITEM-12-066` | ACL/capability/command缺失、raw error/security leak或consumer尝试把candidate当current | exact relation permission缺失时handler/SQLite 0；error/log不含owner/bytes/rule/body/path；`PrologueHost`与public `createTauriHost`无field、API-report仍unavailable；publish/get只产生candidate，context current/revalidate/handoff/release/GC均为0 |
+
+## ACT-ITEM-12-008 focused PolicyReceipt behavior
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-030` | valid allow/ask/deny issue | service closed-copy后evaluate exactly once；Host mint ref revision1并绑定attested owner/runtime/epoch；三种decision都返回active snapshot但executor=0 |
+| `BEH-ITEM-12-031` | same key/same facts、same key/changed facts、response loss | replay同ref/immutable issuance facts并返回current live status，CSPRNG/row write不增加；changed=`POLICY_RECEIPT_IDEMPOTENCY_CONFLICT`；Runtime不自动重放，caller只有已知ref时inspect，未知ref时才可显式same-service-input/key重试并由Host replay |
+| `BEH-ITEM-12-032` | inspect active、TTL 1/300000、now到expiry | Host monotonic同锁推进active→expired；terminal不复活，JS clock/caller time调用0；restart后旧ref=`POLICY_RECEIPT_NOT_FOUND` |
+| `BEH-ITEM-12-033` | revoke、two revoke、revoke-vs-inspect/assert | same key replay原terminal；同mutex给出唯一线性化顺序；revoke winner后active assert success=0 |
+| `BEH-ITEM-12-034` | wrong owner/runtime/epoch、capability或target mismatch、shape-only/Store ref | private assert stable closed deny且future executor=0；receipt body/digest/ref均不能替代Host row lookup |
+| `BEH-ITEM-12-035` | Proxy/accessor/inherited/symbol/extra/missing/sparse/1025 rules/bad fingerprint/TTL/key | evaluate/IPC/CSPRNG/map mutation=0；`POLICY_RECEIPT_INPUT_INVALID`且raw target/rule/path/argv/origin/owner泄漏0 |
+| `BEH-ITEM-12-036` | per-authority第16384/16385行、concurrent issue | 前者可commit，后者`POLICY_RECEIPT_UNAVAILABLE`零mutation；无eviction/last-write-wins；不同keys各自唯一row |
+| `BEH-ITEM-12-037` | default/root/policy-receipt ACL组合与malformed wire | default16/root4/receipt3 pairwise disjoint；未显式receipt permission在handler/state前deny；malformed typed envelope current=`HOST_RESPONSE_INVALID`，well-formed `POLICY_RECEIPT_PROTOCOL_INVALID`保留domain code，两者均使whole adapter terminal quarantine，后续全部Port=`HOST_RESPONSE_INVALID`且IPC=0 |
+
+## ACT-ITEM-12-006-A hard-deny source behavior
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-047` | package v1调用current一次、两次或并发调用 | 每次返回fresh/deep-frozen同值；sourceVersion=`hard-deny-corpus-v1`、sourceRef=`null`、每句exact guarantee进入canonical bytes且digest逐字节相同；无mutable latest/cache |
+| `BEH-ITEM-12-048` | strict/auto/dangerous、untrusted/on-request/never、always-allow/user/project/Plugin/Skill建议组合 | current entries与digest完全不变；没有override/remove/filter入口，Dangerous/never不能降低hard floor |
+| `BEH-ITEM-12-049` | known pair、canonical unknown、known class/wrong domain、invalid shape/value、future version | known返回domain-discriminated closed-union entry且ID由pair派生；两种unknown=`null`且不等于allow；固定shape/descriptors/prototype→schema/value→version unavailable→lookup precedence |
+| `BEH-ITEM-12-050` | command/path/network query来自caller、Mock或尚未accepted Host candidate | hit只含catalog metadata，不含decision/authorized/hostVerified；只有owner证明对应normative guarantee才可投影，classifier/physical truth/executor count均为0，ACT-006-B仍blocked |
+| `BEH-ITEM-12-051` | fixture/caller mutation、entry反序/duplicate/domain-class-ID-guarantee collision、一次失败后重跑 | source literal不受caller影响；canonical order稳定，same exact collapse、任一pair coherence错误拒绝；失败后valid重跑得到原digest |
+| `BEH-ITEM-12-052` | Runtime/Host restart、package downgrade读取future permission snapshot hardDeny binding | 同package restart重算同digest且不恢复任何authority；旧package无法提供future sourceVersion时version-unavailable，不以v1静默替代 |
+| `BEH-ITEM-12-053` | getter/accessor/throwing Proxy与source/error/hit安全审计 | property getter调用0；reflective trap exception只映射`HARD_DENY_INPUT_INVALID/invalid_shape`且raw exception泄漏0；raw path/command/URL/IP等泄漏0；普通inline code/recursive delete/pipe-to-shell不误命中hard floor；source无regex/path prefix/network/Rust/public/PolicyReceipt/Effect引用 |
+
+## ACT-ITEM-12-009 permission snapshot design behavior
+
+以下行为已冻结为WO-009退出目标，但因剩余 `BLOCK-12-009-01/02/04/06` 尚未accepted而不是可执行fixture/oracle；03/05 已由 accepted ITEM-12 source 解除。blocker解除后只能补真实source symbols、bounds、allowlist与commands，不能弱化这些结果。
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-038` | 同owner、同authoritative source facts重复issue，或content publication response loss后重试 | canonical value逐字节相同；`hash=sha256(preimage)`且`ref.id=hash/revision=1`；AtomicStore只有一行并返回同一published candidate。未发生context attach时verified handoff仍为0 |
+| `BEH-ITEM-12-039` | 只改变Host semantic ceiling、sandbox/approval、任一rule-set/rule source digest、Character/Skill/Subagent island、Start override、hard-deny version/digest或parent | 新snapshot hash/ref不同；适用slot缺失直接失败；不适用island/Start用empty/null编码，不能靠省字段保持旧identity |
+| `BEH-ITEM-12-040` | caller提交自报hash/source digest、shape-only ref、PolicyReceipt/rule-set Admin fingerprint/grant/lease，或source resolver返回不完整集合 | issuer拒绝且content publication/context attach/handoff/ITEM-10 prepare为0；只接受authoritative composition ref并由各owner重算content facts |
+| `BEH-ITEM-12-041` | Runtime/Host restart后读取durable snapshot与context relation | owner-scoped `get(ref)`返回相同value/hash并重算ref relation，但不声明current；context owner恢复其唯一current binding后，`revalidate(contextRef,ref)`另查exact binding与current source/Host/hard-deny。snapshot本身不恢复PolicyReceipt/grant/fence/lease，live authority count为0 |
+| `BEH-ITEM-12-042` | stored value、codec version、ref id/revision、parent ref↔hash、rule-set content digest、任一source digest或context-current binding不匹配 | content破坏为`PERMISSION_SNAPSHOT_INTEGRITY_INVALID`，source/current relation stale为closed lifecycle failure；verified handoff/Effect prepare/executor为0；错误无raw rule/path/argv/network body/owner |
+| `BEH-ITEM-12-043` | root、child、Skill/Subagent execution context及ITEM-07双字段旧shape | root允许`parent=null`；child/Skill/Subagent必须parent lineage且subset可等于不可扩大；content store可有多个historical rows，但context owner的CAS relation只输出一个current `permissionSnapshotRef`，第二execution ref或content latest不得形成独立identity |
+| `BEH-ITEM-12-044` | source在resolve与publication间漂移、两个issuer并发同facts/不同facts、content row+rule-set active-reference edges发布crash，或两个candidate并发attach/replace同一context | pre-publication二次复验使mixed candidate不commit；同factscreate-or-verify同row+全体dependency edges，不同facts产生可并存content id；content recovery只见all-or-none，且edges不声明current。Context owner CAS只允许一个attach/replace winner；loser与publication后attach前crash row保持unattached/historical，verified handoff为0，无last-write-wins/shadow current index |
+| `BEH-ITEM-12-045` | rule-set tombstone、composition revision失效、hard-deny升级、Host semantic capability loss、parent不再可复验，或context current已replace | 旧snapshot仍可`get`审计但`revalidate(contextRef,oldRef)`失败；未dispatch Effect不继续。已dispatch uncertain effect只进入ITEM-10 receipt/reconcile，不由snapshot自动重放或回滚 |
+| `BEH-ITEM-12-046` | ITEM-10准备Effect、revalidate期间current replace、crash后恢复、最终reference-aware GC | ITEM-12在source复验前后读取同一authoritative current relation，只有exact context→ref及relation revision未变才交deep-frozen `{schemaVersion,snapshotVersion,ref,hash}`；Domain不读source。恢复后重新revalidate；仍被context/Run/Effect/reconcile/audit引用时不得GC，missing row或binding mismatch fail closed且不重建旧authority |
+
+以下Host行仍是Item-level candidate behavior，不是可实现的frozen oracle。WO-005 `BLOCK-12-005-01～04`解除并以真实owner symbols修订Contract/fixture/gates前，不得据此开发或声称通过。
+
+| Behavior ID | 场景 | candidate验收结果 |
 |---|---|---|
 | BEH-ITEM-12-001 | Host支持workspace_write、root grant、matching allow、on_request | evaluator allow receipt；Host matching lease/fence assert后才执行；assert count=1+ per touch |
 | BEH-ITEM-12-002 | noncanonical target、unknown capability、stale rule、outside-root或hard deny | fail closed；hard deny在all posture/approval/allow下不变；executor=0 |

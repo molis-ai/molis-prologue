@@ -1,0 +1,8 @@
+{"kind":"fixture","schemaVersion":1,"fixtureId":"FX-ITEM-03-003","protocol":"openai-compatible-chat-completions-v1","metadata":{"brandHint":"deepseek-fixture-only"}}
+{"kind":"wire_frame","frame":{"sequence":0,"kind":"response_start","status":200,"publicHeaders":[{"name":"content-type","value":"text/event-stream"}]}}
+{"kind":"wire_frame","frame":{"sequence":1,"kind":"body","bodyUtf8":"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"},\"finish_reason\":null,\"index\":0}]}\n\n"}}
+{"kind":"wire_frame","frame":{"sequence":2,"kind":"body","bodyUtf8":"data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null,\"index\":0}]}\n\n"}}
+{"kind":"wire_frame","frame":{"sequence":3,"kind":"body","bodyUtf8":"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}]}\n\n"}}
+{"kind":"wire_frame","frame":{"sequence":4,"kind":"body","bodyUtf8":"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1}}\n\n"}}
+{"kind":"wire_frame","frame":{"sequence":5,"kind":"body","bodyUtf8":"data: [DONE]\n\n"}}
+{"kind":"wire_frame","frame":{"sequence":6,"kind":"response_end"}}

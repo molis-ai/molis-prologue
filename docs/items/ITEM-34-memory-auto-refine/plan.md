@@ -35,13 +35,13 @@ ITEM-34 唯一拥有：
 - Operation 的 refinement phase / progress / bounded event projection；
 - immutable <code>MemoryPromotionPlanSpec</code>、immutable <code>MemoryPromotionSelectionSpec</code>、revisioned <code>MemoryPromotionExecutionProjection</code> 与 deterministic decision；
 - extract、dedupe、conflict、manual selection 与 owner-receipt intersection 的 application 编排；
-- terminal / archive / scheduled-background-job signal 的 stateless thin adapter，以及包含 effective deadline 的统一 in-flight coalescing identity；automatic redelivery claim / replay truth仍由 ITEM-04 Operation-command owner 持久化；
+- explicit public start编排、internal <code>dispatchAutomaticStart</code> closed result boundary、terminal / archive / scheduled-background-job signal 的 stateless thin adapter，以及包含 effective deadline 的统一 in-flight coalescing identity；automatic redelivery claim / replay truth仍由 ITEM-04 Operation-command owner 持久化；
 - ITEM-34 TestKit、fixture schema 与 independent oracle。
 
 | 他方唯一 owner | ITEM-34 的消费方式 | 禁止越界 |
 |---|---|---|
 | ITEM-19 Memory/candidate/query/mutation/retention | refinement-route typed prepare/query/accept/inspect Port + exact refs/receipts | generic consent accept、repository、index、entry codec、candidate body store、第二 ledger |
-| ITEM-04 Operation / Attempt / Event / Session / ResultResource / reconcile | <code>OperationHandle&lt;MemoryRefinementResult&gt;</code>、automatic typed delivery claim、cancel by Operation revision、generic Operation aggregate next-core proposal + single-revision CAS/inspect、authorized snapshot + repeatable bounded UTF-8 view、draft Effect reserve/replay与event envelope | ITEM-34 delivery ledger、第二 Job / Attempt 状态机、resolution-only CAS、journal writer、deep import/raw transcript store、direct resource delete、重算ITEM-34 projection语义 |
+| ITEM-04 Operation / Attempt / Event / Session / ResultResource / reconcile | explicit public start的<code>OperationHandle&lt;MemoryRefinementResult&gt;</code>、automatic typed delivery claim与bound-intent owner verify、cancel by Operation revision、generic Operation aggregate next-core proposal + single-revision CAS/inspect、authorized snapshot + repeatable bounded UTF-8 view、draft Effect reserve/replay与event envelope | ITEM-34 delivery ledger、第二 Job / Attempt 状态机、resolution-only CAS、journal writer、deep import/raw transcript store、direct resource delete、重算ITEM-34 projection语义 |
 | ITEM-05 / 03 ProductFunction / Model | bounded typed extractor invocation；output 仅含 untrusted draft fields | raw provider request、credential、global strategy slot、模型 self-accept / self-validation |
 | ITEM-10 Pending / confirmation | SelectionSpec-digest-bound boolean decision receipt | 从 boolean receipt 推导 candidate 集合、consent token entity、UI、用户身份伪造 |
 | ITEM-12 / 24 policy / approval / safety / audit | exact policy receipt 与 exact content-scan receipt 的纯求交 | composite AutoGate、caller-supplied hard deny、第二 classifier / receipt owner、raw audit body |
@@ -61,16 +61,33 @@ ITEM-34 唯一拥有：
 ## 4. 唯一端到端调用链
 
 ~~~text
-App command or owner-issued trigger signal
-  -> existing runtime.memory.refinement facade extension
-  -> explicit: resolve exact policyRef
-     automatic: ITEM-04 reserve/replay typed Operation-delivery claim
-       -> bind ITEM-34 current TriggerPolicyBinding + exact policy into that claim
-     (binding absent/unbound or policy absent/mode=off => zero Operation and zero I/O)
-  -> canonical source-request-set digest + request-ledger lookup
-  -> owner Clock computes effective deadline; coalescing includes that deadline
-  -> ITEM-04 atomically start Operation(kind="memory_refinement") + initial Attempt
-     and immediately return OperationHandle
+explicit App command
+  -> existing public runtime.memory.refinement.start(explicit)
+  -> resolve exact policyRef + canonical source-request-set digest
+  -> request-ledger lookup; owner Clock computes effective deadline/coalescing on miss
+  -> ITEM-04 atomically starts Operation(kind="memory_refinement") + initial Attempt
+  -> public start immediately returns OperationHandle
+
+automatic owner-issued signal
+  -> WO-007 thin trigger adapter
+  -> ITEM-04 reserve/replay typed Operation-delivery claim
+     -> completed: byte-exact replay; started: continue the same Operation
+     -> new/reserved: current owner Clock/lease/expiry admission first; expired completes
+        skipped on the same claim with binding/policy calls=0; only valid claims resolve
+        current ITEM-34 TriggerPolicyBinding + exact policy (absent/unbound/off => zero
+        Operation), then ITEM-04 bindRouting freezes those bytes
+     -> routing_bound/replay: never reread binding/policy; use only its frozen routing bytes
+        plus current owner Clock/lease/expiry admission, then valid routing binds owner-issued
+        start_intent with exact request/deadline/coalescing facts
+     -> start_intent_bound/replay: reuse its frozen admission/start facts across expiry
+  -> only from start_intent_bound, WO-007 builds the exact automatic command
+  -> WO-003 internal dispatchAutomaticStart
+     -> operation_handle: WO-007 bindStarted/completes the same claim and consumes the handle
+     -> payload-free claim_state_advanced: WO-007 takes claimId + requestFingerprint only
+        from its original command, inspects ITEM-04 delivery truth, and accepts only a
+        field-matching started/completed replay
+
+both branches converge on the same ITEM-04 Operation
   -> inside Operation: ITEM-04 resolve public request to authorized source snapshot
      and persist resolvedStartFingerprint
   -> read strict textual bytes only through ITEM-04 bounded UTF-8 capability;
@@ -163,7 +180,7 @@ planned
 
 ### 6.3 Idempotency / CAS
 
-- explicit start先查ITEM-04 request truth；automatic先校验immutable claim identity再reserve/replay：completed原样返回，start_intent_bound/started继续原start；new/reserved/routing_bound仍须current Clock/lease/expiry，valid routing先CAS冻结start_intent（Clock/admission/request/deadline/coalescing）才创建Operation。首次start miss创建initial progress(source requested、candidate/execution absent)并立即返回handle；authorized snapshot后generic bind resolved source。不同effective deadline不得coalesce。
+- public explicit start只返回handle；automatic以唯一claimKey reserve/replay并只调用internal dispatchAutomaticStart。Verified result携operation handle；state-advanced result仅为无payload marker，由WO-007从原command identity做delivery inspect；其他verify失败inspect=0。Valid routing以同一key CAS冻结start_intent，WO-003先经ITEM-04 narrow verify再以同一claimKey查/create Operation；verify前Operation/policy/Clock/routing=0。首次start miss创建initial progress(source requested、candidate/execution absent)并立即返回handle；authorized snapshot后generic bind resolved source。不同effective deadline不得coalesce。
 - policy put 与 TriggerPolicyBinding bind/unbind 都使用 exact expected revision / CAS；revision 不可由 caller 跳号。Automatic binding 以 owner+trigger+targetScope 唯一，absent/unbound=none，policy update 不自动跟随，App 必须 rebind exact ref/fingerprint。
 - source、policy、candidate、existing Memory 与 confirmation 均按 exact revision 冻结；任一 drift 在下一外部 effect 前 fail closed。
 - plan/row receipt 由 immutable preimage digest 绑定；不使用时间、random、path、object enumeration 或模型名称。
@@ -193,11 +210,11 @@ Scan 前的 untrusted draft正文只能进入ITEM-04 operation-private encrypted
 |---|---|---|---|
 | <code>ACT-ITEM-34-001</code> | closed policy/source/Plan/Selection/cleanup/confirmation/candidate-checkpoint/execution/progress codecs + generic transition reducer；冻结全部ID/digest与三literal extension preimage | owner-defined ExactRef/OwnerScope/RuntimeError；ITEM-04/19 type semantics | 不签发owner receipts；不做I/O/repository/Operation reducer；无JSON第二codec或arbitrary next row |
 | <code>ACT-ITEM-34-002</code> | revisioned policy + TriggerPolicyBinding application/repository + default-off resolver | ACT-001；ITEM-12 hard-floor seam | binding absent/unbound、policy absent/mode=off 零 schedule；signal 不选 policy；不注册第二 Admin kind |
-| <code>ACT-ITEM-34-003</code> | OperationHandle orchestration + owner-safe aggregate snapshot、initial requested source binding、generic ordered extension transitions、progress/event | ACT-001/002；ITEM-04 Operation/Attempt/Lease/Event/core proposal | 无job/delivery ledger、外部dereference或multi-record事务；physical owner不decode/recompute |
+| <code>ACT-ITEM-34-003</code> | explicit public start→OperationHandle + internal <code>dispatchAutomaticStart</code>→<code>operation_handle &#124; claim_state_advanced</code>、owner-safe aggregate snapshot、initial requested source binding、generic ordered extension transitions、progress/event | ACT-001/002；ITEM-04 Operation/Attempt/Lease/Event/core proposal与bound-intent verify | automatic marker无payload且不inspect/callback；无job/delivery ledger、外部dereference或multi-record事务；physical owner不decode/recompute |
 | <code>ACT-ITEM-34-004</code> | authorized UTF-8 source、typed extraction、per-proposal aggregate checkpoint、pre-persist safety、ITEM-19 prepare；唯一cleanup coordinator | ACT-003；ITEM-04 snapshot/read/staging-cleanup；ITEM-05/12/24/19 | stage/prepare只由checkpoint CAS winner调用；业务seed先commit；WO004才release |
 | <code>ACT-ITEM-34-005</code> | deterministic dedupe/conflict/supersession **proposal** planner | ACT-004；ITEM-19 bounded query | 不 update/delete Memory |
 | <code>ACT-ITEM-34-006</code> | preview / SelectionSpec / owner-receipt intersection + FIFO refinement-route promoter + acceptance/draft-cleanup exact reconcile | ACT-005；ITEM-10 / 12 / 24；ITEM-19 receipt/inspect/handoff；ITEM-04 reconcile/cleanup；ACT-004 disposition coordinator | 无 direct resource release、composite gate、generic consent accept、假batch atomicity或unknown重发；cleanup unknown不回滚promoted |
-| <code>ACT-ITEM-34-007</code> | explicit / terminal / archive / scheduled-job thin adapters + effective-deadline coalescing | ACT-002 / 003；ITEM-04 typed Operation-delivery claim；ITEM-08 / 25 signals / claim | 不拥有 scheduler/loop/timer/claim/delivery ledger；不把 heartbeat 当 background job |
+| <code>ACT-ITEM-34-007</code> | explicit facade forwarding + terminal / archive / scheduled-job thin adapters；automatic claim/start-intent编排、internal dispatcher result消费与effective-deadline coalescing | ACT-002 / 003；ITEM-04 typed Operation-delivery claim；ITEM-08 / 25 signals / claim | advanced marker只用原command identity inspect；不拥有 dispatcher implementation、scheduler/loop/timer/claim/delivery ledger；不把 heartbeat 当 background job |
 | <code>ACT-ITEM-34-008</code> | TestKit、Memory doubles、closed fixtures、mutation oracle | ACT-001～007 done；owner Contract、current source与direct commands一致 | Mock 不声明 Host durability/security/provider 能力 |
 | <code>ACT-ITEM-34-009</code> | existing Memory facade extension、composition、API report/clean consumer | ACT-008；ITEM-19/01 extension seam | 不新增 <code>@prologue/sdk/memory-refine</code> |
 
@@ -209,11 +226,11 @@ Scan 前的 untrusted draft正文只能进入ITEM-04 operation-private encrypted
 |---|---|---|
 | <code>FX-ITEM-34-001</code> <code>packages/sdk/test/fixtures/item-34/domain-policy-v1.json</code> | <code>schemaVersion, fixtureId, policies, triggerBindings, sourceSets, pendingResources, stagedDispositions, candidatePreparations, extractorResults, planSpecs, selectionSpecs, reconciliationTargets, digestKeyVectors, executionTransitions</code> | 16 policy + 12 binding + 12 source + 8 resource + disposition states + all helper vectors including three exact codecs/ordered proposals + 10 extractor + 12 Plan + 8 Selection + 36 transitions |
 | <code>FX-ITEM-34-002</code> <code>.../policy-resolution-v1.json</code> | <code>schemaVersion, fixtureId, cases</code> | 32 policy/binding resolution/CAS/default-off/current-head |
-| <code>FX-ITEM-34-003</code> <code>.../operation-recovery-v1.json</code> | <code>schemaVersion, fixtureId, cases</code> | 36 idempotency/cancel/Pending/crash/response-loss/concurrency |
+| <code>FX-ITEM-34-003</code> <code>.../operation-recovery-v1.json</code> | <code>schemaVersion, fixtureId, cases</code> | 36 explicit public handle/internal dispatcher closed-union/idempotency/cancel/Pending/crash/response-loss/concurrency |
 | <code>FX-ITEM-34-004</code> <code>.../extract-candidate-v1.json</code> | <code>schemaVersion, fixtureId, sources, readCapabilities, readInspections, pendingResources, stagedDispositions, candidateCheckpoints, extractorResults, policyReceipts, scanReceipts, candidatePreparationReceipts, cleanupOutcomes, cases</code> | 46 capability/UTF-8/function/checkpoint CAS/crash/pre-persist scan/prepare/resource-cleanup cases |
 | <code>FX-ITEM-34-005</code> <code>.../dedupe-plan-v1.json</code> | <code>schemaVersion, fixtureId, candidatePreparationExtensions, queryCapabilities, memories, stagedDispositions, cases</code> | 36 finalized-extension/exact/semantic-capability/rejection/conflict/supersession/replay，含open/digest drift与rejected-draft settled/unknown/missing/changed-subject |
-| <code>FX-ITEM-34-006</code> <code>.../promotion-recovery-v1.json</code> | <code>schemaVersion, fixtureId, planSpecs, confirmationIntents, selectionSpecs, policyReceipts, scanReceipts, confirmationReceipts, candidateEligibility, sourceAvailability, resourceCleanup, reconciliationTargets, acceptanceInspections, cases</code> | 52 preview/two-transition manual/auto/expiry/source-unknown/deadline/all-disposition cleanup/FIFO/CAS/crash/inspect |
-| <code>FX-ITEM-34-007</code> <code>.../trigger-coalescing-v1.json</code> | <code>schemaVersion, fixtureId, triggerBindings, signals, scheduledActions, claims, operationDeliveryClaims, cases</code> | 38 binding/off/allow/ITEM-04 completed/start-intent/started cross-expiry replay、routing/reserved expiry skip、effective-deadline coalesce/immediate-handle/claim/ack/complete/restart |
+| <code>FX-ITEM-34-006</code> <code>.../promotion-recovery-v1.json</code> | <code>schemaVersion, fixtureId, planSpecs, confirmationRequestDescriptors, confirmationIntents, selectionSpecs, policyReceipts, scanReceipts, confirmationBindings, confirmationReceipts, candidateEligibility, sourceAvailability, resourceCleanup, reconciliationTargets, acceptanceInspections, cases</code> | 52 preview/two-transition manual/auto/expiry/source-unknown/deadline/all-disposition cleanup/FIFO/CAS/crash/inspect |
+| <code>FX-ITEM-34-007</code> <code>.../trigger-coalescing-v1.json</code> | <code>schemaVersion, fixtureId, triggerBindings, signals, scheduledActions, claims, operationDeliveryClaims, cases</code> | 38 binding/off/allow/ITEM-04 completed/start-intent/started cross-expiry replay、routing/reserved expiry skip、internal operation_handle与payload-free advanced/original-command inspect、effective-deadline coalesce/immediate-handle/claim/ack/complete/restart |
 | <code>FX-ITEM-34-008</code> <code>.../adversarial-v1.json</code> | Contract exact closed header | 64 security/parity cases + 32 named mutants |
 
 Oracle 不调用 production parser/reducer/digest helper 生成 expected。它独立：

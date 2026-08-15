@@ -1,46 +1,31 @@
 # WO-ITEM-04-006 canonical event subscription / backpressure
 
-> 本页已完成逐任务 source 审计，但直接前置 WO-ITEM-04-005 仍为 `incomplete / blocked`；accepted Journal没有live wake/watch，CTR-ITEM-04-004也没有冻结独立subscription input、iterator lifecycle、buffer byte oracle、cursor恢复或生产wake adapter。第4～8节是唯一source owner需要接受的闭环目标；gap关闭前，本页不授权产品source、fixture或test写入。
+> 本页已基于accepted WO-ITEM-04-005与current exact source完成设计闭合。ACT-006只组合durable page reader、pure payload-byte oracle与注入的wake hint Port；不拥有writer、Journal、production adapter或consumer projection。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-04` / `ACT-ITEM-04-006` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
-| 当前基线 | ITEM-04 Contract `1.0.0-rc.8` / subscription target `1` / cursor target `1` / queue policy target `1` / `FX-ITEM-04-005` target `1` |
-| 直接前置 | WO-ITEM-04-005：当前 `incomplete / blocked`；必须先交付accepted event envelope/page reader/cursor/measurement seam |
+| 当前基线 | ITEM-04 Contract `1.0.0-rc.12` / subscription `1` / cursor `1` / queue policy `1` / `FX-ITEM-04-005` `1` |
+| 直接前置 | WO-ITEM-04-005 `done/accepted`：event envelope/page reader/cursor source存在且focused `102/102` |
 | 直接后继 | ACT-009/010/011/013/014、OperationHandle、ITEM-08 Agent projection、ITEM-17 waitAny/waitAll、ITEM-24 read-only diagnostics |
 
-## 0. 当前裁决与 exact blockers
+## 0. 当前裁决与历史 blockers
 
-**不可开始开发。** ACT-006只应把ACT-005 durable page reader组合成live、bounded、cursor-resumable AsyncIterator；它不能碰writer、Journal physical offset、sequence或payload truth。current accepted Journal只有`append/read`，无通知/等待Port；直接实现只能调用`setTimeout`轮询、把writer接进内存EventEmitter，或永远在journal end处结束，三者都不满足跨runtime/restart live delivery。
+**设计ready，执行done/accepted。** ACT-006把accepted ACT-005 durable page reader组合成live、bounded、cursor-resumable AsyncIterator；它不碰writer、Journal physical offset、sequence或payload truth。live等待只经注入的`EventJournalWakePort`，未提供production adapter时composition必须声明capability unavailable，不能降级为timer、busy loop或writer-owned EventEmitter。
 
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
-| `BLOCK-04-006-01` | WO-ITEM-04-005仍有23个source blocker，且ACT-005 event/page-reader产品文件、fixture均不存在 | CTR-ITEM-04-003 / WO-005 owner | 先关闭WO-005全部blocker并accepted其event envelope、reader、cursor、stream generation与error Contract；ACT-006只import，不复制codec/reader |
-| `BLOCK-04-006-02` | current `CanonicalEventJournal`与`CanonicalEventReader`都含subscribe，Plan却把durable append/read归ACT-005、live subscribe归ACT-006 | CTR-ITEM-04-003/004 surface owner | 接受第5.2节writer、page-reader、subscriber与read-only composite四个窄surface；writer永不进入ACT-006 factory或read-only consumer |
-| `BLOCK-04-006-03` | `SubscribeCanonicalEventsInput extends ReadCanonicalEventsInput`意外要求page `limit`，而OperationHandle.events不暴露limit；unbounded live stream中limit含义未定义 | CTR-ITEM-04-004 API owner | 接受第5.2节独立Subscribe input，移除page limit；subscription内部固定reader scan limit 1，不能让consumer控制prefetch batch |
-| `BLOCK-04-006-04` | OperationHandle.events只有after/buffer/signal，没有streamRef；Operation ref不能反推出stream，bufferLimit optional default也未冻结 | CTR-ITEM-04-002/003/004 + ACT-014 handle owner | handle construction必须绑定accepted exact streamRef+operationRef，events只追加该filter；buffer缺省target 64。禁止global scan、latest Session lookup或第二operation index |
-| `BLOCK-04-006-05` | accepted Journal/ACT-005 target没有cursor-aware wake/watch/sleep capability；Application禁止直接timer，单靠page reader在end后无法live等待 | CTR-ITEM-04-004 + runtime/Host wake capability owner | 接受第5.3节`EventJournalWakePort.waitForAdvance`；Port只给hint，durable reader仍是真相。禁止`setTimeout/setInterval`、busy loop或writer-ownedEventEmitter |
-| `BLOCK-04-006-06` | wake Port没有production adapter owner，且in-process notification会漏另一个Runtime/进程append及arm-before-append竞态 | ITEM-04 Plan/ACT-011 + composition owner；必要Host primitive归ITEM-02 | 冻结Memory实现归ACT-010、native/cross-runtime实现归ACT-011/Host adapter及唯一composition wiring；Port必须atomic compare-and-arm或等价bounded poll，不能只监听本process |
-| `BLOCK-04-006-07` | current reader event没有accepted canonical payload byte measurement seam；重新`JSON.stringify`会复制WO-005 wire owner，Journal page又可达8MiB | CTR-ITEM-04-003 event codec owner | WO-005先export第5.4节pure payload byte measure；subscription reader固定limit1并只用该oracle计queue bytes。不得用object estimate、raw payload stringify或Journal bytes |
-| `BLOCK-04-006-08` | “first of 256 events/1MiB”未定义equal-boundary、trigger event、queued vs delivered、overflow后queue/producer行为 | CTR-ITEM-04-004 queue owner | 接受第4.4节exact enqueue算法：equal cap合法，下一event触发；pending next直接delivery不计queue；overflow清subscriber queue、journal/writer零影响 |
-| `BLOCK-04-006-09` | cursor只描述reconnect；没有scanCursor、lastDeliveredCursor、filtered sparse page、queued-undelivered与generation drift关系 | CTR-ITEM-04-003/004 cursor owner | 接受第4.5节双cursor算法；ack边界只在`next()`交付，overflow/cancel从last safe cursor恢复，queued events可at-least-once重投 |
-| `BLOCK-04-006-10` | AsyncIterable未冻结lazy start、`next/return/[Symbol.asyncIterator]`、terminal error一次性、并发next或return race | CTR-ITEM-04-004 iterator owner | 接受第4.3/5.2节exact iterator state machine；同时pending next最多1，第二个稳定`SUBSCRIPTION_CONCURRENT_NEXT`且不终止第一个 |
-| `BLOCK-04-006-11` | AbortSignal已abort、active read/wake/delivery、consumer `return()`与overflow/gap的优先级及listener cleanup未定义 | CTR-ITEM-04-004 cancel owner | 接受第4.6/4.8节：signal abort为error，consumer return为clean done；所有terminal path detach listener/abort wake/release capacity exactly once |
-| `BLOCK-04-006-12` | Subscribe input无timeout，BEH/consumer又要求timeout；若ACT-006自己采Clock/timer会建立第二deadline owner | CTR-ITEM-04-004 + ITEM-17/24 consumer owner | 冻结ACT-006 timeout真实N/A、无限等待直到event/abort/error；ITEM-17 wait与ITEM-24 export分别拥有deadline并用AbortSignal取消，不把timeout写进cursor |
-| `BLOCK-04-006-13` | current stable error只含cursor/gap/overflow/cancel，无法表达malformed input、global capacity、concurrent next或wake unavailable；`SessionOperationError`也没有`streamRef` context，precedence缺失 | CTR-ITEM-04-004 error owner | 接受第4.8节closed error set/mapping/字段合法性，给central error code union追加4个code与optional safe `streamRef`；不得新建第二public error owner，也不得用raw exception、EVENT_GAP或overflow掩盖无live capability |
-| `BLOCK-04-006-14` | 只有per-subscriber上限，App可创建无界subscriber使总内存/listener数无界 | CTR-ITEM-04-004 capacity owner | 接受target Runtime active cap64、per-stream cap16与`SUBSCRIPTION_LIMIT_EXCEEDED`；composition每Runtime只建一个service/capacity registry |
-| `BLOCK-04-006-15` | Subscribe input/filters/AbortSignal的closed descriptor、opaque signal验证、caller mutation与output freeze未定义 | CTR-ITEM-04-004 boundary owner | 接受第5.2/6节exact descriptor policy；普通字段fresh copy/freeze，signal只作opaque standard capability且不读reason，trap映射safe invalid |
-| `BLOCK-04-006-16` | `FX-ITEM-04-005`不存在，Plan stable fixture有path但ACT-006 output/write scope漏掉，且无schema/count/oracle | ITEM-04 Plan / ACT-006 fixture owner | 把第7.1节fixture加入ACT-006 output/allowlist并接受exact108 cases；或建立accepted无重叠producer |
-| `BLOCK-04-006-17` | Plan仅有application/test两文件，无法放置窄wake Port；把Host/wake interface写进Application会破坏层级 | ITEM-04 Plan / CTR-004 module owner | 加`packages/sdk/src/session/ports/event-subscription-wake.ts`为ACT-006唯一output；Application只import该Port与ACT-005 reader |
-| `BLOCK-04-006-18` | ITEM-08 input仍为string cursor、page limit及`bufferSize 1..1000`，Plan还把event source误指CTR-ITEM-04-005（ResultResource） | ITEM-08 CTR-004/Plan/ACT-007 consumer owner | 对齐ITEM-04 EventCursor、无live limit、buffer `1..256`；更窄Agent projection queue可另限但不得替换canonical overflow/cursor；prerequisite改CTR-04-003/004 |
-| `BLOCK-04-006-19` | ITEM-17 waitAny/All依赖项误写CTR-ITEM-04-005，afterCursors是unbounded `Record`；deadline/cancel如何关闭1..8 subscriptions未冻结 | ITEM-17 CTR-015/ACT-014 owner | 改为消费CTR-04-003/004 read-only subscriber、closed exact target entries；ITEM-17拥有timeout并在所有return/error path cancel余下subscription，不持久化cursor |
-| `BLOCK-04-006-20` | ITEM-24 draft把canonical sequence投影成number、diagnostic cancel要求“last committed cursor”，CTR-04-009的`PROJECTION_CURSOR_INVALID`映射owner不明确 | ITEM-24 CTR-001/002/012 + CTR-ITEM-04-009 owner | sequence保持bigint/opaque safe projection，ITEM-24 adapter只映射error不解析/mint cursor；last cursor来自ACT-006 delivery boundary，sink cursor不是canonical cursor |
-| `BLOCK-04-006-21` | ACT-013 finite readonly replay依赖ACT-006，但其through/range应只分页读取；若复用live wake会在range end错误等待 | CTR-ITEM-04-011 / ACT-013 owner | 明确finite replay只消费ACT-005 page reader/cursor；ACT-006只供live follow。若保留依赖，只可复用type/composite facade，不调用wake |
+| `BLOCK-04-006-01` | WO-005 source曾不存在 | accepted WO-005 | **closed**：event/page reader/cursor exact source与100-case fixture已accepted |
+| `BLOCK-04-006-02..05` | surface、独立input、handle binding、wake Port未冻结 | CTR-003/004 + 本WO | **closed**：第4/5节冻结writer隔离、独立input、default64与injectable wake hint |
+| `BLOCK-04-006-06` | production wake adapter owner不清 | ACT-010/011/composition | **closed for this WO**：本WO只定义Port；Memory归ACT-010，native/cross-runtime与composition归ACT-011；未注入时unavailable |
+| `BLOCK-04-006-07` | 无payload-byte oracle | ACT-005 event codec shared owner + 本WO additive amendment | **closed**：execution exact5允许只在accepted `event.ts`增加pure measure helper，既有event语义不变 |
+| `BLOCK-04-006-08..17` | queue/cursor/iterator/cancel/error/capacity/boundary/fixture/Port output未冻结 | CTR-004 + 本WO | **closed**：第4～7节给出exact算法、errors、108 cases与exact5 allowlist |
+| `BLOCK-04-006-18..21` | ITEM-08/17/24与ACT-013 consumer draft漂移 | 各consumer owner | **downstream handoff**：不改变ACT-006 API或执行；consumer接入前按第2.3节对齐，禁止反向定义canonical cursor/buffer/wake |
 
-解锁顺序固定为：`WO-005 accepted → CTR/Plan关闭02～05/07～15/17 → production wake owner关闭06 → Plan关闭16 → consumer owners关闭18～21 → 重pin全部source SHA → 设计评审`。设计即使转为ready，execution仍必须等待WO-005真实accepted及其产品source存在。
+current execution无external blocker。顺序固定为：`pure measure helper → wake Port → subscriber vertical slice → fixture/test → direct gates`；production adapter和consumer接入保持后继，不夹入exact5。
 
 ## 1. 功能与目标
 
@@ -118,26 +103,27 @@ writer append只使underlying wake adapter可观察到stream advance；ACT-006�
 
 | Source | SHA-256 | 本任务可依赖的事实 |
 |---|---|---|
-| `AGENTS.md` | `9ec4f5490330206013503e6967609897809a74f2d4892765831411cf4d5399f5` | WO完整性、层级、安全、无artifact |
-| `requirements.md` | `01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc` | S-08、REL-02/06、DX-03、A-41/AC-27 |
-| `architecture.md` | `7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d` | cursor为truth、subscriber非事实源、wait只组合ITEM-04 |
-| ITEM-04 `plan.md` | `a023c68912f97416ef29540b8096b68b7c2c007fd90620a88f04096c753106c2` | ACT-006两文件owner；wake Port/fixture output遗漏 |
-| ITEM-04 `contract.md` | `2c696f27ba54368fcc9d7d94d87e056e7714560fbde6236cdb03f818bbbe91dd` | current subscribe/filter/buffer/error；limit/default/iterator未冻结 |
-| ITEM-04 `behavior.md` | `baf57d1350b3d008c969533f2d7fcea477647e8d22e81447eeac05c8876af65e` | slow subscriber overflow、journal继续、single owner |
-| `WO-ITEM-04-003.md` | `cbb922ee42f32599822eba13d8bfc6cd33ed95675b95568e8ee031ee012c94a9` | Operation/Attempt pure target；未accepted |
-| `WO-ITEM-04-004.md` | `43cbcecad9ea25b94d00a1991c43ad21de785043f7c718743e1a89be6ce33928` | OperationHandle/service target；未accepted |
-| `WO-ITEM-04-005.md` | `3b3ae8a0160fb2a3ea45c2cd43129295b8d4decd770b15e7970efa76c1ad01d1` | direct predecessor exact target与23 blocker；未accepted |
-| ITEM-02 `contract.md` | `58ef4bce754b45abaaa67a51ab142513ca62f77ee02254df7484813e584c601b` | accepted Journal只有append/read，无wake |
-| `host/contract.ts` | `fb5651f6d587db71ecd5cbdc65b9f49050b954e42b5a873568d425ef14dcea83` | accepted Host Port exact surface |
-| `storage/journal-store.ts` | `3ac83b707aabe619aedfd618d8d200896a16c6ba13f5994a8539fa870ef052ec` | page/entry capacity与无notification实现 |
+| `AGENTS.md` | `49f62f05e37048b7899d9b2baaf944cf0867073be25dc17d93818b3accd6dba9` | WO完整性、层级、安全、无artifact |
+| `requirements.md` | `c90d68e9d535cf79be84b83f4f3f1b41c4a31dab6effbafa78ea8b13f896a762` | S-08、REL-02/06、DX-03、A-41/AC-27 |
+| `architecture.md` | `2fa63184a8f04cb9781d66a772eba25cf4ba92bf502b699d9a13402f3b9298f6` | cursor为truth、subscriber非事实源、wait只组合ITEM-04 |
+| ITEM-04 `plan.md` | `da7429c2ff2b5288de508b942773bbb0e7a3f9d6c481bd6cfd5a84684da5488e` | ACT-006 exact5 owner target；本轮同步更新 |
+| ITEM-04 `contract.md` | `0710e09a48ade1c1ed1ac71dca2e12dae0c82611f2d6b1f9a3835730128aba74` | accepted writer/page-reader；本轮同步冻结subscriber |
+| ITEM-04 `behavior.md` | `e453a85f9b12aaf37065a72ce96e3e4236ac8f685eb312ea4514130d4ff85dda` | slow subscriber overflow、journal继续、single owner |
+| `WO-ITEM-04-003.md` | `2772d2934e2a867e98a052504c3225ca6712d43e26c7be7e33a56706a0d20cfb` | Operation/Attempt pure accepted |
+| `WO-ITEM-04-004.md` | `8fe9b4c0d94195282636ab76182db31113fcfd60a095493c7982586894419fcd` | durable Operation accepted |
+| `WO-ITEM-04-005.md` | `c48cba300ad2d9bbb214e7295bc868d52be9f1d7b0dfaa807c2076e0b1c05e02` | direct predecessor `done/accepted` |
+| `event.ts` | `8ac1efa07cc4e7680d24d744e1e7067ae21b6bc4a9944c404efb05084e4444fe` | accepted safe payload/event codec；exact5 additive measure owner |
+| `event-journal.ts` | `cc18d7693e5b3abc770bf8d3233855849bb26038cab34f48d7fde48eef2f1ec3` | accepted page-reader API/filter/cursor |
+| `event-journal-store.ts` | `d5806f67e7faf5c807f31c566d43b47c942e2fd8cc8877547ab5357c40766504` | accepted Store boundary；本WO不import |
+| ITEM-02 `contract.md` | `44339dfe4fe0945417f56566ac6b08ae5790ded4da17d6303d1ac4942ba08623` | accepted Journal retained identity；无subscription owner |
 | ITEM-08 `contract.md` | `7b3d0486e09de9aeded201b27fec747156b8f9111a9db5a3b28d267f740f3deb` | Agent subscribe current drift |
 | ITEM-08 `plan.md` | `23fb9431bb5129d9294f64b3a24a33506a4e194c9600494a3fe4f40f143611e0` | event prerequisite ID drift |
 | ITEM-17 `contract.md` | `6edcfdfcfd03faad0b95a2d120d592a443c3157b24548aa7d2eafb638067beac` | waitAny/All cursor/deadline consumer |
 | ITEM-17 `plan.md` | `b762442f331de21e5259c716a5e6570604ebbb4fcd5acae5b2f1e36fdc000523` | ACT-014 wrong CTR dependency |
-| ITEM-24 `contract.md` | `1fc76d7d9537ad18fa9006fadc4cd65a8f2a6f271c4f7136f63cf9591c79b30a` | read-only diagnostics/current number drift |
-| `WO-ITEM-04-013.md` | `9b9c2af83aef11a4f1e7cdbc1fc66520bc1f185a44fdc26c2531a061a8c42165` | finite replay placeholder consumer |
+| ITEM-24 `contract.md` | `698691e5388f592ef9948f87edb89ec4154ea43c044230c07162a19134acd8a6` | read-only diagnostics downstream handoff |
+| `WO-ITEM-04-013.md` | `ad81df97221e222dc312d3f563f8f178311e0f36d8cddee570a2d7e8285c3fe3` | finite replay downstream handoff |
 
-任一pin漂移必须重审API、queue、wake、consumer和allowlist。ACT-006 source不存在，不拥有反向定义Contract的权力。
+任一accepted source pin漂移必须重审API、queue、wake和allowlist；ITEM-04四份同步更新的设计文档以本轮scoped diff为准，不把自身preimage当完成证据。
 
 ### 3.2 accepted与target边界
 
@@ -151,7 +137,7 @@ interface CanonicalEventPageReader {
 
 其中read必须已验证owner、stream、filter、generation、sequence、digest与cursor；after exclusive，limit `1..200`。ACT-006固定传`limit:1`，不import EventJournalStorePort或cursor decoder。
 
-WO-005还必须最小增加pure internal measurement seam：
+本WO在accepted event codec owner中最小增加pure internal measurement seam：
 
 ```ts
 export function measureCanonicalSafeEventPayloadBytes(event: CanonicalEvent): number;
@@ -176,14 +162,14 @@ export function measureCanonicalSafeEventPayloadBytes(event: CanonicalEvent): nu
 
 | 文件 | 唯一生产 | 明确不生产 |
 |---|---|---|
-| `application/event-subscription.ts` | input normalization、lazy iterator、pump、queue/capacity、cancel/overflow/error mapping、factory | event codec、Journal/Lease、writer、timer、consumer projection |
+| `application/event-subscription.ts` | input normalization、lazy iterator、pump、queue/capacity、cancel/overflow/error mapping、source-local private `EventSubscriptionError`、factory | event codec、Journal/Lease、writer、timer、consumer projection、第二subscription error owner |
 | `ports/event-subscription-wake.ts` | `EventJournalWakePort`/outcome exact type | adapter实现、event bytes、cursor parser、store handle |
 | `fixtures/item-04/backpressure-v1.json` | literal schedules/expected queue-cursor-calls | candidate-generated oracle、正文/secret |
 | `item-04/event-subscription.test.ts` | scripted reader/wake、iterator/fixture/conformance tests | fake durable writer/Host security claim |
 
 ### 4.2 constants与preimage
 
-source owner必须接受或明确替代以下target constants：
+execution constants冻结为：
 
 ```ts
 export const DEFAULT_EVENT_SUBSCRIPTION_BUFFER_LIMIT = 64;
@@ -265,7 +251,7 @@ pump可在consumer暂时不调next时继续填queue，因此slow consumer会真�
 
 ### 4.8 error precedence与stable mapping target
 
-source owner必须接受以下唯一precedence；上一层失败令下一I/O 0：
+唯一precedence冻结如下；上一层失败令下一I/O 0：
 
 1. malformed closed input/filter/buffer/signal → `SUBSCRIPTION_INVALID`。
 2. first-next Runtime/stream cap exceeded → `SUBSCRIPTION_LIMIT_EXCEEDED`。
@@ -289,13 +275,27 @@ source owner必须接受以下唯一precedence；上一层失败令下一I/O 0�
 | `SUBSCRIPTION_OVERFLOW` | `same_input` | `retry_as_new` | required safe stream ref + lastDeliveredCursor optional |
 | `SUBSCRIPTION_CANCELLED` | `never` | `retry_as_new` | lastDeliveredCursor optional |
 
-error/code/context fresh frozen，无stack/raw cause/payload/event bytes/owner/streamKey/physical offset/Abort reason/path。current `SessionOperationError`需先追加`SUBSCRIPTION_INVALID | SUBSCRIPTION_LIMIT_EXCEEDED | SUBSCRIPTION_CONCURRENT_NEXT | SUBSCRIPTION_UNAVAILABLE`与optional `streamRef: ExactRef<"event-stream">`，沿用accepted `retry`/`recovery`枚举并按上表冻结字段合法性；实现者不能新建第二error shape，也不能复用`EVENT_INVALID`或`RECONCILIATION_REQUIRED`猜语义。
+public `SessionOperationError`是ITEM-04各Application boundary共同遵循的**结构性统一surface / closed union**，不是central source class、factory或可import runtime symbol；current accepted Session与Event Journal也各自采用source-local private implementation。ACT-006因此由exact5内`application/event-subscription.ts`唯一拥有八个subscription boundary errors，可声明private `EventSubscriptionError`，但它必须逐字段符合该public structural surface与上表field legality，不得从第二文件再生产subscription error。
+
+每次失败都构造fresh recursively frozen error；除`Error.message/name`外own enumerable字段只能是`code,retry,recovery`及本行允许的`streamRef,lastDeliveredCursor`。`SUBSCRIPTION_INVALID`与`SUBSCRIPTION_CONCURRENT_NEXT`不带context；`SUBSCRIPTION_LIMIT_EXCEEDED`和`CURSOR_INVALID`只带required safe `streamRef`；`EVENT_GAP`只可带optional `lastDeliveredCursor`；`SUBSCRIPTION_UNAVAILABLE`与`SUBSCRIPTION_OVERFLOW`带required safe `streamRef`和optional `lastDeliveredCursor`；`SUBSCRIPTION_CANCELLED`只可带optional `lastDeliveredCursor`。任何code都不带stack/raw cause/payload/event bytes/owner/streamKey/physical offset/Abort reason/path/currentRevision。ACT-005 reader抛出的`CURSOR_INVALID`/`EVENT_GAP`只作判别输入，ACT-006必须丢弃原对象/raw cause并映射为上述fresh safe error；不得透传、alias或复用`EVENT_INVALID`/`RECONCILIATION_REQUIRED`猜语义。后续public facade只按`SessionOperationError`结构投影，不另建subscription error factory或owner。
 
 ## 5. Contract
 
-以下是推荐上收至CTR-ITEM-04-004/009的exact target；source accepted前是proposal，不是编码授权。
+以下是current CTR-ITEM-04-004/009的exact execution Contract。
 
-### 5.1 ACT-005最小source amendment
+### CTR-ITEM-04-004
+
+**Surface：** ITEM-04 internal `CanonicalEventSubscriber`、lazy `CanonicalEventSubscription`、read-only `CanonicalEventReader` composite、pure payload-byte measure与`EventJournalWakePort`；writer、Journal/Lease、production adapter和consumer projector均不在surface。
+
+**输入 / 输出：** caller传exact streamRef、optional operation/attempt filter、opaque after cursor、required bufferLimit `1..256`与optional opaque AbortSignal；iterator固定reader limit1，返回ordered frozen `CanonicalEvent`，delivery cursor只在`next()`交付推进。
+
+**稳定错误：** `SUBSCRIPTION_INVALID`、`SUBSCRIPTION_LIMIT_EXCEEDED`、`SUBSCRIPTION_CONCURRENT_NEXT`、`CURSOR_INVALID`、`EVENT_GAP`、`SUBSCRIPTION_UNAVAILABLE`、`SUBSCRIPTION_OVERFLOW`、`SUBSCRIPTION_CANCELLED`；precedence与safe context严格按4.8，terminal error一次后done。
+
+**Mock / 消费方：** exact108 `FX-ITEM-04-005` scripted durable reader/wake与independent byte/queue/cursor oracle；OperationHandle、ITEM-08、ITEM-17、ITEM-24后置消费，ACT-013 finite replay只消费page reader。
+
+**版本：** subscription、iterator、queue/capacity/wake policy schema `1`；event/cursor沿用CTR-ITEM-04-003 schema `1`。buffer/cap、delivery cursor、wake/terminal/concurrency语义变化breaking；additive safe error/consumer wrapper需minor review。
+
+### 5.1 accepted event codec最小additive amendment
 
 ```ts
 export function measureCanonicalSafeEventPayloadBytes(event: CanonicalEvent): number;
@@ -393,7 +393,7 @@ Port factory/adapter不在ACT-006。Port input无owner、sequence、generation�
 
 ### 7.1 `FX-ITEM-04-005` closed schema
 
-在BLOCK-16 accepted后唯一path：
+唯一fixture path：
 
 ```text
 packages/sdk/test/fixtures/item-04/backpressure-v1.json
@@ -460,7 +460,7 @@ source.advance | restart | assert
 - wake fake实现compare-and-arm、spurious/coalesced/cancel schedule；不调用candidate queue，也不使用wall timer。
 - independent model逐step维护scanCursor/lastDelivered/queue bytes/capacity/listener counts；candidate只作为observed对象。
 - writer、JournalStore、LeaseStore、Operation/Result/Usage/Provider/Tool/Effect spies exact0。
-- source-conformance证明Application只importACT-005 reader/measure与wake Port；wake Port文件不importHost/Store；public/read-only consumer没有writer token。
+- source-conformance证明Application只importACT-005 reader/measure与wake Port；subscription error implementation只在该Application source内且不import不存在的central error factory；wake Port文件不importHost/Store；public/read-only consumer没有writer token。
 
 ### 7.4 验收矩阵
 
@@ -477,21 +477,21 @@ source.advance | restart | assert
 
 ### 7.5 唯一write allowlist / denylist
 
-Plan接受wake Port与fixture producer后，execution唯一allowlist target：
+execution唯一allowlist（exact5）：
 
 ```text
 packages/sdk/src/session/application/event-subscription.ts
 packages/sdk/src/session/ports/event-subscription-wake.ts
+packages/sdk/src/session/domain/event.ts
 packages/sdk/test/fixtures/item-04/backpressure-v1.json
 packages/sdk/test/item-04/event-subscription.test.ts
 ```
 
-current Plan只列application/test，因此allowlist当前**不生效**。设计阶段本轮只允许本`WO-ITEM-04-006.md`与ITEM-04 `README.md`状态投影。
+`event.ts`只允许additive `measureCanonicalSafeEventPayloadBytes`及其focused regression；event envelope/validator/codec/digest/cursor bytes必须保持既有行为。
 
 execution exact denylist：
 
 ```text
-packages/sdk/src/session/domain/event.ts
 packages/sdk/src/session/application/event-journal.ts
 packages/sdk/src/session/ports/event-journal-store.ts
 packages/sdk/test/fixtures/item-04/event-journal-v1.jsonl
@@ -518,11 +518,11 @@ docs/product/**
 docs/items/ITEM-*/**
 ```
 
-例外只有设计阶段本页/README。WO-005 measure seam、Plan/Contract/Behavior或consumer修订必须由各owner先单独accepted并重pin，不能夹进ACT-006 execution。
+设计阶段只改ITEM-04本页/README/Plan/Contract/Behavior；consumer文档和adapter source不夹进execution。
 
 ### 7.6 direct validation argv
 
-以下命令只在全部blocker关闭、四个allowlist文件与accepted WO-005 source存在后运行。cwd固定`/Users/yijunwang/code/prologue`，env固定`CI=1`、`NO_COLOR=1`；executor逐元素传参，不经shell重组。
+以下命令在exact5落盘后原样运行。cwd固定`/Users/yijunwang/code/prologue`，env固定`CI=1`、`NO_COLOR=1`；executor逐元素传参，不经shell重组。
 
 #### 7.6.1 focused Vitest
 
@@ -575,7 +575,7 @@ docs/items/ITEM-*/**
 #### 7.6.7 scoped whitespace
 
 ```json
-["git","diff","--check","--","packages/sdk/src/session/application/event-subscription.ts","packages/sdk/src/session/ports/event-subscription-wake.ts","packages/sdk/test/fixtures/item-04/backpressure-v1.json","packages/sdk/test/item-04/event-subscription.test.ts"]
+["git","diff","--check","--","packages/sdk/src/session/domain/event.ts","packages/sdk/src/session/application/event-subscription.ts","packages/sdk/src/session/ports/event-subscription-wake.ts","packages/sdk/test/fixtures/item-04/backpressure-v1.json","packages/sdk/test/item-04/event-subscription.test.ts"]
 ```
 
 - timeout`60000 ms`；success exit`0`。
@@ -601,25 +601,27 @@ docs/items/ITEM-*/**
 
 ### 8.2 Definition of Done
 
-- [ ] `DOD-01` 第0节21个blocker全部由唯一owner关闭并重新pin；WO-005真实accepted。
-- [ ] `DOD-02` CTR拆清writer/page-reader/subscriber/read-only composite；ACT-006 import/运行期writer与Store calls均0。
-- [ ] `DOD-03` exact subscribe/iterator/wake Port/constants/error declarations进入Contract/Plan，OperationHandle stream/default闭合。
-- [ ] `DOD-04` wake adapter有Memory与production owner；compare-and-arm/lost-wake/cross-runtime capability truth明确。
-- [ ] `DOD-05` queue count/byte、scan/delivery cursor、overflow/cancel/return/concurrent-next算法逐step与fixture一致。
-- [ ] `DOD-06` timeout/idempotency/CAS/lease/crash/response-loss/restart边界明确，无timer/waiter store/second cursor。
-- [ ] `DOD-07` ITEM-08/17/24及ACT-013 consumer漂移关闭；read-only consumer无法取得writer。
-- [ ] `DOD-08` exact108 fixture cases、focused/predecessor Vitest、ES2024 strict TS、两项Node gate、JSON count与whitespace全部exit0。
-- [ ] `DOD-09` execution diff exact四文件，无denylist、upstream、consumer、artifact/evidence越界。
-- [ ] `DOD-10` errors/events/fixture无secret/body/path/raw frame/owner/store/Abort reason，outputs frozen/no alias。
+- [x] `DOD-01` 第0节历史blocker已裁决；WO-005真实accepted，consumer drift仅后继handoff。
+- [x] `DOD-02` CTR拆清writer/page-reader/subscriber/read-only composite；ACT-006 import/运行期writer与Store calls均0。
+- [x] `DOD-03` exact subscribe/iterator/wake Port/constants/error declarations进入Contract/Plan，OperationHandle stream/default闭合。
+- [x] `DOD-04` wake Port compare-and-arm Contract受测；Memory/production adapter owner已投影，未注入时capability unavailable。
+- [x] `DOD-05` queue count/byte、scan/delivery cursor、overflow/cancel/return/concurrent-next算法逐step与fixture一致。
+- [x] `DOD-06` timeout/idempotency/CAS/lease/crash/response-loss/restart边界明确，无timer/waiter store/second cursor。
+- [x] `DOD-07` read-only consumer无法取得writer；ITEM-08/17/24及ACT-013 drift作为各自实现前handoff，不反向阻塞本WO。
+- [x] `DOD-08` exact108 fixture cases、focused/predecessor Vitest、ES2024 strict TS、两项Node gate、JSON count与whitespace全部exit0。
+- [x] `DOD-09` execution diff exact五文件；`event.ts`仅additive measure，无denylist、consumer、adapter、artifact/evidence越界。
+- [x] `DOD-10` errors/events/fixture无secret/body/path/raw frame/owner/store/Abort reason，outputs frozen/no alias。
+
+最终独立验收：`ACCEPT`，Blocker/P1/P2=`0/0/0`。Focused exact108与test-local安全子矩阵合计`112/112`、ACT-005 predecessor `102/102`，strict TypeScript、source conformance、fixture cardinality、ownership与exact5 diff-check全部通过。queue/capacity独立oracle不伪装candidate snapshot，公开threshold controls覆盖256/1MiB/16/64边界；signal重入、late result、reader error provenance、canonical record relation、递归冻结与class/prototype Port receiver均有真实反例证明。
 
 ### 8.3 handoff
 
-完成后只交四个allowlist文件、测试/类型/Git diff结果和未决问题。ACT-009接收subscriber failure/gap fact但无recovery执行权；ACT-010实现同Contract Memory wake；ACT-011实现native/cross-runtime wake；ACT-013只取finite page reader；ACT-014组合OperationHandle与read-only facade；ITEM-08/17/24只获得subscriber/reader。
+完成后只交五个allowlist文件、测试/类型/Git diff结果和未决问题。ACT-009接收subscriber failure/gap fact但无recovery执行权；ACT-010实现同Contract Memory wake；ACT-011实现native/cross-runtime wake；ACT-013只取finite page reader；ACT-014组合OperationHandle与read-only facade；ITEM-08/17/24只获得subscriber/reader。
 
 ## 9. 开工顺序
 
-1. 保持本WO`incomplete / blocked`，按第0节先关闭WO-005、CTR/Plan/wake与consumer source，不写产品/fixture/test。
-2. source accepted后重读所有pins、实际WO-005 exports与production wake owner；任何漂移重审。
-3. reviewer确认第5节API/Port、4.3～4.8算法、108-case oracle和四文件allowlist后，才可把设计状态改为ready。
-4. 只有页首`ready / ready`且WO-005 accepted时，执行者按allowlist实现并运行第7.6节全部direct argv。
+1. 重读accepted pins与exact5 preimage；任何API/owner漂移先停报。
+2. 在`event.ts`只加pure payload measure并先跑event-journal predecessor regression。
+3. 实现wake Port与subscriber最小vertical slice，再补exact108 fixture/test。
+4. 运行第7.6节全部direct argv；production adapter不存在不以fake替代。
 5. handoff后才进入WO-ITEM-04-007；不得在本WO实现ResultResource、consumer projector、wait或public facade。

@@ -32,5 +32,6 @@
 | 16 | [WO-ITEM-17-015](./work-orders/WO-ITEM-17-015.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-17-016-A](./work-orders/WO-ITEM-17-016-A.md) | `incomplete` | `blocked` |
 | 18 | [WO-ITEM-17-016-B](./work-orders/WO-ITEM-17-016-B.md) | `incomplete` | `blocked` |
+| 19 | [WO-ITEM-17-017](./work-orders/WO-ITEM-17-017.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

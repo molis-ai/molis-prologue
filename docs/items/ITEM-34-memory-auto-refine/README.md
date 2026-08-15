@@ -21,22 +21,39 @@
 | 真相 / 写入 | 唯一 owner | ITEM-34 只做什么 |
 |---|---|---|
 | Memory entry、candidate、query、accept/update/delete、retention | **ITEM-19** | 通过 refinement-route typed Port 准备候选、只读查重、逐条提交/inspect promotion；generic consent accept必须拒绝此route；不持有 repository |
-| Operation / Attempt / automatic delivery claim / terminal / reconciliation | **ITEM-04** | public start 返回其 <code>OperationHandle</code>；automatic redelivery先replay typed claim，completed/started truth跨expiry保持不变；ITEM-34唯一拥有candidate-preparation/execution/progress三个领域schema、codec、reducer与safe projection，ITEM-04只在一个aggregate revision写owner core+三条ordered opaque extension outcomes，不建立第二Job/Attempt/delivery/projection ledger |
+| Operation / Attempt / automatic delivery claim / terminal / reconciliation | **ITEM-04** | explicit public start 返回其 <code>OperationHandle</code>；automatic redelivery由 WO-007 先 replay typed claim，再调用 WO-003 internal dispatcher；WO-003通过 ITEM-04 narrow owner verify确认durable start_intent并以同一claimKey访问Operation ledger，completed/started truth跨expiry保持不变；ITEM-34唯一拥有candidate-preparation/execution/progress三个领域schema、codec、reducer与safe projection，ITEM-04只在一个aggregate revision写owner core+三条ordered opaque extension outcomes，不建立第二Job/Attempt/delivery/projection ledger |
 | Session replay / ResultResource 正文读取与draft cleanup | **ITEM-04** | public request解析为authorized snapshot，再签发repeatable bounded UTF-8 view；WO-004只消费aggregate cleanup seed，create/replay prepared后winner携完整recovered staging binding reserve Effect；requestRelease携完整ITEM-34-validated effectBinding，owner验自己proof后执行/回显fingerprint；不deep import/raw read/direct delete |
 | ProductFunction / Model Call / credential | **ITEM-05 / ITEM-03** | 只返回 untrusted content / kind / confidence / source ordinal；scope、retention、provenance 与 validation 由 owner 派生 |
 | manual confirmation / Pending receipt | **ITEM-10** | 先由stable subset/selection/time/budget/Clock计算manual fingerprint并单向派生ITEM-10 fp/key，才消费pure descriptor；aggregate CAS冻结intent与expected Pending/descriptor，winner才创建SelectionSpec/request Pending；descriptor/receipt不反向进manual fp，cancel/timeout aggregate terminal优先 |
 | policy / approval hard floor 与内容安全分类 | **ITEM-12 / ITEM-24** | ITEM-34 只纯求交 exact receipts；secret / private-path / instruction scan 必须早于 candidate persistence |
 | turn / archive / scheduled background trigger | **ITEM-08 / ITEM-25** | 薄 adapter + 统一 coalescing identity；scheduled job 使用 typed action 与 claim / ack / complete，不混同 heartbeat |
-| refinement policy、TriggerPolicyBinding、owner-snapshot set projection/digest、PlanSpec / SelectionSpec / logical projections | **ITEM-34** | TriggerPolicyBinding 以 owner+automatic trigger+targetScope 单 current CAS row解析 exact policy；只拥有 deterministic source-set compilation、candidate checkpoint、execution/progress语义与canonical bytes，authorized snapshot/receipt及physical aggregate truth仍唯一属于 ITEM-04 |
+| refinement policy、TriggerPolicyBinding、internal automatic dispatch boundary、owner-snapshot set projection/digest、PlanSpec / SelectionSpec / logical projections | **ITEM-34** | TriggerPolicyBinding 以 owner+automatic trigger+targetScope 单 current CAS row解析 exact policy；public facade只接explicit command并返回handle，automatic adapter只消费closed <code>operation_handle &#124; claim_state_advanced</code>结果；只拥有 deterministic source-set compilation、candidate checkpoint、execution/progress语义与canonical bytes，authorized snapshot/receipt及physical aggregate truth仍唯一属于 ITEM-04 |
 
 ```text
-App / owner-issued trigger
-  -> runtime.memory.refinement
-  -> explicit policyRef OR ITEM-04 automatic delivery claim
-     + ITEM-34 current TriggerPolicyBinding exact routing
-  -> request fingerprint + owner Clock effective deadline/coalescing
+explicit App command
+  -> public runtime.memory.refinement.start(explicit)
+  -> exact policyRef + request fingerprint + owner Clock effective deadline/coalescing
   -> ITEM-04 Operation/initial Attempt
   -> immediately return OperationHandle
+
+automatic owner-issued signal
+  -> WO-007 thin trigger adapter
+  -> ITEM-04 reserve/replay typed automatic delivery claim
+     -> completed: exact replay; started: continue the same Operation
+     -> new/reserved: current Clock/lease/expiry admission first; expired skips on the
+        same claim with binding/policy calls=0; only valid claims resolve current
+        ITEM-34 TriggerPolicyBinding + exact policy, then ITEM-04 bindRouting freezes them
+     -> routing_bound/replay: never reread binding/policy; only current Clock/lease/expiry
+        admission, then valid routing calls ITEM-04 bindStartIntent
+     -> start_intent_bound/replay: reuse its frozen admission/start facts across expiry
+  -> only from start_intent_bound, WO-007 builds the exact automatic command
+  -> WO-003 internal dispatchAutomaticStart
+     -> operation_handle: WO-007 bindStarted/completes the same claim and consumes that handle
+     -> payload-free claim_state_advanced: WO-007 uses only the original command
+        claimId + requestFingerprint to inspect ITEM-04 delivery truth and accepts only
+        a matching started/completed replay
+
+both paths converge on the same ITEM-04 Operation
   -> inside Operation: authorized source snapshot + bounded UTF-8 capability
      + resolved fingerprint
   -> rule extractor or ITEM-05 typed ProductFunction
@@ -61,7 +78,7 @@ App / owner-issued trigger
 
 ## 当前 source 审计与状态裁决
 
-2026-08-11 审计时，ITEM-34 产品目标文件均不存在；以下 owner Contract / source revision 也尚未同时闭合：ITEM-04 <code>OperationHandle</code>、automatic typed delivery claim、Attempt reconcile、authorized snapshot/bounded UTF-8 read与draft cleanup，ITEM-19 refinement-route candidate preparation/acceptance/handoff/closed inspection，ITEM-05 typed extractor terminal linkage，ITEM-10 SelectionSpec-bound confirmation/cancel，ITEM-12 / 24 memory-draft policy/content receipts，以及 ITEM-25 typed scheduled-job action。因而九份 WO 均为 `incomplete / blocked`。这不是待执行者自行补齐的细节；每份 WO 已写明唯一 gap owner、最小修订和 exact unlock。
+2026-08-11 审计时，ITEM-34 产品目标文件均不存在；以下 owner Contract / source revision 也尚未同时闭合：ITEM-04 <code>OperationHandle</code>、automatic typed delivery claim及其read-only bound-intent verification、Attempt reconcile、authorized snapshot/bounded UTF-8 read与draft cleanup，ITEM-19 refinement-route candidate preparation/acceptance/handoff/closed inspection，ITEM-05 typed extractor terminal linkage，ITEM-10 SelectionSpec-bound confirmation/cancel，ITEM-12 / 24 memory-draft policy/content receipts，以及 ITEM-25 typed scheduled-job action。因而九份 WO 均为 `incomplete / blocked`。这不是待执行者自行补齐的细节；每份 WO 已写明唯一 gap owner、最小修订和 exact unlock。
 
 特别地：当前 `CTR-ITEM-19-009 prepareExtraction` 只接受 source/policy/target，不能接收 ITEM-34 产出的 closed candidate payload；existing generic consent accept也不是 refinement authority。ITEM-19必须新增且唯一拥有 <code>route="memory_refinement_v1"</code> prepare/accept/inspect seam。当前架构也只声明 `@prologue/sdk/memory` / `runtime.memory`，没有第二个 `@prologue/sdk/memory-refine` 产品面；本 Item 只做既有facade additive extension。
 

@@ -1,6 +1,262 @@
 # ITEM-10 HITL 与 Effect Contract
 
-Contract version `2`. Public HITL 入口属于 `@prologue/sdk/agent`；internal `EffectPipeline` 是 ITEM-14/15/21/23/28 的唯一副作用 application contract。全部等人状态只使用一个 durable `pending` kind；`pending-input` / `decision-gate` 仅是迁移期读取 alias，canonical write/event/output 不再产生旧 kind。owner 由 Runtime 派生。
+Contract version `2`. Public HITL 入口属于 `@prologue/sdk/agent`；internal `EffectPipeline` 是 ITEM-14/15/21/23/28 的唯一副作用 application contract。全部等人状态只使用一个 durable `pending` kind；`pending-input` / `decision-gate` 仅是迁移期读取 alias，canonical write/event/output 不再产生旧 kind。owner 由 Runtime 派生。ACT-ITEM-10-001 pure Domain foundation现已`done/accepted`；后继不得复制其record decoder、projection或edge table。
+
+## CTR-ITEM-10-000 Pure Domain foundation（ACT-ITEM-10-001）
+
+ACT-001 先交付 internal-only、schema `1` 的 `PendingRecordV1` / `EffectRecordV1`、closed decoder、安全 projection 和 pure proposal reducer。它不新增 package public export；后继 application/repository 是唯一 commit owner。`ExactRef<K>` 只 type-import ITEM-02 `kernel/identity.ts`，value 校验只调用 ITEM-06 accepted `validateExactRef`；`CanonicalJson`（本文既有逻辑名 `CanonicalValue` 的当前物理 type owner）只 type-import ITEM-05 `kernel/contract-schema.ts`。Effect record 逐字消费 CTR-ITEM-12-001 与 CTR-ITEM-10-004 / X-01 已冻结的 capability / effect-class literal vocabulary，但 `agent/domain` 不 import `policy/domain`，不导出重复类型，也不复制 Policy classifier。
+
+```ts
+interface PendingOptionV1 {
+  readonly id: string;
+  readonly value: string;
+}
+
+type PendingRecordV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"pending">; // ref.revision 是唯一 record revision
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly state: PendingState;
+  readonly kind: PendingKind;
+  readonly safePromptSummary: string;
+  readonly expiresAt: string;
+  readonly textMaxUtf8Bytes?: number;       // 只允许 text
+  readonly options?: readonly PendingOptionV1[]; // 只允许 single_choice
+  readonly effectRef?: ExactRef<"effect">; // 只允许 effect_approval
+}>;
+
+type EffectAuthorizationSourceV1 = "policy" | "approval";
+interface EffectRecordV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"effect">; // ref.revision 是唯一 record revision
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly capability:
+    | Readonly<{ kind: "path"; operation: "read" | "list" | "search" | "create" | "write" | "delete" }>
+    | Readonly<{ kind: "process"; operation: "execute" }>
+    | Readonly<{ kind: "network"; operation: "connect" }>
+    | Readonly<{ kind: "tool"; operation: "invoke" }>;
+  readonly implementationRef: ExactRef<EffectImplementationKind>;
+  readonly effectClass: "safe_read" | "mutating_local" | "mutating_external" | "user_visible_effect" | "unknown";
+  readonly state: EffectState;
+  readonly inputHash: `sha256:${string}`;
+  readonly expiresAt?: string;
+  readonly permissionSnapshotRef: ExactRef<"permission-snapshot">;
+  readonly policyReceiptRef?: ExactRef<"policy-receipt">;
+  readonly approvalPendingRef?: ExactRef<"pending">;
+  readonly authorizationSource?: EffectAuthorizationSourceV1;
+  readonly grantRef?: ExactRef<"authorization-grant">;
+  readonly fenceRef?: ExactRef<"dispatch-fence">;
+  readonly terminalReceiptRef?: ExactRef<"effect-receipt">;
+  readonly denialReceiptRef?: ExactRef<"denial-receipt">;
+  readonly denialReasonCode?: string;
+}
+```
+
+`PendingRecordV1` 的 kind-specific shape 是 closed union：`text` 必有 `textMaxUtf8Bytes` 且无 options/effectRef；`single_choice` 必有 `1..64` 个options，option id/value均分别唯一；`confirmation` 无options/effectRef并接受boolean command；`effect_approval` 必有 effectRef且无text/options。只有`open`可响应、取消或expiry；record不保存响应正文，accepted response只存在于transient proposal，后继receipt/resource owner决定其durable representation。
+
+Pending bounds exact：option id UTF-8 `1..128` bytes且regex `^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$`；option value UTF-8 `1..4096` bytes、无NUL/control/unpaired surrogate；safePromptSummary UTF-8 `0..512` bytes、无NUL/control/unpaired surrogate；textMaxUtf8Bytes integer `1..65536`，response text必须不超过该值且无NUL/unpaired surrogate。`expiresAt`必须exact canonical UTC `YYYY-MM-DDTHH:mm:ss.sssZ`，同时通过Date parse且`new Date(value).toISOString() === value`；record/projector逐值保留该string，不引入ms时间语义。bounded reasonCode使用lower-kebab ASCII、UTF-8 `1..128` bytes。Effect inputHash只接受`sha256:<64 lowercase hex>`，implementation kind exact为CTR-ITEM-10-004七种lower-kebab literal。所有revision integer `1..2147483647`且拒绝`-0`。
+
+`EffectRecordV1` state-specific refs 也是 closed：`prepared` 没有 policy/approval/grant/fence/terminal/denial facts；`awaiting-approval` 必有 policyReceiptRef + approvalPendingRef；`authorized` 必有 policyReceiptRef + authorizationSource，`approval` source 还必须有 approvalPendingRef + grantRef，`policy` source 不得有 grantRef；`dispatching` 及其后继保留 authorization facts并必有 fenceRef；`succeeded|failed` 另必有 terminalReceiptRef；`reconciliation-required` 不得有 terminalReceiptRef；`denied` 无 grant/fence/terminalReceiptRef，可带 bounded denial fact；`cancelled` 不得有 fence/terminal/denial receipt，且已存在 grant 只作为失效历史 ref。`approvalPendingRef`是approval issuance ref，不是current Pending revision pointer：canonical create固定revision 1，later后仍保留该ref。Decoder只验证单record内的exact ref shape、revision范围和state-specific optional-field absence；Pending/Effect 的same id/session/operation/effect identity与issuance/current relation必须由pair reducer同时看到两个record后验证。Effect record保存 `PrepareEffectInput.expiresAt` 的immutable optional copy，采用与Pending相同的canonical UTC string规则；全部transition逐值保留，safe projector不把它加入CTR-ITEM-10-004 snapshot。
+
+```ts
+type PendingResponseCommandV1 =
+  | Readonly<{ kind: "text"; text: string }>
+  | Readonly<{ kind: "single_choice"; optionId: string }>
+  | Readonly<{ kind: "confirmation"; confirmed: boolean }>
+  | Readonly<{ kind: "allow" }>
+  | Readonly<{ kind: "adjust"; canonicalInput: CanonicalJson }>
+  | Readonly<{ kind: "deny"; reasonCode?: string }>
+  | Readonly<{ kind: "later" }>;
+
+type AcceptedPendingResponseV1 =
+  | Readonly<{ kind: "text"; text: string }>
+  | Readonly<{ kind: "single_choice"; optionId: string; selectedValue: string }>
+  | Readonly<{ kind: "confirmation"; confirmed: boolean }>
+  | Readonly<{ kind: "allow" }>
+  | Readonly<{ kind: "adjust"; canonicalInput: CanonicalJson }>
+  | Readonly<{ kind: "deny"; reasonCode?: string }>
+  | Readonly<{ kind: "later" }>;
+
+interface PendingRecordTransitionProposalV1 {
+  readonly proposalKind: "pending-transition";
+  readonly beforePendingRef: ExactRef<"pending">;
+  readonly afterPending: PendingRecordV1;
+  readonly acceptedResponse?: AcceptedPendingResponseV1;
+  readonly effectMutation?: Readonly<{
+    beforeEffectRef: ExactRef<"effect">;
+    afterEffect: EffectRecordV1;
+  }>;
+}
+
+interface PendingAdjustmentIntentProposalV1 {
+  readonly proposalKind: "adjustment-intent";
+  readonly beforePendingRef: ExactRef<"pending">;
+  readonly afterPending: PendingRecordV1;
+  readonly acceptedResponse: Readonly<{ kind: "adjust"; canonicalInput: CanonicalJson }>;
+  readonly adjustmentIntent: Readonly<{ beforeEffectRef: ExactRef<"effect"> }>;
+}
+
+type PendingTransitionProposalV1 =
+  | PendingRecordTransitionProposalV1
+  | PendingAdjustmentIntentProposalV1;
+
+interface PendingCreationProposalV1 {
+  readonly pendingCreate: PendingRecordV1;
+  readonly beforeEffectRef: ExactRef<"effect">;
+  readonly afterEffect: EffectRecordV1;
+}
+
+interface EffectTransitionProposalV1 {
+  readonly beforeEffectRef: ExactRef<"effect">;
+  readonly afterEffect: EffectRecordV1;
+}
+
+type HitlDomainErrorCodeV1 =
+  | "PENDING_INVALID" | "PENDING_NOT_FOUND" | "PENDING_STALE_REVISION"
+  | "PENDING_NOT_OPEN" | "PENDING_KIND_MISMATCH" | "PENDING_RESPONSE_INVALID"
+  | "PENDING_EFFECT_MISMATCH" | "PENDING_REVISION_EXHAUSTED"
+  | "EFFECT_INVALID" | "EFFECT_NOT_FOUND" | "EFFECT_STALE_REVISION"
+  | "EFFECT_INVALID_TRANSITION" | "EFFECT_REVISION_EXHAUSTED";
+
+type HitlDomainResultV1<T> =
+  | Readonly<{ status: "ok"; value: T }>
+  | Readonly<{
+      status: "error";
+      code: Exclude<HitlDomainErrorCodeV1, "PENDING_STALE_REVISION" | "EFFECT_STALE_REVISION">;
+    }>
+  | Readonly<{
+      status: "error";
+      code: "PENDING_STALE_REVISION" | "EFFECT_STALE_REVISION";
+      currentRevision: number;
+    }>;
+```
+
+ACT-001 exports exact value functions `decodePendingRecordV1`、`projectPendingSnapshotV1`、`proposePendingTransitionV1` from `pending.ts`, and `decodeEffectRecordV1`、`projectEffectSnapshotV1`、`proposeEffectTransitionV1`、`proposePendingBoundEffectTransitionV1` from `effect.ts`. 最后一个是source-internal narrow helper，唯一consumer为`pending.ts`且不进入package export；它拥有全部approval-linked Effect edge，避免pending.ts复制Effect state table。Each accepts `unknown`, returns a fresh recursively frozen `HitlDomainResultV1<T>`, and never throws for hostile input。Internal record永不直接作为public snapshot返回；projector总是创建detached、与CTR-ITEM-10-001/004 byte-compatible的safe snapshot，`snapshot.revision === snapshot.ref.revision === record.ref.revision`。Pending projection只由single_choice options派生`optionIds`，不输出machine value；confirmation不伪造options；expiresAt逐字输出record string。Effect projection不增加任何CTR-004字段。Projectors永不输出 accepted response中的canonical input/selectedValue、denial detail或 dependency cause。
+
+`proposePendingTransitionV1` 的 closed outer input一般为`{record, command, boundEffect?}`；创建approval的唯一特例为`{pendingCreate, command:{kind:"open-effect-approval",policyReceiptRef}, boundEffect}`。command 只允许：
+
+- `open-effect-approval`：pendingCreate必须是Application-supplied、ref revision=1的new open `effect_approval` record；boundEffect必须prepared；
+- `{kind:"respond", pendingRef, response, approvalFacts?}`；普通三种 kind 不得有 approvalFacts；single_choice command只含optionId，reducer从冻结options解析并在acceptedResponse内填selectedValue，caller不能重复提供value；confirmation command/accepted response都是confirmed:boolean。Effect response对应facts exact为allow+grantRef、deny+optional denialReceiptRef；adjust与later无approvalFacts；
+- `{kind:"cancel", pendingRef, reasonCode?}`；
+- `{kind:"expire", pendingRef}`，Clock 是否到期是 Application-supplied fact，Domain 不读时间。
+
+`effect_approval` 的 boundEffect 必须为current `awaiting-approval`，Pending.effectRef exact指向current Effect，Effect.approvalPendingRef与Pending ref同id且是revision-1 issuance ref，session/operation exact匹配；普通Pending禁止boundEffect。发生Effect mutation时`afterPending.effectRef === afterEffect.ref`，afterEffect保留issuance approvalPendingRef。allow → Pending resolved + Effect authorized(approval)；deny → Pending resolved + Effect denied；later → 只产生Pending open(new revision)，Effect零写；cancel → Pending cancelled + Effect cancelled；expire → Pending expired + Effect denied(reason=`approval-expired`)。adjust只返回`proposalKind:"adjustment-intent"`：Pending resolved、acceptedResponse携带detached CanonicalJson、`adjustmentIntent.beforeEffectRef`指向current Effect，且afterPending.effectRef预指向该Effect的下一revision；它不含afterEffect，不能单独commit。Pending或bound Effect revision已耗尽时分别返回对应`*_REVISION_EXHAUSTED`，不产出悬空next ref。普通text/single_choice/confirmation匹配后只把Pending置resolved。
+
+下表是`effect.ts`唯一内部edge table；标为pair-only的edge只能由`proposePendingTransitionV1`调用source-internal `proposePendingBoundEffectTransitionV1`并包进cross-record proposal，standalone `proposeEffectTransitionV1({record,command})`必须拒绝这些command。其余edge才属于standalone Effect proposal：
+
+| before | command | after |
+|---|---|---|
+| prepared | pair-only `request-approval(policyReceiptRef,pending)` | awaiting-approval + new open effect_approval Pending |
+| prepared | `authorize-by-policy(policyReceiptRef)` | authorized(policy) |
+| prepared | `deny(reasonCode,denialReceiptRef?)` | denied |
+| prepared / authorized | `cancel(reasonCode?)` | cancelled |
+| awaiting-approval | pair-only `deny/expire/cancel` | denied / cancelled |
+| awaiting-approval | pair-only `authorize-by-approval(grantRef)` | authorized(approval) |
+| prepared / awaiting-approval / authorized | `commit-adjusted-prepared(inputHash)` | prepared(new revision, authority cleared) |
+| authorized | `begin-dispatch(fenceRef)` | dispatching |
+| dispatching | `settle-succeeded(effectReceiptRef)` | succeeded |
+| dispatching | `settle-failed(effectReceiptRef)` | failed |
+| dispatching | `require-reconciliation` | reconciliation-required |
+| reconciliation-required | `reconcile-succeeded(effectReceiptRef)` | succeeded |
+| reconciliation-required | `reconcile-failed(effectReceiptRef)` | failed |
+| reconciliation-required | `keep-reconciliation` | reconciliation-required no-change |
+
+`request-approval` edge只由`proposePendingTransitionV1`的`open-effect-approval` command调用；pendingCreate.effectRef预指向afterEffect.ref，afterEffect.approvalPendingRef exact等于该revision-1 issuance ref，session/operation双向一致。它返回`PendingCreationProposalV1`，后继repository必须一次atomic create+update；standalone Effect reducer不接受该edge。
+
+未列 state/command 组合全部 `EFFECT_INVALID_TRANSITION`；terminal record 没有 transition。Applied proposals always preserve id/session/operation/expiresAt and increment each changed record ref revision exactly by one；`keep-reconciliation` 返回 frozen no-change proposal，before/after exact同一revision，不能借此重放executor。`later` only increments Pending，Effect record/inputHash/policyReceipt/issuance ref/expiresAt全部零写，不产生grant或expiry extension。`commit-adjusted-prepared`只接收ACT-002已计算的合法inputHash，不接收canonical input；它支持prepared、awaiting-approval和无fence authorized，以覆盖首次adjust与BEH-008已批准input adjust，并清除policy/approval/authorization/grant/fence/terminal/denial facts，同时保留effect identity、permission snapshot与expiresAt。ACT-003必须把Pending adjustment intent、ACT-002 hash结果和该Effect proposal做exact relation复验后一次atomic commit；adjustment intent本身不得持久化。没有`restart` command：重启后ACT-001只closed-decode/project已提交record，不改变state、不产生executor replay proposal；startup classification/commit归WO-004。No reducer mints refs, hashes, grants, fences or receipts.
+
+Stable pure-domain codes are `PENDING_INVALID`、`PENDING_NOT_FOUND`、`PENDING_STALE_REVISION(currentRevision)`、`PENDING_NOT_OPEN`、`PENDING_KIND_MISMATCH`、`PENDING_RESPONSE_INVALID`、`PENDING_EFFECT_MISMATCH`、`PENDING_REVISION_EXHAUSTED`、`EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_STALE_REVISION(currentRevision)`、`EFFECT_INVALID_TRANSITION`、`EFFECT_REVISION_EXHAUSTED`. Errors only contain code；currentRevision只在两个stale code存在。Dependency errors/raw cause/body/path/canonical input are never copied. Public error mapping remains CTR-ITEM-10-006 owner of WO-003/005.
+
+Error precedence exact：Pending先preflight/decode record，再preflight/decode command；outer只确认`boundEffect`键是否存在，不先读取其nested value。随后依次检查command ref id/revision、open、kind compatibility与response bounds/issued option；只有这些通过后，存在的boundEffect才调用Effect decoder，hostile或invalid值固定`EFFECT_INVALID`，再检查binding relation。`effect_approval`缺boundEffect、ordinary Pending带valid boundEffect、或identity/issuance不匹配均`PENDING_EFFECT_MISMATCH`。因此Pending semantic precedence为`PENDING_NOT_FOUND/PENDING_STALE_REVISION → PENDING_NOT_OPEN → PENDING_KIND_MISMATCH → PENDING_RESPONSE_INVALID → EFFECT_INVALID → PENDING_EFFECT_MISMATCH`。Effect随后查state/command edge (`EFFECT_INVALID_TRANSITION`)；最后在applied前检查revision exhaustion。任何较早失败后续validator/reducer调用数为0。
+
+### CTR-ITEM-10-000-A Effect identity candidate extension（ACT-002，非冻结Contract）
+
+ACT-002的候选internal surface只能落在`packages/sdk/src/kernel/effect-identity.ts`，不新增package/public export，不修改CTR-ITEM-10-001～010。下列边界已裁决，但因两个accepted owner seam缺失，精确function/type names与implementation allowlist尚未冻结，不构成开工授权。
+
+```ts
+interface ComputeEffectIdentityInputV1 {
+  readonly schemaVersion: 1;
+  readonly owner: OwnerScope; // 只接受Runtime-derived internal fact
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly capability: CapabilityDescriptor;
+  readonly implementationRef: ExactRef<EffectImplementationKind>;
+  readonly canonicalInput: CanonicalJson;
+  readonly permissionSnapshotHash: `sha256:${string}`;
+}
+
+interface EffectIdentityV1 {
+  readonly schemaVersion: 1;
+  readonly ownerNamespaceDigest: `sha256:${string}`;
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly capability: CapabilityDescriptor;
+  readonly implementationRef: ExactRef<EffectImplementationKind>;
+  readonly inputHash: `sha256:${string}`;
+  readonly permissionSnapshotHash: `sha256:${string}`;
+  readonly fingerprint: `sha256:${string}`;
+}
+
+interface ComputeEffectRequestFingerprintInputV1 {
+  readonly schemaVersion: 1;
+  readonly identity: EffectIdentityV1;
+  readonly effectRef: ExactRef<"effect">; // revision在这里绑定
+  readonly effectClass: EffectClass;
+  readonly expiresAt?: string;
+}
+
+interface EffectRequestFingerprintV1 {
+  readonly schemaVersion: 1;
+  readonly effectIdentityFingerprint: `sha256:${string}`;
+  readonly effectRef: ExactRef<"effect">;
+  readonly effectClass: EffectClass;
+  readonly expiresAt: string | null;
+  readonly fingerprint: `sha256:${string}`;
+}
+```
+
+`CapabilityDescriptor`/`EffectClass`/`EffectImplementationKind`上述只是对accepted CTR-ITEM-12-001、X-01与CTR-ITEM-10-004 vocabulary的逻辑引用，kernel module不导出重复type owner或Policy classifier。Identity exact绑定Architecture §9的`owner + session + operation + capability + exact implementation ref + canonical input hash + permission snapshot hash`。`effectRef`/revision、`effectClass`和`expiresAt`只进request fingerprint，不进identity；state、idempotency key、PolicyReceipt、Grant、Fence、Receipt与Clock reading两者均排除。
+
+候选canonical preimage version/order固定为：
+
+```text
+inputHash = sha256Digest(
+  UTF8("prologue-effect-canonical-input-v1\0")
+  || FRAME(acceptedCanonicalJsonBytes(canonicalInput))
+)
+
+identityFingerprint = sha256Digest(
+  UTF8("prologue-effect-identity-v1\0")
+  || FRAME(UTF8(ownerNamespaceDigest))
+  || FRAME(canonicalExactRefBytes(sessionRef, "session"))
+  || FRAME(canonicalExactRefBytes(operationRef, "operation"))
+  || FRAME(acceptedCanonicalJsonBytes(canonicalCapability))
+  || FRAME(canonicalExactRefBytes(implementationRef, implementationRef.kind))
+  || FRAME(UTF8(inputHash))
+  || FRAME(UTF8(permissionSnapshotHash))
+)
+
+requestFingerprint = sha256Digest(
+  UTF8("prologue-effect-request-v1\0")
+  || FRAME(UTF8(identityFingerprint))
+  || FRAME(canonicalExactRefBytes(effectRef, "effect"))
+  || FRAME(UTF8(effectClass))
+  || OPTIONAL_UTF8(expiresAt) // absent=0x00，present=0x01||FRAME(UTF8(value))
+)
+```
+
+`FRAME` 是4-byte unsigned big-endian length + exact bytes。SHA只调用ITEM-02 accepted `sha256Digest`；owner只经ITEM-02 accepted `deriveOwnerNamespaceDigest`；refs只经ITEM-06 accepted `validateExactRef`/`canonicalExactRefBytes`；canonical input/capability bytes只经ITEM-05 owner待accepted的单一JCS seam。Permission snapshot必须是语义owner签发的exact lowercase digest，`permissionSnapshotRef`、PolicyReceipt digest或ITEM-10自行hash均不能替代。
+
+候选函数均同步接受`unknown`，返回fresh recursively frozen closed result；malformed/extra/missing/symbol/inherited/accessor/class/null-prototype/sparse/cycle/throwing/revoked Proxy、unsafe Unicode/number/ref/digest/UTC string、depth `>64`、nodes `>100000`或canonical bytes `>1048576`均是safe invalid，getter读取0，dependency throw/raw cause/input/body/path/owner不进error。它不读Clock/random/env/path，不做I/O/CAS/Host/Policy求值/authority assert/ref mint，Mock与production必须调用同一函数。
+
+Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input重算identity，把新`inputHash`交给`commit-adjusted-prepared`，再以next Effect exact revision重算request fingerprint并做relation recheck + atomic commit。即使canonical input hash不变，next revision也使request fingerprint变化；旧grant不得复活。
+
+当前blocker exact为：
+
+1. `BLOCK-10-002-01`（已关闭）：ITEM-05 WO-002-A已`done/accepted`，唯一source为`packages/sdk/src/kernel/canonical-json.ts#encodeCanonicalJsonValueV1`，冻结path/signature/version/bounds/descriptor behavior并通过fresh scoped review；ITEM-10只消费，不得复制recursive sort/`JSON.stringify`实现。
+2. `BLOCK-10-002-02`：accepted ITEM-12没有permission-snapshot hash value/source/version。解锁必须由对应语义owner冻结immutable exact snapshot digest，且Application能与exact snapshot ref做relation复验；ITEM-10不得以ref/digest shape自证authority。
 
 ## CTR-ITEM-10-001 Public commands and identity
 

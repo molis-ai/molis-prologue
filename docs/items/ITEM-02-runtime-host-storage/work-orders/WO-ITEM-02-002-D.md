@@ -5,7 +5,7 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-02` / `ACT-ITEM-02-002-D` |
-| Design anchor / revision | `shared-kernel-ref-owner-v1` / `1` |
+| Design anchor / revision | `shared-kernel-ref-owner-v1` / `2`（revision 1 source migration accepted；revision 2 checkpoint oracle correction ready） |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M1` |
@@ -13,6 +13,7 @@
 | Contract / Behavior | `CTR-ITEM-02-001`、`CTR-ITEM-02-002`；`BEH-ITEM-02-002/003/011` |
 | 已完成前置 | `WO-ITEM-02-001`、`WO-ITEM-02-002`、`WO-ITEM-02-002-A`、`WO-ITEM-02-005-A` 均 `done` |
 | 解锁消费者 | `WO-ITEM-04-001-A`；继而 `WO-ITEM-04-002`、`WO-ITEM-01-003` |
+| Historical checkpoint correction | `ready / ready`；产品allowlist empty，测试only修正CASE-02的identity-vs-topology scope |
 
 ## 1. 功能与目标
 
@@ -122,13 +123,15 @@ export type { ExactRef, OwnerScope } from "../kernel/identity.js";
 - 必须使用 NodeNext `.js` specifier；禁止 runtime import/export、barrel或 deep alias。
 - 其余 `host/contract.ts` declarations与顺序 byte-for-byte semantic-equivalent；尤其 Port、receipt、error、Clock、SecureContent、Host protocol不变。
 
+上述code block与“exact”在revision 1只冻结identity compatibility edge，不是对`host/contract.ts`未来全部ImportDeclaration数量的永久限制。后续accepted WO-ITEM-13-001与WO-ITEM-12-008已分别增加`AuthorizedRootPort`、`PolicyReceiptPort`的separate type-only imports与`PrologueHost` readonly composition；它们不改变本节identity import/re-export，也不取得`ExactRef`/`OwnerScope` owner。
+
 ### 4.3 单一 owner oracle
 
 new contract test必须用 installed TypeScript `5.9.3` compiler API读取 `packages/sdk/src/**/*.ts` 的 regular files并检查 AST：
 
 1. 名为 `ExactRef` / `OwnerScope` 的 `type alias | interface | class | enum` declaration各恰好一次，且都在 `kernel/identity.ts`。
 2. 两个 declarations 与 §4.1 AST shape exact；不存在 declaration merging或 value-space同名 binding。
-3. `host/contract.ts` 有 exact type-only import与type-only named re-export，无 local declaration、runtime import/re-export。
+3. `host/contract.ts` 有恰好一条identity type-only named import与恰好一条identity type-only named re-export；其余imports必须全部type-only且exact匹配已accepted topology闭集。无local declaration、runtime import/re-export、任意specifier或Host-owned Port shadow。
 4. `identity.ts` 不 import `host/**`、`storage/**`、`session/**`、adapter/provider；现有唯一 production import仍是 `./sha256.js`。
 5. transpile before/after semantic oracle证明新增 nodes不发出 runtime statement；Host module runtime export set不因本任务增加。
 6. compile-time assignments证明从 kernel与Host compatibility path取得的两份 type双向 assignable；invalid kind/id/revision/owner field type按 `@ts-expect-error` exact fail。
@@ -159,7 +162,7 @@ Shared identity value types：
 
 Host compatibility：
 
-- **Surface：** `host/contract.ts` exact type-only named import + named re-export；无 local declaration、runtime export或 public package metadata变化。
+- **Surface：** `host/contract.ts` exact identity type-only named import + named re-export；其他imports只允许Contract登记的accepted Port type-only composition闭集。无 local declaration、runtime export、Port shadow/re-export或 public package metadata变化。
 - **输入 / 输出：** existing consumer source从原 Host module specifier取得与kernel declaration双向assignable的两个 types；new Domain consumer直接从kernel import。
 - **稳定错误：** 无 runtime error；duplicate/local/value export、kernel反向依赖或compatibility compile失败使 focused validation fail closed。
 - **Mock / 消费方：** independent TypeScript AST/transpile/compile oracle；现有 Host Port source与 ITEM-04 amendment是消费者。
@@ -199,7 +202,7 @@ Host compatibility：
 
 ### 7.2 正向、负向与边界 cases
 
-- 正向：两个 kernel imports、两个 Host compatibility imports、现有 Host Port declarations strict compile；runtime transpile不增加 export。
+- 正向：两个 kernel imports、两个 Host compatibility imports、current Host exact identity import/re-export、accepted `AuthorizedRootPort`/`PolicyReceiptPort` separate type-only imports与现有 Host Port declarations strict compile；runtime transpile不增加 export。
 - 负向：fixture-root synthetic source分别放置 duplicate alias/interface/class/enum、Host local alias、runtime re-export、wrong field/optional/generic、kernel→Host import，均 exact fail。
 - 边界：只出现 type reference不算 declaration；同名 property/string/comment不误报；CR/BOM/malformed TS/parse diagnostic fail closed。
 - 恢复：中断后从 source bytes重跑；不接受 partial migration。两次与并发 test run输出等价且无 shared cache。
@@ -268,3 +271,45 @@ Vitest与tsc必须放在同一个只读 zero-drift wrapper中顺序 spawn。wrap
 3. 将 exact aliases移入 `identity.ts`，再把 Host local declarations改为 type import/re-export；不碰其他 declarations。
 4. 在 exact CI/NO_COLOR zero-drift wrapper中跑 direct Vitest、direct strict tsc、scoped whitespace/status。
 5. reviewer记录 post-amendment SHA、确认 unresolved `[]`，标 `done`；向 WO04-001-A交付 exact source paths、shapes与 digests，不创建额外结果目录。
+
+## 10. Historical integration checkpoint P1 oracle correction（2026-08-14）
+
+### 10.1 Root cause 与 owner 裁决
+
+revision 1的CASE-02把当时`host/contract.ts`的机械快照实现为`imports.length === 1`。后续两条accepted topology delegation合法改变了Host composition：WO-ITEM-02-008-A/WO-ITEM-13-001加入`AuthorizedRootPort`，WO-ITEM-02-008-B/WO-ITEM-12-008加入`PolicyReceiptPort`；current三个ImportDeclaration全部type-only，而identity names仍只从`kernel/identity.ts`进入，唯一type re-export也未变。失败因此是旧oracle越权锁住整个Host topology，不是第二`ExactRef` owner。
+
+裁决是不迁移两个Port declaration owner。把它们搬入`host/contract.ts`会违反accepted ITEM-12/13 owner与“Host只compose、不shadow”，并制造第二Port source。CASE-02 revision 2必须改为：
+
+1. identity import恰好一条，specifier=`../kernel/identity.js`，clause type-only、无default/alias，named bindings exact ordered `AppIdentity, ExactRef, OwnerScope`；
+2. identity export恰好一条，specifier同上，declaration type-only，named bindings exact ordered `ExactRef, OwnerScope`；
+3. 其余imports全部为type-only、无default/alias/duplicate，并exact等于current accepted topology闭集：`../agent/ports/authorized-root-port.js#AuthorizedRootPort`、`../policy/ports/policy-receipt-port.js#PolicyReceiptPort`；
+4. 继续拒绝local/duplicate/value-space `ExactRef`或`OwnerScope`、任何runtime import/export、任意额外specifier/binding与`kernel/identity.ts → host/**`反向边。CASE-02不重复解释root/receipt行为；它们仍由ITEM-13/12 focused topology gates拥有。
+
+这是owner oracle scope correction与accepted Contract投影，不改变public、Port、Host protocol/wire、runtime、capability/command/ACL或fixture schema。
+
+### 10.2 Exact correction allowlist
+
+产品write allowlist：empty。唯一test write path：
+
+```text
+packages/sdk/test/item-02/shared-kernel-type-owner.test.ts
+```
+
+`packages/sdk/src/host/contract.ts`、两个Port source、`kernel/identity.ts`、`FX-ITEM-02-012`、其他tests、package/API report、Rust与docs以外source全部deny。新topology若需第四import，必须先由ITEM-02 Contract与对应owner delegation显式扩闭集，不能放宽为任意type-only import。
+
+### 10.3 Direct correction gates
+
+全部`cwd=/Users/yijunwang/code/prologue`、`CI=1 NO_COLOR=1`、expected exit`0`：
+
+1. Focused owner：`node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-02/shared-kernel-type-owner.test.ts`；CASE-02须在current三条type-only imports上通过，并保持duplicate/local/runtime/kernel-reverse negative mutants。
+2. Accepted topology regression：`node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts packages/sdk/test/item-13/p0/authorized-root-lifecycle.test.ts packages/sdk/test/item-12/p0/policy-receipt.test.ts`；root/receipt Port composition与23/8 adapter surface不回退。
+3. Strict：沿用§7.4 exact ES2024 NodeNext argv，并额外包含`packages/sdk/src/agent/ports/authorized-root-port.ts`、`packages/sdk/src/policy/ports/policy-receipt-port.ts`；diagnostic 0。
+4. Architecture：`node scripts/check-architecture.mjs --verify-only`；scanner与fixture不改、无exemption。
+5. Scoped：`git diff --check -- packages/sdk/test/item-02/shared-kernel-type-owner.test.ts`，且scoped diff只改变`assertHostCompatibility`及其必要test-local accepted-import constants/assertions。
+
+### 10.4 Correction DoD / handoff
+
+- [ ] `ExactRef<K>` / `OwnerScope`仍各自只在`kernel/identity.ts`声明，Host compatibility import/re-export exact且runtime emission 0。
+- [ ] current两个accepted Port imports均type-only、exact闭集、各自owner不变；任意第四import、value import、alias、duplicate或unknown binding fail closed。
+- [ ] focused、topology regression、strict、architecture与scoped gates全部通过；fixture/product/runtime diff为0。
+- [ ] fresh scoped review Blocker/P1=0后，才可把revision 2 correction标accepted并创建historical product integration checkpoint。

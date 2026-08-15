@@ -76,7 +76,7 @@ Parent Agent 或 App 创建 assignment 后 spawn，订阅 child 安全事件，�
 
 ## CTR-ITEM-17-010 Versioning
 
-Subagent snapshot、parent envelope、permission intersection、worker lease 与 synthesis ordering 均版本化。放宽 child 可见上下文/权限、改变 cancel propagation 或 reclaim 条件属于 breaking/security change。
+Subagent snapshot、ParentLink/current permission relation、parent envelope、permission intersection、worker lease 与 synthesis ordering 均版本化。改变 authoritative child locator/current writer、放宽 child 可见上下文/权限、改变 attach/replace/restart、cancel propagation 或 reclaim 条件属于 breaking/security change。
 
 ## CTR-ITEM-17-011 Intervention（P1）
 
@@ -142,6 +142,22 @@ interface SessionOrchestrationFacade {
 ```
 
 P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 safe-ref 继承是 P1。Fork 只复制冻结 anchor 之前的 committed history、被授权的 safe refs 与 execution-profile ceiling。Running Turn、unresolved Pending、one-shot grant、secret/credential、root capability、unknown Effect 和 executable attachment 永不继承。`all` 表示全部已提交且仍获授权的历史，不是安全能力全量复制；`anchored` 缺 anchor 或 cursor gap 时整体 fail closed。该 facade 只编排 ITEM-04 Session service；ITEM-14 只拥有系统 Tool adapter。跨执行位置 handoff 是 ITEM-26 P2 语义，不得与 Fork 或 ITEM-29 responsibility delivery 混合。
+
+## CTR-ITEM-17-018 Child permission-current ownership（owner boundary frozen；exact surface blocked）
+
+**唯一 locator / owner：** child/Subagent 可执行 context 的 authoritative locator与mutable state owner固定为 `ExactRef<"subagent-run">`。一个child context恰有一个current `ExactRef<"permission-snapshot">`，且这条binding只能内嵌在同一`subagent-run` aggregate/mutation owner中。`childSessionRef`、`childOperationRef`、Task assignment、result/event/receipt、ITEM-12 content row/reference edge，以及未来可能存在的child `agent-run`均不是current writer；若child loop需要独立`agent-run`，它只能由accepted一对一映射消费本binding，不能再持有current ref或从live latest恢复。
+
+**ParentLink：** `ParentLink` 是随`subagent-run`首次durable commit后不可替换的parent/task lineage，不是permission content、composition receipt或第二current relation。它必须让owner在不扫描TaskBoard/event/latest的前提下定位authoritative parent execution context；当前候选字段只有`parentSessionRef/parentOperationRef/assignmentRef`，尚不能证明root `agent-run`或未来parent `subagent-run` locator，因此exact schema/映射仍blocked。实现不得从Adeptify `parentNodeId/origin:planned_child`、同Session、Operation latest或assignment反推出缺失locator。
+
+**Attach precondition：** ITEM-17不签发、解析或重算permission aggregate。initial attach与显式narrowing replace只可消费source owner已验证的四组事实：(1) authoritative parent current owner冻结并经ITEM-12复验的parent snapshot `ref + hash`；(2) ITEM-07 authoritative composition中与同一ParentLink/assignment绑定的child requested narrowing；(3) ITEM-12已发布、完整性/source/subset preflight通过，且stored parent lineage exact等于前述`ref + hash`的candidate；(4) observed `subagent-run` state/current relation。caller hash、profile名、rule-set fingerprint、PolicyReceipt、approval/fence/lease或live latest均不满足前置。相等subset可接受，任一维扩大必须在child可执行、Session/Operation claim或Effect之前原子拒绝；exact aggregate source/cardinality仍归ITEM-07/12/20，不在本Contract猜测。
+
+**CAS / relation revision：** initial attach必须与child首次可执行state及immutable ParentLink在同一`subagent-run` owner CAS中线性化；可以存在published但未attach的historical candidate，但不能存在可claim/execute且无current binding的child。replace只允许owner Contract未来明确的显式narrowing/recomposition boundary，同时核对observed child state revision与独立permission relation revision；一个winner原子换ref并只推进relation revision，loser零写且不得silent rebase。无关queue/claim/wait/control/result mutation不推进relation revision。initial数值、上限、wire shape与replace lifecycle eligibility尚未冻结。
+
+**Replay / restart：** same idempotency identity与same canonical binding input只inspect/replay原winner；同key异input冲突。commit后response loss与Runtime restart只从exact `subagent-run` durable state及其同owner mutation fact恢复current ref、relation revision与ParentLink。恢复时ITEM-12 latest/list、content edge、ITEM-07 receipt、ITEM-04 Operation/journal、Character/Skill live registry读取均为零；source/Host在每次use仍由ITEM-12重验，失败不能令ITEM-17自动选另一个candidate或改写current。
+
+**ITEM-12 read / bounded lineage：** ITEM-17必须给ITEM-12一个只读、owner-derived、exact-child current-binding view；before/after读取必须返回同一child locator、current ref与relation revision，任一missing/change/replace都fail closed。该view无attach/replace/list/latest/repository/owner override。P0沿既有`spawn depth=1`只允许`child subagent-run → root agent-run`一条parent edge；cycle、第二parent或更深lineage fail closed。P1 nested child的exact depth/total-node/overflow semantics未accepted，不能借Adeptify无hop bound的TaskBoard traversal补猜。
+
+**Precise accepted unblock：** 当前只冻结上述owner与不变量；现有`SubagentSnapshot`/`PreparedSubagent`/`ParentLink` shape不能作为permission-current implementation source。ITEM-07当前source已把root `AgentResolutionReceipt.ref`收敛为composition locator，receipt不含candidate/current，但其WO仍是`incomplete/blocked`；进入exact child Contract前仍必须依次accepted：(a) ITEM-07 child requested-narrowing composition binding exact关联ParentLink/assignment；(b) ITEM-08 exact root current read；(c) ITEM-17让ParentLink exact定位authoritative parent context；(d) ITEM-08/17 child `agent-run`存在性、一对一生命周期与startup eligibility，明确只有`subagent-run`写current；(e) ITEM-20逐mode INLINE/FORK/finite/standalone locator与owner；(f) ITEM-12 exact before/after read Port和expected lifecycle stale error；(g) 如启用P1 nested child，由ITEM-17另行冻结bounds/cycle/overflow。完成前不得冻结DTO/Port版本、stable errors、codec、relation revision数值范围、fixture、产品文件allowlist或test argv。
 
 ## 完整 public / port signatures
 
@@ -458,4 +474,4 @@ Public facades 无 owner/principal override；owner 由 Runtime 注入。所有 
 
 safeContext 无 transcript/path/secret。
 
-Subagent/ParentLink/result、worker lease、intervention、branch lineage、synthesis 与 external delegation projection schemas 各自版本化。权限求交、cancel propagation、waiting-input owner、reclaim、logical ordering/failure policy、external grant/attestation/unknown-result 变化为 breaking/security review；P1/P2 capability 默认 unavailable。
+Subagent/ParentLink/current permission relation/result、worker lease、intervention、branch lineage、synthesis 与 external delegation projection schemas 各自版本化。authoritative child locator/current writer、attach/replace/restart、权限求交、cancel propagation、waiting-input owner、reclaim、logical ordering/failure policy、external grant/attestation/unknown-result 变化为 breaking/security review；P1/P2 capability 默认 unavailable。

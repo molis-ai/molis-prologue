@@ -4,6 +4,10 @@
 
 ITEM-04 canonical event append 先完成 schema/基础 redaction；本 Item 从已提交 source event 投影 audit/telemetry。关键安全事件在 durable audit receipt 前不得宣称相关 effect commit；每个 Operation 的 sequence/cursor 由 ITEM-04 保证，本 Item 不创建第二 journal。
 
+`WO-ITEM-24-001-A` 只实现纯值校验/投影：适用 `BEH-ITEM-24-002/004/007` 的 schema 子集。`BEH-ITEM-24-003/005/006/008～013` 需要 I/O、sink、scan 或 release checker，对本切片为 N/A。
+
+001-A schema 子集冻结：deny-key 递归扫描 own-enumerable 对象，`{wrap:{secret:1}}` → `OBS_PAYLOAD_REDACTED`；sequence 在 fixture 里是十进制字符串，运行时为 `bigint`，比较前 coerce 到 `1n..9223372036854775807n`；`listOwnedErrorCatalogEntries` 返回表序 10 行，`indexErrorCatalog` 返回 `ErrorCatalogIndexV1`；三条 HAPPY-AUDIT 行必须抄输入 `auditGate`；`schemas.ts` 不出现 `sourceEventRef`。BEH-004/012 与 CTR-012 现用的 `sourceEventRef` 幂等键留待后继 projector WO 纠偏，本切片不改那些后继条款正文。
+
 ### BEH-ITEM-24-001 — happy path
 
 Given 一个含 model、tool、approval 与 completion receipt 的 Operation

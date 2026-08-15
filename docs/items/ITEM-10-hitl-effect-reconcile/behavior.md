@@ -12,12 +12,37 @@ awaiting-approval
   ├ allow → authorized
   ├ adjust → prepared(new revision)
   ├ deny/expiry → denied
-  ├ later → awaiting-approval(new revision)
+  ├ later → awaiting-approval(Effect unchanged; Pending new revision)
   └ operation cancel → cancelled
 authorized → dispatching | cancelled(before fence)
 dispatching → succeeded | failed | reconciliation-required
 reconciliation-required → succeeded | failed | reconciliation-required
 ```
+
+### 1.1 ACT-ITEM-10-001 pure proposal boundary（已`done/accepted`）
+
+ACT-001只证明closed record/command经pure reducer得到什么proposal，不证明proposal已提交。每个changed record的`ExactRef.revision`恰好`+1`；proposal携带before ref，后继repository必须把涉及的Pending/Effect作为一个atomic commit校验。两个并发caller可从同一before计算两个valid proposal，这不产生winner；CAS winner、idempotency receipt、outbox与restart recovery归WO-003/004。
+
+Pending行为冻结为：
+
+- text只接受bounded text；single_choice command只含optionId，reducer必须从冻结options exact解析selectedValue并放入accepted canonical response；confirmation exact为confirmed:boolean且无machine options；kind不匹配一律零变化。
+- effect allow把Pending置resolved并提议Effect authorized；adjust只把旧Pending置resolved、携带detached canonical input并返回不可单独提交的adjustment intent，不产出Effect/hash，ACT-003必须经ACT-002算hash后调用`commit-adjusted-prepared`并把两者一次atomic commit；deny置resolved+denied；later只产生新open Pending revision，Effect/issuance ref零写且不授权、不延expiry；cancel/expiry分别产生cancelled/cancelled和expired/denied pair proposal。
+- 普通Pending的cancel/expiry只改变Pending；terminal Pending不能再响应、later、cancel或expiry。
+
+Effect legal edge exact采用Contract §CTR-ITEM-10-000 table；未列state/command、terminal reopen、dispatching cancel/authorize/retry、reconciliation自动retry全部稳定拒绝。`keep-reconciliation`是唯一reconciliation→自身的no-change proposal，不触发执行。
+
+prepared Effect进入awaiting时，Application提供revision-1 open effect_approval Pending record；reducer只验证并返回`pendingCreate + afterEffect` proposal，后继必须atomic create/update。它不mint Pending ref，也不允许先单写awaiting Effect留下悬空approvalPendingRef。
+
+decoder/projector先做plain closed descriptor preflight，再调用accepted ref validator；capability/effect-class按CTR-004/X-01冻结literal做本record closed membership，不import Policy Domain或复制classifier。extra/missing/symbol/inherited/accessor/class/null-prototype/sparse array/throwing或revoked Proxy均closed error，getter读取0次。输出fresh recursively frozen且不alias input；Pending projection只有optionIds和原expiresAt string，不含selectedValue/text/adjust canonical input；Effect record逐值保留optional expiresAt，projection仍不增加CTR-004字段；safe output也不含raw option label、path、secret或dependency cause。
+
+### 1.2 ACT-ITEM-10-002 identity/fingerprint candidate boundary（当前`incomplete/blocked`）
+
+- Identity只绑定Architecture §9的七类fact：Runtime-derived owner、session、operation、canonical capability、exact implementation ref、canonical input hash、permission snapshot hash。`effectClass`、Effect exact ref/revision与expiry属于request fingerprint，不属于Effect identity；state、idempotency key、PolicyReceipt、Grant、Fence和terminal receipt两者都不包含。
+- Object insertion order不影响canonical input hash；任一identity fact变化必须改identity fingerprint。任一identity fingerprint、Effect ref/revision、effectClass或expiry变化必须改request fingerprint。
+- Adjust消费WO-001的detached adjustment intent，重算input/identity，再用next Effect revision重算request fingerprint；WO-003只能把新input hash交给`commit-adjusted-prepared`并做atomic relation commit。旧grant绑定旧request fingerprint/ref revision，无论输入是否canonical-equivalent都不得复用。
+- 候选函数必须同步、pure、descriptor-safe、non-throwing、fresh recursively frozen；对getter/Proxy/cycle/sparse/unsafe Unicode/number/超限input都是closed safe error，getter读取0。不读Clock/random/env/path，不做I/O/CAS/Host/Policy求值/权威校验/ref mint。
+- Kill/restart只丢失未使用的pure value，不产生durable partial fact；并发同input得到byte-identical value但不产生winner。Public event/error/log不得输出canonical input、owner、path、secret或raw dependency cause。
+- 当前仍不可执行：ITEM-05 callable accepted JCS/canonical bytes value seam已由WO-002-A交付，`BLOCK-10-002-01`关闭；permission-snapshot hash truth仍无accepted owner。Exact ref不能替代snapshot hash，ITEM-10也不得自签permission digest。
 
 ## 2. Behavior matrix
 
@@ -33,12 +58,14 @@ reconciliation-required → succeeded | failed | reconciliation-required
 | BEH-ITEM-10-008 | Hook/Gate adjust已批准Effect input | 新Effect revision/hash，旧grant/fence不匹配；重新policy/approval；executor旧调用=0 |
 | BEH-ITEM-10-009 | reconcile提供valid/invalid/unknown proof | valid durable receipt→known terminal；invalid error且保持reconcile；unknown保持reconcile；auto replay=0 |
 
+ACT-001 对上表只交付纯状态部分：001覆盖确认前的proposal与legal edge，不覆盖grant/fence/executor count；003覆盖cancel/expiry/unknown proposal，不覆盖Clock、timeout classifier或restart；004不覆盖durable idempotency；005只证明同输入可重算和authorized/reconcile分类，不冒充kill/restart；006只证明竞争proposal共享before ref，不证明CAS winner；009只证明unknown保持reconcile，proof authority与terminal commit后置。
+
 ## 3. Pending details
 
-- text 最大 bytes、single_choice option set、confirmation boolean 与 effect_approval decision union 由创建 snapshot 冻结；response 不可改变 Pending schema。
-- `later` 只产生新 open Pending revision 并保留原 Effect；不生成 Grant、不执行、不自动延长 expiry。
+- text 最大 bytes、single_choice option set、confirmation boolean 与 effect_approval decision union 由创建 snapshot 冻结；response 不可改变 Pending schema。Single choice caller只提交optionId，reducer从冻结record解析canonical selectedValue；label不进入机器语义。
+- `later` 只产生新open Pending revision并保留原Effect；Effect.approvalPendingRef是revision-1 issuance ref，按same id关联current Pending，不生成Grant、不执行、不自动延长expiry。
 - Session/Operation cancel与response CAS竞态：先commit者决定；cancel先则response=`HITL_CANCELLED`，allow先且fence未创建仍可cancel并失效grant，fence后只能按effect outcome处理。
-- Expiry 由注入 Clock 触发并原子写 Pending terminal、相关 Effect denied 和 outbox；重启扫描补做未投影的确定 expiry，不重新 prepare。
+- Expiry 由后继Application注入Clock fact；ACT-001只返回Pending terminal+相关Effect denied pair proposal。后继repository才原子commit并写outbox；重启扫描补做未投影的确定 expiry，不重新 prepare。
 - 迁移期读取 `pending-input/decision-gate` 必须投影成同一 `PendingSnapshot`；new write、outbox、query index 中旧 kind count 恒为 0。
 
 ## 4. Crash/partial/rollback rules

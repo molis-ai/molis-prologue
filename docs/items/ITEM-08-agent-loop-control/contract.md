@@ -173,6 +173,29 @@ startAgentRunV1(input: unknown): Promise<
 
 **本切片错误：** `AGENT_INPUT_INVALID`、`AGENT_START_DENIED`、`AGENT_START_TIMEOUT`、`IDEMPOTENCY_CONFLICT`。
 
+### 1.3 CTR-ITEM-08-002 Application continue（WO-003）
+
+WO-ITEM-08-003 实现本条的 Application 切片。纯编排：不进 `@prologue/sdk/agent`、不改 public `AgentRuntimeFacade` / `AgentRunHandle` 字段。transition 语义以 §1.1 为准。
+
+```ts
+continueAgentRunV1(input: unknown): Promise<
+  | { status: "continued"; handle: AgentContinueHandleV1 }
+  | { status: "rejected"; error: AgentContinueRunError }
+>;
+```
+
+**不是 start 第二段。** `prepared` 上 continue / continuePending = start service only（002）。本切片 **不**调用 `activate-turn`。缺行或非 continuable → `RUN_NOT_CONTINUABLE`。
+
+**同一 Run。** 只 `store.get/commit` 002 的 generic `kind="agent-run"` / `AGENT_RUN_STORE_CODEC`。禁止第二 store、禁止 persist `AgentTurnResolutionReceipt`。07-006 `mergeContinueResolutionV1` 只作 in-process gate；effective lists/mode 不写进 Run。
+
+**新 Turn vs lease。** `continue`（仅 `user-input`）在 `running` + 零非终态 Turn 时追加 `turn-N`=`prepared`，清除 `activeTurnId`。`continue-pending` 只从 `waiting-input` 回到 `running`，**同一** `activeTurnId`；`committed-observations` 不得带 user message 字段。`retry-boundary` 归 005。
+
+**ITEM-10。** production Pending 不是本切片前置。只消费脚本 `openRequestMatched` / `observationsCommitted`，不得伪造 Pending row。
+
+**CAS。** Domain `expectedRevision` = Run `record.revision`；Atomic `expectedRevision` = `row.ref.revision`。同 key 同 fingerprint 返原 handle；异 fingerprint → `IDEMPOTENCY_CONFLICT`。并发 loser → `RUN_REVISION_CONFLICT`，不 silent rebase。不使用 Host `leaseKey`。
+
+**本切片错误：** `CONTINUE_INPUT_INVALID`、`RUN_NOT_CONTINUABLE`、`TURN_ALREADY_ACTIVE`、`RESOLUTION_DENIED`、`OBSERVATION_NOT_COMMITTED`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`、`AGENT_CONTINUE_TIMEOUT`。
+
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 
 本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。
@@ -217,7 +240,7 @@ startAgentRunV1(input: unknown): Promise<
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
 |---|---|---|---|---|---|
 | CTR-ITEM-08-001 | `start` | validated start input、AbortSignal | handle with exact Run/Operation/Session/resolution refs | `AGENT_INPUT_INVALID`、`AGENT_START_DENIED`、`AGENT_START_TIMEOUT`、`IDEMPOTENCY_CONFLICT` | scripted composition；App/minimal-agent；API `1` |
-| CTR-ITEM-08-002 | `continue/continuePending` | ITEM-07 turn receipt、exact Run、committed input/observations/retry boundary | same Run + new exact Turn ref | `RUN_NOT_CONTINUABLE`、`TURN_ALREADY_ACTIVE`、`CONTINUE_INPUT_INVALID`、`RESOLUTION_DENIED`、`OBSERVATION_NOT_COMMITTED` | existing-run builder；App/harness；command `1` |
+| CTR-ITEM-08-002 | `continue/continuePending`（WO-003 Application 切片见 §1.3） | exact Run + 07-006 merge / 脚本 ITEM-10 facts；**不是** persisted turn receipt | same Run；`continue` 给 new Turn ref（无 lease）；`continue-pending` 给同一 leased Turn | `RUN_NOT_CONTINUABLE`、`TURN_ALREADY_ACTIVE`、`CONTINUE_INPUT_INVALID`、`RESOLUTION_DENIED`、`OBSERVATION_NOT_COMMITTED`；切片另发 `IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`、`AGENT_CONTINUE_TIMEOUT` | existing-run builder；App/harness；command `1` |
 | CTR-ITEM-08-003 | typed command/control | exact `AgentCommandIntent`、Run、expectedRevision、key；retry adds failed Turn/error ref and allowed narrower overrides | immutable start/continue handle或control receipt + Run/Attempt snapshot | `AGENT_COMMAND_INVALID`、`INVALID_RUN_TRANSITION`、`RUN_REVISION_CONFLICT`、`CANCEL_UNCERTAIN`、`RETRY_NOT_SAFE`、`RETRY_RECONCILIATION_REQUIRED` | Domain 切片 owner=WO-001；Application persist/CAS owner=002/003/005；controllable driver；protocol `1` |
 | CTR-ITEM-08-004 | `get/subscribe` | Run/Session ref、ITEM-04 cursor、privacy projection、bounded buffer、AbortSignal | ordered Agent projection stream/snapshot | `CURSOR_INVALID`、`EVENT_GAP`、`SUBSCRIPTION_OVERFLOW`、`RUN_NOT_FOUND` | ITEM-04 scripted event source；App/observability；payload `1` |
 | CTR-ITEM-08-005 | Budget ledger | frozen budget、reservation、known/estimated/unknown usage、clock | reserve/commit/refund/exhaustion receipt | `BUDGET_INVALID`、`BUDGET_EXHAUSTED`、`BUDGET_ACCOUNTING_UNCERTAIN` | virtual clock/meter；loop/scheduler；rule `budget-v1` |

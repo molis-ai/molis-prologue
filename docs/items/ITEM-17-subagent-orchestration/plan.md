@@ -10,15 +10,19 @@
 
 P0 包含 spawn/list/cancel Subagent、权限岛、独立 context、TaskBoard assignment、`waitAny/waitAll`、Session list/create/archive 和无上下文继承的 fork。P1 包含 Worker claim/lease、Intervention、Branch/Side Session、Synthesis、detached/full refinement、`all/anchored` fork 继承和多 Agent 并行。
 
+ITEM-17 也是 child/Subagent `ExactRef<"subagent-run">` state、durable `ParentLink` 与 authoritative current permission binding 的既有 owner。每个可执行 child context 恰有一个 current `ExactRef<"permission-snapshot">`；该 mutable relation 必须内嵌同一 `subagent-run` aggregate/mutation owner，并以独立 relation revision 线性化 initial attach 或显式 narrowing replace。ITEM-12 仍唯一拥有 immutable snapshot value/hash/content，ITEM-07 只拥有 composition/requested narrowing selection，ITEM-08 只拥有 root `agent-run` binding，ITEM-20 只拥有 Skill mode，ITEM-10 只消费 verified hash；这些 owner 都不能成为 child current 的第二 writer。
+
 不包含远程云 sandbox、多人 channel/team scope、产品编排 UI。
 
 ## 3. 契约依赖
 
 - ITEM-08：Agent loop/control/event/budget。
+- ITEM-07：authoritative composition locator与child requested narrowing selection；不发布candidate、不写current relation。
 - ITEM-09：TaskBoard、Plan/mode。
 - ITEM-11：ContextPack、branch summary。
 - ITEM-12：权限求交与 sandbox。
 - ITEM-14：Tool scheduler/observations。
+- ITEM-20：逐 execution mode 决定 INLINE/FORK/finite/standalone 如何消费 root/child context；不写 ITEM-17 current relation。
 - Character 指定由 ITEM-18 完成；无 Character 时必须支持 default executor。
 
 ## 4. 待冻结决策
@@ -137,6 +141,7 @@ Deny：共享真相源、其他 Item owner、远程 sandbox/team、consumer UI�
 | `ACT-ITEM-17-014` | `A-41/A-44`、`CTR-ITEM-17-015`、`CTR-ITEM-04-005`、`FX-ITEM-17-010` | `packages/sdk/src/subagent/application/orchestration-wait.ts`、`packages/sdk/test/item-17/wait-composition.test.ts`；ITEM-17 | no waiter store/cursor；1..8 bounded；untrusted data；terminal ≠ correct |
 | `ACT-ITEM-17-015` | P1；`A-43`、`CTR-ITEM-17-016`、`CTR-ITEM-08-008`、`CTR-ITEM-09-009`、`CTR-ITEM-15-014`、`FX-ITEM-17-011` | `packages/sdk/src/subagent/application/refinement-orchestrator.ts`、`packages/sdk/test/item-17/refinement-orchestration.test.ts`；ITEM-17 | 不改写 terminal Run；Finalize 是终止前 hook；未装配不伪造 full refinement |
 | `ACT-ITEM-17-016` | `A-20/A-44`、`CTR-ITEM-17-017`、`CTR-ITEM-04-001/005`、`FX-ITEM-17-012` | `packages/sdk/src/subagent/application/session-orchestration.ts`、`packages/sdk/test/item-17/session-fork.test.ts`；ITEM-17 | P0 fork=none；P1 all/anchored；不继承 capability/Pending/unknown effect；ITEM-14 薄 adapter |
+| `ACT-ITEM-17-017` | Architecture §10、`CTR-ITEM-12-011`、`CTR-ITEM-08-009`、`CTR-ITEM-17-001/004/018`、`BEH-ITEM-17-024～027` | 当前只交付 child current owner correction 与 precise unblock 条件；future product output 尚未冻结 | `subagent-run` 是唯一 child current writer；不签发 snapshot content、不建 latest/shadow mapping；child `agent-run`/ParentLink parent locator、ITEM-07/20 correction 与 exact bounds 未 accepted 前保持 blocked |
 
 ### 9.4 精确验证
 
@@ -170,3 +175,13 @@ spawn commit 前释放预算且零 child；commit 后 caller 未收到结果以 
 | Local / External Agent connector | `reshape` | ITEM-26 `CTR-ITEM-26-015/018` 唯一 port → ITEM-17 `CTR-ITEM-17-014`、`BEH-ITEM-17-018` consumer；逐能力 grant、attestation、bounded result、unknown reconcile；V1 unavailable |
 
 只排除 Nexus routing/navigation UI、Card/board renderer、Shell worker wiring 与产品 assignment DTO；通用 intervention/fork/replay/worker/synthesis 不能 drop。
+
+### 9.7 Child permission-current owner 与 JIT blocker
+
+`ACT-ITEM-17-017` 先冻结 owner，不提前冻结实现 surface：child/Subagent 的 authoritative context locator 与 current-binding write owner固定为 `ExactRef<"subagent-run">` aggregate；`childSessionRef`、`childOperationRef`、Task assignment、event、receipt，以及未来可能存在的 child `agent-run` 都只是关联事实或消费者，不能各持第二条 current relation。`ParentLink` 必须作为同一 aggregate 的 immutable durable lineage 提交，不能从 TaskBoard/event/live parent latest 反推。
+
+每次 initial attach 或显式 narrowing replace 必须把以下语义前置同时绑定到同一 `subagent-run` CAS：authoritative parent context 的 frozen current snapshot `ref + hash`、与该 ParentLink/assignment 绑定的 child requested narrowing、ITEM-12 已发布且通过 integrity/source/subset preflight 的 candidate，以及 observed child state/current relation。caller hash、ITEM-07 receipt projection、Adeptify `TaskContext` recovery anchor、profile name或latest scan均不能替代。winner只推进独立 relation revision，loser零写；无关 child state/control mutation不推进 relation revision，旧snapshot content继续historical保留。
+
+P0 已有 `spawn depth=1`，因此当前可接受的 lineage 只有 `child subagent-run → root agent-run` 一条边；cycle、第二个 parent 或更深 ancestor 必须fail closed。P1 nested child的exact深度/总节点/overflow vocabulary尚未冻结，不得从Adeptify无跳数上限的TaskBoard遍历推导。ITEM-12只消费由context owner提供的窄before/after read；两次必须观察同一child locator、current ref与relation revision，且无attach/replace/list/latest能力。
+
+当前ITEM-07已把root `AgentResolutionReceipt.ref`收敛为composition locator并移除candidate/current字段，但child requested-narrowing如何与ParentLink/assignment形成authoritative composition binding仍未accepted。其余blocked correction为：ITEM-08冻结root current read；ITEM-17冻结ParentLink到exact parent context的映射；ITEM-08/17冻结可选child `agent-run`与`subagent-run`的一对一生命周期且child `agent-run`无current write；ITEM-20逐mode冻结INLINE继承、FORK消费本Item child、finite/standalone owner；ITEM-12在上述source accepted后冻结exact只读Port/error；如P1允许nested child，再由ITEM-17单独冻结bounded traversal。完成前不冻结DTO/Port版本、relation revision数值范围、stable errors、fixture、产品文件allowlist或validation argv。

@@ -14,7 +14,7 @@
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-10-001](./work-orders/WO-ITEM-10-001.md) | `incomplete` | `blocked` |
+| 1 | [WO-ITEM-10-001](./work-orders/WO-ITEM-10-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-10-002](./work-orders/WO-ITEM-10-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-10-003](./work-orders/WO-ITEM-10-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `incomplete` | `blocked` |
@@ -23,3 +23,7 @@
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+WO-001已`ready/done/accepted`：exact四文件交付两个internal records、closed descriptor-safe decoder/safe projection、唯一Effect edge table、exhaustive pure proposal reducer与247-row literal oracle；adjust只产出non-committable intent，Effect optional expiry逐值保留且不进入public projection。最终focused 263/263、accepted predecessor 208/208、strict TypeScript、architecture与diff/no-index whitespace全绿，fresh Terra review Blocker/P1/必要P2=`0/0/0`。它不提交CAS、不读Clock、不mint ref/hash/Grant/Fence/Receipt，也不声称证明持久化、并发winner、崩溃恢复或executor安全；这些仍按WO-002～004顺序补齐。
+
+WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO-002-A已`done/accepted`，交付唯一callable descriptor-safe canonical bytes seam，故`BLOCK-10-002-01`关闭；Architecture §9要求的permission snapshot hash仍无accepted durable aggregate/value/source/version/ref relation，`BLOCK-10-002-02`继续阻塞。本轮已冻结候选边界：Effect identity遵循Architecture七个字段；Effect ref/revision、effect class与expiry属于另一个request fingerprint，不属于identity。迁移分类=`借鉴`、vendor copy=`0`；ITEM-12 owner seam accepted前不得实现ref-as-hash或自签permission digest。

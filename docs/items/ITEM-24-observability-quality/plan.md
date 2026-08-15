@@ -55,6 +55,7 @@ ITEM-24 独占 `packages/sdk/src/observability/**`、`packages/sdk/src/public/di
 
 | ID | Path | 来源/敏感性/许可 | 验收测试 |
 |---|---|---|---|
+| `FX-ITEM-24-011` | `packages/sdk/test/item-24/fixtures/core-schema-v1.json` | ITEM-24 WO-001-A closed 16-row oracle；root 恰好 `schemaVersion,fixtureId,rows`；每行恰好 `id,operation,input,expected` | 16 行字面 given/expected（sequence 十进制字符串）；identity copy；recursive deny `{wrap:{secret:1}}`→`OBS_PAYLOAD_REDACTED`；HAPPY-AUDIT 冻结 `auditGate`；owned 10-code 表序 catalog；无 `sourceEventRef` 字段 / 无正文 canary / 无第二 identity。已删除不可派生 id：`NEG-SEQUENCE-REWRITE`、`BND-PRIVATE-DROPS-REASONING`、`HAPPY-PRIVATE-SUBSET` |
 | `FX-ITEM-24-001` | `packages/sdk/test/item-24/fixtures/canonical-events-v1.json` | ITEM-04 synthetic receipts | source ref/sequence/cursor preserved；no second identity |
 | `FX-ITEM-24-002` | `packages/sdk/test/item-24/fixtures/redaction-corpus-v1.json` | synthetic secret/path/prompt canaries | all deny classes absent；private strict subset |
 | `FX-ITEM-24-003` | `packages/sdk/test/item-24/fixtures/sink-faults-v1.json` | deterministic slow/down/corrupt schedule | audit gates、telemetry gap、restart idempotency |
@@ -72,7 +73,7 @@ ITEM-24 独占 `packages/sdk/src/observability/**`、`packages/sdk/src/public/di
 
 | Action | 精确 prerequisites/input | 单一 output 与 write owner | 失败/崩溃/交接边界 |
 |---|---|---|---|
-| `ACT-ITEM-24-001` | 全部本 Item CTR/BEH、`FX-ITEM-24-001/002/004/007/009` | observability/redaction/error/scan/direct-check domain schemas；ITEM-24 | 无 I/O；canonical cursor/error owner/scan/check 语义变化→review |
+| `ACT-ITEM-24-001` | `CTR-ITEM-24-001/003/005`、`CTR-ITEM-04-003`、`FX-ITEM-24-011`；scan/check/eval fixtures 仍归后继 WO | 第一刀 `WO-ITEM-24-001-A`：event/audit/redaction/error 值类型；Eval/Card 归 001-B，secret-scan schema 归 009，direct-check schema 归 011；ITEM-24 | 无 I/O；canonical cursor/error owner 语义变化→review；不得提前冻 scan/eval/card/check |
 | `ACT-ITEM-24-002` | `ACT-ITEM-24-001`、Host/event CTR | Audit/Telemetry/Redactor/Eval/SecretScanner ports；ITEM-24 | ports不接受raw sink/event/path；scanner只pending resource |
 | `ACT-ITEM-24-003` | `ACT-ITEM-24-001/002`、`FX-ITEM-24-001/003` | canonical event→projection service；ITEM-24 | source identity不变；queue有界；telemetry gap不改canonical cursor |
 | `ACT-ITEM-24-004` | `ACT-ITEM-24-001/002`、`FX-ITEM-24-002` | redaction/privacy service；ITEM-24 | redact before sink/export/error；unknown payload default deny |
@@ -110,7 +111,7 @@ ITEM-24 不等到自身整体关闭才运行检查。每个 milestone gate 直�
 
 | Check | 可在何时运行 | 必须消费的 ITEM-24 Actions / Validation | 关闭该 milestone 时的最小 oracle |
 |---|---|---|---|
-| `OBS-M2` | foundation + model/run/effect/policy/Host 纵切的 WOs 与必跑命令 current | ACT-001～005、008、009、011、012；VAL-001～004 | canonical event/Operation refs 不变；error catalog owner 唯一；Host/Effect/Policy audit 可追；secret/path/prompt canary=0；Core requirements/WO 无缺口 |
+| `OBS-M2` | foundation + model/run/effect/policy/Host 纵切的 WOs 与必跑命令 current | 当前可执行第一刀只有 `WO-ITEM-24-001-A`（ACT-001 schema）；其余 ACT-002～005、008、009、011、012 与 VAL-001～004 仍按 JIT 后继冻结，不得把 001-A 标成 OBS-M2 已关闭 | 001-A oracle：canonical identity 原样投影；ITEM-24 自有 10 个 OBS_* owner 唯一；Host/Credential audit kinds 已入闭集。完整 OBS-M2（Effect/Policy audit 可追、secret/path/prompt canary=0、Core WO 无缺口）仍依赖后继 WO |
 | `OBS-M3` | Agent loop + Tool broker + 本地能力 + `invoke-skill` broker subset 已形成 | ACT-003～005、007～012；VAL-001～005 | broker catalog 与 prompt exposure 同源；Tool/Skill/Effect/Checkpoint receipt 链 exact；deny/crash/reconcile/ResultResource 安全投影通过；M3 不声称全系统 Tool 集闭合 |
 | `OBS-M4` | Context/Instruction/TaskBoard/Memory/Character/HITL 纵切的 WOs 与必跑命令 current | ACT-003～007、010～012；VAL-001/002/004/005 | compaction 前后 attribution、privacy、Pending/decision、TaskBoard/Context safe summary 可重放；ITEM-15 Hook 仅在调用链需要时作为 staged consumer，不是 OBS-M4 硬门 |
 | `OBS-M5` | Subagent/Skill/MCP/Plugin/delivery/background/data/source 等扩展纵切按 release profile 到位 | ACT-003～008、010～012；VAL-001/002/004/005 | parent/child、delivery、heartbeat、attachment/refinement checks 有界且 exact；P1/P2 unavailable/opt-in 不伪装 P0；每个纳入 capability 有 consumer receipt |
@@ -133,7 +134,7 @@ ITEM-24 不等到自身整体关闭才运行检查。每个 milestone gate 直�
 
 ### rollback、部分提交与 handoff
 
-Projection 可按 sourceEventRef 幂等补发；不能回滚/删除 canonical event。telemetry 失败只产生 health/gap，auditBeforeCommit 失败阻止业务动作；auditAfterCommitRecoverable 从 source truth 补投影。scan decision immutable/短期有效，规则或内容变化只能重扫；不能修改旧 receipt。release check 不持久化绿色状态；输入 bytes、argv 或 Git revision 变化必须重跑。
+后继 projector 可按 source identity 幂等补发（CTR-012 现写的 `sourceEventRef` 键留待后继 WO 纠偏；001-A 只用 `source.eventId/streamRef/sequence`，不声明 `sourceEventRef`）。不能回滚/删除 canonical event。telemetry 失败只产生 health/gap，auditBeforeCommit 失败阻止业务动作；auditAfterCommitRecoverable 从 source truth 补投影。scan decision immutable/短期有效，规则或内容变化只能重扫；不能修改旧 receipt。release check 不持久化绿色状态；输入 bytes、argv 或 Git revision 变化必须重跑。
 
 执行者 handoff 必含 scoped diff、fixture digests、全部 VAL 命令结果、对应 `OBS-M*` direct checks、projection owner proof、redaction corpus zero-leak、audit crash matrix、exact `secret-scan-decision` + ITEM-13 zero-write conformance、validation freshness、Runtime/Mock/API/package/vendor scan 与未决问题。public/scan/audit/privacy/release 语义变化进入普通 contract review；WO 设计未完成时不得开始实现。
 

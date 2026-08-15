@@ -11,7 +11,7 @@
 | Contract / Behavior | `CTR-ITEM-05-005` / `BEH-ITEM-05-002`、`BEH-ITEM-05-005`、`BEH-ITEM-05-007`（conditional） |
 | Conditional prepare / binding / fixture schema | `1` / `1` / `1` |
 
-**不可开始开发。** ACT-007是ProductFunction invocation prepare的唯一application owner，但不是Operation、Attempt、ResultResource、freeze registry、Model resolution或attachment registry owner。当前public `run`只接收Operation ref，而Operation snapshot不保存validated input、freeze bundle refs或Model receipt；`PreparedProductFunctionRun`也不含input/Attempt ref。进程一旦离开prepare stack，WO-008无法从durable truth重建调用。ITEM-04又没有“Operation+Attempt prepared→finalized preparation binding”的stage，ITEM-04 input resource seam与ITEM-06 freeze source也不存在。因此本页保持`incomplete / blocked`。
+**不可开始开发。** ACT-007是ProductFunction invocation prepare的唯一application owner，但不是Operation、Attempt、ResultResource、freeze registry、Model resolution或attachment registry owner。当前public `run`只接收Operation ref，而Operation snapshot不保存validated input、freeze bundle refs或Model receipt；`PreparedProductFunctionRun`也不含input/Attempt ref。进程一旦离开prepare stack，WO-008无法从durable truth重建调用。ITEM-04又没有“Operation+Attempt prepared→finalized preparation binding”的stage，ITEM-04 input resource seam与ProductFunction/Contract freeze composition也未落地。因此本页保持`incomplete / blocked`。
 
 ## 0. 当前 blockers 与唯一解锁路径
 
@@ -28,7 +28,7 @@
 | `BLOCK-05-007-09` | current Operation没有initializing/ready/fail/resume command stage；freeze/resource/model任一步crash后无法same-key恢复或稳定终结 | ITEM-04 CTR-002 command fact owner | 接受第4.6/6.2节stage machine与original terminal outcome retention | 每个stage单一aggregate CAS/fresh stage key；same key resumes exact next stage；ready/failed immutable；unknown不自动dispatch/replay |
 | `BLOCK-05-007-10` | `operationTotalMs`从prepare还是run开始、异步freeze/resource/model如何cancel/timeout未定义；public没有pending handle/signal，upstream Ports没有deadline | ITEM-05 CTR-005 + ITEM-04 Clock/deadline + upstream Port owners | 接受第6.1节：deadline从Operation begin的accepted Clock开始；pending prepare明确不提供caller cancel，只有trusted Session/runtime lifecycle可经ITEM-04 cancel；Port owner接受其deadline/signal，stage边界复验 | 无JS timer race；slow/hung Port有accepted deadline；lifecycle cancel/expiry Provider=0并返回same terminal truth；Promise drop不取消durable command |
 | `BLOCK-05-007-11` | Function/Contract/Admin/freeze/Model/Operation/Resource错误没有prepare-specificclosed mapping、precedence或safe terminalization | ITEM-05 shared error owner + ITEM-04 terminal outcome owner | 接受第5.2/5.3节mapping、safe issue和before/after-begin distinction | source code唯一target；created Operation后的deterministic deny有exact failed/cancelled truth；unknown映射reconciliation；无raw body/ref existence oracle |
-| `BLOCK-05-007-12` | direct predecessors与ITEM-03/04/06 source均不存在或未accepted | 各上游WO source owner | 只实现各自accepted allowlist；ACT-007不复制Admin/freeze/Operation/Resource/model/attachment | WO-002～006、ITEM-03 ACT-008、ITEM-04 operation/resource、ITEM-06 WO-005均`ready / done`且actual pins填入第2.2节 |
+| `BLOCK-05-007-12` | direct predecessors WO-002～006已`done / accepted`；ITEM-03 resolution、ITEM-04 operation/resource与ProductFunction/Contract freeze composition source仍未全部accepted/落地 | 各上游WO source owner | 只实现各自accepted allowlist；ACT-007不复制Admin/freeze/Operation/Resource/model/attachment | WO-002～006、ITEM-03 ACT-008、ITEM-04 operation/resource、ITEM-06 WO-005均`ready / done`且actual pins填入第2.2节 |
 | `BLOCK-05-007-13` | 没有prepare fixture、literal fingerprint/stage oracle、crash/race/mutation strength或direct argv | ITEM-05 Plan / ACT-007 fixture owner | 接受第7.2～7.4节`FX-015`、44 cases、22 mutants与direct gates | fixture root/nested schema/IDs/orderexact；expected不由production helper生成；每个mutant被focused test杀死 |
 
 解锁顺序：先关闭`01～11、13`并同步Plan/Contract/Behavior、README与受影响WO pins；逐字段/byte/owner评审第3～8节，全部等价才把设计改为`ready`。再关闭execution-only `12`、填actual SHA并通过source gate；全部direct predecessor `ready / done`后执行状态才可`ready`。任一上游选择不同input persistence、Operation stage、deadline或binding shape时必须重审，不能只改状态。
@@ -81,14 +81,14 @@ requirements的S2要求typed Function完成后可restart replay；architecture�
 | `AGENTS.md` | WO/owner/Host/security/verification规则 | `9ec4f5490330206013503e6967609897809a74f2d4892765831411cf4d5399f5` |
 | `docs/product/requirements.md` | `F-01～F-03`、S2/AC-4 | `01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc` |
 | `docs/product/architecture.md` | ProductFunction调用顺序、Operation/Attempt/ResultResource owner | `7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d` |
-| `ITEM-05/README.md` | ACT-007 `incomplete / blocked` | `99e85484f0290c20f04d78d6633f6f92a2b2695bc6be7abef7da8cce156daa63` |
-| `ITEM-05/plan.md` / `contract.md` / `behavior.md` | spec/Contract/Behavior `1.0.0-rc.2`；current prepare gap | `0e026c599d27efc2221b3287eeb67f289c6a740a454ea8c96de357653a354c39` / `4574f292ec916b2c2c8eddf14ed8658c0504cd036fe25dc6bc454c8606180937` / `0a0eb06518017abdce042a255cc4a3e11b7d25006cc07c07a2adeb339771c161` |
-| `WO-ITEM-05-001.md` | Contract compiler `ready / blocked` | `e30332b57859d552240f86998e993ab0e9dd433daad92a01bcff47da26501116` |
-| `WO-ITEM-05-002.md` | value validation `ready / blocked` | `18587a1eee5d415ace855899de7bb60c58ffdfe063dfef0fc20e6b22289de682` |
-| `WO-ITEM-05-003.md` | validator attachment `incomplete / blocked` | `e59970bbaecf8cdd347fd31a2eb854203e86c82a5d50af61e84c6ce52837d6cb` |
-| `WO-ITEM-05-004.md` | Contract Admin/freeze handoff `incomplete / blocked` | `abadb789cdc10c689e1e4e9d2f8049ecfd721ae13fdbbae2006b6fac90dcfaf2` |
-| `WO-ITEM-05-005.md` | PromptBuilder attachment `incomplete / blocked` | `5838c1e54bf90292131a7692e710bbc315ebc131fa1a214bbaae508a5ff2ca38` |
-| `WO-ITEM-05-006.md` | Function Admin/relation target `incomplete / blocked` | `88af3bc013d0ea8d9f669d3a124ba32ed9f4f824b352304f84b502da2b003353` |
+| `ITEM-05/README.md` | ACT-006 `done / accepted`；ACT-007 `incomplete / blocked` | `796989a3d6d541c817b6bff6e42b3408b6646474a28daeac03ca4655f8f5dc6f` |
+| `ITEM-05/plan.md` / `contract.md` / `behavior.md` | Plan `rc.10` / Contract `rc.9` / Behavior `rc.10`；current prepare gap | `f99c0e4bdbb95898039cd6440cc092f389e9fb1983bd31d68805ddd9a3c0bdd4` / `8e2f10a1fe2b55230056fe19baa33d2c64c4cf4d38e0e8865e636118b696793c` / `e2bce79c014ecac2394e66b2bc9072875e1c53dc40533ce40abf48658d081e4f` |
+| `WO-ITEM-05-001.md` | Contract compiler `ready / done`，accepted | `f68732ffc44f62aa104d44b44b1af12a22954206f3acbedbce67239ba53f1961` |
+| `WO-ITEM-05-002.md` | value validation `ready / done`，accepted | `9a4906d4d1bb5cec124dafcb263cec854d0dec2dc354a8703a9e0bb481284e10` |
+| `WO-ITEM-05-003.md` | validator attachment `ready / done`，accepted | `7e57e76390ec9de8aa41bfde17f102b08be18a6f737f437211a7ae8ce22150e6` |
+| `WO-ITEM-05-004.md` | Contract Admin `ready / done`，accepted | `7cd06665cc1fc508c41970261c9a31e3b29bb783171fe6b08d273f8b2bdf22ae` |
+| `WO-ITEM-05-005.md` | PromptBuilder attachment `ready / done`，accepted | `eafd84ccce67ac1f36b3475679c41321d76f08d62c1d9d86a3edec2d76157d01` |
+| `WO-ITEM-05-006.md` | Function Admin/relation `ready / done`，accepted | `2a193015774104f3140b72a19ff37bf6912c8bbbcce5542425983ee6422209c7` |
 | `WO-ITEM-05-008/009/010/011/012/013.md` | execution/validation/recovery/harness/command/public consumers仍placeholder | `8f6c62ef42c081714b2f0f260e3da8beb62c61fcdd5b8da8e1b2fa50a11c8303` / `76982423557128e0fb6c04947c91b298e58ec3a909f8f3670c970797e4fa78b1` / `beaeda4dec019f5df03c05213d3dada0b26cbb33dae5af5b18aae629c6c8b82b` / `f6aba8592f383e4e7c013a48c11748d536f399651e0f70e661a3d1157828d91d` / `8df2bcacb09c53190c27d6212ddd705bcb1c603b67d3bbb63a5ffff8a9efce95` / `8aef4b953c42ff2b752278d58a459838d4e69a0d23829d0d6290d7ade0148eb5` |
 | `ITEM-03 contract/WO-008` | Model resolution `rc.10` / `incomplete / blocked` | `bb2ae632a0e1769717bd0597011efab646dd2df37cd40fa8f7498a74585fc4ea` / `7f625ca965d32e18340de4d8a8a6a202b0473604e8a03d46794706b3426255fa` |
 | `ITEM-04 contract/behavior/WO-004/WO-007` | Operation/Resource designs均未闭合 | `2c696f27ba54368fcc9d7d94d87e056e7714560fbde6236cdb03f818bbbe91dd` / `baf57d1350b3d008c969533f2d7fcea477647e8d22e81447eeac05c8876af65e` / `43cbcecad9ea25b94d00a1991c43ad21de785043f7c718743e1a89be6ce33928` / `4a6d4d5ade89fd1deeddc91c6fca61b44a0a9ddd9ef65958a9e07d88a2fe51d6` |
@@ -98,10 +98,10 @@ requirements的S2要求typed Function完成后可restart replay；architecture�
 
 ### 2.3 当前真实 source truth
 
-- `packages/sdk/src/function/`及ITEM-05 tests/fixtures不存在；没有prepare service、binding、Port或FX-015。
+- WO-001～006的`packages/sdk/src/function/`与ITEM-05 focused tests已存在并accepted；prepare service、prepared binding、prepare Port与FX-015仍不存在。
 - `packages/sdk/src/model/domain/resolution.ts`、model resolution application不存在。
 - ITEM-04只有Session core/application与operation-ref validator；Operation/Attempt reducer/service/repository及ResultResource source不存在。
-- ITEM-06 Admin/freeze source目录不存在。当前没有可执行的Function/Contract freeze、scope truth、frozen registry或use decision。
+- ITEM-06 generic Admin/freeze source已存在；当前仍没有ACT-007需要的ProductFunction/Contract freeze composition、narrow Ports、scope truth或联合use decision。
 - 因此前置文档中的candidate type不能当import source，Memory/scripted double也不能解锁execution。
 
 ### 2.4 真实直接上下游与consumer

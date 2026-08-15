@@ -5,9 +5,24 @@
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-01` / `ACT-ITEM-01-012` |
-| 设计状态 | `ready` |
+| 设计修订 | `2` |
+| 设计状态 | `incomplete` |
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `P0` / `M2` |
+| 迁移分类 | `借鉴 + 全新实现`；只借鉴 Adeptify clean package / TestKit→Tauri 切换姿态，七模板矩阵、11-cut、HostSwapReceipt与public-import scanner全新实现；vendor-in=`0` |
+
+## 0. Fresh readiness audit 与解除顺序
+
+本 revision 纠正旧页首的假 `ready`。`WO-ITEM-02-007` 只拥有 source-internal Runtime lifecycle；即使它 accepted，也不会修改 package export、entrypoint plan、API Report、current module registry或领域 public facade，因此不能单独解除本 WO。
+
+当前 blocker 是一组 owner 事实，而不是实现者可在本 allowlist 内补出的代码：
+
+1. current RC 仍是 root-only implemented cut，current 15-module registry 全部为 `ENTRYPOINT_SOURCE_UNAVAILABLE`；本页要求的 exact 11-specifier implemented cut尚不存在。
+2. `/model`、`/session`、`/function`、`/app-data`、`/permissions`、`/agent`、`/tool`、`/artifact`与`/testing`的对应 owner public facade尚未全部 accepted；`/host/tauri`虽有 accepted Host source，仍缺 ITEM-01 package binding。
+3. 在所有 owner facade accepted 后，必须由一份后继 ITEM-01 source-binding/rebuild WO 串行重签 entrypoint plan、API Report、package与RC，使 implemented exact set为 Contract 的11个 specifier；本 WO 和 WO-ITEM-02-007均不得代写该 cut。
+4. 只有上述 cut accepted 后，才能重新冻结 `FX-ITEM-01-010` closed schema/independent oracle、starter public symbols、TestKit factory、WO-ITEM-02-008 revision/VAL/digest join与完整 focused/Host-swap/strict/API/docs argv，再把设计与执行状态同时改为 `ready`。
+
+解除前，本 WO 唯一可执行判断是 CASE-09：返回 `STARTER_ACTIVATION_CUT_MISMATCH`，且不得创建 scratch、安装 tarball或签发成功 receipt。当前不计 ready buffer。
 
 ## 1. 功能与目标
 

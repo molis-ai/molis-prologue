@@ -1,122 +1,664 @@
 # ITEM-12 Policy 与 Sandbox Contract
 
-Contract version `1`. Public facade=`runtime.permissions`; internal evaluator receives Runtime-derived owner. Host implements `HostSandboxPort`. Canonical Effect class is exactly `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`.
+Contract version `1.0.0-rc.8`；domain schema=`policy-domain-v1`；pure evaluator=`policy-v1`；hard-deny source=`hard-deny-corpus-v1`；Host authority schema=`policy-receipt-v1`；named profile resolver=`permission-profile-v1`；internal rule-set Admin=`permission-rule-set-admin-v1`。Future public facade=`runtime.permissions`; internal composition receives Runtime-derived owner. Candidate Host boundary is named `HostSandboxPort` but is not frozen or implemented. Candidate durable permission aggregate=`permission-snapshot-v1`，由ACT-ITEM-12-009 / CTR-ITEM-12-011唯一拥有但尚未implementation-ready；其content relation transaction前置已由ACT-ITEM-12-009-A交付并`done/accepted`。Canonical Effect class is exactly `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`。
 
-## CTR-ITEM-12-001 Policy input
+当前冻结范围：ACT-ITEM-12-001 domain、ACT-ITEM-12-002 pure evaluator、ACT-ITEM-12-003 named posture projection、ACT-ITEM-12-004 immutable permission-rule-set Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny pure source与ACT-ITEM-12-009-A relation transaction均已 `done/accepted`。ACT-ITEM-12-009因source/context owner未闭合仍保持`incomplete/blocked`；不得据此实现aggregate composition、context current或handoff。ACT-ITEM-12-009-A只交付accepted WO-ITEM-02-008-C的permission snapshot↔permission-rule-set relation transaction与CTR-006 injection correction，不扩大原aggregate。Profile current/precedence、public/evaluate/explain、rule-set resolution、approval ledger、sandbox/ceiling/island及ACT-006-B Host fact integration仍由后续WO逐项细化，不能反向阻塞已accepted slice。Adeptify disposition：ACT-001/002/006-A=`借鉴`，ACT-003/004/004-A/005/008/009/009-A=`全新实现`；均不复制vendor代码。
+
+## ACT-ITEM-12-001 frozen domain surface
+
+唯一source owner为`packages/sdk/src/policy/domain/{effect-class,policy,target,rule,decision}.ts`；它只type-import`ExactRef`唯一owner，value-importaccepted `sha256Digest`与`validateExactRef`，无I/O、clock、cache、registry、public export、receipt或Host claim。
 
 ```ts
+type EffectClass = "safe_read" | "mutating_local" | "mutating_external" |
+  "user_visible_effect" | "unknown";
 type SandboxMode = "read_only" | "workspace_write" | "danger_full_access";
 type ApprovalPolicy = "untrusted" | "on_request" | "never";
+
+type CapabilityDescriptor =
+  | Readonly<{ kind: "path"; operation: "read" | "list" | "search" | "create" | "write" | "delete" }>
+  | Readonly<{ kind: "process"; operation: "execute" }>
+  | Readonly<{ kind: "network"; operation: "connect" }>
+  | Readonly<{ kind: "tool"; operation: "invoke" }>;
+
+type PolicyTarget =
+  | Readonly<{ kind: "path"; rootRef: ExactRef<"authorized-root">; relativeSegments: readonly string[] }>
+  | Readonly<{ kind: "process"; executableBasename: string; argv: readonly string[] }>
+  | Readonly<{ kind: "network"; origin: string }>
+  | Readonly<{ kind: "tool"; toolRef: ExactRef<"tool"> }>;
+
+type PolicyPatternAtom =
+  | Readonly<{ kind: "literal"; value: string }>
+  | Readonly<{ kind: "one" }>
+  | Readonly<{ kind: "rest" }>;
+type PolicyRefSelector<K extends string> =
+  | Readonly<{ kind: "exact"; ref: ExactRef<K> }>
+  | Readonly<{ kind: "any" }>;
+type PolicyTextSelector =
+  | Readonly<{ kind: "exact"; value: string }>
+  | Readonly<{ kind: "any" }>;
+
+type PolicyTargetPattern =
+  | Readonly<{ kind: "path"; root: PolicyRefSelector<"authorized-root">; relativeSegments: readonly PolicyPatternAtom[] }>
+  | Readonly<{ kind: "process"; executable: PolicyTextSelector; argv: readonly PolicyPatternAtom[] }>
+  | Readonly<{ kind: "network"; origin: PolicyTextSelector }>
+  | Readonly<{ kind: "tool"; tool: PolicyRefSelector<"tool"> }>;
+
 type RuleAction = "allow" | "ask" | "deny";
 type RuleSource = "managed" | "runtime" | "project" | "user";
+interface PermissionRuleSnapshot {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"permission-rule">;
+  readonly ruleSetRef: ExactRef<"permission-rule-set">;
+  readonly action: RuleAction;
+  readonly source: RuleSource;
+  readonly capability: CapabilityDescriptor;
+  readonly targetPattern: PolicyTargetPattern;
+  readonly hard: boolean;
+  readonly enabled: boolean;
+  readonly fingerprint: `sha256:${string}`;
+}
 
-interface EvaluatePolicyInput {             // internal; owner injected by Runtime
+interface PolicyRuleSpecificity {
+  readonly literalSegmentCount: number;
+  readonly wildcardCount: number;
+  readonly canonicalPatternByteLength: number;
+}
+interface PolicyRuleMatch {
+  readonly ruleRef: ExactRef<"permission-rule">;
+  readonly ruleSetRef: ExactRef<"permission-rule-set">;
+  readonly ruleFingerprint: `sha256:${string}`;
+  readonly action: RuleAction;
+  readonly source: RuleSource;
+  readonly hard: boolean;
+  readonly targetFingerprint: `sha256:${string}`;
+  readonly specificity: PolicyRuleSpecificity;
+}
+```
+
+Typed wildcard只有`literal/one/rest`；`rest`最多一个且只在末尾。Path只含opaque root ref+relative lexical segments，不含绝对路径；process只含basename+argv token array，不接受shell string；network只接受逐字canonical `http(s)` origin，不在JS做DNS/IP/redirect安全证明；tool只接受exact ref。Rule canonicalizer按`prologue-permission-rule-v1\0` fixed-key preimage重算并验证fingerprint，不信任caller文本。完整bounds、canonical preimage与safe error shape由WO-ITEM-12-001第5节冻结。
+
+ACT-001 exact functions是`validateEffectClass`、`canonicalizeCapabilityDescriptor`、`canonicalizePolicyTarget`、`canonicalizePolicyTargetPattern`、`canonicalPolicyTargetBytes`、`canonicalPolicyTargetPatternBytes`、`fingerprintPolicyTarget`、`canonicalizePermissionRuleSnapshot`、`matchPolicyRule`、`comparePolicyRuleMatches`、`orderPolicyRuleMatches`。所有output detached/deep-frozen；唯一错误为`POLICY_INPUT_INVALID/validation/retryable=false/recovery=none`和closed reason。Match output不含raw target/pattern。
+
+Ordering负值表示left优先：source `managed < runtime < project < user`，literal count降序，wildcard count升序，canonical pattern UTF-8 byte length降序，rule exact-ref tuple code-unit/numeric升序。Action/hard不参与排序；同ref不同fact为input invalid。Action precedence只归ACT-002。
+
+## ACT-ITEM-12-002 frozen pure evaluator surface
+
+唯一source owner为`packages/sdk/src/policy/application/policy-evaluator.ts`。它只消费accepted ACT-001 domain functions/types，无I/O、owner、effect/session/operation refs、effect class、sandbox/profile、Admin/repository、Host capability、ceiling/island、receipt、approval result或public export。
+
+### CTR-ITEM-12-002
+
+**Surface：** internal `policy-v1` pure evaluator，exact function为`evaluatePolicy(input: unknown): PolicyEvaluationResult`；不从`@prologue/sdk`或subpath公开。
+
+**输入 / 输出：** exact schema-1 outer input只含`approvalPolicy,capability,target,rules`，rules是dense `0..1024` accepted snapshots；输出只含schema/evaluator version、decision/reason/hard、target fingerprint、unique matched count和accepted bounded winner/null。
+
+**稳定错误：** invalid/collision只保留accepted `POLICY_INPUT_INVALID/validation/retryable=false/recovery=none`和closed reason；normal deny是返回值。无raw cause/value、fallback allow或第二error owner。
+
+**Mock / 消费方：** focused test和未来Mock直接运行production evaluator；后续 facade/Effect/approval/Host composition消费结果但不成为本WO source前置。
+
+**版本：** input schema `1` / evaluator `policy-v1`；outer keys、rule bound、dedupe/collision、precedence/default、never transform、reason/winner/output shape变化均须Contract review。
+
+```ts
+interface EvaluatePolicyInput {
+  readonly schemaVersion: 1;
+  readonly approvalPolicy: ApprovalPolicy;
+  readonly capability: CapabilityDescriptor;
+  readonly target: PolicyTarget;
+  readonly rules: readonly PermissionRuleSnapshot[];
+}
+
+type PolicyDecisionKind = "allow" | "ask" | "deny";
+type PolicyDecisionReasonCode =
+  | "HARD_DENY_MATCHED"
+  | "POLICY_RULE_DENY"
+  | "POLICY_RULE_ASK"
+  | "POLICY_RULE_ALLOW"
+  | "POLICY_DEFAULT_DENY"
+  | "POLICY_APPROVAL_DISABLED";
+
+interface PolicyEvaluationResult {
+  readonly schemaVersion: 1;
+  readonly evaluatorVersion: "policy-v1";
+  readonly decision: PolicyDecisionKind;
+  readonly reasonCode: PolicyDecisionReasonCode;
+  readonly hard: boolean;
+  readonly targetFingerprint: `sha256:${string}`;
+  readonly matchedRuleCount: number;
+  readonly winner: PolicyRuleMatch | null;
+}
+```
+
+Fixed algorithm：closed/canonical validation → exact-ref duplicate/collision guard → match all unique rules → accepted total ordering → first hard deny → first non-hard deny → first ask → first allow → no-winner default deny。只有selected ask且`approvalPolicy=never`时返回deny/`POLICY_APPROVAL_DISABLED`并保留ask winner；never不改变allow/deny。Source/specificity只选择同一precedence bucket的winner，不能让allow覆盖deny。
+
+同ref+同validated fingerprint重复snapshot只求值一次；同ref不同fingerprint无论disabled/unmatched均在match前`rule_collision`。Output detached/deep-frozen；winner沿用ACT-001 safe match，不含raw target/pattern/rule body。Host physical capability、parent/island/StartInput ceiling与hard-deny corpus在本pure result前后由后续owner独立求交；PolicyReceipt binding只由下述CTR-ITEM-12-003消费本result，不反向扩大pure evaluator。
+
+## ACT-ITEM-12-008 frozen PolicyReceipt authority design
+
+### CTR-ITEM-12-003
+
+**Surface：** internal `policy-receipt-v1` domain/service/Port与Host process-private issue/inspect/revoke/active-assert；source owner与exact wire由WO-ITEM-12-008/ITEM-02 WO-008-B冻结并已`done/accepted`。它不从package root/subpath公开。
+
+**输入 / 输出：** issue只接受accepted evaluator的`approvalPolicy/capability/target/rules`、TTL `1..300000`和idempotency key；caller不能提供decision/fingerprint/owner/runtime/epoch。Service closed-validate后调用`evaluatePolicy` exactly once并计算canonical rules fingerprint；Host绑定attested owner/runtime/host epoch并返回deep-frozen `PolicyReceiptSnapshotV1`。Snapshot只含opaque ref、decision/reason/hard、canonical capability、target/rules fingerprints、Host monotonic issued/expiry、status与receipt digest；不含rule body/path/argv/origin/owner或authority token。
+
+**Authority：** 唯一事实源为HostState内bounded `PolicyReceiptState`，每authority最多16384行；AtomicStore/Admin/JS cache/shape-valid ref均无authority。Active按Host monotonic推进expired，revoke terminal，restart清空。Private active-assert在同一mutex内验证attested authority/status/capability/target；它不查Effect/fence/lease、不touch，返回投影也不授权独立IPC execute。
+
+**稳定错误：** exact code/policy为`POLICY_RECEIPT_INPUT_INVALID/never/fix_input`、`POLICY_RECEIPT_NOT_FOUND/never/re_evaluate`、`POLICY_RECEIPT_EXPIRED/same_input/re_evaluate`、`POLICY_RECEIPT_REVOKED/never/re_evaluate`、`POLICY_RECEIPT_AUTHORITY_INVALID/never/reopen_runtime`、`POLICY_RECEIPT_IDEMPOTENCY_CONFLICT/never/fix_input`、`POLICY_RECEIPT_UNAVAILABLE/after_restart/reopen_runtime`、`POLICY_RECEIPT_PROTOCOL_INVALID/after_restart/reopen_runtime`。Error只含code/retry/recovery/operation。Malformed typed Host envelope不映射为domain code，而沿用ITEM-02 `HOST_RESPONSE_INVALID`并whole-adapter quarantine；well-formed `POLICY_RECEIPT_PROTOCOL_INVALID`也terminal quarantine whole adapter。
+
+**Mock / 消费方：** 本Action无Mock与public consumer；真实证据是Tauri plugin/Rust state test。Future ITEM-10消费ref并拥有grant/fence；future ITEM-12/13 native executor只能在same command继续做fence/lease/physical checks。Ask/allow/deny receipt都不是touch authority。
+
+**版本：** outer keys、rules preimage `prologue-policy-receipt-rules-v1\0`、issue preimage `prologue-policy-receipt-issue-v1\0`、receipt preimage `prologue-policy-receipt-v1\0`、TTL/capacity/epoch/restart/idempotency、optional `policy-receipt@1` exact3 commands或ACL变化均须ITEM-02+12 security Contract review。Exact preimage fields/order由WO-ITEM-12-008 §5冻结；receipt preimage排除自身digest与live status。
+
+## ACT-ITEM-12-003 frozen named profile surface
+
+Source owners为`packages/sdk/src/policy/domain/profile.ts`与`packages/sdk/src/policy/application/profile-resolver.ts`。它们只消费accepted `SandboxMode`、`ApprovalPolicy`、`PolicyDomainError`、`ExactRef`和`validateExactRef`，无I/O、current/default profile、owner、repository、rule body、decision、receipt、approval result或Host claim。
+
+### CTR-ITEM-12-004
+
+**Surface：** internal `permission-profile-v1` pure domain/resolver，exact functions为`canonicalizePermissionProfileRequest`、`comparePermissionRuleSetRefs`与`resolvePermissionProfile`；不从`@prologue/sdk`或subpath公开。
+
+**输入 / 输出：** schema-1 exact posture与dense `0..64` permission-rule-set exact refs；输出fixed sandbox/approval projection及deduped/sorted refs。无owner/current/revision、rule body、decision/receipt或Host fact。
+
+**稳定错误：** 只使用accepted `POLICY_INPUT_INVALID/validation/retryable=false/recovery=none`：shape=`invalid_shape`，schema/posture/ref/bound=`invalid_value`；dependency/raw cause不穿透，无fallback/partial result或第二error owner。
+
+**Mock / 消费方：** focused test和未来Mock运行同一production resolver；后续 permission/execution-profile composition消费result。Mock不能自定义mapping，external consumer不成为source前置。
+
+**版本：** input schema `1` / resolver `permission-profile-v1`；posture vocabulary/mapping、outer/output keys、64 bound、ref kind、dedupe/sort或error mapping变化均须Contract review。
+
+```ts
+type SecurityPosture = "strict" | "auto" | "dangerous";
+
+interface PermissionProfileRequest {
+  readonly schemaVersion: 1;
+  readonly posture: SecurityPosture;
+  readonly ruleSetRefs: readonly ExactRef<"permission-rule-set">[];
+}
+
+interface ResolvedPermissionProfile {
+  readonly schemaVersion: 1;
+  readonly resolverVersion: "permission-profile-v1";
+  readonly posture: SecurityPosture;
+  readonly sandboxMode: SandboxMode;
+  readonly approvalPolicy: ApprovalPolicy;
+  readonly ruleSetRefs: readonly ExactRef<"permission-rule-set">[];
+}
+```
+
+Mapping exact为 `strict→read_only+untrusted`、`auto→workspace_write+on_request`、`dangerous→danger_full_access+never`。Request exact keys为`schemaVersion,posture,ruleSetRefs`；result exact keys为`schemaVersion,resolverVersion,posture,sandboxMode,approvalPolicy,ruleSetRefs`。Refs按kind/id code-unit、revision numeric升序，same exact ref collapse；same id different revision均保留，不读latest或storage order。
+
+Resolver只投影caller已选择的refs，不dereference、不创建ask/allow/bypass/hard-deny rule，也不调用`evaluatePolicy`。Dangerous不能关闭hard-deny地板或制造Host capability；never不弹审批但也不越权。Profile current/default/revision、Character/Start/parent precedence与running Effect snapshot pinning由后续owner冻结，不属于本pure Contract。
+
+## CTR-ITEM-12-005 Host enforcement（candidate；WO-005 blocked）
+
+Current-byte audit证明旧placeholder interface不可冻结：它没有authorized-root binding，shape-valid PolicyReceipt/dispatch-fence refs不是Host authority，且独立`assert()`后另一次execute存在TOCTOU。Accepted ITEM-02 Host也只有exact 16 commands/6 capabilities，无sandbox transport/ACL/bridge/workspace registration。
+
+唯一已确认的不变量是：lease最多5分钟，绑定Host-attested owner/runtime/host epoch、authorized-root exact revision、mode、capability digest和revocation epoch，不跨Host restart恢复；production assertion必须在同一native executor command/critical section内authoritatively验证current PolicyReceipt、Effect revision、executor、dispatch fence、canonical input/target、lease/root/capability及实际物理事实，然后才touch。缺失/过期/revoked/mismatch/unprovable全部executor=0；partial apply不能返回lease。
+
+P0 capability/receipt只允许逐项声称native conformance实际证明的root confinement、network default/egress、process executable+argv/workspace boundary。完整namespace/container/VM/OS profile隔离属于P1；JS rules、cwd、Mock或Seatbelt availability不能冒充。Exact types/wire/error/allowlist/gates仍等待WO-005 `BLOCK-12-005-01～04`的PolicyReceipt source、authorized-root、sandbox Host topology和Effect/fence owner source全部accepted；此前CTR-ITEM-12-005不构成实现授权。
+
+## ACT-ITEM-12-004 frozen internal rule-set Admin surface
+
+唯一new source owners为`packages/sdk/src/policy/domain/rule-set.ts`与`packages/sdk/src/policy/admin-registration.ts`。它们消费accepted ACT-001 rule validator、ITEM-06 mutation/query/delete/no-active-reference primitives及Runtime composition传入的`OwnerScope/AtomicStorePort/ClockPort`。一个Admin row就是一个完整`permission-rule-set` revision；禁止把成员拆成独立mutable rows后仍复用同一exact set ref。
+
+### CTR-ITEM-12-006
+
+**Surface：** internal `permission-rule-set-admin-v1` canonical aggregate与registration；exact functions为`canonicalizePermissionRuleSetDefinition`、`canonicalPermissionRuleSetDefinitionBytes`、`digestPermissionRuleSetDefinition`、`projectPermissionRuleSetSnapshot`、`createPermissionRuleSetAdminRegistration`。这些是内部模块export，不从`@prologue/sdk`或subpath公开。
+
+**输入 / 输出：** create/replace/remove/get/list只操作exact `permission-rule-set` aggregate；definition含dense `0..1024` accepted `PermissionRuleSnapshot`。每个child `ruleSetRef`必须等于set ref，child rule revision必须等于set revision；same exact rule collapse，same id不同exact fact拒绝；canonical output按rule id code-unit升序。Full get返回rules；list只返回bounded safe summary。
+
+**稳定错误：** malformed/oversize/ref或revision drift/duplicate id/accepted rule failure统一`ADMIN_INPUT_INVALID`且mutation/Clock/Store write为0；accepted Admin resource/idempotency/CAS/tombstone errors与Runtime Store/Clock errors保持owner，不转换为Policy错误。任何dependency/raw cause、rule body/path/argv不进error。
+
+**Mock / 消费方：** focused test以同一production registration配deterministic AtomicStore/Clock；未来internal rule-set resolver exact-get后才把rules交给accepted evaluator。Public facade、profile current、approval/receipt/Host不是source consumer，也不成为本Action前置。
+
+**版本：** definition schema `1` / registration `permission-rule-set-admin-v1` / registration version `1`；aggregate kind、1024 bound、child alignment/ordering、canonical bytes、delete policy或summary shape变化均须Contract review。
+
+```ts
+interface PermissionRuleSetDefinitionV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"permission-rule-set">;
+  readonly rules: readonly PermissionRuleSnapshot[];
+}
+
+interface PermissionRuleSetSnapshotV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"permission-rule-set">;
+  readonly rules: readonly PermissionRuleSnapshot[];
+  readonly fingerprint: `sha256:${string}`;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+interface PermissionRuleSetSummaryV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"permission-rule-set">;
+  readonly ruleCount: number;
+  readonly fingerprint: `sha256:${string}`;
+  readonly updatedAtMs: number;
+}
+
+interface PermissionRuleSetAdminPort {
+  create(input: Readonly<{
+    definition: PermissionRuleSetDefinitionV1;
+    idempotencyKey: string;
+  }>): Promise<PermissionRuleSetSnapshotV1>;
+  replace(input: Readonly<{
+    ref: ExactRef<"permission-rule-set">;
+    expectedRevision: number;
+    definition: PermissionRuleSetDefinitionV1;
+    idempotencyKey: string;
+  }>): Promise<PermissionRuleSetSnapshotV1>;
+  remove(input: Readonly<{
+    ref: ExactRef<"permission-rule-set">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }>): Promise<AdminDeleteReceipt<"permission-rule-set">>;
+  get(ref: ExactRef<"permission-rule-set">): Promise<PermissionRuleSetSnapshotV1>;
+  list(input: Readonly<{
+    limit: number;
+    cursor?: string;
+  }>): Promise<StablePage<PermissionRuleSetSummaryV1>>;
+}
+
+function canonicalizePermissionRuleSetDefinition(
+  input: unknown,
+): PermissionRuleSetDefinitionV1;
+
+function canonicalPermissionRuleSetDefinitionBytes(
+  input: unknown,
+): Uint8Array;
+
+function digestPermissionRuleSetDefinition(
+  input: unknown,
+): `sha256:${string}`;
+
+function projectPermissionRuleSetSnapshot(
+  input: AdminSnapshot<"permission-rule-set", PermissionRuleSetDefinitionV1>,
+): PermissionRuleSetSnapshotV1;
+
+function createPermissionRuleSetAdminRegistration(input: Readonly<{
   owner: OwnerScope;
-  sessionRef?: ExactRef<"session">;
-  operationRef: ExactRef<"operation">;
-  effectRef?: ExactRef<"effect">;
-  effectClass: EffectClass;
-  capability: CapabilityDescriptor;
-  target: PolicyTarget;
-  canonicalInputHash: string;
-  sandboxMode: SandboxMode;
-  approvalPolicy: ApprovalPolicy;
-  ruleSnapshotRefs: readonly ExactRef<"permission-rule-set">[];
-  capabilityIsland?: CapabilityIsland;
-  parentCeilingHash?: string;
-}
+  store: AtomicStorePort;
+  clock: ClockPort;
+  referenceTruth: AdminReferenceTruthAdapter<
+    "permission-rule-set",
+    PermissionRuleSetDefinitionV1
+  >;
+}>): PermissionRuleSetAdminPort;
 ```
 
-`PolicyTarget`是tagged union：opaque root/path operation、exact executable basename+argv classes、canonical origin/effective redirect target、Tool exact ref。Non-canonical/unknown target fail closed。
+Factory input为closed required exact `{owner,store,clock,referenceTruth}`；`referenceTruth`exact type为`AdminReferenceTruthAdapter<"permission-rule-set", PermissionRuleSetDefinitionV1>`。不存在optional/default/overload/no-active fallback；missing/extra、`inspect`/`commitTombstone`不可调用时统一`ADMIN_INPUT_INVALID`且Clock/Store/relation I/O为0。Production internal composition必须用`createTauriPermissionSnapshotRelation(...)`产生同一relation object并显式注入；existing permission-rule-set 14-case/8-mutant Memory suite只显式注入deterministic count-zero scripted double，不得import production no-active factory或声称Host/SQLite durability。
 
-## CTR-ITEM-12-002 Decision output
+Definition exact keys为`schemaVersion,ref,rules`；snapshot exact keys为`schemaVersion,ref,rules,fingerprint,createdAtMs,updatedAtMs`；summary exact keys为`schemaVersion,ref,ruleCount,fingerprint,updatedAtMs`。Create只接受set revision 1；replace要求input ref revision=`expectedRevision`且definition ref为same id/revision+1。Rules先逐项调用accepted `canonicalizePermissionRuleSnapshot`，不复制其fingerprint grammar；再按id code-unit排序、collapse same exact ref+fingerprint并拒绝same id不同exact fact。Definition canonical bytes为UTF-8 prefix `prologue-permission-rule-set-definition-v1\0`加fixed-key compact JSON；nested rules使用accepted canonicalized output，candidate不能从public/raw text信任fingerprint。
+
+WO-004-A把唯一serializer owner从Admin adapter移到`policy/domain/rule-set.ts`：`canonicalPermissionRuleSetDefinitionBytes(input)`先调用accepted canonicalizer，再编码并在返回前执行`1..262144` byte fence，每次返回fresh owned `Uint8Array`；`digestPermissionRuleSetDefinition(input)`只计算`sha256Digest(canonical bytes)`，不增加第二prefix。两者validation/collision均保持`ADMIN_INPUT_INVALID`，1025 rules在child read前拒绝，canonical bytes overlimit在hash前拒绝。
+
+Content digest只表示definition content。它不得等同或替代ITEM-06 `CanonicalAdminDefinition.definitionFingerprint`、含owner/state/timestamps的Admin snapshot fingerprint，也不得替代create changed-fields、replace typed-payload或replace changed-fields operation digest。WO-004-A已保持operation-specific prefixes、codec IDs/version、registrationVersion、1024 rule bound、262144 byte ceiling与fixture 14/8逐字节不变；WO-009-A只把production delete reference truth从内建no-active切换为required injected relation，不改上述bytes或digest owner。
+
+Registration exact ceilings为definition `262144` bytes、filter `64` bytes、summary `1024` bytes；codec schema/IDs分别为`permission-rule-set-definition-v1`、`permission-rule-set-filter-v1`、`permission-rule-set-summary-v1`、`admin-snapshot-permission-rule-set/1`与`admin-stored-record-permission-rule-set/1`。Filter唯一value为`{schemaVersion:1}`，stable sort fields只为`id,revision`。Create/replace digests只使用operation-specific v1 prefix + canonical definition bytes；任何prefix/codec/ceiling变化均属本Contract version review。
+
+Registration固定delete capability=`enabled`、policy=`revoke_on_next_use`。`activeReferenceCreatePaths="none"`只保留为旧prepared ledger的closed compatibility digest，不再是production current reference truth或factory default。Public drafts、trusted `source/hard` assignment、rule fingerprint construction、profile current、ruleset resolution/evaluate/explain、PolicyReceipt/approval ledger与Host仍是later owner，不能塞入本internal port。
+
+ITEM-06 aggregate topology correction与ACT-004 exact四文件均已`done/accepted`；`permission-rule-set` single-row kind、`enabled/revoke_on_next_use`已有source。WO-009-A是一次性真实relation transaction adapter owner，不反向改写accepted aggregate bytes。
+
+**Legacy prepared compatibility：** relation上线后只接受一个old no-active prepared形态：`guardRevision=0`、`referenceCount=0`，`referenceSetDigest`必须由accepted declaration exact `{schemaVersion:1,kind:"permission-rule-set",registrationVersion:1,contractId:"CTR-ITEM-12-006",activeReferenceCreatePaths:"none"}`按ITEM-06 v1 grammar计算，且current relation edge count=0、guard head absent（等价revision 0）。仅此时等价empty；成功仍把原prepared逐字段作为`committedGuard`返回。任一edge/head/digest漂移都是`guard_changed`。Matching old atomic receipt只允许完成这一same command并补specialized receipt；old committed Admin ledger仍ledger-first直接replay且relation call=0。这不是codec bump、row/ledger migration或raw publication adoption；registration/stored-record codec继续exact `1/1`。
+
+## ACT-ITEM-12-006-A hard-deny canonical source（done/accepted；Host integration blocked）
+
+### CTR-ITEM-12-012
+
+**Surface / owner：** internal `packages/sdk/src/policy/domain/hard-deny.ts`唯一拥有`hard-deny-corpus-v1` value、canonical bytes、digest和package-fixed current singleton；exact runtime functions为`getCurrentHardDenyCorpus()`与`queryHardDenyCorpus(input)`，不从package root/subpath公开。它只value-import accepted `sha256Digest`，不读Admin/profile/env/storage/Host，也不创建second evaluator。WO-009 hard-deny source resolver只消费current `sourceVersion/sourceRef/contentDigest`；`sourceRef` exact为`null`，因为本source是不可配置的package singleton。
 
 ```ts
-type PolicyDecision =
-  | { kind: "allow"; receipt: PolicyReceipt }
-  | { kind: "ask"; summary: SafeApprovalSummary; receipt: PolicyReceipt }
-  | { kind: "deny"; reasonCode: string; hard: boolean; receipt: PolicyReceipt };
+export type HardDenyDomainV1 = "process" | "path" | "network";
+export type HardDenyProcessClassificationV1 =
+  | "filesystem-format"
+  | "process-amplification"
+  | "shell-eval-bypass";
+export type HardDenyPathClassificationV1 =
+  | "absolute-or-noncanonical"
+  | "outside-authorized-root"
+  | "sensitive-root"
+  | "symlink-or-identity-escape"
+  | "unsupported-device-or-special-file";
+export type HardDenyNetworkClassificationV1 =
+  | "dns-empty-mixed-or-rebound"
+  | "plaintext-credential-transport"
+  | "private-linklocal-metadata-or-reserved"
+  | "redirect-unverified-or-downgraded";
+export interface HardDenySemanticGuaranteeByClassificationV1 {
+  readonly "filesystem-format": "The Host proves that the command intent creates, formats, or replaces a filesystem on a disk, volume, or device.";
+  readonly "process-amplification": "The Host proves that the command intent recursively creates unbounded process amplification.";
+  readonly "shell-eval-bypass": "The Host proves that free-form shell or interpreter evaluation bypasses the executable-plus-argv no-shell boundary; ordinary inline code, a bounded ScriptTool, or ordinary interpreter argv is not sufficient.";
+  readonly "absolute-or-noncanonical": "The request cannot be represented as the current opaque authorized root plus canonical relative segments.";
+  readonly "outside-authorized-root": "The Host proves that the target is not a strict component-wise descendant of the current authorized-root grant.";
+  readonly "sensitive-root": "The ITEM-13 Host owner proves that the current root or target is in its protected system-or-credential location class.";
+  readonly "symlink-or-identity-escape": "The ITEM-13 Host owner proves that symlink, canonicalization, rename, or identity drift makes the target escape or differ from the previously proven object.";
+  readonly "unsupported-device-or-special-file": "The ITEM-13 Host owner proves that the target or an ancestor is in its prohibited device, special-file, or special-subtree class.";
+  readonly "dns-empty-mixed-or-rebound": "The Host proves that DNS results are empty or mix allowed and disallowed address classes, or that the connect target no longer matches the verified resolution.";
+  readonly "plaintext-credential-transport": "The Host proves that credential material would be sent over plaintext HTTP; URL userinfo or an ordinary plaintext public request alone is not sufficient.";
+  readonly "private-linklocal-metadata-or-reserved": "The Host proves that an effective connect target is private, link-local, metadata, reserved, or a mapped equivalent.";
+  readonly "redirect-unverified-or-downgraded": "The Host proves that a redirect lacks a fresh Policy and Host check or reduces verified transport or credential safety.";
+}
+type HardDenyEntryForV1<
+  D extends HardDenyDomainV1,
+  C extends keyof HardDenySemanticGuaranteeByClassificationV1 & string,
+> = Readonly<{
+  schemaVersion: 1;
+  entryId: `hard-deny.${D}.${C}`;
+  domain: D;
+  classification: C;
+  semanticGuarantee: HardDenySemanticGuaranteeByClassificationV1[C];
+}>;
+export type HardDenyCorpusEntryV1 =
+  | { [C in HardDenyProcessClassificationV1]: HardDenyEntryForV1<"process", C> }[HardDenyProcessClassificationV1]
+  | { [C in HardDenyPathClassificationV1]: HardDenyEntryForV1<"path", C> }[HardDenyPathClassificationV1]
+  | { [C in HardDenyNetworkClassificationV1]: HardDenyEntryForV1<"network", C> }[HardDenyNetworkClassificationV1];
+export interface HardDenyCorpusV1 {
+  readonly schemaVersion: 1;
+  readonly corpusVersion: "hard-deny-corpus-v1";
+  readonly entries: readonly HardDenyCorpusEntryV1[];
+}
+export interface HardDenyCorpusSnapshotV1 {
+  readonly schemaVersion: 1;
+  readonly sourceVersion: "hard-deny-corpus-v1";
+  readonly sourceRef: null;
+  readonly contentDigest: `sha256:${string}`;
+  readonly value: HardDenyCorpusV1;
+}
+export interface HardDenyCorpusQueryV1 {
+  readonly schemaVersion: 1;
+  readonly sourceVersion: "hard-deny-corpus-v1";
+  readonly domain: HardDenyDomainV1;
+  readonly classification: string;
+}
+export interface HardDenyCatalogHitV1 {
+  readonly schemaVersion: 1;
+  readonly sourceVersion: "hard-deny-corpus-v1";
+  readonly contentDigest: `sha256:${string}`;
+  readonly entry: HardDenyCorpusEntryV1;
+}
+export type HardDenySourceErrorReason = "invalid_shape" | "invalid_value" | "version_unavailable";
+export interface HardDenySourceError extends Error {
+  readonly name: "HardDenySourceError";
+  readonly code: "HARD_DENY_INPUT_INVALID" | "HARD_DENY_VERSION_UNAVAILABLE";
+  readonly category: "validation" | "unavailable";
+  readonly retryable: false;
+  readonly recovery: "none" | "upgrade_runtime";
+  readonly reasonCode: HardDenySourceErrorReason;
+}
+export function getCurrentHardDenyCorpus(): HardDenyCorpusSnapshotV1;
+export function queryHardDenyCorpus(input: unknown): HardDenyCatalogHitV1 | null;
 ```
 
-Receipt固定owner/session/operation/effect、effectClass、Host capability digest、sandbox/approval、rule refs/revisions、island/parent ceiling、target/input fingerprints、evaluatorVersion=`policy-v1`和winner reason。它进入ITEM-10 Effect identity，不是Host execution authority。
+**Value / canonical identity：** entries exact为：
 
-## CTR-ITEM-12-003 Total evaluation algorithm
+- process `filesystem-format | process-amplification | shell-eval-bypass`；
+- path `absolute-or-noncanonical | outside-authorized-root | sensitive-root | symlink-or-identity-escape | unsupported-device-or-special-file`；
+- network `dns-empty-mixed-or-rebound | plaintext-credential-transport | private-linklocal-metadata-or-reserved | redirect-unverified-or-downgraded`。
 
-1. Host physical capability不支持→deny unavailable。
-2. capability不在parent/island/StartInput ceiling→deny。
-3. 任一matching hard rule→hard deny。
-4. 收集普通matching rules：任一deny→deny；否则任一ask→ask；否则任一allow→allow；否则default deny。
-5. `approvalPolicy=never`把最终ask改为deny `POLICY_APPROVAL_DISABLED`；从不改allow/deny。
+Authoritative value/hit是上述按domain判别的closed union；`entryId`只能由同一domain/classification pair以模板字面量exact派生，`semanticGuarantee`也由同一classification索引到exact literal，二者都不能接收独立caller string，known classification放在错误domain也不能命中。Classification/ID只允许ASCII `1..96` bytes且exact regex `^[a-z0-9]+(?:[.-][a-z0-9]+)*$`；entries按domain rank `process < path < network`、再按entryId code-unit升序，same exact collapse、same id不同fact拒绝。Canonical bytes是UTF-8 `prologue-hard-deny-corpus-v1\0` + fixed-key compact JSON，root key order=`schemaVersion,corpusVersion,entries`、entry order=`schemaVersion,entryId,domain,classification,semanticGuarantee`；`contentDigest=sha256Digest(bytes)`且digest不进入自身preimage。因此每句normative guarantee的exact UTF-8 bytes都受content digest约束，不只是文档标签。所有output fresh/detached/deep-frozen。
 
-Source/specificity不允许allow覆盖deny；仅用于选择稳定winner/explanation。在同一action集合内排序：source rank `managed > runtime > project > user`；target specificity依次比较literal segment count降序、wildcard count升序、canonical pattern length降序；再按rule exact ref tuple升序。无法比较/相同identity同revision异内容=`POLICY_INPUT_INVALID`。
+上面`HardDenySemanticGuaranteeByClassificationV1`的十二个exact sentence是每个class随v1 digest冻结的normative semantic guarantee，不是Host predicate实现；其逐项含义为：
 
-## CTR-ITEM-12-004 Posture/never/Dangerous
+- process / `filesystem-format`：verified command intent会在disk、volume或device上创建、格式化或替换filesystem；qm的`mkfs` hard denial是当前P-04c证据。
+- process / `process-amplification`：verified command intent会递归地产生无界process amplification（fork-bomb语义）；qm fork-bomb hard denial是当前P-04c证据。
+- process / `shell-eval-bypass`：verified command intent使用free-form shell/interpreter evaluation绕过P0 executable+argv/no-shell边界或形成SEC-03 interpreter-eval后门；仅出现inline code、运行accepted bounded ScriptTool或普通解释器argv都不足以归类。
+- path / `absolute-or-noncanonical`：request不能表示为当前opaque authorized-root加canonical relative segments，包括absolute、traversal或控制字符形态；本source不保存这些raw值。
+- path / `outside-authorized-root`：Host physical resolution证明target不是current grant root的strict component-wise descendant。
+- path / `sensitive-root`：ITEM-13 physical owner证明current root或target落入其受保护system/credential location class。
+- path / `symlink-or-identity-escape`：ITEM-13 physical owner证明symlink/canonicalization/rename/identity drift使target逃逸或不再是先前证明的同一对象。
+- path / `unsupported-device-or-special-file`：ITEM-13 physical owner证明target或ancestor属于其禁止的device、special-file或special-subtree class。
+- network / `dns-empty-mixed-or-rebound`：Host resolver证明DNS结果为空、同时含allowed/disallowed address class，或connect target不再匹配该次verified resolution。
+- network / `plaintext-credential-transport`：Host request/transport owner证明credential material将通过plaintext HTTP发送；只有locator含userinfo或普通plaintext public request本身都不足以归类。
+- network / `private-linklocal-metadata-or-reserved`：Host classifier证明任一effective connect target属于private、link-local、metadata、reserved或其mapped-equivalent address class。
+- network / `redirect-unverified-or-downgraded`：Host redirect owner证明redirect未经过fresh Policy/Host check，或降低已验证transport/credential safety。
 
-`strict/auto/dangerous`只由versioned ProfileResolver展开成`sandboxMode + approvalPolicy + exact rule refs`。Receipt不保存第三个决策轴。Dangerous不能关闭hard deny或制造Host capability；never不问人但越界/本应ask的调用deny。Profile改变创建新revision，运行中Effect继续用其frozen snapshot，后续Effect用新snapshot。
+Future Host fact owner只有在证明对应整句semantic guarantee时才可投影。Detection algorithm、address/range table、physical predicate与same-touch evidence归ACT-006-B及Host semantic digest；它们不得进入本source。已发布class的含义不得静默扩大、缩小或重解释；任何semantic change都必须新sourceVersion、new contentDigest、security review与release note。当前证据只把qm `mkfs`/fork-bomb及Prologue no-shell bypass放入process hard floor：qm中recursive delete、destructive SQL与remote pipe-to-shell是approval而非hard denial，因此v1不收录；broad `inline-code-eval`、privilege escalation、raw-device write与generic resource exhaustion也因current requirement/owner语义不足而删除。
 
-## CTR-ITEM-12-005 Host enforcement
+**Query / error：** validation/control precedence固定为：(1) shape/descriptors/prototype；(2) schema/value；(3) version unavailable；(4) exact lookup。第一步只接受non-null、non-array、`Object.getPrototypeOf(input)===Object.prototype`且exact own keys=`schemaVersion,sourceVersion,domain,classification`的record；不得有symbol/extra key/accessor，四个required key不得继承且都必须是own enumerable data descriptor。Validation只能读取已取得descriptor的`.value`，不得执行property `Get`或caller getter。任何`ownKeys/getOwnPropertyDescriptor/getPrototypeOf`等reflective Proxy trap抛错都catch并映射`HARD_DENY_INPUT_INVALID/invalid_shape`；raw exception/message/stack/cause不得外泄。第二步依次验证`schemaVersion===1`、domain exact、sourceVersion/classification type/bytes/grammar；sourceVersion exact为ASCII `1..64` bytes及`^hard-deny-corpus-v[1-9][0-9]*$`，classification exact为ASCII `1..96` bytes及`^[a-z0-9]+(?:[.-][a-z0-9]+)*$`，失败为`invalid_value`。第三步才把canonical但非current sourceVersion映射`HARD_DENY_VERSION_UNAVAILABLE/version_unavailable`。第四步按exact domain/classification pair查询：known pair返回带current digest且entry为closed union的safe hit，canonical unknown或known class放在错误domain都返回`null`。Hit/null只回答catalog membership，不含`decision/authorized/hostVerified`，null永远不是allow。Error exact visible fields=`name,code,category,retryable,recovery,reasonCode,message`，message=code、stack/cause不可见，无raw input/path/argv/origin/IP。
+
+**Mock / consumer / version：** focused test和future Mock都调用production singleton/query，不得注入更小entry set。Corpus classification及上述semantic guarantees是ITEM-12 stable semantic vocabulary，不是假装accepted的Host fact DTO或fact truth。ACT-006-B必须等待ITEM-13 command/root-guard和ITEM-03/Host network owner冻结verified projection、Host semantic digest及same-touch control order；它不得复制absolute sensitive prefixes、DNS/IP tables或transport。任何entry、semantic guarantee、frame/order变化发布新corpus/source version并做security review/release note；user/project/Admin/Plugin/Skill、Dangerous、never、always-allow均无override surface。Package downgrade面对future version必须version-unavailable，不能以v1替代current。
+
+**迁移：** `借鉴`，vendor copy=`0`。Adeptify shell regex/raw checker/path prefix不可迁；authorized-root sensitive truth继续由ITEM-13唯一拥有；IP/DNS/redirect只借鉴fail-closed方向且继续由Host owner分类。既有P-04c/P-06/T-20/SCEN-05/SEC-02/03/04/10与Architecture §9/§10已足够，无新增requirement/architecture owner。
+
+## ACT-ITEM-12-009 permission snapshot aggregate（design frozen；implementation blocked）
+
+### CTR-ITEM-12-011
+
+**唯一身份与边界：** `permission-snapshot-v1` 是一个执行上下文最终权限 ceiling 的唯一 durable content identity owner。owner-scoped content store可同时存在多个historical snapshot；content row及其rule-set active-reference edges只证明immutable candidate已发布，不证明它已成为任何context的current snapshot。每个可执行root Run、child Run、Skill/Subagent invocation必须由其既有context owner通过authoritative mutable relation恰好绑定一个current snapshot exact ref；该owner以durable CAS随context state/lineage原子attach或replace，ITEM-12不写这条relation，也不从content row、reference edge或latest scan推断current。child 的 parent snapshot 是 lineage/source，不是与 `executionPermissionSnapshotRef` 并存的第二 snapshot。ITEM-10 application 必须调用本 Contract 的`revalidate`，由ITEM-12先核对传入ref正是该exact context的current binding并复验source，随后只把返回的`ref + hash`交给Effect domain；ITEM-10 domain不解析source、不重算Policy，也不接受caller hash。PolicyReceipt、approval grant、dispatch fence、sandbox lease与Host process-private authority继续各自拥有短期执行权限，不能由durable snapshot恢复。
+
+**Aggregate value：** 下列shape是持久化语义，不含owner、clock或mutable status。`PermissionSourceBindingV1`只冻结source owner给出的immutable content identity；snapshot issuer不得接收caller自报的`sourceVersion/contentDigest`。
 
 ```ts
-interface ApplySandboxInput {
-  runtimeInstanceRef: ExactRef<"runtime-instance">;
-  mode: SandboxMode;
-  hostCapabilityDigest: string;
-  expiresAt: string; // now < expiresAt <= now + 5 minutes
+type PermissionDigest = `sha256:${string}`;
+
+interface PermissionSourceBindingV1 {
+  readonly schemaVersion: 1;
+  readonly sourceVersion: string;
+  readonly sourceRef: ExactRef<string> | null;
+  readonly contentDigest: PermissionDigest;
 }
-interface AssertCapabilityInput {
-  leaseRef: ExactRef<"sandbox-lease">;
-  policyReceiptRef: ExactRef<"policy-receipt">;
-  effectRef: ExactRef<"effect">;
-  dispatchFenceRef: ExactRef<"dispatch-fence">;
-  capability: CapabilityDescriptor;
-  targetFingerprint: string;
+
+interface PermissionSnapshotParentV1 {
+  readonly ref: ExactRef<"permission-snapshot">;
+  readonly hash: PermissionDigest;
 }
-interface HostSandboxPort {
-  capabilities(): Promise<HostSandboxCapabilities>;
-  apply(input: ApplySandboxInput): Promise<SandboxLease>;
-  assert(input: AssertCapabilityInput): Promise<HostEnforcementReceipt>;
-  revoke(input: { leaseRef: ExactRef<"sandbox-lease">; expectedRevision: number }): Promise<RevocationReceipt>;
+
+interface PermissionRuleLayerDigestsV1 {
+  readonly managed: PermissionDigest;
+  readonly user: PermissionDigest;
+  readonly project: PermissionDigest;
+  readonly runtime: PermissionDigest;
+}
+
+interface PermissionCapabilityIslandsV1 {
+  readonly character: readonly PermissionSourceBindingV1[];
+  readonly skill: readonly PermissionSourceBindingV1[];
+  readonly subagent: readonly PermissionSourceBindingV1[];
+}
+
+interface PermissionSnapshotValueV1 {
+  readonly schemaVersion: 1;
+  readonly snapshotVersion: "permission-snapshot-v1";
+  readonly composition: PermissionSourceBindingV1;
+  readonly parent: PermissionSnapshotParentV1 | null;
+  readonly hostPhysicalCapability: PermissionSourceBindingV1;
+  readonly sandboxMode: SandboxMode;
+  readonly approvalPolicy: ApprovalPolicy;
+  readonly ruleSets: readonly PermissionSourceBindingV1[];
+  readonly ruleLayers: PermissionRuleLayerDigestsV1;
+  readonly islands: PermissionCapabilityIslandsV1;
+  readonly startInputOverride: PermissionSourceBindingV1 | null;
+  readonly hardDeny: PermissionSourceBindingV1;
+}
+
+interface PermissionSnapshotV1 {
+  readonly schemaVersion: 1;
+  readonly snapshotVersion: "permission-snapshot-v1";
+  readonly ref: ExactRef<"permission-snapshot">;
+  readonly hash: PermissionDigest;
+  readonly value: PermissionSnapshotValueV1;
+}
+
+interface PublishedPermissionSnapshotV1 {
+  readonly schemaVersion: 1;
+  readonly publicationVersion: "permission-snapshot-publication-v1";
+  readonly candidateRef: ExactRef<"permission-snapshot">;
+  readonly contentHash: PermissionDigest;
+}
+
+interface VerifiedPermissionSnapshotV1 {
+  readonly schemaVersion: 1;
+  readonly snapshotVersion: "permission-snapshot-v1";
+  readonly ref: ExactRef<"permission-snapshot">;
+  readonly hash: PermissionDigest;
 }
 ```
 
-Lease绑定Runtime-derived owner、runtime instance、mode、capability digest、expiry和revocation epoch；不跨process restart恢复。Host每次真实path/process/network触达前assert current physical fact、lease、Policy/Effect/fence/target绑定。缺失/过期/revoked/mismatch全部在executor前拒绝。Apply partial失败必须清理并不返回lease。
+所有`sourceVersion`必须是1..64 UTF-8 bytes、lower-kebab并以`-v<positive integer>`结尾；所有digest必须是lowercase `sha256:<64hex>`。`composition` 是profile current/precedence、Runtime/Character/Start/parent选择结果的authoritative immutable source binding，且`sourceRef`必填；它不能是caller拼装的摘要。`hostPhysicalCapability`必须是跨Host instance稳定、只覆盖真实可证明permission ceiling的semantic digest；它至少随所选opaque authorized-root exact revision、root read/write boundary、process/network/sandbox capability semantics变化，但不携带raw path或可执行grant。Current `HostCapabilityManifest.manifestDigest` 在证明排除host instance/attestation/clock、绑定上述context ceiling且覆盖physical truth前不能直接代入；root grant/lease仍须Host live reissue/assert。`ruleSets`每项必须有`permission-rule-set` exact ref，`contentDigest = sha256Digest(canonical permission-rule-set definition bytes)`；canonical definition bytes沿用ACT-004已accepted `prologue-permission-rule-set-definition-v1\0` + fixed-key definition，不得使用含owner/state/timestamps的Admin snapshot fingerprint。`ruleLayers`分别对resolved rules按source分桶；raw rule/path/argv/origin不进入snapshot preimage。Plugin建议权限只能进入runtime rules，Skill manifest ceiling只能进入skill island，不能悄悄增加第七authority layer。
 
-P0 `HostSandboxCapabilities` 必须逐项声明并证明 root confinement、network default/egress、process executable+argv/workspace boundary 与当前不可证明项；receipt 只能声称实际验证过的物理边界。完整 namespace/container/VM/OS profile 隔离属于 P1，P0 adapter 不得用 JS rules、工作目录或 Mock capability 冒充。无论 local/container/remote，Policy/Approval/Effect/Host assert 单链始终执行，`isolation=container` 也不能跳过 hard deny。
+`islands.character/skill/subagent`与`startInputOverride`的空列表/null是有意义的canonical absent，不允许直接省字段；list member和present Start binding都必须带source owner可复验的exact locator，null `sourceRef`只可由Host/hard-deny singleton source Contract显式允许。`hardDeny`永远必填，exact消费CTR-ITEM-12-012 current `{sourceVersion:"hard-deny-corpus-v1",sourceRef:null,contentDigest}`；Dangerous/never/allow不能令它absent或减少entry。该binding只证明catalog identity，不证明ACT-006-B Host classification/enforcement已完成。`parent=null`只允许root context；child/Skill/Subagent context必须绑定parent ref+hash并在签发时证明`childEffective ⊆ parentFrozen ∩ requested ∩ Host ∩ Policy`。相等可接受，扩大拒绝。Exact source-ref kind、island/Start cardinality、lineage bound与transient subset representation由列出的blocker owner先冻结；在此之前ACT-009不能ready。
 
-## CTR-ITEM-12-006 Public Admin/evaluate/explain
+**Canonical bytes与ref↔hash：** 不依赖ITEM-05 JCS。`U32(n)`是四字节big-endian unsigned integer；`F(bytes)=U32(bytes.byteLength)||bytes`；`T(s)=F(UTF8(s))`；`X(ref)=F(canonicalExactRefBytes(ref, ref.kind))`；`O(null)=0x00`，`O(value)=0x01||value`；`L(items)=U32(items.length)||Σ(F(itemBytes))`；`D`只接受lowercase 71-byte `sha256:<64hex>`并按`T`编码。`B(binding)=U32(1)||T(sourceVersion)||O(X(sourceRef))||D(contentDigest)`；`P(parent)=O(X(ref)||D(hash))`。所有list先按exact ref tuple排序；same exact ref + same sourceVersion + same digest collapse，same exact ref但任一binding fact不同为integrity failure。
+
+每个rule source的inner digest也固定，不信任Admin summary：`ruleLayerDigest(source,rules)=sha256Digest(UTF8("prologue-permission-rule-layer-v1\0")||T(source)||L(rules.map(rule => X(rule.ref)||D(rule.fingerprint))))`；`rules`先按exact rule ref tuple排序/dedupe，且每项已经ACT-001 canonical validator复验。空layer仍用count=0计算独立digest，因此managed/user/project/runtime都显式进入outer preimage。
+
+Snapshot preimage是下列唯一顺序；field name不另编码，任何顺序、tag、marker或member bytes改变均须新`snapshotVersion`：
+
+```text
+UTF8("prologue-permission-snapshot-v1\0")
+|| U32(schemaVersion=1)
+|| T(snapshotVersion)
+|| B(composition)
+|| P(parent)
+|| B(hostPhysicalCapability)
+|| T(sandboxMode)
+|| T(approvalPolicy)
+|| L(ruleSets.map(B))
+|| D(ruleLayers.managed)
+|| D(ruleLayers.user)
+|| D(ruleLayers.project)
+|| D(ruleLayers.runtime)
+|| L(islands.character.map(B))
+|| L(islands.skill.map(B))
+|| L(islands.subagent.map(B))
+|| (startInputOverride === null ? O(null) : O(B(startInputOverride)))
+|| B(hardDeny)
+```
+
+`hash=sha256Digest(preimage)`；`ref={kind:"permission-snapshot", id:hash, revision:1}`。因此ref是content-addressed，不mint random id，revision永远为1，hash/preimage不自指。该id已核对accepted ExactRef validator source `packages/sdk/src/kernel/admin/exact-ref.ts`：`ID_PATTERN=/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/`允许冒号且上限256字符，`sha256:<64hex>`共71个ASCII字符；本处只复用该accepted语法，不改变ExactRef语义。Preimage明确排除owner/plain identity、timestamps、decision、PolicyReceipt、approval/grant/fence/lease、Host/runtime instance、某次Effect的capability/target、raw path/argv/network body与secret。Snapshot store位于owner-derived AtomicStore namespace，所以hash相同不授予跨owner读取。
+
+**Store与生命周期：** ITEM-12 content publication只消费internal typed `PermissionSnapshotRelationPort`；不向aggregate/service注入generic `AtomicStorePort`，不调用generic `commit/get/list`。它不是Admin registration，不把ITEM-06 14-kind topology扩为第15 kind。Snapshot commit固定`kind=permission-snapshot`、`id=hash`、`expectedRevision=0`、codec `permission-snapshot-value-v1@1`，codec bytes就是上述canonical value bytes；internal idempotency key由hash确定，`inputFingerprint=hash`。Concurrent same-content publish只能产生同一revision-1 row；same id/different bytes为`STORAGE_CORRUPT`，不得replace/last-write-wins。
+
+Relation Port把“snapshot atomic row + mandatory publication marker + snapshot→每个permission-rule-set exact ref edge + each target guard head + specialized/atomic receipts”放在唯一SQLite `BEGIN IMMEDIATE`。没有externally committed staging；generic get在COMMIT前看不到row，COMMIT后即使edge count=0也必须有marker。Typed `get`从marker出发核对row/full edge set，是唯一production published read；generic `atomic_get_v1`可raw-observe旧/unmarked row但没有authority，public Rust generic `atomic::commit/list`必须在Clock/connection/SQL前对literal `permission-snapshot` fail closed。Reference inspect/add、ACT-004 guarded tombstone与future release必须共用该owner；本切片不提供release/remove/GC。Crash只允许“全无”或“row+marker+all edges+heads+receipts全有”；后者也只是`PublishedPermissionSnapshotV1` candidate，不是context current或ITEM-10 handoff。
 
 ```ts
-interface PermissionsFacade {
-  rules: PermissionRuleAdmin;
-  resolveProfile(input: ResolveProfileInput): Promise<PermissionProfileSnapshot>;
-  evaluate(input: PublicPolicyEvaluationRequest): Promise<PolicyDecision>;
-  explain(ref: ExactRef<"policy-receipt">): Promise<SafePolicyExplanation>;
+interface PermissionSnapshotRuleSetBindingV1 {
+  readonly ruleSetRef: ExactRef<"permission-rule-set">;
+  readonly contentDigest: `sha256:${string}`;
 }
-interface PermissionRuleDraft {
-  action: RuleAction;
-  source: RuleSource;
-  capability: CapabilityDescriptor;
-  targetPattern: PolicyTargetPattern;
-  hard: boolean;
-  enabled: boolean;
+
+interface PermissionSnapshotRelationPublicationV1 {
+  readonly storeReceipt: StoreCommitReceipt;
+  readonly edgeCount: number;
+  readonly edgeSetDigest: `sha256:${string}`;
 }
-interface PermissionRuleSnapshot extends PermissionRuleDraft {
-  ref: ExactRef<"permission-rule">;
-  revision: number;
-  fingerprint: string;
+
+interface PermissionSnapshotRelationRecordV1<T extends CanonicalStoreData> {
+  readonly snapshot: Readonly<{
+    readonly ref: ExactRef<"permission-snapshot">;
+    readonly codecId: string;
+    readonly codecVersion: number;
+    readonly value: Readonly<T>;
+    readonly valueDigest: `sha256:${string}`;
+  }>;
+  readonly ruleSetBindings: readonly PermissionSnapshotRuleSetBindingV1[];
+  readonly edgeCount: number;
+  readonly edgeSetDigest: `sha256:${string}`;
 }
-interface PermissionRuleAdmin {
-  add(input: { ruleSetRef: ExactRef<"permission-rule-set">; expectedRevision: number; draft: PermissionRuleDraft; idempotencyKey: string }): Promise<PermissionRuleSnapshot>;
-  update(input: { ruleRef: ExactRef<"permission-rule">; expectedRevision: number; draft: PermissionRuleDraft; idempotencyKey: string }): Promise<PermissionRuleSnapshot>;
-  remove(input: { ruleRef: ExactRef<"permission-rule">; expectedRevision: number; idempotencyKey: string }): Promise<ExactRef<"permission-rule-removal-receipt">>;
-  get(ref: ExactRef<"permission-rule">): Promise<PermissionRuleSnapshot>;
-  list(input: { ruleSetRef: ExactRef<"permission-rule-set">; afterCursor?: string; limit: number }): Promise<{ items: readonly PermissionRuleSnapshot[]; nextCursor?: string; snapshotRevision: number }>;
+
+interface PermissionSnapshotRelationPort
+  extends AdminReferenceTruthAdapter<
+    "permission-rule-set",
+    PermissionRuleSetDefinitionV1
+  > {
+  publish<T extends CanonicalStoreData>(input: Readonly<{
+    snapshotCommit: StoreCommit<T>;
+    ruleSetBindings: readonly PermissionSnapshotRuleSetBindingV1[];
+  }>): Promise<PermissionSnapshotRelationPublicationV1>;
+  get<T extends CanonicalStoreData>(input: Readonly<{
+    snapshotRef: ExactRef<"permission-snapshot">;
+    codec: CanonicalStoreCodec<T>;
+  }>): Promise<PermissionSnapshotRelationRecordV1<T>>;
 }
 ```
 
-Public request不含owner、Host receipt、managed-rule body或raw principal。Rule add/update/remove使用key/expectedRevision；get/list稳定排序+cursor+bounded limit。
+Semantic `publish` input exact keys为`snapshotCommit,ruleSetBindings`，`get`为`snapshotRef,codec`；commit value必须non-null，kind/id/revision/codec exact匹配。Bindings按exact ref tuple code-unit严格升序，任何duplicate（包括same digest）都拒绝。Port输出均copy/deep-freeze。Internal `createTauriPermissionSnapshotRelation(...)`按owner scope构造这一个Port并把四个operation一一投影到accepted exact bridge methods；它不挂到`PrologueHost`或public `createTauriHost`。
+
+Native target proof只decode accepted outer stored-record `FRAME` → `admin-snapshot-permission-rule-set/1` fixed-key JSON → embedded `PermissionRuleSetDefinitionV1` fixed-key JSON，再按ACT-004-A exact `UTF8("prologue-permission-rule-set-definition-v1\0") || compact fixed-key definition JSON`重算direct SHA-256；Rust不得复制rule validator、fingerprint、sort或dedupe canonicalizer。Caller/wire/base64/bounds/order/duplicate与caller binding digest mismatch统一`RUNTIME_OPTIONS_INVALID`且DB 0；durable frame/JSON/codec/ref/digest malformed、unmarked collision及任一row/marker/edge/head/receipt half state统一`STORAGE_CORRUPT`；typed marker miss/initial missing-or-tombstoned target=`NOT_FOUND`，target race=`REVISION_CONFLICT(currentRevision)`，same-key drift=`IDEMPOTENCY_CONFLICT`，SQLite failure=`STORAGE_UNAVAILABLE`。Transport只沿用existing Host errors；ITEM-06 tombstone closed outcomes不改成异常。
+
+Context-current attachment是content publication之后的另一条authoritative relation：context owner只能把已published且通过integrity/source preflight的candidate attach到其exact context locator，并以同一context revision/CAS线性化initial attach或replace；一个CAS winner产生唯一current ref，loser不得覆盖。replace不改写或删除旧content row，旧row转为historical；publication后attach前crash只留下unattached candidate，current和verified handoff均为0。ITEM-12只通过context owner提供的窄 `PermissionSnapshotCurrentBindingReadPort.inspect` 核对relation，不创建shadow mapping、latest index或第二writer。该Port的exact owner、locator kind、relation schema、attach/replace transaction及restart restore仍分别属于BLOCK-12-009-01/06，当前段落不把 candidate write API 冒充accepted source。
+
+Port不提供public list/update/delete。Snapshot至少保留到所有Run/Effect/reconcile/audit引用退出retention；未来GC只能由同一reference-aware lifecycle/transaction owner撤销edges并删除unreferenced row，ACT-009-A不创建public delete或第二retention ledger。Runtime/Host restart后typed `get(ref)`仍返回同一published bytes/edge proof；这只证明durable integrity，不恢复live Host authority。BLOCK-12-009-05的relation design/owner gap已由accepted 008-C与done/accepted 009-A关闭；原WO-009仍等待其他source/context blockers。
+
+**签发、get、复验与handoff：** internal `PermissionSnapshotService`提供以下语义command shape；Service从Runtime identity闭包派生owner，public input没有owner/hash/source digest。`contextRef`只表示BLOCK-01/06必须提供的exact locator，具体kind/owner尚未accepted，故当前shape不可实现；`PublishedPermissionSnapshotV1`故意使用`candidateRef/contentHash`，不与ITEM-10消费的`VerifiedPermissionSnapshotV1.ref/hash`结构兼容，也不是validation receipt或authority token。
+
+```ts
+interface IssuePermissionSnapshotInputV1 {
+  readonly schemaVersion: 1;
+  readonly compositionRef: ExactRef<string>;
+}
+interface GetPermissionSnapshotInputV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"permission-snapshot">;
+}
+interface RevalidatePermissionSnapshotInputV1 {
+  readonly schemaVersion: 1;
+  readonly contextRef: ExactRef<string>;
+  readonly ref: ExactRef<"permission-snapshot">;
+}
+
+interface PermissionSnapshotService {
+  issue(input: IssuePermissionSnapshotInputV1): Promise<PublishedPermissionSnapshotV1>;
+  get(input: GetPermissionSnapshotInputV1): Promise<PermissionSnapshotV1>;
+  revalidate(input: RevalidatePermissionSnapshotInputV1): Promise<VerifiedPermissionSnapshotV1>;
+}
+```
+
+Source Port按authority拆成五类。ITEM-12 已有 accepted source 的两项冻结 exact consume shape；其余只冻结 ITEM-12 将读取的字段，不把 01/02/04/06 的 write API、locator kind 或 digest 算法冒充 accepted。
+
+```ts
+interface PermissionRuleSetExactContent {
+  readonly schemaVersion: 1;
+  readonly binding: PermissionSourceBindingV1;
+  readonly definition: PermissionRuleSetDefinitionV1;
+}
+
+interface PermissionRuleSetExactContentResolver {
+  get(input: Readonly<{
+    schemaVersion: 1;
+    ref: ExactRef<"permission-rule-set">;
+  }>): Promise<PermissionRuleSetExactContent>;
+}
+
+interface HardDenyCurrentResolver {
+  current(): PermissionSourceBindingV1;
+}
+
+interface PermissionSnapshotCurrentBindingViewV1 {
+  readonly schemaVersion: 1;
+  readonly contextRef: ExactRef<string>;
+  readonly currentRef: ExactRef<"permission-snapshot">;
+  readonly relationRevision: number;
+}
+
+interface PermissionSnapshotCurrentBindingReadPort {
+  inspect(input: Readonly<{
+    schemaVersion: 1;
+    contextRef: ExactRef<string>;
+  }>): Promise<PermissionSnapshotCurrentBindingViewV1>;
+}
+```
+
+`PermissionRuleSetExactContentResolver.get` 只 exact-get live `permission-rule-set`；`binding` exact 为 `{schemaVersion:1,sourceVersion:"permission-rule-set-definition-v1",sourceRef:ref,contentDigest}`，且 `contentDigest` 必须等于 accepted `digestPermissionRuleSetDefinition(definition)`。不得使用 Admin snapshot/operation fingerprint。tombstone/missing 走 source stale/not-found，不把 definition body 写入 snapshot/Event/Effect/error。
+
+`HardDenyCurrentResolver.current()` exact 返回 CTR-ITEM-12-012 current `{schemaVersion:1,sourceVersion:"hard-deny-corpus-v1",sourceRef:null,contentDigest}`；不把 corpus `value` 写入 snapshot。Dangerous/never 不能使其 absent。
+
+`PermissionSnapshotCurrentBindingReadPort.inspect` 是 ITEM-12 对 context owner 的只读 consume 合同：before/after 必须同一 `contextRef/currentRef/relationRevision`；无 attach/replace/list/latest/owner override。`contextRef` kind、write CAS、restart restore 与 lifecycle stale code 仍属 BLOCK-01/06，本 shape 不构成那些 owner 的实现授权。
+
+其余 consume-side 不另发明 DTO：composition exact resolver 唯一决定适用 slots/axes/refs，并返回 immutable composition binding（`sourceRef` 必填）加每个适用 slot 的 selected-or-canonical-absent；Host current resolver 返回跨 instance 稳定的 `PermissionSourceBindingV1` 与 transient ceiling；island/Start exact resolver 按固定 slot 返回 source-owner canonical contribution 或 canonical absent。第六个`PermissionSnapshotRelationPort`只接受typed candidate publish/get并维护rule-set dependency；它不把generic Atomic get/commit/list暴露给content service。Port返回的raw canonical permission bodies仅在issue/revalidate内用于intersection/subset，绝不落snapshot store、Effect record、event或error；snapshot owner只冻结binding/digest，不成为这些source或context relation的第二writer。
+
+`issue`固定执行：source composition exact resolve → 自动加入current Host physical fact与current hard-deny fact → exact-get rule sets/islands/Start/parent并重算全部content/layer digest → transient materialize完整ceiling并做intersection/subset → 二次复验所有source未漂移 → 算value/hash/ref → 调用typed relation `publish`一次性CAS create-or-verify row+marker+edges → 调用typed relation `get`重做integrity/source复验 → 只返回`PublishedPermissionSnapshotV1`。它不得调用generic Atomic、读写context-current relation，或把post-publication复验解释为“candidate已current”。任一适用slot缺失、source change、content publication不确定或subset不成立均不产生usable handoff；已经COMMIT但尚未attach的candidate仍可作为historical content存在。
+
+`get`只经typed relation owner-scoped durable read，核对publication marker/full edges，strict codec/value validation、重算hash以及`ref.id===hash && ref.revision===1`后返回full internal snapshot；它不调用generic Atomic，不声称source仍current，更不声称row已attach。Context owner在自己的transaction内完成initial attach/replace后，caller才可调用`revalidate({contextRef,ref})`。`revalidate`先typed get并linearizable读取authoritative current binding，要求exact `contextRef → ref`匹配；再由各source owner按stored exact binding重算composition/Host/rule-set/rule-layer/island/Start/hard-deny，递归复验parent并重做subset；返回前再次读取同一current relation并要求ref/relation revision均未变化。任一unattached/replaced/relation change/revoked/tombstoned/missing/version/digest/capability mismatch都fail closed。成功只返回上述四字段deep-frozen handoff，不产生可持久化validation receipt、TTL、authority token或cache；该handoff只证明其最终current-read线性化点，不把current relation复制进ITEM-12。ITEM-10 application在prepare Effect同一控制流消费该handoff；crash/restart或下一次use重新调用revalidate，ITEM-10 Domain只接收已复验hash。
+
+**并发与恢复：** 跨source owner没有伪造的全局transaction。Issuer使用“resolve完整immutable refs → pre-commit二次复验 → typed relation transaction内content-addressed publish → post-publication integrity/source revalidate”；漂移时从current source显式重签，禁止混合半新半旧成员。COMMIT前不存在external staging；response loss后same fingerprint先replay并核对同一published truth，facts已变则产生新ref/operation。不同facts的多个published rows可合法并存；context owner另以其CAS决定唯一attach winner，response loss只inspect/replay同一context mutation，不用content latest猜current。replace后旧snapshot仍可typed `get`做审计，但用旧ref做current revalidate必须失败；source tombstone、hard-deny升级或Host semantic capability loss也使revalidate失败。已进入dispatching的Effect沿ITEM-10 receipt/reconcile处理，未dispatch不得继续。
+
+**稳定错误：** `PERMISSION_SNAPSHOT_INPUT_INVALID/never/fix_input`、`PERMISSION_SNAPSHOT_NOT_FOUND/never/re_evaluate`、`PERMISSION_SNAPSHOT_SOURCE_STALE/never/re_evaluate`、`PERMISSION_SNAPSHOT_SOURCE_UNAVAILABLE/after_restart/re_evaluate`、`PERMISSION_SNAPSHOT_NOT_SUBSET/never/fix_input`、`PERMISSION_SNAPSHOT_INTEGRITY_INVALID/never/reopen_runtime`、`PERMISSION_SNAPSHOT_PERSISTENCE_UNAVAILABLE/after_restart/reopen_runtime`。Unattached、replace loser或relation revision change是expected lifecycle stale，不是content integrity corruption；其exact stable code需随BLOCK-12-009-01/06的current-relation Contract一次锁定，当前不能借`INTEGRITY_INVALID`掩盖。Error只含operation、source slot enum、safe ref/digest prefix或count；不含owner、raw source、rule/target/body或dependency cause。Exact error class、category mapping与source-slot vocabulary须在blocker解除后的同一Contract review锁定；目前不得实现候选错误shape。
+
+**Blockers / consumers：** WO-ITEM-12-009在以下未解决owner accepted前保持`incomplete/blocked`：(1) profile current/precedence、authoritative composition exact locator，以及该context locator的existing owner/current-relation write ownership；该owner必须冻结随context state/lineage原子initial attach的durable CAS语义，并实现 `PermissionSnapshotCurrentBindingReadPort.inspect`；(2)稳定Host permission-capability semantic digest，并包含ACT-006-B仍缺失的command/path/network enforcement truth；(3)已解除：WO-006-A按CTR-ITEM-12-012 `done/accepted`，owner=`packages/sdk/src/policy/domain/hard-deny.ts`；(4)ITEM-07/18/20的Character/Skill/Subagent/Start source locator、canonical contribution与subset representation；(5)已解除：definition digest owner=`packages/sdk/src/policy/domain/rule-set.ts`（WO-004-A），relation Port=`packages/sdk/src/policy/ports/permission-snapshot-relation-port.ts` + `packages/sdk/src/host/tauri/permission-snapshot-relation.ts` + `crates/prologue-storage/src/permission_relation.rs`（WO-ITEM-02-008-C + WO-009-A `done/accepted`）；这些edges不得冒充context current；(6)ITEM-07双snapshot field收敛为单authoritative current ref，并冻结replace CAS、relation revision/restart restore、before/after `inspect` 与lineage bound。ITEM-10/07/18/20只做后继consumer correction，不在本Action写范围。现有`P-01/P-06/P-07/A-17/C-09/SEC-10`与Architecture §9/§10已覆盖，无需新增requirement ID。
 
 ## CTR-ITEM-12-007 Errors
+
+Policy/Admin已accepted code按各自frozen Contract解释；下表`SANDBOX_*`行仍是Item-level candidate mapping，不是可实现的exact错误集合。WO-005的authority/transport owners accepted后必须一次性冻结完整sandbox code/category/retry/recovery并更新本表，执行者不得从当前候选自行删补。
 
 | code | category | retryable | recovery |
 |---|---|---:|---|
@@ -125,6 +667,16 @@ Public request不含owner、Host receipt、managed-rule body或raw principal。R
 | `POLICY_APPROVAL_DISABLED` | policy | false | none |
 | `POLICY_RULE_STALE` | conflict | true | resume |
 | `POLICY_CAPABILITY_UNAVAILABLE` | unavailable | true | resume |
+| `POLICY_RECEIPT_INPUT_INVALID` | validation | false | fix_input |
+| `POLICY_RECEIPT_NOT_FOUND` | policy | false | re_evaluate |
+| `POLICY_RECEIPT_EXPIRED` | policy | true | re_evaluate |
+| `POLICY_RECEIPT_REVOKED` | policy | false | re_evaluate |
+| `POLICY_RECEIPT_AUTHORITY_INVALID` | policy | false | reopen_runtime |
+| `POLICY_RECEIPT_IDEMPOTENCY_CONFLICT` | conflict | false | fix_input |
+| `POLICY_RECEIPT_UNAVAILABLE` | unavailable | true | reopen_runtime |
+| `POLICY_RECEIPT_PROTOCOL_INVALID` | unavailable | true | reopen_runtime |
+| `HARD_DENY_INPUT_INVALID` | validation | false | none |
+| `HARD_DENY_VERSION_UNAVAILABLE` | unavailable | false | upgrade_runtime |
 | `SANDBOX_MODE_UNSUPPORTED` | unavailable | false | none |
 | `SANDBOX_APPLY_FAILED` | unavailable | true | retry |
 | `SANDBOX_LEASE_EXPIRED` | policy | true | resume |
@@ -142,4 +694,4 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 ## CTR-ITEM-12-010 Versioning
 
-`policy-v1`、rule schema、profile expansion、matcher/specificity、precedence、default、sandbox含义、lease binding、hard-deny范围均versioned。放宽为breaking；更严格hard-deny可security release但必须更新fixture/release note/migration evidence。
+`policy-domain-v1`已冻结ACT-001 rule/target schema、canonical bytes、matcher与specificity；放宽输入、改变preimage/wildcard/ordering/error均breaking review。`policy-v1`已冻结ACT-002 pure evaluator outer shape、1024 rule bound、dedupe/collision、precedence/default、never transform和bounded winner。`hard-deny-corpus-v1`由ACT-006-A冻结exact semantic entries、canonical frame、digest、required singleton current/query与safe error；任何entry增删、frame/order变化均发布新source version并security review，不能被Admin/姿态减少。它不冻结ACT-006-B Host fact projection。`policy-receipt-v1`已由ACT-008交付并冻结Host process-private binding、rules/receipt preimage、TTL/revoke/restart/idempotency/capacity与exact optional topology。`permission-profile-v1`已冻结ACT-003三组mapping、64 refs bound、exact ref canonicalization与safe error。`permission-rule-set-admin-v1`冻结ACT-004 single-row aggregate definition/ref alignment、1024 bound、canonical order/bytes、direct content digest、Runtime-derived owner、CAS/idempotency/delete/query surface；registration/stored-record仍为`1/1`，WO-009-A已把factory改为required typed `referenceTruth`并保留closed legacy replay，不升版、不迁移。`permission-snapshot-relation@1`已按accepted 008-C交付exact4/27·9、typed marker get、reserved-kind fence、single transaction、guard/replay/legacy/error语义与public-unavailable边界。Candidate `permission-snapshot-v1`仍只冻结ACT-009单一identity、outer value/member顺序、domain frame，以及“publication candidate ≠ context current ≠ verified handoff”的aggregate语义。ITEM-12 已冻结 rule-set/hard-deny consume Port 与 current-binding `inspect` consume shape；source kind/cardinality、context locator/current relation write owner、lineage bound/error class与aggregate implementation files仍受WO-009剩余 `01/02/04/06` 约束。Profile current/precedence、public/evaluate/explain、sandbox Host exact含义/lease binding与ACT-006-B由后续WO逐项冻结。

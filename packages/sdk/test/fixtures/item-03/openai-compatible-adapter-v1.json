@@ -1,0 +1,216 @@
+{
+  "header": {
+    "kind": "adapter_contract_fixture",
+    "schemaVersion": 1,
+    "fixtureId": "FX-ITEM-03-020",
+    "protocol": "openai-compatible-chat-completions-v1",
+    "rawFixtureHeader": {
+      "kind": "fixture",
+      "schemaVersion": 1,
+      "fixtureId": "FX-ITEM-03-003",
+      "protocol": "openai-compatible-chat-completions-v1",
+      "metadata": {
+        "brandHint": "deepseek-fixture-only"
+      }
+    },
+    "networkDispatchCount": 0
+  },
+  "cases": [
+    {
+      "caseId": "COMPAT-CASE-001",
+      "kind": "descriptor-config-exact",
+      "assertionIds": ["COMPAT-ASSERT-001"],
+      "input": {},
+      "expected": {"wireRequestCount": 0, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-002",
+      "kind": "wrapper-delegates-core",
+      "assertionIds": ["COMPAT-ASSERT-002"],
+      "input": {},
+      "expected": {"wireRequestCount": 0, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-003",
+      "kind": "request-minimal-bytes",
+      "assertionIds": ["COMPAT-ASSERT-003"],
+      "input": {"maxOutputTokens": 64},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-004",
+      "kind": "request-concatenated-text",
+      "assertionIds": ["COMPAT-ASSERT-004"],
+      "input": {"parts": ["a", "b"]},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-005",
+      "kind": "request-max-tokens",
+      "assertionIds": ["COMPAT-ASSERT-003"],
+      "input": {"maxOutputTokens": 64},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-006",
+      "kind": "request-tool-standard-schema",
+      "assertionIds": ["COMPAT-ASSERT-005"],
+      "input": {"toolName": "echo"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-007",
+      "kind": "request-validated-json",
+      "assertionIds": ["COMPAT-ASSERT-006"],
+      "input": {"structuredOutput": "validated_json"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-008",
+      "kind": "request-native-required-rejected",
+      "assertionIds": ["COMPAT-ASSERT-006"],
+      "input": {"structuredOutput": "native_required"},
+      "expected": {"wireRequestCount": 0, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-009",
+      "kind": "request-seed-rejected",
+      "assertionIds": ["COMPAT-ASSERT-007"],
+      "input": {"seed": 1},
+      "expected": {"wireRequestCount": 0, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-010",
+      "kind": "request-parallel-tools-rejected",
+      "assertionIds": ["COMPAT-ASSERT-007"],
+      "input": {"parallelToolCalls": true},
+      "expected": {"wireRequestCount": 0, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-011",
+      "kind": "request-reasoning-effort-rejected",
+      "assertionIds": ["COMPAT-ASSERT-007"],
+      "input": {"reasoningEffort": "low"},
+      "expected": {"wireRequestCount": 0, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-012",
+      "kind": "request-resource-rejected",
+      "assertionIds": ["COMPAT-ASSERT-008"],
+      "input": {"mediaType": "image/png"},
+      "expected": {"wireRequestCount": 0, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-013",
+      "kind": "request-no-host-fields",
+      "assertionIds": ["COMPAT-ASSERT-009"],
+      "input": {},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-014",
+      "kind": "deepseek-fixture-lf-stream",
+      "assertionIds": ["COMPAT-ASSERT-010", "COMPAT-ASSERT-011"],
+      "input": {"split": "fixture-frames"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-015",
+      "kind": "deepseek-fixture-crlf-byte-split",
+      "assertionIds": ["COMPAT-ASSERT-010"],
+      "input": {"split": "every-byte"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-016",
+      "kind": "reasoning-before-text",
+      "assertionIds": ["COMPAT-ASSERT-012"],
+      "input": {"reasoningField": "reasoning_content"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-017",
+      "kind": "reasoning-token-details-ignored",
+      "assertionIds": ["COMPAT-ASSERT-013"],
+      "input": {"reasoningTokens": 2},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-018",
+      "kind": "tool-delta-order",
+      "assertionIds": ["COMPAT-ASSERT-014"],
+      "input": {"toolCallId": "call_1"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 0}
+    },
+    {
+      "caseId": "COMPAT-CASE-019",
+      "kind": "insufficient-system-resource",
+      "assertionIds": ["COMPAT-ASSERT-015"],
+      "input": {"finishReason": "insufficient_system_resource"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-020",
+      "kind": "response-id-drift",
+      "assertionIds": ["COMPAT-ASSERT-016"],
+      "input": {"firstId": "chat_1", "secondId": "chat_2"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-021",
+      "kind": "choice-drift",
+      "assertionIds": ["COMPAT-ASSERT-016"],
+      "input": {"choiceIndex": 1},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-022",
+      "kind": "state-tamper",
+      "assertionIds": ["COMPAT-ASSERT-017"],
+      "input": {"field": "pendingBytes"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-023",
+      "kind": "done-then-response-end",
+      "assertionIds": ["COMPAT-ASSERT-011"],
+      "input": {},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-024",
+      "kind": "response-end-before-done",
+      "assertionIds": ["COMPAT-ASSERT-011"],
+      "input": {},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-025",
+      "kind": "body-after-done",
+      "assertionIds": ["COMPAT-ASSERT-011"],
+      "input": {},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-026",
+      "kind": "http-failure-redaction",
+      "assertionIds": ["COMPAT-ASSERT-017"],
+      "input": {"status": 429},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-027",
+      "kind": "content-filter-redaction",
+      "assertionIds": ["COMPAT-ASSERT-017"],
+      "input": {"finishReason": "content_filter"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    },
+    {
+      "caseId": "COMPAT-CASE-028",
+      "kind": "brand-hint-and-cancel-stability",
+      "assertionIds": ["COMPAT-ASSERT-002", "COMPAT-ASSERT-010"],
+      "input": {"brandHint": "deepseek-fixture-only"},
+      "expected": {"wireRequestCount": 1, "networkDispatchCount": 0, "terminalEventCount": 1}
+    }
+  ]
+}

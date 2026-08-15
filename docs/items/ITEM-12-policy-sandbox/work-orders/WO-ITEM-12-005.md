@@ -1,6 +1,6 @@
-# WO-ITEM-12-005 技术任务书
+# WO-ITEM-12-005 Host Sandbox Lease Readiness Audit
 
-> 本文件是这个 Work Order 的唯一入口，但当前逐任务设计尚未完成，不能用于开发。
+> 本文件是本 Work Order 的唯一技术需求书。Current-byte audit 已把已知边界、候选最小切片和真实前置写清，但四个 authority/source seam 尚未全部由各自 owner 接受，因此仍不可开发。
 
 | 项目 | 值 |
 |---|---|
@@ -8,53 +8,218 @@
 | 设计状态 | `incomplete` |
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `P0` / `M3` |
-
-## 当前结论
-
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
-
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+| Contract / fixture | candidate `host-sandbox-v1` / `FX-ITEM-12-003`；均未冻结 |
+| 迁移分类 | `全新实现`；Adeptify 有 raw permission checker 与 macOS script-specific `sandbox-exec`，没有 Runtime-bound lease、Host-verifiable Policy/fence binding 或通用 assert protocol；只作行为参考，不复制源码 |
 
 ## 1. 功能与目标
 
-Deliver Fail-closed Host sandbox lease protocol and macOS adapter with exact refs, bounded outputs, stable errors and evidence for the frozen ACT-ITEM-12-005 boundary.
+候选最小结果是一个 internal `HostSandboxPort`：真实 Host 诚实报告当前可证明的sandbox boundary，按 Runtime identity、authorized root、mode和capability digest签发最多5分钟的ephemeral lease，并在每个native path/process/network touch中把lease、Policy、Effect、dispatch fence、canonical target与实际物理事实作为同一Host线性化检查。任一事实缺失、过期、revoked、改变或不可证明时，physical executor count必须为0。
 
-> 这是候选描述，不代表 Contract 已冻结。
+本次只完成readiness设计审计，不实现产品。当前输入不足以让Host安全完成上述结果，所以本页不把候选interface冒充frozen Contract，也不把`ExactRef` shape冒充执行权。
+
+### 1.1 Adeptify窄调研结论
+
+定点读取了Adeptify current `adeptify-next/client-core/ts/tool/permission.ts`与macOS `nexus_local_script_sandbox.rs`。前者是raw checker chain/path字符串检查；后者是特定JavaScript child的Seatbelt/profile wrapper。两者均没有Prologue所需的owner/runtime/Host epoch、lease TTL/revoke、PolicyReceipt/Effect/fence绑定、通用authorized-root capability或same-command assert+touch。
+
+因此classification=`全新实现`。可以借鉴macOS capability unavailable时fail closed、partial setup不报告success的方向；不得复制raw path、shell/command string、exception正文、alwaysAllow bypass、script harness或源码。若未来复制任何Adeptify实现，必须先走ITEM-30 `VENDOR.md`登记，本WO当前不授权。
 
 ## 2. 必要背景与系统边界
 
-待设计：说明为什么做、处于哪一层、真实消费者、上游/下游 owner，以及明确不做什么。
+WO-001～004已`done/accepted`，只提供pure policy domain/evaluator/profile projection和internal rule-set Admin；它们没有产生`PolicyReceipt`、Effect/dispatch fence、authorized-root grant或Host sandbox transport。Current accepted ITEM-02 Host是exact 16个Tauri command、6类capability与一个`PrologueHost` method set；没有sandbox capability、command、bridge、ACL、Port或Rust workspace member。`crates/prologue-sandbox`也不存在。
+
+更重要的是，current candidate `ApplySandboxInput`只有runtime/mode/capability digest，无法为`workspace_write`绑定Host-owned authorized root；candidate `AssertCapabilityInput`只有几个ExactRef和caller target fingerprint，Host既不能证明PolicyReceipt/fence真实且current，也不能阻止JS构造形状合法的ref。单独先调`assert()`、再由另一个JS/Host call执行还存在revoke/target change TOCTOU，不能算physical enforcement。
+
+明确非目标：public `runtime.permissions`、profile current/default/precedence、rule-set dereference、再次求值policy、approval UI/grant/ledger、Effect reducer、authorized-root picker/file/process/network executor、hard-deny corpus、完整container/VM/namespace隔离、Windows/Linux adapter、Mock冒充真实Host、API Report、ITEM-33/34及任何产品代码。
 
 ## 3. 架构位置与调用链
 
-待设计：给出实际组件、输入输出、副作用边界，以及从 public/application/domain/port/adapter 到 receipt/event 的完整调用链。
+目标调用链必须是：
+
+```text
+Runtime startup
+→ accepted ITEM-02 verified Host identity + honest capability negotiation
+→ accepted ITEM-13 ACT-001 authorized-root grant (opaque ref; Host retains path)
+→ HostSandboxPort.apply(mode, rootRef, expected capability digest, ttl, key)
+  → trusted Tauri sandbox transport
+  → Rust lease owner + macOS adapter
+→ candidate lease bound to owner/runtime/host epoch/root/mode/capabilities
+
+Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt owner
+→ accepted ITEM-10 beginDispatch → durable current dispatch fence
+→ ITEM-13 native file/process or network-owner native executor command
+  → inside the same native command and before first touch:
+     authoritative PolicyReceipt/Effect/fence lookup
+     + lease/root/capability/target/physical-fact assert
+     + actual touch
+  → bounded Host enforcement/execution receipt
+→ ITEM-10 receipt/reconciliation
+```
+
+`HostSandboxPort.assert`若最终保留，只能返回“本次Host内检查已经发生”的bounded fact；该receipt不能授权后续独立调用。Production consumer必须调用与native touch同一command/critical section内的Rust assertion primitive。ITEM-13 ACT-001是WO-005的root prerequisite；ITEM-13 file/process WOs仍是WO-005的后置consumer，不形成循环。
+
+### 3.1 Current real blockers
+
+| Blocker | Current evidence | 最短owner解锁 |
+|---|---|---|
+| `BLOCK-12-005-01` Policy authority source已解除 | WO-ITEM-12-008现`ready/done/accepted`；exact20 source、Host进程私有authority、TTL/restart/idempotency/capacity与private active-assert均current | 无剩余动作；本WO只消费accepted Host-private assert seam，shape-only ref或caller object仍无authority |
+| `BLOCK-12-005-02` authorized root authority已解除 | WO-ITEM-13-001现`ready/done/accepted`；union22自动门、fresh review及真实selected/cancel Gate4均通过，20/7 root authority source current | 无剩余动作；本WO只消费accepted opaque root grant/inspect/revoke seam，file/process后续仍消费本WO |
+| `BLOCK-12-005-03` Host transport/topology未登记 | accepted ITEM-02 exact 16 commands、6 capabilities、29-file Tauri owner；无sandbox command/ACL/bridge/Port，Rust workspace也无sandbox member | ITEM-02 owner作additive serial Contract correction：冻结sandbox capability/command IDs、`PrologueHost` composition、bridge/ACL/plugin/workspace registration及exact shared-file ownership；原16-command semantics不得漂移 |
+| `BLOCK-12-005-04` dispatch authority没有accepted source | ITEM-10 `DispatchFence`仅Item-level design，7个WO全`incomplete/blocked`；Host无authoritative lookup seam | ITEM-10 owner在PolicyReceipt correction后闭合最小Effect/beginDispatch/fence source，给Host same-command验证current Effect revision/executor/input hash/fence的typed seam；不要求approval UI或完整reconcile先行 |
+
+剩余`BLOCK-12-005-03/04`不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。二项accepted前，本WO保持`incomplete/blocked`。
 
 ## 4. 技术逻辑
 
-待设计：写清模块职责、关键算法和顺序、状态转换、幂等/并发/失败/恢复机制，以及禁止的替代实现。
+### 4.1 解锁后必须冻结的最小数据
+
+下面是owner必须共同裁决的closed fields，不是当前可实现Contract：
+
+```ts
+type ProvenSandboxBoundary =
+  | "authorized-root-read"
+  | "authorized-root-write"
+  | "process-executable-argv"
+  | "network-default-deny"
+  | "network-egress-policy";
+
+interface ApplySandboxInputV1 {
+  readonly schemaVersion: 1;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly mode: SandboxMode;
+  readonly expectedCapabilityDigest: `sha256:${string}`;
+  readonly ttlMs: number; // safe integer 1..300_000
+  readonly idempotencyKey: string;
+}
+
+interface HostAssertionBindingV1 {
+  readonly schemaVersion: 1;
+  readonly policyReceiptRef: ExactRef<"policy-receipt">;
+  readonly effectRef: ExactRef<"effect">;
+  readonly effectRevision: number;
+  readonly dispatchFenceRef: ExactRef<"dispatch-fence">;
+  readonly executorRef: ExactRef<"effect-executor">;
+  readonly canonicalInputHash: `sha256:${string}`;
+  readonly capability: CapabilityDescriptor;
+  readonly targetFingerprint: `sha256:${string}`;
+}
+```
+
+最终owner还必须冻结`HostSandboxCapabilitiesV1`、`SandboxLeaseV1`、`AssertSandboxInputV1`、`HostEnforcementReceiptV1`和`RevokeSandboxInputV1`的exact own keys、Rust wire casing、bounds、canonical bytes与decoder。Lease至少绑定Host-attested owner/runtime/host instance-or-epoch、authorized-root exact revision、mode、capability digest、proven boundaries、issued/expiry monotonic time、revocation epoch和revision。任何字段若只来自JS caller而Host不复验，设计不得签ready。
+
+### 4.2 Fixed control order
+
+解锁后的control order必须固定为：
+
+1. TS adapter对outer/own-data/exact-key/dense-array/ref/digest/ttl/key做bounded安全校验；Proxy/accessor/symbol/inherited/extra/missing均在invoke前拒绝。
+2. 检查adapter lifecycle ready、same verified owner/runtime、accepted sandbox capability和exact command；无fallback。
+3. Rust从Host-attested session派生owner/runtime/host epoch，不信任payload里的身份字段。
+4. `apply`在一个lease state owner内检查current root grant、mode support、capability digest与TTL；idempotency same-key/same-input replay原lease，changed input conflict；partial OS setup清理失败把该boundary置unavailable且不返回lease。
+5. Native executor在同一command内重算actual target/canonical input，authoritatively读取current PolicyReceipt、Effect revision、executor与dispatch fence，再读取lease/root/capability/revoke/expiry/epoch。
+6. 所有逻辑事实通过后，立即复验symlink/DNS/redirect/executable+argv等该executor拥有的物理事实并执行touch；assert与touch之间不得回到JS或释放authorization linearization。
+7. 返回只含refs、digests、enum、monotonic duration/status和实际proven-boundary集合的bounded receipt；不含path、argv、URL query/header、rule body、owner、OS profile正文或raw cause。
+8. `revoke`和assert/touch由同一Host state owner线性化；revoke winner后executor=0，touch winner只证明已经发生的本次touch，不能成为可重放authority。
+
+禁止的替代实现：JS-only sandbox、把cwd/path prefix当root confinement、先assert后另一次execute、shape-only ExactRef验证、Host相信caller capability digest/target fingerprint、lease跨restart恢复、TTL>5分钟、last-write-wins revoke、shell/eval、`danger_full_access`等于bypass、Mock/Seatbelt availability冒充full OS isolation。
+
+### 4.3 Candidate state machine
+
+```text
+absent → applying → active
+applying → absent(clean failure) | quarantined(cleanup uncertain)
+active → expired | revoked | invalidated(root/capability/host epoch drift)
+expired/revoked/invalidated → terminal for that exact lease ref
+Host restart → all prior lease refs invalid; new handshake + root inspect + apply required
+```
+
+同idempotency key只在同一Host epoch重放同一apply/revoke result；新Host不把旧unknown operation猜成success。Lease terminal state不复活，续期若未来需要必须另立Contract，不得把`apply`静默当renew。
 
 ## 5. Contract
 
-待设计：逐项写出本任务消费或产出的 Contract，包括 input、output、stable error、Mock、consumer 和 versioning。
+### CTR-ITEM-12-005
 
-Contract 未完成前不得编码；实现者不能自行补猜公共 API 或 Port 语义。
+**Surface：** candidate internal `host-sandbox-v1` / `HostSandboxPort`的`capabilities/apply/assert/revoke`与Rust lease/assert primitive；当前未冻结、不可实现或消费。Public facade、ITEM-13 executor、ITEM-10 ledger不归本WO。
+
+**输入 / 输出：** 已确认的最小输入必须包含第4.1节root/mode/capability/TTL/idempotency及Policy/Effect/fence/executor/input/target binding；输出必须是Host-minted ephemeral lease或bounded enforcement/revocation receipt。Exact key set、Host authority token/lookup方式、wire protocol和receipt schema等待第3.1节四个owner seam accepted，不能由执行者补猜。
+
+**稳定错误：** 候选closed集合为`SANDBOX_INPUT_INVALID`、`SANDBOX_UNAVAILABLE`、`SANDBOX_MODE_UNSUPPORTED`、`SANDBOX_CAPABILITY_CHANGED`、`SANDBOX_APPLY_FAILED`、`SANDBOX_CLEANUP_UNCERTAIN`、`SANDBOX_LEASE_EXPIRED`、`SANDBOX_LEASE_REVOKED`、`SANDBOX_ASSERT_MISMATCH`、`SANDBOX_AUTHORITY_INVALID`、`SANDBOX_PROTOCOL_INVALID`；category/retry/recovery及与accepted Host transport error的映射尚待owner correction冻结。任何error均不得包含raw input/cause/path/argv/URL/profile/owner。
+
+**Mock / 消费方：** future Mock只能用production parser/state machine和virtual monotonic clock模拟logical lease，capability truth必须标`test-logical-only`；不能关闭Tauri/Rust/native boundary gate。真实消费者是ITEM-13 file/process与network owner的native executor、ITEM-10 receipt/reconcile；JS/public不能把assert receipt当authority。
+
+**版本：** candidate schema/protocol=`host-sandbox-v1`。root/identity/authority binding、TTL/epoch/revoke/linearization、capability truth、wire command、error或receipt字段改变均为security Contract review。剩余ITEM-02 sandbox topology与ITEM-10 Effect/fence owner correction accepted后，本节才能去掉candidate并将设计状态改为`ready`。
 
 ## 6. 行为与边界
 
-待设计：覆盖正常、校验失败、取消/超时、并发、崩溃恢复、安全与隐私行为，并列出唯一允许修改的文件。
+安全边界固定：Host身份、root真实路径、OS profile、process/network state与authoritative receipt/fence lookup只在Host；JS只持opaque refs/digests/safe enums。Sandbox与Approval独立求交，hard deny始终有效；`danger_full_access`只是一种mode request，Host不支持或policy/fence无效时仍deny。P0只列实际经过native conformance证明的boundary，完整namespace/container/VM/OS isolation属于P1。
+
+并发边界固定：apply/revoke/lease lookup共用单一Host state owner；两次changed-input same key conflict；two revoke同exact input replay；revoke-vs-assert/touch只有一个线性化顺序。单独assert成功不能保证未来touch，production必须same-command。取消/timeout发生在touch前则executor=0；touch后transport unknown由ITEM-10 reconcile，禁止自动重放。
+
+### 6.1 解锁后的candidate exact write allowlist
+
+只有在第3.1节owner corrections显式接受shared topology与source dependencies后，才可把以下清单冻结为implementation allowlist：
+
+1. `packages/sdk/src/policy/ports/host-sandbox-port.ts`
+2. `packages/sdk/src/host/tauri/policy.ts`
+3. `packages/sdk/test/fixtures/item-12/lease-lifecycle.v1.json`
+4. `packages/sdk/test/item-12/p0/host-sandbox-port.test.ts`
+5. `crates/prologue-sandbox/Cargo.toml`
+6. `crates/prologue-sandbox/src/lib.rs`
+7. `crates/prologue-sandbox/src/lease.rs`
+8. `crates/prologue-sandbox/tests/lease_contract.rs`
+
+当前这不是开工授权：`crates/Cargo.toml` registration、ITEM-02 Host contract/manifest/bridge/plugin/build/ACL/tests与ITEM-10/13 source均归外部owner correction，不能由WO-005越权修改；correction未给出最终command/transport symbol前，上述8文件也不得创建。始终deny public/barrel/API Report、profile/Admin/evaluator accepted source、approval UI/ledger reducer、file/process/network executor、hard-deny、Mock、package/lock、ITEM-33/34、其他Item docs/source与vendor copy。
 
 ## 7. 验收
 
-待设计：至少提供正向、负向、边界、恢复和并发案例，以及可直接运行的 typecheck/lint/test 命令与 Definition of Done。
+### 7.1 Closed fixture plan
+
+`FX-ITEM-12-003`最终必须是hand-authored closed JSON，root exact keys固定为`schemaVersion,fixtureId,protocolVersion,caseCount,mutantCount,cases,mutants`，literal candidate为`1,"FX-ITEM-12-003","host-sandbox-v1",16,8`。Parser从`unknown`验证own-data exact keys、dense arrays、IDs/order、全部input/expected/error/counter；不得用`as Fixture`、production output生成expected或只检查case count。
+
+16个case ID/order candidate固定为：
+
+| 类别 | Case IDs | 必须消费的oracle |
+|---|---|---|
+| capability/apply 5 | `CAP-HONEST-PARTIAL`、`APPLY-WORKSPACE`、`APPLY-TTL-ONE`、`APPLY-TTL-MAX`、`APPLY-REPLAY` | exact capability truth、lease binding、1/300000边界、same-key replay及Host/OS call count |
+| assert/touch 4 | `ASSERT-READ`、`ASSERT-WRITE`、`ASSERT-PROCESS`、`ASSERT-NETWORK-DENY` | same-command authority/root/target/physical fact检查、exact receipt或deny、executor count |
+| invalid/security 3 | `INVALID-CLOSED-SHAPE`、`INVALID-AUTHORITY`、`INVALID-TARGET-DRIFT` | exact stable code、IPC/OS/executor=0、raw canary absent |
+| recovery/concurrency 4 | `EXPIRED`、`REVOKED`、`HOST-RESTART`、`REVOKE-VS-TOUCH` | terminal state、new handshake requirement、one linearized winner、no replayed effect |
+
+8个mutant ID/order candidate固定：`M01-trust-caller-capability-digest`、`M02-ttl-over-five-minutes`、`M03-lease-survives-host-restart`、`M04-revoked-lease-asserts`、`M05-shape-only-authority`、`M06-assert-then-separate-touch`、`M07-overclaim-full-isolation`、`M08-raw-cause-or-invalid-executes`。每行必须有`expectedKilled:true`并由独立test-only behavioral mutant真实kill；不能复制production实现再加flag。
+
+Fixture IDs/types只是为了封闭未来验收面；外部owner尚未冻结的field/value不得现在写入JSON。
+
+### 7.2 Direct gate plan
+
+`cwd=/Users/yijunwang/code/prologue`，环境至少`CI=1,NO_COLOR=1`，expected exit均`0`。以下是owner correction后必须定稿的direct argv；当前缺失source/commands，所以不得运行并声称通过：
+
+| ID | direct argv | timeout | proves / current blocker |
+|---|---|---:|---|
+| `VAL-ITEM-12-017` | `["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-12/p0/host-sandbox-port.test.ts"]` | 240000ms | 16 cases/8 mutants、closed decoder、TS lifecycle；source未创建 |
+| `VAL-ITEM-12-018` | `["node","node_modules/typescript/bin/tsc","--noEmit","--pretty","false","--noEmitOnError","--target","ES2024","--lib","ES2024,DOM,DOM.Iterable","--module","NodeNext","--moduleResolution","NodeNext","--strict","--noUncheckedIndexedAccess","--exactOptionalPropertyTypes","--useUnknownInCatchVariables","--verbatimModuleSyntax","--isolatedModules","--forceConsistentCasingInFileNames","--resolveJsonModule","--skipLibCheck","false","--types","node,vitest/globals","packages/sdk/src/policy/ports/host-sandbox-port.ts","packages/sdk/src/host/tauri/policy.ts","packages/sdk/test/item-12/p0/host-sandbox-port.test.ts"]` | 180000ms | exact TS surface；external symbols未冻结 |
+| `VAL-ITEM-12-019` | `["cargo","test","--manifest-path","crates/Cargo.toml","-p","prologue-sandbox","--test","lease_contract"]` | 360000ms | Rust lease/epoch/revoke/macOS boundary；workspace member未登记 |
+| `VAL-ITEM-12-020` | owner correction须给出exact ITEM-02 Tauri plugin/ACL/bridge focused argv | 360000ms | real registered commands/ACL/attested identity/authority lookup；当前不存在，不能猜path |
+| `VAL-ITEM-12-021` | `["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-12/p0/policy-domain.test.ts","packages/sdk/test/item-12/p0/policy-evaluator.test.ts","packages/sdk/test/item-12/p0/permission-profile.test.ts","packages/sdk/test/item-12/p0/permission-rule-set-admin.test.ts"]` | 420000ms | accepted WO-001～004 regression |
+| `VAL-ITEM-12-022` | `["git","diff","--check","--","<final exact allowlist from owner corrections>"]` | 30000ms | final scoped diff；placeholder必须先被exact paths替换 |
+
+### 7.3 Definition of Done
+
+- [ ] `BLOCK-12-005-01～04`各自有collision-free owner Work Order、frozen Contract、accepted source与direct gate；无聊天约定或plain object替代。
+- [ ] 本页candidate types/error/wire/allowlist已按accepted owner symbols修订为exact，设计与执行状态均可合法改为`ready`。
+- [ ] Host attested identity、authorized root、PolicyReceipt/Effect/fence authority在same native command中验证；shape-only refs、JS cache和assert-then-execute均被测试杀死。
+- [ ] `FX-ITEM-12-003` closed 16/16 cases、8/8 behavioral mutants全部真实消费/kill；expected/error/counters/canary无闲置字段。
+- [ ] TTL 1/300000、expiry/revoke/restart/capability/root drift、partial cleanup、response loss与revoke-vs-touch边界通过；invalid时IPC/OS/executor exact 0。
+- [ ] Capability/receipt只声称native gate实际证明的P0 boundary，Mock与macOS availability不冒充P1 isolation。
+- [ ] Final exact allowlist与全部direct gates通过；无public/Admin/profile/evaluator/approval UI/ledger reducer/ITEM-13 executor/network/hard-deny/ITEM-33/34/vendor越界。
 
 ## 8. 失败与恢复
 
-- 当前状态下任何产品写入都属于越界。
-- 若已有试验代码，只能作为设计输入，不能用它反向替代 Contract 或验收标准。
-- 设计完成后将本页更新为 `设计状态=ready`；前置完成后再将执行状态更新为 `ready`。
+当前失败恢复是“不开始产品实现”：任何实验source都不能反向冻结Contract，应留在allowlist之外并由其owner处置。Blocker解除前不得创建crate、改Cargo workspace、扩Host command/ACL、写fixture或使用Mock证明security boundary。
+
+未来运行时：apply在OS setup前失败为zero lease；partial setup可证明清理完成才返回`SANDBOX_APPLY_FAILED`，不能证明则quarantine该boundary并返回`SANDBOX_CLEANUP_UNCERTAIN`。Host restart、root revision/capability digest/revocation epoch变化立即invalidates旧lease。Touch前失败不产生effect；touch后transport/crash未知不自动重放，交ITEM-10 reconcile。Rollback不能撤销已发生external effect，只能revoke未来使用并以new Effect重新evaluate/approve/fence。
 
 ## 9. 开工顺序
 
-1. 维护者补齐第 1～8 节，并确认前置 Work Order。
-2. 评审功能目标、技术逻辑、Contract、边界、文件清单和验收案例。
-3. 只有页首同时为 `ready / ready` 时，执行者才开始修改代码。
+1. ITEM-13 authorized-root/root guard与ITEM-12 PolicyReceipt authority均已accepted；下一顺序是ITEM-02接受additive Host sandbox topology、ITEM-10完成最小Effect/beginDispatch/fence authority source。
+2. 剩余二项均accepted后，设计owner回到本页，以真实symbols/command IDs/files替换所有candidate/placeholder，冻结exact Contract、error policy、wire、8-file-or-corrected allowlist与六条direct gates；再把页首改为`ready/ready`。
+3. 合格Runtime只能按最终本页实现一个最小lease/apply/assert/revoke vertical slice；不得顺手实现profile/public/Admin、approval UI/ledger reducer、ITEM-13 executor、network policy或hard-deny。
+4. 任一owner seam仍缺失、final implementation必须修改未授权shared file、或same-command authority无法证明时保持blocked并回owner correction，不能以fixture/Mock/JS签名绕过。
+5. Handoff只报告changed paths、16/16 cases、8/8 mutants、direct gates、capability truth、migration=`全新实现`、无vendor copy及未决项；不生成artifact/evidence/checksum/manifest或模型绑定。

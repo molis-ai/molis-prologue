@@ -328,4 +328,4 @@ Authorization / SelectionSpec / acceptance inspection owner gap 未闭合时保�
 3. 替换conditional symbols/tests，冻结preimages并复核direct argv；design→ready。
 4. 所有 prerequisite owner WOs done 后，execution → ready。
 5. 实现promoter/reconciler、fixture与test；运行focused/upstream/TS direct gates。
-6. Handoff WO-007/009：提供exact service symbols、SelectionSpec/Pending-cancel/expiry/authorization/content-handoff/two-target inspection mapping、52 cases与direct command结果；不生成artifact/evidence。
+6. Handoff WO-007/009：提供exact service symbols、SelectionSpec/Pending-cancel/expiry/authorization/content-handoff，以及 acceptance_dispatch、draft_cleanup、draft_stage、candidate_preparation 四类 reconciliation target inspection mapping、52 cases与direct command结果；不生成artifact/evidence。

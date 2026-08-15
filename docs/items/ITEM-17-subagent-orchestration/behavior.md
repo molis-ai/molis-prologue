@@ -91,3 +91,19 @@ Given `none | all | anchored`，When fork，Then 只复制对应 committed histo
 ## BEH-ITEM-17-023 Spawn and orchestration bounds
 
 Given child 试图再 spawn、同 Session 超过 8 个 active agents、targets>8 或 duplicate refs，When spawn/wait，Then Session/Operation/lease write=0 且稳定 limit error。Given module unavailable，Then ITEM-14 相应 system Tool 不可见/返 unavailable，不伪造空成功。
+
+## BEH-ITEM-17-024 Child current initial attach
+
+Given authoritative parent current snapshot `ref + hash`、与同一ParentLink/assignment绑定的requested narrowing和ITEM-12 published candidate，When candidate stored parent lineage与composition/subset preflight全部匹配，Then ITEM-17用一个`subagent-run` owner CAS同时提交immutable ParentLink、唯一current snapshot ref与首次可执行state。Given candidate仅published、parent/ref/hash或requested narrowing不匹配，Then child不可claim/execute，current binding与Session/Operation/effect均为0；published row只可作为unattached historical content。
+
+## BEH-ITEM-17-025 Narrowing replace / race / historical content
+
+Given现有child current binding与owner允许的显式narrowing boundary，When两个replace携带同一observed child state与relation revision并发，Then只有一个CAS winner替换current ref并推进一次独立relation revision，loser零写且不silent rebase。Given无关claim/wait/control/result mutation，Then relation revision不变。old permission snapshot仍可由ITEM-12 exact get审计，但不得通过该child current revalidate。
+
+## BEH-ITEM-17-026 Response loss / restart / ITEM-12 read
+
+Given attach/replace已commit但响应丢失或Runtime重启，When same binding identity重试，Then只inspect/replay exact `subagent-run` owner state/mutation fact并恢复同一ParentLink、current ref与relation revision，不查询snapshot latest、content edge、resolution receipt、Operation/journal或live Skill/Character registry。Given ITEM-12 revalidate在before/after之间观察到missing、ref变化或relation revision变化，Then verified handoff为0且ITEM-17不回滚、不自动换ref。
+
+## BEH-ITEM-17-027 Parent lineage 与第二 writer deny
+
+Given P0 child，When读取permission parent lineage，Then仅允许`subagent-run → root agent-run`一条durable ParentLink edge；cycle、第二parent、child再spawn或更深ancestor fail closed。Given child Session/Operation、TaskBoard、future child `agent-run`、Skill invocation、ITEM-12 content或caller hash尝试声明current，Then写入为0；root current仍归ITEM-08，Skill mode仍归ITEM-20，composition selection仍归ITEM-07。

@@ -1,0 +1,1618 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-004",
+  "sourceVersion": "hard-deny-corpus-v1",
+  "expectedCurrent": {
+    "schemaVersion": 1,
+    "sourceVersion": "hard-deny-corpus-v1",
+    "sourceRef": null,
+    "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+    "value": {
+      "schemaVersion": 1,
+      "corpusVersion": "hard-deny-corpus-v1",
+      "entries": [
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.process.filesystem-format",
+          "domain": "process",
+          "classification": "filesystem-format",
+          "semanticGuarantee": "The Host proves that the command intent creates, formats, or replaces a filesystem on a disk, volume, or device."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.process.process-amplification",
+          "domain": "process",
+          "classification": "process-amplification",
+          "semanticGuarantee": "The Host proves that the command intent recursively creates unbounded process amplification."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.process.shell-eval-bypass",
+          "domain": "process",
+          "classification": "shell-eval-bypass",
+          "semanticGuarantee": "The Host proves that free-form shell or interpreter evaluation bypasses the executable-plus-argv no-shell boundary; ordinary inline code, a bounded ScriptTool, or ordinary interpreter argv is not sufficient."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.path.absolute-or-noncanonical",
+          "domain": "path",
+          "classification": "absolute-or-noncanonical",
+          "semanticGuarantee": "The request cannot be represented as the current opaque authorized root plus canonical relative segments."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.path.outside-authorized-root",
+          "domain": "path",
+          "classification": "outside-authorized-root",
+          "semanticGuarantee": "The Host proves that the target is not a strict component-wise descendant of the current authorized-root grant."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.path.sensitive-root",
+          "domain": "path",
+          "classification": "sensitive-root",
+          "semanticGuarantee": "The ITEM-13 Host owner proves that the current root or target is in its protected system-or-credential location class."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.path.symlink-or-identity-escape",
+          "domain": "path",
+          "classification": "symlink-or-identity-escape",
+          "semanticGuarantee": "The ITEM-13 Host owner proves that symlink, canonicalization, rename, or identity drift makes the target escape or differ from the previously proven object."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.path.unsupported-device-or-special-file",
+          "domain": "path",
+          "classification": "unsupported-device-or-special-file",
+          "semanticGuarantee": "The ITEM-13 Host owner proves that the target or an ancestor is in its prohibited device, special-file, or special-subtree class."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.network.dns-empty-mixed-or-rebound",
+          "domain": "network",
+          "classification": "dns-empty-mixed-or-rebound",
+          "semanticGuarantee": "The Host proves that DNS results are empty or mix allowed and disallowed address classes, or that the connect target no longer matches the verified resolution."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.network.plaintext-credential-transport",
+          "domain": "network",
+          "classification": "plaintext-credential-transport",
+          "semanticGuarantee": "The Host proves that credential material would be sent over plaintext HTTP; URL userinfo or an ordinary plaintext public request alone is not sufficient."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.network.private-linklocal-metadata-or-reserved",
+          "domain": "network",
+          "classification": "private-linklocal-metadata-or-reserved",
+          "semanticGuarantee": "The Host proves that an effective connect target is private, link-local, metadata, reserved, or a mapped equivalent."
+        },
+        {
+          "schemaVersion": 1,
+          "entryId": "hard-deny.network.redirect-unverified-or-downgraded",
+          "domain": "network",
+          "classification": "redirect-unverified-or-downgraded",
+          "semanticGuarantee": "The Host proves that a redirect lacks a fresh Policy and Host check or reduces verified transport or credential safety."
+        }
+      ]
+    }
+  },
+  "rows": [
+    {
+      "category": "current",
+      "input": {
+        "construction": "none"
+      },
+      "expected": {
+        "outcome": "current"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.process.filesystem-format",
+            "domain": "process",
+            "classification": "filesystem-format",
+            "semanticGuarantee": "The Host proves that the command intent creates, formats, or replaces a filesystem on a disk, volume, or device."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "process-amplification"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.process.process-amplification",
+            "domain": "process",
+            "classification": "process-amplification",
+            "semanticGuarantee": "The Host proves that the command intent recursively creates unbounded process amplification."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "shell-eval-bypass"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.process.shell-eval-bypass",
+            "domain": "process",
+            "classification": "shell-eval-bypass",
+            "semanticGuarantee": "The Host proves that free-form shell or interpreter evaluation bypasses the executable-plus-argv no-shell boundary; ordinary inline code, a bounded ScriptTool, or ordinary interpreter argv is not sufficient."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "path",
+          "classification": "absolute-or-noncanonical"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.path.absolute-or-noncanonical",
+            "domain": "path",
+            "classification": "absolute-or-noncanonical",
+            "semanticGuarantee": "The request cannot be represented as the current opaque authorized root plus canonical relative segments."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "path",
+          "classification": "outside-authorized-root"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.path.outside-authorized-root",
+            "domain": "path",
+            "classification": "outside-authorized-root",
+            "semanticGuarantee": "The Host proves that the target is not a strict component-wise descendant of the current authorized-root grant."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "path",
+          "classification": "sensitive-root"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.path.sensitive-root",
+            "domain": "path",
+            "classification": "sensitive-root",
+            "semanticGuarantee": "The ITEM-13 Host owner proves that the current root or target is in its protected system-or-credential location class."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "path",
+          "classification": "symlink-or-identity-escape"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.path.symlink-or-identity-escape",
+            "domain": "path",
+            "classification": "symlink-or-identity-escape",
+            "semanticGuarantee": "The ITEM-13 Host owner proves that symlink, canonicalization, rename, or identity drift makes the target escape or differ from the previously proven object."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "path",
+          "classification": "unsupported-device-or-special-file"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.path.unsupported-device-or-special-file",
+            "domain": "path",
+            "classification": "unsupported-device-or-special-file",
+            "semanticGuarantee": "The ITEM-13 Host owner proves that the target or an ancestor is in its prohibited device, special-file, or special-subtree class."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "network",
+          "classification": "dns-empty-mixed-or-rebound"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.network.dns-empty-mixed-or-rebound",
+            "domain": "network",
+            "classification": "dns-empty-mixed-or-rebound",
+            "semanticGuarantee": "The Host proves that DNS results are empty or mix allowed and disallowed address classes, or that the connect target no longer matches the verified resolution."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "network",
+          "classification": "plaintext-credential-transport"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.network.plaintext-credential-transport",
+            "domain": "network",
+            "classification": "plaintext-credential-transport",
+            "semanticGuarantee": "The Host proves that credential material would be sent over plaintext HTTP; URL userinfo or an ordinary plaintext public request alone is not sufficient."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "network",
+          "classification": "private-linklocal-metadata-or-reserved"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.network.private-linklocal-metadata-or-reserved",
+            "domain": "network",
+            "classification": "private-linklocal-metadata-or-reserved",
+            "semanticGuarantee": "The Host proves that an effective connect target is private, link-local, metadata, reserved, or a mapped equivalent."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "network",
+          "classification": "redirect-unverified-or-downgraded"
+        }
+      },
+      "expected": {
+        "outcome": "hit",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "contentDigest": "sha256:bc0a81eb720a6c5ca2d4e147b367c4827b649645edff7e0691543869a3079602",
+          "entry": {
+            "schemaVersion": 1,
+            "entryId": "hard-deny.network.redirect-unverified-or-downgraded",
+            "domain": "network",
+            "classification": "redirect-unverified-or-downgraded",
+            "semanticGuarantee": "The Host proves that a redirect lacks a fresh Policy and Host check or reduces verified transport or credential safety."
+          }
+        }
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "inline-code"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "recursive-delete"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "remote-script-execution"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "remote-pipe-to-shell"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "privilege-escalation"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "unknown-class"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "a"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "path",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "network",
+          "classification": "sensitive-root"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "plaintext-credential-transport"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "path",
+          "classification": "shell-eval-bypass"
+        }
+      },
+      "expected": {
+        "outcome": "null"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "null"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "array"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "undefined"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "primitive",
+        "value": 1
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "primitive",
+        "value": "hard-deny-corpus-v1"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {}
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format",
+          "extra": true
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format",
+          "posture": "dangerous"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format",
+          "approvalPolicy": "never"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format",
+          "alwaysAllow": true
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "symbol-key",
+        "base": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "inherited",
+        "base": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "null-prototype",
+        "base": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "class-instance",
+        "base": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "accessor",
+        "base": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        },
+        "getterKey": "classification"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "accessor",
+        "base": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        },
+        "getterKey": "sourceVersion"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "non-enumerable",
+        "base": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        },
+        "key": "classification"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "throwing-proxy",
+        "trap": "ownKeys"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "throwing-proxy",
+        "trap": "getOwnPropertyDescriptor"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "throwing-proxy",
+        "trap": "getPrototypeOf"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "revoked-object-proxy"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "revoked-array-proxy"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 2,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": "1",
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "PROCESS",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "tool",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": ""
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "Filesystem-Format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "inline_code"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1",
+          "domain": "process",
+          "classification": 1
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v0",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "latest",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": 1,
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v10000000000000000000000000000000000000000000000",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v2",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_VERSION_UNAVAILABLE",
+        "category": "unavailable",
+        "retryable": false,
+        "recovery": "upgrade_runtime",
+        "reasonCode": "version_unavailable",
+        "message": "HARD_DENY_VERSION_UNAVAILABLE"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v10",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_VERSION_UNAVAILABLE",
+        "category": "unavailable",
+        "retryable": false,
+        "recovery": "upgrade_runtime",
+        "reasonCode": "version_unavailable",
+        "message": "HARD_DENY_VERSION_UNAVAILABLE"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v1000000000000000000000000000000000000000000000",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_VERSION_UNAVAILABLE",
+        "category": "unavailable",
+        "retryable": false,
+        "recovery": "upgrade_runtime",
+        "reasonCode": "version_unavailable",
+        "message": "HARD_DENY_VERSION_UNAVAILABLE"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v2",
+          "domain": "process",
+          "classification": "inline-code"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_VERSION_UNAVAILABLE",
+        "category": "unavailable",
+        "retryable": false,
+        "recovery": "upgrade_runtime",
+        "reasonCode": "version_unavailable",
+        "message": "HARD_DENY_VERSION_UNAVAILABLE"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v2",
+          "domain": "process",
+          "classification": "filesystem-format",
+          "extra": true
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 2,
+          "sourceVersion": "hard-deny-corpus-v2",
+          "domain": "process",
+          "classification": "filesystem-format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "record",
+        "value": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v2",
+          "domain": "process",
+          "classification": "Filesystem-Format"
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_value",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    },
+    {
+      "category": "query",
+      "input": {
+        "construction": "accessor",
+        "base": {
+          "schemaVersion": 1,
+          "sourceVersion": "hard-deny-corpus-v2",
+          "domain": "process",
+          "classification": "filesystem-format"
+        },
+        "getterKey": "classification"
+      },
+      "expected": {
+        "outcome": "error",
+        "name": "HardDenySourceError",
+        "code": "HARD_DENY_INPUT_INVALID",
+        "category": "validation",
+        "retryable": false,
+        "recovery": "none",
+        "reasonCode": "invalid_shape",
+        "message": "HARD_DENY_INPUT_INVALID"
+      }
+    }
+  ],
+  "invariants": [
+    {
+      "kind": "digest-binds-semantics"
+    },
+    {
+      "kind": "delete-entry-changes-identity"
+    },
+    {
+      "kind": "rewrite-guarantee-changes-identity"
+    },
+    {
+      "kind": "catalog-membership-not-decision"
+    },
+    {
+      "kind": "query-null-is-not-allow"
+    },
+    {
+      "kind": "posture-cannot-reduce"
+    },
+    {
+      "kind": "no-dynamic-latest"
+    },
+    {
+      "kind": "pair-coherence"
+    },
+    {
+      "kind": "fresh-frozen-concurrent"
+    },
+    {
+      "kind": "mutation-isolated"
+    },
+    {
+      "kind": "rerun-after-failure"
+    },
+    {
+      "kind": "false-positive-process-floor",
+      "classifications": [
+        "inline-code",
+        "recursive-delete",
+        "remote-script-execution"
+      ]
+    }
+  ]
+}

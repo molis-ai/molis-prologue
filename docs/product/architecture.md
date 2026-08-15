@@ -377,6 +377,12 @@ Host physical capability
 ∩ hard deny command/network/path rules
 ```
 
+`permission-snapshot` immutable value/hash、content store与复验语义的唯一 owner 是 ITEM-12。owner-scoped store允许同时保留多个historical snapshot；发布content row或它对rule-set的active-reference edges都不表示该row已成为某个context的current snapshot。对一个可执行的root Run、child Run或Skill/Subagent context，恰好只有一个authoritative current snapshot ref：对应context的既有owner唯一持有“exact context locator → current snapshot exact ref”mutable relation，并以durable CAS随context state/lineage原子attach或replace；ITEM-12不得从content row、reference edge或latest scan自行宣布current。该relation的exact owner/schema/transaction必须由context owner Contract冻结后才能实现。
+
+child/Skill 的父快照只作为 lineage 与 subset 输入，不能再产生并行的 `execution permission snapshot` 身份。ITEM-12签发只先发布immutable candidate；context owner成功attach后，ITEM-12的`revalidate`必须同时证明传入ref仍是该exact context locator的current binding并复验全部source，才能向ITEM-10交付hash。ITEM-10 的 Effect identity只消费这个verified `permission snapshot hash`。任何profile名称、rule-set Admin fingerprint、单次PolicyReceipt、approval grant、dispatch fence、sandbox lease、Host process-private row或未attach的published candidate都不是该hash handoff的别名。
+
+该快照是 owner-scoped durable、content-addressed immutable aggregate：版本化 value 必须显式绑定可选 parent ref+hash、Host physical capability（含所选opaque authorized-root revision与可证明boundary）的稳定语义 digest、sandbox/approval 两轴、managed/user/project/runtime 各层 exact rule-set ref+content digest、Character/Skill/Subagent island、StartInput allow/deny override，以及 hard-deny corpus version+digest；不适用的可选层也必须以 canonical absent 值进入编码。缺少任一适用层、来源变化、Host capability loss 或 hard-deny 升级都使旧快照在下一次 use 前 fail closed，不能让 ceiling 改变而 identity 不变。快照 preimage 不包含 owner 明文、时间、单次 decision/receipt/grant/fence/lease、某次 Effect 的 capability/target、raw path/argv/network body 或 secret；Host 实例与短期 authority 仍在每次真实执行时现验，durable snapshot 不能恢复或替代它们。ITEM-12 通过 source-owner Port 签发、持久化、get 与 revalidate，不把上述层复制成第二权限事实源，也不为此扩张 ITEM-06 的 Admin resource-kind topology。
+
 - Sandbox：`read_only | workspace_write | danger_full_access`。
 - Approval：`untrusted | on_request | never`。
 - Security posture 是命名 preset，只展开为上述两轴和规则，不能成为第三套并行策略。

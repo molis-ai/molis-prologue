@@ -34,7 +34,7 @@
 | 10 | [WO-ITEM-01-010](./work-orders/WO-ITEM-01-010.md) | `ready` | `blocked` |
 | 11 | [WO-ITEM-01-011](./work-orders/WO-ITEM-01-011.md) | `ready` | `done` |
 | 11A | [WO-ITEM-01-011-A](./work-orders/WO-ITEM-01-011-A.md) | `ready` | `done` |
-| 12 | [WO-ITEM-01-012](./work-orders/WO-ITEM-01-012.md) | `ready` | `blocked` |
+| 12 | [WO-ITEM-01-012](./work-orders/WO-ITEM-01-012.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-01-013](./work-orders/WO-ITEM-01-013.md) | `ready` | `blocked` |
 | 14 | [WO-ITEM-01-014](./work-orders/WO-ITEM-01-014.md) | `ready` | `blocked` |
 | 15 | [WO-ITEM-01-015](./work-orders/WO-ITEM-01-015.md) | `ready` | `blocked` |
@@ -61,5 +61,7 @@
 `WO-ITEM-01-011` revision 3 已 `done/accepted`：exact 四文件交付 15-row current all-unavailable registry、隔离的 synthetic preset/dependency/Host truth、30-row `FX-ITEM-01-009`、13 mutants 与三类独立 digest oracle；focused `34/34`、strict TypeScript、source/public boundary 和 scoped diff 均通过，fresh review Blocker/P1=`0/0`。唯一非阻塞 P2 是 truth 通过 source-internal resolver 复用 registry validation 的未来维护耦合，留作 later；本 WO 未激活领域 subpath，也未替代后继 ITEM-02 lifecycle 的 Runtime 拒绝与 effect 验收。
 
 `WO-ITEM-01-011-A` revision 1 已 `done/accepted`：exact 两文件新增 package-internal `validateRuntimeCompositionPlan`，直接复用同文件 private `parsePlan` 与既有 registry validation 路径，使 ITEM-02 lifecycle 能在任何 Host call 前 fail-closed 校验 closed plan shape、registry binding、requirements 与 `planDigest`。Focused `38/38`、strict、exact public/API boundary、docs/diff全绿，fresh review Blocker/P1/P2=`0/0/0`；fixture、current registry、preset/truth digest与public package/API surface均未改变。
+
+`WO-ITEM-01-012` revision 2 经 fresh readiness audit 保持 `incomplete / blocked`：当前 RC 仍只有 root implemented，current 15-module registry 全 unavailable；`WO-ITEM-02-007` 只交付 source-internal Runtime lifecycle，不修改 package binding、entrypoint plan、API Report或领域 public facade。只有 11 个目标 specifier 的各 owner facade 均 accepted，并由后继 ITEM-01 source-binding/rebuild WO 生成 exact implemented cut 后，才可重新冻结 starter/TestKit/HostSwap fixture、oracle与完整 argv；当前唯一诚实结果仍是 `STARTER_ACTIVATION_CUT_MISMATCH`。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
