@@ -27,7 +27,7 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 | Action | 精确输入 | 唯一输出 / 完成条件 | 前置 CTR | 覆盖 BEH |
 |---|---|---|---|---|
 | ACT-ITEM-08-001 | frozen lifecycle table、Operation/Attempt states | Run/Turn/control pure reducer + exhaustive transition oracle | CTR-ITEM-04-002 | BEH-ITEM-08-003、BEH-ITEM-08-004、BEH-ITEM-08-006、BEH-ITEM-08-008、BEH-ITEM-08-010 |
-| ACT-ITEM-08-002 | committed Start resolution、Session/Operation services、budget | start service 只创建一个 Run/first Turn；无 Tool happy path terminal | CTR-ITEM-07-002；CTR-ITEM-04-004 | BEH-ITEM-08-001、BEH-ITEM-08-006、BEH-ITEM-08-007 |
+| ACT-ITEM-08-002 | committed Start resolution、Session get、Operation `prepare` | start service 只创建一个 prepared Run/first Turn；无 activate-turn、无 Tool happy path terminal | CTR-ITEM-07-008；CTR-ITEM-04-002（WO-004 `prepare`；非 CTR-ITEM-04-004 subscription） | BEH-ITEM-08-001/006/007 的 start-creation 切片 |
 | ACT-ITEM-08-003 | continuable Run、committed input/observation/retry boundary | continue service；无伪 user message；active lease CAS | CTR-ITEM-07-003；CTR-ITEM-10-002 | BEH-ITEM-08-003、BEH-ITEM-08-006、BEH-ITEM-08-009 |
 | ACT-ITEM-08-004 | model canonical events、Tool calls、broker observations | loop orchestrator；model→broker→observation→next turn 稳定 transcript | CTR-ITEM-03-004；CTR-ITEM-14-002；CTR-ITEM-14-003 | BEH-ITEM-08-001、BEH-ITEM-08-002、BEH-ITEM-08-003 |
 | ACT-ITEM-08-005 | exact Run ref、control command、dispatch facts | control service；stop/pause/resume/retry 每状态结果唯一 | CTR-ITEM-10-005；CTR-ITEM-04-004 | BEH-ITEM-08-004、BEH-ITEM-08-006、BEH-ITEM-08-010 |
@@ -45,7 +45,7 @@ ACT-001 只消费 ITEM-04 Operation/Attempt **词表**（CTR-ITEM-04-002）。�
 | Action | write allowlist |
 |---|---|
 | 001 | `packages/sdk/src/agent/domain/run.ts`、`turn.ts`、`lifecycle.ts`、`control-command.ts`、`packages/sdk/test/fixtures/item-08/run-transitions.v1.json`、`packages/sdk/test/item-08/p0/run-transitions.test.ts` |
-| 002 | `packages/sdk/src/agent/application/start-agent.ts` |
+| 002 | `packages/sdk/src/agent/application/start-agent.ts`、`packages/sdk/test/fixtures/item-08/start-agent.v1.json`、`packages/sdk/test/item-08/p0/start-agent.test.ts` |
 | 003 | `packages/sdk/src/agent/application/continue-agent.ts` |
 | 004 | `packages/sdk/src/agent/application/agent-loop.ts`、`packages/sdk/src/agent/ports/model-caller.ts`、`tool-broker.ts`、`pending-owner.ts` |
 | 005 | `packages/sdk/src/agent/application/control-agent.ts` |
@@ -68,6 +68,7 @@ Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM
 | FX-ITEM-08-004 | `packages/sdk/test/fixtures/item-08/crash-fences.v1.json` | model/tool/observation/terminal 每 fence 的 restart state、dispatch count、reconcile result |
 | FX-ITEM-08-005 | `packages/sdk/test/fixtures/item-08/steer-races.v1.json` | enqueue/replay/overflow/stop/pause/Pending 竞态；仅下一 safe model boundary 消费，Turn/model/cwd/output schema 不变 |
 | FX-ITEM-08-006 | `packages/sdk/test/fixtures/item-08/refinement.v1.json` | on/off、verification pass/fail/repair-budget-exhausted/crash 的唯一同 Run 结果 |
+| FX-ITEM-08-007 | `packages/sdk/test/fixtures/item-08/start-agent.v1.json` | committed receipt → 一个 prepared Run/turn-1；同 key replay；异 input conflict；start-commit response-loss；零 activate-turn |
 
 全部 hand-authored/generated、无真实 prompt/secret/path，schema `item-08-fixture/1`；oracle 更新必须说明 Contract version 影响。
 

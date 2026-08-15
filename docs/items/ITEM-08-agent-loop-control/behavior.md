@@ -17,6 +17,8 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 **WO-001 Domain 切片。** BEH-003/004/006/008/010 在本切片只证明：current aggregate + closed command + scripted facts → next state/error 唯一，且外部 dispatch=0。CAS/lease/persist/restart/Host 再验证分别归 WO-002/003/005。脚本事实不得伪装成 ITEM-07 persist 或 ITEM-10/14 production。BEH-017～022 仍只属于 WO-011。
 
+**WO-002 start 切片。** BEH-001/006/007 在本切片只证明 start-creation：committed receipt → 恰好一个 prepared Run + turn-1；同 key 同 input replay 原 handle；异 input `IDEMPOTENCY_CONFLICT`；start-commit / response-loss 后显式 retry 可恢复且不自动第二 commit。不证明 model final text、Provider dispatch=1、continue/control 幂等或 loop/tool/terminal crash fence（归 003/004/008）。activate-turn、lease、WO-011 attach 调用次数必须为 0。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |

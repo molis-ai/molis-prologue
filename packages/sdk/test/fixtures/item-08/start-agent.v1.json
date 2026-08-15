@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-007",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "min-committed",
+      "operation": "start-agent",
+      "input": { "variant": "min", "idempotencyKey": "start-agent-a" },
+      "expected": {
+        "status": "started",
+        "runRef": { "kind": "agent-run", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+        "operationRef": { "kind": "operation" },
+        "state": "prepared",
+        "revision": 1,
+        "prepareCalls": 1,
+        "commitCalls": 1,
+        "clockCalls": 1
+      }
+    },
+    {
+      "id": "replay-same",
+      "operation": "start-agent",
+      "input": { "variant": "replay-same", "idempotencyKey": "start-agent-a" },
+      "expected": {
+        "status": "started",
+        "runRef": { "kind": "agent-run", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+        "operationRef": { "kind": "operation" },
+        "state": "prepared",
+        "revision": 1,
+        "prepareCalls": 0,
+        "commitCalls": 0,
+        "clockCalls": 0,
+        "replay": true
+      }
+    },
+    {
+      "id": "conflict-different-receipt",
+      "operation": "start-agent",
+      "input": { "variant": "conflict-receipt", "idempotencyKey": "start-agent-a" },
+      "expected": {
+        "status": "rejected",
+        "code": "IDEMPOTENCY_CONFLICT",
+        "reasonCode": "idempotency_conflict",
+        "field": "/input/idempotencyKey",
+        "prepareCalls": 0,
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "receipt-not-committed",
+      "operation": "start-agent",
+      "input": { "variant": "not-committed", "idempotencyKey": "start-agent-rejected" },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_START_DENIED",
+        "reasonCode": "receipt_not_committed",
+        "field": "/input/receipt",
+        "prepareCalls": 0
+      }
+    },
+    {
+      "id": "forbidden-operationRef",
+      "operation": "start-agent",
+      "input": { "variant": "forbidden-operationRef", "idempotencyKey": "start-agent-opref" },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_INPUT_INVALID",
+        "reasonCode": "unknown_key",
+        "field": "/input/receipt",
+        "prepareCalls": 0
+      }
+    },
+    {
+      "id": "forbidden-permission-key",
+      "operation": "start-agent",
+      "input": { "variant": "forbidden-permission", "idempotencyKey": "start-agent-perm" },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_INPUT_INVALID",
+        "reasonCode": "unknown_key",
+        "field": "/input/receipt",
+        "prepareCalls": 0
+      }
+    },
+    {
+      "id": "session-stale",
+      "operation": "start-agent",
+      "input": { "variant": "min", "idempotencyKey": "start-agent-stale", "session": "throw-not-found" },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_START_DENIED",
+        "reasonCode": "session_ref_stale",
+        "field": "/input/sessionRef",
+        "prepareCalls": 0
+      }
+    },
+    {
+      "id": "pre-abort",
+      "operation": "start-agent",
+      "input": { "variant": "min", "idempotencyKey": "start-agent-abort", "aborted": true },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_START_TIMEOUT",
+        "reasonCode": "cancelled",
+        "field": "/input",
+        "prepareCalls": 0
+      }
+    },
+    {
+      "id": "decode-invalid",
+      "operation": "start-agent",
+      "input": { "variant": "missing-receipt", "idempotencyKey": "start-agent-bad" },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_INPUT_INVALID",
+        "reasonCode": "missing_field",
+        "field": "/input/receipt"
+      }
+    },
+    {
+      "id": "prompt-not-in-error",
+      "operation": "start-agent",
+      "input": { "variant": "secret-prompt", "idempotencyKey": "start-agent-secret" },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_INPUT_INVALID",
+        "reasonCode": "unknown_key",
+        "field": "/input/receipt",
+        "secretAbsent": true
+      }
+    }
+  ]
+}

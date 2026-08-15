@@ -154,6 +154,25 @@ transitionAgentV1(input: unknown): AgentLoopDomainResultV1<
 
 公开 8×8 与 lifecycle 边以 WO-ITEM-08-001 与本节矩阵为准；未列边一律 `INVALID_RUN_TRANSITION`。001 **不**实现 reconcile-run。`settle-turn completed` 不自动把 Run 标 completed。
 
+### 1.2 CTR-ITEM-08-001 Application start（WO-002）
+
+WO-ITEM-08-002 实现本条的 Application 切片。纯编排：不进 `@prologue/sdk/agent`、不改 public `AgentRuntimeFacade` / `AgentRunHandle` 字段。create-run 语义以 §1.1 为准，本切片 **只 persist prepared**，不调用 `activate-turn`，不 `prepareAttempt`，不写 WO-011 current binding。
+
+```ts
+startAgentRunV1(input: unknown): Promise<
+  | { status: "started"; handle: AgentStartHandleV1 }
+  | { status: "rejected"; error: AgentStartError }
+>;
+```
+
+**输入：** 已 committed 的 CTR-ITEM-07-008 `AgentResolutionReceipt` envelope（`receipt.ref` 是 composition locator），外加 Runtime owner、Session `get`、ITEM-04 `prepare`、AtomicStore、Clock、start `idempotencyKey`。不是 public `AgentStartInput`，不重跑 `resolveStartInputV1`。
+
+**出生：** `createAgentRunV1` 是唯一 Run birth。`resolutionCommitted=true` → Run=`prepared` + turn-1=`prepared`，无 lease、无 `activeTurnRef`。`turnId` 固定 `turn-1`。禁止手写 record 或第三条 birth 路径。
+
+**持久化：** ITEM-04 `prepare({kind:"agent_run"})` 是 durable 幂等篱笆。ITEM-08 把 `{schemaVersion:1,run:AgentRunRecordV1}` 写到 generic AtomicStore `kind="agent-run"` / `codecId="agent-run-v1"`。不发明 Host command 或 reserved kind。同 key + 同 canonical start input 返原 handle；异 input → `IDEMPOTENCY_CONFLICT`。
+
+**本切片错误：** `AGENT_INPUT_INVALID`、`AGENT_START_DENIED`、`AGENT_START_TIMEOUT`、`IDEMPOTENCY_CONFLICT`。
+
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 
 本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。
