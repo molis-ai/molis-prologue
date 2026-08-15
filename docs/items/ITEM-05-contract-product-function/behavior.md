@@ -1,6 +1,6 @@
 # ITEM-05 Contract Product Function Behavior
 
-Behavior version：`1.0.0-rc.12`。
+Behavior version：`1.0.0-rc.13`。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
@@ -19,11 +19,13 @@ Behavior version：`1.0.0-rc.12`。
 | BEH-ITEM-05-013 | Fallback extension split（P1） | P0 retry携带fallback字段、P1 valid/stale/unauthorized confirmation、direct/schema-v2 command replay | P0 schema在写入前拒绝未知字段且不依赖CTR-ITEM-03-008；P1全量重验后只创建new Operation，stale/unauthorized dispatch=0；direct/command receipt相同 |
 | BEH-ITEM-05-014 | Agent shared Session/Resource（P1） | 同一owner/session的Agent调用ProductFunction，跨owner/session伪造，Function/Agent并发完成与restart | success只有ITEM-04一个Operation/Attempt/Resource writer与source-first refs；Agent只消费handle/result；跨scope零Provider/写入；restart无duplicate Operation/Resource |
 | BEH-ITEM-05-015 | Canonical JSON bytes owner | Function compiler/validator、Effect identity或prepared-input对同一accepted CanonicalJson graph编码；hostile descriptor/Proxy、limit boundary、caller mutation | 所有consumer只调用`kernel/canonical-json.ts#encodeCanonicalJsonValueV1`；accepted output是同一JCS-compatible subset UTF-8 bytes，getter reads=0、invalid不throw/无partial output；value detached frozen、bytes fresh copy；无第二canonicalizer或package export |
+| BEH-ITEM-05-016 | Compiled schema output provenance | AppData 或其他 kernel consumer 提交声称的 `CompiledJsonSchemaV1`；compiler 真输出、canonical 文本 C 不等于 encode(S) 但 fingerprint 按 UTF8(C) 成帧、wrapper/metrics extra-before-missing、错误 dialect、uppercase digest、forged metrics | 只调用`kernel/compiled-schema.ts#validateCompiledJsonSchemaOutputV1`；compiler 输出 valid 且 fingerprint 逐字节相同；hash-text 篡改稳定 `COMPILED_SCHEMA_CANONICAL_MISMATCH` `/schemaCanonicalJson`；extra 先于 missing；不 throw、无 Function Domain import、不解释 keyword |
 
 ## Architecture owner corrections
 
 - Contract schema五type cluster只在`kernel/contract-schema.ts`声明；Function Contract source只type-import并显式type re-export以保持原source compatibility。任一duplicate declaration、runtime export或compiler behavior漂移都fail closed。
 - CanonicalJson subset与bytes只在`kernel/canonical-json.ts`实现；`contract.ts`删除private canonical text/graph truth，`schema-validation.ts`删除private graph copier/byte counter并消费该owner。其private CVF只服务`prologue-json-value-frame-v1` equality/fingerprint，不是JCS encoder。ITEM-10/后续prepared input不得import Function Domain或复制sort/escape。
+- Compiled schema output provenance只在`kernel/compiled-schema.ts`实现。`contract-schema.ts`保持 type-only；Function `compileJsonSchemaV1` 仍是唯一 keyword-interpreting producer。跨 Domain consumer（ITEM-27）只 import 该 kernel path，不得复制 ITEM-03 `parseCompiledJsonSchema`、不得信任 caller digest、不得重写 `prologue-json-schema-2020-12-v1` preimage。
 - Contract Admin与Product Function Admin的list runtime行为不变；两个Application source分别从同域Repository Port `list` ReturnType派生page type。Host import、local page shape、第二owner或Port变更都是验收失败。
 - ITEM-03继续语义拥有model-input cluster，其WO-009-C只steward Contract与docs-only delegation。ITEM-05 WO-006-C以唯一串行owner在exact5中同时创建kernel source、删除old Model Domain source、更新declaration test并切换两个Function consumers；partial move、old-path shim、duplicate union或中间broken tree均不可交付。
 
@@ -53,6 +55,16 @@ Behavior version：`1.0.0-rc.12`。
 - Bounds/allocation：root depth/node=`1`；value consumer逐项传Contract value limits，compiled schema保持semantic depth/nodes/properties优先后才判canonical bytes，ITEM-10使用自己的更窄profile。先detached graph与六项bounds，后byte-count，再exact single allocation/direct token write；无整树string、recursive join、growable unbounded buffer或partial success。
 - Ownership/copy：success value recursively frozen且不保留caller alias；每次bytes有fresh `ArrayBuffer`，caller mutation不影响value/其他call/future output。Typed array不冒充runtime frozen；invalid union无value/bytes/count。
 - Idempotency/concurrency/restart：模块无key/cache/Clock/I/O；same input/limits任意repeat/interleaving byte-identical。return前crash无事实，同input重算；consumer hash/resource durability由各自owner负责。
+
+## Compiled schema output provenance matrix
+
+- Happy/compiler：`compileJsonSchemaV1` 的 accepted 输出经本 seam 必须 `status=valid`，`schemaFingerprint` / `schemaCanonicalJson` / `metrics.canonicalBytes` 与 compiler 逐字节相同；返回值 detached frozen，不保留 caller alias。FX-001 `scalar-null` / `object-closed` 的 fingerprint 由本 seam 复用；两 property 反向插入仍同一 canonical。
+- Tamper/self-proof：`C ≠ encode(S)` 但 `fingerprint = SHA(...||FRAME(UTF8(C)))` 必须 `COMPILED_SCHEMA_CANONICAL_MISMATCH` `/schemaCanonicalJson`（杀死 hash-text mutant）。改 fingerprint、uppercase hex、extra/missing key、错误 dialect、非 object schema、`metrics.canonicalBytes` 与真实 encoder bytes 不符均稳定 invalid；禁止 ITEM-03 式“形状对就信 caller digest”。
+- Extra/missing：wrapper 与 metrics 都是 extra-first（code-unit），再 missing（声明顺序）。`invalid-wrapper-extra-before-missing` path=`/zzz`；`invalid-metrics-extra-before-missing` path=`/metrics/zzz`。
+- Metrics：只 range-check `maxDepth/nodeCount/propertyDeclarationCount/maxRefHops`；不解释 keyword，因此不重算这些字段。`canonicalBytes` 必须等于 encoder byteLength。
+- Descriptor/security：compiled wrapper 与 metrics 的 getter reads=0；frozen enumerable data descriptor（writable/configurable=false）可接受；throwing/revoked Proxy 不 throw、不泄 trap。issue 只有 code/path，使用 WO-002-A `boundPath`/`childPath`，无 schema/canonical/fingerprint/stack。
+- Oracle/runner：candidate import 前必须对 `input.schema` 调用 accepted `encodeCanonicalJsonValueV1`，只用 encoder bytes 做 valid FRAME/SHA；禁止按 `caseId` 分派。
+- Idempotency/concurrency/restart：无 cache/I/O；same input 任意 repeat/interleave byte-identical。return 前 crash 无事实，同 input 重算。
 
 ## Semantic validator attachment matrix
 

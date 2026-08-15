@@ -19,6 +19,7 @@
 | 2 | [WO-ITEM-05-002](./work-orders/WO-ITEM-05-002.md) | `ready` | `done` |
 | 2A | [WO-ITEM-05-002-A](./work-orders/WO-ITEM-05-002-A.md) | `ready` | `done` |
 | 2B | [WO-ITEM-05-002-B](./work-orders/WO-ITEM-05-002-B.md) | `ready` | `done` |
+| 2C | [WO-ITEM-05-002-C](./work-orders/WO-ITEM-05-002-C.md) | `ready` | `done` |
 | 3 | [WO-ITEM-05-003](./work-orders/WO-ITEM-05-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-05-004](./work-orders/WO-ITEM-05-004.md) | `ready` | `done` |
 | 5 | [WO-ITEM-05-005](./work-orders/WO-ITEM-05-005.md) | `ready` | `done` |
@@ -55,7 +56,9 @@ WO-001-A已`ready / done / accepted`：`kernel/contract-schema.ts`是五个schem
 
 WO-002-A已`ready / done / accepted`：ITEM-05不新增requirement或architecture scope，在`kernel/canonical-json.ts`建立唯一同步、descriptor-safe、bounded CanonicalJson→fresh canonical UTF-8 bytes/value owner，并把Contract compiler与instance validator的private canonical JSON usage收敛到该owner。Adeptify迁移分类=`借鉴`、vendor copy=0；focused `9/9`、两个accepted consumer regression `15/15`、strict、owner/architecture与diff全绿，fresh Grok scoped review Blocker/P1/P2=`0/0/0`。ITEM-10 `BLOCK-10-002-01`已关闭。
 
-WO-002-B已重新冻结为`ready / ready`（尚未实现）：`FX-ITEM-05-017` 的 13 个 `caseId+input+expected` 字面量已写入 WO。Oracle 必须在 candidate import 前对 `input.schema` 调用 accepted `encodeCanonicalJsonValueV1`，只用 encoder bytes 做 FRAME/SHA。`invalid-canonical-tamper-hash-text` 杀死 hash-text mutant；wrapper/metrics 均为 extra-first；path 复用 WO-002-A `boundPath`/`childPath`；runner 禁止 caseId 分派。这是 ITEM-27 `BLOCK-27-001-02` 的唯一前置；checkpoint 前不得把该 blocker 标为 closed。
+WO-002-B已`ready / done / accepted`：`kernel/compiled-schema.ts#validateCompiledJsonSchemaOutputV1`；FX-017 encoder-bytes oracle；focused 7/7。已关闭 ITEM-27 `BLOCK-27-001-02`。
+
+WO-002-C已`ready / done / accepted`：`validateJsonValueAgainstCompiledSchemaV1`；`CTR-ITEM-05-015` / `FX-ITEM-05-018`。focused 3/3、002/002-B regression 16/16、allowlist tsc 0。fresh review Blocker/P1=`0/0`。不复制 keyword engine，不改 007。ITEM-27 `BLOCK-27-003-04` 现可关闭；003 仍缺 factory/codec/`FX-ITEM-27-009`。
 
 WO-006-B已`done / accepted`：exact2仅改`contract-admin.ts`与`function-admin.ts`，页面类型分别从同域Repository Port `list` ReturnType派生，不新建page owner、不导入Host；独立终验focused `49/49`、strict、scoped architecture与diff-check全绿。WO-006-C已`done / accepted`：ITEM-03 WO-009-C只steward语义Contract并docs-only delegated；本WO以唯一串行implementation owner原子交付exact5，kernel bytes与accepted 009-A/B declarations逐字一致（只改`ExactRef` import path），old source/path/shim/duplicate为0，runtime emission为0；独立终验focused `33/33`、strict、owner/architecture与diff-check全绿。
 
