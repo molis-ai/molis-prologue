@@ -20,6 +20,8 @@
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
 | 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `ready` | `done` |
 | 6 | [WO-ITEM-27-006](./work-orders/WO-ITEM-27-006.md) | `ready` | `done` |
+| 6B | [WO-ITEM-27-006-B](./work-orders/WO-ITEM-27-006-B.md) | `ready` | `done` |
+| 6C | [WO-ITEM-27-006-C](./work-orders/WO-ITEM-27-006-C.md) | `ready` | `done` |
 | 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `ready` | `done` |
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
@@ -39,5 +41,9 @@
 `WO-ITEM-27-005` 已 `done/accepted`：metadata-only bounded atomic batch。focused 13/13，001–004 回归 153/153。review Blocker/P1=`0/0`。缺 capability → `APP_DATA_BATCH_UNSUPPORTED`。不发明 `AppDataCommitPort`，不对 batch header 逐条 `store.commit`。
 
 `WO-ITEM-27-006` 已 `done/accepted`：compatibility scan + 同版本 corrupt isolate。focused 13/13，001–005 回归 166/166。review Blocker/P1=`0/0`。不跑 v1→v2→v3，不建 Operation。
+
+`WO-ITEM-27-006-B` 已 `done/accepted`：application fence 落盘 + 003 可选 enforce。focused 13/13，006/003 回归 36/36。review Blocker/P1=`0/0`。无 Operation，不改 002 collection durable。
+
+`WO-ITEM-27-006-C` 已 `done/accepted`：quarantined → live repair。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。
 
 `WO-ITEM-27-007` 已 `done/accepted`（第一刀）：只读 export inventory。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。不写 ResultResource，不 import/purge。008–011 仍 blocked。
