@@ -16,7 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-27-001](./work-orders/WO-ITEM-27-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-27-002](./work-orders/WO-ITEM-27-002.md) | `ready` | `done` |
-| 2B | [WO-ITEM-27-002-B](./work-orders/WO-ITEM-27-002-B.md) | `incomplete` | `blocked` |
+| 2B | [WO-ITEM-27-002-B](./work-orders/WO-ITEM-27-002-B.md) | `ready` | `done` |
 | 3 | [WO-ITEM-27-003](./work-orders/WO-ITEM-27-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-27-004-A](./work-orders/WO-ITEM-27-004-A.md) | `ready` | `done` |
@@ -64,6 +64,6 @@
 
 `WO-ITEM-27-007-C` 已 `done/accepted`（第三刀）：metadata header 物理删除（`store.commit(null)`）。focused 8/8，007-A/B+003 回归 39/39。review Blocker/P1=`0/0`。不改 collection Admin 终态，不毁 key，不建 Operation。
 
-`WO-ITEM-27-002-B` 现为 `incomplete/blocked`：collection Admin `purging/purged` 必须由 002 owner + ITEM-06 `deny_while_referenced` 落盘；不得把 007-D / 27-008 标 ready。
+`WO-ITEM-27-002-B` 已 `done/accepted`：Memory reference truth 清点同一 store 的 record header，接 ITEM-06 `deny_while_referenced` Admin delete。focused 9/9，registry 23/23。review Blocker/P1=`0/0`。禁止 no-active factory；不写 Host/Rust；不得把 27-008 标 ready。
 
 008–011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。

@@ -35,6 +35,8 @@ import {
   type AdminQueryService,
 } from "../kernel/admin/queries.js";
 import type { ExecutableAttachmentRegistry } from "../kernel/admin/attachment-registry.js";
+import type { AdminDeleteService } from "../kernel/admin/delete-service.js";
+import { createAppDataCollectionAdminDeletion } from "./application/memory-collection-reference-truth.js";
 import {
   APP_DATA_PROJECTION_ENCODING_LIMITS_V1,
   concatBytes,
@@ -88,6 +90,7 @@ export interface AppDataCollectionAdminBindingV1 {
 export interface AppDataCollectionAdminKernelV1 extends AppDataCollectionAdminBindingV1 {
   readonly owner: OwnerScope;
   readonly mutation: AdminMutationService<"app-data-collection", CanonicalAppDataCollectionDefinitionV1>;
+  readonly deletion: AdminDeleteService<"app-data-collection">;
   readonly definitionCodec: AdminSnapshotCodec<
     "app-data-collection",
     CanonicalAppDataCollectionDefinitionV1
@@ -560,12 +563,19 @@ export function createAppDataCollectionAdminKernel(
     storedRecordCodec,
     queryCodec: makeQueryCodec(),
   });
+  const deletion = createAppDataCollectionAdminDeletion({
+    owner: deps.owner,
+    ledger,
+    store: deps.store,
+    storedRecordCodec,
+  });
   return Object.freeze({
     kind: KIND,
     owner: deps.owner,
     storedRecordCodec,
     query,
     mutation,
+    deletion,
     definitionCodec,
   });
 }

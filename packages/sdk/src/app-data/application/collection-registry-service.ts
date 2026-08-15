@@ -116,6 +116,7 @@ const REPLACEMENT_REQUIRED = [
 const REPLACEMENT_OPTIONAL = ["validatorCallback", "migratorCallbacks"] as const;
 const LIST_REQUIRED = ["filter", "limit"] as const;
 const LIST_OPTIONAL = ["cursor"] as const;
+const PURGE_REQUIRED = ["collectionRef", "expectedRevision", "idempotencyKey"] as const;
 const ATTACH_KEYS = ["descriptor", "callback"] as const;
 const DESCRIPTOR_KEYS = ["ref", "key", "version", "fingerprint"] as const;
 const DEFINITION_INPUT_KEYS = [
@@ -201,6 +202,18 @@ export interface AppDataCollectionListInputV1 {
   readonly cursor?: string;
 }
 
+export interface AppDataCollectionPurgeInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly expectedRevision: AppDataRevision;
+  readonly idempotencyKey: string;
+}
+
+export interface AppDataCollectionPurgeReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly previousRevision: AppDataRevision;
+}
+
 export interface AppDataCollectionRegistryServiceV1 {
   register(
     input: AppDataCollectionRegisterInputV1,
@@ -223,6 +236,9 @@ export interface AppDataCollectionRegistryServiceV1 {
   attachMigrator(
     input: AttachmentInput<"app-data-collection", AppDataCollectionCallbackV1>,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
+  purgeCollection(
+    input: AppDataCollectionPurgeInputV1,
+  ): Promise<AppDataApplicationResult<AppDataCollectionPurgeReceiptV1>>;
 }
 
 type LookupMode = "lookup" | "attach";
@@ -372,6 +388,9 @@ function mapAdminError(error: unknown, mode: LookupMode): AppDataApplicationErro
     return createAppDataApplicationError(
       mode === "attach" ? "APP_DATA_ATTACHMENT_MISSING" : "APP_DATA_COLLECTION_NOT_FOUND",
     );
+  }
+  if (code === "RESOURCE_IN_USE") {
+    return createAppDataApplicationError("APP_DATA_COLLECTION_INCOMPATIBLE");
   }
   if (code === "REVISION_CONFLICT") {
     return createAppDataApplicationError("APP_DATA_REVISION_CONFLICT");
@@ -939,6 +958,70 @@ export function createAppDataCollectionRegistryService(
     return deriveSnapshot(owner, attachments, current.value);
   };
 
+  const purgeCollection: AppDataCollectionRegistryServiceV1["purgeCollection"] = async (raw) => {
+    const closed = readClosedCommand(raw, PURGE_REQUIRED, []);
+    if (closed.status === "error") return closed;
+    const parsed = wrapDomain(FAIL, () => {
+      const objectValue = closed.value;
+      return Object.freeze({
+        collectionRef: parseExactRef(
+          readDataValue(objectValue, "collectionRef", FAIL, "/collectionRef"),
+          KIND,
+          FAIL,
+          "/collectionRef",
+        ),
+        expectedRevision: readDataValue(
+          objectValue,
+          "expectedRevision",
+          FAIL,
+          "/expectedRevision",
+        ),
+        idempotencyKey: readDataValue(objectValue, "idempotencyKey", FAIL, "/idempotencyKey"),
+      });
+    });
+    if (parsed.status === "error") return errorApplication(applicationErrorFromDomain(parsed.error));
+    const expectedRevision = parsed.value.expectedRevision;
+    const idempotencyKey = parsed.value.idempotencyKey;
+    if (typeof expectedRevision !== "number" || !Number.isInteger(expectedRevision) || expectedRevision < 1) {
+      return failInvalid("/expectedRevision");
+    }
+    if (typeof idempotencyKey !== "string") {
+      return failInvalid("/idempotencyKey");
+    }
+    const current = await get(parsed.value.collectionRef);
+    if (current.status === "ok") {
+      if (current.value.snapshot.state !== "ready") {
+        return errorApplication(createAppDataApplicationError("APP_DATA_ATTACHMENT_MISSING"));
+      }
+      if (current.value.snapshot.collectionRef.revision !== expectedRevision) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_REVISION_CONFLICT", {
+          collectionRef: current.value.snapshot.collectionRef,
+          currentRevision: current.value.snapshot.collectionRef.revision,
+        }));
+      }
+    } else if (current.error.code !== "APP_DATA_COLLECTION_NOT_FOUND") {
+      return current;
+    }
+    try {
+      const receipt = await kernel.deletion.delete({
+        ref: parsed.value.collectionRef,
+        expectedRevision,
+        idempotencyKey,
+      });
+      return okApplication(Object.freeze({
+        schemaVersion: 1 as const,
+        collectionRef: Object.freeze({
+          kind: "app-data-collection" as const,
+          id: receipt.previousRef.id,
+          revision: receipt.previousRef.revision,
+        }),
+        previousRevision: receipt.previousRef.revision,
+      }));
+    } catch (error) {
+      return catchAdmin(error, "lookup");
+    }
+  };
+
   return Object.freeze({
     register,
     update,
@@ -951,6 +1034,7 @@ export function createAppDataCollectionRegistryService(
     attachMigrator: (
       input: AttachmentInput<"app-data-collection", AppDataCollectionCallbackV1>,
     ) => attachByRole(input, "migrator"),
+    purgeCollection,
   });
 }
 

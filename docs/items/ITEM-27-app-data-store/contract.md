@@ -1224,6 +1224,66 @@ MIG_2_3.fingerprint = sha256:fb85d982e77330fef4f58f7c357b342768152fbaac5a780397e
 
 Admin 错误映射：`ADMIN_INPUT_INVALID`/`RESOURCE_ALREADY_EXISTS`/`CONTRACT_MISMATCH` → `APP_DATA_COLLECTION_INVALID`；`RESOURCE_NOT_FOUND`/`RESOURCE_TOMBSTONED` → `APP_DATA_COLLECTION_NOT_FOUND`；`REVISION_CONFLICT` → `APP_DATA_REVISION_CONFLICT`；`IDEMPOTENCY_CONFLICT` 保持；`ATTACHMENT_MISSING`/`ATTACHMENT_MISMATCH`/`ATTACHMENT_DUPLICATE` → `APP_DATA_ATTACHMENT_MISSING`。Store/Clock Runtime 错误保持原 owner/code。`message===code`；不回显 owner、schema/body、绝对路径、callback 或 Admin/Host raw cause。
 
+#### 0.2.5 ACT-ITEM-27-002-B Admin delete + Memory reference truth
+
+本小节冻结 collection Admin tombstone。关系事实是同一 AtomicStore 的 `app-data-record` header。禁止 `createNoActiveReferenceTruthAdapter`。禁止写 Host/Rust。Memory 不得称为 27-008。
+
+##### 0.2.5.0 选定
+
+| 选择 | 裁决 |
+|---|---|
+| no-active factory | **禁止** |
+| Host/Rust reference txn | **out of scope**（27-008） |
+| 关系集合 | 该 collectionId 的 `app-data-record` **header**（live / 003 tombstone / quarantined）。007-C `value=null` 后不计 |
+| kernel factory 五字段 | **保持**。Memory truth 由同一 `store` 内建 |
+
+##### 0.2.5.1 Surface
+
+```ts
+interface AppDataCollectionPurgeInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly expectedRevision: AppDataRevision;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataCollectionPurgeReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly previousRevision: AppDataRevision;
+}
+
+function createMemoryAppDataCollectionReferenceTruth(input: {
+  readonly owner: OwnerScope;
+  readonly store: AtomicStorePort;
+}): AdminReferenceTruthAdapter<"app-data-collection", CanonicalAppDataCollectionDefinitionV1>;
+```
+
+`AppDataCollectionRegistryServiceV1` 追加 `purgeCollection`。
+
+##### 0.2.5.2 控制顺序
+
+1. closed-read。闭集 `collectionRef,expectedRevision,idempotencyKey`。extra → `APP_DATA_COLLECTION_INVALID`。
+2. `get`：ready 则核对 revision。`registered` → `APP_DATA_ATTACHMENT_MISSING`。`NOT_FOUND` **不立刻返回**（same-key replay 必须还能打到 Admin ledger）。
+3. live 时 `expectedRevision` 必须等于 current collection revision。
+4. `AdminDeleteService.delete({ ref, expectedRevision, idempotencyKey })`，policy=`deny_while_referenced`。缺席且 ledger 未命中 → `NOT_FOUND`。
+5. Memory `inspect`：按 003/007 同一 query fingerprint **翻页** `store.list`，计 `collectionRef.id` 相同的 header 数。count>0 → Admin `RESOURCE_IN_USE` → `APP_DATA_COLLECTION_INCOMPATIBLE`；Admin 行不变。
+6. `commitTombstone` 再 list 一次；仍 >0 → `references_present` → 同上 INCOMPATIBLE。否则 `store.commit` Admin tombstone。
+7. 成功 receipt 只含 `schemaVersion,collectionRef,previousRevision`。随后 `get`=`APP_DATA_COLLECTION_NOT_FOUND`。
+
+##### 0.2.5.3 `FX-ITEM-27-019`
+
+路径：`packages/sdk/test/item-27/fixtures/collection-purge-v1.json`。禁止 UNCOMPUTED / 发明 hex。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-empty` | ready-def01 无 record | ok；随后 get `NOT_FOUND` |
+| `CAS-02-deny-live` | ready-def01 + live rec.01 | `APP_DATA_COLLECTION_INCOMPATIBLE`；get 仍 ok |
+| `CAS-03-after-headers` | live 后 007-C purgeHeaders | ok；get `NOT_FOUND` |
+| `CAS-04-replay` | CAS-01 同 key | 原 receipt |
+| `NEG-01-extra-key` | extra | `APP_DATA_COLLECTION_INVALID` |
+| `NEG-02-absent` | 缺 collection | `APP_DATA_COLLECTION_NOT_FOUND` |
+| `NEG-03-revision` | expectedRevision 错 | `APP_DATA_REVISION_CONFLICT`；行仍在 |
+
 ### 0.3 ACT-ITEM-27-003 record CAS application（persist / factory / codec 已冻结）
 
 本小节冻结 record 落盘权威、event 非目标、内部 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。`BLOCK-27-003-02`～`05` 已关。本切片只做 `dataClass="metadata"` 且 `secureBody.presence="absent"` / update `secureAction={kind:"preserve"}`。不激活 `runtime.appData`。

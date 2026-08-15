@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-019",
+  "cases": [
+    {
+      "id": "CAS-01-empty",
+      "given": "ready-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.col.purge.01"
+      },
+      "expected": { "status": "ok", "previousRevision": 1, "getAfter": "NOT_FOUND" }
+    },
+    {
+      "id": "CAS-02-deny-live",
+      "given": "ready-def01-live1",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.col.purge.02"
+      },
+      "expected": { "status": "error", "code": "APP_DATA_COLLECTION_INCOMPATIBLE", "getAfter": "ok" }
+    },
+    {
+      "id": "CAS-03-after-headers",
+      "given": "ready-def01-headers-purged",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.col.purge.03"
+      },
+      "expected": { "status": "ok", "previousRevision": 1, "getAfter": "NOT_FOUND" }
+    },
+    {
+      "id": "CAS-04-replay",
+      "given": "ready-def01-purged",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.col.purge.01"
+      },
+      "expected": { "status": "ok", "previousRevision": 1, "getAfter": "NOT_FOUND" }
+    },
+    {
+      "id": "NEG-01-extra-key",
+      "given": "ready-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.col.purge.neg01",
+        "note": true
+      },
+      "expected": { "status": "error", "code": "APP_DATA_COLLECTION_INVALID" }
+    },
+    {
+      "id": "NEG-02-absent",
+      "given": "empty",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.col.purge.neg02"
+      },
+      "expected": { "status": "error", "code": "APP_DATA_COLLECTION_NOT_FOUND" }
+    },
+    {
+      "id": "NEG-03-revision",
+      "given": "ready-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "expectedRevision": 99,
+        "idempotencyKey": "idem.col.purge.neg03"
+      },
+      "expected": { "status": "error", "code": "APP_DATA_REVISION_CONFLICT", "getAfter": "ok" }
+    }
+  ]
+}
