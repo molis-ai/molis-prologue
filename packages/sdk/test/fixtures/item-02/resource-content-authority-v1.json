@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-015",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "put-inspect-active",
+      "operation": "put-inspect",
+      "input": {},
+      "expected": { "status": "ok", "kind": "active" }
+    },
+    {
+      "id": "destroy-ok",
+      "operation": "destroy",
+      "input": {},
+      "expected": {
+        "status": "ok",
+        "kind": "destroyed",
+        "keyDestroyed": true,
+        "cleanup": "pending",
+        "destructionReceiptDigest": "sha256:5b992bc0a579190cc0783f17647d53974eaee92d0a6b10daef54398e1c430d7a"
+      }
+    },
+    {
+      "id": "destroy-replay",
+      "operation": "destroy-replay",
+      "input": {},
+      "expected": {
+        "status": "ok",
+        "kind": "destroyed",
+        "keyDestroyed": true,
+        "cleanup": "pending",
+        "destructionReceiptDigest": "sha256:5b992bc0a579190cc0783f17647d53974eaee92d0a6b10daef54398e1c430d7a"
+      }
+    },
+    {
+      "id": "destroy-conflict",
+      "operation": "destroy-conflict",
+      "input": {},
+      "expected": { "status": "error", "code": "IDEMPOTENCY_CONFLICT", "inspect": "active" }
+    },
+    {
+      "id": "destroy-missing",
+      "operation": "destroy-missing",
+      "input": {},
+      "expected": { "status": "error", "code": "RESOURCE_NOT_FOUND" }
+    },
+    {
+      "id": "inspect-unknown-shape",
+      "operation": "inspect-unknown",
+      "input": {},
+      "expected": { "status": "ok", "kind": "unknown" }
+    },
+    {
+      "id": "cleanup-complete",
+      "operation": "cleanup",
+      "input": {},
+      "expected": {
+        "status": "ok",
+        "cleanup": "complete",
+        "cleanupReceiptDigest": "sha256:598878f70b9e887699d9f8a4df2f9e71e8a86a1c2bda63d1909dbcc35e42f751"
+      }
+    },
+    {
+      "id": "cleanup-before-destroy",
+      "operation": "cleanup-before-destroy",
+      "input": {},
+      "expected": { "status": "error", "code": "RESOURCE_NOT_FOUND" }
+    },
+    {
+      "id": "orphan-destroy-ok",
+      "operation": "orphan-destroy",
+      "input": {},
+      "expected": {
+        "status": "ok",
+        "kind": "destroyed",
+        "keyDestroyed": true,
+        "cleanup": "pending",
+        "stageId": "stage-one",
+        "destructionReceiptDigest": "sha256:809e7c318cb117b2888ec669a702d305010199af6fee130aed43008e443a8686"
+      }
+    },
+    {
+      "id": "invalid-extra-key",
+      "operation": "put",
+      "input": { "extra": true },
+      "expected": { "status": "error", "code": "RUNTIME_OPTIONS_INVALID" }
+    },
+    {
+      "id": "secure-content-untouched",
+      "operation": "secure-content-untouched",
+      "input": {},
+      "expected": { "secureContentCalls": 0 }
+    }
+  ]
+}

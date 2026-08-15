@@ -21,6 +21,9 @@ ProcessHarness child: booting → ready → command_loop → shutdown
                          └─ invalid bootstrap/frame/store failure → failed
 Secure key scope: absent → provisioning → active → destroy_pending → destroyed
                        └─ crash before commit → absent
+Resource content authority: absent → active → destroyed (cleanup pending|complete)
+                                 └─ wipe uncommitted → active
+                                 └─ half fact → unknown (no auto-destroy)
 ```
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
@@ -42,6 +45,7 @@ Secure key scope: absent → provisioning → active → destroy_pending → des
 | BEH-ITEM-02-015 | Multi-process lease（P1） | 两个真实独立进程/窗口同时 acquire，holder 超时后 takeover，旧 holder 迟到 renew/commit | 任一时刻只有一个 current fence；旧 fence 的所有 mutation 为 `LEASE_LOST`；clock 不可信时双方均不得获权；单进程 primitive 测试不能代替该证据 |
 | BEH-ITEM-02-016 | Clock determinism / restart | handshake/lifecycle先消费唯一pure validator/continuity；后续Pending/lease/timeout/Heartbeat共用virtual schedule；Tauri以Host baseline+同adapter `performance.now()` elapsed投影；rollback/regression/nonfinite/`-0`/overflow/restart fingerprint漂移 | baseline/ready/shutdown readings使用同一closed validator与same-epoch continuity，invalid不替换last accepted且receipt无system fallback；projection/VirtualClock按outer→baseline→elapsed/options/control fail closed，不读`Date.now()`/`performance.timeOrigin`；Host reading/`projectClockReading` baseline的`-0`为`HOST_RESPONSE_INVALID`，elapsed/`advanceBy`的`-0`为`CLOCK_UNSAFE`，VirtualClock factory/restart options的`-0`为`RUNTIME_OPTIONS_INVALID`；异常clock quarantine；旧lease/grant不续期；durable mutation仍由Rust Host clock/fence复验。ACT-012的VirtualClock只是relative source fragment，本切片不从`@prologue/sdk/testing`导入 |
 | BEH-ITEM-02-017 | Host-only Session key scope | owner-bound caller经closed bridge第16个method `secureProvisionKeyScope`以`purpose="session"` provision；AAD multibyte byte-boundary/control/surrogate与idempotency safe-ASCII边界；same-key replay/conflict、并发、commit-response-loss、destroy、跨owner、pending transport和terminal adapter尝试 | public source只暴露`createTauriHost`，provision AAD与write调用同一accepted `isValidAad`，provision idempotency key与write/destroy调用同一accepted `isValidIdentifier`；invalid/pre-ready分别`RUNTIME_OPTIONS_INVALID/RUNTIME_NOT_READY`且IPC/key generation/mutation=0；attested-owner mismatch=`RUNTIME_IDENTITY_REJECTED`且lookup前拒绝。Host内OS CSPRNG只生成一次32-byte key并写入existing durable secure ledger/ref/token/destroy truth；success只返回frozen ref/receipt digest且JS/IPC/fixture/error/log无key bytes；same input replay原receipt，changed fingerprint=`IDEMPOTENCY_CONFLICT`，different owner零泄漏；Port无caller timeout/AbortSignal/hidden timer，pending transport保持pending；response loss只允许caller显式same-key replay；destroy key-first且provision replay不复活；terminal adapter只由new `createTauriHost()`恢复；MemoryHost只造fake事实并保持`securityEvidence=none` |
+| BEH-ITEM-02-018 | ResultResource content authority | put 后 inspect；destroy key-first；same-key replay；wipe 未提交；inspect 半事实；cleanup 在 destroy 前后；orphan 同形；尝试走 SecureContent | put 后 inspect=`active`。destroy success 只接受 `kind=destroyed` 且 `keyDestroyed:true`，cleanup 初值 `pending`。same-key replay 原 proof 且 wipe=0。failpoint wipe 后未 commit → reopen 仍 `active`。半事实 inspect=`unknown`，再次 destroy=`PURGE_UNCERTAIN` 且 wipe=0。cleanup 在 destroy 前 = `RESOURCE_NOT_FOUND`；destroy 后幂等 `complete`。orphan 用 `stageId` 同规则。SecureContent 调用恒 0；Memory `securityEvidence=none`；JS/error/log 无 key/path/cipher |
 
 ## AtomicStore immutable window / cursor behavior matrix
 

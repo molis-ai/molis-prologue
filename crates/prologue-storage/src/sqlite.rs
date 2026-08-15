@@ -236,6 +236,30 @@ impl SqliteStore {
                     attempt_id TEXT NOT NULL,
                     state TEXT NOT NULL,
                     PRIMARY KEY (owner_digest, resource_id, resource_rev, attempt_id)
+                 );
+                 CREATE TABLE IF NOT EXISTS resource_content_authority (
+                    owner_digest TEXT NOT NULL,
+                    resource_id TEXT NOT NULL,
+                    resource_rev INTEGER NOT NULL,
+                    manifest_digest TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    key_blob BLOB NOT NULL,
+                    destruction_receipt_digest TEXT,
+                    cleanup TEXT,
+                    idempotency_key TEXT NOT NULL,
+                    input_fingerprint TEXT NOT NULL,
+                    PRIMARY KEY (owner_digest, resource_id, resource_rev)
+                 );
+                 CREATE TABLE IF NOT EXISTS resource_orphan_authority (
+                    owner_digest TEXT NOT NULL,
+                    stage_id TEXT NOT NULL,
+                    authority_digest TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    key_blob BLOB NOT NULL,
+                    destruction_receipt_digest TEXT,
+                    cleanup TEXT,
+                    last_command_fingerprint TEXT,
+                    PRIMARY KEY (owner_digest, stage_id)
                  );",
             )
             .map_err(|_| StorageError::Unavailable)?;

@@ -41,6 +41,7 @@
 | 25 | [WO-ITEM-02-011](./work-orders/WO-ITEM-02-011.md) | `ready` | `blocked` |
 | 26 | [WO-ITEM-02-012](./work-orders/WO-ITEM-02-012.md) | `ready` | `done` |
 | 27 | [WO-ITEM-02-013](./work-orders/WO-ITEM-02-013.md) | `ready` | `done` |
+| 28 | [WO-ITEM-02-014](./work-orders/WO-ITEM-02-014.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -53,6 +54,8 @@ WO-ITEM-02-010 已 `done / accepted`：test-only one-shot FaultHost 以 public `
 WO-ITEM-02-012 已 `done / accepted`：additive `projectClockReading`、source-only VirtualClock、CTR 17-row fixture 与 `init_for_test` Rust two-sample。VAL-007 `4/4`、VAL-020 `30/30`、VAL-031 `1/1`，fresh review Blocker/P1=`0/0`。不激活 `@prologue/sdk/testing`；production Keychain 仍归 008。ITEM-02 P0 clock 切片闭合。
 
 WO-ITEM-02-013 已 `done / accepted`：source-internal owner-bound resource-reference transaction（published-head + in-use + purge-prepare gate + `operation.aggregate` CAS）用 **一次** `BEGIN IMMEDIATE`，不扩 `AtomicStorePort`。关闭 `BLOCK-04-004-B-01` 与 `BLOCK-04-008-19`。不实现 content destroy，不加 `PrologueHost` field / Tauri ACL。
+
+`WO-ITEM-02-014` 已 `done / accepted`：source-internal ResultResource/orphan content-authority destroy + inspect + cleanup。JS 11/11 via Port，Rust 11/11 含 wipe rollback，review Blocker/P1=`0/0`。SecureContent=0。关闭 `BLOCK-04-008-05/06/17`。不加 `PrologueHost` field / Tauri ACL，不实现 008 purge。
 
 WO-ITEM-02-004-A 是 current normal-order correction，已 `done / accepted`：它在existing Journal/SQLite/Tauri shared owner文件内增加retained append identity与bounded `inspectAppend`，并复用同一`journal_append_v1` mode union；stream retained count与relation digest使metadata整组丢失、合法fence改写等half state稳定`STORAGE_CORRUPT`。Vitest 24/24、Storage 5/5、Plugin 5/5及strict/source/diff/docs均通过，final review Blocker/P1/P2=`0/0/0`；Atomic/Lease与exact 16-command/ACL/manifest不变，WO-ITEM-04-005 execution blocker已解除。
 
