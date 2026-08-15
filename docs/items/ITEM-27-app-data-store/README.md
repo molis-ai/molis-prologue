@@ -19,6 +19,7 @@
 | 2B | [WO-ITEM-27-002-B](./work-orders/WO-ITEM-27-002-B.md) | `ready` | `done` |
 | 2C | [WO-ITEM-27-002-C](./work-orders/WO-ITEM-27-002-C.md) | `ready` | `done` |
 | 3 | [WO-ITEM-27-003](./work-orders/WO-ITEM-27-003.md) | `ready` | `done` |
+| 3A | [WO-ITEM-27-003-A](./work-orders/WO-ITEM-27-003-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-27-004-A](./work-orders/WO-ITEM-27-004-A.md) | `ready` | `done` |
 | 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `ready` | `done` |
@@ -35,6 +36,7 @@
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-27-009-A](./work-orders/WO-ITEM-27-009-A.md) | `ready` | `done` |
+| 9B | [WO-ITEM-27-009-B](./work-orders/WO-ITEM-27-009-B.md) | `ready` | `ready` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-27-011](./work-orders/WO-ITEM-27-011.md) | `incomplete` | `blocked` |
 
@@ -45,6 +47,10 @@
 `WO-ITEM-27-002` 已 `done / accepted`：collection registry application / Admin boundary。raw schema 编译 → Domain definition → Admin persist → process-local attachment 派生 `registered|ready`。focused 23/23、Domain 回归 99/99。不发明 Host resource authority；不实现 delete、record CRUD、event、public facade 或 conformance factory。
 
 `WO-ITEM-27-003` 已 `ready / done / accepted`：typed create/get/list/update/delete CAS。focused 23/23，Domain 99/99，registry 23/23，tsc 0。review Blocker/P1=`0/0`。generic Atomic kind `app-data-record`；tombstone 是 live value。不发明 Host capability。
+
+`WO-ITEM-27-003-A` 已 `done/accepted`：003 写路径 / list 改走 `getLive`。focused 8/8，003/006-F/002-C 回归 38/38。review Blocker/P1=`0/0`。bump 后 stale create 建 live-v2 行；旧行 update/delete → `APP_DATA_MIGRATION_REQUIRED`。不改 FX-009，不把 008/009 标 ready。
+
+`WO-ITEM-27-009-B` 现为 `ready / ready`：把已验收的 `createAppDataMigrationService` 装进 source-internal module（第六键 `migration`）。不写 public/008，不把 009 整页标 ready。
 
 `WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
 

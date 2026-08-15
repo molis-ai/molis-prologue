@@ -56,7 +56,7 @@ export interface AppDataRecordServiceDepsV1 {
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
   readonly clock: ClockPort;
-  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "getLive" | "inspect">;
   readonly fence?: AppDataCompatibilityFencePortV1;
 }
 
@@ -392,7 +392,7 @@ export function createAppDataRecordService(
   async function requireReadyCollection(
     collectionRef: ExactRef<"app-data-collection">,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
-    const current = await collections.get(collectionRef);
+    const current = await collections.getLive(collectionRef);
     if (current.status === "error") return current;
     if (current.value.snapshot.state === "registered") {
       return errorApplication(createAppDataApplicationError("APP_DATA_ATTACHMENT_MISSING"));
@@ -482,7 +482,8 @@ export function createAppDataRecordService(
     if (commandInput.status === "error") return errorApplication(commandInput.error);
     const collection = await requireReadyCollection(commandInput.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
-    const writable = await ensureWritable(commandInput.value.collectionRef);
+    const liveRef = collection.value.snapshot.collectionRef;
+    const writable = await ensureWritable(liveRef);
     if (writable.status === "error") return errorApplication(writable.error);
     const definition = collection.value.snapshot.definition;
     const metadata = validateMetadata(commandInput.value.metadata, definition.metadataSchema);
@@ -494,7 +495,7 @@ export function createAppDataRecordService(
     const domainCommand = {
       commandSchemaVersion: 1 as const,
       kind: "create" as const,
-      collectionRef: commandInput.value.collectionRef,
+      collectionRef: liveRef,
       owner,
       definitionFingerprint: definition.definitionFingerprint,
       recordSchemaVersion: definition.recordSchemaVersion,
@@ -549,9 +550,28 @@ export function createAppDataRecordService(
     if (visible.status === "error") return errorApplication(visible.error);
     const collection = await requireReadyCollection(visible.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
-    const writable = await ensureWritable(visible.value.collectionRef);
-    if (writable.status === "error") return errorApplication(writable.error);
     const definition = collection.value.snapshot.definition;
+    if (
+      visible.value.state === "live"
+      && visible.value.recordSchemaVersion !== definition.recordSchemaVersion
+    ) {
+      if (visible.value.recordSchemaVersion > definition.recordSchemaVersion) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_INCOMPATIBLE", {
+          collectionRef: collection.value.snapshot.collectionRef,
+          currentSchemaVersion: visible.value.recordSchemaVersion,
+          targetSchemaVersion: definition.recordSchemaVersion,
+          currentState: visible.value.state,
+        }));
+      }
+      return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
+        collectionRef: collection.value.snapshot.collectionRef,
+        currentSchemaVersion: visible.value.recordSchemaVersion,
+        targetSchemaVersion: definition.recordSchemaVersion,
+        currentState: visible.value.state,
+      }));
+    }
+    const writable = await ensureWritable(collection.value.snapshot.collectionRef);
+    if (writable.status === "error") return errorApplication(writable.error);
     const metadata = validateMetadata(commandInput.value.metadata, definition.metadataSchema);
     if (metadata.status === "error") return errorApplication(metadata.error);
     const clockMs = clock.now().wallTimeMs;
@@ -597,9 +617,28 @@ export function createAppDataRecordService(
     if (visible.status === "error") return errorApplication(visible.error);
     const collection = await requireReadyCollection(visible.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
-    const writable = await ensureWritable(visible.value.collectionRef);
-    if (writable.status === "error") return errorApplication(writable.error);
     const definition = collection.value.snapshot.definition;
+    if (
+      visible.value.state === "live"
+      && visible.value.recordSchemaVersion !== definition.recordSchemaVersion
+    ) {
+      if (visible.value.recordSchemaVersion > definition.recordSchemaVersion) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_INCOMPATIBLE", {
+          collectionRef: collection.value.snapshot.collectionRef,
+          currentSchemaVersion: visible.value.recordSchemaVersion,
+          targetSchemaVersion: definition.recordSchemaVersion,
+          currentState: visible.value.state,
+        }));
+      }
+      return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
+        collectionRef: collection.value.snapshot.collectionRef,
+        currentSchemaVersion: visible.value.recordSchemaVersion,
+        targetSchemaVersion: definition.recordSchemaVersion,
+        currentState: visible.value.state,
+      }));
+    }
+    const writable = await ensureWritable(collection.value.snapshot.collectionRef);
+    if (writable.status === "error") return errorApplication(writable.error);
     const clockMs = clock.now().wallTimeMs;
     const reduced = reduceAppDataRecordV1({
       current: { presence: "present", envelope: visible.value },

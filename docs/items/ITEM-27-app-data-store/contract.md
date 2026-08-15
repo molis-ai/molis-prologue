@@ -1374,7 +1374,7 @@ interface AppDataRecordServiceDepsV1 {
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
   readonly clock: ClockPort;
-  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "getLive" | "inspect">;
   readonly fence?: AppDataCompatibilityFencePortV1;
 }
 
@@ -1584,6 +1584,44 @@ Harness（test only）：`OWNER` / `OWNER_OTHER` / `CLOCK2` / `CLOCK3` / `REC_ID
 | `REC-01-same-key-replay` | create | ready-def01-live1 | 与 `CAS-01` 同一 `CREATE_01` | ok；原 receipt；`revision=1`；mutation=0 |
 | `REC-02-same-key-conflict` | create | ready-def01-live1 | 同 `idem.create.01` 但 `metadata=META_B` | `IDEMPOTENCY_CONFLICT`；mutation=0 |
 | `CON-01-duplicate-create` | concurrentCreate | ready-def01 | 两个 create 同 `recordId`；`idem.create.a` / `idem.create.b` | 恰好一个 live `revision=1`；败者 `APP_DATA_REVISION_CONFLICT` |
+
+#### 0.3.8 ACT-ITEM-27-003-A write-path `getLive`
+
+本小节把 003 `create` / `update` / `delete` / `list` 的 collection 闸换成 `getLive`。不改 003 `get` record。不改 FX-009。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| `collections.get` on write/list | **换成** `getLive` |
+| create Domain `collectionRef` | **live** snapshot ref（新行嵌 live revision） |
+| update/delete Domain `collectionRef` | 仍用 envelope 上的 ref（`assertBindings`） |
+| 旧行 schema ≠ live definition | 落后 → `APP_DATA_MIGRATION_REQUIRED`；超前 → `APP_DATA_COLLECTION_INCOMPATIBLE`；零写入 |
+| FX-009 | **禁止改** |
+| isolate / 005 / 007 | **out of scope** |
+
+##### 控制顺序
+
+1. `requireReadyCollection` 调 `collections.getLive`。deps Pick 含 `getLive`。
+2. **create**：`validateMetadata` 用 live definition；Domain command 的 `collectionRef` / `definitionFingerprint` / `recordSchemaVersion` 取 live snapshot。`fence.assertWritable(liveRef)`。
+3. **update / delete**：`getLive(envelope.collectionRef)` 成功后，若 `envelope.recordSchemaVersion !== definition.recordSchemaVersion`：落后 `APP_DATA_MIGRATION_REQUIRED`，超前 `APP_DATA_COLLECTION_INCOMPATIBLE`，`store.commit=0`。否则既有 003 reduce。`fence.assertWritable(liveRef)`。
+4. **list**：`getLive(filter.collectionRef)` 后既有一页 list（query 仍按 collection id）。
+5. 003 `get` record 不调 collection。
+
+##### `FX-ITEM-27-025`
+
+路径：`packages/sdk/test/item-27/fixtures/record-get-live-v1.json`。`fixtureId==="FX-ITEM-27-025"`。root 恰好 `schemaVersion,fixtureId,cases`。禁止改 `record-cas-v1.json`。
+
+v2 replacement 与 FX-022 相同。
+
+| id | op | given | expected |
+|---|---|---|---|
+| `CAS-01-create-after-bump` | create | ready-def01 升到 v2 | stale collectionRef create ok；新行 `recordSchemaVersion=2`；`collectionRef.revision=2` |
+| `CAS-02-list-stale-ref` | list | CAS-01 之后 | stale collectionRef list 含该 live 行 |
+| `NEG-01-update-older` | update | ready-def01 + live v1 + bump | `APP_DATA_MIGRATION_REQUIRED`；行仍 v1 |
+| `NEG-02-delete-older` | delete | 同上 | `APP_DATA_MIGRATION_REQUIRED`；行仍 v1 |
+| `NEG-03-create-bad-v2-metadata` | create | ready-def01 升到 v2 | 缺 `migrated` → `APP_DATA_RECORD_INVALID` |
+| `REC-01-create-replay` | create | CAS-01 后再同 key | 原 v2 receipt；revision 不增 |
 
 ### 0.4 ACT-ITEM-27-004 secure stage + header commit
 
