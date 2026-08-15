@@ -1,0 +1,289 @@
+import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
+import type { AtomicStorePort } from "../../host/contract.js";
+import { parseExactRef } from "../domain/collection.js";
+import type { AppDataRecordEnvelopeV1 } from "../domain/record.js";
+import {
+  childIssuePath,
+  extraIssuePath,
+  failIssue,
+  inspectPlainObject,
+  ownStringKeys,
+  readDataValue,
+  wrapDomain,
+  type AppDataDigest,
+  type AppDataSchemaVersion,
+} from "../domain/errors.js";
+import type {
+  AppDataCollectionApplicationSnapshotV1,
+  AppDataCollectionRegistryServiceV1,
+} from "./collection-registry-service.js";
+import {
+  applicationErrorFromDomain,
+  applicationResultFromDomain,
+  createAppDataApplicationError,
+  errorApplication,
+  okApplication,
+  type AppDataApplicationError,
+  type AppDataApplicationResult,
+} from "./errors.js";
+import {
+  APP_DATA_RECORD_KIND,
+  computeAppDataRecordQueryFingerprintV1,
+  createAppDataRecordEnvelopeCodecV1,
+} from "./record-store-codec.js";
+
+export interface AppDataExportInventoryInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly limit: number;
+  readonly cursor?: string;
+}
+
+export interface AppDataExportInventoryEntryV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly state: "live" | "tombstone" | "quarantined";
+  readonly recordFingerprint: AppDataDigest;
+  readonly recordSchemaVersion: AppDataSchemaVersion;
+}
+
+export interface AppDataExportInventoryReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly definitionFingerprint: AppDataDigest;
+  readonly recordSchemaVersion: AppDataSchemaVersion;
+  readonly entries: readonly AppDataExportInventoryEntryV1[];
+  readonly exportedCount: number;
+}
+
+export interface AppDataPortabilityServiceDepsV1 {
+  readonly owner: OwnerScope;
+  readonly runtimeInstanceId: string;
+  readonly store: AtomicStorePort;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+}
+
+export interface AppDataPortabilityServiceV1 {
+  exportInventory(
+    input: AppDataExportInventoryInputV1,
+  ): Promise<AppDataApplicationResult<AppDataExportInventoryReceiptV1>>;
+}
+
+const FAIL = "APP_DATA_RECORD_INVALID" as const;
+const EXPORT_REQUIRED = ["collectionRef", "limit"] as const;
+const EXPORT_OPTIONAL = ["cursor"] as const;
+const HOST_MAX_PAGE_SIZE = 200;
+
+type ExportFields = Readonly<{
+  collectionRef: ExactRef<"app-data-collection">;
+  limit: unknown;
+  cursor?: string;
+}>;
+
+function failInvalid(
+  path: string,
+  issueCode = "FIELD_INVALID",
+): AppDataApplicationResult<never> {
+  return errorApplication(createAppDataApplicationError(FAIL, {
+    issueCode,
+    issuePath: path,
+  }));
+}
+
+function readClosedCommand(
+  input: unknown,
+  required: readonly string[],
+  optional: readonly string[],
+): AppDataApplicationResult<object> {
+  const parsed = wrapDomain(FAIL, () => {
+    const objectValue = inspectPlainObject(input, FAIL, "");
+    const keys = ownStringKeys(objectValue, FAIL);
+    const allowed = [...required, ...optional];
+    const extras = keys.filter((key) => !allowed.includes(key)).sort();
+    if (extras[0] !== undefined) {
+      failIssue(FAIL, extraIssuePath(""), "FIELD_INVALID");
+    }
+    for (const requiredKey of required) {
+      if (!keys.includes(requiredKey)) {
+        failIssue(FAIL, childIssuePath("", requiredKey), "FIELD_INVALID");
+      }
+    }
+    return objectValue;
+  });
+  return applicationResultFromDomain(parsed);
+}
+
+function errorCodeOf(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const code = Reflect.get(error, "code");
+  return typeof code === "string" ? code : undefined;
+}
+
+function mapListStoreError(error: unknown): AppDataApplicationError {
+  const code = errorCodeOf(error);
+  if (code === "CURSOR_INVALID") {
+    return createAppDataApplicationError("APP_DATA_CURSOR_INVALID");
+  }
+  return createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED");
+}
+
+function isPageLimit(value: unknown, maxPageSize: number): value is number {
+  return typeof value === "number"
+    && Number.isInteger(value)
+    && !Object.is(value, -0)
+    && value >= 1
+    && value <= maxPageSize;
+}
+
+function copyRef<K extends string>(ref: ExactRef<K>): ExactRef<K> {
+  return Object.freeze({
+    kind: ref.kind,
+    id: ref.id,
+    revision: ref.revision,
+  });
+}
+
+function parseExport(input: unknown): AppDataApplicationResult<ExportFields> {
+  const closed = readClosedCommand(input, EXPORT_REQUIRED, EXPORT_OPTIONAL);
+  if (closed.status === "error") return errorApplication(closed.error);
+  const parsed = wrapDomain(FAIL, () => {
+    const objectValue = closed.value;
+    const keys = ownStringKeys(objectValue, FAIL);
+    return Object.freeze({
+      collectionRef: parseExactRef(
+        readDataValue(objectValue, "collectionRef", FAIL, "/collectionRef"),
+        "app-data-collection",
+        FAIL,
+        "/collectionRef",
+      ),
+      limit: readDataValue(objectValue, "limit", FAIL, "/limit"),
+      hasCursor: keys.includes("cursor"),
+      cursorRaw: keys.includes("cursor")
+        ? readDataValue(objectValue, "cursor", FAIL, "/cursor")
+        : undefined,
+    });
+  });
+  if (parsed.status === "error") return errorApplication(applicationErrorFromDomain(parsed.error));
+  if (parsed.value.hasCursor) {
+    if (typeof parsed.value.cursorRaw !== "string") {
+      return errorApplication(createAppDataApplicationError("APP_DATA_CURSOR_INVALID"));
+    }
+    return okApplication(Object.freeze({
+      collectionRef: parsed.value.collectionRef,
+      limit: parsed.value.limit,
+      cursor: parsed.value.cursorRaw,
+    }));
+  }
+  return okApplication(Object.freeze({
+    collectionRef: parsed.value.collectionRef,
+    limit: parsed.value.limit,
+  }));
+}
+
+function exportEntry(envelope: AppDataRecordEnvelopeV1): AppDataExportInventoryEntryV1 {
+  return Object.freeze({
+    recordRef: copyRef(envelope.ref),
+    state: envelope.state,
+    recordFingerprint: envelope.recordFingerprint,
+    recordSchemaVersion: envelope.recordSchemaVersion,
+  });
+}
+
+function exportReceipt(
+  collectionRef: ExactRef<"app-data-collection">,
+  definitionFingerprint: AppDataDigest,
+  recordSchemaVersion: AppDataSchemaVersion,
+  entries: readonly AppDataExportInventoryEntryV1[],
+): AppDataExportInventoryReceiptV1 {
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    collectionRef: copyRef(collectionRef),
+    definitionFingerprint,
+    recordSchemaVersion,
+    entries: Object.freeze([...entries]),
+    exportedCount: entries.length,
+  });
+}
+
+export function createAppDataPortabilityService(
+  input: AppDataPortabilityServiceDepsV1,
+): AppDataPortabilityServiceV1 {
+  const owner = input.owner;
+  const store = input.store;
+  const collections = input.collections;
+  const codec = createAppDataRecordEnvelopeCodecV1();
+  void input.runtimeInstanceId;
+
+  async function requireReadyMetadataCollection(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
+    const current = await collections.get(collectionRef);
+    if (current.status === "error") return current;
+    if (current.value.snapshot.state === "registered") {
+      return errorApplication(createAppDataApplicationError("APP_DATA_ATTACHMENT_MISSING"));
+    }
+    if (current.value.snapshot.state !== "ready") {
+      return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
+        collectionRef: current.value.snapshot.collectionRef,
+        currentSchemaVersion: current.value.snapshot.definition.recordSchemaVersion,
+        currentState: current.value.snapshot.state,
+      }));
+    }
+    if (current.value.snapshot.definition.dataClass !== "metadata") {
+      return failInvalid("/collectionRef");
+    }
+    return current;
+  }
+
+  const exportInventory: AppDataPortabilityServiceV1["exportInventory"] = async (raw) => {
+    const commandInput = parseExport(raw);
+    if (commandInput.status === "error") return errorApplication(commandInput.error);
+    const collection = await requireReadyMetadataCollection(commandInput.value.collectionRef);
+    if (collection.status === "error") return errorApplication(collection.error);
+    const definition = collection.value.snapshot.definition;
+    const maxPageSize = Math.min(HOST_MAX_PAGE_SIZE, definition.limits.maxPageSize);
+    if (!isPageLimit(commandInput.value.limit, maxPageSize)) {
+      return failInvalid("/limit");
+    }
+    const queryFingerprint = computeAppDataRecordQueryFingerprintV1({
+      schemaVersion: 1,
+      collectionRef: commandInput.value.collectionRef,
+    });
+    try {
+      const rawPage = commandInput.value.cursor !== undefined
+        ? await store.list({
+          owner,
+          kind: APP_DATA_RECORD_KIND,
+          queryFingerprint,
+          limit: commandInput.value.limit,
+          cursor: commandInput.value.cursor,
+          codec,
+        })
+        : await store.list({
+          owner,
+          kind: APP_DATA_RECORD_KIND,
+          queryFingerprint,
+          limit: commandInput.value.limit,
+          codec,
+        });
+      const entries: AppDataExportInventoryEntryV1[] = [];
+      for (const row of rawPage.items) {
+        const envelope = row.value;
+        if (envelope.collectionRef.id !== commandInput.value.collectionRef.id) {
+          continue;
+        }
+        entries.push(exportEntry(envelope));
+      }
+      return okApplication(exportReceipt(
+        commandInput.value.collectionRef,
+        definition.definitionFingerprint,
+        definition.recordSchemaVersion,
+        entries,
+      ));
+    } catch (error) {
+      return errorApplication(mapListStoreError(error));
+    }
+  };
+
+  return Object.freeze({
+    exportInventory,
+  });
+}

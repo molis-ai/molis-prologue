@@ -20,7 +20,7 @@
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
 | 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `ready` | `done` |
 | 6 | [WO-ITEM-27-006](./work-orders/WO-ITEM-27-006.md) | `ready` | `done` |
-| 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `ready` | `ready` |
+| 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `ready` | `done` |
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
@@ -40,4 +40,4 @@
 
 `WO-ITEM-27-006` 已 `done/accepted`：compatibility scan + 同版本 corrupt isolate。focused 13/13，001–005 回归 166/166。review Blocker/P1=`0/0`。不跑 v1→v2→v3，不建 Operation。
 
-`WO-ITEM-27-007` 现为 `ready / ready`（第一刀）：只读 export inventory。不写 ResultResource，不 import/purge。008–011 仍 blocked。
+`WO-ITEM-27-007` 已 `done/accepted`（第一刀）：只读 export inventory。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。不写 ResultResource，不 import/purge。008–011 仍 blocked。

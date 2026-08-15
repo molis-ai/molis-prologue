@@ -1,60 +1,101 @@
-# WO-ITEM-27-007 技术任务书
+# WO-ITEM-27-007 AppData export inventory（第一刀）
 
-> 本文件是这个 Work Order 的唯一入口，但当前逐任务设计尚未完成，不能用于开发。
+> 唯一开工入口。公共事实以 Contract §0.7 / CTR-ITEM-27-007 与 Behavior §1.9 为准。本页只冻 allowlist、argv 与验收。
 
 | 项目 | 值 |
 |---|---|
-| Item / Action | `ITEM-27` / `ACT-ITEM-27-007` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| Item / Action | `ITEM-27` / `ACT-ITEM-27-007` 第一刀（export inventory） |
+| Design anchor / revision | `app-data-export-inventory-v1` / `1` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
+| Contract / Behavior | §0.7；CTR-007/009；BEH-008/012 + §1.9 |
+| 前置 | 001–005 `done/accepted`；006 第一刀设计已冻（isolate 后 export quarantined 用 006 service 或同等 plant） |
+| 迁移分类 | `全新实现`；003 list 窗口 `借鉴`；vendor copy=`0` |
 
-## 当前结论
+**最终验收：`ACCEPT`。** focused 8/8；006/003 回归 36/36；review Blocker/P1=`0/0`。无 ResultResource / import / purge。
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
+**可开始开发。** 但 **不得与 WO-ITEM-27-006 writer 同时改 `app-data/application/**`**。006 accepted 后再领。
 
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+## 0. Blockers
+
+| Blocker | 状态 |
+|---|---|
+| `01` 前置 001–005 | **closed** |
+| `02` ResultResource encrypted bundle | **out of scope** |
+| `03` import / purge / key-first | **out of scope** |
+| `04` Operation | **out of scope** |
+| `05` CTR-12-005 Host sandbox | **N/A**（本刀只读 Memory store） |
+| `06` Contract §0.7 | **closed** |
 
 ## 1. 功能与目标
 
-Implement ITEM-27 Action 7 AppData boundary.
+把 ready `metadata` collection 的一页 record 导出成安全 inventory：只含 ref、state、fingerprint、schema version。用户能点名 live / tombstone / quarantined，看不到 metadata 或 body。
 
-> 这是候选描述，不代表 Contract 已冻结。
+### 1.1 非目标
 
-## 2. 必要背景与系统边界
+ResultResource、加密包、import、purge、Operation、public facade、改 006 产品文件。
 
-待设计：说明为什么做、处于哪一层、真实消费者、上游/下游 owner，以及明确不做什么。
+## 2. 必要背景
 
-## 3. 架构位置与调用链
+003 list 会丢弃 quarantined。export 必须留下 quarantined 行，但不带 issues/metadata。
 
-待设计：给出实际组件、输入输出、副作用边界，以及从 public/application/domain/port/adapter 到 receipt/event 的完整调用链。
+## 3. 调用链
+
+```text
+createAppDataPortabilityService.exportInventory
+→ collections.get → store.list 一页 → 安全条目 → receipt
+```
+
+`store.commit=0`。
 
 ## 4. 技术逻辑
 
-待设计：写清模块职责、关键算法和顺序、状态转换、幂等/并发/失败/恢复机制，以及禁止的替代实现。
+允许修改（006 writer 退出后）：
+
+```text
+docs/items/ITEM-27-app-data-store/contract.md
+docs/items/ITEM-27-app-data-store/behavior.md
+docs/items/ITEM-27-app-data-store/README.md
+docs/items/ITEM-27-app-data-store/work-orders/WO-ITEM-27-007.md
+packages/sdk/src/app-data/application/app-data-portability-service.ts
+packages/sdk/test/item-27/app-data-portability.test.ts
+packages/sdk/test/item-27/fixtures/export-inventory-v1.json
+```
+
+禁止改 Domain / 002–006 产品文件、`errors.ts`、`host/**`、`session/**`、roadmap。
+
+控制顺序逐字 §0.7.2。
 
 ## 5. Contract
 
-待设计：逐项写出本任务消费或产出的 Contract，包括 input、output、stable error、Mock、consumer 和 versioning。
-
-Contract 未完成前不得编码；实现者不能自行补猜公共 API 或 Port 语义。
+- **Surface：** `createAppDataPortabilityService` / `exportInventory`。无 public export。
+- **输出：** `AppDataExportInventoryReceiptV1`。无 metadata/body/issues/owner。
+- **错误：** 003 集合。无新码。
+- **版本：** `1`。加入 ResultResource 或 import/purge 为后继刀。
 
 ## 6. 行为与边界
 
-待设计：覆盖正常、校验失败、取消/超时、并发、崩溃恢复、安全与隐私行为，并列出唯一允许修改的文件。
+适用 BEH-008 脱敏。N/A：写路径、key destroy。并发只读。安全：fixture 无正文。
 
 ## 7. 验收
 
-待设计：至少提供正向、负向、边界、恢复和并发案例，以及可直接运行的 typecheck/lint/test 命令与 Definition of Done。
+`FX-ITEM-27-012` 六行全过。
+
+```bash
+node node_modules/vitest/vitest.mjs run packages/sdk/test/item-27/app-data-portability.test.ts
+node node_modules/vitest/vitest.mjs run packages/sdk/test/item-27/app-data-compatibility.test.ts packages/sdk/test/item-27/app-data-record.test.ts
+git diff --check -- packages/sdk/src/app-data/application/app-data-portability-service.ts packages/sdk/test/item-27/app-data-portability.test.ts packages/sdk/test/item-27/fixtures/export-inventory-v1.json
+```
+
+DoD：六行绿；`store.commit=0`；无 ResultResource/import/purge；review Blocker/P1=0。
 
 ## 8. 失败与恢复
 
-- 当前状态下任何产品写入都属于越界。
-- 若已有试验代码，只能作为设计输入，不能用它反向替代 Contract 或验收标准。
-- 设计完成后将本页更新为 `设计状态=ready`；前置完成后再将执行状态更新为 `ready`。
+若必须写 ResultResource 或开始 purge，停止 `contract_review`。
 
 ## 9. 开工顺序
 
-1. 维护者补齐第 1～8 节，并确认前置 Work Order。
-2. 评审功能目标、技术逻辑、Contract、边界、文件清单和验收案例。
-3. 只有页首同时为 `ready / ready` 时，执行者才开始修改代码。
+1. 确认 006 无 writer 占 `app-data/application/**`。
+2. 写 service + fixture + test。
+3. 跑 §7。
