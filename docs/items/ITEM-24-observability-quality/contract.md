@@ -2,22 +2,92 @@
 
 ## 合同版本
 
-Contract version: 1.1.0-draft。canonical event、audit event、Card 与 Completion Evidence 各有 schemaVersion；公共 diagnostics facade 遵循 @prologue/sdk semver。1.1 将发布治理收敛为 current docs/code/tests/Git/CI 的直接检查，不新增独立完成状态。
+Contract version: 1.1.0-draft。core projection schema `core-projection-schema-v1` 由 `WO-ITEM-24-001-A` 冻结；Card 与 Completion Evidence 仍为后继草案。公共 diagnostics facade 遵循 @prologue/sdk semver。1.1 将发布治理收敛为 current docs/code/tests/Git/CI 的直接检查，不新增独立完成状态。
 
-## 公共类型草案
+## 冻结核心投影类型（WO-ITEM-24-001-A）
 
-~~~ts
-type SafeEvent = {
-  schemaVersion: "1";
-  sourceEventRef: ExactRef<"event">;
+未来 public `SafeEvent` 必须是 `SafeEventProjectionV1` 的 facade 别名，不得另造 `ExactRef<"event">`、数字 sequence、ISO `occurredAt`、`type` 或 `sourceEventRef` 字段。`CompletionEvidence` 仍属 001-B 草案，本切片不实现。`schemas.ts` 禁止声明/接受/输出 `sourceEventRef`。CTR-012 现写的 projector 幂等键 `sourceEventRef + projectionKind + schemaVersion` 留待后继 projector WO 纠偏为 `source.eventId + source.streamRef + source.sequence + projectionKind + schemaVersion`；本页不改 CTR-012 正文，也不改其他 Item。
+
+运行时 `CanonicalEventIdentityV1.sequence` 是 `bigint` ∈ `1n..9223372036854775807n`。输入可另接受十进制字符串 `^[1-9][0-9]*$`，比较前 coerce 到该区间再 `===`；拒绝 JSON number、前导零与越界。fixture / JSON-normalize 只写十进制字符串。
+
+`listOwnedErrorCatalogEntries()` 返回 `{status:"ok",value}`，`value` 恰好 WO `OWNED_CATALOG_V1` 表序 10 行。`indexErrorCatalog` 返回 `{status:"ok",value:{schemaVersion:1,byCode}}` 或 `OBS_EVENT_INVALID`。
+
+deny-key 扫描是 recursive own-enumerable objects，不是 root-only。`{wrap:{secret:1}}` → `OBS_PAYLOAD_REDACTED`。
+
+```ts
+type PrivacyProfile = "standard" | "private";
+type ObservabilityProjectionKind = "safe_event" | "audit" | "telemetry" | "unknown_envelope";
+type CriticalAuditKind =
+  | "host_handshake" | "credential_lifecycle"
+  | "policy_deny" | "policy_grant" | "approval_decision"
+  | "effect_prepare" | "effect_dispatch" | "effect_terminal" | "effect_reconcile"
+  | "secret_scan_decision" | "secret_scan_override"
+  | "secure_delete" | "key_destroy" | "migration_cutover" | "release_verdict";
+type AuditGate = "auditBeforeCommit" | "auditAfterCommitRecoverable";
+type BoundedSafePayloadV1 =
+  | null | boolean | number | string
+  | readonly BoundedSafePayloadV1[]
+  | { readonly [key: string]: BoundedSafePayloadV1 };
+
+type CanonicalEventIdentityV1 = {
+  eventId: string;
+  streamRef: ExactRef<"event-stream">;
+  sequence: bigint;
+};
+
+type SafeEventProjectionV1 = {
+  schemaVersion: 1;
+  projectionKind: "safe_event";
+  privacy: PrivacyProfile;
+  source: CanonicalEventIdentityV1;
+  kind: string;
+  cursor: string;
+  occurredAtMs: number;
   operationRef?: ExactRef<"operation">;
   attemptRef?: ExactRef<"attempt">;
-  sequence: number;
+  payload: BoundedSafePayloadV1;
+  payloadSchemaVersion: number;
+  digest: `sha256:${string}`;
+  prevDigest: `sha256:${string}` | null;
+};
+
+type AuditProjectionV1 = {
+  schemaVersion: 1;
+  projectionKind: "audit";
+  privacy: PrivacyProfile;
+  source: CanonicalEventIdentityV1;
+  kind: string;
   cursor: string;
-  occurredAt: string;
-  type: string;
-  privacy: "standard" | "private";
-  payload: BoundedSafePayload;
+  occurredAtMs: number;
+  auditKind: CriticalAuditKind;
+  auditGate: AuditGate;
+  payload: BoundedSafePayloadV1;
+};
+
+type UnknownEnvelopeV1 = {
+  schemaVersion: 1;
+  projectionKind: "unknown_envelope";
+  privacy: PrivacyProfile;
+  source: CanonicalEventIdentityV1;
+  kind: string;
+  cursor: string;
+  occurredAtMs: number;
+  payload: { redacted: true; class: "unknown_payload" };
+};
+
+type ErrorCatalogEntryV1 = {
+  schemaVersion: 1;
+  code: string;
+  ownerItem: string;
+  retry: string;
+  recovery: string;
+  reconcile: "none" | "fail_closed" | "reconciliation_required" | "unresolved";
+  safeMessageKind: "code-equals-message";
+};
+
+type ErrorCatalogIndexV1 = {
+  schemaVersion: 1;
+  byCode: { readonly [code: string]: ErrorCatalogEntryV1 };
 };
 
 type CompletionEvidence = {
@@ -27,23 +97,23 @@ type CompletionEvidence = {
   changeRefs: readonly ExactRef[];
   unresolved: readonly EvidenceGap[];
 };
-~~~
+```
 
 ## 条款
 
-`SafeEvent.sequence/cursor` 原样投影 ITEM-04 canonical event identity；本 Item 不分配 eventId、sequence 或 cursor，也不持久化第二 journal。
+`SafeEventProjectionV1.source/cursor/digest` 原样投影 ITEM-04 canonical event identity；本 Item 不分配 eventId、sequence 或 cursor，也不持久化第二 journal。
 
 ### CTR-ITEM-24-001 — input
 
-projector 接受 ITEM-04 已提交的 canonical event ref/envelope、TraceContext、redaction class 与 sink durability requirement；runtime.diagnostics 提供 subscribe、listErrors、getOperationTrace、exportSafeBundle。Eval 接受 exact fixture ref 与 replay policy；Card action 输入必须含 cardRef、actionId、expectedRevision 和 idempotencyKey。
+`WO-ITEM-24-001-A` 的 Domain 输入是闭集 `{privacy,event}` 或 `{privacy,event,auditKind,auditGate}`；`event` 必须在结构上同构于已提交的 ITEM-04 `CanonicalEvent`（`occurredAtMs` + `kind` + branded cursor grammar），不得改写 identity。后继 projector 才接受 journal reader/TraceContext/sink durability；runtime.diagnostics、Eval fixture 与 Card action 仍属后继 WO，本切片不实现。
 
 ### CTR-ITEM-24-002 — output
 
-projection 返回 sourceEventRef、原 sequence/cursor 与 sink receipt；subscribe 返回有界 SafeEvent stream 和 ITEM-04 resume cursor。diagnostic export 返回 ResultResourceRef，不内联大日志。Eval 返回 replay Operation/compare receipt；Card 返回声明式 schema，无渲染；Completion Evidence 返回 claims、具体 receipt refs 和 unresolved gaps，不能只返回布尔 completed。
+`WO-ITEM-24-001-A` 只返回冻结 `SafeEventProjectionV1` / `AuditProjectionV1` / `UnknownEnvelopeV1` 或 `{status:"error",code}`；source identity 必须与输入逐字段相等（sequence 按 decimal-string/bigint coerce 后 `===`）。后继 subscribe 仍返回有界 SafeEvent stream 和 ITEM-04 resume cursor；diagnostic export / Eval / Card / Completion Evidence 仍属后继 WO。不得输出 `sourceEventRef` 或第二 sequence。`projectAudit` 必须原样抄输入 `auditKind` 与 `auditGate`，不得从 `kind` 推断。
 
 ### CTR-ITEM-24-003 — error
 
-稳定错误码至少包括 OBS_EVENT_INVALID、OBS_PAYLOAD_REDACTED、OBS_SINK_BACKPRESSURE、OBS_AUDIT_UNAVAILABLE、OBS_AUDIT_CORRUPT、OBS_EXPORT_DENIED、OBS_FIXTURE_INCOMPATIBLE、OBS_REPLAY_EXTERNAL_EFFECT_DENIED、OBS_CARD_ACTION_INVALID、OBS_EVIDENCE_INCOMPLETE。错误本身也必须经过 redactor。每个领域 Item 拥有其错误 code/语义；ITEM-02 只拥有公共 `PrologueError` shape；本 Item 只拥有可查询的聚合 catalog、safe projection 与 release coverage，不得重定义领域错误。
+ITEM-24 自有稳定错误码恰好为 OBS_EVENT_INVALID、OBS_PAYLOAD_REDACTED、OBS_SINK_BACKPRESSURE、OBS_AUDIT_UNAVAILABLE、OBS_AUDIT_CORRUPT、OBS_EXPORT_DENIED、OBS_FIXTURE_INCOMPATIBLE、OBS_REPLAY_EXTERNAL_EFFECT_DENIED、OBS_CARD_ACTION_INVALID、OBS_EVIDENCE_INCOMPLETE。`WO-ITEM-24-001-A` 只产生前两个；其余仅进入 owned catalog 行。`listOwnedErrorCatalogEntries()` 的 10 行顺序与 retry/recovery/reconcile 恰好为 WO `OWNED_CATALOG_V1` 表序；`indexErrorCatalog` 对重复 code / 非稠密数组返回 `OBS_EVENT_INVALID`，成功值为 `ErrorCatalogIndexV1`。错误本身也必须经过 redactor。每个领域 Item 拥有其错误 code/语义；ITEM-02 只拥有公共 `PrologueError` shape；本 Item 只拥有可查询的聚合 catalog、safe projection 与 release coverage，不得重定义领域错误，也不得在 001-A 聚合外域 code。
 
 ### CTR-ITEM-24-004 — durability 与 backpressure
 
@@ -51,7 +121,7 @@ AuditSinkPort append 是关键安全事实的 durable gate；写入失败时相�
 
 ### CTR-ITEM-24-005 — redaction / privacy
 
-RedactorPort 的默认 deny classes 包括 secret、credential、raw prompt、reasoning、Memory/Artifact/MCP 正文、本机路径、HTTP auth/query token。允许 payload 仅为 stable ref、枚举、大小、hash、计数与安全摘要。private 模式进一步移除 reasoning category、tool argument previews 与 provider diagnostics；redaction 不可由 Plugin/Hook 放宽。
+`WO-ITEM-24-001-A` 冻结 `RedactionDenyClass` 闭集：`secret | credential | raw_prompt | reasoning | memory_body | artifact_body | mcp_body | local_path | http_auth | query_token`。schema 层对 payload 做 recursive own-enumerable object 扫描（含数组元素里的对象），拒绝 key：`secret,credential,password,authorization,apiKey,api_key,accessToken,refreshToken,rawPrompt,reasoning,absolutePath,filePath,cookie`；`private` 额外拒绝 `toolArguments,toolArgumentPreview,providerDiagnostics`。`{wrap:{secret:1}}` 的 expected 是 `OBS_PAYLOAD_REDACTED`，不是 ok。允许 payload 仅为 ITEM-04 `SafeEventValue` 边界内的 stable ref、枚举、大小、hash、计数、安全摘要与 `{redacted:true,class}` marker。private 输出必须是 standard 的真子集；redaction 不可由 Plugin/Hook 放宽，也不得改成只扫 payload root。正文 canary 扫描与生产 `RedactorPort` 归 `WO-ITEM-24-004-A`：`createRedactionService` / `redactSync` 先调用 `applySchemaRedaction`，再对 string leaf 做闭集字面子串扫描（PEM/`AKIA`+16/`sk-`+≥20/`SYSTEM PROMPT:`/`<thinking>`/绝对路径与 `file://`/`Bearer `/`Basic `/`access_token=`/`id_token=`/`refresh_token=`）。命中与 deny-key 均为 `OBS_PAYLOAD_REDACTED`，不得以 `{redacted:true,class}` 冒充 ok。`memory_body`/`artifact_body`/`mcp_body` 只走 deny-key + 合法 marker。`private` canary 表不得宽于 `standard`。
 
 ### CTR-ITEM-24-006 — mock
 
@@ -131,7 +201,7 @@ ITEM-24 是 scanner、ruleset 与 decision receipt 唯一 owner；ITEM-13 是唯
 
 ### CTR-ITEM-24-014 — audit gate、privacy 与 failure ownership
 
-critical audit kinds 固定包含 policy deny/grant、approval decision、Effect prepare/dispatch/terminal/reconcile、secret-scan decision/override、secure delete/key destroy、migration/cutover、release verdict。每个 application owner 在自己 commit contract 中声明 `auditBeforeCommit | auditAfterCommitRecoverable`；ITEM-24 不擅自改变业务事务顺序。`auditBeforeCommit` 无 durable receipt 时业务写/dispatch=0；`auditAfterCommitRecoverable` 可由 ITEM-04 source event幂等补投影，不能把 telemetry 成功当 audit durable。
+critical audit kinds 固定包含 `host_handshake`、`credential_lifecycle`、policy deny/grant、approval decision、Effect prepare/dispatch/terminal/reconcile、secret-scan decision/override、secure delete/key destroy、migration/cutover、release verdict。每个 application owner 在自己 commit contract 中声明 `auditBeforeCommit | auditAfterCommitRecoverable`；ITEM-24 不擅自改变业务事务顺序。`auditBeforeCommit` 无 durable receipt 时业务写/dispatch=0；`auditAfterCommitRecoverable` 可由 ITEM-04 source event幂等补投影，不能把 telemetry 成功当 audit durable。
 
 private profile 只比 standard 更少，不允许 custom profile 扩大默认 allowlist。unknown domain event/error 投影成 bounded unknown envelope并保留 source ref/cursor；错误 code语义仍由 domain owner，catalog 只能索引/验证 uniqueness/shape/retry/reconcile metadata。
 
