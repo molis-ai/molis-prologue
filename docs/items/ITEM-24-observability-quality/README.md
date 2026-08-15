@@ -28,7 +28,7 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 | 8 | [WO-ITEM-24-005](./work-orders/WO-ITEM-24-005.md) | `ready` | `done` |
 | 9 | [WO-ITEM-24-006](./work-orders/WO-ITEM-24-006.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-24-007](./work-orders/WO-ITEM-24-007.md) | `incomplete` | `blocked` |
-| 11 | [WO-ITEM-24-008](./work-orders/WO-ITEM-24-008.md) | `incomplete` | `blocked` |
+| 11 | [WO-ITEM-24-008](./work-orders/WO-ITEM-24-008.md) | `ready` | `done` |
 | 12 | [WO-ITEM-24-009](./work-orders/WO-ITEM-24-009.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-24-010-A](./work-orders/WO-ITEM-24-010-A.md) | `incomplete` | `blocked` |
 | 14 | [WO-ITEM-24-010-B](./work-orders/WO-ITEM-24-010-B.md) | `incomplete` | `blocked` |
@@ -42,3 +42,5 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 `WO-ITEM-24-004-A` 已 `done/accepted`：生产 `createRedactionService` / `redactSync` 实现 `RedactorPort`。focused 5/5，predecessor core-schema+ports 16/16。fresh review Blocker/P1=`0/0`。不关 `OBS-M2` 全门；004-B / 009 仍 blocked。
 
 `WO-ITEM-24-005` 已 `done/accepted`：内部 `createErrorCatalogService` 索引 10 个 `OBS_*`。focused 7/7，001-A/004-A 回归 12/12。不实现 public `listErrors`，不关 `OBS-M2`。
+
+`WO-ITEM-24-008` 已 `done/accepted`：Memory append-only `AuditSinkPort` + best-effort `TelemetrySinkPort`。focused 8/8，003/002-A 回归 19/19。review Blocker/P1=`0/0`。`auditBeforeCommit` 无 durable receipt → 经 003 的业务 commit=0。不实现 Host journal，不关 `OBS-M2`。006/007/009 仍 blocked。

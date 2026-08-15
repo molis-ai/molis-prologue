@@ -1,0 +1,671 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-24-003",
+  "rows": [
+    {
+      "id": "HAPPY-AUDIT-APPEND",
+      "operation": "append",
+      "input": {
+        "mode": "ok",
+        "seed": [],
+        "restart": false,
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-kd",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "host.key.destroy",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "safePayload": {
+            "phase": "destroyed"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        },
+        "auditKind": "key_destroy",
+        "auditGate": "auditBeforeCommit"
+      },
+      "expected": {
+        "verdict": {
+          "status": "ok",
+          "value": {
+            "schemaVersion": 1,
+            "projectionKind": "audit",
+            "ref": {
+              "kind": "audit-append",
+              "id": "aud-a99a9aa2d3cf12ee8629ddfd8dbe2b4f",
+              "revision": 1
+            },
+            "source": {
+              "eventId": "evt-kd",
+              "streamRef": {
+                "kind": "event-stream",
+                "id": "es1",
+                "revision": 1
+              },
+              "sequence": "1"
+            },
+            "auditKind": "key_destroy",
+            "auditGate": "auditBeforeCommit",
+            "durable": true,
+            "replayed": false
+          }
+        },
+        "entriesLength": 1
+      }
+    },
+    {
+      "id": "REC-AUDIT-REPLAY",
+      "operation": "append",
+      "input": {
+        "mode": "ok",
+        "seed": [
+          {
+            "privacy": "standard",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "evt-kd",
+              "streamRef": {
+                "kind": "event-stream",
+                "id": "es1",
+                "revision": 1
+              },
+              "sequence": "1",
+              "occurredAtMs": 0,
+              "kind": "host.key.destroy",
+              "operationRef": {
+                "kind": "operation",
+                "id": "op1",
+                "revision": 1
+              },
+              "safePayload": {
+                "phase": "destroyed"
+              },
+              "payloadSchemaVersion": 1,
+              "prevDigest": null,
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "cursor": "c1"
+            },
+            "auditKind": "key_destroy",
+            "auditGate": "auditBeforeCommit"
+          }
+        ],
+        "restart": true,
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-kd",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "host.key.destroy",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "safePayload": {
+            "phase": "destroyed"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        },
+        "auditKind": "key_destroy",
+        "auditGate": "auditBeforeCommit"
+      },
+      "expected": {
+        "verdict": {
+          "status": "ok",
+          "value": {
+            "schemaVersion": 1,
+            "projectionKind": "audit",
+            "ref": {
+              "kind": "audit-append",
+              "id": "aud-a99a9aa2d3cf12ee8629ddfd8dbe2b4f",
+              "revision": 1
+            },
+            "source": {
+              "eventId": "evt-kd",
+              "streamRef": {
+                "kind": "event-stream",
+                "id": "es1",
+                "revision": 1
+              },
+              "sequence": "1"
+            },
+            "auditKind": "key_destroy",
+            "auditGate": "auditBeforeCommit",
+            "durable": true,
+            "replayed": true
+          }
+        },
+        "entriesLength": 1
+      }
+    },
+    {
+      "id": "NEG-AUDIT-KIND-CONFLICT",
+      "operation": "append",
+      "input": {
+        "mode": "ok",
+        "seed": [
+          {
+            "privacy": "standard",
+            "event": {
+              "schemaVersion": 1,
+              "eventId": "evt-kd",
+              "streamRef": {
+                "kind": "event-stream",
+                "id": "es1",
+                "revision": 1
+              },
+              "sequence": "1",
+              "occurredAtMs": 0,
+              "kind": "host.key.destroy",
+              "operationRef": {
+                "kind": "operation",
+                "id": "op1",
+                "revision": 1
+              },
+              "safePayload": {
+                "phase": "destroyed"
+              },
+              "payloadSchemaVersion": 1,
+              "prevDigest": null,
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "cursor": "c1"
+            },
+            "auditKind": "key_destroy",
+            "auditGate": "auditBeforeCommit"
+          }
+        ],
+        "restart": false,
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-kd",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "host.key.destroy",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "safePayload": {
+            "phase": "destroyed"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        },
+        "auditKind": "host_handshake",
+        "auditGate": "auditBeforeCommit"
+      },
+      "expected": {
+        "verdict": {
+          "status": "error",
+          "code": "OBS_EVENT_INVALID"
+        },
+        "entriesLength": 1
+      }
+    },
+    {
+      "id": "NEG-AUDIT-UNAVAILABLE",
+      "operation": "append",
+      "input": {
+        "mode": "unavailable",
+        "seed": [],
+        "restart": false,
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-kd",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "host.key.destroy",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "safePayload": {
+            "phase": "destroyed"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        },
+        "auditKind": "key_destroy",
+        "auditGate": "auditBeforeCommit"
+      },
+      "expected": {
+        "verdict": {
+          "status": "error",
+          "code": "OBS_AUDIT_UNAVAILABLE"
+        },
+        "entriesLength": 0
+      }
+    },
+    {
+      "id": "NEG-AUDIT-CORRUPT",
+      "operation": "append",
+      "input": {
+        "mode": "corrupt",
+        "seed": [],
+        "restart": false,
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-kd",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "host.key.destroy",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "safePayload": {
+            "phase": "destroyed"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        },
+        "auditKind": "key_destroy",
+        "auditGate": "auditBeforeCommit"
+      },
+      "expected": {
+        "verdict": {
+          "status": "error",
+          "code": "OBS_AUDIT_CORRUPT"
+        },
+        "entriesLength": 0
+      }
+    },
+    {
+      "id": "HAPPY-STATUS-ABSENT",
+      "operation": "status",
+      "input": {
+        "mode": "ok",
+        "ref": {
+          "kind": "audit-append",
+          "id": "aud-missing",
+          "revision": 1
+        },
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-hh",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "host.handshake",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "safePayload": {
+            "phase": "accepted"
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "verdict": {
+          "status": "ok",
+          "value": {
+            "schemaVersion": 1,
+            "state": "absent",
+            "ref": {
+              "kind": "audit-append",
+              "id": "aud-missing",
+              "revision": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "HAPPY-TELEMETRY-ACCEPT",
+      "operation": "emit",
+      "input": {
+        "mode": "accept",
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-std",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "attemptRef": {
+            "kind": "attempt",
+            "id": "at1",
+            "revision": 1
+          },
+          "safePayload": {
+            "count": 1,
+            "ok": true,
+            "toolArguments": {
+              "name": "echo"
+            }
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "verdict": {
+          "status": "ok",
+          "value": {
+            "schemaVersion": 1,
+            "projectionKind": "telemetry",
+            "source": {
+              "eventId": "evt-std",
+              "streamRef": {
+                "kind": "event-stream",
+                "id": "es1",
+                "revision": 1
+              },
+              "sequence": "1"
+            },
+            "health": "ok",
+            "accepted": true
+          }
+        }
+      }
+    },
+    {
+      "id": "HAPPY-TELEMETRY-GAP",
+      "operation": "emit",
+      "input": {
+        "mode": "gap",
+        "privacy": "standard",
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "evt-std",
+          "streamRef": {
+            "kind": "event-stream",
+            "id": "es1",
+            "revision": 1
+          },
+          "sequence": "1",
+          "occurredAtMs": 0,
+          "kind": "session.note",
+          "operationRef": {
+            "kind": "operation",
+            "id": "op1",
+            "revision": 1
+          },
+          "attemptRef": {
+            "kind": "attempt",
+            "id": "at1",
+            "revision": 1
+          },
+          "safePayload": {
+            "count": 1,
+            "ok": true,
+            "toolArguments": {
+              "name": "echo"
+            }
+          },
+          "payloadSchemaVersion": 1,
+          "prevDigest": null,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "cursor": "c1"
+        }
+      },
+      "expected": {
+        "verdict": {
+          "status": "ok",
+          "value": {
+            "schemaVersion": 1,
+            "projectionKind": "telemetry",
+            "source": {
+              "eventId": "evt-std",
+              "streamRef": {
+                "kind": "event-stream",
+                "id": "es1",
+                "revision": 1
+              },
+              "sequence": "1"
+            },
+            "health": "gap",
+            "accepted": false
+          }
+        }
+      }
+    },
+    {
+      "id": "GATE-BEFORE-COMMIT-ZERO",
+      "operation": "projectGate",
+      "input": {
+        "auditMode": "unavailable",
+        "telemetryMode": "accept",
+        "call": {
+          "privacy": "standard",
+          "event": {
+            "schemaVersion": 1,
+            "eventId": "evt-kd",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1",
+            "occurredAtMs": 0,
+            "kind": "host.key.destroy",
+            "operationRef": {
+              "kind": "operation",
+              "id": "op1",
+              "revision": 1
+            },
+            "safePayload": {
+              "phase": "destroyed"
+            },
+            "payloadSchemaVersion": 1,
+            "prevDigest": null,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "cursor": "c1"
+          },
+          "routes": [
+            {
+              "projectionKind": "audit",
+              "auditKind": "key_destroy",
+              "auditGate": "auditBeforeCommit"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "project": {
+          "status": "error",
+          "code": "OBS_AUDIT_UNAVAILABLE"
+        },
+        "businessCommit": 0,
+        "appendLength": 0
+      }
+    },
+    {
+      "id": "GATE-TELEMETRY-GAP-BUSINESS-OK",
+      "operation": "projectGate",
+      "input": {
+        "auditMode": "ok",
+        "telemetryMode": "gap",
+        "call": {
+          "privacy": "standard",
+          "event": {
+            "schemaVersion": 1,
+            "eventId": "evt-std",
+            "streamRef": {
+              "kind": "event-stream",
+              "id": "es1",
+              "revision": 1
+            },
+            "sequence": "1",
+            "occurredAtMs": 0,
+            "kind": "session.note",
+            "operationRef": {
+              "kind": "operation",
+              "id": "op1",
+              "revision": 1
+            },
+            "attemptRef": {
+              "kind": "attempt",
+              "id": "at1",
+              "revision": 1
+            },
+            "safePayload": {
+              "count": 1,
+              "ok": true,
+              "toolArguments": {
+                "name": "echo"
+              }
+            },
+            "payloadSchemaVersion": 1,
+            "prevDigest": null,
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "cursor": "c1"
+          },
+          "routes": [
+            {
+              "projectionKind": "safe_event"
+            },
+            {
+              "projectionKind": "telemetry"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "project": {
+          "status": "ok",
+          "value": {
+            "schemaVersion": 1,
+            "source": {
+              "eventId": "evt-std",
+              "streamRef": {
+                "kind": "event-stream",
+                "id": "es1",
+                "revision": 1
+              },
+              "sequence": "1"
+            },
+            "cursor": "c1",
+            "privacy": "standard",
+            "auditCommitGate": "not_required",
+            "safeEvent": {
+              "schemaVersion": 1,
+              "projectionKind": "safe_event",
+              "privacy": "standard",
+              "source": {
+                "eventId": "evt-std",
+                "streamRef": {
+                  "kind": "event-stream",
+                  "id": "es1",
+                  "revision": 1
+                },
+                "sequence": "1"
+              },
+              "kind": "session.note",
+              "cursor": "c1",
+              "occurredAtMs": 0,
+              "operationRef": {
+                "kind": "operation",
+                "id": "op1",
+                "revision": 1
+              },
+              "attemptRef": {
+                "kind": "attempt",
+                "id": "at1",
+                "revision": 1
+              },
+              "payload": {
+                "count": 1,
+                "ok": true,
+                "toolArguments": {
+                  "name": "echo"
+                }
+              },
+              "payloadSchemaVersion": 1,
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "prevDigest": null
+            },
+            "telemetry": {
+              "schemaVersion": 1,
+              "projectionKind": "telemetry",
+              "source": {
+                "eventId": "evt-std",
+                "streamRef": {
+                  "kind": "event-stream",
+                  "id": "es1",
+                  "revision": 1
+                },
+                "sequence": "1"
+              },
+              "health": "gap",
+              "accepted": false
+            }
+          }
+        },
+        "businessCommit": 1,
+        "appendLength": 0
+      }
+    }
+  ]
+}
