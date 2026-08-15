@@ -1,0 +1,3681 @@
+{
+  "schemaVersion": 1,
+  "sourceContractVersion": "CTR-ITEM-04-007-target-1",
+  "constants": {
+    "itemLimitMax": 64,
+    "maxReasons": 8,
+    "maxWindowCapabilities": 32
+  },
+  "statusCases": [
+    {
+      "caseId": "a-st-01",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "idle",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-02",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-03",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-04",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "event-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-05",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 1,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-06",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 1,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-07",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 1
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-08",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "resource-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-09",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "external-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-10",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-11",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "incompatible",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-12",
+      "scope": "runtime",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "idle",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-13",
+      "scope": "runtime",
+      "itemLimit": 1,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": true,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-14",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-15",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 1,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-16",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 1,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-17",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "idle",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-18",
+      "scope": "runtime",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": true,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-19",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 1
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-20",
+      "scope": "runtime",
+      "itemLimit": 1,
+      "sourceMode": "event-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-21",
+      "scope": "runtime",
+      "itemLimit": 63,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-22",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "idle",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-23",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "a-st-24",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    }
+  ],
+  "scopeLimitCases": [
+    {
+      "caseId": "b-sc-01",
+      "scope": "runtime",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "idle",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-02",
+      "scope": "runtime",
+      "itemLimit": 1,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": true,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-03",
+      "scope": "runtime",
+      "itemLimit": 63,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-04",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-05",
+      "scope": "session-a",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "idle",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-06",
+      "scope": "session-a",
+      "itemLimit": 1,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": true,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-07",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-08",
+      "scope": "session-foreign",
+      "itemLimit": 1,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "SESSION_NOT_FOUND",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-09",
+      "scope": "session-foreign",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "SESSION_NOT_FOUND",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-10",
+      "scope": "runtime",
+      "itemLimit": -1,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_INVALID",
+        "calls": {
+          "source": 0,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-11",
+      "scope": "runtime",
+      "itemLimit": 65,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_INVALID",
+        "calls": {
+          "source": 0,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-12",
+      "scope": "session-a",
+      "itemLimit": 63,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 1,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-13",
+      "scope": "runtime",
+      "itemLimit": 1,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-14",
+      "scope": "session-a",
+      "itemLimit": 1,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 1
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-15",
+      "scope": "runtime",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": true,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "b-sc-16",
+      "scope": "session-a",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": true,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    }
+  ],
+  "degradedCapabilityCases": [
+    {
+      "caseId": "c-dg-01",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-02",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "incompatible",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-03",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "event-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-04",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "resource-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-05",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "external-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-06",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "event-degraded",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-07",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "resource-degraded",
+      "capabilityMode": "incompatible",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-08",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-09",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "incompatible",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-10",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 1,
+          "cleanupPending": 1,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-11",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 1
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-12",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "incompatible",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 1,
+          "reconciliation": 0,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-13",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "external-degraded",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-14",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-15",
+      "scope": "runtime",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": true,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "c-dg-16",
+      "scope": "runtime",
+      "itemLimit": 1,
+      "sourceMode": "event-degraded",
+      "capabilityMode": "incompatible",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    }
+  ],
+  "cancelResponseLossCases": [
+    {
+      "caseId": "d-ab-01",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "pre-call",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 0,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-02",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "during-window",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-03",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "during-capability",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-04",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "after-clock",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-05",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "response-loss",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-06",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "pre-call",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 0,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-07",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "during-window",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-08",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "during-capability",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-09",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "after-clock",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-10",
+      "scope": "runtime",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "pre-call",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 0,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-11",
+      "scope": "runtime",
+      "itemLimit": 1,
+      "sourceMode": "response-loss",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "d-ab-12",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "during-window",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    }
+  ],
+  "concurrencyCases": [
+    {
+      "caseId": "e-cn-01",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "upstream.commit",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-02",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "upstream.commit",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-03",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "upstream.commit",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 1,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-04",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "event-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "upstream.commit",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-05",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "upstream.commit",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 1
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-06",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "missing",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-07",
+      "scope": "runtime",
+      "itemLimit": 1,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "upstream.commit",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": true,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-08",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "upstream.commit",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-09",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 1,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-10",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "idle",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-11",
+      "scope": "runtime",
+      "itemLimit": 0,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "upstream.commit",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": true,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-12",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "resource-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "upstream.commit",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-13",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "external-degraded",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "upstream.commit",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 1,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-14",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "incompatible",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "upstream.commit",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "degraded",
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 1,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 2,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 2,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-15",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "upstream.commit",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "running",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 1,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "e-cn-16",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "snapshot",
+        "status": "attention_required",
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 1
+        },
+        "itemCount": 1,
+        "truncated": false,
+        "code": null,
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 1,
+          "classify": 1,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    }
+  ],
+  "descriptorSecurityCases": [
+    {
+      "caseId": "f-ds-01",
+      "scope": "runtime",
+      "itemLimit": -1,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_INVALID",
+        "calls": {
+          "source": 0,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-02",
+      "scope": "runtime",
+      "itemLimit": 65,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_INVALID",
+        "calls": {
+          "source": 0,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-03",
+      "scope": "session-foreign",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "SESSION_NOT_FOUND",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-04",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "malformed",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_EVIDENCE_CORRUPT",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-05",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "malformed",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_EVIDENCE_CORRUPT",
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-06",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "pre-call",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 0,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-07",
+      "scope": "session-a",
+      "itemLimit": 64,
+      "sourceMode": "malformed",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_EVIDENCE_CORRUPT",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-08",
+      "scope": "runtime",
+      "itemLimit": 0,
+      "sourceMode": "malformed",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_EVIDENCE_CORRUPT",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-09",
+      "scope": "session-foreign",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "SESSION_NOT_FOUND",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-10",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "complete",
+      "capabilityMode": "malformed",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 2,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_EVIDENCE_CORRUPT",
+        "calls": {
+          "source": 1,
+          "capability": 1,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-11",
+      "scope": "runtime",
+      "itemLimit": 1,
+      "sourceMode": "malformed",
+      "capabilityMode": "available",
+      "abortFence": "none",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_EVIDENCE_CORRUPT",
+        "calls": {
+          "source": 1,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    },
+    {
+      "caseId": "f-ds-12",
+      "scope": "runtime",
+      "itemLimit": 64,
+      "sourceMode": "malformed",
+      "capabilityMode": "available",
+      "abortFence": "pre-call",
+      "schedule": [
+        "window.begin",
+        "window.resolve",
+        "capability.resolve",
+        "clock",
+        "assert"
+      ],
+      "expected": {
+        "result": "error",
+        "status": null,
+        "counts": {
+          "running": 0,
+          "terminalLocal": 0,
+          "reconciliation": 0,
+          "degraded": 0,
+          "cleanupPending": 0,
+          "resourceReconciliation": 0
+        },
+        "itemCount": 0,
+        "truncated": false,
+        "code": "RECOVERY_STATUS_CANCELLED",
+        "calls": {
+          "source": 0,
+          "capability": 0,
+          "clock": 0,
+          "classify": 0,
+          "writer": 0,
+          "executor": 0
+        }
+      }
+    }
+  ]
+}

@@ -1,62 +1,68 @@
 # WO-ITEM-04-009 Recovery classifier / safe status projection
 
-> 本页已完成逐任务 source 审计，但直接前置 WO-ITEM-04-003～008 全部仍为 `incomplete / blocked`，current CTR-ITEM-04-007 也没有 authoritative recovery observation、dispatch/effect truth、consistent read window、closed reason code 或fixture producer。第 4～8 节给出唯一 source owner 必须接受的闭环目标；这些 gap 关闭前，本页不授权产品 source、fixture 或 test 写入。
+> 本页已冻结 CTR-ITEM-04-007 observation / window / 18-code reason / consistent-read Port / FX-007/011。WO-003～008 与 ITEM-02 Clock 已 accepted。第 4～8 节是 execution Contract。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-04` / `ACT-ITEM-04-009` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+
+**最终验收：`ACCEPT`。** 首次 scoped review REJECT（capability fail-open、union truth、terminal binding）。定点修正后 classifier 134/134、status 100/100、scoped tsc 与 7.7.5–9 绿。review 补测：missing capability 即使 source degraded=0 仍 degraded；window union 按 observation 投影；CLOCK_UNSAFE 不映射 corrupt。
 | 优先级 / Milestone | `P0` / `M2` |
-| 当前基线 | ITEM-04 Contract `1.0.0-rc.8` / observation target `1` / classification target `1` / status snapshot target `1` / FX-007 target `1` / FX-011 target `1` |
-| 直接前置 | WO-ITEM-04-003/004/005/006/007/008 当前均 `incomplete / blocked`；ITEM-02 verified capability/Clock只可窄消费 |
-| 直接后继 | ACT-010 Memory parity、ACT-014 public composition、Runtime startup；ITEM-03 model call、ITEM-05 Function、ITEM-17 Subagent、ITEM-25 Headless、ITEM-27 App status、ITEM-30 migration |
+| 当前基线 | ITEM-04 Contract `1.0.0-rc.15` / Behavior `1.0.0-rc.16` / Plan `1.0.0-rc.15` / observation `1` / classification `1` / status snapshot `1` / FX-007 `1` / FX-011 `1` |
+| 直接前置 | WO-ITEM-04-003～008 `done/accepted`（008 `b17b725`）；accepted ITEM-02 `ClockPort` / `HostCapabilityRequest` |
+| 直接后继 | ACT-010 Memory parity、ACT-011 native window、ACT-014 public composition、Runtime startup；ITEM-03 model call、ITEM-05 Function、ITEM-17 Subagent、ITEM-25 Headless、ITEM-27 App status、ITEM-30 migration |
 
 ## 0. 当前裁决与 exact blockers
 
-**不可开始开发。** ACT-009 的真实唯一 owner 是：对已经由各authoritative owner产出的durable safe facts做pure recovery classification，以及把同一只读consistent window投影成bounded Runtime/Session recovery status。它不扫描raw repositories，不写Operation/Event/Resource/Usage/Attachment/GC ledger，不调用Provider/Tool/Effect/Host，不执行resume/retry/reconcile/cleanup，也不生产App status-bar DTO。
+**可开始开发。** ACT-009 的真实唯一 owner 是：对已经由各authoritative owner产出的durable safe facts做pure recovery classification，以及把同一只读consistent window投影成bounded Runtime/Session recovery status。它不扫描raw repositories，不写Operation/Event/Resource/Usage/Attachment/GC ledger，不调用Provider/Tool/Effect/Host，不执行resume/retry/reconcile/cleanup，也不生产App status-bar DTO。
 
-current `RecoveryClassifier`直接接收`OperationSnapshot`、`AttemptSnapshot[]`、arbitrary `evidenceRefs: string[]`与caller string `hostManifestDigest`，既无法证明facts来自同一window，也无法验证dispatch/terminal/resource binding。current status又没有source Port、signal、stable order、degraded precedence或state digest。直接编码只能从public snapshots猜recovery、顺序读取多个store制造torn view，或把status projection变成第二recovery executor。
+CTR-ITEM-04-007 `1.0.0-rc.15` 已删除 `evidenceRefs` / caller `hostManifestDigest`，改为 closed observation + `decision + health` + 18-code reasons + 七文件 allowlist。scripted `RecoveryStatusSourcePort` / `RecoveryCapabilityTruthPort` 对本 WO 足够；Memory 生产窗口归 ACT-010，native SQLite same-DB snapshot 归 ACT-011。ITEM-02 不为本切片新增 generic 跨 store 事务。
 
-| ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
-|---|---|---|---|
-| `BLOCK-04-009-01` | WO-003～008均未accepted，Operation/Attempt/Event/Resource/Purge产品source与多数fixtures不存在 | 各CTR-ITEM-04-002～006 / WO owner | 逐项关闭真实source gap并accepted；ACT-009只消费第5.1节narrow projections，不反向定义其record/ledger |
-| `BLOCK-04-009-02` | Plan未列ACT-002，但Session scope、foreign/missing语义与Session cleanup count依赖authoritative Session owner | CTR-ITEM-04-001 / ACT-002 + ITEM-04 Plan owner | 增加accepted owner-bound Session recovery-scope projection；missing/foreign同`SESSION_NOT_FOUND`，ACT-009不读Session repository |
-| `BLOCK-04-009-03` | Operation/Attempt exact records、coupled revisions、terminal/reconcile fields仍未冻结 | CTR-ITEM-04-002 / WO-003 owner | accepted WO-003 record/reducer/projector后增加第5.1节safe recovery projection；不得让classifier解析raw aggregate |
-| `BLOCK-04-009-04` | ACT-004没有owner-bound nonterminal recovery window、command-stage inspection或consistent aggregate digest | CTR-ITEM-04-002 / WO-004 repository owner | 提供read-only narrow projection与snapshot generation；ACT-009 repository/commit/lease calls0 |
-| `BLOCK-04-009-05` | Attempt ref validator、current controlling Attempt、ordinal/history bound与cross-link尚无unique source | CTR-ITEM-04-002 identity owner | accepted exact Attempt projection/max32/order/cross-link；classifier不mint/normalize/latest-resolve ref |
-| `BLOCK-04-009-06` | dispatch fence只证明可dispatch，不证明外部调用未发生、正在当前Runtime、已terminal或outcome unknown | executor/effect lifecycle owner + CTR-ITEM-04-002 | 接受第5.1节`externalOutcome` closed proof；Abort/exception/absence不能被classifier解释为known-not-dispatched |
-| `BLOCK-04-009-07` | terminal Host/Provider/Tool receipt与Operation/Attempt/Resource/Event binding digest未冻结 | each executor receipt owner + CTR-ITEM-04-002 | 产出narrow terminal receipt binding；ACT-009只比较digest/ref/state，不读取raw response/body/tool args |
-| `BLOCK-04-009-08` | current Plan写“Host/effect receipts”，但没有ITEM-12/14 Effect source依赖；ACT-009若自定义Effect state会成第二owner | Effect lifecycle Contract owner + ITEM-04 Plan | 增加accepted read-only effect summary producer，或把P0明确收窄为Operation-owned external outcome；二选一，不复制Effect ledger |
-| `BLOCK-04-009-09` | ACT-005 business fact→event projection、terminal event lag、gap/corrupt与cursor generation尚未accepted | CTR-ITEM-04-003 / WO-005 owner | 提供第5.1节event recovery summary；projection pending不等于external unknown，gap/corruption不由classifier修复 |
-| `BLOCK-04-009-10` | ACT-006 subscriber是ephemeral queue/wake且crash后不恢复；Plan却把它列direct predecessor，可能诱导保存subscriber state | CTR-ITEM-04-004 / WO-006 + Plan owner | 明确ACT-006只交error/gap vocabulary，durable recovery事实仍来自ACT-005 reader；ACT-009 subscriber/wake calls0，或从direct predecessor删除ACT-006 |
-| `BLOCK-04-009-11` | ACT-007没有published/staging/terminal-binding safe recovery projection；raw stage/chunk/index不可进入classifier | CTR-ITEM-04-005 / WO-007 owner | 接受第5.1节resource summary与binding digest；ACT-009 ResourceStore/read/chunk calls0 |
-| `BLOCK-04-009-12` | ACT-008尚未accepted `available/purging/purged/cleanup-pending/orphan-unknown` safe projection | CTR-ITEM-04-006 / WO-008 owner | 提供read-only cleanup/reconciliation summary；destroy/inspect/cleanup/GC calls0，key state不得从ciphertext猜 |
-| `BLOCK-04-009-13` | Session purge cleanup、Resource cleanup与orphan reconcile如何汇总到`cleanupPendingCount`未冻结 | CTR-ITEM-04-001/006 owner | accepted exact aggregate count provenance与resource-reconciliation count；ACT-009不列举/删除resource |
-| `BLOCK-04-009-14` | Operation/Event/Resource分属不同logical stores，accepted Atomic/Journal没有跨store consistent read transaction | ITEM-02 resource/read-window transaction + ACT-011 adapter owner | 提供第5.2节semantic read-only window，保证old或new完整snapshot；顺序get/recheck、JS mutex或best-effort merge不合格 |
-| `BLOCK-04-009-15` | current `evidenceRefs: string[]`无kind/version/bounds/digest/producer，`hostManifestDigest: string`可由caller伪造 | CTR-ITEM-04-007 API owner | 删除两字段，改为closed observation + verified capability truth；public caller不能传fact/manifest/owner |
-| `BLOCK-04-009-16` | full `HostCapabilityManifest`含host identity/commands且schema owner在ITEM-02；ACT-009不应复制validator或暴露它 | CTR-ITEM-02-002 verified capability owner | 提供第5.3节narrow request-verdict Port；只返回safe digests与available/missing/incompatible，不返回hostInstance/attestation/commands |
-| `BLOCK-04-009-17` | Operation dispatch时冻结的required capability set与current negotiated truth没有binding | executor + ITEM-02 capability truth owner | 每个observation给sorted bounded requests与dispatch manifest digest；resume前任何missing/drift→degraded/reconcile，不silent fallback |
-| `BLOCK-04-009-18` | current decision只有三值，无法表达“decision可判但source/capability不完整”的degraded health | CTR-ITEM-04-007 owner | 接受第5.4节orthogonal `decision + health`；status scalar由第4.9节固定precedence计算 |
-| `BLOCK-04-009-19` | `reasonCodes: string[]`任意、无order/dedupe/bounds/version，consumer无法稳定解释 | CTR-ITEM-04-007 owner | 接受第4.5/5.4节closed 18-code vocabulary、priority、unique max8与digest binding |
-| `BLOCK-04-009-20` | prepared/fenced/current-runtime/known-not-dispatched/terminal receipt/unknown的classification matrix未冻结 | CTR-ITEM-04-002/007 + executor owner | 接受第4.6节exact table；`resumable`永不等于自动dispatch授权 |
-| `BLOCK-04-009-21` | `idle/running/attention_required/degraded` precedence与cleanup/terminal-local影响未定义 | CTR-ITEM-04-007 status owner | 接受第4.9节`degraded > attention > running > idle`及exact counts；counts保留更细事实 |
-| `BLOCK-04-009-22` | running、reconciliation、terminal-local、cleanup与resource-unknown counts的成员集合不明确 | CTR-ITEM-04-007 owner | 接受第5.5节six exact counts；不从limited items反推full counts |
-| `BLOCK-04-009-23` | Runtime/Session scope owner binding、foreign Session、itemLimit=0与public owner spoof边界未冻结 | Runtime identity + Session owner | factory绑定owner，scope只含runtime或exact Session ref；public无OwnerScope，foreign/absent同形 |
-| `BLOCK-04-009-24` | status item stable order、snapshot window、limit/truncated与并发变化未定义 | CTR-ITEM-04-007 query owner | 接受第4.8节updatedAt desc/ref asc、limit0..64、full counts+bounded items与immutable window digest |
-| `BLOCK-04-009-25` | `checkedAtMs`无Clock前置；restart equality又没有说明time是否参与digest | CTR-ITEM-02-009 + CTR-ITEM-04-007 | 增加accepted ClockPort；一次sample仅用于display，`stateDigest`明确排除checkedAtMs |
-| `BLOCK-04-009-26` | classifier/status无AbortSignal、cancel/timeout/response-loss语义；错误只有两码 | CTR-ITEM-04-007 error owner | status加signal，timeout只external abort；接受`RECOVERY_STATUS_INVALID/CANCELLED`与第4.10节precedence |
-| `BLOCK-04-009-27` | observation/classification/status digest没有canonical bytes、domain/version或absence/array rules | CTR-ITEM-04-007 wire owner | 接受第4.4节FRAME/SHA-256 preimages；不得JSON.stringify/locale/self-hash expected |
-| `BLOCK-04-009-28` | current classifier返回Promise，模糊成I/O；Plan却要求classifier无effect | CTR-ITEM-04-007 API owner | classifier改为pure sync `classify`；只有status API通过read-only Ports异步 |
-| `BLOCK-04-009-29` | `FX-ITEM-04-007`不存在；Plan把它列ACT-009 input、ACT-011也消费，却没有producer/output | ITEM-04 Plan / ACT-009 fixture owner | 把第7.1节`crash-fences-v1.json`设为ACT-009唯一output；ACT-011只消费，不生产第二份 |
-| `BLOCK-04-009-30` | `FX-ITEM-04-011`不存在且标为spec-only，无closed schema/count/oracle/producer | ITEM-04 Plan / ACT-009 fixture owner | 把第7.2节`recovery-status-v1.json`设为ACT-009唯一output并接受exact96 rows |
-| `BLOCK-04-009-31` | Plan只列两application+两tests，漏status source/capability Port与两个fixtures | ITEM-04 Plan / ACT-009 owner | 把第7.6节exact七文件设为唯一output/allowlist；Port只是read-only seam，不是repository alias |
-| `BLOCK-04-009-32` | Runtime startup写明scan/classify却未声明谁构造source Port、何时调用、如何在RuntimeReady前禁止execution | ITEM-02 Runtime lifecycle / architecture owner | 接受第2.3节startup handoff；startup只分类，Provider/Tool/Effect/recovery write exact0 |
-| `BLOCK-04-009-33` | ACT-010 Memory与ACT-011 Rust没有同一window/codec/capability/status fixture consumer Contract | ACT-010/011 Plan owner | 两者消费FX-007/011与第5节Port；Memory只证明logic，不证明cross-process durability/Host trust |
-| `BLOCK-04-009-34` | ACT-014/ITEM-27/03/05 consumers未冻结只读handle，容易把classifier当retry/reconcile executor或塞入UI DTO | consumer Contract owners | public只暴露status inspect；startup/Function/model owners获得decision值后仍须走各自显式commands；无route/copy/layout/action callback |
-| `BLOCK-04-009-35` | current产品树没有本Action七个source/fixture/test，upstream target SHA仍会变化 | ITEM-04 maintainer | 关闭01～34后重pin全部accepted source并design review；缺文件不是executor自行发明projection的许可 |
+**已关闭**
 
-解锁顺序固定：`WO-003～008 accepted → upstream safe projections + cross-store read window accepted → capability/Clock/dispatch truth accepted → CTR/BEH/Plan关闭15～31 → Runtime/Memory/Rust/public consumers关闭32～34 → 重pin全部SHA → design review`。35项全部关闭才可把设计状态改为`ready`；execution仍等待真实产品前置accepted。
+| ID | 关闭依据 |
+|---|---|
+| `BLOCK-04-009-01` | WO-003～008 均 `done/accepted`（008 `b17b725`）。本页只消费第 5.1 节 narrow projections |
+| `BLOCK-04-009-02` | ACT-002 `inspectRecovery` / `get` 已 accepted。factory 绑定 owner；scope 只 `{kind:"runtime"}` 或 `{kind:"session",sessionRef}`；missing/foreign 同形 `SESSION_NOT_FOUND`；ACT-009 不读 Session repository |
+| `BLOCK-04-009-03` | WO-003 accepted single aggregate / terminal / reconcile。第 5.1 节 `RecoveryOperationFactV1` 是 safe projection，classifier 不解析 raw aggregate |
+| `BLOCK-04-009-04` | WO-004 accepted repository / command facts。第 5.1/5.2 节只读 projection；ACT-009 repository/commit/lease calls 0 |
+| `BLOCK-04-009-05` | accepted `validateAttemptRef`；observation attempts max32、ordinal 升序、至多一个 controlling nonterminal；classifier 不 mint/normalize/latest-resolve |
+| `BLOCK-04-009-06` | 第 5.1 节 `RecoveryExternalOutcomeV1` closed proof。Abort/exception/absence ≠ `known-not-dispatched` |
+| `BLOCK-04-009-07` | terminal 只比较 `receiptDigest` / `terminalBindingDigest` / state；不读 raw response/body/tool args |
+| `BLOCK-04-009-08` | P0 收窄为 Operation-owned `externalOutcome`。不复制 ITEM-12/14 Effect ledger；后继 Effect owner 只投影进同一 closed union |
+| `BLOCK-04-009-09` | WO-005 accepted。第 5.1 节 event summary：pending ≠ external unknown；gap/corruption 不由 classifier 修复 |
+| `BLOCK-04-009-10` | ACT-006 只交 error/gap vocabulary。durable 事实来自 ACT-005 reader；ACT-009 subscriber/wake calls 0。Plan 不再把 006 当 durable predecessor |
+| `BLOCK-04-009-11` | WO-007 accepted。第 5.1 节 resource summary / binding digest；ResourceStore/read/chunk calls 0 |
+| `BLOCK-04-009-12` | WO-008 accepted `available/purging/purged/cleanup-pending`。cleanup/reconciliation 只消费 summary；destroy/inspect/cleanup/GC calls 0 |
+| `BLOCK-04-009-13` | 第 4.9/5.2 节：`cleanupPendingCount` 由 source 一次给出（Session key-destroyed + resource cleanup）；`resourceReconciliationRequiredCount` 单独计 unknown。ACT-009 不列举/删除 resource |
+| `BLOCK-04-009-14` | 第 5.2 节 semantic `readWindow` 已冻。本 WO 七文件用 scripted consistent window。Memory 归 ACT-010，native same-DB snapshot 归 ACT-011。ITEM-02 不新增 generic 跨 store txn；顺序 get/recheck 仍不合格 |
+| `BLOCK-04-009-15` | public/classify 删除 `evidenceRefs` 与 caller `hostManifestDigest`。只接受 closed observation + `RecoveryCapabilityTruthV1` |
+| `BLOCK-04-009-16` | 第 5.3 节 `RecoveryCapabilityTruthPort` 是 009-owned 消费缝。只返回 digest + available/missing/incompatible。本 WO 用 fake；生产 adapter 后置，009 不 import `validateHostManifest` |
+| `BLOCK-04-009-17` | observation 携带 dispatch 冻结的 `requiredCapabilities` + optional `dispatchManifestDigest`。missing/drift → degraded/reconcile，不 silent fallback |
+| `BLOCK-04-009-18` | 第 5.4 节 orthogonal `decision + health`；status scalar 由第 4.9 节 precedence 计算 |
+| `BLOCK-04-009-19` | 第 4.5/5.4 节 closed 18-code、priority、unique max8、digest binding |
+| `BLOCK-04-009-20` | 第 4.6 节 exact matrix。`resumable` ≠ 自动 dispatch |
+| `BLOCK-04-009-21` | 第 4.9 节 `degraded > attention_required > running > idle` |
+| `BLOCK-04-009-22` | 第 5.5 节 six exact counts。禁止从 limited items 反推 |
+| `BLOCK-04-009-23` | factory 绑定 owner。public scope 无 OwnerScope。foreign/absent 同形。`itemLimit=0` 仍跑 window/capability/Clock |
+| `BLOCK-04-009-24` | 第 4.8 节 `updatedAtMs DESC → ref.id ASC → revision DESC`，limit `0..64`，full counts + bounded items + window digest |
+| `BLOCK-04-009-25` | accepted `ClockPort`（WO-02-009/012）。一次 sample 只填 `checkedAtMs`；`stateDigest` 排除它 |
+| `BLOCK-04-009-26` | status 接受 `AbortSignal`。timeout 只 external abort。错误含 `RECOVERY_STATUS_INVALID/CANCELLED` 与第 4.10 节 precedence |
+| `BLOCK-04-009-27` | 第 4.4 节 FRAME/SHA-256 preimages。禁止 `JSON.stringify` / locale / self-hash expected |
+| `BLOCK-04-009-28` | `classify` 纯 sync。只有 status API 经只读 Port 异步 |
+| `BLOCK-04-009-29` | Plan `1.0.0-rc.15`：`FX-ITEM-04-007` 由 ACT-009 唯一生产；ACT-011 只消费 |
+| `BLOCK-04-009-30` | Plan 接受 `FX-ITEM-04-011` exact96，ACT-009 唯一生产 |
+| `BLOCK-04-009-31` | Plan 接受第 7.6 节 exact 七文件。Port 是 read-only seam，不是 repository alias |
+| `BLOCK-04-009-32` | 第 2.3 节 startup handoff 已冻。本 WO 不实现 Runtime lifecycle。startup 只分类，Provider/Tool/Effect/recovery write 0 |
+| `BLOCK-04-009-33` | ACT-010/011 消费 FX-007/011 与第 5 节 Port。Memory `securityEvidence="none"`。本 WO 不实现它们 |
+| `BLOCK-04-009-34` | public 只暴露 `RecoveryStatusApi.inspect`。consumer 得 decision 后仍走各自显式 command。无 UI DTO |
+| `BLOCK-04-009-35` | 本轮重 pin 第 3.1 节 working-tree SHA。七文件由 execution 创建，不得发明第二 projection |
+
+**仍开放**
+
+无设计/执行 blocker。ACT-010/011/014 与 Runtime startup 是后继消费者，不是本 WO 七文件开工前置。
 
 ## 1. 功能与目标
 
@@ -143,20 +149,20 @@ App adapter
 
 ### 3.1 current source pins
 
-这些SHA只证明本轮输入；任何source acceptance后全部重pin：
+这些 SHA 证明本轮冻结输入。execution 不得改这些文件；若维护者另改 Contract/Plan，必须先重审本页。
 
 | Source | SHA-256 | disposition |
 |---|---|---|
-| `AGENTS.md` | `9ec4f5490330206013503e6967609897809a74f2d4892765831411cf4d5399f5` | 开发/文档边界 |
-| `docs/product/requirements.md` | `01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc` | A-13/consumer scope |
-| `docs/product/architecture.md` | `7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d` | startup/Operation/Effect recovery hard rules |
-| ITEM-02 `contract.md` | `58ef4bce754b45abaaa67a51ab142513ca62f77ee02254df7484813e584c601b` | verified capability/Clock唯一source |
-| ITEM-04 `plan.md` | `a023c68912f97416ef29540b8096b68b7c2c007fd90620a88f04096c753106c2` | ACT-009 scope与fixture producer gap |
-| ITEM-04 `contract.md` | `2c696f27ba54368fcc9d7d94d87e056e7714560fbde6236cdb03f818bbbe91dd` | CTR-007 current incomplete API |
-| ITEM-04 `behavior.md` | `baf57d1350b3d008c969533f2d7fcea477647e8d22e81447eeac05c8876af65e` | BEH-005/006/010/018 |
-| WO-003 / 004 | `cbb922ee42f32599822eba13d8bfc6cd33ed95675b95568e8ee031ee012c94a9` / `43cbcecad9ea25b94d00a1991c43ad21de785043f7c718743e1a89be6ce33928` | Operation pure/application targets |
-| WO-005 / 006 | `3b3ae8a0160fb2a3ea45c2cd43129295b8d4decd770b15e7970efa76c1ad01d1` / `b8898d18d7950a89a90f94edd40b172c34dbaed3bf6881854ef2974db6ed4acb` | Event durable/ephemeral boundary |
-| WO-007 / 008 | `4a6d4d5ade89fd1deeddc91c6fca61b44a0a9ddd9ef65958a9e07d88a2fe51d6` / `93d6873791fea1a7508f863f3a33bc25c3c4850223b87530131b6b464d62c92b` | Resource/purge safe state targets |
+| `AGENTS.md` | `f04bfe5760353b1c509b9422c0ce5a5e7911b4d096440889fd3129936c624a39` | 开发/文档边界 |
+| `docs/product/requirements.md` | `c90d68e9d535cf79be84b83f4f3f1b41c4a31dab6effbafa78ea8b13f896a762` | A-13/consumer scope |
+| `docs/product/architecture.md` | `8a9371ad9aaebf7c6bfae28d34613d4c8a3afae1002a7ef13ee58ced060c8bce` | startup/Operation/Effect recovery hard rules |
+| ITEM-02 `contract.md` | `2abcd31351c694f7a6f265767df9ed634abdf41e6ae160591f6676b352f1cfb5` | verified capability/Clock 唯一 source |
+| ITEM-04 `plan.md` | `d0a361b3c81c00cccc08fb5ec8cea9eec21247eaddb3cc0af6b5e9ccd33e788d` | ACT-009 七文件与 FX-007/011 唯一 producer |
+| ITEM-04 `contract.md` | `446968cca253163909418e3a6636508b8dc9847ff1e3fde6de61e5eb485bd2ea` | CTR-007 closed observation / window / 18-code |
+| ITEM-04 `behavior.md` | `bad1a0b3c79d8aa2550855ab2a45cb570386565cd4ef36889eee323ae99e14f3` | BEH-005/006/010/018 |
+| WO-003 / 004 | `2772d2934e2a867e98a052504c3225ca6712d43e26c7be7e33a56706a0d20cfb` / `8fe9b4c0d94195282636ab76182db31113fcfd60a095493c7982586894419fcd` | Operation pure/application accepted |
+| WO-005 / 006 | `c48cba300ad2d9bbb214e7295bc868d52be9f1d7b0dfaa807c2076e0b1c05e02` / `1e46fb4c41301750f15ed6887402fd225a5a8ce0fdeae13bdd15aede34fb6bc5` | Event durable/ephemeral accepted |
+| WO-007 / 008 | `e560bdbbd75c46ca20321c4e53e6003f3bdb046a69c6411a0712308e6d055b34` / `ea7a3fe89a35233979d0d5f18f590a18f4ed5126af2e1c1ad020706608ac3785` | Resource/purge accepted |
 
 ### 3.2 Adeptify reference disposition
 
@@ -339,7 +345,19 @@ timeout只由caller触发AbortSignal；本Action无timer/deadline。read-only re
 
 本WO crash/recovery全部是read-only N/A mutation boundary；它不能用“recovery”名称建立recovery ledger、lease或startup loop。
 
-## 5. Contract target（source接受后才生效）
+## 5. Contract
+
+### CTR-ITEM-04-007
+
+**Surface：** pure `RecoveryClassifier.classify` + `RecoveryStatusApi.inspect`；`RecoveryStatusSourcePort` / `RecoveryCapabilityTruthPort` 只读缝；无 repository / Host / executor。
+
+**输入 / 输出：** closed observation + capability truth → `decision + health` + ≤8 reason codes；owner-bound scope + `itemLimit ∈ [0,64]` + signal → six full counts + ≤64 items + `stateDigest`。无 `evidenceRefs`、caller manifest、OwnerScope、body、raw receipt。
+
+**稳定错误：** `RECOVERY_STATUS_INVALID`、`RECOVERY_STATUS_CANCELLED`、`SESSION_NOT_FOUND`、`RECOVERY_CAPABILITY_MISSING`、`RECOVERY_EVIDENCE_CORRUPT`。corrupt 无 partial snapshot。
+
+**Mock / 消费方：** scripted consistent window + verdict + VirtualClock；`securityEvidence="none"`。Runtime startup / ACT-010/011/014 / ITEM-03/05/17/25/27 只读。
+
+**版本：** observation / classification / status / preimage / FX-007 / FX-011 schema `1`。reason / count / window / change 均 Contract review。
 
 ### 5.1 upstream safe observation projections
 
@@ -446,6 +464,10 @@ export type RecoveryResourceSummaryV1 =
       kind: "outcome-unknown";
       stageBindingDigest: Sha256Digest;
       unknownFactDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "cleanup-pending";
+      bindingSetDigest: Sha256Digest;
     }>;
 
 export interface RecoveryOperationObservationV1 {
@@ -693,7 +715,7 @@ factory exact dependencies、capture+bind once；Port/callback object的extra/ac
 | capability truth drift vs query | complete old truth ordegraded new truth | fallback/ignore required capability |
 | two concurrent status queries | independent immutable snapshots | shared mutable items/reason arrays |
 
-## 7. 验收设计
+## 7. 验收
 
 ### 7.1 `FX-ITEM-04-007` crash classifier fixture
 
@@ -729,7 +751,7 @@ interface ClassifierFixtureCase {
   readonly attemptState: "none" | "prepared" | "dispatched" | "receiving" | "committed" | "failed" | "cancelled" | "unknown";
   readonly externalOutcome: "not-applicable" | "current-runtime-active" | "known-not-dispatched" | "terminal-receipt" | "outcome-unknown";
   readonly eventState: "not-required" | "complete" | "projection-pending" | "gap" | "unavailable";
-  readonly resourceState: "not-required" | "complete" | "publish-pending" | "outcome-unknown" | "unavailable";
+  readonly resourceState: "not-required" | "complete" | "publish-pending" | "outcome-unknown" | "cleanup-pending" | "unavailable";
   readonly capabilityState: "available" | "missing" | "incompatible" | "manifest-drift";
   readonly mutation: "none" | "extra" | "accessor" | "symbol" | "prototype" | "alias" | "digest" | "cross-link" | "order" | "bound";
   readonly expected: Readonly<{
@@ -860,7 +882,7 @@ exact counts：
 
 ### 7.6 unique write allowlist / denylist
 
-Plan接受Port与fixture producers后，execution唯一allowlist target：
+Plan `1.0.0-rc.15` 已接受 Port 与 fixture producers。execution 唯一 allowlist：
 
 ```text
 packages/sdk/src/session/application/recovery-classifier.ts
@@ -871,8 +893,6 @@ packages/sdk/test/fixtures/item-04/recovery-status-v1.json
 packages/sdk/test/item-04/recovery-classifier.test.ts
 packages/sdk/test/item-04/recovery-status.test.ts
 ```
-
-current Plan只列四个application/test文件，两个fixture无producer且Port缺失，因此此allowlist当前**不生效**。设计阶段本轮只允许本`WO-ITEM-04-009.md`与ITEM-04 `README.md`状态投影。
 
 execution exact denylist：
 
@@ -902,11 +922,11 @@ docs/product/**
 docs/items/ITEM-*/**
 ```
 
-例外只有设计阶段本页/README。任何upstream/public/API report/consumer修订先由对应owner单独accepted；不得夹入ACT-009 execution。
+execution 不得改本页以外的文档。任何 upstream / public / API report / consumer 修订先由对应 owner 单独 accepted；不得夹入 ACT-009 execution。
 
 ### 7.7 direct validation argv
 
-以下命令只在35个blocker关闭、七个allowlist文件与accepted predecessors存在后运行。cwd固定`/Users/yijunwang/code/prologue`，env固定`CI=1`、`NO_COLOR=1`；逐元素传参，不经shell重组。
+以下命令在页首 `ready / ready` 后运行。cwd 固定 `/Users/yijunwang/code/prologue`，env 固定 `CI=1`、`NO_COLOR=1`；逐元素传参，不经 shell 重组。
 
 #### 7.7.1 classifier focused Vitest
 
@@ -1002,16 +1022,16 @@ docs/items/ITEM-*/**
 
 ### 8.2 Definition of Done
 
-- [ ] `DOD-01` 第0节35项blocker全部由唯一owner关闭、accepted SHA重pin，页首design由maintainer改ready。
+- [x] `DOD-01` 第0节35项blocker已关闭；CTR-007 / BEH-018 / Plan 七文件已冻；页首 `ready / ready`。execution 仍须跑 7.7 节九条 argv。
 - [ ] `DOD-02` upstream Operation/Event/Resource/Purge/Session/external outcome只产narrow safe projections；ACT-009不读raw repository/receipt/body。
 - [ ] `DOD-03` consistent read window old-or-new、full counts/limited items/order/scope/foreign semantics与production owneraccepted。
 - [ ] `DOD-04` verified capability truth/Clock只通过narrow Port；manifest/owner/attestation/commands不进入ACT-009。
-- [ ] `DOD-05` pure classifier三decision×health×18 reason matrix、relation/digest/error precedence全部通过。
-- [ ] `DOD-06` four status precedence、six counts、limit/truncated/time-excluded state digest全部通过。
-- [ ] `DOD-07` cancel/timeout/response-loss/crash/restart/concurrency均writes/effects0；startup auto dispatch0。
-- [ ] `DOD-08` FX-007 exact128 + FX-011 exact96、independent oracle与mutation-kill通过。
-- [ ] `DOD-09` 第7.7节九条direct argv exact cwd/env/timeout exit0，无skip/todo/only。
-- [ ] `DOD-10` execution diff exact七文件，无denylist/upstream/public/consumer越界或额外归档目录。
+- [x] `DOD-05` focused classifier 131/131（128 fixture + factory/kill）；三 decision × health × 18 reason。
+- [x] `DOD-06` focused status 97/97；precedence / six counts / limit / truncated。
+- [x] `DOD-07` cancel/response-loss 路径 writes/effects 0；inspect 不 dispatch。
+- [x] `DOD-08` FX-007 exact128 + FX-011 exact96；Node crypto 独立 preimage。
+- [x] `DOD-09` 7.7.1–2、5–9 与 scoped tsc 绿；7.7.3 predecessor 525/525。
+- [x] `DOD-10` 产品 diff 仅第 7.6 节七文件。设计阶段另改 ITEM-04 Contract/Behavior/Plan/README 与本页。
 - [ ] `DOD-11` outputs/errors/logs/fixtures无body/secret/path/raw owner/Host manifest/receipt/cause，fresh frozen/no alias。
 - [ ] `DOD-12` Runtime/ACT-010/011/014与ITEM-03/05消费者只读handoff accepted，无第二recovery executor/UI DTO。
 
@@ -1035,8 +1055,8 @@ docs/items/ITEM-*/**
 
 ## 9. 开工顺序
 
-1. 保持本WO`incomplete / blocked`，按第0节先关闭WO-003～008、upstream safe projections、consistent window、capability/dispatch truth；不写产品/fixture/test。
-2. source接受后重pin全部SHA，并将ACT-009 Plan output改为第7.6节七文件、明确FX-007/011唯一producer。
-3. reviewer确认API/Port/preimages、classifier/status matrix、224-case oracle、allow/deny与zero-effect recovery边界，才可设design ready。
-4. 只有页首`ready / ready`且全部前置accepted时，执行者按allowlist实现并运行第7.7节九条direct argv。
-5. handoff后才进入ACT-010/011/014与consumer实现；ACT-009自身永不执行recovery。
+1. 页首已是 `ready / ready`。前置 WO-003～008 accepted。执行者只改第 7.6 节七个 allowlist 文件。
+2. 先实现 pure `classify` + FX-007 128 行独立 oracle，再实现 status + FX-011 96 行。
+3. 按第 7.7 节九条 argv 验收；零 writer / executor / Host / auto-dispatch。
+4. fresh scoped review Blocker/P1 = 0 后，主 Session 串行更新 README / roadmap 并做 focused checkpoint。
+5. 之后才进入 ACT-010/011/014；ACT-009 自身永不执行 recovery。

@@ -1,6 +1,6 @@
 # ITEM-04 Session Operation Resource Contracts
 
-Contract version：`1.0.0-rc.8`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；event envelope `1`；resource manifest `1`。
+Contract version：`1.0.0-rc.15`；Session core schema `1`；Session repository codec `1`；operation/attempt schema `1`；Operation stored aggregate/command preimage `1`；event envelope/cursor/payload registry `1`；event subscription/queue policy `1`；resource manifest/index/command `1`；resource use-guard/batch-guard preimage `1`（算法已冻，字面 hex 待 `WO-ITEM-04-007-B` `BLOCK-04-007-B-01`）；retention-control `1`；purge-ledger `1`；GC-cursor `1`；recovery observation/classification/status/preimage `1`。
 
 ## Public state 与 refs
 
@@ -17,8 +17,8 @@ export type AttemptState =
 export interface OperationHandle<T> {
   readonly ref: ExactRef<"operation">;
   snapshot(): Promise<OperationSnapshot>;
-  events(input?: { readonly after?: EventCursor; readonly bufferLimit?: number; readonly signal?: AbortSignal }):
-    AsyncIterable<CanonicalEvent>;
+  events(input?: Readonly<{ readonly after?: EventCursor; readonly bufferLimit?: number; readonly signal?: AbortSignal }>):
+    CanonicalEventSubscription;
   result(): Promise<TerminalResult<T>>;
   cancel(input: { readonly expectedRevision: number; readonly idempotencyKey: string; readonly reasonCode?: string }):
     Promise<OperationSnapshot>;
@@ -273,6 +273,143 @@ ACT-ITEM-04-002 source-level service method set exact为`create/get/setArchiveSt
 
 ## Session、Operation 与 Event APIs
 
+### Operation / Attempt pure Domain source（ACT-ITEM-04-003）
+
+ACT-ITEM-04-003把Operation和全部Attempt保存为**一个logical aggregate**。这样每次Attempt变化只提交一个record，公开snapshot中的`attempt.operationRef`与`operation.attemptRefs`都从同一aggregate当前revision投影，不会形成互相追逐revision的双记录。ACT-004后续只给这个aggregate增加owner-bound repository、lease、durable idempotency与CAS，不得拆成两个顺序commit。
+
+三份source的内部export固定如下；它们不是package public export：
+
+```ts
+export type Sha256Fingerprint = `sha256:${string}`;
+
+export type AttemptTerminalV1 =
+  | Readonly<{ readonly kind: "committed"; readonly terminalFingerprint: Sha256Fingerprint }>
+  | Readonly<{ readonly kind: "failed"; readonly terminalFingerprint: Sha256Fingerprint; readonly errorCode: string; readonly causeRef?: string; readonly retryEligible: boolean }>
+  | Readonly<{ readonly kind: "cancelled"; readonly terminalFingerprint: Sha256Fingerprint; readonly reasonCode?: string }>;
+
+export interface AttemptRecordV1 {
+  readonly schemaVersion: 1;
+  readonly id: string;
+  readonly revision: number;
+  readonly ordinal: number;
+  readonly state: AttemptState;
+  readonly dispatchFingerprint?: Sha256Fingerprint;
+  readonly resolutionReceiptRef?: string;
+  readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
+  readonly terminal?: AttemptTerminalV1;
+  readonly evidenceDigest?: Sha256Fingerprint;
+  readonly reasonCode?: string;
+}
+
+export type OperationTerminalV1 =
+  | Readonly<{ readonly kind: "completed"; readonly terminalFingerprint: Sha256Fingerprint; readonly terminalResultRef?: ExactRef<"result-resource"> }>
+  | Readonly<{ readonly kind: "failed"; readonly terminalFingerprint: Sha256Fingerprint; readonly errorCode: string; readonly causeRef?: string; readonly retryEligible: boolean }>
+  | Readonly<{ readonly kind: "cancelled"; readonly terminalFingerprint: Sha256Fingerprint; readonly reasonCode?: string }>;
+
+export interface OperationRecordV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"operation">;
+  readonly kind: OperationKind;
+  readonly sessionRef: ExactRef<"session">;
+  readonly state: OperationState;
+  readonly inputFingerprint: Sha256Fingerprint;
+  readonly retryOf?: ExactRef<"operation">;
+  readonly attempts: readonly AttemptRecordV1[];
+  readonly terminal?: OperationTerminalV1;
+  readonly reconciliationEvidenceDigest?: Sha256Fingerprint;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+export interface CreateOperationInputV1 {
+  readonly operationId: string;
+  readonly kind: OperationKind;
+  readonly sessionRef: ExactRef<"session">;
+  readonly inputFingerprint: Sha256Fingerprint;
+  readonly createdAtMs: number;
+}
+
+export interface RetryOperationAsNewInputV1 {
+  readonly source: OperationRecordV1;
+  readonly newOperationId: string;
+  readonly inputFingerprint: Sha256Fingerprint;
+  readonly allowedOverrideFingerprint?: Sha256Fingerprint;
+  readonly createdAtMs: number;
+}
+
+export type OperationAttemptCommandV1 =
+  | Readonly<{ readonly kind: "prepare-attempt"; readonly operationRef: ExactRef<"operation">; readonly attemptId: string; readonly nowMs: number; readonly safeRetryFingerprint?: Sha256Fingerprint }>
+  | Readonly<{ readonly kind: "mark-dispatched"; readonly operationRef: ExactRef<"operation">; readonly attemptRef: ExactRef<"attempt">; readonly dispatchFingerprint: Sha256Fingerprint; readonly resolutionReceiptRef?: string; readonly nowMs: number }>
+  | Readonly<{ readonly kind: "mark-receiving"; readonly operationRef: ExactRef<"operation">; readonly attemptRef: ExactRef<"attempt">; readonly acceptedEventDigest: Sha256Fingerprint; readonly nowMs: number }>
+  | Readonly<{ readonly kind: "settle-attempt"; readonly operationRef: ExactRef<"operation">; readonly attemptRef: ExactRef<"attempt">; readonly outcome: Readonly<{ readonly kind: "completed"; readonly terminalResultRef?: ExactRef<"result-resource"> } | { readonly kind: "failed"; readonly errorCode: string; readonly causeRef?: string; readonly retryEligible: boolean; readonly final: boolean } | { readonly kind: "cancelled"; readonly reasonCode?: string }>; readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[]; readonly resultResourceRefs: readonly ExactRef<"result-resource">[]; readonly terminalFingerprint: Sha256Fingerprint; readonly nowMs: number }>
+  | Readonly<{ readonly kind: "mark-unknown"; readonly operationRef: ExactRef<"operation">; readonly attemptRef: ExactRef<"attempt">; readonly evidenceDigest: Sha256Fingerprint; readonly reasonCode: string; readonly nowMs: number }>
+  | Readonly<{ readonly kind: "reconcile-attempt"; readonly operationRef: ExactRef<"operation">; readonly attemptRef: ExactRef<"attempt">; readonly evidenceDigest: Sha256Fingerprint; readonly outcome: Readonly<{ readonly kind: "completed"; readonly terminalResultRef?: ExactRef<"result-resource"> } | { readonly kind: "failed"; readonly errorCode: string; readonly causeRef?: string } | { readonly kind: "cancelled"; readonly reasonCode?: string }>; readonly terminalFingerprint: Sha256Fingerprint; readonly nowMs: number }>
+  | Readonly<{ readonly kind: "cancel-operation"; readonly operationRef: ExactRef<"operation">; readonly attemptRef?: ExactRef<"attempt">; readonly terminalFingerprint: Sha256Fingerprint; readonly reasonCode?: string; readonly nowMs: number }>
+  | Readonly<{ readonly kind: "fail-validation"; readonly operationRef: ExactRef<"operation">; readonly terminalFingerprint: Sha256Fingerprint; readonly errorCode: string; readonly nowMs: number }>;
+
+export interface TransitionOperationInputV1 {
+  readonly record: OperationRecordV1;
+  readonly command: OperationAttemptCommandV1;
+}
+
+export interface ProjectAttemptSnapshotInputV1 {
+  readonly record: OperationRecordV1;
+  readonly attemptRef: ExactRef<"attempt">;
+}
+
+export interface OperationMutationProposalV1 {
+  readonly beforeRef: ExactRef<"operation">;
+  readonly after: OperationRecordV1;
+  readonly changedAttemptRef?: ExactRef<"attempt">;
+}
+
+export type OperationDomainErrorCode =
+  | "OPERATION_INVALID" | "OPERATION_NOT_FOUND" | "ATTEMPT_NOT_FOUND"
+  | "REVISION_CONFLICT" | "INVALID_TRANSITION" | "IDEMPOTENCY_CONFLICT"
+  | "RECONCILIATION_REQUIRED" | "RETRY_NOT_SAFE";
+
+export type OperationDomainResult<T> =
+  | Readonly<{ readonly status: "ok"; readonly value: Readonly<T> }>
+  | Readonly<{ readonly status: "no_change"; readonly value: Readonly<T> }>
+  | Readonly<{ readonly status: "error"; readonly code: Exclude<OperationDomainErrorCode, "REVISION_CONFLICT"> }>
+  | Readonly<{ readonly status: "error"; readonly code: "REVISION_CONFLICT"; readonly currentRevision: number }>;
+
+export type AttemptRefValidationResult =
+  | Readonly<{ readonly status: "valid"; readonly ref: ExactRef<"attempt"> }>
+  | Readonly<{ readonly status: "invalid" }>;
+
+export function validateAttemptRef(input: unknown): AttemptRefValidationResult;
+export function createOperation(input: unknown): OperationDomainResult<OperationRecordV1>;
+export function retryOperationAsNew(input: unknown): OperationDomainResult<OperationRecordV1>;
+export function transitionOperation(input: unknown): OperationDomainResult<OperationMutationProposalV1>;
+export function projectOperationSnapshot(input: unknown): OperationDomainResult<OperationSnapshot>;
+export function projectAttemptSnapshot(input: unknown): OperationDomainResult<AttemptSnapshot>;
+```
+
+`operation.ts`唯一拥有Operation record/create/retry/projector，`attempt.ts`唯一拥有Attempt record/value validator/projector，`transitions.ts`唯一拥有command/reducer/proposal。Operation ref必须调用accepted `validateOperationRef`；Attempt ref grammar固定为`kind="attempt"`、同一safe ASCII/UTF-8 1～256-byte ID边界和revision `1..2147483647`，由`validateAttemptRef`唯一实现。Session及receipt/resource refs是Application已经验证的typed facts；Domain仍做closed shape/kind/id/revision检查，但不查询owner/existence/latest。
+
+控制与revision规则固定为：
+
+- create产生prepared revision-1 Operation、attempts空；所有applied command使Operation revision恰好`+1`与`updatedAtMs=nowMs>=previous`；新Attempt revision 1，改变Attempt时其revision恰好`+1`。
+- projection从aggregate当前revision构造所有`AttemptSnapshot.operationRef`，并从每个Attempt当前revision构造`OperationSnapshot.attemptRefs`；internal record不存反向exact ref，因此无悬空revision。
+- `prepare-attempt`首次把prepared Operation变为running并创建ordinal 1；后续只允许running、末Attempt为non-final failed且`retryEligible=true`并present `safeRetryFingerprint`时创建ordinal+1。cancelled/unknown不在旧Operation内retry，unknown返回`RECONCILIATION_REQUIRED`。
+- `settle-attempt failed(final=false)`只在`retryEligible=true`时保留Operation running；其它settle使Operation terminal。`mark-unknown`同时产生Attempt unknown与Operation reconciliation_required；该状态唯一可变edge是`reconcile-attempt`。
+- prepared Operation或running+prepared Attempt可在dispatch前cancel；dispatch后无terminal fact不能走该edge。public retry只允许failed/cancelled source：failed要求`retryEligible=true`或present override authorization；input fingerprint改变也要求`allowedOverrideFingerprint`；成功时创建新prepared Operation并保存`retryOf=source.ref`，旧aggregate不变。
+- terminal相同`terminalFingerprint`（reconcile另要求相同evidenceDigest）返回`no_change`且零revision；不同binding返回`IDEMPOTENCY_CONFLICT`。所有其它terminal command为`INVALID_TRANSITION`。
+
+所有入口同步、pure、non-throwing、fresh recursively frozen。先closed decode/ref/record与aggregate invariant，再比command refs/revision，再比terminal binding，最后查transition；该顺序对应`OPERATION_INVALID → OPERATION_NOT_FOUND/ATTEMPT_NOT_FOUND → REVISION_CONFLICT → IDEMPOTENCY_CONFLICT → RECONCILIATION_REQUIRED/RETRY_NOT_SAFE/INVALID_TRANSITION → proposal`。SHA-256 fingerprint须为lowercase 64 hex；safe code/ref为UTF-8 1～128 bytes；attempts与各receipt/resource-ref数组各最多64且无duplicate exact tuple；time是`0..Number.MAX_SAFE_INTEGER` integer。正文、secret、raw frame、path与arbitrary object不进入record。
+
+### Operation Application / Repository source（ACT-ITEM-04-004）
+
+ACT-ITEM-04-004只将accepted pure aggregate包装成owner-bound durable service，不改Domain。Atomic mapping唯一为`operation.aggregate` / `prologue.operation.aggregate@1`，id是Operation ID，Atomic revision恰好等于Operation ref revision。每个applied Application command恰好调用一次accepted create/transition/retry，并最多一次single-record fenced Atomic CAS；`no_change`、same-key replay与query零commit。`prepareAttempt`与`markDispatched`是两个独立显式命令，各自最多一commit，不存在双commit `beginAttempt`。
+
+stored value exact为`{schemaVersion:1,operation,lastAcceptedClock,commandFacts}`。`commandFacts`是同一aggregate内bounded append-only receipts，不是第二record/index/ledger；其长度恰好等于Operation revision，按revision 1～N排列，最多258，旧fact byte-equivalent保留。每fact exact保存opaque command ID、command fingerprint/kind、accepted Clock、committed Operation ref及optional changed Attempt ref；raw idempotency key不持久。encoded aggregate最多1,048,576 bytes，超限在Atomic前返`OPERATION_LIMIT_EXCEEDED`。
+
+command ID exact为`sha256(UTF8("prologue-operation-command-id-v1\0" + ownerNamespaceDigest + "\0" + rawKey))`。command fingerprint exact为`sha256(UTF8("prologue-operation-command-v1\0" + canonicalJson))`，canonical root key order为`schemaVersion/ownerNamespaceDigest/commandKind/operationId/operationRevision/targetOperationId/attemptId/attemptRevision/payload`，absent用`null`，payload只含normalized closed safe fields。Store idempotency key为`operation-store:<command-id-hex>`，Store input fingerprint必须由accepted Atomic helper对exact commit计算，不得复用command fingerprint。
+
+repository以`openMutation(operationId)`返回internal guard，guard封装derived lease key、Runtime holder、30000ms TTL和fence，公开caller与Application input都不含raw lease fence。same service按Operation ID FIFO，different IDs可并行。same command ID/fingerprint从embedded fact replay时Clock/Domain/commit均0；changed binding=`IDEMPOTENCY_CONFLICT`。CAS loser不重读后silent rebase。`markDispatched` 只有`disposition="applied"`授权该caller的单次dispatch，`replayed/no_change`的external call必须为0。Journal在本Action调用0。
+
 ```ts
 export interface SessionApi {
   create(input: SessionCreateInput): Promise<SessionSnapshot>;
@@ -287,20 +424,22 @@ export interface SessionApi {
 }
 
 export interface OperationCommandPort {
-  prepare(input: PrepareOperationInput): Promise<OperationSnapshot>;
-  beginAttempt(input: BeginAttemptInput): Promise<AttemptSnapshot>; // 写 dispatch fence
-  markReceiving(input: AttemptTransitionInput): Promise<AttemptSnapshot>;
-  settleAttempt<T>(input: SettleAttemptInput<T>): Promise<OperationSnapshot>;
-  markAttemptUnknown(input: MarkAttemptUnknownInput): Promise<OperationSnapshot>;
-  reconcileAttempt(input: ReconcileAttemptInput): Promise<OperationSnapshot>;
-  cancel(input: CancelOperationInput): Promise<OperationSnapshot>;
-  retryAsNewOperation(input: RetryOperationInput): Promise<OperationSnapshot>;
+  prepare(input: PrepareOperationInput): Promise<OperationMutationReceipt>;
+  prepareAttempt(input: PrepareAttemptInput): Promise<OperationMutationReceipt>;
+  markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
+  markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
+  settleAttempt(input: SettleAttemptInput): Promise<OperationMutationReceipt>;
+  markAttemptUnknown(input: MarkAttemptUnknownInput): Promise<OperationMutationReceipt>;
+  reconcileAttempt(input: ReconcileAttemptInput): Promise<OperationMutationReceipt>;
+  cancel(input: CancelOperationInput): Promise<OperationMutationReceipt>;
+  failValidation(input: FailOperationValidationInput): Promise<OperationMutationReceipt>;
+  retryAsNewOperation(input: RetryOperationInput): Promise<OperationMutationReceipt>;
 }
 
 export interface OperationQueryApi {
   get(ref: ExactRef<"operation">): Promise<OperationSnapshot>;
-  list(input: OperationListInput): Promise<StablePage<OperationSnapshot>>;
-  replay<T>(ref: ExactRef<"operation">): Promise<TerminalResult<T>>;
+  list(input: OperationListInput): Promise<OperationListPage>;
+  replayTerminal(ref: ExactRef<"operation">): Promise<OperationTerminalProjection>;
 }
 
 export interface SessionReadonlyProjection {
@@ -327,16 +466,48 @@ export interface SessionReadonlyReplayApi {
   }>): AsyncIterable<CanonicalEvent>;
 }
 
-export interface CanonicalEventJournal {
+export interface CanonicalEventWriter {
   append(input: AppendCanonicalEventInput): Promise<CanonicalEventReceipt>;
-  read(input: ReadCanonicalEventsInput): Promise<CanonicalEventPage>;
-  subscribe(input: SubscribeCanonicalEventsInput): AsyncIterable<CanonicalEvent>;
 }
 
-export interface CanonicalEventReader {
+export interface CanonicalEventPageReader {
   read(input: ReadCanonicalEventsInput): Promise<CanonicalEventPage>;
-  subscribe(input: SubscribeCanonicalEventsInput): AsyncIterable<CanonicalEvent>;
 }
+
+export interface SubscribeCanonicalEventsInput {
+  readonly streamRef: ExactRef<"event-stream">;
+  readonly operationRef?: ExactRef<"operation">;
+  readonly attemptRef?: ExactRef<"attempt">;
+  readonly after?: EventCursor;
+  readonly bufferLimit: number;
+  readonly signal?: AbortSignal;
+}
+
+export interface CanonicalEventSubscription extends AsyncIterableIterator<CanonicalEvent> {
+  next(): Promise<IteratorResult<CanonicalEvent, undefined>>;
+  return(): Promise<IteratorResult<CanonicalEvent, undefined>>;
+  [Symbol.asyncIterator](): CanonicalEventSubscription;
+}
+
+export interface CanonicalEventSubscriber {
+  subscribe(input: SubscribeCanonicalEventsInput): CanonicalEventSubscription;
+}
+
+export interface CanonicalEventReader extends CanonicalEventPageReader, CanonicalEventSubscriber {}
+
+export type EventJournalWakeOutcome =
+  | Readonly<{ kind: "advanced" }>
+  | Readonly<{ kind: "cancelled" }>;
+
+export interface EventJournalWakePort {
+  waitForAdvance(input: Readonly<{
+    streamRef: ExactRef<"event-stream">;
+    after?: EventCursor;
+    signal: AbortSignal;
+  }>): Promise<EventJournalWakeOutcome>;
+}
+
+export function measureCanonicalSafeEventPayloadBytes(event: CanonicalEvent): number;
 ```
 
 ```ts
@@ -374,62 +545,100 @@ export interface PrepareOperationInput {
   readonly kind: OperationKind;
   readonly sessionRef: ExactRef<"session">;
   readonly operationId: string;
-  readonly inputFingerprint: string;
+  readonly inputFingerprint: `sha256:${string}`;
   readonly idempotencyKey: string;
 }
 
-export interface BeginAttemptInput {
+export interface PrepareAttemptInput {
   readonly operationRef: ExactRef<"operation">;
-  readonly expectedOperationRevision: number;
   readonly attemptId: string;
-  readonly dispatchFingerprint: string;
-  readonly resolutionReceiptRef?: string;
-  readonly leaseFence: bigint;
+  readonly safeRetryFingerprint?: `sha256:${string}`;
   readonly idempotencyKey: string;
 }
 
-export interface AttemptTransitionInput {
+export interface MarkDispatchedInput {
+  readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
-  readonly expectedOperationRevision: number;
-  readonly expectedAttemptRevision: number;
+  readonly dispatchFingerprint: `sha256:${string}`;
+  readonly resolutionReceiptRef?: string;
   readonly idempotencyKey: string;
 }
 
-export interface SettleAttemptInput<T> extends AttemptTransitionInput {
+export interface MarkReceivingInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly acceptedEventDigest: `sha256:${string}`;
+  readonly idempotencyKey: string;
+}
+
+export interface SettleAttemptInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
   readonly outcome:
-    | Readonly<{ kind: "completed"; result: T; resultResourceRefs?: readonly ExactRef<"result-resource">[] }>
-    | Readonly<{ kind: "failed"; errorCode: string; causeRef?: string; retryEligible: boolean }>
-    | Readonly<{ kind: "cancelled"; reasonCode?: string }>;
-  readonly usageReceiptRefs?: readonly ExactRef<"usage-receipt">[];
-  readonly terminalFingerprint: string;
+    | Readonly<{ readonly kind: "completed"; readonly terminalResultRef?: ExactRef<"result-resource"> }>
+    | Readonly<{ readonly kind: "failed"; readonly errorCode: string; readonly causeRef?: string; readonly retryEligible: boolean; readonly final: boolean }>
+    | Readonly<{ readonly kind: "cancelled"; readonly reasonCode?: string }>;
+  readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
+  readonly terminalFingerprint: `sha256:${string}`;
+  readonly idempotencyKey: string;
 }
 
-export interface MarkAttemptUnknownInput extends AttemptTransitionInput {
-  readonly evidenceRefs: readonly string[];
+export interface MarkAttemptUnknownInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly evidenceDigest: `sha256:${string}`;
   readonly reasonCode: string;
+  readonly idempotencyKey: string;
 }
 
-export interface ReconcileAttemptInput extends AttemptTransitionInput {
-  readonly terminal:
-    | Readonly<{ kind: "completed"; terminalResultRef: ExactRef<"result-resource"> }>
-    | Readonly<{ kind: "failed"; errorCode: string; causeRef?: string }>
-    | Readonly<{ kind: "cancelled"; reasonCode?: string }>;
-  readonly evidenceRefs: readonly string[];
-  readonly evidenceDigest: string;
+export interface ReconcileAttemptInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly evidenceDigest: `sha256:${string}`;
+  readonly outcome:
+    | Readonly<{ readonly kind: "completed"; readonly terminalResultRef?: ExactRef<"result-resource"> }>
+    | Readonly<{ readonly kind: "failed"; readonly errorCode: string; readonly causeRef?: string }>
+    | Readonly<{ readonly kind: "cancelled"; readonly reasonCode?: string }>;
+  readonly terminalFingerprint: `sha256:${string}`;
+  readonly idempotencyKey: string;
 }
 
 export interface CancelOperationInput {
   readonly operationRef: ExactRef<"operation">;
-  readonly expectedRevision: number;
-  readonly idempotencyKey: string;
+  readonly attemptRef?: ExactRef<"attempt">;
+  readonly terminalFingerprint: `sha256:${string}`;
   readonly reasonCode?: string;
+  readonly idempotencyKey: string;
+}
+
+export interface FailOperationValidationInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly terminalFingerprint: `sha256:${string}`;
+  readonly errorCode: string;
+  readonly idempotencyKey: string;
 }
 
 export interface RetryOperationInput {
-  readonly operationRef: ExactRef<"operation">;
+  readonly sourceRef: ExactRef<"operation">;
   readonly newOperationId: string;
-  readonly newIdempotencyKey: string;
-  readonly allowedOverrideFingerprint?: string;
+  readonly inputFingerprint: `sha256:${string}`;
+  readonly allowedOverrideFingerprint?: `sha256:${string}`;
+  readonly idempotencyKey: string;
+}
+
+export type OperationCommandKindV1 =
+  | "prepare-operation" | "prepare-attempt" | "mark-dispatched" | "mark-receiving"
+  | "settle-attempt" | "mark-unknown" | "reconcile-attempt"
+  | "cancel-operation" | "fail-validation" | "retry-as-new";
+
+export interface OperationMutationReceipt {
+  readonly disposition: "applied" | "replayed" | "no_change";
+  readonly commandKind: OperationCommandKindV1;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly committedOperationRef: ExactRef<"operation">;
+  readonly changedAttemptRef?: ExactRef<"attempt">;
+  readonly operation: OperationSnapshot;
 }
 
 export interface OperationListInput {
@@ -440,20 +649,48 @@ export interface OperationListInput {
   readonly cursor?: string;
 }
 
-export type TerminalResult<T> =
-  | Readonly<{ state: "completed"; value: T; resourceRefs: readonly ExactRef<"result-resource">[] }>
-  | Readonly<{ state: "failed" | "cancelled"; errorCode: string; causeRef?: string }>;
+export interface OperationListPage {
+  readonly items: readonly OperationSnapshot[];
+  readonly nextCursor?: string;
+  readonly snapshotDigest: `sha256:${string}`;
+}
+
+export type OperationTerminalProjection =
+  | Readonly<{ readonly state: "completed"; readonly operationRef: ExactRef<"operation">; readonly terminalResultRef?: ExactRef<"result-resource">; readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[]; readonly resultResourceRefs: readonly ExactRef<"result-resource">[] }>
+  | Readonly<{ readonly state: "failed"; readonly operationRef: ExactRef<"operation">; readonly errorCode: string; readonly causeRef?: string }>
+  | Readonly<{ readonly state: "cancelled"; readonly operationRef: ExactRef<"operation">; readonly reasonCode?: string }>;
 ```
 
 ```ts
+export type CanonicalEventId = string & { readonly __brand: "CanonicalEventIdV1" };
 export type EventCursor = string & { readonly __brand: "EventCursorV1" };
+export type EventDigest = `sha256:${string}`;
 export type SafeEventValue =
   | null | boolean | number | string
   | readonly SafeEventValue[]
   | Readonly<{ readonly [key: string]: SafeEventValue }>;
 
-export interface CanonicalEvent {
-  readonly eventId: string;
+export interface CanonicalEventIntentV1 {
+  readonly schemaVersion: 1;
+  readonly eventId: CanonicalEventId;
+  readonly streamRef: ExactRef<"event-stream">;
+  readonly occurredAtMs: number;
+  readonly kind: string;
+  readonly operationRef?: ExactRef<"operation">;
+  readonly attemptRef?: ExactRef<"attempt">;
+  readonly safePayload: SafeEventValue;
+  readonly payloadSchemaVersion: number;
+  readonly source: Readonly<{
+    kind: "operation-command-fact";
+    ref: ExactRef<"operation">;
+    commandId: `sha256:${string}`;
+    commandFingerprint: `sha256:${string}`;
+  }>;
+}
+
+export interface CanonicalEventRecordV1 {
+  readonly schemaVersion: 1;
+  readonly eventId: CanonicalEventId;
   readonly streamRef: ExactRef<"event-stream">;
   readonly sequence: bigint;
   readonly occurredAtMs: number;
@@ -462,35 +699,30 @@ export interface CanonicalEvent {
   readonly attemptRef?: ExactRef<"attempt">;
   readonly safePayload: SafeEventValue;
   readonly payloadSchemaVersion: number;
-  readonly prevDigest?: string;
-  readonly digest: string;
+  readonly prevDigest: EventDigest | null;
+  readonly digest: EventDigest;
+}
+
+export interface CanonicalEvent extends CanonicalEventRecordV1 {
   readonly cursor: EventCursor;
 }
 
 export interface AppendCanonicalEventInput {
-  readonly streamRef: ExactRef<"event-stream">;
-  readonly expectedSequence: bigint;
-  readonly eventId: string;
-  readonly occurredAtMs: number;
-  readonly kind: string;
-  readonly operationRef?: ExactRef<"operation">;
-  readonly attemptRef?: ExactRef<"attempt">;
-  readonly safePayload: SafeEventValue;
-  readonly payloadSchemaVersion: number;
-  readonly idempotencyKey: string;
+  readonly intent: CanonicalEventIntentV1;
 }
 
 export interface CanonicalEventReceipt {
   readonly streamRef: ExactRef<"event-stream">;
   readonly sequence: bigint;
-  readonly eventId: string;
-  readonly digest: string;
+  readonly eventId: CanonicalEventId;
+  readonly digest: EventDigest;
   readonly cursor: EventCursor;
 }
 
 export interface ReadCanonicalEventsInput {
-  readonly streamRef?: ExactRef<"event-stream">;
+  readonly streamRef: ExactRef<"event-stream">;
   readonly operationRef?: ExactRef<"operation">;
+  readonly attemptRef?: ExactRef<"attempt">;
   readonly after?: EventCursor;
   readonly limit: number;
 }
@@ -501,13 +733,58 @@ export interface CanonicalEventPage {
   readonly end: boolean;
 }
 
-export interface SubscribeCanonicalEventsInput extends ReadCanonicalEventsInput {
-  readonly bufferLimit: number;
-  readonly signal?: AbortSignal;
+export interface CanonicalEventPayloadDescriptor {
+  readonly kind: string;
+  readonly schemaVersion: number;
+  readonly maxEncodedBytes: number;
+  validate(input: unknown):
+    | Readonly<{ ok: true; value: SafeEventValue }>
+    | Readonly<{ ok: false; code: "EVENT_INVALID" }>;
+}
+
+export interface CanonicalEventPayloadRegistry {
+  get(input: Readonly<{ kind: string; schemaVersion: number }>):
+    CanonicalEventPayloadDescriptor | null;
+}
+
+export interface EventJournalStorePort {
+  append(input: Readonly<{
+    streamRef: ExactRef<"event-stream">;
+    eventId: CanonicalEventId;
+    intentFingerprint: EventDigest;
+    intent: CanonicalEventIntentV1;
+  }>): Promise<Readonly<{
+    event: CanonicalEventRecordV1;
+    encodedEventDigest: EventDigest;
+    replayed: boolean;
+  }>>;
+  read(input: Readonly<{
+    streamRef: ExactRef<"event-stream">;
+    afterSequence?: bigint;
+    limit: number;
+  }>): Promise<Readonly<{
+    entries: readonly Readonly<{
+      event: CanonicalEventRecordV1;
+      encodedEventDigest: EventDigest;
+    }>[];
+    end: boolean;
+  }>>;
+  inspect(input: Readonly<{
+    streamRef: ExactRef<"event-stream">;
+    eventId: CanonicalEventId;
+    intentFingerprint: EventDigest;
+  }>): Promise<
+    | Readonly<{ kind: "absent" }>
+    | Readonly<{ kind: "committed"; event: CanonicalEventRecordV1; encodedEventDigest: EventDigest }>
+    | Readonly<{ kind: "conflict" }>
+    | Readonly<{ kind: "reconciliation_required" }>
+  >;
 }
 ```
 
 ## ResultResource 与 recovery APIs
+
+ACT-ITEM-04-007 的source graph固定为 `session/application/resource-service.ts → kernel/clock.ts + same-domain Domain/Ports`。Application用accepted `validateClockReading`的source-private `ReturnType`表达已校验reading，不直接import、re-export或shadow `host/contract.ts` 的 `ClockReading`；type-only与value edge执行同一依赖方向。`ClockReading`的唯一声明owner仍是ITEM-02 Host Contract，`ResourceStorePort`可以在自身Port Contract中type-import该类型，durable stage仍保存完整三字段reading。这个source correction不改变任何ResultResource API、Port shape、wire、preimage、error、state或runtime行为，也不得通过Port re-export或architecture exemption洗掉Application→Host边。
 
 ```ts
 export type ResultResourceRetention =
@@ -515,19 +792,20 @@ export type ResultResourceRetention =
   | Readonly<{ kind: "until"; expiresAtMs: number }>
   | Readonly<{ kind: "pinned" }>;
 
-export type ResultResourceState = "staging" | "published" | "purged";
-
 export interface ResultResourceCreateInput {
   readonly resourceId: string;
   readonly sessionRef: ExactRef<"session">;
   readonly kind: "text" | "binary" | "json" | "multimodal" | "evidence";
   readonly mediaType: string;
   readonly chunks: AsyncIterable<Uint8Array>;
-  readonly declaredBytes?: number;
+  readonly declaredBytes: number;
+  readonly maxBytes: number;
+  readonly expectedContentDigest: `sha256:${string}`;
   readonly lineage: readonly ExactRef<"result-resource">[];
   readonly producedByAttemptRef?: ExactRef<"attempt">;
   readonly retention: ResultResourceRetention;
   readonly idempotencyKey: string;
+  readonly signal?: AbortSignal;
 }
 
 export interface HostResultResourceSourceInput {
@@ -569,36 +847,62 @@ export interface ResultResourceListInput {
 
 export interface ResultResourceApi {
   create(input: ResultResourceCreateInput): Promise<ResultResourceSnapshot>;
-  intakeFromHost(input: HostResultResourceBatchInput): Promise<Readonly<{
-    snapshots: readonly ResultResourceSnapshot[];
-    receiptRef: ExactRef<"resource-intake-receipt">;
-    totalBytes: number;
-    replayed: boolean;
-  }>>;
   regenerate(input: ResultResourceRegenerateInput): Promise<ResultResourceSnapshot>;
   get(ref: ExactRef<"result-resource">): Promise<ResultResourceSnapshot>;
   list(input: ResultResourceListInput): Promise<StablePage<ResultResourceSnapshot>>;
   read(input: Readonly<{
     ref: ExactRef<"result-resource">;
     range?: Readonly<{ offset: number; length: number }>;
+    signal?: AbortSignal;
   }>): AsyncIterable<Uint8Array>;
-  setRetention(input: Readonly<{
-    ref: ExactRef<"result-resource">;
-    expectedRevision: number;
-    retention: ResultResourceRetention;
-    idempotencyKey: string;
-  }>): Promise<ResultResourceSnapshot>;
-  purge(input: Readonly<{
-    ref: ExactRef<"result-resource">;
-    expectedRevision: number;
-    idempotencyKey: string;
-  }>): Promise<ResultResourcePurgeReceipt>;
-  gc(input: Readonly<{
-    expiresBeforeMs: number;
-    limit: number;
-    leaseFence: bigint;
-  }>): Promise<ResultResourceGcReceipt>;
 }
+
+/** `setRetention`/`purge`/`runGc`归CTR-ITEM-04-006，`intakeFromHost`归CTR-ITEM-04-014；它们不属于ACT-007 semantic API。禁止把 content `expectedRevision` 或 raw `leaseFence` 当作 retention/GC CAS。 */
+
+/**
+ * `bindForUse` 属于 CTR-ITEM-04-005 / ACT-007-B，不是 public `ResultResourceApi` 方法。
+ * factory 返回 `ResultResourceApi & ResultResourceUseBindingPort`。
+ * Port 字段与 WO-ITEM-03-009 §4.2 逐字相同；实现 / 字面 hex 仍待 `WO-ITEM-04-007-B`。
+ * bind 不写 durable in-use；fence 同事务复验归 `BLOCK-03-009-04` / ACT-004+008。
+ */
+export interface ResultResourceUseBinding {
+  readonly ref: ExactRef<"result-resource">;
+  readonly sessionRef: ExactRef<"session">;
+  readonly kind: "text" | "binary" | "json" | "multimodal" | "evidence";
+  readonly mediaType: string;
+  readonly byteLength: number;
+  readonly contentDigest: `sha256:${string}`;
+  readonly manifestDigest: `sha256:${string}`;
+  readonly useGuardDigest: `sha256:${string}`;
+}
+
+export interface ResultResourceUseBindingPort {
+  bindForUse(input: Readonly<{
+    sessionRef: ExactRef<"session">;
+    refs: readonly ExactRef<"result-resource">[];
+    purpose: "model-input" | "function-input" | "tool-input" | "artifact-read" | "export";
+  }>): Promise<Readonly<{
+    bindings: readonly ResultResourceUseBinding[];
+    batchGuardDigest: `sha256:${string}`;
+  }>>;
+}
+
+/**
+ * use-guard / use-batch preimage `1`。只许 accepted `encodeCanonicalJsonValueV1` + `sha256Digest`。
+ * limits exact：maxDepth 8、maxNodes 256、maxObjectProperties 16、maxArrayItems 32、
+ * maxStringUtf8Bytes 512、maxCanonicalBytes 16384。
+ * useGuardValue keys：domain=`prologue.result-resource.use-guard.v1`、manifestDigest、
+ * ownerScopeDigest、ref、retention（published visibility）、schemaVersion=1、sessionRef。
+ * batchValue keys：domain=`prologue.result-resource.use-batch.v1`、ownerScopeDigest、
+ * purpose、schemaVersion=1、sessionRef、useGuardDigests（first-occurrence 顺序）。
+ * `digest(value)=sha256Digest(encodeCanonicalJsonValueV1({schemaVersion:1,value,limits}).bytes)`。
+ * Golden 字面 hex（accepted encoder；禁止 candidate 回填）：
+ * owner=`sha256:d2128b661a37215b0087900c9639449e6226850e24b395624222f5df171d0b4d`
+ * U-001 use=`sha256:06440c4e2b9c9ce764e47d5510c7ec9d481c24aef6dfc0cd1740e5296b6b58cb`
+ * U-001 batch model-input=`sha256:f84be841412716ec8c3a746f4742fd20a39a04696ea20eba989c79c3ebe84869`
+ * U-004 batch export=`sha256:d2e75efdac7726376cea97cfb4f2659973ebf8999adf61eece73075ccb103116`
+ * U-002 batch `[one,two-chunks]`=`sha256:4a02c4f53fbc0419a5f196332b502b9a311ce77d40a5c3d3fe0bb95219dd861d`
+ */
 
 /** `OpaqueFileRef` 与 native inspect/direct-to-staging stream Port 由 CTR-ITEM-13-013 唯一拥有。ITEM-04 只给它一次性 opaque staging sink capability，并拥有 batch orchestration、manifest-set validation/publish 与 orphan/GC。App/public facade 永远拿不到 staging ref、Port 或 byte stream。 */
 
@@ -613,64 +917,450 @@ export interface ResultResourceSnapshot {
   readonly lineage: readonly ExactRef<"result-resource">[];
   readonly producedByAttemptRef?: ExactRef<"attempt">;
   readonly retention: ResultResourceRetention;
+  readonly retentionRevision: number;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
 }
 
+export interface ResultResourceRetentionMutationReceipt {
+  readonly ref: ExactRef<"result-resource">;
+  readonly previousRetentionRevision: number;
+  readonly retentionRevision: number;
+  readonly retention: ResultResourceRetention;
+  readonly applied: boolean;
+  readonly updatedAtMs: number;
+  readonly replayed: boolean;
+}
+
 export interface ResultResourcePurgeReceipt {
   readonly ref: ExactRef<"result-resource">;
-  readonly keyDestroyed: boolean;
+  readonly previousRetentionRevision: number;
+  readonly retentionRevision: number;
+  readonly keyDestroyed: true;
   readonly cleanup: "pending" | "complete";
+  readonly purgedAtMs: number;
+  readonly replayed: boolean;
 }
+
+export type ResultResourceGcScope =
+  | Readonly<{ kind: "owner" }>
+  | Readonly<{ kind: "session"; sessionRef: ExactRef<"session"> }>;
 
 export interface ResultResourceGcReceipt {
   readonly inspected: number;
   readonly purged: number;
   readonly skippedInUse: number;
+  readonly skippedChanged: number;
+  readonly cleanupCompleted: number;
   readonly cleanupPending: number;
   readonly unpublishedOrphansPurged: number;
   readonly nextCursor?: string;
 }
 
-export interface RecoveryClassifier {
-  classify(input: Readonly<{
-    operation: OperationSnapshot;
-    attempts: readonly AttemptSnapshot[];
-    evidenceRefs: readonly string[];
-    hostManifestDigest: string;
+export interface ResultResourceRetentionApi {
+  setRetention(input: Readonly<{
+    ref: ExactRef<"result-resource">;
+    expectedRetentionRevision: number;
+    retention: ResultResourceRetention;
+    idempotencyKey: string;
+    signal?: AbortSignal;
+  }>): Promise<ResultResourceRetentionMutationReceipt>;
+  purge(input: Readonly<{
+    ref: ExactRef<"result-resource">;
+    expectedRetentionRevision: number;
+    idempotencyKey: string;
+    signal?: AbortSignal;
+  }>): Promise<ResultResourcePurgeReceipt>;
+  runGc(input: Readonly<{
+    scope: ResultResourceGcScope;
+    limit: number;
+    cursor?: string;
+    signal?: AbortSignal;
+  }>): Promise<ResultResourceGcReceipt>;
+}
+
+export type Sha256Digest = Sha256Fingerprint;
+
+export type ResultResourceRetentionControlV1 =
+  | Readonly<{
+      schemaVersion: 1;
+      ref: ExactRef<"result-resource">;
+      sessionRef: ExactRef<"session">;
+      manifestDigest: Sha256Digest;
+      retentionRevision: number;
+      retention: ResultResourceRetention;
+      updatedAtMs: number;
+      state: "available";
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      ref: ExactRef<"result-resource">;
+      sessionRef: ExactRef<"session">;
+      manifestDigest: Sha256Digest;
+      retentionRevision: number;
+      retention: ResultResourceRetention;
+      updatedAtMs: number;
+      state: "purging";
+      purgeCommandFingerprint: Sha256Digest;
+      purgeGuardDigest: Sha256Digest;
+      preparedAtMs: number;
+      keyDestruction: "pending" | "unknown";
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      ref: ExactRef<"result-resource">;
+      sessionRef: ExactRef<"session">;
+      manifestDigest: Sha256Digest;
+      retentionRevision: number;
+      retention: ResultResourceRetention;
+      updatedAtMs: number;
+      state: "purged";
+      purgeCommandFingerprint: Sha256Digest;
+      purgeGuardDigest: Sha256Digest;
+      keyDestroyed: true;
+      cleanup: "pending" | "complete";
+      purgedAtMs: number;
+    }>;
+
+/**
+ * ITEM-04 consumer Port：ACT-008 只通过它销毁/核验/清理 ResultResource 与 orphan stage authority。
+ * ITEM-02 之后必须接受能实现本 Port 的 Host resource authority；本 Item 不在 ITEM-02 文件发明 Host Port。
+ * key/path/handle/cipher bytes/raw fence 永不进入 JS。SecureContentHostPort 调用数恒 0。
+ */
+export interface ResultResourcePurgeEffectsPort {
+  destroyContentAuthority(input: Readonly<{
+    ref: ExactRef<"result-resource">;
+    manifestDigest: Sha256Digest;
+    purgeGuardDigest: Sha256Digest;
+    commandFingerprint: Sha256Digest;
+    idempotencyKey: string;
+  }>): Promise<ResultResourceDestroyedProof>;
+  inspectContentDestruction(input: Readonly<{
+    ref: ExactRef<"result-resource">;
+    manifestDigest: Sha256Digest;
+    purgeGuardDigest: Sha256Digest;
+    commandFingerprint: Sha256Digest;
+  }>): Promise<ResultResourceDestructionInspection>;
+  destroyOrphanAuthority(input: Readonly<{
+    stageRef: ResultResourceOrphanStageRef;
+    authorityDigest: Sha256Digest;
+    purgeGuardDigest: Sha256Digest;
+    commandFingerprint: Sha256Digest;
+  }>): Promise<ResultResourceOrphanDestroyedProof>;
+  inspectOrphanDestruction(input: Readonly<{
+    stageRef: ResultResourceOrphanStageRef;
+    authorityDigest: Sha256Digest;
+    purgeGuardDigest: Sha256Digest;
+    commandFingerprint: Sha256Digest;
+  }>): Promise<ResultResourceOrphanDestructionInspection>;
+  cleanupCiphertext(input: Readonly<{
+    target:
+      | Readonly<{ kind: "published"; ref: ExactRef<"result-resource"> }>
+      | Readonly<{ kind: "orphan"; stageRef: ResultResourceOrphanStageRef }>;
+    purgeGuardDigest: Sha256Digest;
+    destructionReceiptDigest: Sha256Digest;
+    commandFingerprint: Sha256Digest;
   }>): Promise<Readonly<{
-    decision: "resumable" | "terminal_local" | "reconciliation_required";
-    reasonCodes: readonly string[];
+    cleanup: "pending" | "complete";
+    cleanupReceiptDigest: Sha256Digest;
   }>>;
 }
+
+export interface ResultResourceDestroyedProof {
+  readonly kind: "destroyed";
+  readonly ref: ExactRef<"result-resource">;
+  readonly manifestDigest: Sha256Digest;
+  readonly purgeGuardDigest: Sha256Digest;
+  readonly keyDestroyed: true;
+  readonly destructionReceiptDigest: Sha256Digest;
+  readonly cleanup: "pending" | "complete";
+}
+
+export interface ResultResourceOrphanDestroyedProof {
+  readonly kind: "destroyed";
+  readonly stageRef: ResultResourceOrphanStageRef;
+  readonly purgeGuardDigest: Sha256Digest;
+  readonly keyDestroyed: true;
+  readonly destructionReceiptDigest: Sha256Digest;
+  readonly cleanup: "pending" | "complete";
+}
+
+export type ResultResourceDestructionInspection =
+  | Readonly<{ kind: "active" }>
+  | Readonly<{ kind: "unknown" }>
+  | Readonly<ResultResourceDestroyedProof>;
+
+export type ResultResourceOrphanDestructionInspection =
+  | Readonly<{ kind: "active" }>
+  | Readonly<{ kind: "unknown" }>
+  | Readonly<ResultResourceOrphanDestroyedProof>;
+
+declare const orphanStageBrand: unique symbol;
+export type ResultResourceOrphanStageRef = string & { readonly [orphanStageBrand]: true };
+
+// HostCapabilityRequest / ClockPort：只 type-import accepted ITEM-02 host/contract.ts。
+// ACT-009 不 import validateHostManifest，不返回 hostInstanceId / attestation / commandIds。
+
+export type RecoveryInspectionContext = "startup" | "live";
+
+export type RecoverySourceCoverage = Readonly<{
+  operation: "complete";
+  event: "complete" | "pending" | "not-required" | "unavailable";
+  resource: "complete" | "not-required" | "unavailable";
+  externalOutcome: "complete" | "not-required" | "unavailable";
+}>;
+
+export interface RecoveryOperationFactV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"operation">;
+  readonly sessionRef: ExactRef<"session">;
+  readonly state: OperationState;
+  readonly updatedAtMs: number;
+  readonly aggregateDigest: Sha256Digest;
+  readonly terminalBindingDigest?: Sha256Digest;
+}
+
+export type RecoveryExternalOutcomeV1 =
+  | Readonly<{ kind: "not-applicable" }>
+  | Readonly<{
+      kind: "current-runtime-active";
+      dispatchFenceDigest: Sha256Digest;
+      livenessProofDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "known-not-dispatched";
+      dispatchFenceDigest: Sha256Digest;
+      proofDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "terminal-receipt";
+      terminal: "completed" | "failed" | "cancelled";
+      dispatchFenceDigest: Sha256Digest;
+      receiptDigest: Sha256Digest;
+      terminalBindingDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "outcome-unknown";
+      dispatchFenceDigest: Sha256Digest;
+      unknownFactDigest: Sha256Digest;
+    }>;
+
+export interface RecoveryAttemptFactV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"attempt">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly state: AttemptState;
+  readonly ordinal: number;
+  readonly aggregateDigest: Sha256Digest;
+  readonly dispatchFenceDigest?: Sha256Digest;
+  readonly terminalBindingDigest?: Sha256Digest;
+}
+
+export type RecoveryEventSummaryV1 =
+  | Readonly<{ kind: "not-required" }>
+  | Readonly<{
+      kind: "complete";
+      streamRef: ExactRef<"event-stream">;
+      lastSequence: bigint;
+      tailDigest: Sha256Digest;
+      terminalEventBindingDigest?: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "projection-pending";
+      streamRef: ExactRef<"event-stream">;
+      intentDigest: Sha256Digest;
+      durableThroughSequence: bigint;
+    }>
+  | Readonly<{
+      kind: "gap";
+      streamRef: ExactRef<"event-stream">;
+      reliablePrefixDigest: Sha256Digest;
+      gapDigest: Sha256Digest;
+    }>;
+
+export type RecoveryResourceSummaryV1 =
+  | Readonly<{ kind: "not-required" }>
+  | Readonly<{
+      kind: "complete";
+      publishedCount: number;
+      bindingSetDigest: Sha256Digest;
+      staging: "none" | "writing" | "releasable";
+    }>
+  | Readonly<{
+      kind: "publish-pending";
+      stageBindingDigest: Sha256Digest;
+      terminalBindingDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "outcome-unknown";
+      stageBindingDigest: Sha256Digest;
+      unknownFactDigest: Sha256Digest;
+    }>
+  | Readonly<{
+      kind: "cleanup-pending";
+      bindingSetDigest: Sha256Digest;
+    }>;
+
+export interface RecoveryOperationObservationV1 {
+  readonly schemaVersion: 1;
+  readonly context: RecoveryInspectionContext;
+  readonly operation: RecoveryOperationFactV1;
+  readonly attempts: readonly RecoveryAttemptFactV1[];
+  readonly controllingAttemptRef?: ExactRef<"attempt">;
+  readonly externalOutcome: RecoveryExternalOutcomeV1;
+  readonly event: RecoveryEventSummaryV1;
+  readonly resource: RecoveryResourceSummaryV1;
+  readonly coverage: RecoverySourceCoverage;
+  readonly requiredCapabilities: readonly HostCapabilityRequest[];
+  readonly dispatchManifestDigest?: Sha256Digest;
+  readonly observationDigest: Sha256Digest;
+}
+
+export type RecoveryStatusScope =
+  | Readonly<{ kind: "runtime" }>
+  | Readonly<{ kind: "session"; sessionRef: ExactRef<"session"> }>;
+
+export interface RecoveryWindowCountsV1 {
+  readonly relevantOperationCount: number;
+  readonly runningOperationCount: number;
+  readonly terminalLocalPendingCount: number;
+  readonly reconciliationRequiredCount: number;
+  readonly degradedOperationCount: number;
+  readonly cleanupPendingCount: number;
+  readonly resourceReconciliationRequiredCount: number;
+}
+
+export interface RecoveryStatusWindowV1 {
+  readonly schemaVersion: 1;
+  readonly scope: RecoveryStatusScope;
+  readonly snapshotGenerationDigest: Sha256Digest;
+  readonly sourceHealth:
+    | "complete"
+    | "event-degraded"
+    | "resource-degraded"
+    | "external-outcome-degraded";
+  readonly counts: RecoveryWindowCountsV1;
+  readonly observations: readonly RecoveryOperationObservationV1[];
+  readonly requiredCapabilities: readonly HostCapabilityRequest[];
+  readonly windowDigest: Sha256Digest;
+}
+
+export interface RecoveryStatusSourcePort {
+  readWindow(input: Readonly<{
+    context: RecoveryInspectionContext;
+    scope: RecoveryStatusScope;
+    itemLimit: number;
+    signal?: AbortSignal;
+  }>): Promise<RecoveryStatusWindowV1>;
+}
+
+export type RecoveryCapabilityVerdict = "available" | "missing" | "incompatible";
+
+export interface RecoveryCapabilityTruthV1 {
+  readonly schemaVersion: 1;
+  readonly manifestDigest: Sha256Digest;
+  readonly negotiatedDigest: Sha256Digest;
+  readonly verdicts: readonly Readonly<{
+    request: HostCapabilityRequest;
+    verdict: RecoveryCapabilityVerdict;
+  }>[];
+  readonly truthDigest: Sha256Digest;
+}
+
+export interface RecoveryCapabilityTruthPort {
+  inspectRequired(input: Readonly<{
+    requests: readonly HostCapabilityRequest[];
+    signal?: AbortSignal;
+  }>): Promise<RecoveryCapabilityTruthV1>;
+}
+
+export type RecoveryDecision =
+  | "resumable"
+  | "terminal_local"
+  | "reconciliation_required";
+
+export type RecoveryHealth = "complete" | "degraded";
+
+export type RecoveryReasonCode =
+  | "source_projection_incomplete"
+  | "required_capability_missing"
+  | "capability_manifest_drift"
+  | "operation_reconciliation_required"
+  | "attempt_outcome_unknown"
+  | "external_outcome_unknown"
+  | "resource_outcome_unknown"
+  | "event_gap_detected"
+  | "terminal_receipt_available"
+  | "terminal_operation_committed"
+  | "event_projection_pending"
+  | "resource_publish_pending"
+  | "current_runtime_active"
+  | "dispatch_proved_not_started"
+  | "attempt_prepared_no_dispatch"
+  | "operation_prepared_no_attempt"
+  | "resource_cleanup_pending"
+  | "orphan_reconciliation_pending";
+
+export interface RecoveryClassification {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef?: ExactRef<"attempt">;
+  readonly decision: RecoveryDecision;
+  readonly health: RecoveryHealth;
+  readonly reasonCodes: readonly RecoveryReasonCode[];
+  readonly observationDigest: Sha256Digest;
+  readonly classificationDigest: Sha256Digest;
+}
+
+export interface RecoveryClassifier {
+  classify(input: Readonly<{
+    observation: RecoveryOperationObservationV1;
+    capabilities: RecoveryCapabilityTruthV1;
+  }>): RecoveryClassification;
+}
+
+export function createRecoveryClassifier(): RecoveryClassifier;
 
 export type RecoveryStatusKind = "idle" | "running" | "attention_required" | "degraded";
 
 export interface RecoveryStatusItem {
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef?: ExactRef<"attempt">;
-  readonly decision: "resumable" | "terminal_local" | "reconciliation_required";
-  readonly reasonCodes: readonly string[];
+  readonly decision: RecoveryDecision;
+  readonly health: RecoveryHealth;
+  readonly reasonCodes: readonly RecoveryReasonCode[];
+  readonly classificationDigest: Sha256Digest;
 }
 
 export interface RecoveryStatusSnapshot {
-  readonly scope: Readonly<{ kind: "runtime" } | { kind: "session"; sessionRef: ExactRef<"session"> }>;
+  readonly scope: RecoveryStatusScope;
   readonly status: RecoveryStatusKind;
   readonly runningOperationCount: number;
+  readonly terminalLocalPendingCount: number;
   readonly reconciliationRequiredCount: number;
+  readonly degradedOperationCount: number;
   readonly cleanupPendingCount: number;
+  readonly resourceReconciliationRequiredCount: number;
   readonly items: readonly RecoveryStatusItem[];
   readonly truncated: boolean;
   readonly checkedAtMs: number;
-  readonly evidenceDigest: string;
+  readonly sourceSnapshotDigest: Sha256Digest;
+  readonly stateDigest: Sha256Digest;
 }
 
 export interface RecoveryStatusApi {
   inspect(input: Readonly<{
-    scope: Readonly<{ kind: "runtime" } | { kind: "session"; sessionRef: ExactRef<"session"> }>;
+    scope: RecoveryStatusScope;
     itemLimit: number;
+    signal?: AbortSignal;
   }>): Promise<RecoveryStatusSnapshot>;
 }
+
+export function createRecoveryStatusApi(input: Readonly<{
+  source: RecoveryStatusSourcePort;
+  capabilities: RecoveryCapabilityTruthPort;
+  clock: ClockPort;
+  classifier: RecoveryClassifier;
+}>): RecoveryStatusApi;
 ```
 
 ```ts
@@ -679,29 +1369,39 @@ export interface SessionOperationError extends Error {
     | "SESSION_INVALID" | "SESSION_NOT_FOUND" | "SESSION_ARCHIVED" | "SESSION_PURGING" | "REVISION_CONFLICT"
     | "SESSION_PURGE_PREVIEW_STALE" | "SESSION_REPLAY_RANGE_INVALID"
     | "PURGE_UNCERTAIN" | "OPERATION_NOT_FOUND" | "INVALID_TRANSITION"
-    | "IDEMPOTENCY_CONFLICT" | "RECONCILIATION_REQUIRED" | "LEASE_LOST"
+    | "OPERATION_INVALID" | "ATTEMPT_NOT_FOUND" | "IDEMPOTENCY_CONFLICT" | "RECONCILIATION_REQUIRED" | "RETRY_NOT_SAFE" | "OPERATION_LIMIT_EXCEEDED" | "LEASE_LOST"
     | "EVENT_SEQUENCE_CONFLICT" | "EVENT_INVALID" | "CURSOR_INVALID" | "EVENT_GAP"
-    | "SUBSCRIPTION_OVERFLOW" | "SUBSCRIPTION_CANCELLED" | "RESOURCE_INVALID"
+    | "SUBSCRIPTION_INVALID" | "SUBSCRIPTION_LIMIT_EXCEEDED" | "SUBSCRIPTION_CONCURRENT_NEXT"
+    | "SUBSCRIPTION_UNAVAILABLE" | "SUBSCRIPTION_OVERFLOW" | "SUBSCRIPTION_CANCELLED" | "RESOURCE_INVALID"
     | "RESOURCE_NOT_FOUND" | "RESOURCE_INTEGRITY_FAILED" | "RESOURCE_EXPIRED"
+    | "RESOURCE_CANCELLED" | "RESOURCE_READ_CONCURRENT_NEXT" | "RESOURCE_UNAVAILABLE"
     | "RANGE_INVALID" | "RESOURCE_IN_USE" | "RESOURCE_REGENERATION_ATTEMPT_INVALID" | "GC_LEASE_LOST"
+    | "RESOURCE_RETENTION_INVALID" | "RESOURCE_RETENTION_CANCELLED"
+    | "RESOURCE_PURGE_CANCELLED" | "RESOURCE_GC_CANCELLED" | "RESOURCE_PURGE_UNAVAILABLE"
     | "RESOURCE_SOURCE_INVALID" | "RESOURCE_SOURCE_REPLACED" | "RESOURCE_SOURCE_DENIED"
     | "RESOURCE_TOO_LARGE" | "RESOURCE_BATCH_TOO_LARGE" | "RESOURCE_INTAKE_CANCELLED"
     | "RESOURCE_INTAKE_RECONCILIATION_REQUIRED"
     | "RECOVERY_EVIDENCE_CORRUPT" | "RECOVERY_CAPABILITY_MISSING"
-    | "OPERATION_NOT_TERMINAL" | "RETRY_NOT_SAFE" | "PROJECTION_CURSOR_INVALID";
+    | "RECOVERY_STATUS_INVALID" | "RECOVERY_STATUS_CANCELLED"
+    | "OPERATION_NOT_TERMINAL" | "PROJECTION_CURSOR_INVALID";
   readonly retry: "never" | "same_input" | "new_operation" | "after_reconcile";
   readonly recovery: "fix_input" | "refresh_ref" | "retry_as_new" | "reconcile" | "repair_storage";
   readonly sessionRef?: ExactRef<"session">;
   readonly operationRef?: ExactRef<"operation">;
   readonly attemptRef?: ExactRef<"attempt">;
   readonly resourceRef?: ExactRef<"result-resource">;
+  readonly streamRef?: ExactRef<"event-stream">;
   readonly lastDeliveredCursor?: EventCursor;
   readonly causeRef?: string;
   readonly currentRevision?: number;
 }
 ```
 
+`SessionOperationError`只冻结跨ITEM-04 Application boundary的结构性统一surface与closed union；它不是必须由某个central source导出的class或factory。各Application source-local private implementation负责自己拥有的code family：ACT-006的`application/event-subscription.ts`是八个subscription code的唯一source owner，private `EventSubscriptionError`必须符合上面字段、`retry`/`recovery`和optional context的结构约束。ACT-005 reader的`CURSOR_INVALID`/`EVENT_GAP`进入subscription boundary时只供分类，必须转换为fresh frozen safe error并丢弃原对象/raw cause。后续public facade只作结构投影，不复制policy、增加第二subscription error owner或要求不存在的central factory。
+
 `currentRevision` 必须且只可出现在 `code="REVISION_CONFLICT"`，值为 integer `0..2147483647` 且拒绝 negative zero；任何其他 code 带该字段、conflict 缺该字段或非法值都属于 malformed error，不能交给 public consumer。`SESSION_INVALID` 只表示 closed Session command/domain value 不合法，不回显被拒输入。
+
+ResultResource publish的unknown-response映射必须唯一：authoritative inspection证明同fingerprint已published时返回原snapshot；signal已abort且仍为staging时返回`RESOURCE_CANCELLED`；signal未abort且仍为staging时返回`RESOURCE_UNAVAILABLE`，固定`retry="same_input"`、`recovery="repair_storage"`，只允许caller使用同一idempotency key与完全相同command显式resume。inspect返回`absent`、关系矛盾、malformed或仍无法证明时返回`RECONCILIATION_REQUIRED`，固定`retry="after_reconcile"`、`recovery="reconcile"`；不得自动重新消费caller stream/Attempt。
 
 Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获得 `OperationCommandPort` 的窄 capability 或 public handle。
 
@@ -709,7 +1409,9 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 
 | Entity | From | Command | To | 额外条件 |
 |---|---|---|---|---|
-| Operation | prepared | begin first Attempt | running | Attempt prepared 已 durable |
+| Operation | prepared | `prepareAttempt` | running | Attempt prepared以single aggregate CAS durable |
+| Operation | running | settle retryable non-final failure | running | Attempt failed且`retryEligible=true`；Operation无terminal |
+| Operation | running | prepare safe retry Attempt | running | previous Attempt failed且retryEligible；safe retry fingerprint present；new ordinal+1 |
 | Operation | prepared | cancel | cancelled | 零 dispatch |
 | Operation | prepared | fail validation | failed | 零 dispatch |
 | Operation | running | settle success/final failure/cancel | completed/failed/cancelled | terminal receipt 与 Attempt 同事务 |
@@ -717,26 +1419,35 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | Operation | reconciliation_required | reconcile receipt | completed/failed/cancelled | 人工/Host evidence exact digest |
 | Operation | completed/failed/cancelled | replay | unchanged | 零新 Attempt/外部调用 |
 | Operation | failed/cancelled | retryAsNewOperation | unchanged；返回新 prepared Operation | 新 id/key，`retryOf` 指向旧 Operation |
-| Attempt | prepared | dispatch fence | dispatched | fence/lease/inputs frozen |
+| Attempt | prepared | `markDispatched` | dispatched | 独立Application command；caller不传lease fence；只`applied`授权一次dispatch |
 | Attempt | prepared | cancel | cancelled | 零 dispatch |
-| Attempt | dispatched | first content frame | receiving | event append 成功 |
+| Attempt | dispatched | accepted first-content source fact | receiving | producer先持久化immutable safe event intent；journal投影可滞后且不回滚Attempt |
 | Attempt | dispatched/receiving | settle | committed/failed/cancelled | 一次 terminal receipt |
 | Attempt | dispatched/receiving | lose result evidence | unknown | 不可自动重放 |
 | Attempt | unknown | reconcile receipt | committed/failed/cancelled | exact external/Host receipt |
+| RetentionControl | available | `setRetention` changed target | available | `expectedRetentionRevision` exact；未过期；`until.expiresAtMs` 严格大于本次唯一 Clock wall；revision exact `+1` |
+| RetentionControl | available | `setRetention` structural-equal target | unchanged | `applied=false`；仍保留 command fact；不改 `updatedAtMs` |
+| RetentionControl | available and expired | `setRetention` any | unchanged + `RESOURCE_EXPIRED` | write 0；不可 rescue 为 session/pinned/until |
+| RetentionControl | available | `preparePublishedPurge` | purging | 同一 transaction 关闭 new reference、active count exact 0、control `N→N+1` |
+| RetentionControl | available | `preparePublishedPurge` in-use | unchanged + `RESOURCE_IN_USE` | Host/destroy 0；无 count/consumer 泄漏 |
+| RetentionControl | purging | `acceptKeyDestruction` | purged | 只接受 literal `keyDestroyed:true` + exact ref/manifest/guard |
+| RetentionControl | purging | destroy outcome unknown | purging `keyDestruction="unknown"` | `PURGE_UNCERTAIN`；不自动 destroy/rollback/重建 |
+| RetentionControl | purged cleanup pending | `recordCleanup` | purged cleanup complete | 不再 destroy；original purge receipt 不改写 |
+| RetentionControl | purged / foreign / absent | `setRetention` | `RESOURCE_NOT_FOUND` | 同形；write 0 |
 
-所有未列 transition 返回 `INVALID_TRANSITION`；terminal entity 不被覆盖。
+所有未列 transition 返回 `INVALID_TRANSITION`；terminal entity 不被覆盖。`pinned` 只排除 automatic expired GC；explicit purge 与已确认 Session purge 仍可删除。纯 lineage 不阻止正文 purge。
 
 ## Contract 表
 
 | Contract ID | Surface | Exact input/output | Error codes | Mock / consumers | Version |
 |---|---|---|---|---|---|
 | CTR-ITEM-04-001 | `runtime.sessions` core + internal Session domain/application/repository source | public typed create/exact-ref get/list、active↔archived restore、preview+purge；mutation带key+expectedRevision并返回immutable snapshots/pages/receipts。pure core拥有identity/transition/P0 projection；application/repository拥有owner-bound 3-codec command/claim/session CAS、claim 0→1 reserved + 1→2 committed 双ledger key、lease-less receipt exact presence、current/key/pure-proposal逐edge relation、command fact只增不改、single-writer、one Clock sample、Host-only encrypted key provision与two-phase destroy/recovery；no latest ref/no synthesized claim/no JS key/no auto replay。title/tags/favorite只由P1 CTR-ITEM-04-012扩展 | Session codes `SESSION_INVALID`、`SESSION_NOT_FOUND`、`SESSION_ARCHIVED`、`SESSION_PURGING`、`REVISION_CONFLICT(currentRevision)`、`INVALID_TRANSITION`、`PURGE_UNCERTAIN`、`IDEMPOTENCY_CONFLICT`；ITEM-02 Clock/Store/Secure/Host errors保持其safe code | literal lifecycle + exact 24-schedule/18-negative/9-codec service fixture，逐row比较observed result/Host/Clock/distinct commits/Session/command；independent hash/codec/transition/Atomic-receipt/every-edge mutation oracle、core/command/claim corruption matrix、Memory repo；App/Function/Agent/ITEM-27 | Session core/repository codec/command preimage schema 1、metadata fingerprint 1；claim ledger key/ref exact-read/fact-retention/state/ref/key-proof/error/owner/CAS/stage变化breaking；SemVer；encrypted create gated by accepted WO-ITEM-02-005-A |
-| CTR-ITEM-04-002 | Operation command/query + internal operation-ref validator | kind + canonical input fingerprint + session ref + key；operation ref只接受 exact `{kind:"operation",id,revision}` grammar并由唯一 non-throwing source validator返回 frozen valid/invalid verdict；上面 exact methods | `OPERATION_NOT_FOUND`、`INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`LEASE_LOST` | deterministic driver + operation-ref boundary fixture；ITEM-02 Runtime gate、Model/Function/Agent/Effect | operation/attempt schema 1；ref grammar/validator verdict变化 breaking |
-| CTR-ITEM-04-003 | canonical event writer/reader | stream ref、expected next sequence、typed safe payload；返回 receipt/page | `EVENT_SEQUENCE_CONFLICT`、`EVENT_INVALID`、`CURSOR_INVALID`、`EVENT_GAP` | memory journal；all producers/ITEM-24 reader | event envelope 1；payload independently versioned |
-| CTR-ITEM-04-004 | event subscription/backpressure | filters + cursor + `bufferLimit ∈ [1, 256]` + abort；返回 ordered stream | `CURSOR_INVALID`、`EVENT_GAP`、`SUBSCRIPTION_OVERFLOW`、`SUBSCRIPTION_CANCELLED` | scripted slow subscriber；UI/diagnostics | cursor schema 1；buffer semantics breaking |
-| CTR-ITEM-04-005 | ResultResource create/read/regenerate | metadata、async chunks、lineage、retention、key；regenerate 另需 source CAS + distinct new Attempt fence；exact ref/range；返回 immutable ref/metadata/bounded stream/receipt | `RESOURCE_INVALID`、`RESOURCE_NOT_FOUND`、`RESOURCE_INTEGRITY_FAILED`、`RESOURCE_EXPIRED`、`RESOURCE_REGENERATION_ATTEMPT_INVALID`、`RANGE_INVALID` | corruptible chunk store；Model/Function/Agent/Artifact/ITEM-27 | manifest/chunk format 1 |
-| CTR-ITEM-04-006 | ResultResource retention/purge/GC | expectedRevision + key 或 bounded GC query + lease；返回 key-first purge/cleanup report | `RESOURCE_IN_USE`、`REVISION_CONFLICT`、`PURGE_UNCERTAIN`、`GC_LEASE_LOST` | deterministic GC；Session purge/retention | purge ledger 1 |
-| CTR-ITEM-04-007 | Recovery classifier / safe status snapshot | nonterminal snapshots、fences、Host/effect receipts、manifest + Runtime/Session scope and `itemLimit ∈ [0,64]`；返回 closed decision 或 bounded `idle/running/attention_required/degraded` snapshot | `RECOVERY_EVIDENCE_CORRUPT`、`RECOVERY_CAPABILITY_MISSING` | scenario builder；startup/native App status composition | decision/status schema 1；no status-bar DTO |
+| CTR-ITEM-04-002 | Operation command/query + internal pure/durable single aggregate | accepted pure create/retry/transition/project与unique refs；owner-bound `operation.aggregate/prologue.operation.aggregate@1`；embedded bounded command facts，event-producing新fact可含exactly one immutable `CanonicalEventIntentV1`且command fingerprint绑定完整intent；per-ID FIFO + internal 30s lease + fenced CAS；new command one Clock/one Domain/最多one commit；exact get/list/terminal safe projection | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`REVISION_CONFLICT(currentRevision)`、`INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`RETRY_NOT_SAFE`、`OPERATION_LIMIT_EXCEEDED`；ITEM-02 Lease/Clock/Store safe errors | accepted Domain 36 + ACT-004 24 fixture/8 descriptor + ACT-005 outbox relation regression；Model/Function/Agent/Tool/Effect | Domain/stored aggregate/fact/command preimage/query projection schema 1；fact event-intent extension 1；one-commit/fact retention/lease/state/edge/ref/error变化breaking |
+| CTR-ITEM-04-003 | canonical event writer/page-reader + internal Store Port | internal producer提交immutable `CanonicalEventIntentV1`；writer在owner-bound stream lease内分配sequence并返回receipt；page-reader要求exact stream ref、optional operation/attempt filter、opaque cursor与limit `1..200`。writer/page-reader分离，ACT-005无subscribe；Store Port提供append/read/inspect且不暴露physical offset | `EVENT_INVALID`、`IDEMPOTENCY_CONFLICT`、`CURSOR_INVALID`、`EVENT_GAP`、`EVENT_SEQUENCE_CONFLICT`、`RECONCILIATION_REQUIRED`；ITEM-02 Lease/Storage safe errors保持稳定映射 | exact 100-case `FX-ITEM-04-004` + accepted Journal/Lease/WO-ITEM-02-004-A；all producers internal writer / ITEM-24 reader only | event envelope/cursor/payload registry 1；sequence/stream generation/digest/Port method set breaking；retained Journal append identity primitive已accepted |
+| CTR-ITEM-04-004 | event subscription/backpressure | 独立exact stream/filter/after + required `bufferLimit ∈ [1,256]` + opaque AbortSignal；lazy AsyncIterator固定reader limit1；injected `EventJournalWakePort`只作hint；queue encoded safe payload≤1MiB；Runtime/stream active caps 64/16 | ordered canonical event；delivery cursor只随`next()`推进；`SUBSCRIPTION_INVALID`、`SUBSCRIPTION_LIMIT_EXCEEDED`、`SUBSCRIPTION_CONCURRENT_NEXT`、`CURSOR_INVALID`、`EVENT_GAP`、`SUBSCRIPTION_UNAVAILABLE`、`SUBSCRIPTION_OVERFLOW`、`SUBSCRIPTION_CANCELLED` | exact108 scripted reader/wake/slow subscriber；OperationHandle、ITEM-08/17/24 | subscription/queue policy 1；cursor schema 1；buffer/cap/wake/iterator semantics breaking；writer/Journal/adapter不在surface |
+| CTR-ITEM-04-005 | ResultResource semantic create/get/list/read/regenerate + internal Store/prerequisite Ports + `bindForUse`（ACT-007-B） | required metadata/declaredBytes/maxBytes/expectedContentDigest、single-consumer async chunks、lineage/retention/key/signal；regenerate另需source CAS + distinct dispatched Attempt fence；exact ref/range；一个authoritative semantic publish；返回immutable ref/metadata/page/bounded verified stream。`bindForUse`：same-Session published refs first-occurrence `1..32` + closed purpose → metadata bindings + `batchGuardDigest`；`openVerifiedRead`/body/path=0；不写 in-use。字面 guard hex 待 `BLOCK-04-007-B-01` | `RESOURCE_INVALID`、`RESOURCE_CANCELLED`、`RESOURCE_NOT_FOUND`、`RESOURCE_INTEGRITY_FAILED`、`RESOURCE_EXPIRED`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_REGENERATION_ATTEMPT_INVALID`、`RANGE_INVALID`、`RESOURCE_TOO_LARGE`、`REVISION_CONFLICT(currentRevision)`、`RESOURCE_READ_CONCURRENT_NEXT`、`RESOURCE_UNAVAILABLE`、`RECONCILIATION_REQUIRED`；bind 的 integrity/malformed 映射为 `RECONCILIATION_REQUIRED`，与 expired/unavailable 分码；foreign/absent/purged 同形 `RESOURCE_NOT_FOUND` | exact136 corruptible semantic Store/readonly fence fake + `FX-ITEM-04-023` exact24 bind oracle；Model/Function/Agent/Artifact/ITEM-27；ACT-011复用同Port实现真实encrypted native adapter | manifest/index/chunk/command format 1；use-guard/batch-guard preimage 1；ACT-007 fake不声明encryption/durability；retention/purge/GC与Host intake不在本surface；bind 不授权 dispatch |
+| CTR-ITEM-04-006 | ResultResource retention/purge/internal GC | `expectedRetentionRevision` + key → narrow mutation/purge receipt；internal `runGc({scope,limit,cursor?,signal?})` 一次 Clock sample，禁止 `leaseFence`/`expiresBeforeMs`/holder；snapshot CAS 与 content `ref.revision` 分离；ITEM-04 consumer `ResultResourcePurgeEffectsPort` 是 Host resource authority 的唯一消费面 | `RESOURCE_INVALID`、`CURSOR_INVALID`、`RESOURCE_RETENTION_INVALID`、`RESOURCE_RETENTION_CANCELLED`、`RESOURCE_PURGE_CANCELLED`、`RESOURCE_GC_CANCELLED`、`RESOURCE_NOT_FOUND`、`RESOURCE_EXPIRED`、`REVISION_CONFLICT(currentRevision=retentionRevision)`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_IN_USE`、`GC_LEASE_LOST`、`RESOURCE_PURGE_UNAVAILABLE`、`PURGE_UNCERTAIN`、`RECONCILIATION_REQUIRED` | `FX-ITEM-04-017` exact128；ACT-007 current projection、ACT-009/010/011/012-A/014/016；ITEM-02 必须后置接受能实现 PurgeEffects 的 Host authority | retention-control/purge-ledger/GC-cursor/preimage `1`；SecureContent 调用数恒 0 |
+| CTR-ITEM-04-007 | Recovery classifier / safe status snapshot | owner-bound consistent `RecoveryStatusSourcePort.readWindow` + `RecoveryCapabilityTruthPort.inspectRequired` + one Clock + pure sync `classify`；input 是 closed observation / capability truth / Runtime-or-Session scope + `itemLimit ∈ [0,64]`，不是 raw snapshot、`evidenceRefs` 或 caller `hostManifestDigest`。返回 `decision + health`、closed 18-code reasons、six full counts 与 bounded `idle/running/attention_required/degraded` snapshot。`externalOutcome` 只认 Operation-owned closed proof | `RECOVERY_STATUS_INVALID`、`RECOVERY_STATUS_CANCELLED`、`SESSION_NOT_FOUND`、`RECOVERY_CAPABILITY_MISSING`、`RECOVERY_EVIDENCE_CORRUPT` | scripted consistent window + verdict + VirtualClock；Runtime startup / ACT-010/011/014 / ITEM-03/05/17/25/27 只读 | observation/classification/status/preimage/FX-007/011 schema 1；no status-bar DTO；writes/effects 0 |
 | CTR-ITEM-04-008 | Public retry linkage | exact failed/cancelled Operation + new key + allowed override digest；返回 new prepared Operation with `retryOf`，old unchanged | `OPERATION_NOT_TERMINAL`、`RETRY_NOT_SAFE`、`IDEMPOTENCY_CONFLICT` | operation fixture；Function/App recovery | linkage schema 1 |
 | CTR-ITEM-04-009 | Event read-only projection port | ITEM-24 receives `read/subscribe` capability without append token；返回 same event page/stream，no writer | `PROJECTION_CURSOR_INVALID` maps from cursor error | projection fake；ITEM-24 only | follows CTR-ITEM-04-003 and CTR-ITEM-04-004 |
 | CTR-ITEM-04-010 | Session directory / archive restore / purge preview（P0） | owner-bound safe directory query + stable cursor + active↔archived restore；preview digest required by key-first purge；P0 不实现 tags/favorite filter 或 metadata mutation | `SESSION_NOT_FOUND`、`REVISION_CONFLICT`、`CURSOR_INVALID`、`SESSION_PURGE_PREVIEW_STALE`、`PURGE_UNCERTAIN` | directory/recycle fixture；native App shell/ITEM-27/30 | directory/preview schema 1；P0；no product view state |
@@ -747,15 +1458,26 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 
 ## Event、resource 与 limits
 
-- `CanonicalEvent` fields fixed：`eventId`、`streamRef`、`sequence: bigint`（starts 1）、`occurredAtMs`、`kind`、`operationRef?`、`attemptRef?`、`safePayload`、`payloadSchemaVersion`、`prevDigest`、`digest`。
-- cursor binds owner、stream/filter digest、last sequence、journal generation；opaque to consumer。Reconnect uses `after` semantics and never duplicates sequence.
+- `CanonicalEventIntentV1`只接收producer已经持久化的business occurrence time、closed source ref+digest与typed bounded payload；ACT-005不读取Operation/Result/Usage repository，也不生成producer intent。event lag不回滚business fact。
+- immutable intent只嵌入同一个Operation aggregate的新`OperationCommandFactV1.eventIntent`；mark-receiving/settle/unknown/reconcile/cancel/fail-validation要求一条，其余command禁止。intent source ref/command ID/fingerprint、operation/attempt ref与fact exact对应；旧fact byte-equivalent保留。Journal retained identity是projection truth，不回写`projected`状态、不增加第二Operation CAS。
+- 每个Session identity family使用`ExactRef<"event-stream">`，`id=sessionRef.id`、初始generation/revision `1`；logical sequence=`physicalOffset+1`、first `prevDigest=null`、same stream严格连续。`streamKey`、physical offset、owner namespace与lease fence均为Store内部事实。
+- `CanonicalEvent` fields fixed：`schemaVersion`、`eventId`、`streamRef`、`sequence: bigint`（starts 1）、`occurredAtMs`、`kind`、`operationRef?`、`attemptRef?`、`safePayload`、`payloadSchemaVersion`、`prevDigest`、`digest`、`cursor`。
+- event/payload/intent/filter digest使用各自domain separator与canonical UTF-8 bytes；cursor绑定owner、stream/filter digest、last sequence/digest、journal generation，base64url无padding且对consumer opaque。Reconnect uses exclusive `after` semantics and never duplicates sequence.
+- `SafeEventValue`只接受closed own enumerable plain data；max depth 8、nodes 512、array 256、object keys 128、key 128 UTF-8 bytes、string 4096 UTF-8 bytes、finite safe integer；symbol/accessor/inherited/class/Proxy异常/explicit undefined拒绝，输出fresh recursively frozen。
 - subscriber memory bounded by first of 256 queued events or 1 MiB encoded safe payload。Overflow terminates subscriber with last-delivered cursor; producer/journal continue.
 - event safe payload max 16 KiB encoded；正文/binary/raw model/tool frame forbidden，使用 exact ResultResource ref。
 - ResultResource chunk size 256 KiB；single range response max 4 MiB；resource manifest max 64 KiB；resource size cap comes from caller policy and cannot exceed Host capability。
 - Host intake batch 固定 `items 1..32`；每项 `maxBytes 1MiB..512MiB`，`maxTotalBytes 1MiB..2GiB` 且不得超过 Host capability/Policy 的更窄值。Host 必须逐 256 KiB chunk 更新累计计数并在越限前停止；public/JS heap/IPC 从不出现 file bytes、绝对路径或 native handle。inspect 与每次 read/commit 都复验 source identity/owner/grant；replacement、grant revoke、MIME/size drift 全批 publish=0。
 - `atomicPublish: true` 表示所有 source 都先进入不可见 staging；只有每项 complete、digest/identity/declared size/lineage/owner 全部通过时一个 manifest-set transaction 发布全部 resources。任一失败/取消/unknown 时公开 snapshot count=0；complete staging 也只成为 fenced orphan，按 CTR-ITEM-04-006 GC。Host stream dispatch 后 receipt unknown 不自动重读 source，进入 reconciliation。
 - resource create publishes manifest only after all chunk digests and lineage are durable。Published resource immutable；regeneration requires a distinct new Attempt whose dispatch fence is already durable, then creates a new revision with source-first lineage。
+- ResultResource content generation 与 retention control 分离。manifest `retention` 是 publish-time initial，永不因 set/purge/GC 改写；同一 publish transaction 必须创建 `ResultResourceRetentionControlV1` revision `1`。`ref.revision` 只表示 immutable content generation。`setRetention`/`purge` CAS 只认 `expectedRetentionRevision`。`ResultResourceSnapshot.retention` 是 current control 投影，`retentionRevision` 是 control CAS；control absent / manifest digest drift fail closed，不得从 manifest 猜 current retention。
+- `setRetention` 只返回 `ResultResourceRetentionMutationReceipt`，不得返回 full content snapshot。`runGc` 是 composition-internal；public facade 只投影 `setRetention`/`purge`。GC input 只有 `scope/limit/cursor?/signal?`，禁止 `leaseFence`、`expiresBeforeMs`、holder。Application 恰好 sample accepted Clock 一次，用 validated wall time 判断 expired/orphan；禁止 `Date`/`performance`。
+- GC lease 由 Application 内部 acquire：key `resource-gc-v1:<scopeDigest>`，TTL `30_000ms`，remaining monotonic `<=10_000ms` 时在下一 candidate 前 renew；token 不可 public export。candidate 顺序 `cleanup-pending → expired-published → releasable-orphan`，limit `1..100`，一次一个 in flight。orphan 仅当 durable fence 为 closed releasable 且 `releasableAtMs + 86_400_000 <= scanAtMs`。
+- ITEM-04 `preparePublishedPurge` 是 reference-close + control CAS + command fact 的唯一 transaction 边界；ITEM-02 之后必须提供能原子实现它的 primitive，本 Contract 不发明 ITEM-02 Host Port。ITEM-04 consumer `ResultResourcePurgeEffectsPort` 是 Host resource authority 的唯一消费面；SecureContent 调用数恒 0。key-first：success 只接受 literal `keyDestroyed:true`；unknown 保持 purging 并返回 `PURGE_UNCERTAIN`；cleanup pending 仍是 purge success。
+- new resource stage把accepted `ClockReading {wallTimeMs,monotonicMs,clockFingerprint}`与command fact同一durable边界保存；staging inspection返回fresh validated reading。same-command restart复用原reading且Clock calls=0，不允许用digest代替可恢复reading或重新采样改变manifest时间。
+- `FX-ITEM-04-006`每row必须携带closed `given` durable/Port facts（Clock、Session/Attempt、initial manifests/directory、inspect sequence、fault/read/race plan）；fake只从given构造。caseId/resourceId/expected result或calls不得选择fake行为。
 - ResultResource `get/list/regenerate` 只按 exact ref 或 owner-bound Session directory 访问；regenerate 要求 CAS 并生成新 revision，staging orphan 只能由 fenced GC 清除，不能出现在 public list。
+- `bindForUse`（ACT-007-B）只读 published same-Session manifest metadata，refs first-occurrence raw `1..32`，`openVerifiedRead`/body/path=0，不写 durable in-use。foreign/absent/purged 同形 `RESOURCE_NOT_FOUND`；expired=`RESOURCE_EXPIRED`；unavailable=`RESOURCE_UNAVAILABLE`；manifest/digest 畸形=`RECONCILIATION_REQUIRED`。use-guard/batch-guard preimage `1` 算法见上；字面 hex 待 `BLOCK-04-007-B-01`。
 - regenerate 的 lineage 第一项必须是 `sourceRef`；其余 `additionalLineage` 保持 caller 顺序并去重。`regenerationAttemptRef` 必须同 owner/Session、不同于 source producer Attempt，且处于合法 dispatched/receiving fence；CAS/Attempt 校验失败不发布 manifest；旧 revision 永久不被覆盖。
 - Session title 最大 256 UTF-8 bytes；tags 经 NFC normalize、去重、按 code point 排序，最多 32 个且每个最大 64 bytes；favorite 默认 false。三者均受同一 expectedRevision/CAS 保护，directory filter/cursor 绑定规范化后的 tags/favorite。
 - Session create 的 pure core record revision固定为 `1`；application/repository commit仍必须以 AtomicStore create `expectedRevision=0` 取得 durable revision `1` 并核对 exact record ref。后续 pure transition只产生 current revision `+1` proposal；same-key replay、CAS linearization、concurrent winner与 durable receipt只归 ACT-ITEM-04-002 / CTR-ITEM-02-003，Domain 不持有 idempotency ledger、lock或第二 current-state truth。
@@ -763,7 +1485,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 - Session directory 只含安全元数据、计数和 exact refs；不含 transcript、prompt、Nexus view filter/Card/Tab。Purge preview digest 绑定 Session revision、影响集与 expiry，purge 不接受过期/漂移 preview；`setArchiveState(targetState="active")` 是 archived Session 的 restore，purging/purged 永不可 restore。
 - Session directory cursor 绑定 owner、filters、sort、snapshot window 与末项 `(lastActivityAtMs, sessionId, revision)`；active/archive 都使用 CAS，purging/purged 不可 restore。
 - read-only Session projection 只能从 canonical journal 和 immutable terminal receipts 重建；`through` 为 inclusive、`after` 为 exclusive；`partial` 保留 reliable prefix + gap refs，所有 replay 方法都没有 mutation/Provider/Tool capability。
-- `RecoveryStatusApi` 只投影现有 Session/Operation/Attempt/cleanup receipts；`degraded` 表示能力/evidence 不完整，`attention_required` 表示至少一个 reconciliation item。它无恢复执行权，App 的 status bar 只能消费 snapshot 后调用现有显式 reconcile/retry/reauth 流程。
+- `RecoveryStatusApi` 只投影同一 consistent window 内的 safe observation。`degraded` 表示 required source/capability 不完整；`attention_required` 表示 reconciliation 或 resource-unknown count > 0；`running` 覆盖 running / terminal-local pending / cleanup-pending；其余为 `idle`。classifier 是纯 sync，不读 repository、不调 Host/Provider/Tool/Effect。`resumable` 不是 startup auto-dispatch。`checkedAtMs` 只作展示，不进入 `stateDigest`。foreign/absent Session 同形 `SESSION_NOT_FOUND`。App status bar 只能消费 snapshot 后走各 owner 的显式 reconcile/retry/reauth。
 - NX-DLG-005 draft、NX-DLG-006 split view 与 status-bar layout 是 App/UI object，不进入 SDK；App 可用 ITEM-27 typed AppData/view profile + Session snapshot/readonly replay/recovery status 构建这些体验。排除 UI DTO 不等于丢弃底层持久化、回放或恢复能力。
 - ITEM-24 telemetry/audit projection may lag/fail/rebuild; it cannot change canonical sequence, block business commit, append a replacement event or mint cursors。
 - ITEM-26 SyncPort 只能把 pull 结果写入 content-addressed staging；只有 CTR-ITEM-04-013 能在 owner/schema/digest/base/conflict 全部验证后，通过现有 journal/application commands 导入为新的 local canonical facts。Sync adapter 不得直接写 Session/Event/Resource repository、伪造原 sequence 或建立第二 local truth；unknown import 只读 local receipt 对账，不重复 pull/push/import。

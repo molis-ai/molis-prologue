@@ -29,7 +29,7 @@
 | 12C | [WO-ITEM-04-007-C](./work-orders/WO-ITEM-04-007-C.md) | `ready` | `done` |
 | 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `done` |
 | 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `ready` | `done` |
-| 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `incomplete` | `blocked` |
+| 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `ready` | `done` |
 | 16 | [WO-ITEM-04-010](./work-orders/WO-ITEM-04-010.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-04-011](./work-orders/WO-ITEM-04-011.md) | `incomplete` | `blocked` |
 | 18 | [WO-ITEM-04-012-A](./work-orders/WO-ITEM-04-012-A.md) | `incomplete` | `blocked` |
@@ -42,7 +42,7 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004、WO-ITEM-04-005、WO-ITEM-04-006与WO-ITEM-04-007均已 `done/accepted`：Session durable claim、pure Operation/Attempt aggregate、Domain inventory correction、durable Operation application/repository、canonical event journal、subscription/backpressure与ResultResource semantic lifecycle均已闭合。WO-008 已冻结 ITEM-04 自有 separate control / `expectedRetentionRevision` / narrow receipt / no raw fence，仍因 ACT-007 control seed、reference-close transaction 与 ITEM-02 Host resource authority 保持 `incomplete/blocked`，不得直接实现。
+WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004、WO-ITEM-04-005、WO-ITEM-04-006、WO-ITEM-04-007 与 WO-ITEM-04-008 均已 `done/accepted`：Session durable claim、pure Operation/Attempt aggregate、Domain inventory correction、durable Operation application/repository、canonical event journal、subscription/backpressure、ResultResource semantic lifecycle 与 retention/purge/GC 均已闭合。
 
 `WO-ITEM-04-003` 已 `ready / done / accepted`：单一Operation aggregate（Attempt内嵌）、Attempt唯一validator、pure transition/projector、terminal/reconcile与安全retry已通过exact 36-case与独立Sol终验。durable idempotency/lease/CAS仍严格留给WO-004。
 
@@ -66,7 +66,7 @@ Historical product integration checkpoint发现的ACT-007唯一source-graph P1�
 
 `WO-ITEM-04-008` 已 `done / accepted`：setRetention / purge / internal runGc 五文件。focused 137/137，007 142/142。接 013 prepare 与 014 destroy/inspect/cleanup 语义。不复用 SecureContent，不公开 raw lease fence。
 
-`WO-ITEM-04-009` 已完成 recovery classifier / safe status projection 的逐任务 source 审计，仍保持 `incomplete / blocked`：ACT-009只拥有pure recovery classification与read-only bounded Runtime/Session status projection，不读raw repositories、不执行resume/retry/reconcile/cleanup，也不复制Operation/Event/ResultResource/Usage/Attachment/GC或App status owner。开工前必须先accepted WO-003～008，并由唯一source接受跨Operation/Event/Resource的consistent read-only observation window、narrow verified Host capability verdict、closed decision/health/reason/status/error/preimage以及`FX-ITEM-04-007/011`唯一producer与224-case independent oracle。关闭这些gap前，不得用sequential store reads、caller manifest digest、subscriber wake、第recovery ledger或startup auto-dispatch伪装安全恢复。
+`WO-ITEM-04-009` 已 `done / accepted`：pure `classify` + `RecoveryStatusApi.inspect` 七文件。CTR-007 closed observation / `decision + health` / 18-code / consistent `readWindow`。focused 134/134 + 100/100。capability 全局缺口不得 fail-open 为 idle/running；window union truth 按 observation 投影；terminal_local 要求 exact binding。Memory 窗口归 ACT-010，native 归 ACT-011。`resumable` 不是 startup auto-dispatch。
 
 `WO-ITEM-04-010` 已完成 deterministic Memory composition / parity harness 的逐任务 source 审计，仍保持 `incomplete / blocked`：ACT-010只拥有testing-only factory、能力诚实的Memory semantic adapters、one-shot semantic fault schedule与parity fixture，不复制Session/Operation/Event/Resource/Retention/Recovery state、codec、cursor或error owner。开工前必须先accepted WO-003～009及ITEM-02 MemoryHost/FaultHost/VirtualClock，由ITEM-04接受exact testing API、consistent generation、crash-and-reopen非process边界、`FX-ITEM-04-018`的1050 predecessor + 96 local rows、12-mutation independent oracle，以及七文件唯一allowlist。关闭这些gap前，不得把四类Port塞进单文件、扩写FaultHost、用Map结果声称encryption/durability/process restart，或让Memory成为第二状态机。
 
