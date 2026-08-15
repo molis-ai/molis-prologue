@@ -18,7 +18,7 @@
 | 2 | [WO-ITEM-07-002](./work-orders/WO-ITEM-07-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-07-003](./work-orders/WO-ITEM-07-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-07-004](./work-orders/WO-ITEM-07-004.md) | `ready` | `done` |
-| 5 | [WO-ITEM-07-005](./work-orders/WO-ITEM-07-005.md) | `incomplete` | `blocked` |
+| 5 | [WO-ITEM-07-005](./work-orders/WO-ITEM-07-005.md) | `ready` | `done` |
 | 6 | [WO-ITEM-07-006](./work-orders/WO-ITEM-07-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-07-007](./work-orders/WO-ITEM-07-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-07-008](./work-orders/WO-ITEM-07-008.md) | `incomplete` | `blocked` |
@@ -34,5 +34,7 @@ WO-ITEM-07-002 已 `done/accepted`：三个窄 resolver ports 与 `resolveDefaul
 WO-ITEM-07-003 已 `done/accepted`：纯 `mergeResolutionV1` reducer，replace/narrow 字段矩阵无权限扩张。显式 Start/Character 扩权 deny，Runtime 默认超 ceiling 只 clip。不创建 Run/receipt，不实现 current-ref。`resolveContinue` 仍归 WO-006。
 
 WO-ITEM-07-004 已 `done / accepted`：`resolveStart` + same-kind freeze + committed receipt。CTR-008；`receipt.ref` 是 locator，不含 permission-snapshot / `operationRef`。focused 21/21。review Blocker/P1=`0/0`。
+
+WO-ITEM-07-005 已 `done / accepted`：`verifyPreparedIntentV1`；house canonical args hash（非 JCS）；无 Date 的 `parseIsoUtcMs`；无 `expectedRunRef` 不校验 run。focused 13/13。review Blocker/P1=`0/0`。
 
 WO-ITEM-07-010 仍是 BLOCK-12-009-01/06 的 ITEM-07 owner correction：`AgentResolutionReceipt.ref` 是 authoritative permission composition locator，receipt 本身不再携带任何 permission-snapshot candidate/current ref。ITEM-12 另行发布唯一 candidate，root current relation 仍只由 ITEM-08 `agent-run` owner 写入。ITEM-18/20 的 source contribution 与 ITEM-08 exact attach surface 未 accepted 前，010 不冻结实现 API、fixture、argv 或文件 allowlist。
