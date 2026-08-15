@@ -4,7 +4,7 @@ Contract version `1`. 未来 public types 从 `@prologue/sdk/agent` 导出；WO-
 
 `AgentResolutionReceipt.ref` 是 ITEM-07 唯一 authoritative permission composition exact locator。它定位owner-scoped immutable resolution/composition record，但receipt/public projection不携带任何 `permission-snapshot` candidate/current ref。ITEM-12以该ref exact-get closed slot selection并另行发布唯一candidate；root current relation只由ITEM-08 `agent-run` owner写入。public caller不能提交composition ref、candidate ref、hash或source digest。
 
-Start/Continue closed values 由 CTR-ITEM-07-001 / WO-ITEM-07-001 冻结并可实现。Resolver ports 与 default-executor 由 CTR-ITEM-07-002 / WO-ITEM-07-002 冻结并可实现。纯 `mergeResolution` 由 CTR-ITEM-07-003 / WO-ITEM-07-003 冻结并可实现。`resolveStart` / committed receipt / same-kind freeze 由 CTR-ITEM-07-008 / WO-ITEM-07-004 冻结；本条不交付 `resolveContinue`、intent、explain、`operationRef` 或 current-ref。`resolveContinue` 仍由 ACT-006 拥有，尚未冻结。composition locator 的 **ref 身份**由 008 的 `receipt.ref` 交付；slot DTO / current-ref 仍由 CTR-ITEM-07-007 / WO-ITEM-07-010 拥有，exact attach/replace/read Port 保持 blocked。
+Start/Continue closed values 由 CTR-ITEM-07-001 / WO-ITEM-07-001 冻结并可实现。Resolver ports 与 default-executor 由 CTR-ITEM-07-002 / WO-ITEM-07-002 冻结并可实现。纯 `mergeResolution` 由 CTR-ITEM-07-003 / WO-ITEM-07-003 冻结并可实现。`resolveStart` / committed receipt / same-kind freeze 由 CTR-ITEM-07-008 / WO-ITEM-07-004 冻结；本条不交付 `resolveContinue`、intent、explain、`operationRef` 或 current-ref。Continue override **pure merge** 由 CTR-ITEM-07-009 / WO-ITEM-07-006 冻结；本条不 persist turn receipt，不实现 public `AgentResolutionService.resolveContinue`。composition locator 的 **ref 身份**由 008 的 `receipt.ref` 交付；slot DTO / current-ref 仍由 CTR-ITEM-07-007 / WO-ITEM-07-010 拥有，exact attach/replace/read Port 保持 blocked。
 
 ## 1. Types and methods
 
@@ -105,7 +105,7 @@ interface AgentResolutionService {
 }
 ```
 
-`AgentContinueOverrides` 是完整 allowlist：不得改变 Character/collaborators、authorized root、permission profile 或增加 frozen Run ceiling 外的 capability。schema 层只拒绝未知键和非法值；`budgetCeiling` 每个维度只能小于等于剩余额度、Skill/Tool/MCP/context 只能是 frozen allowed set 的子集、model 必须由 frozen model ceiling 允许、`plan → build` 必须携带 ITEM-09 未消费且匹配当前 plan/policy 的 receipt——这些语义归 ACT-ITEM-07-006，不在 CTR-001 或 CTR-003 发射。
+`AgentContinueOverrides` 是完整 allowlist：不得改变 Character/collaborators、authorized root、permission profile 或增加 frozen Run ceiling 外的 capability。schema 层只拒绝未知键和非法值。`budgetCeiling` ≤ remaining、Skill/Tool/MCP/context ⊆ frozen set、model 必须被 ceiling allow 证明、`plan → build` 必须带 `modeTransitionReceiptRef`——这些语义归 CTR-ITEM-07-009 / ACT-ITEM-07-006，不在 CTR-001 或 CTR-003 发射。009 对 ITEM-09 只要求该 ref 的 **own-key 存在性**与 `ExactRef<"mode-transition-receipt">`；未消费 / 匹配 plan/policy 仍归 ITEM-09/08，本条不读其 Store。
 
 ### 1.1 CTR-ITEM-07-001 closed Start/Continue values
 
@@ -673,7 +673,7 @@ Port 调用序固定 `capability → character? → policy?`，禁止并行。�
 
 WO-ITEM-07-003 实现本条。输入是 **已经** CTR-001 canonicalize 的 Start command，加上 CTR-002 的 `executor` / `policySource`，以及调用方注入的 layer。不再 decode public payload，不重算 `inputFingerprint`，不调用 port，不创建 Run/receipt，不写 current。
 
-`resolveContinue` 仍由 ACT-006 拥有。permission aggregate/content/hash 仍由 ITEM-12 生成。sandbox/approval/refinement strategy 仍由 ACT-009 拥有。
+`resolveContinue` 的 persist/public 仍由后继 ITEM-08 拥有；Continue override 纯 merge 由 CTR-ITEM-07-009 冻结。permission aggregate/content/hash 仍由 ITEM-12 生成。sandbox/approval/refinement strategy 仍由 ACT-009 拥有。
 
 #### 1.3.1 唯一 result / factory
 
@@ -888,6 +888,158 @@ memory, mode, refinement, permissionProfile, budget
 
 `executor` / `policySource` 为输入的 detached 拷贝。五个能力 list 与 `collaboratorCharacterRefs` **始终**出现，空则 `[]`。`mode` 始终出现。`modelResolution` / `skillIntents` / `memory` / `refinement` / `permissionProfile` / `budget` 仅当计算结果 present 时出现。`skillIntents` 仅当 command 有该键时出现（可为空数组）。`kind:"default"` / `kind:"absent"` 不得补 `ref` / `permissionProfile` 键。
 
+### 1.4 CTR-ITEM-07-009 continue override merge
+
+WO-ITEM-07-006 实现本条。输入是 **已经** CTR-001 canonicalize 的 Continue command，加上调用方注入的 Start 冻结 ceiling 与 `remainingBudget`。不再 decode public payload，不重算 fingerprint，不读 Session/Run/ITEM-09 Store，不写 turn receipt / `operationRef`。
+
+public `AgentResolutionService.resolveContinue` 与 `AgentTurnResolutionReceipt` 仍由 ITEM-08 persist 切片拥有。
+
+#### 1.4.1 唯一 result / factory
+
+```ts
+type AgentContinueCapabilityV1 =
+  | "model"
+  | "mode"
+  | "skill"
+  | "tool"
+  | "mcp"
+  | "context-source"
+  | "memory"
+  | "budget";
+
+type AgentContinueErrorCode =
+  | "AGENT_INPUT_INVALID"
+  | "OVERRIDE_NOT_ALLOWED"
+  | "MODE_TRANSITION_REQUIRED";
+
+type AgentContinueReasonCode =
+  | "unknown_key"
+  | "missing_field"
+  | "invalid_shape"
+  | "invalid_value"
+  | "duplicate_ref"
+  | "invalid_ref"
+  | "override_not_allowed"
+  | "mode_transition_required";
+
+type AgentContinueSafeContext = Readonly<{
+  field: string;                 // RFC 6901 on virtual root {input}; starts with /input
+  reasonCode: AgentContinueReasonCode;
+  capability?: AgentContinueCapabilityV1; // required for override_not_allowed | mode_transition_required
+  limit?: number;                // only invalid_value length/bound
+  refKind?: string;              // duplicate_ref | list-expand override_not_allowed
+  refId?: string;
+  refRevision?: number;
+}>;
+
+type AgentContinueError = Readonly<{
+  name: "AgentContinueError";
+  code: AgentContinueErrorCode;
+  category: "validation" | "policy";
+  retryable: false;
+  recovery: "none";
+  safeContext: AgentContinueSafeContext;
+}>;
+
+type AgentContinueCeilingV1 = Readonly<{
+  skillRefs: readonly ExactRef<"skill">[];
+  toolRefs: readonly ExactRef<"tool">[];
+  mcpServerRefs: readonly ExactRef<"mcp-server">[];
+  contextSourceRefs: readonly ExactRef<"context-source">[];
+  mode: AgentExecutionMode;
+  memory?: MemoryRunPolicy;
+  allowedModelRefs?: readonly ExactRef<"model">[];
+  allowedPurposes?: readonly string[];
+}>;
+
+type AgentContinueMergedV1 = Readonly<{
+  status: "merged";
+  effectiveSkillRefs: readonly ExactRef<"skill">[];
+  effectiveToolRefs: readonly ExactRef<"tool">[];
+  effectiveMcpServerRefs: readonly ExactRef<"mcp-server">[];
+  effectiveContextSourceRefs: readonly ExactRef<"context-source">[];
+  effectiveMode: AgentExecutionMode;
+  remainingBudgetCeiling: AgentBudget;
+  effectiveMemory?: MemoryRunPolicy;
+  effectiveModelResolution?: ModelResolutionRequest;
+  modeTransitionReceiptRef?: ExactRef<"mode-transition-receipt">;
+}>;
+
+type AgentContinueMergeResultV1 =
+  | AgentContinueMergedV1
+  | Readonly<{ status: "rejected"; error: AgentContinueError }>;
+
+function createAgentContinueError(input: unknown): AgentContinueError;
+function mergeContinueResolutionV1(input: unknown): AgentContinueMergeResultV1;
+```
+
+`createAgentContinueError` 返回 **recursively frozen POJO，不是 `Error` 实例**：无 `stack`、`instanceof Error === false`、不 throw。非法 factory 输入仍返回 `code:"AGENT_INPUT_INVALID"`、`reasonCode:"invalid_shape"`、`field:"/input"`。
+
+factory 输入 own enumerable data keys 只允许 `code`、`field`、`reasonCode`，以及可选 `capability`、`limit`、`refKind`、`refId`、`refRevision`。`field` UTF-8 1..256 且必须匹配 `^/input(/[A-Za-z0-9._:~-]+)*$`。
+
+code 与 reasonCode 闭集配对：
+
+| code | category | 允许的 reasonCode |
+|---|---|---|
+| `AGENT_INPUT_INVALID` | `validation` | `unknown_key`、`missing_field`、`invalid_shape`、`invalid_value`、`duplicate_ref`、`invalid_ref` |
+| `OVERRIDE_NOT_ALLOWED` | `policy` | `override_not_allowed` |
+| `MODE_TRANSITION_REQUIRED` | `policy` | `mode_transition_required` |
+
+本切片 **不发射** `BUDGET_INVALID`、`POLICY_ESCALATION_DENIED`、`RESOLUTION_AMBIGUOUS`、`INTENT_*`、`SESSION_REF_STALE`、`RUN_REF_STALE`。不复用 `createAgentMergeError`。
+
+factory 合法输入闭包（缺/多余 optional 视为非法 factory 输入，回退 `invalid_shape` `/input`）：
+
+| reasonCode | `capability` | `refKind`+`refId`+`refRevision` | `limit` |
+|---|---|---|---|
+| `override_not_allowed` | 必填；上表 capability 闭集 | 列表越集时三项必填；model/mode/memory/budget 禁止出现 | 禁止出现 |
+| `mode_transition_required` | 必填 `mode` | 禁止出现 | 禁止出现 |
+| `duplicate_ref` | 禁止出现 | 三项都必填；ExactRef grammar；revision `1..2147483647` | 禁止出现 |
+| `invalid_value` | 禁止出现 | 禁止出现 | 可选：仅长度/整数/数组界时必填 finite integer 且非 `-0` |
+| 其余 reasonCode | 禁止出现 | 禁止出现 | 禁止出现 |
+
+merged 不得含 `error`；rejected 不得含 effective 字段。merged 不得含 `operationRef`、`effectiveModelReceiptRef`、`runBaselineHash`、snapshot/current/composition/hash、`inputFingerprint`、`owner`。
+
+#### 1.4.2 Envelope 与字段规则
+
+虚拟根 `{input}`。own keys ⊆ `{schemaVersion,command,ceiling,remainingBudget}`。required 声明序 = 该四键。`schemaVersion===1`。对象规则、禁止集扫描与 001 相同；command/ceiling 上的 snapshot·owner 禁止键 → `invalid_shape`（不是 `OWNER_MISMATCH`）。
+
+`command` 视为已过 001：不重跑全序，不读 `continuation.prompt` 正文。own keys ⊆ Continue allowlist；required 名 `schemaVersion,runRef,sessionRef,expectedRunRevision,turnIdempotencyKey,continuation` 必须 own-key present。`overrides` 缺省或 `{}` 视为无 override。
+
+`ceiling` required：`skillRefs,toolRefs,mcpServerRefs,contextSourceRefs,mode`。lists typeMax 64、对应 ExactRef kind、无 duplicate triple。caller 把 004 receipt 的 `contextMountRefs` 映射为本字段 `contextSourceRefs`。**无** `budget` 键——剩余额度只走 `remainingBudget`。optional：`memory`、`allowedModelRefs`、`allowedPurposes`（purpose 走 001 grammar）。004 未 persist memory/model：对应 optional 缺省则该方向 override fail closed。
+
+`remainingBudget` 为完整 `AgentBudget`（四维必填，`maxCostMicrounits` optional）。
+
+override policy 声明序（与 001 `AgentContinueOverrides` 相同；`modeTransitionReceiptRef` 的 **policy** 只在 mode 步需要时看，unused 键忽略）：
+
+```text
+modelResolution, mode, modeTransitionReceiptRef, skillRefs,
+toolAllowlist, toolDenylist, mcpServerRefs, memory,
+contextSourceRefs, budgetCeiling
+```
+
+| 字段 | 规则 |
+|---|---|
+| `modelResolution` | 键存在必须可证明。`exact` 要求 ceiling **own-key** `allowedModelRefs` 且 modelRef ∈ 该集；`purpose` 要求 own-key `allowedPurposes` 且 purpose ∈ 该集。缺键或越集 → `OVERRIDE_NOT_ALLOWED` / `/input/command/overrides/modelResolution` / `capability:"model"`。成功写出 `effectiveModelResolution`。无 override 则该键 absent |
+| `mode` | 缺省或等于 `ceiling.mode`：保持。`plan→build` 必须 own-key `modeTransitionReceiptRef`（decode 已是 `ExactRef<"mode-transition-receipt">`），否则 `MODE_TRANSITION_REQUIRED` / `/input/command/overrides/modeTransitionReceiptRef` / `capability:"mode"`。不读 ITEM-09。成功 `effectiveMode="build"` 并输出该 ref。其他 mode 变化 → `OVERRIDE_NOT_ALLOWED` / `/input/command/overrides/mode` / `capability:"mode"` |
+| skill / mcp / context | 键存在（含 `[]`）则每个 ref ∈ 对应 ceiling 集；否则第一处越集 item 指针 + ref* + 对应 capability。缺省 = ceiling 拷贝。输出按 `(kind,id,revision)` 排序 |
+| tools | base = `ceiling.toolRefs`。`toolAllowlist` 键存在则先 ⊆ base（失败 `/input/command/overrides/toolAllowlist` + 第一处 extra ref* + `capability:"tool"`）；再 − `toolDenylist`（多余 deny 忽略）。仅 deny：从 base 减。都缺 = base |
+| `memory` | 键存在且 ceiling 无 `memory` → `OVERRIDE_NOT_ALLOWED` / `/input/command/overrides/memory` / `capability:"memory"`。两者都有：`inject` true 宽于 false；`writePolicy` 序 `none<session<character<app`；override.scopes ⊆ **present** ceiling.scopes（ceiling 无 scopes 则不约束）。成功 `effectiveMemory` = override。无 override 且 ceiling 有 memory → 透传 |
+| `budgetCeiling` | 001 已保证对象存在则四维齐。同时出现的维 `<= remaining` 同维；`>` → `/input/command/overrides/budgetCeiling/<dim>` / `capability:"budget"`。`maxCostMicrounits` 只比较两边都 present。effective = remaining 各维与 override present 维 `min`。无 override → remaining 原样 |
+
+Character / permission profile / collaborators / artifact / refinement 不在 Continue override allowlist；本页只再拒未知键。
+
+#### 1.4.3 控制顺序
+
+全程单一 first-error；getter 读取 0 次；只用 `Reflect.ownKeys` / `getOwnPropertyDescriptor`。无 Clock/Store/signal。
+
+1. 解码 envelope（§1.4.2）。
+2. 校验 ceiling lists / mode / optional memory·model allow。
+3. 校验 `remainingBudget`。
+4. 闭包读取 command required own-keys 与 overrides。
+5. 无 override：effective lists/mode = ceiling；`remainingBudgetCeiling = remainingBudget`；`effectiveMemory` 仅当 ceiling 有 memory。
+6. 有 override：先 decode present 字段，再按 §1.4.2 声明序 policy first-error。
+7. 成功：fresh frozen merged projection。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -900,6 +1052,7 @@ memory, mode, refinement, permissionProfile, budget
 | CTR-ITEM-07-006 | Execution profile / refinement resolution | Runtime orchestration defaults、optional Character profile、explicit Start/spawn selection、parent/Host/Policy ceiling、strategy registry snapshot | frozen execution-profile fragment：model/effort、sandbox、permission、refinement 与 exact strategy resolution | `EXECUTION_PROFILE_INVALID`、`MODEL_REASONING_EFFORT_UNSUPPORTED`、`REFINEMENT_STRATEGY_UNAVAILABLE`、`POLICY_ESCALATION_DENIED`、`REF_STALE` | deterministic profile vectors；ITEM-08/17/18；receipt schema `1` |
 | CTR-ITEM-07-007 | permission composition → candidate → root attach owner boundary；exact surface blocked | committed resolution ref、ITEM-12 published candidate、ITEM-08 root owner chain（exact handoff DTO未冻结） | one composition locator；one ITEM-12 candidate；one ITEM-08-owned root current binding | exact lifecycle errors未冻结；mix-up/missing/change必须fail closed且不能伪装content corruption | ITEM-12/08 internal consumers；ITEM-18/20/08 accepted前无Mock/Port version |
 | CTR-ITEM-07-008 | `resolveStart` + same-kind freeze + committed receipt（WO-004） | public Start + Runtime owner + 002 ports + 003 layers + Session get + snapshot lookup + 06-005 freeze + AtomicStore + Clock | `{status:"committed", receipt}` 或 `{status:"rejected", error}`；receipt 必有 `ref/sessionRef/state/executor/skillRefs/toolRefs/mcpServerRefs/contextMountRefs/mode/inputFingerprint/receiptFingerprint/schemaVersion`；无 `operationRef` / model/strategy/sandbox / permission-snapshot。`receiptRowId` / `receiptFingerprint` 预像与 `createAgentResolutionError` 以 WO-004 §4.4 / §5.2 为唯一算法 | 投影 001/002/003 码（只换 name）；本页另发 `SESSION_REF_STALE`、`IDEMPOTENCY_CONFLICT`、`REF_STALE`、`RESOLUTION_TIMEOUT`；06-005 **throw** 按 WO-004 §5.2 映射 | literal `FX-ITEM-07-001`；scripted ports/store；schema `agent-start-resolution-v1` / fixture `item-07-start-resolution/1` |
+| CTR-ITEM-07-009 | Continue override 纯 merge（WO-006） | canonical Continue command + 注入 ceiling（004 lists/mode + optional memory/model allow）+ `remainingBudget` | `{status:"merged", effectiveSkillRefs, effectiveToolRefs, effectiveMcpServerRefs, effectiveContextSourceRefs, effectiveMode, remainingBudgetCeiling, ...optional}` 或 `{status:"rejected", error}`；error 为 `createAgentContinueError` 的 frozen POJO；无 persist / `operationRef` / fingerprint | 本切片发射 `AGENT_INPUT_INVALID`、`OVERRIDE_NOT_ALLOWED`、`MODE_TRANSITION_REQUIRED`；`plan→build` 只验 `modeTransitionReceiptRef` own-key + kind，不读 ITEM-09 | literal `FX-ITEM-07-003`；ITEM-08 persist；schema `agent-continue-merge-v1` / fixture `item-07-continue-overrides/1` |
 
 ## 3. Receipt schema and resolution state
 

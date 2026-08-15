@@ -27,7 +27,7 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 | BEH-ITEM-07-007 | start/continue 相同 key+fingerprint 重复；同 key 不同输入 | 前者原 receipt/turn receipt；后者 `IDEMPOTENCY_CONFLICT`；无重复 freeze。WO-004：bundle-first get；同 fingerprint 则 freeze/Clock/commit Δ=0 |
 | BEH-ITEM-07-008 | receipt committed 后、candidate publication或Run create前 crash | restart 读取同一committed composition locator；registry read/freeze count 不增加；未发布则ITEM-12只按该locator继续issue，已发布则复用同candidate；ITEM-08才可继续创建并attach Run。WO-004：persist 后 response-loss 不自动第二 commit；显式同 input retry 从 row 恢复 |
 | BEH-ITEM-07-009 | freeze 中 Character/Tool/Skill/MCP 更新/删除 | 要么一个完整 revision set committed，要么 `REF_STALE`；receipt 中不存在混合 snapshot epoch。WO-004：按 kind 分次 06-005；空 list 跳过；跨 kind 不合成一个 bundle |
-| BEH-ITEM-07-010 | continue 请求 plan→build、预算增加、新 root/profile/Character 或 ceiling 外 capability | 无 matching mode receipt 时 `MODE_TRANSITION_REQUIRED`；其他为 `OVERRIDE_NOT_ALLOWED`；Run baseline 不变 |
+| BEH-ITEM-07-010 | continue 请求 plan→build、预算增加、新 root/profile/Character 或 ceiling 外 capability | 无 `modeTransitionReceiptRef` own-key 时 `MODE_TRANSITION_REQUIRED`；其他为 `OVERRIDE_NOT_ALLOWED`；本切片不写 Run/turn receipt，baseline 不变。WO-006：ITEM-09 未消费/匹配 plan 不在本页校验 |
 | BEH-ITEM-07-011 | prompt、Character prompt、MCP auth、path/args 参与解析 | receipt/event/error 只有 ref/hash/size/reason；敏感正文匹配扫描数=0 |
 | BEH-ITEM-07-012 | 同 fixture 在 production pure resolver 与 Mock | receipt fingerprint、effective refs、error code/reason/order byte-equivalent；Host capability 必须显式注入 |
 | BEH-ITEM-07-013 | Start 未指定 refinement，或显式指定 `on/off` | 缺省为 `on` 且冻结 `standard` strategy exact ref/fingerprint；`off` 仅使 ITEM-08 的同 Run verification 不调度，其他安全门不变 |

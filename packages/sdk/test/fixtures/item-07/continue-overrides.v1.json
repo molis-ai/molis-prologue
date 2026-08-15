@@ -1,0 +1,613 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-07-003",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "continue-min",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "merged",
+        "effectiveSkillRefs": [
+          { "kind": "skill", "id": "skill.a", "revision": 1 },
+          { "kind": "skill", "id": "skill.b", "revision": 1 }
+        ],
+        "effectiveToolRefs": [
+          { "kind": "tool", "id": "tool.a", "revision": 1 },
+          { "kind": "tool", "id": "tool.b", "revision": 1 }
+        ],
+        "effectiveMcpServerRefs": [],
+        "effectiveContextSourceRefs": [],
+        "effectiveMode": "plan",
+        "remainingBudgetCeiling": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      }
+    },
+    {
+      "id": "skill-narrow",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": {
+            "skillRefs": [{ "kind": "skill", "id": "skill.a", "revision": 1 }]
+          }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "merged",
+        "effectiveSkillRefs": [{ "kind": "skill", "id": "skill.a", "revision": 1 }],
+        "effectiveToolRefs": [
+          { "kind": "tool", "id": "tool.a", "revision": 1 },
+          { "kind": "tool", "id": "tool.b", "revision": 1 }
+        ],
+        "effectiveMcpServerRefs": [],
+        "effectiveContextSourceRefs": [],
+        "effectiveMode": "plan",
+        "remainingBudgetCeiling": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      }
+    },
+    {
+      "id": "skill-expand",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": {
+            "skillRefs": [{ "kind": "skill", "id": "skill.b", "revision": 1 }]
+          }
+        },
+        "ceiling": {
+          "skillRefs": [{ "kind": "skill", "id": "skill.a", "revision": 1 }],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "OVERRIDE_NOT_ALLOWED",
+        "reasonCode": "override_not_allowed",
+        "field": "/input/command/overrides/skillRefs/0",
+        "capability": "skill",
+        "refKind": "skill",
+        "refId": "skill.b",
+        "refRevision": 1
+      }
+    },
+    {
+      "id": "tool-allow",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": {
+            "toolAllowlist": [{ "kind": "tool", "id": "tool.a", "revision": 1 }]
+          }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "merged",
+        "effectiveSkillRefs": [
+          { "kind": "skill", "id": "skill.a", "revision": 1 },
+          { "kind": "skill", "id": "skill.b", "revision": 1 }
+        ],
+        "effectiveToolRefs": [{ "kind": "tool", "id": "tool.a", "revision": 1 }],
+        "effectiveMcpServerRefs": [],
+        "effectiveContextSourceRefs": [],
+        "effectiveMode": "plan",
+        "remainingBudgetCeiling": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      }
+    },
+    {
+      "id": "model-unprovable",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": {
+            "modelResolution": {
+              "kind": "exact",
+              "modelRef": { "kind": "model", "id": "model.a", "revision": 1 }
+            }
+          }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "OVERRIDE_NOT_ALLOWED",
+        "reasonCode": "override_not_allowed",
+        "field": "/input/command/overrides/modelResolution",
+        "capability": "model"
+      }
+    },
+    {
+      "id": "memory-unprovable",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": {
+            "memory": { "schemaVersion": 1, "inject": true }
+          }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "OVERRIDE_NOT_ALLOWED",
+        "reasonCode": "override_not_allowed",
+        "field": "/input/command/overrides/memory",
+        "capability": "memory"
+      }
+    },
+    {
+      "id": "budget-ok",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": {
+            "budgetCeiling": {
+              "maxIterations": 1,
+              "maxInputTokens": 1,
+              "maxOutputTokens": 1,
+              "wallTimeMs": 1000
+            }
+          }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "merged",
+        "effectiveSkillRefs": [
+          { "kind": "skill", "id": "skill.a", "revision": 1 },
+          { "kind": "skill", "id": "skill.b", "revision": 1 }
+        ],
+        "effectiveToolRefs": [
+          { "kind": "tool", "id": "tool.a", "revision": 1 },
+          { "kind": "tool", "id": "tool.b", "revision": 1 }
+        ],
+        "effectiveMcpServerRefs": [],
+        "effectiveContextSourceRefs": [],
+        "effectiveMode": "plan",
+        "remainingBudgetCeiling": {
+          "maxIterations": 1,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      }
+    },
+    {
+      "id": "budget-up",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": {
+            "budgetCeiling": {
+              "maxIterations": 16,
+              "maxInputTokens": 1,
+              "maxOutputTokens": 1,
+              "wallTimeMs": 1000
+            }
+          }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "OVERRIDE_NOT_ALLOWED",
+        "reasonCode": "override_not_allowed",
+        "field": "/input/command/overrides/budgetCeiling/maxIterations",
+        "capability": "budget"
+      }
+    },
+    {
+      "id": "plan-to-build-deny",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": { "mode": "build" }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "MODE_TRANSITION_REQUIRED",
+        "reasonCode": "mode_transition_required",
+        "field": "/input/command/overrides/modeTransitionReceiptRef",
+        "capability": "mode"
+      }
+    },
+    {
+      "id": "plan-to-build-ok",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": {
+            "mode": "build",
+            "modeTransitionReceiptRef": {
+              "kind": "mode-transition-receipt",
+              "id": "mode.transition.example",
+              "revision": 1
+            }
+          }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "merged",
+        "effectiveSkillRefs": [
+          { "kind": "skill", "id": "skill.a", "revision": 1 },
+          { "kind": "skill", "id": "skill.b", "revision": 1 }
+        ],
+        "effectiveToolRefs": [
+          { "kind": "tool", "id": "tool.a", "revision": 1 },
+          { "kind": "tool", "id": "tool.b", "revision": 1 }
+        ],
+        "effectiveMcpServerRefs": [],
+        "effectiveContextSourceRefs": [],
+        "effectiveMode": "build",
+        "remainingBudgetCeiling": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        },
+        "modeTransitionReceiptRef": {
+          "kind": "mode-transition-receipt",
+          "id": "mode.transition.example",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "id": "mode-illegal",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": { "kind": "user-input", "prompt": { "kind": "text", "text": "ok" } },
+          "overrides": { "mode": "ask" }
+        },
+        "ceiling": {
+          "skillRefs": [
+            { "kind": "skill", "id": "skill.a", "revision": 1 },
+            { "kind": "skill", "id": "skill.b", "revision": 1 }
+          ],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "OVERRIDE_NOT_ALLOWED",
+        "reasonCode": "override_not_allowed",
+        "field": "/input/command/overrides/mode",
+        "capability": "mode"
+      }
+    },
+    {
+      "id": "prompt-not-in-error",
+      "operation": "merge-continue",
+      "input": {
+        "schemaVersion": 1,
+        "command": {
+          "schemaVersion": 1,
+          "runRef": { "kind": "agent-run", "id": "run.example", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session.example", "revision": 1 },
+          "expectedRunRevision": 1,
+          "turnIdempotencyKey": "continue-min-key",
+          "continuation": {
+            "kind": "user-input",
+            "prompt": { "kind": "text", "text": "SECRET" }
+          },
+          "overrides": {
+            "skillRefs": [{ "kind": "skill", "id": "skill.b", "revision": 1 }]
+          }
+        },
+        "ceiling": {
+          "skillRefs": [{ "kind": "skill", "id": "skill.a", "revision": 1 }],
+          "toolRefs": [
+            { "kind": "tool", "id": "tool.a", "revision": 1 },
+            { "kind": "tool", "id": "tool.b", "revision": 1 }
+          ],
+          "mcpServerRefs": [],
+          "contextSourceRefs": [],
+          "mode": "plan"
+        },
+        "remainingBudget": {
+          "maxIterations": 8,
+          "maxInputTokens": 1,
+          "maxOutputTokens": 1,
+          "wallTimeMs": 1000
+        }
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "OVERRIDE_NOT_ALLOWED",
+        "reasonCode": "override_not_allowed",
+        "field": "/input/command/overrides/skillRefs/0",
+        "capability": "skill",
+        "refKind": "skill",
+        "refId": "skill.b",
+        "refRevision": 1
+      }
+    }
+  ]
+}
