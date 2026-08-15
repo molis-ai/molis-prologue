@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-lease-release-v1"
+description = "Enables the lease_release_v1 command without any pre-configured scope."
+commands.allow = ["lease_release_v1"]
+
+[[permission]]
+identifier = "deny-lease-release-v1"
+description = "Denies the lease_release_v1 command without any pre-configured scope."
+commands.deny = ["lease_release_v1"]

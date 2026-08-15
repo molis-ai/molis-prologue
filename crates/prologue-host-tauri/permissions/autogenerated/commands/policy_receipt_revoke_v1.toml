@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-policy-receipt-revoke-v1"
+description = "Enables the policy_receipt_revoke_v1 command without any pre-configured scope."
+commands.allow = ["policy_receipt_revoke_v1"]
+
+[[permission]]
+identifier = "deny-policy-receipt-revoke-v1"
+description = "Denies the policy_receipt_revoke_v1 command without any pre-configured scope."
+commands.deny = ["policy_receipt_revoke_v1"]

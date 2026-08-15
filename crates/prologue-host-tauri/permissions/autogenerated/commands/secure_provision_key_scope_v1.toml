@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-secure-provision-key-scope-v1"
+description = "Enables the secure_provision_key_scope_v1 command without any pre-configured scope."
+commands.allow = ["secure_provision_key_scope_v1"]
+
+[[permission]]
+identifier = "deny-secure-provision-key-scope-v1"
+description = "Denies the secure_provision_key_scope_v1 command without any pre-configured scope."
+commands.deny = ["secure_provision_key_scope_v1"]
