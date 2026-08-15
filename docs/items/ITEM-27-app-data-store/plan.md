@@ -48,11 +48,12 @@ ITEM-27 独占写入：
 
 ## 4. Fixtures
 
-Fixture **file schema**、全部 ACT-001 行 ID / input recipe / error expected 已在 Contract `1.0.0-draft.3` §0.1.9 冻结。`BLOCK-27-001-07` 只剩 success-path `sha256:` hex（§0.1.9.6），仍挡 ACT-001 `ready`。不得用 candidate helper 生成 expected。其余 fixture 仍只是后继 Action 的验收意图。
+Fixture **file schema**、全部 ACT-001 行 ID / input recipe / error expected / success hex 已在 Contract `1.0.0-draft.4` §0.1.9 冻结。`BLOCK-27-001-07` 已关。不得用 candidate helper 生成 expected。ACT-002 的 `FX-ITEM-27-008` 行表 / compiled encoder-bytes / Admin `changedFieldsDigest` / tombstone plant 已在 Contract §0.2.2–0.2.4 冻结（`packages/sdk/test/item-27/fixtures/collection-registry-v1.json`）：只验收 registry/reattach/派生，不改 FX-001/003/004 hex。其余 fixture 仍只是后继 Action 的验收意图。
 
 | Fixture ID | 路径 | 验收测试 |
 |---|---|---|
 | `FX-ITEM-27-001` | `packages/sdk/test/item-27/fixtures/collection-v1.json` | 合法 collection/schema/limits/attachment fingerprint |
+| `FX-ITEM-27-008` | `packages/sdk/test/item-27/fixtures/collection-registry-v1.json` | ACT-002；Contract §0.2.4 21 行字面 expected；commit 前失败零 mutation；tombstone 只走 test-only plant；重启后必须 exact reattach |
 | `FX-ITEM-27-002` | `packages/sdk/test/item-27/fixtures/atomic-batch-crash.json` | 每个 stage/header commit/finalize crash 点只见完整旧值或完整新值 |
 | `FX-ITEM-27-003` | `packages/sdk/test/item-27/fixtures/schema-migration-chain.json` | v1→v2→v3 可重启、幂等；缺步/新版本 fail closed |
 | `FX-ITEM-27-004` | `packages/sdk/test/item-27/fixtures/corrupt-records.json` | 坏 record/collection 被隔离，不拖垮其他 collection |
@@ -68,8 +69,8 @@ Fixture **file schema**、全部 ACT-001 行 ID / input recipe / error expected 
 
 | Action | 单一 outcome | 输入 / prerequisite CTR | 输出与唯一 owner | 验证 / 失败与交接 |
 |---|---|---|---|---|
-| `ACT-ITEM-27-001` | 无 I/O 的 collection/record/command 与纯状态机；Domain shapes 与 fixture rows 已冻结 | ITEM-02 identity/SHA；ITEM-05 `CompiledJsonSchemaV1` + `encodeCanonicalJsonValueV1` + accepted `validateCompiledJsonSchemaOutputV1`（WO-002-B / `248041d`）；ITEM-06 exact-ref / executable protocol shape | `src/app-data/domain/{errors,collection,record,commands}.ts` 与 `FX-001/003/004`；I/O=0 | `incomplete / blocked`；`BLOCK-27-001-02` 已关；`BLOCK-27-001-07` 仍开，只剩独立 hex。hex 齐备后才重新签发 `ready/ready` |
-| `ACT-ITEM-27-002` | 实现 collection registry 与 validator/migrator attachment resolution | `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004`, `CTR-ITEM-06-005`, `CTR-ITEM-06-006` | `src/app-data/application/collection-registry-service.ts` | registry/reattach contract；commit 前失败零 mutation，commit 后补 event 不重写 |
+| `ACT-ITEM-27-001` | 无 I/O 的 collection/record/command 与纯状态机；Domain shapes 与 fixture hex 已冻结 | ITEM-02 identity/SHA；ITEM-05 `CompiledJsonSchemaV1` + `encodeCanonicalJsonValueV1` + accepted `validateCompiledJsonSchemaOutputV1`（WO-002-B / `248041d`）；ITEM-06 exact-ref / executable protocol shape | `src/app-data/domain/{errors,collection,record,commands}.ts` 与 `FX-001/003/004`；I/O=0 | `ready / done / accepted`（`635d56e`）；fresh review Blocker/P1=`0/0` |
+| `ACT-ITEM-27-002` | 实现 collection registry application：raw compile、Admin definition persist、validator/migrator reattach 派生 | `CTR-ITEM-06-001/002/004/006`；ITEM-05 `compileJsonSchemaV1`；ITEM-02 `AtomicStorePort`/`ClockPort` 经 Admin 消费；WO-001 Domain；Contract §0.2.2–0.2.4 字面 oracle | `src/app-data/application/{collection-registry-service,errors}.ts`、`src/app-data/admin-registration.ts`、`FX-ITEM-27-008` | `ready / ready`；`FX-ITEM-27-008` 21 行字面 expected；commit 前失败零 mutation；commit 后 attach 失败不回写；tombstone 只允许 test-only plant；不发明 Host resource；delete/event/factory/public 不在本切片 |
 | `ACT-ITEM-27-003` | 实现 typed create/get/list/update/delete CAS use-cases | `CTR-ITEM-02-003`, `CTR-ITEM-04-002`, `CTR-ITEM-04-003`, `CTR-ITEM-06-001`, `CTR-ITEM-06-002`, `CTR-ITEM-06-003`, `CTR-ITEM-06-004`, `CTR-ITEM-12-001`, `CTR-ITEM-12-002`, `CTR-ITEM-12-009` | `src/app-data/application/app-data-service.ts` | CRUD/cursor/idempotency/owner suite；partial result 不发布 |
 | `ACT-ITEM-27-004` | 实现 secure-content stage 与 header/ref 原子可见提交 | `CTR-ITEM-02-005`, `CTR-ITEM-04-004`, `CTR-ITEM-04-005`, `CTR-ITEM-27-003` | `src/app-data/application/secure-record-commit-service.ts` | `FX-002`；stage orphan 可 GC，未知 header commit 进入 reconcile，不自动重写 body |
 | `ACT-ITEM-27-005` | 实现 bounded atomic batch | `CTR-ITEM-02-003`, `CTR-ITEM-02-004`, `CTR-ITEM-04-002`, `CTR-ITEM-04-006`, `CTR-ITEM-27-004`, `CTR-ITEM-27-005` | `src/app-data/application/app-data-batch-service.ts` | batch model/crash/CAS tests；Host 无 atomic-batch capability 时 fail closed |
@@ -82,7 +83,7 @@ Fixture **file schema**、全部 ACT-001 行 ID / input recipe / error expected 
 
 任何 Action 发现 public/port、状态机、安全、恢复或文件 owner 必须变化时，立即停止并请求 `contract_review`；不得由 执行者 修改本 Item Contract。
 
-ACT-001 nearest unblock：`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。rows / error expected 已冻。剩余动作是用 accepted encoder + SHA-256 手写 §0.1.9.6 的 success hex。Domain shapes 与 ITEM-05 compiled-schema seam 已关闭。不跳步升状态。
+ACT-001 已 `done/accepted`（`635d56e`）。ACT-002 已冻结为 `ready/ready`：factory/surface、`compileJsonSchemaV1` throw 映射、§0.2.2 digest hex、§0.2.3 tombstone plant 与 §0.2.4 二十一行列已齐；不发明 Host AppData authority；delete/reference-truth、ITEM-04 event、conformance factory 明确后置。不跳步把 003+ 标为 ready。
 
 ## 6. 验证命令与证据
 

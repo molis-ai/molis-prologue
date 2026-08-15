@@ -2,7 +2,7 @@
 
 ## 1. 状态机
 
-ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-draft.2` §0.1 为准。实现仍被 ITEM-05 compiled-schema seam 与 hand-authored fixture digest 挡住。
+ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-draft.4` §0.1 为准。ACT-002 application 派生规则见 §1.3。
 
 ### 1.1 ACT-ITEM-27-001 collection state
 
@@ -53,6 +53,18 @@ Tombstone 终态。quarantined 拒绝 create/update/delete/quarantine，错误 `
 `inspectAppDataRecordVisibilityV1`：live/tombstone 返回 envelope；quarantined 返回 `APP_DATA_RECORD_QUARANTINED`。普通 get/list 必须先走它。quarantine envelope 只含 `sourceValueDigest`、bounded issue code/path、last valid live binding，不含损坏 raw value。
 
 纯 reducer 不做 CAS、I/O、系统 Clock、retry、Operation 或 idempotency ledger。同 revision 两条不同 update 只得到各自 `commandFingerprint`；winner 由后继 single writer / Host CAS 决定。
+
+### 1.3 ACT-ITEM-27-002 collection registry application
+
+Application 不持久化 Domain collection state row。Admin live definition + process-local attachment 是本切片唯一 durable/process 真相。
+
+| Admin | Attachments | Derived Domain state | inspect |
+|---|---|---|---|
+| live | validator + 全部 migrator resolved | `ready` | readable/writable |
+| live | 任一 missing/mismatch | `registered` | inspect only |
+| absent / tombstone / 跨 owner | n/a | 无 snapshot | `APP_DATA_COLLECTION_NOT_FOUND` 同形 |
+
+register/update 在 compile+Domain 失败时 Admin mutation=0。Admin commit 成功后 optional attach；attach 失败不回写 definition，返回 `registered`。进程重启清空 attachment 槽，必须 exact reattach 才回到 `ready`。update 升 `recordSchemaVersion` 在本切片 fail closed（`APP_DATA_MIGRATION_REQUIRED`），不写入 `migration_required` 行。同 fingerprint 非 replay 拒绝。list 不 resolve attachment。本切片不 emit ITEM-04 event，不调用 Admin delete，不发明 Host capability。
 
 ## 2. Behaviors
 

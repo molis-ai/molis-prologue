@@ -1,10 +1,10 @@
 # ITEM-27 AppData Store Contract
 
-Contract version：`1.0.0-draft.3`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes、reducer、errors、issue-path 与 Domain-owned `purged` projection 已冻结。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：§0.1.9 行目录、error expected 与 success-path `sha256:` hex 均由 accepted kernel（`encodeCanonicalJsonValueV1` + `sha256Digest` + `deriveOwnerNamespaceDigest` + `canonicalExactRefBytes`）独立算出并写入 §0.1.9.6。禁止 ITEM-27 candidate 回填。公开入口、Port、Host 与后继 capability 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+Contract version：`1.0.0-draft.4`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
 
 ### 0.1 ACT-ITEM-27-001 Domain boundary（shapes + fixture hex frozen）
 
-本切片只产生 detached、deep-frozen、无 I/O 的值。AppData collection definition 是未来 ITEM-06 `app-data-collection` Admin registration 的 typed value；AppData record 由 ITEM-27 保持唯一写 owner。ACT-001 不得 import `AtomicStorePort`、Admin mutation/delete/tombstone writer、Host、Function compiler 或 `Date`/`performance`/`random`。
+本切片只产生 detached、deep-frozen、无 I/O 的值。AppData collection definition 是 ITEM-06 `app-data-collection` Admin registration 的 typed value（由 ACT-002 写入）；AppData record 由 ITEM-27 保持唯一写 owner。ACT-001 不得 import `AtomicStorePort`、Admin mutation/delete/tombstone writer、Host、Function compiler 或 `Date`/`performance`/`random`。
 
 | Blocker | 状态 | Owner / 剩余动作 |
 |---|---|---|
@@ -449,7 +449,7 @@ Clock 非法或回退 → 对应 `*_INVALID`。Domain 不读系统时钟。
 
 ACT-001 不是 raw-schema 入口。`metadataSchema` / `secureBodySchema.schema` 必须是未来 Application 从 ITEM-05 `compileJsonSchemaV1` 拿到的 internal `CompiledJsonSchemaV1`。Domain 只调用 §0.1.8 的 kernel seam 做 closed output + fingerprint 复验，再复制 detached schema / `schemaCanonicalJson` / `schemaFingerprint` / metrics。
 
-禁止：import `packages/sdk/src/function/domain/contract.ts`、复制 compiler、自签第二 schema fingerprint、把 caller digest 当 provenance。Raw compile 与 Admin attachment 解析归 WO-002。
+禁止：import `packages/sdk/src/function/domain/contract.ts`、复制 compiler、自签第二 schema fingerprint、把 caller digest 当 provenance。Raw compile 与 Admin attachment 解析由 ACT-002（§0.2）拥有。
 
 在 `BLOCK-27-001-07` 关闭且 WO-001 重新签发 `ready/ready` 前，`validateCanonicalAppDataCollectionDefinitionV1` 不得实现。
 
@@ -911,9 +911,322 @@ f33287467e7a10dd19ae238de34f782627fee87e1de9bed9f405f071c2818958
 
 `CMD-02.commandFingerprint` 必须 ≠ `CMD-03.commandFingerprint`。`VIS-01` / `VIS-02` 分别等于 `REC-01` / `REC-03`。writer 把这些 hex 抄进 fixture `expected`；不得另算或从 candidate 回填。
 
+### 0.2 ACT-ITEM-27-002 Application / Admin registry boundary
+
+本切片把 raw collection 命令编译、校验并写入 ITEM-06 Admin，再用 process-local attachment 派生 `registered|ready`。不激活 `runtime.appData`。不发明 Host command、capability、reserved kind 或 `AppDataCommitPort`。不实现 delete、record CRUD、migration fence 持久化、Operation/event、conformance factory。
+
+Admin kind 固定 `app-data-collection`。Admin typed value `T` 必须是 Domain `CanonicalAppDataCollectionDefinitionV1`（含已签发 `definitionFingerprint`）。registration-fixed `projectState(definition)` 对合法 live definition 恒为 `"active"`；Application 不得把 Admin `active` 当成 AppData `ready`。Admin `snapshot.fingerprint` 与 Domain `definitionFingerprint` 分层：后者才是 AppData identity。`deletePolicy` 登记为 `deny_while_referenced`，但本切片不得调用 delete，也不得使用 `createNoActiveReferenceTruthAdapter`。
+
+```ts
+const APP_DATA_SCHEMA_COMPILE_LIMITS_V1 = {
+  maxSchemaBytes: 262144,
+  maxSchemaDepth: 64,
+  maxSchemaNodes: 4096,
+  maxSchemaProperties: 4096,
+  maxValueBytes: 262144,
+  maxDepth: 64,
+  maxNodes: 4096,
+  maxObjectProperties: 4096,
+  maxArrayItems: 4096,
+  maxStringUtf8Bytes: 262144,
+  maxIssues: 16,
+} as const;
+
+type AppDataAttachmentStatusV1 = "resolved" | "missing";
+
+interface AppDataCollectionRegisterInputV1 {
+  readonly collectionId: string;
+  readonly recordSchemaVersion: AppDataSchemaVersion;
+  readonly migrationBaseSchemaVersion: AppDataSchemaVersion;
+  readonly dataClass: AppDataClass;
+  readonly metadataSchema: JsonSchema;
+  readonly secureBodySchema: AppDataPresence<{ readonly schema: JsonSchema }>;
+  readonly validator: AppDataExecutableProtocolV1;
+  readonly migrationChain: readonly AppDataMigrationStepV1[];
+  readonly limits: AppDataCollectionLimitsV1;
+  readonly retention: Readonly<{ kind: "until_explicit_purge" }>;
+  readonly quarantinePolicy: AppDataQuarantinePolicy;
+  readonly idempotencyKey: string;
+  readonly validatorCallback?: object | ((...args: never) => unknown);
+  readonly migratorCallbacks?: readonly (object | ((...args: never) => unknown))[];
+}
+
+interface AppDataCollectionUpdateInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly expectedRevision: AppDataRevision;
+  readonly replacement: Omit<AppDataCollectionRegisterInputV1, "collectionId" | "idempotencyKey">;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataCollectionApplicationSnapshotV1 {
+  readonly snapshot: AppDataCollectionStateSnapshotV1;
+  readonly adminState: "active" | "disabled";
+  readonly attachment: Readonly<{
+    validator: AppDataAttachmentStatusV1;
+    migratorsResolved: number;
+    migratorsMissing: number;
+  }>;
+  readonly mutationReceiptRef?: ExactRef<"admin-mutation-receipt">;
+}
+
+interface AppDataCollectionInspectionV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly definitionFingerprint: AppDataDigest;
+  readonly recordSchemaVersion: AppDataSchemaVersion;
+  readonly state: "registered" | "ready";
+  readonly adminState: "active" | "disabled";
+  readonly attachment: AppDataCollectionApplicationSnapshotV1["attachment"];
+  readonly readable: boolean;
+  readonly writable: boolean;
+  readonly isolatedRecordCount: 0;
+}
+
+interface AppDataCollectionSummaryV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly collectionId: string;
+  readonly definitionFingerprint: AppDataDigest;
+  readonly dataClass: AppDataClass;
+  readonly recordSchemaVersion: AppDataSchemaVersion;
+  readonly adminState: "active" | "disabled";
+}
+
+type AppDataApplicationErrorCode =
+  | AppDataDomainErrorCode
+  | "APP_DATA_COLLECTION_NOT_FOUND"
+  | "APP_DATA_ATTACHMENT_MISSING";
+
+interface AppDataApplicationError extends Error {
+  readonly code: AppDataApplicationErrorCode;
+  readonly retry: "never" | "after_refresh";
+  readonly recovery: "fix_input" | "refresh_ref" | "reconcile" | "migrate";
+  readonly issue?: Readonly<{ code: string; path: string }>;
+}
+
+type AppDataApplicationResult<T> =
+  | Readonly<{ status: "ok"; value: T }>
+  | Readonly<{ status: "error"; error: AppDataApplicationError }>;
+
+type AppDataCollectionCallbackV1 = object | ((...args: never) => unknown);
+
+interface AppDataCollectionRegistryDepsV1 {
+  readonly owner: OwnerScope;
+  readonly runtimeInstanceId: string;
+  readonly store: AtomicStorePort;
+  readonly clock: ClockPort;
+  readonly attachments: ExecutableAttachmentRegistry<"app-data-collection", AppDataCollectionCallbackV1>;
+}
+
+function createAppDataCollectionAdminBinding(
+  input: AppDataCollectionRegistryDepsV1,
+): AppDataCollectionAdminBindingV1;
+
+function createAppDataCollectionRegistryService(
+  input: AppDataCollectionRegistryDepsV1,
+): AppDataCollectionRegistryServiceV1;
+
+interface AppDataCollectionAdminBindingV1 {
+  readonly kind: "app-data-collection";
+  readonly storedRecordCodec: CanonicalStoreCodec<
+    AdminStoredRecord<"app-data-collection", CanonicalAppDataCollectionDefinitionV1>
+  >;
+  readonly query: AdminQueryService<
+    "app-data-collection",
+    CanonicalAppDataCollectionDefinitionV1,
+    AppDataCollectionFilterV1,
+    AppDataCollectionSummaryV1
+  >;
+}
+
+interface AppDataCollectionFilterV1 {
+  readonly schemaVersion: 1;
+}
+
+interface AppDataCollectionListInputV1 {
+  readonly filter: AppDataCollectionFilterV1;
+  readonly limit: number;
+  readonly cursor?: string;
+}
+
+interface AppDataCollectionRegistryServiceV1 {
+  register(
+    input: AppDataCollectionRegisterInputV1,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
+  update(
+    input: AppDataCollectionUpdateInputV1,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
+  get(
+    ref: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
+  inspect(
+    ref: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<AppDataCollectionInspectionV1>>;
+  list(
+    input: AppDataCollectionListInputV1,
+  ): Promise<AppDataApplicationResult<StablePage<AppDataCollectionSummaryV1>>>;
+  attachValidator(
+    input: AttachmentInput<"app-data-collection", AppDataCollectionCallbackV1>,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
+  attachMigrator(
+    input: AttachmentInput<"app-data-collection", AppDataCollectionCallbackV1>,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
+}
+```
+
+两 factory 构造闭集恰好 `owner, runtimeInstanceId, store, clock, attachments`。`owner` / `runtimeInstanceId` 只由构造注入。命令不得接受 `appId`、`ownerSubjectId`、Store/Admin handle 或 Host namespace。`get`/`inspect` 只接受 `ExactRef<"app-data-collection">`。`list.limit` 为 Admin query 的 `1..200`。Result 与 Domain 同形 `{status:"ok"|"error"}`；`error.message===error.code`。
+
+##### 0.2.1 compileJsonSchemaV1 throw → application error
+
+`compileJsonSchemaV1` **throw** `ContractSchemaError`：`code==="CONTRACT_INVALID"`，`issueRefs` 长度 1。Application 必须 `try/catch`，不得让 throw 逃出 service。映射：
+
+1. 取 `issueRefs[0]`。
+2. 正在编译 `metadataSchema` 时投影到 `/metadataSchema`；正在编译 `secureBodySchema.schema` 时投影到 `/secureBodySchema`。
+3. `projectCompileIssuePath(target, compilerPath)`：`compilerPath===""` 或 `"/schema"` → `target`；以 `"/schema/"` 开头 → `remapIssuePath(target, compilerPath.slice("/schema".length))`（例：`/schema/format` → `/metadataSchema/<redacted>`，因 `format` 不在 §0.1.5 闭段）；其余 wrapper 路径（`/schemaDialect`、`/limits`…）→ `extraIssuePath(target)` = `target+"/<redacted>"`。
+4. 返回 `{status:"error", error}`，`code="APP_DATA_COLLECTION_INVALID"`，`issue.code=issueRefs[0].code`，`issue.path=投影后路径`，`message===code`。Admin mutation=0。
+
+命令 extra key 在 compile 前 closed-read 失败：`issue.code="FIELD_INVALID"`，`issue.path="/<redacted>"`，mutation=0。
+
+##### 0.2.2 Admin codec / changedFieldsDigest oracle
+
+Admin definition codec 编码对象是 §0.1.3 `definitionProjection`（**不含** `definitionFingerprint`），limits 恰好 `APP_DATA_PROJECTION_ENCODING_LIMITS_V1`。Admin `snapshot.fingerprint` 由 `canonicalizeAdminDefinition` 的 `prologue-admin-definition-v1` 成帧产生，**不是** AppData identity。
+
+```text
+kind = "app-data-collection"
+registrationVersion = 1
+schemaVersion = "1"
+maxCanonicalBytes = 524288
+snapshot.codecId = "admin-snapshot-app-data-collection"
+stored-record.codecId = "admin-stored-record-app-data-collection"
+tombstone.codecId = "admin-tombstone-app-data-collection"
+APP_DATA_ADMIN_CHANGED_FIELDS_PREFIX_V1 = "prologue-app-data-collection-admin-changed-fields-v1\0"
+
+canonicalBytes(T) = encodeCanonicalJsonValueV1({
+  schemaVersion: 1,
+  value: definitionProjection(T),
+  limits: APP_DATA_PROJECTION_ENCODING_LIMITS_V1,
+}).bytes
+
+changedFieldsDigest = sha256Digest(
+  UTF8(APP_DATA_ADMIN_CHANGED_FIELDS_PREFIX_V1) || canonicalBytes(T)
+)
+```
+
+DEF-01 投影（与 §0.1.3 / Domain `definitionProjection` 相同；独立复算时 `SHA256(UTF8("prologue-app-data-collection-definition-v1\0")||canonicalBytes)` 必须仍等于 §0.1.9.6 `DEF-01`）。writer 只抄下列 hex，禁止从 candidate 回填：
+
+```text
+DEF-01.changedFieldsDigest = sha256:412bac3369dc16fae6f30023aa9d31cbef000580121b2aed572565350eb8bb41
+```
+
+create/update 都用该公式；成功 create DEF-01 的 `changedFieldsDigest` 必须逐字等于上列 literal。
+
+##### 0.2.3 Test-only tombstone plant（无 production delete）
+
+禁止调用 `createAdminDeleteService` / `createNoActiveReferenceTruthAdapter`。`NEG-GET-tombstone` 只允许测试用下列配方种植 stored-record tombstone：
+
+1. 用 production `createAppDataCollectionAdminBinding` 的同一 `storedRecordCodec`（内含 `createAdminTombstoneCodec("app-data-collection")`）。
+2. 先 `register` `collectionId="notes.tomb.v1"`（其余字段同 DEF-01 raw，`idempotencyKey="idem.plant.tomb.01"`），得到 live revision 1。
+3. `previous = binding.query.get({kind:"app-data-collection", id:"notes.tomb.v1", revision:1})`。
+4. `tombstone = createAdminTombstone({ previous, policy:"deny_while_referenced", guard:{ targetRef: previous.ref, guardRevision: previous.ref.revision, referenceCount: 0, referenceSetDigest: sha256:fe96a0846888552a279524745ff0baab07f6d0883c764a7ed54fc6e328beb227 }, commandFingerprint: sha256:4506f86230f643a3e8abd71806014b7feb98748b25c11053ede75ee7301e649b, mutationReceiptRef:{ kind:"admin-mutation-receipt", id:"plant.tombstone.01", revision:2 } })`。
+5. `store.commit({ owner, kind:"app-data-collection", id:"notes.tomb.v1", expectedRevision:1, value: createTombstoneAdminStoredRecord(tombstone), codec: binding.storedRecordCodec, idempotencyKey:"plant.tombstone.01", inputFingerprint: computeAtomicCommitFingerprint(...) })`。
+6. 随后同 owner 或跨 owner `get`/`inspect` `{kind:"app-data-collection", id:"notes.tomb.v1", revision:1}` 必须与 absent 同形 `APP_DATA_COLLECTION_NOT_FOUND`。
+
+`referenceSetDigest` / `commandFingerprint` 分别是 `SHA256(UTF8("prologue-app-data-fx-tombstone-guard-v1\0"))` / `SHA256(UTF8("prologue-app-data-fx-tombstone-command-v1\0"))`。
+
+##### 0.2.4 `FX-ITEM-27-008` file schema + 闭表
+
+路径：`packages/sdk/test/item-27/fixtures/collection-registry-v1.json`。禁止 UNCOMPUTED、禁止跑 candidate 后回填。
+
+```ts
+interface AppDataRegistryFixtureFileV1 {
+  readonly schemaVersion: 1;
+  readonly fixtureId: "FX-ITEM-27-008";
+  readonly cases: readonly AppDataRegistryFixtureCaseV1[];
+}
+
+interface AppDataRegistryFixtureCaseV1 {
+  readonly id: string;
+  readonly op:
+    | "register" | "update" | "get" | "inspect" | "list"
+    | "attachValidator" | "attachMigrator" | "concurrentCreate";
+  readonly given:
+    | "empty" | "registered-def01" | "ready-def01"
+    | "tombstone-notes-tomb" | "restart-after-ready";
+  readonly input: unknown;
+  readonly expected: AppDataRegistryFixtureExpectedV1;
+}
+```
+
+JSON 不能表示 callback：`validatorCallback` / attach `callback` 用 `{presence:"absent"}` | `{presence:"present", kind:"opaque"}` | `{presence:"present", kind:"not_object"}`。test 映射为 omit / `Object.freeze({})` / `0`。
+
+Harness（test only）：`OWNER`/`CLOCK0` 同 §0.1.9.2；`OWNER_OTHER.ownerSubjectId="owner.item27.fx.OTHER"`；`RUNTIME_ID="runtime.item27.fx.001"`；`createVirtualClock({schemaVersion:1, seed:sha256:d9e72dbe18191cb71cec7bbb6c5468091d1eb190245820554bd2a6f41879a40a, wallTimeMs:CLOCK0, monotonicMs:CLOCK0})`；`createAtomicStoreKernel({cursorEpoch:sha256:387d76373e29437fc158a720885a2025935bc3d8b80db06e8f961ed02c9e0193})`。clock/store digest 分别是 `SHA256(UTF8("prologue-app-data-fx-clock-v1\0"))` / `SHA256(UTF8("prologue-app-data-fx-store-v1\0"))`。
+
+`RAW_SCHEMA_OBJECT` 逐字抄 ITEM-05 `FX-ITEM-05-017` `valid-object-closed-reversed.input.schema`：
+
+```json
+{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":32},"enabled":{"type":"boolean"}},"required":["name"],"additionalProperties":false,"minProperties":1,"maxProperties":2}
+```
+
+成功 register 的 compile 结果必须 byte-equal Domain `SCHEMA_OBJECT`（该 FX-017 case 的 **input 整对象**）。expected 只抄下列已接受 literal，禁止重算：
+
+```text
+schemaFingerprint = sha256:316083f1e58ceab2b9e5e6e6880ec62ac589038858ae1578de9d0e325175d36e
+schemaCanonicalJson = {"additionalProperties":false,"maxProperties":2,"minProperties":1,"properties":{"enabled":{"type":"boolean"},"name":{"maxLength":32,"minLength":1,"type":"string"}},"required":["name"],"type":"object"}
+metrics.canonicalBytes = 200
+metrics.maxDepth = 2
+metrics.nodeCount = 3
+metrics.propertyDeclarationCount = 2
+metrics.maxRefHops = 0
+definitionFingerprint = sha256:37d2242ad35dc36486b84bb9917712ac967d910d1a08d32a1ac81b86a0e7a79f
+VALIDATOR.fingerprint = sha256:08b9377c87d4a685f32be2467b259b5734fef3860cf1825b4ef0a56c3cc36adb
+MIG_1_2.fingerprint = sha256:1143a76bb16b8cae59ce334eeb62c1e416fea7acb303fc9e3ca0eb779d695a03
+MIG_2_3.fingerprint = sha256:fb85d982e77330fef4f58f7c357b342768152fbaac5a780397ef5b20238bc0f5
+```
+
+`REG_DEF01` = register 输入：`collectionId="notes.v1"`，`recordSchemaVersion=1`，`migrationBaseSchemaVersion=1`，`dataClass="metadata"`，`metadataSchema=RAW_SCHEMA_OBJECT`，`secureBodySchema={presence:"absent"}`，`validator=VALIDATOR`，`migrationChain=[]`，`limits=LIMITS_DEFAULT`，`retention={kind:"until_explicit_purge"}`，`quarantinePolicy="allow_healthy_records"`。`REF1={kind:"app-data-collection",id:"notes.v1",revision:1}`。
+
+`NOT_FOUND` expected 闭集：`{status:"error", code:"APP_DATA_COLLECTION_NOT_FOUND", message:"APP_DATA_COLLECTION_NOT_FOUND"}`。absent / 跨 owner / tombstone 三行 expected 必须 byte-equal，不得多字段区分来源。
+
+| id | op | given | input | expected |
+|---|---|---|---|---|
+| `REG-01-def01-attach-ready` | register | empty | `REG_DEF01` + `idempotencyKey="idem.reg.01"` + `validatorCallback={presence:"present",kind:"opaque"}` | ok；`state="ready"`；`definitionFingerprint`=§0.1.9.6 `DEF-01`；compiled metadata 三元组 + `canonicalBytes=200`；`changedFieldsDigest`=§0.2.2；`readable=writable=true`；`adminMutationCount=1` |
+| `REG-02-def01-no-callback` | register | empty | `REG_DEF01` + `idem.reg.02`；callback absent | ok；`state="registered"`；同一 `definitionFingerprint`；`readable=writable=false` |
+| `GET-01-ready` | get | ready-def01 | `REF1` | ok；`ready`；同一 fingerprint |
+| `INS-01-registered` | inspect | registered-def01 | `REF1` | ok；`registered`；`readable=writable=false`；`isolatedRecordCount=0` |
+| `ATT-01-reattach-ready` | attachValidator | registered-def01 | `AttachmentInput`：descriptor=`{ref:REF1, key/version/fingerprint=VALIDATOR}` + opaque callback | ok；`ready` |
+| `LST-01-one-page` | list | ready-def01 | `{filter:{schemaVersion:1}, limit:50}` | ok；一页一条；summary.`definitionFingerprint`=DEF-01；不 resolve attachment |
+| `NEG-REG-extra-key` | register | empty | `REG_DEF01` + own key `note:true` | error `APP_DATA_COLLECTION_INVALID`；`issue.path="/<redacted>"`；`adminMutationCount=0` |
+| `NEG-REG-compile-keyword` | register | empty | `REG_DEF01` 但 raw schema 多 `format:"email"` | error `APP_DATA_COLLECTION_INVALID`；`issue.code="SCHEMA_UNSUPPORTED_KEYWORD"`；`issue.path="/metadataSchema/<redacted>"`；`adminMutationCount=0` |
+| `NEG-GET-absent` | get | empty | `{kind:"app-data-collection",id:"notes.missing.v1",revision:1}` | `NOT_FOUND` |
+| `NEG-GET-cross-owner` | get | ready-def01 + service(`OWNER_OTHER`) | `REF1` | `NOT_FOUND`（与上一行同形） |
+| `NEG-GET-tombstone` | get | tombstone-notes-tomb | `{kind:"app-data-collection",id:"notes.tomb.v1",revision:1}` | `NOT_FOUND`（与上一行同形） |
+| `NEG-ATT-key-drift` | attachValidator | registered-def01 | descriptor.key=`appdata.validator.OTHER` | `APP_DATA_ATTACHMENT_MISSING` |
+| `NEG-ATT-version-drift` | attachValidator | registered-def01 | descriptor.version=`9.9.9` | `APP_DATA_ATTACHMENT_MISSING` |
+| `NEG-ATT-fingerprint-drift` | attachValidator | registered-def01 | fingerprint 末位改 `8` | `APP_DATA_ATTACHMENT_MISSING` |
+| `NEG-ATT-ref-drift` | attachValidator | registered-def01 | descriptor.ref.id=`notes.other.v1` | `APP_DATA_ATTACHMENT_MISSING` |
+| `NEG-UPD-same-fp` | update | registered-def01 | `ref=REF1`；`expectedRevision=1`；replacement=DEF-01 raw（无 collectionId）；`idempotencyKey="idem.upd.same"` | `APP_DATA_COLLECTION_INVALID`；`adminMutationCount=0` |
+| `NEG-UPD-schema-version` | update | registered-def01 | replacement=`REG_DEF01` 但 `recordSchemaVersion=3` 且 `migrationChain=[{from:1,to:2,migrator:MIG_1_2},{from:2,to:3,migrator:MIG_2_3}]`；`idem.upd.mig` | `APP_DATA_MIGRATION_REQUIRED`；`adminMutationCount=0` |
+| `REC-01-attach-fail-keep` | register | empty | `REG_DEF01` + `idem.reg.keep` + `validatorCallback={presence:"present",kind:"not_object"}` | ok；`registered`；Admin 行保留；`adminMutationCount=1`；definition 未被回写 |
+| `REC-02-restart` | inspect | restart-after-ready | `REF1` | ok；`registered`（新 attachment 槽为空） |
+| `REC-03-same-key-replay` | register | registered-def01 | 与 `REG-02` 同一 `idem.reg.02` | ok；原 receipt；`revision=1`；不新增 revision |
+| `CON-01-duplicate-create` | concurrentCreate | empty | 两个 `REG_DEF01`；`idem.reg.a` / `idem.reg.b` | 恰好一个 live `revision=1`；败者 `APP_DATA_COLLECTION_INVALID` |
+
+派生（不另写 collection-state AtomicStore row）：
+
+1. raw schema → `try compileJsonSchemaV1({ schemaDialect:"prologue-json-schema-2020-12@1", schema, limits: APP_DATA_SCHEMA_COMPILE_LIMITS_V1 })`（§0.2.1）→ Domain `validateCanonicalAppDataCollectionDefinitionV1`。compile/Domain 失败均为 `APP_DATA_COLLECTION_INVALID`，零 Admin mutation。
+2. Admin live + validator resolved + `migratorsMissing===0` → `createRegistered…` 后 `compatibility_ready` → `ready`；`readable=writable=true`。
+3. Admin live 但任一 attachment missing/mismatch → 停在 `registered`；可 inspect；`readable=writable=false`；不得当 ready 交给后继 CRUD。
+4. Admin 缺席 / same-owner tombstone / 跨 owner → `APP_DATA_COLLECTION_NOT_FOUND`，安全形态相同。
+5. update `replacement.recordSchemaVersion !== current` → `APP_DATA_MIGRATION_REQUIRED`，零 mutation。
+6. update 同 `definitionFingerprint` 且非 same-key replay → `APP_DATA_COLLECTION_INVALID`，零 mutation。
+7. `collectionId` / owner 漂移 → `APP_DATA_COLLECTION_INVALID`。
+8. list filter 闭集 `{ schemaVersion: 1 }`；只消费 Admin 一个 raw page + Host cursor；不 resolve attachment。
+9. attach* 的 descriptor.`key/version/fingerprint` 必须等于 persisted protocol；`descriptor.ref` 必须等于 current collection exact ref。register/update 的 `migratorCallbacks[i]` 只绑定 `migrationChain[i]`。callback 不持久化、本切片不调用。
+10. Domain `clockMs` 取 Admin snapshot 的 `createdAtMs`（createRegistered）或 `updatedAtMs`（compatibility_ready）。
+
+Admin 错误映射：`ADMIN_INPUT_INVALID`/`RESOURCE_ALREADY_EXISTS`/`CONTRACT_MISMATCH` → `APP_DATA_COLLECTION_INVALID`；`RESOURCE_NOT_FOUND`/`RESOURCE_TOMBSTONED` → `APP_DATA_COLLECTION_NOT_FOUND`；`REVISION_CONFLICT` → `APP_DATA_REVISION_CONFLICT`；`IDEMPOTENCY_CONFLICT` 保持；`ATTACHMENT_MISSING`/`ATTACHMENT_MISMATCH`/`ATTACHMENT_DUPLICATE` → `APP_DATA_ATTACHMENT_MISSING`。Store/Clock Runtime 错误保持原 owner/code。`message===code`；不回显 owner、schema/body、绝对路径、callback 或 Admin/Host raw cause。
+
 ## 1. Public types
 
-本节与第2节是后继public facade的target surface，不由ACT-001激活；若与§0.1 internal canonical type不同，WO-002/009必须提供单向validation/projection，不能让public raw input直达Domain reducer。
+本节与第2节是后继 public facade 的 target surface，不由 ACT-001/002 激活。ACT-002 已提供 raw `JsonSchema` → Domain compiled definition 的单向 compile/validate；WO-009 不得让 public raw input 直达 Domain reducer。
 
 ```ts
 type AppDataClass = "metadata" | "secure_content" | "mixed";
