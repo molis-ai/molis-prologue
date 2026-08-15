@@ -21,7 +21,7 @@
 | 5 | [WO-ITEM-07-005](./work-orders/WO-ITEM-07-005.md) | `ready` | `done` |
 | 6 | [WO-ITEM-07-006](./work-orders/WO-ITEM-07-006.md) | `ready` | `done` |
 | 7 | [WO-ITEM-07-007](./work-orders/WO-ITEM-07-007.md) | `ready` | `done` |
-| 8 | [WO-ITEM-07-008](./work-orders/WO-ITEM-07-008.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-07-008](./work-orders/WO-ITEM-07-008.md) | `ready` | `done` |
 | 9 | [WO-ITEM-07-009](./work-orders/WO-ITEM-07-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-07-010](./work-orders/WO-ITEM-07-010.md) | `incomplete` | `blocked` |
 
@@ -38,5 +38,9 @@ WO-ITEM-07-004 已 `done / accepted`：`resolveStart` + same-kind freeze + commi
 WO-ITEM-07-005 已 `done / accepted`：`verifyPreparedIntentV1`；house canonical args hash（非 JCS）；无 Date 的 `parseIsoUtcMs`；无 `expectedRunRef` 不校验 run。focused 13/13。review Blocker/P1=`0/0`。
 
 WO-ITEM-07-006 已 `done / accepted`：纯 `mergeContinueResolutionV1`；CTR-009；`plan→build` 只验 `modeTransitionReceiptRef` own-key + kind，不读 ITEM-09、不 persist turn receipt。focused 23/23。review Blocker/P1=`0/0`。
+
+WO-ITEM-07-007 已 `done / accepted`：bounded explanation projector；AC-14 selected/removed；不写 `public/`。focused 13/13。review Blocker/P1=`0/0`。
+
+WO-ITEM-07-008 已冻结为 `ready / ready`：source-internal builders / conformance / mock parity。消费 001–007 reducers 与 owner fixtures；新建 `FX-ITEM-07-004` freeze-races。`@prologue/sdk/testing` 仍不激活。
 
 WO-ITEM-07-010 仍是 BLOCK-12-009-01/06 的 ITEM-07 owner correction：`AgentResolutionReceipt.ref` 是 authoritative permission composition locator，receipt 本身不再携带任何 permission-snapshot candidate/current ref。ITEM-12 另行发布唯一 candidate，root current relation 仍只由 ITEM-08 `agent-run` owner 写入。ITEM-18/20 的 source contribution 与 ITEM-08 exact attach surface 未 accepted 前，010 不冻结实现 API、fixture、argv 或文件 allowlist。
