@@ -28,7 +28,7 @@
 | 12 | [WO-ITEM-04-007-B](./work-orders/WO-ITEM-04-007-B.md) | `ready` | `done` |
 | 12C | [WO-ITEM-04-007-C](./work-orders/WO-ITEM-04-007-C.md) | `ready` | `done` |
 | 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `done` |
-| 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `ready` | `ready` |
+| 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `ready` | `done` |
 | 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-04-010](./work-orders/WO-ITEM-04-010.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-04-011](./work-orders/WO-ITEM-04-011.md) | `incomplete` | `blocked` |
@@ -64,7 +64,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 Historical product integration checkpoint发现的ACT-007唯一source-graph P1也已完成同一WO correction并`done/accepted`：`resource-service.ts`删除Application→Host type import，改用source-private `ReturnType<typeof validateClockReading>`；`ClockReading`声明owner、`ResourceStorePort`类型、wire/durable facts、fixture和runtime行为不变。Production architecture=`ARCHITECTURE_VALID`、ResultResource focused=`142/142`、direct strict与source/scoped gates全绿，fresh review Blocker/P1/P2=`0/0/0`。
 
-`WO-ITEM-04-008` 现为 `ready / ready`：013 / 004-B / 014 / 007-C 已 accepted；24–27 后置消费本页生产的 seam。实现 setRetention / purge / internal runGc 五文件。不复用 SecureContent，不公开 raw lease fence。
+`WO-ITEM-04-008` 已 `done / accepted`：setRetention / purge / internal runGc 五文件。focused 137/137，007 142/142。接 013 prepare 与 014 destroy/inspect/cleanup 语义。不复用 SecureContent，不公开 raw lease fence。
 
 `WO-ITEM-04-009` 已完成 recovery classifier / safe status projection 的逐任务 source 审计，仍保持 `incomplete / blocked`：ACT-009只拥有pure recovery classification与read-only bounded Runtime/Session status projection，不读raw repositories、不执行resume/retry/reconcile/cleanup，也不复制Operation/Event/ResultResource/Usage/Attachment/GC或App status owner。开工前必须先accepted WO-003～008，并由唯一source接受跨Operation/Event/Resource的consistent read-only observation window、narrow verified Host capability verdict、closed decision/health/reason/status/error/preimage以及`FX-ITEM-04-007/011`唯一producer与224-case independent oracle。关闭这些gap前，不得用sequential store reads、caller manifest digest、subscriber wake、第recovery ledger或startup auto-dispatch伪装安全恢复。
 

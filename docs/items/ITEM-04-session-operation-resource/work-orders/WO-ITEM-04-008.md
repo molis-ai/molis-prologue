@@ -6,7 +6,9 @@
 |---|---|
 | Item / Action | `ITEM-04` / `ACT-ITEM-04-008` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+
+**最终验收：`ACCEPT`。** focused 137/137（128 fixture + oracle/mutation-kill）；007 142/142；7.6.5–7 与 scoped tsc 绿。cleanup-pending 续原 command；orphan fingerprint 用 stage binding；首次 receipt 只投影 store cleanup。
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-04 Contract `1.0.0-rc.14` / Behavior `1.0.0-rc.15` / Plan `1.0.0-rc.14` / retention-control `1` / purge-ledger `1` / GC-cursor `1` / `FX-ITEM-04-017` `1` |
 | 直接前置 | WO-ITEM-04-007 `done/accepted`；accepted ITEM-02 Lease/Clock 可作内部 fence，但 SecureContent 不是 ResultResource substrate；ITEM-02 Host resource authority 与 reference transaction 仍未接受 |
@@ -1175,19 +1177,19 @@ docs/items/ITEM-27-*/**
 
 ### 8.1 Definition of Done
 
-- [ ] `DOD-01` 第0节剩余 blocker 全部关闭，按第3.1节直接核对current accepted source的稳定版本、owner、export path与语义，页首设计状态由maintainer改为ready。
-- [ ] `DOD-02` immutable manifest与separate retention control revision在CTR/Plan/Behavior/API report中一致；content ref/digest永不因retention变化。
-- [ ] `DOD-03` exact domain/application/Port types、FRAME preimages、closed errors与public/internal boundary通过strict TS/source conformance。
-- [ ] `DOD-04` reference-close + purging control是一个authoritative transaction；Operation/read/attachment vs purge每种race只有一个winner。
-- [ ] `DOD-05` explicit purge每个prepare/destroy/record/cleanup fence、abort、timeout、response loss、restart与same-key replay通过。
-- [ ] `DOD-06` success只接受keyDestroyed literal true；unknown不auto replay/rollback/recreate；cleanup pending继续且不重写original receipt。
-- [ ] `DOD-07` expiry/pinned/Session purge/orphan eligibility/grace/unknown rules与one Clock sample全部通过。
-- [ ] `DOD-08` GC scope/cursor/order/limit/lease TTL/renew/takeover/one-in-flight/candidate CAS全部通过，public无raw fence。
-- [ ] `DOD-09` Session impact digest/batch capability只组合Resource，不写Session或建立第二preview owner。
-- [ ] `DOD-10` exact128 fixture rows、independent preimage/state/cursor/race oracle与mutation-kill通过。
-- [ ] `DOD-11` Memory/real Host capability claim区分；SecureContent/Operation/Event/Usage/Artifact/AppData/Provider/Tool/FS/network越权调用exact0。
-- [ ] `DOD-12` execution diff exact五文件，无denylist、upstream、consumer或额外归档目录；errors/logs无正文/secret/path/owner/raw cause。
-- [ ] `DOD-13` 第7.6节八条direct argv在exact cwd/env/timeout下exit0，无skip/todo/only或argv wrapper drift。
+- [x] `DOD-01` 第0节剩余 blocker 全部关闭，按第3.1节直接核对current accepted source的稳定版本、owner、export path与语义，页首设计状态由maintainer改为ready。
+- [x] `DOD-02` immutable manifest与separate retention control revision在CTR/Plan/Behavior/API report中一致；content ref/digest永不因retention变化。
+- [x] `DOD-03` exact domain/application/Port types、FRAME preimages、closed errors与public/internal boundary通过strict TS/source conformance。
+- [x] `DOD-04` reference-close + purging control是一个authoritative transaction；Operation/read/attachment vs purge每种race只有一个winner。
+- [x] `DOD-05` explicit purge每个prepare/destroy/record/cleanup fence、abort、timeout、response loss、restart与same-key replay通过。
+- [x] `DOD-06` success只接受keyDestroyed literal true；unknown不auto replay/rollback/recreate；cleanup pending继续且不重写original receipt。
+- [x] `DOD-07` expiry/pinned/Session purge/orphan eligibility/grace/unknown rules与one Clock sample全部通过。
+- [x] `DOD-08` GC scope/cursor/order/limit/lease TTL/renew/takeover/one-in-flight/candidate CAS全部通过，public无raw fence。
+- [x] `DOD-09` Session impact digest/batch capability只组合Resource，不写Session或建立第二preview owner。
+- [x] `DOD-10` exact128 fixture rows、independent preimage/state/cursor/race oracle与mutation-kill通过。
+- [x] `DOD-11` Memory/real Host capability claim区分；SecureContent/Operation/Event/Usage/Artifact/AppData/Provider/Tool/FS/network越权调用exact0。
+- [x] `DOD-12` execution diff exact五文件，无denylist、upstream、consumer或额外归档目录；errors/logs无正文/secret/path/owner/raw cause。
+- [x] `DOD-13` 第7.6节八条direct argv在exact cwd/env/timeout下exit0，无skip/todo/only或argv wrapper drift。
 
 ### 8.2 handoff
 
