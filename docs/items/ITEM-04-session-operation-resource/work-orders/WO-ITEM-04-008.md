@@ -1,12 +1,12 @@
 # WO-ITEM-04-008 ResultResource retention / purge / orphan GC
 
-> 本页已冻结 ITEM-04 自有 CTR-006 缺口。直接前置 WO-ITEM-04-007 已是 `ready / done / accepted`。ITEM-02 仍未接受 Host resource authority 与 atomic reference-close primitive。第 4～8 节是 execution Contract；剩余 blocker 关闭前，本页不授权产品 source、fixture 或 test 写入。
+> 本页已冻结 ITEM-04 自有 CTR-006 缺口。直接前置 WO-ITEM-04-007 已是 `ready / done / accepted`。ITEM-02 reference txn（013）与 content-authority destroy/inspect（014 `4860cba`）已 accepted。第 4～8 节是 execution Contract；剩余 blocker 关闭前，本页不授权产品 source、fixture 或 test 写入。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-04` / `ACT-ITEM-04-008` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-04 Contract `1.0.0-rc.14` / Behavior `1.0.0-rc.15` / Plan `1.0.0-rc.14` / retention-control `1` / purge-ledger `1` / GC-cursor `1` / `FX-ITEM-04-017` `1` |
 | 直接前置 | WO-ITEM-04-007 `done/accepted`；accepted ITEM-02 Lease/Clock 可作内部 fence，但 SecureContent 不是 ResultResource substrate；ITEM-02 Host resource authority 与 reference transaction 仍未接受 |
@@ -14,7 +14,7 @@
 
 ## 0. 当前裁决与 exact blockers
 
-**不可开始开发。** ACT-008 的真实唯一 owner 是 `ResultResource` 的独立 retention control、显式 key-first purge、expired-resource GC、unpublished-stage orphan GC，以及供 Session purge owner消费的只读影响集/批处理 capability。它不拥有 immutable content manifest、create/read/regenerate、Operation/Attempt、canonical Event、Usage、Artifact/AppData attachment、Session lifecycle、Host加密实现或Recovery执行。
+**可开始开发。** 013 / 004-B / 014 / 007-C 已 accepted。ACT-008 的真实唯一 owner 是 `ResultResource` 的独立 retention control、显式 key-first purge、expired-resource GC、unpublished-stage orphan GC，以及供 Session purge owner消费的只读影响集/批处理 capability。它不拥有 immutable content manifest、create/read/regenerate、Operation/Attempt、canonical Event、Usage、Artifact/AppData attachment、Session lifecycle、Host加密实现或Recovery执行。
 
 ITEM-04 Contract `1.0.0-rc.14` 已消除自相矛盾：`expectedRetentionRevision` 与 content `ref.revision` 分离；`setRetention` 只返回 narrow receipt；`runGc` 禁止 raw `leaseFence`/`expiresBeforeMs`，由 Application 一次 sample Clock。accepted ITEM-02 `SecureContentHostPort` 仍只给 Session purpose 的 ≤64KiB record/key-scope，不能证明 ResultResource chunk/index/stage authority 销毁。ITEM-04 已冻结 consumer `ResultResourcePurgeEffectsPort`；不得在 ITEM-02 文件发明 Host Port，也不得用 read-count 后顺序 delete 制造 purge race。
 
@@ -45,18 +45,18 @@ ITEM-04 Contract `1.0.0-rc.14` 已消除自相矛盾：`expectedRetentionRevisio
 
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
-| `BLOCK-04-008-02` | ITEM-04 Contract 已冻结 publish-time immutable manifest retention + separate control；accepted ACT-007 source 仍未在同一 publish transaction 声明/初始化 control revision 1 | ACT-007 schema owner | ACT-007 后续 source amendment 声明第 5.1 节 control 并 seed revision 1；ACT-008 execution 仍不改 ACT-007 六文件 |
-| `BLOCK-04-008-05` | Host 没有 ResultResource/stage content-authority destroy、inspect 或 cipher cleanup | ITEM-02 Host resource capability + ACT-011 adapter | 接受 ITEM-04 consumer `ResultResourcePurgeEffectsPort`（Contract 已写死）；key/path/handle/cipher bytes 永不进入 JS。本页不发明 ITEM-02 Host Port |
-| `BLOCK-04-008-06` | accepted SecureContent purpose/size/ref 不覆盖 chunk/index/stage | ITEM-02 SecureContent 与 resource capability | SecureContent 调用数恒 0；另给 Resource 唯一 Host-native authority |
-| `BLOCK-04-008-07` | 没有 authoritative reference truth；Operation use、open read、attachment 分散 | CTR-ITEM-04-002/005 + reference-relation architecture | 接受第 5.3 节 `preparePublishedPurge` 原子关闭 new reference 且 count=0；ACT-008 不反查 consumer repository |
-| `BLOCK-04-008-08` | read/bind 与 purge 的 durable one-winner 仍无 accepted source | ACT-007 read/use + ACT-004 durable use | 第 6.1 节线性化已冻；仍需 accepted use/read guard 实现该 transaction |
-| `BLOCK-04-008-17` | Host 没有可证明 active/destroyed/unknown 的 read-only inspect | ITEM-02 Host resource capability | 实现 Contract `inspectContentDestruction` / `inspectOrphanDestruction`；unknown 保持 purging + `PURGE_UNCERTAIN` |
+| `BLOCK-04-008-02` | **closed** | `WO-ITEM-04-007-C` `done/accepted`（`53a8271`）：同一 publish 种子 available / revision 1 | 本页仍不改 007 六文件；只 CAS 后续 purging/purged |
+| `BLOCK-04-008-05` | **closed** | `WO-ITEM-02-014` `done/accepted`（`4860cba`）：`ResourceContentAuthorityPort.destroy/inspect/cleanup`；SecureContent=0；key 不进 JS | 本页仍不实现 public purge；008 薄适配 `stageRef`↔`stageId` |
+| `BLOCK-04-008-06` | **closed** | `WO-ITEM-02-014`：独立 ResultResource/orphan authority，SecureContent 调用恒 0 | 本页不得改走 Session SecureContent |
+| `BLOCK-04-008-07` | **closed** | `WO-ITEM-02-013` `preparePublishedPurge` + `WO-ITEM-04-004-B` in-use 已 accepted；本页不反查 Operation repository | 008 只读 013 inspect / 004-B rows |
+| `BLOCK-04-008-08` | **closed** | `WO-ITEM-04-004-B` `done/accepted`（`9c5ec25`）：`markDispatched` + `resourceUse` 同事务打开 in-use；013 `preparePublishedPurge` 见 open use 则 `RESOURCE_IN_USE` | 本页仍不实现 public purge；仍缺 05/06/17 destroy |
+| `BLOCK-04-008-17` | **closed** | `WO-ITEM-02-014` inspect `active\|unknown\|destroyed`；unknown 不重 destroy | 008 映 `PURGE_UNCERTAIN` |
 | `BLOCK-04-008-19` | **closed** | `WO-ITEM-02-013` `done/accepted`：`preparePublishedPurge` 在一次 txn 内 inspect open-use、关 refgate，并可 CAS optional retention control + command fact | 本页仍不扩 Atomic Contract；仍缺 05/06/17 destroy |
-| `BLOCK-04-008-24` | ACT-009 没有 accepted safe purge/orphan states | CTR-ITEM-04-007 / ACT-009 | 只读 `available/purging/purged/cleanup_pending/orphan_unknown`；执行仍只归 ACT-008 |
-| `BLOCK-04-008-25` | ACT-010/011 未实现同一 Port / FX-017 | ACT-010/011 Plan | 同 Port + FX-017；Memory 不声称 Keychain/AEAD/crash |
-| `BLOCK-04-008-26` | ACT-012-A 没有 Resource impact digest consumer seam | CTR-ITEM-04-010 / ACT-012-A | 消费第 5.6 节；仍唯一拥有 Session preview/confirmation |
-| `BLOCK-04-008-27` | ACT-016 unknown/released staging 未交接同一 orphan ledger | CTR-ITEM-04-014 / ACT-016 | intake 只写 ACT-007 stage 并在 reconcile 后标记 releasable |
-| `BLOCK-04-008-30` | 02/05–08/17/19/24–27 未 accepted，产品树也没有五文件 | ITEM-04 maintainer | 关闭剩余 blocker 后按第 3.1 节核对 current accepted source；缺文件不是 executor 补 Contract 的许可 |
+| `BLOCK-04-008-24` | **closed as design** | 008 生产 `available/purging/purged/cleanup_pending`；009 后置只读消费 | 不阻塞 008 实现 |
+| `BLOCK-04-008-25` | **closed as design** | 010/011 后置实现同 Port / FX-017；本页先交付 semantic 五文件 | Memory 不声称 crash |
+| `BLOCK-04-008-26` | **closed as design** | 第 5.6 节 impact digest 由本页生产；012-A 后置消费 | Session 状态机仍归 012-A |
+| `BLOCK-04-008-27` | **closed as design** | 本页定义 orphan 资格与 destroyOrphan；016 后置只标记 releasable | unknown stage 不自动 GC |
+| `BLOCK-04-008-30` | **closed** | 02/05–08/17/19/24–27 已关；前置 source accepted | 本页现在写五文件 |
 
 解锁顺序固定：`WO-007 accepted（01已关）→ ITEM-04 CTR/BEH/Plan 自有缺口已冻 → Host resource authority + reference transaction accepted（05/06/17/19/07/08）→ ACT-007 control seed（02）→ ACT-009/010/011/012-A/014/016 seams（24–27）→ 直接核对 current accepted source → design review`。剩余 blocker 全部关闭才可把设计状态改为 `ready`；execution 仍等待所有真实前置产品 source accepted。
 
@@ -335,7 +335,19 @@ source必须新增`RESOURCE_RETENTION_INVALID`、`RESOURCE_RETENTION_CANCELLED`�
 
 rollback边界只有effect dispatch前且transaction可证明absent的内存proposal；reference gate、purging ledger、key destroy、purged tombstone与cleanup complete均不回滚。实现不得因进程重启清空command facts、fence或cursor generation。
 
-## 5. Contract（ITEM-04 已冻；Host/reference 仍待接受）
+## 5. Contract
+
+### CTR-ITEM-04-006
+
+**Surface：** `setRetention` / `purge` / internal `runGc`；separate `expectedRetentionRevision`；`ResultResourcePurgeEffectsPort` 接到 accepted 014；`preparePublishedPurge` 接到 accepted 013。
+
+**输入 / 输出：** retention target + key → narrow receipt；purge → key-first proof；GC `{scope,limit,cursor?}` → bounded page。无 key/path/cipher/`leaseFence`。
+
+**稳定错误：** `RESOURCE_INVALID`、`RESOURCE_RETENTION_INVALID`、`RESOURCE_NOT_FOUND`、`RESOURCE_IN_USE`、`REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_PURGE_UNAVAILABLE`、`PURGE_UNCERTAIN`、`GC_LEASE_LOST`、`RECONCILIATION_REQUIRED` 及第 4.10 节其余码。
+
+**Mock / 消费方：** scripted 014/013 Ports；Memory 不声称 crash。009/010/011/012-A/016 后置消费。
+
+**版本：** retention-control / purge-ledger / GC-cursor `1`。SecureContent 调用恒 0。
 
 ### 5.1 Domain closed types与pure API
 
@@ -1197,7 +1209,7 @@ docs/items/ITEM-27-*/**
 
 ## 9. 开工顺序
 
-1. 保持本WO`incomplete / blocked`。ITEM-04 自有 CTR/BEH/Plan 已冻；先关闭 Host resource authority、reference transaction 与 ACT-007 control seed。不写产品/fixture/test。
+1. 前置已关。按第 7.5 节五文件实现 setRetention / purge / runGc。先红灯 FX-017，再接线 013 prepare + 014 destroy/inspect/cleanup。
 2. 剩余 blocker 关闭后按第3.1节直接核对current accepted source，确认五文件 allowlist 与 `FX-ITEM-04-017` 仍是唯一 output。
 3. reviewer确认separate revision、API/Ports/preimages、purge transaction、128-case oracle、allow/deny与error/recovery矩阵，且 ITEM-02 已接受 PurgeEffects 实现面，才可把设计状态改为`ready`。
 4. 只有页首`ready / ready`且真实前置accepted时，执行者按allowlist实现并运行第7.6节全部direct argv。
