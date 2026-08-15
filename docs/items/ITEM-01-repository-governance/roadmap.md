@@ -6,7 +6,7 @@
 |---|---|
 | 版本 | v0.33 |
 | 日期 | 2026-08-14 |
-| 当前阶段 | M2/M3 主链路推进。本轮已 `done/accepted`：27-005 metadata atomic batch、24-008 Memory audit/telemetry adapters。10-002 / 12-009 / 12-005 / 13-004 / 08-004 **不得**标 ready。完整 loop/execute 仍等 10-002 与 12-005。 |
+| 当前阶段 | M2/M3 主链路推进。本轮已 `done/accepted`：27-006 compatibility scan + isolate。27-007 export inventory 为 `ready/ready` 缓冲。10-002 / 12-009 / 12-005 / 13-004 / 08-004 **不得**标 ready。完整 loop/execute 仍等 10-002 与 12-005。 |
 | 开发顺序 | 按 Work Order 前置关系执行；前置相同且文件不冲突时可并行，不机械按 Item 编号串行 |
 | 执行者 | 不绑定模型或 Agent 产品；任何 Runtime 只要遵守 WO 边界并通过测试即可执行 |
 | 状态 owner | 本文件；其他文档只做入口或设计说明 |

@@ -88,6 +88,14 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 `createAppDataBatchService` 只服务 `ready` 且 `dataClass="metadata"`。控制顺序见 Contract §0.5.2。全部 header 经一次 `commitAtomic` 可见，或全部仍旧。缺 capability → `APP_DATA_BATCH_UNSUPPORTED`。unknown → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。不创建 Operation、不发明 `AppDataCommitPort`、不对 batch header 调用 `store.commit`。secure/mixed mutation 不在本刀。
 
+### 1.8 ACT-ITEM-27-006 compatibility scan + isolate
+
+`createAppDataCompatibilityService` 只服务 `ready` 且 `dataClass="metadata"`。控制顺序见 Contract §0.6.3。scan 只读一页。同版本 semantic corrupt 可 isolate 成 quarantined；unknown newer fail closed；older 只报 `migration_required`，不升级。不创建 Operation、不调用 migrator、不半迁移。
+
+### 1.9 ACT-ITEM-27-007 export inventory
+
+`createAppDataPortabilityService.exportInventory` 只读一页，输出 ref/state/fingerprint/version。无 metadata/body。不写 ResultResource，不 import/purge。控制顺序见 Contract §0.7.2。
+
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body
