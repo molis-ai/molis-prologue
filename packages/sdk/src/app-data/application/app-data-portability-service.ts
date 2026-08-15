@@ -6,11 +6,13 @@ import {
   childIssuePath,
   extraIssuePath,
   failIssue,
+  inspectClosedArray,
   inspectPlainObject,
   ownStringKeys,
   readDataValue,
   wrapDomain,
   type AppDataDigest,
+  type AppDataRevision,
   type AppDataSchemaVersion,
 } from "../domain/errors.js";
 import type {
@@ -26,6 +28,8 @@ import {
   type AppDataApplicationError,
   type AppDataApplicationResult,
 } from "./errors.js";
+import type { AppDataBatchServiceV1 } from "./app-data-batch-service.js";
+import type { AppDataCompatibilityFencePortV1 } from "./app-data-service.js";
 import {
   APP_DATA_RECORD_KIND,
   computeAppDataRecordQueryFingerprintV1,
@@ -54,28 +58,65 @@ export interface AppDataExportInventoryReceiptV1 {
   readonly exportedCount: number;
 }
 
+export interface AppDataImportMetadataEntryV1 {
+  readonly recordId: string;
+  readonly metadata: unknown;
+}
+
+export interface AppDataImportMetadataInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly idempotencyKey: string;
+  readonly entries: readonly AppDataImportMetadataEntryV1[];
+}
+
+export interface AppDataImportMetadataRecordReceiptV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly revision: AppDataRevision;
+  readonly recordFingerprint: AppDataDigest;
+}
+
+export interface AppDataImportMetadataReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly importedCount: number;
+  readonly records: readonly AppDataImportMetadataRecordReceiptV1[];
+}
+
 export interface AppDataPortabilityServiceDepsV1 {
   readonly owner: OwnerScope;
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
   readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly batches?: Pick<AppDataBatchServiceV1, "commit">;
+  readonly fence?: AppDataCompatibilityFencePortV1;
 }
 
 export interface AppDataPortabilityServiceV1 {
   exportInventory(
     input: AppDataExportInventoryInputV1,
   ): Promise<AppDataApplicationResult<AppDataExportInventoryReceiptV1>>;
+  importMetadata(
+    input: AppDataImportMetadataInputV1,
+  ): Promise<AppDataApplicationResult<AppDataImportMetadataReceiptV1>>;
 }
 
 const FAIL = "APP_DATA_RECORD_INVALID" as const;
 const EXPORT_REQUIRED = ["collectionRef", "limit"] as const;
 const EXPORT_OPTIONAL = ["cursor"] as const;
+const IMPORT_REQUIRED = ["collectionRef", "idempotencyKey", "entries"] as const;
+const ENTRY_KEYS = ["recordId", "metadata"] as const;
 const HOST_MAX_PAGE_SIZE = 200;
 
 type ExportFields = Readonly<{
   collectionRef: ExactRef<"app-data-collection">;
   limit: unknown;
   cursor?: string;
+}>;
+
+type ImportFields = Readonly<{
+  collectionRef: ExactRef<"app-data-collection">;
+  idempotencyKey: string;
+  entries: readonly AppDataImportMetadataEntryV1[];
 }>;
 
 function failInvalid(
@@ -86,6 +127,10 @@ function failInvalid(
     issueCode,
     issuePath: path,
   }));
+}
+
+function failImportIncompatible(): AppDataApplicationResult<never> {
+  return errorApplication(createAppDataApplicationError("APP_DATA_IMPORT_INCOMPATIBLE"));
 }
 
 function readClosedCommand(
@@ -178,6 +223,86 @@ function parseExport(input: unknown): AppDataApplicationResult<ExportFields> {
   }));
 }
 
+function parseEntry(
+  input: unknown,
+  index: number,
+): AppDataApplicationResult<AppDataImportMetadataEntryV1> {
+  const parentPath = childIssuePath("/entries", String(index));
+  const objectResult = applicationResultFromDomain(wrapDomain(FAIL, () => (
+    inspectPlainObject(input, FAIL, parentPath)
+  )));
+  if (objectResult.status === "error") return errorApplication(objectResult.error);
+  const keysResult = applicationResultFromDomain(wrapDomain(FAIL, () => (
+    ownStringKeys(objectResult.value, FAIL)
+  )));
+  if (keysResult.status === "error") return errorApplication(keysResult.error);
+  const extras = keysResult.value.filter((key) => key !== "recordId" && key !== "metadata");
+  if (extras[0] !== undefined) return failImportIncompatible();
+  return applicationResultFromDomain(wrapDomain(FAIL, () => {
+    const objectValue = objectResult.value;
+    const keys = keysResult.value;
+    for (const requiredKey of ENTRY_KEYS) {
+      if (!keys.includes(requiredKey)) {
+        failIssue(FAIL, childIssuePath(parentPath, requiredKey), "FIELD_INVALID");
+      }
+    }
+    const recordId = readDataValue(
+      objectValue,
+      "recordId",
+      FAIL,
+      childIssuePath(parentPath, "recordId"),
+    );
+    if (typeof recordId !== "string") {
+      failIssue(FAIL, childIssuePath(parentPath, "recordId"), "FIELD_INVALID");
+    }
+    return Object.freeze({
+      recordId,
+      metadata: readDataValue(
+        objectValue,
+        "metadata",
+        FAIL,
+        childIssuePath(parentPath, "metadata"),
+      ),
+    });
+  }));
+}
+
+function parseImport(input: unknown): AppDataApplicationResult<ImportFields> {
+  const closed = readClosedCommand(input, IMPORT_REQUIRED, []);
+  if (closed.status === "error") return errorApplication(closed.error);
+  const header = wrapDomain(FAIL, () => {
+    const objectValue = closed.value;
+    const idempotencyKey = readDataValue(objectValue, "idempotencyKey", FAIL, "/idempotencyKey");
+    if (typeof idempotencyKey !== "string") failIssue(FAIL, "/idempotencyKey");
+    return Object.freeze({
+      collectionRef: parseExactRef(
+        readDataValue(objectValue, "collectionRef", FAIL, "/collectionRef"),
+        "app-data-collection",
+        FAIL,
+        "/collectionRef",
+      ),
+      idempotencyKey,
+      rawEntries: inspectClosedArray(
+        readDataValue(objectValue, "entries", FAIL, "/entries"),
+        FAIL,
+        "/entries",
+      ),
+    });
+  });
+  if (header.status === "error") return errorApplication(applicationErrorFromDomain(header.error));
+  const entries: AppDataImportMetadataEntryV1[] = [];
+  for (let index = 0; index < header.value.rawEntries.length; index += 1) {
+    const parsed = parseEntry(header.value.rawEntries[index], index);
+    if (parsed.status === "error") return errorApplication(parsed.error);
+    entries.push(parsed.value);
+  }
+  return okApplication(Object.freeze({
+    collectionRef: header.value.collectionRef,
+    idempotencyKey: header.value.idempotencyKey,
+    entries: Object.freeze(entries),
+  }));
+}
+
 function exportEntry(envelope: AppDataRecordEnvelopeV1): AppDataExportInventoryEntryV1 {
   return Object.freeze({
     recordRef: copyRef(envelope.ref),
@@ -209,6 +334,8 @@ export function createAppDataPortabilityService(
   const owner = input.owner;
   const store = input.store;
   const collections = input.collections;
+  const batches = input.batches;
+  const fence = input.fence;
   const codec = createAppDataRecordEnvelopeCodecV1();
   void input.runtimeInstanceId;
 
@@ -229,6 +356,27 @@ export function createAppDataPortabilityService(
     }
     if (current.value.snapshot.definition.dataClass !== "metadata") {
       return failInvalid("/collectionRef");
+    }
+    return current;
+  }
+
+  async function requireReadyMetadataCollectionForImport(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
+    const current = await collections.get(collectionRef);
+    if (current.status === "error") return current;
+    if (current.value.snapshot.state === "registered") {
+      return errorApplication(createAppDataApplicationError("APP_DATA_ATTACHMENT_MISSING"));
+    }
+    if (current.value.snapshot.state !== "ready") {
+      return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
+        collectionRef: current.value.snapshot.collectionRef,
+        currentSchemaVersion: current.value.snapshot.definition.recordSchemaVersion,
+        currentState: current.value.snapshot.state,
+      }));
+    }
+    if (current.value.snapshot.definition.dataClass !== "metadata") {
+      return failImportIncompatible();
     }
     return current;
   }
@@ -283,7 +431,64 @@ export function createAppDataPortabilityService(
     }
   };
 
+  const importMetadata: AppDataPortabilityServiceV1["importMetadata"] = async (raw) => {
+    const commandInput = parseImport(raw);
+    if (commandInput.status === "error") return errorApplication(commandInput.error);
+    const collection = await requireReadyMetadataCollectionForImport(commandInput.value.collectionRef);
+    if (collection.status === "error") return errorApplication(collection.error);
+    if (fence !== undefined) {
+      const writable = await fence.assertWritable(commandInput.value.collectionRef);
+      if (writable.status === "error") return errorApplication(writable.error);
+    }
+    if (batches === undefined) {
+      return errorApplication(createAppDataApplicationError("APP_DATA_BATCH_UNSUPPORTED"));
+    }
+    const committed = await batches.commit(Object.freeze({
+      collectionRef: commandInput.value.collectionRef,
+      idempotencyKey: commandInput.value.idempotencyKey,
+      mutations: Object.freeze(commandInput.value.entries.map((entry) => Object.freeze({
+        kind: "create" as const,
+        recordId: entry.recordId,
+        metadata: entry.metadata,
+      }))),
+    }));
+    if (committed.status === "error") return errorApplication(committed.error);
+    const records: AppDataImportMetadataRecordReceiptV1[] = [];
+    for (const row of committed.value.records) {
+      let stored;
+      try {
+        stored = await store.get({
+          owner,
+          kind: APP_DATA_RECORD_KIND,
+          id: row.recordRef.id,
+          codec,
+        });
+      } catch {
+        return errorApplication(createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED"));
+      }
+      if (stored === null) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED"));
+      }
+      records.push(Object.freeze({
+        recordRef: Object.freeze({
+          kind: "app-data-record" as const,
+          id: row.recordRef.id,
+          revision: row.revision,
+        }),
+        revision: row.revision,
+        recordFingerprint: stored.value.recordFingerprint,
+      }));
+    }
+    return okApplication(Object.freeze({
+      schemaVersion: 1 as const,
+      collectionRef: copyRef(commandInput.value.collectionRef),
+      importedCount: records.length,
+      records: Object.freeze(records),
+    }));
+  };
+
   return Object.freeze({
     exportInventory,
+    importMetadata,
   });
 }

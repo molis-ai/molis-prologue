@@ -112,6 +112,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 `createAppDataPortabilityService.exportInventory` 只读一页，输出 ref/state/fingerprint/version。无 metadata/body。不写 ResultResource，不 import/purge。控制顺序见 Contract §0.7.2。
 
+### 1.9.1 ACT-ITEM-27-007-B import metadata
+
+`createAppDataPortabilityService.importMetadata` 把 closed metadata entries 经 005 `batches.commit` 原子写入 ready metadata collection。缺 `batches` → `APP_DATA_BATCH_UNSUPPORTED`。entry 带 owner/appId/secureBody → `APP_DATA_IMPORT_INCOMPATIBLE`。receipt 无 metadata/body。不 purge，不建 Operation。控制顺序见 Contract §0.7.4.2。
+
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body

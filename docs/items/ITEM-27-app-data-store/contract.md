@@ -2181,6 +2181,83 @@ function createAppDataPortabilityService(
 | `NEG-02-absent-collection` | 缺 collection | `APP_DATA_COLLECTION_NOT_FOUND` |
 | `NEG-03-cross-owner` | 跨 owner | 同形 `APP_DATA_COLLECTION_NOT_FOUND` |
 
+#### 0.7.4 ACT-ITEM-27-007-B import metadata（第二刀）
+
+本小节冻结 metadata-only Memory import。不写 ResultResource、不加密正文、不 purge、不创建 Operation。完整 encrypted bundle / key-first purge 仍归后继刀。
+
+##### 0.7.4.0 选定
+
+| 选择 | 裁决 |
+|---|---|
+| ResultResource / encrypted body | **out of scope** |
+| purge / key destroy | **out of scope** |
+| Operation | **out of scope** |
+| Host `app-data@1` | **禁止** |
+| 007-A 四字段 factory | **保持兼容**。`exportInventory` 不需要新字段 |
+
+##### 0.7.4.1 Factory / surface
+
+```ts
+interface AppDataImportMetadataEntryV1 {
+  readonly recordId: string;
+  readonly metadata: unknown;
+}
+
+interface AppDataImportMetadataInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly idempotencyKey: string;
+  readonly entries: readonly AppDataImportMetadataEntryV1[];
+}
+
+interface AppDataImportMetadataRecordReceiptV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly revision: AppDataRevision;
+  readonly recordFingerprint: AppDataDigest;
+}
+
+interface AppDataImportMetadataReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly importedCount: number;
+  readonly records: readonly AppDataImportMetadataRecordReceiptV1[];
+}
+```
+
+`AppDataPortabilityServiceDepsV1` 追加可选：
+
+```ts
+readonly batches?: Pick<AppDataBatchServiceV1, "commit">;
+readonly fence?: AppDataCompatibilityFencePortV1;
+```
+
+`AppDataPortabilityServiceV1` 追加 `importMetadata(input): Promise<AppDataApplicationResult<AppDataImportMetadataReceiptV1>>`。不进入 `@prologue/sdk`。
+
+##### 0.7.4.2 控制顺序
+
+1. closed-read。闭集 `collectionRef,idempotencyKey,entries`。extra → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`。
+2. `entries` 为 dense array；长度闸与 005 相同（`1..maxBatchMutations`，映射后由 `batches.commit` 再验一次亦可）。每项闭集恰好 `recordId,metadata`。出现 `owner` / `appId` / `secureBody` / `collectionRef` / extra → `APP_DATA_IMPORT_INCOMPATIBLE`。
+3. `collections.get`：规则同 §0.7.2 步骤 2；`dataClass !== "metadata"` → `APP_DATA_IMPORT_INCOMPATIBLE`。
+4. 若注入 `fence`，在 `batches.commit` 之前 `assertWritable`。失败原样返回。
+5. 缺 `batches` → `APP_DATA_BATCH_UNSUPPORTED`。禁止逐条 `store.commit`。
+6. 映射为 005 `kind:"create"` mutations，调用 `batches.commit({ collectionRef, idempotencyKey, mutations })`。005 的 schema / CAS / idempotency / unsupported / reconciliation 错误原样返回。
+7. 成功 receipt 只抄 `recordRef` / `revision` / `recordFingerprint` / `importedCount`。禁止 metadata、secureBody、issues、owner、绝对路径。
+
+##### 0.7.4.3 `FX-ITEM-27-017`
+
+路径：`packages/sdk/test/item-27/fixtures/import-metadata-v1.json`。007-B 专用。禁止改 `export-inventory-v1.json` / `portability.json`。禁止 UNCOMPUTED / 发明 hex。
+
+`fixtureId` 字面 `FX-ITEM-27-017`。root 恰好 `schemaVersion,fixtureId,cases`。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-import-one` | ready-def01 + 一条 metadata | ok；`importedCount=1`；无 metadata 键 |
+| `CAS-02-import-two` | ready-def01 + 两条 | ok；`importedCount=2`；atomic（失败时两条都不在） |
+| `CAS-03-replay` | CAS-01 同 key | 原 receipt；revision 不增 |
+| `NEG-01-extra-key` | extra own key | `APP_DATA_RECORD_INVALID` |
+| `NEG-02-owner-remap` | entry 含 `owner` | `APP_DATA_IMPORT_INCOMPATIBLE` |
+| `NEG-03-batch-missing` | 不注入 batches | `APP_DATA_BATCH_UNSUPPORTED`；`store.commit=0` |
+| `NEG-04-existing` | 已有同 id live | `APP_DATA_REVISION_CONFLICT` 或 005 同等冲突码；不覆盖 |
+
 ## 1. Public types
 
 本节与第2节是后继 public facade 的 target surface，不由 ACT-001/002 激活。ACT-002 已提供 raw `JsonSchema` → Domain compiled definition 的单向 compile/validate；WO-009 不得让 public raw input 直达 Domain reducer。
@@ -2303,6 +2380,8 @@ ACT-006 第一刀以 §0.6 为准：只做 compatibility scan 与同版本 corru
 Export 输出 versioned manifest 与 encrypted `ResultResourceRef`，列出 collection/schema、record/resource digests、exclusions 和 provenance；不包含 credential、authorized-root grant、Host namespace 或密钥。Import 先全量校验 schema/integrity/owner remap policy，再以 staging + atomic publish 提交。Purge 先销毁 secure body/collection keys，再清理 headers/ciphertext，receipt 区分 `key_destroyed` 与 `cleanup_pending|complete`。
 
 ACT-007 第一刀以 §0.7 为准：只读 `exportInventory` 内存 manifest。不得写 ResultResource、不得 import/purge、不得创建 Operation。
+
+ACT-007 第二刀以 §0.7.4 为准：metadata-only Memory `importMetadata`，复用 005 atomic create。不得写 ResultResource、不得 purge、不得创建 Operation。
 
 ### CTR-ITEM-27-008 — Operation, event and recovery
 

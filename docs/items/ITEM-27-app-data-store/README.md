@@ -26,6 +26,7 @@
 | 6C | [WO-ITEM-27-006-C](./work-orders/WO-ITEM-27-006-C.md) | `ready` | `done` |
 | 6D | [WO-ITEM-27-006-D](./work-orders/WO-ITEM-27-006-D.md) | `ready` | `done` |
 | 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `ready` | `done` |
+| 7B | [WO-ITEM-27-007-B](./work-orders/WO-ITEM-27-007-B.md) | `ready` | `done` |
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
@@ -55,4 +56,6 @@
 
 `WO-ITEM-27-006-D` 已 `done/accepted`：scan/applyFence 接受全部 ready dataClass；isolate 仍只 metadata。focused 3/3，006/006-B 回归 26/26。review Blocker/P1=`0/0`。解锁后继 004 fence。
 
-`WO-ITEM-27-007` 已 `done/accepted`（第一刀）：只读 export inventory。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。不写 ResultResource，不 import/purge。008–011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。
+`WO-ITEM-27-007` 已 `done/accepted`（第一刀）：只读 export inventory。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。不写 ResultResource，不 import/purge。
+
+`WO-ITEM-27-007-B` 已 `done/accepted`（第二刀）：metadata-only Memory import，复用 005 atomic create。focused 8/8，007/005 回归 21/21。review Blocker/P1=`0/0`。不写 ResultResource，不 purge，不建 Operation。008–011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。

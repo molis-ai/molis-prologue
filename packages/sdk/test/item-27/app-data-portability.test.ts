@@ -468,7 +468,7 @@ describe("FX-ITEM-27-012 export inventory", () => {
 });
 
 describe("WO-ITEM-27-007 source and safety", () => {
-  test("service stays read-only inventory on generic AtomicStore list", () => {
+  test("service stays closed and does not call store.commit", () => {
     const service = readFileSync(
       "packages/sdk/src/app-data/application/app-data-portability-service.ts",
       "utf8",
@@ -498,6 +498,6 @@ describe("WO-ITEM-27-007 source and safety", () => {
         attachments: createAttachments(),
       }),
     });
-    expect(Object.keys(surface)).toEqual(["exportInventory"]);
+    expect(Object.keys(surface)).toEqual(["exportInventory", "importMetadata"]);
   });
 });
