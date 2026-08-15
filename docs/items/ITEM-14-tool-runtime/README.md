@@ -15,7 +15,7 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-14-001](./work-orders/WO-ITEM-14-001.md) | `ready` | `done` |
-| 2 | [WO-ITEM-14-002](./work-orders/WO-ITEM-14-002.md) | `incomplete` | `blocked` |
+| 2 | [WO-ITEM-14-002](./work-orders/WO-ITEM-14-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-14-003](./work-orders/WO-ITEM-14-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-14-004](./work-orders/WO-ITEM-14-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `incomplete` | `blocked` |
@@ -30,3 +30,5 @@
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 WO-ITEM-14-001 已 `done / accepted`：纯 Domain manifest / attachment identity decode。focused 10/10，ITEM-05 回归绿，allowlist tsc 0。review Blocker/P1=`0/0`。不实现 registry、broker、execute 或 Host command。
+
+WO-ITEM-14-002 已 `ready / done / accepted`：registry + attachment service + 只读 catalog。kind=`tool`。focused 6/6，14-001 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。不实现 broker/execute/Host command。decode 只走 001。fixture `FX-ITEM-14-008`。

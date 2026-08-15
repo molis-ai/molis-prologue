@@ -16,6 +16,8 @@
 | BEH-ITEM-14-012 | 每个 P0 system Tool 经模型调用 | adapter 只做 schema/exact-ref/projector 并调用表中 primary service 一次；ITEM-14 新增业务 repository/state transition count=0 |
 | BEH-ITEM-14-013 | module disabled/unavailable、大输出、二进制/正文、运行中 Tool registry 变更 | frozen snapshot 不追 latest；unavailable 稳定失败且 delegate/effect=0；超限只返 bounded summary + ResultResourceRef，各 adapter 私有截断分支=0 |
 
+ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-mismatch（本切片无 executor，Host/execute count 恒 0）；BEH-ITEM-14-004 的 registry same-key replay 与 `IDEMPOTENCY_CONFLICT`（不是 Effect idempotency）；BEH-ITEM-14-007 的 catalog/error 无 attachment/callback/title 泄漏。Policy deny、broker cancel、Effect replay、restart-after-dispatch 仍归 003+。
+
 ## Builtin-specific safety
 
 - Read/search仍走Policy/root/ignore/limits；`safe_read`不是unrestricted。

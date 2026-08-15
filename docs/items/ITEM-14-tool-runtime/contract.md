@@ -141,6 +141,20 @@ interface ToolExecutionHandle {
 
 Public无owner/internal principal。Input先schema/size/JCS；ITEM-15 optional pre-tool transform后必须重validation/hash，再按 Effect prepare→Policy/approval 顺序处理。No same-name latest。Application 若接受原始 `JsonSchema`，必须先 compile 再交 ACT-001 decoder。`ToolExecutableAttachment.execute` 与 `ResultResourceWriter` 仍是 ACT-003 的外国 producer，ACT-001/002 不得实现。
 
+### ACT-002 owned：Admin registration + ephemeral attach + read-only catalog
+
+ACT-002 只拥有 register/update/unregister/attach/get/list 的 **internal** 实现。不激活 `@prologue/sdk/tool`，不实现 `execute`。本切片不接受原始 `JsonSchema`，只把 unknown/compiled 交 `canonicalizeToolManifest`。
+
+Admin kind **必须** 是 ITEM-06 已指定的 `"tool"`，delete=`enabled` / `revoke_on_next_use`，registration path=`packages/sdk/src/tool/admin-registration.ts`。禁止第二 kind。`resourceId=manifest.id`。live state 恒 `active`。no-active declaration 硬编码 `{schemaVersion:1,kind:"tool",registrationVersion:1,contractId:"CTR-ITEM-14-002",activeReferenceCreatePaths:"none"}`，只消费 `createNoActiveReferenceTruthAdapter`。
+
+codec 名字（不是 hex）：definition/filter/summary schema=`tool-definition-v1`/`tool-filter-v1`/`tool-summary-v1`；snapshot store id=`admin-snapshot-tool` / version=`1`；stored-record 由 ITEM-06 公式 `admin-stored-record-tool`。Admin `parse` **只** 调用 14-001 `canonicalizeToolManifest`。store `canonicalBytes` = `UTF8("prologue-tool-manifest-store-v1\0") || encodeCanonicalJsonValueV1(full CanonicalToolManifestV1)`，limits 见 WO-ITEM-14-002；失败 `CONTRACT_MISMATCH`。`manifestFingerprint` 仍只由 001 计算。snapshot encode 是 registration-private，不得作为 fixture hex/preimage。
+
+ITEM-06 attachment descriptor 唯一映射：`ref` = 当前 `ExactRef<"tool">`，`key` = `implementationKey`，`version` = `semanticVersion`，`fingerprint` = `implementationFingerprint`。callback 只进 process-local `Object.is` registry；restart 清空后 `matchToolAttachment` = `missing`，`resolveLease` = `TOOL_IMPLEMENTATION_UNAVAILABLE`。catalog/get/list 不得返回 callback/execute。
+
+`ToolCatalogPage.snapshotRevision` = 本页 max `ref.revision`，空页=`0`。`nextCursor` 透传 Admin/Host cursor。filter 只认 `effectClasses` membership 与 `requiredCapabilityKinds` 全包含。`limit` 1..500。
+
+Application 只经 `tool/ports/tool-admin.ts` 使用 Admin；不得 import `tool/admin-registration.ts`。Store/Clock/`IDEMPOTENCY_CONFLICT`/`CONTRACT_MISMATCH` 保持原 owner。本切片可发射 `TOOL_INPUT_INVALID`、`TOOL_NOT_FOUND`、`TOOL_VERSION_STALE`、`TOOL_IMPLEMENTATION_UNAVAILABLE`、`TOOL_ATTACHMENT_MISMATCH`。
+
 ## CTR-ITEM-14-003 Broker/state/output
 
 ```ts

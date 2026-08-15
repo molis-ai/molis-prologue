@@ -44,7 +44,7 @@ ACT-001 是 M3 第一刀，只交付无 I/O 的 manifest/attachment identity dec
 | Action | write allowlist |
 |---|---|
 | 001 | `packages/sdk/src/tool/domain/tool-manifest.ts`、`tool-attachment.ts`、`packages/sdk/test/fixtures/item-14/manifest-attachment.v1.json`、`packages/sdk/test/item-14/p0/manifest-attachment.test.ts` |
-| 002 | `packages/sdk/src/tool/application/tool-registry.ts`、`tool-attachment-service.ts`、`tool-catalog.ts` |
+| 002 | `packages/sdk/src/tool/admin-registration.ts`、`packages/sdk/src/tool/ports/tool-admin.ts`、`packages/sdk/src/tool/application/tool-registry.ts`、`tool-attachment-service.ts`、`tool-catalog.ts`、`packages/sdk/test/fixtures/item-14/tool-registry-catalog.v1.json`、`packages/sdk/test/item-14/p0/tool-registry-catalog.test.ts` |
 | 003 | `packages/sdk/src/tool/domain/tool-call.ts`、`observation.ts`、`packages/sdk/src/tool/application/tool-broker.ts`、`packages/sdk/src/public/tool/types.ts`、`packages/sdk/src/public/tool/index.ts` |
 | 004 | `packages/sdk/src/tool/application/tool-scheduler.ts`、`resource-locks.ts` |
 | 005 | `packages/sdk/src/tool/ports/web-content-port.ts`、`packages/sdk/src/tool/adapters/builtin/web-fetch.ts` |
@@ -55,7 +55,7 @@ ACT-001 是 M3 第一刀，只交付无 I/O 的 manifest/attachment identity dec
 | 010 | `packages/sdk/src/tool/application/web-search-service.ts`、`packages/sdk/src/tool/adapters/builtin/web-search.ts`、`packages/sdk/test/item-14/web-search-provider.test.ts`、`packages/sdk/test/fixtures/item-14/web-search-provider.v1.json` |
 | 011 | `packages/sdk/src/tool/adapters/system/**`、`packages/sdk/src/tool/application/model-output-projector.ts`、`packages/sdk/test/item-14/system-tool-closed-set.test.ts`、`packages/sdk/test/fixtures/item-14/system-tools.v1.json` |
 
-ACT-001 独占上表四路径；后继不得改它们的 decode 语义。`packages/sdk/src/public/tool/**` 因 architecture `public → domain` 非法，推迟到 ACT-003 与 application 一并接线；001 的 public-shaped types 就住在 domain 文件。整个`packages/sdk/src/tool/adapters/builtin/**`禁止其他Item写入。反向deny：ITEM-10 ledger、ITEM-12 evaluator、ITEM-13 ports/Host/Rust、ITEM-21 transport、ITEM-23 repository、shared composition/barrels、共享文档、未登记vendor。Action 008不得写P0 files。ACT-001 禁止发明 Host command。
+ACT-001 独占上表四路径；后继不得改它们的 decode 语义。ACT-002 独占其七路径；Application 不得 import `tool/admin-registration.ts`。`packages/sdk/src/public/tool/**` 因 architecture `public → domain` 非法，推迟到 ACT-003 与 application 一并接线；001 的 public-shaped types 就住在 domain 文件。整个`packages/sdk/src/tool/adapters/builtin/**`禁止其他Item写入。反向deny：ITEM-10 ledger、ITEM-12 evaluator、ITEM-13 ports/Host/Rust、ITEM-21 transport、ITEM-23 repository、shared composition/barrels、共享文档、未登记vendor。Action 008不得写P0 files。ACT-001 禁止发明 Host command。ACT-002 禁止发明第二 Admin kind、execute 或 hex/FRAME oracle。
 
 ## 5. Fixtures
 
@@ -68,8 +68,9 @@ ACT-001 独占上表四路径；后继不得改它们的 decode 语义。`packag
 | FX-ITEM-14-005 | `packages/sdk/test/fixtures/item-14/builtin-matrix.v1.json` | read/write/edit/search/command/script/ask/search exact port calls；checkpoint/script no-eval gates |
 | FX-ITEM-14-006 | `packages/sdk/test/fixtures/item-14/web-search-provider.v1.json` | exact provider/config/fingerprint、bounded ranking/provenance、Host network deny/redirect、credential/cookie canary、oversize body resource、cancel/unknown/unavailable/no-fallback oracle |
 | FX-ITEM-14-007 | `packages/sdk/test/fixtures/item-14/system-tools.v1.json` | 22 exact ids、primary delegate、effect/Pending path、module unavailable、bounded inline/resource output、no duplicate state owner |
+| FX-ITEM-14-008 | `packages/sdk/test/fixtures/item-14/tool-registry-catalog.v1.json` | register/get/list/unregister、restart missing→unavailable、idempotency/CAS、catalog 无 callback；expected 无 hex |
 
-Hand-authored/generated，web transcript不含live credentials；license `generated/CC0`，schema `item-14-fixture/1`。ACT-001 只写 FX-ITEM-14-001。
+Hand-authored/generated，web transcript不含live credentials；license `generated/CC0`，schema `item-14-fixture/1`。ACT-001 只写 FX-ITEM-14-001。ACT-002 只写 FX-ITEM-14-008。
 
 ## 6. Exact validation
 

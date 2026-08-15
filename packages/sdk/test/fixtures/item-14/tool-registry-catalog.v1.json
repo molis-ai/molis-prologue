@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-008",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "register-get-attached",
+      "operation": "register-get-attached",
+      "input": {
+        "manifest": {
+          "schemaVersion": 1,
+          "id": "tool.example",
+          "semanticVersion": "1.0.0",
+          "title": "Example",
+          "inputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "outputSchema": {
+            "schemaDialect": "prologue-json-schema-2020-12@1",
+            "schema": { "type": "null" },
+            "schemaCanonicalJson": "{\"type\":\"null\"}",
+            "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+            "metrics": {
+              "canonicalBytes": 15,
+              "maxDepth": 1,
+              "nodeCount": 1,
+              "propertyDeclarationCount": 0,
+              "maxRefHops": 0
+            }
+          },
+          "effectClass": "safe_read",
+          "timeoutMs": 1000,
+          "concurrency": { "kind": "parallel" },
+          "requiredCapabilities": [],
+          "implementationKey": "tool-example",
+          "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+        },
+        "idempotencyKey": "idem.register.1",
+        "attachment": {
+          "implementationKey": "tool-example",
+          "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+          "callback": { "tag": "cb-a" }
+        }
+      },
+      "expected": { "status": "ok", "revision": 1, "attachmentState": "attached" }
+    },
+    {
+      "id": "catalog-list-filter",
+      "operation": "catalog-list-filter",
+      "input": {
+        "effectClasses": ["safe_read"],
+        "limit": 10
+      },
+      "expected": { "status": "ok", "attachmentState": "attached" }
+    },
+    {
+      "id": "unregister-not-found",
+      "operation": "unregister-not-found",
+      "input": {
+        "idempotencyKey": "idem.unregister.1"
+      },
+      "expected": { "status": "error", "code": "TOOL_NOT_FOUND" }
+    },
+    {
+      "id": "restart-missing-unavailable",
+      "operation": "restart-missing-unavailable",
+      "input": {},
+      "expected": {
+        "status": "ok",
+        "attachmentState": "missing",
+        "code": "TOOL_IMPLEMENTATION_UNAVAILABLE"
+      }
+    },
+    {
+      "id": "replay-same-key",
+      "operation": "replay-same-key",
+      "input": {
+        "idempotencyKey": "idem.replay.1"
+      },
+      "expected": { "status": "ok", "revision": 1 }
+    },
+    {
+      "id": "idempotency-conflict",
+      "operation": "idempotency-conflict",
+      "input": {
+        "idempotencyKey": "idem.conflict.1"
+      },
+      "expected": { "status": "error", "code": "IDEMPOTENCY_CONFLICT" }
+    },
+    {
+      "id": "stale-update",
+      "operation": "stale-update",
+      "input": {
+        "expectedRevision": 1
+      },
+      "expected": { "status": "error", "code": "TOOL_VERSION_STALE" }
+    },
+    {
+      "id": "decode-forbidden-callback",
+      "operation": "decode-forbidden-callback",
+      "input": {
+        "schemaVersion": 1,
+        "id": "tool.example",
+        "semanticVersion": "1.0.0",
+        "title": "SECRET_TOOL_TITLE_TOKEN",
+        "inputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "outputSchema": {
+          "schemaDialect": "prologue-json-schema-2020-12@1",
+          "schema": { "type": "null" },
+          "schemaCanonicalJson": "{\"type\":\"null\"}",
+          "schemaFingerprint": "sha256:d33065313215bf54aa37c36d7fc9ad239af26289fa7576da7958ca6d89ae6ac9",
+          "metrics": {
+            "canonicalBytes": 15,
+            "maxDepth": 1,
+            "nodeCount": 1,
+            "propertyDeclarationCount": 0,
+            "maxRefHops": 0
+          }
+        },
+        "effectClass": "safe_read",
+        "timeoutMs": 1000,
+        "concurrency": { "kind": "parallel" },
+        "requiredCapabilities": [],
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "callback": true
+      },
+      "expected": { "status": "error", "code": "TOOL_INPUT_INVALID" }
+    },
+    {
+      "id": "unknown-tool",
+      "operation": "unknown-tool",
+      "input": {
+        "kind": "tool",
+        "id": "tool.missing",
+        "revision": 1
+      },
+      "expected": { "status": "error", "code": "TOOL_NOT_FOUND" }
+    },
+    {
+      "id": "attach-mismatch",
+      "operation": "attach-mismatch",
+      "input": {
+        "implementationKey": "tool-example",
+        "implementationFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "callback": { "tag": "cb-b" }
+      },
+      "expected": { "status": "error", "code": "TOOL_ATTACHMENT_MISMATCH" }
+    },
+    {
+      "id": "catalog-limit",
+      "operation": "catalog-limit",
+      "input": {
+        "limits": [0, 501]
+      },
+      "expected": { "status": "error", "code": "TOOL_INPUT_INVALID" }
+    },
+    {
+      "id": "empty-catalog",
+      "operation": "empty-catalog",
+      "input": {
+        "limit": 10
+      },
+      "expected": { "status": "ok", "snapshotRevision": 0 }
+    }
+  ]
+}
