@@ -10,6 +10,7 @@ import type {
   ExecutableAttachmentRegistry,
 } from "../../kernel/admin/attachment-registry.js";
 import { sha256Digest } from "../../kernel/sha256.js";
+import type { AdminStoredRecord } from "../../kernel/admin/stored-record.js";
 import {
   APP_DATA_COLLECTION_KIND,
   canonicalizeAppDataCollectionAdminDefinition,
@@ -25,6 +26,7 @@ import {
 import {
   concatBytes,
   createRegisteredAppDataCollectionSnapshotV1,
+  ownersEqual,
   parseExactRef,
   projectAppDataCollectionAdminStateV1,
   reduceAppDataCollectionStateV1,
@@ -222,6 +224,9 @@ export interface AppDataCollectionRegistryServiceV1 {
     input: AppDataCollectionUpdateInputV1,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
   get(
+    ref: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
+  getLive(
     ref: ExactRef<"app-data-collection">,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
   inspect(
@@ -787,6 +792,7 @@ export function createAppDataCollectionRegistryService(
   const kernel = createAppDataCollectionAdminKernel(input);
   const owner = kernel.owner;
   const attachments = input.attachments;
+  const store = input.store;
 
   const register: AppDataCollectionRegistryServiceV1["register"] = async (raw) => {
     const command = parseRegisterCommand(raw);
@@ -897,6 +903,35 @@ export function createAppDataCollectionRegistryService(
     const current = await loadAdminSnapshot(kernel, ref.value, "lookup");
     if (current.status === "error") return current;
     return deriveSnapshot(owner, attachments, current.value);
+  };
+
+  const getLive: AppDataCollectionRegistryServiceV1["getLive"] = async (raw) => {
+    const ref = parseCollectionRef(raw);
+    if (ref.status === "error") return ref;
+    try {
+      const stored = await store.get({
+        owner,
+        kind: KIND,
+        id: ref.value.id,
+        codec: kernel.storedRecordCodec,
+      });
+      if (stored === null) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_NOT_FOUND"));
+      }
+      const record = stored.value as AdminStoredRecord<
+        "app-data-collection",
+        CanonicalAppDataCollectionDefinitionV1
+      >;
+      if (record.recordType !== "live") {
+        return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_NOT_FOUND"));
+      }
+      if (!ownersEqual(owner, record.snapshot.owner)) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_NOT_FOUND"));
+      }
+      return deriveSnapshot(owner, attachments, record.snapshot);
+    } catch (error) {
+      return catchAdmin(error, "lookup");
+    }
   };
 
   const inspect: AppDataCollectionRegistryServiceV1["inspect"] = async (raw) => {
@@ -1041,6 +1076,7 @@ export function createAppDataCollectionRegistryService(
     register,
     update,
     get,
+    getLive,
     inspect,
     list,
     attachValidator: (

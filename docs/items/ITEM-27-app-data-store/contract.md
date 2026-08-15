@@ -2251,7 +2251,7 @@ interface AppDataMigrationServiceDepsV1 {
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
   readonly clock: ClockPort;
-  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "getLive" | "inspect">;
   readonly attachments: ExecutableAttachmentRegistry<"app-data-collection", AppDataCollectionCallbackV1>;
 }
 
@@ -2312,6 +2312,54 @@ older v1 只允许 test-only 合成 v1 definition（空 chain、v1 schema）+ Do
 | `REC-01-replay` | migrateRecord | CAS-01 后再同 key | 原 live receipt；revision 不增 |
 
 CON：focused test 独立断言两并发 migrate 同一 older row，恰好一个升到 v2。
+
+#### 0.2.7 ACT-ITEM-27-006-F `getLive`（按 id 取 live）
+
+本小节冻结 `getLive`。不改 `get` / `inspect` / FX-008。不改 Admin `query.get` 的 `sameRef`。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| `get` exact-ref | **不变**。stale revision 仍 `NOT_FOUND` |
+| `getLive` | 只按 `ref.id` 读 Admin store 当前 live 行 |
+| 改 ITEM-06 query | **禁止** |
+| 003 / isolate | **out of scope** |
+
+##### Surface
+
+```ts
+interface AppDataCollectionRegistryServiceV1 {
+  getLive(
+    ref: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>>;
+}
+```
+
+##### 控制顺序
+
+1. 解析 `ExactRef<"app-data-collection">`（与 `get` 同形，用于校验 id）。
+2. `store.get({ kind:"app-data-collection", id:ref.id, codec: storedRecordCodec })`。
+3. `null` / tombstone / 跨 owner → `APP_DATA_COLLECTION_NOT_FOUND`（与 `get` 同形）。
+4. live → 既有 `deriveSnapshot`。返回的 `collectionRef.revision` 是 **live** revision。
+
+#### 0.6.9 ACT-ITEM-27-006-F migrate 走 `getLive`
+
+相对 §0.6.8 步骤 3：`collections.get` 换成 `collections.getLive(envelope.collectionRef)`。其余步骤不变。002-C bump 后 stale revision 不再挡单步 migrate。
+
+##### `FX-ITEM-27-023`
+
+路径：`packages/sdk/test/item-27/fixtures/collection-get-live-v1.json`。`fixtureId==="FX-ITEM-27-023"`。root 恰好 `schemaVersion,fixtureId,cases`。禁止改 FX-008 / FX-021 / FX-022 文件。
+
+v2 replacement 与 FX-022 相同（`migrated` required + function migrator）。
+
+| id | op | given | expected |
+|---|---|---|---|
+| `CAS-01-getLive-after-bump` | getLive | ready-def01 升到 v2 | `get(stale rev1)=NOT_FOUND`；`getLive(stale)` ok ready schema=2 live revision=2 |
+| `CAS-02-bump-then-migrate` | migrateRecord | ready-def01 + live v1 + bump | ok；003 get live schema=2；新 ref scan `olderCount=0` |
+| `NEG-01-getLive-absent` | getLive | empty | `APP_DATA_COLLECTION_NOT_FOUND` |
+| `NEG-02-getLive-extra` | getLive | ready-def01 | 非 ExactRef 形状 → `APP_DATA_COLLECTION_INVALID` |
+| `REC-01-migrate-replay` | migrateRecord | CAS-02 后再同 key | 原 live schema=2；revision 不增 |
 
 ### 0.7 ACT-ITEM-27-007 export inventory（第一刀）
 
@@ -2721,6 +2769,8 @@ Migration 是有 lease/fence 的 Operation。每一步输入 exact source/target
 ACT-006 第一刀以 §0.6 为准：只做 compatibility scan 与同版本 corrupt isolate。不得实现本条 Operation/lease/fence，不得调用 migrator，不得半迁移。未知较新 schema fail closed。
 
 ACT-006-E 以 §0.6.8 为准：只做单步 metadata `migrateRecord`。不得实现本条 Operation/lease，不得跑 FX-003 多步 chain，不得改 002 collection schema，不得把 008/009 标 ready。
+
+ACT-006-F 以 §0.2.7 / §0.6.9 为准：`getLive` 按 id 取 live；`migrateRecord` 改走 `getLive`。不得改 `get` exact-ref，不得改 Admin `query.get`。
 
 ### CTR-ITEM-27-007 — Export/import/purge
 

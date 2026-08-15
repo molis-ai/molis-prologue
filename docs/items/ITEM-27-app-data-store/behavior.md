@@ -116,6 +116,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 `createAppDataMigrationService.migrateRecord` 只把恰好落后一档的 live metadata record 迁到当前 collection definition。process-local function migrator；目标 schema 用 003 同一 instance 校验；Domain `projectMigratedLiveRecordV1` 写出新 fingerprint。不对 migrate 调 fence。gap ≠ 1、非 function、半迁移均 fail closed。不建 Operation，不改 collection Admin。控制顺序见 §0.6.8。
 
+### 1.8.4 ACT-ITEM-27-006-F live-by-id collection
+
+`collections.getLive` 只按 id 取当前 live snapshot，忽略输入 revision。`get` 仍 exact-ref。`migrateRecord` 改走 `getLive`，因此 002-C +1 bump 之后旧行仍可单步迁移。缺席/tombstone/跨 owner 与 `get` 同形 `NOT_FOUND`。控制顺序见 §0.2.7 / §0.6.9。
+
 ### 1.9 ACT-ITEM-27-007 export inventory
 
 `createAppDataPortabilityService.exportInventory` 只读一页，输出 ref/state/fingerprint/version。无 metadata/body。不写 ResultResource，不 import/purge。控制顺序见 Contract §0.7.2。
