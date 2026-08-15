@@ -31,8 +31,8 @@ ITEM-18～21 未装配时 resolver 必须返回 `CAPABILITY_UNAVAILABLE`，不�
 |---|---|---|---|---|
 | ACT-ITEM-07-001 | requirements §5.6.1；kernel ExactRef/SHA/canonical-json | closed Start/Continue decode + fingerprint；唯一 result / factory / context 与嵌套 first-error 全序 / 联合 kind 算法 / budget ceiling / fixture expecteds（含 `context_invalid`、`ref*`、`-0` limit）已冻结。不创建 Run。WO-001 已 `done/accepted` | kernel CTR-ITEM-02-001/005；CTR-ITEM-06-001；CTR-ITEM-05-002-A | BEH-ITEM-07-003 schema 切片、BEH-ITEM-07-011 |
 | ACT-ITEM-07-002 | canonical Start command、Runtime owner、injected resolver ports | 三个窄 resolver ports + default-executor resolution；关闭 Character 时无 synthetic ref。WO-002 已 `done/accepted`。不交付 receipt/current | CTR-ITEM-07-001；CTR-ITEM-06-001 | BEH-ITEM-07-002、BEH-ITEM-07-006 port 切片、BEH-ITEM-07-001 仅 source-selection |
-| ACT-ITEM-07-003 | validated input、Runtime/Character/parent/Host ceilings | 纯 `mergeResolution` reducer；replace/narrow 字段矩阵无权限扩张。WO-003 已 `ready/ready`。不交付 receipt/current | CTR-ITEM-07-001/002；CTR-ITEM-12-001～004 只提供 posture 词表 | BEH-ITEM-07-001 merge 切片、BEH-ITEM-07-004、BEH-ITEM-07-012 仅 pure reducer |
-| ACT-ITEM-07-004 | merge result、exact registry revisions、closed composition selection | content-addressed `AgentResolutionReceipt` 与 atomic freeze service；receipt ref是composition locator且不含permission candidate/current | CTR-ITEM-04-004；CTR-ITEM-06-005 | BEH-ITEM-07-007～BEH-ITEM-07-009 |
+| ACT-ITEM-07-003 | validated input、Runtime/Character/parent/Host ceilings | 纯 `mergeResolution` reducer；replace/narrow 字段矩阵无权限扩张。WO-003 已 `done/accepted`。不交付 receipt/current | CTR-ITEM-07-001/002；CTR-ITEM-12-001～004 只提供 posture 词表 | BEH-ITEM-07-001 merge 切片、BEH-ITEM-07-004、BEH-ITEM-07-012 仅 pure reducer |
+| ACT-ITEM-07-004 | merge result、exact registry revisions、Session get、06-005 same-kind freeze | `resolveStartInputV1` + committed `AgentResolutionReceipt`；`receipt.ref` 是 composition locator 且不含 permission candidate/current / `operationRef`。WO-004 设计闭合中 | CTR-ITEM-07-008；CTR-ITEM-06-005；CTR-ITEM-04-001 Session get | BEH-ITEM-07-007～BEH-ITEM-07-009 |
 | ACT-ITEM-07-005 | prepared intent、canonical args、owner/run binding、expiry | intent verifier；tamper/stale/other-run 全部 fail closed | CTR-ITEM-06-005；CTR-ITEM-12-002 | BEH-ITEM-07-005、BEH-ITEM-07-011 |
 | ACT-ITEM-07-006 | frozen Run ceiling、continue command、current mode/remaining budget | continue reducer；只接受合同枚举的 override，plan→build 要求 ITEM-09 receipt | CTR-ITEM-04-005；CTR-ITEM-12-002 | BEH-ITEM-07-003、BEH-ITEM-07-004、BEH-ITEM-07-010 |
 | ACT-ITEM-07-007 | committed receipt、requesting Runtime identity、redaction policy | bounded explanation projector；AC-14 capability removal reason 可机器断言 | CTR-ITEM-04-005 | BEH-ITEM-07-004、BEH-ITEM-07-011 |
@@ -40,7 +40,7 @@ ITEM-18～21 未装配时 resolver 必须返回 `CAPABILITY_UNAVAILABLE`，不�
 | ACT-ITEM-07-009 | A-42/C-09/R-10；CTR-ITEM-18-012、CTR-ITEM-01-010；FX-ITEM-07-005 | 新增 `refinement?: off|on`、Character execution profile 与 Runtime strategy defaults 解析；冻结 `AgentExecutionResolutionReceipt` fragment | CTR-ITEM-01-010、CTR-ITEM-18-012、CTR-ITEM-12-002 | BEH-ITEM-07-013、BEH-ITEM-07-014 |
 | ACT-ITEM-07-010 | BLOCK-12-009-01/06；current ITEM-07/08/12/18/20 Contract；Adeptify两轮窄查 | 收敛composition locator、single candidate与root initial attach边界；当前只冻结owner/退出条件，exact surface仍blocked | CTR-ITEM-12-011 candidate；CTR-ITEM-08-009 responsibility；ITEM-18/20 source correction未accepted | BEH-ITEM-07-015～BEH-ITEM-07-017 |
 
-Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并行生成，因为它们只形成一个 resolver boundary，且不得写其他 Action owner 文件。ACT-001 与 ACT-002 已 `done/accepted`。ACT-003 现已 design-closed（pure merge / replace-narrow 矩阵 / 无权限扩张 / 无 current-ref），是主链路当前唯一 `ready/ready` WO。ACT-006 仍拥有 `resolveContinue`。ACT-010 当前是阻断 composition/current-ref exact surface 的设计纠偏门，不是可越过前置提前编码的实现切片；它不阻断 ACT-001/002/003。
+Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并行生成，因为它们只形成一个 resolver boundary，且不得写其他 Action owner 文件。ACT-001～003 已 `done/accepted`。ACT-004 是主链路下一份 receipt/freeze 切片。ACT-006 仍拥有 `resolveContinue`。ACT-010 当前是阻断 composition/current-ref exact surface 的设计纠偏门，不是可越过前置提前编码的实现切片；它不阻断 ACT-001～004 的 locator/`receipt.ref`。
 
 ## 4. 唯一 future file owner
 
@@ -49,7 +49,7 @@ Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并
 | 001 | `packages/sdk/src/agent/domain/execution-mode.ts`、`budget.ts`、`start-input.ts`；`packages/sdk/test/fixtures/item-07/start-input.v1.json`；`packages/sdk/test/item-07/p0/start-input.test.ts`。不创建 `public/`、不激活 `@prologue/sdk/agent` |
 | 002 | `packages/sdk/src/agent/ports/character-resolver.ts`、`capability-resolver.ts`、`policy-resolver.ts`、`packages/sdk/src/agent/application/default-executor-resolver.ts`；`packages/sdk/test/fixtures/item-07/default-executor.v1.json`；`packages/sdk/test/item-07/p0/default-executor.test.ts` |
 | 003 | `packages/sdk/src/agent/application/resolution-merge.ts`；`packages/sdk/test/fixtures/item-07/resolution-merge.v1.json`；`packages/sdk/test/item-07/p0/resolution-merge.test.ts` |
-| 004 | `packages/sdk/src/agent/domain/resolution-receipt.ts`、`packages/sdk/src/agent/application/resolve-start-input.ts`、`freeze-capabilities.ts` |
+| 004 | `packages/sdk/src/agent/domain/resolution-receipt.ts`、`packages/sdk/src/agent/application/resolve-start-input.ts`、`packages/sdk/src/agent/application/freeze-capabilities.ts`、`packages/sdk/test/fixtures/item-07/start-resolution.v1.json`、`packages/sdk/test/item-07/p0/resolve-start.test.ts` |
 | 005 | `packages/sdk/src/agent/application/verify-prepared-intent.ts` |
 | 006 | `packages/sdk/src/agent/application/resolve-continue-input.ts` |
 | 007 | `packages/sdk/src/agent/application/project-resolution-explanation.ts`、`packages/sdk/src/public/agent/resolution.ts` |
@@ -95,7 +95,7 @@ ACT-010 当前没有implementation validation argv；现有三条命令通过也
 
 - 校验前失败：不发布输出；仅可保留未提交 diff。fixture/oracle 不确定时 Action 失败，不得更新 golden 接受未知行为。
 - 部分写入：同一 Action 的实现、测试与 fixture 是一个提交边界；任一验证失败均 `revert_patch` 到 Action 输入 revision，不用后续 Action 补洞。
-- crash：只有 CTR-ITEM-07-004 的 committed receipt 可恢复；ITEM-12 candidate publication与ITEM-08 current attachment是后继owner事实。已提交 receipt 后崩溃必须复用同一composition locator；已发布未attach candidate只保留historical/unattached，不能由ITEM-07补写current或重新解析latest。
+- crash：只有 CTR-ITEM-07-008 的 committed receipt 可恢复；ITEM-12 candidate publication与ITEM-08 current attachment是后继owner事实。已提交 receipt 后崩溃必须复用同一composition locator；已发布未attach candidate只保留historical/unattached，不能由ITEM-07补写current或重新解析latest。
 - 不可回滚项：无外部副作用。若实现需要新增 public 字段、可变 continue 字段、错误码或 resolver method，立即停止，提交差异说明并请求 `contract_review`。
 - handoff 给 维护者 必须包含：按 Action 分组 diff、三条 validation receipt、四个 fixture oracle digest、API Report diff、CTR/BEH 覆盖表、下游 ITEM-08 可消费的 exported symbol list；`unresolved` 必须为空。
 

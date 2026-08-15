@@ -4,7 +4,7 @@ Contract version `1`. 未来 public types 从 `@prologue/sdk/agent` 导出；WO-
 
 `AgentResolutionReceipt.ref` 是 ITEM-07 唯一 authoritative permission composition exact locator。它定位owner-scoped immutable resolution/composition record，但receipt/public projection不携带任何 `permission-snapshot` candidate/current ref。ITEM-12以该ref exact-get closed slot selection并另行发布唯一candidate；root current relation只由ITEM-08 `agent-run` owner写入。public caller不能提交composition ref、candidate ref、hash或source digest。
 
-Start/Continue closed values 由 CTR-ITEM-07-001 / WO-ITEM-07-001 冻结并可实现。Resolver ports 与 default-executor 由 CTR-ITEM-07-002 / WO-ITEM-07-002 冻结并可实现。纯 `mergeResolution` 由 CTR-ITEM-07-003 / WO-ITEM-07-003 冻结并可实现；本条不交付 `resolveStart`、receipt 或 current-ref。`resolveContinue` 仍由 ACT-006 拥有，尚未冻结。composition locator 与 current-ref 仍由 CTR-ITEM-07-007 / WO-ITEM-07-010 拥有，exact attach/replace/read Port 保持 blocked。
+Start/Continue closed values 由 CTR-ITEM-07-001 / WO-ITEM-07-001 冻结并可实现。Resolver ports 与 default-executor 由 CTR-ITEM-07-002 / WO-ITEM-07-002 冻结并可实现。纯 `mergeResolution` 由 CTR-ITEM-07-003 / WO-ITEM-07-003 冻结并可实现。`resolveStart` / committed receipt / same-kind freeze 由 CTR-ITEM-07-008 / WO-ITEM-07-004 冻结；本条不交付 `resolveContinue`、intent、explain、`operationRef` 或 current-ref。`resolveContinue` 仍由 ACT-006 拥有，尚未冻结。composition locator 的 **ref 身份**由 008 的 `receipt.ref` 交付；slot DTO / current-ref 仍由 CTR-ITEM-07-007 / WO-ITEM-07-010 拥有，exact attach/replace/read Port 保持 blocked。
 
 ## 1. Types and methods
 
@@ -899,6 +899,7 @@ memory, mode, refinement, permissionProfile, budget
 | CTR-ITEM-07-005 | `explain` | committed receipt ref、Runtime-derived owner、redaction policy | ordered bounded selected/removed reasons | `RESOLUTION_RECEIPT_INVALID`、`EXPLANATION_NOT_AUTHORIZED` | explanation projector；diagnostics/AC-14；schema `1` |
 | CTR-ITEM-07-006 | Execution profile / refinement resolution | Runtime orchestration defaults、optional Character profile、explicit Start/spawn selection、parent/Host/Policy ceiling、strategy registry snapshot | frozen execution-profile fragment：model/effort、sandbox、permission、refinement 与 exact strategy resolution | `EXECUTION_PROFILE_INVALID`、`MODEL_REASONING_EFFORT_UNSUPPORTED`、`REFINEMENT_STRATEGY_UNAVAILABLE`、`POLICY_ESCALATION_DENIED`、`REF_STALE` | deterministic profile vectors；ITEM-08/17/18；receipt schema `1` |
 | CTR-ITEM-07-007 | permission composition → candidate → root attach owner boundary；exact surface blocked | committed resolution ref、ITEM-12 published candidate、ITEM-08 root owner chain（exact handoff DTO未冻结） | one composition locator；one ITEM-12 candidate；one ITEM-08-owned root current binding | exact lifecycle errors未冻结；mix-up/missing/change必须fail closed且不能伪装content corruption | ITEM-12/08 internal consumers；ITEM-18/20/08 accepted前无Mock/Port version |
+| CTR-ITEM-07-008 | `resolveStart` + same-kind freeze + committed receipt（WO-004） | public Start + Runtime owner + 002 ports + 003 layers + Session get + snapshot lookup + 06-005 freeze + AtomicStore + Clock | `{status:"committed", receipt}` 或 `{status:"rejected", error}`；receipt 必有 `ref/sessionRef/state/executor/skillRefs/toolRefs/mcpServerRefs/contextMountRefs/mode/inputFingerprint/receiptFingerprint/schemaVersion`；无 `operationRef` / model/strategy/sandbox / permission-snapshot。`receiptRowId` / `receiptFingerprint` 预像与 `createAgentResolutionError` 以 WO-004 §4.4 / §5.2 为唯一算法 | 投影 001/002/003 码（只换 name）；本页另发 `SESSION_REF_STALE`、`IDEMPOTENCY_CONFLICT`、`REF_STALE`、`RESOLUTION_TIMEOUT`；06-005 **throw** 按 WO-004 §5.2 映射 | literal `FX-ITEM-07-001`；scripted ports/store；schema `agent-start-resolution-v1` / fixture `item-07-start-resolution/1` |
 
 ## 3. Receipt schema and resolution state
 
@@ -908,25 +909,26 @@ type ResolutionState = "validating" | "freezing" | "committed" | "rejected";
 interface AgentResolutionReceipt {
   ref: ExactRef<"agent-resolution-receipt">;
   sessionRef: ExactRef<"session">;
-  operationRef: ExactRef<"operation">;
   state: "committed";
   executor: { kind: "default" } | { kind: "character"; ref: ExactRef<"character"> };
-  modelReceiptRef: ExactRef<"model-resolution-receipt">;
   skillRefs: readonly ExactRef<"skill">[];
   toolRefs: readonly ExactRef<"tool">[];
   mcpServerRefs: readonly ExactRef<"mcp-server">[];
   contextMountRefs: readonly ExactRef<"context-source">[];
   mode: AgentExecutionMode;
-  refinement: RefinementMode;
-  modelReasoningEffort?: ModelReasoningEffort;
-  sandboxMode: SandboxMode;
-  strategyResolutionRef: ExactRef<"strategy-resolution-receipt">;
-  budget: AgentBudget;
-  runtimeCeilingHash: string;
-  parentCeilingHash?: string;
+  budget?: AgentBudget;
   inputFingerprint: string;
   receiptFingerprint: string;
   schemaVersion: 1;
+  // 后继切片 optional；WO-004 / CTR-008 不得写出这些键
+  operationRef?: ExactRef<"operation">;
+  modelReceiptRef?: ExactRef<"model-resolution-receipt">;
+  refinement?: RefinementMode;
+  modelReasoningEffort?: ModelReasoningEffort;
+  sandboxMode?: SandboxMode;
+  strategyResolutionRef?: ExactRef<"strategy-resolution-receipt">;
+  runtimeCeilingHash?: string;
+  parentCeilingHash?: string;
 }
 
 interface AgentTurnResolutionReceipt {

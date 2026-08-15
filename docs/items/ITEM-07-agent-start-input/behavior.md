@@ -24,9 +24,9 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 | BEH-ITEM-07-004 | input/Character allow 试图扩大 Host、Runtime 或 parent ceiling | `POLICY_ESCALATION_DENIED`；explanation 指向拒绝层；被拒 capability dispatch=0。WO-003：`safeContext.layer`+`capability` 指向扩张层；Runtime 默认超 ceiling 只 clip；policy absent 不发明 profile |
 | BEH-ITEM-07-005 | intent args/input/ref/expiry/owner/run 任一变化 | 对应稳定 `INTENT_*` error；Skill/Tool verifier 后续调用=0 |
 | BEH-ITEM-07-006 | resolver read/freeze/policy timeout 或 cancel | resolution 进入 rejected；临时 snapshots 不可查询；Run create=0。WO-002 port 切片：预中止或 port timeout/cancelled → `RESOLUTION_TIMEOUT`，后续 port 调用=0；不证明 freeze journal |
-| BEH-ITEM-07-007 | start/continue 相同 key+fingerprint 重复；同 key 不同输入 | 前者原 receipt/turn receipt；后者 `IDEMPOTENCY_CONFLICT`；无重复 freeze |
-| BEH-ITEM-07-008 | receipt committed 后、candidate publication或Run create前 crash | restart 读取同一committed composition locator；registry read/freeze count 不增加；未发布则ITEM-12只按该locator继续issue，已发布则复用同candidate；ITEM-08才可继续创建并attach Run |
-| BEH-ITEM-07-009 | freeze 中 Character/Tool/Skill/MCP 更新/删除 | 要么一个完整 revision set committed，要么 `REF_STALE`；receipt 中不存在混合 snapshot epoch |
+| BEH-ITEM-07-007 | start/continue 相同 key+fingerprint 重复；同 key 不同输入 | 前者原 receipt/turn receipt；后者 `IDEMPOTENCY_CONFLICT`；无重复 freeze。WO-004：bundle-first get；同 fingerprint 则 freeze/Clock/commit Δ=0 |
+| BEH-ITEM-07-008 | receipt committed 后、candidate publication或Run create前 crash | restart 读取同一committed composition locator；registry read/freeze count 不增加；未发布则ITEM-12只按该locator继续issue，已发布则复用同candidate；ITEM-08才可继续创建并attach Run。WO-004：persist 后 response-loss 不自动第二 commit；显式同 input retry 从 row 恢复 |
+| BEH-ITEM-07-009 | freeze 中 Character/Tool/Skill/MCP 更新/删除 | 要么一个完整 revision set committed，要么 `REF_STALE`；receipt 中不存在混合 snapshot epoch。WO-004：按 kind 分次 06-005；空 list 跳过；跨 kind 不合成一个 bundle |
 | BEH-ITEM-07-010 | continue 请求 plan→build、预算增加、新 root/profile/Character 或 ceiling 外 capability | 无 matching mode receipt 时 `MODE_TRANSITION_REQUIRED`；其他为 `OVERRIDE_NOT_ALLOWED`；Run baseline 不变 |
 | BEH-ITEM-07-011 | prompt、Character prompt、MCP auth、path/args 参与解析 | receipt/event/error 只有 ref/hash/size/reason；敏感正文匹配扫描数=0 |
 | BEH-ITEM-07-012 | 同 fixture 在 production pure resolver 与 Mock | receipt fingerprint、effective refs、error code/reason/order byte-equivalent；Host capability 必须显式注入 |
