@@ -1,6 +1,6 @@
 # ITEM-27 AppData Store Contract
 
-Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。ACT-005 第一刀权威见 §0.5：metadata-only bounded atomic batch；header 只走窄 `commitAtomic`；缺 capability → `APP_DATA_BATCH_UNSUPPORTED`；零 Operation / 零 `AppDataCommitPort` / 零逐条 `store.commit`。ACT-006 第一刀权威见 §0.6：compatibility scan + 同版本 corrupt isolate；零 Operation / 零 migrator 调用 / 零半迁移；未知较新 schema fail closed。ACT-006-B 权威见 §0.6.6：application fence 落盘 + 003 可选 `fence`；无 Operation。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。ACT-005 第一刀权威见 §0.5：metadata-only bounded atomic batch；header 只走窄 `commitAtomic`；缺 capability → `APP_DATA_BATCH_UNSUPPORTED`；零 Operation / 零 `AppDataCommitPort` / 零逐条 `store.commit`。ACT-006 第一刀权威见 §0.6：compatibility scan + 同版本 corrupt isolate；零 Operation / 零 migrator 调用 / 零半迁移；未知较新 schema fail closed。ACT-006-B 权威见 §0.6.6：application fence 落盘 + 003 可选 `fence`；无 Operation。ACT-006-E 权威见 §0.6.8：单步 metadata `migrateRecord`；collection 已在目标 version；只调 process-local function；零 Operation / 零 FX-003 链。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
 
 ### 0.1 ACT-ITEM-27-001 Domain boundary（shapes + fixture hex frozen）
 
@@ -2158,6 +2158,118 @@ function createAppDataRepairService(
 | `NEG-04-absent` | 缺 record | `APP_DATA_RECORD_NOT_FOUND` |
 | `REC-01-replay` | CAS-01 同 key | 原 live；revision 不增 |
 
+#### 0.6.8 ACT-ITEM-27-006-E metadata 单步 record migration
+
+本小节冻结 **一条 record、恰好一步** 的 metadata migration。不激活 `runtime.appData`。不创建 Operation，不 append event，不写 ResultResource，不把 collection 迁到 `migrating`，不改 002 Admin definition。v1→v2→v3 与中间 version schema 仍归后继刀。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| Operation / ITEM-04 lease | **out of scope** |
+| 002 update 升 `recordSchemaVersion` | **禁止**。collection 必须 **已经** ready 在目标 version |
+| Domain `kind:"migrate"` / 改 FX-001 | **禁止**。只导出纯函数 `projectMigratedLiveRecordV1` |
+| 跑整条 chain / FX-003 | **out of scope**。`record.recordSchemaVersion + 1 !== definition.recordSchemaVersion` → `APP_DATA_MIGRATION_REQUIRED`，零写入 |
+| 半迁移 | **禁止**。migrator 失败或目标 schema 失败则旧行不变 |
+| fence `assertWritable` | **禁止**对本刀调用。older 时 fence 即为 `migration_required`，会自我封锁 |
+| Host `app-data@1` / `AppDataCommitPort` | **禁止** |
+| SecureContent / mixed | **禁止**。`dataClass` 必须 `metadata`，`secureBody.absent` |
+| 新错误码 | **禁止** |
+
+##### Factory / surface
+
+```ts
+interface AppDataMigrateRecordInputV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataMigrateRecordReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly state: "live";
+  readonly previousRevision: number;
+  readonly revision: number;
+  readonly fromSchemaVersion: AppDataSchemaVersion;
+  readonly toSchemaVersion: AppDataSchemaVersion;
+}
+
+interface AppDataMetadataMigratorInputV1 {
+  readonly fromSchemaVersion: AppDataSchemaVersion;
+  readonly toSchemaVersion: AppDataSchemaVersion;
+  readonly metadata: unknown;
+}
+
+type AppDataMetadataMigratorV1 = (input: AppDataMetadataMigratorInputV1) => unknown;
+
+interface AppDataMigrationServiceDepsV1 {
+  readonly owner: OwnerScope;
+  readonly runtimeInstanceId: string;
+  readonly store: AtomicStorePort;
+  readonly clock: ClockPort;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly attachments: ExecutableAttachmentRegistry<"app-data-collection", AppDataCollectionCallbackV1>;
+}
+
+interface AppDataMigrationServiceV1 {
+  migrateRecord(
+    input: AppDataMigrateRecordInputV1,
+  ): Promise<AppDataApplicationResult<AppDataMigrateRecordReceiptV1>>;
+}
+
+function createAppDataMigrationService(
+  input: AppDataMigrationServiceDepsV1,
+): AppDataMigrationServiceV1;
+
+function projectMigratedLiveRecordV1(
+  input: unknown,
+): AppDataDomainResult<AppDataLiveRecordEnvelopeV1>;
+```
+
+构造闭集恰好六字段。`owner` / `runtimeInstanceId` 只来自构造。不进入 `@prologue/sdk`。不改 009-A module 五服务闭集。
+
+`projectMigratedLiveRecordV1` 输入闭集 `current,definition,metadata,clockMs`。`current` 必须是 live envelope。成功 next：`definitionFingerprint=definition.definitionFingerprint`，`recordSchemaVersion=definition.recordSchemaVersion`，`createdAtMs` 保留，`updatedAtMs=clockMs`，`ref.revision+1`，`secureBody.absent`。指纹只走既有 `finishLive`。
+
+##### 控制顺序
+
+1. closed-read。闭集 `recordRef,expectedRevision,idempotencyKey`。extra → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`。
+2. `store.get`。缺席/跨 owner → `APP_DATA_RECORD_NOT_FOUND`。
+3. `collections.get(envelope.collectionRef)`：规则同 §0.6.3 isolate 步骤 3（ready + `dataClass==="metadata"`）。
+4. `quarantined` → `APP_DATA_RECORD_QUARANTINED`，零写入。`tombstone` → `APP_DATA_RECORD_INVALID`，零写入。
+5. live 且 `recordSchemaVersion > definition` → `APP_DATA_COLLECTION_INCOMPATIBLE`，零写入。
+6. live 且 `recordSchemaVersion === definition`：same-key + `expectedRevision === current.revision - 1` → 原 live receipt，`store.commit` 不增 revision；否则 `APP_DATA_RECORD_INVALID`，零写入。
+7. live 且 `recordSchemaVersion + 1 !== definition.recordSchemaVersion` → `APP_DATA_MIGRATION_REQUIRED`，零写入（含 v1-on-v3）。
+8. `expectedRevision` 必须等于 current。否则 `APP_DATA_REVISION_CONFLICT`。
+9. 在 `definition.migrationChain` 找唯一一步 `from===record.schema && to===definition.schema`。缺失 → `APP_DATA_COLLECTION_INCOMPATIBLE`。
+10. `attachments.resolveUseLease` 该步 migrator。lease 失败 → `APP_DATA_ATTACHMENT_MISSING`。`typeof callback !== "function"` → `APP_DATA_ATTACHMENT_MISSING`。
+11. 同步调用 `callback({fromSchemaVersion,toSchemaVersion,metadata:envelope.metadata})`。抛错、thenable、或非普通失败 → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`，零写入。禁止 `await` 把 Promise 当成功。
+12. 用 003 同一 `validateJsonValueAgainstCompiledSchemaV1` 校验 **当前 definition** `metadataSchema`。失败 → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`，零写入。
+13. `clockMs=clock.now().wallTimeMs`。`projectMigratedLiveRecordV1({current,definition,metadata,clockMs})`。Domain 失败原样映射。
+14. 一次 `store.commit`；`value` 为新 live envelope；禁止 `commit(null)`。`inputFingerprint` 用 `computeAtomicCommitFingerprint`。unknown → `APP_DATA_RECONCILIATION_REQUIRED`，不自动重放。
+15. 成功后 003 get 该 ref → live，且 `recordSchemaVersion===definition.recordSchemaVersion`。同 collection 006 scan：该行不再计入 `olderCount`。其它 collection 不受影响。
+
+##### `FX-ITEM-27-021`
+
+路径：`packages/sdk/test/item-27/fixtures/record-migration-v1.json`。`fixtureId==="FX-ITEM-27-021"`。root 恰好 `schemaVersion,fixtureId,cases`。禁止改 `schema-migration-chain.json` / `corrupt-records.json`。禁止 UNCOMPUTED，禁止发明 fingerprint hex。
+
+`ready-v2` = register `collectionId="notes.v2.v1"`，`recordSchemaVersion=2`，`migrationBaseSchemaVersion=1`，一步 chain `MIG_1_2`，**目标** metadata schema 在 v1 `RAW_SCHEMA_OBJECT` 上追加 required boolean `migrated` const `true`（`maxProperties=3`）。`validatorCallback={}`。成功路径 `migratorCallbacks` 必须是 function：把输入 metadata 浅拷贝后设 `migrated=true`。
+
+older v1 只允许 test-only 合成 v1 definition（空 chain、v1 schema）+ Domain create + 生产 codec commit。`ready-v3-older-v1` 配方同 006，但本刀 migratorCallbacks 即使是 function 也不得升级（gap=2）。
+
+| id | op | given | expected |
+|---|---|---|---|
+| `CAS-01-migrate-v1-to-v2` | migrateRecord | ready-v2 + planted v1 + function | ok live；`from=1,to=2`；003 get live schema=2；scan `olderCount=0` |
+| `CAS-02-migrate-under-fence` | applyFence+migrate | ready-v2 + planted v1 + fence `migration_required` | migrate 仍 ok；**不**调用 `assertWritable` |
+| `NEG-01-gap-v1-on-v3` | migrateRecord | ready-v3 + planted v1 | `APP_DATA_MIGRATION_REQUIRED`；仍 live v1；`store.commit=0` |
+| `NEG-02-non-function` | migrateRecord | ready-v2 + planted v1 + `{}` callback | `APP_DATA_ATTACHMENT_MISSING`；仍 v1 |
+| `NEG-03-bad-output` | migrateRecord | function 返回原 metadata（无 `migrated`） | `APP_DATA_RECORD_INVALID`；仍 v1 |
+| `NEG-04-extra-key` | migrateRecord | extra | `APP_DATA_RECORD_INVALID`；`issue.path="/<redacted>"` |
+| `NEG-05-already-current` | migrateRecord | ready-v2 + 003 直接 create 的 v2 live | `APP_DATA_RECORD_INVALID`；revision 不增 |
+| `REC-01-replay` | migrateRecord | CAS-01 后再同 key | 原 live receipt；revision 不增 |
+
+CON：focused test 独立断言两并发 migrate 同一 older row，恰好一个升到 v2。
+
 ### 0.7 ACT-ITEM-27-007 export inventory（第一刀）
 
 本小节冻结只读 export inventory。不写 ResultResource、不加密正文、不 import、不 purge、不创建 Operation。完整 encrypted bundle / key-first purge 归后继刀。
@@ -2564,6 +2676,8 @@ ACT-003 不得发明或等待本 Port。record 单行 CAS 走 §0.3 generic `Ato
 Migration 是有 lease/fence 的 Operation。每一步输入 exact source/target schema 与 attachment fingerprint，输出逐 record receipt、quarantine refs 和 collection version commit。迁移器必须 deterministic/idempotent；同一 record 只从一个完整 version 迁到下一个。坏 record 可隔离，但是否允许 collection 以 `ready_with_quarantine` 开放由 migration policy 预先冻结，不能运行时猜测。
 
 ACT-006 第一刀以 §0.6 为准：只做 compatibility scan 与同版本 corrupt isolate。不得实现本条 Operation/lease/fence，不得调用 migrator，不得半迁移。未知较新 schema fail closed。
+
+ACT-006-E 以 §0.6.8 为准：只做单步 metadata `migrateRecord`。不得实现本条 Operation/lease，不得跑 FX-003 多步 chain，不得改 002 collection schema，不得把 008/009 标 ready。
 
 ### CTR-ITEM-27-007 — Export/import/purge
 

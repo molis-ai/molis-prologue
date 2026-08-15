@@ -108,6 +108,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 `createAppDataRepairService.repair` 只把 quarantined 修回 live。metadata 必须过 003 schema instance。不改 schema version，不建 Operation。控制顺序见 §0.6.7。
 
+### 1.8.3 ACT-ITEM-27-006-E metadata 单步 migrate
+
+`createAppDataMigrationService.migrateRecord` 只把恰好落后一档的 live metadata record 迁到当前 collection definition。process-local function migrator；目标 schema 用 003 同一 instance 校验；Domain `projectMigratedLiveRecordV1` 写出新 fingerprint。不对 migrate 调 fence。gap ≠ 1、非 function、半迁移均 fail closed。不建 Operation，不改 collection Admin。控制顺序见 §0.6.8。
+
 ### 1.9 ACT-ITEM-27-007 export inventory
 
 `createAppDataPortabilityService.exportInventory` 只读一页，输出 ref/state/fingerprint/version。无 metadata/body。不写 ResultResource，不 import/purge。控制顺序见 Contract §0.7.2。

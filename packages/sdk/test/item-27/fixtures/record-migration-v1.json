@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-021",
+  "cases": [
+    {
+      "id": "CAS-01-migrate-v1-to-v2",
+      "op": "migrateRecord",
+      "given": "ready-v2-older-v1",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.migrate.01"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "live",
+        "previousRevision": 1,
+        "revision": 2,
+        "fromSchemaVersion": 1,
+        "toSchemaVersion": 2,
+        "storeMutationCount": 1,
+        "observeGet": {
+          "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 2 },
+          "state": "live",
+          "recordSchemaVersion": 2
+        },
+        "observeScanOlderCount": 0
+      }
+    },
+    {
+      "id": "CAS-02-migrate-under-fence",
+      "op": "migrateRecord",
+      "given": "ready-v2-older-v1-fenced",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.migrate.fence"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "live",
+        "previousRevision": 1,
+        "revision": 2,
+        "fromSchemaVersion": 1,
+        "toSchemaVersion": 2,
+        "storeMutationCount": 1,
+        "observeGet": {
+          "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 2 },
+          "state": "live",
+          "recordSchemaVersion": 2
+        }
+      }
+    },
+    {
+      "id": "NEG-01-gap-v1-on-v3",
+      "op": "migrateRecord",
+      "given": "ready-v3-older-v1",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.migrate.gap"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_MIGRATION_REQUIRED",
+        "storeMutationCount": 0,
+        "observeGet": {
+          "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+          "state": "live",
+          "recordSchemaVersion": 1
+        }
+      }
+    },
+    {
+      "id": "NEG-02-non-function",
+      "op": "migrateRecord",
+      "given": "ready-v2-older-v1-opaque",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.migrate.opaque"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_ATTACHMENT_MISSING",
+        "storeMutationCount": 0,
+        "observeGet": {
+          "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+          "state": "live",
+          "recordSchemaVersion": 1
+        }
+      }
+    },
+    {
+      "id": "NEG-03-bad-output",
+      "op": "migrateRecord",
+      "given": "ready-v2-older-v1-bad-migrator",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.migrate.bad"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "storeMutationCount": 0,
+        "observeGet": {
+          "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+          "state": "live",
+          "recordSchemaVersion": 1
+        }
+      }
+    },
+    {
+      "id": "NEG-04-extra-key",
+      "op": "migrateRecord",
+      "given": "ready-v2-older-v1",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.migrate.extra",
+        "extra": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issue": { "path": "/<redacted>" },
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "NEG-05-already-current",
+      "op": "migrateRecord",
+      "given": "ready-v2-current-v2",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.migrate.current"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "storeMutationCount": 0,
+        "observeGet": {
+          "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+          "state": "live",
+          "recordSchemaVersion": 2
+        }
+      }
+    },
+    {
+      "id": "REC-01-replay",
+      "op": "migrateRecord",
+      "given": "ready-v2-migrated",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.migrate.01"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "live",
+        "previousRevision": 1,
+        "revision": 2,
+        "fromSchemaVersion": 1,
+        "toSchemaVersion": 2,
+        "storeMutationCount": 0,
+        "observeGet": {
+          "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 2 },
+          "state": "live",
+          "recordSchemaVersion": 2
+        }
+      }
+    }
+  ]
+}

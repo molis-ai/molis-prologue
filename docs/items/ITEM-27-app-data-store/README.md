@@ -26,6 +26,7 @@
 | 6B | [WO-ITEM-27-006-B](./work-orders/WO-ITEM-27-006-B.md) | `ready` | `done` |
 | 6C | [WO-ITEM-27-006-C](./work-orders/WO-ITEM-27-006-C.md) | `ready` | `done` |
 | 6D | [WO-ITEM-27-006-D](./work-orders/WO-ITEM-27-006-D.md) | `ready` | `done` |
+| 6E | [WO-ITEM-27-006-E](./work-orders/WO-ITEM-27-006-E.md) | `ready` | `done` |
 | 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `ready` | `done` |
 | 7B | [WO-ITEM-27-007-B](./work-orders/WO-ITEM-27-007-B.md) | `ready` | `done` |
 | 7C | [WO-ITEM-27-007-C](./work-orders/WO-ITEM-27-007-C.md) | `ready` | `done` |
@@ -58,6 +59,8 @@
 `WO-ITEM-27-006-C` 已 `done/accepted`：quarantined → live repair。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。
 
 `WO-ITEM-27-006-D` 已 `done/accepted`：scan/applyFence 接受全部 ready dataClass；isolate 仍只 metadata。focused 3/3，006/006-B 回归 26/26。review Blocker/P1=`0/0`。解锁后继 004 fence。
+
+`WO-ITEM-27-006-E` 已 `done/accepted`：单步 metadata `migrateRecord`。collection 已在目标 version；record 恰好落后一档；process-local function migrator；校验当前 metadata schema。focused 11/11，006/003/001 回归 135/135。review Blocker/P1=`0/0`。不跑 FX-003，不加 Operation，不改 002，不把 008/009 标 ready。
 
 `WO-ITEM-27-007` 已 `done/accepted`（第一刀）：只读 export inventory。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。不写 ResultResource，不 import/purge。
 

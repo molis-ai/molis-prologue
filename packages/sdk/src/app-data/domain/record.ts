@@ -109,6 +109,7 @@ const LIVE_KEYS = [...BASE_KEYS, "metadata", "secureBody"] as const;
 const TOMBSTONE_KEYS = [...BASE_KEYS, "lastLiveRef", "lastLiveFingerprint"] as const;
 const QUARANTINE_KEYS = [...BASE_KEYS, "sourceValueDigest", "issues", "lastValidLive"] as const;
 const REDUCE_KEYS = ["current", "command", "definition", "collectionState", "clockMs"] as const;
+const MIGRATE_KEYS = ["current", "definition", "metadata", "clockMs"] as const;
 const RECORD_MUTATE_STATES = new Set<AppDataCollectionState>(["ready", "ready_with_quarantine"]);
 const RECORD_REPAIR_STATES = new Set<AppDataCollectionState>([
   "ready",
@@ -709,6 +710,77 @@ export function reduceAppDataRecordV1(
         FAIL,
       ),
     });
+  });
+}
+
+export function projectMigratedLiveRecordV1(
+  input: unknown,
+): AppDataDomainResult<AppDataLiveRecordEnvelopeV1> {
+  return wrapDomain(FAIL, () => {
+    const objectValue = readClosedObject(input, MIGRATE_KEYS, FAIL, "");
+    const envelope = parseRecordEnvelope(readDataValue(objectValue, "current", FAIL, "/current"));
+    if (envelope.state !== "live") {
+      fail(FAIL, {
+        collectionRef: envelope.collectionRef,
+        recordRef: envelope.ref,
+        currentState: envelope.state,
+      });
+    }
+    const definition = parseCanonicalDefinition(
+      readDataValue(objectValue, "definition", FAIL, "/definition"),
+      "/definition",
+    );
+    const clockMs = readClock(readDataValue(objectValue, "clockMs", FAIL, "/clockMs"), FAIL, "/clockMs");
+    if (definition.dataClass !== "metadata") failIssue(FAIL, "/definition/dataClass");
+    if (envelope.secureBody.presence !== "absent") failIssue(FAIL, "/current/secureBody");
+    if (envelope.collectionRef.id !== definition.collectionId) {
+      fail(FAIL, {
+        collectionRef: envelope.collectionRef,
+        recordRef: envelope.ref,
+        currentState: envelope.state,
+      });
+    }
+    if (envelope.recordSchemaVersion + 1 !== definition.recordSchemaVersion) {
+      fail("APP_DATA_MIGRATION_REQUIRED", {
+        collectionRef: envelope.collectionRef,
+        currentSchemaVersion: envelope.recordSchemaVersion,
+        targetSchemaVersion: definition.recordSchemaVersion,
+        currentState: envelope.state,
+      });
+    }
+    const hasStep = definition.migrationChain.some((step) =>
+      step.fromSchemaVersion === envelope.recordSchemaVersion
+      && step.toSchemaVersion === definition.recordSchemaVersion
+    );
+    if (!hasStep) {
+      fail("APP_DATA_COLLECTION_INCOMPATIBLE", {
+        collectionRef: envelope.collectionRef,
+        currentSchemaVersion: envelope.recordSchemaVersion,
+        targetSchemaVersion: definition.recordSchemaVersion,
+        currentState: envelope.state,
+      });
+    }
+    if (clockMs < envelope.updatedAtMs) failIssue(FAIL, "/clockMs");
+    const metadata = detachCanonicalJson(
+      readDataValue(objectValue, "metadata", FAIL, "/metadata"),
+      FAIL,
+      "/metadata",
+      metadataEncodingLimits(definition.limits.maxMetadataBytes),
+    );
+    return finishLive(
+      {
+        envelopeSchemaVersion: 1,
+        ref: nextRef(envelope.ref),
+        collectionRef: copyExactRef(envelope.collectionRef),
+        owner: copyOwner(envelope.owner),
+        definitionFingerprint: definition.definitionFingerprint,
+        recordSchemaVersion: definition.recordSchemaVersion,
+        createdAtMs: envelope.createdAtMs,
+        updatedAtMs: clockMs,
+      },
+      metadata,
+      Object.freeze({ presence: "absent" }),
+    );
   });
 }
 
