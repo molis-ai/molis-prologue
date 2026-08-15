@@ -113,7 +113,7 @@ type CompletionEvidence = {
 
 ### CTR-ITEM-24-003 — error
 
-ITEM-24 自有稳定错误码恰好为 OBS_EVENT_INVALID、OBS_PAYLOAD_REDACTED、OBS_SINK_BACKPRESSURE、OBS_AUDIT_UNAVAILABLE、OBS_AUDIT_CORRUPT、OBS_EXPORT_DENIED、OBS_FIXTURE_INCOMPATIBLE、OBS_REPLAY_EXTERNAL_EFFECT_DENIED、OBS_CARD_ACTION_INVALID、OBS_EVIDENCE_INCOMPLETE。`WO-ITEM-24-001-A` 只产生前两个；其余仅进入 owned catalog 行。`listOwnedErrorCatalogEntries()` 的 10 行顺序与 retry/recovery/reconcile 恰好为 WO `OWNED_CATALOG_V1` 表序；`indexErrorCatalog` 对重复 code / 非稠密数组返回 `OBS_EVENT_INVALID`，成功值为 `ErrorCatalogIndexV1`。错误本身也必须经过 redactor。每个领域 Item 拥有其错误 code/语义；ITEM-02 只拥有公共 `PrologueError` shape；本 Item 只拥有可查询的聚合 catalog、safe projection 与 release coverage，不得重定义领域错误，也不得在 001-A 聚合外域 code。
+ITEM-24 自有稳定错误码恰好为 OBS_EVENT_INVALID、OBS_PAYLOAD_REDACTED、OBS_SINK_BACKPRESSURE、OBS_AUDIT_UNAVAILABLE、OBS_AUDIT_CORRUPT、OBS_EXPORT_DENIED、OBS_FIXTURE_INCOMPATIBLE、OBS_REPLAY_EXTERNAL_EFFECT_DENIED、OBS_CARD_ACTION_INVALID、OBS_EVIDENCE_INCOMPLETE。`WO-ITEM-24-001-A` 只产生前两个；其余仅进入 owned catalog 行。`listOwnedErrorCatalogEntries()` 的 10 行顺序与 retry/recovery/reconcile 恰好为 WO `OWNED_CATALOG_V1` 表序；`indexErrorCatalog` 对重复 code / 非稠密数组返回 `OBS_EVENT_INVALID`，成功值为 `ErrorCatalogIndexV1`。错误本身也必须经过 redactor。每个领域 Item 拥有其错误 code/语义；ITEM-02 只拥有公共 `PrologueError` shape；本 Item 只拥有可查询的聚合 catalog、safe projection 与 release coverage，不得重定义领域错误，也不得在 001-A 聚合外域 code。`WO-ITEM-24-005` 第一刀的「可查询」是内部 `createErrorCatalogService()`，只索引 `listOwnedErrorCatalogEntries()` 已冻结的 10 个 `OBS_*`；重复 code 仍为 `OBS_EVENT_INVALID`。它不是 `CTR-012` 的 `DiagnosticsFacade.listErrors`，不进入 package/API，也不刮外域 Item code。
 
 ### CTR-ITEM-24-004 — durability 与 backpressure
 
@@ -129,7 +129,7 @@ createObservabilityTestKit 提供 deterministic clock/id、bounded in-memory sin
 
 ### CTR-ITEM-24-007 — consumer
 
-消费者为所有 application services、App UI/CLI、test harness、release gate 与 Artifact/Memory 的 ref-only integration。消费者不得依赖未知 payload 正文；未知 event type 必须可安全跳过并保留 cursor。Card renderer 归 App，card.action 由对应 application command 处理。
+消费者为所有 application services、App UI/CLI、test harness、release gate 与 Artifact/Memory 的 ref-only integration。消费者不得依赖未知 payload 正文；未知 event type 必须可安全跳过并保留 cursor。Card renderer 归 App，card.action 由对应 application command 处理。`WO-ITEM-24-005` 的直接消费者是后继 ITEM-24 application（010 facade / 011 checker）与 focused test；App UI/CLI 不得 deep import `error-catalog-service.ts`，也不得把本页方法实现或命名为 public `listErrors`。
 
 ### CTR-ITEM-24-008 — version
 

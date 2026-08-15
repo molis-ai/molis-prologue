@@ -25,7 +25,7 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 | 5 | [WO-ITEM-24-003](./work-orders/WO-ITEM-24-003.md) | `ready` | `done` |
 | 6 | [WO-ITEM-24-004-A](./work-orders/WO-ITEM-24-004-A.md) | `ready` | `done` |
 | 7 | [WO-ITEM-24-004-B](./work-orders/WO-ITEM-24-004-B.md) | `incomplete` | `blocked` |
-| 8 | [WO-ITEM-24-005](./work-orders/WO-ITEM-24-005.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-24-005](./work-orders/WO-ITEM-24-005.md) | `ready` | `done` |
 | 9 | [WO-ITEM-24-006](./work-orders/WO-ITEM-24-006.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-24-007](./work-orders/WO-ITEM-24-007.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-24-008](./work-orders/WO-ITEM-24-008.md) | `incomplete` | `blocked` |
@@ -40,3 +40,5 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 `WO-ITEM-24-004-A` 已 `done/accepted`：生产 `createRedactionService` / `redactSync` 实现 `RedactorPort`。focused 5/5，predecessor core-schema+ports 16/16。fresh review Blocker/P1=`0/0`。不关 `OBS-M2` 全门；004-B / 009 仍 blocked。
+
+`WO-ITEM-24-005` 已 `done/accepted`：内部 `createErrorCatalogService` 索引 10 个 `OBS_*`。focused 7/7，001-A/004-A 回归 12/12。不实现 public `listErrors`，不关 `OBS-M2`。
