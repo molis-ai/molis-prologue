@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "head-put-ok",
+      "operation": "put-head",
+      "input": { "expectedRevision": 0 },
+      "expected": { "status": "ok", "revision": 1 }
+    },
+    {
+      "id": "fence-one-ref",
+      "operation": "fence",
+      "input": { "plantHead": true },
+      "expected": { "status": "ok", "opened": 1, "inspect": "in-use" }
+    },
+    {
+      "id": "fence-missing-head",
+      "operation": "fence",
+      "input": { "plantHead": false },
+      "expected": { "status": "error", "code": "RESOURCE_NOT_FOUND" }
+    },
+    {
+      "id": "fence-expired",
+      "operation": "fence",
+      "input": { "plantHead": true, "retention": { "kind": "until", "expiresAtMs": 900 }, "clockWall": 1000 },
+      "expected": { "status": "error", "code": "RESOURCE_EXPIRED" }
+    },
+    {
+      "id": "fence-gate-closed",
+      "operation": "fence-after-purge",
+      "input": {},
+      "expected": { "status": "error", "code": "RESOURCE_NOT_FOUND" }
+    },
+    {
+      "id": "purge-while-open",
+      "operation": "purge-after-fence",
+      "input": {},
+      "expected": { "status": "error", "code": "RESOURCE_IN_USE" }
+    },
+    {
+      "id": "purge-when-none",
+      "operation": "purge",
+      "input": {},
+      "expected": { "status": "ok", "gate": "closed" }
+    },
+    {
+      "id": "close-then-purge",
+      "operation": "close-then-purge",
+      "input": {},
+      "expected": { "status": "ok", "inspect": "none", "gate": "closed" }
+    },
+    {
+      "id": "idempotent-replay",
+      "operation": "fence-replay",
+      "input": {},
+      "expected": { "status": "ok", "opened": 1 }
+    },
+    {
+      "id": "aggregate-cas-conflict",
+      "operation": "fence",
+      "input": { "plantHead": true, "aggregateExpected": 3 },
+      "expected": { "status": "error", "code": "REVISION_CONFLICT" }
+    },
+    {
+      "id": "invalid-extra-key",
+      "operation": "put-head",
+      "input": { "expectedRevision": 0, "extra": true },
+      "expected": { "status": "error", "code": "RUNTIME_OPTIONS_INVALID" }
+    }
+  ]
+}

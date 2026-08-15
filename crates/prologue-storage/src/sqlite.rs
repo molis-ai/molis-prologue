@@ -41,6 +41,12 @@ pub enum StorageError {
     Corrupt,
     #[error("STORAGE_UNAVAILABLE")]
     Unavailable,
+    #[error("RESOURCE_IN_USE")]
+    ResourceInUse,
+    #[error("RESOURCE_EXPIRED")]
+    ResourceExpired,
+    #[error("RECONCILIATION_REQUIRED")]
+    ReconciliationRequired,
 }
 
 /// A Host-attested dual-clock reading carried by every durable mutation.
@@ -222,6 +228,14 @@ impl SqliteStore {
                     rule_set_revision INTEGER NOT NULL CHECK (rule_set_revision BETWEEN 1 AND 2147483647),
                     guard_revision INTEGER NOT NULL CHECK (guard_revision BETWEEN 1 AND 2147483647),
                     PRIMARY KEY (owner_digest, rule_set_id, rule_set_revision)
+                 );
+                 CREATE TABLE IF NOT EXISTS resource_use_index (
+                    owner_digest TEXT NOT NULL,
+                    resource_id TEXT NOT NULL,
+                    resource_rev INTEGER NOT NULL,
+                    attempt_id TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    PRIMARY KEY (owner_digest, resource_id, resource_rev, attempt_id)
                  );",
             )
             .map_err(|_| StorageError::Unavailable)?;

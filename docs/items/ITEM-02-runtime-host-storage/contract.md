@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Contracts
 
-Contract version：`1.0.0-rc.35`；Host protocol：`1.0`；manifest schema：`1`。
+Contract version：`1.0.0-rc.37`；Host protocol：`1.0`；manifest schema：`1`。
 
 ## 核心 public types
 
@@ -984,7 +984,7 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost;
 
 options/plan都是closed copied/deep-frozen input；extra/missing/symbol/accessor/inherited/coerced字段一律`RUNTIME_OPTIONS_INVALID`。`faultId`遵循Shared closed input的safe-ref规则且只作test correlation；`occurrence`是`1..32`整数。public delegate只是`PrologueHost`；factory在建立state前调用009-A source-internal `getMutationRecoveryInspection(delegate)`做own-symbol runtime narrow，缺失或malformed则`RUNTIME_OPTIONS_INVALID`且零delegate call。source-private builder可持有`PrologueHost & RecoveryCapableHost`以传递同一companion object identity，但public `CreateFaultHostOptions/FaultHost/createFaultHost`声明中不得出现internal type或symbol；future testing source declaration emit也必须擦除，且本WO不改package entrypoint/API Report。wrapper不自己持有durable fact；factory只读取方法/symbol shape，不调用handshake/clock/storage、不改变delegate。返回outer object与每次`inspect()`结果deep-frozen；`inspect`无参数且不会读取delegate，结果exact五个key，不含delegate identity、request、receipt、outcome、error、secret、path或任意正文。没有reset、rearm、append plan、public scheduler或动态point mutation；新fault必须创建新harness。
 
-wrapper不用`Proxy`/Reflect/generic method-name dispatch，必须逐Port构造exact pass-through：handshake、clock、AtomicStore get/list、Journal read、全部Lease、SecureContent write/authorizeUse与Schema inspect都直接调用同名delegate method，`RECOVERY_INSPECTION`必须传递同一companion object且不经fault gate；只允许以下四个mutation method经过fault gate：
+wrapper不用`Proxy`/Reflect/generic method-name dispatch，必须逐Port覆盖current `PrologueHost` exact surface。pass-through闭集为：`handshake`；`authorizedRoot.requestGrant/reauthorize/inspect/revoke`；`policyReceipt.issue/inspect/revoke`；`clock.now`；AtomicStore `get/list`；JournalStore `inspectAppend/read`；LeaseStore `acquire/renew/release`；SecureContent `provisionKeyScope/write/authorizeUse`；Schema `inspect`；以及同一`RECOVERY_INSPECTION` companion object identity。对当前plan未selected的其他mutation与point fired后的全部method同样pass-through。每个调用只能直接调用同名delegate exact一次并原样返回其accepted value/error；`RECOVERY_INSPECTION`用non-enumerable/non-writable/non-configurable own symbol descriptor传递原对象，不包装、不调用、不进fault gate。只允许以下四个mutation method经过selected fault gate：
 
 | Mutation | before point | after point |
 |---|---|---|
@@ -993,9 +993,28 @@ wrapper不用`Proxy`/Reflect/generic method-name dispatch，必须逐Port构造e
 | `schema.apply` | `schema.apply.before-call` | `schema.apply.after-commit-before-receipt` |
 | `secureContent.destroy` | `secure.destroy.before-call` | `secure.destroy.after-commit-before-receipt` |
 
-before boundary每次到达先增加该point的`reached`；达到occurrence时原子转`fired`，delegate调用数保持0，抛由accepted RuntimeHostError factory产生的`HOST_TRANSPORT_UNAVAILABLE / after_restart / reopen_runtime`。after boundary只有delegate成功返回closed receipt后才增加`reached`；达到occurrence时先丢弃receipt、原子转`fired`再抛同一safe error，caller永远拿不到receipt。delegate自身抛错时原stable error按accepted safe-error normalization透出，after point不计数且仍armed；before point已在delegate之前触发则不可能观察delegate error。point fired后不再注入，所有方法正常typed pass-through，以便caller用read/inspect完成reconciliation。wrapper不缓存mutation input/receipt，不自动retry/replay/rollback，也不把after成功事实放进observation side channel。
+`reached`只计selected point的eligible boundary arrival，控制顺序唯一如下：before-call boundary在typed mutation admission完成、即将调用delegate时已经到达，因此同步先`reached += 1`；若新值等于`occurrence`，同一同步gate原子转`fired`并抛由accepted RuntimeHostError factory产生的`HOST_TRANSPORT_UNAVAILABLE / after_restart / reopen_runtime`，该调用delegate次数为0；若尚未到点才调用delegate，之后delegate成功或失败都不回退已到达的before计数。after-commit-before-receipt boundary只有delegate fulfilled并产出receipt后才到达，此时同步进入gate并先检查state；仍armed才`reached += 1`，等于`occurrence`时丢弃本receipt、原子转`fired`并抛同一safe error。delegate reject不曾到达after boundary，原stable error透出且`reached`不变。
 
-`FX-ITEM-02-006` exact为schema-1、12 rows且以`caseId` code-unit排序：每个8-point各一healthy delegate case，另有atomic/journal/schema/secure各一ambiguous/corrupt inspection case。每row closed包含`caseId`、`pointId`、`operation`、`phase`、`occurrence`、`expectedDelegateCalls`、`callerErrorCode`、`inspectionKind`、`expectedVerdict`、`autoReplayAllowed`；phase只为`before_call|after_commit_before_receipt|ambiguous_inspection`，verdict只为`old|new|reconciliation_required`，autoReplayAllowed恒false。verdict只消费 `RECOVERY_INSPECTION` 的 closed union：
+first-fire是全harness唯一：并发after调用可同时进入delegate，但只有第一个在successful continuation中把armed推进到occurrence的调用fire；任何稍后continuation若观察到`fired`，必须原样返回自己的receipt且不再计数。before gate依JS同步run-to-completion同样只能first-fire一次。non-selected call、`inspect()`与fired后admitted call都不计；fired observation的`reached`永久exact等于`occurrence`。wrapper不缓存mutation input/receipt，不自动retry/replay/rollback，也不把after成功事实放进observation side channel。
+
+`FX-ITEM-02-006` 顶层exact keys为`schemaVersion/cases`，schemaVersion exact `1`，cases是dense 12-row array并按`caseId` UTF-16 code-unit严格递增。每row own enumerable data keys按literal order exact为`caseId,pointId,operation,phase,occurrence,expectedDelegateCalls,callerErrorCode,inspectionKind,expectedVerdict,autoReplayAllowed`；没有candidate-dispatch字段。12个独立literal tuple依上述key order exact为：
+
+```text
+["CASE-01-atomic-before-call", "atomic.commit.before-call", "atomic.commit", "before_call", 1, 0, "HOST_TRANSPORT_UNAVAILABLE", "absent", "old", false]
+["CASE-02-atomic-after-commit", "atomic.commit.after-commit-before-receipt", "atomic.commit", "after_commit_before_receipt", 1, 1, "HOST_TRANSPORT_UNAVAILABLE", "committed", "new", false]
+["CASE-03-journal-before-call", "journal.append.before-call", "journal.append", "before_call", 1, 0, "HOST_TRANSPORT_UNAVAILABLE", "absent", "old", false]
+["CASE-04-journal-after-commit", "journal.append.after-commit-before-receipt", "journal.append", "after_commit_before_receipt", 1, 1, "HOST_TRANSPORT_UNAVAILABLE", "committed", "new", false]
+["CASE-05-schema-before-call", "schema.apply.before-call", "schema.apply", "before_call", 1, 0, "HOST_TRANSPORT_UNAVAILABLE", "absent", "old", false]
+["CASE-06-schema-after-commit", "schema.apply.after-commit-before-receipt", "schema.apply", "after_commit_before_receipt", 1, 1, "HOST_TRANSPORT_UNAVAILABLE", "committed", "new", false]
+["CASE-07-secure-before-call", "secure.destroy.before-call", "secure.destroy", "before_call", 1, 0, "HOST_TRANSPORT_UNAVAILABLE", "not_committed", "old", false]
+["CASE-08-secure-after-commit", "secure.destroy.after-commit-before-receipt", "secure.destroy", "after_commit_before_receipt", 1, 1, "HOST_TRANSPORT_UNAVAILABLE", "committed", "new", false]
+["CASE-09-atomic-conflict", "atomic.commit.after-commit-before-receipt", "atomic.commit", "ambiguous_inspection", 1, 1, "HOST_TRANSPORT_UNAVAILABLE", "conflict", "reconciliation_required", false]
+["CASE-10-journal-conflict", "journal.append.after-commit-before-receipt", "journal.append", "ambiguous_inspection", 1, 1, "HOST_TRANSPORT_UNAVAILABLE", "conflict", "reconciliation_required", false]
+["CASE-11-schema-conflict", "schema.apply.after-commit-before-receipt", "schema.apply", "ambiguous_inspection", 1, 1, "HOST_TRANSPORT_UNAVAILABLE", "conflict", "reconciliation_required", false]
+["CASE-12-secure-unknown", "secure.destroy.after-commit-before-receipt", "secure.destroy", "ambiguous_inspection", 1, 1, "HOST_TRANSPORT_UNAVAILABLE", "unknown", "reconciliation_required", false]
+```
+
+`phase`只为`before_call|after_commit_before_receipt|ambiguous_inspection`，`expectedVerdict`只为`old|new|reconciliation_required`，`autoReplayAllowed`恒false。fixture的`caseId`与expected字段只供human-readable regression；不得传给`createFaultHost`、delegate、companion或verdict function，candidate不得按它们分派。独立`ORACLE-02`从自己冻结的literal重新比较fixture，并直接构造runtime input/expected fact；它不消费candidate/parity自报。verdict只消费 `RECOVERY_INSPECTION` 的 closed union：
 
 - atomic：`absent.current`只在与caller原old fact exact相符时判old；`committed.receipt`与caller intended revision/digest exact相符时判new；`conflict`、跳revision或stable error都reconcile。
 - journal：`absent`判old，matching `committed.receipt`判new，`conflict`或stable error判reconcile；不自动append。
@@ -1152,9 +1171,14 @@ export function projectClockReading(input: Readonly<{
 
 - `ClockReading`输入必须为plain object且own data keys恰好`wallTimeMs/monotonicMs/clockFingerprint`；无symbol、accessor、inherited/extra/missing key。两个时间值是`0..Number.MAX_SAFE_INTEGER` integer，fingerprint遵循shared 1～256-byte safe-ref。validator不trim/coerce/alias，返回copied/deep-frozen reading；shape/value错误映射ACT-002 exact `HOST_RESPONSE_INVALID`，不回显input。
 - `assertClockContinuity`分别验证两个reading，只接受same fingerprint且current wall/monotonic均大于等于previous；成功返回copied/frozen current。fingerprint不同、wall rollback或monotonic regression统一`CLOCK_UNSAFE`；不clamp、`Math.max`、换系统clock、用另一个字段补偿或修改任一input。
-- `projectClockReading`验证baseline与`elapsedMs`；elapsed只允许nonnegative safe integer，并以safe-integer加法同时投影wall/monotonic，保留exact fingerprint。任一字段overflow、elapsed invalid均`CLOCK_UNSAFE`且无状态。函数不读取任何clock；ACT-008 adapter仍拥有采样和quarantine lifecycle，其输出必须与此reference rule byte-equivalent。
+- `projectClockReading`是 closed kernel envelope，不读任何 clock。检查顺序固定为 outer shape → baseline → elapsed → overflow；一旦命中即停止，不得为了更“具体”的 elapsed/overflow 码继续往下看。
+  1. outer 必须是 `Object.prototype` plain object，own enumerable data keys 恰好 `baseline/elapsedMs`；missing/extra/symbol/inherited/accessor/class/array/null/Proxy trap → `HOST_RESPONSE_INVALID`。
+  2. `baseline` 只交给已验收 `validateClockReading`；其 shape/value（含任一时间字段的 `-0`、非有限、非整数、越界、非法 fingerprint）→ `HOST_RESPONSE_INVALID`。
+  3. `elapsedMs` 必须通过与 `isClockTime` 相同的规则：`typeof number`、`Number.isInteger`、不是 `-0`、`0..Number.MAX_SAFE_INTEGER`。`-0`、`NaN`、`±Infinity`、小数、负数、unsafe integer、非 number → `CLOCK_UNSAFE`。
+  4. wall 或 monotonic 与 elapsed 的加法任一超过 `Number.MAX_SAFE_INTEGER` → `CLOCK_UNSAFE`。
+  成功则对两字段加 exact elapsed、保留 baseline fingerprint，返回 fresh frozen copy。ACT-008 adapter 仍拥有采样和 quarantine lifecycle，其 finite/nonnegative 投影必须与此 reference byte-equivalent；adapter 本地 sample 的 `-0` 语义仍归 ACT-008，本切片不得改 `adapter.ts`。
 
-`@prologue/sdk/testing`为ACT-012增加且只增加以下testing export，不进入root或Host/Tauri subpath：
+ACT-012 只在 `packages/sdk/src/testing/virtual-clock.ts` 交付 source fragment，**不**激活 `@prologue/sdk/testing`、package export map 或 API Report。发布归属 ITEM-01 后续 WO。本切片验证只能 relative-import `../../src/testing/virtual-clock.js`。source-export 恰好：
 
 ```ts
 export interface CreateVirtualClockOptions {
@@ -1170,13 +1194,443 @@ export interface VirtualClock extends ClockPort {
 export function createVirtualClock(options: CreateVirtualClockOptions): VirtualClock;
 ```
 
-options和restart input都是plain closed copied object；seed exact为`^sha256:[a-f0-9]{64}$`。initial fingerprint exact为`virtual-clock:<64 seed hex>:0`；每次restart将private epoch safe-integer exact+1并产生`virtual-clock:<64 seed hex>:<epoch>`，epoch overflow=`CLOCK_UNSAFE`且state不变。`now()`只复制/freeze当前state；`advanceBy`只接受nonnegative safe integer，wall/monotonic同时加exact delta，delta=0不改变epoch/fingerprint，任一overflow=`CLOCK_UNSAFE`且state不变。restart允许新epoch wall/monotonic低于旧epoch，因为新fingerprint会让持有旧reading的continuity/lease/grant consumer fail closed；无caller fingerprint、set/rewind/system-sync/timer/auto-advance/default options。
+VirtualClock 错误优先级同样是 outer shape → options/seed/numeric fields → control/elapsed：
 
-Tauri adapter 在 accepted Host baseline 后只用同一adapter/WebView lifetime的`performance.now()`计算elapsed；first finite sample只建立local origin并投影elapsed=0，之后`elapsed=floor(current-origin)`。source非有限、origin/current负数、local regression、safe-integer conversion/加法overflow或Host fingerprint漂移即永久quarantine并返回`CLOCK_UNSAFE`，该adapter后续IPC=0；不得读取`performance.timeOrigin`、`Date.now()`、`new Date()`、timezone或另一个JS wall clock。navigation/reload销毁旧adapter并由新handshake产生新fingerprint。
+| Surface | 先检查 | 命中码 |
+|---|---|---|
+| `createVirtualClock(options)` | outer closed `{schemaVersion,seed,wallTimeMs,monotonicMs}`；`schemaVersion===1`；seed exact `^sha256:[a-f0-9]{64}$`；两时间字段与 accepted `isClockTime` 相同（含拒绝 `-0`） | 全部 `RUNTIME_OPTIONS_INVALID`，无 clock 对象 |
+| `advanceBy(deltaMs)` | 与 projection `elapsedMs` 同一 numeric 规则；随后做双字段 overflow | 非法/`-0`/overflow 一律 `CLOCK_UNSAFE`，state 不变 |
+| `restart({wallTimeMs,monotonicMs})` | outer closed two-key object；两字段 `isClockTime`（含拒绝 `-0`）；然后 private epoch `+1` | shape/value=`RUNTIME_OPTIONS_INVALID`；epoch 超过 `Number.MAX_SAFE_INTEGER`=`CLOCK_UNSAFE`；两种失败都不改 state |
 
-JS projection只供scheduling/read-only verdict；所有durable mutation、lease、grant与deadline仍由Rust Host用current sample/fence复验。Runtime/MemoryHost对同一reading schedule的verdict/error必须相同；VirtualClock/MemoryHost/fixture不具备real Host clock、WebView lifecycle或OS restart security claim。
+seed 不含默认值，不读 clock/random/env/process/path。initial fingerprint exact `virtual-clock:<64 lowercase seed hex>:0`（hex 为 seed 去掉 `sha256:` 前缀）。每次成功 restart 将 private epoch exact+1 并产生 `virtual-clock:<64 seed hex>:<epoch>`；允许新 epoch 数值低于旧 epoch。`now()` 只复制/freeze 当前 state。`advanceBy(0)` 不改 epoch/fingerprint。无 caller fingerprint、set/rewind/system-sync/timer/auto-advance。
 
-`FX-ITEM-02-010`顶层exact keys为`schemaVersion/seed/initialReading/cases`；schemaVersion=1，seed固定canonical SHA-256，initialReading exact为`{wallTimeMs:10000,monotonicMs:5000}`。cases exact 17行且按caseId code-unit严格递增，每row exact为`{caseId,target,operation,input,expected}`；target closed `kernel|virtual|tauri|memory|rust`，operation closed `now|advance|restart|continuity|project|host-clock|lease-clock`。input/expected必须是对应operation的closed object或null，并覆盖：initial now、zero advance、positive advance、overflow no-mutation、same-epoch continuity、wall rollback、monotonic regression、fingerprint drift、restart new epoch、old checkpoint rejection、Tauri baseline、floor projection、regression quarantine、nonfinite projection、overflow projection、MemoryHost same-reading/old-lease restart rejection、Rust handshake+clock two-sample command。JSON不编码NaN/Infinity；nonfinite case exact编码为`{localSampleKind:"nan",localSampleValue:null}`，candidate test只在test boundary构造NaN。
+Tauri adapter 在 accepted Host baseline 后只用同一 adapter/WebView lifetime 的 `performance.now()` 计算 elapsed；first finite sample 只建立 local origin 并投影 elapsed=0，之后 `elapsed=floor(current-origin)`。source 非有限、origin/current 负数、local regression、safe-integer conversion/加法 overflow 或 Host fingerprint 漂移即永久 quarantine 并返回 `CLOCK_UNSAFE`，该 adapter 后续 IPC=0；不得读取 `performance.timeOrigin`、`Date.now()`、`new Date()`、timezone 或另一个 JS wall clock。navigation/reload 销毁旧 adapter 并由新 handshake 产生新 fingerprint。
+
+JS projection 只供 scheduling/read-only verdict；所有 durable mutation、lease、grant 与 deadline 仍由 Rust Host 用 current sample/fence 复验。Runtime/MemoryHost 对同一 reading schedule 的 verdict/error 必须相同。VirtualClock/MemoryHost/fixture/Fake bridge 不具备 real Host clock、WebView lifecycle、OS restart 或 production Keychain claim。
+
+### FX-ITEM-02-010 literal oracle
+
+Oracle owner 是本 CTR 冻结的 literals，不是 candidate helper。`packages/sdk/test/fixtures/item-02/clock-port-v1.json` 必须与本节 JSON **逐 byte 相等**（2-space indent、LF、无 trailing comma、key 顺序如下）。顶层 own keys 恰好且顺序为 `schemaVersion/seed/initialReading/cases`。`schemaVersion=1`。`seed` 固定为 UTF-8 `"abc"` 的 SHA-256：`sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`。`initialReading` exact `{wallTimeMs:10000,monotonicMs:5000}`。fingerprint 常量：
+
+- `FP0` = `virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0`
+- `FP1` = `virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:1`
+- `TAURI_FP` = `clock:tauri-fixture-v1`
+
+每行独立：virtual/kernel 行各自从 fixture seed+initialReading 或该行 `input` 重建，不隐式接力。JSON 不编码 `NaN`/`Infinity`/`-0`；`CLK-14` 用 `localSampleKind:"nan"`，test 只在 boundary 构造 `Number.NaN`。`-0` 与复合非法输入不进 fixture，由 WO-012 `PREC-*` 在 test boundary 构造。
+
+每行 exact own keys 且顺序为 `caseId,target,operation,input,expected`。`target` closed `kernel|virtual|tauri|memory|rust`。`operation` closed `now|advance|restart|continuity|project|host-clock|lease-clock`。`expected` exact own keys 且顺序为 `status,code,reading,facts`：`status` 只为 `ok|error`；`ok` 时 `code=null`；`error` 时 `code` 为稳定码；`reading` 为 closed `ClockReading` 或 `null`。摘要：`CLK-01` virtual now initial；`CLK-02` zero advance；`CLK-03` +250；`CLK-04` overflow no-mutation；`CLK-05` same-epoch continuity；`CLK-06` wall rollback；`CLK-07` monotonic regression；`CLK-08` fingerprint drift；`CLK-09` restart epoch 1；`CLK-10` old checkpoint；`CLK-11` Tauri baseline；`CLK-12` floor elapsed 2；`CLK-13` regression quarantine；`CLK-14` nan sample；`CLK-15` kernel overflow project；`CLK-16` Memory old-lease restart；`CLK-17` Rust two-sample via `init_for_test`。完整 literals 如下，`CLK-16` seed 必须是 fixture seed 全文。
+
+```json
+{
+  "schemaVersion": 1,
+  "seed": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  "initialReading": {
+    "wallTimeMs": 10000,
+    "monotonicMs": 5000
+  },
+  "cases": [
+    {
+      "caseId": "CLK-01-virtual-initial-now",
+      "target": "virtual",
+      "operation": "now",
+      "input": {},
+      "expected": {
+        "status": "ok",
+        "code": null,
+        "reading": {
+          "wallTimeMs": 10000,
+          "monotonicMs": 5000,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "facts": {
+          "repeatable": true
+        }
+      }
+    },
+    {
+      "caseId": "CLK-02-virtual-zero-advance",
+      "target": "virtual",
+      "operation": "advance",
+      "input": {
+        "deltaMs": 0
+      },
+      "expected": {
+        "status": "ok",
+        "code": null,
+        "reading": {
+          "wallTimeMs": 10000,
+          "monotonicMs": 5000,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "facts": {
+          "epochUnchanged": true
+        }
+      }
+    },
+    {
+      "caseId": "CLK-03-virtual-positive-advance",
+      "target": "virtual",
+      "operation": "advance",
+      "input": {
+        "deltaMs": 250
+      },
+      "expected": {
+        "status": "ok",
+        "code": null,
+        "reading": {
+          "wallTimeMs": 10250,
+          "monotonicMs": 5250,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "facts": {
+          "epochUnchanged": true
+        }
+      }
+    },
+    {
+      "caseId": "CLK-04-virtual-overflow-no-mutation",
+      "target": "virtual",
+      "operation": "advance",
+      "input": {
+        "deltaMs": 9007199254740991
+      },
+      "expected": {
+        "status": "error",
+        "code": "CLOCK_UNSAFE",
+        "reading": null,
+        "facts": {
+          "stateUnchanged": true
+        }
+      }
+    },
+    {
+      "caseId": "CLK-05-kernel-same-epoch",
+      "target": "kernel",
+      "operation": "continuity",
+      "input": {
+        "previous": {
+          "wallTimeMs": 10000,
+          "monotonicMs": 5000,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "current": {
+          "wallTimeMs": 10250,
+          "monotonicMs": 5250,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "code": null,
+        "reading": {
+          "wallTimeMs": 10250,
+          "monotonicMs": 5250,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "facts": {}
+      }
+    },
+    {
+      "caseId": "CLK-06-kernel-wall-rollback",
+      "target": "kernel",
+      "operation": "continuity",
+      "input": {
+        "previous": {
+          "wallTimeMs": 10250,
+          "monotonicMs": 5250,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "current": {
+          "wallTimeMs": 10249,
+          "monotonicMs": 5250,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "CLOCK_UNSAFE",
+        "reading": null,
+        "facts": {}
+      }
+    },
+    {
+      "caseId": "CLK-07-kernel-monotonic-regression",
+      "target": "kernel",
+      "operation": "continuity",
+      "input": {
+        "previous": {
+          "wallTimeMs": 10250,
+          "monotonicMs": 5250,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "current": {
+          "wallTimeMs": 10250,
+          "monotonicMs": 5249,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "CLOCK_UNSAFE",
+        "reading": null,
+        "facts": {}
+      }
+    },
+    {
+      "caseId": "CLK-08-kernel-fingerprint-drift",
+      "target": "kernel",
+      "operation": "continuity",
+      "input": {
+        "previous": {
+          "wallTimeMs": 10250,
+          "monotonicMs": 5250,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "current": {
+          "wallTimeMs": 10250,
+          "monotonicMs": 5250,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:1"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "CLOCK_UNSAFE",
+        "reading": null,
+        "facts": {}
+      }
+    },
+    {
+      "caseId": "CLK-09-virtual-restart-new-epoch",
+      "target": "virtual",
+      "operation": "restart",
+      "input": {
+        "wallTimeMs": 1,
+        "monotonicMs": 0
+      },
+      "expected": {
+        "status": "ok",
+        "code": null,
+        "reading": {
+          "wallTimeMs": 1,
+          "monotonicMs": 0,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:1"
+        },
+        "facts": {
+          "epoch": 1
+        }
+      }
+    },
+    {
+      "caseId": "CLK-10-kernel-old-checkpoint",
+      "target": "kernel",
+      "operation": "continuity",
+      "input": {
+        "previous": {
+          "wallTimeMs": 10000,
+          "monotonicMs": 5000,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "current": {
+          "wallTimeMs": 1,
+          "monotonicMs": 0,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:1"
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "CLOCK_UNSAFE",
+        "reading": null,
+        "facts": {}
+      }
+    },
+    {
+      "caseId": "CLK-11-tauri-baseline",
+      "target": "tauri",
+      "operation": "host-clock",
+      "input": {
+        "baseline": {
+          "wallTimeMs": 10000,
+          "monotonicMs": 5000,
+          "clockFingerprint": "clock:tauri-fixture-v1"
+        },
+        "localSamples": [10]
+      },
+      "expected": {
+        "status": "ok",
+        "code": null,
+        "reading": {
+          "wallTimeMs": 10000,
+          "monotonicMs": 5000,
+          "clockFingerprint": "clock:tauri-fixture-v1"
+        },
+        "facts": {
+          "firstReadingEqualsBaseline": true,
+          "additionalClockIpc": 0
+        }
+      }
+    },
+    {
+      "caseId": "CLK-12-tauri-floor",
+      "target": "tauri",
+      "operation": "host-clock",
+      "input": {
+        "baseline": {
+          "wallTimeMs": 10000,
+          "monotonicMs": 5000,
+          "clockFingerprint": "clock:tauri-fixture-v1"
+        },
+        "localSamples": [10.25, 12.9]
+      },
+      "expected": {
+        "status": "ok",
+        "code": null,
+        "reading": {
+          "wallTimeMs": 10002,
+          "monotonicMs": 5002,
+          "clockFingerprint": "clock:tauri-fixture-v1"
+        },
+        "facts": {
+          "elapsedMs": 2,
+          "additionalClockIpc": 0
+        }
+      }
+    },
+    {
+      "caseId": "CLK-13-tauri-regression",
+      "target": "tauri",
+      "operation": "host-clock",
+      "input": {
+        "baseline": {
+          "wallTimeMs": 10000,
+          "monotonicMs": 5000,
+          "clockFingerprint": "clock:tauri-fixture-v1"
+        },
+        "localSamples": [20, 19]
+      },
+      "expected": {
+        "status": "error",
+        "code": "CLOCK_UNSAFE",
+        "reading": null,
+        "facts": {
+          "terminalQuarantine": true,
+          "additionalClockIpc": 0
+        }
+      }
+    },
+    {
+      "caseId": "CLK-14-tauri-nonfinite",
+      "target": "tauri",
+      "operation": "host-clock",
+      "input": {
+        "baseline": {
+          "wallTimeMs": 10000,
+          "monotonicMs": 5000,
+          "clockFingerprint": "clock:tauri-fixture-v1"
+        },
+        "localSampleKind": "nan",
+        "localSamples": null
+      },
+      "expected": {
+        "status": "error",
+        "code": "CLOCK_UNSAFE",
+        "reading": null,
+        "facts": {
+          "terminalQuarantine": true,
+          "additionalClockIpc": 0
+        }
+      }
+    },
+    {
+      "caseId": "CLK-15-kernel-overflow-project",
+      "target": "kernel",
+      "operation": "project",
+      "input": {
+        "baseline": {
+          "wallTimeMs": 9007199254740990,
+          "monotonicMs": 5000,
+          "clockFingerprint": "virtual-clock:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:0"
+        },
+        "elapsedMs": 2
+      },
+      "expected": {
+        "status": "error",
+        "code": "CLOCK_UNSAFE",
+        "reading": null,
+        "facts": {}
+      }
+    },
+    {
+      "caseId": "CLK-16-memory-lease-restart",
+      "target": "memory",
+      "operation": "lease-clock",
+      "input": {
+        "hostOptions": {
+          "schemaVersion": 1,
+          "seed": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+          "ownerSubjectId": "owner:clock-port",
+          "platform": "linux",
+          "capabilities": ["clock.monotonic@1", "storage.lease@1"],
+          "secureContentMode": "disabled"
+        },
+        "app": {
+          "appId": "com.prologue.clock-port",
+          "appVersion": "1.0.0",
+          "dataCompatibilityVersion": 1
+        },
+        "lease": {
+          "key": "clock-lease-v1",
+          "holder": "runtime-a",
+          "ttlMs": 1000
+        },
+        "restart": {
+          "wallTimeMs": 1,
+          "monotonicMs": 0
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "CLOCK_UNSAFE",
+        "reading": null,
+        "facts": {
+          "sameReadingBeforeRestart": true,
+          "mutationCount": 0
+        }
+      }
+    },
+    {
+      "caseId": "CLK-17-rust-two-sample",
+      "target": "rust",
+      "operation": "host-clock",
+      "input": {
+        "pluginEntry": "init_for_test",
+        "handshakeNonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "appId": "com.prologue.clock-port",
+        "appVersion": "1.0.0",
+        "dataCompatibilityVersion": 1,
+        "requiredCapability": "clock.monotonic@1"
+      },
+      "expected": {
+        "status": "ok",
+        "code": null,
+        "reading": null,
+        "facts": {
+          "sampleCount": 2,
+          "sameFingerprint": true,
+          "nonDecreasing": true,
+          "closedReading": true,
+          "productionKeychain": false
+        }
+      }
+    }
+  ]
+}
+```
+
+Consumer 规则：
+
+- `VAL-ITEM-02-007` 解释 `kernel|virtual|tauri|memory` 行；`CLK-12` 的 expected reading 必须等于 `projectClockReading({baseline,elapsedMs:2})`。`CLK-17` 只核对 fixture literal，不在 Vitest 里起 Cargo/plugin。
+- `VAL-ITEM-02-031` 是 rust 行唯一执行者：`item_02_clock.rs` 用 `include_str!("../../../packages/sdk/test/fixtures/item-02/clock-port-v1.json")` 读同一文件，只执行 `target=="rust"` 的行。入口必须是已验收 `#[cfg(test)] pub(crate) init_for_test()`（integration test 按 `plugin_contract.rs` 用 `#[path = "../src/lib.rs"] mod plugin_under_test`），禁止 `prologue_host_tauri::init()`。`init_for_test` 使用 `KeychainVault::isolated("com.prologue.test.item02.synthetic")` + in-memory SQLite，零 production Keychain（`com.prologue.host.v1`）与零 OS 文件。cleanup owner 是该测试进程 drop `HostState`；不新增 production backdoor，不要求 Keychain delete。真实 Keychain 仍只由 `VAL-ITEM-02-029` / ACT-008 证明。
+- 删除未登记的 `VAL-ITEM-02-028`。本切片不另建 `--candidate/--companion` mutant runner。
 
 
 ## Tauri public factory 与 closed IPC bridge
@@ -1382,7 +1836,8 @@ Accepted WO-ITEM-12-009-A已把CTR-ITEM-12-006 Admin factory closed input改为r
 | CTR-ITEM-02-006 | `runtime.shutdown` | closed total deadline `[1,300000]`；单gate先拒新请求，start clock后对drain→sequential reverse detach→final clock只race一次；按exact cut矩阵返回schema-1 frozen discriminated stopped/failed receipt、真实sorted unfinished refs/incomplete adapters、storage fact与最后连续Host clock；同deadline共享同Promise/receipt | `SHUTDOWN_TIMEOUT`、`SHUTDOWN_INCOMPLETE`、`RUNTIME_NOT_READY`、`IDEMPOTENCY_CONFLICT` | controllable lifecycle Host + never-settle/late-settle matrix；App/process | receipt schema 1；gate/order/total-budget/cut/error-priority/partial-fact/fallback/replay语义变化 breaking |
 | CTR-ITEM-02-007 | schema compatibility / migration | namespace、current/target integer version、ordered exact step IDs、stable idempotency identity、current lease fence；current production catalog exact只有internal `runtime-schema.compat-epoch:0-1 (0→1)`，只发布compatibility epoch/verified receipt，不拥有物理DDL；返回每步 receipt 和 final version；同一path可由Host验证的更高fence接管，旧fence拒绝。Source-internal companion从同idempotency/state/ordered-step relation返回`absent(state)|committed(receipt)|conflict`，不读Clock/lease且不apply/resume | `SCHEMA_NEWER_THAN_RUNTIME`、`SCHEMA_PATH_UNAVAILABLE`、`MIGRATION_LEASE_LOST`、`MIGRATION_STEP_FAILED`、`STORAGE_CORRUPT`、`IDEMPOTENCY_CONFLICT` | scripted migration Host + source-internal Memory/Tauri recovery parity；startup/ITEM-30 | migration protocol 1；companion不进package/API；steps/idempotency path immutable；target `2+`无current path；fence是可替换授权epoch |
 | CTR-ITEM-02-008 | 多窗口/多进程 lease conformance（P1） | parent编排两个`current_exe` child process；两者独立连接同一OS-temp SQLite并通过typed storage seam执行winner-relative exact 10-case acquire/renew/takeover/late fenced atomic/clock-unsafe schedule；返回bounded redacted process proof与case receipts | `LEASE_HELD`、`LEASE_LOST`、`CLOCK_UNSAFE`、`STORAGE_UNAVAILABLE` | real two-process deterministic harness + fixture/TS/independent static-model 验收测试；Headless/worker/mutation owner | `storage.lease@1` conformance；P1；只有real child-process Cargo evidence可关闭R-09，primitive/mock/fixture availability不能 |
-| CTR-ITEM-02-009 | `ClockPort` / deterministic time | public type只由Host contract声明；ACT-002-C先拥有closed reading validation/same-epoch continuity并供handshake/lifecycle只读消费；ACT-012后续只additive交付checked projection/VirtualClock/parity。Tauri从accepted baseline与同adapter monotonic elapsed投影；receipt始终保留最后连续accepted reading，无system fallback | `CLOCK_UNSAFE`、`HOST_CAPABILITY_MISSING`、`HOST_RESPONSE_INVALID`、`RUNTIME_NOT_READY` | deterministic validation/VirtualClock + injected Host clock；Runtime、lease、timeout、Heartbeat与retry consumers | capability `clock.monotonic@1`；reading/wire/fixture schema 1；source owner、public type、continuity/projection、epoch/restart、testing export或error解释变化均breaking |
+| CTR-ITEM-02-009 | `ClockPort` / deterministic time | public type只由Host contract声明；ACT-002-C先拥有closed reading validation/same-epoch continuity并供handshake/lifecycle只读消费；ACT-012只additive交付`projectClockReading`与source-only VirtualClock，并按outer→baseline→elapsed/options/control解释复合非法输入与逐字段`-0`。Tauri从accepted baseline与同adapter monotonic elapsed投影；receipt始终保留最后连续accepted reading，无system fallback。`FX-ITEM-02-010` 17-row literals是唯一 schedule oracle | `CLOCK_UNSAFE`、`HOST_CAPABILITY_MISSING`、`HOST_RESPONSE_INVALID`、`RUNTIME_NOT_READY`、`RUNTIME_OPTIONS_INVALID` | VAL-007 relative-source Vitest + VAL-031 `init_for_test` Rust command；VirtualClock/MemoryHost/fake bridge只证明deterministic parity。`@prologue/sdk/testing` 发布归ITEM-01 | capability `clock.monotonic@1`；reading/wire/fixture schema 1；source owner、public type、continuity/projection、epoch/restart、testing package activation或error解释变化均breaking |
+| CTR-ITEM-02-013 | source-internal `ResourceReferenceTxnPort` | 一次 owner-bound 调用 = 一次 crate-private `BEGIN IMMEDIATE`：put published-head、fence（重读 head + 打开 in-use + CAS `operation` Atomic 行）、close uses、purge-prepare（open-use=0 才关 refgate）、inspect `"none"|"in-use"`。不扩 `AtomicStorePort`。三 reserved kind 对 generic commit/list fail closed。不进 `PrologueHost` / package | `RUNTIME_OPTIONS_INVALID`、`RESOURCE_NOT_FOUND`、`RESOURCE_EXPIRED`、`RESOURCE_IN_USE`、`REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT`、`CLOCK_UNSAFE`、`STORAGE_UNAVAILABLE`、`RECONCILIATION_REQUIRED` | JS Memory 只证形状；Rust SQLite failpoint 证 rollback/one-winner；004-B/008 消费 Port | kinds/index schema 1；WO-ITEM-02-013；把 Atomic 改成 multi-record 或把 SQL 暴露给 JS 为 breaking/security |
 
 ## State、error 与版本不变量
 

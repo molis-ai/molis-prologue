@@ -4,6 +4,7 @@ pub mod atomic;
 pub mod journal;
 pub mod lease;
 pub mod permission_relation;
+pub mod resource_reference;
 pub mod schema;
 pub mod secure_content;
 pub mod sqlite;

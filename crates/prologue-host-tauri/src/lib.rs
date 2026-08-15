@@ -648,6 +648,9 @@ pub(crate) fn storage_fault(error: StorageError) -> WireFault {
         StorageError::SecureContentUnavailable => WireFault::new("SECURE_CONTENT_UNAVAILABLE"),
         StorageError::Corrupt => WireFault::new("STORAGE_CORRUPT"),
         StorageError::Unavailable => WireFault::new("STORAGE_UNAVAILABLE"),
+        StorageError::ResourceInUse => WireFault::new("RESOURCE_IN_USE"),
+        StorageError::ResourceExpired => WireFault::new("RESOURCE_EXPIRED"),
+        StorageError::ReconciliationRequired => WireFault::new("RECONCILIATION_REQUIRED"),
     }
 }
 
