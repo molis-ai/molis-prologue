@@ -1,0 +1,292 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-008",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "prepared-not-continuable",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "prepared",
+        "runId": "run.prepared",
+        "key": "continue-prepared-key",
+        "expectedRunRevision": 1
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "RUN_NOT_CONTINUABLE",
+        "reasonCode": "run_not_continuable",
+        "field": "/input",
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "min-continue",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "continuable",
+        "runId": "run.min",
+        "key": "continue-min-key",
+        "expectedRunRevision": 2
+      },
+      "expected": {
+        "status": "continued",
+        "runRef": { "kind": "agent-run", "revision": 3 },
+        "turnRef": { "kind": "agent-turn", "id": "turn-2" },
+        "state": "running",
+        "revision": 3,
+        "hasActiveTurnRef": false,
+        "mergeCalls": 1,
+        "commitCalls": 1,
+        "clockCalls": 1
+      }
+    },
+    {
+      "id": "replay-same",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "continuable",
+        "runId": "run.min",
+        "key": "continue-min-key",
+        "expectedRunRevision": 2
+      },
+      "expected": {
+        "status": "continued",
+        "runRef": { "kind": "agent-run", "revision": 3 },
+        "turnRef": { "kind": "agent-turn", "id": "turn-2" },
+        "state": "running",
+        "revision": 3,
+        "hasActiveTurnRef": false,
+        "replay": true,
+        "commitCalls": 0,
+        "clockCalls": 0
+      }
+    },
+    {
+      "id": "conflict-different-overrides",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "continuable",
+        "runId": "run.min",
+        "key": "continue-min-key",
+        "expectedRunRevision": 3,
+        "overrides": {
+          "skillRefs": [{ "kind": "skill", "id": "skill.a", "revision": 1 }]
+        }
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "IDEMPOTENCY_CONFLICT",
+        "reasonCode": "idempotency_conflict",
+        "field": "/input/command",
+        "commitCalls": 0,
+        "clockCalls": 0
+      }
+    },
+    {
+      "id": "turn-already-active",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "active",
+        "runId": "run.active",
+        "key": "continue-active-key",
+        "expectedRunRevision": 2
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "TURN_ALREADY_ACTIVE",
+        "reasonCode": "turn_already_active",
+        "field": "/input"
+      }
+    },
+    {
+      "id": "waiting-plain-continue",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "waiting",
+        "runId": "run.waiting-plain",
+        "key": "continue-waiting-key",
+        "expectedRunRevision": 2
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "CONTINUE_INPUT_INVALID",
+        "reasonCode": "continue_input_invalid",
+        "field": "/input"
+      }
+    },
+    {
+      "id": "pending-observations",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "pending-observations",
+        "runId": "run.pending-obs",
+        "key": "pending-obs-key",
+        "expectedRevision": 2
+      },
+      "expected": {
+        "status": "continued",
+        "runRef": { "kind": "agent-run", "revision": 3 },
+        "turnRef": { "kind": "agent-turn", "id": "turn-1" },
+        "state": "running",
+        "revision": 3,
+        "hasActiveTurnRef": true,
+        "mergeCalls": 0,
+        "commitCalls": 1,
+        "clockCalls": 1
+      }
+    },
+    {
+      "id": "pending-resolved-input",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "pending-resolved",
+        "runId": "run.pending-resolved",
+        "key": "pending-resolved-key",
+        "expectedRevision": 2
+      },
+      "expected": {
+        "status": "continued",
+        "runRef": { "kind": "agent-run", "revision": 3 },
+        "turnRef": { "kind": "agent-turn", "id": "turn-1" },
+        "state": "running",
+        "revision": 3,
+        "hasActiveTurnRef": true,
+        "mergeCalls": 0,
+        "commitCalls": 1,
+        "clockCalls": 1
+      }
+    },
+    {
+      "id": "pending-uncommitted",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "pending-uncommitted",
+        "runId": "run.pending-uncommitted",
+        "key": "pending-uncommitted-key",
+        "expectedRevision": 2
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "OBSERVATION_NOT_COMMITTED",
+        "reasonCode": "observation_not_committed",
+        "field": "/input/facts/observationsCommitted",
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "pending-user-message",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "pending-user-message",
+        "runId": "run.pending-user",
+        "key": "pending-user-key",
+        "expectedRevision": 2
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "CONTINUE_INPUT_INVALID",
+        "reasonCode": "user_message_forbidden",
+        "field": "/input/command"
+      }
+    },
+    {
+      "id": "merge-override-denied",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "continuable",
+        "runId": "run.merge-denied",
+        "key": "continue-denied-key",
+        "expectedRunRevision": 2,
+        "expandSkills": true
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "RESOLUTION_DENIED",
+        "reasonCode": "resolution_denied",
+        "field": "/input/command/overrides/skillRefs/0",
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "retry-boundary-denied",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "retry-boundary",
+        "runId": "run.retry",
+        "key": "continue-retry-key",
+        "expectedRunRevision": 2
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "CONTINUE_INPUT_INVALID",
+        "reasonCode": "retry_not_in_scope",
+        "field": "/input/command/continuation"
+      }
+    },
+    {
+      "id": "missing-run",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "missing",
+        "runId": "run.missing",
+        "key": "continue-missing-key",
+        "expectedRunRevision": 1
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "RUN_NOT_CONTINUABLE",
+        "reasonCode": "run_not_continuable",
+        "field": "/input/command/runRef"
+      }
+    },
+    {
+      "id": "pre-abort",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "missing",
+        "runId": "run.abort",
+        "key": "continue-abort-key",
+        "expectedRunRevision": 1,
+        "aborted": true
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_CONTINUE_TIMEOUT",
+        "reasonCode": "cancelled",
+        "field": "/input",
+        "getCalls": 0
+      }
+    },
+    {
+      "id": "decode-invalid",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "decode-invalid"
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "CONTINUE_INPUT_INVALID",
+        "reasonCode": "missing_field",
+        "field": "/input/command"
+      }
+    },
+    {
+      "id": "prompt-not-in-error",
+      "operation": "continue-agent",
+      "input": {
+        "variant": "secret-prompt",
+        "runId": "run.secret",
+        "key": "continue-secret-key",
+        "expectedRunRevision": 1
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "CONTINUE_INPUT_INVALID",
+        "reasonCode": "unknown_key",
+        "field": "/input/command/prompt",
+        "secretAbsent": true
+      }
+    }
+  ]
+}
