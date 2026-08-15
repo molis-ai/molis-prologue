@@ -15,6 +15,8 @@ Turn: prepared → model-dispatched → receiving
 
 Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新的 Turn。`waiting-input` 只能由 ITEM-10 open request/gate fact产生；其 resolved fact 经 `continue` 后回 running。
 
+**WO-001 Domain 切片。** BEH-003/004/006/008/010 在本切片只证明：current aggregate + closed command + scripted facts → next state/error 唯一，且外部 dispatch=0。CAS/lease/persist/restart/Host 再验证分别归 WO-002/003/005。脚本事实不得伪装成 ITEM-07 persist 或 ITEM-10/14 production。BEH-017～022 仍只属于 WO-011。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |
@@ -35,15 +37,23 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 | BEH-ITEM-08-014 | steer 与 stop/pause/Pending/terminal/duplicate/overflow 竞态 | journal CAS 产生唯一可解释结果；未被接受的消息不进 transcript；不自动改为 continue/delivery |
 | BEH-ITEM-08-015 | refinement=`on` 且 candidate 生成 | terminal success 前运行冻结 verifier；pass 提交 evidence receipt；fail 且预算足时在同 Run 生成有界 repair continuation |
 | BEH-ITEM-08-016 | refinement=`off`、验证预算耗尽、verifier crash/cancel | off 精确跳过可替换 verification；其他情况不伪造 success，保留 candidate/evidence refs 并稳定 failed/reconcile；不创建 detached Run |
+| BEH-ITEM-08-017 | root Run initial attach | ITEM-12 published candidate只有在ITEM-08同一Run create/state-lineage CAS中attach后才成为current；可dispatch Run恰有一个current ref，publish后attach前crash只留unattached historical content |
+| BEH-ITEM-08-018 | 两个replace或replace与Run/control mutation竞态 | 比较Run revision与独立relation revision；只有一个winner原子推进current/ref relation，loser零写且不silent rebase；无关Run mutation不推进relation revision |
+| BEH-ITEM-08-019 | attach/replace commit后response loss或Runtime restart | same key/input inspect/replay原winner，changed input冲突；restart只从exact `agent-run` owner state恢复current ref/relation revision，latest/content/receipt/Operation/event/live resolver读取次数为零 |
+| BEH-ITEM-08-020 | ITEM-12对同一root Run做before/after current-binding read | Port只读且两次返回同一context/current ref/relation revision才可继续；中间replace/missing/change fail closed，ITEM-12 attach/repair/write次数为零 |
+| BEH-ITEM-08-021 | root binding replace成功 | old permission content row与historical ref保留，不改写/删除；current read只返回new ref，content relation edge、old command fact或hash都不能冒充current |
+| BEH-ITEM-08-022 | receipt/Operation/child/Skill试图成为root current owner | ITEM-07 receipt只供single candidate/composition、ITEM-04只供Operation与CAS/replay参考；ITEM-12/10/17/20写root relation次数均为零。child/Skill必须等待各自owner Contract，不从root规则猜locator |
 
 ## 3. Control semantics
 
 - `stop(prepared|waiting-input|paused)` 直接 CAS 到 cancelled，并取消未消费 ITEM-10 request；`stop(running)` 发 control signal，到下一 safe boundary提交。无法证明外部结果则 reconcile。
 - `pause(running)` 不打断已 dispatch effect；在模型/Tool/commit 边界暂停。`pause(waiting-input)` 记录 paused，但 request 保持未消费；resume 后仍需该 response。
-- `resume(paused)` 必须重新验证 ITEM-07 frozen ceiling、当前 attachment 与 ITEM-12 Host facts；更窄则应用，更宽绝不自动获得。
+- `resume(paused)` 必须重新验证 ITEM-07 frozen ceiling、当前 attachment 与 ITEM-12 Host facts；更窄只有经ITEM-12发布新candidate并由ITEM-08 owner CAS replace后才可应用，更宽绝不自动获得。WO-011未ready前不得以live重算或receipt字段静默换current。
 - `retry(failed)` 只在 error `retryable=true`、所有 Effect known-terminal、预算可 reserve 时创建新 Attempt/Turn；保留原失败 facts/resolution。
 - `reconciliation-required` 只能由 ITEM-10 reconcile 事实解除，普通 retry/resume/continue 全拒绝。
 
 ## 4. Failure and recovery
 
 Provider/Tool cancel 若 executor 明确返回 `not-dispatched` 可 failed/cancelled；`dispatched` 后无 receipt 一律 reconcile。Budget unknown 消耗 full reservation，属于不可回滚 accounting fact。Event projection失败不回滚已提交业务 state；依据 ITEM-04 outbox/cursor补发。任何实现需要伪造 user message、独立 event sequence、自动 replay unknown、退款 unknown usage 或在 terminal Run 创建 Turn 时必须 `contract_review`。
+
+Root permission binding恢复与source复验必须分开：restart先从ITEM-08 exact owner state恢复current identity，再由ITEM-12按stored exact bindings复验当前source/Host；后者失败只能拒绝下一次use或触发显式narrowing流程，不能改写current、挑content latest或把historical row重新激活。BEH-017～022当前是WO-011的blocked设计oracle；三项跨owner Contract accepted前不得据此生成实现fixture或声称通过。

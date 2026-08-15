@@ -14,7 +14,7 @@
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-08-001](./work-orders/WO-ITEM-08-001.md) | `incomplete` | `blocked` |
+| 1 | [WO-ITEM-08-001](./work-orders/WO-ITEM-08-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-08-002](./work-orders/WO-ITEM-08-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-08-003](./work-orders/WO-ITEM-08-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-08-004](./work-orders/WO-ITEM-08-004.md) | `incomplete` | `blocked` |
@@ -24,5 +24,10 @@
 | 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-08-009](./work-orders/WO-ITEM-08-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-08-010](./work-orders/WO-ITEM-08-010.md) | `incomplete` | `blocked` |
+| 11 | [WO-ITEM-08-011](./work-orders/WO-ITEM-08-011.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+WO-ITEM-08-001 已 `done / accepted`：纯 Run/Turn/control reducer + exhaustive oracle。focused 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。不启动 loop、不 persist、不调 Tool/Model。WO-011 仍 blocked，不并进 001。
+
+WO-ITEM-08-011 只冻结 root `agent-run` 是其 current permission binding 的既有状态 owner，并记录 BLOCK-12-009-01/06 的最小跨 owner 解锁条件。它不覆盖 child/Subagent/Skill context，不给 ITEM-12、ITEM-10、ITEM-07 receipt 或 ITEM-04 Operation 新建 current mapping；ITEM-07/17/20 的 owner Contract 尚未 accepted 前，surface、错误、fixture、实现文件和验收 argv 均保持未冻结。
