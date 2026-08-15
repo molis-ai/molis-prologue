@@ -1,0 +1,830 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-021",
+  "positiveCases": [
+    {
+      "caseId": "IN-POS-text-only",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "system", "parts": [{ "kind": "text", "text": "Stay concise." }] },
+        { "role": "user", "parts": [{ "kind": "text", "text": "Hello." }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": null,
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-POS-user-image",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": {
+        "port": "ok",
+        "bindings": [
+          {
+            "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+            "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+            "kind": "binary",
+            "mediaType": "image/png",
+            "byteLength": 32,
+            "contentDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "manifestDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "useGuardDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "batchGuardDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "winner": null
+      },
+      "expectedCode": null,
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 1
+    },
+    {
+      "caseId": "IN-POS-mixed-user",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "text", "text": "Inspect this image." },
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } },
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": {
+        "port": "ok",
+        "bindings": [
+          {
+            "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+            "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+            "kind": "binary",
+            "mediaType": "image/png",
+            "byteLength": 32,
+            "contentDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "manifestDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "useGuardDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "batchGuardDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "winner": null
+      },
+      "expectedCode": null,
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 1
+    },
+    {
+      "caseId": "IN-POS-assistant-tool-call",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            { "kind": "text", "text": "I will look that up." },
+            { "kind": "tool_call", "toolCallId": "call1", "name": "lookup", "argumentsText": "{\"q\":\"hi\"}" }
+          ]
+        },
+        { "role": "tool", "parts": [{ "kind": "tool_result", "toolCallId": "call1", "text": "found" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": null,
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-POS-text-tool-result",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            { "kind": "tool_call", "toolCallId": "call2", "name": "lookup", "argumentsText": "{\"q\":\"note\"}" }
+          ]
+        },
+        { "role": "tool", "parts": [{ "kind": "tool_result", "toolCallId": "call2", "text": "ok" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": null,
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-POS-resource-tool-result",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            { "kind": "tool_call", "toolCallId": "call3", "name": "lookup", "argumentsText": "{\"q\":\"blob\"}" }
+          ]
+        },
+        {
+          "role": "tool",
+          "parts": [
+            {
+              "kind": "tool_result",
+              "toolCallId": "call3",
+              "resourceRef": { "kind": "result-resource", "id": "resource:text-1", "revision": 1 }
+            }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": {
+        "port": "ok",
+        "bindings": [
+          {
+            "ref": { "kind": "result-resource", "id": "resource:text-1", "revision": 1 },
+            "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+            "kind": "text",
+            "mediaType": "text/plain",
+            "byteLength": 8,
+            "contentDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+            "manifestDigest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+            "useGuardDigest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+          }
+        ],
+        "batchGuardDigest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+        "winner": null
+      },
+      "expectedCode": null,
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 1
+    }
+  ],
+  "negativeCases": [
+    {
+      "caseId": "IN-NEG-closed-shape",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "user", "parts": [{ "kind": "text", "text": "Hello." }], "extra": true }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-role-part",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "system",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-empty-part",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "user", "parts": [{ "kind": "text", "text": "" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-text-oversize",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "user", "parts": [{ "kind": "text", "text": "x" }] }
+      ],
+      "expand": { "mode": "text-bytes", "byteLength": 262145, "messageCount": 1 },
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-metadata-oversize",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "user", "parts": [{ "kind": "text", "text": "x" }] }
+      ],
+      "expand": { "mode": "metadata-bytes", "byteLength": 220000, "messageCount": 5 },
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-inline-bytes",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "kind": "resource",
+              "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+              "bytes": [1, 2, 3]
+            }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-inline-base64-field",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "kind": "resource",
+              "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+              "encoded": "QQ=="
+            }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-path-field",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "kind": "resource",
+              "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+              "locator": "tmp/input.png"
+            }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-tool-id-duplicate",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            { "kind": "tool_call", "toolCallId": "call1", "name": "lookup", "argumentsText": "{\"q\":\"a\"}" },
+            { "kind": "tool_call", "toolCallId": "call1", "name": "lookup", "argumentsText": "{\"q\":\"b\"}" }
+          ]
+        },
+        { "role": "tool", "parts": [{ "kind": "tool_result", "toolCallId": "call1", "text": "ok" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-tool-result-unmatched",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            { "kind": "tool_call", "toolCallId": "call1", "name": "lookup", "argumentsText": "{\"q\":\"a\"}" }
+          ]
+        },
+        { "role": "tool", "parts": [{ "kind": "tool_result", "toolCallId": "missing", "text": "ok" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-tool-result-before-call",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "tool", "parts": [{ "kind": "tool_result", "toolCallId": "call1", "text": "ok" }] },
+        {
+          "role": "assistant",
+          "parts": [
+            { "kind": "tool_call", "toolCallId": "call1", "name": "lookup", "argumentsText": "{\"q\":\"a\"}" }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-tool-result-twice",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            { "kind": "tool_call", "toolCallId": "call1", "name": "lookup", "argumentsText": "{\"q\":\"a\"}" }
+          ]
+        },
+        { "role": "tool", "parts": [{ "kind": "tool_result", "toolCallId": "call1", "text": "one" }] },
+        { "role": "tool", "parts": [{ "kind": "tool_result", "toolCallId": "call1", "text": "two" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-tool-call-unconsumed",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            { "kind": "tool_call", "toolCallId": "call1", "name": "lookup", "argumentsText": "{\"q\":\"a\"}" }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-tool-json-invalid",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            { "kind": "tool_call", "toolCallId": "call1", "name": "lookup", "argumentsText": "{\"q\":1,\"q\":2}" }
+          ]
+        },
+        { "role": "tool", "parts": [{ "kind": "tool_result", "toolCallId": "call1", "text": "ok" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_INVALID",
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-resource-missing",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "missing", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_RESOURCE_STALE",
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-resource-foreign-session",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "foreign", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_RESOURCE_STALE",
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-resource-stale",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "expired", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_RESOURCE_STALE",
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-NEG-resource-unsupported",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:json-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": {
+        "port": "unsupported",
+        "bindings": [
+          {
+            "ref": { "kind": "result-resource", "id": "resource:json-1", "revision": 1 },
+            "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+            "kind": "json",
+            "mediaType": "application/json",
+            "byteLength": 2,
+            "contentDigest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+            "manifestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "useGuardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "batchGuardDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "winner": null
+      },
+      "expectedCode": "MODEL_INPUT_RESOURCE_UNSUPPORTED",
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    }
+  ],
+  "recoveryCases": [
+    {
+      "caseId": "IN-REC-binding-response-loss",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": {
+        "port": "hang",
+        "bindings": [
+          {
+            "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+            "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+            "kind": "binary",
+            "mediaType": "image/png",
+            "byteLength": 32,
+            "contentDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "manifestDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "useGuardDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "batchGuardDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "winner": null
+      },
+      "expectedCode": null,
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 1
+    },
+    {
+      "caseId": "IN-REC-after-binding-before-return",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": {
+        "port": "malformed",
+        "bindings": [
+          {
+            "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+            "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+            "kind": "binary",
+            "mediaType": "image/png",
+            "byteLength": 32,
+            "contentDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "manifestDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "useGuardDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "batchGuardDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "winner": null
+      },
+      "expectedCode": "RECONCILIATION_REQUIRED",
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-REC-restart-resource-present",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": {
+        "port": "ok",
+        "bindings": [
+          {
+            "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+            "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+            "kind": "binary",
+            "mediaType": "image/png",
+            "byteLength": 32,
+            "contentDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "manifestDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "useGuardDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "batchGuardDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "winner": null
+      },
+      "expectedCode": null,
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 1
+    },
+    {
+      "caseId": "IN-REC-restart-resource-purged",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "purged", "bindings": [], "batchGuardDigest": null, "winner": null },
+      "expectedCode": "MODEL_INPUT_RESOURCE_STALE",
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    }
+  ],
+  "concurrencyCases": [
+    {
+      "caseId": "IN-CON-bind-vs-purge-left",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "purge-first", "bindings": [], "batchGuardDigest": null, "winner": "left" },
+      "expectedCode": "MODEL_INPUT_RESOURCE_STALE",
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-CON-bind-vs-purge-right",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": {
+        "port": "bind-first",
+        "bindings": [
+          {
+            "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+            "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+            "kind": "binary",
+            "mediaType": "image/png",
+            "byteLength": 32,
+            "contentDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "manifestDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "useGuardDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "batchGuardDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "winner": "right"
+      },
+      "expectedCode": null,
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 1
+    },
+    {
+      "caseId": "IN-CON-fence-vs-purge-left",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": { "port": "fence-purge-first", "bindings": [], "batchGuardDigest": null, "winner": "left" },
+      "expectedCode": "MODEL_INPUT_RESOURCE_STALE",
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-CON-fence-vs-purge-right",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        {
+          "role": "user",
+          "parts": [
+            { "kind": "resource", "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 } }
+          ]
+        }
+      ],
+      "expand": null,
+      "script": {
+        "port": "fence-first",
+        "bindings": [
+          {
+            "ref": { "kind": "result-resource", "id": "resource:image-1", "revision": 1 },
+            "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+            "kind": "binary",
+            "mediaType": "image/png",
+            "byteLength": 32,
+            "contentDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "manifestDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "useGuardDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "batchGuardDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "winner": "right"
+      },
+      "expectedCode": null,
+      "expectedPortCalls": 1,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 1
+    },
+    {
+      "caseId": "IN-CON-caller-mutation-vs-copy-left",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "user", "parts": [{ "kind": "text", "text": "original" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": "left" },
+      "expectedCode": null,
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-CON-caller-mutation-vs-copy-right",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "user", "parts": [{ "kind": "text", "text": "original" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": "right" },
+      "expectedCode": null,
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-CON-parallel-resolve-alias-left",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "user", "parts": [{ "kind": "text", "text": "shared" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": "left" },
+      "expectedCode": null,
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    },
+    {
+      "caseId": "IN-CON-parallel-resolve-alias-right",
+      "sessionRef": { "kind": "session", "id": "session:in-021", "revision": 1 },
+      "messages": [
+        { "role": "user", "parts": [{ "kind": "text", "text": "shared" }] }
+      ],
+      "expand": null,
+      "script": { "port": "none", "bindings": [], "batchGuardDigest": null, "winner": "right" },
+      "expectedCode": null,
+      "expectedPortCalls": 0,
+      "expectedBodyReads": 0,
+      "expectedProviderCalls": 0,
+      "expectedUniqueResourceReads": 0
+    }
+  ]
+}

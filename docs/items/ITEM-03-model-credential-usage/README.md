@@ -34,7 +34,7 @@
 | 11 | [WO-ITEM-03-009-A](./work-orders/WO-ITEM-03-009-A.md) | `ready` | `done` |
 | 12 | [WO-ITEM-03-009-B](./work-orders/WO-ITEM-03-009-B.md) | `ready` | `done` |
 | 12C | [WO-ITEM-03-009-C](./work-orders/WO-ITEM-03-009-C.md) | `ready` | `done` |
-| 13 | [WO-ITEM-03-009](./work-orders/WO-ITEM-03-009.md) | `incomplete` | `blocked` |
+| 13 | [WO-ITEM-03-009](./work-orders/WO-ITEM-03-009.md) | `ready` | `done` |
 | 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
@@ -79,9 +79,9 @@
 
 `WO-ITEM-03-009-C`已按owner-safe DAG作为`ready / done / accepted`的docs-only delegation收口：产品allowlist为空，冻结`kernel/model-input.ts`为未来唯一物理owner，并把“创建kernel owner、删除旧owner、更新compile-time test、切换两个Function consumers”的exact五文件原子union唯一委托给ITEM-05 WO-006-C；不得先删旧source留下broken shared tree，也不得保留compat shim。
 
-`WO-ITEM-03-009` 已完成multipart逐任务审计并写出resolved message、ResultResource metadata-only binding需求、runtime role/Tool validation、preimage、purge race、FX-021与focused命令，但仍为 `incomplete / blocked`：`WO-ITEM-04-007`尚未冻结resource use binding/guard，ITEM-03 resource错误与media capability映射未收敛，且三个Provider `1.0.0`均明确拒绝resource而Plan没有M-07 P0 adapter consumer。Public untrusted declaration已拆给WO-009-A，不再由本WO重声明；不得读取body/path、修改text-only adapter或创建第二resource/use owner。
+`WO-ITEM-03-009` 已 `done / accepted`：五文件 resolved input 消费 accepted `bindForUse`（`purpose` 恒 `"model-input"`）。focused 18/18，VAL-046/048 绿，review Blocker/P1=`0/0`。不实现 fence / purge / adapter multipart，不读 body/path，不改 kernel 三 type。
 
-`WO-ITEM-03-010` 已完成ModelCall逐任务审计并写出single orchestrator、options/Tool preimage、Operation/Attempt fence、两阶段dispatch、single-terminal、crash/response-loss矩阵、FX-006/FX-016与focused命令，但仍为 `incomplete / blocked`：ITEM-04 snapshots缺调用所需revision/prepare outcome且Operation/Event/Resource producer WOs未冻结，WO-008/009 guards未accepted，Tool freeze、safe正文流、ACT-012 dispatch outcome和ACT-011 typed-result seam均未形成source fixed point。不得在本WO创建第二Operation/Event/Resource/Tool owner、直接联网或用JS latch/Map补持久化语义。
+`WO-ITEM-03-010` 已按 accepted WO-008、WO-009 与 ITEM-04 `WO-004/005/007/004-B` 收口消费缝：只走 `prepare` / `prepareAttempt` / `markDispatched`，不发明 `beginAttempt`/`recordGuardDigest`/incremental sink；options/output-mode/Clock/FX 与 `VAL-ITEM-03-041～045` 已上收。仍为 `incomplete / blocked`：ITEM-14 Tool freeze、ACT-012 两阶段 streaming transport 无 producer。不得在本WO创建第二Operation/Event/Resource/Tool owner、直接联网或用JS latch/Map补持久化语义。
 
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 
