@@ -1015,6 +1015,18 @@ export function createTauriHostFactory(
           return projectBackendError(stable);
         }
       },
+      async beginStage() {
+        return Object.freeze({ status: "error" as const, code: "SECURE_CONTENT_UNAVAILABLE" as const });
+      },
+      async inspectStage() {
+        return Object.freeze({ status: "error" as const, code: "SECURE_CONTENT_UNAVAILABLE" as const });
+      },
+      async publish() {
+        return Object.freeze({ status: "error" as const, code: "SECURE_CONTENT_UNAVAILABLE" as const });
+      },
+      async listUnpublished() {
+        return Object.freeze({ status: "error" as const, code: "SECURE_CONTENT_UNAVAILABLE" as const });
+      },
     };
     const secureBoundary = createSecureContentBoundary(Object.freeze({ backend: secureBackend, clock: hostClock }));
     const secureContent: SecureContentHostPort = Object.freeze({
@@ -1055,6 +1067,26 @@ export function createTauriHostFactory(
             expectedRevision: snapshot.expectedRevision,
             idempotencyKey: snapshot.idempotencyKey,
           }));
+        });
+      },
+      async beginStage(_input: Parameters<SecureContentHostPort["beginStage"]>[0]) {
+        return guardedReadyOperation(async () => {
+          throw createRuntimeHostError("HOST_COMMAND_MISSING");
+        });
+      },
+      async inspectStage(_input: Parameters<SecureContentHostPort["inspectStage"]>[0]) {
+        return guardedReadyOperation(async () => {
+          throw createRuntimeHostError("HOST_COMMAND_MISSING");
+        });
+      },
+      async publish(_input: Parameters<SecureContentHostPort["publish"]>[0]) {
+        return guardedReadyOperation(async () => {
+          throw createRuntimeHostError("HOST_COMMAND_MISSING");
+        });
+      },
+      async listUnpublished(_input: Parameters<SecureContentHostPort["listUnpublished"]>[0]) {
+        return guardedReadyOperation(async () => {
+          throw createRuntimeHostError("HOST_COMMAND_MISSING");
         });
       },
     });

@@ -175,6 +175,7 @@ type SecureFactRecord = {
   ref: ExactRef<"secure-content">;
   readonly receiptDigest: Digest;
   destroyed: boolean;
+  lifecycle: "unpublished" | "active";
 };
 
 type SecureReplay = Readonly<{
@@ -546,7 +547,7 @@ function createFakeSecureBackend(
   const recordKey = (ownerDigest: Digest, refId: string): string => ownerDigest + "\0" + refId;
 
   function createRef(
-    operation: "provision" | "write",
+    operation: "provision" | "write" | "stage",
     idempotencyKey: string,
     fingerprint: Digest,
   ): ExactRef<"secure-content"> {
@@ -564,6 +565,7 @@ function createFakeSecureBackend(
     aadFact: Digest,
     ref: ExactRef<"secure-content">,
     receiptDigest: Digest,
+    lifecycle: "unpublished" | "active" = "active",
   ): void {
     records.set(recordKey(ownerDigest, ref.id), {
       contentKind,
@@ -572,6 +574,7 @@ function createFakeSecureBackend(
       ref,
       receiptDigest,
       destroyed: false,
+      lifecycle,
     });
   }
 
@@ -641,6 +644,7 @@ function createFakeSecureBackend(
         !retained
         || retained.destroyed
         || retained.contentKind !== "content"
+        || retained.lifecycle !== "active"
         || retained.ownerDigest !== input.ownerDigest
         || retained.ref.revision !== input.ref.revision
       ) return Promise.resolve(error("KEY_NOT_FOUND"));
@@ -689,6 +693,121 @@ function createFakeSecureBackend(
       retained.ref = value.ref;
       destroyReplays.set(key, Object.freeze({ fingerprint, value }));
       return Promise.resolve(success(value));
+    },
+    beginStage(input) {
+      const aadFact = digestText(
+        dependencies,
+        "prologue-memory-secure-aad-v1",
+        input.ownerDigest + "\0" + input.aad,
+      );
+      const contentFact = digestBytes(
+        dependencies,
+        "prologue-memory-secure-content-fact-v1",
+        input.transportPlaintext,
+      );
+      const fingerprint = digestText(
+        dependencies,
+        "prologue-secure-content-stage-v1",
+        input.ownerDigest + "\0" + aadFact + "\0" + contentFact,
+      );
+      const key = replayKey(input.ownerDigest, "stage", input.idempotencyKey);
+      const retained = replays.get(key);
+      if (retained) return Promise.resolve(retained.fingerprint === fingerprint ? success(retained.value) : error("IDEMPOTENCY_CONFLICT"));
+      const ref = createRef("stage", input.idempotencyKey, fingerprint);
+      const digest = digestText(dependencies, "prologue-memory-secure-receipt-v1", ref.id + "\0" + fingerprint);
+      const value = Object.freeze({ ref, digest });
+      retain("content", input.ownerDigest, aadFact, ref, digest, "unpublished");
+      replays.set(key, Object.freeze({ fingerprint, value }));
+      return Promise.resolve(success(value));
+    },
+    inspectStage(input) {
+      const retained = records.get(recordKey(input.ownerDigest, input.ref.id));
+      if (
+        !retained
+        || retained.contentKind !== "content"
+        || retained.ownerDigest !== input.ownerDigest
+        || retained.ref.id !== input.ref.id
+        || (!retained.destroyed && retained.ref.revision !== input.ref.revision)
+      ) {
+        return Promise.resolve(success(Object.freeze({
+          schemaVersion: 1 as const,
+          state: "unknown" as const,
+          ref: Object.freeze({
+            kind: "secure-content" as const,
+            id: input.ref.id,
+            revision: input.ref.revision,
+          }),
+        })));
+      }
+      const state = retained.destroyed
+        ? "destroyed" as const
+        : retained.lifecycle === "unpublished"
+          ? "unpublished" as const
+          : "active" as const;
+      return Promise.resolve(success(Object.freeze({
+        schemaVersion: 1 as const,
+        state,
+        ref: Object.freeze({
+          kind: "secure-content" as const,
+          id: retained.ref.id,
+          revision: retained.ref.revision,
+        }),
+      })));
+    },
+    publish(input) {
+      const fingerprint = digestText(
+        dependencies,
+        "prologue-secure-content-publish-v1",
+        input.ownerDigest + "\0" + input.ref.id + "\0" + String(input.expectedRevision),
+      );
+      const key = replayKey(input.ownerDigest, "publish", input.idempotencyKey);
+      const retainedReplay = replays.get(key);
+      if (retainedReplay) {
+        return Promise.resolve(retainedReplay.fingerprint === fingerprint ? success(retainedReplay.value) : error("IDEMPOTENCY_CONFLICT"));
+      }
+      const retained = records.get(recordKey(input.ownerDigest, input.ref.id));
+      if (
+        !retained
+        || retained.destroyed
+        || retained.contentKind !== "content"
+        || retained.lifecycle !== "unpublished"
+        || retained.ownerDigest !== input.ownerDigest
+        || retained.ref.revision !== input.expectedRevision
+        || input.ref.revision !== input.expectedRevision
+      ) {
+        return Promise.resolve(error("KEY_NOT_FOUND"));
+      }
+      retained.lifecycle = "active";
+      const digest = digestText(
+        dependencies,
+        "prologue-memory-secure-receipt-v1",
+        retained.ref.id + "\0" + fingerprint,
+      );
+      const value = Object.freeze({ ref: retained.ref, digest });
+      replays.set(key, Object.freeze({ fingerprint, value }));
+      return Promise.resolve(success(value));
+    },
+    listUnpublished(input) {
+      const refs: ExactRef<"secure-content">[] = [];
+      for (const record of records.values()) {
+        if (
+          record.ownerDigest === input.ownerDigest
+          && record.contentKind === "content"
+          && !record.destroyed
+          && record.lifecycle === "unpublished"
+        ) {
+          refs.push(Object.freeze({
+            kind: "secure-content" as const,
+            id: record.ref.id,
+            revision: record.ref.revision,
+          }));
+        }
+      }
+      refs.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+      return Promise.resolve(success(Object.freeze({
+        schemaVersion: 1 as const,
+        refs: Object.freeze(refs.slice(0, input.limit)),
+      })));
     },
   };
   const inspectDestroy: MutationRecoveryInspectionPort["inspectSecureDestroy"] = (input) => {
@@ -1163,6 +1282,10 @@ export function createMemoryHostFactory(
       write(input: Parameters<SecureContentHostPort["write"]>[0]) { return gatePromise("secure-content@1", "SECURE_CONTENT_UNAVAILABLE", () => secureKernel.write(input)); },
       authorizeUse(input: Parameters<SecureContentHostPort["authorizeUse"]>[0]) { return gatePromise("secure-content@1", "SECURE_CONTENT_UNAVAILABLE", () => secureKernel.authorizeUse(input)); },
       destroy(input: Parameters<SecureContentHostPort["destroy"]>[0]) { return gatePromise("secure-content@1", "SECURE_CONTENT_UNAVAILABLE", () => secureKernel.destroy(input)); },
+      beginStage(input: Parameters<SecureContentHostPort["beginStage"]>[0]) { return gatePromise("secure-content@1", "SECURE_CONTENT_UNAVAILABLE", () => secureKernel.beginStage(input)); },
+      inspectStage(input: Parameters<SecureContentHostPort["inspectStage"]>[0]) { return gatePromise("secure-content@1", "SECURE_CONTENT_UNAVAILABLE", () => secureKernel.inspectStage(input)); },
+      publish(input: Parameters<SecureContentHostPort["publish"]>[0]) { return gatePromise("secure-content@1", "SECURE_CONTENT_UNAVAILABLE", () => secureKernel.publish(input)); },
+      listUnpublished(input: Parameters<SecureContentHostPort["listUnpublished"]>[0]) { return gatePromise("secure-content@1", "SECURE_CONTENT_UNAVAILABLE", () => secureKernel.listUnpublished(input)); },
     });
     const schema: SchemaMigrationHostPort = Object.freeze({
       inspect(input: Parameters<SchemaMigrationHostPort["inspect"]>[0]) { return gatePromise("storage.schema-migration@1", "SCHEMA_PATH_UNAVAILABLE", () => schemaKernel.inspect(input)); },

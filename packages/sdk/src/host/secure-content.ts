@@ -7,6 +7,8 @@ import type {
   OwnerScope,
   SecureContentDestroyReceipt,
   SecureContentHostPort,
+  SecureContentStageInspection,
+  SecureContentUnpublishedList,
 } from "./contract.js";
 
 export type SecureContentBackendErrorCode =
@@ -74,6 +76,40 @@ export interface SecureContentBackend {
     expectedRevision: number;
     idempotencyKey: string;
   }>): Promise<SecureContentBackendResult<SecureContentDestroyReceipt>>;
+
+  beginStage(input: Readonly<{
+    owner: OwnerScope;
+    ownerDigest: `sha256:${string}`;
+    aad: string;
+    transportPlaintext: Uint8Array;
+    idempotencyKey: string;
+  }>): Promise<SecureContentBackendResult<Readonly<{
+    ref: ExactRef<"secure-content">;
+    digest: `sha256:${string}`;
+  }>>>;
+
+  inspectStage(input: Readonly<{
+    owner: OwnerScope;
+    ownerDigest: `sha256:${string}`;
+    ref: ExactRef<"secure-content">;
+  }>): Promise<SecureContentBackendResult<SecureContentStageInspection>>;
+
+  publish(input: Readonly<{
+    owner: OwnerScope;
+    ownerDigest: `sha256:${string}`;
+    ref: ExactRef<"secure-content">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }>): Promise<SecureContentBackendResult<Readonly<{
+    ref: ExactRef<"secure-content">;
+    digest: `sha256:${string}`;
+  }>>>;
+
+  listUnpublished(input: Readonly<{
+    owner: OwnerScope;
+    ownerDigest: `sha256:${string}`;
+    limit: number;
+  }>): Promise<SecureContentBackendResult<SecureContentUnpublishedList>>;
 }
 
 const TOKEN_TTL_MS = 60_000 as const;
@@ -100,6 +136,10 @@ type CapturedDependencies = Readonly<{
   write: SecureContentBackend["write"];
   authorizeUse: SecureContentBackend["authorizeUse"];
   destroy: SecureContentBackend["destroy"];
+  beginStage: SecureContentBackend["beginStage"];
+  inspectStage: SecureContentBackend["inspectStage"];
+  publish: SecureContentBackend["publish"];
+  listUnpublished: SecureContentBackend["listUnpublished"];
   now: ClockPort["now"];
 }>;
 
@@ -138,6 +178,26 @@ type DestroyPreflight = Readonly<{
   ref: ExactRef<"secure-content">;
   expectedRevision: number;
   idempotencyKey: string;
+}>;
+
+type InspectStagePreflight = Readonly<{
+  owner: OwnerScope;
+  ownerDigest: `sha256:${string}`;
+  ref: ExactRef<"secure-content">;
+}>;
+
+type PublishPreflight = Readonly<{
+  owner: OwnerScope;
+  ownerDigest: `sha256:${string}`;
+  ref: ExactRef<"secure-content">;
+  expectedRevision: number;
+  idempotencyKey: string;
+}>;
+
+type ListUnpublishedPreflight = Readonly<{
+  owner: OwnerScope;
+  ownerDigest: `sha256:${string}`;
+  limit: number;
 }>;
 
 type InspectedBackendResult =
@@ -665,13 +725,21 @@ function captureBackend(input: unknown): Omit<CapturedDependencies, "now"> | und
     "write",
     "authorizeUse",
     "destroy",
+    "beginStage",
+    "inspectStage",
+    "publish",
+    "listUnpublished",
   ]);
   if (
     !values ||
     typeof values[0] !== "function" ||
     typeof values[1] !== "function" ||
     typeof values[2] !== "function" ||
-    typeof values[3] !== "function"
+    typeof values[3] !== "function" ||
+    typeof values[4] !== "function" ||
+    typeof values[5] !== "function" ||
+    typeof values[6] !== "function" ||
+    typeof values[7] !== "function"
   ) {
     return undefined;
   }
@@ -683,6 +751,10 @@ function captureBackend(input: unknown): Omit<CapturedDependencies, "now"> | und
       write: bind.call(values[1], input) as SecureContentBackend["write"],
       authorizeUse: bind.call(values[2], input) as SecureContentBackend["authorizeUse"],
       destroy: bind.call(values[3], input) as SecureContentBackend["destroy"],
+      beginStage: bind.call(values[4], input) as SecureContentBackend["beginStage"],
+      inspectStage: bind.call(values[5], input) as SecureContentBackend["inspectStage"],
+      publish: bind.call(values[6], input) as SecureContentBackend["publish"],
+      listUnpublished: bind.call(values[7], input) as SecureContentBackend["listUnpublished"],
     });
   } catch {
     return undefined;
@@ -883,6 +955,254 @@ async function destroySecureContent(
   return receipt;
 }
 
+function inspectInspectStagePreflight(input: unknown): InspectStagePreflight {
+  const values = inspectExactValues(input, ["owner", "ref"]);
+  if (!values) {
+    return failOptions();
+  }
+  const owner = copyOwnerWithDigest(values[0]);
+  const ref = copySecureContentRef(values[1]);
+  if (!ref) {
+    return failOptions();
+  }
+  return Object.freeze({
+    owner: owner.owner,
+    ownerDigest: owner.ownerDigest,
+    ref,
+  });
+}
+
+function inspectPublishPreflight(input: unknown): PublishPreflight {
+  const values = inspectExactValues(input, [
+    "owner",
+    "ref",
+    "expectedRevision",
+    "idempotencyKey",
+  ]);
+  if (!values || !isValidRevision(values[2]) || !isValidIdentifier(values[3])) {
+    return failOptions();
+  }
+  const owner = copyOwnerWithDigest(values[0]);
+  const ref = copySecureContentRef(values[1]);
+  if (!ref || values[2] !== ref.revision) {
+    return failOptions();
+  }
+  return Object.freeze({
+    owner: owner.owner,
+    ownerDigest: owner.ownerDigest,
+    ref,
+    expectedRevision: values[2],
+    idempotencyKey: values[3],
+  });
+}
+
+function inspectListUnpublishedPreflight(input: unknown): ListUnpublishedPreflight {
+  const values = inspectExactValues(input, ["owner", "limit"]);
+  if (
+    !values
+    || typeof values[1] !== "number"
+    || !Number.isInteger(values[1])
+    || values[1] < 1
+    || values[1] > 200
+  ) {
+    return failOptions();
+  }
+  const owner = copyOwnerWithDigest(values[0]);
+  return Object.freeze({
+    owner: owner.owner,
+    ownerDigest: owner.ownerDigest,
+    limit: values[1],
+  });
+}
+
+function projectStageInspection(input: unknown): SecureContentStageInspection | undefined {
+  const values = inspectExactValues(input, ["schemaVersion", "state", "ref"]);
+  const ref = values ? copySecureContentRef(values[2]) : undefined;
+  if (
+    !values
+    || values[0] !== 1
+    || (
+      values[1] !== "unpublished"
+      && values[1] !== "active"
+      && values[1] !== "destroyed"
+      && values[1] !== "unknown"
+    )
+    || !ref
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    state: values[1],
+    ref,
+  });
+}
+
+function projectUnpublishedList(input: unknown): SecureContentUnpublishedList | undefined {
+  const values = inspectExactValues(input, ["schemaVersion", "refs"]);
+  if (!values || values[0] !== 1 || !Array.isArray(values[1])) {
+    return undefined;
+  }
+  const refs: ExactRef<"secure-content">[] = [];
+  for (const item of values[1]) {
+    const ref = copySecureContentRef(item);
+    if (!ref) {
+      return undefined;
+    }
+    refs.push(ref);
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    refs: Object.freeze(refs),
+  });
+}
+
+async function beginStageSecureContent(
+  input: unknown,
+  backendBeginStage: SecureContentBackend["beginStage"],
+): Promise<Readonly<{ ref: ExactRef<"secure-content">; digest: string }>> {
+  const preflight = inspectWritePreflight(input);
+  const transportPlaintext = new Uint8Array(preflight.callerPlaintext);
+  const transportLength = transportPlaintext.byteLength;
+  const command = Object.freeze({
+    owner: preflight.owner,
+    ownerDigest: preflight.ownerDigest,
+    aad: preflight.aad,
+    transportPlaintext,
+    idempotencyKey: preflight.idempotencyKey,
+  });
+
+  let failure: ReturnType<typeof createRuntimeHostError> | undefined;
+  let receipt: Readonly<{ ref: ExactRef<"secure-content">; digest: string }> | undefined;
+  try {
+    let backendResult: unknown;
+    try {
+      backendResult = await backendBeginStage(command);
+    } catch {
+      failure = createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE");
+    }
+
+    if (!failure) {
+      const inspected = inspectBackendResult(backendResult);
+      if (!inspected) {
+        failure = createRuntimeHostError("HOST_RESPONSE_INVALID");
+      } else if (inspected.status === "error") {
+        failure = makeTypedBackendError(inspected);
+      } else {
+        receipt = projectWriteReceipt(inspected.value);
+        if (!receipt) {
+          failure = createRuntimeHostError("HOST_RESPONSE_INVALID");
+        }
+      }
+    }
+  } finally {
+    if (!zeroizeTransport(transportPlaintext, transportLength)) {
+      failure = createRuntimeHostError("HOST_RESPONSE_INVALID");
+      receipt = undefined;
+    }
+  }
+
+  if (failure) {
+    throw failure;
+  }
+  if (!receipt) {
+    return failResponse();
+  }
+  return receipt;
+}
+
+async function inspectStageSecureContent(
+  input: unknown,
+  backendInspectStage: SecureContentBackend["inspectStage"],
+): Promise<SecureContentStageInspection> {
+  const preflight = inspectInspectStagePreflight(input);
+  const command = Object.freeze({
+    owner: preflight.owner,
+    ownerDigest: preflight.ownerDigest,
+    ref: preflight.ref,
+  });
+  let backendResult: unknown;
+  try {
+    backendResult = await backendInspectStage(command);
+  } catch {
+    return failTransport();
+  }
+  const inspected = inspectBackendResult(backendResult);
+  if (!inspected) {
+    return failResponse();
+  }
+  if (inspected.status === "error") {
+    throw makeTypedBackendError(inspected);
+  }
+  const receipt = projectStageInspection(inspected.value);
+  if (!receipt) {
+    return failResponse();
+  }
+  return receipt;
+}
+
+async function publishSecureContent(
+  input: unknown,
+  backendPublish: SecureContentBackend["publish"],
+): Promise<Readonly<{ ref: ExactRef<"secure-content">; digest: string }>> {
+  const preflight = inspectPublishPreflight(input);
+  const command = Object.freeze({
+    owner: preflight.owner,
+    ownerDigest: preflight.ownerDigest,
+    ref: preflight.ref,
+    expectedRevision: preflight.expectedRevision,
+    idempotencyKey: preflight.idempotencyKey,
+  });
+  let backendResult: unknown;
+  try {
+    backendResult = await backendPublish(command);
+  } catch {
+    return failTransport();
+  }
+  const inspected = inspectBackendResult(backendResult);
+  if (!inspected) {
+    return failResponse();
+  }
+  if (inspected.status === "error") {
+    throw makeTypedBackendError(inspected);
+  }
+  const receipt = projectWriteReceipt(inspected.value);
+  if (!receipt || receipt.ref.id !== preflight.ref.id || receipt.ref.revision !== preflight.ref.revision) {
+    return failResponse();
+  }
+  return receipt;
+}
+
+async function listUnpublishedSecureContent(
+  input: unknown,
+  backendListUnpublished: SecureContentBackend["listUnpublished"],
+): Promise<SecureContentUnpublishedList> {
+  const preflight = inspectListUnpublishedPreflight(input);
+  const command = Object.freeze({
+    owner: preflight.owner,
+    ownerDigest: preflight.ownerDigest,
+    limit: preflight.limit,
+  });
+  let backendResult: unknown;
+  try {
+    backendResult = await backendListUnpublished(command);
+  } catch {
+    return failTransport();
+  }
+  const inspected = inspectBackendResult(backendResult);
+  if (!inspected) {
+    return failResponse();
+  }
+  if (inspected.status === "error") {
+    throw makeTypedBackendError(inspected);
+  }
+  const receipt = projectUnpublishedList(inspected.value);
+  if (!receipt || receipt.refs.length > preflight.limit) {
+    return failResponse();
+  }
+  return receipt;
+}
+
 export function createSecureContentBoundary(input: Readonly<{
   backend: SecureContentBackend;
   clock: ClockPort;
@@ -909,6 +1229,18 @@ export function createSecureContentBoundary(input: Readonly<{
     },
     destroy(input) {
       return destroySecureContent(input, dependencies.destroy);
+    },
+    beginStage(input) {
+      return beginStageSecureContent(input, dependencies.beginStage);
+    },
+    inspectStage(input) {
+      return inspectStageSecureContent(input, dependencies.inspectStage);
+    },
+    publish(input) {
+      return publishSecureContent(input, dependencies.publish);
+    },
+    listUnpublished(input) {
+      return listUnpublishedSecureContent(input, dependencies.listUnpublished);
     },
   };
   return Object.freeze(port);

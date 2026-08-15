@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-016",
+  "owners": {
+    "ownerA": { "appId": "com.prologue.stage", "ownerSubjectId": "owner:a" },
+    "ownerB": { "appId": "com.prologue.stage", "ownerSubjectId": "owner:b" }
+  }
+}

@@ -1308,6 +1308,18 @@ function makeSecureContent(
         idempotencyKey: receipt.idempotencyKey,
       });
     },
+    async beginStage() {
+      throw new Error("beginStage must not be called by SessionApplicationService");
+    },
+    async inspectStage() {
+      throw new Error("inspectStage must not be called by SessionApplicationService");
+    },
+    async publish() {
+      throw new Error("publish must not be called by SessionApplicationService");
+    },
+    async listUnpublished() {
+      throw new Error("listUnpublished must not be called by SessionApplicationService");
+    },
   });
 
   return Object.freeze({

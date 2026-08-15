@@ -1290,6 +1290,10 @@ function createSyntheticDelegate(): SyntheticDelegate {
       write: async (_input: unknown) => call("secureContent.write"),
       authorizeUse: async (_input: unknown) => call("secureContent.authorizeUse"),
       destroy: async (input: unknown) => callMutation("secure", "secureContent.destroy", input),
+      beginStage: async (_input: unknown) => call("secureContent.beginStage"),
+      inspectStage: async (_input: unknown) => call("secureContent.inspectStage"),
+      publish: async (_input: unknown) => call("secureContent.publish"),
+      listUnpublished: async (_input: unknown) => call("secureContent.listUnpublished"),
     },
     schema: {
       inspect: async (_input: unknown) => call("schema.inspect"),

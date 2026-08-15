@@ -363,6 +363,10 @@ interface CandidateSecurePort {
   write(input: unknown): Promise<unknown>;
   authorizeUse(input: unknown): Promise<unknown>;
   destroy(input: unknown): Promise<unknown>;
+  beginStage(input: unknown): Promise<unknown>;
+  inspectStage(input: unknown): Promise<unknown>;
+  publish(input: unknown): Promise<unknown>;
+  listUnpublished(input: unknown): Promise<unknown>;
 }
 
 interface CandidateSchemaPort {
@@ -1521,6 +1525,22 @@ function createInstrumentation(modules: PhaseBModules): Instrumentation {
       incrementTopology();
       return port.destroy.call(port, input);
     },
+    beginStage(input: unknown) {
+      incrementTopology();
+      return port.beginStage.call(port, input);
+    },
+    inspectStage(input: unknown) {
+      incrementTopology();
+      return port.inspectStage.call(port, input);
+    },
+    publish(input: unknown) {
+      incrementTopology();
+      return port.publish.call(port, input);
+    },
+    listUnpublished(input: unknown) {
+      incrementTopology();
+      return port.listUnpublished.call(port, input);
+    },
   });
 
   const dependencies: ExactEightDependencies = Object.freeze({
@@ -1586,6 +1606,22 @@ function createInstrumentation(modules: PhaseBModules): Instrumentation {
         destroy(command: unknown) {
           incrementTopology();
           return Reflect.apply(backend.destroy!, backend, [command]);
+        },
+        beginStage(command: unknown) {
+          incrementTopology();
+          return Reflect.apply(backend.beginStage!, backend, [command]);
+        },
+        inspectStage(command: unknown) {
+          incrementTopology();
+          return Reflect.apply(backend.inspectStage!, backend, [command]);
+        },
+        publish(command: unknown) {
+          incrementTopology();
+          return Reflect.apply(backend.publish!, backend, [command]);
+        },
+        listUnpublished(command: unknown) {
+          incrementTopology();
+          return Reflect.apply(backend.listUnpublished!, backend, [command]);
         },
       });
       const port = Reflect.apply(modules.createSecureContentBoundary, undefined, [{

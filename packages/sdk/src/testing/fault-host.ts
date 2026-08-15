@@ -220,6 +220,10 @@ function readDelegate(input: unknown): PrologueHost {
     || !isFunction((secureContent as PrologueHost["secureContent"]).write)
     || !isFunction((secureContent as PrologueHost["secureContent"]).authorizeUse)
     || !isFunction((secureContent as PrologueHost["secureContent"]).destroy)
+    || !isFunction((secureContent as PrologueHost["secureContent"]).beginStage)
+    || !isFunction((secureContent as PrologueHost["secureContent"]).inspectStage)
+    || !isFunction((secureContent as PrologueHost["secureContent"]).publish)
+    || !isFunction((secureContent as PrologueHost["secureContent"]).listUnpublished)
     || !isPlainObject(schema)
     || !isFunction((schema as PrologueHost["schema"]).inspect)
     || !isFunction((schema as PrologueHost["schema"]).apply)
@@ -399,6 +403,18 @@ export function createFaultHost(options: CreateFaultHostOptions): FaultHost {
       },
       destroy(input) {
         return wrapSecureDestroy(() => delegate.secureContent.destroy(input));
+      },
+      beginStage(input) {
+        return delegate.secureContent.beginStage(input);
+      },
+      inspectStage(input) {
+        return delegate.secureContent.inspectStage(input);
+      },
+      publish(input) {
+        return delegate.secureContent.publish(input);
+      },
+      listUnpublished(input) {
+        return delegate.secureContent.listUnpublished(input);
       },
     },
     schema: {

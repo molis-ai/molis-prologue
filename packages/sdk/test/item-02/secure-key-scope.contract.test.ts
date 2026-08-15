@@ -520,6 +520,23 @@ function makeScriptedBackend(initialOutcomes: readonly SuccessFact[]) {
       }
       return Promise.resolve({ status: "ok", value: cloneDestroyReceipt(receipt) });
     },
+
+    beginStage() {
+      backendCalls += 1;
+      return Promise.resolve({ status: "error", code: "KEY_NOT_FOUND" });
+    },
+    inspectStage() {
+      backendCalls += 1;
+      return Promise.resolve({ status: "error", code: "KEY_NOT_FOUND" });
+    },
+    publish() {
+      backendCalls += 1;
+      return Promise.resolve({ status: "error", code: "KEY_NOT_FOUND" });
+    },
+    listUnpublished() {
+      backendCalls += 1;
+      return Promise.resolve({ status: "error", code: "KEY_NOT_FOUND" });
+    },
   };
 
   return {
@@ -763,7 +780,16 @@ describe("ITEM-02 SecureContent Host-internal Session key scope", () => {
     expect(Object.keys(receipt)).toEqual(["ref", "digest"]);
     expect(Object.isFrozen(receipt)).toBe(true);
     expect(Object.isFrozen(receipt.ref)).toBe(true);
-    expect(Object.keys(harness.port)).toEqual(["provisionKeyScope", "write", "authorizeUse", "destroy"]);
+    expect(Object.keys(harness.port)).toEqual([
+      "provisionKeyScope",
+      "write",
+      "authorizeUse",
+      "destroy",
+      "beginStage",
+      "inspectStage",
+      "publish",
+      "listUnpublished",
+    ]);
     expect(Object.isFrozen(harness.port)).toBe(true);
 
     const command = harness.fake.capturedProvisionCommands[0]!;

@@ -555,6 +555,18 @@ function makeFakeBackend(options: Readonly<{
         idempotencyKey: input.idempotencyKey,
       });
     },
+    async beginStage() {
+      return typedError("KEY_NOT_FOUND");
+    },
+    async inspectStage() {
+      return typedError("KEY_NOT_FOUND");
+    },
+    async publish() {
+      return typedError("KEY_NOT_FOUND");
+    },
+    async listUnpublished() {
+      return typedError("KEY_NOT_FOUND");
+    },
   };
 
   return {
@@ -847,7 +859,16 @@ describe("ITEM-02 SecureContent boundary", () => {
       active.port.authorizeUse(authorizeInput(active.written.ref)),
     ]);
     expect(first.useTokenRef).not.toBe(second.useTokenRef);
-    expect(Object.keys(active.port)).toEqual(["provisionKeyScope", "write", "authorizeUse", "destroy"]);
+    expect(Object.keys(active.port)).toEqual([
+      "provisionKeyScope",
+      "write",
+      "authorizeUse",
+      "destroy",
+      "beginStage",
+      "inspectStage",
+      "publish",
+      "listUnpublished",
+    ]);
     const facts = active.fake.getTokenFacts();
     expect(facts).toHaveLength(2);
     expect(facts.every((fact) => fact.singleUse && fact.ref.id === active.written.ref.id)).toBe(true);
@@ -913,6 +934,18 @@ describe("ITEM-02 SecureContent boundary", () => {
           },
         } as unknown as SecureContentBackendResult<SecureContentDestroyReceipt>;
       },
+      async beginStage() {
+        return typedError("KEY_NOT_FOUND");
+      },
+      async inspectStage() {
+        return typedError("KEY_NOT_FOUND");
+      },
+      async publish() {
+        return typedError("KEY_NOT_FOUND");
+      },
+      async listUnpublished() {
+        return typedError("KEY_NOT_FOUND");
+      },
     };
     const maxPort = createSecureContentBoundary({ backend: maxBackend, clock: clock.clock });
     await expectCode(maxPort.destroy(destroyInput({ kind: "secure-content", id: "sc-max", revision: 2_147_483_647 }, 2_147_483_647, "destroy-max")), "HOST_RESPONSE_INVALID");
@@ -933,6 +966,18 @@ describe("ITEM-02 SecureContent boundary", () => {
         return typedError("KEY_NOT_FOUND");
       },
       async destroy() {
+        return typedError("KEY_NOT_FOUND");
+      },
+      async beginStage() {
+        return typedError("KEY_NOT_FOUND");
+      },
+      async inspectStage() {
+        return typedError("KEY_NOT_FOUND");
+      },
+      async publish() {
+        return typedError("KEY_NOT_FOUND");
+      },
+      async listUnpublished() {
         return typedError("KEY_NOT_FOUND");
       },
     };
@@ -1064,7 +1109,16 @@ describe("ITEM-02 SecureContent boundary", () => {
     const clock = makeClock();
     const fake = makeFakeBackend();
     const port = createSecureContentBoundary({ backend: fake.backend, clock: clock.clock });
-    expect(Object.keys(port)).toEqual(["provisionKeyScope", "write", "authorizeUse", "destroy"]);
+    expect(Object.keys(port)).toEqual([
+      "provisionKeyScope",
+      "write",
+      "authorizeUse",
+      "destroy",
+      "beginStage",
+      "inspectStage",
+      "publish",
+      "listUnpublished",
+    ]);
     expect(Object.isFrozen(port)).toBe(true);
   });
 

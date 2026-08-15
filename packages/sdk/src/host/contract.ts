@@ -273,6 +273,45 @@ export interface SecureContentHostPort {
     expectedRevision: number;
     idempotencyKey: string;
   }): Promise<SecureContentDestroyReceipt>;
+  beginStage(input: {
+    owner: OwnerScope;
+    aad: string;
+    secret: SecretIngress;
+    idempotencyKey: string;
+  }): Promise<{
+    ref: ExactRef<"secure-content">;
+    digest: string;
+  }>;
+  inspectStage(input: {
+    owner: OwnerScope;
+    ref: ExactRef<"secure-content">;
+  }): Promise<SecureContentStageInspection>;
+  publish(input: {
+    owner: OwnerScope;
+    ref: ExactRef<"secure-content">;
+    expectedRevision: number;
+    idempotencyKey: string;
+  }): Promise<{
+    ref: ExactRef<"secure-content">;
+    digest: string;
+  }>;
+  listUnpublished(input: {
+    owner: OwnerScope;
+    limit: number;
+  }): Promise<SecureContentUnpublishedList>;
+}
+
+export type SecureContentStageState = "unpublished" | "active" | "destroyed" | "unknown";
+
+export interface SecureContentStageInspection {
+  readonly schemaVersion: 1;
+  readonly state: SecureContentStageState;
+  readonly ref: ExactRef<"secure-content">;
+}
+
+export interface SecureContentUnpublishedList {
+  readonly schemaVersion: 1;
+  readonly refs: readonly ExactRef<"secure-content">[];
 }
 
 export interface SchemaMigrationHostPort {

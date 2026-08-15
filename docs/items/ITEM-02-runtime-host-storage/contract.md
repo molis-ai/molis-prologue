@@ -336,6 +336,22 @@ export interface SecureContentHostPort {
   destroy(input: {
     owner: OwnerScope; ref: ExactRef<"secure-content">; expectedRevision: number; idempotencyKey: string;
   }): Promise<SecureContentDestroyReceipt>;
+  beginStage(input: {
+    owner: OwnerScope; aad: string; secret: SecretIngress; idempotencyKey: string;
+  }): Promise<{ ref: ExactRef<"secure-content">; digest: string }>;
+  inspectStage(input: {
+    owner: OwnerScope; ref: ExactRef<"secure-content">;
+  }): Promise<{
+    schemaVersion: 1;
+    state: "unpublished" | "active" | "destroyed" | "unknown";
+    ref: ExactRef<"secure-content">;
+  }>;
+  publish(input: {
+    owner: OwnerScope; ref: ExactRef<"secure-content">; expectedRevision: number; idempotencyKey: string;
+  }): Promise<{ ref: ExactRef<"secure-content">; digest: string }>;
+  listUnpublished(input: {
+    owner: OwnerScope; limit: number;
+  }): Promise<{ schemaVersion: 1; refs: readonly ExactRef<"secure-content">[] }>;
 }
 ```
 
@@ -343,7 +359,7 @@ export interface SecureContentHostPort {
 
 Host private ledger scope exact为`(ownerDigest,"provision-key-scope",idempotencyKey)`；private fingerprint canonical UTF-8 preimage为domain separator `prologue-secure-content-provision-key-scope-v1\0` 紧接无whitespace JSON object，key order exact `aad/ownerDigest/purpose`。它与write/destroy共用同一durable ledger/table owner、ref/token registry和destroy truth，但operation tag隔离：same-key/same-fingerprint只replay原ref/digest且不再次生成key，same-key/changed-fingerprint为`IDEMPOTENCY_CONFLICT`且mutation=0。commit与response之间丢失时boundary不自动retry；caller显式用完全相同input/key再次调用才能replay。destroyed record的provision replay不复活；existing `destroy`能key-first销毁该ref，existing `authorizeUse(provider_auth|resource_decrypt)`对key-scope ref安全返回`KEY_NOT_FOUND`且不泄漏record kind。
 
-`createSecureContentBoundary({backend,clock})` outer shape与Clock不变；internal `SecureContentBackend` 与返回Port method set都从三项additive变为exact四项，顺序`provisionKeyScope/write/authorizeUse/destroy`；backend provision input exact `{owner,ownerDigest,aad,purpose:"session",idempotencyKey}`，output exact `{ref,digest}`，没有secret/key/ciphertext/token/private fingerprint字段。boundary单次invocation最多调用backend一次；invalid input=`RUNTIME_OPTIONS_INVALID`、backend reject=`HOST_TRANSPORT_UNAVAILABLE`、malformed response=`HOST_RESPONSE_INVALID`，其余只用accepted SecureContent code；不得从exception猜commit。
+`createSecureContentBoundary({backend,clock})` outer shape与Clock不变；internal `SecureContentBackend` 与返回Port method set都从四项additive变为exact八项，顺序`provisionKeyScope/write/authorizeUse/destroy/beginStage/inspectStage/publish/listUnpublished`。`write` 仍是 `absent→active`；`beginStage` 是并行 unpublished 生命周期，不得把 `write` 改成 stage。backend stage input 与 write 同形并多 `ownerDigest`，publish/inspect/list 无 plaintext 字段。boundary单次invocation最多调用backend一次；invalid input=`RUNTIME_OPTIONS_INVALID`、backend reject=`HOST_TRANSPORT_UNAVAILABLE`、malformed response=`HOST_RESPONSE_INVALID`，其余只用accepted SecureContent code；不得从exception猜commit。WO-015 第一刀 Tauri 四新方法必须 `HOST_COMMAND_MISSING` 且 IPC=0。
 
 ```ts
 export type CanonicalStoreData =
@@ -575,15 +591,18 @@ tombstone N --commit(value, expectedRevision=N)--> live N+1
 
 ```text
 absent --write--> active key revision 1 + ciphertext
+absent --beginStage--> unpublished revision 1 + ciphertext
+unpublished --publish(expectedRevision=current)--> active same id + same revision
+unpublished --authorizeUse--> KEY_NOT_FOUND (token=0)
+unpublished|active --destroy--> key_destroyed + cleanup pending|complete
 active --authorizeUse--> short-lived opaque one-purpose token (plaintext never returns)
-active --destroy--> key_destroyed + cleanup pending|complete
 key_destroyed --resume cleanup--> cleanup complete
 ```
 
 - encryption key 由真实 Host/Keychain 生成并持有；JS/MemoryHost 不得声称相同安全强度。AAD、owner、ref revision 与 cipher format 必须由 AEAD 绑定；跨 owner/AAD/purpose 使用为 `AAD_MISMATCH` 或 `KEY_NOT_FOUND`，与不存在同形。
 - public write `digest` 是 receipt digest，绑定 ownerDigest/ref/cipher-format/AAD digest/ciphertext digest/idempotency fingerprint；它不是 plaintext digest，不能用于猜测 secret 相等性。evidence/log/error/event 不保存 plaintext、AAD 原文、ciphertext、token 或 secret length之外内容。
 - 同 idempotency key + same owner/AAD/plaintext-input fingerprint 返回原 ref/receipt；异 fingerprint 为 `IDEMPOTENCY_CONFLICT`。write idempotency key 只在 owner namespace 内唯一；Host keyed fingerprint exact 绑定 ownerDigest、AAD UTF-8 bytes 与 plaintext bytes，实现可在受控 Host 内计算一次但不得把 plaintext fingerprint/key/digest返回 JS。跨 owner exact ref 一律按不存在返回 `KEY_NOT_FOUND`，不得用 `AAD_MISMATCH` 泄露 ref 存在；`AAD_MISMATCH` 只用于 owner 已匹配但 Host 内部 AEAD/AAD integrity 验证失败。
-- `authorizeUse` 只接受 active exact current ref revision，返回 owner/ref/purpose/requestDigest 绑定的 opaque `useTokenRef` 与 Host-clock expiry；`expiresAtMs` 必须是同一次安全 Host reading 的 `wallTimeMs + ttl`，其中固定 `ttl=60_000ms`，overflow 为 `SECURE_CONTENT_UNAVAILABLE`。token 单 purpose、单 request digest、默认 single-use，只能由后续 Host-owned Provider/resource operation消费；重复/过期/错 purpose/错 request 的消费与不存在同形，永不返回 plaintext。ACT-005 只验证 issuance boundary；真实 token 原子消费由对应 Host-owned Provider/resource operation 与 ACT-008 证据关闭。
+- `beginStage` 输入闭集与 `write` 相同；成功只创建 `unpublished` revision 1，digest 仍是 receipt digest。ledger scope `(ownerDigest,"secure-stage",idempotencyKey)`。`publish` 只把同 owner、content-kind、unpublished、`expectedRevision===durable revision` 的记录改为 `active`，**不增加 revision**。already-active（含 `write()` 产出）、key_scope、destroyed、跨 owner 的 publish 为 `KEY_NOT_FOUND`。`inspectStage` 跨 owner/missing/错 revision/key_scope 一律 `unknown`；同 owner content 才报告 `unpublished|active|destroyed`。`listUnpublished` 的 `limit∈[1,200]`，只返回该 owner 未销毁 unpublished content refs，按 id UTF-16 升序。`authorizeUse` 只接受 **active** exact current ref revision，返回 owner/ref/purpose/requestDigest 绑定的 opaque `useTokenRef` 与 Host-clock expiry；unpublished 与不存在同形 `KEY_NOT_FOUND`。`expiresAtMs` 必须是同一次安全 Host reading 的 `wallTimeMs + ttl`，其中固定 `ttl=60_000ms`，overflow 为 `SECURE_CONTENT_UNAVAILABLE`。token 单 purpose、单 request digest、默认 single-use，只能由后续 Host-owned Provider/resource operation消费；重复/过期/错 purpose/错 request 的消费与不存在同形，永不返回 plaintext。ACT-005 只验证 issuance boundary；真实 token 原子消费由对应 Host-owned Provider/resource operation 与 ACT-008 证据关闭。ACT-015 第一刀不新增 Host command。
 - `destroy.expectedRevision` 必须 exact 等于 input `ref.revision` 和 durable active revision；成功时先不可逆销毁 key并原子写 durable destroy receipt，再把返回 ref revision 加一，之后才清理 ciphertext。destroy idempotency fingerprint exact 绑定 ownerDigest、input ref kind/id/revision 与 expectedRevision；same key+fingerprint 返回原 immutable receipt（包括原 `cleanup` 值），异 fingerprint 为 `IDEMPOTENCY_CONFLICT`。key 已毁后 authorize/use 为 `KEY_NOT_FOUND`；`cleanup=pending` 由 Host 内部只向 complete 前进，重放 receipt 不用后台新状态改写历史回执，也不重建 key。无法证明 key 是否已毁为 `PURGE_UNCERTAIN / reconcile_purge`，不得自动 replay destroy。
 - `secure-content.ts` 的 ACT-005 内部 seam 是 `createSecureContentBoundary({ backend, clock })`：JS 只做 closed input、copied transport buffer、safe output/error validation 和 `finally` zeroize；`backend` 是不进入 public/API Report 的 Host-only typed seam，拥有 keyed fingerprint、key/ciphertext/token/destroy durable state。该 Action 禁止 JS encryption、plaintext/ciphertext store、read/export 或把 deterministic fake 宣称为 Keychain；真实 cryptography、durability 与 token consumption 仍由 ACT-008/Host evidence证明。
 

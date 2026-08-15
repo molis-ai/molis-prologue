@@ -43,8 +43,11 @@
 | 27 | [WO-ITEM-02-012](./work-orders/WO-ITEM-02-012.md) | `ready` | `done` |
 | 28 | [WO-ITEM-02-013](./work-orders/WO-ITEM-02-013.md) | `ready` | `done` |
 | 29 | [WO-ITEM-02-014](./work-orders/WO-ITEM-02-014.md) | `ready` | `done` |
+| 30 | [WO-ITEM-02-015](./work-orders/WO-ITEM-02-015.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-02-015` 已 `done/accepted`：在不改 `write()` `absent→active` 的前提下追加 unpublished `beginStage` / `inspectStage` / `publish` / `listUnpublished`。第一刀 JS Port + Memory + FaultHost pass-through + Tauri `HOST_COMMAND_MISSING`。focused 6/6，SecureContent/key-scope/Memory/honesty/FaultHost/Tauri 回归绿。fresh review Blocker/P1=`0/0`。关闭 ITEM-27 `BLOCK-27-004-02`；不加 Host command。
 
 WO-ITEM-02-009 revision 4 已 `done / accepted`：exact five-path union交付deterministic MemoryHost、fixed shared suite与独立honesty oracle；manifest existing getter仅增加source-level `export`，package/API仍零变化。Phase A整文件替换失效oracle并冻结runner，Phase B以public Port、caller Clock、exact-eight instrumentation、captured SecureContent callbacks与两次真实suite调用完成13 observations并拒绝六mutants。Final correction review Blocker/P1/P2=`0/0/0`；VAL-017 `5/5`、VAL-025 `2/2`、VAL-010 `23/23`、相关predecessor `105/105`、strict TypeScript与architecture全绿。MemoryHost只广告六项ITEM-02 capability，Host保留required root/receipt stubs且无relation field；Secure Map不保留plaintext/key/ciphertext/DEK，仍明确`securityEvidence="none"`，package export与发布激活归ITEM-01。
 
