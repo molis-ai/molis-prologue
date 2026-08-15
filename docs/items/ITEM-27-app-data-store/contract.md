@@ -1650,6 +1650,7 @@ interface AppDataBatchServiceDepsV1 {
   readonly clock: ClockPort;
   readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
   readonly atomicBatch: AppDataAtomicHeaderCommitPortV1;
+  readonly fence?: AppDataCompatibilityFencePortV1;
 }
 
 type AppDataBatchMutationV1 =
@@ -1707,7 +1708,7 @@ function createMemoryAppDataAtomicHeaderCommit(input: {
 }): AppDataAtomicHeaderCommitPortV1;
 ```
 
-构造闭集恰好五字段。`owner` / `runtimeInstanceId` 只来自构造。命令不得接受 `appId`、Store handle、`secureBody`、`secureAction`。不进入 `@prologue/sdk`。get/list 仍用 003。
+构造闭集恰好六字段，其中 `fence` 可选（ACT-005-A）。缺省时 `commit` 行为与 005 accepted 测试逐字相同。`owner` / `runtimeInstanceId` 只来自构造。命令不得接受 `appId`、Store handle、`secureBody`、`secureAction`。不进入 `@prologue/sdk`。get/list 仍用 003。
 
 `createMemoryAppDataAtomicHeaderCommit` 不是 Host Port，不得称为跨进程 durable。`crash:"before"` 在任何 `store.commit` 前返回 `unknown`（或 throw，由 service 映射为 `APP_DATA_RECONCILIATION_REQUIRED`）且底层 header 写 = 0。`crash:"after"` 先对全部 item 调用 `store.commit`，再返回 `unknown`。`crash:"none"` 在一次调用内提交全部 item；任一条 CAS 失败则返回 `conflict`，**不得**留下部分新 header（Memory 必须先校验全部 `expectedRevision` 再写）。禁止提供 `crash:"mid"`。
 
@@ -1718,8 +1719,9 @@ function createMemoryAppDataAtomicHeaderCommit(input: {
 3. `mutations.length` 必须 ∈ `1..definition.limits.maxBatchMutations`。否则 `APP_DATA_RECORD_INVALID`，`issue.path="/mutations"`。batch 内 record id 必须唯一（create 用 `recordId`，update/delete 用 `recordRef.id`）；重复 → 同码，`issue.path="/mutations"`。
 4. 逐条 mutation closed-read：create 闭集 `kind,recordId,metadata`；update 闭集 `kind,recordRef,expectedRevision,metadata`；delete 闭集 `kind,recordRef,expectedRevision`。禁止 `secureBody`/`secureAction`/`idempotencyKey` 出现在 mutation 上（batch key 只在顶层）。非法 → `APP_DATA_RECORD_INVALID`，零写入。
 5. metadata 走 003 同一 `validateJsonValueAgainstCompiledSchemaV1`。再 Domain `reduceAppDataRecordV1`（create：`current.absent` + `secureBody.absent`，即使 Store 已有 live 行——same-key 交给下一步 Store idempotency，与 003 相同；update `secureAction.preserve`；delete tombstone）。`clockMs=clock.now().wallTimeMs`。任一条 Domain/schema 失败 → 该错误，`commitAtomic`=0。不得先写后验。
-6. `atomicBatch.capability!=="available"` → `APP_DATA_BATCH_UNSUPPORTED`，`commitAtomic`=0。
-7. 一次 `commitAtomic`。items 顺序与 input mutations 相同。每条 `idempotencyKey` 使用顶层 batch key（Memory/Host 用 item id 隔离）。`inputFingerprint` 用 `computeAtomicCommitFingerprint`，与 003 相同。create 的 `expectedRevision` 恒为 `0`。
+6. 若注入 `fence`，在 capability / `commitAtomic` 之前 `await fence.assertWritable(collectionRef)`。失败原样返回，`commitAtomic`=0、服务 `store.commit`=0。未注入则跳过。
+7. `atomicBatch.capability!=="available"` → `APP_DATA_BATCH_UNSUPPORTED`，`commitAtomic`=0。
+8. 一次 `commitAtomic`。items 顺序与 input mutations 相同。每条 `idempotencyKey` 使用顶层 batch key（Memory/Host 用 item id 隔离）。`inputFingerprint` 用 `computeAtomicCommitFingerprint`，与 003 相同。create 的 `expectedRevision` 恒为 `0`。
 8. Memory/`commitAtomic` 是 CAS 与 batch-key idempotency 的线性化点：必须先预检全部 item，再写或不写。全部将 same-key replay（同 batch key + 同 fingerprint）→ 返回原 receipts，revision 不增，零部分新。任一条将 `IDEMPOTENCY_CONFLICT` 或 CAS 失败 → 零新 header；service 映射 `IDEMPOTENCY_CONFLICT` 或 `APP_DATA_REVISION_CONFLICT`。禁止「先写几条再失败」。
 9. `conflict` → `APP_DATA_REVISION_CONFLICT`（`currentRevision` 抄回）。`unknown` / throw / `STORAGE_CORRUPT` / `HOST_RESPONSE_INVALID` → `APP_DATA_RECONCILIATION_REQUIRED`；不得自动再 `commitAtomic`。
 10. 成功 receipt：`schemaVersion:1`；`mutationCount===mutations.length`；每条 `recordRef.revision` 等于提交后 header；delete 的 `state="tombstone"`。禁止 `commit(null)`。get/list 经同一 backing store 可见完整新集合或完整旧集合，禁止部分新。
@@ -1756,6 +1758,21 @@ Harness：002 registry 种 `dataClass="metadata"` 的 ready collection（与 003
 | `REC-02-after-commit-unknown` | crash=after | `APP_DATA_RECONCILIATION_REQUIRED`；全部新 header；不第二 `commitAtomic` |
 
 `NEG-06`：Memory 预检 CAS 时允许 `commitAtomic` 调用次数为 0，只要零部分成功。`CON` 场景由 focused test 独立断言：两并发 `commit` 同两条 create，恰好一套 live rev1。
+
+#### 0.5.5 ACT-ITEM-27-005-A batch fence
+
+005 `commit` 使用与 003 同一可选 `AppDataCompatibilityFencePortV1`。缺省零行为变化。注入后：步骤 5 成功之后、capability / `commitAtomic` 之前调用 `assertWritable`。`migration_required` / `incompatible` 原样返回，`commitAtomic=0`。
+
+`FX-ITEM-27-015`=`packages/sdk/test/item-27/fixtures/batch-fence-v1.json`。`fixtureId==="FX-ITEM-27-015"`。root 恰好 `schemaVersion,fixtureId,cases`。禁止 UNCOMPUTED / 发明 hex。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-batch-open` | applyFence open + batch 两条 create | ok；`commitAtomic=1` |
+| `NEG-01-batch-older` | applyFence older + batch create | `APP_DATA_MIGRATION_REQUIRED`；`commitAtomic=0` |
+| `NEG-02-batch-newer` | applyFence newer + batch create | `APP_DATA_COLLECTION_INCOMPATIBLE`；`commitAtomic=0` |
+| `CAS-02-no-fence` | 不注入 fence + 两条 create | 与 005 `CAS-01` 同形 ok |
+| `NEG-03-extra-before-fence` | extra key + older fence | `APP_DATA_RECORD_INVALID`；`commitAtomic=0` |
+| `CAS-03-get-after-older` | older fence 后 003 get | 旧 record 仍可读 |
 
 ### 0.6 ACT-ITEM-27-006 compatibility scan + corrupt isolation（第一刀）
 
@@ -1863,7 +1880,7 @@ scan 只消费 Host **一个** raw page + cursor，窗口与 003 list 相同（`
 **scan**
 
 1. closed-read。闭集 `collectionRef,limit`，可选 `cursor`。extra → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`。`limit` ∈ `1..min(200, definition.maxPageSize)`，非法 → `APP_DATA_CURSOR_INVALID` 仅当 cursor 非法；limit 非法 → `APP_DATA_RECORD_INVALID`，`issue.path="/limit"`。与 003 相同。
-2. `collections.get`：缺席/跨 owner/tombstone → `APP_DATA_COLLECTION_NOT_FOUND`。`registered` → `APP_DATA_ATTACHMENT_MISSING`。非 `ready` → `APP_DATA_MIGRATION_REQUIRED`。`dataClass!=="metadata"` → `APP_DATA_RECORD_INVALID`，`issue.path="/collectionRef"`。
+2. `collections.get`：缺席/跨 owner/tombstone → `APP_DATA_COLLECTION_NOT_FOUND`。`registered` → `APP_DATA_ATTACHMENT_MISSING`。非 `ready` → `APP_DATA_MIGRATION_REQUIRED`。ACT-006-D：`scan` / `applyFence` 接受任一 ready `dataClass`。`isolate` 仍要求 `dataClass==="metadata"`，否则 `APP_DATA_RECORD_INVALID`，`issue.path="/collectionRef"`。
 3. 一次 `store.list`。codec 抛 / `STORAGE_CORRUPT` / `HOST_RESPONSE_INVALID` → `APP_DATA_RECONCILIATION_REQUIRED`（本刀不尝试逐条挽救 undecodable）。
 4. 按 §0.6.2 分类，返回 receipt。`store.commit=0`。
 
@@ -1922,7 +1939,7 @@ CON：focused test 独立断言两并发 isolate 同一 corrupt，恰好一个 q
 | Domain `reduceAppDataCollectionStateV1` 落盘 | **禁止**（002：Admin definition + attachment 才是 collection durable） |
 | Fence 落盘 | generic `AtomicStorePort` kind 字面 `app-data-compatibility-fence`，id=collectionId。不是 Host command / reserved kind / `AppDataCommitPort` |
 | 003 | 可选 `fence`。缺省行为与 003 accepted 测试逐字相同。注入后只挡 create/update/delete，不挡 get/list |
-| 005 batch | **out of scope**（后继刀） |
+| 005 batch | ACT-005-A 可选 `fence`，与 003 同一 `assertWritable` |
 | 无 fence 行 | `assertWritable` 视为 `open`（尚未 apply） |
 
 ##### Factory 追加

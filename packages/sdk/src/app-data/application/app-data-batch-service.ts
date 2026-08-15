@@ -37,6 +37,7 @@ import {
   type AppDataApplicationError,
   type AppDataApplicationResult,
 } from "./errors.js";
+import type { AppDataCompatibilityFencePortV1 } from "./app-data-service.js";
 import {
   APP_DATA_RECORD_KIND,
   createAppDataRecordEnvelopeCodecV1,
@@ -76,6 +77,7 @@ export interface AppDataBatchServiceDepsV1 {
   readonly clock: ClockPort;
   readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
   readonly atomicBatch: AppDataAtomicHeaderCommitPortV1;
+  readonly fence?: AppDataCompatibilityFencePortV1;
 }
 
 export type AppDataBatchMutationV1 =
@@ -435,6 +437,7 @@ export function createAppDataBatchService(
   const clock = input.clock;
   const collections = input.collections;
   const atomicBatch = input.atomicBatch;
+  const fence = input.fence;
   const codec = createAppDataRecordEnvelopeCodecV1();
 
   async function requireReadyCollection(
@@ -456,6 +459,13 @@ export function createAppDataBatchService(
       return failInvalid("/collectionRef");
     }
     return current;
+  }
+
+  async function ensureWritable(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<true>> {
+    if (fence === undefined) return okApplication(true);
+    return fence.assertWritable(collectionRef);
   }
 
   async function loadStored(
@@ -680,6 +690,8 @@ export function createAppDataBatchService(
       if (next.status === "error") return errorApplication(next.error);
       prepared.push(next.value);
     }
+    const writable = await ensureWritable(commandInput.value.collectionRef);
+    if (writable.status === "error") return errorApplication(writable.error);
     if (atomicBatch.capability !== "available") {
       return errorApplication(createAppDataApplicationError("APP_DATA_BATCH_UNSUPPORTED"));
     }
