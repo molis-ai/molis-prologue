@@ -20,7 +20,7 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 |---:|---|---|---|
 | 1 | [WO-ITEM-24-001-A](./work-orders/WO-ITEM-24-001-A.md) | `ready` | `done` |
 | 2 | [WO-ITEM-24-001-B](./work-orders/WO-ITEM-24-001-B.md) | `incomplete` | `blocked` |
-| 3 | [WO-ITEM-24-002-A](./work-orders/WO-ITEM-24-002-A.md) | `incomplete` | `blocked` |
+| 3 | [WO-ITEM-24-002-A](./work-orders/WO-ITEM-24-002-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-24-002-B](./work-orders/WO-ITEM-24-002-B.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-24-003](./work-orders/WO-ITEM-24-003.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-24-004-A](./work-orders/WO-ITEM-24-004-A.md) | `incomplete` | `blocked` |
