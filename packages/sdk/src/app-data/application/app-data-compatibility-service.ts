@@ -656,7 +656,7 @@ export function createAppDataCompatibilityService(
   const fenceCodec = createAppDataCompatibilityFenceCodecV1();
   void input.runtimeInstanceId;
 
-  async function requireReadyMetadataCollection(
+  async function requireReadyCollection(
     collectionRef: ExactRef<"app-data-collection">,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
     const current = await collections.get(collectionRef);
@@ -671,6 +671,14 @@ export function createAppDataCompatibilityService(
         currentState: current.value.snapshot.state,
       }));
     }
+    return current;
+  }
+
+  async function requireReadyMetadataCollection(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
+    const current = await requireReadyCollection(collectionRef);
+    if (current.status === "error") return current;
     if (current.value.snapshot.definition.dataClass !== "metadata") {
       return failInvalid("/collectionRef");
     }
@@ -723,7 +731,7 @@ export function createAppDataCompatibilityService(
   const scan: AppDataCompatibilityServiceV1["scan"] = async (raw) => {
     const commandInput = parseScan(raw);
     if (commandInput.status === "error") return errorApplication(commandInput.error);
-    const collection = await requireReadyMetadataCollection(commandInput.value.collectionRef);
+    const collection = await requireReadyCollection(commandInput.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
     const definition = collection.value.snapshot.definition;
     const maxPageSize = Math.min(HOST_MAX_PAGE_SIZE, definition.limits.maxPageSize);
