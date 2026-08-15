@@ -30,7 +30,7 @@
 | 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `done` |
 | 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `ready` | `done` |
 | 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `ready` | `done` |
-| 16 | [WO-ITEM-04-010](./work-orders/WO-ITEM-04-010.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-04-010](./work-orders/WO-ITEM-04-010.md) | `ready` | `done` |
 | 17 | [WO-ITEM-04-011](./work-orders/WO-ITEM-04-011.md) | `incomplete` | `blocked` |
 | 18 | [WO-ITEM-04-012-A](./work-orders/WO-ITEM-04-012-A.md) | `incomplete` | `blocked` |
 | 19 | [WO-ITEM-04-012-B](./work-orders/WO-ITEM-04-012-B.md) | `incomplete` | `blocked` |
@@ -68,7 +68,7 @@ Historical product integration checkpoint发现的ACT-007唯一source-graph P1�
 
 `WO-ITEM-04-009` 已 `done / accepted`：pure `classify` + `RecoveryStatusApi.inspect` 七文件。CTR-007 closed observation / `decision + health` / 18-code / consistent `readWindow`。focused 134/134 + 100/100。capability 全局缺口不得 fail-open 为 idle/running；window union truth 按 observation 投影；terminal_local 要求 exact binding。Memory 窗口归 ACT-010，native 归 ACT-011。`resumable` 不是 startup auto-dispatch。
 
-`WO-ITEM-04-010` 已完成 deterministic Memory composition / parity harness 的逐任务 source 审计，仍保持 `incomplete / blocked`：ACT-010只拥有testing-only factory、能力诚实的Memory semantic adapters、one-shot semantic fault schedule与parity fixture，不复制Session/Operation/Event/Resource/Retention/Recovery state、codec、cursor或error owner。开工前必须先accepted WO-003～009及ITEM-02 MemoryHost/FaultHost/VirtualClock，由ITEM-04接受exact testing API、consistent generation、crash-and-reopen非process边界、`FX-ITEM-04-018`的1050 predecessor + 96 local rows、12-mutation independent oracle，以及七文件唯一allowlist。关闭这些gap前，不得把四类Port塞进单文件、扩写FaultHost、用Map结果声称encryption/durability/process restart，或让Memory成为第二状态机。
+`WO-ITEM-04-010` 已 `done / accepted`：testing-only Memory composition / parity harness 七文件。CTR-015 factory + 诚实 capability + one-generation `readWindow`；FX-018 predecessor **849** + local **96** = **945**；12/12 `composeMemoryKit` mutants。focused `945/945`、predecessor `862/862`。review Blocker/P1=`0/0`。不复制 002～009 reducer/classifier，不声称 encryption/durability/process restart。native 归 ACT-011，testing re-export 归 ACT-014-A。
 
 `WO-ITEM-04-011` 已完成 native Rust storage codec / transaction adapter 的逐任务 source 审计，仍保持 `incomplete / blocked`：ACT-011只拥有accepted `prologue-storage`内的owner-bound codec、SQLite transaction mapping、encrypted ResultResource、event wake hook、key-first purge与consistent recovery read window，不复制Session/Operation/Event/Resource/Retention/Recovery领域owner或ITEM-02 Host/Keychain/IPC owner。当前仓库尚无Rust workspace，WO-003～009未accepted，ITEM-02也未冻结跨表transaction handle、resource key authority、typed Host commands/bridge与cross-process wake；Plan还漏ACT-003/004/006/009、`lib.rs`/`schema.rs`/retention/recovery modules、`FX-ITEM-04-019`及正确Cargo argv。38项source gap、exact10-file allowlist和859 predecessor + 240 local rows/16-mutation oracle全部关闭前，不得创建crate、改Cargo/lock、顺序双写或以local trait/generic invoke猜第二owner。
 

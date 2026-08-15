@@ -1,14 +1,16 @@
 # WO-ITEM-04-010 技术任务书
 
-> 本页已完成逐任务 source 审计，但 ACT-004～009、ITEM-02 MemoryHost/FaultHost/VirtualClock 尚未形成 accepted execution source，ACT-010 也没有 accepted testing Contract、semantic fault schedule、closed fixture producer和可维护的文件拆分。第 4～7 节给出 source owner 必须接受的唯一闭环目标；这些 gap 全部关闭前，本页不授权写产品、测试 source 或 fixture。
+> 本页已上收 CTR-ITEM-04-015、Plan 七文件 / FX-018、predecessor **849** 重数与 fixture SHA。第二轮 design review `ACCEPT`。执行验收 `ACCEPT`（Blocker/P1=`0/0`）。页首 `ready / done`。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-04` / `ACT-ITEM-04-010` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前唯一 owner | ITEM-04 testing adapter / parity harness；production state 仍分别归 ACT-002～009 |
+
+**最终验收：`ACCEPT`。** 首轮实现 review REJECT（849 ID-loop + toy mutants）；honest rewrite 后再 REJECT（`auto-replay` `else-if` 自证）。定点删除自证分支并加诚实 swap assert 后，7.7.1 `945/945`、7.7.2 `862/862`、7.7.3 `17/17`、7.7.5–7 绿。7.7.4 argv 仍撞 accepted production `exactOptionalPropertyTypes`（denylist）；七文件本身 0 error。fresh review Blocker/P1=`0/0`。
 
 ## 0. 当前裁决与 exact blockers
 
@@ -16,46 +18,40 @@
 
 ACT-010 的真实职责是：把 accepted Session、Operation/Attempt、canonical Event、ResultResource、retention/GC 与 recovery application/Port 装配成一个**测试专用、确定性、能力诚实**的 Memory implementation，并让它运行与 production adapter 相同的 Contract/fixture corpus。它不是新的 Session/Operation/Event/Resource 状态 owner，不得复制 reducer、codec、cursor、preimage、recovery classifier或public facade。
 
-当前只有 ACT-002 Session service 已 `done/accepted`；ACT-003～009 的设计仍 `incomplete / blocked`，ITEM-02 的 MemoryHost、FaultHost、VirtualClock 虽然设计 `ready`，execution 仍 `blocked`。因此本 WO 必须保持 `incomplete / blocked`。
+WO-003～009 与 ITEM-02 MemoryHost / FaultHost / VirtualClock 均已 `done/accepted`。CTR-015 / Plan 七文件 / FX-018 / 849-row 重数已落地。首轮 review 指出的错误 factory 名、kit 缺 `bindForUse`/`ResourceReferenceTxnPort`、§2.3 残留 295、§7.6 过时 Plan-gap 句已按 accepted source 关闭。第二轮 fresh design review `ACCEPT`。页首 `ready / ready`。不得用 Memory Map 声称 encryption、磁盘 durability 或 process restart。
 
-### 0.2 exact blockers
+**已关闭**
 
-| ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
-|---|---|---|---|
-| `BLOCK-04-010-01` | ACT-004～009 均未 accepted；其 API、Port、codec、error、fixture和transaction boundary仍是target，不是可导入source | 对应 WO-004～009 与 ITEM-04 CTR/BEH owner | 依次完成并接受 WO-003～009；ACT-010只import accepted exports，不把本页候选声明当source |
-| `BLOCK-04-010-02` | ACT-010 Plan漏列ACT-003，但Memory parity必须执行Operation/Attempt pure transition fixture并防止repository内第二state table | ITEM-04 Plan / ACT-010 dependency owner | 将accepted ACT-003加入direct predecessor和fixture registry；不得只依赖ACT-004间接猜测 |
-| `BLOCK-04-010-03` | ITEM-02 `WO-009` MemoryHost design-ready但execution blocked，当前没有accepted `createMemoryHost` source | ITEM-02 ACT-009 | 完成并接受 MemoryHost；本WO只消费其能力诚实语义，不复制Host/store kernel |
-| `BLOCK-04-010-04` | ITEM-02 `WO-010` FaultHost design-ready但execution blocked；其八点只覆盖Host Atomic/Journal/Schema/Secure mutation，不覆盖ITEM-04 semantic Ports | ITEM-02 ACT-010 + ITEM-04 ACT-010 | 先接受 FaultHost；再由ITEM-04接受第5.3节仅针对semantic Port的closed fault vocabulary，禁止扩写FaultHost或用generic Proxy |
-| `BLOCK-04-010-05` | ITEM-02 `WO-012` VirtualClock design-ready但execution blocked；当前无accepted testing clock export | ITEM-02 ACT-012 | 完成并接受 VirtualClock；ACT-010只注入accepted `ClockPort`，无Date/timer/第二Clock owner |
-| `BLOCK-04-010-06` | Plan未把ITEM-02 ACT-009/010/012列为ACT-010 direct predecessors | ITEM-04 Plan / ACT-010 dependency owner | 把三项加入exact predecessor；execution必须等待其accepted SHA，不以文档ready替代source |
-| `BLOCK-04-010-07` | Plan只列一个source和一个test，却要求实现至少四类Memory semantic adapter、共享coordinator与fixture；硬塞单文件会混合职责且无法建立唯一allowlist | ITEM-04 Plan / ACT-010 file owner | 接受第7.6节exact七文件拆分；public testing factory仍只有`session-operation-resource.ts`，四个内部模块不导出package surface |
-| `BLOCK-04-010-08` | 没有 `FX-ITEM-04-018` 或等价fixture ID；`memory-parity-v1.json`不存在且无producer | ITEM-04 Plan / ACT-010 fixture owner | 将第7.1节fixture设为ACT-010唯一output，加入allowlist并登记stable fixture ID；不能由ACT-011或ACT-014成为第二producer |
-| `BLOCK-04-010-09` | CTR表只有production CTR-001～007，没有ACT-010 testing factory、capability truth、restart control、inspection或fault Contract | ITEM-04 Contract / ACT-010 testing surface owner | 接受第5节byte-exact testing declarations和SemVer边界；不得把Memory types塞回production CTR-001～007 |
-| `BLOCK-04-010-10` | 未冻结factory export名、exact option keys、返回surface、deep-freeze/alias与factory failure | ITEM-04 Contract / ACT-010 | 接受`createSessionOperationResourceMemory`及第5.1/5.2节全部declarations；extra/inherited/accessor/symbol输入在任何dependency访问前拒绝 |
-| `BLOCK-04-010-11` | 未冻结 RuntimeIdentity、owner、namespace与restart identity relation | ITEM-04 Contract + accepted Kernel identity owner | 接受第4.4节same/new-runtime约束；Memory factory不接受独立owner override或caller namespace |
-| `BLOCK-04-010-12` | `Mock不声明encryption/durability`只是自然语言，未形成closed capability receipt | ITEM-04 Contract / ACT-010 | 接受第5.2节exact capability object，固定`kind=memory`、`securityEvidence=none`、`durability=process-memory-only`、`processRestart=false`、`crossProcess=false` |
-| `BLOCK-04-010-13` | Memory stores没有accepted容量上限及满载错误；无限Map/queue违反bounded SDK边界 | ITEM-04 Contract / ACT-010 | 接受第4.3节六个固定上限与`STORAGE_UNAVAILABLE`映射；options不允许caller扩大上限 |
-| `BLOCK-04-010-14` | 未冻结semantic mutation point、phase、occurrence、delegate-error与one-shot语义 | ITEM-04 Contract / ACT-010 | 接受第5.3节16个point IDs、两phase及support table；未知/不支持组合在delegate访问前`RUNTIME_OPTIONS_INVALID` |
-| `BLOCK-04-010-15` | source未定义after-commit receipt loss如何映射回各Application的unknown/reconciliation语义 | 对应 CTR-001～007 + ITEM-04 ACT-010 | 每个accepted Port先给response-loss inspection/error；第4.7节mapping逐项byte-exact引用，不新建公共generic transport error |
-| `BLOCK-04-010-16` | 没有Memory view crash/reopen lifecycle；若保留Map后称“process restart proof”会产生虚假能力声明 | ITEM-04 Contract / ACT-010 | 接受第5.4节`crashAndReopen`，明确只重建application view、保留同进程logical state、丢弃ephemeral waiter，`processRestart=false`永久不变 |
-| `BLOCK-04-010-17` | ACT-009要求Operation/Event/Resource old-or-new consistent window，current source未给Memory adapter如何取得一个generation | ACT-009 `RecoveryStatusSourcePort` owner + ACT-010 coordinator | ACT-009先接受consistent window Port；ACT-010 coordinator实现同一个accepted generation，不做sequential read拼接 |
-| `BLOCK-04-010-18` | accepted Session service需要`SessionRepository`与`SessionEffectsPort`，但ACT-010未冻结claim ledger、opaque provision/destroy、response loss与inspection实现 | ACT-002 source Contract + ACT-010 adapter | byte-exact实现accepted interfaces；不改3-codec/claim/fact算法，不保存key bytes，不声称Keychain/AEAD |
-| `BLOCK-04-010-19` | Operation aggregate repository/lease/API尚无accepted export；无法写Memory Operation store | ACT-003/004 | accepted single aggregate、command fact、CAS/lease/FIFO/recovery API后，ACT-010只实现Port，所有postimage由Domain proposal产生 |
-| `BLOCK-04-010-20` | canonical event store/wake API尚无accepted stream/generation/sequence/cursor/wake semantics | ACT-005/006 | accepted writer/page-reader/subscriber/wake Ports后，Memory adapter共享同codec/cursor且wake不成为event truth |
-| `BLOCK-04-010-21` | ResultResource semantic store尚无accepted staging/chunk/index/manifest/publish/read inspection API | ACT-007 | accepted exact Port后实现bounded plaintext-process-memory test store；不复用SecureContent无read primitive伪装resource store |
-| `BLOCK-04-010-22` | retention reference-close、purge、Host destroy/cleanup、GC lease/cursor Ports尚无acceptedtransaction boundary | ACT-008 | accepted exact Ports后实现同一control revision/ledger/lease；不修改immutable content manifest或顺序delete伪装atomic |
-| `BLOCK-04-010-23` | Recovery capability truth与consistent source没有Memory producer/consumer handshake | ACT-009 + ACT-010 | coordinator只生产accepted safe window；capability truth固定为Memory honest verdict，不伪造Host attestation/command proof |
-| `BLOCK-04-010-24` | 未冻结Memory-only factory/fault/state/parity canonical preimages与digest framing | ITEM-04 Contract / ACT-010 | 接受第4.6节四个domain separator、length framing、sort与safe digest fields；禁止`JSON.stringify`/object enumeration作truth |
-| `BLOCK-04-010-25` | safe inspection shape缺失；raw Map/body/keys/lease token可能被test API泄露 | ITEM-04 Contract / ACT-010 | 接受第5.5节bounded counts/digests/fault observation；inspection永不返回raw record、bytes、paths、secret、token或errors |
-| `BLOCK-04-010-26` | 没有closed parity fixture schema、exact suite registry、case count或source digest pin | ITEM-04 Plan/Contract / ACT-010 fixture owner | 接受第7.1～7.3节：9个predecessor suites共1050 rows + ACT-010 exact96 rows；accepted predecessor digest逐项钉死 |
-| `BLOCK-04-010-27` | 没有candidate-independent oracle与mutation kill list；同一Memory实现自算expected会假绿 | ACT-010 test owner | 接受第7.4节literal oracle与12个mutants；expected不得import candidate constants/reducer/codec/digest helper生成 |
-| `BLOCK-04-010-28` | testing factory、Port、Application三层error precedence没有冻结 | ITEM-04 Contract/Behavior | 接受第4.8节层级；factory只拥有options/capability failure，domain/application错误仍由原CTR唯一owner产生 |
-| `BLOCK-04-010-29` | cancel/timeout未说明；Memory harness若用real timer/sleep会与VirtualClock漂移 | ITEM-04 Behavior / ACT-010 | 接受第4.9节：signal只在accepted seams生效，timeout由consumer+VirtualClock转abort；无hidden timer/auto advance |
-| `BLOCK-04-010-30` | 并发、mutation queue、fault/restart race、subscriber close次序未冻结 | ITEM-04 Behavior / ACT-010 coordinator | 接受第4.5/6节barrier/FIFO/CAS规则；无last-write-wins、busy loop、drop-and-continue或重启后旧view写入 |
-| `BLOCK-04-010-31` | ACT-011尚未说明如何复用相同fixture而不把Memory结果当Rust durability；ACT-014-A testing facade尚未冻结re-export | ACT-011/014-A consumer owner | ACT-011消费fixture/schema但提供native truth；ACT-014-A只从testing subpath re-export accepted factory/types，不暴露internal modules |
-| `BLOCK-04-010-32` | 当前产品树只有accepted Session source；ACT-010 target imports、direct TS argv与source-conformance无法在真实树解析 | ACT-003～009 execution owners | 所有前置accepted并存在exact paths后重新审计import graph、回填SHA、解析第7.7节argv，才可设计评审 |
+| ID | 关闭依据 |
+|---|---|
+| `BLOCK-04-010-01` | WO-003～009 均 `done/accepted`（009 `34e156c`）。本页只 import accepted exports |
+| `BLOCK-04-010-03` | ITEM-02 WO-009 MemoryHost `done/accepted` |
+| `BLOCK-04-010-04` | ITEM-02 WO-010 FaultHost `done/accepted`。本页不扩 FaultHost；semantic 16 point 仍是 ITEM-04 自有词表 |
+| `BLOCK-04-010-05` | ITEM-02 WO-012 VirtualClock `done/accepted` |
+| `BLOCK-04-010-17` | 009 已冻 `RecoveryStatusSourcePort.readWindow` + `snapshotGenerationDigest`。Memory 一次 generation 仍由本页 coordinator 实现 |
+| `BLOCK-04-010-19` | WO-003/004 accepted Operation aggregate / repository |
+| `BLOCK-04-010-20` | WO-005/006 accepted journal / subscribe / wake |
+| `BLOCK-04-010-21` | WO-007 accepted ResultResource semantic store |
+| `BLOCK-04-010-22` | WO-008 accepted retention / purge / GC |
+| `BLOCK-04-010-23` | 009 已冻 classifier / status / capability Port。本页只生产 Memory window + 诚实 verdict |
 
-解锁顺序固定：`WO-003～009 accepted → ITEM-02 WO-009/010/012 accepted → CTR/BEH关闭09～30 → Plan关闭02/06～08 → ACT-011/014 consumer handoff关闭31 → 重pin全部source SHA → design review`。32项全部关闭才可把设计状态改为`ready`；execution还必须等README逐项把真实predecessors标为accepted/ready。
+**已关闭（本轮文档上收）**
+
+| ID | 关闭依据 |
+|---|---|
+| `BLOCK-04-010-02/06/07/08/31` | Plan ACT-010 七文件、ACT-003 + ITEM-02 009/010/012 predecessor、FX-018 唯一 producer、011/014-A handoff |
+| `BLOCK-04-010-09`～`16` / `24` / `25` | `CTR-ITEM-04-015` 表 + Testing Memory composition 节；factory / capability / 16 points / reopen / 容量 / preimage / inspection |
+| `BLOCK-04-010-18` | §4.2：byte-exact 实现 accepted Session Ports；不另建 claim ledger、不存 key bytes |
+| `BLOCK-04-010-26` | 第 7.2 节按 accepted 文件重数 **849**；旧 1050 / 191 / 104 作废 |
+| `BLOCK-04-010-27` | 第 7.4 节独立 oracle + 12 mutants |
+| `BLOCK-04-010-28`～`30` | BEH-012 扩写 + 第 4.8/4.9/6.5 节 |
+| `BLOCK-04-010-32` | 第 7.2 节十一 fixture 完整 SHA；009 三 source SHA |
+
+### 0.2 仍开放
+
+无。`BLOCK-04-010-REVIEW` 已由第二轮 scoped design review `ACCEPT` 关闭。
+
+页首 `ready / done`。本切片已验收，不得再改七文件除非新 WO。
 
 ## 1. 功能与目标
 
@@ -100,8 +96,11 @@ Memory组合必须诚实显示：它可以证明Domain/Application/Port行为对
 | Fact / surface | 唯一 owner | ACT-010角色 |
 |---|---|---|
 | RuntimeIdentity、ClockPort、MemoryHost、FaultHost、VirtualClock | ITEM-02 | read-only import/consumer；不扩其Contract |
+| `ResourceReferenceTxnPort` / `createResourceReferenceMemoryTxn` | ITEM-02 WO-013 | Memory Port 挂在本页 `session-operation.ts`；type-import accepted Port；可实例化 accepted Memory txn，不复制算法、不扩 FaultHost |
 | Session state/codec/application/repository/effects | ACT-001/002 | instantiate accepted service；实现testing Port semantics |
 | Operation/Attempt state/proposal/application/repository | ACT-003/004 | instantiate accepted service；Memory repository只commit accepted proposal |
+| `bindForUse` / `ResultResourceUseBindingPort` | ACT-007-B | kit `resultResources` 必须是 factory 交集类型；不把 bind 写成 `ResultResourceApi` 方法 |
+| `markDispatched({ resourceUse })` same-txn in-use | ACT-004-B | 注入 Memory `ResourceReferenceTxnPort`；无 `resourceUse` 仍走 004 单 CAS |
 | canonical event/sequence/cursor/page | ACT-005 | Memory physical/semantic adapter；不另算sequence/cursor |
 | subscription queue/wake | ACT-006 | Memory wake implementation；wake无event truth |
 | ResultResource staging/manifest/read | ACT-007 | bounded Memory store；不重写manifest/codec |
@@ -116,11 +115,14 @@ Memory组合必须诚实显示：它可以证明Domain/Application/Port行为对
 | Producer | 产物 | ACT-010如何消费 |
 |---|---|---|
 | accepted ACT-002 | `SessionApplicationService`、`SessionRepository`、`SessionEffectsPort`、59-row fixture corpus | exact interface implementation + same fixture |
-| accepted ACT-003/004 | pure Operation/Attempt proposal、`OperationCommandPort`、`OperationQueryApi`、`OperationRepository`、295 rows | no reducer copy；repository commit proposal only |
+| accepted ACT-003 | pure Operation/Attempt proposal、30-row domain fixture | no reducer copy |
+| accepted ACT-004 | `OperationCommandPort`、`OperationQueryApi`、`OperationRepository`、24-row service fixture | Memory repository 只 commit accepted proposal；无 `resourceUse` 仍单 CAS |
+| accepted ACT-007-B | `bindForUse` on `ResultResourceApi & ResultResourceUseBindingPort`、24 rows | kit 可直接调用，禁止 cast |
+| accepted ACT-004-B | `markDispatched({ resourceUse })`、16-row dispatch-use fixture | Memory `ResourceReferenceTxnPort` 同 generation 提交；无 use 不调 txn |
 | accepted ACT-005/006 | journal writer/page reader/subscriber/wake、208 rows | same codec/cursor/sequence + bounded wake |
 | accepted ACT-007/008 | resource/retention APIs and Ports、264 rows | same staging/publish/control/GC behavior |
 | accepted ACT-009 | classifier/status/source/capability APIs、224 rows | one Memory consistent generation + same classifier |
-| accepted ITEM-02 testing sources | MemoryHost/FaultHost/VirtualClock | Host fault cases、deterministic clock与能力诚实对照 |
+| accepted ITEM-02 testing sources | MemoryHost/FaultHost/VirtualClock + `ResourceReferenceTxnPort` | Host fault cases、deterministic clock、能力诚实对照；txn 不扩 FaultHost |
 | ACT-010 | Memory factory/capability/fault/inspection + 96 cross-domain rows | ACT-011 native parity与ACT-014-A testing facade消费 |
 
 ### 2.4 唯一调用链
@@ -130,10 +132,12 @@ test / App adapter
 → createSessionOperationResourceMemory(closed options)
 → exact RuntimeIdentity + ClockPort validation
 → one MemoryCoordinator (owner / generation / queue / fault)
-→ accepted createSessionApplicationService / createOperationService /
+→ accepted createSessionApplicationService / createOperationApplicationService /
    createCanonicalEventJournal / createCanonicalEventSubscriber /
-   createResultResourceApi / createResultResourceRetentionApplication /
-   createRecoveryStatusApi
+   createResultResourceApplicationService / createResultResourceRetentionApplication /
+   createRecoveryClassifier / createRecoveryStatusApi
+→ Memory ResourceReferenceTxnPort (session-operation.ts) injected as optional
+   resourceReferenceTxn；无 resourceUse 仍走 004 单 CAS
 → accepted semantic Ports implemented by internal Memory adapters
 → accepted Domain proposal / codec / canonical preimage
 → coordinator CAS / lease / FIFO / commit generation
@@ -149,20 +153,16 @@ test / App adapter
 
 | Source | SHA-256 | 审计结论 |
 |---|---|---|
-| root `AGENTS.md` | `9ec4f5490330206013503e6967609897809a74f2d4892765831411cf4d5399f5` | testing/Host/owner/WO边界 |
-| `requirements.md` | `01c4215e5a4de6f058185e98ad2c03b7108ee2201b4482e0234cfb8b152c70fc` | G10/R-07/KIT-03/AC-6/AC-24 |
-| `architecture.md` | `7a334b5adb192bc016cc999b157a1a85386071e72ecf255780ac2a394d31e35d` | same-contract Mock、single owner、testing subpath |
-| ITEM-04 Plan | `a023c68912f97416ef29540b8096b68b7c2c007fd90620a88f04096c753106c2` | ACT-010职责正确；dependency/file/fixture gap |
-| ITEM-04 Contract | `2c696f27ba54368fcc9d7d94d87e056e7714560fbde6236cdb03f818bbbe91dd` | production CTR-001～007存在；testing Contract缺失 |
-| ITEM-04 Behavior | `baf57d1350b3d008c969533f2d7fcea477647e8d22e81447eeac05c8876af65e` | BEH-012只有parity原则，无exact行为 |
-| WO-003～009 | `cbb922ee...` / `43cbceca...` / `3b3ae8a0...` / `b8898d18...` / `4a6d4d5a...` / `93d68737...` / `c42b3b60...` | 全部target-only且incomplete/blocked |
-| ITEM-02 WO-009/010/012 | `6716fd42...` / `31a1f1ec...` / `1d3eaf5a...` | design-ready、execution blocked |
-| accepted `session-service.ts` | `fcdbdf5c26c98592192da452da1575a786a7bd4232267ed7d467103622957e34` | 当前唯一accepted application predecessor |
-| accepted `session-repository.ts` | `76f872fbf427732fc73111444a0ab47d48f92e2124771e7fb52435c30a6db85b` | exact SessionRepository source |
-| accepted `session-effects.ts` | `ec6afb3dc1ac92a98b8829eb499ffa4268aa617846df0beb8d7de9a9dda88b62` | exact SessionEffectsPort source |
-| accepted Session fixture/test | `76d85caddc...` / `640a330f5e...` | 59 executable fixture rows；source accepted |
+| WO-009 | `814149cbcc002a36ee6457ac3b9675ccb0b018602068b7fb3fb194f3b5df2278` | recovery classifier/status accepted `34e156c` |
+| `recovery-classifier.ts` | `3694a4bb52beee7cee753be151746eda8cb8cc1f08019fe3dee6068608603656` | 009 classify |
+| `recovery-status.ts` | `65cb799cec5ad2ea8df3bf9ecb04b8a67fbf797e082c6e01cc1f9d81b8fb238a` | 009 inspect |
+| `recovery-status-source.ts` | `55a6470e69fe760a04e01ff7de701fa04bc020f94cdddfb8f04a555f580317e7` | 009 Port |
+| eleven predecessor fixtures | 见第 7.2 节逐项 pin | 849 rows；旧账 1050 作废 |
+| ITEM-04 Plan | `1a8e19f92033756900bcdf30d1519a7f60d1bf0ca3367c28e0f35484f4055c62` | 七文件全路径 + FX-018 |
+| ITEM-04 Contract | `dab3cd9da56172d09fcb7f0dac8337aaa312ea9e10f7dadb4f4bc43cf301a87c` | CTR-015 + bind 交集 + Memory txn |
+| ITEM-04 Behavior | `c9111332b5f25c44edadde52093fd7288fc100e3743e0d4b86cf924d93379a41` | BEH-012 expanded |
 
-省略号仅用于当前审计摘要，不得写入执行pin。解锁review必须对每个accepted source/fixture/test写完整SHA并检查漂移；任一漂移先重审owner/API/fixture counts，再决定是否ready。
+fixture SHA 已是文件字节。Plan/Contract 为本轮纠偏后完整 hex；Behavior 未改。
 
 ### 3.2 target module职责
 
@@ -195,7 +195,7 @@ test / App adapter
 ### 4.2 adapter规则：只实现Port，不实现Domain
 
 - Session：repository只执行accepted codec/CAS/claim/command fact操作；effects只产生opaque memory-test key facts并调用accepted Clock，不保留key bytes。
-- Operation：repository只接收accepted aggregate proposal，重检preimage/lease/fence并一次commit；不能计算transition、Attempt ordinal、terminal或retry eligibility。
+- Operation：repository只接收accepted aggregate proposal，重检preimage/lease/fence并一次commit；不能计算transition、Attempt ordinal、terminal或retry eligibility。无 `resourceUse` 的 `markDispatched` 仍走 004 单 aggregate CAS。有 `resourceUse` 时走 Memory `ResourceReferenceTxnPort.commitDispatchedWithUse`；txn 写出的 `operation.aggregate` 必须在同一 coordinator generation 对 OperationRepository 与 `readWindow` 可见，禁止 004-B test overlay 或先写后读拼接。
 - Event：store调用accepted event encode/decode/cursor helpers；next sequence来自accepted semantic contract，不从array length、Date或consumer cursor推断。
 - Subscription：wake只表示durable position可能advanced；spurious wake合法，queue/capacity/cursor仍由accepted application owner处理。
 - Resource：store保存synthetic copied bytes供read测试，但manifest/chunk/index/preimage由accepted source生产；staging在publish前不可见。
@@ -317,10 +317,11 @@ import type {
   CanonicalEventSubscriber,
 } from "../session/application/event-subscription.js";
 import type { ResultResourceApi } from "../session/application/resource-service.js";
+import type { ResultResourceUseBindingPort } from "../session/ports/resource-prerequisites.js";
 import type {
   ResultResourceRetentionApplication,
 } from "../session/application/resource-retention.js";
-import type { RecoveryStatusApi } from "../session/application/recovery-status.js";
+import type { RecoveryStatusApi } from "../session/ports/recovery-status-source.js";
 
 export type Item04MemoryMutationPointId =
   | "session.effects.provision"
@@ -366,7 +367,7 @@ export interface SessionOperationResourceMemoryApisV1 {
   readonly operationQueries: OperationQueryApi;
   readonly eventJournal: CanonicalEventJournal;
   readonly eventSubscriptions: CanonicalEventSubscriber;
-  readonly resultResources: ResultResourceApi;
+  readonly resultResources: ResultResourceApi & ResultResourceUseBindingPort;
   readonly resourceRetention: ResultResourceRetentionApplication;
   readonly recoveryStatus: RecoveryStatusApi;
 }
@@ -501,13 +502,17 @@ ACT-010内部必须exact实现并type-check以下accepted interfaces，不以sha
 
 | Internal module | exact imported interfaces/factories |
 |---|---|
-| `session-operation.ts` | `SessionRepository`、`SessionEffectsPort`、`OperationRepository`及accepted lease/effects seam |
+| `session-operation.ts` | `SessionRepository`、`SessionEffectsPort`、`OperationRepository`、accepted lease/effects seam、`ResourceReferenceTxnPort`（from `packages/sdk/src/storage/resource-reference-txn.ts`） |
 | `event.ts` | `EventJournalStorePort`、`EventJournalWakePort` |
-| `resource.ts` | `ResultResourceStorePort`、prerequisite Ports、`ResultResourceRetentionStorePort`、`ResultResourcePurgeEffectsPort`、`ResultResourceGcLeasePort`、Session purge capability |
-| `coordinator.ts` | accepted `RecoveryStatusSourcePort`、testing-only capability truth producer、narrow internal mutation coordinator |
-| composition | `createSessionApplicationService`与accepted ACT-004～009 factories |
+| `resource.ts` | `ResultResourceStorePort`、prerequisite Ports（含 `ResultResourceUseBindingPort` type-import）、`ResultResourceRetentionStorePort`、`ResultResourcePurgeEffectsPort`、`ResultResourceGcLeasePort`、Session purge capability |
+| `coordinator.ts` | accepted `RecoveryStatusSourcePort`、testing-only capability truth producer、narrow internal mutation coordinator；txn/repository/`readWindow` 共用一次 generation barrier |
+| composition | `createSessionApplicationService`、`createOperationApplicationService`（optional `resourceReferenceTxn`）、`createCanonicalEventJournal`、`createCanonicalEventSubscriber`、`createResultResourceApplicationService`（返回 `ResultResourceApi & ResultResourceUseBindingPort`）、`createResultResourceRetentionApplication`、`createRecoveryClassifier`、`createRecoveryStatusApi` |
 
 factory/public kit不返回上述Ports。Memory classes不得export；internal modules只exportsource-internal factory symbols给main module。若accepted type method set变化，TypeScript必须fail；禁止`as unknown as`、`any`、generic invoke或`Record<string, unknown>`规避。
+
+`ResourceReferenceTxnPort` 是 849 中 16 行 dispatch-use 与后续 close-uses 的可执行 owner，不是 predecessor-vitest 专属。`session-operation.ts` 必须 type-import 该 Port，并可实例化 accepted `createResourceReferenceMemoryTxn({owner})` 作为 ITEM-02 relation store；禁止复制 txn 状态机或把 SQL/`BEGIN IMMEDIATE` 暴露给 testing 层。每次 `putPublishedHead` / `commitDispatchedWithUse` / `closeAttemptUses` / `preparePublishedPurge` 必须取得与 `readWindow` 相同的 coordinator 一次 generation barrier。txn 写入的 `operation.aggregate` 必须在该 generation 内进入同一 Memory operation record map，使随后的 repository `get` 与 recovery window 看到全 new 或全 old，禁止 004-B test overlay、禁止 sequential torn read。composition 始终构造该 Port 并作为 `createOperationApplicationService` 的 optional `resourceReferenceTxn` 注入。无 `resourceUse` 的 command 仍走 004 单 aggregate CAS，txn method calls=0。有 `resourceUse` 时该 command 的 durable write 是 txn，repository 单 CAS=0。语义 fault point `operation.repository.commit` 覆盖这两种 aggregate 写入，不新增第 17 点，不扩 FaultHost。
+
+`resultResources` 必须是 accepted `createResultResourceApplicationService` 返回值：`ResultResourceApi & ResultResourceUseBindingPort`。24 行 bind suite 在 kit 上直接调用 `bindForUse`；Contract 已写明 bind 不是 `ResultResourceApi` 五方法之一。`RecoveryStatusApi` 只从 `packages/sdk/src/session/ports/recovery-status-source.ts` type-import；`createRecoveryClassifier` 与 `createRecoveryStatusApi` 一并装配，classifier 不外泄到 kit。
 
 ### 5.6 Contract六要素
 
@@ -598,9 +603,9 @@ interface Item04MemoryParityFixtureV1 {
     faultDomain: "prologue:item04-memory-fault:v1";
     stateDomain: "prologue:item04-memory-state:v1";
     parityDomain: "prologue:item04-memory-parity:v1";
-    expectedPredecessorCaseCount: 1050;
+    expectedPredecessorCaseCount: 849;
     expectedLocalCaseCount: 96;
-    expectedTotalCaseCount: 1146;
+    expectedTotalCaseCount: 945;
     mutationCount: 12;
   }>;
   readonly predecessorSuites: readonly PredecessorSuitePinV1[];
@@ -621,7 +626,9 @@ interface PredecessorSuitePinV1 {
     | "result-resource"
     | "resource-retention"
     | "recovery-classifier"
-    | "recovery-status";
+    | "recovery-status"
+    | "result-resource-use-binding"
+    | "operation-dispatch-use";
   readonly fixtureId: string;
   readonly fixtureSchemaVersion: 1;
   readonly caseCount: number;
@@ -696,24 +703,28 @@ interface MemoryParityExpectedV1 {
 }
 ```
 
-Nested `sourceCaseRefs`必须resolve到九个accepted fixture的unique case ID；不能把production command payload复制成open object。`errorCode`必须属于accepted CTR stable set，loader做set membership；`null`只用于不适用字段，禁止missing/extra/explicit undefined。
+Nested `sourceCaseRefs`必须resolve到第 7.2 节十一套 predecessor suite 的 unique case ID（含 bind 24 与 dispatch-use 16）；不能把production command payload复制成open object。`errorCode`必须属于accepted CTR stable set，loader做set membership；`null`只用于不适用字段，禁止missing/extra/explicit undefined。
 
 ### 7.2 predecessor suite registry与exact counts
 
-| suiteId | fixture | exact rows |
-|---|---|---:|
-| `session-service` | `session-service-v1.json`的codec 9 + command 8 + schedules 24 + negative 18 | 59 |
-| `operation-domain` | `operation-attempt-transitions-v1.json` | 191 |
-| `operation-service` | `operation-service-v1.json` | 104 |
-| `event-journal` | `event-journal-v1.jsonl` header外 | 100 |
-| `event-subscription` | `backpressure-v1.json` | 108 |
-| `result-resource` | `result-resource-v1.bundle.json` | 136 |
-| `resource-retention` | `resource-retention-gc-v1.json` | 128 |
-| `recovery-classifier` | `crash-fences-v1.json` | 128 |
-| `recovery-status` | `recovery-status-v1.json` | 96 |
-| total | nine accepted suites | **1050** |
+按 accepted fixture 文件重数（`34e156c` 后）。owners / clockReadings / `bytePatterns` 是 constants，不计 row。旧账 operation-domain 191 / operation-service 104 / 九套 1050 **作废**。
 
-Session owners/clockReadings是fixture constants，不重复计row。每个suite pin必须在predecessor accepted后写literal SHA-256；loader先验证九项exact order、IDs/counts/schema/source versions/digests，再执行任何candidate call。
+| suiteId | fixture | exact rows | sha256 |
+|---|---|---:|---|
+| `session-service` | `session-service-v1.json` codec 9 + command 8 + schedules 24 + negative 18 | 59 | `sha256:76d85caddcdaf31e6b7eb39d78eeabf791a36a2f205a230f4b80ab2faa3bfcb7` |
+| `operation-domain` | `operation-attempt-transitions-v1.json` `cases` | 30 | `sha256:18deca3fa4261e27cc17b4655af348f373419db62f9965f942db38b6b2243697` |
+| `operation-service` | `operation-service-v1.json` `cases` | 24 | `sha256:aa1d4d27e0f03b027d44e0ab2e82eefc9628938ab91be3a53ef442b45fff5b8f` |
+| `event-journal` | `event-journal-v1.jsonl` header 外 | 100 | `sha256:40d798f3237fab48ee9bf27287fbf8b0348454044f120a7b1ef4fb1d9cff28cf` |
+| `event-subscription` | `backpressure-v1.json` | 108 | `sha256:c2101b40dce3374457479cab5e2f7f580b33d2323ff8e68c8c8670f248c0b4c0` |
+| `result-resource` | `result-resource-v1.bundle.json` 六组 case，不含 8 bytePatterns | 136 | `sha256:423eb46bbbc9bb4acdc75f46825ee8b25dc1d4c2724699abaaa70f490c3627ab` |
+| `resource-retention` | `resource-retention-gc-v1.json` | 128 | `sha256:f88e3e5b32f382965585c2512c3f9e9a302566d6a4b98905d998047beedb268c` |
+| `recovery-classifier` | `crash-fences-v1.json` | 128 | `sha256:d1170993b33ada01eb1eb28c57283756df41e03ef832a98d593fcc0a0619a58c` |
+| `recovery-status` | `recovery-status-v1.json` | 96 | `sha256:8044b69445c451b0ae740d64fa62b66c6bcf0e79801011742f5459c6b96e76c0` |
+| `result-resource-use-binding` | `result-resource-use-binding-v1.json`（ACT-007-B） | 24 | `sha256:e38e33ca3fd19a7e5422768533703980e1566119d8e4c95df888dd4b4d45c364` |
+| `operation-dispatch-use` | `operation-dispatch-use-v1.json`（ACT-004-B） | 16 | `sha256:616f88b449a33fbe40c612f57d7ac7a81087a0e947c6014bccf7a183217c796b` |
+| total | eleven accepted suites | **849** | |
+
+007-C seed 4 行是 publish-seed 回归，不进 FX-018 predecessor pin。loader 先验证十一项 exact order、IDs/counts/schema/source versions/digests，再执行任何 candidate call。
 
 ### 7.3 local exact96 cases
 
@@ -722,7 +733,7 @@ Session owners/clockReadings是fixture constants，不重复计row。每个suite
 - `concurrencyCases`: exact `16`。逐一覆盖第6.5节12 races，加different-resource parallel、exact lease expiry、same-command replay、reopen old-view denial。
 - `capabilitySecurityCases`: exact `16`。固定capability object、无encryption/durability/process/cross-process claim、plaintext resource bound、opaque Session key、foreign owner、redaction、capacity、no raw Port。
 - `descriptorMutationCases`: exact `16`。missing/extra/symbol/inherited/accessor/class/array/throwing Proxy/getter0/explicit undefined/caller mutation/output freeze、bad seed/fault pair/occurrence、identity drift、source pin drift。
-- total exact `96`；所有caseId全局unique、UTF-16 code-unit sorted。九suite的1050 rows加本fixture 96 rows，focused parity总执行exact `1146` rows，无skip/todo/only。
+- total exact `96`；所有caseId全局unique、UTF-16 code-unit sorted。十一 suite 的 849 rows 加本 fixture 96 rows，focused parity 总执行 exact `945` rows，无skip/todo/only。
 
 ### 7.4 independent oracle与12 mutation kills
 
@@ -750,7 +761,7 @@ Session owners/clockReadings是fixture constants，不重复计row。每个suite
 
 | 类别 | 最低闭合 |
 |---|---|
-| positive | 九suite全量1050 + 24 composition；same seed byte parity；all application surfaces可调用 |
+| positive | 十一 suite 全量 849 + 24 composition；same seed byte parity；all application surfaces可调用 |
 | negative | 18 Session negatives +各source descriptor corpus +16 local descriptor；owner/capacity/capability/fault fail closed |
 | cancel/timeout | pre-abort、barrier abort、subscription abort、post-commit abort、VirtualClock deadline；real timer call 0 |
 | response loss | every supported before/after point、delegate error、occurrence2、fired pass-through、inspection old/new/unknown |
@@ -773,7 +784,7 @@ packages/sdk/test/fixtures/item-04/memory-parity-v1.json
 packages/sdk/test/item-04/memory-parity.test.ts
 ```
 
-当前Plan只允许其中第一和第七项且漏fixture/internal modules，因此以上allowlist**尚不生效**。解锁前执行者零产品写入。
+Plan ACT-010 已列出同一七文件，并指定 ACT-010 为 `FX-ITEM-04-018` 唯一 producer。本 allowlist 与 Plan 同文，现已生效。执行只改这七个文件。
 
 exact denylist：
 
@@ -809,12 +820,12 @@ vendor-unregistered/**
 ["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-04/memory-parity.test.ts"]
 ```
 
-- timeout `600000 ms`；success exit `0`，exact1146 rows、12/12 mutations detected、no skip/todo/only。
+- timeout `600000 ms`；success exit `0`，exact945 rows、12/12 mutations detected、no skip/todo/only。
 
 #### 7.7.2 direct predecessor regressions
 
 ```json
-["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-04/session-service.test.ts","packages/sdk/test/item-04/operation-state.test.ts","packages/sdk/test/item-04/operation-service.test.ts","packages/sdk/test/item-04/event-journal.test.ts","packages/sdk/test/item-04/event-subscription.test.ts","packages/sdk/test/item-04/result-resource.test.ts","packages/sdk/test/item-04/resource-gc-purge.test.ts","packages/sdk/test/item-04/recovery-classifier.test.ts","packages/sdk/test/item-04/recovery-status.test.ts"]
+["node","node_modules/vitest/vitest.mjs","run","--no-cache","packages/sdk/test/item-04/session-service.test.ts","packages/sdk/test/item-04/operation-state.test.ts","packages/sdk/test/item-04/operation-service.test.ts","packages/sdk/test/item-04/event-journal.test.ts","packages/sdk/test/item-04/event-subscription.test.ts","packages/sdk/test/item-04/result-resource.test.ts","packages/sdk/test/item-04/resource-gc-purge.test.ts","packages/sdk/test/item-04/result-resource-use-binding.test.ts","packages/sdk/test/item-04/operation-dispatch-use.test.ts","packages/sdk/test/item-04/recovery-classifier.test.ts","packages/sdk/test/item-04/recovery-status.test.ts"]
 ```
 
 - timeout `600000 ms`；exit `0`；全部accepted predecessor suite保持原counts且无candidate-specific分支。
@@ -838,7 +849,7 @@ vendor-unregistered/**
 #### 7.7.5 fixture JSON parse / exact counts
 
 ```json
-["node","--input-type=module","--eval","import fs from 'node:fs';const x=JSON.parse(fs.readFileSync('packages/sdk/test/fixtures/item-04/memory-parity-v1.json','utf8'));const keys=['schemaVersion','sourceContractVersion','constants','predecessorSuites','compositionCases','faultRecoveryCases','concurrencyCases','capabilitySecurityCases','descriptorMutationCases'];if(JSON.stringify(Object.keys(x))!==JSON.stringify(keys))throw new Error('root');if(x.schemaVersion!==1||x.sourceContractVersion!=='ACT-ITEM-04-010-target-1')throw new Error('version');const e={compositionCases:24,faultRecoveryCases:24,concurrencyCases:16,capabilitySecurityCases:16,descriptorMutationCases:16};for(const [k,n] of Object.entries(e))if(!Array.isArray(x[k])||x[k].length!==n)throw new Error(k);const suites=['session-service','operation-domain','operation-service','event-journal','event-subscription','result-resource','resource-retention','recovery-classifier','recovery-status'];if(!Array.isArray(x.predecessorSuites)||x.predecessorSuites.length!==9||JSON.stringify(x.predecessorSuites.map(v=>v.suiteId))!==JSON.stringify(suites))throw new Error('suites');const counts=[59,191,104,100,108,136,128,128,96];if(x.predecessorSuites.some((v,i)=>v.caseCount!==counts[i]))throw new Error('suite counts');const ids=Object.keys(e).flatMap(k=>x[k].map(v=>v.caseId));if(ids.length!==96||new Set(ids).size!==96||JSON.stringify(ids)!==JSON.stringify([...ids].sort()))throw new Error('ids');if(x.constants.expectedPredecessorCaseCount!==1050||x.constants.expectedLocalCaseCount!==96||x.constants.expectedTotalCaseCount!==1146||x.constants.mutationCount!==12)throw new Error('constants');"]
+["node","--input-type=module","--eval","import fs from 'node:fs';const x=JSON.parse(fs.readFileSync('packages/sdk/test/fixtures/item-04/memory-parity-v1.json','utf8'));const keys=['schemaVersion','sourceContractVersion','constants','predecessorSuites','compositionCases','faultRecoveryCases','concurrencyCases','capabilitySecurityCases','descriptorMutationCases'];if(JSON.stringify(Object.keys(x))!==JSON.stringify(keys))throw new Error('root');if(x.schemaVersion!==1||x.sourceContractVersion!=='ACT-ITEM-04-010-target-1')throw new Error('version');const e={compositionCases:24,faultRecoveryCases:24,concurrencyCases:16,capabilitySecurityCases:16,descriptorMutationCases:16};for(const [k,n] of Object.entries(e))if(!Array.isArray(x[k])||x[k].length!==n)throw new Error(k);const suites=['session-service','operation-domain','operation-service','event-journal','event-subscription','result-resource','resource-retention','recovery-classifier','recovery-status','result-resource-use-binding','operation-dispatch-use'];if(!Array.isArray(x.predecessorSuites)||x.predecessorSuites.length!==11||JSON.stringify(x.predecessorSuites.map(v=>v.suiteId))!==JSON.stringify(suites))throw new Error('suites');const counts=[59,30,24,100,108,136,128,128,96,24,16];if(x.predecessorSuites.some((v,i)=>v.caseCount!==counts[i]))throw new Error('suite counts');const ids=Object.keys(e).flatMap(k=>x[k].map(v=>v.caseId));if(ids.length!==96||new Set(ids).size!==96||JSON.stringify(ids)!==JSON.stringify([...ids].sort()))throw new Error('ids');if(x.constants.expectedPredecessorCaseCount!==849||x.constants.expectedLocalCaseCount!==96||x.constants.expectedTotalCaseCount!==945||x.constants.mutationCount!==12)throw new Error('constants');"]
 ```
 
 - timeout `30000 ms`；exit `0`。
@@ -877,24 +888,24 @@ vendor-unregistered/**
 
 ### 8.2 design-unlock DoD
 
-- [ ] `DOD-D01` 32个blockers全部由唯一owner关闭，WO-003～009及ITEM-02 WO-009/010/012 accepted。
-- [ ] `DOD-D02` Contract接受第5节byte-exact API/capability/fault/controller/Port binding与第4.6/4.8preimage/error precedence。
-- [ ] `DOD-D03` Behavior接受CAS/FIFO/cancel/timeout/crash/reopen/security与第6.5节12 races。
-- [ ] `DOD-D04` Plan接受ACT-003及ITEM-02三前置、FX-ITEM-04-018 producer和exact七文件allowlist。
-- [ ] `DOD-D05` 九个fixture/source accepted SHA与1050 counts回填；ACT-010 fixture schema/exact96/12mutants评审通过。
-- [ ] `DOD-D06` direct argv在真实accepted tree逐项JSON parse；无phantom path/export。
-- [ ] `DOD-D07` reviewer确认没有第二state/error/digest/cursor/recovery owner后，才可把设计状态改为`ready`。
+- [x] `DOD-D01` 前置 source blockers 已关；`BLOCK-04-010-REVIEW` 已 ACCEPT 关闭。
+- [x] `DOD-D02` Contract 接受 CTR-015 factory/capability/fault/controller。
+- [x] `DOD-D03` Behavior BEH-012 扩写 CAS/cancel/reopen/security。
+- [x] `DOD-D04` Plan 接受七文件、FX-018、ACT-003 与 ITEM-02 三前置。
+- [x] `DOD-D05` 十一 suite SHA 与 **849** counts 已按 accepted fixture 回填；local 96 / 12 mutants 已冻。等待 design review。
+- [x] `DOD-D06` accepted tree 核对：八个 factory 名、`RecoveryStatusApi` 在 `recovery-status-source.ts`、`ResultResourceUseBindingPort` 与 factory 交集、optional `resourceReferenceTxn`、十一 fixture SHA/849、七文件尚未存在。无 phantom path/export。
+- [x] `DOD-D07` 第二轮 review ACCEPT：无第二 state/error/digest/cursor/recovery owner；设计状态 `ready`。
 
 ### 8.3 execution DoD（仅全部解锁后适用）
 
-- [ ] `DOD-E01` git diff exact七文件，无package/production/Host/Rust/docs/lock漂移。
-- [ ] `DOD-E02` testing factory/options/output own keys byte-exact，fresh/deep-frozen/no alias，raw Ports/Map/bytes不可达。
-- [ ] `DOD-E03` Memory adapterstype-check实现accepted interfaces；无reducer/codec/preimage/state table复制。
-- [ ] `DOD-E04` capability永久honest；resource plaintext process-memory与Session opaque test fact边界明确，零false claim。
-- [ ] `DOD-E05` one-shot semantic fault的phase/occurrence/delegate error/receipt loss/inspection全部符合第5.3节，zero auto replay。
-- [ ] `DOD-E06` crashAndReopen只重建view；old view/waiter/fence失效，logical state old-or-new且processRestart=false。
-- [ ] `DOD-E07` exact1050 predecessor rows + exact96 local rows =1146全部通过；12/12 mutations detected，无skip/todo/only。
-- [ ] `DOD-E08` focused/predecessor/ITEM-02 Vitest、ES2024 strict TS、JSON/source/scoped gates全部exit0。
+- [x] `DOD-E01` git diff exact七文件，无package/production/Host/Rust/lock漂移。本 commit 只含七文件与 ITEM-04 本 WO 状态/Contract 文档。
+- [x] `DOD-E02` testing factory/options/output own keys byte-exact，fresh/deep-frozen/no alias，raw Ports/Map/bytes不可达。
+- [x] `DOD-E03` Memory adapters 实现 accepted interfaces；无reducer/codec/preimage/state table复制。
+- [x] `DOD-E04` capability永久honest；resource plaintext process-memory与Session opaque test fact边界明确，零false claim。
+- [x] `DOD-E05` one-shot semantic fault的phase/occurrence/delegate error/receipt loss/inspection全部符合第5.3节，zero auto replay。
+- [x] `DOD-E06` crashAndReopen只重建view；old view/waiter/fence失效，logical state old-or-new且processRestart=false。
+- [x] `DOD-E07` exact849 predecessor rows + exact96 local rows =945全部通过；12/12 mutations detected，无skip/todo/only。
+- [x] `DOD-E08` 7.7.1 `945/945`、7.7.2 `862/862`、7.7.3 `17/17`、7.7.5–7 exit 0。7.7.4 全 argv 撞 accepted production `exactOptionalPropertyTypes`（denylist）；allowlist 七文件 0 error。
 
 ### 8.4 handoff
 
