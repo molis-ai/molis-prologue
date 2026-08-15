@@ -1,0 +1,343 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-009",
+  "cases": [
+    {
+      "id": "CAS-01-create-metadata",
+      "op": "create",
+      "given": "ready-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.01",
+        "metadata": { "enabled": true, "name": "note-01" },
+        "idempotencyKey": "idem.create.01"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "live",
+        "revision": 1,
+        "commandFingerprint": "sha256:d795cf19c71061428ed21e525f5f7f00f3d471840219d70f37fe279a6b507056",
+        "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+        "storeMutationCount": 1
+      }
+    },
+    {
+      "id": "CAS-02-get-live",
+      "op": "get",
+      "given": "ready-def01-live1",
+      "input": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+      "expected": {
+        "status": "ok",
+        "state": "live",
+        "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+      }
+    },
+    {
+      "id": "CAS-03-list-one-page",
+      "op": "list",
+      "given": "ready-def01-live1",
+      "input": {
+        "filter": {
+          "schemaVersion": 1,
+          "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 }
+        },
+        "limit": 50
+      },
+      "expected": {
+        "status": "ok",
+        "itemCount": 1,
+        "state": "live",
+        "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71"
+      }
+    },
+    {
+      "id": "CAS-04-update-a",
+      "op": "update",
+      "given": "ready-def01-live1",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "metadata": { "enabled": false, "name": "note-02" },
+        "idempotencyKey": "idem.update.a"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "live",
+        "revision": 2,
+        "commandFingerprint": "sha256:7e039d5a3518b4baa091a1d4f1e291036854166b79bea15728085545194d4d12",
+        "recordFingerprint": "sha256:78bda7ee288357b8c28a01966bc0f78727cc34e1235de9ef4ae642f2dabc5d41",
+        "storeMutationCount": 1
+      }
+    },
+    {
+      "id": "CAS-05-delete-tombstone",
+      "op": "delete",
+      "given": "ready-def01-live1",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "idem.delete.01"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "tombstone",
+        "revision": 2,
+        "recordFingerprint": "sha256:97d93ac2e5982d8232dfb2fe62bee87260b6f6d0bcb6b1fd711d04e6a5bd3362",
+        "storeMutationCount": 1
+      }
+    },
+    {
+      "id": "CAS-06-get-tombstone",
+      "op": "get",
+      "given": "ready-def01-tomb2",
+      "input": { "kind": "app-data-record", "id": "rec.note.01", "revision": 2 },
+      "expected": {
+        "status": "ok",
+        "state": "tombstone",
+        "recordFingerprint": "sha256:97d93ac2e5982d8232dfb2fe62bee87260b6f6d0bcb6b1fd711d04e6a5bd3362"
+      }
+    },
+    {
+      "id": "CAS-07-list-tombstone",
+      "op": "list",
+      "given": "ready-def01-tomb2",
+      "input": {
+        "filter": {
+          "schemaVersion": 1,
+          "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 }
+        },
+        "limit": 50
+      },
+      "expected": {
+        "status": "ok",
+        "itemCount": 1,
+        "state": "tombstone",
+        "recordFingerprint": "sha256:97d93ac2e5982d8232dfb2fe62bee87260b6f6d0bcb6b1fd711d04e6a5bd3362"
+      }
+    },
+    {
+      "id": "NEG-01-extra-key",
+      "op": "create",
+      "given": "ready-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.01",
+        "metadata": { "enabled": true, "name": "note-01" },
+        "idempotencyKey": "idem.create.01",
+        "note": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issue": { "path": "/<redacted>" },
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "NEG-02-metadata-invalid",
+      "op": "create",
+      "given": "ready-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.01",
+        "metadata": { "enabled": true, "name": "" },
+        "idempotencyKey": "idem.create.01"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issue": { "path": "/metadata/<redacted>" },
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "NEG-03-collection-registered",
+      "op": "create",
+      "given": "registered-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.01",
+        "metadata": { "enabled": true, "name": "note-01" },
+        "idempotencyKey": "idem.create.01"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_ATTACHMENT_MISSING",
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "NEG-04-collection-absent",
+      "op": "create",
+      "given": "empty",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.01",
+        "metadata": { "enabled": true, "name": "note-01" },
+        "idempotencyKey": "idem.create.01"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_COLLECTION_NOT_FOUND",
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "NEG-05-get-absent",
+      "op": "get",
+      "given": "ready-def01",
+      "input": { "kind": "app-data-record", "id": "rec.missing.01", "revision": 1 },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_NOT_FOUND",
+        "message": "APP_DATA_RECORD_NOT_FOUND"
+      }
+    },
+    {
+      "id": "NEG-06-get-cross-owner",
+      "op": "get",
+      "given": "ready-def01-live1",
+      "input": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_NOT_FOUND",
+        "message": "APP_DATA_RECORD_NOT_FOUND"
+      }
+    },
+    {
+      "id": "NEG-07-get-quarantined",
+      "op": "get",
+      "given": "ready-def01-quar2",
+      "input": { "kind": "app-data-record", "id": "rec.note.01", "revision": 2 },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_QUARANTINED"
+      }
+    },
+    {
+      "id": "NEG-08-revision-conflict",
+      "op": "update",
+      "given": "ready-def01-live1",
+      "input": {
+        "recordRef": { "kind": "app-data-record", "id": "rec.note.01", "revision": 2 },
+        "expectedRevision": 2,
+        "metadata": { "enabled": false, "name": "note-02" },
+        "idempotencyKey": "idem.update.a"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_REVISION_CONFLICT",
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "NEG-09-cursor-invalid",
+      "op": "list",
+      "given": "ready-def01-live1",
+      "input": {
+        "filter": {
+          "schemaVersion": 1,
+          "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 }
+        },
+        "limit": 50,
+        "cursor": "not-a-cursor"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_CURSOR_INVALID"
+      }
+    },
+    {
+      "id": "NEG-10-create-on-tombstone",
+      "op": "create",
+      "given": "ready-def01-tomb2",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.01",
+        "metadata": { "enabled": true, "name": "note-01" },
+        "idempotencyKey": "idem.create.reuse"
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "BND-01-limit",
+      "op": "list",
+      "given": "ready-def01-live1",
+      "input": {
+        "filter": {
+          "schemaVersion": 1,
+          "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 }
+        },
+        "limit": 51
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issue": { "path": "/limit" }
+      }
+    },
+    {
+      "id": "REC-01-same-key-replay",
+      "op": "create",
+      "given": "ready-def01-live1",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.01",
+        "metadata": { "enabled": true, "name": "note-01" },
+        "idempotencyKey": "idem.create.01"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "live",
+        "revision": 1,
+        "commandFingerprint": "sha256:d795cf19c71061428ed21e525f5f7f00f3d471840219d70f37fe279a6b507056",
+        "recordFingerprint": "sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71",
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "REC-02-same-key-conflict",
+      "op": "create",
+      "given": "ready-def01-live1",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.01",
+        "metadata": { "enabled": false, "name": "note-02" },
+        "idempotencyKey": "idem.create.01"
+      },
+      "expected": {
+        "status": "error",
+        "code": "IDEMPOTENCY_CONFLICT",
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "CON-01-duplicate-create",
+      "op": "concurrentCreate",
+      "given": "ready-def01",
+      "input": {
+        "first": {
+          "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+          "recordId": "rec.note.01",
+          "metadata": { "enabled": true, "name": "note-01" },
+          "idempotencyKey": "idem.create.a"
+        },
+        "second": {
+          "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+          "recordId": "rec.note.01",
+          "metadata": { "enabled": true, "name": "note-01" },
+          "idempotencyKey": "idem.create.b"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "liveRevision": 1,
+        "loserCode": "APP_DATA_REVISION_CONFLICT"
+      }
+    }
+  ]
+}

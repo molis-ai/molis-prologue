@@ -2,7 +2,7 @@
 
 ## 1. 状态机
 
-ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-draft.4` §0.1 为准。ACT-002 application 派生规则见 §1.3。
+ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-draft.5` §0.1 为准。ACT-002 application 派生规则见 §1.3。ACT-003 persist / event 权威见 §1.4；CRUD application 见 §1.5。
 
 ### 1.1 ACT-ITEM-27-001 collection state
 
@@ -66,6 +66,19 @@ Application 不持久化 Domain collection state row。Admin live definition + p
 
 register/update 在 compile+Domain 失败时 Admin mutation=0。Admin commit 成功后 optional attach；attach 失败不回写 definition，返回 `registered`。进程重启清空 attachment 槽，必须 exact reattach 才回到 `ready`。update 升 `recordSchemaVersion` 在本切片 fail closed（`APP_DATA_MIGRATION_REQUIRED`），不写入 `migration_required` 行。同 fingerprint 非 replay 拒绝。list 不 resolve attachment。本切片不 emit ITEM-04 event，不调用 Admin delete，不发明 Host capability。
 
+### 1.4 ACT-ITEM-27-003 persist / event authority
+
+Application 把 Domain `AppDataRecordEnvelopeV1`（`live` / `tombstone` / `quarantined`）写成 generic `AtomicStorePort` 的普通 consumer kind `app-data-record`。这不是新 Host command、不是 reserved-kind fence、不是 `AppDataCommitPort`。`app-data-record` 与 `ExactRef<"app-data-record">` 对齐，地位与 002 的 `app-data-collection` 相同：走已接受的 `get` / `list` / `commit`。
+
+Domain tombstone envelope 必须作为 AtomicStore **live** value 提交（`value.state="tombstone"` 仍可读）。禁止 `commit({ value: null })`：那是 AtomicStore 物理 tombstone，会丢掉 `lastLiveRef` / `lastLiveFingerprint`。list 只消费 Host 一个 raw page + cursor，禁止跨页填满。codec / preimage / `queryFingerprint` 见 Contract §0.3.4。
+
+本切片不创建 ITEM-04 Operation，不 append event。`CTR-ITEM-27-008` 留后继。CAS / idempotency 复用既有 AtomicStore Port。不发明 Host capability。instance 校验只走 `validateJsonValueAgainstCompiledSchemaV1`；Domain 不解释 keyword。
+
+### 1.5 ACT-ITEM-27-003 metadata CAS application
+
+`createAppDataRecordService` 只在同 owner 的 `ready` + `dataClass="metadata"` collection 上做 create/get/list/update/delete。`registered` 在 Store 前 `APP_DATA_ATTACHMENT_MISSING`。create `secureBody` 恒 `absent`；update `secureAction` 恒 `preserve`。metadata 先 instance 校验再 Domain。`clockMs` 只来自注入 `ClockPort.now().wallTimeMs`。
+
+get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined → `APP_DATA_RECORD_QUARANTINED`；tombstone 返回 Domain envelope；`ref.revision` 必须等于 current。list：只投影当前 collectionId 且 visibility 为 live/tombstone 的一项 raw page；quarantined 丢弃；稀疏页合法。tombstone 不可再 create 同 id。same-key replay 不增 revision。并发同 id create 只有一个 live revision 1。不调用 validator callback，不发 event。
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body

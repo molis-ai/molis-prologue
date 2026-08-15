@@ -1,6 +1,6 @@
 # ITEM-27 AppData Store Contract
 
-Contract version：`1.0.0-draft.4`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
 
 ### 0.1 ACT-ITEM-27-001 Domain boundary（shapes + fixture hex frozen）
 
@@ -1224,6 +1224,254 @@ MIG_2_3.fingerprint = sha256:fb85d982e77330fef4f58f7c357b342768152fbaac5a780397e
 
 Admin 错误映射：`ADMIN_INPUT_INVALID`/`RESOURCE_ALREADY_EXISTS`/`CONTRACT_MISMATCH` → `APP_DATA_COLLECTION_INVALID`；`RESOURCE_NOT_FOUND`/`RESOURCE_TOMBSTONED` → `APP_DATA_COLLECTION_NOT_FOUND`；`REVISION_CONFLICT` → `APP_DATA_REVISION_CONFLICT`；`IDEMPOTENCY_CONFLICT` 保持；`ATTACHMENT_MISSING`/`ATTACHMENT_MISMATCH`/`ATTACHMENT_DUPLICATE` → `APP_DATA_ATTACHMENT_MISSING`。Store/Clock Runtime 错误保持原 owner/code。`message===code`；不回显 owner、schema/body、绝对路径、callback 或 Admin/Host raw cause。
 
+### 0.3 ACT-ITEM-27-003 record CAS application（persist / factory / codec 已冻结）
+
+本小节冻结 record 落盘权威、event 非目标、内部 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。`BLOCK-27-003-02`～`05` 已关。本切片只做 `dataClass="metadata"` 且 `secureBody.presence="absent"` / update `secureAction={kind:"preserve"}`。不激活 `runtime.appData`。
+
+#### 0.3.1 Record persist is a generic AtomicStore consumer
+
+AppData record 的唯一 durable 路径是已接受的 ITEM-02 `AtomicStorePort`（`get` / `list` / `commit`）。这是普通 consumer kind，与 ACT-002 经 Admin 消费 `app-data-collection` 同一 Port。
+
+| 不得发明 | 理由 |
+|---|---|
+| 新 Host command / capability | ITEM-02 没有 AppData Host command；generic Port 已足够 |
+| reserved-kind fence | ITEM-02 reserved kinds 是 `permission-snapshot` 与 `result-resource-*`。generic commit/list 对它们 fail closed。`app-data-record` 不是 reserved kind |
+| `AppDataCommitPort` | `CTR-ITEM-27-005` / ACT-008。003 不得发明，也不得等待 008 |
+
+kind 字面量固定 `app-data-record`，与 `ExactRef<"app-data-record">` 对齐。`owner` 只来自构造注入的 `OwnerScope`。`id` 是 record ExactRef id。`expectedRevision` 走既有 CAS。`value` 是 Domain `AppDataRecordEnvelopeV1`（`live` | `tombstone` | `quarantined`）。
+
+Domain tombstone envelope 必须存成 AtomicStore **live** value（`value.state="tombstone"`）。禁止 `commit({ value: null })`：那会变成 AtomicStore 物理 tombstone，丢掉 `lastLiveRef` / `lastLiveFingerprint`。普通 get/list 仍先走 `inspectAppDataRecordVisibilityV1`。
+
+`list` 只消费 Host 一个 raw page + cursor，与 002 / `CTR-ITEM-02-003` 相同；禁止 Application 循环跨页填满。Host 不解析 Domain predicate：window 是该 owner+kind 的全部 live AtomicStore 行；typed filter 只投影这一页。
+
+测试只允许 `createAtomicStoreKernel` + `createVirtualClock`。不得新增 Host command、第二 Store、或把 Memory 成功称为 Host 加密 / 跨进程 durability。ITEM-06 Admin 不保存 AppData records。
+
+#### 0.3.2 003 不创建 Operation、不 append event
+
+ACT-003 与 ACT-002 相同：不构造 ITEM-04 Operation，不 append event。accepted Operation 需要 `sessionRef`；AppData CRUD 没有 Session。Event payload registry `1` 没有 AppData kind。本切片不要求 ITEM-04 接受 session-less `app_data` payload，也不改 ITEM-04。
+
+`CTR-ITEM-27-008` 仍是后继 mutation/migration/import/export/purge 的目标句，不由 003 实现或消费。
+
+#### 0.3.3 Factory / surface
+
+```ts
+type AppDataRecordApplicationErrorCode =
+  | AppDataApplicationErrorCode
+  | "APP_DATA_RECORD_NOT_FOUND"
+  | "APP_DATA_CURSOR_INVALID";
+
+interface AppDataRecordServiceDepsV1 {
+  readonly owner: OwnerScope;
+  readonly runtimeInstanceId: string;
+  readonly store: AtomicStorePort;
+  readonly clock: ClockPort;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+}
+
+interface AppDataRecordCreateInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly recordId: string;
+  readonly metadata: unknown;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataRecordUpdateInputV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+  readonly metadata: unknown;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataRecordDeleteInputV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataRecordFilterV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+}
+
+interface AppDataRecordListInputV1 {
+  readonly filter: AppDataRecordFilterV1;
+  readonly limit: number;
+  readonly cursor?: string;
+}
+
+interface AppDataRecordMutationReceiptV1 {
+  readonly envelope: AppDataRecordEnvelopeV1;
+  readonly commandFingerprint: AppDataDigest;
+}
+
+function createAppDataRecordEnvelopeCodecV1(): CanonicalStoreCodec<AppDataRecordEnvelopeV1>;
+function computeAppDataRecordQueryFingerprintV1(
+  filter: AppDataRecordFilterV1,
+): AppDataDigest;
+function createAppDataRecordService(
+  input: AppDataRecordServiceDepsV1,
+): AppDataRecordServiceV1;
+
+interface AppDataRecordServiceV1 {
+  create(
+    input: AppDataRecordCreateInputV1,
+  ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
+  update(
+    input: AppDataRecordUpdateInputV1,
+  ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
+  delete(
+    input: AppDataRecordDeleteInputV1,
+  ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
+  get(
+    ref: ExactRef<"app-data-record">,
+  ): Promise<AppDataApplicationResult<AppDataRecordEnvelopeV1>>;
+  list(
+    input: AppDataRecordListInputV1,
+  ): Promise<AppDataApplicationResult<StablePage<AppDataRecordEnvelopeV1>>>;
+}
+```
+
+构造闭集恰好 `owner, runtimeInstanceId, store, clock, collections`。`owner` / `runtimeInstanceId` 只由构造注入。命令不得接受 `appId`、`ownerSubjectId`、Store handle、Host namespace、`secureBody` 或 `secureAction`。create 不接受 `expectedRevision`（Domain 固定 `0`）。get 只接受 `ExactRef<"app-data-record">`。Result 与 Domain 同形 `{status:"ok"|"error"}`；`error.message===error.code`。不进入 `@prologue/sdk` / `@prologue/sdk/app-data`。不调用 collection validator callback。
+
+控制顺序：
+
+1. 先 closed-read。额外 / symbol / inherited / accessor → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`，Store mutation=0。
+2. `collections.get(collectionRef)`（create/list 用输入 ref；update/delete 用 current envelope 的 `collectionRef`）。缺席 / 跨 owner / tombstone → `APP_DATA_COLLECTION_NOT_FOUND`。`state==="registered"` → `APP_DATA_ATTACHMENT_MISSING`。只有 `state==="ready"` 继续。`dataClass!=="metadata"` → `APP_DATA_RECORD_INVALID`，`issue.path="/collectionRef"`。
+3. create/update 的 metadata 先走 `validateJsonValueAgainstCompiledSchemaV1({ value, schema: definition.metadataSchema, limits: APP_DATA_SCHEMA_COMPILE_LIMITS_V1 })`。`status==="invalid"` → `APP_DATA_RECORD_INVALID`，`issue.code=receipt.issues[0].code`，`issue.path=remapIssuePath("/metadata", issues[0].path)`。throw `CONTRACT_MISMATCH` → `APP_DATA_COLLECTION_INVALID`，`issue.code=issueRefs[0].code`，`issue.path=remapIssuePath("/metadataSchema", issueRefs[0].path==="" ? "" : issueRefs[0].path)`。不得调用 `validateJsonValueV1` / `compileContractDefinitionV1` / Domain keyword。valid 臂的 `value` 才进入 Domain command `metadata`。
+4. Domain `clockMs = clock.now().wallTimeMs`。create 的 Domain command 等同 §0.1.9.5 `CMD_CREATE` 形（`secureBody={presence:"absent"}`）。update 等同 `CMD_UPDATE_*` 形且 `secureAction={kind:"preserve"}`。delete 等同 `CMD_DELETE` 形。
+5. 先 `store.get({owner, kind:"app-data-record", id, codec})`。create：current present（含 Domain tombstone）→ 交给 Domain，得到 `APP_DATA_RECORD_INVALID`。get/update/delete：Store `null` → `APP_DATA_RECORD_NOT_FOUND`。decode 后 `validateAppDataRecordEnvelopeV1` 已在 codec 内完成。
+6. get/list/update/delete 先 `inspectAppDataRecordVisibilityV1`。quarantined：get → `APP_DATA_RECORD_QUARANTINED`；list → **从本页投影中丢弃**，不失败整页、不回显 envelope。tombstone：get 返回 envelope；list 保留。get 的 `ref.revision` 必须等于 current envelope revision，否则 `APP_DATA_REVISION_CONFLICT`。跨 owner 与缺席同形 `APP_DATA_RECORD_NOT_FOUND`。
+7. CAS：create `expectedRevision=0`；update/delete 等于当前 live Store/Domain revision。`computeAtomicCommitFingerprint` 作为 `inputFingerprint`；`idempotencyKey` 来自命令。same-key + 同 fingerprint → 原 receipt；same-key 异 value → `IDEMPOTENCY_CONFLICT`。并发同 id create 只有一个 live revision 1；败者 `APP_DATA_REVISION_CONFLICT`。
+8. Domain tombstone 必须 `commit` 为 live value。禁止 `commit(null)`。commit 前失败：Store mutation=0。不创建 Operation，不 append event。
+
+#### 0.3.4 Store codec / preimage
+
+文件：`packages/sdk/src/app-data/application/record-store-codec.ts`。
+
+```text
+kind = "app-data-record"
+codecId = "app-data-record-envelope-v1"
+codecVersion = 1
+APP_DATA_RECORD_QUERY_PREFIX_V1 = "prologue-app-data-record-query-v1\0"
+```
+
+`storedEnvelopeJson` 是 Domain envelope **本身**（含 `ref` / `owner` / `recordFingerprint` 等真实字段），**不是** §0.1.3 的 binding `envelopeProjection`。live 另含 `metadata` + `secureBody`；tombstone 另含 `lastLiveRef` + `lastLiveFingerprint`；quarantined 另含 `sourceValueDigest` + `issues` + `lastValidLive`。
+
+```text
+encode(envelope) = encodeCanonicalJsonValueV1({
+  schemaVersion: 1,
+  value: storedEnvelopeJson(envelope),
+  limits: APP_DATA_PROJECTION_ENCODING_LIMITS_V1,
+}).bytes
+
+decode(bytes) = JSON.parse(UTF8(bytes))
+  → validateAppDataRecordEnvelopeV1
+  → ok envelope，否则 throw
+```
+
+encode/decode 失败由 AtomicStore 映射为 `RUNTIME_OPTIONS_INVALID` / `STORAGE_CORRUPT`。`valueDigest` 是 Store bytes digest，**不是** `recordFingerprint`。不得把 Store `valueDigest` 抄进 fixture expected。
+
+```text
+computeAppDataRecordQueryFingerprintV1(filter) = sha256Digest(
+  UTF8(APP_DATA_RECORD_QUERY_PREFIX_V1)
+  || encodeCanonicalJsonValueV1({
+       schemaVersion: 1,
+       value: { schemaVersion: 1, collectionId: filter.collectionRef.id },
+       limits: APP_DATA_PROJECTION_ENCODING_LIMITS_V1,
+     }).bytes
+)
+```
+
+`queryFingerprint` 只绑定 `collectionId`；`collectionRef.revision` 仅用于 `collections.get`。禁止在 Contract / fixture 发明该 digest 的 hex。
+
+#### 0.3.5 List window
+
+`list.limit` 为整数 `1..min(200, collection.definition.limits.maxPageSize)`。非法 limit → `APP_DATA_RECORD_INVALID`，`issue.path="/limit"`。可选 `cursor` 原样交给 Host。
+
+Host 返回 owner+kind 的一个 raw page（`CTR-ITEM-02-003`：id 升序，同 id 再 revision 升序）。Application 只投影 `envelope.collectionRef.id === filter.collectionRef.id` 且 visibility ∈ `{live,tombstone}` 的项；保持 Host 行序，不重排、不跨页填满。稀疏页（含 0 条）合法；只有 Host `nextCursor` 缺省才表示 raw window 结束。`snapshotDigest` / `nextCursor` 透传 Host。
+
+#### 0.3.6 Error mapping
+
+`application/errors.ts` **只允许追加** `APP_DATA_RECORD_NOT_FOUND`、`APP_DATA_CURSOR_INVALID` 及其 `ERROR_POLICY`（`retry:"never"`, `recovery:"fix_input"`）。不得改 002 已有码。
+
+| 来源 | 映射 |
+|---|---|
+| Domain 错误 | `applicationErrorFromDomain` |
+| instance `invalid` | `APP_DATA_RECORD_INVALID` |
+| instance throw `CONTRACT_MISMATCH` | `APP_DATA_COLLECTION_INVALID` |
+| Store `null` get / 跨 owner | `APP_DATA_RECORD_NOT_FOUND` |
+| Store `REVISION_CONFLICT` | `APP_DATA_REVISION_CONFLICT` |
+| Store `CURSOR_INVALID` 或 cursor 形非法 | `APP_DATA_CURSOR_INVALID` |
+| Store `IDEMPOTENCY_CONFLICT` | 保持 |
+| Store/Clock `STORAGE_*` / `CLOCK_UNSAFE` / `HOST_RESPONSE_INVALID` / `LEASE_LOST` | 保持 Runtime owner/code |
+| collection registered | `APP_DATA_ATTACHMENT_MISSING` |
+| collection 缺席 / tombstone / 跨 owner | `APP_DATA_COLLECTION_NOT_FOUND` |
+
+`message===code`。不回显 owner、metadata/body、绝对路径、schema 值、callback 或 Store/Host raw cause。absent / 跨 owner get 的 expected 必须 byte-equal。
+
+#### 0.3.7 `FX-ITEM-27-009` file schema + 闭表
+
+路径：`packages/sdk/test/item-27/fixtures/record-cas-v1.json`。禁止 UNCOMPUTED。成功 fingerprint **只抄**下列 §0.1.9.6 literal；禁止抄 `CMD-04`、禁止发明 `queryFingerprint` / `valueDigest` hex、禁止从 candidate 回填。
+
+```text
+CMD-01.commandFingerprint = sha256:d795cf19c71061428ed21e525f5f7f00f3d471840219d70f37fe279a6b507056
+CMD-02.commandFingerprint = sha256:7e039d5a3518b4baa091a1d4f1e291036854166b79bea15728085545194d4d12
+REC-01.recordFingerprint = sha256:006cd60a4e45daa44fa89a85a8f0d50ac53f447de221cc66e17f53aa34254e71
+REC-02.recordFingerprint = sha256:78bda7ee288357b8c28a01966bc0f78727cc34e1235de9ef4ae642f2dabc5d41
+REC-03.recordFingerprint = sha256:97d93ac2e5982d8232dfb2fe62bee87260b6f6d0bcb6b1fd711d04e6a5bd3362
+```
+
+```ts
+interface AppDataRecordFixtureFileV1 {
+  readonly schemaVersion: 1;
+  readonly fixtureId: "FX-ITEM-27-009";
+  readonly cases: readonly AppDataRecordFixtureCaseV1[];
+}
+
+interface AppDataRecordFixtureCaseV1 {
+  readonly id: string;
+  readonly op: "create" | "get" | "list" | "update" | "delete" | "concurrentCreate";
+  readonly given:
+    | "empty"
+    | "registered-def01"
+    | "ready-def01"
+    | "ready-def01-live1"
+    | "ready-def01-tomb2"
+    | "ready-def01-quar2";
+  readonly input: unknown;
+  readonly expected: AppDataRecordFixtureExpectedV1;
+}
+```
+
+Harness（test only）：`OWNER` / `OWNER_OTHER` / `CLOCK2` / `CLOCK3` / `REC_ID` / `META` / `META_B` 同 §0.1.9.2；`RUNTIME_ID`、`createVirtualClock` seed、`createAtomicStoreKernel` `cursorEpoch` 同 §0.2.4。同一 kernel 先跑 002 production registry 种 collection，再构造 `createAppDataRecordService`。`ready-def01` = `REG-01` 配方。`ready-def01-live1` = 其后 `clock.restart({wallTimeMs:CLOCK2, monotonicMs:CLOCK2})` + `CREATE_01`。`ready-def01-tomb2` = live1 后 `clock.restart` 到 `CLOCK3` + `DELETE_01`。`ready-def01-quar2` = live1 后用 **production codec** 提交 Domain `CMD_QUARANTINE` next（test-only plant；无 production quarantine API）；不得断言 `REC-04` hex。update/delete 在 live1 上于 `CLOCK3` 执行。
+
+`CREATE_01` = `{collectionRef:REF1, recordId:REC_ID, metadata:META, idempotencyKey:"idem.create.01"}`。`UPDATE_A` = `{recordRef:recordRef(1), expectedRevision:1, metadata:META_B, idempotencyKey:"idem.update.a"}`。`DELETE_01` = `{recordRef:recordRef(1), expectedRevision:1, idempotencyKey:"idem.delete.01"}`。`LIST_01` = `{filter:{schemaVersion:1, collectionRef:REF1}, limit:50}`。`REF1` / `recordRef` 同 §0.1.9.2 / §0.2.4。
+
+`RECORD_NOT_FOUND` expected 闭集：`{status:"error", code:"APP_DATA_RECORD_NOT_FOUND", message:"APP_DATA_RECORD_NOT_FOUND"}`。
+
+| id | op | given | input | expected |
+|---|---|---|---|---|
+| `CAS-01-create-metadata` | create | ready-def01 | `CREATE_01` @ `CLOCK2` | ok；`live` / `1`；`commandFingerprint`=CMD-01；`recordFingerprint`=REC-01；`storeMutationCount=1` |
+| `CAS-02-get-live` | get | ready-def01-live1 | `recordRef(1)` | ok；`live`；REC-01 |
+| `CAS-03-list-one-page` | list | ready-def01-live1 | `LIST_01` | ok；一页一条 live；REC-01 |
+| `CAS-04-update-a` | update | ready-def01-live1 | `UPDATE_A` @ `CLOCK3` | ok；`live` / `2`；CMD-02；REC-02 |
+| `CAS-05-delete-tombstone` | delete | ready-def01-live1 | `DELETE_01` @ `CLOCK3` | ok；`tombstone` / `2`；REC-03；**不**抄 CMD-04 |
+| `CAS-06-get-tombstone` | get | ready-def01-tomb2 | `recordRef(2)` | ok；`tombstone`；REC-03 |
+| `CAS-07-list-tombstone` | list | ready-def01-tomb2 | `LIST_01` | ok；一页一条 tombstone；REC-03 |
+| `NEG-01-extra-key` | create | ready-def01 | `CREATE_01` + own key `note:true` | `APP_DATA_RECORD_INVALID`；`issue.path="/<redacted>"`；`storeMutationCount=0` |
+| `NEG-02-metadata-invalid` | create | ready-def01 | `CREATE_01` 但 `metadata={enabled:true,name:""}` | `APP_DATA_RECORD_INVALID`；`issue.path="/metadata/<redacted>"`；mutation=0 |
+| `NEG-03-collection-registered` | create | registered-def01 | `CREATE_01` | `APP_DATA_ATTACHMENT_MISSING`；mutation=0 |
+| `NEG-04-collection-absent` | create | empty | `CREATE_01` | `APP_DATA_COLLECTION_NOT_FOUND`；mutation=0 |
+| `NEG-05-get-absent` | get | ready-def01 | `{kind:"app-data-record",id:"rec.missing.01",revision:1}` | `RECORD_NOT_FOUND` |
+| `NEG-06-get-cross-owner` | get | ready-def01-live1 + service(`OWNER_OTHER`) | `recordRef(1)` | `RECORD_NOT_FOUND`（与上一行同形） |
+| `NEG-07-get-quarantined` | get | ready-def01-quar2 | current quarantined exact ref | `APP_DATA_RECORD_QUARANTINED` |
+| `NEG-08-revision-conflict` | update | ready-def01-live1 | `UPDATE_A` 但 `expectedRevision=2` 且 `recordRef.revision=2` | `APP_DATA_REVISION_CONFLICT`；mutation=0 |
+| `NEG-09-cursor-invalid` | list | ready-def01-live1 | `LIST_01` + `cursor="not-a-cursor"` | `APP_DATA_CURSOR_INVALID` |
+| `NEG-10-create-on-tombstone` | create | ready-def01-tomb2 | `CREATE_01` 但 `idempotencyKey="idem.create.reuse"` | `APP_DATA_RECORD_INVALID`；mutation=0 |
+| `BND-01-limit` | list | ready-def01-live1 | `LIST_01` 但 `limit=51` | `APP_DATA_RECORD_INVALID`；`issue.path="/limit"` |
+| `REC-01-same-key-replay` | create | ready-def01-live1 | 与 `CAS-01` 同一 `CREATE_01` | ok；原 receipt；`revision=1`；mutation=0 |
+| `REC-02-same-key-conflict` | create | ready-def01-live1 | 同 `idem.create.01` 但 `metadata=META_B` | `IDEMPOTENCY_CONFLICT`；mutation=0 |
+| `CON-01-duplicate-create` | concurrentCreate | ready-def01 | 两个 create 同 `recordId`；`idem.create.a` / `idem.create.b` | 恰好一个 live `revision=1`；败者 `APP_DATA_REVISION_CONFLICT` |
 ## 1. Public types
 
 本节与第2节是后继 public facade 的 target surface，不由 ACT-001/002 激活。ACT-002 已提供 raw `JsonSchema` → Domain compiled definition 的单向 compile/validate；WO-009 不得让 public raw input 直达 Domain reducer。
@@ -1312,6 +1560,8 @@ Runtime 启动按 exact collection revision 验证 schema、migration chain、li
 
 `CreateAppDataInput<T>` 包含 exact collection ref、typed metadata、可选 `SecureBodyInput`、idempotency key。`UpdateAppDataInput<T>` 包含 exact record ref、expectedRevision、typed replacement/patch、secure body action `preserve | replace | purge` 与 key。`list` 只接受 typed filter/sort 白名单、bounded limit 和 opaque cursor；默认稳定键由 collection contract 固定。跨 owner get 与不存在返回相同安全形态。
 
+ACT-003 application 切片以 §0.3 为准；本条仍是后继 public facade 目标句，不是 003 的 implementation Contract。
+
 ### CTR-ITEM-27-004 — Secure body/header commit
 
 Secure body 先在 Host 中以 owner/AAD/idempotency staging，未发布 stage 不可读；随后 record header 与 exact `SecureContentRef` 原子提交。header commit 前崩溃只留下可 GC orphan；header commit 后 ref 必须可读。无法证明 header commit 时 Operation 进入 `reconciliation_required`，不得重写 body 或创建第二 record。
@@ -1329,6 +1579,8 @@ interface AppDataCommitPort {
 
 Batch 的 collection 数、mutation 数、metadata/body bytes 均受 collection/Host 上限。所有 header mutations 在一个 Host atomic boundary 中提交；任一 validation/CAS 失败时 header 全部不变，staged secure bodies 变 orphan。Host 不声明 atomic batch capability 时返回 unavailable，不退化为逐条 last-write-wins。
 
+ACT-003 不得发明或等待本 Port。record 单行 CAS 走 §0.3 generic `AtomicStorePort`。
+
 ### CTR-ITEM-27-006 — Schema migration
 
 Migration 是有 lease/fence 的 Operation。每一步输入 exact source/target schema 与 attachment fingerprint，输出逐 record receipt、quarantine refs 和 collection version commit。迁移器必须 deterministic/idempotent；同一 record 只从一个完整 version 迁到下一个。坏 record 可隔离，但是否允许 collection 以 `ready_with_quarantine` 开放由 migration policy 预先冻结，不能运行时猜测。
@@ -1340,6 +1592,8 @@ Export 输出 versioned manifest 与 encrypted `ResultResourceRef`，列出 coll
 ### CTR-ITEM-27-008 — Operation, event and recovery
 
 所有 mutation/migration/import/export/purge 复用 ITEM-04 Operation/Attempt。公开事件只含 collection/record refs、revision、计数、bytes、state、hash 和 cause/resource refs。terminal replay 不重做 Host write；dispatch 结果未知只由 receipt/fingerprint 对账。
+
+ACT-003 不实现本条：不创建 Operation、不 append event。本条留后继 WO。
 
 ### CTR-ITEM-27-009 — Stable errors
 

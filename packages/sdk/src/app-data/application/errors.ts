@@ -12,7 +12,9 @@ import type {
 export type AppDataApplicationErrorCode =
   | AppDataDomainErrorCode
   | "APP_DATA_COLLECTION_NOT_FOUND"
-  | "APP_DATA_ATTACHMENT_MISSING";
+  | "APP_DATA_ATTACHMENT_MISSING"
+  | "APP_DATA_RECORD_NOT_FOUND"
+  | "APP_DATA_CURSOR_INVALID";
 
 export interface AppDataApplicationError extends Error {
   readonly code: AppDataApplicationErrorCode;
@@ -52,6 +54,8 @@ const ERROR_POLICY = Object.freeze({
   IDEMPOTENCY_CONFLICT: Object.freeze({ retry: "never" as const, recovery: "fix_input" as const }),
   APP_DATA_COLLECTION_NOT_FOUND: Object.freeze({ retry: "never" as const, recovery: "fix_input" as const }),
   APP_DATA_ATTACHMENT_MISSING: Object.freeze({ retry: "after_refresh" as const, recovery: "refresh_ref" as const }),
+  APP_DATA_RECORD_NOT_FOUND: Object.freeze({ retry: "never" as const, recovery: "fix_input" as const }),
+  APP_DATA_CURSOR_INVALID: Object.freeze({ retry: "never" as const, recovery: "fix_input" as const }),
 });
 
 class AppDataApplicationErrorImpl extends Error implements AppDataApplicationError {
