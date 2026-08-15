@@ -18,6 +18,7 @@
 | 2 | [WO-ITEM-27-002](./work-orders/WO-ITEM-27-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-27-003](./work-orders/WO-ITEM-27-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
+| 4A | [WO-ITEM-27-004-A](./work-orders/WO-ITEM-27-004-A.md) | `ready` | `done` |
 | 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `ready` | `done` |
 | 5A | [WO-ITEM-27-005-A](./work-orders/WO-ITEM-27-005-A.md) | `ready` | `done` |
 | 6 | [WO-ITEM-27-006](./work-orders/WO-ITEM-27-006.md) | `ready` | `done` |
@@ -40,6 +41,8 @@
 
 `WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
 
+`WO-ITEM-27-004-A` 已 `done/accepted`：004 可选接入 006-B 同一 fence。focused 7/7，004/006-D 回归 11/11。review Blocker/P1=`0/0`。未注入时 004 行为不变。
+
 `WO-ITEM-27-005` 已 `done/accepted`：metadata-only bounded atomic batch。focused 13/13，001–004 回归 153/153。review Blocker/P1=`0/0`。缺 capability → `APP_DATA_BATCH_UNSUPPORTED`。不发明 `AppDataCommitPort`，不对 batch header 逐条 `store.commit`。
 
 `WO-ITEM-27-005-A` 已 `done/accepted`：005 `commit` 可选接入 006-B 同一 fence。focused 7/7，005/006-B 回归 26/26。review Blocker/P1=`0/0`。
@@ -52,4 +55,4 @@
 
 `WO-ITEM-27-006-D` 已 `done/accepted`：scan/applyFence 接受全部 ready dataClass；isolate 仍只 metadata。focused 3/3，006/006-B 回归 26/26。review Blocker/P1=`0/0`。解锁后继 004 fence。
 
-`WO-ITEM-27-007` 已 `done/accepted`（第一刀）：只读 export inventory。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。不写 ResultResource，不 import/purge。008–011 仍 blocked。
+`WO-ITEM-27-007` 已 `done/accepted`（第一刀）：只读 export inventory。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。不写 ResultResource，不 import/purge。008–011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。

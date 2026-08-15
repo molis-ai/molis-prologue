@@ -1503,6 +1503,7 @@ interface AppDataSecureRecordCommitDepsV1 {
   readonly clock: ClockPort;
   readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
   readonly secureContent: SecureContentHostPort;
+  readonly fence?: AppDataCompatibilityFencePortV1;
 }
 
 interface AppDataSecureBodyPlaintextV1 {
@@ -1549,7 +1550,7 @@ interface AppDataSecureRecordCommitServiceV1 {
 }
 ```
 
-构造闭集恰好六字段。`owner` / `runtimeInstanceId` 只来自构造。命令不得接受 `appId`、Store handle、plaintext 回显字段、`secureAction` 字面（replace/purge 由方法决定）。不进入 `@prologue/sdk`。get/list/delete 仍用 003。不调用 `SecureContentHostPort.write`。
+构造闭集恰好七字段，其中 `fence` 可选（ACT-004-A）。缺省时 create/replace/purge 行为与 004 accepted 测试逐字相同。`owner` / `runtimeInstanceId` 只来自构造。命令不得接受 `appId`、Store handle、plaintext 回显字段、`secureAction` 字面（replace/purge 由方法决定）。不进入 `@prologue/sdk`。get/list/delete 仍用 003。不调用 `SecureContentHostPort.write`。
 
 AAD 字面：`app-data:{collectionId}:{recordId}`，必须通过 accepted `isValidAad`。`beginStage` / `publish` 的 `idempotencyKey` 使用命令 key（operation tag 由 Host 隔离）。
 
@@ -1558,13 +1559,14 @@ AAD 字面：`app-data:{collectionId}:{recordId}`，必须通过 accepted `isVal
 1. closed-read。extra/symbol/accessor → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`；SecureContent=0、Store=0。
 2. `collections.get`。缺席/跨 owner/tombstone → `APP_DATA_COLLECTION_NOT_FOUND`。`registered` → `APP_DATA_ATTACHMENT_MISSING`。非 `ready` → `APP_DATA_MIGRATION_REQUIRED`。`dataClass==="metadata"` → `APP_DATA_RECORD_INVALID`，`issue.path="/collectionRef"`。只允许 `secure_content | mixed`。
 3. metadata 先走 003 同一 `validateJsonValueAgainstCompiledSchemaV1`。create/replace 的 plaintext：`Uint8Array` 长度 `1..definition.limits.maxSecureBodyBytes`（且 ≤65536）。越界 → `APP_DATA_RECORD_INVALID`，`issue.path="/secureBody"`。若 `secureBodySchema.presence==="present"`，UTF-8 JSON parse 后对 schema instance 校验；非法 → `APP_DATA_RECORD_INVALID`，`issue.path="/secureBody/<redacted>"`。校验失败不得 `beginStage`。
-4. create/replace：`secureContent.beginStage({owner,aad,secret:{plaintext},idempotencyKey})`。`HOST_COMMAND_MISSING` / `HOST_CAPABILITY_MISSING` / `SECURE_CONTENT_UNAVAILABLE` → `APP_DATA_SECURE_CONTENT_UNAVAILABLE`，Store=0。成功 ref 必须 `revision===1`。不得 `authorizeUse` 该 unpublished ref。
-5. Domain reduce：create 的 `secureBody={presence:"present",ref}`；replace 的 `secureAction={kind:"replace",secureBodyRef}`；purge 的 `secureAction={kind:"purge"}`（purge **跳过** stage/publish）。`clockMs=clock.now().wallTimeMs`。
-6. header `store.commit` 一次 CAS；`value` 是 Domain envelope；禁止 `commit(null)`。成功前 get/list 仍是旧 header。
-7. header 成功后 create/replace 必须 `publish({owner,ref,expectedRevision:ref.revision,idempotencyKey})`。publish 失败或 header commit 抛 `STORAGE_CORRUPT` / `HOST_RESPONSE_INVALID` / 无法证明是否提交 → `APP_DATA_RECONCILIATION_REQUIRED`。不得自动再 `commit` / `beginStage`。same-key + 同 fingerprint 且 header 已提交、stage 已 publish：返回原 receipt（response-loss），不算 automatic replay of a new mutation。
-8. header 前失败/取消：header 旧值；unpublished orphan 可 `listUnpublished` + `destroy`；004 **不**自动 destroy。
-9. same-key 异 fingerprint → `IDEMPOTENCY_CONFLICT`。并发同 `expectedRevision` 只有一个新 header。
-10. 成功 envelope 的 `secureBody` 只含 ref；JS / log / fixture / error 无 plaintext、key、ciphertext、DEK。
+4. 若注入 `fence`，在 `beginStage` / header `store.commit` 之前 `await fence.assertWritable(collectionRef)`。失败原样返回；SecureContent=0、Store=0。未注入则跳过。purge 同样在 header commit 前 enforce。
+5. create/replace：`secureContent.beginStage({owner,aad,secret:{plaintext},idempotencyKey})`。`HOST_COMMAND_MISSING` / `HOST_CAPABILITY_MISSING` / `SECURE_CONTENT_UNAVAILABLE` → `APP_DATA_SECURE_CONTENT_UNAVAILABLE`，Store=0。成功 ref 必须 `revision===1`。不得 `authorizeUse` 该 unpublished ref。
+6. Domain reduce：create 的 `secureBody={presence:"present",ref}`；replace 的 `secureAction={kind:"replace",secureBodyRef}`；purge 的 `secureAction={kind:"purge"}`（purge **跳过** stage/publish）。`clockMs=clock.now().wallTimeMs`。
+7. header `store.commit` 一次 CAS；`value` 是 Domain envelope；禁止 `commit(null)`。成功前 get/list 仍是旧 header。
+8. header 成功后 create/replace 必须 `publish({owner,ref,expectedRevision:ref.revision,idempotencyKey})`。publish 失败或 header commit 抛 `STORAGE_CORRUPT` / `HOST_RESPONSE_INVALID` / 无法证明是否提交 → `APP_DATA_RECONCILIATION_REQUIRED`。不得自动再 `commit` / `beginStage`。same-key + 同 fingerprint 且 header 已提交、stage 已 publish：返回原 receipt（response-loss），不算 automatic replay of a new mutation。
+9. header 前失败/取消：header 旧值；unpublished orphan 可 `listUnpublished` + `destroy`；004 **不**自动 destroy。
+10. same-key 异 fingerprint → `IDEMPOTENCY_CONFLICT`。并发同 `expectedRevision` 只有一个新 header。
+11. 成功 envelope 的 `secureBody` 只含 ref；JS / log / fixture / error 无 plaintext、key、ciphertext、DEK。
 
 #### 0.4.3 Error mapping
 
@@ -1597,6 +1599,21 @@ Harness：002 registry 种 `dataClass="secure_content"`、`secureBodySchema.pres
 | `REC-01-stage-then-header-crash` | beginStage 后、commit 前抛 | 旧 header；listUnpublished 含 orphan；replay 不自动 commit |
 | `REC-02-header-unknown` | commit 抛 `STORAGE_CORRUPT` | `APP_DATA_RECONCILIATION_REQUIRED`；不第二 commit |
 | `CON-01-one-header` | 同 expectedRevision 两 replace | 恰好一个新 header |
+
+#### 0.4.5 ACT-ITEM-27-004-A secure commit fence
+
+004 create/replace/purge 使用与 003/005-A 同一可选 `AppDataCompatibilityFencePortV1`。006-D 已允许对 `secure_content` collection `applyFence`。缺省零行为变化。注入后：步骤 3 成功之后、`beginStage` / header commit 之前调用 `assertWritable`。
+
+`FX-ITEM-27-016`=`packages/sdk/test/item-27/fixtures/secure-commit-fence-v1.json`。`fixtureId==="FX-ITEM-27-016"`。root 恰好 `schemaVersion,fixtureId,cases`。禁止 UNCOMPUTED / 发明 hex。不得改 `secure-record-commit-v1.json`。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-create-open` | secure collection applyFence open + create | ok；stage=1；header=1 |
+| `NEG-01-create-older` | secure v3 + planted v1 + applyFence + create | `APP_DATA_MIGRATION_REQUIRED`；stage=0；store=0 |
+| `NEG-02-create-newer` | secure v1 + planted v4 + applyFence + create | `APP_DATA_COLLECTION_INCOMPATIBLE`；stage=0；store=0 |
+| `CAS-02-no-fence` | 不注入 fence + create | 与 004 `CAS-01` 同形 ok |
+| `NEG-03-extra-before-fence` | extra key + older fence | `APP_DATA_RECORD_INVALID`；stage=0 |
+| `CAS-03-get-after-older` | older fence 后 003 get planted v1 | 旧 header 仍可读 |
 
 ### 0.5 ACT-ITEM-27-005 bounded atomic batch（metadata 第一刀）
 

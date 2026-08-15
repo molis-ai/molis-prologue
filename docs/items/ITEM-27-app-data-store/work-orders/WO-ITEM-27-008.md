@@ -11,9 +11,16 @@
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
+**不可开始开发。** 不得标 `ready/ready`。Plan `ACT-008` 的单一 outcome 是窄 `AppDataCommitPort` **和** Host adapter，前置含 `CTR-ITEM-12-005`。
 
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+| 精确 blocker | Owner | 状态 |
+|---|---|---|
+| `CTR-ITEM-12-005` 未冻 | ITEM-12 | 12-005 页首 `incomplete/blocked`；`BLOCK-12-005-03` Host sandbox topology、`04` ITEM-10 dispatch/fence 仍开 |
+| `app-data@1` 未登记 | ITEM-02 | 27 不得发明 Host command/capability；`02-015` 明确不加 `app-data@1` |
+| 第二 writer | ITEM-27 | 003/005/006 已用 generic `AtomicStorePort` kind `app-data-record` 写同一批行 |
+| Rust `app_data/**` | ITEM-02 + 27 | 只写 TS Memory 不是本 ACT |
+
+Memory-only 门面若要另开，必须是新的 `008-A` 切片并 N/A Host；不能把本 stub 标 ready。10-002 / 12-005 / 13-004 不得借本页标 ready。
 
 ## 1. 功能与目标
 

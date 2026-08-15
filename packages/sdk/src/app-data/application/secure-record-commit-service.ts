@@ -43,7 +43,10 @@ import {
   APP_DATA_RECORD_KIND,
   createAppDataRecordEnvelopeCodecV1,
 } from "./record-store-codec.js";
-import type { AppDataRecordMutationReceiptV1 } from "./app-data-service.js";
+import type {
+  AppDataCompatibilityFencePortV1,
+  AppDataRecordMutationReceiptV1,
+} from "./app-data-service.js";
 
 export interface AppDataSecureRecordCommitDepsV1 {
   readonly owner: OwnerScope;
@@ -52,6 +55,7 @@ export interface AppDataSecureRecordCommitDepsV1 {
   readonly clock: ClockPort;
   readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
   readonly secureContent: SecureContentHostPort;
+  readonly fence?: AppDataCompatibilityFencePortV1;
 }
 
 export interface AppDataSecureBodyPlaintextV1 {
@@ -281,6 +285,7 @@ export function createAppDataSecureRecordCommitService(
   const clock = input.clock;
   const collections = input.collections;
   const secureContent = input.secureContent;
+  const fence = input.fence;
   const codec = createAppDataRecordEnvelopeCodecV1();
 
   async function requireReadySecureCollection(
@@ -358,6 +363,13 @@ export function createAppDataSecureRecordCommitService(
     return okApplication(inspected.value.envelope);
   }
 
+  async function ensureWritable(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<true>> {
+    if (fence === undefined) return okApplication(true);
+    return fence.assertWritable(collectionRef);
+  }
+
   async function stageBody(
     collectionId: string,
     recordId: string,
@@ -433,6 +445,8 @@ export function createAppDataSecureRecordCommitService(
       definition.secureBodySchema,
     );
     if (body.status === "error") return errorApplication(body.error);
+    const writable = await ensureWritable(parsed.value.collectionRef);
+    if (writable.status === "error") return errorApplication(writable.error);
     const staged = await stageBody(
       definition.collectionId,
       parsed.value.recordId,
@@ -519,6 +533,8 @@ export function createAppDataSecureRecordCommitService(
       definition.secureBodySchema,
     );
     if (body.status === "error") return errorApplication(body.error);
+    const writable = await ensureWritable(visible.value.collectionRef);
+    if (writable.status === "error") return errorApplication(writable.error);
     const staged = await stageBody(
       definition.collectionId,
       visible.value.ref.id,
@@ -596,6 +612,8 @@ export function createAppDataSecureRecordCommitService(
     const definition = collection.value.snapshot.definition;
     const metadata = validateMetadata(parsed.value.metadata, definition.metadataSchema);
     if (metadata.status === "error") return errorApplication(metadata.error);
+    const writable = await ensureWritable(visible.value.collectionRef);
+    if (writable.status === "error") return errorApplication(writable.error);
     const clockMs = clock.now().wallTimeMs;
     const reduced = reduceAppDataRecordV1({
       current: { presence: "present", envelope: visible.value },
