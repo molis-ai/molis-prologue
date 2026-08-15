@@ -35,13 +35,14 @@
 | 19 | [WO-ITEM-02-008-A](./work-orders/WO-ITEM-02-008-A.md) | `ready` | `done` |
 | 20 | [WO-ITEM-02-008-B](./work-orders/WO-ITEM-02-008-B.md) | `ready` | `done` |
 | 21 | [WO-ITEM-02-008-C](./work-orders/WO-ITEM-02-008-C.md) | `ready` | `done` |
-| 22 | [WO-ITEM-02-009](./work-orders/WO-ITEM-02-009.md) | `ready` | `done` |
-| 23 | [WO-ITEM-02-009-A](./work-orders/WO-ITEM-02-009-A.md) | `ready` | `done` |
-| 24 | [WO-ITEM-02-010](./work-orders/WO-ITEM-02-010.md) | `ready` | `done` |
-| 25 | [WO-ITEM-02-011](./work-orders/WO-ITEM-02-011.md) | `ready` | `blocked` |
-| 26 | [WO-ITEM-02-012](./work-orders/WO-ITEM-02-012.md) | `ready` | `done` |
-| 27 | [WO-ITEM-02-013](./work-orders/WO-ITEM-02-013.md) | `ready` | `done` |
-| 28 | [WO-ITEM-02-014](./work-orders/WO-ITEM-02-014.md) | `ready` | `done` |
+| 22 | [WO-ITEM-02-008-D](./work-orders/WO-ITEM-02-008-D.md) | `ready` | `done` |
+| 23 | [WO-ITEM-02-009](./work-orders/WO-ITEM-02-009.md) | `ready` | `done` |
+| 24 | [WO-ITEM-02-009-A](./work-orders/WO-ITEM-02-009-A.md) | `ready` | `done` |
+| 25 | [WO-ITEM-02-010](./work-orders/WO-ITEM-02-010.md) | `ready` | `done` |
+| 26 | [WO-ITEM-02-011](./work-orders/WO-ITEM-02-011.md) | `ready` | `blocked` |
+| 27 | [WO-ITEM-02-012](./work-orders/WO-ITEM-02-012.md) | `ready` | `done` |
+| 28 | [WO-ITEM-02-013](./work-orders/WO-ITEM-02-013.md) | `ready` | `done` |
+| 29 | [WO-ITEM-02-014](./work-orders/WO-ITEM-02-014.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -64,6 +65,8 @@ WO-ITEM-02-008 revision 3 已完成并通过独立交叉复审：Contract rc.23 
 WO-ITEM-02-008-A docs-only topology delegation已`ready/done/accepted`：它委托的WO-ITEM-13-001 union22与后继WO-ITEM-13-002 exact3现均已`done/accepted`；20/7、default16、root4、真实selected/cancel Gate4，以及private `root_guard`注册与physical revalidation均已验收。未新建第三topology WO，shared `lib.rs`长期owner仍是ITEM-02；008-A本身仍只是docs-only delegation，产品实现与验收分别归WO-ITEM-13-001/002。
 
 WO-ITEM-02-008-B docs-only topology delegation已`ready/done/accepted`：产品allowlist为空；它登记optional `policy-receipt@1`、三个typed commands与独立`prologue-host:policy-receipt` opt-in ACL，保持accepted default16与authorized-root root4逐项不变，并把exact 20-file产品union一次性委托给WO-ITEM-12-008。该委托已在WO-ITEM-13-001/002均`done/accepted`、root guard完成`lib.rs`注册与20/7回归后，由WO-ITEM-12-008完整实现并`done/accepted`，accepted topology现为23/8；sandbox、Effect/fence仍未被该委托实现，caller decision/AtomicStore row仍不能充当Host authority。
+
+WO-ITEM-02-008-D 是 docs-only file-read topology **delegation**，页首 `ready/ready`：产品 allowlist 为空；已冻结 `file-read@1`、四 command/method、`prologue-host:file-read`、008-C 式 internal `createTauriFileReadPort`（无 `PrologueHost` field、无完整 FilePort），且与 default16/root4/receipt3/relation4 disjoint。accepted topology 仍为 27/9。一次产品实现委托给 WO-ITEM-13-003；`BLOCK-13-003-02` 现可关闭。
 
 WO-ITEM-02-008-C docs-only topology delegation已`ready/done/accepted`：产品allowlist为空；它为WO-ITEM-12-009 `BLOCK-12-009-05`剩余relation半边登记optional `permission-snapshot-relation@1`、exact publish/get/reference-inspect/guarded-tombstone四命令、独立opt-in ACL与marker/edge/guard SQLite truth。后继WO-ITEM-12-009-A已修正CTR-006/011、完整实现union31并`done/accepted`，accepted topology现为27/9，default16/root4/receipt3保持不变；typed get、reserved-kind fence、single transaction、retained/legacy replay与Admin真实reference truth均已验收。Release/GC、context-current与完整snapshot aggregate仍不在该切片；registration/codec保持`1/1`，exact legacy no-active prepared只在edges0/head absent时收口同一command，不构成generic migration/adopt。
 
