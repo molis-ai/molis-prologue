@@ -26,7 +26,7 @@
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
 | 12 | [WO-ITEM-04-007-B](./work-orders/WO-ITEM-04-007-B.md) | `ready` | `done` |
-| 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `ready` |
+| 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `done` |
 | 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-04-010](./work-orders/WO-ITEM-04-010.md) | `incomplete` | `blocked` |
@@ -57,7 +57,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-007-B` 已 `done / accepted`：metadata-only `bindForUse`、first-occurrence max32、same-Session published、foreign/absent/purged 同形、expired/unavailable/integrity 分码、真实 `bodyReadsDuringBind` spy。focused 28/28，007 回归 142/142。不实现 fence/purge/in-use，不把 ITEM-03 WO-009 标 ready，不关闭 `BLOCK-03-009-04`。
 
-`WO-ITEM-04-004-B` 现为 `ready / ready`：`WO-ITEM-02-013` 已交付一次 `BEGIN IMMEDIATE` 的 resource-reference txn。本页实现 `markDispatched` + optional `resourceUse` 接到该 Port。不实现 008 purge，不发明 multi-record AtomicStore，不把 ITEM-03 WO-009 标 ready（仍等本页 accepted）。
+`WO-ITEM-04-004-B` 已 `done / accepted`：optional `resourceUse` 接到 `ResourceReferenceTxnPort.commitDispatchedWithUse`；无 use 仍走 004 单 CAS。focused 21/21，004 回归 32/32，review Blocker/P1=`0/0`。`unknown` 持有 in-use，enter unknown 不 close，reconcile/settle 离开 holding 时同事务 close。不实现 008 purge，不发明 multi-record AtomicStore，不把 ITEM-03 WO-009 标 ready（维护者本页 accepted 后关 `BLOCK-03-009-04`）。
 
 Historical product integration checkpoint发现的ACT-007唯一source-graph P1也已完成同一WO correction并`done/accepted`：`resource-service.ts`删除Application→Host type import，改用source-private `ReturnType<typeof validateClockReading>`；`ClockReading`声明owner、`ResourceStorePort`类型、wire/durable facts、fixture和runtime行为不变。Production architecture=`ARCHITECTURE_VALID`、ResultResource focused=`142/142`、direct strict与source/scoped gates全绿，fresh review Blocker/P1/P2=`0/0/0`。
 

@@ -6,7 +6,9 @@
 |---|---|
 | Item / Action | `ITEM-04` / `ACT-ITEM-04-004-B` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+
+**最终验收：`ACCEPT`。** focused 21/21；004 回归 32/32；review Blocker/P1=`0/0`。`unknown` 持有 in-use；enter unknown 不 close，reconcile 到 terminal 同事务 close。不改 ITEM-03 WO-009 页首。
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-04 Contract `1.0.0-rc.14` / Behavior `1.0.0-rc.15` / Plan `1.0.0-rc.14` / 007-B use-guard preimage `1` / `FX-ITEM-04-023` `1` |
 | 直接前置 | `WO-ITEM-04-004` `done/accepted`；`WO-ITEM-04-007-B` `done/accepted`（`e91d855`） |
@@ -253,10 +255,10 @@ denylist：Domain 三文件、007 六文件 + 007-B 四文件、008 五文件、
 
 Definition of Done（仅 `01` 关闭且实现后）：
 
-- [ ] 五文件 only；Domain / 007 / 008 / ITEM-02 Contract byte-identical。
-- [ ] 有 `resourceUse` 时恰好一次 `commitDispatchedWithUse`；无第二次 Atomic commit。
-- [ ] purge-vs-fence 单 winner 由真实 txn/barrier 证明，不是 JS latch。
-- [ ] 不改 ITEM-03 WO-009 页首；accepted 后由维护者关 `BLOCK-03-009-04`。
+- [x] 五文件 only；Domain / 007 / 008 / ITEM-02 Contract byte-identical。
+- [x] 有 `resourceUse` 时恰好一次 `commitDispatchedWithUse`；无第二次 Atomic commit。
+- [x] purge-vs-fence 单 winner 由真实 txn/barrier 证明，不是 JS latch。
+- [x] 不改 ITEM-03 WO-009 页首；accepted 后由维护者关 `BLOCK-03-009-04`。
 
 ## 9. 开工顺序
 

@@ -524,6 +524,10 @@ const AGGREGATE_CODEC: CanonicalStoreCodec<OperationStoredRecordV1> = Object.fre
   },
 });
 
+export function encodeOperationStoredRecordV1(input: OperationStoredRecordV1): Uint8Array {
+  return canonicalBytes(input);
+}
+
 function copyEnvelope(
   input: StoredEnvelope<OperationStoredRecordV1>,
   namespaceDigest: `sha256:${string}`,

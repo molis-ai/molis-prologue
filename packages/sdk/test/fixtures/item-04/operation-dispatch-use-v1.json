@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-024",
+  "sourceContractVersion": "1.0.0-rc.14+use-relation.1",
+  "constants": {
+    "maxBindRefs": 32,
+    "useRelationVersion": 1,
+    "owner": {
+      "appId": "prologue.fixture",
+      "ownerSubjectId": "fixture-owner"
+    },
+    "sessionRef": {
+      "kind": "session",
+      "id": "session-main",
+      "revision": 1
+    },
+    "u001": {
+      "ref": {
+        "kind": "result-resource",
+        "id": "resource-one",
+        "revision": 1
+      },
+      "kind": "binary",
+      "mediaType": "application/octet-stream",
+      "byteLength": 1,
+      "contentDigest": "sha256:559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "manifestDigest": "sha256:7a1c632a8efcf518e98e62b2538da2008f26f66a4b46843e9048cea451672332",
+      "useGuardDigest": "sha256:06440c4e2b9c9ce764e47d5510c7ec9d481c24aef6dfc0cd1740e5296b6b58cb",
+      "batchGuardDigest": "sha256:f84be841412716ec8c3a746f4742fd20a39a04696ea20eba989c79c3ebe84869"
+    }
+  },
+  "cases": [
+    {
+      "caseId": "D-001",
+      "scenario": "no-resource-use",
+      "expected": {
+        "result": "ok",
+        "disposition": "applied",
+        "fenceCalls": 0,
+        "closeCalls": 0,
+        "atomicCommitsDuringDispatch": 1,
+        "inspect": "none",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-002",
+      "scenario": "single-ref",
+      "expected": {
+        "result": "ok",
+        "disposition": "applied",
+        "fenceCalls": 1,
+        "atomicCommitsDuringDispatch": 0,
+        "inspect": "in-use",
+        "opened": 1,
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-003",
+      "scenario": "thirty-two-refs",
+      "expected": {
+        "result": "ok",
+        "disposition": "applied",
+        "fenceCalls": 1,
+        "atomicCommitsDuringDispatch": 0,
+        "inspect": "in-use",
+        "opened": 32,
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-004",
+      "scenario": "u001-hex",
+      "expected": {
+        "result": "ok",
+        "disposition": "applied",
+        "fenceCalls": 1,
+        "atomicCommitsDuringDispatch": 0,
+        "inspect": "in-use",
+        "opened": 1,
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-005",
+      "scenario": "expired",
+      "expected": {
+        "result": "error",
+        "code": "OPERATION_RESOURCE_EXPIRED",
+        "fenceCalls": 1,
+        "atomicCommitsDuringDispatch": 0,
+        "inspect": "none",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-006",
+      "scenario": "absent",
+      "expected": {
+        "result": "error",
+        "code": "OPERATION_RESOURCE_STALE",
+        "fenceCalls": 1,
+        "atomicCommitsDuringDispatch": 0,
+        "inspect": "none",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-007",
+      "scenario": "purged",
+      "expected": {
+        "result": "error",
+        "code": "OPERATION_RESOURCE_STALE",
+        "fenceCalls": 1,
+        "atomicCommitsDuringDispatch": 0,
+        "inspect": "none",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-008",
+      "scenario": "guard-drift",
+      "expected": {
+        "result": "error",
+        "code": "RECONCILIATION_REQUIRED",
+        "fenceCalls": 0,
+        "atomicCommitsDuringDispatch": 0,
+        "inspect": "none",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-009",
+      "scenario": "purge-first",
+      "expected": {
+        "result": "error",
+        "code": "OPERATION_RESOURCE_STALE",
+        "fenceCalls": 1,
+        "atomicCommitsDuringDispatch": 0,
+        "inspect": "none",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-010",
+      "scenario": "fence-first",
+      "expected": {
+        "result": "ok",
+        "disposition": "applied",
+        "fenceCalls": 1,
+        "purgeCode": "RESOURCE_IN_USE",
+        "inspect": "in-use",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-011",
+      "scenario": "response-loss",
+      "expected": {
+        "result": "ok",
+        "disposition": "replayed",
+        "fenceCalls": 1,
+        "atomicCommitsDuringDispatch": 0,
+        "inspect": "in-use",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-012",
+      "scenario": "settle-close",
+      "expected": {
+        "result": "ok",
+        "disposition": "applied",
+        "closeCalls": 1,
+        "inspect": "none",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-013",
+      "scenario": "invalid-empty",
+      "expected": {
+        "result": "error",
+        "code": "OPERATION_INVALID",
+        "fenceCalls": 0,
+        "clockCalls": 0,
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-014",
+      "scenario": "invalid-duplicate",
+      "expected": {
+        "result": "error",
+        "code": "OPERATION_INVALID",
+        "fenceCalls": 0,
+        "clockCalls": 0,
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-015",
+      "scenario": "same-key-replay",
+      "expected": {
+        "result": "ok",
+        "disposition": "replayed",
+        "fenceCalls": 1,
+        "inspect": "in-use",
+        "openVerifiedRead": 0
+      }
+    },
+    {
+      "caseId": "D-016",
+      "scenario": "idempotency-conflict",
+      "expected": {
+        "result": "error",
+        "code": "IDEMPOTENCY_CONFLICT",
+        "fenceCalls": 1,
+        "inspect": "in-use",
+        "openVerifiedRead": 0
+      }
+    }
+  ]
+}

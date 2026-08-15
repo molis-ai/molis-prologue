@@ -15,6 +15,14 @@ import {
   type OperationStoredEnvelope,
   type OperationStoredRecordV1,
 } from "../ports/operation-repository.js";
+import { computeResultResourceBatchGuardDigest } from "../domain/result-resource.js";
+import type { ResultResourceUseBinding } from "../ports/resource-prerequisites.js";
+import {
+  createOperationDispatchUseFence,
+  type OperationDispatchResourceUseV1,
+  type ResourceUsePurposeV1,
+} from "../ports/resource-use.js";
+import type { ResourceReferenceTxnPort } from "../../storage/resource-reference-txn.js";
 import {
   copyExactRefArrayForDomain,
   copyExactRefForDomain,
@@ -71,6 +79,7 @@ export interface MarkDispatchedInput {
   readonly dispatchFingerprint: `sha256:${string}`;
   readonly resolutionReceiptRef?: string;
   readonly idempotencyKey: string;
+  readonly resourceUse?: OperationDispatchResourceUseV1;
 }
 
 export interface MarkReceivingInput {
@@ -221,7 +230,16 @@ type OperationServiceErrorCode =
   | "IDEMPOTENCY_CONFLICT"
   | "RECONCILIATION_REQUIRED"
   | "RETRY_NOT_SAFE"
-  | "OPERATION_LIMIT_EXCEEDED";
+  | "OPERATION_LIMIT_EXCEEDED"
+  | "OPERATION_RESOURCE_STALE"
+  | "OPERATION_RESOURCE_EXPIRED"
+  | "OPERATION_RESOURCE_UNAVAILABLE";
+
+type OperationServiceSafeContext = Readonly<{
+  operationRef?: ExactRef<"operation">;
+  attemptRef?: ExactRef<"attempt">;
+  resourceRef?: ExactRef<"result-resource">;
+}>;
 
 type CommandBinding = Readonly<{
   kind: OperationCommandKindV1;
@@ -239,6 +257,8 @@ type ExistingCommand = Readonly<{
   operationRef: ExactRef<"operation">;
   attemptRef?: ExactRef<"attempt">;
   createCommand(nowMs: number): OperationAttemptCommandV1;
+  resourceUse?: OperationDispatchResourceUseV1;
+  closeOpenUsesOnLeave?: boolean;
 }>;
 
 const TEXT_ENCODER = new TextEncoder();
@@ -263,6 +283,24 @@ const OPERATION_STATES: readonly OperationState[] = Object.freeze([
   "reconciliation_required",
 ]);
 const ZERO_DIGEST = `sha256:${"0".repeat(64)}` as const;
+const RESOURCE_USE_PURPOSES: readonly ResourceUsePurposeV1[] = Object.freeze([
+  "model-input",
+  "function-input",
+  "tool-input",
+  "artifact-read",
+  "export",
+]);
+const RESOURCE_KINDS = Object.freeze(["text", "binary", "json", "multimodal", "evidence"] as const);
+const BINDING_KEYS = Object.freeze([
+  "ref",
+  "sessionRef",
+  "kind",
+  "mediaType",
+  "byteLength",
+  "contentDigest",
+  "manifestDigest",
+  "useGuardDigest",
+]);
 const EVENT_KIND_BY_COMMAND = Object.freeze({
   "mark-receiving": "operation.mark_receiving",
   "settle-attempt": "operation.settle_attempt",
@@ -277,18 +315,28 @@ class OperationServiceError extends Error {
   readonly retry = "never" as const;
   readonly recovery: "fix_input" | "retry_with_current_state" | "reduce_input";
   readonly currentRevision?: number;
+  readonly safeContext?: OperationServiceSafeContext;
 
-  constructor(code: OperationServiceErrorCode, currentRevision?: number) {
+  constructor(
+    code: OperationServiceErrorCode,
+    currentRevision?: number,
+    safeContext?: OperationServiceSafeContext,
+  ) {
     super(code);
     this.code = code;
     this.recovery = code === "OPERATION_LIMIT_EXCEEDED"
       ? "reduce_input"
       : code === "REVISION_CONFLICT" || code === "OPERATION_NOT_FOUND" ||
-          code === "ATTEMPT_NOT_FOUND" || code === "RECONCILIATION_REQUIRED"
+          code === "ATTEMPT_NOT_FOUND" || code === "RECONCILIATION_REQUIRED" ||
+          code === "OPERATION_RESOURCE_STALE" || code === "OPERATION_RESOURCE_EXPIRED" ||
+          code === "OPERATION_RESOURCE_UNAVAILABLE"
         ? "retry_with_current_state"
         : "fix_input";
     if (currentRevision !== undefined) {
       this.currentRevision = currentRevision;
+    }
+    if (safeContext) {
+      this.safeContext = safeContext;
     }
     Object.defineProperty(this, "stack", {
       configurable: false,
@@ -300,8 +348,12 @@ class OperationServiceError extends Error {
   }
 }
 
-function fail(code: OperationServiceErrorCode, currentRevision?: number): never {
-  throw new OperationServiceError(code, currentRevision);
+function fail(
+  code: OperationServiceErrorCode,
+  currentRevision?: number,
+  safeContext?: OperationServiceSafeContext,
+): never {
+  throw new OperationServiceError(code, currentRevision, safeContext);
 }
 
 function invalid(): never {
@@ -325,29 +377,78 @@ function ownMethod<T>(input: unknown, key: string): T | undefined {
   return typeof value === "function" ? value as T : undefined;
 }
 
+function copySafeRef<K extends "operation" | "attempt" | "result-resource">(
+  input: unknown,
+  kind: K,
+): ExactRef<K> | undefined {
+  return copyExactRefForDomain(input, kind);
+}
+
+function copySafeContext(error: unknown): OperationServiceSafeContext | undefined {
+  const raw = ownData(error, "safeContext");
+  if (raw === undefined) {
+    return undefined;
+  }
+  const operationRef = copySafeRef(ownData(raw, "operationRef"), "operation");
+  const attemptRef = copySafeRef(ownData(raw, "attemptRef"), "attempt");
+  const resourceRef = copySafeRef(ownData(raw, "resourceRef"), "result-resource");
+  if (!operationRef && !attemptRef && !resourceRef) {
+    return undefined;
+  }
+  return Object.freeze({
+    ...(operationRef ? { operationRef } : {}),
+    ...(attemptRef ? { attemptRef } : {}),
+    ...(resourceRef ? { resourceRef } : {}),
+  });
+}
+
 function normalizeFailure(error: unknown): Error {
+  if (error instanceof OperationServiceError) {
+    return error;
+  }
   const code = ownData(error, "code");
+  const safeContext = copySafeContext(error);
   if (code === "REVISION_CONFLICT") {
     const currentRevision = ownData(error, "currentRevision");
     return typeof currentRevision === "number" && Number.isInteger(currentRevision) &&
         !Object.is(currentRevision, -0) && currentRevision >= 0 && currentRevision <= 2_147_483_647
-      ? new OperationServiceError("REVISION_CONFLICT", currentRevision)
+      ? new OperationServiceError("REVISION_CONFLICT", currentRevision, safeContext)
       : createRuntimeHostError("STORAGE_CORRUPT");
+  }
+  if (code === "RESOURCE_NOT_FOUND") {
+    return new OperationServiceError("OPERATION_RESOURCE_STALE", undefined, safeContext);
+  }
+  if (code === "RESOURCE_EXPIRED") {
+    return new OperationServiceError("OPERATION_RESOURCE_EXPIRED", undefined, safeContext);
+  }
+  if (code === "RESOURCE_IN_USE") {
+    return new OperationServiceError("OPERATION_RESOURCE_STALE", undefined, safeContext);
   }
   if (
     code === "OPERATION_INVALID" || code === "OPERATION_NOT_FOUND" ||
     code === "ATTEMPT_NOT_FOUND" || code === "INVALID_TRANSITION" ||
     code === "IDEMPOTENCY_CONFLICT" || code === "RECONCILIATION_REQUIRED" ||
-    code === "RETRY_NOT_SAFE" || code === "OPERATION_LIMIT_EXCEEDED"
+    code === "RETRY_NOT_SAFE" || code === "OPERATION_LIMIT_EXCEEDED" ||
+    code === "OPERATION_RESOURCE_STALE" || code === "OPERATION_RESOURCE_EXPIRED" ||
+    code === "OPERATION_RESOURCE_UNAVAILABLE"
   ) {
-    return new OperationServiceError(code);
+    return new OperationServiceError(code, undefined, safeContext);
+  }
+  if (code === "RUNTIME_OPTIONS_INVALID") {
+    return ownData(error, "name") === "ResourceReferenceTxnError"
+      ? new OperationServiceError("OPERATION_INVALID", undefined, safeContext)
+      : createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
   }
   if (
     code === "LEASE_HELD" || code === "LEASE_LOST" || code === "CLOCK_UNSAFE" ||
-    code === "STORAGE_CORRUPT" || code === "STORAGE_UNAVAILABLE" ||
-    code === "CURSOR_INVALID" || code === "HOST_RESPONSE_INVALID"
+    code === "STORAGE_CORRUPT" || code === "CURSOR_INVALID" || code === "HOST_RESPONSE_INVALID"
   ) {
     return createRuntimeHostError(code);
+  }
+  if (code === "STORAGE_UNAVAILABLE") {
+    return ownData(error, "name") === "ResourceReferenceTxnError"
+      ? new OperationServiceError("OPERATION_RESOURCE_UNAVAILABLE", undefined, safeContext)
+      : createRuntimeHostError("STORAGE_UNAVAILABLE");
   }
   return createRuntimeHostError("STORAGE_UNAVAILABLE");
 }
@@ -571,6 +672,133 @@ function receipt(
   });
 }
 
+function copyResourceUseBinding(input: unknown): ResultResourceUseBinding | undefined {
+  const snapshot = readClosedDataObject(input, BINDING_KEYS);
+  if (!snapshot) {
+    return undefined;
+  }
+  const ref = copyExactRefForDomain(snapshotValue(snapshot, "ref"), "result-resource");
+  const sessionRef = copyExactRefForDomain(snapshotValue(snapshot, "sessionRef"), "session");
+  const kind = snapshotValue(snapshot, "kind");
+  const mediaType = snapshotValue(snapshot, "mediaType");
+  const byteLength = snapshotValue(snapshot, "byteLength");
+  const contentDigest = snapshotValue(snapshot, "contentDigest");
+  const manifestDigest = snapshotValue(snapshot, "manifestDigest");
+  const useGuardDigest = snapshotValue(snapshot, "useGuardDigest");
+  if (
+    !ref ||
+    !sessionRef ||
+    typeof kind !== "string" ||
+    !(RESOURCE_KINDS as readonly string[]).includes(kind) ||
+    typeof mediaType !== "string" ||
+    TEXT_ENCODER.encode(mediaType).byteLength < 1 ||
+    TEXT_ENCODER.encode(mediaType).byteLength > 256 ||
+    typeof byteLength !== "number" ||
+    !Number.isInteger(byteLength) ||
+    Object.is(byteLength, -0) ||
+    byteLength < 0 ||
+    !isDomainFingerprint(contentDigest) ||
+    !isDomainFingerprint(manifestDigest) ||
+    !isDomainFingerprint(useGuardDigest)
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    ref,
+    sessionRef,
+    kind: kind as ResultResourceUseBinding["kind"],
+    mediaType,
+    byteLength,
+    contentDigest,
+    manifestDigest,
+    useGuardDigest,
+  });
+}
+
+function copyResourceUse(input: unknown): OperationDispatchResourceUseV1 | undefined {
+  const snapshot = readClosedDataObject(input, ["purpose", "bindings", "batchGuardDigest"]);
+  if (!snapshot) {
+    return undefined;
+  }
+  const purpose = snapshotValue(snapshot, "purpose");
+  const batchGuardDigest = snapshotValue(snapshot, "batchGuardDigest");
+  const bindingsRaw = snapshotValue(snapshot, "bindings");
+  if (
+    typeof purpose !== "string" ||
+    !(RESOURCE_USE_PURPOSES as readonly string[]).includes(purpose) ||
+    !isDomainFingerprint(batchGuardDigest) ||
+    !Array.isArray(bindingsRaw) ||
+    Object.getPrototypeOf(bindingsRaw) !== Array.prototype ||
+    bindingsRaw.length < 1 ||
+    bindingsRaw.length > 32
+  ) {
+    return undefined;
+  }
+  const ownKeys = Reflect.ownKeys(bindingsRaw);
+  const expectedKeys = Array.from({ length: bindingsRaw.length }, (_, index) => String(index));
+  expectedKeys.push("length");
+  if (ownKeys.length !== expectedKeys.length || ownKeys.some((key) => !expectedKeys.includes(String(key)))) {
+    return undefined;
+  }
+  const bindings: ResultResourceUseBinding[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < bindingsRaw.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(bindingsRaw, String(index));
+    const binding = descriptor && "value" in descriptor && descriptor.enumerable === true
+      ? copyResourceUseBinding(descriptor.value)
+      : undefined;
+    if (!binding) {
+      return undefined;
+    }
+    const key = `${binding.ref.id}\0${binding.ref.revision}`;
+    if (seen.has(key)) {
+      return undefined;
+    }
+    seen.add(key);
+    bindings.push(binding);
+  }
+  return Object.freeze({
+    purpose: purpose as ResourceUsePurposeV1,
+    bindings: Object.freeze(bindings),
+    batchGuardDigest,
+  });
+}
+
+function attemptLeavesOpenUse(
+  current: OperationStoredEnvelope,
+  next: OperationStoredRecordV1["operation"],
+  attemptRef: ExactRef<"attempt"> | undefined,
+): boolean {
+  if (!attemptRef) {
+    return false;
+  }
+  const previous = current.record.operation.attempts.find((candidate) => candidate.id === attemptRef.id);
+  const after = next.attempts.find((candidate) => candidate.id === attemptRef.id);
+  if (!previous || !after) {
+    return false;
+  }
+  const holdsUse = (state: string): boolean =>
+    state === "dispatched" || state === "receiving" || state === "unknown";
+  return holdsUse(previous.state) && !holdsUse(after.state);
+}
+
+function recomputeBatchGuard(
+  namespaceDigest: `sha256:${string}`,
+  sessionRef: ExactRef<"session">,
+  resourceUse: OperationDispatchResourceUseV1,
+): `sha256:${string}` | undefined {
+  try {
+    return computeResultResourceBatchGuardDigest(Object.freeze({
+      ownerScopeDigest: namespaceDigest,
+      purpose: resourceUse.purpose,
+      sessionRef,
+      useGuardDigests: Object.freeze(resourceUse.bindings.map((binding) => binding.useGuardDigest)),
+    }));
+  } catch {
+    return undefined;
+  }
+}
+
 function findAttempt(
   current: OperationStoredEnvelope,
   ref: ExactRef<"attempt"> | undefined,
@@ -623,17 +851,35 @@ export function createOperationApplicationService(input: Readonly<{
   runtimeIdentity: RuntimeIdentity;
   repository: OperationRepository;
   effects: OperationEffectsPort;
+  resourceReferenceTxn?: ResourceReferenceTxnPort;
 }>): OperationApplicationService {
-  const factory = readClosedDataObject(input, ["runtimeIdentity", "repository", "effects"]);
+  const factory = readClosedDataObject(
+    input,
+    ["runtimeIdentity", "repository", "effects"],
+    ["resourceReferenceTxn"],
+  );
   const runtimeIdentity = copyRuntimeIdentity(factory && snapshotValue(factory, "runtimeIdentity"));
   const repositoryValue = factory && snapshotValue(factory, "repository");
   const effectsValue = factory && snapshotValue(factory, "effects");
+  const hasTxn = Boolean(factory && snapshotHas(factory, "resourceReferenceTxn"));
+  const txnValue = hasTxn ? snapshotValue(factory!, "resourceReferenceTxn") : undefined;
   const repositoryGet = ownMethod<OperationRepository["get"]>(repositoryValue, "get");
   const repositoryList = ownMethod<OperationRepository["list"]>(repositoryValue, "list");
   const repositoryOpen = ownMethod<OperationRepository["openMutation"]>(repositoryValue, "openMutation");
   const effectClock = ownMethod<OperationEffectsPort["sampleClock"]>(effectsValue, "sampleClock");
   if (!runtimeIdentity || !repositoryGet || !repositoryList || !repositoryOpen || !effectClock) {
     throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+  }
+  let dispatchUse: ReturnType<typeof createOperationDispatchUseFence> | undefined;
+  if (hasTxn) {
+    try {
+      dispatchUse = createOperationDispatchUseFence({
+        txn: txnValue as ResourceReferenceTxnPort,
+        namespaceDigest: runtimeIdentity.namespaceDigest,
+      });
+    } catch {
+      throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+    }
   }
   const namespaceDigest = runtimeIdentity.namespaceDigest;
   const tails = new Map<string, Promise<void>>();
@@ -774,7 +1020,71 @@ export function createOperationApplicationService(input: Readonly<{
           : {}),
         ...(projection.eventIntent ? { eventIntent: projection.eventIntent } : {}),
       });
-      const committedEnvelope = await guard.commit(nextStoredRecord(current, proposal.after, fact));
+      const nextRecord = nextStoredRecord(current, proposal.after, fact);
+      const commandRefs = Object.freeze({
+        operationRef: Object.freeze({ ...proposal.after.ref }),
+        ...(prepared.attemptRef ? { attemptRef: Object.freeze({ ...prepared.attemptRef }) } : {}),
+      });
+      if (prepared.resourceUse) {
+        if (!dispatchUse) {
+          return fail("OPERATION_RESOURCE_UNAVAILABLE", undefined, commandRefs);
+        }
+        const recomputed = recomputeBatchGuard(
+          namespaceDigest,
+          current.record.operation.sessionRef,
+          prepared.resourceUse,
+        );
+        if (recomputed !== prepared.resourceUse.batchGuardDigest) {
+          return fail("RECONCILIATION_REQUIRED", undefined, {
+            ...commandRefs,
+            resourceRef: prepared.resourceUse.bindings[0]?.ref,
+          });
+        }
+        const fenced = await dispatchUse.commitDispatchedWithUse(Object.freeze({
+          expectedAggregateRevision: current.ref.revision,
+          nextAggregate: nextRecord,
+          resourceUse: prepared.resourceUse,
+          acceptedClock: Object.freeze({ ...acceptedClock }),
+          attemptRef: prepared.attemptRef as ExactRef<"attempt">,
+          sessionRef: current.record.operation.sessionRef,
+          idempotencyKey: `operation-fence:${digests.commandId.slice(7)}`,
+          inputFingerprint: projection.commandFingerprint,
+        }));
+        markCommitted();
+        return receipt(
+          "applied",
+          prepared.binding.kind,
+          projection.commandFingerprint,
+          fenced.envelope.record.operation.ref,
+          project(fenced.envelope.record.operation),
+          proposal.changedAttemptRef,
+        );
+      }
+      if (
+        prepared.closeOpenUsesOnLeave &&
+        dispatchUse &&
+        prepared.attemptRef &&
+        attemptLeavesOpenUse(current, proposal.after, prepared.attemptRef)
+      ) {
+        const closed = await dispatchUse.closeAttemptUses(Object.freeze({
+          expectedAggregateRevision: current.ref.revision,
+          nextAggregate: nextRecord,
+          acceptedClock: Object.freeze({ ...acceptedClock }),
+          attemptRef: prepared.attemptRef,
+          idempotencyKey: `operation-close:${digests.commandId.slice(7)}`,
+          inputFingerprint: projection.commandFingerprint,
+        }));
+        markCommitted();
+        return receipt(
+          "applied",
+          prepared.binding.kind,
+          projection.commandFingerprint,
+          closed.record.operation.ref,
+          project(closed.record.operation),
+          proposal.changedAttemptRef,
+        );
+      }
+      const committedEnvelope = await guard.commit(nextRecord);
       markCommitted();
       return receipt(
         "applied",
@@ -880,24 +1190,44 @@ export function createOperationApplicationService(input: Readonly<{
   });
 
   const markDispatched = (raw: MarkDispatchedInput): Promise<OperationMutationReceipt> => normalize(async () => {
-    const value = readClosedDataObject(raw, ["operationRef", "attemptRef", "dispatchFingerprint", "idempotencyKey"], ["resolutionReceiptRef"]);
+    const value = readClosedDataObject(
+      raw,
+      ["operationRef", "attemptRef", "dispatchFingerprint", "idempotencyKey"],
+      ["resolutionReceiptRef", "resourceUse"],
+    );
     if (!value) invalid();
     const opRef = operationRef(snapshotValue(value, "operationRef"));
     const attRef = attemptRef(snapshotValue(value, "attemptRef"));
     const dispatchFingerprint = snapshotValue(value, "dispatchFingerprint");
     const hasResolution = snapshotHas(value, "resolutionReceiptRef");
     const resolutionReceiptRef = snapshotValue(value, "resolutionReceiptRef");
-    if (!isDomainFingerprint(dispatchFingerprint) || (hasResolution && !isSafeDomainText(resolutionReceiptRef))) invalid();
+    const hasResourceUse = snapshotHas(value, "resourceUse");
+    const resourceUse = hasResourceUse ? copyResourceUse(snapshotValue(value, "resourceUse")) : undefined;
+    if (
+      !isDomainFingerprint(dispatchFingerprint) ||
+      (hasResolution && !isSafeDomainText(resolutionReceiptRef)) ||
+      (hasResourceUse && !resourceUse)
+    ) invalid();
     const binding: CommandBinding = Object.freeze({
       kind: "mark-dispatched", operationId: opRef.id, operationRevision: opRef.revision,
       targetOperationId: null, attemptId: attRef.id, attemptRevision: attRef.revision,
-      payload: Object.freeze({ dispatchFingerprint, ...(hasResolution ? { resolutionReceiptRef } : {}) }),
+      payload: Object.freeze({
+        dispatchFingerprint,
+        ...(hasResolution ? { resolutionReceiptRef } : {}),
+        ...(resourceUse ? { resourceUse } : {}),
+      }),
       idempotencyKey: copyIdempotency(value),
     });
-    return executeExisting({ binding, operationRef: opRef, attemptRef: attRef, createCommand: (nowMs) => Object.freeze({
-      kind: "mark-dispatched", operationRef: opRef, attemptRef: attRef, dispatchFingerprint, nowMs,
-      ...(hasResolution ? { resolutionReceiptRef: resolutionReceiptRef as string } : {}),
-    }) });
+    return executeExisting({
+      binding,
+      operationRef: opRef,
+      attemptRef: attRef,
+      ...(resourceUse ? { resourceUse } : {}),
+      createCommand: (nowMs) => Object.freeze({
+        kind: "mark-dispatched", operationRef: opRef, attemptRef: attRef, dispatchFingerprint, nowMs,
+        ...(hasResolution ? { resolutionReceiptRef: resolutionReceiptRef as string } : {}),
+      }),
+    });
   });
 
   const markReceiving = (raw: MarkReceivingInput): Promise<OperationMutationReceipt> => normalize(async () => {
@@ -961,10 +1291,13 @@ export function createOperationApplicationService(input: Readonly<{
       payload: Object.freeze({ outcome, resultResourceRefs, terminalFingerprint, usageReceiptRefs }),
       idempotencyKey: copyIdempotency(value),
     });
-    return executeExisting({ binding, operationRef: opRef, attemptRef: attRef, createCommand: (nowMs) => Object.freeze({
-      kind: "settle-attempt", operationRef: opRef, attemptRef: attRef, outcome,
-      usageReceiptRefs, resultResourceRefs, terminalFingerprint, nowMs,
-    }) });
+    return executeExisting({
+      binding, operationRef: opRef, attemptRef: attRef, closeOpenUsesOnLeave: true,
+      createCommand: (nowMs) => Object.freeze({
+        kind: "settle-attempt", operationRef: opRef, attemptRef: attRef, outcome,
+        usageReceiptRefs, resultResourceRefs, terminalFingerprint, nowMs,
+      }),
+    });
   });
 
   const markAttemptUnknown = (raw: MarkAttemptUnknownInput): Promise<OperationMutationReceipt> => normalize(async () => {
@@ -1025,9 +1358,12 @@ export function createOperationApplicationService(input: Readonly<{
       targetOperationId: null, attemptId: attRef.id, attemptRevision: attRef.revision,
       payload: Object.freeze({ evidenceDigest, outcome, terminalFingerprint }), idempotencyKey: copyIdempotency(value),
     });
-    return executeExisting({ binding, operationRef: opRef, attemptRef: attRef, createCommand: (nowMs) => Object.freeze({
-      kind: "reconcile-attempt", operationRef: opRef, attemptRef: attRef, evidenceDigest, outcome, terminalFingerprint, nowMs,
-    }) });
+    return executeExisting({
+      binding, operationRef: opRef, attemptRef: attRef, closeOpenUsesOnLeave: true,
+      createCommand: (nowMs) => Object.freeze({
+        kind: "reconcile-attempt", operationRef: opRef, attemptRef: attRef, evidenceDigest, outcome, terminalFingerprint, nowMs,
+      }),
+    });
   });
 
   const cancel = (raw: CancelOperationInput): Promise<OperationMutationReceipt> => normalize(async () => {
@@ -1045,10 +1381,13 @@ export function createOperationApplicationService(input: Readonly<{
       targetOperationId: null, attemptId: attRef?.id ?? null, attemptRevision: attRef?.revision ?? null,
       payload: Object.freeze({ ...(hasReason ? { reasonCode } : {}), terminalFingerprint }), idempotencyKey: copyIdempotency(value),
     });
-    return executeExisting({ binding, operationRef: opRef, ...(attRef ? { attemptRef: attRef } : {}), createCommand: (nowMs) => Object.freeze({
-      kind: "cancel-operation", operationRef: opRef, ...(attRef ? { attemptRef: attRef } : {}), terminalFingerprint,
-      ...(hasReason ? { reasonCode: reasonCode as string } : {}), nowMs,
-    }) });
+    return executeExisting({
+      binding, operationRef: opRef, ...(attRef ? { attemptRef: attRef } : {}), closeOpenUsesOnLeave: true,
+      createCommand: (nowMs) => Object.freeze({
+        kind: "cancel-operation", operationRef: opRef, ...(attRef ? { attemptRef: attRef } : {}), terminalFingerprint,
+        ...(hasReason ? { reasonCode: reasonCode as string } : {}), nowMs,
+      }),
+    });
   });
 
   const failValidation = (raw: FailOperationValidationInput): Promise<OperationMutationReceipt> => normalize(async () => {
@@ -1063,9 +1402,12 @@ export function createOperationApplicationService(input: Readonly<{
       targetOperationId: null, attemptId: null, attemptRevision: null,
       payload: Object.freeze({ errorCode, terminalFingerprint }), idempotencyKey: copyIdempotency(value),
     });
-    return executeExisting({ binding, operationRef: opRef, createCommand: (nowMs) => Object.freeze({
-      kind: "fail-validation", operationRef: opRef, terminalFingerprint, errorCode, nowMs,
-    }) });
+    return executeExisting({
+      binding, operationRef: opRef, closeOpenUsesOnLeave: true,
+      createCommand: (nowMs) => Object.freeze({
+        kind: "fail-validation", operationRef: opRef, terminalFingerprint, errorCode, nowMs,
+      }),
+    });
   });
 
   const retryAsNewOperation = (raw: RetryOperationInput): Promise<OperationMutationReceipt> => normalize(async () => {
