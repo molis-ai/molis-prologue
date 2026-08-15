@@ -1,6 +1,10 @@
 # ITEM-07 Agent Start Input Contracts
 
-Contract version `1`. Public types are exported from `@prologue/sdk/agent`; resolution services are application contracts consumed by ITEM-08. All refs use lower-kebab `kind + id + revision`. Public commands never accept `appId`, `ownerSubjectId` or an internal principal.
+Contract version `1`. 未来 public types 从 `@prologue/sdk/agent` 导出；WO-ITEM-07-001 只交付 internal `agent-start-input-v1`，不激活 package subpath。resolution services 是 application contracts，由 ITEM-08 消费。All refs use lower-kebab `kind + id + revision`. Public commands never accept `appId`, `ownerSubjectId` or an internal principal.
+
+`AgentResolutionReceipt.ref` 是 ITEM-07 唯一 authoritative permission composition exact locator。它定位owner-scoped immutable resolution/composition record，但receipt/public projection不携带任何 `permission-snapshot` candidate/current ref。ITEM-12以该ref exact-get closed slot selection并另行发布唯一candidate；root current relation只由ITEM-08 `agent-run` owner写入。public caller不能提交composition ref、candidate ref、hash或source digest。
+
+Start/Continue closed values 由 CTR-ITEM-07-001 / WO-ITEM-07-001 冻结并可实现。Resolver ports 与 default-executor 由 CTR-ITEM-07-002 / WO-ITEM-07-002 冻结并可实现。纯 `mergeResolution` 由 CTR-ITEM-07-003 / WO-ITEM-07-003 冻结并可实现；本条不交付 `resolveStart`、receipt 或 current-ref。`resolveContinue` 仍由 ACT-006 拥有，尚未冻结。composition locator 与 current-ref 仍由 CTR-ITEM-07-007 / WO-ITEM-07-010 拥有，exact attach/replace/read Port 保持 blocked。
 
 ## 1. Types and methods
 
@@ -12,39 +16,71 @@ interface AgentBudget {
   maxIterations: number;          // 1..256
   maxInputTokens: number;         // 1..2_000_000
   maxOutputTokens: number;        // 1..2_000_000
-  maxCostMicrounits?: number;     // integer >= 0
+  maxCostMicrounits?: number;     // integer >= 0；拒绝 -0
   wallTimeMs: number;             // 1_000..86_400_000
 }
 
+type TextOrResourceInput =
+  | { kind: "text"; text: string }                                 // UTF-8 1..65536；无 NUL / unpaired surrogate
+  | { kind: "resource"; ref: ExactRef<"result-resource"> };
+
+type ModelResolutionRequest =
+  | { kind: "exact"; modelRef: ExactRef<"model"> }
+  | { kind: "purpose"; purpose: string };                          // UTF-8 1..64；`^[a-z0-9]+(?:[._-][a-z0-9]+)*$`
+
+interface AgentPermissionProfileRequest {
+  schemaVersion: 1;
+  posture: "strict" | "auto" | "dangerous";
+  ruleSetRefs: readonly ExactRef<"permission-rule-set">[];         // 0..64
+}
+
+interface MemoryRunPolicy {
+  schemaVersion: 1;
+  inject: boolean;
+  scopes?: readonly ("owner" | "app" | "character" | "session")[]; // 出现则 1..4、无重复；canonical 按该枚举序
+  writePolicy?: "none" | "session" | "character" | "app";
+}
+
+interface PreparedSkillIntent {
+  schemaVersion: 1;
+  kind: "skill";
+  intentRef: ExactRef<"skill-intent">;
+  implementationRef: ExactRef<"skill">;
+  canonicalArgsHash: `sha256:${string}`;                           // 64 lowercase hex
+  expiresAt: string;                                               // canonical UTC `YYYY-MM-DDTHH:mm:ss.sssZ`
+}
+
 interface AgentStartInput {
+  schemaVersion: 1;
   sessionRef: ExactRef<"session">;
-  idempotencyKey: string;
+  idempotencyKey: string;                                          // 1..256；`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$`
   prompt: TextOrResourceInput;
   characterRef?: ExactRef<"character">;
-  collaboratorCharacterRefs?: readonly ExactRef<"character">[];
+  collaboratorCharacterRefs?: readonly ExactRef<"character">[];    // 0..8
   modelResolution?: ModelResolutionRequest;
-  skillRefs?: readonly ExactRef<"skill">[];
-  skillIntents?: readonly PreparedSkillIntent[];
-  toolAllowlist?: readonly ExactRef<"tool">[];
-  toolDenylist?: readonly ExactRef<"tool">[];
-  mcpServerRefs?: readonly ExactRef<"mcp-server">[];
+  skillRefs?: readonly ExactRef<"skill">[];                        // 0..64
+  skillIntents?: readonly PreparedSkillIntent[];                   // 0..64；本层只验 shape，hash/expiry/owner 归 CTR-004
+  toolAllowlist?: readonly ExactRef<"tool">[];                     // 0..64
+  toolDenylist?: readonly ExactRef<"tool">[];                      // 0..64
+  mcpServerRefs?: readonly ExactRef<"mcp-server">[];               // 0..64
   memory?: MemoryRunPolicy;
-  artifactRefs?: readonly ExactRef<"artifact">[];
-  contextSourceRefs?: readonly ExactRef<"context-source">[];
-  mode?: AgentExecutionMode;
-  refinement?: RefinementMode;
-  permissionProfile?: PermissionProfileRequest;
+  artifactRefs?: readonly ExactRef<"artifact">[];                  // 0..64
+  contextSourceRefs?: readonly ExactRef<"context-source">[];       // 0..64
+  mode?: AgentExecutionMode;                                       // 缺省保持 absent；不在 schema 层填 build
+  refinement?: RefinementMode;                                     // 缺省保持 absent；不在 schema 层填 on
+  permissionProfile?: AgentPermissionProfileRequest;
   budget?: AgentBudget;
 }
 
 interface AgentContinueInput {
+  schemaVersion: 1;
   runRef: ExactRef<"agent-run">;
   sessionRef: ExactRef<"session">;
-  expectedRunRevision: number;
-  turnIdempotencyKey: string;
+  expectedRunRevision: number;                                     // 1..2_147_483_647；拒绝 -0
+  turnIdempotencyKey: string;                                      // 同 idempotencyKey grammar
   continuation:
     | { kind: "user-input"; prompt: TextOrResourceInput }
-    | { kind: "committed-observations"; observationRefs: readonly ExactRef<"tool-observation">[] }
+    | { kind: "committed-observations"; observationRefs: readonly ExactRef<"tool-observation">[] } // 1..64
     | { kind: "retry-boundary"; failedTurnRef: ExactRef<"agent-turn"> };
   overrides?: AgentContinueOverrides;
 }
@@ -59,7 +95,7 @@ interface AgentContinueOverrides {
   mcpServerRefs?: readonly ExactRef<"mcp-server">[];
   memory?: MemoryRunPolicy;
   contextSourceRefs?: readonly ExactRef<"context-source">[];
-  budgetCeiling?: AgentBudget;
+  budgetCeiling?: AgentBudget;                                     // schema 只验形状；≤ remaining 归 CTR-003
 }
 
 interface AgentResolutionService {
@@ -69,18 +105,800 @@ interface AgentResolutionService {
 }
 ```
 
-`AgentContinueOverrides` 是完整 allowlist：不得改变 Character/collaborators、authorized root、permission profile 或增加 frozen Run ceiling 外的 capability。`budgetCeiling` 每个维度只能小于等于剩余额度；Skill/Tool/MCP/context 只能是 frozen allowed set 的子集；model 必须由 frozen model ceiling 允许；`plan → build` 必须携带 ITEM-09 未消费且匹配当前 plan/policy 的 receipt。
+`AgentContinueOverrides` 是完整 allowlist：不得改变 Character/collaborators、authorized root、permission profile 或增加 frozen Run ceiling 外的 capability。schema 层只拒绝未知键和非法值；`budgetCeiling` 每个维度只能小于等于剩余额度、Skill/Tool/MCP/context 只能是 frozen allowed set 的子集、model 必须由 frozen model ceiling 允许、`plan → build` 必须携带 ITEM-09 未消费且匹配当前 plan/policy 的 receipt——这些语义归 ACT-ITEM-07-006，不在 CTR-001 或 CTR-003 发射。
+
+### 1.1 CTR-ITEM-07-001 closed Start/Continue values
+
+WO-ITEM-07-001 实现本条。canonical command 是 public-shaped Start/Continue 的 detached/deep-frozen copy：optional 字段缺省则 absent；`inputFingerprint` 不是 command 字段。ref list 按 §1.1.3 拒绝后再按 `kind`、`id` code-unit、`revision` 数值升序。`mode`/`refinement` 缺省不填默认值，以便 fingerprint 区分 omit 与显式 `build`/`on`。
+
+Runtime context 不进入 command 或 fingerprint：`{schemaVersion:1, owner: OwnerScope, hostLimits?}`。`hostLimits.maxListLength` 默认 64 且不得大于 64；`collaboratorCharacterRefs` 有效 ceiling 为 `min(8, maxListLength)`。
+
+#### 1.1.1 唯一 result 类型
+
+`inputFingerprint` 是 valid result 的 sibling，不在 `value` 内。invalid 物理上没有 `value` / `inputFingerprint`。valid 的 `value` 不得含 `inputFingerprint`、`owner` 或禁止键。
+
+```ts
+type CanonicalAgentStartCommandV1 = Readonly<AgentStartInput>;
+type CanonicalAgentContinueCommandV1 = Readonly<AgentContinueInput>;
+
+type AgentStartInputErrorCode =
+  | "AGENT_INPUT_INVALID"
+  | "OWNER_MISMATCH"
+  | "BUDGET_INVALID"
+  | "LIST_LIMIT_EXCEEDED"
+  | "SESSION_REF_STALE"
+  | "RUN_REF_STALE";
+
+type AgentStartInputReasonCode =
+  | "forbidden_owner_key"
+  | "forbidden_snapshot_key"
+  | "unknown_key"
+  | "missing_field"
+  | "invalid_shape"
+  | "invalid_value"
+  | "invalid_ref"
+  | "duplicate_ref"
+  | "list_limit_exceeded"
+  | "budget_out_of_range"
+  | "budget_host_exceeded"
+  | "expires_at_invalid"
+  | "canonical_encode_failed"
+  | "context_invalid"
+  | "session_ref_stale"
+  | "run_ref_stale";
+
+type AgentStartInputSafeContext = Readonly<{
+  field: string;                 // RFC 6901 on virtual root {input, context}; starts with /input or /context
+  reasonCode: AgentStartInputReasonCode;
+  limit?: number;                // only list_limit_exceeded | budget_out_of_range | budget_host_exceeded
+  refKind?: string;              // only duplicate_ref
+  refId?: string;                // only duplicate_ref
+  refRevision?: number;          // only duplicate_ref
+}>;
+
+type AgentStartInputError = Readonly<{
+  name: "AgentStartInputError";
+  code: AgentStartInputErrorCode;
+  category: "validation";
+  retryable: false;
+  recovery: "none";
+  safeContext: AgentStartInputSafeContext;
+}>;
+
+type AgentStartInputResultV1 =
+  | Readonly<{
+      status: "valid";
+      value: CanonicalAgentStartCommandV1;
+      inputFingerprint: `sha256:${string}`;
+    }>
+  | Readonly<{
+      status: "invalid";
+      error: AgentStartInputError;
+    }>;
+
+type AgentContinueInputResultV1 =
+  | Readonly<{
+      status: "valid";
+      value: CanonicalAgentContinueCommandV1;
+      inputFingerprint: `sha256:${string}`;
+    }>
+  | Readonly<{
+      status: "invalid";
+      error: AgentStartInputError;
+    }>;
+```
+
+#### 1.1.2 唯一 error factory
+
+`createAgentStartInputError(input: unknown): AgentStartInputError`。返回 **recursively frozen POJO，不是 `Error` 实例**：无 `stack`、`instanceof Error === false`、不 throw。非法 factory 输入仍返回 `code:"AGENT_INPUT_INVALID"`、`reasonCode:"invalid_shape"`、`field:"/input"`。
+
+factory 输入 own enumerable data keys 只允许 `code`、`field`、`reasonCode`，以及可选 `limit`、`refKind`、`refId`、`refRevision`。`field` UTF-8 1..256 且必须匹配 `^/(input|context)(/[^/]+)*$`。
+
+code 与 reasonCode 闭集配对：
+
+| code | 允许的 reasonCode |
+|---|---|
+| `OWNER_MISMATCH` | `forbidden_owner_key` |
+| `LIST_LIMIT_EXCEEDED` | `list_limit_exceeded` |
+| `BUDGET_INVALID` | `budget_out_of_range`、`budget_host_exceeded` |
+| `SESSION_REF_STALE` | `session_ref_stale` |
+| `RUN_REF_STALE` | `run_ref_stale` |
+| `AGENT_INPUT_INVALID` | `forbidden_snapshot_key`、`unknown_key`、`missing_field`、`invalid_shape`、`invalid_value`、`invalid_ref`、`duplicate_ref`、`expires_at_invalid`、`canonical_encode_failed`、`context_invalid` |
+
+`SESSION_REF_STALE` / `RUN_REF_STALE` 只登记；ACT-001 canonicalize 不得发射。
+
+逐类拒绝的 payload：
+
+| 拒绝 | code | reasonCode | field | 其余 |
+|---|---|---|---|---|
+| input 任意层 own key 属于 owner 禁止集 | `OWNER_MISMATCH` | `forbidden_owner_key` | 该键指针 | 无 limit、无 ref* |
+| input 任意层 own key 属于 snapshot/hash/composition 禁止集 | `AGENT_INPUT_INVALID` | `forbidden_snapshot_key` | 该键指针 | 无 limit、无 ref* |
+| 未知键 | `AGENT_INPUT_INVALID` | `unknown_key` | 该键指针 | 无 limit、无 ref* |
+| 缺必填（非 budget 维） | `AGENT_INPUT_INVALID` | `missing_field` | 缺失名指针 | 无 limit、无 ref* |
+| 非 plain / symbol / inherited / accessor / class / null-prototype / sparse / Proxy / 显式 `undefined` 节点 | `AGENT_INPUT_INVALID` | `invalid_shape` | 该节点指针 | 无 limit、无 ref* |
+| 非 budget 的类型、枚举、pattern、NUL、unpaired surrogate | `AGENT_INPUT_INVALID` | `invalid_value` | 该字段指针 | 无 limit、无 ref* |
+| 非 budget 的 UTF-8 长度 / 整数区间 / 数组下限 | `AGENT_INPUT_INVALID` | `invalid_value` | 该字段指针 | **必填** `limit`=被触犯的下界或上界；无 ref* |
+| `validateExactRef` 失败（已过禁止键扫描与缺键） | `AGENT_INPUT_INVALID` | `invalid_ref` | 该 ref **对象**指针 | 无 limit；不回填半解析 id；不泄漏 Admin cause |
+| 同一 list 内 exact `(kind,id,revision)` 重复 | `AGENT_INPUT_INVALID` | `duplicate_ref` | 第二处指针 | **必填** `refKind`/`refId`/`refRevision`；无 limit |
+| list `length >` 有效 ceiling | `LIST_LIMIT_EXCEEDED` | `list_limit_exceeded` | 该 list 指针 | **必填** `limit`=ceiling；无 ref* |
+| input/`overrides.budgetCeiling` 缺维 / `-0` / 非整数 / 越界 | `BUDGET_INVALID` | `budget_out_of_range` | 维指针 | **必填** `limit`=该维被触犯的 Contract 界；无 ref* |
+| 同名维 `input > host` 或 `budgetCeiling > host` | `BUDGET_INVALID` | `budget_host_exceeded` | 维指针 | **必填** `limit`=host 值；无 ref* |
+| `expiresAt` 非 canonical UTC | `AGENT_INPUT_INVALID` | `expires_at_invalid` | 该字段指针 | 无 limit、无 ref* |
+| `encodeCanonicalJsonValueV1` 失败 | `AGENT_INPUT_INVALID` | `canonical_encode_failed` | `/input` | 无 limit、无 ref* |
+| `context` / `owner` / `hostLimits` / `hostLimits.budget` 任意失败 | `AGENT_INPUT_INVALID` | `context_invalid` | §1.1.3.1 指针 | `limit` 仅当触犯数字/长度界时必填；无 ref* |
+
+RFC 6901 指针：虚拟根是 `{input, context}`。token=`own key` 或十进制数组下标（无前导零）；`~` → `~0`，`/` → `~1`。比较 own key 用 JS 字符串 `<`（UTF-16 code-unit），禁止 `localeCompare`。
+
+factory 合法输入闭包（canonicalize 必须按此构造；缺/多余 optional 视为非法 factory 输入，回退 `invalid_shape` `/input`）：
+
+| reasonCode | `limit` | `refKind`+`refId`+`refRevision` |
+|---|---|---|
+| `list_limit_exceeded` | 必填；safe integer `≥ 1` | 禁止出现 |
+| `budget_out_of_range` | 必填；finite integer，允许 `0`，禁止 `-0` | 禁止出现 |
+| `budget_host_exceeded` | 必填；host 维的原值 | 禁止出现 |
+| `duplicate_ref` | 禁止出现 | 三项都必填；`refKind`/`refId` 过 ExactRef grammar，`refRevision` 为 `1..2147483647` 整数 |
+| `invalid_value` | 可选：缺省合法；若出现必须是 finite integer 且非 `-0`。canonicalize 只在长度/整数/数组下限失败时带上 | 禁止出现 |
+| `context_invalid` | 可选：缺省合法；若出现必须是 finite integer 且非 `-0`。canonicalize 只在长度/整数/budget 维界失败时带上 | 禁止出现 |
+| 其余 reasonCode | 禁止出现 | 禁止出现 |
+
+`limit` 选界：对数字维/长度，若 `typeof` 非 number、非 finite、`Object.is(-0)`、非 `Number.isInteger`、或 `< min` → `limit=min`；若 finite number `> max` → `limit=max`。字符串用 `TextEncoder` UTF-8 字节数，不用 `string.length`。
+
+#### 1.1.3 控制顺序（单一 first-error）
+
+全程单一 first-error：第一个命中的行立即返回，不再访问后续字段或 list item。getter 读取 0 次；只用 `Reflect.ownKeys` / `getOwnPropertyDescriptor`。
+
+**A. 节点 shape（任何将要解码的 object/array，先于键扫描）**
+
+ordinary object：`typeof==="object"` 且非 `null`，`Object.getPrototypeOf===Object.prototype`，own keys 全是可枚举 string data descriptor（有 `value`、无 get/set）。否则：input 树 → `invalid_shape` 该节点指针；context 树 → `context_invalid` 该节点指针。显式 `undefined`、symbol、inherited、accessor、class、null-prototype、抛错/不可完成 closed-read 的 Proxy 都算 shape 失败。完全透明 Proxy 按可观察 plain target 验证。
+
+dense `Array.prototype` array：`Array.isArray` 且 prototype 为 `Array.prototype`，`length` 为 nonnegative safe integer data，own keys 恰好 `0..length-1` 加 `"length"`，每个 index 都是可枚举 data。否则 `invalid_shape`（context 树则 `context_invalid`）指向该 list。
+
+**B. input object 键类扫描（context 树跳过本步，见 §1.1.3.1）**
+
+对已通过 shape 的 input ordinary object，收集 own enumerable string data keys，按类再按 UTF-16 升序取第一项：
+
+1. 与 §1.1.7 owner 禁止集相交 → `OWNER_MISMATCH` / `forbidden_owner_key` / `指针/键`
+2. 与 §1.1.7 snapshot 禁止集相交 → `forbidden_snapshot_key` / `指针/键`
+3. 非联合：键 − 本节点 allowlist → `unknown_key` / `指针/键`
+4. 联合：见 §1.1.3.3（先 `kind`，再按变体 allowlist 报 unknown）
+5. 缺必填：按该节点 **声明字段序** 找第一个不在 own keys 中的 required 名。普通节点 → `missing_field`。`AgentBudget` / `overrides.budgetCeiling` → `budget_out_of_range` 且 `limit`=该维下界。然后才读值。
+
+**C. 列表**
+
+有效 ceiling=`min(typeMax, maxListLength)`。`maxListLength`：context 无 `hostLimits` 或未出现该键时为 `64`；出现则用已通过 §1.1.3.1 的值。
+
+1. 非 dense array → shape 失败，停。
+2. `length > ceiling` → `LIST_LIMIT_EXCEEDED` / 该 list 指针 / `limit=ceiling`，**不访问任何 item**。
+3. `length < minItems` → `invalid_value` / 该 list 指针 / `limit=minItems`。
+4. 按 index `0..length-1` 解码 item。
+5. 全部 item 接受后再查 duplicate，再排序写入 command。
+
+ExactRef list 的 duplicate 键是 `(kind,id,revision)`；field=第二处 **item 指针**；`ref*`=该 triple。`skillIntents` 的 duplicate 键是其 `intentRef` triple；field=`/input/skillIntents/j`（第二处 intent 对象）。`scopes` 重复字符串 → `invalid_value` / 第二处 index，无 `ref*`。跨 list 不查 duplicate。
+
+排序（仅 valid 路径）：ExactRef list 与 `ruleSetRefs` 按 `kind` code-unit、`id` code-unit、`revision` 数值升序。`skillIntents` 按 `intentRef` 同一 tuple。`scopes` 按枚举序 `owner,app,character,session`。禁止 `localeCompare`。
+
+**D. ExactRef**
+
+allowlist=`kind,id,revision`，三项都必填。禁止键/未知键/缺键按 B。三项都在后才调用 `validateExactRef(value, expectedKind)`；throw → `invalid_ref` 指向该 ref **对象**（不是 `/kind`），不泄漏 cause。对象已被访问且带 owner 禁止键 → 赢家永远是 `OWNER_MISMATCH`，到不了 `invalid_ref` 或 duplicate。该 ref 在已 overflow 的 list 内 → 赢家是 `LIST_LIMIT_EXCEEDED`。
+
+**E. 根序**
+
+先完整解码 `context`（§1.1.3.1）。再解码 input 根。Start 声明序=`schemaVersion,sessionRef,idempotencyKey,prompt,characterRef,collaboratorCharacterRefs,modelResolution,skillRefs,skillIntents,toolAllowlist,toolDenylist,mcpServerRefs,memory,artifactRefs,contextSourceRefs,mode,refinement,permissionProfile,budget`。Continue 声明序=`schemaVersion,runRef,sessionRef,expectedRunRevision,turnIdempotencyKey,continuation,overrides`。Start required=`schemaVersion,sessionRef,idempotencyKey,prompt`。Continue required=`schemaVersion,runRef,sessionRef,expectedRunRevision,turnIdempotencyKey,continuation`。optional 缺省保持 absent；`overrides:{}` 原样保留为空对象。
+
+##### 1.1.3.1 context / owner / hostLimits / hostLimits.budget
+
+context 不适用 §1.1.7 input 禁止集。`context.owner` 合法。context 树上**任何**失败都是 `AGENT_INPUT_INVALID` / `context_invalid`，不得改成 `OWNER_MISMATCH` / `BUDGET_INVALID` / `LIST_LIMIT_EXCEEDED`。
+
+固定访问序（命中即停）：
+
+| 步 | 检查 | 失败 field | `limit` |
+|---:|---|---|---|
+| 1 | `context` 为 ordinary object | `/context` | 无 |
+| 2 | own keys ⊆ `{schemaVersion,owner,hostLimits}`；多个 extra 取 UTF-16 最小 | `/context/<key>` | 无 |
+| 3 | 缺 `schemaVersion` | `/context/schemaVersion` | 无 |
+| 4 | 缺 `owner` | `/context/owner` | 无 |
+| 5 | `schemaVersion===1`（整数、非 `-0`） | `/context/schemaVersion` | 无 |
+| 6 | `owner` 为 ordinary object | `/context/owner` | 无 |
+| 7 | `owner` own keys ⊆ `{appId,ownerSubjectId}`；extra 取 UTF-16 最小 | `/context/owner/<key>` | 无 |
+| 8 | 缺 `appId` | `/context/owner/appId` | 无 |
+| 9 | 缺 `ownerSubjectId` | `/context/owner/ownerSubjectId` | 无 |
+| 10 | `appId`：string；无 NUL/unpaired surrogate；UTF-8 `1..128`；`^[a-z0-9]+(?:[._:-][a-z0-9]+)*$`。不调用 `deriveOwnerNamespaceDigest` | `/context/owner/appId` | 仅长度越界：`1` 或 `128` |
+| 11 | `ownerSubjectId`：string；无 NUL/unpaired surrogate；UTF-8 `1..256`；`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$` | `/context/owner/ownerSubjectId` | 仅长度越界：`1` 或 `256` |
+| 12 | `hostLimits` absent → 有效 `maxListLength=64`，无 host budget，context 结束 | | |
+| 13 | `hostLimits` 为 ordinary object | `/context/hostLimits` | 无 |
+| 14 | own keys ⊆ `{schemaVersion,maxListLength,budget}`；extra 取 UTF-16 最小 | `/context/hostLimits/<key>` | 无 |
+| 15 | 缺 `schemaVersion` | `/context/hostLimits/schemaVersion` | 无 |
+| 16 | `hostLimits.schemaVersion===1` | `/context/hostLimits/schemaVersion` | 无 |
+| 17 | `maxListLength` absent → 有效值 `64` | | |
+| 18 | `maxListLength` present：整数 `1..64`，拒 `-0`/非整数 | `/context/hostLimits/maxListLength` | 必填：`<1`/`-0`/非整数 → `1`；`>64` → `64` |
+| 19 | `budget` absent → 无 host budget，context 结束 | | |
+| 20 | `hostLimits.budget` 为 ordinary object | `/context/hostLimits/budget` | 无 |
+| 21 | own keys ⊆ budget allowlist；extra 取 UTF-16 最小 | `/context/hostLimits/budget/<key>` | 无 |
+| 22 | 缺必填维，声明序 `maxIterations,maxInputTokens,maxOutputTokens,wallTimeMs` | `/context/hostLimits/budget/<dim>` | 该维下界 |
+| 23 | 按声明序校验每个 **present** 维（含 optional `maxCostMicrounits`） | `/context/hostLimits/budget/<dim>` | 被触犯的 Contract 界 |
+
+步 23 的区间与 input budget 相同。非法 host budget **不是** `BUDGET_INVALID`。
+
+##### 1.1.3.2 嵌套声明序
+
+每个嵌套 object 都走 A→B→值。值按本表声明序，只访问 present 的 optional。
+
+| 节点 | 指针根 | 声明序 | required | optional |
+|---|---|---|---|---|
+| `context` | `/context` | `schemaVersion,owner,hostLimits` | `schemaVersion,owner` | `hostLimits` |
+| `OwnerScope` | `/context/owner` | `appId,ownerSubjectId` | 全部 | 无 |
+| `hostLimits` | `/context/hostLimits` | `schemaVersion,maxListLength,budget` | `schemaVersion` | `maxListLength,budget` |
+| `AgentBudget`（input 或 host 或 `budgetCeiling`） | `/input/budget` 或 `/context/hostLimits/budget` 或 `/input/overrides/budgetCeiling` | `maxIterations,maxInputTokens,maxOutputTokens,maxCostMicrounits,wallTimeMs` | `maxIterations,maxInputTokens,maxOutputTokens,wallTimeMs` | `maxCostMicrounits` |
+| `MemoryRunPolicy` | `/input/memory` 或 `/input/overrides/memory` | `schemaVersion,inject,scopes,writePolicy` | `schemaVersion,inject` | `scopes,writePolicy` |
+| `AgentPermissionProfileRequest` | `/input/permissionProfile` | `schemaVersion,posture,ruleSetRefs` | 全部 | 无 |
+| `PreparedSkillIntent` | `/input/skillIntents/i` | `schemaVersion,kind,intentRef,implementationRef,canonicalArgsHash,expiresAt` | 全部 | 无 |
+| `AgentContinueOverrides` | `/input/overrides` | `modelResolution,mode,modeTransitionReceiptRef,skillRefs,toolAllowlist,toolDenylist,mcpServerRefs,memory,contextSourceRefs,budgetCeiling` | 无 | 全部 |
+
+嵌套值规则（input 树；失败码按 §1.1.2）：
+
+| 字段 | 规则 |
+|---|---|
+| `schemaVersion` | 精确整数 `1`，非 `-0` → 否则 `invalid_value`，无 limit |
+| `inject` | 精确 `true` 或 `false` |
+| `writePolicy` | `"none"\|"session"\|"character"\|"app"` |
+| `posture` | `"strict"\|"auto"\|"dangerous"` |
+| `mode` | `"plan"\|"build"\|"ask"\|"debug"` |
+| `refinement` | `"off"\|"on"` |
+| `PreparedSkillIntent.kind` | 精确 `"skill"`（单变体字面量，不是联合） |
+| `canonicalArgsHash` | string 且 `^sha256:[0-9a-f]{64}$` |
+| `expiresAt` | §1.1.6 |
+| `idempotencyKey` / `turnIdempotencyKey` | string；无 NUL/unpaired surrogate；UTF-8 `1..256`；`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$` |
+| `expectedRunRevision` | 整数 `1..2147483647`，拒 `-0` |
+| budget 维 | §1.1.4 |
+
+字符串字段内部序：类型 → NUL 或 unpaired surrogate（无 limit）→ UTF-8 字节长度（有 limit）→ pattern（无 limit）。
+
+列表登记：
+
+| list | typeMax | minItems | item | expectedKind / 元素 |
+|---|---:|---:|---|---|
+| `collaboratorCharacterRefs` | 8 | 0 | ExactRef | `character` |
+| `skillRefs`、`overrides.skillRefs` | 64 | 0 | ExactRef | `skill` |
+| `skillIntents` | 64 | 0 | `PreparedSkillIntent` | `intentRef=skill-intent`，`implementationRef=skill` |
+| `toolAllowlist` / `toolDenylist` 及 overrides 同名 | 64 | 0 | ExactRef | `tool` |
+| `mcpServerRefs` 及 overrides | 64 | 0 | ExactRef | `mcp-server` |
+| `artifactRefs` | 64 | 0 | ExactRef | `artifact` |
+| `contextSourceRefs` 及 overrides | 64 | 0 | ExactRef | `context-source` |
+| `permissionProfile.ruleSetRefs` | 64 | 0 | ExactRef | `permission-rule-set` |
+| `continuation.observationRefs` | 64 | 1 | ExactRef | `tool-observation` |
+| `memory.scopes` | 4 | 1 | 精确 `"owner"\|"app"\|"character"\|"session"` | 非 ref |
+
+其余单 ref：`sessionRef→session`，`runRef→agent-run`，`characterRef→character`，`modeTransitionReceiptRef→mode-transition-receipt`，`failedTurnRef→agent-turn`，resource `prompt.ref→result-resource`，`modelRef→model`。
+
+##### 1.1.3.3 可辨识联合
+
+适用于 `prompt`（Start 必填）、`modelResolution`、`continuation`，以及它们在 overrides / `continuation.prompt` 上的嵌套副本。算法（在 A shape 与 B owner/snapshot 扫描之后）：
+
+1. own key `kind` 缺失 → `missing_field` / `指针/kind`。此时不报变体未知键，也不报变体缺字段。
+2. `kind` 存在但不是该联合闭集中的 string 字面量 → `invalid_value` / `指针/kind`，无 limit。此时不报变体未知键/缺字段。
+3. `kind` 已是已知变体后：own keys − 该变体 allowlist，UTF-16 最小 → `unknown_key` / `指针/键`。另一变体的合法键在本变体里也是 unknown。
+4. 再按该变体声明序报缺失的变体必填字段。
+5. 再按该变体声明序校验值。
+
+| 联合 | 指针例 | `kind` | allowlist / 声明序 | 变体必填（除 `kind`） |
+|---|---|---|---|---|
+| `TextOrResourceInput` | `/input/prompt` 或 `/input/continuation/prompt` | `text` | `kind,text` | `text` |
+| | | `resource` | `kind,ref` | `ref`（ExactRef `result-resource`） |
+| `ModelResolutionRequest` | `/input/modelResolution` 或 `/input/overrides/modelResolution` | `exact` | `kind,modelRef` | `modelRef`（ExactRef `model`） |
+| | | `purpose` | `kind,purpose` | `purpose`：UTF-8 `1..64`；`^[a-z0-9]+(?:[._-][a-z0-9]+)*$` |
+| `continuation` | `/input/continuation` | `user-input` | `kind,prompt` | `prompt`（再走 `TextOrResourceInput`） |
+| | | `committed-observations` | `kind,observationRefs` | `observationRefs` |
+| | | `retry-boundary` | `kind,failedTurnRef` | `failedTurnRef` |
+
+`text`：UTF-8 `1..65536`；禁止 NUL 与 unpaired surrogate。`{text:"x"}` 缺 `kind` → `/input/prompt/kind`。`{kind:"image",text:"x"}` → `/input/prompt/kind`。`{kind:"text",text:"x",ref:{...}}` → `/input/prompt/ref`（`unknown_key`）。`{kind:"user-input"}` → `/input/continuation/prompt`。
+
+#### 1.1.4 `hostLimits.budget` 求交
+
+`hostLimits.budget` 只是校验天花板，**不得 `min()` 写入 command，不得进入 fingerprint**。Continue 的 `overrides.budgetCeiling` 使用**同一**求交算法；失败 field 在 `/input/overrides/budgetCeiling/<dim>`。
+
+- `input.budget` / `budgetCeiling` absent：command 对应键 absent；host budget 存在也不填充、不因此 `BUDGET_INVALID`。
+- present：先按声明序走 object 扫描；**缺必填维**就是 `budget_out_of_range` + 该维下界，不是 `missing_field`。再按声明序校验每个 present 维（含 `maxCostMicrounits`）。
+- 整份 input/`budgetCeiling` Contract 合法之后，才按同一声明序比较**同时出现**的维；`input > host` → `budget_host_exceeded`，`limit`=host 值。先 Contract 后 host：`257` 对 host `8` 的赢家是 `budget_out_of_range` `limit:256`。
+- `maxCostMicrounits` 单边：只 input/`budgetCeiling` 有 → 只验 `0..Number.MAX_SAFE_INTEGER`（拒 `-0`），command 保留该键；只 host 有 → 不比较，command 不加该键；两边都有且 input 更大 → `budget_host_exceeded`。
+- 非法 `hostLimits.budget` 在 §1.1.3.1 已以 `context_invalid` 失败，到不了 input budget。
+
+Contract 区间：`maxIterations` 1..256；`maxInputTokens` / `maxOutputTokens` 1..2_000_000；`wallTimeMs` 1_000..86_400_000；`maxCostMicrounits` 若出现则整数 `0..Number.MAX_SAFE_INTEGER`。`-0` 的 `limit` 是该维下界（cost 为 `0`，其余为各自 min）。
+
+#### 1.1.5 encode / fingerprint
+
+必须调用 `encodeCanonicalJsonValueV1({schemaVersion:1, value: command, limits})`。`limits` 固定 `{maxDepth:8,maxNodes:4096,maxObjectProperties:32,maxArrayItems:64,maxStringUtf8Bytes:65536,maxCanonicalBytes:262144}`。禁止把 command 当 wrapper 直接传入。编码失败 → `canonical_encode_failed`。
+
+```text
+startFingerprint     = sha256Digest(UTF8("prologue-agent-start-input-v1\0") || encoded.bytes)
+continueFingerprint  = sha256Digest(UTF8("prologue-agent-continue-input-v1\0") || encoded.bytes)
+```
+
+#### 1.1.6 `expiresAt`
+
+禁止 `new Date(raw).toISOString()`。只接受 string 且整串匹配 `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$`；再 `Date.parse`；仅当 `Number.isFinite(ms)` 时才比较 `new Date(ms).toISOString() === value`。否则 `expires_at_invalid`。是否过期、hash 是否匹配 store 归 CTR-004。
+
+#### 1.1.7 禁止集
+
+禁止出现在 Start/Continue/overrides 任意层 own key 上（不适用于 `context.owner`）：
+
+| 键 | 稳定错误 |
+|---|---|
+| `appId`、`ownerSubjectId`、`owner`、`ownerScope`、`principalId`、`subjectId` | `OWNER_MISMATCH` |
+| `permissionSnapshotRef`、`executionPermissionSnapshotRef`、`currentSnapshotRef`、`candidateSnapshotRef`、`parentSnapshotRef`、`compositionRef`、`resolutionReceiptRef`、`permissionSnapshotHash`、`executionPermissionSnapshotHash`、`effectivePermissionHash` | `AGENT_INPUT_INVALID` |
+
+`AgentPermissionProfileRequest` 与 ITEM-12 `PermissionProfileRequest` 结构相同，但是 Start/Continue 的 ITEM-07 copy：WO-001 不得 import `policy/domain`，也不得调用 profile resolver / 宣布 current profile。
+
+`SESSION_REF_STALE` / `RUN_REF_STALE` 属于本 Item 唯一 error vocabulary，CTR-001 factory 必须登记，但 ACT-001 不得查 Session/Run store，也不得发射这两码。
+
+### 1.2 CTR-ITEM-07-002 resolver ports + default executor
+
+WO-ITEM-07-002 实现本条。输入是 **已经** CTR-001 canonicalize 的 Start command 加 Runtime `OwnerScope`；不再 decode public payload，不重算 `inputFingerprint`，不创建 Run/receipt。三个 Port 只做 source selection / 模块装配探测。Character 未传或模块关闭时 executor 只能是 `{kind:"default"}`，禁止 synthetic Character ref。
+
+`AgentResolutionService.resolveStart` 与 receipt freeze 仍由 ACT-004 拥有；merge 由 CTR-ITEM-07-003 / ACT-003 冻结。本条 factory 不登记、也不发射 `RESOLUTION_AMBIGUOUS`、`POLICY_ESCALATION_DENIED`。
+
+#### 1.2.1 唯一 result / factory / ports
+
+```ts
+type AgentStartRequestedModuleId =
+  | "artifact"
+  | "character"
+  | "mcp"
+  | "memory"
+  | "permissions"
+  | "skill"
+  | "tool";
+
+type AgentExecutorSelectionV1 =
+  | Readonly<{ kind: "default" }>
+  | Readonly<{ kind: "character"; ref: ExactRef<"character"> }>;
+
+type AgentPolicySourceV1 =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{ kind: "selected"; permissionProfile: AgentPermissionProfileRequest }>;
+
+type AgentResolverErrorCode =
+  | "AGENT_INPUT_INVALID"
+  | "CAPABILITY_UNAVAILABLE"
+  | "REF_STALE"
+  | "RESOLUTION_TIMEOUT";
+
+type AgentResolverReasonCode =
+  | "unknown_key"
+  | "missing_field"
+  | "invalid_shape"
+  | "invalid_value"
+  | "capability_unavailable"
+  | "ref_not_found"
+  | "ref_stale"
+  | "ref_disabled"
+  | "timeout"
+  | "cancelled";
+
+type AgentResolverSafeContext = Readonly<{
+  field: string;                 // RFC 6901 on virtual root {input, ports}; starts with /input or /ports
+  reasonCode: AgentResolverReasonCode;
+  capability?: AgentStartRequestedModuleId; // only capability_unavailable
+  limit?: number;                // only owner UTF-8 length invalid_value
+  refKind?: string;              // only REF_STALE reasons
+  refId?: string;
+  refRevision?: number;
+}>;
+
+type AgentResolverError = Readonly<{
+  name: "AgentResolverError";
+  code: AgentResolverErrorCode;
+  category: "validation" | "unavailable" | "conflict" | "timeout";
+  retryable: false;
+  recovery: "none";
+  safeContext: AgentResolverSafeContext;
+}>;
+
+type AgentDefaultExecutorResolutionV1 =
+  | Readonly<{
+      status: "resolved";
+      executor: AgentExecutorSelectionV1;
+      requestedModules: readonly AgentStartRequestedModuleId[];
+      policySource: AgentPolicySourceV1;
+    }>
+  | Readonly<{
+      status: "rejected";
+      error: AgentResolverError;
+    }>;
+
+interface CapabilityResolverPort {
+  resolveAssembly(input: Readonly<{
+    schemaVersion: 1;
+    owner: OwnerScope;
+    requested: readonly AgentStartRequestedModuleId[];
+    signal?: AbortSignal;
+  }>): Promise<
+    | Readonly<{
+        status: "ready";
+        availability: readonly Readonly<{
+          module: AgentStartRequestedModuleId;
+          state: "assembled" | "unavailable";
+        }>[];
+      }>
+    | Readonly<{ status: "timeout" }>
+    | Readonly<{ status: "cancelled" }>
+  >;
+}
+
+interface CharacterResolverPort {
+  resolveSource(input: Readonly<{
+    schemaVersion: 1;
+    owner: OwnerScope;
+    characterRef: ExactRef<"character">;
+    signal?: AbortSignal;
+  }>): Promise<
+    | Readonly<{ status: "selected"; ref: ExactRef<"character"> }>
+    | Readonly<{
+        status: "stale";
+        ref: ExactRef<"character">;
+        reasonCode: "ref_not_found" | "ref_stale" | "ref_disabled";
+      }>
+    | Readonly<{ status: "timeout" }>
+    | Readonly<{ status: "cancelled" }>
+  >;
+}
+
+interface PolicyResolverPort {
+  resolveSource(input: Readonly<{
+    schemaVersion: 1;
+    owner: OwnerScope;
+    permissionProfile: AgentPermissionProfileRequest;
+    signal?: AbortSignal;
+  }>): Promise<
+    | Readonly<{ status: "selected"; permissionProfile: AgentPermissionProfileRequest }>
+    | Readonly<{ status: "timeout" }>
+    | Readonly<{ status: "cancelled" }>
+  >;
+}
+
+interface AgentResolverPortsV1 {
+  readonly capability: CapabilityResolverPort;
+  readonly character: CharacterResolverPort;
+  readonly policy: PolicyResolverPort;
+}
+
+function createAgentResolverError(input: unknown): AgentResolverError;
+function resolveDefaultExecutorV1(
+  input: unknown,
+  ports: unknown,
+): Promise<AgentDefaultExecutorResolutionV1>;
+```
+
+`createAgentResolverError` 返回 **recursively frozen POJO，不是 `Error` 实例**：无 `stack`、`instanceof Error === false`、不 throw。非法 factory 输入仍返回 `code:"AGENT_INPUT_INVALID"`、`reasonCode:"invalid_shape"`、`field:"/input"`。
+
+factory 输入 own enumerable data keys 只允许 `code`、`field`、`reasonCode`，以及可选 `capability`、`limit`、`refKind`、`refId`、`refRevision`。`field` UTF-8 1..256 且必须匹配 `^/(input|ports)(/[^/]+)*$`。
+
+code 与 reasonCode 闭集配对：
+
+| code | category | 允许的 reasonCode |
+|---|---|---|
+| `AGENT_INPUT_INVALID` | `validation` | `unknown_key`、`missing_field`、`invalid_shape`、`invalid_value` |
+| `CAPABILITY_UNAVAILABLE` | `unavailable` | `capability_unavailable` |
+| `REF_STALE` | `conflict` | `ref_not_found`、`ref_stale`、`ref_disabled` |
+| `RESOLUTION_TIMEOUT` | `timeout` | `timeout`、`cancelled` |
+
+逐类拒绝的 payload：
+
+| 拒绝 | code | reasonCode | field | 其余 |
+|---|---|---|---|---|
+| envelope 未知键 | `AGENT_INPUT_INVALID` | `unknown_key` | `/input/<key>` | 无 capability、无 ref* |
+| envelope 缺 `schemaVersion`/`command`/`owner` | `AGENT_INPUT_INVALID` | `missing_field` | `/input/<name>` | 无 capability、无 ref* |
+| envelope/owner/command/ports/signal 非约定 shape | `AGENT_INPUT_INVALID` | `invalid_shape` | 该节点指针 | 无 capability、无 ref* |
+| `schemaVersion` 非精确整数 `1` | `AGENT_INPUT_INVALID` | `invalid_value` | `/input/schemaVersion` | 无 capability、无 ref* |
+| owner 字符串非法（非长度界） | `AGENT_INPUT_INVALID` | `invalid_value` | `/input/owner/<key>` | 无 capability、无 ref* |
+| owner 字符串 UTF-8 长度越界 | `AGENT_INPUT_INVALID` | `invalid_value` | `/input/owner/<key>` | **必填** `limit`=1 或 128/256；无 capability、无 ref* |
+| 请求模块未装配 | `CAPABILITY_UNAVAILABLE` | `capability_unavailable` | `/ports/capability/availability/<module>` | **必填** `capability`；无 ref* |
+| Character port stale | `REF_STALE` | port 的 `reasonCode` | `/ports/character` | **必填** command `characterRef` 的 ref*；无 capability |
+| 预中止 | `RESOLUTION_TIMEOUT` | `timeout` 当 `signal.reason==="timeout"`，否则 `cancelled` | `/input/signal` | 无 capability、无 ref* |
+| port 返回 timeout/cancelled | `RESOLUTION_TIMEOUT` | 与 port `status` 相同 | `/ports/<name>` | 无 capability、无 ref* |
+
+factory 合法输入闭包（resolver 必须按此构造；缺/多余 optional 视为非法 factory 输入，回退 `invalid_shape` `/input`）：
+
+| reasonCode | `capability` | `refKind`+`refId`+`refRevision` | `limit` |
+|---|---|---|---|
+| `capability_unavailable` | 必填；闭集七模块之一 | 禁止出现 | 禁止出现 |
+| `ref_not_found` / `ref_stale` / `ref_disabled` | 禁止出现 | 三项都必填；`refKind`/`refId` 过 ExactRef grammar，`refRevision` 为 `1..2147483647` 整数 | 禁止出现 |
+| `invalid_value` | 禁止出现 | 禁止出现 | 可选：仅 owner 长度越界时必填 finite integer 且非 `-0` |
+| 其余 reasonCode | 禁止出现 | 禁止出现 | 禁止出现 |
+
+`kind:"default"` 与 `kind:"absent"` **禁止**携带 `ref` / `permissionProfile` 键。resolved 不得含 `error`；rejected 不得含 `executor` / `requestedModules` / `policySource`。
+
+#### 1.2.2 requested modules
+
+闭集与 first-error / `requestedModules` 排序固定为：
+
+```text
+artifact, character, mcp, memory, permissions, skill, tool
+```
+
+该序是本条自有闭包，与当前 ITEM-01 `MODULE_ORDER` 子集一致，但不 value-import composition。改名或改序须 Contract review。`context-source` / `model` / `hooks` 不在本条探测。
+
+字段 **存在且至少一项** 才请求对应模块（空数组不请求）：
+
+| 条件 | 模块 |
+|---|---|
+| `characterRef` 存在，或 `collaboratorCharacterRefs.length > 0` | `character` |
+| `skillRefs.length > 0` 或 `skillIntents.length > 0` | `skill` |
+| `toolAllowlist.length > 0` 或 `toolDenylist.length > 0` | `tool` |
+| `mcpServerRefs.length > 0` | `mcp` |
+| `memory` 键存在 | `memory` |
+| `artifactRefs.length > 0` | `artifact` |
+| `permissionProfile` 键存在 | `permissions` |
+
+`mode` / `refinement` / `modelResolution` / `budget` / `contextSourceRefs` / `prompt` 不派生模块。`collaboratorCharacterRefs` 只派生 `character`，不调用 Character port，也不把任一 collaborator 写成 executor。
+
+#### 1.2.3 控制顺序
+
+虚拟根是 `{input, ports}`。指针规则同 §1.1.2（token=`own key` 或十进制下标；`~`/`/` 转义；UTF-16 比较）。先校验第二参 `ports`（注入边界），再校验第一参 envelope；与 CTR-001「先 context 后 input」同构。
+
+**A. ports 对象**
+
+`ports` 为 ordinary object，own keys **恰好** `capability,character,policy`（缺一 `missing_field` `/ports/<name>`；extra 取 UTF-16 最小 `unknown_key`）。每个值必须是带对应方法名的 non-null object，且该方法 `typeof==="function"`；否则 `invalid_shape` `/ports/<name>`。非法时三 port 调用=0。
+
+**B. envelope**
+
+`input` 为 ordinary object。own keys ⊆ `{schemaVersion,command,owner,signal}`；多个 extra 取 UTF-16 最小 → `unknown_key`。声明序与 required：`schemaVersion,command,owner`；`signal` optional。`schemaVersion===1`（整数、非 `-0`）。
+
+`owner` 走与 §1.1.3.1 步 6–11 相同的 shape/grammar，但失败一律 `AGENT_INPUT_INVALID`，field 以 `/input/owner` 为根，**不是** `context_invalid`。
+
+`signal` 若出现：必须 `instanceof AbortSignal`，否则 `invalid_shape` `/input/signal`。若此时 `signal.aborted===true` → `RESOLUTION_TIMEOUT` `/input/signal`，三 port 调用=0。
+
+`command` 必须 ordinary object。其 **own** key 若属于 §1.1.7 禁止集 → `invalid_shape` `/input/command/<key>`（不是 `OWNER_MISMATCH`）。本条不重跑 CTR-001 全序。仅闭包读取派生所需字段；某派生字段 present 但不是 001 已接受的 shape / 不是对应 `validateExactRef` kind → `invalid_shape` 该字段指针，不泄漏 Admin cause。不读 `prompt` 正文来决定成功路径。
+
+**C. capability**
+
+派生 `requestedModules` 后恰好调用一次 `resolveAssembly`。`status==="ready"` 时 `availability` 必须是 dense array，元素 ordinary object、keys 恰好 `module,state`，`module` 集合必须等于 `requested`（可先按本条固定序排序再比），禁止重复模块。`state` 只能 `assembled|unavailable`。第一个 unavailable（固定序）→ `CAPABILITY_UNAVAILABLE`。`status` 为 timeout/cancelled → `RESOLUTION_TIMEOUT` `/ports/capability`。
+
+**D. character / policy**
+
+仅当 `command.characterRef` present 才调用 Character port；入参 `characterRef` 为 command 的 detached 拷贝。`selected` 的 `(kind,id,revision)` 必须与 command 完全相同，否则 `invalid_shape` `/ports/character`（禁止 silent latest）。`stale` 使用 port `reasonCode`，ref* 取 **command** 的 characterRef。
+
+仅当 `command.permissionProfile` present 才调用 Policy port。`selected.permissionProfile` 的 `schemaVersion`、`posture` 与 `ruleSetRefs` 逐项 tuple 必须与 command 相同，否则 `invalid_shape` `/ports/policy`。Policy port 不返回 unavailable/stale（未装配已在 C 失败）。
+
+Port 调用序固定 `capability → character? → policy?`，禁止并行。后续失败不补调用。
+
+**E. 成功投影**
+
+`executor`：`characterRef` present 且 Character port selected → `{kind:"character", ref}`（detached command ref）；否则 `{kind:"default"}` 且无 `ref` 键。无 `characterRef` 时即使 Character 模块 assembled 也是 default，且 Character port 调用=0。
+
+`policySource`：`permissionProfile` present 且 Policy port selected → `{kind:"selected", permissionProfile}`（detached command profile）；否则 `{kind:"absent"}` 且无 `permissionProfile` 键。
+
+`requestedModules` 为派生后的冻结数组。resolved 不含 fingerprint、owner、bindings、sandbox、approval、snapshot ref。
+
+### 1.3 CTR-ITEM-07-003 pure mergeResolution
+
+WO-ITEM-07-003 实现本条。输入是 **已经** CTR-001 canonicalize 的 Start command，加上 CTR-002 的 `executor` / `policySource`，以及调用方注入的 layer。不再 decode public payload，不重算 `inputFingerprint`，不调用 port，不创建 Run/receipt，不写 current。
+
+`resolveContinue` 仍由 ACT-006 拥有。permission aggregate/content/hash 仍由 ITEM-12 生成。sandbox/approval/refinement strategy 仍由 ACT-009 拥有。
+
+#### 1.3.1 唯一 result / factory
+
+```ts
+type AgentMergeLayerNameV1 = "start" | "character" | "runtime" | "parent" | "host";
+
+type AgentMergeCapabilityV1 =
+  | "skill"
+  | "tool"
+  | "mcp"
+  | "artifact"
+  | "context-source"
+  | "collaborator"
+  | "memory"
+  | "model"
+  | "budget"
+  | "permissions"
+  | "mode"
+  | "refinement";
+
+type AgentMergeErrorCode =
+  | "AGENT_INPUT_INVALID"
+  | "RESOLUTION_AMBIGUOUS"
+  | "POLICY_ESCALATION_DENIED";
+
+type AgentMergeReasonCode =
+  | "unknown_key"
+  | "missing_field"
+  | "invalid_shape"
+  | "invalid_value"
+  | "duplicate_ref"
+  | "ambiguous_revision"
+  | "escalation_denied"
+  | "intent_not_in_skill_set";
+
+type AgentMergeSafeContext = Readonly<{
+  field: string;                 // RFC 6901 on virtual root {input}; starts with /input
+  reasonCode: AgentMergeReasonCode;
+  layer?: AgentMergeLayerNameV1; // required for escalation_denied | intent_not_in_skill_set
+  capability?: AgentMergeCapabilityV1; // required for those two reasons
+  limit?: number;                // only invalid_value length/bound
+  refKind?: string;              // duplicate_ref | ambiguous_revision | intent_not_in_skill_set
+  refId?: string;
+  refRevision?: number;
+}>;
+
+type AgentMergeError = Readonly<{
+  name: "AgentMergeError";
+  code: AgentMergeErrorCode;
+  category: "validation" | "conflict" | "policy";
+  retryable: false;
+  recovery: "none";
+  safeContext: AgentMergeSafeContext;
+}>;
+
+interface AgentMergeLayerV1 {
+  schemaVersion: 1;
+  ref?: ExactRef<"character">;                 // only legal on layers.character; then required
+  modelResolution?: ModelResolutionRequest;
+  allowedModelRefs?: readonly ExactRef<"model">[];
+  allowedPurposes?: readonly string[];         // same purpose grammar as CTR-001
+  skillRefs?: readonly ExactRef<"skill">[];
+  toolRefs?: readonly ExactRef<"tool">[];
+  toolDenylist?: readonly ExactRef<"tool">[];
+  unavailableToolRefs?: readonly ExactRef<"tool">[];
+  mcpServerRefs?: readonly ExactRef<"mcp-server">[];
+  artifactRefs?: readonly ExactRef<"artifact">[];
+  contextSourceRefs?: readonly ExactRef<"context-source">[];
+  collaboratorCharacterRefs?: readonly ExactRef<"character">[];
+  memory?: MemoryRunPolicy;
+  mode?: AgentExecutionMode;
+  refinement?: RefinementMode;
+  permissionProfile?: AgentPermissionProfileRequest;
+  budget?: AgentBudget;
+}
+
+type AgentMergedResolutionV1 =
+  | Readonly<{
+      status: "merged";
+      executor: AgentExecutorSelectionV1;
+      policySource: AgentPolicySourceV1;
+      modelResolution?: ModelResolutionRequest;
+      skillRefs: readonly ExactRef<"skill">[];
+      skillIntents?: readonly PreparedSkillIntent[];
+      toolRefs: readonly ExactRef<"tool">[];
+      mcpServerRefs: readonly ExactRef<"mcp-server">[];
+      artifactRefs: readonly ExactRef<"artifact">[];
+      contextSourceRefs: readonly ExactRef<"context-source">[];
+      collaboratorCharacterRefs: readonly ExactRef<"character">[];
+      memory?: MemoryRunPolicy;
+      mode: AgentExecutionMode;
+      refinement?: RefinementMode;
+      permissionProfile?: AgentPermissionProfileRequest;
+      budget?: AgentBudget;
+    }>
+  | Readonly<{
+      status: "rejected";
+      error: AgentMergeError;
+    }>;
+
+function createAgentMergeError(input: unknown): AgentMergeError;
+function mergeResolutionV1(input: unknown): AgentMergedResolutionV1;
+```
+
+`createAgentMergeError` 返回 **recursively frozen POJO，不是 `Error` 实例**：无 `stack`、`instanceof Error === false`、不 throw。非法 factory 输入仍返回 `code:"AGENT_INPUT_INVALID"`、`reasonCode:"invalid_shape"`、`field:"/input"`。
+
+factory 输入 own enumerable data keys 只允许 `code`、`field`、`reasonCode`，以及可选 `layer`、`capability`、`limit`、`refKind`、`refId`、`refRevision`。`field` UTF-8 1..256 且必须匹配 `^/input(/[^/]+)*$`。
+
+code 与 reasonCode 闭集配对：
+
+| code | category | 允许的 reasonCode |
+|---|---|---|
+| `AGENT_INPUT_INVALID` | `validation` | `unknown_key`、`missing_field`、`invalid_shape`、`invalid_value`、`duplicate_ref` |
+| `RESOLUTION_AMBIGUOUS` | `conflict` | `ambiguous_revision` |
+| `POLICY_ESCALATION_DENIED` | `policy` | `escalation_denied`、`intent_not_in_skill_set` |
+
+逐类拒绝的 payload：
+
+| 拒绝 | code | reasonCode | field | 其余 |
+|---|---|---|---|---|
+| envelope 未知键 | `AGENT_INPUT_INVALID` | `unknown_key` | `/input/<key>` | 无 layer/capability/ref* |
+| envelope 缺 required | `AGENT_INPUT_INVALID` | `missing_field` | `/input/<name>` | 无 layer/capability/ref* |
+| envelope/command/executor/policySource/layers 非约定 shape | `AGENT_INPUT_INVALID` | `invalid_shape` | 该节点指针 | 无 layer/capability/ref* |
+| command/layer own key 属于 §1.1.7 禁止集 | `AGENT_INPUT_INVALID` | `invalid_shape` | 该键指针 | 无 layer/capability/ref* |
+| layer list 超 typeMax / 非法标量 | `AGENT_INPUT_INVALID` | `invalid_value` | 该字段或 list 指针 | **必填** `limit` 当触犯数字/长度/数组界；无 layer |
+| 同一 list 内 exact triple 重复 | `AGENT_INPUT_INVALID` | `duplicate_ref` | 第二处指针 | **必填** ref*；无 layer |
+| 同一 chosen/union list 同 id 不同 revision | `RESOLUTION_AMBIGUOUS` | `ambiguous_revision` | 第二处指针 | **必填** 第二项 ref*；无 layer |
+| 显式 Start/Character 超出 max/ceiling | `POLICY_ESCALATION_DENIED` | `escalation_denied` | 扩张字段指针 | **必填** `layer`+`capability` |
+| intent `implementationRef` ∉ effective skillRefs | `POLICY_ESCALATION_DENIED` | `intent_not_in_skill_set` | `/input/command/skillIntents/i/implementationRef` | **必填** `layer:"start"`、`capability:"skill"`、intent 的 implementationRef ref* |
+
+factory 合法输入闭包（缺/多余 optional 视为非法 factory 输入，回退 `invalid_shape` `/input`）：
+
+| reasonCode | `layer`+`capability` | `refKind`+`refId`+`refRevision` | `limit` |
+|---|---|---|---|
+| `escalation_denied` | 两项都必填；layer/capability 为上表闭集 | 禁止出现 | 禁止出现 |
+| `intent_not_in_skill_set` | 必填 `start` + `skill` | 三项都必填；ExactRef grammar；revision `1..2147483647` | 禁止出现 |
+| `duplicate_ref` / `ambiguous_revision` | 禁止出现 | 三项都必填；同上 grammar | 禁止出现 |
+| `invalid_value` | 禁止出现 | 禁止出现 | 可选：仅长度/整数/数组界时必填 finite integer 且非 `-0` |
+| 其余 reasonCode | 禁止出现 | 禁止出现 | 禁止出现 |
+
+`kind:"default"` 与 `kind:"absent"` **禁止**携带 `ref` / `permissionProfile` 键。merged 不得含 `error`；rejected 不得含 executor/policySource/effective 字段。merged 不得含 snapshot/current/composition/hash、`requestedModules`、`inputFingerprint`、`owner`、sandbox、approval。
+
+#### 1.3.2 replace / narrow 字段矩阵
+
+键存在（含空数组/空对象）即视为该层已选，不得回落到下一层。比较 ref 只用 `(kind,id,revision)`。排序与 CTR-001 相同：`kind` / `id` code-unit、`revision` 数值升序。
+
+**层序与选值：** `start` = `command` 的同名字段（tools 读 `toolAllowlist`）。`character` / `runtime` / `parent` / `host` = `layers.*`。replace 选值 = 第一个键存在的 `start → character → runtime`。
+
+**Runtime-max：** `skillRefs`、`mcpServerRefs` 以及 tool 的 base（`character.toolRefs` 若键存在否则 `runtime.toolRefs`，再否则 `[]`）。这些列表在 Runtime **缺省时视为空 max**：Start/Character 非空必 `escalation_denied`。`artifactRefs` / `contextSourceRefs` / `collaboratorCharacterRefs` 的 Runtime 缺省 **不**构成空 max，允许 Start 引入；仅当 parent/host 同名列表存在时才 ⊆ 求交。
+
+**显式 vs clip：** `chosenLayer` 为 `start` 或 `character` 时，超出任一 applicable max/ceiling → deny，不 clip。`chosenLayer` 为 `runtime` 或 default 时，对 present parent/host ceiling **clip**（list 求交、budget 取 min、memory 取更窄），不 deny。
+
+本表行序 **必须** 与 §1.3.3 D 相同。first-error 只按 D 计算；本表只解释每字段的类 / 选值 / ceiling，不是第二份顺序。
+
+| 字段 | 类 | 选值 | applicable max / ceiling | 扩张 field / capability |
+|---|---|---|---|---|
+| `modelResolution` | replace | S→C→R，否则 absent | 每个 present `allowedModelRefs` / `allowedPurposes`；exact 必须 ∈ 前者，purpose 必须 ∈ 后者；只有另一侧 allowed 集合时 unprovable → deny。不把 ceiling.`modelResolution` 填进缺省选值 | `/input/command/modelResolution` 或 layer 对应指针；`model` |
+| `skillRefs` | replace⊆ | S 键? S : C : R : `[]` | Runtime-max；再 ⊆ present P/H.`skillRefs` | `/input/command/skillRefs` 或 `/input/layers/character/skillRefs`；`skill` |
+| `skillIntents` | narrow | 仅 command 键存在时保留 | 每个 `implementationRef` exact ∈ **已经** merge 完的 effective `skillRefs` | `/input/command/skillIntents/i/implementationRef`；`skill`；reason=`intent_not_in_skill_set` |
+| `toolRefs` | narrow | S.`toolAllowlist` 键? 该列表 : C.`toolRefs` : R.`toolRefs` : `[]` | S allow 必须 ⊆ base；再 ⊆ present P/H.`toolRefs`；最后 − 全部 layer+command `toolDenylist` − 全部 `unavailableToolRefs`（union，先查 ambiguous） | `/input/command/toolAllowlist` 或 character `toolRefs`；`tool` |
+| `mcpServerRefs` | replace⊆ | 同 `skillRefs` | 同 skill | command/character `mcpServerRefs`；`mcp` |
+| `artifactRefs` | replace⊆ | S→C→R : `[]` | 仅 present P/H.`artifactRefs` | command/character `artifactRefs`；`artifact` |
+| `contextSourceRefs` | replace⊆ | 同上 | 仅 present P/H | `context-source` |
+| `collaboratorCharacterRefs` | replace⊆ | 同上；typeMax=8 | 仅 present P/H | `collaborator` |
+| `memory` | replace+narrow | S 键? S : C : R : absent | present R/P/H.`memory`：`inject` true 宽于 false；`writePolicy` 序 `none<session<character<app`；`scopes` 必须 ⊆ 每个 present ceiling.scopes | command/character `memory/<field>`；`memory` |
+| `mode` | replace+default | S→C→R，否则 `build` | present P/H.`mode` 必须相等；S/C 不等 → deny；runtime/default 不等 → 改用 ceiling | command/character `mode`；`mode` |
+| `refinement` | replace，不填默认 | S→C→R，否则 absent | 任一 present R/P/H.`refinement==="off"` 时结果不得为 `on` | command/character `refinement`；`refinement` |
+| `permissionProfile` | 只检查 | 仅当 `policySource.kind==="selected"`：使用 command 的 profile，成功则 **原样**输出 | present C/R/P/H.`permissionProfile`：posture 序 `strict<auto<dangerous`，selected 不得更宽；`ruleSetRefs` 必须 ⊆ 每个 **键存在** 的层列表（空列表=禁止任何 extra ref）。不调用 ITEM-12 resolver，不投影 sandbox/approval，不发明 absent profile | command `permissionProfile/posture` 或 `/ruleSetRefs`；`permissions` |
+| `budget` | replace+min | 所有 present S/C/R/P/H budget 对象按维 `min` | S 某 present 维 `>` 任一 ceiling 同维 → deny。inherit/default 超 ceiling → clip。onesided `maxCostMicrounits` 与 CTR-001 相同：只比较同时出现的维。结果 budget 在至少一层提供了 budget 对象时出现；required 维必须都能从某层取到，否则 `invalid_value` 指向缺维 | command `budget/<dim>`；`budget` |
+
+`toolDenylist` / `unavailableToolRefs` 只作单调排除，不是选值源。allowlist 不得把已排除项加回：先 ⊆ base/ceiling，再减 union。
+
+同 id 多 revision：在 **chosen list** 或 **denylist/unavailable union** 内触发 `RESOLUTION_AMBIGUOUS`。replace 之后的 ceiling 成员检查用 exact triple：`skill@2` 不在只含 `skill@1` 的 max 里 → `escalation_denied`，不是 ambiguous。`permissionProfile.ruleSetRefs` 不走 ambiguous（与 CTR-ITEM-12-004 一致：同 id 不同 revision 可并存），只做 exact ⊆。
+
+list typeMax 与 CTR-001 相同。layer 超限是 `invalid_value`+`limit`，不发射 `LIST_LIMIT_EXCEEDED`。
+
+#### 1.3.3 控制顺序
+
+虚拟根是 `{input}`。指针规则同 §1.1.2。无 `ports`、无 `signal`。
+
+**A. envelope**
+
+`input` 为 ordinary object。own keys ⊆ `{schemaVersion,command,executor,policySource,layers}`；extra 取 UTF-16 最小 → `unknown_key`。required 声明序=`schemaVersion,command,executor,policySource,layers`。`schemaVersion===1`（整数、非 `-0`）否则 `invalid_value` `/input/schemaVersion`。
+
+`command` 必须 ordinary object。own key 属于 §1.1.7 禁止集 → `invalid_shape` `/input/command/<key>`（不是 `OWNER_MISMATCH`）。本条不重跑 CTR-001 全序。只闭包读取矩阵所需字段；某字段 present 但不是 001 已接受的 shape / 不是对应 `validateExactRef` kind → `invalid_shape` 该字段指针，不泄漏 Admin cause。不读 `prompt` 正文来决定成功路径。
+
+**B. executor / policySource**
+
+`executor` ordinary object。`kind==="default"`：own keys 恰好 `kind`，无 `ref`。`kind==="character"`：own keys 恰好 `kind,ref`，`ref` 为 ExactRef `"character"`。其他 `kind` → `invalid_value` `/input/executor/kind`。
+
+`policySource` ordinary object。`kind==="absent"`：own keys 恰好 `kind`。`kind==="selected"`：own keys 恰好 `kind,permissionProfile`；`permissionProfile` 与 `command.permissionProfile` 的 `schemaVersion`、`posture`、`ruleSetRefs` 逐项 tuple 相同，且 command 必须有该键。absent 时 command 不得有 `permissionProfile` 键。否则 `invalid_shape` `/input/policySource`。
+
+**C. layers**
+
+`layers` ordinary object。own keys ⊆ `{runtime,character,parent,host}`。required=`runtime,host`。`executor.kind==="default"` 时 `character` 键 → `unknown_key` `/input/layers/character`。`executor.kind==="character"` 时缺 `character` → `missing_field` `/input/layers/character`。
+
+每层 ordinary object，`schemaVersion===1`。layer 声明序=`schemaVersion,ref,modelResolution,allowedModelRefs,allowedPurposes,skillRefs,toolRefs,toolDenylist,unavailableToolRefs,mcpServerRefs,artifactRefs,contextSourceRefs,collaboratorCharacterRefs,memory,mode,refinement,permissionProfile,budget`。`ref` 只允许出现在 `layers.character`，且必填，并与 `executor.ref` 同 triple；出现在 runtime/parent/host → `unknown_key`。禁止集扫描同 command。`allowedPurposes` 项走 CTR-001 purpose grammar。
+
+**D. merge 声明序**
+
+decode 完 A–C 后，按下列固定序计算，命中即停：
+
+```text
+modelResolution, skillRefs, skillIntents, toolRefs, mcpServerRefs,
+artifactRefs, contextSourceRefs, collaboratorCharacterRefs,
+memory, mode, refinement, permissionProfile, budget
+```
+
+`skillIntents` 在 `skillRefs` 生效后检查。tools 先算 base/allow/ceiling，再对 denylist∪unavailable 做 duplicate/ambiguous，再减去。
+
+**E. 成功投影**
+
+`executor` / `policySource` 为输入的 detached 拷贝。五个能力 list 与 `collaboratorCharacterRefs` **始终**出现，空则 `[]`。`mode` 始终出现。`modelResolution` / `skillIntents` / `memory` / `refinement` / `permissionProfile` / `budget` 仅当计算结果 present 时出现。`skillIntents` 仅当 command 有该键时出现（可为空数组）。`kind:"default"` / `kind:"absent"` 不得补 `ref` / `permissionProfile` 键。
 
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
 |---|---|---|---|---|---|
-| CTR-ITEM-07-001 | Start/Continue schema validation | public input、Runtime identity、Host limits | canonical command + fingerprint；不创建 Run | `AGENT_INPUT_INVALID`、`OWNER_MISMATCH`、`SESSION_REF_STALE`、`RUN_REF_STALE`、`BUDGET_INVALID`、`LIST_LIMIT_EXCEEDED` | builder + invalid vectors；`agent.start/continue`；schema `1` |
-| CTR-ITEM-07-002 | `resolveStart` | validated input、Runtime/Character/registry/policy/Host snapshots | immutable `AgentResolutionReceipt` | `RESOLUTION_AMBIGUOUS`、`REF_STALE`、`CAPABILITY_UNAVAILABLE`、`POLICY_ESCALATION_DENIED`、`RESOLUTION_TIMEOUT` | deterministic resolver graph；ITEM-08；receipt `1` content-addressed |
-| CTR-ITEM-07-003 | `resolveContinue` | `AgentContinueInput` + frozen Run ceiling | `AgentTurnResolutionReceipt` + new effective hashes | `RUN_NOT_CONTINUABLE`、`CONTINUE_INPUT_INVALID`、`OVERRIDE_NOT_ALLOWED`、`MODE_TRANSITION_REQUIRED`、`MODE_TRANSITION_RECEIPT_INVALID` | existing-run builder；ITEM-08；schema `1` |
+| CTR-ITEM-07-001 | Start/Continue closed decode（WO-001 accepted） | public-shaped input + Runtime `OwnerScope` + optional Host limits | `{status:"valid", value, inputFingerprint}`（fingerprint 是 value 的 sibling）或 `{status:"invalid", error}`；error 为 `createAgentStartInputError` 的 frozen POJO；不创建 Run/receipt；不读 Session/Run | 本切片发射 `AGENT_INPUT_INVALID`、`OWNER_MISMATCH`、`BUDGET_INVALID`、`LIST_LIMIT_EXCEEDED`；factory 登记但不发射 `SESSION_REF_STALE`、`RUN_REF_STALE` | literal `FX-ITEM-07-001-schema` case id 见 WO-001 §7；WO-002/003/006；schema `agent-start-input-v1` / fixture `item-07-start-input/1` |
+| CTR-ITEM-07-002 | 三 resolver Port + default-executor（WO-002 accepted） | canonical Start command + Runtime `OwnerScope` + 注入 ports + 可选 `AbortSignal` | `{status:"resolved", executor, requestedModules, policySource}` 或 `{status:"rejected", error}`；error 为 `createAgentResolverError` 的 frozen POJO；无 receipt/Run/current；无 synthetic Character | 本切片发射 `AGENT_INPUT_INVALID`、`CAPABILITY_UNAVAILABLE`、`REF_STALE`、`RESOLUTION_TIMEOUT`；`RESOLUTION_AMBIGUOUS` / `POLICY_ESCALATION_DENIED` 留给 003 | literal `FX-ITEM-07-001-executor`；scripted fake ports；WO-003/004；schema `agent-default-executor-v1` / fixture `item-07-default-executor/1` |
+| CTR-ITEM-07-003 | 纯 `mergeResolution`（WO-003 ready） | canonical Start command + 002 `executor`/`policySource` + 注入 Runtime/Character/parent/Host layer | `{status:"merged", executor, policySource, skillRefs, toolRefs, mcpServerRefs, artifactRefs, contextSourceRefs, collaboratorCharacterRefs, mode, ...optional}` 或 `{status:"rejected", error}`；error 为 `createAgentMergeError` 的 frozen POJO；无 receipt/Run/current/snapshot hash | 本切片发射 `AGENT_INPUT_INVALID`、`RESOLUTION_AMBIGUOUS`、`POLICY_ESCALATION_DENIED`；continue 码留给 ACT-006 | literal `FX-ITEM-07-001-merge`；WO-004；schema `agent-resolution-merge-v1` / fixture `item-07-resolution-merge/1` |
 | CTR-ITEM-07-004 | Intent verification | exact Skill/Tool ref、canonical args、hash algorithm、expiry、owner/run binding | `VerifiedPreparedIntent` + fingerprint | `INTENT_EXPIRED`、`INTENT_HASH_MISMATCH`、`INTENT_REF_STALE`、`INTENT_OWNER_MISMATCH`、`INTENT_RUN_MISMATCH` | canonical hash vectors；Skill/Tool execution；hash `sha256-jcs-v1` |
 | CTR-ITEM-07-005 | `explain` | committed receipt ref、Runtime-derived owner、redaction policy | ordered bounded selected/removed reasons | `RESOLUTION_RECEIPT_INVALID`、`EXPLANATION_NOT_AUTHORIZED` | explanation projector；diagnostics/AC-14；schema `1` |
 | CTR-ITEM-07-006 | Execution profile / refinement resolution | Runtime orchestration defaults、optional Character profile、explicit Start/spawn selection、parent/Host/Policy ceiling、strategy registry snapshot | frozen execution-profile fragment：model/effort、sandbox、permission、refinement 与 exact strategy resolution | `EXECUTION_PROFILE_INVALID`、`MODEL_REASONING_EFFORT_UNSUPPORTED`、`REFINEMENT_STRATEGY_UNAVAILABLE`、`POLICY_ESCALATION_DENIED`、`REF_STALE` | deterministic profile vectors；ITEM-08/17/18；receipt schema `1` |
+| CTR-ITEM-07-007 | permission composition → candidate → root attach owner boundary；exact surface blocked | committed resolution ref、ITEM-12 published candidate、ITEM-08 root owner chain（exact handoff DTO未冻结） | one composition locator；one ITEM-12 candidate；one ITEM-08-owned root current binding | exact lifecycle errors未冻结；mix-up/missing/change必须fail closed且不能伪装content corruption | ITEM-12/08 internal consumers；ITEM-18/20/08 accepted前无Mock/Port version |
 
 ## 3. Receipt schema and resolution state
 
@@ -97,13 +915,11 @@ interface AgentResolutionReceipt {
   skillRefs: readonly ExactRef<"skill">[];
   toolRefs: readonly ExactRef<"tool">[];
   mcpServerRefs: readonly ExactRef<"mcp-server">[];
-  permissionSnapshotRef: ExactRef<"permission-snapshot">;
   contextMountRefs: readonly ExactRef<"context-source">[];
   mode: AgentExecutionMode;
   refinement: RefinementMode;
   modelReasoningEffort?: ModelReasoningEffort;
   sandboxMode: SandboxMode;
-  executionPermissionSnapshotRef: ExactRef<"permission-snapshot">;
   strategyResolutionRef: ExactRef<"strategy-resolution-receipt">;
   budget: AgentBudget;
   runtimeCeilingHash: string;
@@ -153,6 +969,26 @@ interface ResolutionExplanation {
 
 `validating/freezing/rejected` 只作为内部 recovery facts；只有 `committed` receipt 可交给 ITEM-08。一次 resolution transaction 要么提交所有 exact refs/fingerprints，要么不发布任何 receipt；禁止 partial receipt。
 
+上面的public/downstream projection刻意没有permission candidate/current字段。owner-scoped durable receipt record还必须保存ITEM-12可exact-get的closed composition slot selection，但其exact persisted DTO、source-ref kind matrix与cardinality受CTR-ITEM-07-007 blocker约束，当前不能由实现者从本projection、raw `AgentStartInput`或ITEM-12 aggregate shape反推。
+
+### 3.1 Authoritative composition locator 与 slot selection（CTR-ITEM-07-007，`incomplete/blocked`）
+
+唯一locator固定为committed `AgentResolutionReceipt.ref`，不另建第二composition receipt、mutable latest profile或caller digest。ITEM-12 composition resolver只能用该exact ref读取owner-scoped immutable record；不能接受inline slot object、receipt fingerprint、profile name、permission hash或raw StartInput来补齐source。
+
+root start的slot适用语义已冻结如下；exact字段名、source-ref kind、cardinality与resolver Port等实现surface未冻结：
+
+| Slot | root selection | canonical absent / 禁止替代 | 待accepted owner fact |
+|---|---|---|---|
+| Runtime | 必有一个Runtime composition owner给出的exact immutable source locator | 不能用mutable default、profile名称、strategy registry latest或digest替代 | Runtime/profile current与precedence owner冻结exact locator及canonical contribution |
+| Character | 显式Character执行时绑定该exact Character revision；default executor时为canonical absent | absent不得生成synthetic Character或复用Runtime locator | ITEM-18冻结Character permission contribution、content identity与exact revalidation |
+| Start | 有permission相关override时绑定ITEM-07从validated canonical input产生的immutable source locator；否则canonical absent | public caller不提交该locator或digest；raw input不能成为ITEM-12 source | ITEM-07后继slice在上游shape稳定后冻结locator kind/record与replay |
+| parent | root必须canonical absent | `permission-snapshot` candidate/current、Operation或Session都不能伪造parent；child另由ITEM-17冻结lineage | root语义已足够；child不在本root correction范围 |
+| Skill | 只按ITEM-20 accepted execution-mode applicability绑定selected exact Skill contribution；不适用时canonical absent | `skillRefs`存在不自动等于整个root Run的active permission island；caller `effectivePermissionHash`、live latest与manifest摘要均非authority | ITEM-20逐finite/INLINE/FORK冻结context locator、source contribution、owner与parent关系 |
+
+Slot applicability由ITEM-07 composition record显式声明，ITEM-12只解析，不猜；canonical absent是身份事实，不允许省字段后fallback。Host physical fact、hard-deny、rule layer aggregate bytes/hash仍归ITEM-12及其source owners，本Contract不定义或复制。
+
+permission candidate完全移出 `AgentResolutionReceipt`：ITEM-12只接受上述composition locator并返回自己的published candidate；candidate只有一个`ExactRef<"permission-snapshot">`身份。ITEM-08 root start只能从同一internal owner control flow取得“committed resolution locator + 与其对应的published candidate”，再以自身新建root Run的同一create/state-lineage CAS完成initial attach。public input、receipt caller projection或ITEM-04 Operation不得分别提供/替换这两个事实；root candidate parent必须为absent。exact internal handoff DTO、Run/relation revisions、stable errors与Port version仍由ITEM-08在owner Contract accepted后冻结。
+
 ## 4. Deterministic merge
 
 1. Runtime defaults 建立最大候选集合。
@@ -160,7 +996,7 @@ interface ResolutionExplanation {
    执行配置的合并顺序为 Character defaults → 显式 Start/spawn selection → Runtime standard defaults → parent ceiling → Host/Policy ceiling；后三层只能收紧。
 3. `toolDenylist`、Host unavailable、hard deny、parent/Skill/Subagent ceiling 为单调排除；任何 allowlist 不得恢复已排除项。
 4. Tool/Skill/MCP/ref list 先按 `(kind,id,revision)` 去重，再按该 tuple 稳定排序；同 id 多 revision 同时出现为 `RESOLUTION_AMBIGUOUS`。
-5. permission/mode/budget 取最窄交集；Character 缺省产生 `{kind:"default"}` metadata，不生成 durable Character。
+5. permission source/profile selection、mode、budget 取最窄交集；Character 缺省产生 `{kind:"default"}` metadata，不生成 durable Character。最终permission aggregate/content/hash由ITEM-12生成，不进入ITEM-07 reducer。Start 求交的 replace/narrow 字段矩阵由 CTR-ITEM-07-003 §1.3.2 冻结。
 6. 所有 registry snapshots 必须来自一个已证明的 freeze boundary；任一 CAS 失败整体重试一次或返回 `REF_STALE`，不得拼接新旧 revision。
 7. `refinement` 缺省解析为 `on` 并绑定 ITEM-01 `standard` refinement strategy；`off` 只关闭可替换的验证策略，不关闭 Policy、Effect、Pending、receipt 或硬安全边界。
 
@@ -168,4 +1004,4 @@ interface ResolutionExplanation {
 
 所有 error 遵循 ITEM-02 `PrologueErrorShape`，safeContext 仅允许 `ref.kind/id/revision`、字段名、limit、state 和 reason code。prompt、Character prompt、canonical args、secret、auth、裸路径不进入 receipt/error/event。
 
-新增可选 start 字段只有在默认不扩大 capability 时可兼容；修改 merge precedence、refinement 默认值、continue allowlist、hash algorithm、receipt required field、owner derivation 或 exact kind 是 breaking Contract change。兼容层可读 underscore kind，但 canonical output 永远 lower-kebab。
+新增可选 start 字段只有在默认不扩大 capability 时可兼容；修改 merge precedence、refinement 默认值、continue allowlist、hash algorithm、receipt required field、composition locator/current owner、owner derivation、exact kind、CTR-001 allowlist/list-budget bound/fingerprint prefix 或禁止集是 breaking Contract change。向`AgentResolutionReceipt`或 Start/Continue input 重新加入任何permission candidate/current ref、让caller提交composition/candidate digest或让ITEM-07/12写root current均属security-breaking。`schemaVersion: 1` 进入 Start/Continue 以及 dual snapshot 字段从 receipt 移除，均发生在尚无已发布 wire row 之前，故仍处于 schema `1` 设计收敛；若发现真实 consumer 或 persisted row，必须停止并做 breaking compatibility review。兼容层可读 underscore kind，但 canonical output 永远 lower-kebab。

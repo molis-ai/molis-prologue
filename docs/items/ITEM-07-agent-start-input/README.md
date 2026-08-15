@@ -16,7 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-07-001](./work-orders/WO-ITEM-07-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-07-002](./work-orders/WO-ITEM-07-002.md) | `ready` | `done` |
-| 3 | [WO-ITEM-07-003](./work-orders/WO-ITEM-07-003.md) | `incomplete` | `blocked` |
+| 3 | [WO-ITEM-07-003](./work-orders/WO-ITEM-07-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-07-004](./work-orders/WO-ITEM-07-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-07-005](./work-orders/WO-ITEM-07-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-07-006](./work-orders/WO-ITEM-07-006.md) | `incomplete` | `blocked` |
@@ -31,6 +31,8 @@ WO-ITEM-07-001 已 `done/accepted`：Start/Continue closed values、canonical co
 
 WO-ITEM-07-002 已 `done/accepted`：三个窄 resolver ports 与 `resolveDefaultExecutorV1`；Character 关闭或未传 `characterRef` 时 executor 为 `{kind:"default"}` 且无 synthetic Character ref。
 
-WO-ITEM-07-003 是下一份 merge 切片：把 executor 选择与 capability/policy source 收成可冻结的 resolution 输入。不创建 Run/receipt，也不拥有 permission current。
+WO-ITEM-07-003 已 `done/accepted`：纯 `mergeResolutionV1` reducer，replace/narrow 字段矩阵无权限扩张。显式 Start/Character 扩权 deny，Runtime 默认超 ceiling 只 clip。不创建 Run/receipt，不实现 current-ref。`resolveContinue` 仍归 WO-006。
+
+WO-ITEM-07-004 是下一份 receipt/freeze 切片，仍 `incomplete/blocked`。
 
 WO-ITEM-07-010 仍是 BLOCK-12-009-01/06 的 ITEM-07 owner correction：`AgentResolutionReceipt.ref` 是 authoritative permission composition locator，receipt 本身不再携带任何 permission-snapshot candidate/current ref。ITEM-12 另行发布唯一 candidate，root current relation 仍只由 ITEM-08 `agent-run` owner 写入。ITEM-18/20 的 source contribution 与 ITEM-08 exact attach surface 未 accepted 前，010 不冻结实现 API、fixture、argv 或文件 allowlist。
