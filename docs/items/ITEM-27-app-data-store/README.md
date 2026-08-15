@@ -17,7 +17,7 @@
 | 1 | [WO-ITEM-27-001](./work-orders/WO-ITEM-27-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-27-002](./work-orders/WO-ITEM-27-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-27-003](./work-orders/WO-ITEM-27-003.md) | `ready` | `done` |
-| 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `incomplete` | `blocked` |
+| 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
 | 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-27-006](./work-orders/WO-ITEM-27-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `incomplete` | `blocked` |
@@ -32,4 +32,6 @@
 
 `WO-ITEM-27-002` 已 `done / accepted`：collection registry application / Admin boundary。raw schema 编译 → Domain definition → Admin persist → process-local attachment 派生 `registered|ready`。focused 23/23、Domain 回归 99/99。不发明 Host resource authority；不实现 delete、record CRUD、event、public facade 或 conformance factory。
 
-`WO-ITEM-27-003` 已 `ready / done / accepted`：typed create/get/list/update/delete CAS。focused 23/23，Domain 99/99，registry 23/23，tsc 0。review Blocker/P1=`0/0`。generic Atomic kind `app-data-record`；tombstone 是 live value。不发明 Host capability。004–011 仍依赖 003 或更后，保持 `incomplete / blocked`。
+`WO-ITEM-27-003` 已 `ready / done / accepted`：typed create/get/list/update/delete CAS。focused 23/23，Domain 99/99，registry 23/23，tsc 0。review Blocker/P1=`0/0`。generic Atomic kind `app-data-record`；tombstone 是 live value。不发明 Host capability。
+
+`WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。005–011 仍 blocked。

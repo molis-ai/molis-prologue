@@ -1,6 +1,6 @@
 # ITEM-27 AppData Store Contract
 
-Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
 
 ### 0.1 ACT-ITEM-27-001 Domain boundary（shapes + fixture hex frozen）
 
@@ -1472,6 +1472,123 @@ Harness（test only）：`OWNER` / `OWNER_OTHER` / `CLOCK2` / `CLOCK3` / `REC_ID
 | `REC-01-same-key-replay` | create | ready-def01-live1 | 与 `CAS-01` 同一 `CREATE_01` | ok；原 receipt；`revision=1`；mutation=0 |
 | `REC-02-same-key-conflict` | create | ready-def01-live1 | 同 `idem.create.01` 但 `metadata=META_B` | `IDEMPOTENCY_CONFLICT`；mutation=0 |
 | `CON-01-duplicate-create` | concurrentCreate | ready-def01 | 两个 create 同 `recordId`；`idem.create.a` / `idem.create.b` | 恰好一个 live `revision=1`；败者 `APP_DATA_REVISION_CONFLICT` |
+
+### 0.4 ACT-ITEM-27-004 secure stage + header commit
+
+本小节冻结 004 的 factory、控制顺序、错误映射与 `FX-ITEM-27-010`。`BLOCK-27-004-02/04` 已由 `WO-ITEM-02-015` 关闭。下列选择一次冻结，不得在实现里改口：
+
+| 选择 | 裁决 |
+|---|---|
+| ResultResource | **out of scope**。Domain `secureBody` 只绑 `ExactRef<"secure-content">`。004 不写 ResultResource、不发明 `app-data` kind |
+| reconcile 载体 | **不**建 ITEM-04 Operation、**不** append event。header 结果 unknown → `APP_DATA_RECONCILIATION_REQUIRED`；`automatic replay = 0`；不重写 body、不造第二 record |
+| Host | 只消费 `SecureContentHostPort` + generic `AtomicStorePort`。禁止 `app-data@1` / `AppDataCommitPort` / `write()` 冒充 stage |
+| 可见性 | `beginStage` → header CAS（header 带 unpublished ref）→ `publish` 同 id/revision。成功路径必须两者都完成。get/list 仍走 003 |
+
+#### 0.4.1 Factory / surface
+
+```ts
+interface AppDataSecureRecordCommitDepsV1 {
+  readonly owner: OwnerScope;
+  readonly runtimeInstanceId: string;
+  readonly store: AtomicStorePort;
+  readonly clock: ClockPort;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly secureContent: SecureContentHostPort;
+}
+
+interface AppDataSecureBodyPlaintextV1 {
+  readonly plaintext: Uint8Array;
+}
+
+interface AppDataSecureCreateInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly recordId: string;
+  readonly metadata: unknown;
+  readonly secureBody: AppDataSecureBodyPlaintextV1;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataSecureReplaceInputV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+  readonly metadata: unknown;
+  readonly secureBody: AppDataSecureBodyPlaintextV1;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataSecurePurgeInputV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+  readonly metadata: unknown;
+  readonly idempotencyKey: string;
+}
+
+function createAppDataSecureRecordCommitService(
+  input: AppDataSecureRecordCommitDepsV1,
+): AppDataSecureRecordCommitServiceV1;
+
+interface AppDataSecureRecordCommitServiceV1 {
+  create(
+    input: AppDataSecureCreateInputV1,
+  ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
+  replace(
+    input: AppDataSecureReplaceInputV1,
+  ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
+  purge(
+    input: AppDataSecurePurgeInputV1,
+  ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
+}
+```
+
+构造闭集恰好六字段。`owner` / `runtimeInstanceId` 只来自构造。命令不得接受 `appId`、Store handle、plaintext 回显字段、`secureAction` 字面（replace/purge 由方法决定）。不进入 `@prologue/sdk`。get/list/delete 仍用 003。不调用 `SecureContentHostPort.write`。
+
+AAD 字面：`app-data:{collectionId}:{recordId}`，必须通过 accepted `isValidAad`。`beginStage` / `publish` 的 `idempotencyKey` 使用命令 key（operation tag 由 Host 隔离）。
+
+#### 0.4.2 控制顺序
+
+1. closed-read。extra/symbol/accessor → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`；SecureContent=0、Store=0。
+2. `collections.get`。缺席/跨 owner/tombstone → `APP_DATA_COLLECTION_NOT_FOUND`。`registered` → `APP_DATA_ATTACHMENT_MISSING`。非 `ready` → `APP_DATA_MIGRATION_REQUIRED`。`dataClass==="metadata"` → `APP_DATA_RECORD_INVALID`，`issue.path="/collectionRef"`。只允许 `secure_content | mixed`。
+3. metadata 先走 003 同一 `validateJsonValueAgainstCompiledSchemaV1`。create/replace 的 plaintext：`Uint8Array` 长度 `1..definition.limits.maxSecureBodyBytes`（且 ≤65536）。越界 → `APP_DATA_RECORD_INVALID`，`issue.path="/secureBody"`。若 `secureBodySchema.presence==="present"`，UTF-8 JSON parse 后对 schema instance 校验；非法 → `APP_DATA_RECORD_INVALID`，`issue.path="/secureBody/<redacted>"`。校验失败不得 `beginStage`。
+4. create/replace：`secureContent.beginStage({owner,aad,secret:{plaintext},idempotencyKey})`。`HOST_COMMAND_MISSING` / `HOST_CAPABILITY_MISSING` / `SECURE_CONTENT_UNAVAILABLE` → `APP_DATA_SECURE_CONTENT_UNAVAILABLE`，Store=0。成功 ref 必须 `revision===1`。不得 `authorizeUse` 该 unpublished ref。
+5. Domain reduce：create 的 `secureBody={presence:"present",ref}`；replace 的 `secureAction={kind:"replace",secureBodyRef}`；purge 的 `secureAction={kind:"purge"}`（purge **跳过** stage/publish）。`clockMs=clock.now().wallTimeMs`。
+6. header `store.commit` 一次 CAS；`value` 是 Domain envelope；禁止 `commit(null)`。成功前 get/list 仍是旧 header。
+7. header 成功后 create/replace 必须 `publish({owner,ref,expectedRevision:ref.revision,idempotencyKey})`。publish 失败或 header commit 抛 `STORAGE_CORRUPT` / `HOST_RESPONSE_INVALID` / 无法证明是否提交 → `APP_DATA_RECONCILIATION_REQUIRED`。不得自动再 `commit` / `beginStage`。same-key + 同 fingerprint 且 header 已提交、stage 已 publish：返回原 receipt（response-loss），不算 automatic replay of a new mutation。
+8. header 前失败/取消：header 旧值；unpublished orphan 可 `listUnpublished` + `destroy`；004 **不**自动 destroy。
+9. same-key 异 fingerprint → `IDEMPOTENCY_CONFLICT`。并发同 `expectedRevision` 只有一个新 header。
+10. 成功 envelope 的 `secureBody` 只含 ref；JS / log / fixture / error 无 plaintext、key、ciphertext、DEK。
+
+#### 0.4.3 Error mapping
+
+`application/errors.ts` **只追加**：
+
+| code | retry | recovery |
+|---|---|---|
+| `APP_DATA_SECURE_CONTENT_UNAVAILABLE` | `after_refresh` | `refresh_ref` |
+| `APP_DATA_RECONCILIATION_REQUIRED` | `never` | `reconcile` |
+
+其余映射同 §0.3.6。`message===code`。
+
+#### 0.4.4 `FX-ITEM-27-010`
+
+路径：`packages/sdk/test/item-27/fixtures/secure-record-commit-v1.json`。004 专用；**不**写入 `atomic-batch-crash.json`（留给 005）。禁止 UNCOMPUTED、禁止发明 command/record fingerprint hex（断言结构 / `presence` / mutation 计数 / stage 计数）。
+
+`fixtureId` 字面 `FX-ITEM-27-010`。root 恰好 `schemaVersion,fixtureId,cases`。
+
+Harness：002 registry 种 `dataClass="secure_content"`、`secureBodySchema.presence="absent"` 的 ready collection；`createMemoryHost` 或同等 Memory SecureContent；`createAtomicStoreKernel` + 003 codec。不得用 `write()`。
+
+| id | 意图 | expected |
+|---|---|---|
+| `CAS-01-create-ref` | secure create | ok live rev1；`secureBody.presence="present"`；get 无 plaintext；stage+publish+header 各 1 |
+| `CAS-02-replace-ref` | replace | ok 新 ref；旧 header 不可见 |
+| `CAS-03-purge-absent` | purge | ok `secureBody.presence="absent"`；stage=0 |
+| `NEG-01-metadata-collection` | metadata collection 调 create | `APP_DATA_RECORD_INVALID`；stage=0；store=0 |
+| `NEG-02-body-oversize` | plaintext > maxSecureBodyBytes | `APP_DATA_RECORD_INVALID`；`issue.path="/secureBody"`；stage=0 |
+| `NEG-03-no-secure` | 缺 SecureContent / command missing | `APP_DATA_SECURE_CONTENT_UNAVAILABLE`；store=0 |
+| `NEG-04-extra-key` | extra own key | `APP_DATA_RECORD_INVALID`；stage=0 |
+| `REC-01-stage-then-header-crash` | beginStage 后、commit 前抛 | 旧 header；listUnpublished 含 orphan；replay 不自动 commit |
+| `REC-02-header-unknown` | commit 抛 `STORAGE_CORRUPT` | `APP_DATA_RECONCILIATION_REQUIRED`；不第二 commit |
+| `CON-01-one-header` | 同 expectedRevision 两 replace | 恰好一个新 header |
+
 ## 1. Public types
 
 本节与第2节是后继 public facade 的 target surface，不由 ACT-001/002 激活。ACT-002 已提供 raw `JsonSchema` → Domain compiled definition 的单向 compile/validate；WO-009 不得让 public raw input 直达 Domain reducer。
@@ -1564,7 +1681,7 @@ ACT-003 application 切片以 §0.3 为准；本条仍是后继 public facade �
 
 ### CTR-ITEM-27-004 — Secure body/header commit
 
-Secure body 先在 Host 中以 owner/AAD/idempotency staging，未发布 stage 不可读；随后 record header 与 exact `SecureContentRef` 原子提交。header commit 前崩溃只留下可 GC orphan；header commit 后 ref 必须可读。无法证明 header commit 时 Operation 进入 `reconciliation_required`，不得重写 body 或创建第二 record。
+ACT-004 以 §0.4 为准。Secure body 只走 `beginStage`（不是 `write()`）；未发布不可 `authorizeUse`；header 与 exact `SecureContentRef` 一次 CAS 可见后 `publish` 同 revision。header 前崩溃只留 orphan。无法证明 header 时返回 `APP_DATA_RECONCILIATION_REQUIRED`，不建 Operation、不 append event、不得重写 body 或创建第二 record。ResultResource 不在本条。
 
 ### CTR-ITEM-27-005 — Atomic batch and repository port
 

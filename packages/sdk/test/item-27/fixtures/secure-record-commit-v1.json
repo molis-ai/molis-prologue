@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-010",
+  "cases": [
+    { "id": "CAS-01-create-ref" },
+    { "id": "CAS-02-replace-ref" },
+    { "id": "CAS-03-purge-absent" },
+    { "id": "NEG-01-metadata-collection" },
+    { "id": "NEG-02-body-oversize" },
+    { "id": "NEG-03-no-secure" },
+    { "id": "NEG-04-extra-key" },
+    { "id": "REC-01-stage-then-header-crash" },
+    { "id": "REC-02-header-unknown" },
+    { "id": "CON-01-one-header" }
+  ]
+}

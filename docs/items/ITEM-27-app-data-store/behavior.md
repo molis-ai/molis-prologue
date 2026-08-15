@@ -79,6 +79,10 @@ Domain tombstone envelope 必须作为 AtomicStore **live** value 提交（`valu
 `createAppDataRecordService` 只在同 owner 的 `ready` + `dataClass="metadata"` collection 上做 create/get/list/update/delete。`registered` 在 Store 前 `APP_DATA_ATTACHMENT_MISSING`。create `secureBody` 恒 `absent`；update `secureAction` 恒 `preserve`。metadata 先 instance 校验再 Domain。`clockMs` 只来自注入 `ClockPort.now().wallTimeMs`。
 
 get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined → `APP_DATA_RECORD_QUARANTINED`；tombstone 返回 Domain envelope；`ref.revision` 必须等于 current。list：只投影当前 collectionId 且 visibility 为 live/tombstone 的一项 raw page；quarantined 丢弃；稀疏页合法。tombstone 不可再 create 同 id。same-key replay 不增 revision。并发同 id create 只有一个 live revision 1。不调用 validator callback，不发 event。
+
+### 1.6 ACT-ITEM-27-004 unpublished stage + header
+
+`createAppDataSecureRecordCommitService` 只服务 `ready` 且 `dataClass ∈ {secure_content, mixed}`。控制顺序见 Contract §0.4.2。成功 envelope 只带 SecureContent ref。Mock 未注入 / Tauri `HOST_COMMAND_MISSING` → `APP_DATA_SECURE_CONTENT_UNAVAILABLE`。header unknown → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。不创建 Operation、不写 ResultResource、不调用 `write()`。
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body
