@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-018",
+  "cases": [
+    {
+      "id": "CAS-01-purge-live",
+      "given": "ready-def01-live1",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.purge.01",
+        "records": [
+          {
+            "recordRef": { "kind": "app-data-record", "id": "rec.01", "revision": 1 },
+            "expectedRevision": 1
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "purgedCount": 1,
+        "keyDestroyed": true,
+        "cleanup": "complete"
+      }
+    },
+    {
+      "id": "CAS-02-purge-tombstone",
+      "given": "ready-def01-tomb2",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.purge.02",
+        "records": [
+          {
+            "recordRef": { "kind": "app-data-record", "id": "rec.01", "revision": 2 },
+            "expectedRevision": 2
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "purgedCount": 1,
+        "keyDestroyed": true,
+        "cleanup": "complete"
+      }
+    },
+    {
+      "id": "CAS-03-replay",
+      "given": "ready-def01-purged-one",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.purge.01",
+        "records": [
+          {
+            "recordRef": { "kind": "app-data-record", "id": "rec.01", "revision": 1 },
+            "expectedRevision": 1
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "purgedCount": 1,
+        "keyDestroyed": true,
+        "cleanup": "complete"
+      }
+    },
+    {
+      "id": "NEG-01-extra-key",
+      "given": "ready-def01-live1",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.purge.neg01",
+        "records": [
+          {
+            "recordRef": { "kind": "app-data-record", "id": "rec.01", "revision": 1 },
+            "expectedRevision": 1
+          }
+        ],
+        "note": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID",
+        "issue": { "path": "/<redacted>" }
+      }
+    },
+    {
+      "id": "NEG-02-absent",
+      "given": "ready-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.purge.neg02",
+        "records": [
+          {
+            "recordRef": { "kind": "app-data-record", "id": "rec.01", "revision": 1 },
+            "expectedRevision": 1
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_NOT_FOUND",
+        "storeMutationCount": 0
+      }
+    },
+    {
+      "id": "NEG-03-revision",
+      "given": "ready-def01-live1",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.purge.neg03",
+        "records": [
+          {
+            "recordRef": { "kind": "app-data-record", "id": "rec.01", "revision": 1 },
+            "expectedRevision": 99
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_REVISION_CONFLICT"
+      }
+    },
+    {
+      "id": "NEG-04-cross-collection",
+      "given": "ready-def01-other-live",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "idempotencyKey": "idem.purge.neg04",
+        "records": [
+          {
+            "recordRef": { "kind": "app-data-record", "id": "rec.01", "revision": 1 },
+            "expectedRevision": 1
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "APP_DATA_RECORD_INVALID"
+      }
+    }
+  ]
+}

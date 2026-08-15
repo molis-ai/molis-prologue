@@ -116,6 +116,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 `createAppDataPortabilityService.importMetadata` 把 closed metadata entries 经 005 `batches.commit` 原子写入 ready metadata collection。缺 `batches` → `APP_DATA_BATCH_UNSUPPORTED`。entry 带 owner/appId/secureBody → `APP_DATA_IMPORT_INCOMPATIBLE`。receipt 无 metadata/body。不 purge，不建 Operation。控制顺序见 Contract §0.7.4.2。
 
+### 1.9.2 ACT-ITEM-27-007-C purge metadata headers
+
+`createAppDataPortabilityService.purgeHeaders` 对点名 metadata record 做 `store.commit(value=null)`。003 tombstone 只是 application 行；本刀之后 get=null、export 不再列出。无 key，`keyDestroyed=true`。不改 collection Admin。中途未知 → `APP_DATA_PURGE_UNCERTAIN`。控制顺序见 Contract §0.7.5.2。
+
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body

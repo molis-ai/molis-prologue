@@ -2258,6 +2258,80 @@ readonly fence?: AppDataCompatibilityFencePortV1;
 | `NEG-03-batch-missing` | 不注入 batches | `APP_DATA_BATCH_UNSUPPORTED`；`store.commit=0` |
 | `NEG-04-existing` | 已有同 id live | `APP_DATA_REVISION_CONFLICT` 或 005 同等冲突码；不覆盖 |
 
+#### 0.7.5 ACT-ITEM-27-007-C purge metadata headers（第三刀）
+
+本小节冻结 metadata header 物理删除。不写 ResultResource、不毁 key、不把 collection 推入 Domain `purging/purged`、不创建 Operation。key-first / Admin 终态仍归后继刀。
+
+##### 0.7.5.0 选定
+
+| 选择 | 裁决 |
+|---|---|
+| ResultResource / encrypted body | **out of scope** |
+| collection Admin `purging/purged` | **out of scope**（002 不写 delete） |
+| key destroy | **N/A**。metadata 无 key；receipt `keyDestroyed=true` |
+| Operation | **out of scope** |
+| Host `app-data@1` | **禁止** |
+| 005 batch | **不能**表达 `value=null`；本刀直接 `store.commit(null)` |
+
+##### 0.7.5.1 Factory / surface
+
+```ts
+interface AppDataPurgeHeadersRecordInputV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+}
+
+interface AppDataPurgeHeadersInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly idempotencyKey: string;
+  readonly records: readonly AppDataPurgeHeadersRecordInputV1[];
+}
+
+interface AppDataPurgeHeadersRecordReceiptV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly previousRevision: AppDataRevision;
+}
+
+interface AppDataPurgeHeadersReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly keyDestroyed: true;
+  readonly cleanup: "complete";
+  readonly purgedCount: number;
+  readonly records: readonly AppDataPurgeHeadersRecordReceiptV1[];
+}
+```
+
+`AppDataPortabilityServiceV1` 追加 `purgeHeaders(input): Promise<AppDataApplicationResult<AppDataPurgeHeadersReceiptV1>>`。不进入 `@prologue/sdk`。deps 不新增强制字段。
+
+##### 0.7.5.2 控制顺序
+
+1. closed-read。闭集 `collectionRef,idempotencyKey,records`。extra → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`。
+2. `records` 为 dense array，长度 `1..min(200, maxBatchMutations)`。每项闭集恰好 `recordRef,expectedRevision`。extra / owner / appId → `APP_DATA_RECORD_INVALID`。重复 `recordRef.id` → `APP_DATA_RECORD_INVALID`。
+3. `collections.get`：规则同 §0.7.2 步骤 2（含 metadata-only → `APP_DATA_RECORD_INVALID`）。
+4. 若注入 `fence`，在任何 `store.commit` 之前 `assertWritable`。失败原样返回，commit=0。
+5. **预检（commit=0）：** 对每条 `store.get`。缺行 → `APP_DATA_RECORD_NOT_FOUND`。`envelope.collectionRef.id` 不同 → `APP_DATA_RECORD_INVALID`。`envelope.ref.revision !== expectedRevision` → `APP_DATA_REVISION_CONFLICT`。live 与 application tombstone / quarantined **都允许**（本刀清 header，不要求 live）。
+6. **重放闸：** 若全部 `get===null`，跳过预检失败，直接走步骤 7 的 idempotent `commit(null)`。任一条 ledger 未命中且 Store `NOT_FOUND` → `APP_DATA_RECORD_NOT_FOUND`。
+7. 逐条 `store.commit({ owner, kind: app-data-record, id, expectedRevision, value: null, codec, idempotencyKey: derived, inputFingerprint })`。item key 前缀字面 `prologue-app-data-purge-header-item-v1\0` + 命令 `idempotencyKey` + `\0` + recordId。fingerprint 用 `computeAtomicCommitFingerprint`。禁止 005 `kind:"delete"` 冒充（那只写 application tombstone）。
+8. 任一条 commit 抛未知 / `STORAGE_*` → `APP_DATA_PURGE_UNCERTAIN`。不得返回 `cleanup=complete`。
+9. 成功 receipt：`keyDestroyed=true`，`cleanup="complete"`，`purgedCount=records.length`，每条只抄 `recordRef`（id + 预检 revision）与 `previousRevision`。禁止 metadata/body/issues/owner。随后 `get` 必须为 null。
+
+##### 0.7.5.3 `FX-ITEM-27-018`
+
+路径：`packages/sdk/test/item-27/fixtures/purge-headers-v1.json`。007-C 专用。禁止改 012/017 fixture。禁止 UNCOMPUTED / 发明 hex。
+
+`fixtureId` 字面 `FX-ITEM-27-018`。root 恰好 `schemaVersion,fixtureId,cases`。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-purge-live` | ready-def01 + 一条 live | ok；`purgedCount=1`；`keyDestroyed=true`；`cleanup=complete`；之后 get=null |
+| `CAS-02-purge-tombstone` | live 后 003 delete | ok；application tombstone 也被物理删掉；export 不再列出 |
+| `CAS-03-replay` | CAS-01 同 key | 原 receipt；get 仍 null |
+| `NEG-01-extra-key` | extra own key | `APP_DATA_RECORD_INVALID` |
+| `NEG-02-absent` | 缺 record | `APP_DATA_RECORD_NOT_FOUND`；commit=0 |
+| `NEG-03-revision` | expectedRevision 错 | `APP_DATA_REVISION_CONFLICT`；行仍在 |
+| `NEG-04-cross-collection` | record 属于别的 collection id | `APP_DATA_RECORD_INVALID`；行仍在 |
+
 ## 1. Public types
 
 本节与第2节是后继 public facade 的 target surface，不由 ACT-001/002 激活。ACT-002 已提供 raw `JsonSchema` → Domain compiled definition 的单向 compile/validate；WO-009 不得让 public raw input 直达 Domain reducer。
@@ -2382,6 +2456,8 @@ Export 输出 versioned manifest 与 encrypted `ResultResourceRef`，列出 coll
 ACT-007 第一刀以 §0.7 为准：只读 `exportInventory` 内存 manifest。不得写 ResultResource、不得 import/purge、不得创建 Operation。
 
 ACT-007 第二刀以 §0.7.4 为准：metadata-only Memory `importMetadata`，复用 005 atomic create。不得写 ResultResource、不得 purge、不得创建 Operation。
+
+ACT-007 第三刀以 §0.7.5 为准：metadata header `purgeHeaders`（`store.commit(null)`）。不得写 ResultResource、不得改 collection Admin 终态、不得创建 Operation。
 
 ### CTR-ITEM-27-008 — Operation, event and recovery
 

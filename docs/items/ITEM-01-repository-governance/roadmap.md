@@ -6,7 +6,7 @@
 |---|---|
 | 版本 | v0.33 |
 | 日期 | 2026-08-14 |
-| 当前阶段 | M2/M3 主链路推进。本轮已 `done/accepted`：02-016 sandbox docs-only topology（关 12-005 BLOCK-03 登记半边）；27-007-B metadata import。10-002 / 12-009 / 12-005 / 13-004 / 08-004 / 27-008 **不得**标 ready。12-005 仍开 BLOCK-03 产品半边与 BLOCK-04 ITEM-10 fence。完整 loop/execute 仍等 10-002 与 12-005。 |
+| 当前阶段 | M2/M3 主链路推进。本轮已 `done/accepted`：27-007-C metadata header purge。下一条设计纠偏是 27-002-B（`incomplete/blocked`），不假标 ready。10-002 / 12-009 / 12-005 / 13-004 / 08-004 / 27-008 **不得**标 ready。12-005 仍开 BLOCK-03 产品半边与 BLOCK-04 ITEM-10 fence。 |
 | 开发顺序 | 按 Work Order 前置关系执行；前置相同且文件不冲突时可并行，不机械按 Item 编号串行 |
 | 执行者 | 不绑定模型或 Agent 产品；任何 Runtime 只要遵守 WO 边界并通过测试即可执行 |
 | 状态 owner | 本文件；其他文档只做入口或设计说明 |

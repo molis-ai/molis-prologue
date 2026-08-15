@@ -1,5 +1,7 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { AtomicStorePort } from "../../host/contract.js";
+import type { AtomicStorePort, StoredEnvelope } from "../../host/contract.js";
+import { sha256Digest } from "../../kernel/sha256.js";
+import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
 import { parseExactRef } from "../domain/collection.js";
 import type { AppDataRecordEnvelopeV1 } from "../domain/record.js";
 import {
@@ -10,6 +12,7 @@ import {
   inspectPlainObject,
   ownStringKeys,
   readDataValue,
+  readRevision,
   wrapDomain,
   type AppDataDigest,
   type AppDataRevision,
@@ -82,6 +85,31 @@ export interface AppDataImportMetadataReceiptV1 {
   readonly records: readonly AppDataImportMetadataRecordReceiptV1[];
 }
 
+export interface AppDataPurgeHeadersRecordInputV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+}
+
+export interface AppDataPurgeHeadersInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly idempotencyKey: string;
+  readonly records: readonly AppDataPurgeHeadersRecordInputV1[];
+}
+
+export interface AppDataPurgeHeadersRecordReceiptV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly previousRevision: AppDataRevision;
+}
+
+export interface AppDataPurgeHeadersReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly keyDestroyed: true;
+  readonly cleanup: "complete";
+  readonly purgedCount: number;
+  readonly records: readonly AppDataPurgeHeadersRecordReceiptV1[];
+}
+
 export interface AppDataPortabilityServiceDepsV1 {
   readonly owner: OwnerScope;
   readonly runtimeInstanceId: string;
@@ -98,6 +126,9 @@ export interface AppDataPortabilityServiceV1 {
   importMetadata(
     input: AppDataImportMetadataInputV1,
   ): Promise<AppDataApplicationResult<AppDataImportMetadataReceiptV1>>;
+  purgeHeaders(
+    input: AppDataPurgeHeadersInputV1,
+  ): Promise<AppDataApplicationResult<AppDataPurgeHeadersReceiptV1>>;
 }
 
 const FAIL = "APP_DATA_RECORD_INVALID" as const;
@@ -105,7 +136,11 @@ const EXPORT_REQUIRED = ["collectionRef", "limit"] as const;
 const EXPORT_OPTIONAL = ["cursor"] as const;
 const IMPORT_REQUIRED = ["collectionRef", "idempotencyKey", "entries"] as const;
 const ENTRY_KEYS = ["recordId", "metadata"] as const;
+const PURGE_REQUIRED = ["collectionRef", "idempotencyKey", "records"] as const;
+const PURGE_RECORD_KEYS = ["recordRef", "expectedRevision"] as const;
 const HOST_MAX_PAGE_SIZE = 200;
+const PURGE_ITEM_IDEM_PREFIX = "prologue-app-data-purge-header-item-v1\0";
+const TEXT_ENCODER = new TextEncoder();
 
 type ExportFields = Readonly<{
   collectionRef: ExactRef<"app-data-collection">;
@@ -117,6 +152,12 @@ type ImportFields = Readonly<{
   collectionRef: ExactRef<"app-data-collection">;
   idempotencyKey: string;
   entries: readonly AppDataImportMetadataEntryV1[];
+}>;
+
+type PurgeFields = Readonly<{
+  collectionRef: ExactRef<"app-data-collection">;
+  idempotencyKey: string;
+  records: readonly AppDataPurgeHeadersRecordInputV1[];
 }>;
 
 function failInvalid(
@@ -170,6 +211,49 @@ function mapListStoreError(error: unknown): AppDataApplicationError {
   return createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED");
 }
 
+function mapStoreError(error: unknown): AppDataApplicationError {
+  const code = errorCodeOf(error);
+  if (code === "REVISION_CONFLICT") {
+    const currentRevision = typeof error === "object" && error !== null
+      ? Reflect.get(error, "currentRevision")
+      : undefined;
+    if (typeof currentRevision === "number") {
+      return createAppDataApplicationError("APP_DATA_REVISION_CONFLICT", { currentRevision });
+    }
+    return createAppDataApplicationError("APP_DATA_REVISION_CONFLICT");
+  }
+  if (code === "NOT_FOUND") {
+    return createAppDataApplicationError("APP_DATA_RECORD_NOT_FOUND");
+  }
+  if (code === "CURSOR_INVALID") {
+    return createAppDataApplicationError("APP_DATA_CURSOR_INVALID");
+  }
+  if (code === "IDEMPOTENCY_CONFLICT") {
+    return createAppDataApplicationError("IDEMPOTENCY_CONFLICT");
+  }
+  return createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED");
+}
+
+function mapPurgeCommitError(error: unknown): AppDataApplicationError {
+  const code = errorCodeOf(error);
+  if (code === "REVISION_CONFLICT") {
+    const currentRevision = typeof error === "object" && error !== null
+      ? Reflect.get(error, "currentRevision")
+      : undefined;
+    if (typeof currentRevision === "number") {
+      return createAppDataApplicationError("APP_DATA_REVISION_CONFLICT", { currentRevision });
+    }
+    return createAppDataApplicationError("APP_DATA_REVISION_CONFLICT");
+  }
+  if (code === "NOT_FOUND") {
+    return createAppDataApplicationError("APP_DATA_RECORD_NOT_FOUND");
+  }
+  if (code === "IDEMPOTENCY_CONFLICT") {
+    return createAppDataApplicationError("IDEMPOTENCY_CONFLICT");
+  }
+  return createAppDataApplicationError("APP_DATA_PURGE_UNCERTAIN");
+}
+
 function isPageLimit(value: unknown, maxPageSize: number): value is number {
   return typeof value === "number"
     && Number.isInteger(value)
@@ -184,6 +268,10 @@ function copyRef<K extends string>(ref: ExactRef<K>): ExactRef<K> {
     id: ref.id,
     revision: ref.revision,
   });
+}
+
+function purgeItemIdempotencyKey(commandKey: string, recordId: string): string {
+  return sha256Digest(TEXT_ENCODER.encode(`${PURGE_ITEM_IDEM_PREFIX}${commandKey}\0${recordId}`));
 }
 
 function parseExport(input: unknown): AppDataApplicationResult<ExportFields> {
@@ -300,6 +388,94 @@ function parseImport(input: unknown): AppDataApplicationResult<ImportFields> {
     collectionRef: header.value.collectionRef,
     idempotencyKey: header.value.idempotencyKey,
     entries: Object.freeze(entries),
+  }));
+}
+
+function parsePurgeRecord(
+  input: unknown,
+  index: number,
+): AppDataApplicationResult<AppDataPurgeHeadersRecordInputV1> {
+  const parentPath = childIssuePath("/records", String(index));
+  const objectResult = applicationResultFromDomain(wrapDomain(FAIL, () => (
+    inspectPlainObject(input, FAIL, parentPath)
+  )));
+  if (objectResult.status === "error") return errorApplication(objectResult.error);
+  const keysResult = applicationResultFromDomain(wrapDomain(FAIL, () => (
+    ownStringKeys(objectResult.value, FAIL)
+  )));
+  if (keysResult.status === "error") return errorApplication(keysResult.error);
+  const extras = keysResult.value.filter((key) => (
+    key !== "recordRef" && key !== "expectedRevision"
+  )).sort();
+  if (extras[0] !== undefined) return failInvalid(extraIssuePath(parentPath));
+  return applicationResultFromDomain(wrapDomain(FAIL, () => {
+    const objectValue = objectResult.value;
+    const keys = keysResult.value;
+    for (const requiredKey of PURGE_RECORD_KEYS) {
+      if (!keys.includes(requiredKey)) {
+        failIssue(FAIL, childIssuePath(parentPath, requiredKey), "FIELD_INVALID");
+      }
+    }
+    return Object.freeze({
+      recordRef: parseExactRef(
+        readDataValue(objectValue, "recordRef", FAIL, childIssuePath(parentPath, "recordRef")),
+        APP_DATA_RECORD_KIND,
+        FAIL,
+        childIssuePath(parentPath, "recordRef"),
+      ),
+      expectedRevision: readRevision(
+        readDataValue(
+          objectValue,
+          "expectedRevision",
+          FAIL,
+          childIssuePath(parentPath, "expectedRevision"),
+        ),
+        FAIL,
+        childIssuePath(parentPath, "expectedRevision"),
+      ),
+    });
+  }));
+}
+
+function parsePurge(input: unknown): AppDataApplicationResult<PurgeFields> {
+  const closed = readClosedCommand(input, PURGE_REQUIRED, []);
+  if (closed.status === "error") return errorApplication(closed.error);
+  const header = wrapDomain(FAIL, () => {
+    const objectValue = closed.value;
+    const idempotencyKey = readDataValue(objectValue, "idempotencyKey", FAIL, "/idempotencyKey");
+    if (typeof idempotencyKey !== "string") failIssue(FAIL, "/idempotencyKey");
+    return Object.freeze({
+      collectionRef: parseExactRef(
+        readDataValue(objectValue, "collectionRef", FAIL, "/collectionRef"),
+        "app-data-collection",
+        FAIL,
+        "/collectionRef",
+      ),
+      idempotencyKey,
+      rawRecords: inspectClosedArray(
+        readDataValue(objectValue, "records", FAIL, "/records"),
+        FAIL,
+        "/records",
+      ),
+    });
+  });
+  if (header.status === "error") return errorApplication(applicationErrorFromDomain(header.error));
+  if (header.value.rawRecords.length < 1 || header.value.rawRecords.length > HOST_MAX_PAGE_SIZE) {
+    return failInvalid("/records");
+  }
+  const records: AppDataPurgeHeadersRecordInputV1[] = [];
+  const seenIds = new Set<string>();
+  for (let index = 0; index < header.value.rawRecords.length; index += 1) {
+    const parsed = parsePurgeRecord(header.value.rawRecords[index], index);
+    if (parsed.status === "error") return errorApplication(parsed.error);
+    if (seenIds.has(parsed.value.recordRef.id)) return failInvalid("/records");
+    seenIds.add(parsed.value.recordRef.id);
+    records.push(parsed.value);
+  }
+  return okApplication(Object.freeze({
+    collectionRef: header.value.collectionRef,
+    idempotencyKey: header.value.idempotencyKey,
+    records: Object.freeze(records),
   }));
 }
 
@@ -487,8 +663,103 @@ export function createAppDataPortabilityService(
     }));
   };
 
+  const purgeHeaders: AppDataPortabilityServiceV1["purgeHeaders"] = async (raw) => {
+    const commandInput = parsePurge(raw);
+    if (commandInput.status === "error") return errorApplication(commandInput.error);
+    const collection = await requireReadyMetadataCollection(commandInput.value.collectionRef);
+    if (collection.status === "error") return errorApplication(collection.error);
+    const maxBatch = Math.min(
+      HOST_MAX_PAGE_SIZE,
+      collection.value.snapshot.definition.limits.maxBatchMutations,
+    );
+    if (commandInput.value.records.length > maxBatch) {
+      return failInvalid("/records");
+    }
+    if (fence !== undefined) {
+      const writable = await fence.assertWritable(commandInput.value.collectionRef);
+      if (writable.status === "error") return errorApplication(writable.error);
+    }
+    const loaded: Array<Readonly<{
+      record: AppDataPurgeHeadersRecordInputV1;
+      stored: StoredEnvelope<AppDataRecordEnvelopeV1> | null;
+    }>> = [];
+    for (const record of commandInput.value.records) {
+      let stored;
+      try {
+        stored = await store.get({
+          owner,
+          kind: APP_DATA_RECORD_KIND,
+          id: record.recordRef.id,
+          codec,
+        });
+      } catch (error) {
+        return errorApplication(mapStoreError(error));
+      }
+      loaded.push(Object.freeze({ record, stored }));
+    }
+    const allAbsent = loaded.every((row) => row.stored === null);
+    if (!allAbsent) {
+      for (const row of loaded) {
+        if (row.stored === null) {
+          return errorApplication(createAppDataApplicationError("APP_DATA_RECORD_NOT_FOUND"));
+        }
+        const envelope = row.stored.value;
+        if (envelope.collectionRef.id !== commandInput.value.collectionRef.id) {
+          return failInvalid("/records");
+        }
+        if (envelope.ref.revision !== row.record.expectedRevision) {
+          return errorApplication(createAppDataApplicationError("APP_DATA_REVISION_CONFLICT", {
+            recordRef: copyRef(envelope.ref),
+            currentRevision: envelope.ref.revision,
+          }));
+        }
+      }
+    }
+    const receipts: AppDataPurgeHeadersRecordReceiptV1[] = [];
+    for (const record of commandInput.value.records) {
+      const expectedRevision = record.expectedRevision;
+      const core = Object.freeze({
+        owner,
+        kind: APP_DATA_RECORD_KIND,
+        id: record.recordRef.id,
+        expectedRevision,
+        value: null,
+        codec,
+      });
+      try {
+        await store.commit(Object.freeze({
+          ...core,
+          idempotencyKey: purgeItemIdempotencyKey(
+            commandInput.value.idempotencyKey,
+            record.recordRef.id,
+          ),
+          inputFingerprint: computeAtomicCommitFingerprint(core),
+        }));
+      } catch (error) {
+        return errorApplication(mapPurgeCommitError(error));
+      }
+      receipts.push(Object.freeze({
+        recordRef: Object.freeze({
+          kind: "app-data-record" as const,
+          id: record.recordRef.id,
+          revision: expectedRevision,
+        }),
+        previousRevision: expectedRevision,
+      }));
+    }
+    return okApplication(Object.freeze({
+      schemaVersion: 1 as const,
+      collectionRef: copyRef(commandInput.value.collectionRef),
+      keyDestroyed: true as const,
+      cleanup: "complete" as const,
+      purgedCount: receipts.length,
+      records: Object.freeze(receipts),
+    }));
+  };
+
   return Object.freeze({
     exportInventory,
     importMetadata,
+    purgeHeaders,
   });
 }

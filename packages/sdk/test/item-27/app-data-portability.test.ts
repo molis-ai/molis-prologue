@@ -468,7 +468,7 @@ describe("FX-ITEM-27-012 export inventory", () => {
 });
 
 describe("WO-ITEM-27-007 source and safety", () => {
-  test("service stays closed and does not call store.commit", () => {
+  test("service stays closed surface", () => {
     const service = readFileSync(
       "packages/sdk/src/app-data/application/app-data-portability-service.ts",
       "utf8",
@@ -476,9 +476,7 @@ describe("WO-ITEM-27-007 source and safety", () => {
     expect(service).toContain("createAppDataPortabilityService");
     expect(service).toContain("exportInventory");
     expect(service).toContain("computeAppDataRecordQueryFingerprintV1");
-    expect(service).not.toMatch(/store\.commit/);
     expect(service).not.toMatch(/ResultResource/);
-    expect(service).not.toMatch(/\bpurge\b/);
     expect(service).not.toMatch(/Operation/);
     expect(service).not.toMatch(/\bany\b/);
     expect(service).not.toMatch(/\bclass\b/);
@@ -498,6 +496,6 @@ describe("WO-ITEM-27-007 source and safety", () => {
         attachments: createAttachments(),
       }),
     });
-    expect(Object.keys(surface)).toEqual(["exportInventory", "importMetadata"]);
+    expect(Object.keys(surface)).toEqual(["exportInventory", "importMetadata", "purgeHeaders"]);
   });
 });

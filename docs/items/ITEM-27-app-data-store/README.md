@@ -16,6 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-27-001](./work-orders/WO-ITEM-27-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-27-002](./work-orders/WO-ITEM-27-002.md) | `ready` | `done` |
+| 2B | [WO-ITEM-27-002-B](./work-orders/WO-ITEM-27-002-B.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-27-003](./work-orders/WO-ITEM-27-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-27-004-A](./work-orders/WO-ITEM-27-004-A.md) | `ready` | `done` |
@@ -27,6 +28,7 @@
 | 6D | [WO-ITEM-27-006-D](./work-orders/WO-ITEM-27-006-D.md) | `ready` | `done` |
 | 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `ready` | `done` |
 | 7B | [WO-ITEM-27-007-B](./work-orders/WO-ITEM-27-007-B.md) | `ready` | `done` |
+| 7C | [WO-ITEM-27-007-C](./work-orders/WO-ITEM-27-007-C.md) | `ready` | `done` |
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
@@ -58,4 +60,10 @@
 
 `WO-ITEM-27-007` 已 `done/accepted`（第一刀）：只读 export inventory。focused 8/8，006/003 回归 36/36。review Blocker/P1=`0/0`。不写 ResultResource，不 import/purge。
 
-`WO-ITEM-27-007-B` 已 `done/accepted`（第二刀）：metadata-only Memory import，复用 005 atomic create。focused 8/8，007/005 回归 21/21。review Blocker/P1=`0/0`。不写 ResultResource，不 purge，不建 Operation。008–011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。
+`WO-ITEM-27-007-B` 已 `done/accepted`（第二刀）：metadata-only Memory import，复用 005 atomic create。focused 8/8，007/005 回归 21/21。review Blocker/P1=`0/0`。不写 ResultResource，不 purge，不建 Operation。
+
+`WO-ITEM-27-007-C` 已 `done/accepted`（第三刀）：metadata header 物理删除（`store.commit(null)`）。focused 8/8，007-A/B+003 回归 39/39。review Blocker/P1=`0/0`。不改 collection Admin 终态，不毁 key，不建 Operation。
+
+`WO-ITEM-27-002-B` 现为 `incomplete/blocked`：collection Admin `purging/purged` 必须由 002 owner + ITEM-06 `deny_while_referenced` 落盘；不得把 007-D / 27-008 标 ready。
+
+008–011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。
