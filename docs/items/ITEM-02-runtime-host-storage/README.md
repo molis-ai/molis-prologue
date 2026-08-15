@@ -44,6 +44,7 @@
 | 28 | [WO-ITEM-02-013](./work-orders/WO-ITEM-02-013.md) | `ready` | `done` |
 | 29 | [WO-ITEM-02-014](./work-orders/WO-ITEM-02-014.md) | `ready` | `done` |
 | 30 | [WO-ITEM-02-015](./work-orders/WO-ITEM-02-015.md) | `ready` | `done` |
+| 31 | [WO-ITEM-02-016](./work-orders/WO-ITEM-02-016.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -69,7 +70,9 @@ WO-ITEM-02-008-A docs-only topology delegation已`ready/done/accepted`：它委�
 
 WO-ITEM-02-008-B docs-only topology delegation已`ready/done/accepted`：产品allowlist为空；它登记optional `policy-receipt@1`、三个typed commands与独立`prologue-host:policy-receipt` opt-in ACL，保持accepted default16与authorized-root root4逐项不变，并把exact 20-file产品union一次性委托给WO-ITEM-12-008。该委托已在WO-ITEM-13-001/002均`done/accepted`、root guard完成`lib.rs`注册与20/7回归后，由WO-ITEM-12-008完整实现并`done/accepted`，accepted topology现为23/8；sandbox、Effect/fence仍未被该委托实现，caller decision/AtomicStore row仍不能充当Host authority。
 
-WO-ITEM-02-008-D 是 docs-only file-read topology **delegation**，页首 `ready/ready`：产品 allowlist 为空；已冻结 `file-read@1`、四 command/method、`prologue-host:file-read`、008-C 式 internal `createTauriFileReadPort`（无 `PrologueHost` field、无完整 FilePort），且与 default16/root4/receipt3/relation4 disjoint。accepted topology 仍为 27/9。一次产品实现委托给 WO-ITEM-13-003；`BLOCK-13-003-02` 现可关闭。
+WO-ITEM-02-008-D 是 docs-only file-read topology **delegation**，已 `ready/done/accepted`：产品 allowlist 为空；已冻结 `file-read@1`、四 command/method、`prologue-host:file-read`、008-C 式 internal `createTauriFileReadPort`。后继 WO-ITEM-13-003 已 `done/accepted`，accepted topology 现为 **31/10**；default16/root4/receipt3/relation4/file-read4 保持 disjoint。
+
+WO-ITEM-02-016 是 docs-only sandbox topology **delegation**，已 `ready/done/accepted`：产品 allowlist 为空；已冻结 `host-sandbox@1`、四 command/method、`prologue-host:host-sandbox`、internal `createTauriHostSandboxPort`（无 `PrologueHost` field），且与 default16/root4/receipt3/relation4/file-read4 disjoint。accepted topology 仍为 31/10。一次产品实现委托给 WO-ITEM-12-005；只关闭 `BLOCK-12-005-03` 登记半边，**不得**把 12-005 标 ready。fresh scoped review Blocker/P1=`0/0`。
 
 WO-ITEM-02-008-C docs-only topology delegation已`ready/done/accepted`：产品allowlist为空；它为WO-ITEM-12-009 `BLOCK-12-009-05`剩余relation半边登记optional `permission-snapshot-relation@1`、exact publish/get/reference-inspect/guarded-tombstone四命令、独立opt-in ACL与marker/edge/guard SQLite truth。后继WO-ITEM-12-009-A已修正CTR-006/011、完整实现union31并`done/accepted`，accepted topology现为27/9，default16/root4/receipt3保持不变；typed get、reserved-kind fence、single transaction、retained/legacy replay与Admin真实reference truth均已验收。Release/GC、context-current与完整snapshot aggregate仍不在该切片；registration/codec保持`1/1`，exact legacy no-active prepared只在edges0/head absent时收口同一command，不构成generic migration/adopt。
 

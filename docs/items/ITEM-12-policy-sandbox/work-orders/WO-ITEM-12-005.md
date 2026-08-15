@@ -63,10 +63,10 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 |---|---|---|
 | `BLOCK-12-005-01` Policy authority source已解除 | WO-ITEM-12-008现`ready/done/accepted`；exact20 source、Host进程私有authority、TTL/restart/idempotency/capacity与private active-assert均current | 无剩余动作；本WO只消费accepted Host-private assert seam，shape-only ref或caller object仍无authority |
 | `BLOCK-12-005-02` authorized root authority已解除 | WO-ITEM-13-001现`ready/done/accepted`；union22自动门、fresh review及真实selected/cancel Gate4均通过，20/7 root authority source current | 无剩余动作；本WO只消费accepted opaque root grant/inspect/revoke seam，file/process后续仍消费本WO |
-| `BLOCK-12-005-03` Host transport/topology未登记 | accepted ITEM-02 exact 16 commands、6 capabilities、29-file Tauri owner；无sandbox command/ACL/bridge/Port，Rust workspace也无sandbox member | ITEM-02 owner作additive serial Contract correction：冻结sandbox capability/command IDs、`PrologueHost` composition、bridge/ACL/plugin/workspace registration及exact shared-file ownership；原16-command semantics不得漂移 |
+| `BLOCK-12-005-03` Host transport/topology登记半边 | **registration half closed**（WO-ITEM-02-016 `ready/ready`）：已冻 `host-sandbox@1`、四 command/method、`prologue-host:host-sandbox`、internal `createTauriHostSandboxPort`、与 default16/root4/receipt3/relation4/file-read4 disjoint。产品 allowlist 空；lease/assert/touch 仍归本页 | 本页只有 `BLOCK-12-005-04` 也关闭且页首 `ready/ready` 后，才可领取 02-016 §4.3 一次产品接线。不得把本页标 ready；不得用 Mock/JS sandbox 代替 Host lease |
 | `BLOCK-12-005-04` dispatch authority没有accepted source | ITEM-10 `DispatchFence`仅Item-level design，7个WO全`incomplete/blocked`；Host无authoritative lookup seam | ITEM-10 owner在PolicyReceipt correction后闭合最小Effect/beginDispatch/fence source，给Host same-command验证current Effect revision/executor/input hash/fence的typed seam；不要求approval UI或完整reconcile先行 |
 
-剩余`BLOCK-12-005-03/04`不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。二项accepted前，本WO保持`incomplete/blocked`。
+`BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。剩余产品半边与`BLOCK-12-005-04`不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。二项（产品接线 + ITEM-10 fence）accepted前，本WO保持`incomplete/blocked`。
 
 ## 4. 技术逻辑
 
@@ -218,7 +218,7 @@ Fixture IDs/types只是为了封闭未来验收面；外部owner尚未冻结的f
 
 ## 9. 开工顺序
 
-1. ITEM-13 authorized-root/root guard与ITEM-12 PolicyReceipt authority均已accepted；下一顺序是ITEM-02接受additive Host sandbox topology、ITEM-10完成最小Effect/beginDispatch/fence authority source。
+1. ITEM-13 authorized-root/root guard与ITEM-12 PolicyReceipt authority均已accepted；ITEM-02 已用 WO-ITEM-02-016 冻结 sandbox IDs（登记半边）。下一顺序是ITEM-10完成最小Effect/beginDispatch/fence authority source。本页在 BLOCK-04 关闭前保持 `incomplete/blocked`。
 2. 剩余二项均accepted后，设计owner回到本页，以真实symbols/command IDs/files替换所有candidate/placeholder，冻结exact Contract、error policy、wire、8-file-or-corrected allowlist与六条direct gates；再把页首改为`ready/ready`。
 3. 合格Runtime只能按最终本页实现一个最小lease/apply/assert/revoke vertical slice；不得顺手实现profile/public/Admin、approval UI/ledger reducer、ITEM-13 executor、network policy或hard-deny。
 4. 任一owner seam仍缺失、final implementation必须修改未授权shared file、或same-command authority无法证明时保持blocked并回owner correction，不能以fixture/Mock/JS签名绕过。
