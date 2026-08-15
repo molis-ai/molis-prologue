@@ -1,0 +1,308 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-003-A",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "prepare-allow-authorized",
+      "operation": "prepare",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "untrusted",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "allow",
+            "source": "project",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4"
+          }
+        ],
+        "input": null,
+        "idempotencyKey": "idem.prepare.allow"
+      },
+      "expected": { "state": "authorized", "revision": 1 }
+    },
+    {
+      "id": "prepare-default-deny",
+      "operation": "prepare",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "on_request",
+        "rules": [],
+        "input": null,
+        "idempotencyKey": "idem.prepare.deny"
+      },
+      "expected": { "code": "TOOL_POLICY_DENIED" }
+    },
+    {
+      "id": "prepare-never-ask-denied",
+      "operation": "prepare",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "never",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.ask", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "ask",
+            "source": "runtime",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:f18465702ae9014f4ff29e7a47f78df386763b48f10f47f4638401fd1652a6c9"
+          }
+        ],
+        "input": null,
+        "idempotencyKey": "idem.prepare.never-ask"
+      },
+      "expected": { "code": "TOOL_POLICY_DENIED" }
+    },
+    {
+      "id": "prepare-ask-awaiting",
+      "operation": "prepare",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "on_request",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.ask", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "ask",
+            "source": "runtime",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:f18465702ae9014f4ff29e7a47f78df386763b48f10f47f4638401fd1652a6c9"
+          }
+        ],
+        "input": null,
+        "idempotencyKey": "idem.prepare.ask",
+        "usePendingCreate": true
+      },
+      "expected": { "state": "awaiting-approval", "revision": 1 }
+    },
+    {
+      "id": "confirm-authorized",
+      "operation": "confirm",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "untrusted",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "allow",
+            "source": "project",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4"
+          }
+        ],
+        "input": null,
+        "idempotencyKey": "idem.confirm.ok"
+      },
+      "expected": { "state": "authorized", "revision": 2 }
+    },
+    {
+      "id": "confirm-policy-drift",
+      "operation": "confirm-policy-drift",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "untrusted",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "allow",
+            "source": "project",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4"
+          }
+        ],
+        "confirmRules": [],
+        "input": null,
+        "idempotencyKey": "idem.confirm.drift"
+      },
+      "expected": { "code": "TOOL_CONFIRMATION_REQUIRED", "revision": 1 }
+    },
+    {
+      "id": "confirm-tool-stale",
+      "operation": "confirm-tool-stale",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "untrusted",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "allow",
+            "source": "project",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4"
+          }
+        ],
+        "input": null,
+        "idempotencyKey": "idem.confirm.stale"
+      },
+      "expected": { "code": "TOOL_CONFIRMATION_REQUIRED", "revision": 1 }
+    },
+    {
+      "id": "missing-attachment",
+      "operation": "prepare",
+      "input": {
+        "attach": false,
+        "approvalPolicy": "untrusted",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "allow",
+            "source": "project",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4"
+          }
+        ],
+        "input": null,
+        "idempotencyKey": "idem.missing.attachment"
+      },
+      "expected": { "code": "TOOL_IMPLEMENTATION_UNAVAILABLE" }
+    },
+    {
+      "id": "unknown-tool",
+      "operation": "unknown-tool",
+      "input": {
+        "toolRef": { "kind": "tool", "id": "tool.missing", "revision": 1 },
+        "approvalPolicy": "untrusted",
+        "rules": [],
+        "input": null,
+        "idempotencyKey": "idem.unknown.tool"
+      },
+      "expected": { "code": "TOOL_NOT_FOUND" }
+    },
+    {
+      "id": "schema-invalid-input",
+      "operation": "prepare",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "untrusted",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "allow",
+            "source": "project",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4"
+          }
+        ],
+        "input": 1,
+        "idempotencyKey": "idem.schema.invalid"
+      },
+      "expected": { "code": "TOOL_INPUT_INVALID" }
+    },
+    {
+      "id": "replay-same-key",
+      "operation": "replay-same-key",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "untrusted",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "allow",
+            "source": "project",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4"
+          }
+        ],
+        "input": null,
+        "idempotencyKey": "idem.replay.1"
+      },
+      "expected": { "state": "authorized", "revision": 1 }
+    },
+    {
+      "id": "idempotency-conflict",
+      "operation": "idempotency-conflict",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "untrusted",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "allow",
+            "source": "project",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4"
+          }
+        ],
+        "input": null,
+        "idempotencyKey": "idem.conflict.1"
+      },
+      "expected": { "code": "IDEMPOTENCY_CONFLICT" }
+    },
+    {
+      "id": "cancel-authorized",
+      "operation": "cancel",
+      "input": {
+        "attach": true,
+        "approvalPolicy": "untrusted",
+        "rules": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "permission-rule", "id": "rule.tool.allow", "revision": 1 },
+            "ruleSetRef": { "kind": "permission-rule-set", "id": "set.matrix", "revision": 1 },
+            "action": "allow",
+            "source": "project",
+            "capability": { "kind": "tool", "operation": "invoke" },
+            "targetPattern": { "kind": "tool", "tool": { "kind": "any" } },
+            "hard": false,
+            "enabled": true,
+            "fingerprint": "sha256:5a05ab0349a749aacb037811154d1061f30fcbab3f5e0a69ed4140d19a7758f4"
+          }
+        ],
+        "input": null,
+        "idempotencyKey": "idem.cancel.ok"
+      },
+      "expected": { "state": "cancelled" }
+    }
+  ]
+}

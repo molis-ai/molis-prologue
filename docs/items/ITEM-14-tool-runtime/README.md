@@ -16,7 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-14-001](./work-orders/WO-ITEM-14-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-14-002](./work-orders/WO-ITEM-14-002.md) | `ready` | `done` |
-| 3 | [WO-ITEM-14-003](./work-orders/WO-ITEM-14-003.md) | `incomplete` | `blocked` |
+| 3 | [WO-ITEM-14-003](./work-orders/WO-ITEM-14-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-14-004](./work-orders/WO-ITEM-14-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-14-006](./work-orders/WO-ITEM-14-006.md) | `incomplete` | `blocked` |
