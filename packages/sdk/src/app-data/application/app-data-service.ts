@@ -45,12 +45,19 @@ import {
 
 export type AppDataRecordApplicationErrorCode = AppDataApplicationErrorCode;
 
+export interface AppDataCompatibilityFencePortV1 {
+  assertWritable(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<true>>;
+}
+
 export interface AppDataRecordServiceDepsV1 {
   readonly owner: OwnerScope;
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
   readonly clock: ClockPort;
   readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly fence?: AppDataCompatibilityFencePortV1;
 }
 
 export interface AppDataRecordCreateInputV1 {
@@ -379,6 +386,7 @@ export function createAppDataRecordService(
   const store = input.store;
   const clock = input.clock;
   const collections = input.collections;
+  const fence = input.fence;
   const codec = createAppDataRecordEnvelopeCodecV1();
 
   async function requireReadyCollection(
@@ -417,6 +425,13 @@ export function createAppDataRecordService(
     } catch (error) {
       return errorApplication(mapStoreError(error));
     }
+  }
+
+  async function ensureWritable(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<true>> {
+    if (fence === undefined) return okApplication(true);
+    return fence.assertWritable(collectionRef);
   }
 
   async function commitEnvelope(
@@ -467,6 +482,8 @@ export function createAppDataRecordService(
     if (commandInput.status === "error") return errorApplication(commandInput.error);
     const collection = await requireReadyCollection(commandInput.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
+    const writable = await ensureWritable(commandInput.value.collectionRef);
+    if (writable.status === "error") return errorApplication(writable.error);
     const definition = collection.value.snapshot.definition;
     const metadata = validateMetadata(commandInput.value.metadata, definition.metadataSchema);
     if (metadata.status === "error") return errorApplication(metadata.error);
@@ -532,6 +549,8 @@ export function createAppDataRecordService(
     if (visible.status === "error") return errorApplication(visible.error);
     const collection = await requireReadyCollection(visible.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
+    const writable = await ensureWritable(visible.value.collectionRef);
+    if (writable.status === "error") return errorApplication(writable.error);
     const definition = collection.value.snapshot.definition;
     const metadata = validateMetadata(commandInput.value.metadata, definition.metadataSchema);
     if (metadata.status === "error") return errorApplication(metadata.error);
@@ -578,6 +597,8 @@ export function createAppDataRecordService(
     if (visible.status === "error") return errorApplication(visible.error);
     const collection = await requireReadyCollection(visible.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
+    const writable = await ensureWritable(visible.value.collectionRef);
+    if (writable.status === "error") return errorApplication(writable.error);
     const definition = collection.value.snapshot.definition;
     const clockMs = clock.now().wallTimeMs;
     const reduced = reduceAppDataRecordV1({

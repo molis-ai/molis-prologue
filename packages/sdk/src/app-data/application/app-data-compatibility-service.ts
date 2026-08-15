@@ -1,8 +1,18 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { AtomicStorePort, ClockPort } from "../../host/contract.js";
+import type {
+  AtomicStorePort,
+  CanonicalStoreCodec,
+  ClockPort,
+  StoredEnvelope,
+} from "../../host/contract.js";
 import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
+import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
 import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/domain/compiled-schema-validation.js";
-import { parseExactRef, ownersEqual } from "../domain/collection.js";
+import {
+  APP_DATA_PROJECTION_ENCODING_LIMITS_V1,
+  parseExactRef,
+  ownersEqual,
+} from "../domain/collection.js";
 import {
   reduceAppDataRecordV1,
   type AppDataRecordEnvelopeV1,
@@ -16,8 +26,9 @@ import {
   inspectPlainObject,
   ownStringKeys,
   readDataValue,
-  remapIssuePath,
+  rejectClosedKeys,
   wrapDomain,
+  remapIssuePath,
   type AppDataRevision,
 } from "../domain/errors.js";
 import {
@@ -84,6 +95,25 @@ export interface AppDataCompatibilityServiceDepsV1 {
   readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
 }
 
+export type AppDataCompatibilityFenceStateV1 = "open" | "migration_required" | "incompatible";
+
+export interface AppDataCompatibilityFenceReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly state: AppDataCompatibilityFenceStateV1;
+  readonly healthyCount: number;
+  readonly isolatedCount: number;
+  readonly corruptCount: number;
+  readonly olderCount: number;
+  readonly newerCount: number;
+}
+
+export interface AppDataApplyFenceInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly limit: number;
+  readonly idempotencyKey: string;
+}
+
 export interface AppDataCompatibilityServiceV1 {
   scan(
     input: AppDataCompatibilityScanInputV1,
@@ -91,13 +121,38 @@ export interface AppDataCompatibilityServiceV1 {
   isolate(
     input: AppDataIsolateInputV1,
   ): Promise<AppDataApplicationResult<AppDataIsolateReceiptV1>>;
+  applyFence(
+    input: AppDataApplyFenceInputV1,
+  ): Promise<AppDataApplicationResult<AppDataCompatibilityFenceReceiptV1>>;
+  readFence(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<AppDataCompatibilityFenceReceiptV1 | null>>;
+  assertWritable(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<true>>;
 }
+
+export const APP_DATA_COMPATIBILITY_FENCE_KIND = "app-data-compatibility-fence" as const;
+const APP_DATA_FENCE_CODEC_ID = "app-data-compatibility-fence-v1";
+const APP_DATA_FENCE_CODEC_VERSION = 1;
 
 const FAIL = "APP_DATA_RECORD_INVALID" as const;
 const SCAN_REQUIRED = ["collectionRef", "limit"] as const;
 const SCAN_OPTIONAL = ["cursor"] as const;
 const ISOLATE_KEYS = ["recordRef", "expectedRevision", "idempotencyKey"] as const;
+const APPLY_FENCE_KEYS = ["collectionRef", "limit", "idempotencyKey"] as const;
+const FENCE_RECEIPT_KEYS = [
+  "schemaVersion",
+  "collectionRef",
+  "state",
+  "healthyCount",
+  "isolatedCount",
+  "corruptCount",
+  "olderCount",
+  "newerCount",
+] as const;
 const HOST_MAX_PAGE_SIZE = 200;
+const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 type ScanFields = Readonly<{
   collectionRef: ExactRef<"app-data-collection">;
@@ -108,6 +163,12 @@ type ScanFields = Readonly<{
 type IsolateFields = Readonly<{
   recordRef: ExactRef<"app-data-record">;
   expectedRevision: unknown;
+  idempotencyKey: string;
+}>;
+
+type ApplyFenceFields = Readonly<{
+  collectionRef: ExactRef<"app-data-collection">;
+  limit: unknown;
   idempotencyKey: string;
 }>;
 
@@ -277,6 +338,196 @@ function parseScan(input: unknown): AppDataApplicationResult<ScanFields> {
   }));
 }
 
+function parseApplyFence(input: unknown): AppDataApplicationResult<ApplyFenceFields> {
+  const closed = readClosedCommand(input, APPLY_FENCE_KEYS, []);
+  if (closed.status === "error") return errorApplication(closed.error);
+  return applicationResultFromDomain(wrapDomain(FAIL, () => {
+    const objectValue = closed.value;
+    const idempotencyKey = readDataValue(objectValue, "idempotencyKey", FAIL, "/idempotencyKey");
+    if (typeof idempotencyKey !== "string") failIssue(FAIL, "/idempotencyKey");
+    return Object.freeze({
+      collectionRef: parseExactRef(
+        readDataValue(objectValue, "collectionRef", FAIL, "/collectionRef"),
+        "app-data-collection",
+        FAIL,
+        "/collectionRef",
+      ),
+      limit: readDataValue(objectValue, "limit", FAIL, "/limit"),
+      idempotencyKey,
+    });
+  }));
+}
+
+function parseCollectionRef(
+  input: unknown,
+): AppDataApplicationResult<ExactRef<"app-data-collection">> {
+  return applicationResultFromDomain(wrapDomain(FAIL, () => (
+    parseExactRef(input, "app-data-collection", FAIL, "")
+  )));
+}
+
+function isFenceCount(value: unknown): value is number {
+  return typeof value === "number"
+    && Number.isInteger(value)
+    && !Object.is(value, -0)
+    && value >= 0
+    && value <= Number.MAX_SAFE_INTEGER;
+}
+
+function isFenceState(value: unknown): value is AppDataCompatibilityFenceStateV1 {
+  return value === "open" || value === "migration_required" || value === "incompatible";
+}
+
+function parseFenceReceipt(input: unknown): AppDataCompatibilityFenceReceiptV1 {
+  const objectValue = inspectPlainObject(input, FAIL, "");
+  rejectClosedKeys(ownStringKeys(objectValue, FAIL), FENCE_RECEIPT_KEYS, FAIL, "");
+  const schemaVersion = readDataValue(objectValue, "schemaVersion", FAIL, "/schemaVersion");
+  if (schemaVersion !== 1) failIssue(FAIL, "/schemaVersion");
+  const state = readDataValue(objectValue, "state", FAIL, "/state");
+  if (!isFenceState(state)) failIssue(FAIL, "/state");
+  const healthyCount = readDataValue(objectValue, "healthyCount", FAIL, "/healthyCount");
+  const isolatedCount = readDataValue(objectValue, "isolatedCount", FAIL, "/isolatedCount");
+  const corruptCount = readDataValue(objectValue, "corruptCount", FAIL, "/corruptCount");
+  const olderCount = readDataValue(objectValue, "olderCount", FAIL, "/olderCount");
+  const newerCount = readDataValue(objectValue, "newerCount", FAIL, "/newerCount");
+  if (!isFenceCount(healthyCount)) failIssue(FAIL, "/healthyCount");
+  if (!isFenceCount(isolatedCount)) failIssue(FAIL, "/isolatedCount");
+  if (!isFenceCount(corruptCount)) failIssue(FAIL, "/corruptCount");
+  if (!isFenceCount(olderCount)) failIssue(FAIL, "/olderCount");
+  if (!isFenceCount(newerCount)) failIssue(FAIL, "/newerCount");
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    collectionRef: parseExactRef(
+      readDataValue(objectValue, "collectionRef", FAIL, "/collectionRef"),
+      "app-data-collection",
+      FAIL,
+      "/collectionRef",
+    ),
+    state,
+    healthyCount,
+    isolatedCount,
+    corruptCount,
+    olderCount,
+    newerCount,
+  });
+}
+
+function storedFenceJson(receipt: AppDataCompatibilityFenceReceiptV1): unknown {
+  return {
+    schemaVersion: 1,
+    collectionRef: copyRef(receipt.collectionRef),
+    state: receipt.state,
+    healthyCount: receipt.healthyCount,
+    isolatedCount: receipt.isolatedCount,
+    corruptCount: receipt.corruptCount,
+    olderCount: receipt.olderCount,
+    newerCount: receipt.newerCount,
+  };
+}
+
+function createAppDataCompatibilityFenceCodecV1(
+): CanonicalStoreCodec<AppDataCompatibilityFenceReceiptV1> {
+  return Object.freeze({
+    codecId: APP_DATA_FENCE_CODEC_ID,
+    codecVersion: APP_DATA_FENCE_CODEC_VERSION,
+    encode(value: Readonly<AppDataCompatibilityFenceReceiptV1>): Uint8Array {
+      const encoded = encodeCanonicalJsonValueV1({
+        schemaVersion: 1,
+        value: storedFenceJson(value),
+        limits: APP_DATA_PROJECTION_ENCODING_LIMITS_V1,
+      });
+      if (encoded.status !== "valid") {
+        throw new Error("RUNTIME_OPTIONS_INVALID");
+      }
+      return new Uint8Array(encoded.bytes);
+    },
+    decode(bytes: Uint8Array): Readonly<AppDataCompatibilityFenceReceiptV1> {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(TEXT_DECODER.decode(bytes));
+      } catch {
+        throw new Error("STORAGE_CORRUPT");
+      }
+      const receipt = wrapDomain(FAIL, () => parseFenceReceipt(parsed));
+      if (receipt.status !== "ok") {
+        throw new Error("STORAGE_CORRUPT");
+      }
+      return receipt.value;
+    },
+  });
+}
+
+function fenceStateFromScan(
+  scanned: AppDataCompatibilityScanReceiptV1,
+): AppDataCompatibilityFenceStateV1 {
+  if (scanned.newerCount > 0) return "incompatible";
+  if (scanned.olderCount > 0) return "migration_required";
+  return "open";
+}
+
+function fenceReceiptFromScan(
+  scanned: AppDataCompatibilityScanReceiptV1,
+): AppDataCompatibilityFenceReceiptV1 {
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    collectionRef: copyRef(scanned.collectionRef),
+    state: fenceStateFromScan(scanned),
+    healthyCount: scanned.healthyCount,
+    isolatedCount: scanned.isolatedCount,
+    corruptCount: scanned.corruptCount,
+    olderCount: scanned.olderCount,
+    newerCount: scanned.newerCount,
+  });
+}
+
+function copyFenceReceipt(
+  receipt: AppDataCompatibilityFenceReceiptV1,
+): AppDataCompatibilityFenceReceiptV1 {
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    collectionRef: copyRef(receipt.collectionRef),
+    state: receipt.state,
+    healthyCount: receipt.healthyCount,
+    isolatedCount: receipt.isolatedCount,
+    corruptCount: receipt.corruptCount,
+    olderCount: receipt.olderCount,
+    newerCount: receipt.newerCount,
+  });
+}
+
+function fenceReceiptsEqual(
+  left: AppDataCompatibilityFenceReceiptV1,
+  right: AppDataCompatibilityFenceReceiptV1,
+): boolean {
+  return left.schemaVersion === right.schemaVersion
+    && left.collectionRef.kind === right.collectionRef.kind
+    && left.collectionRef.id === right.collectionRef.id
+    && left.collectionRef.revision === right.collectionRef.revision
+    && left.state === right.state
+    && left.healthyCount === right.healthyCount
+    && left.isolatedCount === right.isolatedCount
+    && left.corruptCount === right.corruptCount
+    && left.olderCount === right.olderCount
+    && left.newerCount === right.newerCount;
+}
+
+function mapFenceCommitError(error: unknown): AppDataApplicationError {
+  const code = errorCodeOf(error);
+  if (code === "REVISION_CONFLICT") {
+    const currentRevision = typeof error === "object" && error !== null
+      ? Reflect.get(error, "currentRevision")
+      : undefined;
+    if (typeof currentRevision === "number") {
+      return createAppDataApplicationError("APP_DATA_REVISION_CONFLICT", { currentRevision });
+    }
+    return createAppDataApplicationError("APP_DATA_REVISION_CONFLICT");
+  }
+  if (code === "IDEMPOTENCY_CONFLICT") {
+    return createAppDataApplicationError("IDEMPOTENCY_CONFLICT");
+  }
+  return createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED");
+}
+
 function parseIsolate(input: unknown): AppDataApplicationResult<IsolateFields> {
   const closed = readClosedCommand(input, ISOLATE_KEYS, []);
   if (closed.status === "error") return errorApplication(closed.error);
@@ -402,6 +653,7 @@ export function createAppDataCompatibilityService(
   const clock = input.clock;
   const collections = input.collections;
   const codec = createAppDataRecordEnvelopeCodecV1();
+  const fenceCodec = createAppDataCompatibilityFenceCodecV1();
   void input.runtimeInstanceId;
 
   async function requireReadyMetadataCollection(
@@ -621,8 +873,104 @@ export function createAppDataCompatibilityService(
     return okApplication(isolateReceiptFrom(reduced.value.next));
   };
 
+  async function loadFence(
+    id: string,
+  ): Promise<AppDataApplicationResult<StoredEnvelope<AppDataCompatibilityFenceReceiptV1> | null>> {
+    try {
+      const stored = await store.get({
+        owner,
+        kind: APP_DATA_COMPATIBILITY_FENCE_KIND,
+        id,
+        codec: fenceCodec,
+      });
+      if (stored === null) return okApplication(null);
+      return okApplication(stored);
+    } catch {
+      return errorApplication(createAppDataApplicationError("APP_DATA_RECONCILIATION_REQUIRED"));
+    }
+  }
+
+  async function commitFence(
+    id: string,
+    expectedRevision: number,
+    receipt: AppDataCompatibilityFenceReceiptV1,
+    idempotencyKey: string,
+  ): Promise<AppDataApplicationResult<void>> {
+    const core = Object.freeze({
+      owner,
+      kind: APP_DATA_COMPATIBILITY_FENCE_KIND,
+      id,
+      expectedRevision,
+      value: receipt,
+      codec: fenceCodec,
+    });
+    try {
+      await store.commit(Object.freeze({
+        ...core,
+        idempotencyKey,
+        inputFingerprint: computeAtomicCommitFingerprint(core),
+      }));
+      return okApplication(undefined);
+    } catch (error) {
+      return errorApplication(mapFenceCommitError(error));
+    }
+  }
+
+  const applyFence: AppDataCompatibilityServiceV1["applyFence"] = async (raw) => {
+    const commandInput = parseApplyFence(raw);
+    if (commandInput.status === "error") return errorApplication(commandInput.error);
+    const scanned = await scan({
+      collectionRef: commandInput.value.collectionRef,
+      limit: commandInput.value.limit as AppDataCompatibilityScanInputV1["limit"],
+    });
+    if (scanned.status === "error") return errorApplication(scanned.error);
+    const receipt = fenceReceiptFromScan(scanned.value);
+    const stored = await loadFence(commandInput.value.collectionRef.id);
+    if (stored.status === "error") return errorApplication(stored.error);
+    if (stored.value !== null && fenceReceiptsEqual(stored.value.value, receipt)) {
+      return okApplication(copyFenceReceipt(stored.value.value));
+    }
+    const expectedRevision = stored.value === null ? 0 : stored.value.ref.revision;
+    const committed = await commitFence(
+      commandInput.value.collectionRef.id,
+      expectedRevision,
+      receipt,
+      commandInput.value.idempotencyKey,
+    );
+    if (committed.status === "error") return errorApplication(committed.error);
+    return okApplication(receipt);
+  };
+
+  const readFence: AppDataCompatibilityServiceV1["readFence"] = async (raw) => {
+    const collectionRef = parseCollectionRef(raw);
+    if (collectionRef.status === "error") return errorApplication(collectionRef.error);
+    const stored = await loadFence(collectionRef.value.id);
+    if (stored.status === "error") return errorApplication(stored.error);
+    if (stored.value === null) return okApplication(null);
+    return okApplication(copyFenceReceipt(stored.value.value));
+  };
+
+  const assertWritable: AppDataCompatibilityServiceV1["assertWritable"] = async (raw) => {
+    const current = await readFence(raw);
+    if (current.status === "error") return errorApplication(current.error);
+    if (current.value === null || current.value.state === "open") {
+      return okApplication(true);
+    }
+    if (current.value.state === "migration_required") {
+      return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
+        collectionRef: current.value.collectionRef,
+      }));
+    }
+    return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_INCOMPATIBLE", {
+      collectionRef: current.value.collectionRef,
+    }));
+  };
+
   return Object.freeze({
     scan,
     isolate,
+    applyFence,
+    readFence,
+    assertWritable,
   });
 }

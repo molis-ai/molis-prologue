@@ -1,6 +1,6 @@
 # ITEM-27 AppData Store Contract
 
-Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。ACT-005 第一刀权威见 §0.5：metadata-only bounded atomic batch；header 只走窄 `commitAtomic`；缺 capability → `APP_DATA_BATCH_UNSUPPORTED`；零 Operation / 零 `AppDataCommitPort` / 零逐条 `store.commit`。ACT-006 第一刀权威见 §0.6：compatibility scan + 同版本 corrupt isolate；零 Operation / 零 migrator 调用 / 零半迁移；未知较新 schema fail closed。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
+Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain shapes 已冻结。`CTR-ITEM-27-001` / `CTR-ITEM-27-002` 的 ACT-002 application/Admin collection registry 边界见 §0.2（含 factory/surface、compile throw 映射、Admin `changedFieldsDigest` 独立 hex、tombstone plant 与 `FX-ITEM-27-008` 闭表）；不激活 public facade，不发明 Host resource authority。`BLOCK-27-001-02` 已由 WO-ITEM-05-002-B checkpoint `248041d` 关闭。`BLOCK-27-001-07` 已关闭：success-path hex 见 §0.1.9.6。禁止 ITEM-27 candidate 回填。ACT-003 权威见 §0.3：record 落盘是 generic `AtomicStorePort` 普通 consumer kind `app-data-record`；tombstone envelope 存成 live AtomicStore value，禁止 `commit(null)`；list 只消费一个 raw page + cursor；003 不创建 Operation、不 append event。ACT-004 权威见 §0.4：unpublished SecureContent stage + header CAS + publish；零 Operation / 零 event / 零 ResultResource；unknown header → `APP_DATA_RECONCILIATION_REQUIRED`，automatic replay = 0。ACT-005 第一刀权威见 §0.5：metadata-only bounded atomic batch；header 只走窄 `commitAtomic`；缺 capability → `APP_DATA_BATCH_UNSUPPORTED`；零 Operation / 零 `AppDataCommitPort` / 零逐条 `store.commit`。ACT-006 第一刀权威见 §0.6：compatibility scan + 同版本 corrupt isolate；零 Operation / 零 migrator 调用 / 零半迁移；未知较新 schema fail closed。ACT-006-B 权威见 §0.6.6：application fence 落盘 + 003 可选 `fence`；无 Operation。`BLOCK-27-003-02` / `BLOCK-27-003-03` / `BLOCK-27-003-04` / `BLOCK-27-003-05` 已关闭。§0.3 现含 factory、Store codec/preimage、list 窗口、错误映射与 `FX-ITEM-27-009`。成功 `commandFingerprint` / `recordFingerprint` 只抄 §0.1.9.6 的 `CMD-01` / `CMD-02` / `REC-01` / `REC-02` / `REC-03`。不得发明 `app-data@1`、`AppDataCommitPort`、reserved kind、Host resource 或新 hex。公开入口、record Port、Host capability 与后继 conformance factory 仍分别由其 owner Work Order 冻结。目标公开入口为 `runtime.appData` 与 `@prologue/sdk/app-data`；持久 collection schema、record envelope、migration protocol 与 package SemVer 独立版本化。
 
 ### 0.1 ACT-ITEM-27-001 Domain boundary（shapes + fixture hex frozen）
 
@@ -1260,12 +1260,19 @@ type AppDataRecordApplicationErrorCode =
   | "APP_DATA_RECORD_NOT_FOUND"
   | "APP_DATA_CURSOR_INVALID";
 
+interface AppDataCompatibilityFencePortV1 {
+  assertWritable(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<true>>;
+}
+
 interface AppDataRecordServiceDepsV1 {
   readonly owner: OwnerScope;
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
   readonly clock: ClockPort;
   readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly fence?: AppDataCompatibilityFencePortV1;
 }
 
 interface AppDataRecordCreateInputV1 {
@@ -1311,6 +1318,8 @@ function computeAppDataRecordQueryFingerprintV1(
 function createAppDataRecordService(
   input: AppDataRecordServiceDepsV1,
 ): AppDataRecordServiceV1;
+
+`fence` 由 ACT-006-B 追加，可选。缺省时 create/update/delete 行为与 003 accepted 测试逐字相同。注入后只在写路径调用 `assertWritable`。
 
 interface AppDataRecordServiceV1 {
   create(
@@ -1900,6 +1909,160 @@ Harness：002 registry + 003 create/get/list + `createAtomicStoreKernel` + `crea
 | `REC-01-isolate-replay` | isolate | CAS-02 后再同 key | 原 quarantined receipt；revision 不增 |
 
 CON：focused test 独立断言两并发 isolate 同一 corrupt，恰好一个 quarantined。
+
+#### 0.6.6 ACT-ITEM-27-006-B compatibility fence（无 Operation）
+
+本小节在 006 scan 之上落下 **application fence**。不创建 Operation/lease，不调用 migrator，不持久化 Domain collection state row（002 规则不变），不把 collection 迁到 `migrating`。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| Operation / ITEM-04 | **out of scope** |
+| Domain `reduceAppDataCollectionStateV1` 落盘 | **禁止**（002：Admin definition + attachment 才是 collection durable） |
+| Fence 落盘 | generic `AtomicStorePort` kind 字面 `app-data-compatibility-fence`，id=collectionId。不是 Host command / reserved kind / `AppDataCommitPort` |
+| 003 | 可选 `fence`。缺省行为与 003 accepted 测试逐字相同。注入后只挡 create/update/delete，不挡 get/list |
+| 005 batch | **out of scope**（后继刀） |
+| 无 fence 行 | `assertWritable` 视为 `open`（尚未 apply） |
+
+##### Factory 追加
+
+```ts
+type AppDataCompatibilityFenceStateV1 = "open" | "migration_required" | "incompatible";
+
+interface AppDataCompatibilityFenceReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly state: AppDataCompatibilityFenceStateV1;
+  readonly healthyCount: number;
+  readonly isolatedCount: number;
+  readonly corruptCount: number;
+  readonly olderCount: number;
+  readonly newerCount: number;
+}
+
+interface AppDataApplyFenceInputV1 {
+  readonly collectionRef: ExactRef<"app-data-collection">;
+  readonly limit: number;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataCompatibilityServiceV1 {
+  scan(...): ...
+  isolate(...): ...
+  applyFence(
+    input: AppDataApplyFenceInputV1,
+  ): Promise<AppDataApplicationResult<AppDataCompatibilityFenceReceiptV1>>;
+  readFence(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<AppDataCompatibilityFenceReceiptV1 | null>>;
+  assertWritable(
+    collectionRef: ExactRef<"app-data-collection">,
+  ): Promise<AppDataApplicationResult<true>>;
+}
+```
+
+`AppDataCompatibilityServiceDepsV1` 仍是原五字段。003 `AppDataRecordServiceDepsV1` 追加 **可选** `fence?: AppDataCompatibilityFencePortV1`（`assertWritable`）。缺省不注入。
+
+##### 控制顺序
+
+**applyFence**
+
+1. closed-read。闭集 `collectionRef,limit,idempotencyKey`。extra → `APP_DATA_RECORD_INVALID`。
+2. 先走同一 service 的 `scan`（一页）。scan 失败原样返回，fence 不写。
+3. `state`：`newerCount>0` → `incompatible`；否则 `olderCount>0` → `migration_required`；否则 `open`（isolated/corrupt 计数不单独关写；corrupt 应先 isolate）。
+4. 一次 `store.commit` kind=`app-data-compatibility-fence`，id=collectionId，`expectedRevision` 为当前 fence 行 CAS。`value` 为上表 receipt（无 metadata/body）。禁止 `commit(null)`。
+5. same-key + 同 fingerprint replay 不增 revision。unknown → `APP_DATA_RECONCILIATION_REQUIRED`。
+
+**readFence**：缺席 → ok `null`。跨 owner 与缺席同形 `null`（不泄漏）。decode 故障 → `APP_DATA_RECONCILIATION_REQUIRED`。
+
+**assertWritable**：无 fence 行 → ok。`open` → ok。`migration_required` → `APP_DATA_MIGRATION_REQUIRED`。`incompatible` → `APP_DATA_COLLECTION_INCOMPATIBLE`。`store.commit=0`。
+
+**003**：create/update/delete 在 collection ready 判定之后、Store 写之前，若 `fence` 存在则 `await fence.assertWritable(collectionRef)`。失败则零 record mutation。get/list 不调用 fence。
+
+##### `FX-ITEM-27-013`
+
+路径：`packages/sdk/test/item-27/fixtures/compatibility-fence-v1.json`。root 恰好 `schemaVersion,fixtureId,cases`。`fixtureId==="FX-ITEM-27-013"`。禁止 UNCOMPUTED / 发明 hex。
+
+| id | op | given | expected |
+|---|---|---|---|
+| `CAS-01-apply-open` | applyFence | ready-def01 + healthy live | ok；`state=open` |
+| `CAS-02-003-write-open` | 003 create + fence | CAS-01 之后 | 003 create ok |
+| `NEG-01-apply-older` | applyFence | ready-v3 + planted v1 | ok；`state=migration_required` |
+| `NEG-02-003-write-older` | 003 create + fence | NEG-01 之后 | `APP_DATA_MIGRATION_REQUIRED`；record 不增 |
+| `NEG-03-apply-newer` | applyFence | ready-def01 + planted v4 | ok；`state=incompatible` |
+| `NEG-04-003-write-newer` | 003 create + fence | NEG-03 之后 | `APP_DATA_COLLECTION_INCOMPATIBLE`；record 不增 |
+| `CAS-03-get-still-works` | 003 get | NEG-01 之后 | 旧 v1 仍可读 |
+| `CAS-04-no-fence-passthrough` | 003 create 无 fence | ready-def01 | 与 003 相同，create ok |
+| `NEG-05-extra-key` | applyFence | extra | `APP_DATA_RECORD_INVALID` |
+| `REC-01-apply-replay` | applyFence | CAS-01 同 key | 原 receipt；revision 不增 |
+
+#### 0.6.7 ACT-ITEM-27-006-C quarantined repair（第一刀）
+
+生产 `repair`：把 quarantined record 修回 live。不建 Operation，不跑 migrator，不改 collection schema version。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| Operation | **out of scope** |
+| 修 newer/older schema | **禁止**。`recordSchemaVersion` 必须仍等于 collection definition |
+| 改 006-B fence 文件 | **禁止**本刀改 `app-data-compatibility-service.ts` / `app-data-service.ts` |
+| ResultResource / SecureContent | **out of scope**。`secureBody.absent` |
+
+##### Factory
+
+```ts
+interface AppDataRepairInputV1 {
+  readonly recordRef: ExactRef<"app-data-record">;
+  readonly expectedRevision: AppDataRevision;
+  readonly metadata: unknown;
+  readonly idempotencyKey: string;
+}
+
+interface AppDataRepairServiceDepsV1 {
+  readonly owner: OwnerScope;
+  readonly runtimeInstanceId: string;
+  readonly store: AtomicStorePort;
+  readonly clock: ClockPort;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+}
+
+interface AppDataRepairServiceV1 {
+  repair(
+    input: AppDataRepairInputV1,
+  ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
+}
+
+function createAppDataRepairService(
+  input: AppDataRepairServiceDepsV1,
+): AppDataRepairServiceV1;
+```
+
+##### 控制顺序
+
+1. closed-read。闭集 `recordRef,expectedRevision,metadata,idempotencyKey`。extra → `APP_DATA_RECORD_INVALID`。
+2. `store.get`。缺席/跨 owner → `APP_DATA_RECORD_NOT_FOUND`。
+3. 非 quarantined → `APP_DATA_RECORD_INVALID`。
+4. `collections.get`：同 §0.6.3 步骤 2（ready + metadata）。
+5. `recordSchemaVersion !== definition` → newer 则 `APP_DATA_COLLECTION_INCOMPATIBLE`，older 则 `APP_DATA_MIGRATION_REQUIRED`。
+6. metadata 走 003 同一 instance 校验。失败 → `APP_DATA_RECORD_INVALID`，`issue.path="/<redacted>"`。
+7. Domain `repair`，`secureBody={presence:"absent"}`，`clockMs=clock.now().wallTimeMs`。
+8. 一次 `store.commit`。禁止 `commit(null)`。CAS/idempotency 同 003。
+9. 成功后 003 get 返回 live。
+
+##### `FX-ITEM-27-014`
+
+路径：`packages/sdk/test/item-27/fixtures/record-repair-v1.json`。`fixtureId==="FX-ITEM-27-014"`。root 恰好 `schemaVersion,fixtureId,cases`。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-repair-live` | 006 isolate 后 | ok live；003 get live |
+| `NEG-01-repair-healthy` | healthy live | `APP_DATA_RECORD_INVALID` |
+| `NEG-02-invalid-metadata` | quarantined + name:"" | `APP_DATA_RECORD_INVALID`；仍 quarantined |
+| `NEG-03-extra-key` | extra | `APP_DATA_RECORD_INVALID` |
+| `NEG-04-absent` | 缺 record | `APP_DATA_RECORD_NOT_FOUND` |
+| `REC-01-replay` | CAS-01 同 key | 原 live；revision 不增 |
 
 ### 0.7 ACT-ITEM-27-007 export inventory（第一刀）
 

@@ -1,0 +1,207 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-013",
+  "cases": [
+    {
+      "id": "CAS-01-apply-open",
+      "op": "applyFence",
+      "given": "ready-def01-live1",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "limit": 50,
+        "idempotencyKey": "idem.fence.01"
+      },
+      "expected": {
+        "applyFence": {
+          "status": "ok",
+          "state": "open",
+          "healthyCount": 1,
+          "isolatedCount": 0,
+          "corruptCount": 0,
+          "olderCount": 0,
+          "newerCount": 0
+        },
+        "storeFenceMutationCount": 1
+      }
+    },
+    {
+      "id": "CAS-02-003-write-open",
+      "op": "create",
+      "given": "ready-def01-live1-fenced",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.02",
+        "metadata": { "enabled": true, "name": "note-02" },
+        "idempotencyKey": "idem.create.fence.open"
+      },
+      "expected": {
+        "create": {
+          "status": "ok",
+          "state": "live"
+        },
+        "storeRecordMutationCount": 1
+      }
+    },
+    {
+      "id": "NEG-01-apply-older",
+      "op": "applyFence",
+      "given": "ready-v3-older-v1",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v3.v1", "revision": 1 },
+        "limit": 50,
+        "idempotencyKey": "idem.fence.older"
+      },
+      "expected": {
+        "applyFence": {
+          "status": "ok",
+          "state": "migration_required",
+          "healthyCount": 0,
+          "isolatedCount": 0,
+          "corruptCount": 0,
+          "olderCount": 1,
+          "newerCount": 0
+        },
+        "storeFenceMutationCount": 1
+      }
+    },
+    {
+      "id": "NEG-02-003-write-older",
+      "op": "create",
+      "given": "ready-v3-older-v1-fenced",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v3.v1", "revision": 1 },
+        "recordId": "rec.note.02",
+        "metadata": { "enabled": true, "name": "note-02" },
+        "idempotencyKey": "idem.create.fence.older"
+      },
+      "expected": {
+        "create": {
+          "status": "error",
+          "code": "APP_DATA_MIGRATION_REQUIRED"
+        },
+        "storeRecordMutationCount": 0,
+        "observeListItemCount": 1,
+        "observeListCollectionRef": {
+          "kind": "app-data-collection",
+          "id": "notes.v3.v1",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "id": "NEG-03-apply-newer",
+      "op": "applyFence",
+      "given": "ready-def01-newer-v4",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "limit": 50,
+        "idempotencyKey": "idem.fence.newer"
+      },
+      "expected": {
+        "applyFence": {
+          "status": "ok",
+          "state": "incompatible",
+          "healthyCount": 0,
+          "isolatedCount": 0,
+          "corruptCount": 0,
+          "olderCount": 0,
+          "newerCount": 1
+        },
+        "storeFenceMutationCount": 1
+      }
+    },
+    {
+      "id": "NEG-04-003-write-newer",
+      "op": "create",
+      "given": "ready-def01-newer-v4-fenced",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.02",
+        "metadata": { "enabled": true, "name": "note-02" },
+        "idempotencyKey": "idem.create.fence.newer"
+      },
+      "expected": {
+        "create": {
+          "status": "error",
+          "code": "APP_DATA_COLLECTION_INCOMPATIBLE"
+        },
+        "storeRecordMutationCount": 0,
+        "observeListItemCount": 1
+      }
+    },
+    {
+      "id": "CAS-03-get-still-works",
+      "op": "get",
+      "given": "ready-v3-older-v1-fenced",
+      "input": { "kind": "app-data-record", "id": "rec.note.01", "revision": 1 },
+      "expected": {
+        "get": {
+          "status": "ok",
+          "state": "live"
+        },
+        "storeRecordMutationCount": 0,
+        "storeFenceMutationCount": 0
+      }
+    },
+    {
+      "id": "CAS-04-no-fence-passthrough",
+      "op": "createUnfenced",
+      "given": "ready-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "recordId": "rec.note.01",
+        "metadata": { "enabled": true, "name": "note-01" },
+        "idempotencyKey": "idem.create.01"
+      },
+      "expected": {
+        "create": {
+          "status": "ok",
+          "state": "live"
+        },
+        "storeRecordMutationCount": 1
+      }
+    },
+    {
+      "id": "NEG-05-extra-key",
+      "op": "applyFence",
+      "given": "ready-def01",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "limit": 50,
+        "idempotencyKey": "idem.fence.extra",
+        "note": true
+      },
+      "expected": {
+        "applyFence": {
+          "status": "error",
+          "code": "APP_DATA_RECORD_INVALID",
+          "issue": { "path": "/<redacted>" }
+        },
+        "storeFenceMutationCount": 0,
+        "storeRecordMutationCount": 0
+      }
+    },
+    {
+      "id": "REC-01-apply-replay",
+      "op": "applyFence",
+      "given": "ready-def01-live1-fenced",
+      "input": {
+        "collectionRef": { "kind": "app-data-collection", "id": "notes.v1", "revision": 1 },
+        "limit": 50,
+        "idempotencyKey": "idem.fence.01"
+      },
+      "expected": {
+        "applyFence": {
+          "status": "ok",
+          "state": "open",
+          "healthyCount": 1,
+          "isolatedCount": 0,
+          "corruptCount": 0,
+          "olderCount": 0,
+          "newerCount": 0
+        },
+        "storeFenceMutationCount": 0
+      }
+    }
+  ]
+}

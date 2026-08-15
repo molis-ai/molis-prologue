@@ -92,6 +92,14 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 `createAppDataCompatibilityService` 只服务 `ready` 且 `dataClass="metadata"`。控制顺序见 Contract §0.6.3。scan 只读一页。同版本 semantic corrupt 可 isolate 成 quarantined；unknown newer fail closed；older 只报 `migration_required`，不升级。不创建 Operation、不调用 migrator、不半迁移。
 
+### 1.8.1 ACT-ITEM-27-006-B compatibility fence
+
+`applyFence` 先 scan 再把 `open | migration_required | incompatible` 写入 generic kind `app-data-compatibility-fence`。`assertWritable` 无行视为 open。003 仅在注入 `fence` 时于 create/update/delete 前 enforce。get/list 不受 fence。不持久化 Domain collection state，不建 Operation。控制顺序见 §0.6.6。
+
+### 1.8.2 ACT-ITEM-27-006-C quarantined repair
+
+`createAppDataRepairService.repair` 只把 quarantined 修回 live。metadata 必须过 003 schema instance。不改 schema version，不建 Operation。控制顺序见 §0.6.7。
+
 ### 1.9 ACT-ITEM-27-007 export inventory
 
 `createAppDataPortabilityService.exportInventory` 只读一页，输出 ref/state/fingerprint/version。无 metadata/body。不写 ResultResource，不 import/purge。控制顺序见 Contract §0.7.2。
