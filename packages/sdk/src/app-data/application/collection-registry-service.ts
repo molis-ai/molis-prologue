@@ -836,12 +836,27 @@ export function createAppDataCollectionRegistryService(
       return failInvalid("/collectionId");
     }
     if (nextDefinition.value.recordSchemaVersion !== current.value.value.recordSchemaVersion) {
-      return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
-        collectionRef: command.value.collectionRef,
-        currentSchemaVersion: current.value.value.recordSchemaVersion,
-        targetSchemaVersion: nextDefinition.value.recordSchemaVersion,
-        currentState: "registered",
-      }));
+      const currentVersion = current.value.value.recordSchemaVersion;
+      const nextVersion = nextDefinition.value.recordSchemaVersion;
+      if (nextVersion !== currentVersion + 1) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
+          collectionRef: command.value.collectionRef,
+          currentSchemaVersion: currentVersion,
+          targetSchemaVersion: nextVersion,
+          currentState: "registered",
+        }));
+      }
+      if (
+        nextDefinition.value.migrationBaseSchemaVersion > currentVersion
+        || nextDefinition.value.dataClass !== current.value.value.dataClass
+      ) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_INCOMPATIBLE", {
+          collectionRef: command.value.collectionRef,
+          currentSchemaVersion: currentVersion,
+          targetSchemaVersion: nextVersion,
+          currentState: "registered",
+        }));
+      }
     }
     try {
       const receipt = await kernel.mutation.update({

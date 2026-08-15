@@ -64,7 +64,11 @@ Application 不持久化 Domain collection state row。Admin live definition + p
 | live | 任一 missing/mismatch | `registered` | inspect only |
 | absent / tombstone / 跨 owner | n/a | 无 snapshot | `APP_DATA_COLLECTION_NOT_FOUND` 同形 |
 
-register/update 在 compile+Domain 失败时 Admin mutation=0。Admin commit 成功后 optional attach；attach 失败不回写 definition，返回 `registered`。进程重启清空 attachment 槽，必须 exact reattach 才回到 `ready`。update 升 `recordSchemaVersion` 在本切片 fail closed（`APP_DATA_MIGRATION_REQUIRED`），不写入 `migration_required` 行。同 fingerprint 非 replay 拒绝。list 不 resolve attachment。本切片不 emit ITEM-04 event，不调用 Admin delete，不发明 Host capability。
+register/update 在 compile+Domain 失败时 Admin mutation=0。Admin commit 成功后 optional attach；attach 失败不回写 definition，返回 `registered`。进程重启清空 attachment 槽，必须 exact reattach 才回到 `ready`。update 升 `recordSchemaVersion` 在 002 第一刀 fail closed（`APP_DATA_MIGRATION_REQUIRED`），不写入 `migration_required` 行。同 fingerprint 非 replay 拒绝。list 不 resolve attachment。本切片不 emit ITEM-04 event，不调用 Admin delete，不发明 Host capability。
+
+### 1.3.2 ACT-ITEM-27-002-C collection schema +1 bump
+
+`update` 允许 `replacement.recordSchemaVersion === current + 1`，且 `migrationBaseSchemaVersion <= current`、`dataClass` 不变。成功走既有 Admin update；attachment 齐则仍 `ready`。不持久化 Domain `migration_*`。gap ≠ 1（含 v1→v3、降档）仍 `APP_DATA_MIGRATION_REQUIRED`，零 mutation。旧 record 003 get 仍可读；006 scan 须用新 collection ref。控制顺序见 §0.2.6。
 
 ### 1.4 ACT-ITEM-27-003 persist / event authority
 

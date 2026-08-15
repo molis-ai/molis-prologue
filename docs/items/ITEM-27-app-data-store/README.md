@@ -17,6 +17,7 @@
 | 1 | [WO-ITEM-27-001](./work-orders/WO-ITEM-27-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-27-002](./work-orders/WO-ITEM-27-002.md) | `ready` | `done` |
 | 2B | [WO-ITEM-27-002-B](./work-orders/WO-ITEM-27-002-B.md) | `ready` | `done` |
+| 2C | [WO-ITEM-27-002-C](./work-orders/WO-ITEM-27-002-C.md) | `ready` | `done` |
 | 3 | [WO-ITEM-27-003](./work-orders/WO-ITEM-27-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-27-004-A](./work-orders/WO-ITEM-27-004-A.md) | `ready` | `done` |
@@ -69,6 +70,8 @@
 `WO-ITEM-27-007-C` 已 `done/accepted`（第三刀）：metadata header 物理删除（`store.commit(null)`）。focused 8/8，007-A/B+003 回归 39/39。review Blocker/P1=`0/0`。不改 collection Admin 终态，不毁 key，不建 Operation。
 
 `WO-ITEM-27-002-B` 已 `done/accepted`：Memory reference truth 清点同一 store 的 record header，接 ITEM-06 `deny_while_referenced` Admin delete。focused 9/9，registry 23/23。review Blocker/P1=`0/0`。禁止 no-active factory；不写 Host/Rust；不得把 27-008 标 ready。
+
+`WO-ITEM-27-002-C` 已 `done/accepted`：`update` 只允许 `recordSchemaVersion` 恰好 +1。v1→v3 的 FX-008 仍 fail closed。focused 8/8，002/006-E/003 回归 57/57。review Blocker/P1=`0/0`。不持久化 Domain `migration_*`。不把 008/009 标 ready。旧 record 003 get 可读；006-E 跨 stale collection revision 归后继。
 
 `WO-ITEM-27-009-A` 已 `done/accepted`：source-internal application module，装配 002–007 已验收服务。focused 5/5，002/003 回归 46/46。review Blocker/P1=`0/0`。不写 public/composition，不装配 SecureContent，不把 009/008 标 ready。
 
