@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-020",
+  "cases": [
+    {
+      "id": "CAS-01-vertical",
+      "given": "module",
+      "expected": { "status": "ok", "getAfter": "NOT_FOUND" }
+    },
+    {
+      "id": "NEG-01-extra-dep",
+      "given": "extra-dep",
+      "expected": { "status": "throw", "code": "RUNTIME_OPTIONS_INVALID" }
+    },
+    {
+      "id": "NEG-02-missing-store",
+      "given": "missing-store",
+      "expected": { "status": "throw", "code": "RUNTIME_OPTIONS_INVALID" }
+    }
+  ]
+}

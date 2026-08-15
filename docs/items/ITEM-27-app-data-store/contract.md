@@ -2392,6 +2392,62 @@ interface AppDataPurgeHeadersReceiptV1 {
 | `NEG-03-revision` | expectedRevision 错 | `APP_DATA_REVISION_CONFLICT`；行仍在 |
 | `NEG-04-cross-collection` | record 属于别的 collection id | `APP_DATA_RECORD_INVALID`；行仍在 |
 
+### 0.9.1 ACT-ITEM-27-009-A source-internal application module
+
+本小节冻结内部装配 factory。不进入 `@prologue/sdk`，不写 `composition/app-data-module.ts`，不装配 SecureContent（缺 Host port）。
+
+#### 0.9.1.0 选定
+
+| 选择 | 裁决 |
+|---|---|
+| public / API Report | **out of scope** |
+| Operation / 27-008 | **out of scope** |
+| SecureContent | **out of scope**（本刀不注入 Host port） |
+| 002–007 产品文件 | **只调用，不改** |
+
+#### 0.9.1.1 Surface
+
+```ts
+interface AppDataApplicationModuleDepsV1 {
+  readonly owner: OwnerScope;
+  readonly runtimeInstanceId: string;
+  readonly store: AtomicStorePort;
+  readonly clock: ClockPort;
+  readonly attachments: ExecutableAttachmentRegistry<"app-data-collection", AppDataCollectionCallbackV1>;
+  readonly fence?: AppDataCompatibilityFencePortV1;
+}
+
+interface AppDataApplicationModuleV1 {
+  readonly collections: AppDataCollectionRegistryServiceV1;
+  readonly records: AppDataRecordServiceV1;
+  readonly batches: AppDataBatchServiceV1;
+  readonly compatibility: AppDataCompatibilityServiceV1;
+  readonly portability: AppDataPortabilityServiceV1;
+}
+
+function createAppDataApplicationModule(
+  input: AppDataApplicationModuleDepsV1,
+): AppDataApplicationModuleV1;
+```
+
+#### 0.9.1.2 控制顺序
+
+1. closed-read deps。必选 `owner,runtimeInstanceId,store,clock,attachments`。可选 `fence`。extra/missing → throw `RUNTIME_OPTIONS_INVALID`。
+2. `createAppDataCollectionRegistryService`。
+3. `createMemoryAppDataAtomicHeaderCommit({ store, capability:"available" })`。
+4. `createAppDataRecordService` / `createAppDataBatchService` / `createAppDataCompatibilityService` / `createAppDataPortabilityService`（注入 `batches` + 可选 `fence`）。
+5. 返回 frozen 五字段。无 `secure`。
+
+#### 0.9.1.3 `FX-ITEM-27-020`
+
+路径：`packages/sdk/test/item-27/fixtures/application-module-v1.json`。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-vertical` | module + register/create/export/purgeHeaders/purgeCollection | 每步 ok；最后 get collection `NOT_FOUND` |
+| `NEG-01-extra-dep` | extra own key | factory throw `RUNTIME_OPTIONS_INVALID` |
+| `NEG-02-missing-store` | 缺 store | factory throw `RUNTIME_OPTIONS_INVALID` |
+
 ## 1. Public types
 
 本节与第2节是后继 public facade 的 target surface，不由 ACT-001/002 激活。ACT-002 已提供 raw `JsonSchema` → Domain compiled definition 的单向 compile/validate；WO-009 不得让 public raw input 直达 Domain reducer。

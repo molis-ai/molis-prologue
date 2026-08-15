@@ -124,6 +124,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 `purgeCollection` 在 header 计数为 0 时把 collection Admin 行 tombstone。仍有 header → `APP_DATA_COLLECTION_INCOMPATIBLE`。使用 Memory `AdminReferenceTruthAdapter` 清点同一 store 的 `app-data-record`；禁止 no-active factory；不得声称 Host 跨行事务。控制顺序见 §0.2.5.2。
 
+### 1.10 ACT-ITEM-27-009-A application module
+
+`createAppDataApplicationModule` 用同一 deps 装配 collections/records/batches/compatibility/portability。不进入 public package。竖切 register→create→export→purgeHeaders→purgeCollection。控制顺序见 §0.9.1.2。
+
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body

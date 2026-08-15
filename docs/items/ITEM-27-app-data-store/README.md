@@ -31,6 +31,7 @@
 | 7C | [WO-ITEM-27-007-C](./work-orders/WO-ITEM-27-007-C.md) | `ready` | `done` |
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
+| 9A | [WO-ITEM-27-009-A](./work-orders/WO-ITEM-27-009-A.md) | `ready` | `done` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-27-011](./work-orders/WO-ITEM-27-011.md) | `incomplete` | `blocked` |
 
@@ -66,4 +67,6 @@
 
 `WO-ITEM-27-002-B` 已 `done/accepted`：Memory reference truth 清点同一 store 的 record header，接 ITEM-06 `deny_while_referenced` Admin delete。focused 9/9，registry 23/23。review Blocker/P1=`0/0`。禁止 no-active factory；不写 Host/Rust；不得把 27-008 标 ready。
 
-008–011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。
+`WO-ITEM-27-009-A` 已 `done/accepted`：source-internal application module，装配 002–007 已验收服务。focused 5/5，002/003 回归 46/46。review Blocker/P1=`0/0`。不写 public/composition，不装配 SecureContent，不把 009/008 标 ready。
+
+008 / 009 / 010 / 011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。
