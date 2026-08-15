@@ -1,0 +1,876 @@
+import {
+  deriveOwnerNamespaceDigest,
+  validateAppIdentity,
+  type ExactRef,
+  type OwnerScope,
+  type RuntimeIdentity,
+} from "../../kernel/identity.js";
+import { validateClockReading } from "../../kernel/clock.js";
+import { sha256Digest, sha256Hex } from "../../kernel/sha256.js";
+import { createRuntimeHostError } from "../../host/errors.js";
+import type { RuntimeHostErrorCode } from "../../host/errors.js";
+import type {
+  AtomicStorePort,
+  CanonicalStoreCodec,
+  LeaseStorePort,
+  StoreCommitReceipt,
+  StoredEnvelope,
+} from "../../host/contract.js";
+import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
+import {
+  isDomainId,
+  readClosedDataObject,
+  snapshotHas,
+  snapshotValue,
+  validateAttemptRef,
+} from "../domain/attempt.js";
+import {
+  copyOperationRecordForDomain,
+  type OperationRecordV1,
+} from "../domain/operation.js";
+import { validateOperationRef } from "../domain/operation-ref.js";
+import {
+  validateCanonicalEventIntent,
+  type CanonicalEventIntentV1,
+} from "../domain/event.js";
+
+export interface OperationAcceptedClockV1 {
+  readonly wallTimeMs: number;
+  readonly monotonicMs: number;
+  readonly clockFingerprint: string;
+}
+
+export type OperationCommandKindV1 =
+  | "prepare-operation"
+  | "prepare-attempt"
+  | "mark-dispatched"
+  | "mark-receiving"
+  | "settle-attempt"
+  | "mark-unknown"
+  | "reconcile-attempt"
+  | "cancel-operation"
+  | "fail-validation"
+  | "retry-as-new";
+
+export interface OperationCommandFactV1 {
+  readonly schemaVersion: 1;
+  readonly commandId: `sha256:${string}`;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly kind: OperationCommandKindV1;
+  readonly acceptedClock: OperationAcceptedClockV1;
+  readonly committedOperationRef: ExactRef<"operation">;
+  readonly changedAttemptRef?: ExactRef<"attempt">;
+  readonly eventIntent?: CanonicalEventIntentV1;
+}
+
+export interface OperationStoredRecordV1 {
+  readonly schemaVersion: 1;
+  readonly operation: OperationRecordV1;
+  readonly lastAcceptedClock: OperationAcceptedClockV1;
+  readonly commandFacts: readonly OperationCommandFactV1[];
+}
+
+export interface OperationStoredEnvelope {
+  readonly ref: ExactRef<"operation.aggregate">;
+  readonly ownerDigest: `sha256:${string}`;
+  readonly valueDigest: `sha256:${string}`;
+  readonly record: OperationStoredRecordV1;
+}
+
+export interface OperationRepositoryListInput {
+  readonly queryFingerprint: `sha256:${string}`;
+  readonly limit: number;
+  readonly cursor?: string;
+}
+
+export interface OperationRepositoryPage {
+  readonly items: readonly OperationStoredEnvelope[];
+  readonly nextCursor?: string;
+  readonly snapshotDigest: `sha256:${string}`;
+}
+
+export interface OperationMutationGuard {
+  readonly current: OperationStoredEnvelope | null;
+  commit(next: OperationStoredRecordV1): Promise<OperationStoredEnvelope>;
+  close(): Promise<void>;
+}
+
+export interface OperationRepository {
+  get(operationId: string): Promise<OperationStoredEnvelope | null>;
+  list(input: OperationRepositoryListInput): Promise<OperationRepositoryPage>;
+  openMutation(operationId: string): Promise<OperationMutationGuard>;
+}
+
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
+const AGGREGATE_KIND = "operation.aggregate";
+const CODEC_ID = "prologue.operation.aggregate";
+const CODEC_VERSION = 1;
+const LEASE_TTL_MS = 30_000;
+const MAX_ENCODED_BYTES = 1_048_576;
+const MAX_FACTS = 258;
+const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
+const SAFE_CURSOR_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
+const HOST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
+
+const COMMAND_KINDS = Object.freeze([
+  "prepare-operation",
+  "prepare-attempt",
+  "mark-dispatched",
+  "mark-receiving",
+  "settle-attempt",
+  "mark-unknown",
+  "reconcile-attempt",
+  "cancel-operation",
+  "fail-validation",
+  "retry-as-new",
+] as const);
+
+const EVENT_KIND_BY_COMMAND = Object.freeze({
+  "mark-receiving": "operation.mark_receiving",
+  "settle-attempt": "operation.settle_attempt",
+  "mark-unknown": "operation.mark_unknown",
+  "reconcile-attempt": "operation.reconcile_attempt",
+  "cancel-operation": "operation.cancel",
+  "fail-validation": "operation.fail_validation",
+} as const satisfies Partial<Record<OperationCommandKindV1, string>>);
+
+const EVENT_OPERATION_STATES = Object.freeze([
+  "prepared",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+  "reconciliation_required",
+] as const);
+
+const HOST_CODES = Object.freeze([
+  "LEASE_HELD",
+  "LEASE_LOST",
+  "CLOCK_UNSAFE",
+  "STORAGE_CORRUPT",
+  "STORAGE_UNAVAILABLE",
+  "CURSOR_INVALID",
+  "HOST_RESPONSE_INVALID",
+  "REVISION_CONFLICT",
+  "IDEMPOTENCY_CONFLICT",
+] as const satisfies readonly RuntimeHostErrorCode[]);
+
+type PreservedHostCode = (typeof HOST_CODES)[number];
+
+class OperationRepositoryLimitError extends Error {
+  readonly code = "OPERATION_LIMIT_EXCEEDED" as const;
+  readonly retry = "never" as const;
+  readonly recovery = "reduce_input" as const;
+
+  constructor() {
+    super("OPERATION_LIMIT_EXCEEDED");
+    Object.defineProperty(this, "stack", {
+      configurable: false,
+      enumerable: false,
+      value: undefined,
+      writable: false,
+    });
+    Object.freeze(this);
+  }
+}
+
+function storageCorrupt(): never {
+  throw createRuntimeHostError("STORAGE_CORRUPT");
+}
+
+function invalidFactory(): never {
+  throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+}
+
+function ownData(input: unknown, key: string): unknown {
+  if ((typeof input !== "object" && typeof input !== "function") || input === null) {
+    return undefined;
+  }
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return descriptor && "value" in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isPreservedHostCode(input: unknown): input is PreservedHostCode {
+  return typeof input === "string" && (HOST_CODES as readonly string[]).includes(input);
+}
+
+function normalizeFailure(error: unknown): Error {
+  if (ownData(error, "code") === "OPERATION_LIMIT_EXCEEDED") {
+    return new OperationRepositoryLimitError();
+  }
+  const code = ownData(error, "code");
+  if (!isPreservedHostCode(code)) {
+    return createRuntimeHostError("STORAGE_UNAVAILABLE");
+  }
+  if (code === "REVISION_CONFLICT") {
+    const currentRevision = ownData(error, "currentRevision");
+    if (
+      typeof currentRevision === "number" &&
+      Number.isInteger(currentRevision) &&
+      currentRevision >= 0 &&
+      currentRevision <= 2_147_483_647
+    ) {
+      return createRuntimeHostError("REVISION_CONFLICT", Object.freeze({ currentRevision }));
+    }
+    return createRuntimeHostError("STORAGE_CORRUPT");
+  }
+  return createRuntimeHostError(code);
+}
+
+function isDigest(input: unknown): input is `sha256:${string}` {
+  return typeof input === "string" && DIGEST_PATTERN.test(input);
+}
+
+function isHostIdentifier(input: unknown): input is string {
+  return typeof input === "string" &&
+    TEXT_ENCODER.encode(input).byteLength >= 1 &&
+    TEXT_ENCODER.encode(input).byteLength <= 256 &&
+    HOST_ID_PATTERN.test(input);
+}
+
+function isCommandKind(input: unknown): input is OperationCommandKindV1 {
+  return typeof input === "string" && (COMMAND_KINDS as readonly string[]).includes(input);
+}
+
+function sameClock(left: OperationAcceptedClockV1, right: OperationAcceptedClockV1): boolean {
+  return left.wallTimeMs === right.wallTimeMs &&
+    left.monotonicMs === right.monotonicMs &&
+    left.clockFingerprint === right.clockFingerprint;
+}
+
+function copyClock(input: unknown): OperationAcceptedClockV1 | undefined {
+  try {
+    const reading = validateClockReading(input);
+    return Object.freeze({
+      wallTimeMs: reading.wallTimeMs,
+      monotonicMs: reading.monotonicMs,
+      clockFingerprint: reading.clockFingerprint,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+function copyRuntimeIdentity(input: unknown): Readonly<RuntimeIdentity> | undefined {
+  const snapshot = readClosedDataObject(
+    input,
+    ["app", "ownerSubjectId", "runtimeInstanceId", "namespaceDigest"],
+  );
+  if (!snapshot) {
+    return undefined;
+  }
+  try {
+    const app = validateAppIdentity(snapshotValue(snapshot, "app"));
+    const ownerSubjectId = snapshotValue(snapshot, "ownerSubjectId");
+    const runtimeInstanceId = snapshotValue(snapshot, "runtimeInstanceId");
+    const namespaceDigest = snapshotValue(snapshot, "namespaceDigest");
+    if (
+      !isHostIdentifier(ownerSubjectId) ||
+      !isHostIdentifier(runtimeInstanceId) ||
+      !isDigest(namespaceDigest) ||
+      namespaceDigest !== deriveOwnerNamespaceDigest({ appId: app.appId, ownerSubjectId })
+    ) {
+      return undefined;
+    }
+    return Object.freeze({
+      app: Object.freeze({ ...app }),
+      ownerSubjectId,
+      runtimeInstanceId,
+      namespaceDigest,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+function copyFact(input: unknown): OperationCommandFactV1 | undefined {
+  const snapshot = readClosedDataObject(
+    input,
+    ["schemaVersion", "commandId", "commandFingerprint", "kind", "acceptedClock", "committedOperationRef"],
+    ["changedAttemptRef", "eventIntent"],
+  );
+  if (!snapshot) {
+    return undefined;
+  }
+  const schemaVersion = snapshotValue(snapshot, "schemaVersion");
+  const commandId = snapshotValue(snapshot, "commandId");
+  const commandFingerprint = snapshotValue(snapshot, "commandFingerprint");
+  const kind = snapshotValue(snapshot, "kind");
+  const acceptedClock = copyClock(snapshotValue(snapshot, "acceptedClock"));
+  const operationVerdict = validateOperationRef(snapshotValue(snapshot, "committedOperationRef"));
+  const hasAttempt = snapshotHas(snapshot, "changedAttemptRef");
+  const attemptVerdict = hasAttempt
+    ? validateAttemptRef(snapshotValue(snapshot, "changedAttemptRef"))
+    : undefined;
+  const hasEventIntent = snapshotHas(snapshot, "eventIntent");
+  const eventIntentVerdict = hasEventIntent
+    ? validateCanonicalEventIntent(snapshotValue(snapshot, "eventIntent"))
+    : undefined;
+  if (
+    schemaVersion !== 1 ||
+    !isDigest(commandId) ||
+    !isDigest(commandFingerprint) ||
+    !isCommandKind(kind) ||
+    !acceptedClock ||
+    operationVerdict.status !== "valid" ||
+    (hasAttempt && attemptVerdict?.status !== "valid") ||
+    (hasEventIntent && eventIntentVerdict?.ok !== true)
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1,
+    commandId,
+    commandFingerprint,
+    kind,
+    acceptedClock,
+    committedOperationRef: operationVerdict.ref,
+    ...(attemptVerdict?.status === "valid" ? { changedAttemptRef: attemptVerdict.ref } : {}),
+    ...(eventIntentVerdict?.ok === true ? { eventIntent: eventIntentVerdict.value } : {}),
+  });
+}
+
+function sameExactRef(left: ExactRef<string>, right: ExactRef<string>): boolean {
+  return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
+}
+
+function expectedEventPayloadDigest(
+  fact: OperationCommandFactV1,
+  operation: OperationRecordV1,
+): `sha256:${string}` | undefined {
+  const attempt = fact.changedAttemptRef
+    ? operation.attempts.find((candidate) => candidate.id === fact.changedAttemptRef?.id)
+    : undefined;
+  if (fact.changedAttemptRef && (!attempt || attempt.revision < fact.changedAttemptRef.revision)) {
+    return undefined;
+  }
+  const payload = fact.kind === "mark-receiving"
+    ? Object.freeze({
+        attemptState: attempt?.state ?? null,
+        resolutionReceiptRef: attempt?.resolutionReceiptRef ?? null,
+      })
+    : fact.kind === "settle-attempt" || fact.kind === "reconcile-attempt"
+      ? Object.freeze({
+          resultResourceRefs: attempt?.resultResourceRefs ?? Object.freeze([]),
+          terminal: attempt?.terminal ?? null,
+          usageReceiptRefs: attempt?.usageReceiptRefs ?? Object.freeze([]),
+        })
+      : fact.kind === "mark-unknown"
+        ? Object.freeze({
+            evidenceDigest: attempt?.evidenceDigest ?? null,
+            reasonCode: attempt?.reasonCode ?? null,
+          })
+        : fact.kind === "cancel-operation" || fact.kind === "fail-validation"
+          ? Object.freeze({ terminal: operation.terminal ?? null })
+          : undefined;
+  return payload === undefined
+    ? undefined
+    : sha256Digest(TEXT_ENCODER.encode(JSON.stringify(payload)));
+}
+
+function hasValidEventRelation(
+  fact: OperationCommandFactV1,
+  operation: OperationRecordV1,
+): boolean {
+  const expectedKind = EVENT_KIND_BY_COMMAND[fact.kind as keyof typeof EVENT_KIND_BY_COMMAND];
+  const intent = fact.eventIntent;
+  if (!expectedKind) {
+    return intent === undefined;
+  }
+  const payload = intent && readClosedDataObject(
+    intent.safePayload,
+    ["commandKind", "commandPayloadDigest", "operationKind", "operationRevision", "operationState"],
+    ["attemptRevision"],
+  );
+  const expectedPayloadDigest = expectedEventPayloadDigest(fact, operation);
+  const isLastFact = fact.committedOperationRef.revision === operation.ref.revision;
+  if (!intent || !payload || intent.kind !== expectedKind || intent.payloadSchemaVersion !== 1 ||
+    intent.eventId !== `evt_${fact.commandId.slice("sha256:".length)}` ||
+    intent.streamRef.id !== operation.sessionRef.id || intent.streamRef.revision !== 1 ||
+    intent.occurredAtMs !== fact.acceptedClock.wallTimeMs ||
+    !intent.operationRef || !sameExactRef(intent.operationRef, fact.committedOperationRef) ||
+    !sameExactRef(intent.source.ref, fact.committedOperationRef) ||
+    intent.source.commandId !== fact.commandId ||
+    intent.source.commandFingerprint !== fact.commandFingerprint ||
+    snapshotValue(payload, "commandKind") !== fact.kind ||
+    !expectedPayloadDigest || snapshotValue(payload, "commandPayloadDigest") !== expectedPayloadDigest ||
+    snapshotValue(payload, "operationKind") !== operation.kind ||
+    snapshotValue(payload, "operationRevision") !== fact.committedOperationRef.revision ||
+    typeof snapshotValue(payload, "operationState") !== "string" ||
+    !(EVENT_OPERATION_STATES as readonly string[]).includes(snapshotValue(payload, "operationState") as string) ||
+    (isLastFact && snapshotValue(payload, "operationState") !== operation.state)) {
+    return false;
+  }
+  if (fact.changedAttemptRef) {
+    return intent.attemptRef !== undefined &&
+      sameExactRef(intent.attemptRef, fact.changedAttemptRef) &&
+      snapshotHas(payload, "attemptRevision") &&
+      snapshotValue(payload, "attemptRevision") === fact.changedAttemptRef.revision;
+  }
+  return intent.attemptRef === undefined && !snapshotHas(payload, "attemptRevision");
+}
+
+function copyFactArray(input: unknown, operation: OperationRecordV1): readonly OperationCommandFactV1[] | undefined {
+  try {
+    if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype || input.length > MAX_FACTS) {
+      return undefined;
+    }
+    const ownKeys = Reflect.ownKeys(input);
+    const expectedKeys = Array.from({ length: input.length }, (_, index) => String(index));
+    expectedKeys.push("length");
+    if (ownKeys.length !== expectedKeys.length || ownKeys.some((key) => !expectedKeys.includes(String(key)))) {
+      return undefined;
+    }
+    const output: OperationCommandFactV1[] = [];
+    const ids = new Set<string>();
+    let previousClock: OperationAcceptedClockV1 | undefined;
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      const fact = descriptor && "value" in descriptor && descriptor.enumerable
+        ? copyFact(descriptor.value)
+        : undefined;
+      if (
+        !fact ||
+        ids.has(fact.commandId) ||
+        fact.committedOperationRef.id !== operation.ref.id ||
+        fact.committedOperationRef.revision !== index + 1 ||
+        !hasValidEventRelation(fact, operation) ||
+        (previousClock !== undefined && (
+          fact.acceptedClock.clockFingerprint !== previousClock.clockFingerprint ||
+          fact.acceptedClock.wallTimeMs < previousClock.wallTimeMs ||
+          fact.acceptedClock.monotonicMs < previousClock.monotonicMs
+        ))
+      ) {
+        return undefined;
+      }
+      if (fact.changedAttemptRef) {
+        const currentAttempt = operation.attempts.find((candidate) => candidate.id === fact.changedAttemptRef?.id);
+        if (!currentAttempt || currentAttempt.revision < fact.changedAttemptRef.revision) {
+          return undefined;
+        }
+      }
+      ids.add(fact.commandId);
+      previousClock = fact.acceptedClock;
+      output.push(fact);
+    }
+    return Object.freeze(output);
+  } catch {
+    return undefined;
+  }
+}
+
+function copyStoredRecord(input: unknown): OperationStoredRecordV1 | undefined {
+  const snapshot = readClosedDataObject(
+    input,
+    ["schemaVersion", "operation", "lastAcceptedClock", "commandFacts"],
+  );
+  if (!snapshot || snapshotValue(snapshot, "schemaVersion") !== 1) {
+    return undefined;
+  }
+  const operation = copyOperationRecordForDomain(snapshotValue(snapshot, "operation"));
+  const lastAcceptedClock = copyClock(snapshotValue(snapshot, "lastAcceptedClock"));
+  if (!operation || !lastAcceptedClock) {
+    return undefined;
+  }
+  const commandFacts = copyFactArray(snapshotValue(snapshot, "commandFacts"), operation);
+  const lastFact = commandFacts?.[commandFacts.length - 1];
+  if (
+    !commandFacts ||
+    commandFacts.length === 0 ||
+    operation.ref.revision !== commandFacts.length ||
+    !lastFact ||
+    !sameClock(lastAcceptedClock, lastFact.acceptedClock)
+  ) {
+    return undefined;
+  }
+  return Object.freeze({ schemaVersion: 1, operation, lastAcceptedClock, commandFacts });
+}
+
+function canonicalBytes(input: OperationStoredRecordV1): Uint8Array {
+  const copied = copyStoredRecord(input);
+  if (!copied) {
+    return storageCorrupt();
+  }
+  const json = JSON.stringify(copied);
+  return TEXT_ENCODER.encode(json);
+}
+
+const AGGREGATE_CODEC: CanonicalStoreCodec<OperationStoredRecordV1> = Object.freeze({
+  codecId: CODEC_ID,
+  codecVersion: CODEC_VERSION,
+  encode(value: Readonly<OperationStoredRecordV1>): Uint8Array {
+    return canonicalBytes(value);
+  },
+  decode(bytes: Uint8Array): Readonly<OperationStoredRecordV1> {
+    try {
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength > MAX_ENCODED_BYTES) {
+        return storageCorrupt();
+      }
+      const text = TEXT_DECODER.decode(bytes);
+      const parsed: unknown = JSON.parse(text);
+      const copied = copyStoredRecord(parsed);
+      if (!copied || TEXT_DECODER.decode(canonicalBytes(copied)) !== text) {
+        return storageCorrupt();
+      }
+      return copied;
+    } catch {
+      return storageCorrupt();
+    }
+  },
+});
+
+function copyEnvelope(
+  input: StoredEnvelope<OperationStoredRecordV1>,
+  namespaceDigest: `sha256:${string}`,
+): OperationStoredEnvelope {
+  const snapshot = readClosedDataObject(
+    input,
+    ["ref", "ownerDigest", "codecVersion", "value", "valueDigest"],
+  );
+  if (!snapshot) {
+    return storageCorrupt();
+  }
+  const refSnapshot = readClosedDataObject(snapshotValue(snapshot, "ref"), ["kind", "id", "revision"]);
+  const ownerDigest = snapshotValue(snapshot, "ownerDigest");
+  const codecVersion = snapshotValue(snapshot, "codecVersion");
+  const valueDigest = snapshotValue(snapshot, "valueDigest");
+  const record = copyStoredRecord(snapshotValue(snapshot, "value"));
+  if (
+    !refSnapshot ||
+    snapshotValue(refSnapshot, "kind") !== AGGREGATE_KIND ||
+    !isDomainId(snapshotValue(refSnapshot, "id")) ||
+    typeof snapshotValue(refSnapshot, "revision") !== "number" ||
+    ownerDigest !== namespaceDigest ||
+    codecVersion !== CODEC_VERSION ||
+    !isDigest(valueDigest) ||
+    !record
+  ) {
+    return storageCorrupt();
+  }
+  const id = snapshotValue(refSnapshot, "id") as string;
+  const revision = snapshotValue(refSnapshot, "revision") as number;
+  const bytes = canonicalBytes(record);
+  if (
+    revision !== record.operation.ref.revision ||
+    id !== record.operation.ref.id ||
+    sha256Digest(bytes) !== valueDigest
+  ) {
+    return storageCorrupt();
+  }
+  return Object.freeze({
+    ref: Object.freeze({ kind: AGGREGATE_KIND, id, revision }),
+    ownerDigest,
+    valueDigest,
+    record,
+  });
+}
+
+function validateListInput(input: unknown): OperationRepositoryListInput | undefined {
+  const snapshot = readClosedDataObject(input, ["queryFingerprint", "limit"], ["cursor"]);
+  if (!snapshot) {
+    return undefined;
+  }
+  const queryFingerprint = snapshotValue(snapshot, "queryFingerprint");
+  const limit = snapshotValue(snapshot, "limit");
+  const hasCursor = snapshotHas(snapshot, "cursor");
+  const cursor = snapshotValue(snapshot, "cursor");
+  if (
+    !isDigest(queryFingerprint) ||
+    typeof limit !== "number" ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 200 ||
+    (hasCursor && (typeof cursor !== "string" || !SAFE_CURSOR_PATTERN.test(cursor)))
+  ) {
+    return undefined;
+  }
+  return Object.freeze({ queryFingerprint, limit, ...(hasCursor ? { cursor: cursor as string } : {}) });
+}
+
+function validateReceipt(
+  receipt: StoreCommitReceipt,
+  expected: Readonly<{
+    id: string;
+    previousRevision: number;
+    revision: number;
+    inputFingerprint: `sha256:${string}`;
+    valueDigest: `sha256:${string}`;
+    leaseFence: bigint;
+  }>,
+): void {
+  const snapshot = readClosedDataObject(
+    receipt,
+    ["ref", "previousRevision", "revision", "inputFingerprint", "valueDigest", "leaseFence"],
+  );
+  const ref = snapshot && readClosedDataObject(snapshotValue(snapshot, "ref"), ["kind", "id", "revision"]);
+  if (
+    !snapshot ||
+    !ref ||
+    snapshotValue(ref, "kind") !== AGGREGATE_KIND ||
+    snapshotValue(ref, "id") !== expected.id ||
+    snapshotValue(ref, "revision") !== expected.revision ||
+    snapshotValue(snapshot, "previousRevision") !== expected.previousRevision ||
+    snapshotValue(snapshot, "revision") !== expected.revision ||
+    snapshotValue(snapshot, "inputFingerprint") !== expected.inputFingerprint ||
+    snapshotValue(snapshot, "valueDigest") !== expected.valueDigest ||
+    snapshotValue(snapshot, "leaseFence") !== expected.leaseFence
+  ) {
+    return storageCorrupt();
+  }
+}
+
+function sameRetainedFacts(
+  previous: readonly OperationCommandFactV1[],
+  next: readonly OperationCommandFactV1[],
+): boolean {
+  if (next.length !== previous.length + 1) {
+    return false;
+  }
+  return JSON.stringify(next.slice(0, -1)) === JSON.stringify(previous);
+}
+
+export function createOperationRepository(input: Readonly<{
+  runtimeIdentity: RuntimeIdentity;
+  atomicStore: AtomicStorePort;
+  leaseStore: LeaseStorePort;
+}>): OperationRepository {
+  const factory = readClosedDataObject(input, ["runtimeIdentity", "atomicStore", "leaseStore"]);
+  const runtimeIdentity = copyRuntimeIdentity(factory && snapshotValue(factory, "runtimeIdentity"));
+  const atomicStore = factory && snapshotValue(factory, "atomicStore");
+  const leaseStore = factory && snapshotValue(factory, "leaseStore");
+  const atomicGet = ownData(atomicStore, "get");
+  const atomicList = ownData(atomicStore, "list");
+  const atomicCommit = ownData(atomicStore, "commit");
+  const leaseAcquire = ownData(leaseStore, "acquire");
+  const leaseRelease = ownData(leaseStore, "release");
+  if (
+    !runtimeIdentity ||
+    typeof atomicStore !== "object" || atomicStore === null ||
+    typeof leaseStore !== "object" || leaseStore === null ||
+    typeof atomicGet !== "function" ||
+    typeof atomicList !== "function" ||
+    typeof atomicCommit !== "function" ||
+    typeof leaseAcquire !== "function" ||
+    typeof leaseRelease !== "function"
+  ) {
+    return invalidFactory();
+  }
+  const capturedRuntimeIdentity = runtimeIdentity;
+  const capturedAtomicStore = atomicStore;
+  const capturedLeaseStore = leaseStore;
+  const capturedAtomicGet = atomicGet as AtomicStorePort["get"];
+  const capturedAtomicList = atomicList as AtomicStorePort["list"];
+  const capturedAtomicCommit = atomicCommit as AtomicStorePort["commit"];
+  const capturedLeaseAcquire = leaseAcquire as LeaseStorePort["acquire"];
+  const capturedLeaseRelease = leaseRelease as LeaseStorePort["release"];
+  const owner: OwnerScope = Object.freeze({
+    appId: capturedRuntimeIdentity.app.appId,
+    ownerSubjectId: capturedRuntimeIdentity.ownerSubjectId,
+  });
+
+  async function get(operationId: string): Promise<OperationStoredEnvelope | null> {
+    if (!isDomainId(operationId)) {
+      throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+    }
+    try {
+      const envelope = await capturedAtomicGet.call(capturedAtomicStore, {
+        owner,
+        kind: AGGREGATE_KIND,
+        id: operationId,
+        codec: AGGREGATE_CODEC,
+      }) as StoredEnvelope<OperationStoredRecordV1> | null;
+      return envelope === null ? null : copyEnvelope(envelope, capturedRuntimeIdentity.namespaceDigest);
+    } catch (error) {
+      throw normalizeFailure(error);
+    }
+  }
+
+  async function list(inputValue: OperationRepositoryListInput): Promise<OperationRepositoryPage> {
+    const prepared = validateListInput(inputValue);
+    if (!prepared) {
+      throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+    }
+    try {
+      const page = await capturedAtomicList.call(capturedAtomicStore, {
+        owner,
+        kind: AGGREGATE_KIND,
+        queryFingerprint: prepared.queryFingerprint,
+        limit: prepared.limit,
+        ...(prepared.cursor ? { cursor: prepared.cursor } : {}),
+        codec: AGGREGATE_CODEC,
+      }) as Readonly<{
+        items: readonly StoredEnvelope<OperationStoredRecordV1>[];
+        nextCursor?: string;
+        snapshotDigest: string;
+      }>;
+      const snapshot = readClosedDataObject(page, ["items", "snapshotDigest"], ["nextCursor"]);
+      if (!snapshot) {
+        return storageCorrupt();
+      }
+      const itemsValue = snapshotValue(snapshot, "items");
+      const snapshotDigest = snapshotValue(snapshot, "snapshotDigest");
+      const hasCursor = snapshotHas(snapshot, "nextCursor");
+      const nextCursor = snapshotValue(snapshot, "nextCursor");
+      if (
+        !Array.isArray(itemsValue) ||
+        !isDigest(snapshotDigest) ||
+        (hasCursor && (typeof nextCursor !== "string" || !SAFE_CURSOR_PATTERN.test(nextCursor)))
+      ) {
+        return storageCorrupt();
+      }
+      const items = Object.freeze(itemsValue.map((item) =>
+        copyEnvelope(item as StoredEnvelope<OperationStoredRecordV1>, capturedRuntimeIdentity.namespaceDigest)
+      ));
+      return Object.freeze({
+        items,
+        ...(hasCursor ? { nextCursor: nextCursor as string } : {}),
+        snapshotDigest,
+      });
+    } catch (error) {
+      throw normalizeFailure(error);
+    }
+  }
+
+  async function openMutation(operationId: string): Promise<OperationMutationGuard> {
+    if (!isDomainId(operationId)) {
+      throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+    }
+    const leaseKey = `operation:${sha256Hex(TEXT_ENCODER.encode(
+      `prologue-operation-lease-v1\0${capturedRuntimeIdentity.namespaceDigest}\0${operationId}`,
+    ))}`;
+    let lease: Readonly<{ key: string; holder: string; fence: bigint }>;
+    try {
+      const rawLease = await capturedLeaseAcquire.call(capturedLeaseStore, {
+        owner,
+        key: leaseKey,
+        holder: capturedRuntimeIdentity.runtimeInstanceId,
+        ttlMs: LEASE_TTL_MS,
+      });
+      const snapshot = readClosedDataObject(
+        rawLease,
+        ["key", "holder", "fence", "expiresAtMs", "expiresAtMonotonicMs", "clockFingerprint"],
+      );
+      if (!snapshot) {
+        return storageCorrupt();
+      }
+      const fence = snapshotValue(snapshot, "fence");
+      if (
+        snapshotValue(snapshot, "key") !== leaseKey ||
+        snapshotValue(snapshot, "holder") !== capturedRuntimeIdentity.runtimeInstanceId ||
+        typeof fence !== "bigint" ||
+        fence < 1n
+      ) {
+        return storageCorrupt();
+      }
+      lease = Object.freeze({ key: leaseKey, holder: capturedRuntimeIdentity.runtimeInstanceId, fence });
+    } catch (error) {
+      throw normalizeFailure(error);
+    }
+
+    let current: OperationStoredEnvelope | null;
+    try {
+      current = await get(operationId);
+    } catch (error) {
+      try {
+        await capturedLeaseRelease.call(capturedLeaseStore, {
+          owner,
+          key: lease.key,
+          holder: lease.holder,
+          fence: lease.fence,
+        });
+      } catch {
+        // The read failure is authoritative; cleanup cannot make it a success.
+      }
+      throw normalizeFailure(error);
+    }
+    let committed = false;
+    let closed = false;
+
+    async function commit(nextValue: OperationStoredRecordV1): Promise<OperationStoredEnvelope> {
+      if (closed || committed) {
+        throw createRuntimeHostError("STORAGE_CORRUPT");
+      }
+      const next = copyStoredRecord(nextValue);
+      const previousRevision = current?.ref.revision ?? 0;
+      const previousFacts = current?.record.commandFacts ?? Object.freeze([]);
+      if (
+        !next ||
+        next.operation.ref.id !== operationId ||
+        next.operation.ref.revision !== previousRevision + 1 ||
+        !sameRetainedFacts(previousFacts, next.commandFacts)
+      ) {
+        throw createRuntimeHostError("STORAGE_CORRUPT");
+      }
+      const bytes = canonicalBytes(next);
+      if (bytes.byteLength > MAX_ENCODED_BYTES) {
+        throw new OperationRepositoryLimitError();
+      }
+      const core = Object.freeze({
+        owner,
+        kind: AGGREGATE_KIND,
+        id: operationId,
+        expectedRevision: previousRevision,
+        value: next,
+        codec: AGGREGATE_CODEC,
+        leaseKey: lease.key,
+        leaseFence: lease.fence,
+      });
+      const inputFingerprint = computeAtomicCommitFingerprint(core);
+      const lastFact = next.commandFacts[next.commandFacts.length - 1];
+      if (!lastFact) {
+        throw createRuntimeHostError("STORAGE_CORRUPT");
+      }
+      const valueDigest = sha256Digest(bytes);
+      try {
+        const receipt = await capturedAtomicCommit.call(capturedAtomicStore, {
+          ...core,
+          idempotencyKey: `operation-store:${lastFact.commandId.slice(7)}`,
+          inputFingerprint,
+        }) as StoreCommitReceipt;
+        validateReceipt(receipt, {
+          id: operationId,
+          previousRevision,
+          revision: previousRevision + 1,
+          inputFingerprint,
+          valueDigest,
+          leaseFence: lease.fence,
+        });
+      } catch (error) {
+        throw normalizeFailure(error);
+      }
+      committed = true;
+      return Object.freeze({
+        ref: Object.freeze({ kind: AGGREGATE_KIND, id: operationId, revision: previousRevision + 1 }),
+        ownerDigest: capturedRuntimeIdentity.namespaceDigest,
+        valueDigest,
+        record: next,
+      });
+    }
+
+    async function close(): Promise<void> {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      try {
+        await capturedLeaseRelease.call(capturedLeaseStore, {
+          owner,
+          key: lease.key,
+          holder: lease.holder,
+          fence: lease.fence,
+        });
+      } catch (error) {
+        throw normalizeFailure(error);
+      }
+    }
+
+    return Object.freeze({ current, commit, close });
+  }
+
+  return Object.freeze({ get, list, openMutation });
+}
