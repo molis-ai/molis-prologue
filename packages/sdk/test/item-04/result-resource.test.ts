@@ -9,6 +9,8 @@ import type { ExactRef, OwnerScope } from "../../src/kernel/identity.js";
 import type { ClockReading } from "../../src/host/contract.js";
 import type {
   ResultResourcePublishedManifestV1,
+  ResultResourceRetention,
+  ResultResourceRetentionControlV1,
   Sha256Digest,
 } from "../../src/session/domain/result-resource.js";
 import type {
@@ -872,6 +874,24 @@ function acceptedManifest(
   return Object.freeze({ ...body, manifestDigest: manifestDigest(body) });
 }
 
+function copyRetentionValue(input: ResultResourceRetention): ResultResourceRetention {
+  if (input.kind === "until") return Object.freeze({ kind: "until", expiresAtMs: input.expiresAtMs });
+  return Object.freeze({ kind: input.kind });
+}
+
+function seedAvailableControl(manifest: ResultResourcePublishedManifestV1, updatedAtMs: number): ResultResourceRetentionControlV1 {
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    ref: Object.freeze({ kind: "result-resource" as const, id: manifest.ref.id, revision: manifest.ref.revision }),
+    sessionRef: Object.freeze({ kind: "session" as const, id: manifest.sessionRef.id, revision: manifest.sessionRef.revision }),
+    manifestDigest: manifest.manifestDigest,
+    retentionRevision: 1,
+    retention: copyRetentionValue(manifest.retention),
+    updatedAtMs,
+    state: "available" as const,
+  });
+}
+
 function manifestFromFixture(raw: JsonObject): ResultResourcePublishedManifestV1 {
   const patternIds = raw.patternIds as readonly string[];
   const parts = patternIds.map(patternBytes);
@@ -902,6 +922,7 @@ function manifestFromFixture(raw: JsonObject): ResultResourcePublishedManifestV1
 class SemanticStore implements ResultResourceStorePort {
   readonly calls: CallCounters;
   readonly resources = new Map<string, Readonly<{ manifest: ResultResourcePublishedManifestV1; bytes: Uint8Array }>>();
+  readonly controls = new Map<string, ResultResourceRetentionControlV1>();
   readonly stages = new Map<string, Readonly<{ fingerprint: Sha256Digest; acceptedClock: ClockReading; chunks: readonly Uint8Array[] }>>();
   readonly command = new Map<string, ResultResourceWriteInspection>();
   readonly #given: FixtureGiven;
@@ -935,8 +956,15 @@ class SemanticStore implements ResultResourceStorePort {
       const parts = patternIds.map(patternBytes);
       const bytes = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
       let at = 0; for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
-      this.resources.set(`${manifest.ref.id}\0${manifest.ref.revision}`, Object.freeze({ manifest, bytes }));
+      const key = `${manifest.ref.id}\0${manifest.ref.revision}`;
+      this.resources.set(key, Object.freeze({ manifest, bytes }));
+      this.controls.set(key, seedAvailableControl(manifest, manifest.updatedAtMs));
     }
+  }
+
+  #ensureSeedControl(manifest: ResultResourcePublishedManifestV1, updatedAtMs: number): void {
+    const key = `${manifest.ref.id}\0${manifest.ref.revision}`;
+    if (!this.controls.has(key)) this.controls.set(key, seedAvailableControl(manifest, updatedAtMs));
   }
 
   async waitForHeldReadNext(): Promise<void> {
@@ -1099,6 +1127,7 @@ class SemanticStore implements ResultResourceStorePort {
     const retained = this.command.get(input.idempotencyKey);
     if (retained?.kind === "published") {
       if (retained.commandFingerprint !== input.commandFingerprint) throw Object.freeze({ code: "IDEMPOTENCY_CONFLICT", retry: "never", recovery: "fix_input" });
+      this.#ensureSeedControl(retained.manifest, retained.manifest.updatedAtMs);
       return Object.freeze({ manifest: retained.manifest, replayed: true });
     }
     const stage = this.stages.get(input.stageRef);
@@ -1131,7 +1160,9 @@ class SemanticStore implements ResultResourceStorePort {
       const body = new Uint8Array(stage.chunks.reduce((total, chunk) => total + chunk.byteLength, 0));
       let offset = 0; for (const chunk of stage.chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
       const manifest = Object.freeze({ ...input.manifest, manifestDigest: this.#given.storeFault === "publish-corrupt" ? nodeDigest("corrupt-manifest") : manifestDigest(input.manifest) });
-      this.resources.set(`${manifest.ref.id}\0${manifest.ref.revision}`, Object.freeze({ manifest, bytes: body }));
+      const resourceKey = `${manifest.ref.id}\0${manifest.ref.revision}`;
+      this.resources.set(resourceKey, Object.freeze({ manifest, bytes: body }));
+      this.controls.set(resourceKey, seedAvailableControl(manifest, stage.acceptedClock.wallTimeMs));
       this.command.set(input.idempotencyKey, Object.freeze({ kind: "published", commandFingerprint: stage.fingerprint, manifest, replayed: true }));
       if (this.#given.storeFault === "publish-response-loss") throw new Error("lost");
       return Object.freeze({ manifest, replayed: false });
@@ -1141,6 +1172,8 @@ class SemanticStore implements ResultResourceStorePort {
   }
 
   async getPublished(ref: ExactRef<"result-resource">) { this.calls.getPublished += 1; return this.resources.get(`${ref.id}\0${ref.revision}`)?.manifest ?? null; }
+
+  async getControl(ref: ExactRef<"result-resource">) { return this.controls.get(`${ref.id}\0${ref.revision}`) ?? null; }
 
   async listPublished(input: Parameters<ResultResourceStorePort["listPublished"]>[0]) {
     this.calls.listPublished += 1;
@@ -1427,6 +1460,7 @@ async function executeCreateRow(row: FixtureCase): Promise<void> {
   } else {
     expect(resourceErrorCode(observed), `${row.caseId}: unexpected error`).toBeUndefined();
     expect((observed as { ref?: unknown }).ref, row.caseId).toEqual(row.expectedRef);
+    expect((observed as { retentionRevision?: unknown }).retentionRevision, row.caseId).toBe(1);
     expect(Object.isFrozen(observed), row.caseId).toBe(true);
   }
   expectPortCalls(row, calls);
@@ -1462,8 +1496,15 @@ async function executeReadRow(row: FixtureCase): Promise<void> {
     }
   } catch (error) { observed = error; }
   if (row.expectedCode) expect((observed as { code?: unknown }).code, row.caseId).toBe(row.expectedCode);
-  else if (row.operation === "list") expect((observed as { items: readonly unknown[] }).items.map((item) => (item as { ref: unknown }).ref), row.caseId).toEqual(row.expectedPageRefs);
-  else if (row.operation === "get") expect((observed as { byteLength: number }).byteLength, row.caseId).toBe(row.expectedByteLength);
+  else if (row.operation === "list") {
+    const items = (observed as { items: readonly { ref: unknown; retentionRevision?: unknown }[] }).items;
+    expect(items.map((item) => item.ref), row.caseId).toEqual(row.expectedPageRefs);
+    for (const item of items) expect(item.retentionRevision, row.caseId).toBe(1);
+  }
+  else if (row.operation === "get") {
+    expect((observed as { byteLength: number }).byteLength, row.caseId).toBe(row.expectedByteLength);
+    expect((observed as { retentionRevision?: unknown }).retentionRevision, row.caseId).toBe(1);
+  }
   else expect(observed, row.caseId).toBe(row.expectedByteLength ?? patternBytes("p-two-chunks").byteLength);
   expectPortCalls(row, calls);
   const independentState = independentReadDurableState(row);
@@ -1490,6 +1531,7 @@ async function executeRegenerateRow(row: FixtureCase): Promise<void> {
   } else {
     const expectedRef = Object.freeze({ kind: "result-resource", id: sourceRef.id, revision: Number(row.expectedNewRevision) });
     expect((observed as { ref?: unknown }).ref, row.caseId).toEqual(expectedRef);
+    expect((observed as { retentionRevision?: unknown }).retentionRevision, row.caseId).toBe(1);
     expect(Object.isFrozen(observed), row.caseId).toBe(true);
     const published = store.resources.get(`${sourceRef.id}\0${String(row.expectedNewRevision)}`)?.manifest;
     expect(published?.lineage[0], row.caseId).toEqual(sourceRef);
@@ -1550,6 +1592,7 @@ async function executeRecoveryRow(row: FixtureCase): Promise<void> {
     if (command.operation === "create") {
       const descriptor = command.descriptor as JsonObject;
       expect((observed as { readonly ref?: unknown }).ref, `${row.caseId}: recovered snapshot ref`).toEqual(exactRef("result-resource", String(descriptor.resourceId)));
+      expect((observed as { readonly retentionRevision?: unknown }).retentionRevision, `${row.caseId}: recovered snapshot retentionRevision`).toBe(1);
       expect(Object.isFrozen(observed), `${row.caseId}: recovered snapshot frozen`).toBe(true);
     }
   }

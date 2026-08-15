@@ -20,6 +20,7 @@ import {
   proposeResultResourceCreate,
   proposeResultResourceRegeneration,
   validateResultResourcePublishedManifest,
+  validateResultResourceRetentionControl,
   type ResultResourceKind,
   type ResultResourcePublishedManifestV1,
   type ResultResourceRetention,
@@ -556,6 +557,24 @@ function captureMethod<T extends object, K extends keyof T>(owner: T, key: K): T
   return fault("RESOURCE_UNAVAILABLE");
 }
 
+function captureOptionalMethod<T extends object, K extends keyof T>(owner: T, key: K): T[K] {
+  try {
+    let current: object | null = owner;
+    for (let depth = 0; depth < 16 && current && current !== Object.prototype; depth += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(current, key);
+      if (descriptor) {
+        if (!("value" in descriptor) || typeof descriptor.value !== "function") return fault("RESOURCE_UNAVAILABLE");
+        return descriptor.value as T[K];
+      }
+      current = Object.getPrototypeOf(current);
+    }
+  } catch {
+    return fault("RESOURCE_UNAVAILABLE");
+  }
+  const missing = (): never => fault("RESOURCE_UNAVAILABLE");
+  return missing as T[K];
+}
+
 function captureDependencies(input: Readonly<{
   store: ResultResourceStorePort;
   sessionBindings: ResultResourceSessionBindingPort;
@@ -585,6 +604,7 @@ function captureDependencies(input: Readonly<{
     finalizeIndex: captureMethod(store, "finalizeIndex").bind(store),
     publish: captureMethod(store, "publish").bind(store),
     getPublished: captureMethod(store, "getPublished").bind(store),
+    getControl: captureOptionalMethod(store, "getControl").bind(store),
     listPublished: captureMethod(store, "listPublished").bind(store),
     openVerifiedRead: captureMethod(store, "openVerifiedRead").bind(store),
   });
@@ -703,6 +723,34 @@ async function getManifest(dependencies: CapturedDependencies, ref: ExactRef<"re
   }
 }
 
+async function projectPublishedSnapshot(
+  dependencies: CapturedDependencies,
+  manifest: ResultResourcePublishedManifestV1,
+): Promise<ResultResourceSnapshot> {
+  let raw: unknown;
+  try {
+    raw = await dependencies.store.getControl(manifest.ref);
+  } catch (error) {
+    if (error instanceof ResultResourceError) throw error;
+    return fault("RECONCILIATION_REQUIRED", { sessionRef: manifest.sessionRef, resourceRef: manifest.ref });
+  }
+  if (raw === null || raw === undefined) return fault("RECONCILIATION_REQUIRED", { sessionRef: manifest.sessionRef, resourceRef: manifest.ref });
+  let control;
+  try {
+    control = validateResultResourceRetentionControl(raw);
+  } catch {
+    return fault("RECONCILIATION_REQUIRED", { sessionRef: manifest.sessionRef, resourceRef: manifest.ref });
+  }
+  if (!refsEqual(control.ref, manifest.ref) || !refsEqual(control.sessionRef, manifest.sessionRef) || control.manifestDigest !== manifest.manifestDigest) {
+    return fault("RECONCILIATION_REQUIRED", { sessionRef: manifest.sessionRef, resourceRef: manifest.ref });
+  }
+  try {
+    return projectResultResourceSnapshot(manifest, control.retentionRevision);
+  } catch {
+    return fault("RECONCILIATION_REQUIRED", { sessionRef: manifest.sessionRef, resourceRef: manifest.ref });
+  }
+}
+
 function checkExpiry(manifest: ResultResourcePublishedManifestV1, clock: AcceptedClockReading): void {
   if (manifest.retention.kind === "until" && manifest.retention.expiresAtMs <= clock.wallTimeMs) fault("RESOURCE_EXPIRED", { resourceRef: manifest.ref });
 }
@@ -798,7 +846,7 @@ async function consumeAndPublish(input: Readonly<{
   inspection: ResultResourceWriteInspection;
 }>): Promise<ResultResourceSnapshot> {
   const { dependencies, valid, session, attempt, lineage, expectedHeadRevision, targetRef, commandFingerprint } = input;
-  if (input.inspection.kind === "published") return projectResultResourceSnapshot(input.inspection.manifest);
+  if (input.inspection.kind === "published") return projectPublishedSnapshot(dependencies, input.inspection.manifest);
   if (valid.signal) {
     const aborted = valid.signal.readAborted();
     if (aborted === undefined) return fault("RESOURCE_INVALID");
@@ -832,7 +880,7 @@ async function consumeAndPublish(input: Readonly<{
       if (afterLoss.kind === "staging") return Object.freeze({ stageRef: afterLoss.stageRef, nextChunkIndex: 0 as const, acceptedClock: afterLoss.acceptedClock, replayed: true });
       return fault("RECONCILIATION_REQUIRED");
     });
-    if ("published" in beginRaw) return projectResultResourceSnapshot(validateResultResourcePublishedManifest(beginRaw.published));
+    if ("published" in beginRaw) return projectPublishedSnapshot(dependencies, validateResultResourcePublishedManifest(beginRaw.published));
     const begin = readExact(beginRaw, ["stageRef","nextChunkIndex","acceptedClock","replayed"]);
     if (!begin || typeof begin.values.get("stageRef") !== "string" || begin.values.get("nextChunkIndex") !== 0 || typeof begin.values.get("replayed") !== "boolean") return fault("RECONCILIATION_REQUIRED");
     let returnedClock: AcceptedClockReading;
@@ -945,7 +993,7 @@ async function consumeAndPublish(input: Readonly<{
     if (!published || typeof published.values.get("replayed") !== "boolean") return fault("RESOURCE_INTEGRITY_FAILED");
     const manifest = validateResultResourcePublishedManifest(published.values.get("manifest"));
     if (!refsEqual(manifest.ref, targetRef) || manifest.manifestDigest !== manifestDigest) return fault("RESOURCE_INTEGRITY_FAILED");
-    return projectResultResourceSnapshot(manifest);
+    return projectPublishedSnapshot(dependencies, manifest);
   } catch (error) {
     if (error instanceof ResultResourceError) throw error;
     if (error instanceof TypeError && error.message === "RESOURCE_INVALID") return fault("RESOURCE_INTEGRITY_FAILED");
@@ -1079,7 +1127,7 @@ export function createResultResourceApplicationService(input: Readonly<{
     const lineage = await materializeLineage(dependencies, valid.lineage, valid.sessionRef);
     const commandFingerprint = computeResultResourceCommandFingerprint(Object.freeze({ ownerScopeDigest: dependencies.ownerScopeDigest, commandKind: "create", resourceId: valid.resourceId, sessionRef: valid.sessionRef, kind: valid.kind, mediaType: valid.mediaType, declaredBytes: valid.declaredBytes, maxBytes: valid.maxBytes, expectedContentDigest: valid.expectedContentDigest, lineage: lineage.map((item) => item.ref), ...(attempt ? { producedByAttemptRef: attempt.attemptRef, attemptFenceDigest: attempt.dispatchFenceDigest } : {}), retention: valid.retention, idempotencyKey: valid.idempotencyKey, sessionFenceDigest: session.resourceFenceDigest }));
     const inspection = await inspectWrite(dependencies, valid.idempotencyKey, commandFingerprint);
-    if (inspection.kind === "published") return projectResultResourceSnapshot(inspection.manifest);
+    if (inspection.kind === "published") return projectPublishedSnapshot(dependencies, inspection.manifest);
     const clockForProposal = inspection.kind === "staging" ? inspection.acceptedClock : Object.freeze({ wallTimeMs: 0, monotonicMs: 0, clockFingerprint: "pending" });
     proposeResultResourceCreate(Object.freeze({ resourceId: valid.resourceId, sessionRef: valid.sessionRef, kind: valid.kind, mediaType: valid.mediaType, declaredBytes: valid.declaredBytes, contentDigest: valid.expectedContentDigest, lineage, ...(attempt ? { producedByAttemptRef: attempt.attemptRef, attemptFenceDigest: attempt.dispatchFenceDigest } : {}), retention: valid.retention, createdAtMs: clockForProposal.wallTimeMs, sessionFenceDigest: session.resourceFenceDigest }));
     return consumeAndPublish({ dependencies, valid, resourceId: valid.resourceId, session, ...(attempt ? { attempt } : {}), lineage, expectedHeadRevision: 0, targetRef: Object.freeze({ kind: "result-resource", id: valid.resourceId, revision: 1 }), commandFingerprint, inspection });
@@ -1109,7 +1157,7 @@ export function createResultResourceApplicationService(input: Readonly<{
     if (lineage.length > RESULT_RESOURCE_MAX_LINEAGE_REFS) return fault("RESOURCE_INVALID");
     const commandFingerprint = computeResultResourceCommandFingerprint(Object.freeze({ ownerScopeDigest: dependencies.ownerScopeDigest, commandKind: "regenerate", sourceRef: source.ref, sessionRef: valid.sessionRef, kind: valid.kind, mediaType: valid.mediaType, declaredBytes: valid.declaredBytes, maxBytes: valid.maxBytes, expectedContentDigest: valid.expectedContentDigest, lineage: lineage.map((item) => item.ref), regenerationAttemptRef: attempt.attemptRef, attemptFenceDigest: attempt.dispatchFenceDigest, retention: valid.retention, idempotencyKey: valid.idempotencyKey, sessionFenceDigest: session.resourceFenceDigest }));
     const inspection = await inspectWrite(dependencies, valid.idempotencyKey, commandFingerprint);
-    if (inspection.kind === "published") return projectResultResourceSnapshot(inspection.manifest);
+    if (inspection.kind === "published") return projectPublishedSnapshot(dependencies, inspection.manifest);
     const proposalClock = inspection.kind === "staging" ? inspection.acceptedClock.wallTimeMs : 0;
     proposeResultResourceRegeneration(Object.freeze({ source: manifestForProposal(source), expectedRevision: valid.expectedRevision, regenerationAttemptRef: attempt.attemptRef, attemptFenceDigest: attempt.dispatchFenceDigest, additionalLineage: additional, createdAtMs: proposalClock }));
     return consumeAndPublish({ dependencies, valid, resourceId: source.ref.id, session, attempt, lineage, expectedHeadRevision: source.ref.revision, targetRef: Object.freeze({ kind: "result-resource", id: source.ref.id, revision: source.ref.revision + 1 }), commandFingerprint, inspection });
@@ -1122,7 +1170,7 @@ export function createResultResourceApplicationService(input: Readonly<{
     const manifest = await getManifest(dependencies, ref);
     await bindSession(dependencies, manifest.sessionRef, "read");
     checkExpiry(manifest, clock);
-    return projectResultResourceSnapshot(manifest);
+    return projectPublishedSnapshot(dependencies, manifest);
   };
 
   const list = async (raw: ResultResourceListInput): Promise<ResultResourcePage> => {
@@ -1158,7 +1206,9 @@ export function createResultResourceApplicationService(input: Readonly<{
     if (sorted.some((item, index) => item !== visible[index])) return fault("RECONCILIATION_REQUIRED");
     const nextCursor = page.values.get("nextCursor");
     if (nextCursor !== undefined && (typeof nextCursor !== "string" || ENCODER.encode(nextCursor).byteLength > 256)) return fault("RECONCILIATION_REQUIRED");
-    return Object.freeze({ items: Object.freeze(sorted.map(projectResultResourceSnapshot)), ...(typeof nextCursor === "string" ? { nextCursor } : {}) });
+    const items: ResultResourceSnapshot[] = [];
+    for (const manifest of sorted) items.push(await projectPublishedSnapshot(dependencies, manifest));
+    return Object.freeze({ items: Object.freeze(items), ...(typeof nextCursor === "string" ? { nextCursor } : {}) });
   };
 
   const read = (raw: ResultResourceReadInput): ResultResourceReadStream => {

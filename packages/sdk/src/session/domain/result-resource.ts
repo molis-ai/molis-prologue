@@ -34,6 +34,34 @@ export type ResultResourceRetention =
   | Readonly<{ kind: "until"; expiresAtMs: number }>
   | Readonly<{ kind: "pinned" }>;
 
+interface RetentionControlBaseV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"result-resource">;
+  readonly sessionRef: ExactRef<"session">;
+  readonly manifestDigest: Sha256Digest;
+  readonly retentionRevision: number;
+  readonly retention: ResultResourceRetention;
+  readonly updatedAtMs: number;
+}
+
+export type ResultResourceRetentionControlV1 =
+  | Readonly<RetentionControlBaseV1 & { readonly state: "available" }>
+  | Readonly<RetentionControlBaseV1 & {
+      readonly state: "purging";
+      readonly purgeCommandFingerprint: Sha256Digest;
+      readonly purgeGuardDigest: Sha256Digest;
+      readonly preparedAtMs: number;
+      readonly keyDestruction: "pending" | "unknown";
+    }>
+  | Readonly<RetentionControlBaseV1 & {
+      readonly state: "purged";
+      readonly purgeCommandFingerprint: Sha256Digest;
+      readonly purgeGuardDigest: Sha256Digest;
+      readonly keyDestroyed: true;
+      readonly cleanup: "pending" | "complete";
+      readonly purgedAtMs: number;
+    }>;
+
 export interface ResultResourcePublishedManifestV1 {
   readonly schemaVersion: 1;
   readonly ref: ExactRef<"result-resource">;
@@ -66,6 +94,7 @@ export interface ResultResourceSnapshot {
   readonly lineage: readonly ExactRef<"result-resource">[];
   readonly producedByAttemptRef?: ExactRef<"attempt">;
   readonly retention: ResultResourceRetention;
+  readonly retentionRevision: number;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
 }
@@ -252,8 +281,60 @@ export function validateResultResourcePublishedManifest(input: unknown): ResultR
   return Object.freeze({ ...outputWithoutDigest, manifestDigest });
 }
 
-export function projectResultResourceSnapshot(input: ResultResourcePublishedManifestV1): ResultResourceSnapshot {
+function copyControlBase(value: ClosedSnapshot): Omit<RetentionControlBaseV1, never> | undefined {
+  if (value.get("schemaVersion") !== 1) return undefined;
+  const ref = copyRef(value.get("ref"), "result-resource");
+  const sessionRef = copyRef(value.get("sessionRef"), "session");
+  const manifestDigest = value.get("manifestDigest");
+  const retentionRevision = value.get("retentionRevision");
+  const retention = copyRetention(value.get("retention"));
+  const updatedAtMs = value.get("updatedAtMs");
+  if (!ref || !sessionRef || !digest(manifestDigest) || !safeInteger(retentionRevision, 1, 2_147_483_647) || !retention || !safeInteger(updatedAtMs)) return undefined;
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    ref,
+    sessionRef,
+    manifestDigest,
+    retentionRevision,
+    retention,
+    updatedAtMs,
+  });
+}
+
+export function validateResultResourceRetentionControl(input: unknown): ResultResourceRetentionControlV1 {
+  const available = readClosed(input, ["schemaVersion", "ref", "sessionRef", "manifestDigest", "retentionRevision", "retention", "updatedAtMs", "state"]);
+  if (available && available.get("state") === "available") {
+    const base = copyControlBase(available);
+    if (base) return Object.freeze({ ...base, state: "available" as const });
+  }
+  const purging = readClosed(input, ["schemaVersion", "ref", "sessionRef", "manifestDigest", "retentionRevision", "retention", "updatedAtMs", "state", "purgeCommandFingerprint", "purgeGuardDigest", "preparedAtMs", "keyDestruction"]);
+  if (purging && purging.get("state") === "purging") {
+    const base = copyControlBase(purging);
+    const purgeCommandFingerprint = purging.get("purgeCommandFingerprint");
+    const purgeGuardDigest = purging.get("purgeGuardDigest");
+    const preparedAtMs = purging.get("preparedAtMs");
+    const keyDestruction = purging.get("keyDestruction");
+    if (base && digest(purgeCommandFingerprint) && digest(purgeGuardDigest) && safeInteger(preparedAtMs) && (keyDestruction === "pending" || keyDestruction === "unknown")) {
+      return Object.freeze({ ...base, state: "purging" as const, purgeCommandFingerprint, purgeGuardDigest, preparedAtMs, keyDestruction });
+    }
+  }
+  const purged = readClosed(input, ["schemaVersion", "ref", "sessionRef", "manifestDigest", "retentionRevision", "retention", "updatedAtMs", "state", "purgeCommandFingerprint", "purgeGuardDigest", "keyDestroyed", "cleanup", "purgedAtMs"]);
+  if (purged && purged.get("state") === "purged") {
+    const base = copyControlBase(purged);
+    const purgeCommandFingerprint = purged.get("purgeCommandFingerprint");
+    const purgeGuardDigest = purged.get("purgeGuardDigest");
+    const cleanup = purged.get("cleanup");
+    const purgedAtMs = purged.get("purgedAtMs");
+    if (base && digest(purgeCommandFingerprint) && digest(purgeGuardDigest) && purged.get("keyDestroyed") === true && (cleanup === "pending" || cleanup === "complete") && safeInteger(purgedAtMs)) {
+      return Object.freeze({ ...base, state: "purged" as const, purgeCommandFingerprint, purgeGuardDigest, keyDestroyed: true as const, cleanup, purgedAtMs });
+    }
+  }
+  return invalid();
+}
+
+export function projectResultResourceSnapshot(input: ResultResourcePublishedManifestV1, retentionRevision: number): ResultResourceSnapshot {
   const manifest = validateResultResourcePublishedManifest(input);
+  if (!safeInteger(retentionRevision, 1, 2_147_483_647)) return invalid();
   return Object.freeze({
     ref: manifest.ref,
     sessionRef: manifest.sessionRef,
@@ -265,6 +346,7 @@ export function projectResultResourceSnapshot(input: ResultResourcePublishedMani
     lineage: manifest.lineage,
     ...(manifest.producedByAttemptRef ? { producedByAttemptRef: manifest.producedByAttemptRef } : {}),
     retention: manifest.retention,
+    retentionRevision,
     createdAtMs: manifest.createdAtMs,
     updatedAtMs: manifest.updatedAtMs,
   });

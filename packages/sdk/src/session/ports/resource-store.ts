@@ -3,6 +3,7 @@ import type { ClockReading } from "../../host/contract.js";
 import type {
   ResultResourcePublishedManifestV1,
   ResultResourceRetention,
+  ResultResourceRetentionControlV1,
   Sha256Digest,
 } from "../domain/result-resource.js";
 
@@ -69,6 +70,7 @@ export interface ResultResourceStorePort {
     manifest: Omit<ResultResourcePublishedManifestV1, "manifestDigest">;
   }>): Promise<Readonly<{ manifest: ResultResourcePublishedManifestV1; replayed: boolean }>>;
   getPublished(ref: ExactRef<"result-resource">): Promise<ResultResourcePublishedManifestV1 | null>;
+  getControl(ref: ExactRef<"result-resource">): Promise<ResultResourceRetentionControlV1 | null>;
   listPublished(input: Readonly<{
     sessionRef: ExactRef<"session">;
     kinds?: readonly ResultResourcePublishedManifestV1["kind"][];

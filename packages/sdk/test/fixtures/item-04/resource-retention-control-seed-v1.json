@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-025",
+  "cases": [
+    {
+      "id": "seed-on-publish",
+      "expected": {
+        "code": null,
+        "state": "available",
+        "schemaVersion": 1,
+        "retentionRevision": 1,
+        "snapshotRetentionRevision": 1,
+        "contentRevision": 1,
+        "publishCalls": 1
+      }
+    },
+    {
+      "id": "replay-keeps-revision-1",
+      "expected": {
+        "code": null,
+        "state": "available",
+        "retentionRevision": 1,
+        "snapshotRetentionRevision": 1,
+        "contentRevision": 1,
+        "publishCalls": 1
+      }
+    },
+    {
+      "id": "control-not-in-manifest",
+      "expected": {
+        "code": null,
+        "forbiddenManifestKeys": ["retentionRevision", "state"]
+      }
+    },
+    {
+      "id": "missing-control-reconcile",
+      "expected": {
+        "code": "RECONCILIATION_REQUIRED"
+      }
+    }
+  ]
+}

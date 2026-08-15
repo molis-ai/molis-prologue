@@ -26,6 +26,7 @@
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
 | 12 | [WO-ITEM-04-007-B](./work-orders/WO-ITEM-04-007-B.md) | `ready` | `done` |
+| 12C | [WO-ITEM-04-007-C](./work-orders/WO-ITEM-04-007-C.md) | `ready` | `done` |
 | 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `done` |
 | 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `incomplete` | `blocked` |
@@ -57,11 +58,13 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-007-B` 已 `done / accepted`：metadata-only `bindForUse`、first-occurrence max32、same-Session published、foreign/absent/purged 同形、expired/unavailable/integrity 分码、真实 `bodyReadsDuringBind` spy。focused 28/28，007 回归 142/142。不实现 fence/purge/in-use，不把 ITEM-03 WO-009 标 ready，不关闭 `BLOCK-03-009-04`。
 
+`WO-ITEM-04-007-C` 已 `done / accepted`：同一 publish 调用种子 `ResultResourceRetentionControlV1` revision 1 / `available`。seed 5/5，007 142/142，007-B 28/28。关闭 `BLOCK-04-008-02`。
+
 `WO-ITEM-04-004-B` 已 `done / accepted`：optional `resourceUse` 接到 `ResourceReferenceTxnPort.commitDispatchedWithUse`；无 use 仍走 004 单 CAS。focused 21/21，004 回归 32/32，review Blocker/P1=`0/0`。`unknown` 持有 in-use，enter unknown 不 close，reconcile/settle 离开 holding 时同事务 close。不实现 008 purge，不发明 multi-record AtomicStore，不把 ITEM-03 WO-009 标 ready（维护者本页 accepted 后关 `BLOCK-03-009-04`）。
 
 Historical product integration checkpoint发现的ACT-007唯一source-graph P1也已完成同一WO correction并`done/accepted`：`resource-service.ts`删除Application→Host type import，改用source-private `ReturnType<typeof validateClockReading>`；`ClockReading`声明owner、`ResourceStorePort`类型、wire/durable facts、fixture和runtime行为不变。Production architecture=`ARCHITECTURE_VALID`、ResultResource focused=`142/142`、direct strict与source/scoped gates全绿，fresh review Blocker/P1/P2=`0/0/0`。
 
-`WO-ITEM-04-008` 已冻结 ITEM-04 自有 CTR-006（separate control、`expectedRetentionRevision`、narrow receipt、无 raw `leaseFence`/`expiresBeforeMs`、Clock-sampled GC、BEH-023、五文件 + `FX-ITEM-04-017`），WO-007 前置已关闭，仍保持 `incomplete / blocked`。剩余是 ACT-007 publish-time control seed、ITEM-02 Host resource authority（consumer Port 已写在 ITEM-04 Contract）与 atomic reference-close transaction。关闭这些 gap 前不得实现，也不得把 content revision 当 retention CAS、公开 raw lease fence、用 read-count 后顺序 delete 或复用 SecureContent 伪装 resource purge。
+`WO-ITEM-04-008` 已冻结 ITEM-04 自有 CTR-006。`BLOCK-04-008-05/06/07/08/17/19` 已关闭（013 + 004-B + 014 `4860cba`）。仍保持 `incomplete / blocked`。剩余是 ACT-007 publish-time control seed（`BLOCK-04-008-02`）与 009/010/011/012-A/016 seams（24–27）。关闭这些 gap 前不得实现。
 
 `WO-ITEM-04-009` 已完成 recovery classifier / safe status projection 的逐任务 source 审计，仍保持 `incomplete / blocked`：ACT-009只拥有pure recovery classification与read-only bounded Runtime/Session status projection，不读raw repositories、不执行resume/retry/reconcile/cleanup，也不复制Operation/Event/ResultResource/Usage/Attachment/GC或App status owner。开工前必须先accepted WO-003～008，并由唯一source接受跨Operation/Event/Resource的consistent read-only observation window、narrow verified Host capability verdict、closed decision/health/reason/status/error/preimage以及`FX-ITEM-04-007/011`唯一producer与224-case independent oracle。关闭这些gap前，不得用sequential store reads、caller manifest digest、subscriber wake、第recovery ledger或startup auto-dispatch伪装安全恢复。
 
