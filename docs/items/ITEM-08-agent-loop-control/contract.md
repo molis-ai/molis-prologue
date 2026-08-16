@@ -216,6 +216,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-010`。后继 006 persist。
 - **版本：** `1`。persist/loop 进入本切片为 breaking。
 
+### CTR-ITEM-08-012 Event domain（007-A）
+
+`WO-ITEM-08-007-A` 只拥有 `projectAgentEventV1` 的 closed payload 投影。不实现 pending、subscribe 或 sequence。
+
+- **Surface：** `packages/sdk/src/agent/domain/event.ts#projectAgentEventV1`。无 public export。
+- **输入 / 输出：** closed kind+facts → frozen event。无 sequence/cursor。
+- **稳定错误：** `EVENT_INPUT_INVALID`。`pending` 拒绝。
+- **Mock / 消费方：** focused `FX-ITEM-08-011`。后继 007 subscribe。
+- **版本：** `1`。pending/public/sequence 进入本切片为 breaking。
+
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 
 本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。
