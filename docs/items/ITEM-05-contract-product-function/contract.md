@@ -851,6 +851,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-025 | prepare freezeContracts application（007-H） | closed 七键 → 一次 Contract `freeze()`；2 distinct sorted entries；无 callContext | `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 `freeze()` | focused `FX-ITEM-05-028`；后继 007 freeze Port | `1`；callContext / 1+2 persist / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-026 | prepare recoverFunction application（007-I） | closed 四键 → 一次 Function `readBundle()`；无 callContext | `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 `readBundle()` | focused `FX-ITEM-05-029`；后继 007 recoverContracts | `1`；callContext / recoverContracts / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-027 | prepare recoverContracts application（007-J） | closed 四键 → 一次 Contract `readBundle()`；无 callContext | `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 `readBundle()` | focused `FX-ITEM-05-030`；后继 007 resume | `1`；callContext / resolveForUse / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-028 | prepare-core domain（007-K） | closed 十九必选 + 可选 validator bytes → frozen `{ preparedFingerprint }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-031`；后继 007 bindingDigest | `1`；bindingDigest / Ports / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 

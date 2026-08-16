@@ -40,6 +40,7 @@
 | 7H | [WO-ITEM-05-007-H](./work-orders/WO-ITEM-05-007-H.md) | `ready` | `done` |
 | 7I | [WO-ITEM-05-007-I](./work-orders/WO-ITEM-05-007-I.md) | `ready` | `done` |
 | 7J | [WO-ITEM-05-007-J](./work-orders/WO-ITEM-05-007-J.md) | `ready` | `done` |
+| 7K | [WO-ITEM-05-007-K](./work-orders/WO-ITEM-05-007-K.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -72,6 +73,8 @@
 `WO-ITEM-05-007-I` 已 `ready / done / accepted`：Application `recoverFunctionForPreparation`（无 callContext，一次 Function `readBundle()`）。focused 5/5，007-G 回归 6/6，007-H 回归 8/8，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-029`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-J` 已 `ready / done / accepted`：Application `recoverContractsForPreparation`（无 callContext，一次 Contract `readBundle()`）。focused 5/5，007-I 回归 5/5，007-H 回归 8/8，007-G 回归 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-030`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-K` 已冻 `ready / ready`：纯 Domain `digestProductFunctionPreparedCoreV1`（007 §4.7 `preparedFingerprint`）。不实现 `bindingDigest` / Ports。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 当前 handoff：WO-001～006均已accepted。WO-004 exact五文件已通过focused 30/30、冻结六门与独立复审；
 ledger-first invalid rejection、summary 524288、active-only codec、24-case literal truth、10个真实behavior mutants、
