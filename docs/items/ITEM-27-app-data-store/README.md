@@ -24,6 +24,7 @@
 | 4A | [WO-ITEM-27-004-A](./work-orders/WO-ITEM-27-004-A.md) | `ready` | `done` |
 | 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `ready` | `done` |
 | 5A | [WO-ITEM-27-005-A](./work-orders/WO-ITEM-27-005-A.md) | `ready` | `done` |
+| 5B | [WO-ITEM-27-005-B](./work-orders/WO-ITEM-27-005-B.md) | `ready` | `ready` |
 | 6 | [WO-ITEM-27-006](./work-orders/WO-ITEM-27-006.md) | `ready` | `done` |
 | 6B | [WO-ITEM-27-006-B](./work-orders/WO-ITEM-27-006-B.md) | `ready` | `done` |
 | 6C | [WO-ITEM-27-006-C](./work-orders/WO-ITEM-27-006-C.md) | `ready` | `done` |
@@ -34,7 +35,7 @@
 | 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `ready` | `done` |
 | 7B | [WO-ITEM-27-007-B](./work-orders/WO-ITEM-27-007-B.md) | `ready` | `done` |
 | 7C | [WO-ITEM-27-007-C](./work-orders/WO-ITEM-27-007-C.md) | `ready` | `done` |
-| 7D | [WO-ITEM-27-007-D](./work-orders/WO-ITEM-27-007-D.md) | `ready` | `ready` |
+| 7D | [WO-ITEM-27-007-D](./work-orders/WO-ITEM-27-007-D.md) | `ready` | `done` |
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-27-009-A](./work-orders/WO-ITEM-27-009-A.md) | `ready` | `done` |
@@ -56,7 +57,9 @@
 
 `WO-ITEM-27-006-G` 已 `done/accepted`：isolate / repair / scan 改走 `getLive`。focused 7/7，006/014/006-F 回归 28/28。review Blocker/P1=`0/0`。bump 后 older isolate 为 `MIGRATION_REQUIRED` 不是 `NOT_FOUND`。不把 008/009 标 ready。
 
-`WO-ITEM-27-007-D` 现为 `ready / ready`：007 export/import/purge 改走 `getLive`。不把 008/009 标 ready。
+`WO-ITEM-27-007-D` 已 `done/accepted`：007 export/import/purge 改走 `getLive`。focused 6/6，007-A/B/C 回归 24/24。review Blocker/P1=`0/0`。import 把 live collectionRef 交给 005。不把 008/009 标 ready。
+
+`WO-ITEM-27-005-B` 现为 `ready / ready`：005 `commit` 改走 `getLive`，对齐 003-A 写路径闸。不把 008/009 标 ready。
 
 `WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
 

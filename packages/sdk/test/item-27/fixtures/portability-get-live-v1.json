@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-027",
+  "cases": [
+    {
+      "id": "CAS-01-export-after-bump",
+      "op": "exportInventory",
+      "given": "ready-def01-live-bumped",
+      "expected": { "status": "ok", "exportedCount": 1 }
+    },
+    {
+      "id": "CAS-02-purge-after-bump",
+      "op": "purgeHeaders",
+      "given": "ready-def01-live-bumped",
+      "expected": { "status": "ok", "purgedCount": 1 }
+    },
+    {
+      "id": "NEG-01-import-v1-metadata",
+      "op": "importMetadata",
+      "given": "ready-def01-bumped",
+      "expected": { "status": "error", "notCode": "APP_DATA_COLLECTION_NOT_FOUND" }
+    },
+    {
+      "id": "NEG-02-extra-key",
+      "op": "export-extra",
+      "given": "ready-def01-live-bumped",
+      "expected": { "status": "error", "code": "APP_DATA_RECORD_INVALID" }
+    }
+  ]
+}

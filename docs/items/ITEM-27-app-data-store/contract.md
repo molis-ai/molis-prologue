@@ -1932,6 +1932,43 @@ Harness：002 registry 种 `dataClass="metadata"` 的 ready collection（与 003
 | `NEG-03-extra-before-fence` | extra key + older fence | `APP_DATA_RECORD_INVALID`；`commitAtomic=0` |
 | `CAS-03-get-after-older` | older fence 后 003 get | 旧 record 仍可读 |
 
+#### 0.5.6 ACT-ITEM-27-005-B batch `getLive`
+
+本小节把 005 `commit` 的 collection 闸换成 `getLive`，并对齐 003-A 写路径。不改 FX-002。不改 004。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| `collections.get` on commit | **换成** `getLive` |
+| create Domain `collectionRef` | **live** snapshot ref（新行嵌 live revision） |
+| update/delete | 先比 `recordSchemaVersion`；落后 `APP_DATA_MIGRATION_REQUIRED`，超前 `APP_DATA_COLLECTION_INCOMPATIBLE`；`commitAtomic=0` |
+| fence / receipt `collectionRef` | live snapshot |
+| FX-002 | **禁止改** |
+| 004 / 007 | **out of scope** |
+
+##### 控制顺序
+
+1. `requireReadyCollection` 调 `collections.getLive`。deps Pick 含 `getLive`。
+2. **create**：`validateMetadata` 用 live definition；Domain command 的 `collectionRef` / `definitionFingerprint` / `recordSchemaVersion` 取 live snapshot。
+3. **update / delete**：`getLive` 成功后，若 `envelope.recordSchemaVersion !== definition.recordSchemaVersion`：落后 `APP_DATA_MIGRATION_REQUIRED`，超前 `APP_DATA_COLLECTION_INCOMPATIBLE`，`commitAtomic=0`。否则既有 005 reduce；Domain `collectionRef` 仍用 envelope 上的 ref（`assertBindings`）。
+4. `fence?.assertWritable(liveRef)`。capability → 一次 `commitAtomic`。
+5. receipt `collectionRef` = live snapshot。
+
+##### `FX-ITEM-27-028`
+
+路径：`packages/sdk/test/item-27/fixtures/batch-get-live-v1.json`。`fixtureId==="FX-ITEM-27-028"`。root 恰好 `schemaVersion,fixtureId,cases`。禁止改 `batch-v1.json` / `batch-fence-v1.json`。
+
+v2 replacement 与 FX-022 相同。
+
+| id | op | given | expected |
+|---|---|---|---|
+| `CAS-01-create-after-bump` | create | ready-def01 升到 v2 | stale collectionRef create ok；新行 `recordSchemaVersion=2`；`collectionRef.revision=2`；`commitAtomic=1` |
+| `NEG-01-update-older` | update | ready-def01 + live v1 + bump | `APP_DATA_MIGRATION_REQUIRED`；行仍 v1；`commitAtomic=0` |
+| `NEG-02-delete-older` | delete | 同上 | `APP_DATA_MIGRATION_REQUIRED`；行仍 v1；`commitAtomic=0` |
+| `NEG-03-create-bad-v2-metadata` | create | ready-def01 升到 v2 | 缺 `migrated` → `APP_DATA_RECORD_INVALID`；不是 `NOT_FOUND` |
+| `REC-01-create-replay` | create | CAS-01 后再同 key | 原 v2 receipt；revision 不增 |
+
 ### 0.6 ACT-ITEM-27-006 compatibility scan + corrupt isolation（第一刀）
 
 本小节冻结 application scan/isolate 权威与 `FX-ITEM-27-011`。不激活 `runtime.appData`。不创建 Operation、不 append event、不写 ResultResource、不调用 migrator callback、不把 collection 迁到 `migrating`。v1→v2→v3 逐步迁移与 `FX-ITEM-27-003` 应用层重放归后继刀。
@@ -2680,8 +2717,9 @@ interface AppDataPurgeHeadersReceiptV1 {
 ##### 控制顺序
 
 1. `requireReadyMetadataCollection*` 调 `collections.getLive`。deps Pick 含 `getLive`。
-2. 其余步骤逐字 §0.7.2 / §0.7.4.2 / §0.7.5.2。
-3. bump 后 stale collection revision 不再 `COLLECTION_NOT_FOUND`。
+2. **import / purge 的 fence** 用 live snapshot 的 `collectionRef`。**import 调 005 `commit`** 也传该 live ref（005 本刀仍 `get` exact-ref；不改 005 产品文件）。
+3. 其余步骤逐字 §0.7.2 / §0.7.4.2 / §0.7.5.2。
+4. bump 后 stale collection revision 不再 `COLLECTION_NOT_FOUND`。
 
 ##### `FX-ITEM-27-027`
 

@@ -114,7 +114,7 @@ export interface AppDataPortabilityServiceDepsV1 {
   readonly owner: OwnerScope;
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
-  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "getLive" | "inspect">;
   readonly batches?: Pick<AppDataBatchServiceV1, "commit">;
   readonly fence?: AppDataCompatibilityFencePortV1;
 }
@@ -518,7 +518,7 @@ export function createAppDataPortabilityService(
   async function requireReadyMetadataCollection(
     collectionRef: ExactRef<"app-data-collection">,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
-    const current = await collections.get(collectionRef);
+    const current = await collections.getLive(collectionRef);
     if (current.status === "error") return current;
     if (current.value.snapshot.state === "registered") {
       return errorApplication(createAppDataApplicationError("APP_DATA_ATTACHMENT_MISSING"));
@@ -539,7 +539,7 @@ export function createAppDataPortabilityService(
   async function requireReadyMetadataCollectionForImport(
     collectionRef: ExactRef<"app-data-collection">,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
-    const current = await collections.get(collectionRef);
+    const current = await collections.getLive(collectionRef);
     if (current.status === "error") return current;
     if (current.value.snapshot.state === "registered") {
       return errorApplication(createAppDataApplicationError("APP_DATA_ATTACHMENT_MISSING"));
@@ -612,15 +612,16 @@ export function createAppDataPortabilityService(
     if (commandInput.status === "error") return errorApplication(commandInput.error);
     const collection = await requireReadyMetadataCollectionForImport(commandInput.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
+    const liveRef = collection.value.snapshot.collectionRef;
     if (fence !== undefined) {
-      const writable = await fence.assertWritable(commandInput.value.collectionRef);
+      const writable = await fence.assertWritable(liveRef);
       if (writable.status === "error") return errorApplication(writable.error);
     }
     if (batches === undefined) {
       return errorApplication(createAppDataApplicationError("APP_DATA_BATCH_UNSUPPORTED"));
     }
     const committed = await batches.commit(Object.freeze({
-      collectionRef: commandInput.value.collectionRef,
+      collectionRef: liveRef,
       idempotencyKey: commandInput.value.idempotencyKey,
       mutations: Object.freeze(commandInput.value.entries.map((entry) => Object.freeze({
         kind: "create" as const,
@@ -668,6 +669,7 @@ export function createAppDataPortabilityService(
     if (commandInput.status === "error") return errorApplication(commandInput.error);
     const collection = await requireReadyMetadataCollection(commandInput.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
+    const liveRef = collection.value.snapshot.collectionRef;
     const maxBatch = Math.min(
       HOST_MAX_PAGE_SIZE,
       collection.value.snapshot.definition.limits.maxBatchMutations,
@@ -676,7 +678,7 @@ export function createAppDataPortabilityService(
       return failInvalid("/records");
     }
     if (fence !== undefined) {
-      const writable = await fence.assertWritable(commandInput.value.collectionRef);
+      const writable = await fence.assertWritable(liveRef);
       if (writable.status === "error") return errorApplication(writable.error);
     }
     const loaded: Array<Readonly<{

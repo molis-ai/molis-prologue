@@ -104,6 +104,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 可选 `fence` 与 003 同一 Port。校验成功后、`commitAtomic` 前 `assertWritable`。未注入时 005 行为不变。控制顺序见 §0.5.5。
 
+### 1.7.2 ACT-ITEM-27-005-B batch getLive
+
+005 `commit` 改走 `getLive`。bump 后 stale collection revision 不再 `NOT_FOUND`。create 按 live v2 schema 建行；旧行 update/delete → `APP_DATA_MIGRATION_REQUIRED`，`commitAtomic=0`。fence 与 receipt 用 live collectionRef。控制顺序见 §0.5.6。
+
 ### 1.8 ACT-ITEM-27-006 compatibility scan + isolate
 
 `createAppDataCompatibilityService` 只服务 `ready` 且 `dataClass="metadata"`。控制顺序见 Contract §0.6.3。scan 只读一页。同版本 semantic corrupt 可 isolate 成 quarantined；unknown newer fail closed；older 只报 `migration_required`，不升级。不创建 Operation、不调用 migrator、不半迁移。
@@ -142,7 +146,7 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 ### 1.9.3 ACT-ITEM-27-007-D portability getLive
 
-`exportInventory` / `importMetadata` / `purgeHeaders` 改走 `getLive`。bump 后 stale collection revision 不再 `NOT_FOUND`。控制顺序见 §0.7.6。
+`exportInventory` / `importMetadata` / `purgeHeaders` 改走 `getLive`。bump 后 stale collection revision 不再 `NOT_FOUND`。import / purge 的 fence 与 import 交给 005 的 `collectionRef` 用 live snapshot。控制顺序见 §0.7.6。
 
 ### 1.3.1 ACT-ITEM-27-002-B collection Admin delete
 

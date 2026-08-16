@@ -7,13 +7,15 @@
 | Item / Action | `ITEM-27` / `ACT-ITEM-27-007` 第四刀（portability getLive） |
 | Design anchor / revision | `app-data-portability-get-live-v1` / `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | §0.7.6；CTR-007/009；BEH-008 + §1.9.3 |
 | 前置 | 007-C / 006-F / 002-C `done/accepted` |
 | 迁移分类 | `借鉴` 006-F getLive + 007 export/import/purge；vendor copy=`0` |
 
-**可开始开发。** 不得改 FX-012/017/018。不得把 27-008 / 27-009 整页标 ready。
+**最终验收：`ACCEPT`。** focused 6/6；007-A/B/C 回归 24/24；主 Session scoped self-review Blocker/P1=`0/0`。import 把 live collectionRef 交给 005，不改 005 产品文件。
+
+**已完成。** 不得改 FX-012/017/018。不得把 27-008 / 27-009 整页标 ready。
 
 ## 0. Blockers
 
