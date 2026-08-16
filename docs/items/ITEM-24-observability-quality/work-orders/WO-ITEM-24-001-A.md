@@ -32,7 +32,7 @@
 - 不实现 Port、sink、subscribe、export、redactor 扫描、secret-scan、release checker、Eval/Card/CompletionEvidence、TestKit、`runtime.diagnostics`、composition 或 `scripts/quality/**`。
 - 不创建第二 journal / trace / acceptance archive，不计算 source checksum，不维护独立完成状态。
 - 不声明 `ExactRef<"event">`，不声明/接受/输出 `sourceEventRef`，不重算 ITEM-04 event digest，不聚合外域错误码。
-- 不把 O-05 隐私 API、S-10 Session privacy 或正文 canary 扫描当成本切片；`privacy` 只是投影字段。独立切片 [`WO-ITEM-24-001-C`](./WO-ITEM-24-001-C.md) 已验收 `PrivacyProfile` 二字面。独立切片 [`WO-ITEM-24-001-D`](./WO-ITEM-24-001-D.md) 已验收 `AuditGate` 二字面。独立切片 [`WO-ITEM-24-001-E`](./WO-ITEM-24-001-E.md) 只做 `CriticalAuditKind` 15 字面。本页状态不变。
+- 不把 O-05 隐私 API、S-10 Session privacy 或正文 canary 扫描当成本切片；`privacy` 只是投影字段。独立切片 [`WO-ITEM-24-001-C`](./WO-ITEM-24-001-C.md) 已验收 `PrivacyProfile` 二字面。独立切片 [`WO-ITEM-24-001-D`](./WO-ITEM-24-001-D.md) 已验收 `AuditGate` 二字面。独立切片 [`WO-ITEM-24-001-E`](./WO-ITEM-24-001-E.md) 已验收 `CriticalAuditKind` 15 字面。本页状态不变。
 - 不改 package export / API Report，不写其他 Item。
 
 ## 2. 必要背景与系统边界

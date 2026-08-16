@@ -4,6 +4,8 @@
 
 ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-draft.5` §0.1 为准。ACT-002 application 派生规则见 §1.3。ACT-003 persist / event 权威见 §1.4；CRUD application 见 §1.5。
 
+`WO-ITEM-27-001-A` 只证明 Domain `dataClass`：`metadata|secure_content|mixed`。未知字面为 `APP_DATA_COLLECTION_INVALID`。collection reducer 仍归 001。008 / 009 整页仍 blocked。
+
 ### 1.1 ACT-ITEM-27-001 collection state
 
 `createRegisteredAppDataCollectionSnapshotV1` 只产生 `registered` 且 `terminal.presence="absent"`。`reduceAppDataCollectionStateV1` 只接受 `current.presence="present"`。表外 intent、owner/ref/definitionFingerprint 漂移、newer-definition 规则失败全部返回 `APP_DATA_COLLECTION_INCOMPATIBLE` 且无 next。成功时 `createdAtMs` 保留，`updatedAtMs=transition.clockMs` 且不得回退。`migration_required` 从 ready 三态带 present newer definition 时，next.definition 换成 newer；其余边保留 current.definition。进入 `purged` 时写 `terminal.presence="present"` 并填 `previousState/purgeOutcome`；离开或未进入 `purged` 的 next 必须 `terminal.presence="absent"`。

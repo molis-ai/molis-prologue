@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-24` / `ACT-ITEM-24-001` 切片 `24-001-E` / `CTR-ITEM-24-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyCriticalAuditKindV1`：闭集 `{ auditKind }`。**不覆盖** 从 kind 推断、Host handshake、009 整页 |
 | 已完成前置 | `WO-ITEM-24-001-A` / `001-C` / `001-D` `done/accepted`。本刀不调用它们，也不改 `schemas.ts` |
@@ -22,7 +22,9 @@
 | `03` Eval / Card / 001-B | **out of scope** |
 | `04` 009 整页 / 12-005 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 001-B / 009 整页。本页只冻 `auditKind` 同步分类。
+**最终验收：`ACCEPT`。** focused 21/21；001-D 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001-B / 009 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得从 `kind` 推断 / 实现 Host。不得把 001-B / 009 整页标 ready。未知字面（含 `unknown` 与 `host-handshake`）与 extra-key 只发 `OBS_EVENT_INVALID`。
 
 ## 1. 功能与目标
 

@@ -10,7 +10,7 @@ ITEM-04 canonical event append 先完成 schema/基础 redaction；本 Item 从�
 
 `WO-ITEM-24-001-D` 已验收 Domain `auditGate`：`auditBeforeCommit|auditAfterCommitRecoverable`。未知字面为 `OBS_EVENT_INVALID`。before-commit 写闸仍归 003 / 008。
 
-`WO-ITEM-24-001-E` 只证明 Domain `auditKind`：15 字面闭集，无 legal `unknown`。未知字面为 `OBS_EVENT_INVALID`。不得从 event `kind` 推断。
+`WO-ITEM-24-001-E` 已验收 Domain `auditKind`：15 字面闭集，无 legal `unknown`。未知字面为 `OBS_EVENT_INVALID`。不得从 event `kind` 推断。
 
 `WO-ITEM-24-010-A` 只装配已验收 Memory 五键。不证明 Host journal、Eval、Card 或 ITEM-13 写闸。
 

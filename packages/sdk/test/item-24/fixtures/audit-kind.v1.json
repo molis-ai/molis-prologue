@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-24-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "host_handshake",
+      "operation": "audit-kind",
+      "input": { "auditKind": "host_handshake" },
+      "expected": { "status": "ok", "auditKind": "host_handshake" }
+    },
+    {
+      "id": "credential_lifecycle",
+      "operation": "audit-kind",
+      "input": { "auditKind": "credential_lifecycle" },
+      "expected": { "status": "ok", "auditKind": "credential_lifecycle" }
+    },
+    {
+      "id": "policy_deny",
+      "operation": "audit-kind",
+      "input": { "auditKind": "policy_deny" },
+      "expected": { "status": "ok", "auditKind": "policy_deny" }
+    },
+    {
+      "id": "policy_grant",
+      "operation": "audit-kind",
+      "input": { "auditKind": "policy_grant" },
+      "expected": { "status": "ok", "auditKind": "policy_grant" }
+    },
+    {
+      "id": "approval_decision",
+      "operation": "audit-kind",
+      "input": { "auditKind": "approval_decision" },
+      "expected": { "status": "ok", "auditKind": "approval_decision" }
+    },
+    {
+      "id": "effect_prepare",
+      "operation": "audit-kind",
+      "input": { "auditKind": "effect_prepare" },
+      "expected": { "status": "ok", "auditKind": "effect_prepare" }
+    },
+    {
+      "id": "effect_dispatch",
+      "operation": "audit-kind",
+      "input": { "auditKind": "effect_dispatch" },
+      "expected": { "status": "ok", "auditKind": "effect_dispatch" }
+    },
+    {
+      "id": "effect_terminal",
+      "operation": "audit-kind",
+      "input": { "auditKind": "effect_terminal" },
+      "expected": { "status": "ok", "auditKind": "effect_terminal" }
+    },
+    {
+      "id": "effect_reconcile",
+      "operation": "audit-kind",
+      "input": { "auditKind": "effect_reconcile" },
+      "expected": { "status": "ok", "auditKind": "effect_reconcile" }
+    },
+    {
+      "id": "secret_scan_decision",
+      "operation": "audit-kind",
+      "input": { "auditKind": "secret_scan_decision" },
+      "expected": { "status": "ok", "auditKind": "secret_scan_decision" }
+    },
+    {
+      "id": "secret_scan_override",
+      "operation": "audit-kind",
+      "input": { "auditKind": "secret_scan_override" },
+      "expected": { "status": "ok", "auditKind": "secret_scan_override" }
+    },
+    {
+      "id": "secure_delete",
+      "operation": "audit-kind",
+      "input": { "auditKind": "secure_delete" },
+      "expected": { "status": "ok", "auditKind": "secure_delete" }
+    },
+    {
+      "id": "key_destroy",
+      "operation": "audit-kind",
+      "input": { "auditKind": "key_destroy" },
+      "expected": { "status": "ok", "auditKind": "key_destroy" }
+    },
+    {
+      "id": "migration_cutover",
+      "operation": "audit-kind",
+      "input": { "auditKind": "migration_cutover" },
+      "expected": { "status": "ok", "auditKind": "migration_cutover" }
+    },
+    {
+      "id": "release_verdict",
+      "operation": "audit-kind",
+      "input": { "auditKind": "release_verdict" },
+      "expected": { "status": "ok", "auditKind": "release_verdict" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "audit-kind",
+      "input": { "auditKind": "unknown" },
+      "expected": { "status": "error", "code": "OBS_EVENT_INVALID" }
+    },
+    {
+      "id": "hyphen-literal",
+      "operation": "audit-kind",
+      "input": { "auditKind": "host-handshake" },
+      "expected": { "status": "error", "code": "OBS_EVENT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "audit-kind",
+      "input": { "auditKind": "host_handshake", "kind": "host.handshake" },
+      "expected": { "status": "error", "code": "OBS_EVENT_INVALID" }
+    }
+  ]
+}

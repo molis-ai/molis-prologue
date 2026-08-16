@@ -297,7 +297,7 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 
 ## CTR-ITEM-24-019 Critical-audit-kind domain（001-E）
 
-`WO-ITEM-24-001-E` 只拥有 `classifyCriticalAuditKindV1` 的 15 字面。不从 `kind` 推断，不实现 Host handshake。
+`WO-ITEM-24-001-E` 已验收 `classifyCriticalAuditKindV1` 的 15 字面。不从 `kind` 推断，不实现 Host handshake。
 
 - **Surface：** `packages/sdk/src/observability/domain/audit-kind.ts#classifyCriticalAuditKindV1`。无 public export。
 - **输入 / 输出：** closed `{ auditKind }` → frozen `{ auditKind }`。

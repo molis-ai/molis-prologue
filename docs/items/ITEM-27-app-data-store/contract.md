@@ -21,7 +21,7 @@ Contract version：`1.0.0-draft.5`。`CTR-ITEM-27-001` 的 ACT-001 pure Domain s
 
 ```ts
 type AppDataDigest = `sha256:${string}`;
-type AppDataClass = "metadata" | "secure_content" | "mixed";
+type AppDataClass = "metadata" | "secure_content" | "mixed"; // P0 Domain classifyAppDataClassV1({ dataClass })；未知字面 APP_DATA_COLLECTION_INVALID
 type AppDataCollectionState =
   | "registered" | "migration_required" | "migrating"
   | "ready" | "ready_with_quarantine" | "failed"
@@ -3148,6 +3148,16 @@ Public facade 遵循 `@prologue/sdk` SemVer；collection schema、record envelop
 输出为 machine-readable `FlyleafShapedConformanceReceipt` test artifact，仅含 starter/public-ref/call-trace/capability/migration/recovery digest、bounded counts 与 negative-gate results，不含产品正文、绝对路径、secret 或 raw Host object。稳定失败码为 `FLYLEAF_CONFORMANCE_MANIFEST_INVALID | FLYLEAF_CONFORMANCE_PUBLIC_REF_INVALID | FLYLEAF_CONFORMANCE_CAPABILITY_UNAVAILABLE | FLYLEAF_CONFORMANCE_OWNER_VIOLATION | FLYLEAF_CONFORMANCE_CALL_CHAIN_VIOLATION | FLYLEAF_CONFORMANCE_RECOVERY_MISMATCH`。任一 required capability 缺失必须显式 `unavailable`，不得 memory fallback、跳过测试或假冒 Host 保证。
 
 Test double 仅可使用 project-owned synthetic fixture、deterministic clock/id/provider/fault schedule，并复用各 owning Item 的 public Contract/state machine；禁止 raw Host/repository/SQL/path/key、deep import、`@adeptify/*`、源码/path/git dependency、产品 DTO 下沉和第二 writer。直接消费者是 ITEM-27 的 test harness 与 M8 reviewer；真实 Flyleaf cutover/Tauri 证据归 ITEM-30。Conformance schema version 为 `1`；改变必选链路、owner、negative gate 或 capability truth 语义必须新 revision 并重新安全审查。
+
+### CTR-ITEM-27-014 App-data-class domain（001-A）
+
+`WO-ITEM-27-001-A` 只拥有 `classifyAppDataClassV1` 的三字面。不实现 collection reducer、Host 或 008/009 整页。
+
+- **Surface：** `packages/sdk/src/app-data/domain/data-class.ts#classifyAppDataClassV1`。无 public export。
+- **输入 / 输出：** closed `{ dataClass }` → frozen `{ dataClass }`。
+- **稳定错误：** `APP_DATA_COLLECTION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-27-033`。后继 001 definition parser。
+- **版本：** `1`。collection reducer / 008 / 009 整页进入本切片为 breaking。
 
 ## 4. Global invariants
 
