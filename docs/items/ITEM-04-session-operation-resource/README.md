@@ -27,7 +27,7 @@
 | 7C | [WO-ITEM-04-001-C](./work-orders/WO-ITEM-04-001-C.md) | `ready` | `done` |
 | 7D | [WO-ITEM-04-001-D](./work-orders/WO-ITEM-04-001-D.md) | `ready` | `done` |
 | 8 | [WO-ITEM-04-004](./work-orders/WO-ITEM-04-004.md) | `ready` | `done` |
-| 8C | [WO-ITEM-04-004-C](./work-orders/WO-ITEM-04-004-C.md) | `ready` | `ready` |
+| 8C | [WO-ITEM-04-004-C](./work-orders/WO-ITEM-04-004-C.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -67,7 +67,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-007-F` 已 `ready / done / accepted`：纯 Domain `compilePreparedInputResourceWriteIntentV1`（05-007 §3.4 `preparation_input` write 字面）。focused 6/6，007-E 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-033`。不实现 persist / body / Port。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-C` 已冻为 `ready / ready`：纯 Domain `compileProductFunctionPreparationBeginIntentV1`（05-007 §3.3 begin 闭集）。不实现 CAS / Clock / Port。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-C` 已 `ready / done / accepted`：纯 Domain `compileProductFunctionPreparationBeginIntentV1`（05-007 §3.3 begin 闭集）。focused 6/6，003-D 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-034`。不实现 CAS / Clock / Port。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

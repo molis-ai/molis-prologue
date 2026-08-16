@@ -1560,7 +1560,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-024 Preparation begin-intent domain（004-C）
 
-`WO-ITEM-04-004-C` 只拥有 `compileProductFunctionPreparationBeginIntentV1` 的 05-007 §3.3 begin 闭集。不实现 CAS、Clock 或 Port。
+`WO-ITEM-04-004-C` 已验收 `compileProductFunctionPreparationBeginIntentV1` 的 05-007 §3.3 begin 闭集。不实现 CAS、Clock 或 Port。
 
 - **Surface：** `packages/sdk/src/session/domain/preparation-begin-intent.ts#compileProductFunctionPreparationBeginIntentV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen begin intent。
