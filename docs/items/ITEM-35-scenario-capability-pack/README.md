@@ -35,7 +35,8 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-35-001](./work-orders/WO-ITEM-35-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-35-001-A](./work-orders/WO-ITEM-35-001-A.md) | `ready` | `done` |
-| 1B | [WO-ITEM-35-001-B](./work-orders/WO-ITEM-35-001-B.md) | `ready` | `ready` |
+| 1B | [WO-ITEM-35-001-B](./work-orders/WO-ITEM-35-001-B.md) | `ready` | `done` |
+| 1C | [WO-ITEM-35-001-C](./work-orders/WO-ITEM-35-001-C.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-35-002](./work-orders/WO-ITEM-35-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-35-003](./work-orders/WO-ITEM-35-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-35-004](./work-orders/WO-ITEM-35-004.md) | `incomplete` | `blocked` |
@@ -48,4 +49,6 @@
 
 `WO-ITEM-35-001-A` 已 `ready / done / accepted`：纯 Domain `classifyScenarioPackSourceKindV1`（`local|fixed-git|catalog-draft|app-embedded`）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-35-001`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。
 
-`WO-ITEM-35-001-B` 已冻为 `ready / ready`：纯 Domain `classifyScenarioPackMemoryWritePolicyV1`（`deny|explicit-only|policy-governed`）。不把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。digest / codec / store 仍 blocked。
+`WO-ITEM-35-001-B` 已 `ready / done / accepted`：纯 Domain `classifyScenarioPackMemoryWritePolicyV1`（`deny|explicit-only|policy-governed`）。focused 8/8，001-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-35-002`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。
+
+`WO-ITEM-35-001-C` 已冻为 `ready / ready`：纯 Domain `classifyScenarioPackMemoryScopeV1`（`session|character|app|owner`）。不把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。digest / codec / store 仍 blocked。

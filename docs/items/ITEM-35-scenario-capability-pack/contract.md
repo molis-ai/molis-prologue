@@ -196,7 +196,7 @@ interface PackPermissionSection {
 
 interface PackMemorySection {
   injectDefault?: boolean;
-  scopes?: readonly ("session" | "character" | "app" | "owner")[];
+  scopes?: readonly ("session" | "character" | "app" | "owner")[]; // P1 Domain classifyScenarioPackMemoryScopeV1({ scope })；未知字面 SCENARIO_PACK_INVALID_MANIFEST
   writePolicy?: "deny" | "explicit-only" | "policy-governed"; // P1 Domain classifyScenarioPackMemoryWritePolicyV1({ writePolicy })；未知字面 SCENARIO_PACK_INVALID_MANIFEST
   /** 可选：ITEM-34 auto-refine policy ref；默认建议 off */
   autoRefinePolicyRef?: ExactRef<"memory-auto-refine-policy">;
@@ -276,12 +276,22 @@ interface ScenarioPackFacade {
 
 ## CTR-ITEM-35-010 Scenario pack memory writePolicy domain（001-B）
 
-`WO-ITEM-35-001-B` 只拥有 `classifyScenarioPackMemoryWritePolicyV1` 的三字面。不实现 digest、codec 或 store。
+`WO-ITEM-35-001-B` 已验收 `classifyScenarioPackMemoryWritePolicyV1` 的三字面。不实现 digest、codec 或 store。
 
 - **Surface：** `packages/sdk/src/scenario-pack/domain/memory-write-policy.ts#classifyScenarioPackMemoryWritePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ writePolicy }` → frozen `{ writePolicy }`。
 - **稳定错误：** `SCENARIO_PACK_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-35-002`。后继 001 schema。
+- **版本：** `1`。digest/codec/store/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-35-011 Scenario pack memory scope domain（001-C）
+
+`WO-ITEM-35-001-C` 只拥有 `classifyScenarioPackMemoryScopeV1` 的四字面。不实现 digest、codec 或 store。
+
+- **Surface：** `packages/sdk/src/scenario-pack/domain/memory-scope.ts#classifyScenarioPackMemoryScopeV1`。无 public export。
+- **输入 / 输出：** closed `{ scope }` → frozen `{ scope }`。
+- **稳定错误：** `SCENARIO_PACK_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-35-003`。后继 001 schema。
 - **版本：** `1`。digest/codec/store/001 整页进入本切片为 breaking。
 
 ## 5. 错误（初版闭集）

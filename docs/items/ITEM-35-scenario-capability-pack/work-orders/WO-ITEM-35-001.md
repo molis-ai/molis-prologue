@@ -12,7 +12,7 @@
 
 ## 当前结论
 
-当前源码没有 ITEM-35 domain、codec、fixture 或 consumer。Item Contract 仍为 `1.0.0-draft`，且引用了当前依赖 Contract 中不存在或未同名冻结的 `SkillPackageDescriptor`、`HookDefinitionDraft`、`CharacterPresetDraft` 与若干 string 型权限/模型/sandbox 字段。不得据此生成 wire codec。独立切片 [`WO-ITEM-35-001-A`](./WO-ITEM-35-001-A.md) 已验收 `sourceKind` 的 `local|fixed-git|catalog-draft|app-embedded`。独立切片 [`WO-ITEM-35-001-B`](./WO-ITEM-35-001-B.md) 只做 memory `writePolicy` 的 `deny|explicit-only|policy-governed`。**本页仍 `incomplete/blocked`，不得标 ready。**
+当前源码没有 ITEM-35 domain、codec、fixture 或 consumer。Item Contract 仍为 `1.0.0-draft`，且引用了当前依赖 Contract 中不存在或未同名冻结的 `SkillPackageDescriptor`、`HookDefinitionDraft`、`CharacterPresetDraft` 与若干 string 型权限/模型/sandbox 字段。不得据此生成 wire codec。独立切片 [`WO-ITEM-35-001-A`](./WO-ITEM-35-001-A.md) 已验收 `sourceKind` 的 `local|fixed-git|catalog-draft|app-embedded`。独立切片 [`WO-ITEM-35-001-B`](./WO-ITEM-35-001-B.md) 已验收 memory `writePolicy` 的 `deny|explicit-only|policy-governed`。独立切片 [`WO-ITEM-35-001-C`](./WO-ITEM-35-001-C.md) 只做 memory `scope` 的 `session|character|app|owner`。**本页仍 `incomplete/blocked`，不得标 ready。**
 
 **解除阻塞的精确条件：** ITEM-35 先冻结完整 DTO 闭包、所有字符串/数组/字节上限、unknown-field 规则、canonical bytes preimage、digest 算法、错误投影，并明确 pack durable record 是否使用 ITEM-06 还是 ITEM-35 自有 store。依赖类型只能引用已接受的 exact Contract 版本，不能按相似名称猜测。
 

@@ -2,7 +2,9 @@
 
 `WO-ITEM-35-001-A` 已验收 Domain pack `sourceKind`：`local|fixed-git|catalog-draft|app-embedded`。未知字面为 `SCENARIO_PACK_INVALID_MANIFEST`。digest / codec / store 仍归 001 整页。
 
-`WO-ITEM-35-001-B` 只证明 Domain pack memory `writePolicy`：`deny|explicit-only|policy-governed`。未知字面为 `SCENARIO_PACK_INVALID_MANIFEST`。digest / codec / store 仍归 001 整页。
+`WO-ITEM-35-001-B` 已验收 Domain pack memory `writePolicy`：`deny|explicit-only|policy-governed`。未知字面为 `SCENARIO_PACK_INVALID_MANIFEST`。digest / codec / store 仍归 001 整页。
+
+`WO-ITEM-35-001-C` 只证明 Domain pack memory `scope`：`session|character|app|owner`。未知字面为 `SCENARIO_PACK_INVALID_MANIFEST`。digest / codec / store 仍归 001 整页。
 
 ## 1. 行为矩阵（对齐诉求）
 
