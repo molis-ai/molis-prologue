@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-041",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "extra-key",
+      "operation": "prepare-input-recover",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op-1", "revision": 2 },
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "resourceRef": { "kind": "result-resource", "id": "pfin-1", "revision": 1 },
+        "expectedContentDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "callContext": true
+      },
+      "expected": { "result": "error", "code": "FUNCTION_PREPARE_INPUT_INVALID" }
+    }
+  ]
+}
