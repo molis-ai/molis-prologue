@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `readProductFunctionPreparationDeadlineClock`：004-X 同三键闸 → `{ startedAtMonotonicMs, expiresAtMonotonicMs, clockFingerprint }`。**不覆盖** 007-D digest、`DeadlineV1`、`callContext.signal`、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-X` / `004-T` / `004-W` `done/accepted` |
-| 直接后继 | 05 用本页三元组 + 007-D 装配 `DeadlineV1`（`deadlineDigest` = `operationDeadlineDigest`）。`callContext.signal` 仍 process-local。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-W`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-007-W.md) 装配 `DeadlineV1`。`callContext.signal` 仍 process-local。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-X 闸 + begin accepted Clock；vendor copy=`0` |
 
 ## 0. Blockers
