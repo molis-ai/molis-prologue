@@ -4,6 +4,8 @@
 
 `WO-ITEM-16-001-B` 已验收 Checkpoint 三态。rewind apply / Host 仍归后继。
 
+`WO-ITEM-16-001-C` 只证明 Rewind 六态。Host / per-file / ITEM-10 仍归后继。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

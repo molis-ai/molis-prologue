@@ -98,6 +98,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-008`。后继 rewind domain。
 - **版本：** `1`。rewind/Host 进入本切片为 breaking。
 
+### CTR-ITEM-16-014 Rewind state（001-C）
+
+`WO-ITEM-16-001-C` 只拥有 `transitionRewindV1` 的六态。不实现 Host 或 per-file dispatch。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/rewind.ts#transitionRewindV1`。无 public export。
+- **输入 / 输出：** closed `{ record, command }` → frozen next record。
+- **稳定错误：** `REWIND_INPUT_INVALID`、`REWIND_INVALID_TRANSITION`。
+- **Mock / 消费方：** focused `FX-ITEM-16-009`。后继 Host apply。
+- **版本：** `1`。Host/per-file/10-002 进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
