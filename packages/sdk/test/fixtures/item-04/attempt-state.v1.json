@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-031",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "prepared",
+      "operation": "attempt-state",
+      "input": { "state": "prepared" },
+      "expected": { "status": "ok", "state": "prepared" }
+    },
+    {
+      "id": "dispatched",
+      "operation": "attempt-state",
+      "input": { "state": "dispatched" },
+      "expected": { "status": "ok", "state": "dispatched" }
+    },
+    {
+      "id": "receiving",
+      "operation": "attempt-state",
+      "input": { "state": "receiving" },
+      "expected": { "status": "ok", "state": "receiving" }
+    },
+    {
+      "id": "committed",
+      "operation": "attempt-state",
+      "input": { "state": "committed" },
+      "expected": { "status": "ok", "state": "committed" }
+    },
+    {
+      "id": "failed",
+      "operation": "attempt-state",
+      "input": { "state": "failed" },
+      "expected": { "status": "ok", "state": "failed" }
+    },
+    {
+      "id": "cancelled",
+      "operation": "attempt-state",
+      "input": { "state": "cancelled" },
+      "expected": { "status": "ok", "state": "cancelled" }
+    },
+    {
+      "id": "unknown",
+      "operation": "attempt-state",
+      "input": { "state": "unknown" },
+      "expected": { "status": "ok", "state": "unknown" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "attempt-state",
+      "input": { "state": "unrecognized" },
+      "expected": { "status": "error", "code": "OPERATION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "attempt-state",
+      "input": { "state": "prepared", "kind": "model_call" },
+      "expected": { "status": "error", "code": "OPERATION_INVALID" }
+    }
+  ]
+}

@@ -1527,7 +1527,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-021 Attempt-state domain（003-C）
 
-`WO-ITEM-04-003-C` 只拥有 `classifyAttemptStateV1` 的 7 字面。**`unknown` 合法。** 不实现 aggregate、转移表或 Host。
+`WO-ITEM-04-003-C` 已验收 `classifyAttemptStateV1` 的 7 字面。**`unknown` 合法。** 不实现 aggregate、转移表或 Host。
 
 - **Surface：** `packages/sdk/src/session/domain/attempt-state.ts#classifyAttemptStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。

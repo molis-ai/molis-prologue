@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-003` 切片 `04-003-C` / `CTR-ITEM-04-021` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyAttemptStateV1`：闭集 `{ state }`。**不覆盖** aggregate、转移表、011 整页 |
 | 已完成前置 | `WO-ITEM-04-003` / `003-A` / `003-B` `done/accepted`。本刀不调用它们，也不改 `attempt.ts` |
@@ -22,7 +22,9 @@
 | `03` Host / 011 整页 | **out of scope** |
 | `04` 12-005 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 011 整页。本页只冻 `state` 同步分类。
+**最终验收：`ACCEPT`。** focused 12/12；003-B 回归 13/13；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。011 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 aggregate / 转移表 / Host。不得把 011 整页标 ready。`unknown` 合法；其余未知字面（含 `unrecognized` / `lost` / `running`）与 extra-key 只发 `OPERATION_INVALID`。
 
 ## 1. 功能与目标
 
