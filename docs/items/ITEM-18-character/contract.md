@@ -87,6 +87,16 @@ Character 可定义 `developerInstructionsRef`、`modelReasoningEffort`、`sandb
 
 Runtime 必须提供 immutable `default | worker | explorer` 三个 versioned execution-profile preset，但 preset 不是 durable Character，不出现在 Character CRUD/list 中。`default` 面向普通 Run；`worker` 默认更窄权限与有界预算；`explorer` 可放宽读取/搜索策略但仍不能超过 parent/Host/Policy，也不授予新 root/network/write。Preset 只是命名组合，不建第三权限 evaluator。
 
+## CTR-ITEM-18-014 Character list limit domain（001-A）
+
+`WO-ITEM-18-001-A` 只拥有 `validateCharacterListLimitV1` 的 `1..200`。不实现 draft、binding 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/character/domain/list-limit.ts#validateCharacterListLimitV1`。无 public export。
+- **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-009`。后继 001 list/catalog。
+- **版本：** `1`。draft/binding/fingerprint/001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
