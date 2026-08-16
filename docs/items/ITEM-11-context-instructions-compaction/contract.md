@@ -30,7 +30,7 @@ interface ContextSourceSnapshot {
   rootRef?: ExactRef<"authorized-root">;
   scopePathRef?: OpaquePathRef;
   resourceRefs: readonly ExactRef<"result-resource">[];
-  classification: "system" | "private" | "untrusted" | "public";
+  classification: "system" | "private" | "untrusted" | "public"; // P1 Domain classifyContextClassificationV1({ classification })；未知字面 CONTEXT_PACK_INPUT_INVALID
   fingerprint: string;
 }
 interface ContextPackEntry {
@@ -252,3 +252,13 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 - **稳定错误：** `RULE_SYNTAX_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-11-009`。后继 002 resolver。
 - **版本：** `1`。nested resolver/path/002 整页进入本切片为 breaking。
+
+## CTR-ITEM-11-015 Context classification domain（001-B）
+
+`WO-ITEM-11-001-B` 只拥有 `classifyContextClassificationV1` 的四字面。不实现 reduce、builder 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/agent/domain/classification.ts#classifyContextClassificationV1`。无 public export。
+- **输入 / 输出：** closed `{ classification }` → frozen `{ classification }`。
+- **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-11-010`。后继 001 builder。
+- **版本：** `1`。reduce/fingerprint/001 整页进入本切片为 breaking。

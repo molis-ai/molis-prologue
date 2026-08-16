@@ -16,6 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-11-001](./work-orders/WO-ITEM-11-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-11-001-A](./work-orders/WO-ITEM-11-001-A.md) | `ready` | `done` |
+| 1B | [WO-ITEM-11-001-B](./work-orders/WO-ITEM-11-001-B.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-11-002](./work-orders/WO-ITEM-11-002.md) | `incomplete` | `blocked` |
 | 2A | [WO-ITEM-11-002-A](./work-orders/WO-ITEM-11-002-A.md) | `ready` | `done` |
 | 3 | [WO-ITEM-11-003](./work-orders/WO-ITEM-11-003.md) | `incomplete` | `blocked` |
@@ -30,5 +31,7 @@
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 `WO-ITEM-11-001-A` 已 `ready / done / accepted`：纯 Domain `reduceContextPackV1`（tiers/order/required overflow）。focused 12/12，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-11-008`。不得把 001 整页或 08-004 / 13-004 标 ready。
+
+`WO-ITEM-11-001-B` 已冻为 `ready / ready`：纯 Domain `classifyContextClassificationV1`（`system|private|untrusted|public`）。不把 001 整页或 08-004 / 13-004 标 ready。builder / fingerprint 仍 blocked。
 
 `WO-ITEM-11-002-A` 已 `ready / done / accepted`：纯 Domain `classifyContextRuleModeV1`（`always|auto|glob|manual`）。focused 9/9，001-A 回归 12/12，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-11-009`。不得把 002 整页或 08-004 / 13-004 标 ready。

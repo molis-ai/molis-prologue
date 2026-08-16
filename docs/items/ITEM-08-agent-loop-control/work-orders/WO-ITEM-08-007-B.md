@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-007` 切片 `08-007-B` / `CTR-ITEM-08-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `validateAgentSubscribeWindowV1`：闭集 `{ limit, bufferSize }`。**不覆盖** subscribe、cursor、sequence、runRef |
 | 已完成前置 | `WO-ITEM-08-007-A` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` 007-A projector / 004 loop | **out of scope** |
 | `04` 08-007 / 08-004 / 10-002 / 12-005 / 13-004 整页 | **out of scope** |
 
-**不可开始** 007 整页。本页只冻两整数同步校验。不发明 cursor 或 subscribe I/O。
+**最终验收：`ACCEPT`。** focused 7/7；007-A 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 004 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 subscribe / cursor / sequence。不得把 007 / 004 / 10-002 整页标 ready。decode / 越界 / `-0` / `0` 一律 `EVENT_INPUT_INVALID`，不发明 `SUBSCRIBE_INPUT_INVALID`，不发 `SUBSCRIPTION_OVERFLOW`。字面 `1000`，不用下划线。
 
 ## 1. 功能与目标
 

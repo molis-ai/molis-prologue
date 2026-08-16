@@ -25,7 +25,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 `WO-ITEM-08-007-A` 已验收 closed Agent event 投影。pending / subscribe / sequence 仍归 007/10/04。
 
-`WO-ITEM-08-007-B` 只证明 Domain subscribe window：`limit` / `bufferSize` `1..1000`。decode / 越界一律 `EVENT_INPUT_INVALID`。subscribe / cursor 仍归 007 整页。
+`WO-ITEM-08-007-B` 已验收 Domain subscribe window：`limit` / `bufferSize` `1..1000`。decode / 越界一律 `EVENT_INPUT_INVALID`。subscribe / cursor 仍归 007 整页。
 
 `WO-ITEM-08-009-A` 已验收 Domain steer enqueue/consume。persist / loop / public 仍归 009/004。
 

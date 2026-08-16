@@ -248,7 +248,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-014 Subscribe window domain（007-B）
 
-`WO-ITEM-08-007-B` 只拥有 `validateAgentSubscribeWindowV1` 的 `1..1000`。不实现 subscribe、cursor 或 sequence。
+`WO-ITEM-08-007-B` 已验收 `validateAgentSubscribeWindowV1` 的 `1..1000`。不实现 subscribe、cursor 或 sequence。
 
 - **Surface：** `packages/sdk/src/agent/domain/subscribe-window.ts#validateAgentSubscribeWindowV1`。无 public export。
 - **输入 / 输出：** closed `{ limit, bufferSize }` → frozen `{ limit, bufferSize }`。
