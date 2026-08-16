@@ -4,7 +4,9 @@
 
 ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-draft.5` §0.1 为准。ACT-002 application 派生规则见 §1.3。ACT-003 persist / event 权威见 §1.4；CRUD application 见 §1.5。
 
-`WO-ITEM-27-001-A` 只证明 Domain `dataClass`：`metadata|secure_content|mixed`。未知字面为 `APP_DATA_COLLECTION_INVALID`。collection reducer 仍归 001。008 / 009 整页仍 blocked。
+`WO-ITEM-27-001-A` 已验收 Domain `dataClass`：`metadata|secure_content|mixed`。未知字面为 `APP_DATA_COLLECTION_INVALID`。collection reducer 仍归 001。008 / 009 整页仍 blocked。
+
+`WO-ITEM-27-001-B` 只证明 Domain `quarantinePolicy`：`allow_healthy_records|fail_collection`。未知字面为 `APP_DATA_COLLECTION_INVALID`。quarantine reducer 仍归 001。
 
 ### 1.1 ACT-ITEM-27-001 collection state
 

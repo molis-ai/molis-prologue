@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-27` / `ACT-ITEM-27-001` 切片 `27-001-A` / `CTR-ITEM-27-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyAppDataClassV1`：闭集 `{ dataClass }`。**不覆盖** collection reducer、Host、008 / 009 整页 |
 | 已完成前置 | `WO-ITEM-27-001` `done/accepted`。本刀不调用它，也不改 `collection.ts` |
@@ -22,7 +22,9 @@
 | `03` Host / 008 整页 | **out of scope** |
 | `04` 009 整页 / 12-005 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 008 / 009 整页。本页只冻 `dataClass` 同步分类。
+**最终验收：`ACCEPT`。** focused 8/8；001 Domain 回归 99/99；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。008 / 009 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 collection reducer / Host。不得把 008 / 009 整页标 ready。未知字面（含 `public`）与 extra-key 只发 `APP_DATA_COLLECTION_INVALID`。
 
 ## 1. 功能与目标
 
