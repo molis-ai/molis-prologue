@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-25-013",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "skip",
+      "operation": "dst-nonexistent-policy",
+      "input": { "dstNonexistentLocalTimePolicy": "skip" },
+      "expected": { "status": "ok", "dstNonexistentLocalTimePolicy": "skip" }
+    },
+    {
+      "id": "next_valid",
+      "operation": "dst-nonexistent-policy",
+      "input": { "dstNonexistentLocalTimePolicy": "next_valid" },
+      "expected": { "status": "ok", "dstNonexistentLocalTimePolicy": "next_valid" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "dst-nonexistent-policy",
+      "input": { "dstNonexistentLocalTimePolicy": "previous" },
+      "expected": { "status": "error", "code": "SCHEDULE_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "dst-nonexistent-policy",
+      "input": { "dstNonexistentLocalTimePolicy": "skip", "grant": true },
+      "expected": { "status": "error", "code": "SCHEDULE_INVALID" }
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 
 `WO-ITEM-25-001-B` 已验收 Domain DST repeated policy：`first|second|both`。未知字面为 `SCHEDULE_INVALID`。nonexistent / tzdb / TickId 仍归 001/005 整页。
 
-`WO-ITEM-25-001-C` 只证明 Domain DST nonexistent policy：`skip|next_valid`。未知字面为 `SCHEDULE_INVALID`。cron / tzdb / TickId 仍归 001/005 整页。
+`WO-ITEM-25-001-C` 已验收 Domain DST nonexistent policy：`skip|next_valid`。未知字面为 `SCHEDULE_INVALID`。cron / tzdb / TickId 仍归 001/005 整页。
 
 ### BEH-ITEM-25-001 — happy path
 

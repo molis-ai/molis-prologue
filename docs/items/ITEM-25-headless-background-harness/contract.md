@@ -158,7 +158,7 @@ Runtime shutdown 必须先停止 timer 与新 tick；未消费 tick 不 catch up
 
 ## CTR-ITEM-25-019 DST nonexistent-local-time policy domain（001-C）
 
-`WO-ITEM-25-001-C` 只拥有 `classifyDstNonexistentLocalTimePolicyV1` 的两字面。不实现 cron、tzdb 或 TickId。
+`WO-ITEM-25-001-C` 已验收 `classifyDstNonexistentLocalTimePolicyV1` 的两字面。不实现 cron、tzdb 或 TickId。
 
 - **Surface：** `packages/sdk/src/headless/domain/dst-nonexistent-policy.ts#classifyDstNonexistentLocalTimePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ dstNonexistentLocalTimePolicy }` → frozen `{ dstNonexistentLocalTimePolicy }`。
