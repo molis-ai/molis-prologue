@@ -208,7 +208,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-011 Budget domain（006-A）
 
-`WO-ITEM-08-006-A` 只拥有 `transitionAgentBudgetV1` 的 reserve/commit/release Domain。不实现 persist、loop 或 03-017 public。
+`WO-ITEM-08-006-A` 已验收 `transitionAgentBudgetV1` 的 reserve/commit/release Domain。不实现 persist、loop 或 03-017 public。
 
 - **Surface：** `packages/sdk/src/agent/domain/budget-accounting.ts#transitionAgentBudgetV1`。无 public export。
 - **输入 / 输出：** closed ledger + command + facts → frozen next ledger 与 `accounting`。

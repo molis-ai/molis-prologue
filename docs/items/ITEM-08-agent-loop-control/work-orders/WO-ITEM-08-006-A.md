@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-006` 切片 `08-006-A` / `CTR-ITEM-08-011` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `transitionAgentBudgetV1`：reserve / commit / release。**不覆盖** persist、loop、03-017、ClockPort |
 | 已完成前置 | `WO-ITEM-08-001` `done/accepted`（`AgentBudget` + `budgetReservable` fact）。`WO-ITEM-03-013-A` `done/accepted`（known/unknown cost 语义可脚本化，本页不 import 013 产品文件） |
@@ -23,7 +23,9 @@
 | `04` 03-017 public UsageBudget | **out of scope** |
 | `05` ITEM-11 Tokenizer / 013 repository | **N/A**（facts 带整数或 unknown） |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-006。
+**最终验收：`ACCEPT`。** focused 10/10；001 回归 50/50；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。004 / 006 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 persist / loop / 03-017。不得把 006 / 004 整页标 ready。unknown commit 成功且 `accounting=uncertain`；带金额的 unknown 为 `BUDGET_INVALID`。
 
 ## 1. 功能与目标
 
