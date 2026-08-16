@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-14` / `ACT-ITEM-14-003` 切片 `14-003-B` / `CTR-ITEM-14-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `transitionToolCallExecuteV1`：`authorized` 之后的 dispatch/observe/settle/unknown。**不覆盖** Host execute、fence persist、observation 正文 |
 | 已完成前置 | `WO-ITEM-14-003`（003-A）`done/accepted`。`proposeToolCallTransition` 只到 authorized/cancel/fail |
@@ -22,7 +22,9 @@
 | `03` 10-002 Effect identity / fence persist | **out of scope** |
 | `04` observation / ResultResource persist | **out of scope** |
 
-**不可开始** Host execute。本页只冻 authorized 之后的同步状态。
+**最终验收：`ACCEPT`。** focused 10/10；007-A 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。003-A 产品文件未改。
+
+**已完成。** 不得实现 Host execute / fence persist。不得把 10-002 / 13-004 / 08-004 标 ready。`dispatching` 上 `settle succeeded` 非法。
 
 ## 1. 功能与目标
 

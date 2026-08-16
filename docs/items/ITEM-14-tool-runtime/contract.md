@@ -404,7 +404,7 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ## CTR-ITEM-14-018 ToolCall execute domain（003-B）
 
-`WO-ITEM-14-003-B` 只拥有 `transitionToolCallExecuteV1` 的 authorized 之后状态。不实现 Host execute 或 fence persist。
+`WO-ITEM-14-003-B` 已验收 `transitionToolCallExecuteV1` 的 authorized 之后状态。不实现 Host execute 或 fence persist。
 
 - **Surface：** `packages/sdk/src/tool/domain/tool-call-execute.ts#transitionToolCallExecuteV1`。无 public export。
 - **输入 / 输出：** closed `{ record, command, facts }` → frozen next record。
