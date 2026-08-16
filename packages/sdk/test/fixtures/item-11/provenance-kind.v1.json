@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-11-011",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "explicit-resource",
+      "operation": "provenance-kind",
+      "input": { "provenanceKind": "explicit-resource" },
+      "expected": { "status": "ok", "provenanceKind": "explicit-resource" }
+    },
+    {
+      "id": "authorized-root",
+      "operation": "provenance-kind",
+      "input": { "provenanceKind": "authorized-root" },
+      "expected": { "status": "ok", "provenanceKind": "authorized-root" }
+    },
+    {
+      "id": "memory",
+      "operation": "provenance-kind",
+      "input": { "provenanceKind": "memory" },
+      "expected": { "status": "ok", "provenanceKind": "memory" }
+    },
+    {
+      "id": "transcript",
+      "operation": "provenance-kind",
+      "input": { "provenanceKind": "transcript" },
+      "expected": { "status": "ok", "provenanceKind": "transcript" }
+    },
+    {
+      "id": "rule",
+      "operation": "provenance-kind",
+      "input": { "provenanceKind": "rule" },
+      "expected": { "status": "ok", "provenanceKind": "rule" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "provenance-kind",
+      "input": { "provenanceKind": "explicit_resource" },
+      "expected": { "status": "error", "code": "CONTEXT_PACK_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "provenance-kind",
+      "input": { "provenanceKind": "memory", "classification": "public" },
+      "expected": { "status": "error", "code": "CONTEXT_PACK_INPUT_INVALID" }
+    }
+  ]
+}

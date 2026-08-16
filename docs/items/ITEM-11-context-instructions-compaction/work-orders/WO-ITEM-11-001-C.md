@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-11` / `ACT-ITEM-11-001` 切片 `11-001-C` / `CTR-ITEM-11-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | 纯 Domain `classifyContextProvenanceKindV1`：闭集 `{ provenanceKind }`。**不覆盖** reduce、builder、tokenizer、fingerprint |
 | 已完成前置 | `WO-ITEM-11-001-A` / `001-B` `done/accepted`。本刀不调用它们，也不改 `context-pack.ts` |
@@ -22,7 +22,9 @@
 | `03` fingerprint / path I/O | **out of scope** |
 | `04` 11-001 / 11-002 / 08-004 / 13-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `provenanceKind` 同步分类。
+**最终验收：`ACCEPT`。** focused 10/10；001-B 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 reduce / builder / tokenizer / fingerprint。不得把 001 整页标 ready。未知字面（含 `explicit_resource` / `explicitResource` / `source`）与 extra-key 只发 `CONTEXT_PACK_INPUT_INVALID`。
 
 ## 1. 功能与目标
 

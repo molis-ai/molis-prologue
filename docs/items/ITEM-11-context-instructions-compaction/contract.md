@@ -265,7 +265,7 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 
 ## CTR-ITEM-11-016 Context provenance-kind domain（001-C）
 
-`WO-ITEM-11-001-C` 只拥有 `classifyContextProvenanceKindV1` 的五字面。不实现 reduce、builder 或 fingerprint。
+`WO-ITEM-11-001-C` 已验收 `classifyContextProvenanceKindV1` 的五字面。不实现 reduce、builder 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/agent/domain/provenance-kind.ts#classifyContextProvenanceKindV1`。无 public export。
 - **输入 / 输出：** closed `{ provenanceKind }` → frozen `{ provenanceKind }`。
