@@ -1469,6 +1469,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-024 | preparation begin-intent domain（004-C） | closed 七键 → frozen begin intent；字面 `product_function` | `OPERATION_INVALID` | focused `FX-ITEM-04-034`；后继 Preparation Port | `1`；CAS / Port / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-025 | prepared-input persist-record domain（007-G） | closed 五键 → frozen persist record；size `1..16777216` | `RESOURCE_INVALID` | focused `FX-ITEM-04-035`；后继 Store write | `1`；Store / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-026 | preparation begin-proposal domain（004-D） | closed `{ intent, nowMs }` → frozen after 投影；running + prepared ordinal 1 | `OPERATION_INVALID` | focused `FX-ITEM-04-036`；后继 004 CAS | `1`；CAS / Port / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-027 | preparation deadline-gate domain（004-E） | closed 三键 → `{ outcome: active\|expired }` | `OPERATION_INVALID` | focused `FX-ITEM-04-037`；后继 checkDeadline Port | `1`；Clock / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1589,6 +1590,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-036`。后继 004 CAS。
 - **版本：** `1`。CAS / Port / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-027 Preparation deadline-gate domain（004-E）
+
+`WO-ITEM-04-004-E` 只拥有 `classifyProductFunctionPreparationDeadlineV1` 的 checkDeadline 三数闸。不实现 Clock 或 timer。
+
+- **Surface：** `packages/sdk/src/session/domain/preparation-deadline-gate.ts#classifyProductFunctionPreparationDeadlineV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen `{ outcome }`。
+- **稳定错误：** `OPERATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-037`。后继 checkDeadline Port。
+- **版本：** `1`。Clock / 007 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 
