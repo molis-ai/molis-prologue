@@ -1470,6 +1470,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-025 | prepared-input persist-record domain（007-G） | closed 五键 → frozen persist record；size `1..16777216` | `RESOURCE_INVALID` | focused `FX-ITEM-04-035`；后继 Store write | `1`；Store / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-026 | preparation begin-proposal domain（004-D） | closed `{ intent, nowMs }` → frozen after 投影；running + prepared ordinal 1 | `OPERATION_INVALID` | focused `FX-ITEM-04-036`；后继 004 CAS | `1`；CAS / Port / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-027 | preparation deadline-gate domain（004-E） | closed 三键 → `{ outcome: active\|expired }` | `OPERATION_INVALID` | focused `FX-ITEM-04-037`；后继 checkDeadline Port | `1`；Clock / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-028 | preparation begin CAS application（004-F） | closed 七键 → 一次 Clock + 一次 CAS 提交 004-D after-record；envelope rev 1 / operation rev 2 | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-038`；后继 05-007 begin Port | `1`；007 整页 / callContext / 新 command kind 进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1600,6 +1601,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-037`。后继 checkDeadline Port。
 - **版本：** `1`。Clock / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-028 Preparation begin CAS application（004-F）
+
+`WO-ITEM-04-004-F` 冻结 `beginProductFunctionPreparation`：一次 Clock + 一次 CAS 提交 004-D after-record。不实现 callContext、recordStage 或 007 整页。
+
+- **Surface：** `packages/sdk/src/session/application/operation-service.ts#beginProductFunctionPreparation`。加入 `OperationCommandPort`。无 public facade export。
+- **输入 / 输出：** closed 七键 → `OperationMutationReceipt`。
+- **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-04-038`。后继 05-007 begin Port。
+- **版本：** `1`。007 整页 / callContext / 新 command kind 进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 
