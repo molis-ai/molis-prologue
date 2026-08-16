@@ -15,6 +15,7 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-12-001](./work-orders/WO-ITEM-12-001.md) | `ready` | `done` |
+| 1A | [WO-ITEM-12-001-A](./work-orders/WO-ITEM-12-001-A.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-12-002](./work-orders/WO-ITEM-12-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-12-003](./work-orders/WO-ITEM-12-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-12-004](./work-orders/WO-ITEM-12-004.md) | `ready` | `done` |
@@ -30,6 +31,8 @@
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 WO-ITEM-12-001 已 `done/accepted`：`policy-domain-v1` 五个pure domain module、`FX-ITEM-12-002` 24个closed case/8 mutants与exact七文件均已交付；最终focused 41/41、strict TypeScript、accepted owner regression 140/140及scoped diff全绿，复审Blocker/P1/P2为0。它只交付typed target/rule/matcher/total ordering，不交付最终allow/ask/deny、PolicyReceipt、Admin、Effect ledger或Host sandbox。Adeptify disposition为`借鉴`，本WO未复制vendor代码。
+
+`WO-ITEM-12-001-A` 已冻为 `ready / ready`：纯 Domain `classifySandboxModeV1`（`read_only|workspace_write|danger_full_access`）。不把 12-005 / 12-009 / 07-009 标 ready。posture 映射仍归 003。
 
 WO-ITEM-12-002 已 `done/accepted`：`policy-v1` pure application evaluator已交付fixed `hard deny → deny → ask → allow → default deny`、never ask→deny、bounded safe winner/explanation及closed 14-case/8-mutant oracle；focused `29/29`、WO-001 regression `41/41`与独立Sol终验全绿。它不交付profile/Admin/public、PolicyReceipt/approval ledger、Host或execution authority；下一顺序是闭合WO-003设计。
 

@@ -13,6 +13,8 @@
 | 唯一 owner | ITEM-12 Policy domain；无 public facade、repository、Host、Effect ledger 或执行器所有权 |
 | 最终验收 | `ACCEPT`；Blocker/P1/P2=`0/0/0`；focused `41/41`、strict TypeScript、accepted owner `140/140` 与 scoped diff 均通过 |
 
+独立切片 [`WO-ITEM-12-001-A`](./WO-ITEM-12-001-A.md) 只做 `SandboxMode` 三字面 classify。本页状态不变。不得把 12-005 / 12-009 标 ready。
+
 ## 1. 功能与目标
 
 本任务建立 ITEM-12 后续所有 Policy 求值共用的纯 TypeScript 词汇和确定性匹配内核：canonical Effect class、Sandbox/Approval 枚举、请求 capability、四类 typed target、typed wildcard pattern、permission-rule snapshot、rule match 与 total ordering。相同 frozen 输入在任意调用顺序和并发下必须得到逐字段相同的 target fingerprint、match 结果和排序结果；非法、非 canonical 或互相矛盾的输入必须在 I/O 前 fail closed。

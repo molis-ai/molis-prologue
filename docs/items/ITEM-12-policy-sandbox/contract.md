@@ -11,7 +11,7 @@ Contract version `1.0.0-rc.8`；domain schema=`policy-domain-v1`；pure evaluato
 ```ts
 type EffectClass = "safe_read" | "mutating_local" | "mutating_external" |
   "user_visible_effect" | "unknown";
-type SandboxMode = "read_only" | "workspace_write" | "danger_full_access";
+type SandboxMode = "read_only" | "workspace_write" | "danger_full_access"; // P0 Domain classifySandboxModeV1({ sandboxMode })；未知字面 POLICY_INPUT_INVALID
 type ApprovalPolicy = "untrusted" | "on_request" | "never";
 
 type CapabilityDescriptor =
@@ -691,6 +691,16 @@ MockPolicyEvaluator运行production pure evaluator。MockSandboxHost默认只声
 ## CTR-ITEM-12-009 Consumer
 
 Consumer选择profile、管理允许的user/project/runtime rules并显示safe summary/explanation。Consumer不能创建Host/Policy receipts、hard-deny例外、managed override或internal owner。
+
+## CTR-ITEM-12-013 Sandbox-mode domain（001-A）
+
+`WO-ITEM-12-001-A` 只拥有 `classifySandboxModeV1` 的三字面。不实现 posture 映射或 Host lease。
+
+- **Surface：** `packages/sdk/src/policy/domain/sandbox-mode.ts#classifySandboxModeV1`。无 public export。
+- **输入 / 输出：** closed `{ sandboxMode }` → frozen `{ sandboxMode }`。
+- **稳定错误：** `POLICY_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-12-009`。后继 07-009 / 003 resolver。
+- **版本：** `1`。posture 映射 / 12-005 整页进入本切片为 breaking。
 
 ## CTR-ITEM-12-010 Versioning
 

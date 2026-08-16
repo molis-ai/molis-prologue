@@ -2,6 +2,8 @@
 
 ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-12-003 named-profile projection、ACT-ITEM-12-004 internal permission-rule-set aggregate Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny canonical source与ACT-ITEM-12-009-A relation transaction均已 `done/accepted`。Profile current/precedence、approval ledger、public、sandbox Host与ACT-006-B fact integration仍由后续WO及外部owner逐项细化；后续consumer不得反向扩大已accepted slice的输入或让它们承担未声明I/O/authority。
 
+`WO-ITEM-12-001-A` 只证明 Domain `sandboxMode`：`read_only|workspace_write|danger_full_access`。未知字面为 `POLICY_INPUT_INVALID`。posture 映射仍归 003；Host lease 仍归 005。
+
 ## ACT-ITEM-12-001 focused behavior
 
 | Focused ID | 场景 | exact结果 |
