@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-R` / `CTR-ITEM-04-044` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `failProductFunctionPreparation`：一次 Clock + 一次 CAS 提交 003-E after-record。**不覆盖** callContext、binding、007 整页 |
 | 已完成前置 | `WO-ITEM-04-003-E` / `WO-ITEM-04-003-F` / `004-F` `done/accepted` |
@@ -18,11 +18,14 @@
 | Blocker | 状态 |
 |---|---|
 | `01` 003-E fail-preparation Domain | **closed** |
+| `01b` 003-F after-record copy | **closed** |
 | `02` 004-F begin | **closed** |
 | `03` callContext / binding / 007 整页 | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `fail-validation`。不改 003-E 产品文件。
+**最终验收：`ACCEPT`。** focused 7/7；003-E 12/12；003-F 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `fail-validation`。不改 003-E 产品文件。
 
 ## 1. 功能与目标
 

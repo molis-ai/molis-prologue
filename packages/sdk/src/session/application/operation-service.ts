@@ -218,6 +218,14 @@ export interface FailOperationValidationInput {
   readonly idempotencyKey: string;
 }
 
+export interface FailProductFunctionPreparationInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly terminalFingerprint: `sha256:${string}`;
+  readonly errorCode: string;
+  readonly idempotencyKey: string;
+}
+
 export interface RetryOperationInput {
   readonly sourceRef: ExactRef<"operation">;
   readonly newOperationId: string;
@@ -297,6 +305,9 @@ export interface OperationCommandPort {
   reconcileAttempt(input: ReconcileAttemptInput): Promise<OperationMutationReceipt>;
   cancel(input: CancelOperationInput): Promise<OperationMutationReceipt>;
   failValidation(input: FailOperationValidationInput): Promise<OperationMutationReceipt>;
+  failProductFunctionPreparation(
+    input: FailProductFunctionPreparationInput,
+  ): Promise<OperationMutationReceipt>;
   retryAsNewOperation(input: RetryOperationInput): Promise<OperationMutationReceipt>;
 }
 
@@ -409,6 +420,21 @@ const EVENT_KIND_BY_COMMAND = Object.freeze({
   "cancel-operation": "operation.cancel",
   "fail-validation": "operation.fail_validation",
 } as const satisfies Partial<Record<OperationCommandKindV1, string>>);
+const PREPARATION_FAIL_CODES = Object.freeze([
+  "FUNCTION_REVISION_UNAVAILABLE",
+  "FUNCTION_NOT_EXECUTABLE",
+  "MODEL_RESOLUTION_FAILED",
+  "FUNCTION_TIMEOUT",
+  "FUNCTION_CANCELLED",
+  "FUNCTION_PREPARE_UNAVAILABLE",
+  "RECONCILIATION_REQUIRED",
+] as const);
+
+function isPreparationFailCode(
+  value: unknown,
+): value is (typeof PREPARATION_FAIL_CODES)[number] {
+  return typeof value === "string" && (PREPARATION_FAIL_CODES as readonly string[]).includes(value);
+}
 
 class OperationServiceError extends Error {
   readonly code: OperationServiceErrorCode;
@@ -1671,6 +1697,118 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const failProductFunctionPreparation = (
+    raw: FailProductFunctionPreparationInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, [
+      "operationRef",
+      "attemptRef",
+      "terminalFingerprint",
+      "errorCode",
+      "idempotencyKey",
+    ]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const attRef = attemptRef(snapshotValue(value, "attemptRef"));
+    const terminalFingerprint = snapshotValue(value, "terminalFingerprint");
+    const errorCode = snapshotValue(value, "errorCode");
+    if (!isDomainFingerprint(terminalFingerprint) || !isPreparationFailCode(errorCode)) invalid();
+    const idempotencyKey = copyIdempotency(value);
+    const payload = Object.freeze({ terminalFingerprint, errorCode });
+    const commandId = sha256Digest(TEXT_ENCODER.encode(
+      `prologue-operation-command-id-v1\0${namespaceDigest}\0${idempotencyKey}`,
+    ));
+    return mutate(opRef.id, async (guard, markCommitted) => {
+      const current = guard.current;
+      if (!current || current.record.operation.ref.id !== opRef.id) fail("OPERATION_NOT_FOUND");
+      const facts = current.record.commandFacts;
+      const lastAttempt = current.record.operation.attempts[current.record.operation.attempts.length - 1];
+      const prior = facts.find((item) => item.commandId === commandId);
+      if (prior) {
+        if (!prior.changedAttemptRef) fail("RECONCILIATION_REQUIRED");
+        const replayBinding: CommandBinding = Object.freeze({
+          kind: "fail-preparation",
+          operationId: opRef.id,
+          operationRevision: prior.committedOperationRef.revision - 1,
+          targetOperationId: null,
+          attemptId: attRef.id,
+          attemptRevision: prior.changedAttemptRef.revision - 1,
+          payload,
+          idempotencyKey,
+        });
+        return replayFromFact(
+          current,
+          prior,
+          "fail-preparation",
+          commandDigests(namespaceDigest, replayBinding).commandFingerprint,
+        );
+      }
+      const binding: CommandBinding = Object.freeze({
+        kind: "fail-preparation",
+        operationId: opRef.id,
+        operationRevision: current.record.operation.ref.revision,
+        targetOperationId: null,
+        attemptId: attRef.id,
+        attemptRevision: lastAttempt !== undefined ? lastAttempt.revision : attRef.revision,
+        payload,
+        idempotencyKey,
+      });
+      const digests = commandDigests(namespaceDigest, binding);
+      const acceptedClock = sampleClock(current);
+      const result = transitionOperation({
+        record: current.record.operation,
+        command: Object.freeze({
+          kind: "fail-preparation" as const,
+          operationRef: opRef,
+          attemptRef: attRef,
+          terminalFingerprint,
+          errorCode,
+          nowMs: acceptedClock.wallTimeMs,
+        }),
+      });
+      if (result.status === "error") {
+        return result.code === "REVISION_CONFLICT"
+          ? fail(result.code, result.currentRevision)
+          : fail(result.code);
+      }
+      if (result.status === "no_change") {
+        return receipt(
+          "no_change",
+          "fail-preparation",
+          digests.commandFingerprint,
+          current.record.operation.ref,
+          project(current.record.operation),
+        );
+      }
+      const proposal = result.value;
+      if (!proposal.changedAttemptRef) fail("RECONCILIATION_REQUIRED");
+      const changedAttemptRef = Object.freeze({
+        kind: "attempt" as const,
+        id: proposal.changedAttemptRef.id,
+        revision: proposal.changedAttemptRef.revision,
+      });
+      const failFact: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1 as const,
+        commandId: digests.commandId,
+        commandFingerprint: digests.commandFingerprint,
+        kind: "fail-preparation" as const,
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...proposal.after.ref }),
+        changedAttemptRef,
+      });
+      const committed = await guard.commit(nextStoredRecord(current, proposal.after, failFact));
+      markCommitted();
+      return receipt(
+        "applied",
+        "fail-preparation",
+        digests.commandFingerprint,
+        committed.record.operation.ref,
+        project(committed.record.operation),
+        changedAttemptRef,
+      );
+    });
+  });
+
   const retryAsNewOperation = (raw: RetryOperationInput): Promise<OperationMutationReceipt> => normalize(async () => {
     const value = readClosedDataObject(raw, ["sourceRef", "newOperationId", "inputFingerprint", "idempotencyKey"], ["allowedOverrideFingerprint"]);
     if (!value) invalid();
@@ -2299,5 +2437,6 @@ export function createOperationApplicationService(input: Readonly<{
     inspectProductFunctionPreparation, recordProductFunctionPreparationStage, finalizeProductFunctionPreparation,
     finalizeProductFunctionPreparationBinding,
     markDispatched, markReceiving, settleAttempt,
-    markAttemptUnknown, reconcileAttempt, cancel, failValidation, retryAsNewOperation, get, list, replayTerminal });
+    markAttemptUnknown, reconcileAttempt, cancel, failValidation, failProductFunctionPreparation,
+    retryAsNewOperation, get, list, replayTerminal });
 }

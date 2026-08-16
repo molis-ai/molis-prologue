@@ -52,6 +52,7 @@ export type OperationCommandKindV1 =
   | "reconcile-attempt"
   | "cancel-operation"
   | "fail-validation"
+  | "fail-preparation"
   | "retry-as-new";
 
 export interface OperationPreparationFinalizeBindingPayloadV1 {
@@ -134,6 +135,7 @@ const COMMAND_KINDS = Object.freeze([
   "reconcile-attempt",
   "cancel-operation",
   "fail-validation",
+  "fail-preparation",
   "retry-as-new",
 ] as const);
 
