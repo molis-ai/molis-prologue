@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-007` 切片 `04-007-H` / `CTR-ITEM-04-029` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `writePreparedInput`：007-G persist 记录经已有 Store begin/append/publish 写成 `preparation_input`。**不覆盖** callContext、recover/read Port、007 整页 |
 | 已完成前置 | `WO-ITEM-04-007-F` / `007-G` / `004-F` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` Domain `producedByAttemptRef` 必须配对 `attemptFenceDigest` | **closed as design**（preparation fence digest 写入已有 `attemptFenceDigest` 字段；不是 dispatch fingerprint） |
 | `04` 05-007 / 04-011 / 12-009 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `result-resource.ts`。不 import `function/**`。
+**最终验收：`ACCEPT`。** focused 6/6；007-G 回归 6/6；007 ResultResource 142/142；007-B bind 28/28；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `result-resource.ts`。不 import `function/**`。不把 write 塞进 `ResultResourceApi` 五方法。
 
 ## 1. 功能与目标
 
@@ -123,7 +125,7 @@ Receipt 闭集：`resourceRef`、`sessionRef`、`operationRef`、`attemptRef`、
 
 ### CTR-ITEM-04-029
 
-**Surface：** `packages/sdk/src/session/application/resource-service.ts#writePreparedInput`。加入 `ResultResourceApi`。无 public facade export。
+**Surface：** `packages/sdk/src/session/application/resource-service.ts#createPreparedInputResourceWriter`。不加入 `ResultResourceApi` 五方法。无 public facade export。
 
 **输入 / 输出：** closed 八键 → frozen receipt 或既有 Resource 错误。
 

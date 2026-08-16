@@ -1615,9 +1615,9 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-029 Prepared-input Store write（007-H）
 
-`WO-ITEM-04-007-H` 冻结 `writePreparedInput`：007-G 记录经已有 Store publish 写成 `preparation_input`。preparation fence 填已有 `attemptFenceDigest`。不走 `bindDispatchedAttempt`。不实现 callContext。
+`WO-ITEM-04-007-H` 已验收 `createPreparedInputResourceWriter`：007-G 记录经已有 Store publish 写成 `preparation_input`。preparation fence 填已有 `attemptFenceDigest`。不走 `bindDispatchedAttempt`。不加入 `ResultResourceApi` 五方法。不实现 callContext。
 
-- **Surface：** `packages/sdk/src/session/application/resource-service.ts#writePreparedInput`。加入 `ResultResourceApi`。无 public facade export。
+- **Surface：** `packages/sdk/src/session/application/resource-service.ts#createPreparedInputResourceWriter`。不加入 `ResultResourceApi` 五方法。无 public facade export。
 - **输入 / 输出：** closed 八键 → frozen receipt（无 ITEM-05 `receiptDigest`）。
 - **稳定错误：** `RESOURCE_INVALID`、`RESOURCE_UNAVAILABLE`、`RESOURCE_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-04-039`。后继 05-007 write Port。

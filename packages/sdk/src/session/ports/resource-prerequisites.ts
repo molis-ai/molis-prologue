@@ -37,6 +37,21 @@ export interface ResultResourceAttemptBindingPort {
   }>): Promise<AttemptResourceFence>;
 }
 
+export interface PreparedAttemptResourceBinding {
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly sessionRef: ExactRef<"session">;
+  readonly preparationFenceDigest: Sha256Digest;
+}
+
+export interface PreparedAttemptBindingPort {
+  bindPreparedAttempt(input: Readonly<{
+    attemptRef: ExactRef<"attempt">;
+    sessionRef: ExactRef<"session">;
+    operationRef: ExactRef<"operation">;
+  }>): Promise<PreparedAttemptResourceBinding>;
+}
+
 export interface ResultResourceClockPort {
   sampleClock(): unknown;
 }
