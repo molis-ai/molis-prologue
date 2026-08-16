@@ -8,7 +8,9 @@ ACT-001 状态表已冻结。签名、projection 与错误以 Contract `1.0.0-dr
 
 `WO-ITEM-27-001-B` 已验收 Domain `quarantinePolicy`：`allow_healthy_records|fail_collection`。未知字面为 `APP_DATA_COLLECTION_INVALID`。quarantine reducer 仍归 001。
 
-`WO-ITEM-27-001-C` 只证明 Domain record `state`：`live|tombstone|quarantined`。未知字面为 `APP_DATA_RECORD_INVALID`。record reducer 仍归 001。
+`WO-ITEM-27-001-C` 已验收 Domain record `state`：`live|tombstone|quarantined`。未知字面为 `APP_DATA_RECORD_INVALID`。record reducer 仍归 001。
+
+`WO-ITEM-27-001-D` 只证明 Domain collection `state`：9 字面闭集。未知字面为 `APP_DATA_COLLECTION_INVALID`。collection reducer 仍归 001。
 
 ### 1.1 ACT-ITEM-27-001 collection state
 

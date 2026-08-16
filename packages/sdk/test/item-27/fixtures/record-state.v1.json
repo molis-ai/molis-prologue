@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-035",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "live",
+      "operation": "record-state",
+      "input": { "state": "live" },
+      "expected": { "status": "ok", "state": "live" }
+    },
+    {
+      "id": "tombstone",
+      "operation": "record-state",
+      "input": { "state": "tombstone" },
+      "expected": { "status": "ok", "state": "tombstone" }
+    },
+    {
+      "id": "quarantined",
+      "operation": "record-state",
+      "input": { "state": "quarantined" },
+      "expected": { "status": "ok", "state": "quarantined" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "record-state",
+      "input": { "state": "deleted" },
+      "expected": { "status": "error", "code": "APP_DATA_RECORD_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "record-state",
+      "input": { "state": "live", "dataClass": "metadata" },
+      "expected": { "status": "error", "code": "APP_DATA_RECORD_INVALID" }
+    }
+  ]
+}

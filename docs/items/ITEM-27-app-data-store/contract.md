@@ -25,7 +25,7 @@ type AppDataClass = "metadata" | "secure_content" | "mixed"; // P0 Domain classi
 type AppDataCollectionState =
   | "registered" | "migration_required" | "migrating"
   | "ready" | "ready_with_quarantine" | "failed"
-  | "purging" | "reconciliation_required" | "purged";
+  | "purging" | "reconciliation_required" | "purged"; // P0 Domain classifyAppDataCollectionStateV1({ collectionState })；未知字面 APP_DATA_COLLECTION_INVALID
 type AppDataRecordState = "live" | "tombstone" | "quarantined"; // P0 Domain classifyAppDataRecordStateV1({ state })；未知字面 APP_DATA_RECORD_INVALID
 type AppDataQuarantinePolicy = "allow_healthy_records" | "fail_collection"; // P0 Domain classifyAppDataQuarantinePolicyV1({ quarantinePolicy })；未知字面 APP_DATA_COLLECTION_INVALID
 type AppDataClockMs = number; // integer, not -0, 0..Number.MAX_SAFE_INTEGER
@@ -3171,13 +3171,23 @@ Test double 仅可使用 project-owned synthetic fixture、deterministic clock/i
 
 ### CTR-ITEM-27-016 Record-state domain（001-C）
 
-`WO-ITEM-27-001-C` 只拥有 `classifyAppDataRecordStateV1` 的三字面。不实现 record reducer、Host 或 008/009 整页。
+`WO-ITEM-27-001-C` 已验收 `classifyAppDataRecordStateV1` 的三字面。不实现 record reducer、Host 或 008/009 整页。
 
 - **Surface：** `packages/sdk/src/app-data/domain/record-state.ts#classifyAppDataRecordStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `APP_DATA_RECORD_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-27-035`。后继 001 record parser。
 - **版本：** `1`。record reducer / 008 / 009 整页进入本切片为 breaking。
+
+### CTR-ITEM-27-017 Collection-state domain（001-D）
+
+`WO-ITEM-27-001-D` 只拥有 `classifyAppDataCollectionStateV1` 的 9 字面。不实现 collection reducer、Host 或 008/009 整页。
+
+- **Surface：** `packages/sdk/src/app-data/domain/collection-state.ts#classifyAppDataCollectionStateV1`。无 public export。
+- **输入 / 输出：** closed `{ collectionState }` → frozen `{ collectionState }`。
+- **稳定错误：** `APP_DATA_COLLECTION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-27-036`。后继 001 collection parser。
+- **版本：** `1`。collection reducer / 008 / 009 整页进入本切片为 breaking。
 
 ## 4. Global invariants
 
