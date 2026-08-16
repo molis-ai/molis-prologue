@@ -304,7 +304,7 @@ interface MemoryDeleteReceipt {
 interface MemoryScopeDeletePrepareInput {
   scope: MemoryScope;
   expectedScopeRevision: number;
-  reason: "owner-request" | "scope-retention" | "policy-expiry";
+  reason: "owner-request" | "scope-retention" | "policy-expiry"; // P0 Domain classifyMemoryScopeDeleteReasonV1({ reason })；未知字面 MEMORY_INVALID_INPUT
   deadlineAt: string;
   idempotencyKey: string;
   abortSignal?: AbortSignal;
@@ -638,5 +638,15 @@ interface MemoryCandidateMutation {
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-013`。后继 001 purge。
 - **版本：** `1`。转移表/purge/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-017 Memory scope-delete reason domain（001-F）
+
+`WO-ITEM-19-001-F` 只拥有 `classifyMemoryScopeDeleteReasonV1` 的三字面。不实现 scope 或 purge。
+
+- **Surface：** `packages/sdk/src/memory/domain/scope-delete-reason.ts#classifyMemoryScopeDeleteReasonV1`。无 public export。
+- **输入 / 输出：** closed `{ reason }` → frozen `{ reason }`。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-014`。后继 001 scope-delete。
+- **版本：** `1`。scope/purge/fingerprint/001 整页进入本切片为 breaking。
 
 Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。
