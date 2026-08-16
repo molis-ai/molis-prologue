@@ -20,6 +20,7 @@
 | 4 | [WO-ITEM-04-002-A](./work-orders/WO-ITEM-04-002-A.md) | `ready` | `done` |
 | 5 | [WO-ITEM-04-002](./work-orders/WO-ITEM-04-002.md) | `ready` | `done` |
 | 6 | [WO-ITEM-04-003](./work-orders/WO-ITEM-04-003.md) | `ready` | `done` |
+| 6B | [WO-ITEM-04-003-B](./work-orders/WO-ITEM-04-003-B.md) | `ready` | `ready` |
 | 7 | [WO-ITEM-04-001-B](./work-orders/WO-ITEM-04-001-B.md) | `ready` | `done` |
 | 7C | [WO-ITEM-04-001-C](./work-orders/WO-ITEM-04-001-C.md) | `ready` | `done` |
 | 7D | [WO-ITEM-04-001-D](./work-orders/WO-ITEM-04-001-D.md) | `ready` | `done` |
@@ -47,6 +48,8 @@
 WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004、WO-ITEM-04-005、WO-ITEM-04-006、WO-ITEM-04-007 与 WO-ITEM-04-008 均已 `done/accepted`：Session durable claim、pure Operation/Attempt aggregate、Domain inventory correction、durable Operation application/repository、canonical event journal、subscription/backpressure、ResultResource semantic lifecycle 与 retention/purge/GC 均已闭合。
 
 `WO-ITEM-04-003` 已 `ready / done / accepted`：单一Operation aggregate（Attempt内嵌）、Attempt唯一validator、pure transition/projector、terminal/reconcile与安全retry已通过exact 36-case与独立Sol终验。durable idempotency/lease/CAS仍严格留给WO-004。
+
+`WO-ITEM-04-003-B` 已冻为 `ready / ready`：纯 Domain `classifyOperationKindV1`（7 字面）。不实现 aggregate / 转移表 / Host。不把 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

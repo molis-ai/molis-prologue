@@ -6,6 +6,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-001-D` 已验收 Domain `state`：`active|archived|purging|purged`。未知字面为 `SESSION_INVALID`。转移表 / purge 仍归 001。
 
+`WO-ITEM-04-003-B` 只证明 Domain operation `kind`：7 字面闭集。未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-04-001 | Happy path | Runtime-derived owner创建encrypted/ephemeral Session、typed Operation、Attempt、大结果 | pure Session core先产出active revision-1 immutable record；encrypted绑定opaque SecureContent ref、ephemeral无key ref；P0 projection固定title absent/tags[]/favorite=false；terminal/resource/usage各由自身aggregate原子提交，producer随后提供immutable safe event intent，ACT-005 eventual journal sequence可精确关联且滞后不回滚business fact；正文只在resource |

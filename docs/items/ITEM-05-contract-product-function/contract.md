@@ -851,7 +851,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-016 Contract-direction domain（001-B）
 
-`WO-ITEM-05-001-B` 只拥有 `classifyContractDirectionV1` 的二字面。不实现 compiler、fingerprint 或 007 整页。
+`WO-ITEM-05-001-B` 已验收 `classifyContractDirectionV1` 的二字面。不实现 compiler、fingerprint 或 007 整页。
 
 - **Surface：** `packages/sdk/src/function/domain/contract-direction.ts#classifyContractDirectionV1`。无 public export。
 - **输入 / 输出：** closed `{ direction }` → frozen `{ direction }`。

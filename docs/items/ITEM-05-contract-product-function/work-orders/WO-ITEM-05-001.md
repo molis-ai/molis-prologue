@@ -13,7 +13,7 @@
 
 **当前结论：`ready / done`，实现已经验收。** 本任务唯一 production import 是 ITEM-02 已 accepted 的同步 `sha256Digest`；它不消费 ITEM-06 Admin source。`WO-ITEM-06-002`～`004` 只服务后续 Contract Admin/query/delete 编排，不是本 pure compiler 的开工前置。
 
-**实现验收：** 四文件 allowlist 已完成并经独立复审接受。Focused Vitest 6/6 与 strict TypeScript 均通过；nested/indirect `$ref` cycle、cycle source path、Proxy/revoked safe error、all-own-key descriptor preflight、non-enumerable extra/accessor rejection与独立 literal/Node SHA oracle均已由实际测试覆盖。执行状态据此更新为 `done`。独立切片 [`WO-ITEM-05-001-B`](./WO-ITEM-05-001-B.md) 只做 `direction` 二字面。本页状态不变。不得把 007 整页标 ready。
+**实现验收：** 四文件 allowlist 已完成并经独立复审接受。Focused Vitest 6/6 与 strict TypeScript 均通过；nested/indirect `$ref` cycle、cycle source path、Proxy/revoked safe error、all-own-key descriptor preflight、non-enumerable extra/accessor rejection与独立 literal/Node SHA oracle均已由实际测试覆盖。执行状态据此更新为 `done`。独立切片 [`WO-ITEM-05-001-B`](./WO-ITEM-05-001-B.md) 已验收 `direction` 二字面。本页状态不变。不得把 007 整页标 ready。
 
 ## 1. 功能与目标
 

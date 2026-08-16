@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-001` 切片 `05-001-B` / `CTR-ITEM-05-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyContractDirectionV1`：闭集 `{ direction }`。**不覆盖** compiler、fingerprint、007 整页 |
 | 已完成前置 | `WO-ITEM-05-001` / `001-A` `done/accepted`。本刀不调用它们，也不改 `contract.ts` |
@@ -22,7 +22,9 @@
 | `03` 007 prepare / run | **out of scope** |
 | `04` 12-005 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 007 整页。本页只冻 `direction` 同步分类。
+**最终验收：`ACCEPT`。** focused 7/7；001 schema 回归 6/6；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 compiler / fingerprint / Host。不得把 007 整页标 ready。未知字面（含 `inout`）与 extra-key 只发 `CONTRACT_DIRECTION_INVALID`。
 
 ## 1. 功能与目标
 
