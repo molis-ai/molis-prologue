@@ -7,13 +7,15 @@
 | Item / Action | `ITEM-24` / `ACT-ITEM-24-009` 第二刀（drift-safe receipt） |
 | Design anchor / revision | `secret-scan-receipt-v1` / `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | CTR-010.2 / CTR-013 子集；BEH-009 |
 | 前置 | 009-A `done/accepted` |
 | 迁移分类 | `借鉴` 009-A classify + kernel `sha256Digest`；vendor copy=`0` |
 
-**可开始开发。** 不得把 009 整页标 ready。不得实现 ITEM-13 写闸。
+**最终验收：`ACCEPT`。** focused 7/7；009-A 回归 8/8；主 Session scoped self-review Blocker/P1=`0/0`。无 ITEM-13 / Port / Date。009 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得把 009 整页标 ready。不得实现 ITEM-13 写闸。
 
 ## 0. Blockers
 

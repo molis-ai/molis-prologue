@@ -64,6 +64,8 @@ ACT-ITEM-24-009-A 只交付 `classifySecretScanV1`：普通正文 `allow`，高�
 
 ACT-ITEM-24-009-B 在 classify 之后签发 Memory receipt：三 fingerprint、稳定 `ref`、`expiresAtMs` 字符串。content 漂移必须重扫。不查 Grant，不写 ITEM-13。控制顺序见 CTR-ITEM-24-010.2。
 
+ACT-ITEM-24-002-C 用 `createMemorySecretScanner().scan` 包装 009-B issuer。不读文件系统，不实现 ITEM-13。
+
 ### BEH-ITEM-24-010 — requirement-aware release gate
 
 Given 任一 P0 只有 plan 范围、缺 owner/CTR/BEH/非 `incomplete` WO/implementation/passed 必跑命令，或 Mock 被用来替代真实 Host，When 运行 M8 direct release check，Then 稳定 fail 并列出 exact gap。Given P1/P2 明确 gated/deferred/not_required，Then 保留 disposition 而不误报 implemented；相同 current docs/code/test/Git inputs 重复运行产生 byte-stable rows/digest。
