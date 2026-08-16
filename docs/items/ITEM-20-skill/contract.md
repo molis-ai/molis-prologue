@@ -606,7 +606,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-024 Skill origin domain（001-K）
 
-`WO-ITEM-20-001-K` 只拥有 `classifySkillOriginV1` 的三字面。不实现 source I/O 或 git pack。
+`WO-ITEM-20-001-K` 已验收 `classifySkillOriginV1` 的三字面。不实现 source I/O 或 git pack。
 
 - **Surface：** `packages/sdk/src/skill/domain/origin.ts#classifySkillOriginV1`。无 public export。
 - **输入 / 输出：** closed `{ origin }` → frozen `{ origin }`。

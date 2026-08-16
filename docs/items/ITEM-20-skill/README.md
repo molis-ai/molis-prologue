@@ -25,7 +25,7 @@
 | 1H | [WO-ITEM-20-001-H](./work-orders/WO-ITEM-20-001-H.md) | `ready` | `done` |
 | 1I | [WO-ITEM-20-001-I](./work-orders/WO-ITEM-20-001-I.md) | `ready` | `done` |
 | 1J | [WO-ITEM-20-001-J](./work-orders/WO-ITEM-20-001-J.md) | `ready` | `done` |
-| 1K | [WO-ITEM-20-001-K](./work-orders/WO-ITEM-20-001-K.md) | `ready` | `ready` |
+| 1K | [WO-ITEM-20-001-K](./work-orders/WO-ITEM-20-001-K.md) | `ready` | `done` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -63,4 +63,4 @@
 
 `WO-ITEM-20-001-J` 已 `ready / done / accepted`：纯 Domain `classifyFiniteStepBindingFromV1`（`args|step`）。focused 8/8，001-I 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-20-021`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
-`WO-ITEM-20-001-K` 已冻为 `ready / ready`：纯 Domain `classifySkillOriginV1`（`app|directory|git-pack`）。不把 001 整页或 10-002 / 08-004 标 ready。source I/O / git pack 仍 blocked。
+`WO-ITEM-20-001-K` 已 `ready / done / accepted`：纯 Domain `classifySkillOriginV1`（`app|directory|git-pack`）。focused 8/8，001-J 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-20-022`。不得把 001 整页或 10-002 / 08-004 标 ready。

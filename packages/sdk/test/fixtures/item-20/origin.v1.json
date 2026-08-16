@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-022",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "app",
+      "operation": "origin",
+      "input": { "origin": "app" },
+      "expected": { "status": "ok", "origin": "app" }
+    },
+    {
+      "id": "directory",
+      "operation": "origin",
+      "input": { "origin": "directory" },
+      "expected": { "status": "ok", "origin": "directory" }
+    },
+    {
+      "id": "git-pack",
+      "operation": "origin",
+      "input": { "origin": "git-pack" },
+      "expected": { "status": "ok", "origin": "git-pack" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "origin",
+      "input": { "origin": "git" },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "origin",
+      "input": { "origin": "app", "grant": true },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}

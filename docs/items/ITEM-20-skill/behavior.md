@@ -24,7 +24,7 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-J` 已验收 Domain binding `from`：`args|step`。未知 kind 为 `SKILL_INVALID_MANIFEST`。pointer / DAG 仍归 001 整页。
 
-`WO-ITEM-20-001-K` 只证明 Domain register `origin`：`app|directory|git-pack`。未知字面为 `SKILL_INVALID_MANIFEST`。source I/O / git pack 仍归 001 整页。
+`WO-ITEM-20-001-K` 已验收 Domain register `origin`：`app|directory|git-pack`。未知字面为 `SKILL_INVALID_MANIFEST`。source I/O / git pack 仍归 001 整页。
 
 ### BEH-ITEM-20-001 — happy path
 

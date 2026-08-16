@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-K` / `CTR-ITEM-20-024` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifySkillOriginV1`：闭集 `{ origin }`。**不覆盖** source walk、git pack、Host network、fingerprint |
 | 已完成前置 | `WO-ITEM-20-001-A`～`001-J` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` Host network / `SKILL_MODE_UNAVAILABLE` | **out of scope** |
 | `04` 10-002 / 08-004 / 20-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `origin` 同步分类。不发明 source walk 或 pack resolve。
+**最终验收：`ACCEPT`。** focused 8/8；001-J 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 source I/O / git pack / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。未知字面一律 `SKILL_INVALID_MANIFEST`，不发明 `SKILL_ORIGIN_INVALID`，不发 `SKILL_MODE_UNAVAILABLE`。
 
 ## 1. 功能与目标
 
