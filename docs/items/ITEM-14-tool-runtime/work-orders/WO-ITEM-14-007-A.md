@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-14` / `ACT-ITEM-14-007` 切片 `14-007-A` / `CTR-ITEM-14-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `classifyToolOutputPlacementV1`：inline vs ResultResource。**不覆盖** AskUser、Pending、observation persist |
 | 已完成前置 | `WO-ITEM-14-001` / `003`（003-A）`done/accepted`。CTR-ITEM-14-008 已写明 32KiB / binary |
@@ -22,7 +22,9 @@
 | `03` ResultResource persist / 04 journal | **out of scope** |
 | `04` 007 整页 projector + observation | **out of scope** |
 
-**不可开始** 007 整页。本页只冻脚本 output facts 的同步放置。
+**最终验收：`ACCEPT`。** focused 9/9；004-A 回归 11/11；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 AskUser / Pending / Resource persist。不得把 007 / 10-002 / 13-004 整页标 ready。json/text 未过 schema/redaction 不得 inline。
 
 ## 1. 功能与目标
 

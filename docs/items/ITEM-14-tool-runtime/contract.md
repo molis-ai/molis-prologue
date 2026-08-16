@@ -394,7 +394,7 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ## CTR-ITEM-14-017 Output placement domain（007-A）
 
-`WO-ITEM-14-007-A` 只拥有 `classifyToolOutputPlacementV1` 的 inline/resource 判定。不实现 AskUser 或 Resource persist。
+`WO-ITEM-14-007-A` 已验收 `classifyToolOutputPlacementV1` 的 inline/resource 判定。不实现 AskUser 或 Resource persist。
 
 - **Surface：** `packages/sdk/src/tool/domain/output-placement.ts#classifyToolOutputPlacementV1`。无 public export。
 - **输入 / 输出：** closed `{ kind, bytes, schemaOk, redacted }` → frozen `{ placement }`。

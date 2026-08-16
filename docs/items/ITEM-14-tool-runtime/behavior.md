@@ -22,7 +22,7 @@ ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-misma
 
 `WO-ITEM-14-004-A` 已验收 Domain 波次分类：两读可并行、同 lock / serial FIFO、不回填更早波次。dispatch / occurredAt / sibling cancel 仍归 004 整页。
 
-`WO-ITEM-14-007-A` 只证明 Domain 输出放置：32KiB inline、超限/binary 进 resource、schema/redaction 失败不 inline。AskUser / persist 仍归 007 整页。
+`WO-ITEM-14-007-A` 已验收 Domain 输出放置：32KiB inline、超限/binary 进 resource、schema/redaction 失败不 inline。AskUser / persist 仍归 007 整页。
 
 ## Builtin-specific safety
 
