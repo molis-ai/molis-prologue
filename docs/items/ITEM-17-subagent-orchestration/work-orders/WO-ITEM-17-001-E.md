@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-E` / `CTR-ITEM-17-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `M5` |
 | 覆盖 | 纯 Domain `classifyBranchStateV1`：闭集 `{ state }`。**不覆盖** promote、persist、001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-A`～`001-D` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-A～D / 001 整页 spawn | **out of scope** |
 | `04` 10-002 / 08-004 / 17-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `state` 同步分类。不发明 promote 或 persist。
+**最终验收：`ACCEPT`。** focused 8/8；001-D 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 promote / persist / selected refs。不得把 001 整页或 10-002 / 08-004 标 ready。未知字面与 extra-key 只发 `SUBAGENT_ASSIGNMENT_INVALID`。
 
 ## 1. 功能与目标
 

@@ -38,7 +38,7 @@ child effective capability 必须满足 `childEffective ⊆ parentFrozen ∩ req
       schemaVersion: 1;
       childRef: ExactRef<"subagent-run">;
       assignmentRef: ExactRef<"task-assignment">;
-      outcome: "completed" | "failed" | "cancelled" | "reconciliation_required";
+      outcome: "completed" | "failed" | "cancelled" | "reconciliation_required"; // P0 Domain classifySubagentResultOutcomeV1({ outcome })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
       summary?: string;
       structuredResultRef?: ExactRef<"result-resource">;
       evidenceRefs: readonly ExactRef<"evidence">[];
@@ -201,13 +201,23 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ## CTR-ITEM-17-023 Branch state domain（001-E）
 
-`WO-ITEM-17-001-E` 只拥有 `classifyBranchStateV1` 的三字面。不实现 promote 或 persist。
+`WO-ITEM-17-001-E` 已验收 `classifyBranchStateV1` 的三字面。不实现 promote 或 persist。
 
 - **Surface：** `packages/sdk/src/subagent/domain/branch-state.ts#classifyBranchStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-017`。后继 012 branch。
 - **版本：** `1`。promote/persist/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-17-024 Subagent result-outcome domain（001-F）
+
+`WO-ITEM-17-001-F` 只拥有 `classifySubagentResultOutcomeV1` 的四字面。不实现 envelope persist 或 redaction。
+
+- **Surface：** `packages/sdk/src/subagent/domain/result-outcome.ts#classifySubagentResultOutcomeV1`。无 public export。
+- **输入 / 输出：** closed `{ outcome }` → frozen `{ outcome }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-018`。后继 005 parent result。
+- **版本：** `1`。persist/redaction/001 整页进入本切片为 breaking。
 
 ## 完整 public / port signatures
 

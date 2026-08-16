@@ -8,7 +8,9 @@
 
 `WO-ITEM-17-001-D` 已验收 Domain intervention `permissionImpact`：`none|narrowing`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。intervention persist / fingerprint 仍归 011 / 001 整页。
 
-`WO-ITEM-17-001-E` 只证明 Domain branch `state`：`active|promoted|archived`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。promote / persist 仍归 012 / 001 整页。
+`WO-ITEM-17-001-E` 已验收 Domain branch `state`：`active|promoted|archived`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。promote / persist 仍归 012 / 001 整页。
+
+`WO-ITEM-17-001-F` 只证明 Domain result `outcome`：`completed|failed|cancelled|reconciliation_required`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。envelope persist / redaction 仍归 005 / 001 整页。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
