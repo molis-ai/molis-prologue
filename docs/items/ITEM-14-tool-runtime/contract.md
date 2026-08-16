@@ -171,7 +171,7 @@ Proposal Tool prepare产生bounded preview/ref/effect，不执行target effect�
 
 ## CTR-ITEM-14-005 Scheduler
 
-同turn calls获`logicalIndex`按model call order。Prepared adapter解析internal resource lock keys（caller不可伪造）。无冲突且manifest parallel可并行；serial或同lock key严格FIFO。Completion event有occurredAt和logicalIndex；transcript observations按logicalIndex commit。Sibling失败默认不取消其他无依赖call；Operation显式`cancel-siblings` policy除外且不撤销已dispatch effect。
+同turn calls获`logicalIndex`按model call order。Prepared adapter解析internal resource lock keys（caller不可伪造）。无冲突且manifest parallel可并行；serial或同lock key严格FIFO。Completion event有occurredAt和logicalIndex；transcript observations按logicalIndex commit。Sibling失败默认不取消其他无依赖call；Operation显式`cancel-siblings` policy除外且不撤销已dispatch effect。P0 Domain `classifyToolSiblingCancelV1({ siblingFailurePolicy, siblings })`：`siblingFailurePolicy ∈ continue | cancel-siblings`。`continue` 即本段已写的「默认不取消」。缺字段、extra-key、未知字面一律 `TOOL_SCHEDULE_INPUT_INVALID`。不发明 `TOOL_SIBLING_POLICY_INVALID`。`cancel-siblings` 只把 `dispatched=false` 的 `ref` 写入 `cancelRefs`；`dispatched=true` 永不进入。本刀不读依赖图、不算 fingerprint、不 dispatch。
 
 ## CTR-ITEM-14-006 Web fetch
 
@@ -411,3 +411,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `TOOL_CALL_INPUT_INVALID`、`TOOL_CALL_INVALID_TRANSITION`。
 - **Mock / 消费方：** focused `FX-ITEM-14-012`。后继 003 Host execute。
 - **版本：** `1`。Host/fence/10-002 进入本切片为 breaking。
+
+## CTR-ITEM-14-019 Tool sibling-cancel domain（004-B）
+
+`WO-ITEM-14-004-B` 只拥有 `classifyToolSiblingCancelV1` 的 sibling cancel 表。不实现 dispatch、Clock 或 fingerprint 复验。
+
+- **Surface：** `packages/sdk/src/tool/domain/sibling-cancel.ts#classifyToolSiblingCancelV1`。无 public export。
+- **输入 / 输出：** closed `{ siblingFailurePolicy, siblings }` → frozen `{ cancelRefs }`。
+- **稳定错误：** `TOOL_SCHEDULE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-14-013`。后继 004 scheduler。
+- **版本：** `1`。dispatch/fingerprint/004 整页进入本切片为 breaking。
