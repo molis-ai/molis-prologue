@@ -13,6 +13,8 @@
 
 **不可开始开发。** P0 Usage不是可丢弃analytics埋点，而是一次可能计费Attempt的immutable canonical fact。它必须保留reported/estimated/unknown的真实来源、调用时冻结的Model/price、exact Operation/Attempt关系和稳定cost unknown原因；同时不能成为第二Operation owner，也不能因usage storage失败把已确定的Model业务结果改写为失败。
 
+独立切片 [`WO-ITEM-03-013-A`](./WO-ITEM-03-013-A.md) 只做 Domain cost 预检。**本页仍 `incomplete/blocked`，不得标 ready。**
+
 ### Source blocker
 
 | Blocker | 当前缺口 | 唯一 owner | 最小修订与解锁条件 |
