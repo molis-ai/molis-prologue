@@ -46,7 +46,7 @@ Given Hook 执行触发另一个受 Hook 管理的动作，When达到配置深�
 
 `WO-ITEM-15-001-C` 已验收 Domain 重入：depth 硬顶 8、同 `hookRef+eventRef` cycle 立即失败。bus 仍归 001 整页。
 
-`WO-ITEM-15-001-D` 只证明 Domain handler failure 表：`timeout|throw`。Pre/SessionStart fail-closed；post/end/stop 独立 receipt。未登记 event/policy 为 `HOOK_EVENT_UNSUPPORTED`。block/rewrite / bus 仍归 001-A / 001 整页。
+`WO-ITEM-15-001-D` 已验收 Domain handler failure 表：`timeout|throw`。Pre/SessionStart fail-closed；post/end/stop 独立 receipt。未登记 event/policy 为 `HOOK_EVENT_UNSUPPORTED`。block/rewrite / bus 仍归 001-A / 001 整页。
 
 ## BEH-ITEM-15-011 Session/Stop lifecycle
 

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-15-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "pretool-timeout-fail-closed",
+      "operation": "failure-policy",
+      "input": { "eventType": "PreToolUse", "failureKind": "timeout" },
+      "expected": {
+        "status": "ok",
+        "failClosed": true,
+        "independentFailedReceipt": false,
+        "stopChain": true
+      }
+    },
+    {
+      "id": "post-throw-independent",
+      "operation": "failure-policy",
+      "input": { "eventType": "PostToolUse", "failureKind": "throw" },
+      "expected": {
+        "status": "ok",
+        "failClosed": false,
+        "independentFailedReceipt": true,
+        "stopChain": false
+      }
+    },
+    {
+      "id": "unknown-event",
+      "operation": "failure-policy",
+      "input": { "eventType": "UserPromptSubmit", "failureKind": "timeout" },
+      "expected": { "status": "error", "code": "HOOK_EVENT_UNSUPPORTED" }
+    },
+    {
+      "id": "unknown-failure-kind",
+      "operation": "failure-policy",
+      "input": { "eventType": "PreToolUse", "failureKind": "crash" },
+      "expected": { "status": "error", "code": "HOOK_EVENT_UNSUPPORTED" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "failure-policy",
+      "input": {
+        "eventType": "PreToolUse",
+        "failureKind": "timeout",
+        "grant": true
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    }
+  ]
+}

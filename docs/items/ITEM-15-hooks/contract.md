@@ -429,7 +429,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 ## CTR-ITEM-15-018 Hook failure-policy domain（001-D）
 
-`WO-ITEM-15-001-D` 只拥有 `classifyHookFailurePolicyV1` 的 timeout/throw 表投影。不实现 bus 或 outcome。
+`WO-ITEM-15-001-D` 已验收 `classifyHookFailurePolicyV1` 的 timeout/throw 表投影。不实现 bus 或 outcome。
 
 - **Surface：** `packages/sdk/src/hooks/domain/hook-failure-policy.ts#classifyHookFailurePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ eventType, failureKind }` → frozen `{ failClosed, independentFailedReceipt, stopChain }`。
