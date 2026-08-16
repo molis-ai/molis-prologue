@@ -26,7 +26,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-E` 已验收 Domain `checkDeadline`：`now < expires` 为 `active`，否则 `expired`。形状非法为 `OPERATION_INVALID`。Clock / timer 仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-F` 冻结 Application ProductFunction `begin` 一次 CAS：closed 七键 → 一次 Clock + 一次 store commit 写入 004-D after-record（Operation `running` rev 2 + Attempt `prepared` ordinal 1；envelope rev 1 + 两条 fact）。same key replay；不同 key 冲突。形状非法为 `OPERATION_INVALID`。callContext / recordStage / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-F` 已验收 Application ProductFunction `begin` 一次 CAS：closed 七键 → 一次 Clock + 一次 store commit 写入 004-D after-record（Operation `running` rev 2 + Attempt `prepared` ordinal 1；envelope rev 1 + 两条 fact）。same key replay；不同 key 冲突。形状非法为 `OPERATION_INVALID`。callContext / recordStage / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

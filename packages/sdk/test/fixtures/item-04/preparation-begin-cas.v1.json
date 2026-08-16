@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-038",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-begin",
+      "operation": "preparation-begin-cas",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+        "operationId": "pfop:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+        "attemptId": "pfat:08c6084574947972835c6033d0fa4f6fa06a421393e370a16ebe17a4c66f3fcd",
+        "commandFingerprint": "sha256:ff28b79f00fd5627df0a8e2617e6200a8535ccaaba5cdd4d134806d2a4441628",
+        "inputValueFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "operationTotalMs": 30000,
+        "idempotencyKey": "pfp:operation:5f67b07d1fcaddd05b84395312de05ae0420c40b5a48e6be8e2e98cda2c89070"
+      },
+      "expected": {
+        "result": "ok",
+        "disposition": "applied",
+        "commandKind": "prepare-attempt",
+        "operationState": "running",
+        "attemptState": "prepared",
+        "attemptOrdinal": 1,
+        "operationRevision": 2,
+        "aggregateRevision": 1,
+        "factCount": 2,
+        "factKinds": ["prepare-operation", "prepare-attempt"],
+        "clockCalls": 1,
+        "commitCalls": 1
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "preparation-begin-cas",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+        "operationId": "pfop:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+        "attemptId": "pfat:08c6084574947972835c6033d0fa4f6fa06a421393e370a16ebe17a4c66f3fcd",
+        "commandFingerprint": "sha256:ff28b79f00fd5627df0a8e2617e6200a8535ccaaba5cdd4d134806d2a4441628",
+        "inputValueFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "operationTotalMs": 30000,
+        "idempotencyKey": "pfp:operation:5f67b07d1fcaddd05b84395312de05ae0420c40b5a48e6be8e2e98cda2c89070",
+        "execute": true
+      },
+      "expected": {
+        "result": "error",
+        "code": "OPERATION_INVALID",
+        "clockCalls": 0,
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "same-key-replay",
+      "operation": "preparation-begin-cas",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+        "operationId": "pfop:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+        "attemptId": "pfat:08c6084574947972835c6033d0fa4f6fa06a421393e370a16ebe17a4c66f3fcd",
+        "commandFingerprint": "sha256:ff28b79f00fd5627df0a8e2617e6200a8535ccaaba5cdd4d134806d2a4441628",
+        "inputValueFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "operationTotalMs": 30000,
+        "idempotencyKey": "pfp:operation:5f67b07d1fcaddd05b84395312de05ae0420c40b5a48e6be8e2e98cda2c89070"
+      },
+      "expected": {
+        "result": "ok",
+        "disposition": "replayed",
+        "commandKind": "prepare-attempt",
+        "operationState": "running",
+        "attemptState": "prepared",
+        "attemptOrdinal": 1,
+        "operationRevision": 2,
+        "aggregateRevision": 1,
+        "factCount": 2,
+        "factKinds": ["prepare-operation", "prepare-attempt"],
+        "clockCalls": 0,
+        "commitCalls": 0
+      }
+    }
+  ]
+}

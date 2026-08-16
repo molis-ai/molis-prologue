@@ -1604,7 +1604,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-028 Preparation begin CAS application（004-F）
 
-`WO-ITEM-04-004-F` 冻结 `beginProductFunctionPreparation`：一次 Clock + 一次 CAS 提交 004-D after-record。不实现 callContext、recordStage 或 007 整页。
+`WO-ITEM-04-004-F` 已验收 `beginProductFunctionPreparation`：一次 Clock + 一次 CAS 提交 004-D after-record。不实现 callContext、recordStage 或 007 整页。
 
 - **Surface：** `packages/sdk/src/session/application/operation-service.ts#beginProductFunctionPreparation`。加入 `OperationCommandPort`。无 public facade export。
 - **输入 / 输出：** closed 七键 → `OperationMutationReceipt`。

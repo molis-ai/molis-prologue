@@ -560,7 +560,10 @@ function copyEnvelope(
   const revision = snapshotValue(refSnapshot, "revision") as number;
   const bytes = canonicalBytes(record);
   if (
-    revision !== record.operation.ref.revision ||
+    !Number.isInteger(revision) ||
+    Object.is(revision, -0) ||
+    revision < 1 ||
+    revision > record.operation.ref.revision ||
     id !== record.operation.ref.id ||
     sha256Digest(bytes) !== valueDigest
   ) {
@@ -632,6 +635,9 @@ function sameRetainedFacts(
   previous: readonly OperationCommandFactV1[],
   next: readonly OperationCommandFactV1[],
 ): boolean {
+  if (previous.length === 0) {
+    return next.length === 1 || next.length === 2;
+  }
   if (next.length !== previous.length + 1) {
     return false;
   }
@@ -802,10 +808,15 @@ export function createOperationRepository(input: Readonly<{
       const next = copyStoredRecord(nextValue);
       const previousRevision = current?.ref.revision ?? 0;
       const previousFacts = current?.record.commandFacts ?? Object.freeze([]);
+      const previousDomainRevision = current?.record.operation.ref.revision ?? 0;
+      const addedFacts = next ? next.commandFacts.length - previousFacts.length : 0;
       if (
         !next ||
         next.operation.ref.id !== operationId ||
-        next.operation.ref.revision !== previousRevision + 1 ||
+        addedFacts < 1 ||
+        addedFacts > (previousFacts.length === 0 ? 2 : 1) ||
+        next.operation.ref.revision !== previousDomainRevision + addedFacts ||
+        next.operation.ref.revision !== next.commandFacts.length ||
         !sameRetainedFacts(previousFacts, next.commandFacts)
       ) {
         throw createRuntimeHostError("STORAGE_CORRUPT");

@@ -42,6 +42,8 @@ import {
   type OperationSnapshot,
   type OperationState,
 } from "../domain/operation.js";
+import { compileProductFunctionPreparationBeginIntentV1 } from "../domain/preparation-begin-intent.js";
+import { proposeProductFunctionPreparationBeginV1 } from "../domain/preparation-begin-proposal.js";
 import { validateOperationRef } from "../domain/operation-ref.js";
 import {
   validateCanonicalEventIntent,
@@ -70,6 +72,16 @@ export interface PrepareAttemptInput {
   readonly operationRef: ExactRef<"operation">;
   readonly attemptId: string;
   readonly safeRetryFingerprint?: `sha256:${string}`;
+  readonly idempotencyKey: string;
+}
+
+export interface BeginProductFunctionPreparationInput {
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationId: string;
+  readonly attemptId: string;
+  readonly commandFingerprint: `sha256:${string}`;
+  readonly inputValueFingerprint: `sha256:${string}`;
+  readonly operationTotalMs: number;
   readonly idempotencyKey: string;
 }
 
@@ -203,6 +215,7 @@ export type OperationTerminalProjection =
 export interface OperationCommandPort {
   prepare(input: PrepareOperationInput): Promise<OperationMutationReceipt>;
   prepareAttempt(input: PrepareAttemptInput): Promise<OperationMutationReceipt>;
+  beginProductFunctionPreparation(input: BeginProductFunctionPreparationInput): Promise<OperationMutationReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
   settleAttempt(input: SettleAttemptInput): Promise<OperationMutationReceipt>;
@@ -1189,6 +1202,167 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const beginProductFunctionPreparation = (
+    raw: BeginProductFunctionPreparationInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const compiled = compileProductFunctionPreparationBeginIntentV1(raw);
+    if (compiled.status !== "ok") invalid();
+    const intent = compiled.value;
+    const closedIntent = Object.freeze({
+      sessionRef: intent.sessionRef,
+      operationId: intent.operationId,
+      attemptId: intent.attemptId,
+      commandFingerprint: intent.commandFingerprint,
+      inputValueFingerprint: intent.inputValueFingerprint,
+      operationTotalMs: intent.operationTotalMs,
+      idempotencyKey: intent.idempotencyKey,
+    });
+    const prepareBinding: CommandBinding = Object.freeze({
+      kind: "prepare-operation",
+      operationId: intent.operationId,
+      operationRevision: 0,
+      targetOperationId: null,
+      attemptId: null,
+      attemptRevision: null,
+      payload: Object.freeze({
+        inputFingerprint: intent.inputValueFingerprint,
+        kind: "product_function",
+        sessionRef: intent.sessionRef,
+      }),
+      idempotencyKey: intent.idempotencyKey,
+    });
+    const attemptBinding: CommandBinding = Object.freeze({
+      kind: "prepare-attempt",
+      operationId: intent.operationId,
+      operationRevision: 1,
+      targetOperationId: null,
+      attemptId: intent.attemptId,
+      attemptRevision: null,
+      payload: Object.freeze({ attemptId: intent.attemptId }),
+      idempotencyKey: intent.attemptId,
+    });
+    const prepareDigests = commandDigests(namespaceDigest, prepareBinding);
+    const attemptDigests = commandDigests(namespaceDigest, attemptBinding);
+    return mutate(intent.operationId, async (guard, markCommitted) => {
+      const current = guard.current;
+      if (current) {
+        const facts = current.record.commandFacts;
+        const first = facts[0];
+        const second = facts[1];
+        const attempt = current.record.operation.attempts[0];
+        const matchesBegin = facts.length === 2 &&
+          first !== undefined &&
+          second !== undefined &&
+          first.kind === "prepare-operation" &&
+          first.commandId === prepareDigests.commandId &&
+          first.commandFingerprint === prepareDigests.commandFingerprint &&
+          second.kind === "prepare-attempt" &&
+          second.commandId === attemptDigests.commandId &&
+          second.commandFingerprint === attemptDigests.commandFingerprint &&
+          current.record.operation.state === "running" &&
+          current.record.operation.ref.revision === 2 &&
+          current.record.operation.kind === "product_function" &&
+          attempt !== undefined &&
+          attempt.id === intent.attemptId &&
+          attempt.state === "prepared" &&
+          attempt.ordinal === 1;
+        if (matchesBegin) {
+          return replayFromFact(current, second, "prepare-attempt", attemptDigests.commandFingerprint);
+        }
+        if (first?.commandId === prepareDigests.commandId) {
+          return fail("RECONCILIATION_REQUIRED");
+        }
+        return fail("IDEMPOTENCY_CONFLICT");
+      }
+      const acceptedClock = sampleClock(null);
+      const nowMs = acceptedClock.wallTimeMs;
+      const oracle = proposeProductFunctionPreparationBeginV1(Object.freeze({
+        intent: closedIntent,
+        nowMs,
+      }));
+      const created = createOperation({
+        operationId: intent.operationId,
+        kind: "product_function",
+        sessionRef: intent.sessionRef,
+        inputFingerprint: intent.inputValueFingerprint,
+        createdAtMs: nowMs,
+      });
+      if (created.status !== "ok") {
+        return fail("RECONCILIATION_REQUIRED");
+      }
+      const transitioned = transitionOperation({
+        record: created.value,
+        command: {
+          kind: "prepare-attempt",
+          operationRef: created.value.ref,
+          attemptId: intent.attemptId,
+          nowMs,
+        },
+      });
+      if (transitioned.status !== "ok") {
+        return fail("RECONCILIATION_REQUIRED");
+      }
+      const after = transitioned.value.after;
+      const afterAttempt = after.attempts[0];
+      if (
+        oracle.status !== "ok" ||
+        after.state !== "running" ||
+        after.ref.revision !== 2 ||
+        after.kind !== "product_function" ||
+        afterAttempt === undefined ||
+        afterAttempt.state !== "prepared" ||
+        afterAttempt.ordinal !== 1 ||
+        afterAttempt.id !== intent.attemptId ||
+        oracle.value.operationRef.id !== after.ref.id ||
+        oracle.value.operationRef.revision !== after.ref.revision ||
+        oracle.value.attemptRef.id !== afterAttempt.id ||
+        oracle.value.attemptRef.revision !== afterAttempt.revision ||
+        oracle.value.inputFingerprint !== intent.inputValueFingerprint ||
+        oracle.value.createdAtMs !== nowMs ||
+        after.inputFingerprint !== intent.inputValueFingerprint
+      ) {
+        return fail("RECONCILIATION_REQUIRED");
+      }
+      const changedAttemptRef = Object.freeze({
+        kind: "attempt" as const,
+        id: afterAttempt.id,
+        revision: afterAttempt.revision,
+      });
+      const prepareFact: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1,
+        commandId: prepareDigests.commandId,
+        commandFingerprint: prepareDigests.commandFingerprint,
+        kind: "prepare-operation",
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...created.value.ref }),
+      });
+      const attemptFact: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1,
+        commandId: attemptDigests.commandId,
+        commandFingerprint: attemptDigests.commandFingerprint,
+        kind: "prepare-attempt",
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...after.ref }),
+        changedAttemptRef,
+      });
+      const committed = await guard.commit(Object.freeze({
+        schemaVersion: 1 as const,
+        operation: after,
+        lastAcceptedClock: Object.freeze({ ...acceptedClock }),
+        commandFacts: Object.freeze([prepareFact, attemptFact]),
+      }));
+      markCommitted();
+      return receipt(
+        "applied",
+        "prepare-attempt",
+        attemptDigests.commandFingerprint,
+        committed.record.operation.ref,
+        project(committed.record.operation),
+        changedAttemptRef,
+      );
+    });
+  });
+
   const markDispatched = (raw: MarkDispatchedInput): Promise<OperationMutationReceipt> => normalize(async () => {
     const value = readClosedDataObject(
       raw,
@@ -1527,6 +1701,6 @@ export function createOperationApplicationService(input: Readonly<{
       ...(terminal.reasonCode ? { reasonCode: terminal.reasonCode } : {}) });
   });
 
-  return Object.freeze({ prepare, prepareAttempt, markDispatched, markReceiving, settleAttempt,
+  return Object.freeze({ prepare, prepareAttempt, beginProductFunctionPreparation, markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, retryAsNewOperation, get, list, replayTerminal });
 }

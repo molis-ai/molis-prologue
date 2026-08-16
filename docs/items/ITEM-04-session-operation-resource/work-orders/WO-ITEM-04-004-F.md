@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-F` / `CTR-ITEM-04-028` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `beginProductFunctionPreparation`：一次 Clock、一次 `openMutation`、一次 AtomicStore CAS 提交 004-D after-record。**不覆盖** callContext、recordStage、deadline Port、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004` / `004-B` / `004-C` / `004-D` / `004-E` `done/accepted` |
@@ -21,7 +21,9 @@
 | `02` 单 CAS 无法把 Domain revision 2 写成 store +1 | **closed as design**（本页解开 envelope 与 Domain revision 的 1:1；见 §4.2） |
 | `03` 05-007 / 04-011 / 12-009 / 07-009 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts` / `operation.ts`。不新增第二 `operation.aggregate` writer。
+**最终验收：`ACCEPT`。** focused 7/7；004-D 回归 6/6；004 回归 32/32；004-B 回归 21/21；repository tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts` / `operation.ts`。不新增第二 `operation.aggregate` writer。
 
 ## 1. 功能与目标
 
