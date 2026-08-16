@@ -1432,7 +1432,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-020 Model-call-timeouts domain（010-C）
 
-`WO-ITEM-03-010-C` 只拥有 `classifyModelCallTimeoutsV1` 的三整数界。不实现 Clock、Host 计时或 010 整页。
+`WO-ITEM-03-010-C` 已验收 `classifyModelCallTimeoutsV1` 的三整数界。不实现 Clock、Host 计时或 010 整页。
 
 - **Surface：** `packages/sdk/src/model/domain/timeouts.ts#classifyModelCallTimeoutsV1`。无 public export。
 - **输入 / 输出：** closed `{ connectMs, idleMs, totalMs }` → frozen 同形。

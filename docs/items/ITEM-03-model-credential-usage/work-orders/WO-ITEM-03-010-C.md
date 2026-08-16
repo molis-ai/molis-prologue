@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-010` 切片 `03-010-C` / `CTR-ITEM-03-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyModelCallTimeoutsV1`：闭集 `{ connectMs, idleMs, totalMs }`。**不覆盖** Clock、012 Host、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-A` / `010-B` `done/accepted`。本刀不调用它们，也不改 `model-call.ts` |
@@ -22,7 +22,9 @@
 | `03` 010-A fingerprints / 010-B effort | **out of scope** |
 | `04` 03-010 / 07-009 / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 010 整页。本页只冻三整数同步分类。
+**最终验收：`ACCEPT`。** focused 8/8；010-B 回归 10/10；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。010 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 Clock / Host / dispatch。不得把 010 整页标 ready。形状 / 越界 / 交叉失败（含 `-0`、`connectMs>totalMs`、`idleMs>totalMs`）只发 `MODEL_INPUT_INVALID`。
 
 ## 1. 功能与目标
 

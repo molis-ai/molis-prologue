@@ -2,7 +2,7 @@
 
 Behavior version：`1.0.0-rc.19`。
 
-`WO-ITEM-03-010-C` 只证明 Domain ModelCall `timeouts`：connect `100..120000`、idle `100..300000`、total `100..1800000`，且 connect/idle ≤ total。形状 / 越界为 `MODEL_INPUT_INVALID`。Clock / Host 计时仍归 012。不得把 010 整页标 ready。
+`WO-ITEM-03-010-C` 已验收 Domain ModelCall `timeouts`：connect `100..120000`、idle `100..300000`、total `100..1800000`，且 connect/idle ≤ total。形状 / 越界为 `MODEL_INPUT_INVALID`。Clock / Host 计时仍归 012。不得把 010 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
