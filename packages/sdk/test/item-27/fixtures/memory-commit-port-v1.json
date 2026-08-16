@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-031",
+  "cases": [
+    {
+      "id": "CAS-01-commit-record-create",
+      "op": "commitRecord",
+      "given": "ready-def01",
+      "expected": { "status": "ok", "state": "live", "hostAdapter": "unavailable" }
+    },
+    {
+      "id": "CAS-02-commit-batch",
+      "op": "commitBatch",
+      "given": "ready-def01",
+      "expected": { "status": "ok", "mutationCount": 1 }
+    },
+    {
+      "id": "CAS-03-scan-healthy",
+      "op": "scan",
+      "given": "ready-def01-live",
+      "expected": { "status": "ok", "healthyCount": 1 }
+    },
+    {
+      "id": "NEG-01-quarantine-healthy",
+      "op": "quarantine",
+      "given": "ready-def01-live",
+      "expected": { "status": "error", "code": "APP_DATA_RECORD_INVALID", "observeState": "live" }
+    },
+    {
+      "id": "NEG-02-extra-commit-record",
+      "op": "commit-record-extra",
+      "given": "ready-def01",
+      "expected": { "status": "error", "code": "APP_DATA_RECORD_INVALID" }
+    }
+  ]
+}

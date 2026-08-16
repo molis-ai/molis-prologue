@@ -22,6 +22,8 @@
 
 Memory-only 门面若要另开，必须是新的 `008-A` 切片并 N/A Host；不能把本 stub 标 ready。10-002 / 12-005 / 13-004 不得借本页标 ready。
 
+独立切片 [`WO-ITEM-27-008-A`](./WO-ITEM-27-008-A.md) 只做 Memory 门面（Host N/A）。**本页仍 `incomplete/blocked`，不得标 ready。**
+
 ## 1. 功能与目标
 
 Implement ITEM-27 Action 8 AppData boundary.

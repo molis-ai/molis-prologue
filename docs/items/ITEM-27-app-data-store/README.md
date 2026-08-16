@@ -38,10 +38,12 @@
 | 7C | [WO-ITEM-27-007-C](./work-orders/WO-ITEM-27-007-C.md) | `ready` | `done` |
 | 7D | [WO-ITEM-27-007-D](./work-orders/WO-ITEM-27-007-D.md) | `ready` | `done` |
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
+| 8A | [WO-ITEM-27-008-A](./work-orders/WO-ITEM-27-008-A.md) | `ready` | `done` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-27-009-A](./work-orders/WO-ITEM-27-009-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-27-009-B](./work-orders/WO-ITEM-27-009-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-27-009-C](./work-orders/WO-ITEM-27-009-C.md) | `ready` | `done` |
+| 9D | [WO-ITEM-27-009-D](./work-orders/WO-ITEM-27-009-D.md) | `ready` | `ready` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-27-011](./work-orders/WO-ITEM-27-011.md) | `incomplete` | `blocked` |
 
@@ -100,5 +102,9 @@ AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）
 `WO-ITEM-27-002-C` 已 `done/accepted`：`update` 只允许 `recordSchemaVersion` 恰好 +1。v1→v3 的 FX-008 仍 fail closed。focused 8/8，002/006-E/003 回归 57/57。review Blocker/P1=`0/0`。不持久化 Domain `migration_*`。不把 008/009 标 ready。旧 record 003 get 可读；006-E 跨 stale collection revision 归后继。
 
 `WO-ITEM-27-009-A` 已 `done/accepted`：source-internal application module，装配 002–007 已验收服务。focused 5/5，002/003 回归 46/46。review Blocker/P1=`0/0`。不写 public/composition，不装配 SecureContent，不把 009/008 标 ready。
+
+`WO-ITEM-27-008-A` 已 `done/accepted`：Memory-only `AppDataCommitPort` 门面。focused 7/7，003/005/006 回归 49/49。review Blocker/P1=`0/0`。`hostAdapter==="unavailable"`。不把 008/009 整页标 ready。
+
+`WO-ITEM-27-009-D` 现为 `ready / ready`：module 可选装配 008-A Memory commit（可枚举键 `commit`）。不把 008/009 整页标 ready。
 
 008 / 009 / 010 / 011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。

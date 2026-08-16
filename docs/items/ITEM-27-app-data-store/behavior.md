@@ -168,6 +168,14 @@ module 增加可枚举第六键 `migration`，装配已验收的 `createAppDataM
 
 deps 追加可选 `secureContent`。缺省六键不变。注入合法 port 后第七键 `secure` 装配已验收的 004 服务。bump 后经 `module.secure.create` 可建 live-v2 行。不调用 `write()`。控制顺序见 §0.9.1.5。
 
+### 1.10.3 ACT-ITEM-27-009-D optional memory commit
+
+deps 追加可选 `memoryCommit: true`。缺省键集不变。为 true 时在已有键之后追加可枚举 `commit`，装配 008-A `createMemoryAppDataCommitPort`。`commit.hostAdapter` 仍是 `"unavailable"`。控制顺序见 §0.9.1.6。
+
+### 1.11 ACT-ITEM-27-008-A Memory commit port
+
+`createMemoryAppDataCommitPort` 是 source-internal 门面。`hostAdapter` 恒为 `"unavailable"`。`commitRecord` / `commitBatch` / `scan` / `quarantine` 只转发 003/005/006，不直连 Store，不发明 Host command。控制顺序见 §0.8.2。
+
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body

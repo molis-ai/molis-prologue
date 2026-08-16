@@ -2768,6 +2768,76 @@ interface AppDataPurgeHeadersReceiptV1 {
 | `NEG-01-import-v1-metadata` | importMetadata | ready-def01 升到 v2 | 缺 `migrated` → `APP_DATA_RECORD_INVALID` 或同等 schema 闸；不是 `NOT_FOUND` |
 | `NEG-02-extra-key` | exportInventory | extra | `APP_DATA_RECORD_INVALID` |
 
+### 0.8 ACT-ITEM-27-008-A Memory-only `AppDataCommitPort`
+
+本小节冻结 **Memory 门面**。Host adapter / Rust / `app-data@1` **N/A**。不把 `WO-ITEM-27-008` 整页标 ready。不进入 `@prologue/sdk`。
+
+§3 `CTR-ITEM-27-005` 的四方法草稿在本刀收窄为：`commitRecord` 是 003 create/update/delete 的 tagged union；`commitBatch` 转发 005；`scan` 转发 006 一页 receipt（**不是** `AsyncIterable`）；`quarantine` 转发 006 `isolate`。无新持久化语义。
+
+#### 0.8.0 选定
+
+| 选择 | 裁决 |
+|---|---|
+| Host adapter / Rust / `app-data@1` | **N/A**。`hostAdapter` 字面 `"unavailable"` |
+| `AsyncIterable` scan / undecodable lax scan | **out of scope** |
+| 改 003/005/006 产品文件 | **禁止** |
+| public / composition / Operation | **out of scope** |
+| 008 / 009 整页 | **禁止标 ready** |
+
+#### 0.8.1 Surface
+
+```ts
+type AppDataCommitHostAdapterV1 = "unavailable";
+
+type AppDataRecordCommitInputV1 =
+  | Readonly<{ kind: "create" } & AppDataRecordCreateInputV1>
+  | Readonly<{ kind: "update" } & AppDataRecordUpdateInputV1>
+  | Readonly<{ kind: "delete" } & AppDataRecordDeleteInputV1>;
+
+interface AppDataCommitPortV1 {
+  readonly hostAdapter: AppDataCommitHostAdapterV1;
+  commitRecord(
+    input: AppDataRecordCommitInputV1,
+  ): Promise<AppDataApplicationResult<AppDataRecordMutationReceiptV1>>;
+  commitBatch(
+    input: AppDataBatchCommitInputV1,
+  ): Promise<AppDataApplicationResult<AppDataAtomicBatchReceiptV1>>;
+  scan(
+    input: AppDataCompatibilityScanInputV1,
+  ): Promise<AppDataApplicationResult<AppDataCompatibilityScanReceiptV1>>;
+  quarantine(
+    input: AppDataIsolateInputV1,
+  ): Promise<AppDataApplicationResult<AppDataIsolateReceiptV1>>;
+}
+
+function createMemoryAppDataCommitPort(
+  input: AppDataMemoryCommitPortDepsV1,
+): AppDataCommitPortV1;
+```
+
+`AppDataMemoryCommitPortDepsV1` 闭集恰好 `records,batches,compatibility`。`records` Pick `create|update|delete`；`batches` Pick `commit`；`compatibility` Pick `scan|isolate`。extra / missing / 非对象 → throw `RUNTIME_OPTIONS_INVALID`。禁止 Host / store / clock / `secureContent` 字段。
+
+路径：`packages/sdk/src/app-data/ports/app-data-commit-port.ts`、`packages/sdk/src/app-data/adapters/memory-app-data-commit-port.ts`。
+
+#### 0.8.2 控制顺序
+
+1. factory closed-read deps。返回 frozen port；`hostAdapter==="unavailable"`。
+2. `commitRecord` closed-read：必有 `kind` ∈ `create|update|delete`。extra → `APP_DATA_RECORD_INVALID`。其余字段分别按 003 create/update/delete 闭集（`kind` 额外允许）。派发到对应 003 方法，原样返回。
+3. `commitBatch` / `scan` / `quarantine` 原样转发 005 `commit` / 006 `scan` / 006 `isolate`。
+4. 本刀 **零** `store.commit` / `commitAtomic` / `beginStage` 直连。未知结果仍由下游映射。
+
+#### 0.8.3 `FX-ITEM-27-031`
+
+路径：`packages/sdk/test/item-27/fixtures/memory-commit-port-v1.json`。`fixtureId==="FX-ITEM-27-031"`。root 恰好 `schemaVersion,fixtureId,cases`。禁止改 FX-002/009/011。
+
+| id | op | given | expected |
+|---|---|---|---|
+| `CAS-01-commit-record-create` | commitRecord create | ready-def01 | ok live rev1；`hostAdapter=unavailable` |
+| `CAS-02-commit-batch` | commitBatch 一条 create | ready-def01 | ok；`mutationCount=1` |
+| `CAS-03-scan-healthy` | scan | CAS-01 之后 | ok；`healthyCount=1` |
+| `NEG-01-quarantine-healthy` | quarantine | CAS-01 的 healthy live | `APP_DATA_RECORD_INVALID`；仍 live |
+| `NEG-02-extra-commit-record` | commitRecord extra | ready-def01 | `APP_DATA_RECORD_INVALID` |
+
 ### 0.9.1 ACT-ITEM-27-009-A source-internal application module
 
 本小节冻结内部装配 factory。不进入 `@prologue/sdk`，不写 `composition/app-data-module.ts`，不装配 SecureContent（缺 Host port）。
@@ -2865,6 +2935,37 @@ deps 闭集追加可选 `secureContent?: SecureContentHostPort`。module 在注�
 | `CAS-02-secure-after-bump` | 注入 port + ready-secure 升到 v2 | 七键；stale ref `module.secure.create` ok；新行 schema=2 |
 | `NEG-01-extra-dep` | extra own key | throw `RUNTIME_OPTIONS_INVALID` |
 | `NEG-02-bad-port` | `secureContent={}` | throw `RUNTIME_OPTIONS_INVALID` |
+
+#### 0.9.1.6 ACT-ITEM-27-009-D optional memory commit
+
+本小节把已验收的 `createMemoryAppDataCommitPort` 装进 module。不进入 `@prologue/sdk`。不把 009/008 整页标 ready。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| public / composition / 008 Host | **out of scope** |
+| `memoryCommit` dep | **可选**。仅字面 `true` |
+| 缺省键集 | **不变**（无 `commit`） |
+| FX-024 / FX-030 | **禁止改** |
+
+##### 控制顺序
+
+1. closed-read：可选键现在是 `fence,secureContent,memoryCommit`。`memoryCommit` 若在场，必须是 `true`；否则 throw `RUNTIME_OPTIONS_INVALID`。
+2. 无 `memoryCommit`：步骤同 §0.9.1.2 / §0.9.1.5。
+3. `memoryCommit===true`：在已装配服务之后 `createMemoryAppDataCommitPort({records,batches,compatibility})`。追加可枚举键 `commit`。顺序：六键，若有 `secure` 则在 `migration` 后，最后 `commit`。
+4. `module.commit.hostAdapter==="unavailable"`。
+
+##### `FX-ITEM-27-032`
+
+路径：`packages/sdk/test/item-27/fixtures/application-module-commit-v1.json`。`fixtureId==="FX-ITEM-27-032"`。禁止改 `application-module-v1.json` / `application-module-secure-v1.json`。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-six-keys` | 无 memoryCommit | `Object.keys` 仍六键；无 `commit` |
+| `CAS-02-commit-create` | `memoryCommit:true` | 七键末项 `commit`；`commitRecord` create ok；`hostAdapter=unavailable` |
+| `NEG-01-bad-flag` | `memoryCommit:false` | throw `RUNTIME_OPTIONS_INVALID` |
+| `NEG-02-extra-dep` | extra own key | throw `RUNTIME_OPTIONS_INVALID` |
 
 ## 1. Public types
 
