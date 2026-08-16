@@ -15,7 +15,7 @@
 
 ## 0. readiness 裁决与 closed owner 边界
 
-**设计ready，执行done/accepted。** ACT-007 唯一拥有 `ResultResource` Domain、Application service、semantic Store Port、read-only prerequisite Ports与closed fixture/test：create/get/list/read/regenerate、immutable published generation、lineage、integrity、invisible staging与retained command truth都在本WO。它不拥有Operation terminal、Event、Usage、Artifact/AppData、retention/purge/GC、native adapter或Host file intake。独立切片 [`WO-ITEM-04-007-D`](./WO-ITEM-04-007-D.md) 只做 `ResultResourceKind` 五字面。本页状态不变。不得把 011 整页标 ready。
+**设计ready，执行done/accepted。** ACT-007 唯一拥有 `ResultResource` Domain、Application service、semantic Store Port、read-only prerequisite Ports与closed fixture/test：create/get/list/read/regenerate、immutable published generation、lineage、integrity、invisible staging与retained command truth都在本WO。它不拥有Operation terminal、Event、Usage、Artifact/AppData、retention/purge/GC、native adapter或Host file intake。独立切片 [`WO-ITEM-04-007-D`](./WO-ITEM-04-007-D.md) 已验收 `ResultResourceKind` 五字面。独立切片 [`WO-ITEM-04-007-E`](./WO-ITEM-04-007-E.md) 只做 `ResultResourceUsePurpose` 五字面。本页状态不变。不得把 011 整页标 ready。
 
 旧28项blocker已按current source重审：
 

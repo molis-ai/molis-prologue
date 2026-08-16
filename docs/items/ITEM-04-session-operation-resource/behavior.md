@@ -8,7 +8,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-003-B` 已验收 Domain operation `kind`：7 字面闭集。未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
 
-`WO-ITEM-04-007-D` 只证明 Domain resource `kind`：`text|binary|json|multimodal|evidence`。未知字面为 `RESOURCE_INVALID`。body / digest / bind 仍归 007。
+`WO-ITEM-04-007-D` 已验收 Domain resource `kind`：`text|binary|json|multimodal|evidence`。未知字面为 `RESOURCE_INVALID`。body / digest / bind 仍归 007。
+
+`WO-ITEM-04-007-E` 只证明 Domain resource `purpose`：`model-input|function-input|tool-input|artifact-read|export`。未知字面为 `RESOURCE_INVALID`。bind 仍归 007-B。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

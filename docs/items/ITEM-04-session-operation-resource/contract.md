@@ -14,6 +14,7 @@ export type AttemptState =
   | "prepared" | "dispatched" | "receiving" | "committed"
   | "failed" | "cancelled" | "unknown";
 export type ResultResourceKind = "text" | "binary" | "json" | "multimodal" | "evidence"; // P0 Domain classifyResultResourceKindV1({ kind })；未知字面 RESOURCE_INVALID
+export type ResultResourceUsePurpose = "model-input" | "function-input" | "tool-input" | "artifact-read" | "export"; // P0 Domain classifyResultResourceUsePurposeV1({ purpose })；未知字面 RESOURCE_INVALID
 
 export interface OperationHandle<T> {
   readonly ref: ExactRef<"operation">;
@@ -1461,6 +1462,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-017 | session-state domain（001-D） | closed `{ state }` → frozen `{ state }`；`active\|archived\|purging\|purged` | `SESSION_INVALID` | focused `FX-ITEM-04-027`；后继 001 session core | `1`；转移表 / 011 整页进入本切片为 breaking |
 | CTR-ITEM-04-018 | operation-kind domain（003-B） | closed `{ kind }` → frozen `{ kind }`；7 字面 | `OPERATION_INVALID` | focused `FX-ITEM-04-028`；后继 003 aggregate | `1`；aggregate / 011 整页进入本切片为 breaking |
 | CTR-ITEM-04-019 | result-resource-kind domain（007-D） | closed `{ kind }` → frozen `{ kind }`；`text\|binary\|json\|multimodal\|evidence` | `RESOURCE_INVALID` | focused `FX-ITEM-04-029`；后继 007 resource core | `1`；body / bind / 011 整页进入本切片为 breaking |
+| CTR-ITEM-04-020 | result-resource-purpose domain（007-E） | closed `{ purpose }` → frozen `{ purpose }`；`model-input\|function-input\|tool-input\|artifact-read\|export` | `RESOURCE_INVALID` | focused `FX-ITEM-04-030`；后继 007-B bind | `1`；bind / 011 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1504,13 +1506,23 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-019 Result-resource-kind domain（007-D）
 
-`WO-ITEM-04-007-D` 只拥有 `classifyResultResourceKindV1` 的五字面。不实现 body、digest、bind 或 Host。
+`WO-ITEM-04-007-D` 已验收 `classifyResultResourceKindV1` 的五字面。不实现 body、digest、bind 或 Host。
 
 - **Surface：** `packages/sdk/src/session/domain/result-resource-kind.ts#classifyResultResourceKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `RESOURCE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-029`。后继 007 resource core。
 - **版本：** `1`。body / bind / 011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-020 Result-resource-purpose domain（007-E）
+
+`WO-ITEM-04-007-E` 只拥有 `classifyResultResourceUsePurposeV1` 的五字面。不实现 bind 或 Host。
+
+- **Surface：** `packages/sdk/src/session/domain/result-resource-purpose.ts#classifyResultResourceUsePurposeV1`。无 public export。
+- **输入 / 输出：** closed `{ purpose }` → frozen `{ purpose }`。
+- **稳定错误：** `RESOURCE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-030`。后继 007-B bind。
+- **版本：** `1`。bind / 011 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 

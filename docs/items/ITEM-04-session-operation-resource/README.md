@@ -30,7 +30,8 @@
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
 | 12 | [WO-ITEM-04-007-B](./work-orders/WO-ITEM-04-007-B.md) | `ready` | `done` |
 | 12C | [WO-ITEM-04-007-C](./work-orders/WO-ITEM-04-007-C.md) | `ready` | `done` |
-| 12D | [WO-ITEM-04-007-D](./work-orders/WO-ITEM-04-007-D.md) | `ready` | `ready` |
+| 12D | [WO-ITEM-04-007-D](./work-orders/WO-ITEM-04-007-D.md) | `ready` | `done` |
+| 12E | [WO-ITEM-04-007-E](./work-orders/WO-ITEM-04-007-E.md) | `ready` | `ready` |
 | 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `done` |
 | 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `ready` | `done` |
 | 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `ready` | `done` |
@@ -52,7 +53,9 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-003-B` 已 `ready / done / accepted`：纯 Domain `classifyOperationKindV1`（7 字面）。focused 13/13，003 state 回归 36/36，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-028`。不得把 011 整页标 ready。
 
-`WO-ITEM-04-007-D` 已冻为 `ready / ready`：纯 Domain `classifyResultResourceKindV1`（`text|binary|json|multimodal|evidence`）。不实现 body / digest / bind。不把 011 整页标 ready。
+`WO-ITEM-04-007-D` 已 `ready / done / accepted`：纯 Domain `classifyResultResourceKindV1`（`text|binary|json|multimodal|evidence`）。focused 10/10，007 回归 142/142，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-029`。不得把 011 整页标 ready。
+
+`WO-ITEM-04-007-E` 已冻为 `ready / ready`：纯 Domain `classifyResultResourceUsePurposeV1`（`model-input|function-input|tool-input|artifact-read|export`）。不实现 bind / Host。不把 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 
