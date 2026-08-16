@@ -16,6 +16,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-F` 已验收 Domain discovery budget：`maxEntries 1..10000`、`maxBytes 1..67108864`。decode 为 `SKILL_INVALID_MANIFEST`，越界为 `SKILL_LIMIT_EXCEEDED`。source / fingerprint 仍归 001 整页。
 
+`WO-ITEM-20-001-G` 只证明 Domain `SkillState`：`active|disabled|tombstoned`。未知字面为 `SKILL_INVALID_MANIFEST`。转移表 / fingerprint 仍归 001 整页。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

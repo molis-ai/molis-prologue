@@ -160,7 +160,7 @@ ITEM-14 `invoke-skill` 只是该 application contract 的薄 Tool adapter。目�
 ## 完整 public / port signatures
 
 ```ts
-type SkillState = "active" | "disabled" | "tombstoned";
+type SkillState = "active" | "disabled" | "tombstoned"; // P0 Domain classifySkillStateV1({ state })；未知字面 SKILL_INVALID_MANIFEST
 type SkillIntentState = "prepared" | "accepted" | "rejected" | "expired";
 type SkillInvocationState =
   | "prepared"
@@ -563,3 +563,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-017`。后继 001 discovery。
 - **版本：** `1`。source/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-20-020 Skill state domain（001-G）
+
+`WO-ITEM-20-001-G` 只拥有 `classifySkillStateV1` 的三字面。不实现转移表或 fingerprint。
+
+- **Surface：** `packages/sdk/src/skill/domain/skill-state.ts#classifySkillStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-018`。后继 001 registry。
+- **版本：** `1`。转移表/fingerprint/001 整页进入本切片为 breaking。
