@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-F` / `CTR-ITEM-05-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `digestProductFunctionPrepareFailureV1`：必选闭集 `{ operationRef, attemptRef, currentStage, publicTerminalCode }` + 可选 `safeCauseDigest`。**不覆盖** 错误映射、Port、007 整页、`preparedCoreBytes` |
 | 已完成前置 | `WO-ITEM-05-007-E` `done/accepted`。本刀不改它的产品文件 |
@@ -23,7 +23,9 @@
 | `04` `preparedCoreBytes` / binding | **out of scope** |
 | `05` 05-007 / 10-002 / 08-004 / 07-009 整页 | **out of scope** |
 
-**不可开始** 007 整页。本页只交付已写死 failure digest。
+**最终验收：`ACCEPT`。** focused 6/6；007-E 回归 6/6；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得实现错误映射 / Ports / Host。不得把 007 整页标 ready。非法输入只发 `FUNCTION_PREPARE_INPUT_INVALID`。源码不得出现 `ADMIN_INPUT_INVALID`。
 
 ## 1. 功能与目标
 

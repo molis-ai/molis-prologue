@@ -16,7 +16,7 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-E` 已验收 Domain prepared-input receipt 预像：closed 七键 → `preparedInputResourceReceiptDigest`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。Resource persist / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
-`WO-ITEM-05-007-F` 只证明 Domain prepare-failure 预像：closed 四键 + 可选 `safeCauseDigest` → `failureFingerprint`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。错误映射 / Ports / Host 仍归 007。不得把 007 整页标 ready。
+`WO-ITEM-05-007-F` 已验收 Domain prepare-failure 预像：closed 四键 + 可选 `safeCauseDigest` → `failureFingerprint`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。错误映射 / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

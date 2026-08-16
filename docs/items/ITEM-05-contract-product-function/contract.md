@@ -928,7 +928,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-023 Prepare-failure domain（007-F）
 
-`WO-ITEM-05-007-F` 只拥有 `digestProductFunctionPrepareFailureV1` 的 §4.7 failure 预像。不实现错误映射、Ports 或 007 整页。
+`WO-ITEM-05-007-F` 已验收 `digestProductFunctionPrepareFailureV1` 的 §4.7 failure 预像。不实现错误映射、Ports 或 007 整页。
 
 - **Surface：** `packages/sdk/src/function/domain/prepare-failure.ts#digestProductFunctionPrepareFailureV1`。无 public export。
 - **输入 / 输出：** closed 四键 + 可选 `safeCauseDigest` → frozen `{ failureFingerprint }`。

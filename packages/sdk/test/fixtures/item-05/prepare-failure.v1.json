@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-026",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-failure",
+      "operation": "prepare-failure",
+      "input": {
+        "operationRef": { "kind": "operation", "id": "op-1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "currentStage": "operation_prepared",
+        "publicTerminalCode": "FUNCTION_NOT_EXECUTABLE"
+      },
+      "expected": {
+        "status": "ok",
+        "failureFingerprint": "sha256:d94e728239f1a6b5260a31a59d396afc9e0f2915222c8945e1618665c8c8304c"
+      }
+    },
+    {
+      "id": "unknown-stage",
+      "operation": "prepare-failure",
+      "input": {
+        "operationRef": { "kind": "operation", "id": "op-1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "currentStage": "failed",
+        "publicTerminalCode": "FUNCTION_NOT_EXECUTABLE"
+      },
+      "expected": { "status": "error", "code": "FUNCTION_PREPARE_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "prepare-failure",
+      "input": {
+        "operationRef": { "kind": "operation", "id": "op-1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "currentStage": "operation_prepared",
+        "publicTerminalCode": "FUNCTION_NOT_EXECUTABLE",
+        "cause": "sha256:00"
+      },
+      "expected": { "status": "error", "code": "FUNCTION_PREPARE_INPUT_INVALID" }
+    }
+  ]
+}
