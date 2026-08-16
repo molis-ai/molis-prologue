@@ -36,6 +36,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-O` 已验收 Application `failPreparation`：closed 五键 → 一次已有 `failProductFunctionPreparation()`。不带 callContext。不重算 007-F。不实现 inspect。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-P` 已验收 Application `inspectPreparation`：closed `{ operationRef }` → 一次已有 inspect。resume 与 failed 原样转发。不带 callContext。不改 ITEM-04。007 整页仍归后继。不得把 007 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-05-001 | Happy path | valid input→prepare→run→valid structured output | one Operation/Attempt；typed/result resource、exact refs、usage、validation lineage 同步可查 |

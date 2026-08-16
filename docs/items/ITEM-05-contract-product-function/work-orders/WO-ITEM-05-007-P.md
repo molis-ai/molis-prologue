@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-P` / `CTR-ITEM-05-033` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `inspectPreparation`：closed `{ operationRef }` → 一次已有 `inspectProductFunctionPreparation()`。**不覆盖** callContext、完整 binding、007 整页 Port |
 | 已完成前置 | `WO-ITEM-04-004-S` / `WO-ITEM-05-007-O` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` callContext / 完整 binding / 007 整页 Port | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 ITEM-04 source。不 value-import `createOperationApplicationService`。
+**最终验收：`ACCEPT`。** focused 5/5；007-O 回归 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 ITEM-04 source。不 value-import `createOperationApplicationService`。
 
 ## 1. 功能与目标
 
