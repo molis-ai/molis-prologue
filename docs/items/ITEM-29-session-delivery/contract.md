@@ -296,8 +296,19 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 | `CTR-ITEM-29-011` | Runtime / Mock parity | same public facade/state/error fixtures → parity report | `MOCK_CAPABILITY_NOT_CONFIGURED`、`MOCK_CONTRACT_MISMATCH`、`MOCK_SECURITY_CLAIM_FORBIDDEN` | `createDeliveryTestKit`；tests / clean consumer | follows public major |
 | `CTR-ITEM-29-012` | migration / compatibility | Nexus/Flyleaf-shaped delivery fixtures → conformance and cutover evidence | `DELIVERY_LEGACY_REF_UNRESOLVED`、`DELIVERY_LEGACY_STATE_UNSUPPORTED`、`DELIVERY_MIGRATION_INCOMPLETE` | recorded legacy fixtures；ITEM-30 / Flyleaf | adapter schema versioned；no silent latest |
 | `CTR-ITEM-29-013` | `injectItems` / session-inject-items target | 1..64 typed data-only items + exact source/recipient → delivery + exact Session injection receipt | `DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`、`DELIVERY_RECIPIENT_NOT_FOUND`、`DELIVERY_POLICY_DENIED`、`DELIVERY_RECONCILIATION_REQUIRED` | scripted SessionInjectionPort；ITEM-14 system Tool/Agent | protocol `1`；item always untrusted |
+| `CTR-ITEM-29-014` | envelope shape domain（001-A） | closed kind/body/inject draft → frozen shape | `DELIVERY_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE` | focused `FX-ITEM-29-014`；后继 001 fingerprint | shape `1` |
 
 `CTR-ITEM-29-001/002/003/004/005/006/009` 的 public 输入均遵守 Runtime-derived owner rule；测试必须对每个 command/query 注入伪造 `owner/appId/ownerSubjectId/principalId/subjectId` 并证明 schema validation 在 durable write/query 前拒绝。Internal repository/policy records 必须带 canonical `OwnerScope { appId, ownerSubjectId }`，且只能由 composition/application service 构造。
+
+## CTR-ITEM-29-014 Envelope shape domain（001-A）
+
+`WO-ITEM-29-001-A` 只拥有 `validateDeliveryEnvelopeShapeV1` 的 kind × body/inject 形状。不实现 hop、TTL、fingerprint 或 journal。
+
+- **Surface：** `packages/sdk/src/delivery/domain/envelope-shape.ts#validateDeliveryEnvelopeShapeV1`。无 public export。
+- **输入 / 输出：** closed draft → frozen shape。
+- **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`。
+- **Mock / 消费方：** focused `FX-ITEM-29-014`。后继 001 fingerprint。
+- **版本：** `1`。hop/Date/fingerprint/001 整页进入本切片为 breaking。
 
 ## 状态与种类约束
 
