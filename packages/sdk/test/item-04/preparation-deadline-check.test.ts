@@ -17,6 +17,9 @@ import {
   createOperationApplicationService,
   type BeginProductFunctionPreparationInput,
   type CheckProductFunctionPreparationDeadlineInput,
+  type FailProductFunctionPreparationInput,
+  type FinalizeProductFunctionPreparationInput,
+  type RecordProductFunctionPreparationStageInput,
 } from "../../src/session/application/operation-service.js";
 import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
@@ -24,7 +27,7 @@ import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 type FixtureCase = Readonly<{
   id: string;
-  operation: "preparation-deadline-check";
+  operation: "preparation-deadline-check" | "preparation-deadline-check-follow";
   input: Record<string, unknown>;
   expected: Readonly<{ result: "error"; code: string }>;
 }>;
@@ -34,10 +37,19 @@ type Fixture = Readonly<{
   contractVersion: 1;
   cases: readonly FixtureCase[];
 }>;
+type FollowFixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-057";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
 
 const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-deadline-check.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
+const FOLLOW = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-deadline-check-follow.v1.json", import.meta.url), "utf8"),
+) as FollowFixture;
 const SOURCE = readFileSync(
   new URL("../../src/session/application/operation-service.ts", import.meta.url),
   "utf8",
@@ -62,6 +74,67 @@ const ATTEMPT = Object.freeze({
   id: LEGAL_BEGIN.attemptId,
   revision: 1,
 });
+const STAGE = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 2 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 1 }),
+  currentStage: "operation_prepared" as const,
+  nextStage: "function_frozen" as const,
+  fact: Object.freeze({
+    kind: "function_bundle" as const,
+    ref: Object.freeze({ kind: "frozen-resource-bundle" as const, id: "frb-1", revision: 1 }),
+    receiptDigest: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  }),
+  stageIdempotencyKey: "pfp:stage-function:004-t",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const CONTRACTS = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 3 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 2 }),
+  currentStage: "function_frozen" as const,
+  nextStage: "contracts_frozen" as const,
+  fact: Object.freeze({
+    kind: "contract_bundle" as const,
+    ref: Object.freeze({ kind: "frozen-resource-bundle" as const, id: "frb-2", revision: 1 }),
+    receiptDigest: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  }),
+  stageIdempotencyKey: "pfp:stage-contracts:004-t",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const INPUT = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 4 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 3 }),
+  currentStage: "contracts_frozen" as const,
+  nextStage: "input_persisted" as const,
+  fact: Object.freeze({
+    kind: "input_resource" as const,
+    ref: Object.freeze({ kind: "result-resource" as const, id: "pfin-1", revision: 1 }),
+    receiptDigest: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  }),
+  stageIdempotencyKey: "pfp:stage-input:004-t",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const MODEL = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 5 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 4 }),
+  currentStage: "input_persisted" as const,
+  nextStage: "model_resolved" as const,
+  fact: Object.freeze({
+    kind: "model_resolution" as const,
+    ref: Object.freeze({ kind: "model-resolution-receipt" as const, id: "mrr-1", revision: 1 }),
+    receiptDigest: "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  }),
+  stageIdempotencyKey: "pfp:stage-model:004-t",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const FINALIZE = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 6 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 5 }),
+  expectedStage: "model_resolved" as const,
+  stageIdempotencyKey: "pfp:finalize:004-t",
+}) satisfies FinalizeProductFunctionPreparationInput;
+const LEGAL_FAIL = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 2 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 1 }),
+  terminalFingerprint: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" as const,
+  errorCode: "FUNCTION_NOT_EXECUTABLE",
+  idempotencyKey: "pfp:fail:004-t",
+}) satisfies FailProductFunctionPreparationInput;
 
 function digest(label: string): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(label).digest("hex")}`;
@@ -227,6 +300,125 @@ describe("WO-ITEM-04-004-G checkProductFunctionPreparationDeadline", () => {
     expect(SOURCE).toContain("checkProductFunctionPreparationDeadline");
     expect(SOURCE).toContain("classifyProductFunctionPreparationDeadlineV1");
     expect(SOURCE).toContain("canonicalSafeIntegerDecimalBytes");
+    expect(SOURCE).not.toContain("function/domain");
+    expect(SOURCE).not.toContain("Date.now");
+    expect(SOURCE).not.toContain("adapters/");
+  });
+});
+
+describe("WO-ITEM-04-004-T checkDeadline follow-on stage prefix", () => {
+  it("follow fixture root and closed case order", () => {
+    expect(Object.keys(FOLLOW)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(FOLLOW.schemaVersion).toBe(1);
+    expect(FOLLOW.fixtureId).toBe("FX-ITEM-04-057");
+    expect(FOLLOW.contractVersion).toBe(1);
+    expect(FOLLOW.cases.map((row) => row.id)).toEqual(["extra-key"]);
+  });
+
+  it("follow extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.checkProductFunctionPreparationDeadline(
+        FOLLOW.cases[0]?.input as unknown as CheckProductFunctionPreparationDeadlineInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("returns active after one recordStage and keeps begin Clock as started", async () => {
+    const harness = makeHarness();
+    await begin(harness);
+    const storedBefore = await harness.repository.get(LEGAL_BEGIN.operationId);
+    const beginStarted = storedBefore?.record.commandFacts[0]?.acceptedClock.monotonicMs ?? 0;
+    const staged = await harness.service.recordProductFunctionPreparationStage(STAGE);
+    const storedAfter = await harness.repository.get(LEGAL_BEGIN.operationId);
+    const lastAccepted = storedAfter?.record.lastAcceptedClock.monotonicMs ?? 0;
+    expect(lastAccepted).toBeGreaterThan(beginStarted);
+    harness.resetCounts();
+    const active = await harness.service.checkProductFunctionPreparationDeadline({
+      operationRef: staged.committedOperationRef,
+      attemptRef: staged.changedAttemptRef,
+      operationTotalMs: LEGAL_BEGIN.operationTotalMs,
+    });
+    expect(active).toEqual({ outcome: "active" });
+    expect(harness.counts().clockCalls).toBe(1);
+    expect(harness.counts().commitCalls).toBe(0);
+    harness.advanceOperationTime(beginStarted + LEGAL_BEGIN.operationTotalMs - 1);
+    harness.resetCounts();
+    const expired = await harness.service.checkProductFunctionPreparationDeadline({
+      operationRef: staged.committedOperationRef,
+      attemptRef: staged.changedAttemptRef,
+      operationTotalMs: LEGAL_BEGIN.operationTotalMs,
+    });
+    expect(expired).toEqual({ outcome: "expired" });
+    expect(harness.counts().clockCalls).toBe(1);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("returns active after four recordStage facts", async () => {
+    const harness = makeHarness();
+    await begin(harness);
+    await harness.service.recordProductFunctionPreparationStage(STAGE);
+    await harness.service.recordProductFunctionPreparationStage(CONTRACTS);
+    await harness.service.recordProductFunctionPreparationStage(INPUT);
+    const last = await harness.service.recordProductFunctionPreparationStage(MODEL);
+    harness.resetCounts();
+    const result = await harness.service.checkProductFunctionPreparationDeadline({
+      operationRef: last.committedOperationRef,
+      attemptRef: last.changedAttemptRef,
+      operationTotalMs: LEGAL_BEGIN.operationTotalMs,
+    });
+    expect(result).toEqual({ outcome: "active" });
+    expect(last.committedOperationRef.revision).toBe(6);
+    expect(last.changedAttemptRef.revision).toBe(5);
+    expect(harness.counts().clockCalls).toBe(1);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("finalize is RECONCILIATION_REQUIRED with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    await begin(harness);
+    await harness.service.recordProductFunctionPreparationStage(STAGE);
+    await harness.service.recordProductFunctionPreparationStage(CONTRACTS);
+    await harness.service.recordProductFunctionPreparationStage(INPUT);
+    await harness.service.recordProductFunctionPreparationStage(MODEL);
+    const finalized = await harness.service.finalizeProductFunctionPreparation(FINALIZE);
+    harness.resetCounts();
+    const error = await captureError(() =>
+      harness.service.checkProductFunctionPreparationDeadline({
+        operationRef: finalized.committedOperationRef,
+        attemptRef: finalized.changedAttemptRef,
+        operationTotalMs: LEGAL_BEGIN.operationTotalMs,
+      }),
+    );
+    expect(error).toMatchObject({ code: "RECONCILIATION_REQUIRED" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("fail-preparation is RECONCILIATION_REQUIRED with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    await begin(harness);
+    const failed = await harness.service.failProductFunctionPreparation(LEGAL_FAIL);
+    harness.resetCounts();
+    const error = await captureError(() =>
+      harness.service.checkProductFunctionPreparationDeadline({
+        operationRef: failed.committedOperationRef,
+        attemptRef: failed.changedAttemptRef,
+        operationTotalMs: LEGAL_BEGIN.operationTotalMs,
+      }),
+    );
+    expect(error).toMatchObject({ code: "RECONCILIATION_REQUIRED" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("source starts from begin fact Clock and does not persist total", () => {
+    expect(SOURCE).toContain("beginFact.acceptedClock.monotonicMs");
+    expect(SOURCE).toContain("stageFacts > 4");
+    expect(SOURCE).not.toContain("startedAtMonotonicMs = current.record.lastAcceptedClock.monotonicMs");
     expect(SOURCE).not.toContain("function/domain");
     expect(SOURCE).not.toContain("Date.now");
     expect(SOURCE).not.toContain("adapters/");

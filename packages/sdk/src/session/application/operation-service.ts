@@ -1957,16 +1957,22 @@ export function createOperationApplicationService(input: Readonly<{
     const operation = current.record.operation;
     const facts = current.record.commandFacts;
     const attempt = operation.attempts[0];
+    let stageFacts = 0;
+    for (const item of facts) {
+      if (item.kind === "record-preparation-stage") stageFacts += 1;
+    }
     if (
       operation.kind !== "product_function" ||
       operation.state !== "running" ||
-      operation.ref.revision !== 2 ||
-      facts.length !== 2 ||
+      facts.length !== 2 + stageFacts ||
       facts[0]?.kind !== "prepare-operation" ||
       facts[1]?.kind !== "prepare-attempt" ||
+      stageFacts > 4 ||
       attempt === undefined ||
       attempt.state !== "prepared" ||
-      attempt.ordinal !== 1
+      attempt.ordinal !== 1 ||
+      attempt.revision !== operation.ref.revision - 1 ||
+      operation.ref.revision !== facts.length
     ) {
       fail("RECONCILIATION_REQUIRED");
     }
@@ -1976,8 +1982,10 @@ export function createOperationApplicationService(input: Readonly<{
     if (operation.ref.revision !== opRef.revision || operation.ref.id !== opRef.id) {
       fail("RECONCILIATION_REQUIRED");
     }
+    const beginFact = facts[0];
+    if (beginFact === undefined) fail("RECONCILIATION_REQUIRED");
     const clock = sampleClock(current);
-    const startedAtMonotonicMs = current.record.lastAcceptedClock.monotonicMs;
+    const startedAtMonotonicMs = beginFact.acceptedClock.monotonicMs;
     const expiresAtMonotonicMs = startedAtMonotonicMs + totalMs;
     if (
       !Number.isSafeInteger(expiresAtMonotonicMs) ||

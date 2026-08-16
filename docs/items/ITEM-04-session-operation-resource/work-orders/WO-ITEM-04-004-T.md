@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-T` / `CTR-ITEM-04-047` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `checkProductFunctionPreparationDeadline`：前缀从「恰好两条 begin fact」扩到 004-L 已写死的 `0..4` 条 stage fact。**不覆盖** persist total、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-G` / `004-L` / `004-K` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` persist `operationTotalMs` / callContext | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不 persist total。不新增 command kind。
+**最终验收：`ACCEPT`。** focused deadline-check 13/13（含 004-G 回归 6/6）；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不 persist total。不新增 command kind。
 
 ## 1. 功能与目标
 
