@@ -131,6 +131,13 @@ export type ProductFunctionPreparationInspectReceipt =
       readonly operationRef: ExactRef<"operation">;
       readonly attemptRef: ExactRef<"attempt">;
       readonly errorCode: (typeof PREPARATION_FAIL_CODES)[number];
+    }>
+  | Readonly<{
+      readonly outcome: "cancelled";
+      readonly facts: readonly [];
+      readonly operationRef: ExactRef<"operation">;
+      readonly attemptRef: ExactRef<"attempt">;
+      readonly errorCode: "FUNCTION_CANCELLED";
     }>;
 
 export interface RecordProductFunctionPreparationStageInput {
@@ -2095,6 +2102,30 @@ export function createOperationApplicationService(input: Readonly<{
         operationRef: Object.freeze({ ...operation.ref }),
         attemptRef: Object.freeze({ kind: "attempt" as const, id: attempt.id, revision: attempt.revision }),
         errorCode: terminal.errorCode,
+      });
+    }
+    if (lastFact?.kind === "cancel-operation") {
+      const terminal = operation.terminal;
+      const cancelOk = facts[0]?.kind === "prepare-operation" &&
+        facts[1]?.kind === "prepare-attempt" &&
+        operation.kind === "product_function" &&
+        operation.state === "cancelled" &&
+        operation.ref.id === opRef.id &&
+        operation.ref.revision === facts.length &&
+        operation.ref.revision === opRef.revision &&
+        attempt !== undefined &&
+        attempt.state === "cancelled" &&
+        attempt.ordinal === 1 &&
+        attempt.revision === operation.ref.revision - 1 &&
+        terminal?.kind === "cancelled" &&
+        attempt.terminal?.kind === "cancelled";
+      if (!cancelOk || !attempt || terminal?.kind !== "cancelled") fail("RECONCILIATION_REQUIRED");
+      return Object.freeze({
+        outcome: "cancelled" as const,
+        facts: Object.freeze([]) as readonly [],
+        operationRef: Object.freeze({ ...operation.ref }),
+        attemptRef: Object.freeze({ kind: "attempt" as const, id: attempt.id, revision: attempt.revision }),
+        errorCode: "FUNCTION_CANCELLED" as const,
       });
     }
     const finalized = lastFact?.kind === "finalize-preparation";

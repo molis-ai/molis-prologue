@@ -16,6 +16,7 @@ import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kern
 import {
   createOperationApplicationService,
   type BeginProductFunctionPreparationInput,
+  type CancelOperationInput,
   type FailProductFunctionPreparationInput,
   type FinalizeProductFunctionPreparationBindingInput,
   type FinalizeProductFunctionPreparationInput,
@@ -34,7 +35,8 @@ type FixtureCase = Readonly<{
     | "preparation-inspect-ready"
     | "preparation-inspect-binding"
     | "preparation-inspect-fail"
-    | "preparation-inspect-facts";
+    | "preparation-inspect-facts"
+    | "preparation-inspect-cancel";
   input: Record<string, unknown>;
   expected: Readonly<{ result: "error"; code: string }>;
 }>;
@@ -93,6 +95,15 @@ type FactsFixture = Readonly<{
 const FACTS = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-inspect-facts.v1.json", import.meta.url), "utf8"),
 ) as FactsFixture;
+type CancelFixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-063";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+const CANCEL = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-inspect-cancel.v1.json", import.meta.url), "utf8"),
+) as CancelFixture;
 const SOURCE = readFileSync(
   new URL("../../src/session/application/operation-service.ts", import.meta.url),
   "utf8",
@@ -237,6 +248,25 @@ const LEGAL_FAIL = Object.freeze({
   errorCode: "FUNCTION_NOT_EXECUTABLE",
   idempotencyKey: "pfp:fail:004-s",
 }) satisfies FailProductFunctionPreparationInput;
+const LEGAL_FAIL_CANCELLED = Object.freeze({
+  ...LEGAL_FAIL,
+  errorCode: "FUNCTION_CANCELLED",
+  idempotencyKey: "pfp:fail:004-z-cancelled-code",
+}) satisfies FailProductFunctionPreparationInput;
+const LEGAL_CANCEL = Object.freeze({
+  operationRef: Object.freeze({
+    kind: "operation" as const,
+    id: LEGAL_BEGIN.operationId,
+    revision: 2,
+  }),
+  attemptRef: Object.freeze({
+    kind: "attempt" as const,
+    id: LEGAL_BEGIN.attemptId,
+    revision: 1,
+  }),
+  terminalFingerprint: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" as const,
+  idempotencyKey: "pfp:cancel:004-z",
+}) satisfies CancelOperationInput;
 
 function digest(label: string): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(label).digest("hex")}`;
@@ -730,6 +760,111 @@ describe("WO-ITEM-04-004-V inspect facts prefix", () => {
     expect(SOURCE).toContain("PREPARATION_FACT_KIND_BY_INDEX");
     expect(SOURCE).toContain("stagePayload.fact");
     expect(SOURCE).not.toContain("commandFingerprint.decode");
+    expect(SOURCE).not.toContain("function/domain");
+    expect(SOURCE).not.toContain("Date.now");
+    expect(SOURCE).not.toContain("adapters/");
+  });
+});
+
+describe("WO-ITEM-04-004-Z inspect cancel after cancel-operation", () => {
+  it("cancel fixture root and closed case order", () => {
+    expect(Object.keys(CANCEL)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(CANCEL.schemaVersion).toBe(1);
+    expect(CANCEL.fixtureId).toBe("FX-ITEM-04-063");
+    expect(CANCEL.contractVersion).toBe(1);
+    expect(CANCEL.cases.map((row) => row.id)).toEqual(["extra-key"]);
+  });
+
+  it("cancel extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.inspectProductFunctionPreparation(
+        CANCEL.cases[0]?.input as unknown as InspectProductFunctionPreparationInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("inspects cancelled with FUNCTION_CANCELLED after cancel", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    const cancelled = await harness.service.cancel(LEGAL_CANCEL);
+    harness.resetCounts();
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: cancelled.committedOperationRef,
+    });
+    expect(result).toEqual({
+      outcome: "cancelled",
+      facts: [],
+      operationRef: cancelled.committedOperationRef,
+      attemptRef: cancelled.changedAttemptRef,
+      errorCode: "FUNCTION_CANCELLED",
+    });
+    expect(result).not.toHaveProperty("stage");
+    expect(result).not.toHaveProperty("binding");
+    expect(result).not.toHaveProperty("reasonCode");
+    expect(result).not.toHaveProperty("terminalFingerprint");
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+    expect(cancelled.committedOperationRef.revision).toBe(3);
+    expect(cancelled.changedAttemptRef?.revision).toBe(2);
+  });
+
+  it("still inspects failed after fail-preparation", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    const failed = await harness.service.failProductFunctionPreparation(LEGAL_FAIL);
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: failed.committedOperationRef,
+    });
+    expect(result).toEqual({
+      outcome: "failed",
+      facts: [],
+      operationRef: failed.committedOperationRef,
+      attemptRef: failed.changedAttemptRef,
+      errorCode: "FUNCTION_NOT_EXECUTABLE",
+    });
+  });
+
+  it("does not project fail-preparation FUNCTION_CANCELLED as cancelled", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    const failed = await harness.service.failProductFunctionPreparation(LEGAL_FAIL_CANCELLED);
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: failed.committedOperationRef,
+    });
+    expect(result).toEqual({
+      outcome: "failed",
+      facts: [],
+      operationRef: failed.committedOperationRef,
+      attemptRef: failed.changedAttemptRef,
+      errorCode: "FUNCTION_CANCELLED",
+    });
+  });
+
+  it("still resumes operation_prepared before cancel", async () => {
+    const harness = makeHarness();
+    const begun = await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: begun.committedOperationRef,
+    });
+    expect(result).toEqual({
+      outcome: "resume",
+      stage: "operation_prepared",
+      facts: [],
+      operationRef: begun.committedOperationRef,
+      attemptRef: begun.changedAttemptRef,
+    });
+  });
+
+  it("source inspects cancel without AbortSignal or Clock", () => {
+    expect(SOURCE).toContain("cancel-operation");
+    expect(SOURCE).toContain("FUNCTION_CANCELLED");
+    expect(SOURCE).toContain('outcome: "cancelled"');
+    expect(SOURCE).not.toContain("AbortSignal");
     expect(SOURCE).not.toContain("function/domain");
     expect(SOURCE).not.toContain("Date.now");
     expect(SOURCE).not.toContain("adapters/");

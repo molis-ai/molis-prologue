@@ -52,7 +52,7 @@
 | 8W | [WO-ITEM-04-004-W](./work-orders/WO-ITEM-04-004-W.md) | `ready` | `done` |
 | 8X | [WO-ITEM-04-004-X](./work-orders/WO-ITEM-04-004-X.md) | `ready` | `done` |
 | 8Y | [WO-ITEM-04-004-Y](./work-orders/WO-ITEM-04-004-Y.md) | `ready` | `done` |
-| 8Z | [WO-ITEM-04-004-Z](./work-orders/WO-ITEM-04-004-Z.md) | `ready` | `ready` |
+| 8Z | [WO-ITEM-04-004-Z](./work-orders/WO-ITEM-04-004-Z.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -154,7 +154,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-004-Y` 已 `ready / done / accepted`：读 durable deadline Clock 三元组（begin Clock + stored total）。focused 23/23（含 004-G/T/X），`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-062`。不采样 Clock，不装配 007-D / `DeadlineV1`。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-Z` 已冻 `ready / ready`：inspect 在 `cancel-operation` 后投影 `outcome=cancelled` + `FUNCTION_CANCELLED`。不注入 signal。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-Z` 已 `ready / done / accepted`：Application inspect 在 `cancel-operation` 后投影 `outcome=cancelled` + `FUNCTION_CANCELLED`。focused inspect 34/34，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-063`。不注入 signal。`fail-preparation` + `FUNCTION_CANCELLED` 仍 `failed`。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

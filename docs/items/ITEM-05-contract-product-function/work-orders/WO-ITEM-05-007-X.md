@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。**不覆盖** `AbortSignal`、`reasonCode`、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-W` / `007-O` / ITEM-04 `cancel` `done/accepted` |
-| 直接后继 | 独立切片 [`WO-ITEM-04-004-Z`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-Z.md) 投影 inspect cancelled。`callContext.signal` / 05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-Z`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-Z.md) 已验收 inspect cancelled。`callContext.signal` / 05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 已有 `cancel`；vendor copy=`0` |
 
 ## 0. Blockers
