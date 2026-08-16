@@ -506,7 +506,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-014 finite Skill limits domain（001-A）
 
-`WO-ITEM-20-001-A` 只拥有 `validateFiniteSkillLimitsV1` 的三键硬上限。不实现 DAG、INLINE/FORK 或 fingerprint。
+`WO-ITEM-20-001-A` 已验收 `validateFiniteSkillLimitsV1` 的三键硬上限。不实现 DAG、INLINE/FORK 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/skill/domain/finite-limits.ts#validateFiniteSkillLimitsV1`。无 public export。
 - **输入 / 输出：** closed `{ totalSteps, modelCalls, capabilityCalls }` → frozen 同三元组。

@@ -4,7 +4,7 @@
 
 SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后绑定 exact Skill snapshot 与权限 hash。调用 Operation 复用公共状态机，FORK 额外绑定唯一 `childRef: ExactRef<"subagent-run">`。
 
-`WO-ITEM-20-001-A` 只证明 Domain 三键：`totalSteps 1..64`、`modelCalls 0..16`、`capabilityCalls 0..64`。steps / deadline / discovery / INLINE / FORK 仍归 001 整页。
+`WO-ITEM-20-001-A` 已验收 Domain 三键：`totalSteps 1..64`、`modelCalls 0..16`、`capabilityCalls 0..64`。steps / deadline / discovery / INLINE / FORK 仍归 001 整页。
 
 ### BEH-ITEM-20-001 — happy path
 

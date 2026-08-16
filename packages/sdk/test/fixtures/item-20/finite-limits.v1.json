@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-012",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "lower-bounds",
+      "operation": "limits",
+      "input": { "totalSteps": 1, "modelCalls": 0, "capabilityCalls": 0 },
+      "expected": { "status": "ok", "totalSteps": 1, "modelCalls": 0, "capabilityCalls": 0 }
+    },
+    {
+      "id": "total-steps-64",
+      "operation": "limits",
+      "input": { "totalSteps": 64, "modelCalls": 0, "capabilityCalls": 0 },
+      "expected": { "status": "ok", "totalSteps": 64, "modelCalls": 0, "capabilityCalls": 0 }
+    },
+    {
+      "id": "total-steps-65",
+      "operation": "limits",
+      "input": { "totalSteps": 65, "modelCalls": 0, "capabilityCalls": 0 },
+      "expected": { "status": "error", "code": "SKILL_LIMIT_EXCEEDED" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "limits",
+      "input": { "totalSteps": 1, "modelCalls": 0, "capabilityCalls": 0, "grant": true },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}
