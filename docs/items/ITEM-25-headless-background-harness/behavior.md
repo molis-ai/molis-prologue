@@ -1,5 +1,7 @@
 # ITEM-25 Headless / Background / Harness 行为
 
+`WO-ITEM-25-001-A` 只证明 Domain missed-run policy：`skip|run_latest|catch_up_bounded`。未知字面为 `SCHEDULE_INVALID`。`catch_up_bounded` 在本刀只是字面，不读 `maxRuns`。cron / tzdb / TickId / oldest-first 仍归 001/005 整页。
+
 ### BEH-ITEM-25-001 — happy path
 
 Given 一个单用户 Workspace、有效 schedule 与可执行 Harness

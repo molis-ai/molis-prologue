@@ -44,7 +44,7 @@ Schedule tick identity 由 scheduleRef + nominal instant 组成，重复 tick �
 
 ### CTR-ITEM-25-010 — schedule/DST/missed-run 与 Job 状态
 
-V1 cron 语法固定 5-field `minute hour day-of-month month day-of-week`，不支持 seconds/year/vendor macro；timezone 必须为锁定 tzdb version 可解析的 IANA name。DST repeated local time policy=`first | second | both`，nonexistent local time policy=`skip | next_valid`；missed-run policy=`skip | run_latest | catch_up_bounded`，其中 catch-up 必须给 `maxRuns<=24` 和 oldest-first。`TickId = hash(schedule exact ref + nominal local datetime + UTC offset + tzdb version)`，因此 repeated hour 的两个 instant 可区分、重启可去重；tzdb/policy 改变创建新 Schedule revision，不重解释旧 Tick。
+V1 cron 语法固定 5-field `minute hour day-of-month month day-of-week`，不支持 seconds/year/vendor macro；timezone 必须为锁定 tzdb version 可解析的 IANA name。DST repeated local time policy=`first | second | both`，nonexistent local time policy=`skip | next_valid`；missed-run policy=`skip | run_latest | catch_up_bounded`（P0 Domain `classifyMissedRunPolicyV1({ missedRunPolicy })`；未知字面 `SCHEDULE_INVALID`；本刀不读 `maxRuns`），其中 catch-up 必须给 `maxRuns<=24` 和 oldest-first。`TickId = hash(schedule exact ref + nominal local datetime + UTC offset + tzdb version)`，因此 repeated hour 的两个 instant 可区分、重启可去重；tzdb/policy 改变创建新 Schedule revision，不重解释旧 Tick。
 
 BackgroundJob 状态固定 `queued → claimed → running → completed | failed | cancelled | reconciliation_required`，另允许 `queued → cancelled`、`claimed → queued` 仅在 lease 过期且 dispatch fence 未写入。heartbeat 只续租当前 lease token；lease lost worker 不能 commit。missed/catch-up 只 enqueue frozen template，绝不绕过当前 policy/capability preflight。
 
@@ -135,3 +135,13 @@ interface RuntimeHeartbeatFacade {
 Heartbeat 是当前 Runtime instance 存活期内的 Session-attached 有界唤醒，不是 BackgroundJob lease heartbeat、cron、HeadlessHost 或 App 关闭后存活保证。`intervalMs` 固定在 5s..24h，同 Session/Run 最多一个 active registration。每个 tick 只通过 ITEM-08 committed continuation/control boundary 提交一个 `heartbeat` trigger fact，不直接调用 model/Tool/Host。Run 已有 active Turn 时 tick coalesce；Pending、paused、terminal、reconciliation-required 时只记录 bounded skipped receipt，不越过 gate。
 
 Runtime shutdown 必须先停止 timer 与新 tick；未消费 tick 不 catch up，不转换为 P1 queue/schedule。重启后只有 App 重新 attach 才继续。Mock 可用 virtual clock 证明 coalescing/idempotency/state gate，但不声称真实后台存活。
+
+## CTR-ITEM-25-017 Missed-run policy domain（001-A）
+
+`WO-ITEM-25-001-A` 只拥有 `classifyMissedRunPolicyV1` 的三字面。不实现 maxRuns、oldest-first、cron、tzdb 或 TickId。
+
+- **Surface：** `packages/sdk/src/headless/domain/missed-run-policy.ts#classifyMissedRunPolicyV1`。无 public export。
+- **输入 / 输出：** closed `{ missedRunPolicy }` → frozen `{ missedRunPolicy }`。
+- **稳定错误：** `SCHEDULE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-25-011`。后继 001 reducer / 005 scheduler。
+- **版本：** `1`。maxRuns/cron/tzdb/TickId/001 整页进入本切片为 breaking。
