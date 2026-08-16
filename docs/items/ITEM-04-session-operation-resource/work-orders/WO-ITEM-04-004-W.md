@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-W` / `CTR-ITEM-04-050` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `beginProductFunctionPreparation`：把 004-C 已校验的 `operationTotalMs` 写入 `prepare-operation` fact `payload`。**不覆盖** fingerprint、checkDeadline 改键、007-D digest、callContext |
 | 已完成前置 | `WO-ITEM-04-004-F` / `004-C` / `004-U` / `004-V` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 007-D digest / callContext / checkDeadline 改键 | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不改 004-F fingerprint payload。不改 004-T 三键。
+**最终验收：`ACCEPT`。** focused begin-cas 12/12（含 004-F 回归）；004-T 13/13；004-U 15/15；004-P 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不改 004-F fingerprint payload。不改 004-T 三键。不调 007-D。
 
 ## 1. 功能与目标
 

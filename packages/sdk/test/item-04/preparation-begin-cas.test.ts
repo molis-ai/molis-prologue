@@ -39,7 +39,7 @@ type Expected = Readonly<{
 
 type FixtureCase = Readonly<{
   id: string;
-  operation: "preparation-begin-cas";
+  operation: "preparation-begin-cas" | "preparation-begin-total";
   input: Record<string, unknown>;
   expected: Expected;
 }>;
@@ -61,6 +61,15 @@ type Counts = Readonly<{
 const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-begin-cas.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
+type TotalFixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-060";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+const TOTAL = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-begin-total.v1.json", import.meta.url), "utf8"),
+) as TotalFixture;
 const SERVICE_SOURCE = readFileSync(
   new URL("../../src/session/application/operation-service.ts", import.meta.url),
   "utf8",
@@ -339,5 +348,68 @@ describe("WO-ITEM-04-004-F beginProductFunctionPreparation", () => {
     expect(REPOSITORY_SOURCE).toContain("previous.length === 0");
     expect(REPOSITORY_SOURCE).toContain("next.length === 2");
     expect(TEXT_ENCODER.encode("ok").byteLength).toBe(2);
+  });
+});
+
+describe("WO-ITEM-04-004-W begin persist operationTotalMs", () => {
+  it("total fixture root and closed case order", () => {
+    expect(Object.keys(TOTAL)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(TOTAL.schemaVersion).toBe(1);
+    expect(TOTAL.fixtureId).toBe("FX-ITEM-04-060");
+    expect(TOTAL.contractVersion).toBe(1);
+    expect(TOTAL.cases.map((row) => row.id)).toEqual(["extra-key"]);
+  });
+
+  it("total extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.beginProductFunctionPreparation(
+        TOTAL.cases[0]?.input as unknown as BeginProductFunctionPreparationInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("persists operationTotalMs on prepare-operation and not on prepare-attempt", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL);
+    const stored = await harness.repository.get(LEGAL.operationId);
+    expect(stored?.record.commandFacts[0]?.kind).toBe("prepare-operation");
+    expect(stored?.record.commandFacts[0]?.payload).toEqual({
+      operationTotalMs: LEGAL.operationTotalMs,
+    });
+    expect(stored?.record.commandFacts[1]?.kind).toBe("prepare-attempt");
+    expect(stored?.record.commandFacts[1]?.payload).toBeUndefined();
+    expect(Object.isFrozen(stored?.record.commandFacts[0]?.payload)).toBe(true);
+  });
+
+  it("same-key replay keeps the stored total", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL);
+    harness.resetCounts();
+    const replayed = await harness.service.beginProductFunctionPreparation(LEGAL);
+    const stored = await harness.repository.get(LEGAL.operationId);
+    expect(replayed.disposition).toBe("replayed");
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+    expect(stored?.record.commandFacts[0]?.payload).toEqual({
+      operationTotalMs: LEGAL.operationTotalMs,
+    });
+  });
+
+  it("source writes total on the fact and keeps fingerprint payload closed", () => {
+    expect(SERVICE_SOURCE).toContain("operationTotalMs: intent.operationTotalMs");
+    expect(SERVICE_SOURCE).toContain("inputFingerprint: intent.inputValueFingerprint");
+    expect(SERVICE_SOURCE).toContain("kind: \"product_function\"");
+    expect(REPOSITORY_SOURCE).toContain("copyBeginTotalPayload");
+    expect(REPOSITORY_SOURCE).toContain("copyFinalizeBindingPayload");
+    expect(REPOSITORY_SOURCE).toContain("copyStagePayload");
+    expect(SERVICE_SOURCE).not.toContain("digestProductFunctionPrepareDeadlineV1");
+    expect(SERVICE_SOURCE).not.toContain("function/domain");
+    expect(SERVICE_SOURCE).not.toContain("Date.now");
+    expect(SERVICE_SOURCE).not.toContain("10_000");
+    expect(SERVICE_SOURCE).not.toContain("1_000");
   });
 });

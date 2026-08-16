@@ -6,6 +6,7 @@ import {
   type RuntimeIdentity,
 } from "../../kernel/identity.js";
 import { validateClockReading } from "../../kernel/clock.js";
+import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
 import { sha256Digest, sha256Hex } from "../../kernel/sha256.js";
 import { createRuntimeHostError } from "../../host/errors.js";
 import type { RuntimeHostErrorCode } from "../../host/errors.js";
@@ -91,9 +92,14 @@ export interface OperationPreparationStagePayloadV1 {
   readonly fact: OperationPreparationStageFactV1;
 }
 
+export interface OperationPreparationBeginTotalPayloadV1 {
+  readonly operationTotalMs: number;
+}
+
 export type OperationCommandFactPayloadV1 =
   | OperationPreparationFinalizeBindingPayloadV1
-  | OperationPreparationStagePayloadV1;
+  | OperationPreparationStagePayloadV1
+  | OperationPreparationBeginTotalPayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -368,10 +374,31 @@ function copyStagePayload(
   });
 }
 
+function copyBeginTotalPayload(
+  input: unknown,
+): OperationPreparationBeginTotalPayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, ["operationTotalMs"]);
+  if (!snapshot) return undefined;
+  const operationTotalMs = snapshotValue(snapshot, "operationTotalMs");
+  if (
+    canonicalSafeIntegerDecimalBytes(operationTotalMs) === undefined ||
+    typeof operationTotalMs !== "number" ||
+    !Number.isInteger(operationTotalMs) ||
+    Object.is(operationTotalMs, -0) ||
+    operationTotalMs < 1 ||
+    operationTotalMs > 900000
+  ) {
+    return undefined;
+  }
+  return Object.freeze({ operationTotalMs });
+}
+
 function copyCommandFactPayload(
   input: unknown,
 ): OperationCommandFactPayloadV1 | undefined {
-  return copyFinalizeBindingPayload(input) ?? copyStagePayload(input);
+  return copyFinalizeBindingPayload(input) ??
+    copyStagePayload(input) ??
+    copyBeginTotalPayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {

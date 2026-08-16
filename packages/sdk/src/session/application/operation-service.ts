@@ -1462,6 +1462,7 @@ export function createOperationApplicationService(input: Readonly<{
         kind: "prepare-operation",
         acceptedClock: Object.freeze({ ...acceptedClock }),
         committedOperationRef: Object.freeze({ ...created.value.ref }),
+        payload: Object.freeze({ operationTotalMs: intent.operationTotalMs }),
       });
       const attemptFact: OperationCommandFactV1 = Object.freeze({
         schemaVersion: 1,
