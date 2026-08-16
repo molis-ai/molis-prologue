@@ -264,3 +264,13 @@ private profile 只比 standard 更少，不允许 custom profile 扩大默认 a
 direct-check 输入固定 current requirements、Item docs、Work Order、implementation refs、validation argv/result 和 Git revision；row key=`requirementId + ownerItem + ctrId + behId + workOrderId`，按 UTF-8 lexical canonical sort。Validation state closed union=`passed | failed | not_run | not_required`；required row 只有在 source 与 test result 属于同一 Git revision 且 state=`passed` 时闭合。输入 bytes、command 或 revision 变化必须重新运行，旧结果不自动沿用。
 
 release verdict closed union=`pass | fail | blocked-decision | blocked-capability`：P0 只能在 current direct checks 与 required real consumer/Host gate 全部通过后 pass；决策/环境阻塞必须具名，不可归为 pass；P1/P2 `gated|deferred|not_required` 只说明 scope，不冒充 implemented。相同 current inputs 产生 byte-stable rows/digest。改变 redaction、critical audit、scan fail-closed、validation freshness 或 release verdict 需 major/security/governance review。
+
+### CTR-ITEM-24-016 Memory OBS module（010-A）
+
+`WO-ITEM-24-010-A` 只拥有 source-internal `createMemoryObservabilityModule`。不激活 public，不实现 Eval/Card，不把 009 整页标 ready。
+
+- **Surface：** `packages/sdk/src/observability/application/observability-module.ts#createMemoryObservabilityModule`。无 public export。
+- **输入 / 输出：** `()` → frozen `{ redactor, catalog, audit, telemetry, secretScanner }`，分别委托已验收 factory。
+- **稳定错误：** 无新码。
+- **Mock / 消费方：** focused `FX-ITEM-24-016`。后继 010-B。Memory ≠ Host。
+- **版本：** `1`。加入 Eval/Card 或 public export 为 breaking。
