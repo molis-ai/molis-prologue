@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `beginProductFunctionPreparation`：把 004-C 已校验的 `operationTotalMs` 写入 `prepare-operation` fact `payload`。**不覆盖** fingerprint、checkDeadline 改键、007-D digest、callContext |
 | 已完成前置 | `WO-ITEM-04-004-F` / `004-C` / `004-U` / `004-V` `done/accepted` |
-| 直接后继 | checkDeadline 读 stored total 仍归后继。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-X`](./WO-ITEM-04-004-X.md) 对账 stored total。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-C 整数 + 004-U fact.payload 先例；vendor copy=`0` |
 
 ## 0. Blockers

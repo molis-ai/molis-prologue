@@ -50,6 +50,7 @@
 | 8U | [WO-ITEM-04-004-U](./work-orders/WO-ITEM-04-004-U.md) | `ready` | `done` |
 | 8V | [WO-ITEM-04-004-V](./work-orders/WO-ITEM-04-004-V.md) | `ready` | `done` |
 | 8W | [WO-ITEM-04-004-W](./work-orders/WO-ITEM-04-004-W.md) | `ready` | `done` |
+| 8X | [WO-ITEM-04-004-X](./work-orders/WO-ITEM-04-004-X.md) | `ready` | `ready` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -146,6 +147,8 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 `WO-ITEM-04-004-V` 已 `ready / done / accepted`：Application inspect 把 004-U `payload.fact` 投影为 durable `facts` 前缀。focused inspect 27/27，004-U 15/15，007-P 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-059`。fail 仍空。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-004-W` 已 `ready / done / accepted`：begin 把 `operationTotalMs` 写入 `prepare-operation` fact.payload。focused begin-cas 12/12，004-T 13/13，004-U 15/15，004-P 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-060`。不改 fingerprint / checkDeadline 三键。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-004-X` 已冻 `ready / ready`：checkDeadline 仍三键；stored 缺失或 ≠ caller → `RECONCILIATION_REQUIRED`。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 
