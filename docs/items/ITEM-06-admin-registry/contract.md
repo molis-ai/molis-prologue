@@ -1065,6 +1065,7 @@ malformed factory/options/method input、null或primitive callback identity、un
 | CTR-ITEM-06-009 | current-tree write-owner graph | declared kind→application `writeOwner` + optional `delegates`；value-import `createAdminMutationService` / `createAdminMutationLedger` / `createAdminDeleteService` 只允许 owner/delegate/generic/kit；`import type` 一律允许；不改写源文件；不消费 008 matrix | `WRITE_OWNER_BYPASS`、`WRITE_OWNER_GRAPH_INVALID` | `scripts/check-write-owners.mjs` + `FX-ITEM-06-006`；CI / ITEM-30 只读 | graph schema 1；新增 kind 另开 correction |
 | CTR-ITEM-06-010 | delete-policy domain（004-A） | closed `{ policy }` → frozen `{ policy }`；`preserve_frozen_snapshot\|revoke_on_next_use\|deny_while_referenced` | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-008`；后继 004 evaluator | `1`；reference count / 008 整页进入本切片为 breaking |
 | CTR-ITEM-06-011 | delete-capability domain（004-B） | closed `{ capability }` → frozen `{ capability }`；`enabled\|disabled` | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-009`；后继 004 delete service | `1`；DELETE_NOT_ALLOWED 应用语义 / 008 整页进入本切片为 breaking |
+| CTR-ITEM-06-012 | prepare-freeze-plan domain（005-A） | closed 六键 → Function 1 + Contract 2 distinct sorted entries | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-010`；后继 freeze Port | `1`；persist / capability digest / 007 整页进入本切片为 breaking |
 
 ### CTR-ITEM-06-010 Delete-policy domain（004-A）
 
@@ -1085,6 +1086,16 @@ malformed factory/options/method input、null或primitive callback identity、un
 - **稳定错误：** `ADMIN_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-06-009`。后继 004 delete service。
 - **版本：** `1`。DELETE_NOT_ALLOWED 应用语义 / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-06-012 Prepare-freeze-plan domain（005-A）
+
+`WO-ITEM-06-005-A` 只拥有 `compileProductFunctionPrepareFreezePlanV1` 的 05-007 §3.5 1+2 组合。不实现 persist、capability digest 或 007 整页。
+
+- **Surface：** `packages/sdk/src/kernel/admin/prepare-freeze-plan.ts#compileProductFunctionPrepareFreezePlanV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ functionResources, contractResources }`。
+- **稳定错误：** `ADMIN_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-06-010`。后继 freeze Port。
+- **版本：** `1`。persist / capability digest / 007 整页进入本切片为 breaking。
 
 ### CTR-ITEM-06-009 ACT-ITEM-06-009 write-owner gate
 

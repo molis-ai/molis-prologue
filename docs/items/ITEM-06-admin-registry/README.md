@@ -24,6 +24,7 @@
 | 7A | [WO-ITEM-06-004-A](./work-orders/WO-ITEM-06-004-A.md) | `ready` | `done` |
 | 7B | [WO-ITEM-06-004-B](./work-orders/WO-ITEM-06-004-B.md) | `ready` | `done` |
 | 8 | [WO-ITEM-06-005](./work-orders/WO-ITEM-06-005.md) | `ready` | `done` |
+| 8A | [WO-ITEM-06-005-A](./work-orders/WO-ITEM-06-005-A.md) | `ready` | `ready` |
 | 9 | [WO-ITEM-06-006](./work-orders/WO-ITEM-06-006.md) | `ready` | `done` |
 | 10 | [WO-ITEM-06-006-A](./work-orders/WO-ITEM-06-006-A.md) | `ready` | `done` |
 | 11 | [WO-ITEM-06-006-B](./work-orders/WO-ITEM-06-006-B.md) | `ready` | `done` |
@@ -61,6 +62,8 @@ WO-ITEM-06-006-A owner-safe opaque identity correction已`ready/done/accepted`�
 WO-ITEM-06-006-B已`ready/done/accepted`：exact1只把accepted `attachment-registry.test.ts`中hostile dependency helper的唯一registry runtime import改为exact static literal，保持`doUnmock → resetModules → setup/doMock → import`顺序、14 CASE、OBJ-01～07、PRIM-01、M01～M10、fixture/source/preimage不变；独立终验focused `14/14`、strict、aggregate architecture `ARCHITECTURE_VALID`与diff-check全绿，未修改scanner。
 
 WO-ITEM-06-005 revision 2 已完成并通过 Terra 自测与 Grok 交叉验收：focused Vitest 16/16、strict TypeScript 与 scoped diff-check 均通过，未发现 Blocker/P1。三文件交付 same-kind immutable bundle、single-row AtomicStore state、two-pass freeze、只读bundle recovery、一次 frozen-use lease及三种 tombstone policy；因此状态为`ready/done/accepted`。
+
+`WO-ITEM-06-005-A` 已冻为 `ready / ready`：纯 Domain `compileProductFunctionPrepareFreezePlanV1`（05-007 §3.5 Function 1 + Contract 2 distinct 排序）。不实现 persist / capability digest。不得把 007 / 008 / 010 整页标 ready。
 
 WO-ITEM-06-003/004 source均已完成并通过独立复审接受；两者没有相互依赖且allowlist不重叠。WO-004不等待任何domain registration：它自己交付唯一production `createNoActiveReferenceTruthAdapter`，只供owner Contract明确没有active reference create path的kind消费，并以target-row Store seam验收。Model在WO-ITEM-03-007只硬编码declaration后消费该factory，因此没有互等；Artifact/AppData已有active relation，仍禁止使用此factory，它们各自的deny-while-referenced activation/conformance继续等待真实domain transaction adapter。
 
