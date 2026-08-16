@@ -23,7 +23,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 `WO-ITEM-08-006-A` 已验收 Domain reserve/commit/release。persist / loop / 03-017 仍归 006/004/017。
 
-`WO-ITEM-08-007-A` 只证明 closed Agent event 投影。pending / subscribe / sequence 仍归 007/10/04。
+`WO-ITEM-08-007-A` 已验收 closed Agent event 投影。pending / subscribe / sequence 仍归 007/10/04。
 
 **WO-003 continue 切片。** BEH-003/006/009 在本切片只证明 continue-CAS：prepared → `RUN_NOT_CONTINUABLE`（不 activate）；continuable running + 已 merge 的 user-input → 同 Run 新 prepared Turn、无 `activeTurnRef`；waiting-input 上普通 continue → `CONTINUE_INPUT_INVALID`；`continue-pending` + 脚本 observation/open-request fact → 回 running、同一 lease、零伪 user message（001 已规定 pending **不**新建 Turn，BEH-009 的「新 Turn」由 `continue` 证明）；同 key replay；双 worker 一个 CAS winner。不证明 loop/model/tool dispatch、budget、control、production Pending commit 或 turn-receipt persist。
 

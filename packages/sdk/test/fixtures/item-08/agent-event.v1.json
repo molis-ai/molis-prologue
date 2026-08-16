@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-011",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "run-state",
+      "operation": "project-event",
+      "input": {
+        "kind": "run-state",
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 2 },
+        "state": "running"
+      },
+      "expected": {
+        "status": "ok",
+        "kind": "run-state",
+        "state": "running"
+      }
+    },
+    {
+      "id": "text-delta",
+      "operation": "project-event",
+      "input": {
+        "kind": "text-delta",
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 2 },
+        "turnRef": { "kind": "agent-turn", "id": "turn-1", "revision": 1 },
+        "size": 12
+      },
+      "expected": {
+        "status": "ok",
+        "kind": "text-delta",
+        "size": 12
+      }
+    },
+    {
+      "id": "budget-accounting",
+      "operation": "project-event",
+      "input": {
+        "kind": "budget",
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 2 },
+        "accounting": "uncertain"
+      },
+      "expected": {
+        "status": "ok",
+        "kind": "budget",
+        "accounting": "uncertain"
+      }
+    },
+    {
+      "id": "pending-rejected",
+      "operation": "project-event",
+      "input": {
+        "kind": "pending",
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 2 }
+      },
+      "expected": {
+        "status": "error",
+        "code": "EVENT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "forbidden-text",
+      "operation": "project-event",
+      "input": {
+        "kind": "text-delta",
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 2 },
+        "turnRef": { "kind": "agent-turn", "id": "turn-1", "revision": 1 },
+        "size": 12,
+        "text": "raw body"
+      },
+      "expected": {
+        "status": "error",
+        "code": "EVENT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "project-event",
+      "input": {
+        "kind": "run-state",
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 2 },
+        "state": "running",
+        "owner": "no"
+      },
+      "expected": {
+        "status": "error",
+        "code": "EVENT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "missing-runRef",
+      "operation": "project-event",
+      "input": {
+        "kind": "run-state",
+        "state": "running"
+      },
+      "expected": {
+        "status": "error",
+        "code": "EVENT_INPUT_INVALID"
+      }
+    }
+  ]
+}

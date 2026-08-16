@@ -218,7 +218,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-012 Event domain（007-A）
 
-`WO-ITEM-08-007-A` 只拥有 `projectAgentEventV1` 的 closed payload 投影。不实现 pending、subscribe 或 sequence。
+`WO-ITEM-08-007-A` 已验收 `projectAgentEventV1` 的 closed payload 投影。不实现 pending、subscribe 或 sequence。
 
 - **Surface：** `packages/sdk/src/agent/domain/event.ts#projectAgentEventV1`。无 public export。
 - **输入 / 输出：** closed kind+facts → frozen event。无 sequence/cursor。

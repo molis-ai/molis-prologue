@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-007` 切片 `08-007-A` / `CTR-ITEM-08-012` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `projectAgentEventV1`：Contract §5 闭集 kind（**不含** `pending`）。**不覆盖** subscribe、cursor、ITEM-04 sequence、public |
 | 已完成前置 | `WO-ITEM-08-001` `done/accepted`（Run/Turn state）。`WO-ITEM-08-006-A` `done/accepted`（budget `accounting`） |
@@ -22,7 +22,9 @@
 | `03` ITEM-04 sequence / cursor owner | **out of scope** |
 | `04` public `subscribe` / 007 整页 | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-007。
+**最终验收：`ACCEPT`。** focused 9/9；001 回归 50/50；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。004 / 007 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 pending / subscribe / sequence。不得把 007 / 004 / 10-002 标 ready。输出无 sequence/cursor/raw 正文。
 
 ## 1. 功能与目标
 
