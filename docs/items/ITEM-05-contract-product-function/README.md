@@ -36,6 +36,7 @@
 | 7D | [WO-ITEM-05-007-D](./work-orders/WO-ITEM-05-007-D.md) | `ready` | `done` |
 | 7E | [WO-ITEM-05-007-E](./work-orders/WO-ITEM-05-007-E.md) | `ready` | `done` |
 | 7F | [WO-ITEM-05-007-F](./work-orders/WO-ITEM-05-007-F.md) | `ready` | `done` |
+| 7G | [WO-ITEM-05-007-G](./work-orders/WO-ITEM-05-007-G.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -60,6 +61,8 @@
 `WO-ITEM-05-007-E` 已 `ready / done / accepted`：纯 Domain `digestProductFunctionPreparedInputResourceReceiptV1`（007 §4.7 receipt digest）。focused 6/6，007-D 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-025`。不实现 Resource persist / Ports / `preparedCoreBytes`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-F` 已 `ready / done / accepted`：纯 Domain `digestProductFunctionPrepareFailureV1`（007 §4.7 failure fingerprint）。focused 6/6，007-E 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-026`。不实现错误映射 / Ports / `preparedCoreBytes`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-G` 已冻 `ready / ready`：Application `freezeFunctionForPreparation`（无 callContext，一次 Function `freeze()`）。不走 1+2 persist。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 当前 handoff：WO-001～006均已accepted。WO-004 exact五文件已通过focused 30/30、冻结六门与独立复审；
 ledger-first invalid rejection、summary 524288、active-only codec、24-case literal truth、10个真实behavior mutants、
