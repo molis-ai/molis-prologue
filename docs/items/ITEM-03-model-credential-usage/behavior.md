@@ -44,6 +44,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-013-A` 只证明 token/cost 分离与 half-up micros：unknown 永不填 0；Store / settle 仍归 013 整页。
 
+`WO-ITEM-03-014-A` 只证明 014 §4.4 十五行五态映射。probe / Clock / public list 仍归 014 整页。
+
 ## 实现期 failure 与 handoff 行为
 
 - Adapter partial implementation 不可注册；fixture mismatch 只回退对应 adapter，不改 canonical types。

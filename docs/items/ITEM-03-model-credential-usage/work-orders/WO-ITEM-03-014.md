@@ -14,6 +14,8 @@
 
 **不可开始开发。** ACT-007 已冻结 Model catalog，ACT-005 已冻结 Credential inspect，ITEM-06 已设计唯一 process-local attachment registry；但 availability 不能用 ACT-008 的有状态 resolution、attachment use lease或网络 diagnostic 冒充只读状态。下列缺口必须由唯一 source owner 关闭：
 
+独立切片 [`WO-ITEM-03-014-A`](./WO-ITEM-03-014-A.md) 只做五态 Domain 映射。**本页仍 `incomplete/blocked`，不得标 ready。**
+
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
 | `BLOCK-03-014-01` | ACT-008 当前候选 `resolve` 强制 `sessionRef/operationRef/requiredCapabilities/idempotencyKey`，会创建 durable bundle/use decision；availability 只有 exact Model/page，不能合法构造这些输入，也不得刷新时写 resolution truth | ITEM-03 / WO-ITEM-03-008 | 接受第4.2节 `ModelReadinessProbeSourceV1`：与resolution共用同一validation，但只读、无session/policy/bundle/receipt/lease/callback；export/path/signature须byte-equivalent |

@@ -1410,6 +1410,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-008` Domain 行。后继 013 repository。
 - **版本：** `1`。Store / settle 进入本切片为 breaking。
 
+### CTR-ITEM-03-018 Availability classify（014-A）
+
+`WO-ITEM-03-014-A` 只拥有纯 Domain `classifyModelAvailabilityV1`。不 probe、不 inspect、不读 Clock。
+
+- **Surface：** `packages/sdk/src/model/domain/availability.ts#classifyModelAvailabilityV1`。无 public export。
+- **输入 / 输出：** closed `{ outcome }` → frozen `{ state, reasonCode }`，映射 014 §4.4。
+- **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-010` Domain 行。后继 014 service。
+- **版本：** `1`。probe / public list 进入本切片为 breaking。
+
 `ModelMessageInputPartV1`与`ModelMessageInputV1`是accepted public-shaped untrusted declaration schema 1。语义owner仍为ITEM-03；唯一物理source是`packages/sdk/src/kernel/model-input.ts`。Source始终精确named export三个type且不修改package root/subpath，最终public package投影仍归WO-ITEM-03-019。ITEM-05 `prompt-builder.ts`与Product Function只能direct type-import kernel owner；不得重声明alias、复制union/grammar、保留旧path shim或import resolved/resource-binding metadata。
 
 Credential与Model Admin的application依赖只允许经同域Ports：`CredentialAdminRegistration`唯一声明owner为`model/ports/credential-admin.ts`，`ModelCatalogAdminPort`唯一声明owner为`model/ports/model-admin.ts`。Composition实现这些Ports，Application消费Ports；Domain不得导入composition或Host。Credential secret-bearing command与copy/validate/zeroize逻辑归Application，并从`CredentialHostPort.writeSecret`参数派生ITEM-02 accepted `SecretIngress` identity；Model service/list page projection归Application并从Model Admin Port list返回值派生，不建立第二page owner。
