@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-28` / `ACT-ITEM-28-001` 切片 `28-001-A` / `CTR-ITEM-28-013` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `M6` |
 | 覆盖 | 纯 Domain `classifyDataSourceStateV1`：闭集 `{ state }`。**不覆盖** 转移表、QueryLimits、001 整页 |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-28-009 / 010 |
@@ -22,7 +22,9 @@
 | `03` QueryLimits / statement kind | **out of scope** |
 | `04` 28-001 / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `state` 同步分类。不发明转移表或 QueryLimits 数字界。
+**最终验收：`ACCEPT`。** focused 10/10；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现转移表 / QueryLimits / driver I/O。不得把 001 整页或 10-002 / 08-004 标 ready。未知字面与 extra-key 只发 `DATA_SOURCE_INVALID`。`unavailable` 是合法字面。
 
 ## 1. 功能与目标
 

@@ -6,7 +6,7 @@ Contract version：`1.0.0-draft`。这是 P1 opt-in public contract，入口为 
 
 ```ts
 type DataSourceState = "registered" | "disabled" | "ready" | "degraded" | "unavailable"; // P1 Domain classifyDataSourceStateV1({ state })；未知字面 DATA_SOURCE_INVALID
-type QueryStatementKind = "read" | "mutation" | "unknown";
+type QueryStatementKind = "read" | "mutation" | "unknown"; // P1 Domain classifyQueryStatementKindV1({ kind })；unknown 合法；第四字面 DATA_QUERY_INVALID
 
 interface DataSourceDefinition {
   id: string;
@@ -139,13 +139,23 @@ Public facade SemVer、driver protocol、dialect capability schema、schema snap
 
 ## CTR-ITEM-28-013 DataSource state domain（001-A）
 
-`WO-ITEM-28-001-A` 只拥有 `classifyDataSourceStateV1` 的五字面。不实现转移表或 QueryLimits。
+`WO-ITEM-28-001-A` 已验收 `classifyDataSourceStateV1` 的五字面。不实现转移表或 QueryLimits。
 
 - **Surface：** `packages/sdk/src/data-source/domain/source-state.ts#classifyDataSourceStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `DATA_SOURCE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-28-007`。后继 001 registry。
 - **版本：** `1`。转移表/QueryLimits/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-28-014 Query statement-kind domain（001-B）
+
+`WO-ITEM-28-001-B` 只拥有 `classifyQueryStatementKindV1` 的三字面。`unknown` 合法。不实现 QueryLimits 或 driver classify。
+
+- **Surface：** `packages/sdk/src/data-source/domain/statement-kind.ts#classifyQueryStatementKindV1`。无 public export。
+- **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
+- **稳定错误：** `DATA_QUERY_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-28-008`。后继 001 query。
+- **版本：** `1`。QueryLimits/driver I/O/001 整页进入本切片为 breaking。
 
 ## 4. Invariants
 

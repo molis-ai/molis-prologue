@@ -15,7 +15,8 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-28-001](./work-orders/WO-ITEM-28-001.md) | `incomplete` | `blocked` |
-| 1A | [WO-ITEM-28-001-A](./work-orders/WO-ITEM-28-001-A.md) | `ready` | `ready` |
+| 1A | [WO-ITEM-28-001-A](./work-orders/WO-ITEM-28-001-A.md) | `ready` | `done` |
+| 1B | [WO-ITEM-28-001-B](./work-orders/WO-ITEM-28-001-B.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-28-002](./work-orders/WO-ITEM-28-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-28-003](./work-orders/WO-ITEM-28-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-28-004](./work-orders/WO-ITEM-28-004.md) | `incomplete` | `blocked` |
@@ -28,4 +29,6 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-28-001-A` 已冻为 `ready / ready`：纯 Domain `classifyDataSourceStateV1`（`registered|disabled|ready|degraded|unavailable`）。不把 001 整页或 10-002 / 08-004 标 ready。转移表 / QueryLimits 仍 blocked。
+`WO-ITEM-28-001-A` 已 `ready / done / accepted`：纯 Domain `classifyDataSourceStateV1`（`registered|disabled|ready|degraded|unavailable`）。focused 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-28-007`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-28-001-B` 已冻为 `ready / ready`：纯 Domain `classifyQueryStatementKindV1`（`read|mutation|unknown`）。`unknown` 合法。不把 001 整页或 10-002 / 08-004 标 ready。QueryLimits / 转移表仍 blocked。
