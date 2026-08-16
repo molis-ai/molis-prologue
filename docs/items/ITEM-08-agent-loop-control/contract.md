@@ -198,7 +198,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-010 Control persist（005-A）
 
-`WO-ITEM-08-005-A` 只拥有 `controlAgentRunV1` 的 stop/pause/resume persist。不实现 retry、loop 或 public facade。
+`WO-ITEM-08-005-A` 已验收 `controlAgentRunV1` 的 stop/pause/resume persist。不实现 retry、loop 或 public facade。
 
 - **Surface：** `packages/sdk/src/agent/application/control-agent.ts#controlAgentRunV1`。无 public export。
 - **输入 / 输出：** closed command → frozen control receipt。委托 001 `transitionAgentV1` + 002 codec。

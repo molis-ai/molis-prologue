@@ -13,7 +13,7 @@
 
 **不可开始开发。** 不得标 `ready/ready`。完整 ACT-005 含 retry 与每状态唯一结果的全命令集。
 
-独立切片 [`WO-ITEM-08-005-A`](./WO-ITEM-08-005-A.md) 只 persist `stop` / `pause` / `resume`。**本页仍 `incomplete/blocked`，不得标 ready。** 08-004 不得借本页标 ready。
+独立切片 [`WO-ITEM-08-005-A`](./WO-ITEM-08-005-A.md) 已 `done/accepted`：只 persist `stop` / `pause` / `resume`。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-005 仍缺 retry 与每状态全命令集。08-004 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

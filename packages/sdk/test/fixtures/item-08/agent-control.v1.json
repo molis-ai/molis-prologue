@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-009",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "running-pause",
+      "operation": "control-agent",
+      "input": {
+        "variant": "running",
+        "kind": "pause",
+        "runId": "run.pause",
+        "key": "control-pause-key"
+      },
+      "expected": {
+        "status": "applied",
+        "previousState": "running",
+        "state": "paused",
+        "runRevision": 3,
+        "commitCalls": 1,
+        "clockCalls": 1,
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "paused-resume",
+      "operation": "control-agent",
+      "input": {
+        "variant": "paused",
+        "kind": "resume",
+        "runId": "run.resume",
+        "key": "control-resume-key"
+      },
+      "expected": {
+        "status": "applied",
+        "previousState": "paused",
+        "state": "running",
+        "runRevision": 3,
+        "commitCalls": 1,
+        "clockCalls": 1,
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "running-stop",
+      "operation": "control-agent",
+      "input": {
+        "variant": "running",
+        "kind": "stop",
+        "runId": "run.stop",
+        "key": "control-stop-key"
+      },
+      "expected": {
+        "status": "applied",
+        "previousState": "running",
+        "state": "cancelled",
+        "runRevision": 3,
+        "commitCalls": 1,
+        "clockCalls": 1,
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "prepared-pause",
+      "operation": "control-agent",
+      "input": {
+        "variant": "prepared",
+        "kind": "pause",
+        "runId": "run.prepared",
+        "key": "control-prepared-key"
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "INVALID_RUN_TRANSITION",
+        "reasonCode": "invalid_run_transition",
+        "field": "/input/command",
+        "commitCalls": 0,
+        "clockCalls": 1
+      }
+    },
+    {
+      "id": "retry-rejected",
+      "operation": "control-agent",
+      "input": {
+        "variant": "running",
+        "kind": "retry",
+        "runId": "run.retry",
+        "key": "control-retry-key"
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_INPUT_INVALID",
+        "reasonCode": "retry_not_in_scope",
+        "field": "/input/command/kind",
+        "commitCalls": 0,
+        "clockCalls": 0,
+        "getCalls": 0
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "control-agent",
+      "input": {
+        "variant": "running",
+        "kind": "pause",
+        "runId": "run.extra",
+        "key": "control-extra-key",
+        "extra": true
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_INPUT_INVALID",
+        "reasonCode": "unknown_key",
+        "field": "/input/extra",
+        "commitCalls": 0,
+        "clockCalls": 0,
+        "getCalls": 0
+      }
+    },
+    {
+      "id": "replay-same",
+      "operation": "control-agent",
+      "input": {
+        "variant": "running",
+        "kind": "pause",
+        "runId": "run.replay",
+        "key": "control-replay-key",
+        "replay": true
+      },
+      "expected": {
+        "status": "applied",
+        "previousState": "paused",
+        "state": "paused",
+        "runRevision": 3,
+        "commitCalls": 0,
+        "clockCalls": 0,
+        "getCalls": 1,
+        "replay": true
+      }
+    }
+  ]
+}

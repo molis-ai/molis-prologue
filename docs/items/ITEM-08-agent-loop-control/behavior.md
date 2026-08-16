@@ -19,7 +19,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 **WO-002 start 切片。** BEH-001/006/007 在本切片只证明 start-creation：committed receipt → 恰好一个 prepared Run + turn-1；同 key 同 input replay 原 handle；异 input `IDEMPOTENCY_CONFLICT`；start-commit / response-loss 后显式 retry 可恢复且不自动第二 commit。不证明 model final text、Provider dispatch=1、continue/control 幂等或 loop/tool/terminal crash fence（归 003/004/008）。activate-turn、lease、WO-011 attach 调用次数必须为 0。
 
-`WO-ITEM-08-005-A` 只证明 stop/pause/resume persist。retry / loop 仍归 005/004 整页。
+`WO-ITEM-08-005-A` 已验收 stop/pause/resume persist。retry / loop 仍归 005/004 整页。
 
 **WO-003 continue 切片。** BEH-003/006/009 在本切片只证明 continue-CAS：prepared → `RUN_NOT_CONTINUABLE`（不 activate）；continuable running + 已 merge 的 user-input → 同 Run 新 prepared Turn、无 `activeTurnRef`；waiting-input 上普通 continue → `CONTINUE_INPUT_INVALID`；`continue-pending` + 脚本 observation/open-request fact → 回 running、同一 lease、零伪 user message（001 已规定 pending **不**新建 Turn，BEH-009 的「新 Turn」由 `continue` 证明）；同 key replay；双 worker 一个 CAS winner。不证明 loop/model/tool dispatch、budget、control、production Pending commit 或 turn-receipt persist。
 

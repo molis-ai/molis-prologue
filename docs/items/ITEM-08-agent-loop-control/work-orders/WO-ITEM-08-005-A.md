@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-005` 切片 `08-005-A` / `CTR-ITEM-08-010` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | persist `stop` / `pause` / `resume`；每状态结果唯一。**不覆盖** retry、loop、steer、public |
 | 已完成前置 | `WO-ITEM-08-001` / `002` / `003` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` retry / failed-turn | **out of scope** |
 | `04` public facade | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-005。
+**最终验收：`ACCEPT`。** focused 8/8；001 回归 `run-transitions` 50/50；002/003 回归 37/37；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。004 / 005 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 retry / loop / public。不得把 004 / 005 整页标 ready。same-key replay 返回 durable after-state（`state` + `runRevision`）；`previousState` 在 replay 上等于当前 state，因为 002 record 不存 prior state。§7 的 001 回归文件是 `run-transitions.test.ts`（仓库内无 `lifecycle.test.ts`）。
 
 ## 1. 功能与目标
 
@@ -92,7 +94,7 @@ packages/sdk/test/item-08/p0/agent-control.test.ts
 
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/agent-control.test.ts
-node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/lifecycle.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/run-transitions.test.ts
 git diff --check -- packages/sdk/src/agent/application/control-agent.ts packages/sdk/test/fixtures/item-08/agent-control.v1.json packages/sdk/test/item-08/p0/agent-control.test.ts
 ```
 
