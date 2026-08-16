@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-A` / `CTR-ITEM-17-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `classifyWorkerLeaseStateV1`：闭集 `{ state }`。**不覆盖** lease persist、fence、001 整页 |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-17-007 错误表 |
@@ -22,7 +22,9 @@
 | `03` 001 整页 spawn / ParentLink / budget | **out of scope** |
 | `04` 10-002 / 08-004 / 17-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `state` 同步分类。不发明 persist 或 fence。
+**最终验收：`ACCEPT`。** focused 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 lease persist / fence / reclaim。不得把 001 整页或 10-002 / 08-004 标 ready。未知字面与 extra-key 只发 `SUBAGENT_ASSIGNMENT_INVALID`。
 
 ## 1. 功能与目标
 

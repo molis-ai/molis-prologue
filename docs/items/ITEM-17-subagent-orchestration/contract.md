@@ -108,7 +108,7 @@ interface WaitInput {
 interface WaitTargetSnapshot {
   sessionRef: ExactRef<"session">;
   cursor?: string;
-  state: "running" | "waiting" | "terminal" | "unavailable";
+  state: "running" | "waiting" | "terminal" | "unavailable"; // P0 Domain classifyWaitTargetStateV1({ state })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
   safeItems: readonly UntrustedOrchestrationItem[];
 }
 interface OrchestrationWaitFacade {
@@ -161,13 +161,23 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ## CTR-ITEM-17-019 Worker lease-state domain（001-A）
 
-`WO-ITEM-17-001-A` 只拥有 `classifyWorkerLeaseStateV1` 的三字面。不实现 lease persist 或 fence。
+`WO-ITEM-17-001-A` 已验收 `classifyWorkerLeaseStateV1` 的三字面。不实现 lease persist 或 fence。
 
 - **Surface：** `packages/sdk/src/subagent/domain/lease-state.ts#classifyWorkerLeaseStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-013`。后继 006 worker lease。
 - **版本：** `1`。lease persist/fence/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-17-020 Wait target-state domain（001-B）
+
+`WO-ITEM-17-001-B` 只拥有 `classifyWaitTargetStateV1` 的四字面。不实现 wait I/O 或 cursor。
+
+- **Surface：** `packages/sdk/src/subagent/domain/wait-target-state.ts#classifyWaitTargetStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-014`。后继 015 wait。
+- **版本：** `1`。wait I/O/cursor/001 整页进入本切片为 breaking。
 
 ## 完整 public / port signatures
 
