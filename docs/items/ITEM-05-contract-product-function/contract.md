@@ -854,6 +854,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-028 | prepare-core domain（007-K） | closed 十九必选 + 可选 validator bytes → frozen `{ preparedFingerprint }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-031`；后继 007 bindingDigest | `1`；bindingDigest / Ports / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-029 | prepare-binding domain（007-L） | closed `{ prepareCommandFingerprint, preparedFingerprint, preparedCoreBytes }` → frozen `{ bindingDigest }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-032`；后继 007 binding persist | `1`；binding persist / Ports / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-030 | prepare-error-policy domain（007-M） | closed `{ publicCode }` → frozen `{ retry, recovery }`；十一字面 | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-033`；后继 007 source 映射 | `1`；source 映射 / Ports / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-031 | prepare resolveModel application（007-N） | closed 五键 → 一次 `resolve()`；无 callContext | `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 `resolve()` | focused `FX-ITEM-05-034`；后继 007 model Port | `1`；callContext / recover / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
