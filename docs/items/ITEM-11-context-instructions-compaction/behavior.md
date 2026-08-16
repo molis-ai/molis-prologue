@@ -20,6 +20,8 @@
 
 当 required tier 任一 entry 或总 required token 超过可用 budget，pack/compaction 必须返回 `CONTEXT_REQUIRED_ENTRY_TOO_LARGE`。禁止通过裁掉 system safety、`system-tooling`、Pending、Effect/Task ref 或 current user turn 来产生“成功”pack；Consumer 只能增加 budget、缩小显式 input 或终结 Pending facts 后重试。
 
+`WO-ITEM-11-001-A` 只证明 Domain reduce：已分类 entry 按冻结 tiers/order first-fit 装入，required overflow 失败。builder / tokenizer / path I/O / pack snapshot 仍归 001 整页。
+
 ## Crash and rollback
 
 Pack纯计算失败直接丢弃。Compaction的new transcript/resource refs/receipt/outbox同transaction；provider summary call是不可回滚external usage，但invalid summary不得提交。Hook失败策略由ITEM-15 event contract决定；无Hook attachment时不调用，不构造假success Hook。若实现需要不同packing/ignore winner、fallback summarizer改变语义、跨root读取或partial import，停止`contract_review`。

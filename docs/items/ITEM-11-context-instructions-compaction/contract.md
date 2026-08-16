@@ -232,3 +232,13 @@ interface TokenizerPort {
 ITEM-11 拥有 Port 与预算语义，ITEM-03 的 adapter/composition 提供 model-specific implementation。count 输入必须包含最终 canonical messages 与 frozen Tool definitions，不能只按字符串长度或 Provider 名称猜测。`quality=estimated` 可用于 dispatch 前保守预算，但必须进入 receipt；Provider 回报 usage 仍归 ITEM-03，不能覆盖或伪装成该估算。counter unavailable、非有限/负数/溢出、fingerprint 漂移时 pack commit 与 Provider dispatch 均为零。
 
 Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费者为 ContextPack、Compaction、Agent/Function preflight 与 ITEM-03 wire-size gate。新增 tokenizer adapter 是 additive；改变 token normalization、Tool schema计数、quality 解释或 fingerprint 算法需要新 tokenizer version/contract review。
+
+## CTR-ITEM-11-013 ContextPack domain reduce（001-A）
+
+`WO-ITEM-11-001-A` 只拥有 `reduceContextPackV1` 的已分类 entry 装入。不实现 builder、tokenizer、path I/O 或 snapshot persist。
+
+- **Surface：** `packages/sdk/src/agent/domain/context-pack.ts#reduceContextPackV1`。无 public export。
+- **输入 / 输出：** closed `{ entries, budget }` → frozen `{ packed, omitted, totalTokens }`。
+- **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`、`CONTEXT_BUDGET_INVALID`、`CONTEXT_REQUIRED_ENTRY_TOO_LARGE`、`TOKEN_COUNT_OVERFLOW`。
+- **Mock / 消费方：** focused `FX-ITEM-11-008`。后继 001 builder。
+- **版本：** `1`。builder/tokenizer/path/001 整页进入本切片为 breaking。

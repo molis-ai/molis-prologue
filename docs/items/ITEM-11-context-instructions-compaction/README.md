@@ -15,6 +15,7 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-11-001](./work-orders/WO-ITEM-11-001.md) | `incomplete` | `blocked` |
+| 1A | [WO-ITEM-11-001-A](./work-orders/WO-ITEM-11-001-A.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-11-002](./work-orders/WO-ITEM-11-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-11-003](./work-orders/WO-ITEM-11-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-11-004](./work-orders/WO-ITEM-11-004.md) | `incomplete` | `blocked` |
@@ -26,3 +27,5 @@
 | 10 | [WO-ITEM-11-009](./work-orders/WO-ITEM-11-009.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-11-001-A` 已冻为 `ready / ready`：纯 Domain `reduceContextPackV1`（tiers/order/required overflow）。不把 001 整页或 08-004 / 13-004 标 ready。
