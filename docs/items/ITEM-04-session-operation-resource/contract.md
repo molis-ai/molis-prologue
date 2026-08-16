@@ -1670,7 +1670,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-034 Preparation stage-proposal domain（004-I）
 
-`WO-ITEM-04-004-I` 冻结 `proposeProductFunctionPreparationStageV1`：003-D 邻接 + Attempt/Operation revision +1，状态仍 `running` / `prepared`。不改 `transitions.ts`。
+`WO-ITEM-04-004-I` 已验收 `proposeProductFunctionPreparationStageV1`：003-D 邻接 + Attempt/Operation revision +1，状态仍 `running` / `prepared`。不改 `transitions.ts`。
 
 - **Surface：** `packages/sdk/src/session/domain/preparation-stage-proposal.ts#proposeProductFunctionPreparationStageV1`。无 public export。
 - **输入 / 输出：** closed `{ record, currentStage, nextStage, fact, nowMs }` → frozen after 投影（含 `after`）。

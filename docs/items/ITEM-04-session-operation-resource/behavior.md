@@ -38,7 +38,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-H` 已验收 Application inspect：closed `operationRef` → `operation_prepared` + 空 facts。Clock/commit=0。callContext / recordStage / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-I` 冻结 Domain recordStage after-record：Attempt revision +1 使 Operation revision 合法 +1，状态仍 `running` / `prepared`。跳边为 `OPERATION_INVALID`。不扩 003 转移表。CAS / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-I` 已验收 Domain recordStage after-record：Attempt revision +1 使 Operation revision 合法 +1，状态仍 `running` / `prepared`。跳边为 `OPERATION_INVALID`。不扩 003 转移表。CAS / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
