@@ -206,6 +206,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-009`。后继 005 retry。
 - **版本：** `1`。retry/loop 进入本切片为 breaking。
 
+### CTR-ITEM-08-011 Budget domain（006-A）
+
+`WO-ITEM-08-006-A` 只拥有 `transitionAgentBudgetV1` 的 reserve/commit/release Domain。不实现 persist、loop 或 03-017 public。
+
+- **Surface：** `packages/sdk/src/agent/domain/budget-accounting.ts#transitionAgentBudgetV1`。无 public export。
+- **输入 / 输出：** closed ledger + command + facts → frozen next ledger 与 `accounting`。
+- **稳定错误：** `BUDGET_INVALID`、`BUDGET_EXHAUSTED`。unknown commit 成功且 `accounting=uncertain`。
+- **Mock / 消费方：** focused `FX-ITEM-08-010`。后继 006 persist。
+- **版本：** `1`。persist/loop 进入本切片为 breaking。
+
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 
 本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。
