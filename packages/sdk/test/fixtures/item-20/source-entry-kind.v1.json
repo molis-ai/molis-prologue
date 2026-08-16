@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-020",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "regular-file",
+      "operation": "kind",
+      "input": { "kind": "regular-file" },
+      "expected": { "status": "ok", "kind": "regular-file" }
+    },
+    {
+      "id": "directory",
+      "operation": "kind",
+      "input": { "kind": "directory" },
+      "expected": { "status": "ok", "kind": "directory" }
+    },
+    {
+      "id": "symlink",
+      "operation": "kind",
+      "input": { "kind": "symlink" },
+      "expected": { "status": "ok", "kind": "symlink" }
+    },
+    {
+      "id": "device",
+      "operation": "kind",
+      "input": { "kind": "device" },
+      "expected": { "status": "ok", "kind": "device" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "kind",
+      "input": { "kind": "file" },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "kind",
+      "input": { "kind": "regular-file", "grant": true },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}

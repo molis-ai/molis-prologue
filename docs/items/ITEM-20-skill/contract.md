@@ -586,7 +586,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-022 Skill source-entry kind domain（001-I）
 
-`WO-ITEM-20-001-I` 只拥有 `classifySkillSourceEntryKindV1` 的四字面。不实现 source I/O 或 fingerprint。
+`WO-ITEM-20-001-I` 已验收 `classifySkillSourceEntryKindV1` 的四字面。不实现 source I/O 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/skill/domain/source-entry-kind.ts#classifySkillSourceEntryKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
