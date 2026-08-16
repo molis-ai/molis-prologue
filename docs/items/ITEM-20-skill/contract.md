@@ -526,7 +526,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-016 Skill idempotency domain（001-C）
 
-`WO-ITEM-20-001-C` 只拥有 `classifySkillIdempotencyV1` 的三字面。不实现 persist 或 fingerprint。
+`WO-ITEM-20-001-C` 已验收 `classifySkillIdempotencyV1` 的三字面。不实现 persist 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/skill/domain/idempotency.ts#classifySkillIdempotencyV1`。无 public export。
 - **输入 / 输出：** closed `{ idempotency }` → frozen `{ idempotency }`。

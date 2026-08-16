@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "none",
+      "operation": "idempotency",
+      "input": { "idempotency": "none" },
+      "expected": { "status": "ok", "idempotency": "none" }
+    },
+    {
+      "id": "caller_key",
+      "operation": "idempotency",
+      "input": { "idempotency": "caller_key" },
+      "expected": { "status": "ok", "idempotency": "caller_key" }
+    },
+    {
+      "id": "pure",
+      "operation": "idempotency",
+      "input": { "idempotency": "pure" },
+      "expected": { "status": "ok", "idempotency": "pure" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "idempotency",
+      "input": { "idempotency": "caller-key" },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "idempotency",
+      "input": { "idempotency": "none", "grant": true },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}
