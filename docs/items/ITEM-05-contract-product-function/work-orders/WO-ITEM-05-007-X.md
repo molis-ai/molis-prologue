@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-X` / `CTR-ITEM-05-041` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。**不覆盖** `AbortSignal`、`reasonCode`、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-W` / `007-O` / ITEM-04 `cancel` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` `reasonCode` 可选键 | **out of scope**（04 可选；本页闭集不含，不转发） |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 ITEM-04 source。不注入 `AbortSignal`。源码不得出现 `callContext`。
+**最终验收：`ACCEPT`。** focused 6/6；007-W 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 ITEM-04 source。不注入 `AbortSignal`。不转发 `reasonCode`。
 
 ## 1. 功能与目标
 
