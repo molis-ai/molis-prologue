@@ -297,6 +297,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 | `CTR-ITEM-29-012` | migration / compatibility | Nexus/Flyleaf-shaped delivery fixtures → conformance and cutover evidence | `DELIVERY_LEGACY_REF_UNRESOLVED`、`DELIVERY_LEGACY_STATE_UNSUPPORTED`、`DELIVERY_MIGRATION_INCOMPLETE` | recorded legacy fixtures；ITEM-30 / Flyleaf | adapter schema versioned；no silent latest |
 | `CTR-ITEM-29-013` | `injectItems` / session-inject-items target | 1..64 typed data-only items + exact source/recipient → delivery + exact Session injection receipt | `DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`、`DELIVERY_RECIPIENT_NOT_FOUND`、`DELIVERY_POLICY_DENIED`、`DELIVERY_RECONCILIATION_REQUIRED` | scripted SessionInjectionPort；ITEM-14 system Tool/Agent | protocol `1`；item always untrusted |
 | `CTR-ITEM-29-014` | envelope shape domain（001-A） | closed kind/body/inject draft → frozen shape | `DELIVERY_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE` | focused `FX-ITEM-29-014`；后继 001 fingerprint | shape `1` |
+| `CTR-ITEM-29-015` | state transition domain（001-B） | closed `{ from, to, kind }` → frozen edge | `DELIVERY_INVALID`、`DELIVERY_TRANSITION_INVALID` | focused `FX-ITEM-29-015`；后继 004 accept/reject | transition `1` |
 
 `CTR-ITEM-29-001/002/003/004/005/006/009` 的 public 输入均遵守 Runtime-derived owner rule；测试必须对每个 command/query 注入伪造 `owner/appId/ownerSubjectId/principalId/subjectId` 并证明 schema validation 在 durable write/query 前拒绝。Internal repository/policy records 必须带 canonical `OwnerScope { appId, ownerSubjectId }`，且只能由 composition/application service 构造。
 
@@ -309,6 +310,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`。
 - **Mock / 消费方：** focused `FX-ITEM-29-014`。后继 001 fingerprint。
 - **版本：** `1`。hop/Date/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-29-015 State transition domain（001-B）
+
+`WO-ITEM-29-001-B` 只拥有 `classifyDeliveryTransitionV1` 的边表 × kind occupancy。不实现 hop、journal 或 inject receipt。
+
+- **Surface：** `packages/sdk/src/delivery/domain/state-transition.ts#classifyDeliveryTransitionV1`。无 public export。
+- **输入 / 输出：** closed `{ from, to, kind }` → frozen `{ from, to, kind }`。
+- **稳定错误：** `DELIVERY_INVALID`（decode）、`DELIVERY_TRANSITION_INVALID`（边 / occupancy）。
+- **Mock / 消费方：** focused `FX-ITEM-29-015`。后继 004 accept/reject。
+- **版本：** `1`。hop/Date/fingerprint/journal/inject receipt/001 整页进入本切片为 breaking。
 
 ## 状态与种类约束
 
