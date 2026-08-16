@@ -42,7 +42,7 @@
 | 12G | [WO-ITEM-04-007-G](./work-orders/WO-ITEM-04-007-G.md) | `ready` | `done` |
 | 12H | [WO-ITEM-04-007-H](./work-orders/WO-ITEM-04-007-H.md) | `ready` | `done` |
 | 12I | [WO-ITEM-04-007-I](./work-orders/WO-ITEM-04-007-I.md) | `ready` | `done` |
-| 12J | [WO-ITEM-04-007-J](./work-orders/WO-ITEM-04-007-J.md) | `ready` | `ready` |
+| 12J | [WO-ITEM-04-007-J](./work-orders/WO-ITEM-04-007-J.md) | `ready` | `done` |
 | 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `done` |
 | 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `ready` | `done` |
 | 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `ready` | `done` |
@@ -80,7 +80,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-007-I` 已 `ready / done / accepted`：Application recover 007-H receipt（无 valueFingerprint，store 不持有）。focused 6/6，007-H 回归 6/6，007 142/142，007-B 28/28，review Blocker/P1=`0/0`。fixture `FX-ITEM-04-040`。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-007-J` 已冻 `ready / ready`：Application 读回 `preparation_input` bytes。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-007-J` 已 `ready / done / accepted`：Application `readPreparedInput` 经已有 `openVerifiedRead` 读回 `preparation_input` bytes。focused 5/5，007-H 6/6，007-I 6/6，007 142/142，007-B 28/28，review Blocker/P1=`0/0`。fixture `FX-ITEM-04-041`。返回 fresh copy（V8 不能 freeze 带元素的 `Uint8Array`）。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-004-C` 已 `ready / done / accepted`：纯 Domain `compileProductFunctionPreparationBeginIntentV1`（05-007 §3.3 begin 闭集）。focused 6/6，003-D 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-034`。不实现 CAS / Clock / Port。不得把 007 / 011 整页标 ready。
 

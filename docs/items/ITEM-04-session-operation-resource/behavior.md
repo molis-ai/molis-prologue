@@ -24,7 +24,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-007-I` 已验收 Application recover 007-H receipt：closed 五键 → refs/role/bytes/contentDigest，无 valueFingerprint。digest 不符为 `IDEMPOTENCY_CONFLICT`；absent/foreign 同形 `RESOURCE_NOT_FOUND`。Clock/publish=0。callContext / body read / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-007-J` 冻结 Application 读回 `preparation_input` bytes：closed 五键 → fresh `Uint8Array`。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-007-J` 已验收 Application 读回 `preparation_input` bytes：007-I 校验后 `openVerifiedRead` 全长；digest 不符为 `IDEMPOTENCY_CONFLICT`；integrity 失败为 `RESOURCE_INTEGRITY_FAILED`；publish=0。返回 fresh `Uint8Array` copy。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-004-C` 已验收 Domain ProductFunction `begin` 意图：closed 七键 + 字面 `product_function`。形状非法为 `OPERATION_INVALID`。CAS / Clock / Port 仍归后继。不得把 007 / 011 整页标 ready。
 

@@ -1637,7 +1637,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-031 Prepared-input body read（007-J）
 
-`WO-ITEM-04-007-J` 冻结 `readPreparedInput`：007-I 校验后经已有 `openVerifiedRead` 读回 bytes。不 rewrite。不实现 callContext。
+`WO-ITEM-04-007-J` 已验收 `readPreparedInput`：007-I 校验后经已有 `openVerifiedRead` 读回 bytes。不 rewrite。不实现 callContext。
 
 - **Surface：** `createPreparedInputResourceWriter().readPreparedInput`。无 public facade export。
 - **输入 / 输出：** closed 五键 → fresh `Uint8Array`。

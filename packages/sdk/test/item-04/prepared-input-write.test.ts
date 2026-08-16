@@ -300,7 +300,7 @@ describe("WO-ITEM-04-007-H writePreparedInput", () => {
 
   it("keeps ResultResourceApi at the accepted five methods", () => {
     expect(SOURCE).toContain("return Object.freeze({ create, regenerate, get, list, read, bindForUse });");
-    expect(SOURCE).toContain("return Object.freeze({ writePreparedInput, recoverPreparedInput });");
+    expect(SOURCE).toContain("return Object.freeze({ writePreparedInput, recoverPreparedInput, readPreparedInput });");
   });
 
   it("source stays on the existing store write path", () => {

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-007` 切片 `04-007-J` / `CTR-ITEM-04-031` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `readPreparedInput`：007-I 校验后经已有 `openVerifiedRead` 读回 canonical JSON bytes。**不覆盖** callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-007-I` `done/accepted` |
@@ -21,7 +21,9 @@
 | `02` callContext / receiptDigest | **out of scope** |
 | `03` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `result-resource.ts`。不 import `function/**`。
+**最终验收：`ACCEPT`。** focused 5/5；007-H 回归 6/6；007-I 回归 6/6；007 ResultResource 142/142；007-B 28/28；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `result-resource.ts`。不 import `function/**`。不 rewrite。V8 不能 `Object.freeze` 带元素的 `Uint8Array`；本切片返回 fresh copy，调用方改副本不影响 store。
 
 ## 1. 功能与目标
 

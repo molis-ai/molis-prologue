@@ -137,6 +137,7 @@ export type PreparedInputRecoverReceipt = Omit<PreparedInputWriteReceipt, "value
 export interface PreparedInputResourceWriter {
   writePreparedInput(input: PreparedInputWriteInput): Promise<PreparedInputWriteReceipt>;
   recoverPreparedInput(input: PreparedInputRecoverInput): Promise<PreparedInputRecoverReceipt>;
+  readPreparedInput(input: PreparedInputRecoverInput): Promise<Uint8Array>;
 }
 
 type ResourceErrorCode =
@@ -1515,7 +1516,12 @@ export function createPreparedInputResourceWriter(input: Readonly<{
     });
   };
 
-  const recoverPreparedInput = async (raw: PreparedInputRecoverInput): Promise<PreparedInputRecoverReceipt> => {
+  const loadPreparedInput = async (raw: PreparedInputRecoverInput): Promise<Readonly<{
+    sessionRef: ExactRef<"session">;
+    operationRef: ExactRef<"operation">;
+    attemptRef: ExactRef<"attempt">;
+    manifest: ResultResourcePublishedManifestV1;
+  }>> => {
     const data = readExact(
       raw,
       ["sessionRef", "operationRef", "attemptRef", "resourceRef", "expectedContentDigest"],
@@ -1553,17 +1559,96 @@ export function createPreparedInputResourceWriter(input: Readonly<{
     if (manifest.contentDigest !== expectedContentDigest) {
       return fault("IDEMPOTENCY_CONFLICT");
     }
+    return Object.freeze({ sessionRef, operationRef, attemptRef, manifest });
+  };
+
+  const recoverPreparedInput = async (raw: PreparedInputRecoverInput): Promise<PreparedInputRecoverReceipt> => {
+    const loaded = await loadPreparedInput(raw);
     return Object.freeze({
-      resourceRef: manifest.ref,
-      sessionRef,
-      operationRef,
-      attemptRef,
+      resourceRef: loaded.manifest.ref,
+      sessionRef: loaded.sessionRef,
+      operationRef: loaded.operationRef,
+      attemptRef: loaded.attemptRef,
       role: "preparation_input" as const,
       mediaType: "application/json" as const,
-      canonicalJsonUtf8Bytes: manifest.byteLength,
-      contentDigest: manifest.contentDigest,
+      canonicalJsonUtf8Bytes: loaded.manifest.byteLength,
+      contentDigest: loaded.manifest.contentDigest,
     });
   };
 
-  return Object.freeze({ writePreparedInput, recoverPreparedInput });
+  const readPreparedInput = async (raw: PreparedInputRecoverInput): Promise<Uint8Array> => {
+    const loaded = await loadPreparedInput(raw);
+    const manifest = loaded.manifest;
+    if (manifest.byteLength < 1) return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+    let iterator: AsyncIterableIterator<Readonly<{
+      chunkIndex: number;
+      absoluteOffset: number;
+      bytes: Uint8Array;
+      chunkDigest: Sha256Digest;
+      chunkIndexRootDigest: Sha256Digest;
+    }>>;
+    try {
+      iterator = dependencies.store.openVerifiedRead(Object.freeze({
+        manifest,
+        offset: 0,
+        length: manifest.byteLength,
+      }));
+    } catch {
+      return fault("RESOURCE_UNAVAILABLE", { resourceRef: manifest.ref });
+    }
+    const parts: Uint8Array[] = [];
+    let expectedOffset = 0;
+    let delivered = 0;
+    try {
+      for (;;) {
+        const step = readIteratorStep(await iterator.next());
+        if (!step) return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+        if (step.done) break;
+        const receipt = readExact(step.value, ["chunkIndex", "absoluteOffset", "bytes", "chunkDigest", "chunkIndexRootDigest"]);
+        const bytes = receipt?.values.get("bytes");
+        const chunkIndex = receipt?.values.get("chunkIndex");
+        const absoluteOffset = receipt?.values.get("absoluteOffset");
+        const chunkDigest = receipt?.values.get("chunkDigest");
+        if (
+          !receipt ||
+          !(bytes instanceof Uint8Array) ||
+          bytes.byteLength < 1 ||
+          bytes.byteLength > RESULT_RESOURCE_CHUNK_BYTES ||
+          !integer(chunkIndex, 0, Number.MAX_SAFE_INTEGER) ||
+          absoluteOffset !== expectedOffset ||
+          receipt.values.get("chunkIndexRootDigest") !== manifest.chunkIndexRootDigest ||
+          chunkDigest !== digestBytes("prologue.resource.chunk.v1", chunkIndex, bytes)
+        ) {
+          return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+        }
+        const copy = new Uint8Array(bytes);
+        parts.push(copy);
+        expectedOffset += copy.byteLength;
+        delivered += copy.byteLength;
+        if (delivered > manifest.byteLength) {
+          return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+        }
+      }
+    } catch (error) {
+      await safeIteratorReturn(iterator);
+      if (error instanceof ResultResourceError) throw error;
+      return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+    }
+    await safeIteratorReturn(iterator);
+    if (delivered !== manifest.byteLength) {
+      return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+    }
+    const output = new Uint8Array(delivered);
+    let offset = 0;
+    for (const part of parts) {
+      output.set(part, offset);
+      offset += part.byteLength;
+    }
+    if (sha256Digest(output) !== manifest.contentDigest) {
+      return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+    }
+    return output;
+  };
+
+  return Object.freeze({ writePreparedInput, recoverPreparedInput, readPreparedInput });
 }
