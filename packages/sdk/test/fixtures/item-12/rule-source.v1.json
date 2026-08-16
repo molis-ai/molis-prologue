@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-013",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "managed",
+      "operation": "rule-source",
+      "input": { "source": "managed" },
+      "expected": { "status": "ok", "source": "managed" }
+    },
+    {
+      "id": "runtime",
+      "operation": "rule-source",
+      "input": { "source": "runtime" },
+      "expected": { "status": "ok", "source": "runtime" }
+    },
+    {
+      "id": "project",
+      "operation": "rule-source",
+      "input": { "source": "project" },
+      "expected": { "status": "ok", "source": "project" }
+    },
+    {
+      "id": "user",
+      "operation": "rule-source",
+      "input": { "source": "user" },
+      "expected": { "status": "ok", "source": "user" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "rule-source",
+      "input": { "source": "system" },
+      "expected": { "status": "error", "code": "POLICY_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "rule-source",
+      "input": { "source": "managed", "action": "deny" },
+      "expected": { "status": "error", "code": "POLICY_INPUT_INVALID" }
+    }
+  ]
+}

@@ -734,7 +734,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 ## CTR-ITEM-12-017 Rule-source domain（001-E）
 
-`WO-ITEM-12-001-E` 只拥有 `classifyRuleSourceV1` 的四字面。不实现 source rank 或 Host。
+`WO-ITEM-12-001-E` 已验收 `classifyRuleSourceV1` 的四字面。不实现 source rank 或 Host。
 
 - **Surface：** `packages/sdk/src/policy/domain/rule-source.ts#classifyRuleSourceV1`。无 public export。
 - **输入 / 输出：** closed `{ source }` → frozen `{ source }`。

@@ -15,7 +15,7 @@ Contract version: 1.1.0-draft。core projection schema `core-projection-schema-v
 deny-key 扫描是 recursive own-enumerable objects，不是 root-only。`{wrap:{secret:1}}` → `OBS_PAYLOAD_REDACTED`。
 
 ```ts
-type PrivacyProfile = "standard" | "private";
+type PrivacyProfile = "standard" | "private"; // P0 Domain classifyPrivacyProfileV1({ privacy })；未知字面 OBS_EVENT_INVALID
 type ObservabilityProjectionKind = "safe_event" | "audit" | "telemetry" | "unknown_envelope";
 type CriticalAuditKind =
   | "host_handshake" | "credential_lifecycle"
@@ -274,3 +274,13 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 - **稳定错误：** 无新码。
 - **Mock / 消费方：** focused `FX-ITEM-24-016`。后继 010-B。Memory ≠ Host。
 - **版本：** `1`。加入 Eval/Card 或 public export 为 breaking。
+
+## CTR-ITEM-24-017 Privacy-profile domain（001-C）
+
+`WO-ITEM-24-001-C` 只拥有 `classifyPrivacyProfileV1` 的二字面。不实现 private 子集 redaction、Eval/Card 或 Host。
+
+- **Surface：** `packages/sdk/src/observability/domain/privacy-profile.ts#classifyPrivacyProfileV1`。无 public export。
+- **输入 / 输出：** closed `{ privacy }` → frozen `{ privacy }`。
+- **稳定错误：** `OBS_EVENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-24-012`。后继 001-A projector / 004-A redactor。
+- **版本：** `1`。private 子集 redaction / 001-B / 009 整页进入本切片为 breaking。

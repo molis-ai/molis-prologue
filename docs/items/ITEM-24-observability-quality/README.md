@@ -16,9 +16,12 @@
 
 OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：SafeEvent/Audit/unknown 投影、recursive deny-key、10-row owned catalog 与 `FX-ITEM-24-011` 16 行字面 oracle。focused 7/7，fresh review Blocker/P1=`0/0`。它不关闭整个 `OBS-M2` 门；secret-scan / release-check / Eval / Card / Port / sink 仍按 JIT 后继 WO 冻结。
 
+`WO-ITEM-24-001-C` 已冻为 `ready / ready`：纯 Domain `classifyPrivacyProfileV1`（`standard|private`）。不把 001-B / 009 整页 / 010-B 标 ready。private 子集 redaction 仍归 001-A / 004-A。
+
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-24-001-A](./work-orders/WO-ITEM-24-001-A.md) | `ready` | `done` |
+| 1C | [WO-ITEM-24-001-C](./work-orders/WO-ITEM-24-001-C.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-24-001-B](./work-orders/WO-ITEM-24-001-B.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-24-002-A](./work-orders/WO-ITEM-24-002-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-24-002-B](./work-orders/WO-ITEM-24-002-B.md) | `incomplete` | `blocked` |

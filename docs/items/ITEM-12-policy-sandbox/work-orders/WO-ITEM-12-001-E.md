@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-12` / `ACT-ITEM-12-001` 切片 `12-001-E` / `CTR-ITEM-12-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyRuleSourceV1`：闭集 `{ source }`。**不覆盖** source rank、evaluator、12-005 / 12-009 |
 | 已完成前置 | `WO-ITEM-12-001-A`～`001-D` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` Host lease / 12-005 | **out of scope** |
 | `04` 12-009 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 12-005 / 12-009。本页只冻 `source` 同步分类。
+**最终验收：`ACCEPT`。** focused 9/9；001-D 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。12-005 / 12-009 / 07-009 仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 source rank / Host。不得把 12-005 / 12-009 / 07-009 标 ready。未知字面（含 `system`）与 extra-key 只发 `POLICY_INPUT_INVALID`。
 
 ## 1. 功能与目标
 
