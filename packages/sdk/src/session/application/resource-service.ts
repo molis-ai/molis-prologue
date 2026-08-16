@@ -124,8 +124,19 @@ export interface ResultResourceApi {
   read(input: ResultResourceReadInput): ResultResourceReadStream;
 }
 
+export interface PreparedInputRecoverInput {
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly resourceRef: ExactRef<"result-resource">;
+  readonly expectedContentDigest: Sha256Digest;
+}
+
+export type PreparedInputRecoverReceipt = Omit<PreparedInputWriteReceipt, "valueFingerprint">;
+
 export interface PreparedInputResourceWriter {
   writePreparedInput(input: PreparedInputWriteInput): Promise<PreparedInputWriteReceipt>;
+  recoverPreparedInput(input: PreparedInputRecoverInput): Promise<PreparedInputRecoverReceipt>;
 }
 
 type ResourceErrorCode =
@@ -1504,5 +1515,55 @@ export function createPreparedInputResourceWriter(input: Readonly<{
     });
   };
 
-  return Object.freeze({ writePreparedInput });
+  const recoverPreparedInput = async (raw: PreparedInputRecoverInput): Promise<PreparedInputRecoverReceipt> => {
+    const data = readExact(
+      raw,
+      ["sessionRef", "operationRef", "attemptRef", "resourceRef", "expectedContentDigest"],
+    );
+    if (!data) return fault("RESOURCE_INVALID");
+    const sessionRef = copyRef(data.values.get("sessionRef"), "session");
+    const operationRef = copyRef(data.values.get("operationRef"), "operation");
+    const attemptRef = copyRef(data.values.get("attemptRef"), "attempt");
+    const resourceRef = copyRef(data.values.get("resourceRef"), "result-resource");
+    const expectedContentDigest = copyDigest(data.values.get("expectedContentDigest"));
+    let published: ResultResourcePublishedManifestV1 | null;
+    try {
+      published = await dependencies.store.getPublished(resourceRef);
+    } catch (error) {
+      if (error instanceof ResultResourceError) throw error;
+      return fault("RESOURCE_NOT_FOUND", { resourceRef });
+    }
+    if (!published) return fault("RESOURCE_NOT_FOUND", { resourceRef });
+    let manifest: ResultResourcePublishedManifestV1;
+    try {
+      manifest = validateResultResourcePublishedManifest(published);
+    } catch {
+      return fault("RESOURCE_NOT_FOUND", { resourceRef });
+    }
+    if (
+      !refsEqual(manifest.ref, resourceRef) ||
+      !refsEqual(manifest.sessionRef, sessionRef) ||
+      !manifest.producedByAttemptRef ||
+      !refsEqual(manifest.producedByAttemptRef, attemptRef) ||
+      manifest.kind !== "json" ||
+      manifest.mediaType !== "application/json"
+    ) {
+      return fault("RESOURCE_NOT_FOUND", { resourceRef });
+    }
+    if (manifest.contentDigest !== expectedContentDigest) {
+      return fault("IDEMPOTENCY_CONFLICT");
+    }
+    return Object.freeze({
+      resourceRef: manifest.ref,
+      sessionRef,
+      operationRef,
+      attemptRef,
+      role: "preparation_input" as const,
+      mediaType: "application/json" as const,
+      canonicalJsonUtf8Bytes: manifest.byteLength,
+      contentDigest: manifest.contentDigest,
+    });
+  };
+
+  return Object.freeze({ writePreparedInput, recoverPreparedInput });
 }

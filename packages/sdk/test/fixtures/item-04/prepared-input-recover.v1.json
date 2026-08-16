@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-040",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "extra-key",
+      "operation": "prepared-input-recover",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op-1", "revision": 2 },
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "resourceRef": {
+          "kind": "result-resource",
+          "id": "pfin:c4edcfa52c3cf6ecaf695409a6c5e45c1140d21a83b97e0c149e3fc2b4b3b2b0",
+          "revision": 1
+        },
+        "expectedContentDigest": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "receiptDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": { "result": "error", "code": "RESOURCE_INVALID" }
+    }
+  ]
+}

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-007` 切片 `04-007-I` / `CTR-ITEM-04-030` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recoverPreparedInput`：按 exact refs + `expectedContentDigest` 读回 007-H receipt。**不覆盖** callContext、body read、007 整页 |
 | 已完成前置 | `WO-ITEM-04-007-H` `done/accepted` |
@@ -21,16 +21,20 @@
 | `02` callContext / 05-007-E receiptDigest | **out of scope** |
 | `03` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `result-resource.ts`。不 import `function/**`。
+**最终验收：`ACCEPT`。** focused 6/6；007-H 回归 6/6；007 ResultResource 142/142；007-B 28/28；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `result-resource.ts`。不 import `function/**`。不 rewrite。
 
 ## 1. 功能与目标
 
-给 007-H write 一条 recover：closed 五键 → 与原 write 同形 receipt，publish=0。
+给 007-H write 一条 recover：closed 五键 → 007-H receipt **不含** `valueFingerprint`（published manifest 不持有该字段），publish=0。
 
 - `getPublished(resourceRef)` 一次
-- session / producedByAttemptRef / contentDigest 必须 exact
-- `expectedContentDigest` 不符 → `IDEMPOTENCY_CONFLICT` 或同形 `RESOURCE_NOT_FOUND`（foreign/absent 同形 not-found）
+- session / producedByAttemptRef / kind+mediaType / contentDigest 必须 exact
+- `expectedContentDigest` 不符 → `IDEMPOTENCY_CONFLICT`
+- foreign / absent / 非 preparation_input 同形 `RESOURCE_NOT_FOUND`
 - 不 append、不 publish、不采样 Clock
+- `operationRef` 只校验形状并回显；store 不持有 Operation ref
 
 ### 1.1 非目标
 
@@ -79,7 +83,7 @@ packages/sdk/test/item-04/prepared-input-recover.test.ts
 
 **Surface：** `createPreparedInputResourceWriter().recoverPreparedInput`。无 public export。
 
-**输入 / 输出：** closed 五键 → 007-H 同形 receipt。
+**输入 / 输出：** closed 五键 → 007-H receipt 去掉 `valueFingerprint`。
 
 **稳定错误：** `RESOURCE_INVALID`、`RESOURCE_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`。
 
@@ -93,7 +97,7 @@ packages/sdk/test/item-04/prepared-input-recover.test.ts
 
 ## 7. 验收
 
-`prepared-input-recover.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-04-040",contractVersion:1,cases:[...]}`。至少：extra-key。live：write 后 recover 同 receipt、digest 不符冲突、absent 同形 not-found。
+`prepared-input-recover.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-04-040",contractVersion:1,cases:[...]}`。至少：extra-key。live：write 后 recover 的 refs/role/bytes/contentDigest 一致、digest 不符冲突、absent 同形 not-found、Clock/publish=0。
 
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/prepared-input-recover.test.ts
