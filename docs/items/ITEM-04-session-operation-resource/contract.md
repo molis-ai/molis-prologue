@@ -1582,7 +1582,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-026 Preparation begin-proposal domain（004-D）
 
-`WO-ITEM-04-004-D` 只拥有 `proposeProductFunctionPreparationBeginV1` 的一次 create+prepare-attempt after-record。不实现 Store CAS 或 Clock。
+`WO-ITEM-04-004-D` 已验收 `proposeProductFunctionPreparationBeginV1` 的一次 create+prepare-attempt after-record。不实现 Store CAS 或 Clock。
 
 - **Surface：** `packages/sdk/src/session/domain/preparation-begin-proposal.ts#proposeProductFunctionPreparationBeginV1`。无 public export。
 - **输入 / 输出：** closed `{ intent, nowMs }` → frozen after 投影。

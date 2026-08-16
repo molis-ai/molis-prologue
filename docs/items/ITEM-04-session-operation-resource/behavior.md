@@ -22,7 +22,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-C` 已验收 Domain ProductFunction `begin` 意图：closed 七键 + 字面 `product_function`。形状非法为 `OPERATION_INVALID`。CAS / Clock / Port 仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-D` 只证明 Domain 一次 after-record：create `product_function` + `prepare-attempt` → Operation `running` + Attempt `prepared` ordinal 1。形状非法为 `OPERATION_INVALID`。Store CAS / Clock 仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-D` 已验收 Domain 一次 after-record：create `product_function` + `prepare-attempt` → Operation `running` + Attempt `prepared` ordinal 1。形状非法为 `OPERATION_INVALID`。Store CAS / Clock 仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

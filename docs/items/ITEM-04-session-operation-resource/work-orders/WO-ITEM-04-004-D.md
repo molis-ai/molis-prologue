@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-D` / `CTR-ITEM-04-026` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `proposeProductFunctionPreparationBeginV1`：闭集 `{ intent, nowMs }` → 一次 after-record 投影。**不覆盖** Store CAS、Clock sample、Port、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-C` / `003` / `003-B` `done/accepted`。本刀不改 `operation.ts` / `transitions.ts` / `operation-service.ts` |
@@ -22,7 +22,9 @@
 | `03` 003 转移表扩写 | **out of scope**（禁止改 `transitions.ts`） |
 | `04` 05-007 / 04-011 / 12-009 整页 | **out of scope** |
 
-**不可开始** 007 / 011 整页。本页只交付已写死的一次 after-record。
+**最终验收：`ACCEPT`。** focused 6/6；004-C 回归 6/6；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得实现 Store CAS / Clock。不得把 007 / 011 整页标 ready。非法只发 `OPERATION_INVALID`。不改 `transitions.ts`。
 
 ## 1. 功能与目标
 
