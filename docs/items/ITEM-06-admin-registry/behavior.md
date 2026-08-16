@@ -2,7 +2,9 @@
 
 Behavior version：`1.0.0-rc.18`。
 
-`WO-ITEM-06-004-A` 只证明 Domain `policy`：`preserve_frozen_snapshot|revoke_on_next_use|deny_while_referenced`。未知字面为 `ADMIN_INPUT_INVALID`。reference count / evaluateDeletePolicy 仍归 004。008 / 010 整页仍 blocked。
+`WO-ITEM-06-004-A` 已验收 Domain `policy`：`preserve_frozen_snapshot|revoke_on_next_use|deny_while_referenced`。未知字面为 `ADMIN_INPUT_INVALID`。reference count / evaluateDeletePolicy 仍归 004。008 / 010 整页仍 blocked。
+
+`WO-ITEM-06-004-B` 只证明 Domain `capability`：`enabled|disabled`。未知字面为 `ADMIN_INPUT_INVALID`。disabled 的 `DELETE_NOT_ALLOWED` 应用语义仍归 004。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

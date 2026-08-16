@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-06` / `ACT-ITEM-06-004` 切片 `06-004-A` / `CTR-ITEM-06-010` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyDeletePolicyV1`：闭集 `{ policy }`。**不覆盖** `evaluateDeletePolicy`、reference count、Host、008 / 010 整页 |
 | 已完成前置 | `WO-ITEM-06-004` `done/accepted`。本刀不调用它，也不改 `delete-policy.ts` |
@@ -22,7 +22,9 @@
 | `03` Host / 008 整页 | **out of scope** |
 | `04` 010 整页 / 12-005 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 008 / 010 整页。本页只冻 `policy` 同步分类。
+**最终验收：`ACCEPT`。** focused 9/9；004 回归 22/22；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。008 / 010 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 evaluateDeletePolicy / reference count / Host。不得把 008 / 010 整页标 ready。未知字面（含 `delete` 与 `preserve-frozen-snapshot`）与 extra-key 只发 `ADMIN_INPUT_INVALID`。
 
 ## 1. 功能与目标
 

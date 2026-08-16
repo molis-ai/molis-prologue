@@ -10,7 +10,7 @@ export type DeletePolicy =
   | "revoke_on_next_use"
   | "deny_while_referenced"; // P0 Domain classifyDeletePolicyV1({ policy })；未知字面 ADMIN_INPUT_INVALID
 
-export type AdminDeleteCapability = "enabled" | "disabled";
+export type AdminDeleteCapability = "enabled" | "disabled"; // P0 Domain classifyAdminDeleteCapabilityV1({ capability })；未知字面 ADMIN_INPUT_INVALID
 
 export type AdminResourceState = "active" | "disabled" | "tombstoned";
 
@@ -1064,16 +1064,27 @@ malformed factory/options/method input、null或primitive callback identity、un
 | CTR-ITEM-06-007 | Admin conformance kit | production typed adapter factory + exact registration descriptor + deterministic root/scenario seed + typed fixture；十类scenario经existing service/registry产生machine result；scripted ordered-call self-test固定不可用于domain matrix | `CONFORMANCE_SETUP_INVALID`、`CONTRACT_MISMATCH`、`SECURITY_CLAIM_INVALID`；被测Admin/RuntimeHost errors只作expected oracle且保持原owner | shared harness；14 production registrations + ACT-008 delivery/UI-control N/A assertions/CI；scripted double只自测runner | suite major 1；scenario additions minor；factory input/descriptor/evidence scope/exclusion集合变化breaking/security review |
 | CTR-ITEM-06-009 | current-tree write-owner graph | declared kind→application `writeOwner` + optional `delegates`；value-import `createAdminMutationService` / `createAdminMutationLedger` / `createAdminDeleteService` 只允许 owner/delegate/generic/kit；`import type` 一律允许；不改写源文件；不消费 008 matrix | `WRITE_OWNER_BYPASS`、`WRITE_OWNER_GRAPH_INVALID` | `scripts/check-write-owners.mjs` + `FX-ITEM-06-006`；CI / ITEM-30 只读 | graph schema 1；新增 kind 另开 correction |
 | CTR-ITEM-06-010 | delete-policy domain（004-A） | closed `{ policy }` → frozen `{ policy }`；`preserve_frozen_snapshot\|revoke_on_next_use\|deny_while_referenced` | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-008`；后继 004 evaluator | `1`；reference count / 008 整页进入本切片为 breaking |
+| CTR-ITEM-06-011 | delete-capability domain（004-B） | closed `{ capability }` → frozen `{ capability }`；`enabled\|disabled` | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-009`；后继 004 delete service | `1`；DELETE_NOT_ALLOWED 应用语义 / 008 整页进入本切片为 breaking |
 
 ### CTR-ITEM-06-010 Delete-policy domain（004-A）
 
-`WO-ITEM-06-004-A` 只拥有 `classifyDeletePolicyV1` 的三字面。不实现 `evaluateDeletePolicy`、reference count 或 Host。
+`WO-ITEM-06-004-A` 已验收 `classifyDeletePolicyV1` 的三字面。不实现 `evaluateDeletePolicy`、reference count 或 Host。
 
 - **Surface：** `packages/sdk/src/kernel/admin/delete-policy-kind.ts#classifyDeletePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ policy }` → frozen `{ policy }`。
 - **稳定错误：** `ADMIN_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-06-008`。后继 004 evaluator。
 - **版本：** `1`。evaluateDeletePolicy / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-06-011 Delete-capability domain（004-B）
+
+`WO-ITEM-06-004-B` 只拥有 `classifyAdminDeleteCapabilityV1` 的二字面。不实现 `DELETE_NOT_ALLOWED` 应用语义或 Host。
+
+- **Surface：** `packages/sdk/src/kernel/admin/delete-capability.ts#classifyAdminDeleteCapabilityV1`。无 public export。
+- **输入 / 输出：** closed `{ capability }` → frozen `{ capability }`。
+- **稳定错误：** `ADMIN_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-06-009`。后继 004 delete service。
+- **版本：** `1`。DELETE_NOT_ALLOWED 应用语义 / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-06-009 ACT-ITEM-06-009 write-owner gate
 
