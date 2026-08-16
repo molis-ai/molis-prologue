@@ -20,7 +20,7 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-G` 已验收 Application `freezeFunctionForPreparation`：closed 五键 → 一次 Function `freeze()`。不带 callContext。不走 1+2 persist。007 整页仍归后继。不得把 007 整页标 ready。
 
-`WO-ITEM-05-007-H` 冻结 Application `freezeContractsForPreparation`：closed 七键 → 一次 Contract `freeze()`。两 distinct entries，按 005-A 排序。不带 callContext。不走 1+2 persist。007 整页仍归后继。不得把 007 整页标 ready。
+`WO-ITEM-05-007-H` 已验收 Application `freezeContractsForPreparation`：closed 七键 → 一次 Contract `freeze()`。两 distinct entries，按 005-A 排序。不带 callContext。不走 1+2 persist。007 整页仍归后继。不得把 007 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
