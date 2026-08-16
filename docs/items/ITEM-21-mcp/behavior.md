@@ -8,7 +8,7 @@
 
 `WO-ITEM-21-001-D` 已验收 Domain toolPolicy `default`：`ask|deny`。未知字面为 `MCP_INVALID_CONFIG`。autoAllow / limits 仍归 001-A 整页。
 
-`WO-ITEM-21-001-E` 只证明 Domain transport `kind`：`stdio|http|process-local`。未知字面为 `MCP_INVALID_CONFIG`。executableRef / endpointRef / fingerprint 仍归 001-A 整页。
+`WO-ITEM-21-001-E` 已验收 Domain transport `kind`：`stdio|http|process-local`。未知字面为 `MCP_INVALID_CONFIG`。executableRef / endpointRef / fingerprint 仍归 001-A 整页。
 
 ### BEH-ITEM-21-001 — happy path
 

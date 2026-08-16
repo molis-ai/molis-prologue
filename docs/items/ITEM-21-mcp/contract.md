@@ -195,7 +195,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 ## CTR-ITEM-21-017 MCP transport-kind domain（001-E）
 
-`WO-ITEM-21-001-E` 只拥有 `classifyMcpTransportKindV1` 的三字面。不实现 executableRef、endpointRef 或 fingerprint。
+`WO-ITEM-21-001-E` 已验收 `classifyMcpTransportKindV1` 的三字面。不实现 executableRef、endpointRef 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/mcp/domain/transport-kind.ts#classifyMcpTransportKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。

@@ -57,7 +57,7 @@ inspect 返回 manifest/provenance/hash、依赖诊断和 permission diff，不�
 
 Plugin 自身没有 execute、storage、network、process 或 secret API。其 Skill/MCP/Hook/Tool refs 在启用时由对应 service 解析并冻结；实际调用继续走各域 policy/approval。requestedPermissions 只是申请，effective permissions 必须经 deny-first evaluator，hard deny 不可关闭。
 
-`requiredSecrets` 只聚合 Plugin 自身与其 exact Skill dependencies 的 opaque setup requirements，不能包含 value、absolute path、credential ref 或 resolver callback。相同 injectionName 若 kind/owner/requirement 不一致则 prepare=fail closed；一致声明去重并进入 permission/setup diff。inspect/prepare 可以报告 `configured | missing | denied | unavailable`，但 accept/install/enable 不注入 secret。只有实际 Skill/Tool invocation 才把 frozen requirement fingerprint 交 ITEM-13 Host-only injection；Plugin loader、handler 与 installer永远不可读回 binding/value/path。required missing 可以允许 package 保持 `installed-disabled`，但 enable/调用对应 capability 必须 `PLUGIN_SETUP_REQUIRED`/`SKILL_SETUP_REQUIRED` 且 dispatch=0。
+`requiredSecrets` 只聚合 Plugin 自身与其 exact Skill dependencies 的 opaque setup requirements，不能包含 value、absolute path、credential ref 或 resolver callback。相同 injectionName 若 kind/owner/requirement 不一致则 prepare=fail closed；一致声明去重并进入 permission/setup diff。inspect/prepare 可以报告 `configured | missing | denied | unavailable`（P1 Domain `classifyPluginSecretSetupStatusV1({ status })`；未知字面 `PLUGIN_INVALID_MANIFEST`），但 accept/install/enable 不注入 secret。只有实际 Skill/Tool invocation 才把 frozen requirement fingerprint 交 ITEM-13 Host-only injection；Plugin loader、handler 与 installer永远不可读回 binding/value/path。required missing 可以允许 package 保持 `installed-disabled`，但 enable/调用对应 capability 必须 `PLUGIN_SETUP_REQUIRED`/`SKILL_SETUP_REQUIRED` 且 dispatch=0。
 
 ### CTR-ITEM-22-005 — dynamic tool
 
@@ -147,3 +147,13 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-009`。后继 001-A manifest。
 - **版本：** `1`。source/Host 注入/001-A 整页进入本切片为 breaking。
+
+## CTR-ITEM-22-014 Plugin secret setup-status domain（001-E）
+
+`WO-ITEM-22-001-E` 只拥有 `classifyPluginSecretSetupStatusV1` 的四字面。不实现 Host 注入或 fingerprint。
+
+- **Surface：** `packages/sdk/src/plugin/domain/secret-setup-status.ts#classifyPluginSecretSetupStatusV1`。无 public export。
+- **输入 / 输出：** closed `{ status }` → frozen `{ status }`。
+- **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-22-010`。后继 001-A setup report。
+- **版本：** `1`。Host 注入/fingerprint/001-A 整页进入本切片为 breaking。

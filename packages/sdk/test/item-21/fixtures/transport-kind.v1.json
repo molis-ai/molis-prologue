@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-21-013",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "stdio",
+      "operation": "transport-kind",
+      "input": { "kind": "stdio" },
+      "expected": { "status": "ok", "kind": "stdio" }
+    },
+    {
+      "id": "http",
+      "operation": "transport-kind",
+      "input": { "kind": "http" },
+      "expected": { "status": "ok", "kind": "http" }
+    },
+    {
+      "id": "process-local",
+      "operation": "transport-kind",
+      "input": { "kind": "process-local" },
+      "expected": { "status": "ok", "kind": "process-local" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "transport-kind",
+      "input": { "kind": "websocket" },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "transport-kind",
+      "input": { "kind": "stdio", "executableRef": "opaque" },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    }
+  ]
+}
