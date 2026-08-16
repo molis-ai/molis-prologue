@@ -18,6 +18,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-007-F` 已验收 Domain `preparation_input` write 意图：closed 四键 → 字面 `role`/`mediaType`。形状非法为 `RESOURCE_INVALID`。persist / body / Port 仍归后继。不得把 007 / 011 整页标 ready。
 
+`WO-ITEM-04-004-C` 只证明 Domain ProductFunction `begin` 意图：closed 七键 + 字面 `product_function`。形状非法为 `OPERATION_INVALID`。CAS / Clock / Port 仍归后继。不得把 007 / 011 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-04-001 | Happy path | Runtime-derived owner创建encrypted/ephemeral Session、typed Operation、Attempt、大结果 | pure Session core先产出active revision-1 immutable record；encrypted绑定opaque SecureContent ref、ephemeral无key ref；P0 projection固定title absent/tags[]/favorite=false；terminal/resource/usage各由自身aggregate原子提交，producer随后提供immutable safe event intent，ACT-005 eventual journal sequence可精确关联且滞后不回滚business fact；正文只在resource |
