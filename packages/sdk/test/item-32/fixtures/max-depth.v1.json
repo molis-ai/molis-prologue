@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-32-012",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "maxDepth-0",
+      "operation": "max-depth",
+      "input": { "maxDepth": 0 },
+      "expected": { "status": "ok", "maxDepth": 0 }
+    },
+    {
+      "id": "maxDepth-64",
+      "operation": "max-depth",
+      "input": { "maxDepth": 64 },
+      "expected": { "status": "ok", "maxDepth": 64 }
+    },
+    {
+      "id": "maxDepth-65",
+      "operation": "max-depth",
+      "input": { "maxDepth": 65 },
+      "expected": { "status": "error", "code": "SOURCE_INPUT_DENIED" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "max-depth",
+      "input": { "maxDepth": 0, "grant": true },
+      "expected": { "status": "error", "code": "SOURCE_INPUT_DENIED" }
+    }
+  ]
+}

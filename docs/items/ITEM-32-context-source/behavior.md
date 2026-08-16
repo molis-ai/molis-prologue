@@ -2,7 +2,9 @@
 
 `WO-ITEM-32-001-A` 已验收 Domain provider `kind`：`local-file|local-folder|public-web|connector`。未知字面为 `SOURCE_INPUT_DENIED`。inspect / fetch / fingerprint 仍归 001 整页。
 
-`WO-ITEM-32-001-B` 只证明 Domain folder `maxDepth 0..64`。decode / 越界一律 `SOURCE_INPUT_DENIED`。glob / walk 仍归 001 整页。
+`WO-ITEM-32-001-B` 已验收 Domain folder `maxDepth 0..64`。decode / 越界一律 `SOURCE_INPUT_DENIED`。glob / walk 仍归 001 整页。
+
+`WO-ITEM-32-001-C` 只证明 Domain folder `maxFiles 1..10000`。decode / 越界一律 `SOURCE_INPUT_DENIED`。glob / walk 仍归 001 整页。
 
 ## 状态约束
 
