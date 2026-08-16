@@ -6,6 +6,8 @@
 
 `WO-ITEM-21-001-C` 已验收 Domain 9 边：`configured→connecting`、`connecting→ready|degraded|closed`、`ready↔degraded`、非 closed→closed。transport / fingerprint 仍归 001-A/004。
 
+`WO-ITEM-21-001-D` 只证明 Domain toolPolicy `default`：`ask|deny`。未知字面为 `MCP_INVALID_CONFIG`。autoAllow / limits 仍归 001-A 整页。
+
 ### BEH-ITEM-21-001 — happy path
 
 Given 已启用且授权完整的 MCP Server

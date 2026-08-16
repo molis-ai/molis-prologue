@@ -20,7 +20,7 @@ type McpServerConfig = {
   authRef?: OpaqueCredentialRef;
   enabled: boolean;
   protocolRevisions: readonly string[];
-  toolPolicy: { autoAllow: readonly string[]; default: "ask" | "deny" };
+  toolPolicy: { autoAllow: readonly string[]; default: "ask" | "deny" }; // P0 Domain classifyMcpToolPolicyDefaultV1({ default })；未知字面 MCP_INVALID_CONFIG
   limits: { messageBytes: number; schemaBytes: number; timeoutMs: number };
 };
 
@@ -182,3 +182,13 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-011`。后继 004 connect。
 - **版本：** `1`。fingerprint/transport/001-A 整页进入本切片为 breaking。
+
+## CTR-ITEM-21-016 MCP tool-policy default domain（001-D）
+
+`WO-ITEM-21-001-D` 只拥有 `classifyMcpToolPolicyDefaultV1` 的两字面。不实现 autoAllow 或 limits。
+
+- **Surface：** `packages/sdk/src/mcp/domain/tool-policy-default.ts#classifyMcpToolPolicyDefaultV1`。无 public export。
+- **输入 / 输出：** closed `{ default }` → frozen `{ default }`。
+- **稳定错误：** `MCP_INVALID_CONFIG`。
+- **Mock / 消费方：** focused `FX-ITEM-21-012`。后继 001-A snapshot。
+- **版本：** `1`。autoAllow/limits/001-A 整页进入本切片为 breaking。
