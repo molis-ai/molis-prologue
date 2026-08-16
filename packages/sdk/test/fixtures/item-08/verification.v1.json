@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-013",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "off-skipped",
+      "operation": "verification",
+      "input": {
+        "record": null,
+        "command": { "kind": "begin-verify", "mode": "off" },
+        "facts": {}
+      },
+      "expected": {
+        "status": "ok",
+        "mode": "off",
+        "state": "skipped",
+        "revision": 1
+      }
+    },
+    {
+      "id": "on-verifying",
+      "operation": "verification",
+      "input": {
+        "record": null,
+        "command": { "kind": "begin-verify", "mode": "on" },
+        "facts": {}
+      },
+      "expected": {
+        "status": "ok",
+        "mode": "on",
+        "state": "verifying",
+        "revision": 1
+      }
+    },
+    {
+      "id": "verifying-passed",
+      "operation": "verification",
+      "input": {
+        "record": { "schemaVersion": 1, "mode": "on", "state": "verifying", "revision": 1 },
+        "command": { "kind": "mark-pass" },
+        "facts": {}
+      },
+      "expected": {
+        "status": "ok",
+        "mode": "on",
+        "state": "passed",
+        "revision": 2
+      }
+    },
+    {
+      "id": "fail-reservable-repair",
+      "operation": "verification",
+      "input": {
+        "record": { "schemaVersion": 1, "mode": "on", "state": "verifying", "revision": 1 },
+        "command": { "kind": "mark-fail" },
+        "facts": { "budgetReservable": true }
+      },
+      "expected": {
+        "status": "ok",
+        "mode": "on",
+        "state": "repair-available",
+        "revision": 2
+      }
+    },
+    {
+      "id": "fail-no-budget",
+      "operation": "verification",
+      "input": {
+        "record": { "schemaVersion": 1, "mode": "on", "state": "verifying", "revision": 1 },
+        "command": { "kind": "mark-fail" },
+        "facts": { "budgetReservable": false }
+      },
+      "expected": {
+        "status": "ok",
+        "mode": "on",
+        "state": "failed",
+        "revision": 2
+      }
+    },
+    {
+      "id": "exhaust-budget",
+      "operation": "verification",
+      "input": {
+        "record": { "schemaVersion": 1, "mode": "on", "state": "verifying", "revision": 1 },
+        "command": { "kind": "exhaust-budget" },
+        "facts": {}
+      },
+      "expected": {
+        "status": "ok",
+        "mode": "on",
+        "state": "budget-exhausted",
+        "revision": 2
+      }
+    },
+    {
+      "id": "terminal-pass-illegal",
+      "operation": "verification",
+      "input": {
+        "record": { "schemaVersion": 1, "mode": "on", "state": "passed", "revision": 2 },
+        "command": { "kind": "mark-pass" },
+        "facts": {}
+      },
+      "expected": {
+        "status": "error",
+        "code": "VERIFICATION_INVALID_TRANSITION"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "verification",
+      "input": {
+        "record": null,
+        "command": { "kind": "begin-verify", "mode": "off" },
+        "facts": {},
+        "loop": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "VERIFICATION_INPUT_INVALID"
+      }
+    }
+  ]
+}

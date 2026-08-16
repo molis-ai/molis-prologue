@@ -238,7 +238,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-015 Verification domain（010-A）
 
-`WO-ITEM-08-010-A` 只拥有 `transitionVerificationV1` 的 on/off 状态。不实现 Host verifier 或 loop。
+`WO-ITEM-08-010-A` 已验收 `transitionVerificationV1` 的 on/off 状态。不实现 Host verifier 或 loop。
 
 - **Surface：** `packages/sdk/src/agent/domain/verification.ts#transitionVerificationV1`。无 public export。
 - **输入 / 输出：** closed `{ record, command, facts }` → frozen next record。

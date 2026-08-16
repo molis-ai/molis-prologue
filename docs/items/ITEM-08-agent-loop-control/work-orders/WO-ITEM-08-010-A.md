@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-010` 切片 `08-010-A` / `CTR-ITEM-08-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `transitionVerificationV1`：mode on/off 与 pass/fail/skip/repair/budget。**不覆盖** loop、Host verifier、detached Run |
 | 已完成前置 | `WO-ITEM-08-001` / `006-A` `done/accepted`（Run 身份不变；budgetReservable 已是 001 fact） |
@@ -22,7 +22,9 @@
 | `03` Host verifier / evidence persist | **out of scope** |
 | `04` detached reviewer Run | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-010。
+**最终验收：`ACCEPT`。** focused 11/11；001 回归 50/50；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。004 / 010 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 loop / Host verifier / detached Run。不得把 010 / 004 整页标 ready。`off` 精确 `skipped`，不伪造 `passed`。
 
 ## 1. 功能与目标
 
