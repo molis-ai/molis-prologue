@@ -16,6 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-05-001](./work-orders/WO-ITEM-05-001.md) | `ready` | `done` |
 | 1A | [WO-ITEM-05-001-A](./work-orders/WO-ITEM-05-001-A.md) | `ready` | `done` |
+| 1B | [WO-ITEM-05-001-B](./work-orders/WO-ITEM-05-001-B.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-05-002](./work-orders/WO-ITEM-05-002.md) | `ready` | `done` |
 | 2A | [WO-ITEM-05-002-A](./work-orders/WO-ITEM-05-002-A.md) | `ready` | `done` |
 | 2B | [WO-ITEM-05-002-B](./work-orders/WO-ITEM-05-002-B.md) | `ready` | `done` |
@@ -36,6 +37,8 @@
 | 13 | [WO-ITEM-05-013](./work-orders/WO-ITEM-05-013.md) | `incomplete` | `blocked` |
 | 14 | [WO-ITEM-05-014](./work-orders/WO-ITEM-05-014.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-05-015](./work-orders/WO-ITEM-05-015.md) | `incomplete` | `blocked` |
+
+`WO-ITEM-05-001-B` 已冻为 `ready / ready`：纯 Domain `classifyContractDirectionV1`（`input|output`）。不实现 compiler / fingerprint / Host。不把 007 整页标 ready。
 
 当前 handoff：WO-001～006均已accepted。WO-004 exact五文件已通过focused 30/30、冻结六门与独立复审；
 ledger-first invalid rejection、summary 524288、active-only codec、24-case literal truth、10个真实behavior mutants、

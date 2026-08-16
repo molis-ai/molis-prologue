@@ -1481,7 +1481,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-017 Session-state domain（001-D）
 
-`WO-ITEM-04-001-D` 只拥有 `classifySessionStateV1` 的四字面。不实现转移表、purge 或 Host。
+`WO-ITEM-04-001-D` 已验收 `classifySessionStateV1` 的四字面。不实现转移表、purge 或 Host。
 
 - **Surface：** `packages/sdk/src/session/domain/session-state.ts#classifySessionStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。

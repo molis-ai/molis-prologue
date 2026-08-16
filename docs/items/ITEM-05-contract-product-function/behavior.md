@@ -2,6 +2,8 @@
 
 Behavior version：`1.0.0-rc.13`。
 
+`WO-ITEM-05-001-B` 只证明 Domain `direction`：`input|output`。未知字面为 `CONTRACT_DIRECTION_INVALID`。compiler / fingerprint 仍归 001。不得把 007 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-05-001 | Happy path | valid input→prepare→run→valid structured output | one Operation/Attempt；typed/result resource、exact refs、usage、validation lineage 同步可查 |

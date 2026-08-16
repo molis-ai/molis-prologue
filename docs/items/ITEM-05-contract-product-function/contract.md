@@ -198,7 +198,7 @@ export interface ContractLimitsV1 {
 
 export interface ContractDefinition {
   readonly contractId: string;
-  readonly direction: "input" | "output";
+  readonly direction: "input" | "output"; // P0 Domain classifyContractDirectionV1({ direction })；未知字面 CONTRACT_DIRECTION_INVALID
   readonly schemaDialect: "prologue-json-schema-2020-12@1";
   readonly schema: JsonSchema;
   readonly semanticValidator?: ContractSemanticValidatorDescriptor;
@@ -839,6 +839,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-013 | Internal Canonical JSON UTF-8 bytes owner | closed schemaVersion/value/limits unknown wrapper → valid detached frozen `CanonicalJson` + fresh caller-owned canonical bytes/count，或一个safe invalid issue；sync、descriptor-safe、bounded、JCS-compatible Prologue subset | `CANONICAL_JSON_CALL_INVALID`、`CANONICAL_JSON_LIMIT_INVALID`、`CANONICAL_JSON_SHAPE_INVALID`、`CANONICAL_JSON_NUMBER_UNSAFE`、`CANONICAL_JSON_UNICODE_INVALID`与六类`*_EXCEEDED`；invalid不throw/无partial output | literal independent oracle；Contract compiler、instance validator、compiled-schema provenance、ITEM-10 Effect identity、WO-007 prepared input | encoding/schema 1；internal-only；subset、UTF-16 order、escaping/number lexical、limit/counting、issue precedence、fresh-copy或consumer ownership变化均breaking review |
 | CTR-ITEM-05-014 | Internal compiled schema output provenance owner | claimed `CompiledJsonSchemaV1` unknown → valid detached frozen copy，或一个 `{code,path}`；sync、descriptor-safe；复算 CTR-ITEM-05-001 schemaFingerprint，不解释 keyword | `COMPILED_SCHEMA_SHAPE_INVALID`、`COMPILED_SCHEMA_DIALECT_UNSUPPORTED`、`COMPILED_SCHEMA_METRICS_INVALID`、`COMPILED_SCHEMA_CANONICAL_MISMATCH`、`COMPILED_SCHEMA_FINGERPRINT_MISMATCH`；wrapper/metrics extra-first再missing；WO-002-A `boundPath`/`childPath`；invalid不throw/无partial schema | literal encoder-bytes oracle（先`encodeCanonicalJsonValueV1(input.schema)`）；`compileJsonSchemaV1` 输出；ITEM-27 AppData Domain | provenance schema 1；internal-only；closed keys、dialect、encoding limits、metrics range、canonical 等式、preimage 或 trust boundary 变化均breaking review |
 | CTR-ITEM-05-015 | Internal compiled-schema instance validator | claimed `CompiledJsonSchemaV1` + in-memory `value` + caller `ContractLimitsV1` → 与 002 同形 valid/invalid result，或 compiled-context throw | instance 复用 002 `VALUE_*`；call/context 复用 `VALUE_VALIDATION_CALL_INVALID` / `VALUE_VALIDATION_CONTEXT_INVALID` / `VALUE_VALIDATION_CONTEXT_MISMATCH` | `FX-ITEM-05-018` + focused test；ITEM-27 Application；WO-007 继续直调 `validateJsonValueV1` | instance protocol `1`；internal-only；不进 package/API Report；ephemeral id/direction、wrapper keys、limits ownership 或 context/instance 分界变化均 breaking/security review |
+| CTR-ITEM-05-016 | contract-direction domain（001-B） | closed `{ direction }` → frozen `{ direction }`；`input\|output` | `CONTRACT_DIRECTION_INVALID` | focused `FX-ITEM-05-019`；后继 001 compiler | `1`；compiler / fingerprint / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -847,6 +848,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 3. Provider output goes syntax→schema→`validator(output,input,context)`；issue list stable sort and max 100 issues，each path max 256 chars。
 4. Result and terminal event commit through ITEM-04；large/raw invalid output only via controlled ResultResource ref。
 5. terminal replay has zero callback/provider/effect calls。retry creates a new Operation via CTR-ITEM-04-008 and re-resolves only fields explicitly allowed by Function policy；old Operation remains terminal。
+
+### CTR-ITEM-05-016 Contract-direction domain（001-B）
+
+`WO-ITEM-05-001-B` 只拥有 `classifyContractDirectionV1` 的二字面。不实现 compiler、fingerprint 或 007 整页。
+
+- **Surface：** `packages/sdk/src/function/domain/contract-direction.ts#classifyContractDirectionV1`。无 public export。
+- **输入 / 输出：** closed `{ direction }` → frozen `{ direction }`。
+- **稳定错误：** `CONTRACT_DIRECTION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-05-019`。后继 001 compiler。
+- **版本：** `1`。compiler / fingerprint / 007 整页进入本切片为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 
