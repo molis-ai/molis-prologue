@@ -1483,6 +1483,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-038 | preparation finalize-proposal domain（004-M） | closed `{ record, nowMs }` → after 投影；stage=`ready`；rev +1，状态不变 | `OPERATION_INVALID` | focused `FX-ITEM-04-048`；后继 004-N CAS | `1`；CAS / binding / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-039 | preparation finalize CAS application（004-N） | closed 四键 → 一次 Clock + 一次 CAS 提交 004-M after；四边后 rev 7 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE` | focused `FX-ITEM-04-049`；后继 05-007 finalize | `1`；callContext / binding / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-040 | preparation inspect ready（004-O） | closed `{ operationRef }` → resume `ready` + 空 facts | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-050`；后继 05-007 inspect ready | `1`；callContext / binding / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-041 | preparation finalize binding digest（004-P） | closed 六键 → finalize CAS，payload 含 `bindingDigest` / `preparedFingerprint` | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE` | focused `FX-ITEM-04-051`；后继 inspect binding | `1`；完整 binding 对象 / callContext / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
