@@ -1756,6 +1756,42 @@ Harness：002 registry 种 `dataClass="secure_content"`、`secureBodySchema.pres
 | `NEG-03-extra-before-fence` | extra key + older fence | `APP_DATA_RECORD_INVALID`；stage=0 |
 | `CAS-03-get-after-older` | older fence 后 003 get planted v1 | 旧 header 仍可读 |
 
+#### 0.4.6 ACT-ITEM-27-004-B secure commit `getLive`
+
+本小节把 004 create/replace/purge 的 collection 闸换成 `getLive`，并对齐 003-A 写路径。不改 FX-010。不调用 `write()`。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| `collections.get` on create/replace/purge | **换成** `getLive` |
+| create Domain `collectionRef` | **live** snapshot ref |
+| replace/purge | 先比 `recordSchemaVersion`；落后 `APP_DATA_MIGRATION_REQUIRED`，超前 `APP_DATA_COLLECTION_INCOMPATIBLE`；`beginStage=0`、`store.commit=0` |
+| fence | live snapshot |
+| FX-010 | **禁止改** |
+| `write()` / ResultResource / 008 | **out of scope** |
+
+##### 控制顺序
+
+1. `requireReadySecureCollection` 调 `collections.getLive`。deps Pick 含 `getLive`。
+2. **create**：`validateMetadata` / body 用 live definition；Domain command 的 `collectionRef` / `definitionFingerprint` / `recordSchemaVersion` 取 live snapshot。`fence.assertWritable(liveRef)`。
+3. **replace / purge**：`getLive(envelope.collectionRef)` 成功后，若 `envelope.recordSchemaVersion !== definition.recordSchemaVersion`：落后 `APP_DATA_MIGRATION_REQUIRED`，超前 `APP_DATA_COLLECTION_INCOMPATIBLE`，`beginStage=0`。否则既有 004 reduce；Domain `collectionRef` 仍用 envelope 上的 ref。`fence.assertWritable(liveRef)`。
+4. 其余步骤逐字 §0.4.2。
+
+##### `FX-ITEM-27-029`
+
+路径：`packages/sdk/test/item-27/fixtures/secure-commit-get-live-v1.json`。`fixtureId==="FX-ITEM-27-029"`。root 恰好 `schemaVersion,fixtureId,cases`。禁止改 `secure-record-commit-v1.json` / `secure-commit-fence-v1.json`。
+
+v2 replacement 与 FX-022 相同形状，但 `dataClass="secure_content"`。
+
+| id | op | given | expected |
+|---|---|---|---|
+| `CAS-01-create-after-bump` | create | ready-secure 升到 v2 | stale collectionRef create ok；新行 `recordSchemaVersion=2`；`collectionRef.revision=2`；stage=1 |
+| `NEG-01-replace-older` | replace | ready-secure + live v1 + bump | `APP_DATA_MIGRATION_REQUIRED`；行仍 v1；stage=0 |
+| `NEG-02-purge-older` | purge | 同上 | `APP_DATA_MIGRATION_REQUIRED`；行仍 v1；stage=0 |
+| `NEG-03-create-bad-v2-metadata` | create | ready-secure 升到 v2 | 缺 `migrated` → `APP_DATA_RECORD_INVALID`；不是 `NOT_FOUND`；stage=0 |
+| `REC-01-create-replay` | create | CAS-01 后再同 key | 原 v2 receipt；revision 不增 |
+
 ### 0.5 ACT-ITEM-27-005 bounded atomic batch（metadata 第一刀）
 
 本小节冻结 application batch 权威、窄 Memory `commitAtomic`、错误映射与 `FX-ITEM-27-002` 第一刀。不激活 `runtime.appData`。不发明 `AppDataCommitPort`（scan/quarantine/Host adapter 仍归 ACT-008）。不创建 Operation、不 append event、不写 ResultResource、不调用 SecureContent。

@@ -7,13 +7,15 @@
 | Item / Action | `ITEM-27` / `ACT-ITEM-27-005` 第三刀（batch getLive） |
 | Design anchor / revision | `app-data-batch-get-live-v1` / `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | §0.5.6；CTR-005/009；BEH-007 + §1.7.2 |
 | 前置 | 005 / 005-A / 006-F / 002-C / 003-A / 007-D `done/accepted` |
 | 迁移分类 | `借鉴` 003-A write-path getLive + 005 commit；vendor copy=`0` |
 
-**可开始开发。** 不得改 FX-002。不得把 27-008 / 27-009 整页标 ready。
+**最终验收：`ACCEPT`。** focused 7/7；005/005-A 回归 20/20；主 Session scoped self-review Blocker/P1=`0/0`。无 Operation。
+
+**已完成。** 不得改 FX-002。不得把 27-008 / 27-009 整页标 ready。
 
 ## 0. Blockers
 

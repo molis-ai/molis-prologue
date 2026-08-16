@@ -75,7 +75,7 @@ export interface AppDataBatchServiceDepsV1 {
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
   readonly clock: ClockPort;
-  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "getLive" | "inspect">;
   readonly atomicBatch: AppDataAtomicHeaderCommitPortV1;
   readonly fence?: AppDataCompatibilityFencePortV1;
 }
@@ -443,7 +443,7 @@ export function createAppDataBatchService(
   async function requireReadyCollection(
     collectionRef: ExactRef<"app-data-collection">,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
-    const current = await collections.get(collectionRef);
+    const current = await collections.getLive(collectionRef);
     if (current.status === "error") return current;
     if (current.value.snapshot.state === "registered") {
       return errorApplication(createAppDataApplicationError("APP_DATA_ATTACHMENT_MISSING"));
@@ -562,6 +562,26 @@ export function createAppDataBatchService(
     }
     const visible = inspectVisible(stored.value);
     if (visible.status === "error") return errorApplication(visible.error);
+    if (
+      visible.value.state === "live"
+      && visible.value.recordSchemaVersion !== definition.recordSchemaVersion
+    ) {
+      if (visible.value.recordSchemaVersion > definition.recordSchemaVersion) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_INCOMPATIBLE", {
+          collectionRef: collection.snapshot.collectionRef,
+          currentSchemaVersion: visible.value.recordSchemaVersion,
+          targetSchemaVersion: definition.recordSchemaVersion,
+          currentState: visible.value.state,
+        }));
+      }
+      return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
+        collectionRef: collection.snapshot.collectionRef,
+        currentSchemaVersion: visible.value.recordSchemaVersion,
+        targetSchemaVersion: definition.recordSchemaVersion,
+        currentState: visible.value.state,
+      }));
+    }
+    const boundRef = visible.value.collectionRef;
     if (mutation.kind === "update") {
       const metadata = validateMetadata(mutation.metadata, definition.metadataSchema);
       if (metadata.status === "error") return errorApplication(metadata.error);
@@ -570,7 +590,7 @@ export function createAppDataBatchService(
         command: {
           commandSchemaVersion: 1,
           kind: "update",
-          collectionRef,
+          collectionRef: boundRef,
           owner,
           definitionFingerprint: definition.definitionFingerprint,
           recordSchemaVersion: definition.recordSchemaVersion,
@@ -614,7 +634,7 @@ export function createAppDataBatchService(
       command: {
         commandSchemaVersion: 1,
         kind: "delete",
-        collectionRef,
+        collectionRef: boundRef,
         owner,
         definitionFingerprint: definition.definitionFingerprint,
         recordSchemaVersion: definition.recordSchemaVersion,
@@ -656,6 +676,7 @@ export function createAppDataBatchService(
     if (commandInput.status === "error") return errorApplication(commandInput.error);
     const collection = await requireReadyCollection(commandInput.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
+    const liveRef = collection.value.snapshot.collectionRef;
     const mutations = commandInput.value.mutations;
     const maxBatchMutations = collection.value.snapshot.definition.limits.maxBatchMutations;
     if (mutations.length < 1 || mutations.length > maxBatchMutations) {
@@ -690,7 +711,7 @@ export function createAppDataBatchService(
       if (next.status === "error") return errorApplication(next.error);
       prepared.push(next.value);
     }
-    const writable = await ensureWritable(commandInput.value.collectionRef);
+    const writable = await ensureWritable(liveRef);
     if (writable.status === "error") return errorApplication(writable.error);
     if (atomicBatch.capability !== "available") {
       return errorApplication(createAppDataApplicationError("APP_DATA_BATCH_UNSUPPORTED"));
@@ -724,7 +745,7 @@ export function createAppDataBatchService(
     });
     return okApplication(Object.freeze({
       schemaVersion: 1 as const,
-      collectionRef: copyCollectionRef(commandInput.value.collectionRef),
+      collectionRef: copyCollectionRef(liveRef),
       mutationCount: commandInput.value.mutations.length,
       records: Object.freeze(records),
     }));

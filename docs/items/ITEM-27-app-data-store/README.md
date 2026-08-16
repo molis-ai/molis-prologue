@@ -22,9 +22,10 @@
 | 3A | [WO-ITEM-27-003-A](./work-orders/WO-ITEM-27-003-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-27-004-A](./work-orders/WO-ITEM-27-004-A.md) | `ready` | `done` |
+| 4B | [WO-ITEM-27-004-B](./work-orders/WO-ITEM-27-004-B.md) | `ready` | `ready` |
 | 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `ready` | `done` |
 | 5A | [WO-ITEM-27-005-A](./work-orders/WO-ITEM-27-005-A.md) | `ready` | `done` |
-| 5B | [WO-ITEM-27-005-B](./work-orders/WO-ITEM-27-005-B.md) | `ready` | `ready` |
+| 5B | [WO-ITEM-27-005-B](./work-orders/WO-ITEM-27-005-B.md) | `ready` | `done` |
 | 6 | [WO-ITEM-27-006](./work-orders/WO-ITEM-27-006.md) | `ready` | `done` |
 | 6B | [WO-ITEM-27-006-B](./work-orders/WO-ITEM-27-006-B.md) | `ready` | `done` |
 | 6C | [WO-ITEM-27-006-C](./work-orders/WO-ITEM-27-006-C.md) | `ready` | `done` |
@@ -59,7 +60,9 @@
 
 `WO-ITEM-27-007-D` 已 `done/accepted`：007 export/import/purge 改走 `getLive`。focused 6/6，007-A/B/C 回归 24/24。review Blocker/P1=`0/0`。import 把 live collectionRef 交给 005。不把 008/009 标 ready。
 
-`WO-ITEM-27-005-B` 现为 `ready / ready`：005 `commit` 改走 `getLive`，对齐 003-A 写路径闸。不把 008/009 标 ready。
+`WO-ITEM-27-005-B` 已 `done/accepted`：005 `commit` 改走 `getLive`。focused 7/7，005/005-A 回归 20/20。review Blocker/P1=`0/0`。bump 后 stale create 建 live-v2 行；旧行 update/delete → `APP_DATA_MIGRATION_REQUIRED`。不把 008/009 标 ready。
+
+`WO-ITEM-27-004-B` 现为 `ready / ready`：004 create/replace/purge 改走 `getLive`，对齐 003-A 写路径闸。不把 008/009 标 ready。
 
 `WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
 
