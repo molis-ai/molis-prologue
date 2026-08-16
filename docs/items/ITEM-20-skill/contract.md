@@ -473,7 +473,7 @@ interface FiniteSkillRunSnapshot {
 }
 ```
 
-`ExactRef`、`JsonSchema`、`PermissionNarrowing`、`CanonicalValue`、`SafeInlineText`、`ResultResourceRef`、`AbortSignal` 属公共/前置 Contract。finite `totalSteps 1..64`、`modelCalls 0..16`、`capabilityCalls 0..64`、单步 deadline `1..300000 ms`；discovery `maxEntries 1..10000`、`maxBytes 1..67108864`。unknown field、未知 execution kind 或未登记 capability ref fail closed。P0 Domain `validateFiniteStepDeadlineV1({ deadlineMs })`：整数 `1..300000`，禁 `-0`。缺字段、extra-key、非整数一律 `SKILL_INVALID_MANIFEST`；越界一律 `SKILL_LIMIT_EXCEEDED`。本刀不读 Date / DAG。
+`ExactRef`、`JsonSchema`、`PermissionNarrowing`、`CanonicalValue`、`SafeInlineText`、`ResultResourceRef`、`AbortSignal` 属公共/前置 Contract。finite `totalSteps 1..64`、`modelCalls 0..16`、`capabilityCalls 0..64`、单步 deadline `1..300000 ms`；discovery `maxEntries 1..10000`、`maxBytes 1..67108864`。unknown field、未知 execution kind 或未登记 capability ref fail closed。P0 Domain `validateFiniteStepDeadlineV1({ deadlineMs })`：整数 `1..300000`，禁 `-0`。缺字段、extra-key、非整数一律 `SKILL_INVALID_MANIFEST`；越界一律 `SKILL_LIMIT_EXCEEDED`。本刀不读 Date / DAG。P0 Domain `validateSkillDiscoveryBudgetV1({ maxEntries, maxBytes })`：`maxEntries 1..10000`、`maxBytes 1..67108864`，禁 `-0`。缺字段、extra-key、非整数一律 `SKILL_INVALID_MANIFEST`；越界一律 `SKILL_LIMIT_EXCEEDED`。本刀不读 source / fingerprint / Date。
 
 Public input 无 owner/app/principal；Runtime 注入 owner fingerprint，intent 必须绑定当前 Runtime 与可选 exact `agent-run`/`turn`。所有 ExactRef kind lower-kebab。
 
@@ -553,3 +553,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-016`。后继 001 DAG。
 - **版本：** `1`。DAG/Clock/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-20-019 Skill discovery budget domain（001-F）
+
+`WO-ITEM-20-001-F` 只拥有 `validateSkillDiscoveryBudgetV1` 的两界。不实现 source I/O 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/skill/domain/discovery-budget.ts#validateSkillDiscoveryBudgetV1`。无 public export。
+- **输入 / 输出：** closed `{ maxEntries, maxBytes }` → frozen 同二元组。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
+- **Mock / 消费方：** focused `FX-ITEM-20-017`。后继 001 discovery。
+- **版本：** `1`。source/fingerprint/001 整页进入本切片为 breaking。

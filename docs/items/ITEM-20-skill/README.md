@@ -20,6 +20,7 @@
 | 1C | [WO-ITEM-20-001-C](./work-orders/WO-ITEM-20-001-C.md) | `ready` | `done` |
 | 1D | [WO-ITEM-20-001-D](./work-orders/WO-ITEM-20-001-D.md) | `ready` | `done` |
 | 1E | [WO-ITEM-20-001-E](./work-orders/WO-ITEM-20-001-E.md) | `ready` | `done` |
+| 1F | [WO-ITEM-20-001-F](./work-orders/WO-ITEM-20-001-F.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -46,3 +47,5 @@
 `WO-ITEM-20-001-D` 已 `ready / done / accepted`：纯 Domain `classifyFiniteStepOnErrorV1`（`stop|continue_with_error|compensate`）。focused 8/8，001-C 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-20-015`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-20-001-E` 已 `ready / done / accepted`：纯 Domain `validateFiniteStepDeadlineV1`（`deadlineMs 1..300000`）。focused 7/7，001-D 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-20-016`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-20-001-F` 已冻为 `ready / ready`：纯 Domain `validateSkillDiscoveryBudgetV1`（`maxEntries 1..10000` / `maxBytes 1..67108864`）。不把 001 整页或 10-002 / 08-004 标 ready。source / fingerprint 仍 blocked。
