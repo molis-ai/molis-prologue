@@ -269,7 +269,7 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 
 `WO-ITEM-24-010-A` 只拥有 source-internal `createMemoryObservabilityModule`。不激活 public，不实现 Eval/Card，不把 009 整页标 ready。
 
-- **Surface：** `packages/sdk/src/observability/application/observability-module.ts#createMemoryObservabilityModule`。无 public export。
+- **Surface：** `packages/sdk/src/observability/adapters/memory-observability-module.ts#createMemoryObservabilityModule`。无 public export。
 - **输入 / 输出：** `()` → frozen `{ redactor, catalog, audit, telemetry, secretScanner }`，分别委托已验收 factory。
 - **稳定错误：** 无新码。
 - **Mock / 消费方：** focused `FX-ITEM-24-016`。后继 010-B。Memory ≠ Host。

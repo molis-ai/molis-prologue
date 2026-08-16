@@ -33,7 +33,7 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 | 12 | [WO-ITEM-24-009](./work-orders/WO-ITEM-24-009.md) | `incomplete` | `blocked` |
 | 12A | [WO-ITEM-24-009-A](./work-orders/WO-ITEM-24-009-A.md) | `ready` | `done` |
 | 12B | [WO-ITEM-24-009-B](./work-orders/WO-ITEM-24-009-B.md) | `ready` | `done` |
-| 13 | [WO-ITEM-24-010-A](./work-orders/WO-ITEM-24-010-A.md) | `ready` | `ready` |
+| 13 | [WO-ITEM-24-010-A](./work-orders/WO-ITEM-24-010-A.md) | `ready` | `done` |
 | 14 | [WO-ITEM-24-010-B](./work-orders/WO-ITEM-24-010-B.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-24-011](./work-orders/WO-ITEM-24-011.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-24-012](./work-orders/WO-ITEM-24-012.md) | `incomplete` | `blocked` |
@@ -56,4 +56,4 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 
 写前扫描 Memory 纵切已闭合（classify → receipt → Port）。下一主链是 ITEM-13 消费 receipt，精确 blocker 仍是 13-004 / 10 / 16 / 12-005。不得把 13-004 或 009 整页标 ready。
 
-`WO-ITEM-24-010-A` 已冻为 `ready / ready`：source-internal Memory 五键装配。不把 009 整页或 010-B 标 ready。
+`WO-ITEM-24-010-A` 已 `done/accepted`：Memory 五键装配。focused 7/7。不把 009 整页或 010-B 标 ready。

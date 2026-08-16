@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-24` / `ACT-ITEM-24-010` 切片 `24-010-A` / `CTR-ITEM-24-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 已验收投影 / redact / catalog / Memory sink / secret-scan Port 的 source-internal 装配。**不覆盖** Eval、Card、009 写闸、public facade |
 | 已完成前置 | `WO-ITEM-24-001-A` / `002-A` / `002-C` / `003` / `004-A` / `005` / `008` / `009-A` / `009-B` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 009 整页 / ITEM-13 写闸 | **out of scope** |
 | `04` public / package 激活 | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-010，也不是 `OBS-M2` 全门。
+**最终验收：`ACCEPT`。** focused 7/7；002-C/003 回归 13/13；scoped architecture 0 finding。主 Session scoped self-review Blocker/P1=`0/0`。009 整页仍 `incomplete/blocked`。allowlist tsc 因已验收 004-A/009-B 既有类型误差未能在本切片内清零，本文件自身无新增诊断。
+
+**已完成。** 不得实现 Eval/Card/public/ITEM-13。不得把 009 整页标 ready。装配落在 `adapters/`，避免 application→adapter 越层。
 
 ## 1. 功能与目标
 
@@ -64,7 +66,7 @@ docs/items/ITEM-24-observability-quality/contract.md
 docs/items/ITEM-24-observability-quality/behavior.md
 docs/items/ITEM-24-observability-quality/README.md
 docs/items/ITEM-24-observability-quality/work-orders/WO-ITEM-24-010-A.md
-packages/sdk/src/observability/application/observability-module.ts
+packages/sdk/src/observability/adapters/memory-observability-module.ts
 packages/sdk/test/fixtures/item-24/observability-module-v1.json
 packages/sdk/test/item-24/observability-module.test.ts
 ```
@@ -98,7 +100,7 @@ Factory 无参数。返回 deep-frozen 恰好五键。不发明第六键。不�
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-24/observability-module.test.ts
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-24/secret-scanner-port.test.ts packages/sdk/test/item-24/projection.test.ts
-git diff --check -- packages/sdk/src/observability/application/observability-module.ts packages/sdk/test/fixtures/item-24/observability-module-v1.json packages/sdk/test/item-24/observability-module.test.ts
+git diff --check -- packages/sdk/src/observability/adapters/memory-observability-module.ts packages/sdk/test/fixtures/item-24/observability-module-v1.json packages/sdk/test/item-24/observability-module.test.ts
 ```
 
 DoD：仅本切片文件；五键委托已验收 factory；无 public；009 整页仍 blocked；review Blocker/P1=0。

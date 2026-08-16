@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-24-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "keys-five",
+      "operation": "keys",
+      "expected": {
+        "keys": ["audit", "catalog", "redactor", "secretScanner", "telemetry"]
+      }
+    },
+    {
+      "id": "secret-scan-allow",
+      "operation": "secret-scan",
+      "input": {
+        "content": "ship the notes tomorrow",
+        "targetId": "notes.md",
+        "nowMs": 1700000000000
+      },
+      "expected": { "status": "ok", "decision": "allow" }
+    },
+    {
+      "id": "redact-canary",
+      "operation": "redact",
+      "input": {
+        "privacy": "standard",
+        "payload": { "secret": "do-not-keep" }
+      },
+      "expected": { "status": "error", "code": "OBS_PAYLOAD_REDACTED" }
+    },
+    {
+      "id": "catalog-index-owned",
+      "operation": "catalog-index-owned",
+      "expected": { "status": "ok", "ownedCount": 10 }
+    }
+  ]
+}
