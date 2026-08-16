@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-014` 切片 `03-014-A` / `CTR-ITEM-03-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 014 §4.4 十五行 total mapping。**不覆盖** probe source、Admin inspect、Clock、public list |
 | 已完成前置 | `WO-ITEM-03-001`～`009`、`010-A`、`013-A` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 006 attachment inspect | **out of scope** |
 | `04` Clock / public facade | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-014。
+**最终验收：`ACCEPT`。** focused 19/19；010-A/013-A 回归 24/24；allowlist tsc 0；scoped architecture 0 finding。主 Session scoped self-review Blocker/P1=`0/0`。014 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 probe / Clock / public list。不得把 014 整页标 ready。`ready` 只表示 configuration。
 
 ## 1. 功能与目标
 

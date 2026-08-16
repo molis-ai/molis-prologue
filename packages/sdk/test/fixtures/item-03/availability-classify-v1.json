@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-010",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "eligible", "input": { "outcome": "eligible" }, "expected": { "state": "ready", "reasonCode": "configuration_ready" } },
+    { "id": "model_revision_missing", "input": { "outcome": "model_revision_missing" }, "expected": { "state": "missing", "reasonCode": "model_revision_missing" } },
+    { "id": "credential_missing", "input": { "outcome": "credential_missing" }, "expected": { "state": "missing", "reasonCode": "credential_missing" } },
+    { "id": "adapter_not_attached", "input": { "outcome": "adapter_not_attached" }, "expected": { "state": "missing", "reasonCode": "adapter_not_attached" } },
+    { "id": "model_disabled", "input": { "outcome": "model_disabled" }, "expected": { "state": "disabled", "reasonCode": "model_disabled" } },
+    { "id": "provider_binding_invalid", "input": { "outcome": "provider_binding_invalid" }, "expected": { "state": "error", "reasonCode": "provider_binding_invalid" } },
+    { "id": "credential_reauth_required", "input": { "outcome": "credential_reauth_required" }, "expected": { "state": "error", "reasonCode": "credential_reauth_required" } },
+    { "id": "credential_unavailable", "input": { "outcome": "credential_unavailable" }, "expected": { "state": "error", "reasonCode": "credential_unavailable" } },
+    { "id": "credential_provider_mismatch", "input": { "outcome": "credential_provider_mismatch" }, "expected": { "state": "error", "reasonCode": "credential_provider_mismatch" } },
+    { "id": "adapter_descriptor_mismatch", "input": { "outcome": "adapter_descriptor_mismatch" }, "expected": { "state": "error", "reasonCode": "adapter_descriptor_mismatch" } },
+    { "id": "source_contract_violation", "input": { "outcome": "source_contract_violation" }, "expected": { "state": "error", "reasonCode": "source_contract_violation" } },
+    { "id": "model_source_unavailable", "input": { "outcome": "model_source_unavailable" }, "expected": { "state": "unknown", "reasonCode": "model_source_unavailable" } },
+    { "id": "credential_source_unavailable", "input": { "outcome": "credential_source_unavailable" }, "expected": { "state": "unknown", "reasonCode": "credential_source_unavailable" } },
+    { "id": "attachment_source_unavailable", "input": { "outcome": "attachment_source_unavailable" }, "expected": { "state": "unknown", "reasonCode": "attachment_source_unavailable" } },
+    { "id": "unknown-outcome", "input": { "outcome": "reachable" }, "expected": { "code": "MODEL_INPUT_INVALID" } },
+    { "id": "extra-key", "input": { "outcome": "eligible", "owner": "no" }, "expected": { "code": "MODEL_INPUT_INVALID" } }
+  ]
+}

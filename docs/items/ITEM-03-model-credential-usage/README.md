@@ -42,7 +42,7 @@
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
 | 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `done` |
 | 18 | [WO-ITEM-03-014](./work-orders/WO-ITEM-03-014.md) | `incomplete` | `blocked` |
-| 18A | [WO-ITEM-03-014-A](./work-orders/WO-ITEM-03-014-A.md) | `ready` | `ready` |
+| 18A | [WO-ITEM-03-014-A](./work-orders/WO-ITEM-03-014-A.md) | `ready` | `done` |
 | 19 | [WO-ITEM-03-015](./work-orders/WO-ITEM-03-015.md) | `incomplete` | `blocked` |
 | 20 | [WO-ITEM-03-016](./work-orders/WO-ITEM-03-016.md) | `incomplete` | `blocked` |
 | 21 | [WO-ITEM-03-017](./work-orders/WO-ITEM-03-017.md) | `incomplete` | `blocked` |
@@ -98,7 +98,7 @@
 
 `WO-ITEM-03-014` 已完成P0 Model availability逐任务审计并写出configuration-readiness边界、closed五态/reason/digest、单raw-page bounded parallel、Clock/cursor/error优先级、restart/race矩阵、exact 42-case FX-010与focused命令，但仍为 `incomplete / blocked`：WO008没有无session/无bundle的readiness source，CTR-ITEM-06-006没有零lease/callback的read-only attachment inspect，CTR-007的open reason/P1 diagnostic/states cursor binding与Plan四文件/Clock/focused gate尚未收敛。不得用resolution/attachment lease探活、创建availability cache/第二cursor/registry、执行network diagnostic或把unknown/last-known-good当ready。
 
-`WO-ITEM-03-014-A` 已冻为 `ready / ready`：只做五态 Domain 映射。不把 014 整页标 ready。
+`WO-ITEM-03-014-A` 已 `done/accepted`：五态 Domain `classifyModelAvailabilityV1`。focused 19/19。不把 014 整页标 ready。
 
 `WO-ITEM-03-015` 已完成P1 explicit Model diagnostic逐任务审计并写出fixed one-token/reasoning-disabled profile、normal Operation typed projection、closed receipt/error/preimage、Policy/Host/usage控制链、cancel/timeout/crash矩阵、exact 48-case FX-011与TS/Rust focused命令，但仍为 `incomplete / blocked`：ITEM-04没有`model_diagnostic`与safe projection/recovery source，WO010/012/014未accepted，current Provider版本没有可证明的reasoning-disable capability，Plan的独立diagnostic repository会形成第二lifecycle且Cargo target尚不存在，真实请求的usage/budget也未绑定。不得用省略reasoning字段、独立testing/terminal store、floating Promise、direct network或history→availability feedback补实现。
 
