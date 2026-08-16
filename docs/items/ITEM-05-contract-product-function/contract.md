@@ -906,7 +906,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-021 Prepare-deadline domain（007-D）
 
-`WO-ITEM-05-007-D` 只拥有 `digestProductFunctionPrepareDeadlineV1` 的 §4.3 deadline 预像。不实现 prepare、Ports、Clock sample 或 007 整页。
+`WO-ITEM-05-007-D` 已验收 `digestProductFunctionPrepareDeadlineV1` 的 §4.3 deadline 预像。不实现 prepare、Ports、Clock sample 或 007 整页。
 
 - **Surface：** `packages/sdk/src/function/domain/prepare-deadline.ts#digestProductFunctionPrepareDeadlineV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `{ operationDeadlineDigest }`。

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-D` / `CTR-ITEM-05-021` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `digestProductFunctionPrepareDeadlineV1`：闭集 `{ operationId, attemptId, startedAtMonotonicMs, expiresAtMonotonicMs, clockFingerprint }`。**不覆盖** prepare service、Port、007 整页、Clock sample、`operationTotalMs` |
 | 已完成前置 | `WO-ITEM-05-007-C` / `WO-ITEM-02-017` `done/accepted`。本刀不改它们的产品文件 |
@@ -23,7 +23,9 @@
 | `04` Host Clock sample / `operationTotalMs` Application 不变量 | **out of scope** |
 | `05` 05-007 / 10-002 / 08-004 / 07-009 整页 | **out of scope** |
 
-**不可开始** 007 整页。本页只交付已写死 deadline digest。
+**最终验收：`ACCEPT`。** focused 6/6；007-C 回归 6/6；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得实现 prepare / Ports / Host Clock。不得把 007 整页标 ready。非法输入只发 `FUNCTION_PREPARE_INPUT_INVALID`。
 
 ## 1. 功能与目标
 
