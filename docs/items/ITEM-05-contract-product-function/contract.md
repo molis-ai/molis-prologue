@@ -884,7 +884,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-019 Prepare-command domain（007-B）
 
-`WO-ITEM-05-007-B` 只拥有 `digestProductFunctionPrepareCommandV1` 的 §4.3 command fingerprint 预像。不实现 prepare、Ports 或 007 整页。
+`WO-ITEM-05-007-B` 已验收 `digestProductFunctionPrepareCommandV1` 的 §4.3 command fingerprint 预像。不实现 prepare、Ports 或 007 整页。
 
 - **Surface：** `packages/sdk/src/function/domain/prepare-command.ts#digestProductFunctionPrepareCommandV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `{ commandFingerprint }`。
