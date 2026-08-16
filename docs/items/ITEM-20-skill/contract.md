@@ -503,3 +503,13 @@ Public input 无 owner/app/principal；Runtime 注入 owner fingerprint，intent
 | `SKILL_PACK_LICENSE_DENIED` | policy | false | none |
 
 Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source、pack provenance protocols 分别版本化。改变 parameter expansion、semantic/revision relation、permission intersection、finite/full boundary、Effect/recovery/FORK result 属 breaking/security review。
+
+## CTR-ITEM-20-014 finite Skill limits domain（001-A）
+
+`WO-ITEM-20-001-A` 只拥有 `validateFiniteSkillLimitsV1` 的三键硬上限。不实现 DAG、INLINE/FORK 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/skill/domain/finite-limits.ts#validateFiniteSkillLimitsV1`。无 public export。
+- **输入 / 输出：** closed `{ totalSteps, modelCalls, capabilityCalls }` → frozen 同三元组。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`（decode）、`SKILL_LIMIT_EXCEEDED`（越界）。
+- **Mock / 消费方：** focused `FX-ITEM-20-012`。后继 001 finite validator。
+- **版本：** `1`。steps/DAG/JsonSchema/fingerprint/001 整页进入本切片为 breaking。
