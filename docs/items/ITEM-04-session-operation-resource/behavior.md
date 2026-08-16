@@ -66,7 +66,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-T` 已验收 Application checkDeadline 后继 stage 前缀：`0..4` 条 `record-preparation-stage` 后仍可 check；started 取 begin fact Clock。finalize / fail 为 `RECONCILIATION_REQUIRED`。不 persist total。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-U` 已验收 Application recordStage fact payload：004-J fingerprint 三元组写入 `record-preparation-stage` fact。get 后仍在。inspect `facts` 仍空。004-P finalize payload 不变。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-U` 已验收 Application recordStage fact payload：004-J fingerprint 三元组写入 `record-preparation-stage` fact。get 后仍在。inspect `facts` 投影归 004-V。004-P finalize payload 不变。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-004-V` 已验收 Application inspect facts 前缀：resume 按 stage payload.fact 投影 durable prefix；begin / fail 仍 `[]`。Clock/CAS=0。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

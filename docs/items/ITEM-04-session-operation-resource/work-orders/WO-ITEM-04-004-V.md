@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-V` / `CTR-ITEM-04-049` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `inspectProductFunctionPreparation`：resume 路径把 004-U stage fact `payload.fact` 按序投影为 `facts`。**不覆盖** fail 的空 facts、callContext、persist total、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-U` / `004-L` / `004-Q` / `004-S` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` callContext / persist total | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不从 fingerprint 反解。fail 的 `facts` 仍 `[]`。
+**最终验收：`ACCEPT`。** focused inspect 27/27（含 004-H/L/O/Q/S 回归）；004-U stage-cas 15/15；007-P 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不从 fingerprint 反解。fail 的 `facts` 仍 `[]`。
 
 ## 1. 功能与目标
 

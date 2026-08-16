@@ -423,7 +423,7 @@ describe("WO-ITEM-04-004-U recordStage fact payload", () => {
     });
     expect(inspected.outcome).toBe("resume");
     if (inspected.outcome !== "resume") return;
-    expect(inspected.facts).toEqual([]);
+    expect(inspected.facts).toEqual([STAGE.fact]);
   });
 
   it("persists payload on all four stage facts", async () => {
@@ -447,7 +447,7 @@ describe("WO-ITEM-04-004-U recordStage fact payload", () => {
     });
     expect(inspected.outcome).toBe("resume");
     if (inspected.outcome !== "resume") return;
-    expect(inspected.facts).toEqual([]);
+    expect(inspected.facts).toEqual([STAGE.fact, CONTRACTS.fact, INPUT.fact, MODEL.fact]);
     expect(inspected.stage).toBe("model_resolved");
   });
 

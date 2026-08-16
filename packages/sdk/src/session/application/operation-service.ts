@@ -114,7 +114,7 @@ export type ProductFunctionPreparationInspectReceipt =
   | Readonly<{
       readonly outcome: "resume";
       readonly stage: ProductFunctionPreparationStageV1;
-      readonly facts: readonly [];
+      readonly facts: readonly ProductFunctionPreparationStageFactV1[];
       readonly operationRef: ExactRef<"operation">;
       readonly attemptRef: ExactRef<"attempt">;
       readonly binding?: ProductFunctionPreparationBindingDigestV1;
@@ -401,6 +401,12 @@ const PREPARATION_INSPECT_STAGE_BY_FACTS = Object.freeze([
   "contracts_frozen",
   "input_persisted",
   "model_resolved",
+] as const);
+const PREPARATION_FACT_KIND_BY_INDEX = Object.freeze([
+  "function_bundle",
+  "contract_bundle",
+  "input_resource",
+  "model_resolution",
 ] as const);
 const RESOURCE_USE_PURPOSES: readonly ResourceUsePurposeV1[] = Object.freeze([
   "model-input",
@@ -2066,6 +2072,22 @@ export function createOperationApplicationService(input: Readonly<{
           : facts.length === 2 + stageFacts
       );
     if (!prefixOk || stage === undefined) fail("RECONCILIATION_REQUIRED");
+    const projected: ProductFunctionPreparationStageFactV1[] = [];
+    for (const item of facts) {
+      if (item.kind !== "record-preparation-stage") continue;
+      const stagePayload = item.payload;
+      if (!stagePayload || !("fact" in stagePayload)) fail("RECONCILIATION_REQUIRED");
+      const expectedKind = PREPARATION_FACT_KIND_BY_INDEX[projected.length];
+      if (expectedKind === undefined || stagePayload.fact.kind !== expectedKind) {
+        fail("RECONCILIATION_REQUIRED");
+      }
+      projected.push(Object.freeze({
+        kind: stagePayload.fact.kind,
+        ref: Object.freeze({ ...stagePayload.fact.ref }),
+        receiptDigest: stagePayload.fact.receiptDigest,
+      }));
+    }
+    if (projected.length !== stageFacts) fail("RECONCILIATION_REQUIRED");
     const payload = lastFact?.payload;
     const binding = finalized && payload && "bindingDigest" in payload
       ? Object.freeze({
@@ -2076,7 +2098,7 @@ export function createOperationApplicationService(input: Readonly<{
     return Object.freeze({
       outcome: "resume" as const,
       stage,
-      facts: Object.freeze([]) as readonly [],
+      facts: Object.freeze(projected),
       operationRef: Object.freeze({ ...operation.ref }),
       attemptRef: Object.freeze({ kind: "attempt" as const, id: attempt.id, revision: attempt.revision }),
       ...(binding ? { binding } : {}),
