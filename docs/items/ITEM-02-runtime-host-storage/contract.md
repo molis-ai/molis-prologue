@@ -1880,7 +1880,7 @@ Host sandbox additive projection：WO-ITEM-02-016是docs-only delegation，产�
 
 ### CTR-ITEM-02-015 Canonical safe-integer decimal bytes（017）
 
-`WO-ITEM-02-017` 只拥有 `canonicalSafeIntegerDecimalBytes`。不实现 FRAME、SHA、007 deadline 或 Host。
+`WO-ITEM-02-017` 已验收 `canonicalSafeIntegerDecimalBytes`。不实现 FRAME、SHA、007 deadline 或 Host。
 
 - **Surface：** `packages/sdk/src/kernel/canonical-integer.ts#canonicalSafeIntegerDecimalBytes`。无 public export。
 - **输入 / 输出：** unknown → `Uint8Array` 或 `undefined`。

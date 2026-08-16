@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-02` / `ACT-ITEM-02-017` / `CTR-ITEM-02-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | kernel 唯一 `canonicalSafeIntegerDecimalBytes`：unknown → UTF-8 十进制 bytes 或 `undefined`。**不覆盖** FRAME、SHA、007 deadline、Host Clock |
 | 已完成前置 | `WO-ITEM-02-001` `done/accepted`（kernel identity / SHA） |
@@ -21,7 +21,9 @@
 | `02` Host / Clock / 02-011 双进程 | **out of scope** |
 | `03` 05-007 整页 prepare | **out of scope** |
 
-**不可开始** 02-011 / 05-007 整页。本页只交付已命名编码。
+**最终验收：`ACCEPT`。** focused 8/8；identity 回归 12/12；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。02-011 / 05-007 整页仍 blocked。
+
+**已完成。** 不得实现 FRAME / SHA / 007 deadline / Host。不得把 02-011 / 05-007 整页标 ready。非法输入返回 `undefined`，不 throw、不发明 `CANONICAL_INTEGER_INVALID`。
 
 ## 1. 功能与目标
 
