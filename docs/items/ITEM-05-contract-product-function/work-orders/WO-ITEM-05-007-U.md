@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recoverPreparedInputForPreparation`：closed 五键 → 一次已有 `recoverPreparedInput()`。**不覆盖** callContext、read、007-E 装配、007 整页 |
 | 已完成前置 | `WO-ITEM-04-007-I` / `WO-ITEM-05-007-T` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 008 / 04-011 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-V`](./WO-ITEM-05-007-V.md) 转发 004-T checkDeadline。05-007 整页仍 blocked。不得把它或 008 / 04-011 标 ready |
 | 迁移分类 | `适配复用` 已有 04-007-I；vendor copy=`0` |
 
 ## 0. Blockers

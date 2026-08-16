@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `checkProductFunctionPreparationDeadline`：前缀从「恰好两条 begin fact」扩到 004-L 已写死的 `0..4` 条 stage fact。**不覆盖** persist total、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-G` / `004-L` / `004-K` `done/accepted` |
-| 直接后继 | 05-007 checkDeadline 薄包仍等本页 accepted。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-V`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-007-V.md) 转发本页三键。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-G 三键 + 004-L 前缀；vendor copy=`0` |
 
 ## 0. Blockers
