@@ -171,13 +171,23 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ## CTR-ITEM-17-020 Wait target-state domain（001-B）
 
-`WO-ITEM-17-001-B` 只拥有 `classifyWaitTargetStateV1` 的四字面。不实现 wait I/O 或 cursor。
+`WO-ITEM-17-001-B` 已验收 `classifyWaitTargetStateV1` 的四字面。不实现 wait I/O 或 cursor。
 
 - **Surface：** `packages/sdk/src/subagent/domain/wait-target-state.ts#classifyWaitTargetStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-014`。后继 015 wait。
 - **版本：** `1`。wait I/O/cursor/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-17-021 Synthesis policy domain（001-C）
+
+`WO-ITEM-17-001-C` 只拥有 `classifySynthesisPolicyV1` 的三字面。不实现 synthesis I/O 或 board。
+
+- **Surface：** `packages/sdk/src/subagent/domain/synthesis-policy.ts#classifySynthesisPolicyV1`。无 public export。
+- **输入 / 输出：** closed `{ policy }` → frozen `{ policy }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-015`。后继 013 synthesis。
+- **版本：** `1`。synthesis I/O/board/001 整页进入本切片为 breaking。
 
 ## 完整 public / port signatures
 
@@ -234,7 +244,7 @@ interface SynthesisFacade {
     boardRevision: number;
     assignmentRefs: readonly ExactRef<"task-assignment">[];
     childResultRefs: readonly ExactRef<"subagent-result">[];
-    policy: "require_all" | "allow_partial" | "fail_fast";
+    policy: "require_all" | "allow_partial" | "fail_fast"; // P1 Domain classifySynthesisPolicyV1({ policy })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
     outputContractRef: ExactRef<"app-contract">;
     budget: SynthesisBudget;
     idempotencyKey: string;
