@@ -936,6 +936,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** `FUNCTION_PREPARE_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-05-026`。后继 007 prepare。
 - **版本：** `1`。prepare / 错误映射 / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-024 Prepare freezeFunction application（007-G）
+
+`WO-ITEM-05-007-G` 已验收 `createProductFunctionPrepareFunctionFreeze` / `freezeFunction`。不带 callContext。不走 1+2 persist。不实现 007 整页 Port。
+
+- **Surface：** `packages/sdk/src/function/application/prepare-function-freeze.ts#createProductFunctionPrepareFunctionFreeze` / `freezeFunction`。无 public export。
+- **输入 / 输出：** closed 五键 → 已有 Function `FrozenResourceReceipt`；bundle 恰好 1 entry。
+- **稳定错误：** `FUNCTION_PREPARE_INPUT_INVALID`；其余只转发 `freeze()`。
+- **Mock / 消费方：** focused `FX-ITEM-05-027`。后继 05-007 freeze Port / recordStage。
+- **版本：** `1`。callContext / freezeContracts / 007 整页 / 改 `freeze-service.ts` 进入本切片为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 

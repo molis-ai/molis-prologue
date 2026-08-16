@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-G` / `CTR-ITEM-05-024` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `freezeFunctionForPreparation`：closed 五键 → 一次已有 `freeze()`，Function bundle 恰好 1 entry。**不覆盖** callContext、freezeContracts、007 整页 |
 | 已完成前置 | `WO-ITEM-06-005-B` / `WO-ITEM-04-004-F` / `WO-ITEM-05-007-A` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` freezeContracts / model.resolve | **out of scope** |
 | `04` 05-007 / 08-004 / 06-008 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 `freeze-service.ts`。不 import `adapters`。capability digest 只 factory 注入。
+**最终验收：`ACCEPT`。** focused 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 `freeze-service.ts`。不 import `adapters`。capability digest 只 factory 注入。不走 1+2 persist。
 
 ## 1. 功能与目标
 
