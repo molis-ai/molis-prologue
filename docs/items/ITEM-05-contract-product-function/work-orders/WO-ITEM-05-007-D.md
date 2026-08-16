@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `digestProductFunctionPrepareDeadlineV1`：闭集 `{ operationId, attemptId, startedAtMonotonicMs, expiresAtMonotonicMs, clockFingerprint }`。**不覆盖** prepare service、Port、007 整页、Clock sample、`operationTotalMs` |
 | 已完成前置 | `WO-ITEM-05-007-C` / `WO-ITEM-02-017` `done/accepted`。本刀不改它们的产品文件 |
-| 直接后继 | 007 整页仍 blocked。不得把它标 ready。不得占用 `FX-ITEM-05-015` |
+| 直接后继 | 05 装配 `DeadlineV1` 须等 [`WO-ITEM-04-004-Y`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-Y.md) 交出 Clock 三元组。`deadlineDigest` = 本页 `operationDeadlineDigest`。`callContext.signal` 仍不进预像。007 整页仍 blocked。不得把它标 ready。不得占用 `FX-ITEM-05-015` |
 | 迁移分类 | `全新实现` 已冻结预像；vendor copy=`0` |
 
 ## 0. Blockers

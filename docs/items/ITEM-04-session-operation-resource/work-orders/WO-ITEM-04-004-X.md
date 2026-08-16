@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `checkProductFunctionPreparationDeadline`：仍闭集三键；`prepare-operation` payload 缺失或 `operationTotalMs` 与调用方不等 → `RECONCILIATION_REQUIRED`。**不覆盖** 改成两键、007-D digest、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-T` / `004-W` / `WO-ITEM-05-007-V` `done/accepted` |
-| 直接后继 | 05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-Y`](./WO-ITEM-04-004-Y.md) 读 durable Clock 三元组。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-T 三键 + 004-W payload；vendor copy=`0` |
 
 ## 0. Blockers
