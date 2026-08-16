@@ -1549,7 +1549,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-023 Prepared-input write-intent domain（007-F）
 
-`WO-ITEM-04-007-F` 只拥有 `compilePreparedInputResourceWriteIntentV1` 的 05-007 §3.4 write 字面。不实现 persist、body 或 Port。
+`WO-ITEM-04-007-F` 已验收 `compilePreparedInputResourceWriteIntentV1` 的 05-007 §3.4 write 字面。不实现 persist、body 或 Port。
 
 - **Surface：** `packages/sdk/src/session/domain/prepared-input-write-intent.ts#compilePreparedInputResourceWriteIntentV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen write intent。

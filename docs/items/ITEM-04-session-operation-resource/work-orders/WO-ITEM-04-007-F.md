@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-007` 切片 `04-007-F` / `CTR-ITEM-04-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `compilePreparedInputResourceWriteIntentV1`：闭集 `{ resourceId, canonicalJsonUtf8Bytes, valueFingerprint, idempotencyKey }`。**不覆盖** persist、body、Port、011 整页 |
 | 已完成前置 | `WO-ITEM-04-007-E` / `WO-ITEM-02-017` `done/accepted`。本刀不改 `result-resource.ts` |
@@ -22,7 +22,9 @@
 | `03` 05-007-E receipt digest | **out of scope**（ITEM-05 已验收） |
 | `04` 05-007 / 04-011 / 02-011 / 12-009 整页 | **out of scope** |
 
-**不可开始** 007 / 011 整页。本页只交付 write-intent 闭集闸。
+**最终验收：`ACCEPT`。** focused 6/6；007-E 回归 10/10；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得实现 persist / body / Port。不得把 007 / 011 整页标 ready。非法只发 `RESOURCE_INVALID`。
 
 ## 1. 功能与目标
 

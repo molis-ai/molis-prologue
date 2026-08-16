@@ -16,7 +16,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-007-E` 已验收 Domain resource `purpose`：`model-input|function-input|tool-input|artifact-read|export`。未知字面为 `RESOURCE_INVALID`。bind 仍归 007-B。
 
-`WO-ITEM-04-007-F` 只证明 Domain `preparation_input` write 意图：closed 四键 → 字面 `role`/`mediaType`。形状非法为 `RESOURCE_INVALID`。persist / body / Port 仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-007-F` 已验收 Domain `preparation_input` write 意图：closed 四键 → 字面 `role`/`mediaType`。形状非法为 `RESOURCE_INVALID`。persist / body / Port 仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
