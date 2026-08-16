@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | T-01/T-07 的 prepare→Policy→pre-dispatch 编排；BEH-ITEM-14-002 的 unknown/invalid/missing-mismatch/Policy deny；BEH-ITEM-14-007 的无 callback/正文；BEH-ITEM-14-008 的 confirm drift。**不覆盖** BEH-001/003/004/005 的 fence/execute/receipt/crash-after-dispatch |
 | 已完成前置 | `WO-ITEM-14-001`、`WO-ITEM-14-002` `done/accepted`。`WO-ITEM-10-001`、`WO-ITEM-12-001`、`WO-ITEM-12-002`、`WO-ITEM-05-002-A`、`WO-ITEM-05-002-C` `done/accepted` |
-| 直接后继 | ACT-003 剩余 execute/observation/public 仍 blocked。`WO-ITEM-14-004` **只** 是 scheduler，不得承接 execute |
+| 直接后继 | 独立切片 [`WO-ITEM-14-003-B`](./WO-ITEM-14-003-B.md) 只做 execute 段 Domain 状态。Host execute / observation persist / public 仍 blocked。`WO-ITEM-14-004` **只** 是 scheduler，不得承接 execute |
 | 迁移分类 | `借鉴`；vendor copy=`0` |
 
 ## 0. Readiness 审计

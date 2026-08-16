@@ -24,6 +24,8 @@ ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-misma
 
 `WO-ITEM-14-007-A` 已验收 Domain 输出放置：32KiB inline、超限/binary 进 resource、schema/redaction 失败不 inline。AskUser / persist 仍归 007 整页。
 
+`WO-ITEM-14-003-B` 只证明 Domain execute 状态：authorized→dispatching→observing→终态；未 dispatch 可 cancel/fail；unknown 进 reconciliation-required。Host execute / fence persist 仍归 003 余页。
+
 ## Builtin-specific safety
 
 - Read/search仍走Policy/root/ignore/limits；`safe_read`不是unrestricted。

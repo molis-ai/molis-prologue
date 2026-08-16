@@ -17,6 +17,7 @@
 | 1 | [WO-ITEM-14-001](./work-orders/WO-ITEM-14-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-14-002](./work-orders/WO-ITEM-14-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-14-003](./work-orders/WO-ITEM-14-003.md) | `ready` | `done` |
+| 3B | [WO-ITEM-14-003-B](./work-orders/WO-ITEM-14-003-B.md) | `ready` | `ready` |
 | 4 | [WO-ITEM-14-004](./work-orders/WO-ITEM-14-004.md) | `incomplete` | `blocked` |
 | 4A | [WO-ITEM-14-004-A](./work-orders/WO-ITEM-14-004-A.md) | `ready` | `done` |
 | 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `incomplete` | `blocked` |
@@ -37,6 +38,8 @@ WO-ITEM-14-001 已 `done / accepted`：纯 Domain manifest / attachment identity
 WO-ITEM-14-002 已 `ready / done / accepted`：registry + attachment service + 只读 catalog。kind=`tool`。focused 6/6，14-001 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。不实现 broker/execute/Host command。decode 只走 001。fixture `FX-ITEM-14-008`。
 
 WO-ITEM-14-003（003-A）已 `ready / done / accepted`：prepare → Policy → scripted Effect → confirm/cancel。focused 见页内。不开放 execute/Host Tool。
+
+`WO-ITEM-14-003-B` 已冻为 `ready / ready`：纯 Domain `transitionToolCallExecuteV1`（authorized 之后 dispatch/observe/settle/unknown）。不改 003-A 产品文件，不把 Host execute / 10-002 / 13-004 标 ready。
 
 `WO-ITEM-14-006-A` 已 `done/accepted`：只读 `read-file` / `search-files` 消费已验收 `FileReadPort`。focused 16/16，001/002/003-A 回归 23/23。review Blocker/P1=`0/0`。不得把 006 整页或 13-004 / 12-005 / 10-002 标 ready。
 
