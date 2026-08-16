@@ -28,6 +28,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-K` 已验收 Domain prepared-core 预像：closed 十九必选 + 可选 validator bytes → `preparedFingerprint`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。`bindingDigest` / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-L` 冻结 Domain binding digest 预像：closed 三键 → `bindingDigest`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。binding persist / Ports / Host 仍归 007。不得把 007 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-05-001 | Happy path | valid input→prepare→run→valid structured output | one Operation/Attempt；typed/result resource、exact refs、usage、validation lineage 同步可查 |
