@@ -3181,7 +3181,7 @@ Test double 仅可使用 project-owned synthetic fixture、deterministic clock/i
 
 ### CTR-ITEM-27-017 Collection-state domain（001-D）
 
-`WO-ITEM-27-001-D` 只拥有 `classifyAppDataCollectionStateV1` 的 9 字面。不实现 collection reducer、Host 或 008/009 整页。
+`WO-ITEM-27-001-D` 已验收 `classifyAppDataCollectionStateV1` 的 9 字面。不实现 collection reducer、Host 或 008/009 整页。
 
 - **Surface：** `packages/sdk/src/app-data/domain/collection-state.ts#classifyAppDataCollectionStateV1`。无 public export。
 - **输入 / 输出：** closed `{ collectionState }` → frozen `{ collectionState }`。

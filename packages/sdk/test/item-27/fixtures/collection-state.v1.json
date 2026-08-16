@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-036",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "registered",
+      "operation": "collection-state",
+      "input": { "collectionState": "registered" },
+      "expected": { "status": "ok", "collectionState": "registered" }
+    },
+    {
+      "id": "migration_required",
+      "operation": "collection-state",
+      "input": { "collectionState": "migration_required" },
+      "expected": { "status": "ok", "collectionState": "migration_required" }
+    },
+    {
+      "id": "migrating",
+      "operation": "collection-state",
+      "input": { "collectionState": "migrating" },
+      "expected": { "status": "ok", "collectionState": "migrating" }
+    },
+    {
+      "id": "ready",
+      "operation": "collection-state",
+      "input": { "collectionState": "ready" },
+      "expected": { "status": "ok", "collectionState": "ready" }
+    },
+    {
+      "id": "ready_with_quarantine",
+      "operation": "collection-state",
+      "input": { "collectionState": "ready_with_quarantine" },
+      "expected": { "status": "ok", "collectionState": "ready_with_quarantine" }
+    },
+    {
+      "id": "failed",
+      "operation": "collection-state",
+      "input": { "collectionState": "failed" },
+      "expected": { "status": "ok", "collectionState": "failed" }
+    },
+    {
+      "id": "purging",
+      "operation": "collection-state",
+      "input": { "collectionState": "purging" },
+      "expected": { "status": "ok", "collectionState": "purging" }
+    },
+    {
+      "id": "reconciliation_required",
+      "operation": "collection-state",
+      "input": { "collectionState": "reconciliation_required" },
+      "expected": { "status": "ok", "collectionState": "reconciliation_required" }
+    },
+    {
+      "id": "purged",
+      "operation": "collection-state",
+      "input": { "collectionState": "purged" },
+      "expected": { "status": "ok", "collectionState": "purged" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "collection-state",
+      "input": { "collectionState": "active" },
+      "expected": { "status": "error", "code": "APP_DATA_COLLECTION_INVALID" }
+    },
+    {
+      "id": "hyphen-literal",
+      "operation": "collection-state",
+      "input": { "collectionState": "ready-with-quarantine" },
+      "expected": { "status": "error", "code": "APP_DATA_COLLECTION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "collection-state",
+      "input": { "collectionState": "registered", "state": "live" },
+      "expected": { "status": "error", "code": "APP_DATA_COLLECTION_INVALID" }
+    }
+  ]
+}

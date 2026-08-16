@@ -21,6 +21,7 @@
 | 5 | [WO-ITEM-06-003](./work-orders/WO-ITEM-06-003.md) | `ready` | `done` |
 | 6 | [WO-ITEM-06-003-A](./work-orders/WO-ITEM-06-003-A.md) | `ready` | `done` |
 | 7 | [WO-ITEM-06-004](./work-orders/WO-ITEM-06-004.md) | `ready` | `done` |
+| 7A | [WO-ITEM-06-004-A](./work-orders/WO-ITEM-06-004-A.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-06-005](./work-orders/WO-ITEM-06-005.md) | `ready` | `done` |
 | 9 | [WO-ITEM-06-006](./work-orders/WO-ITEM-06-006.md) | `ready` | `done` |
 | 10 | [WO-ITEM-06-006-A](./work-orders/WO-ITEM-06-006-A.md) | `ready` | `done` |
@@ -47,6 +48,8 @@ WO-ITEM-06-003 已完成并通过Grok correction最终复审接受。三文件al
 WO-ITEM-06-003-A 窄correction已`ready/done`并accepted：filter ceiling保持65536，summary ceiling独立放宽到524288，以容纳合法Contract完整definition summary。focused 9/9、strict、whitespace和独立复审全绿；exact两文件未改fixture/query fingerprint/cursor/raw-page语义。与WO-002-B共同关闭ITEM-05 WO-004的owner gate。
 
 WO-ITEM-06-004 已完成并通过独立复审。六文件实现交付 typed delete policy、no-active reference production adapter、minimal tombstone codec/preimage 与复用 WO-002 shared ledger 的 delete service；focused Vitest 22/22 和 strict TypeScript 通过。最大 live revision 保持 fresh nonterminal fail-closed，不写 ledger 或 reference effect。
+
+`WO-ITEM-06-004-A` 已冻为 `ready / ready`：纯 Domain `classifyDeletePolicyV1`（`preserve_frozen_snapshot|revoke_on_next_use|deny_while_referenced`）。不实现 reference count / evaluateDeletePolicy / Host。不把 008 / 010 整页标 ready。
 
 WO-ITEM-06-006 current-owner/readiness revision 2 已完成并通过独立代码复审。实现严格限定为 attachment registry、hand-authored restart fixture 与 focused test 三文件；14项 closed matrix 和 direct strict TypeScript 均通过。`ExactRef`直接 type-import shared kernel；Host只保留 verified `RuntimeIdentity`/Port 边界，不是 registry import owner。
 

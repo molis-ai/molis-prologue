@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-27` / `ACT-ITEM-27-001` 切片 `27-001-D` / `CTR-ITEM-27-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyAppDataCollectionStateV1`：闭集 `{ collectionState }`。**不覆盖** collection reducer、转移表、Host、008 / 009 整页 |
 | 已完成前置 | `WO-ITEM-27-001` / `001-A`～`001-C` `done/accepted`。本刀不调用它们，也不改 `collection.ts` |
@@ -22,7 +22,9 @@
 | `03` Host / 008 整页 | **out of scope** |
 | `04` 009 整页 / 12-005 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 008 / 009 整页。本页只冻 collection state 同步分类。
+**最终验收：`ACCEPT`。** focused 15/15；001-C 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。008 / 009 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 collection reducer / 转移表 / Host。不得把 008 / 009 整页标 ready。未知字面（含 `active` 与 `ready-with-quarantine`）与 extra-key 只发 `APP_DATA_COLLECTION_INVALID`。
 
 ## 1. 功能与目标
 

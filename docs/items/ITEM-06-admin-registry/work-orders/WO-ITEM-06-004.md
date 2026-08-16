@@ -9,7 +9,7 @@
 | 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 
-**实现验收：** 本任务已更新为 `ready / done`。六文件 allowlist 已完成；focused Vitest 22/22、strict TypeScript 与 scoped boundary 检查均通过。独立 Grok 复审确认三类 delete policy、no-active declaration/adapter、WO-002 shared ledger 控制序、tombstone codec/preimage、reference truth、CAS/幂等/并发/四个 crash window、错误归属与 redaction 均符合 Contract；live revision `2147483646` 可删除至最大值，`2147483647` 连续调用均为 fresh nonterminal `CONTRACT_MISMATCH` 且 ledger/reference effect 为 0。未决项为无。
+**实现验收：** 本任务已更新为 `ready / done`。六文件 allowlist 已完成；focused Vitest 22/22、strict TypeScript 与 scoped boundary 检查均通过。独立 Grok 复审确认三类 delete policy、no-active declaration/adapter、WO-002 shared ledger 控制序、tombstone codec/preimage、reference truth、CAS/幂等/并发/四个 crash window、错误归属与 redaction 均符合 Contract；live revision `2147483646` 可删除至最大值，`2147483647` 连续调用均为 fresh nonterminal `CONTRACT_MISMATCH` 且 ledger/reference effect 为 0。未决项为无。独立切片 [`WO-ITEM-06-004-A`](./WO-ITEM-06-004-A.md) 只做 `DeletePolicy` 三字面。本页状态不变。不得把 008 / 010 整页标 ready。
 
 本WO自己交付唯一production `createNoActiveReferenceTruthAdapter`，以scripted linearization + real AtomicStore contract test验收target-row语义，从而没有Model registration互等。已有active relation的kind仍必须由领域owner交付真实transaction adapter：ITEM-23在`packages/sdk/src/artifact/ports/admin-reference-truth.ts`与`packages/sdk/src/artifact/adapters/host-artifact-reference-truth.ts`接入其relation repository transaction；ITEM-27在`packages/sdk/src/app-data/ports/admin-reference-truth.ts`、`packages/sdk/src/app-data/adapters/host-admin-reference-truth.ts`与`crates/prologue-storage/src/app_data/admin_reference_truth.rs`接入现有AppData transaction owner。它们只阻塞各自registration activation/conformance，不阻塞本WO；scripted active-relation adapter仍不得冒充真实原子性。
 

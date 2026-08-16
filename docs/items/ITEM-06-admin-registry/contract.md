@@ -8,7 +8,7 @@ Contract version：`1.0.0-rc.17`；command/query/freeze/attachment/conformance s
 export type DeletePolicy =
   | "preserve_frozen_snapshot"
   | "revoke_on_next_use"
-  | "deny_while_referenced";
+  | "deny_while_referenced"; // P0 Domain classifyDeletePolicyV1({ policy })；未知字面 ADMIN_INPUT_INVALID
 
 export type AdminDeleteCapability = "enabled" | "disabled";
 
@@ -1063,6 +1063,17 @@ malformed factory/options/method input、null或primitive callback identity、un
 | CTR-ITEM-06-006 | executable attachment | Runtime instance ID + full descriptor（exact ref/key/version/fingerprint）+ opaque non-null object-or-function identity；single process-local registry `attach → resolveUseLease → detach`，identity只用`Object.is`，receipt guard防ABA，restart为空 | `ADMIN_INPUT_INVALID`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH`、`ATTACHMENT_DUPLICATE`、`CONTRACT_MISMATCH` | production factory + hand-authored restart/race fixture；Contract/Tool/Skill/Hook/Provider及WO-005 pre-dispatch use | protocol 1；descriptor/preimage/error trigger/linearization/lease或detach guard变化breaking；object/function widening兼容existing function consumer；callback/lease never persisted |
 | CTR-ITEM-06-007 | Admin conformance kit | production typed adapter factory + exact registration descriptor + deterministic root/scenario seed + typed fixture；十类scenario经existing service/registry产生machine result；scripted ordered-call self-test固定不可用于domain matrix | `CONFORMANCE_SETUP_INVALID`、`CONTRACT_MISMATCH`、`SECURITY_CLAIM_INVALID`；被测Admin/RuntimeHost errors只作expected oracle且保持原owner | shared harness；14 production registrations + ACT-008 delivery/UI-control N/A assertions/CI；scripted double只自测runner | suite major 1；scenario additions minor；factory input/descriptor/evidence scope/exclusion集合变化breaking/security review |
 | CTR-ITEM-06-009 | current-tree write-owner graph | declared kind→application `writeOwner` + optional `delegates`；value-import `createAdminMutationService` / `createAdminMutationLedger` / `createAdminDeleteService` 只允许 owner/delegate/generic/kit；`import type` 一律允许；不改写源文件；不消费 008 matrix | `WRITE_OWNER_BYPASS`、`WRITE_OWNER_GRAPH_INVALID` | `scripts/check-write-owners.mjs` + `FX-ITEM-06-006`；CI / ITEM-30 只读 | graph schema 1；新增 kind 另开 correction |
+| CTR-ITEM-06-010 | delete-policy domain（004-A） | closed `{ policy }` → frozen `{ policy }`；`preserve_frozen_snapshot\|revoke_on_next_use\|deny_while_referenced` | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-008`；后继 004 evaluator | `1`；reference count / 008 整页进入本切片为 breaking |
+
+### CTR-ITEM-06-010 Delete-policy domain（004-A）
+
+`WO-ITEM-06-004-A` 只拥有 `classifyDeletePolicyV1` 的三字面。不实现 `evaluateDeletePolicy`、reference count 或 Host。
+
+- **Surface：** `packages/sdk/src/kernel/admin/delete-policy-kind.ts#classifyDeletePolicyV1`。无 public export。
+- **输入 / 输出：** closed `{ policy }` → frozen `{ policy }`。
+- **稳定错误：** `ADMIN_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-06-008`。后继 004 evaluator。
+- **版本：** `1`。evaluateDeletePolicy / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-06-009 ACT-ITEM-06-009 write-owner gate
 
