@@ -16,7 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-25-001](./work-orders/WO-ITEM-25-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-25-001-A](./work-orders/WO-ITEM-25-001-A.md) | `ready` | `done` |
-| 1B | [WO-ITEM-25-001-B](./work-orders/WO-ITEM-25-001-B.md) | `ready` | `ready` |
+| 1B | [WO-ITEM-25-001-B](./work-orders/WO-ITEM-25-001-B.md) | `ready` | `done` |
 | 2 | [WO-ITEM-25-002](./work-orders/WO-ITEM-25-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-25-003](./work-orders/WO-ITEM-25-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-25-004](./work-orders/WO-ITEM-25-004.md) | `incomplete` | `blocked` |
@@ -33,4 +33,4 @@
 
 `WO-ITEM-25-001-A` 已 `ready / done / accepted`：纯 Domain `classifyMissedRunPolicyV1`（`skip|run_latest|catch_up_bounded`）。focused 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-25-011`。不得把 001 / 005 整页或 10-002 / 08-004 标 ready。
 
-`WO-ITEM-25-001-B` 已冻为 `ready / ready`：纯 Domain `classifyDstRepeatedLocalTimePolicyV1`（`first|second|both`）。不把 001 / 005 整页或 10-002 / 08-004 标 ready。tzdb / TickId 仍 blocked。
+`WO-ITEM-25-001-B` 已 `ready / done / accepted`：纯 Domain `classifyDstRepeatedLocalTimePolicyV1`（`first|second|both`）。focused 8/8，001-A 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-25-012`。不得把 001 / 005 整页或 10-002 / 08-004 标 ready。

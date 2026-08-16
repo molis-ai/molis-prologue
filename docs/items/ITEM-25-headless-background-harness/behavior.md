@@ -2,7 +2,7 @@
 
 `WO-ITEM-25-001-A` 已验收 Domain missed-run policy：`skip|run_latest|catch_up_bounded`。未知字面为 `SCHEDULE_INVALID`。`catch_up_bounded` 在本刀只是字面，不读 `maxRuns`。cron / tzdb / TickId / oldest-first 仍归 001/005 整页。
 
-`WO-ITEM-25-001-B` 只证明 Domain DST repeated policy：`first|second|both`。未知字面为 `SCHEDULE_INVALID`。nonexistent / tzdb / TickId 仍归 001/005 整页。
+`WO-ITEM-25-001-B` 已验收 Domain DST repeated policy：`first|second|both`。未知字面为 `SCHEDULE_INVALID`。nonexistent / tzdb / TickId 仍归 001/005 整页。
 
 ### BEH-ITEM-25-001 — happy path
 

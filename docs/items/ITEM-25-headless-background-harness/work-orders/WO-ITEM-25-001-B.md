@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-25` / `ACT-ITEM-25-001` 切片 `25-001-B` / `CTR-ITEM-25-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `V1.x` |
 | 覆盖 | 纯 Domain `classifyDstRepeatedLocalTimePolicyV1`：闭集 `{ dstRepeatedLocalTimePolicy }`。**不覆盖** nonexistent policy、cron、tzdb、TickId |
 | 已完成前置 | `WO-ITEM-25-001-A` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` 5-field cron / tzdb / TickId hash | **out of scope** |
 | `04` 25-001 / 25-005 / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 / 005 整页。本页只冻 DST repeated 字面分类。不发明 tzdb 或 TickId hash。
+**最终验收：`ACCEPT`。** focused 8/8；001-A 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 / 005 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 nonexistent / cron / tzdb / TickId。不得把 001 / 005 / 10-002 / 08-004 整页标 ready。未知字面一律 `SCHEDULE_INVALID`，不发明 `SCHEDULE_POLICY_INVALID`。
 
 ## 1. 功能与目标
 

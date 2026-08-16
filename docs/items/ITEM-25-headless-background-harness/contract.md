@@ -148,7 +148,7 @@ Runtime shutdown 必须先停止 timer 与新 tick；未消费 tick 不 catch up
 
 ## CTR-ITEM-25-018 DST repeated-local-time policy domain（001-B）
 
-`WO-ITEM-25-001-B` 只拥有 `classifyDstRepeatedLocalTimePolicyV1` 的三字面。不实现 nonexistent、cron、tzdb 或 TickId。
+`WO-ITEM-25-001-B` 已验收 `classifyDstRepeatedLocalTimePolicyV1` 的三字面。不实现 nonexistent、cron、tzdb 或 TickId。
 
 - **Surface：** `packages/sdk/src/headless/domain/dst-repeated-policy.ts#classifyDstRepeatedLocalTimePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ dstRepeatedLocalTimePolicy }` → frozen `{ dstRepeatedLocalTimePolicy }`。
