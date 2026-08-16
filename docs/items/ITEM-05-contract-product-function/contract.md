@@ -848,6 +848,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-022 | prepared-input receipt domain（007-E） | closed 七键 → frozen `{ preparedInputResourceReceiptDigest }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-025`；后继 007 prepare | `1`；prepare / Resource persist / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-023 | prepare-failure domain（007-F） | closed 四键 + 可选 `safeCauseDigest` → frozen `{ failureFingerprint }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-026`；后继 007 prepare | `1`；prepare / 错误映射 / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-024 | prepare freezeFunction application（007-G） | closed 五键 → 一次 Function `freeze()`；1 entry；无 callContext | `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 `freeze()` | focused `FX-ITEM-05-027`；后继 007 freeze Port | `1`；callContext / freezeContracts / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-025 | prepare freezeContracts application（007-H） | closed 七键 → 一次 Contract `freeze()`；2 distinct sorted entries；无 callContext | `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 `freeze()` | focused `FX-ITEM-05-028`；后继 007 freeze Port | `1`；callContext / 1+2 persist / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
