@@ -399,7 +399,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 ## CTR-ITEM-15-015 Hook outcome domain（001-A）
 
-`WO-ITEM-15-001-A` 只拥有 `classifyHookOutcomeV1` 的 P0 event × kind 判定。不实现 bus、registry 或 fingerprint。
+`WO-ITEM-15-001-A` 已验收 `classifyHookOutcomeV1` 的 P0 event × kind 判定。不实现 bus、registry 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/hooks/domain/hook-outcome.ts#classifyHookOutcomeV1`。无 public export。
 - **输入 / 输出：** closed `{ eventType, outcome }` → frozen `{ outcome }`。

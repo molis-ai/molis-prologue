@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-15` / `ACT-ITEM-15-001` 切片 `15-001-A` / `CTR-ITEM-15-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `classifyHookOutcomeV1`：P0 event × continue/block/rewrite。**不覆盖** registry、bus、delivery、fingerprint |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-15-003/007/011/012 |
@@ -22,7 +22,9 @@
 | `03` HookBus / deliveryKey / receipt | **out of scope** |
 | `04` 10-002 / 08-004 / command handler | **out of scope** |
 
-**不可开始** 001 整页。本页只冻脚本 outcome 与 P0 event 是否匹配。
+**最终验收：`ACCEPT`。** focused 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 bus / registry / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。post 不得 rewrite；P1 event 为 `HOOK_EVENT_UNSUPPORTED`。
 
 ## 1. 功能与目标
 
