@@ -516,7 +516,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-015 Skill execution kind domain（001-B）
 
-`WO-ITEM-20-001-B` 只拥有 `classifySkillExecutionKindV1` 的三字面。不实现 DAG、INLINE 正文或 fingerprint。
+`WO-ITEM-20-001-B` 已验收 `classifySkillExecutionKindV1` 的三字面。不实现 DAG、INLINE 正文或 fingerprint。
 
 - **Surface：** `packages/sdk/src/skill/domain/execution-kind.ts#classifySkillExecutionKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
