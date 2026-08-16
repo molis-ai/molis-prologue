@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-N` / `CTR-ITEM-04-039` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `finalizeProductFunctionPreparation`：一次 Clock、一次 CAS 提交 004-M after-record。要求已有 4 条 `record-preparation-stage` fact（inspect=`model_resolved`）。**不覆盖** binding、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-M` / `004-K` / `004-L` `done/accepted` |
@@ -21,7 +21,9 @@
 | `02` 004-K 四邻接 | **closed** |
 | `03` ITEM-05 binding / callContext / 007 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不写 binding。
+**最终验收：`ACCEPT`。** focused 6/6；004-M 回归 5/5；004-K cas 10/10；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不写 binding。
 
 ## 1. 功能与目标
 

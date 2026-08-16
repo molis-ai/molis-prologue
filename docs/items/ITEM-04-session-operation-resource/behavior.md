@@ -48,7 +48,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-M` 已验收 Domain finalize after-record：Attempt/Operation revision +1，投影 `ready`，状态仍 `running` / `prepared`。不扩 003 转移表。binding / CAS / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-N` 冻结 Application finalize 一次 CAS：四条 stage fact 之后提交 004-M after-record，Operation rev 7 / Attempt rev 6。不写 binding。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-N` 已验收 Application finalize 一次 CAS：四条 stage fact 之后提交 004-M after-record，Operation rev 7 / Attempt rev 6。same key replay。未满四边为 `RECONCILIATION_REQUIRED`。不写 binding。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-004-O` 冻结 Application inspect 在 `finalize-preparation` 后投影 `ready`。facts 仍空。callContext / binding / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

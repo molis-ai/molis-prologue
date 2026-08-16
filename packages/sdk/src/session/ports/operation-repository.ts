@@ -44,6 +44,7 @@ export type OperationCommandKindV1 =
   | "prepare-operation"
   | "prepare-attempt"
   | "record-preparation-stage"
+  | "finalize-preparation"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -118,6 +119,7 @@ const COMMAND_KINDS = Object.freeze([
   "prepare-operation",
   "prepare-attempt",
   "record-preparation-stage",
+  "finalize-preparation",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",

@@ -38,7 +38,8 @@
 | 8K | [WO-ITEM-04-004-K](./work-orders/WO-ITEM-04-004-K.md) | `ready` | `done` |
 | 8L | [WO-ITEM-04-004-L](./work-orders/WO-ITEM-04-004-L.md) | `ready` | `done` |
 | 8M | [WO-ITEM-04-004-M](./work-orders/WO-ITEM-04-004-M.md) | `ready` | `done` |
-| 8N | [WO-ITEM-04-004-N](./work-orders/WO-ITEM-04-004-N.md) | `ready` | `ready` |
+| 8N | [WO-ITEM-04-004-N](./work-orders/WO-ITEM-04-004-N.md) | `ready` | `done` |
+| 8O | [WO-ITEM-04-004-O](./work-orders/WO-ITEM-04-004-O.md) | `ready` | `ready` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -112,7 +113,9 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-004-M` 已 `ready / done / accepted`：Domain finalize after-record（revision +1，stage=`ready`，状态仍 running/prepared）。focused 5/5，004-I 5/5，review Blocker/P1=`0/0`。fixture `FX-ITEM-04-048`。不实现 binding / callContext。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-N` 已冻 `ready / ready`：Application finalize 一次 CAS 提交 004-M after-record。不写 binding / callContext。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-N` 已 `ready / done / accepted`：Application finalize 一次 CAS 提交 004-M after-record。focused 6/6，004-M 5/5，004-K 10/10，review Blocker/P1=`0/0`。fixture `FX-ITEM-04-049`。不写 binding / callContext。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-004-O` 已冻 `ready / ready`：Application inspect 在 finalize 后投影 `ready`。不实现 binding / callContext。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 
