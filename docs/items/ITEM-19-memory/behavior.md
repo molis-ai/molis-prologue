@@ -12,6 +12,8 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-D` 已验收 Domain candidate `state`：`prepared|accepted|rejected|expired`。未知字面为 `MEMORY_INVALID_INPUT`。转移表 / persist 仍归 001 整页。
 
+`WO-ITEM-19-001-E` 只证明 Domain entry `state`：`active|tombstoned|purge_pending|purged`。未知字面为 `MEMORY_INVALID_INPUT`。purge / 转移表仍归 001 整页。
+
 ### BEH-ITEM-19-001 — happy path
 
 Given App 在自己的 owner 下创建 session scope Memory

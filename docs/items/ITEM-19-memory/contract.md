@@ -178,7 +178,7 @@ Memory delete 会在同一 Memory tombstone/retention pipeline 中 tombstone out
 ## 完整 public / port signatures
 
 ```ts
-type MemoryEntryState = "active" | "tombstoned" | "purge_pending" | "purged";
+type MemoryEntryState = "active" | "tombstoned" | "purge_pending" | "purged"; // P0 Domain classifyMemoryEntryStateV1({ state })；未知字面 MEMORY_INVALID_INPUT
 type MemoryCandidateState = "prepared" | "accepted" | "rejected" | "expired"; // P0 Domain classifyMemoryCandidateStateV1({ state })；未知字面 MEMORY_INVALID_INPUT
 type MemoryQueryStrategy = "keyword" | "full_text" | "vector" | "auto"; // P0 Domain classifyMemoryQueryStrategyV1({ strategy })；未知字面 MEMORY_INVALID_INPUT
 
@@ -628,5 +628,15 @@ interface MemoryCandidateMutation {
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-012`。后继 001 candidate persist。
 - **版本：** `1`。转移表/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-016 Memory entry state domain（001-E）
+
+`WO-ITEM-19-001-E` 只拥有 `classifyMemoryEntryStateV1` 的四字面。不实现 purge 或转移。
+
+- **Surface：** `packages/sdk/src/memory/domain/entry-state.ts#classifyMemoryEntryStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-013`。后继 001 purge。
+- **版本：** `1`。转移表/purge/fingerprint/001 整页进入本切片为 breaking。
 
 Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。
