@@ -556,7 +556,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-019 Skill discovery budget domain（001-F）
 
-`WO-ITEM-20-001-F` 只拥有 `validateSkillDiscoveryBudgetV1` 的两界。不实现 source I/O 或 fingerprint。
+`WO-ITEM-20-001-F` 已验收 `validateSkillDiscoveryBudgetV1` 的两界。不实现 source I/O 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/skill/domain/discovery-budget.ts#validateSkillDiscoveryBudgetV1`。无 public export。
 - **输入 / 输出：** closed `{ maxEntries, maxBytes }` → frozen 同二元组。

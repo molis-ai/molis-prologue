@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-F` / `CTR-ITEM-20-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `validateSkillDiscoveryBudgetV1`：闭集 `{ maxEntries, maxBytes }`。**不覆盖** sourceRef、ignore、deadlineAt、fingerprint |
 | 已完成前置 | `WO-ITEM-20-001-A`～`001-E` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` deadlineAt / AbortSignal / Clock | **out of scope** |
 | `04` 10-002 / 08-004 / 20-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `{ maxEntries, maxBytes }` 同步校验。001-A 把 discovery 标成 out of scope，是因为它不是 `limits` 对象的键；本刀另冻闭集，不改 001-A。
+**最终验收：`ACCEPT`。** focused 7/7；001-E 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 source I/O / fingerprint / Clock。不得把 001 / 10-002 / 08-004 整页标 ready。`-0` 为 `SKILL_INVALID_MANIFEST`；越界为 `SKILL_LIMIT_EXCEEDED`。
 
 ## 1. 功能与目标
 

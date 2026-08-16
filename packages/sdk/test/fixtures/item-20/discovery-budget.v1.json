@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-017",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "lower-bounds",
+      "operation": "budget",
+      "input": { "maxEntries": 1, "maxBytes": 1 },
+      "expected": { "status": "ok", "maxEntries": 1, "maxBytes": 1 }
+    },
+    {
+      "id": "max-entries-10000",
+      "operation": "budget",
+      "input": { "maxEntries": 10000, "maxBytes": 1 },
+      "expected": { "status": "ok", "maxEntries": 10000, "maxBytes": 1 }
+    },
+    {
+      "id": "max-entries-10001",
+      "operation": "budget",
+      "input": { "maxEntries": 10001, "maxBytes": 1 },
+      "expected": { "status": "error", "code": "SKILL_LIMIT_EXCEEDED" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "budget",
+      "input": { "maxEntries": 1, "maxBytes": 1, "grant": true },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}
