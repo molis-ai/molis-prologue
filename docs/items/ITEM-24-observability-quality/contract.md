@@ -23,7 +23,7 @@ type CriticalAuditKind =
   | "effect_prepare" | "effect_dispatch" | "effect_terminal" | "effect_reconcile"
   | "secret_scan_decision" | "secret_scan_override"
   | "secure_delete" | "key_destroy" | "migration_cutover" | "release_verdict";
-type AuditGate = "auditBeforeCommit" | "auditAfterCommitRecoverable";
+type AuditGate = "auditBeforeCommit" | "auditAfterCommitRecoverable"; // P0 Domain classifyAuditGateV1({ auditGate })；未知字面 OBS_EVENT_INVALID
 type BoundedSafePayloadV1 =
   | null | boolean | number | string
   | readonly BoundedSafePayloadV1[]
@@ -277,10 +277,20 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 
 ## CTR-ITEM-24-017 Privacy-profile domain（001-C）
 
-`WO-ITEM-24-001-C` 只拥有 `classifyPrivacyProfileV1` 的二字面。不实现 private 子集 redaction、Eval/Card 或 Host。
+`WO-ITEM-24-001-C` 已验收 `classifyPrivacyProfileV1` 的二字面。不实现 private 子集 redaction、Eval/Card 或 Host。
 
 - **Surface：** `packages/sdk/src/observability/domain/privacy-profile.ts#classifyPrivacyProfileV1`。无 public export。
 - **输入 / 输出：** closed `{ privacy }` → frozen `{ privacy }`。
 - **稳定错误：** `OBS_EVENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-24-012`。后继 001-A projector / 004-A redactor。
 - **版本：** `1`。private 子集 redaction / 001-B / 009 整页进入本切片为 breaking。
+
+## CTR-ITEM-24-018 Audit-gate domain（001-D）
+
+`WO-ITEM-24-001-D` 只拥有 `classifyAuditGateV1` 的二字面。不实现 before-commit 写闸、Eval/Card 或 Host。
+
+- **Surface：** `packages/sdk/src/observability/domain/audit-gate.ts#classifyAuditGateV1`。无 public export。
+- **输入 / 输出：** closed `{ auditGate }` → frozen `{ auditGate }`。
+- **稳定错误：** `OBS_EVENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-24-013`。后继 001-A projector / 008 sink。
+- **版本：** `1`。before-commit 写闸 / 001-B / 009 整页进入本切片为 breaking。

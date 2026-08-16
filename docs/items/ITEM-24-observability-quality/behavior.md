@@ -6,7 +6,9 @@ ITEM-04 canonical event append 先完成 schema/基础 redaction；本 Item 从�
 
 `WO-ITEM-24-001-A` 只实现纯值校验/投影：适用 `BEH-ITEM-24-002/004/007` 的 schema 子集。`BEH-ITEM-24-003/005/006/008～013` 需要 I/O、sink、scan 或 release checker，对本切片为 N/A。
 
-`WO-ITEM-24-001-C` 只证明 Domain `privacy`：`standard|private`。未知字面为 `OBS_EVENT_INVALID`。private 子集 redaction 仍归 001-A / 004-A。
+`WO-ITEM-24-001-C` 已验收 Domain `privacy`：`standard|private`。未知字面为 `OBS_EVENT_INVALID`。private 子集 redaction 仍归 001-A / 004-A。
+
+`WO-ITEM-24-001-D` 只证明 Domain `auditGate`：`auditBeforeCommit|auditAfterCommitRecoverable`。未知字面为 `OBS_EVENT_INVALID`。before-commit 写闸仍归 003 / 008。
 
 `WO-ITEM-24-010-A` 只装配已验收 Memory 五键。不证明 Host journal、Eval、Card 或 ITEM-13 写闸。
 
