@@ -108,7 +108,7 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 ## CTR-ITEM-32-009 ContextSource provider-kind domain（001-A）
 
-`WO-ITEM-32-001-A` 只拥有 `classifyContextSourceProviderKindV1` 的四字面。不实现 inspect/fetch 或 fingerprint。
+`WO-ITEM-32-001-A` 已验收 `classifyContextSourceProviderKindV1` 的四字面。不实现 inspect/fetch 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/context-source/domain/provider-kind.ts#classifyContextSourceProviderKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。

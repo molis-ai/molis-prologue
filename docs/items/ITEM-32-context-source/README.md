@@ -15,7 +15,7 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-32-001](./work-orders/WO-ITEM-32-001.md) | `incomplete` | `blocked` |
-| 1A | [WO-ITEM-32-001-A](./work-orders/WO-ITEM-32-001-A.md) | `ready` | `ready` |
+| 1A | [WO-ITEM-32-001-A](./work-orders/WO-ITEM-32-001-A.md) | `ready` | `done` |
 | 2 | [WO-ITEM-32-002](./work-orders/WO-ITEM-32-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-32-003](./work-orders/WO-ITEM-32-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-32-004](./work-orders/WO-ITEM-32-004.md) | `incomplete` | `blocked` |
@@ -28,4 +28,4 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-32-001-A` 已冻为 `ready / ready`：纯 Domain `classifyContextSourceProviderKindV1`（`local-file|local-folder|public-web|connector`）。不把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。inspect / fetch / fingerprint 仍 blocked。
+`WO-ITEM-32-001-A` 已 `ready / done / accepted`：纯 Domain `classifyContextSourceProviderKindV1`（`local-file|local-folder|public-web|connector`）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-32-011`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。

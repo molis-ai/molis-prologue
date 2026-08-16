@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-32` / `ACT-ITEM-32-001` 切片 `32-001-A` / `CTR-ITEM-32-009` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `M7` |
 | 覆盖 | 纯 Domain `classifyContextSourceProviderKindV1`：闭集 `{ kind }`。**不覆盖** inspect/fetch、globs、cursor、fingerprint |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-32-001 / 008 |
@@ -22,7 +22,9 @@
 | `03` revision 9 态 / cursor / fingerprint | **out of scope** |
 | `04` 32-001 / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `kind` 字面分类。不发明 glob / URL / fingerprint。
+**最终验收：`ACCEPT`。** focused 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 inspect / fetch / glob / fingerprint。不得把 001 / 10-002 / 12-005 / 13-004 / 08-004 整页标 ready。未知字面一律 `SOURCE_INPUT_DENIED`，不发明 `SOURCE_KIND_INVALID`。
 
 ## 1. 功能与目标
 

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-32-011",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "local-file",
+      "operation": "kind",
+      "input": { "kind": "local-file" },
+      "expected": { "status": "ok", "kind": "local-file" }
+    },
+    {
+      "id": "local-folder",
+      "operation": "kind",
+      "input": { "kind": "local-folder" },
+      "expected": { "status": "ok", "kind": "local-folder" }
+    },
+    {
+      "id": "public-web",
+      "operation": "kind",
+      "input": { "kind": "public-web" },
+      "expected": { "status": "ok", "kind": "public-web" }
+    },
+    {
+      "id": "connector",
+      "operation": "kind",
+      "input": { "kind": "connector" },
+      "expected": { "status": "ok", "kind": "connector" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "kind",
+      "input": { "kind": "s3" },
+      "expected": { "status": "error", "code": "SOURCE_INPUT_DENIED" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "kind",
+      "input": { "kind": "local-file", "grant": true },
+      "expected": { "status": "error", "code": "SOURCE_INPUT_DENIED" }
+    }
+  ]
+}
