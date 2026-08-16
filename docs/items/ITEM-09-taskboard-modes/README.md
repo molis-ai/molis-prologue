@@ -17,6 +17,7 @@
 | 1 | [WO-ITEM-09-001](./work-orders/WO-ITEM-09-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-09-001-A](./work-orders/WO-ITEM-09-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-09-001-B](./work-orders/WO-ITEM-09-001-B.md) | `ready` | `done` |
+| 1C | [WO-ITEM-09-001-C](./work-orders/WO-ITEM-09-001-C.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-09-002](./work-orders/WO-ITEM-09-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-09-003](./work-orders/WO-ITEM-09-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-09-004](./work-orders/WO-ITEM-09-004.md) | `incomplete` | `blocked` |
@@ -34,3 +35,5 @@
 `WO-ITEM-09-001-A` 已 `ready / done / accepted`：纯 Domain `classifyBoardFailurePolicyV1`（三字面）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-009`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-09-001-B` 已 `ready / done / accepted`：纯 Domain `validateBoardQueryLimitV1`（`limit 1..500`）。focused 7/7，001-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-010`。不得把 001 / 002 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-09-001-C` 已冻为 `ready / ready`：纯 Domain `classifyP0ExecutionModeV1`（`plan|build`）。不把 001 整页或 10-002 / 08-004 标 ready。Host/Policy 求交 / Exit Plan 仍 blocked。

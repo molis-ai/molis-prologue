@@ -150,6 +150,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-010`。后继 002 listNodes。
 - **版本：** `1`。afterCursor/DAG/001 整页进入本切片为 breaking。
 
+## CTR-ITEM-09-012 P0 execution mode domain（001-C）
+
+`WO-ITEM-09-001-C` 只拥有 `classifyP0ExecutionModeV1` 的 `plan|build`。不实现 Host/Policy 求交或 Exit Plan。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/execution-mode.ts#classifyP0ExecutionModeV1`。无 public export。
+- **输入 / 输出：** closed `{ mode }` → frozen `{ mode }`。
+- **稳定错误：** `MODE_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-09-011`。后继 004 resolver。
+- **版本：** `1`。Host/Policy fingerprint/Exit Plan/001 整页进入本切片为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -165,6 +175,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-009 | Goal verification | committed Goal、required Task terminal facts、verification receipt、remaining budget | verified success、atomic repair-Task mutation、or Board `blocked` + Pending ref | `GOAL_NOT_SET`、`GOAL_NOT_READY`、`GOAL_VERIFICATION_FAILED`、`GOAL_BUDGET_EXHAUSTED`、`BOARD_REVISION_CONFLICT` | scripted verifier；ITEM-08/17；algorithm `goal-v1` |
 | CTR-ITEM-09-010 | failure policy domain（001-A） | closed `{ failurePolicy }` → frozen literal | `FAILURE_POLICY_INVALID` | focused `FX-ITEM-09-009`；后继 001 DAG | policy `1` |
 | CTR-ITEM-09-011 | query limit domain（001-B） | closed `{ limit }` → frozen `{ limit }` | `LIMIT_INVALID` | focused `FX-ITEM-09-010`；后继 002 listNodes | limit `1` |
+| CTR-ITEM-09-012 | P0 execution mode domain（001-C） | closed `{ mode }` → frozen `plan\|build` | `MODE_UNAVAILABLE` | focused `FX-ITEM-09-011`；后继 004 resolver | mode `1` |
 
 ## 3. DAG and failure algorithm
 
@@ -223,7 +234,7 @@ interface ExperimentalModeProfileResolver {
 - `plan` 允许 read/search/ask capability与 ITEM-03 Provider model transport。后者仍受 model network policy，但不授予 Agent network Tool。
 - `plan` 下 canonical Effect class `mutating_local | mutating_external | user_visible_effect | unknown` 全部 deny；`safe_read` 也须通过 Policy。File mutation、command、Tool/Host network、other external counters在 Exit Plan前必须为0。
 - `build` 只允许“请求”能力，仍与 ITEM-12 sandbox/approval/hard deny 求交。
-- P0 resolver 对 `ask/debug` 输入按 unknown discriminant 在 durable write/dispatch 前拒绝；它既不解析也不 fallback。
+- P0 resolver 对 `ask/debug` 输入按 unknown discriminant 在 durable write/dispatch 前拒绝；它既不解析也不 fallback。P0 Domain `classifyP0ExecutionModeV1({ mode })` 只接受 `plan|build`；缺字段、extra-key、未知字面（含 `ask|debug`）一律 `MODE_UNAVAILABLE`。本切片不发明 `MODE_INVALID`，也不做 Host/Policy 求交。
 - P1 CTR-ITEM-09-007：`ask` 仅允许 policy-approved `safe_read`；`debug` 仅允许 exact diagnostic allowlist。两者都不能授予 mutation/network/root；effective profile仍与 Host/Policy/parent ceiling取交集。
 
 ## 5. Exit Plan atomicity
