@@ -416,3 +416,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_ORDER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-012`。后继 001 bus。
 - **版本：** `1`。bus/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-15-017 Hook reentrancy domain（001-C）
+
+`WO-ITEM-15-001-C` 只拥有 `checkHookReentrancyV1` 的 depth/cycle。不实现 bus。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-reentrancy.ts#checkHookReentrancyV1`。无 public export。
+- **输入 / 输出：** closed `{ stack, next }` → frozen `{ stack }`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_REENTRANCY_LIMIT`。
+- **Mock / 消费方：** focused `FX-ITEM-15-013`。后继 001 bus。
+- **版本：** `1`。bus/fingerprint/001 整页进入本切片为 breaking。
