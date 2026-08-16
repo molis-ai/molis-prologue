@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `assembleDeadline`：closed 三键 → 一次 004-Y + 一次 007-D → `DeadlineV1`。**不覆盖** `callContext.signal`、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-Y` / `WO-ITEM-05-007-D` / `007-V` `done/accepted` |
-| 直接后继 | `callContext` / 05-007 整页仍 blocked。不得把它们或 008 / 04-011 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-X`](./WO-ITEM-05-007-X.md) 转发 ITEM-04 cancel。`callContext.signal` / 05-007 整页仍 blocked。不得把它们或 008 / 04-011 标 ready |
 | 迁移分类 | `适配复用` 004-Y 三元组 + 007-D；vendor copy=`0` |
 
 ## 0. Blockers
