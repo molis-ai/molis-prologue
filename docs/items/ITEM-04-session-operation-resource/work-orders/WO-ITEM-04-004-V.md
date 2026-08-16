@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `inspectProductFunctionPreparation`：resume 路径把 004-U stage fact `payload.fact` 按序投影为 `facts`。**不覆盖** fail 的空 facts、callContext、persist total、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-U` / `004-L` / `004-Q` / `004-S` `done/accepted` |
-| 直接后继 | 05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-W`](./WO-ITEM-04-004-W.md) persist `operationTotalMs`。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-U payload + 007 §3.3 前缀；vendor copy=`0` |
 
 ## 0. Blockers

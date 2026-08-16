@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `beginProductFunctionPreparation`：一次 Clock、一次 `openMutation`、一次 AtomicStore CAS 提交 004-D after-record。**不覆盖** callContext、recordStage、deadline Port、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004` / `004-B` / `004-C` / `004-D` / `004-E` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 011 / 12-009 / 07-009 / 04-011 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-W`](./WO-ITEM-04-004-W.md) persist `operationTotalMs`。05-007 整页仍 blocked。不得把它或 011 / 12-009 / 07-009 / 04-011 标 ready |
 | 迁移分类 | `全新实现` 组合已验收 Domain + 004 CAS；vendor copy=`0` |
 
 ## 0. Blockers
