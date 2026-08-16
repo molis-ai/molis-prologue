@@ -66,7 +66,7 @@ type SourceIndexManifest = {
   chunks: readonly SourceChunkDescriptor[];
   summaryRef?: ResultResourceRef;
   manifestDigest: string;
-  state: "staging" | "ready" | "quarantined";
+  state: "staging" | "ready" | "quarantined"; // P1 Domain classifyContextSourceIndexManifestStateV1({ state })；未知字面 SOURCE_INPUT_DENIED
 };
 ```
 
@@ -148,10 +148,20 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 ## CTR-ITEM-32-013 ContextSource search limit domain（001-E）
 
-`WO-ITEM-32-001-E` 只拥有 `validateContextSourceSearchLimitV1` 的 `1..200`。不实现 cursor、hash 或 filter。
+`WO-ITEM-32-001-E` 已验收 `validateContextSourceSearchLimitV1` 的 `1..200`。不实现 cursor、hash 或 filter。
 
 - **Surface：** `packages/sdk/src/context-source/domain/search-limit.ts#validateContextSourceSearchLimitV1`。无 public export。
 - **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-015`。后继 001 search。
 - **版本：** `1`。cursor/hash/filter/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-32-014 ContextSource index-manifest state domain（001-F）
+
+`WO-ITEM-32-001-F` 只拥有 `classifyContextSourceIndexManifestStateV1` 的三字面。不实现 revision 9 态或 publish。
+
+- **Surface：** `packages/sdk/src/context-source/domain/index-manifest-state.ts#classifyContextSourceIndexManifestStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `SOURCE_INPUT_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-32-016`。后继 001 index publish。
+- **版本：** `1`。revision 9 态/publish/001 整页进入本切片为 breaking。

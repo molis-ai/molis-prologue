@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-32` / `ACT-ITEM-32-001` 切片 `32-001-E` / `CTR-ITEM-32-013` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `M7` |
 | 覆盖 | 纯 Domain `validateContextSourceSearchLimitV1`：闭集 `{ limit }`。**不覆盖** cursor、query hash、filter、byte budget |
 | 已完成前置 | `WO-ITEM-32-001-A`～`001-D` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-A～D / fingerprint | **out of scope** |
 | `04` 32-001 / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `limit` 同步校验。不发明 cursor 或 canonical hash。
+**最终验收：`ACCEPT`。** focused 7/7；001-D 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 cursor / hash / filter。不得把 001 / 10-002 / 12-005 / 13-004 / 08-004 整页标 ready。decode / 越界 / `-0` / `0` 一律 `SOURCE_INPUT_DENIED`，不发明 `SOURCE_LIMIT_INVALID`，不发 `SOURCE_CURSOR_INVALID`。
 
 ## 1. 功能与目标
 

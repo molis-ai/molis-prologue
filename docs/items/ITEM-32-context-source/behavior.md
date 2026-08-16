@@ -8,7 +8,9 @@
 
 `WO-ITEM-32-001-D` 已验收 Domain web `redirectLimit 0..10`。decode / 越界一律 `SOURCE_INPUT_DENIED`。URL / DNS / fetch 仍归 001 整页。
 
-`WO-ITEM-32-001-E` 只证明 Domain search `limit 1..200`。decode / 越界一律 `SOURCE_INPUT_DENIED`。cursor / hash / filter 仍归 001 整页。
+`WO-ITEM-32-001-E` 已验收 Domain search `limit 1..200`。decode / 越界一律 `SOURCE_INPUT_DENIED`。cursor / hash / filter 仍归 001 整页。
+
+`WO-ITEM-32-001-F` 只证明 Domain index-manifest `state`：`staging|ready|quarantined`。未知字面为 `SOURCE_INPUT_DENIED`。revision 9 态 / publish 仍归 001 整页。
 
 ## 状态约束
 
