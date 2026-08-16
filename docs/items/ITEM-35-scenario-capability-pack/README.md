@@ -8,7 +8,7 @@
 
 **Plan 模式**：引擎已有 `mode=plan`（A-08）、Exit Plan 门（A-08b）、TaskBoard 拆任务（A-07）。场景包可配置专职 **planner Character** 与场景化拆分偏好，不另造 Plan 运行时。
 
-本 Item 的场景产品能力整体为 **P1**；`SCEN-05` 的安全地板是独立的 **P0 security gate**，任何 P1 实现都不得以未完成为由放宽该门。当前八份 WO 均因 source / owner Contract 尚未冻结而保持 `incomplete / blocked`。
+本 Item 的场景产品能力整体为 **P1**；`SCEN-05` 的安全地板是独立的 **P0 security gate**，任何 P1 实现都不得以未完成为由放宽该门。当前八份整页 WO 均因 source / owner Contract 尚未冻结而保持 `incomplete / blocked`。独立切片 `WO-ITEM-35-001-A` 只冻 `sourceKind` 四字面。
 
 ## Item 设计
 
@@ -34,6 +34,7 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-35-001](./work-orders/WO-ITEM-35-001.md) | `incomplete` | `blocked` |
+| 1A | [WO-ITEM-35-001-A](./work-orders/WO-ITEM-35-001-A.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-35-002](./work-orders/WO-ITEM-35-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-35-003](./work-orders/WO-ITEM-35-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-35-004](./work-orders/WO-ITEM-35-004.md) | `incomplete` | `blocked` |
@@ -43,3 +44,5 @@
 | 8 | [WO-ITEM-35-008](./work-orders/WO-ITEM-35-008.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-35-001-A` 已冻为 `ready / ready`：纯 Domain `classifyScenarioPackSourceKindV1`（`local|fixed-git|catalog-draft|app-embedded`）。不把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。digest / codec / store 仍 blocked。

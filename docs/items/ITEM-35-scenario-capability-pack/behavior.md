@@ -1,5 +1,7 @@
 # ITEM-35 Scenario / Capability Pack Behavior
 
+`WO-ITEM-35-001-A` 只证明 Domain pack `sourceKind`：`local|fixed-git|catalog-draft|app-embedded`。未知字面为 `SCENARIO_PACK_INVALID_MANIFEST`。digest / codec / store 仍归 001 整页。
+
 ## 1. 行为矩阵（对齐诉求）
 
 | ID | 场景 | 必须行为 |

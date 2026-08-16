@@ -150,7 +150,7 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 ## CTR-ITEM-22-014 Plugin secret setup-status domain（001-E）
 
-`WO-ITEM-22-001-E` 只拥有 `classifyPluginSecretSetupStatusV1` 的四字面。不实现 Host 注入或 fingerprint。
+`WO-ITEM-22-001-E` 已验收 `classifyPluginSecretSetupStatusV1` 的四字面。不实现 Host 注入或 fingerprint。
 
 - **Surface：** `packages/sdk/src/plugin/domain/secret-setup-status.ts#classifyPluginSecretSetupStatusV1`。无 public export。
 - **输入 / 输出：** closed `{ status }` → frozen `{ status }`。

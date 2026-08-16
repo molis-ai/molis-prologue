@@ -216,7 +216,7 @@ interface PackStartDefaultsSection {
 
 interface PackProvenance {
   contentDigest: `sha256:${string}`;
-  sourceKind: "local" | "fixed-git" | "catalog-draft" | "app-embedded";
+  sourceKind: "local" | "fixed-git" | "catalog-draft" | "app-embedded"; // P1 Domain classifyScenarioPackSourceKindV1({ sourceKind })；未知字面 SCENARIO_PACK_INVALID_MANIFEST
   license?: string;
   signatureRef?: ExactRef<"attestation">;
 }
@@ -263,6 +263,16 @@ interface ScenarioPackFacade {
 | `CTR-ITEM-35-006-SAMPLE` | official sample packs | coding / research 走同一 production codec；不伪造 foreign exact ref |
 | `CTR-ITEM-35-007` | TestKit / conformance | 与 production 共用 validator、canonicalizer 与 lifecycle reducer；Mock 不声称真实 Host 安全或 durable 效果 |
 | `CTR-ITEM-35-008` | public surface / composition | 仅 public root/subpath；未装配 typed unavailable；packed clean consumer 禁止 deep import |
+
+## CTR-ITEM-35-009 Scenario pack sourceKind domain（001-A）
+
+`WO-ITEM-35-001-A` 只拥有 `classifyScenarioPackSourceKindV1` 的四字面。不实现 digest、codec 或 store。
+
+- **Surface：** `packages/sdk/src/scenario-pack/domain/source-kind.ts#classifyScenarioPackSourceKindV1`。无 public export。
+- **输入 / 输出：** closed `{ sourceKind }` → frozen `{ sourceKind }`。
+- **稳定错误：** `SCENARIO_PACK_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-35-001`。后继 001 schema。
+- **版本：** `1`。digest/codec/store/001 整页进入本切片为 breaking。
 
 ## 5. 错误（初版闭集）
 
