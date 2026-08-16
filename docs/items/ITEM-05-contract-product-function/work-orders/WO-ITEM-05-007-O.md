@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-O` / `CTR-ITEM-05-032` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `failPreparation`：closed 五键 → 一次已有 `failProductFunctionPreparation()`。**不覆盖** callContext、007-F 重算、inspect、007 整页 Port |
 | 已完成前置 | `WO-ITEM-04-004-R` / `WO-ITEM-04-003-F` / `WO-ITEM-05-007-N` `done/accepted` |
@@ -23,7 +23,9 @@
 | `04` 007-F fingerprint 重算 / source→public 映射 | **out of scope** |
 | `05` inspect fail 投影 / 04-011 / 05-007 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 ITEM-04 source。不 value-import `createOperationApplicationService`。不实现 `recover` / inspect / binding。
+**最终验收：`ACCEPT`。** focused 6/6；007-N 回归 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 ITEM-04 source。不 value-import `createOperationApplicationService`。不实现 `recover` / inspect / binding。
 
 ## 1. 功能与目标
 
