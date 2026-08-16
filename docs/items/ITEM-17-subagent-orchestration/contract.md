@@ -221,7 +221,7 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ## CTR-ITEM-17-025 Synthesis result-state domain（001-G）
 
-`WO-ITEM-17-001-G` 只拥有 `classifySynthesisResultStateV1` 的三字面。不实现 synthesis I/O 或 board。
+`WO-ITEM-17-001-G` 已验收 `classifySynthesisResultStateV1` 的三字面。不实现 synthesis I/O 或 board。
 
 - **Surface：** `packages/sdk/src/subagent/domain/synthesis-result-state.ts#classifySynthesisResultStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。

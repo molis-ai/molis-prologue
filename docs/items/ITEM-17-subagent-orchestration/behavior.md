@@ -12,7 +12,7 @@
 
 `WO-ITEM-17-001-F` 已验收 Domain result `outcome`：`completed|failed|cancelled|reconciliation_required`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。envelope persist / redaction 仍归 005 / 001 整页。
 
-`WO-ITEM-17-001-G` 只证明 Domain synthesis result `state`：`completed|failed|reconciliation_required`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。synthesis I/O / board 仍归 013 / 001 整页。
+`WO-ITEM-17-001-G` 已验收 Domain synthesis result `state`：`completed|failed|reconciliation_required`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。synthesis I/O / board 仍归 013 / 001 整页。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 

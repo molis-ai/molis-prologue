@@ -117,6 +117,16 @@ Runtime 必须提供 immutable `default | worker | explorer` 三个 versioned ex
 - **Mock / 消费方：** focused `FX-ITEM-18-011`。后继 001 binding。
 - **版本：** `1`。binding persist/fingerprint/001 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-017 Executor kind domain（001-D）
+
+`WO-ITEM-18-001-D` 只拥有 `classifyExecutorKindV1` 的二字面。不实现 resolution 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/character/domain/executor-kind.ts#classifyExecutorKindV1`。无 public export。
+- **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-012`。后继 001 resolver。
+- **版本：** `1`。resolution/fingerprint/001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -252,7 +262,7 @@ interface ResolvedCharacterBindings {
 }
 interface FrozenExecutorSnapshot {
   ref: ExactRef<"executor-snapshot">;
-  kind: "character" | "default";
+  kind: "character" | "default"; // P0 Domain classifyExecutorKindV1({ kind })；未知字面 CHARACTER_INPUT_INVALID
   characterRef?: ExactRef<"character">;
   characterRevision?: number;
   promptContentRef?: ExactRef<"result-resource">;
