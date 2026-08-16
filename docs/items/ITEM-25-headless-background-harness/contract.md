@@ -44,7 +44,7 @@ Schedule tick identity 由 scheduleRef + nominal instant 组成，重复 tick �
 
 ### CTR-ITEM-25-010 — schedule/DST/missed-run 与 Job 状态
 
-V1 cron 语法固定 5-field `minute hour day-of-month month day-of-week`，不支持 seconds/year/vendor macro；timezone 必须为锁定 tzdb version 可解析的 IANA name。DST repeated local time policy=`first | second | both`（P0 Domain `classifyDstRepeatedLocalTimePolicyV1({ dstRepeatedLocalTimePolicy })`；未知字面 `SCHEDULE_INVALID`），nonexistent local time policy=`skip | next_valid`；missed-run policy=`skip | run_latest | catch_up_bounded`（P0 Domain `classifyMissedRunPolicyV1({ missedRunPolicy })`；未知字面 `SCHEDULE_INVALID`；本刀不读 `maxRuns`），其中 catch-up 必须给 `maxRuns<=24` 和 oldest-first。`TickId = hash(schedule exact ref + nominal local datetime + UTC offset + tzdb version)`，因此 repeated hour 的两个 instant 可区分、重启可去重；tzdb/policy 改变创建新 Schedule revision，不重解释旧 Tick。
+V1 cron 语法固定 5-field `minute hour day-of-month month day-of-week`，不支持 seconds/year/vendor macro；timezone 必须为锁定 tzdb version 可解析的 IANA name。DST repeated local time policy=`first | second | both`（P0 Domain `classifyDstRepeatedLocalTimePolicyV1({ dstRepeatedLocalTimePolicy })`；未知字面 `SCHEDULE_INVALID`），nonexistent local time policy=`skip | next_valid`（P0 Domain `classifyDstNonexistentLocalTimePolicyV1({ dstNonexistentLocalTimePolicy })`；未知字面 `SCHEDULE_INVALID`）；missed-run policy=`skip | run_latest | catch_up_bounded`（P0 Domain `classifyMissedRunPolicyV1({ missedRunPolicy })`；未知字面 `SCHEDULE_INVALID`；本刀不读 `maxRuns`），其中 catch-up 必须给 `maxRuns<=24` 和 oldest-first。`TickId = hash(schedule exact ref + nominal local datetime + UTC offset + tzdb version)`，因此 repeated hour 的两个 instant 可区分、重启可去重；tzdb/policy 改变创建新 Schedule revision，不重解释旧 Tick。
 
 BackgroundJob 状态固定 `queued → claimed → running → completed | failed | cancelled | reconciliation_required`，另允许 `queued → cancelled`、`claimed → queued` 仅在 lease 过期且 dispatch fence 未写入。heartbeat 只续租当前 lease token；lease lost worker 不能 commit。missed/catch-up 只 enqueue frozen template，绝不绕过当前 policy/capability preflight。
 
@@ -155,3 +155,13 @@ Runtime shutdown 必须先停止 timer 与新 tick；未消费 tick 不 catch up
 - **稳定错误：** `SCHEDULE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-25-012`。后继 001 reducer / 005 scheduler。
 - **版本：** `1`。nonexistent/cron/tzdb/TickId/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-25-019 DST nonexistent-local-time policy domain（001-C）
+
+`WO-ITEM-25-001-C` 只拥有 `classifyDstNonexistentLocalTimePolicyV1` 的两字面。不实现 cron、tzdb 或 TickId。
+
+- **Surface：** `packages/sdk/src/headless/domain/dst-nonexistent-policy.ts#classifyDstNonexistentLocalTimePolicyV1`。无 public export。
+- **输入 / 输出：** closed `{ dstNonexistentLocalTimePolicy }` → frozen `{ dstNonexistentLocalTimePolicy }`。
+- **稳定错误：** `SCHEDULE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-25-013`。后继 001 reducer / 005 scheduler。
+- **版本：** `1`。cron/tzdb/TickId/001 整页进入本切片为 breaking。
