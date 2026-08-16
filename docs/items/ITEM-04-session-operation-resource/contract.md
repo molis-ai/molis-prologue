@@ -1464,6 +1464,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-019 | result-resource-kind domain（007-D） | closed `{ kind }` → frozen `{ kind }`；`text\|binary\|json\|multimodal\|evidence` | `RESOURCE_INVALID` | focused `FX-ITEM-04-029`；后继 007 resource core | `1`；body / bind / 011 整页进入本切片为 breaking |
 | CTR-ITEM-04-020 | result-resource-purpose domain（007-E） | closed `{ purpose }` → frozen `{ purpose }`；`model-input\|function-input\|tool-input\|artifact-read\|export` | `RESOURCE_INVALID` | focused `FX-ITEM-04-030`；后继 007-B bind | `1`；bind / 011 整页进入本切片为 breaking |
 | CTR-ITEM-04-021 | attempt-state domain（003-C） | closed `{ state }` → frozen `{ state }`；7 字面且 `unknown` 合法 | `OPERATION_INVALID` | focused `FX-ITEM-04-031`；后继 003 aggregate | `1`；aggregate / 011 整页进入本切片为 breaking |
+| CTR-ITEM-04-022 | preparation stage-edge domain（003-D） | closed `{ currentStage, nextStage, factKind }` → frozen 三元组；四邻接 | `OPERATION_INVALID` | focused `FX-ITEM-04-032`；后继 004 Preparation Port | `1`；Port / CAS / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1534,6 +1535,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-031`。后继 003 aggregate。
 - **版本：** `1`。aggregate / 011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-022 Preparation stage-edge domain（003-D）
+
+`WO-ITEM-04-003-D` 只拥有 `classifyProductFunctionPreparationStageEdgeV1` 的 05-007 §3.3 四邻接。不实现 Port、CAS 或 003 转移表。
+
+- **Surface：** `packages/sdk/src/session/domain/preparation-stage-edge.ts#classifyProductFunctionPreparationStageEdgeV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen `{ currentStage, nextStage, factKind }`。
+- **稳定错误：** `OPERATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-032`。后继 004 Preparation Port。
+- **版本：** `1`。Port / CAS / 007 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 
