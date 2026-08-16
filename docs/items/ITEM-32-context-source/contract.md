@@ -39,7 +39,7 @@ Provider register/update/unregister/get/list 使用 `ExactRef<"context-source-pr
 
 ### CTR-ITEM-32-002 — local file/folder intake（SRC-02）
 
-local-file 只接受 Host 签发 `OpaqueFileRef`；local-folder 只接受 `OpaqueAuthorizedRootRef`、相对 include/exclude globs、`maxFiles 1..10000`、`maxFileBytes 1KiB..64MiB`、`maxTotalBytes 1KiB..2GiB`、`maxDepth 0..64` 与 allowed MIME set。每个 enumerate/open/read 都重新验证 owner、root containment、file identity 与 symlink policy；拒绝 symlink/hardlink topology ambiguity、device/socket/FIFO、root escape、sensitive classification、replacement race、unsupported MIME 与 oversize。
+local-file 只接受 Host 签发 `OpaqueFileRef`；local-folder 只接受 `OpaqueAuthorizedRootRef`、相对 include/exclude globs、`maxFiles 1..10000`、`maxFileBytes 1KiB..64MiB`、`maxTotalBytes 1KiB..2GiB`、`maxDepth 0..64`（P1 Domain `validateContextSourceMaxDepthV1({ maxDepth })`；decode/越界 `SOURCE_INPUT_DENIED`）与 allowed MIME set。每个 enumerate/open/read 都重新验证 owner、root containment、file identity 与 symlink policy；拒绝 symlink/hardlink topology ambiguity、device/socket/FIFO、root escape、sensitive classification、replacement race、unsupported MIME 与 oversize。
 
 Folder snapshot 固定 ordered entry manifest（relative safe-name hash、opaque file ref、identity、size、MIME、content digest）；public/event/error 不返回绝对路径、目录列表正文或 file handle。扫描中断返回 incomplete inspection，不能创建 ready Source revision。
 
@@ -115,3 +115,13 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-011`。后继 001 registry。
 - **版本：** `1`。inspect/fetch/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-32-010 ContextSource folder maxDepth domain（001-B）
+
+`WO-ITEM-32-001-B` 只拥有 `validateContextSourceMaxDepthV1` 的 `0..64`。不实现 glob 或 walk。
+
+- **Surface：** `packages/sdk/src/context-source/domain/max-depth.ts#validateContextSourceMaxDepthV1`。无 public export。
+- **输入 / 输出：** closed `{ maxDepth }` → frozen `{ maxDepth }`。
+- **稳定错误：** `SOURCE_INPUT_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-32-012`。后继 001 folder intake。
+- **版本：** `1`。glob/walk/001 整页进入本切片为 breaking。
