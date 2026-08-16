@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `inspectProductFunctionPreparation`：最后 fact 是 `fail-preparation` 时投影 `{ outcome:"failed", errorCode }`。**不覆盖** callContext、完整 binding、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-R` / `004-Q` / `WO-ITEM-05-007-O` `done/accepted` |
-| 直接后继 | 05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-Z`](./WO-ITEM-04-004-Z.md) 投影 cancel。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-Q inspect 闸 + 004-R after-record；vendor copy=`0` |
 
 ## 0. Blockers
