@@ -16,7 +16,8 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-27-001](./work-orders/WO-ITEM-27-001.md) | `ready` | `done` |
 | 1A | [WO-ITEM-27-001-A](./work-orders/WO-ITEM-27-001-A.md) | `ready` | `done` |
-| 1B | [WO-ITEM-27-001-B](./work-orders/WO-ITEM-27-001-B.md) | `ready` | `ready` |
+| 1B | [WO-ITEM-27-001-B](./work-orders/WO-ITEM-27-001-B.md) | `ready` | `done` |
+| 1C | [WO-ITEM-27-001-C](./work-orders/WO-ITEM-27-001-C.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-27-002](./work-orders/WO-ITEM-27-002.md) | `ready` | `done` |
 | 2B | [WO-ITEM-27-002-B](./work-orders/WO-ITEM-27-002-B.md) | `ready` | `done` |
 | 2C | [WO-ITEM-27-002-C](./work-orders/WO-ITEM-27-002-C.md) | `ready` | `done` |
@@ -55,7 +56,9 @@
 
 `WO-ITEM-27-001-A` 已 `ready / done / accepted`：纯 Domain `classifyAppDataClassV1`（`metadata|secure_content|mixed`）。focused 8/8，001 Domain 回归 99/99，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-27-033`。不得把 008 / 009 整页标 ready。
 
-`WO-ITEM-27-001-B` 已冻为 `ready / ready`：纯 Domain `classifyAppDataQuarantinePolicyV1`（`allow_healthy_records|fail_collection`）。不把 008 / 009 整页标 ready。quarantine reducer 仍归 001。
+`WO-ITEM-27-001-B` 已 `ready / done / accepted`：纯 Domain `classifyAppDataQuarantinePolicyV1`（`allow_healthy_records|fail_collection`）。focused 7/7，001-A 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-27-034`。不得把 008 / 009 整页标 ready。
+
+`WO-ITEM-27-001-C` 已冻为 `ready / ready`：纯 Domain `classifyAppDataRecordStateV1`（`live|tombstone|quarantined`）。不把 008 / 009 整页标 ready。record reducer 仍归 001。
 
 `WO-ITEM-27-002` 已 `done / accepted`：collection registry application / Admin boundary。raw schema 编译 → Domain definition → Admin persist → process-local attachment 派生 `registered|ready`。focused 23/23、Domain 回归 99/99。不发明 Host resource authority；不实现 delete、record CRUD、event、public facade 或 conformance factory。
 

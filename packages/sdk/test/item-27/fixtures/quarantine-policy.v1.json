@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-034",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "allow_healthy_records",
+      "operation": "quarantine-policy",
+      "input": { "quarantinePolicy": "allow_healthy_records" },
+      "expected": { "status": "ok", "quarantinePolicy": "allow_healthy_records" }
+    },
+    {
+      "id": "fail_collection",
+      "operation": "quarantine-policy",
+      "input": { "quarantinePolicy": "fail_collection" },
+      "expected": { "status": "ok", "quarantinePolicy": "fail_collection" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "quarantine-policy",
+      "input": { "quarantinePolicy": "deny" },
+      "expected": { "status": "error", "code": "APP_DATA_COLLECTION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "quarantine-policy",
+      "input": { "quarantinePolicy": "fail_collection", "dataClass": "metadata" },
+      "expected": { "status": "error", "code": "APP_DATA_COLLECTION_INVALID" }
+    }
+  ]
+}

@@ -26,7 +26,7 @@ type AppDataCollectionState =
   | "registered" | "migration_required" | "migrating"
   | "ready" | "ready_with_quarantine" | "failed"
   | "purging" | "reconciliation_required" | "purged";
-type AppDataRecordState = "live" | "tombstone" | "quarantined";
+type AppDataRecordState = "live" | "tombstone" | "quarantined"; // P0 Domain classifyAppDataRecordStateV1({ state })；未知字面 APP_DATA_RECORD_INVALID
 type AppDataQuarantinePolicy = "allow_healthy_records" | "fail_collection"; // P0 Domain classifyAppDataQuarantinePolicyV1({ quarantinePolicy })；未知字面 APP_DATA_COLLECTION_INVALID
 type AppDataClockMs = number; // integer, not -0, 0..Number.MAX_SAFE_INTEGER
 type AppDataSchemaVersion = number; // integer, not -0, 1..2147483647
@@ -3161,13 +3161,23 @@ Test double 仅可使用 project-owned synthetic fixture、deterministic clock/i
 
 ### CTR-ITEM-27-015 Quarantine-policy domain（001-B）
 
-`WO-ITEM-27-001-B` 只拥有 `classifyAppDataQuarantinePolicyV1` 的二字面。不实现 quarantine reducer、Host 或 008/009 整页。
+`WO-ITEM-27-001-B` 已验收 `classifyAppDataQuarantinePolicyV1` 的二字面。不实现 quarantine reducer、Host 或 008/009 整页。
 
 - **Surface：** `packages/sdk/src/app-data/domain/quarantine-policy.ts#classifyAppDataQuarantinePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ quarantinePolicy }` → frozen `{ quarantinePolicy }`。
 - **稳定错误：** `APP_DATA_COLLECTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-27-034`。后继 001 definition parser。
 - **版本：** `1`。quarantine reducer / 008 / 009 整页进入本切片为 breaking。
+
+### CTR-ITEM-27-016 Record-state domain（001-C）
+
+`WO-ITEM-27-001-C` 只拥有 `classifyAppDataRecordStateV1` 的三字面。不实现 record reducer、Host 或 008/009 整页。
+
+- **Surface：** `packages/sdk/src/app-data/domain/record-state.ts#classifyAppDataRecordStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `APP_DATA_RECORD_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-27-035`。后继 001 record parser。
+- **版本：** `1`。record reducer / 008 / 009 整页进入本切片为 breaking。
 
 ## 4. Global invariants
 

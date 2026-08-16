@@ -9,7 +9,7 @@
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 
-**最终验收：`ACCEPT`。** VAL-001 99/99；VAL-002 tsc 绿；review Blocker/P1=`0/0`。hex 抄自 §0.1.9.6，无 candidate 回填。独立切片 [`WO-ITEM-27-001-A`](./WO-ITEM-27-001-A.md) 已验收 `AppDataClass` 三字面。独立切片 [`WO-ITEM-27-001-B`](./WO-ITEM-27-001-B.md) 只做 `AppDataQuarantinePolicy` 二字面。本页状态不变。不得把 008 / 009 整页标 ready。
+**最终验收：`ACCEPT`。** VAL-001 99/99；VAL-002 tsc 绿；review Blocker/P1=`0/0`。hex 抄自 §0.1.9.6，无 candidate 回填。独立切片 [`WO-ITEM-27-001-A`](./WO-ITEM-27-001-A.md) 已验收 `AppDataClass` 三字面。独立切片 [`WO-ITEM-27-001-B`](./WO-ITEM-27-001-B.md) 已验收 `AppDataQuarantinePolicy` 二字面。独立切片 [`WO-ITEM-27-001-C`](./WO-ITEM-27-001-C.md) 只做 `AppDataRecordState` 三字面。本页状态不变。不得把 008 / 009 整页标 ready。
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | ITEM-27 Contract `1.0.0-draft.3` §0.1 / CTR-001/009/012；Behavior §1 |
 | 迁移分类 | `借鉴 + 适配复用 + 全新实现`；Adeptify CAS/idempotency 与有序 migration step 只作行为参考，vendor copy=`0` |
