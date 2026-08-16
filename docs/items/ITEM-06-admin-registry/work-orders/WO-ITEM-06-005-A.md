@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-06` / `ACT-ITEM-06-005` 切片 `06-005-A` / `CTR-ITEM-06-012` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `compileProductFunctionPrepareFreezePlanV1`：闭集六键 → Function 1 entry + Contract 2 sorted distinct entries。**不覆盖** freeze persist、two-pass、capability digest、008 / 010 整页 |
 | 已完成前置 | `WO-ITEM-06-005` / `004-B` `done/accepted`。本刀不改 `freeze-service.ts` |
@@ -22,7 +22,9 @@
 | `03` capability digest / owner / callback | **out of scope**（composition 注入，App 不交） |
 | `04` 05-007 / 06-008 / 06-010 / 04-011 / 12-009 整页 | **out of scope** |
 
-**不可开始** 007 / 008 / 010 整页。本页只交付已写死组合闸。
+**最终验收：`ACCEPT`。** focused 6/6；004-B 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 008 / 010 整页仍 blocked。
+
+**已完成。** 不得实现 persist / capability digest / two-pass。不得把 007 / 008 / 010 整页标 ready。非法只发 `ADMIN_INPUT_INVALID`。
 
 ## 1. 功能与目标
 

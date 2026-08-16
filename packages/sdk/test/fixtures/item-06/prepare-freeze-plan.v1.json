@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-06-010",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-sorted",
+      "operation": "prepare-freeze-plan",
+      "input": {
+        "functionRef": { "kind": "product-function", "id": "fn-1", "revision": 2 },
+        "functionFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "inputContractRef": { "kind": "contract", "id": "z-in", "revision": 1 },
+        "inputContractFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "outputContractRef": { "kind": "contract", "id": "a-out", "revision": 3 },
+        "outputContractFingerprint": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "status": "ok",
+        "functionResources": [
+          {
+            "ref": { "kind": "product-function", "id": "fn-1", "revision": 2 },
+            "expectedFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "contractResources": [
+          {
+            "ref": { "kind": "contract", "id": "a-out", "revision": 3 },
+            "expectedFingerprint": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "ref": { "kind": "contract", "id": "z-in", "revision": 1 },
+            "expectedFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      }
+    },
+    {
+      "id": "same-ref",
+      "operation": "prepare-freeze-plan",
+      "input": {
+        "functionRef": { "kind": "product-function", "id": "fn-1", "revision": 2 },
+        "functionFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "inputContractRef": { "kind": "contract", "id": "shared", "revision": 1 },
+        "inputContractFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "outputContractRef": { "kind": "contract", "id": "shared", "revision": 1 },
+        "outputContractFingerprint": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": { "status": "error", "code": "ADMIN_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "prepare-freeze-plan",
+      "input": {
+        "functionRef": { "kind": "product-function", "id": "fn-1", "revision": 2 },
+        "functionFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "inputContractRef": { "kind": "contract", "id": "in-1", "revision": 1 },
+        "inputContractFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "outputContractRef": { "kind": "contract", "id": "out-1", "revision": 1 },
+        "outputContractFingerprint": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "capabilityContextDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": { "status": "error", "code": "ADMIN_INPUT_INVALID" }
+    }
+  ]
+}

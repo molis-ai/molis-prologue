@@ -1089,7 +1089,7 @@ malformed factory/options/method input、null或primitive callback identity、un
 
 ### CTR-ITEM-06-012 Prepare-freeze-plan domain（005-A）
 
-`WO-ITEM-06-005-A` 只拥有 `compileProductFunctionPrepareFreezePlanV1` 的 05-007 §3.5 1+2 组合。不实现 persist、capability digest 或 007 整页。
+`WO-ITEM-06-005-A` 已验收 `compileProductFunctionPrepareFreezePlanV1` 的 05-007 §3.5 1+2 组合。不实现 persist、capability digest 或 007 整页。
 
 - **Surface：** `packages/sdk/src/kernel/admin/prepare-freeze-plan.ts#compileProductFunctionPrepareFreezePlanV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ functionResources, contractResources }`。
