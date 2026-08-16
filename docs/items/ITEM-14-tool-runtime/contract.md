@@ -424,7 +424,7 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ## CTR-ITEM-14-020 Web-search freshness domain（008-A）
 
-`WO-ITEM-14-008-A` 只拥有 `classifyWebSearchFreshnessV1` 的四字面。不实现 hostname、HTTP 或 Provider。
+`WO-ITEM-14-008-A` 已验收 `classifyWebSearchFreshnessV1` 的四字面。不实现 hostname、HTTP 或 Provider。
 
 - **Surface：** `packages/sdk/src/tool/domain/web-search-freshness.ts#classifyWebSearchFreshnessV1`。无 public export。
 - **输入 / 输出：** closed `{ freshness }` → frozen `{ freshness }`。

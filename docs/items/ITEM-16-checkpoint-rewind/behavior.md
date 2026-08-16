@@ -6,6 +6,8 @@
 
 `WO-ITEM-16-001-C` 已验收 Rewind 六态。Host / per-file / ITEM-10 仍归后继。
 
+`WO-ITEM-16-001-D` 只证明 Domain create `reason`：`before_mutation|after_batch|manual`。未知字面为 `CHECKPOINT_INPUT_INVALID`。Host / rewind 仍归 001 整页。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

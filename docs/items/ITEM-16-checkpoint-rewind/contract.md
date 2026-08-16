@@ -8,7 +8,7 @@ Contract version：1。公开入口为 runtime.agent.checkpoints。
       sessionRef: ExactRef<"session">;
       operationRef: ExactRef<"operation">;
       rootRef: ExactRef<"authorized-root">;
-      reason: "before_mutation" | "after_batch" | "manual";
+      reason: "before_mutation" | "after_batch" | "manual"; // P1 Domain classifyCheckpointReasonV1({ reason })；未知字面 CHECKPOINT_INPUT_INVALID
       targetRefs?: readonly OpaquePathRef[];
       expectedSessionRevision: number;
       idempotencyKey: string;
@@ -107,6 +107,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **稳定错误：** `REWIND_INPUT_INVALID`、`REWIND_INVALID_TRANSITION`。
 - **Mock / 消费方：** focused `FX-ITEM-16-009`。后继 Host apply。
 - **版本：** `1`。Host/per-file/10-002 进入本切片为 breaking。
+
+### CTR-ITEM-16-015 Checkpoint create-reason domain（001-D）
+
+`WO-ITEM-16-001-D` 只拥有 `classifyCheckpointReasonV1` 的三字面。不实现 Host snapshot 或 rewind。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/reason.ts#classifyCheckpointReasonV1`。无 public export。
+- **输入 / 输出：** closed `{ reason }` → frozen `{ reason }`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-010`。后继 001 create。
+- **版本：** `1`。Host/rewind/001 整页进入本切片为 breaking。
 
 ## 完整 public / port signatures
 

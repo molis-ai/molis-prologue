@@ -1,6 +1,6 @@
 # ITEM-14 Tool Runtime Behavior
 
-`WO-ITEM-14-008-A` 只证明 Domain web-search `freshness`：`day|week|month|year`。未知字面为 `TOOL_INPUT_INVALID`。hostname / HTTP / Provider 仍归 008 整页。
+`WO-ITEM-14-008-A` 已验收 Domain web-search `freshness`：`day|week|month|year`。未知字面为 `TOOL_INPUT_INVALID`。hostname / HTTP / Provider 仍归 008 整页。
 
 | Behavior ID | 场景 | 验收测试 |
 |---|---|---|

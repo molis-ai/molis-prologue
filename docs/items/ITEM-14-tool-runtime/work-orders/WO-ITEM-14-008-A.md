@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-14` / `ACT-ITEM-14-008` 切片 `14-008-A` / `CTR-ITEM-14-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `V1.x` |
 | 覆盖 | 纯 Domain `classifyWebSearchFreshnessV1`：闭集 `{ freshness }`。**不覆盖** query、hostname、HTTP、Provider |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-14-013 / 009 |
@@ -22,7 +22,9 @@
 | `03` fingerprint / deadline / credential | **out of scope** |
 | `04` 14-008 / 14-004 / 14-007 / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 008 整页。本页只冻 `freshness` 同步分类。不发明 hostname 或 HTTP。
+**最终验收：`ACCEPT`。** focused 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。008 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 hostname / HTTP / Provider。不得把 008 / 14-004 / 14-007 / 10-002 / 08-004 整页标 ready。未知字面一律 `TOOL_INPUT_INVALID`，不发明 `WEB_SEARCH_FRESHNESS_INVALID`，不发 `WEB_SEARCH_RESULT_INVALID`。
 
 ## 1. 功能与目标
 
