@@ -841,6 +841,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-015 | Internal compiled-schema instance validator | claimed `CompiledJsonSchemaV1` + in-memory `value` + caller `ContractLimitsV1` → 与 002 同形 valid/invalid result，或 compiled-context throw | instance 复用 002 `VALUE_*`；call/context 复用 `VALUE_VALIDATION_CALL_INVALID` / `VALUE_VALIDATION_CONTEXT_INVALID` / `VALUE_VALIDATION_CONTEXT_MISMATCH` | `FX-ITEM-05-018` + focused test；ITEM-27 Application；WO-007 继续直调 `validateJsonValueV1` | instance protocol `1`；internal-only；不进 package/API Report；ephemeral id/direction、wrapper keys、limits ownership 或 context/instance 分界变化均 breaking/security review |
 | CTR-ITEM-05-016 | contract-direction domain（001-B） | closed `{ direction }` → frozen `{ direction }`；`input\|output` | `CONTRACT_DIRECTION_INVALID` | focused `FX-ITEM-05-019`；后继 001 compiler | `1`；compiler / fingerprint / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-017 | retry-override domain（006-D） | closed `{ override }` → frozen `{ override }`；`timeouts\|budget\|model_selection` | `FUNCTION_RETRY_OVERRIDE_INVALID` | focused `FX-ITEM-05-020`；后继 006 compiler | `1`；数组 / digest / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-018 | prepare-key domain（007-A） | closed `{ ownerNamespaceDigest, idempotencyKey }` → frozen prepare-key digest + derived ids | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-021`；后继 007 prepare | `1`；prepare / Ports / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -869,6 +870,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** `FUNCTION_RETRY_OVERRIDE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-05-020`。后继 006 compiler。
 - **版本：** `1`。数组 / digest / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-018 Prepare-key domain（007-A）
+
+`WO-ITEM-05-007-A` 只拥有 `digestProductFunctionPrepareKeyV1` 的 §4.3 prepare-key / derived-id 预像。不实现 prepare、Ports 或 007 整页。
+
+- **Surface：** `packages/sdk/src/function/domain/prepare-key.ts#digestProductFunctionPrepareKeyV1`。无 public export。
+- **输入 / 输出：** closed `{ ownerNamespaceDigest, idempotencyKey }` → frozen `{ prepareKeyDigest, operationId, attemptId, inputResourceId }`。
+- **稳定错误：** `FUNCTION_PREPARE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-05-021`。后继 007 prepare。
+- **版本：** `1`。prepare / Ports / 007 整页进入本切片为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 

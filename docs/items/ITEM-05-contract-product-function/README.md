@@ -30,6 +30,7 @@
 | 6C | [WO-ITEM-05-006-C](./work-orders/WO-ITEM-05-006-C.md) | `ready` | `done` |
 | 6D | [WO-ITEM-05-006-D](./work-orders/WO-ITEM-05-006-D.md) | `ready` | `done` |
 | 7 | [WO-ITEM-05-007](./work-orders/WO-ITEM-05-007.md) | `incomplete` | `blocked` |
+| 7A | [WO-ITEM-05-007-A](./work-orders/WO-ITEM-05-007-A.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -42,6 +43,8 @@
 `WO-ITEM-05-001-B` 已 `ready / done / accepted`：纯 Domain `classifyContractDirectionV1`（`input|output`）。focused 7/7，001 schema 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-019`。不得把 007 整页标 ready。
 
 `WO-ITEM-05-006-D` 已 `ready / done / accepted`：纯 Domain `classifyFunctionRetryOverrideV1`（`timeouts|budget|model_selection`）。focused 8/8，001-B 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-020`。不得把 007 整页标 ready。
+
+`WO-ITEM-05-007-A` 已冻为 `ready / ready`：纯 Domain `digestProductFunctionPrepareKeyV1`（007 §4.3 prepare-key / derived id）。不实现 prepare / Ports / Host。不把 007 整页标 ready，不占用 `FX-ITEM-05-015`。
 
 当前 handoff：WO-001～006均已accepted。WO-004 exact五文件已通过focused 30/30、冻结六门与独立复审；
 ledger-first invalid rejection、summary 524288、active-only codec、24-case literal truth、10个真实behavior mutants、
