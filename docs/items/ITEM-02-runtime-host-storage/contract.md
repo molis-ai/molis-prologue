@@ -1862,6 +1862,7 @@ Host sandbox additive projection：WO-ITEM-02-016是docs-only delegation，产�
 | CTR-ITEM-02-009 | `ClockPort` / deterministic time | public type只由Host contract声明；ACT-002-C先拥有closed reading validation/same-epoch continuity并供handshake/lifecycle只读消费；ACT-012只additive交付`projectClockReading`与source-only VirtualClock，并按outer→baseline→elapsed/options/control解释复合非法输入与逐字段`-0`。Tauri从accepted baseline与同adapter monotonic elapsed投影；receipt始终保留最后连续accepted reading，无system fallback。`FX-ITEM-02-010` 17-row literals是唯一 schedule oracle | `CLOCK_UNSAFE`、`HOST_CAPABILITY_MISSING`、`HOST_RESPONSE_INVALID`、`RUNTIME_NOT_READY`、`RUNTIME_OPTIONS_INVALID` | VAL-007 relative-source Vitest + VAL-031 `init_for_test` Rust command；VirtualClock/MemoryHost/fake bridge只证明deterministic parity。`@prologue/sdk/testing` 发布归ITEM-01 | capability `clock.monotonic@1`；reading/wire/fixture schema 1；source owner、public type、continuity/projection、epoch/restart、testing package activation或error解释变化均breaking |
 | CTR-ITEM-02-013 | source-internal `ResourceReferenceTxnPort` | 一次 owner-bound 调用 = 一次 crate-private `BEGIN IMMEDIATE`：put published-head、fence（重读 head + 打开 in-use + CAS `operation` Atomic 行）、close uses、purge-prepare（open-use=0 才关 refgate）、inspect `"none"|"in-use"`。不扩 `AtomicStorePort`。三 reserved kind 对 generic commit/list fail closed。不进 `PrologueHost` / package | `RUNTIME_OPTIONS_INVALID`、`RESOURCE_NOT_FOUND`、`RESOURCE_EXPIRED`、`RESOURCE_IN_USE`、`REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT`、`CLOCK_UNSAFE`、`STORAGE_UNAVAILABLE`、`RECONCILIATION_REQUIRED` | JS Memory 只证形状；Rust SQLite failpoint 证 rollback/one-winner；004-B/008 消费 Port | kinds/index schema 1；WO-ITEM-02-013；把 Atomic 改成 multi-record 或把 SQL 暴露给 JS 为 breaking/security |
 | CTR-ITEM-02-014 | source-internal `ResourceContentAuthorityPort` | put/destroy/inspect published + orphan content authority；cleanup ciphertext after `keyDestroyed:true`。方法集与 ITEM-04 `ResultResourcePurgeEffectsPort` 逐字同形（另加测试 `put*`）。SecureContent 调用恒 0。不进 `PrologueHost` / package | `RUNTIME_OPTIONS_INVALID`、`RESOURCE_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`PURGE_UNCERTAIN`、`STORAGE_UNAVAILABLE`、`RECONCILIATION_REQUIRED` | JS Memory 只证形状；Rust SQLite failpoint 证 wipe-before-commit rollback；008 消费 Port | authority schema 1；WO-ITEM-02-014；把 SecureContent 当 ResultResource substrate 或把 key 暴露给 JS 为 breaking/security |
+| CTR-ITEM-02-015 | kernel `canonicalSafeIntegerDecimalBytes`（017） | unknown → UTF-8 decimal bytes 或 `undefined`；`0..9007199254740991` | 无 code；非法 `undefined` | focused `FX-ITEM-02-017`；后继 05-007-D / 008 / 009 / 010 | `1`；改范围/前导零/符号或把 02-011 标 ready 为 breaking |
 
 ## State、error 与版本不变量
 
@@ -1876,3 +1877,13 @@ Host sandbox additive projection：WO-ITEM-02-016是docs-only delegation，产�
 - schema migration 是 forward-only；每个 step 持久化 `prepared → applied → verified` receipt。stable operation identity绑定path而非fence；只允许Host验证后的更高current fence接管，旧fence永远拒绝。无法证明 applied/verified 时 namespace 不进入 ready。
 - global known capability manifest closed entries为九项：MemoryHost可广告闭集只含`storage.atomic@1`、`storage.journal@1`、`storage.lease@1`、`secure-content@1`、`storage.schema-migration@1`、`clock.monotonic@1`；真实Host另有explicit opt-in `authorized-root@1`、`policy-receipt@1`、`permission-snapshot-relation@1`，MemoryHost永不广告后三项。未来optional能力仍须先做Contract review；伪造已知capability/command map是`HOST_MANIFEST_INVALID`。
 - `RuntimeHostError.code`、Runtime state、Host protocol major、manifest/envelope/migration schema version 都是 closed public discriminant；`currentRevision` 仅属于 `REVISION_CONFLICT` 的 closed control fact。新增 code/state 是 additive minor；改变 error field-code relation、wire number规则、现有语义或移除字段是 major/contract review。
+
+### CTR-ITEM-02-015 Canonical safe-integer decimal bytes（017）
+
+`WO-ITEM-02-017` 只拥有 `canonicalSafeIntegerDecimalBytes`。不实现 FRAME、SHA、007 deadline 或 Host。
+
+- **Surface：** `packages/sdk/src/kernel/canonical-integer.ts#canonicalSafeIntegerDecimalBytes`。无 public export。
+- **输入 / 输出：** unknown → `Uint8Array` 或 `undefined`。
+- **稳定错误：** 无 code；非法一律 `undefined`。
+- **Mock / 消费方：** focused `FX-ITEM-02-017`。后继 05-007-D。
+- **版本：** `1`。改范围 / 前导零 / 符号为 breaking。

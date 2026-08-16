@@ -2,6 +2,8 @@
 
 Behavior version：`1.0.0-rc.33`。
 
+`WO-ITEM-02-017` 只证明 kernel `canonicalSafeIntegerDecimalBytes`：`0..9007199254740991` 整数编成无前导零十进制 UTF-8；非法返回 `undefined`。007 deadline / Host Clock 仍归后继。不得把 02-011 / 05-007 整页标 ready。
+
 ## Runtime 与 migration 状态
 
 ```text

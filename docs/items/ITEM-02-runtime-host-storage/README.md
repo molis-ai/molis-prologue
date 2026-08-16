@@ -45,8 +45,11 @@
 | 29 | [WO-ITEM-02-014](./work-orders/WO-ITEM-02-014.md) | `ready` | `done` |
 | 30 | [WO-ITEM-02-015](./work-orders/WO-ITEM-02-015.md) | `ready` | `done` |
 | 31 | [WO-ITEM-02-016](./work-orders/WO-ITEM-02-016.md) | `ready` | `done` |
+| 32 | [WO-ITEM-02-017](./work-orders/WO-ITEM-02-017.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-02-017` 已冻为 `ready / ready`：kernel 唯一 `canonicalSafeIntegerDecimalBytes`（`0..9007199254740991` 十进制 UTF-8）。不实现 FRAME / 007 deadline / Host。不把 02-011 / 05-007 整页标 ready。
 
 `WO-ITEM-02-015` 已 `done/accepted`：在不改 `write()` `absent→active` 的前提下追加 unpublished `beginStage` / `inspectStage` / `publish` / `listUnpublished`。第一刀 JS Port + Memory + FaultHost pass-through + Tauri `HOST_COMMAND_MISSING`。focused 6/6，SecureContent/key-scope/Memory/honesty/FaultHost/Tauri 回归绿。fresh review Blocker/P1=`0/0`。关闭 ITEM-27 `BLOCK-27-004-02`；不加 Host command。
 
