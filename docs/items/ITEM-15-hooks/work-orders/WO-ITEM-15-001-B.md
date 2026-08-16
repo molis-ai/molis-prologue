@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-15` / `ACT-ITEM-15-001` 切片 `15-001-B` / `CTR-ITEM-15-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `orderHooksV1`：同一 snapshot 内全序。**不覆盖** registry、bus、filter、fingerprint |
 | 已完成前置 | `WO-ITEM-15-001-A` `done/accepted`。本刀不消费其 outcome 函数 |
@@ -22,7 +22,9 @@
 | `03` HookBus / deliveryKey | **out of scope** |
 | `04` 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻已赋值 hooks 的同步排序。
+**最终验收：`ACCEPT`。** focused 9/9；001-A 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 bus / registry。不得把 001 / 10-002 / 08-004 整页标 ready。重复三元组非法，不靠输入下标冒充全序。
 
 ## 1. 功能与目标
 

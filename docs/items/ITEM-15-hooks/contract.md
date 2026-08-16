@@ -409,7 +409,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 ## CTR-ITEM-15-016 Hook order domain（001-B）
 
-`WO-ITEM-15-001-B` 只拥有 `orderHooksV1` 的 snapshot 全序。不实现 bus 或 registry。
+`WO-ITEM-15-001-B` 已验收 `orderHooksV1` 的 snapshot 全序。不实现 bus 或 registry。
 
 - **Surface：** `packages/sdk/src/hooks/domain/hook-order.ts#orderHooksV1`。无 public export。
 - **输入 / 输出：** closed `{ hooks }` → frozen `{ hooks }`。

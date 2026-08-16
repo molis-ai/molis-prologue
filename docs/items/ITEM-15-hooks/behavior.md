@@ -10,7 +10,7 @@ Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability i
 
 `WO-ITEM-15-001-A` 已验收 Domain outcome × P0 event：PreToolUse 可 rewrite、post 不可 rewrite、P1 event unsupported。bus / receipt / `HOOK_BLOCKED` 政策结果仍归 001 整页。
 
-`WO-ITEM-15-001-B` 只证明 Domain 全序：priority → registrationSequence → id。registry / bus 仍归 001 整页。
+`WO-ITEM-15-001-B` 已验收 Domain 全序：priority → registrationSequence → id。registry / bus 仍归 001 整页。
 
 ## BEH-ITEM-15-003 Cancel 与 timeout
 

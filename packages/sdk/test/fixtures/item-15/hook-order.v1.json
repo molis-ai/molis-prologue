@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-15-012",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "priority-asc",
+      "operation": "order",
+      "input": {
+        "hooks": [
+          { "priority": 10, "registrationSequence": 1, "id": "late" },
+          { "priority": 1, "registrationSequence": 2, "id": "early" }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "ids": ["early", "late"]
+      }
+    },
+    {
+      "id": "same-priority-sequence",
+      "operation": "order",
+      "input": {
+        "hooks": [
+          { "priority": 1, "registrationSequence": 20, "id": "second" },
+          { "priority": 1, "registrationSequence": 5, "id": "first" }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "ids": ["first", "second"]
+      }
+    },
+    {
+      "id": "same-priority-sequence-id",
+      "operation": "order",
+      "input": {
+        "hooks": [
+          { "priority": 1, "registrationSequence": 1, "id": "zeta" },
+          { "priority": 1, "registrationSequence": 1, "id": "alpha" }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "ids": ["alpha", "zeta"]
+      }
+    },
+    {
+      "id": "duplicate-triple",
+      "operation": "order",
+      "input": {
+        "hooks": [
+          { "priority": 1, "registrationSequence": 1, "id": "same" },
+          { "priority": 1, "registrationSequence": 1, "id": "same" }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "HOOK_ORDER_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "empty-list",
+      "operation": "order",
+      "input": { "hooks": [] },
+      "expected": {
+        "status": "ok",
+        "ids": []
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "order",
+      "input": {
+        "hooks": [{ "priority": 1, "registrationSequence": 1, "id": "a" }],
+        "fingerprint": "x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "HOOK_ORDER_INPUT_INVALID"
+      }
+    }
+  ]
+}
