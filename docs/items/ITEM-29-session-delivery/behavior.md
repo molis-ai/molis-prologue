@@ -14,7 +14,7 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-A` 已验收 Domain shape：kind × body/inject 互斥、16 KiB / labels 界、inject 1..64。hop / TTL / fingerprint / journal 仍归 001 整页。
 
-`WO-ITEM-29-001-B` 只证明 Domain 边表：queued→dispatching|cancelled|expired，dispatching→delivered|rejected|cancelled|reconciliation_required，delivered→accepted|rejected|cancelled|expired，accepted→responded|rejected|cancelled|expired；`accepted`/`responded` 仅 `request|handoff`。inject receipt / hop / journal 仍归 001/013。
+`WO-ITEM-29-001-B` 已验收 Domain 边表：queued→dispatching|cancelled|expired，dispatching→delivered|rejected|cancelled|reconciliation_required，delivered→accepted|rejected|cancelled|expired，accepted→responded|rejected|cancelled|expired；`accepted`/`responded` 仅 `request|handoff`。inject receipt / hop / journal 仍归 001/013。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 

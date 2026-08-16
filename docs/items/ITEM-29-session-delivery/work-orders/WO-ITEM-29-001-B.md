@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-B` / `CTR-ITEM-29-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `classifyDeliveryTransitionV1`：闭集边表 × kind occupancy。**不覆盖** hop、TTL、fingerprint、journal、inject receipt |
 | 已完成前置 | 无产品代码前置。只读合同边表与 CTR-ITEM-29-004 的 `DELIVERY_TRANSITION_INVALID`。不调用 001-A |
@@ -22,7 +22,9 @@
 | `03` inject_items Session injection receipt | **out of scope**（服务层事实，不进本刀） |
 | `04` 10-002 / 08-004 / 29-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `{ from, to, kind }` 同步分类。
+**最终验收：`ACCEPT`。** focused 9/9；001-A 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 hop / journal / inject receipt / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。`inject_items` 的 `dispatching → delivered` 不接收 receipt 字段。
 
 ## 1. 功能与目标
 

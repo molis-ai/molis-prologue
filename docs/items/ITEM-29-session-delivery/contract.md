@@ -313,7 +313,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 ## CTR-ITEM-29-015 State transition domain（001-B）
 
-`WO-ITEM-29-001-B` 只拥有 `classifyDeliveryTransitionV1` 的边表 × kind occupancy。不实现 hop、journal 或 inject receipt。
+`WO-ITEM-29-001-B` 已验收 `classifyDeliveryTransitionV1` 的边表 × kind occupancy。不实现 hop、journal 或 inject receipt。
 
 - **Surface：** `packages/sdk/src/delivery/domain/state-transition.ts#classifyDeliveryTransitionV1`。无 public export。
 - **输入 / 输出：** closed `{ from, to, kind }` → frozen `{ from, to, kind }`。
