@@ -1100,7 +1100,7 @@ malformed factory/options/method input、null或primitive callback identity、un
 
 ### CTR-ITEM-06-013 Prepare-freeze persist application（005-B）
 
-`WO-ITEM-06-005-B` 冻结 `createProductFunctionPrepareFreezePersist`：005-A 计划经已有 `freeze()` persist Function 1 + Contract 2。capability digest 只由 factory 注入。不改 `freeze-service.ts`。
+`WO-ITEM-06-005-B` 已验收 `createProductFunctionPrepareFreezePersist`：005-A 计划经已有 `freeze()` persist Function 1 + Contract 2。capability digest 只由 factory 注入。不改 `freeze-service.ts`。
 
 - **Surface：** `packages/sdk/src/kernel/admin/prepare-freeze-persist.ts#createProductFunctionPrepareFreezePersist`。无 public export。
 - **输入 / 输出：** closed 十键 → frozen `{ functionReceipt, contractReceipt }`。

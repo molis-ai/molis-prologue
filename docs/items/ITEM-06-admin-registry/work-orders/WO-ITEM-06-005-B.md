@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-06` / `ACT-ITEM-06-005` 切片 `06-005-B` / `CTR-ITEM-06-013` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `persistProductFunctionPrepareFreezeBundlesV1`：005-A 计划 → 两次已有 `freeze()`（Function 1 + Contract 2）。**不覆盖** callContext、resolveForUse、008 / 010 / 05-007 整页 |
 | 已完成前置 | `WO-ITEM-06-005` / `005-A` / `WO-ITEM-04-004-F` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` capability digest 由 App 传入 | **closed as design**（factory 注入；persist 输入禁止该键） |
 | `04` 05-007 / 06-008 / 06-010 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 008 / 010 整页标 ready。不改 `freeze-service.ts`。
+**最终验收：`ACCEPT`。** focused 8/8；005-A 回归 6/6；005 freeze-service 回归 16/16；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 008 / 010 整页仍 blocked。
+
+**已完成。** 不得把 007 / 008 / 010 整页标 ready。不改 `freeze-service.ts`。
 
 ## 1. 功能与目标
 
