@@ -6,7 +6,7 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-006-D` 已验收 Domain retry override：`timeouts|budget|model_selection`。未知字面为 `FUNCTION_RETRY_OVERRIDE_INVALID`。数组 / 顺序 / digest 仍归 006。不得把 007 整页标 ready。
 
-`WO-ITEM-05-007-A` 只证明 Domain prepare-key 预像：closed `{ ownerNamespaceDigest, idempotencyKey }` → `prepareKeyDigest` + `pfop:`/`pfat:`/`pfin:` id。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。prepare / Ports / Host 仍归 007。不得把 007 整页标 ready。
+`WO-ITEM-05-007-A` 已验收 Domain prepare-key 预像：closed `{ ownerNamespaceDigest, idempotencyKey }` → `prepareKeyDigest` + `pfop:`/`pfat:`/`pfin:` id。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。prepare / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

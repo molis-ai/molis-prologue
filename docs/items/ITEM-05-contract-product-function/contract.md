@@ -873,7 +873,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-018 Prepare-key domain（007-A）
 
-`WO-ITEM-05-007-A` 只拥有 `digestProductFunctionPrepareKeyV1` 的 §4.3 prepare-key / derived-id 预像。不实现 prepare、Ports 或 007 整页。
+`WO-ITEM-05-007-A` 已验收 `digestProductFunctionPrepareKeyV1` 的 §4.3 prepare-key / derived-id 预像。不实现 prepare、Ports 或 007 整页。
 
 - **Surface：** `packages/sdk/src/function/domain/prepare-key.ts#digestProductFunctionPrepareKeyV1`。无 public export。
 - **输入 / 输出：** closed `{ ownerNamespaceDigest, idempotencyKey }` → frozen `{ prepareKeyDigest, operationId, attemptId, inputResourceId }`。
