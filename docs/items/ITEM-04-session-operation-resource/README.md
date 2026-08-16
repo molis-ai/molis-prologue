@@ -21,6 +21,7 @@
 | 5 | [WO-ITEM-04-002](./work-orders/WO-ITEM-04-002.md) | `ready` | `done` |
 | 6 | [WO-ITEM-04-003](./work-orders/WO-ITEM-04-003.md) | `ready` | `done` |
 | 7 | [WO-ITEM-04-001-B](./work-orders/WO-ITEM-04-001-B.md) | `ready` | `done` |
+| 7C | [WO-ITEM-04-001-C](./work-orders/WO-ITEM-04-001-C.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-04-004](./work-orders/WO-ITEM-04-004.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
@@ -47,6 +48,8 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 `WO-ITEM-04-003` 已 `ready / done / accepted`：单一Operation aggregate（Attempt内嵌）、Attempt唯一validator、pure transition/projector、terminal/reconcile与安全retry已通过exact 36-case与独立Sol终验。durable idempotency/lease/CAS仍严格留给WO-004。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
+
+`WO-ITEM-04-001-C` 已冻为 `ready / ready`：纯 Domain `classifySessionPersistenceV1`（`ephemeral|encrypted`）。不实现 key destroy / Host。不把 011 整页标 ready。
 
 `WO-ITEM-04-004` 已 `ready / done / accepted`：exact四文件实现、focused `32/32`、WO-003回归`42/42`、ITEM-02 Atomic/Lease/Clock回归`40/40`、strict/source/fixture/scoped diff七门及独立Sol final review均通过，Blocker/P1/P2=`0/0/0`。唯一`operation.aggregate`、embedded durable facts、one-Clock/one-Domain/max-one-CAS、cross-runtime Lease、response-loss replay、old-fence拒绝、literal 24-case oracle与8/8 relation mutants均已闭合。
 

@@ -1078,7 +1078,7 @@ malformed factory/options/method input、null或primitive callback identity、un
 
 ### CTR-ITEM-06-011 Delete-capability domain（004-B）
 
-`WO-ITEM-06-004-B` 只拥有 `classifyAdminDeleteCapabilityV1` 的二字面。不实现 `DELETE_NOT_ALLOWED` 应用语义或 Host。
+`WO-ITEM-06-004-B` 已验收 `classifyAdminDeleteCapabilityV1` 的二字面。不实现 `DELETE_NOT_ALLOWED` 应用语义或 Host。
 
 - **Surface：** `packages/sdk/src/kernel/admin/delete-capability.ts#classifyAdminDeleteCapabilityV1`。无 public export。
 - **输入 / 输出：** closed `{ capability }` → frozen `{ capability }`。

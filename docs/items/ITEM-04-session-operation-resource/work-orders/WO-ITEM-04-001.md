@@ -14,6 +14,8 @@
 | 冻结设计版本 | ITEM-04 plan `1.0.0-rc.3`；contract `1.0.0-rc.3`；behavior `1.0.0-rc.3` |
 | Work Order 设计版本 | `session-core-rc.4`；只修正只读验收入口与 zero-drift preflight |
 
+独立切片 [`WO-ITEM-04-001-C`](./WO-ITEM-04-001-C.md) 只做 `SessionPersistence` 二字面。本页状态不变。不得把 011 整页标 ready。
+
 ## 1. 功能与目标
 
 交付 Session 的唯一纯 Domain core，使 App 在不暴露 owner、密钥、Store 或系统时间的前提下，能够得到 owner-bound、immutable、可供后续 CAS repository 持久化的 Session record，并能以同一状态机提出 archive/restore/key-first purge transition。
