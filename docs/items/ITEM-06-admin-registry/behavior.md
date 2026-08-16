@@ -8,6 +8,8 @@ Behavior version：`1.0.0-rc.18`。
 
 `WO-ITEM-06-005-A` 已验收 Domain ProductFunction freeze 计划：Function 1 entry + Contract 2 distinct 且按 id code-unit/revision 排序。形状非法为 `ADMIN_INPUT_INVALID`。persist / capability digest 仍归 005。不得把 007 / 008 / 010 整页标 ready。
 
+`WO-ITEM-06-005-B` 冻结 Application 1+2 freeze persist：closed 十键 → 两次已有 `freeze()`。capability digest 只由 factory 注入。形状非法为 `ADMIN_INPUT_INVALID`。不改 `freeze-service.ts`。callContext / 007 / 008 / 010 整页仍归后继。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-06-001 | Happy path | typed create→exact get/fixed-raw-order list→update→delete；registration从完整next definition投影live state | revision 单调；可选factory-fixed projection只产生`active\|disabled`并允许domain reducer驱动双向state变化；resource row只用唯一`AdminStoredRecord live\|tombstone` codec；record/snapshot/tombstone deep-frozen，所有canonical `Uint8Array`仅detached copy且无shared buffer；list每次恰好投影一个Host raw page并跳过tombstone，filter canonical bytes最多65536、summary最多524288，原样保留snapshot digest/next cursor；shared-ledger receipt ref exact、tombstone minimal；audit projection可异步 |

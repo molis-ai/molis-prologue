@@ -1066,6 +1066,7 @@ malformed factory/options/method input、null或primitive callback identity、un
 | CTR-ITEM-06-010 | delete-policy domain（004-A） | closed `{ policy }` → frozen `{ policy }`；`preserve_frozen_snapshot\|revoke_on_next_use\|deny_while_referenced` | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-008`；后继 004 evaluator | `1`；reference count / 008 整页进入本切片为 breaking |
 | CTR-ITEM-06-011 | delete-capability domain（004-B） | closed `{ capability }` → frozen `{ capability }`；`enabled\|disabled` | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-009`；后继 004 delete service | `1`；DELETE_NOT_ALLOWED 应用语义 / 008 整页进入本切片为 breaking |
 | CTR-ITEM-06-012 | prepare-freeze-plan domain（005-A） | closed 六键 → Function 1 + Contract 2 distinct sorted entries | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-010`；后继 freeze Port | `1`；persist / capability digest / 007 整页进入本切片为 breaking |
+| CTR-ITEM-06-013 | prepare-freeze persist application（005-B） | closed 十键 → 两次已有 `freeze()`；Function 1 + Contract 2 | `ADMIN_INPUT_INVALID`；其余转发 `freeze()` | focused `FX-ITEM-06-011`；后继 05-007 freeze Port | `1`；改 freeze-service / callContext / 007 整页进入本切片为 breaking |
 
 ### CTR-ITEM-06-010 Delete-policy domain（004-A）
 
@@ -1096,6 +1097,16 @@ malformed factory/options/method input、null或primitive callback identity、un
 - **稳定错误：** `ADMIN_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-06-010`。后继 freeze Port。
 - **版本：** `1`。persist / capability digest / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-06-013 Prepare-freeze persist application（005-B）
+
+`WO-ITEM-06-005-B` 冻结 `createProductFunctionPrepareFreezePersist`：005-A 计划经已有 `freeze()` persist Function 1 + Contract 2。capability digest 只由 factory 注入。不改 `freeze-service.ts`。
+
+- **Surface：** `packages/sdk/src/kernel/admin/prepare-freeze-persist.ts#createProductFunctionPrepareFreezePersist`。无 public export。
+- **输入 / 输出：** closed 十键 → frozen `{ functionReceipt, contractReceipt }`。
+- **稳定错误：** `ADMIN_INPUT_INVALID`；其余转发 `freeze()`。
+- **Mock / 消费方：** focused `FX-ITEM-06-011`。后继 05-007 freeze Port。
+- **版本：** `1`。改 freeze-service / callContext / 007 整页进入本切片为 breaking。
 
 ### CTR-ITEM-06-009 ACT-ITEM-06-009 write-owner gate
 
