@@ -6,7 +6,7 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-A` 已验收 Domain tags：最多 64 项、各 UTF-8 ≤128、无 NUL。content 16 KiB / scope / fingerprint 仍归 001 整页。
 
-`WO-ITEM-19-001-B` 只证明 Domain `limit 1..200`。cursor / ranking / fingerprint 仍归 001 整页。
+`WO-ITEM-19-001-B` 已验收 Domain `limit 1..200`。cursor / ranking / fingerprint 仍归 001 整页。
 
 ### BEH-ITEM-19-001 — happy path
 

@@ -601,7 +601,7 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-013 Memory query limit domain（001-B）
 
-`WO-ITEM-19-001-B` 只拥有 `validateMemoryQueryLimitV1` 的 `1..200`。不实现 cursor、ranking 或 fingerprint。
+`WO-ITEM-19-001-B` 已验收 `validateMemoryQueryLimitV1` 的 `1..200`。不实现 cursor、ranking 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/memory/domain/query-limit.ts#validateMemoryQueryLimitV1`。无 public export。
 - **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
