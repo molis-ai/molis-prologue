@@ -2665,6 +2665,35 @@ interface AppDataPurgeHeadersReceiptV1 {
 | `NEG-03-revision` | expectedRevision 错 | `APP_DATA_REVISION_CONFLICT`；行仍在 |
 | `NEG-04-cross-collection` | record 属于别的 collection id | `APP_DATA_RECORD_INVALID`；行仍在 |
 
+#### 0.7.6 ACT-ITEM-27-007-D portability `getLive`
+
+本小节把 007 `exportInventory` / `importMetadata` / `purgeHeaders` 的 collection 闸换成 `getLive`。不改 FX-012/017/018。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| `collections.get` on export/import/purge | **换成** `getLive` |
+| FX-012/017/018 | **禁止改** |
+| ResultResource / 008 | **out of scope** |
+
+##### 控制顺序
+
+1. `requireReadyMetadataCollection*` 调 `collections.getLive`。deps Pick 含 `getLive`。
+2. 其余步骤逐字 §0.7.2 / §0.7.4.2 / §0.7.5.2。
+3. bump 后 stale collection revision 不再 `COLLECTION_NOT_FOUND`。
+
+##### `FX-ITEM-27-027`
+
+路径：`packages/sdk/test/item-27/fixtures/portability-get-live-v1.json`。`fixtureId==="FX-ITEM-27-027"`。
+
+| id | op | given | expected |
+|---|---|---|---|
+| `CAS-01-export-after-bump` | exportInventory | ready-def01 + live v1 + bump | stale collectionRef export ok；`exportedCount=1` |
+| `CAS-02-purge-after-bump` | purgeHeaders | 同上 | stale ref purge ok；之后 get=null |
+| `NEG-01-import-v1-metadata` | importMetadata | ready-def01 升到 v2 | 缺 `migrated` → `APP_DATA_RECORD_INVALID` 或同等 schema 闸；不是 `NOT_FOUND` |
+| `NEG-02-extra-key` | exportInventory | extra | `APP_DATA_RECORD_INVALID` |
+
 ### 0.9.1 ACT-ITEM-27-009-A source-internal application module
 
 本小节冻结内部装配 factory。不进入 `@prologue/sdk`，不写 `composition/app-data-module.ts`，不装配 SecureContent（缺 Host port）。

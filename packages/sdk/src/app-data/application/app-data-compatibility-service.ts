@@ -92,7 +92,7 @@ export interface AppDataCompatibilityServiceDepsV1 {
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
   readonly clock: ClockPort;
-  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "getLive" | "inspect">;
 }
 
 export type AppDataCompatibilityFenceStateV1 = "open" | "migration_required" | "incompatible";
@@ -659,7 +659,7 @@ export function createAppDataCompatibilityService(
   async function requireReadyCollection(
     collectionRef: ExactRef<"app-data-collection">,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
-    const current = await collections.get(collectionRef);
+    const current = await collections.getLive(collectionRef);
     if (current.status === "error") return current;
     if (current.value.snapshot.state === "registered") {
       return errorApplication(createAppDataApplicationError("APP_DATA_ATTACHMENT_MISSING"));

@@ -140,6 +140,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 `createAppDataPortabilityService.purgeHeaders` 对点名 metadata record 做 `store.commit(value=null)`。003 tombstone 只是 application 行；本刀之后 get=null、export 不再列出。无 key，`keyDestroyed=true`。不改 collection Admin。中途未知 → `APP_DATA_PURGE_UNCERTAIN`。控制顺序见 Contract §0.7.5.2。
 
+### 1.9.3 ACT-ITEM-27-007-D portability getLive
+
+`exportInventory` / `importMetadata` / `purgeHeaders` 改走 `getLive`。bump 后 stale collection revision 不再 `NOT_FOUND`。控制顺序见 §0.7.6。
+
 ### 1.3.1 ACT-ITEM-27-002-B collection Admin delete
 
 `purgeCollection` 在 header 计数为 0 时把 collection Admin 行 tombstone。仍有 header → `APP_DATA_COLLECTION_INCOMPATIBLE`。使用 Memory `AdminReferenceTruthAdapter` 清点同一 store 的 `app-data-record`；禁止 no-active factory；不得声称 Host 跨行事务。控制顺序见 §0.2.5.2。

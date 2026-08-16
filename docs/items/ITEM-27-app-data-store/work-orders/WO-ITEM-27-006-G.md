@@ -7,13 +7,15 @@
 | Item / Action | `ITEM-27` / `ACT-ITEM-27-006` 第七刀（isolate/repair getLive） |
 | Design anchor / revision | `app-data-isolate-repair-get-live-v1` / `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | §0.6.10；CTR-006/009；BEH-011 + §1.8.5 |
 | 前置 | 006 / 006-C / 006-F / 002-C `done/accepted` |
 | 迁移分类 | `借鉴` 006-F getLive + 006 isolate/repair；vendor copy=`0` |
 
-**可开始开发。** 不得改 FX-011 / FX-014。不得把 27-008 / 27-009 整页标 ready。
+**最终验收：`ACCEPT`。** focused 7/7；006/014/006-F 回归 28/28；主 Session scoped self-review Blocker/P1=`0/0`。无 Operation。
+
+**已完成。** 不得改 FX-011 / FX-014。不得把 27-008 / 27-009 整页标 ready。
 
 ## 0. Blockers
 
