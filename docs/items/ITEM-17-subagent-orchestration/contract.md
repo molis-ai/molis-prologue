@@ -211,13 +211,23 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ## CTR-ITEM-17-024 Subagent result-outcome domain（001-F）
 
-`WO-ITEM-17-001-F` 只拥有 `classifySubagentResultOutcomeV1` 的四字面。不实现 envelope persist 或 redaction。
+`WO-ITEM-17-001-F` 已验收 `classifySubagentResultOutcomeV1` 的四字面。不实现 envelope persist 或 redaction。
 
 - **Surface：** `packages/sdk/src/subagent/domain/result-outcome.ts#classifySubagentResultOutcomeV1`。无 public export。
 - **输入 / 输出：** closed `{ outcome }` → frozen `{ outcome }`。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-018`。后继 005 parent result。
 - **版本：** `1`。persist/redaction/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-17-025 Synthesis result-state domain（001-G）
+
+`WO-ITEM-17-001-G` 只拥有 `classifySynthesisResultStateV1` 的三字面。不实现 synthesis I/O 或 board。
+
+- **Surface：** `packages/sdk/src/subagent/domain/synthesis-result-state.ts#classifySynthesisResultStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-019`。后继 013 synthesis。
+- **版本：** `1`。synthesis I/O/board/001 整页进入本切片为 breaking。
 
 ## 完整 public / port signatures
 
@@ -442,7 +452,7 @@ interface BranchReceipt {
 
 interface SynthesisResult {
   ref: ExactRef<"synthesis-result">;
-  state: "completed" | "failed" | "reconciliation_required";
+  state: "completed" | "failed" | "reconciliation_required"; // P1 Domain classifySynthesisResultStateV1({ state })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
   outputRef?: ExactRef<"result-resource">;
   consumedChildRefs: readonly ExactRef<"subagent-run">[];
   missingAssignmentRefs: readonly ExactRef<"task-assignment">[];
