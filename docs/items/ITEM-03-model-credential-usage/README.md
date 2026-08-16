@@ -36,10 +36,11 @@
 | 12C | [WO-ITEM-03-009-C](./work-orders/WO-ITEM-03-009-C.md) | `ready` | `done` |
 | 13 | [WO-ITEM-03-009](./work-orders/WO-ITEM-03-009.md) | `ready` | `done` |
 | 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `incomplete` | `blocked` |
-| 14A | [WO-ITEM-03-010-A](./work-orders/WO-ITEM-03-010-A.md) | `ready` | `ready` |
+| 14A | [WO-ITEM-03-010-A](./work-orders/WO-ITEM-03-010-A.md) | `ready` | `done` |
 | 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
+| 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `ready` |
 | 18 | [WO-ITEM-03-014](./work-orders/WO-ITEM-03-014.md) | `incomplete` | `blocked` |
 | 19 | [WO-ITEM-03-015](./work-orders/WO-ITEM-03-015.md) | `incomplete` | `blocked` |
 | 20 | [WO-ITEM-03-016](./work-orders/WO-ITEM-03-016.md) | `incomplete` | `blocked` |
@@ -84,13 +85,15 @@
 
 `WO-ITEM-03-010` 已按 accepted WO-008、WO-009 与 ITEM-04 `WO-004/005/007/004-B` 收口消费缝：只走 `prepare` / `prepareAttempt` / `markDispatched`，不发明 `beginAttempt`/`recordGuardDigest`/incremental sink；options/output-mode/Clock/FX 与 `VAL-ITEM-03-041～045` 已上收。仍为 `incomplete / blocked`：ITEM-14 Tool freeze、ACT-012 两阶段 streaming transport 无 producer。不得在本WO创建第二Operation/Event/Resource/Tool owner、直接联网或用JS latch/Map补持久化语义。
 
-`WO-ITEM-03-010-A` 已冻为 `ready / ready`：只做空 tools 的 Domain `preflightModelCallOptionsV1`。不把 010 整页标 ready。
+`WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 
 `WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：现有CTR-004仍是一阶段dispatch，WO12-005/006未冻结network enforcement，ITEM-02固定16-command Host没有network capability/typed bridge/ACL，P0 built-in route/auth与compatible locator姿态未决，Credential token/Attempt fence/native ledger/stream wire也没有accepted source fixed point。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
 
 `WO-ITEM-03-013` 已完成P0 immutable usage/cost逐任务审计并写出token与cost分离的closed receipt、frozen pricing与bigint half-up算法、append-once repository/codec、deterministic ref/preimage、terminal binding顺序、crash/response-loss矩阵、FX-008与focused命令，但仍为 `incomplete / blocked`：当前Plan把terminal后append与ITEM-04 terminal原子usage refs写成循环，WO04-004未冻结revision/terminal source，WO06-003只读Admin query不是usage append owner，CTR-005缺time/digest/pricing/codec，WO008无frozen price，ITEM11 estimated observation和one-Attempt ledger也未形成accepted source fixed point。不得把Usage注册成Admin资源、Application direct Store、读取current Model价格、以float/0表示unknown、terminal后回写Attempt或让未绑定receipt进入Budget/query。
+
+`WO-ITEM-03-013-A` 已冻为 `ready / ready`：只做 Domain `prepareUsageCostV1`。不把 013 整页标 ready。
 
 `WO-ITEM-03-014` 已完成P0 Model availability逐任务审计并写出configuration-readiness边界、closed五态/reason/digest、单raw-page bounded parallel、Clock/cursor/error优先级、restart/race矩阵、exact 42-case FX-010与focused命令，但仍为 `incomplete / blocked`：WO008没有无session/无bundle的readiness source，CTR-ITEM-06-006没有零lease/callback的read-only attachment inspect，CTR-007的open reason/P1 diagnostic/states cursor binding与Plan四文件/Clock/focused gate尚未收敛。不得用resolution/attachment lease探活、创建availability cache/第二cursor/registry、执行network diagnostic或把unknown/last-known-good当ready。
 

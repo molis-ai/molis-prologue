@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "empty-tools-defaults",
+      "input": {
+        "options": {},
+        "toolDefinitions": []
+      },
+      "expected": { "kind": "receipt" }
+    },
+    {
+      "id": "temperature-ok",
+      "input": {
+        "options": { "temperature": 0.5 },
+        "toolDefinitions": []
+      },
+      "expected": { "kind": "receipt" }
+    },
+    {
+      "id": "temperature-out-of-range",
+      "input": {
+        "options": { "temperature": 1.5 },
+        "modelTemperature": { "min": 0, "max": 1 },
+        "adapterTemperature": { "min": 0, "max": 1 }
+      },
+      "expected": { "code": "MODEL_OPTION_UNSUPPORTED" }
+    },
+    {
+      "id": "max-tokens-over-budget",
+      "input": {
+        "options": { "maxOutputTokens": 100 },
+        "budget": { "maxOutputTokens": 50 }
+      },
+      "expected": { "code": "MODEL_OPTION_UNSUPPORTED" }
+    },
+    {
+      "id": "required-tool-on-empty",
+      "input": {
+        "options": { "toolChoice": { "kind": "required" } },
+        "toolDefinitions": []
+      },
+      "expected": { "code": "MODEL_TOOL_CHOICE_UNAVAILABLE" }
+    },
+    {
+      "id": "nonempty-definitions",
+      "input": {
+        "options": {},
+        "toolDefinitions": [{ "name": "search" }]
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "unsupported-seed",
+      "input": {
+        "options": { "seed": 1 },
+        "modelSeed": false,
+        "adapterSeed": false
+      },
+      "expected": { "code": "MODEL_OPTION_UNSUPPORTED" }
+    },
+    {
+      "id": "stop-too-long",
+      "input": {
+        "options": {},
+        "stopUtf8Bytes": 1025
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "options": {},
+        "owner": "no"
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    }
+  ]
+}

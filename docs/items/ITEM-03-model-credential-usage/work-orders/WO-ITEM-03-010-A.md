@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-010` 切片 `03-010-A` / `CTR-ITEM-03-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 010 §4.3 空 tools + options 闭集；BEH-ITEM-03-021 的 unsupported/range/empty-tool 切片。**不覆盖** 非空 Tool freeze、Operation、transport |
 | 已完成前置 | `WO-ITEM-03-001`～`009`、`007-A`、`008` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 非空 `FrozenModelToolBundleV1` | **out of scope** |
 | `04` ITEM-04 Operation / 012 transport | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-010。
+**最终验收：`ACCEPT`。** focused 12/12；009 `multipart-input` 18/18；allowlist tsc 0；scoped architecture 0 finding。主 Session scoped self-review Blocker/P1=`0/0`。010 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 Operation / transport / 非空 Tool。不得把 010 整页标 ready。
 
 ## 1. 功能与目标
 

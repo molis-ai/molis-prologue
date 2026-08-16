@@ -1139,16 +1139,6 @@ export interface ModelOptionResolutionReceipt {
   readonly unsupportedFields: readonly string[];
 }
 
-### CTR-ITEM-03-016 Empty-tools option preflight（010-A）
-
-`WO-ITEM-03-010-A` 只拥有纯 Domain `preflightModelCallOptionsV1`。不创建 Operation，不调用 ITEM-14，不实现 transport。
-
-- **Surface：** `packages/sdk/src/model/domain/model-call.ts#preflightModelCallOptionsV1`。无 public export。
-- **输入 / 输出：** closed options + 空 `toolDefinitions` + Model/adapter capability → frozen `ModelOptionResolutionReceipt`。空 tools 的 effective `toolChoice` 固定 `{kind:"none"}`，`parallelToolCalls=false`。
-- **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_OPTION_UNSUPPORTED`、`MODEL_TOOL_CHOICE_UNAVAILABLE`。
-- **Mock / 消费方：** focused `FX-ITEM-03-016` Domain 行。后继 010 application。
-- **版本：** `1`。非空 Tool 或 dispatch 进入本切片为 breaking。
-
 export interface ModelCallStartInput<T> {
   readonly sessionRef: ExactRef<"session">;
   readonly resolution: ModelResolutionReceipt;
@@ -1399,6 +1389,26 @@ export interface UsageSummary {
   readonly unknownCostCount: number;
 }
 ```
+
+### CTR-ITEM-03-016 Empty-tools option preflight（010-A）
+
+`WO-ITEM-03-010-A` 只拥有纯 Domain `preflightModelCallOptionsV1`。不创建 Operation，不调用 ITEM-14，不实现 transport。
+
+- **Surface：** `packages/sdk/src/model/domain/model-call.ts#preflightModelCallOptionsV1`。无 public export。
+- **输入 / 输出：** closed options + 空 `toolDefinitions` + Model/adapter capability → frozen `ModelOptionResolutionReceipt`。空 tools 的 effective `toolChoice` 固定 `{kind:"none"}`，`parallelToolCalls=false`。
+- **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_OPTION_UNSUPPORTED`、`MODEL_TOOL_CHOICE_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-03-016` Domain 行。后继 010 application。
+- **版本：** `1`。非空 Tool 或 dispatch 进入本切片为 breaking。
+
+### CTR-ITEM-03-017 Usage cost Domain（013-A）
+
+`WO-ITEM-03-013-A` 只拥有纯 Domain `prepareUsageCostV1`。不写 Store，不 settle Attempt，不读 current Model。
+
+- **Surface：** `packages/sdk/src/model/domain/usage.ts#prepareUsageCostV1`。无 public export。
+- **输入 / 输出：** closed `{ tokenUsage, pricing? }` → frozen `UsageCostV1`。unknown 的 `amountMicros` 为 `null`。
+- **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。cost unknown 不是错误。
+- **Mock / 消费方：** focused `FX-ITEM-03-008` Domain 行。后继 013 repository。
+- **版本：** `1`。Store / settle 进入本切片为 breaking。
 
 `ModelMessageInputPartV1`与`ModelMessageInputV1`是accepted public-shaped untrusted declaration schema 1。语义owner仍为ITEM-03；唯一物理source是`packages/sdk/src/kernel/model-input.ts`。Source始终精确named export三个type且不修改package root/subpath，最终public package投影仍归WO-ITEM-03-019。ITEM-05 `prompt-builder.ts`与Product Function只能direct type-import kernel owner；不得重声明alias、复制union/grammar、保留旧path shim或import resolved/resource-binding metadata。
 
