@@ -8,7 +8,7 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-001-B` 已验收 Domain `limit 1..500`。afterCursor / subscribe / DAG 仍归 001/002。
 
-`WO-ITEM-09-001-C` 只证明 Domain `plan|build`。`ask/debug` 为 `MODE_UNAVAILABLE`。Host/Policy 求交 / Exit Plan 仍归 004/005。
+`WO-ITEM-09-001-C` 已验收 Domain `plan|build`。`ask/debug` 为 `MODE_UNAVAILABLE`。Host/Policy 求交 / Exit Plan 仍归 004/005。
 
 ## 2. Behavior matrix
 

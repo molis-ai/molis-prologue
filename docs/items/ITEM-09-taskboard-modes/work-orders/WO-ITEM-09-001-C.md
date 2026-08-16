@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-09` / `ACT-ITEM-09-001` 切片 `09-001-C` / `CTR-ITEM-09-012` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | 纯 Domain `classifyP0ExecutionModeV1`：闭集 `{ mode }`。**不覆盖** Host/Policy 求交、Exit Plan、ask/debug profile |
 | 已完成前置 | `WO-ITEM-09-001-A` / `001-B` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` Exit Plan / ITEM-10 Pending | **out of scope** |
 | `04` 10-002 / 08-004 / 09-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `{ mode }` 同步分类。
+**最终验收：`ACCEPT`。** focused 8/8；001-A 回归 9/9；001-B 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 Host/Policy 求交 / Exit Plan / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。`ask` / `debug` 一律 `MODE_UNAVAILABLE`，不发明 `MODE_INVALID`。
 
 ## 1. 功能与目标
 

@@ -152,7 +152,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 ## CTR-ITEM-09-012 P0 execution mode domain（001-C）
 
-`WO-ITEM-09-001-C` 只拥有 `classifyP0ExecutionModeV1` 的 `plan|build`。不实现 Host/Policy 求交或 Exit Plan。
+`WO-ITEM-09-001-C` 已验收 `classifyP0ExecutionModeV1` 的 `plan|build`。不实现 Host/Policy 求交或 Exit Plan。
 
 - **Surface：** `packages/sdk/src/taskboard/domain/execution-mode.ts#classifyP0ExecutionModeV1`。无 public export。
 - **输入 / 输出：** closed `{ mode }` → frozen `{ mode }`。
