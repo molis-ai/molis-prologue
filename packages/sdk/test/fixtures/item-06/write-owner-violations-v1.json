@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-06-006",
+  "graph": {
+    "kinds": [
+      {
+        "kind": "model",
+        "ownerItem": "ITEM-03",
+        "writeOwner": "packages/sdk/src/model/admin-registration.ts",
+        "delegates": []
+      },
+      {
+        "kind": "credential",
+        "ownerItem": "ITEM-03",
+        "writeOwner": "packages/sdk/src/model/admin-registration.ts",
+        "delegates": []
+      },
+      {
+        "kind": "permission-rule-set",
+        "ownerItem": "ITEM-12",
+        "writeOwner": "packages/sdk/src/policy/admin-registration.ts",
+        "delegates": []
+      },
+      {
+        "kind": "tool",
+        "ownerItem": "ITEM-14",
+        "writeOwner": "packages/sdk/src/tool/admin-registration.ts",
+        "delegates": []
+      },
+      {
+        "kind": "app-data-collection",
+        "ownerItem": "ITEM-27",
+        "writeOwner": "packages/sdk/src/app-data/admin-registration.ts",
+        "delegates": [
+          "packages/sdk/src/app-data/application/memory-collection-reference-truth.ts"
+        ]
+      },
+      {
+        "kind": "contract",
+        "ownerItem": "ITEM-05",
+        "writeOwner": "packages/sdk/src/function/adapters/contract-admin-repository.ts",
+        "delegates": []
+      }
+    ],
+    "genericWriters": [
+      "packages/sdk/src/kernel/admin/mutation-service.ts",
+      "packages/sdk/src/kernel/admin/delete-service.ts"
+    ],
+    "kitWriters": [
+      "packages/sdk/src/testing/admin-conformance.ts",
+      "packages/sdk/src/testing/admin-fixtures.ts"
+    ]
+  },
+  "cases": [
+    {
+      "id": "CAS-01-owner-ok",
+      "from": "packages/sdk/src/app-data/admin-registration.ts",
+      "importedName": "createAdminMutationService",
+      "isTypeOnly": false,
+      "expected": { "status": "allow" }
+    },
+    {
+      "id": "CAS-02-type-only",
+      "from": "packages/sdk/src/model/domain/model.ts",
+      "importedName": "AdminMutationReceipt",
+      "isTypeOnly": true,
+      "expected": { "status": "allow" }
+    },
+    {
+      "id": "CAS-03-delegate-ok",
+      "from": "packages/sdk/src/app-data/application/memory-collection-reference-truth.ts",
+      "importedName": "createAdminDeleteService",
+      "isTypeOnly": false,
+      "expected": { "status": "allow" }
+    },
+    {
+      "id": "NEG-01-compat-bypass",
+      "from": "packages/sdk/src/compat/adeptify-registry.ts",
+      "importedName": "createAdminMutationService",
+      "isTypeOnly": false,
+      "expected": { "status": "deny", "code": "WRITE_OWNER_BYPASS" }
+    },
+    {
+      "id": "NEG-02-tool-execute-bypass",
+      "from": "packages/sdk/src/tool/application/tool-execute.ts",
+      "importedName": "createAdminMutationService",
+      "isTypeOnly": false,
+      "expected": { "status": "deny", "code": "WRITE_OWNER_BYPASS" }
+    },
+    {
+      "id": "NEG-03-migration-bypass",
+      "from": "packages/sdk/src/migration/adeptify-admin.ts",
+      "importedName": "createAdminDeleteService",
+      "isTypeOnly": false,
+      "expected": { "status": "deny", "code": "WRITE_OWNER_BYPASS" }
+    }
+  ]
+}

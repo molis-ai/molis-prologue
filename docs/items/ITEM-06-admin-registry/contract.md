@@ -1062,6 +1062,43 @@ malformed factory/options/method input、null或primitive callback identity、un
 | CTR-ITEM-06-005 | freeze/read/resolve exact | required session + optional operation exact scope、同kind `1..64` exact refs/fingerprints、trusted capability digest/key；bundle-first业务idempotency + same-order two-pass后形成complete bundle，accepted helper再产生不回填value的Store commit fingerprint并只提交一个immutable AtomicStore bundle row；`readBundle`只恢复原receipt，pre-dispatch `resolveForUse`读取一次current record并按fixed policy签process-local lease；entry只持久化optional full descriptor、不持久callback；ACT-007 required `frozenUse` driver逐字复用read/resolve surface | `ADMIN_INPUT_INVALID`、`IDEMPOTENCY_CONFLICT`、`REF_STALE`、`RESOURCE_TOMBSTONED`、`FINGERPRINT_MISMATCH`、`RESOURCE_DISABLED`、`RESOURCE_REVOKED`、`RESOLUTION_DENIED`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH`、`CONTRACT_MISMATCH`；ITEM-02 Store/Clock errors保持Runtime owner | deterministic AtomicStore/Clock/codec/binding + CTR-006 registry跑同一算法；concrete domain recovery/resolver及Agent/Function/Character/Model/Tool/Skill pre-dispatch consumer；ACT-007只经typed driver观察，不声明Policy/dispatch/Host能力 | bundle/receipt/use schema 1；scope/preimage/two-pass/read/use-linearization/delete-policy/attachment-binding变化breaking；WO-005 source accepted只作为WO-007 execution prerequisite |
 | CTR-ITEM-06-006 | executable attachment | Runtime instance ID + full descriptor（exact ref/key/version/fingerprint）+ opaque non-null object-or-function identity；single process-local registry `attach → resolveUseLease → detach`，identity只用`Object.is`，receipt guard防ABA，restart为空 | `ADMIN_INPUT_INVALID`、`ATTACHMENT_MISSING`、`ATTACHMENT_MISMATCH`、`ATTACHMENT_DUPLICATE`、`CONTRACT_MISMATCH` | production factory + hand-authored restart/race fixture；Contract/Tool/Skill/Hook/Provider及WO-005 pre-dispatch use | protocol 1；descriptor/preimage/error trigger/linearization/lease或detach guard变化breaking；object/function widening兼容existing function consumer；callback/lease never persisted |
 | CTR-ITEM-06-007 | Admin conformance kit | production typed adapter factory + exact registration descriptor + deterministic root/scenario seed + typed fixture；十类scenario经existing service/registry产生machine result；scripted ordered-call self-test固定不可用于domain matrix | `CONFORMANCE_SETUP_INVALID`、`CONTRACT_MISMATCH`、`SECURITY_CLAIM_INVALID`；被测Admin/RuntimeHost errors只作expected oracle且保持原owner | shared harness；14 production registrations + ACT-008 delivery/UI-control N/A assertions/CI；scripted double只自测runner | suite major 1；scenario additions minor；factory input/descriptor/evidence scope/exclusion集合变化breaking/security review |
+| CTR-ITEM-06-009 | current-tree write-owner graph | declared kind→application `writeOwner` + optional `delegates`；value-import `createAdminMutationService` / `createAdminMutationLedger` / `createAdminDeleteService` 只允许 owner/delegate/generic/kit；`import type` 一律允许；不改写源文件；不消费 008 matrix | `WRITE_OWNER_BYPASS`、`WRITE_OWNER_GRAPH_INVALID` | `scripts/check-write-owners.mjs` + `FX-ITEM-06-006`；CI / ITEM-30 只读 | graph schema 1；新增 kind 另开 correction |
+
+### CTR-ITEM-06-009 ACT-ITEM-06-009 write-owner gate
+
+本小节冻结 **当前树** write-owner 图。不实现 008 十四 factory。不自动 rewrite import。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| 008 manifest | **N/A** |
+| 未落地 kind | **out of scope** |
+| type-only import | **允许** |
+| 自动改 import | **禁止** |
+
+##### 当前图
+
+`model` / `credential` → `packages/sdk/src/model/admin-registration.ts`  
+`permission-rule-set` → `packages/sdk/src/policy/admin-registration.ts`  
+`tool` → `packages/sdk/src/tool/admin-registration.ts`  
+`app-data-collection` → `packages/sdk/src/app-data/admin-registration.ts`（delegate：`memory-collection-reference-truth.ts`）  
+`contract` → `packages/sdk/src/function/adapters/contract-admin-repository.ts`  
+generic：`kernel/admin/mutation-service.ts`、`kernel/admin/delete-service.ts`  
+kit：`testing/admin-conformance.ts`、`testing/admin-fixtures.ts`
+
+##### `FX-ITEM-06-006`
+
+路径：`packages/sdk/test/fixtures/item-06/write-owner-violations-v1.json`。`fixtureId==="FX-ITEM-06-006"`。root 恰好 `schemaVersion,fixtureId,graph,cases`。
+
+| id | from | form | expected |
+|---|---|---|---|
+| `CAS-01-owner-ok` | app-data `admin-registration.ts` | value `createAdminMutationService` | allow |
+| `CAS-02-type-only` | model `domain/model.ts` | `import type` receipt | allow |
+| `CAS-03-delegate-ok` | app-data `memory-collection-reference-truth.ts` | value `createAdminDeleteService` | allow |
+| `NEG-01-compat-bypass` | `packages/sdk/src/compat/adeptify-registry.ts` | value factory | `WRITE_OWNER_BYPASS` |
+| `NEG-02-tool-execute-bypass` | `packages/sdk/src/tool/application/tool-execute.ts` | value factory | `WRITE_OWNER_BYPASS` |
+| `NEG-03-migration-bypass` | `packages/sdk/src/migration/adeptify-admin.ts` | value factory | `WRITE_OWNER_BYPASS` |
 
 ## Error、安全与 version invariants
 

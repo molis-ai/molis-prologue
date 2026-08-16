@@ -29,7 +29,7 @@
 | 13 | [WO-ITEM-06-007-A](./work-orders/WO-ITEM-06-007-A.md) | `ready` | `done` |
 | 14 | [WO-ITEM-06-008-A](./work-orders/WO-ITEM-06-008-A.md) | `ready` | `done` |
 | 15 | [WO-ITEM-06-008](./work-orders/WO-ITEM-06-008.md) | `incomplete` | `blocked` |
-| 16 | [WO-ITEM-06-009](./work-orders/WO-ITEM-06-009.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-06-009](./work-orders/WO-ITEM-06-009.md) | `ready` | `done` |
 | 17 | [WO-ITEM-06-010](./work-orders/WO-ITEM-06-010.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -65,3 +65,5 @@ WO-ITEM-06-007-A 窄correction已`ready/done`并accepted：原三个testing文�
 WO-ITEM-06-008-A docs-only topology correction已`ready/done/accepted`：14行矩阵中的ITEM-12行由逐rule `permission-rule`替换为immutable single-row aggregate `permission-rule-set`，owner path仍是ITEM-12的`packages/sdk/src/policy/admin-registration.ts`，delete固定`enabled/revoke_on_next_use`，current no-active declaration资格由`CTR-ITEM-12-006`支撑。该correction没有产品allowlist，不修改generic Kernel或ACT-008 shared matrix文件；ITEM-12 WO-004 exact四文件仍是registration唯一写owner，ACT-008继续等待完整14 factory/N/A前置。
 
 WO-ITEM-06-008 的14 registration + 2 N/A topology、manifest聚合和focused validation也已细化，但仍直接依赖accepted WO-007 production result，以及13个domain owner尚未分配的14个named production factory exports；ITEM-29/31还需把N/A边界写入owner Contract。因此WO-008保持`incomplete/blocked`，不得先提交pending、scripted、手填digest或partial matrix。
+
+`WO-ITEM-06-009` 已 `done/accepted`：current-tree write-owner import 图。focused 4/4，CLI `WRITE_OWNER_OK cases=6 scan=clean`。review Blocker/P1=`0/0`。不消费 008 matrix，不把 008/010 或禁标页标 ready。

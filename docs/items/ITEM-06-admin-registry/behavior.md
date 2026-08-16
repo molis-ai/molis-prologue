@@ -15,6 +15,8 @@ Behavior version：`1.0.0-rc.18`。
 | BEH-ITEM-06-009 | Cursor consistency | page间mutation；raw页含tombstone或filter造成sparse/empty；cursor被改owner/kind/filter/query/stored-record codec/window、tamper、restart、顺序或并发replay | Host immutable raw window始终按`(id code-unit,revision numeric)`继续；tombstone只在当前页跳过，sparse/empty page在`nextCursor`存在时仍可继续；非法/重放token为`CURSOR_INVALID`；ITEM-06无第二cursor/cache或cross-owner/live-row injection |
 | BEH-ITEM-06-010 | Redaction | definition has auth ref/prompt/body/private metadata，filter/cursor 含 caller text | list 只含 domain allowlist summary + Host snapshot digest/opaque cursor；error/tombstone 只含 fingerprint/safe ref；未命中 definition、filter/cursor 原文、owner 不进入 page/error/log |
 | BEH-ITEM-06-011 | Single owner | Admin、Agent Tool、ITEM-30 migration/compat mutate same resource | all call same domain application service/CAS；architecture gate rejects bypass repository |
+
+ACT-ITEM-06-009 把 BEH-011 收成 current-tree import 图：value-import 三个 generic write factory 只允许声明的 `writeOwner` / `delegates` / kernel generic / conformance kit。`import type` 允许。compat / Tool execute / migration 旁路为 `WRITE_OWNER_BYPASS`。脚本不改写源文件，不消费 008 matrix。控制顺序见 CTR-ITEM-06-009。
 | BEH-ITEM-06-012 | Mock/domain parity | each of 14 resource kinds runs kit；delivery/UI-control run negative registration assertion | 14个domain-owned factory必须当次返回`production_adapter/domainMatrixEligible=true`完整result；scripted/手填/partial/stale evidence不能进入matrix；MemoryHost与production Host各自唯一拥有cursor/window且七项Host claim仍exact excluded；N/A不产生registry writer |
 | BEH-ITEM-06-013 | AppData/product boundary | ITEM-27 registers collection and four consumers use product data | only collection definition enters Admin; records/product entities stay ITEM-27/App owner |
 
