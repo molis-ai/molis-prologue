@@ -1478,6 +1478,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-033 | preparation inspect application（004-H） | closed `{ operationRef }` → resume `operation_prepared` + 空 facts；Clock/commit=0 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-043`；后继 05-007 inspect / resume | `1`；callContext / recordStage / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-034 | preparation stage-proposal domain（004-I） | closed 五键 → after 投影；op/attempt rev +1，状态不变 | `OPERATION_INVALID` | focused `FX-ITEM-04-044`；后继 004-J CAS | `1`；CAS / 003 转移表 / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-035 | preparation stage CAS application（004-J） | closed 六键 → 一次 Clock + 一次 CAS 提交 004-I after；第一邻接 rev 3 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE` | focused `FX-ITEM-04-045`；后继 05-007 recordStage | `1`；callContext / 后继三边 / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-036 | preparation stage follow-on CAS（004-K） | 同一方法放开其余三边；currentStage 由已有 stage fact 条数推导 | 同 004-J | focused `FX-ITEM-04-046`；后继 05-007 其余 recordStage | `1`；callContext / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1688,6 +1689,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE`。
 - **Mock / 消费方：** focused `FX-ITEM-04-045`。后继 05-007 `recordStage` Port。
 - **版本：** `1`。callContext / 后继三边 / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-036 Preparation stage follow-on CAS（004-K）
+
+`WO-ITEM-04-004-K` 冻结同一 `recordProductFunctionPreparationStage` 的后继三边。currentStage 由已有 `record-preparation-stage` 条数推导。不改 `transitions.ts`。
+
+- **Surface：** 同一 Application 方法。无 public facade export。
+- **输入 / 输出：** closed 六键 → `OperationMutationReceipt`；四邻接均可。
+- **稳定错误：** 同 CTR-ITEM-04-035。
+- **Mock / 消费方：** focused `FX-ITEM-04-046`。后继 05-007 其余 recordStage。
+- **版本：** `1`。callContext / 007 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 
