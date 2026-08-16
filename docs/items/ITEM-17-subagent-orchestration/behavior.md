@@ -4,7 +4,9 @@
 
 `WO-ITEM-17-001-B` 已验收 Domain wait target `state`：`running|waiting|terminal|unavailable`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。wait I/O / cursor 仍归 015 / 001 整页。
 
-`WO-ITEM-17-001-C` 只证明 Domain synthesis `policy`：`require_all|allow_partial|fail_fast`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。synthesis I/O / board 仍归 013 / 001 整页。
+`WO-ITEM-17-001-C` 已验收 Domain synthesis `policy`：`require_all|allow_partial|fail_fast`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。synthesis I/O / board 仍归 013 / 001 整页。
+
+`WO-ITEM-17-001-D` 只证明 Domain intervention `permissionImpact`：`none|narrowing`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。intervention persist / fingerprint 仍归 011 / 001 整页。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 

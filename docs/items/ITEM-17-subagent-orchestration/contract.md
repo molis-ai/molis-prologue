@@ -181,13 +181,23 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ## CTR-ITEM-17-021 Synthesis policy domain（001-C）
 
-`WO-ITEM-17-001-C` 只拥有 `classifySynthesisPolicyV1` 的三字面。不实现 synthesis I/O 或 board。
+`WO-ITEM-17-001-C` 已验收 `classifySynthesisPolicyV1` 的三字面。不实现 synthesis I/O 或 board。
 
 - **Surface：** `packages/sdk/src/subagent/domain/synthesis-policy.ts#classifySynthesisPolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ policy }` → frozen `{ policy }`。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-015`。后继 013 synthesis。
 - **版本：** `1`。synthesis I/O/board/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-17-022 Intervention permission-impact domain（001-D）
+
+`WO-ITEM-17-001-D` 只拥有 `classifyInterventionPermissionImpactV1` 的二字面。不实现 intervention persist 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/subagent/domain/permission-impact.ts#classifyInterventionPermissionImpactV1`。无 public export。
+- **输入 / 输出：** closed `{ permissionImpact }` → frozen `{ permissionImpact }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-016`。后继 011 intervention。
+- **版本：** `1`。persist/fingerprint/001 整页进入本切片为 breaking。
 
 ## 完整 public / port signatures
 
@@ -364,7 +374,7 @@ interface InterventionIntent {
   expectedRevision: number;
   anchorEventRef: ExactRef<"event">;
   actionFingerprint: string;
-  permissionImpact: "none" | "narrowing";
+  permissionImpact: "none" | "narrowing"; // P1 Domain classifyInterventionPermissionImpactV1({ permissionImpact })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
   expiresAt: string;
 }
 interface InterventionReceipt {

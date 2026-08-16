@@ -17,7 +17,8 @@
 | 1 | [WO-ITEM-17-001](./work-orders/WO-ITEM-17-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-17-001-A](./work-orders/WO-ITEM-17-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-17-001-B](./work-orders/WO-ITEM-17-001-B.md) | `ready` | `done` |
-| 1C | [WO-ITEM-17-001-C](./work-orders/WO-ITEM-17-001-C.md) | `ready` | `ready` |
+| 1C | [WO-ITEM-17-001-C](./work-orders/WO-ITEM-17-001-C.md) | `ready` | `done` |
+| 1D | [WO-ITEM-17-001-D](./work-orders/WO-ITEM-17-001-D.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -43,4 +44,6 @@
 
 `WO-ITEM-17-001-B` 已 `ready / done / accepted`：纯 Domain `classifyWaitTargetStateV1`（`running|waiting|terminal|unavailable`）。focused 9/9，001-A 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-17-014`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
-`WO-ITEM-17-001-C` 已冻为 `ready / ready`：纯 Domain `classifySynthesisPolicyV1`（`require_all|allow_partial|fail_fast`）。不把 001 整页或 10-002 / 08-004 标 ready。synthesis I/O / board 仍 blocked。
+`WO-ITEM-17-001-C` 已 `ready / done / accepted`：纯 Domain `classifySynthesisPolicyV1`（`require_all|allow_partial|fail_fast`）。focused 8/8，001-B 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-17-015`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-17-001-D` 已冻为 `ready / ready`：纯 Domain `classifyInterventionPermissionImpactV1`（`none|narrowing`）。不把 001 整页或 10-002 / 08-004 标 ready。intervention persist / fingerprint 仍 blocked。
