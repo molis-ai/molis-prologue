@@ -16,6 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-16-001](./work-orders/WO-ITEM-16-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-16-001-A](./work-orders/WO-ITEM-16-001-A.md) | `ready` | `done` |
+| 1B | [WO-ITEM-16-001-B](./work-orders/WO-ITEM-16-001-B.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -31,3 +32,5 @@
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 `WO-ITEM-16-001-A` 已 `ready / done / accepted`：纯 Domain `classifyCheckpointFileSupportV1`（P0 regular ≤16 MiB vs exclusions）。focused 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-16-007`。不得把 001 整页或 13-004 / 12-005 标 ready。
+
+`WO-ITEM-16-001-B` 已冻为 `ready / ready`：纯 Domain `transitionCheckpointV1`（capturing/ready/failed）。不把 001 整页或 rewind/Host 标 ready。
