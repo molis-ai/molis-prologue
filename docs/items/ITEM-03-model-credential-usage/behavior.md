@@ -2,6 +2,8 @@
 
 Behavior version：`1.0.0-rc.19`。
 
+`WO-ITEM-03-010-C` 只证明 Domain ModelCall `timeouts`：connect `100..120000`、idle `100..300000`、total `100..1800000`，且 connect/idle ≤ total。形状 / 越界为 `MODEL_INPUT_INVALID`。Clock / Host 计时仍归 012。不得把 010 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-03-001 | Happy path | 注册 adapter/credential/model，按 exact resolution 流式调用 | ITEM-04 Operation/Attempt 收到有序 canonical events、typed result、usage/resource refs 和冻结 receipt |

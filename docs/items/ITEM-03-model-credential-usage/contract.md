@@ -1146,7 +1146,7 @@ export interface ModelCallStartInput<T> {
   readonly toolDefinitions: readonly ModelToolDefinition[];
   readonly structuredMode: StructuredMode;
   readonly options: ModelCallOptions;
-  readonly timeouts: Readonly<{ connectMs: number; idleMs: number; totalMs: number }>;
+  readonly timeouts: Readonly<{ connectMs: number; idleMs: number; totalMs: number }>; // P0 Domain classifyModelCallTimeoutsV1({ connectMs, idleMs, totalMs })；越界/形状 MODEL_INPUT_INVALID
   readonly budget: Readonly<{ maxOutputTokens?: number; maxCostMicros?: bigint }>;
   /** P1 only；未提供即禁止 automatic failover。首个 resolution 必须等于 input.resolution。 */
   readonly failoverPolicyRef?: ExactRef<"failover-policy">;
@@ -1429,6 +1429,16 @@ export interface UsageSummary {
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-025`。后继 07-009 / 010-A。
 - **版本：** `1`。adapter 求交 / 010 整页进入本切片为 breaking。
+
+### CTR-ITEM-03-020 Model-call-timeouts domain（010-C）
+
+`WO-ITEM-03-010-C` 只拥有 `classifyModelCallTimeoutsV1` 的三整数界。不实现 Clock、Host 计时或 010 整页。
+
+- **Surface：** `packages/sdk/src/model/domain/timeouts.ts#classifyModelCallTimeoutsV1`。无 public export。
+- **输入 / 输出：** closed `{ connectMs, idleMs, totalMs }` → frozen 同形。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-026`。后继 010 / 012。
+- **版本：** `1`。Clock / 010 整页进入本切片为 breaking。
 
 `ModelMessageInputPartV1`与`ModelMessageInputV1`是accepted public-shaped untrusted declaration schema 1。语义owner仍为ITEM-03；唯一物理source是`packages/sdk/src/kernel/model-input.ts`。Source始终精确named export三个type且不修改package root/subpath，最终public package投影仍归WO-ITEM-03-019。ITEM-05 `prompt-builder.ts`与Product Function只能direct type-import kernel owner；不得重声明alias、复制union/grammar、保留旧path shim或import resolved/resource-binding metadata。
 

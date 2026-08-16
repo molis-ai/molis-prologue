@@ -38,6 +38,7 @@
 | 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `incomplete` | `blocked` |
 | 14A | [WO-ITEM-03-010-A](./work-orders/WO-ITEM-03-010-A.md) | `ready` | `done` |
 | 14B | [WO-ITEM-03-010-B](./work-orders/WO-ITEM-03-010-B.md) | `ready` | `done` |
+| 14C | [WO-ITEM-03-010-C](./work-orders/WO-ITEM-03-010-C.md) | `ready` | `ready` |
 | 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
@@ -90,6 +91,8 @@
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 
 `WO-ITEM-03-010-B` 已 `ready / done / accepted`：纯 Domain `classifyModelReasoningEffortV1`（`minimal|low|medium|high|xhigh`）。focused 10/10，010-A 回归 12/12，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-03-025`。不得把 010 整页或 07-009 / 10-002 / 08-004 标 ready。
+
+`WO-ITEM-03-010-C` 已冻为 `ready / ready`：纯 Domain `classifyModelCallTimeoutsV1`（connect `100..120000`、idle `100..300000`、total `100..1800000`，且 connect/idle ≤ total）。不实现 Clock / 012 Host。不把 010 整页标 ready。
 
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 
