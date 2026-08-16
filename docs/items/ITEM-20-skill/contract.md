@@ -130,7 +130,7 @@ register、finite invocation 和 FORK 创建要求 idempotencyKey。INLINE 在 c
 
 ### CTR-ITEM-20-010 — finite Skill 与完整 Skill package 的边界
 
-`finite` 是 App-owned、静态有界的 exact step recipe；每步只能引用已冻结的 Product Function、Tool、MCP Tool 或 pure transform ref，并声明 typed input/output binding、onError=`stop | continue_with_error | compensate` 与单步 deadline。注册时 DAG 必须无环，`totalSteps/modelCalls/capabilityCalls` 有硬上限；运行时不得动态追加步骤、ReAct、自主发现新 Tool、spawn Subagent、提升权限或读取未声明上下文。完整 Skill package 使用 `INLINE/FORK`，可携带 instruction content、discovery/provenance 与权限岛，但仍不能绕过 Agent/Tool/Effect。两类拥有不同 snapshot fingerprint，互相转换必须创建新 version。
+`finite` 是 App-owned、静态有界的 exact step recipe；每步只能引用已冻结的 Product Function、Tool、MCP Tool 或 pure transform ref，并声明 typed input/output binding、onError=`stop | continue_with_error | compensate` 与单步 deadline。注册时 DAG 必须无环，`totalSteps/modelCalls/capabilityCalls` 有硬上限；运行时不得动态追加步骤、ReAct、自主发现新 Tool、spawn Subagent、提升权限或读取未声明上下文。完整 Skill package 使用 `INLINE/FORK`，可携带 instruction content、discovery/provenance 与权限岛，但仍不能绕过 Agent/Tool/Effect。两类拥有不同 snapshot fingerprint，互相转换必须创建新 version。P0 Domain `classifySkillExecutionKindV1({ kind })`：`kind ∈ finite | INLINE | FORK`。缺字段、extra-key、未知字面一律 `SKILL_INVALID_MANIFEST`。不发明 `SKILL_EXECUTION_KIND_INVALID`。本刀不读 steps/limits/contentRef。
 
 finite step 的 Tool/MCP 副作用仍逐步进入 Effect Ledger；`compensate` 只是显式调用另一个已声明 step，不声称事务回滚。输出包含每步 Operation/Effect/ResultResource refs、skipped/failed steps 和最终 typed result；任何 unknown Effect 立即停止并进入 `SKILL_RECONCILIATION_REQUIRED`。
 
@@ -513,3 +513,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`（decode）、`SKILL_LIMIT_EXCEEDED`（越界）。
 - **Mock / 消费方：** focused `FX-ITEM-20-012`。后继 001 finite validator。
 - **版本：** `1`。steps/DAG/JsonSchema/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-20-015 Skill execution kind domain（001-B）
+
+`WO-ITEM-20-001-B` 只拥有 `classifySkillExecutionKindV1` 的三字面。不实现 DAG、INLINE 正文或 fingerprint。
+
+- **Surface：** `packages/sdk/src/skill/domain/execution-kind.ts#classifySkillExecutionKindV1`。无 public export。
+- **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-013`。后继 001 manifest。
+- **版本：** `1`。DAG/content/001 整页进入本切片为 breaking。

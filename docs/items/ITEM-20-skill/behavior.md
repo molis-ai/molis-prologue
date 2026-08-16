@@ -6,6 +6,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-A` 已验收 Domain 三键：`totalSteps 1..64`、`modelCalls 0..16`、`capabilityCalls 0..64`。steps / deadline / discovery / INLINE / FORK 仍归 001 整页。
 
+`WO-ITEM-20-001-B` 只证明 Domain execution `kind`：`finite|INLINE|FORK`。未知字面为 `SKILL_INVALID_MANIFEST`。DAG / content / fingerprint 仍归 001 整页。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest
