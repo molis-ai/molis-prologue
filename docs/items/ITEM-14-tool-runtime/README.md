@@ -18,6 +18,7 @@
 | 2 | [WO-ITEM-14-002](./work-orders/WO-ITEM-14-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-14-003](./work-orders/WO-ITEM-14-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-14-004](./work-orders/WO-ITEM-14-004.md) | `incomplete` | `blocked` |
+| 4A | [WO-ITEM-14-004-A](./work-orders/WO-ITEM-14-004-A.md) | `ready` | `ready` |
 | 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-14-006](./work-orders/WO-ITEM-14-006.md) | `incomplete` | `blocked` |
 | 6A | [WO-ITEM-14-006-A](./work-orders/WO-ITEM-14-006-A.md) | `ready` | `done` |
@@ -37,3 +38,5 @@ WO-ITEM-14-002 已 `ready / done / accepted`：registry + attachment service + �
 WO-ITEM-14-003（003-A）已 `ready / done / accepted`：prepare → Policy → scripted Effect → confirm/cancel。focused 见页内。不开放 execute/Host Tool。
 
 `WO-ITEM-14-006-A` 已 `done/accepted`：只读 `read-file` / `search-files` 消费已验收 `FileReadPort`。focused 16/16，001/002/003-A 回归 23/23。review Blocker/P1=`0/0`。不得把 006 整页或 13-004 / 12-005 / 10-002 标 ready。
+
+`WO-ITEM-14-004-A` 已冻为 `ready / ready`：纯 Domain `classifyToolScheduleV1`（parallel / 同 lock FIFO 波次）。不把 004 整页或 13-004 / 10-002 / 12-005 标 ready。

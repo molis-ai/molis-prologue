@@ -381,3 +381,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - FilePort 稳定码原样抛出，不得洗成 `TOOL_*`。
 - 输出 deep-frozen。error/output 不得含绝对路径、callback、secret。
 - 无 public export。scripted Port ≠ Host 安全。
+
+## CTR-ITEM-14-016 Tool schedule domain（004-A）
+
+`WO-ITEM-14-004-A` 只拥有 `classifyToolScheduleV1` 的波次分类。不实现 dispatch、Clock 或 Host lock。
+
+- **Surface：** `packages/sdk/src/tool/domain/schedule.ts#classifyToolScheduleV1`。无 public export。
+- **输入 / 输出：** closed `{ calls }` → frozen `{ waves }`。
+- **稳定错误：** `TOOL_SCHEDULE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-14-010`。后继 004 scheduler。
+- **版本：** `1`。dispatch/Host/004 整页进入本切片为 breaking。
