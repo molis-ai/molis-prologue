@@ -2831,6 +2831,41 @@ function createAppDataApplicationModule(
 | `NEG-01-extra-dep` | extra own key | factory throw `RUNTIME_OPTIONS_INVALID` |
 | `NEG-02-missing-store` | 缺 store | factory throw `RUNTIME_OPTIONS_INVALID` |
 
+#### 0.9.1.5 ACT-ITEM-27-009-C optional secure module key
+
+本小节把已验收的 `createAppDataSecureRecordCommitService` 装进 module。不进入 `@prologue/sdk`。不把 009/008 整页标 ready。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| public / composition / 008 | **out of scope** |
+| `secureContent` dep | **可选**。缺省时 `Object.keys` 仍是六键，无 `secure` |
+| 注入合法 port | 第七可枚举键 `secure` |
+| FX-024 | **禁止改** |
+| `write()` | **禁止调用** |
+
+##### Surface
+
+deps 闭集追加可选 `secureContent?: SecureContentHostPort`。module 在注入时多一个 `secure: AppDataSecureRecordCommitServiceV1`。
+
+##### 控制顺序
+
+1. closed-read：可选键现在是 `fence,secureContent`。`secureContent` 若在场，必须是非 null object 且 `beginStage` / `publish` 为 function；否则 throw `RUNTIME_OPTIONS_INVALID`。
+2. 无 `secureContent`：步骤同 §0.9.1.2，返回六键。
+3. 有 `secureContent`：在六服务之后 `createAppDataSecureRecordCommitService({ owner, runtimeInstanceId, store, clock, collections, secureContent, 可选 fence })`。返回七键，顺序 `collections,records,batches,compatibility,portability,migration,secure`。
+
+##### `FX-ITEM-27-030`
+
+路径：`packages/sdk/test/item-27/fixtures/application-module-secure-v1.json`。`fixtureId==="FX-ITEM-27-030"`。禁止改 `application-module-v1.json`。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-six-keys` | 无 secureContent | `Object.keys` 仍六键；无 `secure` |
+| `CAS-02-secure-after-bump` | 注入 port + ready-secure 升到 v2 | 七键；stale ref `module.secure.create` ok；新行 schema=2 |
+| `NEG-01-extra-dep` | extra own key | throw `RUNTIME_OPTIONS_INVALID` |
+| `NEG-02-bad-port` | `secureContent={}` | throw `RUNTIME_OPTIONS_INVALID` |
+
 ## 1. Public types
 
 本节与第2节是后继 public facade 的 target surface，不由 ACT-001/002 激活。ACT-002 已提供 raw `JsonSchema` → Domain compiled definition 的单向 compile/validate；WO-009 不得让 public raw input 直达 Domain reducer。

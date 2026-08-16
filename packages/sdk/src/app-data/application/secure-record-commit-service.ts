@@ -53,7 +53,7 @@ export interface AppDataSecureRecordCommitDepsV1 {
   readonly runtimeInstanceId: string;
   readonly store: AtomicStorePort;
   readonly clock: ClockPort;
-  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "inspect">;
+  readonly collections: Pick<AppDataCollectionRegistryServiceV1, "get" | "getLive" | "inspect">;
   readonly secureContent: SecureContentHostPort;
   readonly fence?: AppDataCompatibilityFencePortV1;
 }
@@ -291,7 +291,7 @@ export function createAppDataSecureRecordCommitService(
   async function requireReadySecureCollection(
     collectionRef: ExactRef<"app-data-collection">,
   ): Promise<AppDataApplicationResult<AppDataCollectionApplicationSnapshotV1>> {
-    const current = await collections.get(collectionRef);
+    const current = await collections.getLive(collectionRef);
     if (current.status === "error") return current;
     if (current.value.snapshot.state === "registered") {
       return errorApplication(createAppDataApplicationError("APP_DATA_ATTACHMENT_MISSING"));
@@ -434,6 +434,7 @@ export function createAppDataSecureRecordCommitService(
     if (parsed.status === "error") return errorApplication(parsed.error);
     const collection = await requireReadySecureCollection(parsed.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
+    const liveRef = collection.value.snapshot.collectionRef;
     const definition = collection.value.snapshot.definition;
     const metadata = validateMetadata(parsed.value.metadata, definition.metadataSchema);
     if (metadata.status === "error") return errorApplication(metadata.error);
@@ -445,7 +446,7 @@ export function createAppDataSecureRecordCommitService(
       definition.secureBodySchema,
     );
     if (body.status === "error") return errorApplication(body.error);
-    const writable = await ensureWritable(parsed.value.collectionRef);
+    const writable = await ensureWritable(liveRef);
     if (writable.status === "error") return errorApplication(writable.error);
     const staged = await stageBody(
       definition.collectionId,
@@ -460,7 +461,7 @@ export function createAppDataSecureRecordCommitService(
       command: {
         commandSchemaVersion: 1,
         kind: "create",
-        collectionRef: parsed.value.collectionRef,
+        collectionRef: liveRef,
         owner,
         definitionFingerprint: definition.definitionFingerprint,
         recordSchemaVersion: definition.recordSchemaVersion,
@@ -523,6 +524,26 @@ export function createAppDataSecureRecordCommitService(
     const collection = await requireReadySecureCollection(visible.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
     const definition = collection.value.snapshot.definition;
+    const liveRef = collection.value.snapshot.collectionRef;
+    if (
+      visible.value.state === "live"
+      && visible.value.recordSchemaVersion !== definition.recordSchemaVersion
+    ) {
+      if (visible.value.recordSchemaVersion > definition.recordSchemaVersion) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_INCOMPATIBLE", {
+          collectionRef: liveRef,
+          currentSchemaVersion: visible.value.recordSchemaVersion,
+          targetSchemaVersion: definition.recordSchemaVersion,
+          currentState: visible.value.state,
+        }));
+      }
+      return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
+        collectionRef: liveRef,
+        currentSchemaVersion: visible.value.recordSchemaVersion,
+        targetSchemaVersion: definition.recordSchemaVersion,
+        currentState: visible.value.state,
+      }));
+    }
     const metadata = validateMetadata(parsed.value.metadata, definition.metadataSchema);
     if (metadata.status === "error") return errorApplication(metadata.error);
     const plaintext = readPlaintext(parsed.value.secureBody);
@@ -533,7 +554,7 @@ export function createAppDataSecureRecordCommitService(
       definition.secureBodySchema,
     );
     if (body.status === "error") return errorApplication(body.error);
-    const writable = await ensureWritable(visible.value.collectionRef);
+    const writable = await ensureWritable(liveRef);
     if (writable.status === "error") return errorApplication(writable.error);
     const staged = await stageBody(
       definition.collectionId,
@@ -610,9 +631,29 @@ export function createAppDataSecureRecordCommitService(
     const collection = await requireReadySecureCollection(visible.value.collectionRef);
     if (collection.status === "error") return errorApplication(collection.error);
     const definition = collection.value.snapshot.definition;
+    const liveRef = collection.value.snapshot.collectionRef;
+    if (
+      visible.value.state === "live"
+      && visible.value.recordSchemaVersion !== definition.recordSchemaVersion
+    ) {
+      if (visible.value.recordSchemaVersion > definition.recordSchemaVersion) {
+        return errorApplication(createAppDataApplicationError("APP_DATA_COLLECTION_INCOMPATIBLE", {
+          collectionRef: liveRef,
+          currentSchemaVersion: visible.value.recordSchemaVersion,
+          targetSchemaVersion: definition.recordSchemaVersion,
+          currentState: visible.value.state,
+        }));
+      }
+      return errorApplication(createAppDataApplicationError("APP_DATA_MIGRATION_REQUIRED", {
+        collectionRef: liveRef,
+        currentSchemaVersion: visible.value.recordSchemaVersion,
+        targetSchemaVersion: definition.recordSchemaVersion,
+        currentState: visible.value.state,
+      }));
+    }
     const metadata = validateMetadata(parsed.value.metadata, definition.metadataSchema);
     if (metadata.status === "error") return errorApplication(metadata.error);
-    const writable = await ensureWritable(visible.value.collectionRef);
+    const writable = await ensureWritable(liveRef);
     if (writable.status === "error") return errorApplication(writable.error);
     const clockMs = clock.now().wallTimeMs;
     const reduced = reduceAppDataRecordV1({

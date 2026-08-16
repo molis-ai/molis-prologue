@@ -22,7 +22,7 @@
 | 3A | [WO-ITEM-27-003-A](./work-orders/WO-ITEM-27-003-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-27-004](./work-orders/WO-ITEM-27-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-27-004-A](./work-orders/WO-ITEM-27-004-A.md) | `ready` | `done` |
-| 4B | [WO-ITEM-27-004-B](./work-orders/WO-ITEM-27-004-B.md) | `ready` | `ready` |
+| 4B | [WO-ITEM-27-004-B](./work-orders/WO-ITEM-27-004-B.md) | `ready` | `done` |
 | 5 | [WO-ITEM-27-005](./work-orders/WO-ITEM-27-005.md) | `ready` | `done` |
 | 5A | [WO-ITEM-27-005-A](./work-orders/WO-ITEM-27-005-A.md) | `ready` | `done` |
 | 5B | [WO-ITEM-27-005-B](./work-orders/WO-ITEM-27-005-B.md) | `ready` | `done` |
@@ -41,6 +41,7 @@
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-27-009-A](./work-orders/WO-ITEM-27-009-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-27-009-B](./work-orders/WO-ITEM-27-009-B.md) | `ready` | `done` |
+| 9C | [WO-ITEM-27-009-C](./work-orders/WO-ITEM-27-009-C.md) | `ready` | `ready` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-27-011](./work-orders/WO-ITEM-27-011.md) | `incomplete` | `blocked` |
 
@@ -62,7 +63,9 @@
 
 `WO-ITEM-27-005-B` 已 `done/accepted`：005 `commit` 改走 `getLive`。focused 7/7，005/005-A 回归 20/20。review Blocker/P1=`0/0`。bump 后 stale create 建 live-v2 行；旧行 update/delete → `APP_DATA_MIGRATION_REQUIRED`。不把 008/009 标 ready。
 
-`WO-ITEM-27-004-B` 现为 `ready / ready`：004 create/replace/purge 改走 `getLive`，对齐 003-A 写路径闸。不把 008/009 标 ready。
+`WO-ITEM-27-004-B` 已 `done/accepted`：004 create/replace/purge 改走 `getLive`。focused 7/7，004/004-A 回归 15/15。review Blocker/P1=`0/0`。bump 后 stale create 建 live-v2 secure 行；旧行 replace/purge → `APP_DATA_MIGRATION_REQUIRED`，`beginStage=0`。不把 008/009 标 ready。
+
+`WO-ITEM-27-009-C` 现为 `ready / ready`：module 可选装配已验收的 004 secure commit（第七可枚举键）。不把 008/009 整页标 ready。
 
 `WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
 

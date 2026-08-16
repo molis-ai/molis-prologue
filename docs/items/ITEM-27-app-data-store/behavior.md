@@ -164,6 +164,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 module 增加可枚举第六键 `migration`，装配已验收的 `createAppDataMigrationService`。deps 闭集不变。第二条竖切：register v1 → create v1 → 002-C +1 bump → `module.migration.migrateRecord`。控制顺序见 §0.9.1.2 / §0.9.1.4。
 
+### 1.10.2 ACT-ITEM-27-009-C optional secure
+
+deps 追加可选 `secureContent`。缺省六键不变。注入合法 port 后第七键 `secure` 装配已验收的 004 服务。bump 后经 `module.secure.create` 可建 live-v2 行。不调用 `write()`。控制顺序见 §0.9.1.5。
+
 ## 2. Behaviors
 
 ### BEH-ITEM-27-001 — 正常 CRUD 与 secure body

@@ -7,13 +7,15 @@
 | Item / Action | `ITEM-27` / `ACT-ITEM-27-004` 第三刀（secure commit getLive） |
 | Design anchor / revision | `app-data-secure-commit-get-live-v1` / `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | §0.4.6；CTR-004/009；BEH-001 + §1.6.2 |
 | 前置 | 004 / 004-A / 006-F / 002-C / 003-A / 005-B `done/accepted` |
 | 迁移分类 | `借鉴` 003-A / 005-B write-path getLive + 004 unpublished stage；vendor copy=`0` |
 
-**可开始开发。** 不得改 FX-010。不得把 27-008 / 27-009 整页标 ready。
+**最终验收：`ACCEPT`。** focused 7/7；004/004-A 回归 15/15；主 Session scoped self-review Blocker/P1=`0/0`。无 `write()` / ResultResource。
+
+**已完成。** 不得改 FX-010。不得把 27-008 / 27-009 整页标 ready。
 
 ## 0. Blockers
 
