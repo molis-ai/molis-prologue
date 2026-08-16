@@ -449,7 +449,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 ## CTR-ITEM-15-020 Hook registration-state domain（001-F）
 
-`WO-ITEM-15-001-F` 只拥有 `classifyHookRegistrationStateV1` 的三字面。不实现 persist 或 bus。
+`WO-ITEM-15-001-F` 已验收 `classifyHookRegistrationStateV1` 的三字面。不实现 persist 或 bus。
 
 - **Surface：** `packages/sdk/src/hooks/domain/registration-state.ts#classifyHookRegistrationStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。

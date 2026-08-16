@@ -14,7 +14,7 @@ Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability i
 
 `WO-ITEM-15-001-E` 已验收 Domain `retrySafety`：`pure|idempotent_by_delivery_key|non_idempotent`。未知字面为 `HOOK_OUTPUT_INVALID`。bus / deliveryKey 仍归 001 整页。
 
-`WO-ITEM-15-001-F` 只证明 Domain registration `state`：`active|disabled|tombstoned`。未知字面为 `HOOK_OUTPUT_INVALID`。bus / persist 仍归 001 整页。
+`WO-ITEM-15-001-F` 已验收 Domain registration `state`：`active|disabled|tombstoned`。未知字面为 `HOOK_OUTPUT_INVALID`。bus / persist 仍归 001 整页。
 
 ## BEH-ITEM-15-003 Cancel 与 timeout
 

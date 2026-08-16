@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-15-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "active",
+      "operation": "state",
+      "input": { "state": "active" },
+      "expected": { "status": "ok", "state": "active" }
+    },
+    {
+      "id": "disabled",
+      "operation": "state",
+      "input": { "state": "disabled" },
+      "expected": { "status": "ok", "state": "disabled" }
+    },
+    {
+      "id": "tombstoned",
+      "operation": "state",
+      "input": { "state": "tombstoned" },
+      "expected": { "status": "ok", "state": "tombstoned" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "state",
+      "input": { "state": "enabled" },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "state",
+      "input": { "state": "active", "handler": "callback" },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    }
+  ]
+}

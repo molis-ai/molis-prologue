@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-15` / `ACT-ITEM-15-001` 切片 `15-001-F` / `CTR-ITEM-15-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `classifyHookRegistrationStateV1`：闭集 `{ state }`。**不覆盖** persist、bus、001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-A`～`001-E` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-A～E / bus / deliveryKey | **out of scope** |
 | `04` 10-002 / 08-004 / 15-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `state` 同步分类。不发明 persist 或转移表。
+**最终验收：`ACCEPT`。** focused 8/8；001-E 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 persist / 转移表 / bus。不得把 001 整页或 10-002 / 08-004 标 ready。未知字面与 extra-key 只发 `HOOK_OUTPUT_INVALID`。
 
 ## 1. 功能与目标
 

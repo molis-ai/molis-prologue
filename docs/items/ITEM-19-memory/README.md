@@ -26,6 +26,7 @@
 | 1E | [WO-ITEM-19-001-E](./work-orders/WO-ITEM-19-001-E.md) | `ready` | `done` |
 | 1F | [WO-ITEM-19-001-F](./work-orders/WO-ITEM-19-001-F.md) | `ready` | `done` |
 | 1G | [WO-ITEM-19-001-G](./work-orders/WO-ITEM-19-001-G.md) | `ready` | `done` |
+| 1H | [WO-ITEM-19-001-H](./work-orders/WO-ITEM-19-001-H.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-19-004](./work-orders/WO-ITEM-19-004.md) | `incomplete` | `blocked` |
@@ -56,3 +57,5 @@
 `WO-ITEM-19-001-F` 已 `ready / done / accepted`：纯 Domain `classifyMemoryScopeDeleteReasonV1`（`owner-request|scope-retention|policy-expiry`）。focused 8/8，001-E 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-19-014`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-19-001-G` 已 `ready / done / accepted`：纯 Domain `classifyMemoryArtifactRelationKindV1`（`evidence|source|derived-from|related`）。focused 9/9，001-F 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-19-015`。不得把 001 整页或 23-001-A / 10-002 / 08-004 标 ready。
+
+`WO-ITEM-19-001-H` 已冻为 `ready / ready`：纯 Domain `classifyMemoryExportRedactionProfileV1`（`standard|private`）。不把 001 整页或 10-002 / 08-004 标 ready。export Host / digest 仍 blocked。

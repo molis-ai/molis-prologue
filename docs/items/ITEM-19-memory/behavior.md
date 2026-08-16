@@ -18,6 +18,8 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-G` 已验收 Domain relation `relationKind`：`evidence|source|derived-from|related`。未知字面为 `MEMORY_INVALID_INPUT`。relation state / Artifact status 仍归 001 整页 / ITEM-23。
 
+`WO-ITEM-19-001-H` 只证明 Domain export `redactionProfile`：`standard|private`。未知字面为 `MEMORY_INVALID_INPUT`。export Host / digest 仍归 001 整页。
+
 ### BEH-ITEM-19-001 — happy path
 
 Given App 在自己的 owner 下创建 session scope Memory
