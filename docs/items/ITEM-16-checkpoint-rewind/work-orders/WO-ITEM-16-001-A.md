@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-A` / `CTR-ITEM-16-012` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `classifyCheckpointFileSupportV1`：P0 regular ≤16 MiB vs closed exclusions。**不覆盖** checkpoint state、Host bytes、rewind |
 | 已完成前置 | CTR-ITEM-16-011 已写明 P0 支持矩阵。ITEM-13 只读 FileRead 已验收，本页不消费 Port |
@@ -22,7 +22,9 @@
 | `03` Host snapshot / rewind apply | **out of scope** |
 | `04` 001 整页 state machine | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-001。
+**最终验收：`ACCEPT`。** focused 10/10；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 Host / rewind / ITEM-13 mutation。不得把 001 整页或 13-004 标 ready。16 MiB = `16777216`；`path` 键拒绝。
 
 ## 1. 功能与目标
 

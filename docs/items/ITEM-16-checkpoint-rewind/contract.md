@@ -80,7 +80,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-012 File-support classify（001-A）
 
-`WO-ITEM-16-001-A` 只拥有 `classifyCheckpointFileSupportV1`。不实现 Host snapshot 或 rewind。
+`WO-ITEM-16-001-A` 已验收 `classifyCheckpointFileSupportV1`。不实现 Host snapshot 或 rewind。
 
 - **Surface：** `packages/sdk/src/checkpoint/domain/file-support.ts#classifyCheckpointFileSupportV1`。无 public export。
 - **输入 / 输出：** closed `{ kind, op, logicalSize, sameRoot? }` → `{ verdict, reasonCode }`。

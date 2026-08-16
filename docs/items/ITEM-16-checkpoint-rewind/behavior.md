@@ -1,6 +1,6 @@
 # ITEM-16 Checkpoint 与 Rewind 行为
 
-`WO-ITEM-16-001-A` 只证明 P0 file-support 分类。Host snapshot / rewind / ITEM-13 mutation 仍归 001 整页与后继 WO。
+`WO-ITEM-16-001-A` 已验收 P0 file-support 分类。Host snapshot / rewind / ITEM-13 mutation 仍归 001 整页与后继 WO。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
