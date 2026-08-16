@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-D` / `CTR-ITEM-20-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyFiniteStepOnErrorV1`：闭集 `{ onError }`。**不覆盖** DAG、dependsOn、compensationStepId、deadline |
 | 已完成前置 | `WO-ITEM-20-001-A` / `001-B` / `001-C` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` deadline / discovery / 001-A/B/C | **out of scope** |
 | `04` 10-002 / 08-004 / 20-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `{ onError }` 同步分类。
+**最终验收：`ACCEPT`。** focused 8/8；001-C 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 DAG / compensate 目标 / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。未知字面一律 `SKILL_INVALID_MANIFEST`，不发明 `SKILL_ON_ERROR_INVALID`。
 
 ## 1. 功能与目标
 

@@ -536,7 +536,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-017 Finite step onError domain（001-D）
 
-`WO-ITEM-20-001-D` 只拥有 `classifyFiniteStepOnErrorV1` 的三字面。不实现 DAG 或 compensate 目标。
+`WO-ITEM-20-001-D` 已验收 `classifyFiniteStepOnErrorV1` 的三字面。不实现 DAG 或 compensate 目标。
 
 - **Surface：** `packages/sdk/src/skill/domain/on-error.ts#classifyFiniteStepOnErrorV1`。无 public export。
 - **输入 / 输出：** closed `{ onError }` → frozen `{ onError }`。

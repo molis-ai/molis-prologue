@@ -10,7 +10,7 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-C` 已验收 Domain `idempotency`：`none|caller_key|pure`。未知字面为 `SKILL_INVALID_MANIFEST`。persist / receipt replay 仍归 001 整页。
 
-`WO-ITEM-20-001-D` 只证明 Domain `onError`：`stop|continue_with_error|compensate`。未知字面为 `SKILL_INVALID_MANIFEST`。DAG / compensate 目标仍归 001 整页。
+`WO-ITEM-20-001-D` 已验收 Domain `onError`：`stop|continue_with_error|compensate`。未知字面为 `SKILL_INVALID_MANIFEST`。DAG / compensate 目标仍归 001 整页。
 
 ### BEH-ITEM-20-001 — happy path
 
