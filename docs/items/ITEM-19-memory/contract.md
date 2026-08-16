@@ -671,7 +671,7 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-020 Memory export include-content domain（001-I）
 
-`WO-ITEM-19-001-I` 只拥有 `classifyMemoryExportIncludeContentV1` 的二字面。不实现 export Host 或 digest。
+`WO-ITEM-19-001-I` 已验收 `classifyMemoryExportIncludeContentV1` 的二字面。不实现 export Host 或 digest。
 
 - **Surface：** `packages/sdk/src/memory/domain/export-include-content.ts#classifyMemoryExportIncludeContentV1`。无 public export。
 - **输入 / 输出：** closed `{ includeContent }` → frozen `{ includeContent }`。

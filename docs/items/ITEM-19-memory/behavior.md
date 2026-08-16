@@ -20,7 +20,7 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-H` 已验收 Domain export `redactionProfile`：`standard|private`。未知字面为 `MEMORY_INVALID_INPUT`。export Host / digest 仍归 001 整页。
 
-`WO-ITEM-19-001-I` 只证明 Domain export `includeContent`：`none|authorized`。未知字面为 `MEMORY_INVALID_INPUT`。export Host / digest 仍归 001 整页。
+`WO-ITEM-19-001-I` 已验收 Domain export `includeContent`：`none|authorized`。未知字面为 `MEMORY_INVALID_INPUT`。export Host / digest 仍归 001 整页。
 
 ### BEH-ITEM-19-001 — happy path
 

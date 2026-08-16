@@ -15,7 +15,7 @@ type ArtifactSnapshot = {
   contentRef?: ResultResourceRef;
   fields: JsonValue;
   relations: readonly ArtifactRelation[];
-  publication: "draft" | "published" | "archived";
+  publication: "draft" | "published" | "archived"; // P0 Domain classifyArtifactPublicationV1({ publication })；未知字面 ARTIFACT_SCHEMA_INVALID
   sourceTrace?: SourceTrace;
   createdAt: string;
   updatedAt: string;
@@ -106,6 +106,16 @@ interface ArtifactRepositoryPort {
 ```
 
 Public command 不接受 owner/app/principal、repository、credential、raw path 或 arbitrary source object；Runtime 派生 OwnerScope。Admin、T-19 Tool、promote、Harvest 与 ContextSource promotion 只调用 ArtifactApplicationService。UI、Card renderer、产品 publication 流程与 Flyleaf/Nexus/Pocket Museum 产品类型/lifecycle 不属于 facade。
+
+### CTR-ITEM-23-013 Artifact publication domain（001-C）
+
+`WO-ITEM-23-001-C` 只拥有 `classifyArtifactPublicationV1` 的三字面。不实现转移表或 persist。
+
+- **Surface：** `packages/sdk/src/artifact/domain/publication.ts#classifyArtifactPublicationV1`。无 public export。
+- **输入 / 输出：** closed `{ publication }` → frozen `{ publication }`。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-23-014`。后继 003 publication mutation。
+- **版本：** `1`。转移表/persist/001-A 整页进入本切片为 breaking。
 
 ## Contract assurance catalog
 

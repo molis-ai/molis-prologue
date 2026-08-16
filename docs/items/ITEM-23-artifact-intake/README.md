@@ -16,6 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-23-001-A](./work-orders/WO-ITEM-23-001-A.md) | `incomplete` | `blocked` |
 | 2 | [WO-ITEM-23-001-B](./work-orders/WO-ITEM-23-001-B.md) | `incomplete` | `blocked` |
+| 2C | [WO-ITEM-23-001-C](./work-orders/WO-ITEM-23-001-C.md) | `ready` | `ready` |
 | 3 | [WO-ITEM-23-002-A](./work-orders/WO-ITEM-23-002-A.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-23-002-B](./work-orders/WO-ITEM-23-002-B.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-23-003](./work-orders/WO-ITEM-23-003.md) | `incomplete` | `blocked` |
@@ -28,3 +29,5 @@
 | 12 | [WO-ITEM-23-017-A](./work-orders/WO-ITEM-23-017-A.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-23-001-C` 已冻为 `ready / ready`：纯 Domain `classifyArtifactPublicationV1`（`draft|published|archived`）。不把 001-A / 001-B 整页或 10-002 / 08-004 标 ready。转移表 / persist 仍 blocked。

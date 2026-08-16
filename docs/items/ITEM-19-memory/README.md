@@ -27,7 +27,7 @@
 | 1F | [WO-ITEM-19-001-F](./work-orders/WO-ITEM-19-001-F.md) | `ready` | `done` |
 | 1G | [WO-ITEM-19-001-G](./work-orders/WO-ITEM-19-001-G.md) | `ready` | `done` |
 | 1H | [WO-ITEM-19-001-H](./work-orders/WO-ITEM-19-001-H.md) | `ready` | `done` |
-| 1I | [WO-ITEM-19-001-I](./work-orders/WO-ITEM-19-001-I.md) | `ready` | `ready` |
+| 1I | [WO-ITEM-19-001-I](./work-orders/WO-ITEM-19-001-I.md) | `ready` | `done` |
 | 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-19-004](./work-orders/WO-ITEM-19-004.md) | `incomplete` | `blocked` |
@@ -61,4 +61,4 @@
 
 `WO-ITEM-19-001-H` 已 `ready / done / accepted`：纯 Domain `classifyMemoryExportRedactionProfileV1`（`standard|private`）。focused 7/7，001-G 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-19-016`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
-`WO-ITEM-19-001-I` 已冻为 `ready / ready`：纯 Domain `classifyMemoryExportIncludeContentV1`（`none|authorized`）。不把 001 整页或 10-002 / 08-004 标 ready。export Host / digest 仍 blocked。
+`WO-ITEM-19-001-I` 已 `ready / done / accepted`：纯 Domain `classifyMemoryExportIncludeContentV1`（`none|authorized`）。focused 7/7，001-H 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-19-017`。不得把 001 整页或 10-002 / 08-004 标 ready。
