@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-C` / `CTR-ITEM-05-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `digestProductFunctionPrepareSubkeyV1`：闭集 `{ prepareKeyDigest, label }`。**不覆盖** prepare service、Port、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-A` / `007-B` `done/accepted`。本刀不改它们的产品文件 |
@@ -22,7 +22,9 @@
 | `03` Clock / deadline 整数编码 | **out of scope** |
 | `04` 05-007 / 10-002 / 08-004 / 07-009 整页 | **out of scope** |
 
-**不可开始** 007 整页。本页只实现已冻结预像，不发明新 digest 算法。
+**最终验收：`ACCEPT`。** focused 6/6；007-B 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得实现 prepare / Ports / Host。不得把 007 整页标 ready。未知 label / extra-key 只发 `FUNCTION_PREPARE_INPUT_INVALID`。
 
 ## 1. 功能与目标
 

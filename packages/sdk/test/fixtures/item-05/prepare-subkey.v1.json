@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-023",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "operation",
+      "operation": "prepare-subkey",
+      "input": {
+        "prepareKeyDigest": "sha256:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+        "label": "operation"
+      },
+      "expected": {
+        "status": "ok",
+        "subkey": "pfp:operation:5f67b07d1fcaddd05b84395312de05ae0420c40b5a48e6be8e2e98cda2c89070"
+      }
+    },
+    {
+      "id": "unknown-label",
+      "operation": "prepare-subkey",
+      "input": {
+        "prepareKeyDigest": "sha256:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+        "label": "retry"
+      },
+      "expected": { "status": "error", "code": "FUNCTION_PREPARE_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "prepare-subkey",
+      "input": {
+        "prepareKeyDigest": "sha256:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+        "label": "operation",
+        "idempotencyKey": "key-1"
+      },
+      "expected": { "status": "error", "code": "FUNCTION_PREPARE_INPUT_INVALID" }
+    }
+  ]
+}

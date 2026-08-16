@@ -10,7 +10,7 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-B` 已验收 Domain prepare-command 预像：closed 五键 → `commandFingerprint`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。prepare / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
-`WO-ITEM-05-007-C` 只证明 Domain prepare-subkey 预像：closed `{ prepareKeyDigest, label }` → `pfp:<label>:<hex>`。未知 label 为 `FUNCTION_PREPARE_INPUT_INVALID`。prepare / Ports / Host 仍归 007。不得把 007 整页标 ready。
+`WO-ITEM-05-007-C` 已验收 Domain prepare-subkey 预像：closed `{ prepareKeyDigest, label }` → `pfp:<label>:<hex>`。未知 label 为 `FUNCTION_PREPARE_INPUT_INVALID`。prepare / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

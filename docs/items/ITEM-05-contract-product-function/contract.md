@@ -895,7 +895,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-020 Prepare-subkey domain（007-C）
 
-`WO-ITEM-05-007-C` 只拥有 `digestProductFunctionPrepareSubkeyV1` 的 §4.3 11 label subkey 预像。不实现 prepare、Ports 或 007 整页。
+`WO-ITEM-05-007-C` 已验收 `digestProductFunctionPrepareSubkeyV1` 的 §4.3 11 label subkey 预像。不实现 prepare、Ports 或 007 整页。
 
 - **Surface：** `packages/sdk/src/function/domain/prepare-subkey.ts#digestProductFunctionPrepareSubkeyV1`。无 public export。
 - **输入 / 输出：** closed `{ prepareKeyDigest, label }` → frozen `{ subkey }`。
