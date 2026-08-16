@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-19-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "owner-request",
+      "operation": "reason",
+      "input": { "reason": "owner-request" },
+      "expected": { "status": "ok", "reason": "owner-request" }
+    },
+    {
+      "id": "scope-retention",
+      "operation": "reason",
+      "input": { "reason": "scope-retention" },
+      "expected": { "status": "ok", "reason": "scope-retention" }
+    },
+    {
+      "id": "policy-expiry",
+      "operation": "reason",
+      "input": { "reason": "policy-expiry" },
+      "expected": { "status": "ok", "reason": "policy-expiry" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "reason",
+      "input": { "reason": "user-delete" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "reason",
+      "input": { "reason": "owner-request", "grant": true },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    }
+  ]
+}

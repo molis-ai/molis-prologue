@@ -106,7 +106,7 @@ interface MemoryArtifactRelationSnapshot {
   ref: ExactRef<"memory-artifact-relation">;
   memoryRef: ExactRef<"memory">;
   artifactRef: ExactRef<"artifact">;
-  relationKind: "evidence" | "source" | "derived-from" | "related";
+  relationKind: "evidence" | "source" | "derived-from" | "related"; // P1 Domain classifyMemoryArtifactRelationKindV1({ relationKind })；未知字面 MEMORY_INVALID_INPUT
   state: MemoryArtifactRelationState;
   relationRevision: number;
   memoryRevision: number;
@@ -641,12 +641,22 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-017 Memory scope-delete reason domain（001-F）
 
-`WO-ITEM-19-001-F` 只拥有 `classifyMemoryScopeDeleteReasonV1` 的三字面。不实现 scope 或 purge。
+`WO-ITEM-19-001-F` 已验收 `classifyMemoryScopeDeleteReasonV1` 的三字面。不实现 scope 或 purge。
 
 - **Surface：** `packages/sdk/src/memory/domain/scope-delete-reason.ts#classifyMemoryScopeDeleteReasonV1`。无 public export。
 - **输入 / 输出：** closed `{ reason }` → frozen `{ reason }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-014`。后继 001 scope-delete。
 - **版本：** `1`。scope/purge/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-018 Memory artifact-relation kind domain（001-G）
+
+`WO-ITEM-19-001-G` 只拥有 `classifyMemoryArtifactRelationKindV1` 的四字面。不实现 relation state 或 Artifact status。
+
+- **Surface：** `packages/sdk/src/memory/domain/relation-kind.ts#classifyMemoryArtifactRelationKindV1`。无 public export。
+- **输入 / 输出：** closed `{ relationKind }` → frozen `{ relationKind }`。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-015`。后继 001 relation。
+- **版本：** `1`。relation state/Artifact status/001 整页进入本切片为 breaking。
 
 Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。
