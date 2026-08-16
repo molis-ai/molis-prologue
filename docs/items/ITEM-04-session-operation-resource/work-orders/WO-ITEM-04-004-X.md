@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-X` / `CTR-ITEM-04-051` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `checkProductFunctionPreparationDeadline`：仍闭集三键；`prepare-operation` payload 缺失或 `operationTotalMs` 与调用方不等 → `RECONCILIATION_REQUIRED`。**不覆盖** 改成两键、007-D digest、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-T` / `004-W` / `WO-ITEM-05-007-V` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 改成两键 / 007-D / callContext | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不改三键闭集。不 persist 新字段。
+**最终验收：`ACCEPT`。** focused deadline-check 18/18（含 004-G/T 回归）；004-W begin-cas 12/12；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不改三键闭集。不 persist 新字段。不调 007-D。
 
 ## 1. 功能与目标
 

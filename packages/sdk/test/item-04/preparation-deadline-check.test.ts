@@ -27,7 +27,7 @@ import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 type FixtureCase = Readonly<{
   id: string;
-  operation: "preparation-deadline-check" | "preparation-deadline-check-follow";
+  operation: "preparation-deadline-check" | "preparation-deadline-check-follow" | "preparation-deadline-total";
   input: Record<string, unknown>;
   expected: Readonly<{ result: "error"; code: string }>;
 }>;
@@ -50,6 +50,15 @@ const FIXTURE = JSON.parse(
 const FOLLOW = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-deadline-check-follow.v1.json", import.meta.url), "utf8"),
 ) as FollowFixture;
+type TotalFixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-061";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+const TOTAL = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-deadline-total.v1.json", import.meta.url), "utf8"),
+) as TotalFixture;
 const SOURCE = readFileSync(
   new URL("../../src/session/application/operation-service.ts", import.meta.url),
   "utf8",
@@ -422,5 +431,66 @@ describe("WO-ITEM-04-004-T checkDeadline follow-on stage prefix", () => {
     expect(SOURCE).not.toContain("function/domain");
     expect(SOURCE).not.toContain("Date.now");
     expect(SOURCE).not.toContain("adapters/");
+  });
+});
+
+describe("WO-ITEM-04-004-X checkDeadline stored total", () => {
+  it("total fixture root and closed case order", () => {
+    expect(Object.keys(TOTAL)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(TOTAL.schemaVersion).toBe(1);
+    expect(TOTAL.fixtureId).toBe("FX-ITEM-04-061");
+    expect(TOTAL.contractVersion).toBe(1);
+    expect(TOTAL.cases.map((row) => row.id)).toEqual(["extra-key"]);
+  });
+
+  it("total extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.checkProductFunctionPreparationDeadline(
+        TOTAL.cases[0]?.input as unknown as CheckProductFunctionPreparationDeadlineInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("returns active when caller total matches the stored begin payload", async () => {
+    const harness = makeHarness();
+    await begin(harness);
+    harness.resetCounts();
+    const result = await harness.service.checkProductFunctionPreparationDeadline({
+      operationRef: OPERATION,
+      attemptRef: ATTEMPT,
+      operationTotalMs: LEGAL_BEGIN.operationTotalMs,
+    });
+    expect(result).toEqual({ outcome: "active" });
+    expect(harness.counts().clockCalls).toBe(1);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("mismatched caller total is RECONCILIATION_REQUIRED with zero Clock", async () => {
+    const harness = makeHarness();
+    await begin(harness);
+    harness.resetCounts();
+    const error = await captureError(() =>
+      harness.service.checkProductFunctionPreparationDeadline({
+        operationRef: OPERATION,
+        attemptRef: ATTEMPT,
+        operationTotalMs: 29999,
+      }),
+    );
+    expect(error).toMatchObject({ code: "RECONCILIATION_REQUIRED" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("source reconciles stored total before Clock sample", () => {
+    expect(SOURCE).toContain("beginPayload.operationTotalMs !== totalMs");
+    expect(SOURCE).toContain("startedAtMonotonicMs + beginPayload.operationTotalMs");
+    expect(SOURCE).not.toContain("function/domain");
+    expect(SOURCE).not.toContain("Date.now");
+    expect(SOURCE).not.toContain("10_000");
+    expect(SOURCE).not.toContain("1_000");
   });
 });

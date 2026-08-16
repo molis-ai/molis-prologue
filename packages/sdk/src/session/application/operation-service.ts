@@ -1991,9 +1991,17 @@ export function createOperationApplicationService(input: Readonly<{
     }
     const beginFact = facts[0];
     if (beginFact === undefined) fail("RECONCILIATION_REQUIRED");
+    const beginPayload = beginFact.payload;
+    if (
+      !beginPayload ||
+      !("operationTotalMs" in beginPayload) ||
+      beginPayload.operationTotalMs !== totalMs
+    ) {
+      fail("RECONCILIATION_REQUIRED");
+    }
     const clock = sampleClock(current);
     const startedAtMonotonicMs = beginFact.acceptedClock.monotonicMs;
-    const expiresAtMonotonicMs = startedAtMonotonicMs + totalMs;
+    const expiresAtMonotonicMs = startedAtMonotonicMs + beginPayload.operationTotalMs;
     if (
       !Number.isSafeInteger(expiresAtMonotonicMs) ||
       Object.is(expiresAtMonotonicMs, -0) ||
