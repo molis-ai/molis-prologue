@@ -4,7 +4,9 @@
 
 `WO-ITEM-32-001-B` 已验收 Domain folder `maxDepth 0..64`。decode / 越界一律 `SOURCE_INPUT_DENIED`。glob / walk 仍归 001 整页。
 
-`WO-ITEM-32-001-C` 只证明 Domain folder `maxFiles 1..10000`。decode / 越界一律 `SOURCE_INPUT_DENIED`。glob / walk 仍归 001 整页。
+`WO-ITEM-32-001-C` 已验收 Domain folder `maxFiles 1..10000`。decode / 越界一律 `SOURCE_INPUT_DENIED`。glob / walk 仍归 001 整页。
+
+`WO-ITEM-32-001-D` 只证明 Domain web `redirectLimit 0..10`。decode / 越界一律 `SOURCE_INPUT_DENIED`。URL / DNS / fetch 仍归 001 整页。
 
 ## 状态约束
 

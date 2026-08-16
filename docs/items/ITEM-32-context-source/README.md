@@ -17,7 +17,8 @@
 | 1 | [WO-ITEM-32-001](./work-orders/WO-ITEM-32-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-32-001-A](./work-orders/WO-ITEM-32-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-32-001-B](./work-orders/WO-ITEM-32-001-B.md) | `ready` | `done` |
-| 1C | [WO-ITEM-32-001-C](./work-orders/WO-ITEM-32-001-C.md) | `ready` | `ready` |
+| 1C | [WO-ITEM-32-001-C](./work-orders/WO-ITEM-32-001-C.md) | `ready` | `done` |
+| 1D | [WO-ITEM-32-001-D](./work-orders/WO-ITEM-32-001-D.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-32-002](./work-orders/WO-ITEM-32-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-32-003](./work-orders/WO-ITEM-32-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-32-004](./work-orders/WO-ITEM-32-004.md) | `incomplete` | `blocked` |
@@ -34,4 +35,6 @@
 
 `WO-ITEM-32-001-B` 已 `ready / done / accepted`：纯 Domain `validateContextSourceMaxDepthV1`（`maxDepth 0..64`）。focused 7/7，001-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-32-012`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。
 
-`WO-ITEM-32-001-C` 已冻为 `ready / ready`：纯 Domain `validateContextSourceMaxFilesV1`（`maxFiles 1..10000`）。不把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。glob / walk 仍 blocked。
+`WO-ITEM-32-001-C` 已 `ready / done / accepted`：纯 Domain `validateContextSourceMaxFilesV1`（`maxFiles 1..10000`）。focused 7/7，001-B 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-32-013`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。
+
+`WO-ITEM-32-001-D` 已冻为 `ready / ready`：纯 Domain `validateContextSourceRedirectLimitV1`（`redirectLimit 0..10`）。不把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。URL / DNS / fetch 仍 blocked。

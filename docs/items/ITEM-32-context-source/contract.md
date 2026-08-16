@@ -45,7 +45,7 @@ Folder snapshot 固定 ordered entry manifest（relative safe-name hash、opaque
 
 ### CTR-ITEM-32-003 — public web one-shot intake（SRC-03）
 
-public-web create 只接受 `SafeWebLocator`/Host-issued endpoint ref、explicit user operation、redirect limit `0..10`、byte/MIME/deadline budget。每跳 DNS/redirect 都复用 ITEM-12/14 URL policy 重验，拒绝 credential-in-URL、local/private/link-local/metadata network、协议降级、MIME/encoding/size/decompression 欺骗。默认一次 fetch；不产生 subscription、background refresh、cookie jar 或通用 HTTP handle。refresh 必须是新的显式 operation、policy 与 approval receipt。
+public-web create 只接受 `SafeWebLocator`/Host-issued endpoint ref、explicit user operation、redirect limit `0..10`（P1 Domain `validateContextSourceRedirectLimitV1({ redirectLimit })`；decode/越界 `SOURCE_INPUT_DENIED`）、byte/MIME/deadline budget。每跳 DNS/redirect 都复用 ITEM-12/14 URL policy 重验，拒绝 credential-in-URL、local/private/link-local/metadata network、协议降级、MIME/encoding/size/decompression 欺骗。默认一次 fetch；不产生 subscription、background refresh、cookie jar 或通用 HTTP handle。refresh 必须是新的显式 operation、policy 与 approval receipt。
 
 web fetch 是 `safe_read`，网络 Effect/receipt 仍可审计；terminal unknown 进入 `SOURCE_RECONCILIATION_REQUIRED`，不得自动 refetch。正文进入 ResultResource；metadata 只含 canonical origin、redacted locator hash、MIME/bytes/digest/provenance。
 
@@ -128,10 +128,20 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 ## CTR-ITEM-32-011 ContextSource folder maxFiles domain（001-C）
 
-`WO-ITEM-32-001-C` 只拥有 `validateContextSourceMaxFilesV1` 的 `1..10000`。不实现 glob 或 walk。
+`WO-ITEM-32-001-C` 已验收 `validateContextSourceMaxFilesV1` 的 `1..10000`。不实现 glob 或 walk。
 
 - **Surface：** `packages/sdk/src/context-source/domain/max-files.ts#validateContextSourceMaxFilesV1`。无 public export。
 - **输入 / 输出：** closed `{ maxFiles }` → frozen `{ maxFiles }`。
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-013`。后继 001 folder intake。
 - **版本：** `1`。glob/walk/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-32-012 ContextSource web redirect-limit domain（001-D）
+
+`WO-ITEM-32-001-D` 只拥有 `validateContextSourceRedirectLimitV1` 的 `0..10`。不实现 URL、DNS 或 fetch。
+
+- **Surface：** `packages/sdk/src/context-source/domain/redirect-limit.ts#validateContextSourceRedirectLimitV1`。无 public export。
+- **输入 / 输出：** closed `{ redirectLimit }` → frozen `{ redirectLimit }`。
+- **稳定错误：** `SOURCE_INPUT_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-32-014`。后继 001 web intake。
+- **版本：** `1`。URL/DNS/fetch/001 整页进入本切片为 breaking。
