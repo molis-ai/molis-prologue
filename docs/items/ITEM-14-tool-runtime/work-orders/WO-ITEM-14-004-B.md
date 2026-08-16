@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-14` / `ACT-ITEM-14-004` 切片 `14-004-B` / `CTR-ITEM-14-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `classifyToolSiblingCancelV1`：闭集 `{ siblingFailurePolicy, siblings }`。**不覆盖** dispatch、occurredAt、fingerprint 复验、依赖图 |
 | 已完成前置 | `WO-ITEM-14-004-A` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` fingerprint 复验 / ITEM-13 checkpoint | **out of scope** |
 | `04` 14-004 / 13-004 / 10-002 / 12-005 / 08-004 整页 | **out of scope** |
 
-**不可开始** 004 整页。本页只冻 sibling cancel 同步分类。
+**最终验收：`ACCEPT`。** focused 8/8；004-A 回归 11/11；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。004 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 dispatch / fingerprint 复验 / 依赖图。不得把 004 / 13-004 / 10-002 / 12-005 / 08-004 整页标 ready。未知字面一律 `TOOL_SCHEDULE_INPUT_INVALID`，不发明 `TOOL_SIBLING_POLICY_INVALID`。
 
 ## 1. 功能与目标
 

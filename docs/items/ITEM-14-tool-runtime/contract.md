@@ -414,7 +414,7 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ## CTR-ITEM-14-019 Tool sibling-cancel domain（004-B）
 
-`WO-ITEM-14-004-B` 只拥有 `classifyToolSiblingCancelV1` 的 sibling cancel 表。不实现 dispatch、Clock 或 fingerprint 复验。
+`WO-ITEM-14-004-B` 已验收 `classifyToolSiblingCancelV1` 的 sibling cancel 表。不实现 dispatch、Clock 或 fingerprint 复验。
 
 - **Surface：** `packages/sdk/src/tool/domain/sibling-cancel.ts#classifyToolSiblingCancelV1`。无 public export。
 - **输入 / 输出：** closed `{ siblingFailurePolicy, siblings }` → frozen `{ cancelRefs }`。
