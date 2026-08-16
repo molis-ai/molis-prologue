@@ -1,6 +1,6 @@
 # ITEM-22 Plugin / Extension 行为
 
-`WO-ITEM-22-001-D` 只证明 Domain secret `kind`：`environment|credential-file`。未知字面为 `PLUGIN_INVALID_MANIFEST`。source / Host 注入仍归 001-A 整页。
+`WO-ITEM-22-001-D` 已验收 Domain secret `kind`：`environment|credential-file`。未知字面为 `PLUGIN_INVALID_MANIFEST`。source / Host 注入仍归 001-A 整页。
 
 ## 状态约束
 

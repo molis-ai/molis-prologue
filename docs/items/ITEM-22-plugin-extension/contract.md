@@ -140,7 +140,7 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 ## CTR-ITEM-22-013 Plugin secret-kind domain（001-D）
 
-`WO-ITEM-22-001-D` 只拥有 `classifyPluginSecretKindV1` 的两字面。不实现 source 或 Host 注入。
+`WO-ITEM-22-001-D` 已验收 `classifyPluginSecretKindV1` 的两字面。不实现 source 或 Host 注入。
 
 - **Surface：** `packages/sdk/src/plugin/domain/secret-kind.ts#classifyPluginSecretKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。

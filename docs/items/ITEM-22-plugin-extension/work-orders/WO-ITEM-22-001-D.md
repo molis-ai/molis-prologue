@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-22` / `ACT-ITEM-22-001` 切片 `22-001-D` / `CTR-ITEM-22-013` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyPluginSecretKindV1`：闭集 `{ kind }`。**不覆盖** source 标签联合、Host 注入、fingerprint |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-22-003 |
@@ -22,7 +22,9 @@
 | `03` ITEM-13 Host 注入 / path | **out of scope** |
 | `04` 22-001-A / 10-002 / 08-004 / 13-004 整页 | **out of scope** |
 
-**不可开始** 001-A / 001-B / 001-C 整页。本页只冻 `kind` 字面分类。不发明 source 语法或 Host 注入。
+**最终验收：`ACCEPT`。** focused 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001-A / 001-B / 001-C 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 source / Host 注入 / fingerprint。不得把 001-A / 10-002 / 08-004 / 13-004 整页标 ready。未知字面一律 `PLUGIN_INVALID_MANIFEST`，不发明 `PLUGIN_SECRET_KIND_INVALID`。
 
 ## 1. 功能与目标
 

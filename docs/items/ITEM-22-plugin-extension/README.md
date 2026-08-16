@@ -17,7 +17,7 @@
 | 1 | [WO-ITEM-22-001-A](./work-orders/WO-ITEM-22-001-A.md) | `incomplete` | `blocked` |
 | 2 | [WO-ITEM-22-001-B](./work-orders/WO-ITEM-22-001-B.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-22-001-C](./work-orders/WO-ITEM-22-001-C.md) | `incomplete` | `blocked` |
-| 3D | [WO-ITEM-22-001-D](./work-orders/WO-ITEM-22-001-D.md) | `ready` | `ready` |
+| 3D | [WO-ITEM-22-001-D](./work-orders/WO-ITEM-22-001-D.md) | `ready` | `done` |
 | 4 | [WO-ITEM-22-002-A](./work-orders/WO-ITEM-22-002-A.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-22-002-B](./work-orders/WO-ITEM-22-002-B.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-22-002-C](./work-orders/WO-ITEM-22-002-C.md) | `incomplete` | `blocked` |
@@ -36,4 +36,4 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-22-001-D` 已冻为 `ready / ready`：纯 Domain `classifyPluginSecretKindV1`（`environment|credential-file`）。不把 001-A / 001-B / 001-C 整页或 10-002 / 08-004 / 13-004 标 ready。source / Host 注入仍 blocked。
+`WO-ITEM-22-001-D` 已 `ready / done / accepted`：纯 Domain `classifyPluginSecretKindV1`（`environment|credential-file`）。focused 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-22-009`。不得把 001-A / 001-B / 001-C 整页或 10-002 / 08-004 / 13-004 标 ready。
