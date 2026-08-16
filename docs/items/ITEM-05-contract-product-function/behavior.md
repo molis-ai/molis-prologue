@@ -24,7 +24,7 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-I` 已验收 Application `recoverFunctionForPreparation`：closed 四键 → 一次 Function `readBundle()`。不带 callContext。不调用 `freeze()` / `resolveForUse`。007 整页仍归后继。不得把 007 整页标 ready。
 
-`WO-ITEM-05-007-J` 冻结 Application `recoverContractsForPreparation`：closed 四键 → 一次 Contract `readBundle()`。不带 callContext。不调用 `freeze()` / `resolveForUse`。007 整页仍归后继。不得把 007 整页标 ready。
+`WO-ITEM-05-007-J` 已验收 Application `recoverContractsForPreparation`：closed 四键 → 一次 Contract `readBundle()`。不带 callContext。不调用 `freeze()` / `resolveForUse`。007 整页仍归后继。不得把 007 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

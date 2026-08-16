@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-J` / `CTR-ITEM-05-027` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recoverContractsForPreparation`：closed 四键 → 一次已有 `readBundle()`。**不覆盖** callContext、resolveForUse、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-I` / `WO-ITEM-05-007-H` / `WO-ITEM-06-005` `done/accepted` |
@@ -23,7 +23,9 @@
 | `04` resolveForUse / model.resolve / binding | **out of scope** |
 | `05` 05-007 / 08-004 / 06-008 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 `freeze-service.ts`。不 import `adapters`。不调用 `freeze()` / `resolveForUse`。capability digest 只 factory 注入。
+**最终验收：`ACCEPT`。** focused 5/5；007-I 回归 5/5；007-H 回归 8/8；007-G 回归 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 `freeze-service.ts`。不 import `adapters`。不调用 `freeze()` / `resolveForUse`。capability digest 只 factory 注入。
 
 ## 1. 功能与目标
 
