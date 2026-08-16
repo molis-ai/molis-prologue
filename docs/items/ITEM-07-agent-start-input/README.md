@@ -41,6 +41,8 @@ WO-ITEM-07-006 已 `done / accepted`：纯 `mergeContinueResolutionV1`；CTR-009
 
 WO-ITEM-07-007 已 `done / accepted`：bounded explanation projector；AC-14 selected/removed；不写 `public/`。focused 13/13。review Blocker/P1=`0/0`。
 
-WO-ITEM-07-008 已冻结为 `ready / ready`：source-internal builders / conformance / mock parity。消费 001–007 reducers 与 owner fixtures；新建 `FX-ITEM-07-004` freeze-races。`@prologue/sdk/testing` 仍不激活。
+WO-ITEM-07-008 已 `done / accepted`：source-internal builders / conformance / mock parity。消费 001–007 reducers 与 owner fixtures；`FX-ITEM-07-004` freeze-races。`@prologue/sdk/testing` 仍不激活。
+
+WO-ITEM-07-009 仍 `incomplete/blocked`。`WO-ITEM-18-001-E` 不解本页。精确 blocker：`BLOCK-07-009-01` ITEM-03 `ModelReasoningEffort`、`02` ITEM-12 sandbox ceiling、`03` profile fingerprint 未写死。不得标 ready。
 
 WO-ITEM-07-010 仍是 BLOCK-12-009-01/06 的 ITEM-07 owner correction：`AgentResolutionReceipt.ref` 是 authoritative permission composition locator，receipt 本身不再携带任何 permission-snapshot candidate/current ref。ITEM-12 另行发布唯一 candidate，root current relation 仍只由 ITEM-08 `agent-run` owner 写入。ITEM-18/20 的 source contribution 与 ITEM-08 exact attach surface 未 accepted 前，010 不冻结实现 API、fixture、argv 或文件 allowlist。

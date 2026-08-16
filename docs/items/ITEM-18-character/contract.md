@@ -131,7 +131,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-018 Execution-profile preset domain（001-E）
 
-`WO-ITEM-18-001-E` 只拥有 `classifyExecutionProfilePresetV1` 的三字面。不实现 fingerprint、effort/sandbox 或 resolution。
+`WO-ITEM-18-001-E` 已验收 `classifyExecutionProfilePresetV1` 的三字面。不实现 fingerprint、effort/sandbox 或 resolution。
 
 - **Surface：** `packages/sdk/src/character/domain/execution-profile-preset.ts#classifyExecutionProfilePresetV1`。无 public export。
 - **输入 / 输出：** closed `{ preset }` → frozen `{ preset }`。

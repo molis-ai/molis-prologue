@@ -11,9 +11,16 @@
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
+**不可开始开发。** 不得标 `ready/ready`。`WO-ITEM-18-001-E` 已验收 preset 三字面，**不解** 本页。本页仍是 refinement + Character execution profile → frozen receipt，不是再切一个 classify。
 
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+| ID | 事实 | 状态 |
+|---|---|---|
+| `BLOCK-07-009-01` | `ModelReasoningEffort` 闭集与非法码的 owner 是 ITEM-03，本页不得复制 | **open** |
+| `BLOCK-07-009-02` | `SandboxMode` / posture ceiling 的 owner 是 ITEM-12，本页不得复制 | **open** |
+| `BLOCK-07-009-03` | profile fingerprint 算法未写死；禁止发明 digest | **open** |
+| `BLOCK-07-009-04` | 18-E 只证明 `{ preset }`，不解 effort/sandbox/merge/receipt | **closed**（消费方，不是本页开工条件） |
+
+精确后继：ITEM-03 给出可消费的 effort classify/错误码，或 ITEM-12 给出本页只读的 sandbox ceiling 投影。在那之前只许补设计，不许把 07-009 / 18-001 / 10-002 / 08-004 标 ready。
 
 ## 1. 功能与目标
 
