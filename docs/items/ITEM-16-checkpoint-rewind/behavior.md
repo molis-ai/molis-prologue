@@ -2,7 +2,7 @@
 
 `WO-ITEM-16-001-A` 已验收 P0 file-support 分类。Host snapshot / rewind / ITEM-13 mutation 仍归 001 整页与后继 WO。
 
-`WO-ITEM-16-001-B` 只证明 Checkpoint 三态。rewind apply / Host 仍归后继。
+`WO-ITEM-16-001-B` 已验收 Checkpoint 三态。rewind apply / Host 仍归后继。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 

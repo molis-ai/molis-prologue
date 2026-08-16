@@ -90,7 +90,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-013 Checkpoint state（001-B）
 
-`WO-ITEM-16-001-B` 只拥有 `transitionCheckpointV1` 的 capturing/ready/failed。不实现 rewind 或 Host。
+`WO-ITEM-16-001-B` 已验收 `transitionCheckpointV1` 的 capturing/ready/failed。不实现 rewind 或 Host。
 
 - **Surface：** `packages/sdk/src/checkpoint/domain/checkpoint.ts#transitionCheckpointV1`。无 public export。
 - **输入 / 输出：** closed `{ record, command }` → frozen next record。

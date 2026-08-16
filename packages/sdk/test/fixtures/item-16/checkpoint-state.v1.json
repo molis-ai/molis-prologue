@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-008",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "begin-capture-null",
+      "operation": "checkpoint-state",
+      "input": {
+        "record": null,
+        "command": { "kind": "begin-capture" }
+      },
+      "expected": {
+        "status": "ok",
+        "state": "capturing",
+        "revision": 1
+      }
+    },
+    {
+      "id": "capturing-ready",
+      "operation": "checkpoint-state",
+      "input": {
+        "record": { "schemaVersion": 1, "state": "capturing", "revision": 1 },
+        "command": { "kind": "finish-capture" }
+      },
+      "expected": {
+        "status": "ok",
+        "state": "ready",
+        "revision": 2
+      }
+    },
+    {
+      "id": "capturing-failed",
+      "operation": "checkpoint-state",
+      "input": {
+        "record": { "schemaVersion": 1, "state": "capturing", "revision": 1 },
+        "command": { "kind": "fail-capture" }
+      },
+      "expected": {
+        "status": "ok",
+        "state": "failed",
+        "revision": 2
+      }
+    },
+    {
+      "id": "ready-finish-illegal",
+      "operation": "checkpoint-state",
+      "input": {
+        "record": { "schemaVersion": 1, "state": "ready", "revision": 2 },
+        "command": { "kind": "finish-capture" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INVALID_TRANSITION"
+      }
+    },
+    {
+      "id": "null-finish-illegal",
+      "operation": "checkpoint-state",
+      "input": {
+        "record": null,
+        "command": { "kind": "finish-capture" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INVALID_TRANSITION"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "checkpoint-state",
+      "input": {
+        "record": null,
+        "command": { "kind": "begin-capture" },
+        "path": "/tmp/x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    }
+  ]
+}

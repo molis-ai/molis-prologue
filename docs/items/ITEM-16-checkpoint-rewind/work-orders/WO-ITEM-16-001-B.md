@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-B` / `CTR-ITEM-16-013` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `transitionCheckpointV1`：`capturing → ready|failed`。**不覆盖** rewind、Host bytes、file dispatch |
 | 已完成前置 | `WO-ITEM-16-001-A` `done/accepted`（classify）。CTR-ITEM-16-005 Checkpoint 三态已写明 |
@@ -22,7 +22,9 @@
 | `03` Host snapshot / ITEM-13 write | **out of scope** |
 | `04` 001 整页 manifest reducer | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-001。
+**最终验收：`ACCEPT`。** focused 9/9；001-A 回归 10/10；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 rewind / Host / ITEM-13 mutation。不得把 001 整页标 ready。`record=null` 只允许 `begin-capture`。
 
 ## 1. 功能与目标
 
