@@ -191,13 +191,23 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ## CTR-ITEM-17-022 Intervention permission-impact domain（001-D）
 
-`WO-ITEM-17-001-D` 只拥有 `classifyInterventionPermissionImpactV1` 的二字面。不实现 intervention persist 或 fingerprint。
+`WO-ITEM-17-001-D` 已验收 `classifyInterventionPermissionImpactV1` 的二字面。不实现 intervention persist 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/subagent/domain/permission-impact.ts#classifyInterventionPermissionImpactV1`。无 public export。
 - **输入 / 输出：** closed `{ permissionImpact }` → frozen `{ permissionImpact }`。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-016`。后继 011 intervention。
 - **版本：** `1`。persist/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-17-023 Branch state domain（001-E）
+
+`WO-ITEM-17-001-E` 只拥有 `classifyBranchStateV1` 的三字面。不实现 promote 或 persist。
+
+- **Surface：** `packages/sdk/src/subagent/domain/branch-state.ts#classifyBranchStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-017`。后继 012 branch。
+- **版本：** `1`。promote/persist/001 整页进入本切片为 breaking。
 
 ## 完整 public / port signatures
 
@@ -415,7 +425,7 @@ interface BranchReceipt {
   branchSessionRef: ExactRef<"session">;
   parentSessionRef: ExactRef<"session">;
   revision: number;
-  state: "active" | "promoted" | "archived";
+  state: "active" | "promoted" | "archived"; // P1 Domain classifyBranchStateV1({ state })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
   promotedResultRefs: readonly ExactRef<"result-resource">[];
   replayed: boolean;
 }
