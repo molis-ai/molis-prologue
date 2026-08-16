@@ -8,7 +8,9 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-001-C` 已验收 Domain `posture`：`strict|auto|dangerous`。未知字面为 `POLICY_INPUT_INVALID`。posture→sandbox/approval 映射仍归 003。
 
-`WO-ITEM-12-001-D` 只证明 Domain rule `action`：`allow|ask|deny`。未知字面为 `POLICY_INPUT_INVALID`。evaluator precedence 仍归 002。
+`WO-ITEM-12-001-D` 已验收 Domain rule `action`：`allow|ask|deny`。未知字面为 `POLICY_INPUT_INVALID`。evaluator precedence 仍归 002。
+
+`WO-ITEM-12-001-E` 只证明 Domain rule `source`：`managed|runtime|project|user`。未知字面为 `POLICY_INPUT_INVALID`。source rank 仍归 002。
 
 ## ACT-ITEM-12-001 focused behavior
 

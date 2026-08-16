@@ -18,7 +18,8 @@
 | 1A | [WO-ITEM-12-001-A](./work-orders/WO-ITEM-12-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-12-001-B](./work-orders/WO-ITEM-12-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-12-001-C](./work-orders/WO-ITEM-12-001-C.md) | `ready` | `done` |
-| 1D | [WO-ITEM-12-001-D](./work-orders/WO-ITEM-12-001-D.md) | `ready` | `ready` |
+| 1D | [WO-ITEM-12-001-D](./work-orders/WO-ITEM-12-001-D.md) | `ready` | `done` |
+| 1E | [WO-ITEM-12-001-E](./work-orders/WO-ITEM-12-001-E.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-12-002](./work-orders/WO-ITEM-12-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-12-003](./work-orders/WO-ITEM-12-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-12-004](./work-orders/WO-ITEM-12-004.md) | `ready` | `done` |
@@ -41,7 +42,9 @@ WO-ITEM-12-001 已 `done/accepted`：`policy-domain-v1` 五个pure domain module
 
 `WO-ITEM-12-001-C` 已 `ready / done / accepted`：纯 Domain `classifySecurityPostureV1`（`strict|auto|dangerous`）。focused 8/8，001-B 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-12-011`。不得把 12-005 / 12-009 / 07-009 标 ready。
 
-`WO-ITEM-12-001-D` 已冻为 `ready / ready`：纯 Domain `classifyRuleActionV1`（`allow|ask|deny`）。不把 12-005 / 12-009 / 07-009 标 ready。evaluator precedence 仍归 002。
+`WO-ITEM-12-001-D` 已 `ready / done / accepted`：纯 Domain `classifyRuleActionV1`（`allow|ask|deny`）。focused 8/8，001-C 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-12-012`。不得把 12-005 / 12-009 / 07-009 标 ready。
+
+`WO-ITEM-12-001-E` 已冻为 `ready / ready`：纯 Domain `classifyRuleSourceV1`（`managed|runtime|project|user`）。不把 12-005 / 12-009 / 07-009 标 ready。evaluator source rank 仍归 002。
 
 WO-ITEM-12-002 已 `done/accepted`：`policy-v1` pure application evaluator已交付fixed `hard deny → deny → ask → allow → default deny`、never ask→deny、bounded safe winner/explanation及closed 14-case/8-mutant oracle；focused `29/29`、WO-001 regression `41/41`与独立Sol终验全绿。它不交付profile/Admin/public、PolicyReceipt/approval ledger、Host或execution authority；下一顺序是闭合WO-003设计。
 

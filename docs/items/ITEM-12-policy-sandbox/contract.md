@@ -44,7 +44,7 @@ type PolicyTargetPattern =
   | Readonly<{ kind: "tool"; tool: PolicyRefSelector<"tool"> }>;
 
 type RuleAction = "allow" | "ask" | "deny"; // P0 Domain classifyRuleActionV1({ action })；未知字面 POLICY_INPUT_INVALID
-type RuleSource = "managed" | "runtime" | "project" | "user";
+type RuleSource = "managed" | "runtime" | "project" | "user"; // P0 Domain classifyRuleSourceV1({ source })；未知字面 POLICY_INPUT_INVALID
 interface PermissionRuleSnapshot {
   readonly schemaVersion: 1;
   readonly ref: ExactRef<"permission-rule">;
@@ -724,13 +724,23 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 ## CTR-ITEM-12-016 Rule-action domain（001-D）
 
-`WO-ITEM-12-001-D` 只拥有 `classifyRuleActionV1` 的三字面。不实现 evaluator precedence 或 Host。
+`WO-ITEM-12-001-D` 已验收 `classifyRuleActionV1` 的三字面。不实现 evaluator precedence 或 Host。
 
 - **Surface：** `packages/sdk/src/policy/domain/rule-action.ts#classifyRuleActionV1`。无 public export。
 - **输入 / 输出：** closed `{ action }` → frozen `{ action }`。
 - **稳定错误：** `POLICY_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-012`。后继 001 matcher / 002 evaluator。
 - **版本：** `1`。evaluator / 12-005 整页进入本切片为 breaking。
+
+## CTR-ITEM-12-017 Rule-source domain（001-E）
+
+`WO-ITEM-12-001-E` 只拥有 `classifyRuleSourceV1` 的四字面。不实现 source rank 或 Host。
+
+- **Surface：** `packages/sdk/src/policy/domain/rule-source.ts#classifyRuleSourceV1`。无 public export。
+- **输入 / 输出：** closed `{ source }` → frozen `{ source }`。
+- **稳定错误：** `POLICY_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-12-013`。后继 001 matcher / 002 evaluator。
+- **版本：** `1`。source rank / 12-005 整页进入本切片为 breaking。
 
 ## CTR-ITEM-12-010 Versioning
 
