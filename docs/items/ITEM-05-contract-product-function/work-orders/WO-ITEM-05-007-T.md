@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-T` / `CTR-ITEM-05-037` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `writePreparedInputForPreparation`：closed 八键 → 一次已有 `writePreparedInput()`。**不覆盖** callContext、recover/read、007-E 装配、007 整页 |
 | 已完成前置 | `WO-ITEM-04-007-H` / `WO-ITEM-05-007-S` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 007-E receiptDigest / callContext | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 ITEM-04 source。不 value-import `createPreparedInputResourceWriter`。不重算 007-E。不包 recover/read。
+**最终验收：`ACCEPT`。** focused 5/5；007-S 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 ITEM-04 source。不 value-import `createPreparedInputResourceWriter`。不重算 007-E。不包 recover/read。
 
 ## 1. 功能与目标
 

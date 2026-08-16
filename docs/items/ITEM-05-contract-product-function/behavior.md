@@ -44,6 +44,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-S` 已验收 Application `finalizePreparationBinding`：closed 六键 → 一次已有 `finalizeProductFunctionPreparationBinding()`。不带 callContext。不重算 digest。不组装完整 binding。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-T` 已验收 Application `writePreparedInputForPreparation`：closed 八键 → 一次已有 `writePreparedInput()`。不带 callContext。不装配 007-E。不包 recover/read。007 整页仍归后继。不得把 007 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-05-001 | Happy path | valid input→prepare→run→valid structured output | one Operation/Attempt；typed/result resource、exact refs、usage、validation lineage 同步可查 |

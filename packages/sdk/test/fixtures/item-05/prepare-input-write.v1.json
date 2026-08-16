@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-040",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "extra-key",
+      "operation": "prepare-input-write",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op-1", "revision": 2 },
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "resourceId": "pfin:c4edcfa52c3cf6ecaf695409a6c5e45c1140d21a83b97e0c149e3fc2b4b3b2b0",
+        "sourceHex": "7b7d",
+        "canonicalJsonUtf8Bytes": 2,
+        "valueFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "idempotencyKey": "pfp:input:007-t",
+        "callContext": true
+      },
+      "expected": { "result": "error", "code": "FUNCTION_PREPARE_INPUT_INVALID" }
+    }
+  ]
+}
