@@ -1538,7 +1538,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-022 Preparation stage-edge domain（003-D）
 
-`WO-ITEM-04-003-D` 只拥有 `classifyProductFunctionPreparationStageEdgeV1` 的 05-007 §3.3 四邻接。不实现 Port、CAS 或 003 转移表。
+`WO-ITEM-04-003-D` 已验收 `classifyProductFunctionPreparationStageEdgeV1` 的 05-007 §3.3 四邻接。不实现 Port、CAS 或 003 转移表。
 
 - **Surface：** `packages/sdk/src/session/domain/preparation-stage-edge.ts#classifyProductFunctionPreparationStageEdgeV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen `{ currentStage, nextStage, factKind }`。

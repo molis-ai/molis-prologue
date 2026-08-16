@@ -10,7 +10,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-003-C` 已验收 Domain attempt `state`：`prepared|dispatched|receiving|committed|failed|cancelled|unknown`。**`unknown` 合法**。其余未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
 
-`WO-ITEM-04-003-D` 只证明 Domain ProductFunction `recordStage` 四邻接：closed `{ currentStage, nextStage, factKind }`。跳边 / 错 fact 为 `OPERATION_INVALID`。Port / CAS / 003 转移表仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-003-D` 已验收 Domain ProductFunction `recordStage` 四邻接：closed `{ currentStage, nextStage, factKind }`。跳边 / 错 fact 为 `OPERATION_INVALID`。Port / CAS / 003 转移表仍归后继。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-007-D` 已验收 Domain resource `kind`：`text|binary|json|multimodal|evidence`。未知字面为 `RESOURCE_INVALID`。body / digest / bind 仍归 007。
 

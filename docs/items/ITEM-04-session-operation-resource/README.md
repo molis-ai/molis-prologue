@@ -22,7 +22,7 @@
 | 6 | [WO-ITEM-04-003](./work-orders/WO-ITEM-04-003.md) | `ready` | `done` |
 | 6B | [WO-ITEM-04-003-B](./work-orders/WO-ITEM-04-003-B.md) | `ready` | `done` |
 | 6C | [WO-ITEM-04-003-C](./work-orders/WO-ITEM-04-003-C.md) | `ready` | `done` |
-| 6D | [WO-ITEM-04-003-D](./work-orders/WO-ITEM-04-003-D.md) | `ready` | `ready` |
+| 6D | [WO-ITEM-04-003-D](./work-orders/WO-ITEM-04-003-D.md) | `ready` | `done` |
 | 7 | [WO-ITEM-04-001-B](./work-orders/WO-ITEM-04-001-B.md) | `ready` | `done` |
 | 7C | [WO-ITEM-04-001-C](./work-orders/WO-ITEM-04-001-C.md) | `ready` | `done` |
 | 7D | [WO-ITEM-04-001-D](./work-orders/WO-ITEM-04-001-D.md) | `ready` | `done` |
@@ -57,7 +57,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-003-C` 已 `ready / done / accepted`：纯 Domain `classifyAttemptStateV1`（`prepared|dispatched|receiving|committed|failed|cancelled|unknown`）。**`unknown` 合法**。focused 12/12，003-B 回归 13/13，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-031`。不得把 011 整页标 ready。
 
-`WO-ITEM-04-003-D` 已冻为 `ready / ready`：纯 Domain `classifyProductFunctionPreparationStageEdgeV1`（05-007 §3.3 四邻接）。不实现 Port / CAS / 003 转移表。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-003-D` 已 `ready / done / accepted`：纯 Domain `classifyProductFunctionPreparationStageEdgeV1`（05-007 §3.3 四邻接）。focused 10/10，003-C 回归 12/12，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-032`。不实现 Port / CAS / 003 转移表。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-007-D` 已 `ready / done / accepted`：纯 Domain `classifyResultResourceKindV1`（`text|binary|json|multimodal|evidence`）。focused 10/10，007 回归 142/142，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-029`。不得把 011 整页标 ready。
 

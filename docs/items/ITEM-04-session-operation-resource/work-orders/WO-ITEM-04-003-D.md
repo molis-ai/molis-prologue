@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-003` 切片 `04-003-D` / `CTR-ITEM-04-022` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyProductFunctionPreparationStageEdgeV1`：闭集 `{ currentStage, nextStage, factKind }`。**不覆盖** 003 转移表、Port、CAS、007 整页 |
 | 已完成前置 | `WO-ITEM-04-003-C` `done/accepted`。本刀不改 `transitions.ts` / `operation.ts` / `attempt.ts` |
@@ -22,7 +22,9 @@
 | `03` Preparation Port / CAS / Clock / persist | **out of scope** |
 | `04` 05-007 / 04-011 / 02-011 / 12-009 整页 | **out of scope** |
 
-**不可开始** 007 / 011 整页。本页只交付已写死邻接闸。
+**最终验收：`ACCEPT`。** focused 10/10；003-C 回归 12/12；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得实现 Port / CAS / 003 转移表。不得把 007 / 011 整页标 ready。非法只发 `OPERATION_INVALID`。
 
 ## 1. 功能与目标
 
