@@ -32,6 +32,7 @@
 | 8E | [WO-ITEM-04-004-E](./work-orders/WO-ITEM-04-004-E.md) | `ready` | `done` |
 | 8F | [WO-ITEM-04-004-F](./work-orders/WO-ITEM-04-004-F.md) | `ready` | `done` |
 | 8G | [WO-ITEM-04-004-G](./work-orders/WO-ITEM-04-004-G.md) | `ready` | `done` |
+| 8H | [WO-ITEM-04-004-H](./work-orders/WO-ITEM-04-004-H.md) | `ready` | `ready` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -92,6 +93,8 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 `WO-ITEM-04-004-F` 已 `ready / done / accepted`：Application `beginProductFunctionPreparation` 一次 Clock + 一次 CAS 提交 004-D after-record。focused 7/7，004-D 回归 6/6，004 回归 32/32，004-B 回归 21/21，review Blocker/P1=`0/0`。fixture `FX-ITEM-04-038`。不实现 callContext / recordStage / 007 整页。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-004-G` 已 `ready / done / accepted`：Application `checkProductFunctionPreparationDeadline`（begin Clock + `operationTotalMs` + 一次 now）。focused 6/6，004-E 6/6，004-F 7/7，004 32/32，review Blocker/P1=`0/0`。fixture `FX-ITEM-04-042`。不实现 recordStage / callContext。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-004-H` 已冻 `ready / ready`：Application inspect 投影 `operation_prepared` 空 facts。不实现 recordStage / callContext。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 
