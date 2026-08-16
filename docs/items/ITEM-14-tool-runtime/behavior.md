@@ -18,6 +18,8 @@
 
 ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-mismatch（本切片无 executor，Host/execute count 恒 0）；BEH-ITEM-14-004 的 registry same-key replay 与 `IDEMPOTENCY_CONFLICT`（不是 Effect idempotency）；BEH-ITEM-14-007 的 catalog/error 无 attachment/callback/title 泄漏。Policy deny、broker cancel、Effect replay、restart-after-dispatch 仍归 003+。
 
+`WO-ITEM-14-006-A` 额外证明：只读 builtin 的 schema-invalid / 未知 mode / fingerprint mismatch 使 `FileReadPort` 调用次数 = 0；`mode` 与 `list|find|grep|readText` 一一对应；scripted `FILE_POLICY_DENIED` 原样抛出；error/output 无绝对路径。write/command/execute 仍归 006 整页。
+
 ## Builtin-specific safety
 
 - Read/search仍走Policy/root/ignore/limits；`safe_read`不是unrestricted。

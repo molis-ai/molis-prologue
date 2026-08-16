@@ -352,3 +352,32 @@ ITEM-14 只拥有这些 Tool 的 manifest、schema、broker adapter 与统一 mo
 每个 adapter 只做 schema validation、exact-ref 解析、调用 primary application service、将结果投影为统一有界模型视图。Inline 结果共享唯一级限额；超限/正文/二进制只返回 summary + ResultResourceRef，禁止各 builtin 私自截断。模块未装配时 Tool 在 frozen snapshot 中为 unavailable/不可见，调用返回 `CAPABILITY_UNAVAILABLE` 且 primary service/effect dispatch=0。
 
 `web-search` / `tool-search` 保持 P1；Artifact Tool 按 ITEM-23 module-gated 扩展；Memory write 默认不暴露；Effect approval 是 ITEM-10 Pending 而非 Tool。任何新增 P0 system Tool id 或 adapter 改为状态 owner 均是 breaking review。
+
+## CTR-ITEM-14-015 Readonly file builtins（006-A）
+
+`WO-ITEM-14-006-A` 只开放 `read-file` 与 `search-files`。不实现 write/edit/command/script，不调用 `preparePatch` / `commitPatch`，不进入 broker execute。
+
+```ts
+interface ReadFileBuiltin {
+  readonly builtinId: "read-file";
+  readonly effectClass: "safe_read";
+  invoke(input: unknown): Promise<BoundedText>;
+}
+
+interface SearchFilesBuiltin {
+  readonly builtinId: "search-files";
+  readonly effectClass: "safe_read";
+  invoke(input: unknown): Promise<OpaquePathPage | GrepResultPage>;
+}
+
+function createReadFileBuiltin(input: Readonly<{ files: FileReadPort }>): ReadFileBuiltin;
+function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): SearchFilesBuiltin;
+```
+
+- factory 闭集键仅 `files`。四个方法必须是 function。允许传入完整 `FilePort` 超集，本切片永不调用 mutation 方法。
+- `read-file.invoke` 输入必须是 CTR-ITEM-13-003 `ReadTextInput`；交给 `parseReadTextInput`。
+- `search-files.invoke` 在对应 FilePort 闭集上增加 required `mode`：`"list"` / `"find"` / `"grep"`。strip `mode` 后分别交给 `parseListFilesInput` / `parseFindFilesInput` / `parseGrepFilesInput`。
+- parse / 形状 / 未知 mode 失败 = `TOOL_INPUT_INVALID`，Port 调用次数 = 0。
+- FilePort 稳定码原样抛出，不得洗成 `TOOL_*`。
+- 输出 deep-frozen。error/output 不得含绝对路径、callback、secret。
+- 无 public export。scripted Port ≠ Host 安全。

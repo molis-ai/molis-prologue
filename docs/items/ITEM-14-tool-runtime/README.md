@@ -20,6 +20,7 @@
 | 4 | [WO-ITEM-14-004](./work-orders/WO-ITEM-14-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-14-006](./work-orders/WO-ITEM-14-006.md) | `incomplete` | `blocked` |
+| 6A | [WO-ITEM-14-006-A](./work-orders/WO-ITEM-14-006-A.md) | `ready` | `done` |
 | 7 | [WO-ITEM-14-007](./work-orders/WO-ITEM-14-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-14-008](./work-orders/WO-ITEM-14-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-14-009-A](./work-orders/WO-ITEM-14-009-A.md) | `incomplete` | `blocked` |
@@ -32,3 +33,7 @@
 WO-ITEM-14-001 已 `done / accepted`：纯 Domain manifest / attachment identity decode。focused 10/10，ITEM-05 回归绿，allowlist tsc 0。review Blocker/P1=`0/0`。不实现 registry、broker、execute 或 Host command。
 
 WO-ITEM-14-002 已 `ready / done / accepted`：registry + attachment service + 只读 catalog。kind=`tool`。focused 6/6，14-001 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。不实现 broker/execute/Host command。decode 只走 001。fixture `FX-ITEM-14-008`。
+
+WO-ITEM-14-003（003-A）已 `ready / done / accepted`：prepare → Policy → scripted Effect → confirm/cancel。focused 见页内。不开放 execute/Host Tool。
+
+`WO-ITEM-14-006-A` 已 `done/accepted`：只读 `read-file` / `search-files` 消费已验收 `FileReadPort`。focused 16/16，001/002/003-A 回归 23/23。review Blocker/P1=`0/0`。不得把 006 整页或 13-004 / 12-005 / 10-002 标 ready。

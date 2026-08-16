@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-009",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "read-ok",
+      "operation": "read-file",
+      "input": {
+        "segments": ["alpha.txt"],
+        "byteBudget": 1048576
+      },
+      "expected": {
+        "kind": "text",
+        "calls": { "list": 0, "find": 0, "grep": 0, "readText": 1 }
+      }
+    },
+    {
+      "id": "list-ok",
+      "operation": "search-files",
+      "input": {
+        "mode": "list",
+        "segments": [],
+        "limit": 16,
+        "byteBudget": 65536
+      },
+      "expected": {
+        "kind": "page",
+        "calls": { "list": 1, "find": 0, "grep": 0, "readText": 0 }
+      }
+    },
+    {
+      "id": "find-ok",
+      "operation": "search-files",
+      "input": {
+        "mode": "find",
+        "segments": [],
+        "query": { "grammar": "literal-utf8-v1", "pattern": "notes" },
+        "limit": 200,
+        "byteBudget": 8388608
+      },
+      "expected": {
+        "kind": "page",
+        "calls": { "list": 0, "find": 1, "grep": 0, "readText": 0 }
+      }
+    },
+    {
+      "id": "grep-ok",
+      "operation": "search-files",
+      "input": {
+        "mode": "grep",
+        "segments": [],
+        "query": { "grammar": "literal-utf8-v1", "pattern": "needle" },
+        "limit": 200,
+        "byteBudget": 8388608
+      },
+      "expected": {
+        "kind": "grep",
+        "calls": { "list": 0, "find": 0, "grep": 1, "readText": 0 }
+      }
+    },
+    {
+      "id": "read-empty-segments",
+      "operation": "read-file",
+      "input": {
+        "segments": [],
+        "byteBudget": 1048576
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "list": 0, "find": 0, "grep": 0, "readText": 0 }
+      }
+    },
+    {
+      "id": "list-with-query",
+      "operation": "search-files",
+      "input": {
+        "mode": "list",
+        "segments": [],
+        "query": { "grammar": "literal-utf8-v1", "pattern": "x" },
+        "limit": 16,
+        "byteBudget": 65536
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "list": 0, "find": 0, "grep": 0, "readText": 0 }
+      }
+    },
+    {
+      "id": "find-without-query",
+      "operation": "search-files",
+      "input": {
+        "mode": "find",
+        "segments": [],
+        "limit": 200,
+        "byteBudget": 8388608
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "list": 0, "find": 0, "grep": 0, "readText": 0 }
+      }
+    },
+    {
+      "id": "unknown-mode",
+      "operation": "search-files",
+      "input": {
+        "mode": "search",
+        "segments": [],
+        "limit": 16,
+        "byteBudget": 65536
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "list": 0, "find": 0, "grep": 0, "readText": 0 }
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "read-file",
+      "input": {
+        "segments": ["alpha.txt"],
+        "byteBudget": 1048576,
+        "owner": "no"
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "list": 0, "find": 0, "grep": 0, "readText": 0 }
+      }
+    },
+    {
+      "id": "fingerprint-mismatch",
+      "operation": "read-file",
+      "input": {
+        "segments": ["alpha.txt"],
+        "byteBudget": 1048576,
+        "targetFingerprint": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "list": 0, "find": 0, "grep": 0, "readText": 0 }
+      }
+    },
+    {
+      "id": "file-policy-denied",
+      "operation": "read-file",
+      "input": {
+        "segments": ["alpha.txt"],
+        "byteBudget": 1048576,
+        "portError": "FILE_POLICY_DENIED"
+      },
+      "expected": {
+        "code": "FILE_POLICY_DENIED",
+        "calls": { "list": 0, "find": 0, "grep": 0, "readText": 1 }
+      }
+    },
+    {
+      "id": "factory-missing-files",
+      "operation": "factory",
+      "input": {},
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "list": 0, "find": 0, "grep": 0, "readText": 0 }
+      }
+    }
+  ]
+}
