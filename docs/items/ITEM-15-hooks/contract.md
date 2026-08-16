@@ -162,7 +162,7 @@ Envelope、receipt、error、audit 只允许 exact refs、closed enum、bounded 
 ## 完整 public / port signatures
 
 ```ts
-type HookRegistrationState = "active" | "disabled" | "tombstoned";
+type HookRegistrationState = "active" | "disabled" | "tombstoned"; // P0 Domain classifyHookRegistrationStateV1({ state })；未知字面 HOOK_OUTPUT_INVALID
 type HookInvocationState =
   | "prepared"
   | "running"
@@ -439,10 +439,20 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 ## CTR-ITEM-15-019 Hook retrySafety domain（001-E）
 
-`WO-ITEM-15-001-E` 只拥有 `classifyHookRetrySafetyV1` 的三字面。不实现 bus 或 deliveryKey hash。
+`WO-ITEM-15-001-E` 已验收 `classifyHookRetrySafetyV1` 的三字面。不实现 bus 或 deliveryKey hash。
 
 - **Surface：** `packages/sdk/src/hooks/domain/retry-safety.ts#classifyHookRetrySafetyV1`。无 public export。
 - **输入 / 输出：** closed `{ retrySafety }` → frozen `{ retrySafety }`。
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-015`。后继 001 bus。
 - **版本：** `1`。bus/deliveryKey/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-15-020 Hook registration-state domain（001-F）
+
+`WO-ITEM-15-001-F` 只拥有 `classifyHookRegistrationStateV1` 的三字面。不实现 persist 或 bus。
+
+- **Surface：** `packages/sdk/src/hooks/domain/registration-state.ts#classifyHookRegistrationStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-016`。后继 001 registry。
+- **版本：** `1`。bus/persist/001 整页进入本切片为 breaking。
