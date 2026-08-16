@@ -917,7 +917,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-022 Prepared-input receipt domain（007-E）
 
-`WO-ITEM-05-007-E` 只拥有 `digestProductFunctionPreparedInputResourceReceiptV1` 的 §4.7 receipt 预像。不实现 Resource persist、Ports 或 007 整页。
+`WO-ITEM-05-007-E` 已验收 `digestProductFunctionPreparedInputResourceReceiptV1` 的 §4.7 receipt 预像。不实现 Resource persist、Ports 或 007 整页。
 
 - **Surface：** `packages/sdk/src/function/domain/prepare-input-receipt.ts#digestProductFunctionPreparedInputResourceReceiptV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen `{ preparedInputResourceReceiptDigest }`。
