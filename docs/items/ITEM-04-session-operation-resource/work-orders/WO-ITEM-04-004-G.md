@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-G` / `CTR-ITEM-04-032` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `checkProductFunctionPreparationDeadline`：读 004-F begin 的 accepted Clock 作 started，用 `operationTotalMs` 得 expires，再采样一次 Clock 作 now，交给 004-E。**不覆盖** callContext、recordStage、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-E` / `004-F` / `007-J` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` callContext / 05-007-D `operationDeadlineDigest` | **out of scope**（digest owner 是 ITEM-05；本页不 import `function/**`） |
 | `04` 05-007 / 04-011 / 12-009 / 07-009 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts` / `operation.ts`。不 persist `operationTotalMs`。不新增 command kind。
+**最终验收：`ACCEPT`。** focused 6/6；004-E 回归 6/6；004-F 回归 7/7；004 回归 32/32；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts` / `operation.ts`。不 persist `operationTotalMs`。不新增 command kind。
 
 ## 1. 功能与目标
 

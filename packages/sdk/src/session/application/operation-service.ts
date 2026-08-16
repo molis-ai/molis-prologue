@@ -42,8 +42,10 @@ import {
   type OperationSnapshot,
   type OperationState,
 } from "../domain/operation.js";
+import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
 import { compileProductFunctionPreparationBeginIntentV1 } from "../domain/preparation-begin-intent.js";
 import { proposeProductFunctionPreparationBeginV1 } from "../domain/preparation-begin-proposal.js";
+import { classifyProductFunctionPreparationDeadlineV1 } from "../domain/preparation-deadline-gate.js";
 import { validateOperationRef } from "../domain/operation-ref.js";
 import {
   validateCanonicalEventIntent,
@@ -83,6 +85,16 @@ export interface BeginProductFunctionPreparationInput {
   readonly inputValueFingerprint: `sha256:${string}`;
   readonly operationTotalMs: number;
   readonly idempotencyKey: string;
+}
+
+export interface CheckProductFunctionPreparationDeadlineInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly operationTotalMs: number;
+}
+
+export interface ProductFunctionPreparationDeadlineCheckReceipt {
+  readonly outcome: "active" | "expired";
 }
 
 export interface MarkDispatchedInput {
@@ -216,6 +228,9 @@ export interface OperationCommandPort {
   prepare(input: PrepareOperationInput): Promise<OperationMutationReceipt>;
   prepareAttempt(input: PrepareAttemptInput): Promise<OperationMutationReceipt>;
   beginProductFunctionPreparation(input: BeginProductFunctionPreparationInput): Promise<OperationMutationReceipt>;
+  checkProductFunctionPreparationDeadline(
+    input: CheckProductFunctionPreparationDeadlineInput,
+  ): Promise<ProductFunctionPreparationDeadlineCheckReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
   settleAttempt(input: SettleAttemptInput): Promise<OperationMutationReceipt>;
@@ -1701,6 +1716,68 @@ export function createOperationApplicationService(input: Readonly<{
       ...(terminal.reasonCode ? { reasonCode: terminal.reasonCode } : {}) });
   });
 
-  return Object.freeze({ prepare, prepareAttempt, beginProductFunctionPreparation, markDispatched, markReceiving, settleAttempt,
+  const checkProductFunctionPreparationDeadline = (
+    raw: CheckProductFunctionPreparationDeadlineInput,
+  ): Promise<ProductFunctionPreparationDeadlineCheckReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, ["operationRef", "attemptRef", "operationTotalMs"]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const attRef = attemptRef(snapshotValue(value, "attemptRef"));
+    const totalMs = snapshotValue(value, "operationTotalMs");
+    if (
+      canonicalSafeIntegerDecimalBytes(totalMs) === undefined ||
+      typeof totalMs !== "number" ||
+      !Number.isInteger(totalMs) ||
+      Object.is(totalMs, -0) ||
+      totalMs < 1 ||
+      totalMs > 900000
+    ) {
+      invalid();
+    }
+    const current = await repositoryGet.call(repositoryValue, opRef.id);
+    if (!current) fail("OPERATION_NOT_FOUND");
+    const operation = current.record.operation;
+    const facts = current.record.commandFacts;
+    const attempt = operation.attempts[0];
+    if (
+      operation.kind !== "product_function" ||
+      operation.state !== "running" ||
+      operation.ref.revision !== 2 ||
+      facts.length !== 2 ||
+      facts[0]?.kind !== "prepare-operation" ||
+      facts[1]?.kind !== "prepare-attempt" ||
+      attempt === undefined ||
+      attempt.state !== "prepared" ||
+      attempt.ordinal !== 1
+    ) {
+      fail("RECONCILIATION_REQUIRED");
+    }
+    if (attempt.id !== attRef.id || attempt.revision !== attRef.revision) {
+      fail("ATTEMPT_NOT_FOUND");
+    }
+    if (operation.ref.revision !== opRef.revision || operation.ref.id !== opRef.id) {
+      fail("RECONCILIATION_REQUIRED");
+    }
+    const clock = sampleClock(current);
+    const startedAtMonotonicMs = current.record.lastAcceptedClock.monotonicMs;
+    const expiresAtMonotonicMs = startedAtMonotonicMs + totalMs;
+    if (
+      !Number.isSafeInteger(expiresAtMonotonicMs) ||
+      Object.is(expiresAtMonotonicMs, -0) ||
+      expiresAtMonotonicMs < startedAtMonotonicMs
+    ) {
+      invalid();
+    }
+    const classified = classifyProductFunctionPreparationDeadlineV1(Object.freeze({
+      startedAtMonotonicMs,
+      expiresAtMonotonicMs,
+      nowMonotonicMs: clock.monotonicMs,
+    }));
+    if (classified.status !== "ok") invalid();
+    return Object.freeze({ outcome: classified.value.outcome });
+  });
+
+  return Object.freeze({ prepare, prepareAttempt, beginProductFunctionPreparation, checkProductFunctionPreparationDeadline,
+    markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, retryAsNewOperation, get, list, replayTerminal });
 }
