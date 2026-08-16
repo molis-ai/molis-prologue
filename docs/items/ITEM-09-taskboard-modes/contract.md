@@ -130,6 +130,16 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 
 Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可 CAS 修改的控制字段；Todo 仅是 Board Node 的 P1 兼容投影。
 
+## CTR-ITEM-09-010 Board failure policy domain（001-A）
+
+`WO-ITEM-09-001-A` 只拥有 `classifyBoardFailurePolicyV1` 的三字面。不实现 DAG 或 node 边。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/failure-policy.ts#classifyBoardFailurePolicyV1`。无 public export。
+- **输入 / 输出：** closed `{ failurePolicy }` → frozen `{ failurePolicy }`。
+- **稳定错误：** `FAILURE_POLICY_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-009`。后继 001 DAG reducer。
+- **版本：** `1`。DAG/node 边/001 整页进入本切片为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -143,6 +153,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-007 | Ask/Debug ModeProfile extension（P1） | requested `ask | debug` + exact diagnostic/safe-read allowlist + Host/Policy/parent ceiling | immutable experimental profile + same dispatch-counter categories；P0 resolver remains unchanged | `MODE_UNAVAILABLE`、`MODE_POLICY_CONFLICT`、`MODE_CAPABILITY_NOT_ALLOWED` | isolated mode matrix；Agent/App；experimental `0.x`；A-09b/A-09c owner |
 | CTR-ITEM-09-008 | Goal control | exact Board ref、GoalSpec、expectedRevision、key | Board mutation receipt + Goal projection in same Board snapshot | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID`、`BOARD_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | Board reducer fixture；App/system Tool/ITEM-08；schema `1` |
 | CTR-ITEM-09-009 | Goal verification | committed Goal、required Task terminal facts、verification receipt、remaining budget | verified success、atomic repair-Task mutation、or Board `blocked` + Pending ref | `GOAL_NOT_SET`、`GOAL_NOT_READY`、`GOAL_VERIFICATION_FAILED`、`GOAL_BUDGET_EXHAUSTED`、`BOARD_REVISION_CONFLICT` | scripted verifier；ITEM-08/17；algorithm `goal-v1` |
+| CTR-ITEM-09-010 | failure policy domain（001-A） | closed `{ failurePolicy }` → frozen literal | `FAILURE_POLICY_INVALID` | focused `FX-ITEM-09-009`；后继 001 DAG | policy `1` |
 
 ## 3. DAG and failure algorithm
 

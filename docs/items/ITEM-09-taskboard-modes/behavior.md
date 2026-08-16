@@ -4,6 +4,8 @@
 
 Readiness 与 failure propagation 只由 committed Plan snapshot中的 `DependencyFailurePolicy` 决定。Runtime 不能根据 prompt、worker数或错误文案选策略。Board mutation 以一个 CAS+journal transaction提交，公开 event由 ITEM-04 outbox投影。
 
+`WO-ITEM-09-001-A` 只证明 Domain 三字面：`fail-dependents` / `cancel-dependents` / `block-dependents`。DAG / node 边 / journal 仍归 001 整页。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |
