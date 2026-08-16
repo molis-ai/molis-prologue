@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application 把 `recordProductFunctionPreparationStage` 从第一邻接扩到其余三边。当前 stage 按已有 `record-preparation-stage` fact 条数推导。**不覆盖** callContext、finalize、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-J` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 011 / 12-009 / 07-009 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-U`](./WO-ITEM-04-004-U.md) 写入 stage fact payload。05-007 整页仍 blocked。不得把它或 011 / 12-009 / 07-009 标 ready |
 | 迁移分类 | `全新实现` 复用 004-I/J CAS；vendor copy=`0` |
 
 ## 0. Blockers
