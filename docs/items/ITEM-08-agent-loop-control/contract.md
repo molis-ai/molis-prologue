@@ -196,6 +196,16 @@ continueAgentRunV1(input: unknown): Promise<
 
 **本切片错误：** `CONTINUE_INPUT_INVALID`、`RUN_NOT_CONTINUABLE`、`TURN_ALREADY_ACTIVE`、`RESOLUTION_DENIED`、`OBSERVATION_NOT_COMMITTED`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`、`AGENT_CONTINUE_TIMEOUT`。
 
+### CTR-ITEM-08-010 Control persist（005-A）
+
+`WO-ITEM-08-005-A` 只拥有 `controlAgentRunV1` 的 stop/pause/resume persist。不实现 retry、loop 或 public facade。
+
+- **Surface：** `packages/sdk/src/agent/application/control-agent.ts#controlAgentRunV1`。无 public export。
+- **输入 / 输出：** closed command → frozen control receipt。委托 001 `transitionAgentV1` + 002 codec。
+- **稳定错误：** `AGENT_INPUT_INVALID`；其余保持 001。
+- **Mock / 消费方：** focused `FX-ITEM-08-009`。后继 005 retry。
+- **版本：** `1`。retry/loop 进入本切片为 breaking。
+
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 
 本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。

@@ -19,6 +19,7 @@
 | 3 | [WO-ITEM-08-003](./work-orders/WO-ITEM-08-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-08-004](./work-orders/WO-ITEM-08-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-08-005](./work-orders/WO-ITEM-08-005.md) | `incomplete` | `blocked` |
+| 5A | [WO-ITEM-08-005-A](./work-orders/WO-ITEM-08-005-A.md) | `ready` | `ready` |
 | 6 | [WO-ITEM-08-006](./work-orders/WO-ITEM-08-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-08-007](./work-orders/WO-ITEM-08-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `incomplete` | `blocked` |
@@ -33,5 +34,7 @@ WO-ITEM-08-001 已 `done / accepted`：纯 Run/Turn/control reducer + exhaustive
 WO-ITEM-08-002 已 `ready / done / accepted`：`startAgentRunV1` 消费 07-004 committed receipt + 04-004 `prepare(kind=agent_run)`，只 persist prepared Run + `turn-1`。focused 16/16，allowlist tsc 0，08-001 回归 50/50。review Blocker/P1=`0/0`。无 activate-turn、无 public facade、无 WO-011 attach、无 loop/Tool。fixture `FX-ITEM-08-007`。
 
 WO-ITEM-08-003 已 `ready / done / accepted`：`continueAgentRunV1` 消费 001 `transitionAgentV1` + 002 同一 `AGENT_RUN_STORE_CODEC` + 07-006 `mergeContinueResolutionV1`。prepared 上 continue=`RUN_NOT_CONTINUABLE`（start-service-only，零 activate-turn）。continuable running 才新 `turn-N`（prepared、无 lease）。`continue-pending` 同 Turn 保 lease，ITEM-10 只脚本 fact，禁止伪 user message。focused 21/21，001/002 回归 66/66，allowlist tsc 0，fresh review Blocker/P1=`0/0`。不 persist turn-receipt，不发明第二 store。fixture `FX-ITEM-08-008`。
+
+`WO-ITEM-08-005-A` 已冻为 `ready / ready`：persist `stop` / `pause` / `resume`。不把 005 整页或 004 标 ready。
 
 WO-ITEM-08-011 只冻结 root `agent-run` 是其 current permission binding 的既有状态 owner，并记录 BLOCK-12-009-01/06 的最小跨 owner 解锁条件。它不覆盖 child/Subagent/Skill context，不给 ITEM-12、ITEM-10、ITEM-07 receipt 或 ITEM-04 Operation 新建 current mapping；ITEM-07/17/20 的 owner Contract 尚未 accepted 前，surface、错误、fixture、实现文件和验收 argv 均保持未冻结。
