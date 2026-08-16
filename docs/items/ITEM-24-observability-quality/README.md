@@ -22,7 +22,7 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 | 2 | [WO-ITEM-24-001-B](./work-orders/WO-ITEM-24-001-B.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-24-002-A](./work-orders/WO-ITEM-24-002-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-24-002-B](./work-orders/WO-ITEM-24-002-B.md) | `incomplete` | `blocked` |
-| 4C | [WO-ITEM-24-002-C](./work-orders/WO-ITEM-24-002-C.md) | `ready` | `ready` |
+| 4C | [WO-ITEM-24-002-C](./work-orders/WO-ITEM-24-002-C.md) | `ready` | `done` |
 | 5 | [WO-ITEM-24-003](./work-orders/WO-ITEM-24-003.md) | `ready` | `done` |
 | 6 | [WO-ITEM-24-004-A](./work-orders/WO-ITEM-24-004-A.md) | `ready` | `done` |
 | 7 | [WO-ITEM-24-004-B](./work-orders/WO-ITEM-24-004-B.md) | `incomplete` | `blocked` |
@@ -52,4 +52,6 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 
 `WO-ITEM-24-009-B` 已 `done/accepted`：Memory drift-safe decision receipt。focused 7/7，009-A 回归 8/8。review Blocker/P1=`0/0`。不实现 ITEM-13 写闸，不把 009 整页标 ready。
 
-`WO-ITEM-24-002-C` 现为 `ready / ready`：SecretScanner Port 只包装已验收 receipt。不实现 002-B Eval，不把 009 整页标 ready。
+`WO-ITEM-24-002-C` 已 `done/accepted`：SecretScanner Port 包装 009-B issuer。focused 3/3，009-B/002-A 回归 16/16。review Blocker/P1=`0/0`。不实现 002-B Eval，不把 009 整页标 ready。
+
+写前扫描 Memory 纵切已闭合（classify → receipt → Port）。下一主链是 ITEM-13 消费 receipt，精确 blocker 仍是 13-004 / 10 / 16 / 12-005。不得把 13-004 或 009 整页标 ready。

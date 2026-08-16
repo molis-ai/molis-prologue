@@ -7,13 +7,15 @@
 | Item / Action | `ITEM-24` / `ACT-ITEM-24-002` 补刀（SecretScanner Port） |
 | Design anchor / revision | `secret-scanner-port-v1` / `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | CTR-012 Port 子集；CTR-010.2 / CTR-013；BEH-009 |
 | 前置 | 002-A / 009-A / 009-B `done/accepted` |
 | 迁移分类 | `借鉴` 002-A Port 形状 + 009-B issuer；vendor copy=`0` |
 
-**可开始开发。** 不得实现 002-B Eval。不得把 009 整页标 ready。
+**最终验收：`ACCEPT`。** focused 3/3；009-B/002-A 回归 16/16；主 Session scoped self-review Blocker/P1=`0/0`。无 ITEM-13 / Eval。009 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 002-B Eval。不得把 009 整页标 ready。
 
 ## 0. Blockers
 
