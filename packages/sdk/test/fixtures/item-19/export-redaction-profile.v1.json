@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-19-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "standard",
+      "operation": "redactionProfile",
+      "input": { "redactionProfile": "standard" },
+      "expected": { "status": "ok", "redactionProfile": "standard" }
+    },
+    {
+      "id": "private",
+      "operation": "redactionProfile",
+      "input": { "redactionProfile": "private" },
+      "expected": { "status": "ok", "redactionProfile": "private" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "redactionProfile",
+      "input": { "redactionProfile": "none" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "redactionProfile",
+      "input": { "redactionProfile": "standard", "includeContent": "none" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    }
+  ]
+}

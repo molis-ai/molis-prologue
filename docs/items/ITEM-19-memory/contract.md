@@ -439,7 +439,7 @@ interface MemoryExportInput {
   states?: readonly MemoryEntryState[];
   schemaVersion: 1;
   redactionProfile: "standard" | "private"; // P0 Domain classifyMemoryExportRedactionProfileV1({ redactionProfile })；未知字面 MEMORY_INVALID_INPUT
-  includeContent: "none" | "authorized";
+  includeContent: "none" | "authorized"; // P0 Domain classifyMemoryExportIncludeContentV1({ includeContent })；未知字面 MEMORY_INVALID_INPUT
   deadlineAt: string;
   idempotencyKey: string;
   abortSignal?: AbortSignal;
@@ -661,12 +661,22 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-019 Memory export redaction-profile domain（001-H）
 
-`WO-ITEM-19-001-H` 只拥有 `classifyMemoryExportRedactionProfileV1` 的二字面。不实现 export Host 或 digest。
+`WO-ITEM-19-001-H` 已验收 `classifyMemoryExportRedactionProfileV1` 的二字面。不实现 export Host 或 digest。
 
 - **Surface：** `packages/sdk/src/memory/domain/export-redaction-profile.ts#classifyMemoryExportRedactionProfileV1`。无 public export。
 - **输入 / 输出：** closed `{ redactionProfile }` → frozen `{ redactionProfile }`。
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-016`。后继 001 export。
+- **版本：** `1`。export Host/digest/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-020 Memory export include-content domain（001-I）
+
+`WO-ITEM-19-001-I` 只拥有 `classifyMemoryExportIncludeContentV1` 的二字面。不实现 export Host 或 digest。
+
+- **Surface：** `packages/sdk/src/memory/domain/export-include-content.ts#classifyMemoryExportIncludeContentV1`。无 public export。
+- **输入 / 输出：** closed `{ includeContent }` → frozen `{ includeContent }`。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-017`。后继 001 export。
 - **版本：** `1`。export Host/digest/001 整页进入本切片为 breaking。
 
 Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。
