@@ -20,7 +20,7 @@
 | 4 | [WO-ITEM-04-002-A](./work-orders/WO-ITEM-04-002-A.md) | `ready` | `done` |
 | 5 | [WO-ITEM-04-002](./work-orders/WO-ITEM-04-002.md) | `ready` | `done` |
 | 6 | [WO-ITEM-04-003](./work-orders/WO-ITEM-04-003.md) | `ready` | `done` |
-| 6B | [WO-ITEM-04-003-B](./work-orders/WO-ITEM-04-003-B.md) | `ready` | `ready` |
+| 6B | [WO-ITEM-04-003-B](./work-orders/WO-ITEM-04-003-B.md) | `ready` | `done` |
 | 7 | [WO-ITEM-04-001-B](./work-orders/WO-ITEM-04-001-B.md) | `ready` | `done` |
 | 7C | [WO-ITEM-04-001-C](./work-orders/WO-ITEM-04-001-C.md) | `ready` | `done` |
 | 7D | [WO-ITEM-04-001-D](./work-orders/WO-ITEM-04-001-D.md) | `ready` | `done` |
@@ -30,6 +30,7 @@
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
 | 12 | [WO-ITEM-04-007-B](./work-orders/WO-ITEM-04-007-B.md) | `ready` | `done` |
 | 12C | [WO-ITEM-04-007-C](./work-orders/WO-ITEM-04-007-C.md) | `ready` | `done` |
+| 12D | [WO-ITEM-04-007-D](./work-orders/WO-ITEM-04-007-D.md) | `ready` | `ready` |
 | 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `done` |
 | 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `ready` | `done` |
 | 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `ready` | `done` |
@@ -49,7 +50,9 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-003` 已 `ready / done / accepted`：单一Operation aggregate（Attempt内嵌）、Attempt唯一validator、pure transition/projector、terminal/reconcile与安全retry已通过exact 36-case与独立Sol终验。durable idempotency/lease/CAS仍严格留给WO-004。
 
-`WO-ITEM-04-003-B` 已冻为 `ready / ready`：纯 Domain `classifyOperationKindV1`（7 字面）。不实现 aggregate / 转移表 / Host。不把 011 整页标 ready。
+`WO-ITEM-04-003-B` 已 `ready / done / accepted`：纯 Domain `classifyOperationKindV1`（7 字面）。focused 13/13，003 state 回归 36/36，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-028`。不得把 011 整页标 ready。
+
+`WO-ITEM-04-007-D` 已冻为 `ready / ready`：纯 Domain `classifyResultResourceKindV1`（`text|binary|json|multimodal|evidence`）。不实现 body / digest / bind。不把 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

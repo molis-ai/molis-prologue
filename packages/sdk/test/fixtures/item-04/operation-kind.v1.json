@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-028",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "model_call",
+      "operation": "operation-kind",
+      "input": { "kind": "model_call" },
+      "expected": { "status": "ok", "kind": "model_call" }
+    },
+    {
+      "id": "product_function",
+      "operation": "operation-kind",
+      "input": { "kind": "product_function" },
+      "expected": { "status": "ok", "kind": "product_function" }
+    },
+    {
+      "id": "agent_run",
+      "operation": "operation-kind",
+      "input": { "kind": "agent_run" },
+      "expected": { "status": "ok", "kind": "agent_run" }
+    },
+    {
+      "id": "tool_execution",
+      "operation": "operation-kind",
+      "input": { "kind": "tool_execution" },
+      "expected": { "status": "ok", "kind": "tool_execution" }
+    },
+    {
+      "id": "effect",
+      "operation": "operation-kind",
+      "input": { "kind": "effect" },
+      "expected": { "status": "ok", "kind": "effect" }
+    },
+    {
+      "id": "app_data",
+      "operation": "operation-kind",
+      "input": { "kind": "app_data" },
+      "expected": { "status": "ok", "kind": "app_data" }
+    },
+    {
+      "id": "background",
+      "operation": "operation-kind",
+      "input": { "kind": "background" },
+      "expected": { "status": "ok", "kind": "background" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "operation-kind",
+      "input": { "kind": "unknown" },
+      "expected": { "status": "error", "code": "OPERATION_INVALID" }
+    },
+    {
+      "id": "hyphen-literal",
+      "operation": "operation-kind",
+      "input": { "kind": "model-call" },
+      "expected": { "status": "error", "code": "OPERATION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "operation-kind",
+      "input": { "kind": "model_call", "state": "prepared" },
+      "expected": { "status": "error", "code": "OPERATION_INVALID" }
+    }
+  ]
+}

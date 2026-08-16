@@ -14,7 +14,7 @@
 | 直接后继 | `WO-ITEM-04-004`，本任务accepted前不得开工 |
 | 迁移分类 | `adaptation` |
 
-**最终裁决：`ready / done / accepted`。** exact五文件实现、Operation `36/36`、operation-ref `6/6`、strict TypeScript、scoped diff与WO-ITEM-04-001-B合并终验全部通过，Blocker/P1/P2=`0/0/0`。独立切片 [`WO-ITEM-04-003-B`](./WO-ITEM-04-003-B.md) 只做 `OperationKind` 7 字面。本页状态不变。不得把 011 整页标 ready。
+**最终裁决：`ready / done / accepted`。** exact五文件实现、Operation `36/36`、operation-ref `6/6`、strict TypeScript、scoped diff与WO-ITEM-04-001-B合并终验全部通过，Blocker/P1/P2=`0/0/0`。独立切片 [`WO-ITEM-04-003-B`](./WO-ITEM-04-003-B.md) 已验收 `OperationKind` 7 字面。本页状态不变。不得把 011 整页标 ready。
 
 ## 1. 功能与目标
 
