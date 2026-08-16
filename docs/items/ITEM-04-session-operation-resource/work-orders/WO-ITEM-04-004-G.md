@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `checkProductFunctionPreparationDeadline`：读 004-F begin 的 accepted Clock 作 started，用 `operationTotalMs` 得 expires，再采样一次 Clock 作 now，交给 004-E。**不覆盖** callContext、recordStage、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-E` / `004-F` / `007-J` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 011 / 12-009 / 07-009 / 04-011 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-T`](./WO-ITEM-04-004-T.md) 放开后继 stage 前缀。05-007 整页仍 blocked。不得把它或 011 / 12-009 / 07-009 / 04-011 标 ready |
 | 迁移分类 | `全新实现` 组合已验收 Clock + 004-E + 004-C 整数界；vendor copy=`0` |
 
 ## 0. Blockers
