@@ -6,7 +6,7 @@
 
 `WO-ITEM-16-001-C` 已验收 Rewind 六态。Host / per-file / ITEM-10 仍归后继。
 
-`WO-ITEM-16-001-D` 只证明 Domain create `reason`：`before_mutation|after_batch|manual`。未知字面为 `CHECKPOINT_INPUT_INVALID`。Host / rewind 仍归 001 整页。
+`WO-ITEM-16-001-D` 已验收 Domain create `reason`：`before_mutation|after_batch|manual`。未知字面为 `CHECKPOINT_INPUT_INVALID`。Host / rewind 仍归 001 整页。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 

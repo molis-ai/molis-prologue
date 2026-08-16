@@ -110,7 +110,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-015 Checkpoint create-reason domain（001-D）
 
-`WO-ITEM-16-001-D` 只拥有 `classifyCheckpointReasonV1` 的三字面。不实现 Host snapshot 或 rewind。
+`WO-ITEM-16-001-D` 已验收 `classifyCheckpointReasonV1` 的三字面。不实现 Host snapshot 或 rewind。
 
 - **Surface：** `packages/sdk/src/checkpoint/domain/reason.ts#classifyCheckpointReasonV1`。无 public export。
 - **输入 / 输出：** closed `{ reason }` → frozen `{ reason }`。

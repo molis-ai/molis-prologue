@@ -107,6 +107,16 @@ Runtime 必须提供 immutable `default | worker | explorer` 三个 versioned ex
 - **Mock / 消费方：** focused `FX-ITEM-18-010`。后继 001 persist。
 - **版本：** `1`。转移表/fingerprint/001 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-016 Character binding-availability domain（001-C）
+
+`WO-ITEM-18-001-C` 只拥有 `classifyCharacterBindingAvailabilityV1` 的五字面。不实现 binding persist 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/character/domain/binding-availability.ts#classifyCharacterBindingAvailabilityV1`。无 public export。
+- **输入 / 输出：** closed `{ availability }` → frozen `{ availability }`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-011`。后继 001 binding。
+- **版本：** `1`。binding persist/fingerprint/001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -229,7 +239,7 @@ interface ResolvedBinding {
   ref: CharacterBindingRef;
   revision: number;
   fingerprint: string;
-  availability: "available" | "missing" | "disabled" | "stale" | "denied";
+  availability: "available" | "missing" | "disabled" | "stale" | "denied"; // P0 Domain classifyCharacterBindingAvailabilityV1({ availability })；未知字面 CHARACTER_INPUT_INVALID
 }
 interface ResolvedCharacterBindings {
   prompt?: ResolvedBinding;
