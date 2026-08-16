@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-18` / `ACT-ITEM-18-001` 切片 `18-001-A` / `CTR-ITEM-18-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `validateCharacterListLimitV1`：闭集 `{ limit }`。**不覆盖** cursor、bindings、draft、fingerprint |
 | 已完成前置 | 无产品代码前置。只读合同 list/catalog `limit 1..200` |
@@ -22,7 +22,9 @@
 | `03` safe metadata 1024 / binding 128 | **out of scope**（键未闭成独立对象） |
 | `04` 10-002 / 08-004 / 18-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `{ limit }` 同步校验。
+**最终验收：`ACCEPT`。** focused 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 draft / binding / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。`limit=0` / `201` / `-0` 一律 `CHARACTER_INPUT_INVALID`。
 
 ## 1. 功能与目标
 
