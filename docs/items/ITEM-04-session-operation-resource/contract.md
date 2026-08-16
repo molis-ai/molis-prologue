@@ -1476,6 +1476,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-031 | prepared-input body read（007-J） | closed 五键 → fresh Uint8Array；publish=0 | `RESOURCE_INVALID`、`RESOURCE_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_INTEGRITY_FAILED` | focused `FX-ITEM-04-041`；后继 05-007 / WO-008 read | `1`；callContext / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-032 | preparation deadline check application（004-G） | closed 三键 → `{ outcome: active\|expired }`；get+Clock，commit=0 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE` | focused `FX-ITEM-04-042`；后继 05-007 checkDeadline | `1`；callContext / recordStage / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-033 | preparation inspect application（004-H） | closed `{ operationRef }` → resume `operation_prepared` + 空 facts；Clock/commit=0 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-043`；后继 05-007 inspect / resume | `1`；callContext / recordStage / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-034 | preparation stage-proposal domain（004-I） | closed 五键 → after 投影；op/attempt rev +1，状态不变 | `OPERATION_INVALID` | focused `FX-ITEM-04-044`；后继 004-J CAS | `1`；CAS / 003 转移表 / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1666,6 +1667,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-043`。后继 05-007 `inspect` / begin resume。
 - **版本：** `1`。callContext / recordStage / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-034 Preparation stage-proposal domain（004-I）
+
+`WO-ITEM-04-004-I` 冻结 `proposeProductFunctionPreparationStageV1`：003-D 邻接 + Attempt/Operation revision +1，状态仍 `running` / `prepared`。不改 `transitions.ts`。
+
+- **Surface：** `packages/sdk/src/session/domain/preparation-stage-proposal.ts#proposeProductFunctionPreparationStageV1`。无 public export。
+- **输入 / 输出：** closed `{ record, currentStage, nextStage, fact, nowMs }` → frozen after 投影（含 `after`）。
+- **稳定错误：** `OPERATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-044`。后继 004-J CAS。
+- **版本：** `1`。CAS / 003 转移表 / 007 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 
