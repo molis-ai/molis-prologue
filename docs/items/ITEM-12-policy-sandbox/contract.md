@@ -12,7 +12,7 @@ Contract version `1.0.0-rc.8`；domain schema=`policy-domain-v1`；pure evaluato
 type EffectClass = "safe_read" | "mutating_local" | "mutating_external" |
   "user_visible_effect" | "unknown";
 type SandboxMode = "read_only" | "workspace_write" | "danger_full_access"; // P0 Domain classifySandboxModeV1({ sandboxMode })；未知字面 POLICY_INPUT_INVALID
-type ApprovalPolicy = "untrusted" | "on_request" | "never";
+type ApprovalPolicy = "untrusted" | "on_request" | "never"; // P0 Domain classifyApprovalPolicyV1({ approvalPolicy })；未知字面 POLICY_INPUT_INVALID
 
 type CapabilityDescriptor =
   | Readonly<{ kind: "path"; operation: "read" | "list" | "search" | "create" | "write" | "delete" }>
@@ -694,13 +694,23 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 ## CTR-ITEM-12-013 Sandbox-mode domain（001-A）
 
-`WO-ITEM-12-001-A` 只拥有 `classifySandboxModeV1` 的三字面。不实现 posture 映射或 Host lease。
+`WO-ITEM-12-001-A` 已验收 `classifySandboxModeV1` 的三字面。不实现 posture 映射或 Host lease。
 
 - **Surface：** `packages/sdk/src/policy/domain/sandbox-mode.ts#classifySandboxModeV1`。无 public export。
 - **输入 / 输出：** closed `{ sandboxMode }` → frozen `{ sandboxMode }`。
 - **稳定错误：** `POLICY_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-009`。后继 07-009 / 003 resolver。
 - **版本：** `1`。posture 映射 / 12-005 整页进入本切片为 breaking。
+
+## CTR-ITEM-12-014 Approval-policy domain（001-B）
+
+`WO-ITEM-12-001-B` 只拥有 `classifyApprovalPolicyV1` 的三字面。不实现 approval ledger 或 Host。
+
+- **Surface：** `packages/sdk/src/policy/domain/approval-policy.ts#classifyApprovalPolicyV1`。无 public export。
+- **输入 / 输出：** closed `{ approvalPolicy }` → frozen `{ approvalPolicy }`。
+- **稳定错误：** `POLICY_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-12-010`。后继 003 / 008。
+- **版本：** `1`。ledger / 12-005 整页进入本切片为 breaking。
 
 ## CTR-ITEM-12-010 Versioning
 

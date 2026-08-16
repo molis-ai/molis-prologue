@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-009",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "read_only",
+      "operation": "sandbox-mode",
+      "input": { "sandboxMode": "read_only" },
+      "expected": { "status": "ok", "sandboxMode": "read_only" }
+    },
+    {
+      "id": "workspace_write",
+      "operation": "sandbox-mode",
+      "input": { "sandboxMode": "workspace_write" },
+      "expected": { "status": "ok", "sandboxMode": "workspace_write" }
+    },
+    {
+      "id": "danger_full_access",
+      "operation": "sandbox-mode",
+      "input": { "sandboxMode": "danger_full_access" },
+      "expected": { "status": "ok", "sandboxMode": "danger_full_access" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "sandbox-mode",
+      "input": { "sandboxMode": "read-only" },
+      "expected": { "status": "error", "code": "POLICY_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "sandbox-mode",
+      "input": { "sandboxMode": "read_only", "posture": "strict" },
+      "expected": { "status": "error", "code": "POLICY_INPUT_INVALID" }
+    }
+  ]
+}

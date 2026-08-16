@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-12` / `ACT-ITEM-12-001` 切片 `12-001-A` / `CTR-ITEM-12-013` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifySandboxModeV1`：闭集 `{ sandboxMode }`。**不覆盖** posture 映射、Host lease、12-005 / 12-009 |
 | 已完成前置 | `WO-ITEM-12-001` `done/accepted`。本刀不改 001 产品文件 |
@@ -22,7 +22,9 @@
 | `03` Host lease / 12-005 | **out of scope** |
 | `04` 12-009 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 12-005 / 12-009。本页只冻 `sandboxMode` 同步分类。
+**最终验收：`ACCEPT`。** focused 8/8；001 回归 41/41；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。12-005 / 12-009 / 07-009 仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 posture 映射 / Host lease。不得把 12-005 / 12-009 / 07-009 标 ready。未知字面（含 `read-only`）与 extra-key 只发 `POLICY_INPUT_INVALID`。
 
 ## 1. 功能与目标
 
