@@ -591,7 +591,7 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-012 Memory tags domain（001-A）
 
-`WO-ITEM-19-001-A` 只拥有 `validateMemoryTagsV1` 的 64 × 128 界。不实现 content、scope 或 fingerprint。
+`WO-ITEM-19-001-A` 已验收 `validateMemoryTagsV1` 的 64 × 128 界。不实现 content、scope 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/memory/domain/tags.ts#validateMemoryTagsV1`。无 public export。
 - **输入 / 输出：** closed `{ tags }` → frozen `{ tags }`。
