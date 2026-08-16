@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-048",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-ready",
+      "operation": "preparation-finalize-proposal",
+      "input": {
+        "record": {
+          "schemaVersion": 1,
+          "ref": {
+            "kind": "operation",
+            "id": "pfop:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+            "revision": 6
+          },
+          "kind": "product_function",
+          "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+          "state": "running",
+          "inputFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "attempts": [
+            {
+              "schemaVersion": 1,
+              "id": "pfat:08c6084574947972835c6033d0fa4f6fa06a421393e370a16ebe17a4c66f3fcd",
+              "revision": 5,
+              "ordinal": 1,
+              "state": "prepared",
+              "usageReceiptRefs": [],
+              "resultResourceRefs": []
+            }
+          ],
+          "createdAtMs": 1000,
+          "updatedAtMs": 5000
+        },
+        "nowMs": 6000
+      },
+      "expected": {
+        "status": "ok",
+        "operationRef": {
+          "kind": "operation",
+          "id": "pfop:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+          "revision": 7
+        },
+        "attemptRef": {
+          "kind": "attempt",
+          "id": "pfat:08c6084574947972835c6033d0fa4f6fa06a421393e370a16ebe17a4c66f3fcd",
+          "revision": 6
+        },
+        "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+        "operationState": "running",
+        "attemptState": "prepared",
+        "attemptOrdinal": 1,
+        "preparationStage": "ready",
+        "updatedAtMs": 6000
+      }
+    },
+    {
+      "id": "invalid-now",
+      "operation": "preparation-finalize-proposal",
+      "input": {
+        "record": {
+          "schemaVersion": 1,
+          "ref": {
+            "kind": "operation",
+            "id": "pfop:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+            "revision": 6
+          },
+          "kind": "product_function",
+          "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+          "state": "running",
+          "inputFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "attempts": [
+            {
+              "schemaVersion": 1,
+              "id": "pfat:08c6084574947972835c6033d0fa4f6fa06a421393e370a16ebe17a4c66f3fcd",
+              "revision": 5,
+              "ordinal": 1,
+              "state": "prepared",
+              "usageReceiptRefs": [],
+              "resultResourceRefs": []
+            }
+          ],
+          "createdAtMs": 1000,
+          "updatedAtMs": 5000
+        },
+        "nowMs": 4000
+      },
+      "expected": { "status": "error", "code": "OPERATION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "preparation-finalize-proposal",
+      "input": {
+        "record": {
+          "schemaVersion": 1,
+          "ref": {
+            "kind": "operation",
+            "id": "pfop:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+            "revision": 6
+          },
+          "kind": "product_function",
+          "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+          "state": "running",
+          "inputFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "attempts": [
+            {
+              "schemaVersion": 1,
+              "id": "pfat:08c6084574947972835c6033d0fa4f6fa06a421393e370a16ebe17a4c66f3fcd",
+              "revision": 5,
+              "ordinal": 1,
+              "state": "prepared",
+              "usageReceiptRefs": [],
+              "resultResourceRefs": []
+            }
+          ],
+          "createdAtMs": 1000,
+          "updatedAtMs": 5000
+        },
+        "nowMs": 6000,
+        "binding": true
+      },
+      "expected": { "status": "error", "code": "OPERATION_INVALID" }
+    }
+  ]
+}

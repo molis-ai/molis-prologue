@@ -1481,6 +1481,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-036 | preparation stage follow-on CAS（004-K） | 同一方法放开其余三边；currentStage 由已有 stage fact 条数推导 | 同 004-J | focused `FX-ITEM-04-046`；后继 05-007 其余 recordStage | `1`；callContext / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-037 | preparation inspect follow-on（004-L） | closed `{ operationRef }` → resume 当前 stage + 空 facts | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-047`；后继 05-007 inspect | `1`；callContext / finalize / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-038 | preparation finalize-proposal domain（004-M） | closed `{ record, nowMs }` → after 投影；stage=`ready`；rev +1，状态不变 | `OPERATION_INVALID` | focused `FX-ITEM-04-048`；后继 004-N CAS | `1`；CAS / binding / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-039 | preparation finalize CAS application（004-N） | closed 四键 → 一次 Clock + 一次 CAS 提交 004-M after；四边后 rev 7 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE` | focused `FX-ITEM-04-049`；后继 05-007 finalize | `1`；callContext / binding / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1714,13 +1715,23 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-038 Preparation finalize-proposal domain（004-M）
 
-`WO-ITEM-04-004-M` 冻结 `proposeProductFunctionPreparationFinalizeV1`：revision +1，投影 `ready`，状态仍 `running` / `prepared`。不改 `transitions.ts`。不写 binding。
+`WO-ITEM-04-004-M` 已验收 `proposeProductFunctionPreparationFinalizeV1`：revision +1，投影 `ready`，状态仍 `running` / `prepared`。不改 `transitions.ts`。不写 binding。
 
 - **Surface：** `packages/sdk/src/session/domain/preparation-finalize-proposal.ts#proposeProductFunctionPreparationFinalizeV1`。无 public export。
 - **输入 / 输出：** closed `{ record, nowMs }` → frozen after 投影（含 `after`）。
 - **稳定错误：** `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-048`。后继 004-N CAS。
 - **版本：** `1`。CAS / binding / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-039 Preparation finalize CAS application（004-N）
+
+`WO-ITEM-04-004-N` 冻结 `finalizeProductFunctionPreparation`：四条 stage fact 之后一次 Clock + 一次 CAS 提交 004-M after-record。不写 binding。不改 `transitions.ts`。
+
+- **Surface：** `packages/sdk/src/session/application/operation-service.ts#finalizeProductFunctionPreparation`。加入 `OperationCommandPort`。无 public facade export。
+- **输入 / 输出：** closed 四键 → `OperationMutationReceipt`。
+- **稳定错误：** `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE`。
+- **Mock / 消费方：** focused `FX-ITEM-04-049`。后继 05-007 finalize Port。
+- **版本：** `1`。callContext / binding / 007 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 

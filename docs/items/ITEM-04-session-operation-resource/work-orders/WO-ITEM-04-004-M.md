@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-M` / `CTR-ITEM-04-038` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `proposeProductFunctionPreparationFinalizeV1`：闭集 `{ record, nowMs }` → after 投影，`preparationStage=ready`。revision +1，状态仍 `running` / `prepared`。**不覆盖** binding、CAS、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-I` / `004-L` `done/accepted`。本刀不改 `transitions.ts` / `operation.ts` / `operation-service.ts` |
@@ -22,7 +22,9 @@
 | `03` ITEM-05 binding / callContext | **out of scope** |
 | `04` 05-007 / 04-011 / 12-009 / 07-009 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。非法只发 `OPERATION_INVALID`。不改 `transitions.ts`。
+**最终验收：`ACCEPT`。** focused 5/5；004-I 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。非法只发 `OPERATION_INVALID`。不改 `transitions.ts`。
 
 ## 1. 功能与目标
 
