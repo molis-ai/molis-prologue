@@ -395,7 +395,7 @@ interface SkillSourceQuery {
 }
 interface SkillSourceEntry {
   entryRef: ExactRef<"skill-source-entry">;
-  kind: "regular-file" | "directory" | "symlink" | "device";
+  kind: "regular-file" | "directory" | "symlink" | "device"; // P0 Domain classifySkillSourceEntryKindV1({ kind })；未知字面 SKILL_INVALID_MANIFEST
   byteLength?: number;
   contentHash?: string;
   ignored: boolean;
@@ -583,3 +583,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-019`。后继 001 intent persist。
 - **版本：** `1`。转移表/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-20-022 Skill source-entry kind domain（001-I）
+
+`WO-ITEM-20-001-I` 只拥有 `classifySkillSourceEntryKindV1` 的四字面。不实现 source I/O 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/skill/domain/source-entry-kind.ts#classifySkillSourceEntryKindV1`。无 public export。
+- **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-020`。后继 001 source walk。
+- **版本：** `1`。source I/O/fingerprint/001 整页进入本切片为 breaking。

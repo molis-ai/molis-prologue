@@ -23,6 +23,7 @@
 | 1F | [WO-ITEM-20-001-F](./work-orders/WO-ITEM-20-001-F.md) | `ready` | `done` |
 | 1G | [WO-ITEM-20-001-G](./work-orders/WO-ITEM-20-001-G.md) | `ready` | `done` |
 | 1H | [WO-ITEM-20-001-H](./work-orders/WO-ITEM-20-001-H.md) | `ready` | `done` |
+| 1I | [WO-ITEM-20-001-I](./work-orders/WO-ITEM-20-001-I.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -55,3 +56,5 @@
 `WO-ITEM-20-001-G` 已 `ready / done / accepted`：纯 Domain `classifySkillStateV1`（`active|disabled|tombstoned`）。focused 8/8，001-F 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-20-018`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-20-001-H` 已 `ready / done / accepted`：纯 Domain `classifySkillIntentStateV1`（`prepared|accepted|rejected|expired`）。focused 9/9，001-G 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-20-019`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-20-001-I` 已冻为 `ready / ready`：纯 Domain `classifySkillSourceEntryKindV1`（`regular-file|directory|symlink|device`）。不把 001 整页或 10-002 / 08-004 标 ready。source I/O / fingerprint 仍 blocked。
