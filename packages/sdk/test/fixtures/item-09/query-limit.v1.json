@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-010",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "limit-1",
+      "operation": "limit",
+      "input": { "limit": 1 },
+      "expected": { "status": "ok", "limit": 1 }
+    },
+    {
+      "id": "limit-500",
+      "operation": "limit",
+      "input": { "limit": 500 },
+      "expected": { "status": "ok", "limit": 500 }
+    },
+    {
+      "id": "limit-501",
+      "operation": "limit",
+      "input": { "limit": 501 },
+      "expected": { "status": "error", "code": "LIMIT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "limit",
+      "input": { "limit": 1, "grant": true },
+      "expected": { "status": "error", "code": "LIMIT_INVALID" }
+    }
+  ]
+}

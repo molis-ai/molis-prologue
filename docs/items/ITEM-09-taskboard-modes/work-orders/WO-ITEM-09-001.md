@@ -13,7 +13,7 @@
 
 **不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 DAG cycle、readiness 与 terminal propagation。
 
-独立切片 [`WO-ITEM-09-001-A`](./WO-ITEM-09-001-A.md) 已验收 `DependencyFailurePolicy` 三字面。独立切片 [`WO-ITEM-09-001-B`](./WO-ITEM-09-001-B.md) 只做 query `limit 1..500`。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 08-004 不得借本页标 ready。
+独立切片 [`WO-ITEM-09-001-A`](./WO-ITEM-09-001-A.md) 已验收 `DependencyFailurePolicy` 三字面。独立切片 [`WO-ITEM-09-001-B`](./WO-ITEM-09-001-B.md) 已验收 query `limit 1..500`。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 08-004 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

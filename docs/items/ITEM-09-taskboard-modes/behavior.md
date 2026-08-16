@@ -6,7 +6,7 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-001-A` 已验收 Domain 三字面：`fail-dependents` / `cancel-dependents` / `block-dependents`。DAG / node 边 / journal 仍归 001 整页。
 
-`WO-ITEM-09-001-B` 只证明 Domain `limit 1..500`。afterCursor / subscribe / DAG 仍归 001/002。
+`WO-ITEM-09-001-B` 已验收 Domain `limit 1..500`。afterCursor / subscribe / DAG 仍归 001/002。
 
 ## 2. Behavior matrix
 

@@ -142,7 +142,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 ## CTR-ITEM-09-011 Board query limit domain（001-B）
 
-`WO-ITEM-09-001-B` 只拥有 `validateBoardQueryLimitV1` 的 `1..500`。不实现 afterCursor、DAG 或 002 service。
+`WO-ITEM-09-001-B` 已验收 `validateBoardQueryLimitV1` 的 `1..500`。不实现 afterCursor、DAG 或 002 service。
 
 - **Surface：** `packages/sdk/src/taskboard/domain/query-limit.ts#validateBoardQueryLimitV1`。无 public export。
 - **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
