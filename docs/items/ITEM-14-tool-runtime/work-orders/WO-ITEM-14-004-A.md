@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-14` / `ACT-ITEM-14-004` 切片 `14-004-A` / `CTR-ITEM-14-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `classifyToolScheduleV1`：logicalIndex 序 + serial/同 lock FIFO 波次。**不覆盖** dispatch、occurredAt、sibling cancel、fingerprint recheck |
 | 已完成前置 | `WO-ITEM-14-001` / `002` / `003`（003-A）`done/accepted`。concurrency 已是 001 manifest 字段；lockKeys 本页作脚本 fact |
@@ -22,7 +22,9 @@
 | `03` 13-008 checkpoint / 10-002 fence | **out of scope** |
 | `04` sibling cancel-siblings policy | **out of scope** |
 
-**不可开始** 004 整页。本页只冻已 prepared 的同步波次。
+**最终验收：`ACCEPT`。** focused 11/11；001 回归 10/10；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。004 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 dispatch / Host lock / sibling cancel。不得把 004 / 13-004 / 10-002 整页标 ready。冲突只分波，不发 `TOOL_RESOURCE_LOCK_CONFLICT`。
 
 ## 1. 功能与目标
 

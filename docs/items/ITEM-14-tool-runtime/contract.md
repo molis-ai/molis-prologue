@@ -384,7 +384,7 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ## CTR-ITEM-14-016 Tool schedule domain（004-A）
 
-`WO-ITEM-14-004-A` 只拥有 `classifyToolScheduleV1` 的波次分类。不实现 dispatch、Clock 或 Host lock。
+`WO-ITEM-14-004-A` 已验收 `classifyToolScheduleV1` 的波次分类。不实现 dispatch、Clock 或 Host lock。
 
 - **Surface：** `packages/sdk/src/tool/domain/schedule.ts#classifyToolScheduleV1`。无 public export。
 - **输入 / 输出：** closed `{ calls }` → frozen `{ waves }`。

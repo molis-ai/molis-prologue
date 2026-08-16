@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-010",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "two-reads-parallel",
+      "operation": "schedule",
+      "input": {
+        "calls": [
+          {
+            "logicalIndex": 2,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["file:b"],
+            "ref": "read-b"
+          },
+          {
+            "logicalIndex": 1,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["file:a"],
+            "ref": "read-a"
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "waves": [{ "ordinal": 1, "refs": ["read-a", "read-b"] }]
+      }
+    },
+    {
+      "id": "same-lock-fifo",
+      "operation": "schedule",
+      "input": {
+        "calls": [
+          {
+            "logicalIndex": 1,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["file:same"],
+            "ref": "first"
+          },
+          {
+            "logicalIndex": 2,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["file:same"],
+            "ref": "second"
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "waves": [
+          { "ordinal": 1, "refs": ["first"] },
+          { "ordinal": 2, "refs": ["second"] }
+        ]
+      }
+    },
+    {
+      "id": "serial-separates",
+      "operation": "schedule",
+      "input": {
+        "calls": [
+          {
+            "logicalIndex": 1,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["a"],
+            "ref": "left"
+          },
+          {
+            "logicalIndex": 2,
+            "concurrency": { "kind": "serial" },
+            "lockKeys": ["b"],
+            "ref": "serial"
+          },
+          {
+            "logicalIndex": 3,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["c"],
+            "ref": "right"
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "waves": [
+          { "ordinal": 1, "refs": ["left"] },
+          { "ordinal": 2, "refs": ["serial"] },
+          { "ordinal": 3, "refs": ["right"] }
+        ]
+      }
+    },
+    {
+      "id": "wave-then-conflict",
+      "operation": "schedule",
+      "input": {
+        "calls": [
+          {
+            "logicalIndex": 1,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["x"],
+            "ref": "a"
+          },
+          {
+            "logicalIndex": 2,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["y"],
+            "ref": "b"
+          },
+          {
+            "logicalIndex": 3,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["x"],
+            "ref": "c"
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "waves": [
+          { "ordinal": 1, "refs": ["a", "b"] },
+          { "ordinal": 2, "refs": ["c"] }
+        ]
+      }
+    },
+    {
+      "id": "both-serial-fifo",
+      "operation": "schedule",
+      "input": {
+        "calls": [
+          {
+            "logicalIndex": 1,
+            "concurrency": { "kind": "serial" },
+            "lockKeys": [],
+            "ref": "s1"
+          },
+          {
+            "logicalIndex": 2,
+            "concurrency": { "kind": "serial" },
+            "lockKeys": [],
+            "ref": "s2"
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "waves": [
+          { "ordinal": 1, "refs": ["s1"] },
+          { "ordinal": 2, "refs": ["s2"] }
+        ]
+      }
+    },
+    {
+      "id": "empty-calls",
+      "operation": "schedule",
+      "input": { "calls": [] },
+      "expected": {
+        "status": "ok",
+        "waves": []
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "schedule",
+      "input": {
+        "calls": [],
+        "execute": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "TOOL_SCHEDULE_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "duplicate-index",
+      "operation": "schedule",
+      "input": {
+        "calls": [
+          {
+            "logicalIndex": 1,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["a"],
+            "ref": "one"
+          },
+          {
+            "logicalIndex": 1,
+            "concurrency": { "kind": "parallel" },
+            "lockKeys": ["b"],
+            "ref": "two"
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "TOOL_SCHEDULE_INPUT_INVALID"
+      }
+    }
+  ]
+}
