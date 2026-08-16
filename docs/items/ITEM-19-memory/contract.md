@@ -589,4 +589,14 @@ interface MemoryCandidateMutation {
 | `MEMORY_ARTIFACT_RELATION_DENIED` | policy | false | none |
 | `MEMORY_ARTIFACT_STATUS_UNAVAILABLE` | unavailable | false | resume |
 
+## CTR-ITEM-19-012 Memory tags domain（001-A）
+
+`WO-ITEM-19-001-A` 只拥有 `validateMemoryTagsV1` 的 64 × 128 界。不实现 content、scope 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/memory/domain/tags.ts#validateMemoryTagsV1`。无 public export。
+- **输入 / 输出：** closed `{ tags }` → frozen `{ tags }`。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-009`。后继 001 create/update。
+- **版本：** `1`。content/scope/fingerprint/001 整页进入本切片为 breaking。
+
 Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。

@@ -4,6 +4,8 @@
 
 Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增加；删除先写 tombstone，再执行可恢复 purge。query 与 injection 是只读 Operation，不改变长期 Memory。
 
+`WO-ITEM-19-001-A` 只证明 Domain tags：最多 64 项、各 UTF-8 ≤128、无 NUL。content 16 KiB / scope / fingerprint 仍归 001 整页。
+
 ### BEH-ITEM-19-001 — happy path
 
 Given App 在自己的 owner 下创建 session scope Memory
