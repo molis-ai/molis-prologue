@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `recordProductFunctionPreparationStage`：把 004-J 已写入 fingerprint 的 `{ currentStage, nextStage, fact }` 原样写入 `record-preparation-stage` command fact `payload`。**不覆盖** inspect 投影、persist total、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-J` / `004-K` / `004-P` / `WO-ITEM-05-007-V` `done/accepted` |
-| 直接后继 | inspect `facts` 前缀仍等本页 accepted。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-V`](./WO-ITEM-04-004-V.md) 投影 inspect `facts`。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-J fingerprint payload + 004-P fact.payload 先例；vendor copy=`0` |
 
 ## 0. Blockers

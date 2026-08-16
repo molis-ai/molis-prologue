@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `inspectProductFunctionPreparation`：按已有 `record-preparation-stage` 条数投影当前 stage。facts 仍空。**不覆盖** callContext、finalize、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-H` / `004-K` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 011 / 12-009 / 07-009 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-V`](./WO-ITEM-04-004-V.md) 投影 inspect `facts`。05-007 整页仍 blocked。不得把它或 011 / 12-009 / 07-009 标 ready |
 | 迁移分类 | `全新实现` 复用 004-K 推导表；vendor copy=`0` |
 
 ## 0. Blockers
