@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-010",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "untrusted",
+      "operation": "approval-policy",
+      "input": { "approvalPolicy": "untrusted" },
+      "expected": { "status": "ok", "approvalPolicy": "untrusted" }
+    },
+    {
+      "id": "on_request",
+      "operation": "approval-policy",
+      "input": { "approvalPolicy": "on_request" },
+      "expected": { "status": "ok", "approvalPolicy": "on_request" }
+    },
+    {
+      "id": "never",
+      "operation": "approval-policy",
+      "input": { "approvalPolicy": "never" },
+      "expected": { "status": "ok", "approvalPolicy": "never" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "approval-policy",
+      "input": { "approvalPolicy": "ask" },
+      "expected": { "status": "error", "code": "POLICY_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "approval-policy",
+      "input": { "approvalPolicy": "never", "sandboxMode": "read_only" },
+      "expected": { "status": "error", "code": "POLICY_INPUT_INVALID" }
+    }
+  ]
+}

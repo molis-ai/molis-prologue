@@ -4,7 +4,9 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-001-A` 已验收 Domain `sandboxMode`：`read_only|workspace_write|danger_full_access`。未知字面为 `POLICY_INPUT_INVALID`。posture 映射仍归 003；Host lease 仍归 005。
 
-`WO-ITEM-12-001-B` 只证明 Domain `approvalPolicy`：`untrusted|on_request|never`。未知字面为 `POLICY_INPUT_INVALID`。approval ledger / Host 仍归 005 / 008。
+`WO-ITEM-12-001-B` 已验收 Domain `approvalPolicy`：`untrusted|on_request|never`。未知字面为 `POLICY_INPUT_INVALID`。approval ledger / Host 仍归 005 / 008。
+
+`WO-ITEM-12-001-C` 只证明 Domain `posture`：`strict|auto|dangerous`。未知字面为 `POLICY_INPUT_INVALID`。posture→sandbox/approval 映射仍归 003。
 
 ## ACT-ITEM-12-001 focused behavior
 

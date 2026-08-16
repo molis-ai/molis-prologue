@@ -13,7 +13,7 @@
 | 唯一 owner | ITEM-12 Policy domain；无 public facade、repository、Host、Effect ledger 或执行器所有权 |
 | 最终验收 | `ACCEPT`；Blocker/P1/P2=`0/0/0`；focused `41/41`、strict TypeScript、accepted owner `140/140` 与 scoped diff 均通过 |
 
-独立切片 [`WO-ITEM-12-001-A`](./WO-ITEM-12-001-A.md) 已验收 `SandboxMode` 三字面。独立切片 [`WO-ITEM-12-001-B`](./WO-ITEM-12-001-B.md) 只做 `ApprovalPolicy` 三字面。本页状态不变。不得把 12-005 / 12-009 标 ready。
+独立切片 [`WO-ITEM-12-001-A`](./WO-ITEM-12-001-A.md) 已验收 `SandboxMode` 三字面。独立切片 [`WO-ITEM-12-001-B`](./WO-ITEM-12-001-B.md) 已验收 `ApprovalPolicy` 三字面。独立切片 [`WO-ITEM-12-001-C`](./WO-ITEM-12-001-C.md) 只做 `SecurityPosture` 三字面。本页状态不变。不得把 12-005 / 12-009 标 ready。
 
 ## 1. 功能与目标
 
