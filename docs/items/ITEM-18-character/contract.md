@@ -99,7 +99,7 @@ Runtime 必须提供 immutable `default | worker | explorer` 三个 versioned ex
 
 ## CTR-ITEM-18-015 Character state domain（001-B）
 
-`WO-ITEM-18-001-B` 只拥有 `classifyCharacterStateV1` 的三字面。不实现转移或 persist。
+`WO-ITEM-18-001-B` 已验收 `classifyCharacterStateV1` 的三字面。不实现转移或 persist。
 
 - **Surface：** `packages/sdk/src/character/domain/character-state.ts#classifyCharacterStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。

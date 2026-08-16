@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-18` / `ACT-ITEM-18-001` 切片 `18-001-B` / `CTR-ITEM-18-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyCharacterStateV1`：闭集 `{ state }`。**不覆盖** active→disabled→tombstoned 转移、draft、binding |
 | 已完成前置 | `WO-ITEM-18-001-A` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` 001 整页 draft / binding / fingerprint | **out of scope** |
 | `04` 10-002 / 08-004 / 18-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 state 字面分类。不发明转移表。
+**最终验收：`ACCEPT`。** focused 8/8；001-A 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现转移表 / draft / binding / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。未知字面一律 `CHARACTER_INPUT_INVALID`，不发明 `CHARACTER_STATE_INVALID`，不发 `CHARACTER_DISABLED`。
 
 ## 1. 功能与目标
 
