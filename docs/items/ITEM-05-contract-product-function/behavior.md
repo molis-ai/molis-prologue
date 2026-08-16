@@ -48,6 +48,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-U` 已验收 Application `recoverPreparedInputForPreparation`：closed 五键 → 一次已有 `recoverPreparedInput()`。不带 callContext。不读正文。不装配 007-E。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-V` 已验收 Application `checkDeadline`：closed 三键 → 一次已有 `checkProductFunctionPreparationDeadline()`。不带 callContext。不 persist total。不重算 007-D。007 整页仍归后继。不得把 007 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-05-001 | Happy path | valid input→prepare→run→valid structured output | one Operation/Attempt；typed/result resource、exact refs、usage、validation lineage 同步可查 |
