@@ -22,7 +22,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-007-H` 已验收 Application `preparation_input` Store write：closed 八键 → 已有 publish；preparation fence 代替 `bindDispatchedAttempt`。形状非法为 `RESOURCE_INVALID`。不加入 `ResultResourceApi` 五方法。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-007-I` 冻结 Application recover 007-H receipt：closed 五键 → 同形 receipt，publish=0。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-007-I` 已验收 Application recover 007-H receipt：closed 五键 → refs/role/bytes/contentDigest，无 valueFingerprint。digest 不符为 `IDEMPOTENCY_CONFLICT`；absent/foreign 同形 `RESOURCE_NOT_FOUND`。Clock/publish=0。callContext / body read / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-007-J` 冻结 Application 读回 `preparation_input` bytes：closed 五键 → fresh `Uint8Array`。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-004-C` 已验收 Domain ProductFunction `begin` 意图：closed 七键 + 字面 `product_function`。形状非法为 `OPERATION_INVALID`。CAS / Clock / Port 仍归后继。不得把 007 / 011 整页标 ready。
 
