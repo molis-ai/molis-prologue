@@ -45,7 +45,7 @@
 | 8P | [WO-ITEM-04-004-P](./work-orders/WO-ITEM-04-004-P.md) | `ready` | `done` |
 | 8Q | [WO-ITEM-04-004-Q](./work-orders/WO-ITEM-04-004-Q.md) | `ready` | `done` |
 | 8R | [WO-ITEM-04-004-R](./work-orders/WO-ITEM-04-004-R.md) | `ready` | `done` |
-| 8S | [WO-ITEM-04-004-S](./work-orders/WO-ITEM-04-004-S.md) | `ready` | `ready` |
+| 8S | [WO-ITEM-04-004-S](./work-orders/WO-ITEM-04-004-S.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -133,7 +133,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-004-R` 已 `ready / done / accepted`：Application `failProductFunctionPreparation`（003-E 一次 CAS）。focused 7/7，003-E 12/12，003-F 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-054`。不改 `fail-validation`。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-S` 已冻 `ready / ready`：Application inspect 在 `fail-preparation` 后投影 `outcome=failed` + 原 `errorCode`。不改 `transitions.ts`。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-S` 已 `ready / done / accepted`：Application inspect 在 `fail-preparation` 后投影 `outcome=failed` + 原 `errorCode`。focused inspect 21/21，004-R 7/7，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-056`。004-Q resume 不变。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

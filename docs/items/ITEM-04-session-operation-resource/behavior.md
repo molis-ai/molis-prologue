@@ -62,7 +62,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-R` 已验收 Application `failProductFunctionPreparation`：closed 五键 → 一次 Clock + 一次 CAS 提交 003-E after-record。same key replay。未知 errorCode 为 `OPERATION_INVALID`。prepared+零 Attempt 为 `INVALID_TRANSITION`。不改 `fail-validation`。callContext / binding / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-S` 冻结 Application inspect fail 投影：`fail-preparation` 后 `outcome=failed` + 原 `errorCode`。004-Q resume 不变。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-S` 已验收 Application inspect fail 投影：`fail-preparation` 后 `outcome=failed` + 原 `errorCode`。Clock/CAS=0。004-Q resume 不变。callContext / 完整 binding / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

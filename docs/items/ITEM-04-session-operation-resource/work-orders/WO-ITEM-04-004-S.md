@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-S` / `CTR-ITEM-04-046` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `inspectProductFunctionPreparation`：最后 fact 是 `fail-preparation` 时投影 `{ outcome:"failed", errorCode }`。**不覆盖** callContext、完整 binding、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-R` / `004-Q` / `WO-ITEM-05-007-O` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` callContext / 完整 binding | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不写 Store。不采样 Clock。
+**最终验收：`ACCEPT`。** focused inspect 21/21（含 004-H/L/O/Q 回归）；004-R 7/7；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不写 Store。不采样 Clock。
 
 ## 1. 功能与目标
 

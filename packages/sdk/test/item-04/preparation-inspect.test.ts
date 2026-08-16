@@ -16,6 +16,7 @@ import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kern
 import {
   createOperationApplicationService,
   type BeginProductFunctionPreparationInput,
+  type FailProductFunctionPreparationInput,
   type FinalizeProductFunctionPreparationBindingInput,
   type FinalizeProductFunctionPreparationInput,
   type InspectProductFunctionPreparationInput,
@@ -31,7 +32,8 @@ type FixtureCase = Readonly<{
     | "preparation-inspect"
     | "preparation-inspect-follow"
     | "preparation-inspect-ready"
-    | "preparation-inspect-binding";
+    | "preparation-inspect-binding"
+    | "preparation-inspect-fail";
   input: Record<string, unknown>;
   expected: Readonly<{ result: "error"; code: string }>;
 }>;
@@ -72,6 +74,15 @@ type BindingFixture = Readonly<{
 const BINDING = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-inspect-binding.v1.json", import.meta.url), "utf8"),
 ) as BindingFixture;
+type FailFixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-056";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+const FAIL = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-inspect-fail.v1.json", import.meta.url), "utf8"),
+) as FailFixture;
 const SOURCE = readFileSync(
   new URL("../../src/session/application/operation-service.ts", import.meta.url),
   "utf8",
@@ -201,6 +212,21 @@ const FINALIZE_BINDING = Object.freeze({
   preparedFingerprint: "sha256:2222222222222222222222222222222222222222222222222222222222222222",
   stageIdempotencyKey: "pfp:finalize:004-q",
 }) satisfies FinalizeProductFunctionPreparationBindingInput;
+const LEGAL_FAIL = Object.freeze({
+  operationRef: Object.freeze({
+    kind: "operation" as const,
+    id: LEGAL_BEGIN.operationId,
+    revision: 2,
+  }),
+  attemptRef: Object.freeze({
+    kind: "attempt" as const,
+    id: LEGAL_BEGIN.attemptId,
+    revision: 1,
+  }),
+  terminalFingerprint: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" as const,
+  errorCode: "FUNCTION_NOT_EXECUTABLE",
+  idempotencyKey: "pfp:fail:004-s",
+}) satisfies FailProductFunctionPreparationInput;
 
 function digest(label: string): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(label).digest("hex")}`;
@@ -398,6 +424,8 @@ describe("WO-ITEM-04-004-L inspect multi-stage projection", () => {
     const result = await harness.service.inspectProductFunctionPreparation({
       operationRef: last.committedOperationRef,
     });
+    expect(result.outcome).toBe("resume");
+    if (result.outcome !== "resume") return;
     expect(result.stage).toBe("model_resolved");
     expect(result.facts).toEqual([]);
     expect(result.operationRef.revision).toBe(6);
@@ -463,6 +491,8 @@ describe("WO-ITEM-04-004-O inspect ready after finalize", () => {
     const result = await harness.service.inspectProductFunctionPreparation({
       operationRef: last.committedOperationRef,
     });
+    expect(result.outcome).toBe("resume");
+    if (result.outcome !== "resume") return;
     expect(result.stage).toBe("model_resolved");
     expect(result.facts).toEqual([]);
   });
@@ -513,6 +543,8 @@ describe("WO-ITEM-04-004-Q inspect binding after 004-P finalize", () => {
       },
     });
     expect(Object.isFrozen(result)).toBe(true);
+    expect(result.outcome).toBe("resume");
+    if (result.outcome !== "resume") return;
     expect(Object.isFrozen(result.binding)).toBe(true);
     expect(harness.counts().clockCalls).toBe(0);
     expect(harness.counts().commitCalls).toBe(0);
@@ -529,6 +561,8 @@ describe("WO-ITEM-04-004-Q inspect binding after 004-P finalize", () => {
     const result = await harness.service.inspectProductFunctionPreparation({
       operationRef: finalized.committedOperationRef,
     });
+    expect(result.outcome).toBe("resume");
+    if (result.outcome !== "resume") return;
     expect(result.stage).toBe("ready");
     expect(result).not.toHaveProperty("binding");
     expect(Object.keys(result)).toEqual([
@@ -538,5 +572,64 @@ describe("WO-ITEM-04-004-Q inspect binding after 004-P finalize", () => {
       "operationRef",
       "attemptRef",
     ]);
+  });
+});
+
+describe("WO-ITEM-04-004-S inspect fail after fail-preparation", () => {
+  it("fail fixture root and closed case order", () => {
+    expect(Object.keys(FAIL)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(FAIL.schemaVersion).toBe(1);
+    expect(FAIL.fixtureId).toBe("FX-ITEM-04-056");
+    expect(FAIL.contractVersion).toBe(1);
+    expect(FAIL.cases.map((row) => row.id)).toEqual(["extra-key"]);
+  });
+
+  it("fail extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.inspectProductFunctionPreparation(
+        FAIL.cases[0]?.input as unknown as InspectProductFunctionPreparationInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("inspects failed with original errorCode after 004-R", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    const failed = await harness.service.failProductFunctionPreparation(LEGAL_FAIL);
+    harness.resetCounts();
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: failed.committedOperationRef,
+    });
+    expect(result).toEqual({
+      outcome: "failed",
+      facts: [],
+      operationRef: failed.committedOperationRef,
+      attemptRef: failed.changedAttemptRef,
+      errorCode: "FUNCTION_NOT_EXECUTABLE",
+    });
+    expect(result).not.toHaveProperty("stage");
+    expect(result).not.toHaveProperty("binding");
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("still resumes operation_prepared before fail", async () => {
+    const harness = makeHarness();
+    const begun = await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: begun.committedOperationRef,
+    });
+    expect(result).toEqual({
+      outcome: "resume",
+      stage: "operation_prepared",
+      facts: [],
+      operationRef: begun.committedOperationRef,
+      attemptRef: begun.changedAttemptRef,
+    });
   });
 });

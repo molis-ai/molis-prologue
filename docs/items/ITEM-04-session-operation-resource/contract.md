@@ -1488,6 +1488,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-043 | preparation fail-preparation domain（003-E） | running + last prepared → failed/failed；007-F 七码 | `OPERATION_INVALID`、`INVALID_TRANSITION` | focused `FX-ITEM-04-053`；后继 004 fail CAS | `1`；改 fail-validation / callContext / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-044 | preparation fail-preparation CAS（004-R） | closed 五键 → 一次 CAS 提交 003-E / 003-F | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`CLOCK_UNSAFE` | focused `FX-ITEM-04-054`；后继 05-007 fail | `1`；callContext / binding / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-045 | preparation fail-preparation copy（003-F） | failed + failed terminal 允许无 dispatch；003-E after 可 copy | copy 失败=`undefined` | focused `FX-ITEM-04-055`；后继 004-R CAS | `1`；改转移表 / 发明 dispatch digest / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-046 | preparation inspect fail（004-S） | fail-preparation 后 `outcome=failed` + 原 `errorCode`；resume 不变 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-056`；后继 05-007 inspect fail | `1`；callContext / 完整 binding / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1798,6 +1799,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** copy 失败即 `undefined`。
 - **Mock / 消费方：** focused `FX-ITEM-04-055`。后继 004-R CAS。
 - **版本：** `1`。改转移表 / 发明 dispatch digest / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-046 Preparation inspect fail（004-S）
+
+`WO-ITEM-04-004-S` 已验收 `inspectProductFunctionPreparation` 在 `fail-preparation` 后投影 `outcome=failed` + 原 `errorCode`。004-Q resume 不变。Clock/CAS=0。
+
+- **Surface：** 同一 `inspectProductFunctionPreparation`。无 public facade export。
+- **输入 / 输出：** closed `{ operationRef }` → fail 后 `{ outcome:"failed", facts:[], operationRef, attemptRef, errorCode }`；其余保持 004-Q。
+- **稳定错误：** `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-04-056`。后继 05-007 inspect fail。
+- **版本：** `1`。callContext / 完整 binding / 007 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 

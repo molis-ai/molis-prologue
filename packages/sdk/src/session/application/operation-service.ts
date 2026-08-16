@@ -110,14 +110,22 @@ export interface ProductFunctionPreparationBindingDigestV1 {
   readonly preparedFingerprint: `sha256:${string}`;
 }
 
-export interface ProductFunctionPreparationInspectReceipt {
-  readonly outcome: "resume";
-  readonly stage: ProductFunctionPreparationStageV1;
-  readonly facts: readonly [];
-  readonly operationRef: ExactRef<"operation">;
-  readonly attemptRef: ExactRef<"attempt">;
-  readonly binding?: ProductFunctionPreparationBindingDigestV1;
-}
+export type ProductFunctionPreparationInspectReceipt =
+  | Readonly<{
+      readonly outcome: "resume";
+      readonly stage: ProductFunctionPreparationStageV1;
+      readonly facts: readonly [];
+      readonly operationRef: ExactRef<"operation">;
+      readonly attemptRef: ExactRef<"attempt">;
+      readonly binding?: ProductFunctionPreparationBindingDigestV1;
+    }>
+  | Readonly<{
+      readonly outcome: "failed";
+      readonly facts: readonly [];
+      readonly operationRef: ExactRef<"operation">;
+      readonly attemptRef: ExactRef<"attempt">;
+      readonly errorCode: (typeof PREPARATION_FAIL_CODES)[number];
+    }>;
 
 export interface RecordProductFunctionPreparationStageInput {
   readonly operationRef: ExactRef<"operation">;
@@ -2003,6 +2011,32 @@ export function createOperationApplicationService(input: Readonly<{
       if (item.kind === "record-preparation-stage") stageFacts += 1;
     }
     const lastFact = facts[facts.length - 1];
+    if (lastFact?.kind === "fail-preparation") {
+      const terminal = operation.terminal;
+      const failOk = facts[0]?.kind === "prepare-operation" &&
+        facts[1]?.kind === "prepare-attempt" &&
+        operation.kind === "product_function" &&
+        operation.state === "failed" &&
+        operation.ref.id === opRef.id &&
+        operation.ref.revision === facts.length &&
+        operation.ref.revision === opRef.revision &&
+        attempt !== undefined &&
+        attempt.state === "failed" &&
+        attempt.ordinal === 1 &&
+        attempt.revision === operation.ref.revision - 1 &&
+        terminal?.kind === "failed" &&
+        isPreparationFailCode(terminal.errorCode) &&
+        attempt.terminal?.kind === "failed" &&
+        attempt.terminal.errorCode === terminal.errorCode;
+      if (!failOk || !attempt || terminal?.kind !== "failed") fail("RECONCILIATION_REQUIRED");
+      return Object.freeze({
+        outcome: "failed" as const,
+        facts: Object.freeze([]) as readonly [],
+        operationRef: Object.freeze({ ...operation.ref }),
+        attemptRef: Object.freeze({ kind: "attempt" as const, id: attempt.id, revision: attempt.revision }),
+        errorCode: terminal.errorCode,
+      });
+    }
     const finalized = lastFact?.kind === "finalize-preparation";
     const stage = finalized
       ? "ready" as const
