@@ -599,4 +599,14 @@ interface MemoryCandidateMutation {
 - **Mock / 消费方：** focused `FX-ITEM-19-009`。后继 001 create/update。
 - **版本：** `1`。content/scope/fingerprint/001 整页进入本切片为 breaking。
 
+## CTR-ITEM-19-013 Memory query limit domain（001-B）
+
+`WO-ITEM-19-001-B` 只拥有 `validateMemoryQueryLimitV1` 的 `1..200`。不实现 cursor、ranking 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/memory/domain/query-limit.ts#validateMemoryQueryLimitV1`。无 public export。
+- **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-010`。后继 001 list/query。
+- **版本：** `1`。cursor/fingerprint/001 整页进入本切片为 breaking。
+
 Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。
