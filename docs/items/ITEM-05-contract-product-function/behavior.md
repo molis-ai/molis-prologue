@@ -26,7 +26,7 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-J` 已验收 Application `recoverContractsForPreparation`：closed 四键 → 一次 Contract `readBundle()`。不带 callContext。不调用 `freeze()` / `resolveForUse`。007 整页仍归后继。不得把 007 整页标 ready。
 
-`WO-ITEM-05-007-K` 冻结 Domain prepared-core 预像：closed 十九必选 + 可选 validator bytes → `preparedFingerprint`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。`bindingDigest` / Ports / Host 仍归 007。不得把 007 整页标 ready。
+`WO-ITEM-05-007-K` 已验收 Domain prepared-core 预像：closed 十九必选 + 可选 validator bytes → `preparedFingerprint`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。`bindingDigest` / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
