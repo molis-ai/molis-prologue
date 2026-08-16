@@ -135,7 +135,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 ## CTR-ITEM-31-009 UI-control pointer-button domain（001-C）
 
-`WO-ITEM-31-001-C` 只拥有 `classifyUiPointerButtonV1` 的两字面。不实现坐标、adapter 或 Host。
+`WO-ITEM-31-001-C` 已验收 `classifyUiPointerButtonV1` 的两字面。不实现坐标、adapter 或 Host。
 
 - **Surface：** `packages/sdk/src/ui-control/domain/pointer-button.ts#classifyUiPointerButtonV1`。无 public export。
 - **输入 / 输出：** closed `{ button }` → frozen `{ button }`。

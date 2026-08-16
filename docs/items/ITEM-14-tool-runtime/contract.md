@@ -272,7 +272,7 @@ interface WebSearchInput {
   permissionSnapshotRef: ExactRef<"permission-snapshot">;
   maxResults: number; // 1..min(20, provider capability)
   locale?: string;
-  freshness?: "day" | "week" | "month" | "year";
+  freshness?: "day" | "week" | "month" | "year"; // P1 Domain classifyWebSearchFreshnessV1({ freshness })；未知字面 TOOL_INPUT_INVALID
   includeDomains?: readonly string[]; // <= 20 canonical public hostnames
   excludeDomains?: readonly string[]; // <= 20 canonical public hostnames
   deadlineAt: string;
@@ -421,3 +421,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `TOOL_SCHEDULE_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-14-013`。后继 004 scheduler。
 - **版本：** `1`。dispatch/fingerprint/004 整页进入本切片为 breaking。
+
+## CTR-ITEM-14-020 Web-search freshness domain（008-A）
+
+`WO-ITEM-14-008-A` 只拥有 `classifyWebSearchFreshnessV1` 的四字面。不实现 hostname、HTTP 或 Provider。
+
+- **Surface：** `packages/sdk/src/tool/domain/web-search-freshness.ts#classifyWebSearchFreshnessV1`。无 public export。
+- **输入 / 输出：** closed `{ freshness }` → frozen `{ freshness }`。
+- **稳定错误：** `TOOL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-14-014`。后继 008 Provider。
+- **版本：** `1`。hostname/HTTP/008 整页进入本切片为 breaking。

@@ -1,5 +1,7 @@
 # ITEM-14 Tool Runtime Behavior
 
+`WO-ITEM-14-008-A` 只证明 Domain web-search `freshness`：`day|week|month|year`。未知字面为 `TOOL_INPUT_INVALID`。hostname / HTTP / Provider 仍归 008 整页。
+
 | Behavior ID | 场景 | 验收测试 |
 |---|---|---|
 | BEH-ITEM-14-001 | exact manifest+attachment、valid input、allow policy | single `prepare Effect→Policy/approval→fence→execute→receipt` broker path；schema-valid observation/receipt；large output resource；source不改变security chain |

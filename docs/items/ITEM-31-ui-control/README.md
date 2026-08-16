@@ -17,7 +17,7 @@
 | 1 | [WO-ITEM-31-001](./work-orders/WO-ITEM-31-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-31-001-A](./work-orders/WO-ITEM-31-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-31-001-B](./work-orders/WO-ITEM-31-001-B.md) | `ready` | `done` |
-| 1C | [WO-ITEM-31-001-C](./work-orders/WO-ITEM-31-001-C.md) | `ready` | `ready` |
+| 1C | [WO-ITEM-31-001-C](./work-orders/WO-ITEM-31-001-C.md) | `ready` | `done` |
 | 2 | [WO-ITEM-31-002](./work-orders/WO-ITEM-31-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-31-003](./work-orders/WO-ITEM-31-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-31-004](./work-orders/WO-ITEM-31-004.md) | `incomplete` | `blocked` |
@@ -30,4 +30,4 @@
 
 `WO-ITEM-31-001-B` 已 `ready / done / accepted`：纯 Domain `classifyUiActionKindV1`（`pointer|key|text|navigate|wait`）。focused 10/10，001-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-31-008`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。
 
-`WO-ITEM-31-001-C` 已冻为 `ready / ready`：纯 Domain `classifyUiPointerButtonV1`（`primary|secondary`）。不把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。坐标 / adapter / Host 仍 blocked。
+`WO-ITEM-31-001-C` 已 `ready / done / accepted`：纯 Domain `classifyUiPointerButtonV1`（`primary|secondary`）。focused 7/7，001-B 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-31-009`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。

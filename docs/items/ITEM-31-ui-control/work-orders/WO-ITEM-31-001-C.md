@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-31` / `ACT-ITEM-31-001` 切片 `31-001-C` / `CTR-ITEM-31-009` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `classifyUiPointerButtonV1`：闭集 `{ button }`。**不覆盖** point、action kind、adapter、Host |
 | 已完成前置 | `WO-ITEM-31-001-A` / `001-B` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-A/B / adapter / Host / fingerprint | **out of scope** |
 | `04` 31-001 / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `button` 同步分类。不发明坐标或 Host。
+**最终验收：`ACCEPT`。** focused 7/7；001-B 回归 10/10；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现坐标 / adapter / Host。不得把 001 / 10-002 / 12-005 / 13-004 / 08-004 整页标 ready。未知字面一律 `UI_ACTION_INVALID`，不发明 `UI_BUTTON_INVALID`，不发 `UI_ACTION_UNSUPPORTED`。
 
 ## 1. 功能与目标
 
