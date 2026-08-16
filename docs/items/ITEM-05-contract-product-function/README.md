@@ -44,6 +44,7 @@
 | 7L | [WO-ITEM-05-007-L](./work-orders/WO-ITEM-05-007-L.md) | `ready` | `done` |
 | 7M | [WO-ITEM-05-007-M](./work-orders/WO-ITEM-05-007-M.md) | `ready` | `done` |
 | 7N | [WO-ITEM-05-007-N](./work-orders/WO-ITEM-05-007-N.md) | `ready` | `done` |
+| 7O | [WO-ITEM-05-007-O](./work-orders/WO-ITEM-05-007-O.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -84,6 +85,8 @@
 `WO-ITEM-05-007-M` 已 `ready / done / accepted`：纯 Domain `classifyProductFunctionPrepareErrorPolicyV1`（007 §5.3 十一字面 retry/recovery）。focused 16/16，007-F 回归 6/6，007-L 回归 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-033`。不实现 source→public 映射。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-N` 已 `ready / done / accepted`：Application `resolveModelForPreparation`（无 callContext，一次已有 `resolve()`）。focused 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-034`。不实现 `recover`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-O` 已冻 `ready / ready`：Application `failPreparation`（无 callContext，一次已有 004-R）。不重算 007-F，不实现 inspect。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 当前 handoff：WO-001～006均已accepted。WO-004 exact五文件已通过focused 30/30、冻结六门与独立复审；
 ledger-first invalid rejection、summary 524288、active-only codec、24-case literal truth、10个真实behavior mutants、
