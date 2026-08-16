@@ -4,7 +4,7 @@
 
 `WO-ITEM-22-001-E` 已验收 Domain secret setup `status`：`configured|missing|denied|unavailable`。未知字面为 `PLUGIN_INVALID_MANIFEST`。Host 注入 / fingerprint 仍归 001-A 整页。
 
-`WO-ITEM-22-001-F` 只证明 Domain lifecycle `state`：`installed-disabled|enabled|disabled|uninstalled|reconciliation-required`。未知字面为 `PLUGIN_INVALID_MANIFEST`。转移表 / Host 注入仍归 001-A 整页。
+`WO-ITEM-22-001-F` 已验收 Domain lifecycle `state`：`installed-disabled|enabled|disabled|uninstalled|reconciliation-required`。未知字面为 `PLUGIN_INVALID_MANIFEST`。转移表 / Host 注入仍归 001-A 整页。
 
 ## 状态约束
 

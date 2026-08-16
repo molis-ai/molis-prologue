@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-22` / `ACT-ITEM-22-001` 切片 `22-001-F` / `CTR-ITEM-22-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyPluginLifecycleStateV1`：闭集 `{ state }`。**不覆盖** 转移表、Host 注入、001-A 整页 |
 | 已完成前置 | `WO-ITEM-22-001-D` / `001-E` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-D kind / 001-E setup status / Host 注入 | **out of scope** |
 | `04` 22-001-A / 10-002 / 08-004 / 13-004 整页 | **out of scope** |
 
-**不可开始** 001-A 整页。本页只冻 `state` 同步分类。不发明转移表或 Host 注入。
+**最终验收：`ACCEPT`。** focused 10/10；001-E 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001-A / 001-B / 001-C 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现转移表 / Host 注入 / persist。不得把 001-A / 10-002 / 08-004 / 13-004 整页标 ready。未知字面（含 `installed_disabled` / `inspected`）与 extra-key 只发 `PLUGIN_INVALID_MANIFEST`。
 
 ## 1. 功能与目标
 

@@ -160,7 +160,7 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 ## CTR-ITEM-22-015 Plugin lifecycle-state domain（001-F）
 
-`WO-ITEM-22-001-F` 只拥有 `classifyPluginLifecycleStateV1` 的五字面。不实现转移表或 Host 注入。
+`WO-ITEM-22-001-F` 已验收 `classifyPluginLifecycleStateV1` 的五字面。不实现转移表或 Host 注入。
 
 - **Surface：** `packages/sdk/src/plugin/domain/lifecycle-state.ts#classifyPluginLifecycleStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。

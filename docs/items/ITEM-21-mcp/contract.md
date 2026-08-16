@@ -82,7 +82,7 @@ server 未声明 resources/prompts/subscribe、cursor 漂移、locator 越 names
 
 ```ts
 type McpConnectionState = "configured" | "connecting" | "ready" | "degraded" | "closed";
-type McpContentTrust = "untrusted-mcp-resource" | "untrusted-mcp-prompt";
+type McpContentTrust = "untrusted-mcp-resource" | "untrusted-mcp-prompt"; // P0 Domain classifyMcpContentTrustV1({ trust })；未知字面 MCP_INVALID_CONFIG
 
 interface McpFacade {
   servers: {
@@ -202,3 +202,13 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-013`。后继 001-A transport。
 - **版本：** `1`。executableRef/endpointRef/fingerprint/001-A 整页进入本切片为 breaking。
+
+## CTR-ITEM-21-018 MCP content-trust domain（001-F）
+
+`WO-ITEM-21-001-F` 只拥有 `classifyMcpContentTrustV1` 的两字面。不实现 resources/prompts I/O。
+
+- **Surface：** `packages/sdk/src/mcp/domain/content-trust.ts#classifyMcpContentTrustV1`。无 public export。
+- **输入 / 输出：** closed `{ trust }` → frozen `{ trust }`。
+- **稳定错误：** `MCP_INVALID_CONFIG`。
+- **Mock / 消费方：** focused `FX-ITEM-21-014`。后继 008 resources/prompts。
+- **版本：** `1`。resources/prompts I/O/001-A 整页进入本切片为 breaking。
