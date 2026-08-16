@@ -236,6 +236,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-012`。后继 009 persist。
 - **版本：** `1`。persist/loop/public 进入本切片为 breaking。
 
+### CTR-ITEM-08-015 Verification domain（010-A）
+
+`WO-ITEM-08-010-A` 只拥有 `transitionVerificationV1` 的 on/off 状态。不实现 Host verifier 或 loop。
+
+- **Surface：** `packages/sdk/src/agent/domain/verification.ts#transitionVerificationV1`。无 public export。
+- **输入 / 输出：** closed `{ record, command, facts }` → frozen next record。
+- **稳定错误：** `VERIFICATION_INPUT_INVALID`、`VERIFICATION_INVALID_TRANSITION`。
+- **Mock / 消费方：** focused `FX-ITEM-08-013`。后继 010 verifier。
+- **版本：** `1`。loop/Host/010 整页进入本切片为 breaking。
+
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 
 本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。
