@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-011",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "strict",
+      "operation": "security-posture",
+      "input": { "posture": "strict" },
+      "expected": { "status": "ok", "posture": "strict" }
+    },
+    {
+      "id": "auto",
+      "operation": "security-posture",
+      "input": { "posture": "auto" },
+      "expected": { "status": "ok", "posture": "auto" }
+    },
+    {
+      "id": "dangerous",
+      "operation": "security-posture",
+      "input": { "posture": "dangerous" },
+      "expected": { "status": "ok", "posture": "dangerous" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "security-posture",
+      "input": { "posture": "unsafe" },
+      "expected": { "status": "error", "code": "POLICY_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "security-posture",
+      "input": { "posture": "strict", "sandboxMode": "read_only" },
+      "expected": { "status": "error", "code": "POLICY_INPUT_INVALID" }
+    }
+  ]
+}

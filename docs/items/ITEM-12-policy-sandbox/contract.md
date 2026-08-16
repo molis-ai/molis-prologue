@@ -43,7 +43,7 @@ type PolicyTargetPattern =
   | Readonly<{ kind: "network"; origin: PolicyTextSelector }>
   | Readonly<{ kind: "tool"; tool: PolicyRefSelector<"tool"> }>;
 
-type RuleAction = "allow" | "ask" | "deny";
+type RuleAction = "allow" | "ask" | "deny"; // P0 Domain classifyRuleActionV1({ action })；未知字面 POLICY_INPUT_INVALID
 type RuleSource = "managed" | "runtime" | "project" | "user";
 interface PermissionRuleSnapshot {
   readonly schemaVersion: 1;
@@ -714,13 +714,23 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 ## CTR-ITEM-12-015 Security-posture domain（001-C）
 
-`WO-ITEM-12-001-C` 只拥有 `classifySecurityPostureV1` 的三字面。不实现 posture 映射或 Host。
+`WO-ITEM-12-001-C` 已验收 `classifySecurityPostureV1` 的三字面。不实现 posture 映射或 Host。
 
 - **Surface：** `packages/sdk/src/policy/domain/security-posture.ts#classifySecurityPostureV1`。无 public export。
 - **输入 / 输出：** closed `{ posture }` → frozen `{ posture }`。
 - **稳定错误：** `POLICY_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-011`。后继 003 resolver。
 - **版本：** `1`。posture 映射 / 12-005 整页进入本切片为 breaking。
+
+## CTR-ITEM-12-016 Rule-action domain（001-D）
+
+`WO-ITEM-12-001-D` 只拥有 `classifyRuleActionV1` 的三字面。不实现 evaluator precedence 或 Host。
+
+- **Surface：** `packages/sdk/src/policy/domain/rule-action.ts#classifyRuleActionV1`。无 public export。
+- **输入 / 输出：** closed `{ action }` → frozen `{ action }`。
+- **稳定错误：** `POLICY_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-12-012`。后继 001 matcher / 002 evaluator。
+- **版本：** `1`。evaluator / 12-005 整页进入本切片为 breaking。
 
 ## CTR-ITEM-12-010 Versioning
 
