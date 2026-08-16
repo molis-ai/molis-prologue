@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-D` / `CTR-ITEM-19-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyMemoryCandidateStateV1`：闭集 `{ state }`。**不覆盖** prepare/accept/reject/expire 转移、content、fingerprint |
 | 已完成前置 | `WO-ITEM-19-001-A`～`001-C` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` entry state / purge / fingerprint | **out of scope** |
 | `04` 19-001 / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 candidate `state` 字面分类。不发明转移表。
+**最终验收：`ACCEPT`。** focused 9/9；001-C 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现转移表 / persist / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。未知字面一律 `MEMORY_INVALID_INPUT`，不发明 `MEMORY_CANDIDATE_STATE_INVALID`。
 
 ## 1. 功能与目标
 

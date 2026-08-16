@@ -621,7 +621,7 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-015 Memory candidate state domain（001-D）
 
-`WO-ITEM-19-001-D` 只拥有 `classifyMemoryCandidateStateV1` 的四字面。不实现转移或 persist。
+`WO-ITEM-19-001-D` 已验收 `classifyMemoryCandidateStateV1` 的四字面。不实现转移或 persist。
 
 - **Surface：** `packages/sdk/src/memory/domain/candidate-state.ts#classifyMemoryCandidateStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
