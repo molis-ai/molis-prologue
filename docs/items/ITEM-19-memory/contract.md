@@ -611,7 +611,7 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-014 Memory query-strategy domain（001-C）
 
-`WO-ITEM-19-001-C` 只拥有 `classifyMemoryQueryStrategyV1` 的四字面。不实现 auto fallback、ranking 或 cursor。
+`WO-ITEM-19-001-C` 已验收 `classifyMemoryQueryStrategyV1` 的四字面。不实现 auto fallback、ranking 或 cursor。
 
 - **Surface：** `packages/sdk/src/memory/domain/query-strategy.ts#classifyMemoryQueryStrategyV1`。无 public export。
 - **输入 / 输出：** closed `{ strategy }` → frozen `{ strategy }`。

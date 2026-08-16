@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-C` / `CTR-ITEM-19-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyMemoryQueryStrategyV1`：闭集 `{ strategy }`。**不覆盖** auto fallback、effectiveStrategy、ranking、cursor |
 | 已完成前置 | `WO-ITEM-19-001-A` / `001-B` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` ranking / cursor / fingerprint | **out of scope** |
 | `04` 19-001 / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 requested `strategy` 字面分类。不发明 ranking 或 capability fallback。
+**最终验收：`ACCEPT`。** focused 9/9；001-B 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 auto fallback / ranking / cursor / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。未知字面一律 `MEMORY_INVALID_INPUT`，不发明 `MEMORY_STRATEGY_INVALID`。`auto` 只是 requested 字面。
 
 ## 1. 功能与目标
 
