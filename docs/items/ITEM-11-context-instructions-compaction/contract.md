@@ -245,7 +245,7 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 
 ## CTR-ITEM-11-014 Context rule mode domain（002-A）
 
-`WO-ITEM-11-002-A` 只拥有 `classifyContextRuleModeV1` 的四字面。不实现 nested resolver 或 path I/O。
+`WO-ITEM-11-002-A` 已验收 `classifyContextRuleModeV1` 的四字面。不实现 nested resolver 或 path I/O。
 
 - **Surface：** `packages/sdk/src/agent/domain/rule-mode.ts#classifyContextRuleModeV1`。无 public export。
 - **输入 / 输出：** closed `{ mode }` → frozen `{ mode }`。

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-11-009",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "always",
+      "operation": "mode",
+      "input": { "mode": "always" },
+      "expected": { "status": "ok", "mode": "always" }
+    },
+    {
+      "id": "auto",
+      "operation": "mode",
+      "input": { "mode": "auto" },
+      "expected": { "status": "ok", "mode": "auto" }
+    },
+    {
+      "id": "glob",
+      "operation": "mode",
+      "input": { "mode": "glob" },
+      "expected": { "status": "ok", "mode": "glob" }
+    },
+    {
+      "id": "manual",
+      "operation": "mode",
+      "input": { "mode": "manual" },
+      "expected": { "status": "ok", "mode": "manual" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "mode",
+      "input": { "mode": "never" },
+      "expected": { "status": "error", "code": "RULE_SYNTAX_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "mode",
+      "input": { "mode": "always", "grant": true },
+      "expected": { "status": "error", "code": "RULE_SYNTAX_INVALID" }
+    }
+  ]
+}

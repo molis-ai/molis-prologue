@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-11` / `ACT-ITEM-11-002` 切片 `11-002-A` / `CTR-ITEM-11-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | 纯 Domain `classifyContextRuleModeV1`：闭集 `{ mode }`。**不覆盖** nested override、glob match、path I/O |
 | 已完成前置 | `WO-ITEM-11-001-A` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` ITEM-13 path / tokenizer | **out of scope** |
 | `04` 08-004 / 13-004 / 11-001 / 11-002 整页 | **out of scope** |
 
-**不可开始** 002 整页。本页只冻 `{ mode }` 同步分类。
+**最终验收：`ACCEPT`。** focused 9/9；001-A 回归 12/12；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。002 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 nested resolver / path I/O / fingerprint。不得把 002 / 11-001 / 08-004 / 13-004 整页标 ready。未知字面一律 `RULE_SYNTAX_INVALID`，不发明 `RULE_MODE_INVALID`。
 
 ## 1. 功能与目标
 
