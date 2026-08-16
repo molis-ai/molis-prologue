@@ -29,7 +29,7 @@ P0 `HookEventType` 固定为：`PreToolUse | PostToolUse | PostToolUseFailure | 
           };
       timeoutMs: number;
       capabilityIsland: CapabilityIsland;
-      retrySafety: "pure" | "idempotent_by_delivery_key" | "non_idempotent";
+      retrySafety: "pure" | "idempotent_by_delivery_key" | "non_idempotent"; // P0 Domain classifyHookRetrySafetyV1({ retrySafety })；未知字面 HOOK_OUTPUT_INVALID
     }
 
 register 使用 idempotencyKey；update/remove 使用 expectedRevision。P0 只保证 callback/command；http/prompt 需 capability negotiation，所有 P1 exact refs/fingerprints 必须随 Hook snapshot 冻结。
@@ -436,3 +436,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_EVENT_UNSUPPORTED`、`HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-014`。后继 001 bus。
 - **版本：** `1`。bus/outcome/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-15-019 Hook retrySafety domain（001-E）
+
+`WO-ITEM-15-001-E` 只拥有 `classifyHookRetrySafetyV1` 的三字面。不实现 bus 或 deliveryKey hash。
+
+- **Surface：** `packages/sdk/src/hooks/domain/retry-safety.ts#classifyHookRetrySafetyV1`。无 public export。
+- **输入 / 输出：** closed `{ retrySafety }` → frozen `{ retrySafety }`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-015`。后继 001 bus。
+- **版本：** `1`。bus/deliveryKey/001 整页进入本切片为 breaking。

@@ -12,6 +12,8 @@ Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability i
 
 `WO-ITEM-15-001-B` 已验收 Domain 全序：priority → registrationSequence → id。registry / bus 仍归 001 整页。
 
+`WO-ITEM-15-001-E` 只证明 Domain `retrySafety`：`pure|idempotent_by_delivery_key|non_idempotent`。未知字面为 `HOOK_OUTPUT_INVALID`。bus / deliveryKey 仍归 001 整页。
+
 ## BEH-ITEM-15-003 Cancel 与 timeout
 
 Given pre Hook timeout 或 Operation cancel，Then中止剩余 pre chain并且目标 Tool 不执行。Given post Hook timeout，Then原 Tool terminal receipt 保持，另记 Hook failure。

@@ -4,7 +4,7 @@
 
 `WO-ITEM-18-001-B` 已验收 Domain `CharacterState`：`active|disabled|tombstoned`。未知字面为 `CHARACTER_INPUT_INVALID`。转移表 / persist 仍归 001 整页。
 
-`WO-ITEM-18-001-C` 只证明 Domain binding `availability`：`available|missing|disabled|stale|denied`。未知字面为 `CHARACTER_INPUT_INVALID`。binding persist / fingerprint 仍归 001 整页。
+`WO-ITEM-18-001-C` 已验收 Domain binding `availability`：`available|missing|disabled|stale|denied`。未知字面为 `CHARACTER_INPUT_INVALID`。binding persist / fingerprint 仍归 001 整页。
 
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 

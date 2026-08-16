@@ -19,6 +19,7 @@
 | 1B | [WO-ITEM-15-001-B](./work-orders/WO-ITEM-15-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-15-001-C](./work-orders/WO-ITEM-15-001-C.md) | `ready` | `done` |
 | 1D | [WO-ITEM-15-001-D](./work-orders/WO-ITEM-15-001-D.md) | `ready` | `done` |
+| 1E | [WO-ITEM-15-001-E](./work-orders/WO-ITEM-15-001-E.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-15-002](./work-orders/WO-ITEM-15-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-15-003](./work-orders/WO-ITEM-15-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-15-004](./work-orders/WO-ITEM-15-004.md) | `incomplete` | `blocked` |
@@ -44,3 +45,5 @@
 `WO-ITEM-15-001-C` 已 `ready / done / accepted`：纯 Domain `checkHookReentrancyV1`（depth 8 / 同 pair cycle）。focused 8/8，001-B 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-15-013`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-15-001-D` 已 `ready / done / accepted`：纯 Domain `classifyHookFailurePolicyV1`（P0 × timeout|throw 表投影）。focused 8/8，001-C 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-15-014`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-15-001-E` 已冻为 `ready / ready`：纯 Domain `classifyHookRetrySafetyV1`（`pure|idempotent_by_delivery_key|non_idempotent`）。不把 001 整页或 10-002 / 08-004 标 ready。bus / deliveryKey 仍 blocked。

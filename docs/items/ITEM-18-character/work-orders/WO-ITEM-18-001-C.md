@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-18` / `ACT-ITEM-18-001` 切片 `18-001-C` / `CTR-ITEM-18-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyCharacterBindingAvailabilityV1`：闭集 `{ availability }`。**不覆盖** binding persist、fingerprint、001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-A` / `001-B` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-A limit / 001-B state / 转移表 | **out of scope** |
 | `04` 10-002 / 08-004 / 18-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `availability` 同步分类。不发明 persist 或 fingerprint。
+**最终验收：`ACCEPT`。** focused 10/10；001-B 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 binding persist / fingerprint / exact ref 解析。不得把 001 整页或 10-002 / 08-004 标 ready。未知字面与 extra-key 只发 `CHARACTER_INPUT_INVALID`。
 
 ## 1. 功能与目标
 

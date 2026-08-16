@@ -109,7 +109,7 @@ Runtime 必须提供 immutable `default | worker | explorer` 三个 versioned ex
 
 ## CTR-ITEM-18-016 Character binding-availability domain（001-C）
 
-`WO-ITEM-18-001-C` 只拥有 `classifyCharacterBindingAvailabilityV1` 的五字面。不实现 binding persist 或 fingerprint。
+`WO-ITEM-18-001-C` 已验收 `classifyCharacterBindingAvailabilityV1` 的五字面。不实现 binding persist 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/character/domain/binding-availability.ts#classifyCharacterBindingAvailabilityV1`。无 public export。
 - **输入 / 输出：** closed `{ availability }` → frozen `{ availability }`。
