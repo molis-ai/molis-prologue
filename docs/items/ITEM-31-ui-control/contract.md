@@ -125,7 +125,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 ## CTR-ITEM-31-008 UI-control action-kind domain（001-B）
 
-`WO-ITEM-31-001-B` 只拥有 `classifyUiActionKindV1` 的五字面。不实现 wait condition、adapter 或 Host。
+`WO-ITEM-31-001-B` 已验收 `classifyUiActionKindV1` 的五字面。不实现 wait condition、adapter 或 Host。
 
 - **Surface：** `packages/sdk/src/ui-control/domain/action-kind.ts#classifyUiActionKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。

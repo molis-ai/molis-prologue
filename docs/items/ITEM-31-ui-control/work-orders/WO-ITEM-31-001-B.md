@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-31` / `ACT-ITEM-31-001` 切片 `31-001-B` / `CTR-ITEM-31-008` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `classifyUiActionKindV1`：闭集 `{ kind }`。**不覆盖** point、url、wait condition、adapter、Host |
 | 已完成前置 | `WO-ITEM-31-001-A` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` observe / adapter / Host / fingerprint | **out of scope** |
 | `04` 31-001 / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `kind` 同步分类。不发明坐标、URL 或 wait condition。
+**最终验收：`ACCEPT`。** focused 10/10；001-A 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 wait condition / 坐标 / URL / adapter / Host。不得把 001 / 10-002 / 12-005 / 13-004 / 08-004 整页标 ready。未知字面一律 `UI_ACTION_INVALID`，不发明 `UI_ACTION_KIND_INVALID`，不发 `UI_ACTION_UNSUPPORTED` / `UI_CONTROL_UNAVAILABLE`。
 
 ## 1. 功能与目标
 

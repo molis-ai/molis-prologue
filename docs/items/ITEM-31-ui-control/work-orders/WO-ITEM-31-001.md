@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。独立切片 [`WO-ITEM-31-001-A`](./WO-ITEM-31-001-A.md) 已验收 `UiObservationKind` 的 `dom|accessibility-tree|screenshot|window-metadata`。独立切片 [`WO-ITEM-31-001-B`](./WO-ITEM-31-001-B.md) 只做 `UiAction.kind` 的 `pointer|key|text|navigate|wait`。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 12-005 / 13-004 / 08-004 不得借本页标 ready。
+**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。独立切片 [`WO-ITEM-31-001-A`](./WO-ITEM-31-001-A.md) 已验收 `UiObservationKind` 的 `dom|accessibility-tree|screenshot|window-metadata`。独立切片 [`WO-ITEM-31-001-B`](./WO-ITEM-31-001-B.md) 已验收 `UiAction.kind` 的 `pointer|key|text|navigate|wait`。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 12-005 / 13-004 / 08-004 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

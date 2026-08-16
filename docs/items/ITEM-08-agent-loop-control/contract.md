@@ -90,8 +90,8 @@ interface AgentRunSnapshot extends AgentRunHandle {
 interface AgentEventSubscriptionInput {
   runRef: ExactRef<"agent-run">;
   afterCursor?: string;
-  limit: number; // 1..1000
-  bufferSize: number; // 1..1000
+  limit: number; // 1..1000 — P1 Domain validateAgentSubscribeWindowV1({ limit, bufferSize })；decode/越界 EVENT_INPUT_INVALID
+  bufferSize: number; // 1..1000 — 同上；不发 SUBSCRIPTION_OVERFLOW
   signal?: AbortSignal;
 }
 
@@ -245,6 +245,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **稳定错误：** `VERIFICATION_INPUT_INVALID`、`VERIFICATION_INVALID_TRANSITION`。
 - **Mock / 消费方：** focused `FX-ITEM-08-013`。后继 010 verifier。
 - **版本：** `1`。loop/Host/010 整页进入本切片为 breaking。
+
+### CTR-ITEM-08-014 Subscribe window domain（007-B）
+
+`WO-ITEM-08-007-B` 只拥有 `validateAgentSubscribeWindowV1` 的 `1..1000`。不实现 subscribe、cursor 或 sequence。
+
+- **Surface：** `packages/sdk/src/agent/domain/subscribe-window.ts#validateAgentSubscribeWindowV1`。无 public export。
+- **输入 / 输出：** closed `{ limit, bufferSize }` → frozen `{ limit, bufferSize }`。
+- **稳定错误：** `EVENT_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-08-014`。后继 007 subscribe。
+- **版本：** `1`。subscribe/cursor/007 整页进入本切片为 breaking。
 
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 

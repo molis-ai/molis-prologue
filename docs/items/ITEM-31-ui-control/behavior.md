@@ -2,7 +2,7 @@
 
 `WO-ITEM-31-001-A` 已验收 Domain `UiObservationKind`：`dom|accessibility-tree|screenshot|window-metadata`。未知字面为 `UI_OBSERVATION_INVALID`。observe / adapter / Host 仍归 001 整页。
 
-`WO-ITEM-31-001-B` 只证明 Domain `UiAction.kind`：`pointer|key|text|navigate|wait`。未知字面为 `UI_ACTION_INVALID`。wait condition / adapter / Host 仍归 001 整页。
+`WO-ITEM-31-001-B` 已验收 Domain `UiAction.kind`：`pointer|key|text|navigate|wait`。未知字面为 `UI_ACTION_INVALID`。wait condition / adapter / Host 仍归 001 整页。
 
 ## 1. 行为矩阵
 
