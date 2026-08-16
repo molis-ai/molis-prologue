@@ -13,7 +13,7 @@
 
 **不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 scope、CAS、content 与 fingerprint。
 
-独立切片 [`WO-ITEM-19-001-A`](./WO-ITEM-19-001-A.md) 已验收 `tags` 计数/字节界。独立切片 [`WO-ITEM-19-001-B`](./WO-ITEM-19-001-B.md) 已验收 list/query `limit 1..200`。独立切片 [`WO-ITEM-19-001-C`](./WO-ITEM-19-001-C.md) 已验收 query `strategy` 的 `keyword|full_text|vector|auto`。独立切片 [`WO-ITEM-19-001-D`](./WO-ITEM-19-001-D.md) 已验收 candidate `state` 的 `prepared|accepted|rejected|expired`。独立切片 [`WO-ITEM-19-001-E`](./WO-ITEM-19-001-E.md) 已验收 entry `state` 的 `active|tombstoned|purge_pending|purged`。独立切片 [`WO-ITEM-19-001-F`](./WO-ITEM-19-001-F.md) 已验收 scope-delete `reason` 的 `owner-request|scope-retention|policy-expiry`。独立切片 [`WO-ITEM-19-001-G`](./WO-ITEM-19-001-G.md) 只做 relation `relationKind` 的 `evidence|source|derived-from|related`。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 08-004 不得借本页标 ready。
+独立切片 [`WO-ITEM-19-001-A`](./WO-ITEM-19-001-A.md) 已验收 `tags` 计数/字节界。独立切片 [`WO-ITEM-19-001-B`](./WO-ITEM-19-001-B.md) 已验收 list/query `limit 1..200`。独立切片 [`WO-ITEM-19-001-C`](./WO-ITEM-19-001-C.md) 已验收 query `strategy` 的 `keyword|full_text|vector|auto`。独立切片 [`WO-ITEM-19-001-D`](./WO-ITEM-19-001-D.md) 已验收 candidate `state` 的 `prepared|accepted|rejected|expired`。独立切片 [`WO-ITEM-19-001-E`](./WO-ITEM-19-001-E.md) 已验收 entry `state` 的 `active|tombstoned|purge_pending|purged`。独立切片 [`WO-ITEM-19-001-F`](./WO-ITEM-19-001-F.md) 已验收 scope-delete `reason` 的 `owner-request|scope-retention|policy-expiry`。独立切片 [`WO-ITEM-19-001-G`](./WO-ITEM-19-001-G.md) 已验收 relation `relationKind` 的 `evidence|source|derived-from|related`。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 08-004 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

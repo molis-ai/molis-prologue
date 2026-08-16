@@ -651,7 +651,7 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-018 Memory artifact-relation kind domain（001-G）
 
-`WO-ITEM-19-001-G` 只拥有 `classifyMemoryArtifactRelationKindV1` 的四字面。不实现 relation state 或 Artifact status。
+`WO-ITEM-19-001-G` 已验收 `classifyMemoryArtifactRelationKindV1` 的四字面。不实现 relation state 或 Artifact status。
 
 - **Surface：** `packages/sdk/src/memory/domain/relation-kind.ts#classifyMemoryArtifactRelationKindV1`。无 public export。
 - **输入 / 输出：** closed `{ relationKind }` → frozen `{ relationKind }`。

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-19-015",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "evidence",
+      "operation": "relation-kind",
+      "input": { "relationKind": "evidence" },
+      "expected": { "status": "ok", "relationKind": "evidence" }
+    },
+    {
+      "id": "source",
+      "operation": "relation-kind",
+      "input": { "relationKind": "source" },
+      "expected": { "status": "ok", "relationKind": "source" }
+    },
+    {
+      "id": "derived-from",
+      "operation": "relation-kind",
+      "input": { "relationKind": "derived-from" },
+      "expected": { "status": "ok", "relationKind": "derived-from" }
+    },
+    {
+      "id": "related",
+      "operation": "relation-kind",
+      "input": { "relationKind": "related" },
+      "expected": { "status": "ok", "relationKind": "related" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "relation-kind",
+      "input": { "relationKind": "cites" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "relation-kind",
+      "input": { "relationKind": "evidence", "grant": true },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    }
+  ]
+}

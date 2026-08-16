@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-G` / `CTR-ITEM-19-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `V1.x` |
 | 覆盖 | 纯 Domain `classifyMemoryArtifactRelationKindV1`：闭集 `{ relationKind }`。**不覆盖** relation state、Artifact status、permission |
 | 已完成前置 | `WO-ITEM-19-001-A`～`001-F` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` permission snapshot / fingerprint | **out of scope** |
 | `04` 19-001 / 23-001-A / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `relationKind` 字面分类。不发明 Artifact status 投影。
+**最终验收：`ACCEPT`。** focused 9/9；001-F 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 relation state / Artifact status / permission。不得把 001 / 23-001-A / 10-002 / 08-004 整页标 ready。未知字面一律 `MEMORY_INVALID_INPUT`，不发明 `MEMORY_RELATION_KIND_INVALID`。不分类 `active|stale|deleted|revoked|removed`。
 
 ## 1. 功能与目标
 

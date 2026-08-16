@@ -16,7 +16,7 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-F` 已验收 Domain scope-delete `reason`：`owner-request|scope-retention|policy-expiry`。未知字面为 `MEMORY_INVALID_INPUT`。scope / purge 仍归 001 整页。
 
-`WO-ITEM-19-001-G` 只证明 Domain relation `relationKind`：`evidence|source|derived-from|related`。未知字面为 `MEMORY_INVALID_INPUT`。relation state / Artifact status 仍归 001 整页 / ITEM-23。
+`WO-ITEM-19-001-G` 已验收 Domain relation `relationKind`：`evidence|source|derived-from|related`。未知字面为 `MEMORY_INVALID_INPUT`。relation state / Artifact status 仍归 001 整页 / ITEM-23。
 
 ### BEH-ITEM-19-001 — happy path
 
