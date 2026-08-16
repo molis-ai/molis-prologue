@@ -44,7 +44,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-K` 已验收 Application recordStage 后继三边：`contracts_frozen` 后 Operation rev 4；四邻接写完 rev 6。currentStage 不符推导为 `RECONCILIATION_REQUIRED`。callContext / finalize / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-L` 冻结 Application inspect 按 `record-preparation-stage` 条数投影当前 stage。facts 仍空（command fact 不存 payload）。callContext / finalize / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-L` 已验收 Application inspect 按 `record-preparation-stage` 条数投影当前 stage。第一边后为 `function_frozen`；四边后为 `model_resolved`。facts 仍空。callContext / finalize / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-004-M` 冻结 Domain finalize after-record：Attempt/Operation revision +1，投影 `ready`，状态仍 `running` / `prepared`。不扩 003 转移表。binding / CAS / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

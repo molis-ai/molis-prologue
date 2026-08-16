@@ -17,6 +17,7 @@ import {
   createOperationApplicationService,
   type BeginProductFunctionPreparationInput,
   type InspectProductFunctionPreparationInput,
+  type RecordProductFunctionPreparationStageInput,
 } from "../../src/session/application/operation-service.js";
 import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
 import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
@@ -24,7 +25,7 @@ import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 type FixtureCase = Readonly<{
   id: string;
-  operation: "preparation-inspect";
+  operation: "preparation-inspect" | "preparation-inspect-follow";
   input: Record<string, unknown>;
   expected: Readonly<{ result: "error"; code: string }>;
 }>;
@@ -38,6 +39,15 @@ type Fixture = Readonly<{
 const FIXTURE = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-inspect.v1.json", import.meta.url), "utf8"),
 ) as Fixture;
+type FollowFixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-047";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+const FOLLOW = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-inspect-follow.v1.json", import.meta.url), "utf8"),
+) as FollowFixture;
 const SOURCE = readFileSync(
   new URL("../../src/session/application/operation-service.ts", import.meta.url),
   "utf8",
@@ -57,6 +67,86 @@ const OPERATION = Object.freeze({
   id: LEGAL_BEGIN.operationId,
   revision: 2,
 });
+const STAGE = Object.freeze({
+  operationRef: Object.freeze({
+    kind: "operation" as const,
+    id: LEGAL_BEGIN.operationId,
+    revision: 2,
+  }),
+  attemptRef: Object.freeze({
+    kind: "attempt" as const,
+    id: LEGAL_BEGIN.attemptId,
+    revision: 1,
+  }),
+  currentStage: "operation_prepared" as const,
+  nextStage: "function_frozen" as const,
+  fact: Object.freeze({
+    kind: "function_bundle" as const,
+    ref: Object.freeze({ kind: "frozen-resource-bundle" as const, id: "frb-1", revision: 1 }),
+    receiptDigest: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  }),
+  stageIdempotencyKey: "pfp:stage-function:004-l",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const CONTRACTS = Object.freeze({
+  operationRef: Object.freeze({
+    kind: "operation" as const,
+    id: LEGAL_BEGIN.operationId,
+    revision: 3,
+  }),
+  attemptRef: Object.freeze({
+    kind: "attempt" as const,
+    id: LEGAL_BEGIN.attemptId,
+    revision: 2,
+  }),
+  currentStage: "function_frozen" as const,
+  nextStage: "contracts_frozen" as const,
+  fact: Object.freeze({
+    kind: "contract_bundle" as const,
+    ref: Object.freeze({ kind: "frozen-resource-bundle" as const, id: "frb-2", revision: 1 }),
+    receiptDigest: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  }),
+  stageIdempotencyKey: "pfp:stage-contracts:004-l",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const INPUT = Object.freeze({
+  operationRef: Object.freeze({
+    kind: "operation" as const,
+    id: LEGAL_BEGIN.operationId,
+    revision: 4,
+  }),
+  attemptRef: Object.freeze({
+    kind: "attempt" as const,
+    id: LEGAL_BEGIN.attemptId,
+    revision: 3,
+  }),
+  currentStage: "contracts_frozen" as const,
+  nextStage: "input_persisted" as const,
+  fact: Object.freeze({
+    kind: "input_resource" as const,
+    ref: Object.freeze({ kind: "result-resource" as const, id: "pfin-1", revision: 1 }),
+    receiptDigest: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  }),
+  stageIdempotencyKey: "pfp:stage-input:004-l",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const MODEL = Object.freeze({
+  operationRef: Object.freeze({
+    kind: "operation" as const,
+    id: LEGAL_BEGIN.operationId,
+    revision: 5,
+  }),
+  attemptRef: Object.freeze({
+    kind: "attempt" as const,
+    id: LEGAL_BEGIN.attemptId,
+    revision: 4,
+  }),
+  currentStage: "input_persisted" as const,
+  nextStage: "model_resolved" as const,
+  fact: Object.freeze({
+    kind: "model_resolution" as const,
+    ref: Object.freeze({ kind: "model-resolution-receipt" as const, id: "mrr-1", revision: 1 }),
+    receiptDigest: "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  }),
+  stageIdempotencyKey: "pfp:stage-model:004-l",
+}) satisfies RecordProductFunctionPreparationStageInput;
 
 function digest(label: string): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(label).digest("hex")}`;
@@ -196,9 +286,69 @@ describe("WO-ITEM-04-004-H inspectProductFunctionPreparation", () => {
 
   it("source inspects without Clock, Date, or function domain", () => {
     expect(SOURCE).toContain("inspectProductFunctionPreparation");
-    expect(SOURCE).toContain("operation_prepared");
+    expect(SOURCE).toContain("PREPARATION_INSPECT_STAGE_BY_FACTS");
     expect(SOURCE).not.toContain("function/domain");
     expect(SOURCE).not.toContain("Date.now");
     expect(SOURCE).not.toContain("adapters/");
+  });
+});
+
+describe("WO-ITEM-04-004-L inspect multi-stage projection", () => {
+  it("follow fixture root and closed case order", () => {
+    expect(Object.keys(FOLLOW)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(FOLLOW.schemaVersion).toBe(1);
+    expect(FOLLOW.fixtureId).toBe("FX-ITEM-04-047");
+    expect(FOLLOW.contractVersion).toBe(1);
+    expect(FOLLOW.cases.map((row) => row.id)).toEqual(["extra-key"]);
+  });
+
+  it("follow extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.inspectProductFunctionPreparation(
+        FOLLOW.cases[0]?.input as unknown as InspectProductFunctionPreparationInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("inspects function_frozen after the first recordStage", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    const staged = await harness.service.recordProductFunctionPreparationStage(STAGE);
+    harness.resetCounts();
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: staged.committedOperationRef,
+    });
+    expect(result).toEqual({
+      outcome: "resume",
+      stage: "function_frozen",
+      facts: [],
+      operationRef: staged.committedOperationRef,
+      attemptRef: staged.changedAttemptRef,
+    });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("inspects model_resolved after all four recordStage edges", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    await harness.service.recordProductFunctionPreparationStage(STAGE);
+    await harness.service.recordProductFunctionPreparationStage(CONTRACTS);
+    await harness.service.recordProductFunctionPreparationStage(INPUT);
+    const last = await harness.service.recordProductFunctionPreparationStage(MODEL);
+    harness.resetCounts();
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: last.committedOperationRef,
+    });
+    expect(result.stage).toBe("model_resolved");
+    expect(result.facts).toEqual([]);
+    expect(result.operationRef.revision).toBe(6);
+    expect(result.attemptRef.revision).toBe(5);
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
   });
 });

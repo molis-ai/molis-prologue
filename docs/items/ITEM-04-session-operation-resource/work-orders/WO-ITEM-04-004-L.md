@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-L` / `CTR-ITEM-04-037` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `inspectProductFunctionPreparation`：按已有 `record-preparation-stage` 条数投影当前 stage。facts 仍空。**不覆盖** callContext、finalize、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-H` / `004-K` `done/accepted` |
@@ -21,7 +21,9 @@
 | `02` callContext / finalize / fact payload | **out of scope** |
 | `03` 05-007 / 04-011 / 12-009 / 07-009 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不采样 Clock。不写 Store。
+**最终验收：`ACCEPT`。** focused inspect 9/9（含 004-H 回归 5 + 后继 4）；004-K cas 10/10；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不采样 Clock。不写 Store。
 
 ## 1. 功能与目标
 

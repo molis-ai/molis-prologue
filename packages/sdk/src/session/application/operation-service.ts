@@ -106,7 +106,7 @@ export interface InspectProductFunctionPreparationInput {
 
 export interface ProductFunctionPreparationInspectReceipt {
   readonly outcome: "resume";
-  readonly stage: "operation_prepared";
+  readonly stage: Exclude<ProductFunctionPreparationStageV1, "ready">;
   readonly facts: readonly [];
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
@@ -346,6 +346,13 @@ const PREPARATION_CURRENT_BY_STAGE_FACTS = Object.freeze([
   "function_frozen",
   "contracts_frozen",
   "input_persisted",
+] as const);
+const PREPARATION_INSPECT_STAGE_BY_FACTS = Object.freeze([
+  "operation_prepared",
+  "function_frozen",
+  "contracts_frozen",
+  "input_persisted",
+  "model_resolved",
 ] as const);
 const RESOURCE_USE_PURPOSES: readonly ResourceUsePurposeV1[] = Object.freeze([
   "model-input",
@@ -1824,24 +1831,27 @@ export function createOperationApplicationService(input: Readonly<{
     const operation = current.record.operation;
     const facts = current.record.commandFacts;
     const attempt = operation.attempts[0];
-    if (
-      operation.kind !== "product_function" ||
-      operation.state !== "running" ||
-      operation.ref.revision !== 2 ||
-      operation.ref.id !== opRef.id ||
-      operation.ref.revision !== opRef.revision ||
-      facts.length !== 2 ||
-      facts[0]?.kind !== "prepare-operation" ||
-      facts[1]?.kind !== "prepare-attempt" ||
-      attempt === undefined ||
-      attempt.state !== "prepared" ||
-      attempt.ordinal !== 1
-    ) {
-      fail("RECONCILIATION_REQUIRED");
+    let stageFacts = 0;
+    for (const item of facts) {
+      if (item.kind === "record-preparation-stage") stageFacts += 1;
     }
+    const stage = stageFacts <= 4 ? PREPARATION_INSPECT_STAGE_BY_FACTS[stageFacts] : undefined;
+    const prefixOk = facts.length === 2 + stageFacts &&
+      facts[0]?.kind === "prepare-operation" &&
+      facts[1]?.kind === "prepare-attempt" &&
+      operation.kind === "product_function" &&
+      operation.state === "running" &&
+      operation.ref.id === opRef.id &&
+      operation.ref.revision === facts.length &&
+      operation.ref.revision === opRef.revision &&
+      attempt !== undefined &&
+      attempt.state === "prepared" &&
+      attempt.ordinal === 1 &&
+      attempt.revision === operation.ref.revision - 1;
+    if (!prefixOk || stage === undefined) fail("RECONCILIATION_REQUIRED");
     return Object.freeze({
       outcome: "resume" as const,
-      stage: "operation_prepared" as const,
+      stage,
       facts: Object.freeze([]) as readonly [],
       operationRef: Object.freeze({ ...operation.ref }),
       attemptRef: Object.freeze({ kind: "attempt" as const, id: attempt.id, revision: attempt.revision }),
