@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-21` / `ACT-ITEM-21-001` 切片 `21-001-C` / `CTR-ITEM-21-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyMcpConnectionTransitionV1`：闭集 9 边。**不覆盖** fingerprint、transport、attachment |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-21-011/013 |
@@ -22,7 +22,9 @@
 | `03` transport / attachment fingerprint | **out of scope** |
 | `04` 10-002 / 12-005 / 13-004 / 08-004 | **out of scope** |
 
-**不可开始** 001-A 整页。本页只冻 `{ from, to }` 同步分类。
+**最终验收：`ACCEPT`。** focused 19/19；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001-A / 001-B 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 transport / fingerprint / attachment。不得把 001-A / 001-B / 10-002 / 12-005 / 13-004 / 08-004 标 ready。非法 `{ from, to }` 一律 `MCP_INVALID_CONFIG`，不发明 `MCP_INVALID_TRANSITION`。
 
 ## 1. 功能与目标
 

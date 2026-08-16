@@ -175,7 +175,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 ## CTR-ITEM-21-015 Connection transition domain（001-C）
 
-`WO-ITEM-21-001-C` 只拥有 `classifyMcpConnectionTransitionV1` 的 9 边分类。不实现 transport 或 fingerprint。
+`WO-ITEM-21-001-C` 已验收 `classifyMcpConnectionTransitionV1` 的 9 边分类。不实现 transport 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/mcp/domain/connection-transition.ts#classifyMcpConnectionTransitionV1`。无 public export。
 - **输入 / 输出：** closed `{ from, to }` → frozen `{ from, to }`。
