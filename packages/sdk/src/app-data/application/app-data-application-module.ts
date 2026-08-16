@@ -25,6 +25,10 @@ import {
   createAppDataPortabilityService,
   type AppDataPortabilityServiceV1,
 } from "./app-data-portability-service.js";
+import {
+  createAppDataMigrationService,
+  type AppDataMigrationServiceV1,
+} from "./app-data-migration-service.js";
 
 export interface AppDataApplicationModuleDepsV1 {
   readonly owner: OwnerScope;
@@ -44,6 +48,7 @@ export interface AppDataApplicationModuleV1 {
   readonly batches: AppDataBatchServiceV1;
   readonly compatibility: AppDataCompatibilityServiceV1;
   readonly portability: AppDataPortabilityServiceV1;
+  readonly migration: AppDataMigrationServiceV1;
 }
 
 const REQUIRED = [
@@ -161,11 +166,20 @@ export function createAppDataApplicationModule(
     batches,
     ...(deps.fence !== undefined ? { fence: deps.fence } : {}),
   });
+  const migration = createAppDataMigrationService({
+    owner: deps.owner,
+    runtimeInstanceId: deps.runtimeInstanceId,
+    store: deps.store,
+    clock: deps.clock,
+    collections,
+    attachments: deps.attachments,
+  });
   return Object.freeze({
     collections,
     records,
     batches,
     compatibility,
     portability,
+    migration,
   });
 }

@@ -7,13 +7,15 @@
 | Item / Action | `ITEM-27` / `ACT-ITEM-27-009` 第二刀（wire migration） |
 | Design anchor / revision | `app-data-application-module-migration-v1` / `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | §0.9.1 本刀修订；CTR-011；BEH-001；§0.2.6 / §0.6.9 只调用 |
 | 前置 | 009-A / 002-C / 006-F `done/accepted` |
 | 迁移分类 | `借鉴` 009-A factory + 006-F `migrateRecord`；vendor copy=`0` |
 
-**可开始开发。** 本刀是装配，不是重写 006。不得与其他 writer 同时改 `app-data-application-module.ts`。
+**最终验收：`ACCEPT`。** focused 6/6；002-C/006-E/006-F 回归 26/26；主 Session scoped self-review Blocker/P1=`0/0`（TUI reviewer 鉴权失败，对照 WO+diff+测试复验）。无 public/composition/008。
+
+**已完成。** 不得与其他 writer 同时改 `app-data-application-module.ts`。不得把 008 / 009 整页标 ready。
 
 ## 1. 功能与目标
 

@@ -2399,6 +2399,38 @@ v2 replacement 与 FX-022 相同（`migrated` required + function migrator）。
 | `NEG-02-getLive-extra` | getLive | ready-def01 | 非 ExactRef 形状 → `APP_DATA_COLLECTION_INVALID` |
 | `REC-01-migrate-replay` | migrateRecord | CAS-02 后再同 key | 原 live schema=2；revision 不增 |
 
+#### 0.6.10 ACT-ITEM-27-006-G isolate/repair `getLive`
+
+本小节把 006 `isolate` / `scan` / `applyFence` 与 006-C `repair` 的 collection 闸换成 `getLive`。不改 FX-011 / FX-014。不改 isolate 的 older/newer 语义。
+
+##### 选定
+
+| 选择 | 裁决 |
+|---|---|
+| `collections.get` on isolate/repair/scan | **换成** `getLive` |
+| older isolate after bump | 仍 `APP_DATA_MIGRATION_REQUIRED`，**不是** `COLLECTION_NOT_FOUND` |
+| 同版本 corrupt isolate（未 bump） | 仍 quarantined |
+| 改 FX-011 / FX-014 | **禁止** |
+| 005 / 007 | **out of scope** |
+
+##### 控制顺序
+
+1. `requireReadyCollection` / repair 闸调 `collections.getLive`。deps Pick 含 `getLive`。
+2. 其余步骤逐字 §0.6.3 / §0.6.6 / §0.6.7。
+3. bump 后 stale collection revision 不再挡 isolate/repair/scan。
+
+##### `FX-ITEM-27-026`
+
+路径：`packages/sdk/test/item-27/fixtures/isolate-get-live-v1.json`。`fixtureId==="FX-ITEM-27-026"`。root 恰好 `schemaVersion,fixtureId,cases`。
+
+| id | op | given | expected |
+|---|---|---|---|
+| `CAS-01-isolate-before-bump` | isolate | ready-def01 + 同版本 corrupt | ok quarantined |
+| `NEG-01-isolate-older-after-bump` | isolate | ready-def01 + live v1 + bump | `APP_DATA_MIGRATION_REQUIRED`；仍 live v1；不是 `NOT_FOUND` |
+| `NEG-02-repair-after-bump` | repair | isolate 后再 bump | `APP_DATA_MIGRATION_REQUIRED`；仍 quarantined |
+| `NEG-03-isolate-extra` | isolate | ready-def01 + corrupt | extra → `APP_DATA_RECORD_INVALID` |
+| `REC-01-isolate-replay` | isolate | CAS-01 后再同 key | 原 quarantined；revision 不增 |
+
 ### 0.7 ACT-ITEM-27-007 export inventory（第一刀）
 
 本小节冻结只读 export inventory。不写 ResultResource、不加密正文、不 import、不 purge、不创建 Operation。完整 encrypted bundle / key-first purge 归后继刀。
@@ -2664,6 +2696,7 @@ interface AppDataApplicationModuleV1 {
   readonly batches: AppDataBatchServiceV1;
   readonly compatibility: AppDataCompatibilityServiceV1;
   readonly portability: AppDataPortabilityServiceV1;
+  readonly migration: AppDataMigrationServiceV1;
 }
 
 function createAppDataApplicationModule(
@@ -2677,15 +2710,21 @@ function createAppDataApplicationModule(
 2. `createAppDataCollectionRegistryService`。
 3. `createMemoryAppDataAtomicHeaderCommit({ store, capability:"available" })`。
 4. `createAppDataRecordService` / `createAppDataBatchService` / `createAppDataCompatibilityService` / `createAppDataPortabilityService`（注入 `batches` + 可选 `fence`）。
-5. 返回 frozen 五字段。无 `secure`。
+5. `createAppDataMigrationService({ owner, runtimeInstanceId, store, clock, collections, attachments })`。不注入 `fence`。
+6. 返回 frozen 六字段，own enumerable 顺序：`collections,records,batches,compatibility,portability,migration`。无 `secure`。
 
 #### 0.9.1.3 `FX-ITEM-27-020`
 
-路径：`packages/sdk/test/item-27/fixtures/application-module-v1.json`。
+**superseded** by §0.9.1.4。009-A 三行不再作为当前验收。
+
+#### 0.9.1.4 `FX-ITEM-27-024`
+
+路径仍是 `packages/sdk/test/item-27/fixtures/application-module-v1.json`。`fixtureId==="FX-ITEM-27-024"`。root 恰好 `schemaVersion,fixtureId,cases`。
 
 | id | given | expected |
 |---|---|---|
-| `CAS-01-vertical` | module + register/create/export/purgeHeaders/purgeCollection | 每步 ok；最后 get collection `NOT_FOUND` |
+| `CAS-01-keys-and-vertical` | module | `Object.keys` 六键含 `migration`；register→create→export→purgeHeaders→purgeCollection ok；最后 get collection `NOT_FOUND` |
+| `CAS-02-bump-migrate` | module | register v1 + create v1 + 002-C +1 bump + `module.migration.migrateRecord` ok；`from=1,to=2` |
 | `NEG-01-extra-dep` | extra own key | factory throw `RUNTIME_OPTIONS_INVALID` |
 | `NEG-02-missing-store` | 缺 store | factory throw `RUNTIME_OPTIONS_INVALID` |
 

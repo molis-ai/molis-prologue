@@ -124,6 +124,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 
 `collections.getLive` 只按 id 取当前 live snapshot，忽略输入 revision。`get` 仍 exact-ref。`migrateRecord` 改走 `getLive`，因此 002-C +1 bump 之后旧行仍可单步迁移。缺席/tombstone/跨 owner 与 `get` 同形 `NOT_FOUND`。控制顺序见 §0.2.7 / §0.6.9。
 
+### 1.8.5 ACT-ITEM-27-006-G isolate/repair getLive
+
+`isolate` / `repair` / `scan` / `applyFence` 改走 `getLive`。bump 后 stale collection revision 不再 `NOT_FOUND`；older isolate 仍 `APP_DATA_MIGRATION_REQUIRED`。未 bump 的同版本 corrupt isolate 不变。控制顺序见 §0.6.10。
+
 ### 1.9 ACT-ITEM-27-007 export inventory
 
 `createAppDataPortabilityService.exportInventory` 只读一页，输出 ref/state/fingerprint/version。无 metadata/body。不写 ResultResource，不 import/purge。控制顺序见 Contract §0.7.2。
@@ -143,6 +147,10 @@ get：Store 缺席 / 跨 owner 同形 `APP_DATA_RECORD_NOT_FOUND`；quarantined 
 ### 1.10 ACT-ITEM-27-009-A application module
 
 `createAppDataApplicationModule` 用同一 deps 装配 collections/records/batches/compatibility/portability。不进入 public package。竖切 register→create→export→purgeHeaders→purgeCollection。控制顺序见 §0.9.1.2。
+
+### 1.10.1 ACT-ITEM-27-009-B wire migration
+
+module 增加可枚举第六键 `migration`，装配已验收的 `createAppDataMigrationService`。deps 闭集不变。第二条竖切：register v1 → create v1 → 002-C +1 bump → `module.migration.migrateRecord`。控制顺序见 §0.9.1.2 / §0.9.1.4。
 
 ## 2. Behaviors
 

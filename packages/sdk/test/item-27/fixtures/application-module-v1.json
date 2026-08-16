@@ -1,11 +1,16 @@
 {
   "schemaVersion": 1,
-  "fixtureId": "FX-ITEM-27-020",
+  "fixtureId": "FX-ITEM-27-024",
   "cases": [
     {
-      "id": "CAS-01-vertical",
+      "id": "CAS-01-keys-and-vertical",
       "given": "module",
       "expected": { "status": "ok", "getAfter": "NOT_FOUND" }
+    },
+    {
+      "id": "CAS-02-bump-migrate",
+      "given": "module",
+      "expected": { "status": "ok", "fromSchemaVersion": 1, "toSchemaVersion": 2 }
     },
     {
       "id": "NEG-01-extra-dep",

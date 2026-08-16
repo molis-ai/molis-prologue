@@ -30,13 +30,14 @@
 | 6D | [WO-ITEM-27-006-D](./work-orders/WO-ITEM-27-006-D.md) | `ready` | `done` |
 | 6E | [WO-ITEM-27-006-E](./work-orders/WO-ITEM-27-006-E.md) | `ready` | `done` |
 | 6F | [WO-ITEM-27-006-F](./work-orders/WO-ITEM-27-006-F.md) | `ready` | `done` |
+| 6G | [WO-ITEM-27-006-G](./work-orders/WO-ITEM-27-006-G.md) | `ready` | `ready` |
 | 7 | [WO-ITEM-27-007](./work-orders/WO-ITEM-27-007.md) | `ready` | `done` |
 | 7B | [WO-ITEM-27-007-B](./work-orders/WO-ITEM-27-007-B.md) | `ready` | `done` |
 | 7C | [WO-ITEM-27-007-C](./work-orders/WO-ITEM-27-007-C.md) | `ready` | `done` |
 | 8 | [WO-ITEM-27-008](./work-orders/WO-ITEM-27-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-27-009-A](./work-orders/WO-ITEM-27-009-A.md) | `ready` | `done` |
-| 9B | [WO-ITEM-27-009-B](./work-orders/WO-ITEM-27-009-B.md) | `ready` | `ready` |
+| 9B | [WO-ITEM-27-009-B](./work-orders/WO-ITEM-27-009-B.md) | `ready` | `done` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-27-011](./work-orders/WO-ITEM-27-011.md) | `incomplete` | `blocked` |
 
@@ -50,7 +51,9 @@
 
 `WO-ITEM-27-003-A` 已 `done/accepted`：003 写路径 / list 改走 `getLive`。focused 8/8，003/006-F/002-C 回归 38/38。review Blocker/P1=`0/0`。bump 后 stale create 建 live-v2 行；旧行 update/delete → `APP_DATA_MIGRATION_REQUIRED`。不改 FX-009，不把 008/009 标 ready。
 
-`WO-ITEM-27-009-B` 现为 `ready / ready`：把已验收的 `createAppDataMigrationService` 装进 source-internal module（第六键 `migration`）。不写 public/008，不把 009 整页标 ready。
+`WO-ITEM-27-009-B` 已 `done/accepted`：source-internal module 增加可枚举第六键 `migration`。focused 6/6，002-C/006-E/006-F 回归 26/26。review Blocker/P1=`0/0`。009-A 竖切仍过；bump 后经 `module.migration.migrateRecord` 可迁。不写 public/008，不把 009 整页标 ready。
+
+`WO-ITEM-27-006-G` 现为 `ready / ready`：isolate / repair / scan 改走 `getLive`。bump 后 older isolate 为 `MIGRATION_REQUIRED` 不是 `NOT_FOUND`。不把 008/009 标 ready。
 
 `WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
 
