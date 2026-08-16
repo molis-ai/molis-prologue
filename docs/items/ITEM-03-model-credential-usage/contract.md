@@ -492,7 +492,7 @@ export interface ModelCapabilityRequirementV1 {
     readonly seed: boolean;
     readonly toolChoice?: "auto" | "none" | "required" | "exact_tool";
     readonly parallelToolCalls: boolean;
-    readonly reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh";
+    readonly reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh"; // P0 Domain classifyModelReasoningEffortV1({ effort })；未知字面 MODEL_INPUT_INVALID
   }>;
 }
 
@@ -1419,6 +1419,16 @@ export interface UsageSummary {
 - **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-010` Domain 行。后继 014 service。
 - **版本：** `1`。probe / public list 进入本切片为 breaking。
+
+### CTR-ITEM-03-019 Reasoning-effort domain（010-B）
+
+`WO-ITEM-03-010-B` 只拥有 `classifyModelReasoningEffortV1` 的五字面。不实现 adapter 求交或 dispatch。
+
+- **Surface：** `packages/sdk/src/model/domain/reasoning-effort.ts#classifyModelReasoningEffortV1`。无 public export。
+- **输入 / 输出：** closed `{ effort }` → frozen `{ effort }`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-025`。后继 07-009 / 010-A。
+- **版本：** `1`。adapter 求交 / 010 整页进入本切片为 breaking。
 
 `ModelMessageInputPartV1`与`ModelMessageInputV1`是accepted public-shaped untrusted declaration schema 1。语义owner仍为ITEM-03；唯一物理source是`packages/sdk/src/kernel/model-input.ts`。Source始终精确named export三个type且不修改package root/subpath，最终public package投影仍归WO-ITEM-03-019。ITEM-05 `prompt-builder.ts`与Product Function只能direct type-import kernel owner；不得重声明alias、复制union/grammar、保留旧path shim或import resolved/resource-binding metadata。
 

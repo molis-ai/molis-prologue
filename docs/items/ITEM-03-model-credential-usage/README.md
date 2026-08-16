@@ -37,6 +37,7 @@
 | 13 | [WO-ITEM-03-009](./work-orders/WO-ITEM-03-009.md) | `ready` | `done` |
 | 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `incomplete` | `blocked` |
 | 14A | [WO-ITEM-03-010-A](./work-orders/WO-ITEM-03-010-A.md) | `ready` | `done` |
+| 14B | [WO-ITEM-03-010-B](./work-orders/WO-ITEM-03-010-B.md) | `ready` | `ready` |
 | 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
@@ -87,6 +88,8 @@
 `WO-ITEM-03-010` 已按 accepted WO-008、WO-009 与 ITEM-04 `WO-004/005/007/004-B` 收口消费缝：只走 `prepare` / `prepareAttempt` / `markDispatched`，不发明 `beginAttempt`/`recordGuardDigest`/incremental sink；options/output-mode/Clock/FX 与 `VAL-ITEM-03-041～045` 已上收。仍为 `incomplete / blocked`：ITEM-14 Tool freeze、ACT-012 两阶段 streaming transport 无 producer。不得在本WO创建第二Operation/Event/Resource/Tool owner、直接联网或用JS latch/Map补持久化语义。
 
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
+
+`WO-ITEM-03-010-B` 已冻为 `ready / ready`：纯 Domain `classifyModelReasoningEffortV1`（`minimal|low|medium|high|xhigh`）。不把 010 整页或 07-009 / 10-002 / 08-004 标 ready。adapter 求交仍归 010-A。
 
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 
