@@ -631,7 +631,7 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-016 Memory entry state domain（001-E）
 
-`WO-ITEM-19-001-E` 只拥有 `classifyMemoryEntryStateV1` 的四字面。不实现 purge 或转移。
+`WO-ITEM-19-001-E` 已验收 `classifyMemoryEntryStateV1` 的四字面。不实现 purge 或转移。
 
 - **Surface：** `packages/sdk/src/memory/domain/entry-state.ts#classifyMemoryEntryStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
