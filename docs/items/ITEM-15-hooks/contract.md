@@ -396,3 +396,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 ## CTR-ITEM-15-014 `SubagentFinalize` pre-terminal hook（P1）
 
 `SubagentFinalize` 只能在 ITEM-17 child 已有 candidate result/evidence、但 terminal state 尚未提交时触发。Payload 只含 child/Run/assignment exact refs、candidate ResultResource/evidence refs、frozen refinement strategy ref、remaining budget 与 safe summary；不含 raw transcript/reasoning/secret/path。Outcome 固定为 `continue | block | annotate`；block/handler failure/timeout 使 terminal success commit=0，后续由 ITEM-17 按冻结 refinement policy 处理。一旦 child terminal 已 durable，该 Hook 不得补发或改写事实；post-terminal `SubagentStop` 继续保持 observation-only。
+
+## CTR-ITEM-15-015 Hook outcome domain（001-A）
+
+`WO-ITEM-15-001-A` 只拥有 `classifyHookOutcomeV1` 的 P0 event × kind 判定。不实现 bus、registry 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-outcome.ts#classifyHookOutcomeV1`。无 public export。
+- **输入 / 输出：** closed `{ eventType, outcome }` → frozen `{ outcome }`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`。
+- **Mock / 消费方：** focused `FX-ITEM-15-011`。后继 001 bus。
+- **版本：** `1`。bus/fingerprint/001 整页进入本切片为 breaking。

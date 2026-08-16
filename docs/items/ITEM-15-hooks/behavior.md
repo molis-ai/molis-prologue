@@ -8,6 +8,8 @@ Given 两个匹配 callback Hook，When Tool 调用进入 PreToolUse，Then按�
 
 Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability island 越权，Then fail-closed。Given Hook 返回 block，Then Tool 不执行并产生 HOOK_BLOCKED；后续 Hook 是否运行按 event failure policy 固定且不吞审计。
 
+`WO-ITEM-15-001-A` 只证明 Domain outcome × P0 event：PreToolUse 可 rewrite、post 不可 rewrite、P1 event unsupported。bus / receipt / `HOOK_BLOCKED` 政策结果仍归 001 整页。
+
 ## BEH-ITEM-15-003 Cancel 与 timeout
 
 Given pre Hook timeout 或 Operation cancel，Then中止剩余 pre chain并且目标 Tool 不执行。Given post Hook timeout，Then原 Tool terminal receipt 保持，另记 Hook failure。
