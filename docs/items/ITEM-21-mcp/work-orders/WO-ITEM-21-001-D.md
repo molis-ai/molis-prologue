@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-21` / `ACT-ITEM-21-001` 切片 `21-001-D` / `CTR-ITEM-21-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyMcpToolPolicyDefaultV1`：闭集 `{ default }`。**不覆盖** autoAllow、limits、transport |
 | 已完成前置 | `WO-ITEM-21-001-C` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` 001-A limits / fingerprint | **out of scope** |
 | `04` 21-001-A / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001-A / 001-B 整页。本页只冻 `default` 字面分类。不发明 autoAllow 匹配。
+**最终验收：`ACCEPT`。** focused 7/7；001-C 回归 19/19；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001-A / 001-B 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 autoAllow / limits / fingerprint。不得把 001-A / 001-B / 10-002 / 08-004 整页标 ready。未知字面一律 `MCP_INVALID_CONFIG`，不发明 `MCP_TOOL_POLICY_INVALID`。
 
 ## 1. 功能与目标
 

@@ -185,7 +185,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 ## CTR-ITEM-21-016 MCP tool-policy default domain（001-D）
 
-`WO-ITEM-21-001-D` 只拥有 `classifyMcpToolPolicyDefaultV1` 的两字面。不实现 autoAllow 或 limits。
+`WO-ITEM-21-001-D` 已验收 `classifyMcpToolPolicyDefaultV1` 的两字面。不实现 autoAllow 或 limits。
 
 - **Surface：** `packages/sdk/src/mcp/domain/tool-policy-default.ts#classifyMcpToolPolicyDefaultV1`。无 public export。
 - **输入 / 输出：** closed `{ default }` → frozen `{ default }`。
