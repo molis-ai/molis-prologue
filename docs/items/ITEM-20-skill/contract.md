@@ -161,7 +161,7 @@ ITEM-14 `invoke-skill` 只是该 application contract 的薄 Tool adapter。目�
 
 ```ts
 type SkillState = "active" | "disabled" | "tombstoned"; // P0 Domain classifySkillStateV1({ state })；未知字面 SKILL_INVALID_MANIFEST
-type SkillIntentState = "prepared" | "accepted" | "rejected" | "expired";
+type SkillIntentState = "prepared" | "accepted" | "rejected" | "expired"; // P0 Domain classifySkillIntentStateV1({ state })；未知字面 SKILL_INVALID_MANIFEST
 type SkillInvocationState =
   | "prepared"
   | "running"
@@ -572,4 +572,14 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-018`。后继 001 registry。
+- **版本：** `1`。转移表/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-20-021 Skill intent state domain（001-H）
+
+`WO-ITEM-20-001-H` 只拥有 `classifySkillIntentStateV1` 的四字面。不实现转移表或 persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/intent-state.ts#classifySkillIntentStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-019`。后继 001 intent persist。
 - **版本：** `1`。转移表/fingerprint/001 整页进入本切片为 breaking。
