@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-21` / `ACT-ITEM-21-001` 切片 `21-001-F` / `CTR-ITEM-21-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyMcpContentTrustV1`：闭集 `{ trust }`。**不覆盖** resources/prompts I/O、001-A 整页 |
 | 已完成前置 | `WO-ITEM-21-001-C`～`001-E` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-C 边表 / 001-D default / 001-E kind | **out of scope** |
 | `04` 21-001-A / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001-A 整页。本页只冻 `trust` 同步分类。不发明 resources/prompts I/O。
+**最终验收：`ACCEPT`。** focused 7/7；001-E 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001-A / 001-B 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 resources/prompts I/O / cursor / budget。不得把 001-A / 10-002 / 12-005 / 13-004 / 08-004 整页标 ready。未知字面（含 `untrusted_mcp_prompt`）与 extra-key 只发 `MCP_INVALID_CONFIG`。
 
 ## 1. 功能与目标
 

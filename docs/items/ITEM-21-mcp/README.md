@@ -19,7 +19,7 @@
 | 2C | [WO-ITEM-21-001-C](./work-orders/WO-ITEM-21-001-C.md) | `ready` | `done` |
 | 2D | [WO-ITEM-21-001-D](./work-orders/WO-ITEM-21-001-D.md) | `ready` | `done` |
 | 2E | [WO-ITEM-21-001-E](./work-orders/WO-ITEM-21-001-E.md) | `ready` | `done` |
-| 2F | [WO-ITEM-21-001-F](./work-orders/WO-ITEM-21-001-F.md) | `ready` | `ready` |
+| 2F | [WO-ITEM-21-001-F](./work-orders/WO-ITEM-21-001-F.md) | `ready` | `done` |
 | 3 | [WO-ITEM-21-002](./work-orders/WO-ITEM-21-002.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-21-003](./work-orders/WO-ITEM-21-003.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-21-004](./work-orders/WO-ITEM-21-004.md) | `incomplete` | `blocked` |
@@ -43,4 +43,4 @@
 
 `WO-ITEM-21-001-E` 已 `ready / done / accepted`：纯 Domain `classifyMcpTransportKindV1`（`stdio|http|process-local`）。focused 8/8，001-D 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-21-013`。不得把 001-A / 001-B 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。
 
-`WO-ITEM-21-001-F` 已冻为 `ready / ready`：纯 Domain `classifyMcpContentTrustV1`（`untrusted-mcp-resource|untrusted-mcp-prompt`）。不把 001-A / 001-B 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。resources/prompts I/O 仍 blocked。
+`WO-ITEM-21-001-F` 已 `ready / done / accepted`：纯 Domain `classifyMcpContentTrustV1`（`untrusted-mcp-resource|untrusted-mcp-prompt`）。focused 7/7，001-E 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-21-014`。不得把 001-A / 001-B 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。

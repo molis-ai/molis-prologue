@@ -5,7 +5,7 @@ Contract version：`1.0.0-draft`。这是 P1 opt-in public contract，入口为 
 ## 1. Types
 
 ```ts
-type DataSourceState = "registered" | "disabled" | "ready" | "degraded" | "unavailable";
+type DataSourceState = "registered" | "disabled" | "ready" | "degraded" | "unavailable"; // P1 Domain classifyDataSourceStateV1({ state })；未知字面 DATA_SOURCE_INVALID
 type QueryStatementKind = "read" | "mutation" | "unknown";
 
 interface DataSourceDefinition {
@@ -136,6 +136,16 @@ DataSource state 不等于 query Operation state。Registry enable/disable 只�
 ### CTR-ITEM-28-012 — Versioning and P1 boundary
 
 Public facade SemVer、driver protocol、dialect capability schema、schema snapshot、query/result/cursor 独立版本化。改变 read classification、parameter binding、default mutation、cursor 或 unknown recovery 属 breaking/security change。P0 Runtime 未装配此 module 时返回 structured unavailable，不能自动加载测试/consumer driver。
+
+## CTR-ITEM-28-013 DataSource state domain（001-A）
+
+`WO-ITEM-28-001-A` 只拥有 `classifyDataSourceStateV1` 的五字面。不实现转移表或 QueryLimits。
+
+- **Surface：** `packages/sdk/src/data-source/domain/source-state.ts#classifyDataSourceStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `DATA_SOURCE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-28-007`。后继 001 registry。
+- **版本：** `1`。转移表/QueryLimits/001 整页进入本切片为 breaking。
 
 ## 4. Invariants
 

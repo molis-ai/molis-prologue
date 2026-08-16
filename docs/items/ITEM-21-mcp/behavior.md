@@ -10,7 +10,7 @@
 
 `WO-ITEM-21-001-E` 已验收 Domain transport `kind`：`stdio|http|process-local`。未知字面为 `MCP_INVALID_CONFIG`。executableRef / endpointRef / fingerprint 仍归 001-A 整页。
 
-`WO-ITEM-21-001-F` 只证明 Domain content `trust`：`untrusted-mcp-resource|untrusted-mcp-prompt`。未知字面为 `MCP_INVALID_CONFIG`。resources / prompts I/O 仍归 008 / 001-A 整页。
+`WO-ITEM-21-001-F` 已验收 Domain content `trust`：`untrusted-mcp-resource|untrusted-mcp-prompt`。未知字面为 `MCP_INVALID_CONFIG`。resources / prompts I/O 仍归 008 / 001-A 整页。
 
 ### BEH-ITEM-21-001 — happy path
 

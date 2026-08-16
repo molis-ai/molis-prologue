@@ -205,7 +205,7 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 
 ## CTR-ITEM-21-018 MCP content-trust domain（001-F）
 
-`WO-ITEM-21-001-F` 只拥有 `classifyMcpContentTrustV1` 的两字面。不实现 resources/prompts I/O。
+`WO-ITEM-21-001-F` 已验收 `classifyMcpContentTrustV1` 的两字面。不实现 resources/prompts I/O。
 
 - **Surface：** `packages/sdk/src/mcp/domain/content-trust.ts#classifyMcpContentTrustV1`。无 public export。
 - **输入 / 输出：** closed `{ trust }` → frozen `{ trust }`。
