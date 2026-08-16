@@ -1477,6 +1477,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-032 | preparation deadline check application（004-G） | closed 三键 → `{ outcome: active\|expired }`；get+Clock，commit=0 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE` | focused `FX-ITEM-04-042`；后继 05-007 checkDeadline | `1`；callContext / recordStage / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-033 | preparation inspect application（004-H） | closed `{ operationRef }` → resume `operation_prepared` + 空 facts；Clock/commit=0 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-043`；后继 05-007 inspect / resume | `1`；callContext / recordStage / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-034 | preparation stage-proposal domain（004-I） | closed 五键 → after 投影；op/attempt rev +1，状态不变 | `OPERATION_INVALID` | focused `FX-ITEM-04-044`；后继 004-J CAS | `1`；CAS / 003 转移表 / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-035 | preparation stage CAS application（004-J） | closed 六键 → 一次 Clock + 一次 CAS 提交 004-I after；第一邻接 rev 3 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE` | focused `FX-ITEM-04-045`；后继 05-007 recordStage | `1`；callContext / 后继三边 / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1677,6 +1678,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-044`。后继 004-J CAS。
 - **版本：** `1`。CAS / 003 转移表 / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-035 Preparation stage CAS application（004-J）
+
+`WO-ITEM-04-004-J` 已验收 `recordProductFunctionPreparationStage`：一次 Clock + 一次 CAS 提交 004-I after-record。只收口第一邻接。不改 `transitions.ts`。
+
+- **Surface：** `packages/sdk/src/session/application/operation-service.ts#recordProductFunctionPreparationStage`。加入 `OperationCommandPort`。无 public facade export。
+- **输入 / 输出：** closed 六键 → `OperationMutationReceipt`。
+- **稳定错误：** `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`CLOCK_UNSAFE`。
+- **Mock / 消费方：** focused `FX-ITEM-04-045`。后继 05-007 `recordStage` Port。
+- **版本：** `1`。callContext / 后继三边 / 007 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 

@@ -43,6 +43,7 @@ export interface OperationAcceptedClockV1 {
 export type OperationCommandKindV1 =
   | "prepare-operation"
   | "prepare-attempt"
+  | "record-preparation-stage"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -116,6 +117,7 @@ const HOST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
 const COMMAND_KINDS = Object.freeze([
   "prepare-operation",
   "prepare-attempt",
+  "record-preparation-stage",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",

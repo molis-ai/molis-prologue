@@ -46,6 +46,7 @@ import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer
 import { compileProductFunctionPreparationBeginIntentV1 } from "../domain/preparation-begin-intent.js";
 import { proposeProductFunctionPreparationBeginV1 } from "../domain/preparation-begin-proposal.js";
 import { classifyProductFunctionPreparationDeadlineV1 } from "../domain/preparation-deadline-gate.js";
+import { proposeProductFunctionPreparationStageV1 } from "../domain/preparation-stage-proposal.js";
 import { validateOperationRef } from "../domain/operation-ref.js";
 import {
   validateCanonicalEventIntent,
@@ -107,6 +108,19 @@ export interface ProductFunctionPreparationInspectReceipt {
   readonly facts: readonly [];
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
+}
+
+export interface RecordProductFunctionPreparationStageInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly currentStage: "operation_prepared";
+  readonly nextStage: "function_frozen";
+  readonly fact: Readonly<{
+    readonly kind: "function_bundle";
+    readonly ref: ExactRef<"frozen-resource-bundle">;
+    readonly receiptDigest: `sha256:${string}`;
+  }>;
+  readonly stageIdempotencyKey: string;
 }
 
 export interface MarkDispatchedInput {
@@ -246,6 +260,9 @@ export interface OperationCommandPort {
   inspectProductFunctionPreparation(
     input: InspectProductFunctionPreparationInput,
   ): Promise<ProductFunctionPreparationInspectReceipt>;
+  recordProductFunctionPreparationStage(
+    input: RecordProductFunctionPreparationStageInput,
+  ): Promise<OperationMutationReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
   settleAttempt(input: SettleAttemptInput): Promise<OperationMutationReceipt>;
@@ -1827,7 +1844,121 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const recordProductFunctionPreparationStage = (
+    raw: RecordProductFunctionPreparationStageInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, [
+      "operationRef",
+      "attemptRef",
+      "currentStage",
+      "nextStage",
+      "fact",
+      "stageIdempotencyKey",
+    ]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const attRef = attemptRef(snapshotValue(value, "attemptRef"));
+    const currentStage = snapshotValue(value, "currentStage");
+    const nextStage = snapshotValue(value, "nextStage");
+    const fact = snapshotValue(value, "fact");
+    const stageIdempotencyKey = snapshotValue(value, "stageIdempotencyKey");
+    if (
+      currentStage !== "operation_prepared" ||
+      nextStage !== "function_frozen" ||
+      !isIdempotencyKey(stageIdempotencyKey)
+    ) {
+      invalid();
+    }
+    const binding: CommandBinding = Object.freeze({
+      kind: "record-preparation-stage",
+      operationId: opRef.id,
+      operationRevision: 2,
+      targetOperationId: null,
+      attemptId: attRef.id,
+      attemptRevision: 1,
+      payload: Object.freeze({
+        currentStage,
+        nextStage,
+        fact,
+      }),
+      idempotencyKey: stageIdempotencyKey,
+    });
+    const digests = commandDigests(namespaceDigest, binding);
+    return mutate(opRef.id, async (guard, markCommitted) => {
+      const current = guard.current;
+      if (!current) fail("OPERATION_NOT_FOUND");
+      const facts = current.record.commandFacts;
+      const attempt = current.record.operation.attempts[0];
+      const prior = facts.find((item) => item.commandId === digests.commandId);
+      if (prior) {
+        return replayFromFact(current, prior, "record-preparation-stage", digests.commandFingerprint);
+      }
+      if (facts.length === 3 && facts[2]?.kind === "record-preparation-stage") {
+        fail("IDEMPOTENCY_CONFLICT");
+      }
+      const isBeginShape = facts.length === 2 &&
+        facts[0]?.kind === "prepare-operation" &&
+        facts[1]?.kind === "prepare-attempt" &&
+        current.record.operation.kind === "product_function" &&
+        current.record.operation.state === "running" &&
+        current.record.operation.ref.revision === 2 &&
+        current.record.operation.ref.id === opRef.id &&
+        opRef.revision === 2 &&
+        attempt !== undefined &&
+        attempt.state === "prepared" &&
+        attempt.ordinal === 1;
+      if (!isBeginShape) fail("RECONCILIATION_REQUIRED");
+      if (attempt.id !== attRef.id || attempt.revision !== attRef.revision) fail("ATTEMPT_NOT_FOUND");
+      const acceptedClock = sampleClock(current);
+      const proposed = proposeProductFunctionPreparationStageV1(Object.freeze({
+        record: current.record.operation,
+        currentStage,
+        nextStage,
+        fact,
+        nowMs: acceptedClock.wallTimeMs,
+      }));
+      if (proposed.status !== "ok") invalid();
+      if (
+        proposed.value.after.ref.revision !== 3 ||
+        proposed.value.after.state !== "running" ||
+        proposed.value.attemptRef.revision !== 2 ||
+        proposed.value.preparationStage !== "function_frozen"
+      ) {
+        fail("RECONCILIATION_REQUIRED");
+      }
+      const changedAttemptRef = Object.freeze({
+        kind: "attempt" as const,
+        id: proposed.value.attemptRef.id,
+        revision: proposed.value.attemptRef.revision,
+      });
+      const stageFact: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1 as const,
+        commandId: digests.commandId,
+        commandFingerprint: digests.commandFingerprint,
+        kind: "record-preparation-stage" as const,
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...proposed.value.after.ref }),
+        changedAttemptRef,
+      });
+      const committed = await guard.commit(Object.freeze({
+        schemaVersion: 1 as const,
+        operation: proposed.value.after,
+        lastAcceptedClock: Object.freeze({ ...acceptedClock }),
+        commandFacts: Object.freeze([...facts, stageFact]),
+      }));
+      markCommitted();
+      return receipt(
+        "applied",
+        "record-preparation-stage",
+        digests.commandFingerprint,
+        committed.record.operation.ref,
+        project(committed.record.operation),
+        changedAttemptRef,
+      );
+    });
+  });
+
   return Object.freeze({ prepare, prepareAttempt, beginProductFunctionPreparation, checkProductFunctionPreparationDeadline,
-    inspectProductFunctionPreparation, markDispatched, markReceiving, settleAttempt,
+    inspectProductFunctionPreparation, recordProductFunctionPreparationStage, markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, retryAsNewOperation, get, list, replayTerminal });
 }
