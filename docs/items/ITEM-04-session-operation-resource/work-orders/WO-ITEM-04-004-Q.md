@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-Q` / `CTR-ITEM-04-042` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `inspectProductFunctionPreparation`：004-P finalize 后投影可选 `{ bindingDigest, preparedFingerprint }`。004-N finalize 仍无该键。**不覆盖** 完整 binding 对象、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-O` / `004-P` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 完整 binding 对象 / callContext | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不写 Store。
+**最终验收：`ACCEPT`。** focused inspect 17/17（含 004-H/L/O 回归）；004-P 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不写 Store。不写完整 binding 对象。
 
 ## 1. 功能与目标
 

@@ -105,12 +105,18 @@ export interface InspectProductFunctionPreparationInput {
   readonly operationRef: ExactRef<"operation">;
 }
 
+export interface ProductFunctionPreparationBindingDigestV1 {
+  readonly bindingDigest: `sha256:${string}`;
+  readonly preparedFingerprint: `sha256:${string}`;
+}
+
 export interface ProductFunctionPreparationInspectReceipt {
   readonly outcome: "resume";
   readonly stage: ProductFunctionPreparationStageV1;
   readonly facts: readonly [];
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
+  readonly binding?: ProductFunctionPreparationBindingDigestV1;
 }
 
 export interface RecordProductFunctionPreparationStageInput {
@@ -1880,12 +1886,20 @@ export function createOperationApplicationService(input: Readonly<{
           : facts.length === 2 + stageFacts
       );
     if (!prefixOk || stage === undefined) fail("RECONCILIATION_REQUIRED");
+    const payload = lastFact?.payload;
+    const binding = finalized && payload
+      ? Object.freeze({
+          bindingDigest: payload.bindingDigest,
+          preparedFingerprint: payload.preparedFingerprint,
+        })
+      : undefined;
     return Object.freeze({
       outcome: "resume" as const,
       stage,
       facts: Object.freeze([]) as readonly [],
       operationRef: Object.freeze({ ...operation.ref }),
       attemptRef: Object.freeze({ kind: "attempt" as const, id: attempt.id, revision: attempt.revision }),
+      ...(binding ? { binding } : {}),
     });
   });
 
