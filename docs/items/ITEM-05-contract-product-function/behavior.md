@@ -40,6 +40,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-Q` 已验收 Application `beginPreparation`：closed 七键 → 一次已有 `beginProductFunctionPreparation()`。不带 callContext。不重算 fingerprint。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-R` 已验收 Application `recordStage`：closed 六键 → 一次已有 `recordProductFunctionPreparationStage()`。不带 callContext。四邻接字面本页拒绝非法。007 整页仍归后继。不得把 007 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-05-001 | Happy path | valid input→prepare→run→valid structured output | one Operation/Attempt；typed/result resource、exact refs、usage、validation lineage 同步可查 |

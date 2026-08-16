@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-038",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "extra-key",
+      "operation": "prepare-record-stage",
+      "input": {
+        "operationRef": {
+          "kind": "operation",
+          "id": "pfop:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+          "revision": 2
+        },
+        "attemptRef": {
+          "kind": "attempt",
+          "id": "pfat:08c6084574947972835c6033d0fa4f6fa06a421393e370a16ebe17a4c66f3fcd",
+          "revision": 1
+        },
+        "currentStage": "operation_prepared",
+        "nextStage": "function_frozen",
+        "fact": {
+          "kind": "function_bundle",
+          "ref": { "kind": "frozen-resource-bundle", "id": "frb-1", "revision": 1 },
+          "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "stageIdempotencyKey": "pfp:stage-function:007-r",
+        "callContext": true
+      },
+      "expected": { "result": "error", "code": "FUNCTION_PREPARE_INPUT_INVALID" }
+    }
+  ]
+}
