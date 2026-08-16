@@ -145,6 +145,58 @@ CompletionEvidence 只能引用实际生成的 test/change/operation receipts；
 
 `SecretScannerPort.scan` 输入为 pending content/patch `ResultResourceRef`、target opaque ref、scanner ruleset exact ref、deadline 与 byte budget；输出 `allow | warn | block | unavailable`、finding classes/locations 的有界摘要、content/ruleset fingerprint 与 immutable decision receipt。默认发现 high-confidence credential/private-key/token 为 `block`；`warn` 的 override 必须经单独 one-shot approval，绑定同 content/target/ruleset hash。scanner unavailable、超预算或崩溃对 P0 file mutation fail closed；不得把完整 secret 写入 finding、event 或 error。ITEM-13 commit 只消费 receipt，不实现第二 scanner。
 
+#### CTR-ITEM-24-010.1 ACT-ITEM-24-009-A classify only
+
+本小节把写前扫描收成纯 Domain `classifySecretScanV1`。不实现 Port / ResultResource / ITEM-13 / override。
+
+| 选择 | 裁决 |
+|---|---|
+| Port / ResultResource / ITEM-13 | **out of scope** |
+| `warn` / override | **本刀不产出** |
+| 原文进 finding | **禁止** |
+| 009 整页 | **禁止标 ready** |
+
+输入闭集恰好 `content`（string）。规则 `secret-scan-ruleset.v1`：PEM private-key 标记 → `private_key`；`AKIA[A-Z0-9]{16}` → `credential`；`sk-[A-Za-z0-9]{20,}` / `Bearer ` / `Basic ` → `token`。有 finding → `block`，否则 `allow`。UTF-8 长度 `>65536` → `unavailable`。finding 只有 `class,pathClass="body",start,end`（UTF-16 偏移）。
+
+##### `FX-ITEM-24-007`
+
+路径：`packages/sdk/test/item-24/fixtures/secret-scan-v1.json`。`fixtureId==="FX-ITEM-24-007"`。root 恰好 `schemaVersion,fixtureId,cases`。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-allow-plain` | 普通句子 | `allow`；`findings=[]` |
+| `CAS-02-block-pem` | PEM private key 标记 | `block`；`class=private_key`；输出无 PEM 原文 |
+| `CAS-03-block-akia` | `AKIA` + 16 | `block`；`class=credential`；输出无 AKIA 串 |
+| `CAS-04-block-sk` | `sk-` + ≥20 | `block`；`class=token`；输出无 sk 串 |
+| `NEG-01-extra-key` | extra | `OBS_EVENT_INVALID` |
+| `NEG-02-oversize` | 65537 UTF-8 字节 | ok `unavailable`；`findings=[]` |
+
+#### CTR-ITEM-24-010.2 / CTR-ITEM-24-013 ACT-ITEM-24-009-B Memory receipt
+
+本小节在 classify 之后签发不可变 receipt。不实现 Port、ITEM-13 写闸、Grant 查找、Host journal。
+
+| 选择 | 裁决 |
+|---|---|
+| ITEM-13 / Port / Host | **out of scope** |
+| ResultResource / `/session/` | **禁止** |
+| `overrideApprovalRef` | 只验 `ExactRef<"approval-grant">` 形状；缺省不产出 |
+| `expiresAt` | 十进制 `expiresAtMs` 字符串，禁止 `Date` |
+| 009 整页 | **禁止标 ready** |
+
+`issueSecretScanDecisionV1` 输入闭集 `content,targetId,nowMs`。先 `classifySecretScanV1({content})`。fingerprint = `sha256Digest` of UTF-8 bytes：content / targetId / `secret-scan-ruleset.v1`。`ref.id` = `sha256Digest` of `contentFp\0targetFp\0rulesetFp`。`expiresAt` = `String(nowMs + 60_000)`。同三元组 → 同 `ref`。content 变 → fingerprint 与 ref 变。finding 仍无原文。
+
+##### `FX-ITEM-24-008`
+
+路径：`packages/sdk/test/item-24/fixtures/secret-scan-drift-v1.json`。`fixtureId==="FX-ITEM-24-008"`。
+
+| id | given | expected |
+|---|---|---|
+| `CAS-01-allow-receipt` | plain | `allow`；有三 fingerprint 与 `ref` |
+| `CAS-02-same-inputs-same-ref` | 同 CAS-01 再签发 | `ref` 相等 |
+| `NEG-01-content-drift` | 改 content | `contentFingerprint` 与 `ref` 都变 |
+| `NEG-02-extra-key` | extra | `OBS_EVENT_INVALID` |
+| `NEG-03-block-no-plaintext` | PEM | `block`；JSON 无 PEM 原文 |
+
 ### CTR-ITEM-24-011 — direct requirement release check
 
 release checker 每行固定 requirement ID/priority、owner Item、exact CTR/BEH、current Work Order id+revision/status、implementation refs、同一 Git revision 的 validation command/state，以及 required consumer/Host gate 与 disposition。P0 缺任一 CTR、BEH、非 `incomplete` WO、实现路径、`passed` 必跑命令或 required real consumer/Host gate 时 verdict=`fail`；P1/P2 只能是具名 gate、`not_required` 或 deferred，不能空缺。checker 直接读取当前 truth 并输出 stdout/CI summary，不生成第二份完成清单，也不修改 roadmap/Item 状态。

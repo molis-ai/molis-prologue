@@ -60,6 +60,10 @@ Then 业务可完成并报告 telemetry degraded。Given durable audit sink 不�
 
 Given patch 含 synthetic API key/private key、scanner unavailable、规则漂移或内容在扫描后变化，When ITEM-13 尝试 commit，Then high-confidence/unavailable 分别 block/fail-closed，旧 receipt 因 fingerprint 不匹配失效，文件写入次数为零。Given可 override 的 warn，Then only same-hash one-shot approval 可放行，事件中无 secret 原文。
 
+ACT-ITEM-24-009-A 只交付 `classifySecretScanV1`：普通正文 `allow`，高置信 canary `block`，超预算 `unavailable`。finding 无匹配原文。不实现 Port、ITEM-13 写闸或 warn override。控制顺序见 CTR-ITEM-24-010.1。
+
+ACT-ITEM-24-009-B 在 classify 之后签发 Memory receipt：三 fingerprint、稳定 `ref`、`expiresAtMs` 字符串。content 漂移必须重扫。不查 Grant，不写 ITEM-13。控制顺序见 CTR-ITEM-24-010.2。
+
 ### BEH-ITEM-24-010 — requirement-aware release gate
 
 Given 任一 P0 只有 plan 范围、缺 owner/CTR/BEH/非 `incomplete` WO/implementation/passed 必跑命令，或 Mock 被用来替代真实 Host，When 运行 M8 direct release check，Then 稳定 fail 并列出 exact gap。Given P1/P2 明确 gated/deferred/not_required，Then 保留 disposition 而不误报 implemented；相同 current docs/code/test/Git inputs 重复运行产生 byte-stable rows/digest。

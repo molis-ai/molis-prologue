@@ -30,6 +30,8 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 | 10 | [WO-ITEM-24-007](./work-orders/WO-ITEM-24-007.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-24-008](./work-orders/WO-ITEM-24-008.md) | `ready` | `done` |
 | 12 | [WO-ITEM-24-009](./work-orders/WO-ITEM-24-009.md) | `incomplete` | `blocked` |
+| 12A | [WO-ITEM-24-009-A](./work-orders/WO-ITEM-24-009-A.md) | `ready` | `done` |
+| 12B | [WO-ITEM-24-009-B](./work-orders/WO-ITEM-24-009-B.md) | `ready` | `ready` |
 | 13 | [WO-ITEM-24-010-A](./work-orders/WO-ITEM-24-010-A.md) | `incomplete` | `blocked` |
 | 14 | [WO-ITEM-24-010-B](./work-orders/WO-ITEM-24-010-B.md) | `incomplete` | `blocked` |
 | 15 | [WO-ITEM-24-011](./work-orders/WO-ITEM-24-011.md) | `incomplete` | `blocked` |
@@ -44,3 +46,7 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 `WO-ITEM-24-005` 已 `done/accepted`：内部 `createErrorCatalogService` 索引 10 个 `OBS_*`。focused 7/7，001-A/004-A 回归 12/12。不实现 public `listErrors`，不关 `OBS-M2`。
 
 `WO-ITEM-24-008` 已 `done/accepted`：Memory append-only `AuditSinkPort` + best-effort `TelemetrySinkPort`。focused 8/8，003/002-A 回归 19/19。review Blocker/P1=`0/0`。`auditBeforeCommit` 无 durable receipt → 经 003 的业务 commit=0。不实现 Host journal，不关 `OBS-M2`。006/007/009 仍 blocked。
+
+`WO-ITEM-24-009-A` 已 `done/accepted`：只读 `classifySecretScanV1`。focused 8/8，001-A/004-A 回归 12/12。review Blocker/P1=`0/0`。不把 009 整页标 ready。
+
+`WO-ITEM-24-009-B` 现为 `ready / ready`：Memory drift-safe decision receipt。不实现 ITEM-13 写闸，不把 009 整页标 ready。
