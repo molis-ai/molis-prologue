@@ -29,7 +29,7 @@
 | 8 | [WO-ITEM-04-004](./work-orders/WO-ITEM-04-004.md) | `ready` | `done` |
 | 8C | [WO-ITEM-04-004-C](./work-orders/WO-ITEM-04-004-C.md) | `ready` | `done` |
 | 8D | [WO-ITEM-04-004-D](./work-orders/WO-ITEM-04-004-D.md) | `ready` | `done` |
-| 8E | [WO-ITEM-04-004-E](./work-orders/WO-ITEM-04-004-E.md) | `ready` | `ready` |
+| 8E | [WO-ITEM-04-004-E](./work-orders/WO-ITEM-04-004-E.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -76,7 +76,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-004-D` 已 `ready / done / accepted`：纯 Domain `proposeProductFunctionPreparationBeginV1`（一次 create+prepare-attempt after-record）。focused 6/6，004-C 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-036`。不实现 Store CAS / Clock。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-E` 已冻为 `ready / ready`：纯 Domain `classifyProductFunctionPreparationDeadlineV1`（checkDeadline 三数闸）。不实现 Clock / timer。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-E` 已 `ready / done / accepted`：纯 Domain `classifyProductFunctionPreparationDeadlineV1`（checkDeadline 三数闸）。focused 6/6，004-D 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-037`。不实现 Clock / timer。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

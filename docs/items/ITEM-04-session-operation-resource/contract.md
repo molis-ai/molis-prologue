@@ -1593,7 +1593,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-027 Preparation deadline-gate domain（004-E）
 
-`WO-ITEM-04-004-E` 只拥有 `classifyProductFunctionPreparationDeadlineV1` 的 checkDeadline 三数闸。不实现 Clock 或 timer。
+`WO-ITEM-04-004-E` 已验收 `classifyProductFunctionPreparationDeadlineV1` 的 checkDeadline 三数闸。不实现 Clock 或 timer。
 
 - **Surface：** `packages/sdk/src/session/domain/preparation-deadline-gate.ts#classifyProductFunctionPreparationDeadlineV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen `{ outcome }`。

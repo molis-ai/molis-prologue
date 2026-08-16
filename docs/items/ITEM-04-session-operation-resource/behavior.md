@@ -24,7 +24,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-D` 已验收 Domain 一次 after-record：create `product_function` + `prepare-attempt` → Operation `running` + Attempt `prepared` ordinal 1。形状非法为 `OPERATION_INVALID`。Store CAS / Clock 仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-E` 只证明 Domain `checkDeadline`：`now < expires` 为 `active`，否则 `expired`。形状非法为 `OPERATION_INVALID`。Clock / timer 仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-E` 已验收 Domain `checkDeadline`：`now < expires` 为 `active`，否则 `expired`。形状非法为 `OPERATION_INVALID`。Clock / timer 仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
