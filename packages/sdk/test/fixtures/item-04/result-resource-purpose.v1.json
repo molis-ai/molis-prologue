@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-030",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "model-input",
+      "operation": "result-resource-purpose",
+      "input": { "purpose": "model-input" },
+      "expected": { "status": "ok", "purpose": "model-input" }
+    },
+    {
+      "id": "function-input",
+      "operation": "result-resource-purpose",
+      "input": { "purpose": "function-input" },
+      "expected": { "status": "ok", "purpose": "function-input" }
+    },
+    {
+      "id": "tool-input",
+      "operation": "result-resource-purpose",
+      "input": { "purpose": "tool-input" },
+      "expected": { "status": "ok", "purpose": "tool-input" }
+    },
+    {
+      "id": "artifact-read",
+      "operation": "result-resource-purpose",
+      "input": { "purpose": "artifact-read" },
+      "expected": { "status": "ok", "purpose": "artifact-read" }
+    },
+    {
+      "id": "export",
+      "operation": "result-resource-purpose",
+      "input": { "purpose": "export" },
+      "expected": { "status": "ok", "purpose": "export" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "result-resource-purpose",
+      "input": { "purpose": "model_input" },
+      "expected": { "status": "error", "code": "RESOURCE_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "result-resource-purpose",
+      "input": { "purpose": "export", "kind": "text" },
+      "expected": { "status": "error", "code": "RESOURCE_INVALID" }
+    }
+  ]
+}

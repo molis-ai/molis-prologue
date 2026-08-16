@@ -1516,7 +1516,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-020 Result-resource-purpose domain（007-E）
 
-`WO-ITEM-04-007-E` 只拥有 `classifyResultResourceUsePurposeV1` 的五字面。不实现 bind 或 Host。
+`WO-ITEM-04-007-E` 已验收 `classifyResultResourceUsePurposeV1` 的五字面。不实现 bind 或 Host。
 
 - **Surface：** `packages/sdk/src/session/domain/result-resource-purpose.ts#classifyResultResourceUsePurposeV1`。无 public export。
 - **输入 / 输出：** closed `{ purpose }` → frozen `{ purpose }`。

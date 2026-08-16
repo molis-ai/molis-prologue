@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-007` 切片 `04-007-E` / `CTR-ITEM-04-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyResultResourceUsePurposeV1`：闭集 `{ purpose }`。**不覆盖** bind、digest、011 整页 |
 | 已完成前置 | `WO-ITEM-04-007` / `007-B` / `007-C` / `007-D` `done/accepted`。本刀不调用它们，也不改 `result-resource.ts` |
@@ -22,7 +22,9 @@
 | `03` Host / 011 整页 | **out of scope** |
 | `04` 12-005 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 011 整页。本页只冻 `purpose` 同步分类。
+**最终验收：`ACCEPT`。** focused 10/10；007-D 回归 10/10；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。011 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 bind / digest / Host。不得把 011 整页标 ready。未知字面（含 `model_input` / `read` / `download`）与 extra-key 只发 `RESOURCE_INVALID`。
 
 ## 1. 功能与目标
 
