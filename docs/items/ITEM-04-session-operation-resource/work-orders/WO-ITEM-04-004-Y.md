@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-Y` / `CTR-ITEM-04-052` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `readProductFunctionPreparationDeadlineClock`：004-X 同三键闸 → `{ startedAtMonotonicMs, expiresAtMonotonicMs, clockFingerprint }`。**不覆盖** 007-D digest、`DeadlineV1`、`callContext.signal`、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-X` / `004-T` / `004-W` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` `DeadlineV1` / `callContext.signal` | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不采样 Clock。不 import `function/**`。
+**最终验收：`ACCEPT`。** focused deadline-check 23/23（含 004-G/T/X 回归）；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不采样 Clock。不 import `function/**`。不装配 `DeadlineV1`。
 
 ## 1. 功能与目标
 

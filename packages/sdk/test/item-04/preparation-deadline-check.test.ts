@@ -27,7 +27,11 @@ import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 type FixtureCase = Readonly<{
   id: string;
-  operation: "preparation-deadline-check" | "preparation-deadline-check-follow" | "preparation-deadline-total";
+  operation:
+    | "preparation-deadline-check"
+    | "preparation-deadline-check-follow"
+    | "preparation-deadline-total"
+    | "preparation-deadline-clock";
   input: Record<string, unknown>;
   expected: Readonly<{ result: "error"; code: string }>;
 }>;
@@ -59,6 +63,15 @@ type TotalFixture = Readonly<{
 const TOTAL = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-deadline-total.v1.json", import.meta.url), "utf8"),
 ) as TotalFixture;
+type ClockFixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-062";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+const CLOCK = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-deadline-clock.v1.json", import.meta.url), "utf8"),
+) as ClockFixture;
 const SOURCE = readFileSync(
   new URL("../../src/session/application/operation-service.ts", import.meta.url),
   "utf8",
@@ -492,5 +505,76 @@ describe("WO-ITEM-04-004-X checkDeadline stored total", () => {
     expect(SOURCE).not.toContain("Date.now");
     expect(SOURCE).not.toContain("10_000");
     expect(SOURCE).not.toContain("1_000");
+  });
+});
+
+describe("WO-ITEM-04-004-Y read durable deadline clock", () => {
+  it("clock fixture root and closed case order", () => {
+    expect(Object.keys(CLOCK)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(CLOCK.schemaVersion).toBe(1);
+    expect(CLOCK.fixtureId).toBe("FX-ITEM-04-062");
+    expect(CLOCK.contractVersion).toBe(1);
+    expect(CLOCK.cases.map((row) => row.id)).toEqual(["extra-key"]);
+  });
+
+  it("clock extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.readProductFunctionPreparationDeadlineClock(
+        CLOCK.cases[0]?.input as unknown as CheckProductFunctionPreparationDeadlineInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("reads begin Clock plus stored total without sampling Clock", async () => {
+    const harness = makeHarness();
+    await begin(harness);
+    const stored = await harness.repository.get(LEGAL_BEGIN.operationId);
+    const beginClock = stored?.record.commandFacts[0]?.acceptedClock;
+    harness.resetCounts();
+    const result = await harness.service.readProductFunctionPreparationDeadlineClock({
+      operationRef: OPERATION,
+      attemptRef: ATTEMPT,
+      operationTotalMs: LEGAL_BEGIN.operationTotalMs,
+    });
+    expect(beginClock).toBeDefined();
+    expect(result).toEqual({
+      startedAtMonotonicMs: beginClock?.monotonicMs,
+      expiresAtMonotonicMs: (beginClock?.monotonicMs ?? 0) + LEGAL_BEGIN.operationTotalMs,
+      clockFingerprint: beginClock?.clockFingerprint,
+    });
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("mismatched caller total is RECONCILIATION_REQUIRED with zero Clock", async () => {
+    const harness = makeHarness();
+    await begin(harness);
+    harness.resetCounts();
+    const error = await captureError(() =>
+      harness.service.readProductFunctionPreparationDeadlineClock({
+        operationRef: OPERATION,
+        attemptRef: ATTEMPT,
+        operationTotalMs: 29999,
+      }),
+    );
+    expect(error).toMatchObject({ code: "RECONCILIATION_REQUIRED" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("source does not assemble DeadlineV1 or call 007-D", () => {
+    expect(SOURCE).toContain("readProductFunctionPreparationDeadlineClock");
+    expect(SOURCE).toContain("resolvePreparationDeadlineClock");
+    expect(SOURCE).not.toContain("digestProductFunctionPrepareDeadlineV1");
+    expect(SOURCE).not.toContain("deadlineDigest");
+    expect(SOURCE).not.toContain("callContext");
+    expect(SOURCE).not.toContain("AbortSignal");
+    expect(SOURCE).not.toContain("function/domain");
+    expect(SOURCE).not.toContain("Date.now");
   });
 });

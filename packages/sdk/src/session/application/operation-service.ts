@@ -101,6 +101,12 @@ export interface ProductFunctionPreparationDeadlineCheckReceipt {
   readonly outcome: "active" | "expired";
 }
 
+export interface ProductFunctionPreparationDeadlineClockReceipt {
+  readonly startedAtMonotonicMs: number;
+  readonly expiresAtMonotonicMs: number;
+  readonly clockFingerprint: string;
+}
+
 export interface InspectProductFunctionPreparationInput {
   readonly operationRef: ExactRef<"operation">;
 }
@@ -294,6 +300,9 @@ export interface OperationCommandPort {
   checkProductFunctionPreparationDeadline(
     input: CheckProductFunctionPreparationDeadlineInput,
   ): Promise<ProductFunctionPreparationDeadlineCheckReceipt>;
+  readProductFunctionPreparationDeadlineClock(
+    input: CheckProductFunctionPreparationDeadlineInput,
+  ): Promise<ProductFunctionPreparationDeadlineClockReceipt>;
   inspectProductFunctionPreparation(
     input: InspectProductFunctionPreparationInput,
   ): Promise<ProductFunctionPreparationInspectReceipt>;
@@ -1941,9 +1950,14 @@ export function createOperationApplicationService(input: Readonly<{
       ...(terminal.reasonCode ? { reasonCode: terminal.reasonCode } : {}) });
   });
 
-  const checkProductFunctionPreparationDeadline = (
+  const resolvePreparationDeadlineClock = async (
     raw: CheckProductFunctionPreparationDeadlineInput,
-  ): Promise<ProductFunctionPreparationDeadlineCheckReceipt> => normalize(async () => {
+  ): Promise<Readonly<{
+    current: NonNullable<Awaited<ReturnType<typeof repositoryGet>>>;
+    startedAtMonotonicMs: number;
+    expiresAtMonotonicMs: number;
+    clockFingerprint: string;
+  }>> => {
     const value = readClosedDataObject(raw, ["operationRef", "attemptRef", "operationTotalMs"]);
     if (!value) invalid();
     const opRef = operationRef(snapshotValue(value, "operationRef"));
@@ -1999,7 +2013,6 @@ export function createOperationApplicationService(input: Readonly<{
     ) {
       fail("RECONCILIATION_REQUIRED");
     }
-    const clock = sampleClock(current);
     const startedAtMonotonicMs = beginFact.acceptedClock.monotonicMs;
     const expiresAtMonotonicMs = startedAtMonotonicMs + beginPayload.operationTotalMs;
     if (
@@ -2009,13 +2022,37 @@ export function createOperationApplicationService(input: Readonly<{
     ) {
       invalid();
     }
-    const classified = classifyProductFunctionPreparationDeadlineV1(Object.freeze({
+    return Object.freeze({
+      current,
       startedAtMonotonicMs,
       expiresAtMonotonicMs,
+      clockFingerprint: beginFact.acceptedClock.clockFingerprint,
+    });
+  };
+
+  const checkProductFunctionPreparationDeadline = (
+    raw: CheckProductFunctionPreparationDeadlineInput,
+  ): Promise<ProductFunctionPreparationDeadlineCheckReceipt> => normalize(async () => {
+    const resolved = await resolvePreparationDeadlineClock(raw);
+    const clock = sampleClock(resolved.current);
+    const classified = classifyProductFunctionPreparationDeadlineV1(Object.freeze({
+      startedAtMonotonicMs: resolved.startedAtMonotonicMs,
+      expiresAtMonotonicMs: resolved.expiresAtMonotonicMs,
       nowMonotonicMs: clock.monotonicMs,
     }));
     if (classified.status !== "ok") invalid();
     return Object.freeze({ outcome: classified.value.outcome });
+  });
+
+  const readProductFunctionPreparationDeadlineClock = (
+    raw: CheckProductFunctionPreparationDeadlineInput,
+  ): Promise<ProductFunctionPreparationDeadlineClockReceipt> => normalize(async () => {
+    const resolved = await resolvePreparationDeadlineClock(raw);
+    return Object.freeze({
+      startedAtMonotonicMs: resolved.startedAtMonotonicMs,
+      expiresAtMonotonicMs: resolved.expiresAtMonotonicMs,
+      clockFingerprint: resolved.clockFingerprint,
+    });
   });
 
   const inspectProductFunctionPreparation = (
@@ -2512,6 +2549,7 @@ export function createOperationApplicationService(input: Readonly<{
   });
 
   return Object.freeze({ prepare, prepareAttempt, beginProductFunctionPreparation, checkProductFunctionPreparationDeadline,
+    readProductFunctionPreparationDeadlineClock,
     inspectProductFunctionPreparation, recordProductFunctionPreparationStage, finalizeProductFunctionPreparation,
     finalizeProductFunctionPreparationBinding,
     markDispatched, markReceiving, settleAttempt,
