@@ -36,7 +36,7 @@
 | 12D | [WO-ITEM-04-007-D](./work-orders/WO-ITEM-04-007-D.md) | `ready` | `done` |
 | 12E | [WO-ITEM-04-007-E](./work-orders/WO-ITEM-04-007-E.md) | `ready` | `done` |
 | 12F | [WO-ITEM-04-007-F](./work-orders/WO-ITEM-04-007-F.md) | `ready` | `done` |
-| 12G | [WO-ITEM-04-007-G](./work-orders/WO-ITEM-04-007-G.md) | `ready` | `ready` |
+| 12G | [WO-ITEM-04-007-G](./work-orders/WO-ITEM-04-007-G.md) | `ready` | `done` |
 | 13 | [WO-ITEM-04-004-B](./work-orders/WO-ITEM-04-004-B.md) | `ready` | `done` |
 | 14 | [WO-ITEM-04-008](./work-orders/WO-ITEM-04-008.md) | `ready` | `done` |
 | 15 | [WO-ITEM-04-009](./work-orders/WO-ITEM-04-009.md) | `ready` | `done` |
@@ -68,7 +68,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-007-F` 已 `ready / done / accepted`：纯 Domain `compilePreparedInputResourceWriteIntentV1`（05-007 §3.4 `preparation_input` write 字面）。focused 6/6，007-E 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-033`。不实现 persist / body / Port。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-007-G` 已冻为 `ready / ready`：纯 Domain `compilePreparedInputResourcePersistRecordV1`（§3.4 size/digest/字面 record）。不实现 Store write。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-007-G` 已 `ready / done / accepted`：纯 Domain `compilePreparedInputResourcePersistRecordV1`（§3.4 size/digest/字面 record）。focused 6/6，007-F 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-035`。不实现 Store write。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-004-C` 已 `ready / done / accepted`：纯 Domain `compileProductFunctionPreparationBeginIntentV1`（05-007 §3.3 begin 闭集）。focused 6/6，003-D 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-034`。不实现 CAS / Clock / Port。不得把 007 / 011 整页标 ready。
 

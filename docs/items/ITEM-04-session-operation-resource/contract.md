@@ -1571,7 +1571,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-025 Prepared-input persist-record domain（007-G）
 
-`WO-ITEM-04-007-G` 只拥有 `compilePreparedInputResourcePersistRecordV1` 的 05-007 §3.4 persist 记录。不实现 Store write。
+`WO-ITEM-04-007-G` 已验收 `compilePreparedInputResourcePersistRecordV1` 的 05-007 §3.4 persist 记录。不实现 Store write。
 
 - **Surface：** `packages/sdk/src/session/domain/prepared-input-persist-record.ts#compilePreparedInputResourcePersistRecordV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen persist record。

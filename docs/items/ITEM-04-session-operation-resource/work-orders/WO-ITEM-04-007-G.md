@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-007` 切片 `04-007-G` / `CTR-ITEM-04-025` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `compilePreparedInputResourcePersistRecordV1`：闭集 `{ resourceId, canonicalJsonUtf8Bytes, valueFingerprint, sourceHex, attemptRef }`。**不覆盖** Store / chunk / 011 整页 |
 | 已完成前置 | `WO-ITEM-04-007-F` / `02-017` `done/accepted`。本刀不改 `result-resource.ts` |
@@ -21,7 +21,9 @@
 | `02` Store / chunk / encryption | **out of scope** |
 | `03` 05-007 / 04-011 / 12-009 整页 | **out of scope** |
 
-**不可开始** 007 / 011 整页。
+**最终验收：`ACCEPT`。** focused 6/6；007-F 回归 6/6；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得实现 Store write。不得把 007 / 011 整页标 ready。非法只发 `RESOURCE_INVALID`。expected digest 为独立 oracle。
 
 ## 1. 功能与目标
 
