@@ -286,7 +286,7 @@ interface ScenarioPackFacade {
 
 ## CTR-ITEM-35-011 Scenario pack memory scope domain（001-C）
 
-`WO-ITEM-35-001-C` 只拥有 `classifyScenarioPackMemoryScopeV1` 的四字面。不实现 digest、codec 或 store。
+`WO-ITEM-35-001-C` 已验收 `classifyScenarioPackMemoryScopeV1` 的四字面。不实现 digest、codec 或 store。
 
 - **Surface：** `packages/sdk/src/scenario-pack/domain/memory-scope.ts#classifyScenarioPackMemoryScopeV1`。无 public export。
 - **输入 / 输出：** closed `{ scope }` → frozen `{ scope }`。

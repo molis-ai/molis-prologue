@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-35-003",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "session",
+      "operation": "memory-scope",
+      "input": { "scope": "session" },
+      "expected": { "status": "ok", "scope": "session" }
+    },
+    {
+      "id": "character",
+      "operation": "memory-scope",
+      "input": { "scope": "character" },
+      "expected": { "status": "ok", "scope": "character" }
+    },
+    {
+      "id": "app",
+      "operation": "memory-scope",
+      "input": { "scope": "app" },
+      "expected": { "status": "ok", "scope": "app" }
+    },
+    {
+      "id": "owner",
+      "operation": "memory-scope",
+      "input": { "scope": "owner" },
+      "expected": { "status": "ok", "scope": "owner" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "memory-scope",
+      "input": { "scope": "global" },
+      "expected": { "status": "error", "code": "SCENARIO_PACK_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "memory-scope",
+      "input": { "scope": "session", "writePolicy": "deny" },
+      "expected": { "status": "error", "code": "SCENARIO_PACK_INVALID_MANIFEST" }
+    }
+  ]
+}

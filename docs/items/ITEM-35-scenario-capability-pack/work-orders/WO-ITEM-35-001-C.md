@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-35` / `ACT-ITEM-35-001` 切片 `35-001-C` / `CTR-ITEM-35-011` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `M8` |
 | 覆盖 | 纯 Domain `classifyScenarioPackMemoryScopeV1`：闭集 `{ scope }`。**不覆盖** scopes 数组、digest、codec、store |
 | 已完成前置 | `WO-ITEM-35-001-A` / `001-B` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-A/B / fingerprint | **out of scope** |
 | `04` 35-001 / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻单字面 `scope`。不发明数组或 digest。
+**最终验收：`ACCEPT`。** focused 9/9；001-B 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 scopes 数组 / digest / codec / store。不得把 001 / 10-002 / 12-005 / 13-004 / 08-004 整页标 ready。未知字面一律 `SCENARIO_PACK_INVALID_MANIFEST`，不发明 `SCENARIO_PACK_SCOPE_INVALID`，不发 `SCENARIO_PACK_HARD_BOUNDARY_VIOLATION`。
 
 ## 1. 功能与目标
 

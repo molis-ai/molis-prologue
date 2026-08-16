@@ -25,6 +25,7 @@ type UiAction =
   | { kind: "text"; textResourceRef: ResultResourceRef }
   | { kind: "navigate"; url: string }
   | { kind: "wait"; condition: UiWaitCondition; timeoutMs: number };
+// P1 Domain classifyUiActionKindV1({ kind })；未知字面 UI_ACTION_INVALID。不读 point/url/condition。
 
 interface UiObserveInput {
   targetRef: ExactRef<"ui-target">;
@@ -121,6 +122,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_OBSERVATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-007`。后继 001 observe。
 - **版本：** `1`。observe/adapter/Host/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-31-008 UI-control action-kind domain（001-B）
+
+`WO-ITEM-31-001-B` 只拥有 `classifyUiActionKindV1` 的五字面。不实现 wait condition、adapter 或 Host。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-kind.ts#classifyUiActionKindV1`。无 public export。
+- **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
+- **稳定错误：** `UI_ACTION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-008`。后继 001 prepareAction。
+- **版本：** `1`。wait condition/adapter/Host/001 整页进入本切片为 breaking。
 
 ## 5. 安全与资源上限
 
