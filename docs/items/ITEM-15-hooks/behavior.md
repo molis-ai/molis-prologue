@@ -44,7 +44,7 @@ Given Tool 已被 hard deny 或处于 reconciliation_required，When post/failur
 
 Given Hook 执行触发另一个受 Hook 管理的动作，When达到配置深度或形成同 event cycle，Then返回 HOOK_REENTRANCY_LIMIT 并停止递归，不消耗无界预算。
 
-`WO-ITEM-15-001-C` 只证明 Domain 重入：depth 硬顶 8、同 `hookRef+eventRef` cycle 立即失败。bus 仍归 001 整页。
+`WO-ITEM-15-001-C` 已验收 Domain 重入：depth 硬顶 8、同 `hookRef+eventRef` cycle 立即失败。bus 仍归 001 整页。
 
 ## BEH-ITEM-15-011 Session/Stop lifecycle
 

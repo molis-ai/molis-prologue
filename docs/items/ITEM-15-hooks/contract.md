@@ -419,7 +419,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 ## CTR-ITEM-15-017 Hook reentrancy domain（001-C）
 
-`WO-ITEM-15-001-C` 只拥有 `checkHookReentrancyV1` 的 depth/cycle。不实现 bus。
+`WO-ITEM-15-001-C` 已验收 `checkHookReentrancyV1` 的 depth/cycle。不实现 bus。
 
 - **Surface：** `packages/sdk/src/hooks/domain/hook-reentrancy.ts#checkHookReentrancyV1`。无 public export。
 - **输入 / 输出：** closed `{ stack, next }` → frozen `{ stack }`。

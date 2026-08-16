@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-15-013",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "empty-push",
+      "operation": "reentrancy",
+      "input": {
+        "stack": [],
+        "next": { "hookRef": "hook-a", "eventRef": "event-1" }
+      },
+      "expected": {
+        "status": "ok",
+        "length": 1
+      }
+    },
+    {
+      "id": "depth-7-push",
+      "operation": "reentrancy",
+      "input": {
+        "stack": [
+          { "hookRef": "h1", "eventRef": "e1" },
+          { "hookRef": "h2", "eventRef": "e2" },
+          { "hookRef": "h3", "eventRef": "e3" },
+          { "hookRef": "h4", "eventRef": "e4" },
+          { "hookRef": "h5", "eventRef": "e5" },
+          { "hookRef": "h6", "eventRef": "e6" },
+          { "hookRef": "h7", "eventRef": "e7" }
+        ],
+        "next": { "hookRef": "h8", "eventRef": "e8" }
+      },
+      "expected": {
+        "status": "ok",
+        "length": 8
+      }
+    },
+    {
+      "id": "depth-8-push",
+      "operation": "reentrancy",
+      "input": {
+        "stack": [
+          { "hookRef": "h1", "eventRef": "e1" },
+          { "hookRef": "h2", "eventRef": "e2" },
+          { "hookRef": "h3", "eventRef": "e3" },
+          { "hookRef": "h4", "eventRef": "e4" },
+          { "hookRef": "h5", "eventRef": "e5" },
+          { "hookRef": "h6", "eventRef": "e6" },
+          { "hookRef": "h7", "eventRef": "e7" },
+          { "hookRef": "h8", "eventRef": "e8" }
+        ],
+        "next": { "hookRef": "h9", "eventRef": "e9" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "HOOK_REENTRANCY_LIMIT"
+      }
+    },
+    {
+      "id": "same-pair-cycle",
+      "operation": "reentrancy",
+      "input": {
+        "stack": [
+          { "hookRef": "hook-a", "eventRef": "event-1" },
+          { "hookRef": "hook-b", "eventRef": "event-2" }
+        ],
+        "next": { "hookRef": "hook-a", "eventRef": "event-1" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "HOOK_REENTRANCY_LIMIT"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "reentrancy",
+      "input": {
+        "stack": [],
+        "next": { "hookRef": "hook-a", "eventRef": "event-1" },
+        "grant": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "HOOK_OUTPUT_INVALID"
+      }
+    }
+  ]
+}

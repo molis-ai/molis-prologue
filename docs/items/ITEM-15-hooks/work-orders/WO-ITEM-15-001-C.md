@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-15` / `ACT-ITEM-15-001` 切片 `15-001-C` / `CTR-ITEM-15-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `checkHookReentrancyV1`：depth≤8 且同 `hookRef+eventRef` 无环。**不覆盖** bus、delivery、fingerprint |
 | 已完成前置 | `WO-ITEM-15-001-A` / `001-B` `done/accepted`。本刀不消费它们的函数 |
@@ -22,7 +22,9 @@
 | `03` deliveryKey / fingerprint | **out of scope** |
 | `04` 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻脚本 stack 的同步检查。
+**最终验收：`ACCEPT`。** focused 8/8；001-B 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 bus / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。depth 8 再推或同 pair cycle 为 `HOOK_REENTRANCY_LIMIT`。
 
 ## 1. 功能与目标
 
