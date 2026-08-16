@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-35` / `ACT-ITEM-35-001` 切片 `35-001-A` / `CTR-ITEM-35-009` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `M8` |
 | 覆盖 | 纯 Domain `classifyScenarioPackSourceKindV1`：闭集 `{ sourceKind }`。**不覆盖** digest、codec、store、install |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-35 错误表 |
@@ -22,7 +22,9 @@
 | `03` fingerprint / Host | **out of scope** |
 | `04` 35-001 / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `sourceKind` 同步分类。不发明 digest 或 codec。
+**最终验收：`ACCEPT`。** focused 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 digest / codec / store。不得把 001 / 10-002 / 12-005 / 13-004 / 08-004 整页标 ready。未知字面一律 `SCENARIO_PACK_INVALID_MANIFEST`，不发明 `SCENARIO_PACK_SOURCE_KIND_INVALID`，不发 `SCENARIO_PACK_HARD_BOUNDARY_VIOLATION`。不算 sha256。
 
 ## 1. 功能与目标
 
