@@ -255,7 +255,7 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 
 ## CTR-ITEM-11-015 Context classification domain（001-B）
 
-`WO-ITEM-11-001-B` 只拥有 `classifyContextClassificationV1` 的四字面。不实现 reduce、builder 或 fingerprint。
+`WO-ITEM-11-001-B` 已验收 `classifyContextClassificationV1` 的四字面。不实现 reduce、builder 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/agent/domain/classification.ts#classifyContextClassificationV1`。无 public export。
 - **输入 / 输出：** closed `{ classification }` → frozen `{ classification }`。

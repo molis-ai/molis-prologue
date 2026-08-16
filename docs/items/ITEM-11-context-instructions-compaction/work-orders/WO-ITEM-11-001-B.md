@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-11` / `ACT-ITEM-11-001` 切片 `11-001-B` / `CTR-ITEM-11-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | 纯 Domain `classifyContextClassificationV1`：闭集 `{ classification }`。**不覆盖** reduce、builder、tokenizer、fingerprint |
 | 已完成前置 | `WO-ITEM-11-001-A` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` fingerprint / path I/O | **out of scope** |
 | `04` 11-001 / 11-002 / 08-004 / 13-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `classification` 同步分类。不发明 fingerprint。
+**最终验收：`ACCEPT`。** focused 9/9；001-A 回归 12/12；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 reduce / builder / tokenizer / fingerprint。不得把 001 / 002 / 08-004 / 13-004 整页标 ready。未知字面一律 `CONTEXT_PACK_INPUT_INVALID`，不发明 `CONTEXT_CLASSIFICATION_INVALID`，不发 `CONTEXT_SOURCE_DENIED`。
 
 ## 1. 功能与目标
 

@@ -20,7 +20,7 @@ type UiObservationKind =
   | "window-metadata"; // P1 Domain classifyUiObservationKindV1({ kind })；未知字面 UI_OBSERVATION_INVALID
 
 type UiAction =
-  | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" }
+  | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" } // P1 Domain classifyUiPointerButtonV1({ button })；未知字面 UI_ACTION_INVALID
   | { kind: "key"; key: string; modifiers?: readonly string[] }
   | { kind: "text"; textResourceRef: ResultResourceRef }
   | { kind: "navigate"; url: string }
@@ -132,6 +132,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-008`。后继 001 prepareAction。
 - **版本：** `1`。wait condition/adapter/Host/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-31-009 UI-control pointer-button domain（001-C）
+
+`WO-ITEM-31-001-C` 只拥有 `classifyUiPointerButtonV1` 的两字面。不实现坐标、adapter 或 Host。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/pointer-button.ts#classifyUiPointerButtonV1`。无 public export。
+- **输入 / 输出：** closed `{ button }` → frozen `{ button }`。
+- **稳定错误：** `UI_ACTION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-009`。后继 001 prepareAction。
+- **版本：** `1`。坐标/adapter/Host/001 整页进入本切片为 breaking。
 
 ## 5. 安全与资源上限
 

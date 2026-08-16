@@ -4,7 +4,7 @@
 |---|---|---|
 `WO-ITEM-11-002-A` 已验收 Domain Rules `mode`：`always|auto|glob|manual`。未知字面为 `RULE_SYNTAX_INVALID`。nested resolver / path 仍归 002 整页。
 
-`WO-ITEM-11-001-B` 只证明 Domain `classification`：`system|private|untrusted|public`。未知字面为 `CONTEXT_PACK_INPUT_INVALID`。builder / fingerprint 仍归 001 整页。
+`WO-ITEM-11-001-B` 已验收 Domain `classification`：`system|private|untrusted|public`。未知字面为 `CONTEXT_PACK_INPUT_INVALID`。builder / fingerprint 仍归 001 整页。
 
 | BEH-ITEM-11-001 | valid refs/revision/budget构建pack | entries按冻结tiers/order；fingerprint确定；optional omissions安全有界；正文resource-only |
 | BEH-ITEM-11-002 | invalid rule、越root glob、stale/unauthorized ref、manual未请求 | fail closed且unauthorized content read=0；manual不注入；Policy hard deny不受影响 |

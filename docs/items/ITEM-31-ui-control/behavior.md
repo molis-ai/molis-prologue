@@ -4,6 +4,8 @@
 
 `WO-ITEM-31-001-B` 已验收 Domain `UiAction.kind`：`pointer|key|text|navigate|wait`。未知字面为 `UI_ACTION_INVALID`。wait condition / adapter / Host 仍归 001 整页。
 
+`WO-ITEM-31-001-C` 只证明 Domain pointer `button`：`primary|secondary`。未知字面为 `UI_ACTION_INVALID`。坐标 / adapter / Host 仍归 001 整页。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |
