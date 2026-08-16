@@ -76,7 +76,7 @@ parser/chunker/indexer contract revision、source content 或 policy 变化必�
 
 ### CTR-ITEM-32-005 — summary/search/citation/ContextPack binding（SRC-06、SRC-07）
 
-search 输入固定 exact source+revision、query canonical hash、filter、score-policy exact ref、cursor、limit `1..200` 与 byte budget；hit 输出 source/chunk exact refs、ordinal、score、safe excerpt 或 ResultResourceRef、MIME、provenance range 与 manifest ref。cursor 绑定 owner/actor/source revision/query/filter/sort/scope/index manifest；漂移返回 `SOURCE_CURSOR_INVALID` 并要求显式 reopen。
+search 输入固定 exact source+revision、query canonical hash、filter、score-policy exact ref、cursor、limit `1..200`（P1 Domain `validateContextSourceSearchLimitV1({ limit })`；decode/越界 `SOURCE_INPUT_DENIED`）与 byte budget；hit 输出 source/chunk exact refs、ordinal、score、safe excerpt 或 ResultResourceRef、MIME、provenance range 与 manifest ref。cursor 绑定 owner/actor/source revision/query/filter/sort/scope/index manifest；漂移返回 `SOURCE_CURSOR_INVALID` 并要求显式 reopen。
 
 summary 固定 source revision、summarizer/model Contract refs、selected chunks、budget 与 result digest；摘要不能冒充原文 provenance。`prepareBinding` 输出 immutable `ExactRef<"context-source-binding">`，固定 source revision、selected chunk refs/digests、citation labels、visibility/expiry/policy fingerprint。ITEM-11 在 Provider dispatch 前复验 owner、ready、archive/revoke、chunk/resource authorization 与 expiry；失败为 `SOURCE_BINDING_STALE`，Provider dispatch=0。引用呈现归 App，SDK 只给稳定 citation facts。
 
@@ -138,10 +138,20 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 ## CTR-ITEM-32-012 ContextSource web redirect-limit domain（001-D）
 
-`WO-ITEM-32-001-D` 只拥有 `validateContextSourceRedirectLimitV1` 的 `0..10`。不实现 URL、DNS 或 fetch。
+`WO-ITEM-32-001-D` 已验收 `validateContextSourceRedirectLimitV1` 的 `0..10`。不实现 URL、DNS 或 fetch。
 
 - **Surface：** `packages/sdk/src/context-source/domain/redirect-limit.ts#validateContextSourceRedirectLimitV1`。无 public export。
 - **输入 / 输出：** closed `{ redirectLimit }` → frozen `{ redirectLimit }`。
 - **稳定错误：** `SOURCE_INPUT_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-32-014`。后继 001 web intake。
 - **版本：** `1`。URL/DNS/fetch/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-32-013 ContextSource search limit domain（001-E）
+
+`WO-ITEM-32-001-E` 只拥有 `validateContextSourceSearchLimitV1` 的 `1..200`。不实现 cursor、hash 或 filter。
+
+- **Surface：** `packages/sdk/src/context-source/domain/search-limit.ts#validateContextSourceSearchLimitV1`。无 public export。
+- **输入 / 输出：** closed `{ limit }` → frozen `{ limit }`。
+- **稳定错误：** `SOURCE_INPUT_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-32-015`。后继 001 search。
+- **版本：** `1`。cursor/hash/filter/001 整页进入本切片为 breaking。

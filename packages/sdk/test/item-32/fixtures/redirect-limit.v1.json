@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-32-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "redirectLimit-0",
+      "operation": "redirect-limit",
+      "input": { "redirectLimit": 0 },
+      "expected": { "status": "ok", "redirectLimit": 0 }
+    },
+    {
+      "id": "redirectLimit-10",
+      "operation": "redirect-limit",
+      "input": { "redirectLimit": 10 },
+      "expected": { "status": "ok", "redirectLimit": 10 }
+    },
+    {
+      "id": "redirectLimit-11",
+      "operation": "redirect-limit",
+      "input": { "redirectLimit": 11 },
+      "expected": { "status": "error", "code": "SOURCE_INPUT_DENIED" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "redirect-limit",
+      "input": { "redirectLimit": 0, "url": "https://example.test" },
+      "expected": { "status": "error", "code": "SOURCE_INPUT_DENIED" }
+    }
+  ]
+}

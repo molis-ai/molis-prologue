@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-32` / `ACT-ITEM-32-001` 切片 `32-001-D` / `CTR-ITEM-32-012` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `M7` |
 | 覆盖 | 纯 Domain `validateContextSourceRedirectLimitV1`：闭集 `{ redirectLimit }`。**不覆盖** URL、DNS、MIME、fetch |
 | 已完成前置 | `WO-ITEM-32-001-A`～`001-C` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-A/B/C / fingerprint | **out of scope** |
 | `04` 32-001 / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `redirectLimit` 同步校验。不发明 URL tokenizer 或 DNS 策略。
+**最终验收：`ACCEPT`。** focused 7/7；001-C 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 URL / DNS / fetch。不得把 001 / 10-002 / 12-005 / 13-004 / 08-004 整页标 ready。decode / 越界 / `-0` 一律 `SOURCE_INPUT_DENIED`，不发明 `SOURCE_REDIRECT_INVALID`，不发 `SOURCE_FETCH_TIMEOUT`。
 
 ## 1. 功能与目标
 
