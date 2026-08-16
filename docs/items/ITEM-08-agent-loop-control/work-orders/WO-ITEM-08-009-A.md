@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-009` 切片 `08-009-A` / `CTR-ITEM-08-013` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `transitionSteerQueueV1`：enqueue / consume。**不覆盖** persist、loop、public |
 | 已完成前置 | `WO-ITEM-08-001` `done/accepted`（steer-eligible：running + receiving/awaiting-tools） |
@@ -22,7 +22,9 @@
 | `03` 004 loop / safe-boundary 调度 | **out of scope** |
 | `04` public `runtime.agent.steer` | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-009。
+**最终验收：`ACCEPT`。** focused 11/11；001 回归 50/50；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。004 / 009 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 persist / loop / public / raw message。不得把 009 / 004 整页标 ready。enqueue 不写正文；consume 弹出最小 ordinal。
 
 ## 1. 功能与目标
 

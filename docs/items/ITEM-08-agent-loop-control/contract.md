@@ -228,7 +228,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-013 Steer queue domain（009-A）
 
-`WO-ITEM-08-009-A` 只拥有 `transitionSteerQueueV1` 的 enqueue/consume。不实现 persist、loop 或 public steer。
+`WO-ITEM-08-009-A` 已验收 `transitionSteerQueueV1` 的 enqueue/consume。不实现 persist、loop 或 public steer。
 
 - **Surface：** `packages/sdk/src/agent/domain/steer.ts#transitionSteerQueueV1`。无 public export。
 - **输入 / 输出：** closed queue + command + facts → next queue + receipt。无 raw message。
