@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-010` 切片 `03-010-B` / `CTR-ITEM-03-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyModelReasoningEffortV1`：闭集 `{ effort }`。**不覆盖** adapter 求交、010-A fingerprints、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-A` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` 010-A fingerprints / empty tools | **out of scope** |
 | `04` 03-010 / 07-009 / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 010 整页。本页只冻 `effort` 同步分类。不发明 adapter 求交。
+**最终验收：`ACCEPT`。** focused 10/10；010-A 回归 12/12；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。010 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 adapter 求交 / dispatch。不得把 010 整页或 07-009 / 10-002 / 08-004 标 ready。未知字面与 extra-key 只发 `MODEL_INPUT_INVALID`。`minimal` 合法。
 
 ## 1. 功能与目标
 

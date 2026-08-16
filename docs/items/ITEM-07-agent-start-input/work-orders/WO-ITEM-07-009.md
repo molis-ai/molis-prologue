@@ -15,7 +15,7 @@
 
 | ID | 事实 | 状态 |
 |---|---|---|
-| `BLOCK-07-009-01` | `ModelReasoningEffort` 闭集与非法码的 owner 是 ITEM-03，本页不得复制 | **open**（producer 已冻为 `WO-ITEM-03-010-B`，accepted 前仍不得复制 union） |
+| `BLOCK-07-009-01` | `ModelReasoningEffort` 闭集与非法码的 owner 是 ITEM-03，本页不得复制 | **closed**（`WO-ITEM-03-010-B` `done/accepted`：`classifyModelReasoningEffortV1`。本页只 import，不复制 union） |
 | `BLOCK-07-009-02` | `SandboxMode` / posture ceiling 的 owner 是 ITEM-12，本页不得复制 | **open** |
 | `BLOCK-07-009-03` | profile fingerprint 算法未写死；禁止发明 digest | **open** |
 | `BLOCK-07-009-04` | 18-E 只证明 `{ preset }`，不解 effort/sandbox/merge/receipt | **closed**（消费方，不是本页开工条件） |

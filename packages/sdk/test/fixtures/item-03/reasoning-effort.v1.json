@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-025",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "minimal",
+      "operation": "effort",
+      "input": { "effort": "minimal" },
+      "expected": { "status": "ok", "effort": "minimal" }
+    },
+    {
+      "id": "low",
+      "operation": "effort",
+      "input": { "effort": "low" },
+      "expected": { "status": "ok", "effort": "low" }
+    },
+    {
+      "id": "medium",
+      "operation": "effort",
+      "input": { "effort": "medium" },
+      "expected": { "status": "ok", "effort": "medium" }
+    },
+    {
+      "id": "high",
+      "operation": "effort",
+      "input": { "effort": "high" },
+      "expected": { "status": "ok", "effort": "high" }
+    },
+    {
+      "id": "xhigh",
+      "operation": "effort",
+      "input": { "effort": "xhigh" },
+      "expected": { "status": "ok", "effort": "xhigh" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "effort",
+      "input": { "effort": "max" },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "effort",
+      "input": { "effort": "low", "adapter": "openai" },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID" }
+    }
+  ]
+}

@@ -1422,7 +1422,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-019 Reasoning-effort domain（010-B）
 
-`WO-ITEM-03-010-B` 只拥有 `classifyModelReasoningEffortV1` 的五字面。不实现 adapter 求交或 dispatch。
+`WO-ITEM-03-010-B` 已验收 `classifyModelReasoningEffortV1` 的五字面。不实现 adapter 求交或 dispatch。
 
 - **Surface：** `packages/sdk/src/model/domain/reasoning-effort.ts#classifyModelReasoningEffortV1`。无 public export。
 - **输入 / 输出：** closed `{ effort }` → frozen `{ effort }`。

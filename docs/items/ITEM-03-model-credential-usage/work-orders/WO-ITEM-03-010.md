@@ -16,7 +16,7 @@
 
 **不可开始开发。** `ResolvedModelInputV1` 已 accepted。仍缺 ITEM-14 Tool freeze 与 ACT-012 两阶段 transport，不能完成 dispatch。
 
-独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 只做 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。**本页仍 `incomplete/blocked`，不得标 ready。**
+独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 已验收 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。**本页仍 `incomplete/blocked`，不得标 ready。**
 
 ### 0.1 已关闭（本页不再当作开工缺口）
 
