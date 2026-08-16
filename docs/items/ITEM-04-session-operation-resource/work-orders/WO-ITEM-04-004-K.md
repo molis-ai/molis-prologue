@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-K` / `CTR-ITEM-04-036` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application 把 `recordProductFunctionPreparationStage` 从第一邻接扩到其余三边。当前 stage 按已有 `record-preparation-stage` fact 条数推导。**不覆盖** callContext、finalize、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-J` `done/accepted` |
@@ -20,7 +20,9 @@
 | `01` 004-J 第一邻接 CAS | **closed** |
 | `02` callContext / finalize / 007 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。
+**最终验收：`ACCEPT`。** focused `preparation-stage-cas` 10/10（含 004-J 回归 5 + 后继 5）；004-I 5/5；004-F 7/7；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。
 
 ## 1. 功能与目标
 

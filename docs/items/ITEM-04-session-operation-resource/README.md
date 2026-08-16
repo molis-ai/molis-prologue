@@ -35,7 +35,8 @@
 | 8H | [WO-ITEM-04-004-H](./work-orders/WO-ITEM-04-004-H.md) | `ready` | `done` |
 | 8I | [WO-ITEM-04-004-I](./work-orders/WO-ITEM-04-004-I.md) | `ready` | `done` |
 | 8J | [WO-ITEM-04-004-J](./work-orders/WO-ITEM-04-004-J.md) | `ready` | `done` |
-| 8K | [WO-ITEM-04-004-K](./work-orders/WO-ITEM-04-004-K.md) | `ready` | `ready` |
+| 8K | [WO-ITEM-04-004-K](./work-orders/WO-ITEM-04-004-K.md) | `ready` | `done` |
+| 8L | [WO-ITEM-04-004-L](./work-orders/WO-ITEM-04-004-L.md) | `ready` | `ready` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -103,7 +104,9 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-004-J` 已 `ready / done / accepted`：Application recordStage 一次 CAS 提交 004-I after-record（第一邻接）。focused 5/5，004-I 5/5，004-F 7/7，004 32/32，review Blocker/P1=`0/0`。fixture `FX-ITEM-04-045`。不改 `transitions.ts`。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-K` 已冻 `ready / ready`：Application recordStage 后继三边。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-K` 已 `ready / done / accepted`：Application recordStage 后继三边。cas 10/10，004-I 5/5，004-F 7/7，review Blocker/P1=`0/0`。fixture `FX-ITEM-04-046`。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-004-L` 已冻 `ready / ready`：Application inspect 按 stage fact 条数投影当前 stage。不实现 callContext / finalize。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

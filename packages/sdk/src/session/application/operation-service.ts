@@ -47,6 +47,8 @@ import { compileProductFunctionPreparationBeginIntentV1 } from "../domain/prepar
 import { proposeProductFunctionPreparationBeginV1 } from "../domain/preparation-begin-proposal.js";
 import { classifyProductFunctionPreparationDeadlineV1 } from "../domain/preparation-deadline-gate.js";
 import { proposeProductFunctionPreparationStageV1 } from "../domain/preparation-stage-proposal.js";
+import type { ProductFunctionPreparationStageFactV1 } from "../domain/preparation-stage-proposal.js";
+import type { ProductFunctionPreparationStageV1 } from "../domain/preparation-stage-edge.js";
 import { validateOperationRef } from "../domain/operation-ref.js";
 import {
   validateCanonicalEventIntent,
@@ -113,13 +115,9 @@ export interface ProductFunctionPreparationInspectReceipt {
 export interface RecordProductFunctionPreparationStageInput {
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
-  readonly currentStage: "operation_prepared";
-  readonly nextStage: "function_frozen";
-  readonly fact: Readonly<{
-    readonly kind: "function_bundle";
-    readonly ref: ExactRef<"frozen-resource-bundle">;
-    readonly receiptDigest: `sha256:${string}`;
-  }>;
+  readonly currentStage: Exclude<ProductFunctionPreparationStageV1, "ready" | "model_resolved">;
+  readonly nextStage: Exclude<ProductFunctionPreparationStageV1, "ready" | "operation_prepared">;
+  readonly fact: ProductFunctionPreparationStageFactV1;
   readonly stageIdempotencyKey: string;
 }
 
@@ -343,6 +341,12 @@ const OPERATION_STATES: readonly OperationState[] = Object.freeze([
   "reconciliation_required",
 ]);
 const ZERO_DIGEST = `sha256:${"0".repeat(64)}` as const;
+const PREPARATION_CURRENT_BY_STAGE_FACTS = Object.freeze([
+  "operation_prepared",
+  "function_frozen",
+  "contracts_frozen",
+  "input_persisted",
+] as const);
 const RESOURCE_USE_PURPOSES: readonly ResourceUsePurposeV1[] = Object.freeze([
   "model-input",
   "function-input",
@@ -1862,53 +1866,74 @@ export function createOperationApplicationService(input: Readonly<{
     const nextStage = snapshotValue(value, "nextStage");
     const fact = snapshotValue(value, "fact");
     const stageIdempotencyKey = snapshotValue(value, "stageIdempotencyKey");
-    if (
-      currentStage !== "operation_prepared" ||
-      nextStage !== "function_frozen" ||
-      !isIdempotencyKey(stageIdempotencyKey)
-    ) {
-      invalid();
-    }
-    const binding: CommandBinding = Object.freeze({
-      kind: "record-preparation-stage",
-      operationId: opRef.id,
-      operationRevision: 2,
-      targetOperationId: null,
-      attemptId: attRef.id,
-      attemptRevision: 1,
-      payload: Object.freeze({
-        currentStage,
-        nextStage,
-        fact,
-      }),
-      idempotencyKey: stageIdempotencyKey,
-    });
-    const digests = commandDigests(namespaceDigest, binding);
+    if (!isIdempotencyKey(stageIdempotencyKey)) invalid();
+    const commandId = sha256Digest(TEXT_ENCODER.encode(
+      `prologue-operation-command-id-v1\0${namespaceDigest}\0${stageIdempotencyKey}`,
+    ));
     return mutate(opRef.id, async (guard, markCommitted) => {
       const current = guard.current;
       if (!current) fail("OPERATION_NOT_FOUND");
       const facts = current.record.commandFacts;
       const attempt = current.record.operation.attempts[0];
-      const prior = facts.find((item) => item.commandId === digests.commandId);
+      const prior = facts.find((item) => item.commandId === commandId);
       if (prior) {
-        return replayFromFact(current, prior, "record-preparation-stage", digests.commandFingerprint);
+        if (!prior.changedAttemptRef) fail("RECONCILIATION_REQUIRED");
+        const replayBinding: CommandBinding = Object.freeze({
+          kind: "record-preparation-stage",
+          operationId: opRef.id,
+          operationRevision: prior.committedOperationRef.revision - 1,
+          targetOperationId: null,
+          attemptId: attRef.id,
+          attemptRevision: prior.changedAttemptRef.revision - 1,
+          payload: Object.freeze({
+            currentStage,
+            nextStage,
+            fact,
+          }),
+          idempotencyKey: stageIdempotencyKey,
+        });
+        return replayFromFact(
+          current,
+          prior,
+          "record-preparation-stage",
+          commandDigests(namespaceDigest, replayBinding).commandFingerprint,
+        );
       }
-      if (facts.length === 3 && facts[2]?.kind === "record-preparation-stage") {
-        fail("IDEMPOTENCY_CONFLICT");
+      let stageFacts = 0;
+      for (const item of facts) {
+        if (item.kind === "record-preparation-stage") stageFacts += 1;
       }
-      const isBeginShape = facts.length === 2 &&
+      const derivedCurrent = stageFacts <= 3 ? PREPARATION_CURRENT_BY_STAGE_FACTS[stageFacts] : undefined;
+      const prefixOk = facts.length === 2 + stageFacts &&
         facts[0]?.kind === "prepare-operation" &&
         facts[1]?.kind === "prepare-attempt" &&
         current.record.operation.kind === "product_function" &&
         current.record.operation.state === "running" &&
-        current.record.operation.ref.revision === 2 &&
         current.record.operation.ref.id === opRef.id &&
-        opRef.revision === 2 &&
+        current.record.operation.ref.revision === facts.length &&
+        current.record.operation.ref.revision === opRef.revision &&
         attempt !== undefined &&
         attempt.state === "prepared" &&
-        attempt.ordinal === 1;
-      if (!isBeginShape) fail("RECONCILIATION_REQUIRED");
+        attempt.ordinal === 1 &&
+        attempt.revision === current.record.operation.ref.revision - 1;
+      if (!prefixOk || derivedCurrent === undefined) fail("RECONCILIATION_REQUIRED");
+      if (currentStage !== derivedCurrent) fail("RECONCILIATION_REQUIRED");
       if (attempt.id !== attRef.id || attempt.revision !== attRef.revision) fail("ATTEMPT_NOT_FOUND");
+      const binding: CommandBinding = Object.freeze({
+        kind: "record-preparation-stage",
+        operationId: opRef.id,
+        operationRevision: current.record.operation.ref.revision,
+        targetOperationId: null,
+        attemptId: attRef.id,
+        attemptRevision: attempt.revision,
+        payload: Object.freeze({
+          currentStage,
+          nextStage,
+          fact,
+        }),
+        idempotencyKey: stageIdempotencyKey,
+      });
+      const digests = commandDigests(namespaceDigest, binding);
       const acceptedClock = sampleClock(current);
       const proposed = proposeProductFunctionPreparationStageV1(Object.freeze({
         record: current.record.operation,
@@ -1919,10 +1944,10 @@ export function createOperationApplicationService(input: Readonly<{
       }));
       if (proposed.status !== "ok") invalid();
       if (
-        proposed.value.after.ref.revision !== 3 ||
+        proposed.value.after.ref.revision !== current.record.operation.ref.revision + 1 ||
         proposed.value.after.state !== "running" ||
-        proposed.value.attemptRef.revision !== 2 ||
-        proposed.value.preparationStage !== "function_frozen"
+        proposed.value.attemptRef.revision !== attempt.revision + 1 ||
+        proposed.value.preparationStage !== nextStage
       ) {
         fail("RECONCILIATION_REQUIRED");
       }
