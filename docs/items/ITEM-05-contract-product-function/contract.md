@@ -840,6 +840,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-014 | Internal compiled schema output provenance owner | claimed `CompiledJsonSchemaV1` unknown → valid detached frozen copy，或一个 `{code,path}`；sync、descriptor-safe；复算 CTR-ITEM-05-001 schemaFingerprint，不解释 keyword | `COMPILED_SCHEMA_SHAPE_INVALID`、`COMPILED_SCHEMA_DIALECT_UNSUPPORTED`、`COMPILED_SCHEMA_METRICS_INVALID`、`COMPILED_SCHEMA_CANONICAL_MISMATCH`、`COMPILED_SCHEMA_FINGERPRINT_MISMATCH`；wrapper/metrics extra-first再missing；WO-002-A `boundPath`/`childPath`；invalid不throw/无partial schema | literal encoder-bytes oracle（先`encodeCanonicalJsonValueV1(input.schema)`）；`compileJsonSchemaV1` 输出；ITEM-27 AppData Domain | provenance schema 1；internal-only；closed keys、dialect、encoding limits、metrics range、canonical 等式、preimage 或 trust boundary 变化均breaking review |
 | CTR-ITEM-05-015 | Internal compiled-schema instance validator | claimed `CompiledJsonSchemaV1` + in-memory `value` + caller `ContractLimitsV1` → 与 002 同形 valid/invalid result，或 compiled-context throw | instance 复用 002 `VALUE_*`；call/context 复用 `VALUE_VALIDATION_CALL_INVALID` / `VALUE_VALIDATION_CONTEXT_INVALID` / `VALUE_VALIDATION_CONTEXT_MISMATCH` | `FX-ITEM-05-018` + focused test；ITEM-27 Application；WO-007 继续直调 `validateJsonValueV1` | instance protocol `1`；internal-only；不进 package/API Report；ephemeral id/direction、wrapper keys、limits ownership 或 context/instance 分界变化均 breaking/security review |
 | CTR-ITEM-05-016 | contract-direction domain（001-B） | closed `{ direction }` → frozen `{ direction }`；`input\|output` | `CONTRACT_DIRECTION_INVALID` | focused `FX-ITEM-05-019`；后继 001 compiler | `1`；compiler / fingerprint / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-017 | retry-override domain（006-D） | closed `{ override }` → frozen `{ override }`；`timeouts\|budget\|model_selection` | `FUNCTION_RETRY_OVERRIDE_INVALID` | focused `FX-ITEM-05-020`；后继 006 compiler | `1`；数组 / digest / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -858,6 +859,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** `CONTRACT_DIRECTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-05-019`。后继 001 compiler。
 - **版本：** `1`。compiler / fingerprint / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-017 Retry-override domain（006-D）
+
+`WO-ITEM-05-006-D` 只拥有 `classifyFunctionRetryOverrideV1` 的三字面。不实现数组、digest 或 007 整页。
+
+- **Surface：** `packages/sdk/src/function/domain/retry-override.ts#classifyFunctionRetryOverrideV1`。无 public export。
+- **输入 / 输出：** closed `{ override }` → frozen `{ override }`。
+- **稳定错误：** `FUNCTION_RETRY_OVERRIDE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-05-020`。后继 006 compiler。
+- **版本：** `1`。数组 / digest / 007 整页进入本切片为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 
