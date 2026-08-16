@@ -7,13 +7,15 @@
 | Item / Action | `ITEM-27` / `ACT-ITEM-27-009` 第四刀（optional memory commit） |
 | Design anchor / revision | `app-data-application-module-commit-v1` / `1` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | Contract / Behavior | §0.9.1.6；CTR-011；BEH-001 + §1.10.3 |
 | 前置 | 009-A / 009-B / 009-C / 008-A `done/accepted` |
 | 迁移分类 | `借鉴` 009-C 可选键 + 008-A Memory port；vendor copy=`0` |
 
-**可开始开发。** 不得改 FX-024/030。不得把 27-008 / 27-009 整页标 ready。
+**最终验收：`ACCEPT`。** focused 6/6；009-A/B/C 回归 12/12；主 Session scoped self-review Blocker/P1=`0/0`。无 public / Host。
+
+**已完成。** 不得改 FX-024/030。不得把 27-008 / 27-009 整页标 ready。
 
 ## 0. Blockers
 

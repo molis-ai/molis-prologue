@@ -34,6 +34,8 @@ import {
   type AppDataSecureRecordCommitDepsV1,
   type AppDataSecureRecordCommitServiceV1,
 } from "./secure-record-commit-service.js";
+import { createMemoryAppDataCommitPort } from "../adapters/memory-app-data-commit-port.js";
+import type { AppDataCommitPortV1 } from "../ports/app-data-commit-port.js";
 
 export interface AppDataApplicationModuleDepsV1 {
   readonly owner: OwnerScope;
@@ -46,6 +48,7 @@ export interface AppDataApplicationModuleDepsV1 {
   >;
   readonly fence?: AppDataCompatibilityFencePortV1;
   readonly secureContent?: AppDataSecureRecordCommitDepsV1["secureContent"];
+  readonly memoryCommit?: true;
 }
 
 export interface AppDataApplicationModuleV1 {
@@ -56,6 +59,7 @@ export interface AppDataApplicationModuleV1 {
   readonly portability: AppDataPortabilityServiceV1;
   readonly migration: AppDataMigrationServiceV1;
   readonly secure?: AppDataSecureRecordCommitServiceV1;
+  readonly commit?: AppDataCommitPortV1;
 }
 
 const REQUIRED = [
@@ -65,7 +69,7 @@ const REQUIRED = [
   "clock",
   "attachments",
 ] as const;
-const OPTIONAL = ["fence", "secureContent"] as const;
+const OPTIONAL = ["fence", "secureContent", "memoryCommit"] as const;
 
 function rejectOptions(): never {
   throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
@@ -118,6 +122,8 @@ function readClosedDeps(input: unknown): AppDataApplicationModuleDepsV1 {
         return rejectOptions();
       }
     }
+    const memoryCommit = record.memoryCommit;
+    if (memoryCommit !== undefined && memoryCommit !== true) return rejectOptions();
     return Object.freeze({
       owner: record.owner as OwnerScope,
       runtimeInstanceId: record.runtimeInstanceId as string,
@@ -131,6 +137,7 @@ function readClosedDeps(input: unknown): AppDataApplicationModuleDepsV1 {
       ...(secureContent !== undefined
         ? { secureContent: secureContent as AppDataSecureRecordCommitDepsV1["secureContent"] }
         : {}),
+      ...(memoryCommit === true ? { memoryCommit: true as const } : {}),
     });
   } catch (error) {
     if (error && typeof error === "object" && Reflect.get(error, "code") === "RUNTIME_OPTIONS_INVALID") {
@@ -206,6 +213,13 @@ export function createAppDataApplicationModule(
       secureContent: deps.secureContent,
       ...(deps.fence !== undefined ? { fence: deps.fence } : {}),
     });
+  const commit = deps.memoryCommit === true
+    ? createMemoryAppDataCommitPort({
+      records,
+      batches,
+      compatibility,
+    })
+    : undefined;
   return Object.freeze({
     collections,
     records,
@@ -214,5 +228,6 @@ export function createAppDataApplicationModule(
     portability,
     migration,
     ...(secure !== undefined ? { secure } : {}),
+    ...(commit !== undefined ? { commit } : {}),
   });
 }

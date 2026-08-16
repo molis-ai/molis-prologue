@@ -43,7 +43,7 @@
 | 9A | [WO-ITEM-27-009-A](./work-orders/WO-ITEM-27-009-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-27-009-B](./work-orders/WO-ITEM-27-009-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-27-009-C](./work-orders/WO-ITEM-27-009-C.md) | `ready` | `done` |
-| 9D | [WO-ITEM-27-009-D](./work-orders/WO-ITEM-27-009-D.md) | `ready` | `ready` |
+| 9D | [WO-ITEM-27-009-D](./work-orders/WO-ITEM-27-009-D.md) | `ready` | `done` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-27-011](./work-orders/WO-ITEM-27-011.md) | `incomplete` | `blocked` |
 
@@ -105,6 +105,6 @@ AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）
 
 `WO-ITEM-27-008-A` 已 `done/accepted`：Memory-only `AppDataCommitPort` 门面。focused 7/7，003/005/006 回归 49/49。review Blocker/P1=`0/0`。`hostAdapter==="unavailable"`。不把 008/009 整页标 ready。
 
-`WO-ITEM-27-009-D` 现为 `ready / ready`：module 可选装配 008-A Memory commit（可枚举键 `commit`）。不把 008/009 整页标 ready。
+`WO-ITEM-27-009-D` 已 `done/accepted`：module 可选装配 008-A Memory commit。focused 6/6，009-A/B/C 回归 12/12。review Blocker/P1=`0/0`。缺省六键不变；`memoryCommit:true` 后七键 `commit`，`hostAdapter==="unavailable"`。不把 008/009 整页标 ready。
 
 008 / 009 / 010 / 011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。
