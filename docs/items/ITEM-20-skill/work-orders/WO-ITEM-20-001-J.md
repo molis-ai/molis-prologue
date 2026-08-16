@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-J` / `CTR-ITEM-20-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyFiniteStepBindingFromV1`：闭集 `from` 标签联合。**不覆盖** sourcePointer、targetPointer、dependsOn、DAG |
 | 已完成前置 | `WO-ITEM-20-001-A`～`001-I` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` DAG / dependsOn / 001-D onError | **out of scope** |
 | `04` 10-002 / 08-004 / 20-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `from` 同步分类。不发明 JSON pointer。
+**最终验收：`ACCEPT`。** focused 8/8；001-I 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 pointer / DAG / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。未知 kind / extra-key / 空或 NUL `stepId` 一律 `SKILL_INVALID_MANIFEST`，不发明 `SKILL_BINDING_FROM_INVALID`。
 
 ## 1. 功能与目标
 

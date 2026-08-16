@@ -596,7 +596,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-023 Finite step binding-from domain（001-J）
 
-`WO-ITEM-20-001-J` 只拥有 `classifyFiniteStepBindingFromV1` 的 `args|step`。不实现 pointer 或 DAG。
+`WO-ITEM-20-001-J` 已验收 `classifyFiniteStepBindingFromV1` 的 `args|step`。不实现 pointer 或 DAG。
 
 - **Surface：** `packages/sdk/src/skill/domain/binding-from.ts#classifyFiniteStepBindingFromV1`。无 public export。
 - **输入 / 输出：** closed `{ kind:"args" }` 或 `{ kind:"step", stepId }` → frozen 同形状。
