@@ -19,6 +19,7 @@
 | 1B | [WO-ITEM-18-001-B](./work-orders/WO-ITEM-18-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-18-001-C](./work-orders/WO-ITEM-18-001-C.md) | `ready` | `done` |
 | 1D | [WO-ITEM-18-001-D](./work-orders/WO-ITEM-18-001-D.md) | `ready` | `done` |
+| 1E | [WO-ITEM-18-001-E](./work-orders/WO-ITEM-18-001-E.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-18-002](./work-orders/WO-ITEM-18-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-18-003](./work-orders/WO-ITEM-18-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-18-004](./work-orders/WO-ITEM-18-004.md) | `incomplete` | `blocked` |
@@ -42,3 +43,5 @@
 `WO-ITEM-18-001-C` 已 `ready / done / accepted`：纯 Domain `classifyCharacterBindingAvailabilityV1`（`available|missing|disabled|stale|denied`）。focused 10/10，001-B 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-18-011`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-18-001-D` 已 `ready / done / accepted`：纯 Domain `classifyExecutorKindV1`（`character|default`）。focused 7/7，001-C 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-18-012`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-18-001-E` 已冻为 `ready / ready`：纯 Domain `classifyExecutionProfilePresetV1`（`default|worker|explorer`）。不把 001 整页或 10-002 / 08-004 标 ready。fingerprint / effort / sandbox 仍 blocked。

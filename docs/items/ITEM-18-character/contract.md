@@ -87,6 +87,8 @@ Character 可定义 `developerInstructionsRef`、`modelReasoningEffort`、`sandb
 
 Runtime 必须提供 immutable `default | worker | explorer` 三个 versioned execution-profile preset，但 preset 不是 durable Character，不出现在 Character CRUD/list 中。`default` 面向普通 Run；`worker` 默认更窄权限与有界预算；`explorer` 可放宽读取/搜索策略但仍不能超过 parent/Host/Policy，也不授予新 root/network/write。Preset 只是命名组合，不建第三权限 evaluator。
 
+P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面；未知字面 `CHARACTER_INPUT_INVALID`。不实现 fingerprint、effort/sandbox 或第三权限 evaluator。
+
 ## CTR-ITEM-18-014 Character list limit domain（001-A）
 
 `WO-ITEM-18-001-A` 已验收 `validateCharacterListLimitV1` 的 `1..200`。不实现 draft、binding 或 fingerprint。
@@ -127,10 +129,21 @@ Runtime 必须提供 immutable `default | worker | explorer` 三个 versioned ex
 - **Mock / 消费方：** focused `FX-ITEM-18-012`。后继 001 resolver。
 - **版本：** `1`。resolution/fingerprint/001 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-018 Execution-profile preset domain（001-E）
+
+`WO-ITEM-18-001-E` 只拥有 `classifyExecutionProfilePresetV1` 的三字面。不实现 fingerprint、effort/sandbox 或 resolution。
+
+- **Surface：** `packages/sdk/src/character/domain/execution-profile-preset.ts#classifyExecutionProfilePresetV1`。无 public export。
+- **输入 / 输出：** closed `{ preset }` → frozen `{ preset }`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-013`。后继 001 / 07 profile resolve。
+- **版本：** `1`。fingerprint/effort/sandbox/001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
 type CharacterState = "active" | "disabled" | "tombstoned"; // P0 Domain classifyCharacterStateV1({ state })；未知字面 CHARACTER_INPUT_INVALID
+type ExecutionProfilePresetKind = "default" | "worker" | "explorer"; // P0 Domain classifyExecutionProfilePresetV1({ preset })；未知字面 CHARACTER_INPUT_INVALID
 
 interface CharacterSnapshot {
   schemaVersion: 1;
