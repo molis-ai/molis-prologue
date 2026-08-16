@@ -9,7 +9,7 @@ Contract version: 1.0.0-rc.1。公开 surface 位于 `@prologue/sdk/source`；pr
 ### CTR-ITEM-32-001 — provider registry 与 exact resolution（SRC-01）
 
 ```ts
-type ContextSourceProviderKind = "local-file" | "local-folder" | "public-web" | "connector";
+type ContextSourceProviderKind = "local-file" | "local-folder" | "public-web" | "connector"; // P1 Domain classifyContextSourceProviderKindV1({ kind })；未知字面 SOURCE_INPUT_DENIED
 
 interface ContextSourceProviderPort {
   capabilities(input: SourceProviderCapabilityInput): Promise<SourceProviderCapabilityReceipt>;
@@ -105,3 +105,13 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 | Contract | Input | Output | Stable errors | Mock / test double | Consumer | Versioning |
 |---|---|---|---|---|---|---|
 | CTR-ITEM-32-001～008 | exact refs、opaque Host refs、bounded query/budget、CAS/intent | immutable snapshot/manifest/cursor/binding/checkpoint/receipt 或 ResultResourceRef | `SOURCE_*` closed catalog，安全 details | production reducer/validator parity；无真实 Host/网络时 unavailable | ContextPack、Agent/Function、Artifact promotion、App/plugin adapters | provider/source/manifest/cursor/binding/checkpoint 独立版本；安全与 owner 变化 breaking |
+
+## CTR-ITEM-32-009 ContextSource provider-kind domain（001-A）
+
+`WO-ITEM-32-001-A` 只拥有 `classifyContextSourceProviderKindV1` 的四字面。不实现 inspect/fetch 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/context-source/domain/provider-kind.ts#classifyContextSourceProviderKindV1`。无 public export。
+- **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
+- **稳定错误：** `SOURCE_INPUT_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-32-011`。后继 001 registry。
+- **版本：** `1`。inspect/fetch/fingerprint/001 整页进入本切片为 breaking。

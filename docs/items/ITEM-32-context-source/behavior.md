@@ -1,5 +1,7 @@
 # ITEM-32 ContextSource 行为
 
+`WO-ITEM-32-001-A` 只证明 Domain provider `kind`：`local-file|local-folder|public-web|connector`。未知字面为 `SOURCE_INPUT_DENIED`。inspect / fetch / fingerprint 仍归 001 整页。
+
 ## 状态约束
 
 Source revision 只能沿 `staging → parsing → indexing → ready | degraded | reconciliation-required` 推进；archive/delete 产生新 CAS 状态，不改写 ready 历史。Binding 和 cursor 永远固定 exact source revision。任何 provider、Host、authorization 或 checkpoint 事实不确定时 fail closed。
