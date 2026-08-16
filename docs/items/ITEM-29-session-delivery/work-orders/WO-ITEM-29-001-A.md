@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-A` / `CTR-ITEM-29-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `validateDeliveryEnvelopeShapeV1`：kind × body/inject 形状与字节界。**不覆盖** ExactRef、hop、TTL、journal、fingerprint |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-29-001/013 字面界限 |
@@ -22,7 +22,9 @@
 | `03` hop / TTL / Date | **out of scope** |
 | `04` Session injection persist | **out of scope** |
 
-**不可开始** 001 整页。本页只冻脚本 draft 的同步形状。
+**最终验收：`ACCEPT`。** focused 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 hop / TTL / fingerprint / journal。不得把 001 / 10-002 / 08-004 整页标 ready。inline `16384` 合法，`16385` 为 `DELIVERY_PAYLOAD_TOO_LARGE`。
 
 ## 1. 功能与目标
 

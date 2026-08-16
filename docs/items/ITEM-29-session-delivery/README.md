@@ -15,7 +15,7 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-29-001](./work-orders/WO-ITEM-29-001.md) | `incomplete` | `blocked` |
-| 1A | [WO-ITEM-29-001-A](./work-orders/WO-ITEM-29-001-A.md) | `ready` | `ready` |
+| 1A | [WO-ITEM-29-001-A](./work-orders/WO-ITEM-29-001-A.md) | `ready` | `done` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -35,4 +35,4 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-`WO-ITEM-29-001-A` 已冻为 `ready / ready`：纯 Domain `validateDeliveryEnvelopeShapeV1`（kind × body/inject 界限）。不把 001 整页或 10-002 / 08-004 标 ready。
+`WO-ITEM-29-001-A` 已 `ready / done / accepted`：纯 Domain `validateDeliveryEnvelopeShapeV1`（kind × body/inject 界限）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-29-014`。不得把 001 整页或 10-002 / 08-004 标 ready。

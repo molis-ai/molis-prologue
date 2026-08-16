@@ -302,7 +302,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 ## CTR-ITEM-29-014 Envelope shape domain（001-A）
 
-`WO-ITEM-29-001-A` 只拥有 `validateDeliveryEnvelopeShapeV1` 的 kind × body/inject 形状。不实现 hop、TTL、fingerprint 或 journal。
+`WO-ITEM-29-001-A` 已验收 `validateDeliveryEnvelopeShapeV1` 的 kind × body/inject 形状。不实现 hop、TTL、fingerprint 或 journal。
 
 - **Surface：** `packages/sdk/src/delivery/domain/envelope-shape.ts#validateDeliveryEnvelopeShapeV1`。无 public export。
 - **输入 / 输出：** closed draft → frozen shape。

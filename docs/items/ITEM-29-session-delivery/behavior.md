@@ -12,7 +12,7 @@ Behavior version：`1.0.0-draft.1`。以下场景是关闭 Item 的最小行为�
 
 unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 TTL、重复 batch recipient、超过 fan-out ceiling、超过 derived hop ceiling、lineage 重复 source→recipient edge 或 inline 超过 16 KiB 在 durable write 前失败。caller 伪造 parent/source lineage 同样拒绝。大正文的正确路径是先写 ResultResource 再发送 ref；validator 不截断、不落半条 journal，也不把正文放入错误。
 
-`WO-ITEM-29-001-A` 只证明 Domain shape：kind × body/inject 互斥、16 KiB / labels 界、inject 1..64。hop / TTL / fingerprint / journal 仍归 001 整页。
+`WO-ITEM-29-001-A` 已验收 Domain shape：kind × body/inject 互斥、16 KiB / labels 界、inject 1..64。hop / TTL / fingerprint / journal 仍归 001 整页。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
