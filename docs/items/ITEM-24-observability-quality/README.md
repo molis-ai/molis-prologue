@@ -18,13 +18,16 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 
 `WO-ITEM-24-001-C` 已 `ready / done / accepted`：纯 Domain `classifyPrivacyProfileV1`（`standard|private`）。focused 7/7，001-A 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-24-012`。不得把 001-B / 009 整页 / 010-B 标 ready。
 
-`WO-ITEM-24-001-D` 已冻为 `ready / ready`：纯 Domain `classifyAuditGateV1`（`auditBeforeCommit|auditAfterCommitRecoverable`）。不把 001-B / 009 整页 / 010-B 标 ready。before-commit 写闸仍归 003 / 008。
+`WO-ITEM-24-001-D` 已 `ready / done / accepted`：纯 Domain `classifyAuditGateV1`（`auditBeforeCommit|auditAfterCommitRecoverable`）。focused 7/7，001-C 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-24-013`。不得把 001-B / 009 整页 / 010-B 标 ready。
+
+`WO-ITEM-24-001-E` 已冻为 `ready / ready`：纯 Domain `classifyCriticalAuditKindV1`（15 字面，无 unknown）。不把 001-B / 009 整页 / 010-B 标 ready。不得从 `kind` 推断 auditKind。
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-24-001-A](./work-orders/WO-ITEM-24-001-A.md) | `ready` | `done` |
 | 1C | [WO-ITEM-24-001-C](./work-orders/WO-ITEM-24-001-C.md) | `ready` | `done` |
-| 1D | [WO-ITEM-24-001-D](./work-orders/WO-ITEM-24-001-D.md) | `ready` | `ready` |
+| 1D | [WO-ITEM-24-001-D](./work-orders/WO-ITEM-24-001-D.md) | `ready` | `done` |
+| 1E | [WO-ITEM-24-001-E](./work-orders/WO-ITEM-24-001-E.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-24-001-B](./work-orders/WO-ITEM-24-001-B.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-24-002-A](./work-orders/WO-ITEM-24-002-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-24-002-B](./work-orders/WO-ITEM-24-002-B.md) | `incomplete` | `blocked` |

@@ -22,7 +22,7 @@ type CriticalAuditKind =
   | "policy_deny" | "policy_grant" | "approval_decision"
   | "effect_prepare" | "effect_dispatch" | "effect_terminal" | "effect_reconcile"
   | "secret_scan_decision" | "secret_scan_override"
-  | "secure_delete" | "key_destroy" | "migration_cutover" | "release_verdict";
+  | "secure_delete" | "key_destroy" | "migration_cutover" | "release_verdict"; // P0 Domain classifyCriticalAuditKindV1({ auditKind })；未知字面 OBS_EVENT_INVALID
 type AuditGate = "auditBeforeCommit" | "auditAfterCommitRecoverable"; // P0 Domain classifyAuditGateV1({ auditGate })；未知字面 OBS_EVENT_INVALID
 type BoundedSafePayloadV1 =
   | null | boolean | number | string
@@ -287,10 +287,20 @@ release verdict closed union=`pass | fail | blocked-decision | blocked-capabilit
 
 ## CTR-ITEM-24-018 Audit-gate domain（001-D）
 
-`WO-ITEM-24-001-D` 只拥有 `classifyAuditGateV1` 的二字面。不实现 before-commit 写闸、Eval/Card 或 Host。
+`WO-ITEM-24-001-D` 已验收 `classifyAuditGateV1` 的二字面。不实现 before-commit 写闸、Eval/Card 或 Host。
 
 - **Surface：** `packages/sdk/src/observability/domain/audit-gate.ts#classifyAuditGateV1`。无 public export。
 - **输入 / 输出：** closed `{ auditGate }` → frozen `{ auditGate }`。
 - **稳定错误：** `OBS_EVENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-24-013`。后继 001-A projector / 008 sink。
 - **版本：** `1`。before-commit 写闸 / 001-B / 009 整页进入本切片为 breaking。
+
+## CTR-ITEM-24-019 Critical-audit-kind domain（001-E）
+
+`WO-ITEM-24-001-E` 只拥有 `classifyCriticalAuditKindV1` 的 15 字面。不从 `kind` 推断，不实现 Host handshake。
+
+- **Surface：** `packages/sdk/src/observability/domain/audit-kind.ts#classifyCriticalAuditKindV1`。无 public export。
+- **输入 / 输出：** closed `{ auditKind }` → frozen `{ auditKind }`。
+- **稳定错误：** `OBS_EVENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-24-014`。后继 001-A projector / 008 sink。
+- **版本：** `1`。从 kind 推断 / 001-B / 009 整页进入本切片为 breaking。
