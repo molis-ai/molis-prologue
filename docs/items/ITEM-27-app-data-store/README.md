@@ -41,7 +41,7 @@
 | 9 | [WO-ITEM-27-009](./work-orders/WO-ITEM-27-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-27-009-A](./work-orders/WO-ITEM-27-009-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-27-009-B](./work-orders/WO-ITEM-27-009-B.md) | `ready` | `done` |
-| 9C | [WO-ITEM-27-009-C](./work-orders/WO-ITEM-27-009-C.md) | `ready` | `ready` |
+| 9C | [WO-ITEM-27-009-C](./work-orders/WO-ITEM-27-009-C.md) | `ready` | `done` |
 | 10 | [WO-ITEM-27-010](./work-orders/WO-ITEM-27-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-27-011](./work-orders/WO-ITEM-27-011.md) | `incomplete` | `blocked` |
 
@@ -65,7 +65,9 @@
 
 `WO-ITEM-27-004-B` 已 `done/accepted`：004 create/replace/purge 改走 `getLive`。focused 7/7，004/004-A 回归 15/15。review Blocker/P1=`0/0`。bump 后 stale create 建 live-v2 secure 行；旧行 replace/purge → `APP_DATA_MIGRATION_REQUIRED`，`beginStage=0`。不把 008/009 标 ready。
 
-`WO-ITEM-27-009-C` 现为 `ready / ready`：module 可选装配已验收的 004 secure commit（第七可枚举键）。不把 008/009 整页标 ready。
+`WO-ITEM-27-009-C` 已 `done/accepted`：module 可选装配 004 secure commit。focused 6/6，009-A/B 回归 6/6。review Blocker/P1=`0/0`。缺 port 仍六键；注入后七键，bump 后 `module.secure.create` 建 live-v2 行。不把 008/009 整页标 ready。
+
+AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）。下一主链是 008 Host adapter，精确 blocker 仍是 12-005 / `app-data@1`。不得把 008/009 标 ready。
 
 `WO-ITEM-27-004` 已 `done/accepted`：unpublished `beginStage` + header CAS + `publish`。focused 8/8，Domain/registry/003 回归 145/145。review Blocker/P1=`0/0`。不建 Operation、不写 ResultResource。
 

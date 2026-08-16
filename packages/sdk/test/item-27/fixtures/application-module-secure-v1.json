@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-27-030",
+  "cases": [
+    {
+      "id": "CAS-01-six-keys",
+      "given": "no-port",
+      "expected": { "status": "ok", "keyCount": 6 }
+    },
+    {
+      "id": "CAS-02-secure-after-bump",
+      "given": "with-port-bumped",
+      "expected": { "status": "ok", "keyCount": 7, "recordSchemaVersion": 2 }
+    },
+    {
+      "id": "NEG-01-extra-dep",
+      "given": "extra-dep",
+      "expected": { "status": "throw", "code": "RUNTIME_OPTIONS_INVALID" }
+    },
+    {
+      "id": "NEG-02-bad-port",
+      "given": "bad-port",
+      "expected": { "status": "throw", "code": "RUNTIME_OPTIONS_INVALID" }
+    }
+  ]
+}

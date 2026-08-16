@@ -29,6 +29,11 @@ import {
   createAppDataMigrationService,
   type AppDataMigrationServiceV1,
 } from "./app-data-migration-service.js";
+import {
+  createAppDataSecureRecordCommitService,
+  type AppDataSecureRecordCommitDepsV1,
+  type AppDataSecureRecordCommitServiceV1,
+} from "./secure-record-commit-service.js";
 
 export interface AppDataApplicationModuleDepsV1 {
   readonly owner: OwnerScope;
@@ -40,6 +45,7 @@ export interface AppDataApplicationModuleDepsV1 {
     AppDataCollectionCallbackV1
   >;
   readonly fence?: AppDataCompatibilityFencePortV1;
+  readonly secureContent?: AppDataSecureRecordCommitDepsV1["secureContent"];
 }
 
 export interface AppDataApplicationModuleV1 {
@@ -49,6 +55,7 @@ export interface AppDataApplicationModuleV1 {
   readonly compatibility: AppDataCompatibilityServiceV1;
   readonly portability: AppDataPortabilityServiceV1;
   readonly migration: AppDataMigrationServiceV1;
+  readonly secure?: AppDataSecureRecordCommitServiceV1;
 }
 
 const REQUIRED = [
@@ -58,7 +65,7 @@ const REQUIRED = [
   "clock",
   "attachments",
 ] as const;
-const OPTIONAL = ["fence"] as const;
+const OPTIONAL = ["fence", "secureContent"] as const;
 
 function rejectOptions(): never {
   throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
@@ -100,6 +107,17 @@ function readClosedDeps(input: unknown): AppDataApplicationModuleDepsV1 {
         return rejectOptions();
       }
     }
+    const secureContent = record.secureContent;
+    if (secureContent !== undefined) {
+      if (
+        typeof secureContent !== "object"
+        || secureContent === null
+        || typeof (secureContent as { beginStage?: unknown }).beginStage !== "function"
+        || typeof (secureContent as { publish?: unknown }).publish !== "function"
+      ) {
+        return rejectOptions();
+      }
+    }
     return Object.freeze({
       owner: record.owner as OwnerScope,
       runtimeInstanceId: record.runtimeInstanceId as string,
@@ -110,6 +128,9 @@ function readClosedDeps(input: unknown): AppDataApplicationModuleDepsV1 {
         AppDataCollectionCallbackV1
       >,
       ...(fence !== undefined ? { fence: fence as AppDataCompatibilityFencePortV1 } : {}),
+      ...(secureContent !== undefined
+        ? { secureContent: secureContent as AppDataSecureRecordCommitDepsV1["secureContent"] }
+        : {}),
     });
   } catch (error) {
     if (error && typeof error === "object" && Reflect.get(error, "code") === "RUNTIME_OPTIONS_INVALID") {
@@ -174,6 +195,17 @@ export function createAppDataApplicationModule(
     collections,
     attachments: deps.attachments,
   });
+  const secure = deps.secureContent === undefined
+    ? undefined
+    : createAppDataSecureRecordCommitService({
+      owner: deps.owner,
+      runtimeInstanceId: deps.runtimeInstanceId,
+      store: deps.store,
+      clock: deps.clock,
+      collections,
+      secureContent: deps.secureContent,
+      ...(deps.fence !== undefined ? { fence: deps.fence } : {}),
+    });
   return Object.freeze({
     collections,
     records,
@@ -181,5 +213,6 @@ export function createAppDataApplicationModule(
     compatibility,
     portability,
     migration,
+    ...(secure !== undefined ? { secure } : {}),
   });
 }
