@@ -49,7 +49,7 @@ HookEvent 仅携带 event type、owner/session/operation refs、exact subject re
 
 ## CTR-ITEM-15-004 Ordering 与 failure
 
-同一 snapshot 内按 priority 升序、registration sequence、Hook exact id 排序并串行执行。pre Hook timeout/throw 默认 fail-closed；post/failure Hook 错误记录为独立 Hook receipt，不覆盖原操作结果。递归深度和同 event 重入必须有界。
+同一 snapshot 内按 priority 升序、registration sequence、Hook exact id 排序并串行执行。pre Hook timeout/throw 默认 fail-closed；post/failure Hook 错误记录为独立 Hook receipt，不覆盖原操作结果。递归深度和同 event 重入必须有界。P0 Domain `classifyHookFailurePolicyV1({ eventType, failureKind })` 只投影本段与 BEH-ITEM-15-014 的 timeout/throw 列：`failureKind ∈ timeout | throw`。未登记 event/policy 一律 `HOOK_EVENT_UNSUPPORTED`。缺字段、extra-key 一律 `HOOK_OUTPUT_INVALID`。不发明 `HOOK_FAILURE_POLICY_INVALID`。不把 continue/block/rewrite 再做成第三套 outcome。
 
 ## CTR-ITEM-15-005 Tool 集成
 
@@ -426,3 +426,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_REENTRANCY_LIMIT`。
 - **Mock / 消费方：** focused `FX-ITEM-15-013`。后继 001 bus。
 - **版本：** `1`。bus/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-15-018 Hook failure-policy domain（001-D）
+
+`WO-ITEM-15-001-D` 只拥有 `classifyHookFailurePolicyV1` 的 timeout/throw 表投影。不实现 bus 或 outcome。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-failure-policy.ts#classifyHookFailurePolicyV1`。无 public export。
+- **输入 / 输出：** closed `{ eventType, failureKind }` → frozen `{ failClosed, independentFailedReceipt, stopChain }`。
+- **稳定错误：** `HOOK_EVENT_UNSUPPORTED`、`HOOK_OUTPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-014`。后继 001 bus。
+- **版本：** `1`。bus/outcome/001 整页进入本切片为 breaking。
