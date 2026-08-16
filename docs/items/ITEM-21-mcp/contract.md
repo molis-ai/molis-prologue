@@ -16,7 +16,7 @@ type McpServerConfig = {
         kind: "process-local";
         attachmentRef: ExactRef<"mcp-transport-attachment">;
         expectedFingerprint: string;
-      };
+      }; // P1 Domain classifyMcpTransportKindV1({ kind })；未知字面 MCP_INVALID_CONFIG
   authRef?: OpaqueCredentialRef;
   enabled: boolean;
   protocolRevisions: readonly string[];
@@ -192,3 +192,13 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-012`。后继 001-A snapshot。
 - **版本：** `1`。autoAllow/limits/001-A 整页进入本切片为 breaking。
+
+## CTR-ITEM-21-017 MCP transport-kind domain（001-E）
+
+`WO-ITEM-21-001-E` 只拥有 `classifyMcpTransportKindV1` 的三字面。不实现 executableRef、endpointRef 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/mcp/domain/transport-kind.ts#classifyMcpTransportKindV1`。无 public export。
+- **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
+- **稳定错误：** `MCP_INVALID_CONFIG`。
+- **Mock / 消费方：** focused `FX-ITEM-21-013`。后继 001-A transport。
+- **版本：** `1`。executableRef/endpointRef/fingerprint/001-A 整页进入本切片为 breaking。

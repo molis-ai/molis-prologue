@@ -114,7 +114,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 ## CTR-ITEM-31-007 UI-control observation-kind domain（001-A）
 
-`WO-ITEM-31-001-A` 只拥有 `classifyUiObservationKindV1` 的四字面。不实现 observe、adapter 或 Host。
+`WO-ITEM-31-001-A` 已验收 `classifyUiObservationKindV1` 的四字面。不实现 observe、adapter 或 Host。
 
 - **Surface：** `packages/sdk/src/ui-control/domain/observation-kind.ts#classifyUiObservationKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。

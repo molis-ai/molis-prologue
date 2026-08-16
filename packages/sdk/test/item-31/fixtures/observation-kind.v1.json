@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-31-007",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "dom",
+      "operation": "observation-kind",
+      "input": { "kind": "dom" },
+      "expected": { "status": "ok", "kind": "dom" }
+    },
+    {
+      "id": "accessibility-tree",
+      "operation": "observation-kind",
+      "input": { "kind": "accessibility-tree" },
+      "expected": { "status": "ok", "kind": "accessibility-tree" }
+    },
+    {
+      "id": "screenshot",
+      "operation": "observation-kind",
+      "input": { "kind": "screenshot" },
+      "expected": { "status": "ok", "kind": "screenshot" }
+    },
+    {
+      "id": "window-metadata",
+      "operation": "observation-kind",
+      "input": { "kind": "window-metadata" },
+      "expected": { "status": "ok", "kind": "window-metadata" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "observation-kind",
+      "input": { "kind": "video" },
+      "expected": { "status": "error", "code": "UI_OBSERVATION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "observation-kind",
+      "input": { "kind": "dom", "targetRef": "ui-target:1" },
+      "expected": { "status": "error", "code": "UI_OBSERVATION_INVALID" }
+    }
+  ]
+}
