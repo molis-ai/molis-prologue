@@ -226,6 +226,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-011`。后继 007 subscribe。
 - **版本：** `1`。pending/public/sequence 进入本切片为 breaking。
 
+### CTR-ITEM-08-013 Steer queue domain（009-A）
+
+`WO-ITEM-08-009-A` 只拥有 `transitionSteerQueueV1` 的 enqueue/consume。不实现 persist、loop 或 public steer。
+
+- **Surface：** `packages/sdk/src/agent/domain/steer.ts#transitionSteerQueueV1`。无 public export。
+- **输入 / 输出：** closed queue + command + facts → next queue + receipt。无 raw message。
+- **稳定错误：** `STEER_INPUT_INVALID`、`STEER_TOO_LARGE`、`STEER_QUEUE_FULL`、`STEER_QUEUE_EMPTY`、`IDEMPOTENCY_CONFLICT`、`RUN_NOT_RUNNING`、`TURN_NOT_ACTIVE`。
+- **Mock / 消费方：** focused `FX-ITEM-08-012`。后继 009 persist。
+- **版本：** `1`。persist/loop/public 进入本切片为 breaking。
+
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 
 本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。

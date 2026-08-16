@@ -26,6 +26,7 @@
 | 7A | [WO-ITEM-08-007-A](./work-orders/WO-ITEM-08-007-A.md) | `ready` | `done` |
 | 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-08-009](./work-orders/WO-ITEM-08-009.md) | `incomplete` | `blocked` |
+| 9A | [WO-ITEM-08-009-A](./work-orders/WO-ITEM-08-009-A.md) | `ready` | `ready` |
 | 10 | [WO-ITEM-08-010](./work-orders/WO-ITEM-08-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-08-011](./work-orders/WO-ITEM-08-011.md) | `incomplete` | `blocked` |
 
@@ -42,5 +43,7 @@ WO-ITEM-08-003 已 `ready / done / accepted`：`continueAgentRunV1` 消费 001 `
 `WO-ITEM-08-006-A` 已 `ready / done / accepted`：纯 Domain `transitionAgentBudgetV1`（reserve/commit/release）。focused 10/10，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。unknown 吃满 reservation 且 `accounting=uncertain`。fixture `FX-ITEM-08-010`。不得把 006 整页或 004 标 ready。
 
 `WO-ITEM-08-007-A` 已 `ready / done / accepted`：纯 Domain `projectAgentEventV1`（§5 闭集，无 pending / public / cursor）。focused 9/9，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。`pending` 与 forbidden `text` 拒绝。fixture `FX-ITEM-08-011`。不得把 007 整页或 004 / 10-002 标 ready。
+
+`WO-ITEM-08-009-A` 已冻为 `ready / ready`：纯 Domain `transitionSteerQueueV1`（enqueue/consume，无 raw message / persist）。不把 009 整页或 004 标 ready。
 
 WO-ITEM-08-011 只冻结 root `agent-run` 是其 current permission binding 的既有状态 owner，并记录 BLOCK-12-009-01/06 的最小跨 owner 解锁条件。它不覆盖 child/Subagent/Skill context，不给 ITEM-12、ITEM-10、ITEM-07 receipt 或 ITEM-04 Operation 新建 current mapping；ITEM-07/17/20 的 owner Contract 尚未 accepted 前，surface、错误、fixture、实现文件和验收 argv 均保持未冻结。
