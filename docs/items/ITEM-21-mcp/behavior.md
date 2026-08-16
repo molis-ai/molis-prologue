@@ -4,6 +4,8 @@
 
 连接状态为 configured → connecting → ready | degraded | closed；连接状态不是 Tool 执行状态。Tool 调用始终使用公共 Operation/Attempt/Effect 状态机，adapterSessionRef 只是 opaque 对账线索。
 
+`WO-ITEM-21-001-C` 只证明 Domain 9 边：`configured→connecting`、`connecting→ready|degraded|closed`、`ready↔degraded`、非 closed→closed。transport / fingerprint 仍归 001-A/004。
+
 ### BEH-ITEM-21-001 — happy path
 
 Given 已启用且授权完整的 MCP Server

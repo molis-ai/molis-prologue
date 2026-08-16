@@ -16,6 +16,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-21-001-A](./work-orders/WO-ITEM-21-001-A.md) | `incomplete` | `blocked` |
 | 2 | [WO-ITEM-21-001-B](./work-orders/WO-ITEM-21-001-B.md) | `incomplete` | `blocked` |
+| 2C | [WO-ITEM-21-001-C](./work-orders/WO-ITEM-21-001-C.md) | `ready` | `ready` |
 | 3 | [WO-ITEM-21-002](./work-orders/WO-ITEM-21-002.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-21-003](./work-orders/WO-ITEM-21-003.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-21-004](./work-orders/WO-ITEM-21-004.md) | `incomplete` | `blocked` |
@@ -32,3 +33,5 @@
 | 16 | [WO-ITEM-21-011](./work-orders/WO-ITEM-21-011.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-21-001-C` 已冻为 `ready / ready`：纯 Domain `classifyMcpConnectionTransitionV1`（9 边）。不把 001-A / 001-B 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。

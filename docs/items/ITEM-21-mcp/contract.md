@@ -172,3 +172,13 @@ process-local transport 只可由 App 的 trusted composition root 通过 `McpTr
 attachment factory 只能返回 CTR-ITEM-21-004 的 `McpTransportPort`，不得取得 Runtime、repository、credential、Host/network/process handle 或 Tool execute token。initialize/list/resources/prompts 的响应仍是不可信 MCP content并走相同 schema/size/namespace validator；Tool invoke 必须先由 ITEM-14 broker完成 exact snapshot、Policy/approval/Effect/fence，再把授权后的 canonical request交 transport，server annotation无授权效力。callback throw/timeout/cancel/crash分别映射 `MCP_ATTACHMENT_THREW | MCP_TRANSPORT_TIMEOUT | MCP_TRANSPORT_CLOSED | MCP_RECONCILIATION_REQUIRED`；dispatch后unknown仍不自动重放。
 
 process-local server不允许 `authRef`、raw header/env/path；需要外部 network/credential/process的实现必须选择HTTP/stdio Host transport或普通App Tool，不能借attachment绕过Host。TestKit可以注入scripted attachment但truth receipt必须标`test-only`。改变trust、reattach、callback capability或broker-before-invoke顺序是breaking/security review。
+
+## CTR-ITEM-21-015 Connection transition domain（001-C）
+
+`WO-ITEM-21-001-C` 只拥有 `classifyMcpConnectionTransitionV1` 的 9 边分类。不实现 transport 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/mcp/domain/connection-transition.ts#classifyMcpConnectionTransitionV1`。无 public export。
+- **输入 / 输出：** closed `{ from, to }` → frozen `{ from, to }`。
+- **稳定错误：** `MCP_INVALID_CONFIG`。
+- **Mock / 消费方：** focused `FX-ITEM-21-011`。后继 004 connect。
+- **版本：** `1`。fingerprint/transport/001-A 整页进入本切片为 breaking。
