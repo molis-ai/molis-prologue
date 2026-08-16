@@ -17,6 +17,7 @@
 | 1 | [WO-ITEM-20-001](./work-orders/WO-ITEM-20-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-20-001-A](./work-orders/WO-ITEM-20-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-20-001-B](./work-orders/WO-ITEM-20-001-B.md) | `ready` | `done` |
+| 1C | [WO-ITEM-20-001-C](./work-orders/WO-ITEM-20-001-C.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -37,3 +38,5 @@
 `WO-ITEM-20-001-A` 已 `ready / done / accepted`：纯 Domain `validateFiniteSkillLimitsV1`（`totalSteps`/`modelCalls`/`capabilityCalls` 三键）。focused 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-20-012`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-20-001-B` 已 `ready / done / accepted`：纯 Domain `classifySkillExecutionKindV1`（`finite|INLINE|FORK`）。focused 8/8，001-A 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-20-013`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-20-001-C` 已冻为 `ready / ready`：纯 Domain `classifySkillIdempotencyV1`（`none|caller_key|pure`）。不把 001 整页或 10-002 / 08-004 标 ready。persist / fingerprint 仍 blocked。

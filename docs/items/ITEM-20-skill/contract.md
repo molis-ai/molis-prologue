@@ -25,7 +25,7 @@ type SkillManifest = {
   resources?: readonly SkillResourceDeclaration[];
   trigger: { userInvocable: boolean; autoInvocable: boolean };
   timeoutMs: number;
-  idempotency: "none" | "caller_key" | "pure";
+  idempotency: "none" | "caller_key" | "pure"; // P0 Domain classifySkillIdempotencyV1({ idempotency })；未知字面 SKILL_INVALID_MANIFEST
 };
 
 type SkillSecretRequirement = {
@@ -126,7 +126,7 @@ createSkillTestKit 提供内存 registry、虚拟目录、deterministic hash/clo
 
 ### CTR-ITEM-20-009 — idempotency 与恢复
 
-register、finite invocation 和 FORK 创建要求 idempotencyKey。INLINE 在 committed ContextPack 后重复 accept 返回同一 receipt；finite workflow 从 committed step receipt 恢复；FORK 在 child 已创建后崩溃时通过 `childRef: ExactRef<"subagent-run">` 对账。无法确认步骤/子任务创建结果则 reconciliation_required，不新建第二个步骤或 child。
+register、finite invocation 和 FORK 创建要求 idempotencyKey。INLINE 在 committed ContextPack 后重复 accept 返回同一 receipt；finite workflow 从 committed step receipt 恢复；FORK 在 child 已创建后崩溃时通过 `childRef: ExactRef<"subagent-run">` 对账。无法确认步骤/子任务创建结果则 reconciliation_required，不新建第二个步骤或 child。P0 Domain `classifySkillIdempotencyV1({ idempotency })`：`idempotency ∈ none | caller_key | pure`。缺字段、extra-key、未知字面一律 `SKILL_INVALID_MANIFEST`。不发明 `SKILL_IDEMPOTENCY_INVALID`。本刀不 persist、不算 fingerprint。
 
 ### CTR-ITEM-20-010 — finite Skill 与完整 Skill package 的边界
 
@@ -523,3 +523,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-013`。后继 001 manifest。
 - **版本：** `1`。DAG/content/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-20-016 Skill idempotency domain（001-C）
+
+`WO-ITEM-20-001-C` 只拥有 `classifySkillIdempotencyV1` 的三字面。不实现 persist 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/skill/domain/idempotency.ts#classifySkillIdempotencyV1`。无 public export。
+- **输入 / 输出：** closed `{ idempotency }` → frozen `{ idempotency }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-014`。后继 001 manifest。
+- **版本：** `1`。persist/fingerprint/001 整页进入本切片为 breaking。
