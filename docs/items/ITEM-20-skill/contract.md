@@ -576,7 +576,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-021 Skill intent state domain（001-H）
 
-`WO-ITEM-20-001-H` 只拥有 `classifySkillIntentStateV1` 的四字面。不实现转移表或 persist。
+`WO-ITEM-20-001-H` 已验收 `classifySkillIntentStateV1` 的四字面。不实现转移表或 persist。
 
 - **Surface：** `packages/sdk/src/skill/domain/intent-state.ts#classifySkillIntentStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
