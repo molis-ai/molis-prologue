@@ -14,7 +14,7 @@
 | 直接后继 | `WO-ITEM-04-005`、`WO-ITEM-04-007`、`WO-ITEM-04-009` |
 | 迁移分类 | `adaptation`；Adeptify只提供recovery/reconciliation行为参考，不复制source，无VENDOR变更 |
 
-**最终验收：`ready / done / accepted`。** exact四文件实现、focused `32/32`、WO-003回归`42/42`、ITEM-02 Atomic/Lease/Clock回归`40/40`、strict/source/fixture/scoped diff七门与独立Sol复审均通过；final `ACCEPT`，Blocker/P1/P2=`0/0/0`。实现没有重开WO-003 Domain、增加第二command record/index/ledger、拆分单Application command为两次durable commit或暴露raw lease fence。独立切片 [`WO-ITEM-04-004-C`](./WO-ITEM-04-004-C.md) 收口 ProductFunction `begin` 闭集，不改本页 CAS。本页状态不变。不得把 011 整页标 ready。
+**最终验收：`ready / done / accepted`。** exact四文件实现、focused `32/32`、WO-003回归`42/42`、ITEM-02 Atomic/Lease/Clock回归`40/40`、strict/source/fixture/scoped diff七门与独立Sol复审均通过；final `ACCEPT`，Blocker/P1/P2=`0/0/0`。实现没有重开WO-003 Domain、增加第二command record/index/ledger、拆分单Application command为两次durable commit或暴露raw lease fence。独立切片 [`WO-ITEM-04-004-C`](./WO-ITEM-04-004-C.md) 收口 ProductFunction `begin` 闭集。独立切片 [`WO-ITEM-04-004-D`](./WO-ITEM-04-004-D.md) 收口一次 create+prepare-attempt after-record，不改本页 CAS。本页状态不变。不得把 011 整页标 ready。
 
 ## 1. 功能与目标
 

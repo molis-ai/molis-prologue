@@ -1468,6 +1468,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-023 | prepared-input write-intent domain（007-F） | closed 四键 → frozen write intent；字面 `preparation_input` / `application/json` | `RESOURCE_INVALID` | focused `FX-ITEM-04-033`；后继 persist Port | `1`；persist / body / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-024 | preparation begin-intent domain（004-C） | closed 七键 → frozen begin intent；字面 `product_function` | `OPERATION_INVALID` | focused `FX-ITEM-04-034`；后继 Preparation Port | `1`；CAS / Port / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-025 | prepared-input persist-record domain（007-G） | closed 五键 → frozen persist record；size `1..16777216` | `RESOURCE_INVALID` | focused `FX-ITEM-04-035`；后继 Store write | `1`；Store / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-026 | preparation begin-proposal domain（004-D） | closed `{ intent, nowMs }` → frozen after 投影；running + prepared ordinal 1 | `OPERATION_INVALID` | focused `FX-ITEM-04-036`；后继 004 CAS | `1`；CAS / Port / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1578,6 +1579,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `RESOURCE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-035`。后继 Store write。
 - **版本：** `1`。Store / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-026 Preparation begin-proposal domain（004-D）
+
+`WO-ITEM-04-004-D` 只拥有 `proposeProductFunctionPreparationBeginV1` 的一次 create+prepare-attempt after-record。不实现 Store CAS 或 Clock。
+
+- **Surface：** `packages/sdk/src/session/domain/preparation-begin-proposal.ts#proposeProductFunctionPreparationBeginV1`。无 public export。
+- **输入 / 输出：** closed `{ intent, nowMs }` → frozen after 投影。
+- **稳定错误：** `OPERATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-036`。后继 004 CAS。
+- **版本：** `1`。CAS / Port / 007 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 
