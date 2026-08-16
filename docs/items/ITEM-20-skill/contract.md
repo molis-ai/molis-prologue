@@ -546,7 +546,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-018 Finite step deadline domain（001-E）
 
-`WO-ITEM-20-001-E` 只拥有 `validateFiniteStepDeadlineV1` 的 `1..300000`。不实现 DAG 或 Clock。
+`WO-ITEM-20-001-E` 已验收 `validateFiniteStepDeadlineV1` 的 `1..300000`。不实现 DAG 或 Clock。
 
 - **Surface：** `packages/sdk/src/skill/domain/step-deadline.ts#validateFiniteStepDeadlineV1`。无 public export。
 - **输入 / 输出：** closed `{ deadlineMs }` → frozen `{ deadlineMs }`。

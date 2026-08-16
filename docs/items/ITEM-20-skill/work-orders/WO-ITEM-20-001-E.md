@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-E` / `CTR-ITEM-20-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `validateFiniteStepDeadlineV1`：闭集 `{ deadlineMs }`。**不覆盖** DAG、onError、discovery、Clock |
 | 已完成前置 | `WO-ITEM-20-001-A` / `001-B` / `001-C` / `001-D` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-A `limits` 三键 / discovery | **out of scope** |
 | `04` 10-002 / 08-004 / 20-001 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `{ deadlineMs }` 同步校验。001-A 把 deadline 标成 out of scope，是因为它不是 `limits` 对象的键；本刀另冻闭集 `{ deadlineMs }`，不改 001-A。
+**最终验收：`ACCEPT`。** focused 7/7；001-D 回归 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 DAG / Clock / fingerprint。不得把 001 / 10-002 / 08-004 整页标 ready。`-0` 为 `SKILL_INVALID_MANIFEST`；越界为 `SKILL_LIMIT_EXCEEDED`。
 
 ## 1. 功能与目标
 

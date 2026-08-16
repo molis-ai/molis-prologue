@@ -12,7 +12,7 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-D` 已验收 Domain `onError`：`stop|continue_with_error|compensate`。未知字面为 `SKILL_INVALID_MANIFEST`。DAG / compensate 目标仍归 001 整页。
 
-`WO-ITEM-20-001-E` 只证明 Domain 单步 `deadlineMs 1..300000`。decode 为 `SKILL_INVALID_MANIFEST`，越界为 `SKILL_LIMIT_EXCEEDED`。DAG / Clock 仍归 001 整页。
+`WO-ITEM-20-001-E` 已验收 Domain 单步 `deadlineMs 1..300000`。decode 为 `SKILL_INVALID_MANIFEST`，越界为 `SKILL_LIMIT_EXCEEDED`。DAG / Clock 仍归 001 整页。
 
 ### BEH-ITEM-20-001 — happy path
 
