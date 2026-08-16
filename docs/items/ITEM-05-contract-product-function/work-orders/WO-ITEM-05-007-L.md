@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-L` / `CTR-ITEM-05-029` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `digestProductFunctionPreparationBindingV1`：闭集 `{ prepareCommandFingerprint, preparedFingerprint, preparedCoreBytes }` → `bindingDigest`。**不覆盖** binding persist、Ports、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-K` / `007-B` `done/accepted`。本刀不改它们的产品文件 |
@@ -23,7 +23,9 @@
 | `04` callContext / Ports / 007 整页 | **out of scope** |
 | `05` 05-007 / 10-002 / 08-004 / 07-009 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不得实现 binding persist / Ports / Host。非法只发 `FUNCTION_PREPARE_INPUT_INVALID`。源码不得出现 `ADMIN_INPUT_INVALID`。
+**最终验收：`ACCEPT`。** focused 6/6；007-K 回归 7/7；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得实现 binding persist / Ports / Host。不得把 007 整页标 ready。非法输入只发 `FUNCTION_PREPARE_INPUT_INVALID`。源码不得出现 `ADMIN_INPUT_INVALID`。
 
 ## 1. 功能与目标
 
