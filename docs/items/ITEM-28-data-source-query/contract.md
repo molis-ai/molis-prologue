@@ -149,7 +149,7 @@ Public facade SemVer、driver protocol、dialect capability schema、schema snap
 
 ## CTR-ITEM-28-014 Query statement-kind domain（001-B）
 
-`WO-ITEM-28-001-B` 只拥有 `classifyQueryStatementKindV1` 的三字面。`unknown` 合法。不实现 QueryLimits 或 driver classify。
+`WO-ITEM-28-001-B` 已验收 `classifyQueryStatementKindV1` 的三字面。`unknown` 合法。不实现 QueryLimits 或 driver classify。
 
 - **Surface：** `packages/sdk/src/data-source/domain/statement-kind.ts#classifyQueryStatementKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。

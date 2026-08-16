@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-28` / `ACT-ITEM-28-001` 切片 `28-001-B` / `CTR-ITEM-28-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `M6` |
 | 覆盖 | 纯 Domain `classifyQueryStatementKindV1`：闭集 `{ kind }`。**不覆盖** QueryLimits、driver classify、001 整页 |
 | 已完成前置 | `WO-ITEM-28-001-A` `done/accepted`。本刀不调用它 |
@@ -22,7 +22,9 @@
 | `03` 001-A state / 转移表 | **out of scope** |
 | `04` 28-001 / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `kind` 同步分类。`unknown` 必须收下。
+**最终验收：`ACCEPT`。** focused 8/8；001-A 回归 10/10；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 QueryLimits / driver classify。不得把 001 整页或 10-002 / 08-004 标 ready。`unknown` 合法。第四字面与 extra-key 只发 `DATA_QUERY_INVALID`。
 
 ## 1. 功能与目标
 

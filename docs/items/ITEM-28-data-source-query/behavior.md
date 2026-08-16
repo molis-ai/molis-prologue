@@ -4,7 +4,7 @@
 
 `WO-ITEM-28-001-A` 已验收 Domain DataSource `state`：`registered|disabled|ready|degraded|unavailable`。未知字面为 `DATA_SOURCE_INVALID`。转移表 / QueryLimits 仍归 001 整页。
 
-`WO-ITEM-28-001-B` 只证明 Domain statement `kind`：`read|mutation|unknown`。`unknown` 合法。第四字面为 `DATA_QUERY_INVALID`。QueryLimits / driver I/O 仍归 001 整页。
+`WO-ITEM-28-001-B` 已验收 Domain statement `kind`：`read|mutation|unknown`。`unknown` 合法。第四字面为 `DATA_QUERY_INVALID`。QueryLimits / driver I/O 仍归 001 整页。
 
 DataSource lifecycle：`registered → ready | disabled | degraded | unavailable`；每次 health/capability resolution 产生 receipt，不直接改历史 query。Read Query 与 Mutation 分别复用 Operation/Attempt/Effect；schema refresh 只创建新 exact revision。
 
