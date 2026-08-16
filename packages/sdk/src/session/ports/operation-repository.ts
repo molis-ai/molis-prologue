@@ -54,6 +54,12 @@ export type OperationCommandKindV1 =
   | "fail-validation"
   | "retry-as-new";
 
+export interface OperationPreparationFinalizeBindingPayloadV1 {
+  readonly expectedStage: "model_resolved";
+  readonly bindingDigest: `sha256:${string}`;
+  readonly preparedFingerprint: `sha256:${string}`;
+}
+
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
   readonly commandId: `sha256:${string}`;
@@ -63,6 +69,7 @@ export interface OperationCommandFactV1 {
   readonly committedOperationRef: ExactRef<"operation">;
   readonly changedAttemptRef?: ExactRef<"attempt">;
   readonly eventIntent?: CanonicalEventIntentV1;
+  readonly payload?: OperationPreparationFinalizeBindingPayloadV1;
 }
 
 export interface OperationStoredRecordV1 {
@@ -237,6 +244,32 @@ function isHostIdentifier(input: unknown): input is string {
     HOST_ID_PATTERN.test(input);
 }
 
+function copyFinalizeBindingPayload(
+  input: unknown,
+): OperationPreparationFinalizeBindingPayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "expectedStage",
+    "bindingDigest",
+    "preparedFingerprint",
+  ]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const bindingDigest = snapshotValue(snapshot, "bindingDigest");
+  const preparedFingerprint = snapshotValue(snapshot, "preparedFingerprint");
+  if (
+    expectedStage !== "model_resolved" ||
+    !isDigest(bindingDigest) ||
+    !isDigest(preparedFingerprint)
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    expectedStage,
+    bindingDigest,
+    preparedFingerprint,
+  });
+}
+
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {
   return typeof input === "string" && (COMMAND_KINDS as readonly string[]).includes(input);
 }
@@ -296,7 +329,7 @@ function copyFact(input: unknown): OperationCommandFactV1 | undefined {
   const snapshot = readClosedDataObject(
     input,
     ["schemaVersion", "commandId", "commandFingerprint", "kind", "acceptedClock", "committedOperationRef"],
-    ["changedAttemptRef", "eventIntent"],
+    ["changedAttemptRef", "eventIntent", "payload"],
   );
   if (!snapshot) {
     return undefined;
@@ -315,6 +348,10 @@ function copyFact(input: unknown): OperationCommandFactV1 | undefined {
   const eventIntentVerdict = hasEventIntent
     ? validateCanonicalEventIntent(snapshotValue(snapshot, "eventIntent"))
     : undefined;
+  const hasPayload = snapshotHas(snapshot, "payload");
+  const payload = hasPayload
+    ? copyFinalizeBindingPayload(snapshotValue(snapshot, "payload"))
+    : undefined;
   if (
     schemaVersion !== 1 ||
     !isDigest(commandId) ||
@@ -323,7 +360,8 @@ function copyFact(input: unknown): OperationCommandFactV1 | undefined {
     !acceptedClock ||
     operationVerdict.status !== "valid" ||
     (hasAttempt && attemptVerdict?.status !== "valid") ||
-    (hasEventIntent && eventIntentVerdict?.ok !== true)
+    (hasEventIntent && eventIntentVerdict?.ok !== true) ||
+    (hasPayload && payload === undefined)
   ) {
     return undefined;
   }
@@ -336,6 +374,7 @@ function copyFact(input: unknown): OperationCommandFactV1 | undefined {
     committedOperationRef: operationVerdict.ref,
     ...(attemptVerdict?.status === "valid" ? { changedAttemptRef: attemptVerdict.ref } : {}),
     ...(eventIntentVerdict?.ok === true ? { eventIntent: eventIntentVerdict.value } : {}),
+    ...(payload ? { payload } : {}),
   });
 }
 

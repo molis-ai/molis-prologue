@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-P` / `CTR-ITEM-04-041` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `finalizeProductFunctionPreparationBinding`：004-N 同前缀闸 + 一次 CAS，payload 多 `bindingDigest` / `preparedFingerprint`。**不覆盖** 完整 binding 对象、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-N` / `004-M` / `WO-ITEM-05-007-L` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 完整 binding 对象 / encoded 65536 行 | **out of scope** |
 | `04` callContext / 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不改 004-N 闭集。
+**最终验收：`ACCEPT`。** focused 6/6；004-N 回归 6/6；inspect 13/13；stage CAS 10/10；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不改 004-N 四键闭集。
 
 ## 1. 功能与目标
 

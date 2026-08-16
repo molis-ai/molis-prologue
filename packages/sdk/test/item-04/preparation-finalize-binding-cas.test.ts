@@ -1,0 +1,292 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import type {
+  AtomicStorePort,
+  CanonicalStoreData,
+  LeaseStorePort,
+  StoreCommit,
+  StoreCommitReceipt,
+  StoreGet,
+  StoreList,
+  StoredEnvelope,
+} from "../../src/host/contract.js";
+import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kernel/identity.js";
+import {
+  createOperationApplicationService,
+  type BeginProductFunctionPreparationInput,
+  type FinalizeProductFunctionPreparationBindingInput,
+  type RecordProductFunctionPreparationStageInput,
+} from "../../src/session/application/operation-service.js";
+import { createOperationRepository } from "../../src/session/ports/operation-repository.js";
+import { createAtomicStoreKernel } from "../../src/storage/atomic-store.js";
+import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
+
+type FixtureCase = Readonly<{
+  id: string;
+  operation: "preparation-finalize-binding-cas";
+  input: Record<string, unknown>;
+  expected: Readonly<{ result: "error"; code: string }>;
+}>;
+type Fixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-051";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+
+const FIXTURE = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-finalize-binding-cas.v1.json", import.meta.url), "utf8"),
+) as Fixture;
+const SERVICE_SOURCE = readFileSync(
+  new URL("../../src/session/application/operation-service.ts", import.meta.url),
+  "utf8",
+);
+const REQUIRED_IDS = Object.freeze(["extra-key"]);
+const LEGAL_BEGIN = Object.freeze({
+  sessionRef: Object.freeze({ kind: "session" as const, id: "sess-1", revision: 1 }),
+  operationId: "pfop:b686d8f10401a21972b99e81339af564a8b8597c41e60129d6ad8218f989cdab",
+  attemptId: "pfat:08c6084574947972835c6033d0fa4f6fa06a421393e370a16ebe17a4c66f3fcd",
+  commandFingerprint: "sha256:ff28b79f00fd5627df0a8e2617e6200a8535ccaaba5cdd4d134806d2a4441628",
+  inputValueFingerprint: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  operationTotalMs: 30000,
+  idempotencyKey: "pfp:operation:5f67b07d1fcaddd05b84395312de05ae0420c40b5a48e6be8e2e98cda2c89070",
+}) satisfies BeginProductFunctionPreparationInput;
+const STAGE = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 2 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 1 }),
+  currentStage: "operation_prepared" as const,
+  nextStage: "function_frozen" as const,
+  fact: Object.freeze({
+    kind: "function_bundle" as const,
+    ref: Object.freeze({ kind: "frozen-resource-bundle" as const, id: "frb-1", revision: 1 }),
+    receiptDigest: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  }),
+  stageIdempotencyKey: "pfp:stage-function:004-p",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const CONTRACTS = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 3 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 2 }),
+  currentStage: "function_frozen" as const,
+  nextStage: "contracts_frozen" as const,
+  fact: Object.freeze({
+    kind: "contract_bundle" as const,
+    ref: Object.freeze({ kind: "frozen-resource-bundle" as const, id: "frb-2", revision: 1 }),
+    receiptDigest: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  }),
+  stageIdempotencyKey: "pfp:stage-contracts:004-p",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const INPUT = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 4 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 3 }),
+  currentStage: "contracts_frozen" as const,
+  nextStage: "input_persisted" as const,
+  fact: Object.freeze({
+    kind: "input_resource" as const,
+    ref: Object.freeze({ kind: "result-resource" as const, id: "pfin-1", revision: 1 }),
+    receiptDigest: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  }),
+  stageIdempotencyKey: "pfp:stage-input:004-p",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const MODEL = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 5 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 4 }),
+  currentStage: "input_persisted" as const,
+  nextStage: "model_resolved" as const,
+  fact: Object.freeze({
+    kind: "model_resolution" as const,
+    ref: Object.freeze({ kind: "model-resolution-receipt" as const, id: "mrr-1", revision: 1 }),
+    receiptDigest: "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  }),
+  stageIdempotencyKey: "pfp:stage-model:004-p",
+}) satisfies RecordProductFunctionPreparationStageInput;
+const FINALIZE = Object.freeze({
+  operationRef: Object.freeze({ kind: "operation" as const, id: LEGAL_BEGIN.operationId, revision: 6 }),
+  attemptRef: Object.freeze({ kind: "attempt" as const, id: LEGAL_BEGIN.attemptId, revision: 5 }),
+  expectedStage: "model_resolved" as const,
+  bindingDigest: "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  preparedFingerprint: "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  stageIdempotencyKey: "pfp:finalize:004-p",
+}) satisfies FinalizeProductFunctionPreparationBindingInput;
+const OTHER_DIGEST = "sha256:3333333333333333333333333333333333333333333333333333333333333333";
+
+function digest(label: string): `sha256:${string}` {
+  return `sha256:${createHash("sha256").update(label).digest("hex")}`;
+}
+
+function makeHarness() {
+  const runtimeIdentity: RuntimeIdentity = Object.freeze({
+    app: Object.freeze({ appId: "prologue.test", appVersion: "1.0.0", dataCompatibilityVersion: 1 }),
+    ownerSubjectId: "owner-004-p",
+    runtimeInstanceId: "runtime-004-p",
+    namespaceDigest: deriveOwnerNamespaceDigest({
+      appId: "prologue.test",
+      ownerSubjectId: "owner-004-p",
+    }),
+  });
+  let leaseTime = 1000;
+  let operationTime = 2000;
+  let clockCalls = 0;
+  let commitCalls = 0;
+  const leaseKernel = createLeaseStoreKernel({
+    clock: Object.freeze({
+      now: () => {
+        leaseTime += 1;
+        return Object.freeze({
+          wallTimeMs: leaseTime,
+          monotonicMs: leaseTime,
+          clockFingerprint: "clock-lease-004-p",
+        });
+      },
+    }),
+  });
+  const atomicKernel = createAtomicStoreKernel({
+    cursorEpoch: digest("cursor-004-p"),
+    assertCurrentFence: leaseKernel.assertCurrentFence,
+  });
+  const atomicStore: AtomicStorePort = Object.freeze({
+    get: async <T extends CanonicalStoreData>(input: StoreGet<T>): Promise<StoredEnvelope<T> | null> => {
+      return atomicKernel.get(input);
+    },
+    list: async <T extends CanonicalStoreData>(input: StoreList<T>) => atomicKernel.list(input),
+    commit: async <T extends CanonicalStoreData>(input: StoreCommit<T>): Promise<StoreCommitReceipt> => {
+      commitCalls += 1;
+      return atomicKernel.commit(input);
+    },
+  });
+  const leaseStore: LeaseStorePort = Object.freeze({
+    acquire: async (input: Parameters<LeaseStorePort["acquire"]>[0]) => leaseKernel.acquire(input),
+    renew: async (input: Parameters<LeaseStorePort["renew"]>[0]) => leaseKernel.renew(input),
+    release: async (input: Parameters<LeaseStorePort["release"]>[0]) => leaseKernel.release(input),
+  });
+  const repository = createOperationRepository({ runtimeIdentity, atomicStore, leaseStore });
+  const effects = Object.freeze({
+    sampleClock: () => {
+      clockCalls += 1;
+      operationTime += 1;
+      return Object.freeze({
+        wallTimeMs: operationTime,
+        monotonicMs: operationTime,
+        clockFingerprint: "clock-operation-004-p",
+      });
+    },
+  });
+  const service = createOperationApplicationService({
+    runtimeIdentity,
+    repository,
+    effects,
+  });
+  return Object.freeze({
+    service,
+    repository,
+    counts: () => Object.freeze({ clockCalls, commitCalls }),
+    resetCounts: () => {
+      clockCalls = 0;
+      commitCalls = 0;
+    },
+  });
+}
+
+async function captureError(operation: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await operation();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected failure");
+}
+
+async function recordFourStages(harness: ReturnType<typeof makeHarness>) {
+  await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+  await harness.service.recordProductFunctionPreparationStage(STAGE);
+  await harness.service.recordProductFunctionPreparationStage(CONTRACTS);
+  await harness.service.recordProductFunctionPreparationStage(INPUT);
+  await harness.service.recordProductFunctionPreparationStage(MODEL);
+}
+
+describe("WO-ITEM-04-004-P finalizeProductFunctionPreparationBinding", () => {
+  it("fixture root and closed case order", () => {
+    expect(Object.keys(FIXTURE)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(FIXTURE.schemaVersion).toBe(1);
+    expect(FIXTURE.fixtureId).toBe("FX-ITEM-04-051");
+    expect(FIXTURE.contractVersion).toBe(1);
+    expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
+  });
+
+  it("extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.finalizeProductFunctionPreparationBinding(
+        FIXTURE.cases[0]?.input as unknown as FinalizeProductFunctionPreparationBindingInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("finalizes after four stage facts at revision 7", async () => {
+    const harness = makeHarness();
+    await recordFourStages(harness);
+    harness.resetCounts();
+    const result = await harness.service.finalizeProductFunctionPreparationBinding(FINALIZE);
+    const stored = await harness.repository.get(LEGAL_BEGIN.operationId);
+    expect(result.disposition).toBe("applied");
+    expect(result.commandKind).toBe("finalize-preparation");
+    expect(result.committedOperationRef.revision).toBe(7);
+    expect(result.changedAttemptRef?.revision).toBe(6);
+    expect(result.operation.state).toBe("running");
+    expect(stored?.record.operation.ref.revision).toBe(7);
+    expect(stored?.record.operation.attempts[0]?.state).toBe("prepared");
+    expect(stored?.record.commandFacts).toHaveLength(7);
+    expect(stored?.record.commandFacts[6]?.kind).toBe("finalize-preparation");
+    expect(stored?.record.commandFacts[6]?.payload).toEqual({
+      expectedStage: "model_resolved",
+      bindingDigest: FINALIZE.bindingDigest,
+      preparedFingerprint: FINALIZE.preparedFingerprint,
+    });
+    expect(harness.counts().clockCalls).toBe(1);
+    expect(harness.counts().commitCalls).toBe(1);
+  });
+
+  it("replays the same finalize key and digests with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    await recordFourStages(harness);
+    const first = await harness.service.finalizeProductFunctionPreparationBinding(FINALIZE);
+    harness.resetCounts();
+    const replayed = await harness.service.finalizeProductFunctionPreparationBinding(FINALIZE);
+    expect(replayed.disposition).toBe("replayed");
+    expect(replayed.commandFingerprint).toBe(first.commandFingerprint);
+    expect(replayed.committedOperationRef).toEqual(first.committedOperationRef);
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("conflicts when the same key carries a different digest", async () => {
+    const harness = makeHarness();
+    await recordFourStages(harness);
+    await harness.service.finalizeProductFunctionPreparationBinding(FINALIZE);
+    harness.resetCounts();
+    const error = await captureError(() =>
+      harness.service.finalizeProductFunctionPreparationBinding({
+        ...FINALIZE,
+        bindingDigest: OTHER_DIGEST,
+      }),
+    );
+    expect(error).toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("source keeps the four-key finalize and does not import function domain", () => {
+    expect(SERVICE_SOURCE).toContain("finalizeProductFunctionPreparationBinding");
+    expect(SERVICE_SOURCE).toContain("bindingDigest");
+    expect(SERVICE_SOURCE).toContain("preparedFingerprint");
+    expect(SERVICE_SOURCE).toContain("proposeProductFunctionPreparationFinalizeV1");
+    expect(SERVICE_SOURCE).toContain('"expectedStage",\n      "stageIdempotencyKey"');
+    expect(SERVICE_SOURCE).not.toContain("Date.now");
+    expect(SERVICE_SOURCE).not.toContain("function/domain");
+    expect(SERVICE_SOURCE).not.toContain("adapters/");
+  });
+});

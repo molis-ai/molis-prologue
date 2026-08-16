@@ -52,7 +52,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-O` 已验收 Application inspect 在 `finalize-preparation` 后投影 `ready`。未 finalize 仍走 004-L。facts 仍空。callContext / binding / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-P` 冻结 Application finalize 带 binding digest：004-N 同前缀闸 + payload 两 digest。不改 004-N 四键。完整 binding 对象 / callContext 仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-P` 已验收 Application finalize 带 binding digest：004-N 同前缀闸 + payload 两 digest。不改 004-N 四键。完整 binding 对象 / callContext 仍归后继。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-004-Q` 冻结 Application inspect binding digest 投影：004-P finalize 后带两 digest；004-N finalize 无该键。完整 binding 对象 / callContext 仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

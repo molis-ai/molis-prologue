@@ -129,6 +129,15 @@ export interface FinalizeProductFunctionPreparationInput {
   readonly stageIdempotencyKey: string;
 }
 
+export interface FinalizeProductFunctionPreparationBindingInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly expectedStage: "model_resolved";
+  readonly bindingDigest: `sha256:${string}`;
+  readonly preparedFingerprint: `sha256:${string}`;
+  readonly stageIdempotencyKey: string;
+}
+
 export interface MarkDispatchedInput {
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
@@ -271,6 +280,9 @@ export interface OperationCommandPort {
   ): Promise<OperationMutationReceipt>;
   finalizeProductFunctionPreparation(
     input: FinalizeProductFunctionPreparationInput,
+  ): Promise<OperationMutationReceipt>;
+  finalizeProductFunctionPreparationBinding(
+    input: FinalizeProductFunctionPreparationBindingInput,
   ): Promise<OperationMutationReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
@@ -2132,8 +2144,146 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const finalizeProductFunctionPreparationBinding = (
+    raw: FinalizeProductFunctionPreparationBindingInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, [
+      "operationRef",
+      "attemptRef",
+      "expectedStage",
+      "bindingDigest",
+      "preparedFingerprint",
+      "stageIdempotencyKey",
+    ]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const attRef = attemptRef(snapshotValue(value, "attemptRef"));
+    const expectedStage = snapshotValue(value, "expectedStage");
+    const bindingDigest = snapshotValue(value, "bindingDigest");
+    const preparedFingerprint = snapshotValue(value, "preparedFingerprint");
+    const stageIdempotencyKey = snapshotValue(value, "stageIdempotencyKey");
+    if (
+      expectedStage !== "model_resolved" ||
+      !isIdempotencyKey(stageIdempotencyKey) ||
+      !isDomainFingerprint(bindingDigest) ||
+      !isDomainFingerprint(preparedFingerprint)
+    ) {
+      invalid();
+    }
+    const commandId = sha256Digest(TEXT_ENCODER.encode(
+      `prologue-operation-command-id-v1\0${namespaceDigest}\0${stageIdempotencyKey}`,
+    ));
+    const payload = Object.freeze({
+      expectedStage,
+      bindingDigest,
+      preparedFingerprint,
+    });
+    return mutate(opRef.id, async (guard, markCommitted) => {
+      const current = guard.current;
+      if (!current) fail("OPERATION_NOT_FOUND");
+      const facts = current.record.commandFacts;
+      const attempt = current.record.operation.attempts[0];
+      const prior = facts.find((item) => item.commandId === commandId);
+      if (prior) {
+        if (!prior.changedAttemptRef) fail("RECONCILIATION_REQUIRED");
+        const replayBinding: CommandBinding = Object.freeze({
+          kind: "finalize-preparation",
+          operationId: opRef.id,
+          operationRevision: prior.committedOperationRef.revision - 1,
+          targetOperationId: null,
+          attemptId: attRef.id,
+          attemptRevision: prior.changedAttemptRef.revision - 1,
+          payload,
+          idempotencyKey: stageIdempotencyKey,
+        });
+        return replayFromFact(
+          current,
+          prior,
+          "finalize-preparation",
+          commandDigests(namespaceDigest, replayBinding).commandFingerprint,
+        );
+      }
+      let stageFacts = 0;
+      for (const item of facts) {
+        if (item.kind === "record-preparation-stage") stageFacts += 1;
+      }
+      const prefixOk = facts.length === 6 &&
+        stageFacts === 4 &&
+        facts[0]?.kind === "prepare-operation" &&
+        facts[1]?.kind === "prepare-attempt" &&
+        current.record.operation.kind === "product_function" &&
+        current.record.operation.state === "running" &&
+        current.record.operation.ref.id === opRef.id &&
+        current.record.operation.ref.revision === 6 &&
+        current.record.operation.ref.revision === opRef.revision &&
+        attempt !== undefined &&
+        attempt.state === "prepared" &&
+        attempt.ordinal === 1 &&
+        attempt.revision === 5 &&
+        attempt.id === attRef.id;
+      if (!prefixOk) fail("RECONCILIATION_REQUIRED");
+      if (attempt.revision !== attRef.revision) fail("ATTEMPT_NOT_FOUND");
+      const binding: CommandBinding = Object.freeze({
+        kind: "finalize-preparation",
+        operationId: opRef.id,
+        operationRevision: current.record.operation.ref.revision,
+        targetOperationId: null,
+        attemptId: attRef.id,
+        attemptRevision: attempt.revision,
+        payload,
+        idempotencyKey: stageIdempotencyKey,
+      });
+      const digests = commandDigests(namespaceDigest, binding);
+      const acceptedClock = sampleClock(current);
+      const proposed = proposeProductFunctionPreparationFinalizeV1(Object.freeze({
+        record: current.record.operation,
+        nowMs: acceptedClock.wallTimeMs,
+      }));
+      if (proposed.status !== "ok") invalid();
+      if (
+        proposed.value.after.ref.revision !== 7 ||
+        proposed.value.after.state !== "running" ||
+        proposed.value.attemptRef.revision !== 6 ||
+        proposed.value.preparationStage !== "ready"
+      ) {
+        fail("RECONCILIATION_REQUIRED");
+      }
+      const changedAttemptRef = Object.freeze({
+        kind: "attempt" as const,
+        id: proposed.value.attemptRef.id,
+        revision: proposed.value.attemptRef.revision,
+      });
+      const finalizeFact: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1 as const,
+        commandId: digests.commandId,
+        commandFingerprint: digests.commandFingerprint,
+        kind: "finalize-preparation" as const,
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...proposed.value.after.ref }),
+        changedAttemptRef,
+        payload,
+      });
+      const committed = await guard.commit(Object.freeze({
+        schemaVersion: 1 as const,
+        operation: proposed.value.after,
+        lastAcceptedClock: Object.freeze({ ...acceptedClock }),
+        commandFacts: Object.freeze([...facts, finalizeFact]),
+      }));
+      markCommitted();
+      return receipt(
+        "applied",
+        "finalize-preparation",
+        digests.commandFingerprint,
+        committed.record.operation.ref,
+        project(committed.record.operation),
+        changedAttemptRef,
+      );
+    });
+  });
+
   return Object.freeze({ prepare, prepareAttempt, beginProductFunctionPreparation, checkProductFunctionPreparationDeadline,
     inspectProductFunctionPreparation, recordProductFunctionPreparationStage, finalizeProductFunctionPreparation,
+    finalizeProductFunctionPreparationBinding,
     markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, retryAsNewOperation, get, list, replayTerminal });
 }
