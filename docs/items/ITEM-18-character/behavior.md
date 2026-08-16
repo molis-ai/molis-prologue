@@ -2,6 +2,8 @@
 
 `WO-ITEM-18-001-A` 已验收 Domain `limit 1..200`。draft / binding / cursor / fingerprint 仍归 001 整页。
 
+`WO-ITEM-18-001-B` 只证明 Domain `CharacterState`：`active|disabled|tombstoned`。未知字面为 `CHARACTER_INPUT_INVALID`。转移表 / persist 仍归 001 整页。
+
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 
 Given 有效 Character 与 model/Skill/Tool/MCP/Memory exact bindings，When Agent start 指定 characterRef，Then resolver 冻结完整 ExecutorSnapshot，TaskBoard assignment 和 Run receipt 引用同一 fingerprint。
