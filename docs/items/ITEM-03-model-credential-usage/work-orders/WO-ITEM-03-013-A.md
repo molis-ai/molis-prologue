@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-013` 切片 `03-013-A` / `CTR-ITEM-03-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 013 §4.1 observation/cost 闭集；§4.3 half-up micros。**不覆盖** repository、terminal CAS、Tokenizer、public Usage |
 | 已完成前置 | `WO-ITEM-03-001`～`009`、`010-A` `done/accepted`。ITEM-02 SHA / ExactRef accepted |
@@ -23,7 +23,9 @@
 | `04` 008 frozen pricing producer | **N/A**（caller 传入 snapshot） |
 | `05` ITEM-11 Tokenizer | **N/A**（caller 传入 observation） |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-013。
+**最终验收：`ACCEPT`。** focused 12/12；010-A 回归 12/12；allowlist tsc 0；scoped architecture 0 finding。主 Session scoped self-review Blocker/P1=`0/0`。013 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 Store / settle / Model Admin。不得把 013 整页标 ready。unknown `amountMicros` 恒为 `null`。
 
 ## 1. 功能与目标
 

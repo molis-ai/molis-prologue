@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-008",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "reported-priced",
+      "input": {
+        "tokenUsage": {
+          "schemaVersion": 1,
+          "provenance": "reported",
+          "inputTokens": 1000000,
+          "outputTokens": 2000000
+        },
+        "pricing": {
+          "currency": "USD",
+          "inputUsdMicrosPerMillion": 3,
+          "outputUsdMicrosPerMillion": 5,
+          "priceVersion": "price-v1"
+        }
+      },
+      "expected": { "status": "estimated", "amountMicros": "13" }
+    },
+    {
+      "id": "estimated-priced",
+      "input": {
+        "tokenUsage": {
+          "schemaVersion": 1,
+          "provenance": "estimated",
+          "inputTokens": 1,
+          "outputTokens": 0,
+          "estimateRuleVersion": "tok-v1"
+        },
+        "pricing": {
+          "currency": "USD",
+          "inputUsdMicrosPerMillion": 500000,
+          "outputUsdMicrosPerMillion": 0,
+          "priceVersion": "price-v1"
+        }
+      },
+      "expected": { "status": "estimated", "amountMicros": "1" }
+    },
+    {
+      "id": "unknown-tokens",
+      "input": {
+        "tokenUsage": {
+          "schemaVersion": 1,
+          "provenance": "unknown",
+          "inputTokens": null,
+          "outputTokens": null,
+          "reasonCode": "provider_missing"
+        },
+        "pricing": {
+          "currency": "USD",
+          "inputUsdMicrosPerMillion": 3,
+          "outputUsdMicrosPerMillion": 5,
+          "priceVersion": "price-v1"
+        }
+      },
+      "expected": { "status": "unknown", "reasonCode": "usage_unknown", "amountMicros": null }
+    },
+    {
+      "id": "price-unavailable",
+      "input": {
+        "tokenUsage": {
+          "schemaVersion": 1,
+          "provenance": "reported",
+          "inputTokens": 10,
+          "outputTokens": 10
+        }
+      },
+      "expected": { "status": "unknown", "reasonCode": "price_unavailable", "amountMicros": null }
+    },
+    {
+      "id": "price-mismatch",
+      "input": {
+        "tokenUsage": {
+          "schemaVersion": 1,
+          "provenance": "reported",
+          "inputTokens": 10,
+          "outputTokens": 10
+        },
+        "pricing": {
+          "currency": "USD",
+          "inputUsdMicrosPerMillion": 3,
+          "outputUsdMicrosPerMillion": 5,
+          "priceVersion": "price-v1",
+          "pricingSnapshotDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      },
+      "expected": { "status": "unknown", "reasonCode": "price_mismatch", "amountMicros": null }
+    },
+    {
+      "id": "partial-tokens",
+      "input": {
+        "tokenUsage": {
+          "schemaVersion": 1,
+          "provenance": "reported",
+          "inputTokens": 10
+        }
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "zero-is-valid",
+      "input": {
+        "tokenUsage": {
+          "schemaVersion": 1,
+          "provenance": "reported",
+          "inputTokens": 0,
+          "outputTokens": 0
+        },
+        "pricing": {
+          "currency": "USD",
+          "inputUsdMicrosPerMillion": 3,
+          "outputUsdMicrosPerMillion": 5,
+          "priceVersion": "price-v1"
+        }
+      },
+      "expected": { "status": "estimated", "amountMicros": "0" }
+    },
+    {
+      "id": "overflow",
+      "input": {
+        "tokenUsage": {
+          "schemaVersion": 1,
+          "provenance": "reported",
+          "inputTokens": 9007199254740991,
+          "outputTokens": 9007199254740991
+        },
+        "pricing": {
+          "currency": "USD",
+          "inputUsdMicrosPerMillion": 9007199254740991,
+          "outputUsdMicrosPerMillion": 9007199254740991,
+          "priceVersion": "price-v1"
+        }
+      },
+      "expected": { "status": "unknown", "reasonCode": "arithmetic_overflow", "amountMicros": null }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "tokenUsage": {
+          "schemaVersion": 1,
+          "provenance": "reported",
+          "inputTokens": 1,
+          "outputTokens": 1
+        },
+        "owner": "no"
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    }
+  ]
+}
