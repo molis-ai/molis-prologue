@@ -2,7 +2,9 @@
 
 Behavior version：`1.0.0-rc.16`。
 
-`WO-ITEM-04-001-C` 只证明 Domain `persistence`：`ephemeral|encrypted`。未知字面为 `SESSION_INVALID`。key destroy / Host 仍归 001 / 011。不得把 011 整页标 ready。
+`WO-ITEM-04-001-C` 已验收 Domain `persistence`：`ephemeral|encrypted`。未知字面为 `SESSION_INVALID`。key destroy / Host 仍归 001 / 011。不得把 011 整页标 ready。
+
+`WO-ITEM-04-001-D` 只证明 Domain `state`：`active|archived|purging|purged`。未知字面为 `SESSION_INVALID`。转移表 / purge 仍归 001。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

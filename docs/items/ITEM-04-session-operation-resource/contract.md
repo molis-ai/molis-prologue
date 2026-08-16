@@ -5,7 +5,7 @@ Contract version：`1.0.0-rc.15`；Session core schema `1`；Session repository 
 ## Public state 与 refs
 
 ```ts
-export type SessionState = "active" | "archived" | "purging" | "purged";
+export type SessionState = "active" | "archived" | "purging" | "purged"; // P0 Domain classifySessionStateV1({ state })；未知字面 SESSION_INVALID
 export type SessionPersistence = "ephemeral" | "encrypted"; // P0 Domain classifySessionPersistenceV1({ persistence })；未知字面 SESSION_INVALID
 export type OperationState =
   | "prepared" | "running" | "completed" | "failed" | "cancelled"
@@ -1457,6 +1457,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-014 | Host-side ResultResource streaming intake（P0） | consume CTR-ITEM-13-013；`1..32` Host-issued `OpaqueFileRef` + per-item/total byte caps + exact Session/retention/lineage/key；native Host inspect→direct staging stream→digest/identity recheck→atomic manifest-set publish | `RESOURCE_SOURCE_INVALID`、`RESOURCE_SOURCE_REPLACED`、`RESOURCE_SOURCE_DENIED`、`RESOURCE_TOO_LARGE`、`RESOURCE_BATCH_TOO_LARGE`、`RESOURCE_INTAKE_CANCELLED`、`RESOURCE_INTAKE_RECONCILIATION_REQUIRED` | bounded native stream fake + real Tauri files；Pocket Museum/Collision/Flyleaf source | intake protocol 1；M-07/REL-03/REL-06；no WebView bytes；ITEM-13 owns source Port |
 | CTR-ITEM-04-015 | testing-only Memory composition / parity factory | `createSessionOperationResourceMemory({schemaVersion:1,seed,runtimeIdentity,clock,faultPlan})` → frozen kit `{kind:"memory",capabilities,apis,controller}`。`apis` 只暴露 accepted CTR-001～007 application surfaces；`apis.resultResources` 必须是 `ResultResourceApi & ResultResourceUseBindingPort`。composition 始终注入 Memory `ResourceReferenceTxnPort`（挂在 `session-operation.ts`，一次 generation barrier）；无 `resourceUse` 仍 004 单 CAS。`controller.inspect` 同步安全计数/digest；`crashAndReopen` 只重建 view。capability 固定 `securityEvidence:"none"`、`durability:"process_memory_only"`、`processRestart:false`、`crossProcessCoordination:false`、`resourceContentProtection:"plaintext_process_memory"`。16 semantic fault points，read-only 两点只允许 `before_call`。不复制 CTR-001～007 state owner | factory `RUNTIME_OPTIONS_INVALID`、`RUNTIME_IDENTITY_REJECTED`、closed-view `RUNTIME_NOT_READY`；Port/Application 错误仍归原 CTR；capacity `STORAGE_UNAVAILABLE` | VirtualClock + one-shot semantic fault；ACT-011/014-A 只读 | factory/capability/fault/reopen/inspection schema 1；`FX-ITEM-04-018` predecessor **849** + local **96**；不得声称 Host/Keychain/process-crash |
 | CTR-ITEM-04-016 | session-persistence domain（001-C） | closed `{ persistence }` → frozen `{ persistence }`；`ephemeral\|encrypted` | `SESSION_INVALID` | focused `FX-ITEM-04-026`；后继 001 session core | `1`；key destroy / 011 整页进入本切片为 breaking |
+| CTR-ITEM-04-017 | session-state domain（001-D） | closed `{ state }` → frozen `{ state }`；`active\|archived\|purging\|purged` | `SESSION_INVALID` | focused `FX-ITEM-04-027`；后继 001 session core | `1`；转移表 / 011 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1470,13 +1471,23 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-016 Session-persistence domain（001-C）
 
-`WO-ITEM-04-001-C` 只拥有 `classifySessionPersistenceV1` 的二字面。不实现 key destroy、Host 或 011 整页。
+`WO-ITEM-04-001-C` 已验收 `classifySessionPersistenceV1` 的二字面。不实现 key destroy、Host 或 011 整页。
 
 - **Surface：** `packages/sdk/src/session/domain/session-persistence.ts#classifySessionPersistenceV1`。无 public export。
 - **输入 / 输出：** closed `{ persistence }` → frozen `{ persistence }`。
 - **稳定错误：** `SESSION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-026`。后继 001 session core。
 - **版本：** `1`。key destroy / 011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-017 Session-state domain（001-D）
+
+`WO-ITEM-04-001-D` 只拥有 `classifySessionStateV1` 的四字面。不实现转移表、purge 或 Host。
+
+- **Surface：** `packages/sdk/src/session/domain/session-state.ts#classifySessionStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `SESSION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-027`。后继 001 session core。
+- **版本：** `1`。转移表 / 011 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 

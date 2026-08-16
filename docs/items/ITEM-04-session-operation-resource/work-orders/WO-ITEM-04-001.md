@@ -14,7 +14,7 @@
 | 冻结设计版本 | ITEM-04 plan `1.0.0-rc.3`；contract `1.0.0-rc.3`；behavior `1.0.0-rc.3` |
 | Work Order 设计版本 | `session-core-rc.4`；只修正只读验收入口与 zero-drift preflight |
 
-独立切片 [`WO-ITEM-04-001-C`](./WO-ITEM-04-001-C.md) 只做 `SessionPersistence` 二字面。本页状态不变。不得把 011 整页标 ready。
+独立切片 [`WO-ITEM-04-001-C`](./WO-ITEM-04-001-C.md) 已验收 `SessionPersistence` 二字面。独立切片 [`WO-ITEM-04-001-D`](./WO-ITEM-04-001-D.md) 只做 `SessionState` 四字面。本页状态不变。不得把 011 整页标 ready。
 
 ## 1. 功能与目标
 
