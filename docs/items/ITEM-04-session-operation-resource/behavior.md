@@ -18,6 +18,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-007-F` 已验收 Domain `preparation_input` write 意图：closed 四键 → 字面 `role`/`mediaType`。形状非法为 `RESOURCE_INVALID`。persist / body / Port 仍归后继。不得把 007 / 011 整页标 ready。
 
+`WO-ITEM-04-007-G` 只证明 Domain persist 记录：size `1..16777216`、`contentDigest=sha256Digest(source)`、字面 `json`/`session` retention。形状非法为 `RESOURCE_INVALID`。Store write 仍归后继。不得把 007 / 011 整页标 ready。
+
 `WO-ITEM-04-004-C` 已验收 Domain ProductFunction `begin` 意图：closed 七键 + 字面 `product_function`。形状非法为 `OPERATION_INVALID`。CAS / Clock / Port 仍归后继。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
