@@ -265,7 +265,7 @@ type FiniteStepCapabilityRef =
   | ExactRef<"pure-transform">;
 type FiniteStepOnError = "stop" | "continue_with_error" | "compensate"; // P0 Domain classifyFiniteStepOnErrorV1({ onError })；未知字面 SKILL_INVALID_MANIFEST
 interface FiniteSkillBinding {
-  from: { kind: "args" } | { kind: "step"; stepId: string };
+  from: { kind: "args" } | { kind: "step"; stepId: string }; // P0 Domain classifyFiniteStepBindingFromV1；未知 kind SKILL_INVALID_MANIFEST
   sourcePointer: string;
   targetPointer: string;
 }
@@ -593,3 +593,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-020`。后继 001 source walk。
 - **版本：** `1`。source I/O/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-20-023 Finite step binding-from domain（001-J）
+
+`WO-ITEM-20-001-J` 只拥有 `classifyFiniteStepBindingFromV1` 的 `args|step`。不实现 pointer 或 DAG。
+
+- **Surface：** `packages/sdk/src/skill/domain/binding-from.ts#classifyFiniteStepBindingFromV1`。无 public export。
+- **输入 / 输出：** closed `{ kind:"args" }` 或 `{ kind:"step", stepId }` → frozen 同形状。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-021`。后继 001 DAG。
+- **版本：** `1`。pointer/DAG/001 整页进入本切片为 breaking。
