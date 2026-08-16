@@ -1736,7 +1736,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-040 Preparation inspect ready（004-O）
 
-`WO-ITEM-04-004-O` 冻结 `inspectProductFunctionPreparation` 在 `finalize-preparation` 后投影 `ready`。facts 仍空。不实现 binding / callContext。
+`WO-ITEM-04-004-O` 已验收 `inspectProductFunctionPreparation` 在 `finalize-preparation` 后投影 `ready`。facts 仍空。不实现 binding / callContext。
 
 - **Surface：** 同一 `inspectProductFunctionPreparation`。无 public facade export。
 - **输入 / 输出：** closed `{ operationRef }` → frozen `{ outcome:"resume", stage:"ready", facts:[], operationRef, attemptRef }`。

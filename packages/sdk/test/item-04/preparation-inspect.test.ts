@@ -16,6 +16,7 @@ import { deriveOwnerNamespaceDigest, type RuntimeIdentity } from "../../src/kern
 import {
   createOperationApplicationService,
   type BeginProductFunctionPreparationInput,
+  type FinalizeProductFunctionPreparationInput,
   type InspectProductFunctionPreparationInput,
   type RecordProductFunctionPreparationStageInput,
 } from "../../src/session/application/operation-service.js";
@@ -25,7 +26,7 @@ import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 type FixtureCase = Readonly<{
   id: string;
-  operation: "preparation-inspect" | "preparation-inspect-follow";
+  operation: "preparation-inspect" | "preparation-inspect-follow" | "preparation-inspect-ready";
   input: Record<string, unknown>;
   expected: Readonly<{ result: "error"; code: string }>;
 }>;
@@ -48,6 +49,15 @@ type FollowFixture = Readonly<{
 const FOLLOW = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-inspect-follow.v1.json", import.meta.url), "utf8"),
 ) as FollowFixture;
+type ReadyFixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-050";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+const READY = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-inspect-ready.v1.json", import.meta.url), "utf8"),
+) as ReadyFixture;
 const SOURCE = readFileSync(
   new URL("../../src/session/application/operation-service.ts", import.meta.url),
   "utf8",
@@ -147,6 +157,20 @@ const MODEL = Object.freeze({
   }),
   stageIdempotencyKey: "pfp:stage-model:004-l",
 }) satisfies RecordProductFunctionPreparationStageInput;
+const FINALIZE = Object.freeze({
+  operationRef: Object.freeze({
+    kind: "operation" as const,
+    id: LEGAL_BEGIN.operationId,
+    revision: 6,
+  }),
+  attemptRef: Object.freeze({
+    kind: "attempt" as const,
+    id: LEGAL_BEGIN.attemptId,
+    revision: 5,
+  }),
+  expectedStage: "model_resolved" as const,
+  stageIdempotencyKey: "pfp:finalize:004-o",
+}) satisfies FinalizeProductFunctionPreparationInput;
 
 function digest(label: string): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(label).digest("hex")}`;
@@ -350,5 +374,66 @@ describe("WO-ITEM-04-004-L inspect multi-stage projection", () => {
     expect(result.attemptRef.revision).toBe(5);
     expect(harness.counts().clockCalls).toBe(0);
     expect(harness.counts().commitCalls).toBe(0);
+  });
+});
+
+describe("WO-ITEM-04-004-O inspect ready after finalize", () => {
+  it("ready fixture root and closed case order", () => {
+    expect(Object.keys(READY)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(READY.schemaVersion).toBe(1);
+    expect(READY.fixtureId).toBe("FX-ITEM-04-050");
+    expect(READY.contractVersion).toBe(1);
+    expect(READY.cases.map((row) => row.id)).toEqual(["extra-key"]);
+  });
+
+  it("ready extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.inspectProductFunctionPreparation(
+        READY.cases[0]?.input as unknown as InspectProductFunctionPreparationInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("inspects ready after finalize at revision 7", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    await harness.service.recordProductFunctionPreparationStage(STAGE);
+    await harness.service.recordProductFunctionPreparationStage(CONTRACTS);
+    await harness.service.recordProductFunctionPreparationStage(INPUT);
+    await harness.service.recordProductFunctionPreparationStage(MODEL);
+    const finalized = await harness.service.finalizeProductFunctionPreparation(FINALIZE);
+    harness.resetCounts();
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: finalized.committedOperationRef,
+    });
+    expect(result).toEqual({
+      outcome: "resume",
+      stage: "ready",
+      facts: [],
+      operationRef: finalized.committedOperationRef,
+      attemptRef: finalized.changedAttemptRef,
+    });
+    expect(result.operationRef.revision).toBe(7);
+    expect(result.attemptRef.revision).toBe(6);
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("still inspects model_resolved when finalize has not run", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    await harness.service.recordProductFunctionPreparationStage(STAGE);
+    await harness.service.recordProductFunctionPreparationStage(CONTRACTS);
+    await harness.service.recordProductFunctionPreparationStage(INPUT);
+    const last = await harness.service.recordProductFunctionPreparationStage(MODEL);
+    const result = await harness.service.inspectProductFunctionPreparation({
+      operationRef: last.committedOperationRef,
+    });
+    expect(result.stage).toBe("model_resolved");
+    expect(result.facts).toEqual([]);
   });
 });

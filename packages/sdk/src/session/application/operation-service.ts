@@ -107,7 +107,7 @@ export interface InspectProductFunctionPreparationInput {
 
 export interface ProductFunctionPreparationInspectReceipt {
   readonly outcome: "resume";
-  readonly stage: Exclude<ProductFunctionPreparationStageV1, "ready">;
+  readonly stage: ProductFunctionPreparationStageV1;
   readonly facts: readonly [];
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
@@ -1846,9 +1846,12 @@ export function createOperationApplicationService(input: Readonly<{
     for (const item of facts) {
       if (item.kind === "record-preparation-stage") stageFacts += 1;
     }
-    const stage = stageFacts <= 4 ? PREPARATION_INSPECT_STAGE_BY_FACTS[stageFacts] : undefined;
-    const prefixOk = facts.length === 2 + stageFacts &&
-      facts[0]?.kind === "prepare-operation" &&
+    const lastFact = facts[facts.length - 1];
+    const finalized = lastFact?.kind === "finalize-preparation";
+    const stage = finalized
+      ? "ready" as const
+      : stageFacts <= 4 ? PREPARATION_INSPECT_STAGE_BY_FACTS[stageFacts] : undefined;
+    const prefixOk = facts[0]?.kind === "prepare-operation" &&
       facts[1]?.kind === "prepare-attempt" &&
       operation.kind === "product_function" &&
       operation.state === "running" &&
@@ -1858,7 +1861,12 @@ export function createOperationApplicationService(input: Readonly<{
       attempt !== undefined &&
       attempt.state === "prepared" &&
       attempt.ordinal === 1 &&
-      attempt.revision === operation.ref.revision - 1;
+      attempt.revision === operation.ref.revision - 1 &&
+      (
+        finalized
+          ? facts.length === 7 && stageFacts === 4 && operation.ref.revision === 7 && attempt.revision === 6
+          : facts.length === 2 + stageFacts
+      );
     if (!prefixOk || stage === undefined) fail("RECONCILIATION_REQUIRED");
     return Object.freeze({
       outcome: "resume" as const,
