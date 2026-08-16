@@ -97,6 +97,18 @@ export interface ProductFunctionPreparationDeadlineCheckReceipt {
   readonly outcome: "active" | "expired";
 }
 
+export interface InspectProductFunctionPreparationInput {
+  readonly operationRef: ExactRef<"operation">;
+}
+
+export interface ProductFunctionPreparationInspectReceipt {
+  readonly outcome: "resume";
+  readonly stage: "operation_prepared";
+  readonly facts: readonly [];
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+}
+
 export interface MarkDispatchedInput {
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
@@ -231,6 +243,9 @@ export interface OperationCommandPort {
   checkProductFunctionPreparationDeadline(
     input: CheckProductFunctionPreparationDeadlineInput,
   ): Promise<ProductFunctionPreparationDeadlineCheckReceipt>;
+  inspectProductFunctionPreparation(
+    input: InspectProductFunctionPreparationInput,
+  ): Promise<ProductFunctionPreparationInspectReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
   settleAttempt(input: SettleAttemptInput): Promise<OperationMutationReceipt>;
@@ -1777,7 +1792,42 @@ export function createOperationApplicationService(input: Readonly<{
     return Object.freeze({ outcome: classified.value.outcome });
   });
 
+  const inspectProductFunctionPreparation = (
+    raw: InspectProductFunctionPreparationInput,
+  ): Promise<ProductFunctionPreparationInspectReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, ["operationRef"]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const current = await repositoryGet.call(repositoryValue, opRef.id);
+    if (!current) fail("OPERATION_NOT_FOUND");
+    const operation = current.record.operation;
+    const facts = current.record.commandFacts;
+    const attempt = operation.attempts[0];
+    if (
+      operation.kind !== "product_function" ||
+      operation.state !== "running" ||
+      operation.ref.revision !== 2 ||
+      operation.ref.id !== opRef.id ||
+      operation.ref.revision !== opRef.revision ||
+      facts.length !== 2 ||
+      facts[0]?.kind !== "prepare-operation" ||
+      facts[1]?.kind !== "prepare-attempt" ||
+      attempt === undefined ||
+      attempt.state !== "prepared" ||
+      attempt.ordinal !== 1
+    ) {
+      fail("RECONCILIATION_REQUIRED");
+    }
+    return Object.freeze({
+      outcome: "resume" as const,
+      stage: "operation_prepared" as const,
+      facts: Object.freeze([]) as readonly [],
+      operationRef: Object.freeze({ ...operation.ref }),
+      attemptRef: Object.freeze({ kind: "attempt" as const, id: attempt.id, revision: attempt.revision }),
+    });
+  });
+
   return Object.freeze({ prepare, prepareAttempt, beginProductFunctionPreparation, checkProductFunctionPreparationDeadline,
-    markDispatched, markReceiving, settleAttempt,
+    inspectProductFunctionPreparation, markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, retryAsNewOperation, get, list, replayTerminal });
 }

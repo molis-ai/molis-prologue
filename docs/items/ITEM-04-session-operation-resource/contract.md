@@ -1659,7 +1659,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-033 Preparation inspect application（004-H）
 
-`WO-ITEM-04-004-H` 冻结 `inspectProductFunctionPreparation`：读 004-F 记录，投影 `operation_prepared` 空 facts。不实现 callContext / recordStage。
+`WO-ITEM-04-004-H` 已验收 `inspectProductFunctionPreparation`：读 004-F 记录，投影 `operation_prepared` 空 facts。不实现 callContext / recordStage。
 
 - **Surface：** `packages/sdk/src/session/application/operation-service.ts#inspectProductFunctionPreparation`。加入 `OperationCommandPort`。无 public facade export。
 - **输入 / 输出：** closed `{ operationRef }` → frozen `{ outcome:"resume", stage:"operation_prepared", facts:[], operationRef, attemptRef }`。
