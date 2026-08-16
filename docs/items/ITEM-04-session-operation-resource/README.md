@@ -47,7 +47,7 @@
 | 8R | [WO-ITEM-04-004-R](./work-orders/WO-ITEM-04-004-R.md) | `ready` | `done` |
 | 8S | [WO-ITEM-04-004-S](./work-orders/WO-ITEM-04-004-S.md) | `ready` | `done` |
 | 8T | [WO-ITEM-04-004-T](./work-orders/WO-ITEM-04-004-T.md) | `ready` | `done` |
-| 8U | [WO-ITEM-04-004-U](./work-orders/WO-ITEM-04-004-U.md) | `ready` | `ready` |
+| 8U | [WO-ITEM-04-004-U](./work-orders/WO-ITEM-04-004-U.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -139,7 +139,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-004-T` 已 `ready / done / accepted`：Application checkDeadline 前缀扩到 004-L 的 `0..4` 条 stage fact，started 仍取 begin Clock。focused 13/13（含 004-G 6/6），`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-057`。不 persist total。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-004-U` 已冻 `ready / ready`：Application recordStage 把 004-J fingerprint payload 写入 command fact。inspect `facts` 仍空。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-004-U` 已 `ready / done / accepted`：Application recordStage 把 004-J fingerprint payload 写入 command fact。focused stage-cas 15/15，004-P 6/6，inspect 21/21，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-058`。inspect `facts` 仍空。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

@@ -24,7 +24,7 @@ import { createLeaseStoreKernel } from "../../src/storage/lease-store.js";
 
 type FixtureCase = Readonly<{
   id: string;
-  operation: "preparation-stage-cas" | "preparation-stage-follow";
+  operation: "preparation-stage-cas" | "preparation-stage-follow" | "preparation-stage-payload";
   input: Record<string, unknown>;
   expected: Readonly<{ result: "error"; code: string }>;
 }>;
@@ -44,9 +44,18 @@ type FollowFixture = Readonly<{
   contractVersion: 1;
   cases: readonly FixtureCase[];
 }>;
+type PayloadFixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-04-058";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
 const FOLLOW = JSON.parse(
   readFileSync(new URL("../fixtures/item-04/preparation-stage-follow.v1.json", import.meta.url), "utf8"),
 ) as FollowFixture;
+const PAYLOAD = JSON.parse(
+  readFileSync(new URL("../fixtures/item-04/preparation-stage-payload.v1.json", import.meta.url), "utf8"),
+) as PayloadFixture;
 const SERVICE_SOURCE = readFileSync(
   new URL("../../src/session/application/operation-service.ts", import.meta.url),
   "utf8",
@@ -372,5 +381,82 @@ describe("WO-ITEM-04-004-K recordStage follow-on edges", () => {
     expect(error).toMatchObject({ code: "RECONCILIATION_REQUIRED" });
     expect(harness.counts().clockCalls).toBe(0);
     expect(harness.counts().commitCalls).toBe(0);
+  });
+});
+
+describe("WO-ITEM-04-004-U recordStage fact payload", () => {
+  it("payload fixture root and closed case order", () => {
+    expect(Object.keys(PAYLOAD)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(PAYLOAD.schemaVersion).toBe(1);
+    expect(PAYLOAD.fixtureId).toBe("FX-ITEM-04-058");
+    expect(PAYLOAD.contractVersion).toBe(1);
+    expect(PAYLOAD.cases.map((row) => row.id)).toEqual(["extra-key"]);
+  });
+
+  it("payload extra-key is OPERATION_INVALID with zero Clock and commit", async () => {
+    const harness = makeHarness();
+    const error = await captureError(() =>
+      harness.service.recordProductFunctionPreparationStage(
+        PAYLOAD.cases[0]?.input as unknown as RecordProductFunctionPreparationStageInput,
+      ),
+    );
+    expect(error).toMatchObject({ code: "OPERATION_INVALID" });
+    expect(harness.counts().clockCalls).toBe(0);
+    expect(harness.counts().commitCalls).toBe(0);
+  });
+
+  it("persists the 004-J fingerprint payload on the first stage fact", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    const staged = await harness.service.recordProductFunctionPreparationStage(STAGE);
+    const stored = await harness.repository.get(LEGAL_BEGIN.operationId);
+    const fact = stored?.record.commandFacts[2];
+    expect(fact?.kind).toBe("record-preparation-stage");
+    expect(fact?.payload).toEqual({
+      currentStage: STAGE.currentStage,
+      nextStage: STAGE.nextStage,
+      fact: STAGE.fact,
+    });
+    expect(Object.isFrozen(fact?.payload)).toBe(true);
+    const inspected = await harness.service.inspectProductFunctionPreparation({
+      operationRef: staged.committedOperationRef,
+    });
+    expect(inspected.outcome).toBe("resume");
+    if (inspected.outcome !== "resume") return;
+    expect(inspected.facts).toEqual([]);
+  });
+
+  it("persists payload on all four stage facts", async () => {
+    const harness = makeHarness();
+    await harness.service.beginProductFunctionPreparation(LEGAL_BEGIN);
+    await harness.service.recordProductFunctionPreparationStage(STAGE);
+    await harness.service.recordProductFunctionPreparationStage(CONTRACTS);
+    await harness.service.recordProductFunctionPreparationStage(INPUT);
+    const last = await harness.service.recordProductFunctionPreparationStage(MODEL);
+    const stored = await harness.repository.get(LEGAL_BEGIN.operationId);
+    const stageFacts = stored?.record.commandFacts.filter((item) => item.kind === "record-preparation-stage");
+    expect(stageFacts).toHaveLength(4);
+    expect(stageFacts?.map((item) => item.payload)).toEqual([
+      { currentStage: STAGE.currentStage, nextStage: STAGE.nextStage, fact: STAGE.fact },
+      { currentStage: CONTRACTS.currentStage, nextStage: CONTRACTS.nextStage, fact: CONTRACTS.fact },
+      { currentStage: INPUT.currentStage, nextStage: INPUT.nextStage, fact: INPUT.fact },
+      { currentStage: MODEL.currentStage, nextStage: MODEL.nextStage, fact: MODEL.fact },
+    ]);
+    const inspected = await harness.service.inspectProductFunctionPreparation({
+      operationRef: last.committedOperationRef,
+    });
+    expect(inspected.outcome).toBe("resume");
+    if (inspected.outcome !== "resume") return;
+    expect(inspected.facts).toEqual([]);
+    expect(inspected.stage).toBe("model_resolved");
+  });
+
+  it("source writes stage payload without reading fingerprint bytes", () => {
+    expect(SERVICE_SOURCE).toContain("fact: proposed.value.fact");
+    expect(REPOSITORY_SOURCE).toContain("copyStagePayload");
+    expect(REPOSITORY_SOURCE).toContain("copyFinalizeBindingPayload");
+    expect(SERVICE_SOURCE).not.toContain("function/domain");
+    expect(SERVICE_SOURCE).not.toContain("Date.now");
+    expect(SERVICE_SOURCE).not.toContain("adapters/");
   });
 });

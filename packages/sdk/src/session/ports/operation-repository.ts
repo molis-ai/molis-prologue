@@ -22,8 +22,10 @@ import {
   readClosedDataObject,
   snapshotHas,
   snapshotValue,
+  copyExactRefForDomain,
   validateAttemptRef,
 } from "../domain/attempt.js";
+import { classifyProductFunctionPreparationStageEdgeV1 } from "../domain/preparation-stage-edge.js";
 import {
   copyOperationRecordForDomain,
   type OperationRecordV1,
@@ -61,6 +63,38 @@ export interface OperationPreparationFinalizeBindingPayloadV1 {
   readonly preparedFingerprint: `sha256:${string}`;
 }
 
+export type OperationPreparationStageFactV1 =
+  | Readonly<{
+      readonly kind: "function_bundle";
+      readonly ref: ExactRef<"frozen-resource-bundle">;
+      readonly receiptDigest: `sha256:${string}`;
+    }>
+  | Readonly<{
+      readonly kind: "contract_bundle";
+      readonly ref: ExactRef<"frozen-resource-bundle">;
+      readonly receiptDigest: `sha256:${string}`;
+    }>
+  | Readonly<{
+      readonly kind: "input_resource";
+      readonly ref: ExactRef<"result-resource">;
+      readonly receiptDigest: `sha256:${string}`;
+    }>
+  | Readonly<{
+      readonly kind: "model_resolution";
+      readonly ref: ExactRef<"model-resolution-receipt">;
+      readonly receiptDigest: `sha256:${string}`;
+    }>;
+
+export interface OperationPreparationStagePayloadV1 {
+  readonly currentStage: "operation_prepared" | "function_frozen" | "contracts_frozen" | "input_persisted";
+  readonly nextStage: "function_frozen" | "contracts_frozen" | "input_persisted" | "model_resolved";
+  readonly fact: OperationPreparationStageFactV1;
+}
+
+export type OperationCommandFactPayloadV1 =
+  | OperationPreparationFinalizeBindingPayloadV1
+  | OperationPreparationStagePayloadV1;
+
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
   readonly commandId: `sha256:${string}`;
@@ -70,7 +104,7 @@ export interface OperationCommandFactV1 {
   readonly committedOperationRef: ExactRef<"operation">;
   readonly changedAttemptRef?: ExactRef<"attempt">;
   readonly eventIntent?: CanonicalEventIntentV1;
-  readonly payload?: OperationPreparationFinalizeBindingPayloadV1;
+  readonly payload?: OperationCommandFactPayloadV1;
 }
 
 export interface OperationStoredRecordV1 {
@@ -272,6 +306,74 @@ function copyFinalizeBindingPayload(
   });
 }
 
+function copyStageFact(input: unknown): OperationPreparationStageFactV1 | undefined {
+  const snapshot = readClosedDataObject(input, ["kind", "ref", "receiptDigest"]);
+  if (!snapshot) return undefined;
+  const kind = snapshotValue(snapshot, "kind");
+  const receiptDigest = snapshotValue(snapshot, "receiptDigest");
+  if (!isDigest(receiptDigest)) return undefined;
+  if (kind === "function_bundle" || kind === "contract_bundle") {
+    const ref = copyExactRefForDomain(snapshotValue(snapshot, "ref"), "frozen-resource-bundle");
+    if (!ref) return undefined;
+    return Object.freeze({ kind, ref, receiptDigest });
+  }
+  if (kind === "input_resource") {
+    const ref = copyExactRefForDomain(snapshotValue(snapshot, "ref"), "result-resource");
+    if (!ref) return undefined;
+    return Object.freeze({ kind, ref, receiptDigest });
+  }
+  if (kind === "model_resolution") {
+    const ref = copyExactRefForDomain(snapshotValue(snapshot, "ref"), "model-resolution-receipt");
+    if (!ref) return undefined;
+    return Object.freeze({ kind, ref, receiptDigest });
+  }
+  return undefined;
+}
+
+function copyStagePayload(
+  input: unknown,
+): OperationPreparationStagePayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, ["currentStage", "nextStage", "fact"]);
+  if (!snapshot) return undefined;
+  const currentStage = snapshotValue(snapshot, "currentStage");
+  const nextStage = snapshotValue(snapshot, "nextStage");
+  const fact = copyStageFact(snapshotValue(snapshot, "fact"));
+  if (!fact) return undefined;
+  const edge = classifyProductFunctionPreparationStageEdgeV1(Object.freeze({
+    currentStage,
+    nextStage,
+    factKind: fact.kind,
+  }));
+  if (edge.status !== "ok") return undefined;
+  if (
+    edge.value.currentStage !== "operation_prepared" &&
+    edge.value.currentStage !== "function_frozen" &&
+    edge.value.currentStage !== "contracts_frozen" &&
+    edge.value.currentStage !== "input_persisted"
+  ) {
+    return undefined;
+  }
+  if (
+    edge.value.nextStage !== "function_frozen" &&
+    edge.value.nextStage !== "contracts_frozen" &&
+    edge.value.nextStage !== "input_persisted" &&
+    edge.value.nextStage !== "model_resolved"
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    currentStage: edge.value.currentStage,
+    nextStage: edge.value.nextStage,
+    fact,
+  });
+}
+
+function copyCommandFactPayload(
+  input: unknown,
+): OperationCommandFactPayloadV1 | undefined {
+  return copyFinalizeBindingPayload(input) ?? copyStagePayload(input);
+}
+
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {
   return typeof input === "string" && (COMMAND_KINDS as readonly string[]).includes(input);
 }
@@ -352,7 +454,7 @@ function copyFact(input: unknown): OperationCommandFactV1 | undefined {
     : undefined;
   const hasPayload = snapshotHas(snapshot, "payload");
   const payload = hasPayload
-    ? copyFinalizeBindingPayload(snapshotValue(snapshot, "payload"))
+    ? copyCommandFactPayload(snapshotValue(snapshot, "payload"))
     : undefined;
   if (
     schemaVersion !== 1 ||

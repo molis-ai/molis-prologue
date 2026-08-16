@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-U` / `CTR-ITEM-04-048` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 `recordProductFunctionPreparationStage`：把 004-J 已写入 fingerprint 的 `{ currentStage, nextStage, fact }` 原样写入 `record-preparation-stage` command fact `payload`。**不覆盖** inspect 投影、persist total、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-J` / `004-K` / `004-P` / `WO-ITEM-05-007-V` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` inspect `facts` 投影 | **out of scope**（对标 004-P→004-Q，归后继） |
 | `04` persist total / callContext / 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不从 fingerprint 反解。inspect `facts` 仍空。
+**最终验收：`ACCEPT`。** focused stage-cas 15/15（含 004-J/K 回归）；004-P 6/6；inspect 21/21；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不从 fingerprint 反解。inspect `facts` 仍空。不 persist total。
 
 ## 1. 功能与目标
 

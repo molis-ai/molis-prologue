@@ -66,6 +66,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-T` 已验收 Application checkDeadline 后继 stage 前缀：`0..4` 条 `record-preparation-stage` 后仍可 check；started 取 begin fact Clock。finalize / fail 为 `RECONCILIATION_REQUIRED`。不 persist total。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
+`WO-ITEM-04-004-U` 已验收 Application recordStage fact payload：004-J fingerprint 三元组写入 `record-preparation-stage` fact。get 后仍在。inspect `facts` 仍空。004-P finalize payload 不变。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-04-001 | Happy path | Runtime-derived owner创建encrypted/ephemeral Session、typed Operation、Attempt、大结果 | pure Session core先产出active revision-1 immutable record；encrypted绑定opaque SecureContent ref、ephemeral无key ref；P0 projection固定title absent/tags[]/favorite=false；terminal/resource/usage各由自身aggregate原子提交，producer随后提供immutable safe event intent，ACT-005 eventual journal sequence可精确关联且滞后不回滚business fact；正文只在resource |

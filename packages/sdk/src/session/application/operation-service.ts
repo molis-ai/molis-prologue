@@ -2067,7 +2067,7 @@ export function createOperationApplicationService(input: Readonly<{
       );
     if (!prefixOk || stage === undefined) fail("RECONCILIATION_REQUIRED");
     const payload = lastFact?.payload;
-    const binding = finalized && payload
+    const binding = finalized && payload && "bindingDigest" in payload
       ? Object.freeze({
           bindingDigest: payload.bindingDigest,
           preparedFingerprint: payload.preparedFingerprint,
@@ -2199,6 +2199,11 @@ export function createOperationApplicationService(input: Readonly<{
         acceptedClock: Object.freeze({ ...acceptedClock }),
         committedOperationRef: Object.freeze({ ...proposed.value.after.ref }),
         changedAttemptRef,
+        payload: Object.freeze({
+          currentStage: derivedCurrent,
+          nextStage: proposed.value.preparationStage,
+          fact: proposed.value.fact,
+        }),
       });
       const committed = await guard.commit(Object.freeze({
         schemaVersion: 1 as const,
