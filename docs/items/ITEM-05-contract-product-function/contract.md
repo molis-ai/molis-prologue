@@ -845,6 +845,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-019 | prepare-command domain（007-B） | closed `{ ownerNamespaceDigest, sessionRef, functionRef, inputValueFingerprint, inputValidationReceiptDigest }` → frozen `{ commandFingerprint }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-022`；后继 007 prepare | `1`；prepare / Ports / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-020 | prepare-subkey domain（007-C） | closed `{ prepareKeyDigest, label }` → frozen `{ subkey }`；11 label | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-023`；后继 007 prepare | `1`；prepare / Ports / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-021 | prepare-deadline domain（007-D） | closed `{ operationId, attemptId, startedAtMonotonicMs, expiresAtMonotonicMs, clockFingerprint }` → frozen `{ operationDeadlineDigest }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-024`；后继 007 prepare | `1`；prepare / Ports / 007 整页 / `operationTotalMs` 进入本切片为 breaking |
+| CTR-ITEM-05-022 | prepared-input receipt domain（007-E） | closed 七键 → frozen `{ preparedInputResourceReceiptDigest }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-025`；后继 007 prepare | `1`；prepare / Resource persist / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -913,6 +914,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** `FUNCTION_PREPARE_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-05-024`。后继 007 prepare。
 - **版本：** `1`。prepare / Ports / 007 整页 / `operationTotalMs` 进入本切片为 breaking。
+
+### CTR-ITEM-05-022 Prepared-input receipt domain（007-E）
+
+`WO-ITEM-05-007-E` 只拥有 `digestProductFunctionPreparedInputResourceReceiptV1` 的 §4.7 receipt 预像。不实现 Resource persist、Ports 或 007 整页。
+
+- **Surface：** `packages/sdk/src/function/domain/prepare-input-receipt.ts#digestProductFunctionPreparedInputResourceReceiptV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen `{ preparedInputResourceReceiptDigest }`。
+- **稳定错误：** `FUNCTION_PREPARE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-05-025`。后继 007 prepare。
+- **版本：** `1`。prepare / Resource persist / 007 整页进入本切片为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 

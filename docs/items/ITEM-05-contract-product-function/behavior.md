@@ -14,6 +14,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-D` 已验收 Domain prepare-deadline 预像：closed `{ operationId, attemptId, startedAtMonotonicMs, expiresAtMonotonicMs, clockFingerprint }` → `operationDeadlineDigest`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。prepare / Ports / Host Clock 仍归 007。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-E` 只证明 Domain prepared-input receipt 预像：closed 七键 → `preparedInputResourceReceiptDigest`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。Resource persist / Ports / Host 仍归 007。不得把 007 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-05-001 | Happy path | valid input→prepare→run→valid structured output | one Operation/Attempt；typed/result resource、exact refs、usage、validation lineage 同步可查 |
