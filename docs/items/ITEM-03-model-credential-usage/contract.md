@@ -1139,6 +1139,16 @@ export interface ModelOptionResolutionReceipt {
   readonly unsupportedFields: readonly string[];
 }
 
+### CTR-ITEM-03-016 Empty-tools option preflight（010-A）
+
+`WO-ITEM-03-010-A` 只拥有纯 Domain `preflightModelCallOptionsV1`。不创建 Operation，不调用 ITEM-14，不实现 transport。
+
+- **Surface：** `packages/sdk/src/model/domain/model-call.ts#preflightModelCallOptionsV1`。无 public export。
+- **输入 / 输出：** closed options + 空 `toolDefinitions` + Model/adapter capability → frozen `ModelOptionResolutionReceipt`。空 tools 的 effective `toolChoice` 固定 `{kind:"none"}`，`parallelToolCalls=false`。
+- **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_OPTION_UNSUPPORTED`、`MODEL_TOOL_CHOICE_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-03-016` Domain 行。后继 010 application。
+- **版本：** `1`。非空 Tool 或 dispatch 进入本切片为 breaking。
+
 export interface ModelCallStartInput<T> {
   readonly sessionRef: ExactRef<"session">;
   readonly resolution: ModelResolutionReceipt;
