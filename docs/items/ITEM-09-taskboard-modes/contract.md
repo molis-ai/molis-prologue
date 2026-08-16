@@ -132,7 +132,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 ## CTR-ITEM-09-010 Board failure policy domain（001-A）
 
-`WO-ITEM-09-001-A` 只拥有 `classifyBoardFailurePolicyV1` 的三字面。不实现 DAG 或 node 边。
+`WO-ITEM-09-001-A` 已验收 `classifyBoardFailurePolicyV1` 的三字面。不实现 DAG 或 node 边。
 
 - **Surface：** `packages/sdk/src/taskboard/domain/failure-policy.ts#classifyBoardFailurePolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ failurePolicy }` → frozen `{ failurePolicy }`。
