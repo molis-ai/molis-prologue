@@ -11,7 +11,9 @@
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
+**不可开始开发。** 不得标 `ready/ready`。完整 ACT-007 含 AskUser Pending 与 observation persist。
+
+独立切片 [`WO-ITEM-14-007-A`](./WO-ITEM-14-007-A.md) 只做纯 Domain 输出放置。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 13-004 / 08-004 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

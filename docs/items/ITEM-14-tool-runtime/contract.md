@@ -391,3 +391,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `TOOL_SCHEDULE_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-14-010`。后继 004 scheduler。
 - **版本：** `1`。dispatch/Host/004 整页进入本切片为 breaking。
+
+## CTR-ITEM-14-017 Output placement domain（007-A）
+
+`WO-ITEM-14-007-A` 只拥有 `classifyToolOutputPlacementV1` 的 inline/resource 判定。不实现 AskUser 或 Resource persist。
+
+- **Surface：** `packages/sdk/src/tool/domain/output-placement.ts#classifyToolOutputPlacementV1`。无 public export。
+- **输入 / 输出：** closed `{ kind, bytes, schemaOk, redacted }` → frozen `{ placement }`。
+- **稳定错误：** `TOOL_OUTPUT_PLACEMENT_INVALID`、`TOOL_OUTPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-14-011`。后继 007 projector。
+- **版本：** `1`。AskUser/persist/007 整页进入本切片为 breaking。
