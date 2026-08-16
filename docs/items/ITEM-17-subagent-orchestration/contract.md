@@ -159,6 +159,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 **Precise accepted unblock：** 当前只冻结上述owner与不变量；现有`SubagentSnapshot`/`PreparedSubagent`/`ParentLink` shape不能作为permission-current implementation source。ITEM-07当前source已把root `AgentResolutionReceipt.ref`收敛为composition locator，receipt不含candidate/current，但其WO仍是`incomplete/blocked`；进入exact child Contract前仍必须依次accepted：(a) ITEM-07 child requested-narrowing composition binding exact关联ParentLink/assignment；(b) ITEM-08 exact root current read；(c) ITEM-17让ParentLink exact定位authoritative parent context；(d) ITEM-08/17 child `agent-run`存在性、一对一生命周期与startup eligibility，明确只有`subagent-run`写current；(e) ITEM-20逐mode INLINE/FORK/finite/standalone locator与owner；(f) ITEM-12 exact before/after read Port和expected lifecycle stale error；(g) 如启用P1 nested child，由ITEM-17另行冻结bounds/cycle/overflow。完成前不得冻结DTO/Port版本、stable errors、codec、relation revision数值范围、fixture、产品文件allowlist或test argv。
 
+## CTR-ITEM-17-019 Worker lease-state domain（001-A）
+
+`WO-ITEM-17-001-A` 只拥有 `classifyWorkerLeaseStateV1` 的三字面。不实现 lease persist 或 fence。
+
+- **Surface：** `packages/sdk/src/subagent/domain/lease-state.ts#classifyWorkerLeaseStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-013`。后继 006 worker lease。
+- **版本：** `1`。lease persist/fence/001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -295,7 +305,7 @@ interface WorkerLeaseReceipt {
   workerRef: ExactRef<"worker">;
   fence: number;
   expiresAt: string;
-  state: "active" | "released" | "lost";
+  state: "active" | "released" | "lost"; // P0 Domain classifyWorkerLeaseStateV1({ state })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
   replayed: boolean;
 }
 interface WorkerRenewCommand {

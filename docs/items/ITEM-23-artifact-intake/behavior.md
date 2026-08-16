@@ -4,7 +4,7 @@
 
 Artifact publication 为 `draft → published → archived`，只能由明确 mutation 产生新 revision；Candidate 为 `proposed → promoted | rejected`；MutationIntent 为 `prepared → confirmed | expired | superseded`。没有隐式 confirm。ContextSource revision/binding 状态归 ITEM-32。
 
-`WO-ITEM-23-001-C` 只证明 Domain `publication`：`draft|published|archived`。未知字面为 `ARTIFACT_SCHEMA_INVALID`。转移表 / persist 仍归 001-A / 003。
+`WO-ITEM-23-001-C` 已验收 Domain `publication`：`draft|published|archived`。未知字面为 `ARTIFACT_SCHEMA_INVALID`。转移表 / persist 仍归 001-A / 003。
 
 ### BEH-ITEM-23-001 — happy path
 

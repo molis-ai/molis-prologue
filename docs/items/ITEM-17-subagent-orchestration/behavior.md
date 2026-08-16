@@ -1,5 +1,7 @@
 # ITEM-17 Subagent 与编排行为
 
+`WO-ITEM-17-001-A` 只证明 Domain worker lease `state`：`active|released|lost`。未知字面为 `SUBAGENT_ASSIGNMENT_INVALID`。lease persist / fence 仍归 001 整页 / 006。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。

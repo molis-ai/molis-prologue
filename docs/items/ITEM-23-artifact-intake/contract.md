@@ -109,7 +109,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 ### CTR-ITEM-23-013 Artifact publication domain（001-C）
 
-`WO-ITEM-23-001-C` 只拥有 `classifyArtifactPublicationV1` 的三字面。不实现转移表或 persist。
+`WO-ITEM-23-001-C` 已验收 `classifyArtifactPublicationV1` 的三字面。不实现转移表或 persist。
 
 - **Surface：** `packages/sdk/src/artifact/domain/publication.ts#classifyArtifactPublicationV1`。无 public export。
 - **输入 / 输出：** closed `{ publication }` → frozen `{ publication }`。

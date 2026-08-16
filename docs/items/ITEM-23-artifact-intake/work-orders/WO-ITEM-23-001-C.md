@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-23` / `ACT-ITEM-23-001` 切片 `23-001-C` / `CTR-ITEM-23-013` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | 纯 Domain `classifyArtifactPublicationV1`：闭集 `{ publication }`。**不覆盖** `draft→published→archived` 转移、001-A registry、001-B type |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-23-003 错误表 |
@@ -22,7 +22,9 @@
 | `03` 001-A extensible type registry / 001-B built-in DTO | **out of scope** |
 | `04` 10-002 / 08-004 / 23-001-A 整页 | **out of scope** |
 
-**不可开始** 001-A / 001-B 整页。本页只冻 `publication` 同步分类。不发明转移或 persist。
+**最终验收：`ACCEPT`。** focused 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001-A / 001-B 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现转移表 / persist / type registry。不得把 001-A / 001-B 整页或 10-002 / 08-004 标 ready。未知字面与 extra-key 只发 `ARTIFACT_SCHEMA_INVALID`。
 
 ## 1. 功能与目标
 
