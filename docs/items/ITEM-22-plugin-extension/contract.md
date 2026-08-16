@@ -89,7 +89,7 @@ type PluginLifecycleState =
   | "enabled"
   | "disabled"
   | "uninstalled"
-  | "reconciliation-required";
+  | "reconciliation-required"; // P0 Domain classifyPluginLifecycleStateV1({ state })；未知字面 PLUGIN_INVALID_MANIFEST
 
 interface PluginFacade {
   inspect(input: PluginInspectInput): Promise<PluginInspection>;
@@ -157,3 +157,13 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-010`。后继 001-A setup report。
 - **版本：** `1`。Host 注入/fingerprint/001-A 整页进入本切片为 breaking。
+
+## CTR-ITEM-22-015 Plugin lifecycle-state domain（001-F）
+
+`WO-ITEM-22-001-F` 只拥有 `classifyPluginLifecycleStateV1` 的五字面。不实现转移表或 Host 注入。
+
+- **Surface：** `packages/sdk/src/plugin/domain/lifecycle-state.ts#classifyPluginLifecycleStateV1`。无 public export。
+- **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
+- **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-22-011`。后继 001-A lifecycle reducer。
+- **版本：** `1`。转移表/Host 注入/001-A 整页进入本切片为 breaking。

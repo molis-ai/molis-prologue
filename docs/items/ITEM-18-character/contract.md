@@ -119,7 +119,7 @@ Runtime 必须提供 immutable `default | worker | explorer` 三个 versioned ex
 
 ## CTR-ITEM-18-017 Executor kind domain（001-D）
 
-`WO-ITEM-18-001-D` 只拥有 `classifyExecutorKindV1` 的二字面。不实现 resolution 或 fingerprint。
+`WO-ITEM-18-001-D` 已验收 `classifyExecutorKindV1` 的二字面。不实现 resolution 或 fingerprint。
 
 - **Surface：** `packages/sdk/src/character/domain/executor-kind.ts#classifyExecutorKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。

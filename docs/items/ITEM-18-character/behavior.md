@@ -6,7 +6,7 @@
 
 `WO-ITEM-18-001-C` 已验收 Domain binding `availability`：`available|missing|disabled|stale|denied`。未知字面为 `CHARACTER_INPUT_INVALID`。binding persist / fingerprint 仍归 001 整页。
 
-`WO-ITEM-18-001-D` 只证明 Domain executor `kind`：`character|default`。未知字面为 `CHARACTER_INPUT_INVALID`。resolution / fingerprint 仍归 001 整页。
+`WO-ITEM-18-001-D` 已验收 Domain executor `kind`：`character|default`。未知字面为 `CHARACTER_INPUT_INVALID`。resolution / fingerprint 仍归 001 整页。
 
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 
