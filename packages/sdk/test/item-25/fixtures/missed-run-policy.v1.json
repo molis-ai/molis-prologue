@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-25-011",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "skip",
+      "operation": "missed-run-policy",
+      "input": { "missedRunPolicy": "skip" },
+      "expected": { "status": "ok", "missedRunPolicy": "skip" }
+    },
+    {
+      "id": "run_latest",
+      "operation": "missed-run-policy",
+      "input": { "missedRunPolicy": "run_latest" },
+      "expected": { "status": "ok", "missedRunPolicy": "run_latest" }
+    },
+    {
+      "id": "catch_up_bounded",
+      "operation": "missed-run-policy",
+      "input": { "missedRunPolicy": "catch_up_bounded" },
+      "expected": { "status": "ok", "missedRunPolicy": "catch_up_bounded" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "missed-run-policy",
+      "input": { "missedRunPolicy": "catch-up" },
+      "expected": { "status": "error", "code": "SCHEDULE_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "missed-run-policy",
+      "input": { "missedRunPolicy": "skip", "grant": true },
+      "expected": { "status": "error", "code": "SCHEDULE_INVALID" }
+    }
+  ]
+}

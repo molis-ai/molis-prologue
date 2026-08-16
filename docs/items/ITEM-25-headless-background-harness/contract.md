@@ -138,7 +138,7 @@ Runtime shutdown 必须先停止 timer 与新 tick；未消费 tick 不 catch up
 
 ## CTR-ITEM-25-017 Missed-run policy domain（001-A）
 
-`WO-ITEM-25-001-A` 只拥有 `classifyMissedRunPolicyV1` 的三字面。不实现 maxRuns、oldest-first、cron、tzdb 或 TickId。
+`WO-ITEM-25-001-A` 已验收 `classifyMissedRunPolicyV1` 的三字面。不实现 maxRuns、oldest-first、cron、tzdb 或 TickId。
 
 - **Surface：** `packages/sdk/src/headless/domain/missed-run-policy.ts#classifyMissedRunPolicyV1`。无 public export。
 - **输入 / 输出：** closed `{ missedRunPolicy }` → frozen `{ missedRunPolicy }`。

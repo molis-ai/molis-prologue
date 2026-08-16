@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-25` / `ACT-ITEM-25-001` 切片 `25-001-A` / `CTR-ITEM-25-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `V1.x` |
 | 覆盖 | 纯 Domain `classifyMissedRunPolicyV1`：闭集 `{ missedRunPolicy }`。**不覆盖** maxRuns、oldest-first、cron、tzdb、TickId、DST |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-25-003 / 010 |
@@ -22,7 +22,9 @@
 | `03` 5-field cron / tzdb / TickId hash | **out of scope** |
 | `04` 25-001 / 25-005 / 10-002 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 / 005 整页。本页只冻 missed-run 字面分类。不发明 cron tokenizer、tzdb 或 TickId hash。
+**最终验收：`ACCEPT`。** focused 8/8；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 / 005 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 maxRuns / oldest-first / cron / tzdb / TickId。不得把 001 / 005 / 10-002 / 08-004 整页标 ready。未知字面一律 `SCHEDULE_INVALID`，不发明 `SCHEDULE_POLICY_INVALID`。`catch_up_bounded` 只是字面，不读 `maxRuns`。
 
 ## 1. 功能与目标
 
