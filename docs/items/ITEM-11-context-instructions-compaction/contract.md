@@ -262,3 +262,13 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 - **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-11-010`。后继 001 builder。
 - **版本：** `1`。reduce/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-11-016 Context provenance-kind domain（001-C）
+
+`WO-ITEM-11-001-C` 只拥有 `classifyContextProvenanceKindV1` 的五字面。不实现 reduce、builder 或 fingerprint。
+
+- **Surface：** `packages/sdk/src/agent/domain/provenance-kind.ts#classifyContextProvenanceKindV1`。无 public export。
+- **输入 / 输出：** closed `{ provenanceKind }` → frozen `{ provenanceKind }`。
+- **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-11-011`。后继 001-A reduce。
+- **版本：** `1`。reduce/fingerprint/001 整页进入本切片为 breaking。

@@ -6,6 +6,8 @@
 
 `WO-ITEM-11-001-B` 已验收 Domain `classification`：`system|private|untrusted|public`。未知字面为 `CONTEXT_PACK_INPUT_INVALID`。builder / fingerprint 仍归 001 整页。
 
+`WO-ITEM-11-001-C` 只证明 Domain `provenanceKind`：`explicit-resource|authorized-root|memory|transcript|rule`。未知字面为 `CONTEXT_PACK_INPUT_INVALID`。reduce / fingerprint 仍归 001。
+
 | BEH-ITEM-11-001 | valid refs/revision/budget构建pack | entries按冻结tiers/order；fingerprint确定；optional omissions安全有界；正文resource-only |
 | BEH-ITEM-11-002 | invalid rule、越root glob、stale/unauthorized ref、manual未请求 | fail closed且unauthorized content read=0；manual不注入；Policy hard deny不受影响 |
 | BEH-ITEM-11-003 | discovery/summarizer timeout/cancel | 停止后续read/model；pack/compaction commit=0；旧Session可用；已发生model usage保留receipt |
