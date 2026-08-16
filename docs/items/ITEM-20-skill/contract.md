@@ -284,7 +284,7 @@ interface SkillRegisterInput {
   manifest: SkillManifest;
   content?: SafeInlineText;
   contentRef?: ResultResourceRef;
-  origin: "app" | "directory" | "git-pack";
+  origin: "app" | "directory" | "git-pack"; // P0 Domain classifySkillOriginV1({ origin })；未知字面 SKILL_INVALID_MANIFEST
   provenance: string;
   licenseId: string;
   idempotencyKey: string;
@@ -603,3 +603,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-021`。后继 001 DAG。
 - **版本：** `1`。pointer/DAG/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-20-024 Skill origin domain（001-K）
+
+`WO-ITEM-20-001-K` 只拥有 `classifySkillOriginV1` 的三字面。不实现 source I/O 或 git pack。
+
+- **Surface：** `packages/sdk/src/skill/domain/origin.ts#classifySkillOriginV1`。无 public export。
+- **输入 / 输出：** closed `{ origin }` → frozen `{ origin }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-022`。后继 001 register / source。
+- **版本：** `1`。source I/O/git pack/001 整页进入本切片为 breaking。
