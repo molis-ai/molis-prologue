@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-32-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "staging",
+      "operation": "index-manifest-state",
+      "input": { "state": "staging" },
+      "expected": { "status": "ok", "state": "staging" }
+    },
+    {
+      "id": "ready",
+      "operation": "index-manifest-state",
+      "input": { "state": "ready" },
+      "expected": { "status": "ok", "state": "ready" }
+    },
+    {
+      "id": "quarantined",
+      "operation": "index-manifest-state",
+      "input": { "state": "quarantined" },
+      "expected": { "status": "ok", "state": "quarantined" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "index-manifest-state",
+      "input": { "state": "parsing" },
+      "expected": { "status": "error", "code": "SOURCE_INPUT_DENIED" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "index-manifest-state",
+      "input": { "state": "ready", "revision": 1 },
+      "expected": { "status": "error", "code": "SOURCE_INPUT_DENIED" }
+    }
+  ]
+}

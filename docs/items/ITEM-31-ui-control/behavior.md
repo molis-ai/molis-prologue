@@ -1,5 +1,7 @@
 # ITEM-31 UI-control Behavior
 
+`WO-ITEM-31-001-A` 只证明 Domain `UiObservationKind`：`dom|accessibility-tree|screenshot|window-metadata`。未知字面为 `UI_OBSERVATION_INVALID`。observe / adapter / Host 仍归 001 整页。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |

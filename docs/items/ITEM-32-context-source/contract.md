@@ -158,7 +158,7 @@ connector 使用 `SourceConnectorPort`；authorization 只为 `OpaqueAuthorizati
 
 ## CTR-ITEM-32-014 ContextSource index-manifest state domain（001-F）
 
-`WO-ITEM-32-001-F` 只拥有 `classifyContextSourceIndexManifestStateV1` 的三字面。不实现 revision 9 态或 publish。
+`WO-ITEM-32-001-F` 已验收 `classifyContextSourceIndexManifestStateV1` 的三字面。不实现 revision 9 态或 publish。
 
 - **Surface：** `packages/sdk/src/context-source/domain/index-manifest-state.ts#classifyContextSourceIndexManifestStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。

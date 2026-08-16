@@ -20,7 +20,7 @@
 | 1C | [WO-ITEM-32-001-C](./work-orders/WO-ITEM-32-001-C.md) | `ready` | `done` |
 | 1D | [WO-ITEM-32-001-D](./work-orders/WO-ITEM-32-001-D.md) | `ready` | `done` |
 | 1E | [WO-ITEM-32-001-E](./work-orders/WO-ITEM-32-001-E.md) | `ready` | `done` |
-| 1F | [WO-ITEM-32-001-F](./work-orders/WO-ITEM-32-001-F.md) | `ready` | `ready` |
+| 1F | [WO-ITEM-32-001-F](./work-orders/WO-ITEM-32-001-F.md) | `ready` | `done` |
 | 2 | [WO-ITEM-32-002](./work-orders/WO-ITEM-32-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-32-003](./work-orders/WO-ITEM-32-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-32-004](./work-orders/WO-ITEM-32-004.md) | `incomplete` | `blocked` |
@@ -43,4 +43,4 @@
 
 `WO-ITEM-32-001-E` 已 `ready / done / accepted`：纯 Domain `validateContextSourceSearchLimitV1`（`limit 1..200`）。focused 7/7，001-D 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-32-015`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。
 
-`WO-ITEM-32-001-F` 已冻为 `ready / ready`：纯 Domain `classifyContextSourceIndexManifestStateV1`（`staging|ready|quarantined`）。不把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。revision 9 态 / publish 仍 blocked。
+`WO-ITEM-32-001-F` 已 `ready / done / accepted`：纯 Domain `classifyContextSourceIndexManifestStateV1`（`staging|ready|quarantined`）。focused 8/8，001-E 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-32-016`。不得把 001 整页或 10-002 / 12-005 / 13-004 / 08-004 标 ready。ITEM-32 Domain leftover=`0`；不得再冻 001-G。

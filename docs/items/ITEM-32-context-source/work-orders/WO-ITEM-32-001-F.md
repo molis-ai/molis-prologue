@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-32` / `ACT-ITEM-32-001` 切片 `32-001-F` / `CTR-ITEM-32-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P1` / `M7` |
 | 覆盖 | 纯 Domain `classifyContextSourceIndexManifestStateV1`：闭集 `{ state }`。**不覆盖** revision 9 态、publish、CAS、chunk |
 | 已完成前置 | `WO-ITEM-32-001-A`～`001-E` `done/accepted`。本刀不调用它们 |
@@ -22,7 +22,9 @@
 | `03` 001-A～E / fingerprint | **out of scope** |
 | `04` 32-001 / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
-**不可开始** 001 整页。本页只冻 `state` 同步分类。不发明转移表或 CAS。
+**最终验收：`ACCEPT`。** focused 8/8；001-E 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 revision 9 态 / publish / CAS。不得把 001 / 10-002 / 12-005 / 13-004 / 08-004 整页标 ready。未知字面一律 `SOURCE_INPUT_DENIED`，不发明 `SOURCE_MANIFEST_STATE_INVALID`，不发 `SOURCE_MANIFEST_CORRUPT` / `SOURCE_INDEX_INCOMPLETE`。
 
 ## 1. 功能与目标
 

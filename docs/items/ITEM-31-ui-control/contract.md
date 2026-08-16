@@ -17,7 +17,7 @@ type UiObservationKind =
   | "dom"
   | "accessibility-tree"
   | "screenshot"
-  | "window-metadata";
+  | "window-metadata"; // P1 Domain classifyUiObservationKindV1({ kind })；未知字面 UI_OBSERVATION_INVALID
 
 type UiAction =
   | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" }
@@ -111,6 +111,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 | `CTR-ITEM-31-004` | Effect/Policy/Host enforcement | intent + exact one-shot grant + current truth → fenced Attempt/receipt | `UI_ACTION_POLICY_DENIED`、`UI_ACTION_APPROVAL_REQUIRED`、`UI_ACTION_GRANT_INVALID`、`UI_ACTION_RECONCILIATION_REQUIRED`、`UI_ACTION_IDEMPOTENCY_CONFLICT` | ITEM-10/12 deterministic fakes；Tool broker；policy input `1` |
 | `CTR-ITEM-31-005` | Observation resource/redaction/untrusted boundary | raw Host observation + limits/privacy policy → safe summary + ResultResource refs + redaction receipt | `UI_OBSERVATION_TOO_LARGE`、`UI_OBSERVATION_RATE_LIMITED`、`UI_REDACTION_FAILED`、`UI_RESOURCE_COMMIT_FAILED` | hostile synthetic observation；model/App/audit；schema `1` |
 | `CTR-ITEM-31-006` | Composition, capability truth, Mock parity, version | requested target/adapter + Host truth + strategy receipt → effective/unavailable facade and parity report | `CAPABILITY_UNAVAILABLE`、`UI_ADAPTER_VERSION_UNSUPPORTED`、`UI_STRATEGY_MISMATCH`、`MOCK_CONTRACT_MISMATCH`、`MOCK_SECURITY_CLAIM_FORBIDDEN` | `createUiControlTestKit`；ITEM-01/26/clean consumer；follows public major |
+
+## CTR-ITEM-31-007 UI-control observation-kind domain（001-A）
+
+`WO-ITEM-31-001-A` 只拥有 `classifyUiObservationKindV1` 的四字面。不实现 observe、adapter 或 Host。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/observation-kind.ts#classifyUiObservationKindV1`。无 public export。
+- **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
+- **稳定错误：** `UI_OBSERVATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-007`。后继 001 observe。
+- **版本：** `1`。observe/adapter/Host/001 整页进入本切片为 breaking。
 
 ## 5. 安全与资源上限
 
