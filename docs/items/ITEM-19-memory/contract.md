@@ -180,7 +180,7 @@ Memory delete 会在同一 Memory tombstone/retention pipeline 中 tombstone out
 ```ts
 type MemoryEntryState = "active" | "tombstoned" | "purge_pending" | "purged";
 type MemoryCandidateState = "prepared" | "accepted" | "rejected" | "expired";
-type MemoryQueryStrategy = "keyword" | "full_text" | "vector" | "auto";
+type MemoryQueryStrategy = "keyword" | "full_text" | "vector" | "auto"; // P0 Domain classifyMemoryQueryStrategyV1({ strategy })；未知字面 MEMORY_INVALID_INPUT
 
 interface MemoryCommandMeta {
   expectedRevision?: number;
@@ -608,5 +608,15 @@ interface MemoryCandidateMutation {
 - **稳定错误：** `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-010`。后继 001 list/query。
 - **版本：** `1`。cursor/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-014 Memory query-strategy domain（001-C）
+
+`WO-ITEM-19-001-C` 只拥有 `classifyMemoryQueryStrategyV1` 的四字面。不实现 auto fallback、ranking 或 cursor。
+
+- **Surface：** `packages/sdk/src/memory/domain/query-strategy.ts#classifyMemoryQueryStrategyV1`。无 public export。
+- **输入 / 输出：** closed `{ strategy }` → frozen `{ strategy }`。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-011`。后继 001 query / ranking。
+- **版本：** `1`。fallback/ranking/cursor/001 整页进入本切片为 breaking。
 
 Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。

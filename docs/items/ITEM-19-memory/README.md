@@ -21,6 +21,7 @@
 | 1 | [WO-ITEM-19-001](./work-orders/WO-ITEM-19-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-19-001-A](./work-orders/WO-ITEM-19-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-19-001-B](./work-orders/WO-ITEM-19-001-B.md) | `ready` | `done` |
+| 1C | [WO-ITEM-19-001-C](./work-orders/WO-ITEM-19-001-C.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-19-004](./work-orders/WO-ITEM-19-004.md) | `incomplete` | `blocked` |
@@ -41,3 +42,5 @@
 `WO-ITEM-19-001-A` 已 `ready / done / accepted`：纯 Domain `validateMemoryTagsV1`（最多 64 项、各 UTF-8 ≤128）。focused 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-19-009`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-19-001-B` 已 `ready / done / accepted`：纯 Domain `validateMemoryQueryLimitV1`（`limit 1..200`）。focused 7/7，001-A 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-19-010`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-19-001-C` 已冻为 `ready / ready`：纯 Domain `classifyMemoryQueryStrategyV1`（`keyword|full_text|vector|auto`）。不把 001 整页或 10-002 / 08-004 标 ready。auto fallback / ranking / cursor 仍 blocked。

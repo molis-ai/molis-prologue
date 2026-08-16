@@ -8,6 +8,8 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-B` 已验收 Domain `limit 1..200`。cursor / ranking / fingerprint 仍归 001 整页。
 
+`WO-ITEM-19-001-C` 只证明 Domain query `strategy`：`keyword|full_text|vector|auto`。未知字面为 `MEMORY_INVALID_INPUT`。`auto` 在本刀只是字面，不计算 effectiveStrategy。ranking / cursor 仍归 001 整页。
+
 ### BEH-ITEM-19-001 — happy path
 
 Given App 在自己的 owner 下创建 session scope Memory
