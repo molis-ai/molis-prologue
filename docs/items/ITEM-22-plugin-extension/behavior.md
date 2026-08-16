@@ -1,5 +1,7 @@
 # ITEM-22 Plugin / Extension 行为
 
+`WO-ITEM-22-001-D` 只证明 Domain secret `kind`：`environment|credential-file`。未知字面为 `PLUGIN_INVALID_MANIFEST`。source / Host 注入仍归 001-A 整页。
+
 ## 状态约束
 
 Plugin lifecycle 为 inspected → prepared → installed_disabled → enabled → disabled → uninstalled。prepared intent 不等于安装；enabled 不等于跳过各能力的运行时 policy。

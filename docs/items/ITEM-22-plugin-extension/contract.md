@@ -22,7 +22,7 @@ type PluginManifest = {
 type PluginSecretRequirement = {
   id: string;
   source: { skillRef: ExactRef<"skill">; requirementId: string } | { kind: "plugin" };
-  kind: "environment" | "credential-file";
+  kind: "environment" | "credential-file"; // P0 Domain classifyPluginSecretKindV1({ kind })；未知字面 PLUGIN_INVALID_MANIFEST
   injectionName: string;
   required: boolean;
   setupHintCode: string;
@@ -137,3 +137,13 @@ disable/uninstall 阻止新 resolution；已冻结 Run 只使用其 snapshot/han
 Dynamic Tool effect 只能为 `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`；缺失/冲突为 `unknown`，handler 不能改写。handler 输入/输出经 ITEM-14 schema/budget/ResultResource，外部副作用经 ITEM-10；Plugin 无 execute。Catalog inspect/fetch 不等于 install，fetch 是可审计 network Effect，terminal unknown 必须 `PLUGIN_RECONCILIATION_REQUIRED`。
 
 Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-descriptor`、`package-draft`。ITEM-22 唯一拥有 port 与 inert draft/import gate；ITEM-26 可提供 remote execution/transport/attestation ADR，但不定义 market、registry、publish API 或第二 port。改变 trust、permission、activation/rollback、dynamic Tool effect/handler、Catalog provenance/recovery 属 major/security review。
+
+## CTR-ITEM-22-013 Plugin secret-kind domain（001-D）
+
+`WO-ITEM-22-001-D` 只拥有 `classifyPluginSecretKindV1` 的两字面。不实现 source 或 Host 注入。
+
+- **Surface：** `packages/sdk/src/plugin/domain/secret-kind.ts#classifyPluginSecretKindV1`。无 public export。
+- **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
+- **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-22-009`。后继 001-A manifest。
+- **版本：** `1`。source/Host 注入/001-A 整页进入本切片为 breaking。
