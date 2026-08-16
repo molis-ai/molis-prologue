@@ -15,6 +15,7 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-16-001](./work-orders/WO-ITEM-16-001.md) | `incomplete` | `blocked` |
+| 1A | [WO-ITEM-16-001-A](./work-orders/WO-ITEM-16-001-A.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -28,3 +29,5 @@
 | 12 | [WO-ITEM-16-011](./work-orders/WO-ITEM-16-011.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-16-001-A` 已冻为 `ready / ready`：纯 Domain `classifyCheckpointFileSupportV1`（P0 regular ≤16 MiB vs exclusions）。不把 001 整页或 13-004 / 12-005 标 ready。

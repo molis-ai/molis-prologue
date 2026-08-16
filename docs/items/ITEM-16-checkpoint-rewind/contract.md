@@ -78,6 +78,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 多文件 confirm 先按 canonical opaque path hash 排序获取全部 mutation leases并复验全部 expected fingerprint；任一 preflight 失败时写入为零。dispatch 开始后按该顺序逐文件 atomic replace/rename，**不**宣称跨文件事务原子；取消/崩溃停止尚未开始项，已 started 项按 receipt/fingerprint 分类，整体可能 `reconciliation_required`。同一 batch 的每个 P0 mutation 都必须引用同一个 ready before-checkpoint manifest 和逐文件 entry。
 
+### CTR-ITEM-16-012 File-support classify（001-A）
+
+`WO-ITEM-16-001-A` 只拥有 `classifyCheckpointFileSupportV1`。不实现 Host snapshot 或 rewind。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/file-support.ts#classifyCheckpointFileSupportV1`。无 public export。
+- **输入 / 输出：** closed `{ kind, op, logicalSize, sameRoot? }` → `{ verdict, reasonCode }`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`。不发 `REWIND_UNSUPPORTED_FILE`。
+- **Mock / 消费方：** focused `FX-ITEM-16-007`。后继 001 reducer。
+- **版本：** `1`。Host/rewind 进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
