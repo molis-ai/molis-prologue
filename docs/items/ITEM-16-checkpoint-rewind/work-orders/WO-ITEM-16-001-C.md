@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-C` / `CTR-ITEM-16-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `transitionRewindV1`：Rewind 六态。**不覆盖** Host bytes、per-file dispatch、ITEM-10 grant |
 | 已完成前置 | `WO-ITEM-16-001-A` / `001-B` `done/accepted`。CTR-ITEM-16-005 Rewind 六态已写明 |
@@ -22,7 +22,9 @@
 | `03` ITEM-10 grant / approval ledger | **out of scope** |
 | `04` per-file planned/started matrix | **out of scope** |
 
-**可开始开发。** 本切片 **不是** 完整 ACT-001。
+**最终验收：`ACCEPT`。** focused 10/10；001-B 回归 9/9；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 Host / per-file / ITEM-10 grant。不得把 001 整页或 10-002 标 ready。`record=null` 只允许 `prepare-rewind`。
 
 ## 1. 功能与目标
 

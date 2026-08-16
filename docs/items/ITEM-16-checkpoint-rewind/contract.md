@@ -100,7 +100,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-014 Rewind state（001-C）
 
-`WO-ITEM-16-001-C` 只拥有 `transitionRewindV1` 的六态。不实现 Host 或 per-file dispatch。
+`WO-ITEM-16-001-C` 已验收 `transitionRewindV1` 的六态。不实现 Host 或 per-file dispatch。
 
 - **Surface：** `packages/sdk/src/checkpoint/domain/rewind.ts#transitionRewindV1`。无 public export。
 - **输入 / 输出：** closed `{ record, command }` → frozen next record。

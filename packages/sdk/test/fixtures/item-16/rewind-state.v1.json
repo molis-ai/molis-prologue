@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-009",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "prepare-rewind-null",
+      "operation": "rewind-state",
+      "input": {
+        "record": null,
+        "command": { "kind": "prepare-rewind" }
+      },
+      "expected": {
+        "status": "ok",
+        "state": "prepared",
+        "revision": 1
+      }
+    },
+    {
+      "id": "prepared-awaiting-approval",
+      "operation": "rewind-state",
+      "input": {
+        "record": { "schemaVersion": 1, "state": "prepared", "revision": 1 },
+        "command": { "kind": "request-approval" }
+      },
+      "expected": {
+        "status": "ok",
+        "state": "awaiting_approval",
+        "revision": 2
+      }
+    },
+    {
+      "id": "awaiting-dispatching",
+      "operation": "rewind-state",
+      "input": {
+        "record": { "schemaVersion": 1, "state": "awaiting_approval", "revision": 2 },
+        "command": { "kind": "begin-dispatch" }
+      },
+      "expected": {
+        "status": "ok",
+        "state": "dispatching",
+        "revision": 3
+      }
+    },
+    {
+      "id": "dispatching-completed",
+      "operation": "rewind-state",
+      "input": {
+        "record": { "schemaVersion": 1, "state": "dispatching", "revision": 3 },
+        "command": { "kind": "settle-rewind", "outcome": "completed" }
+      },
+      "expected": {
+        "status": "ok",
+        "state": "completed",
+        "revision": 4
+      }
+    },
+    {
+      "id": "dispatching-reconciliation",
+      "operation": "rewind-state",
+      "input": {
+        "record": { "schemaVersion": 1, "state": "dispatching", "revision": 3 },
+        "command": { "kind": "mark-unknown" }
+      },
+      "expected": {
+        "status": "ok",
+        "state": "reconciliation_required",
+        "revision": 4
+      }
+    },
+    {
+      "id": "terminal-settle-illegal",
+      "operation": "rewind-state",
+      "input": {
+        "record": { "schemaVersion": 1, "state": "completed", "revision": 4 },
+        "command": { "kind": "settle-rewind", "outcome": "failed" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "REWIND_INVALID_TRANSITION"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "rewind-state",
+      "input": {
+        "record": null,
+        "command": { "kind": "prepare-rewind" },
+        "path": "/tmp/x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "REWIND_INPUT_INVALID"
+      }
+    }
+  ]
+}
