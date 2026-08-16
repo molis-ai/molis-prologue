@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-006` 切片 `05-006-D` / `CTR-ITEM-05-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyFunctionRetryOverrideV1`：闭集 `{ override }`。**不覆盖** 数组、顺序、digest、007 整页 |
 | 已完成前置 | `WO-ITEM-05-006` / `006-A` / `006-B` / `006-C` / `001-B` `done/accepted`。本刀不调用它们，也不改 `product-function.ts` |
@@ -22,7 +22,9 @@
 | `03` 007 prepare / 010 retry patch | **out of scope** |
 | `04` 12-005 / 07-009 / 10-002 / 08-004 | **out of scope** |
 
-**不可开始** 007 整页。本页只冻单 token 同步分类。
+**最终验收：`ACCEPT`。** focused 8/8；001-B 回归 7/7；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现数组 / digest / Host。不得把 007 整页标 ready。未知字面（含 `modelSelection` / `timeout` / `retry` / `model-selection`）与 extra-key 只发 `FUNCTION_RETRY_OVERRIDE_INVALID`。
 
 ## 1. 功能与目标
 

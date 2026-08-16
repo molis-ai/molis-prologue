@@ -862,7 +862,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-017 Retry-override domain（006-D）
 
-`WO-ITEM-05-006-D` 只拥有 `classifyFunctionRetryOverrideV1` 的三字面。不实现数组、digest 或 007 整页。
+`WO-ITEM-05-006-D` 已验收 `classifyFunctionRetryOverrideV1` 的三字面。不实现数组、digest 或 007 整页。
 
 - **Surface：** `packages/sdk/src/function/domain/retry-override.ts#classifyFunctionRetryOverrideV1`。无 public export。
 - **输入 / 输出：** closed `{ override }` → frozen `{ override }`。

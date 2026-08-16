@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-020",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "timeouts",
+      "operation": "retry-override",
+      "input": { "override": "timeouts" },
+      "expected": { "status": "ok", "override": "timeouts" }
+    },
+    {
+      "id": "budget",
+      "operation": "retry-override",
+      "input": { "override": "budget" },
+      "expected": { "status": "ok", "override": "budget" }
+    },
+    {
+      "id": "model_selection",
+      "operation": "retry-override",
+      "input": { "override": "model_selection" },
+      "expected": { "status": "ok", "override": "model_selection" }
+    },
+    {
+      "id": "unknown-literal",
+      "operation": "retry-override",
+      "input": { "override": "modelSelection" },
+      "expected": { "status": "error", "code": "FUNCTION_RETRY_OVERRIDE_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "retry-override",
+      "input": { "override": "timeouts", "retryOverrides": ["timeouts"] },
+      "expected": { "status": "error", "code": "FUNCTION_RETRY_OVERRIDE_INVALID" }
+    }
+  ]
+}
