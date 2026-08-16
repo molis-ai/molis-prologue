@@ -566,7 +566,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-020 Skill state domain（001-G）
 
-`WO-ITEM-20-001-G` 只拥有 `classifySkillStateV1` 的三字面。不实现转移表或 fingerprint。
+`WO-ITEM-20-001-G` 已验收 `classifySkillStateV1` 的三字面。不实现转移表或 fingerprint。
 
 - **Surface：** `packages/sdk/src/skill/domain/skill-state.ts#classifySkillStateV1`。无 public export。
 - **输入 / 输出：** closed `{ state }` → frozen `{ state }`。
