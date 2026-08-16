@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-M` / `CTR-ITEM-05-030` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `classifyProductFunctionPrepareErrorPolicyV1`：闭集 `{ publicCode }` → `{ retry, recovery }`。十一字面。**不覆盖** source→public 映射、Ports、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-F` / `007-L` `done/accepted`。本刀不改它们的产品文件 |
@@ -22,7 +22,9 @@
 | `03` safe factory / Ports / Host | **out of scope** |
 | `04` 05-007 / 10-002 / 08-004 / 07-009 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不得实现 source→public 映射。非法只发 `FUNCTION_PREPARE_INPUT_INVALID`。源码不得出现 `ADMIN_INPUT_INVALID`。
+**最终验收：`ACCEPT`。** focused 16/16；007-F 回归 6/6；007-L 回归 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得实现 source→public 映射 / Ports / Host。不得把 007 整页标 ready。非法输入只发 `FUNCTION_PREPARE_INPUT_INVALID`。源码不得出现 `ADMIN_INPUT_INVALID`。
 
 ## 1. 功能与目标
 

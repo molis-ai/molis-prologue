@@ -30,7 +30,7 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-L` 已验收 Domain binding digest 预像：closed 三键 → `bindingDigest`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。binding persist / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
-`WO-ITEM-05-007-M` 冻结 Domain prepare error policy：closed `{ publicCode }` → `{ retry, recovery }`。十一字面。未知字面为 `FUNCTION_PREPARE_INPUT_INVALID`。source 映射 / Ports / Host 仍归 007。不得把 007 整页标 ready。
+`WO-ITEM-05-007-M` 已验收 Domain prepare error policy：closed `{ publicCode }` → `{ retry, recovery }`。十一字面。未知字面为 `FUNCTION_PREPARE_INPUT_INVALID`。source 映射 / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

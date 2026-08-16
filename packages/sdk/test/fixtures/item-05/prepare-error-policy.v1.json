@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-033",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "unknown-literal",
+      "operation": "prepare-error-policy",
+      "input": { "publicCode": "FUNCTION_PREPARE_INPUT_INVALID" },
+      "expected": { "status": "error", "code": "FUNCTION_PREPARE_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "prepare-error-policy",
+      "input": { "publicCode": "FUNCTION_NOT_FOUND", "sourceCode": "REF_STALE" },
+      "expected": { "status": "error", "code": "FUNCTION_PREPARE_INPUT_INVALID" }
+    }
+  ]
+}
