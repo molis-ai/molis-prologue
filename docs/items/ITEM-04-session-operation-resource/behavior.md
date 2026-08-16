@@ -56,7 +56,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-Q` 已验收 Application inspect binding digest 投影：004-P finalize 后带两 digest；004-N finalize 无该键。完整 binding 对象 / callContext 仍归后继。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-003-E` 冻结 Domain `fail-preparation`：running + last prepared → failed/failed。不改 `fail-validation`。CAS / callContext 仍归后继。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-003-E` 已验收 Domain `fail-preparation`：running + last prepared → failed/failed。不改 `fail-validation`。CAS / callContext 仍归后继。不得把 007 / 011 整页标 ready。
+
+`WO-ITEM-04-004-R` 冻结 Application `failProductFunctionPreparation`：closed 五键 → 一次 Clock + 一次 CAS。不改 `fail-validation`。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

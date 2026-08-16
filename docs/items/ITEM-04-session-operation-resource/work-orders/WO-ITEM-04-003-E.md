@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-003` 切片 `04-003-E` / `CTR-ITEM-04-043` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `transitionOperation` 新命令 `fail-preparation`：running + 最后 Attempt `prepared` → Operation/Attempt `failed`。**不覆盖** CAS、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-003` / `003-D` / `004-F` / `WO-ITEM-05-007-F` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` CAS / callContext / binding | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 003 / 007 / 011 整页标 ready。不改 `fail-validation` 语义。不实现 Application CAS。
+**最终验收：`ACCEPT`。** focused 12/12；003 state 36/36；003-D 10/10；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。003 整页仍 `ready/done`。
+
+**已完成。** 不得把 003 / 007 / 011 整页标 ready。不改 `fail-validation` 语义。不实现 Application CAS。
 
 ## 1. 功能与目标
 

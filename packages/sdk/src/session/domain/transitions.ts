@@ -102,6 +102,14 @@ export type OperationAttemptCommandV1 =
     readonly terminalFingerprint: Sha256Fingerprint;
     readonly errorCode: string;
     readonly nowMs: number;
+  }>
+  | Readonly<{
+    readonly kind: "fail-preparation";
+    readonly operationRef: ExactRef<"operation">;
+    readonly attemptRef: ExactRef<"attempt">;
+    readonly terminalFingerprint: Sha256Fingerprint;
+    readonly errorCode: string;
+    readonly nowMs: number;
   }>;
 
 export interface TransitionOperationInputV1 {
@@ -139,6 +147,21 @@ export type OperationDomainResult<T> =
   }>;
 
 const MAX_REVISION = 2_147_483_647;
+const PREPARATION_FAIL_CODES = Object.freeze([
+  "FUNCTION_REVISION_UNAVAILABLE",
+  "FUNCTION_NOT_EXECUTABLE",
+  "MODEL_RESOLUTION_FAILED",
+  "FUNCTION_TIMEOUT",
+  "FUNCTION_CANCELLED",
+  "FUNCTION_PREPARE_UNAVAILABLE",
+  "RECONCILIATION_REQUIRED",
+] as const);
+
+function isPreparationFailCode(
+  value: unknown,
+): value is (typeof PREPARATION_FAIL_CODES)[number] {
+  return typeof value === "string" && (PREPARATION_FAIL_CODES as readonly string[]).includes(value);
+}
 
 function invalidResult<T>(): OperationDomainResult<T> {
   return Object.freeze({ status: "error" as const, code: "OPERATION_INVALID" as const });
@@ -464,6 +487,34 @@ function copyCommand(input: unknown): OperationAttemptCommandV1 | undefined {
     }
     return Object.freeze({ kind, operationRef, terminalFingerprint, errorCode, nowMs });
   }
+  if (kind === "fail-preparation") {
+    const allowed = [
+      "kind",
+      "operationRef",
+      "attemptRef",
+      "terminalFingerprint",
+      "errorCode",
+      "nowMs",
+    ];
+    const terminalFingerprint = snapshotValue(header, "terminalFingerprint");
+    const errorCode = snapshotValue(header, "errorCode");
+    if (
+      header.entries.some((entry) => !allowed.includes(entry.key)) ||
+      !attemptRef ||
+      !isDomainFingerprint(terminalFingerprint) ||
+      !isPreparationFailCode(errorCode)
+    ) {
+      return undefined;
+    }
+    return Object.freeze({
+      kind,
+      operationRef,
+      attemptRef,
+      terminalFingerprint,
+      errorCode,
+      nowMs,
+    });
+  }
   return undefined;
 }
 
@@ -566,7 +617,7 @@ function operationTerminalForCommand(command: OperationAttemptCommandV1): Operat
       ...(command.reasonCode ? { reasonCode: command.reasonCode } : {}),
     });
   }
-  if (command.kind === "fail-validation") {
+  if (command.kind === "fail-validation" || command.kind === "fail-preparation") {
     return Object.freeze({
       kind: "failed" as const,
       terminalFingerprint: command.terminalFingerprint,
@@ -621,6 +672,14 @@ function attemptTerminalForCommand(command: OperationAttemptCommandV1): AttemptT
       kind: "cancelled" as const,
       terminalFingerprint: command.terminalFingerprint,
       ...(command.reasonCode ? { reasonCode: command.reasonCode } : {}),
+    });
+  }
+  if (command.kind === "fail-preparation") {
+    return Object.freeze({
+      kind: "failed" as const,
+      terminalFingerprint: command.terminalFingerprint,
+      errorCode: command.errorCode,
+      retryEligible: false,
     });
   }
   return undefined;
@@ -783,6 +842,39 @@ export function transitionOperation(input: unknown): OperationDomainResult<Opera
     }
     if (command.operationRef.revision !== record.ref.revision) {
       return conflictResult(record.ref.revision);
+    }
+
+    if (command.kind === "fail-preparation") {
+      const lastPrepared = record.attempts[record.attempts.length - 1];
+      const matched = record.attempts.find((candidate) => candidate.id === command.attemptRef.id);
+      if (
+        record.state !== "running" ||
+        !matched ||
+        matched !== lastPrepared ||
+        matched.state !== "prepared"
+      ) {
+        return errorResult("INVALID_TRANSITION");
+      }
+      if (command.attemptRef.revision !== matched.revision) {
+        return conflictResult(matched.revision);
+      }
+      const terminal = operationTerminalForCommand(command);
+      const attemptTerminal = attemptTerminalForCommand(command);
+      if (!terminal || !attemptTerminal) {
+        return invalidResult();
+      }
+      const changed = nextAttempt(matched, { state: "failed", terminal: attemptTerminal });
+      return changed
+        ? okProposal(makeProposal(
+          record,
+          "failed",
+          replaceLast(record.attempts, changed),
+          command.nowMs,
+          terminal,
+          undefined,
+          changed,
+        ))
+        : invalidResult();
     }
 
     const attemptRef = "attemptRef" in command ? command.attemptRef : undefined;
