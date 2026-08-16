@@ -82,7 +82,7 @@ Tier 1～3与未解决refs是`required`。任一required entry单独或总和超
 
 ## CTR-ITEM-11-003 Instructions/rules
 
-Rules modes=`always | auto | glob | manual`。Source从authorized root到target目录root→leaf加载：
+Rules modes=`always | auto | glob | manual`。P0 Domain `classifyContextRuleModeV1({ mode })` 只接受这四个字面；缺字段、extra-key、未知字面一律 `RULE_SYNTAX_INVALID`。不发明 `RULE_MODE_INVALID`。Source从authorized root到target目录root→leaf加载：
 
 - 同identity更深目录替换浅层；不同identity合并。
 - 同目录同identity多份定义为`RULE_IDENTITY_CONFLICT`，不按文件名猜winner。
@@ -242,3 +242,13 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 - **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`、`CONTEXT_BUDGET_INVALID`、`CONTEXT_REQUIRED_ENTRY_TOO_LARGE`、`TOKEN_COUNT_OVERFLOW`。
 - **Mock / 消费方：** focused `FX-ITEM-11-008`。后继 001 builder。
 - **版本：** `1`。builder/tokenizer/path/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-11-014 Context rule mode domain（002-A）
+
+`WO-ITEM-11-002-A` 只拥有 `classifyContextRuleModeV1` 的四字面。不实现 nested resolver 或 path I/O。
+
+- **Surface：** `packages/sdk/src/agent/domain/rule-mode.ts#classifyContextRuleModeV1`。无 public export。
+- **输入 / 输出：** closed `{ mode }` → frozen `{ mode }`。
+- **稳定错误：** `RULE_SYNTAX_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-11-009`。后继 002 resolver。
+- **版本：** `1`。nested resolver/path/002 整页进入本切片为 breaking。
