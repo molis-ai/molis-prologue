@@ -24,7 +24,7 @@
 | 6C | [WO-ITEM-04-003-C](./work-orders/WO-ITEM-04-003-C.md) | `ready` | `done` |
 | 6D | [WO-ITEM-04-003-D](./work-orders/WO-ITEM-04-003-D.md) | `ready` | `done` |
 | 6E | [WO-ITEM-04-003-E](./work-orders/WO-ITEM-04-003-E.md) | `ready` | `done` |
-| 6F | [WO-ITEM-04-003-F](./work-orders/WO-ITEM-04-003-F.md) | `ready` | `ready` |
+| 6F | [WO-ITEM-04-003-F](./work-orders/WO-ITEM-04-003-F.md) | `ready` | `done` |
 | 7 | [WO-ITEM-04-001-B](./work-orders/WO-ITEM-04-001-B.md) | `ready` | `done` |
 | 7C | [WO-ITEM-04-001-C](./work-orders/WO-ITEM-04-001-C.md) | `ready` | `done` |
 | 7D | [WO-ITEM-04-001-D](./work-orders/WO-ITEM-04-001-D.md) | `ready` | `done` |
@@ -84,7 +84,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-003-E` 已 `ready / done / accepted`：Domain `fail-preparation`（running + last prepared → failed/failed）。focused 12/12，003 state 36/36，003-D 10/10，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-053`。不改 `fail-validation`。不得把 007 / 011 整页标 ready。
 
-`WO-ITEM-04-003-F` 已冻 `ready / ready`：Domain `failed` Attempt 允许无 `dispatchFingerprint`，使 003-E after-record 可 copy。不改 `transitions.ts`。不得把 007 / 011 整页标 ready。
+`WO-ITEM-04-003-F` 已 `ready / done / accepted`：Domain `failed` Attempt 允许无 `dispatchFingerprint`，003-E after-record 可 copy。focused 5/5，003-E 12/12，003 state 36/36，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-055`。不改 `transitions.ts`。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-007-D` 已 `ready / done / accepted`：纯 Domain `classifyResultResourceKindV1`（`text|binary|json|multimodal|evidence`）。focused 10/10，007 回归 142/142，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-029`。不得把 011 整页标 ready。
 

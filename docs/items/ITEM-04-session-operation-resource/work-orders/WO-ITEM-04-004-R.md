@@ -9,7 +9,7 @@
 | 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `failProductFunctionPreparation`：一次 Clock + 一次 CAS 提交 003-E after-record。**不覆盖** callContext、binding、007 整页 |
-| 已完成前置 | `WO-ITEM-04-003-E` / `004-F` `done/accepted` |
+| 已完成前置 | `WO-ITEM-04-003-E` / `WO-ITEM-04-003-F` / `004-F` `done/accepted` |
 | 直接后继 | 05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 003-E + 004 CAS；vendor copy=`0` |
 

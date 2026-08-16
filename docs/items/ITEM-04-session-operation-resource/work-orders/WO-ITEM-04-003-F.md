@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-003` 切片 `04-003-F` / `CTR-ITEM-04-045` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `copyAttemptRecordForDomain`：`failed` + failed terminal 允许无 `dispatchFingerprint`。**不覆盖** 转移表、CAS、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-003-E` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` CAS / callContext / binding | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不改 `fail-validation`。
+**最终验收：`ACCEPT`。** focused 5/5；003-E 12/12；003 state 36/36；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不改 `fail-validation`。不实现 CAS。
 
 ## 1. 功能与目标
 

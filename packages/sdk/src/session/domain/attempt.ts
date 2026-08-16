@@ -366,7 +366,7 @@ export function copyAttemptRecordForDomain(input: unknown): AttemptRecordV1 | un
   if (state === "prepared" && (hasDispatch || hasResolution)) {
     return undefined;
   }
-  if ((state === "dispatched" || state === "receiving" || state === "unknown" || state === "committed" || state === "failed") && !hasDispatch) {
+  if ((state === "dispatched" || state === "receiving" || state === "unknown" || state === "committed") && !hasDispatch) {
     return undefined;
   }
   if (state === "unknown" && (!hasEvidence || !hasReason || hasTerminal || usageReceiptRefs.length > 0 || resultResourceRefs.length > 0)) {

@@ -58,6 +58,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-003-E` 已验收 Domain `fail-preparation`：running + last prepared → failed/failed。不改 `fail-validation`。CAS / callContext 仍归后继。不得把 007 / 011 整页标 ready。
 
+`WO-ITEM-04-003-F` 已验收 Domain `failed` Attempt 可无 `dispatchFingerprint`：003-E after-record 可 copy。不改 `transitions.ts`。CAS / callContext 仍归后继。不得把 007 / 011 整页标 ready。
+
 `WO-ITEM-04-004-R` 冻结 Application `failProductFunctionPreparation`：closed 五键 → 一次 Clock + 一次 CAS。不改 `fail-validation`。不得把 007 / 011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
