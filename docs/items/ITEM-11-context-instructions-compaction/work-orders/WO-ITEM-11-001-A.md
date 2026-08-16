@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-11` / `ACT-ITEM-11-001` 切片 `11-001-A` / `CTR-ITEM-11-013` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | 纯 Domain `reduceContextPackV1`：已分类 entry 按冻结 tiers/order 装入，required overflow 失败。**不覆盖** builder、tokenizer、path I/O、snapshot persist |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-11-001/002 的 tier 与 overflow，以及 CTR-ITEM-11-007 错误码 |
@@ -22,7 +22,9 @@
 | `03` 11-009 TokenizerPort / quality receipt | **out of scope** |
 | `04` ITEM-13 path / 04 journal / 08 loop | **out of scope** |
 
-**不可开始** 001 整页。本页只冻已分类 facts 的同步装入。
+**最终验收：`ACCEPT`。** focused 12/12；allowlist tsc 0；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 builder / tokenizer / path I/O。不得把 001 / 08-004 / 13-004 整页标 ready。required 先占预算，optional 不得挤掉 required。
 
 ## 1. 功能与目标
 

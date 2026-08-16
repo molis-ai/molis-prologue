@@ -13,7 +13,7 @@
 
 **不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 builder、budget 模块、fingerprint 与 Session receipt。
 
-独立切片 [`WO-ITEM-11-001-A`](./WO-ITEM-11-001-A.md) 只做纯 Domain reduce（已分类 entry + 脚本 tokens）。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-001 仍缺 builder / tokenizer。08-004 / 13-004 不得借本页标 ready。
+独立切片 [`WO-ITEM-11-001-A`](./WO-ITEM-11-001-A.md) 已 `done/accepted`：只交付 Domain reduce。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-001 仍缺 builder / tokenizer。08-004 / 13-004 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

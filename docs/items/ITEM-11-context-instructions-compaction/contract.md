@@ -235,7 +235,7 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 
 ## CTR-ITEM-11-013 ContextPack domain reduce（001-A）
 
-`WO-ITEM-11-001-A` 只拥有 `reduceContextPackV1` 的已分类 entry 装入。不实现 builder、tokenizer、path I/O 或 snapshot persist。
+`WO-ITEM-11-001-A` 已验收 `reduceContextPackV1` 的已分类 entry 装入。不实现 builder、tokenizer、path I/O 或 snapshot persist。
 
 - **Surface：** `packages/sdk/src/agent/domain/context-pack.ts#reduceContextPackV1`。无 public export。
 - **输入 / 输出：** closed `{ entries, budget }` → frozen `{ packed, omitted, totalTokens }`。
