@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-H2` / `CTR-ITEM-05-052` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `freezeContractsFromContext`：007-Z 五键 + 007-H 后五键 → 一次 007-H 同款 `freeze()`。**不覆盖** 改 007-H、1+2 persist、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-H` / `WO-ITEM-05-007-G2` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 007 §3.5 / §6.1 freeze 吃同一 context | **closed**（本页只抽 refs，不发明第二排序） |
 | `04` 05-007 / 06-008 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 007-H 产品文件。源码字符串不得出现 `callContext`。
+**最终验收：`ACCEPT`。** focused 5/5；007-H 回归 8/8；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 007-H 七键。不走 1+2 persist。不改 `freeze-service.ts`。
 
 007 整页 `fail()` / `inspect()` / `begin()` 不吃 context，不得再切 fail-from-context 或 inspect-from-context。
 
