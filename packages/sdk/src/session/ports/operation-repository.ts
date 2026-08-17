@@ -55,6 +55,7 @@ export type OperationCommandKindV1 =
   | "record-product-function-prepared-request"
   | "record-product-function-dispatch-prepare"
   | "record-product-function-dispatch-route"
+  | "record-product-function-dispatch-auth"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -141,6 +142,13 @@ export interface ProductFunctionDispatchRoutePayloadV1 {
   readonly providerEffect: 0;
 }
 
+export interface ProductFunctionDispatchAuthPayloadV1 {
+  readonly expectedStage: "prompt_persisted";
+  readonly method: "POST";
+  readonly authScheme: "bearer" | "x-api-key";
+  readonly providerEffect: 0;
+}
+
 export interface ProductFunctionBuilderFencePayloadV1 {
   readonly expectedStage: "run_reserved";
   readonly fact: ProductFunctionBuilderInvocationFactV1;
@@ -172,7 +180,8 @@ export type OperationCommandFactPayloadV1 =
   | ProductFunctionPreparedAttemptPayloadV1
   | ProductFunctionPreparedRequestPayloadV1
   | ProductFunctionDispatchPreparePayloadV1
-  | ProductFunctionDispatchRoutePayloadV1;
+  | ProductFunctionDispatchRoutePayloadV1
+  | ProductFunctionDispatchAuthPayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -248,6 +257,7 @@ const COMMAND_KINDS = Object.freeze([
   "record-product-function-prepared-request",
   "record-product-function-dispatch-prepare",
   "record-product-function-dispatch-route",
+  "record-product-function-dispatch-auth",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -750,6 +760,36 @@ function copyDispatchRoutePayload(
   });
 }
 
+function copyDispatchAuthPayload(
+  input: unknown,
+): ProductFunctionDispatchAuthPayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "expectedStage",
+    "method",
+    "authScheme",
+    "providerEffect",
+  ]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const method = snapshotValue(snapshot, "method");
+  const authScheme = snapshotValue(snapshot, "authScheme");
+  const providerEffect = snapshotValue(snapshot, "providerEffect");
+  if (
+    expectedStage !== "prompt_persisted" ||
+    method !== "POST" ||
+    (authScheme !== "bearer" && authScheme !== "x-api-key") ||
+    providerEffect !== 0
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    expectedStage: "prompt_persisted" as const,
+    method: "POST" as const,
+    authScheme,
+    providerEffect: 0 as const,
+  });
+}
+
 function copyDispatchPreparePayload(
   input: unknown,
 ): ProductFunctionDispatchPreparePayloadV1 | undefined {
@@ -788,7 +828,8 @@ function copyCommandFactPayload(
     copyPreparedAttemptPayload(input) ??
     copyPreparedRequestPayload(input) ??
     copyDispatchPreparePayload(input) ??
-    copyDispatchRoutePayload(input);
+    copyDispatchRoutePayload(input) ??
+    copyDispatchAuthPayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {

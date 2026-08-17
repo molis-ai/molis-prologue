@@ -64,7 +64,7 @@
 | 8AI | [WO-ITEM-04-004-AI](./work-orders/WO-ITEM-04-004-AI.md) | `ready` | `done` |
 | 8AJ | [WO-ITEM-04-004-AJ](./work-orders/WO-ITEM-04-004-AJ.md) | `ready` | `done` |
 | 8AK | [WO-ITEM-04-004-AK](./work-orders/WO-ITEM-04-004-AK.md) | `ready` | `done` |
-| 8AL | [WO-ITEM-04-004-AL](./work-orders/WO-ITEM-04-004-AL.md) | `ready` | `ready` |
+| 8AL | [WO-ITEM-04-004-AL](./work-orders/WO-ITEM-04-004-AL.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -193,7 +193,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-004-AK` 已 `ready / done / accepted`：`prompt_persisted` 后记下 P0 `routeKey`。focused 6/6，004-AJ 6/6。inspect `run.route`。不改 run.stage。不 mark-dispatched。不发明 origin / digest。04-011 / 008 / 03-010 / 03-012 整页仍 blocked。
 
-`WO-ITEM-04-004-AL` 设计已冻：`prompt_persisted` 且已有 `run.route` 后记下 `method=POST` 与 P0 `authScheme`。inspect `run.auth`。不改 run.stage。不 mark-dispatched。不发明 origin / digest。04-011 / 008 / 03-010 / 03-012 整页仍 blocked。
+`WO-ITEM-04-004-AL` 已 `ready / done / accepted`：`prompt_persisted` 且已有 `run.route` 后记下 `method=POST` 与 P0 `authScheme`。focused 6/6，004-AK 6/6。inspect `run.auth`。不改 run.stage。不 mark-dispatched。不发明 origin / digest。04-011 / 008 / 03-010 / 03-012 整页仍 blocked。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

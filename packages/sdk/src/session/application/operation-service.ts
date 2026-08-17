@@ -145,6 +145,12 @@ export type ProductFunctionDispatchRouteInspectV1 = Readonly<{
   readonly providerEffect: 0;
 }>;
 
+export type ProductFunctionDispatchAuthInspectV1 = Readonly<{
+  readonly method: "POST";
+  readonly authScheme: "bearer" | "x-api-key";
+  readonly providerEffect: 0;
+}>;
+
 export type ProductFunctionRunInspectProjectionV1 = Readonly<{
   readonly stage: "run_reserved" | "builder_invocation_fenced" | "prompt_persisted";
   readonly runCommandFingerprint: `sha256:${string}`;
@@ -154,6 +160,7 @@ export type ProductFunctionRunInspectProjectionV1 = Readonly<{
   readonly request?: ProductFunctionPreparedRequestInspectV1;
   readonly prepare?: ProductFunctionDispatchPrepareInspectV1;
   readonly route?: ProductFunctionDispatchRouteInspectV1;
+  readonly auth?: ProductFunctionDispatchAuthInspectV1;
 }>;
 
 export type ProductFunctionPreparationInspectReceipt =
@@ -268,6 +275,15 @@ export interface RecordProductFunctionDispatchRouteInput {
   readonly operationRef: ExactRef<"operation">;
   readonly expectedStage: "prompt_persisted";
   readonly routeKey: "openai.chat-completions.v1" | "anthropic.messages.v1";
+  readonly providerEffect: 0;
+  readonly stageIdempotencyKey: string;
+}
+
+export interface RecordProductFunctionDispatchAuthInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly expectedStage: "prompt_persisted";
+  readonly method: "POST";
+  readonly authScheme: "bearer" | "x-api-key";
   readonly providerEffect: 0;
   readonly stageIdempotencyKey: string;
 }
@@ -466,6 +482,9 @@ export interface OperationCommandPort {
   ): Promise<OperationMutationReceipt>;
   recordProductFunctionDispatchRoute(
     input: RecordProductFunctionDispatchRouteInput,
+  ): Promise<OperationMutationReceipt>;
+  recordProductFunctionDispatchAuth(
+    input: RecordProductFunctionDispatchAuthInput,
   ): Promise<OperationMutationReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
@@ -2385,6 +2404,8 @@ export function createOperationApplicationService(input: Readonly<{
     const dispatchPrepared = dispatchPrepareFact?.kind === "record-product-function-dispatch-prepare";
     const dispatchRouteFact = facts.length >= 14 ? facts[13] : undefined;
     const dispatchRouted = dispatchRouteFact?.kind === "record-product-function-dispatch-route";
+    const dispatchAuthFact = facts.length >= 15 ? facts[14] : undefined;
+    const dispatchAuthed = dispatchAuthFact?.kind === "record-product-function-dispatch-auth";
     const stage = finalized
       ? "ready" as const
       : stageFacts <= 4 ? PREPARATION_INSPECT_STAGE_BY_FACTS[stageFacts] : undefined;
@@ -2414,7 +2435,10 @@ export function createOperationApplicationService(input: Readonly<{
                 preparedAttempt === true && preparedRequest === true && dispatchPrepared === true) ||
               (facts.length === 14 && reserved === true && fenced === true && prompted === true &&
                 preparedAttempt === true && preparedRequest === true && dispatchPrepared === true &&
-                dispatchRouted === true))
+                dispatchRouted === true) ||
+              (facts.length === 15 && reserved === true && fenced === true && prompted === true &&
+                preparedAttempt === true && preparedRequest === true && dispatchPrepared === true &&
+                dispatchRouted === true && dispatchAuthed === true))
           : facts.length === 2 + stageFacts
       );
     if (!prefixOk || stage === undefined) fail("RECONCILIATION_REQUIRED");
@@ -2451,6 +2475,7 @@ export function createOperationApplicationService(input: Readonly<{
     const preparedRequestPayload = preparedRequestFact?.payload;
     const dispatchPreparePayload = dispatchPrepareFact?.payload;
     const dispatchRoutePayload = dispatchRouteFact?.payload;
+    const dispatchAuthPayload = dispatchAuthFact?.payload;
     const run = reserved && runPayload && "runCommandFingerprint" in runPayload
       ? Object.freeze({
           stage: prompted
@@ -2501,6 +2526,15 @@ export function createOperationApplicationService(input: Readonly<{
                 route: Object.freeze({
                   routeKey: dispatchRoutePayload.routeKey,
                   providerEffect: dispatchRoutePayload.providerEffect,
+                }),
+              }
+            : {}),
+          ...(dispatchAuthed && dispatchAuthPayload && "authScheme" in dispatchAuthPayload
+            ? {
+                auth: Object.freeze({
+                  method: dispatchAuthPayload.method,
+                  authScheme: dispatchAuthPayload.authScheme,
+                  providerEffect: dispatchAuthPayload.providerEffect,
                 }),
               }
             : {}),
@@ -4038,6 +4072,148 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const recordProductFunctionDispatchAuth = (
+    raw: RecordProductFunctionDispatchAuthInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, [
+      "operationRef",
+      "expectedStage",
+      "method",
+      "authScheme",
+      "providerEffect",
+      "stageIdempotencyKey",
+    ]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const expectedStage = snapshotValue(value, "expectedStage");
+    const method = snapshotValue(value, "method");
+    const authScheme = snapshotValue(value, "authScheme");
+    const providerEffect = snapshotValue(value, "providerEffect");
+    const stageIdempotencyKey = snapshotValue(value, "stageIdempotencyKey");
+    if (
+      expectedStage !== "prompt_persisted" ||
+      method !== "POST" ||
+      (authScheme !== "bearer" && authScheme !== "x-api-key") ||
+      providerEffect !== 0 ||
+      !isIdempotencyKey(stageIdempotencyKey)
+    ) {
+      invalid();
+    }
+    const commandId = sha256Digest(TEXT_ENCODER.encode(
+      `prologue-operation-command-id-v1\0${namespaceDigest}\0${stageIdempotencyKey}`,
+    ));
+    const payload = Object.freeze({
+      expectedStage: "prompt_persisted" as const,
+      method: "POST" as const,
+      authScheme: authScheme as "bearer" | "x-api-key",
+      providerEffect: 0 as const,
+    });
+    return mutate(opRef.id, async (guard, markCommitted) => {
+      const current = guard.current;
+      if (!current) fail("OPERATION_NOT_FOUND");
+      const facts = current.record.commandFacts;
+      const attempt = current.record.operation.attempts[0];
+      const prior = facts.find((item) => item.commandId === commandId);
+      if (prior) {
+        if (!prior.changedAttemptRef) fail("RECONCILIATION_REQUIRED");
+        const replayBinding: CommandBinding = Object.freeze({
+          kind: "record-product-function-dispatch-auth",
+          operationId: opRef.id,
+          operationRevision: prior.committedOperationRef.revision - 1,
+          targetOperationId: null,
+          attemptId: attempt?.id ?? null,
+          attemptRevision: prior.changedAttemptRef.revision - 1,
+          payload,
+          idempotencyKey: stageIdempotencyKey,
+        });
+        return replayFromFact(
+          current,
+          prior,
+          "record-product-function-dispatch-auth",
+          commandDigests(namespaceDigest, replayBinding).commandFingerprint,
+        );
+      }
+      const already = facts.find((item) => item.kind === "record-product-function-dispatch-auth");
+      if (already) invalid();
+      const prefixOk = facts.length === 14 &&
+        facts[13]?.kind === "record-product-function-dispatch-route" &&
+        facts[12]?.kind === "record-product-function-dispatch-prepare" &&
+        facts[11]?.kind === "record-product-function-prepared-request" &&
+        facts[10]?.kind === "record-product-function-prepared-attempt" &&
+        facts[9]?.kind === "record-product-function-prompt" &&
+        facts[8]?.kind === "fence-builder-invocation" &&
+        facts[7]?.kind === "begin-product-function-run" &&
+        facts[6]?.kind === "finalize-preparation" &&
+        facts[0]?.kind === "prepare-operation" &&
+        facts[1]?.kind === "prepare-attempt" &&
+        current.record.operation.kind === "product_function" &&
+        current.record.operation.state === "running" &&
+        current.record.operation.ref.id === opRef.id &&
+        current.record.operation.ref.revision === 14 &&
+        current.record.operation.ref.revision === opRef.revision &&
+        attempt !== undefined &&
+        attempt.state === "prepared" &&
+        attempt.ordinal === 1 &&
+        attempt.revision === 13;
+      if (!prefixOk || !attempt) fail("RECONCILIATION_REQUIRED");
+      const binding: CommandBinding = Object.freeze({
+        kind: "record-product-function-dispatch-auth",
+        operationId: opRef.id,
+        operationRevision: current.record.operation.ref.revision,
+        targetOperationId: null,
+        attemptId: attempt.id,
+        attemptRevision: attempt.revision,
+        payload,
+        idempotencyKey: stageIdempotencyKey,
+      });
+      const digests = commandDigests(namespaceDigest, binding);
+      const acceptedClock = sampleClock(current);
+      const proposed = proposeProductFunctionPreparationFinalizeV1(Object.freeze({
+        record: current.record.operation,
+        nowMs: acceptedClock.wallTimeMs,
+      }));
+      if (proposed.status !== "ok") invalid();
+      if (
+        proposed.value.after.ref.revision !== 15 ||
+        proposed.value.after.state !== "running" ||
+        proposed.value.attemptRef.revision !== 14 ||
+        proposed.value.after.attempts[0]?.state !== "prepared"
+      ) {
+        fail("RECONCILIATION_REQUIRED");
+      }
+      const changedAttemptRef = Object.freeze({
+        kind: "attempt" as const,
+        id: proposed.value.attemptRef.id,
+        revision: proposed.value.attemptRef.revision,
+      });
+      const dispatchAuthRecord: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1 as const,
+        commandId: digests.commandId,
+        commandFingerprint: digests.commandFingerprint,
+        kind: "record-product-function-dispatch-auth" as const,
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...proposed.value.after.ref }),
+        changedAttemptRef,
+        payload,
+      });
+      const committed = await guard.commit(Object.freeze({
+        schemaVersion: 1 as const,
+        operation: proposed.value.after,
+        lastAcceptedClock: Object.freeze({ ...acceptedClock }),
+        commandFacts: Object.freeze([...facts, dispatchAuthRecord]),
+      }));
+      markCommitted();
+      return receipt(
+        "applied",
+        "record-product-function-dispatch-auth",
+        digests.commandFingerprint,
+        committed.record.operation.ref,
+        project(committed.record.operation),
+        changedAttemptRef,
+      );
+    });
+  });
+
   const readProductFunctionPreparationLiveSignal = (
     raw: InspectProductFunctionPreparationInput,
   ): Promise<ProductFunctionPreparationLiveSignalReceipt> => normalize(async () => {
@@ -4061,6 +4237,7 @@ export function createOperationApplicationService(input: Readonly<{
     recordProductFunctionPreparedRequest,
     recordProductFunctionDispatchPrepare,
     recordProductFunctionDispatchRoute,
+    recordProductFunctionDispatchAuth,
     markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, failProductFunctionPreparation,
     retryAsNewOperation, get, list, replayTerminal });
