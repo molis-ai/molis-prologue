@@ -923,6 +923,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-097 | run preflight + existing-attempt（008-READY） | PREFLIGHT → ATTEMPT | extra-key | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-098 | run existing-attempt persist（008-RECORD） | READY → 004-AH | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-099 | run existing-attempt confirm（008-CONFIRM） | Operation ref → handle + `run.attempt` | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-100 | run existing-attempt seal（008-SEAL） | RECORD → CONFIRM | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1572,6 +1573,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Mock / 消费方：** 组合测试。后继 008-BEGIN。
 - **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
 
+### CTR-ITEM-05-100 run existing-attempt seal（008-SEAL）
+
+`WO-ITEM-05-008-SEAL` 交付 Application `createProductFunctionRunPreparedAttemptSeal`：008-RECORD 后再 008-CONFIRM。不调 dispatch。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-seal.ts#createProductFunctionRunPreparedAttemptSeal`。无 public export。
+- **输入 / 输出：** 十三键 → CONFIRM handle + `attempt` 三键；operation rev 11。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 fenced `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 transport。
+- **版本：** `1`。dispatch / 008 整页进入本切片为 breaking。
+
 ### CTR-ITEM-05-099 run existing-attempt confirm（008-CONFIRM）
 
 `WO-ITEM-05-008-CONFIRM` 交付 Application `createProductFunctionRunPreparedAttemptConfirm`：inspect 必须带 durable `run.attempt` 三键。不调 dispatch。
@@ -1579,7 +1590,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-confirm.ts#createProductFunctionRunPreparedAttemptConfirm`。无 public export。
 - **输入 / 输出：** 一键 → HANDLE 字段 + `{attempt:{disposition:"existing_attempt",newOperationCount:0,newAttemptCount:0}}`。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 record `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 transport。
+- **Mock / 消费方：** 组合测试。后继 008-SEAL。
 - **版本：** `1`。dispatch / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-098 run existing-attempt persist（008-RECORD）
