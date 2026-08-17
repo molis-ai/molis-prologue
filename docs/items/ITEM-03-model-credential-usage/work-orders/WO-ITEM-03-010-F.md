@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createPreparedAttemptNetworkHostPrepare`：010-E → 012-H。**不覆盖** Host execute、三态、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-E` / `WO-ITEM-03-012-H` `done/accepted` |
-| 直接后继 | 010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 Host execute |
+| 直接后继 | 下一主链路 [`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已冻 `ready/ready`。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 Host execute |
 | 迁移分类 | `适配复用` 010-E + 012-H；vendor copy=`0` |
 
 ## 0. Blockers

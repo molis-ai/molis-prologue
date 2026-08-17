@@ -138,6 +138,6 @@ node scripts/check-architecture.mjs --verify-only
 ## 9. 开工顺序
 
 1. 本页已 `ready/done`，只做 docs-only registration，不写产品。
-2. 主 Session 更新 03-012 `BLOCK-03-012-03` 登记半边，并保持 03-012 `incomplete/blocked`。[`WO-ITEM-03-010-F`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-F.md) 已 `done/accepted`。
+2. 主 Session 更新 03-012 `BLOCK-03-012-03` 登记半边，并保持 03-012 `incomplete/blocked`。[`WO-ITEM-03-010-F`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-F.md) 已 `done/accepted`。下一主链路 [`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已冻 `ready/ready`。
 3. 012-01 execute/三态、012-04 HTTP/TLS、012-08 ledger 关闭前，不得把 03-012 标 ready。
 4. 03-012 accepted 前，accepted topology 数字仍是 31/10。
