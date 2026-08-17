@@ -161,7 +161,8 @@
 | 8CITE | [WO-ITEM-05-008-CITE](./work-orders/WO-ITEM-05-008-CITE.md) | `ready` | `done` |
 | 8PEEK | [WO-ITEM-05-008-PEEK](./work-orders/WO-ITEM-05-008-PEEK.md) | `ready` | `done` |
 | 8NOTE | [WO-ITEM-05-008-NOTE](./work-orders/WO-ITEM-05-008-NOTE.md) | `ready` | `done` |
-| 8SCAN | [WO-ITEM-05-008-SCAN](./work-orders/WO-ITEM-05-008-SCAN.md) | `ready` | `ready` |
+| 8SCAN | [WO-ITEM-05-008-SCAN](./work-orders/WO-ITEM-05-008-SCAN.md) | `ready` | `done` |
+| 8CAST | [WO-ITEM-05-008-CAST](./work-orders/WO-ITEM-05-008-CAST.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -435,7 +436,9 @@
 
 `WO-ITEM-05-008-NOTE` 已 `ready / done / accepted`：CITE 后再 PEEK。focused 4/4，CITE 4/4，PEEK 4/4。一次 persist 交出 handle + durable `run.profile`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-SCAN` 设计已冻：NOTE 后再 FAIL。一次 persist 交出 failed handle。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-SCAN` 已 `ready / done / accepted`：NOTE 后再 FAIL。focused 4/4，NOTE 4/4，FAIL 4/4。一次 persist 交出 failed handle。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+
+`WO-ITEM-05-008-CAST` 设计已冻：NOTE 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-SCAN` / `CTR-ITEM-05-147` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptScan`：008-NOTE → 008-FAIL。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-NOTE` / `WO-ITEM-05-008-FAIL` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-CAST`](./WO-ITEM-05-008-CAST.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` NOTE + FAIL；vendor copy=`0` |
 
 ## 0. Blockers
@@ -65,6 +65,7 @@ docs/items/ITEM-05-contract-product-function/README.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-NOTE.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SCAN.md
+docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-CAST.md
 docs/items/ITEM-01-repository-governance/roadmap.md
 packages/sdk/src/function/application/run-product-function-prepared-attempt-scan.ts
 packages/sdk/test/item-05/run-product-function-prepared-attempt-scan.test.ts
@@ -84,7 +85,7 @@ factory 四键。十五键输入。
 
 **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
 
-**Mock / 消费方：** 组合测试。后继 cancel after profile。
+**Mock / 消费方：** 组合测试。后继 008-CAST。
 
 **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
@@ -107,4 +108,4 @@ NOTE 失败不走 FAIL。不自动 execute。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
