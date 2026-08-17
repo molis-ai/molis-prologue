@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingPromptBuilderV1`：007-AB 五键 + `promptBuilder` → 一次 007-AB + 一次 `compilePromptBuilderDescriptorV1`。**不覆盖** 完整 BindingV1、output validator、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AB` / `WO-ITEM-05-005` `done/accepted` |
-| 直接后继 | output validator / bundle / model / 完整 BindingV1 / 007 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AD`](./WO-ITEM-05-007-AD.md) 闭集 function/contract refs。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AB + 005 descriptor compiler；vendor copy=`0` |
 
 ## 0. Blockers
