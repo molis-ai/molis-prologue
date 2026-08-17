@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionPrepareBind`：007-GATE 的 inspect/recover/deadline/接续，finalize 走一次 007-S2。**不覆盖** 完整 BindingV1、public facade、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-GATE` / `007-S2` / `007-L2` / `007-RESUME` `done/accepted` |
-| 直接后继 | 007 / 008 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-007-COMPILE`](./WO-ITEM-05-007-COMPILE.md)。007 / 008 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` GATE 控制序 + 007-S2/L2；vendor copy=`0` |
 
 ## 0. Blockers
