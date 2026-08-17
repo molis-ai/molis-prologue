@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPrompt`：注入 04 recordPrompt/inspect，把 `builder_invocation_fenced` 编到 `prompt_persisted`。**不覆盖** Resource 正文 write、PromptBuilder 调用、public `run`、008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-AG` / `008-FENCE` `done/accepted` |
-| 直接后继 | [`WO-ITEM-04-007-K`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-007-K.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-WRITE`](./WO-ITEM-05-008-WRITE.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-AG + 008-FENCE 映射；vendor copy=`0` |
 
 ## 0. Blockers

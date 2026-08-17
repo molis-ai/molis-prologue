@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createPromptIntentResourceWriter`：write / recover / read。**不覆盖** ITEM-03 message codec、`receiptDigest` 预像、PromptBuilder、004-AG 改键、008 整页 |
 | 已完成前置 | `WO-ITEM-04-007-H` / `007-I` / `007-J` / `004-AG` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-WRITE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WRITE.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-H publish + 已有 `sha256Digest`；vendor copy=`0` |
 
 ## 0. Blockers
