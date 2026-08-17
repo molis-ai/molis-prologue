@@ -220,7 +220,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-HOLD` 已验收：SEAT 后再 VIEW。一次 persist 交出 handle + 核验过的 `run.route`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-PIN`：VIEW 后再注入 012-C，用 durable `routeKey`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-PIN` 已验收：VIEW 后再注入 012-C，用 durable `routeKey`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-TACK`：HOLD 后再 PIN。一次 persist 交出 handle + 官方 route Port。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
