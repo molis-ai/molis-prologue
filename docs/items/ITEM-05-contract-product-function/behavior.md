@@ -36,6 +36,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-L2` 已验收 Domain binding digest 装配：007-K 同键 + command fingerprint → 一次 K2 + 一次 L。不 persist。不改 K/L 返回。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-S2` 已验收 Application finalize 从 L2 装配：L2 键 + `expectedStage` + `stageIdempotencyKey` → 一次 L2 + 一次 007-S。不改 007-S 六键。不带 callContext。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-M` 已验收 Domain prepare error policy：closed `{ publicCode }` → `{ retry, recovery }`。十一字面。未知字面为 `FUNCTION_PREPARE_INPUT_INVALID`。source 映射 / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-N` 已验收 Application `resolveModelForPreparation`：closed 五键 → 一次 `resolve()`。不带 callContext。不实现 `recover`。007 整页仍归后继。不得把 007 整页标 ready。
