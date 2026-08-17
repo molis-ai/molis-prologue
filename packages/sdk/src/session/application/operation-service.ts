@@ -65,6 +65,7 @@ import {
   createPreparationLiveSignalRegistry,
   type ProductFunctionPreparationLiveSignalReceipt,
 } from "./preparation-live-signal.js";
+import { createProductFunctionRunLeaseRegistry } from "./product-function-run-lease.js";
 
 export interface OperationEffectsPort {
   sampleClock(): unknown;
@@ -188,6 +189,10 @@ export interface BeginProductFunctionRunInput {
   readonly idempotencyKey: string;
 }
 
+export interface ReleaseProductFunctionRunLeaseInput {
+  readonly operationRef: ExactRef<"operation">;
+}
+
 export interface MarkDispatchedInput {
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
@@ -289,6 +294,16 @@ export interface OperationMutationReceipt {
   readonly operation: OperationSnapshot;
 }
 
+export type ProductFunctionRunBeginOutcomeV1 = "execute" | "resume" | "join_running";
+
+export interface ProductFunctionRunBeginReceipt extends OperationMutationReceipt {
+  readonly runOutcome: ProductFunctionRunBeginOutcomeV1;
+}
+
+export type ProductFunctionRunLeaseReleaseReceipt = Readonly<{
+  readonly released: true;
+}>;
+
 export interface OperationListInput {
   readonly sessionRef?: ExactRef<"session">;
   readonly kinds?: readonly OperationKind[];
@@ -351,7 +366,10 @@ export interface OperationCommandPort {
   finalizeProductFunctionPreparationBindingObject(
     input: FinalizeProductFunctionPreparationBindingObjectInput,
   ): Promise<OperationMutationReceipt>;
-  beginProductFunctionRun(input: BeginProductFunctionRunInput): Promise<OperationMutationReceipt>;
+  beginProductFunctionRun(input: BeginProductFunctionRunInput): Promise<ProductFunctionRunBeginReceipt>;
+  releaseProductFunctionRunLease(
+    input: ReleaseProductFunctionRunLeaseInput,
+  ): Promise<ProductFunctionRunLeaseReleaseReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
   settleAttempt(input: SettleAttemptInput): Promise<OperationMutationReceipt>;
@@ -1106,6 +1124,7 @@ export function createOperationApplicationService(input: Readonly<{
   const namespaceDigest = runtimeIdentity.namespaceDigest;
   const tails = new Map<string, Promise<void>>();
   const liveSignals = createPreparationLiveSignalRegistry();
+  const runLeases = createProductFunctionRunLeaseRegistry();
 
   const normalize = async <T>(operation: () => Promise<T>): Promise<T> => {
     try {
@@ -2812,7 +2831,7 @@ export function createOperationApplicationService(input: Readonly<{
 
   const beginProductFunctionRun = (
     raw: BeginProductFunctionRunInput,
-  ): Promise<OperationMutationReceipt> => normalize(async () => {
+  ): Promise<ProductFunctionRunBeginReceipt> => normalize(async () => {
     const value = readClosedDataObject(raw, [
       "schemaVersion",
       "operationRef",
@@ -2837,7 +2856,7 @@ export function createOperationApplicationService(input: Readonly<{
     const payload = Object.freeze({
       runCommandFingerprint: commandFingerprint,
     });
-    return mutate(opRef.id, async (guard, markCommitted) => {
+    const mutation = await mutate(opRef.id, async (guard, markCommitted) => {
       const current = guard.current;
       if (!current) fail("OPERATION_NOT_FOUND");
       const facts = current.record.commandFacts;
@@ -2939,6 +2958,43 @@ export function createOperationApplicationService(input: Readonly<{
         changedAttemptRef,
       );
     });
+    const operationId = mutation.committedOperationRef.id;
+    if (mutation.disposition === "applied") {
+      runLeases.hold(operationId, commandFingerprint);
+      return Object.freeze({
+        ...mutation,
+        runOutcome: "execute" as const,
+      });
+    }
+    if (runLeases.isHeld(operationId)) {
+      return Object.freeze({
+        ...mutation,
+        runOutcome: "join_running" as const,
+      });
+    }
+    runLeases.hold(operationId, commandFingerprint);
+    return Object.freeze({
+      ...mutation,
+      runOutcome: "resume" as const,
+    });
+  });
+
+  const releaseProductFunctionRunLease = (
+    raw: ReleaseProductFunctionRunLeaseInput,
+  ): Promise<ProductFunctionRunLeaseReleaseReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, ["operationRef"]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const current = await repositoryGet(opRef.id);
+    if (!current) fail("OPERATION_NOT_FOUND");
+    const reserved = current.record.commandFacts.some(
+      (item) => item.kind === "begin-product-function-run",
+    );
+    if (!reserved) fail("RECONCILIATION_REQUIRED");
+    runLeases.release(opRef.id);
+    return Object.freeze({
+      released: true as const,
+    });
   });
 
   const readProductFunctionPreparationLiveSignal = (
@@ -2957,6 +3013,7 @@ export function createOperationApplicationService(input: Readonly<{
     finalizeProductFunctionPreparationBinding,
     finalizeProductFunctionPreparationBindingObject,
     beginProductFunctionRun,
+    releaseProductFunctionRunLease,
     markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, failProductFunctionPreparation,
     retryAsNewOperation, get, list, replayTerminal });

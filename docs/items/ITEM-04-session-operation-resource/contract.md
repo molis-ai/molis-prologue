@@ -1500,6 +1500,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-055 | preparation live signal registry（004-AB） | resume 下 `{ signal }` 同实例；cancel applied 后 abort | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-065`；后继 callContext / 05 wrap | `1`；完整 callContext / abort reason / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-056 | preparation finalize/inspect BindingV1 object（004-AC） | 004-P 六键 + `bindingObject` → inspect `binding.object` | `OPERATION_INVALID` 等 004-P 码 | focused `FX-ITEM-04-066` | `1`；改 004-P 六键 / function domain / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-057 | Product Function begin-run reserve（004-AD） | ready object + 四键 → 同一 Operation `run_reserved` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`、`FUNCTION_RUN_ALREADY_BOUND` | focused `FX-ITEM-04-067` | `1`；第二 Operation / mark-dispatched / 04-011 整页进入本切片为 breaking |
+| CTR-ITEM-04-058 | Product Function run join/lease（004-AE） | begin `execute\|resume\|join_running`；release 放下 hold | 同 004-AD + release extra-key | focused `FX-ITEM-04-068` | `1`；persist lease / 发明 digest / 04-011 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1910,6 +1911,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-065`。后继 callContext / 05 wrap。
 - **版本：** `1`。完整 callContext / abort reason / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-058 Product Function run join/lease（004-AE）
+
+`WO-ITEM-04-004-AE` 在 004-AD CAS 后发 process-local `execute` / `resume` / `join_running`，并提供 `releaseProductFunctionRunLease`。不 persist lease，不发明 digest。
+
+- **Surface：** `beginProductFunctionRun` 的 `runOutcome`；`releaseProductFunctionRunLease`。
+- **输入 / 输出：** begin 同 004-AD；release `{operationRef}` → `{released:true}`。
+- **稳定错误：** 同 004-AD；release extra-key `OPERATION_INVALID`；未 reserved `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-04-068`。后继 008 begin。
+- **版本：** `1`。persist lease / 发明 digest / 04-011 整页进入本切片为 breaking。
 
 ### CTR-ITEM-04-057 Product Function begin-run reserve（004-AD）
 

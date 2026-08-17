@@ -248,6 +248,7 @@ describe("WO-ITEM-04-004-AD beginProductFunctionRun", () => {
     const result = await harness.service.beginProductFunctionRun(RUN);
     const stored = await harness.repository.get(LEGAL_BEGIN.operationId);
     expect(result.disposition).toBe("applied");
+    expect(result.runOutcome).toBe("execute");
     expect(result.commandKind).toBe("begin-product-function-run");
     expect(result.committedOperationRef.id).toBe(LEGAL_BEGIN.operationId);
     expect(result.committedOperationRef.revision).toBe(8);
@@ -284,15 +285,17 @@ describe("WO-ITEM-04-004-AD beginProductFunctionRun", () => {
     expect(listed.items).toHaveLength(1);
   });
 
-  it("replays the same run key and fingerprint with zero Clock and commit", async () => {
+  it("joins the same run key while the process-local lease is held", async () => {
     const harness = makeHarness();
     await seedReady(harness);
     const first = await harness.service.beginProductFunctionRun(RUN);
+    expect(first.runOutcome).toBe("execute");
     harness.resetCounts();
-    const replayed = await harness.service.beginProductFunctionRun(RUN);
-    expect(replayed.disposition).toBe("replayed");
-    expect(replayed.commandFingerprint).toBe(first.commandFingerprint);
-    expect(replayed.committedOperationRef).toEqual(first.committedOperationRef);
+    const joined = await harness.service.beginProductFunctionRun(RUN);
+    expect(joined.disposition).toBe("replayed");
+    expect(joined.runOutcome).toBe("join_running");
+    expect(joined.commandFingerprint).toBe(first.commandFingerprint);
+    expect(joined.committedOperationRef).toEqual(first.committedOperationRef);
     expect(harness.counts().clockCalls).toBe(0);
     expect(harness.counts().commitCalls).toBe(0);
   });

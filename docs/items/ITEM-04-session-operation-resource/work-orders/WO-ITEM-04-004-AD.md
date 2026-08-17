@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `beginProductFunctionRun`：ready + `binding.object` 上一次 CAS，追加 `begin-product-function-run`，Attempt 仍 `prepared`。inspect 仍 ready，并投影 `run.stage=run_reserved`。**不覆盖** lease / handle / builder fence / `mark-dispatched` / 04-011 / 008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-AC` / `004-M` `done/accepted` |
-| 直接后继 | 05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-04-004-AE`](./WO-ITEM-04-004-AE.md)。05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-M after-record + 004-AC object 身份四键；vendor copy=`0` |
 
 ## 0. Blockers
