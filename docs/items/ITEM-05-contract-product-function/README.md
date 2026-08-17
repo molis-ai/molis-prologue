@@ -96,6 +96,7 @@
 | 7PIPE | [WO-ITEM-05-007-PIPE](./work-orders/WO-ITEM-05-007-PIPE.md) | `ready` | `done` |
 | 8BEGIN | [WO-ITEM-05-008-BEGIN](./work-orders/WO-ITEM-05-008-BEGIN.md) | `ready` | `done` |
 | 8FENCE | [WO-ITEM-05-008-FENCE](./work-orders/WO-ITEM-05-008-FENCE.md) | `ready` | `done` |
+| 8PROMPT | [WO-ITEM-05-008-PROMPT](./work-orders/WO-ITEM-05-008-PROMPT.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -224,6 +225,8 @@
 `WO-ITEM-05-008-BEGIN` 已 `ready / done / accepted`：05 编排 004-AD/AE begin/release。focused 5/5，004-AE 6/6，PIPE 5/5。execute / join / resume 可观察。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-008-FENCE` 已 `ready / done / accepted`：05 编排 004-AF fence。focused 4/4，004-AF 7/7，008-BEGIN 5/5。不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-008-PROMPT` 已 `ready / done / accepted`：05 编排 004-AG recordPrompt 到 `prompt_persisted`。focused 5/5，004-AG 7/7，008-FENCE 4/4。不写正文，不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

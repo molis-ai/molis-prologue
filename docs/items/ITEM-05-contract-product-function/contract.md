@@ -905,6 +905,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-079 | prepared handle + parent pipeline（007-PIPE） | ready object → `PreparedProductFunctionRunV1`；同 Store 重启相等 | extra-key / reconcile / cancelled | 组合测试：PUT 后 handle；halt 后不可投影 | `1`；信任 caller 拼 handle / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-080 | run begin 编排（008-BEGIN） | ready Operation 四键 → `execute\|join_running\|resume` | extra-key / reconcile / `FUNCTION_RUN_ALREADY_BOUND` | 组合测试 | `1`；第二 Operation / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-081 | run builder-fence 编排（008-FENCE） | `run_reserved` + fact → `builder_invocation_fenced` | extra-key / reconcile | 组合测试 | `1`；调用 builder / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-082 | run recordPrompt 编排（008-PROMPT） | fenced + receipt → `prompt_persisted` | extra-key / reconcile | 组合测试 | `1`；写正文 / 调用 builder / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1553,6 +1554,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；prepared / 缺 object `RECONCILIATION_REQUIRED`；cancelled `FUNCTION_CANCELLED`。
 - **Mock / 消费方：** 组合测试。后继 008-BEGIN。
 - **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-082 run recordPrompt 编排（008-PROMPT）
+
+`WO-ITEM-05-008-PROMPT` 交付 Application `createProductFunctionRunPrompt`：注入 04 recordPrompt/inspect。不写正文，不调 PromptBuilder。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prompt.ts#createProductFunctionRunPrompt`。无 public export。
+- **输入 / 输出：** 七键 → `{stage:"prompt_persisted",operationRef,attemptRef,prompt}`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 fenced `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 body writer。
+- **版本：** `1`。写正文 / 调用 builder / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-081 run builder-fence 编排（008-FENCE）
 
