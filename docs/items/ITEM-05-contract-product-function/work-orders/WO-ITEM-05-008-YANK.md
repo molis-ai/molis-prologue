@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-YANK` / `CTR-ITEM-05-152` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptYank`：008-STITCH → 008-QUIT。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-STITCH` / `WO-ITEM-05-008-QUIT` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | JS 侧 profile 车道已收口。下一主链路依赖 `BLOCK-03-012-05`（Host-owned route/auth profile）及 012-01/03/04 execute Port。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready，不得再冻 012-F / 004-AO / 第八条 008 微编排 |
 | 迁移分类 | `适配复用` STITCH + QUIT；vendor copy=`0` |
 
 ## 0. Blockers
@@ -86,7 +86,7 @@ factory 五键。十四键输入。
 
 **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
 
-**Mock / 消费方：** 组合测试。后继 pre-Host 主链路。
+**Mock / 消费方：** 组合测试。后继转到 `BLOCK-03-012-05`，不再冻 008 实现切片。
 
 **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
@@ -109,4 +109,4 @@ STITCH 失败不 quit。不自动 execute。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
