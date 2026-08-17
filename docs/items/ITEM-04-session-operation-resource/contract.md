@@ -1507,6 +1507,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-062 | Product Function existing-attempt persist（004-AH） | `prompt_persisted` + 010-D 三键 → inspect `run.attempt` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-072` | `1`；改 run.stage / mark-dispatched / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-063 | Product Function prepared-request persist（004-AI） | `prompt_persisted` + `requestBodyDigest` → inspect `run.request` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-073` | `1`；改 run.stage / mark-dispatched / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-064 | Product Function dispatch-prepare persist（004-AJ） | `prompt_persisted` + `phase=prepare` → inspect `run.prepare` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-074` | `1`；改 run.stage / mark-dispatched / 04-011 整页进入本切片为 breaking |
+| CTR-ITEM-04-065 | Product Function dispatch-route persist（004-AK） | `prompt_persisted` + P0 `routeKey` → inspect `run.route` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-075` | `1`；改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1935,8 +1936,18 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Surface：** `packages/sdk/src/session/application/operation-service.ts#recordProductFunctionDispatchPrepare`。无 public export。
 - **输入 / 输出：** 五键 → mutation receipt；inspect `run.prepare` 两键。
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** focused `FX-ITEM-04-074`。后继 008-STAMP。
+- **Mock / 消费方：** focused `FX-ITEM-04-074`。后继 008-STAMP / 004-AK。
 - **版本：** `1`。改 run.stage / mark-dispatched / 04-011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-065 Product Function dispatch-route persist（004-AK）
+
+`WO-ITEM-04-004-AK` 交付 `recordProductFunctionDispatchRoute`：`prompt_persisted` 上记下 P0 `routeKey`。不改 run.stage。不 mark-dispatched。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/session/application/operation-service.ts#recordProductFunctionDispatchRoute`。无 public export。
+- **输入 / 输出：** 五键 → mutation receipt；inspect `run.route` 两键。
+- **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-04-075`。后继 008 persist route。
+- **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
 ### CTR-ITEM-04-062 Product Function existing-attempt persist（004-AH）
 

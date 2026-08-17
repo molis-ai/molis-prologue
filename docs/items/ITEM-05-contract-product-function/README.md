@@ -130,7 +130,7 @@
 | 8STOP | [WO-ITEM-05-008-STOP](./work-orders/WO-ITEM-05-008-STOP.md) | `ready` | `done` |
 | 8FAIL | [WO-ITEM-05-008-FAIL](./work-orders/WO-ITEM-05-008-FAIL.md) | `ready` | `done` |
 | 8HALT | [WO-ITEM-05-008-HALT](./work-orders/WO-ITEM-05-008-HALT.md) | `ready` | `done` |
-| 8ROUTE | [WO-ITEM-05-008-ROUTE](./work-orders/WO-ITEM-05-008-ROUTE.md) | `ready` | `ready` |
+| 8ROUTE | [WO-ITEM-05-008-ROUTE](./work-orders/WO-ITEM-05-008-ROUTE.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -342,7 +342,7 @@
 
 `WO-ITEM-05-008-HALT` 已 `ready / done / accepted`：TIE 后再 FAIL。focused 4/4，TIE 4/4，FAIL 4/4。一次 persist 交出 failed handle。execute=0。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-ROUTE` 设计已冻：SIGHT 后再注入 012-C。两键交出 handle + P0 `routeKey`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-ROUTE` 已 `ready / done / accepted`：SIGHT 后再注入 012-C。focused 4/4，SIGHT 4/4，012-C 6/6。两键交出 handle + P0 `routeKey`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
