@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-AA` / `CTR-ITEM-04-054` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `projectProductFunctionPreparationCancelledSignal`：闭集 004-Z cancelled 收据 → `{ signal }` 且 `signal.aborted===true`。**不覆盖** live controller 登记、`callContext` 装配、`reasonCode`、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-Z` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` `callContext` / `DeadlineV1` 装配 | **out of scope**（terminal 007 形状没有 `callContext`） |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不写 Store。不采样 Clock。不改 `cancel` 闭集。
+**最终验收：`ACCEPT`。** focused 5/5；inspect 回归 34/34；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `transitions.ts`。不写 Store。不采样 Clock。不改 `cancel` 闭集。不建 controller 登记。不装配 `callContext`。
 
 ## 1. 功能与目标
 
