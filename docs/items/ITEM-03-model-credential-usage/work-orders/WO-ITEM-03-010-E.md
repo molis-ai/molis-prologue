@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-010` 切片 `03-010-E` / `CTR-ITEM-03-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createPreparedAttemptRequestPrepare`：注入 `adapter.prepare`。**不覆盖** execute、Host network、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-D` / `WO-ITEM-05-008-SEAL` `done/accepted` |
-| 直接后继 | 010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-WIRE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WIRE.md)。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 010-D 三键 + 已有 `ProviderAdapter.prepare`；vendor copy=`0` |
 
 ## 0. Blockers
@@ -104,4 +104,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。010 / 012 / 008 整页保持 blocked。
+页首已 `ready / done`。010 / 012 / 008 整页保持 blocked。

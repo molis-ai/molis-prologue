@@ -1437,7 +1437,7 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/application/prepared-attempt-request-prepare.ts#createPreparedAttemptRequestPrepare`。无 public export。
 - **输入 / 输出：** `{intent,request}` → `{request,requestBodyDigest,providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** 组合测试。后继 012 prepare / 004 persist。
+- **Mock / 消费方：** 组合测试。后继 008-WIRE / 012 prepare。
 - **版本：** `1`。调用 execute / Host / 010 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-022 existing-attempt ModelCall intent（010-D）

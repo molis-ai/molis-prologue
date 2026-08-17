@@ -924,6 +924,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-098 | run existing-attempt persist（008-RECORD） | READY → 004-AH | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-099 | run existing-attempt confirm（008-CONFIRM） | Operation ref → handle + `run.attempt` | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-100 | run existing-attempt seal（008-SEAL） | RECORD → CONFIRM | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-101 | run existing-attempt wire prepare（008-WIRE） | CONFIRM → 010-E | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1573,6 +1574,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Mock / 消费方：** 组合测试。后继 008-BEGIN。
 - **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
 
+### CTR-ITEM-05-101 run existing-attempt wire prepare（008-WIRE）
+
+`WO-ITEM-05-008-WIRE` 交付 Application `createProductFunctionRunPreparedAttemptWire`：CONFIRM 后再注入 010-E。不调 execute / Host。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-wire.ts#createProductFunctionRunPreparedAttemptWire`。无 public export。
+- **输入 / 输出：** `{operationRef,intent,request}` → CONFIRM handle + `{request,requestBodyDigest,providerEffect:0}`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 004 persist / 012 prepare。
+- **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
+
 ### CTR-ITEM-05-100 run existing-attempt seal（008-SEAL）
 
 `WO-ITEM-05-008-SEAL` 交付 Application `createProductFunctionRunPreparedAttemptSeal`：008-RECORD 后再 008-CONFIRM。不调 dispatch。
@@ -1580,7 +1591,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-seal.ts#createProductFunctionRunPreparedAttemptSeal`。无 public export。
 - **输入 / 输出：** 十三键 → CONFIRM handle + `attempt` 三键；operation rev 11。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 fenced `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 010-E / transport。
+- **Mock / 消费方：** 组合测试。后继 008-WIRE。
 - **版本：** `1`。dispatch / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-099 run existing-attempt confirm（008-CONFIRM）

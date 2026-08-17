@@ -115,6 +115,7 @@
 | 8RECORD | [WO-ITEM-05-008-RECORD](./work-orders/WO-ITEM-05-008-RECORD.md) | `ready` | `done` |
 | 8CONFIRM | [WO-ITEM-05-008-CONFIRM](./work-orders/WO-ITEM-05-008-CONFIRM.md) | `ready` | `done` |
 | 8SEAL | [WO-ITEM-05-008-SEAL](./work-orders/WO-ITEM-05-008-SEAL.md) | `ready` | `done` |
+| 8WIRE | [WO-ITEM-05-008-WIRE](./work-orders/WO-ITEM-05-008-WIRE.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -286,7 +287,9 @@
 
 `WO-ITEM-05-008-SEAL` 已 `ready / done / accepted`：008-RECORD 后再 008-CONFIRM。focused 6/6，RECORD 6/6，CONFIRM 4/4。不调 dispatch。007 / 008 / 04-011 / 03-010 整页仍 blocked。
 
-`WO-ITEM-03-010-E` 设计已冻：existing-attempt 注入 adapter.prepare，Provider effect=0。不调 Host / execute。010 / 012 / 008 整页仍 blocked。
+`WO-ITEM-03-010-E` 已 `ready / done / accepted`：existing-attempt 注入 adapter.prepare，Provider effect=0。focused 5/5，010-D 5/5。不调 Host / execute。010 / 012 / 008 整页仍 blocked。
+
+`WO-ITEM-05-008-WIRE` 设计已冻：CONFIRM 后再注入 010-E prepare。Provider effect=0。不调 execute / Host。007 / 008 / 04-011 / 03-010 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
