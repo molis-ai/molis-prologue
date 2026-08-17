@@ -142,7 +142,8 @@
 | 8CLAMP | [WO-ITEM-05-008-CLAMP](./work-orders/WO-ITEM-05-008-CLAMP.md) | `ready` | `done` |
 | 8LOOK | [WO-ITEM-05-008-LOOK](./work-orders/WO-ITEM-05-008-LOOK.md) | `ready` | `done` |
 | 8GRIP | [WO-ITEM-05-008-GRIP](./work-orders/WO-ITEM-05-008-GRIP.md) | `ready` | `done` |
-| 8SNAP | [WO-ITEM-05-008-SNAP](./work-orders/WO-ITEM-05-008-SNAP.md) | `ready` | `ready` |
+| 8SNAP | [WO-ITEM-05-008-SNAP](./work-orders/WO-ITEM-05-008-SNAP.md) | `ready` | `done` |
+| 8SLIDE | [WO-ITEM-05-008-SLIDE](./work-orders/WO-ITEM-05-008-SLIDE.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -378,7 +379,9 @@
 
 `WO-ITEM-05-008-GRIP` 已 `ready / done / accepted`：CLAMP 后再 LOOK。focused 4/4，CLAMP 4/4，LOOK 4/4。一次 persist 交出 handle + 核验过的 `run.auth`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-SNAP` 设计已冻：GRIP 后再 FAIL。一次 persist 交出 failed handle。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-SNAP` 已 `ready / done / accepted`：GRIP 后再 FAIL。focused 4/4，GRIP 4/4，FAIL 4/4。一次 persist 交出 failed handle。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+
+`WO-ITEM-05-008-SLIDE` 设计已冻：GRIP 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
