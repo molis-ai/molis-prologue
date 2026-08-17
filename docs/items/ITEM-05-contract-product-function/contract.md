@@ -884,6 +884,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-058 | BindingV1 inputResource verify（007-AA） | 外层三 ref + 十一键 receipt → 007-E 对账 | `CONTRACT_MISMATCH` | focused `FX-ITEM-05-061`；后继 bundle/model 对账 | `1`；改 007-E 七键 / 完整 BindingV1 / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-059 | BindingV1 inputValidationReceipt verify（007-AB） | 007-AA + valid 十二键 → bytes/fingerprint exact | `CONTRACT_MISMATCH` | focused `FX-ITEM-05-062`；后继 bundle/model 对账 | `1`；改 007-AA / 复制 WO-002 digest / 完整 BindingV1 / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-060 | BindingV1 promptBuilder verify（007-AC） | 007-AB 五键 + `promptBuilder` → 一次 005 compiler | `CONTRACT_MISMATCH` | focused `FX-ITEM-05-063`；后继 BindingV1 refs | `1`；改 007-AB / 005 compiler / 完整 BindingV1 / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-061 | BindingV1 function/contract refs verify（007-AD） | 007-AC 六键 + 三 ref → same input/output 拒绝 | `CONTRACT_MISMATCH` | focused `FX-ITEM-05-064`；后继 BindingV1 fingerprints | `1`；改 007-AC / exact-ref / 完整 BindingV1 / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1342,6 +1343,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** `CONTRACT_MISMATCH`。
 - **Mock / 消费方：** focused `FX-ITEM-05-063`。后继 BindingV1 refs。
 - **版本：** `1`。改 007-AB / 005 compiler / 完整 BindingV1 / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-061 BindingV1 function/contract refs verify（007-AD）
+
+`WO-ITEM-05-007-AD` 已验收 `verifyProductFunctionPreparationBindingFunctionContractRefsV1`。不复制 001 `parseSemanticValidator`。
+
+- **Surface：** `packages/sdk/src/function/domain/prepare-binding-function-contract-refs.ts#verifyProductFunctionPreparationBindingFunctionContractRefsV1`。无 public export。
+- **输入 / 输出：** 007-AC 六键 + 三 ref → `{ status:"ok", value:{ inputResource, inputValidationReceipt, promptBuilder, functionRef, inputContractRef, outputContractRef } }` 或 `{ status:"error", code:"CONTRACT_MISMATCH" }`。
+- **稳定错误：** `CONTRACT_MISMATCH`。
+- **Mock / 消费方：** focused `FX-ITEM-05-064`。后继 BindingV1 fingerprints。
+- **版本：** `1`。改 007-AC / exact-ref / 完整 BindingV1 / 007 整页进入本切片为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 

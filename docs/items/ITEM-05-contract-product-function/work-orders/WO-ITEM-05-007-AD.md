@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-AD` / `CTR-ITEM-05-061` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingFunctionContractRefsV1`：007-AC 六键 + `functionRef` + `inputContractRef` + `outputContractRef` → 一次 007-AC，三 ref 经已有 `canonicalExactRefBytes`，input/output exact 必须不同。**不覆盖** Function/Contract bundle、output validator compiler、model receipt、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AC` `done/accepted` |
@@ -24,7 +24,9 @@
 | `05` Function/Contract bundle / model receipt | **out of scope**（ITEM-06 整张 FrozenResourceReceipt；03-008 禁止第二 ledger） |
 | `06` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 007-AC / `prompt-builder.ts` / `exact-ref.ts`。源码不得出现 `callContext`、`ADMIN_INPUT_INVALID`。
+**最终验收：`ACCEPT`。** focused 5/5；007-AC 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 007-AC / `prompt-builder.ts` / `exact-ref.ts`。不实现完整 BindingV1 compiler。不复制 001 `parseSemanticValidator`。
 
 本页不是 `compileProductFunctionPreparationBindingV1`。不得返回 `bindingKind` / `bindingDigest` / 完整 BindingV1。不得读取 bundle row、Function definition 或 Contract schema。
 
