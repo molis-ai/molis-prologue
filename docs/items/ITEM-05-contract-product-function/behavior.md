@@ -92,6 +92,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-AE` 已验收 Domain `verifyProductFunctionPreparationBindingFingerprintsV1`：007-AD 九键 + 三 fingerprint + `operationDeadlineDigest` 只验 `sha256:`+64 hex。不重算 007-D/K。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-001-C` 已验收 Domain `compileContractSemanticValidatorDescriptorV1`：一次已有 `parseSemanticValidator`，失败仍为 `CONTRACT_INVALID` + `CONTRACT_ATTACHMENT_DESCRIPTOR_INVALID`。不改 parser 规则。不得把 001/007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。

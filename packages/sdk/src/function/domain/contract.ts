@@ -1325,3 +1325,17 @@ export function compileContractDefinitionV1(input: unknown): CompiledContractDef
     mapCompileError(error);
   }
 }
+
+/**
+ * Detached four-key compiler for BindingV1 `outputSemanticValidator`.
+ * It reuses the definition parser and does not change definition fingerprints.
+ */
+export function compileContractSemanticValidatorDescriptorV1(
+  input: unknown,
+): ContractSemanticValidatorDescriptor {
+  try {
+    return parseSemanticValidator(input, "");
+  } catch (error) {
+    mapCompileError(error);
+  }
+}

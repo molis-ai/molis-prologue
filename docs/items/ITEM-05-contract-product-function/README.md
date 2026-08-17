@@ -17,7 +17,7 @@
 | 1 | [WO-ITEM-05-001](./work-orders/WO-ITEM-05-001.md) | `ready` | `done` |
 | 1A | [WO-ITEM-05-001-A](./work-orders/WO-ITEM-05-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-05-001-B](./work-orders/WO-ITEM-05-001-B.md) | `ready` | `done` |
-| 1C | [WO-ITEM-05-001-C](./work-orders/WO-ITEM-05-001-C.md) | `ready` | `ready` |
+| 1C | [WO-ITEM-05-001-C](./work-orders/WO-ITEM-05-001-C.md) | `ready` | `done` |
 | 2 | [WO-ITEM-05-002](./work-orders/WO-ITEM-05-002.md) | `ready` | `done` |
 | 2A | [WO-ITEM-05-002-A](./work-orders/WO-ITEM-05-002-A.md) | `ready` | `done` |
 | 2B | [WO-ITEM-05-002-B](./work-orders/WO-ITEM-05-002-B.md) | `ready` | `done` |
@@ -87,7 +87,7 @@
 
 `WO-ITEM-05-001-B` 已 `ready / done / accepted`：纯 Domain `classifyContractDirectionV1`（`input|output`）。focused 7/7，001 schema 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-019`。不得把 007 整页标 ready。
 
-`WO-ITEM-05-001-C` 已冻 `ready / ready`：导出 `compileContractSemanticValidatorDescriptorV1`（一次已有 `parseSemanticValidator`）。不改 parser 规则，不改 001/007 整页页首。不得占用 `FX-ITEM-05-015`。
+`WO-ITEM-05-001-C` 已 `ready / done / accepted`：导出 `compileContractSemanticValidatorDescriptorV1`（一次已有 `parseSemanticValidator`）。focused 5/5，001 schema 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-066`。不改 parser 规则。不得把 001/007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-006-D` 已 `ready / done / accepted`：纯 Domain `classifyFunctionRetryOverrideV1`（`timeouts|budget|model_selection`）。focused 8/8，001-B 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-020`。不得把 007 整页标 ready。
 

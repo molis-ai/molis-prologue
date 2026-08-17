@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-001` 切片 `05-001-C` / `CTR-ITEM-05-063` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 从已有 `parseSemanticValidator` 导出纯 Domain `compileContractSemanticValidatorDescriptorV1(unknown)`：四键 `kind,key,version,fingerprint`；kind=`product_function_v1\|output_only_v1`。**不覆盖** Contract definition compiler、007 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-001` / `001-A` / `001-B` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 007 BindingV1 消费 / 完整 compiler | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 001 / 007 整页标 ready。不改 `parseSemanticValidator` 规则。源码新增字符串不得出现 `callContext`。
+**最终验收：`ACCEPT`。** focused 5/5；001 schema 回归 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。001 / 007 整页页首不变。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 001 / 007 整页标 ready。不改 `parseSemanticValidator` 规则。不复制第二 parser。
 
 本页不是 BindingV1 compiler。不得返回 `bindingKind` / `bindingDigest`。
 
