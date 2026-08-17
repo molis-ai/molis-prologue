@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recoverFunctionFromContext`：007-Z 五键 + `bundleRef` + `expectedReceiptDigest` → 一次 007-I 同款 `readBundle()`。**不覆盖** 改 007-I、`freeze()`、recoverContracts、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-I` / `WO-ITEM-05-007-N2` `done/accepted` |
-| 直接后继 | 完整 BindingV1 / 007 整页仍 blocked。不得把它们或 06-008 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-J2`](./WO-ITEM-05-007-J2.md) 从 context 调 recoverContracts。05-007 / 06-008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-Z 五键 + 007-I；vendor copy=`0` |
 
 ## 0. Blockers
