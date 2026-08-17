@@ -214,7 +214,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-ROUTE` 已验收：SIGHT 后再注入 012-C。两键交出 handle + P0 `routeKey`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-SEAT`：LOCK 后再 004-AK。一次 persist 交出 handle + durable `run.route`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-SEAT` 已验收：LOCK 后再 004-AK。一次 persist 交出 handle + durable `run.route`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-VIEW`：inspect 必须看到 durable `run.route`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 

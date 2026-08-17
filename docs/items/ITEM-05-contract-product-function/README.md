@@ -131,7 +131,8 @@
 | 8FAIL | [WO-ITEM-05-008-FAIL](./work-orders/WO-ITEM-05-008-FAIL.md) | `ready` | `done` |
 | 8HALT | [WO-ITEM-05-008-HALT](./work-orders/WO-ITEM-05-008-HALT.md) | `ready` | `done` |
 | 8ROUTE | [WO-ITEM-05-008-ROUTE](./work-orders/WO-ITEM-05-008-ROUTE.md) | `ready` | `done` |
-| 8SEAT | [WO-ITEM-05-008-SEAT](./work-orders/WO-ITEM-05-008-SEAT.md) | `ready` | `ready` |
+| 8SEAT | [WO-ITEM-05-008-SEAT](./work-orders/WO-ITEM-05-008-SEAT.md) | `ready` | `done` |
+| 8VIEW | [WO-ITEM-05-008-VIEW](./work-orders/WO-ITEM-05-008-VIEW.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -345,7 +346,9 @@
 
 `WO-ITEM-05-008-ROUTE` 已 `ready / done / accepted`：SIGHT 后再注入 012-C。focused 4/4，SIGHT 4/4，012-C 6/6。两键交出 handle + P0 `routeKey`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-SEAT` 设计已冻：LOCK 后再 004-AK。一次 persist 交出 handle + durable `run.route`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-SEAT` 已 `ready / done / accepted`：LOCK 后再 004-AK。focused 4/4，LOCK 4/4，004-AK 6/6。一次 persist 交出 handle + durable `run.route`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+
+`WO-ITEM-05-008-VIEW` 设计已冻：inspect 必须看到 durable `run.route`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
