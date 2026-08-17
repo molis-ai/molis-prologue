@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-AB` / `CTR-ITEM-04-055` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | process-local `AbortController` 按 `operationId` 登记；`readProductFunctionPreparationLiveSignal` 在 inspect resume 前缀下惰性 mint；`cancel` disposition=`applied` 后 `abort()` 且不传 reason。**不覆盖** 完整 `callContext`、DeadlineV1 拼装、fail/finalize abort、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-Z` / `004-AA` / `WO-ITEM-05-007-X` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 004-AA 已中止投影 | **out of scope**（本页 live 读在 cancelled 上走 `RECONCILIATION_REQUIRED`） |
 | `04` 完整 `callContext` / 007 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 011 整页标 ready。不改 `cancel` 输入闭集。不改 `transitions.ts`。
+**最终验收：`ACCEPT`。** focused 6/6；inspect 回归 34/34；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 011 整页仍 blocked。
+
+**已完成。** 不得把 007 / 011 整页标 ready。不改 `cancel` 输入闭集。不装配 `callContext`。
 
 ## 1. 功能与目标
 

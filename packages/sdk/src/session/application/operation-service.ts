@@ -61,6 +61,10 @@ import {
   type OperationAttemptCommandV1,
   type OperationDomainResult,
 } from "../domain/transitions.js";
+import {
+  createPreparationLiveSignalRegistry,
+  type ProductFunctionPreparationLiveSignalReceipt,
+} from "./preparation-live-signal.js";
 
 export interface OperationEffectsPort {
   sampleClock(): unknown;
@@ -313,6 +317,9 @@ export interface OperationCommandPort {
   inspectProductFunctionPreparation(
     input: InspectProductFunctionPreparationInput,
   ): Promise<ProductFunctionPreparationInspectReceipt>;
+  readProductFunctionPreparationLiveSignal(
+    input: InspectProductFunctionPreparationInput,
+  ): Promise<ProductFunctionPreparationLiveSignalReceipt>;
   recordProductFunctionPreparationStage(
     input: RecordProductFunctionPreparationStageInput,
   ): Promise<OperationMutationReceipt>;
@@ -1039,6 +1046,7 @@ export function createOperationApplicationService(input: Readonly<{
   }
   const namespaceDigest = runtimeIdentity.namespaceDigest;
   const tails = new Map<string, Promise<void>>();
+  const liveSignals = createPreparationLiveSignalRegistry();
 
   const normalize = async <T>(operation: () => Promise<T>): Promise<T> => {
     try {
@@ -1699,13 +1707,17 @@ export function createOperationApplicationService(input: Readonly<{
       targetOperationId: null, attemptId: attRef?.id ?? null, attemptRevision: attRef?.revision ?? null,
       payload: Object.freeze({ ...(hasReason ? { reasonCode } : {}), terminalFingerprint }), idempotencyKey: copyIdempotency(value),
     });
-    return executeExisting({
+    const cancelled = await executeExisting({
       binding, operationRef: opRef, ...(attRef ? { attemptRef: attRef } : {}), closeOpenUsesOnLeave: true,
       createCommand: (nowMs) => Object.freeze({
         kind: "cancel-operation", operationRef: opRef, ...(attRef ? { attemptRef: attRef } : {}), terminalFingerprint,
         ...(hasReason ? { reasonCode: reasonCode as string } : {}), nowMs,
       }),
     });
+    if (cancelled.disposition === "applied") {
+      liveSignals.abort(cancelled.committedOperationRef.id);
+    }
+    return cancelled;
   });
 
   const failValidation = (raw: FailOperationValidationInput): Promise<OperationMutationReceipt> => normalize(async () => {
@@ -2579,9 +2591,19 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const readProductFunctionPreparationLiveSignal = (
+    raw: InspectProductFunctionPreparationInput,
+  ): Promise<ProductFunctionPreparationLiveSignalReceipt> => normalize(async () => {
+    const inspected = await inspectProductFunctionPreparation(raw);
+    if (inspected.outcome !== "resume") fail("RECONCILIATION_REQUIRED");
+    return liveSignals.read(inspected.operationRef.id);
+  });
+
   return Object.freeze({ prepare, prepareAttempt, beginProductFunctionPreparation, checkProductFunctionPreparationDeadline,
     readProductFunctionPreparationDeadlineClock,
-    inspectProductFunctionPreparation, recordProductFunctionPreparationStage, finalizeProductFunctionPreparation,
+    inspectProductFunctionPreparation,
+    readProductFunctionPreparationLiveSignal,
+    recordProductFunctionPreparationStage, finalizeProductFunctionPreparation,
     finalizeProductFunctionPreparationBinding,
     markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, failProductFunctionPreparation,

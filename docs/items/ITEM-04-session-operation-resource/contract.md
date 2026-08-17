@@ -1497,6 +1497,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-052 | preparation deadline clock read（004-Y） | 004-X 同三键 → `{ started, expires, clockFingerprint }`；零 Clock | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`ATTEMPT_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-062`；后继 05 DeadlineV1 | `1`；007-D / DeadlineV1 / callContext / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-053 | preparation inspect cancel（004-Z） | cancel-operation 后 `outcome=cancelled` + `FUNCTION_CANCELLED`；fail / resume 不变 | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-063`；后继 05-007 inspect / signal | `1`；AbortSignal / reasonCode / callContext / 007 整页进入本切片为 breaking |
 | CTR-ITEM-04-054 | preparation cancelled signal（004-AA） | 004-Z cancelled 五键 → `{ signal }` 且 `aborted===true` | `OPERATION_INVALID` | focused `FX-ITEM-04-064`；后继 05 wrap / live abort | `1`；controller 登记 / callContext / abort reason / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-055 | preparation live signal registry（004-AB） | resume 下 `{ signal }` 同实例；cancel applied 后 abort | `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-065`；后继 callContext / 05 wrap | `1`；完整 callContext / abort reason / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1897,6 +1898,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-064`。后继 05 wrap / live in-flight abort。
 - **版本：** `1`。controller 登记 / `callContext` / abort reason / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-055 Preparation live signal registry（004-AB）
+
+`WO-ITEM-04-004-AB` 已验收 `readProductFunctionPreparationLiveSignal`：inspect resume 下惰性 mint 同一 `signal`；`cancel` `applied` 后 abort 且不传 reason。不装配 `callContext`。
+
+- **Surface：** `packages/sdk/src/session/application/operation-service.ts#readProductFunctionPreparationLiveSignal` 与 `preparation-live-signal.ts`。无 public facade export。
+- **输入 / 输出：** closed `{ operationRef }` → `{ signal }`；cancel 后再读为 `RECONCILIATION_REQUIRED`。
+- **稳定错误：** `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-04-065`。后继 callContext / 05 wrap。
+- **版本：** `1`。完整 callContext / abort reason / 007 整页进入本切片为 breaking。
 
 `apis.resultResources` 是 accepted `createResultResourceApplicationService` 返回值，可直接调用 `bindForUse`；bind 仍不是 `ResultResourceApi` 方法。Memory `ResourceReferenceTxnPort` 与 Operation repository / `readWindow` 共用一次 generation；849 中 bind 24 + dispatch-use 16 是 Memory-kit 行，不是 predecessor-vitest 旁路。
 
