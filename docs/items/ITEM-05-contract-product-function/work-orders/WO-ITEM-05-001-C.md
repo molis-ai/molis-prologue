@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 从已有 `parseSemanticValidator` 导出纯 Domain `compileContractSemanticValidatorDescriptorV1(unknown)`：四键 `kind,key,version,fingerprint`；kind=`product_function_v1\|output_only_v1`。**不覆盖** Contract definition compiler、007 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-001` / `001-A` / `001-B` `done/accepted` |
-| 直接后继 | 007 BindingV1 optional `outputSemanticValidator` 消费本导出。05-001 / 05-007 整页仍不得改页首 |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AF`](./WO-ITEM-05-007-AF.md) 消费本导出。05-001 / 05-007 整页仍不得改页首 |
 | 迁移分类 | `适配复用` 001 已有 parser；vendor copy=`0` |
 
 ## 0. Blockers

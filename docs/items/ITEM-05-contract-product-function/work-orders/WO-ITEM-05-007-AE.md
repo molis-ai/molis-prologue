@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingFingerprintsV1`：007-AD 九键 + `functionFingerprint` + `inputContractFingerprint` + `outputContractFingerprint` + `operationDeadlineDigest` → 一次 007-AD，四串只验 `sha256:`+64 lowercase hex。**不覆盖** 重算 007-D/K/B/L、bundle/model、output validator compiler、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AD` `done/accepted` |
-| 直接后继 | 独立切片 [`WO-ITEM-05-001-C`](./WO-ITEM-05-001-C.md) 导出 validator descriptor compiler。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AF`](./WO-ITEM-05-007-AF.md) 可选 `outputSemanticValidator`。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AD + 已写死 digest 语法；vendor copy=`0` |
 
 ## 0. Blockers
