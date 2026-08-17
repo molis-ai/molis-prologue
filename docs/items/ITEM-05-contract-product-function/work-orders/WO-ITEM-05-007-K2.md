@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-K2` / `CTR-ITEM-05-044` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `encodeProductFunctionPreparedCoreV1`：007-K 同十九必选键 + 可选 validator bytes → `{ preparedCoreBytes, preparedFingerprint }`。**不覆盖** 改 007-K 只返回 fingerprint、`bindingDigest`、Ports、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-K` / `WO-ITEM-05-007-E2` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` `bindingDigest` / Ports / descriptor encoder | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不得占用 `FX-ITEM-05-015`。
+**最终验收：`ACCEPT`。** focused 5/5；007-K 回归 7/7；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 007-K digest 返回。不装配 `bindingDigest`。
 
 ## 1. 功能与目标
 

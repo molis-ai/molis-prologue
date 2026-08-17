@@ -30,6 +30,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-K` 已验收 Domain prepared-core 预像：closed 十九必选 + 可选 validator bytes → `preparedFingerprint`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。`bindingDigest` / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-K2` 已验收 Domain prepared-core bytes：同闭集 → `{ preparedCoreBytes, preparedFingerprint }`。007-K digest 返回不变。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-L` 已验收 Domain binding digest 预像：closed 三键 → `bindingDigest`。形状非法为 `FUNCTION_PREPARE_INPUT_INVALID`。binding persist / Ports / Host 仍归 007。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-M` 已验收 Domain prepare error policy：closed `{ publicCode }` → `{ retry, recovery }`。十一字面。未知字面为 `FUNCTION_PREPARE_INPUT_INVALID`。source 映射 / Ports / Host 仍归 007。不得把 007 整页标 ready。

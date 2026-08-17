@@ -12,6 +12,18 @@ export type ProductFunctionPreparedCoreResultV1 =
     }>
   | Readonly<{ readonly status: "error"; readonly code: "FUNCTION_PREPARE_INPUT_INVALID" }>;
 
+export type ProductFunctionPreparedCoreBytesValueV1 = Readonly<{
+  readonly preparedCoreBytes: Uint8Array;
+  readonly preparedFingerprint: `sha256:${string}`;
+}>;
+
+export type ProductFunctionPreparedCoreBytesResultV1 =
+  | Readonly<{
+      readonly status: "ok";
+      readonly value: ProductFunctionPreparedCoreBytesValueV1;
+    }>
+  | Readonly<{ readonly status: "error"; readonly code: "FUNCTION_PREPARE_INPUT_INVALID" }>;
+
 const ROOT_KEYS = Object.freeze([
   "operationRef",
   "attemptRef",
@@ -136,77 +148,121 @@ function appendFramed(core: Uint8Array, payload: Uint8Array): Uint8Array | undef
   return concat([core, frame(payload)]);
 }
 
+function coreAndFingerprint(
+  root: ReadonlyMap<string, unknown>,
+): Readonly<{ readonly core: Uint8Array; readonly fingerprint: `sha256:${string}` }> | undefined {
+  const functionFingerprint = root.get("functionFingerprint");
+  const functionBundleReceiptDigest = root.get("functionBundleReceiptDigest");
+  const inputContractFingerprint = root.get("inputContractFingerprint");
+  const outputContractFingerprint = root.get("outputContractFingerprint");
+  const contractBundleReceiptDigest = root.get("contractBundleReceiptDigest");
+  const inputValidationReceiptDigest = root.get("inputValidationReceiptDigest");
+  const modelResolutionReceiptDigest = root.get("modelResolutionReceiptDigest");
+  const operationDeadlineDigest = root.get("operationDeadlineDigest");
+  const receiptBytes = root.get("preparedInputResourceReceiptCanonicalBytes");
+  const promptBytes = root.get("promptBuilderDescriptorCanonicalBytes");
+  if (
+    !isDigest(functionFingerprint) ||
+    !isDigest(functionBundleReceiptDigest) ||
+    !isDigest(inputContractFingerprint) ||
+    !isDigest(outputContractFingerprint) ||
+    !isDigest(contractBundleReceiptDigest) ||
+    !isDigest(inputValidationReceiptDigest) ||
+    !isDigest(modelResolutionReceiptDigest) ||
+    !isDigest(operationDeadlineDigest) ||
+    !isBytes(receiptBytes) ||
+    !isBytes(promptBytes)
+  ) {
+    return undefined;
+  }
+  let validatorBytes = EMPTY;
+  if (root.has("outputSemanticValidatorDescriptorCanonicalBytes")) {
+    const rawValidator = root.get("outputSemanticValidatorDescriptorCanonicalBytes");
+    if (!isBytes(rawValidator)) return undefined;
+    validatorBytes = rawValidator;
+  }
+  const payloads = Object.freeze([
+    canonicalExactRefBytes(root.get("operationRef") as never, "operation"),
+    canonicalExactRefBytes(root.get("attemptRef") as never, "attempt"),
+    canonicalExactRefBytes(root.get("sessionRef") as never, "session"),
+    canonicalExactRefBytes(root.get("functionRef") as never, "product-function"),
+    utf8(functionFingerprint),
+    canonicalExactRefBytes(root.get("functionBundleRef") as never, "frozen-resource-bundle"),
+    utf8(functionBundleReceiptDigest),
+    canonicalExactRefBytes(root.get("inputContractRef") as never, "contract"),
+    utf8(inputContractFingerprint),
+    canonicalExactRefBytes(root.get("outputContractRef") as never, "contract"),
+    utf8(outputContractFingerprint),
+    canonicalExactRefBytes(root.get("contractBundleRef") as never, "frozen-resource-bundle"),
+    utf8(contractBundleReceiptDigest),
+    receiptBytes,
+    utf8(inputValidationReceiptDigest),
+    canonicalExactRefBytes(root.get("modelResolutionRef") as never, "model-resolution-receipt"),
+    utf8(modelResolutionReceiptDigest),
+    promptBytes,
+    validatorBytes,
+    utf8(operationDeadlineDigest),
+  ]);
+  let core: Uint8Array | undefined = utf8(CORE_TAG);
+  if (core.byteLength > CORE_MAX) return undefined;
+  for (const payload of payloads) {
+    core = appendFramed(core, payload);
+    if (core === undefined) return undefined;
+  }
+  return Object.freeze({
+    core,
+    fingerprint: sha256Digest(concat([utf8(FINGERPRINT_TAG), frame(core)])),
+  });
+}
+
 export function digestProductFunctionPreparedCoreV1(
   input: unknown,
 ): ProductFunctionPreparedCoreResultV1 {
   try {
     const root = readClosed(input, ROOT_KEYS, OPTIONAL_KEYS);
     if (!root) return invalid();
-    const functionFingerprint = root.get("functionFingerprint");
-    const functionBundleReceiptDigest = root.get("functionBundleReceiptDigest");
-    const inputContractFingerprint = root.get("inputContractFingerprint");
-    const outputContractFingerprint = root.get("outputContractFingerprint");
-    const contractBundleReceiptDigest = root.get("contractBundleReceiptDigest");
-    const inputValidationReceiptDigest = root.get("inputValidationReceiptDigest");
-    const modelResolutionReceiptDigest = root.get("modelResolutionReceiptDigest");
-    const operationDeadlineDigest = root.get("operationDeadlineDigest");
-    const receiptBytes = root.get("preparedInputResourceReceiptCanonicalBytes");
-    const promptBytes = root.get("promptBuilderDescriptorCanonicalBytes");
-    if (
-      !isDigest(functionFingerprint) ||
-      !isDigest(functionBundleReceiptDigest) ||
-      !isDigest(inputContractFingerprint) ||
-      !isDigest(outputContractFingerprint) ||
-      !isDigest(contractBundleReceiptDigest) ||
-      !isDigest(inputValidationReceiptDigest) ||
-      !isDigest(modelResolutionReceiptDigest) ||
-      !isDigest(operationDeadlineDigest) ||
-      !isBytes(receiptBytes) ||
-      !isBytes(promptBytes)
-    ) {
-      return invalid();
-    }
-    let validatorBytes = EMPTY;
-    if (root.has("outputSemanticValidatorDescriptorCanonicalBytes")) {
-      const rawValidator = root.get("outputSemanticValidatorDescriptorCanonicalBytes");
-      if (!isBytes(rawValidator)) return invalid();
-      validatorBytes = rawValidator;
-    }
-    const payloads = Object.freeze([
-      canonicalExactRefBytes(root.get("operationRef") as never, "operation"),
-      canonicalExactRefBytes(root.get("attemptRef") as never, "attempt"),
-      canonicalExactRefBytes(root.get("sessionRef") as never, "session"),
-      canonicalExactRefBytes(root.get("functionRef") as never, "product-function"),
-      utf8(functionFingerprint),
-      canonicalExactRefBytes(root.get("functionBundleRef") as never, "frozen-resource-bundle"),
-      utf8(functionBundleReceiptDigest),
-      canonicalExactRefBytes(root.get("inputContractRef") as never, "contract"),
-      utf8(inputContractFingerprint),
-      canonicalExactRefBytes(root.get("outputContractRef") as never, "contract"),
-      utf8(outputContractFingerprint),
-      canonicalExactRefBytes(root.get("contractBundleRef") as never, "frozen-resource-bundle"),
-      utf8(contractBundleReceiptDigest),
-      receiptBytes,
-      utf8(inputValidationReceiptDigest),
-      canonicalExactRefBytes(root.get("modelResolutionRef") as never, "model-resolution-receipt"),
-      utf8(modelResolutionReceiptDigest),
-      promptBytes,
-      validatorBytes,
-      utf8(operationDeadlineDigest),
-    ]);
-    let core: Uint8Array | undefined = utf8(CORE_TAG);
-    if (core.byteLength > CORE_MAX) return invalid();
-    for (const payload of payloads) {
-      core = appendFramed(core, payload);
-      if (core === undefined) return invalid();
-    }
+    const parts = coreAndFingerprint(root);
+    if (!parts) return invalid();
     return Object.freeze({
       status: "ok" as const,
       value: Object.freeze({
-        preparedFingerprint: sha256Digest(concat([utf8(FINGERPRINT_TAG), frame(core)])),
+        preparedFingerprint: parts.fingerprint,
       }),
     });
   } catch {
     return invalid();
+  }
+}
+
+export function encodeProductFunctionPreparedCoreV1(
+  input: unknown,
+): ProductFunctionPreparedCoreBytesResultV1 {
+  try {
+    const root = readClosed(input, ROOT_KEYS, OPTIONAL_KEYS);
+    if (!root) {
+      return Object.freeze({
+        status: "error" as const,
+        code: "FUNCTION_PREPARE_INPUT_INVALID" as const,
+      });
+    }
+    const parts = coreAndFingerprint(root);
+    if (!parts) {
+      return Object.freeze({
+        status: "error" as const,
+        code: "FUNCTION_PREPARE_INPUT_INVALID" as const,
+      });
+    }
+    return Object.freeze({
+      status: "ok" as const,
+      value: Object.freeze({
+        preparedCoreBytes: parts.core,
+        preparedFingerprint: parts.fingerprint,
+      }),
+    });
+  } catch {
+    return Object.freeze({
+      status: "error" as const,
+      code: "FUNCTION_PREPARE_INPUT_INVALID" as const,
+    });
   }
 }
