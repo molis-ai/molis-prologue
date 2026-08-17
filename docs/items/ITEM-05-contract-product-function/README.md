@@ -94,6 +94,7 @@
 | 7PUT | [WO-ITEM-05-007-PUT](./work-orders/WO-ITEM-05-007-PUT.md) | `ready` | `done` |
 | 7HALT | [WO-ITEM-05-007-HALT](./work-orders/WO-ITEM-05-007-HALT.md) | `ready` | `done` |
 | 7PIPE | [WO-ITEM-05-007-PIPE](./work-orders/WO-ITEM-05-007-PIPE.md) | `ready` | `done` |
+| 8BEGIN | [WO-ITEM-05-008-BEGIN](./work-orders/WO-ITEM-05-008-BEGIN.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -218,6 +219,8 @@
 `WO-ITEM-05-007-HALT` 已 `ready / done / accepted`：prepared stage 一次 007-F + 007-X；之后 PUT 只读 `FUNCTION_CANCELLED`，function freeze 不增。007 / 008 / 04-011 整页仍 blocked。
 
 `WO-ITEM-05-007-PIPE` 已 `ready / done / accepted`：ready inspect + `binding.object` 投影 `PreparedProductFunctionRunV1`。focused 6/6，HALT 4/4，PUT 5/5。同 Store 重启 handle 相等；halt 后不可投影。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-008-BEGIN` 已 `ready / done / accepted`：05 编排 004-AD/AE begin/release。focused 5/5，004-AE 6/6，PIPE 5/5。execute / join / resume 可观察。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

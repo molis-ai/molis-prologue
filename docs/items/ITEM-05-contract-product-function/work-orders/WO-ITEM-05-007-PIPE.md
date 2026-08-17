@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionPrepareOutcome`：ready inspect + `binding.object` 无损投影 `PreparedProductFunctionRunV1`。父级组合：begin → stage → Store/CAS → freeze persist → BindingV1 → handle → 同 Store 重启相等。**不覆盖** public facade、body read、008 run、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-PUT` / `007-HALT` / `007-P` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-BEGIN`](./WO-ITEM-05-008-BEGIN.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` PUT inspect object + 007 §4.1 handle；vendor copy=`0` |
 
 ## 0. Blockers
