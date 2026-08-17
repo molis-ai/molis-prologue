@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingFunctionContractRefsV1`：007-AC 六键 + `functionRef` + `inputContractRef` + `outputContractRef` → 一次 007-AC，三 ref 经已有 `canonicalExactRefBytes`，input/output exact 必须不同。**不覆盖** Function/Contract bundle、output validator compiler、model receipt、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AC` `done/accepted` |
-| 直接后继 | output validator / bundle / model / 完整 BindingV1 / 007 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AE`](./WO-ITEM-05-007-AE.md) 闭集 fingerprints / deadline digest。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AC + exact-ref owner + §4.5 same-ref 拒绝；vendor copy=`0` |
 
 ## 0. Blockers

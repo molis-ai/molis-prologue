@@ -74,6 +74,7 @@
 | 7AB | [WO-ITEM-05-007-AB](./work-orders/WO-ITEM-05-007-AB.md) | `ready` | `done` |
 | 7AC | [WO-ITEM-05-007-AC](./work-orders/WO-ITEM-05-007-AC.md) | `ready` | `done` |
 | 7AD | [WO-ITEM-05-007-AD](./work-orders/WO-ITEM-05-007-AD.md) | `ready` | `done` |
+| 7AE | [WO-ITEM-05-007-AE](./work-orders/WO-ITEM-05-007-AE.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -162,6 +163,8 @@
 `WO-ITEM-05-007-AC` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingPromptBuilderV1`（007-AB 五键 + `promptBuilder` → 一次 005 `compilePromptBuilderDescriptorV1`）。focused 5/5，007-AB 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-063`。不实现完整 BindingV1。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-AD` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingFunctionContractRefsV1`（007-AC + 三 ref + same input/output 拒绝）。focused 5/5，007-AC 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-064`。不实现完整 BindingV1。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-AE` 已冻 `ready / ready`：007-AD + 三 fingerprint + `operationDeadlineDigest` → 只验 `sha256:`+64 hex。不重算 007-D/K。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
