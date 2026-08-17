@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-ATTEMPT` / `CTR-ITEM-05-096` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptIntent`：HANDLE inspect → 010-D compile。**不覆盖** transport、dispatch、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-HANDLE` / `008-PREFLIGHT` / `WO-ITEM-03-010-D` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-READY`](./WO-ITEM-05-008-READY.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` HANDLE + 010-D；vendor copy=`0` |
 
 ## 0. Blockers
@@ -103,4 +103,4 @@ compile 失败不新建 Attempt。不自动 dispatch。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-010 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-010 整页保持 blocked。
