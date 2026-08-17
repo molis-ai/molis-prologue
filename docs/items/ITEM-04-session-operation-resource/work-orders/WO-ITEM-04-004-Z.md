@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `inspectProductFunctionPreparation`：最后 fact 是 `cancel-operation` 时投影 `{ outcome:"cancelled", errorCode:"FUNCTION_CANCELLED" }`。**不覆盖** `AbortSignal`、`reasonCode`、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-S` / `WO-ITEM-05-007-X` / ITEM-04 `cancel` `done/accepted` |
-| 直接后继 | `callContext.signal` 仍须 ITEM-04 cancel→process-local 封闭 I/O。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-04-004-AA`](./WO-ITEM-04-004-AA.md) 把 cancelled 收据投影为已中止 signal。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-S inspect 闸 + 003 cancel after-record；vendor copy=`0` |
 
 ## 0. Blockers
