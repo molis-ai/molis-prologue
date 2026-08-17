@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptKnot`：008-NOTE → 008-BIND。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-NOTE` / `WO-ITEM-05-008-BIND` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-SLASH`](./WO-ITEM-05-008-SLASH.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-SLASH`](./WO-ITEM-05-008-SLASH.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-LOOSE`](./WO-ITEM-05-008-LOOSE.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` NOTE + BIND；vendor copy=`0` |
 
 ## 0. Blockers
