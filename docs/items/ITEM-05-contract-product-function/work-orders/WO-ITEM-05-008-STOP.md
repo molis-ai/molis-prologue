@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptStop`：008-TIE → 008-QUIT。**不覆盖** Host execute、012 整页 |
 | 已完成前置 | `WO-ITEM-05-008-TIE` / `008-QUIT` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-FAIL`](./WO-ITEM-05-008-FAIL.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-FAIL`](./WO-ITEM-05-008-FAIL.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-HALT`](./WO-ITEM-05-008-HALT.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` TIE + QUIT；vendor copy=`0` |
 
 ## 0. Blockers
