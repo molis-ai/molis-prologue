@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `finalizePreparationBindingFromContext`：007-Z 五键 + `expectedStage` + `bindingDigest` + `preparedFingerprint` + `stageIdempotencyKey` → 一次 007-S 六键。**不覆盖** 改 007-S、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-S` / `WO-ITEM-05-007-R2` `done/accepted` |
-| 直接后继 | 完整 BindingV1 / 007 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-G2`](./WO-ITEM-05-007-G2.md) 从 context 调 freezeFunction。05-007 / 04-011 / 06-008 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-Z 五键 + 007-S；vendor copy=`0` |
 
 ## 0. Blockers

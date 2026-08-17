@@ -38,6 +38,7 @@
 | 7E2 | [WO-ITEM-05-007-E2](./work-orders/WO-ITEM-05-007-E2.md) | `ready` | `done` |
 | 7F | [WO-ITEM-05-007-F](./work-orders/WO-ITEM-05-007-F.md) | `ready` | `done` |
 | 7G | [WO-ITEM-05-007-G](./work-orders/WO-ITEM-05-007-G.md) | `ready` | `done` |
+| 7G2 | [WO-ITEM-05-007-G2](./work-orders/WO-ITEM-05-007-G2.md) | `ready` | `ready` |
 | 7H | [WO-ITEM-05-007-H](./work-orders/WO-ITEM-05-007-H.md) | `ready` | `done` |
 | 7I | [WO-ITEM-05-007-I](./work-orders/WO-ITEM-05-007-I.md) | `ready` | `done` |
 | 7J | [WO-ITEM-05-007-J](./work-orders/WO-ITEM-05-007-J.md) | `ready` | `done` |
@@ -91,6 +92,8 @@
 `WO-ITEM-05-007-F` 已 `ready / done / accepted`：纯 Domain `digestProductFunctionPrepareFailureV1`（007 §4.7 failure fingerprint）。focused 6/6，007-E 回归 6/6，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-026`。不实现错误映射 / Ports / `preparedCoreBytes`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-G` 已 `ready / done / accepted`：Application `freezeFunctionForPreparation`（无 callContext，一次 Function `freeze()`）。focused 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-027`。不走 1+2 persist。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-G2` 已冻 `ready / ready`：007-Z 五键 + 007-G 后三键 → 一次 007-G 同款 `freeze()`。不改 007-G 五键。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-H` 已 `ready / done / accepted`：Application `freezeContractsForPreparation`（无 callContext，两 distinct Contract、一次 `freeze()`）。focused 8/8，007-G 回归 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-028`。不走 1+2 persist。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

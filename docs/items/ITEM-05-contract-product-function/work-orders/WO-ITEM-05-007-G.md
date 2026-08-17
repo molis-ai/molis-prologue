@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `freezeFunctionForPreparation`：closed 五键 → 一次已有 `freeze()`，Function bundle 恰好 1 entry。**不覆盖** callContext、freezeContracts、007 整页 |
 | 已完成前置 | `WO-ITEM-06-005-B` / `WO-ITEM-04-004-F` / `WO-ITEM-05-007-A` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 008 / 04-011 / 06-008 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-G2`](./WO-ITEM-05-007-G2.md) 从 007-Z context 调本页。05-007 整页仍 blocked。不得把它或 008 / 04-011 / 06-008 标 ready |
 | 迁移分类 | `适配复用` 已有 `freeze()`；vendor copy=`0` |
 
 ## 0. Blockers
