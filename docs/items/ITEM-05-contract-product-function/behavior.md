@@ -74,6 +74,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-T2` 已验收 Application `writePreparedInputFromContext`：007-Z 五键 + 007-T 后五键 → 一次 007-T 八键。不改 007-T 八键。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-N2` 已验收 Application `resolveModelFromContext`：007-Z 五键 + 007-N 后三键 → 一次 007-N 同款 `resolve()`。不改 007-N 五键。007 整页仍归后继。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。
