@@ -954,6 +954,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-128 | run existing-attempt dispatch snap（008-SNAP） | GRIP → FAIL | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-129 | run existing-attempt dispatch slide（008-SLIDE） | GRIP → QUIT | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-130 | run existing-attempt dispatch peg（008-PEG） | LOOK → 012-D | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-131 | run existing-attempt dispatch rivet（008-RIVET） | GRIP → PEG | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1860,7 +1861,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-peg.ts#createProductFunctionRunPreparedAttemptPeg`。无 public export。
 - **输入 / 输出：** 一键 → handle + `{method:"POST",authScheme}`；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 clamp `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 persist+peg。
+- **Mock / 消费方：** 组合测试。后继 008-RIVET。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-131 run existing-attempt dispatch rivet（008-RIVET）
+
+`WO-ITEM-05-008-RIVET` 交付 Application `createProductFunctionRunPreparedAttemptRivet`：008-GRIP 后再 008-PEG。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-rivet.ts#createProductFunctionRunPreparedAttemptRivet`。无 public export。
+- **输入 / 输出：** 十键 → handle + 同一 `{method:"POST",authScheme}`；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
