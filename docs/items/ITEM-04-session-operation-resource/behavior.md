@@ -100,7 +100,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-AJ` 已验收 `recordProductFunctionDispatchPrepare`：`prompt_persisted` 后记下 dispatch-prepare 两键。不改 run.stage。不得 mark-dispatched。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-04-004-AK`：`prompt_persisted` 后记下 P0 `routeKey`，inspect `run.route`。不改 run.stage。不得 mark-dispatched。不得 origin / digest。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-04-004-AK` 已验收 `recordProductFunctionDispatchRoute`：`prompt_persisted` 后记下 P0 `routeKey`，inspect `run.route`。不改 run.stage。不得 mark-dispatched。不得 origin / digest。不得把 007 / 008 / 04-011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

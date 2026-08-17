@@ -54,6 +54,7 @@ export type OperationCommandKindV1 =
   | "record-product-function-prepared-attempt"
   | "record-product-function-prepared-request"
   | "record-product-function-dispatch-prepare"
+  | "record-product-function-dispatch-route"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -134,6 +135,12 @@ export interface ProductFunctionDispatchPreparePayloadV1 {
   readonly providerEffect: 0;
 }
 
+export interface ProductFunctionDispatchRoutePayloadV1 {
+  readonly expectedStage: "prompt_persisted";
+  readonly routeKey: "openai.chat-completions.v1" | "anthropic.messages.v1";
+  readonly providerEffect: 0;
+}
+
 export interface ProductFunctionBuilderFencePayloadV1 {
   readonly expectedStage: "run_reserved";
   readonly fact: ProductFunctionBuilderInvocationFactV1;
@@ -164,7 +171,8 @@ export type OperationCommandFactPayloadV1 =
   | ProductFunctionPromptPersistPayloadV1
   | ProductFunctionPreparedAttemptPayloadV1
   | ProductFunctionPreparedRequestPayloadV1
-  | ProductFunctionDispatchPreparePayloadV1;
+  | ProductFunctionDispatchPreparePayloadV1
+  | ProductFunctionDispatchRoutePayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -239,6 +247,7 @@ const COMMAND_KINDS = Object.freeze([
   "record-product-function-prepared-attempt",
   "record-product-function-prepared-request",
   "record-product-function-dispatch-prepare",
+  "record-product-function-dispatch-route",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -715,6 +724,32 @@ function copyBuilderFencePayload(
   });
 }
 
+function copyDispatchRoutePayload(
+  input: unknown,
+): ProductFunctionDispatchRoutePayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "expectedStage",
+    "routeKey",
+    "providerEffect",
+  ]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const routeKey = snapshotValue(snapshot, "routeKey");
+  const providerEffect = snapshotValue(snapshot, "providerEffect");
+  if (
+    expectedStage !== "prompt_persisted" ||
+    (routeKey !== "openai.chat-completions.v1" && routeKey !== "anthropic.messages.v1") ||
+    providerEffect !== 0
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    expectedStage: "prompt_persisted" as const,
+    routeKey,
+    providerEffect: 0 as const,
+  });
+}
+
 function copyDispatchPreparePayload(
   input: unknown,
 ): ProductFunctionDispatchPreparePayloadV1 | undefined {
@@ -752,7 +787,8 @@ function copyCommandFactPayload(
     copyPromptPersistPayload(input) ??
     copyPreparedAttemptPayload(input) ??
     copyPreparedRequestPayload(input) ??
-    copyDispatchPreparePayload(input);
+    copyDispatchPreparePayload(input) ??
+    copyDispatchRoutePayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {
