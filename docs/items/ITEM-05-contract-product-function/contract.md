@@ -930,6 +930,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-104 | run existing-attempt request close（008-CLOSE） | STORE → PROOF | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-105 | run existing-attempt dispatch prepare（008-PREP） | PROOF → 012-A | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-106 | run existing-attempt dispatch prime（008-PRIME） | CLOSE → PREP | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-107 | run existing-attempt dispatch stamp（008-STAMP） | PRIME → 004-AJ | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1596,7 +1597,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-prime.ts#createProductFunctionRunPreparedAttemptPrime`。无 public export。
 - **输入 / 输出：** 四键 CLOSE → PREP handle + `{phase:"prepare",providerEffect:0}`；operation rev 12。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 004-AJ。
+- **Mock / 消费方：** 组合测试。后继 008-STAMP。
+- **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-107 run existing-attempt dispatch stamp（008-STAMP）
+
+`WO-ITEM-05-008-STAMP` 交付 Application `createProductFunctionRunPreparedAttemptStamp`：008-PRIME 后再调 004-AJ。不调 Host / execute。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-stamp.ts#createProductFunctionRunPreparedAttemptStamp`。无 public export。
+- **输入 / 输出：** 五键 → PRIME handle + inspect `run.prepare`；operation rev 13。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 008 inspect。
 - **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）

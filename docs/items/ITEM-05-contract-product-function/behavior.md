@@ -190,7 +190,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-PRIME` 已验收：CLOSE 后再 PREP。一次 persist 交出 handle + `phase=prepare`。`providerEffect=0`。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-04-004-AJ`：`prompt_persisted` 后记下 dispatch-prepare 两键。不改 run.stage。不得 mark-dispatched。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-04-004-AJ` 已验收 `recordProductFunctionDispatchPrepare`：`prompt_persisted` 后记下 dispatch-prepare 两键。不改 run.stage。不得 mark-dispatched。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-STAMP`：008-PRIME 后再调 004-AJ。inspect `run.prepare` 两键。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 

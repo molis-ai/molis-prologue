@@ -53,6 +53,7 @@ export type OperationCommandKindV1 =
   | "record-product-function-prompt"
   | "record-product-function-prepared-attempt"
   | "record-product-function-prepared-request"
+  | "record-product-function-dispatch-prepare"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -127,6 +128,12 @@ export interface ProductFunctionPreparedRequestPayloadV1 {
   readonly providerEffect: 0;
 }
 
+export interface ProductFunctionDispatchPreparePayloadV1 {
+  readonly expectedStage: "prompt_persisted";
+  readonly phase: "prepare";
+  readonly providerEffect: 0;
+}
+
 export interface ProductFunctionBuilderFencePayloadV1 {
   readonly expectedStage: "run_reserved";
   readonly fact: ProductFunctionBuilderInvocationFactV1;
@@ -156,7 +163,8 @@ export type OperationCommandFactPayloadV1 =
   | ProductFunctionBuilderFencePayloadV1
   | ProductFunctionPromptPersistPayloadV1
   | ProductFunctionPreparedAttemptPayloadV1
-  | ProductFunctionPreparedRequestPayloadV1;
+  | ProductFunctionPreparedRequestPayloadV1
+  | ProductFunctionDispatchPreparePayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -230,6 +238,7 @@ const COMMAND_KINDS = Object.freeze([
   "record-product-function-prompt",
   "record-product-function-prepared-attempt",
   "record-product-function-prepared-request",
+  "record-product-function-dispatch-prepare",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -706,6 +715,32 @@ function copyBuilderFencePayload(
   });
 }
 
+function copyDispatchPreparePayload(
+  input: unknown,
+): ProductFunctionDispatchPreparePayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "expectedStage",
+    "phase",
+    "providerEffect",
+  ]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const phase = snapshotValue(snapshot, "phase");
+  const providerEffect = snapshotValue(snapshot, "providerEffect");
+  if (
+    expectedStage !== "prompt_persisted" ||
+    phase !== "prepare" ||
+    providerEffect !== 0
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    expectedStage: "prompt_persisted" as const,
+    phase: "prepare" as const,
+    providerEffect: 0 as const,
+  });
+}
+
 function copyCommandFactPayload(
   input: unknown,
 ): OperationCommandFactPayloadV1 | undefined {
@@ -716,7 +751,8 @@ function copyCommandFactPayload(
     copyBuilderFencePayload(input) ??
     copyPromptPersistPayload(input) ??
     copyPreparedAttemptPayload(input) ??
-    copyPreparedRequestPayload(input);
+    copyPreparedRequestPayload(input) ??
+    copyDispatchPreparePayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {
