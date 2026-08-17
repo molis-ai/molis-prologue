@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileModelDispatchRouteProfileIntentV1` + Application `createModelDispatchRouteProfilePrepare` + Host-owned P0 lookup 表。**不覆盖** Host execute、network command、`networkRequestDigest`、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-E` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-BIND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BIND.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-KNOT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-KNOT.md) 已冻 `ready/ready`。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-BIND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BIND.md) 与 [`WO-ITEM-03-012-H`](./WO-ITEM-03-012-H.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-DOCK`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-DOCK.md) 已冻 `ready/ready`。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 012-E 七键 + Host 查表键；vendor copy=`0` |
 
 ## 0. Blockers

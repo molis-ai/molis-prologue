@@ -1457,8 +1457,18 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/dispatch-route-profile-intent.ts#compileModelDispatchRouteProfileIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-profile-prepare.ts#createModelDispatchRouteProfilePrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → 012-E 七键 + `{profileRef:{kind:"model-network-route-profile",id:"mnrp:<routeKey>",revision:1}}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** 组合测试。后继 008 核验 `profileRef`。
+- **Mock / 消费方：** 组合测试。后继 012-H / 008 核验 `profileRef`。
 - **版本：** `1`。origin 进入 JS 输出 / Host execute / 012 整页进入本切片为 breaking。
+
+### CTR-ITEM-03-030 JS two-stage Host-prepare Port（012-H）
+
+`WO-ITEM-03-012-H` 交付 `createModelNetworkHostPrepare`：用两阶段 `prepare` + 不可达 `execute` 替换一阶段 `dispatch()`，`providerEffect=0`。不调 Host / 发网。不把 origin / path / digest 放进 JS 输出。
+
+- **Surface：** `packages/sdk/src/model/ports/network-host.ts#createModelNetworkHostPrepare`。无 public export。
+- **输入 / 输出：** 四键 prepare → 012-F 值；execute 任意 → `MODEL_INPUT_INVALID`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** 组合测试。后继 008-DOCK。
+- **版本：** `1`。execute 三态 / Host 发网 / origin 进入 JS / 012 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
@@ -1985,18 +1995,17 @@ export declare function createOpenAICompatibleChatCompletionsAdapter():
 
 ```ts
 export interface ModelNetworkHostPort {
-  dispatch(input: {
-    readonly adapterRef: ExactRef<"provider-adapter">;
-    readonly credentialUseTokenRef: string;
-    readonly enforcementLeaseRef: string;
-    readonly request: ProviderWireRequest;
-    readonly connectTimeoutMs: number;
-    readonly idleTimeoutMs: number;
-    readonly totalTimeoutMs: number;
-    readonly signal?: AbortSignal;
-  }): AsyncIterable<ProviderWireFrame>;
+  prepare(input: {
+    readonly schemaVersion: 1;
+    readonly requestBodyDigest: `sha256:${string}`;
+    readonly routeKey: "openai.chat-completions.v1" | "anthropic.messages.v1";
+    readonly providerEffect: 0;
+  }): ModelNetworkHostPrepareResultV1 | Promise<ModelNetworkHostPrepareResultV1>;
+  execute(input: unknown): ModelNetworkHostExecuteResultV1 | Promise<ModelNetworkHostExecuteResultV1>;
 }
 ```
+
+`WO-ITEM-03-012-H` 已关闭 `BLOCK-03-012-01` Contract prepare 半边：一阶段 `dispatch(): AsyncIterable` 被两阶段 Port 替换。`prepare` 零 Provider effect。`execute` 当前任意输入都是 `MODEL_INPUT_INVALID`，不得返回 `known_not_dispatched | dispatched | unknown`，不得发网。三态仍归 012-03/04/08。
 
 `ProviderWireRequest/Frame` 是 adapter-internal、不能从 public entrypoint 导出或进入 event/error/evidence。
 

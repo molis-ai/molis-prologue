@@ -81,6 +81,8 @@ Behavior version：`1.0.0-rc.19`。
 `WO-ITEM-03-012-E` 已验收：P0 唯一 public header `content-type: application/json`，`providerEffect=0`。不得 origin / digest / Host / execute。不得把 012 / 010 / 008 整页标 ready。
 
 `WO-ITEM-03-012-F` 已验收：Host-owned P0 origin/path 表只活在 Contract；JS 只交不透明 `profileRef`。compatible 保持 P0 unavailable。不得把 origin / path 放进 JS 输出。不得 Host / execute。不得把 012 / 010 / 008 整页标 ready。
+
+`WO-ITEM-03-012-H` 已验收：两阶段 Port 替换一阶段 `dispatch()`。`prepare` 注入 012-F，`execute` 不可达。不得 Host / 发网 / 三态。不得把 012 / 010 / 008 整页标 ready。
 - Model/credential admin partial commit 依 ITEM-06 receipt；call partial commit 依 ITEM-04 `prepare` / `prepareAttempt` / `markDispatched`；无 durable evidence即 reconcile。禁止 `beginAttempt` 或 `recordGuardDigest`。
 - 发现 Provider 需要公共 raw type、ModelCall 需要第二 Operation/Event owner、secret read、隐式 failover 或 network bypass 时停止并 contract-review。
 - Handoff 缺 call-count、race matrix、usage provenance、secret scan、Host enforcement、API diff 或 unresolved 非空，reviewer 必须拒绝。

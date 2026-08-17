@@ -294,6 +294,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-LOOSE` 已验收：KNOT 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不得把 origin / path 放进 JS。不得 Host。不得把 007 / 008 / 04-011 整页标 ready。
 
+`WO-ITEM-05-008-DOCK` 设计已冻：PEEK 后再 012-H。一键核验两阶段 prepare 的不透明 `profileRef`。execute 不可达。不得把 origin / path 放进 JS。不得 Host。不得把 007 / 008 / 04-011 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。

@@ -980,6 +980,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-154 | run existing-attempt dispatch knot（008-KNOT） | NOTE → BIND | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-155 | run existing-attempt dispatch slash（008-SLASH） | KNOT → FAIL | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-156 | run existing-attempt dispatch loose（008-LOOSE） | KNOT → QUIT | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-157 | run existing-attempt dispatch dock（008-DOCK） | PEEK → 012-H | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2146,8 +2147,18 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-loose.ts#createProductFunctionRunPreparedAttemptLoose`。无 public export。
 - **输入 / 输出：** 十四键 → cancelled handle；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 JS 侧 profileRef 失败/取消孪生已收口；不要冻 012-G / 004-AO / Host execute。
+- **Mock / 消费方：** 组合测试。后继 008-DOCK。
 - **版本：** `1`。execute / origin 进入 JS / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-157 run existing-attempt dispatch dock（008-DOCK）
+
+`WO-ITEM-05-008-DOCK` 交付 Application `createProductFunctionRunPreparedAttemptDock`：008-PEEK 后再 012-H，且必须匹配不透明 `profileRef`。不调 Host / 发网。不把 origin / path 放进 JS。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-dock.ts#createProductFunctionRunPreparedAttemptDock`。无 public export。
+- **输入 / 输出：** 一键 → handle + opaque `profileRef`；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 cite `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 persist+dock。
+- **版本：** `1`。execute 三态 / origin 进入 JS / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
 
