@@ -13,6 +13,29 @@ export type ProductFunctionPromptIntentReceiptDigestResultV1 =
     }>
   | Readonly<{ readonly status: "error"; readonly code: "FUNCTION_PREPARE_INPUT_INVALID" }>;
 
+export type ProductFunctionPromptIntentReceiptCompileValueV1 = Readonly<{
+  readonly core: Uint8Array;
+  readonly receiptDigest: `sha256:${string}`;
+}>;
+
+export type ProductFunctionPromptIntentReceiptCompileResultV1 =
+  | Readonly<{
+      readonly status: "ok";
+      readonly value: ProductFunctionPromptIntentReceiptCompileValueV1;
+    }>
+  | Readonly<{ readonly status: "error"; readonly code: "FUNCTION_PREPARE_INPUT_INVALID" }>;
+
+export type ProductFunctionPromptFactDigestValueV1 = Readonly<{
+  readonly promptFactDigest: `sha256:${string}`;
+}>;
+
+export type ProductFunctionPromptFactDigestResultV1 =
+  | Readonly<{
+      readonly status: "ok";
+      readonly value: ProductFunctionPromptFactDigestValueV1;
+    }>
+  | Readonly<{ readonly status: "error"; readonly code: "FUNCTION_PREPARE_INPUT_INVALID" }>;
+
 const ROOT_KEYS = Object.freeze([
   "resourceRef",
   "sessionRef",
@@ -36,6 +59,20 @@ const CORE_TAG = "prologue-product-function-prompt-intent-resource-v1\0";
 const RECEIPT_TAG = "prologue-product-function-prompt-intent-receipt-v1\0";
 const ROLE = "product_function_prompt_intent";
 const MEDIA_TYPE = "application/vnd.prologue.model-input-intent-v1+json";
+const FACT_TAG = "prologue-product-function-prompt-fact-v1\0";
+const FACT_KEYS = Object.freeze([
+  "builderInvocationFingerprint",
+  "receiptCore",
+  "receiptDigest",
+  "messageIntentFingerprint",
+] as const);
+const FACT_FORBIDDEN = Object.freeze([
+  "callback",
+  "execute",
+  "Date",
+  "promptFactDigest",
+  "sourceHex",
+] as const);
 
 function invalid(): ProductFunctionPromptIntentReceiptDigestResultV1 {
   return Object.freeze({
@@ -55,6 +92,7 @@ function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
 function readClosed(
   input: unknown,
   required: readonly string[],
+  forbidden: readonly string[] = FORBIDDEN,
 ): ReadonlyMap<string, unknown> | undefined {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
   try {
@@ -62,7 +100,7 @@ function readClosed(
     const allow = new Set<string>(required);
     const values = new Map<string, unknown>();
     for (const key of Reflect.ownKeys(input)) {
-      if (typeof key !== "string" || !allow.has(key) || (FORBIDDEN as readonly string[]).includes(key)) {
+      if (typeof key !== "string" || !allow.has(key) || forbidden.includes(key)) {
         return undefined;
       }
       const descriptor = Object.getOwnPropertyDescriptor(input, key);
@@ -112,9 +150,9 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-export function digestProductFunctionPromptIntentReceiptV1(
+export function compileProductFunctionPromptIntentReceiptV1(
   input: unknown,
-): ProductFunctionPromptIntentReceiptDigestResultV1 {
+): ProductFunctionPromptIntentReceiptCompileResultV1 {
   try {
     const root = readClosed(input, ROOT_KEYS);
     if (!root) return invalid();
@@ -139,7 +177,56 @@ export function digestProductFunctionPromptIntentReceiptV1(
     return Object.freeze({
       status: "ok" as const,
       value: Object.freeze({
+        core,
         receiptDigest: sha256Digest(concat([utf8(RECEIPT_TAG), frame(core)])),
+      }),
+    });
+  } catch {
+    return invalid();
+  }
+}
+
+export function digestProductFunctionPromptIntentReceiptV1(
+  input: unknown,
+): ProductFunctionPromptIntentReceiptDigestResultV1 {
+  const compiled = compileProductFunctionPromptIntentReceiptV1(input);
+  if (compiled.status !== "ok") return compiled;
+  return Object.freeze({
+    status: "ok" as const,
+    value: Object.freeze({
+      receiptDigest: compiled.value.receiptDigest,
+    }),
+  });
+}
+
+export function digestProductFunctionPromptFactV1(
+  input: unknown,
+): ProductFunctionPromptFactDigestResultV1 {
+  try {
+    const root = readClosed(input, FACT_KEYS, FACT_FORBIDDEN);
+    if (!root) return invalid();
+    const invocation = root.get("builderInvocationFingerprint");
+    const receiptCore = root.get("receiptCore");
+    const receiptDigest = root.get("receiptDigest");
+    const fingerprint = root.get("messageIntentFingerprint");
+    if (
+      !isDigest(invocation) ||
+      !(receiptCore instanceof Uint8Array) ||
+      !isDigest(receiptDigest) ||
+      !isDigest(fingerprint)
+    ) {
+      return invalid();
+    }
+    return Object.freeze({
+      status: "ok" as const,
+      value: Object.freeze({
+        promptFactDigest: sha256Digest(concat([
+          utf8(FACT_TAG),
+          frame(utf8(invocation)),
+          frame(receiptCore),
+          frame(utf8(receiptDigest)),
+          frame(utf8(fingerprint)),
+        ])),
       }),
     });
   } catch {
