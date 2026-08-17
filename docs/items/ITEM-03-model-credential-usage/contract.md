@@ -1437,7 +1437,17 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/dispatch-route-auth-intent.ts#compileModelDispatchRouteAuthIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-auth-prepare.ts#createModelDispatchRouteAuthPrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → `{phase:"prepare",routeKey,method:"POST",authScheme,providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** 组合测试。后继 008 auth 编排。
+- **Mock / 消费方：** 组合测试。后继 008 auth 编排 / 012-E。
+- **版本：** `1`。origin / Host / execute / 012 整页进入本切片为 breaking。
+
+### CTR-ITEM-03-028 dispatch P0 content-type（012-E）
+
+`WO-ITEM-03-012-E` 交付 Domain `compileModelDispatchRouteHeaderIntentV1` 与 Application `createModelDispatchRouteHeaderPrepare`：已冻唯一 public header `content-type: application/json`，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/model/domain/dispatch-route-header-intent.ts#compileModelDispatchRouteHeaderIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-header-prepare.ts#createModelDispatchRouteHeaderPrepare`。无 public export。
+- **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → `{phase:"prepare",routeKey,method:"POST",authScheme,headerName:"content-type",headerValue:"application/json",providerEffect:0}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** 组合测试。后继 008 header 编排。
 - **版本：** `1`。origin / Host / execute / 012 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
