@@ -953,6 +953,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-127 | run existing-attempt dispatch grip（008-GRIP） | CLAMP → LOOK | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-128 | run existing-attempt dispatch snap（008-SNAP） | GRIP → FAIL | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-129 | run existing-attempt dispatch slide（008-SLIDE） | GRIP → QUIT | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-130 | run existing-attempt dispatch peg（008-PEG） | LOOK → 012-D | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1849,7 +1850,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-slide.ts#createProductFunctionRunPreparedAttemptSlide`。无 public export。
 - **输入 / 输出：** 十二键 → cancelled handle；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 pre-Host 主链路。
+- **Mock / 消费方：** 组合测试。后继 008-PEG。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-130 run existing-attempt dispatch peg（008-PEG）
+
+`WO-ITEM-05-008-PEG` 交付 Application `createProductFunctionRunPreparedAttemptPeg`：008-LOOK 后再 012-D。官方 method/authScheme 必须等于 durable `run.auth`。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-peg.ts#createProductFunctionRunPreparedAttemptPeg`。无 public export。
+- **输入 / 输出：** 一键 → handle + `{method:"POST",authScheme}`；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 clamp `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 persist+peg。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
