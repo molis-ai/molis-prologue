@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 |---|---|
-| 快照日期 | 2026-08-09（在 2026-08-07 基础上增补 DeepSeek Chat Completions 协议复核） |
+| 快照日期 | 2026-08-16（在 2026-08-09 基础上登记 DeepSeek Harness 固定源码快照与适配决策） |
 | 用途 | 记录外部事实、采用边界与可复核 revision；不替代 requirements/architecture |
 | 原则 | exact commit、许可先行、无 runtime/path/git dependency；来源变化须新快照 |
 | SDK 立场 | **Prologue 不运营** Skill/Plugin/MCP「商店」或 Hub；只定义引擎 registry + **Catalog Source Adapter** 合同，由 App/生态 adapter 对接各市场（见 plan-review **R124～R125**） |
@@ -63,6 +63,13 @@
 MCP 版本必须通过 initialize 协商；本文记录的 current specification 链接不授权实现期静默升级。实现与 fixture 应固定支持版本，并在合同变更时重新审计。
 
 DeepSeek 文档仅用于校准一个已冻结的 OpenAI-compatible synthetic fixture：2026-08-09 复核到 `max_tokens`、stream `reasoning_content`、`stream_options.include_usage`、`[DONE]`、Tool 与 JSON output 等协议事实。Prologue ACT-ITEM-03-004 只承诺自身版本化的 `openai-compatible-chat-completions-v1` dialect，不承诺自动兼容任意 endpoint，也禁止以 DeepSeek 品牌、model、hostname 或 payload 猜测能力。运行时 Contract 仍只由 ITEM-03 的 `contract.md` / `behavior.md` 拥有。
+
+## DeepSeek Harness 固定快照与当前决策（2026-08-16）
+
+- 评估对象：`deepseek-ai/deepseek-harness@47f943859bef60e4160492346772ded9b24f765a`；这是 2026-08-14 已核对的源码快照，不代表今日远端 HEAD。
+- 观察范围：Cordis 插件树、Profile、Preset、Bundle、Session、Goal、Subagent、ACP 与 Headless 示例；该快照用于比较 Runtime / Harness / 组合发行边界，没有复制代码，也没有完成构建、adapter 或真实运行验收。
+- 产品决定：DSH 继续作为架构与竞争参考，**不进入当前外部 Runtime 适配计划**。第一轮真实外部 adapter 从 Claude Code 或 Grok 中选择，继续经 Prologue adapter 暴露给 Flyleaf。
+- 重新评估条件：只有 Claude Code / Grok 无法暴露某项必须验证的合同差异，或出现明确用户价值时，才另行评估 DSH；不得因此提前 A-35、A-38 或 ITEM-35。
 
 ## Catalog / 市场生态（Adapter 目标，非 SDK 产品面）
 
