@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | process-local `AbortController` 按 `operationId` 登记；`readProductFunctionPreparationLiveSignal` 在 inspect resume 前缀下惰性 mint；`cancel` disposition=`applied` 后 `abort()` 且不传 reason。**不覆盖** 完整 `callContext`、DeadlineV1 拼装、fail/finalize abort、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-Z` / `004-AA` / `WO-ITEM-05-007-X` `done/accepted` |
-| 直接后继 | 完整 `callContext` 仍须 deadline + 本页 signal。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-Z`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-007-Z.md) 装配 DeadlineV1 + live signal。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007 §3.3/§6.1 已写死句子 + 004 inspect resume 前缀；vendor copy=`0` |
 
 ## 0. Blockers

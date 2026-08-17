@@ -59,6 +59,7 @@
 | 7W | [WO-ITEM-05-007-W](./work-orders/WO-ITEM-05-007-W.md) | `ready` | `done` |
 | 7X | [WO-ITEM-05-007-X](./work-orders/WO-ITEM-05-007-X.md) | `ready` | `done` |
 | 7Y | [WO-ITEM-05-007-Y](./work-orders/WO-ITEM-05-007-Y.md) | `ready` | `done` |
+| 7Z | [WO-ITEM-05-007-Z](./work-orders/WO-ITEM-05-007-Z.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -129,6 +130,8 @@
 `WO-ITEM-05-007-X` 已 `ready / done / accepted`：Application `cancelPreparation`（无 signal，一次已有 `cancel()`）。focused 6/6，007-W 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-044`。不转发 `reasonCode`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-Y` 已 `ready / done / accepted`：Application `projectCancelledSignal` 一次转发 004-AA。focused 5/5，004-AA 5/5，007-X 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-045`。不建 controller 登记，不装配 `callContext`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-Z` 已冻 `ready / ready`：007-W DeadlineV1 + 004-AB live signal 装配 preparation context。无 phantom own key。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 当前 handoff：WO-001～006均已accepted。WO-004 exact五文件已通过focused 30/30、冻结六门与独立复审；
 ledger-first invalid rejection、summary 524288、active-only codec、24-case literal truth、10个真实behavior mutants、
