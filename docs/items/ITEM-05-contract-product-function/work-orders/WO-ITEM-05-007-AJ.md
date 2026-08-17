@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-AJ` / `CTR-ITEM-05-068` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingClaimedDigestsV1`：007-AI 键 + `commandFingerprint` + `preparedFingerprint` + `bindingDigest` → 一次 007-AI，三串只验 `sha256:`+64 lowercase hex。**不覆盖** 重算 007-B/K/L、bundle entry、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AI` `done/accepted` |
@@ -23,7 +23,9 @@
 | `04` Function/Contract bundle entry | **out of scope** |
 | `05` 05-007 / 04-011 / 06-008 / 06-010 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AI / 007-B / 007-K / 007-L。源码不得出现 `callContext`、`ADMIN_INPUT_INVALID`、`model-resolution-receipt`。
+**最终验收：`ACCEPT`。** focused 5/5；007-AI 回归 5/5；007-AH 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 06-008 / 06-010 整页仍 blocked。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AI / 007-B / 007-K / 007-L。不重算 digest。不实现完整 BindingV1 compiler。
 
 本页不是 `compileProductFunctionPreparationBindingV1`。不得调用 `digestProductFunctionPrepareCommandV1` / `digestProductFunctionPreparedCoreV1` / `digestProductFunctionPreparationBindingV1`。
 
