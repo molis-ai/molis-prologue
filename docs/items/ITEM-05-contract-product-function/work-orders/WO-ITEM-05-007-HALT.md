@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionPrepareHalt`：prepared stage 一次 007-F + 007-X，inspect `cancelled`。之后 PUT/BIND resume 只读 `FUNCTION_CANCELLED`。**不覆盖** AbortSignal、007/008/04-011 整页 |
 | 已完成前置 | `WO-ITEM-05-007-PUT` / `007-X` / `007-F` / `007-P` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-007-PIPE`](./WO-ITEM-05-007-PIPE.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-X + 007-F + inspect；vendor copy=`0` |
 
 ## 0. Blockers

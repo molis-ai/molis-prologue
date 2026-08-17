@@ -902,6 +902,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-076 | BindingV1 从 ready facts 投影（007-PROJ） | inspect facts + receipts → 一次 COMPILE | extra-key / reconcile / COMPILE mismatch | 组合测试：ready 后 BindingV1.bundle=facts | `1`；信任调用方 bundle / persist / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-077 | BindingV1 persist via 004-AC（007-PUT） | BIND 接续 + L2 + COMPILE + 004-AC | 同 BIND + CONTRACT_MISMATCH | 组合测试：inspect.object.digest 对齐 | `1`；仍走 004-P 无 object / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-078 | cancel-aware mid-stage halt（007-HALT） | prepared → 007-F + 007-X；再 PUT 只读 cancelled | `FUNCTION_CANCELLED` | 组合测试：function_frozen halt 后 PUT 零写 | `1`；cancelled 后仍 freeze / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-079 | prepared handle + parent pipeline（007-PIPE） | ready object → `PreparedProductFunctionRunV1`；同 Store 重启相等 | extra-key / reconcile / cancelled | 组合测试：PUT 后 handle；halt 后不可投影 | `1`；信任 caller 拼 handle / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1538,8 +1539,18 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/prepare-product-function-halt.ts#createProductFunctionPrepareHalt`。无 public export。
 - **输入 / 输出：** `{ operationRef }` → ready inspect 或 mapped error。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；prepared `FUNCTION_CANCELLED`。
-- **Mock / 消费方：** 组合测试。后继 007 / 008。
+- **Mock / 消费方：** 组合测试。后继 007-PIPE。
 - **版本：** `1`。cancelled 后仍继续 freeze 为 breaking。
+
+### CTR-ITEM-05-079 prepared handle + parent pipeline（007-PIPE）
+
+`WO-ITEM-05-007-PIPE` 交付 Application `createProductFunctionPrepareOutcome`：ready inspect + `binding.object` 无损投影 `PreparedProductFunctionRunV1`。同 Store 重启 handle 相等。不覆盖 public facade / 007 整页。
+
+- **Surface：** `packages/sdk/src/function/application/prepare-product-function-outcome.ts#createProductFunctionPrepareOutcome`。无 public export。
+- **输入 / 输出：** `{ operationRef }` → ready handle 或 mapped error。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；prepared / 缺 object `RECONCILIATION_REQUIRED`；cancelled `FUNCTION_CANCELLED`。
+- **Mock / 消费方：** 组合测试。后继 007 / 008。
+- **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 
