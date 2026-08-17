@@ -1,0 +1,184 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { createModelDispatchRouteAuthPrepare } from "../../src/model/application/dispatch-route-auth-prepare.js";
+import { compileModelDispatchRouteAuthIntentV1 } from "../../src/model/domain/dispatch-route-auth-intent.js";
+
+const PORT_SOURCE = readFileSync(
+  new URL("../../src/model/application/dispatch-route-auth-prepare.ts", import.meta.url),
+  "utf8",
+);
+const DOMAIN_SOURCE = readFileSync(
+  new URL("../../src/model/domain/dispatch-route-auth-intent.ts", import.meta.url),
+  "utf8",
+);
+const DIGEST = "sha256:9999999999999999999999999999999999999999999999999999999999999999";
+const OPENAI = Object.freeze({
+  schemaVersion: 1 as const,
+  requestBodyDigest: DIGEST,
+  routeKey: "openai.chat-completions.v1" as const,
+  providerEffect: 0 as const,
+});
+const ANTHROPIC = Object.freeze({
+  schemaVersion: 1 as const,
+  requestBodyDigest: DIGEST,
+  routeKey: "anthropic.messages.v1" as const,
+  providerEffect: 0 as const,
+});
+
+function makePort() {
+  let compileCalls = 0;
+  let executeCalls = 0;
+  const port = createModelDispatchRouteAuthPrepare({
+    compile: Object.freeze({
+      compileModelDispatchRouteAuth: (input: unknown) => {
+        compileCalls += 1;
+        return compileModelDispatchRouteAuthIntentV1(input);
+      },
+      execute: () => {
+        executeCalls += 1;
+        throw new Error("execute must not run");
+      },
+    }),
+  });
+  return Object.freeze({
+    port,
+    compileCounts: () => compileCalls,
+    executeCounts: () => executeCalls,
+  });
+}
+
+describe("WO-ITEM-03-012-D createModelDispatchRouteAuthPrepare", () => {
+  it("extra-key is MODEL_INPUT_INVALID with zero compile", () => {
+    const harness = makePort();
+    expect(harness.port.prepare({
+      ...OPENAI,
+      execute: true,
+    })).toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    expect(harness.compileCounts()).toBe(0);
+    expect(harness.executeCounts()).toBe(0);
+  });
+
+  it("origin path url and authorization are MODEL_INPUT_INVALID with zero compile", () => {
+    const harness = makePort();
+    expect(harness.port.prepare({
+      ...OPENAI,
+      origin: "https://api.openai.com",
+    })).toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    expect(harness.port.prepare({
+      ...OPENAI,
+      path: "/v1/chat/completions",
+    })).toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    expect(harness.port.prepare({
+      ...OPENAI,
+      url: "https://api.openai.com/v1/chat/completions",
+    })).toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    expect(harness.port.prepare({
+      ...OPENAI,
+      authorization: "Bearer x",
+    })).toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    expect(harness.compileCounts()).toBe(0);
+    expect(harness.executeCounts()).toBe(0);
+  });
+
+  it("prepares openai bearer and anthropic x-api-key with POST", () => {
+    const harness = makePort();
+    expect(harness.port.prepare(OPENAI)).toEqual({
+      status: "ok",
+      value: {
+        schemaVersion: 1,
+        phase: "prepare",
+        routeKey: "openai.chat-completions.v1",
+        method: "POST",
+        authScheme: "bearer",
+        providerEffect: 0,
+      },
+    });
+    expect(harness.port.prepare(ANTHROPIC)).toEqual({
+      status: "ok",
+      value: {
+        schemaVersion: 1,
+        phase: "prepare",
+        routeKey: "anthropic.messages.v1",
+        method: "POST",
+        authScheme: "x-api-key",
+        providerEffect: 0,
+      },
+    });
+    expect(harness.compileCounts()).toBe(2);
+    expect(harness.executeCounts()).toBe(0);
+  });
+
+  it("compatible routeKey is MODEL_INPUT_INVALID with zero compile", () => {
+    const harness = makePort();
+    expect(harness.port.prepare({
+      schemaVersion: 1,
+      requestBodyDigest: DIGEST,
+      routeKey: "openai-compatible.chat-completions.v1",
+      providerEffect: 0,
+    })).toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    expect(compileModelDispatchRouteAuthIntentV1({
+      schemaVersion: 1,
+      requestBodyDigest: DIGEST,
+      routeKey: "openai-compatible.chat-completions.v1",
+      providerEffect: 0,
+    })).toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    expect(harness.compileCounts()).toBe(0);
+    expect(harness.executeCounts()).toBe(0);
+  });
+
+  it("nonzero providerEffect is MODEL_INPUT_INVALID with zero compile", () => {
+    const harness = makePort();
+    expect(harness.port.prepare({
+      ...OPENAI,
+      providerEffect: 1,
+    })).toEqual({
+      status: "error",
+      code: "MODEL_INPUT_INVALID",
+    });
+    expect(harness.compileCounts()).toBe(0);
+  });
+
+  it("source stays in model and does not invent origin or digest", () => {
+    expect(PORT_SOURCE).toContain("createModelDispatchRouteAuthPrepare");
+    expect(PORT_SOURCE).toContain("compileModelDispatchRouteAuth");
+    expect(DOMAIN_SOURCE).toContain("compileModelDispatchRouteAuthIntentV1");
+    expect(DOMAIN_SOURCE).toContain("bearer");
+    expect(DOMAIN_SOURCE).toContain("x-api-key");
+    expect(DOMAIN_SOURCE).toContain("POST");
+    expect(PORT_SOURCE).not.toContain("session/application");
+    expect(PORT_SOURCE).not.toContain("function/");
+    expect(PORT_SOURCE).not.toContain("adapters/");
+    expect(PORT_SOURCE).not.toContain("host/");
+    expect(PORT_SOURCE).not.toContain("Date.now");
+    expect(PORT_SOURCE).not.toContain("fetch(");
+    expect(DOMAIN_SOURCE).not.toContain("session/application");
+    expect(DOMAIN_SOURCE).not.toContain("function/");
+    expect(DOMAIN_SOURCE).not.toContain("adapters/");
+    expect(DOMAIN_SOURCE).not.toContain("https://");
+    expect(DOMAIN_SOURCE).not.toContain("networkRequestDigest");
+    expect(DOMAIN_SOURCE).not.toContain("Date.now");
+    expect(DOMAIN_SOURCE).not.toContain("fetch(");
+  });
+});

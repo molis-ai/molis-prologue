@@ -947,6 +947,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-121 | run existing-attempt dispatch tack（008-TACK） | HOLD → PIN | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-122 | run existing-attempt dispatch drop（008-DROP） | TACK → FAIL | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-123 | run existing-attempt dispatch slip（008-SLIP） | TACK → QUIT | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-124 | run existing-attempt dispatch auth（008-AUTH） | VIEW → 012-D | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1784,6 +1785,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **输入 / 输出：** 九键 → cancelled handle；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** 组合测试。后继 012-D P0 method/authScheme。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-124 run existing-attempt dispatch auth（008-AUTH）
+
+`WO-ITEM-05-008-AUTH` 交付 Application `createProductFunctionRunPreparedAttemptAuth`：008-VIEW 后再 012-D。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-auth.ts#createProductFunctionRunPreparedAttemptAuth`。无 public export。
+- **输入 / 输出：** 一键 → handle + `{method:"POST",authScheme}`；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seat `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 persist auth。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
