@@ -71,6 +71,7 @@
 | 7Y | [WO-ITEM-05-007-Y](./work-orders/WO-ITEM-05-007-Y.md) | `ready` | `done` |
 | 7Z | [WO-ITEM-05-007-Z](./work-orders/WO-ITEM-05-007-Z.md) | `ready` | `done` |
 | 7AA | [WO-ITEM-05-007-AA](./work-orders/WO-ITEM-05-007-AA.md) | `ready` | `done` |
+| 7AB | [WO-ITEM-05-007-AB](./work-orders/WO-ITEM-05-007-AB.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -153,6 +154,8 @@
 `WO-ITEM-05-007-U2` 已 `ready / done / accepted`：Application `recoverPreparedInputFromContext`（007-Z 五键 + 007-U 后两键 → 一次 007-U 五键）。focused 5/5，007-U 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-060`。不改 007-U 五键。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-AA` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingInputResourceV1`（十一键 `inputResource` + 外层三 ref + 一次 007-E）。focused 6/6，007-E 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-061`。不实现完整 BindingV1。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-AB` 已冻 `ready / ready`：007-AA + valid 十二键 `inputValidationReceipt` 对账 `valueFingerprint` / 字节数。不重算 WO-002 digest。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

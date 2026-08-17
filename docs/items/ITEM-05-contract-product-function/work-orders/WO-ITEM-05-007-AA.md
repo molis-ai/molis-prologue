@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingInputResourceV1`：外层三 ref + 嵌套 `inputResource` 十一键 → 一次 007-E 对账 `receiptDigest`，三 ref exact 相等。**不覆盖** 完整 BindingV1 compiler、descriptor encoder、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-E` / `WO-ITEM-05-007-U2` `done/accepted` |
-| 直接后继 | Function/Contract bundle 对账与完整 BindingV1 / 007 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AB`](./WO-ITEM-05-007-AB.md) 对账 `inputValidationReceipt`。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-E digest + §3.4 十一键；vendor copy=`0` |
 
 ## 0. Blockers
