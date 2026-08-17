@@ -111,7 +111,7 @@
 
 `WO-ITEM-03-010-E` 已 `ready / done / accepted`：existing-attempt 注入 adapter.prepare，Provider effect=0。focused 5/5，010-D 5/5。不调 Host / execute。010 / 012 / 008 整页仍 blocked。
 
-`WO-ITEM-03-010-F` 已 `ready / done / accepted`：`BLOCK-03-010-07` prepare 消费半边。010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。focused 8/8，010-E 5/5，012-H 6/6。不调 Host / 发网。010 / 012 / 008 整页仍 blocked。下一主链路 `WO-ITEM-05-008-SPLICE` 已冻 `ready/ready`。
+`WO-ITEM-03-010-F` 已 `ready / done / accepted`：`BLOCK-03-010-07` prepare 消费半边。010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。focused 8/8，010-E 5/5，012-H 6/6。不调 Host / 发网。010 / 012 / 008 整页仍 blocked。[`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已 `done`。
 
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 

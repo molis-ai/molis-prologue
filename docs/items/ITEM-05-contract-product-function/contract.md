@@ -2196,7 +2196,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-161 run existing-attempt official two-stage prepare（008-SPLICE）
 
-`WO-ITEM-05-008-SPLICE` 交付 Application `createProductFunctionRunPreparedAttemptSplice`：CONFIRM 后再注入整把 010-F。不调 Host / 发网。`execute` 不可达。
+`WO-ITEM-05-008-SPLICE` 已验收 Application `createProductFunctionRunPreparedAttemptSplice`：CONFIRM 后再注入整把 010-F。不调 Host / 发网。`execute` 不可达。已关闭 `BLOCK-05-008-05` 官方两阶段 prepare 消费半边。
 
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-splice.ts#createProductFunctionRunPreparedAttemptSplice`。无 public export。
 - **输入 / 输出：** `{operationRef,intent,request,routeKey}` → CONFIRM handle + `{request,requestBodyDigest,profileRef,providerEffect:0}`；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。

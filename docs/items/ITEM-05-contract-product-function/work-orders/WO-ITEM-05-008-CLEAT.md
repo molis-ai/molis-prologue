@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptCleat`：008-MOOR → 008-QUIT。**不覆盖** Host execute、三态、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-MOOR` / `WO-ITEM-05-008-QUIT` `done/accepted` |
-| 直接后继 | JS 侧两阶段 prepare 失败/取消孪生已收口。[`WO-ITEM-02-018`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-018.md) 与 [`WO-ITEM-03-010-F`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-F.md) 已 `done`。下一主链路 [`WO-ITEM-05-008-SPLICE`](./WO-ITEM-05-008-SPLICE.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | JS 侧两阶段 prepare 失败/取消孪生已收口。[`WO-ITEM-02-018`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-018.md)、[`WO-ITEM-03-010-F`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-F.md) 与 [`WO-ITEM-05-008-SPLICE`](./WO-ITEM-05-008-SPLICE.md) 已 `done`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` MOOR + QUIT；vendor copy=`0` |
 
 ## 0. Blockers
