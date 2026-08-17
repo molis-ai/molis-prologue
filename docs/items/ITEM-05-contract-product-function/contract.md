@@ -904,6 +904,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-078 | cancel-aware mid-stage halt（007-HALT） | prepared → 007-F + 007-X；再 PUT 只读 cancelled | `FUNCTION_CANCELLED` | 组合测试：function_frozen halt 后 PUT 零写 | `1`；cancelled 后仍 freeze / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-079 | prepared handle + parent pipeline（007-PIPE） | ready object → `PreparedProductFunctionRunV1`；同 Store 重启相等 | extra-key / reconcile / cancelled | 组合测试：PUT 后 handle；halt 后不可投影 | `1`；信任 caller 拼 handle / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-080 | run begin 编排（008-BEGIN） | ready Operation 四键 → `execute\|join_running\|resume` | extra-key / reconcile / `FUNCTION_RUN_ALREADY_BOUND` | 组合测试 | `1`；第二 Operation / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-081 | run builder-fence 编排（008-FENCE） | `run_reserved` + fact → `builder_invocation_fenced` | extra-key / reconcile | 组合测试 | `1`；调用 builder / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1552,6 +1553,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；prepared / 缺 object `RECONCILIATION_REQUIRED`；cancelled `FUNCTION_CANCELLED`。
 - **Mock / 消费方：** 组合测试。后继 008-BEGIN。
 - **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-081 run builder-fence 编排（008-FENCE）
+
+`WO-ITEM-05-008-FENCE` 交付 Application `createProductFunctionRunFence`：注入 04 fence/inspect。不调 PromptBuilder。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-fence.ts#createProductFunctionRunFence`。无 public export。
+- **输入 / 输出：** 四键 → `{stage:"builder_invocation_fenced",operationRef,attemptRef,invocationFingerprint}`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 reserved `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 prompt persist。
+- **版本：** `1`。调用 builder / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-080 run begin 编排（008-BEGIN）
 

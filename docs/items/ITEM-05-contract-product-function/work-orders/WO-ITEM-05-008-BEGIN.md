@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunBegin`：注入 04 begin/release/inspect，把 ready Operation 编到 `execute` / `join_running` / `resume`。**不覆盖** builder fence、leaseDigest、public `run`、008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-AD` / `004-AE` / `007-PIPE` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-FENCE`](./WO-ITEM-05-008-FENCE.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-AD/AE + 007 source 映射；vendor copy=`0` |
 
 ## 0. Blockers
