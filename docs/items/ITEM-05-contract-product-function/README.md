@@ -80,6 +80,7 @@
 | 7AG | [WO-ITEM-05-007-AG](./work-orders/WO-ITEM-05-007-AG.md) | `ready` | `done` |
 | 7AH | [WO-ITEM-05-007-AH](./work-orders/WO-ITEM-05-007-AH.md) | `ready` | `done` |
 | 7AI | [WO-ITEM-05-007-AI](./work-orders/WO-ITEM-05-007-AI.md) | `ready` | `done` |
+| 7AJ | [WO-ITEM-05-007-AJ](./work-orders/WO-ITEM-05-007-AJ.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -180,6 +181,8 @@
 `WO-ITEM-05-007-AH` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingModelResolutionV1`（007-AG + 一次 `parseModelResolutionReceipt`，session/operation exact）。focused 5/5，007-AG 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-069`。不发明第二 ledger。不得把 007 / 06-008 / 06-010 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-AI` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingSchemaKindV1`（007-AH + `schemaVersion===1` + `bindingKind==="product_function_v1"`）。focused 5/5，007-AH 5/5，007-AG 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-070`。不重算 digest。不得把 007 / 06-008 / 06-010 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-AJ` 已冻 `ready / ready`：007-AI + 三串 claimed digest 只验 `sha256:`+64 hex。不重算 007-B/K/L。不得把 007 / 06-008 / 06-010 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

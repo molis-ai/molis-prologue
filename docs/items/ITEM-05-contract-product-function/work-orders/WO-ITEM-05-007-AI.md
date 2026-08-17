@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingSchemaKindV1`：007-AH 键 + `schemaVersion` + `bindingKind` → 一次 007-AH；只认 `schemaVersion===1` 且 `bindingKind==="product_function_v1"`。**不覆盖** digest 重算、bundle entry、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AH` `done/accepted` |
-| 直接后继 | bundle entry / digest 重算 / 完整 BindingV1 / 007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AJ`](./WO-ITEM-05-007-AJ.md) 闭集 claimed digests。05-007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AH + §4.2 两字面；vendor copy=`0` |
 
 ## 0. Blockers
