@@ -43,6 +43,7 @@
 | 14D | [WO-ITEM-03-010-D](./work-orders/WO-ITEM-03-010-D.md) | `ready` | `done` |
 | 14E | [WO-ITEM-03-010-E](./work-orders/WO-ITEM-03-010-E.md) | `ready` | `done` |
 | 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
+| 16A | [WO-ITEM-03-012-A](./work-orders/WO-ITEM-03-012-A.md) | `ready` | `ready` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
 | 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `done` |
@@ -104,6 +105,8 @@
 `WO-ITEM-03-010-E` 已 `ready / done / accepted`：existing-attempt 注入 adapter.prepare，Provider effect=0。focused 5/5，010-D 5/5。不调 Host / execute。010 / 012 / 008 整页仍 blocked。
 
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
+
+`WO-ITEM-03-012-A` 设计已冻：Domain 编译 prepare 阶段 intent，`providerEffect=0`。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
 
 `WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：现有CTR-004仍是一阶段dispatch，WO12-005/006未冻结network enforcement，ITEM-02固定16-command Host没有network capability/typed bridge/ACL，P0 built-in route/auth与compatible locator姿态未决，Credential token/Attempt fence/native ledger/stream wire也没有accepted source fixed point。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
 
