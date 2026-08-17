@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `projectProductFunctionPreparationCancelledSignal`：闭集 004-Z cancelled 收据 → `{ signal }` 且 `signal.aborted===true`。**不覆盖** live controller 登记、`callContext` 装配、`reasonCode`、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-Z` `done/accepted` |
-| 直接后继 | live in-flight abort 仍须后继把本页 aborted signal 接到 begin/inspect 发出的 context。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-Y`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-007-Y.md) 转发本页。live in-flight abort / `callContext` / 05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-Z cancelled 字面 + 平台 `AbortController`；vendor copy=`0` |
 
 ## 0. Blockers
