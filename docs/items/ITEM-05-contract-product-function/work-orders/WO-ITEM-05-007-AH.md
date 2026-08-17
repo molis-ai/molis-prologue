@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingModelResolutionV1`：007-AG 键 + `modelResolution` → 一次 007-AG + 一次 `parseModelResolutionReceipt`；session/operation exact。**不覆盖** 第二 ledger、entry 对账、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AG` / `WO-ITEM-03-008` `done/accepted` |
-| 直接后继 | bundle entry / 完整 BindingV1 / 007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AI`](./WO-ITEM-05-007-AI.md) 闭集 schemaVersion / bindingKind。05-007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AG + 03 `parseModelResolutionReceipt`；vendor copy=`0` |
 
 ## 0. Blockers
