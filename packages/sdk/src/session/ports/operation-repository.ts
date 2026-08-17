@@ -50,6 +50,7 @@ export type OperationCommandKindV1 =
   | "finalize-preparation"
   | "begin-product-function-run"
   | "fence-builder-invocation"
+  | "record-product-function-prompt"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -103,6 +104,14 @@ export interface ProductFunctionRunBeginPayloadV1 {
   readonly runCommandFingerprint: `sha256:${string}`;
 }
 
+export interface ProductFunctionPromptPersistPayloadV1 {
+  readonly expectedStage: "builder_invocation_fenced";
+  readonly resourceRef: ExactRef<"result-resource">;
+  readonly contentDigest: `sha256:${string}`;
+  readonly messageIntentFingerprint: `sha256:${string}`;
+  readonly promptFactDigest: `sha256:${string}`;
+}
+
 export interface ProductFunctionBuilderFencePayloadV1 {
   readonly expectedStage: "run_reserved";
   readonly fact: ProductFunctionBuilderInvocationFactV1;
@@ -129,7 +138,8 @@ export type OperationCommandFactPayloadV1 =
   | OperationPreparationStagePayloadV1
   | OperationPreparationBeginTotalPayloadV1
   | ProductFunctionRunBeginPayloadV1
-  | ProductFunctionBuilderFencePayloadV1;
+  | ProductFunctionBuilderFencePayloadV1
+  | ProductFunctionPromptPersistPayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -200,6 +210,7 @@ const COMMAND_KINDS = Object.freeze([
   "finalize-preparation",
   "begin-product-function-run",
   "fence-builder-invocation",
+  "record-product-function-prompt",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -572,6 +583,40 @@ function copyBuilderFact(
   });
 }
 
+function copyPromptPersistPayload(
+  input: unknown,
+): ProductFunctionPromptPersistPayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "expectedStage",
+    "resourceRef",
+    "contentDigest",
+    "messageIntentFingerprint",
+    "promptFactDigest",
+  ]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const resourceRef = copyExactRefForDomain(snapshotValue(snapshot, "resourceRef"), "result-resource");
+  const contentDigest = snapshotValue(snapshot, "contentDigest");
+  const messageIntentFingerprint = snapshotValue(snapshot, "messageIntentFingerprint");
+  const promptFactDigest = snapshotValue(snapshot, "promptFactDigest");
+  if (
+    expectedStage !== "builder_invocation_fenced" ||
+    resourceRef === undefined ||
+    !isDigest(contentDigest) ||
+    !isDigest(messageIntentFingerprint) ||
+    !isDigest(promptFactDigest)
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    expectedStage,
+    resourceRef,
+    contentDigest,
+    messageIntentFingerprint,
+    promptFactDigest,
+  });
+}
+
 function copyBuilderFencePayload(
   input: unknown,
 ): ProductFunctionBuilderFencePayloadV1 | undefined {
@@ -593,7 +638,8 @@ function copyCommandFactPayload(
     copyStagePayload(input) ??
     copyBeginTotalPayload(input) ??
     copyRunBeginPayload(input) ??
-    copyBuilderFencePayload(input);
+    copyBuilderFencePayload(input) ??
+    copyPromptPersistPayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {

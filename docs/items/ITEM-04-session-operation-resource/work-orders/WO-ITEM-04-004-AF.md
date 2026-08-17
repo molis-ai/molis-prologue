@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `fenceProductFunctionBuilderInvocation`：`run_reserved` 上一次 CAS 追加 `fence-builder-invocation`。inspect `run.stage=builder_invocation_fenced`。Attempt 仍 `prepared`。**不覆盖** PromptBuilder 调用、callContext、leaseDigest、`mark-dispatched`、008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-AD` / `004-AE` `done/accepted` |
-| 直接后继 | 05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-04-004-AG`](./WO-ITEM-04-004-AG.md)。05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-AD after-record + 闭集 fact 形状闸；vendor copy=`0` |
 
 ## 0. Blockers

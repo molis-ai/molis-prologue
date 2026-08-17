@@ -15,6 +15,7 @@ import {
   type OperationStoredEnvelope,
   type OperationStoredRecordV1,
   type ProductFunctionBuilderInvocationFactV1,
+  type ProductFunctionPromptPersistPayloadV1,
 } from "../ports/operation-repository.js";
 import { computeResultResourceBatchGuardDigest } from "../domain/result-resource.js";
 import type { ResultResourceUseBinding } from "../ports/resource-prerequisites.js";
@@ -124,9 +125,10 @@ export interface ProductFunctionPreparationBindingDigestV1 {
 }
 
 export type ProductFunctionRunInspectProjectionV1 = Readonly<{
-  readonly stage: "run_reserved" | "builder_invocation_fenced";
+  readonly stage: "run_reserved" | "builder_invocation_fenced" | "prompt_persisted";
   readonly runCommandFingerprint: `sha256:${string}`;
   readonly invocationFingerprint?: `sha256:${string}`;
+  readonly prompt?: ProductFunctionPromptPersistPayloadV1;
 }>;
 
 export type ProductFunctionPreparationInspectReceipt =
@@ -199,6 +201,16 @@ export interface FenceProductFunctionBuilderInvocationInput {
   readonly operationRef: ExactRef<"operation">;
   readonly expectedStage: "run_reserved";
   readonly fact: ProductFunctionBuilderInvocationFactV1;
+  readonly stageIdempotencyKey: string;
+}
+
+export interface RecordProductFunctionPromptInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly expectedStage: "builder_invocation_fenced";
+  readonly resourceRef: ExactRef<"result-resource">;
+  readonly contentDigest: `sha256:${string}`;
+  readonly messageIntentFingerprint: `sha256:${string}`;
+  readonly promptFactDigest: `sha256:${string}`;
   readonly stageIdempotencyKey: string;
 }
 
@@ -381,6 +393,9 @@ export interface OperationCommandPort {
   ): Promise<ProductFunctionRunLeaseReleaseReceipt>;
   fenceProductFunctionBuilderInvocation(
     input: FenceProductFunctionBuilderInvocationInput,
+  ): Promise<OperationMutationReceipt>;
+  recordProductFunctionPrompt(
+    input: RecordProductFunctionPromptInput,
   ): Promise<OperationMutationReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
@@ -2290,6 +2305,8 @@ export function createOperationApplicationService(input: Readonly<{
     const reserved = runFact?.kind === "begin-product-function-run";
     const fenceFact = facts.length >= 9 ? facts[8] : undefined;
     const fenced = fenceFact?.kind === "fence-builder-invocation";
+    const promptFact = facts.length >= 10 ? facts[9] : undefined;
+    const prompted = promptFact?.kind === "record-product-function-prompt";
     const stage = finalized
       ? "ready" as const
       : stageFacts <= 4 ? PREPARATION_INSPECT_STAGE_BY_FACTS[stageFacts] : undefined;
@@ -2309,7 +2326,8 @@ export function createOperationApplicationService(input: Readonly<{
           ? stageFacts === 4 &&
             (facts.length === 7 ||
               (facts.length === 8 && reserved === true) ||
-              (facts.length === 9 && reserved === true && fenced === true))
+              (facts.length === 9 && reserved === true && fenced === true) ||
+              (facts.length === 10 && reserved === true && fenced === true && prompted === true))
           : facts.length === 2 + stageFacts
       );
     if (!prefixOk || stage === undefined) fail("RECONCILIATION_REQUIRED");
@@ -2341,12 +2359,26 @@ export function createOperationApplicationService(input: Readonly<{
       : undefined;
     const runPayload = runFact?.payload;
     const fencePayload = fenceFact?.payload;
+    const promptPayload = promptFact?.payload;
     const run = reserved && runPayload && "runCommandFingerprint" in runPayload
       ? Object.freeze({
-          stage: fenced ? "builder_invocation_fenced" as const : "run_reserved" as const,
+          stage: prompted
+            ? "prompt_persisted" as const
+            : fenced ? "builder_invocation_fenced" as const : "run_reserved" as const,
           runCommandFingerprint: runPayload.runCommandFingerprint,
           ...(fenced && fencePayload && "fact" in fencePayload
             ? { invocationFingerprint: fencePayload.fact.invocationFingerprint }
+            : {}),
+          ...(prompted && promptPayload && "promptFactDigest" in promptPayload
+            ? {
+                prompt: Object.freeze({
+                  expectedStage: promptPayload.expectedStage,
+                  resourceRef: Object.freeze({ ...promptPayload.resourceRef }),
+                  contentDigest: promptPayload.contentDigest,
+                  messageIntentFingerprint: promptPayload.messageIntentFingerprint,
+                  promptFactDigest: promptPayload.promptFactDigest,
+                }),
+              }
             : {}),
         })
       : undefined;
@@ -3195,6 +3227,147 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const recordProductFunctionPrompt = (
+    raw: RecordProductFunctionPromptInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, [
+      "operationRef",
+      "expectedStage",
+      "resourceRef",
+      "contentDigest",
+      "messageIntentFingerprint",
+      "promptFactDigest",
+      "stageIdempotencyKey",
+    ]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const expectedStage = snapshotValue(value, "expectedStage");
+    const resourceRef = copyExactRefForDomain(snapshotValue(value, "resourceRef"), "result-resource");
+    const contentDigest = snapshotValue(value, "contentDigest");
+    const messageIntentFingerprint = snapshotValue(value, "messageIntentFingerprint");
+    const promptFactDigest = snapshotValue(value, "promptFactDigest");
+    const stageIdempotencyKey = snapshotValue(value, "stageIdempotencyKey");
+    if (
+      expectedStage !== "builder_invocation_fenced" ||
+      resourceRef === undefined ||
+      !isIdempotencyKey(stageIdempotencyKey) ||
+      !isDomainFingerprint(contentDigest) ||
+      !isDomainFingerprint(messageIntentFingerprint) ||
+      !isDomainFingerprint(promptFactDigest)
+    ) {
+      invalid();
+    }
+    const commandId = sha256Digest(TEXT_ENCODER.encode(
+      `prologue-operation-command-id-v1\0${namespaceDigest}\0${stageIdempotencyKey}`,
+    ));
+    const payload = Object.freeze({
+      expectedStage,
+      resourceRef,
+      contentDigest,
+      messageIntentFingerprint,
+      promptFactDigest,
+    });
+    return mutate(opRef.id, async (guard, markCommitted) => {
+      const current = guard.current;
+      if (!current) fail("OPERATION_NOT_FOUND");
+      const facts = current.record.commandFacts;
+      const attempt = current.record.operation.attempts[0];
+      const prior = facts.find((item) => item.commandId === commandId);
+      if (prior) {
+        if (!prior.changedAttemptRef) fail("RECONCILIATION_REQUIRED");
+        const replayBinding: CommandBinding = Object.freeze({
+          kind: "record-product-function-prompt",
+          operationId: opRef.id,
+          operationRevision: prior.committedOperationRef.revision - 1,
+          targetOperationId: null,
+          attemptId: attempt?.id ?? null,
+          attemptRevision: prior.changedAttemptRef.revision - 1,
+          payload,
+          idempotencyKey: stageIdempotencyKey,
+        });
+        return replayFromFact(
+          current,
+          prior,
+          "record-product-function-prompt",
+          commandDigests(namespaceDigest, replayBinding).commandFingerprint,
+        );
+      }
+      const already = facts.find((item) => item.kind === "record-product-function-prompt");
+      if (already) invalid();
+      const prefixOk = facts.length === 9 &&
+        facts[8]?.kind === "fence-builder-invocation" &&
+        facts[7]?.kind === "begin-product-function-run" &&
+        facts[6]?.kind === "finalize-preparation" &&
+        facts[0]?.kind === "prepare-operation" &&
+        facts[1]?.kind === "prepare-attempt" &&
+        current.record.operation.kind === "product_function" &&
+        current.record.operation.state === "running" &&
+        current.record.operation.ref.id === opRef.id &&
+        current.record.operation.ref.revision === 9 &&
+        current.record.operation.ref.revision === opRef.revision &&
+        attempt !== undefined &&
+        attempt.state === "prepared" &&
+        attempt.ordinal === 1 &&
+        attempt.revision === 8;
+      if (!prefixOk || !attempt) fail("RECONCILIATION_REQUIRED");
+      const binding: CommandBinding = Object.freeze({
+        kind: "record-product-function-prompt",
+        operationId: opRef.id,
+        operationRevision: current.record.operation.ref.revision,
+        targetOperationId: null,
+        attemptId: attempt.id,
+        attemptRevision: attempt.revision,
+        payload,
+        idempotencyKey: stageIdempotencyKey,
+      });
+      const digests = commandDigests(namespaceDigest, binding);
+      const acceptedClock = sampleClock(current);
+      const proposed = proposeProductFunctionPreparationFinalizeV1(Object.freeze({
+        record: current.record.operation,
+        nowMs: acceptedClock.wallTimeMs,
+      }));
+      if (proposed.status !== "ok") invalid();
+      if (
+        proposed.value.after.ref.revision !== 10 ||
+        proposed.value.after.state !== "running" ||
+        proposed.value.attemptRef.revision !== 9 ||
+        proposed.value.after.attempts[0]?.state !== "prepared"
+      ) {
+        fail("RECONCILIATION_REQUIRED");
+      }
+      const changedAttemptRef = Object.freeze({
+        kind: "attempt" as const,
+        id: proposed.value.attemptRef.id,
+        revision: proposed.value.attemptRef.revision,
+      });
+      const promptRecord: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1 as const,
+        commandId: digests.commandId,
+        commandFingerprint: digests.commandFingerprint,
+        kind: "record-product-function-prompt" as const,
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...proposed.value.after.ref }),
+        changedAttemptRef,
+        payload,
+      });
+      const committed = await guard.commit(Object.freeze({
+        schemaVersion: 1 as const,
+        operation: proposed.value.after,
+        lastAcceptedClock: Object.freeze({ ...acceptedClock }),
+        commandFacts: Object.freeze([...facts, promptRecord]),
+      }));
+      markCommitted();
+      return receipt(
+        "applied",
+        "record-product-function-prompt",
+        digests.commandFingerprint,
+        committed.record.operation.ref,
+        project(committed.record.operation),
+        changedAttemptRef,
+      );
+    });
+  });
+
   const readProductFunctionPreparationLiveSignal = (
     raw: InspectProductFunctionPreparationInput,
   ): Promise<ProductFunctionPreparationLiveSignalReceipt> => normalize(async () => {
@@ -3213,6 +3386,7 @@ export function createOperationApplicationService(input: Readonly<{
     beginProductFunctionRun,
     releaseProductFunctionRunLease,
     fenceProductFunctionBuilderInvocation,
+    recordProductFunctionPrompt,
     markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, failProductFunctionPreparation,
     retryAsNewOperation, get, list, replayTerminal });

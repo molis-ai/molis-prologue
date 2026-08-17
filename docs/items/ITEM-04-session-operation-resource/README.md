@@ -59,6 +59,7 @@
 | 8AD | [WO-ITEM-04-004-AD](./work-orders/WO-ITEM-04-004-AD.md) | `ready` | `done` |
 | 8AE | [WO-ITEM-04-004-AE](./work-orders/WO-ITEM-04-004-AE.md) | `ready` | `done` |
 | 8AF | [WO-ITEM-04-004-AF](./work-orders/WO-ITEM-04-004-AF.md) | `ready` | `done` |
+| 8AG | [WO-ITEM-04-004-AG](./work-orders/WO-ITEM-04-004-AG.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -173,6 +174,8 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 `WO-ITEM-04-004-AE` 已 `ready / done / accepted`：process-local run lease。focused 6/6，004-AD 8/8。hold 下 join，release 后 resume。不 persist lease。007 / 008 / 04-011 整页仍 blocked。
 
 `WO-ITEM-04-004-AF` 已 `ready / done / accepted`：`run_reserved` 上 builder-invocation fence。focused 7/7，004-AE 6/6，008-BEGIN 5/5。不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。
+
+`WO-ITEM-04-004-AG` 已 `ready / done / accepted`：fence 后 recordPrompt 到 `prompt_persisted`。focused 7/7，004-AF 7/7，008-FENCE 4/4。不写正文，不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 
