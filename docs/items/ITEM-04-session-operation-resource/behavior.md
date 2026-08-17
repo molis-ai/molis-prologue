@@ -106,7 +106,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-AM` 已验收 `recordProductFunctionDispatchHeader`：`prompt_persisted` 且已有 `run.auth` 后记下唯一 `content-type: application/json`，inspect `run.header`。不改 run.stage。不得 mark-dispatched。不得 origin / digest。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-04-004-AN` 设计已冻：`prompt_persisted` 且已有 `run.header` 后记下官方 012-E 闭集，inspect `run.profile`。不改 run.stage。不得 mark-dispatched。不得 origin / digest。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-04-004-AN` 已验收 `recordProductFunctionDispatchProfile`：`prompt_persisted` 且已有 `run.header` 后记下官方 012-E 闭集，inspect `run.profile`。不改 run.stage。不得 mark-dispatched。不得 origin / digest。不得把 007 / 008 / 04-011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

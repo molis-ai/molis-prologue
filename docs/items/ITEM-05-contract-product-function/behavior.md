@@ -268,6 +268,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-SNAG` 已验收：SEAM 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
+`WO-ITEM-05-008-CITE` 设计已冻：WRAP 后再 004-AN。一次 persist 写下官方 012-E 闭集，inspect `run.profile`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。
