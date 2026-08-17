@@ -70,7 +70,7 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-010-E` 已验收：existing-attempt 注入 adapter.prepare，Provider effect=0。不得 execute / Host。不得把 010 / 012 / 008 整页标 ready。
 
-`WO-ITEM-03-012-A`：Domain 编译 prepare 阶段 intent，`providerEffect=0`。不得 Host / execute。不得把 012 / 010 / 008 整页标 ready。
+`WO-ITEM-03-012-A` 已验收：Domain 编译 prepare 阶段 intent，`providerEffect=0`。不得 Host / execute。不得把 012 / 010 / 008 整页标 ready。
 - Model/credential admin partial commit 依 ITEM-06 receipt；call partial commit 依 ITEM-04 `prepare` / `prepareAttempt` / `markDispatched`；无 durable evidence即 reconcile。禁止 `beginAttempt` 或 `recordGuardDigest`。
 - 发现 Provider 需要公共 raw type、ModelCall 需要第二 Operation/Event owner、secret read、隐式 failover 或 network bypass 时停止并 contract-review。
 - Handoff 缺 call-count、race matrix、usage provenance、secret scan、Host enforcement、API diff 或 unresolved 非空，reviewer 必须拒绝。
