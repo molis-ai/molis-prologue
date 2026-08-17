@@ -100,7 +100,8 @@
 | 8WRITE | [WO-ITEM-05-008-WRITE](./work-orders/WO-ITEM-05-008-WRITE.md) | `ready` | `done` |
 | 8RECOVER | [WO-ITEM-05-008-RECOVER](./work-orders/WO-ITEM-05-008-RECOVER.md) | `ready` | `done` |
 | 8PARSE | [WO-ITEM-05-008-PARSE](./work-orders/WO-ITEM-05-008-PARSE.md) | `ready` | `done` |
-| 8ENCODE | [WO-ITEM-05-008-ENCODE](./work-orders/WO-ITEM-05-008-ENCODE.md) | `ready` | `ready` |
+| 8ENCODE | [WO-ITEM-05-008-ENCODE](./work-orders/WO-ITEM-05-008-ENCODE.md) | `ready` | `done` |
+| 8BUILD | [WO-ITEM-05-008-BUILD](./work-orders/WO-ITEM-05-008-BUILD.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -238,7 +239,9 @@
 
 `WO-ITEM-05-008-PARSE` 已 `ready / done / accepted`：recover bytes 后走 009-D parse。focused 4/4，008-WRITE 4/4，008-RECOVER 4/4，009-D 6/6。不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。
 
-`WO-ITEM-05-008-ENCODE` 设计已冻：fence 后 009-D compile messages 再 008-WRITE。不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。
+`WO-ITEM-05-008-ENCODE` 已 `ready / done / accepted`：fence 后 009-D compile messages 再 008-WRITE。focused 5/5，008-PARSE 4/4，009-D 6/6。不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。
+
+`WO-ITEM-05-008-BUILD` 设计已冻：fenced 上至多一次注入 builder；无 prompt 的新实例不重调。007 / 008 / 04-011 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

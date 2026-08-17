@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-ENCODE` / `CTR-ITEM-05-086` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPromptEncode`：009-D compile → 008-WRITE persist。**不覆盖** PromptBuilder、dispatch、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-WRITE` / `WO-ITEM-03-009-D` / `008-PARSE` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-BUILD`](./WO-ITEM-05-008-BUILD.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 009-D + 008-WRITE；vendor copy=`0` |
 
 ## 0. Blockers
@@ -105,4 +105,4 @@ compile 失败不写 Resource。不重调 builder。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 整页保持 blocked。
