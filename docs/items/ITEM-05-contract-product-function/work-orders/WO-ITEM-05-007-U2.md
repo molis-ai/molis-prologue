@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-U2` / `CTR-ITEM-05-057` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recoverPreparedInputFromContext`：007-Z 五键 + `resourceRef` + `expectedContentDigest` → 一次 007-U 五键。**不覆盖** 改 007-U、read、007-E 装配、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-U` / `WO-ITEM-05-007-J2` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 007 §3.4 / §6.2 recover 吃同一 context | **closed**（本页只抽 refs，不发明 read 正文） |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 007-U 产品文件。源码字符串不得出现 `callContext`。
+**最终验收：`ACCEPT`。** focused 5/5；007-U 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 007-U 五键。不读正文。不装配 007-E。不改 ITEM-04 source。
 
 007 整页 `fail()` / `inspect()` / `begin()` 不吃 context，不得再切 fail-from-context 或 inspect-from-context。read Port 仍归 WO-008，ACT-007 call count 恒 0。
 
