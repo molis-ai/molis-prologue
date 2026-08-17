@@ -11,7 +11,7 @@
 
 ## 0. Source audit 与阻塞结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-03-012-A`](./WO-ITEM-03-012-A.md) 只编译 prepare 阶段 intent，Provider effect=0。独立切片 [`WO-ITEM-03-012-B`](./WO-ITEM-03-012-B.md) 只交付不调 Host 的 prepare Port。独立切片 [`WO-ITEM-03-012-C`](./WO-ITEM-03-012-C.md) 只收已冻结 P0 `routeKey`，不发明 origin / digest / Host。本 WO 的目标是唯一真实 Model Provider 网络执行边界，不是普通 HTTP helper。它必须把 accepted Credential use token、ITEM-12 Policy/Effect/sandbox enforcement、ITEM-04 Attempt dispatch fence、固定 Provider route 和原生 at-most-once dispatch truth 收敛为同一 Host 调用。当前 source 不能让任一 runtime 在不补猜 command、route、ACL、ledger 或 crash outcome 的情况下完成该链。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-03-012-A`](./WO-ITEM-03-012-A.md) 只编译 prepare 阶段 intent，Provider effect=0。独立切片 [`WO-ITEM-03-012-B`](./WO-ITEM-03-012-B.md) 只交付不调 Host 的 prepare Port。独立切片 [`WO-ITEM-03-012-C`](./WO-ITEM-03-012-C.md) 只收已冻结 P0 `routeKey`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-D`](./WO-ITEM-03-012-D.md) 只收已冻 `method=POST` 与 P0 `authScheme`，不发明 origin / digest / Host。本 WO 的目标是唯一真实 Model Provider 网络执行边界，不是普通 HTTP helper。它必须把 accepted Credential use token、ITEM-12 Policy/Effect/sandbox enforcement、ITEM-04 Attempt dispatch fence、固定 Provider route 和原生 at-most-once dispatch truth 收敛为同一 Host 调用。当前 source 不能让任一 runtime 在不补猜 command、route、ACL、ledger 或 crash outcome 的情况下完成该链。
 
 | Blocker | 当前缺口 | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|

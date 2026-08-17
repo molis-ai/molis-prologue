@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileModelDispatchRouteIntentV1` + Application `createModelDispatchRoutePrepare`。**不覆盖** Host profile、origin/path、`networkRequestDigest`、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-B` / `WO-ITEM-05-008-HALT` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-ROUTE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ROUTE.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-ROUTE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ROUTE.md) 已 `done`；下一主链路 [`WO-ITEM-03-012-D`](./WO-ITEM-03-012-D.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 012-B prepare + 已冻结 adapter `routeKey` 字面；vendor copy=`0` |
 
 ## 0. Blockers
