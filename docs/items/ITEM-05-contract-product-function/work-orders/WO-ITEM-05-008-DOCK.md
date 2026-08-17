@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-DOCK` / `CTR-ITEM-05-157` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptDock`：008-PEEK → 012-H。**不覆盖** Host execute、三态、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-PEEK` / `WO-ITEM-03-012-H` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-MOOR`](./WO-ITEM-05-008-MOOR.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` PEEK + 012-H；vendor copy=`0` |
 
 ## 0. Blockers
@@ -72,6 +72,7 @@ docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-PEEK.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BIND.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-DOCK.md
+docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-MOOR.md
 docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-H.md
 docs/items/ITEM-01-repository-governance/roadmap.md
 packages/sdk/src/function/application/run-product-function-prepared-attempt-dock.ts
@@ -92,7 +93,7 @@ factory `{operation,networkHost}`。一键 `operationRef`。
 
 **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 cite `RECONCILIATION_REQUIRED`。
 
-**Mock / 消费方：** 组合测试。后继 persist+dock。
+**Mock / 消费方：** 组合测试。后继 008-MOOR。
 
 **版本：** `1`。execute 三态 / origin 进入 JS / 008 整页进入本切片为 breaking。
 
@@ -115,4 +116,4 @@ PEEK 失败不 compile。不自动 execute。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
