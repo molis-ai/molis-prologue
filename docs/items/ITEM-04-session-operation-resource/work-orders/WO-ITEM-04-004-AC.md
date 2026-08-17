@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `finalizeProductFunctionPreparationBindingObject`：004-P 前缀闸 + payload 多 `bindingObject`；inspect 投影 `binding.object`。**不覆盖** 004-P 六键、AA–AK 编译、04-011 / 007 / 008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-P` / `004-Q` `done/accepted` |
-| 直接后继 | 05-007 / 05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-04-004-AD`](./WO-ITEM-04-004-AD.md)。05-007 / 05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-P CAS + 004-Q 投影；vendor copy=`0` |
 
 ## 0. Blockers

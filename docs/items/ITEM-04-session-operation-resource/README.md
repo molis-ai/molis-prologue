@@ -56,6 +56,7 @@
 | 8AA | [WO-ITEM-04-004-AA](./work-orders/WO-ITEM-04-004-AA.md) | `ready` | `done` |
 | 8AB | [WO-ITEM-04-004-AB](./work-orders/WO-ITEM-04-004-AB.md) | `ready` | `done` |
 | 8AC | [WO-ITEM-04-004-AC](./work-orders/WO-ITEM-04-004-AC.md) | `ready` | `done` |
+| 8AD | [WO-ITEM-04-004-AD](./work-orders/WO-ITEM-04-004-AD.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -164,6 +165,8 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 `WO-ITEM-04-004-AB` 已 `ready / done / accepted`：inspect resume 下惰性 mint live signal；cancel `applied` 后 abort。focused 6/6，inspect 34/34，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-04-065`。不装配 `callContext`。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-004-AC` 已 `ready / done / accepted`：finalize 七键带 `bindingObject`；inspect 投影 `binding.object`。004-P 六键不变。focused 7/7，004-P 6/6，inspect 34/34。007 / 008 / 04-011 整页仍 blocked。
+
+`WO-ITEM-04-004-AD` 已 `ready / done / accepted`：同一 ready Operation 上 `beginProductFunctionRun` 到 `run_reserved`。focused 8/8，004-AC 7/7，inspect 34/34。不新建 Operation，不 `mark-dispatched`。007 / 008 / 04-011 整页仍 blocked。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

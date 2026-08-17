@@ -84,6 +84,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-AC` 已验收 BindingV1 对象 finalize/inspect：payload 多 `bindingObject`，inspect 投影 `binding.object`。004-P 六键不变。不 import `function/**`。不得把 007 / 008 / 04-011 整页标 ready。
 
+`WO-ITEM-04-004-AD`：ready object 上 begin-run 到 `run_reserved`。同一 Operation，Attempt 仍 prepared。不同 key 为 `FUNCTION_RUN_ALREADY_BOUND`。不得把 007 / 008 / 04-011 整页标 ready。
+
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
 | BEH-ITEM-04-001 | Happy path | Runtime-derived owner创建encrypted/ephemeral Session、typed Operation、Attempt、大结果 | pure Session core先产出active revision-1 immutable record；encrypted绑定opaque SecureContent ref、ephemeral无key ref；P0 projection固定title absent/tags[]/favorite=false；terminal/resource/usage各由自身aggregate原子提交，producer随后提供immutable safe event intent，ACT-005 eventual journal sequence可精确关联且滞后不回滚business fact；正文只在resource |

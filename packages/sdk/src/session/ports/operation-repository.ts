@@ -48,6 +48,7 @@ export type OperationCommandKindV1 =
   | "prepare-attempt"
   | "record-preparation-stage"
   | "finalize-preparation"
+  | "begin-product-function-run"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -97,10 +98,15 @@ export interface OperationPreparationBeginTotalPayloadV1 {
   readonly operationTotalMs: number;
 }
 
+export interface ProductFunctionRunBeginPayloadV1 {
+  readonly runCommandFingerprint: `sha256:${string}`;
+}
+
 export type OperationCommandFactPayloadV1 =
   | OperationPreparationFinalizeBindingPayloadV1
   | OperationPreparationStagePayloadV1
-  | OperationPreparationBeginTotalPayloadV1;
+  | OperationPreparationBeginTotalPayloadV1
+  | ProductFunctionRunBeginPayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -169,6 +175,7 @@ const COMMAND_KINDS = Object.freeze([
   "prepare-attempt",
   "record-preparation-stage",
   "finalize-preparation",
+  "begin-product-function-run",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -443,12 +450,23 @@ function copyBeginTotalPayload(
   return Object.freeze({ operationTotalMs });
 }
 
+function copyRunBeginPayload(
+  input: unknown,
+): ProductFunctionRunBeginPayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, ["runCommandFingerprint"]);
+  if (!snapshot) return undefined;
+  const runCommandFingerprint = snapshotValue(snapshot, "runCommandFingerprint");
+  if (!isDigest(runCommandFingerprint)) return undefined;
+  return Object.freeze({ runCommandFingerprint });
+}
+
 function copyCommandFactPayload(
   input: unknown,
 ): OperationCommandFactPayloadV1 | undefined {
   return copyFinalizeBindingPayload(input) ??
     copyStagePayload(input) ??
-    copyBeginTotalPayload(input);
+    copyBeginTotalPayload(input) ??
+    copyRunBeginPayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {
