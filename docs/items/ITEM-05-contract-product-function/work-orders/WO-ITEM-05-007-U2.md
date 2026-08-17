@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recoverPreparedInputFromContext`：007-Z 五键 + `resourceRef` + `expectedContentDigest` → 一次 007-U 五键。**不覆盖** 改 007-U、read、007-E 装配、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-U` / `WO-ITEM-05-007-J2` `done/accepted` |
-| 直接后继 | 完整 BindingV1 / 007 整页仍 blocked。不得把它们或 04-011 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AA`](./WO-ITEM-05-007-AA.md) 对账 BindingV1 `inputResource`。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-Z 五键 + 007-U；vendor copy=`0` |
 
 ## 0. Blockers

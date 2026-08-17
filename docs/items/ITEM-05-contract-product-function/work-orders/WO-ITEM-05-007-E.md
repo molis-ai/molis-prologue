@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `digestProductFunctionPreparedInputResourceReceiptV1`：闭集 `{ resourceRef, sessionRef, operationRef, attemptRef, canonicalJsonUtf8Bytes, valueFingerprint, contentDigest }`。**不覆盖** Resource write、Port、007 整页、`preparedCoreBytes` |
 | 已完成前置 | `WO-ITEM-05-007-D` / `WO-ITEM-02-017` / `WO-ITEM-05-007-B` `done/accepted`。本刀不改它们的产品文件 |
-| 直接后继 | 独立切片 [`WO-ITEM-05-007-E2`](./WO-ITEM-05-007-E2.md) 导出 canonical bytes。007 整页仍 blocked。不得把它标 ready。不得占用 `FX-ITEM-05-015` |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-E2`](./WO-ITEM-05-007-E2.md) 导出 canonical bytes。BindingV1 `inputResource` 对账见 [`WO-ITEM-05-007-AA`](./WO-ITEM-05-007-AA.md)。007 整页仍 blocked。不得把它标 ready。不得占用 `FX-ITEM-05-015` |
 | 迁移分类 | `全新实现` 已冻结预像；vendor copy=`0` |
 
 ## 0. Blockers
