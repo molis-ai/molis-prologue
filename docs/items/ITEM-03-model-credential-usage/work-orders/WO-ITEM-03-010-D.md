@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compilePreparedAttemptModelCallIntentV1`。**不覆盖** Host execute、两阶段 transport、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-A` / `010-C` / `WO-ITEM-05-008-HANDLE` `done/accepted` |
-| 直接后继 | [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md)。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md) 与 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已 `done`；官方收口 [`WO-ITEM-03-010-G`](./WO-ITEM-03-010-G.md) 已冻 `ready/ready`。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 010-A 空 tools + 008 policy 形状；vendor copy=`0` |
 
 ## 0. Blockers
