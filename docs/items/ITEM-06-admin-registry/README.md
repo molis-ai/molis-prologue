@@ -26,7 +26,7 @@
 | 8 | [WO-ITEM-06-005](./work-orders/WO-ITEM-06-005.md) | `ready` | `done` |
 | 8A | [WO-ITEM-06-005-A](./work-orders/WO-ITEM-06-005-A.md) | `ready` | `done` |
 | 8B | [WO-ITEM-06-005-B](./work-orders/WO-ITEM-06-005-B.md) | `ready` | `done` |
-| 8C | [WO-ITEM-06-005-C](./work-orders/WO-ITEM-06-005-C.md) | `ready` | `ready` |
+| 8C | [WO-ITEM-06-005-C](./work-orders/WO-ITEM-06-005-C.md) | `ready` | `done` |
 | 9 | [WO-ITEM-06-006](./work-orders/WO-ITEM-06-006.md) | `ready` | `done` |
 | 10 | [WO-ITEM-06-006-A](./work-orders/WO-ITEM-06-006-A.md) | `ready` | `done` |
 | 11 | [WO-ITEM-06-006-B](./work-orders/WO-ITEM-06-006-B.md) | `ready` | `done` |
@@ -69,7 +69,7 @@ WO-ITEM-06-005 revision 2 已完成并通过 Terra 自测与 Grok 交叉验收�
 
 `WO-ITEM-06-005-B` 已 `ready / done / accepted`：Application 经已有 `freeze()` persist Function 1 + Contract 2。focused 8/8，005-A 回归 6/6，005 回归 16/16，review Blocker/P1=`0/0`。fixture `FX-ITEM-06-011`。不改 `freeze-service.ts`。不得把 007 / 008 / 010 整页标 ready。
 
-`WO-ITEM-06-005-C` 已冻 `ready / ready`：005-A 六键 + 声称 1+2 entries → 一次 005-A 对账 `{ref,expectedFingerprint}` exact。不打开 FrozenResourceReceipt，不改 freeze-service。不得把 007 / 008 / 010 整页标 ready。
+`WO-ITEM-06-005-C` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPrepareFreezeEntriesV1`（005-A + 声称 1+2 entries exact）。focused 5/5，005-A 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-06-012`。不打开 FrozenResourceReceipt。不得把 007 / 008 / 010 整页标 ready。
 
 WO-ITEM-06-003/004 source均已完成并通过独立复审接受；两者没有相互依赖且allowlist不重叠。WO-004不等待任何domain registration：它自己交付唯一production `createNoActiveReferenceTruthAdapter`，只供owner Contract明确没有active reference create path的kind消费，并以target-row Store seam验收。Model在WO-ITEM-03-007只硬编码declaration后消费该factory，因此没有互等；Artifact/AppData已有active relation，仍禁止使用此factory，它们各自的deny-while-referenced activation/conformance继续等待真实domain transaction adapter。
 

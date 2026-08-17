@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | Frozen design | Plan `1.0.0-rc.14`；Contract `1.0.0-rc.12`；Behavior `1.0.0-rc.13` |
 
-**当前完成裁决：** 三文件实现已经完成 Terra 自测与 Grok 交叉验收。focused Vitest `16/16`、exact strict TypeScript 与 scoped diff-check 均通过；Grok 复验未发现 Blocker/P1，且未修改候选代码。bundle-first replay、dual fingerprint、same-kind two-pass、readBundle recovery、frozen-use linearization、三种 tombstone policy 与 attachment use lease 均已由行为测试驱动。因此本页为`ready/done`，并正式解除 `WO-ITEM-06-007` 的唯一执行前置。独立切片 [`WO-ITEM-06-005-A`](./WO-ITEM-06-005-A.md) 收口 ProductFunction 1+2 freeze 计划，不改本页 persist。独立切片 [`WO-ITEM-06-005-B`](./WO-ITEM-06-005-B.md) 经本页已有 `freeze()` persist 该 1+2 计划，不改本页 source。独立切片 [`WO-ITEM-06-005-C`](./WO-ITEM-06-005-C.md) 已冻声称 1+2 entries 对账，不改本页 source。本页状态不变。不得把 008 / 010 整页标 ready。
+**当前完成裁决：** 三文件实现已经完成 Terra 自测与 Grok 交叉验收。focused Vitest `16/16`、exact strict TypeScript 与 scoped diff-check 均通过；Grok 复验未发现 Blocker/P1，且未修改候选代码。bundle-first replay、dual fingerprint、same-kind two-pass、readBundle recovery、frozen-use linearization、三种 tombstone policy 与 attachment use lease 均已由行为测试驱动。因此本页为`ready/done`，并正式解除 `WO-ITEM-06-007` 的唯一执行前置。独立切片 [`WO-ITEM-06-005-A`](./WO-ITEM-06-005-A.md) 收口 ProductFunction 1+2 freeze 计划，不改本页 persist。独立切片 [`WO-ITEM-06-005-B`](./WO-ITEM-06-005-B.md) 经本页已有 `freeze()` persist 该 1+2 计划，不改本页 source。独立切片 [`WO-ITEM-06-005-C`](./WO-ITEM-06-005-C.md) 已验收声称 1+2 entries 对账，不改本页 source。本页状态不变。不得把 008 / 010 整页标 ready。
 
 ## 1. 功能与目标
 

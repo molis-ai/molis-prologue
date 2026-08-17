@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-06-012",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "extra-key",
+      "operation": "prepare-freeze-entries",
+      "input": {
+        "functionRef": { "kind": "product-function", "id": "fn-1", "revision": 2 },
+        "functionFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "inputContractRef": { "kind": "contract", "id": "in-1", "revision": 1 },
+        "inputContractFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "outputContractRef": { "kind": "contract", "id": "out-1", "revision": 1 },
+        "outputContractFingerprint": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "functionEntries": [
+          {
+            "ref": { "kind": "product-function", "id": "fn-1", "revision": 2 },
+            "expectedFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "contractEntries": [
+          {
+            "ref": { "kind": "contract", "id": "in-1", "revision": 1 },
+            "expectedFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          {
+            "ref": { "kind": "contract", "id": "out-1", "revision": 1 },
+            "expectedFingerprint": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        ],
+        "receiptDigest": true
+      },
+      "expected": { "status": "error", "code": "ADMIN_INPUT_INVALID" }
+    }
+  ]
+}

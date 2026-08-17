@@ -1067,6 +1067,7 @@ malformed factory/options/method input、null或primitive callback identity、un
 | CTR-ITEM-06-011 | delete-capability domain（004-B） | closed `{ capability }` → frozen `{ capability }`；`enabled\|disabled` | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-009`；后继 004 delete service | `1`；DELETE_NOT_ALLOWED 应用语义 / 008 整页进入本切片为 breaking |
 | CTR-ITEM-06-012 | prepare-freeze-plan domain（005-A） | closed 六键 → Function 1 + Contract 2 distinct sorted entries | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-010`；后继 freeze Port | `1`；persist / capability digest / 007 整页进入本切片为 breaking |
 | CTR-ITEM-06-013 | prepare-freeze persist application（005-B） | closed 十键 → 两次已有 `freeze()`；Function 1 + Contract 2 | `ADMIN_INPUT_INVALID`；其余转发 `freeze()` | focused `FX-ITEM-06-011`；后继 05-007 freeze Port | `1`；改 freeze-service / callContext / 007 整页进入本切片为 breaking |
+| CTR-ITEM-06-014 | prepare-freeze entry reconcile（005-C） | 005-A 六键 + 1+2 claimed entries → exact 对账 | `ADMIN_INPUT_INVALID` | focused `FX-ITEM-06-012`；后继 BindingV1 消费 | `1`；改 005-A / freeze-service / 007 整页进入本切片为 breaking |
 
 ### CTR-ITEM-06-010 Delete-policy domain（004-A）
 
@@ -1107,6 +1108,16 @@ malformed factory/options/method input、null或primitive callback identity、un
 - **稳定错误：** `ADMIN_INPUT_INVALID`；其余转发 `freeze()`。
 - **Mock / 消费方：** focused `FX-ITEM-06-011`。后继 05-007 freeze Port。
 - **版本：** `1`。改 freeze-service / callContext / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-06-014 Prepare-freeze entry reconcile（005-C）
+
+`WO-ITEM-06-005-C` 已验收 `verifyProductFunctionPrepareFreezeEntriesV1`。不打开 FrozenResourceReceipt。
+
+- **Surface：** `packages/sdk/src/kernel/admin/prepare-freeze-entries.ts#verifyProductFunctionPrepareFreezeEntriesV1`。无 public export。
+- **输入 / 输出：** 005-A 六键 + `functionEntries` + `contractEntries` → `{ status:"ok", value:{ functionResources, contractResources } }` 或 `{ status:"error", code:"ADMIN_INPUT_INVALID" }`。
+- **稳定错误：** `ADMIN_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-06-012`。后继 BindingV1 消费。
+- **版本：** `1`。改 005-A / freeze-service / 007 整页进入本切片为 breaking。
 
 ### CTR-ITEM-06-009 ACT-ITEM-06-009 write-owner gate
 

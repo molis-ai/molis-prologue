@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-06` / `ACT-ITEM-06-005` 切片 `06-005-C` / `CTR-ITEM-06-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPrepareFreezeEntriesV1`：005-A 六键 + `functionEntries` + `contractEntries` → 一次 005-A，再对账 1+2 `{ref,expectedFingerprint}` exact。**不覆盖** persist、receiptDigest、snapshot/clock/capability、008 / 010 / 007 整页 |
 | 已完成前置 | `WO-ITEM-06-005-A` `done/accepted` |
@@ -23,7 +23,9 @@
 | `04` prompt / validator descriptor 对账 | **out of scope**（005-A 计划不含 descriptor） |
 | `05` 05-007 / 06-008 / 06-010 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 008 / 010 整页标 ready。不改 005-A / `freeze-service.ts`。源码不得出现 `callContext`。非法只发 `ADMIN_INPUT_INVALID`。
+**最终验收：`ACCEPT`。** focused 5/5；005-A 回归 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 008 / 010 整页仍 blocked。
+
+**已完成。** 不得把 007 / 008 / 010 整页标 ready。不改 005-A / `freeze-service.ts`。不打开 FrozenResourceReceipt。
 
 本页不是 FrozenResourceReceipt compiler。不得返回 `receiptDigest` / `capabilityContextDigest`。不得 `JSON.stringify` snapshot。
 
