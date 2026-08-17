@@ -13,6 +13,17 @@ export type ProductFunctionPreparedInputResourceReceiptResultV1 =
     }>
   | Readonly<{ readonly status: "error"; readonly code: "FUNCTION_PREPARE_INPUT_INVALID" }>;
 
+export type ProductFunctionPreparedInputResourceReceiptBytesValueV1 = Readonly<{
+  readonly preparedInputResourceReceiptCanonicalBytes: Uint8Array;
+}>;
+
+export type ProductFunctionPreparedInputResourceReceiptBytesResultV1 =
+  | Readonly<{
+      readonly status: "ok";
+      readonly value: ProductFunctionPreparedInputResourceReceiptBytesValueV1;
+    }>
+  | Readonly<{ readonly status: "error"; readonly code: "FUNCTION_PREPARE_INPUT_INVALID" }>;
+
 const ROOT_KEYS = Object.freeze([
   "resourceRef",
   "sessionRef",
@@ -112,39 +123,81 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
+function receiptCoreAndDigest(
+  root: ReadonlyMap<string, unknown>,
+): Readonly<{ readonly core: Uint8Array; readonly digest: `sha256:${string}` }> | undefined {
+  const valueFingerprint = root.get("valueFingerprint");
+  const contentDigest = root.get("contentDigest");
+  const byteCount = canonicalSafeIntegerDecimalBytes(root.get("canonicalJsonUtf8Bytes"));
+  if (!isDigest(valueFingerprint) || !isDigest(contentDigest) || byteCount === undefined) {
+    return undefined;
+  }
+  const core = concat([
+    utf8(CORE_TAG),
+    frame(canonicalExactRefBytes(root.get("resourceRef") as never, "result-resource")),
+    frame(canonicalExactRefBytes(root.get("sessionRef") as never, "session")),
+    frame(canonicalExactRefBytes(root.get("operationRef") as never, "operation")),
+    frame(canonicalExactRefBytes(root.get("attemptRef") as never, "attempt")),
+    frame(utf8(ROLE)),
+    frame(utf8(CONTENT_TYPE)),
+    frame(byteCount),
+    frame(utf8(valueFingerprint)),
+    frame(utf8(contentDigest)),
+  ]);
+  return Object.freeze({
+    core,
+    digest: sha256Digest(concat([utf8(RECEIPT_TAG), frame(core)])),
+  });
+}
+
 export function digestProductFunctionPreparedInputResourceReceiptV1(
   input: unknown,
 ): ProductFunctionPreparedInputResourceReceiptResultV1 {
   try {
     const root = readClosed(input, ROOT_KEYS);
     if (!root) return invalid();
-    const valueFingerprint = root.get("valueFingerprint");
-    const contentDigest = root.get("contentDigest");
-    const byteCount = canonicalSafeIntegerDecimalBytes(root.get("canonicalJsonUtf8Bytes"));
-    if (!isDigest(valueFingerprint) || !isDigest(contentDigest) || byteCount === undefined) {
-      return invalid();
-    }
-    const core = concat([
-      utf8(CORE_TAG),
-      frame(canonicalExactRefBytes(root.get("resourceRef") as never, "result-resource")),
-      frame(canonicalExactRefBytes(root.get("sessionRef") as never, "session")),
-      frame(canonicalExactRefBytes(root.get("operationRef") as never, "operation")),
-      frame(canonicalExactRefBytes(root.get("attemptRef") as never, "attempt")),
-      frame(utf8(ROLE)),
-      frame(utf8(CONTENT_TYPE)),
-      frame(byteCount),
-      frame(utf8(valueFingerprint)),
-      frame(utf8(contentDigest)),
-    ]);
+    const parts = receiptCoreAndDigest(root);
+    if (!parts) return invalid();
     return Object.freeze({
       status: "ok" as const,
       value: Object.freeze({
-        preparedInputResourceReceiptDigest: sha256Digest(
-          concat([utf8(RECEIPT_TAG), frame(core)]),
-        ),
+        preparedInputResourceReceiptDigest: parts.digest,
       }),
     });
   } catch {
     return invalid();
+  }
+}
+
+export function encodeProductFunctionPreparedInputResourceReceiptV1(
+  input: unknown,
+): ProductFunctionPreparedInputResourceReceiptBytesResultV1 {
+  try {
+    const root = readClosed(input, ROOT_KEYS);
+    if (!root) {
+      return Object.freeze({
+        status: "error" as const,
+        code: "FUNCTION_PREPARE_INPUT_INVALID" as const,
+      });
+    }
+    const parts = receiptCoreAndDigest(root);
+    if (!parts) {
+      return Object.freeze({
+        status: "error" as const,
+        code: "FUNCTION_PREPARE_INPUT_INVALID" as const,
+      });
+    }
+    const bytes = concat([parts.core, frame(utf8(parts.digest))]);
+    return Object.freeze({
+      status: "ok" as const,
+      value: Object.freeze({
+        preparedInputResourceReceiptCanonicalBytes: bytes,
+      }),
+    });
+  } catch {
+    return Object.freeze({
+      status: "error" as const,
+      code: "FUNCTION_PREPARE_INPUT_INVALID" as const,
+    });
   }
 }
