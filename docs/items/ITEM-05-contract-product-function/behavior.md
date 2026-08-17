@@ -84,6 +84,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-AA` 已验收 Domain `verifyProductFunctionPreparationBindingInputResourceV1`：十一键 `inputResource` 闭集 + 外层三 ref exact + 一次 007-E。不实现完整 BindingV1。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-AB` 已验收 Domain `verifyProductFunctionPreparationBindingInputValidationV1`：007-AA + valid 十二键 `inputValidationReceipt` 对账 `valueFingerprint` / 字节数。不重算 WO-002 digest。007 整页仍归后继。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。
