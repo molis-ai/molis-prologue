@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `encodeProductFunctionPreparedCoreV1`：007-K 同十九必选键 + 可选 validator bytes → `{ preparedCoreBytes, preparedFingerprint }`。**不覆盖** 改 007-K 只返回 fingerprint、`bindingDigest`、Ports、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-K` / `WO-ITEM-05-007-E2` `done/accepted` |
-| 直接后继 | 007-L 已吃预编码 core bytes。binding persist / 007 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-L2`](./WO-ITEM-05-007-L2.md) 装配 binding digest。binding persist / 007 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `全新实现` 已冻结公式；vendor copy=`0` |
 
 ## 0. Blockers

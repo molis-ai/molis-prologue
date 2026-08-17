@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `digestProductFunctionPreparationBindingV1`：闭集 `{ prepareCommandFingerprint, preparedFingerprint, preparedCoreBytes }` → `bindingDigest`。**不覆盖** binding persist、Ports、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-K` / `007-B` `done/accepted`。本刀不改它们的产品文件 |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 008 / 04-011 / 06-008 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-L2`](./WO-ITEM-05-007-L2.md) 用 K2 bytes 调本页。05-007 整页仍 blocked。不得把它或 008 / 04-011 / 06-008 标 ready |
 | 迁移分类 | `全新实现` 已冻结预像；vendor copy=`0` |
 
 ## 0. Blockers
