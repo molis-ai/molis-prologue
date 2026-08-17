@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionPrepareBindingProject`：ready inspect 的 facts + binding digest + 调用方 receipts → 一次 007-COMPILE。**不覆盖** persist、改 ITEM-04 inspect、007/008/04-011 整页 |
 | 已完成前置 | `WO-ITEM-05-007-BIND` / `007-COMPILE` / `007-P` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-007-PUT`](./WO-ITEM-05-007-PUT.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` BIND facts + COMPILE；vendor copy=`0` |
 
 ## 0. Blockers
