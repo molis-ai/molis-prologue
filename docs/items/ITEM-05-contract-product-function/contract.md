@@ -2218,7 +2218,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-163 run existing-attempt official 010-I prepare（008-WELD）
 
-`WO-ITEM-05-008-WELD` 交付 Application `createProductFunctionRunPreparedAttemptWeld`：CONFIRM 后再注入整把 010-I。不调 Host / 发网。`execute` 不可达。
+`WO-ITEM-05-008-WELD` 已验收 Application `createProductFunctionRunPreparedAttemptWeld`：CONFIRM 后再注入整把 010-I。不调 Host / 发网。`execute` 不可达。已关闭 `BLOCK-05-008-05` 官方 010 Port 012-E 闭集消费半边。
 
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-weld.ts#createProductFunctionRunPreparedAttemptWeld`。无 public export。
 - **输入 / 输出：** 十键 → CONFIRM handle + `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
