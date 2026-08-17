@@ -100,6 +100,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-AH` 已验收 Domain `verifyProductFunctionPreparationBindingModelResolutionV1`：007-AG + 一次 03 `parseModelResolutionReceipt`，session/operation exact。不发明第二 ledger。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-AI` 已验收 Domain `verifyProductFunctionPreparationBindingSchemaKindV1`：007-AH + `schemaVersion===1` + `bindingKind==="product_function_v1"`。不重算 digest。007 整页仍归后继。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。

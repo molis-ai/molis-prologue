@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-AI` / `CTR-ITEM-05-067` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingSchemaKindV1`：007-AH 键 + `schemaVersion` + `bindingKind` → 一次 007-AH；只认 `schemaVersion===1` 且 `bindingKind==="product_function_v1"`。**不覆盖** digest 重算、bundle entry、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AH` `done/accepted` |
@@ -23,7 +23,9 @@
 | `04` Function/Contract bundle entry | **out of scope** |
 | `05` 05-007 / 04-011 / 06-008 / 06-010 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AH / `resolution.ts` / `freeze-service.ts`。源码不得出现 `callContext`、`ADMIN_INPUT_INVALID`、`model-resolution-receipt`。
+**最终验收：`ACCEPT`。** focused 5/5；007-AH 回归 5/5；007-AG 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 06-008 / 06-010 整页仍 blocked。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AH。不重算 digest。不实现完整 BindingV1 compiler。
 
 本页不是 `compileProductFunctionPreparationBindingV1`。不得返回或重算 `commandFingerprint` / `preparedFingerprint` / `bindingDigest`。不得发明第二 ledger。
 
