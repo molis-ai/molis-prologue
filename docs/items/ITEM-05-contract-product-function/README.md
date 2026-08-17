@@ -108,7 +108,8 @@
 | 8FACT | [WO-ITEM-05-008-FACT](./work-orders/WO-ITEM-05-008-FACT.md) | `ready` | `done` |
 | 8PACKAGE | [WO-ITEM-05-008-PACKAGE](./work-orders/WO-ITEM-05-008-PACKAGE.md) | `ready` | `done` |
 | 8POLICY | [WO-ITEM-05-008-POLICY](./work-orders/WO-ITEM-05-008-POLICY.md) | `ready` | `done` |
-| 8PREFLIGHT | [WO-ITEM-05-008-PREFLIGHT](./work-orders/WO-ITEM-05-008-PREFLIGHT.md) | `ready` | `ready` |
+| 8PREFLIGHT | [WO-ITEM-05-008-PREFLIGHT](./work-orders/WO-ITEM-05-008-PREFLIGHT.md) | `ready` | `done` |
+| 8HANDLE | [WO-ITEM-05-008-HANDLE](./work-orders/WO-ITEM-05-008-HANDLE.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -262,7 +263,9 @@
 
 `WO-ITEM-05-008-POLICY` 已 `ready / done / accepted`：注入 010-C 三整数 + 空 tools 交出 closed policy。focused 5/5，PACKAGE 5/5。不发明 timeout 拆分。007 / 008 / 04-011 / 03-010 整页仍 blocked。
 
-`WO-ITEM-05-008-PREFLIGHT` 设计已冻：PACKAGE 再 POLICY。不调 dispatch。007 / 008 / 04-011 / 03-010 整页仍 blocked。
+`WO-ITEM-05-008-PREFLIGHT` 已 `ready / done / accepted`：PACKAGE 再 POLICY。focused 6/6，PACKAGE 5/5，POLICY 5/5。非法 timeout 保留 prompt。007 / 008 / 04-011 / 03-010 整页仍 blocked。
+
+`WO-ITEM-05-008-HANDLE` 设计已冻：`prompt_persisted` 后 inspect 投影 same handle。不发明 result 正文。007 / 008 / 04-011 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
