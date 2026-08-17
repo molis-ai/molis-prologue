@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileModelInputIntentV1` / `parseModelInputIntentV1`。**不覆盖** resolve/`bindForUse`、PromptBuilder、04 body writer、008 整页 |
 | 已完成前置 | `WO-ITEM-03-009-A` / `009-B` / `009-C` / `WO-ITEM-03-009` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-PARSE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-PARSE.md)。007 / 008 / 04-011 / 03-010 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 009 已有 role/part grammar + kernel SHA；vendor copy=`0` |
 
 ## 0. Blockers

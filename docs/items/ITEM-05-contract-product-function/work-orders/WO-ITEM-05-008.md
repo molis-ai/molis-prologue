@@ -14,7 +14,7 @@
 
 ## 0. 当前裁决与精确 blockers
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-05-008-BEGIN`](./WO-ITEM-05-008-BEGIN.md) 只编排 004-AD/AE begin/release。独立切片 [`WO-ITEM-05-008-FENCE`](./WO-ITEM-05-008-FENCE.md) 只编排 004-AF fence。独立切片 [`WO-ITEM-05-008-PROMPT`](./WO-ITEM-05-008-PROMPT.md) 只编排 004-AG recordPrompt。独立切片 [`WO-ITEM-05-008-WRITE`](./WO-ITEM-05-008-WRITE.md) 编排 007-K 正文 write 再 record。独立切片 [`WO-ITEM-05-008-RECOVER`](./WO-ITEM-05-008-RECOVER.md) 只恢复已提交正文。本 Action 不是“再创建一次 ModelCall”。它必须消费 WO-007 已经持久化的同一 Product Function Operation、同一 prepared Attempt 与 exact preparation binding，完成一次 run command、PromptBuilder、canonical Model input、既有 Attempt 的 ModelCall dispatch、output finalization 与同一 handle handoff。任何新建 ModelCall Operation / Attempt 的实现都会破坏 F-02、BEH-001、BEH-005 与 ITEM-04 single-writer 边界。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-05-008-BEGIN`](./WO-ITEM-05-008-BEGIN.md) 只编排 004-AD/AE begin/release。独立切片 [`WO-ITEM-05-008-FENCE`](./WO-ITEM-05-008-FENCE.md) 只编排 004-AF fence。独立切片 [`WO-ITEM-05-008-PROMPT`](./WO-ITEM-05-008-PROMPT.md) 只编排 004-AG recordPrompt。独立切片 [`WO-ITEM-05-008-WRITE`](./WO-ITEM-05-008-WRITE.md) 编排 007-K 正文 write 再 record。独立切片 [`WO-ITEM-05-008-RECOVER`](./WO-ITEM-05-008-RECOVER.md) 只恢复已提交正文。独立切片 [`WO-ITEM-05-008-PARSE`](./WO-ITEM-05-008-PARSE.md) 把正文 parse 成 009-A messages。本 Action 不是“再创建一次 ModelCall”。它必须消费 WO-007 已经持久化的同一 Product Function Operation、同一 prepared Attempt 与 exact preparation binding，完成一次 run command、PromptBuilder、canonical Model input、既有 Attempt 的 ModelCall dispatch、output finalization 与同一 handle handoff。任何新建 ModelCall Operation / Attempt 的实现都会破坏 F-02、BEH-001、BEH-005 与 ITEM-04 single-writer 边界。
 
 当前 blockers 均为 source Contract 缺口；实现者不得在 `run-function.ts` 用 local Map、cast、callback retry、第二 resource row 或近似 Port 补猜。
 

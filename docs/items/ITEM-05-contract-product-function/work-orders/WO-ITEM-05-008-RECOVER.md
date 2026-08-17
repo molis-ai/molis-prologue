@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPromptRecover`：inspect `prompt_persisted` → 007-K recover/read。**不覆盖** codec parse、PromptBuilder、dispatch、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-WRITE` / `007-K` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-PARSE`](./WO-ITEM-05-008-PARSE.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 008-WRITE inspect + 007-K read；vendor copy=`0` |
 
 ## 0. Blockers
