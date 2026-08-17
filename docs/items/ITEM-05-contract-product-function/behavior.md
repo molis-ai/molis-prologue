@@ -82,6 +82,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-U2` 已验收 Application `recoverPreparedInputFromContext`：007-Z 五键 + 007-U 后两键 → 一次 007-U 五键。不改 007-U 五键。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-AA` 已验收 Domain `verifyProductFunctionPreparationBindingInputResourceV1`：十一键 `inputResource` 闭集 + 外层三 ref exact + 一次 007-E。不实现完整 BindingV1。007 整页仍归后继。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。

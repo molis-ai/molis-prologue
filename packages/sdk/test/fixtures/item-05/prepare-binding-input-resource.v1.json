@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-061",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "extra-key",
+      "operation": "prepare-binding-input-resource",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op-1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "inputResource": {
+          "schemaVersion": 1,
+          "resourceRef": { "kind": "result-resource", "id": "res-1", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "sess-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "op-1", "revision": 1 },
+          "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+          "role": "preparation_input",
+          "mediaType": "application/json",
+          "canonicalJsonUtf8Bytes": 12,
+          "valueFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "contentDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "receiptDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "bindingKind": true
+      },
+      "expected": { "status": "error", "code": "CONTRACT_MISMATCH" }
+    }
+  ]
+}
