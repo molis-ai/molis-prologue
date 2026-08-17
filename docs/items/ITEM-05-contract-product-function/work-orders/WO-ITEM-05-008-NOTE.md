@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptNote`：008-CITE → 008-PEEK。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-CITE` / `WO-ITEM-05-008-PEEK` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-SCAN`](./WO-ITEM-05-008-SCAN.md)、[`WO-ITEM-05-008-CAST`](./WO-ITEM-05-008-CAST.md)、[`WO-ITEM-05-008-STITCH`](./WO-ITEM-05-008-STITCH.md) 与 [`WO-ITEM-05-008-BIND`](./WO-ITEM-05-008-BIND.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-KNOT`](./WO-ITEM-05-008-KNOT.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-SCAN`](./WO-ITEM-05-008-SCAN.md)、[`WO-ITEM-05-008-CAST`](./WO-ITEM-05-008-CAST.md)、[`WO-ITEM-05-008-STITCH`](./WO-ITEM-05-008-STITCH.md)、[`WO-ITEM-05-008-BIND`](./WO-ITEM-05-008-BIND.md) 与 [`WO-ITEM-05-008-KNOT`](./WO-ITEM-05-008-KNOT.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-SLASH`](./WO-ITEM-05-008-SLASH.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` CITE + PEEK；vendor copy=`0` |
 
 ## 0. Blockers
