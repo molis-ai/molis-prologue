@@ -51,6 +51,7 @@ export type OperationCommandKindV1 =
   | "begin-product-function-run"
   | "fence-builder-invocation"
   | "record-product-function-prompt"
+  | "record-product-function-prepared-attempt"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -112,6 +113,13 @@ export interface ProductFunctionPromptPersistPayloadV1 {
   readonly promptFactDigest: `sha256:${string}`;
 }
 
+export interface ProductFunctionPreparedAttemptPayloadV1 {
+  readonly expectedStage: "prompt_persisted";
+  readonly disposition: "existing_attempt";
+  readonly newOperationCount: 0;
+  readonly newAttemptCount: 0;
+}
+
 export interface ProductFunctionBuilderFencePayloadV1 {
   readonly expectedStage: "run_reserved";
   readonly fact: ProductFunctionBuilderInvocationFactV1;
@@ -139,7 +147,8 @@ export type OperationCommandFactPayloadV1 =
   | OperationPreparationBeginTotalPayloadV1
   | ProductFunctionRunBeginPayloadV1
   | ProductFunctionBuilderFencePayloadV1
-  | ProductFunctionPromptPersistPayloadV1;
+  | ProductFunctionPromptPersistPayloadV1
+  | ProductFunctionPreparedAttemptPayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -211,6 +220,7 @@ const COMMAND_KINDS = Object.freeze([
   "begin-product-function-run",
   "fence-builder-invocation",
   "record-product-function-prompt",
+  "record-product-function-prepared-attempt",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -617,6 +627,36 @@ function copyPromptPersistPayload(
   });
 }
 
+function copyPreparedAttemptPayload(
+  input: unknown,
+): ProductFunctionPreparedAttemptPayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "expectedStage",
+    "disposition",
+    "newOperationCount",
+    "newAttemptCount",
+  ]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const disposition = snapshotValue(snapshot, "disposition");
+  const newOperationCount = snapshotValue(snapshot, "newOperationCount");
+  const newAttemptCount = snapshotValue(snapshot, "newAttemptCount");
+  if (
+    expectedStage !== "prompt_persisted" ||
+    disposition !== "existing_attempt" ||
+    newOperationCount !== 0 ||
+    newAttemptCount !== 0
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    expectedStage: "prompt_persisted" as const,
+    disposition: "existing_attempt" as const,
+    newOperationCount: 0 as const,
+    newAttemptCount: 0 as const,
+  });
+}
+
 function copyBuilderFencePayload(
   input: unknown,
 ): ProductFunctionBuilderFencePayloadV1 | undefined {
@@ -639,7 +679,8 @@ function copyCommandFactPayload(
     copyBeginTotalPayload(input) ??
     copyRunBeginPayload(input) ??
     copyBuilderFencePayload(input) ??
-    copyPromptPersistPayload(input);
+    copyPromptPersistPayload(input) ??
+    copyPreparedAttemptPayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {

@@ -112,6 +112,7 @@
 | 8HANDLE | [WO-ITEM-05-008-HANDLE](./work-orders/WO-ITEM-05-008-HANDLE.md) | `ready` | `done` |
 | 8ATTEMPT | [WO-ITEM-05-008-ATTEMPT](./work-orders/WO-ITEM-05-008-ATTEMPT.md) | `ready` | `done` |
 | 8READY | [WO-ITEM-05-008-READY](./work-orders/WO-ITEM-05-008-READY.md) | `ready` | `done` |
+| 8RECORD | [WO-ITEM-05-008-RECORD](./work-orders/WO-ITEM-05-008-RECORD.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -275,7 +276,9 @@
 
 `WO-ITEM-05-008-READY` 已 `ready / done / accepted`：PREFLIGHT 再 ATTEMPT。focused 6/6，PREFLIGHT 6/6，ATTEMPT 4/4。不调 dispatch。007 / 008 / 04-011 / 03-010 整页仍 blocked。
 
-`WO-ITEM-04-004-AH` 设计已冻：`prompt_persisted` 后记下 existing-attempt 三键。不改 run.stage。04-011 / 008 / 03-010 整页仍 blocked。
+`WO-ITEM-04-004-AH` 已 `ready / done / accepted`：`prompt_persisted` 后记下 existing-attempt 三键。focused 6/6，004-AG 7/7。不改 run.stage。04-011 / 008 / 03-010 整页仍 blocked。
+
+`WO-ITEM-05-008-RECORD` 设计已冻：008-READY 后再调 004-AH，inspect `run.attempt` 三键。不调 dispatch。007 / 008 / 04-011 / 03-010 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

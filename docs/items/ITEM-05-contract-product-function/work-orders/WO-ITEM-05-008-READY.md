@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptReady`：008-PREFLIGHT → 008-ATTEMPT。**不覆盖** transport、dispatch、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-PREFLIGHT` / `008-ATTEMPT` `done/accepted` |
-| 直接后继 | [`WO-ITEM-04-004-AH`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AH.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-RECORD`](./WO-ITEM-05-008-RECORD.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` PREFLIGHT + ATTEMPT；vendor copy=`0` |
 
 ## 0. Blockers
