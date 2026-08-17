@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-AG` / `CTR-ITEM-05-065` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingBundleRefsV1`：007-AF 十三必选 ± 可选 validator + `functionBundleRef` + `functionBundleReceiptDigest` + `contractBundleRef` + `contractBundleReceiptDigest` → 一次 007-AF，两 bundle ref 经 `canonicalExactRefBytes(..., "frozen-resource-bundle")`，两 digest 只验语法，两 bundle ref 不得相同。**不覆盖** snapshot/clock/capability、entry 对账、06-008/010、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AF` `done/accepted` |
@@ -24,7 +24,9 @@
 | `05` Function/Contract entry 对账 | **out of scope**（要读 bundle resources/snapshot） |
 | `06` 05-007 / 04-011 / 06-008 / 06-010 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AF / `freeze-service.ts`。源码不得出现 `callContext`、`ADMIN_INPUT_INVALID`。
+**最终验收：`ACCEPT`。** focused 5/5；007-AF 回归 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 06-008 / 06-010 整页仍 blocked。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AF / `freeze-service.ts`。不打开 FrozenResourceReceipt。
 
 本页不是 `compileProductFunctionPreparationBindingV1`。不得返回 `bindingKind` / `bindingDigest`。不得读取 bundle row 或 snapshot。
 

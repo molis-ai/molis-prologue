@@ -96,6 +96,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-AF` 已验收 Domain `verifyProductFunctionPreparationBindingOutputValidatorV1`：007-AE 十三键 + 可选 `outputSemanticValidator` → 一次 001-C。缺省不写该 own key。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-AG` 已验收 Domain `verifyProductFunctionPreparationBindingBundleRefsV1`：007-AF + 两 bundle ref/digest，拒绝 same function/contract bundle。不打开 FrozenResourceReceipt。007 整页仍归后继。不得把 007 / 06-008 / 06-010 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。
