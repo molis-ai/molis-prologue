@@ -110,6 +110,7 @@
 | 8POLICY | [WO-ITEM-05-008-POLICY](./work-orders/WO-ITEM-05-008-POLICY.md) | `ready` | `done` |
 | 8PREFLIGHT | [WO-ITEM-05-008-PREFLIGHT](./work-orders/WO-ITEM-05-008-PREFLIGHT.md) | `ready` | `done` |
 | 8HANDLE | [WO-ITEM-05-008-HANDLE](./work-orders/WO-ITEM-05-008-HANDLE.md) | `ready` | `done` |
+| 8ATTEMPT | [WO-ITEM-05-008-ATTEMPT](./work-orders/WO-ITEM-05-008-ATTEMPT.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -267,7 +268,9 @@
 
 `WO-ITEM-05-008-HANDLE` 已 `ready / done / accepted`：`prompt_persisted` 后 inspect 投影 same handle。focused 4/4，PREFLIGHT 6/6。不发明 result 正文。007 / 008 / 04-011 整页仍 blocked。
 
-`WO-ITEM-03-010-D` 设计已冻：existing-attempt ModelCall intent，新 Operation/Attempt 计数恒 0。不调 transport。010 / 008 整页仍 blocked。
+`WO-ITEM-03-010-D` 已 `ready / done / accepted`：existing-attempt ModelCall intent，新 Operation/Attempt 计数恒 0。focused 5/5，010-A 12/12。不调 transport。010 / 008 整页仍 blocked。
+
+`WO-ITEM-05-008-ATTEMPT` 设计已冻：HANDLE 后注入 010-D compile。不调 dispatch。007 / 008 / 04-011 / 03-010 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
