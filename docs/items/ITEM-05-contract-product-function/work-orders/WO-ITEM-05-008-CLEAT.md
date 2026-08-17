@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-CLEAT` / `CTR-ITEM-05-160` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptCleat`：008-MOOR → 008-QUIT。**不覆盖** Host execute、三态、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-MOOR` / `WO-ITEM-05-008-QUIT` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | JS 侧两阶段 prepare 失败/取消孪生已收口。下一主链路 [`WO-ITEM-02-018`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-018.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` MOOR + QUIT；vendor copy=`0` |
 
 ## 0. Blockers
@@ -68,6 +68,7 @@ docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-MOOR.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-TWINE.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-CLEAT.md
+docs/items/ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-018.md
 docs/items/ITEM-01-repository-governance/roadmap.md
 packages/sdk/src/function/application/run-product-function-prepared-attempt-cleat.ts
 packages/sdk/test/item-05/run-product-function-prepared-attempt-cleat.test.ts
@@ -110,4 +111,4 @@ MOOR 失败不 quit。不自动 execute。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-012 整页保持 blocked。

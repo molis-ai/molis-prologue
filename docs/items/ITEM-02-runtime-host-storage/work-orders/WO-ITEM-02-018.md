@@ -1,0 +1,143 @@
+# WO-ITEM-02-018 — Host Model Network Topology Delegation
+
+> 本页是 docs-only owner registration：冻结 additive optional model-network topology 字面量，并把一次产品实现委托给 WO-ITEM-03-012。本页不写产品、不实现发网、不把 03-012 标 ready。accepted 拓扑在本页后继产品 accepted 前仍是 31/10。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-02` / `ACT-ITEM-02-018` |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
+| 优先级 / Milestone | `P0` / `M2` |
+| 唯一目的 | 冻结 `model.network@1` / 四 command / 四 method / explicit ACL / internal factory，关闭 `BLOCK-03-012-03` 登记半边 |
+| 迁移分类 | `N/A / docs-only owner registration`；不复制 vendor 代码 |
+
+## 1. 功能与目标
+
+WO-ITEM-03-012 需要 future native executor 在发网前使用 Host-owned typed commands。accepted Host 现为 **31 commands / 10 capabilities**（default16 + root4 + receipt3 + relation4 + file-read4，含 handshake）。没有 network capability、command、bridge method、ACL 或 `model_network.rs`。
+
+本任务只登记并冻结：
+
+- additive optional `model.network@1`；
+- 与 012.md §4.4 四意图 1:1 的 typed commands；
+- explicit-only ACL，与 default16 / root4 / receipt3 / relation4 / file-read4 / host-sandbox4 pairwise disjoint；
+- Host composition = internal factory，**不加** `PrologueHost` field；
+- 产品 allowlist 为空；一次产品实现委托给 WO-ITEM-03-012。
+
+不交付 HTTP/TLS/DNS、native ledger、三态、credential consume，不发明第五 command，不改变 accepted 31/10，不把 network 塞进 default16。
+
+## 2. 必要背景与系统边界
+
+Current source truth：Tauri adapter contract 与 `COMMANDS` exact 31。`permissions/default.toml` 仍是 `prologue-host:default` 唯一 ACL 事实源。
+
+`WO-ITEM-03-012-H` 已关 `BLOCK-03-012-01` Contract prepare 半边：JS Port 有 `prepare` + 不可达 `execute`。`BLOCK-03-012-03` 产品半边（`lib.rs` / bridge / ACL toml / `model_network.rs`）与 `012-04` HTTP/TLS 仍开。因此 **不得**把 03-012 标 ready。
+
+明确非目标：Host execute / 三态 / origin 进 JS / digest / `004-AO` / 改 `lib.rs` / ACL toml / 产品代码 / 把 03-012 / 02-011 / 12-005 标 ready。
+
+## 3. 架构位置与调用链
+
+```text
+future ITEM-03 ModelCallDispatchPort.execute（本页不存在）
+→ internal createTauriModelNetworkHostPort().prepare|execute|inspect|cancel
+→ ITEM-02 typed bridge / explicit model-network ACL
+→ ITEM-03 Rust model_network.rs（本页不创建）
+→ Host-owned profile lookup / ledger / HTTP（本页不实现）
+```
+
+ITEM-02 只拥有 capability / command / bridge / ACL / closed envelope / factory 接线许可。ITEM-03 拥有 route profile、prepare/execute 语义与 native ledger。无 public facade，无 generic invoke。
+
+## 4. 技术逻辑
+
+### 4.1 冻结 IDs（字面量，不再是 candidate）
+
+Capability ID 固定为 `model.network@1`。四命令必须与 012.md §4.4 1:1，禁止合并 prepare/execute，禁止加入 generic invoke。
+
+| Port 方法 | command（code-unit 字面量） | method（code-unit 字面量） |
+|---|---|---|
+| `prepare` | `plugin:prologue-host\|model_network_prepare_v1` | `modelNetworkPrepare` |
+| `execute` | `plugin:prologue-host\|model_network_execute_v1` | `modelNetworkExecute` |
+| `inspect` | `plugin:prologue-host\|model_network_inspect_v1` | `modelNetworkInspect` |
+| `cancel` | `plugin:prologue-host\|model_network_cancel_v1` | `modelNetworkCancel` |
+
+命令与 method 一一对应，无 alias。command-specific value 仍由 CTR-ITEM-03-012 拥有，本页不冻。
+
+Permission set identifier 固定为 `model-network`。Consumer 显式授权字符串固定为 `prologue-host:model-network`。其 set 只含四个 `allow-model-network-prepare-v1` / `allow-model-network-execute-v1` / `allow-model-network-inspect-v1` / `allow-model-network-cancel-v1`。未授权时 Tauri ACL 在 handler / 发网前拒绝。
+
+accepted topology 仍 31/10。未来 03-012 产品 accepted 后目标才是 35/11；在该产品 WO accepted 前，任何文档不得把 35/11 写成 accepted。
+
+### 4.2 Disjoint 不变量（现在就生效）
+
+下列集合 pairwise disjoint，本页不得改其 membership：
+
+- `default16`：accepted `handshake_v1` + 15 business
+- `root4`
+- `receipt3`
+- `relation4`
+- `file-read4`
+- `host-sandbox4`（已由 02-016 登记，尚未进入 accepted 31/10）
+
+四条 `model_network_*_v1` 不与上列任一相等。model-network permission 不得自动获得 storage / root / receipt / relation / file-read / sandbox 权限。
+
+### 4.3 Host composition 与一次性委托
+
+**Composition 已裁决：** 与 008-C/D / 02-016 相同，走 internal factory，不给 `PrologueHost` / public `createTauriHost` 加 field。
+
+- Factory 名固定为 `createTauriModelNetworkHostPort`。
+- 返回值只暴露 `prepare` / `execute` / `inspect` / `cancel`。
+- 不得把 HTTP client 或 ledger 塞进 Host field。
+- `@prologue/sdk/host/tauri` 仍 `unavailable`。
+
+本页产品 execution allowlist 为 **empty**：不创建或修改任何 `packages/**`、`crates/**`、config、lock 或 test source。不得改 `lib.rs`、ACL toml、Rust / TS 产品代码。不得创建 `model_network.rs`。
+
+后继产品实现一次性委托给 **WO-ITEM-03-012**。长期 shared owner 仍是 ITEM-02。03-012 **只有**页首同时为 `ready/ready` 时，才可领取 Host 接线。当前 03-012 仍 `incomplete/blocked`。
+
+## 5. Contract
+
+### CTR-ITEM-02-002
+
+本页消费 accepted `CTR-ITEM-02-002` 的 capability / command / ACL / closed envelope 规则，不新增 Item 级 CTR 正文。
+
+**Surface：** optional `model.network@1` + §4.1 四 typed commands / methods + explicit `prologue-host:model-network` ACL + internal `createTauriModelNetworkHostPort`。不新增 public export。
+
+**输入 / 输出：** bridge 继续 schema-1 envelope；command-specific value 由 CTR-ITEM-03-012 拥有。ITEM-02 只验证 envelope、capability/command truth 与 ACL。
+
+**稳定错误：** existing Host transport 码保持 owner：`HOST_RESPONSE_INVALID`、`HOST_CAPABILITY_MISSING`、`HOST_COMMAND_MISSING`、`HOST_TRANSPORT_UNAVAILABLE`。
+
+**Mock / 消费方：** 直接消费者是未来 03-012 typed adapter。Mock 不能证明 Host ACL 或发网。
+
+**版本：** capability/command/permission 与 wire schema 均为 v1。改变四命令、ACL 分离或 Host field 均须 ITEM-02+03 Contract review。
+
+## 6. 行为与边界
+
+- 当前任何产品写入越界。
+- Consumer 只有 `prologue-host:default`：四 network commands 必须在 handler / 发网前 deny；existing 31 行为逐项不变。
+- Consumer 显式再授予 `prologue-host:model-network` 且 manifest advertised：四 commands 可达未来 ITEM-03 handlers；不自动获得 root/receipt/relation/file-read/sandbox。
+- 日志 / error 不得含 origin、path、Authorization、API key。
+- 本页关闭 `BLOCK-03-012-03` 登记半边，**不**把 03-012 / 02-011 / 12-005 标 ready。
+- 012-H 产品仍保持 `execute` 不可达。
+
+## 7. 验收
+
+本页是 docs-only registration。下列只证明 registration，不构成 03-012 产品已交付。
+
+`cwd=/Users/yijunwang/code/prologue`：
+
+```bash
+node scripts/check-architecture.mjs --verify-only
+```
+
+- [ ] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock。
+- [ ] accepted 31/10 与 default16 未被本页改写成新 accepted 拓扑。
+- [ ] capability / 四 command / 四 method / permission set 已是冻结字面量，不再是 candidate。
+- [ ] Host composition = internal factory；无 `PrologueHost` field。
+- [ ] 已一次委托给 WO-ITEM-03-012；`BLOCK-03-012-03` 登记半边可关闭；03-012 页首仍 `incomplete/blocked`。
+
+## 8. 失败与恢复
+
+本 registration 没有产品副作用。若有人发明未登记 command、把 network 写入 default16、给 Host 加 network field、把 03-012 标 ready，或把 `execute` 做成可达三态，立即停止并回到本页做最小纠偏。
+
+## 9. 开工顺序
+
+1. 本页 `ready/ready`，只做 docs-only registration，不写产品。
+2. 主 Session 更新 03-012 `BLOCK-03-012-03` 登记半边，并保持 03-012 `incomplete/blocked`。
+3. 012-01 execute/三态、012-04 HTTP/TLS、012-08 ledger 关闭前，不得把 03-012 标 ready。
+4. 03-012 accepted 前，accepted topology 数字仍是 31/10。
