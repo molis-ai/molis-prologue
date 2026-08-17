@@ -98,6 +98,7 @@
 | 8FENCE | [WO-ITEM-05-008-FENCE](./work-orders/WO-ITEM-05-008-FENCE.md) | `ready` | `done` |
 | 8PROMPT | [WO-ITEM-05-008-PROMPT](./work-orders/WO-ITEM-05-008-PROMPT.md) | `ready` | `done` |
 | 8WRITE | [WO-ITEM-05-008-WRITE](./work-orders/WO-ITEM-05-008-WRITE.md) | `ready` | `done` |
+| 8RECOVER | [WO-ITEM-05-008-RECOVER](./work-orders/WO-ITEM-05-008-RECOVER.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -230,6 +231,8 @@
 `WO-ITEM-05-008-PROMPT` 已 `ready / done / accepted`：05 编排 004-AG recordPrompt 到 `prompt_persisted`。focused 5/5，004-AG 7/7，008-FENCE 4/4。不写正文，不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-008-WRITE` 已 `ready / done / accepted`：fence 后 inspect → 007-K write → 008-PROMPT record。focused 4/4，007-K 7/7，008-PROMPT 5/5。不发明 codec，不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-008-RECOVER` 设计已冻：`prompt_persisted` 后 recover/read 同一正文。不 parse，不调 PromptBuilder。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
