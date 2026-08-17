@@ -262,7 +262,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-HEM` 已验收：FACE 后再注入 012-E。官方 content-type 必须等于 durable `run.header`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-SEAM` 设计已冻：FOLD 后再 HEM。一次 persist 交出 handle + 官方 content-type Port。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-SEAM` 已验收：FOLD 后再 HEM。一次 persist 交出 handle + 官方 content-type Port。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-FRAY` 设计已冻：SEAM 后再 FAIL。一次 persist 交出 failed handle。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 

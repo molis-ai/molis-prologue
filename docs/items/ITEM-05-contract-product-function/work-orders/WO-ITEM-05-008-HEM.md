@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptHem`：008-FACE → 012-E。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-FACE` / `WO-ITEM-03-012-E` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-SEAM`](./WO-ITEM-05-008-SEAM.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-SEAM`](./WO-ITEM-05-008-SEAM.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-FRAY`](./WO-ITEM-05-008-FRAY.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` FACE + 012-E；vendor copy=`0` |
 
 ## 0. Blockers
