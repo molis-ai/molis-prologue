@@ -104,7 +104,8 @@
 | 8BUILD | [WO-ITEM-05-008-BUILD](./work-orders/WO-ITEM-05-008-BUILD.md) | `ready` | `done` |
 | 8ASSEMBLE | [WO-ITEM-05-008-ASSEMBLE](./work-orders/WO-ITEM-05-008-ASSEMBLE.md) | `ready` | `done` |
 | 8RESOLVE | [WO-ITEM-05-008-RESOLVE](./work-orders/WO-ITEM-05-008-RESOLVE.md) | `ready` | `done` |
-| 8RECEIPT | [WO-ITEM-05-008-RECEIPT](./work-orders/WO-ITEM-05-008-RECEIPT.md) | `ready` | `ready` |
+| 8RECEIPT | [WO-ITEM-05-008-RECEIPT](./work-orders/WO-ITEM-05-008-RECEIPT.md) | `ready` | `done` |
+| 8FACT | [WO-ITEM-05-008-FACT](./work-orders/WO-ITEM-05-008-FACT.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -250,7 +251,9 @@
 
 `WO-ITEM-05-008-RESOLVE` 已 `ready / done / accepted`：`prompt_persisted` 后 PARSE 再注入 009 resolve。focused 5/5，ASSEMBLE 5/5，PARSE 4/4。不发明 `resourceGuardSetDigest`。007 / 008 / 04-011 整页仍 blocked。
 
-`WO-ITEM-05-008-RECEIPT` 设计已冻：recover 后按 008 已写死预像算 `receiptDigest`。007 / 008 / 04-011 整页仍 blocked。
+`WO-ITEM-05-008-RECEIPT` 已 `ready / done / accepted`：recover 后按 008 已写死预像算 `receiptDigest`。focused 5/5，RESOLVE 5/5，RECOVER 4/4。007 / 008 / 04-011 整页仍 blocked。
+
+`WO-ITEM-05-008-FACT` 设计已冻：inspect fence fingerprint + receipt core 按 008 已写死预像算 `promptFactDigest`。不改 004-AG。007 / 008 / 04-011 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

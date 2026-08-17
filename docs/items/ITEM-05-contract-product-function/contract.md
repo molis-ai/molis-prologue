@@ -914,6 +914,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-088 | run builder→encode 编排（008-ASSEMBLE） | fenced → build + encode → `prompt_persisted` | extra-key / reconcile | 组合测试 | `1`；自动重调 / dispatch / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-089 | run prompt → ModelInput resolve（008-RESOLVE） | `prompt_persisted` → PARSE + 009 resolve | extra-key / reconcile | 组合测试 | `1`；发明 `resourceGuardSetDigest` / dispatch / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-090 | run prompt-intent receiptDigest（008-RECEIPT） | recover → 008 已写死 receipt 预像 | extra-key / reconcile | 组合测试 | `1`；另写预像 / dispatch / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-091 | run promptFactDigest（008-FACT） | fence fingerprint + receipt core → 008 fact 预像 | extra-key / reconcile | 组合测试 | `1`；另写预像 / 改 004-AG / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1562,6 +1563,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；prepared / 缺 object `RECONCILIATION_REQUIRED`；cancelled `FUNCTION_CANCELLED`。
 - **Mock / 消费方：** 组合测试。后继 008-BEGIN。
 - **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-091 run promptFactDigest（008-FACT）
+
+`WO-ITEM-05-008-FACT` 交付 Domain `digestProductFunctionPromptFactV1` 与 Application `createProductFunctionRunPromptFact`：inspect fence fingerprint + 008-RECEIPT 后再算 008 已写死 `promptFactDigest`。不改 004-AG。不调 dispatch。
+
+- **Surface：** `packages/sdk/src/function/domain/prompt-intent-receipt.ts` 与 `packages/sdk/src/function/application/run-product-function-prompt-fact.ts`。无 public export。
+- **输入 / 输出：** 五键 → `{stage:"prompt_persisted",promptFactDigest,receiptDigest,invocationFingerprint}`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 persisted `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 dispatch。
+- **版本：** `1`。另写预像 / 改 004-AG / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-090 run prompt-intent receiptDigest（008-RECEIPT）
 
