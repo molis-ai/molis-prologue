@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptFuse`：008-CONFIRM → 010-G。**不覆盖** Host execute、三态、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-SEAL` / `008-CONFIRM` / `WO-ITEM-03-010-G` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 012-G / 004-AO |
+| 直接后继 | 下一主链路 [`WO-ITEM-03-010-I`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-I.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 012-G / 004-AO |
 | 迁移分类 | `适配复用` CONFIRM + 010-G；vendor copy=`0` |
 
 ## 0. Blockers
