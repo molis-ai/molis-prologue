@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingInputValidationV1`：007-AA 四键 + valid 十二键 `inputValidationReceipt` → 一次 007-AA，再对账 `canonicalJsonUtf8Bytes` / `valueFingerprint`。**不覆盖** 重算 WO-002 digest、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AA` `done/accepted` |
-| 直接后继 | Function/Contract bundle / model receipt / 完整 BindingV1 / 007 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AC`](./WO-ITEM-05-007-AC.md) 闭集 `promptBuilder`。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AA + WO-002 valid 十二键；vendor copy=`0` |
 
 ## 0. Blockers
