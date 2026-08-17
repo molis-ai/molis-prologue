@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingOutputValidatorV1`：007-AE 十三键 + 可选 `outputSemanticValidator` → 一次 007-AE；若该键存在则一次 001-C。**不覆盖** bundle/model、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AE` / `WO-ITEM-05-001-C` `done/accepted` |
-| 直接后继 | bundle / model / 完整 BindingV1 / 007 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AG`](./WO-ITEM-05-007-AG.md) 闭集 bundle refs。05-007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AE + 001-C；vendor copy=`0` |
 
 ## 0. Blockers
