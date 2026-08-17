@@ -988,6 +988,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-162 | run existing-attempt official 010 Port prepare（008-FUSE） | CONFIRM → 010-G | extra-key / reconcile | 组合测试 | `1`；execute 三态 / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-163 | run existing-attempt official 010-I prepare（008-WELD） | CONFIRM → 010-I | extra-key / reconcile | 组合测试 | `1`；execute 三态 / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-164 | run existing-attempt official 010-I reconcile（008-SEIZE） | PEEK → 010-I 对账 | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-165 | run existing-attempt official 010-I write-source persist（008-BELAY） | WELD → 004-AI…004-AN | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2234,8 +2235,18 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-seize.ts#createProductFunctionRunPreparedAttemptSeize`。无 public export。
 - **输入 / 输出：** 十键 → PEEK handle + `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 cite / 对账失败 `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继不要冻 Host execute / 004-AO。
+- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-BELAY`](./work-orders/WO-ITEM-05-008-BELAY.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / persist / origin 进入 JS / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-165 run existing-attempt official 010-I write-source persist（008-BELAY）
+
+`WO-ITEM-05-008-BELAY` 交付 Application `createProductFunctionRunPreparedAttemptBelay`：SEAL 后只 prepare 一次官方 010-I，再用它的 digest 和七键走已有 004-AI…004-AN。不调 Host / 发网。不 persist `profileRef`。`execute` 不可达。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-belay.ts#createProductFunctionRunPreparedAttemptBelay`。无 public export。
+- **输入 / 输出：** 十六键 → WELD handle + `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；inspect digest 与七键等于本次 010-I；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal / 对账失败 `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继不要冻 Host execute / 004-AO。
+- **版本：** `1`。execute 三态 / persist `profileRef` / origin 进入 JS / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
 

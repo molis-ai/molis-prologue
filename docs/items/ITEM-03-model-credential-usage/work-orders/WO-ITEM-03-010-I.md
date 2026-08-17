@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createPreparedAttemptIntentProfilePrepare`：010-G → 012-H。**不覆盖** Host execute、三态、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-G` / `WO-ITEM-03-012-H` / `WO-ITEM-05-008-FUSE` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-WELD`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WELD.md) 与 [`WO-ITEM-05-008-SEIZE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SEIZE.md) 已 `done`。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 012-G / 004-AO / 010-H |
+| 直接后继 | [`WO-ITEM-05-008-WELD`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WELD.md) 与 [`WO-ITEM-05-008-SEIZE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SEIZE.md) 已 `done`。下一主链路 [`WO-ITEM-05-008-BELAY`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BELAY.md) 已冻 `ready/ready`。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 012-G / 004-AO / 010-H |
 | 迁移分类 | `适配复用` 010-G + 012-H；vendor copy=`0` |
 
 ## 0. Blockers
