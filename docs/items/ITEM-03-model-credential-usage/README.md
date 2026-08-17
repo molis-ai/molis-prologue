@@ -44,7 +44,7 @@
 | 14E | [WO-ITEM-03-010-E](./work-orders/WO-ITEM-03-010-E.md) | `ready` | `done` |
 | 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
 | 16A | [WO-ITEM-03-012-A](./work-orders/WO-ITEM-03-012-A.md) | `ready` | `done` |
-| 16B | [WO-ITEM-03-012-B](./work-orders/WO-ITEM-03-012-B.md) | `ready` | `ready` |
+| 16B | [WO-ITEM-03-012-B](./work-orders/WO-ITEM-03-012-B.md) | `ready` | `done` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
 | 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `done` |
@@ -109,7 +109,7 @@
 
 `WO-ITEM-03-012-A` 已 `ready / done / accepted`：Domain 编译 prepare 阶段 intent，`providerEffect=0`。focused 5/5，010-E 5/5。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
 
-`WO-ITEM-03-012-B` 设计已冻：注入 012-A compile 的 prepare Port，`providerEffect=0`。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
+`WO-ITEM-03-012-B` 已 `ready / done / accepted`：注入 012-A compile 的 prepare Port，`providerEffect=0`。focused 5/5，012-A 5/5。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
 
 `WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：现有CTR-004仍是一阶段dispatch，WO12-005/006未冻结network enforcement，ITEM-02固定16-command Host没有network capability/typed bridge/ACL，P0 built-in route/auth与compatible locator姿态未决，Credential token/Attempt fence/native ledger/stream wire也没有accepted source fixed point。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
 

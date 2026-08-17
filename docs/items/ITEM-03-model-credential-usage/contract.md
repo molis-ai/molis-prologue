@@ -1437,7 +1437,7 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/application/dispatch-prepare.ts#createModelDispatchPrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,providerEffect:0}` → `{phase:"prepare",providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** 组合测试。后继 012 Host prepare。
+- **Mock / 消费方：** 组合测试。后继 008-HOOK。
 - **版本：** `1`。调用 execute / Host / 012 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-024 dispatch prepare intent（012-A）

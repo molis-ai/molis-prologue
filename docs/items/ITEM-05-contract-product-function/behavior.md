@@ -198,7 +198,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-LOCK` 已验收：STAMP 后再 SIGHT。一次 persist 交出 handle + `run.prepare`。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-03-012-B`：不调 Host 的 dispatch-prepare Port。`providerEffect=0`。不得 execute。不得把 012 / 010 / 008 整页标 ready。
+`WO-ITEM-03-012-B` 已验收：不调 Host 的 dispatch-prepare Port。`providerEffect=0`。不得 execute。不得把 012 / 010 / 008 整页标 ready。
+
+`WO-ITEM-05-008-HOOK`：SIGHT 后再注入 012-B prepare Port。`providerEffect=0`。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
