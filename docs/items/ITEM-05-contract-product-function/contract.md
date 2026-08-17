@@ -2207,7 +2207,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-162 run existing-attempt official 010 Port prepare（008-FUSE）
 
-`WO-ITEM-05-008-FUSE` 交付 Application `createProductFunctionRunPreparedAttemptFuse`：CONFIRM 后再注入整把 010-G。不调 Host / 发网。`execute` 不可达。
+`WO-ITEM-05-008-FUSE` 已验收 Application `createProductFunctionRunPreparedAttemptFuse`：CONFIRM 后再注入整把 010-G。不调 Host / 发网。`execute` 不可达。已关闭 `BLOCK-05-008-05` 官方 010 Port 消费半边。
 
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-fuse.ts#createProductFunctionRunPreparedAttemptFuse`。无 public export。
 - **输入 / 输出：** 十键 → CONFIRM handle + `{intent,request,requestBodyDigest,profileRef,providerEffect:0}`；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。

@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptConfirm`：inspect → handle + `run.attempt`。**不覆盖** result 正文、dispatch、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-RECORD` / `008-HANDLE` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-SEAL`](./WO-ITEM-05-008-SEAL.md) 与 [`WO-ITEM-05-008-SPLICE`](./WO-ITEM-05-008-SPLICE.md) 已 `done`；官方 010 Port 后继 [`WO-ITEM-05-008-FUSE`](./WO-ITEM-05-008-FUSE.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-SEAL`](./WO-ITEM-05-008-SEAL.md)、[`WO-ITEM-05-008-SPLICE`](./WO-ITEM-05-008-SPLICE.md) 与官方 010 Port 后继 [`WO-ITEM-05-008-FUSE`](./WO-ITEM-05-008-FUSE.md) 已 `done`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` HANDLE + 004-AH inspect；vendor copy=`0` |
 
 ## 0. Blockers
