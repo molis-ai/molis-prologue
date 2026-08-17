@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptMoor`：008-NOTE → 008-DOCK。**不覆盖** Host execute、三态、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-NOTE` / `WO-ITEM-05-008-DOCK` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-TWINE`](./WO-ITEM-05-008-TWINE.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-TWINE`](./WO-ITEM-05-008-TWINE.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-CLEAT`](./WO-ITEM-05-008-CLEAT.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` NOTE + DOCK；vendor copy=`0` |
 
 ## 0. Blockers

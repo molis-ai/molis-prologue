@@ -173,7 +173,8 @@
 | 8LOOSE | [WO-ITEM-05-008-LOOSE](./work-orders/WO-ITEM-05-008-LOOSE.md) | `ready` | `done` |
 | 8DOCK | [WO-ITEM-05-008-DOCK](./work-orders/WO-ITEM-05-008-DOCK.md) | `ready` | `done` |
 | 8MOOR | [WO-ITEM-05-008-MOOR](./work-orders/WO-ITEM-05-008-MOOR.md) | `ready` | `done` |
-| 8TWINE | [WO-ITEM-05-008-TWINE](./work-orders/WO-ITEM-05-008-TWINE.md) | `ready` | `ready` |
+| 8TWINE | [WO-ITEM-05-008-TWINE](./work-orders/WO-ITEM-05-008-TWINE.md) | `ready` | `done` |
+| 8CLEAT | [WO-ITEM-05-008-CLEAT](./work-orders/WO-ITEM-05-008-CLEAT.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -471,7 +472,9 @@
 
 `WO-ITEM-05-008-MOOR` 已 `ready / done / accepted`：NOTE 后再 DOCK。focused 4/4，NOTE 4/4，DOCK 4/4。一次 persist 交出 handle + 不透明 `profileRef`。execute=0。不把 origin / path 放进 JS。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-TWINE` 设计已冻：MOOR 后再 FAIL。一次 persist 交出 failed handle。execute=0。不把 origin / path 放进 JS。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-TWINE` 已 `ready / done / accepted`：MOOR 后再 FAIL。focused 4/4，MOOR 4/4，FAIL 4/4。一次 persist 交出 failed handle。execute=0。不把 origin / path 放进 JS。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+
+`WO-ITEM-05-008-CLEAT` 设计已冻：MOOR 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不把 origin / path 放进 JS。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
