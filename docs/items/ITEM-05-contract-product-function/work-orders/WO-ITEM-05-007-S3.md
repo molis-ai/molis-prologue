@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-S3` / `CTR-ITEM-05-050` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `finalizePreparationBindingFromContext`：007-Z 五键 + `expectedStage` + `bindingDigest` + `preparedFingerprint` + `stageIdempotencyKey` → 一次 007-S 六键。**不覆盖** 改 007-S、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-S` / `WO-ITEM-05-007-R2` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 完整 BindingV1 | **out of scope** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 007-S 产品文件。源码字符串不得出现 `callContext`。
+**最终验收：`ACCEPT`。** focused 5/5；007-S 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 007-S 六键。不改 ITEM-04 source。
 
 ## 1. 功能与目标
 
