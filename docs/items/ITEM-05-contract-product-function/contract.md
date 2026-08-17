@@ -986,6 +986,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-160 | run existing-attempt dispatch cleat（008-CLEAT） | MOOR → QUIT | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-161 | run existing-attempt official two-stage prepare（008-SPLICE） | CONFIRM → 010-F | extra-key / reconcile | 组合测试 | `1`；execute 三态 / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-162 | run existing-attempt official 010 Port prepare（008-FUSE） | CONFIRM → 010-G | extra-key / reconcile | 组合测试 | `1`；execute 三态 / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-163 | run existing-attempt official 010-I prepare（008-WELD） | CONFIRM → 010-I | extra-key / reconcile | 组合测试 | `1`；execute 三态 / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2212,7 +2213,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-fuse.ts#createProductFunctionRunPreparedAttemptFuse`。无 public export。
 - **输入 / 输出：** 十键 → CONFIRM handle + `{intent,request,requestBodyDigest,profileRef,providerEffect:0}`；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继不要冻 Host execute。
+- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-WELD`](./work-orders/WO-ITEM-05-008-WELD.md) 已冻 `ready/ready`。不要冻 Host execute。
+- **版本：** `1`。execute 三态 / origin 进入 JS / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-163 run existing-attempt official 010-I prepare（008-WELD）
+
+`WO-ITEM-05-008-WELD` 交付 Application `createProductFunctionRunPreparedAttemptWeld`：CONFIRM 后再注入整把 010-I。不调 Host / 发网。`execute` 不可达。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-weld.ts#createProductFunctionRunPreparedAttemptWeld`。无 public export。
+- **输入 / 输出：** 十键 → CONFIRM handle + `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / origin 进入 JS / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）

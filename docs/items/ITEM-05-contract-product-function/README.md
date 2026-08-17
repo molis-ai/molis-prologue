@@ -177,6 +177,7 @@
 | 8CLEAT | [WO-ITEM-05-008-CLEAT](./work-orders/WO-ITEM-05-008-CLEAT.md) | `ready` | `done` |
 | 8SPLICE | [WO-ITEM-05-008-SPLICE](./work-orders/WO-ITEM-05-008-SPLICE.md) | `ready` | `done` |
 | 8FUSE | [WO-ITEM-05-008-FUSE](./work-orders/WO-ITEM-05-008-FUSE.md) | `ready` | `done` |
+| 8WELD | [WO-ITEM-05-008-WELD](./work-orders/WO-ITEM-05-008-WELD.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -481,6 +482,8 @@
 `WO-ITEM-05-008-SPLICE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方两阶段 prepare 消费半边。CONFIRM 后再注入整把 010-F。focused 7/7，CONFIRM 4/4，010-F 8/8。一次 prepare 交出 handle + `request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-G`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-G.md) 已 `done`。
 
 `WO-ITEM-05-008-FUSE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 010 Port 消费半边。CONFIRM 后再注入整把 010-G。focused 8/8，CONFIRM 4/4，010-G 7/7，SPLICE 7/7。一次 prepare 交出 handle + `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-I`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-I.md) 已 `done`。
+
+`WO-ITEM-05-008-WELD` 设计已冻：CONFIRM 后再注入整把 010-I。一次 prepare 交出 handle + `profile` 七键。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
