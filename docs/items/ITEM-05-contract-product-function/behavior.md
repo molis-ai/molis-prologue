@@ -278,7 +278,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-CAST` 已验收：NOTE 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-LACE` 设计已冻：PEEK 后再注入 012-E。官方七键必须等于 durable `run.profile`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-LACE` 已验收：PEEK 后再注入 012-E。官方七键必须等于 durable `run.profile`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-STITCH` 设计已冻：NOTE 后再 LACE。一次 persist 交出 handle + 官方七键。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
