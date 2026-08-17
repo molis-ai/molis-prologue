@@ -178,7 +178,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-04-004-AI` 已验收 `recordProductFunctionPreparedRequest`：`prompt_persisted` 后记下 `requestBodyDigest`。不改 run.stage。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-STORE`：008-WIRE 后再调 004-AI。不得 execute / Host。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-STORE` 已验收：008-WIRE 后再调 004-AI。inspect `run.request` 两键。不得 execute / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-PROOF`：inspect 必须看到 durable `run.request` 两键。不得 execute / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 

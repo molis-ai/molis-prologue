@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-STORE` / `CTR-ITEM-05-102` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptStore`：008-WIRE → 004-AI。**不覆盖** execute、Host、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-WIRE` / `WO-ITEM-04-004-AI` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-PROOF`](./WO-ITEM-05-008-PROOF.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` WIRE + 004-AI；vendor copy=`0` |
 
 ## 0. Blockers
@@ -108,4 +108,4 @@ WIRE 失败不 record。不自动 execute。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-010 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-010 整页保持 blocked。
