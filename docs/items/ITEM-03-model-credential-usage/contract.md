@@ -1487,7 +1487,7 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/application/prepared-attempt-intent-network-prepare.ts#createPreparedAttemptIntentNetworkPrepare`。无 public export。
 - **输入 / 输出：** 十键 → `{intent,request,requestBodyDigest,profileRef,providerEffect:0}`；execute 任意 → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** 组合测试。后继不要冻 Host execute。
+- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-FUSE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-FUSE.md) 已冻 `ready/ready`。不要冻 Host execute。
 - **版本：** `1`。execute 三态 / origin 进入 JS / 010 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
