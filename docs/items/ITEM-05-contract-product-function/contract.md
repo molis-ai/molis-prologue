@@ -969,6 +969,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-143 | run existing-attempt dispatch snag（008-SNAG） | SEAM → QUIT | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-144 | run existing-attempt dispatch cite（008-CITE） | WRAP → 004-AN | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-145 | run existing-attempt dispatch peek（008-PEEK） | FACE → inspect `run.profile` | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-146 | run existing-attempt dispatch note（008-NOTE） | CITE → PEEK | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2015,7 +2016,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-cite.ts#createProductFunctionRunPreparedAttemptCite`。无 public export。
 - **输入 / 输出：** 十二键 → handle + `run.profile`；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 008-PEEK。
+- **Mock / 消费方：** 组合测试。后继 008-PEEK 已验收；下一主链路 008-NOTE。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-145 run existing-attempt dispatch peek（008-PEEK）
@@ -2025,7 +2026,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-peek.ts#createProductFunctionRunPreparedAttemptPeek`。无 public export。
 - **输入 / 输出：** 一键 → handle + `run.profile`；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 cite `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 persist+peek。
+- **Mock / 消费方：** 组合测试。后继 008-NOTE。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-146 run existing-attempt dispatch note（008-NOTE）
+
+`WO-ITEM-05-008-NOTE` 交付 Application `createProductFunctionRunPreparedAttemptNote`：008-CITE 后再 008-PEEK。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-note.ts#createProductFunctionRunPreparedAttemptNote`。无 public export。
+- **输入 / 输出：** 十二键 → handle + `run.profile`；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 fail/cancel after note。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
