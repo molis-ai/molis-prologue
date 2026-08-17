@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-L2` / `CTR-ITEM-05-045` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `assembleProductFunctionPreparationBindingDigestV1`：007-K 同键 + `prepareCommandFingerprint` → 一次 007-K2 + 一次 007-L → `{ preparedCoreBytes, preparedFingerprint, bindingDigest }`。**不覆盖** 改 007-K/L 返回、完整 `BindingV1` 对象、Ports、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-K2` / `WO-ITEM-05-007-L` / `WO-ITEM-05-007-B` `done/accepted` |
@@ -22,7 +22,9 @@
 | `03` 完整 `ProductFunctionPreparationBindingV1` / persist | **out of scope** |
 | `04` `callContext` / live abort / 007 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不得占用 `FX-ITEM-05-015`。
+**最终验收：`ACCEPT`。** focused 5/5；007-K2 回归 5/5；007-L 回归 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 007-K / 007-L 返回。不 persist。不装配完整 BindingV1。
 
 ## 1. 功能与目标
 

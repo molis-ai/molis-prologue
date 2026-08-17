@@ -44,7 +44,7 @@
 | 7K | [WO-ITEM-05-007-K](./work-orders/WO-ITEM-05-007-K.md) | `ready` | `done` |
 | 7K2 | [WO-ITEM-05-007-K2](./work-orders/WO-ITEM-05-007-K2.md) | `ready` | `done` |
 | 7L | [WO-ITEM-05-007-L](./work-orders/WO-ITEM-05-007-L.md) | `ready` | `done` |
-| 7L2 | [WO-ITEM-05-007-L2](./work-orders/WO-ITEM-05-007-L2.md) | `ready` | `ready` |
+| 7L2 | [WO-ITEM-05-007-L2](./work-orders/WO-ITEM-05-007-L2.md) | `ready` | `done` |
 | 7M | [WO-ITEM-05-007-M](./work-orders/WO-ITEM-05-007-M.md) | `ready` | `done` |
 | 7N | [WO-ITEM-05-007-N](./work-orders/WO-ITEM-05-007-N.md) | `ready` | `done` |
 | 7O | [WO-ITEM-05-007-O](./work-orders/WO-ITEM-05-007-O.md) | `ready` | `done` |
@@ -99,7 +99,7 @@
 
 `WO-ITEM-05-007-L` 已 `ready / done / accepted`：纯 Domain `digestProductFunctionPreparationBindingV1`（007 §4.7 `bindingDigest`）。focused 6/6，007-K 回归 7/7，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-032`。不实现 binding persist / Ports。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
-`WO-ITEM-05-007-L2` 已冻 `ready / ready`：007-K 同键 + command fingerprint → 一次 K2 + 一次 L。不改 K/L 返回，不 persist。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+`WO-ITEM-05-007-L2` 已 `ready / done / accepted`：纯 Domain 007-K 同键 + command fingerprint → 一次 K2 + 一次 L。focused 5/5，007-K2 5/5，007-L 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-048`。不 persist。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-M` 已 `ready / done / accepted`：纯 Domain `classifyProductFunctionPrepareErrorPolicyV1`（007 §5.3 十一字面 retry/recovery）。focused 16/16，007-F 回归 6/6，007-L 回归 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-033`。不实现 source→public 映射。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
