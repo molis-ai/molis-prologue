@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptSlash`：008-KNOT → 008-FAIL。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-KNOT` / `WO-ITEM-05-008-FAIL` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-LOOSE`](./WO-ITEM-05-008-LOOSE.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-LOOSE`](./WO-ITEM-05-008-LOOSE.md) 已 `done`。JS 侧 `profileRef` 失败/取消孪生已收口。下一主链路依赖 012-01/03/04。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` KNOT + FAIL；vendor copy=`0` |
 
 ## 0. Blockers

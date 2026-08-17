@@ -170,7 +170,7 @@
 | 8BIND | [WO-ITEM-05-008-BIND](./work-orders/WO-ITEM-05-008-BIND.md) | `ready` | `done` |
 | 8KNOT | [WO-ITEM-05-008-KNOT](./work-orders/WO-ITEM-05-008-KNOT.md) | `ready` | `done` |
 | 8SLASH | [WO-ITEM-05-008-SLASH](./work-orders/WO-ITEM-05-008-SLASH.md) | `ready` | `done` |
-| 8LOOSE | [WO-ITEM-05-008-LOOSE](./work-orders/WO-ITEM-05-008-LOOSE.md) | `ready` | `ready` |
+| 8LOOSE | [WO-ITEM-05-008-LOOSE](./work-orders/WO-ITEM-05-008-LOOSE.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -462,7 +462,7 @@
 
 `WO-ITEM-05-008-SLASH` 已 `ready / done / accepted`：KNOT 后再 FAIL。focused 4/4，KNOT 4/4，FAIL 4/4。一次 persist 交出 failed handle。execute=0。不把 origin / path 放进 JS。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-LOOSE` 设计已冻：KNOT 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不把 origin / path 放进 JS。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-LOOSE` 已 `ready / done / accepted`：KNOT 后再 QUIT。focused 4/4，KNOT 4/4，QUIT 4/4。一次 persist 交出 cancelled handle。execute=0。不把 origin / path 放进 JS。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
