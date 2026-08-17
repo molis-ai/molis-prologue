@@ -1447,8 +1447,18 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/dispatch-route-header-intent.ts#compileModelDispatchRouteHeaderIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-header-prepare.ts#createModelDispatchRouteHeaderPrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → `{phase:"prepare",routeKey,method:"POST",authScheme,headerName:"content-type",headerValue:"application/json",providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** 组合测试。后继 008 header 编排。
+- **Mock / 消费方：** 组合测试。后继 012-F / 008 header 编排。
 - **版本：** `1`。origin / Host / execute / 012 整页进入本切片为 breaking。
+
+### CTR-ITEM-03-029 dispatch Host-owned P0 profileRef（012-F）
+
+`WO-ITEM-03-012-F` 交付 Domain `compileModelDispatchRouteProfileIntentV1` 与 Application `createModelDispatchRouteProfilePrepare`：冻 Host-owned P0 origin/path 表，JS 只交不透明 `profileRef`，`providerEffect=0`。不调 Host / execute。不把 origin / path / digest 放进 JS 输出。compatible 保持 P0 unavailable。
+
+- **Surface：** `packages/sdk/src/model/domain/dispatch-route-profile-intent.ts#compileModelDispatchRouteProfileIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-profile-prepare.ts#createModelDispatchRouteProfilePrepare`。无 public export。
+- **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → 012-E 七键 + `{profileRef:{kind:"model-network-route-profile",id:"mnrp:<routeKey>",revision:1}}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** 组合测试。后继 008 核验 `profileRef`。
+- **版本：** `1`。origin 进入 JS 输出 / Host execute / 012 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 

@@ -284,7 +284,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-REND` 已验收：STITCH 后再 FAIL。一次 persist 交出 failed handle。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-YANK` 已验收：STITCH 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。JS 侧 profile 车道到此收口；下一主链路依赖 `BLOCK-03-012-05`。
+`WO-ITEM-05-008-YANK` 已验收：STITCH 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-BIND` 设计已冻：PEEK 后再 012-F。一键核验不透明 `profileRef`。execute=0。不得把 origin / path 放进 JS。不得 Host。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 

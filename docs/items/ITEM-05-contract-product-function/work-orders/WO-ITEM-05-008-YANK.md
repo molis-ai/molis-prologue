@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptYank`：008-STITCH → 008-QUIT。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-STITCH` / `WO-ITEM-05-008-QUIT` `done/accepted` |
-| 直接后继 | JS 侧 profile 车道已收口。下一主链路依赖 `BLOCK-03-012-05`（Host-owned route/auth profile）及 012-01/03/04 execute Port。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready，不得再冻 012-F / 004-AO / 第八条 008 微编排 |
+| 直接后继 | [`WO-ITEM-03-012-F`](../../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-F.md) 已关闭 `BLOCK-03-012-05` Contract 半边。Host execute 仍依赖 012-01/03/04。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` STITCH + QUIT；vendor copy=`0` |
 
 ## 0. Blockers

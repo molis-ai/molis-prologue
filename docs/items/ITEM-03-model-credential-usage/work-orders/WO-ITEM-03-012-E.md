@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileModelDispatchRouteHeaderIntentV1` + Application `createModelDispatchRouteHeaderPrepare`。**不覆盖** Host profile、origin/path、auth header 值、`networkRequestDigest`、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-D` / `WO-ITEM-05-008-SPLIT` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-BAND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BAND.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-BAND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BAND.md) 已 `done`；[`WO-ITEM-03-012-F`](./WO-ITEM-03-012-F.md) 已 `done`。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 012-D + adapter 已冻 content-type；vendor copy=`0` |
 
 ## 0. Blockers

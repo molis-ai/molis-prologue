@@ -11,7 +11,7 @@
 
 ## 0. Source audit 与阻塞结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-03-012-A`](./WO-ITEM-03-012-A.md) 只编译 prepare 阶段 intent，Provider effect=0。独立切片 [`WO-ITEM-03-012-B`](./WO-ITEM-03-012-B.md) 只交付不调 Host 的 prepare Port。独立切片 [`WO-ITEM-03-012-C`](./WO-ITEM-03-012-C.md) 只收已冻结 P0 `routeKey`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-D`](./WO-ITEM-03-012-D.md) 只收已冻 `method=POST` 与 P0 `authScheme`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-E`](./WO-ITEM-03-012-E.md) 只收已冻唯一 public header `content-type: application/json`，不发明 origin / digest / Host。本 WO 的目标是唯一真实 Model Provider 网络执行边界，不是普通 HTTP helper。它必须把 accepted Credential use token、ITEM-12 Policy/Effect/sandbox enforcement、ITEM-04 Attempt dispatch fence、固定 Provider route 和原生 at-most-once dispatch truth 收敛为同一 Host 调用。当前 source 不能让任一 runtime 在不补猜 command、route、ACL、ledger 或 crash outcome 的情况下完成该链。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-03-012-A`](./WO-ITEM-03-012-A.md) 只编译 prepare 阶段 intent，Provider effect=0。独立切片 [`WO-ITEM-03-012-B`](./WO-ITEM-03-012-B.md) 只交付不调 Host 的 prepare Port。独立切片 [`WO-ITEM-03-012-C`](./WO-ITEM-03-012-C.md) 只收已冻结 P0 `routeKey`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-D`](./WO-ITEM-03-012-D.md) 只收已冻 `method=POST` 与 P0 `authScheme`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-E`](./WO-ITEM-03-012-E.md) 只收已冻唯一 public header `content-type: application/json`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-F`](./WO-ITEM-03-012-F.md) 冻 Host-owned P0 origin/path 表，JS 只交不透明 `profileRef`。本 WO 的目标是唯一真实 Model Provider 网络执行边界，不是普通 HTTP helper。它必须把 accepted Credential use token、ITEM-12 Policy/Effect/sandbox enforcement、ITEM-04 Attempt dispatch fence、固定 Provider route 和原生 at-most-once dispatch truth 收敛为同一 Host 调用。当前 source 不能让任一 runtime 在不补猜 command、route、ACL、ledger 或 crash outcome 的情况下完成该链。
 
 | Blocker | 当前缺口 | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
@@ -19,7 +19,7 @@
 | `BLOCK-03-012-02` | 直接前置 `WO-ITEM-12-005` 仍为 `incomplete / blocked`；CTR-ITEM-12-005 只给 generic lease/assert，未冻结 network target、DNS/IP、redirect、capability-loss、per-touch assert 与实际 executor 的组合 | ITEM-12 ACT-005/006 | WO12-005/006 accepted；冻结 origin/IP hard-deny、每次 DNS/connect/send assert、P0 redirect posture、Host capability truth和错误投影；ACT-012只消费，不复制 evaluator/hard-deny owner |
 | `BLOCK-03-012-03` | ITEM-02 Host protocol固定16个业务 command，manifest/bridge/build.rs/default ACL均明确不含 network；`network-host.ts`不得 direct `invoke`，单独新增 `model_network.rs`不会被注册、不可达且不能证明ACL | ITEM-02 Host protocol/manifest/bridge/ACL owner | additive Host amendment先冻结 capability/command IDs、closed wire、Tauri channel、bridge、adapter、`lib.rs`注册、`build.rs`和`default.toml`；accepted source必须给ACT-012一个窄 typed bridge，不开放generic invoke |
 | `BLOCK-03-012-04` | 当前四文件范围不能增加 HTTP/TLS/DNS dependency、Cargo lock、HostState service wiring或protocol types；仓库当前也尚无ACT-008 Rust workspace source | ITEM-02 ACT-008及其 additive Host amendment | ITEM-02真实Rust Host accepted；依赖与注册均由上游allowlist完成；ACT-012最终只能实现窄network service，不改Cargo/manifest/ACL/shared Host state |
-| `BLOCK-03-012-05` | 三个 `routeKey` 没有 Host-owned exact route/auth profile。OpenAI/Anthropic固定origin/path/auth header未冻结；`openai-compatible` endpoint又明确归P1 ACT-022，无法从D-07自行推导一个P0 locator | ITEM-03 route Contract；P1 custom endpoint仍归ACT-022 | 冻结第4.2节route profile或byte-equivalent方案，并由产品/requirements owner明确P0 compatible的实际dispatch posture：固定profile、显式unavailable，或把typed endpoint slice前移；不得从model name/env/hostname猜 |
+| `BLOCK-03-012-05` | 三个 `routeKey` 没有 Host-owned exact route/auth profile。OpenAI/Anthropic固定origin/path/auth header未冻结；`openai-compatible` endpoint又明确归P1 ACT-022，无法从D-07自行推导一个P0 locator | ITEM-03 route Contract；P1 custom endpoint仍归ACT-022 | **Contract 半边已由 `WO-ITEM-03-012-F` 关闭**：P0 Host 表已冻；JS 只传 `routeKey` / opaque `profileRef`；compatible 保持 P0 unavailable（ACT-022）。Host 查表/execute 仍归 01/03/04 |
 | `BLOCK-03-012-06` | accepted `SecureContentHostPort.authorizeUse` token只绑定`purpose + requestDigest`；现有source未冻结requestDigest是否包含runtime/attempt/provider/route/body，也未给native consumer exact provider/auth binding与single-use consume顺序 | ITEM-02 SecureContent + ITEM-03 Credential binding | additive accepted token consumer Contract绑定本页`networkRequestDigest`、route profile、runtime/attempt和purpose；Host原子比较并single-use consume；不增加read/export secret API |
 | `BLOCK-03-012-07` | ITEM-04 dispatch fence ref/revision/inspect source与WO03-010 consumer Port均未accepted；Host不能验证fence属于同一Attempt，也不能让Application对响应丢失做唯一终态裁决 | ITEM-04 Attempt/Operation owner；ITEM-03只消费 | accepted revision-bearing Attempt fence/inspect与dispatch fingerprint；fence loser network=0，response-loss query不触发第二execute |
 | `BLOCK-03-012-08` | 无native dispatch ledger、execute CAS、inspect/cancel与stream replay边界；进程/IPC崩溃后无法证明是否开始发送，当前AsyncIterable会把“没拿到首帧”误当“未dispatch” | ITEM-03 ACT-012，durable primitive消费ITEM-02 | 接受第4.4/6.2节ledger和wire状态；同attempt+fingerprint至多一个native executor；ambiguous窗口稳定进入unknown/reconcile，永不自动重发 |
@@ -212,24 +212,26 @@ Closed-object rules与ACT-001一致：plain object/ordinary array、exact own en
 
 ### 4.2 Route/auth profile闭集
 
-P0 source必须冻结一个Host-owned、非public、不可由caller构造的closed profile：
+`WO-ITEM-03-012-F` 已冻 Host-owned P0 查表。JS 只交出 `routeKey` 与不透明 `profileRef`，不得返回 origin / path / URL / authorization。
+
+JS-visible `profileRef`：
 
 ```ts
-type BuiltInModelRouteProfileV1 = Readonly<{
-  schemaVersion: 1;
-  ref: ExactRef<"model-network-route-profile">;
-  adapterRef: ExactRef<"provider-adapter">;
-  providerId: "openai" | "anthropic" | "openai-compatible";
-  routeKey: "openai.chat-completions.v1" | "anthropic.messages.v1" | "openai-compatible.chat-completions.v1";
-  method: "POST";
-  targetFingerprint: `sha256:${string}`;
-  authScheme: "bearer" | "x-api-key";
-  redirectPolicy: "deny";
-  profileDigest: `sha256:${string}`;
+type ModelDispatchRouteProfileRefV1 = Readonly<{
+  kind: "model-network-route-profile";
+  id: "mnrp:openai.chat-completions.v1" | "mnrp:anthropic.messages.v1";
+  revision: 1;
 }>;
 ```
 
-具体origin/path、Anthropic version header、compatible locator姿态属于 `BLOCK-03-012-05`，本WO不能自签。最终source必须满足：JS只传routeKey/profile ref，不传URL/path/auth header；Host以exact adapter/provider/route tuple查一个profile；unknown、duplicate、revision drift或tuple mismatch在token consume和DNS前拒绝。P0 automatic redirect必须关闭；若以后允许redirect，每一个effective target都必须取得新的Policy/Effect/Host assert，不能复用原target receipt。
+Host-owned lookup（永不进入 JS 输出；Host 按 `routeKey` 或 `profileRef.id` 查一行）：
+
+| routeKey | origin | path | method | authScheme | Host 另写 |
+|---|---|---|---|---|---|
+| `openai.chat-completions.v1` | `https://api.openai.com` | `/v1/chat/completions` | `POST` | `bearer` | `Authorization` 由 Host 用 token 装配 |
+| `anthropic.messages.v1` | `https://api.anthropic.com` | `/v1/messages` | `POST` | `x-api-key` | `x-api-key` 由 Host 用 token 装配；`anthropic-version=2023-06-01` |
+
+`redirectPolicy` 恒 `deny`。`openai-compatible.chat-completions.v1` 在 P0 为 unavailable，locator 归 ACT-022。unknown / duplicate / revision drift / tuple mismatch 在 token consume 和 DNS 前拒绝。P0 不得自动 redirect；若以后允许 redirect，每一个 effective target 都必须取得新的 Policy/Effect/Host assert，不能复用原 target receipt。`targetFingerprint` / `profileDigest` / `networkRequestDigest` 仍归 012-06 / Host execute，本切片不发明。
 
 ### 4.3 Exact preimage
 

@@ -48,6 +48,7 @@
 | 16C | [WO-ITEM-03-012-C](./work-orders/WO-ITEM-03-012-C.md) | `ready` | `done` |
 | 16D | [WO-ITEM-03-012-D](./work-orders/WO-ITEM-03-012-D.md) | `ready` | `done` |
 | 16E | [WO-ITEM-03-012-E](./work-orders/WO-ITEM-03-012-E.md) | `ready` | `done` |
+| 16F | [WO-ITEM-03-012-F](./work-orders/WO-ITEM-03-012-F.md) | `ready` | `done` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
 | 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `done` |
@@ -120,7 +121,9 @@
 
 `WO-ITEM-03-012-E` 已 `ready / done / accepted`：Domain compile + Application Port 一次收已冻唯一 public header `content-type: application/json`。focused 6/6，012-D 6/6。不发明 origin / digest。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
 
-`WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：现有CTR-004仍是一阶段dispatch，WO12-005/006未冻结network enforcement，ITEM-02固定16-command Host没有network capability/typed bridge/ACL，P0 built-in route/auth与compatible locator姿态未决，Credential token/Attempt fence/native ledger/stream wire也没有accepted source fixed point。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
+`WO-ITEM-03-012-F` 已 `ready / done / accepted`：`BLOCK-03-012-05` Contract 半边。Host-owned P0 origin/path 表已冻；JS 只交不透明 `profileRef`。focused 6/6，012-E 6/6。compatible 保持 P0 unavailable。Domain 不含 `https://`。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
+
+`WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：现有CTR-004仍是一阶段dispatch，WO12-005/006未冻结network enforcement，ITEM-02固定16-command Host没有network capability/typed bridge/ACL，`BLOCK-03-012-05` Contract 半边已由 012-F 关闭，Host execute / credential token / Attempt fence / native ledger 仍开。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
 
 `WO-ITEM-03-013` 已完成P0 immutable usage/cost逐任务审计并写出token与cost分离的closed receipt、frozen pricing与bigint half-up算法、append-once repository/codec、deterministic ref/preimage、terminal binding顺序、crash/response-loss矩阵、FX-008与focused命令，但仍为 `incomplete / blocked`：当前Plan把terminal后append与ITEM-04 terminal原子usage refs写成循环，WO04-004未冻结revision/terminal source，WO06-003只读Admin query不是usage append owner，CTR-005缺time/digest/pricing/codec，WO008无frozen price，ITEM11 estimated observation和one-Attempt ledger也未形成accepted source fixed point。不得把Usage注册成Admin资源、Application direct Store、读取current Model价格、以float/0表示unknown、terminal后回写Attempt或让未绑定receipt进入Budget/query。
 
