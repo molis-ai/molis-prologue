@@ -153,7 +153,8 @@
 | 8FACE | [WO-ITEM-05-008-FACE](./work-orders/WO-ITEM-05-008-FACE.md) | `ready` | `done` |
 | 8FOLD | [WO-ITEM-05-008-FOLD](./work-orders/WO-ITEM-05-008-FOLD.md) | `ready` | `done` |
 | 8TEAR | [WO-ITEM-05-008-TEAR](./work-orders/WO-ITEM-05-008-TEAR.md) | `ready` | `done` |
-| 8RIP | [WO-ITEM-05-008-RIP](./work-orders/WO-ITEM-05-008-RIP.md) | `ready` | `ready` |
+| 8RIP | [WO-ITEM-05-008-RIP](./work-orders/WO-ITEM-05-008-RIP.md) | `ready` | `done` |
+| 8HEM | [WO-ITEM-05-008-HEM](./work-orders/WO-ITEM-05-008-HEM.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -411,7 +412,9 @@
 
 `WO-ITEM-05-008-TEAR` 已 `ready / done / accepted`：FOLD 后再 FAIL。focused 4/4，FOLD 4/4，FAIL 4/4。一次 persist 交出 failed handle。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-RIP` 设计已冻：FOLD 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-RIP` 已 `ready / done / accepted`：FOLD 后再 QUIT。focused 4/4，FOLD 4/4，QUIT 4/4。一次 persist 交出 cancelled handle。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+
+`WO-ITEM-05-008-HEM` 设计已冻：FACE 后再注入 012-E。官方 content-type 必须等于 durable `run.header`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

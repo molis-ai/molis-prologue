@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptTear`：008-FOLD → 008-FAIL。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-FOLD` / `WO-ITEM-05-008-FAIL` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-RIP`](./WO-ITEM-05-008-RIP.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-RIP`](./WO-ITEM-05-008-RIP.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-HEM`](./WO-ITEM-05-008-HEM.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` FOLD + FAIL；vendor copy=`0` |
 
 ## 0. Blockers
