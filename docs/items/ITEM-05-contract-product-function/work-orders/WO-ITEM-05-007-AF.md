@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-AF` / `CTR-ITEM-05-064` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingOutputValidatorV1`：007-AE 十三键 + 可选 `outputSemanticValidator` → 一次 007-AE；若该键存在则一次 001-C。**不覆盖** bundle/model、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AE` / `WO-ITEM-05-001-C` `done/accepted` |
@@ -23,7 +23,9 @@
 | `04` prepared/command/binding digest 装配 | **out of scope** |
 | `05` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 007-AE / 001-C parser 规则。源码不得出现 `callContext`、`ADMIN_INPUT_INVALID`。
+**最终验收：`ACCEPT`。** focused 6/6；007-AE 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 007-AE / 001-C parser 规则。不实现完整 BindingV1 compiler。
 
 本页不是 `compileProductFunctionPreparationBindingV1`。不得返回 `bindingKind` / `bindingDigest`。不得复制 `parseSemanticValidator`。
 

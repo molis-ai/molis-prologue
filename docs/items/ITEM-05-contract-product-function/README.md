@@ -76,7 +76,7 @@
 | 7AC | [WO-ITEM-05-007-AC](./work-orders/WO-ITEM-05-007-AC.md) | `ready` | `done` |
 | 7AD | [WO-ITEM-05-007-AD](./work-orders/WO-ITEM-05-007-AD.md) | `ready` | `done` |
 | 7AE | [WO-ITEM-05-007-AE](./work-orders/WO-ITEM-05-007-AE.md) | `ready` | `done` |
-| 7AF | [WO-ITEM-05-007-AF](./work-orders/WO-ITEM-05-007-AF.md) | `ready` | `ready` |
+| 7AF | [WO-ITEM-05-007-AF](./work-orders/WO-ITEM-05-007-AF.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -170,7 +170,7 @@
 
 `WO-ITEM-05-007-AE` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingFingerprintsV1`（007-AD + 三 fingerprint + `operationDeadlineDigest` 语法闸）。focused 5/5，007-AD 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-065`。不重算 007-D/K。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
-`WO-ITEM-05-007-AF` 已冻 `ready / ready`：007-AE + 可选 `outputSemanticValidator` → 一次 001-C。不实现完整 BindingV1。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+`WO-ITEM-05-007-AF` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingOutputValidatorV1`（007-AE + 可选 `outputSemanticValidator` → 一次 001-C）。focused 6/6，007-AE 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-067`。不实现完整 BindingV1。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
