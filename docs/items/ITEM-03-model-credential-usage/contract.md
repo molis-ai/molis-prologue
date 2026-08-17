@@ -1437,7 +1437,7 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/dispatch-prepare-intent.ts#compileModelDispatchPrepareIntentV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,providerEffect:0}` → `{phase:"prepare",providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** focused。后继 008-PREP / 012 prepare Port。
+- **Mock / 消费方：** focused。后继 008-PREP / 008-PRIME / 012 prepare Port。
 - **版本：** `1`。调用 execute / Host / 012 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-023 existing-attempt adapter.prepare（010-E）

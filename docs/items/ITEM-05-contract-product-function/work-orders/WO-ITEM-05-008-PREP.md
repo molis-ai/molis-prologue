@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-PREP` / `CTR-ITEM-05-105` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptPrep`：008-PROOF → 012-A。**不覆盖** Host execute、012 整页 |
 | 已完成前置 | `WO-ITEM-05-008-PROOF` / `008-CLOSE` / `WO-ITEM-03-012-A` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-PRIME`](./WO-ITEM-05-008-PRIME.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` PROOF + 012-A；vendor copy=`0` |
 
 ## 0. Blockers
@@ -86,7 +86,7 @@ factory `{operation,dispatchIntent}`。一键 `operationRef`。compile 必须用
 
 **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 store `RECONCILIATION_REQUIRED`。
 
-**Mock / 消费方：** 组合测试。后继 012 prepare Port。
+**Mock / 消费方：** 组合测试。后继 008-PRIME。
 
 **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
 
@@ -109,4 +109,4 @@ PROOF 失败不 compile。不自动 execute。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-012 整页保持 blocked。

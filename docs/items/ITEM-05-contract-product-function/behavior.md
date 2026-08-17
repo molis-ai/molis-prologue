@@ -186,7 +186,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-03-012-A` 已验收：Domain 编译 prepare 阶段 intent，`providerEffect=0`。不得 Host / execute。不得把 012 / 010 / 008 整页标 ready。
 
-`WO-ITEM-05-008-PREP`：PROOF 后再注入 012-A compile。`providerEffect=0`。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-PREP` 已验收：PROOF 后再注入 012-A compile。`providerEffect=0`。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-PRIME`：CLOSE 后再 PREP。一次 persist 交出 handle + `phase=prepare`。`providerEffect=0`。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 

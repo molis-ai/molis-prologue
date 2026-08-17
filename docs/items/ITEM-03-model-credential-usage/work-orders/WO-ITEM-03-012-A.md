@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileModelDispatchPrepareIntentV1`。**不覆盖** Host execute、两阶段 Port、012 整页 |
 | 已完成前置 | `WO-ITEM-03-010-E` / `WO-ITEM-05-008-CLOSE` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-PREP`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-PREP.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-PREP`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-PREP.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-PRIME`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-PRIME.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 010-E `providerEffect=0` + 012 prepare 字面；vendor copy=`0` |
 
 ## 0. Blockers

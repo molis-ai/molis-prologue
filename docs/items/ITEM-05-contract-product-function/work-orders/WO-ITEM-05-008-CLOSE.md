@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptClose`：008-STORE → 008-PROOF。**不覆盖** execute、Host、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-STORE` / `008-PROOF` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-PREP`](./WO-ITEM-05-008-PREP.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-PREP`](./WO-ITEM-05-008-PREP.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-PRIME`](./WO-ITEM-05-008-PRIME.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` STORE + PROOF；vendor copy=`0` |
 
 ## 0. Blockers
