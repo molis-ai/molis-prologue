@@ -942,6 +942,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-116 | run existing-attempt dispatch route（008-ROUTE） | SIGHT → 012-C | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-117 | run existing-attempt dispatch seat（008-SEAT） | LOCK → 004-AK | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-118 | run existing-attempt dispatch view（008-VIEW） | Operation ref → handle + `run.route` | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-119 | run existing-attempt dispatch hold（008-HOLD） | SEAT → VIEW | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1728,7 +1729,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-view.ts#createProductFunctionRunPreparedAttemptView`。无 public export。
 - **输入 / 输出：** 一键 → handle + `run.route`；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seat `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 persist+view。
+- **Mock / 消费方：** 组合测试。后继 008-HOLD。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-119 run existing-attempt dispatch hold（008-HOLD）
+
+`WO-ITEM-05-008-HOLD` 交付 Application `createProductFunctionRunPreparedAttemptHold`：008-SEAT 后再 008-VIEW。不调 Host / execute。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-hold.ts#createProductFunctionRunPreparedAttemptHold`。无 public export。
+- **输入 / 输出：** 七键 → handle + `run.route`；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 012 Host prepare。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
