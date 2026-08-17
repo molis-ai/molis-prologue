@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-BUILD` / `CTR-ITEM-05-087` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPromptBuild`：inspect fenced → 一次 `builder.build`。**不覆盖** codec 发明、dispatch、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-FENCE` / `008-ENCODE` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-ASSEMBLE`](./WO-ITEM-05-008-ASSEMBLE.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 008-FENCE inspect + process-local at-most-once；vendor copy=`0` |
 
 ## 0. Blockers
@@ -107,4 +107,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 整页保持 blocked。

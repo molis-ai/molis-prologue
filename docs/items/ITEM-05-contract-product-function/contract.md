@@ -911,6 +911,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-085 | run prompt intent parse（008-PARSE） | recover bytes + 009-D → `messages` | extra-key / reconcile | 组合测试 | `1`；调用 builder / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-086 | run prompt intent encode（008-ENCODE） | fenced messages → 009-D compile → 008-WRITE | extra-key / invalid / reconcile | 组合测试 | `1`；调用 builder / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-087 | run PromptBuilder 一次调用（008-BUILD） | fenced → at-most-once `builder.build` | extra-key / reconcile | 组合测试 | `1`；自动重调 / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-088 | run builder→encode 编排（008-ASSEMBLE） | fenced → build + encode → `prompt_persisted` | extra-key / reconcile | 组合测试 | `1`；自动重调 / dispatch / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1559,6 +1560,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；prepared / 缺 object `RECONCILIATION_REQUIRED`；cancelled `FUNCTION_CANCELLED`。
 - **Mock / 消费方：** 组合测试。后继 008-BEGIN。
 - **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-088 run builder→encode 编排（008-ASSEMBLE）
+
+`WO-ITEM-05-008-ASSEMBLE` 交付 Application `createProductFunctionRunPromptAssemble`：008-BUILD 再 008-ENCODE。不调 dispatch。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prompt-assemble.ts#createProductFunctionRunPromptAssemble`。无 public export。
+- **输入 / 输出：** 八键 → `{stage:"prompt_persisted",operationRef,attemptRef,prompt,messages,resourceRef,contentDigest}`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；新实例无 prompt `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 dispatch。
+- **版本：** `1`。自动重调 builder / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-087 run PromptBuilder 一次调用（008-BUILD）
 
