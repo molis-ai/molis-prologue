@@ -127,7 +127,8 @@
 | 8HOOK | [WO-ITEM-05-008-HOOK](./work-orders/WO-ITEM-05-008-HOOK.md) | `ready` | `done` |
 | 8TIE | [WO-ITEM-05-008-TIE](./work-orders/WO-ITEM-05-008-TIE.md) | `ready` | `done` |
 | 8QUIT | [WO-ITEM-05-008-QUIT](./work-orders/WO-ITEM-05-008-QUIT.md) | `ready` | `done` |
-| 8STOP | [WO-ITEM-05-008-STOP](./work-orders/WO-ITEM-05-008-STOP.md) | `ready` | `ready` |
+| 8STOP | [WO-ITEM-05-008-STOP](./work-orders/WO-ITEM-05-008-STOP.md) | `ready` | `done` |
+| 8FAIL | [WO-ITEM-05-008-FAIL](./work-orders/WO-ITEM-05-008-FAIL.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -333,7 +334,9 @@
 
 `WO-ITEM-05-008-QUIT` 已 `ready / done / accepted`：durable prepare 后再走已有 `cancel`。focused 4/4，TIE 4/4，SIGHT 4/4。execute=0。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-STOP` 设计已冻：TIE 后再 QUIT。一次 persist 交出 cancelled handle。execute=0。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-STOP` 已 `ready / done / accepted`：TIE 后再 QUIT。focused 4/4，TIE 4/4，QUIT 4/4。一次 persist 交出 cancelled handle。execute=0。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+
+`WO-ITEM-05-008-FAIL` 设计已冻：durable prepare 后再走已有 `failProductFunctionPreparation`。execute=0。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
