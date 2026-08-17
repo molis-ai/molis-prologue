@@ -1430,6 +1430,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-025`。后继 07-009 / 010-A。
 - **版本：** `1`。adapter 求交 / 010 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-021 Model message intent codec（009-D）
+
+`WO-ITEM-03-009-D` 交付 Domain `compileModelInputIntentV1` / `parseModelInputIntentV1`：009-A messages → durable JSON + codec fingerprint。不调用 `bindForUse`。
+
+- **Surface：** `packages/sdk/src/model/domain/model-input-intent.ts#compileModelInputIntentV1` / `parseModelInputIntentV1`。无 public export。
+- **输入 / 输出：** compile `{schemaVersion,messages}` → compiled intent；parse `{source,expectedMessageIntentFingerprint}` → 同一 compiled intent。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-027`。后继 05 parse。
+- **版本：** `1`。session 进入 codec fingerprint / bindForUse / 009 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-020 Model-call-timeouts domain（010-C）
 
 `WO-ITEM-03-010-C` 已验收 `classifyModelCallTimeoutsV1` 的三整数界。不实现 Clock、Host 计时或 010 整页。

@@ -35,6 +35,7 @@
 | 12 | [WO-ITEM-03-009-B](./work-orders/WO-ITEM-03-009-B.md) | `ready` | `done` |
 | 12C | [WO-ITEM-03-009-C](./work-orders/WO-ITEM-03-009-C.md) | `ready` | `done` |
 | 13 | [WO-ITEM-03-009](./work-orders/WO-ITEM-03-009.md) | `ready` | `done` |
+| 13D | [WO-ITEM-03-009-D](./work-orders/WO-ITEM-03-009-D.md) | `ready` | `done` |
 | 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `incomplete` | `blocked` |
 | 14A | [WO-ITEM-03-010-A](./work-orders/WO-ITEM-03-010-A.md) | `ready` | `done` |
 | 14B | [WO-ITEM-03-010-B](./work-orders/WO-ITEM-03-010-B.md) | `ready` | `done` |
@@ -85,6 +86,8 @@
 `WO-ITEM-03-009-C`已按owner-safe DAG作为`ready / done / accepted`的docs-only delegation收口：产品allowlist为空，冻结`kernel/model-input.ts`为未来唯一物理owner，并把“创建kernel owner、删除旧owner、更新compile-time test、切换两个Function consumers”的exact五文件原子union唯一委托给ITEM-05 WO-006-C；不得先删旧source留下broken shared tree，也不得保留compat shim。
 
 `WO-ITEM-03-009` 已 `done / accepted`：五文件 resolved input 消费 accepted `bindForUse`（`purpose` 恒 `"model-input"`）。focused 18/18，VAL-046/048 绿，review Blocker/P1=`0/0`。不实现 fence / purge / adapter multipart，不读 body/path，不改 kernel 三 type。
+
+`WO-ITEM-03-009-D` 已 `ready / done / accepted`：Domain compile/parse `ModelMessageInputV1` durable JSON + codec fingerprint。focused 6/6，009 resolve 18/18。不调用 `bindForUse`，不改 kernel 三 type。009 / 010 / 007 / 008 / 04-011 整页保持原状态。
 
 `WO-ITEM-03-010` 已按 accepted WO-008、WO-009 与 ITEM-04 `WO-004/005/007/004-B` 收口消费缝：只走 `prepare` / `prepareAttempt` / `markDispatched`，不发明 `beginAttempt`/`recordGuardDigest`/incremental sink；options/output-mode/Clock/FX 与 `VAL-ITEM-03-041～045` 已上收。仍为 `incomplete / blocked`：ITEM-14 Tool freeze、ACT-012 两阶段 streaming transport 无 producer。不得在本WO创建第二Operation/Event/Resource/Tool owner、直接联网或用JS latch/Map补持久化语义。
 

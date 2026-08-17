@@ -8,7 +8,7 @@
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 
-**最终验收：`ACCEPT`。** focused 18/18；VAL-046/048 绿；review Blocker/P1=`0/0`。只消费 accepted `bindForUse`；不实现 fence / purge / adapter multipart。
+**最终验收：`ACCEPT`。** focused 18/18；VAL-046/048 绿；review Blocker/P1=`0/0`。只消费 accepted `bindForUse`；不实现 fence / purge / adapter multipart。独立切片 [`WO-ITEM-03-009-D`](./WO-ITEM-03-009-D.md) 只做 durable intent codec，不改本页 resolve。
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.21` / Behavior `1.0.0-rc.19` / declaration schema `1` / resolved input schema `1` / `FX-ITEM-03-021` |
 | 迁移分类 | Adeptify history/resource 校验=`借鉴`；ITEM-04 `ResultResourceUseBindingPort` type=`适配复用`；runtime validator/preimage/error=`全新实现`。不复制 Adeptify，不发明第二 resource owner |

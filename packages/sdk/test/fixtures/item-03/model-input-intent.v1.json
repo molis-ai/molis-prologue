@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-027",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "extra-key",
+      "operation": "compile-model-input-intent",
+      "input": {
+        "schemaVersion": 1,
+        "messages": [
+          {
+            "role": "user",
+            "parts": [{ "kind": "text", "text": "hello" }]
+          }
+        ],
+        "callback": true
+      },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID" }
+    }
+  ]
+}

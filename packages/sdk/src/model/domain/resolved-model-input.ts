@@ -1155,6 +1155,38 @@ export function copyModelInputRequest(input: unknown): CopiedModelInputRequest {
   });
 }
 
+export function copyUntrustedModelMessages(input: unknown): readonly CopiedModelMessage[] {
+  const seen: object[] = [];
+  const rawMessages = copyDenseArray(input, MAX_MESSAGES, seen);
+  if (rawMessages.length < 1) return invalid();
+  const uniqueRefs: ExactRef<"result-resource">[] = [];
+  const hits = { count: 0 };
+  const pending: string[] = [];
+  const consumed: string[] = [];
+  const totalParts = { count: 0 };
+  const messages: CopiedModelMessage[] = [];
+  for (const raw of rawMessages) {
+    messages.push(copyMessage(raw, seen, uniqueRefs, hits, pending, consumed, totalParts));
+  }
+  if (pending.length !== 0 || totalParts.count < 1) return invalid();
+  return Object.freeze(messages);
+}
+
+export function computeCodecMessageIntentFingerprint(
+  messages: readonly CopiedModelMessage[],
+): `sha256:${string}` {
+  const parts: Uint8Array[] = [
+    utf8("prologue-model-input-intent-codec-v1\0"),
+    frame(utf8(decimal(messages.length))),
+  ];
+  for (const message of messages) {
+    parts.push(frame(canonicalUntrustedMessageBytes(message)));
+  }
+  const bytes = concat(parts);
+  assertCanonicalSize(bytes);
+  return sha256Digest(bytes);
+}
+
 export function buildResolvedModelInput(
   copied: CopiedModelInputRequest,
   portResult: unknown | null,
