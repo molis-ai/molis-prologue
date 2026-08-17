@@ -1979,7 +1979,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Surface：** `packages/sdk/src/session/application/operation-service.ts#recordProductFunctionDispatchProfile`。无 public export。
 - **输入 / 输出：** 六键 → mutation receipt；inspect `run.profile` 七键。
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE / 008-PEEK / 008-NOTE / 008-SCAN / 008-CAST / 008-LACE / 008-STITCH 已验收；下一主链路 008-REND。
+- **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE / 008-PEEK / 008-NOTE / 008-SCAN / 008-CAST / 008-LACE / 008-STITCH / 008-REND 已验收；下一主链路 008-YANK。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
 ### CTR-ITEM-04-062 Product Function existing-attempt persist（004-AH）
