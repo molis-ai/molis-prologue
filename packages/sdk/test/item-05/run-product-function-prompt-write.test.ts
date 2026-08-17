@@ -14,6 +14,7 @@ import type {
 } from "../../src/host/contract.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
+import { compileModelInputIntentV1 } from "../../src/model/domain/model-input-intent.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
 import { createProductFunctionRunFence } from "../../src/function/application/run-product-function-fence.js";
 import { createProductFunctionRunPromptWrite } from "../../src/function/application/run-product-function-prompt-write.js";
@@ -150,18 +151,41 @@ const FENCE_FACT = Object.freeze({
   builderDeadlineDigest: "sha256:2222222222222222222222222222222222222222222222222222222222222222" as const,
   invocationFingerprint: "sha256:3333333333333333333333333333333333333333333333333333333333333333" as const,
 });
+const MESSAGES = Object.freeze([
+  Object.freeze({
+    role: "user" as const,
+    parts: Object.freeze([
+      Object.freeze({ kind: "text" as const, text: "hello" }),
+    ]),
+  }),
+]);
+const COMPILED = compileModelInputIntentV1({
+  schemaVersion: 1,
+  messages: MESSAGES,
+});
+if (COMPILED.status !== "ok") {
+  throw new Error("expected 009-D compile");
+}
+function toHex(bytes: Uint8Array): string {
+  let output = "";
+  for (const unit of bytes) {
+    const hex = unit.toString(16);
+    output += hex.length === 1 ? `0${hex}` : hex;
+  }
+  return output;
+}
 const WRITE = Object.freeze({
   expectedStage: "builder_invocation_fenced" as const,
   sessionRef: LEGAL_BEGIN.sessionRef,
   resourceId: "pfprompt:c4edcfa52c3cf6ecaf695409a6c5e45c1140d21a83b97e0c149e3fc2b4b3b2b0",
-  sourceHex: "7b7d",
-  canonicalUtf8Bytes: 2,
-  messageIntentFingerprint: "sha256:6666666666666666666666666666666666666666666666666666666666666666" as const,
+  sourceHex: toHex(COMPILED.value.canonicalBytes),
+  canonicalUtf8Bytes: COMPILED.value.canonicalUtf8Bytes,
+  messageIntentFingerprint: COMPILED.value.messageIntentFingerprint,
   promptFactDigest: "sha256:7777777777777777777777777777777777777777777777777777777777777777" as const,
   writeIdempotencyKey: "pfr:prompt-write:008-write",
   stageIdempotencyKey: "pfp:prompt:008-write",
 });
-const CONTENT = "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a" as const;
+const CONTENT = sha256Digest(COMPILED.value.canonicalBytes);
 const RESOURCE_OWNER = Object.freeze({
   appId: "prologue.prompt.write.008",
   ownerSubjectId: "owner-008-write",
@@ -533,7 +557,7 @@ describe("WO-ITEM-05-008-WRITE createProductFunctionRunPromptWrite", () => {
       expectedContentDigest: CONTENT,
     }) satisfies PromptIntentRecoverInput;
     const body = await harness.writer.readPromptIntent(recoverInput);
-    expect(Array.from(body)).toEqual([123, 125]);
+    expect(Array.from(body)).toEqual(Array.from(COMPILED.value.canonicalBytes));
     expect(harness.writeCounts()).toBe(1);
   });
 
