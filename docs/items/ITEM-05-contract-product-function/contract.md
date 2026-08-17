@@ -896,6 +896,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-070 | prepare 编排 + source error 映射（007-ORCH） | 闭集 prepare 键 → ready inspect 或 mapped public error | 007-M 十一 public code | focused `FX-ITEM-05-073` + 组合测试 | `1`；改 007-M 表 / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-071 | prepare begin 后终态化（007-TERM） | 已知 deny → 007-F + 007-O；inspect failed | 007-O 终态闭集（不含 reconcile） | 组合测试 | `1`；对 RECONCILIATION_REQUIRED 自动 fail 为 breaking |
 | CTR-ITEM-05-072 | prepare mid-stage resume（007-RESUME） | inspect facts 已提交只 recover，未提交接 ORCH 到 ready | 同 007-ORCH/TERM | 组合测试：function_frozen 后 resume，function freeze=1 | `1`；对已提交 stage 再 freeze 为 breaking |
+| CTR-ITEM-05-073 | prepare stage-boundary deadline（007-GATE） | RESUME + 每未提交 stage 前 007-V；过期 fail | `FUNCTION_TIMEOUT` + 同 007-ORCH/TERM | 组合测试：total=1 过期 fail；active 到 ready | `1`；过期仍继续后继 stage 为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1474,6 +1475,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** 同 007-ORCH/TERM。缺 fact / recover 对不上 → `RECONCILIATION_REQUIRED`，不 fail。
 - **Mock / 消费方：** 组合测试。后继 007 / 008。
 - **版本：** `1`。对已提交 stage 再 freeze 为 breaking。
+
+### CTR-ITEM-05-073 prepare stage-boundary deadline（007-GATE）
+
+`WO-ITEM-05-007-GATE` 交付 Application `createProductFunctionPrepareGate`：007-RESUME 控制序上，每个未提交 stage 前一次 007-V。过期则 007-F + 007-O，返回 `FUNCTION_TIMEOUT`。不覆盖 public facade / 007 整页。
+
+- **Surface：** `packages/sdk/src/function/application/prepare-product-function-gate.ts#createProductFunctionPrepareGate`。无 public export。
+- **输入 / 输出：** `{ operationRef, operationTotalMs }` + RESUME 剩余键 → ready inspect 或 mapped public error。
+- **稳定错误：** 同 007-ORCH/TERM；过期固定 `FUNCTION_TIMEOUT`。
+- **Mock / 消费方：** 组合测试。后继 007 / 008。
+- **版本：** `1`。过期仍继续后继 stage 为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 

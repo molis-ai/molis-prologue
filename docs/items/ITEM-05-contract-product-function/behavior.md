@@ -112,6 +112,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-RESUME`：停在 `function_frozen`（或更后未 ready 的 prepared stage）后，只凭 Operation ref recover 已提交 receipt，从未提交 stage 继续到 ready。已提交 Function freeze 不重放。`ready`/`failed`/`cancelled` 只 inspect 不写。缺 fact / recover 对不上走 `RECONCILIATION_REQUIRED` 且不 fail。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-GATE`：在 RESUME 控制序上，每个未提交 stage 前一次 checkDeadline。过期必须 fail 为 `FUNCTION_TIMEOUT`，已提交 freeze 不重放。`ready`/`failed`/`cancelled` 只 inspect。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。

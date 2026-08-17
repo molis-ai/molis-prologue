@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `resumeProductFunctionPrepare`：inspect 已有 facts，已提交 stage 只 `recover*`，从未提交 stage 继续 ORCH 控制序到 ready。**不覆盖** public facade、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-ORCH` / `007-TERM` / `007-I` / `007-J` / `007-U` / `007-P` `done/accepted` |
-| 直接后继 | 007 / 008 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-007-GATE`](./WO-ITEM-05-007-GATE.md)。007 / 008 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` ORCH 控制序 + 已有 recover Ports；vendor copy=`0` |
 
 ## 0. Blockers
