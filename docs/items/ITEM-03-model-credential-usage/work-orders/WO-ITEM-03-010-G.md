@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createPreparedAttemptIntentNetworkPrepare`：010-D → 010-F。**不覆盖** Host execute、三态、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-D` / `WO-ITEM-03-010-F` / `WO-ITEM-05-008-SPLICE` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-FUSE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-FUSE.md) 已 `done`。下一主链路 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已冻 `ready/ready`。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 012-G / 004-AO |
+| 直接后继 | [`WO-ITEM-05-008-FUSE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-FUSE.md) 与 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已 `done`。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 012-G / 004-AO |
 | 迁移分类 | `适配复用` 010-D + 010-F；vendor copy=`0` |
 
 ## 0. Blockers
