@@ -1503,6 +1503,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-058 | Product Function run join/lease（004-AE） | begin `execute\|resume\|join_running`；release 放下 hold | 同 004-AD + release extra-key | focused `FX-ITEM-04-068` | `1`；persist lease / 发明 digest / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-059 | Product Function builder fence（004-AF） | `run_reserved` + 闭集 fact → `builder_invocation_fenced` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-069` | `1`；调用 builder / 发明 digest / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-060 | Product Function prompt persist（004-AG） | fenced + receipt 四键 → `prompt_persisted` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-070` | `1`；发明 digest / 调用 builder / 04-011 整页进入本切片为 breaking |
+| CTR-ITEM-04-061 | prompt-intent Resource body（007-K） | opaque bytes → `product_function_prompt_intent` write/recover/read | `RESOURCE_INVALID`、`RESOURCE_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_INTEGRITY_FAILED` | focused `FX-ITEM-04-071` | `1`；codec / receiptDigest / 007 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1913,6 +1914,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-065`。后继 callContext / 05 wrap。
 - **版本：** `1`。完整 callContext / abort reason / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-061 prompt-intent Resource body（007-K）
+
+`WO-ITEM-04-007-K` 交付 `createPromptIntentResourceWriter`：把 caller opaque bytes 写成 `product_function_prompt_intent`，并 recover/read。不发明 codec，不计算 receiptDigest。
+
+- **Surface：** `packages/sdk/src/session/application/resource-service.ts#createPromptIntentResourceWriter`。不加入 `ResultResourceApi` 五方法。
+- **输入 / 输出：** write 八键 → receipt；recover 五键 → 无 fingerprint 的 receipt；read 五键 → bytes。
+- **稳定错误：** `RESOURCE_INVALID`、`RESOURCE_UNAVAILABLE`、`RESOURCE_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_INTEGRITY_FAILED`。
+- **Mock / 消费方：** focused `FX-ITEM-04-071`。后继 05 编排。
+- **版本：** `1`。codec / receiptDigest / callContext / 007 整页进入本切片为 breaking。
 
 ### CTR-ITEM-04-060 Product Function prompt persist（004-AG）
 

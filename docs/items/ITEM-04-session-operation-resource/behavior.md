@@ -26,6 +26,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-007-J` 已验收 Application 读回 `preparation_input` bytes：007-I 校验后 `openVerifiedRead` 全长；digest 不符为 `IDEMPOTENCY_CONFLICT`；integrity 失败为 `RESOURCE_INTEGRITY_FAILED`；publish=0。返回 fresh `Uint8Array` copy。callContext / 007 整页仍归后继。不得把 007 / 011 整页标 ready。
 
+`WO-ITEM-04-007-K`：写/recover/read `product_function_prompt_intent` opaque bytes。不 parse messages。不得把 007 / 008 / 04-011 整页标 ready。
+
 `WO-ITEM-04-004-C` 已验收 Domain ProductFunction `begin` 意图：closed 七键 + 字面 `product_function`。形状非法为 `OPERATION_INVALID`。CAS / Clock / Port 仍归后继。不得把 007 / 011 整页标 ready。
 
 `WO-ITEM-04-004-D` 已验收 Domain 一次 after-record：create `product_function` + `prepare-attempt` → Operation `running` + Attempt `prepared` ordinal 1。形状非法为 `OPERATION_INVALID`。Store CAS / Clock 仍归后继。不得把 007 / 011 整页标 ready。

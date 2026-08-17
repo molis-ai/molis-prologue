@@ -40,6 +40,10 @@ import type {
 } from "../ports/resource-prerequisites.js";
 import { compilePreparedInputResourceWriteIntentV1 } from "../domain/prepared-input-write-intent.js";
 import { compilePreparedInputResourcePersistRecordV1 } from "../domain/prepared-input-persist-record.js";
+import {
+  compilePromptIntentResourcePersistRecordV1,
+  compilePromptIntentResourceWriteIntentV1,
+} from "../domain/prompt-intent-resource.js";
 import type {
   ResultResourceStageRef,
   ResultResourceStorePort,
@@ -138,6 +142,38 @@ export interface PreparedInputResourceWriter {
   writePreparedInput(input: PreparedInputWriteInput): Promise<PreparedInputWriteReceipt>;
   recoverPreparedInput(input: PreparedInputRecoverInput): Promise<PreparedInputRecoverReceipt>;
   readPreparedInput(input: PreparedInputRecoverInput): Promise<Uint8Array>;
+}
+
+export interface PromptIntentWriteInput {
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly resourceId: string;
+  readonly sourceHex: string;
+  readonly canonicalUtf8Bytes: number;
+  readonly messageIntentFingerprint: `sha256:${string}`;
+  readonly idempotencyKey: string;
+}
+
+export interface PromptIntentWriteReceipt {
+  readonly resourceRef: ExactRef<"result-resource">;
+  readonly sessionRef: ExactRef<"session">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly role: "product_function_prompt_intent";
+  readonly mediaType: "application/vnd.prologue.model-input-intent-v1+json";
+  readonly canonicalUtf8Bytes: number;
+  readonly messageIntentFingerprint: `sha256:${string}`;
+  readonly contentDigest: Sha256Digest;
+}
+
+export type PromptIntentRecoverInput = PreparedInputRecoverInput;
+export type PromptIntentRecoverReceipt = Omit<PromptIntentWriteReceipt, "messageIntentFingerprint">;
+
+export interface PromptIntentResourceWriter {
+  writePromptIntent(input: PromptIntentWriteInput): Promise<PromptIntentWriteReceipt>;
+  recoverPromptIntent(input: PromptIntentRecoverInput): Promise<PromptIntentRecoverReceipt>;
+  readPromptIntent(input: PromptIntentRecoverInput): Promise<Uint8Array>;
 }
 
 type ResourceErrorCode =
@@ -1651,4 +1687,273 @@ export function createPreparedInputResourceWriter(input: Readonly<{
   };
 
   return Object.freeze({ writePreparedInput, recoverPreparedInput, readPreparedInput });
+}
+
+export function createPromptIntentResourceWriter(input: Readonly<{
+  store: ResultResourceStorePort;
+  sessionBindings: ResultResourceSessionBindingPort;
+  preparedAttemptBindings: PreparedAttemptBindingPort;
+  clock: ResultResourceClockPort;
+  ownerScope: OwnerScope;
+}>): PromptIntentResourceWriter {
+  const dependencies = captureDependencies(Object.freeze({
+    store: input.store,
+    sessionBindings: input.sessionBindings,
+    attemptBindings: Object.freeze({
+      bindDispatchedAttempt: async () => fault("RESOURCE_UNAVAILABLE"),
+    }),
+    preparedAttemptBindings: input.preparedAttemptBindings,
+    clock: input.clock,
+    ownerScope: input.ownerScope,
+  }));
+
+  const writePromptIntent = async (raw: PromptIntentWriteInput): Promise<PromptIntentWriteReceipt> => {
+    const data = readExact(
+      raw,
+      ["sessionRef", "operationRef", "attemptRef", "resourceId", "sourceHex", "canonicalUtf8Bytes", "messageIntentFingerprint", "idempotencyKey"],
+    );
+    if (!data) return fault("RESOURCE_INVALID");
+    const intent = compilePromptIntentResourceWriteIntentV1(Object.freeze({
+      resourceId: data.values.get("resourceId"),
+      canonicalUtf8Bytes: data.values.get("canonicalUtf8Bytes"),
+      messageIntentFingerprint: data.values.get("messageIntentFingerprint"),
+      idempotencyKey: data.values.get("idempotencyKey"),
+    }));
+    const persist = compilePromptIntentResourcePersistRecordV1(Object.freeze({
+      resourceId: data.values.get("resourceId"),
+      canonicalUtf8Bytes: data.values.get("canonicalUtf8Bytes"),
+      messageIntentFingerprint: data.values.get("messageIntentFingerprint"),
+      sourceHex: data.values.get("sourceHex"),
+      attemptRef: data.values.get("attemptRef"),
+    }));
+    if (intent.status !== "ok" || persist.status !== "ok") return fault("RESOURCE_INVALID");
+    const sessionRef = copyRef(data.values.get("sessionRef"), "session");
+    const operationRef = copyRef(data.values.get("operationRef"), "operation");
+    const attemptRef = copyRef(data.values.get("attemptRef"), "attempt");
+    if (
+      intent.value.resourceId !== persist.value.resourceId ||
+      intent.value.canonicalUtf8Bytes !== persist.value.byteLength ||
+      intent.value.messageIntentFingerprint !== persist.value.messageIntentFingerprint ||
+      persist.value.producedByAttemptRef.id !== attemptRef.id ||
+      persist.value.producedByAttemptRef.revision !== attemptRef.revision
+    ) {
+      return fault("RESOURCE_INVALID");
+    }
+    const source = decodePreparedSourceHex(data.values.get("sourceHex"));
+    if (!source || source.byteLength !== persist.value.byteLength || persist.value.contentDigest !== sha256Digest(source)) {
+      return fault("RESOURCE_INVALID");
+    }
+    const session = await bindSession(dependencies, sessionRef, "direct-create");
+    const prepared = await bindPreparedAttempt(dependencies, attemptRef, sessionRef, operationRef);
+    const chunks = Object.freeze({
+      [Symbol.asyncIterator]: async function* () {
+        yield source;
+      },
+    });
+    const valid = copyCreate(Object.freeze({
+      resourceId: persist.value.resourceId,
+      sessionRef,
+      kind: persist.value.kind,
+      mediaType: persist.value.mediaType,
+      chunks,
+      declaredBytes: persist.value.byteLength,
+      maxBytes: persist.value.byteLength,
+      expectedContentDigest: persist.value.contentDigest,
+      lineage: persist.value.lineage,
+      producedByAttemptRef: attemptRef,
+      retention: persist.value.retention,
+      idempotencyKey: intent.value.idempotencyKey,
+    }));
+    const commandFingerprint = computeResultResourceCommandFingerprint(Object.freeze({
+      ownerScopeDigest: dependencies.ownerScopeDigest,
+      commandKind: "create",
+      resourceId: valid.resourceId,
+      sessionRef: valid.sessionRef,
+      kind: valid.kind,
+      mediaType: valid.mediaType,
+      declaredBytes: valid.declaredBytes,
+      maxBytes: valid.maxBytes,
+      expectedContentDigest: valid.expectedContentDigest,
+      lineage: Object.freeze([]),
+      producedByAttemptRef: prepared.attemptRef,
+      attemptFenceDigest: prepared.fenceDigest,
+      retention: valid.retention,
+      idempotencyKey: valid.idempotencyKey,
+      sessionFenceDigest: session.resourceFenceDigest,
+    }));
+    const inspection = await inspectWrite(dependencies, valid.idempotencyKey, commandFingerprint);
+    if (inspection.kind === "published") {
+      const snapshot = await projectPublishedSnapshot(dependencies, inspection.manifest);
+      return Object.freeze({
+        resourceRef: snapshot.ref,
+        sessionRef,
+        operationRef,
+        attemptRef: prepared.attemptRef,
+        role: "product_function_prompt_intent" as const,
+        mediaType: "application/vnd.prologue.model-input-intent-v1+json" as const,
+        canonicalUtf8Bytes: persist.value.byteLength,
+        messageIntentFingerprint: persist.value.messageIntentFingerprint,
+        contentDigest: persist.value.contentDigest,
+      });
+    }
+    const snapshot = await consumeAndPublish({
+      dependencies,
+      valid,
+      resourceId: valid.resourceId,
+      session,
+      attempt: prepared,
+      lineage: Object.freeze([]),
+      expectedHeadRevision: 0,
+      targetRef: Object.freeze({ kind: "result-resource", id: valid.resourceId, revision: 1 }),
+      commandFingerprint,
+      inspection,
+    });
+    return Object.freeze({
+      resourceRef: snapshot.ref,
+      sessionRef,
+      operationRef,
+      attemptRef: prepared.attemptRef,
+      role: "product_function_prompt_intent" as const,
+      mediaType: "application/vnd.prologue.model-input-intent-v1+json" as const,
+      canonicalUtf8Bytes: persist.value.byteLength,
+      messageIntentFingerprint: persist.value.messageIntentFingerprint,
+      contentDigest: persist.value.contentDigest,
+    });
+  };
+
+  const loadPromptIntent = async (raw: PromptIntentRecoverInput): Promise<Readonly<{
+    sessionRef: ExactRef<"session">;
+    operationRef: ExactRef<"operation">;
+    attemptRef: ExactRef<"attempt">;
+    manifest: ResultResourcePublishedManifestV1;
+  }>> => {
+    const data = readExact(
+      raw,
+      ["sessionRef", "operationRef", "attemptRef", "resourceRef", "expectedContentDigest"],
+    );
+    if (!data) return fault("RESOURCE_INVALID");
+    const sessionRef = copyRef(data.values.get("sessionRef"), "session");
+    const operationRef = copyRef(data.values.get("operationRef"), "operation");
+    const attemptRef = copyRef(data.values.get("attemptRef"), "attempt");
+    const resourceRef = copyRef(data.values.get("resourceRef"), "result-resource");
+    const expectedContentDigest = copyDigest(data.values.get("expectedContentDigest"));
+    let published: ResultResourcePublishedManifestV1 | null;
+    try {
+      published = await dependencies.store.getPublished(resourceRef);
+    } catch (error) {
+      if (error instanceof ResultResourceError) throw error;
+      return fault("RESOURCE_NOT_FOUND", { resourceRef });
+    }
+    if (!published) return fault("RESOURCE_NOT_FOUND", { resourceRef });
+    let manifest: ResultResourcePublishedManifestV1;
+    try {
+      manifest = validateResultResourcePublishedManifest(published);
+    } catch {
+      return fault("RESOURCE_NOT_FOUND", { resourceRef });
+    }
+    if (
+      !refsEqual(manifest.ref, resourceRef) ||
+      !refsEqual(manifest.sessionRef, sessionRef) ||
+      !manifest.producedByAttemptRef ||
+      !refsEqual(manifest.producedByAttemptRef, attemptRef) ||
+      manifest.kind !== "json" ||
+      manifest.mediaType !== "application/vnd.prologue.model-input-intent-v1+json"
+    ) {
+      return fault("RESOURCE_NOT_FOUND", { resourceRef });
+    }
+    if (manifest.contentDigest !== expectedContentDigest) {
+      return fault("IDEMPOTENCY_CONFLICT");
+    }
+    return Object.freeze({ sessionRef, operationRef, attemptRef, manifest });
+  };
+
+  const recoverPromptIntent = async (raw: PromptIntentRecoverInput): Promise<PromptIntentRecoverReceipt> => {
+    const loaded = await loadPromptIntent(raw);
+    return Object.freeze({
+      resourceRef: loaded.manifest.ref,
+      sessionRef: loaded.sessionRef,
+      operationRef: loaded.operationRef,
+      attemptRef: loaded.attemptRef,
+      role: "product_function_prompt_intent" as const,
+      mediaType: "application/vnd.prologue.model-input-intent-v1+json" as const,
+      canonicalUtf8Bytes: loaded.manifest.byteLength,
+      contentDigest: loaded.manifest.contentDigest,
+    });
+  };
+
+  const readPromptIntent = async (raw: PromptIntentRecoverInput): Promise<Uint8Array> => {
+    const loaded = await loadPromptIntent(raw);
+    const manifest = loaded.manifest;
+    if (manifest.byteLength < 1) return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+    let iterator: AsyncIterableIterator<Readonly<{
+      chunkIndex: number;
+      absoluteOffset: number;
+      bytes: Uint8Array;
+      chunkDigest: Sha256Digest;
+      chunkIndexRootDigest: Sha256Digest;
+    }>>;
+    try {
+      iterator = dependencies.store.openVerifiedRead(Object.freeze({
+        manifest,
+        offset: 0,
+        length: manifest.byteLength,
+      }));
+    } catch {
+      return fault("RESOURCE_UNAVAILABLE", { resourceRef: manifest.ref });
+    }
+    const parts: Uint8Array[] = [];
+    let expectedOffset = 0;
+    let delivered = 0;
+    try {
+      for (;;) {
+        const step = readIteratorStep(await iterator.next());
+        if (!step) return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+        if (step.done) break;
+        const receipt = readExact(step.value, ["chunkIndex", "absoluteOffset", "bytes", "chunkDigest", "chunkIndexRootDigest"]);
+        const bytes = receipt?.values.get("bytes");
+        const chunkIndex = receipt?.values.get("chunkIndex");
+        const absoluteOffset = receipt?.values.get("absoluteOffset");
+        const chunkDigest = receipt?.values.get("chunkDigest");
+        if (
+          !receipt ||
+          !(bytes instanceof Uint8Array) ||
+          bytes.byteLength < 1 ||
+          bytes.byteLength > RESULT_RESOURCE_CHUNK_BYTES ||
+          !integer(chunkIndex, 0, Number.MAX_SAFE_INTEGER) ||
+          absoluteOffset !== expectedOffset ||
+          receipt.values.get("chunkIndexRootDigest") !== manifest.chunkIndexRootDigest ||
+          chunkDigest !== digestBytes("prologue.resource.chunk.v1", chunkIndex, bytes)
+        ) {
+          return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+        }
+        const copy = new Uint8Array(bytes);
+        parts.push(copy);
+        expectedOffset += copy.byteLength;
+        delivered += copy.byteLength;
+        if (delivered > manifest.byteLength) {
+          return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+        }
+      }
+    } catch (error) {
+      await safeIteratorReturn(iterator);
+      if (error instanceof ResultResourceError) throw error;
+      return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+    }
+    await safeIteratorReturn(iterator);
+    if (delivered !== manifest.byteLength) {
+      return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+    }
+    const output = new Uint8Array(delivered);
+    let offset = 0;
+    for (const part of parts) {
+      output.set(part, offset);
+      offset += part.byteLength;
+    }
+    if (sha256Digest(output) !== manifest.contentDigest) {
+      return fault("RESOURCE_INTEGRITY_FAILED", { resourceRef: manifest.ref });
+    }
+    return output;
+  };
+
+  return Object.freeze({ writePromptIntent, recoverPromptIntent, readPromptIntent });
 }

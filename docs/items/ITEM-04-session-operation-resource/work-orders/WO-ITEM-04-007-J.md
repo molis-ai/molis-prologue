@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `readPreparedInput`：007-I 校验后经已有 `openVerifiedRead` 读回 canonical JSON bytes。**不覆盖** callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-04-007-I` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 011 / 12-009 标 ready |
+| 直接后继 | [`WO-ITEM-04-007-K`](./WO-ITEM-04-007-K.md)。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 已有 `openVerifiedRead`；vendor copy=`0` |
 
 ## 0. Blockers
