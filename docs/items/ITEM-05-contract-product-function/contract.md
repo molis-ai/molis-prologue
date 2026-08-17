@@ -922,6 +922,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-096 | run existing-attempt intent（008-ATTEMPT） | prompt_persisted → 010-D compile | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-097 | run preflight + existing-attempt（008-READY） | PREFLIGHT → ATTEMPT | extra-key | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-098 | run existing-attempt persist（008-RECORD） | READY → 004-AH | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-099 | run existing-attempt confirm（008-CONFIRM） | Operation ref → handle + `run.attempt` | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1571,6 +1572,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Mock / 消费方：** 组合测试。后继 008-BEGIN。
 - **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
 
+### CTR-ITEM-05-099 run existing-attempt confirm（008-CONFIRM）
+
+`WO-ITEM-05-008-CONFIRM` 交付 Application `createProductFunctionRunPreparedAttemptConfirm`：inspect 必须带 durable `run.attempt` 三键。不调 dispatch。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-confirm.ts#createProductFunctionRunPreparedAttemptConfirm`。无 public export。
+- **输入 / 输出：** 一键 → HANDLE 字段 + `{attempt:{disposition:"existing_attempt",newOperationCount:0,newAttemptCount:0}}`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 record `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 transport。
+- **版本：** `1`。dispatch / 008 整页进入本切片为 breaking。
+
 ### CTR-ITEM-05-098 run existing-attempt persist（008-RECORD）
 
 `WO-ITEM-05-008-RECORD` 交付 Application `createProductFunctionRunPreparedAttemptRecord`：008-READY 后再调 004-AH。不调 dispatch。
@@ -1578,7 +1589,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-record.ts#createProductFunctionRunPreparedAttemptRecord`。无 public export。
 - **输入 / 输出：** 十三键 → READY 字段 + inspect `run.attempt` 三键；operation rev 11。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 persisted `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 transport。
+- **Mock / 消费方：** 组合测试。后继 008-CONFIRM。
 - **版本：** `1`。dispatch / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-097 run preflight + existing-attempt（008-READY）
