@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `writePreparedInputForPreparation`：closed 八键 → 一次已有 `writePreparedInput()`。**不覆盖** callContext、recover/read、007-E 装配、007 整页 |
 | 已完成前置 | `WO-ITEM-04-007-H` / `WO-ITEM-05-007-S` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 008 / 04-011 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-T2`](./WO-ITEM-05-007-T2.md) 从 007-Z context 调本页。05-007 整页仍 blocked。不得把它或 008 / 04-011 标 ready |
 | 迁移分类 | `适配复用` 已有 04-007-H；vendor copy=`0` |
 
 ## 0. Blockers

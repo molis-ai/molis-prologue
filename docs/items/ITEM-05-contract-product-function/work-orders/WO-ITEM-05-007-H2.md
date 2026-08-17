@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `freezeContractsFromContext`：007-Z 五键 + 007-H 后五键 → 一次 007-H 同款 `freeze()`。**不覆盖** 改 007-H、1+2 persist、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-H` / `WO-ITEM-05-007-G2` `done/accepted` |
-| 直接后继 | 完整 BindingV1 / 007 整页仍 blocked。不得把它们或 06-008 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-T2`](./WO-ITEM-05-007-T2.md) 从 context 调 write。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-Z 五键 + 007-H；vendor copy=`0` |
 
 ## 0. Blockers
