@@ -22,7 +22,7 @@ import {
   type OperationDispatchResourceUseV1,
   type ResourceUsePurposeV1,
 } from "../ports/resource-use.js";
-import type { ResourceReferenceTxnPort } from "../../storage/resource-reference-txn.js";
+import type { ResourceReferenceTxnPort } from "../ports/resource-use.js";
 import {
   copyExactRefArrayForDomain,
   copyExactRefForDomain,
@@ -118,6 +118,7 @@ export interface InspectProductFunctionPreparationInput {
 export interface ProductFunctionPreparationBindingDigestV1 {
   readonly bindingDigest: `sha256:${string}`;
   readonly preparedFingerprint: `sha256:${string}`;
+  readonly object?: Readonly<Record<string, unknown>>;
 }
 
 export type ProductFunctionPreparationInspectReceipt =
@@ -167,6 +168,11 @@ export interface FinalizeProductFunctionPreparationBindingInput {
   readonly bindingDigest: `sha256:${string}`;
   readonly preparedFingerprint: `sha256:${string}`;
   readonly stageIdempotencyKey: string;
+}
+
+export interface FinalizeProductFunctionPreparationBindingObjectInput
+  extends FinalizeProductFunctionPreparationBindingInput {
+  readonly bindingObject: Readonly<Record<string, unknown>>;
 }
 
 export interface MarkDispatchedInput {
@@ -328,6 +334,9 @@ export interface OperationCommandPort {
   ): Promise<OperationMutationReceipt>;
   finalizeProductFunctionPreparationBinding(
     input: FinalizeProductFunctionPreparationBindingInput,
+  ): Promise<OperationMutationReceipt>;
+  finalizeProductFunctionPreparationBindingObject(
+    input: FinalizeProductFunctionPreparationBindingObjectInput,
   ): Promise<OperationMutationReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
@@ -629,6 +638,41 @@ function isIdempotencyKey(value: unknown): value is string {
     TEXT_ENCODER.encode(value).byteLength >= 1 &&
     TEXT_ENCODER.encode(value).byteLength <= 256 &&
     IDEMPOTENCY_PATTERN.test(value);
+}
+
+function copyBindingObject(
+  input: unknown,
+  bindingDigest: `sha256:${string}`,
+  preparedFingerprint: `sha256:${string}`,
+): Readonly<Record<string, unknown>> | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+    const copied: Record<string, unknown> = {};
+    for (const key of Reflect.ownKeys(input)) {
+      if (typeof key !== "string") return undefined;
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (
+        descriptor === undefined ||
+        !("value" in descriptor) ||
+        descriptor.enumerable !== true
+      ) {
+        return undefined;
+      }
+      copied[key] = descriptor.value;
+    }
+    if (
+      copied.schemaVersion !== 1 ||
+      copied.bindingKind !== "product_function_v1" ||
+      copied.bindingDigest !== bindingDigest ||
+      copied.preparedFingerprint !== preparedFingerprint
+    ) {
+      return undefined;
+    }
+    return Object.freeze(copied);
+  } catch {
+    return undefined;
+  }
 }
 
 function isHostIdentifier(value: unknown): value is string {
@@ -2182,6 +2226,9 @@ export function createOperationApplicationService(input: Readonly<{
       ? Object.freeze({
           bindingDigest: payload.bindingDigest,
           preparedFingerprint: payload.preparedFingerprint,
+          ...("bindingObject" in payload && payload.bindingObject !== undefined
+            ? { object: payload.bindingObject }
+            : {}),
         })
       : undefined;
     return Object.freeze({
@@ -2591,6 +2638,151 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const finalizeProductFunctionPreparationBindingObject = (
+    raw: FinalizeProductFunctionPreparationBindingObjectInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, [
+      "operationRef",
+      "attemptRef",
+      "expectedStage",
+      "bindingDigest",
+      "preparedFingerprint",
+      "stageIdempotencyKey",
+      "bindingObject",
+    ]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const attRef = attemptRef(snapshotValue(value, "attemptRef"));
+    const expectedStage = snapshotValue(value, "expectedStage");
+    const bindingDigest = snapshotValue(value, "bindingDigest");
+    const preparedFingerprint = snapshotValue(value, "preparedFingerprint");
+    const stageIdempotencyKey = snapshotValue(value, "stageIdempotencyKey");
+    if (
+      expectedStage !== "model_resolved" ||
+      !isIdempotencyKey(stageIdempotencyKey) ||
+      !isDomainFingerprint(bindingDigest) ||
+      !isDomainFingerprint(preparedFingerprint)
+    ) {
+      invalid();
+    }
+    const bindingObject = copyBindingObject(
+      snapshotValue(value, "bindingObject"),
+      bindingDigest,
+      preparedFingerprint,
+    );
+    if (bindingObject === undefined) invalid();
+    const commandId = sha256Digest(TEXT_ENCODER.encode(
+      `prologue-operation-command-id-v1\0${namespaceDigest}\0${stageIdempotencyKey}`,
+    ));
+    const payload = Object.freeze({
+      expectedStage,
+      bindingDigest,
+      preparedFingerprint,
+      bindingObject,
+    });
+    return mutate(opRef.id, async (guard, markCommitted) => {
+      const current = guard.current;
+      if (!current) fail("OPERATION_NOT_FOUND");
+      const facts = current.record.commandFacts;
+      const attempt = current.record.operation.attempts[0];
+      const prior = facts.find((item) => item.commandId === commandId);
+      if (prior) {
+        if (!prior.changedAttemptRef) fail("RECONCILIATION_REQUIRED");
+        const replayBinding: CommandBinding = Object.freeze({
+          kind: "finalize-preparation",
+          operationId: opRef.id,
+          operationRevision: prior.committedOperationRef.revision - 1,
+          targetOperationId: null,
+          attemptId: attRef.id,
+          attemptRevision: prior.changedAttemptRef.revision - 1,
+          payload,
+          idempotencyKey: stageIdempotencyKey,
+        });
+        return replayFromFact(
+          current,
+          prior,
+          "finalize-preparation",
+          commandDigests(namespaceDigest, replayBinding).commandFingerprint,
+        );
+      }
+      let stageFacts = 0;
+      for (const item of facts) {
+        if (item.kind === "record-preparation-stage") stageFacts += 1;
+      }
+      const prefixOk = facts.length === 6 &&
+        stageFacts === 4 &&
+        facts[0]?.kind === "prepare-operation" &&
+        facts[1]?.kind === "prepare-attempt" &&
+        current.record.operation.kind === "product_function" &&
+        current.record.operation.state === "running" &&
+        current.record.operation.ref.id === opRef.id &&
+        current.record.operation.ref.revision === 6 &&
+        current.record.operation.ref.revision === opRef.revision &&
+        attempt !== undefined &&
+        attempt.state === "prepared" &&
+        attempt.ordinal === 1 &&
+        attempt.revision === 5 &&
+        attempt.id === attRef.id;
+      if (!prefixOk) fail("RECONCILIATION_REQUIRED");
+      if (attempt.revision !== attRef.revision) fail("ATTEMPT_NOT_FOUND");
+      const binding: CommandBinding = Object.freeze({
+        kind: "finalize-preparation",
+        operationId: opRef.id,
+        operationRevision: current.record.operation.ref.revision,
+        targetOperationId: null,
+        attemptId: attRef.id,
+        attemptRevision: attempt.revision,
+        payload,
+        idempotencyKey: stageIdempotencyKey,
+      });
+      const digests = commandDigests(namespaceDigest, binding);
+      const acceptedClock = sampleClock(current);
+      const proposed = proposeProductFunctionPreparationFinalizeV1(Object.freeze({
+        record: current.record.operation,
+        nowMs: acceptedClock.wallTimeMs,
+      }));
+      if (proposed.status !== "ok") invalid();
+      if (
+        proposed.value.after.ref.revision !== 7 ||
+        proposed.value.after.state !== "running" ||
+        proposed.value.attemptRef.revision !== 6 ||
+        proposed.value.preparationStage !== "ready"
+      ) {
+        fail("RECONCILIATION_REQUIRED");
+      }
+      const changedAttemptRef = Object.freeze({
+        kind: "attempt" as const,
+        id: proposed.value.attemptRef.id,
+        revision: proposed.value.attemptRef.revision,
+      });
+      const finalizeFact: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1 as const,
+        commandId: digests.commandId,
+        commandFingerprint: digests.commandFingerprint,
+        kind: "finalize-preparation" as const,
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...proposed.value.after.ref }),
+        changedAttemptRef,
+        payload,
+      });
+      const committed = await guard.commit(Object.freeze({
+        schemaVersion: 1 as const,
+        operation: proposed.value.after,
+        lastAcceptedClock: Object.freeze({ ...acceptedClock }),
+        commandFacts: Object.freeze([...facts, finalizeFact]),
+      }));
+      markCommitted();
+      return receipt(
+        "applied",
+        "finalize-preparation",
+        digests.commandFingerprint,
+        committed.record.operation.ref,
+        project(committed.record.operation),
+        changedAttemptRef,
+      );
+    });
+  });
+
   const readProductFunctionPreparationLiveSignal = (
     raw: InspectProductFunctionPreparationInput,
   ): Promise<ProductFunctionPreparationLiveSignalReceipt> => normalize(async () => {
@@ -2605,6 +2797,7 @@ export function createOperationApplicationService(input: Readonly<{
     readProductFunctionPreparationLiveSignal,
     recordProductFunctionPreparationStage, finalizeProductFunctionPreparation,
     finalizeProductFunctionPreparationBinding,
+    finalizeProductFunctionPreparationBindingObject,
     markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, failProductFunctionPreparation,
     retryAsNewOperation, get, list, replayTerminal });

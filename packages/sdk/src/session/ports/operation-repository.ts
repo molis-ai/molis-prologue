@@ -62,6 +62,7 @@ export interface OperationPreparationFinalizeBindingPayloadV1 {
   readonly expectedStage: "model_resolved";
   readonly bindingDigest: `sha256:${string}`;
   readonly preparedFingerprint: `sha256:${string}`;
+  readonly bindingObject?: Readonly<Record<string, unknown>>;
 }
 
 export type OperationPreparationStageFactV1 =
@@ -286,14 +287,49 @@ function isHostIdentifier(input: unknown): input is string {
     HOST_ID_PATTERN.test(input);
 }
 
+function copyBindingObject(
+  input: unknown,
+  bindingDigest: `sha256:${string}`,
+  preparedFingerprint: `sha256:${string}`,
+): Readonly<Record<string, unknown>> | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+    const copied: Record<string, unknown> = {};
+    for (const key of Reflect.ownKeys(input)) {
+      if (typeof key !== "string") return undefined;
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (
+        descriptor === undefined ||
+        !("value" in descriptor) ||
+        descriptor.enumerable !== true
+      ) {
+        return undefined;
+      }
+      copied[key] = descriptor.value;
+    }
+    if (
+      copied.schemaVersion !== 1 ||
+      copied.bindingKind !== "product_function_v1" ||
+      copied.bindingDigest !== bindingDigest ||
+      copied.preparedFingerprint !== preparedFingerprint
+    ) {
+      return undefined;
+    }
+    return Object.freeze(copied);
+  } catch {
+    return undefined;
+  }
+}
+
 function copyFinalizeBindingPayload(
   input: unknown,
 ): OperationPreparationFinalizeBindingPayloadV1 | undefined {
-  const snapshot = readClosedDataObject(input, [
-    "expectedStage",
-    "bindingDigest",
-    "preparedFingerprint",
-  ]);
+  const snapshot = readClosedDataObject(
+    input,
+    ["expectedStage", "bindingDigest", "preparedFingerprint"],
+    ["bindingObject"],
+  );
   if (!snapshot) return undefined;
   const expectedStage = snapshotValue(snapshot, "expectedStage");
   const bindingDigest = snapshotValue(snapshot, "bindingDigest");
@@ -305,10 +341,24 @@ function copyFinalizeBindingPayload(
   ) {
     return undefined;
   }
+  if (!snapshotHas(snapshot, "bindingObject")) {
+    return Object.freeze({
+      expectedStage,
+      bindingDigest,
+      preparedFingerprint,
+    });
+  }
+  const bindingObject = copyBindingObject(
+    snapshotValue(snapshot, "bindingObject"),
+    bindingDigest,
+    preparedFingerprint,
+  );
+  if (bindingObject === undefined) return undefined;
   return Object.freeze({
     expectedStage,
     bindingDigest,
     preparedFingerprint,
+    bindingObject,
   });
 }
 
