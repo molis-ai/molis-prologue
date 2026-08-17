@@ -927,6 +927,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-101 | run existing-attempt wire prepare（008-WIRE） | CONFIRM → 010-E | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-102 | run existing-attempt request persist（008-STORE） | WIRE → 004-AI | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-103 | run existing-attempt request proof（008-PROOF） | Operation ref → handle + `run.request` | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-104 | run existing-attempt request close（008-CLOSE） | STORE → PROOF | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1576,6 +1577,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Mock / 消费方：** 组合测试。后继 008-BEGIN。
 - **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
 
+### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
+
+`WO-ITEM-05-008-CLOSE` 交付 Application `createProductFunctionRunPreparedAttemptClose`：008-STORE 后再 008-PROOF。不调 execute / Host。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-close.ts#createProductFunctionRunPreparedAttemptClose`。无 public export。
+- **输入 / 输出：** 四键 STORE → PROOF handle + `request` 两键；operation rev 12。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 012 prepare。
+- **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
+
 ### CTR-ITEM-05-103 run existing-attempt request proof（008-PROOF）
 
 `WO-ITEM-05-008-PROOF` 交付 Application `createProductFunctionRunPreparedAttemptProof`：inspect 必须带 durable `run.request` 两键。不调 execute / Host。
@@ -1583,7 +1594,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-proof.ts#createProductFunctionRunPreparedAttemptProof`。无 public export。
 - **输入 / 输出：** 一键 → CONFIRM handle + `{request:{requestBodyDigest,providerEffect:0}}`。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 store `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 012 prepare。
+- **Mock / 消费方：** 组合测试。后继 008-CLOSE。
 - **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-102 run existing-attempt request persist（008-STORE）
