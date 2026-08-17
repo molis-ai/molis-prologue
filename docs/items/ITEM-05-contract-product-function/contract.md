@@ -957,6 +957,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-131 | run existing-attempt dispatch rivet（008-RIVET） | GRIP → PEG | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-132 | run existing-attempt dispatch crack（008-CRACK） | RIVET → FAIL | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-133 | run existing-attempt dispatch split（008-SPLIT） | RIVET → QUIT | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-134 | run existing-attempt dispatch band（008-BAND） | LOOK → 012-E | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1893,7 +1894,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-split.ts#createProductFunctionRunPreparedAttemptSplit`。无 public export。
 - **输入 / 输出：** 十二键 → cancelled handle；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 pre-Host 主链路。
+- **Mock / 消费方：** 组合测试。后继 008-BAND。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-134 run existing-attempt dispatch band（008-BAND）
+
+`WO-ITEM-05-008-BAND` 交付 Application `createProductFunctionRunPreparedAttemptBand`：008-LOOK 后再 012-E。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-band.ts#createProductFunctionRunPreparedAttemptBand`。无 public export。
+- **输入 / 输出：** 一键 → handle + `{headerName:"content-type",headerValue:"application/json"}`；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 clamp `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 persist header。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
