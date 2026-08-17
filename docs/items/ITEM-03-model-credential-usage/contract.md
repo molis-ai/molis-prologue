@@ -1437,7 +1437,7 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/dispatch-route-intent.ts#compileModelDispatchRouteIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-prepare.ts#createModelDispatchRoutePrepare`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → `{phase:"prepare",routeKey,providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** 组合测试。后继 008 route 编排。
+- **Mock / 消费方：** 组合测试。后继 008-ROUTE。
 - **版本：** `1`。origin / Host / execute / 012 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-025 dispatch prepare Port（012-B）

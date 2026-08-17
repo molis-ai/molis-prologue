@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-012` 切片 `03-012-C` / `CTR-ITEM-03-026` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileModelDispatchRouteIntentV1` + Application `createModelDispatchRoutePrepare`。**不覆盖** Host profile、origin/path、`networkRequestDigest`、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-B` / `WO-ITEM-05-008-HALT` `done/accepted` |
-| 直接后继 | 012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-ROUTE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ROUTE.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 012-B prepare + 已冻结 adapter `routeKey` 字面；vendor copy=`0` |
 
 ## 0. Blockers
@@ -86,7 +86,7 @@ factory `{compile}` 须有 `compileModelDispatchRoute`。
 
 **稳定错误：** extra-key / `execute` / compatible / 非法 `providerEffect` `MODEL_INPUT_INVALID`。
 
-**Mock / 消费方：** 组合测试。后继 008 route 编排。
+**Mock / 消费方：** 组合测试。后继 008-ROUTE。
 
 **版本：** `1`。origin / Host / execute / 012 整页进入本切片为 breaking。
 
@@ -109,4 +109,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。012 / 010 / 008 整页保持 blocked。
+页首已 `ready / done`。012 / 010 / 008 整页保持 blocked。

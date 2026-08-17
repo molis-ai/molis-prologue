@@ -939,6 +939,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-113 | run existing-attempt dispatch stop（008-STOP） | TIE → QUIT | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-114 | run existing-attempt dispatch fail（008-FAIL） | SIGHT → fail-preparation | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-115 | run existing-attempt dispatch halt（008-HALT） | TIE → FAIL | extra-key / reconcile | 组合测试 | `1`；execute / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-116 | run existing-attempt dispatch route（008-ROUTE） | SIGHT → 012-C | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1697,6 +1698,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** 组合测试。后继 012-C P0 routeKey。
 - **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-116 run existing-attempt dispatch route（008-ROUTE）
+
+`WO-ITEM-05-008-ROUTE` 交付 Application `createProductFunctionRunPreparedAttemptRoute`：008-SIGHT 后再 012-C。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-route.ts#createProductFunctionRunPreparedAttemptRoute`。无 public export。
+- **输入 / 输出：** `{operationRef,routeKey}` → handle + P0 `routeKey`；execute=0。
+- **稳定错误：** extra-key / compatible `FUNCTION_NOT_EXECUTABLE`；未 stamp `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 persist route。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
 
