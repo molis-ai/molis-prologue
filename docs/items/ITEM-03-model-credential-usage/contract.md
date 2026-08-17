@@ -1467,8 +1467,18 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/ports/network-host.ts#createModelNetworkHostPrepare`。无 public export。
 - **输入 / 输出：** 四键 prepare → 012-F 值；execute 任意 → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** 组合测试。后继 008-DOCK。
+- **Mock / 消费方：** 组合测试。后继 008-DOCK / 010-F。
 - **版本：** `1`。execute 三态 / Host 发网 / origin 进入 JS / 012 整页进入本切片为 breaking。
+
+### CTR-ITEM-03-031 existing-attempt two-stage prepare（010-F）
+
+`WO-ITEM-03-010-F` 交付 Application `createPreparedAttemptNetworkHostPrepare`：010-E 后再 012-H，`providerEffect=0`。不调 Host / 发网。`execute` 不可达。
+
+- **Surface：** `packages/sdk/src/model/application/prepared-attempt-network-host-prepare.ts#createPreparedAttemptNetworkHostPrepare`。无 public export。
+- **输入 / 输出：** `{intent,request,routeKey}` → `{request,requestBodyDigest,profileRef,providerEffect:0}`；execute 任意 → `MODEL_INPUT_INVALID`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** 组合测试。后继不要冻 Host execute。
+- **版本：** `1`。execute 三态 / origin 进入 JS / 010 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action | `ITEM-02` / `ACT-ITEM-02-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 唯一目的 | 冻结 `model.network@1` / 四 command / 四 method / explicit ACL / internal factory，关闭 `BLOCK-03-012-03` 登记半边 |
 | 迁移分类 | `N/A / docs-only owner registration`；不复制 vendor 代码 |
@@ -125,11 +125,11 @@ accepted topology 仍 31/10。未来 03-012 产品 accepted 后目标才是 35/1
 node scripts/check-architecture.mjs --verify-only
 ```
 
-- [ ] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock。
-- [ ] accepted 31/10 与 default16 未被本页改写成新 accepted 拓扑。
-- [ ] capability / 四 command / 四 method / permission set 已是冻结字面量，不再是 candidate。
-- [ ] Host composition = internal factory；无 `PrologueHost` field。
-- [ ] 已一次委托给 WO-ITEM-03-012；`BLOCK-03-012-03` 登记半边可关闭；03-012 页首仍 `incomplete/blocked`。
+- [x] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock。
+- [x] accepted 31/10 与 default16 未被本页改写成新 accepted 拓扑。
+- [x] capability / 四 command / 四 method / permission set 已是冻结字面量，不再是 candidate。
+- [x] Host composition = internal factory；无 `PrologueHost` field。
+- [x] 已一次委托给 WO-ITEM-03-012；`BLOCK-03-012-03` 登记半边可关闭；03-012 页首仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -137,7 +137,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 本页 `ready/ready`，只做 docs-only registration，不写产品。
-2. 主 Session 更新 03-012 `BLOCK-03-012-03` 登记半边，并保持 03-012 `incomplete/blocked`。
+1. 本页已 `ready/done`，只做 docs-only registration，不写产品。
+2. 主 Session 更新 03-012 `BLOCK-03-012-03` 登记半边，并保持 03-012 `incomplete/blocked`。下一主链路 [`WO-ITEM-03-010-F`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-F.md) 已冻 `ready/ready`。
 3. 012-01 execute/三态、012-04 HTTP/TLS、012-08 ledger 关闭前，不得把 03-012 标 ready。
 4. 03-012 accepted 前，accepted topology 数字仍是 31/10。

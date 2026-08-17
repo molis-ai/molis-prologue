@@ -42,6 +42,7 @@
 | 14C | [WO-ITEM-03-010-C](./work-orders/WO-ITEM-03-010-C.md) | `ready` | `done` |
 | 14D | [WO-ITEM-03-010-D](./work-orders/WO-ITEM-03-010-D.md) | `ready` | `done` |
 | 14E | [WO-ITEM-03-010-E](./work-orders/WO-ITEM-03-010-E.md) | `ready` | `done` |
+| 14F | [WO-ITEM-03-010-F](./work-orders/WO-ITEM-03-010-F.md) | `ready` | `ready` |
 | 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
 | 16A | [WO-ITEM-03-012-A](./work-orders/WO-ITEM-03-012-A.md) | `ready` | `done` |
 | 16B | [WO-ITEM-03-012-B](./work-orders/WO-ITEM-03-012-B.md) | `ready` | `done` |
@@ -110,6 +111,8 @@
 
 `WO-ITEM-03-010-E` 已 `ready / done / accepted`：existing-attempt 注入 adapter.prepare，Provider effect=0。focused 5/5，010-D 5/5。不调 Host / execute。010 / 012 / 008 整页仍 blocked。
 
+`WO-ITEM-03-010-F` 设计已冻：010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。010 / 012 / 008 整页仍 blocked。
+
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 
 `WO-ITEM-03-012-A` 已 `ready / done / accepted`：Domain 编译 prepare 阶段 intent，`providerEffect=0`。focused 5/5，010-E 5/5。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
@@ -126,7 +129,7 @@
 
 `WO-ITEM-03-012-H` 已 `ready / done / accepted`：`BLOCK-03-012-01` Contract prepare 半边。两阶段 Port 替换一阶段 `dispatch()`；`prepare` 注入 012-F，`execute` 不可达。focused 6/6，012-F 6/6。不调 Host / 发网。012 / 010 / 008 整页仍 blocked。
 
-`WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：`BLOCK-03-012-01` Contract prepare 半边已由 012-H 关闭，`BLOCK-03-012-05` Contract 半边已由 012-F 关闭，`BLOCK-03-012-03` 登记半边已由 02-018 冻结。WO12-005/006未冻结network enforcement，ITEM-02 产品半边仍无 network 接线，Host execute / 三态 / credential token / Attempt fence / native ledger 仍开。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
+`WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：`BLOCK-03-012-01` Contract prepare 半边已由 012-H 关闭，`BLOCK-03-012-05` Contract 半边已由 012-F 关闭，`BLOCK-03-012-03` 登记半边已由 02-018 关闭。WO12-005/006未冻结network enforcement，ITEM-02 产品半边仍无 network 接线，Host execute / 三态 / credential token / Attempt fence / native ledger 仍开。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
 
 `WO-ITEM-03-013` 已完成P0 immutable usage/cost逐任务审计并写出token与cost分离的closed receipt、frozen pricing与bigint half-up算法、append-once repository/codec、deterministic ref/preimage、terminal binding顺序、crash/response-loss矩阵、FX-008与focused命令，但仍为 `incomplete / blocked`：当前Plan把terminal后append与ITEM-04 terminal原子usage refs写成循环，WO04-004未冻结revision/terminal source，WO06-003只读Admin query不是usage append owner，CTR-005缺time/digest/pricing/codec，WO008无frozen price，ITEM11 estimated observation和one-Attempt ledger也未形成accepted source fixed point。不得把Usage注册成Admin资源、Application direct Store、读取current Model价格、以float/0表示unknown、terminal后回写Attempt或让未绑定receipt进入Budget/query。
 

@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createPreparedAttemptRequestPrepare`：注入 `adapter.prepare`。**不覆盖** execute、Host network、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-D` / `WO-ITEM-05-008-SEAL` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-WIRE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WIRE.md)。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-WIRE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WIRE.md) 已 `done`；下一主链路 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已冻 `ready/ready`。010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 010-D 三键 + 已有 `ProviderAdapter.prepare`；vendor copy=`0` |
 
 ## 0. Blockers

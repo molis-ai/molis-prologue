@@ -274,7 +274,7 @@ Credential authorize、Policy target/effect、ITEM-04 fence和native execute必�
 
 ### 4.4 Native command/wire与ledger target
 
-以下只是ITEM-02 additive amendment需冻结的最小command-specific能力，不得由ACT-012临时发明：
+`WO-ITEM-02-018` 已把下列 capability / command 从 candidate 冻成字面量。产品接线、HTTP/TLS、三态仍不得由 ACT-012 临时发明：
 
 | capability | exact command intent | Provider effect |
 |---|---|---:|
