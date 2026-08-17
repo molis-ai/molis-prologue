@@ -120,7 +120,7 @@
 | 8PROOF | [WO-ITEM-05-008-PROOF](./work-orders/WO-ITEM-05-008-PROOF.md) | `ready` | `done` |
 | 8CLOSE | [WO-ITEM-05-008-CLOSE](./work-orders/WO-ITEM-05-008-CLOSE.md) | `ready` | `done` |
 | 8PREP | [WO-ITEM-05-008-PREP](./work-orders/WO-ITEM-05-008-PREP.md) | `ready` | `done` |
-| 8PRIME | [WO-ITEM-05-008-PRIME](./work-orders/WO-ITEM-05-008-PRIME.md) | `ready` | `ready` |
+| 8PRIME | [WO-ITEM-05-008-PRIME](./work-orders/WO-ITEM-05-008-PRIME.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -308,7 +308,7 @@
 
 `WO-ITEM-05-008-PREP` 已 `ready / done / accepted`：PROOF 后再注入 012-A compile。focused 4/4，PROOF 4/4，012-A 5/5。`providerEffect=0`。不调 Host / execute。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-PRIME` 设计已冻：CLOSE 后再 PREP。一次 persist 交出 handle + `phase=prepare`。`providerEffect=0`。不调 Host / execute。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-PRIME` 已 `ready / done / accepted`：CLOSE 后再 PREP。focused 4/4，CLOSE 4/4，PREP 4/4。一次 persist 交出 handle + `phase=prepare`。`providerEffect=0`。不调 Host / execute。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
