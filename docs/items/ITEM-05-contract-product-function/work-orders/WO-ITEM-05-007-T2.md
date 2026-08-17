@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `writePreparedInputFromContext`：007-Z 五键 + 007-T 后五键 → 一次 007-T 八键。**不覆盖** 改 007-T、007-E 装配、recover/read、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-T` / `WO-ITEM-05-007-H2` `done/accepted` |
-| 直接后继 | 完整 BindingV1 / 007 整页仍 blocked。不得把它们或 04-011 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-N2`](./WO-ITEM-05-007-N2.md) 从 context 调 resolve。05-007 / 03-010 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-Z 五键 + 007-T；vendor copy=`0` |
 
 ## 0. Blockers

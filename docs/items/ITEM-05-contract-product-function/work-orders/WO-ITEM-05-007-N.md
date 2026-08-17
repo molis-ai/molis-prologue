@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `resolveModelForPreparation`：closed 五键 → 一次已有 `resolve()`。**不覆盖** callContext、`recover`、007 整页 |
 | 已完成前置 | `WO-ITEM-03-008` / `WO-ITEM-04-004-F` / `WO-ITEM-05-007-A` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 008 / 04-011 / 03-010 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-N2`](./WO-ITEM-05-007-N2.md) 从 007-Z context 调本页。05-007 整页仍 blocked。不得把它或 008 / 04-011 / 03-010 标 ready |
 | 迁移分类 | `适配复用` 已有 `resolve()`；vendor copy=`0` |
 
 ## 0. Blockers
