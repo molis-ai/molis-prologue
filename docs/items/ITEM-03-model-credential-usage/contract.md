@@ -1430,6 +1430,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-025`。后继 07-009 / 010-A。
 - **版本：** `1`。adapter 求交 / 010 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-023 existing-attempt adapter.prepare（010-E）
+
+`WO-ITEM-03-010-E` 交付 Application `createPreparedAttemptRequestPrepare`：注入 adapter.prepare，Provider effect=0。不调 Host / execute。
+
+- **Surface：** `packages/sdk/src/model/application/prepared-attempt-request-prepare.ts#createPreparedAttemptRequestPrepare`。无 public export。
+- **输入 / 输出：** `{intent,request}` → `{request,requestBodyDigest,providerEffect:0}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** 组合测试。后继 012 prepare / 004 persist。
+- **版本：** `1`。调用 execute / Host / 010 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-022 existing-attempt ModelCall intent（010-D）
 
 `WO-ITEM-03-010-D` 交付 Domain `compilePreparedAttemptModelCallIntentV1`：existing Attempt 闭集 intent，新 Operation/Attempt 计数恒 0。不调 transport。
@@ -1437,7 +1447,7 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/prepared-attempt-model-call.ts#compilePreparedAttemptModelCallIntentV1`。无 public export。
 - **输入 / 输出：** 八键 → `{schemaVersion:1,disposition:"existing_attempt",newOperationCount:0,newAttemptCount:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** focused。后继 008 编排 / 012 transport。
+- **Mock / 消费方：** focused。后继 010-E / 008 编排。
 - **版本：** `1`。调用 execute / 010 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-021 Model message intent codec（009-D）

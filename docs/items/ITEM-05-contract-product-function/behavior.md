@@ -170,7 +170,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-CONFIRM` 已验收：inspect 必须看到 durable `run.attempt` 三键。不得 dispatch。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-SEAL`：RECORD 后再 CONFIRM。一次 persist 交出 handle + attempt。不得 dispatch。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-SEAL` 已验收：RECORD 后再 CONFIRM。一次 persist 交出 handle + attempt。不得 dispatch。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-03-010-E`：existing-attempt 注入 adapter.prepare，Provider effect=0。不得 execute / Host。不得把 010 / 012 / 008 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 

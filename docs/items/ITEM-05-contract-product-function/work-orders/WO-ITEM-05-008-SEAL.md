@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-SEAL` / `CTR-ITEM-05-100` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptSeal`：008-RECORD → 008-CONFIRM。**不覆盖** transport、dispatch、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-RECORD` / `008-CONFIRM` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-03-010-E`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-E.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` RECORD + CONFIRM；vendor copy=`0` |
 
 ## 0. Blockers
@@ -103,4 +103,4 @@ RECORD 失败不 project handle。不自动 dispatch。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-010 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-010 整页保持 blocked。

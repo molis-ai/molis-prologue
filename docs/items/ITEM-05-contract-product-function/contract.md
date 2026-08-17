@@ -1580,7 +1580,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-seal.ts#createProductFunctionRunPreparedAttemptSeal`。无 public export。
 - **输入 / 输出：** 十三键 → CONFIRM handle + `attempt` 三键；operation rev 11。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 fenced `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 transport。
+- **Mock / 消费方：** 组合测试。后继 010-E / transport。
 - **版本：** `1`。dispatch / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-099 run existing-attempt confirm（008-CONFIRM）
