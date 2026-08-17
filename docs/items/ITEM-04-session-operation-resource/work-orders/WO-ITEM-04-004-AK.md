@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recordProductFunctionDispatchRoute`：`prompt_persisted` 上一次 CAS 追加 `record-product-function-dispatch-route`，inspect 投影 `run.route`。**不覆盖** transport、`mark-dispatched`、008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-AJ` / `WO-ITEM-05-008-ROUTE` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-SEAT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SEAT.md)。05-008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-SEAT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SEAT.md) 已 `done`；下一主链路 [`WO-ITEM-04-004-AL`](./WO-ITEM-04-004-AL.md)。05-008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-AJ after-record + 012-C `routeKey`；vendor copy=`0` |
 
 ## 0. Blockers

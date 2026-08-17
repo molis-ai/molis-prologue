@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileModelDispatchRouteAuthIntentV1` + Application `createModelDispatchRouteAuthPrepare`。**不覆盖** Host profile、origin/path、`networkRequestDigest`、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-C` / `WO-ITEM-05-008-SLIP` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-AUTH`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-AUTH.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-AUTH`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-AUTH.md) 已 `done`；下一主链路 [`WO-ITEM-04-004-AL`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AL.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 012-C `routeKey` + adapter 已冻 POST / auth header owner；vendor copy=`0` |
 
 ## 0. Blockers
