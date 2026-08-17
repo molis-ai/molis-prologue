@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `checkDeadline`：closed 三键 → 一次已有 `checkProductFunctionPreparationDeadline()`。**不覆盖** callContext、persist total、007 整页 |
 | 已完成前置 | `WO-ITEM-04-004-T` / `WO-ITEM-05-007-U` `done/accepted` |
-| 直接后继 | 独立切片 [`WO-ITEM-04-004-U`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-U.md) 写入 stage fact payload。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-V2`](./WO-ITEM-05-007-V2.md) 从 007-Z context 调本页。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 已有 004-T；vendor copy=`0` |
 
 ## 0. Blockers

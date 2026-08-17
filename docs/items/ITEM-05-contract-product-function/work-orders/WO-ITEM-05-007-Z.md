@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-Z` / `CTR-ITEM-05-047` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `mintPreparationContext`：closed 四键 → 一次 007-W + 一次 004-AB → `{ sessionRef, operationRef, attemptRef, deadline, signal }`。**不覆盖** phantom symbol own key、改 007-V/R、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-W` / `WO-ITEM-04-004-AB` `done/accepted` |
-| 直接后继 | 用本页 context 调 checkDeadline / recordStage 仍归后继。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-V2`](./WO-ITEM-05-007-V2.md) 从本页 context 调 checkDeadline。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-W + 004-AB；vendor copy=`0` |
 
 ## 0. Blockers
@@ -22,7 +22,9 @@
 | `03` phantom symbol / 007 整页 Port | **out of scope**（007：declaration-only，runtime own key 不存在） |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。源码字符串不得出现 `callContext`。
+**最终验收：`ACCEPT`。** focused 6/6；007-W 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不写 phantom own key。不改 007-V/R。
 
 ## 1. 功能与目标
 

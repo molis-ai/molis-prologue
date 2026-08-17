@@ -60,6 +60,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-W` 已验收 Application `assembleDeadline`：004-Y 三元组 + 007-D → `DeadlineV1`。`deadlineDigest` = `operationDeadlineDigest`。不带 `callContext.signal`。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-Z` 已验收 Application `mintPreparationContext`：四键 → 一次 007-W + 一次 004-AB。外层冻结，`signal` 不 freeze。无 phantom own key。007 整页仍归后继。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。
