@@ -242,7 +242,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-PEG` 已验收：LOOK 后再注入 012-D。官方 method/authScheme 必须等于 durable `run.auth`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-RIVET`：GRIP 后再 PEG。一次 persist 交出 handle + 官方 method/authScheme Port。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-RIVET` 已验收：GRIP 后再 PEG。一次 persist 交出 handle + 官方 method/authScheme Port。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-CRACK`：RIVET 后再 FAIL。一次 persist 交出 failed handle。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
