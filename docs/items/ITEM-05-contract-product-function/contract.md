@@ -966,6 +966,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-140 | run existing-attempt dispatch hem（008-HEM） | FACE → 012-E | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-141 | run existing-attempt dispatch seam（008-SEAM） | FOLD → HEM | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-142 | run existing-attempt dispatch fray（008-FRAY） | SEAM → FAIL | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-143 | run existing-attempt dispatch snag（008-SNAG） | SEAM → QUIT | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1992,7 +1993,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-fray.ts#createProductFunctionRunPreparedAttemptFray`。无 public export。
 - **输入 / 输出：** 十四键 → failed handle；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 cancel after hem。
+- **Mock / 消费方：** 组合测试。后继 008-SNAG。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-143 run existing-attempt dispatch snag（008-SNAG）
+
+`WO-ITEM-05-008-SNAG` 交付 Application `createProductFunctionRunPreparedAttemptSnag`：008-SEAM 后再 008-QUIT。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-snag.ts#createProductFunctionRunPreparedAttemptSnag`。无 public export。
+- **输入 / 输出：** 十三键 → cancelled handle；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 pre-Host 主链路。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
