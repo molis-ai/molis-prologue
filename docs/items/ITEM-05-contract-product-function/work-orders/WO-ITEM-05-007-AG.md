@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingBundleRefsV1`：007-AF 十三必选 ± 可选 validator + `functionBundleRef` + `functionBundleReceiptDigest` + `contractBundleRef` + `contractBundleReceiptDigest` → 一次 007-AF，两 bundle ref 经 `canonicalExactRefBytes(..., "frozen-resource-bundle")`，两 digest 只验语法，两 bundle ref 不得相同。**不覆盖** snapshot/clock/capability、entry 对账、06-008/010、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AF` `done/accepted` |
-| 直接后继 | bundle entry / model / 完整 BindingV1 / 007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AH`](./WO-ITEM-05-007-AH.md) 闭集 `modelResolution`。05-007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AF + exact-ref + §3.5 两 distinct bundle；vendor copy=`0` |
 
 ## 0. Blockers
