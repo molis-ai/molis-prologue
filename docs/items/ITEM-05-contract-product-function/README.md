@@ -139,7 +139,8 @@
 | 8DROP | [WO-ITEM-05-008-DROP](./work-orders/WO-ITEM-05-008-DROP.md) | `ready` | `done` |
 | 8SLIP | [WO-ITEM-05-008-SLIP](./work-orders/WO-ITEM-05-008-SLIP.md) | `ready` | `done` |
 | 8AUTH | [WO-ITEM-05-008-AUTH](./work-orders/WO-ITEM-05-008-AUTH.md) | `ready` | `done` |
-| 8CLAMP | [WO-ITEM-05-008-CLAMP](./work-orders/WO-ITEM-05-008-CLAMP.md) | `ready` | `ready` |
+| 8CLAMP | [WO-ITEM-05-008-CLAMP](./work-orders/WO-ITEM-05-008-CLAMP.md) | `ready` | `done` |
+| 8LOOK | [WO-ITEM-05-008-LOOK](./work-orders/WO-ITEM-05-008-LOOK.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -369,7 +370,9 @@
 
 `WO-ITEM-05-008-AUTH` 已 `ready / done / accepted`：VIEW 后再注入 012-D。focused 4/4，VIEW 4/4，012-D 6/6。一键交出 `method=POST` 与 P0 `authScheme`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-CLAMP` 设计已冻：TACK 后再 004-AL。一次 persist 交出 handle + durable `run.auth`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-CLAMP` 已 `ready / done / accepted`：TACK 后再 004-AL。focused 4/4，TACK 4/4，004-AL 6/6。一次 persist 交出 handle + durable `run.auth`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+
+`WO-ITEM-05-008-LOOK` 设计已冻：inspect 必须看到 durable `run.auth`。execute=0。不发明 origin / digest。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
