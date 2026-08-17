@@ -42,6 +42,7 @@
 | 7I | [WO-ITEM-05-007-I](./work-orders/WO-ITEM-05-007-I.md) | `ready` | `done` |
 | 7J | [WO-ITEM-05-007-J](./work-orders/WO-ITEM-05-007-J.md) | `ready` | `done` |
 | 7K | [WO-ITEM-05-007-K](./work-orders/WO-ITEM-05-007-K.md) | `ready` | `done` |
+| 7K2 | [WO-ITEM-05-007-K2](./work-orders/WO-ITEM-05-007-K2.md) | `ready` | `ready` |
 | 7L | [WO-ITEM-05-007-L](./work-orders/WO-ITEM-05-007-L.md) | `ready` | `done` |
 | 7M | [WO-ITEM-05-007-M](./work-orders/WO-ITEM-05-007-M.md) | `ready` | `done` |
 | 7N | [WO-ITEM-05-007-N](./work-orders/WO-ITEM-05-007-N.md) | `ready` | `done` |
@@ -92,6 +93,8 @@
 `WO-ITEM-05-007-J` 已 `ready / done / accepted`：Application `recoverContractsForPreparation`（无 callContext，一次 Contract `readBundle()`）。focused 5/5，007-I 回归 5/5，007-H 回归 8/8，007-G 回归 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-030`。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-K` 已 `ready / done / accepted`：纯 Domain `digestProductFunctionPreparedCoreV1`（007 §4.7 `preparedFingerprint`）。focused 7/7，007-E 回归 6/6，007-F 回归 6/6，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-031`。不实现 `bindingDigest` / Ports。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-K2` 已冻 `ready / ready`：同 007-K 闭集导出 `preparedCoreBytes` + fingerprint。不改 007-K digest 返回。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-L` 已 `ready / done / accepted`：纯 Domain `digestProductFunctionPreparationBindingV1`（007 §4.7 `bindingDigest`）。focused 6/6，007-K 回归 7/7，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-032`。不实现 binding persist / Ports。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

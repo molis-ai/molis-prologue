@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `digestProductFunctionPreparedCoreV1`：闭集十九必选键 + 可选 `outputSemanticValidatorDescriptorCanonicalBytes` → `preparedFingerprint`。**不覆盖** `bindingDigest`、Ports、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-E` / `007-F` / `WO-ITEM-02-017` `done/accepted`。本刀不改它们的产品文件 |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 008 / 04-011 / 06-008 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-K2`](./WO-ITEM-05-007-K2.md) 导出 `preparedCoreBytes`。05-007 整页仍 blocked。不得把它或 008 / 04-011 / 06-008 标 ready |
 | 迁移分类 | `全新实现` 已冻结预像；vendor copy=`0` |
 
 ## 0. Blockers
