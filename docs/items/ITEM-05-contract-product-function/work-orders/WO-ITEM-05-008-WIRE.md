@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-WIRE` / `CTR-ITEM-05-101` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptWire`：008-CONFIRM → 010-E。**不覆盖** execute、Host、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-SEAL` / `008-CONFIRM` / `WO-ITEM-03-010-E` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-04-004-AI`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AI.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` CONFIRM + 010-E；vendor copy=`0` |
 
 ## 0. Blockers
@@ -105,4 +105,4 @@ CONFIRM 失败不 prepare。不自动 execute。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-010 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-010 整页保持 blocked。

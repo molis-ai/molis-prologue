@@ -174,7 +174,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-03-010-E` 已验收：existing-attempt 注入 adapter.prepare，Provider effect=0。不得 execute / Host。不得把 010 / 012 / 008 整页标 ready。
 
-`WO-ITEM-05-008-WIRE`：CONFIRM 后再注入 010-E prepare。Provider effect=0。不得 execute / Host。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-WIRE` 已验收：CONFIRM 后再注入 010-E prepare。Provider effect=0。不得 execute / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-04-004-AI`：`prompt_persisted` 后记下 `requestBodyDigest`。不改 run.stage。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
