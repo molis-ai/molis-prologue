@@ -194,7 +194,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-STAMP` 已验收：008-PRIME 后再调 004-AJ。inspect `run.prepare` 两键。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-SIGHT`：inspect 必须看到 durable `run.prepare` 两键。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-SIGHT` 已验收：inspect 必须看到 durable `run.prepare` 两键。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-LOCK`：STAMP 后再 SIGHT。一次 persist 交出 handle + `run.prepare`。不得 Host / execute。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 

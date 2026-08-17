@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptStamp`：008-PRIME → 004-AJ。**不覆盖** Host execute、012 整页 |
 | 已完成前置 | `WO-ITEM-05-008-PRIME` / `WO-ITEM-04-004-AJ` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-SIGHT`](./WO-ITEM-05-008-SIGHT.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-SIGHT`](./WO-ITEM-05-008-SIGHT.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-LOCK`](./WO-ITEM-05-008-LOCK.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` PRIME + 004-AJ；vendor copy=`0` |
 
 ## 0. Blockers
