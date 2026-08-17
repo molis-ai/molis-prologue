@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingFreezeEntriesV1`：007-AJ 键 + `functionEntries` + `contractEntries` → 一次 007-AJ + 一次 06-005-C。**不覆盖** persist、receiptDigest、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AJ` / `WO-ITEM-06-005-C` `done/accepted` |
-| 直接后继 | persist / bundle snapshot / 完整 BindingV1 / 007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-ORCH`](./WO-ITEM-05-007-ORCH.md) 组合已有 Ports。persist / bundle snapshot / 完整 BindingV1 / 007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AJ + 06-005-C；vendor copy=`0` |
 
 ## 0. Blockers

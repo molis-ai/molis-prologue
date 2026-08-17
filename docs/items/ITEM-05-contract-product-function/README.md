@@ -12,6 +12,8 @@
 
 按下表顺序推进。`ready` 只表示逐任务技术设计完整；只有执行状态也为 `ready` 时才允许写代码。
 
+已停止继续拆 `WO-ITEM-05-007` 单函数微 WO。后续只在能独立交付可观察行为、拥有稳定 Contract、包含组合测试并通过架构门时新建 WO；内部函数拆分留在同一 WO。父级组合验收见 `packages/sdk/test/item-05/prepare-pipeline.test.ts`（begin → stage → Store/CAS → freeze persist → binding → recovery）。007 整页仍 `incomplete/blocked`。
+
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-05-001](./work-orders/WO-ITEM-05-001.md) | `ready` | `done` |
@@ -82,6 +84,7 @@
 | 7AI | [WO-ITEM-05-007-AI](./work-orders/WO-ITEM-05-007-AI.md) | `ready` | `done` |
 | 7AJ | [WO-ITEM-05-007-AJ](./work-orders/WO-ITEM-05-007-AJ.md) | `ready` | `done` |
 | 7AK | [WO-ITEM-05-007-AK](./work-orders/WO-ITEM-05-007-AK.md) | `ready` | `done` |
+| 7ORCH | [WO-ITEM-05-007-ORCH](./work-orders/WO-ITEM-05-007-ORCH.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -186,6 +189,8 @@
 `WO-ITEM-05-007-AJ` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingClaimedDigestsV1`（007-AI + 三串 claimed digest 语法闸）。focused 5/5，007-AI 5/5，007-AH 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-071`。不重算 007-B/K/L。不得把 007 / 06-008 / 06-010 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-AK` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingFreezeEntriesV1`（007-AJ + 声称 1+2 entries → 一次 06-005-C）。focused 5/5，007-AJ 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-072`。不打开 FrozenResourceReceipt。不得把 007 / 06-008 / 06-010 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-ORCH` 已 `ready / done / accepted`：source→public 映射 + Application `createProductFunctionPrepare` 组合 begin/freeze/write/model/finalize/inspect。focused 5/5，组合 4/4，architecture 绿。不是单函数微 WO。007 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
