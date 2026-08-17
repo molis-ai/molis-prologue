@@ -63,6 +63,7 @@
 | 7T | [WO-ITEM-05-007-T](./work-orders/WO-ITEM-05-007-T.md) | `ready` | `done` |
 | 7T2 | [WO-ITEM-05-007-T2](./work-orders/WO-ITEM-05-007-T2.md) | `ready` | `done` |
 | 7U | [WO-ITEM-05-007-U](./work-orders/WO-ITEM-05-007-U.md) | `ready` | `done` |
+| 7U2 | [WO-ITEM-05-007-U2](./work-orders/WO-ITEM-05-007-U2.md) | `ready` | `ready` |
 | 7V | [WO-ITEM-05-007-V](./work-orders/WO-ITEM-05-007-V.md) | `ready` | `done` |
 | 7V2 | [WO-ITEM-05-007-V2](./work-orders/WO-ITEM-05-007-V2.md) | `ready` | `done` |
 | 7W | [WO-ITEM-05-007-W](./work-orders/WO-ITEM-05-007-W.md) | `ready` | `done` |
@@ -147,6 +148,8 @@
 `WO-ITEM-05-007-T2` 已 `ready / done / accepted`：Application `writePreparedInputFromContext`（007-Z 五键 + 007-T 后五键 → 一次 007-T 八键）。focused 5/5，007-T 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-056`。不改 007-T 八键。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-U` 已 `ready / done / accepted`：Application `recoverPreparedInputForPreparation`（无 callContext，一次已有 04-007-I）。focused 5/5，007-T 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-041`。不读正文，不装配 007-E。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-U2` 已冻 `ready / ready`：007-Z 五键 + 007-U 后两键 → 一次 007-U 五键。不改 007-U。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
