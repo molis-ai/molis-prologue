@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `compileProductFunctionPrepareFreezePlanV1`：闭集六键 → Function 1 entry + Contract 2 sorted distinct entries。**不覆盖** freeze persist、two-pass、capability digest、008 / 010 整页 |
 | 已完成前置 | `WO-ITEM-06-005` / `004-B` `done/accepted`。本刀不改 `freeze-service.ts` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 008 / 010 / 04-011 / 12-009 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-06-005-C`](./WO-ITEM-06-005-C.md) 对账声称 1+2 entries。05-007 / 008 / 010 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `全新实现` 已写死 1+2 组合；vendor copy=`0` |
 
 ## 0. Blockers
