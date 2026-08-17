@@ -1968,7 +1968,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Surface：** `packages/sdk/src/session/application/operation-service.ts#recordProductFunctionDispatchHeader`。无 public export。
 - **输入 / 输出：** 六键 → mutation receipt；inspect `run.header` 三键。
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** focused `FX-ITEM-04-077`。后继 008 persist header。
+- **Mock / 消费方：** focused `FX-ITEM-04-077`。后继 008-WRAP。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
 ### CTR-ITEM-04-062 Product Function existing-attempt persist（004-AH）

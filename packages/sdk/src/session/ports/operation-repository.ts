@@ -56,6 +56,7 @@ export type OperationCommandKindV1 =
   | "record-product-function-dispatch-prepare"
   | "record-product-function-dispatch-route"
   | "record-product-function-dispatch-auth"
+  | "record-product-function-dispatch-header"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -149,6 +150,13 @@ export interface ProductFunctionDispatchAuthPayloadV1 {
   readonly providerEffect: 0;
 }
 
+export interface ProductFunctionDispatchHeaderPayloadV1 {
+  readonly expectedStage: "prompt_persisted";
+  readonly headerName: "content-type";
+  readonly headerValue: "application/json";
+  readonly providerEffect: 0;
+}
+
 export interface ProductFunctionBuilderFencePayloadV1 {
   readonly expectedStage: "run_reserved";
   readonly fact: ProductFunctionBuilderInvocationFactV1;
@@ -181,7 +189,8 @@ export type OperationCommandFactPayloadV1 =
   | ProductFunctionPreparedRequestPayloadV1
   | ProductFunctionDispatchPreparePayloadV1
   | ProductFunctionDispatchRoutePayloadV1
-  | ProductFunctionDispatchAuthPayloadV1;
+  | ProductFunctionDispatchAuthPayloadV1
+  | ProductFunctionDispatchHeaderPayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -258,6 +267,7 @@ const COMMAND_KINDS = Object.freeze([
   "record-product-function-dispatch-prepare",
   "record-product-function-dispatch-route",
   "record-product-function-dispatch-auth",
+  "record-product-function-dispatch-header",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -790,6 +800,36 @@ function copyDispatchAuthPayload(
   });
 }
 
+function copyDispatchHeaderPayload(
+  input: unknown,
+): ProductFunctionDispatchHeaderPayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "expectedStage",
+    "headerName",
+    "headerValue",
+    "providerEffect",
+  ]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const headerName = snapshotValue(snapshot, "headerName");
+  const headerValue = snapshotValue(snapshot, "headerValue");
+  const providerEffect = snapshotValue(snapshot, "providerEffect");
+  if (
+    expectedStage !== "prompt_persisted" ||
+    headerName !== "content-type" ||
+    headerValue !== "application/json" ||
+    providerEffect !== 0
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    expectedStage: "prompt_persisted" as const,
+    headerName: "content-type" as const,
+    headerValue: "application/json" as const,
+    providerEffect: 0 as const,
+  });
+}
+
 function copyDispatchPreparePayload(
   input: unknown,
 ): ProductFunctionDispatchPreparePayloadV1 | undefined {
@@ -829,7 +869,8 @@ function copyCommandFactPayload(
     copyPreparedRequestPayload(input) ??
     copyDispatchPreparePayload(input) ??
     copyDispatchRoutePayload(input) ??
-    copyDispatchAuthPayload(input);
+    copyDispatchAuthPayload(input) ??
+    copyDispatchHeaderPayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {
