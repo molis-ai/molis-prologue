@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptBand`：008-LOOK → 012-E。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-LOOK` / `WO-ITEM-03-012-E` `done/accepted` |
-| 直接后继 | [`WO-ITEM-04-004-AM`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AM.md)、[`WO-ITEM-05-008-WRAP`](./WO-ITEM-05-008-WRAP.md)、[`WO-ITEM-05-008-FACE`](./WO-ITEM-05-008-FACE.md)、[`WO-ITEM-05-008-FOLD`](./WO-ITEM-05-008-FOLD.md)、[`WO-ITEM-05-008-TEAR`](./WO-ITEM-05-008-TEAR.md)、[`WO-ITEM-05-008-RIP`](./WO-ITEM-05-008-RIP.md)、[`WO-ITEM-05-008-HEM`](./WO-ITEM-05-008-HEM.md)、[`WO-ITEM-05-008-SEAM`](./WO-ITEM-05-008-SEAM.md) 与 [`WO-ITEM-05-008-FRAY`](./WO-ITEM-05-008-FRAY.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-SNAG`](./WO-ITEM-05-008-SNAG.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-04-004-AM`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AM.md)、[`WO-ITEM-05-008-WRAP`](./WO-ITEM-05-008-WRAP.md)、[`WO-ITEM-05-008-FACE`](./WO-ITEM-05-008-FACE.md)、[`WO-ITEM-05-008-FOLD`](./WO-ITEM-05-008-FOLD.md)、[`WO-ITEM-05-008-TEAR`](./WO-ITEM-05-008-TEAR.md)、[`WO-ITEM-05-008-RIP`](./WO-ITEM-05-008-RIP.md)、[`WO-ITEM-05-008-HEM`](./WO-ITEM-05-008-HEM.md)、[`WO-ITEM-05-008-SEAM`](./WO-ITEM-05-008-SEAM.md)、[`WO-ITEM-05-008-FRAY`](./WO-ITEM-05-008-FRAY.md) 与 [`WO-ITEM-05-008-SNAG`](./WO-ITEM-05-008-SNAG.md) 已 `done`；下一主链路 [`WO-ITEM-04-004-AN`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AN.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` LOOK + 012-E；vendor copy=`0` |
 
 ## 0. Blockers
