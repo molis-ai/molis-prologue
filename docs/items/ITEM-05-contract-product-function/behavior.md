@@ -86,6 +86,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-AB` 已验收 Domain `verifyProductFunctionPreparationBindingInputValidationV1`：007-AA + valid 十二键 `inputValidationReceipt` 对账 `valueFingerprint` / 字节数。不重算 WO-002 digest。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-AC` 已验收 Domain `verifyProductFunctionPreparationBindingPromptBuilderV1`：007-AB 五键 + `promptBuilder` → 一次 005 `compilePromptBuilderDescriptorV1`。syntax error 映射 `CONTRACT_MISMATCH`。不调用 `promptBuilderBindingFingerprintV1`。007 整页仍归后继。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。
