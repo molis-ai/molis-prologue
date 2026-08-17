@@ -122,6 +122,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-PUT`：BIND 接续后一次 L2 + COMPILE + 004-AC。inspect.binding.object 与 digest 对齐。不得把 007 / 008 / 04-011 整页标 ready。
 
+`WO-ITEM-05-007-HALT`：prepared stage 一次 cancel；之后 persist 只读 `FUNCTION_CANCELLED`，已提交 freeze 不重放。ready 上 halt 零写。不得把 007 / 008 / 04-011 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。

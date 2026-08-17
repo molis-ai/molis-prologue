@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionPrepareBindPersist`：007-BIND 控制序，finalize 一次 L2 + 一次 COMPILE + 一次 004-AC。**不覆盖** 改 004-P、007/008/04-011 整页 |
 | 已完成前置 | `WO-ITEM-05-007-BIND` / `007-PROJ` / `007-COMPILE` / `WO-ITEM-04-004-AC` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-007-HALT`](./WO-ITEM-05-007-HALT.md)。007 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` BIND + COMPILE + 004-AC；vendor copy=`0` |
 
 ## 0. Blockers
