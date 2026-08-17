@@ -16,6 +16,8 @@ import type {
   RuntimeIdentity,
 } from "../../kernel/identity.js";
 import type { SessionSnapshot } from "../domain/session.js";
+
+export type { SessionSnapshot } from "../domain/session.js";
 import type { SessionEffectsPort } from "../ports/session-effects.js";
 import type {
   SessionCommandEnvelope,

@@ -222,7 +222,7 @@ describe("WO-ITEM-27-008-A source", () => {
       "utf8",
     );
     const adapterSource = readFileSync(
-      "packages/sdk/src/app-data/adapters/memory-app-data-commit-port.ts",
+      "packages/sdk/src/app-data/application/memory-app-data-commit-port.ts",
       "utf8",
     );
     expect(adapterSource).toContain('hostAdapter: "unavailable"');

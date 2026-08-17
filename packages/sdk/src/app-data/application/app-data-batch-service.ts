@@ -1,8 +1,8 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { AtomicStorePort, ClockPort, StoreCommitReceipt } from "../../host/contract.js";
-import { createRuntimeHostError } from "../../host/errors.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
-import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/domain/compiled-schema-validation.js";
+import type { AtomicStorePort, ClockPort, StoreCommitReceipt } from "../../kernel/store.js";
+import { createRuntimeHostError } from "../../kernel/runtime-error.js";
+import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
+import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/public/compiled-schema-validation.js";
 import { sha256Digest } from "../../kernel/sha256.js";
 import { parseExactRef } from "../domain/collection.js";
 import {

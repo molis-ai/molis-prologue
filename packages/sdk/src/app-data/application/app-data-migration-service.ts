@@ -1,8 +1,8 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { AtomicStorePort, ClockPort } from "../../host/contract.js";
+import type { AtomicStorePort, ClockPort } from "../../kernel/store.js";
 import type { ExecutableAttachmentRegistry } from "../../kernel/admin/attachment-registry.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
-import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/domain/compiled-schema-validation.js";
+import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
+import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/public/compiled-schema-validation.js";
 import {
   ownersEqual,
   parseExactRef,
@@ -26,7 +26,7 @@ import {
   type AppDataRevision,
   type AppDataSchemaVersion,
 } from "../domain/errors.js";
-import type { AppDataCollectionCallbackV1 } from "../admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../ports/admin-registration.js";
 import {
   APP_DATA_SCHEMA_COMPILE_LIMITS_V1,
   type AppDataCollectionApplicationSnapshotV1,

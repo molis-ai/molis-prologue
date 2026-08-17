@@ -1,7 +1,7 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
 import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
-import type { ProductFunctionPreparationDeadlineCheckReceipt } from "../../session/application/operation-service.js";
+import type { ProductFunctionPreparationDeadlineCheckReceipt } from "../../session/public/preparation-receipts.js";
 
 export interface ProductFunctionPrepareDeadlineCheckPort {
   checkDeadline(input: unknown): Promise<ProductFunctionPreparationDeadlineCheckReceipt>;

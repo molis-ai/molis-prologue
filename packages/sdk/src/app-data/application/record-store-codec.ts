@@ -1,5 +1,5 @@
 import type { ExactRef } from "../../kernel/identity.js";
-import type { CanonicalStoreCodec } from "../../host/contract.js";
+import type { CanonicalStoreCodec } from "../../kernel/store.js";
 import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
 import { sha256Digest } from "../../kernel/sha256.js";
 import {

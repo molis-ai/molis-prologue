@@ -1,6 +1,6 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { PreparedInputRecoverReceipt } from "../../session/application/resource-service.js";
+import type { PreparedInputRecoverReceipt } from "../../session/public/preparation-receipts.js";
 
 export interface ProductFunctionPrepareInputRecoverPort {
   recoverPreparedInputForPreparation(input: unknown): Promise<PreparedInputRecoverReceipt>;

@@ -117,6 +117,6 @@ AppData application 写路径 `getLive` 扫尾已完成（003/004/005/006/007）
 
 `WO-ITEM-27-008-A` 已 `done/accepted`：Memory-only `AppDataCommitPort` 门面。focused 7/7，003/005/006 回归 49/49。review Blocker/P1=`0/0`。`hostAdapter==="unavailable"`。不把 008/009 整页标 ready。
 
-`WO-ITEM-27-009-D` 已 `done/accepted`：module 可选装配 008-A Memory commit。focused 6/6，009-A/B/C 回归 12/12。review Blocker/P1=`0/0`。缺省六键不变；`memoryCommit:true` 后七键 `commit`，`hostAdapter==="unavailable"`。不把 008/009 整页标 ready。
+`WO-ITEM-27-009-D` 已 `done/accepted`：module 可选装配 008-A Memory commit。focused 6/6，009-A/B/C 回归 12/12。review Blocker/P1=`0/0`。缺省六键不变；`memoryCommit:true` 后七键 `commit`，`hostAdapter==="unavailable"`。架构纠偏：`createMemoryAppDataCommitPort` 的实现迁到 `application/`（application 门面），`adapters/` 只保留 re-export。不把 008/009 整页标 ready。
 
 008 / 009 / 010 / 011 仍 blocked。`WO-ITEM-27-008` 精确 blocker 已写入 WO 页：等 12-005 / `app-data@1`，不得把 Memory-only 冒充本 ACT。

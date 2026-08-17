@@ -1,7 +1,7 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { AtomicStorePort, StoredEnvelope } from "../../host/contract.js";
+import type { AtomicStorePort, StoredEnvelope } from "../../kernel/store.js";
 import { sha256Digest } from "../../kernel/sha256.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
+import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
 import { parseExactRef } from "../domain/collection.js";
 import type { AppDataRecordEnvelopeV1 } from "../domain/record.js";
 import {

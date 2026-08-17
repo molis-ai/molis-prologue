@@ -1,6 +1,6 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { ModelResolutionReceiptV1 } from "../../model/domain/resolution.js";
+import type { ModelResolutionReceiptV1 } from "../../model/public/resolution.js";
 
 export interface ProductFunctionPrepareModelResolvePort {
   resolveModel(input: unknown): Promise<ModelResolutionReceiptV1>;

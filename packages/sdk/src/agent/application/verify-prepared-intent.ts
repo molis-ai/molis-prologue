@@ -2,7 +2,7 @@ import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
 import { validateExactRef } from "../../kernel/admin/exact-ref.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";
-import type { ClockPort } from "../../host/contract.js";
+import type { ClockPort } from "../../kernel/store.js";
 import type { PreparedSkillIntent } from "../domain/start-input.js";
 
 const UTF8 = new TextEncoder();

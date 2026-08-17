@@ -1,6 +1,6 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { OperationMutationReceipt } from "../../session/application/operation-service.js";
+import type { OperationMutationReceipt } from "../../session/public/preparation-receipts.js";
 
 export interface ProductFunctionPrepareCancelPort {
   cancelPreparation(input: unknown): Promise<OperationMutationReceipt>;

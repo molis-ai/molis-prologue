@@ -4,10 +4,10 @@ import type {
   CanonicalStoreCodec,
   ClockPort,
   StoredEnvelope,
-} from "../../host/contract.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
+} from "../../kernel/store.js";
+import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
 import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
-import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/domain/compiled-schema-validation.js";
+import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/public/compiled-schema-validation.js";
 import {
   APP_DATA_PROJECTION_ENCODING_LIMITS_V1,
   parseExactRef,

@@ -12,6 +12,11 @@ import type {
   ResourceReferenceTxnPort,
 } from "../../storage/resource-reference-txn.js";
 
+export type {
+  ResourceReferenceTxnError,
+  ResourceReferenceTxnPort,
+} from "../../storage/resource-reference-txn.js";
+
 export type ResourceUsePurposeV1 =
   | "model-input"
   | "function-input"

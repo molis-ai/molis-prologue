@@ -1,8 +1,8 @@
-import type { AtomicStorePort, ClockPort } from "../../host/contract.js";
-import { createRuntimeHostError } from "../../host/errors.js";
+import type { AtomicStorePort, ClockPort } from "../../kernel/store.js";
+import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import type { OwnerScope } from "../../kernel/identity.js";
 import type { ExecutableAttachmentRegistry } from "../../kernel/admin/attachment-registry.js";
-import type { AppDataCollectionCallbackV1 } from "../admin-registration.js";
+import type { AppDataCollectionCallbackV1 } from "../ports/admin-registration.js";
 import {
   createAppDataCollectionRegistryService,
   type AppDataCollectionRegistryServiceV1,
@@ -34,7 +34,7 @@ import {
   type AppDataSecureRecordCommitDepsV1,
   type AppDataSecureRecordCommitServiceV1,
 } from "./secure-record-commit-service.js";
-import { createMemoryAppDataCommitPort } from "../adapters/memory-app-data-commit-port.js";
+import { createMemoryAppDataCommitPort } from "./memory-app-data-commit-port.js";
 import type { AppDataCommitPortV1 } from "../ports/app-data-commit-port.js";
 
 export interface AppDataApplicationModuleDepsV1 {

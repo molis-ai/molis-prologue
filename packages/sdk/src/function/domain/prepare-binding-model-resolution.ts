@@ -1,8 +1,32 @@
+import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
 import { verifyProductFunctionPreparationBindingBundleRefsV1 } from "./prepare-binding-bundle-refs.js";
-import { parseModelResolutionReceipt } from "../../model/domain/resolution.js";
-import type { ModelResolutionReceiptV1 } from "../../model/domain/resolution.js";
 import type { ContractSemanticValidatorDescriptor } from "./contract.js";
 import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
+
+export type ProductFunctionPreparationModelResolutionV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly sessionRef: Readonly<{ readonly kind: "session"; readonly id: string; readonly revision: number }>;
+  readonly operationRef: Readonly<{ readonly kind: "operation"; readonly id: string; readonly revision: number }>;
+  readonly source: "exact" | "purpose_binding";
+  readonly modelRef: Readonly<{ readonly kind: "model"; readonly id: string; readonly revision: number }>;
+  readonly modelFingerprint: `sha256:${string}`;
+  readonly providerId: string;
+  readonly credentialRef: Readonly<{ readonly kind: "credential"; readonly id: string; readonly revision: number }>;
+  readonly adapterRef: Readonly<{ readonly kind: "provider-adapter"; readonly id: string; readonly revision: number }>;
+  readonly adapterDescriptorDigest: `sha256:${string}`;
+  readonly providerModelName: string;
+  readonly capabilityRequirementDigest: `sha256:${string}`;
+  readonly capabilityFingerprint: `sha256:${string}`;
+  readonly frozenBundleRef: Readonly<{ readonly kind: "frozen-resource-bundle"; readonly id: string; readonly revision: number }>;
+  readonly frozenBundleReceiptDigest: `sha256:${string}`;
+  readonly purposeBinding?: Readonly<{
+    readonly purpose: string;
+    readonly catalogRef: Readonly<{ readonly kind: "model"; readonly id: string; readonly revision: number }>;
+    readonly catalogFingerprint: `sha256:${string}`;
+    readonly bindingFingerprint: `sha256:${string}`;
+  }>;
+  readonly receiptDigest: `sha256:${string}`;
+}>;
 
 export type ProductFunctionPreparationBindingModelResolutionValueV1 = Readonly<{
   readonly inputResource: Readonly<{
@@ -45,7 +69,7 @@ export type ProductFunctionPreparationBindingModelResolutionValueV1 = Readonly<{
   readonly functionBundleReceiptDigest: `sha256:${string}`;
   readonly contractBundleRef: Readonly<{ readonly kind: "frozen-resource-bundle"; readonly id: string; readonly revision: number }>;
   readonly contractBundleReceiptDigest: `sha256:${string}`;
-  readonly modelResolution: ModelResolutionReceiptV1;
+  readonly modelResolution: ProductFunctionPreparationModelResolutionV1;
 }>;
 
 export type ProductFunctionPreparationBindingModelResolutionResultV1 =
@@ -107,6 +131,7 @@ function readClosedOptional(
   input: unknown,
   required: readonly string[],
   optional: readonly string[],
+  forbidden: readonly string[] = FORBIDDEN,
 ): ReadonlyMap<string, unknown> | undefined {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
   try {
@@ -114,7 +139,7 @@ function readClosedOptional(
     const allow = new Set<string>([...required, ...optional]);
     const values = new Map<string, unknown>();
     for (const key of Reflect.ownKeys(input)) {
-      if (typeof key !== "string" || !allow.has(key) || (FORBIDDEN as readonly string[]).includes(key)) {
+      if (typeof key !== "string" || !allow.has(key) || forbidden.includes(key)) {
         return undefined;
       }
       const descriptor = Object.getOwnPropertyDescriptor(input, key);
@@ -136,16 +161,152 @@ function readClosedOptional(
   }
 }
 
-function isModelInputInvalid(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
+const RECEIPT_REQUIRED = Object.freeze([
+  "schemaVersion",
+  "sessionRef",
+  "operationRef",
+  "source",
+  "modelRef",
+  "modelFingerprint",
+  "providerId",
+  "credentialRef",
+  "adapterRef",
+  "adapterDescriptorDigest",
+  "providerModelName",
+  "capabilityRequirementDigest",
+  "capabilityFingerprint",
+  "frozenBundleRef",
+  "frozenBundleReceiptDigest",
+  "receiptDigest",
+] as const);
+const RECEIPT_OPTIONAL = Object.freeze(["purposeBinding"] as const);
+const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
+
+function copyRef<K extends "session" | "operation" | "model" | "credential" | "provider-adapter" | "frozen-resource-bundle">(
+  input: unknown,
+  kind: K,
+): Readonly<{ readonly kind: K; readonly id: string; readonly revision: number }> | undefined {
   try {
-    const code = Object.getOwnPropertyDescriptor(error, "code");
-    return code !== undefined &&
-      Object.prototype.hasOwnProperty.call(code, "value") &&
-      code.value === "MODEL_INPUT_INVALID";
+    canonicalExactRefBytes(input as never, kind);
   } catch {
-    return false;
+    return undefined;
   }
+  const snapshot = input as { readonly kind: K; readonly id: string; readonly revision: number };
+  return Object.freeze({ kind, id: snapshot.id, revision: snapshot.revision });
+}
+
+function readBindingModelResolution(input: unknown): ProductFunctionPreparationModelResolutionV1 | undefined {
+  const values = readClosedOptional(input, RECEIPT_REQUIRED, RECEIPT_OPTIONAL, Object.freeze([]));
+  if (!values) return undefined;
+  if (values.get("schemaVersion") !== 1) return undefined;
+  const source = values.get("source");
+  if (source !== "exact" && source !== "purpose_binding") return undefined;
+  const hasPurpose = values.has("purposeBinding");
+  if (source === "exact" && hasPurpose) return undefined;
+  if (source === "purpose_binding" && !hasPurpose) return undefined;
+  const sessionRef = copyRef(values.get("sessionRef"), "session");
+  const operationRef = copyRef(values.get("operationRef"), "operation");
+  const modelRef = copyRef(values.get("modelRef"), "model");
+  const credentialRef = copyRef(values.get("credentialRef"), "credential");
+  const adapterRef = copyRef(values.get("adapterRef"), "provider-adapter");
+  const frozenBundleRef = copyRef(values.get("frozenBundleRef"), "frozen-resource-bundle");
+  const modelFingerprint = values.get("modelFingerprint");
+  const adapterDescriptorDigest = values.get("adapterDescriptorDigest");
+  const capabilityRequirementDigest = values.get("capabilityRequirementDigest");
+  const capabilityFingerprint = values.get("capabilityFingerprint");
+  const frozenBundleReceiptDigest = values.get("frozenBundleReceiptDigest");
+  const receiptDigest = values.get("receiptDigest");
+  const providerId = values.get("providerId");
+  const providerModelName = values.get("providerModelName");
+  if (
+    sessionRef === undefined ||
+    operationRef === undefined ||
+    modelRef === undefined ||
+    credentialRef === undefined ||
+    adapterRef === undefined ||
+    frozenBundleRef === undefined ||
+    typeof providerId !== "string" ||
+    typeof providerModelName !== "string" ||
+    typeof modelFingerprint !== "string" ||
+    !DIGEST_PATTERN.test(modelFingerprint) ||
+    typeof adapterDescriptorDigest !== "string" ||
+    !DIGEST_PATTERN.test(adapterDescriptorDigest) ||
+    typeof capabilityRequirementDigest !== "string" ||
+    !DIGEST_PATTERN.test(capabilityRequirementDigest) ||
+    typeof capabilityFingerprint !== "string" ||
+    !DIGEST_PATTERN.test(capabilityFingerprint) ||
+    typeof frozenBundleReceiptDigest !== "string" ||
+    !DIGEST_PATTERN.test(frozenBundleReceiptDigest) ||
+    typeof receiptDigest !== "string" ||
+    !DIGEST_PATTERN.test(receiptDigest)
+  ) {
+    return undefined;
+  }
+  const result: {
+    schemaVersion: 1;
+    sessionRef: typeof sessionRef;
+    operationRef: typeof operationRef;
+    source: "exact" | "purpose_binding";
+    modelRef: typeof modelRef;
+    modelFingerprint: `sha256:${string}`;
+    providerId: string;
+    credentialRef: typeof credentialRef;
+    adapterRef: typeof adapterRef;
+    adapterDescriptorDigest: `sha256:${string}`;
+    providerModelName: string;
+    capabilityRequirementDigest: `sha256:${string}`;
+    capabilityFingerprint: `sha256:${string}`;
+    frozenBundleRef: typeof frozenBundleRef;
+    frozenBundleReceiptDigest: `sha256:${string}`;
+    purposeBinding?: ProductFunctionPreparationModelResolutionV1["purposeBinding"];
+    receiptDigest: `sha256:${string}`;
+  } = {
+    schemaVersion: 1,
+    sessionRef,
+    operationRef,
+    source,
+    modelRef,
+    modelFingerprint: modelFingerprint as `sha256:${string}`,
+    providerId,
+    credentialRef,
+    adapterRef,
+    adapterDescriptorDigest: adapterDescriptorDigest as `sha256:${string}`,
+    providerModelName,
+    capabilityRequirementDigest: capabilityRequirementDigest as `sha256:${string}`,
+    capabilityFingerprint: capabilityFingerprint as `sha256:${string}`,
+    frozenBundleRef,
+    frozenBundleReceiptDigest: frozenBundleReceiptDigest as `sha256:${string}`,
+    receiptDigest: receiptDigest as `sha256:${string}`,
+  };
+  if (hasPurpose) {
+    const purposeValues = readClosedOptional(
+      values.get("purposeBinding"),
+      Object.freeze(["purpose", "catalogRef", "catalogFingerprint", "bindingFingerprint"]),
+      Object.freeze([]),
+    );
+    if (!purposeValues) return undefined;
+    const purpose = purposeValues.get("purpose");
+    const catalogRef = copyRef(purposeValues.get("catalogRef"), "model");
+    const catalogFingerprint = purposeValues.get("catalogFingerprint");
+    const bindingFingerprint = purposeValues.get("bindingFingerprint");
+    if (
+      typeof purpose !== "string" ||
+      catalogRef === undefined ||
+      typeof catalogFingerprint !== "string" ||
+      !DIGEST_PATTERN.test(catalogFingerprint) ||
+      typeof bindingFingerprint !== "string" ||
+      !DIGEST_PATTERN.test(bindingFingerprint)
+    ) {
+      return undefined;
+    }
+    result.purposeBinding = Object.freeze({
+      purpose,
+      catalogRef,
+      catalogFingerprint: catalogFingerprint as `sha256:${string}`,
+      bindingFingerprint: bindingFingerprint as `sha256:${string}`,
+    });
+  }
+  return Object.freeze(result);
 }
 
 function sameRef(
@@ -204,18 +365,11 @@ export function verifyProductFunctionPreparationBindingModelResolutionV1(
     }
     const verified = verifyProductFunctionPreparationBindingBundleRefsV1(Object.freeze(forwarded));
     if (verified.status !== "ok") return mismatch();
-    let parsed: ModelResolutionReceiptV1;
-    try {
-      parsed = parseModelResolutionReceipt(root.get("modelResolution"));
-    } catch (error) {
-      if (isModelInputInvalid(error)) return mismatch();
-      return mismatch();
-    }
-    const operationRef = parsed.operationRef;
-    if (operationRef === undefined) return mismatch();
+    const parsed = readBindingModelResolution(root.get("modelResolution"));
+    if (parsed === undefined) return mismatch();
     if (
       !sameRef(parsed.sessionRef, verified.value.inputResource.sessionRef) ||
-      !sameRef(operationRef, verified.value.inputResource.operationRef)
+      !sameRef(parsed.operationRef, verified.value.inputResource.operationRef)
     ) {
       return mismatch();
     }

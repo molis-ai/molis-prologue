@@ -1,9 +1,9 @@
-import type { AtomicStorePort, ClockPort, StoredEnvelope } from "../../host/contract.js";
+import type { AtomicStorePort, ClockPort, StoredEnvelope } from "../../kernel/store.js";
 import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
 import { validateClockReading } from "../../kernel/clock.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope } from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
+import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
 import { mergeContinueResolutionV1 } from "./resolution-continue.js";
 import {
   AGENT_RUN_STORE_CODEC,

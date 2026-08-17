@@ -1,12 +1,12 @@
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
-import type { AtomicStorePort, ClockPort } from "../../host/contract.js";
+import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
+import type { AtomicStorePort, ClockPort } from "../../kernel/store.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { validateExactRef } from "../../kernel/admin/exact-ref.js";
 import {
   canonicalizeAgentStartInput,
   type CanonicalAgentStartCommandV1,
 } from "../domain/start-input.js";
-import type { SessionSnapshot } from "../../session/domain/session.js";
+import type { SessionSnapshot } from "../../session/public/session.js";
 import {
   AGENT_RESOLUTION_RECEIPT_CODEC,
   buildCommittedReceipt,

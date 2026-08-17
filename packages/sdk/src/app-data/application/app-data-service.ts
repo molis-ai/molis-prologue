@@ -1,7 +1,7 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { AtomicStorePort, ClockPort, StablePage } from "../../host/contract.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
-import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/domain/compiled-schema-validation.js";
+import type { AtomicStorePort, ClockPort, StablePage } from "../../kernel/store.js";
+import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
+import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/public/compiled-schema-validation.js";
 import { parseExactRef } from "../domain/collection.js";
 import {
   inspectAppDataRecordVisibilityV1,

@@ -1,5 +1,5 @@
 import { verifyProductFunctionPreparationBindingModelResolutionV1 } from "./prepare-binding-model-resolution.js";
-import type { ModelResolutionReceiptV1 } from "../../model/domain/resolution.js";
+import type { ProductFunctionPreparationModelResolutionV1 } from "./prepare-binding-model-resolution.js";
 import type { ContractSemanticValidatorDescriptor } from "./contract.js";
 import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
 
@@ -44,7 +44,7 @@ export type ProductFunctionPreparationBindingSchemaKindValueV1 = Readonly<{
   readonly functionBundleReceiptDigest: `sha256:${string}`;
   readonly contractBundleRef: Readonly<{ readonly kind: "frozen-resource-bundle"; readonly id: string; readonly revision: number }>;
   readonly contractBundleReceiptDigest: `sha256:${string}`;
-  readonly modelResolution: ModelResolutionReceiptV1;
+  readonly modelResolution: ProductFunctionPreparationModelResolutionV1;
   readonly schemaVersion: 1;
   readonly bindingKind: "product_function_v1";
 }>;

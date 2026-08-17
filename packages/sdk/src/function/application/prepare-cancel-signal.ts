@@ -1,6 +1,6 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { ProductFunctionPreparationCancelledSignalReceipt } from "../../session/application/preparation-cancel-signal.js";
+import type { ProductFunctionPreparationCancelledSignalReceipt } from "../../session/public/preparation-receipts.js";
 
 export interface ProductFunctionPrepareCancelledSignalPort {
   projectCancelledSignal(input: unknown): ProductFunctionPreparationCancelledSignalReceipt;

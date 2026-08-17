@@ -2,7 +2,7 @@ import type {
   AtomicStorePort,
   CanonicalStoreCodec,
   StoreCommitReceipt,
-} from "../../host/contract.js";
+} from "../../kernel/store.js";
 import { deriveOwnerNamespaceDigest } from "../../kernel/identity.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { sha256Digest } from "../../kernel/sha256.js";

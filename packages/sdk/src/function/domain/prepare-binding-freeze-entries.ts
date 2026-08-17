@@ -1,7 +1,7 @@
 import { verifyProductFunctionPreparationBindingClaimedDigestsV1 } from "./prepare-binding-claimed-digests.js";
 import { verifyProductFunctionPrepareFreezeEntriesV1 } from "../../kernel/admin/prepare-freeze-entries.js";
 import type { ProductFunctionPrepareFreezePlanValueV1 } from "../../kernel/admin/prepare-freeze-plan.js";
-import type { ModelResolutionReceiptV1 } from "../../model/domain/resolution.js";
+import type { ProductFunctionPreparationModelResolutionV1 } from "./prepare-binding-model-resolution.js";
 import type { ContractSemanticValidatorDescriptor } from "./contract.js";
 import type { PromptBuilderDescriptorV1 } from "./prompt-builder.js";
 
@@ -46,7 +46,7 @@ export type ProductFunctionPreparationBindingFreezeEntriesValueV1 = Readonly<{
   readonly functionBundleReceiptDigest: `sha256:${string}`;
   readonly contractBundleRef: Readonly<{ readonly kind: "frozen-resource-bundle"; readonly id: string; readonly revision: number }>;
   readonly contractBundleReceiptDigest: `sha256:${string}`;
-  readonly modelResolution: ModelResolutionReceiptV1;
+  readonly modelResolution: ProductFunctionPreparationModelResolutionV1;
   readonly schemaVersion: 1;
   readonly bindingKind: "product_function_v1";
   readonly commandFingerprint: `sha256:${string}`;

@@ -3,9 +3,9 @@ import type {
   AtomicStorePort,
   ClockPort,
   SecureContentHostPort,
-} from "../../host/contract.js";
-import { computeAtomicCommitFingerprint } from "../../storage/atomic-store.js";
-import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/domain/compiled-schema-validation.js";
+} from "../../kernel/store.js";
+import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
+import { validateJsonValueAgainstCompiledSchemaV1 } from "../../function/public/compiled-schema-validation.js";
 import { parseExactRef } from "../domain/collection.js";
 import {
   inspectAppDataRecordVisibilityV1,

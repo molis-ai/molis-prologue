@@ -2,7 +2,7 @@ import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
 import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
 import type { ProductFunctionPreparationDeadlineV1 } from "./prepare-deadline-assemble.js";
-import type { ProductFunctionPreparationLiveSignalReceipt } from "../../session/application/preparation-live-signal.js";
+import type { ProductFunctionPreparationLiveSignalReceipt } from "../../session/public/preparation-receipts.js";
 
 export interface ProductFunctionPreparationContextV1 {
   readonly sessionRef: Readonly<{ readonly kind: "session"; readonly id: string; readonly revision: number }>;

@@ -1,7 +1,7 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
 import { canonicalSafeIntegerDecimalBytes } from "../../kernel/canonical-integer.js";
-import type { PreparedInputWriteReceipt } from "../../session/application/resource-service.js";
+import type { PreparedInputWriteReceipt } from "../../session/public/preparation-receipts.js";
 
 export interface ProductFunctionPrepareInputWritePort {
   writePreparedInputForPreparation(input: unknown): Promise<PreparedInputWriteReceipt>;

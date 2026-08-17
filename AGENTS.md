@@ -28,6 +28,8 @@ Prologue 是一个可独立嵌入 App 的无 UI AI Client / Agent Runtime SDK，
 
 Item 与 WO 采用 just-in-time 设计：持续补齐全部范围，但只把依赖稳定、接近执行的下一到两份 WO 冻结到 implementation-ready。更远的 blocked WO 保留目标、owner、依赖和退出条件，不提前冻结容易漂移的 exact fixture、mutable hash、argv 和实现细节。
 
+新建 WO 必须同时满足：能独立交付可观察行为、拥有稳定 Contract、包含组合测试、并通过架构门。同一 Action 内的函数拆分留在同一份 WO 里实现和验收，不再为单个纯函数另开微 WO。已存在的历史微切片保持 accepted，不再继续拆。
+
 入队按 **WO 前置 DAG 拓扑排序**，不按 Item 编号、也不按「全世界同时只准一份 WO」。一份 WO 可以进入对应流程，当且仅当：
 
 1. 直接前置 WO 均为 `done/accepted`；

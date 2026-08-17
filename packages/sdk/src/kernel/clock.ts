@@ -1,6 +1,8 @@
 import type { ClockReading } from "../host/contract.js";
 import { createRuntimeHostError } from "./runtime-error.js";
 
+export type { ClockPort, ClockReading } from "../host/contract.js";
+
 const CLOCK_READING_KEYS = ["wallTimeMs", "monotonicMs", "clockFingerprint"] as const;
 const CLOCK_CONTINUITY_KEYS = ["previous", "current"] as const;
 const CLOCK_FINGERPRINT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;

@@ -159,9 +159,11 @@ describe("WO-ITEM-05-007-AH verifyProductFunctionPreparationBindingModelResoluti
   it("source does not copy the 03 digest or invent a second ledger", () => {
     expect(SOURCE).toContain("verifyProductFunctionPreparationBindingModelResolutionV1");
     expect(SOURCE).toContain("verifyProductFunctionPreparationBindingBundleRefsV1");
-    expect(SOURCE).toContain("parseModelResolutionReceipt");
+    expect(SOURCE).toContain("readBindingModelResolution");
     expect(SOURCE).toContain("CONTRACT_MISMATCH");
-    expect(SOURCE).toContain("MODEL_INPUT_INVALID");
+    expect(SOURCE).not.toContain("parseModelResolutionReceipt");
+    expect(SOURCE).not.toContain("MODEL_INPUT_INVALID");
+    expect(SOURCE).not.toContain("../../model/domain/resolution.js");
     expect(SOURCE).not.toContain("computeResolutionReceiptDigest");
     expect(SOURCE).not.toContain("model-resolution-receipt");
     expect(SOURCE).not.toContain("compileProductFunctionPreparationBindingV1");

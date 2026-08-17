@@ -1,6 +1,6 @@
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
-import type { AtomicStorePort, ClockPort, StablePage } from "../../host/contract.js";
-import { compileJsonSchemaV1, type JsonSchema } from "../../function/domain/contract.js";
+import type { AtomicStorePort, ClockPort, StablePage } from "../../kernel/store.js";
+import { compileJsonSchemaV1, type JsonSchema } from "../../function/public/contract.js";
 import { createAdminError } from "../../kernel/admin/errors.js";
 import type { AdminMutationDigest } from "../../kernel/admin/commands.js";
 import type { AdminSnapshot } from "../../kernel/admin/snapshot.js";
@@ -22,7 +22,7 @@ import {
   type AppDataCollectionFilterV1,
   type AppDataCollectionRegistryDepsV1,
   type AppDataCollectionSummaryV1,
-} from "../admin-registration.js";
+} from "../ports/admin-registration.js";
 import {
   concatBytes,
   createRegisteredAppDataCollectionSnapshotV1,

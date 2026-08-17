@@ -1,6 +1,6 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
-import type { ProductFunctionPreparationInspectReceipt } from "../../session/application/operation-service.js";
+import type { ProductFunctionPreparationInspectReceipt } from "../../session/public/preparation-receipts.js";
 
 export interface ProductFunctionPrepareInspectPort {
   inspectPreparation(input: unknown): Promise<ProductFunctionPreparationInspectReceipt>;
