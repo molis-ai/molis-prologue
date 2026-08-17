@@ -52,6 +52,7 @@
 | 7Q | [WO-ITEM-05-007-Q](./work-orders/WO-ITEM-05-007-Q.md) | `ready` | `done` |
 | 7R | [WO-ITEM-05-007-R](./work-orders/WO-ITEM-05-007-R.md) | `ready` | `done` |
 | 7S | [WO-ITEM-05-007-S](./work-orders/WO-ITEM-05-007-S.md) | `ready` | `done` |
+| 7S2 | [WO-ITEM-05-007-S2](./work-orders/WO-ITEM-05-007-S2.md) | `ready` | `ready` |
 | 7T | [WO-ITEM-05-007-T](./work-orders/WO-ITEM-05-007-T.md) | `ready` | `done` |
 | 7U | [WO-ITEM-05-007-U](./work-orders/WO-ITEM-05-007-U.md) | `ready` | `done` |
 | 7V | [WO-ITEM-05-007-V](./work-orders/WO-ITEM-05-007-V.md) | `ready` | `done` |
@@ -114,6 +115,8 @@
 `WO-ITEM-05-007-R` 已 `ready / done / accepted`：Application `recordStage`（无 callContext，一次已有 004-J/K 四邻接）。focused 5/5，007-Q 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-038`。不改 ITEM-04。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-S` 已 `ready / done / accepted`：Application `finalizePreparationBinding`（无 callContext，一次已有 004-P 两 digest）。focused 5/5，007-R 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-039`。不组装完整 binding。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-S2` 已冻 `ready / ready`：L2 装配后再一次 007-S 六键。不改 007-S，不带 callContext。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-T` 已 `ready / done / accepted`：Application `writePreparedInputForPreparation`（无 callContext，一次已有 04-007-H）。focused 5/5，007-S 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-040`。不重算 007-E，不包 recover/read。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `finalizePreparationBinding`：closed 六键 → 一次已有 `finalizeProductFunctionPreparationBinding()`。**不覆盖** 完整 binding、callContext、007 整页 Port |
 | 已完成前置 | `WO-ITEM-04-004-P` / `WO-ITEM-05-007-L` / `WO-ITEM-05-007-R` `done/accepted` |
-| 直接后继 | 05-007 整页仍 blocked。不得把它或 008 / 04-011 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-S2`](./WO-ITEM-05-007-S2.md) 从 L2 装配后再调本页。05-007 整页仍 blocked。不得把它或 008 / 04-011 标 ready |
 | 迁移分类 | `适配复用` 已有 004-P；vendor copy=`0` |
 
 ## 0. Blockers

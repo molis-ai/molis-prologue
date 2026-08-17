@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `assembleProductFunctionPreparationBindingDigestV1`：007-K 同键 + `prepareCommandFingerprint` → 一次 007-K2 + 一次 007-L → `{ preparedCoreBytes, preparedFingerprint, bindingDigest }`。**不覆盖** 改 007-K/L 返回、完整 `BindingV1` 对象、Ports、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-K2` / `WO-ITEM-05-007-L` / `WO-ITEM-05-007-B` `done/accepted` |
-| 直接后继 | 完整 binding 对象 / persist / callContext / 007 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-S2`](./WO-ITEM-05-007-S2.md) 用本页两 digest finalize。完整 binding / callContext / 007 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 已有 007-K2 + 007-L；vendor copy=`0` |
 
 ## 0. Blockers
