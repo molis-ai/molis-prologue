@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `resolveModelFromContext`：007-Z 五键 + `selection` + `requiredCapabilities` + `idempotencyKey` → 一次 007-N 同款 `resolve()`。**不覆盖** 改 007-N、`recover`、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-N` / `WO-ITEM-05-007-T2` `done/accepted` |
-| 直接后继 | 完整 BindingV1 / 007 整页仍 blocked。不得把它们或 03-010 标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-I2`](./WO-ITEM-05-007-I2.md) 从 context 调 recoverFunction。05-007 / 06-008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-Z 五键 + 007-N；vendor copy=`0` |
 
 ## 0. Blockers
