@@ -2224,12 +2224,12 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-weld.ts#createProductFunctionRunPreparedAttemptWeld`。无 public export。
 - **输入 / 输出：** 十键 → CONFIRM handle + `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-SEIZE`](./work-orders/WO-ITEM-05-008-SEIZE.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO。
+- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-SEIZE`](./work-orders/WO-ITEM-05-008-SEIZE.md) 已 `done`。不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / origin 进入 JS / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-164 run existing-attempt official 010-I reconcile（008-SEIZE）
 
-`WO-ITEM-05-008-SEIZE` 交付 Application `createProductFunctionRunPreparedAttemptSeize`：PEEK 后再注入整把 010-I，活七键和 digest 必须等于 durable。不调 Host / 发网。不 persist。`execute` 不可达。
+`WO-ITEM-05-008-SEIZE` 已验收 Application `createProductFunctionRunPreparedAttemptSeize`：PEEK 后再注入整把 010-I，活七键和 digest 必须等于 durable。不调 Host / 发网。不 persist。`execute` 不可达。已关闭 `BLOCK-05-008-05` 官方 010-I 与 durable 004-AN/004-AI 对账半边。
 
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-seize.ts#createProductFunctionRunPreparedAttemptSeize`。无 public export。
 - **输入 / 输出：** 十键 → PEEK handle + `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
