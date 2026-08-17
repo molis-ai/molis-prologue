@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-QUIT` / `CTR-ITEM-05-112` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptQuit`：008-SIGHT → 已有 `cancel`。**不覆盖** Host execute、012 整页 |
 | 已完成前置 | `WO-ITEM-05-008-TIE` / `008-SIGHT` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-STOP`](./WO-ITEM-05-008-STOP.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` SIGHT + 已有 cancel；vendor copy=`0` |
 
 ## 0. Blockers
@@ -80,7 +80,7 @@ factory `{operation}`。三键。`cancel` 注入已有方法。
 
 **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 stamp `RECONCILIATION_REQUIRED`。
 
-**Mock / 消费方：** 组合测试。后继 012 Host prepare。
+**Mock / 消费方：** 组合测试。后继 008-STOP。
 
 **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
 
@@ -103,4 +103,4 @@ SIGHT 失败不 cancel。不自动 execute。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
