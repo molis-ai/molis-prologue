@@ -124,7 +124,8 @@
 | 8STAMP | [WO-ITEM-05-008-STAMP](./work-orders/WO-ITEM-05-008-STAMP.md) | `ready` | `done` |
 | 8SIGHT | [WO-ITEM-05-008-SIGHT](./work-orders/WO-ITEM-05-008-SIGHT.md) | `ready` | `done` |
 | 8LOCK | [WO-ITEM-05-008-LOCK](./work-orders/WO-ITEM-05-008-LOCK.md) | `ready` | `done` |
-| 8HOOK | [WO-ITEM-05-008-HOOK](./work-orders/WO-ITEM-05-008-HOOK.md) | `ready` | `ready` |
+| 8HOOK | [WO-ITEM-05-008-HOOK](./work-orders/WO-ITEM-05-008-HOOK.md) | `ready` | `done` |
+| 8TIE | [WO-ITEM-05-008-TIE](./work-orders/WO-ITEM-05-008-TIE.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -324,7 +325,9 @@
 
 `WO-ITEM-03-012-B` 已 `ready / done / accepted`：注入 012-A compile 的 prepare Port。focused 5/5，012-A 5/5。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
 
-`WO-ITEM-05-008-HOOK` 设计已冻：SIGHT 后再注入 012-B prepare Port。`providerEffect=0`。不调 Host / execute。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-HOOK` 已 `ready / done / accepted`：SIGHT 后再注入 012-B prepare Port。focused 4/4，SIGHT 4/4，012-B 5/5。`providerEffect=0`。不调 Host / execute。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+
+`WO-ITEM-05-008-TIE` 设计已冻：LOCK 后再 HOOK。一次 persist 交出 handle + 官方 prepare Port。不调 Host / execute。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

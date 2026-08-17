@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createModelDispatchPrepare`：注入 012-A compile。**不覆盖** Host execute、两阶段 execute、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-A` / `WO-ITEM-05-008-LOCK` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-HOOK`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-HOOK.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-HOOK`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-HOOK.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-TIE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-TIE.md)。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 012-A compile + 010-E Port 形状；vendor copy=`0` |
 
 ## 0. Blockers
