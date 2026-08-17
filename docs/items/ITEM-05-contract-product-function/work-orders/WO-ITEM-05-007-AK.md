@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-AK` / `CTR-ITEM-05-069` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingFreezeEntriesV1`：007-AJ 键 + `functionEntries` + `contractEntries` → 一次 007-AJ + 一次 06-005-C。**不覆盖** persist、receiptDigest、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AJ` / `WO-ITEM-06-005-C` `done/accepted` |
@@ -23,7 +23,9 @@
 | `04` 007-B/K/L 重算 | **out of scope** |
 | `05` 05-007 / 04-011 / 06-008 / 06-010 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AJ / 005-C / `freeze-service.ts`。源码不得出现 `callContext`、`model-resolution-receipt`。
+**最终验收：`ACCEPT`。** focused 5/5；007-AJ 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 06-008 / 06-010 整页仍 blocked。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AJ / 005-C / `freeze-service.ts`。不打开 FrozenResourceReceipt。
 
 本页不是 `compileProductFunctionPreparationBindingV1`。005-C `status!=="ok"` 映射为本页 `CONTRACT_MISMATCH`。产品源码不得出现 `ADMIN_INPUT_INVALID`。
 

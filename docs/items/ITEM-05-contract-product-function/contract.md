@@ -892,6 +892,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-066 | BindingV1 modelResolution verify（007-AH） | 007-AG + `modelResolution` → 一次 03 parser，session/operation exact | `CONTRACT_MISMATCH` | focused `FX-ITEM-05-069`；后继 BindingV1 compiler | `1`；改 007-AG / 03 parser / 第二 ledger / 完整 BindingV1 / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-067 | BindingV1 schemaVersion / bindingKind verify（007-AI） | 007-AH + 两字面 | `CONTRACT_MISMATCH` | focused `FX-ITEM-05-070`；后继 BindingV1 compiler | `1`；改 007-AH / 完整 BindingV1 / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-068 | BindingV1 claimed digests verify（007-AJ） | 007-AI + 三串 digest 语法 | `CONTRACT_MISMATCH` | focused `FX-ITEM-05-071`；后继 BindingV1 compiler | `1`；改 007-AI / 重算 digest / 完整 BindingV1 / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-069 | BindingV1 freeze-entry 对账（007-AK） | 007-AJ + 1+2 claimed entries → 一次 06-005-C | `CONTRACT_MISMATCH` | focused `FX-ITEM-05-072`；后继 BindingV1 compiler | `1`；改 007-AJ / 005-C / 完整 BindingV1 / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1430,6 +1431,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** `CONTRACT_MISMATCH`。
 - **Mock / 消费方：** focused `FX-ITEM-05-071`。后继 BindingV1 compiler。
 - **版本：** `1`。改 007-AI / 重算 digest / 完整 BindingV1 / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-069 BindingV1 freeze-entry 对账（007-AK）
+
+`WO-ITEM-05-007-AK` 已验收 `verifyProductFunctionPreparationBindingFreezeEntriesV1`。不打开 FrozenResourceReceipt。
+
+- **Surface：** `packages/sdk/src/function/domain/prepare-binding-freeze-entries.ts#verifyProductFunctionPreparationBindingFreezeEntriesV1`。无 public export。
+- **输入 / 输出：** 007-AJ 键 + `functionEntries` + `contractEntries` → `{ status:"ok", value:{ ...AJ, functionResources, contractResources } }` 或 `{ status:"error", code:"CONTRACT_MISMATCH" }`。
+- **稳定错误：** `CONTRACT_MISMATCH`。
+- **Mock / 消费方：** focused `FX-ITEM-05-072`。后继 BindingV1 compiler。
+- **版本：** `1`。改 007-AJ / 005-C / 完整 BindingV1 / 007 整页进入本切片为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 

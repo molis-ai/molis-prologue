@@ -104,6 +104,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-AJ` 已验收 Domain `verifyProductFunctionPreparationBindingClaimedDigestsV1`：007-AI + 三串 claimed digest 只验 `sha256:`+64 hex。不重算 007-B/K/L。007 整页仍归后继。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-AK` 已验收 Domain `verifyProductFunctionPreparationBindingFreezeEntriesV1`：007-AJ + 声称 1+2 `{ref,expectedFingerprint}` → 一次 06-005-C。005-C `status!=="ok"` 映射 `CONTRACT_MISMATCH`。不打开 FrozenResourceReceipt。007 整页仍归后继。不得把 007 / 06-008 / 06-010 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。

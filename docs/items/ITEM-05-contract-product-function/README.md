@@ -81,7 +81,7 @@
 | 7AH | [WO-ITEM-05-007-AH](./work-orders/WO-ITEM-05-007-AH.md) | `ready` | `done` |
 | 7AI | [WO-ITEM-05-007-AI](./work-orders/WO-ITEM-05-007-AI.md) | `ready` | `done` |
 | 7AJ | [WO-ITEM-05-007-AJ](./work-orders/WO-ITEM-05-007-AJ.md) | `ready` | `done` |
-| 7AK | [WO-ITEM-05-007-AK](./work-orders/WO-ITEM-05-007-AK.md) | `ready` | `ready` |
+| 7AK | [WO-ITEM-05-007-AK](./work-orders/WO-ITEM-05-007-AK.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -185,7 +185,7 @@
 
 `WO-ITEM-05-007-AJ` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingClaimedDigestsV1`（007-AI + 三串 claimed digest 语法闸）。focused 5/5，007-AI 5/5，007-AH 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-071`。不重算 007-B/K/L。不得把 007 / 06-008 / 06-010 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
-`WO-ITEM-05-007-AK` 已冻 `ready / ready`：007-AJ + 声称 1+2 entries → 一次 06-005-C。不打开 FrozenResourceReceipt。不得把 007 / 06-008 / 06-010 整页标 ready，不得占用 `FX-ITEM-05-015`。
+`WO-ITEM-05-007-AK` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingFreezeEntriesV1`（007-AJ + 声称 1+2 entries → 一次 06-005-C）。focused 5/5，007-AJ 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-072`。不打开 FrozenResourceReceipt。不得把 007 / 06-008 / 06-010 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
