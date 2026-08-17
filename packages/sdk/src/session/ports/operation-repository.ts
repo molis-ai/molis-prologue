@@ -52,6 +52,7 @@ export type OperationCommandKindV1 =
   | "fence-builder-invocation"
   | "record-product-function-prompt"
   | "record-product-function-prepared-attempt"
+  | "record-product-function-prepared-request"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -120,6 +121,12 @@ export interface ProductFunctionPreparedAttemptPayloadV1 {
   readonly newAttemptCount: 0;
 }
 
+export interface ProductFunctionPreparedRequestPayloadV1 {
+  readonly expectedStage: "prompt_persisted";
+  readonly requestBodyDigest: `sha256:${string}`;
+  readonly providerEffect: 0;
+}
+
 export interface ProductFunctionBuilderFencePayloadV1 {
   readonly expectedStage: "run_reserved";
   readonly fact: ProductFunctionBuilderInvocationFactV1;
@@ -148,7 +155,8 @@ export type OperationCommandFactPayloadV1 =
   | ProductFunctionRunBeginPayloadV1
   | ProductFunctionBuilderFencePayloadV1
   | ProductFunctionPromptPersistPayloadV1
-  | ProductFunctionPreparedAttemptPayloadV1;
+  | ProductFunctionPreparedAttemptPayloadV1
+  | ProductFunctionPreparedRequestPayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -221,6 +229,7 @@ const COMMAND_KINDS = Object.freeze([
   "fence-builder-invocation",
   "record-product-function-prompt",
   "record-product-function-prepared-attempt",
+  "record-product-function-prepared-request",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -657,6 +666,32 @@ function copyPreparedAttemptPayload(
   });
 }
 
+function copyPreparedRequestPayload(
+  input: unknown,
+): ProductFunctionPreparedRequestPayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "expectedStage",
+    "requestBodyDigest",
+    "providerEffect",
+  ]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const requestBodyDigest = snapshotValue(snapshot, "requestBodyDigest");
+  const providerEffect = snapshotValue(snapshot, "providerEffect");
+  if (
+    expectedStage !== "prompt_persisted" ||
+    !isDigest(requestBodyDigest) ||
+    providerEffect !== 0
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    expectedStage: "prompt_persisted" as const,
+    requestBodyDigest,
+    providerEffect: 0 as const,
+  });
+}
+
 function copyBuilderFencePayload(
   input: unknown,
 ): ProductFunctionBuilderFencePayloadV1 | undefined {
@@ -680,7 +715,8 @@ function copyCommandFactPayload(
     copyRunBeginPayload(input) ??
     copyBuilderFencePayload(input) ??
     copyPromptPersistPayload(input) ??
-    copyPreparedAttemptPayload(input);
+    copyPreparedAttemptPayload(input) ??
+    copyPreparedRequestPayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {

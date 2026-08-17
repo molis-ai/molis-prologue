@@ -96,7 +96,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-AH` 已验收 `recordProductFunctionPreparedAttempt`：`prompt_persisted` 后记下 existing-attempt 三键。不改 run.stage。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-04-004-AI`：`prompt_persisted` 后记下 `requestBodyDigest`。不改 run.stage。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-04-004-AI` 已验收 `recordProductFunctionPreparedRequest`：`prompt_persisted` 后记下 `requestBodyDigest`。不改 run.stage。不得把 007 / 008 / 04-011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
