@@ -65,6 +65,8 @@ Behavior version：`1.0.0-rc.19`。
 - ACT-009 runtime resolve 不得改 `kernel/model-input.ts` 或 declaration test；不得 import session Domain/Port；不得实现 `bindForUse` / fence / adapter multipart。scripted Port 只证明 ITEM-03 投影，不能代替 ITEM-04 accepted use-guard。`FX-ITEM-03-021` 36 个 caseId 不得由 writer 另造。
 
 `WO-ITEM-03-009-D`：compile/parse 同一 `ModelMessageInputV1` intent。codec fingerprint 不含 session。不得把 009 / 010 / 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-03-010-D`：existing-attempt ModelCall intent，新 Operation/Attempt 计数恒 0。不得调 transport。不得把 010 / 012 / 008 整页标 ready。
 - Model/credential admin partial commit 依 ITEM-06 receipt；call partial commit 依 ITEM-04 `prepare` / `prepareAttempt` / `markDispatched`；无 durable evidence即 reconcile。禁止 `beginAttempt` 或 `recordGuardDigest`。
 - 发现 Provider 需要公共 raw type、ModelCall 需要第二 Operation/Event owner、secret read、隐式 failover 或 network bypass 时停止并 contract-review。
 - Handoff 缺 call-count、race matrix、usage provenance、secret scan、Host enforcement、API diff 或 unresolved 非空，reviewer 必须拒绝。
