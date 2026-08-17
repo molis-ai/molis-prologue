@@ -961,6 +961,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-135 | run existing-attempt dispatch wrap（008-WRAP） | CLAMP → 004-AM | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-136 | run existing-attempt dispatch face（008-FACE） | LOOK → inspect `run.header` | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-137 | run existing-attempt dispatch fold（008-FOLD） | WRAP → FACE | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-138 | run existing-attempt dispatch tear（008-TEAR） | FOLD → FAIL | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1937,7 +1938,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-fold.ts#createProductFunctionRunPreparedAttemptFold`。无 public export。
 - **输入 / 输出：** 十一键 → handle + `run.header`；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 fail/cancel after header。
+- **Mock / 消费方：** 组合测试。后继 008-TEAR。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-138 run existing-attempt dispatch tear（008-TEAR）
+
+`WO-ITEM-05-008-TEAR` 交付 Application `createProductFunctionRunPreparedAttemptTear`：008-FOLD 后再 008-FAIL。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-tear.ts#createProductFunctionRunPreparedAttemptTear`。无 public export。
+- **输入 / 输出：** 十四键 → failed handle；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 cancel after header。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）

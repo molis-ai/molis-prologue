@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptFace`：008-LOOK → 必须带 `run.header`。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-WRAP` / `WO-ITEM-05-008-LOOK` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-FOLD`](./WO-ITEM-05-008-FOLD.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-FOLD`](./WO-ITEM-05-008-FOLD.md) 已 `done`；下一主链路 [`WO-ITEM-05-008-TEAR`](./WO-ITEM-05-008-TEAR.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` LOOK + 004-AM `run.header`；vendor copy=`0` |
 
 ## 0. Blockers
