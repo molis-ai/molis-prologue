@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-V2` / `CTR-ITEM-05-048` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `checkDeadlineFromContext`：007-Z 五键 → 由 deadline `expires-started` 得 `operationTotalMs` → 一次 007-V/004-T。**不覆盖** 改 007-V 三键、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-Z` / `WO-ITEM-05-007-V` / `WO-ITEM-04-004-T` `done/accepted` |
-| 直接后继 | recordStage 吃 context 仍归后继。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-R2`](./WO-ITEM-05-007-R2.md) 从 context 调 recordStage。05-007 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-Z 五键 + 004-Y `expires=started+total` + 007-V；vendor copy=`0` |
 
 ## 0. Blockers
@@ -22,7 +22,9 @@
 | `03` 004-Y `expires=started+operationTotalMs` | **closed** |
 | `04` 05-007 / 04-011 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 整页标 ready。不改 007-V 产品文件。源码字符串不得出现 `callContext`。
+**最终验收：`ACCEPT`。** focused 5/5；007-V 回归 5/5；007-Z 回归 6/6；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 整页仍 `incomplete/blocked`。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 整页标 ready。不改 007-V 三键。不改 ITEM-04 source。
 
 ## 1. 功能与目标
 

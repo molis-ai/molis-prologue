@@ -871,6 +871,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-045 | binding digest assemble domain（007-L2） | 007-K 同键 + command fingerprint → `{ preparedCoreBytes, preparedFingerprint, bindingDigest }` | `FUNCTION_PREPARE_INPUT_INVALID` | focused `FX-ITEM-05-048`；后继 004-P / 007-S | `1`；完整 BindingV1 / persist / callContext / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-046 | prepare finalize from L2 application（007-S2） | L2 键 + expectedStage + stage key → 一次 L2 + 一次 007-S | `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 004-P | focused `FX-ITEM-05-049`；后继 orchestrator | `1`；完整 BindingV1 / callContext / 007 整页进入本切片为 breaking |
 | CTR-ITEM-05-047 | prepare context assemble application（007-Z） | closed 四键 → 007-W + 004-AB → 五键 context | `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 007-W / 004-AB | focused `FX-ITEM-05-050`；后继 checkDeadline from context | `1`；phantom own key / 007 整页进入本切片为 breaking |
+| CTR-ITEM-05-048 | prepare checkDeadline from context（007-V2） | 007-Z 五键 → expires-started → 一次 007-V | `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 004-T | focused `FX-ITEM-05-051`；后继 recordStage from context | `1`；改 007-V 三键 / 007 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1199,6 +1200,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 007-W / 004-AB。
 - **Mock / 消费方：** focused `FX-ITEM-05-050`。后继 checkDeadline from context。
 - **版本：** `1`。phantom own key / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-048 Prepare checkDeadline from context（007-V2）
+
+`WO-ITEM-05-007-V2` 已验收 `createProductFunctionPrepareDeadlineCheckFromContext` / `checkDeadlineFromContext`。`operationTotalMs = expires-started`。不改 007-V 三键。
+
+- **Surface：** `packages/sdk/src/function/application/prepare-deadline-check-context.ts#createProductFunctionPrepareDeadlineCheckFromContext` / `checkDeadlineFromContext`。无 public export。
+- **输入 / 输出：** 007-Z 五键 → 已有 `{ outcome:"active"|"expired" }`。
+- **稳定错误：** `FUNCTION_PREPARE_INPUT_INVALID`；其余转发 004-T。
+- **Mock / 消费方：** focused `FX-ITEM-05-051`。后继 recordStage from context。
+- **版本：** `1`。改 007-V 三键 / 007 整页进入本切片为 breaking。
 6. P0 `commands.dispatch` 只做 schema-v1 version/discriminant validation 和 typed routing；command fingerprint、idempotency、write owner 与直接 methods 完全相同，不建立第二 Operation/Function repository。P0 `retry` 不接受 fallback confirmation。P1 CTR-ITEM-05-009 才消费 CTR-ITEM-03-008，并以独立 API/schema-v2 command替换 model resolution后创建 new Operation。
 7. F-04 不创建新的 Agent→Function transport：Agent application service以当前 exact Session调用同一 public ProductFunction facade；Function仍经 ITEM-04唯一创建 Operation/Attempt/ResultResource。Agent只能获得 public handle/result refs，不能取得 Function/Session/Resource repository。
 
