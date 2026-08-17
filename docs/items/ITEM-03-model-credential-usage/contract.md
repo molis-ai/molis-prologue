@@ -1472,7 +1472,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-031 existing-attempt two-stage prepare（010-F）
 
-`WO-ITEM-03-010-F` 交付 Application `createPreparedAttemptNetworkHostPrepare`：010-E 后再 012-H，`providerEffect=0`。不调 Host / 发网。`execute` 不可达。
+`WO-ITEM-03-010-F` 已验收 Application `createPreparedAttemptNetworkHostPrepare`：010-E 后再 012-H，`providerEffect=0`。不调 Host / 发网。`execute` 不可达。已关闭 `BLOCK-03-010-07` prepare 消费半边。
 
 - **Surface：** `packages/sdk/src/model/application/prepared-attempt-network-host-prepare.ts#createPreparedAttemptNetworkHostPrepare`。无 public export。
 - **输入 / 输出：** `{intent,request,routeKey}` → `{request,requestBodyDigest,profileRef,providerEffect:0}`；execute 任意 → `MODEL_INPUT_INVALID`。

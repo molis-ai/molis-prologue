@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-010` 切片 `03-010-F` / `CTR-ITEM-03-031` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createPreparedAttemptNetworkHostPrepare`：010-E → 012-H。**不覆盖** Host execute、三态、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-E` / `WO-ITEM-03-012-H` `done/accepted` |
-| 直接后继 | 010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 010 / 012 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 Host execute |
 | 迁移分类 | `适配复用` 010-E + 012-H；vendor copy=`0` |
 
 ## 0. Blockers
@@ -115,4 +115,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。010 / 012 / 008 整页保持 blocked。
+页首已 `ready / done`。010 / 012 / 008 整页保持 blocked。
