@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recordProductFunctionPrompt`：`builder_invocation_fenced` 上一次 CAS 追加 `record-product-function-prompt`。inspect `run.stage=prompt_persisted`。Attempt 仍 `prepared`。**不覆盖** message codec、Resource 正文 write、PromptBuilder 调用、`mark-dispatched`、008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-AF` `done/accepted` |
-| 直接后继 | [`WO-ITEM-04-007-K`](./WO-ITEM-04-007-K.md)。05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-04-004-AH`](./WO-ITEM-04-004-AH.md)。05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-AF after-record + 闭集 receipt 形状闸；vendor copy=`0` |
 
 ## 0. Blockers

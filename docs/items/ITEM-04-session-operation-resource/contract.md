@@ -1504,6 +1504,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-059 | Product Function builder fence（004-AF） | `run_reserved` + 闭集 fact → `builder_invocation_fenced` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-069` | `1`；调用 builder / 发明 digest / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-060 | Product Function prompt persist（004-AG） | fenced + receipt 四键 → `prompt_persisted` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-070` | `1`；发明 digest / 调用 builder / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-061 | prompt-intent Resource body（007-K） | opaque bytes → `product_function_prompt_intent` write/recover/read | `RESOURCE_INVALID`、`RESOURCE_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`RESOURCE_INTEGRITY_FAILED` | focused `FX-ITEM-04-071` | `1`；codec / receiptDigest / 007 整页进入本切片为 breaking |
+| CTR-ITEM-04-062 | Product Function existing-attempt persist（004-AH） | `prompt_persisted` + 010-D 三键 → inspect `run.attempt` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-072` | `1`；改 run.stage / mark-dispatched / 04-011 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1914,6 +1915,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`OPERATION_NOT_FOUND`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-065`。后继 callContext / 05 wrap。
 - **版本：** `1`。完整 callContext / abort reason / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-062 Product Function existing-attempt persist（004-AH）
+
+`WO-ITEM-04-004-AH` 交付 `recordProductFunctionPreparedAttempt`：`prompt_persisted` 上记下 existing-attempt 三键。不改 run.stage。不 mark-dispatched。
+
+- **Surface：** `packages/sdk/src/session/application/operation-service.ts#recordProductFunctionPreparedAttempt`。无 public export。
+- **输入 / 输出：** 六键 → mutation receipt；inspect `run.attempt` 三键。
+- **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-04-072`。后继 008 编排。
+- **版本：** `1`。改 run.stage / mark-dispatched / 04-011 整页进入本切片为 breaking。
 
 ### CTR-ITEM-04-061 prompt-intent Resource body（007-K）
 
