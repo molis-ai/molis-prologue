@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionPrepareGate`：与 007-RESUME 相同的 inspect/recover/接续，但每个未提交 stage 前一次 007-V；过期则 `FUNCTION_TIMEOUT` + 007-F + 007-O。**不覆盖** public facade、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-RESUME` / `007-TERM` / `007-V` / `007-O` / `007-F` `done/accepted` |
-| 直接后继 | 007 / 008 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-007-BIND`](./WO-ITEM-05-007-BIND.md)。007 / 008 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` RESUME 控制序 + 007-V；vendor copy=`0` |
 
 ## 0. Blockers

@@ -114,6 +114,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-GATE`：在 RESUME 控制序上，每个未提交 stage 前一次 checkDeadline。过期必须 fail 为 `FUNCTION_TIMEOUT`，已提交 freeze 不重放。`ready`/`failed`/`cancelled` 只 inspect。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-BIND`：finalize 走一次 007-S2/L2，ready 两 digest 等于同键装配结果。调用方再传 `bindingDigest`/`preparedFingerprint` 视为 extra-key。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。
