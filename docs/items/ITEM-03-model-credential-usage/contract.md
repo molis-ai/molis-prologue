@@ -1430,6 +1430,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-025`。后继 07-009 / 010-A。
 - **版本：** `1`。adapter 求交 / 010 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
+
+`WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/model/domain/dispatch-route-intent.ts#compileModelDispatchRouteIntentV1` 与 `packages/sdk/src/model/application/dispatch-route-prepare.ts#createModelDispatchRoutePrepare`。无 public export。
+- **输入 / 输出：** `{schemaVersion,requestBodyDigest,routeKey,providerEffect:0}` → `{phase:"prepare",routeKey,providerEffect:0}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** 组合测试。后继 008 route 编排。
+- **版本：** `1`。origin / Host / execute / 012 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-025 dispatch prepare Port（012-B）
 
 `WO-ITEM-03-012-B` 交付 Application `createModelDispatchPrepare`：注入 012-A compile，`providerEffect=0`。不调 Host / execute。

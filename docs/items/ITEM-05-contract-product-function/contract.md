@@ -1695,7 +1695,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-halt.ts#createProductFunctionRunPreparedAttemptHalt`。无 public export。
 - **输入 / 输出：** 八键 → failed handle；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 012 Host prepare。
+- **Mock / 消费方：** 组合测试。后继 012-C P0 routeKey。
 - **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
