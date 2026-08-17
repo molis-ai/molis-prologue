@@ -907,7 +907,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-081 | run builder-fence 编排（008-FENCE） | `run_reserved` + fact → `builder_invocation_fenced` | extra-key / reconcile | 组合测试 | `1`；调用 builder / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-082 | run recordPrompt 编排（008-PROMPT） | fenced + receipt → `prompt_persisted` | extra-key / reconcile | 组合测试 | `1`；写正文 / 调用 builder / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-083 | run prompt body 编排（008-WRITE） | fenced → 007-K write → record → `prompt_persisted` | extra-key / reconcile | 组合测试 | `1`；codec / 调用 builder / 008 整页进入本切片为 breaking |
-| CTR-ITEM-05-084 | run prompt body 恢复（008-RECOVER） | `prompt_persisted` → recover/read 同一 bytes | extra-key / reconcile | 组合测试 | `1`；codec / 调用 builder / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-084 | run prompt body 恢复（008-RECOVER） | `prompt_persisted` + write-time attempt → recover/read 同一 bytes | extra-key / reconcile | 组合测试 | `1`；codec / 调用 builder / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1562,7 +1562,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 `WO-ITEM-05-008-RECOVER` 交付 Application `createProductFunctionRunPromptRecover`：inspect `prompt_persisted` 后 007-K recover/read。不 parse，不调 PromptBuilder。
 
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prompt-recover.ts#createProductFunctionRunPromptRecover`。无 public export。
-- **输入 / 输出：** 三键 → `{stage:"prompt_persisted",operationRef,attemptRef,prompt,bytes}`。
+- **输入 / 输出：** 四键 → `{stage:"prompt_persisted",operationRef,attemptRef,prompt,bytes}`。`attemptRef` 取 write 当时 produced-by Attempt。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 persisted `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** 组合测试。后继 codec parse。
 - **版本：** `1`。codec / 调用 builder / 008 整页进入本切片为 breaking。

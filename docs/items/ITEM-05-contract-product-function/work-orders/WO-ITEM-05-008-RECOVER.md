@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-RECOVER` / `CTR-ITEM-05-084` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPromptRecover`：inspect `prompt_persisted` → 007-K recover/read。**不覆盖** codec parse、PromptBuilder、dispatch、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-WRITE` / `007-K` `done/accepted` |
@@ -44,7 +44,7 @@ ITEM-05 独占 `function/**` 与 `test/item-05/**`。operation / resource 由 co
 
 ```text
 createProductFunctionRunPromptRecover({ operation, resource })
-recover({ operationRef, sessionRef, expectedContentDigest })
+recover({ operationRef, sessionRef, attemptRef, expectedContentDigest })
 → inspect run.stage===prompt_persisted
 → resource.recoverPromptIntent / readPromptIntent
 → { stage, operationRef, attemptRef, prompt, bytes }
@@ -76,7 +76,7 @@ factory `{operation,resource}` 须有 inspect、`recoverPromptIntent`、`readPro
 
 **Surface：** `packages/sdk/src/function/application/run-product-function-prompt-recover.ts#createProductFunctionRunPromptRecover`。无 public export。
 
-**输入 / 输出：** 三键 → `{stage:"prompt_persisted",operationRef,attemptRef,prompt,bytes}` 或 mapped error。
+**输入 / 输出：** 四键 → `{stage:"prompt_persisted",operationRef,attemptRef,prompt,bytes}` 或 mapped error。`attemptRef` 必须是 write 当时的 produced-by Attempt（record 后 live revision 会 +1）。
 
 **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 persisted `RECONCILIATION_REQUIRED`。
 
@@ -103,4 +103,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 整页保持 blocked。
