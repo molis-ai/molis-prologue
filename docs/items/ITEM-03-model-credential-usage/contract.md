@@ -1430,6 +1430,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-025`。后继 07-009 / 010-A。
 - **版本：** `1`。adapter 求交 / 010 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-025 dispatch prepare Port（012-B）
+
+`WO-ITEM-03-012-B` 交付 Application `createModelDispatchPrepare`：注入 012-A compile，`providerEffect=0`。不调 Host / execute。
+
+- **Surface：** `packages/sdk/src/model/application/dispatch-prepare.ts#createModelDispatchPrepare`。无 public export。
+- **输入 / 输出：** `{schemaVersion,requestBodyDigest,providerEffect:0}` → `{phase:"prepare",providerEffect:0}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** 组合测试。后继 012 Host prepare。
+- **版本：** `1`。调用 execute / Host / 012 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-024 dispatch prepare intent（012-A）
 
 `WO-ITEM-03-012-A` 交付 Domain `compileModelDispatchPrepareIntentV1`：prepare 阶段闭集 intent，`providerEffect=0`。不调 Host / execute。
@@ -1437,7 +1447,7 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/dispatch-prepare-intent.ts#compileModelDispatchPrepareIntentV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion,requestBodyDigest,providerEffect:0}` → `{phase:"prepare",providerEffect:0}`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** focused。后继 008-PREP / 008-PRIME / 012 prepare Port。
+- **Mock / 消费方：** focused。后继 008-PREP / 012-B。
 - **版本：** `1`。调用 execute / Host / 012 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-023 existing-attempt adapter.prepare（010-E）

@@ -1629,7 +1629,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-lock.ts#createProductFunctionRunPreparedAttemptLock`。无 public export。
 - **输入 / 输出：** 五键 STAMP → SIGHT handle + `run.prepare`；operation rev 13。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 012 prepare Port。
+- **Mock / 消费方：** 组合测试。后继 012-B。
 - **版本：** `1`。execute / Host / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）

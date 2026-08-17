@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptSight`：inspect → handle + `run.prepare`。**不覆盖** execute、Host、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-STAMP` / `008-PROOF` `done/accepted` |
-| 直接后继 | [`WO-ITEM-05-008-LOCK`](./WO-ITEM-05-008-LOCK.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-LOCK`](./WO-ITEM-05-008-LOCK.md) 已 `done`；下一主链路 [`WO-ITEM-03-012-B`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-B.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` PROOF + 004-AJ inspect；vendor copy=`0` |
 
 ## 0. Blockers
