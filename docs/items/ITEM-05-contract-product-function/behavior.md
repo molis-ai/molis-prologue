@@ -108,6 +108,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-007-ORCH` 冻结 prepare 编排：source Port code 映射到 007-M public 政策；Application 按 begin→freeze/stage→write/stage→model/stage→finalize→inspect 组合已有 Ports。重启后只凭 Operation ref inspect 同一 ready binding。不得把 007 整页标 ready。
 
+`WO-ITEM-05-007-TERM`：begin 后已知 deny 必须先 fail，inspect 为 `failed`；`RECONCILIATION_REQUIRED` 保留 prepared。不得把 007 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。

@@ -292,11 +292,70 @@ describe("WO-ITEM-05-007-ORCH createProductFunctionPrepare", () => {
     expect(freezeCalls).toBe(1);
     expect(harness.inputs.counts().write).toBe(0);
     expect(harness.model.counts().resolve).toBe(0);
+    const inspectAfterFail = createProductFunctionPrepareInspect({
+      operationInspect: harness.operations,
+    });
+    const failed = await inspectAfterFail.inspectPreparation({
+      operationRef: Object.freeze({
+        kind: "operation" as const,
+        id: LEGAL.operationId,
+        revision: 3,
+      }),
+    });
+    expect(failed).toMatchObject({
+      outcome: "failed",
+      errorCode: "FUNCTION_REVISION_UNAVAILABLE",
+    });
+    const inspectAfterRestart = createProductFunctionPrepareInspect({
+      operationInspect: harness.store.createService(),
+    });
+    expect(await inspectAfterRestart.inspectPreparation({
+      operationRef: Object.freeze({
+        kind: "operation" as const,
+        id: LEGAL.operationId,
+        revision: 3,
+      }),
+    })).toEqual(failed);
+  });
+
+  it("unknown freeze code stays prepared and does not fail", async () => {
+    const harness = createPrepare({
+      functionFreeze: Object.freeze({
+        freeze: async () => {
+          throw Object.freeze({ code: "NOT_A_PORT_CODE" });
+        },
+      }),
+    });
+    const result = await harness.api.prepare(LEGAL);
+    expect(result).toEqual({
+      status: "error",
+      error: {
+        code: "RECONCILIATION_REQUIRED",
+        retry: "never",
+        recovery: "reconcile",
+      },
+    });
+    const inspectLive = createProductFunctionPrepareInspect({
+      operationInspect: harness.operations,
+    });
+    const inspected = await inspectLive.inspectPreparation({
+      operationRef: Object.freeze({
+        kind: "operation" as const,
+        id: LEGAL.operationId,
+        revision: 2,
+      }),
+    });
+    expect(inspected).toMatchObject({
+      outcome: "resume",
+      stage: "operation_prepared",
+    });
   });
 
   it("source stays in function/kernel and does not import session application", () => {
     expect(SOURCE).toContain("createProductFunctionPrepare");
     expect(SOURCE).toContain("mapProductFunctionPrepareSourceErrorV1");
+    expect(SOURCE).toContain("failPreparation");
+    expect(SOURCE).toContain("digestProductFunctionPrepareFailureV1");
     expect(SOURCE).not.toContain("session/application");
     expect(SOURCE).not.toContain("adapters/");
     expect(SOURCE).not.toContain("Date.now");

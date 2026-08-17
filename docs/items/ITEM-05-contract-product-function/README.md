@@ -85,6 +85,7 @@
 | 7AJ | [WO-ITEM-05-007-AJ](./work-orders/WO-ITEM-05-007-AJ.md) | `ready` | `done` |
 | 7AK | [WO-ITEM-05-007-AK](./work-orders/WO-ITEM-05-007-AK.md) | `ready` | `done` |
 | 7ORCH | [WO-ITEM-05-007-ORCH](./work-orders/WO-ITEM-05-007-ORCH.md) | `ready` | `done` |
+| 7TERM | [WO-ITEM-05-007-TERM](./work-orders/WO-ITEM-05-007-TERM.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -191,6 +192,8 @@
 `WO-ITEM-05-007-AK` 已 `ready / done / accepted`：纯 Domain `verifyProductFunctionPreparationBindingFreezeEntriesV1`（007-AJ + 声称 1+2 entries → 一次 06-005-C）。focused 5/5，007-AJ 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-072`。不打开 FrozenResourceReceipt。不得把 007 / 06-008 / 06-010 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
 `WO-ITEM-05-007-ORCH` 已 `ready / done / accepted`：source→public 映射 + Application `createProductFunctionPrepare` 组合 begin/freeze/write/model/finalize/inspect。focused 5/5，组合 4/4，architecture 绿。不是单函数微 WO。007 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007-TERM` 已 `ready / done / accepted`：begin 后已知 deny 先 007-F 再一次 007-O，inspect 为 `failed`；未知 code 保留 prepared。组合 5/5，architecture 绿。007 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

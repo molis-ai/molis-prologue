@@ -7,6 +7,8 @@ import { createProductFunctionPrepareFunctionFreeze } from "./prepare-function-f
 import { createProductFunctionPrepareContractFreeze } from "./prepare-contract-freeze.js";
 import { createProductFunctionPrepareInputWrite } from "./prepare-input-write.js";
 import { createProductFunctionPrepareModelResolve } from "./prepare-model-resolve.js";
+import { createProductFunctionPrepareFail } from "./prepare-fail.js";
+import { digestProductFunctionPrepareFailureV1 } from "../domain/prepare-failure.js";
 import { mapProductFunctionPrepareSourceErrorV1 } from "../domain/prepare-source-error.js";
 import type { ProductFunctionPrepareSourceErrorValueV1 } from "../domain/prepare-source-error.js";
 
@@ -65,6 +67,14 @@ const FORBIDDEN = Object.freeze([
   "Date",
 ] as const);
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/;
+const FAIL_AFTER_BEGIN = Object.freeze([
+  "FUNCTION_REVISION_UNAVAILABLE",
+  "FUNCTION_NOT_EXECUTABLE",
+  "MODEL_RESOLUTION_FAILED",
+  "FUNCTION_TIMEOUT",
+  "FUNCTION_CANCELLED",
+  "FUNCTION_PREPARE_UNAVAILABLE",
+] as const);
 
 function invalidInput(): ProductFunctionPrepareResultV1 {
   const mapped = mapProductFunctionPrepareSourceErrorV1(Object.freeze({
@@ -232,6 +242,41 @@ export function createProductFunctionPrepare(input: unknown): ProductFunctionPre
   const resolveModel = createProductFunctionPrepareModelResolve(Object.freeze({
     modelResolve,
   }));
+  const fail = createProductFunctionPrepareFail(Object.freeze({
+    operationFail: operation,
+  }));
+
+  const terminate = async (
+    error: unknown,
+    operationRef: Readonly<{ readonly kind: string; readonly id: string; readonly revision: number }>,
+    attemptRef: Readonly<{ readonly kind: string; readonly id: string; readonly revision: number }>,
+    currentStage: "operation_prepared" | "function_frozen" | "contracts_frozen" | "input_persisted" | "model_resolved",
+  ): Promise<ProductFunctionPrepareResultV1> => {
+    const mapped = mapThrown(error);
+    if (mapped.status !== "error") return mapped;
+    if (!(FAIL_AFTER_BEGIN as readonly string[]).includes(mapped.error.code)) return mapped;
+    const digested = digestProductFunctionPrepareFailureV1(Object.freeze({
+      operationRef,
+      attemptRef,
+      currentStage,
+      publicTerminalCode: mapped.error.code,
+    }));
+    if (digested.status !== "ok") {
+      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+    }
+    try {
+      await fail.failPreparation(Object.freeze({
+        operationRef,
+        attemptRef,
+        terminalFingerprint: digested.value.failureFingerprint,
+        errorCode: mapped.error.code,
+        idempotencyKey: "pfp:fail:orch",
+      }));
+    } catch {
+      return mapThrown(Object.freeze({ code: "RECONCILIATION_REQUIRED" }));
+    }
+    return mapped;
+  };
 
   const prepare = async (raw: unknown): Promise<ProductFunctionPrepareResultV1> => {
     const root = readClosed(raw, INPUT_KEYS);
@@ -256,6 +301,15 @@ export function createProductFunctionPrepare(input: unknown): ProductFunctionPre
       if (begunRef === undefined) {
         return mapThrown(Object.freeze({ code: "RESOURCE_NOT_FOUND" }));
       }
+      let currentStage:
+        | "operation_prepared"
+        | "function_frozen"
+        | "contracts_frozen"
+        | "input_persisted"
+        | "model_resolved" = "operation_prepared";
+      let operationRef = begunRef;
+      let attemptRef = begunAttempt;
+      try {
       const sessionRef = root.get("sessionRef");
       const functionReceipt = await freezeFunction.freezeFunction(Object.freeze({
         sessionRef,
@@ -293,6 +347,9 @@ export function createProductFunctionPrepare(input: unknown): ProductFunctionPre
           id: begunAttempt.id,
           revision: begunAttempt.revision + 1,
         });
+      currentStage = "function_frozen";
+      operationRef = functionOp;
+      attemptRef = functionAttempt;
       const contractReceipt = await freezeContracts.freezeContracts(Object.freeze({
         sessionRef,
         operationRef: functionOp,
@@ -331,6 +388,9 @@ export function createProductFunctionPrepare(input: unknown): ProductFunctionPre
           id: functionAttempt.id,
           revision: functionAttempt.revision + 1,
         });
+      currentStage = "contracts_frozen";
+      operationRef = contractOp;
+      attemptRef = contractAttempt;
       const written = await writeInput.writePreparedInputForPreparation(Object.freeze({
         sessionRef,
         operationRef: contractOp,
@@ -370,6 +430,9 @@ export function createProductFunctionPrepare(input: unknown): ProductFunctionPre
           id: contractAttempt.id,
           revision: contractAttempt.revision + 1,
         });
+      currentStage = "input_persisted";
+      operationRef = inputOp;
+      attemptRef = inputAttempt;
       const modelReceipt = await resolveModel.resolveModel(Object.freeze({
         sessionRef,
         operationRef: inputOp,
@@ -408,6 +471,9 @@ export function createProductFunctionPrepare(input: unknown): ProductFunctionPre
           id: inputAttempt.id,
           revision: inputAttempt.revision + 1,
         });
+      currentStage = "model_resolved";
+      operationRef = modelOp;
+      attemptRef = modelAttempt;
       const finalized = await finalize.finalizePreparationBinding(Object.freeze({
         operationRef: modelOp,
         attemptRef: modelAttempt,
@@ -429,6 +495,9 @@ export function createProductFunctionPrepare(input: unknown): ProductFunctionPre
         status: "ok" as const,
         value: inspected,
       });
+      } catch (error) {
+        return terminate(error, operationRef, attemptRef, currentStage);
+      }
     } catch (error) {
       return mapThrown(error);
     }

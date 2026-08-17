@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `mapProductFunctionPrepareSourceErrorV1` + Application `createProductFunctionPrepare`：注入已有 05 Ports，按 007 §4.5 跑 begin→freeze/stage→write/stage→model/stage→finalize→inspect；Port `{code}` 经闭集映射成 public error。**不覆盖** public facade、FX-015、callContext、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-G` / `007-H` / `007-M` / `007-N` / `007-P` / `007-Q` / `007-R` / `007-S` / `007-T` `done/accepted` |
-| 直接后继 | 007 / 008 / 013 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-TERM`](./WO-ITEM-05-007-TERM.md) 补 begin 后 fail。007 / 008 / 013 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 已有 05 Ports + 007-M 政策表；vendor copy=`0` |
 
 ## 0. Blockers
