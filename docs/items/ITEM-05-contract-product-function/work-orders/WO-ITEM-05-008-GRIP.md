@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-GRIP` / `CTR-ITEM-05-127` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptGrip`：008-CLAMP → 008-LOOK。**不覆盖** Host execute、origin/path、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-CLAMP` / `008-LOOK` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-05-008-SNAP`](./WO-ITEM-05-008-SNAP.md)。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` CLAMP + LOOK；vendor copy=`0` |
 
 ## 0. Blockers
@@ -104,4 +104,4 @@ CLAMP 失败不 look。不自动 execute。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-012 整页保持 blocked。

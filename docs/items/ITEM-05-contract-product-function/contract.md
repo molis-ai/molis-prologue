@@ -951,6 +951,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-125 | run existing-attempt dispatch clamp（008-CLAMP） | TACK → 004-AL | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-126 | run existing-attempt dispatch look（008-LOOK） | Operation ref → handle + `run.auth` | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-127 | run existing-attempt dispatch grip（008-GRIP） | CLAMP → LOOK | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-128 | run existing-attempt dispatch snap（008-SNAP） | GRIP → FAIL | extra-key / reconcile | 组合测试 | `1`；execute / origin / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1827,7 +1828,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-grip.ts#createProductFunctionRunPreparedAttemptGrip`。无 public export。
 - **输入 / 输出：** 十键 → handle + `run.auth`；execute=0。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 official auth Port。
+- **Mock / 消费方：** 组合测试。后继 008-SNAP。
+- **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-128 run existing-attempt dispatch snap（008-SNAP）
+
+`WO-ITEM-05-008-SNAP` 交付 Application `createProductFunctionRunPreparedAttemptSnap`：008-GRIP 后再 008-FAIL。不调 Host / execute。不发明 origin / digest。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-snap.ts#createProductFunctionRunPreparedAttemptSnap`。无 public export。
+- **输入 / 输出：** 十三键 → failed handle；execute=0。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继 cancel after auth。
 - **版本：** `1`。execute / Host / origin / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
