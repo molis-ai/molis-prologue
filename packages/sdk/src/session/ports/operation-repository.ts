@@ -49,6 +49,7 @@ export type OperationCommandKindV1 =
   | "record-preparation-stage"
   | "finalize-preparation"
   | "begin-product-function-run"
+  | "fence-builder-invocation"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -102,11 +103,33 @@ export interface ProductFunctionRunBeginPayloadV1 {
   readonly runCommandFingerprint: `sha256:${string}`;
 }
 
+export interface ProductFunctionBuilderFencePayloadV1 {
+  readonly expectedStage: "run_reserved";
+  readonly fact: ProductFunctionBuilderInvocationFactV1;
+}
+
+export interface ProductFunctionBuilderInvocationFactV1 {
+  readonly schemaVersion: 1;
+  readonly builderDescriptor: Readonly<{
+    readonly kind: "prompt_builder_v1";
+    readonly fingerprint: `sha256:${string}`;
+  }>;
+  readonly attachmentReceiptDigest: `sha256:${string}`;
+  readonly attachmentLeaseDigest: `sha256:${string}`;
+  readonly functionUseDecisionDigest: `sha256:${string}`;
+  readonly inputContractUseDecisionDigest: `sha256:${string}`;
+  readonly outputContractUseDecisionDigest: `sha256:${string}`;
+  readonly modelUseDecisionDigest: `sha256:${string}`;
+  readonly builderDeadlineDigest: `sha256:${string}`;
+  readonly invocationFingerprint: `sha256:${string}`;
+}
+
 export type OperationCommandFactPayloadV1 =
   | OperationPreparationFinalizeBindingPayloadV1
   | OperationPreparationStagePayloadV1
   | OperationPreparationBeginTotalPayloadV1
-  | ProductFunctionRunBeginPayloadV1;
+  | ProductFunctionRunBeginPayloadV1
+  | ProductFunctionBuilderFencePayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -176,6 +199,7 @@ const COMMAND_KINDS = Object.freeze([
   "record-preparation-stage",
   "finalize-preparation",
   "begin-product-function-run",
+  "fence-builder-invocation",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -460,13 +484,116 @@ function copyRunBeginPayload(
   return Object.freeze({ runCommandFingerprint });
 }
 
+function copyBuilderDescriptor(
+  input: unknown,
+): ProductFunctionBuilderInvocationFactV1["builderDescriptor"] | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  try {
+    const kind = Object.getOwnPropertyDescriptor(input, "kind");
+    const fingerprint = Object.getOwnPropertyDescriptor(input, "fingerprint");
+    if (
+      kind === undefined ||
+      fingerprint === undefined ||
+      kind.value !== "prompt_builder_v1" ||
+      !isDigest(fingerprint.value)
+    ) {
+      return undefined;
+    }
+    const copied: Record<string, unknown> = {};
+    for (const key of Reflect.ownKeys(input)) {
+      if (typeof key !== "string") return undefined;
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (
+        descriptor === undefined ||
+        !("value" in descriptor) ||
+        descriptor.enumerable !== true
+      ) {
+        return undefined;
+      }
+      copied[key] = descriptor.value;
+    }
+    return Object.freeze(copied) as ProductFunctionBuilderInvocationFactV1["builderDescriptor"];
+  } catch {
+    return undefined;
+  }
+}
+
+function copyBuilderFact(
+  input: unknown,
+): ProductFunctionBuilderInvocationFactV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "schemaVersion",
+    "builderDescriptor",
+    "attachmentReceiptDigest",
+    "attachmentLeaseDigest",
+    "functionUseDecisionDigest",
+    "inputContractUseDecisionDigest",
+    "outputContractUseDecisionDigest",
+    "modelUseDecisionDigest",
+    "builderDeadlineDigest",
+    "invocationFingerprint",
+  ]);
+  if (!snapshot) return undefined;
+  const schemaVersion = snapshotValue(snapshot, "schemaVersion");
+  const builderDescriptor = copyBuilderDescriptor(snapshotValue(snapshot, "builderDescriptor"));
+  const attachmentReceiptDigest = snapshotValue(snapshot, "attachmentReceiptDigest");
+  const attachmentLeaseDigest = snapshotValue(snapshot, "attachmentLeaseDigest");
+  const functionUseDecisionDigest = snapshotValue(snapshot, "functionUseDecisionDigest");
+  const inputContractUseDecisionDigest = snapshotValue(snapshot, "inputContractUseDecisionDigest");
+  const outputContractUseDecisionDigest = snapshotValue(snapshot, "outputContractUseDecisionDigest");
+  const modelUseDecisionDigest = snapshotValue(snapshot, "modelUseDecisionDigest");
+  const builderDeadlineDigest = snapshotValue(snapshot, "builderDeadlineDigest");
+  const invocationFingerprint = snapshotValue(snapshot, "invocationFingerprint");
+  if (
+    schemaVersion !== 1 ||
+    builderDescriptor === undefined ||
+    !isDigest(attachmentReceiptDigest) ||
+    !isDigest(attachmentLeaseDigest) ||
+    !isDigest(functionUseDecisionDigest) ||
+    !isDigest(inputContractUseDecisionDigest) ||
+    !isDigest(outputContractUseDecisionDigest) ||
+    !isDigest(modelUseDecisionDigest) ||
+    !isDigest(builderDeadlineDigest) ||
+    !isDigest(invocationFingerprint)
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    builderDescriptor,
+    attachmentReceiptDigest,
+    attachmentLeaseDigest,
+    functionUseDecisionDigest,
+    inputContractUseDecisionDigest,
+    outputContractUseDecisionDigest,
+    modelUseDecisionDigest,
+    builderDeadlineDigest,
+    invocationFingerprint,
+  });
+}
+
+function copyBuilderFencePayload(
+  input: unknown,
+): ProductFunctionBuilderFencePayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, ["expectedStage", "fact"]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const fact = copyBuilderFact(snapshotValue(snapshot, "fact"));
+  if (expectedStage !== "run_reserved" || fact === undefined) return undefined;
+  return Object.freeze({
+    expectedStage,
+    fact,
+  });
+}
+
 function copyCommandFactPayload(
   input: unknown,
 ): OperationCommandFactPayloadV1 | undefined {
   return copyFinalizeBindingPayload(input) ??
     copyStagePayload(input) ??
     copyBeginTotalPayload(input) ??
-    copyRunBeginPayload(input);
+    copyRunBeginPayload(input) ??
+    copyBuilderFencePayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {

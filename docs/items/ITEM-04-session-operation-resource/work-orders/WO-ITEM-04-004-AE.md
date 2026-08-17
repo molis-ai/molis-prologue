@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 同一 service 实例上，`beginProductFunctionRun` 在 004-AD CAS 后发 `execute` / `resume` / `join_running`；`releaseProductFunctionRunLease` 放下 process-local hold。**不覆盖** leaseDigest 算法、builder fence、`mark-dispatched`、008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-AD` / `004-AB` `done/accepted` |
-| 直接后继 | 05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-04-004-AF`](./WO-ITEM-04-004-AF.md)。05-008 / 04-011 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 004-AD reserve + 004-AB process-local 登记；vendor copy=`0` |
 
 ## 0. Blockers

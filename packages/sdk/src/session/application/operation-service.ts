@@ -14,6 +14,7 @@ import {
   type OperationRepository,
   type OperationStoredEnvelope,
   type OperationStoredRecordV1,
+  type ProductFunctionBuilderInvocationFactV1,
 } from "../ports/operation-repository.js";
 import { computeResultResourceBatchGuardDigest } from "../domain/result-resource.js";
 import type { ResultResourceUseBinding } from "../ports/resource-prerequisites.js";
@@ -123,8 +124,9 @@ export interface ProductFunctionPreparationBindingDigestV1 {
 }
 
 export type ProductFunctionRunInspectProjectionV1 = Readonly<{
-  readonly stage: "run_reserved";
+  readonly stage: "run_reserved" | "builder_invocation_fenced";
   readonly runCommandFingerprint: `sha256:${string}`;
+  readonly invocationFingerprint?: `sha256:${string}`;
 }>;
 
 export type ProductFunctionPreparationInspectReceipt =
@@ -191,6 +193,13 @@ export interface BeginProductFunctionRunInput {
 
 export interface ReleaseProductFunctionRunLeaseInput {
   readonly operationRef: ExactRef<"operation">;
+}
+
+export interface FenceProductFunctionBuilderInvocationInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly expectedStage: "run_reserved";
+  readonly fact: ProductFunctionBuilderInvocationFactV1;
+  readonly stageIdempotencyKey: string;
 }
 
 export interface MarkDispatchedInput {
@@ -370,6 +379,9 @@ export interface OperationCommandPort {
   releaseProductFunctionRunLease(
     input: ReleaseProductFunctionRunLeaseInput,
   ): Promise<ProductFunctionRunLeaseReleaseReceipt>;
+  fenceProductFunctionBuilderInvocation(
+    input: FenceProductFunctionBuilderInvocationInput,
+  ): Promise<OperationMutationReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
   settleAttempt(input: SettleAttemptInput): Promise<OperationMutationReceipt>;
@@ -706,6 +718,60 @@ function copyBindingObject(
   } catch {
     return undefined;
   }
+}
+
+function copyBuilderFenceFact(input: unknown): ProductFunctionBuilderInvocationFactV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "schemaVersion",
+    "builderDescriptor",
+    "attachmentReceiptDigest",
+    "attachmentLeaseDigest",
+    "functionUseDecisionDigest",
+    "inputContractUseDecisionDigest",
+    "outputContractUseDecisionDigest",
+    "modelUseDecisionDigest",
+    "builderDeadlineDigest",
+    "invocationFingerprint",
+  ]);
+  if (!snapshot) return undefined;
+  const descriptorInput = snapshotValue(snapshot, "builderDescriptor");
+  if (typeof descriptorInput !== "object" || descriptorInput === null) return undefined;
+  const kind = Object.getOwnPropertyDescriptor(descriptorInput, "kind");
+  const fingerprint = Object.getOwnPropertyDescriptor(descriptorInput, "fingerprint");
+  if (
+    snapshotValue(snapshot, "schemaVersion") !== 1 ||
+    kind?.value !== "prompt_builder_v1" ||
+    !isDomainFingerprint(fingerprint?.value) ||
+    !isDomainFingerprint(snapshotValue(snapshot, "attachmentReceiptDigest")) ||
+    !isDomainFingerprint(snapshotValue(snapshot, "attachmentLeaseDigest")) ||
+    !isDomainFingerprint(snapshotValue(snapshot, "functionUseDecisionDigest")) ||
+    !isDomainFingerprint(snapshotValue(snapshot, "inputContractUseDecisionDigest")) ||
+    !isDomainFingerprint(snapshotValue(snapshot, "outputContractUseDecisionDigest")) ||
+    !isDomainFingerprint(snapshotValue(snapshot, "modelUseDecisionDigest")) ||
+    !isDomainFingerprint(snapshotValue(snapshot, "builderDeadlineDigest")) ||
+    !isDomainFingerprint(snapshotValue(snapshot, "invocationFingerprint"))
+  ) {
+    return undefined;
+  }
+  const builderDescriptor: Record<string, unknown> = {};
+  for (const key of Reflect.ownKeys(descriptorInput)) {
+    if (typeof key !== "string") return undefined;
+    const item = Object.getOwnPropertyDescriptor(descriptorInput, key);
+    if (item === undefined || !("value" in item) || item.enumerable !== true) return undefined;
+    builderDescriptor[key] = item.value;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    builderDescriptor: Object.freeze(builderDescriptor) as ProductFunctionBuilderInvocationFactV1["builderDescriptor"],
+    attachmentReceiptDigest: snapshotValue(snapshot, "attachmentReceiptDigest") as `sha256:${string}`,
+    attachmentLeaseDigest: snapshotValue(snapshot, "attachmentLeaseDigest") as `sha256:${string}`,
+    functionUseDecisionDigest: snapshotValue(snapshot, "functionUseDecisionDigest") as `sha256:${string}`,
+    inputContractUseDecisionDigest: snapshotValue(snapshot, "inputContractUseDecisionDigest") as `sha256:${string}`,
+    outputContractUseDecisionDigest: snapshotValue(snapshot, "outputContractUseDecisionDigest") as `sha256:${string}`,
+    modelUseDecisionDigest: snapshotValue(snapshot, "modelUseDecisionDigest") as `sha256:${string}`,
+    builderDeadlineDigest: snapshotValue(snapshot, "builderDeadlineDigest") as `sha256:${string}`,
+    invocationFingerprint: snapshotValue(snapshot, "invocationFingerprint") as `sha256:${string}`,
+  });
 }
 
 function isHostIdentifier(value: unknown): value is string {
@@ -2222,6 +2288,8 @@ export function createOperationApplicationService(input: Readonly<{
     const finalized = finalizeFact?.kind === "finalize-preparation";
     const runFact = facts.length >= 8 ? facts[7] : undefined;
     const reserved = runFact?.kind === "begin-product-function-run";
+    const fenceFact = facts.length >= 9 ? facts[8] : undefined;
+    const fenced = fenceFact?.kind === "fence-builder-invocation";
     const stage = finalized
       ? "ready" as const
       : stageFacts <= 4 ? PREPARATION_INSPECT_STAGE_BY_FACTS[stageFacts] : undefined;
@@ -2239,7 +2307,9 @@ export function createOperationApplicationService(input: Readonly<{
       (
         finalized
           ? stageFacts === 4 &&
-            (facts.length === 7 || (facts.length === 8 && reserved === true))
+            (facts.length === 7 ||
+              (facts.length === 8 && reserved === true) ||
+              (facts.length === 9 && reserved === true && fenced === true))
           : facts.length === 2 + stageFacts
       );
     if (!prefixOk || stage === undefined) fail("RECONCILIATION_REQUIRED");
@@ -2270,10 +2340,14 @@ export function createOperationApplicationService(input: Readonly<{
         })
       : undefined;
     const runPayload = runFact?.payload;
+    const fencePayload = fenceFact?.payload;
     const run = reserved && runPayload && "runCommandFingerprint" in runPayload
       ? Object.freeze({
-          stage: "run_reserved" as const,
+          stage: fenced ? "builder_invocation_fenced" as const : "run_reserved" as const,
           runCommandFingerprint: runPayload.runCommandFingerprint,
+          ...(fenced && fencePayload && "fact" in fencePayload
+            ? { invocationFingerprint: fencePayload.fact.invocationFingerprint }
+            : {}),
         })
       : undefined;
     return Object.freeze({
@@ -2997,6 +3071,130 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const fenceProductFunctionBuilderInvocation = (
+    raw: FenceProductFunctionBuilderInvocationInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, [
+      "operationRef",
+      "expectedStage",
+      "fact",
+      "stageIdempotencyKey",
+    ]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const expectedStage = snapshotValue(value, "expectedStage");
+    const stageIdempotencyKey = snapshotValue(value, "stageIdempotencyKey");
+    const fact = copyBuilderFenceFact(snapshotValue(value, "fact"));
+    if (expectedStage !== "run_reserved" || !isIdempotencyKey(stageIdempotencyKey) || fact === undefined) {
+      invalid();
+    }
+    const commandId = sha256Digest(TEXT_ENCODER.encode(
+      `prologue-operation-command-id-v1\0${namespaceDigest}\0${stageIdempotencyKey}`,
+    ));
+    const payload = Object.freeze({
+      expectedStage,
+      fact,
+    });
+    return mutate(opRef.id, async (guard, markCommitted) => {
+      const current = guard.current;
+      if (!current) fail("OPERATION_NOT_FOUND");
+      const facts = current.record.commandFacts;
+      const attempt = current.record.operation.attempts[0];
+      const prior = facts.find((item) => item.commandId === commandId);
+      if (prior) {
+        if (!prior.changedAttemptRef) fail("RECONCILIATION_REQUIRED");
+        const replayBinding: CommandBinding = Object.freeze({
+          kind: "fence-builder-invocation",
+          operationId: opRef.id,
+          operationRevision: prior.committedOperationRef.revision - 1,
+          targetOperationId: null,
+          attemptId: attempt?.id ?? null,
+          attemptRevision: prior.changedAttemptRef.revision - 1,
+          payload,
+          idempotencyKey: stageIdempotencyKey,
+        });
+        return replayFromFact(
+          current,
+          prior,
+          "fence-builder-invocation",
+          commandDigests(namespaceDigest, replayBinding).commandFingerprint,
+        );
+      }
+      const already = facts.find((item) => item.kind === "fence-builder-invocation");
+      if (already) invalid();
+      const prefixOk = facts.length === 8 &&
+        facts[7]?.kind === "begin-product-function-run" &&
+        facts[6]?.kind === "finalize-preparation" &&
+        facts[0]?.kind === "prepare-operation" &&
+        facts[1]?.kind === "prepare-attempt" &&
+        current.record.operation.kind === "product_function" &&
+        current.record.operation.state === "running" &&
+        current.record.operation.ref.id === opRef.id &&
+        current.record.operation.ref.revision === 8 &&
+        current.record.operation.ref.revision === opRef.revision &&
+        attempt !== undefined &&
+        attempt.state === "prepared" &&
+        attempt.ordinal === 1 &&
+        attempt.revision === 7;
+      if (!prefixOk || !attempt) fail("RECONCILIATION_REQUIRED");
+      const binding: CommandBinding = Object.freeze({
+        kind: "fence-builder-invocation",
+        operationId: opRef.id,
+        operationRevision: current.record.operation.ref.revision,
+        targetOperationId: null,
+        attemptId: attempt.id,
+        attemptRevision: attempt.revision,
+        payload,
+        idempotencyKey: stageIdempotencyKey,
+      });
+      const digests = commandDigests(namespaceDigest, binding);
+      const acceptedClock = sampleClock(current);
+      const proposed = proposeProductFunctionPreparationFinalizeV1(Object.freeze({
+        record: current.record.operation,
+        nowMs: acceptedClock.wallTimeMs,
+      }));
+      if (proposed.status !== "ok") invalid();
+      if (
+        proposed.value.after.ref.revision !== 9 ||
+        proposed.value.after.state !== "running" ||
+        proposed.value.attemptRef.revision !== 8 ||
+        proposed.value.after.attempts[0]?.state !== "prepared"
+      ) {
+        fail("RECONCILIATION_REQUIRED");
+      }
+      const changedAttemptRef = Object.freeze({
+        kind: "attempt" as const,
+        id: proposed.value.attemptRef.id,
+        revision: proposed.value.attemptRef.revision,
+      });
+      const fenceFact: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1 as const,
+        commandId: digests.commandId,
+        commandFingerprint: digests.commandFingerprint,
+        kind: "fence-builder-invocation" as const,
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...proposed.value.after.ref }),
+        changedAttemptRef,
+        payload,
+      });
+      const committed = await guard.commit(Object.freeze({
+        schemaVersion: 1 as const,
+        operation: proposed.value.after,
+        lastAcceptedClock: Object.freeze({ ...acceptedClock }),
+        commandFacts: Object.freeze([...facts, fenceFact]),
+      }));
+      markCommitted();
+      return receipt(
+        "applied",
+        "fence-builder-invocation",
+        digests.commandFingerprint,
+        committed.record.operation.ref,
+        project(committed.record.operation),
+        changedAttemptRef,
+      );
+    });
+  });
+
   const readProductFunctionPreparationLiveSignal = (
     raw: InspectProductFunctionPreparationInput,
   ): Promise<ProductFunctionPreparationLiveSignalReceipt> => normalize(async () => {
@@ -3014,6 +3212,7 @@ export function createOperationApplicationService(input: Readonly<{
     finalizeProductFunctionPreparationBindingObject,
     beginProductFunctionRun,
     releaseProductFunctionRunLease,
+    fenceProductFunctionBuilderInvocation,
     markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, failProductFunctionPreparation,
     retryAsNewOperation, get, list, replayTerminal });
