@@ -252,7 +252,9 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-WRAP` 已验收：CLAMP 后再 004-AM。一次 persist 写下唯一 `content-type: application/json`，inspect `run.header`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-FACE` 设计已冻：LOOK 后再投影 durable `run.header`。一键交出唯一 `content-type: application/json`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-FACE` 已验收：LOOK 后再投影 durable `run.header`。一键交出唯一 `content-type: application/json`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
+
+`WO-ITEM-05-008-FOLD` 设计已冻：WRAP 后再 FACE。一次 persist 交出 handle + durable `run.header`。execute=0。不得 origin / digest / Host。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
