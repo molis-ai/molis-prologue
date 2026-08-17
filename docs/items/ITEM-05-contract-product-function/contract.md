@@ -916,6 +916,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-090 | run prompt-intent receiptDigest（008-RECEIPT） | recover → 008 已写死 receipt 预像 | extra-key / reconcile | 组合测试 | `1`；另写预像 / dispatch / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-091 | run promptFactDigest（008-FACT） | fence fingerprint + receipt core → 008 fact 预像 | extra-key / reconcile | 组合测试 | `1`；另写预像 / 改 004-AG / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-092 | run prompt 一次收口（008-PACKAGE） | fenced → assemble + resolve + receipt + fact | extra-key / reconcile | 组合测试 | `1`；dispatch / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-093 | run ModelCall policy（008-POLICY） | 010-C 三整数 + 空 tools → closed policy | extra-key / invalid timeout | 组合测试 | `1`；发明 timeout 拆分 / dispatch / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -1564,6 +1565,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；prepared / 缺 object `RECONCILIATION_REQUIRED`；cancelled `FUNCTION_CANCELLED`。
 - **Mock / 消费方：** 组合测试。后继 008-BEGIN。
 - **版本：** `1`。信任 caller 拼 handle / 007 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-093 run ModelCall policy（008-POLICY）
+
+`WO-ITEM-05-008-POLICY` 交付 Application `createProductFunctionRunPromptPolicy`：注入 010-C classify，交出空 tools closed policy。不发明 timeout 拆分。不调 dispatch。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prompt-policy.ts#createProductFunctionRunPromptPolicy`。无 public export。
+- **输入 / 输出：** 四键 → `{schemaVersion:1,structuredMode,connectTimeoutMs,idleTimeoutMs,totalTimeoutMs,tools:[],toolChoice:"none",parallelToolCalls:false}`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；非法 timeout 走 007 映射。
+- **Mock / 消费方：** 组合测试。后继 dispatch。
+- **版本：** `1`。发明 timeout 拆分 / dispatch / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-092 run prompt 一次收口（008-PACKAGE）
 
