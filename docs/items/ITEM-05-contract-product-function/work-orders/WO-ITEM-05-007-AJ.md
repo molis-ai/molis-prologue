@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingClaimedDigestsV1`：007-AI 键 + `commandFingerprint` + `preparedFingerprint` + `bindingDigest` → 一次 007-AI，三串只验 `sha256:`+64 lowercase hex。**不覆盖** 重算 007-B/K/L、bundle entry、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AI` `done/accepted` |
-| 直接后继 | bundle entry / digest 重算 / 完整 BindingV1 / 007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AK`](./WO-ITEM-05-007-AK.md) 消费 06-005-C。05-007 / 06-008 / 06-010 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 007-AI + 已写死 digest 语法；vendor copy=`0` |
 
 ## 0. Blockers

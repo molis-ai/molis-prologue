@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPrepareFreezeEntriesV1`：005-A 六键 + `functionEntries` + `contractEntries` → 一次 005-A，再对账 1+2 `{ref,expectedFingerprint}` exact。**不覆盖** persist、receiptDigest、snapshot/clock/capability、008 / 010 / 007 整页 |
 | 已完成前置 | `WO-ITEM-06-005-A` `done/accepted` |
-| 直接后继 | 007 BindingV1 消费本页 / persist / 008 / 010 / 007 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | 独立切片 [`WO-ITEM-05-007-AK`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-007-AK.md) 消费本页。05-007 / 008 / 010 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 005-A 1+2 计划；vendor copy=`0` |
 
 ## 0. Blockers
