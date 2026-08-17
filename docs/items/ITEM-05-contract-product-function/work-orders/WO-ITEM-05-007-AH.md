@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-007` 切片 `05-007-AH` / `CTR-ITEM-05-066` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 纯 Domain `verifyProductFunctionPreparationBindingModelResolutionV1`：007-AG 键 + `modelResolution` → 一次 007-AG + 一次 `parseModelResolutionReceipt`；session/operation exact。**不覆盖** 第二 ledger、entry 对账、完整 BindingV1、007 整页 |
 | 已完成前置 | `WO-ITEM-05-007-AG` / `WO-ITEM-03-008` `done/accepted` |
@@ -24,7 +24,9 @@
 | `05` Function/Contract bundle entry 对账 | **out of scope** |
 | `06` 05-007 / 04-011 / 06-008 / 06-010 整页 | **out of scope** |
 
-**可开始开发。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AG / `resolution.ts`。源码不得出现 `callContext`、`ADMIN_INPUT_INVALID`、`model-resolution-receipt`。
+**最终验收：`ACCEPT`。** focused 5/5；007-AG 回归 5/5；`git diff --check` 0。主 Session scoped self-review Blocker/P1=`0/0`。007 / 06-008 / 06-010 整页仍 blocked。`FX-ITEM-05-015` 未占用。
+
+**已完成。** 不得把 007 / 06-008 / 06-010 整页标 ready。不改 007-AG / `resolution.ts`。不发明第二 ledger。
 
 本页不是 `compileProductFunctionPreparationBindingV1`。不得返回 `bindingKind` / `bindingDigest`。不得复制 `computeResolutionReceiptDigest` 进产品文件。
 
