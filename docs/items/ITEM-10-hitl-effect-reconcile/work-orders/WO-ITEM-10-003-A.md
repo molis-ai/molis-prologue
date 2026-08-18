@@ -15,7 +15,7 @@
 
 ## 0. 当前结论
 
-**不可开始开发整页。** 10-001 已写死：`begin-dispatch` 命令闭集只有 `{kind, effectRef, fenceRef}`，reducer 不认证、不 mint。12-005 `BLOCK-12-005-04` 要的是 Host 在同一 native command 里复验 **current Effect revision + inputHash + fence**。独立切片 [`WO-ITEM-10-003-A-A`](./WO-ITEM-10-003-A-A.md) 已验收 issue 信封 + Domain `assert_active` 比较半边。独立切片 [`WO-ITEM-10-003-A-C`](./WO-ITEM-10-003-A-C.md) 已验收 inspect/revoke 信封 + Domain revoke 转移。独立切片 [`WO-ITEM-10-003-A-B`](./WO-ITEM-10-003-A-B.md) 写 Host 表 mint / inspect / revoke / private assert 的剩余 I/O blocker。Host 表 / mint / Port 仍开。任一 Host 产品 blocker 未关都不得把本页或 10-003 标 ready。不关 `BLOCK-12-005-04`。
+**不可开始开发整页。** 10-001 已写死：`begin-dispatch` 命令闭集只有 `{kind, effectRef, fenceRef}`，reducer 不认证、不 mint。12-005 `BLOCK-12-005-04` 要的是 Host 在同一 native command 里复验 **current Effect revision + inputHash + fence**。独立切片 [`WO-ITEM-10-003-A-A`](./WO-ITEM-10-003-A-A.md) 已验收 issue 信封 + Domain `assert_active` 比较半边。独立切片 [`WO-ITEM-10-003-A-C`](./WO-ITEM-10-003-A-C.md) 已验收 inspect/revoke 信封 + Domain revoke 转移。独立切片 [`WO-ITEM-10-003-A-B`](./WO-ITEM-10-003-A-B.md) 写 Host 表剩余 I/O blocker；`BLOCK-10-003-A-B-01` 已由 [`WO-ITEM-02-020`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-020.md) 关闭。Host 表 / mint / Port 仍开。任一 Host 产品 blocker 未关都不得把本页或 10-003 标 ready。不关 `BLOCK-12-005-04`。
 
 ## 1. 功能与目标
 

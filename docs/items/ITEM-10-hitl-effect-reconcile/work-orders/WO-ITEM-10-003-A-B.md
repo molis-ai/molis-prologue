@@ -151,7 +151,7 @@ assert_active(authority, fenceRefId, expectedEffectRef, expectedEffectRevision, 
 
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
-| `BLOCK-10-003-A-B-01` | 02-019 只冻 ID，**未**写出 fence 产品 exact union（对比 02-016 §4.3 / 02-008-B union20）。`lib.rs` / ACL toml / bridge / `dispatch_fence.rs` 路径未委托成 exact list | ITEM-02 产品半边；003-A 领取 | **open**。§4.5 只是 candidate，不冻 |
+| `BLOCK-10-003-A-B-01` | 02-019 只冻 ID，**未**写出 fence 产品 exact union（对比 02-016 §4.3 / 02-008-B union20）。`lib.rs` / ACL toml / bridge / `dispatch_fence.rs` 路径未委托成 exact list | ITEM-02 产品半边；003-A 领取 | **closed**（[`WO-ITEM-02-020`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-020.md) 已冻 shared 16 条）。本页仍不得写产品 |
 | `BLOCK-10-003-A-B-02` | Host `retry` / `recovery` 表未冻。12-008 `re_evaluate` 是 policy 语义，fence 不能抄 | 003-A Contract | **open**。实现者不得补猜动词 |
 | `BLOCK-10-003-A-B-03` | fence `ref.id` mint 字面未冻。只知 CSPRNG、须过 ExactRef id 字符集（无 `/`）、collision 有限次后 `FENCE_UNAVAILABLE` | 本表产品 WO | **open**。不得用 caller id、AtomicStore id、digest 当 id |
 | `BLOCK-10-003-A-01` 产品半边 | 02-019 登记已关；产品接线仍空 | 003-A（页首 `ready/ready` 之后） | **open**。本页不得写产品 |
@@ -159,11 +159,9 @@ assert_active(authority, fenceRefId, expectedEffectRef, expectedEffectRevision, 
 
 Grant / `executorRef` / 10-003 整页 / 10-002 snapshot hash 仍 out of scope。
 
-### 4.5 Candidate 产品 union（未冻，不是开工 allowlist）
+### 4.5 Shared union（已由 02-020 冻结）
 
-比照 12-008 union20 / 02-016 §4.3 的**形状**，不是授权：
-
-Shared Host/plugin（须 ITEM-02 写成 exact 后，003-A 才能领）：`host/contract.ts`、`host/manifest.ts`、`host/tauri/bridge.ts`、`host/tauri/adapter.ts`、`tauri-host-adapter.contract.test.ts`、`prologue-host-contract` 三件套、`build.rs`、`permissions/dispatch-fence.toml`、三 generated command toml、`reference.md`、`lib.rs` 只许 additive `mod dispatch_fence` + 三 handler、`plugin_contract.rs`。
+ITEM-02 shared 16 条现见 [`WO-ITEM-02-020`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-020.md) §4.2。本页不再另列 candidate 路径。003-A 只有 `ready/ready` 后才能领取。
 
 ITEM-10 语义（须 003-A 产品页点名）：`dispatch_fence.rs` + focused Rust test、`createTauriDispatchFencePort` TS adapter、Port 类型、focused TS test。**禁止**改 003-A-A `dispatch-fence-intent.ts` 另写比较。禁止占用 `FX-ITEM-10-001`～`008` / `FX-ITEM-10-003`。禁止改 `permissions/default.toml`。
 
@@ -198,7 +196,7 @@ ITEM-10 语义（须 003-A 产品页点名）：`dispatch_fence.rs` + focused Ru
 - [x] 02-019 command / ACL / factory 字面量已写入本页
 - [x] issue / inspect / revoke / private assert 的剩余 blocker 已点名
 - [x] 已写明不发明 digest / Clock `fencedAt` / AtomicStore 权威
-- [ ] `BLOCK-10-003-A-B-01` exact union
+- [x] `BLOCK-10-003-A-B-01` exact union（`WO-ITEM-02-020`）
 - [ ] `BLOCK-10-003-A-B-02` retry / recovery 表
 - [ ] `BLOCK-10-003-A-B-03` mint 字面
 - [ ] 本页与 003-A 仍 `incomplete/blocked`；不得 `ready`
@@ -211,6 +209,6 @@ ITEM-10 语义（须 003-A 产品页点名）：`dispatch_fence.rs` + focused Ru
 ## 9. 开工顺序
 
 1. 本页保持 `incomplete / blocked`。
-2. 下一刀只关 **一个** 剩余 blocker：优先让 ITEM-02 按 02-016 姿势写出 fence exact union；或另开产品 WO 冻 retry 表 + mint 字面。二者都关之前不得 `ready`。
+2. `BLOCK-10-003-A-B-01` 已关。下一刀只关 **一个** 剩余 blocker：retry 表或 mint 字面。二者都关之前本页不得 `ready`。
 3. 003-A 整页、10-003、12-005、03-012、07-009 保持 blocked。
 4. 12-005 只有 003-A **产品** accepted 后才能关 `BLOCK-12-005-04`。

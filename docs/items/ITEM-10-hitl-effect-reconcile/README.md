@@ -45,7 +45,7 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-003-A-C` 已 `ready / done / accepted`：inspect/revoke 信封 + Domain revoke 转移。不 mint，不写 Host 表。focused 9/9，A-A 回归 8/8，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-009`。003-A / 003-A-B / 12-005 整页仍 blocked。
 
-`WO-ITEM-10-003-A-B` 仍 `incomplete / blocked`：已把 02-019 command / ACL 填进 Host 表 I/O，并写清 mint / inspect / revoke / private assert 剩余 blocker（exact union、retry 表、mint 字面）。不写产品，不关 `BLOCK-12-005-04`。不得把 003-A / 10-003 / 12-005 / 03-012 / 07-009 整页标 ready。
+`WO-ITEM-10-003-A-B` 仍 `incomplete / blocked`：已把 02-019 command / ACL 填进 Host 表 I/O。`BLOCK-10-003-A-B-01` 已由 `02-020` 关闭。retry 表与 mint 字面仍开。不写产品，不关 `BLOCK-12-005-04`。不得把 003-A / 10-003 / 12-005 / 03-012 / 07-009 整页标 ready。
 
 `WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：identity/request、Grant、fence 产品与 10-004 ledger 仍开。不得把本页标 ready。
 
