@@ -1568,6 +1568,16 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 - **Mock / 消费方：** focused `FX-ITEM-01-016`。不要冻 015 整页。
 - **版本：** `1`。Core gate / 015 整页进入本切片为 breaking。
 
+### CTR-ITEM-01-023 Strategy Core gate projection（015-C）
+
+`WO-ITEM-01-015-C` 冻 `createStrategyCoreGateProjectionV1`：frozen Core Profile + 已验证 015-B receipt → 槽投影。不发明 `inputDigest`。不读 Full Matrix。
+
+- **Surface：** `packages/sdk/src/composition/strategy-core-gate.ts#createStrategyCoreGateProjectionV1`。无 public export。
+- **输入 / 输出：** `{receipt, coreProfile, coreProfileDigest}` → `{schemaVersion:1, gateProfile, coreProfileDigest, strategyResolutionFingerprint, effectiveSlots, unavailableSlots}`。
+- **稳定错误：** `STRATEGY_REGISTRY_INVALID`、`STRATEGY_PROFILE_SCOPE_MISMATCH`、`CORE_RELEASE_PROFILE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-01-017`。不要冻 015 整页。
+- **版本：** `1`。`inputDigest` / 015 整页进入本切片为 breaking。
+
 ## 错误与安全上下文
 
 所有 gate error 形状固定为：

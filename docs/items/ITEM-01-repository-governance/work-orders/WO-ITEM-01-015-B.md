@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M1` |
 | 覆盖 | `resolveStrategiesV1`：选槽 ∩ capability ready。**不覆盖** Core gate / 015 整页 |
 | 已完成前置 | `WO-ITEM-01-015-A` `done/accepted` |
-| 直接后继 | 01-015 整页 / 01-014 / 07-009 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-01-015-C`](./WO-ITEM-01-015-C.md) 已冻 `ready/ready`。01-015 整页 / 01-014 / 07-009 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 015-A snapshot + CTR-010 规则 5～8；vendor copy=`0` |
 
 ## 0. Blockers

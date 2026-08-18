@@ -40,6 +40,7 @@
 | 15 | [WO-ITEM-01-015](./work-orders/WO-ITEM-01-015.md) | `ready` | `blocked` |
 | 15A | [WO-ITEM-01-015-A](./work-orders/WO-ITEM-01-015-A.md) | `ready` | `done` |
 | 15B | [WO-ITEM-01-015-B](./work-orders/WO-ITEM-01-015-B.md) | `ready` | `done` |
+| 15C | [WO-ITEM-01-015-C](./work-orders/WO-ITEM-01-015-C.md) | `ready` | `ready` |
 | 16 | [WO-ITEM-01-016](./work-orders/WO-ITEM-01-016.md) | `ready` | `blocked` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
@@ -69,5 +70,7 @@
 `WO-ITEM-01-015-A` 已 `ready / done / accepted`：`createStrategyRegistryV1` 只做 descriptor 插入 + 已写死 `registryDigest`。focused 7/7，`ARCHITECTURE_VALID`。不 resolve、不 Core gate。不得把 015 整页标 ready。
 
 `WO-ITEM-01-015-B` 已 `ready / done / accepted`：`resolveStrategiesV1` 九槽选槽 ∩ capability ready。focused 6/6，015-A 回归 7/7，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-016`。不 Core gate。不得把 015 整页标 ready。
+
+`WO-ITEM-01-015-C` 已冻 `ready / ready`：Core 投影（无 `inputDigest`）。fixture `FX-ITEM-01-017`。不得把 015 整页标 ready。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
