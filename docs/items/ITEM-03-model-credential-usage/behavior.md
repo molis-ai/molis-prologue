@@ -92,7 +92,7 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-010-J` 已验收：只编译 existing-attempt execute-intent 闭集，输入必须是 ATTEST 已冻的 digest + 七键。无 `execute()`。不得 persist `profileRef`。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。
 
-`WO-ITEM-03-010-K` 设计已冻：010-C 后再 010-J。一次 compile 交出 execute-intent + 两 ref + 三 timeout。无 `execute()`。不得 persist。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。
+`WO-ITEM-03-010-K` 已验收：010-C 后再 010-J。一次 compile 交出 execute-intent + 两 ref + 三 timeout。无 `execute()`。不得 persist。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。
 - Model/credential admin partial commit 依 ITEM-06 receipt；call partial commit 依 ITEM-04 `prepare` / `prepareAttempt` / `markDispatched`；无 durable evidence即 reconcile。禁止 `beginAttempt` 或 `recordGuardDigest`。
 - 发现 Provider 需要公共 raw type、ModelCall 需要第二 Operation/Event owner、secret read、隐式 failover 或 network bypass 时停止并 contract-review。
 - Handoff 缺 call-count、race matrix、usage provenance、secret scan、Host enforcement、API diff 或 unresolved 非空，reviewer 必须拒绝。

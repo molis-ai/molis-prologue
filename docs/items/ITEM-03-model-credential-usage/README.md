@@ -46,7 +46,7 @@
 | 14G | [WO-ITEM-03-010-G](./work-orders/WO-ITEM-03-010-G.md) | `ready` | `done` |
 | 14I | [WO-ITEM-03-010-I](./work-orders/WO-ITEM-03-010-I.md) | `ready` | `done` |
 | 14J | [WO-ITEM-03-010-J](./work-orders/WO-ITEM-03-010-J.md) | `ready` | `done` |
-| 14K | [WO-ITEM-03-010-K](./work-orders/WO-ITEM-03-010-K.md) | `ready` | `ready` |
+| 14K | [WO-ITEM-03-010-K](./work-orders/WO-ITEM-03-010-K.md) | `ready` | `done` |
 | 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
 | 16A | [WO-ITEM-03-012-A](./work-orders/WO-ITEM-03-012-A.md) | `ready` | `done` |
 | 16B | [WO-ITEM-03-012-B](./work-orders/WO-ITEM-03-012-B.md) | `ready` | `done` |
@@ -123,7 +123,7 @@
 
 `WO-ITEM-03-010-J` 已 `ready / done / accepted`：execute-intent 编译半边。只编译 existing-attempt execute-intent 闭集，输入必须是 ATTEST 已冻的 digest + 七键。focused 5/5，010-I 7/7，010-D 5/5，012-A 5/5，ATTEST 12/12。无 `execute()`。不 persist `profileRef`。不调 Host / 发网。字母跳过 `010-H`。010 / 012 / 008 整页仍 blocked。
 
-`WO-ITEM-03-010-K` 设计已冻：010-C 后再 010-J。一次 compile 交出 execute-intent + 两 ref + 三 timeout。无 `execute()`。不 persist。不调 Host / 发网。010 / 012 / 008 整页仍 blocked。
+`WO-ITEM-03-010-K` 已 `ready / done / accepted`：execute-intent 绑定 timeout 三界与 existing-attempt 身份半边。010-C 后再 010-J。一次 compile 交出 execute-intent + 两 ref + 三 timeout。focused 6/6，010-J 5/5，010-C 8/8，010-D 5/5。无 `execute()`。不 persist。不调 Host / 发网。字母跳过 `010-H`。010 / 012 / 008 整页仍 blocked。
 
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 

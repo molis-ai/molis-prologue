@@ -1507,12 +1507,12 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/prepared-attempt-execute-intent.ts#compilePreparedAttemptExecuteIntentV1`。无 public export。
 - **输入 / 输出：** digest + profile 七键 → existing-attempt execute-intent；digest 与七键原样透传。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** focused 测试。后继 [`WO-ITEM-03-010-K`](./work-orders/WO-ITEM-03-010-K.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO / 004-AP。
+- **Mock / 消费方：** focused 测试。后继 [`WO-ITEM-03-010-K`](./work-orders/WO-ITEM-03-010-K.md) 已 `done`。不要冻 Host execute / 004-AO / 004-AP。
 - **版本：** `1`。execute 三态 / origin 进入 JS / persist `profileRef` / 010 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-035 existing-attempt execute-intent bind timeouts and refs（010-K）
 
-`WO-ITEM-03-010-K` 交付 Domain `compilePreparedAttemptExecuteIntentBoundV1`：010-C 后再 010-J，交出 execute-intent + 两 ref + 三 timeout。不调 Host / 发网。无 `execute()`。不 persist。
+`WO-ITEM-03-010-K` 已验收 Domain `compilePreparedAttemptExecuteIntentBoundV1`：010-C 后再 010-J，交出 execute-intent + 两 ref + 三 timeout。不调 Host / 发网。无 `execute()`。不 persist。已关闭 `BLOCK-05-008-05` / 010 `runPreparedAttempt` 的 execute-intent 绑定 timeout 三界与 existing-attempt 身份半边。
 
 - **Surface：** `packages/sdk/src/model/domain/prepared-attempt-execute-intent-bound.ts#compilePreparedAttemptExecuteIntentBoundV1`。无 public export。
 - **输入 / 输出：** 010-J 形 + 两 ref + 三 timeout → execute-intent 闭集加绑定键。

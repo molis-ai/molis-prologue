@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-010` 切片 `03-010-K` / `CTR-ITEM-03-035` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compilePreparedAttemptExecuteIntentBoundV1`。**不覆盖** Host execute、persist、010 整页 |
 | 已完成前置 | `WO-ITEM-03-010-J` / `010-C` / `010-D` / `WO-ITEM-05-008-APPLY` `done/accepted` |
