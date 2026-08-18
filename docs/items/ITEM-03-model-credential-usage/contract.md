@@ -1660,6 +1660,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-041`。后继 fake resolver / 012 execute。不得当 live DNS 已通。
 - **版本：** `1`。改 range / class 名 / 把 execute 发网 / 标 012 ready 为 breaking。
 
+### CTR-ITEM-03-050 Host-private P0 route profile 表（012-X）
+
+`WO-ITEM-03-012-X` 已交付 Host-private `lookup_route_profile`。两行 P0 routeKey → origin/path/method/auth/extra/redirect 字面。`openai-compatible.chat-completions.v1` 与其它字符串 `MODEL_INPUT_INVALID`。无 JS。无新 command。不查 DNS / 不装配 Authorization / 不接线 execute / 不发网。不得改 012-H / 012-V / 012-W 产品语义。不得改 42/13。
+
+- **Surface：** Host-private `crates/prologue-host-tauri/src/route_profile.rs#lookup_route_profile`。无 public export。无新 command。
+- **输入 / 输出：** `openai.chat-completions.v1` / `anthropic.messages.v1` → 表内字面；`profile_id` 恒 `mnrp:<routeKey>`；`redirect_policy` 恒 `deny`。其它 → `MODEL_INPUT_INVALID`。
+- **稳定错误：** 仅 `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** crate fixture `FX-ITEM-03-042`。后继 fake resolver。不得当 DNS/send 已通。
+- **版本：** `1`。origin 进 JS / 改两行字面 / execute 发网 / 标 012 ready 为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。

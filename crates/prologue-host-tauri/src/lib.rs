@@ -12,6 +12,7 @@ mod network_address;
 mod permission_snapshot_relation;
 mod policy_receipt;
 mod root_guard;
+mod route_profile;
 mod sandbox;
 mod secure_content;
 
