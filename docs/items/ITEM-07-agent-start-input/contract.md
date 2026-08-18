@@ -1079,7 +1079,7 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 
 ### CTR-ITEM-07-013 Execution-profile ceiling deny（009-C）
 
-`WO-ITEM-07-009-C` 待验收 Domain `intersectExecutionProfileV1`：已合并四键对 parent/host/policy 做只 deny 求交，成功后再 009-A。不 clip。不查 registry。不 persist。
+`WO-ITEM-07-009-C` 已验收 Domain `intersectExecutionProfileV1`：已合并四键对 parent/host/policy 做只 deny 求交，成功后再 009-A。不 clip。不查 registry。不 persist。
 
 - **Surface：** `packages/sdk/src/agent/domain/execution-profile-resolution.ts#intersectExecutionProfileV1`。无 public export。
 - **输入 / 输出：** `{profile, parent?, host?, policy?}` → 009-A `{profile, profileFingerprint}`。天花板 own-key 存在则必须与 profile 相等；`refinement=off` 禁止 profile `on`。

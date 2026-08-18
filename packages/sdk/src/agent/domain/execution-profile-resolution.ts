@@ -30,12 +30,23 @@ export type ExecutionProfileFingerprintResultV1 =
   | Readonly<{ readonly status: "ok"; readonly value: ExecutionProfileFingerprintValueV1 }>
   | Readonly<{ readonly status: "error"; readonly code: "EXECUTION_PROFILE_INVALID" }>;
 
+export type ExecutionProfileIntersectErrorCodeV1 =
+  | "EXECUTION_PROFILE_INVALID"
+  | "POLICY_ESCALATION_DENIED"
+  | "MODEL_REASONING_EFFORT_UNSUPPORTED";
+
+export type ExecutionProfileIntersectResultV1 =
+  | Readonly<{ readonly status: "ok"; readonly value: ExecutionProfileFingerprintValueV1 }>
+  | Readonly<{ readonly status: "error"; readonly code: ExecutionProfileIntersectErrorCodeV1 }>;
+
 const ROOT_KEYS = Object.freeze(["preset", "effort", "sandboxMode", "refinement"] as const);
 const PRESETS = Object.freeze(["default", "worker", "explorer"] as const);
 const EFFORTS = Object.freeze(["minimal", "low", "medium", "high", "xhigh"] as const);
 const SANDBOXES = Object.freeze(["read_only", "workspace_write", "danger_full_access"] as const);
 const LAYER_KEYS = Object.freeze(["preset", "effort", "sandboxMode", "refinement"] as const);
 const MERGE_ROOT_KEYS = Object.freeze(["character", "start", "runtime"] as const);
+const INTERSECT_ROOT_KEYS = Object.freeze(["profile", "parent", "host", "policy"] as const);
+const INTERSECT_LAYERS = Object.freeze(["parent", "host", "policy"] as const);
 const FORBIDDEN = Object.freeze([
   "permissionSnapshot",
   "ownerFingerprint",
@@ -49,6 +60,20 @@ const FORBIDDEN = Object.freeze([
   "parent",
   "host",
   "policy",
+] as const);
+const INTERSECT_FORBIDDEN = Object.freeze([
+  "permissionSnapshot",
+  "ownerFingerprint",
+  "digest",
+  "execute",
+  "path",
+  "owner",
+  "strategy",
+  "callback",
+  "grant",
+  "character",
+  "start",
+  "runtime",
 ] as const);
 const TEXT_ENCODER = new TextEncoder();
 const PROFILE_TAG = "prologue-agent-execution-profile-v1\0";
@@ -65,6 +90,20 @@ function invalid(): ExecutionProfileFingerprintResultV1 {
   return Object.freeze({
     status: "error" as const,
     code: "EXECUTION_PROFILE_INVALID" as const,
+  });
+}
+
+function denied(): ExecutionProfileIntersectResultV1 {
+  return Object.freeze({
+    status: "error" as const,
+    code: "POLICY_ESCALATION_DENIED" as const,
+  });
+}
+
+function effortUnsupported(): ExecutionProfileIntersectResultV1 {
+  return Object.freeze({
+    status: "error" as const,
+    code: "MODEL_REASONING_EFFORT_UNSUPPORTED" as const,
   });
 }
 
@@ -123,6 +162,7 @@ function readClosed(
 function readClosedOwn(
   input: unknown,
   allow: readonly string[],
+  forbidden: readonly string[] = FORBIDDEN,
 ): ReadonlyMap<string, unknown> | undefined {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
   try {
@@ -130,7 +170,7 @@ function readClosedOwn(
     const allowSet = new Set<string>(allow);
     const values = new Map<string, unknown>();
     for (const key of Reflect.ownKeys(input)) {
-      if (typeof key !== "string" || !allowSet.has(key) || (FORBIDDEN as readonly string[]).includes(key)) {
+      if (typeof key !== "string" || !allowSet.has(key) || forbidden.includes(key)) {
         return undefined;
       }
       const descriptor = Object.getOwnPropertyDescriptor(input, key);
@@ -267,6 +307,37 @@ export function mergeExecutionProfileV1(
       sandboxMode,
       refinement,
     }));
+  } catch {
+    return invalid();
+  }
+}
+
+export function intersectExecutionProfileV1(
+  input: unknown,
+): ExecutionProfileIntersectResultV1 {
+  try {
+    const root = readClosedOwn(input, INTERSECT_ROOT_KEYS, INTERSECT_FORBIDDEN);
+    if (!root || !root.has("profile")) return invalid();
+    const first = computeExecutionProfileFingerprintV1(root.get("profile"));
+    if (first.status !== "ok") return first;
+    for (const name of INTERSECT_LAYERS) {
+      if (!root.has(name)) continue;
+      const layer = readLayer(root.get(name));
+      if (layer === undefined) return invalid();
+      if (layer.preset !== undefined && layer.preset !== first.value.profile.preset) {
+        return denied();
+      }
+      if (layer.effort !== undefined && layer.effort !== first.value.profile.effort) {
+        return effortUnsupported();
+      }
+      if (layer.sandboxMode !== undefined && layer.sandboxMode !== first.value.profile.sandboxMode) {
+        return denied();
+      }
+      if (layer.refinement === "off" && first.value.profile.refinement === "on") {
+        return denied();
+      }
+    }
+    return computeExecutionProfileFingerprintV1(root.get("profile"));
   } catch {
     return invalid();
   }

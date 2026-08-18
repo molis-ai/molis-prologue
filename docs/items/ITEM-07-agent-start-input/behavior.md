@@ -40,7 +40,7 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 
 `WO-ITEM-07-009-B` 已验收：Character→Start→Runtime merge 后再 009-A。Start 盖 Character，Runtime 补洞。不 clip。不得把 009 整页标 ready。
 
-`WO-ITEM-07-009-C` 待验收：parent/host/policy **deny** 求交。不 clip。不查 registry。不得把 009 整页标 ready。
+`WO-ITEM-07-009-C` 已验收：parent/host/policy **deny** 求交。不 clip。不查 registry。不得把 009 整页标 ready。
 
 ## 3. Failure, concurrency and recovery rules
 
