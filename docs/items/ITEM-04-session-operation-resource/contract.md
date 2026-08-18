@@ -1985,7 +1985,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-069 Product Function execute-intent persist（004-AP）
 
-`WO-ITEM-04-004-AP` 交付 `recordProductFunctionExecuteIntent`：`prompt_persisted` 且已有 `run.profile` / `run.request` / `run.attempt` 后记下 010-K 五键。不改 run.stage。不 mark-dispatched。不发明 origin / digest。
+`WO-ITEM-04-004-AP` 已验收 `recordProductFunctionExecuteIntent`：`prompt_persisted` 且已有 `run.profile` / `run.request` / `run.attempt` 后记下 010-K 五键。不改 run.stage。不 mark-dispatched。不发明 origin / digest。已关闭 `BLOCK-05-008-05` / 010 `runPreparedAttempt` 的 execute-intent 五键可 durable 半边。
 
 - **Surface：** `packages/sdk/src/session/application/operation-service.ts#recordProductFunctionExecuteIntent`。无 public export。
 - **输入 / 输出：** 八键 → mutation receipt；inspect `run.executeIntent` 六键。

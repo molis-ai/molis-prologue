@@ -58,6 +58,7 @@ export type OperationCommandKindV1 =
   | "record-product-function-dispatch-auth"
   | "record-product-function-dispatch-header"
   | "record-product-function-dispatch-profile"
+  | "record-product-function-execute-intent"
   | "mark-dispatched"
   | "mark-receiving"
   | "settle-attempt"
@@ -169,6 +170,16 @@ export interface ProductFunctionDispatchProfilePayloadV1 {
   readonly providerEffect: 0;
 }
 
+export interface ProductFunctionExecuteIntentPayloadV1 {
+  readonly expectedStage: "prompt_persisted";
+  readonly phase: "execute";
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly connectTimeoutMs: number;
+  readonly idleTimeoutMs: number;
+  readonly totalTimeoutMs: number;
+}
+
 export interface ProductFunctionBuilderFencePayloadV1 {
   readonly expectedStage: "run_reserved";
   readonly fact: ProductFunctionBuilderInvocationFactV1;
@@ -203,7 +214,8 @@ export type OperationCommandFactPayloadV1 =
   | ProductFunctionDispatchRoutePayloadV1
   | ProductFunctionDispatchAuthPayloadV1
   | ProductFunctionDispatchHeaderPayloadV1
-  | ProductFunctionDispatchProfilePayloadV1;
+  | ProductFunctionDispatchProfilePayloadV1
+  | ProductFunctionExecuteIntentPayloadV1;
 
 export interface OperationCommandFactV1 {
   readonly schemaVersion: 1;
@@ -282,6 +294,7 @@ const COMMAND_KINDS = Object.freeze([
   "record-product-function-dispatch-auth",
   "record-product-function-dispatch-header",
   "record-product-function-dispatch-profile",
+  "record-product-function-execute-intent",
   "mark-dispatched",
   "mark-receiving",
   "settle-attempt",
@@ -814,6 +827,63 @@ function copyDispatchAuthPayload(
   });
 }
 
+function isPersistTimeoutInteger(value: unknown): value is number {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    Number.isSafeInteger(value) &&
+    !Object.is(value, -0);
+}
+
+function copyExecuteIntentPayload(
+  input: unknown,
+): ProductFunctionExecuteIntentPayloadV1 | undefined {
+  const snapshot = readClosedDataObject(input, [
+    "expectedStage",
+    "phase",
+    "operationRef",
+    "attemptRef",
+    "connectTimeoutMs",
+    "idleTimeoutMs",
+    "totalTimeoutMs",
+  ]);
+  if (!snapshot) return undefined;
+  const expectedStage = snapshotValue(snapshot, "expectedStage");
+  const phase = snapshotValue(snapshot, "phase");
+  const operationVerdict = validateOperationRef(snapshotValue(snapshot, "operationRef"));
+  const attemptVerdict = validateAttemptRef(snapshotValue(snapshot, "attemptRef"));
+  const connectTimeoutMs = snapshotValue(snapshot, "connectTimeoutMs");
+  const idleTimeoutMs = snapshotValue(snapshot, "idleTimeoutMs");
+  const totalTimeoutMs = snapshotValue(snapshot, "totalTimeoutMs");
+  if (
+    expectedStage !== "prompt_persisted" ||
+    phase !== "execute" ||
+    operationVerdict.status !== "valid" ||
+    attemptVerdict.status !== "valid" ||
+    !isPersistTimeoutInteger(connectTimeoutMs) ||
+    !isPersistTimeoutInteger(idleTimeoutMs) ||
+    !isPersistTimeoutInteger(totalTimeoutMs) ||
+    connectTimeoutMs < 100 ||
+    connectTimeoutMs > 120000 ||
+    idleTimeoutMs < 100 ||
+    idleTimeoutMs > 300000 ||
+    totalTimeoutMs < 100 ||
+    totalTimeoutMs > 1800000 ||
+    connectTimeoutMs > totalTimeoutMs ||
+    idleTimeoutMs > totalTimeoutMs
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    expectedStage: "prompt_persisted" as const,
+    phase: "execute" as const,
+    operationRef: operationVerdict.ref,
+    attemptRef: attemptVerdict.ref,
+    connectTimeoutMs,
+    idleTimeoutMs,
+    totalTimeoutMs,
+  });
+}
+
 function copyDispatchProfilePayload(
   input: unknown,
 ): ProductFunctionDispatchProfilePayloadV1 | undefined {
@@ -931,7 +1001,8 @@ function copyCommandFactPayload(
     copyDispatchRoutePayload(input) ??
     copyDispatchAuthPayload(input) ??
     copyDispatchHeaderPayload(input) ??
-    copyDispatchProfilePayload(input);
+    copyDispatchProfilePayload(input) ??
+    copyExecuteIntentPayload(input);
 }
 
 function isCommandKind(input: unknown): input is OperationCommandKindV1 {

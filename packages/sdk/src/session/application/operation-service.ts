@@ -324,6 +324,16 @@ export interface RecordProductFunctionDispatchProfileInput {
   readonly stageIdempotencyKey: string;
 }
 
+export interface RecordProductFunctionExecuteIntentInput {
+  readonly operationRef: ExactRef<"operation">;
+  readonly expectedStage: "prompt_persisted";
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly connectTimeoutMs: number;
+  readonly idleTimeoutMs: number;
+  readonly totalTimeoutMs: number;
+  readonly stageIdempotencyKey: string;
+}
+
 export interface MarkDispatchedInput {
   readonly operationRef: ExactRef<"operation">;
   readonly attemptRef: ExactRef<"attempt">;
@@ -527,6 +537,9 @@ export interface OperationCommandPort {
   ): Promise<OperationMutationReceipt>;
   recordProductFunctionDispatchProfile(
     input: RecordProductFunctionDispatchProfileInput,
+  ): Promise<OperationMutationReceipt>;
+  recordProductFunctionExecuteIntent(
+    input: RecordProductFunctionExecuteIntentInput,
   ): Promise<OperationMutationReceipt>;
   markDispatched(input: MarkDispatchedInput): Promise<OperationMutationReceipt>;
   markReceiving(input: MarkReceivingInput): Promise<OperationMutationReceipt>;
@@ -2452,6 +2465,8 @@ export function createOperationApplicationService(input: Readonly<{
     const dispatchHeadered = dispatchHeaderFact?.kind === "record-product-function-dispatch-header";
     const dispatchProfileFact = facts.length >= 17 ? facts[16] : undefined;
     const dispatchProfiled = dispatchProfileFact?.kind === "record-product-function-dispatch-profile";
+    const executeIntentFact = facts.length >= 18 ? facts[17] : undefined;
+    const executeIntented = executeIntentFact?.kind === "record-product-function-execute-intent";
     const stage = finalized
       ? "ready" as const
       : stageFacts <= 4 ? PREPARATION_INSPECT_STAGE_BY_FACTS[stageFacts] : undefined;
@@ -2491,7 +2506,11 @@ export function createOperationApplicationService(input: Readonly<{
               (facts.length === 17 && reserved === true && fenced === true && prompted === true &&
                 preparedAttempt === true && preparedRequest === true && dispatchPrepared === true &&
                 dispatchRouted === true && dispatchAuthed === true && dispatchHeadered === true &&
-                dispatchProfiled === true))
+                dispatchProfiled === true) ||
+              (facts.length === 18 && reserved === true && fenced === true && prompted === true &&
+                preparedAttempt === true && preparedRequest === true && dispatchPrepared === true &&
+                dispatchRouted === true && dispatchAuthed === true && dispatchHeadered === true &&
+                dispatchProfiled === true && executeIntented === true))
           : facts.length === 2 + stageFacts
       );
     if (!prefixOk || stage === undefined) fail("RECONCILIATION_REQUIRED");
@@ -2531,6 +2550,7 @@ export function createOperationApplicationService(input: Readonly<{
     const dispatchAuthPayload = dispatchAuthFact?.payload;
     const dispatchHeaderPayload = dispatchHeaderFact?.payload;
     const dispatchProfilePayload = dispatchProfileFact?.payload;
+    const executeIntentPayload = executeIntentFact?.payload;
     const run = reserved && runPayload && "runCommandFingerprint" in runPayload
       ? Object.freeze({
           stage: prompted
@@ -2614,6 +2634,22 @@ export function createOperationApplicationService(input: Readonly<{
                   headerName: "content-type" as const,
                   headerValue: "application/json" as const,
                   providerEffect: 0 as const,
+                }),
+              }
+            : {}),
+          ...(executeIntented && executeIntentPayload && "phase" in executeIntentPayload &&
+            executeIntentPayload.phase === "execute" &&
+            "operationRef" in executeIntentPayload &&
+            "attemptRef" in executeIntentPayload &&
+            "connectTimeoutMs" in executeIntentPayload
+            ? {
+                executeIntent: Object.freeze({
+                  phase: "execute" as const,
+                  operationRef: Object.freeze({ ...executeIntentPayload.operationRef }),
+                  attemptRef: Object.freeze({ ...executeIntentPayload.attemptRef }),
+                  connectTimeoutMs: executeIntentPayload.connectTimeoutMs,
+                  idleTimeoutMs: executeIntentPayload.idleTimeoutMs,
+                  totalTimeoutMs: executeIntentPayload.totalTimeoutMs,
                 }),
               }
             : {}),
@@ -4592,6 +4628,174 @@ export function createOperationApplicationService(input: Readonly<{
     });
   });
 
+  const recordProductFunctionExecuteIntent = (
+    raw: RecordProductFunctionExecuteIntentInput,
+  ): Promise<OperationMutationReceipt> => normalize(async () => {
+    const value = readClosedDataObject(raw, [
+      "operationRef",
+      "expectedStage",
+      "attemptRef",
+      "connectTimeoutMs",
+      "idleTimeoutMs",
+      "totalTimeoutMs",
+      "stageIdempotencyKey",
+    ]);
+    if (!value) invalid();
+    const opRef = operationRef(snapshotValue(value, "operationRef"));
+    const expectedStage = snapshotValue(value, "expectedStage");
+    const attRef = attemptRef(snapshotValue(value, "attemptRef"));
+    const connectTimeoutMs = snapshotValue(value, "connectTimeoutMs");
+    const idleTimeoutMs = snapshotValue(value, "idleTimeoutMs");
+    const totalTimeoutMs = snapshotValue(value, "totalTimeoutMs");
+    const stageIdempotencyKey = snapshotValue(value, "stageIdempotencyKey");
+    if (
+      expectedStage !== "prompt_persisted" ||
+      !isIdempotencyKey(stageIdempotencyKey) ||
+      typeof connectTimeoutMs !== "number" ||
+      typeof idleTimeoutMs !== "number" ||
+      typeof totalTimeoutMs !== "number" ||
+      !Number.isInteger(connectTimeoutMs) ||
+      !Number.isInteger(idleTimeoutMs) ||
+      !Number.isInteger(totalTimeoutMs) ||
+      !Number.isSafeInteger(connectTimeoutMs) ||
+      !Number.isSafeInteger(idleTimeoutMs) ||
+      !Number.isSafeInteger(totalTimeoutMs) ||
+      Object.is(connectTimeoutMs, -0) ||
+      Object.is(idleTimeoutMs, -0) ||
+      Object.is(totalTimeoutMs, -0) ||
+      connectTimeoutMs < 100 ||
+      connectTimeoutMs > 120000 ||
+      idleTimeoutMs < 100 ||
+      idleTimeoutMs > 300000 ||
+      totalTimeoutMs < 100 ||
+      totalTimeoutMs > 1800000 ||
+      connectTimeoutMs > totalTimeoutMs ||
+      idleTimeoutMs > totalTimeoutMs
+    ) {
+      invalid();
+    }
+    const commandId = sha256Digest(TEXT_ENCODER.encode(
+      `prologue-operation-command-id-v1\0${namespaceDigest}\0${stageIdempotencyKey}`,
+    ));
+    const payload = Object.freeze({
+      expectedStage: "prompt_persisted" as const,
+      phase: "execute" as const,
+      operationRef: Object.freeze({ ...opRef }),
+      attemptRef: Object.freeze({ ...attRef }),
+      connectTimeoutMs,
+      idleTimeoutMs,
+      totalTimeoutMs,
+    });
+    return mutate(opRef.id, async (guard, markCommitted) => {
+      const current = guard.current;
+      if (!current) fail("OPERATION_NOT_FOUND");
+      const facts = current.record.commandFacts;
+      const attempt = current.record.operation.attempts[0];
+      const prior = facts.find((item) => item.commandId === commandId);
+      if (prior) {
+        if (!prior.changedAttemptRef) fail("RECONCILIATION_REQUIRED");
+        const replayBinding: CommandBinding = Object.freeze({
+          kind: "record-product-function-execute-intent",
+          operationId: opRef.id,
+          operationRevision: prior.committedOperationRef.revision - 1,
+          targetOperationId: null,
+          attemptId: attempt?.id ?? null,
+          attemptRevision: prior.changedAttemptRef.revision - 1,
+          payload,
+          idempotencyKey: stageIdempotencyKey,
+        });
+        return replayFromFact(
+          current,
+          prior,
+          "record-product-function-execute-intent",
+          commandDigests(namespaceDigest, replayBinding).commandFingerprint,
+        );
+      }
+      const already = facts.find((item) => item.kind === "record-product-function-execute-intent");
+      if (already) invalid();
+      const prefixOk = facts.length === 17 &&
+        facts[16]?.kind === "record-product-function-dispatch-profile" &&
+        facts[15]?.kind === "record-product-function-dispatch-header" &&
+        facts[14]?.kind === "record-product-function-dispatch-auth" &&
+        facts[13]?.kind === "record-product-function-dispatch-route" &&
+        facts[12]?.kind === "record-product-function-dispatch-prepare" &&
+        facts[11]?.kind === "record-product-function-prepared-request" &&
+        facts[10]?.kind === "record-product-function-prepared-attempt" &&
+        facts[9]?.kind === "record-product-function-prompt" &&
+        facts[8]?.kind === "fence-builder-invocation" &&
+        facts[7]?.kind === "begin-product-function-run" &&
+        facts[6]?.kind === "finalize-preparation" &&
+        facts[0]?.kind === "prepare-operation" &&
+        facts[1]?.kind === "prepare-attempt" &&
+        current.record.operation.kind === "product_function" &&
+        current.record.operation.state === "running" &&
+        current.record.operation.ref.id === opRef.id &&
+        current.record.operation.ref.revision === 17 &&
+        current.record.operation.ref.revision === opRef.revision &&
+        attempt !== undefined &&
+        attempt.state === "prepared" &&
+        attempt.ordinal === 1 &&
+        attempt.revision === 16;
+      if (!prefixOk || !attempt) fail("RECONCILIATION_REQUIRED");
+      if (attempt.id !== attRef.id || attempt.revision !== attRef.revision) invalid();
+      const binding: CommandBinding = Object.freeze({
+        kind: "record-product-function-execute-intent",
+        operationId: opRef.id,
+        operationRevision: current.record.operation.ref.revision,
+        targetOperationId: null,
+        attemptId: attempt.id,
+        attemptRevision: attempt.revision,
+        payload,
+        idempotencyKey: stageIdempotencyKey,
+      });
+      const digests = commandDigests(namespaceDigest, binding);
+      const acceptedClock = sampleClock(current);
+      const proposed = proposeProductFunctionPreparationFinalizeV1(Object.freeze({
+        record: current.record.operation,
+        nowMs: acceptedClock.wallTimeMs,
+      }));
+      if (proposed.status !== "ok") invalid();
+      if (
+        proposed.value.after.ref.revision !== 18 ||
+        proposed.value.after.state !== "running" ||
+        proposed.value.attemptRef.revision !== 17 ||
+        proposed.value.after.attempts[0]?.state !== "prepared"
+      ) {
+        fail("RECONCILIATION_REQUIRED");
+      }
+      const changedAttemptRef = Object.freeze({
+        kind: "attempt" as const,
+        id: proposed.value.attemptRef.id,
+        revision: proposed.value.attemptRef.revision,
+      });
+      const executeIntentRecord: OperationCommandFactV1 = Object.freeze({
+        schemaVersion: 1 as const,
+        commandId: digests.commandId,
+        commandFingerprint: digests.commandFingerprint,
+        kind: "record-product-function-execute-intent" as const,
+        acceptedClock: Object.freeze({ ...acceptedClock }),
+        committedOperationRef: Object.freeze({ ...proposed.value.after.ref }),
+        changedAttemptRef,
+        payload,
+      });
+      const committed = await guard.commit(Object.freeze({
+        schemaVersion: 1 as const,
+        operation: proposed.value.after,
+        lastAcceptedClock: Object.freeze({ ...acceptedClock }),
+        commandFacts: Object.freeze([...facts, executeIntentRecord]),
+      }));
+      markCommitted();
+      return receipt(
+        "applied",
+        "record-product-function-execute-intent",
+        digests.commandFingerprint,
+        committed.record.operation.ref,
+        project(committed.record.operation),
+        changedAttemptRef,
+      );
+    });
+  });
+
   const readProductFunctionPreparationLiveSignal = (
     raw: InspectProductFunctionPreparationInput,
   ): Promise<ProductFunctionPreparationLiveSignalReceipt> => normalize(async () => {
@@ -4618,6 +4822,7 @@ export function createOperationApplicationService(input: Readonly<{
     recordProductFunctionDispatchAuth,
     recordProductFunctionDispatchHeader,
     recordProductFunctionDispatchProfile,
+    recordProductFunctionExecuteIntent,
     markDispatched, markReceiving, settleAttempt,
     markAttemptUnknown, reconcileAttempt, cancel, failValidation, failProductFunctionPreparation,
     retryAsNewOperation, get, list, replayTerminal });
