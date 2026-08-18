@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-028",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-dispatching",
+      "operation": "dispatching",
+      "expected": { "status": "ok", "class": "reconcile" }
+    },
+    {
+      "id": "legal-prepared",
+      "operation": "prepared",
+      "expected": { "status": "ok", "class": "recoverable-wait" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "extra",
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "missing-row",
+      "operation": "missing",
+      "expected": { "status": "error", "code": "EFFECT_NOT_FOUND" }
+    }
+  ]
+}
