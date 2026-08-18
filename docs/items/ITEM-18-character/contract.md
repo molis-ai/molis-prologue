@@ -214,7 +214,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-026 Character disable persist-intent（001-DISABLE）
 
-`WO-ITEM-18-001-DISABLE` 待验收 Domain `intersectAndPrepareCharacterDisableV1`：disable fingerprint + owner CAS + `disabled` persist-intent。不写 Host。不 enable。不改 public delete 边。
+`WO-ITEM-18-001-DISABLE` 已验收 Domain `intersectAndPrepareCharacterDisableV1`：disable fingerprint + owner CAS + `disabled` persist-intent。不写 Host。不 enable。不改 public delete 边。
 
 - **Surface：** `packages/sdk/src/character/domain/disable-cas.ts#intersectAndPrepareCharacterDisableV1`。无 public export。
 - **输入 / 输出：** Runtime owner + disable + current → accepted disabled persist-intent。

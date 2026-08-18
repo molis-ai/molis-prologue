@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-18` / `ACT-ITEM-18-001` 切片 `18-001-DISABLE` / `CTR-ITEM-18-026` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `intersectAndPrepareCharacterDisableV1`（同一文件内 disable fingerprint）。**不覆盖** Store 写入、enable、`disabled→tombstoned`、001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-OWNER` / `001-B` / `001-DELETE` `done/accepted`；CTR-ITEM-18-023 已裁定 |
@@ -23,6 +23,8 @@
 | `04` 18-001 / 003 整页 | **out of scope** |
 
 本页关闭 001 leftover 的 **`active → disabled` persist-intent 半边**。001 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 6/6；001-DELETE 回归 6/6；`ARCHITECTURE_VALID`。001 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -138,4 +140,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 / 003 整页保持 blocked。
+页首已 `ready / done`。001 / 003 整页保持 blocked。
