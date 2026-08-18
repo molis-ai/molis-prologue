@@ -26,7 +26,7 @@
 
 `WO-ITEM-18-001-DISABLE` 已验收：`active → disabled` persist-intent。不 enable。不写 Store。不得把 001 / 003 整页标 ready。
 
-`WO-ITEM-18-003-E` 待验收：disabled persist-intent 写入 AtomicStore。不 enable。不得把 003 整页标 ready。
+`WO-ITEM-18-003-E` 已验收：disabled persist-intent 写入 AtomicStore。不 enable。不得把 003 整页标 ready。
 
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 

@@ -224,7 +224,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-027 Character disable persist-intent store（003-E）
 
-`WO-ITEM-18-003-E` 待验收 Application `persistCharacterDisableV1`：001-DISABLE 后再 AtomicStore CAS。不 enable。
+`WO-ITEM-18-003-E` 已验收 Application `persistCharacterDisableV1`：001-DISABLE 后再 AtomicStore CAS。不 enable。
 
 - **Surface：** `packages/sdk/src/character/application/persist-disable.ts#persistCharacterDisableV1`。无 public export。
 - **输入 / 输出：** store + DISABLE 输入（无 current）→ disabled persistIntent + characterRef + storeRevision。
