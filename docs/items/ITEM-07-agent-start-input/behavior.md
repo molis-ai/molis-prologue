@@ -38,7 +38,7 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 
 `WO-ITEM-07-009-A` 已验收：闭集四键算出 `profileFingerprint`。`on` 编码 `strategy="standard"`，`off` 省略该键。不含 permission snapshot。不得把 009 整页标 ready。
 
-`WO-ITEM-07-009-B` 设计已冻：Character→Start→Runtime merge 后再 009-A。Start 盖 Character，Runtime 补洞。不 clip。不得把 009 整页标 ready。
+`WO-ITEM-07-009-B` 已验收：Character→Start→Runtime merge 后再 009-A。Start 盖 Character，Runtime 补洞。不 clip。不得把 009 整页标 ready。
 
 ## 3. Failure, concurrency and recovery rules
 

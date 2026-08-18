@@ -1068,7 +1068,7 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 
 ### CTR-ITEM-07-012 Execution-profile merge（009-B）
 
-`WO-ITEM-07-009-B` 交付 Domain `mergeExecutionProfileV1`：Character→Start→Runtime coalesce 后再 009-A。不求交 parent/Host/Policy。不 persist。
+`WO-ITEM-07-009-B` 已验收 Domain `mergeExecutionProfileV1`：Character→Start→Runtime coalesce 后再 009-A。不求交 parent/Host/Policy。不 persist。
 
 - **Surface：** `packages/sdk/src/agent/domain/execution-profile-resolution.ts#mergeExecutionProfileV1`。无 public export。
 - **输入 / 输出：** `{character?,start?,runtime}` → `{profile, profileFingerprint}`。

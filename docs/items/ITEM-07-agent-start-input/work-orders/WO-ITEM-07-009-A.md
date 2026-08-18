@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `computeExecutionProfileFingerprintV1`：闭集 fragment + 07-001 同构 fingerprint。**不覆盖** merge、receipt、求交、009 整页 |
 | 已完成前置 | `WO-ITEM-07-001`～`008` / `18-001-E` / `03-010-B` / `12-001-A` `done/accepted` |
-| 直接后继 | [`WO-ITEM-07-009-B`](./WO-ITEM-07-009-B.md) 已冻 `ready/ready`。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-07-009-B`](./WO-ITEM-07-009-B.md) 已 `done`。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 07-001 encoder+SHA；vendor copy=`0` |
 
 ## 0. Blockers

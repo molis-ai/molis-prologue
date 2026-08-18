@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-07` / `ACT-ITEM-07-009` 切片 `07-009-B` / `CTR-ITEM-07-012` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `mergeExecutionProfileV1`：三层 coalesce → 009-A。**不覆盖** 求交、receipt、009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-A` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 07-009 / 08-004 / 10-002 / 12-005 整页 | **out of scope** |
 
 本页关闭 `BLOCK-07-009-03` 的 **Character→Start→Runtime merge 半边**。求交 / receipt 仍开。007-009 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 8/8；009-A 回归 9/9；`ARCHITECTURE_VALID`。009 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -115,4 +117,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 009 整页保持 blocked。
+页首已 `ready / done`。007 / 009 整页保持 blocked。

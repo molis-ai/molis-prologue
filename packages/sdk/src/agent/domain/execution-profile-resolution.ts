@@ -34,6 +34,8 @@ const ROOT_KEYS = Object.freeze(["preset", "effort", "sandboxMode", "refinement"
 const PRESETS = Object.freeze(["default", "worker", "explorer"] as const);
 const EFFORTS = Object.freeze(["minimal", "low", "medium", "high", "xhigh"] as const);
 const SANDBOXES = Object.freeze(["read_only", "workspace_write", "danger_full_access"] as const);
+const LAYER_KEYS = Object.freeze(["preset", "effort", "sandboxMode", "refinement"] as const);
+const MERGE_ROOT_KEYS = Object.freeze(["character", "start", "runtime"] as const);
 const FORBIDDEN = Object.freeze([
   "permissionSnapshot",
   "ownerFingerprint",
@@ -44,6 +46,9 @@ const FORBIDDEN = Object.freeze([
   "strategy",
   "callback",
   "grant",
+  "parent",
+  "host",
+  "policy",
 ] as const);
 const TEXT_ENCODER = new TextEncoder();
 const PROFILE_TAG = "prologue-agent-execution-profile-v1\0";
@@ -115,6 +120,74 @@ function readClosed(
   }
 }
 
+function readClosedOwn(
+  input: unknown,
+  allow: readonly string[],
+): ReadonlyMap<string, unknown> | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+    const allowSet = new Set<string>(allow);
+    const values = new Map<string, unknown>();
+    for (const key of Reflect.ownKeys(input)) {
+      if (typeof key !== "string" || !allowSet.has(key) || (FORBIDDEN as readonly string[]).includes(key)) {
+        return undefined;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (
+        descriptor === undefined ||
+        !isDataDescriptor(descriptor) ||
+        descriptor.enumerable !== true
+      ) {
+        return undefined;
+      }
+      values.set(key, descriptor.value);
+    }
+    return values;
+  } catch {
+    return undefined;
+  }
+}
+
+type LayerPartial = Readonly<{
+  preset?: ExecutionProfilePresetV1;
+  effort?: ExecutionProfileEffortV1;
+  sandboxMode?: ExecutionProfileSandboxV1;
+  refinement?: RefinementMode;
+}>;
+
+function readLayer(input: unknown): LayerPartial | undefined {
+  const values = readClosedOwn(input, LAYER_KEYS);
+  if (!values) return undefined;
+  const layer: {
+    preset?: ExecutionProfilePresetV1;
+    effort?: ExecutionProfileEffortV1;
+    sandboxMode?: ExecutionProfileSandboxV1;
+    refinement?: RefinementMode;
+  } = {};
+  if (values.has("preset")) {
+    const preset = values.get("preset");
+    if (!isPreset(preset)) return undefined;
+    layer.preset = preset;
+  }
+  if (values.has("effort")) {
+    const effort = values.get("effort");
+    if (!isEffort(effort)) return undefined;
+    layer.effort = effort;
+  }
+  if (values.has("sandboxMode")) {
+    const sandboxMode = values.get("sandboxMode");
+    if (!isSandbox(sandboxMode)) return undefined;
+    layer.sandboxMode = sandboxMode;
+  }
+  if (values.has("refinement")) {
+    const refinement = values.get("refinement");
+    if (!isRefinementMode(refinement)) return undefined;
+    layer.refinement = refinement;
+  }
+  return Object.freeze(layer);
+}
+
 export function computeExecutionProfileFingerprintV1(
   input: unknown,
 ): ExecutionProfileFingerprintResultV1 {
@@ -164,6 +237,36 @@ export function computeExecutionProfileFingerprintV1(
         profileFingerprint: sha256Digest(combined),
       }),
     });
+  } catch {
+    return invalid();
+  }
+}
+
+export function mergeExecutionProfileV1(
+  input: unknown,
+): ExecutionProfileFingerprintResultV1 {
+  try {
+    const root = readClosedOwn(input, MERGE_ROOT_KEYS);
+    if (!root || !root.has("runtime")) return invalid();
+    const runtime = readLayer(root.get("runtime"));
+    if (!runtime) return invalid();
+    const character = root.has("character") ? readLayer(root.get("character")) : Object.freeze({});
+    if (character === undefined) return invalid();
+    const start = root.has("start") ? readLayer(root.get("start")) : Object.freeze({});
+    if (start === undefined) return invalid();
+    const preset = start.preset ?? character.preset ?? runtime.preset;
+    const effort = start.effort ?? character.effort ?? runtime.effort;
+    const sandboxMode = start.sandboxMode ?? character.sandboxMode ?? runtime.sandboxMode;
+    const refinement = start.refinement ?? character.refinement ?? runtime.refinement ?? "on";
+    if (preset === undefined || effort === undefined || sandboxMode === undefined) {
+      return invalid();
+    }
+    return computeExecutionProfileFingerprintV1(Object.freeze({
+      preset,
+      effort,
+      sandboxMode,
+      refinement,
+    }));
   } catch {
     return invalid();
   }
