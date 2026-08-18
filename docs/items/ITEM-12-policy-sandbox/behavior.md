@@ -16,9 +16,9 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-005-B` 已验收：revoke `{schemaVersion,ref,idempotencyKey}` + 收窄 assert `{schemaVersion,policyReceiptRef,effectRef,effectRevision,dispatchFenceRef}`。拒绝 `executorRef` 与 digest 键。不调 Host。12-005 整页仍 blocked。
 
-### 1.1r ACT-ITEM-12-009-B snapshot content hash（ready）
+### 1.1r ACT-ITEM-12-009-B snapshot content hash（已验收）
 
-`WO-ITEM-12-009-B` 页首 `ready/ready`：按 CTR-ITEM-12-011 已写死 frame 计算 content hash 与 `ref.id=hash`。不 issue，不 attach current，不关 `BLOCK-10-002-02`。12-009 / 10-002 整页仍 blocked。
+`WO-ITEM-12-009-B` 已交付按 CTR-ITEM-12-011 已写死 frame 计算 content hash 与 `ref.id=hash`。不 issue，不 attach current，不关 `BLOCK-10-002-02`。12-009 / 10-002 整页仍 blocked。
 
 ## ACT-ITEM-12-001 focused behavior
 

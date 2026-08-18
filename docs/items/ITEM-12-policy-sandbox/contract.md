@@ -764,7 +764,13 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 ## CTR-ITEM-12-020 permission-snapshot content hash（009-B）
 
-`WO-ITEM-12-009-B` 页首 `ready/ready`：`computePermissionSnapshotContentHashV1`。按 CTR-ITEM-12-011 已写死 preimage。不 issue / current / revalidate。详见 [`WO-ITEM-12-009-B`](./work-orders/WO-ITEM-12-009-B.md)。
+`WO-ITEM-12-009-B` 已验收：`computePermissionSnapshotContentHashV1`。按 CTR-ITEM-12-011 已写死 preimage。不 issue / current / revalidate。
+
+- **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-hash.ts#computePermissionSnapshotContentHashV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion,value}` → `{schemaVersion:1,hash,ref}`。
+- **稳定错误：** `SNAPSHOT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-12-016`。不要冻 12-009 / 10-002 整页。
+- **版本：** `1`。改 tag / issue / current / 12-009 整页进入本切片为 breaking。
 
 ## CTR-ITEM-12-010 Versioning
 

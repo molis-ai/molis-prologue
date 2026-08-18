@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-12` / `ACT-ITEM-12-009` 切片 `12-009-B` / `CTR-ITEM-12-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `computePermissionSnapshotContentHashV1`。**不覆盖** issue / current / revalidate / 12-009 整页 |
 | 已完成前置 | 12-006-A / 12-001-A / 12-001-B / 12-009 §4.1 / 009-A relation **产品不改** |
@@ -23,6 +23,8 @@
 | `04` 12-009 / 12-005 / 10-002 / 007 / 008 / 03-012 整页 | **out of scope** |
 
 本页关闭 12-009 的 **content hash 公式可调用 + ref↔hash 半边**。不把 12-009 标 ready。不关闭 `BLOCK-10-002-02`（仍缺 current-binding revalidate）。
+
+**最终验收：`ACCEPT`。** focused 5/5；001-A 回归 8/8；`ARCHITECTURE_VALID`。12-009 / 10-002 整页仍 blocked。
 
 ## 1. 功能与目标
 
@@ -121,4 +123,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。12-009 / 10-002 整页保持 blocked。
+页首已 `ready / done`。12-009 / 10-002 整页保持 blocked。

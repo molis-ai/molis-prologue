@@ -27,7 +27,7 @@
 | 6 | [WO-ITEM-12-008](./work-orders/WO-ITEM-12-008.md) | `ready` | `done` |
 | 7 | [WO-ITEM-12-009](./work-orders/WO-ITEM-12-009.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-12-009-A](./work-orders/WO-ITEM-12-009-A.md) | `ready` | `done` |
-| 8B | [WO-ITEM-12-009-B](./work-orders/WO-ITEM-12-009-B.md) | `ready` | `ready` |
+| 8B | [WO-ITEM-12-009-B](./work-orders/WO-ITEM-12-009-B.md) | `ready` | `done` |
 | 9A | [WO-ITEM-12-005-A](./work-orders/WO-ITEM-12-005-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-12-005-B](./work-orders/WO-ITEM-12-005-B.md) | `ready` | `done` |
 | 9 | [WO-ITEM-12-005](./work-orders/WO-ITEM-12-005.md) | `incomplete` | `blocked` |
@@ -63,7 +63,7 @@ WO-ITEM-12-009是ITEM-10 `BLOCK-10-002-02`的唯一前置 owner，当前仍保�
 
 WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host/SQLite seam接成permission snapshot↔permission-rule-set relation Port，把CTR-ITEM-12-006改为required `referenceTruth`注入，并验证row+marker+edges+guard heads+receipts在一个`BEGIN IMMEDIATE`中all-or-none；typed get、reserved-kind fence、retained replay、legacy no-active compatibility、publish/delete race与descriptor-safe semantic graph均闭合。Official Vitest `65/65`、strict TypeScript、relation `18/18`、storage `6/6`、plugin `6/6`、PolicyReceipt `7/7`、Tauri relation `5/5`及workspace/fmt/scoped/public gates通过，fresh scoped review Blocker/P1=`0/0`。它关闭`BLOCK-12-009-05`，但不交付snapshot aggregate composition、context attachment/current、revalidate/handoff、release或GC；因此WO-009整体状态不变。
 
-`WO-ITEM-12-009-B` 页首 `ready / ready`：Domain `computePermissionSnapshotContentHashV1`，按 CTR-ITEM-12-011 已写死 preimage 出 content hash 与 `ref.id=hash`。不 issue / attach / revalidate。不得把 12-009 / 10-002 / 12-005 整页标 ready。不得占用 `FX-ITEM-12-003`。
+`WO-ITEM-12-009-B` 已 `ready / done / accepted`：Domain `computePermissionSnapshotContentHashV1`，按 CTR-ITEM-12-011 已写死 preimage 出 content hash 与 `ref.id=hash`。focused 5/5，001-A 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-016`。不 issue / attach / revalidate。不得把 12-009 / 10-002 / 12-005 整页标 ready。不得占用 `FX-ITEM-12-003`。
 
 `WO-ITEM-12-005-A` 已 `ready / done / accepted`：`BLOCK-12-005` apply 信封 Domain 半边。Domain 只编译 §4.1 五键闭集，不签发 lease，不发网。focused 8/8，12-001-A 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-014`。不得占用 `FX-ITEM-12-003`。12-005 整页仍 blocked。
 

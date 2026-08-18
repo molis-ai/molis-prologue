@@ -256,7 +256,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 当前blocker exact为：
 
 1. `BLOCK-10-002-01`（已关闭）：ITEM-05 WO-002-A已`done/accepted`，唯一source为`packages/sdk/src/kernel/canonical-json.ts#encodeCanonicalJsonValueV1`，冻结path/signature/version/bounds/descriptor behavior并通过fresh scoped review；ITEM-10只消费，不得复制recursive sort/`JSON.stringify`实现。
-2. `BLOCK-10-002-02`：`WO-ITEM-12-009-B` 领取 content hash 公式可调用半边（`computePermissionSnapshotContentHashV1`）。仍缺 ITEM-12 current-binding `revalidate` 与 verified `{ref,hash}` handoff。解锁必须由 ITEM-12 在 01/06 解除后交付 Application 可 relation 复验的 current digest；ITEM-10不得以ref/digest shape自证authority。
+2. `BLOCK-10-002-02`：`WO-ITEM-12-009-B` 已关闭 content hash 公式可调用半边（`computePermissionSnapshotContentHashV1`）。仍缺 ITEM-12 current-binding `revalidate` 与 verified `{ref,hash}` handoff。解锁必须由 ITEM-12 在 01/06 解除后交付 Application 可 relation 复验的 current digest；ITEM-10不得以ref/digest shape自证authority。
 
 ### CTR-ITEM-10-027 Effect canonical inputHash（002-A）
 
