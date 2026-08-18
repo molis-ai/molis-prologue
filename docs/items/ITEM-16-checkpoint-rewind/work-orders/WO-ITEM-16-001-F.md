@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Application `persistRewindV1`：001-C → AtomicStore CAS。**不覆盖** Host、per-file、001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-C` `done/accepted` |
-| 直接后继 | 001 / 002 整页仍 blocked。不得把 13-004 / 12-005 / 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-16-001-H`](./WO-ITEM-16-001-H.md)。001 / 002 整页仍 blocked。不得把 13-004 / 12-005 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 001-C + 001-E persist 姿势；vendor copy=`0` |
 
 ## 0. Blockers

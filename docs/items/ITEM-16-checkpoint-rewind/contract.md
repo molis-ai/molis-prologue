@@ -148,6 +148,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-013`。不要冻 001 整页。
 - **版本：** `1`。CheckpointSnapshot / list / Host / 001 整页进入本切片为 breaking。
 
+### CTR-ITEM-16-019 Rewind get by exact ref（001-H）
+
+`WO-ITEM-16-001-H` 待验收 Application `getRewindV1`：exact ref 读回 001-F record。不 list。不 Host。
+
+- **Surface：** `packages/sdk/src/checkpoint/application/get-rewind.ts#getRewindV1`。无 public export。
+- **输入 / 输出：** store + runtimeOwner + exact rewindRef → `{ record, rewindRef, storeRevision }`。
+- **稳定错误：** `REWIND_INPUT_INVALID`、`REWIND_NOT_FOUND`。不发 `REWIND_STALE_PROPOSAL`。
+- **Mock / 消费方：** focused `FX-ITEM-16-014`。不要冻 001 整页。
+- **版本：** `1`。RewindSnapshot / list / Host / 001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
