@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-029",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "cancelled-before-dispatch",
+      "operation": "network-cancel",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "reason": "caller"
+      },
+      "native": {
+        "schemaVersion": 1,
+        "outcome": "cancelled_before_dispatch",
+        "dispatchKnown": false,
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "status": "ok",
+        "outcome": "cancelled_before_dispatch"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "network-cancel",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "reason": "caller",
+        "latest": true
+      },
+      "native": {
+        "schemaVersion": 1,
+        "outcome": "cancelled_before_dispatch",
+        "dispatchKnown": false,
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "origin-forbidden",
+      "operation": "network-cancel",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "reason": "caller",
+        "origin": "https://api.openai.com"
+      },
+      "native": {
+        "schemaVersion": 1,
+        "outcome": "cancelled_before_dispatch",
+        "dispatchKnown": false,
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    }
+  ]
+}
