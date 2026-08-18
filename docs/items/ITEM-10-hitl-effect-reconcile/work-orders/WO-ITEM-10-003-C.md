@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-003` 切片 `10-003-C` / `CTR-ITEM-10-029` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `assemblePreparedEffectRecordV1`：003-B → 10-001 decode。**不覆盖** persist、identity、Grant、fence、10-003 整页 |
 | 已完成前置 | `WO-ITEM-10-003-B` / `WO-ITEM-10-001` `done` |
@@ -23,6 +23,8 @@
 | `04` 10-003 / 10-002 / 12-005 / 03-012 整页 | **out of scope** |
 
 本页关闭 10-003 的 **prepared record 组装半边**。service / persist 仍开。
+
+**最终验收：`ACCEPT`。** focused 8/8；003-B 回归 8/8；10-001 回归 263/263；`ARCHITECTURE_VALID`。10-003 整页仍 `incomplete/blocked`。不得占用 `FX-ITEM-10-002`。
 
 ## 1. 功能与目标
 
@@ -110,4 +112,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。10-003 / 10-002 整页保持 blocked。
+页首已 `ready / done`。10-003 / 10-002 整页保持 blocked。

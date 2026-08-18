@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-007",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-object",
+      "operation": "prepare-effect-record",
+      "input": {
+        "schemaVersion": 1,
+        "prepare": {
+          "schemaVersion": 1,
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "capability": { "kind": "tool", "operation": "invoke" },
+          "implementationRef": { "kind": "tool", "id": "impl-1", "revision": 1 },
+          "effectClass": "safe_read",
+          "canonicalInput": { "k": "v" },
+          "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "snap-1", "revision": 1 },
+          "idempotencyKey": "prepare-1"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "legal-expires-at",
+      "operation": "prepare-effect-record",
+      "input": {
+        "schemaVersion": 1,
+        "prepare": {
+          "schemaVersion": 1,
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "capability": { "kind": "tool", "operation": "invoke" },
+          "implementationRef": { "kind": "tool", "id": "impl-1", "revision": 1 },
+          "effectClass": "safe_read",
+          "canonicalInput": { "k": "v" },
+          "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "snap-1", "revision": 1 },
+          "idempotencyKey": "prepare-1",
+          "expiresAt": "2026-08-18T00:00:00.000Z"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "prepare-effect-record",
+      "input": {
+        "schemaVersion": 1,
+        "prepare": {
+          "schemaVersion": 1,
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "capability": { "kind": "tool", "operation": "invoke" },
+          "implementationRef": { "kind": "tool", "id": "impl-1", "revision": 1 },
+          "effectClass": "safe_read",
+          "canonicalInput": { "k": "v" },
+          "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "snap-1", "revision": 1 },
+          "idempotencyKey": "prepare-1"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "EFFECT_INVALID"
+      }
+    },
+    {
+      "id": "snapshot-hash-forbidden",
+      "operation": "prepare-effect-record",
+      "input": {
+        "schemaVersion": 1,
+        "prepare": {
+          "schemaVersion": 1,
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "capability": { "kind": "tool", "operation": "invoke" },
+          "implementationRef": { "kind": "tool", "id": "impl-1", "revision": 1 },
+          "effectClass": "safe_read",
+          "canonicalInput": { "k": "v" },
+          "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "snap-1", "revision": 1 },
+          "idempotencyKey": "prepare-1"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "permissionSnapshotHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "error",
+        "code": "EFFECT_INVALID"
+      }
+    },
+    {
+      "id": "identity-forbidden",
+      "operation": "prepare-effect-record",
+      "input": {
+        "schemaVersion": 1,
+        "prepare": {
+          "schemaVersion": 1,
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "capability": { "kind": "tool", "operation": "invoke" },
+          "implementationRef": { "kind": "tool", "id": "impl-1", "revision": 1 },
+          "effectClass": "safe_read",
+          "canonicalInput": { "k": "v" },
+          "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "snap-1", "revision": 1 },
+          "idempotencyKey": "prepare-1"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "identityFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "error",
+        "code": "EFFECT_INVALID"
+      }
+    }
+  ]
+}

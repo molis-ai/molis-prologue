@@ -280,7 +280,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-029 prepared record 组装（003-C）
 
-`WO-ITEM-10-003-C` 把 003-B 信封与 caller `effectRef`（`revision=1`）收成 10-001 prepared `EffectRecordV1`。不 persist，不 mint，不吐 `policyRequestFingerprint`。
+`WO-ITEM-10-003-C` 已验收：把 003-B 信封与 caller `effectRef`（`revision=1`）收成 10-001 prepared `EffectRecordV1`。不 persist，不 mint，不吐 `policyRequestFingerprint`。
 
 - **Surface：** `packages/sdk/src/agent/domain/prepare-effect-record.ts#assemblePreparedEffectRecordV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion,prepare,effectRef}` → prepared record。

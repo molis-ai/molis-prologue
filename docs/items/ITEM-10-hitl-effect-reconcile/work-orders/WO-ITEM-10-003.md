@@ -13,7 +13,7 @@
 
 **不可开始开发整页。** 完整 ACT-003 是 Effect application service：`prepare` → policy/approval → `authorize` → `beginDispatch` → receipt / reconcile。本页只收敛 **prepare / adjust / expiry** 三条应用控制顺序，以及 unknown 固定 reconcile。
 
-独立切片 [`WO-ITEM-10-003-A`](./WO-ITEM-10-003-A.md) 已写出 Host-private fence 目标，页首仍 `incomplete/blocked`。`WO-ITEM-02-019` 已关 fence **登记**半边。独立切片 [`WO-ITEM-10-003-B`](./WO-ITEM-10-003-B.md) 已验收 prepare 信封 + 002-A `inputHash` 消费半边。独立切片 [`WO-ITEM-10-003-C`](./WO-ITEM-10-003-C.md) 领取 prepared record 组装半边。fence 产品、Grant mint、10-002 snapshot hash 仍开。**本页仍 `incomplete/blocked`，不得标 ready。**
+独立切片 [`WO-ITEM-10-003-A`](./WO-ITEM-10-003-A.md) 已写出 Host-private fence 目标，页首仍 `incomplete/blocked`。`WO-ITEM-02-019` 已关 fence **登记**半边。独立切片 [`WO-ITEM-10-003-B`](./WO-ITEM-10-003-B.md) 已验收 prepare 信封 + 002-A `inputHash` 消费半边。独立切片 [`WO-ITEM-10-003-C`](./WO-ITEM-10-003-C.md) 已验收 prepared record 组装半边。fence 产品、Grant mint、10-002 snapshot hash 仍开。**本页仍 `incomplete/blocked`，不得标 ready。**
 
 ## 0. Blockers
 
