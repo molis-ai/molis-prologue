@@ -149,6 +149,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-014`。不要冻 001 整页。
 - **版本：** `1`。Store 写入 / binding 存在性 / 001 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-020 Character persist-intent store（003-A）
+
+`WO-ITEM-18-003-A` 待验收 Application `persistCharacterWriteV1`：001-OWNER 后再 AtomicStore CAS。不解析 binding 存在性。
+
+- **Surface：** `packages/sdk/src/character/application/persist-character.ts#persistCharacterWriteV1`。无 public export。
+- **输入 / 输出：** store + OWNER 输入（无 current）→ persistIntent + characterRef + storeRevision。
+- **稳定错误：** OWNER 码 + `CHARACTER_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-015`。不要冻 003 整页。
+- **版本：** `1`。binding 存在性 / catalog / 003 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
