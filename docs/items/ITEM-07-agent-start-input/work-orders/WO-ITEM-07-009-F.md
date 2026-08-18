@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Application `resolveExecutionProfileReceiptV1`：009-B → 009-E → receipt 名投影。**不覆盖** live registry、`strategyResolutionRef`、009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-B` / `009-E` `done/accepted` |
-| 直接后继 | 007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 / 01-015 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-07-009-G`](./WO-ITEM-07-009-G.md) 已冻 `ready/ready`。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 009-B + 009-E + BEH-013 `standard` 名；vendor copy=`0` |
 
 ## 0. Blockers
@@ -22,7 +22,7 @@
 | `03` Host execute / 007-009 整页 | **out of scope** |
 | `04` `FX-ITEM-07-005` | **out of scope** |
 
-本页关闭 `BLOCK-07-009-03` 的 **receipt 名投影半边**：只冻已写死 `strategy:"standard"` 与 fragment 字段。live registry latest / digest / `ExactRef<"strategy-resolution-receipt">` 仍开。007-009 整页仍 blocked。
+本页关闭 `BLOCK-07-009-03` 的 **receipt 名投影半边**：只冻已写死 `strategy:"standard"` 与 fragment 字段。非 live ref 绑定见 [`009-G`](./WO-ITEM-07-009-G.md)。live registry 仍开。007-009 整页仍 blocked。
 
 **最终验收：`ACCEPT`。** focused 6/6；009-E 回归 6/6；009-D 回归 6/6；`ARCHITECTURE_VALID`。009 整页仍 `incomplete/blocked`。
 
