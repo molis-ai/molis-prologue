@@ -1090,7 +1090,7 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 
 ### CTR-ITEM-07-014 Execution-profile merge then deny（009-D）
 
-`WO-ITEM-07-009-D` 待验收 Domain `resolveExecutionProfileV1`：先 009-B 再 009-C。不 clip。不查 registry。不 persist。
+`WO-ITEM-07-009-D` 已验收 Domain `resolveExecutionProfileV1`：先 009-B 再 009-C。不 clip。不查 registry。不 persist。
 
 - **Surface：** `packages/sdk/src/agent/domain/execution-profile-resolution.ts#resolveExecutionProfileV1`。无 public export。
 - **输入 / 输出：** `{runtime, character?, start?, parent?, host?, policy?}` → 009-A `{profile, profileFingerprint}`。

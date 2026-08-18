@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-07` / `ACT-ITEM-07-009` 切片 `07-009-D` / `CTR-ITEM-07-014` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `resolveExecutionProfileV1`：009-B → 009-C。**不覆盖** clip、receipt、registry、009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-B` / `009-C` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` `FX-ITEM-07-005` | **out of scope** |
 
 本页关闭 `BLOCK-07-009-03` 的 **merge 后再 deny 的一次收口半边**。clip / receipt / registry 仍开。007-009 整页仍 blocked。Host execute 三态仍开，本页不解。
+
+**最终验收：`ACCEPT`。** focused 6/6；009-B 回归 8/8；009-C 回归 7/7；`ARCHITECTURE_VALID`。009 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -113,4 +115,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 009 整页保持 blocked。
+页首已 `ready / done`。007 / 009 整页保持 blocked。

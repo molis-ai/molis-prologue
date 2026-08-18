@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `intersectExecutionProfileV1`：四键 + 三层天花板 deny。**不覆盖** clip、receipt、registry、009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-A` / `009-B` `done/accepted` |
-| 直接后继 | [`WO-ITEM-07-009-D`](./WO-ITEM-07-009-D.md)。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-07-009-D`](./WO-ITEM-07-009-D.md) 已 `done`。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 009-A 四键 + 003 refinement/`mode` 相等姿势；vendor copy=`0` |
 
 ## 0. Blockers

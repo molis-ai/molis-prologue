@@ -20,7 +20,7 @@
 | `BLOCK-07-009-03` | profile fingerprint 算法未写死；禁止发明 digest | **公式半边已关**（[`WO-ITEM-07-009-A`](./WO-ITEM-07-009-A.md) `done/accepted`）。**merge 半边已关**（[`WO-ITEM-07-009-B`](./WO-ITEM-07-009-B.md)）。**deny 求交半边已关**（[`WO-ITEM-07-009-C`](./WO-ITEM-07-009-C.md)）。clip / receipt / registry 仍开 |
 | `BLOCK-07-009-04` | 18-E 只证明 `{ preset }`，不解 effort/sandbox/merge/receipt | **closed**（消费方，不是本页开工条件） |
 
-精确后继：`BLOCK-07-009-01/02` 已关。独立切片 [`WO-ITEM-07-009-A`](./WO-ITEM-07-009-A.md) 已验收：只写死并计算 profile fingerprint。独立切片 [`WO-ITEM-07-009-B`](./WO-ITEM-07-009-B.md) 已验收：Character→Start→Runtime merge。`BLOCK-07-009-03` 公式半边已关。独立切片 [`WO-ITEM-07-009-C`](./WO-ITEM-07-009-C.md) 已验收：parent/Host/Policy **deny** 求交。独立切片 [`WO-ITEM-07-009-D`](./WO-ITEM-07-009-D.md) 已冻：merge 后再 deny。clip / receipt / strategy registry 仍开。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 07-009 / 18-001 / 10-002 / 08-004 / 12-005 标 ready。
+精确后继：`BLOCK-07-009-01/02` 已关。独立切片 [`WO-ITEM-07-009-A`](./WO-ITEM-07-009-A.md) 已验收：只写死并计算 profile fingerprint。独立切片 [`WO-ITEM-07-009-B`](./WO-ITEM-07-009-B.md) 已验收：Character→Start→Runtime merge。`BLOCK-07-009-03` 公式半边已关。独立切片 [`WO-ITEM-07-009-C`](./WO-ITEM-07-009-C.md) 已验收：parent/Host/Policy **deny** 求交。独立切片 [`WO-ITEM-07-009-D`](./WO-ITEM-07-009-D.md) 已验收：merge 后再 deny。clip / receipt / strategy registry 仍开。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 07-009 / 18-001 / 10-002 / 08-004 / 12-005 标 ready。
 
 ## 1. 功能与目标
 

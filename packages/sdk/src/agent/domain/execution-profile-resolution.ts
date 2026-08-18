@@ -47,6 +47,26 @@ const LAYER_KEYS = Object.freeze(["preset", "effort", "sandboxMode", "refinement
 const MERGE_ROOT_KEYS = Object.freeze(["character", "start", "runtime"] as const);
 const INTERSECT_ROOT_KEYS = Object.freeze(["profile", "parent", "host", "policy"] as const);
 const INTERSECT_LAYERS = Object.freeze(["parent", "host", "policy"] as const);
+const RESOLVE_ROOT_KEYS = Object.freeze([
+  "runtime",
+  "character",
+  "start",
+  "parent",
+  "host",
+  "policy",
+] as const);
+const RESOLVE_FORBIDDEN = Object.freeze([
+  "permissionSnapshot",
+  "ownerFingerprint",
+  "digest",
+  "execute",
+  "path",
+  "owner",
+  "strategy",
+  "callback",
+  "grant",
+  "profile",
+] as const);
 const FORBIDDEN = Object.freeze([
   "permissionSnapshot",
   "ownerFingerprint",
@@ -338,6 +358,36 @@ export function intersectExecutionProfileV1(
       }
     }
     return computeExecutionProfileFingerprintV1(root.get("profile"));
+  } catch {
+    return invalid();
+  }
+}
+
+export function resolveExecutionProfileV1(
+  input: unknown,
+): ExecutionProfileIntersectResultV1 {
+  try {
+    const root = readClosedOwn(input, RESOLVE_ROOT_KEYS, RESOLVE_FORBIDDEN);
+    if (!root || !root.has("runtime")) return invalid();
+    const mergeInput: Record<string, unknown> = {
+      runtime: root.get("runtime"),
+    };
+    if (root.has("character")) mergeInput.character = root.get("character");
+    if (root.has("start")) mergeInput.start = root.get("start");
+    const merged = mergeExecutionProfileV1(Object.freeze(mergeInput));
+    if (merged.status !== "ok") return merged;
+    const intersectInput: Record<string, unknown> = {
+      profile: Object.freeze({
+        preset: merged.value.profile.preset,
+        effort: merged.value.profile.effort,
+        sandboxMode: merged.value.profile.sandboxMode,
+        refinement: merged.value.profile.refinement,
+      }),
+    };
+    if (root.has("parent")) intersectInput.parent = root.get("parent");
+    if (root.has("host")) intersectInput.host = root.get("host");
+    if (root.has("policy")) intersectInput.policy = root.get("policy");
+    return intersectExecutionProfileV1(Object.freeze(intersectInput));
   } catch {
     return invalid();
   }
