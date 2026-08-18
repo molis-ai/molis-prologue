@@ -21,6 +21,7 @@
 | 1D | [WO-ITEM-16-001-D](./work-orders/WO-ITEM-16-001-D.md) | `ready` | `done` |
 | 1E | [WO-ITEM-16-001-E](./work-orders/WO-ITEM-16-001-E.md) | `ready` | `done` |
 | 1F | [WO-ITEM-16-001-F](./work-orders/WO-ITEM-16-001-F.md) | `ready` | `done` |
+| 1G | [WO-ITEM-16-001-G](./work-orders/WO-ITEM-16-001-G.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -46,3 +47,5 @@
 `WO-ITEM-16-001-E` 已 `ready / done / accepted`：Application `persistCheckpointV1`（001-B → AtomicStore CAS）。focused 5/5，001-B 回归 9/9，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-011`。不得把 001 整页或 rewind/Host 标 ready。
 
 `WO-ITEM-16-001-F` 已 `ready / done / accepted`：Application `persistRewindV1`（001-C → AtomicStore CAS）。focused 5/5，001-C 回归 10/10，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-012`。不得把 001 整页或 Host/per-file 标 ready。
+
+`WO-ITEM-16-001-G` 已 `ready / ready`：checkpoint exact-ref get。不 list。不 Host。不得把 001 整页标 ready。

@@ -138,6 +138,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-012`。不要冻 001 整页。
 - **版本：** `1`。Host / per-file / 001 整页进入本切片为 breaking。
 
+### CTR-ITEM-16-018 Checkpoint get by exact ref（001-G）
+
+`WO-ITEM-16-001-G` 待验收 Application `getCheckpointV1`：exact ref 读回 001-E record。不 list。不 Host。
+
+- **Surface：** `packages/sdk/src/checkpoint/application/get-checkpoint.ts#getCheckpointV1`。无 public export。
+- **输入 / 输出：** store + runtimeOwner + exact checkpointRef → `{ record, checkpointRef, storeRevision }`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_NOT_FOUND`。不发 `CHECKPOINT_STALE_REVISION`。
+- **Mock / 消费方：** focused `FX-ITEM-16-013`。不要冻 001 整页。
+- **版本：** `1`。CheckpointSnapshot / list / Host / 001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
