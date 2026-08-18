@@ -8,6 +8,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-012-C` 已交付 Domain `compileSessionPurgePreviewDigestV1`（CTR-ITEM-04-070）：012-A §4.7 NUL preimage → `impactDigest`。不 list、不 purge、不 Clock。012-A 整页仍 blocked。fixture `FX-ITEM-04-080`。
 
+`WO-ITEM-04-012-D` 已交付 Domain preview TTL / stale（CTR-ITEM-04-071）：`expiresAtMs = nowMs + 300000`；`now >= expires` → `SESSION_PURGE_PREVIEW_STALE`。不采样 Clock。012-A 整页仍 blocked。fixture `FX-ITEM-04-081`。
+
 `WO-ITEM-04-003-B` 已验收 Domain operation `kind`：7 字面闭集。未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
 
 `WO-ITEM-04-003-C` 已验收 Domain attempt `state`：`prepared|dispatched|receiving|committed|failed|cancelled|unknown`。**`unknown` 合法**。其余未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
