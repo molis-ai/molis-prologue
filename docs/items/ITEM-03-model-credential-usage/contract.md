@@ -1580,6 +1580,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-033`。012-M 回归。不要冻 012 整页。
 - **版本：** `1`。改 tag / 键序 / Host consume / 012 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-042 prepare 三 digest 组合（012-O）
+
+`WO-ITEM-03-012-O` 冻 Domain `computeModelNetworkPreparationDigestsV1`：012-K → 012-L → 012-N，一次交出三 digest。不消费 token。不发网。不发明 tag。
+
+- **Surface：** `packages/sdk/src/model/domain/network-preparation-digests.ts#computeModelNetworkPreparationDigestsV1`。无 public export。
+- **输入 / 输出：** 22 键闭集 → `{schemaVersion:1,networkRequestDigest,guardDigest,receiptDigest}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-034`。012-N/L/K 回归。不要冻 012 整页。
+- **版本：** `1`。Host consume / execute / 012 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。

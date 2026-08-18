@@ -61,6 +61,7 @@
 | 16L | [WO-ITEM-03-012-L](./work-orders/WO-ITEM-03-012-L.md) | `ready` | `done` |
 | 16M | [WO-ITEM-03-012-M](./work-orders/WO-ITEM-03-012-M.md) | `ready` | `done` |
 | 16N | [WO-ITEM-03-012-N](./work-orders/WO-ITEM-03-012-N.md) | `ready` | `done` |
+| 16O | [WO-ITEM-03-012-O](./work-orders/WO-ITEM-03-012-O.md) | `ready` | `ready` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
 | 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `done` |
@@ -158,6 +159,8 @@
 `WO-ITEM-03-012-M` 已 `ready / done / accepted`：`BLOCK-03-012-07` `dispatchFingerprint` 公式半边。Domain 只按 §4.3 已写死 tag 复算 digest；`dispatchFenceRef` 只校验形，不查 fence 表。focused 6/6，012-L 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-032`。不得占用 `012-G`。012 整页仍 blocked。
 
 `WO-ITEM-03-012-N` 已 `ready / done / accepted`：`BLOCK-03-012-06` `preparationReceiptDigest` 公式半边。Domain 只按 §4.3 已写死 tag 对 preparation 闭集做一次 FRAME。focused 6/6，012-M 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-033`。不得占用 `012-G`。012 整页仍 blocked。
+
+`WO-ITEM-03-012-O` 已冻 `ready / ready`：`BLOCK-03-012-06` prepare 三 digest 一次收口。Domain 按 012-K → 012-L → 012-N 交出三 digest。不消费 token，不发网。fixture `FX-ITEM-03-034`。不得占用 `012-G`。012 整页仍 blocked。
 
 `WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：`BLOCK-03-012-01` Contract prepare 半边已由 012-H 关闭，JS inspect 投影半边已由 012-I 关闭，JS cancel 投影半边已由 012-J 关闭，`BLOCK-03-012-06` networkRequestDigest 公式半边已由 012-K 关闭，guardDigest 公式半边已由 012-L 关闭，dispatchFingerprint 公式半边已由 012-M 关闭，preparationReceiptDigest 公式半边已由 012-N 关闭，`BLOCK-03-012-05` Contract 半边已由 012-F 关闭，`BLOCK-03-012-03` 登记半边已由 02-018 关闭。WO12-005/006未冻结network enforcement，ITEM-02 产品半边仍无 network 接线，Host execute / 三态 / credential token / Attempt fence / native ledger 仍开。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
 
