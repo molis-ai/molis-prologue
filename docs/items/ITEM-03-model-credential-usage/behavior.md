@@ -114,6 +114,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-012-X` 已交付 Host-private `lookup_route_profile`（CTR-ITEM-03-050），两行 P0 + compatible 拒绝。不查 DNS、不接线 execute。42/13 不变。fixture `FX-ITEM-03-042`。不得占用 `012-G`/`R`/`S`～`W`。不得 live send。不得把 012 整页标 ready。
 
+`WO-ITEM-03-012-Y` 已交付 Host-private `origin_host` + `PlantedResolver`（CTR-ITEM-03-051）：先查 012-X origin 再抽 host；种植全 Public 按序返回；empty / Denied / mixed fail-closed。不查 live DNS、不接线 execute。42/13 不变。fixture `FX-ITEM-03-043`。不得占用 `012-G`/`R`/`S`～`X`。不得 live send。不得把 012 整页标 ready。
+
 `WO-ITEM-03-010-F` 已验收：010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。[`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。
 
 `WO-ITEM-03-010-G` 已验收：010-D 后再整把 010-F。一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。

@@ -10,6 +10,7 @@ mod handshake;
 mod model_network;
 mod network_address;
 mod permission_snapshot_relation;
+mod planted_resolver;
 mod policy_receipt;
 mod root_guard;
 mod route_profile;

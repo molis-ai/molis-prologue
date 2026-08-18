@@ -1670,6 +1670,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** crate fixture `FX-ITEM-03-042`。后继 fake resolver。不得当 DNS/send 已通。
 - **版本：** `1`。origin 进 JS / 改两行字面 / execute 发网 / 标 012 ready 为 breaking。
 
+### CTR-ITEM-03-051 Host-private planted resolver（012-Y）
+
+`WO-ITEM-03-012-Y` 已交付 Host-private `origin_host` + `PlantedResolver`。先 `lookup_route_profile` 再从 origin 抽 host。两 P0 host：`api.openai.com` / `api.anthropic.com`。种植全 Public → 原序 octet。空 / 任一 Denied / 混合 → `MODEL_NETWORK_TARGET_DENIED`。非法 routeKey / 非法 origin 形 / 非法 octet 长度 → `MODEL_INPUT_INVALID`。无 JS。无新 command。不查 live DNS / 不接线 execute / 不发网。不得改 012-H / 012-V / 012-W / 012-X 产品语义。不得改 42/13。
+
+- **Surface：** Host-private `crates/prologue-host-tauri/src/planted_resolver.rs#origin_host` 与 `PlantedResolver`。无 public export。无新 command。
+- **输入 / 输出：** `openai.chat-completions.v1` → `api.openai.com`；`anthropic.messages.v1` → `api.anthropic.com`。种植全 Public → 原序 octet。空 / 任一 Denied / 混合 → `MODEL_NETWORK_TARGET_DENIED`。非法 routeKey / 非法 origin 形 / 非法 octet 长度 → `MODEL_INPUT_INVALID`。
+- **稳定错误：** `MODEL_INPUT_INVALID` | `MODEL_NETWORK_TARGET_DENIED`。
+- **Mock / 消费方：** crate fixture `FX-ITEM-03-043`。后继 execute 接线。不得当 live DNS/send 已通。
+- **版本：** `1`。改 host 抽取 / 改 empty-mixed 语义 / 调用 getaddrinfo / execute 发网 / 标 012 ready 为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
