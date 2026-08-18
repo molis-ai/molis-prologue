@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action | `ITEM-02` / `ACT-ITEM-02-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 唯一目的 | 冻结 `dispatch-fence@1` / 三 command / 三 method / explicit ACL / internal factory，关闭 10-003-A `BLOCK-10-003-A-01` 登记半边 |
 | 迁移分类 | `N/A / docs-only owner registration`；不复制 vendor 代码 |
@@ -124,11 +124,11 @@ accepted topology 仍 31/10。未来 10-003-A 产品 accepted 后目标才是 34
 node scripts/check-architecture.mjs --verify-only
 ```
 
-- [ ] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock。
-- [ ] accepted 31/10 与 default16 未被本页改写成新 accepted 拓扑。
-- [ ] capability / 三 command / 三 method / permission set 已是冻结字面量，不再是 candidate。
-- [ ] Host composition = internal factory；无 `PrologueHost` field。
-- [ ] 已一次委托给 WO-ITEM-10-003-A；`BLOCK-10-003-A-01` 登记半边可关闭；10-003-A 页首仍 `incomplete/blocked`。
+- [x] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock。
+- [x] accepted 31/10 与 default16 未被本页改写成新 accepted 拓扑。
+- [x] capability / 三 command / 三 method / permission set 已是冻结字面量，不再是 candidate。
+- [x] Host composition = internal factory；无 `PrologueHost` field。
+- [x] 已一次委托给 WO-ITEM-10-003-A；`BLOCK-10-003-A-01` 登记半边可关闭；10-003-A 页首仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -136,7 +136,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 本页 `ready/ready`，只做 docs-only registration，不写产品。
+1. 本页已 `ready/done`，只做 docs-only registration，不写产品。
 2. 主 Session 更新 10-003-A `BLOCK-10-003-A-01` 登记半边，并保持 10-003-A `incomplete/blocked`。
 3. 10-003-A 产品与 12-005-04 关闭前，不得把 10-003 / 12-005 标 ready。
 4. 10-003-A accepted 前，accepted topology 数字仍是 31/10。
