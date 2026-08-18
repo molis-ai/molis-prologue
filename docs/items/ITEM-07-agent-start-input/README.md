@@ -63,4 +63,6 @@ WO-ITEM-07-009 仍 `incomplete/blocked`。`BLOCK-07-009-01/02` 已关（03-010-B
 
 `WO-ITEM-07-009-H` 已 `ready / done / accepted`：07 Port + Application 编排 + composition 用 015-B 实现 Port。focused 6/6，adapter 3/3，009-G 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-07-013`。Application 不 import `composition/`。不得把 009 整页标 ready。
 
+009 leftover「createRuntime 接线 / effort-sandbox 全序」**现在仍写不成闭集 I/O**，见父页 `BLOCK-07-009-05/06`：没有 current strategy registry getter、Runtime/factory 挂载点或 03/12 rank 表。不得发明 seam，不得再拆 classify 微 WO。页首保持 `incomplete/blocked`。
+
 WO-ITEM-07-010 仍是 BLOCK-12-009-01/06 的 ITEM-07 owner correction：`AgentResolutionReceipt.ref` 是 authoritative permission composition locator，receipt 本身不再携带任何 permission-snapshot candidate/current ref。ITEM-12 另行发布唯一 candidate，root current relation 仍只由 ITEM-08 `agent-run` owner 写入。ITEM-18/20 的 source contribution 与 ITEM-08 exact attach surface 未 accepted 前，010 不冻结实现 API、fixture、argv 或文件 allowlist。

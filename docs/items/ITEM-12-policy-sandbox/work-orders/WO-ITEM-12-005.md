@@ -64,9 +64,22 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 | `BLOCK-12-005-01` Policy authority source已解除 | WO-ITEM-12-008现`ready/done/accepted`；exact20 source、Host进程私有authority、TTL/restart/idempotency/capacity与private active-assert均current | 无剩余动作；本WO只消费accepted Host-private assert seam，shape-only ref或caller object仍无authority |
 | `BLOCK-12-005-02` authorized root authority已解除 | WO-ITEM-13-001现`ready/done/accepted`；union22自动门、fresh review及真实selected/cancel Gate4均通过，20/7 root authority source current | 无剩余动作；本WO只消费accepted opaque root grant/inspect/revoke seam，file/process后续仍消费本WO |
 | `BLOCK-12-005-03` Host transport/topology登记半边 | **registration half closed**（WO-ITEM-02-016 `ready/ready`）：已冻 `host-sandbox@1`、四 command/method、`prologue-host:host-sandbox`、internal `createTauriHostSandboxPort`、与 default16/root4/receipt3/relation4/file-read4 disjoint。产品 allowlist 空；lease/assert/touch 仍归本页 | 本页只有 `BLOCK-12-005-04` 也关闭且页首 `ready/ready` 后，才可领取 02-016 §4.3 一次产品接线。不得把本页标 ready；不得用 Mock/JS sandbox 代替 Host lease |
-| `BLOCK-12-005-04` dispatch authority没有accepted source | ITEM-10 `DispatchFence`仅Item-level design；Host无authoritative lookup seam。owner 设计页现为 [`WO-ITEM-10-003-A`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A.md)，仍 `incomplete/blocked` | ITEM-10 先关 003-A（含 ITEM-02 fence 登记 + Host-private 表）；给 Host same-command 验证 current Effect revision / inputHash / fence。第一刀不要求 executor/Grant。本 blocker 在 003-A **产品** accepted 前保持 open |
+| `BLOCK-12-005-04` dispatch authority没有accepted source | [`WO-ITEM-10-003-A`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A.md) 仍 `incomplete/blocked`：candidate Host-private fence 表 + private `assert_active`，不是产品。[`WO-ITEM-02-019`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-019.md) 已关 `dispatch-fence@1` **登记**半边；产品 allowlist 空，一次产品委托 003-A。[`WO-ITEM-10-003-B`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-B.md) 只覆盖 prepare 信封 + 002-A `inputHash`，明确不覆盖 fence / mint / assert_active / persist。Host 仍无 same-command authoritative fence lookup | ITEM-10 先关 003-A **产品**（Host-private 表 + private assert）。登记半边已关，不再等 02-019。003-B 不解本 blocker。本 blocker 在 003-A **产品** accepted 前保持 open |
 
 `BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。**apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 关闭**：只编译 §4.1 五键，不签发 lease。剩余产品半边与`BLOCK-12-005-04`不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。二项（产品接线 + ITEM-10 fence）accepted前，本WO保持`incomplete/blocked`。不得把本页标 ready。
+
+### 3.2 2026-08-18 leftover：Host-execute / lease 外国 owner
+
+lease 产品接线仍不可冻。外国 owner 现况如下；本页只记录，不发明 execute / digest / origin / path，不占用 `FX-ITEM-12-003` / `FX-ITEM-03-022` / `012-G`。
+
+| 外国 owner | 当前缺口 | 与本页关系 | 本页动作 |
+|---|---|---|---|
+| ITEM-10 fence **产品**（003-A） | Host-private 表、mint / inspect / revoke、same-command `assert_active` 未实现。02-019 只登记。003-B 只编译 prepare 信封 | **本页 `BLOCK-12-005-04` 的唯一剩余 producer** | 等 003-A 产品 accepted。不得在本页发明 fence 表或 JS Map |
+| ITEM-02 sandbox **产品**接线（02-016 §4.3） | capability/command/ACL/factory 字面已冻；`lib.rs` / bridge / adapter / ACL toml / `prologue-sandbox` crate 仍空 | 本页领取产品接线的前置是 04 也关且页首 `ready/ready` | 不得提前改 Host plugin / Cargo / ACL |
+| ITEM-03 Host execute（03-012） | `execute` 仍不可达。`BLOCK-03-012-02` 等本页 lease；`BLOCK-03-012-03` 登记半边已由 02-018 关，产品半边仍开；`BLOCK-03-012-08` native ledger / execute CAS 仍开 | **后继 consumer，不是本页开工条件** | 不得在本页冻 Host execute、不得占用 `012-G`、不得发明 origin/path |
+| ITEM-07 009 leftover | createRuntime 接线 / effort-sandbox 全序写不成闭集 I/O | 正交；不解本页 lease | 不得把 07-009 标 ready |
+
+依赖方向固定：`10-003-A 产品 → 本页 lease 产品 → 03-012 execute`。禁止倒过来用 03-012 或 07-009 逼本页 ready。`expectedCapabilityDigest` 预像仍无公式，本页继续不发明 digest。
 
 ## 4. 技术逻辑
 
@@ -185,7 +198,7 @@ Host restart → all prior lease refs invalid; new handshake + root inspect + ap
 
 8个mutant ID/order candidate固定：`M01-trust-caller-capability-digest`、`M02-ttl-over-five-minutes`、`M03-lease-survives-host-restart`、`M04-revoked-lease-asserts`、`M05-shape-only-authority`、`M06-assert-then-separate-touch`、`M07-overclaim-full-isolation`、`M08-raw-cause-or-invalid-executes`。每行必须有`expectedKilled:true`并由独立test-only behavioral mutant真实kill；不能复制production实现再加flag。
 
-Fixture IDs/types只是为了封闭未来验收面；外部owner尚未冻结的field/value不得现在写入JSON。
+Fixture IDs/types只是为了封闭未来验收面；外部owner尚未冻结的field/value不得现在写入JSON。不得占用本 ID 写半成品 fixture。
 
 ### 7.2 Direct gate plan
 
@@ -218,8 +231,8 @@ Fixture IDs/types只是为了封闭未来验收面；外部owner尚未冻结的f
 
 ## 9. 开工顺序
 
-1. ITEM-13 authorized-root/root guard与ITEM-12 PolicyReceipt authority均已accepted；ITEM-02 已用 WO-ITEM-02-016 冻结 sandbox IDs（登记半边）。下一顺序是ITEM-10完成最小Effect/beginDispatch/fence authority source。本页在 BLOCK-04 关闭前保持 `incomplete/blocked`。
+1. ITEM-13 authorized-root/root guard与ITEM-12 PolicyReceipt authority均已accepted；ITEM-02 已用 WO-ITEM-02-016 冻结 sandbox IDs（登记半边），WO-ITEM-02-019 冻结 dispatch-fence IDs（登记半边）。下一顺序是 ITEM-10 完成 003-A **产品** fence authority source。003-B prepare 信封不解 04。本页在 BLOCK-04 关闭前保持 `incomplete/blocked`。
 2. 剩余二项均accepted后，设计owner回到本页，以真实symbols/command IDs/files替换所有candidate/placeholder，冻结exact Contract、error policy、wire、8-file-or-corrected allowlist与六条direct gates；再把页首改为`ready/ready`。
-3. 合格Runtime只能按最终本页实现一个最小lease/apply/assert/revoke vertical slice；不得顺手实现profile/public/Admin、approval UI/ledger reducer、ITEM-13 executor、network policy或hard-deny。
+3. 合格Runtime只能按最终本页实现一个最小lease/apply/assert/revoke vertical slice；不得顺手实现profile/public/Admin、approval UI/ledger reducer、ITEM-13 executor、network policy、hard-deny 或 03-012 Host execute。
 4. 任一owner seam仍缺失、final implementation必须修改未授权shared file、或same-command authority无法证明时保持blocked并回owner correction，不能以fixture/Mock/JS签名绕过。
 5. Handoff只报告changed paths、16/16 cases、8/8 mutants、direct gates、capability truth、migration=`全新实现`、无vendor copy及未决项；不生成artifact/evidence/checksum/manifest或模型绑定。
