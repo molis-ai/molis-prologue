@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | `createModelNetworkHostCancel`：012-I prepare/execute/inspect + `cancel`。**不覆盖** Host execute、Host cancel、native ledger、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-I` `done/accepted` |
-| 直接后继 | 012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 012-G / 004-AO / 010-H |
+| 直接后继 | [`WO-ITEM-03-012-K`](./WO-ITEM-03-012-K.md) 已冻 `ready/ready`。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 012-G / 004-AO / 010-H |
 | 迁移分类 | `适配复用` 012-I Port + 012.md cancel 闭集；vendor copy=`0` |
 
 ## 0. Blockers
