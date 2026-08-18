@@ -278,6 +278,16 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-006`。不要冻 10-003 整页。
 - **版本：** `1`。identity / request / persist / 10-003 整页进入本切片为 breaking。
 
+### CTR-ITEM-10-029 prepared record 组装（003-C）
+
+`WO-ITEM-10-003-C` 把 003-B 信封与 caller `effectRef`（`revision=1`）收成 10-001 prepared `EffectRecordV1`。不 persist，不 mint，不吐 `policyRequestFingerprint`。
+
+- **Surface：** `packages/sdk/src/agent/domain/prepare-effect-record.ts#assemblePreparedEffectRecordV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion,prepare,effectRef}` → prepared record。
+- **稳定错误：** `EFFECT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-10-007`。不要冻 10-003 整页。
+- **版本：** `1`。identity / persist / 10-003 整页进入本切片为 breaking。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。
