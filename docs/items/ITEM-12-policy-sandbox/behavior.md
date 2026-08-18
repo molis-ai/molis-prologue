@@ -12,7 +12,7 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-001-E` 已验收 Domain rule `source`：`managed|runtime|project|user`。未知字面为 `POLICY_INPUT_INVALID`。source rank 仍归 002。
 
-`WO-ITEM-12-005-A` 已冻 Domain apply 信封：`schemaVersion` + `rootRef` + `mode` + `expectedCapabilityDigest` + `ttlMs` + `idempotencyKey`。非法一律 `SANDBOX_INPUT_INVALID`。不签发 lease。Host apply / fence 仍归 005 整页。
+`WO-ITEM-12-005-A` 已验收 Domain apply 信封：`schemaVersion` + `rootRef` + `mode` + `expectedCapabilityDigest` + `ttlMs` + `idempotencyKey`。非法一律 `SANDBOX_INPUT_INVALID`。不签发 lease。Host apply / fence 仍归 005 整页。
 
 ## ACT-ITEM-12-001 focused behavior
 

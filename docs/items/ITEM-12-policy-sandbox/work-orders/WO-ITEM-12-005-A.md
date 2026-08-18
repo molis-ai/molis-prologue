@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-12` / `ACT-ITEM-12-005` 切片 `12-005-A` / `CTR-ITEM-12-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `compileApplySandboxIntentV1`：五键 apply 信封。**不覆盖** Host lease、assert、revoke、012 整页 |
 | 已完成前置 | `WO-ITEM-12-001-A` `done/accepted`；`WO-ITEM-13-001` idempotency 文法已验收；`WO-ITEM-02-016` 只关登记半边 |
@@ -111,4 +111,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。12-005 整页保持 blocked。
+页首已 `ready / done`。12-005 整页保持 blocked。

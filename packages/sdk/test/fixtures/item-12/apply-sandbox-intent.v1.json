@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-workspace-write",
+      "operation": "apply-sandbox-intent",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ttlMs": 1,
+        "idempotencyKey": "apply-1"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "ttl-max",
+      "operation": "apply-sandbox-intent",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "mode": "read_only",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ttlMs": 300000,
+        "idempotencyKey": "apply-1"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "ttl-over",
+      "operation": "apply-sandbox-intent",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ttlMs": 300001,
+        "idempotencyKey": "apply-1"
+      },
+      "expected": {
+        "status": "error",
+        "code": "SANDBOX_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "apply-sandbox-intent",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ttlMs": 1,
+        "idempotencyKey": "apply-1",
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "SANDBOX_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "origin-forbidden",
+      "operation": "apply-sandbox-intent",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ttlMs": 1,
+        "idempotencyKey": "apply-1",
+        "origin": "https://api.openai.com"
+      },
+      "expected": {
+        "status": "error",
+        "code": "SANDBOX_INPUT_INVALID"
+      }
+    }
+  ]
+}

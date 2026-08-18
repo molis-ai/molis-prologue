@@ -744,7 +744,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 ## CTR-ITEM-12-018 apply 信封 Domain（005-A）
 
-`WO-ITEM-12-005-A` 冻 Domain `compileApplySandboxIntentV1`：12-005 §4.1 五键 + `schemaVersion` → 冻结 apply 信封。不签发 lease。不发明 `expectedCapabilityDigest` 预像。不调 Host。
+`WO-ITEM-12-005-A` 已验收 Domain `compileApplySandboxIntentV1`：12-005 §4.1 五键 + `schemaVersion` → 冻结 apply 信封。不签发 lease。不发明 `expectedCapabilityDigest` 预像。不调 Host。已关闭 `BLOCK-12-005` apply 信封 Domain 半边。
 
 - **Surface：** `packages/sdk/src/policy/domain/apply-sandbox-intent.ts#compileApplySandboxIntentV1`。无 public export。
 - **输入 / 输出：** 6 键闭集 → `{schemaVersion:1,rootRef,mode,expectedCapabilityDigest,ttlMs,idempotencyKey}`。
