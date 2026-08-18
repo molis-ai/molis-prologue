@@ -194,7 +194,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-024 Character delete tombstone persist-intent（001-DELETE）
 
-`WO-ITEM-18-001-DELETE` 待验收 Domain `intersectAndPrepareCharacterDeleteV1`：delete fingerprint + owner CAS + `tombstoned` persist-intent。不写 Host。不 disable。
+`WO-ITEM-18-001-DELETE` 已验收 Domain `intersectAndPrepareCharacterDeleteV1`：delete fingerprint + owner CAS + `tombstoned` persist-intent。不写 Host。不 disable。
 
 - **Surface：** `packages/sdk/src/character/domain/delete-cas.ts#intersectAndPrepareCharacterDeleteV1`。无 public export。
 - **输入 / 输出：** Runtime owner + delete + current → accepted tombstone persist-intent。

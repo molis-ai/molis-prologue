@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-18-018",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "delete-active",
+      "operation": "character-delete-cas",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "delete",
+        "delete": {
+          "characterRef": { "kind": "character", "id": "c1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "char:d:1"
+        },
+        "current": {
+          "owner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+          "revision": 1,
+          "state": "active"
+        }
+      },
+      "expected": { "status": "accepted", "revision": 2, "state": "tombstoned" }
+    },
+    {
+      "id": "delete-replay",
+      "operation": "character-delete-cas",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "delete",
+        "delete": {
+          "characterRef": { "kind": "character", "id": "c1", "revision": 1 },
+          "expectedRevision": 2,
+          "idempotencyKey": "char:d:1"
+        },
+        "current": {
+          "owner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+          "revision": 2,
+          "state": "tombstoned",
+          "lastIdempotencyKey": "char:d:1"
+        }
+      },
+      "expected": { "status": "accepted", "revision": 2, "state": "tombstoned", "replay": true }
+    },
+    {
+      "id": "extra-key",
+      "operation": "character-delete-cas",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "delete",
+        "ownerFingerprint": "x",
+        "delete": {
+          "characterRef": { "kind": "character", "id": "c1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "char:d:x"
+        },
+        "current": {
+          "owner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+          "revision": 1,
+          "state": "active"
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    }
+  ]
+}
