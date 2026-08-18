@@ -13,7 +13,7 @@
 
 **不可开始开发整页。** 完整 ACT-003 是 Effect application service：`prepare` → policy/approval → `authorize` → `beginDispatch` → receipt / reconcile。本页只收敛 **prepare / adjust / expiry** 三条应用控制顺序，以及 unknown 固定 reconcile。
 
-独立切片 [`WO-ITEM-10-003-A`](./WO-ITEM-10-003-A.md) 已写出 Host-private fence 目标，页首仍 `incomplete/blocked`。`WO-ITEM-02-019` 已关 fence **登记**半边。独立切片 [`WO-ITEM-10-003-B`](./WO-ITEM-10-003-B.md) 已验收 prepare 信封 + 002-A `inputHash` 消费半边。独立切片 [`WO-ITEM-10-003-C`](./WO-ITEM-10-003-C.md) 已验收 prepared record 组装半边。fence 产品、Grant mint、10-002 snapshot hash 仍开。**本页仍 `incomplete/blocked`，不得标 ready。**
+独立切片 [`WO-ITEM-10-003-A`](./WO-ITEM-10-003-A.md) 已写出 Host-private fence 目标，页首仍 `incomplete/blocked`。`WO-ITEM-02-019` 已关 fence **登记**半边。独立切片 [`WO-ITEM-10-003-B`](./WO-ITEM-10-003-B.md) 已验收 prepare 信封 + 002-A `inputHash` 消费半边。独立切片 [`WO-ITEM-10-003-C`](./WO-ITEM-10-003-C.md) 已验收 prepared record 组装半边。fence **产品**已由 [`003-A-F`](./WO-ITEM-10-003-A-F.md) 验收。Grant mint、10-002 snapshot hash、10-004 整页仍开。**本页仍 `incomplete/blocked`，不得标 ready。**
 
 ## 0. Blockers
 
@@ -21,7 +21,7 @@
 |---|---|---|---|
 | `BLOCK-10-003-01` | 10-002 `inputHash` / identity / request fingerprint 无 accepted 实现 | 10-002 / `BLOCK-10-002-02` | **inputHash 公式已由 002-A 关**。[`003-B`](./WO-ITEM-10-003-B.md) 已关 prepare 信封消费半边。identity/request 仍开。整页 prepare 不得自签 hash |
 | `BLOCK-10-003-02` | Grant mint / single-use nonce 无 accepted source | 本页后继 Grant 半边；不在 003-A | **open**。ask→authorized 不能产品化 |
-| `BLOCK-10-003-03` | fence 产品未交付 | [`003-A`](./WO-ITEM-10-003-A.md) + 02-019 产品委托 | **登记半边已关**。mint/assert 仍开 |
+| `BLOCK-10-003-03` | fence 产品未交付 | [`003-A`](./WO-ITEM-10-003-A.md) + 02-019 产品委托 | **登记 + JS 产品已由 003-A-F 关闭（34/11）**。003-A 整页仍 blocked |
 | `BLOCK-10-003-04` | durable ledger / startup classifier | 10-004 | **out of scope** |
 | `BLOCK-10-003-05` | Host execute / 12-005 lease / 03-012 | 12-005 / 03-012 | **out of scope** |
 

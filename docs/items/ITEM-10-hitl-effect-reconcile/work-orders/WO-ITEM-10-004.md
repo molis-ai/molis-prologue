@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-10-004-A`](./WO-ITEM-10-004-A.md) 页首 `ready/ready`：只 persist/get prepared 行。整页 startup classifier / adjust persist / identity 仍开。不得把本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
