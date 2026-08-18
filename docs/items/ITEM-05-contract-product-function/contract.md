@@ -992,6 +992,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-166 | run existing-attempt official 010-I write-source attest（008-ATTEST） | BELAY → PEEK | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-167 | run existing-attempt official execute-intent compile（008-ADMIT） | PEEK → 010-J | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-168 | run existing-attempt official write and execute-intent close（008-APPLY） | ATTEST → ADMIT | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / persist execute-intent / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-169 | run existing-attempt execute-intent persist consume（008-BOUND） | APPLY → 004-AP | extra-key / timeout / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2283,7 +2284,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-169 run existing-attempt execute-intent persist consume（008-BOUND）
 
-`WO-ITEM-05-008-BOUND` 交付 Application `createProductFunctionRunPreparedAttemptBound`：APPLY 后再 004-AP，SEAL 一次 persist 写出 durable `run.executeIntent`。不调 Host / 发网。无 `execute()`。不 persist `profileRef`。
+`WO-ITEM-05-008-BOUND` 已验收 Application `createProductFunctionRunPreparedAttemptBound`：APPLY 后再 004-AP，SEAL 一次 persist 写出 durable `run.executeIntent`。不调 Host / 发网。无 `execute()`。不 persist `profileRef`。已关闭 `BLOCK-05-008-05` 的 execute-intent 五键可由 SEAL 一次 persist 写成 durable 半边。
 
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-bound.ts#createProductFunctionRunPreparedAttemptBound`。无 public export。
 - **输入 / 输出：** 十七键 → APPLY handle + `run.executeIntent` 六键。

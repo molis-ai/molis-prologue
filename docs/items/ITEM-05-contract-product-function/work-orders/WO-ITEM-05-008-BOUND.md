@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-BOUND` / `CTR-ITEM-05-169` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptBound`：008-APPLY → 004-AP。**不覆盖** Host execute、004-AO、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-APPLY` / `WO-ITEM-04-004-AP` / `WO-ITEM-03-010-K` `done/accepted` |
@@ -32,7 +32,7 @@
 - SEAL 后 persist：APPLY 一次；004-AP=1；inspect `run.executeIntent={phase:"execute",operationRef,attemptRef,connectTimeoutMs,idleTimeoutMs,totalTimeoutMs}`；`profile.phase` 仍是 `prepare`；rev 18 / attempt 17；无 `execute()`
 - 三 timeout 只从 persist `policy` 读取，不另开顶层 timeout 键
 - `operationRef` / `attemptRef` 只取 APPLY 已返回的 durable 身份，调用方不得另造
-- 同 factory 再 persist：APPLY cache；004-AP 同 key replay
+- 同 factory 再 persist：process-local cache；004-AP 同 key replay。不再进 APPLY/ADMIT（revision 已到 18）
 - 新 factory 对已 APPLY 的 Operation：persist → `RECONCILIATION_REQUIRED`
 - 未 SEAL：`RECONCILIATION_REQUIRED`
 - 无 `execute()`；不 persist `profileRef`
@@ -125,4 +125,4 @@ Harness 只走已有 SEAL。禁止改 APPLY / 004-AP 产品文件。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-010 / 03-012 整页保持 blocked。
