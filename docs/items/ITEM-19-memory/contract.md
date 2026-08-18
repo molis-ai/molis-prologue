@@ -754,3 +754,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_SCOPE_DENIED`、`MEMORY_REVISION_CONFLICT`、`MEMORY_CONTENT_TOO_LARGE`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-020`。后继 Host persist。不要冻 001-K。
 - **版本：** `1`。Host 写入 / cursor / 001 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-025 Memory persist-intent store（003-A）
+
+`WO-ITEM-19-003-A` 交付 Application `persistMemoryWriteV1`：001-OWNER 后再 AtomicStore CAS。不 purge。不实现 query。
+
+- **Surface：** `packages/sdk/src/memory/application/persist-memory.ts#persistMemoryWriteV1`。无 public export。
+- **输入 / 输出：** store + OWNER 输入（无 current）→ persistIntent + memoryRef + storeRevision。
+- **稳定错误：** OWNER 码 + `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-021`。不要冻 003 整页。
+- **版本：** `1`。purge / query / 003 整页进入本切片为 breaking。

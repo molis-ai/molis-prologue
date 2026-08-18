@@ -30,6 +30,8 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-OWNER` 已验收：owner 求交 + CAS + persist-intent。不写 Host。不得冻 001-K。不得把 001 整页标 ready。
 
+`WO-ITEM-19-003-A` 设计已冻：persist-intent 写入 AtomicStore。不 purge。不得把 003 整页标 ready。
+
 ### BEH-ITEM-19-001 — happy path
 
 Given App 在自己的 owner 下创建 session scope Memory
