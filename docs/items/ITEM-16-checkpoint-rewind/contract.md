@@ -158,6 +158,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-014`。不要冻 001 整页。
 - **版本：** `1`。RewindSnapshot / list / Host / 001 整页进入本切片为 breaking。
 
+### CTR-ITEM-16-020 Checkpoint session index persist（001-I）
+
+`WO-ITEM-16-001-I` 待验收 Application `persistCheckpointSessionIndexV1`：001-E 行存在后再 CAS session/operation 索引。不 list。不 Host。
+
+- **Surface：** `packages/sdk/src/checkpoint/application/persist-checkpoint-session-index.ts#persistCheckpointSessionIndexV1`。无 public export。
+- **输入 / 输出：** store + owner + id + sessionRef + operationRef + key → `{ checkpointRef, sessionRef, operationRef, storeRevision }`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`CHECKPOINT_STALE_REVISION`。
+- **Mock / 消费方：** focused `FX-ITEM-16-015`。不要冻 001 整页。不要冻 list。
+- **版本：** `1`。list / Host / 001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
