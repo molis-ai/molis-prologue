@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `persistAgentBudgetV1`：第二 Atomic kind 的 reserve/commit/release CAS。**不覆盖** loop、03-017、ClockPort、改 002 codec |
 | 已完成前置 | `WO-ITEM-08-001` / `002` / `006-A` `done/accepted`。本刀只读 002 codec 与 006-A reducer，不改它们 |
-| 直接后继 | 006 整页 / 004 / 03-017 仍 blocked。不得把 08-004 / 08-005 整页 / 08-006 整页标 ready |
+| 直接后继 | [`WO-ITEM-08-006-C`](./WO-ITEM-08-006-C.md)。006 整页 / 004 / 03-017 仍 blocked。不得把 08-004 / 08-005 整页 / 08-006 整页标 ready |
 | 迁移分类 | `借鉴` 005-A persist + 006-A reducer；vendor copy=`0` |
 
 ## 0. Blockers

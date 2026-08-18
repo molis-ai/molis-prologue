@@ -25,6 +25,8 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 `WO-ITEM-08-006-B` 已交付 Application budget ledger persist。loop / 03-017 仍归 006/004/017。不得把 006 / 004 整页标 ready。
 
+`WO-ITEM-08-006-C` 待验收：budget exact-ref get。不 list。不 loop。不得把 006 / 004 整页标 ready。
+
 `WO-ITEM-08-007-A` 已验收 closed Agent event 投影。pending / subscribe / sequence 仍归 007/10/04。
 
 `WO-ITEM-08-007-B` 已验收 Domain subscribe window：`limit` / `bufferSize` `1..1000`。decode / 越界一律 `EVENT_INPUT_INVALID`。subscribe / cursor 仍归 007 整页。

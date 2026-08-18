@@ -286,6 +286,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-003`。后继 004 loop。不要冻 006 / 004 整页。
 - **版本：** `1`。改 002 codec / 把 `budgetReceiptRef` 写进 Run / 006 整页进入本切片为 breaking。
 
+### CTR-ITEM-08-020 Budget get by exact run ref（006-C）
+
+`WO-ITEM-08-006-C` 待验收 Application `getAgentBudgetV1`：exact runRef 读回 006-B ledger。不 list。不 loop。
+
+- **Surface：** `packages/sdk/src/agent/application/get-budget.ts#getAgentBudgetV1`。无 public export。
+- **输入 / 输出：** store + owner + exact runRef → `{ ledger, accounting, runRef, storeRevision }`。
+- **稳定错误：** `BUDGET_INVALID`、`BUDGET_NOT_FOUND`。不发 `RUN_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-08-018`。不要冻 006 整页。
+- **版本：** `1`。loop / list / 006 整页进入本切片为 breaking。
+
 ### CTR-ITEM-08-014 Subscribe window domain（007-B）
 
 `WO-ITEM-08-007-B` 已验收 `validateAgentSubscribeWindowV1` 的 `1..1000`。不实现 subscribe、cursor 或 sequence。
