@@ -1622,13 +1622,23 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-046 fail-closed HTTP/TLS client（012-T）
 
-`WO-ITEM-03-012-T` 已交付 02-022 crate 登记：`http` + `rustls` 直接依赖 + fail-closed client。Tauri factory `execute` 六键 decode 后 `assert_prepared`，再 `MODEL_NETWORK_SEND_CLOSED`。invoke 可达 handler。mint/行不变。request byte=0。不解 08 ledger / 三态 / live send。不得改 012-H 产品语义。
+`WO-ITEM-03-012-T` 已交付 02-022 crate 登记：`http` + `rustls` 直接依赖 + fail-closed client。Tauri factory `execute` 当时六键 decode 后 `assert_prepared`，再 `MODEL_NETWORK_SEND_CLOSED`。invoke 可达 handler。mint/行不变。request byte=0。不解 consume / 三态 / live send。不得改 012-H 产品语义。合法输入已由 [`012-U`](./work-orders/WO-ITEM-03-012-U.md) 收窄为七键，见 CTR-ITEM-03-047；六键现为 `MODEL_INPUT_INVALID` invoke=0。
 
-- **Surface：** `ModelNetworkState.refuse_request_bytes` + factory `execute` 六键 + `http`/`rustls` 直接依赖。无 public export。无 `PrologueHost` field。
-- **输入 / 输出：** `schemaVersion, attemptRef, ref, networkRequestDigest, guardDigest, receiptDigest` → `MODEL_NETWORK_SEND_CLOSED`。形错 invoke=0。JS 无 origin/path。
+- **Surface：** `ModelNetworkState.refuse_request_bytes` + factory `execute` + `http`/`rustls` 直接依赖。无 public export。无 `PrologueHost` field。
+- **输入 / 输出：** 012-T 当时六键 → `MODEL_NETWORK_SEND_CLOSED`。012-U 后六键 invoke=0。形错 invoke=0。JS 无 origin/path。
 - **稳定错误：** 012-S 七码 + `MODEL_NETWORK_SEND_CLOSED` + existing `HOST_*`。
-- **Mock / 消费方：** focused `FX-ITEM-03-038`。Mock 不能证明 ACL 或外网。012-08 不得把本页当可 send。
+- **Mock / 消费方：** focused `FX-ITEM-03-038`。Mock 不能证明 ACL 或外网。不得把本页当可 send。
 - **版本：** `1`。live I/O / 三态 / 写 P/Q 为 `dispatching_ambiguous` / 012 整页进入本切片为 breaking。
+
+### CTR-ITEM-03-047 execute 接到 durable claimed（012-U）
+
+`WO-ITEM-03-012-U` 已交付 execute 七键 + Host `claim_dispatch` + 仍 `MODEL_NETWORK_SEND_CLOSED`。合法七键 + prepared：invoke=1 → `authority_for` → decode → `assert_prepared` → `claim_dispatch(&state.store, …)` → `SEND_CLOSED`。token 不 consume。0 request byte。P/Q 仍 `prepared|revoked`。不解 consume / `dispatching_ambiguous` / live send / 012 整页。不得改 012-H 产品语义。不得改 42/13。
+
+- **Surface：** 七键 execute + `prologue_storage::model_network_dispatch::{claim_dispatch,inspect_dispatch,DispatchClaim}`。无 public export。无新 command。
+- **输入 / 输出：** `schemaVersion, attemptRef, ref, networkRequestDigest, guardDigest, receiptDigest, dispatchFingerprint` + prepared → `SEND_CLOSED` 且 durable `claimed`。六键 / 形错 invoke=0。同 attempt 异 fingerprint → `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。缺行 / revoked / mismatch 用 012-P/Q 码且不写 claim。
+- **稳定错误：** 012-T 码 + `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。StorageError：`IdempotencyConflict` → `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`；`OptionsInvalid` → `MODEL_INPUT_INVALID`；其它 durable 失败 → `MODEL_NETWORK_UNAVAILABLE`。不发三态。
+- **Mock / 消费方：** focused `FX-ITEM-03-039` + 012-T 回归。不得当 consume / send 已通。
+- **版本：** `1`。consume / 写 `dispatching_ambiguous` / live send / 标 012 ready 为 breaking。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 

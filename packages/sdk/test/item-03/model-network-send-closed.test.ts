@@ -57,8 +57,9 @@ const REQUIRED_IDS = Object.freeze([
 const REQUEST = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const GUARD = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const RECEIPT = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+const FINGERPRINT = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 
-const LEGAL_EXECUTE = Object.freeze({
+const SIX_KEY_EXECUTE = Object.freeze({
   schemaVersion: 1,
   attemptRef: Object.freeze({ kind: "attempt", id: "att-1", revision: 1 }),
   ref: Object.freeze({
@@ -71,12 +72,17 @@ const LEGAL_EXECUTE = Object.freeze({
   receiptDigest: RECEIPT,
 });
 
+const LEGAL_EXECUTE = Object.freeze({
+  ...SIX_KEY_EXECUTE,
+  dispatchFingerprint: FINGERPRINT,
+});
+
 function locatorField(): string {
   return "ori" + "gin";
 }
 
 function invokeIds(): readonly string[] {
-  return Object.freeze(["legal-six-key-prepared", "missing-row", "revoked"]);
+  return Object.freeze(["missing-row", "revoked"]);
 }
 
 describe("WO-ITEM-03-012-T model network send closed", () => {
@@ -205,7 +211,7 @@ describe("WO-ITEM-03-012-T model network send closed", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("same six keys twice still refuse", async () => {
+  it("same seven keys twice still refuse", async () => {
     const calls: unknown[] = [];
     const port = createTauriModelNetworkHostPort(Object.freeze({
       getBridge: () => Object.freeze({

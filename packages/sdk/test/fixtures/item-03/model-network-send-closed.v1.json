@@ -14,12 +14,7 @@
         "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       },
-      "wire": {
-        "schemaVersion": 1,
-        "status": "error",
-        "error": { "code": "MODEL_NETWORK_SEND_CLOSED", "retry": "never", "recovery": "fix_input" }
-      },
-      "expected": { "status": "error", "code": "MODEL_NETWORK_SEND_CLOSED", "retry": "never", "recovery": "fix_input" }
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
     },
     {
       "id": "extra-key",
@@ -84,7 +79,8 @@
         "ref": { "kind": "model-network-preparation", "id": "mnprep:issued", "revision": 1 },
         "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
       },
       "wire": {
         "schemaVersion": 1,
@@ -102,7 +98,8 @@
         "ref": { "kind": "model-network-preparation", "id": "mnprep:issued", "revision": 1 },
         "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
       },
       "wire": {
         "schemaVersion": 1,

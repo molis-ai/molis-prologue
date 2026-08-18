@@ -1,14 +1,19 @@
 //! Process-private model-network prepare table. AtomicStore rows and
 //! shape-valid refs have no authority.
 //!
-//! `handle` is the product command entry. execute decodes then
-//! refuses request bytes. ledger remains out of scope.
+//! `handle` is the product command entry. execute decodes, asserts
+//! prepared, claims the durable dispatch seat, then refuses request
+//! bytes. consume and live send remain out of scope.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use getrandom::fill;
+use prologue_storage::{
+    model_network_dispatch::{claim_dispatch, DispatchClaim},
+    SqliteStore, StorageError,
+};
 use serde_json::{Map, Value};
 
 pub(crate) const MAX_ROWS_PER_AUTHORITY: usize = 16384;
@@ -335,11 +340,11 @@ impl ModelNetworkState {
         Ok(())
     }
 
-    pub(crate) fn refuse_request_bytes(
+    fn refuse_request_bytes(
         &self,
         authority: &NetworkAuthority,
         payload: &Value,
-    ) -> Result<Value, NetworkFault> {
+    ) -> Result<ExecuteRequest, NetworkFault> {
         let method_ok = self.client.method == http::Method::POST;
         let tls_ok = self.client.min_tls == rustls::ProtocolVersion::TLSv1_2;
         if !method_ok || !tls_ok {
@@ -354,12 +359,16 @@ impl ModelNetworkState {
             &request.guard_digest,
             &request.receipt_digest,
         )?;
+        Ok(request)
+    }
+
+    fn record_refuse(&self) -> Result<(), NetworkFault> {
         let mut inner = self
             .inner
             .lock()
             .map_err(|_| NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"))?;
         inner.refuse_count = inner.refuse_count.saturating_add(1);
-        Err(NetworkFault::new("MODEL_NETWORK_SEND_CLOSED"))
+        Ok(())
     }
 
     #[allow(dead_code)]
@@ -393,6 +402,7 @@ impl ModelNetworkState {
 
 pub(crate) fn handle(
     state: &ModelNetworkState,
+    store: &SqliteStore,
     transport_id: &str,
     payload: &Value,
     operation: &'static str,
@@ -402,8 +412,37 @@ pub(crate) fn handle(
         "prepare" => state.prepare(&authority, payload),
         "inspect" => state.inspect(&authority, payload),
         "cancel" => state.revoke(&authority, payload),
-        "execute" => state.refuse_request_bytes(&authority, payload),
+        "execute" => {
+            let request = state.refuse_request_bytes(&authority, payload)?;
+            claim_or_fault(store, &authority, &request)?;
+            state.record_refuse()?;
+            Err(NetworkFault::new("MODEL_NETWORK_SEND_CLOSED"))
+        }
         _ => Err(NetworkFault::new("MODEL_INPUT_INVALID")),
+    }
+}
+
+fn claim_or_fault(
+    store: &SqliteStore,
+    authority: &NetworkAuthority,
+    request: &ExecuteRequest,
+) -> Result<(), NetworkFault> {
+    match claim_dispatch(
+        store,
+        DispatchClaim {
+            owner_digest: &authority.owner_digest,
+            runtime_instance: &authority.runtime_instance,
+            attempt_id: &request.attempt_id,
+            attempt_revision: request.attempt_revision,
+            dispatch_fingerprint: &request.dispatch_fingerprint,
+        },
+    ) {
+        Ok(_) => Ok(()),
+        Err(StorageError::IdempotencyConflict) => {
+            Err(NetworkFault::new("MODEL_NETWORK_IDEMPOTENCY_CONFLICT"))
+        }
+        Err(StorageError::OptionsInvalid) => Err(NetworkFault::new("MODEL_INPUT_INVALID")),
+        Err(_) => Err(NetworkFault::new("MODEL_NETWORK_UNAVAILABLE")),
     }
 }
 
@@ -473,10 +512,12 @@ struct RevokeRequest {
 
 struct ExecuteRequest {
     attempt_id: String,
+    attempt_revision: u32,
     ref_id: String,
     network_request_digest: String,
     guard_digest: String,
     receipt_digest: String,
+    dispatch_fingerprint: String,
 }
 
 fn prepare_scope(authority: &NetworkAuthority, attempt_id: &str) -> String {
@@ -700,21 +741,24 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
             "networkRequestDigest",
             "guardDigest",
             "receiptDigest",
+            "dispatchFingerprint",
         ],
     )?;
     if body.get("schemaVersion") != Some(&Value::from(1)) {
         return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
     }
-    let (attempt_id, _attempt_revision) = decode_attempt_ref(body.get("attemptRef"))?;
+    let (attempt_id, attempt_revision) = decode_attempt_ref(body.get("attemptRef"))?;
     let ref_id = decode_prep_ref(body.get("ref"))?;
     if !ref_id.starts_with(PREP_PREFIX) {
         return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
     }
     Ok(ExecuteRequest {
         attempt_id,
+        attempt_revision,
         ref_id,
         network_request_digest: decode_digest(body.get("networkRequestDigest"))?,
         guard_digest: decode_digest(body.get("guardDigest"))?,
         receipt_digest: decode_digest(body.get("receiptDigest"))?,
+        dispatch_fingerprint: decode_digest(body.get("dispatchFingerprint"))?,
     })
 }

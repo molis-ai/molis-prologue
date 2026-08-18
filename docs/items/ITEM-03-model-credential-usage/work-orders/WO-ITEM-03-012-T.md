@@ -211,6 +211,8 @@ node scripts/check-architecture.mjs --verify-only
 
 **最终验收：`ACCEPT`。** focused TS 13/13；012-S host-port 14/14；Rust `item_03_model_network` 22/22；`cargo metadata --locked` 证明 `tauri-plugin-prologue-host` 直接依赖含 `http` 与 `rustls`（`rustls` `default-features=false` + `std`）；`ARCHITECTURE_VALID`。独立复核 `ACCEPT`（无 Blocker/P1）。合法六键 invoke=1 后 `MODEL_NETWORK_SEND_CLOSED`，mint/行仍 `prepared`，`resolve/open/tls/write=0`，`refuse_count` 递增。`{schemaVersion:1}` 仍 invoke=0 / `MODEL_INPUT_INVALID`。缺 transport=`MODEL_NETWORK_AUTHORITY_INVALID`。accepted 拓扑仍为 **42/13**。012 / 010 / 008 / 04-011 / 12-005 整页仍 `incomplete/blocked`。
 
+**012-U leftover：** 合法输入改为七键。`legal-six-key-prepared` 现为 `MODEL_INPUT_INVALID` invoke=0。`execute-any` 仍 invoke=0。本页仍 `ready/done`，不重开。
+
 ## 8. 失败与恢复
 
 需要 live send、加禁止 crate、写 `dispatching_ambiguous`、消费 token、改 012-H、把 012 / 010 / 008 / 04-011 / 12-005 标 ready、或占用 `012-G` / `012-R` / `012-S` 时停止。

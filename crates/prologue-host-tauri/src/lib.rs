@@ -993,8 +993,14 @@ fn handle_model_network(
     payload: &Value,
     operation: &'static str,
 ) -> Result<Value, WireFault> {
-    model_network::handle(&state.model_network, transport_id, payload, operation)
-        .map_err(network_fault)
+    model_network::handle(
+        &state.model_network,
+        &state.store,
+        transport_id,
+        payload,
+        operation,
+    )
+    .map_err(network_fault)
 }
 
 fn handle_sandbox(

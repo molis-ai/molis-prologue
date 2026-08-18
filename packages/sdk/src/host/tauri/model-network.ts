@@ -70,6 +70,7 @@ const EXECUTE_KEYS = Object.freeze([
   "networkRequestDigest",
   "guardDigest",
   "receiptDigest",
+  "dispatchFingerprint",
 ] as const);
 
 const MODEL_NETWORK_POLICY = Object.freeze({
@@ -360,6 +361,7 @@ function compileExecute(input: unknown): unknown {
     || !isDigest(values[3])
     || !isDigest(values[4])
     || !isDigest(values[5])
+    || !isDigest(values[6])
   ) {
     return undefined;
   }
@@ -370,6 +372,7 @@ function compileExecute(input: unknown): unknown {
     networkRequestDigest: values[3],
     guardDigest: values[4],
     receiptDigest: values[5],
+    dispatchFingerprint: values[6],
   });
 }
 
