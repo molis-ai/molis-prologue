@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptAttest`：008-BELAY → 008-PEEK。**不覆盖** Host execute、004-AO、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-BELAY` / `008-PEEK` / `008-WELD` / `WO-ITEM-03-010-I` `done/accepted` |
-| 直接后继 | 007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 012-G / 004-AO / 010-H |
+| 直接后继 | 下一主链路 [`WO-ITEM-03-010-J`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-J.md) 已冻 `ready/ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 012-G / 004-AO / 010-H |
 | 迁移分类 | `适配复用` BELAY + PEEK；vendor copy=`0` |
 
 ## 0. Blockers
@@ -104,7 +104,7 @@ factory `{operation,intentProfilePrepare}`。persist 十六键 = BELAY 十六键
 
 **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal / 未官方写入 `RECONCILIATION_REQUIRED`；010-I `MODEL_INPUT_INVALID` 映射为 `MODEL_RESOLUTION_FAILED`。
 
-**Mock / 消费方：** 组合测试。后继不要冻 Host execute / 004-AO。
+**Mock / 消费方：** 组合测试。后继 [`WO-ITEM-03-010-J`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-J.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO。
 
 **版本：** `1`。execute 三态 / persist `profileRef` / origin 进入 JS / 008 整页进入本切片为 breaking。
 
