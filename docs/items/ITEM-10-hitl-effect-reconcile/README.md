@@ -35,6 +35,7 @@
 | 4E | [WO-ITEM-10-004-E](./work-orders/WO-ITEM-10-004-E.md) | `ready` | `done` |
 | 4F | [WO-ITEM-10-004-F](./work-orders/WO-ITEM-10-004-F.md) | `ready` | `done` |
 | 4G | [WO-ITEM-10-004-G](./work-orders/WO-ITEM-10-004-G.md) | `ready` | `done` |
+| 4H | [WO-ITEM-10-004-H](./work-orders/WO-ITEM-10-004-H.md) | `ready` | `done` |
 | 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-10-005-A](./work-orders/WO-ITEM-10-005-A.md) | `ready` | `done` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
@@ -83,5 +84,9 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 `WO-ITEM-10-004-G` 已 `ready / done / accepted`：prepared Effect standalone cancel/deny persist + exact after-ref get。focused 5/5，004-A 回归 4/4，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-018`。不得 authorize-by-policy / pair / list。不得把 10-004 / 10-003 / 007 / 008 / 03-012 整页标 ready。
 
 `WO-ITEM-10-005-A` 已 `ready / done / accepted`：Pending/Effect safe snapshot get。focused 5/5，004-C 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-019`。不回显正文。不得 public facade。不得把 10-005 / 10-004 / 10-002 / 12-009 / 007 / 008 整页标 ready。
+
+`WO-ITEM-10-004-H` 已 `ready / done / accepted`：Architecture §9 startup class。`authorized` 一律 `re-evaluate`，不把 `policyReceiptRef` 当跨重启权威。focused 6/6，004-A 回归 4/4，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-020`。不 inspect Host，不 persist authorize / pair。不得把 10-004 / 10-003 / 10-002 / 12-009 整页标 ready。
+
+12-009-01/06 `inspect` 仍不能冻：`contextRef` kind / write CAS / restart 属 07/08/17/18/20。`authorize-by-policy` persist / `later` / pair 仍开。不得发明第二 receipt ledger。
 
 `WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 10-002 / 12-005 整页标 ready。

@@ -75,6 +75,8 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-G` 已交付 prepared Effect standalone cancel/deny CAS + exact after-ref get。信封可选 `terminal`。不 authorize-by-policy。10-004 / 10-003 整页仍 blocked。
 
+`WO-ITEM-10-004-H` 交付单条 Effect startup class：`authorized` 一律 `re-evaluate`，不把 `policyReceiptRef` 当跨重启权威。不 inspect Host，不改 record。`authorize-by-policy` persist / pair / `later` 仍不可冻。
+
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 
 `WO-ITEM-10-005-A` 已交付 exact-ref get + 10-001 projector。不回显正文。不 public facade。10-005 / 10-004 整页仍 blocked。
