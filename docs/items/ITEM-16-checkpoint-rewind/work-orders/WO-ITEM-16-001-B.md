@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `transitionCheckpointV1`：`capturing → ready|failed`。**不覆盖** rewind、Host bytes、file dispatch |
 | 已完成前置 | `WO-ITEM-16-001-A` `done/accepted`（classify）。CTR-ITEM-16-005 Checkpoint 三态已写明 |
-| 直接后继 | 001 整页 / rewind / 002 Host 仍 blocked。不得把 001 整页 / 13-004 / 12-005 标 ready |
+| 直接后继 | [`WO-ITEM-16-001-E`](./WO-ITEM-16-001-E.md)。001 整页 / rewind / 002 Host 仍 blocked。不得把 001 整页 / 13-004 / 12-005 标 ready |
 | 迁移分类 | `全新实现` 状态 reducer；vendor copy=`0` |
 
 ## 0. Blockers

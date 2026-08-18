@@ -118,6 +118,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-010`。后继 001 create。
 - **版本：** `1`。Host/rewind/001 整页进入本切片为 breaking。
 
+### CTR-ITEM-16-016 Checkpoint record persist（001-E）
+
+`WO-ITEM-16-001-E` 待验收 Application `persistCheckpointV1`：001-B 后再 AtomicStore CAS。不 Host。不 rewind。
+
+- **Surface：** `packages/sdk/src/checkpoint/application/persist-checkpoint.ts#persistCheckpointV1`。无 public export。
+- **输入 / 输出：** store + owner + id + command + key → `{ record, checkpointRef, storeRevision }`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`CHECKPOINT_STALE_REVISION`。
+- **Mock / 消费方：** focused `FX-ITEM-16-011`。不要冻 001 整页。
+- **版本：** `1`。Host / rewind / 001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
