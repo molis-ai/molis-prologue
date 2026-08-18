@@ -784,3 +784,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_CURSOR_INVALID`、`MEMORY_SCOPE_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-19-023`。不要冻 003 整页。
 - **版本：** `1`。scope/states 过滤 / MemorySnapshot / purge / query / 003 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-028 Memory delete tombstone persist-intent（001-DELETE）
+
+`WO-ITEM-19-001-DELETE` 待验收 Domain `intersectAndPrepareMemoryDeleteV1`：delete fingerprint + owner 求交 + CAS + `tombstoned` persist-intent。不写 Host。不 purge。不得冻 001-K。
+
+- **Surface：** `packages/sdk/src/memory/domain/delete-cas.ts#intersectAndPrepareMemoryDeleteV1`。无 public export。
+- **输入 / 输出：** Runtime owner + scope + delete + current → accepted tombstone persist-intent。
+- **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_SCOPE_DENIED`、`MEMORY_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-024`。不要冻 001-K。
+- **版本：** `1`。Store 写入 / purge / 001 整页进入本切片为 breaking。

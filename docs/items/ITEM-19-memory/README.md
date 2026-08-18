@@ -31,6 +31,7 @@
 | 1J | [WO-ITEM-19-001-J](./work-orders/WO-ITEM-19-001-J.md) | `ready` | `done` |
 | 1INPUT | [WO-ITEM-19-001-INPUT](./work-orders/WO-ITEM-19-001-INPUT.md) | `ready` | `done` |
 | 1OWNER | [WO-ITEM-19-001-OWNER](./work-orders/WO-ITEM-19-001-OWNER.md) | `ready` | `done` |
+| 1DELETE | [WO-ITEM-19-001-DELETE](./work-orders/WO-ITEM-19-001-DELETE.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-19-003-A](./work-orders/WO-ITEM-19-003-A.md) | `ready` | `done` |
@@ -74,6 +75,8 @@
 001-J 后合同纠偏已写入 CTR-ITEM-19-022（content 自有闭集、Memory 自有 `inputFingerprint`、list/query cursor 分叉）。`WO-ITEM-19-001-INPUT` 已 `ready / done / accepted`：同一 WO 内实现 content 闭集 + create/update `inputFingerprint`。focused 14/14，001-J 13/13，001-A 8/8。不 persist。不实现 cursor codec。001 整页仍 `incomplete/blocked`。下一步不是 001-K。不得把 001 / 10-002 / 08-004 标 ready。
 
 `WO-ITEM-19-001-OWNER` 已 `ready / done / accepted`：owner 求交 + CAS + persist-intent 装配。focused 9/9，001-INPUT 14/14，001-J 13/13。不写 Host。不得冻 001-K。不得把 001 整页标 ready。
+
+`WO-ITEM-19-001-DELETE` 已 `ready / ready`：单条 delete fingerprint + CAS + `tombstoned` persist-intent。不写 Host。不 purge。不得冻 001-K。不得把 001 / 003 整页标 ready。
 
 `WO-ITEM-19-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 7/7，001-OWNER 回归 9/9。不 purge。不得把 003 整页标 ready。
 
