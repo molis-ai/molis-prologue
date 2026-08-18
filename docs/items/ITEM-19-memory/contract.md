@@ -764,3 +764,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **稳定错误：** OWNER 码 + `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-021`。不要冻 003 整页。
 - **版本：** `1`。purge / query / 003 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-026 Memory get persist-intent（003-B）
+
+`WO-ITEM-19-003-B` 待验收 Application `getMemoryWriteV1`：按 exact `memoryRef` 读回 003-A persist-intent。禁止 silent latest。不投影 MemorySnapshot。不 purge。不 list。
+
+- **Surface：** `packages/sdk/src/memory/application/get-memory.ts#getMemoryWriteV1`。无 public export。
+- **输入 / 输出：** store + runtimeOwner + exact memoryRef → persistIntent + memoryRef + storeRevision。
+- **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_NOT_FOUND`、`MEMORY_SCOPE_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-19-022`。不要冻 003 整页。
+- **版本：** `1`。MemorySnapshot / purge / list / query / 003 整页进入本切片为 breaking。

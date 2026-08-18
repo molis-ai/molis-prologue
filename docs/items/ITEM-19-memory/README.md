@@ -34,6 +34,7 @@
 | 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-19-003-A](./work-orders/WO-ITEM-19-003-A.md) | `ready` | `done` |
+| 3B | [WO-ITEM-19-003-B](./work-orders/WO-ITEM-19-003-B.md) | `ready` | `ready` |
 | 4 | [WO-ITEM-19-004](./work-orders/WO-ITEM-19-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-19-005](./work-orders/WO-ITEM-19-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-19-006](./work-orders/WO-ITEM-19-006.md) | `incomplete` | `blocked` |
@@ -74,3 +75,5 @@
 `WO-ITEM-19-001-OWNER` 已 `ready / done / accepted`：owner 求交 + CAS + persist-intent 装配。focused 9/9，001-INPUT 14/14，001-J 13/13。不写 Host。不得冻 001-K。不得把 001 整页标 ready。
 
 `WO-ITEM-19-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 7/7，001-OWNER 回归 9/9。不 purge。不得把 003 整页标 ready。
+
+`WO-ITEM-19-003-B` 已 `ready / ready`：按 exact ref 读回 persist-intent。无 silent latest。不 purge、不 list。不得把 003 整页标 ready。

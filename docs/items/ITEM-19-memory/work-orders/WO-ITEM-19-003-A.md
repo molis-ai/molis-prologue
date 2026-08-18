@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Application `persistMemoryWriteV1`：OWNER → AtomicStore CAS。**不覆盖** purge、query、002 ports、003 整页 |
 | 已完成前置 | `WO-ITEM-19-001-OWNER` `done/accepted` |
-| 直接后继 | 001 / 002 / 003 整页仍 blocked。不得冻 001-K。不得把 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-19-003-B`](./WO-ITEM-19-003-B.md)。001 / 002 / 003 整页仍 blocked。不得冻 001-K。不得把 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 001-OWNER + 08-006-B AtomicStore；vendor copy=`0` |
 
 ## 0. Blockers
