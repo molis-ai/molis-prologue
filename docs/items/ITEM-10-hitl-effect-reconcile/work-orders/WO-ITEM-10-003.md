@@ -1,6 +1,6 @@
 # WO-ITEM-10-003 Effect application service
 
-> 本文件是 ACT-ITEM-10-003 的唯一父页。当前逐任务设计已把 prepare / adjust / expiry / unknown 的控制顺序和 blocker 写清，但 10-002 hash、Grant、fence 产品与 durable ledger 仍开，**不能开发整页。** 页首保持 `incomplete / blocked`。不得把 10-003 / 10-002 / 12-005 / 03-012 整页标 ready。
+> 本文件是 ACT-ITEM-10-003 的唯一父页。当前逐任务设计已把 prepare / adjust / expiry / unknown 的控制顺序和 blocker 写清，但 10-002 hash、Grant mint 与 durable ledger 仍开，**不能开发整页。** 页首保持 `incomplete / blocked`。不得把 10-003 / 10-002 / 12-005 / 03-012 / 10-004 / 13-004 整页标 ready。不得新建 Grant 字母页。
 
 | 项目 | 值 |
 |---|---|
@@ -13,14 +13,16 @@
 
 **不可开始开发整页。** 完整 ACT-003 是 Effect application service：`prepare` → policy/approval → `authorize` → `beginDispatch` → receipt / reconcile。本页只收敛 **prepare / adjust / expiry** 三条应用控制顺序，以及 unknown 固定 reconcile。
 
-独立切片 [`WO-ITEM-10-003-A`](./WO-ITEM-10-003-A.md) 已写出 Host-private fence 目标，页首仍 `incomplete/blocked`。`WO-ITEM-02-019` 已关 fence **登记**半边。独立切片 [`WO-ITEM-10-003-B`](./WO-ITEM-10-003-B.md) 已验收 prepare 信封 + 002-A `inputHash` 消费半边。独立切片 [`WO-ITEM-10-003-C`](./WO-ITEM-10-003-C.md) 已验收 prepared record 组装半边。fence **产品**已由 [`003-A-F`](./WO-ITEM-10-003-A-F.md) 验收。Grant mint、10-002 snapshot hash、10-004 整页仍开。12-008 PolicyReceipt **source** 已闭合，但 ITEM-10 **消费**不可冻：`authorize-by-policy` persist 会把重启清空的 receipt 写成 durable 权威，Architecture §9 要求 `authorized` 未进 fence 时重启后重新求值；只 inspect 映射不是可观察产品。**本页仍 `incomplete/blocked`，不得标 ready。**
+独立切片 [`WO-ITEM-10-003-A`](./WO-ITEM-10-003-A.md) 已写出 Host-private fence 目标，页首仍 `incomplete/blocked`。`WO-ITEM-02-019` 已关 fence **登记**半边。独立切片 [`WO-ITEM-10-003-B`](./WO-ITEM-10-003-B.md) 已验收 prepare 信封 + 002-A `inputHash` 消费半边。独立切片 [`WO-ITEM-10-003-C`](./WO-ITEM-10-003-C.md) 已验收 prepared record 组装半边。fence **产品**已由 [`003-A-F`](./WO-ITEM-10-003-A-F.md) 验收。Grant mint、10-002 snapshot hash、10-004 整页仍开。12-008 PolicyReceipt **source** 已闭合，但 ITEM-10 **消费**不可冻：`authorize-by-policy` persist 会把重启清空的 receipt 写成 durable 权威，Architecture §9 要求 `authorized` 未进 fence 时重启后重新求值；只 inspect 映射不是可观察产品。
+
+**2026-08-18 leftover：不能再冻 Grant mint 字母页（`003-D` 及后续空字母均否决）。** CTR-ITEM-10-003 写死 Grant 必须绑 Runtime-derived owner、session、operation、Effect ref/revision、effect class、capability、implementation ref、`inputHash`、**permission snapshot hash**、expiry、single-use nonce 与 response-channel proof。Architecture §9/§10 还要求 approval transport **跨进程重启仍能验证**，同时 `authorized` 未进 fence 时 grant 只失效、须重新求值。`BLOCK-10-002-02` 仍开：`12-009-B/C` 只给 content hash 与未 attach 的 `publication`，缺 ITEM-12 current-binding `revalidate` 与 verified `{ref,hash}` handoff。ITEM-10 不得以 `permissionSnapshotRef`、PolicyReceipt digest、caller `sha256:` 或 Grant 行自证该 hash。没有 verified hash 就不能 mint 合同 Grant；省略 hash 或只验 `authorization-grant` kind 关不了 `BLOCK-10-003-02`。Host-private 表（003-A-E 姿势）重启清空，满足不了「跨重启仍能验证」；ITEM-02 无 grant command/ACL/factory；response-channel proof 无 owner/type；nonce 持久化权威未定（不得绑未验收 10-004 pair persist）。Domain 闭集编译 / 只 inspect 映射 / 航海词孪生过薄，不建字母页。**本页仍 `incomplete/blocked`，不得标 ready。**
 
 ## 0. Blockers
 
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
 | `BLOCK-10-003-01` | 10-002 `inputHash` / identity / request fingerprint 无 accepted 实现 | 10-002 / `BLOCK-10-002-02` | **inputHash 公式已由 002-A 关**。[`003-B`](./WO-ITEM-10-003-B.md) 已关 prepare 信封消费半边。identity/request 仍开。整页 prepare 不得自签 hash |
-| `BLOCK-10-003-02` | Grant mint / single-use nonce 无 accepted source | 本页后继 Grant 半边；不在 003-A | **open**。ask→authorized 不能产品化 |
+| `BLOCK-10-003-02` | Grant mint / single-use nonce 无 accepted source | 本页后继 Grant 半边；不在 003-A | **open，且本轮不得另冻字母页**。缺外国事实：ITEM-12 verified `{ref,hash}`（`BLOCK-10-002-02`）、response-channel proof owner、跨重启可验证的 nonce 权威、ITEM-02 grant 拓扑。ask→authorized 不能产品化 |
 | `BLOCK-10-003-03` | fence 产品未交付 | [`003-A`](./WO-ITEM-10-003-A.md) + 02-019 产品委托 | **登记 + JS 产品已由 003-A-F 关闭（34/11）**。003-A 整页仍 blocked |
 | `BLOCK-10-003-04` | durable ledger / startup classifier | 10-004 | **out of scope** |
 | `BLOCK-10-003-05` | Host execute / 12-005 lease / 03-012 | 12-005 / 03-012 | **out of scope** |
@@ -148,7 +150,7 @@ N/A：secret。不 persist 本页自己的第二 ledger。无 `Date` 构造。
 ## 9. 开工顺序
 
 1. 本页保持 `incomplete / blocked`。
-2. 先关 10-002（`BLOCK-10-002-02`）才能产品化 prepare/adjust hash。
-3. 003-A 产品关 fence mint；Grant 半边关 ask→authorized。
-4. 10-004 关 durable CAS 后，本页才可能 `ready/ready`。
-5. 不得占用 `010-H` / `004-AO` / `012-G`。
+2. 先关 10-002（`BLOCK-10-002-02`）才能产品化 prepare/adjust hash，也才能绑 Grant 所需 verified snapshot hash。
+3. fence 产品已由 003-A-F 关。Grant mint **不要**再建 `003-D` 一类字母页，直到 §0 `BLOCK-10-003-02` 列出的外国事实被各自 owner accepted。
+4. 10-004 pair persist / durable CAS 仍开；Grant 不得提前占用该 ledger，也不得用 JS Map / AtomicStore / Host-private 空表冒充跨重启 transport。
+5. 不得占用 `010-H` / `004-AO` / `012-G`。不得占用 `FX-ITEM-10-002`、`FX-ITEM-10-030`、已验收 003-A～C / 004-A～P / 005-A～C fixture。
