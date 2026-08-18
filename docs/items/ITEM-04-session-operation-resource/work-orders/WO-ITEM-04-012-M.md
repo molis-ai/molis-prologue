@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-M` / `CTR-ITEM-04-079` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileSessionDirectoryFirstPageV1`。**不覆盖** nextCursor / HMAC / list Port / 012-A 整页 |
 | 已完成前置 | 012-J query；012-L entry；012-H sort 主字段 |
@@ -113,8 +113,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 过滤/排序/limit 成立；无 nextCursor；P1 filter 原码
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] 过滤/排序/limit 成立；无 nextCursor；P1 filter 原码
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT-WITH-P2`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 6/6；012-L 回归 5/5；012-J 回归 8/8；allowlist tsc 0；`ARCHITECTURE_VALID`。P2：并列 id/revision、persistence 过滤、`lastActivity≠updatedAt` 未进 fixture。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 

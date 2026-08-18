@@ -1522,6 +1522,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-077 | Session directory P0 query 规范化（012-J） | 先 012-G 再 012-H；缺省 states 三字面 | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED` | focused `FX-ITEM-04-087` | `1`；发明 queryDigest / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-078 | Session directory P0 entry 投影（012-L） | 012-F + 012-E → 无 safeTitle 的 P0 entry | `SESSION_INVALID` | focused `FX-ITEM-04-088` | `1`；出现 safeTitle / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-079 | Session directory P0 首页投影（012-M） | 012-J + 012-L + 012-H → items，无 nextCursor | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED` | focused `FX-ITEM-04-089` | `1`；发明 cursor/HMAC / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-080 | Session directory cursor↔query sort 绑定（012-N） | 012-J + 012-I；sort 必须相同 | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED`、`CURSOR_INVALID` | focused `FX-ITEM-04-090` | `1`；发明 queryDigest/HMAC / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1993,9 +1994,19 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
+### CTR-ITEM-04-080 Session directory cursor↔query sort 绑定（012-N）
+
+`WO-ITEM-04-012-N` 领取 Domain `compileSessionDirectoryCursorBindV1`。012-J query + 012-I logical。`sort` 必须相同。不复算 `queryDigest`。不 HMAC。
+
+- **Surface：** Domain `compileSessionDirectoryCursorBindV1`。无 public export。
+- **输入 / 输出：** query + logical cursor → 冻结 `{query,cursor}`。P1 filter 原码。sort 不一致 → `CURSOR_INVALID`。
+- **稳定错误：** `SESSION_INVALID` | `SESSION_FILTER_UNSUPPORTED` | `CURSOR_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-090`。后继 list continuation。不得当 HMAC/list 已通。
+- **版本：** `1`。发明 queryDigest/HMAC / 标 012-A ready 为 breaking。
+
 ### CTR-ITEM-04-079 Session directory P0 首页投影（012-M）
 
-`WO-ITEM-04-012-M` 领取 Domain `compileSessionDirectoryFirstPageV1`。012-J + 012-L + 012-H。无 `nextCursor`。
+`WO-ITEM-04-012-M` 已验收 Domain `compileSessionDirectoryFirstPageV1`。012-J + 012-L + 012-H。无 `nextCursor`。
 
 - **Surface：** Domain `compileSessionDirectoryFirstPageV1`。无 public export。
 - **输入 / 输出：** query + entries → 冻结 `items`。P1 filter 原码。其它 → `SESSION_INVALID`。
