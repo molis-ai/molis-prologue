@@ -22,6 +22,7 @@
 | 5A | [WO-ITEM-08-005-A](./work-orders/WO-ITEM-08-005-A.md) | `ready` | `done` |
 | 6 | [WO-ITEM-08-006](./work-orders/WO-ITEM-08-006.md) | `incomplete` | `blocked` |
 | 6A | [WO-ITEM-08-006-A](./work-orders/WO-ITEM-08-006-A.md) | `ready` | `done` |
+| 6B | [WO-ITEM-08-006-B](./work-orders/WO-ITEM-08-006-B.md) | `ready` | `ready` |
 | 7 | [WO-ITEM-08-007](./work-orders/WO-ITEM-08-007.md) | `incomplete` | `blocked` |
 | 7A | [WO-ITEM-08-007-A](./work-orders/WO-ITEM-08-007-A.md) | `ready` | `done` |
 | 7B | [WO-ITEM-08-007-B](./work-orders/WO-ITEM-08-007-B.md) | `ready` | `done` |
@@ -43,6 +44,8 @@ WO-ITEM-08-003 已 `ready / done / accepted`：`continueAgentRunV1` 消费 001 `
 `WO-ITEM-08-005-A` 已 `ready / done / accepted`：`controlAgentRunV1` 读 002 同行 → 001 `transitionAgentV1` → 同 codec CAS。只 persist `stop` / `pause` / `resume`。focused 8/8，001/002/003 回归 87/87，allowlist tsc 0。review Blocker/P1=`0/0`。retry / loop / public=0。fixture `FX-ITEM-08-009`。不得把 005 整页或 004 标 ready。
 
 `WO-ITEM-08-006-A` 已 `ready / done / accepted`：纯 Domain `transitionAgentBudgetV1`（reserve/commit/release）。focused 10/10，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。unknown 吃满 reservation 且 `accounting=uncertain`。fixture `FX-ITEM-08-010`。不得把 006 整页或 004 标 ready。
+
+`WO-ITEM-08-006-B` 设计已冻 `ready / ready`：Application `persistAgentBudgetV1`（第二 Atomic kind CAS）。不改 002 codec。不 loop。不得把 006 / 004 整页标 ready。
 
 `WO-ITEM-08-007-A` 已 `ready / done / accepted`：纯 Domain `projectAgentEventV1`（§5 闭集，无 pending / public / cursor）。focused 9/9，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。`pending` 与 forbidden `text` 拒绝。fixture `FX-ITEM-08-011`。不得把 007 整页或 004 / 10-002 标 ready。
 

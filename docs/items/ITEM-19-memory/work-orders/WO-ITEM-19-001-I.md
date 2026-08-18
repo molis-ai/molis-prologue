@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyMemoryExportIncludeContentV1`：闭集 `{ includeContent }`。**不覆盖** export Host、digest、001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-A`～`001-H` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001 整页仍 blocked。不得把 19-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-19-001-J`](./WO-ITEM-19-001-J.md) 已冻 `ready/ready`。001 整页仍 blocked。不得把 19-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` includeContent 分类；vendor copy=`0` |
 
 ## 0. Blockers

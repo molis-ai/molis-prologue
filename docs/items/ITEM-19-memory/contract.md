@@ -679,4 +679,14 @@ interface MemoryCandidateMutation {
 - **Mock / 消费方：** focused `FX-ITEM-19-017`。后继 001 export。
 - **版本：** `1`。export Host/digest/001 整页进入本切片为 breaking。
 
+## CTR-ITEM-19-021 Memory scope domain（001-J）
+
+`WO-ITEM-19-001-J` 交付 `validateMemoryScopeV1` 的四变体 + ExactRef。不实现 owner 求交、CAS 或 content。
+
+- **Surface：** `packages/sdk/src/memory/domain/scope.ts#validateMemoryScopeV1`。无 public export。
+- **输入 / 输出：** closed `MemoryScope` → frozen `MemoryScope`。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-018`。后继 001 CAS。
+- **版本：** `1`。owner 求交 / CAS / content / 001 整页进入本切片为 breaking。
+
 Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。

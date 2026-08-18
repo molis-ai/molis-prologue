@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `transitionAgentBudgetV1`：reserve / commit / release。**不覆盖** persist、loop、03-017、ClockPort |
 | 已完成前置 | `WO-ITEM-08-001` `done/accepted`（`AgentBudget` + `budgetReservable` fact）。`WO-ITEM-03-013-A` `done/accepted`（known/unknown cost 语义可脚本化，本页不 import 013 产品文件） |
-| 直接后继 | 006 整页 / 004 / 03-017 仍 blocked。不得把 08-004 / 08-005 整页 / 10-002 / 12-005 / 13-004 标 ready |
+| 直接后继 | [`WO-ITEM-08-006-B`](./WO-ITEM-08-006-B.md) 已冻 `ready/ready`。006 整页 / 004 / 03-017 仍 blocked。不得把 08-004 / 08-005 整页 / 10-002 / 12-005 / 13-004 标 ready |
 | 迁移分类 | `全新实现` 账本 reducer；ceiling 只读既有 `budget.ts`；vendor copy=`0` |
 
 ## 0. Blockers

@@ -246,6 +246,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-013`。后继 010 verifier。
 - **版本：** `1`。loop/Host/010 整页进入本切片为 breaking。
 
+### CTR-ITEM-08-016 Budget ledger persist（006-B）
+
+`WO-ITEM-08-006-B` 交付 `persistAgentBudgetV1`：第二 Atomic kind 的 reserve/commit/release CAS。不实现 loop 或 03-017。
+
+- **Surface：** `packages/sdk/src/agent/application/budget-ledger.ts#persistAgentBudgetV1`。无 public export。
+- **输入 / 输出：** store + runRef + command + facts → `{ ledger, accounting, runRef, storeRevision }`。
+- **稳定错误：** `BUDGET_INVALID`、`BUDGET_EXHAUSTED`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-08-003`。后继 004 loop。
+- **版本：** `1`。改 002 codec / 006 整页进入本切片为 breaking。
+
 ### CTR-ITEM-08-014 Subscribe window domain（007-B）
 
 `WO-ITEM-08-007-B` 已验收 `validateAgentSubscribeWindowV1` 的 `1..1000`。不实现 subscribe、cursor 或 sequence。
