@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | `createModelNetworkHostInspect`：012-H prepare/execute + `inspect`。**不覆盖** Host execute、native ledger、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-H` `done/accepted` |
-| 直接后继 | 012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 012-G / 004-AO / 010-H |
+| 直接后继 | [`WO-ITEM-03-012-J`](./WO-ITEM-03-012-J.md) 已冻 `ready/ready`。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 012-G / 004-AO / 010-H |
 | 迁移分类 | `适配复用` 012-H Port + 012.md inspect 闭集；vendor copy=`0` |
 
 ## 0. Blockers

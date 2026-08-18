@@ -1530,6 +1530,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-028`。012-H 回归。不要冻 012 整页。
 - **版本：** `1`。Host execute / 012 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-037 JS Host-cancel Port（012-J）
+
+`WO-ITEM-03-012-J` 冻 `createModelNetworkHostCancel`：012-I prepare/execute/inspect + `cancel`。cancel 只投影脚本化 native `ModelDispatchCancelReceiptV1`，永不重发。execute 仍不可达。不发明 digest。
+
+- **Surface：** `packages/sdk/src/model/ports/network-host-cancel.ts#createModelNetworkHostCancel`。无 public export。
+- **输入 / 输出：** `{profilePrepare, inspectNative, cancelNative}` → `{prepare, execute, inspect, cancel}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-029`。012-I / 012-H 回归。不要冻 012 整页。
+- **版本：** `1`。Host execute / Host cancel / 012 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
