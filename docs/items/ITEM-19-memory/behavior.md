@@ -22,7 +22,7 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-I` 已验收 Domain export `includeContent`：`none|authorized`。未知字面为 `MEMORY_INVALID_INPUT`。export Host / digest 仍归 001 整页。
 
-`WO-ITEM-19-001-J` 设计已冻：Domain `MemoryScope` 四变体 + ExactRef。owner 求交 / CAS / content 仍归 001 整页。不得把 001 / 10-002 / 08-004 标 ready。
+`WO-ITEM-19-001-J` 已验收 Domain `MemoryScope` 四变体 + ExactRef。未知 kind / 变体 × ref 错配 / extra-key / revision `0` / `-0` 为 `MEMORY_INVALID_INPUT`。owner 求交 / CAS / content 仍归 001 整页。不得把 001 / 10-002 / 08-004 标 ready。
 
 ### BEH-ITEM-19-001 — happy path
 

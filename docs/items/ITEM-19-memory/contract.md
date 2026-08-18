@@ -681,7 +681,7 @@ interface MemoryCandidateMutation {
 
 ## CTR-ITEM-19-021 Memory scope domain（001-J）
 
-`WO-ITEM-19-001-J` 交付 `validateMemoryScopeV1` 的四变体 + ExactRef。不实现 owner 求交、CAS 或 content。
+`WO-ITEM-19-001-J` 已验收 `validateMemoryScopeV1` 的四变体 + ExactRef。不实现 owner 求交、CAS 或 content。
 
 - **Surface：** `packages/sdk/src/memory/domain/scope.ts#validateMemoryScopeV1`。无 public export。
 - **输入 / 输出：** closed `MemoryScope` → frozen `MemoryScope`。

@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-19-018",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "owner",
+      "operation": "scope",
+      "input": { "kind": "owner" },
+      "expected": { "status": "ok", "kind": "owner" }
+    },
+    {
+      "id": "app",
+      "operation": "scope",
+      "input": { "kind": "app" },
+      "expected": { "status": "ok", "kind": "app" }
+    },
+    {
+      "id": "character",
+      "operation": "scope",
+      "input": {
+        "kind": "character",
+        "characterRef": { "kind": "character", "id": "char.1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok",
+        "kind": "character",
+        "characterRef": { "kind": "character", "id": "char.1", "revision": 1 }
+      }
+    },
+    {
+      "id": "session",
+      "operation": "scope",
+      "input": {
+        "kind": "session",
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok",
+        "kind": "session",
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 }
+      }
+    },
+    {
+      "id": "character-missing-ref",
+      "operation": "scope",
+      "input": { "kind": "character" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "owner-extra-characterRef",
+      "operation": "scope",
+      "input": {
+        "kind": "owner",
+        "characterRef": { "kind": "character", "id": "char.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "character-session-ref",
+      "operation": "scope",
+      "input": {
+        "kind": "character",
+        "characterRef": { "kind": "session", "id": "sess.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "revision-0",
+      "operation": "scope",
+      "input": {
+        "kind": "character",
+        "characterRef": { "kind": "character", "id": "char.1", "revision": 0 }
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "extra-key-ownerFingerprint",
+      "operation": "scope",
+      "input": { "kind": "owner", "ownerFingerprint": "x" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "unknown-kind",
+      "operation": "scope",
+      "input": { "kind": "user" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    }
+  ]
+}

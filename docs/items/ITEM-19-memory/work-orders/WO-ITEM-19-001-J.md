@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-J` / `CTR-ITEM-19-021` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `validateMemoryScopeV1`：`MemoryScope` 四变体 + 嵌套 ExactRef。**不覆盖** owner 求交、CAS、content、fingerprint、001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-A`～`001-I` `done/accepted`。本刀不调用它们 |
@@ -21,6 +21,10 @@
 | `02` Runtime owner 求交 / `MEMORY_SCOPE_DENIED` | **out of scope** |
 | `03` CAS / content / fingerprint / cursor | **out of scope** |
 | `04` 10-002 / 08-004 / 19-001 整页 | **out of scope** |
+
+**最终验收：`ACCEPT`。** focused 13/13；001-I 回归 7/7；`git diff --check` 0；`ARCHITECTURE_VALID`。主 Session scoped self-review Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`。
+
+**已完成。** 不得实现 owner 求交 / CAS / content / fingerprint。不得把 001 整页或 10-002 / 08-004 标 ready。未知 kind、变体 × ref 错配、revision `0` / `-0`、extra-key 只发 `MEMORY_INVALID_INPUT`。
 
 ## 1. 功能与目标
 
