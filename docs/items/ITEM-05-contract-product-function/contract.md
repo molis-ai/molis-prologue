@@ -990,6 +990,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-164 | run existing-attempt official 010-I reconcile（008-SEIZE） | PEEK → 010-I 对账 | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-165 | run existing-attempt official 010-I write-source persist（008-BELAY） | WELD → 004-AI…004-AN | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-166 | run existing-attempt official 010-I write-source attest（008-ATTEST） | BELAY → PEEK | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-167 | run existing-attempt official execute-intent compile（008-ADMIT） | PEEK → 010-J | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2256,7 +2257,17 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-attest.ts#createProductFunctionRunPreparedAttemptAttest`。无 public export。
 - **输入 / 输出：** persist 十六键 → PEEK handle + `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；project 一键 → 已写入 digest + 七键；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal / 未官方写入 `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-03-010-J`](../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-J.md) 已 `done`。不要冻 Host execute / 004-AO。
+- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-03-010-J`](../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-J.md) 已 `done`。下一主链路 [`WO-ITEM-05-008-ADMIT`](./work-orders/WO-ITEM-05-008-ADMIT.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO。
+- **版本：** `1`。execute 三态 / persist `profileRef` / origin 进入 JS / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-167 run existing-attempt official execute-intent compile（008-ADMIT）
+
+`WO-ITEM-05-008-ADMIT` 交付 Application `createProductFunctionRunPreparedAttemptAdmit`：PEEK 后再注入 010-J compile。不调 Host / 发网。无 `execute()`。不 persist `profileRef`。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-admit.ts#createProductFunctionRunPreparedAttemptAdmit`。无 public export。
+- **输入 / 输出：** 一键 → PEEK handle + `{disposition,newOperationCount:0,newAttemptCount:0,phase:"execute",providerEffect:0,requestBodyDigest,profile}`。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 ATTEST `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。后继不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / persist `profileRef` / origin 进入 JS / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
