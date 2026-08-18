@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-015",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "logical-increasing-occurred",
+      "operation": "completion-order",
+      "input": {
+        "completions": [
+          { "ref": "second", "logicalIndex": 2, "occurredAtMs": 20 },
+          { "ref": "first", "logicalIndex": 1, "occurredAtMs": 10 }
+        ]
+      },
+      "expected": { "status": "ok", "commitRefs": ["first", "second"] }
+    },
+    {
+      "id": "occurred-reverse-still-logical",
+      "operation": "completion-order",
+      "input": {
+        "completions": [
+          { "ref": "c", "logicalIndex": 3, "occurredAtMs": 10 },
+          { "ref": "b", "logicalIndex": 2, "occurredAtMs": 20 },
+          { "ref": "a", "logicalIndex": 1, "occurredAtMs": 30 }
+        ]
+      },
+      "expected": { "status": "ok", "commitRefs": ["a", "b", "c"] }
+    },
+    {
+      "id": "same-occurred-still-logical",
+      "operation": "completion-order",
+      "input": {
+        "completions": [
+          { "ref": "b", "logicalIndex": 2, "occurredAtMs": 50 },
+          { "ref": "a", "logicalIndex": 1, "occurredAtMs": 50 }
+        ]
+      },
+      "expected": { "status": "ok", "commitRefs": ["a", "b"] }
+    },
+    {
+      "id": "empty-completions",
+      "operation": "completion-order",
+      "input": { "completions": [] },
+      "expected": { "status": "ok", "commitRefs": [] }
+    },
+    {
+      "id": "extra-key",
+      "operation": "completion-order",
+      "input": {
+        "completions": [],
+        "clock": true
+      },
+      "expected": { "status": "error", "code": "TOOL_SCHEDULE_INPUT_INVALID" }
+    },
+    {
+      "id": "negative-zero-occurred",
+      "operation": "completion-order",
+      "input": {
+        "completions": [{ "ref": "a", "logicalIndex": 1, "occurredAtMs": -0 }]
+      },
+      "expected": { "status": "error", "code": "TOOL_SCHEDULE_INPUT_INVALID" }
+    },
+    {
+      "id": "duplicate-index",
+      "operation": "completion-order",
+      "input": {
+        "completions": [
+          { "ref": "one", "logicalIndex": 1, "occurredAtMs": 10 },
+          { "ref": "two", "logicalIndex": 1, "occurredAtMs": 20 }
+        ]
+      },
+      "expected": { "status": "error", "code": "TOOL_SCHEDULE_INPUT_INVALID" }
+    }
+  ]
+}

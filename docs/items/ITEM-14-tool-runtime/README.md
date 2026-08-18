@@ -21,6 +21,7 @@
 | 4 | [WO-ITEM-14-004](./work-orders/WO-ITEM-14-004.md) | `incomplete` | `blocked` |
 | 4A | [WO-ITEM-14-004-A](./work-orders/WO-ITEM-14-004-A.md) | `ready` | `done` |
 | 4B | [WO-ITEM-14-004-B](./work-orders/WO-ITEM-14-004-B.md) | `ready` | `done` |
+| 4C | [WO-ITEM-14-004-C](./work-orders/WO-ITEM-14-004-C.md) | `ready` | `done` |
 | 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-14-006](./work-orders/WO-ITEM-14-006.md) | `incomplete` | `blocked` |
 | 6A | [WO-ITEM-14-006-A](./work-orders/WO-ITEM-14-006-A.md) | `ready` | `done` |
@@ -48,6 +49,8 @@ WO-ITEM-14-003（003-A）已 `ready / done / accepted`：prepare → Policy → 
 `WO-ITEM-14-004-A` 已 `ready / done / accepted`：纯 Domain `classifyToolScheduleV1`（parallel / 同 lock FIFO 波次）。focused 11/11，001 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-010`。不得把 004 整页或 13-004 / 10-002 / 12-005 标 ready。
 
 `WO-ITEM-14-004-B` 已 `ready / done / accepted`：纯 Domain `classifyToolSiblingCancelV1`（`continue|cancel-siblings`）。focused 8/8，004-A 回归 11/11，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-013`。不得把 004 整页或 13-004 / 10-002 / 12-005 / 08-004 标 ready。
+
+`WO-ITEM-14-004-C` 已 `ready / done`：纯 Domain `classifyToolCompletionOrderV1`（`commitRefs` 只按 `logicalIndex`；`occurredAtMs` 是已复制墙钟事实，不调 ClockPort）。focused 10/10，004-B 回归 8/8。fixture `FX-ITEM-14-015`。不得实现 dispatch / journal persist / fingerprint。不得把 004 整页或 13-004 / 10-002 / 12-005 / 08-004 标 ready。
 
 `WO-ITEM-14-007-A` 已 `ready / done / accepted`：纯 Domain `classifyToolOutputPlacementV1`（32KiB inline / resource）。focused 9/9，004-A 回归 11/11，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-011`。不得把 007 整页或 10-002 / 13-004 标 ready。
 

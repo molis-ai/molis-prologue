@@ -22,9 +22,11 @@ ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-misma
 
 `WO-ITEM-14-006-A` 额外证明：只读 builtin 的 schema-invalid / 未知 mode / fingerprint mismatch 使 `FileReadPort` 调用次数 = 0；`mode` 与 `list|find|grep|readText` 一一对应；scripted `FILE_POLICY_DENIED` 原样抛出；error/output 无绝对路径。write/command/execute 仍归 006 整页。
 
-`WO-ITEM-14-004-A` 已验收 Domain 波次分类：两读可并行、同 lock / serial FIFO、不回填更早波次。dispatch / occurredAt / sibling cancel 仍归 004 整页。
+`WO-ITEM-14-004-A` 已验收 Domain 波次分类：两读可并行、同 lock / serial FIFO、不回填更早波次。dispatch / fingerprint 复验仍归 004 整页。
 
-`WO-ITEM-14-004-B` 已验收 Domain sibling cancel：`continue` 不取消；`cancel-siblings` 只收未 dispatch。未知字面为 `TOOL_SCHEDULE_INPUT_INVALID`。fingerprint 复验 / dispatch / occurredAt 仍归 004 整页。
+`WO-ITEM-14-004-B` 已验收 Domain sibling cancel：`continue` 不取消；`cancel-siblings` 只收未 dispatch。未知字面为 `TOOL_SCHEDULE_INPUT_INVALID`。fingerprint 复验 / dispatch 仍归 004 整页。
+
+`WO-ITEM-14-004-C` 已交付 Domain completion 提交序：`commitRefs` 只按 `logicalIndex`；`occurredAtMs` 是已复制墙钟事实，倒序不得改提交序。不调 ClockPort，不写 journal。dispatch / fingerprint 复验 / journal persist 仍归 004 整页。
 
 `WO-ITEM-14-007-A` 已验收 Domain 输出放置：32KiB inline、超限/binary 进 resource、schema/redaction 失败不 inline。AskUser / persist 仍归 007 整页。
 

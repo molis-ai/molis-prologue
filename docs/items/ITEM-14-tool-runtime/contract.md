@@ -171,7 +171,7 @@ Proposal Tool prepare产生bounded preview/ref/effect，不执行target effect�
 
 ## CTR-ITEM-14-005 Scheduler
 
-同turn calls获`logicalIndex`按model call order。Prepared adapter解析internal resource lock keys（caller不可伪造）。无冲突且manifest parallel可并行；serial或同lock key严格FIFO。Completion event有occurredAt和logicalIndex；transcript observations按logicalIndex commit。Sibling失败默认不取消其他无依赖call；Operation显式`cancel-siblings` policy除外且不撤销已dispatch effect。P0 Domain `classifyToolSiblingCancelV1({ siblingFailurePolicy, siblings })`：`siblingFailurePolicy ∈ continue | cancel-siblings`。`continue` 即本段已写的「默认不取消」。缺字段、extra-key、未知字面一律 `TOOL_SCHEDULE_INPUT_INVALID`。不发明 `TOOL_SIBLING_POLICY_INVALID`。`cancel-siblings` 只把 `dispatched=false` 的 `ref` 写入 `cancelRefs`；`dispatched=true` 永不进入。本刀不读依赖图、不算 fingerprint、不 dispatch。
+同turn calls获`logicalIndex`按model call order。Prepared adapter解析internal resource lock keys（caller不可伪造）。无冲突且manifest parallel可并行；serial或同lock key严格FIFO。Completion event有occurredAt和logicalIndex；transcript observations按logicalIndex commit。P0 Domain `classifyToolCompletionOrderV1({ completions })`：每条闭集 `{ ref, logicalIndex, occurredAtMs }`。`occurredAtMs` 是已复制的 ITEM-04/02 wall-time 整数事实（`0..MAX_SAFE_INTEGER`，禁 `-0`），不是 ClockReading，不调 ClockPort。`commitRefs` 只按 logicalIndex 升序；occurredAtMs 倒序不得改变 commit 序。缺字段、extra-key、未知形状一律 `TOOL_SCHEDULE_INPUT_INVALID`。本分类不写 journal、不 dispatch、不算 fingerprint。Sibling失败默认不取消其他无依赖call；Operation显式`cancel-siblings` policy除外且不撤销已dispatch effect。P0 Domain `classifyToolSiblingCancelV1({ siblingFailurePolicy, siblings })`：`siblingFailurePolicy ∈ continue | cancel-siblings`。`continue` 即本段已写的「默认不取消」。缺字段、extra-key、未知字面一律 `TOOL_SCHEDULE_INPUT_INVALID`。不发明 `TOOL_SIBLING_POLICY_INVALID`。`cancel-siblings` 只把 `dispatched=false` 的 `ref` 写入 `cancelRefs`；`dispatched=true` 永不进入。本刀不读依赖图、不算 fingerprint、不 dispatch。
 
 ## CTR-ITEM-14-006 Web fetch
 
@@ -431,3 +431,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `TOOL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-14-014`。后继 008 Provider。
 - **版本：** `1`。hostname/HTTP/008 整页进入本切片为 breaking。
+
+## CTR-ITEM-14-021 Tool completion-order domain（004-C）
+
+`WO-ITEM-14-004-C` 已交付 `classifyToolCompletionOrderV1` 的 transcript 提交序。不实现 ClockPort、journal persist 或 dispatch。
+
+- **Surface：** `packages/sdk/src/tool/domain/completion-order.ts#classifyToolCompletionOrderV1`。无 public export。
+- **输入 / 输出：** closed `{ completions }` → frozen `{ commitRefs }`。
+- **稳定错误：** `TOOL_SCHEDULE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-14-015`。后继 004 scheduler。
+- **版本：** `1`。dispatch/ClockPort/journal/fingerprint/004 整页进入本切片为 breaking。
