@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Application `getMemoryWriteV1`：exact ref → persist-intent。**不覆盖** MemorySnapshot、purge、list、query、002 ports、003 整页 |
 | 已完成前置 | `WO-ITEM-19-003-A` `done/accepted` |
-| 直接后继 | 001 / 002 / 003 整页仍 blocked。不得冻 001-K。不得把 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-19-003-C`](./WO-ITEM-19-003-C.md)。001 / 002 / 003 整页仍 blocked。不得冻 001-K。不得把 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 003-A codec + AtomicStore `get`；vendor copy=`0` |
 
 ## 0. Blockers

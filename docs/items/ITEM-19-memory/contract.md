@@ -774,3 +774,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_NOT_FOUND`、`MEMORY_SCOPE_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-19-022`。不要冻 003 整页。
 - **版本：** `1`。MemorySnapshot / purge / list / query / 003 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-027 Memory list persist-intent page（003-C）
+
+`WO-ITEM-19-003-C` 待验收 Application `listMemoryWriteV1`：Runtime owner 的 AtomicStore `memory-entry` 窗口 + Host cursor 原样往返。不投影 MemorySnapshot。不实现 scope/states 过滤。不 purge。不 query ranking。
+
+- **Surface：** `packages/sdk/src/memory/application/list-memory.ts#listMemoryWriteV1`。无 public export。
+- **输入 / 输出：** store + runtimeOwner + limit + optional cursor → persist-intent 页 + optional nextCursor。
+- **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_CURSOR_INVALID`、`MEMORY_SCOPE_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-19-023`。不要冻 003 整页。
+- **版本：** `1`。scope/states 过滤 / MemorySnapshot / purge / query / 003 整页进入本切片为 breaking。
