@@ -19,6 +19,7 @@
 | 2A | [WO-ITEM-10-002-A](./work-orders/WO-ITEM-10-002-A.md) | `ready` | `done` |
 | 3 | [WO-ITEM-10-003](./work-orders/WO-ITEM-10-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-10-003-A](./work-orders/WO-ITEM-10-003-A.md) | `incomplete` | `blocked` |
+| 3B | [WO-ITEM-10-003-B](./work-orders/WO-ITEM-10-003-B.md) | `ready` | `ready` |
 | 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
@@ -32,6 +33,8 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO-002-A已`done/accepted`，交付唯一callable descriptor-safe canonical bytes seam，故`BLOCK-10-002-01`关闭；**inputHash 公式半边已由 `WO-ITEM-10-002-A` 关闭**。Architecture §9要求的permission snapshot hash仍无accepted durable aggregate/value/source/version/ref relation，`BLOCK-10-002-02`继续阻塞 identity/request。迁移分类=`借鉴`、vendor copy=`0`；ITEM-12 owner seam accepted前不得实现ref-as-hash或自签permission digest。不得把 10-002 整页标 ready。
 
-`WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：10-002 hash、Grant、fence 产品与 10-004 ledger 仍开。不得把本页标 ready。
+`WO-ITEM-10-003-B` 已 `ready / ready`：只编译 PrepareEffectInput 信封并调 002-A 出 `inputHash`。不吐 `policyRequestFingerprint`，不算 identity/request，不 persist。不得占用 `FX-ITEM-10-002`。10-003 整页仍 blocked。
+
+`WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：identity/request、Grant、fence 产品与 10-004 ledger 仍开。不得把本页标 ready。
 
 `WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 10-002 / 12-005 整页标 ready。

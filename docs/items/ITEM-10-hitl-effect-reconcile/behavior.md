@@ -39,6 +39,10 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-003` 父页只设计 application 控制顺序：prepare 必须经 10-002 算 `inputHash`；adjust 必须把 10-001 intent 与新 hash 一次 atomic commit，旧 grant 失效；awaiting expiry 固定 Pending=`expired` + Effect=`denied(approval-expired)`，不得自动 reprepare；unknown 固定 `reconciliation-required` 且 executor=0。不实现 service，不关 10-002 / 003-A 产品。
 
+### 1.1d ACT-ITEM-10-003-B prepare 信封半边（当前`ready/ready`）
+
+`WO-ITEM-10-003-B` 只编译 PrepareEffectInput 信封并调 002-A 出 `inputHash`。不吐 `policyRequestFingerprint`，不算 identity/request，不 persist。10-003 整页仍 blocked。
+
 ### 1.1b ACT-ITEM-10-003-A Host-private fence candidate（当前`incomplete/blocked`）
 
 `WO-ITEM-10-003-A` 只设计 Host process-private fence 表：mint `dispatch-fence`、inspect/revoke、same-command `assert_active` 比较 `effectRef` / revision / `inputHash`。10-001 `begin-dispatch` 仍只贴 caller ref。shape-only ref 不是权威。ITEM-02 登记与 10-003 整页未关前不得实现。不自动 replay，不关 `BLOCK-12-005-04`。
