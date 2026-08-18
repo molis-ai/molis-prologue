@@ -238,7 +238,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-017 Steer queue persist（009-B）
 
-`WO-ITEM-08-009-B` 交付 `persistAgentSteerV1`：第二 Atomic kind 的 enqueue/consume CAS。不实现 loop 或 public steer。
+`WO-ITEM-08-009-B` 已验收 `persistAgentSteerV1`：第二 Atomic kind 的 enqueue/consume CAS。不实现 loop 或 public steer。
 
 - **Surface：** `packages/sdk/src/agent/application/steer-agent.ts#persistAgentSteerV1`。无 public export。
 - **输入 / 输出：** store + runRef + command + facts → `{ queue, receipt, runRef, storeRevision }`。

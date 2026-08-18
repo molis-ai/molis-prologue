@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-015",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "enqueue-initial",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "create",
+        "runId": "run.enqueue",
+        "key": "steer-enqueue-key",
+        "command": {
+          "kind": "enqueue",
+          "idempotencyKey": "steer.a",
+          "size": 12,
+          "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "facts": { "runState": "running", "turnState": "receiving" }
+      },
+      "expected": {
+        "status": "ok",
+        "ordinal": 1,
+        "receiptState": "queued",
+        "itemCount": 1,
+        "storeRevision": 1,
+        "commitCalls": 1,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "consume-lowest",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "after-two",
+        "runId": "run.consume",
+        "key": "steer-consume-key",
+        "command": { "kind": "consume" },
+        "facts": { "runState": "running", "turnState": "awaiting-tools" }
+      },
+      "expected": {
+        "status": "ok",
+        "ordinal": 1,
+        "receiptState": "consumed",
+        "itemCount": 1,
+        "remainingOrdinal": 2,
+        "storeRevision": 3,
+        "commitCalls": 1,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "replay-same",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "replay",
+        "runId": "run.replay",
+        "key": "steer-replay-key",
+        "command": {
+          "kind": "enqueue",
+          "idempotencyKey": "steer.a",
+          "size": 12,
+          "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "facts": { "runState": "running", "turnState": "receiving" }
+      },
+      "expected": {
+        "status": "ok",
+        "ordinal": 1,
+        "receiptState": "queued",
+        "itemCount": 1,
+        "storeRevision": 1,
+        "commitCalls": 0,
+        "getCalls": 2,
+        "replay": true
+      }
+    },
+    {
+      "id": "conflict-different-command",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "conflict",
+        "runId": "run.conflict",
+        "key": "steer-conflict-key",
+        "command": {
+          "kind": "enqueue",
+          "idempotencyKey": "steer.b",
+          "size": 12,
+          "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "facts": { "runState": "running", "turnState": "receiving" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "IDEMPOTENCY_CONFLICT",
+        "commitCalls": 0,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "missing-run",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "missing-run",
+        "runId": "run.missing",
+        "key": "steer-missing-run-key",
+        "command": {
+          "kind": "enqueue",
+          "idempotencyKey": "steer.a",
+          "size": 12,
+          "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "facts": { "runState": "running", "turnState": "receiving" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "STEER_INPUT_INVALID",
+        "commitCalls": 0,
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "extra-key",
+        "runId": "run.extra",
+        "key": "steer-extra-key",
+        "extra": true,
+        "command": {
+          "kind": "enqueue",
+          "idempotencyKey": "steer.a",
+          "size": 1,
+          "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "facts": { "runState": "running", "turnState": "receiving" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "STEER_INPUT_INVALID",
+        "commitCalls": 0,
+        "getCalls": 0
+      }
+    },
+    {
+      "id": "initial-queue-when-present",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "reinit",
+        "runId": "run.reinit",
+        "key": "steer-reinit-key",
+        "command": {
+          "kind": "enqueue",
+          "idempotencyKey": "steer.b",
+          "size": 12,
+          "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "facts": { "runState": "running", "turnState": "receiving" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "STEER_INPUT_INVALID",
+        "commitCalls": 0,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "forbidden-message",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "forbidden",
+        "runId": "run.forbidden",
+        "key": "steer-forbidden-key",
+        "command": {
+          "kind": "enqueue",
+          "idempotencyKey": "steer.a",
+          "size": 1,
+          "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "message": "raw steer body"
+        },
+        "facts": { "runState": "running", "turnState": "receiving" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "STEER_INPUT_INVALID",
+        "commitCalls": 0,
+        "getCalls": 0
+      }
+    },
+    {
+      "id": "enqueue-too-large",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "create",
+        "runId": "run.too-large",
+        "key": "steer-too-large-key",
+        "command": {
+          "kind": "enqueue",
+          "idempotencyKey": "steer.big",
+          "size": 65537,
+          "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "facts": { "runState": "running", "turnState": "receiving" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "STEER_TOO_LARGE",
+        "commitCalls": 0,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "run-not-running",
+      "operation": "steer-ledger",
+      "input": {
+        "variant": "create",
+        "runId": "run.paused-facts",
+        "key": "steer-paused-key",
+        "command": {
+          "kind": "enqueue",
+          "idempotencyKey": "steer.a",
+          "size": 1,
+          "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "facts": { "runState": "paused", "turnState": "receiving" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "RUN_NOT_RUNNING",
+        "commitCalls": 0,
+        "getCalls": 2
+      }
+    }
+  ]
+}

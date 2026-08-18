@@ -31,7 +31,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 `WO-ITEM-08-009-A` 已验收 Domain steer enqueue/consume。persist / loop / public 仍归 009/004。
 
-`WO-ITEM-08-009-B` 设计已冻：Application steer persist。loop / public 仍归 009/004。不得把 009 / 004 整页标 ready。
+`WO-ITEM-08-009-B` 已验收 Application persist。loop / public 仍归 009/004。不得把 009 / 004 整页标 ready。
 
 `WO-ITEM-08-010-A` 已验收 Domain verification on/off。Host verifier / loop / detached Run 仍归 010/004。
 

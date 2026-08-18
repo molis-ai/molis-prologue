@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-009` 切片 `08-009-B` / `CTR-ITEM-08-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `persistAgentSteerV1`：第二 Atomic kind 的 enqueue/consume CAS。**不覆盖** loop、safe-boundary、public |
 | 已完成前置 | `WO-ITEM-08-001` / `002` / `009-A` / `006-B` `done/accepted`。本刀只读 009-A reducer 与 006-B persist 姿势，不改它们 |
@@ -21,6 +21,10 @@
 | `02` 004 loop / safe-boundary | **out of scope** |
 | `03` public `runtime.agent.steer` | **out of scope** |
 | `04` 009 / 004 整页 | **out of scope** |
+
+**最终验收。** focused 17/17；009-A 回归 11/11；002 回归 16/16；`git diff --check` 0；`ARCHITECTURE_VALID`。004 / 009 整页仍 `incomplete/blocked`。主 Session 复核 Blocker/P1 未跑。
+
+**已完成。** 不得实现 loop / safe-boundary / public。不得把 009 / 004 整页标 ready。lastCommand.receipt 落盘；同 key replay 原样交回且写 0。extra-key / 禁止键 / 无 Run 行 / 无行却无 `initialQueue` / 有行还带 `initialQueue` 写 0。只证明 Run 行存在，不读 Run state。
 
 ## 1. 功能与目标
 
@@ -102,4 +106,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。009 / 004 整页保持 blocked。
+页首已 `ready / done`。009 / 004 整页保持 blocked。
