@@ -212,6 +212,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-019`。不要冻 003 整页。
 - **版本：** `1`。disable / 003 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-026 Character disable persist-intent（001-DISABLE）
+
+`WO-ITEM-18-001-DISABLE` 待验收 Domain `intersectAndPrepareCharacterDisableV1`：disable fingerprint + owner CAS + `disabled` persist-intent。不写 Host。不 enable。不改 public delete 边。
+
+- **Surface：** `packages/sdk/src/character/domain/disable-cas.ts#intersectAndPrepareCharacterDisableV1`。无 public export。
+- **输入 / 输出：** Runtime owner + disable + current → accepted disabled persist-intent。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-18-020`。不要冻 001 整页。
+- **版本：** `1`。Store 写入 / enable / 001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
