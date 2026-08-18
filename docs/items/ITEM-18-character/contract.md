@@ -141,7 +141,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-019 Character owner ∩ CAS persist-intent（001-OWNER）
 
-`WO-ITEM-18-001-OWNER` 待验收 Domain `intersectAndPrepareCharacterWriteV1`：draft 闭集 + Character 自有 fingerprint + owner CAS。不写 Host。不解析 binding 存在性。不验 effort/sandbox/permission。
+`WO-ITEM-18-001-OWNER` 已验收 Domain `intersectAndPrepareCharacterWriteV1`：draft 闭集 + Character 自有 fingerprint + owner CAS。不写 Host。不解析 binding 存在性。不验 effort/sandbox/permission。
 
 - **Surface：** `packages/sdk/src/character/domain/owner-cas.ts#intersectAndPrepareCharacterWriteV1`。无 public export。
 - **输入 / 输出：** Runtime owner + create/update → accepted persist-intent。

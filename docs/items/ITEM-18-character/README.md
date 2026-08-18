@@ -20,7 +20,7 @@
 | 1C | [WO-ITEM-18-001-C](./work-orders/WO-ITEM-18-001-C.md) | `ready` | `done` |
 | 1D | [WO-ITEM-18-001-D](./work-orders/WO-ITEM-18-001-D.md) | `ready` | `done` |
 | 1E | [WO-ITEM-18-001-E](./work-orders/WO-ITEM-18-001-E.md) | `ready` | `done` |
-| 1OWNER | [WO-ITEM-18-001-OWNER](./work-orders/WO-ITEM-18-001-OWNER.md) | `ready` | `ready` |
+| 1OWNER | [WO-ITEM-18-001-OWNER](./work-orders/WO-ITEM-18-001-OWNER.md) | `ready` | `done` |
 | 2 | [WO-ITEM-18-002](./work-orders/WO-ITEM-18-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-18-003](./work-orders/WO-ITEM-18-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-18-004](./work-orders/WO-ITEM-18-004.md) | `incomplete` | `blocked` |
@@ -47,4 +47,4 @@
 
 `WO-ITEM-18-001-E` 已 `ready / done / accepted`：纯 Domain `classifyExecutionProfilePresetV1`（`default|worker|explorer`）。focused 8/8，001-D 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-18-013`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
-`WO-ITEM-18-001-OWNER` 已 `ready / ready`：draft 闭集 + fingerprint + persist-intent。不写 Host。不解析 binding 存在性。不得把 001 整页标 ready。
+`WO-ITEM-18-001-OWNER` 已 `ready / done / accepted`：draft 闭集 + fingerprint + persist-intent。focused 6/6，001-B 回归 8/8，001-E 回归 8/8。不写 Host。不解析 binding 存在性。不得把 001 整页标 ready。

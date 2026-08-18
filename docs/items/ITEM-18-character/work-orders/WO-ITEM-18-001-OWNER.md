@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-18` / `ACT-ITEM-18-001` 切片 `18-001-OWNER` / `CTR-ITEM-18-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `intersectAndPrepareCharacterWriteV1`。**不覆盖** Store 写入、binding 存在性、effort/sandbox、001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-A`～`001-E` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 18-001 / 10-002 / 08-004 整页 | **out of scope** |
 
 本页关闭 001 leftover 的 **draft 闭集 + fingerprint + persist-intent 半边**。001 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 6/6；001-B 回归 8/8；001-E 回归 8/8；`ARCHITECTURE_VALID`。001 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -129,4 +131,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。
