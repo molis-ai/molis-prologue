@@ -1582,7 +1582,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-042 prepare 三 digest 组合（012-O）
 
-`WO-ITEM-03-012-O` 冻 Domain `computeModelNetworkPreparationDigestsV1`：012-K → 012-L → 012-N，一次交出三 digest。不消费 token。不发网。不发明 tag。
+`WO-ITEM-03-012-O` 已验收 Domain `computeModelNetworkPreparationDigestsV1`：012-K → 012-L → 012-N，一次交出三 digest。不消费 token。不发网。不发明 tag。已关闭 `BLOCK-03-012-06` prepare 三 digest 收口半边。
 
 - **Surface：** `packages/sdk/src/model/domain/network-preparation-digests.ts#computeModelNetworkPreparationDigestsV1`。无 public export。
 - **输入 / 输出：** 22 键闭集 → `{schemaVersion:1,networkRequestDigest,guardDigest,receiptDigest}`。

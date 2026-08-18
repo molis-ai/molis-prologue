@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-012` 切片 `03-012-O` / `CTR-ITEM-03-042` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `computeModelNetworkPreparationDigestsV1`：012-K → 012-L → 012-N。**不覆盖** Host execute、token consume、dispatchFingerprint、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-K` / `012-L` / `012-N` `done/accepted` |
@@ -107,4 +107,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。03-012 整页保持 blocked。
+页首已 `ready / done`。03-012 整页保持 blocked。
