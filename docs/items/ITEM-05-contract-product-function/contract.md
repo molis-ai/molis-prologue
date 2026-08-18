@@ -2278,7 +2278,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-apply.ts#createProductFunctionRunPreparedAttemptApply`。无 public export。
 - **输入 / 输出：** 十六键 → ATTEST handle + `{disposition,newOperationCount:0,newAttemptCount:0,phase:"execute",providerEffect:0,requestBodyDigest,profile}`。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 SEAL / 已写入再 persist `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继不要冻 Host execute / 004-AO / 004-AP。
+- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-03-010-K`](../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-K.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO / 004-AP。
 - **版本：** `1`。execute 三态 / persist `profileRef` / persist execute-intent / origin 进入 JS / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
