@@ -170,6 +170,8 @@ node scripts/check-architecture.mjs --verify-only
 
 **最终验收：`ACCEPT`。** focused TS claimed 11/11；012-T send-closed 13/13；012-S host-port 14/14；Rust `item_03_model_network` 25/25（含 claim / replay / reopen / conflict）；02-024 `model_network_dispatch_claim` 1/1；`ARCHITECTURE_VALID`。独立复核 `ACCEPT-WITH-P2`（无 Blocker/P1）。七键 + prepared → invoke=1、`MODEL_NETWORK_SEND_CLOSED`、`inspect_dispatch=claimed`；同七键 replay claim；六键 / `{schemaVersion:1}` invoke=0 / `MODEL_INPUT_INVALID`；异 fingerprint = `MODEL_NETWORK_IDEMPOTENCY_CONFLICT` 且原行不变；缺行 / revoked 不写 claim；关库后再开同一 sqlite 仍 `claimed`。token 未 consume。四 I/O 计数=0。P/Q 仍 `prepared|revoked`。accepted 拓扑仍为 **42/13**。012 整页仍 `incomplete/blocked`。
 
+**012-V leftover：** 合法输入改为八键。`legal-seven-key-prepared` 现为 `MODEL_INPUT_INVALID` invoke=0。`execute-any` 仍 invoke=0。本页仍 `ready/done`，不重开。
+
 ## 8. 失败与恢复
 
 claim 失败不写 ambiguous、不 consume。需要 live send、consume、写 ambiguous、标 012 ready 时停止。

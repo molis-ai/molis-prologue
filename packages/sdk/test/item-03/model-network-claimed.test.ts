@@ -81,12 +81,7 @@ function locatorField(): string {
 }
 
 function invokeIds(): readonly string[] {
-  return Object.freeze([
-    "legal-seven-key-prepared",
-    "fingerprint-conflict",
-    "missing-row",
-    "revoked",
-  ]);
+  return Object.freeze([]);
 }
 
 describe("WO-ITEM-03-012-U model network claimed", () => {
@@ -112,6 +107,7 @@ describe("WO-ITEM-03-012-U model network claimed", () => {
     expect(fixtureText).not.toContain("x-api-key");
     expect(SOURCE).toContain("compileExecute");
     expect(SOURCE).toContain("dispatchFingerprint");
+    expect(SOURCE).toContain("useTokenRef");
     expect(SOURCE).toContain("MODEL_NETWORK_SEND_CLOSED");
     expect(SOURCE).not.toContain("claimDispatch");
     expect(SOURCE).not.toContain("claim_dispatch");
@@ -123,6 +119,8 @@ describe("WO-ITEM-03-012-U model network claimed", () => {
     expect(SOURCE).not.toMatch(/\bsend\s*\(/);
     expect(SOURCE).not.toContain("https://");
     expect(RUST_SOURCE).toContain("claim_dispatch");
+    expect(RUST_SOURCE).toContain("promote_dispatch_ambiguous");
+    expect(RUST_SOURCE).toContain("useTokenRef");
     expect(RUST_SOURCE).toContain("fn refuse_request_bytes");
     expect(RUST_SOURCE).not.toContain("fn execute");
     expect(RUST_SOURCE).not.toContain("fn send");
@@ -134,6 +132,7 @@ describe("WO-ITEM-03-012-U model network claimed", () => {
     expect(LIB_SOURCE).not.toContain("claim_dispatch");
     expect(LIB_SOURCE).not.toContain("model_network_dispatch");
     expect(LIB_SOURCE).toContain("&state.store");
+    expect(LIB_SOURCE).toContain("now_ms");
   });
 
   it.each(FIXTURE.cases)("$id", async (row) => {
@@ -222,20 +221,18 @@ describe("WO-ITEM-03-012-U model network claimed", () => {
       }),
     }));
     await expect(port.execute(LEGAL_EXECUTE)).rejects.toMatchObject({
-      code: "MODEL_NETWORK_SEND_CLOSED",
+      code: "MODEL_INPUT_INVALID",
       retry: "never",
       recovery: "fix_input",
       operation: "execute",
     });
     await expect(port.execute(LEGAL_EXECUTE)).rejects.toMatchObject({
-      code: "MODEL_NETWORK_SEND_CLOSED",
+      code: "MODEL_INPUT_INVALID",
       retry: "never",
       recovery: "fix_input",
       operation: "execute",
     });
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toEqual(LEGAL_EXECUTE);
-    expect(calls[1]).toEqual(LEGAL_EXECUTE);
+    expect(calls).toHaveLength(0);
   });
 
   it("decodeModelNetworkTransport maps claim conflict envelopes", async () => {

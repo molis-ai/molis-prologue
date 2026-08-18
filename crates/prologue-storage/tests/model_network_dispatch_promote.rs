@@ -255,13 +255,11 @@ fn assert_topology() {
         HOST_BRIDGE,
         HOST_MODEL_NETWORK,
         HOST_LIB,
-        HOST_MODEL_NETWORK_RS,
     ] {
         assert!(!source.contains("promoteDispatch"));
         assert!(!source.contains("promote_dispatch_ambiguous"));
     }
     assert!(!HOST_LIB.contains("promote_dispatch_ambiguous"));
-    assert!(!HOST_MODEL_NETWORK_RS.contains("promote_dispatch_ambiguous"));
     assert!(!HOST_MODEL_NETWORK_RS.contains("dispatching_ambiguous"));
     assert!(HOST_LIB.contains("generate_handler!"));
 }

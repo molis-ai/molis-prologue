@@ -1632,13 +1632,23 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-047 execute 接到 durable claimed（012-U）
 
-`WO-ITEM-03-012-U` 已交付 execute 七键 + Host `claim_dispatch` + 仍 `MODEL_NETWORK_SEND_CLOSED`。合法七键 + prepared：invoke=1 → `authority_for` → decode → `assert_prepared` → `claim_dispatch(&state.store, …)` → `SEND_CLOSED`。token 不 consume。0 request byte。P/Q 仍 `prepared|revoked`。不解 consume / `dispatching_ambiguous` / live send / 012 整页。不得改 012-H 产品语义。不得改 42/13。
+`WO-ITEM-03-012-U` 已交付 execute 七键 + Host `claim_dispatch` + 仍 `MODEL_NETWORK_SEND_CLOSED`。合法输入已由 [`012-V`](./work-orders/WO-ITEM-03-012-V.md) 收窄为八键，见 CTR-ITEM-03-048；七键现为 `MODEL_INPUT_INVALID` invoke=0。P/Q 仍 `prepared|revoked`。不解 live send / 012 整页。不得改 012-H 产品语义。不得改 42/13。
 
 - **Surface：** 七键 execute + `prologue_storage::model_network_dispatch::{claim_dispatch,inspect_dispatch,DispatchClaim}`。无 public export。无新 command。
-- **输入 / 输出：** `schemaVersion, attemptRef, ref, networkRequestDigest, guardDigest, receiptDigest, dispatchFingerprint` + prepared → `SEND_CLOSED` 且 durable `claimed`。六键 / 形错 invoke=0。同 attempt 异 fingerprint → `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。缺行 / revoked / mismatch 用 012-P/Q 码且不写 claim。
+- **输入 / 输出：** 012-U 当时七键 + prepared → `SEND_CLOSED` 且 durable `claimed`。012-V 后七键 invoke=0。六键 / 形错 invoke=0。同 attempt 异 fingerprint → `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。缺行 / revoked / mismatch 用 012-P/Q 码且不写 claim。
 - **稳定错误：** 012-T 码 + `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。StorageError：`IdempotencyConflict` → `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`；`OptionsInvalid` → `MODEL_INPUT_INVALID`；其它 durable 失败 → `MODEL_NETWORK_UNAVAILABLE`。不发三态。
 - **Mock / 消费方：** focused `FX-ITEM-03-039` + 012-T 回归。不得当 consume / send 已通。
-- **版本：** `1`。consume / 写 `dispatching_ambiguous` / live send / 标 012 ready 为 breaking。
+- **版本：** `1`。consume / 写 `dispatching_ambiguous` / live send / 标 012 ready 为 breaking。合法输入已由 012-V 收窄为八键。
+
+### CTR-ITEM-03-048 execute 接到 consume + dispatching_ambiguous（012-V）
+
+`WO-ITEM-03-012-V` 已交付 execute 八键 + `claim_dispatch` + `promote_dispatch_ambiguous` + 仍 `MODEL_NETWORK_SEND_CLOSED`。合法八键 + prepared + matching token：invoke=1 → `authority_for` → decode → `assert_prepared` → `claim_dispatch` → `promote_dispatch_ambiguous`（`request_digest=networkRequestDigest`，`now` 来自 HostClock）→ `SEND_CLOSED`。token `consumed=1`。0 request byte。P/Q 仍 `prepared|revoked`。不解 live send / streaming / 012 整页。不得改 012-H 产品语义。不得改 42/13。
+
+- **Surface：** 八键 execute + `prologue_storage::model_network_dispatch::{claim_dispatch,promote_dispatch_ambiguous,inspect_dispatch}`。无 public export。无新 command。
+- **输入 / 输出：** `schemaVersion, attemptRef, ref, networkRequestDigest, guardDigest, receiptDigest, dispatchFingerprint, useTokenRef` + prepared + matching token → `SEND_CLOSED` 且 durable `dispatching_ambiguous`。七键 / 六键 / `{schemaVersion:1}` invoke=0。同八键 replay 不再二次 consume。错 token / 过期 = `MODEL_INPUT_INVALID`（`KEY_NOT_FOUND` / `NotFound`），行仍 `claimed`（若 claim 已成功），token 未烧。同 attempt 异 fingerprint → `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。
+- **稳定错误：** 012-U 码。consume 失败=`MODEL_INPUT_INVALID`。`IdempotencyConflict` → `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`；`OptionsInvalid` / `KEY_NOT_FOUND` / `NotFound` → `MODEL_INPUT_INVALID`；其它 durable 失败 → `MODEL_NETWORK_UNAVAILABLE`。clock 失败 = `CLOCK_UNSAFE`，不进 promote。不发三态 JS 值。
+- **Mock / 消费方：** focused `FX-ITEM-03-040` + 012-U/T 回归。不得当 live send 已通。
+- **版本：** `1`。live send / 写 streaming / 标 012 ready 为 breaking。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 

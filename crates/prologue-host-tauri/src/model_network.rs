@@ -2,8 +2,9 @@
 //! shape-valid refs have no authority.
 //!
 //! `handle` is the product command entry. execute decodes, asserts
-//! prepared, claims the durable dispatch seat, then refuses request
-//! bytes. consume and live send remain out of scope.
+//! prepared, claims the durable dispatch seat, promotes through the
+//! matching use token, then refuses request bytes. live send remains
+//! out of scope.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -11,7 +12,9 @@ use std::sync::Mutex;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use getrandom::fill;
 use prologue_storage::{
-    model_network_dispatch::{claim_dispatch, DispatchClaim},
+    model_network_dispatch::{
+        claim_dispatch, promote_dispatch_ambiguous, DispatchClaim, DispatchPromote,
+    },
     SqliteStore, StorageError,
 };
 use serde_json::{Map, Value};
@@ -406,6 +409,7 @@ pub(crate) fn handle(
     transport_id: &str,
     payload: &Value,
     operation: &'static str,
+    now_ms: u64,
 ) -> Result<Value, NetworkFault> {
     let authority = state.authority_for(transport_id)?;
     match operation {
@@ -415,6 +419,7 @@ pub(crate) fn handle(
         "execute" => {
             let request = state.refuse_request_bytes(&authority, payload)?;
             claim_or_fault(store, &authority, &request)?;
+            promote_or_fault(store, &authority, &request, now_ms)?;
             state.record_refuse()?;
             Err(NetworkFault::new("MODEL_NETWORK_SEND_CLOSED"))
         }
@@ -440,6 +445,37 @@ fn claim_or_fault(
         Ok(_) => Ok(()),
         Err(StorageError::IdempotencyConflict) => {
             Err(NetworkFault::new("MODEL_NETWORK_IDEMPOTENCY_CONFLICT"))
+        }
+        Err(StorageError::OptionsInvalid) => Err(NetworkFault::new("MODEL_INPUT_INVALID")),
+        Err(_) => Err(NetworkFault::new("MODEL_NETWORK_UNAVAILABLE")),
+    }
+}
+
+fn promote_or_fault(
+    store: &SqliteStore,
+    authority: &NetworkAuthority,
+    request: &ExecuteRequest,
+    now_ms: u64,
+) -> Result<(), NetworkFault> {
+    match promote_dispatch_ambiguous(
+        store,
+        DispatchPromote {
+            owner_digest: &authority.owner_digest,
+            runtime_instance: &authority.runtime_instance,
+            attempt_id: &request.attempt_id,
+            attempt_revision: request.attempt_revision,
+            dispatch_fingerprint: &request.dispatch_fingerprint,
+            token_ref: &request.use_token_ref,
+            request_digest: &request.network_request_digest,
+            now_monotonic_ms: now_ms,
+        },
+    ) {
+        Ok(_) => Ok(()),
+        Err(StorageError::IdempotencyConflict) => {
+            Err(NetworkFault::new("MODEL_NETWORK_IDEMPOTENCY_CONFLICT"))
+        }
+        Err(StorageError::KeyNotFound) | Err(StorageError::NotFound) => {
+            Err(NetworkFault::new("MODEL_INPUT_INVALID"))
         }
         Err(StorageError::OptionsInvalid) => Err(NetworkFault::new("MODEL_INPUT_INVALID")),
         Err(_) => Err(NetworkFault::new("MODEL_NETWORK_UNAVAILABLE")),
@@ -518,6 +554,7 @@ struct ExecuteRequest {
     guard_digest: String,
     receipt_digest: String,
     dispatch_fingerprint: String,
+    use_token_ref: String,
 }
 
 fn prepare_scope(authority: &NetworkAuthority, attempt_id: &str) -> String {
@@ -585,6 +622,15 @@ fn is_safe_ascii(value: &str) -> bool {
         b'.' | b'_' | b':' | b'@' | b'/' | b'-' => index > 0,
         _ => false,
     })
+}
+
+fn is_safe_identifier(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=256).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..].iter().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'@' | b'-')
+        })
 }
 
 fn decode_attempt_ref(value: Option<&Value>) -> Result<(String, u32), NetworkFault> {
@@ -742,6 +788,7 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
             "guardDigest",
             "receiptDigest",
             "dispatchFingerprint",
+            "useTokenRef",
         ],
     )?;
     if body.get("schemaVersion") != Some(&Value::from(1)) {
@@ -752,6 +799,10 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
     if !ref_id.starts_with(PREP_PREFIX) {
         return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
     }
+    let use_token_ref = text(body.get("useTokenRef"))?;
+    if !is_safe_identifier(use_token_ref) {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
     Ok(ExecuteRequest {
         attempt_id,
         attempt_revision,
@@ -760,5 +811,6 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
         guard_digest: decode_digest(body.get("guardDigest"))?,
         receipt_digest: decode_digest(body.get("receiptDigest"))?,
         dispatch_fingerprint: decode_digest(body.get("dispatchFingerprint"))?,
+        use_token_ref: use_token_ref.to_owned(),
     })
 }

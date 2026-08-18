@@ -71,6 +71,7 @@ const EXECUTE_KEYS = Object.freeze([
   "guardDigest",
   "receiptDigest",
   "dispatchFingerprint",
+  "useTokenRef",
 ] as const);
 
 const MODEL_NETWORK_POLICY = Object.freeze({
@@ -222,6 +223,39 @@ function isSafeAscii(value: unknown): value is string {
   });
 }
 
+function isSafeIdentifier(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const bytes = new TextEncoder().encode(value);
+  if (bytes.byteLength < 1 || bytes.byteLength > 256) return false;
+  const first = bytes[0];
+  if (
+    !((first >= 65 && first <= 90)
+      || (first >= 97 && first <= 122)
+      || (first >= 48 && first <= 57))
+  ) {
+    return false;
+  }
+  return bytes.every((byte, index) => {
+    if (
+      (byte >= 65 && byte <= 90)
+      || (byte >= 97 && byte <= 122)
+      || (byte >= 48 && byte <= 57)
+    ) {
+      return true;
+    }
+    if (
+      byte === 46
+      || byte === 95
+      || byte === 58
+      || byte === 64
+      || byte === 45
+    ) {
+      return index > 0;
+    }
+    return false;
+  });
+}
+
 function copySnapshot(
   input: unknown,
   operation: ModelNetworkHostOperationV1,
@@ -362,6 +396,7 @@ function compileExecute(input: unknown): unknown {
     || !isDigest(values[4])
     || !isDigest(values[5])
     || !isDigest(values[6])
+    || !isSafeIdentifier(values[7])
   ) {
     return undefined;
   }
@@ -373,6 +408,7 @@ function compileExecute(input: unknown): unknown {
     guardDigest: values[4],
     receiptDigest: values[5],
     dispatchFingerprint: values[6],
+    useTokenRef: values[7],
   });
 }
 

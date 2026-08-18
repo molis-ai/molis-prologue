@@ -15,12 +15,7 @@
         "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
       },
-      "wire": {
-        "schemaVersion": 1,
-        "status": "error",
-        "error": { "code": "MODEL_NETWORK_SEND_CLOSED", "retry": "never", "recovery": "fix_input" }
-      },
-      "expected": { "status": "error", "code": "MODEL_NETWORK_SEND_CLOSED", "retry": "never", "recovery": "fix_input" }
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
     },
     {
       "id": "legal-six-key-prepared",
@@ -68,12 +63,7 @@
         "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "dispatchFingerprint": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
       },
-      "wire": {
-        "schemaVersion": 1,
-        "status": "error",
-        "error": { "code": "MODEL_NETWORK_IDEMPOTENCY_CONFLICT", "retry": "never", "recovery": "fix_input" }
-      },
-      "expected": { "status": "error", "code": "MODEL_NETWORK_IDEMPOTENCY_CONFLICT", "retry": "never", "recovery": "fix_input" }
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
     },
     {
       "id": "missing-row",
@@ -87,12 +77,7 @@
         "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
       },
-      "wire": {
-        "schemaVersion": 1,
-        "status": "error",
-        "error": { "code": "MODEL_NETWORK_NOT_FOUND", "retry": "never", "recovery": "fix_input" }
-      },
-      "expected": { "status": "error", "code": "MODEL_NETWORK_NOT_FOUND", "retry": "never", "recovery": "fix_input" }
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
     },
     {
       "id": "revoked",
@@ -106,12 +91,7 @@
         "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
       },
-      "wire": {
-        "schemaVersion": 1,
-        "status": "error",
-        "error": { "code": "MODEL_NETWORK_REVOKED", "retry": "never", "recovery": "fix_input" }
-      },
-      "expected": { "status": "error", "code": "MODEL_NETWORK_REVOKED", "retry": "never", "recovery": "fix_input" }
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
     }
   ]
 }

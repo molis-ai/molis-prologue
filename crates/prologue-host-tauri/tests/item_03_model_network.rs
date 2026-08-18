@@ -5,14 +5,18 @@ use std::{
 };
 
 use prologue_host_contract::{CAPABILITY_COMMANDS, COMMAND_NAMES, sha256_digest};
-use prologue_storage::{model_network_dispatch::inspect_dispatch, SqliteStore};
+use prologue_storage::{
+    model_network_dispatch::inspect_dispatch,
+    secure_content::{authorize, create_with, SecureAuthorize, SecureCreate, SecureMaterial},
+    SqliteStore,
+};
 use serde_json::{Value, json};
 
 #[allow(dead_code)]
 #[path = "../src/model_network.rs"]
 mod model_network;
 
-use model_network::{ModelNetworkState, NetworkAuthority, handle};
+use model_network::{ModelNetworkState, NetworkAuthority, handle as handle_now};
 
 const FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-prepare-table.v1.json");
@@ -22,6 +26,8 @@ const SEND_CLOSED_FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-send-closed.v1.json");
 const CLAIMED_FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-claimed.v1.json");
+const AMBIGUOUS_FIXTURE: &str =
+    include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-ambiguous.v1.json");
 const SOURCE: &str = include_str!("../src/model_network.rs");
 const LIB_SOURCE: &str = include_str!("../src/lib.rs");
 
@@ -33,6 +39,11 @@ const FINGERPRINT: &str =
     "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 const FINGERPRINT_OTHER: &str =
     "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const TOKEN: &str = "tok:legal-1";
+const TOKEN_OTHER: &str = "tok:missing";
+const CONTENT_DIGEST: &str =
+    "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+const AAD: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -87,11 +98,21 @@ fn inspect_body(prep_id: &str) -> Value {
     })
 }
 
-fn execute_body(prep_id: &str, attempt_id: &str, receipt: &str) -> Value {
-    execute_body_with(prep_id, attempt_id, receipt, FINGERPRINT)
+fn handle(
+    state: &ModelNetworkState,
+    store: &SqliteStore,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+) -> Result<Value, model_network::NetworkFault> {
+    handle_now(state, store, transport_id, payload, operation, 1)
 }
 
-fn execute_body_with(prep_id: &str, attempt_id: &str, receipt: &str, fingerprint: &str) -> Value {
+fn execute_body(prep_id: &str, attempt_id: &str, receipt: &str) -> Value {
+    execute_body_with(prep_id, attempt_id, receipt, FINGERPRINT, TOKEN)
+}
+
+fn seven_key_execute_body(prep_id: &str, attempt_id: &str, receipt: &str) -> Value {
     json!({
         "schemaVersion": 1,
         "attemptRef": { "kind": "attempt", "id": attempt_id, "revision": 1 },
@@ -103,7 +124,30 @@ fn execute_body_with(prep_id: &str, attempt_id: &str, receipt: &str, fingerprint
         "networkRequestDigest": REQUEST,
         "guardDigest": GUARD,
         "receiptDigest": receipt,
-        "dispatchFingerprint": fingerprint
+        "dispatchFingerprint": FINGERPRINT
+    })
+}
+
+fn execute_body_with(
+    prep_id: &str,
+    attempt_id: &str,
+    receipt: &str,
+    fingerprint: &str,
+    token_ref: &str,
+) -> Value {
+    json!({
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": attempt_id, "revision": 1 },
+        "ref": {
+            "kind": "model-network-preparation",
+            "id": prep_id,
+            "revision": 1
+        },
+        "networkRequestDigest": REQUEST,
+        "guardDigest": GUARD,
+        "receiptDigest": receipt,
+        "dispatchFingerprint": fingerprint,
+        "useTokenRef": token_ref
     })
 }
 
@@ -140,6 +184,45 @@ fn remove_store(path: &PathBuf) {
     let _ = fs::remove_file(path.with_extension("sqlite3-shm"));
     let _ = fs::remove_file(PathBuf::from(format!("{}-wal", path.display())));
     let _ = fs::remove_file(PathBuf::from(format!("{}-shm", path.display())));
+}
+
+fn plant_token(store: &SqliteStore, token_ref: &str, expires_at: u64) {
+    let current = authority();
+    create_with(
+        store,
+        SecureCreate {
+            owner_digest: &current.owner_digest,
+            operation: "provision",
+            idempotency_key: "cred:model-network",
+            fingerprint: CONTENT_DIGEST,
+            ref_id: "cred:model-network",
+            content_kind: "key-scope",
+            aad_digest: AAD,
+            digest: CONTENT_DIGEST,
+        },
+        || {
+            Ok(SecureMaterial {
+                ciphertext: None,
+                ciphertext_nonce: None,
+                wrapped_key: vec![7; 32],
+                wrapped_key_nonce: vec![8; 12],
+            })
+        },
+    )
+    .expect("create");
+    authorize(
+        store,
+        SecureAuthorize {
+            owner_digest: &current.owner_digest,
+            ref_id: "cred:model-network",
+            revision: 1,
+            token_ref,
+            purpose: "provider_auth",
+            request_digest: REQUEST,
+            expires_at_monotonic_ms: expires_at,
+        },
+    )
+    .expect("authorize");
 }
 
 fn inspect_claim(
@@ -850,6 +933,7 @@ fn send_closed_fixture_root_and_forbidden_bytes() {
     assert!(SOURCE.contains("rustls::ProtocolVersion::TLSv1_2"));
     assert!(SOURCE.contains("fn refuse_request_bytes"));
     assert!(SOURCE.contains("claim_dispatch"));
+    assert!(SOURCE.contains("promote_dispatch_ambiguous"));
     assert!(!SOURCE.contains("fn execute"));
     assert!(!SOURCE.contains("fn send"));
     assert!(!SOURCE.contains("fn connect"));
@@ -860,8 +944,11 @@ fn send_closed_fixture_root_and_forbidden_bytes() {
     assert!(!SOURCE.contains("ClientConfig"));
     assert!(!SOURCE.contains("dangerous()"));
     assert!(!LIB_SOURCE.contains("claim_dispatch"));
+    assert!(!LIB_SOURCE.contains("promote_dispatch_ambiguous"));
     assert!(!LIB_SOURCE.contains("model_network_dispatch"));
     assert!(LIB_SOURCE.contains("&state.store"));
+    assert!(LIB_SOURCE.contains("now_ms"));
+    assert!(LIB_SOURCE.contains("CLOCK_UNSAFE"));
 }
 
 #[test]
@@ -883,6 +970,7 @@ fn handle_legal_execute_refuses_without_io() {
         .expect("id")
         .to_owned();
     let mint = table.mint_count();
+    plant_token(&store, TOKEN, 100);
     let refused = handle(
         &table,
         &store,
@@ -895,11 +983,11 @@ fn handle_legal_execute_refuses_without_io() {
     assert_eq!(table.mint_count(), mint);
     assert_eq!(table.row_count(), 1);
     assert_io_closed(&table, 1);
-    let claimed = inspect_claim(&store, "att-1", 1).expect("claimed");
-    assert_eq!(claimed.status, "claimed");
-    assert_eq!(claimed.attempt_id, "att-1");
-    assert_eq!(claimed.attempt_revision, 1);
-    assert_eq!(claimed.dispatch_fingerprint, FINGERPRINT);
+    let promoted = inspect_claim(&store, "att-1", 1).expect("promoted");
+    assert_eq!(promoted.status, "dispatching_ambiguous");
+    assert_eq!(promoted.attempt_id, "att-1");
+    assert_eq!(promoted.attempt_revision, 1);
+    assert_eq!(promoted.dispatch_fingerprint, FINGERPRINT);
     let inspected = handle(&table, &store, "wv", &inspect_body(&prep_id), "inspect").expect("inspect");
     assert_eq!(
         inspected.get("status").and_then(Value::as_str),
@@ -917,8 +1005,35 @@ fn handle_legal_execute_refuses_without_io() {
     assert_eq!(table.mint_count(), mint);
     assert_io_closed(&table, 2);
     assert_eq!(table.write_http_count(), 0);
-    let replayed = inspect_claim(&store, "att-1", 1).expect("replay claimed");
-    assert_eq!(replayed, claimed);
+    let replayed = inspect_claim(&store, "att-1", 1).expect("replay promoted");
+    assert_eq!(replayed, promoted);
+    let second = handle(
+        &table,
+        &store,
+        "wv",
+        &prepare_body("att-2", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("second prepare");
+    let second_id = second
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    let burned = handle(
+        &table,
+        &store,
+        "wv",
+        &execute_body(&second_id, "att-2", RECEIPT),
+        "execute",
+    )
+    .expect_err("token already consumed");
+    assert_eq!(burned.code, "MODEL_INPUT_INVALID");
+    let second_claim = inspect_claim(&store, "att-2", 1).expect("second claimed");
+    assert_eq!(second_claim.status, "claimed");
+    let first_after = inspect_claim(&store, "att-1", 1).expect("first still promoted");
+    assert_eq!(first_after, promoted);
+    assert_io_closed(&table, 2);
 }
 
 #[test]
@@ -957,6 +1072,15 @@ fn handle_execute_shape_and_table_faults() {
     )
     .expect_err("six-key");
     assert_eq!(six_err.code, "MODEL_INPUT_INVALID");
+    let seven_err = handle(
+        &table,
+        &store,
+        "wv",
+        &seven_key_execute_body(&prep_id, "att-1", RECEIPT),
+        "execute",
+    )
+    .expect_err("seven-key");
+    assert_eq!(seven_err.code, "MODEL_INPUT_INVALID");
     let any_err = handle(&table, &store, "wv", &json!({ "schemaVersion": 1 }), "execute")
         .expect_err("any");
     assert_eq!(any_err.code, "MODEL_INPUT_INVALID");
@@ -1083,6 +1207,44 @@ fn claimed_fixture_root_and_forbidden_bytes() {
 }
 
 #[test]
+fn ambiguous_fixture_root_and_forbidden_bytes() {
+    let fixture: Value = serde_json::from_str(AMBIGUOUS_FIXTURE).expect("fixture");
+    assert_eq!(
+        own_keys(&fixture),
+        ["cases", "contractVersion", "fixtureId", "schemaVersion"]
+    );
+    assert_eq!(fixture.get("schemaVersion"), Some(&Value::from(1)));
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-03-040")
+    );
+    assert_eq!(fixture.get("contractVersion"), Some(&Value::from(1)));
+    let ids: Vec<&str> = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("cases")
+        .iter()
+        .map(|row| row.get("id").and_then(Value::as_str).expect("id"))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "legal-eight-key-prepared",
+            "legal-seven-key-prepared",
+            "wrong-token",
+            "fingerprint-conflict",
+            "slash-token",
+            "execute-any"
+        ]
+    );
+    assert!(!AMBIGUOUS_FIXTURE.contains("authorization"));
+    assert!(!AMBIGUOUS_FIXTURE.contains("https://"));
+    assert!(!AMBIGUOUS_FIXTURE.contains(&locator_field()));
+    assert!(!AMBIGUOUS_FIXTURE.contains("bearer "));
+    assert!(!AMBIGUOUS_FIXTURE.contains("x-api-key"));
+}
+
+#[test]
 fn handle_execute_fingerprint_conflict_keeps_claim() {
     let table = ModelNetworkState::new();
     let store = memory_store();
@@ -1101,6 +1263,7 @@ fn handle_execute_fingerprint_conflict_keeps_claim() {
         .expect("id")
         .to_owned();
     let mint = table.mint_count();
+    plant_token(&store, TOKEN, 100);
     let first = handle(
         &table,
         &store,
@@ -1110,19 +1273,20 @@ fn handle_execute_fingerprint_conflict_keeps_claim() {
     )
     .expect_err("first");
     assert_eq!(first.code, "MODEL_NETWORK_SEND_CLOSED");
-    let claimed = inspect_claim(&store, "att-1", 1).expect("claimed");
-    assert_eq!(claimed.dispatch_fingerprint, FINGERPRINT);
+    let promoted = inspect_claim(&store, "att-1", 1).expect("promoted");
+    assert_eq!(promoted.status, "dispatching_ambiguous");
+    assert_eq!(promoted.dispatch_fingerprint, FINGERPRINT);
     let conflict = handle(
         &table,
         &store,
         "wv",
-        &execute_body_with(&prep_id, "att-1", RECEIPT, FINGERPRINT_OTHER),
+        &execute_body_with(&prep_id, "att-1", RECEIPT, FINGERPRINT_OTHER, TOKEN),
         "execute",
     )
     .expect_err("conflict");
     assert_eq!(conflict.code, "MODEL_NETWORK_IDEMPOTENCY_CONFLICT");
     let after = inspect_claim(&store, "att-1", 1).expect("unchanged");
-    assert_eq!(after, claimed);
+    assert_eq!(after, promoted);
     assert_eq!(table.mint_count(), mint);
     assert_eq!(table.row_count(), 1);
     assert_io_closed(&table, 1);
@@ -1134,12 +1298,13 @@ fn handle_execute_fingerprint_conflict_keeps_claim() {
 }
 
 #[test]
-fn handle_execute_reopen_store_stays_claimed() {
+fn handle_execute_reopen_store_stays_ambiguous() {
     let path = temp_database("reopen");
     let table = ModelNetworkState::new();
     table.bind_transport("wv", authority());
     let prepared = {
         let store = SqliteStore::open(&path).expect("store");
+        plant_token(&store, TOKEN, 100);
         let prepared = handle(
             &table,
             &store,
@@ -1162,9 +1327,9 @@ fn handle_execute_reopen_store_stays_claimed() {
         )
         .expect_err("refuse");
         assert_eq!(refused.code, "MODEL_NETWORK_SEND_CLOSED");
-        let claimed = inspect_claim(&store, "att-1", 1).expect("claimed");
-        assert_eq!(claimed.status, "claimed");
-        assert_eq!(claimed.dispatch_fingerprint, FINGERPRINT);
+        let promoted = inspect_claim(&store, "att-1", 1).expect("promoted");
+        assert_eq!(promoted.status, "dispatching_ambiguous");
+        assert_eq!(promoted.dispatch_fingerprint, FINGERPRINT);
         assert_io_closed(&table, 1);
         prepared
     };
@@ -1175,9 +1340,9 @@ fn handle_execute_reopen_store_stays_claimed() {
         .to_owned();
     {
         let store = SqliteStore::open(&path).expect("reopen");
-        let claimed = inspect_claim(&store, "att-1", 1).expect("reopen claimed");
-        assert_eq!(claimed.status, "claimed");
-        assert_eq!(claimed.dispatch_fingerprint, FINGERPRINT);
+        let promoted = inspect_claim(&store, "att-1", 1).expect("reopen promoted");
+        assert_eq!(promoted.status, "dispatching_ambiguous");
+        assert_eq!(promoted.dispatch_fingerprint, FINGERPRINT);
         let replay = handle(
             &table,
             &store,
@@ -1187,8 +1352,8 @@ fn handle_execute_reopen_store_stays_claimed() {
         )
         .expect_err("replay");
         assert_eq!(replay.code, "MODEL_NETWORK_SEND_CLOSED");
-        let replayed = inspect_claim(&store, "att-1", 1).expect("replay claimed");
-        assert_eq!(replayed, claimed);
+        let replayed = inspect_claim(&store, "att-1", 1).expect("replay promoted");
+        assert_eq!(replayed, promoted);
         assert_io_closed(&table, 2);
         table.restart();
         table.bind_transport("wv", authority());
@@ -1201,10 +1366,119 @@ fn handle_execute_reopen_store_stays_claimed() {
         )
         .expect_err("process table gone");
         assert_eq!(missing.code, "MODEL_NETWORK_NOT_FOUND");
-        let still = inspect_claim(&store, "att-1", 1).expect("claim survives restart");
-        assert_eq!(still, claimed);
+        let still = inspect_claim(&store, "att-1", 1).expect("promote survives restart");
+        assert_eq!(still, promoted);
         assert_eq!(table.row_count(), 0);
         assert_io_closed(&table, 0);
     }
     remove_store(&path);
+}
+
+#[test]
+fn handle_execute_wrong_token_keeps_claimed() {
+    let table = ModelNetworkState::new();
+    let store = memory_store();
+    table.bind_transport("wv", authority());
+    let prepared = handle(
+        &table,
+        &store,
+        "wv",
+        &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("prepare");
+    let prep_id = prepared
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    plant_token(&store, TOKEN, 100);
+    let wrong = handle(
+        &table,
+        &store,
+        "wv",
+        &execute_body_with(&prep_id, "att-1", RECEIPT, FINGERPRINT, TOKEN_OTHER),
+        "execute",
+    )
+    .expect_err("wrong token");
+    assert_eq!(wrong.code, "MODEL_INPUT_INVALID");
+    let claimed = inspect_claim(&store, "att-1", 1).expect("claimed");
+    assert_eq!(claimed.status, "claimed");
+    assert_eq!(claimed.dispatch_fingerprint, FINGERPRINT);
+    assert_io_closed(&table, 0);
+    let later = handle(
+        &table,
+        &store,
+        "wv",
+        &execute_body(&prep_id, "att-1", RECEIPT),
+        "execute",
+    )
+    .expect_err("matching token after wrong");
+    assert_eq!(later.code, "MODEL_NETWORK_SEND_CLOSED");
+    let promoted = inspect_claim(&store, "att-1", 1).expect("promoted after claim");
+    assert_eq!(promoted.status, "dispatching_ambiguous");
+    assert_io_closed(&table, 1);
+}
+
+#[test]
+fn handle_execute_seven_key_does_not_claim() {
+    let table = ModelNetworkState::new();
+    let store = memory_store();
+    table.bind_transport("wv", authority());
+    let prepared = handle(
+        &table,
+        &store,
+        "wv",
+        &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("prepare");
+    let prep_id = prepared
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    plant_token(&store, TOKEN, 100);
+    let seven = handle(
+        &table,
+        &store,
+        "wv",
+        &seven_key_execute_body(&prep_id, "att-1", RECEIPT),
+        "execute",
+    )
+    .expect_err("seven-key");
+    assert_eq!(seven.code, "MODEL_INPUT_INVALID");
+    assert!(inspect_claim(&store, "att-1", 1).is_none());
+    assert_io_closed(&table, 0);
+}
+
+#[test]
+fn handle_execute_slash_token_does_not_claim() {
+    let table = ModelNetworkState::new();
+    let store = memory_store();
+    table.bind_transport("wv", authority());
+    let prepared = handle(
+        &table,
+        &store,
+        "wv",
+        &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("prepare");
+    let prep_id = prepared
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    let slash = handle(
+        &table,
+        &store,
+        "wv",
+        &execute_body_with(&prep_id, "att-1", RECEIPT, FINGERPRINT, "tok/illegal"),
+        "execute",
+    )
+    .expect_err("slash");
+    assert_eq!(slash.code, "MODEL_INPUT_INVALID");
+    assert!(inspect_claim(&store, "att-1", 1).is_none());
+    assert_io_closed(&table, 0);
 }

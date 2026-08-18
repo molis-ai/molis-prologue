@@ -75,6 +75,7 @@ const SIX_KEY_EXECUTE = Object.freeze({
 const LEGAL_EXECUTE = Object.freeze({
   ...SIX_KEY_EXECUTE,
   dispatchFingerprint: FINGERPRINT,
+  useTokenRef: "tok:legal-1",
 });
 
 function locatorField(): string {
@@ -211,7 +212,7 @@ describe("WO-ITEM-03-012-T model network send closed", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("same seven keys twice still refuse", async () => {
+  it("same eight keys twice still refuse", async () => {
     const calls: unknown[] = [];
     const port = createTauriModelNetworkHostPort(Object.freeze({
       getBridge: () => Object.freeze({

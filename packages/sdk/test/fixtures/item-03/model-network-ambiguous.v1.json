@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-040",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-eight-key-prepared",
+      "operation": "execute",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "ref": { "kind": "model-network-preparation", "id": "mnprep:issued", "revision": 1 },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "useTokenRef": "tok:legal-1"
+      },
+      "wire": {
+        "schemaVersion": 1,
+        "status": "error",
+        "error": { "code": "MODEL_NETWORK_SEND_CLOSED", "retry": "never", "recovery": "fix_input" }
+      },
+      "expected": { "status": "error", "code": "MODEL_NETWORK_SEND_CLOSED", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "legal-seven-key-prepared",
+      "operation": "execute",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "ref": { "kind": "model-network-preparation", "id": "mnprep:issued", "revision": 1 },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "wrong-token",
+      "operation": "execute",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "ref": { "kind": "model-network-preparation", "id": "mnprep:issued", "revision": 1 },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "useTokenRef": "tok:missing"
+      },
+      "wire": {
+        "schemaVersion": 1,
+        "status": "error",
+        "error": { "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
+      },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "fingerprint-conflict",
+      "operation": "execute",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "ref": { "kind": "model-network-preparation", "id": "mnprep:issued", "revision": 1 },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "dispatchFingerprint": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "useTokenRef": "tok:legal-1"
+      },
+      "wire": {
+        "schemaVersion": 1,
+        "status": "error",
+        "error": { "code": "MODEL_NETWORK_IDEMPOTENCY_CONFLICT", "retry": "never", "recovery": "fix_input" }
+      },
+      "expected": { "status": "error", "code": "MODEL_NETWORK_IDEMPOTENCY_CONFLICT", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "slash-token",
+      "operation": "execute",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "ref": { "kind": "model-network-preparation", "id": "mnprep:issued", "revision": 1 },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "useTokenRef": "tok/illegal"
+      },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "execute-any",
+      "operation": "execute",
+      "input": { "schemaVersion": 1 },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
+    }
+  ]
+}

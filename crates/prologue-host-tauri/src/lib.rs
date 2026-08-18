@@ -993,12 +993,18 @@ fn handle_model_network(
     payload: &Value,
     operation: &'static str,
 ) -> Result<Value, WireFault> {
+    let now_ms = state
+        .clock
+        .sample()
+        .map(|reading| reading.monotonic_ms)
+        .map_err(|_| WireFault::new("CLOCK_UNSAFE"))?;
     model_network::handle(
         &state.model_network,
         &state.store,
         transport_id,
         payload,
         operation,
+        now_ms,
     )
     .map_err(network_fault)
 }
