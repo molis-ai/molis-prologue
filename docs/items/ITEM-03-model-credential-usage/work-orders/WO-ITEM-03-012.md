@@ -57,7 +57,7 @@
 
 **2026-08-19 leftover：012-Y 已关闭 planted resolver 半边。** [`WO-ITEM-03-012-Y.md`](./WO-ITEM-03-012-Y.md) `ready/done`。012-X origin host + 012-W 分类；empty/denied/mixed fail-closed。不查 live DNS、不发网。不得占用 `012-G` / `012-R` / `012-S`～`X` / `FX-ITEM-03-022` / `035`～`042`。12-005 per-touch / live write / after-dispatch cancel 仍开。不得把本页标 ready。
 
-M2 主链路在 012-Y 之后仍开：12-005 per-touch、live write、after-dispatch cancel。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 012 / 010 / 008 / 04-011 / 12-005 / 10-003 整页标 ready。
+M2 主链路在 012-Y 之后仍开：12-005 per-touch、live write、after-dispatch cancel。**不得**先把 execute 接到 planted resolver：§5.2.4 要求 per-touch 在 DNS 之前。12-005 leftover 已否决再切零 touch 字母页。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 012 / 010 / 008 / 04-011 / 12-005 / 10-003 整页标 ready。
 
 设计解锁必须同时满足：十二项Blocker关闭、Item三文档与WO03-010/012 byte-equivalent、直接producer source accepted。Contract足够只会把本页改为`ready / blocked`；所有真实前置accepted后才允许`ready / ready`。
 
