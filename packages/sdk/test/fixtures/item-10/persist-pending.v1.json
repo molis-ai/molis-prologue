@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-text",
+      "operation": "persist-text",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "persist-extra",
+      "expected": { "status": "error", "code": "PENDING_INVALID" }
+    },
+    {
+      "id": "approval-missing-effect",
+      "operation": "persist-approval-missing",
+      "expected": { "status": "error", "code": "EFFECT_NOT_FOUND" }
+    }
+  ]
+}
