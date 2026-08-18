@@ -1,16 +1,16 @@
 # WO-ITEM-04-004-AP Product Function execute-intent persist
 
-> 本页是 ACT-ITEM-04-004 的 **004-AP** persist owner。实现者在页首变成 `ready / ready` 之前不得写产品代码。只读本页、CTR-ITEM-04-069、已验收 004-AN / 010-K / 008-APPLY。这是一份可独立观察的切片：在 `prompt_persisted` 且已有 `run.profile` / `run.request` / `run.attempt` 之后，把 010-K 已验收的 Attempt 身份和 timeout 三界写成 durable `run.executeIntent`。不得改 `transitions.ts`，不得 import `function/**` / `model/domain` / `model/application`，不得 `mark-dispatched`，不得发明 digest，不得把 origin / path 放进 JS，不得把 04-011 / 05-007 / 05-008 / 03-010 / 03-012 整页标 ready。字母故意跳过 `004-AO`（durable `profileRef` 禁刀）。
+> 本页是 ACT-ITEM-04-004 的 **004-AP** 唯一开工入口。实现者只读本页、CTR-ITEM-04-069、已验收 004-AN / 010-K / 008-APPLY。这是一份可独立观察的切片：在 `prompt_persisted` 且已有 `run.profile` / `run.request` / `run.attempt` 之后，把 010-K 已验收的 Attempt 身份和 timeout 三界写成 durable `run.executeIntent`。不得改 `transitions.ts`，不得 import `function/**` / `model/domain` / `model/application`，不得 `mark-dispatched`，不得发明 digest，不得把 origin / path 放进 JS，不得把 04-011 / 05-007 / 05-008 / 03-010 / 03-012 整页标 ready。字母故意跳过 `004-AO`（durable `profileRef` 禁刀）。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-AP` / `CTR-ITEM-04-069` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recordProductFunctionExecuteIntent`：`prompt_persisted` 上一次 CAS 追加 `record-product-function-execute-intent`，inspect 投影 `run.executeIntent`。**不覆盖** Host execute、三态、`mark-dispatched`、008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-AN` / `WO-ITEM-03-010-K` / `WO-ITEM-05-008-APPLY` `done/accepted` |
-| 直接后继 | 不得把本页标 `ready/ready`，除非主 Session 单独批准冻成开工入口。010-K 明确不要本轮冻 004-AP。008 消费本页必须等本页 **accepted**。04-011 / 007 / 008 / 03-010 / 03-012 整页仍 blocked。不要冻 Host execute / 004-AO / 012-G / 010-H |
+| 直接后继 | 008 消费本页必须等本页 **accepted**。04-011 / 007 / 008 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 004-AO / 012-G / 010-H |
 | 迁移分类 | `适配复用` 004-AN after-record + 010-K 五键闭集；vendor copy=`0` |
 
 ## 0. Blockers
@@ -18,7 +18,7 @@
 | Blocker | 状态 |
 |---|---|
 | `01` 004-AN / 010-K / 008-APPLY | **closed**（前置已验收） |
-| `02` 本页尚未获准冻成 `ready/ready` 开工入口 | **open**。owner 页存在，但 010-K 后继禁令仍在。主 Session 单独批准前不得实现 |
+| `02` 010-K 已验收，五键闭集大于 004-AJ 两键 phase 标签 | **closed**。本页收成 `ready/ready` persist 切片 |
 | `03` Host execute / 004-AO / origin | **out of scope** |
 | `04` 04-011 / 007 / 008 / 03-010 / 03-012 | **out of scope** |
 
@@ -69,7 +69,7 @@ prefix facts 17 / op rev 17 / attempt rev 16；after facts 18 / op rev 18 / atte
 
 ## 4. 技术逻辑
 
-允许修改（只有将来页首变成 `ready / ready` 才动产品）：
+允许修改：
 
 ```text
 docs/items/ITEM-04-session-operation-resource/contract.md
@@ -116,7 +116,7 @@ node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/pro
 node scripts/check-architecture.mjs --verify-only
 ```
 
-本页当前不是开工入口。上述命令只在将来 `ready / ready` 后执行。
+页首已 `ready / ready`。
 
 ## 8. 失败与恢复
 
@@ -124,4 +124,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首保持 `incomplete / blocked`。主 Session 单独把执行状态改为 `ready` 之前，不得写产品代码。04-011 / 007 / 008 / 03-010 / 03-012 整页保持 blocked。
+页首已 `ready / ready`。04-011 / 007 / 008 / 03-010 / 03-012 整页保持 blocked。

@@ -108,7 +108,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-AN` 已验收 `recordProductFunctionDispatchProfile`：`prompt_persisted` 且已有 `run.header` 后记下官方 012-E 闭集，inspect `run.profile`。不改 run.stage。不得 mark-dispatched。不得 origin / digest。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-04-004-AP` persist owner 已写、仍 blocked：010-K 五键写成 durable `run.executeIntent`。不得本轮标 `ready/ready`。不改 run.stage。不得 mark-dispatched。不得 origin / digest。字母跳过 `004-AO`。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-04-004-AP` 设计已冻：010-K 五键写成 durable `run.executeIntent`。不改 run.stage。不得 mark-dispatched。不得 origin / digest。字母跳过 `004-AO`。不得把 007 / 008 / 04-011 整页标 ready。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

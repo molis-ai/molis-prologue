@@ -1511,7 +1511,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-066 | Product Function dispatch-auth persist（004-AL） | `prompt_persisted` + `method=POST` + P0 `authScheme` → inspect `run.auth` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-076` | `1`；改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-067 | Product Function dispatch-header persist（004-AM） | `prompt_persisted` + content-type → inspect `run.header` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-077` | `1`；改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-068 | Product Function dispatch-profile persist（004-AN） | `prompt_persisted` + 012-E 闭集 → inspect `run.profile` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-078` | `1`；改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking |
-| CTR-ITEM-04-069 | Product Function execute-intent persist（004-AP） | `prompt_persisted` + 010-K 五键 → inspect `run.executeIntent` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-079` | `1`；改 run.stage / mark-dispatched / origin / persist `profileRef` / 04-011 整页进入本切片为 breaking。本 CTR 仍 blocked，不得当开工入口 |
+| CTR-ITEM-04-069 | Product Function execute-intent persist（004-AP） | `prompt_persisted` + 010-K 五键 → inspect `run.executeIntent` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-079` | `1`；改 run.stage / mark-dispatched / origin / persist `profileRef` / 04-011 整页进入本切片为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1985,7 +1985,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-069 Product Function execute-intent persist（004-AP）
 
-`WO-ITEM-04-004-AP` persist owner 已写、仍 blocked：`prompt_persisted` 且已有 `run.profile` / `run.request` / `run.attempt` 后记下 010-K 五键。不改 run.stage。不 mark-dispatched。不发明 origin / digest。不得本轮标 `ready/ready`。
+`WO-ITEM-04-004-AP` 交付 `recordProductFunctionExecuteIntent`：`prompt_persisted` 且已有 `run.profile` / `run.request` / `run.attempt` 后记下 010-K 五键。不改 run.stage。不 mark-dispatched。不发明 origin / digest。
 
 - **Surface：** `packages/sdk/src/session/application/operation-service.ts#recordProductFunctionExecuteIntent`。无 public export。
 - **输入 / 输出：** 八键 → mutation receipt；inspect `run.executeIntent` 六键。

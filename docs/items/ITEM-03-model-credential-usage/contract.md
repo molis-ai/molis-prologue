@@ -1517,7 +1517,7 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/prepared-attempt-execute-intent-bound.ts#compilePreparedAttemptExecuteIntentBoundV1`。无 public export。
 - **输入 / 输出：** 010-J 形 + 两 ref + 三 timeout → execute-intent 闭集加绑定键。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** focused 测试。后继 [`WO-ITEM-04-004-AP`](../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) persist owner 已写，仍 blocked。不要冻 Host execute / 004-AO。
+- **Mock / 消费方：** focused 测试。后继 [`WO-ITEM-04-004-AP`](../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / persist / origin 进入 JS / 010 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
