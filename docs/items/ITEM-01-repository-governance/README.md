@@ -38,6 +38,7 @@
 | 13 | [WO-ITEM-01-013](./work-orders/WO-ITEM-01-013.md) | `ready` | `blocked` |
 | 14 | [WO-ITEM-01-014](./work-orders/WO-ITEM-01-014.md) | `ready` | `blocked` |
 | 15 | [WO-ITEM-01-015](./work-orders/WO-ITEM-01-015.md) | `ready` | `blocked` |
+| 15A | [WO-ITEM-01-015-A](./work-orders/WO-ITEM-01-015-A.md) | `ready` | `ready` |
 | 16 | [WO-ITEM-01-016](./work-orders/WO-ITEM-01-016.md) | `ready` | `blocked` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
@@ -63,5 +64,7 @@
 `WO-ITEM-01-011-A` revision 1 已 `done/accepted`：exact 两文件新增 package-internal `validateRuntimeCompositionPlan`，直接复用同文件 private `parsePlan` 与既有 registry validation 路径，使 ITEM-02 lifecycle 能在任何 Host call 前 fail-closed 校验 closed plan shape、registry binding、requirements 与 `planDigest`。Focused `38/38`、strict、exact public/API boundary、docs/diff全绿，fresh review Blocker/P1/P2=`0/0/0`；fixture、current registry、preset/truth digest与public package/API surface均未改变。
 
 `WO-ITEM-01-012` revision 2 经 fresh readiness audit 保持 `incomplete / blocked`：当前 RC 仍只有 root implemented，current 15-module registry 全 unavailable；`WO-ITEM-02-007` 只交付 source-internal Runtime lifecycle，不修改 package binding、entrypoint plan、API Report或领域 public facade。只有 11 个目标 specifier 的各 owner facade 均 accepted，并由后继 ITEM-01 source-binding/rebuild WO 生成 exact implemented cut 后，才可重新冻结 starter/TestKit/HostSwap fixture、oracle与完整 argv；当前唯一诚实结果仍是 `STARTER_ACTIVATION_CUT_MISMATCH`。
+
+`WO-ITEM-01-015-A` 已冻 `ready / ready`：`createStrategyRegistryV1` 只做 descriptor 插入 + 已写死 `registryDigest`。不 resolve、不 Core gate。不得把 015 整页标 ready。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
