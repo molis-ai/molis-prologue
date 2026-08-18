@@ -168,6 +168,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-015`。不要冻 001 整页。不要冻 list。
 - **版本：** `1`。list / Host / 001 整页进入本切片为 breaking。
 
+### CTR-ITEM-16-021 Rewind session index persist（001-J）
+
+`WO-ITEM-16-001-J` 待验收 Application `persistRewindSessionIndexV1`：001-F 行存在后再 CAS session/target 索引。不 list。不 Host。
+
+- **Surface：** `packages/sdk/src/checkpoint/application/persist-rewind-session-index.ts#persistRewindSessionIndexV1`。无 public export。
+- **输入 / 输出：** store + owner + id + sessionRef + targetCheckpointRef + key → `{ rewindRef, sessionRef, targetCheckpointRef, storeRevision }`。
+- **稳定错误：** `REWIND_INPUT_INVALID`、`REWIND_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`REWIND_STALE_REVISION`。
+- **Mock / 消费方：** focused `FX-ITEM-16-016`。不要冻 001 整页。不要冻 list。
+- **版本：** `1`。list / Host / 001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

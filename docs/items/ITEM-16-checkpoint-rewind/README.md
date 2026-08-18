@@ -24,6 +24,7 @@
 | 1G | [WO-ITEM-16-001-G](./work-orders/WO-ITEM-16-001-G.md) | `ready` | `done` |
 | 1H | [WO-ITEM-16-001-H](./work-orders/WO-ITEM-16-001-H.md) | `ready` | `done` |
 | 1I | [WO-ITEM-16-001-I](./work-orders/WO-ITEM-16-001-I.md) | `ready` | `done` |
+| 1J | [WO-ITEM-16-001-J](./work-orders/WO-ITEM-16-001-J.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -55,3 +56,5 @@
 `WO-ITEM-16-001-H` 已 `ready / done / accepted`：Application `getRewindV1`（exact ref → 001-F record）。focused 6/6，001-F 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-014`。不得把 001 整页或 list/Host 标 ready。
 
 `WO-ITEM-16-001-I` 已 `ready / done / accepted`：Application `persistCheckpointSessionIndexV1`（001-E 行旁 session/operation 索引）。focused 6/6，001-E 回归 5/5，001-G 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-015`。不得把 001 整页或 list/Host 标 ready。
+
+`WO-ITEM-16-001-J` 已 `ready / ready`：rewind session/target 索引 CAS。不 list。不 Host。不得把 001 整页标 ready。
