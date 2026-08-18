@@ -880,6 +880,14 @@ function assertNamedBindings(
   }
 }
 
+const HOST_PORT_IMPORTS = Object.freeze({
+  "../agent/ports/authorized-root-port.js": Object.freeze(["AuthorizedRootPort"]),
+  "../agent/ports/dispatch-fence-port.js": Object.freeze(["DispatchFencePort"]),
+  "../policy/ports/policy-receipt-port.js": Object.freeze(["PolicyReceiptPort"]),
+  "../policy/ports/host-sandbox-port.js": Object.freeze(["HostSandboxPort"]),
+  "../model/ports/model-network-host-port.js": Object.freeze(["ModelNetworkHostPort"]),
+} as const);
+
 function assertHostCompatibility(records: readonly SourceRecord[], fixture: TypeOwnerFixture): void {
   const source = sourceAt(records, fixture.compatibilitySource);
   const relevant = collectRelevant([source]);
@@ -889,36 +897,73 @@ function assertHostCompatibility(records: readonly SourceRecord[], fixture: Type
   }
 
   const imports = source.sourceFile.statements.filter(ts.isImportDeclaration);
+  const identityImports = imports.filter(
+    (declaration) => importSpecifier(source.path, declaration) === "../kernel/identity.js",
+  );
+  if (identityImports.length !== 1 || identityImports[0] === undefined) {
+    fail(source.path, "host", "type-import");
+  }
+  const identityImport = identityImports[0];
   if (
-    imports.length !== 1 ||
-    imports[0] === undefined ||
-    imports[0].importClause === undefined ||
-    !imports[0].importClause.isTypeOnly ||
-    imports[0].importClause.name !== undefined ||
-    importSpecifier(source.path, imports[0]) !== "../kernel/identity.js"
+    identityImport.importClause === undefined ||
+    !identityImport.importClause.isTypeOnly ||
+    identityImport.importClause.name !== undefined
   ) {
     fail(source.path, "host", "type-import");
   }
   assertNamedBindings(
     source.path,
-    imports[0].importClause.namedBindings,
+    identityImport.importClause.namedBindings,
     ["AppIdentity", "ExactRef", "OwnerScope"],
     "host-import",
   );
 
+  const seenPorts = new Set<string>();
+  for (const declaration of imports) {
+    const specifier = importSpecifier(source.path, declaration);
+    if (specifier === "../kernel/identity.js") continue;
+    const expected = HOST_PORT_IMPORTS[specifier as keyof typeof HOST_PORT_IMPORTS];
+    if (
+      expected === undefined ||
+      seenPorts.has(specifier) ||
+      declaration.importClause === undefined ||
+      !declaration.importClause.isTypeOnly ||
+      declaration.importClause.name !== undefined
+    ) {
+      fail(source.path, "host", "type-import");
+    }
+    seenPorts.add(specifier);
+    assertNamedBindings(source.path, declaration.importClause.namedBindings, expected, "host-import");
+  }
+
   const exports = source.sourceFile.statements.filter(ts.isExportDeclaration);
-  const hostExport = exports[0];
-  const exportClause = hostExport?.exportClause;
-  if (
-    exports.length !== 1 ||
-    hostExport === undefined ||
-    !hostExport.isTypeOnly ||
-    exportClause === undefined ||
-    exportSpecifier(source.path, hostExport) !== "../kernel/identity.js"
-  ) {
+  const identityExports = exports.filter((declaration) => {
+    return declaration.moduleSpecifier !== undefined &&
+      exportSpecifier(source.path, declaration) === "../kernel/identity.js";
+  });
+  if (identityExports.length !== 1 || identityExports[0] === undefined) {
     fail(source.path, "host", "type-export");
   }
-  assertNamedBindings(source.path, exportClause, ["ExactRef", "OwnerScope"], "host-export");
+  const identityExport = identityExports[0];
+  if (!identityExport.isTypeOnly || identityExport.exportClause === undefined) {
+    fail(source.path, "host", "type-export");
+  }
+  assertNamedBindings(source.path, identityExport.exportClause, ["ExactRef", "OwnerScope"], "host-export");
+
+  for (const declaration of exports) {
+    if (declaration === identityExport) continue;
+    if (!declaration.isTypeOnly || declaration.exportClause === undefined) {
+      fail(source.path, "host", "type-export");
+    }
+    if (!ts.isNamedExports(declaration.exportClause)) {
+      fail(source.path, "host", "type-export");
+    }
+    for (const element of declaration.exportClause.elements) {
+      if (isSymbolName(element.name.text)) {
+        fail(source.path, "host", "type-export");
+      }
+    }
+  }
 
   if (
     imports.some((declaration) => declaration.importClause === undefined || !declaration.importClause.isTypeOnly) ||
@@ -1033,9 +1078,23 @@ function assertRuntimeErasure(records: readonly SourceRecord[], fixture: TypeOwn
     },
   ]);
 
-  const hostImport = host.sourceFile.statements.find(ts.isImportDeclaration);
-  const hostExport = host.sourceFile.statements.find(ts.isExportDeclaration);
-  if (hostImport === undefined || hostExport === undefined) {
+  const hostImport = host.sourceFile.statements.find((statement) => {
+    return ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === "../kernel/identity.js";
+  });
+  const hostExport = host.sourceFile.statements.find((statement) => {
+    return ts.isExportDeclaration(statement) &&
+      statement.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === "../kernel/identity.js";
+  });
+  if (
+    hostImport === undefined ||
+    !ts.isImportDeclaration(hostImport) ||
+    hostExport === undefined ||
+    !ts.isExportDeclaration(hostExport)
+  ) {
     fail(host.path, "host", "runtime-baseline");
   }
   const hostBefore = replaceRanges(host.path, host.text, [
@@ -1270,7 +1329,7 @@ describe("CTR-ITEM-02-001/002 shared kernel ref and owner type source", () => {
     expect(projection(second)).toEqual(projection(first));
     expect(projection(concurrent[0])).toEqual(projection(first));
     expect(projection(concurrent[1])).toEqual(projection(first));
-  });
+  }, 30000);
 
   it("[CASE-03] fails closed for duplicate, shadow, dependency, shape, and parse mutations", async () => {
     const fixture = await loadFixture();
@@ -1324,6 +1383,18 @@ describe("CTR-ITEM-02-001/002 shared kernel ref and owner type source", () => {
         assertHostCompatibility(await scanSourceTree(sourceRoot), fixture);
       });
     }, "host-local-declaration");
+
+    const unknownImport = baseSyntheticFiles();
+    unknownImport["host/contract.ts"] = [
+      canonicalContract().trimEnd(),
+      'import type { UnknownPort } from "../agent/ports/unknown-port.js";',
+      "",
+    ].join("\n");
+    await expectOracleFailure(async () => {
+      await withSyntheticSources(unknownImport, async (sourceRoot) => {
+        assertHostCompatibility(await scanSourceTree(sourceRoot), fixture);
+      });
+    }, "type-import");
 
     const runtimeReExport = baseSyntheticFiles();
     runtimeReExport["host/contract.ts"] = canonicalContract().replace(

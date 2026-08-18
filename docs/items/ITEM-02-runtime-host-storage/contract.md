@@ -1872,6 +1872,7 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 | CTR-ITEM-02-016 | Host-internal `consume_use_token`（023） | `{token_ref,owner_digest,purpose,request_digest,now_monotonic_ms}` → `{ref_id,purpose,request_digest}`；`consumed=0→1` 在一次 `BEGIN IMMEDIATE`；JS/command=0 | `RUNTIME_OPTIONS_INVALID`、`KEY_NOT_FOUND`（重复/过期/错绑定/缺行/已毁同形）、`STORAGE_UNAVAILABLE` | focused `FX-ITEM-02-018` + SQLite reopen；后继 ITEM-02 同事务刀与 012 execute。Memory ≠ durable | `1`；加 JS consume / 新 command / 可区分失败码 / 把 03-012 标 ready 为 breaking |
 | CTR-ITEM-02-017 | Host-internal `claim_dispatch`（024） | `{owner_digest,runtime_instance,attempt_id,attempt_revision,dispatch_fingerprint}` → `{status:"claimed"|"dispatching_ambiguous",...}`；本页只 INSERT `claimed`；generic atomic 拒 `model-network-dispatch`；JS/command=0 | `RUNTIME_OPTIONS_INVALID`、`IDEMPOTENCY_CONFLICT`、`STORAGE_UNAVAILABLE`、`STORAGE_CORRUPT` | focused `FX-ITEM-02-019` + reopen；后继 `012-U`。不得当 execute 已通 | `1`；加 JS command / 写 streaming / 把 03-012 标 ready 为 breaking |
 | CTR-ITEM-02-018 | Host-internal `promote_dispatch_ambiguous`（025） | 已 commit 的 `claimed` + token → 同事务 consume 且 `status=dispatching_ambiguous`；replay 不再 consume | `RUNTIME_OPTIONS_INVALID`、`NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`KEY_NOT_FOUND`、`STORAGE_UNAVAILABLE`、`STORAGE_CORRUPT` | focused `FX-ITEM-02-020`；后继 `012-V`。不得当 live send 已通 | `1`；加 JS command / 写 streaming / 标 03-012 ready 为 breaking |
+| CTR-ITEM-02-019 | ExactRef 单一 owner + Host type-only 拓扑（026） | `ExactRef`/`OwnerScope` 只在 `kernel/identity.ts` 声明；Host 一条 identity re-export + 五条已验收 Port type-only import | oracle `declaration-count` / `type-import` / `type-export` | focused CASE-02/03 + 005 freeze 回归 | `1`；再声明 ExactRef / 未知 specifier / 标 03-012 ready 为 breaking |
 
 ## State、error 与版本不变量
 
@@ -1916,6 +1917,16 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 - **稳定错误：** 形错=`RUNTIME_OPTIONS_INVALID`；异 fingerprint=`IDEMPOTENCY_CONFLICT`。损坏 status=`STORAGE_CORRUPT`。
 - **Mock / 消费方：** focused `FX-ITEM-02-019`。后继 `012-U`。Memory ≠ Host。
 - **版本：** `1`。加 JS command 或把 03-012 标 ready 为 breaking。025 修订：`inspect` / `claim` 遇已 `dispatching_ambiguous` 同 fingerprint 返回该 receipt，不是 Corrupt。
+
+### CTR-ITEM-02-019 ExactRef 单一 owner + Host type-only 拓扑（026）
+
+`WO-ITEM-02-026` 纠偏：`ExactRef` / `OwnerScope` 只在 `kernel/identity.ts` 声明。Function prepare-freeze 两文件 type-only 消费 kernel。Host 恰好一条 identity re-export，其余 type-only import 只许已验收五条 Port。
+
+- **Surface：** declaration owner 不变。本页只改消费者与 CASE-02 oracle。
+- **输入 / 输出：** N/A runtime。
+- **稳定错误：** oracle `declaration-count` / `type-import` / `type-export` / `host-local-declaration`。
+- **Mock / 消费方：** `FX-ITEM-02-012`；005 freeze 回归。
+- **版本：** `1`。再声明 ExactRef / 未知 specifier / 标 03-012 ready 为 breaking。
 
 ### CTR-ITEM-02-018 consume + `dispatching_ambiguous` 同事务（025）
 

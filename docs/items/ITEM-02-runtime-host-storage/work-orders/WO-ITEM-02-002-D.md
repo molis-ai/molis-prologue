@@ -13,7 +13,7 @@
 | Contract / Behavior | `CTR-ITEM-02-001`、`CTR-ITEM-02-002`；`BEH-ITEM-02-002/003/011` |
 | 已完成前置 | `WO-ITEM-02-001`、`WO-ITEM-02-002`、`WO-ITEM-02-002-A`、`WO-ITEM-02-005-A` 均 `done` |
 | 解锁消费者 | `WO-ITEM-04-001-A`；继而 `WO-ITEM-04-002`、`WO-ITEM-01-003` |
-| Historical checkpoint correction | `ready / ready`；产品allowlist empty，测试only修正CASE-02的identity-vs-topology scope |
+| Historical checkpoint correction | **superseded by [`WO-ITEM-02-026`](./WO-ITEM-02-026.md)**。revision 2 原文闭集过期；Function 第二 `ExactRef` 也不是测试-only 能关的 |
 
 ## 1. 功能与目标
 

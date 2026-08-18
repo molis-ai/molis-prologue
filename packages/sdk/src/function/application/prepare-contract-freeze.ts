@@ -1,16 +1,11 @@
 import { createRuntimeHostError } from "../../kernel/runtime-error.js";
 import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
 import type { FrozenResourceReceipt } from "../../kernel/admin/freeze-service.js";
+import type { ExactRef } from "../../kernel/identity.js";
 
 export interface ProductFunctionPrepareContractFreezePort<Definition> {
   freezeContracts(input: unknown): Promise<FrozenResourceReceipt<"contract", Definition>>;
 }
-
-type ExactRef<K extends "session" | "operation" | "contract"> = Readonly<{
-  readonly kind: K;
-  readonly id: string;
-  readonly revision: number;
-}>;
 
 type ContractResource = Readonly<{
   readonly ref: ExactRef<"contract">;

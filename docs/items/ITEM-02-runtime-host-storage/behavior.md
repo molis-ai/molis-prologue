@@ -4,6 +4,8 @@ Behavior version：`1.0.0-rc.34`。
 
 `WO-ITEM-02-017` 已验收 kernel `canonicalSafeIntegerDecimalBytes`：`0..9007199254740991` 整数编成无前导零十进制 UTF-8；非法返回 `undefined`。007 deadline / Host Clock 仍归后继。不得把 02-011 / 05-007 整页标 ready。
 
+`WO-ITEM-02-026` 已交付 ExactRef 单一 owner 纠偏（CTR-ITEM-02-019）：Function prepare-freeze 不再声明 `ExactRef`；Host CASE-02 收纳已验收五条 type-only Port import。不得把 02-011 / 03-012 / 05-007 整页标 ready。
+
 ## Runtime 与 migration 状态
 
 ```text
