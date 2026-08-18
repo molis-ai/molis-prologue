@@ -312,6 +312,8 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-BELAY` 已验收：SEAL 后只 prepare 一次官方 010-I，再用它的 digest 和七键走已有 004-AI…004-AN。`execute` 不可达。不得 persist `profileRef`。不得 Host / 发网 / 三态。不得把 007 / 008 / 04-011 整页标 ready。
 
+`WO-ITEM-05-008-ATTEST` 设计已冻：BELAY 后再 PEEK。同一把 factory 既能第一次官方写入，也能只凭 Operation ref 核验。`execute` 不可达。不得 persist `profileRef`。不得 Host / 发网 / 三态。不得把 007 / 008 / 04-011 整页标 ready。
+
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
 `WO-ITEM-05-007-Y` 已验收 Application `projectCancelledSignal`：closed 五键 → 一次 004-AA。`aborted===true`。不建 controller 登记。不装配 `callContext`。007 整页仍归后继。不得把 007 整页标 ready。
