@@ -306,6 +306,28 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-009`。不要冻 003-A / 003-A-B。
 - **版本：** `1`。Host 表 / 003-A 整页进入本切片为 breaking。
 
+### CTR-ITEM-10-032 fence retry 表 + mint 字面（003-A-D）
+
+`WO-ITEM-10-003-A-D` 冻 Host fence 八码 `retry/recovery` 与 `ref.id` 文法。不写 Host 表。不抄 `re_evaluate`。不发明 digest id。
+
+**retry / recovery：**
+
+| code | retry | recovery |
+|---|---|---|
+| `FENCE_INPUT_INVALID` | `never` | `fix_input` |
+| `FENCE_NOT_FOUND` | `never` | `fix_input` |
+| `FENCE_REVOKED` | `never` | `fix_input` |
+| `FENCE_MISMATCH` | `never` | `fix_input` |
+| `FENCE_AUTHORITY_INVALID` | `never` | `reopen_runtime` |
+| `FENCE_IDEMPOTENCY_CONFLICT` | `never` | `fix_input` |
+| `FENCE_UNAVAILABLE` | `after_restart` | `reopen_runtime` |
+| `FENCE_PROTOCOL_INVALID` | `after_restart` | `reopen_runtime` |
+
+**mint：** `id = "fence:" || URL_SAFE_NO_PAD(CSPRNG(32 bytes))`；`kind=dispatch-fence`；`revision=1`；最多 8 次；失败 `FENCE_UNAVAILABLE`。禁止 caller / AtomicStore / `sha256:` digest 当 id。
+
+- **Surface：** 无代码。
+- **版本：** `1`。改前缀 / 字节数 / 尝试次数 / 抄入 `re_evaluate` 为 breaking。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。
