@@ -1570,7 +1570,7 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 
 ### CTR-ITEM-01-023 Strategy Core gate projection（015-C）
 
-`WO-ITEM-01-015-C` 冻 `createStrategyCoreGateProjectionV1`：frozen Core Profile + 已验证 015-B receipt → 槽投影。不发明 `inputDigest`。不读 Full Matrix。
+`WO-ITEM-01-015-C` 已验收 `createStrategyCoreGateProjectionV1`：frozen Core Profile + 已验证 015-B receipt → 槽投影。不发明 `inputDigest`。不读 Full Matrix。已关闭 01-015 Core 投影半边。
 
 - **Surface：** `packages/sdk/src/composition/strategy-core-gate.ts#createStrategyCoreGateProjectionV1`。无 public export。
 - **输入 / 输出：** `{receipt, coreProfile, coreProfileDigest}` → `{schemaVersion:1, gateProfile, coreProfileDigest, strategyResolutionFingerprint, effectiveSlots, unavailableSlots}`。

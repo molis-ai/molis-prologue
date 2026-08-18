@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-01` / `ACT-ITEM-01-015` 切片 `01-015-C` / `CTR-ITEM-01-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M1` |
 | 覆盖 | `createStrategyCoreGateProjectionV1`：profile 校验 + receipt 核验 + 槽投影。**不覆盖** `inputDigest` / 015 整页 / 01-014 |
 | 已完成前置 | `WO-ITEM-01-015-B` `done/accepted` |
@@ -127,4 +127,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。01-015 整页保持 blocked。
+页首已 `ready / done`。01-015 整页保持 blocked。
