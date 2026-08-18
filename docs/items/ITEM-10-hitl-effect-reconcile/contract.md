@@ -328,6 +328,15 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Surface：** 无代码。
 - **版本：** `1`。改前缀 / 字节数 / 尝试次数 / 抄入 `re_evaluate` 为 breaking。
 
+### CTR-ITEM-10-033 Host-private fence 表（003-A-E）
+
+`WO-ITEM-10-003-A-E` 交付 `DispatchFenceState`：issue/inspect/revoke + private `assert_active`。挂 `HostState.dispatch_fences`。handshake bind attested authority。不注册 JS command。31/10 不变。
+
+- **Surface：** `crates/prologue-host-tauri/src/dispatch_fence.rs`。无 public JS export。
+- **稳定错误：** 八码 + 003-A-D retry 表。
+- **Mock / 消费方：** focused `FX-ITEM-10-010` + Rust `item_10_dispatch_fence`。不要冻 003-A / 12-005 整页。
+- **版本：** `1`。改 31/10 / 加 JS command 为 breaking。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。
