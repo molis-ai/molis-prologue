@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | `resolveExecutionProfileReceiptBindV1`：009-F + 非 live `strategy-resolution` ref。**不覆盖** live registry / fingerprint 复算 / 009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-F` `done/accepted`；015-B ref 形已写死 |
-| 直接后继 | 007 / 009 整页 / live registry / 010 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-07-009-H`](./WO-ITEM-07-009-H.md) 已冻 `ready/ready`。007 / 009 整页 / 010 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 009-F + 015-B `sr_`+hex ref 形；vendor copy=`0` |
 
 ## 0. Blockers
