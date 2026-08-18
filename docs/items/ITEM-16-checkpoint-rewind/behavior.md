@@ -14,7 +14,7 @@
 
 `WO-ITEM-16-001-G` 已验收：checkpoint exact-ref get。不 list。不 Host。不得把 001 整页标 ready。
 
-`WO-ITEM-16-001-H` 待验收：rewind exact-ref get。不 list。不 Host。不得把 001 整页标 ready。
+`WO-ITEM-16-001-H` 已验收：rewind exact-ref get。不 list。不 Host。不得把 001 整页标 ready。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 

@@ -150,7 +150,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-019 Rewind get by exact ref（001-H）
 
-`WO-ITEM-16-001-H` 待验收 Application `getRewindV1`：exact ref 读回 001-F record。不 list。不 Host。
+`WO-ITEM-16-001-H` 已验收 Application `getRewindV1`：exact ref 读回 001-F record。不 list。不 Host。
 
 - **Surface：** `packages/sdk/src/checkpoint/application/get-rewind.ts#getRewindV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + exact rewindRef → `{ record, rewindRef, storeRevision }`。
