@@ -130,7 +130,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-017 Rewind record persist（001-F）
 
-`WO-ITEM-16-001-F` 待验收 Application `persistRewindV1`：001-C 后再 AtomicStore CAS。不 Host。不 per-file。
+`WO-ITEM-16-001-F` 已验收 Application `persistRewindV1`：001-C 后再 AtomicStore CAS。不 Host。不 per-file。
 
 - **Surface：** `packages/sdk/src/checkpoint/application/persist-rewind.ts#persistRewindV1`。无 public export。
 - **输入 / 输出：** store + owner + id + command + key → `{ record, rewindRef, storeRevision }`。
