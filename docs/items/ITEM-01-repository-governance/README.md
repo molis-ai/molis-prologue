@@ -39,6 +39,7 @@
 | 14 | [WO-ITEM-01-014](./work-orders/WO-ITEM-01-014.md) | `ready` | `blocked` |
 | 15 | [WO-ITEM-01-015](./work-orders/WO-ITEM-01-015.md) | `ready` | `blocked` |
 | 15A | [WO-ITEM-01-015-A](./work-orders/WO-ITEM-01-015-A.md) | `ready` | `done` |
+| 15B | [WO-ITEM-01-015-B](./work-orders/WO-ITEM-01-015-B.md) | `ready` | `ready` |
 | 16 | [WO-ITEM-01-016](./work-orders/WO-ITEM-01-016.md) | `ready` | `blocked` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
@@ -66,5 +67,7 @@
 `WO-ITEM-01-012` revision 2 经 fresh readiness audit 保持 `incomplete / blocked`：当前 RC 仍只有 root implemented，current 15-module registry 全 unavailable；`WO-ITEM-02-007` 只交付 source-internal Runtime lifecycle，不修改 package binding、entrypoint plan、API Report或领域 public facade。只有 11 个目标 specifier 的各 owner facade 均 accepted，并由后继 ITEM-01 source-binding/rebuild WO 生成 exact implemented cut 后，才可重新冻结 starter/TestKit/HostSwap fixture、oracle与完整 argv；当前唯一诚实结果仍是 `STARTER_ACTIVATION_CUT_MISMATCH`。
 
 `WO-ITEM-01-015-A` 已 `ready / done / accepted`：`createStrategyRegistryV1` 只做 descriptor 插入 + 已写死 `registryDigest`。focused 7/7，`ARCHITECTURE_VALID`。不 resolve、不 Core gate。不得把 015 整页标 ready。
+
+`WO-ITEM-01-015-B` 已冻 `ready / ready`：`resolveStrategiesV1` 九槽选槽 ∩ capability ready。fixture `FX-ITEM-01-016`。不 Core gate。不得把 015 整页标 ready。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

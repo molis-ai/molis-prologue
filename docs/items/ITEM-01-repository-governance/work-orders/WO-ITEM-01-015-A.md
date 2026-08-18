@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M1` |
 | 覆盖 | `createStrategyRegistryV1`：descriptor 插入 + `registryDigest`。**不覆盖** `resolveStrategies` / Core gate / 015 整页 |
 | 已完成前置 | `WO-ITEM-01-011` / `011-A` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 01-015 整页 / 01-014 / 07-009 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-01-015-B`](./WO-ITEM-01-015-B.md) 已冻 `ready/ready`。01-015 整页 / 01-014 / 07-009 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` CTR-ITEM-01-010 规则 1～4 + house canonical JSON；vendor copy=`0` |
 
 ## 0. Blockers

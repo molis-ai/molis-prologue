@@ -1558,6 +1558,16 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 - **Mock / 消费方：** focused `FX-ITEM-01-015`。不要冻 015 整页。
 - **版本：** `1`。resolve / Core gate / 015 整页进入本切片为 breaking。
 
+### CTR-ITEM-01-022 Strategy resolution（015-B）
+
+`WO-ITEM-01-015-B` 冻 `resolveStrategiesV1`：015-A snapshot + request + capability truth → 九槽 receipt。不 Core gate。不执行 `execution_failure`。
+
+- **Surface：** `packages/sdk/src/composition/strategy-resolution.ts#resolveStrategiesV1`。无 public export。
+- **输入 / 输出：** `{runtimeInstanceId, runRef, request, registry, capabilityTruth}` → `StrategyResolutionReceipt`。
+- **稳定错误：** `STRATEGY_REGISTRY_INVALID`、`STRATEGY_DESCRIPTOR_INVALID`、`STRATEGY_RESOLUTION_CONFLICT`、`STRATEGY_SLOT_UNKNOWN`、`STRATEGY_HARD_BOUNDARY_FORBIDDEN`。
+- **Mock / 消费方：** focused `FX-ITEM-01-016`。不要冻 015 整页。
+- **版本：** `1`。Core gate / 015 整页进入本切片为 breaking。
+
 ## 错误与安全上下文
 
 所有 gate error 形状固定为：
