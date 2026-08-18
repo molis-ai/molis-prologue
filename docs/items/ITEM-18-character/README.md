@@ -31,7 +31,7 @@
 | 3C | [WO-ITEM-18-003-C](./work-orders/WO-ITEM-18-003-C.md) | `ready` | `done` |
 | 3D | [WO-ITEM-18-003-D](./work-orders/WO-ITEM-18-003-D.md) | `ready` | `done` |
 | 3E | [WO-ITEM-18-003-E](./work-orders/WO-ITEM-18-003-E.md) | `ready` | `done` |
-| 3F | [WO-ITEM-18-003-F](./work-orders/WO-ITEM-18-003-F.md) | `ready` | `ready` |
+| 3F | [WO-ITEM-18-003-F](./work-orders/WO-ITEM-18-003-F.md) | `ready` | `done` |
 | 4 | [WO-ITEM-18-004](./work-orders/WO-ITEM-18-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-18-005](./work-orders/WO-ITEM-18-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-18-006](./work-orders/WO-ITEM-18-006.md) | `incomplete` | `blocked` |
@@ -74,4 +74,4 @@
 
 `WO-ITEM-18-003-E` 已 `ready / done / accepted`：单条 disabled persist-intent 写入 AtomicStore。focused 5/5，003-A 回归 6/6，001-DISABLE 回归 6/6。不 enable。不得把 003 整页标 ready。
 
-`WO-ITEM-18-003-F` 已 `ready / ready`：单条 enable persist-intent 写入 AtomicStore。不复活 tombstone。不得把 003 整页标 ready。
+`WO-ITEM-18-003-F` 已 `ready / done / accepted`：单条 enable persist-intent 写入 AtomicStore。focused 5/5，003-A 回归 6/6，001-ENABLE 回归 6/6。不复活 tombstone。不得把 003 整页标 ready。

@@ -30,7 +30,7 @@
 
 `WO-ITEM-18-001-ENABLE` 已验收：`disabled → active` persist-intent。不写 Store。不复活 tombstone。不得把 001 / 003 整页标 ready。
 
-`WO-ITEM-18-003-F` 待验收：enable persist-intent 写入 AtomicStore。不复活 tombstone。不得把 003 整页标 ready。
+`WO-ITEM-18-003-F` 已验收：enable persist-intent 写入 AtomicStore。不复活 tombstone。不得把 003 整页标 ready。
 
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 

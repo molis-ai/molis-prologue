@@ -244,7 +244,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-029 Character enable persist-intent store（003-F）
 
-`WO-ITEM-18-003-F` 待验收 Application `persistCharacterEnableV1`：001-ENABLE 后再 AtomicStore CAS。不复活 tombstone。
+`WO-ITEM-18-003-F` 已验收 Application `persistCharacterEnableV1`：001-ENABLE 后再 AtomicStore CAS。不复活 tombstone。
 
 - **Surface：** `packages/sdk/src/character/application/persist-enable.ts#persistCharacterEnableV1`。无 public export。
 - **输入 / 输出：** store + ENABLE 输入（无 current）→ active persistIntent + characterRef + storeRevision。

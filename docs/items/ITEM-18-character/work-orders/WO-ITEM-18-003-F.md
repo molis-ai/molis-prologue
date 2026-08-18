@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-18` / `ACT-ITEM-18-003` 切片 `18-003-F` / `CTR-ITEM-18-029` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Application `persistCharacterEnableV1`：ENABLE → AtomicStore CAS。**不覆盖** `disabled→tombstoned`、catalog、003 整页 |
 | 已完成前置 | `WO-ITEM-18-001-ENABLE` / `WO-ITEM-18-003-A` / `WO-ITEM-18-003-E` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 18-001 / 003 整页 | **out of scope** |
 
 本页关闭 003 leftover 的 **单条 enable 可 durable 半边**。003 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 5/5；003-A 回归 6/6；001-ENABLE 回归 6/6；`ARCHITECTURE_VALID`。003 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -119,4 +121,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 / 003 整页保持 blocked。
+页首已 `ready / done`。001 / 003 整页保持 blocked。

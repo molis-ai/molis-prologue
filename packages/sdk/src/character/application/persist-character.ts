@@ -8,6 +8,7 @@ import type {
 import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
 import type { CharacterDeletePersistIntentV1 } from "../domain/delete-cas.js";
 import type { CharacterDisablePersistIntentV1 } from "../domain/disable-cas.js";
+import type { CharacterEnablePersistIntentV1 } from "../domain/enable-cas.js";
 import {
   intersectAndPrepareCharacterWriteV1,
   type CharacterOwnerCasResultV1,
@@ -26,14 +27,14 @@ export type PersistCharacterWriteResultV1 =
 
 type LastCommandV1 = Readonly<{
   readonly idempotencyKey: string;
-  readonly command: "create" | "update" | "delete" | "disable";
+  readonly command: "create" | "update" | "delete" | "disable" | "enable";
   readonly inputFingerprint: `sha256:${string}`;
 }>;
 
 export type CharacterEntryStoreEnvelopeV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly characterRef: ExactRef<"character">;
-  readonly persistIntent: CharacterPersistIntentV1 | CharacterDeletePersistIntentV1 | CharacterDisablePersistIntentV1;
+  readonly persistIntent: CharacterPersistIntentV1 | CharacterDeletePersistIntentV1 | CharacterDisablePersistIntentV1 | CharacterEnablePersistIntentV1;
   readonly lastCommand: LastCommandV1;
 }>;
 
@@ -172,7 +173,7 @@ function isEnvelope(value: unknown): value is CharacterEntryStoreEnvelopeV1 {
     typeof id === "string" &&
     typeof revision === "number" &&
     typeof key === "string" &&
-    (command === "create" || command === "update" || command === "delete" || command === "disable") &&
+    (command === "create" || command === "update" || command === "delete" || command === "disable" || command === "enable") &&
     typeof inputFingerprint === "string" &&
     FINGERPRINT_PATTERN.test(inputFingerprint)
   );
@@ -291,7 +292,11 @@ export async function persistCharacterWriteV1(input: unknown): Promise<PersistCh
     prepared.inputFingerprint === row.value.lastCommand.inputFingerprint &&
     row.value.lastCommand.idempotencyKey === idempotencyKey
   ) {
-    if (row.value.persistIntent.command === "delete" || row.value.persistIntent.command === "disable") {
+    if (
+      row.value.persistIntent.command === "delete" ||
+      row.value.persistIntent.command === "disable" ||
+      row.value.persistIntent.command === "enable"
+    ) {
       return invalid();
     }
     return okValue(row.value.persistIntent, row.value.characterRef, row.ref.revision);
