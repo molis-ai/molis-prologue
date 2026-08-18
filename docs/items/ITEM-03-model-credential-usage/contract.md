@@ -1560,6 +1560,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-031`。012-K 回归。不要冻 012 整页。
 - **版本：** `1`。改 tag / FRAME 序 / 发明 targetFingerprint / Host consume / 012 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-040 dispatchFingerprint 公式（012-M）
+
+`WO-ITEM-03-012-M` 冻 Domain `computeModelNetworkDispatchFingerprintV1`：按 012.md §4.3 已写死 tag `prologue-model-network-dispatch-v1\0` 与 FRAME 链复算 `dispatchFingerprint`。`dispatchFenceRef` 只校验 ExactRef 形。不实现 fence 产品。不发网。
+
+- **Surface：** `packages/sdk/src/model/domain/network-dispatch-fingerprint.ts#computeModelNetworkDispatchFingerprintV1`。无 public export。
+- **输入 / 输出：** 5 键闭集 → `{schemaVersion:1,dispatchFingerprint}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-032`。012-L 回归。不要冻 012 整页。
+- **版本：** `1`。改 tag / FRAME 序 / fence 产品 / Host execute / 012 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
