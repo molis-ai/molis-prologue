@@ -55,6 +55,10 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-003-A-A` 已编译 issue 五键并对已给 snapshot 比较三元组。不 mint，不写 Host 表。003-A / 12-005 整页仍 blocked。
 
+### 1.1g ACT-ITEM-10-003-A-C inspect/revoke Domain（当前`ready/ready`）
+
+`WO-ITEM-10-003-A-C` 编译 inspect/revoke 信封，并把已给 active snapshot 推成 revoked。不 mint。003-A / 003-A-B 仍 blocked。
+
 ### 1.2b ACT-ITEM-10-002-A inputHash 半边（已验收）
 
 `WO-ITEM-10-002-A` 已按 §4.2 已写死公式算 `inputHash`。不读 snapshot hash，不算 identity/request fingerprint。10-002 整页仍 blocked。

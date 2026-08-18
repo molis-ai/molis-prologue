@@ -15,7 +15,7 @@
 
 ## 0. 当前结论
 
-**不可开始开发整页。** 10-001 已写死：`begin-dispatch` 命令闭集只有 `{kind, effectRef, fenceRef}`，reducer 不认证、不 mint。12-005 `BLOCK-12-005-04` 要的是 Host 在同一 native command 里复验 **current Effect revision + inputHash + fence**。独立切片 [`WO-ITEM-10-003-A-A`](./WO-ITEM-10-003-A-A.md) 已验收 issue 信封 + Domain `assert_active` 比较半边。Host 表 / mint / Port 仍开。任一 Host 产品 blocker 未关都不得把本页或 10-003 标 ready。
+**不可开始开发整页。** 10-001 已写死：`begin-dispatch` 命令闭集只有 `{kind, effectRef, fenceRef}`，reducer 不认证、不 mint。12-005 `BLOCK-12-005-04` 要的是 Host 在同一 native command 里复验 **current Effect revision + inputHash + fence**。独立切片 [`WO-ITEM-10-003-A-A`](./WO-ITEM-10-003-A-A.md) 已验收 issue 信封 + Domain `assert_active` 比较半边。独立切片 [`WO-ITEM-10-003-A-C`](./WO-ITEM-10-003-A-C.md) 领取 inspect/revoke 信封 + Domain revoke 转移。独立切片 [`WO-ITEM-10-003-A-B`](./WO-ITEM-10-003-A-B.md) 写 Host 表 mint / inspect / revoke / private assert 的剩余 I/O blocker。Host 表 / mint / Port 仍开。任一 Host 产品 blocker 未关都不得把本页或 10-003 标 ready。不关 `BLOCK-12-005-04`。
 
 ## 1. 功能与目标
 
@@ -46,7 +46,7 @@
 ```text
 future 10-003 beginDispatch（本页不实现）
 → Host DispatchFencePort.issue({ effectRef, effectRevision, inputHash, idempotencyKey })
-→ ITEM-02 typed bridge + 尚未登记的 dispatch-fence ACL
+→ ITEM-02 typed bridge + 02-019 已冻 dispatch-fence ACL
 → Host-private 表 mint fence ref + bind effect/revision/inputHash
 → 10-001 begin-dispatch 只贴该 ref
 → future 12-005 / 13 native command 内：
@@ -62,7 +62,7 @@ ITEM-10 拥有 fence 语义与 private assert 字段。ITEM-02 拥有 capability
 
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
-| `BLOCK-10-003-A-01` | 没有 `dispatch-fence@1` / 三 command / explicit ACL / internal factory 的 ITEM-02 docs-only 登记。比照 `WO-ITEM-02-016` / `02-018` | ITEM-02 Host topology | **登记半边已由 [`WO-ITEM-02-019`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-019.md) 关闭**。产品半边仍开。本页不得自写 `lib.rs` / ACL，不得把本页标 ready |
+| `BLOCK-10-003-A-01` | 没有 `dispatch-fence@1` / 三 command / explicit ACL / internal factory 的 ITEM-02 docs-only 登记。比照 `WO-ITEM-02-016` / `02-018` | ITEM-02 Host topology | **登记半边已由 [`WO-ITEM-02-019`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-019.md) 关闭**。产品半边仍开（exact union 见 [`003-A-B`](./WO-ITEM-10-003-A-B.md) `BLOCK-10-003-A-B-01`）。本页不得自写 `lib.rs` / ACL，不得把本页标 ready |
 | `BLOCK-10-003-A-02` | Grant / `grantNonceConsumed` 无 accepted source | 后继 10-003 Grant 半边 | **out of scope**。第一刀 fence 行不含 grant 字段 |
 | `BLOCK-10-003-A-03` | `executorRef` / `effect-executor` 不在已验收 Effect record | 10-003 整页 service | **out of scope**。assert 不比较 executor |
 | `BLOCK-10-003-A-04` | 10-003 整页 prepare/adjust/expiry deny/unknown reconcile 未设计 | 10-003 父页 | **out of scope** |
@@ -75,6 +75,18 @@ ITEM-10 拥有 fence 语义与 private assert 字段。ITEM-02 拥有 capability
 ### CTR-ITEM-10-026（candidate）
 
 **Surface：** 未来 internal `DispatchFencePort.issue/inspect/revoke` 与 Rust private `assert_active`。无 public facade。当前不可编码。
+
+**已冻 ITEM-02 字面量（[`WO-ITEM-02-019`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-019.md)，不再是 candidate）：**
+
+| Port 方法 | command | method |
+|---|---|---|
+| `issue` | `plugin:prologue-host\|dispatch_fence_issue_v1` | `dispatchFenceIssue` |
+| `inspect` | `plugin:prologue-host\|dispatch_fence_inspect_v1` | `dispatchFenceInspect` |
+| `revoke` | `plugin:prologue-host\|dispatch_fence_revoke_v1` | `dispatchFenceRevoke` |
+
+Capability=`dispatch-fence@1`。Permission set=`dispatch-fence`。Consumer 显式授权=`prologue-host:dispatch-fence`。Set 只含 `allow-dispatch-fence-issue-v1` / `allow-dispatch-fence-inspect-v1` / `allow-dispatch-fence-revoke-v1`。Factory=`createTauriDispatchFencePort`，不加 `PrologueHost` field。private assert 不是 JS command。accepted 拓扑仍 31/10。
+
+Host 表 mint / inspect / revoke / private assert 的剩余 I/O（retry 表、mint 字面、exact union）见 [`WO-ITEM-10-003-A-B`](./WO-ITEM-10-003-A-B.md)。本页不把那些缺口标成已冻。
 
 **第一刀只绑定：**
 
@@ -136,8 +148,8 @@ interface DispatchFencePort {
 - [x] 写出与 12-008 同构的 mint/lookup/persist/assert 目标
 - [x] 绑定字段只引用 10-001 已有键
 - [x] 列出 ITEM-02 登记与 Grant/executor 为精确 blocker
-- [ ] ITEM-02 docs-only 登记 accepted
-- [ ] 本页才允许改为 `ready / blocked`；产品接线与 10-003 父页仍不得 ready
+- [x] ITEM-02 docs-only 登记 accepted（02-019）；§5 已填 command / ACL 字面量
+- [ ] Host 表 I/O 仍缺 retry 表 / mint 字面 / exact union（见 [`003-A-B`](./WO-ITEM-10-003-A-B.md)）；本页不得改为 `ready / blocked`
 - [ ] 不得把 12-005-04 标关闭，直到本页 **产品** accepted
 
 ## 8. 失败与恢复
@@ -147,7 +159,7 @@ interface DispatchFencePort {
 ## 9. 开工顺序
 
 1. 本页保持 `incomplete / blocked`。
-2. ITEM-02 先冻 dispatch-fence 登记半边（空产品 allowlist）。
-3. 登记 accepted 后，设计 owner 回到本页替换 candidate command/ACL 字面量，再考虑 `ready / blocked`。
+2. ITEM-02 登记半边已由 02-019 关闭；§5 已填字面量。
+3. [`003-A-B`](./WO-ITEM-10-003-A-B.md) 写清 Host 表剩余 I/O blocker。那些缺口关掉之前，不得把本页标 `ready / blocked`。
 4. 10-003 父页仍要补 prepare/adjust/expiry/unknown。fence 表不是完整 ACT-003。
 5. 12-005 只有本页产品 accepted 后才能关 `BLOCK-12-005-04`。
