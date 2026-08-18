@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-006` 切片 `08-006-B` / `CTR-ITEM-08-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `persistAgentBudgetV1`：第二 Atomic kind 的 reserve/commit/release CAS。**不覆盖** loop、03-017、ClockPort、改 002 codec |
 | 已完成前置 | `WO-ITEM-08-001` / `002` / `006-A` `done/accepted`。本刀只读 002 codec 与 006-A reducer，不改它们 |
@@ -21,6 +21,10 @@
 | `02` 004 loop / Model / Tool | **out of scope** |
 | `03` 03-017 public UsageBudget | **out of scope** |
 | `04` 006 / 004 整页 | **out of scope** |
+
+**最终验收。** focused 14/14；006-A 回归 10/10；002 回归 16/16；`git diff --check` 0；`ARCHITECTURE_VALID`。004 / 006 整页仍 `incomplete/blocked`。主 Session 复核 Blocker/P1 未跑。
+
+**已完成。** 不得实现 loop / 03-017 / Host / digest。不得把 006 / 004 整页标 ready。unknown commit 成功且 `accounting=uncertain`；exhausted / extra-key / 无 Run 行 / 无行却无 `initialLedger` / 有行还带 `initialLedger` 写 0。
 
 ## 1. 功能与目标
 
@@ -55,7 +59,7 @@ persistAgentBudgetV1({ store, owner, runRef, command, facts, idempotencyKey, ini
 → CAS 同 codec
 ```
 
-Store envelope 闭集：`{ schemaVersion: 1, runRef, ledger, lastCommand: { idempotencyKey, command } }`。
+Store envelope 闭集：`{ schemaVersion: 1, runRef, ledger, lastCommand: { idempotencyKey, command, accounting } }`。`accounting` 必须随 lastCommand 落盘，同 key replay 才能原样交出 `settled|estimated|uncertain`。
 
 ## 4. 技术逻辑
 
@@ -112,4 +116,4 @@ exhausted / extra-key 不写。不自动 loop。
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。006 / 004 整页保持 blocked。
+页首已 `ready / done`。006 / 004 整页保持 blocked。

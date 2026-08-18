@@ -213,7 +213,7 @@ continueAgentRunV1(input: unknown): Promise<
 - **Surface：** `packages/sdk/src/agent/domain/budget-accounting.ts#transitionAgentBudgetV1`。无 public export。
 - **输入 / 输出：** closed ledger + command + facts → frozen next ledger 与 `accounting`。
 - **稳定错误：** `BUDGET_INVALID`、`BUDGET_EXHAUSTED`。unknown commit 成功且 `accounting=uncertain`。
-- **Mock / 消费方：** focused `FX-ITEM-08-010`。后继 006 persist。
+- **Mock / 消费方：** focused `FX-ITEM-08-010`。后继 006-B persist 已交付。
 - **版本：** `1`。persist/loop 进入本切片为 breaking。
 
 ### CTR-ITEM-08-012 Event domain（007-A）
@@ -248,13 +248,13 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-016 Budget ledger persist（006-B）
 
-`WO-ITEM-08-006-B` 交付 `persistAgentBudgetV1`：第二 Atomic kind 的 reserve/commit/release CAS。不实现 loop 或 03-017。
+`WO-ITEM-08-006-B` 已交付 `persistAgentBudgetV1`：第二 Atomic kind 的 reserve/commit/release CAS。不实现 loop 或 03-017。
 
 - **Surface：** `packages/sdk/src/agent/application/budget-ledger.ts#persistAgentBudgetV1`。无 public export。
-- **输入 / 输出：** store + runRef + command + facts → `{ ledger, accounting, runRef, storeRevision }`。
+- **输入 / 输出：** store + owner + runRef + command + facts + key + 可选 `initialLedger` → `{ ledger, accounting, runRef, storeRevision }`。
 - **稳定错误：** `BUDGET_INVALID`、`BUDGET_EXHAUSTED`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`。
-- **Mock / 消费方：** focused `FX-ITEM-08-003`。后继 004 loop。
-- **版本：** `1`。改 002 codec / 006 整页进入本切片为 breaking。
+- **Mock / 消费方：** focused `FX-ITEM-08-003`。后继 004 loop。不要冻 006 / 004 整页。
+- **版本：** `1`。改 002 codec / 把 `budgetReceiptRef` 写进 Run / 006 整页进入本切片为 breaking。
 
 ### CTR-ITEM-08-014 Subscribe window domain（007-B）
 

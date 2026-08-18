@@ -1,0 +1,329 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-003",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "reserve-initial",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "create",
+        "runId": "run.reserve",
+        "key": "budget-reserve-key",
+        "ledger": "full",
+        "command": {
+          "kind": "reserve",
+          "reservationId": "res.1",
+          "sliceKind": "model-turn",
+          "slice": {
+            "iterations": 1,
+            "inputTokens": 100,
+            "outputTokens": 50,
+            "wallTimeMs": 5000,
+            "costMicrounits": 1000
+          }
+        },
+        "facts": {}
+      },
+      "expected": {
+        "status": "ok",
+        "accounting": "settled",
+        "remaining": {
+          "iterations": 7,
+          "inputTokens": 900,
+          "outputTokens": 950,
+          "wallTimeMs": 55000,
+          "costMicrounits": 9000
+        },
+        "openCount": 1,
+        "storeRevision": 1,
+        "commitCalls": 1,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "reserve-exhausted",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "create",
+        "runId": "run.exhausted",
+        "key": "budget-exhausted-key",
+        "ledger": "exhausted",
+        "command": {
+          "kind": "reserve",
+          "reservationId": "res.1",
+          "sliceKind": "model-turn",
+          "slice": {
+            "iterations": 1,
+            "inputTokens": 100,
+            "outputTokens": 50,
+            "wallTimeMs": 5000,
+            "costMicrounits": 1000
+          }
+        },
+        "facts": {}
+      },
+      "expected": {
+        "status": "error",
+        "code": "BUDGET_EXHAUSTED",
+        "commitCalls": 0,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "commit-known-refund",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "after-reserve",
+        "runId": "run.commit-known",
+        "key": "budget-commit-known-key",
+        "command": {
+          "kind": "commit",
+          "reservationId": "res.1"
+        },
+        "facts": {
+          "usage": {
+            "status": "known",
+            "iterations": 1,
+            "inputTokens": 40,
+            "outputTokens": 20,
+            "wallTimeMs": 1000,
+            "costMicrounits": 200
+          }
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "accounting": "settled",
+        "remaining": {
+          "iterations": 7,
+          "inputTokens": 960,
+          "outputTokens": 980,
+          "wallTimeMs": 59000,
+          "costMicrounits": 9800
+        },
+        "openCount": 0,
+        "storeRevision": 2,
+        "commitCalls": 1,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "commit-unknown-full",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "after-reserve",
+        "runId": "run.commit-unknown",
+        "key": "budget-commit-unknown-key",
+        "command": {
+          "kind": "commit",
+          "reservationId": "res.1"
+        },
+        "facts": {
+          "usage": {
+            "status": "unknown"
+          }
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "accounting": "uncertain",
+        "remaining": {
+          "iterations": 7,
+          "inputTokens": 900,
+          "outputTokens": 950,
+          "wallTimeMs": 55000,
+          "costMicrounits": 9000
+        },
+        "openCount": 0,
+        "storeRevision": 2,
+        "commitCalls": 1,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "release-unused",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "after-reserve",
+        "runId": "run.release",
+        "key": "budget-release-key",
+        "command": {
+          "kind": "release",
+          "reservationId": "res.1"
+        },
+        "facts": {}
+      },
+      "expected": {
+        "status": "ok",
+        "accounting": "settled",
+        "remaining": {
+          "iterations": 8,
+          "inputTokens": 1000,
+          "outputTokens": 1000,
+          "wallTimeMs": 60000,
+          "costMicrounits": 10000
+        },
+        "openCount": 0,
+        "storeRevision": 2,
+        "commitCalls": 1,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "replay-same",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "replay",
+        "runId": "run.replay",
+        "key": "budget-replay-key",
+        "ledger": "full",
+        "command": {
+          "kind": "reserve",
+          "reservationId": "res.1",
+          "sliceKind": "model-turn",
+          "slice": {
+            "iterations": 1,
+            "inputTokens": 100,
+            "outputTokens": 50,
+            "wallTimeMs": 5000,
+            "costMicrounits": 1000
+          }
+        },
+        "facts": {}
+      },
+      "expected": {
+        "status": "ok",
+        "accounting": "settled",
+        "remaining": {
+          "iterations": 7,
+          "inputTokens": 900,
+          "outputTokens": 950,
+          "wallTimeMs": 55000,
+          "costMicrounits": 9000
+        },
+        "openCount": 1,
+        "storeRevision": 1,
+        "commitCalls": 0,
+        "getCalls": 2,
+        "replay": true
+      }
+    },
+    {
+      "id": "conflict-different-command",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "conflict",
+        "runId": "run.conflict",
+        "key": "budget-conflict-key",
+        "command": {
+          "kind": "reserve",
+          "reservationId": "res.2",
+          "sliceKind": "model-turn",
+          "slice": {
+            "iterations": 1,
+            "inputTokens": 100,
+            "outputTokens": 50,
+            "wallTimeMs": 5000,
+            "costMicrounits": 1000
+          }
+        },
+        "facts": {}
+      },
+      "expected": {
+        "status": "error",
+        "code": "IDEMPOTENCY_CONFLICT",
+        "commitCalls": 0,
+        "getCalls": 2
+      }
+    },
+    {
+      "id": "missing-run",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "missing-run",
+        "runId": "run.missing",
+        "key": "budget-missing-run-key",
+        "ledger": "full",
+        "command": {
+          "kind": "reserve",
+          "reservationId": "res.1",
+          "sliceKind": "model-turn",
+          "slice": {
+            "iterations": 1,
+            "inputTokens": 100,
+            "outputTokens": 50,
+            "wallTimeMs": 5000,
+            "costMicrounits": 1000
+          }
+        },
+        "facts": {}
+      },
+      "expected": {
+        "status": "error",
+        "code": "BUDGET_INVALID",
+        "commitCalls": 0,
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "extra-key",
+        "runId": "run.extra",
+        "key": "budget-extra-key",
+        "ledger": "full",
+        "extra": true,
+        "command": {
+          "kind": "reserve",
+          "reservationId": "res.1",
+          "sliceKind": "model-turn",
+          "slice": {
+            "iterations": 1,
+            "inputTokens": 1,
+            "outputTokens": 1,
+            "wallTimeMs": 1000,
+            "costMicrounits": 1
+          }
+        },
+        "facts": {}
+      },
+      "expected": {
+        "status": "error",
+        "code": "BUDGET_INVALID",
+        "commitCalls": 0,
+        "getCalls": 0
+      }
+    },
+    {
+      "id": "initial-ledger-when-present",
+      "operation": "budget-ledger",
+      "input": {
+        "variant": "reinit",
+        "runId": "run.reinit",
+        "key": "budget-reinit-key",
+        "ledger": "full",
+        "command": {
+          "kind": "reserve",
+          "reservationId": "res.2",
+          "sliceKind": "model-turn",
+          "slice": {
+            "iterations": 1,
+            "inputTokens": 100,
+            "outputTokens": 50,
+            "wallTimeMs": 5000,
+            "costMicrounits": 1000
+          }
+        },
+        "facts": {}
+      },
+      "expected": {
+        "status": "error",
+        "code": "BUDGET_INVALID",
+        "commitCalls": 0,
+        "getCalls": 2
+      }
+    }
+  ]
+}
