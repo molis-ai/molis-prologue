@@ -11,12 +11,11 @@
 
 ## 当前结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-10-004-A`](./WO-ITEM-10-004-A.md) 已验收：只 persist/get prepared 行。独立切片 [`WO-ITEM-10-004-B`](./WO-ITEM-10-004-B.md) 已验收：session/operation 索引。独立切片 [`WO-ITEM-10-004-C`](./WO-ITEM-10-004-C.md) 已验收：open Pending persist/get。独立切片 [`WO-ITEM-10-004-D`](./WO-ITEM-10-004-D.md) 已验收：普通三种 kind respond persist/get。独立切片 [`WO-ITEM-10-004-E`](./WO-ITEM-10-004-E.md) 已验收：普通 cancel/expire persist。独立切片 [`WO-ITEM-10-004-F`](./WO-ITEM-10-004-F.md) 已验收：Pending session/operation 索引。独立切片 [`WO-ITEM-10-004-G`](./WO-ITEM-10-004-G.md) 已验收：prepared Effect cancel/deny persist。独立切片 [`WO-ITEM-10-004-H`](./WO-ITEM-10-004-H.md) 已验收：单条 Effect startup class；`authorized` 一律 `re-evaluate`。独立切片 [`WO-ITEM-10-004-I`](./WO-ITEM-10-004-I.md) 已验收：dispatching `require-reconciliation` persist。整页 adjust persist / identity / list / effect_approval respond / authorize persist / pair / settle 仍开。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-10-004-A`](./WO-ITEM-10-004-A.md) 已验收：只 persist/get prepared 行。独立切片 [`WO-ITEM-10-004-B`](./WO-ITEM-10-004-B.md) 已验收：session/operation 索引。独立切片 [`WO-ITEM-10-004-C`](./WO-ITEM-10-004-C.md) 已验收：open Pending persist/get。独立切片 [`WO-ITEM-10-004-D`](./WO-ITEM-10-004-D.md) 已验收：普通三种 kind respond persist/get。独立切片 [`WO-ITEM-10-004-E`](./WO-ITEM-10-004-E.md) 已验收：普通 cancel/expire persist。独立切片 [`WO-ITEM-10-004-F`](./WO-ITEM-10-004-F.md) 已验收：Pending session/operation 索引。独立切片 [`WO-ITEM-10-004-G`](./WO-ITEM-10-004-G.md) 已验收：prepared Effect cancel/deny persist。独立切片 [`WO-ITEM-10-004-H`](./WO-ITEM-10-004-H.md) 已验收：单条 Effect startup class；`authorized` 一律 `re-evaluate`。独立切片 [`WO-ITEM-10-004-I`](./WO-ITEM-10-004-I.md) 已验收：dispatching `require-reconciliation` persist。独立切片 [`WO-ITEM-10-004-J`](./WO-ITEM-10-004-J.md) 已验收：prepared `authorize-by-policy` persist。整页 adjust persist / identity / list / effect_approval respond / pair / settle 仍开。
 
 **仍不得另冻的半边：**
 
-- `authorize-by-policy` persist：12-008 receipt 重启清空。004-H 已写死 class=`re-evaluate`，但本页仍不 persist authorize，也不得另建 JS receipt ledger。
-- 消费 12-008 `inspect` 映射成 command：不是可独立观察的产品行为。
+- 消费 12-008 `inspect` 映射成 command：不是可独立观察的产品行为。004-J 只落 citation，不 inspect Host，不另建 JS receipt ledger。
 - `later` persist：Domain 要求 bound Effect 已是 `awaiting-approval`。004-C 只允许 `effect_approval` 挂在 **prepared** 行上。没有 pair persist 就没有合法 durable `awaiting-approval`。
 - `request-approval` / approval allow-deny-cancel-expire：pair，AtomicStore 只能单行 commit。
 - 全表 scan / list。`require-reconciliation` 单条 persist 见 [`004-I`](./WO-ITEM-10-004-I.md)。
