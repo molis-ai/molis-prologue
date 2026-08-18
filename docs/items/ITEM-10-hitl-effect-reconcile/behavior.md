@@ -51,6 +51,10 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-A` 已交付 prepared 行 CAS + exact-ref get。不算 identity，不 mint Grant。10-004 / 10-003 整页仍 blocked。
 
+### 1.1l ACT-ITEM-10-004-B session 索引（ready）
+
+`WO-ITEM-10-004-B` 页首 `ready/ready`：在 004-A 行旁写 session/operation 索引。不 list。10-004 / 10-003 整页仍 blocked。
+
 ### 1.1b ACT-ITEM-10-003-A Host-private fence candidate（当前`incomplete/blocked`）
 
 `WO-ITEM-10-003-A` 只设计 Host process-private fence 表：mint `dispatch-fence`、inspect/revoke、same-command `assert_active` 比较 `effectRef` / revision / `inputHash`。10-001 `begin-dispatch` 仍只贴 caller ref。shape-only ref 不是权威。ITEM-02 登记与 10-003 整页未关前不得实现 Host 产品。不自动 replay，不关 `BLOCK-12-005-04`。

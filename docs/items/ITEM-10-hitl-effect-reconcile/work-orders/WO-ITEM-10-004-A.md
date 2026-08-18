@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `persistPreparedEffectV1` + `getPreparedEffectV1`。**不覆盖** adjust / expiry / Grant / identity / 10-004 整页 |
 | 已完成前置 | 003-C / 10-001 / 16-E/G 姿势 `done` |
-| 直接后继 | 10-004 / 10-003 整页仍 blocked |
+| 直接后继 | [`004-B`](./WO-ITEM-10-004-B.md)。10-004 / 10-003 整页仍 blocked |
 | 迁移分类 | `适配复用` 003-C + 16 persist/get；vendor copy=`0` |
 
 ## 0. Blockers
