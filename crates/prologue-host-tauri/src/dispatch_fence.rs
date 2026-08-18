@@ -1,10 +1,8 @@
 //! Process-private dispatch-fence authority. AtomicStore rows and
 //! shape-valid refs have no authority.
 //!
-//! Issue/inspect/revoke/assert are consumed by focused tests and future
-//! native commands; they are not registered as JS commands in this slice.
-
-#![allow(dead_code)]
+//! Issue/inspect/revoke/assert are consumed by JS commands and native
+//! same-command assert. Private assert is not a JS command.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -29,7 +27,7 @@ pub(crate) struct FenceFault {
 }
 
 impl FenceFault {
-    const fn new(code: &'static str) -> Self {
+    pub(crate) const fn new(code: &'static str) -> Self {
         Self { code }
     }
 }

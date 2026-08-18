@@ -261,6 +261,9 @@ async function runTauriCase(row: ClockFixtureCase): Promise<void> {
     fileFind: unavailable,
     fileGrep: unavailable,
     fileReadText: unavailable,
+    dispatchFenceInspect: unavailable,
+    dispatchFenceIssue: unavailable,
+    dispatchFenceRevoke: unavailable,
   });
   const host = createTauriHostFactory(Object.freeze({
     createBridge: () => bridge,

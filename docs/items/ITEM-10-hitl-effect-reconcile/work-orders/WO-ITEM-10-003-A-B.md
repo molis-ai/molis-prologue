@@ -154,8 +154,8 @@ assert_active(authority, fenceRefId, expectedEffectRef, expectedEffectRevision, 
 | `BLOCK-10-003-A-B-01` | 02-019 只冻 ID，**未**写出 fence 产品 exact union（对比 02-016 §4.3 / 02-008-B union20）。`lib.rs` / ACL toml / bridge / `dispatch_fence.rs` 路径未委托成 exact list | ITEM-02 产品半边；003-A 领取 | **closed**（[`WO-ITEM-02-020`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-020.md) 已冻 shared 16 条）。本页仍不得写产品 |
 | `BLOCK-10-003-A-B-02` | Host `retry` / `recovery` 表未冻。12-008 `re_evaluate` 是 policy 语义，fence 不能抄 | 003-A Contract | **closed**（[`WO-ITEM-10-003-A-D`](./WO-ITEM-10-003-A-D.md)） |
 | `BLOCK-10-003-A-B-03` | fence `ref.id` mint 字面未冻。只知 CSPRNG、须过 ExactRef id 字符集（无 `/`）、collision 有限次后 `FENCE_UNAVAILABLE` | 本表产品 WO | **closed**（[`WO-ITEM-10-003-A-D`](./WO-ITEM-10-003-A-D.md)） |
-| `BLOCK-10-003-A-01` 产品半边 | 02-019 登记已关；三 JS command / 34/11 仍空 | [`003-A-F`](./WO-ITEM-10-003-A-F.md)（[`02-021`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-021.md) 改委托后） | **表半边由 [`003-A-E`](./WO-ITEM-10-003-A-E.md) 领取**。JS command 改由 003-A-F 领。本页不得写产品 |
-| `BLOCK-12-005-04` | 要的是 fence **产品**（003-A-F）accepted | 12-005 consumer | **保持 open**。本页不关 |
+| `BLOCK-10-003-A-01` 产品半边 | 02-019 登记已关；三 JS command / 34/11 已由 [`003-A-F`](./WO-ITEM-10-003-A-F.md) 关闭 | [`003-A-F`](./WO-ITEM-10-003-A-F.md) | **表半边 A-E；JS command A-F。** 本页不得写产品 |
+| `BLOCK-12-005-04` | fence 表 + JS 产品均已验收 | 12-005 consumer | **closed**（A-E 源 + A-F 产品）。12-005 整页仍 blocked |
 
 Grant / `executorRef` / 10-003 整页 / 10-002 snapshot hash 仍 out of scope。
 

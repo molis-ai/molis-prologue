@@ -18,9 +18,9 @@ fn protocol_fixture_matches_the_closed_command_set() {
         .map(|entry| entry.as_str().expect("string"))
         .collect();
     assert_eq!(observed, full_command_set());
-    assert_eq!(COMMAND_NAMES.len(), 31);
-    assert_eq!(FULL_COMMAND_IDS.len(), 31);
-    assert_eq!(command_set().len(), 31);
+    assert_eq!(COMMAND_NAMES.len(), 34);
+    assert_eq!(FULL_COMMAND_IDS.len(), 34);
+    assert_eq!(command_set().len(), 34);
     let defaults: Vec<&str> = fixture["defaultCommands"]
         .as_array()
         .expect("default commands")

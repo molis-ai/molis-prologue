@@ -26,6 +26,11 @@ const KNOWN_CAPABILITY_COMMANDS = Object.freeze({
   "clock.monotonic@1": Object.freeze([
     "plugin:prologue-host|clock_sample_v1",
   ]),
+  "dispatch-fence@1": Object.freeze([
+    "plugin:prologue-host|dispatch_fence_inspect_v1",
+    "plugin:prologue-host|dispatch_fence_issue_v1",
+    "plugin:prologue-host|dispatch_fence_revoke_v1",
+  ]),
   "file-read@1": Object.freeze([
     "plugin:prologue-host|file_find_v1",
     "plugin:prologue-host|file_grep_v1",

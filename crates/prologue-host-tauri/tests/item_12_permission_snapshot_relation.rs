@@ -92,8 +92,8 @@ fn app_with(commands: &[&str]) -> (tauri::App<MockRuntime>, tauri::WebviewWindow
 
 #[test]
 fn topology_is_exact_27_9_and_relation_acl_is_disjoint() {
-    assert_eq!(COMMAND_NAMES.len(), 31);
-    assert_eq!(FULL_COMMAND_IDS.len(), 31);
+    assert_eq!(COMMAND_NAMES.len(), 34);
+    assert_eq!(FULL_COMMAND_IDS.len(), 34);
     assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
     for command in RELATION_COMMANDS {
         assert!(FULL_COMMAND_IDS.contains(&command));

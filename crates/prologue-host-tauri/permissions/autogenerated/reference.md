@@ -127,6 +127,84 @@ Denies the clock_sample_v1 command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host:allow-dispatch-fence-inspect-v1`
+
+</td>
+<td>
+
+Enables the dispatch_fence_inspect_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-dispatch-fence-inspect-v1`
+
+</td>
+<td>
+
+Denies the dispatch_fence_inspect_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-dispatch-fence-issue-v1`
+
+</td>
+<td>
+
+Enables the dispatch_fence_issue_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-dispatch-fence-issue-v1`
+
+</td>
+<td>
+
+Denies the dispatch_fence_issue_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-dispatch-fence-revoke-v1`
+
+</td>
+<td>
+
+Enables the dispatch_fence_revoke_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-dispatch-fence-revoke-v1`
+
+</td>
+<td>
+
+Denies the dispatch_fence_revoke_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-file-find-v1`
 
 </td>
@@ -835,6 +913,19 @@ Denies the secure_write_v1 command without any pre-configured scope.
 <td>
 
 Accepted Host transport allow list
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:dispatch-fence`
+
+</td>
+<td>
+
+Explicit dispatch-fence issue/inspect/revoke commands
 
 </td>
 </tr>

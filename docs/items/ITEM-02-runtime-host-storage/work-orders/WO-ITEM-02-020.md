@@ -1,6 +1,6 @@
 # WO-ITEM-02-020 — Host Dispatch Fence Exact File Union
 
-> 本页是 docs-only：把 [`WO-ITEM-02-019`](./WO-ITEM-02-019.md) 已冻的三 command 收成 02-016 §4.3 同构的 **exact file union**，关闭 [`WO-ITEM-10-003-A-B`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-B.md) `BLOCK-10-003-A-B-01`。本页不写产品、不 mint、不发明 retry / mint 字面。不得把 10-003-A / 12-005 / 03-012 / 07-009 标 ready。accepted 拓扑仍是 31/10。
+> 本页是 docs-only：把 [`WO-ITEM-02-019`](./WO-ITEM-02-019.md) 已冻的三 command 收成 02-016 §4.3 同构的 **exact file union**，关闭 [`WO-ITEM-10-003-A-B`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-B.md) `BLOCK-10-003-A-B-01`。本页不写产品、不 mint、不发明 retry / mint 字面。不得把 10-003-A / 12-005 / 03-012 / 07-009 标 ready。accepted 拓扑现为 34/11（003-A-F）。
 
 | 项目 | 值 |
 |---|---|

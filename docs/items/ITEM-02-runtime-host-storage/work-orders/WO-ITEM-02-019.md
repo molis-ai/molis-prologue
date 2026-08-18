@@ -1,6 +1,6 @@
 # WO-ITEM-02-019 — Host Dispatch Fence Topology Delegation
 
-> 本页是 docs-only owner registration：冻结 additive optional dispatch-fence topology 字面量。一次产品实现最初委托 [`WO-ITEM-10-003-A`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A.md)；领取权已由 [`WO-ITEM-02-021`](./WO-ITEM-02-021.md) 改委托给 [`WO-ITEM-10-003-A-F`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-F.md)。本页不写产品、不 mint fence、不把 10-003-A / 10-003 / 12-005 标 ready。accepted 拓扑在 003-A-F 产品 accepted 前仍是 31/10。
+> 本页是 docs-only owner registration：冻结 additive optional dispatch-fence topology 字面量。一次产品实现最初委托 [`WO-ITEM-10-003-A`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A.md)；领取权已由 [`WO-ITEM-02-021`](./WO-ITEM-02-021.md) 改委托给 [`WO-ITEM-10-003-A-F`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-F.md)。本页不写产品、不 mint fence、不把 10-003-A / 10-003 / 12-005 标 ready。accepted 拓扑现为 34/11（003-A-F 已验收）。
 
 | 项目 | 值 |
 |---|---|
@@ -61,7 +61,7 @@ Capability ID 固定为 `dispatch-fence@1`。三命令必须与 10-003-A Port 1:
 
 Permission set identifier 固定为 `dispatch-fence`。Consumer 显式授权字符串固定为 `prologue-host:dispatch-fence`。其 set 只含三个 `allow-dispatch-fence-issue-v1` / `allow-dispatch-fence-inspect-v1` / `allow-dispatch-fence-revoke-v1`。未授权时 Tauri ACL 在 handler / mint 前拒绝。
 
-accepted topology 仍 31/10。未来 10-003-A-F 产品 accepted 后目标才是 34/11；在该产品 WO accepted 前，任何文档不得把 34/11 写成 accepted。003-A 父页保持 `incomplete/blocked`。
+accepted topology 现为 **34/11**（[`WO-ITEM-10-003-A-F`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-F.md) 已验收）。003-A 父页保持 `incomplete/blocked`。
 
 ### 4.2 Disjoint 不变量（现在就生效）
 

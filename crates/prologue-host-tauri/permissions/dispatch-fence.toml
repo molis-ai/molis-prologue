@@ -1,0 +1,8 @@
+[[set]]
+identifier = "dispatch-fence"
+description = "Explicit dispatch-fence issue/inspect/revoke commands"
+permissions = [
+  "allow-dispatch-fence-issue-v1",
+  "allow-dispatch-fence-inspect-v1",
+  "allow-dispatch-fence-revoke-v1",
+]

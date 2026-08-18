@@ -339,7 +339,12 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-034 JS Port + 三 dispatch-fence command（003-A-F）
 
-`WO-ITEM-10-003-A-F` 页首 `ready/ready`：`createTauriDispatchFencePort` + 三 typed command。无 `PrologueHost` field。无第四 JS command。accepted 拓扑在本页产品 accepted 后才是 34/11。详见 [`WO-ITEM-10-003-A-F`](./work-orders/WO-ITEM-10-003-A-F.md)。
+`WO-ITEM-10-003-A-F` 已验收：`createTauriDispatchFencePort` + 三 typed command。无 `PrologueHost` field。无第四 JS command。accepted 拓扑现为 34/11。
+
+- **Surface：** `packages/sdk/src/host/tauri/dispatch-fence.ts#createTauriDispatchFencePort` + `DispatchFencePort`。无 public export。
+- **稳定错误：** 八码 + 003-A-D retry 表 + existing `HOST_*`。
+- **Mock / 消费方：** focused `FX-ITEM-10-011`。不要冻 003-A / 12-005 整页。
+- **版本：** `1`。第四 command / Host field / 发明 digest 为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 

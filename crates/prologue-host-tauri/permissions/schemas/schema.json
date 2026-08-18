@@ -349,6 +349,42 @@
           "markdownDescription": "Denies the clock_sample_v1 command without any pre-configured scope."
         },
         {
+          "description": "Enables the dispatch_fence_inspect_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dispatch-fence-inspect-v1",
+          "markdownDescription": "Enables the dispatch_fence_inspect_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dispatch_fence_inspect_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dispatch-fence-inspect-v1",
+          "markdownDescription": "Denies the dispatch_fence_inspect_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dispatch_fence_issue_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dispatch-fence-issue-v1",
+          "markdownDescription": "Enables the dispatch_fence_issue_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dispatch_fence_issue_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dispatch-fence-issue-v1",
+          "markdownDescription": "Denies the dispatch_fence_issue_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dispatch_fence_revoke_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dispatch-fence-revoke-v1",
+          "markdownDescription": "Enables the dispatch_fence_revoke_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dispatch_fence_revoke_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dispatch-fence-revoke-v1",
+          "markdownDescription": "Denies the dispatch_fence_revoke_v1 command without any pre-configured scope."
+        },
+        {
           "description": "Enables the file_find_v1 command without any pre-configured scope.",
           "type": "string",
           "const": "allow-file-find-v1",
@@ -677,6 +713,12 @@
           "type": "string",
           "const": "default",
           "markdownDescription": "Accepted Host transport allow list\n#### This permission set includes:\n\n- `allow-atomic-commit-v1`\n- `allow-atomic-get-v1`\n- `allow-atomic-list-v1`\n- `allow-clock-sample-v1`\n- `allow-handshake-v1`\n- `allow-journal-append-v1`\n- `allow-journal-read-v1`\n- `allow-lease-acquire-v1`\n- `allow-lease-release-v1`\n- `allow-lease-renew-v1`\n- `allow-schema-apply-v1`\n- `allow-schema-inspect-v1`\n- `allow-secure-authorize-use-v1`\n- `allow-secure-destroy-v1`\n- `allow-secure-provision-key-scope-v1`\n- `allow-secure-write-v1`"
+        },
+        {
+          "description": "Explicit dispatch-fence issue/inspect/revoke commands\n#### This permission set includes:\n\n- `allow-dispatch-fence-issue-v1`\n- `allow-dispatch-fence-inspect-v1`\n- `allow-dispatch-fence-revoke-v1`",
+          "type": "string",
+          "const": "dispatch-fence",
+          "markdownDescription": "Explicit dispatch-fence issue/inspect/revoke commands\n#### This permission set includes:\n\n- `allow-dispatch-fence-issue-v1`\n- `allow-dispatch-fence-inspect-v1`\n- `allow-dispatch-fence-revoke-v1`"
         },
         {
           "description": "Explicit file-read list/find/grep/readText commands\n#### This permission set includes:\n\n- `allow-file-find-v1`\n- `allow-file-grep-v1`\n- `allow-file-list-v1`\n- `allow-file-read-text-v1`",

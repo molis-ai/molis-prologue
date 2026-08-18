@@ -61,7 +61,7 @@
 
 `WO-ITEM-02-020` 已 `ready / done / accepted`：docs-only fence 产品 exact 16-file union。不写 toml / `lib.rs`，不发明 mint / retry 字面。`ARCHITECTURE_VALID`。关闭 `BLOCK-10-003-A-B-01`。不得把 10-003-A / 12-005 标 ready。
 
-`WO-ITEM-02-021` 已 `ready / done / accepted`：docs-only 把 02-020 16 条领取权从 003-A 父页改委托给 `WO-ITEM-10-003-A-F`。不写产品。accepted 拓扑仍 31/10。不得把 10-003-A / 12-005 标 ready。
+`WO-ITEM-02-021` 已 `ready / done / accepted`：docs-only 把 02-020 16 条领取权从 003-A 父页改委托给 `WO-ITEM-10-003-A-F`。`10-003-A-F` 已验收，accepted 拓扑现为 34/11。不得把 10-003-A / 12-005 标 ready。
 
 `WO-ITEM-02-015` 已 `done/accepted`：在不改 `write()` `absent→active` 的前提下追加 unpublished `beginStage` / `inspectStage` / `publish` / `listUnpublished`。第一刀 JS Port + Memory + FaultHost pass-through + Tauri `HOST_COMMAND_MISSING`。focused 6/6，SecureContent/key-scope/Memory/honesty/FaultHost/Tauri 回归绿。fresh review Blocker/P1=`0/0`。关闭 ITEM-27 `BLOCK-27-004-02`；不加 Host command。
 

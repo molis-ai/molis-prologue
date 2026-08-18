@@ -188,6 +188,9 @@ where
             file_find_v1,
             file_grep_v1,
             file_read_text_v1,
+            dispatch_fence_inspect_v1,
+            dispatch_fence_issue_v1,
+            dispatch_fence_revoke_v1,
         ])
         .build()
 }
@@ -661,6 +664,45 @@ fn file_read_text_v1<R: tauri::Runtime>(
     )
 }
 
+#[tauri::command]
+fn dispatch_fence_inspect_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_dispatch_fence(&state, webview.label(), &payload, "inspect"),
+    )
+}
+
+#[tauri::command]
+fn dispatch_fence_issue_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_dispatch_fence(&state, webview.label(), &payload, "issue"),
+    )
+}
+
+#[tauri::command]
+fn dispatch_fence_revoke_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_dispatch_fence(&state, webview.label(), &payload, "revoke"),
+    )
+}
+
 fn command(schema_version: u8, outcome: Result<Value, WireFault>) -> Value {
     if schema_version != WIRE_SCHEMA_VERSION {
         err(WireFault::new("HOST_RESPONSE_INVALID"))
@@ -714,6 +756,10 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         "POLICY_RECEIPT_UNAVAILABLE" | "POLICY_RECEIPT_PROTOCOL_INVALID" => {
             ("after_restart", "reopen_runtime")
         }
+        "FENCE_INPUT_INVALID" | "FENCE_NOT_FOUND" | "FENCE_REVOKED" | "FENCE_MISMATCH"
+        | "FENCE_IDEMPOTENCY_CONFLICT" => ("never", "fix_input"),
+        "FENCE_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
+        "FENCE_UNAVAILABLE" | "FENCE_PROTOCOL_INVALID" => ("after_restart", "reopen_runtime"),
         "FILE_INPUT_INVALID" | "FILE_CURSOR_INVALID" => ("never", "fix_input"),
         "FILE_POLICY_DENIED" | "FILE_TOO_LARGE" | "PATH_OUTSIDE_ROOT" | "PATH_UNSUPPORTED_TYPE" => {
             ("never", "none")
@@ -773,6 +819,29 @@ fn root_fault(fault: RootFault) -> WireFault {
 
 fn receipt_fault(fault: policy_receipt::ReceiptFault) -> WireFault {
     WireFault::new(fault.code)
+}
+
+fn fence_fault(fault: dispatch_fence::FenceFault) -> WireFault {
+    WireFault::new(fault.code)
+}
+
+fn handle_dispatch_fence(
+    state: &HostState,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+) -> Result<Value, WireFault> {
+    let authority = state
+        .dispatch_fences
+        .authority_for(transport_id)
+        .map_err(fence_fault)?;
+    match operation {
+        "issue" => state.dispatch_fences.issue(&authority, payload),
+        "inspect" => state.dispatch_fences.inspect(&authority, payload),
+        "revoke" => state.dispatch_fences.revoke(&authority, payload),
+        _ => Err(dispatch_fence::FenceFault::new("FENCE_PROTOCOL_INVALID")),
+    }
+    .map_err(fence_fault)
 }
 
 fn handle_policy_receipt(

@@ -29,9 +29,11 @@ const HASH: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 const OTHER_HASH: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 #[test]
-fn accepted_command_count_stays_thirty_one() {
-    assert_eq!(COMMAND_NAMES.len(), 31);
-    assert!(!COMMAND_NAMES.iter().any(|name| name.contains("dispatch_fence")));
+fn accepted_command_count_is_thirty_four() {
+    assert_eq!(COMMAND_NAMES.len(), 34);
+    assert!(COMMAND_NAMES.contains(&"dispatch_fence_inspect_v1"));
+    assert!(COMMAND_NAMES.contains(&"dispatch_fence_issue_v1"));
+    assert!(COMMAND_NAMES.contains(&"dispatch_fence_revoke_v1"));
 }
 
 #[test]

@@ -63,7 +63,7 @@ Capability ID 固定为 `host-sandbox@1`。四命令必须与 `HostSandboxPort` 
 
 Permission set identifier 固定为 `host-sandbox`。Consumer 显式授权字符串固定为 `prologue-host:host-sandbox`。其 set 只含四个 `allow-host-sandbox-capabilities-v1` / `allow-host-sandbox-apply-v1` / `allow-host-sandbox-assert-v1` / `allow-host-sandbox-revoke-v1`。未授权时 Tauri ACL 在 handler / lease 前拒绝。
 
-accepted topology 仍 31/10。未来 12-005 产品 accepted 后目标才是 35/11；在该产品 WO accepted 前，任何文档不得把 35/11 写成 accepted。
+accepted topology 现为 34/11（003-A-F）。未来 12-005 产品 accepted 后目标才是 38/12；在该产品 WO accepted 前，任何文档不得把 38/12 写成 accepted。
 
 ### 4.2 Disjoint 不变量（现在就生效）
 

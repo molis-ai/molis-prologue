@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-003` 切片 `10-003-A-F` / `CTR-ITEM-10-034` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | JS Port + 02-020 16 条 + 三 handler。**不覆盖** Grant / `executorRef` / 10-003 整页 / 12-005 lease |
 | 已完成前置 | 003-A-A/C/D/E `done`；02-019/020/021 `done` |
@@ -22,6 +22,8 @@
 | `03` Grant / `executorRef` / digest | **out of scope** |
 
 本页关闭 003-A 的 **JS Port + 三 command 半边**。不把 003-A 标 ready。
+
+**最终验收：`ACCEPT`。** focused TS 9/9；003-A-A/C 回归 17/17；adapter 14/14；Rust fence 6/6；plugin 8/8；protocol 3/3；`ARCHITECTURE_VALID`。accepted 拓扑现为 **34/11**。003-A / 12-005 / 10-003 整页仍 blocked。
 
 ## 1. 功能与目标
 
