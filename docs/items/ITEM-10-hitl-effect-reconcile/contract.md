@@ -357,7 +357,12 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-036 Effect session/operation 索引（004-B）
 
-`WO-ITEM-10-004-B` 页首 `ready/ready`：`persistEffectSessionIndexV1` + `getEffectSessionIndexV1`。refs 只从 004-A 行拷贝。不 list。详见 [`WO-ITEM-10-004-B`](./work-orders/WO-ITEM-10-004-B.md)。
+`WO-ITEM-10-004-B` 已验收：`persistEffectSessionIndexV1` + `getEffectSessionIndexV1`。refs 只从 004-A 行拷贝。不 list。
+
+- **Surface：** `packages/sdk/src/agent/application/persist-effect-session-index.ts` 与 `get-effect-session-index.ts`。无 public export。
+- **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_ALREADY_EXISTS`、`IDEMPOTENCY_CONFLICT`、`EFFECT_STALE_REVISION`。
+- **Mock / 消费方：** focused `FX-ITEM-10-013`。不要冻 10-004 整页，不要冻 list。
+- **版本：** `1`。list / 换绑 session 进入本切片为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 

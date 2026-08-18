@@ -51,9 +51,9 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-A` 已交付 prepared 行 CAS + exact-ref get。不算 identity，不 mint Grant。10-004 / 10-003 整页仍 blocked。
 
-### 1.1l ACT-ITEM-10-004-B session 索引（ready）
+### 1.1l ACT-ITEM-10-004-B session 索引（已验收）
 
-`WO-ITEM-10-004-B` 页首 `ready/ready`：在 004-A 行旁写 session/operation 索引。不 list。10-004 / 10-003 整页仍 blocked。
+`WO-ITEM-10-004-B` 已交付 session/operation 索引 persist + get。refs 只从 004-A 行拷贝。不 list。10-004 / 10-003 整页仍 blocked。
 
 ### 1.1b ACT-ITEM-10-003-A Host-private fence candidate（当前`incomplete/blocked`）
 

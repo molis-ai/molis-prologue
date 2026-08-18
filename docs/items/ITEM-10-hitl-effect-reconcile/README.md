@@ -29,7 +29,7 @@
 | 3C | [WO-ITEM-10-003-C](./work-orders/WO-ITEM-10-003-C.md) | `ready` | `done` |
 | 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `incomplete` | `blocked` |
 | 4A | [WO-ITEM-10-004-A](./work-orders/WO-ITEM-10-004-A.md) | `ready` | `done` |
-| 4B | [WO-ITEM-10-004-B](./work-orders/WO-ITEM-10-004-B.md) | `ready` | `ready` |
+| 4B | [WO-ITEM-10-004-B](./work-orders/WO-ITEM-10-004-B.md) | `ready` | `done` |
 | 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `incomplete` | `blocked` |
@@ -64,6 +64,6 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-004-A` 已 `ready / done / accepted`：prepared Effect persist + exact-ref get。focused 4/4，003-C 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-012`。不得把 10-004 / 10-003 整页标 ready。
 
-`WO-ITEM-10-004-B` 页首 `ready / ready`：Effect session/operation 索引 persist + get。refs 只从 004-A 行拷贝。不得 list。不得把 10-004 / 10-003 / 007 / 008 / 03-012 整页标 ready。
+`WO-ITEM-10-004-B` 已 `ready / done / accepted`：Effect session/operation 索引 persist + get。refs 只从 004-A 行拷贝。focused 5/5，004-A 回归 4/4，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-013`。不得 list。不得把 10-004 / 10-003 / 007 / 008 / 03-012 整页标 ready。
 
 `WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 10-002 / 12-005 整页标 ready。
