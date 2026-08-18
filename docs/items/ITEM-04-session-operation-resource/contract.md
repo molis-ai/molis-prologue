@@ -1518,6 +1518,8 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-073 | Session directory lastActivity max（012-F） | session + ops + events 取 max | `SESSION_INVALID` | focused `FX-ITEM-04-083` | `1`；改 max 语义 / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-074 | Session directory P0 filter 拒绝（012-G） | own `tagsAny`/`favorite` → unsupported | `SESSION_FILTER_UNSUPPORTED`、`SESSION_INVALID` | focused `FX-ITEM-04-084` | `1`；空数组/false 当忽略 / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-075 | Session directory sort 主字段（012-H） | `updated_desc`/`created_desc` → primary + descending | `SESSION_INVALID` | focused `FX-ITEM-04-085` | `1`；改 primary 名 / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-076 | Session directory cursor logical V1（012-I） | 九键闭集 → 冻结同形 | `SESSION_INVALID` | focused `FX-ITEM-04-086` | `1`；改九键 / JS HMAC / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-077 | Session directory P0 query 规范化（012-J） | 先 012-G 再 012-H；缺省 states 三字面 | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED` | focused `FX-ITEM-04-087` | `1`；发明 queryDigest / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1988,6 +1990,26 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-077 Session directory P0 query 规范化（012-J）
+
+`WO-ITEM-04-012-J` 领取 Domain `compileSessionDirectoryQueryV1`。先 012-G 再 012-H。缺省 `states` 为 `active/archived/purging`。不发明 `queryDigest`。
+
+- **Surface：** Domain `compileSessionDirectoryQueryV1`。无 public export。
+- **输入 / 输出：** 规范化 query。`favorite`/`tagsAny` → `SESSION_FILTER_UNSUPPORTED`。其它非法 → `SESSION_INVALID`。
+- **稳定错误：** `SESSION_INVALID` | `SESSION_FILTER_UNSUPPORTED`。
+- **Mock / 消费方：** focused `FX-ITEM-04-087`。后继 list。不得当 queryDigest/list 已通。
+- **版本：** `1`。发明 queryDigest / 标 012-A ready 为 breaking。
+
+### CTR-ITEM-04-076 Session directory cursor logical V1（012-I）
+
+`WO-ITEM-04-012-I` 交付 Domain `compileSessionDirectoryCursorLogicalV1`。九键闭集经 012-H 校验 `sort` 后冻结同形。不 HMAC、不编 token。
+
+- **Surface：** `packages/sdk/src/session/domain/session-directory-cursor-logical.ts#compileSessionDirectoryCursorLogicalV1`。无 public export。
+- **输入 / 输出：** 九键 → 冻结同形。其它 → `SESSION_INVALID`。
+- **稳定错误：** 仅 `SESSION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-086`。后继 native token。不得当 HMAC/list 已通。
+- **版本：** `1`。改九键 / 在 JS 做 HMAC / 标 012-A ready 为 breaking。
 
 ### CTR-ITEM-04-075 Session directory sort 主字段（012-H）
 
