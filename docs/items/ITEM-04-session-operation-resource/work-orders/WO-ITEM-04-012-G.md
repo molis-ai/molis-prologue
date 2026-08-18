@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-G` / `CTR-ITEM-04-074` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `classifySessionDirectoryP0FilterV1`。**不覆盖** list/cursor/012-B metadata、012-A 整页 |
 | 已完成前置 | 012-A §4.2 字面；012-F lastActivity 公式 |
@@ -111,8 +111,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] own `tagsAny`/`favorite` 一律 `SESSION_FILTER_UNSUPPORTED`
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] own `tagsAny`/`favorite` 一律 `SESSION_FILTER_UNSUPPORTED`
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT-WITH-P2`。** 独立复核 fresh explore：Blocker/P1=`0`。补 `not-array` 后 focused 8/8；012-F 回归 8/8；allowlist tsc 0；`ARCHITECTURE_VALID`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 

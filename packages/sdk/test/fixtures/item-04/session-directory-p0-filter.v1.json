@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-084",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "absent",
+      "input": { "schemaVersion": 1, "sort": "updated_desc", "limit": 20 },
+      "expected": { "status": "ok", "unsupported": false }
+    },
+    {
+      "id": "favorite-false",
+      "input": { "schemaVersion": 1, "favorite": false },
+      "expected": { "status": "error", "code": "SESSION_FILTER_UNSUPPORTED" }
+    },
+    {
+      "id": "tags-empty",
+      "input": { "schemaVersion": 1, "tagsAny": [] },
+      "expected": { "status": "error", "code": "SESSION_FILTER_UNSUPPORTED" }
+    },
+    {
+      "id": "both",
+      "input": { "schemaVersion": 1, "favorite": true, "tagsAny": ["a"] },
+      "expected": { "status": "error", "code": "SESSION_FILTER_UNSUPPORTED" }
+    },
+    {
+      "id": "not-object",
+      "input": null,
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    },
+    {
+      "id": "not-array",
+      "input": [],
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    }
+  ]
+}
