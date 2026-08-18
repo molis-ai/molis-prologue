@@ -29,4 +29,6 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO-002-A已`done/accepted`，交付唯一callable descriptor-safe canonical bytes seam，故`BLOCK-10-002-01`关闭；Architecture §9要求的permission snapshot hash仍无accepted durable aggregate/value/source/version/ref relation，`BLOCK-10-002-02`继续阻塞。本轮已冻结候选边界：Effect identity遵循Architecture七个字段；Effect ref/revision、effect class与expiry属于另一个request fingerprint，不属于identity。迁移分类=`借鉴`、vendor copy=`0`；ITEM-12 owner seam accepted前不得实现ref-as-hash或自签permission digest。
 
-`WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：缺 ITEM-02 docs-only 拓扑登记。不签发产品、不关 `BLOCK-12-005-04`。不得把 10-003 / 10-002 / 12-005 整页标 ready。
+`WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：10-002 hash、Grant、fence 产品与 10-004 ledger 仍开。不得把本页标 ready。
+
+`WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 10-002 / 12-005 整页标 ready。

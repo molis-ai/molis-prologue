@@ -17,6 +17,8 @@
 
 001-J 后三句合同纠偏已写入 CTR-ITEM-19-022：content 收回 Memory 自有闭集；`inputFingerprint` 由 Memory 自有公式计算（不等 10-002，不含 permission snapshot hash）；list cursor 复述 ITEM-06 Host token 往返，query cursor 归 ACT-004。独立切片 [`WO-ITEM-19-001-INPUT`](./WO-ITEM-19-001-INPUT.md) 已验收：同一 WO 内实现 content 闭集与 create/update fingerprint。独立切片 [`WO-ITEM-19-001-OWNER`](./WO-ITEM-19-001-OWNER.md) 已验收：owner 求交 + CAS + persist-intent 装配。独立切片 [`WO-ITEM-19-001-DELETE`](./WO-ITEM-19-001-DELETE.md) 已验收：单条 delete → tombstone persist-intent。**本页仍 `incomplete/blocked`，不得标 ready。不得冻 `001-K`。** Host 写入 / purge / cursor 仍开。10-002 / 08-004 不得借本页标 ready。
 
+最小 I/O 纠偏（不可冻）：`MemoryScopeDeletePrepareInput` 仍缺 `previewDigest` tag/预像、`expectedScopeRevision` 行、`deadlineAt` Clock 与 prepare/commit 两阶段。list `scope/states` 过滤会拆坏 003-C Host 窗口。`queryFingerprint` 归 ACT-004。禁止发明 digest。不得冻 scope-delete / purge preview。
+
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标

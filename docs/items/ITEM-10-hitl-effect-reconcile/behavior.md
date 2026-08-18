@@ -35,6 +35,10 @@ prepared Effect进入awaiting时，Application提供revision-1 open effect_appro
 
 decoder/projector先做plain closed descriptor preflight，再调用accepted ref validator；capability/effect-class按CTR-004/X-01冻结literal做本record closed membership，不import Policy Domain或复制classifier。extra/missing/symbol/inherited/accessor/class/null-prototype/sparse array/throwing或revoked Proxy均closed error，getter读取0次。输出fresh recursively frozen且不alias input；Pending projection只有optionIds和原expiresAt string，不含selectedValue/text/adjust canonical input；Effect record逐值保留optional expiresAt，projection仍不增加CTR-004字段；safe output也不含raw option label、path、secret或dependency cause。
 
+### 1.1c ACT-ITEM-10-003 prepare/adjust/expiry candidate（当前`incomplete/blocked`）
+
+`WO-ITEM-10-003` 父页只设计 application 控制顺序：prepare 必须经 10-002 算 `inputHash`；adjust 必须把 10-001 intent 与新 hash 一次 atomic commit，旧 grant 失效；awaiting expiry 固定 Pending=`expired` + Effect=`denied(approval-expired)`，不得自动 reprepare；unknown 固定 `reconciliation-required` 且 executor=0。不实现 service，不关 10-002 / 003-A 产品。
+
 ### 1.1b ACT-ITEM-10-003-A Host-private fence candidate（当前`incomplete/blocked`）
 
 `WO-ITEM-10-003-A` 只设计 Host process-private fence 表：mint `dispatch-fence`、inspect/revoke、same-command `assert_active` 比较 `effectRef` / revision / `inputHash`。10-001 `begin-dispatch` 仍只贴 caller ref。shape-only ref 不是权威。ITEM-02 登记与 10-003 整页未关前不得实现。不自动 replay，不关 `BLOCK-12-005-04`。
