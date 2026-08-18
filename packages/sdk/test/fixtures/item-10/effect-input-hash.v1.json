@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-005",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-object",
+      "operation": "effect-input-hash",
+      "input": {
+        "schemaVersion": 1,
+        "canonicalInput": { "kind": "tool", "name": "read" }
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "effect-input-hash",
+      "input": {
+        "schemaVersion": 1,
+        "canonicalInput": { "kind": "tool" },
+        "latest": true
+      },
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "snapshot-hash-forbidden",
+      "operation": "effect-input-hash",
+      "input": {
+        "schemaVersion": 1,
+        "canonicalInput": { "kind": "tool" },
+        "permissionSnapshotHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    }
+  ]
+}

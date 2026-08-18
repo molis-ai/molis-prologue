@@ -1,6 +1,6 @@
 # WO-ITEM-10-002 Effect identity / request fingerprint readiness
 
-> 本Work Order已完成current-byte readiness调查并冻结候选边界，但 `BLOCK-10-002-02` 尚未accepted；本页不构成整页开发授权。独立切片 [`WO-ITEM-10-002-A`](./WO-ITEM-10-002-A.md) 已冻 `ready/ready`：只算 §4.2 `inputHash`。**不得把本页标 ready。**
+> 本Work Order已完成current-byte readiness调查并冻结候选边界，但 `BLOCK-10-002-02` 尚未accepted；本页不构成整页开发授权。独立切片 [`WO-ITEM-10-002-A`](./WO-ITEM-10-002-A.md) 已验收：只算 §4.2 `inputHash`。**不得把本页标 ready。**
 
 | 项目 | 值 |
 |---|---|

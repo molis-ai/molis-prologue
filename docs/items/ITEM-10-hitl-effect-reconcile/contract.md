@@ -260,7 +260,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-027 Effect canonical inputHash（002-A）
 
-`WO-ITEM-10-002-A` 冻 kernel `computeEffectCanonicalInputHashV1`：按 10-002 §4.2 已写死 tag `prologue-effect-canonical-input-v1\0`，对 `canonicalInput` 做 JCS + FRAME。不读 permission snapshot hash。不算 identity/request fingerprint。
+`WO-ITEM-10-002-A` 已验收 kernel `computeEffectCanonicalInputHashV1`：按 10-002 §4.2 已写死 tag `prologue-effect-canonical-input-v1\0`，对 `canonicalInput` 做 JCS + FRAME。不读 permission snapshot hash。不算 identity/request fingerprint。已关闭 10-002 inputHash 公式半边。
 
 - **Surface：** `packages/sdk/src/kernel/effect-identity.ts#computeEffectCanonicalInputHashV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion,canonicalInput}` → `{schemaVersion:1,inputHash}`。
