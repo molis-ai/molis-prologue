@@ -184,7 +184,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 `001-B` 只分类三字面，不实现转移。公共 facade 只有 `delete()`，receipt `state` 写死 `"tombstoned"`，repository 只有 `tombstone()`，没有 `disable()`。
 
-本裁决关闭 leftover 歧义：public delete **不经过** `disabled`。`active→disabled` 与 `disabled→tombstoned` / `disabled→active` 仍归日后 disable 切片。本裁决不实现 persist，不把 001 / 003 整页标 ready。
+本裁决关闭 leftover 歧义：public delete **不经过** `disabled`。`active→disabled` 已由 `001-DISABLE` 关闭。`disabled→active` 归 [`WO-ITEM-18-001-ENABLE`](./work-orders/WO-ITEM-18-001-ENABLE.md)。`disabled→tombstoned` 仍开。本裁决不实现 persist，不把 001 / 003 整页标 ready。
 
 - **Surface：** 合同纠偏，无产品代码。
 - **输入 / 输出：** public delete 边 = `active → tombstoned`。
@@ -231,6 +231,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **稳定错误：** DISABLE 码 + `CHARACTER_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-18-021`。不要冻 003 整页。
 - **版本：** `1`。enable / 003 整页进入本切片为 breaking。
+
+## CTR-ITEM-18-028 Character enable persist-intent（001-ENABLE）
+
+`WO-ITEM-18-001-ENABLE` 待验收 Domain `intersectAndPrepareCharacterEnableV1`：enable fingerprint + owner CAS + `active` persist-intent。不写 Host。不改 public delete 边。不复活 `tombstoned`。
+
+- **Surface：** `packages/sdk/src/character/domain/enable-cas.ts#intersectAndPrepareCharacterEnableV1`。无 public export。无 public `enable()`。
+- **输入 / 输出：** Runtime owner + enable + current → accepted `state=active` persist-intent。根闭集 `runtimeOwner` / `command:"enable"` / `enable:{characterRef,expectedRevision,idempotencyKey}` / `current`。fingerprint tag=`prologue.character.enable.v1\0`；payload `{command:"enable",characterRef}`；limits 同 001-OWNER。`current.state` 必须是 `disabled` 才可前进；合法 replay 保持 `active` 且 revision 不涨；`tombstoned` 或非 replay 的 `active` 发 `CHARACTER_STALE_REVISION`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`。不发 `CHARACTER_NOT_FOUND` / `CHARACTER_DISABLED`。
+- **Mock / 消费方：** focused `FX-ITEM-18-022`。不要冻 001 整页。
+- **版本：** `1`。Store 写入 / `disabled→tombstoned` / 001 整页进入本切片为 breaking。
 
 ## 完整 public / port signatures
 

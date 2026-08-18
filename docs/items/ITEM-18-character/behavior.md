@@ -28,6 +28,8 @@
 
 `WO-ITEM-18-003-E` 已验收：disabled persist-intent 写入 AtomicStore。不 enable。不得把 003 整页标 ready。
 
+`WO-ITEM-18-001-ENABLE` 待验收：`disabled → active` persist-intent。不写 Store。不复活 tombstone。不得把 001 / 003 整页标 ready。
+
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 
 Given 有效 Character 与 model/Skill/Tool/MCP/Memory exact bindings，When Agent start 指定 characterRef，Then resolver 冻结完整 ExecutorSnapshot，TaskBoard assignment 和 Run receipt 引用同一 fingerprint。
