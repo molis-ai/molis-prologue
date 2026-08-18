@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `resolveExecutionProfileV1`：009-B → 009-C。**不覆盖** clip、receipt、registry、009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-B` / `009-C` `done/accepted` |
-| 直接后继 | 007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-07-009-E`](./WO-ITEM-07-009-E.md)。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 009-B + 009-C；vendor copy=`0` |
 
 ## 0. Blockers

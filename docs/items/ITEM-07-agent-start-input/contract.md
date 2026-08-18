@@ -1098,6 +1098,16 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 - **Mock / 消费方：** focused `FX-ITEM-07-009`。不要冻 009 整页。
 - **版本：** `1`。clip / registry / receipt / 009 整页进入本切片为 breaking。
 
+### CTR-ITEM-07-015 Execution-profile ceiling clip（009-E）
+
+`WO-ITEM-07-009-E` 待验收 Domain `clipExecutionProfileV1`：`chosenLayer` 为 start/character 走 009-C deny；runtime/default 只 clip refinement。不发明 effort/sandbox 全序。
+
+- **Surface：** `packages/sdk/src/agent/domain/execution-profile-resolution.ts#clipExecutionProfileV1`。无 public export。
+- **输入 / 输出：** `{profile, chosenLayer, parent?, host?, policy?}` → 009-A `{profile, profileFingerprint}`。
+- **稳定错误：** `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED`。
+- **Mock / 消费方：** focused `FX-ITEM-07-010`。不要冻 009 整页。
+- **版本：** `1`。effort/sandbox 全序 / registry / receipt / 009 整页进入本切片为 breaking。
+
 ## 3. Receipt schema and resolution state
 
 ```ts

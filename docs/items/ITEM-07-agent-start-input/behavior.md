@@ -44,6 +44,8 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 
 `WO-ITEM-07-009-D` 已验收：merge 后再 deny。不 clip。不得把 009 整页标 ready。
 
+`WO-ITEM-07-009-E` 待验收：`chosenLayer=runtime|default` 时 refinement clip 成 off。start/character 仍走 009-C deny。不得把 009 整页标 ready。
+
 ## 3. Failure, concurrency and recovery rules
 
 - Resolution 不执行外部副作用，失败补偿仅为丢弃未提交 freeze transaction；不得创建“部分可用”receipt。ITEM-12已发布但ITEM-08尚未attach的candidate只是unattached historical content，不由ITEM-07删除、设current或补偿。
