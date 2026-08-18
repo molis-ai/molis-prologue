@@ -299,7 +299,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-031 inspect/revoke 信封 + Domain revoke（003-A-C）
 
-`WO-ITEM-10-003-A-C` 编译 inspect 两键、revoke 三键，并把已给 active snapshot 推成 `revoked`。已 revoked 回放。不 mint。不关 `BLOCK-12-005-04`。
+`WO-ITEM-10-003-A-C` 已验收：编译 inspect 两键、revoke 三键，并把已给 active snapshot 推成 `revoked`。已 revoked 回放。不 mint。不关 `BLOCK-12-005-04`。
 
 - **Surface：** `packages/sdk/src/agent/domain/dispatch-fence-revoke.ts`。无 public export。
 - **稳定错误：** `FENCE_INPUT_INVALID`、`FENCE_MISMATCH`。

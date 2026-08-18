@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-009",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-inspect",
+      "operation": "compile-inspect",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "inspect-extra-key",
+      "operation": "compile-inspect",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "FENCE_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "legal-revoke-input",
+      "operation": "compile-revoke",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+        "idempotencyKey": "revoke-1"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "revoke-active",
+      "operation": "revoke-snapshot",
+      "input": {
+        "schemaVersion": 1,
+        "snapshot": {
+          "schemaVersion": 1,
+          "fenceVersion": "dispatch-fence-v1",
+          "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+          "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+          "effectRevision": 1,
+          "inputHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "active"
+        },
+        "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+        "idempotencyKey": "revoke-1"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "revoke-already-revoked",
+      "operation": "revoke-snapshot",
+      "input": {
+        "schemaVersion": 1,
+        "snapshot": {
+          "schemaVersion": 1,
+          "fenceVersion": "dispatch-fence-v1",
+          "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+          "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+          "effectRevision": 1,
+          "inputHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "revoked"
+        },
+        "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+        "idempotencyKey": "revoke-1"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    }
+  ]
+}

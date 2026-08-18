@@ -21,7 +21,7 @@
 | 3A | [WO-ITEM-10-003-A](./work-orders/WO-ITEM-10-003-A.md) | `incomplete` | `blocked` |
 | 3AA | [WO-ITEM-10-003-A-A](./work-orders/WO-ITEM-10-003-A-A.md) | `ready` | `done` |
 | 3AB | [WO-ITEM-10-003-A-B](./work-orders/WO-ITEM-10-003-A-B.md) | `incomplete` | `blocked` |
-| 3AC | [WO-ITEM-10-003-A-C](./work-orders/WO-ITEM-10-003-A-C.md) | `ready` | `ready` |
+| 3AC | [WO-ITEM-10-003-A-C](./work-orders/WO-ITEM-10-003-A-C.md) | `ready` | `done` |
 | 3B | [WO-ITEM-10-003-B](./work-orders/WO-ITEM-10-003-B.md) | `ready` | `done` |
 | 3C | [WO-ITEM-10-003-C](./work-orders/WO-ITEM-10-003-C.md) | `ready` | `done` |
 | 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `incomplete` | `blocked` |
@@ -43,7 +43,7 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-003-A-A` 已 `ready / done / accepted`：issue 信封 + Domain `assert_active` 比较。不 mint，不写 Host 表，不关 `BLOCK-12-005-04`。focused 8/8，003-C 回归 8/8，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-008`。不得占用 `FX-ITEM-10-002` / `FX-ITEM-10-003`。003-A / 12-005 / 03-012 / 07-009 整页仍 blocked。
 
-`WO-ITEM-10-003-A-C` 已 `ready / ready`：inspect/revoke 信封 + Domain revoke 转移。不 mint，不写 Host 表。003-A / 003-A-B / 12-005 整页仍 blocked。
+`WO-ITEM-10-003-A-C` 已 `ready / done / accepted`：inspect/revoke 信封 + Domain revoke 转移。不 mint，不写 Host 表。focused 9/9，A-A 回归 8/8，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-009`。003-A / 003-A-B / 12-005 整页仍 blocked。
 
 `WO-ITEM-10-003-A-B` 仍 `incomplete / blocked`：已把 02-019 command / ACL 填进 Host 表 I/O，并写清 mint / inspect / revoke / private assert 剩余 blocker（exact union、retry 表、mint 字面）。不写产品，不关 `BLOCK-12-005-04`。不得把 003-A / 10-003 / 12-005 / 03-012 / 07-009 整页标 ready。
 
