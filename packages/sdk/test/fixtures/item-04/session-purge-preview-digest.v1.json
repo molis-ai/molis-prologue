@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-080",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-empty",
+      "operation": "purge-preview-digest",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionId": "sess1",
+        "sessionRevision": 1,
+        "sessionState": "active",
+        "persistence": "ephemeral",
+        "operationCount": 0,
+        "resourceCount": 0,
+        "encryptedContentCount": 0,
+        "keyDestructionRequired": false,
+        "operationImpactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "resourceImpactDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "referenceGenerationDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "expiresAtMs": 300000
+      },
+      "expected": {
+        "status": "ok",
+        "impactDigest": "sha256:4d7b1906215b4434a2a039ea1e694aaa92785f0be376bc5c54510c03c9bc1af4"
+      }
+    },
+    {
+      "id": "legal-key-destroy",
+      "operation": "purge-preview-digest",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionId": "sess1",
+        "sessionRevision": 1,
+        "sessionState": "active",
+        "persistence": "ephemeral",
+        "operationCount": 0,
+        "resourceCount": 0,
+        "encryptedContentCount": 1,
+        "keyDestructionRequired": true,
+        "operationImpactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "resourceImpactDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "referenceGenerationDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "expiresAtMs": 300000
+      },
+      "expected": {
+        "status": "ok",
+        "impactDigest": "sha256:992c6aef70b497bccf41e2891b7febfa8ce4f2715971c942918796471c317d37"
+      }
+    },
+    {
+      "id": "bool-mismatch",
+      "operation": "purge-preview-digest",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionId": "sess1",
+        "sessionRevision": 1,
+        "sessionState": "active",
+        "persistence": "ephemeral",
+        "operationCount": 0,
+        "resourceCount": 0,
+        "encryptedContentCount": 1,
+        "keyDestructionRequired": false,
+        "operationImpactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "resourceImpactDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "referenceGenerationDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "expiresAtMs": 300000
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    },
+    {
+      "id": "unknown-state",
+      "operation": "purge-preview-digest",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionId": "sess1",
+        "sessionRevision": 1,
+        "sessionState": "running",
+        "persistence": "ephemeral",
+        "operationCount": 0,
+        "resourceCount": 0,
+        "encryptedContentCount": 0,
+        "keyDestructionRequired": false,
+        "operationImpactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "resourceImpactDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "referenceGenerationDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "expiresAtMs": 300000
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "purge-preview-digest",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionId": "sess1",
+        "sessionRevision": 1,
+        "sessionState": "active",
+        "persistence": "ephemeral",
+        "operationCount": 0,
+        "resourceCount": 0,
+        "encryptedContentCount": 0,
+        "keyDestructionRequired": false,
+        "operationImpactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "resourceImpactDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "referenceGenerationDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "expiresAtMs": 300000,
+        "title": "no"
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    },
+    {
+      "id": "schema-version",
+      "operation": "purge-preview-digest",
+      "input": {
+        "schemaVersion": 2,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionId": "sess1",
+        "sessionRevision": 1,
+        "sessionState": "active",
+        "persistence": "ephemeral",
+        "operationCount": 0,
+        "resourceCount": 0,
+        "encryptedContentCount": 0,
+        "keyDestructionRequired": false,
+        "operationImpactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "resourceImpactDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "referenceGenerationDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "expiresAtMs": 300000
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    }
+  ]
+}

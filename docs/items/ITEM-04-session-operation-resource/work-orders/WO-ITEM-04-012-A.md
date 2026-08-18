@@ -1,6 +1,6 @@
 # WO-ITEM-04-012-A 技术任务书
 
-> 本页已完成逐任务 source 审计。accepted Session core/service 可以提供 exact-ref get、active↔archived CAS 和 Session 自身的两阶段 key destroy，但 current source 没有 owner-bound directory read window、Operation activity/count projection、完整 purge impact、outer purge command/manifest ledger或可恢复的跨 owner purge coordinator。第 4～7 节给出这些唯一 owner 必须接受的最小闭环；全部 blocker 关闭前，本页不授权写产品代码或测试数据。
+> 本页已完成逐任务 source 审计。accepted Session core/service 可以提供 exact-ref get、active↔archived CAS 和 Session 自身的两阶段 key destroy，但 current source 没有 owner-bound directory read window、Operation activity/count projection、完整 purge impact、outer purge command/manifest ledger或可恢复的跨 owner purge coordinator。独立切片 [`WO-ITEM-04-012-C`](./WO-ITEM-04-012-C.md) 只关 §4.7 preview digest 公式。第 4～7 节给出这些唯一 owner 必须接受的最小闭环；全部 blocker 关闭前，本页不授权写产品代码或测试数据。**本页仍 `incomplete/blocked`，不得标 ready。**
 
 | 项目 | 值 |
 |---|---|
@@ -35,7 +35,7 @@ current Contract同时写了“purge preview”、`SessionApi.purge`、key-first
 | `BLOCK-04-012-A-09` | archive/restore已由accepted `SessionApplicationService.setArchiveState`完整拥有；若directory再声明mutation repository会形成第二owner | CTR-010 API owner | 明确第5.1节只captured delegation同一个service，返回accepted `SessionMutationReceipt`，A无archive reducer/repository/ledger |
 | `BLOCK-04-012-A-10` | `SessionPurgePreview`六个impact字段缺少逐字段closed计数语义、capacity/overflow和一致性窗口 | CTR-010 + Operation/Resource owners | 接受第4.6/5.5节bounded `SessionPurgeImpactObservation`，counts/digests来自一个accepted window |
 | `BLOCK-04-012-A-11` | preview TTL、Clock sampling次数、安全Clock错误、`now == expiresAtMs`边界未定义 | ITEM-02 Clock + CTR-010 policy owner | 接受固定TTL、one accepted Clock sample与`now >= expiresAtMs` stale；不使用`Date.now`/timer/sleep |
-| `BLOCK-04-012-A-12` | impact digest没有canonical preimage/version/field order；无法独立判定遗漏revision/count/source generation | CTR-010 digest owner | 接受第5.5节UTF-8 preimage V1和SHA-256；digest必须绑定owner、exact Session ref、expiry、all source digests/counts |
+| `BLOCK-04-012-A-12` | impact digest没有canonical preimage/version/field order；无法独立判定遗漏revision/count/source generation | CTR-010 digest owner | **公式半边已由 [`012-C`](./WO-ITEM-04-012-C.md) 关闭**。接受第5.5节UTF-8 preimage V1和SHA-256；digest必须绑定owner、exact Session ref、expiry、all source digests/counts。complete impact / TTL / confirm 仍开。不得把本页标 ready |
 | `BLOCK-04-012-A-13` | current `SessionPurgeInput`只回传digest，不回传`expiresAtMs`；query又要求零写入，因此purge无法重建并验证某次preview的expiry | CTR-010 public input owner | 最小方案是在input新增`expectedExpiresAtMs`并纳入digest；另一方案需durable preview record且同步Plan“query无side effect”。二者必须唯一裁决 |
 | `BLOCK-04-012-A-14` | WO-008 的 `ResultResourceSessionPurgePort`仍是target，source文件/fixture/test不存在 | ACT-008 ResultResource purge owner | accepted WO-008并pin第5.6 consumer capability、128-row corpus与source SHA；A只消费，不复制其impact/purge engine |
 | `BLOCK-04-012-A-15` | resource impact允许`truncated=true`，但preview没有truncated/continuation字段；不完整candidate set不能产生授权digest | ACT-008 + CTR-010 | 接受“preview必须完整，超bound返回closed error”或bounded page fold协议；禁止对truncated page签发preview |

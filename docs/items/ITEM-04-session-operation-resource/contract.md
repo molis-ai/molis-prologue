@@ -1512,6 +1512,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-067 | Product Function dispatch-header persist（004-AM） | `prompt_persisted` + content-type → inspect `run.header` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-077` | `1`；改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-068 | Product Function dispatch-profile persist（004-AN） | `prompt_persisted` + 012-E 闭集 → inspect `run.profile` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-078` | `1`；改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-069 | Product Function execute-intent persist（004-AP） | `prompt_persisted` + 010-K 五键 → inspect `run.executeIntent` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-079` | `1`；改 run.stage / mark-dispatched / origin / persist `profileRef` / 04-011 整页进入本切片为 breaking |
+| CTR-ITEM-04-070 | Session purge-preview digest（012-C） | 14 键闭集 → `{ schemaVersion:1, impactDigest }` | `SESSION_INVALID` | focused `FX-ITEM-04-080` | `1`；改 preimage / list/purge / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1982,6 +1983,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-070 Session purge-preview digest（012-C）
+
+`WO-ITEM-04-012-C` 交付 Host-无关 Domain `compileSessionPurgePreviewDigestV1`。按 012-A §4.7 NUL preimage 计算 `impactDigest`。无 JS public export。不 list / 不 purge / 不 Clock。
+
+- **Surface：** `packages/sdk/src/session/domain/session-purge-preview-digest.ts#compileSessionPurgePreviewDigestV1`。无 public export。
+- **输入 / 输出：** 14 键闭集 → `{ schemaVersion:1, impactDigest }`。其它 → `SESSION_INVALID`。
+- **稳定错误：** 仅 `SESSION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-080`。后继 012-A preview。不得当 list/purge 已通。
+- **版本：** `1`。改 preimage / 标 012-A ready / 进 Host 为 breaking。
 
 ### CTR-ITEM-04-069 Product Function execute-intent persist（004-AP）
 
