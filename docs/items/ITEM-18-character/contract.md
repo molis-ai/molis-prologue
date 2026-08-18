@@ -161,7 +161,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-021 Character get persist-intent（003-B）
 
-`WO-ITEM-18-003-B` 待验收 Application `getCharacterWriteV1`：按 exact `characterRef` 读回 003-A persist-intent。禁止 silent latest。不投影 CharacterSnapshot。不 list。
+`WO-ITEM-18-003-B` 已验收 Application `getCharacterWriteV1`：按 exact `characterRef` 读回 003-A persist-intent。禁止 silent latest。不投影 CharacterSnapshot。不 list。
 
 - **Surface：** `packages/sdk/src/character/application/get-character.ts#getCharacterWriteV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + exact characterRef → persistIntent + characterRef + storeRevision。

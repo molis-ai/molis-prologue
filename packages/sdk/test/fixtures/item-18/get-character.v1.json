@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-18-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "get-after-create",
+      "operation": "get-character",
+      "input": {
+        "seed": "create",
+        "create": {
+          "name": "Guide",
+          "skillRefs": [],
+          "toolRefs": [],
+          "mcpServerRefs": [],
+          "idempotencyKey": "char:g:1"
+        }
+      },
+      "expected": { "status": "ok", "storeRevision": 1, "intentRevision": 1 }
+    },
+    {
+      "id": "missing",
+      "operation": "get-character",
+      "input": {
+        "seed": "none",
+        "characterRef": {
+          "kind": "character",
+          "id": "c0000000000000000000000000000000000000000000000000000000000000000",
+          "revision": 1
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_NOT_FOUND", "getCalls": 1 }
+    },
+    {
+      "id": "extra-key",
+      "operation": "get-character",
+      "input": {
+        "seed": "none",
+        "extra": true,
+        "characterRef": {
+          "kind": "character",
+          "id": "c0000000000000000000000000000000000000000000000000000000000000000",
+          "revision": 1
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID", "getCalls": 0 }
+    }
+  ]
+}
