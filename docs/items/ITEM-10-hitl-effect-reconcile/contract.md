@@ -258,6 +258,16 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 1. `BLOCK-10-002-01`（已关闭）：ITEM-05 WO-002-A已`done/accepted`，唯一source为`packages/sdk/src/kernel/canonical-json.ts#encodeCanonicalJsonValueV1`，冻结path/signature/version/bounds/descriptor behavior并通过fresh scoped review；ITEM-10只消费，不得复制recursive sort/`JSON.stringify`实现。
 2. `BLOCK-10-002-02`：accepted ITEM-12没有permission-snapshot hash value/source/version。解锁必须由对应语义owner冻结immutable exact snapshot digest，且Application能与exact snapshot ref做relation复验；ITEM-10不得以ref/digest shape自证authority。
 
+### CTR-ITEM-10-027 Effect canonical inputHash（002-A）
+
+`WO-ITEM-10-002-A` 冻 kernel `computeEffectCanonicalInputHashV1`：按 10-002 §4.2 已写死 tag `prologue-effect-canonical-input-v1\0`，对 `canonicalInput` 做 JCS + FRAME。不读 permission snapshot hash。不算 identity/request fingerprint。
+
+- **Surface：** `packages/sdk/src/kernel/effect-identity.ts#computeEffectCanonicalInputHashV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion,canonicalInput}` → `{schemaVersion:1,inputHash}`。
+- **稳定错误：** `EFFECT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-10-005`。不要冻 10-002 整页。
+- **版本：** `1`。改 tag / identity 半边 / 10-002 整页进入本切片为 breaking。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。
