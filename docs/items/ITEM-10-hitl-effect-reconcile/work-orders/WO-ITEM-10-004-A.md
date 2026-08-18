@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-004` 切片 `10-004-A` / `CTR-ITEM-10-035` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `persistPreparedEffectV1` + `getPreparedEffectV1`。**不覆盖** adjust / expiry / Grant / identity / 10-004 整页 |
 | 已完成前置 | 003-C / 10-001 / 16-E/G 姿势 `done` |
@@ -23,6 +23,8 @@
 | `04` 10-003 / 10-002 / 12-005 / 03-012 整页 | **out of scope** |
 
 本页关闭 10-004 的 **prepared 行可 durable + exact-ref get 半边**。不把 10-004 标 ready。
+
+**最终验收：`ACCEPT`。** focused 4/4；003-C 回归 8/8；`ARCHITECTURE_VALID`。10-004 / 10-003 整页仍 blocked。
 
 ## 1. 功能与目标
 
@@ -126,5 +128,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready/ready`。10-004 / 10-003 整页保持 blocked。
-2. 先 persist，再 get，再 003-C 回归。
+页首已 `ready / done`。10-004 / 10-003 整页保持 blocked。

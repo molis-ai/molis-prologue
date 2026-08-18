@@ -348,7 +348,12 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-035 prepared Effect persist + get（004-A）
 
-`WO-ITEM-10-004-A` 页首 `ready/ready`：`persistPreparedEffectV1` + `getPreparedEffectV1`。不发明 identity / Grant。详见 [`WO-ITEM-10-004-A`](./work-orders/WO-ITEM-10-004-A.md)。
+`WO-ITEM-10-004-A` 已验收：`persistPreparedEffectV1` + `getPreparedEffectV1`。不发明 identity / Grant。
+
+- **Surface：** `packages/sdk/src/agent/application/persist-effect.ts` 与 `get-effect.ts`。无 public export。
+- **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_ALREADY_EXISTS`、`IDEMPOTENCY_CONFLICT`、`EFFECT_STALE_REVISION`。
+- **Mock / 消费方：** focused `FX-ITEM-10-012`。不要冻 10-004 整页。
+- **版本：** `1`。identity / Grant / adjust persist 进入本切片为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 

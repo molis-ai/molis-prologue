@@ -47,9 +47,9 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-003-C` 已把 003-B 信封与 caller `effectRef` 收成 10-001 prepared record。不 persist，不 mint，不算 identity。10-003 整页仍 blocked。
 
-### 1.1k ACT-ITEM-10-004-A prepared persist + get（ready）
+### 1.1k ACT-ITEM-10-004-A prepared persist + get（已验收）
 
-`WO-ITEM-10-004-A` 页首 `ready/ready`：prepared 行 CAS + exact-ref get。不算 identity，不 mint Grant。10-004 / 10-003 整页仍 blocked。
+`WO-ITEM-10-004-A` 已交付 prepared 行 CAS + exact-ref get。不算 identity，不 mint Grant。10-004 / 10-003 整页仍 blocked。
 
 ### 1.1b ACT-ITEM-10-003-A Host-private fence candidate（当前`incomplete/blocked`）
 
