@@ -242,6 +242,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-022`。不要冻 001 整页。
 - **版本：** `1`。Store 写入 / `disabled→tombstoned` / 001 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-029 Character enable persist-intent store（003-F）
+
+`WO-ITEM-18-003-F` 待验收 Application `persistCharacterEnableV1`：001-ENABLE 后再 AtomicStore CAS。不复活 tombstone。
+
+- **Surface：** `packages/sdk/src/character/application/persist-enable.ts#persistCharacterEnableV1`。无 public export。
+- **输入 / 输出：** store + ENABLE 输入（无 current）→ active persistIntent + characterRef + storeRevision。
+- **稳定错误：** ENABLE 码 + `CHARACTER_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-023`。不要冻 003 整页。
+- **版本：** `1`。`disabled→tombstoned` / 003 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
