@@ -767,7 +767,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 ## CTR-ITEM-19-026 Memory get persist-intent（003-B）
 
-`WO-ITEM-19-003-B` 待验收 Application `getMemoryWriteV1`：按 exact `memoryRef` 读回 003-A persist-intent。禁止 silent latest。不投影 MemorySnapshot。不 purge。不 list。
+`WO-ITEM-19-003-B` 已验收 Application `getMemoryWriteV1`：按 exact `memoryRef` 读回 003-A persist-intent。禁止 silent latest。不投影 MemorySnapshot。不 purge。不 list。
 
 - **Surface：** `packages/sdk/src/memory/application/get-memory.ts#getMemoryWriteV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + exact memoryRef → persistIntent + memoryRef + storeRevision。
