@@ -6,6 +6,7 @@ import type {
   StoredEnvelope,
 } from "../../kernel/store.js";
 import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
+import type { MemoryDeletePersistIntentV1 } from "../domain/delete-cas.js";
 import {
   intersectAndPrepareMemoryWriteV1,
   type MemoryOwnerCasResultV1,
@@ -24,14 +25,14 @@ export type PersistMemoryWriteResultV1 =
 
 type LastCommandV1 = Readonly<{
   readonly idempotencyKey: string;
-  readonly command: "create" | "update";
+  readonly command: "create" | "update" | "delete";
   readonly inputFingerprint: `sha256:${string}`;
 }>;
 
 export type MemoryEntryStoreEnvelopeV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly memoryRef: ExactRef<"memory">;
-  readonly persistIntent: MemoryPersistIntentV1;
+  readonly persistIntent: MemoryPersistIntentV1 | MemoryDeletePersistIntentV1;
   readonly lastCommand: LastCommandV1;
 }>;
 
@@ -169,7 +170,7 @@ function isEnvelope(value: unknown): value is MemoryEntryStoreEnvelopeV1 {
     typeof id === "string" &&
     typeof revision === "number" &&
     typeof key === "string" &&
-    (command === "create" || command === "update") &&
+    (command === "create" || command === "update" || command === "delete") &&
     typeof inputFingerprint === "string" &&
     FINGERPRINT_PATTERN.test(inputFingerprint)
   );

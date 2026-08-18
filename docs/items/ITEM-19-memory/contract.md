@@ -797,7 +797,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 ## CTR-ITEM-19-029 Memory delete persist-intent store（003-D）
 
-`WO-ITEM-19-003-D` 待验收 Application `persistMemoryDeleteV1`：001-DELETE 后再 AtomicStore CAS。不 purge。
+`WO-ITEM-19-003-D` 已验收 Application `persistMemoryDeleteV1`：001-DELETE 后再 AtomicStore CAS。不 purge。
 
 - **Surface：** `packages/sdk/src/memory/application/persist-delete.ts#persistMemoryDeleteV1`。无 public export。
 - **输入 / 输出：** store + DELETE 输入（无 current）→ tombstone persistIntent + memoryRef + storeRevision。
