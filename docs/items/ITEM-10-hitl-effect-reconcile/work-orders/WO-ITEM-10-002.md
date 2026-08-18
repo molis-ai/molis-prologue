@@ -14,7 +14,7 @@
 
 ## 当前结论
 
-**不可开始开发。** 候选identity/request分层、domain tags、字段顺序、adjust重算与安全边界已收敛；ITEM-05 accepted JCS/canonical bytes function已存在，`BLOCK-10-002-01`关闭，但当前仍没有permission snapshot hash的accepted value/source/version/ref relation。此时实现只能把ref冒充hash或由ITEM-10自签permission digest，违反Architecture §9和owner边界。
+**不可开始开发。** 候选identity/request分层、domain tags、字段顺序、adjust重算与安全边界已收敛；ITEM-05 accepted JCS/canonical bytes function已存在，`BLOCK-10-002-01`关闭。`WO-ITEM-12-009-B` 页首 `ready/ready`：ITEM-12 Domain 可按 CTR-ITEM-12-011 已写死 frame 算出 content hash 与 `ref.id=hash`。这只关闭 hash 公式可调用半边，**不**关闭 `BLOCK-10-002-02`：仍缺 current-binding revalidate / verified handoff。ITEM-10 仍不得自签 permission digest，也不得把未 attach 的 candidate 当 identity fact。
 
 ## 1. 功能与目标
 

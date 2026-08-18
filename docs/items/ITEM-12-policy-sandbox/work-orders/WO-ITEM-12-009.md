@@ -153,6 +153,7 @@ git diff --no-index --check /dev/null docs/items/ITEM-12-policy-sandbox/work-ord
 - [x] 冻结 typed relation content publication owner、issue只返回published candidate、get不声明current、revalidate核对context binding后才给ITEM-10 handoff；不新增Admin kind或第二权限事实源。
 - [x] Adeptify窄调研完成并登记`全新实现`，无vendor copy。
 - [x] `BLOCK-12-009-03` 由 WO-006-A、`BLOCK-12-009-05` 由 WO-004-A + WO-ITEM-02-008-C + WO-009-A 以 accepted Contract/source 解除。
+- [ ] content hash 可调用半边由 [`WO-ITEM-12-009-B`](./WO-ITEM-12-009-B.md) 页首 `ready/ready` 领取；不关闭 01/02/04/06，不把本页标 ready。
 - [ ] 剩余 `BLOCK-12-009-01/02/04/06` 全部由各自owner以accepted Contract/source解除，尤其01/06必须冻结authoritative context-current owner、exact attach/replace CAS、relation revision/restart restore与revalidate `inspect` 语义。
 - [ ] Exact source-ref kinds/cardinality、parent traversal bound、transient ceiling/subset representation和error class/category按accepted source补齐。
 - [ ] Future exact product allowlist、independent fixture/oracle、direct commands与ITEM-10 integration gate冻结后，设计/执行状态才能改`ready`。
