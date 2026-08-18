@@ -172,7 +172,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-022 Character list persist-intent page（003-C）
 
-`WO-ITEM-18-003-C` 待验收 Application `listCharacterWriteV1`：Runtime owner 的 AtomicStore `character-entry` 窗口 + Host cursor 原样往返。不投影 CharacterSnapshot。不实现 states 过滤。
+`WO-ITEM-18-003-C` 已验收 Application `listCharacterWriteV1`：Runtime owner 的 AtomicStore `character-entry` 窗口 + Host cursor 原样往返。不投影 CharacterSnapshot。不实现 states 过滤。
 
 - **Surface：** `packages/sdk/src/character/application/list-character.ts#listCharacterWriteV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + limit + optional cursor → persist-intent 页 + optional nextCursor。

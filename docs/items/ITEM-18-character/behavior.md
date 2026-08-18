@@ -16,7 +16,7 @@
 
 `WO-ITEM-18-003-B` 已验收：按 exact ref 读回 persist-intent。revision 对不上发 `CHARACTER_NOT_FOUND`，禁止 silent latest。不得把 003 整页标 ready。
 
-`WO-ITEM-18-003-C` 待验收：raw list 窗口 + Host cursor 原样往返。重放 cursor 发 `CHARACTER_CURSOR_INVALID`。不 states 过滤。不得把 003 整页标 ready。
+`WO-ITEM-18-003-C` 已验收：raw list 窗口 + Host cursor 原样往返。重放 cursor 发 `CHARACTER_CURSOR_INVALID`。不 states 过滤。不得把 003 整页标 ready。
 
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 
