@@ -28,7 +28,7 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-INPUT` 已验收：同一 WO 内实现 content 闭集与 create/update `inputFingerprint`。不 persist。不实现 cursor codec。不得把 001 / 10-002 / 08-004 整页标 ready。不得冻 001-K。
 
-`WO-ITEM-19-001-OWNER` 设计已冻：owner 求交 + CAS + persist-intent。不写 Host。不得冻 001-K。不得把 001 整页标 ready。
+`WO-ITEM-19-001-OWNER` 已验收：owner 求交 + CAS + persist-intent。不写 Host。不得冻 001-K。不得把 001 整页标 ready。
 
 ### BEH-ITEM-19-001 — happy path
 

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-OWNER` / `CTR-ITEM-19-024` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `intersectAndPrepareMemoryWriteV1`。**不覆盖** Host 写入、002 ports、purge、cursor、001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-A`～`001-J` / `001-INPUT` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 19-001 / 10-002 / 08-004 整页 | **out of scope** |
 
 本页关闭 001 leftover 的 **owner∩ + CAS 决胜 + persist-intent 装配半边**。001 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 9/9；001-INPUT 14/14；001-J 13/13；`ARCHITECTURE_VALID`。001 整页仍 `incomplete/blocked`。不得冻 001-K。
 
 ## 1. 功能与目标
 
@@ -141,4 +143,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。不得冻 001-K。
+页首已 `ready / done`。001 整页保持 blocked。不得冻 001-K。

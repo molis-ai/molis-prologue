@@ -747,7 +747,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 ## CTR-ITEM-19-024 Memory owner ∩ CAS persist-intent（001-OWNER）
 
-`WO-ITEM-19-001-OWNER` 交付 Domain `intersectAndPrepareMemoryWriteV1`：owner 求交、CAS 决胜、装配 persist-intent。不写 Host。不实现 cursor。不得冻 001-K。
+`WO-ITEM-19-001-OWNER` 已验收 Domain `intersectAndPrepareMemoryWriteV1`：owner 求交、CAS 决胜、装配 persist-intent。不写 Host。不实现 cursor。不得冻 001-K。
 
 - **Surface：** `packages/sdk/src/memory/domain/owner-cas.ts#intersectAndPrepareMemoryWriteV1`。无 public export。
 - **输入 / 输出：** Runtime owner + scope + create/update → accepted persist-intent。
