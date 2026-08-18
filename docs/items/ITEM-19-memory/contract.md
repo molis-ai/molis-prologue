@@ -787,7 +787,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 ## CTR-ITEM-19-028 Memory delete tombstone persist-intent（001-DELETE）
 
-`WO-ITEM-19-001-DELETE` 待验收 Domain `intersectAndPrepareMemoryDeleteV1`：delete fingerprint + owner 求交 + CAS + `tombstoned` persist-intent。不写 Host。不 purge。不得冻 001-K。
+`WO-ITEM-19-001-DELETE` 已验收 Domain `intersectAndPrepareMemoryDeleteV1`：delete fingerprint + owner 求交 + CAS + `tombstoned` persist-intent。不写 Host。不 purge。不得冻 001-K。
 
 - **Surface：** `packages/sdk/src/memory/domain/delete-cas.ts#intersectAndPrepareMemoryDeleteV1`。无 public export。
 - **输入 / 输出：** Runtime owner + scope + delete + current → accepted tombstone persist-intent。

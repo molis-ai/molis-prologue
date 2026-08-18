@@ -36,7 +36,7 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-003-C` 已验收：raw list 窗口 + Host cursor 原样往返。重放或篡改 cursor 发 `MEMORY_CURSOR_INVALID`。不 scope/states 过滤。不 purge。不得把 003 整页标 ready。
 
-`WO-ITEM-19-001-DELETE` 待验收：单条 delete 装配 `tombstoned` persist-intent。不 purge。不写 Store。不得把 001 / 003 整页标 ready。
+`WO-ITEM-19-001-DELETE` 已验收：单条 delete 装配 `tombstoned` persist-intent。不 purge。不写 Store。不得把 001 / 003 整页标 ready。
 
 ### BEH-ITEM-19-001 — happy path
 

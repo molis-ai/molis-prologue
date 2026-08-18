@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-DELETE` / `CTR-ITEM-19-028` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `intersectAndPrepareMemoryDeleteV1`（同一文件内 delete fingerprint）。**不覆盖** Store 写入、purge、scope-delete preview、001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-OWNER` / `001-E` / `001-J` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 19-001 / 003 整页 | **out of scope** |
 
 本页关闭 001 leftover 的 **单条 delete → tombstone persist-intent 半边**。001 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 7/7；001-OWNER 回归 9/9；`ARCHITECTURE_VALID`。001 整页仍 `incomplete/blocked`。不得冻 001-K。
 
 ## 1. 功能与目标
 
@@ -144,4 +146,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 / 003 整页保持 blocked。不得冻 001-K。
+页首已 `ready / done`。001 / 003 整页保持 blocked。不得冻 001-K。
