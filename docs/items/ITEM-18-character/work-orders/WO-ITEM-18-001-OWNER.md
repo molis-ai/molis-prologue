@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `intersectAndPrepareCharacterWriteV1`。**不覆盖** Store 写入、binding 存在性、effort/sandbox、001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-A`～`001-E` `done/accepted` |
-| 直接后继 | [`WO-ITEM-18-003-A`](./WO-ITEM-18-003-A.md)。001 整页仍 blocked。不得把 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-18-003-A`](./WO-ITEM-18-003-A.md) 已 `done`。[`WO-ITEM-18-001-DELETE`](./WO-ITEM-18-001-DELETE.md)。001 整页仍 blocked。不得把 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 19-001-OWNER CAS 姿势 + 001-INPUT 同构 fingerprint + 001-B state；vendor copy=`0` |
 
 ## 0. Blockers

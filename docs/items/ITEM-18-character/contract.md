@@ -192,6 +192,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** 后继 `WO-ITEM-18-001-DELETE`。
 - **版本：** `1`。把 disable 插进 public delete，或把 001 / 003 整页标 ready，均须 review。
 
+## CTR-ITEM-18-024 Character delete tombstone persist-intent（001-DELETE）
+
+`WO-ITEM-18-001-DELETE` 待验收 Domain `intersectAndPrepareCharacterDeleteV1`：delete fingerprint + owner CAS + `tombstoned` persist-intent。不写 Host。不 disable。
+
+- **Surface：** `packages/sdk/src/character/domain/delete-cas.ts#intersectAndPrepareCharacterDeleteV1`。无 public export。
+- **输入 / 输出：** Runtime owner + delete + current → accepted tombstone persist-intent。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-18-018`。不要冻 001 整页。
+- **版本：** `1`。Store 写入 / disable / 001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

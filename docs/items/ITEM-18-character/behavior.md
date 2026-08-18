@@ -20,6 +20,8 @@
 
 合同纠偏（CTR-ITEM-18-023）：public `delete` 是 `active → tombstoned` 一条 CAS。`disabled` 不是删除中间态。无 public `disable()`。不得把 001 / 003 整页标 ready。
 
+`WO-ITEM-18-001-DELETE` 待验收：单条 delete 装配 `tombstoned` persist-intent。不 purge。不写 Store。不得把 001 / 003 整页标 ready。
+
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 
 Given 有效 Character 与 model/Skill/Tool/MCP/Memory exact bindings，When Agent start 指定 characterRef，Then resolver 冻结完整 ExecutorSnapshot，TaskBoard assignment 和 Run receipt 引用同一 fingerprint。
