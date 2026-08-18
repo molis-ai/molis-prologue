@@ -179,7 +179,7 @@
 | 8FUSE | [WO-ITEM-05-008-FUSE](./work-orders/WO-ITEM-05-008-FUSE.md) | `ready` | `done` |
 | 8WELD | [WO-ITEM-05-008-WELD](./work-orders/WO-ITEM-05-008-WELD.md) | `ready` | `done` |
 | 8SEIZE | [WO-ITEM-05-008-SEIZE](./work-orders/WO-ITEM-05-008-SEIZE.md) | `ready` | `done` |
-| 8BELAY | [WO-ITEM-05-008-BELAY](./work-orders/WO-ITEM-05-008-BELAY.md) | `ready` | `ready` |
+| 8BELAY | [WO-ITEM-05-008-BELAY](./work-orders/WO-ITEM-05-008-BELAY.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -489,7 +489,7 @@
 
 `WO-ITEM-05-008-SEIZE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 010-I 与 durable 004-AN/004-AI 对账半边。PEEK 后再注入整把 010-I。focused 9/9，WELD 8/8，PEEK 4/4，010-I 7/7，LACE 4/4。一次 prepare 对账活七键和 digest 等于 durable。`execute` 不可达。不 persist。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-BELAY` 设计已冻：SEAL 后只 prepare 一次官方 010-I，再用它的 digest 和七键走已有 004-AI…004-AN。`execute` 不可达。不 persist `profileRef`。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-BELAY` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 010-I 作为 digest + profile 唯一写入源半边。SEAL 后只 prepare 一次官方 010-I，再用它的 digest 和七键走已有 004-AI…004-AN。focused 10/10，WELD 8/8，SEIZE 9/9，STORE 4/4，CITE 4/4，010-I 7/7。inspect digest 和七键等于本次 010-I。`execute` 不可达。不 persist `profileRef`。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 
