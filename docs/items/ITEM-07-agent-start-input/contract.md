@@ -1049,7 +1049,8 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 | CTR-ITEM-07-003 | 纯 `mergeResolution`（WO-003 ready） | canonical Start command + 002 `executor`/`policySource` + 注入 Runtime/Character/parent/Host layer | `{status:"merged", executor, policySource, skillRefs, toolRefs, mcpServerRefs, artifactRefs, contextSourceRefs, collaboratorCharacterRefs, mode, ...optional}` 或 `{status:"rejected", error}`；error 为 `createAgentMergeError` 的 frozen POJO；无 receipt/Run/current/snapshot hash | 本切片发射 `AGENT_INPUT_INVALID`、`RESOLUTION_AMBIGUOUS`、`POLICY_ESCALATION_DENIED`；continue 码留给 ACT-006 | literal `FX-ITEM-07-001-merge`；WO-004；schema `agent-resolution-merge-v1` / fixture `item-07-resolution-merge/1` |
 | CTR-ITEM-07-004 | Intent verification（WO-005） | prepared intent + canonical `args` + frozen skill/tool refs + owner + Clock + optional run ref | `{status:"verified", intent:VerifiedPreparedIntent}` 或 rejected；args hash 与 `preparedIntentFingerprint` 预像以 WO-005 §4.3 / §4.1 为准（**不是** JCS）；`parseIsoUtcMs` 以 §4.4 为准；无 `expectedRunRef` 不校验 run | `AGENT_INPUT_INVALID`、`INTENT_EXPIRED`、`INTENT_HASH_MISMATCH`、`INTENT_REF_STALE`、`INTENT_OWNER_MISMATCH`、`INTENT_RUN_MISMATCH`；factory 以 WO-005 §5 为准 | literal `FX-ITEM-07-002`；VirtualClock；schema `agent-intent-verify-v1` / fixture `item-07-intent-integrity/1` |
 | CTR-ITEM-07-005 | `explain` | committed receipt ref、Runtime-derived owner、redaction policy | ordered bounded selected/removed reasons | `RESOLUTION_RECEIPT_INVALID`、`EXPLANATION_NOT_AUTHORIZED` | explanation projector；diagnostics/AC-14；schema `1` |
-| CTR-ITEM-07-006 | Execution profile / refinement resolution | Runtime orchestration defaults、optional Character profile、explicit Start/spawn selection、parent/Host/Policy ceiling、strategy registry snapshot | frozen execution-profile fragment：model/effort、sandbox、permission、refinement 与 exact strategy resolution | `EXECUTION_PROFILE_INVALID`、`MODEL_REASONING_EFFORT_UNSUPPORTED`、`REFINEMENT_STRATEGY_UNAVAILABLE`、`POLICY_ESCALATION_DENIED`、`REF_STALE` | deterministic profile vectors；ITEM-08/17/18；receipt schema `1` |
+| CTR-ITEM-07-006 | Execution profile / refinement resolution | Runtime orchestration defaults、optional Character profile、explicit Start/spawn selection、parent/Host/Policy ceiling、strategy registry snapshot | frozen execution-profile fragment：model/effort、sandbox、permission、refinement 与 exact strategy resolution。009-A～E 已关 fingerprint/merge/deny/clip；009-F 关 `standard` 名投影。live registry / permission / `strategyResolutionRef` 仍开 | `EXECUTION_PROFILE_INVALID`、`MODEL_REASONING_EFFORT_UNSUPPORTED`、`REFINEMENT_STRATEGY_UNAVAILABLE`、`POLICY_ESCALATION_DENIED`、`REF_STALE` | deterministic profile vectors；ITEM-08/17/18；receipt schema `1` |
+| CTR-ITEM-07-016 | Execution-profile receipt fragment（009-F） | `{runtime, chosenLayer, character?, start?, parent?, host?, policy?, strategy?}` | `AgentExecutionResolutionReceipt` 片段：preset/effort/sandbox/refinement/`profileFingerprint`/`strategy?` | `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED`、`REFINEMENT_STRATEGY_UNAVAILABLE` | focused `FX-ITEM-07-011`；009 整页仍 blocked；schema `1` |
 | CTR-ITEM-07-011 | Execution-profile fingerprint（009-A） | 四键 `preset/effort/sandboxMode/refinement` | canonical fragment + `profileFingerprint` | `EXECUTION_PROFILE_INVALID` | focused `FX-ITEM-07-006`；009 merge；schema `1` |
 | CTR-ITEM-07-012 | Execution-profile merge（009-B） | `{character?,start?,runtime}` | 009-A `{profile,profileFingerprint}` | `EXECUTION_PROFILE_INVALID` | focused `FX-ITEM-07-007`；009 求交；schema `1` |
 | CTR-ITEM-07-013 | Execution-profile ceiling deny（009-C） | `{profile, parent?, host?, policy?}` | 009-A `{profile,profileFingerprint}` | `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED` | focused `FX-ITEM-07-008`；009 clip/receipt；schema `1` |
@@ -1107,6 +1108,16 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 - **稳定错误：** `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED`。
 - **Mock / 消费方：** focused `FX-ITEM-07-010`。不要冻 009 整页。
 - **版本：** `1`。effort/sandbox 全序 / registry / receipt / 009 整页进入本切片为 breaking。
+
+### CTR-ITEM-07-016 Execution-profile receipt fragment（009-F）
+
+`WO-ITEM-07-009-F` 冻 Application `resolveExecutionProfileReceiptV1`：009-B merge 后再 009-E clip，投影 `AgentExecutionResolutionReceipt` 片段。`strategy` 只允许已写死 `"standard"`。不查 live registry。不 persist。不发明 `strategyResolutionRef`。
+
+- **Surface：** `packages/sdk/src/agent/application/resolve-execution-profile.ts#resolveExecutionProfileReceiptV1`。无 public export。
+- **输入 / 输出：** `{runtime, chosenLayer, character?, start?, parent?, host?, policy?, strategy?}` → `{schemaVersion:1, preset, modelReasoningEffort, sandboxMode, refinement, profileFingerprint, strategy?}`。`strategy` 仅 `refinement=on` 时出现且恒 `"standard"`。
+- **稳定错误：** `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED`、`REFINEMENT_STRATEGY_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-07-011`。不要冻 009 整页。
+- **版本：** `1`。live registry / `strategyResolutionRef` / 009 整页进入本切片为 breaking。
 
 ## 3. Receipt schema and resolution state
 

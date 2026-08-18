@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `clipExecutionProfileV1`：chosenLayer + 009-C deny + refinement clip。**不覆盖** registry、receipt、009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-C` / `009-D` `done/accepted` |
-| 直接后继 | 007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-07-009-F`](./WO-ITEM-07-009-F.md) 已冻 `ready/ready`。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 009-C deny + CTR-007 §1.3.3 `chosenLayer` / refinement 天花板；vendor copy=`0` |
 
 ## 0. Blockers
