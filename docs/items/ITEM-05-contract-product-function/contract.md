@@ -2295,7 +2295,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 
 ### CTR-ITEM-05-170 run existing-attempt execute-intent inspect（008-READ）
 
-`WO-ITEM-05-008-READ` 交付 Application `createProductFunctionRunPreparedAttemptRead`：PEEK 后再核验 durable `run.executeIntent`。不调 Host / 发网。无 `execute()`。不 persist。
+`WO-ITEM-05-008-READ` 已验收 Application `createProductFunctionRunPreparedAttemptRead`：PEEK 后再核验 durable `run.executeIntent`。不调 Host / 发网。无 `execute()`。不 persist。已关闭 `BLOCK-05-008-05` 的 execute-intent 五键可只凭 Operation ref 核验半边。
 
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-read.ts#createProductFunctionRunPreparedAttemptRead`。无 public export。
 - **输入 / 输出：** 一键 `{operationRef}` → handle + `run.executeIntent` 六键。

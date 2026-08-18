@@ -184,7 +184,7 @@
 | 8ADMIT | [WO-ITEM-05-008-ADMIT](./work-orders/WO-ITEM-05-008-ADMIT.md) | `ready` | `done` |
 | 8APPLY | [WO-ITEM-05-008-APPLY](./work-orders/WO-ITEM-05-008-APPLY.md) | `ready` | `done` |
 | 8BOUND | [WO-ITEM-05-008-BOUND](./work-orders/WO-ITEM-05-008-BOUND.md) | `ready` | `done` |
-| 8READ | [WO-ITEM-05-008-READ](./work-orders/WO-ITEM-05-008-READ.md) | `ready` | `ready` |
+| 8READ | [WO-ITEM-05-008-READ](./work-orders/WO-ITEM-05-008-READ.md) | `ready` | `done` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -504,7 +504,7 @@
 
 `WO-ITEM-05-008-BOUND` 已 `ready / done / accepted`：APPLY 后再 004-AP。focused 8/8，APPLY 7/7，004-AP 8/8，010-K 6/6。SEAL 一次 persist 写出 durable `run.executeIntent`。无 `execute()`。不 persist `profileRef`。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
-`WO-ITEM-05-008-READ` 设计已冻 `ready / ready`：只凭 Operation ref 核验 durable `run.executeIntent`。无 `execute()`。不 persist。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+`WO-ITEM-05-008-READ` 已 `ready / done / accepted`：`BLOCK-05-008-05` execute-intent 五键可只凭 Operation ref 核验半边。PEEK 后再核验 durable `run.executeIntent`。focused 5/5，BOUND 8/8，PEEK 4/4，004-AP 8/8。无 `execute()`。不 persist。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

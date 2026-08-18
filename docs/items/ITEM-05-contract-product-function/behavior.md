@@ -320,7 +320,7 @@ Behavior version：`1.0.0-rc.13`。
 
 `WO-ITEM-05-008-BOUND` 已验收：APPLY 后再 004-AP。SEAL 一次 persist 写出 durable `run.executeIntent`。无 `execute()`。不得 persist `profileRef`。不得 Host / 发网 / 三态。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-05-008-READ` 设计已冻：只凭 Operation ref 核验 durable `run.executeIntent`。无 `execute()`。不得 persist。不得 Host / 发网 / 三态。不得把 007 / 008 / 04-011 整页标 ready。
+`WO-ITEM-05-008-READ` 已验收：只凭 Operation ref 核验 durable `run.executeIntent`。无 `execute()`。不得 persist。不得 Host / 发网 / 三态。不得把 007 / 008 / 04-011 整页标 ready。
 
 `WO-ITEM-05-007-X` 已验收 Application `cancelPreparation`：closed 四键 → 一次已有 `cancel()`。不带 `AbortSignal`。不转发 `reasonCode`。007 整页仍归后继。不得把 007 整页标 ready。
 
