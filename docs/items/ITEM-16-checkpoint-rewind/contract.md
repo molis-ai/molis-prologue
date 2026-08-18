@@ -120,7 +120,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-016 Checkpoint record persist（001-E）
 
-`WO-ITEM-16-001-E` 待验收 Application `persistCheckpointV1`：001-B 后再 AtomicStore CAS。不 Host。不 rewind。
+`WO-ITEM-16-001-E` 已验收 Application `persistCheckpointV1`：001-B 后再 AtomicStore CAS。不 Host。不 rewind。
 
 - **Surface：** `packages/sdk/src/checkpoint/application/persist-checkpoint.ts#persistCheckpointV1`。无 public export。
 - **输入 / 输出：** store + owner + id + command + key → `{ record, checkpointRef, storeRevision }`。

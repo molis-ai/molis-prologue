@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-011",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "begin-capture",
+      "operation": "persist-checkpoint",
+      "input": {
+        "checkpointId": "cp.begin",
+        "key": "cp:begin",
+        "command": { "kind": "begin-capture" }
+      },
+      "expected": {
+        "status": "ok",
+        "state": "capturing",
+        "revision": 1,
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "persist-checkpoint",
+      "input": {
+        "checkpointId": "cp.extra",
+        "key": "cp:extra",
+        "command": { "kind": "begin-capture" },
+        "extra": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID",
+        "commitCalls": 0
+      }
+    }
+  ]
+}

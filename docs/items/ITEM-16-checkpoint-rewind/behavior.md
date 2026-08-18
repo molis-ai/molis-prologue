@@ -8,7 +8,7 @@
 
 `WO-ITEM-16-001-D` 已验收 Domain create `reason`：`before_mutation|after_batch|manual`。未知字面为 `CHECKPOINT_INPUT_INVALID`。Host / rewind 仍归 001 整页。
 
-`WO-ITEM-16-001-E` 待验收：checkpoint record persist。不 Host。不 rewind。不得把 001 整页标 ready。
+`WO-ITEM-16-001-E` 已验收：checkpoint record persist。不 Host。不 rewind。不得把 001 整页标 ready。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
