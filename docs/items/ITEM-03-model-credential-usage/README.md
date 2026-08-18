@@ -55,6 +55,7 @@
 | 16E | [WO-ITEM-03-012-E](./work-orders/WO-ITEM-03-012-E.md) | `ready` | `done` |
 | 16F | [WO-ITEM-03-012-F](./work-orders/WO-ITEM-03-012-F.md) | `ready` | `done` |
 | 16H | [WO-ITEM-03-012-H](./work-orders/WO-ITEM-03-012-H.md) | `ready` | `done` |
+| 16I | [WO-ITEM-03-012-I](./work-orders/WO-ITEM-03-012-I.md) | `ready` | `ready` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
 | 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `done` |
@@ -140,6 +141,8 @@
 `WO-ITEM-03-012-F` 已 `ready / done / accepted`：`BLOCK-03-012-05` Contract 半边。Host-owned P0 origin/path 表已冻；JS 只交不透明 `profileRef`。focused 6/6，012-E 6/6。compatible 保持 P0 unavailable。Domain 不含 `https://`。不调 Host / execute。012 / 010 / 008 整页仍 blocked。
 
 `WO-ITEM-03-012-H` 已 `ready / done / accepted`：`BLOCK-03-012-01` Contract prepare 半边。两阶段 Port 替换一阶段 `dispatch()`；`prepare` 注入 012-F，`execute` 不可达。focused 6/6，012-F 6/6。不调 Host / 发网。012 / 010 / 008 整页仍 blocked。
+
+`WO-ITEM-03-012-I` 已冻 `ready / ready`：`BLOCK-03-012-01` JS inspect 投影半边。`createModelNetworkHostInspect` 增加 `inspect`，只投影脚本化 native 事实；execute 仍不可达。fixture `FX-ITEM-03-028`。不得占用 `012-G`。012 整页仍 blocked。
 
 `WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：`BLOCK-03-012-01` Contract prepare 半边已由 012-H 关闭，`BLOCK-03-012-05` Contract 半边已由 012-F 关闭，`BLOCK-03-012-03` 登记半边已由 02-018 关闭。WO12-005/006未冻结network enforcement，ITEM-02 产品半边仍无 network 接线，Host execute / 三态 / credential token / Attempt fence / native ledger 仍开。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
 

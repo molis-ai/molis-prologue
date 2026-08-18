@@ -1520,6 +1520,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused 测试。后继 [`WO-ITEM-04-004-AP`](../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已 `done`。不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / persist / origin 进入 JS / 010 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-036 JS Host-inspect Port（012-I）
+
+`WO-ITEM-03-012-I` 冻 `createModelNetworkHostInspect`：012-H prepare/execute + `inspect`。inspect 只投影脚本化 native `ModelDispatchInspectionV1`，永不重发。execute 仍不可达。不发明 digest。
+
+- **Surface：** `packages/sdk/src/model/ports/network-host-inspect.ts#createModelNetworkHostInspect`。无 public export。
+- **输入 / 输出：** `{profilePrepare, inspectNative}` → `{prepare, execute, inspect}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-028`。012-H 回归。不要冻 012 整页。
+- **版本：** `1`。Host execute / 012 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
