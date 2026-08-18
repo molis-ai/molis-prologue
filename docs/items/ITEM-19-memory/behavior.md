@@ -24,6 +24,8 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-J` 已验收 Domain `MemoryScope` 四变体 + ExactRef。未知 kind / 变体 × ref 错配 / extra-key / revision `0` / `-0` 为 `MEMORY_INVALID_INPUT`。owner 求交 / CAS / content 仍归 001 整页。不得把 001 / 10-002 / 08-004 标 ready。
 
+合同纠偏（001-J 后、非 001-K，见 CTR-ITEM-19-022）：Memory content 收回自有闭集 `{ kind: "inline", text } | { kind: "resource", ref: ExactRef<"result-resource"> }`；inline UTF-8 `0..16384` 含端点、空串合法、NUL 非法。`inputFingerprint` 由 Memory 自有公式计算，不等 10-002，不含 permission snapshot hash。list cursor 复述 ITEM-06，Host AtomicStore token 原样往返；query cursor / `queryFingerprint` / ranking 归 ACT-004。001 整页仍 blocked，不得标 ready。
+
 ### BEH-ITEM-19-001 — happy path
 
 Given App 在自己的 owner 下创建 session scope Memory

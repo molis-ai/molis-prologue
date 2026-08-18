@@ -65,3 +65,5 @@
 `WO-ITEM-19-001-I` 已 `ready / done / accepted`：纯 Domain `classifyMemoryExportIncludeContentV1`（`none|authorized`）。focused 7/7，001-H 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-19-017`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-19-001-J` 已 `ready / done / accepted`：纯 Domain `validateMemoryScopeV1`（四变体 + ExactRef）。focused 13/13，001-I 回归 7/7，`ARCHITECTURE_VALID`。review Blocker/P1=`0/0`。fixture `FX-ITEM-19-018`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+001-J 后合同纠偏已写入 CTR-ITEM-19-022（content 自有闭集、Memory 自有 `inputFingerprint`、list/query cursor 分叉）。001 整页仍 `incomplete/blocked`。下一步不是 001-K。不得把 001 / 10-002 / 08-004 标 ready。

@@ -13,6 +13,10 @@ type MemoryScope =
   | { kind: "character"; characterRef: ExactRef<"character"> }
   | { kind: "session"; sessionRef: ExactRef<"session"> };
 
+type MemoryContent =
+  | { kind: "inline"; text: string }
+  | { kind: "resource"; ref: ExactRef<"result-resource"> };
+
 type MemorySnapshot = {
   ref: ExactRef<"memory">;
   owner: OwnerScope;
@@ -21,7 +25,7 @@ type MemorySnapshot = {
   revision: number;
   schemaVersion: 1;
   kind: string;
-  content: SafeInlineText | ResultResourceRef;
+  content: MemoryContent;
   tags: readonly string[];
   artifactRefs: readonly ExactRef<"artifact">[];
   retention: RetentionPolicy;
@@ -34,13 +38,13 @@ type MemorySnapshot = {
 
 ### CTR-ITEM-19-001 — input
 
-runtime.memory 提供 create、update、delete、get、list、query、prepareInjection。create 必须含 scope、kind、content、retention 与 idempotencyKey；OwnerScope 由 Runtime 派生，public command 不接受 owner/appId/subjectId 覆盖。update/delete 必须含 exact ref 与 expectedRevision。list/query 同样使用 Runtime owner，limit 有硬上限，cursor 为 opaque。调用方不可提交 Host 路径、明文密钥或未版本化 Character/Artifact 名称。
+runtime.memory 提供 create、update、delete、get、list、query、prepareInjection。create 必须含 scope、kind、content、retention 与 idempotencyKey；OwnerScope 由 Runtime 派生，public command 不接受 owner/appId/subjectId 覆盖。update/delete 必须含 exact ref 与 expectedRevision。list/query 同样使用 Runtime owner，limit 有硬上限。list cursor 为 Host AtomicStore opaque token，ITEM-19 原样往返；query cursor 归 ACT-004，001 不编解码。调用方不可提交 Host 路径、明文密钥或未版本化 Character/Artifact 名称。
 
 ### CTR-ITEM-19-002 — output
 
 - create/update/get 返回 immutable MemorySnapshot；delete 返回含 tombstoneRef、purgeState、revision 的 receipt。
-- list/query 返回 items、nextCursor、queryReceipt；排序键固定为 score desc、updatedAt desc、id asc，score 相同时仍可复现。
-- prepareInjection 返回有界 ContextFragment 列表、被省略数量、预算使用量与 exact source refs；大正文只返回 ResultResourceRef。
+- list 返回 items、nextCursor；query 另返 queryReceipt。query 排序键固定为 score desc、updatedAt desc、id asc，score 相同时仍可复现；该 ranking 与 query cursor 归 ACT-004，不是 AtomicStore raw `(id, revision)`。
+- prepareInjection 返回有界 ContextFragment 列表、被省略数量、预算使用量与 exact source refs；大正文只返回 `ExactRef<"result-resource">`。
 - 所有写操作均返回 `operationRef: ExactRef<"operation">`、`attemptRef: ExactRef<"attempt">` 与 committed revision。
 
 ### CTR-ITEM-19-003 — error
@@ -68,7 +72,7 @@ MemorySearchPort 可以声明 keyword、full_text、vector 能力；未声明能
 
 ### CTR-ITEM-19-005 — mock
 
-createMemoryTestKit 注入 deterministic clock/id/search capability，和生产 facade 使用相同 validator、cursor 编码、错误码与 CAS 语义。Mock 不得声称 encryption、vector 或 secure purge 可用，除非测试显式注入对应 capability；crash point 可放在 journal append、content commit、index commit 之间。
+createMemoryTestKit 注入 deterministic clock/id/search capability，和生产 facade 使用相同 validator、错误码与 CAS 语义。list cursor 只原样往返 Host AtomicStore token，ITEM-19 / TestKit 不编解码。query cursor 编码不在 001 leftover 或 TestKit 发明。Mock 不得声称 encryption、vector 或 secure purge 可用，除非测试显式注入对应 capability；crash point 可放在 journal append、content commit、index commit 之间。
 
 ### CTR-ITEM-19-006 — consumer
 
@@ -92,7 +96,7 @@ Purge key-first，并以 bounded batch/lease/fence 记录最后安全 cursor；�
 
 ### CTR-ITEM-19-010 — export
 
-`memory.export` 输入为 scope/filter、exact export schema version、redaction profile、includeContent policy、deadline/idempotencyKey；OwnerScope 由 Runtime 派生，不接受 public owner/app/principal。输出 content-addressed `MemoryExportManifest` + ResultResourceRef，列出条目 exact refs/revisions、source/provenance、tombstone/omission、hash 与 redaction，不包含 credential、root grant、search index internal state 或 opaque cursor。导入属于 ITEM-27/30 migration contract，必须显式 remap owner/scope 并逐条验证，不可通过 export 获得跨 owner access。取消/失败不发布半 manifest；重放返回同一 digest。
+`memory.export` 输入为 scope/filter、exact export schema version、redaction profile、includeContent policy、deadline/idempotencyKey；OwnerScope 由 Runtime 派生，不接受 public owner/app/principal。输出 content-addressed `MemoryExportManifest` + `ExactRef<"result-resource">`，列出条目 exact refs/revisions、source/provenance、tombstone/omission、hash 与 redaction，不包含 credential、root grant、search index internal state 或 opaque cursor。导入属于 ITEM-27/30 migration contract，必须显式 remap owner/scope 并逐条验证，不可通过 export 获得跨 owner access。取消/失败不发布半 manifest；重放返回同一 digest。
 
 ### CTR-ITEM-19-011 — Memory → Artifact exact relation（P1）
 
@@ -271,7 +275,7 @@ type RetentionPolicy =
 interface MemoryCreateInput {
   scope: MemoryScope;
   kind: string;
-  content: SafeInlineText | ResultResourceRef;
+  content: MemoryContent;
   tags?: readonly string[];
   artifactRefs?: readonly ExactRef<"artifact">[];
   retention: RetentionPolicy;
@@ -279,7 +283,7 @@ interface MemoryCreateInput {
 interface MemoryUpdateInput {
   memoryRef: ExactRef<"memory">;
   kind?: string;
-  content?: SafeInlineText | ResultResourceRef;
+  content?: MemoryContent;
   tags?: readonly string[];
   artifactRefs?: readonly ExactRef<"artifact">[];
   retention?: RetentionPolicy;
@@ -369,7 +373,7 @@ interface MemoryListQuery {
 }
 interface MemoryQuery {
   scope?: MemoryScope;
-  text: SafeInlineText;
+  text: string; // UTF-8 0..16384 含端点；NUL 非法；空查询语义归 ACT-004
   strategy: MemoryQueryStrategy;
   tagAny?: readonly string[];
   cursor?: string;
@@ -420,7 +424,7 @@ interface MemoryCandidate {
   policyRef: ExactRef<"memory-extraction-policy">;
   targetScope: MemoryScope;
   proposedKind: string;
-  proposedContentRef: ResultResourceRef;
+  proposedContentRef: ExactRef<"result-resource">;
   contentHash: string;
   sourceRefs: readonly MemorySourceRef[];
   sourceFingerprint: string;
@@ -447,7 +451,7 @@ interface MemoryExportInput {
 interface MemoryExportReceipt {
   exportRef: ExactRef<"memory-export">;
   manifestRef: ExactRef<"memory-export-manifest">;
-  resourceRef: ResultResourceRef;
+  resourceRef: ExactRef<"result-resource">;
   digest: string;
   itemCount: number;
   omittedCount: number;
@@ -457,14 +461,14 @@ interface MemoryExportReceipt {
 interface MemoryCreateRecord {
   ownerFingerprint: string;
   input: MemoryCreateInput;
-  inputFingerprint: string;
+  inputFingerprint: `sha256:${string}`;
   idempotencyKey: string;
 }
 interface MemoryMutationRecord {
   ownerFingerprint: string;
   input: MemoryUpdateInput;
   expectedRevision: number;
-  inputFingerprint: string;
+  inputFingerprint: `sha256:${string}`;
   idempotencyKey: string;
 }
 interface MemoryDeleteRecord {
@@ -495,8 +499,8 @@ interface MemoryRetentionLease {
 
 interface MemorySearchInput {
   ownerFingerprint: string;
-  queryFingerprint: string;
-  text: SafeInlineText;
+  queryFingerprint: string; // 公式归 ACT-004，不是 inputFingerprint
+  text: string; // UTF-8 0..16384 含端点；NUL 非法；空查询语义归 ACT-004
   strategy: "keyword" | "full_text" | "vector";
   scope?: MemoryScope;
   limit: number;
@@ -516,7 +520,7 @@ interface MemoryIndexReceipt {
   state: "indexed" | "removed";
 }
 type MemoryContentRef = ExactRef<"memory-content">;
-interface MemoryContentStage { content: SafeInlineText | ResultResourceRef; maxBytes: number; }
+interface MemoryContentStage { content: MemoryContent; maxBytes: number; }
 interface MemoryContentStageReceipt {
   stageRef: ExactRef<"memory-content-stage">;
   contentHash: string;
@@ -537,7 +541,7 @@ interface PreparedMemoryCandidate {
   policyRef: ExactRef<"memory-extraction-policy">;
   targetScope: MemoryScope;
   proposedKind: string;
-  proposedContentRef: ResultResourceRef;
+  proposedContentRef: ExactRef<"result-resource">;
   contentHash: string;
   sourceRefs: readonly MemorySourceRef[];
   sourceFingerprint: string;
@@ -557,7 +561,7 @@ interface MemoryCandidateMutation {
 }
 ```
 
-`ExactRef`、`OwnerScope`、`SafeInlineText`、`ResultResourceRef`、`AbortSignal` 属公共/前置 Contract；ITEM-19 不重定义。tags 各≤128 bytes/最多64，artifact/source refs 最多128，list/query limit `1..200`，inline content UTF-8 ≤16 KiB，所有时间 RFC 3339 UTC。
+`ExactRef`、`OwnerScope`、`AbortSignal` 属公共/前置 Contract；ITEM-19 不重定义。仓库无 `type SafeInlineText`、无 `type ResultResourceRef`；ITEM-19 收回 Memory content 自有闭集，见 CTR-ITEM-19-022。tags 各≤128 bytes/最多64，artifact/source refs 最多128，list/query limit `1..200`，inline content UTF-8 `0..16384` 含端点，所有时间 RFC 3339 UTC。
 
 `MemorySnapshot` 必须包含 `state`、`revision`、`schemaVersion`；public output 的 owner 仅是 Runtime-derived opaque OwnerScope projection，不可作为下一命令的 authority。
 
@@ -569,7 +573,7 @@ interface MemoryCandidateMutation {
 - Entry `active→tombstoned→purge_pending→purged`；purge key-first，unknown 保持 purge_pending + canonical Effect state `reconciliation-required`。普通 CAS 是 `mutating_local`，外部 index 是 `mutating_external`；不发明第二 Effect 词表。
 - Memory→Artifact relation 的 durable owner 只有 Memory application service；ITEM-23 status/permission 只读 projection 决定 `active|stale|deleted|revoked`，`removed` 只由 Memory CAS 写入。非 active relation 不读取/注入/导出 Artifact 正文，stale 不解析 latest。
 - 同 idempotency key + 同 canonical fingerprint replay；异 fingerprint 一律 `IDEMPOTENCY_CONFLICT`，不得映射为 `MEMORY_INVALID_INPUT`。
-- query limit `1..200`，inline content UTF-8 ≤16 KiB；更大内容必须 ResultResourceRef。cursor 绑定 owner/scope/query/schema/strategy fingerprint。
+- query limit `1..200`，inline content UTF-8 `0..16384` 含端点；更大 inline 发 `MEMORY_CONTENT_TOO_LARGE`，更大正文必须 `{ kind: "resource", ref: ExactRef<"result-resource"> }`。list cursor 复述 ITEM-06，Host AtomicStore token 原样往返。query cursor / `queryFingerprint` / ranking 归 ACT-004；001 剩余半边不实现 cursor codec。
 
 扩展稳定错误：
 
@@ -689,4 +693,44 @@ interface MemoryCandidateMutation {
 - **Mock / 消费方：** focused `FX-ITEM-19-018`。后继 001 CAS。
 - **版本：** `1`。owner 求交 / CAS / content / 001 整页进入本切片为 breaking。
 
-Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。
+## CTR-ITEM-19-022 Memory content / inputFingerprint / cursor 纠偏（合同事实，非实现刀）
+
+001-J 后写入。本条只闭三处合同缺口；不交付 Domain/Application 代码；不得冻 `WO-ITEM-19-001-K`；不得把 19-001 / 10-002 / 08-004 标 ready。
+
+**裁决 1 — content 判别器归 Memory 自有闭集。** 仓库无 `type SafeInlineText`、无 `type ResultResourceRef`。ITEM-19 收回「二者是公共前置、本 Item 不重定义」。Memory content 闭集为 `{ kind: "inline", text: string } | { kind: "resource", ref: ExactRef<"result-resource"> }`。`inline.text` 必须 well-formed Unicode；UTF-8 字节数 `0..16384` 含端点；空串合法；NUL 非法。超 16384 发 `MEMORY_CONTENT_TOO_LARGE`。NUL / 未知 kind / 变体×字段错配 / extra-key 发 `MEMORY_INVALID_INPUT`。`resource.ref` 只接受已落地 `ExactRef<"result-resource">`（001-J 已写死的 kind/id/revision）。export `resourceRef`、candidate `proposedContentRef`、injection 大正文一律写该 ExactRef，不发明外国 `ResultResourceRef`。query/search 的 `text` 不是 content 判别器：只允许字符串，同一 `0..16384` 含端点、NUL 非法；空查询语义归 ACT-004；越界或 NUL 发 `MEMORY_INVALID_INPUT`。数字字面不得下划线。
+
+**裁决 2 — `inputFingerprint` 由 Memory 自有公式计算，不等 10-002。** owner 是 ITEM-19，不是 ITEM-10 Effect identity。显式排除 permission snapshot hash、`ownerFingerprint`、`idempotencyKey`、`expectedRevision`、cursor、Clock、`state`、`revision`。`queryFingerprint` 不是本公式，归 ACT-004。字段集在 content 形状闭了之后即可算：
+
+```text
+MEMORY_INPUT_ENCODING_LIMITS_V1 = {
+  maxDepth: 16,
+  maxNodes: 4096,
+  maxObjectProperties: 32,
+  maxArrayItems: 128,
+  maxStringUtf8Bytes: 16384,
+  maxCanonicalBytes: 65536
+}
+
+create value 键集（缺席 tags/artifactRefs 编码为 []）：
+  command = "create", scope, kind, content, tags, artifactRefs, retention
+
+update value 键集：
+  command = "update", memoryRef，以及调用方出现的 kind / content / tags / artifactRefs / retention
+  缺席键不写 null，不与空串互换
+
+inputCanonicalBytes = encodeCanonicalJsonValueV1({
+  schemaVersion: 1,
+  value: <上列闭集对象>,
+  limits: MEMORY_INPUT_ENCODING_LIMITS_V1
+}).bytes
+
+inputFingerprint = sha256Digest(
+  UTF8("prologue.memory.input.v1\0") || FRAME(inputCanonicalBytes)
+)
+```
+
+已验收 owner：`packages/sdk/src/kernel/canonical-json.ts#encodeCanonicalJsonValueV1`（ITEM-05）产出 bytes；对象键序由该 JCS encoder 决定，ITEM-19 不手写第二套 sort。`FRAME` 复用 ITEM-05/06 已验收定义：4-byte unsigned big-endian 长度 + exact bytes。SHA 只调用 ITEM-02 `packages/sdk/src/kernel/sha256.ts#sha256Digest`；输出必须带 `sha256:` 前缀 + 64 lowercase hex。encoder `invalid` 则命令 `MEMORY_INVALID_INPUT`，不算 fingerprint。不等 `WO-ITEM-10-002`，不把 Architecture §9 Effect identity 七字段套到 Memory 命令。
+
+**裁决 3 — cursor owner 分叉。** list（`MemoryListQuery` / `MemoryRepositoryQuery` / relation list）复述 ITEM-06 / CTR-ITEM-06-004：Host AtomicStore 是 raw window 与 opaque single-use token 的唯一 owner；ITEM-19 原样往返 Host token，不签发、解析、重签、缓存、持久化或包装第二 token；tamper / replay / binding drift 映射 `MEMORY_CURSOR_INVALID`；001 剩余半边不编解码 list cursor。query（`MemoryQuery` / `MemorySearchInput` / `MemoryQueryReceipt.queryFingerprint`）归 `ACT-ITEM-19-004`：ranking 键是 score desc、updatedAt desc、id asc，不是 AtomicStore `(id, revision)` raw order；query cursor 与 `queryFingerprint` 等 ranking 公式后再写；001 剩余半边不再假装有 query cursor codec。
+
+Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。content 闭集、`inputFingerprint` 公式或 list/query cursor owner 变化亦属 breaking/security review。
