@@ -27,6 +27,7 @@
 | 6 | [WO-ITEM-12-008](./work-orders/WO-ITEM-12-008.md) | `ready` | `done` |
 | 7 | [WO-ITEM-12-009](./work-orders/WO-ITEM-12-009.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-12-009-A](./work-orders/WO-ITEM-12-009-A.md) | `ready` | `done` |
+| 9A | [WO-ITEM-12-005-A](./work-orders/WO-ITEM-12-005-A.md) | `ready` | `ready` |
 | 9 | [WO-ITEM-12-005](./work-orders/WO-ITEM-12-005.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-12-006](./work-orders/WO-ITEM-12-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-12-007-A](./work-orders/WO-ITEM-12-007-A.md) | `incomplete` | `blocked` |
@@ -60,6 +61,8 @@ WO-ITEM-12-009是ITEM-10 `BLOCK-10-002-02`的唯一前置 owner，当前仍保�
 
 WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host/SQLite seam接成permission snapshot↔permission-rule-set relation Port，把CTR-ITEM-12-006改为required `referenceTruth`注入，并验证row+marker+edges+guard heads+receipts在一个`BEGIN IMMEDIATE`中all-or-none；typed get、reserved-kind fence、retained replay、legacy no-active compatibility、publish/delete race与descriptor-safe semantic graph均闭合。Official Vitest `65/65`、strict TypeScript、relation `18/18`、storage `6/6`、plugin `6/6`、PolicyReceipt `7/7`、Tauri relation `5/5`及workspace/fmt/scoped/public gates通过，fresh scoped review Blocker/P1=`0/0`。它关闭`BLOCK-12-009-05`，但不交付snapshot aggregate composition、context attachment/current、revalidate/handoff、release或GC；因此WO-009整体状态不变。
 
-WO-ITEM-12-005 已完成current-byte readiness审计，但诚实终态仍为`incomplete/blocked`，不能开发：authorized-root lifecycle与PolicyReceipt authority现均已accepted；WO-ITEM-02-016 已冻 sandbox capability/command/ACL/factory（`BLOCK-12-005-03` 登记半边）。lease 产品接线与 Effect/dispatch-fence source（`BLOCK-12-005-04`）尚未验收。WO页已固定剩余owner解锁顺序、确认的安全不变量、candidate closed fixture/gates与禁止越界；不得把本页标 ready。
+`WO-ITEM-12-005-A` 已冻 `ready / ready`：`BLOCK-12-005` apply 信封 Domain 半边。Domain 只编译 §4.1 五键闭集，不签发 lease，不发网。fixture `FX-ITEM-12-014`。不得占用 `FX-ITEM-12-003`。12-005 整页仍 blocked。
+
+WO-ITEM-12-005 已完成current-byte readiness审计，但诚实终态仍为`incomplete/blocked`，不能开发整页：authorized-root lifecycle与PolicyReceipt authority现均已accepted；WO-ITEM-02-016 已冻 sandbox capability/command/ACL/factory（`BLOCK-12-005-03` 登记半边）。apply 信封 Domain 半边已由 `WO-ITEM-12-005-A` 冻结。lease 产品接线与 Effect/dispatch-fence source（`BLOCK-12-005-04`）尚未验收。WO页已固定剩余owner解锁顺序、确认的安全不变量、candidate closed fixture/gates与禁止越界；不得把本页标 ready。
 
 WO-ITEM-12-006的`ACT-ITEM-12-006-A` pure source已`done/accepted`：exact三文件交付`hard-deny-corpus-v1` domain-discriminated closed value、逐class normative semantics、guarantee-inclusive canonical digest、compile-time singleton current lookup（`sourceRef=null`）与descriptor-safe metadata query，给WO-009提供required version+digest。Process hard floor只保留current evidence支持的filesystem format、process amplification及明确no-shell eval bypass，普通inline code/recursive delete/remote pipe-to-shell不误标hard deny。最终focused `10/10`、accepted predecessor `82/82`、strict TypeScript与diff全绿；fresh Grok review发现的revoked Proxy `Array.isArray`泄漏已定点修复并通过最终相关门，Blocker/P1/P2=`0/0/0`。迁移分类=`借鉴`、vendor copy=`0`。`ACT-ITEM-12-006-B` Host integration仍`incomplete/blocked`：ITEM-13继续唯一拥有physical path truth，ITEM-03/Host继续拥有DNS/IP/redirect与transport，command executable/classifier也待owner冻结；只有owner证明class guarantee才可投影，catalog hit/null不是allow/deny或Host evidence。按JIT原则当前不创建空的006-B WO，exact facts、Host semantic digest与same-touch seam accepted后再登记。

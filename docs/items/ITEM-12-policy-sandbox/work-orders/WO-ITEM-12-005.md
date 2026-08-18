@@ -1,6 +1,6 @@
 # WO-ITEM-12-005 Host Sandbox Lease Readiness Audit
 
-> 本文件是本 Work Order 的唯一技术需求书。Current-byte audit 已把已知边界、候选最小切片和真实前置写清，但四个 authority/source seam 尚未全部由各自 owner 接受，因此仍不可开发。
+> 本文件是本 Work Order 的唯一技术需求书。Current-byte audit 已把已知边界、候选最小切片和真实前置写清，但四个 authority/source seam 尚未全部由各自 owner 接受，因此仍不可开发整页。独立切片 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 已冻 `ready/ready`：只编译 §4.1 apply 五键信封。**不得把本页标 ready。**
 
 | 项目 | 值 |
 |---|---|
@@ -15,7 +15,7 @@
 
 候选最小结果是一个 internal `HostSandboxPort`：真实 Host 诚实报告当前可证明的sandbox boundary，按 Runtime identity、authorized root、mode和capability digest签发最多5分钟的ephemeral lease，并在每个native path/process/network touch中把lease、Policy、Effect、dispatch fence、canonical target与实际物理事实作为同一Host线性化检查。任一事实缺失、过期、revoked、改变或不可证明时，physical executor count必须为0。
 
-本次只完成readiness设计审计，不实现产品。当前输入不足以让Host安全完成上述结果，所以本页不把候选interface冒充frozen Contract，也不把`ExactRef` shape冒充执行权。
+本次只完成readiness设计审计，不实现整页产品。apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 冻结。当前输入仍不足以让Host安全签发 lease，所以本页不把候选 Port 冒充frozen Contract，也不把`ExactRef` shape冒充执行权。
 
 ### 1.1 Adeptify窄调研结论
 
@@ -66,7 +66,7 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 | `BLOCK-12-005-03` Host transport/topology登记半边 | **registration half closed**（WO-ITEM-02-016 `ready/ready`）：已冻 `host-sandbox@1`、四 command/method、`prologue-host:host-sandbox`、internal `createTauriHostSandboxPort`、与 default16/root4/receipt3/relation4/file-read4 disjoint。产品 allowlist 空；lease/assert/touch 仍归本页 | 本页只有 `BLOCK-12-005-04` 也关闭且页首 `ready/ready` 后，才可领取 02-016 §4.3 一次产品接线。不得把本页标 ready；不得用 Mock/JS sandbox 代替 Host lease |
 | `BLOCK-12-005-04` dispatch authority没有accepted source | ITEM-10 `DispatchFence`仅Item-level design，7个WO全`incomplete/blocked`；Host无authoritative lookup seam | ITEM-10 owner在PolicyReceipt correction后闭合最小Effect/beginDispatch/fence source，给Host same-command验证current Effect revision/executor/input hash/fence的typed seam；不要求approval UI或完整reconcile先行 |
 
-`BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。剩余产品半边与`BLOCK-12-005-04`不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。二项（产品接线 + ITEM-10 fence）accepted前，本WO保持`incomplete/blocked`。
+`BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。**apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 冻结**：只编译 §4.1 五键，不签发 lease。剩余产品半边与`BLOCK-12-005-04`不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。二项（产品接线 + ITEM-10 fence）accepted前，本WO保持`incomplete/blocked`。不得把本页标 ready。
 
 ## 4. 技术逻辑
 
