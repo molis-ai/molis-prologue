@@ -47,6 +47,7 @@
 | 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-10-005-A](./work-orders/WO-ITEM-10-005-A.md) | `ready` | `done` |
 | 5B | [WO-ITEM-10-005-B](./work-orders/WO-ITEM-10-005-B.md) | `ready` | `done` |
+| 5C | [WO-ITEM-10-005-C](./work-orders/WO-ITEM-10-005-C.md) | `ready` | `done` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `incomplete` | `blocked` |
 
@@ -109,6 +110,8 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 `WO-ITEM-10-004-N` 已 `ready / done / accepted`：keep-reconciliation persist。focused 5/5，004-I 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-026`。record revision 不变。不得把 10-004 整页标 ready。
 
 `WO-ITEM-10-005-B` 已 `ready / done / accepted`：Effect recovery view。focused 5/5，005-A 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-027`。不得 public facade。不得把 10-005 整页标 ready。
+
+`WO-ITEM-10-005-C` 已 `ready / done / accepted`：Pending recovery view。focused 5/5，004-P 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-030`。不读 Clock。不得 public facade。不得把 10-005 整页标 ready。
 
 `WO-ITEM-10-004-O` 已 `ready / done / accepted`：dispatching 启动恢复 persist。focused 6/6，004-I 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-028`。不得把 10-004 整页标 ready。
 

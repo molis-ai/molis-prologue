@@ -508,6 +508,15 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-029`。不要冻 10-004 整页。
 - **版本：** `1`。Clock expiry persist / pair / list / 10-004 整页进入本切片为 breaking。
 
+### CTR-ITEM-10-053 Pending recovery view（005-C）
+
+`WO-ITEM-10-005-C` 已验收：`getPendingRecoveryViewV1`。`open`=`recoverable-wait`；terminal=`local-replay`。不读 Clock。不 persist。
+
+- **Surface：** `packages/sdk/src/agent/application/get-pending-recovery-view.ts`。无 public export。
+- **稳定错误：** `PENDING_INVALID`、`PENDING_NOT_FOUND`。
+- **Mock / 消费方：** focused `FX-ITEM-10-030`。不要冻 10-005 整页。
+- **版本：** `1`。public facade / persist / pair / 10-005 整页进入本切片为 breaking。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。
