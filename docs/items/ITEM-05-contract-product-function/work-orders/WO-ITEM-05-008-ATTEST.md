@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-ATTEST` / `CTR-ITEM-05-166` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptAttest`：008-BELAY → 008-PEEK。**不覆盖** Host execute、004-AO、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-BELAY` / `008-PEEK` / `008-WELD` / `WO-ITEM-03-010-I` `done/accepted` |
@@ -129,4 +129,4 @@ BELAY 失败不进入 PEEK。未官方写入的 project 不编造七键。不自
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-010 / 03-012 整页保持 blocked。

@@ -2246,12 +2246,12 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-belay.ts#createProductFunctionRunPreparedAttemptBelay`。无 public export。
 - **输入 / 输出：** 十六键 → WELD handle + `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；inspect digest 与七键等于本次 010-I；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 seal / 对账失败 `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-ATTEST`](./work-orders/WO-ITEM-05-008-ATTEST.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO。
+- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-ATTEST`](./work-orders/WO-ITEM-05-008-ATTEST.md) 已 `done`。不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / persist `profileRef` / origin 进入 JS / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-166 run existing-attempt official 010-I write-source attest（008-ATTEST）
 
-`WO-ITEM-05-008-ATTEST` 交付 Application `createProductFunctionRunPreparedAttemptAttest`：BELAY 后再 PEEK。同一把 factory 既能第一次官方写入，也能只凭 Operation ref 核验。不调 Host / 发网。不 persist `profileRef`。`execute` 不可达。
+`WO-ITEM-05-008-ATTEST` 已验收 Application `createProductFunctionRunPreparedAttemptAttest`：BELAY 后再 PEEK。同一把 factory 既能第一次官方写入，也能只凭 Operation ref 核验。不调 Host / 发网。不 persist `profileRef`。`execute` 不可达。已关闭 `BLOCK-05-008-05` 官方 010-I 写入结果可只凭 Operation ref 核验半边。
 
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-attest.ts#createProductFunctionRunPreparedAttemptAttest`。无 public export。
 - **输入 / 输出：** persist 十六键 → PEEK handle + `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；project 一键 → 已写入 digest + 七键；execute 任意 → 映射后 `MODEL_RESOLUTION_FAILED`。
