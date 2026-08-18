@@ -1520,6 +1520,8 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-075 | Session directory sort 主字段（012-H） | `updated_desc`/`created_desc` → primary + descending | `SESSION_INVALID` | focused `FX-ITEM-04-085` | `1`；改 primary 名 / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-076 | Session directory cursor logical V1（012-I） | 九键闭集 → 冻结同形 | `SESSION_INVALID` | focused `FX-ITEM-04-086` | `1`；改九键 / JS HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-077 | Session directory P0 query 规范化（012-J） | 先 012-G 再 012-H；缺省 states 三字面 | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED` | focused `FX-ITEM-04-087` | `1`；发明 queryDigest / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-078 | Session directory P0 entry 投影（012-L） | 012-F + 012-E → 无 safeTitle 的 P0 entry | `SESSION_INVALID` | focused `FX-ITEM-04-088` | `1`；出现 safeTitle / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-079 | Session directory P0 首页投影（012-M） | 012-J + 012-L + 012-H → items，无 nextCursor | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED` | focused `FX-ITEM-04-089` | `1`；发明 cursor/HMAC / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1990,6 +1992,26 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-079 Session directory P0 首页投影（012-M）
+
+`WO-ITEM-04-012-M` 领取 Domain `compileSessionDirectoryFirstPageV1`。012-J + 012-L + 012-H。无 `nextCursor`。
+
+- **Surface：** Domain `compileSessionDirectoryFirstPageV1`。无 public export。
+- **输入 / 输出：** query + entries → 冻结 `items`。P1 filter 原码。其它 → `SESSION_INVALID`。
+- **稳定错误：** `SESSION_INVALID` | `SESSION_FILTER_UNSUPPORTED`。
+- **Mock / 消费方：** focused `FX-ITEM-04-089`。后继 list。不得当 cursor 已通。
+- **版本：** `1`。发明 nextCursor/HMAC / 标 012-A ready 为 breaking。
+
+### CTR-ITEM-04-078 Session directory P0 entry 投影（012-L）
+
+`WO-ITEM-04-012-L` 已验收 Domain `compileSessionDirectoryEntryV1`。经 012-F / 012-E 投影 P0 安全条目。无 `safeTitle`。`tags=[]`。`favorite=false`。
+
+- **Surface：** Domain `compileSessionDirectoryEntryV1`。无 public export。
+- **输入 / 输出：** 闭集 window 事实 → 冻结 P0 entry。其它 → `SESSION_INVALID`。
+- **稳定错误：** 仅 `SESSION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-088`。后继 getDirectoryEntry。不得当 list 已通。
+- **版本：** `1`。出现 `safeTitle` / 标 012-A ready 为 breaking。
 
 ### CTR-ITEM-04-077 Session directory P0 query 规范化（012-J）
 

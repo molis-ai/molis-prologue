@@ -95,6 +95,8 @@
 | 18H | [WO-ITEM-04-012-H](./work-orders/WO-ITEM-04-012-H.md) | `ready` | `done` |
 | 18I | [WO-ITEM-04-012-I](./work-orders/WO-ITEM-04-012-I.md) | `ready` | `done` |
 | 18J | [WO-ITEM-04-012-J](./work-orders/WO-ITEM-04-012-J.md) | `ready` | `done` |
+| 18L | [WO-ITEM-04-012-L](./work-orders/WO-ITEM-04-012-L.md) | `ready` | `done` |
+| 18M | [WO-ITEM-04-012-M](./work-orders/WO-ITEM-04-012-M.md) | `ready` | `ready` |
 | 19 | [WO-ITEM-04-012-B](./work-orders/WO-ITEM-04-012-B.md) | `incomplete` | `blocked` |
 | 20 | [WO-ITEM-04-013](./work-orders/WO-ITEM-04-013.md) | `incomplete` | `blocked` |
 | 21 | [WO-ITEM-04-014-A](./work-orders/WO-ITEM-04-014-A.md) | `incomplete` | `blocked` |
@@ -259,6 +261,10 @@ Historical product integration checkpoint发现的ACT-007唯一source-graph P1�
 `WO-ITEM-04-012-I` 已 `ready / done`：`BLOCK-04-012-A-06` 的 cursor logical 九键半边。focused 5/5，012-H 回归 6/6。经 012-H 校验 `sort` 后冻结九键。不 HMAC、不 list。fixture `FX-ITEM-04-086`。不得把 012-A / 012-B / 011 整页标 ready。
 
 `WO-ITEM-04-012-J` 已 `ready / done`：`BLOCK-04-012-A-08` 的 P0 query 规范化半边。focused 8/8，012-G 回归 8/8，012-H 回归 6/6。先 012-G 再 012-H。不发明 `queryDigest`、不 list。fixture `FX-ITEM-04-087`。不得把 012-A / 012-B / 011 整页标 ready。
+
+`WO-ITEM-04-012-L` 已 `ready / done`：`BLOCK-04-012-A-08` 的 P0 entry 投影半边。focused 5/5，012-F 回归 8/8，012-E 回归 11/11。先 012-F 再 012-E。`purged` / `safeTitle` 拒绝。不 list。字母跳过已否决的 `K`。fixture `FX-ITEM-04-088`。不得把 012-A / 012-B / 011 整页标 ready。
+
+`WO-ITEM-04-012-M` 已 `ready / ready`：`BLOCK-04-012-A-08` 的 P0 首页投影半边。012-J + 012-L + 012-H。无 nextCursor。fixture `FX-ITEM-04-089`。不得把 012-A / 012-B / 011 整页标 ready。
 
 `WO-ITEM-04-012-B` 已完成 P1 Session title/tags/favorite mutation与metadata-bound directory filter的逐任务 source 审计，仍保持 `incomplete / blocked`：B不修改A/P0 files且不创建phantom `012`。current Session core/repository/projector无metadata truth，Plan的单Application文件也无法闭合pure normalization、与唯一Session revision共享CAS的core+protected version/head/index+command原子transaction、P1 get/filter cursor、purge cleanup和shared Session idempotency namespace。开工前必须先accepted 012-A与production Host/native metadata capability，再由ITEM-04接受36项gap、第5节exact Domain/Application/Port/preimage/error、6-file allowlist和独立`FX-ITEM-04-020`的200 local + 251 predecessor rows/16-mutation oracle，并把ACT-014-B public test移出B gate。关闭前不得改A/FX-009、建第二Session core/cursor/ledger、存title/tags plaintext、用JS全量filter或Memory-only结果声称production capability。
 

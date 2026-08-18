@@ -22,6 +22,10 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-012-J` 已交付 Domain P0 query 规范化（CTR-ITEM-04-077）：先 012-G 再 012-H；缺省 states 为三字面。不发明 `queryDigest`。012-A 整页仍 blocked。fixture `FX-ITEM-04-087`。
 
+`WO-ITEM-04-012-L` 已交付 Domain P0 entry 投影（CTR-ITEM-04-078）：经 012-F / 012-E 冻结安全条目。无 `safeTitle`。012-A 整页仍 blocked。fixture `FX-ITEM-04-088`。
+
+`WO-ITEM-04-012-M` 领取 Domain P0 首页投影（CTR-ITEM-04-079）：012-J + 012-L + 012-H；无 nextCursor。012-A 整页仍 blocked。fixture `FX-ITEM-04-089`。
+
 `WO-ITEM-04-003-B` 已验收 Domain operation `kind`：7 字面闭集。未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
 
 `WO-ITEM-04-003-C` 已验收 Domain attempt `state`：`prepared|dispatched|receiving|committed|failed|cancelled|unknown`。**`unknown` 合法**。其余未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
