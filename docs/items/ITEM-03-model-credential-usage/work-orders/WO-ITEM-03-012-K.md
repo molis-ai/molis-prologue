@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `computeNetworkRequestDigestV1`。**不覆盖** Host execute、token consume、guardDigest、dispatchFingerprint、012 整页 |
 | 已完成前置 | `WO-ITEM-03-012-C`～`F` / `WO-ITEM-03-010-C` / `WO-ITEM-03-012-J` `done/accepted` |
-| 直接后继 | [`WO-ITEM-03-012-L`](./WO-ITEM-03-012-L.md) 已冻 `ready/ready`。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 012-G / 004-AO / 010-H |
+| 直接后继 | [`WO-ITEM-03-012-L`](./WO-ITEM-03-012-L.md) 已 `done`。012 / 010 / 008 / 04-011 整页仍 blocked。不得把它们标 ready。不要冻 012-G / 004-AO / 010-H |
 | 迁移分类 | `适配复用` 012.md §4.3 tag + 19/06 `FRAME` 字节姿势 + 010-C 三界；vendor copy=`0` |
 
 ## 0. Blockers
