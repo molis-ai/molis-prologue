@@ -21,7 +21,7 @@
 | `02` Host execute / persist / origin | **out of scope** |
 | `03` 007 / 008 / 04-011 / 03-012 / FX-015 | **out of scope** |
 
-本页关闭 `BLOCK-05-008-05` 的 **execute-intent 五键可只凭 Operation ref 核验半边**。transport / sink / 三态仍开。
+本页关闭 `BLOCK-05-008-05` 的 **execute-intent 五键可只凭 Operation ref 核验半边**。JS execute-intent 半边已停。transport / sink / 三态仍开。不得再拆 008 航海词孪生。
 
 ## 1. 功能与目标
 
