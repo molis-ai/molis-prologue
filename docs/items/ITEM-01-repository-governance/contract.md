@@ -1580,7 +1580,7 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 
 ### CTR-ITEM-01-024 Strategy Core gate inputDigest（015-D）
 
-`WO-ITEM-01-015-D` 冻 `createStrategyCoreGateInputV1`：先走已验收 015-C 投影，再按 CTR-ITEM-01-010 规则 9 写死公式绑定 `inputDigest`。不改 015-C 产品、不读 Full Matrix。
+`WO-ITEM-01-015-D` 已验收 `createStrategyCoreGateInputV1`：先走已验收 015-C 投影，再按 CTR-ITEM-01-010 规则 9 写死公式绑定 `inputDigest`。不改 015-C 产品、不读 Full Matrix。已关闭 01-015 官方 Core gate DTO 半边。
 
 - **Surface：** `packages/sdk/src/composition/strategy-core-gate-input.ts#createStrategyCoreGateInputV1`。无 public export。
 - **输入 / 输出：** `{receipt, coreProfile, coreProfileDigest}` → `StrategyCoreGateInput`（含 `inputDigest`）。

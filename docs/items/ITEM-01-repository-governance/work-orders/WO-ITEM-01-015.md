@@ -9,7 +9,7 @@
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `P0` / `M1` |
 
-独立切片 [`WO-ITEM-01-015-A`](./WO-ITEM-01-015-A.md) 已验收：只做 descriptor 插入 + `registryDigest`。独立切片 [`WO-ITEM-01-015-B`](./WO-ITEM-01-015-B.md) 已验收：resolve 半边。独立切片 [`WO-ITEM-01-015-C`](./WO-ITEM-01-015-C.md) 已验收：Core 投影半边（无 `inputDigest`）。独立切片 [`WO-ITEM-01-015-D`](./WO-ITEM-01-015-D.md) 已冻 `ready/ready`：官方 Core gate DTO + 规则 9 `inputDigest`。**本页仍 `ready/blocked`，不得标 ready。** 不得把 07-009 整页标 ready。
+独立切片 [`WO-ITEM-01-015-A`](./WO-ITEM-01-015-A.md) 已验收：只做 descriptor 插入 + `registryDigest`。独立切片 [`WO-ITEM-01-015-B`](./WO-ITEM-01-015-B.md) 已验收：resolve 半边。独立切片 [`WO-ITEM-01-015-C`](./WO-ITEM-01-015-C.md) 已验收：Core 投影半边（无 `inputDigest`）。独立切片 [`WO-ITEM-01-015-D`](./WO-ITEM-01-015-D.md) 已验收：官方 Core gate DTO + 规则 9 `inputDigest`。**本页仍 `ready/blocked`，不得标 ready。** 不得把 07-009 整页标 ready。
 
 ## 1. 功能与目标
 

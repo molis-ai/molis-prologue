@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-01` / `ACT-ITEM-01-015` 切片 `01-015-D` / `CTR-ITEM-01-024` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M1` |
 | 覆盖 | `createStrategyCoreGateInputV1`：015-C 投影 + `inputDigest`。**不覆盖** 015 整页 / 01-014 / 改 015-C |
 | 已完成前置 | `WO-ITEM-01-015-C` `done/accepted`；规则 9 `inputDigest` 公式已写入 CTR-ITEM-01-010 |
@@ -120,4 +120,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。01-015 整页保持 blocked。
+页首已 `ready / done`。01-015 整页保持 blocked。
