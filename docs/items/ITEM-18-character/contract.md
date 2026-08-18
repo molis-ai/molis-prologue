@@ -180,17 +180,27 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-017`。不要冻 003 整页。
 - **版本：** `1`。states 过滤 / CharacterSnapshot / catalog / 003 整页进入本切片为 breaking。
 
-## CTR-ITEM-18-023 Character public delete = active → tombstoned
+## CTR-ITEM-18-023 Character public delete 源状态
 
-`001-B` 只分类三字面，不实现转移。公共 facade 只有 `delete()`，receipt `state` 写死 `"tombstoned"`，repository 只有 `tombstone()`，没有 `disable()`。
+`001-B` 只分类三字面，不实现转移。公共 facade 只有 `delete()`，receipt `state` 写死 `"tombstoned"`。无第二 `tombstone()` command。
 
-本裁决关闭 leftover 歧义：public delete **不经过** `disabled`。`active→disabled` 已由 `001-DISABLE` 关闭。`disabled→active` 归 [`WO-ITEM-18-001-ENABLE`](./work-orders/WO-ITEM-18-001-ENABLE.md)。`disabled→tombstoned` 仍开。本裁决不实现 persist，不把 001 / 003 整页标 ready。
+**纠偏（001-DELETE-B）：** 同一条 public `delete` 允许 `active|disabled → tombstoned`。`disabled` 仍不是 delete 的中间态，只是合法源状态。`active→disabled` 仍归 001-DISABLE；`disabled→active` 仍归 001-ENABLE。禁止新 command / 新 tag。非 replay 的 `tombstoned` 仍 `CHARACTER_STALE_REVISION`。不把 001 / 003 整页标 ready。
 
-- **Surface：** 合同纠偏，无产品代码。
-- **输入 / 输出：** public delete 边 = `active → tombstoned`。
-- **稳定错误：** 从非 active 且非合法 delete replay 进入 delete → `CHARACTER_STALE_REVISION`。
-- **Mock / 消费方：** 后继 `WO-ITEM-18-001-DELETE`。
-- **版本：** `1`。把 disable 插进 public delete，或把 001 / 003 整页标 ready，均须 review。
+- **Surface：** 合同纠偏；产品由 [`WO-ITEM-18-001-DELETE-B`](./work-orders/WO-ITEM-18-001-DELETE-B.md) 收口。
+- **输入 / 输出：** public delete 边 = `active|disabled → tombstoned`。
+- **稳定错误：** 非 `{active,disabled}` 且非合法 delete replay → `CHARACTER_STALE_REVISION`。
+- **Mock / 消费方：** `WO-ITEM-18-001-DELETE` / `001-DELETE-B`。
+- **版本：** `1`。新 tombstone command / 001 整页进入本切片为 breaking。
+
+## CTR-ITEM-18-030 Character delete 源状态含 disabled（001-DELETE-B）
+
+`WO-ITEM-18-001-DELETE-B` 已验收同一 `intersectAndPrepareCharacterDeleteV1`：`current.state∈{active,disabled}` 可前进到 `tombstoned`。不新 command、不新 tag。
+
+- **Surface：** `packages/sdk/src/character/domain/delete-cas.ts#intersectAndPrepareCharacterDeleteV1`。
+- **输入 / 输出：** 与 001-DELETE 相同闭集。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-18-024`。001-DELETE 回归。
+- **版本：** `1`。新 tombstone command / 001 整页进入本切片为 breaking。
 
 ## CTR-ITEM-18-024 Character delete tombstone persist-intent（001-DELETE）
 
@@ -452,7 +462,7 @@ Public facade 无 owner/app/principal override；所有 ref kind lower-kebab。C
 
 - create/replaceBindings 在单一 revision commit 前解析全部 bindings；任一 missing/stale/cross-owner/disabled/denied 时零 Character mutation。resolution receipt 固定每个 target exact ref/revision/fingerprint 与 availability reason。
 - CharacterState 仍是 `active | disabled | tombstoned`。`tombstoned` 不恢复。`disabled` 与 `tombstoned` 都对新 Run unavailable；既有 Run 只使用已 durable `FrozenExecutorSnapshot`，不查询 registry latest。
-- **裁决（CTR-ITEM-18-023）：** public `delete` 是一条 CAS：`active → tombstoned`。`disabled` 不是这条边的中间态。无 public `disable()`。`disabled` 仍是 001-B 合法字面，留给日后 disable 切片，以及对 disabled Character 开新 Run 发 `CHARACTER_DISABLED`。从 `disabled` 调 public delete 在 disable 边写死前发 `CHARACTER_STALE_REVISION`。
+- **裁决（CTR-ITEM-18-023 / 001-DELETE-B）：** public `delete` 是一条 CAS：`active|disabled → tombstoned`。`disabled` 不是这条边的中间态。无第二 `tombstone()` command。对 disabled Character 开新 Run 仍发 `CHARACTER_DISABLED`。
 - Prompt source callback 是 process attachment；缺失/指纹不匹配返回 `CHARACTER_PROMPT_UNAVAILABLE | CHARACTER_PROMPT_FINGERPRINT_MISMATCH`，不能以内联 prompt 或同名 latest 兜底。
 - catalog list/resolve 只读；install 复验 exact entry/digest/provenance/license/policy 后委托普通 `create`。catalog 更新不改写已创建 Character。
 - catalog/output metadata、prompt/body、binding descriptions 走 bounded safe projection；正文只用 ResultResourceRef。

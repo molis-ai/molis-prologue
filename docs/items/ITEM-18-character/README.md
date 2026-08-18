@@ -22,6 +22,7 @@
 | 1E | [WO-ITEM-18-001-E](./work-orders/WO-ITEM-18-001-E.md) | `ready` | `done` |
 | 1OWNER | [WO-ITEM-18-001-OWNER](./work-orders/WO-ITEM-18-001-OWNER.md) | `ready` | `done` |
 | 1DELETE | [WO-ITEM-18-001-DELETE](./work-orders/WO-ITEM-18-001-DELETE.md) | `ready` | `done` |
+| 1DELETEB | [WO-ITEM-18-001-DELETE-B](./work-orders/WO-ITEM-18-001-DELETE-B.md) | `ready` | `done` |
 | 1DISABLE | [WO-ITEM-18-001-DISABLE](./work-orders/WO-ITEM-18-001-DISABLE.md) | `ready` | `done` |
 | 1ENABLE | [WO-ITEM-18-001-ENABLE](./work-orders/WO-ITEM-18-001-ENABLE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-18-002](./work-orders/WO-ITEM-18-002.md) | `incomplete` | `blocked` |
@@ -59,6 +60,8 @@
 `WO-ITEM-18-001-OWNER` 已 `ready / done / accepted`：draft 闭集 + fingerprint + persist-intent。focused 6/6，001-B 回归 8/8，001-E 回归 8/8。不写 Host。不解析 binding 存在性。不得把 001 整页标 ready。
 
 `WO-ITEM-18-001-DELETE` 已 `ready / done / accepted`：public delete fingerprint + CAS + `tombstoned` persist-intent。focused 6/6，001-OWNER 回归 6/6。不写 Host。不 disable。不得把 001 整页标 ready。
+
+`WO-ITEM-18-001-DELETE-B` 已 `ready / done / accepted`：同一条 delete 允许 `current.state∈{active,disabled}`。不新 command、不新 tag。focused 5/5，001-DELETE 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-024`。001 整页仍 blocked。
 
 `WO-ITEM-18-001-DISABLE` 已 `ready / done / accepted`：`active → disabled` persist-intent。focused 6/6，001-DELETE 回归 6/6。不写 Host。不 enable。不得把 001 整页标 ready。
 

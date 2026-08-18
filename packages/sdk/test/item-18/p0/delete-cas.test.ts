@@ -104,7 +104,7 @@ describe("WO-ITEM-18-001-DELETE intersectAndPrepareCharacterDeleteV1", () => {
     expect(Object.isFrozen(result.persistIntent)).toBe(true);
   });
 
-  it("stale revision, disabled current, and same-key fingerprint mismatch", () => {
+  it("stale revision, tombstoned current, and same-key fingerprint mismatch", () => {
     const base = {
       runtimeOwner: OWNER,
       command: "delete" as const,
@@ -130,7 +130,7 @@ describe("WO-ITEM-18-001-DELETE intersectAndPrepareCharacterDeleteV1", () => {
         ...base,
         current: { ...base.current, state: "disabled" },
       }),
-    ).toEqual({ status: "error", code: "CHARACTER_STALE_REVISION" });
+    ).toMatchObject({ status: "accepted", state: "tombstoned", revision: 2 });
 
     const first = intersectAndPrepareCharacterDeleteV1(base);
     expect(first.status).toBe("accepted");

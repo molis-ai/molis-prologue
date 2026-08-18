@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-18-024",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "delete-disabled",
+      "operation": "character-delete-cas",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "delete",
+        "delete": {
+          "characterRef": { "kind": "character", "id": "c1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "char:d:dis"
+        },
+        "current": {
+          "owner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+          "revision": 1,
+          "state": "disabled"
+        }
+      },
+      "expected": { "status": "accepted", "revision": 2, "state": "tombstoned" }
+    },
+    {
+      "id": "tombstoned-stale",
+      "operation": "character-delete-cas",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "delete",
+        "delete": {
+          "characterRef": { "kind": "character", "id": "c1", "revision": 1 },
+          "expectedRevision": 2,
+          "idempotencyKey": "char:d:new"
+        },
+        "current": {
+          "owner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+          "revision": 2,
+          "state": "tombstoned"
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_STALE_REVISION" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "character-delete-cas",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "delete",
+        "ownerFingerprint": "x",
+        "delete": {
+          "characterRef": { "kind": "character", "id": "c1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "char:d:x"
+        },
+        "current": {
+          "owner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+          "revision": 1,
+          "state": "disabled"
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    }
+  ]
+}

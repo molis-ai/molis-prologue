@@ -311,7 +311,10 @@ export function intersectAndPrepareCharacterDeleteV1(input: unknown): CharacterD
       }
     }
 
-    if (classified.value.state !== "active" || expectedRevision !== currentRevision) {
+    if (
+      (classified.value.state !== "active" && classified.value.state !== "disabled") ||
+      expectedRevision !== currentRevision
+    ) {
       return stale();
     }
     const nextRevision = currentRevision + 1;

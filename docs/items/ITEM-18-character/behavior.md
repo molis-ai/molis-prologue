@@ -22,6 +22,8 @@
 
 `WO-ITEM-18-001-DELETE` 已验收：单条 delete 装配 `tombstoned` persist-intent。不 purge。不写 Store。不得把 001 / 003 整页标 ready。
 
+`WO-ITEM-18-001-DELETE-B` 已验收：同一条 delete 允许 `disabled` 源状态。不新 command。001 整页仍 blocked。
+
 `WO-ITEM-18-003-D` 已验收：tombstone persist-intent 写入 AtomicStore。不 disable。不得把 003 整页标 ready。
 
 `WO-ITEM-18-001-DISABLE` 已验收：`active → disabled` persist-intent。不 enable。不写 Store。不得把 001 / 003 整页标 ready。
