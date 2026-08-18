@@ -48,7 +48,7 @@
 | 32 | [WO-ITEM-02-017](./work-orders/WO-ITEM-02-017.md) | `ready` | `done` |
 | 33 | [WO-ITEM-02-018](./work-orders/WO-ITEM-02-018.md) | `ready` | `done` |
 | 34 | [WO-ITEM-02-019](./work-orders/WO-ITEM-02-019.md) | `ready` | `done` |
-| 35 | [WO-ITEM-02-020](./work-orders/WO-ITEM-02-020.md) | `ready` | `ready` |
+| 35 | [WO-ITEM-02-020](./work-orders/WO-ITEM-02-020.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -58,7 +58,7 @@
 
 `WO-ITEM-02-019` 已 `ready / done / accepted`：docs-only dispatch-fence topology 登记。冻结 `dispatch-fence@1`、三 command/method、`prologue-host:dispatch-fence`、internal `createTauriDispatchFencePort`。产品 allowlist 为空。accepted topology 仍 31/10。`ARCHITECTURE_VALID`。只关 `BLOCK-10-003-A-01` 登记半边，不得把 10-003-A / 12-005 标 ready。
 
-`WO-ITEM-02-020` 已 `ready / ready`：docs-only fence 产品 exact 16-file union。不写 toml / `lib.rs`，不发明 mint / retry 字面。不得把 10-003-A / 12-005 标 ready。
+`WO-ITEM-02-020` 已 `ready / done / accepted`：docs-only fence 产品 exact 16-file union。不写 toml / `lib.rs`，不发明 mint / retry 字面。`ARCHITECTURE_VALID`。关闭 `BLOCK-10-003-A-B-01`。不得把 10-003-A / 12-005 标 ready。
 
 `WO-ITEM-02-015` 已 `done/accepted`：在不改 `write()` `absent→active` 的前提下追加 unpublished `beginStage` / `inspectStage` / `publish` / `listUnpublished`。第一刀 JS Port + Memory + FaultHost pass-through + Tauri `HOST_COMMAND_MISSING`。focused 6/6，SecureContent/key-scope/Memory/honesty/FaultHost/Tauri 回归绿。fresh review Blocker/P1=`0/0`。关闭 ITEM-27 `BLOCK-27-004-02`；不加 Host command。
 

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action | `ITEM-02` / `ACT-ITEM-02-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 唯一目的 | 冻结 fence 产品 shared Host/plugin exact union，供未来 003-A 领取 |
 | 迁移分类 | `N/A / docs-only owner registration`；不复制 vendor 代码 |
@@ -20,6 +20,8 @@
 | `03` 003-A / 12-005 / 03-012 整页 | **out of scope** |
 
 本页关闭 `BLOCK-10-003-A-B-01`。不关 `BLOCK-10-003-A-B-02/03`，不关 `BLOCK-12-005-04`。
+
+**最终验收：`ACCEPT`。** docs-only；`ARCHITECTURE_VALID`。产品 allowlist 空。003-A / 12-005 仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -107,11 +109,11 @@ docs-only。`cwd=/Users/yijunwang/code/prologue`：
 node scripts/check-architecture.mjs --verify-only
 ```
 
-- [ ] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock
-- [ ] §4.2 恰好 16 条；三 generated command 与 02-019 字面 1:1
-- [ ] `lib.rs` 只允许 additive `mod dispatch_fence` + 三 handler
-- [ ] 未发明 mint / retry 字面
-- [ ] 003-A / 12-005 页首仍 `incomplete/blocked`
+- [x] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock
+- [x] §4.2 恰好 16 条；三 generated command 与 02-019 字面 1:1
+- [x] `lib.rs` 只允许 additive `mod dispatch_fence` + 三 handler
+- [x] 未发明 mint / retry 字面
+- [x] 003-A / 12-005 页首仍 `incomplete/blocked`
 
 ## 8. 失败与恢复
 
@@ -119,4 +121,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。只写本页与状态投影。003-A / 003-A-B 保持 blocked。
+页首已 `ready / done`。003-A / 003-A-B 保持 blocked。
