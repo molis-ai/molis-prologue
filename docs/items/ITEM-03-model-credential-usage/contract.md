@@ -1600,6 +1600,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-035` + Rust 表测试。Mock 不能证明 ACL 或发网。后继 JS command 登记不得由本页预领。
 - **版本：** `1`。改 34/11 / 加 JS command / 发网 / execute 可达 / 012 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-044 Host-private revoke prepared 行（012-Q）
+
+`WO-ITEM-03-012-Q` 交付 Host-private `ModelNetworkState.revoke`：三键把 `prepared` 推成 `revoked`。inspect 仍两键，可读 revoked。`assert_prepared` 遇 revoked 在 mismatch 前返回 `MODEL_NETWORK_REVOKED`。不登记 JS command。34/11 不变。`execute` 不可达。零 HTTP。已关闭 `BLOCK-03-012-01` Host-private cancel-prepared（revoke prepared 行）半边。after-dispatch Host cancel / 真实三态 / ledger 仍开。
+
+- **Surface：** `crates/prologue-host-tauri/src/model_network.rs#ModelNetworkState.revoke`。无 public JS export。无 Tauri command。
+- **输入 / 输出：** 三键 revoke `{schemaVersion,ref,idempotencyKey}` → 九键 snapshot（`status=revoked`）。inspect 两键可读 revoked。assert 无 IPC。
+- **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_NETWORK_IDEMPOTENCY_CONFLICT`、`MODEL_NETWORK_NOT_FOUND`、`MODEL_NETWORK_AUTHORITY_INVALID`、`MODEL_NETWORK_UNAVAILABLE`、`MODEL_NETWORK_MISMATCH`、`MODEL_NETWORK_REVOKED`。
+- **Mock / 消费方：** focused `FX-ITEM-03-036` + 既有 `item_03_model_network` / `FX-ITEM-03-035` 回归。Mock 不能证明 ACL 或发网。后继 JS command / after-dispatch cancel 不得由本页预领。
+- **版本：** `1`。改 34/11 / 加 JS command / 发网 / execute 可达 / 发明 after-dispatch 状态 / 012 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。

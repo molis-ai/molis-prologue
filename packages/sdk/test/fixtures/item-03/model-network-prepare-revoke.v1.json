@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-036",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "extra-key",
+      "operation": "revoke",
+      "input": {
+        "schemaVersion": 1,
+        "ref": {
+          "kind": "model-network-preparation",
+          "id": "mnprep:fixture-extra",
+          "revision": 1
+        },
+        "idempotencyKey": "revoke-extra",
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "reason-forbidden",
+      "operation": "revoke",
+      "input": {
+        "schemaVersion": 1,
+        "ref": {
+          "kind": "model-network-preparation",
+          "id": "mnprep:fixture-reason",
+          "revision": 1
+        },
+        "idempotencyKey": "revoke-reason",
+        "reason": "caller"
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "dispatch-fingerprint-forbidden",
+      "operation": "revoke",
+      "input": {
+        "schemaVersion": 1,
+        "ref": {
+          "kind": "model-network-preparation",
+          "id": "mnprep:fixture-fingerprint",
+          "revision": 1
+        },
+        "idempotencyKey": "revoke-fingerprint",
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "missing-row",
+      "operation": "revoke",
+      "input": {
+        "schemaVersion": 1,
+        "ref": {
+          "kind": "model-network-preparation",
+          "id": "mnprep:fixture-missing",
+          "revision": 1
+        },
+        "idempotencyKey": "revoke-missing"
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_NETWORK_NOT_FOUND"
+      }
+    }
+  ]
+}

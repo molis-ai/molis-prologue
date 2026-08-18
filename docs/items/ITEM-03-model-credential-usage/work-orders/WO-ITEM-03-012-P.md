@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Rust `ModelNetworkState` + `HostState` 挂载 + handshake bind + focused Rust 测试。**不覆盖** `createTauriModelNetworkHostPort` / 四 command / ACL / 38/12 |
 | 已完成前置 | `WO-ITEM-02-018` / `012-F` / `012-H` / `012-O` / `10-003-A-E` `done` |
-| 直接后继 | 012-03 JS command 登记、012-04 HTTP/TLS、012-08 ledger/execute CAS 仍开。012 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-03-012-Q`](./WO-ITEM-03-012-Q.md) 已交付 Host-private revoke prepared 行。after-dispatch Host cancel、012-03 JS command 登记、012-04 HTTP/TLS、012-08 ledger/execute CAS 仍开。012 整页仍 blocked |
 | 迁移分类 | `适配复用` 02-018 已冻 IDs + 012-H 两阶段 Port + 012-F profile 成员 + 10-003-A-E mutex/CSPRNG/restart；vendor copy=`0` |
 
 ## 0. Blockers

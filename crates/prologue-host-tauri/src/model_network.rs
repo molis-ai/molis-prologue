@@ -1,7 +1,8 @@
 //! Process-private model-network prepare table. AtomicStore rows and
 //! shape-valid refs have no authority.
 //!
-//! prepare/inspect/assert_prepared are Host-private. They are not JS commands.
+//! prepare/inspect/revoke/assert_prepared are Host-private. They are
+//! not JS commands.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -39,6 +40,21 @@ impl NetworkFault {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LiveStatus {
+    Prepared,
+    Revoked,
+}
+
+impl LiveStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Prepared => "prepared",
+            Self::Revoked => "revoked",
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct BoundFacts {
     attempt_id: String,
@@ -54,12 +70,14 @@ struct NetworkRow {
     ref_id: String,
     authority: NetworkAuthority,
     facts: BoundFacts,
+    status: LiveStatus,
 }
 
 struct Inner {
     transports: HashMap<String, NetworkAuthority>,
     rows: HashMap<String, NetworkRow>,
     prepare_keys: HashMap<String, String>,
+    revoke_keys: HashMap<String, String>,
     mint_count: u64,
 }
 
@@ -69,6 +87,7 @@ impl Inner {
             transports: HashMap::new(),
             rows: HashMap::new(),
             prepare_keys: HashMap::new(),
+            revoke_keys: HashMap::new(),
             mint_count: 0,
         }
     }
@@ -159,6 +178,7 @@ impl ModelNetworkState {
             ref_id: ref_id.clone(),
             authority: authority.clone(),
             facts,
+            status: LiveStatus::Prepared,
         };
         inner.prepare_keys.insert(scope, ref_id);
         let output = snapshot(&row);
@@ -188,6 +208,40 @@ impl ModelNetworkState {
     }
 
     #[allow(dead_code)]
+    pub(crate) fn revoke(
+        &self,
+        authority: &NetworkAuthority,
+        payload: &Value,
+    ) -> Result<Value, NetworkFault> {
+        let request = decode_revoke(payload)?;
+        let scope = revoke_scope(authority, &request.idempotency_key);
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"))?;
+        if let Some(bound_ref) = inner.revoke_keys.get(&scope) {
+            if bound_ref != &request.ref_id {
+                return Err(NetworkFault::new("MODEL_NETWORK_IDEMPOTENCY_CONFLICT"));
+            }
+        }
+        let output = {
+            let row = inner
+                .rows
+                .get_mut(&request.ref_id)
+                .ok_or(NetworkFault::new("MODEL_NETWORK_NOT_FOUND"))?;
+            if row.authority != *authority {
+                return Err(NetworkFault::new("MODEL_NETWORK_AUTHORITY_INVALID"));
+            }
+            if row.status == LiveStatus::Prepared {
+                row.status = LiveStatus::Revoked;
+            }
+            snapshot(row)
+        };
+        inner.revoke_keys.insert(scope, request.ref_id);
+        Ok(output)
+    }
+
+    #[allow(dead_code)]
     pub(crate) fn assert_prepared(
         &self,
         authority: &NetworkAuthority,
@@ -208,6 +262,9 @@ impl ModelNetworkState {
         if row.authority != *authority {
             return Err(NetworkFault::new("MODEL_NETWORK_AUTHORITY_INVALID"));
         }
+        if row.status == LiveStatus::Revoked {
+            return Err(NetworkFault::new("MODEL_NETWORK_REVOKED"));
+        }
         if row.facts.attempt_id != attempt_id
             || row.facts.network_request_digest != network_request_digest
             || row.facts.guard_digest != guard_digest
@@ -222,7 +279,10 @@ impl ModelNetworkState {
 fn snapshot(row: &NetworkRow) -> Value {
     let mut output = Map::new();
     output.insert("schemaVersion".to_owned(), Value::from(1));
-    output.insert("status".to_owned(), Value::String("prepared".to_owned()));
+    output.insert(
+        "status".to_owned(),
+        Value::String(row.status.as_str().to_owned()),
+    );
     output.insert("ref".to_owned(), json_prep_ref(&row.ref_id));
     output.insert(
         "attemptRef".to_owned(),
@@ -275,10 +335,22 @@ fn json_profile_ref(id: &str) -> Value {
     Value::Object(reference)
 }
 
+struct RevokeRequest {
+    ref_id: String,
+    idempotency_key: String,
+}
+
 fn prepare_scope(authority: &NetworkAuthority, attempt_id: &str) -> String {
     format!(
         "{}\0{}\0{}\0{}",
         authority.owner_digest, authority.runtime_instance, authority.host_instance_epoch, attempt_id
+    )
+}
+
+fn revoke_scope(authority: &NetworkAuthority, key: &str) -> String {
+    format!(
+        "revoke\0{}\0{}\0{}\0{}",
+        authority.owner_digest, authority.runtime_instance, authority.host_instance_epoch, key
     )
 }
 
@@ -458,4 +530,23 @@ fn decode_inspect(payload: &Value) -> Result<String, NetworkFault> {
         return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
     }
     decode_prep_ref(body.get("ref"))
+}
+
+fn decode_revoke(payload: &Value) -> Result<RevokeRequest, NetworkFault> {
+    let body = exact(payload, &["schemaVersion", "ref", "idempotencyKey"])?;
+    if body.get("schemaVersion") != Some(&Value::from(1)) {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    let idempotency_key = text(body.get("idempotencyKey"))?;
+    if !is_safe_ascii(idempotency_key) {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    let ref_id = decode_prep_ref(body.get("ref"))?;
+    if !ref_id.starts_with(PREP_PREFIX) {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    Ok(RevokeRequest {
+        ref_id,
+        idempotency_key: idempotency_key.to_owned(),
+    })
 }

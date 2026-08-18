@@ -9,6 +9,8 @@ use model_network::{ModelNetworkState, NetworkAuthority};
 
 const FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-prepare-table.v1.json");
+const REVOKE_FIXTURE: &str =
+    include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-prepare-revoke.v1.json");
 const SOURCE: &str = include_str!("../src/model_network.rs");
 
 const REQUEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -67,6 +69,18 @@ fn inspect_body(prep_id: &str) -> Value {
     })
 }
 
+fn revoke_body(prep_id: &str, key: &str) -> Value {
+    json!({
+        "schemaVersion": 1,
+        "ref": {
+            "kind": "model-network-preparation",
+            "id": prep_id,
+            "revision": 1
+        },
+        "idempotencyKey": key
+    })
+}
+
 fn locator_field() -> String {
     let mut name = String::from("ori");
     name.push_str("gin");
@@ -84,12 +98,18 @@ fn own_keys(value: &Value) -> Vec<&str> {
     keys
 }
 
-fn assert_closed_snapshot(value: &Value, attempt_id: &str, route_key: &str, receipt: &str) {
+fn assert_closed_snapshot(
+    value: &Value,
+    status: &str,
+    attempt_id: &str,
+    route_key: &str,
+    receipt: &str,
+) {
     let mut expected = SNAPSHOT_KEYS.to_vec();
     expected.sort_unstable();
     assert_eq!(own_keys(value), expected);
     assert_eq!(value.get("schemaVersion"), Some(&Value::from(1)));
-    assert_eq!(value.get("status").and_then(Value::as_str), Some("prepared"));
+    assert_eq!(value.get("status").and_then(Value::as_str), Some(status));
     assert_eq!(
         value.pointer("/ref/kind").and_then(Value::as_str),
         Some("model-network-preparation")
@@ -202,7 +222,7 @@ fn fixture_prepare_cases() {
                     .get("receiptDigest")
                     .and_then(Value::as_str)
                     .expect("receipt");
-                assert_closed_snapshot(&output, attempt_id, route_key, receipt);
+                assert_closed_snapshot(&output, "prepared", attempt_id, route_key, receipt);
             }
             Some("error") => {
                 let error = table.prepare(&authority(), input).expect_err("error");
@@ -232,7 +252,7 @@ fn prepare_legal_then_replay_same_ref() {
             &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
         )
         .expect("replay");
-    assert_closed_snapshot(&first, "att-1", "openai.chat-completions.v1", RECEIPT);
+    assert_closed_snapshot(&first, "prepared", "att-1", "openai.chat-completions.v1", RECEIPT);
     assert_eq!(first.get("ref"), second.get("ref"));
     assert_eq!(table.mint_count(), 1);
     assert_eq!(table.row_count(), 1);
@@ -357,4 +377,301 @@ fn locator_field_and_source_surface() {
     assert!(!SOURCE.contains("authorization"));
     assert!(!SOURCE.contains("https://"));
     assert!(!SOURCE.contains("path"));
+}
+
+#[test]
+fn revoke_fixture_root_and_forbidden_bytes() {
+    let fixture: Value = serde_json::from_str(REVOKE_FIXTURE).expect("fixture");
+    assert_eq!(
+        own_keys(&fixture),
+        ["cases", "contractVersion", "fixtureId", "schemaVersion"]
+    );
+    assert_eq!(fixture.get("schemaVersion"), Some(&Value::from(1)));
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-03-036")
+    );
+    assert_eq!(fixture.get("contractVersion"), Some(&Value::from(1)));
+    assert!(!REVOKE_FIXTURE.contains("authorization"));
+    assert!(!REVOKE_FIXTURE.contains("https://"));
+    assert!(!REVOKE_FIXTURE.contains(&locator_field()));
+    assert!(!REVOKE_FIXTURE.contains("bearer "));
+    assert!(!REVOKE_FIXTURE.contains("x-api-key"));
+}
+
+#[test]
+fn fixture_revoke_cases() {
+    let fixture: Value = serde_json::from_str(REVOKE_FIXTURE).expect("fixture");
+    let cases = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("cases");
+    let ids: Vec<&str> = cases
+        .iter()
+        .map(|row| row.get("id").and_then(Value::as_str).expect("id"))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "extra-key",
+            "reason-forbidden",
+            "dispatch-fingerprint-forbidden",
+            "missing-row"
+        ]
+    );
+    let table = ModelNetworkState::new();
+    for row in cases {
+        assert_eq!(row.get("operation").and_then(Value::as_str), Some("revoke"));
+        let input = row.get("input").expect("input");
+        let expected = row.get("expected").expect("expected");
+        assert_eq!(expected.get("status").and_then(Value::as_str), Some("error"));
+        let error = table.revoke(&authority(), input).expect_err("error");
+        assert_eq!(
+            error.code,
+            expected.get("code").and_then(Value::as_str).expect("code")
+        );
+    }
+    assert_eq!(table.mint_count(), 0);
+    assert_eq!(table.row_count(), 0);
+}
+
+#[test]
+fn revoke_legal_then_inspect_and_assert() {
+    let table = ModelNetworkState::new();
+    let issued = table
+        .prepare(
+            &authority(),
+            &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        )
+        .expect("prepare");
+    let prep_id = issued
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    let revoked = table
+        .revoke(&authority(), &revoke_body(&prep_id, "revoke-1"))
+        .expect("revoke");
+    assert_closed_snapshot(
+        &revoked,
+        "revoked",
+        "att-1",
+        "openai.chat-completions.v1",
+        RECEIPT,
+    );
+    assert_eq!(revoked.get("ref"), issued.get("ref"));
+    assert_eq!(revoked.get("attemptRef"), issued.get("attemptRef"));
+    assert_eq!(revoked.get("routeKey"), issued.get("routeKey"));
+    assert_eq!(revoked.get("routeProfileRef"), issued.get("routeProfileRef"));
+    assert_eq!(
+        revoked.get("networkRequestDigest"),
+        issued.get("networkRequestDigest")
+    );
+    assert_eq!(revoked.get("guardDigest"), issued.get("guardDigest"));
+    assert_eq!(revoked.get("receiptDigest"), issued.get("receiptDigest"));
+    let inspected = table
+        .inspect(&authority(), &inspect_body(&prep_id))
+        .expect("inspect");
+    assert_eq!(inspected, revoked);
+    let error = table
+        .assert_prepared(&authority(), &prep_id, "att-1", REQUEST, GUARD, RECEIPT)
+        .expect_err("revoked");
+    assert_eq!(error.code, "MODEL_NETWORK_REVOKED");
+    let mismatch = table
+        .assert_prepared(&authority(), &prep_id, "att-1", REQUEST, GUARD, OTHER)
+        .expect_err("revoked-before-mismatch");
+    assert_eq!(mismatch.code, "MODEL_NETWORK_REVOKED");
+    assert_eq!(table.mint_count(), 1);
+    assert_eq!(table.row_count(), 1);
+}
+
+#[test]
+fn revoke_replay_and_idempotency_conflict() {
+    let table = ModelNetworkState::new();
+    let first = table
+        .prepare(
+            &authority(),
+            &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        )
+        .expect("prepare-1");
+    let second = table
+        .prepare(
+            &authority(),
+            &prepare_body("att-2", "anthropic.messages.v1", RECEIPT),
+        )
+        .expect("prepare-2");
+    let first_id = first
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id-1")
+        .to_owned();
+    let second_id = second
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id-2")
+        .to_owned();
+    let revoked = table
+        .revoke(&authority(), &revoke_body(&first_id, "revoke-1"))
+        .expect("revoke");
+    let replay = table
+        .revoke(&authority(), &revoke_body(&first_id, "revoke-1"))
+        .expect("replay");
+    assert_eq!(replay, revoked);
+    assert_eq!(replay.get("status").and_then(Value::as_str), Some("revoked"));
+    let conflict = table
+        .revoke(&authority(), &revoke_body(&second_id, "revoke-1"))
+        .expect_err("conflict");
+    assert_eq!(conflict.code, "MODEL_NETWORK_IDEMPOTENCY_CONFLICT");
+    let still_prepared = table
+        .inspect(&authority(), &inspect_body(&second_id))
+        .expect("second");
+    assert_eq!(
+        still_prepared.get("status").and_then(Value::as_str),
+        Some("prepared")
+    );
+    table
+        .assert_prepared(&authority(), &second_id, "att-2", REQUEST, GUARD, RECEIPT)
+        .expect("second still prepared");
+    assert_eq!(table.mint_count(), 2);
+    assert_eq!(table.row_count(), 2);
+}
+
+#[test]
+fn revoke_then_prepare_replays_revoked() {
+    let table = ModelNetworkState::new();
+    let issued = table
+        .prepare(
+            &authority(),
+            &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        )
+        .expect("prepare");
+    let prep_id = issued
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    let revoked = table
+        .revoke(&authority(), &revoke_body(&prep_id, "revoke-1"))
+        .expect("revoke");
+    let replayed = table
+        .prepare(
+            &authority(),
+            &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        )
+        .expect("prepare replay");
+    assert_eq!(replayed, revoked);
+    assert_eq!(
+        replayed.get("status").and_then(Value::as_str),
+        Some("revoked")
+    );
+    assert_eq!(table.mint_count(), 1);
+    let conflict = table
+        .prepare(
+            &authority(),
+            &prepare_body("att-1", "openai.chat-completions.v1", OTHER),
+        )
+        .expect_err("conflict");
+    assert_eq!(conflict.code, "MODEL_NETWORK_IDEMPOTENCY_CONFLICT");
+    assert_eq!(table.mint_count(), 1);
+    let next = table
+        .prepare(
+            &authority(),
+            &prepare_body("att-2", "anthropic.messages.v1", RECEIPT),
+        )
+        .expect("new attempt");
+    assert_closed_snapshot(
+        &next,
+        "prepared",
+        "att-2",
+        "anthropic.messages.v1",
+        RECEIPT,
+    );
+    assert_eq!(table.mint_count(), 2);
+    assert_eq!(table.row_count(), 2);
+}
+
+#[test]
+fn revoke_authority_mismatch_and_illegal_keys() {
+    let table = ModelNetworkState::new();
+    let issued = table
+        .prepare(
+            &authority(),
+            &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        )
+        .expect("prepare");
+    let prep_id = issued
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    let other = NetworkAuthority {
+        owner_digest: sha256_digest(b"other"),
+        runtime_instance: "runtime:model-network".to_owned(),
+        host_instance_epoch: "host:epoch-1".to_owned(),
+    };
+    let mismatch = table
+        .revoke(&other, &revoke_body(&prep_id, "revoke-1"))
+        .expect_err("authority");
+    assert_eq!(mismatch.code, "MODEL_NETWORK_AUTHORITY_INVALID");
+    let still = table
+        .inspect(&authority(), &inspect_body(&prep_id))
+        .expect("unchanged");
+    assert_eq!(still.get("status").and_then(Value::as_str), Some("prepared"));
+    let mut extra = revoke_body(&prep_id, "revoke-2");
+    extra
+        .as_object_mut()
+        .expect("object")
+        .insert("latest".to_owned(), json!(true));
+    let invalid = table.revoke(&authority(), &extra).expect_err("extra");
+    assert_eq!(invalid.code, "MODEL_INPUT_INVALID");
+    let mut reason = revoke_body(&prep_id, "revoke-3");
+    reason
+        .as_object_mut()
+        .expect("object")
+        .insert("reason".to_owned(), json!("caller"));
+    let reason_err = table.revoke(&authority(), &reason).expect_err("reason");
+    assert_eq!(reason_err.code, "MODEL_INPUT_INVALID");
+    let mut fingerprint = revoke_body(&prep_id, "revoke-4");
+    fingerprint.as_object_mut().expect("object").insert(
+        "dispatchFingerprint".to_owned(),
+        json!(OTHER),
+    );
+    let fingerprint_err = table
+        .revoke(&authority(), &fingerprint)
+        .expect_err("fingerprint");
+    assert_eq!(fingerprint_err.code, "MODEL_INPUT_INVALID");
+    table
+        .assert_prepared(&authority(), &prep_id, "att-1", REQUEST, GUARD, RECEIPT)
+        .expect("still prepared");
+    assert_eq!(table.mint_count(), 1);
+}
+
+#[test]
+fn revoke_restart_not_found() {
+    let table = ModelNetworkState::new();
+    let issued = table
+        .prepare(
+            &authority(),
+            &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        )
+        .expect("prepare");
+    let prep_id = issued
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    table
+        .revoke(&authority(), &revoke_body(&prep_id, "revoke-1"))
+        .expect("revoke");
+    table.restart();
+    let missing = table
+        .revoke(&authority(), &revoke_body(&prep_id, "revoke-1"))
+        .expect_err("restart");
+    assert_eq!(missing.code, "MODEL_NETWORK_NOT_FOUND");
+    let inspect_missing = table
+        .inspect(&authority(), &inspect_body(&prep_id))
+        .expect_err("inspect restart");
+    assert_eq!(inspect_missing.code, "MODEL_NETWORK_NOT_FOUND");
+    assert_eq!(table.row_count(), 0);
+    assert_eq!(table.mint_count(), 0);
 }
