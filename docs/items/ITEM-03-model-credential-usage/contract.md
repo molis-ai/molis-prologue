@@ -1522,7 +1522,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-036 JS Host-inspect Port（012-I）
 
-`WO-ITEM-03-012-I` 冻 `createModelNetworkHostInspect`：012-H prepare/execute + `inspect`。inspect 只投影脚本化 native `ModelDispatchInspectionV1`，永不重发。execute 仍不可达。不发明 digest。
+`WO-ITEM-03-012-I` 已验收 `createModelNetworkHostInspect`：012-H prepare/execute + `inspect`。inspect 只投影脚本化 native `ModelDispatchInspectionV1`，永不重发。execute 仍不可达。不发明 digest。已关闭 `BLOCK-03-012-01` JS inspect 投影半边。
 
 - **Surface：** `packages/sdk/src/model/ports/network-host-inspect.ts#createModelNetworkHostInspect`。无 public export。
 - **输入 / 输出：** `{profilePrepare, inspectNative}` → `{prepare, execute, inspect}`。
@@ -2066,6 +2066,8 @@ export interface ModelNetworkHostPort {
 ```
 
 `WO-ITEM-03-012-H` 已关闭 `BLOCK-03-012-01` Contract prepare 半边：一阶段 `dispatch(): AsyncIterable` 被两阶段 Port 替换。`prepare` 零 Provider effect。`execute` 当前任意输入都是 `MODEL_INPUT_INVALID`，不得返回 `known_not_dispatched | dispatched | unknown`，不得发网。三态仍归 012-03/04/08。
+
+`WO-ITEM-03-012-I` 已关闭 `BLOCK-03-012-01` JS inspect 投影半边：`inspect` 只投影脚本化 native 事实，永不重发。`execute` 仍不可达。真实三态仍归 012-03/04/08。
 
 `ProviderWireRequest/Frame` 是 adapter-internal、不能从 public entrypoint 导出或进入 event/error/evidence。
 

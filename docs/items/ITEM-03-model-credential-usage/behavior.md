@@ -84,6 +84,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-012-H` 已验收：两阶段 Port 替换一阶段 `dispatch()`。`prepare` 注入 012-F，`execute` 不可达。不得 Host / 发网 / 三态。不得把 012 / 010 / 008 整页标 ready。
 
+`WO-ITEM-03-012-I` 已验收：两阶段 Port 增加 `inspect`，只投影脚本化 native 事实。`execute` 仍不可达。inspect 永不重发。不得 Host / 发网。不得把 012 / 010 / 008 整页标 ready。不得占用 `012-G`。
+
 `WO-ITEM-03-010-F` 已验收：010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。[`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。
 
 `WO-ITEM-03-010-G` 已验收：010-D 后再整把 010-F。一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。
