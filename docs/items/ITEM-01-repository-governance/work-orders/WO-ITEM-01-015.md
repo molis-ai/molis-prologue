@@ -9,7 +9,7 @@
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `P0` / `M1` |
 
-独立切片 [`WO-ITEM-01-015-A`](./WO-ITEM-01-015-A.md) 已冻 `ready/ready`：只做 descriptor 插入 + `registryDigest`。**本页仍 `ready/blocked`，不得标 ready。** resolve / Core gate 仍开。不得把 07-009 整页标 ready。
+独立切片 [`WO-ITEM-01-015-A`](./WO-ITEM-01-015-A.md) 已验收：只做 descriptor 插入 + `registryDigest`。**本页仍 `ready/blocked`，不得标 ready。** resolve / Core gate 仍开。不得把 07-009 整页标 ready。
 
 ## 1. 功能与目标
 

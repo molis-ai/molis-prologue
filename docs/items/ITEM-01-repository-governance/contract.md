@@ -1550,7 +1550,7 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 
 ### CTR-ITEM-01-021 Strategy registry insert（015-A）
 
-`WO-ITEM-01-015-A` 冻 `createStrategyRegistryV1`：只插入闭集 descriptor 并计算已写死 `registryDigest`。不 resolve。不 Core gate。
+`WO-ITEM-01-015-A` 已验收 `createStrategyRegistryV1`：只插入闭集 descriptor 并计算已写死 `registryDigest`。不 resolve。不 Core gate。已关闭 01-015 插入半边。
 
 - **Surface：** `packages/sdk/src/composition/strategy-registry.ts#createStrategyRegistryV1`。无 public export。
 - **输入 / 输出：** dense descriptor 数组 → `{schemaVersion:1, descriptors, registryDigest}`。

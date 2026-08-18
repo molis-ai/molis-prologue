@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-01` / `ACT-ITEM-01-015` 切片 `01-015-A` / `CTR-ITEM-01-021` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M1` |
 | 覆盖 | `createStrategyRegistryV1`：descriptor 插入 + `registryDigest`。**不覆盖** `resolveStrategies` / Core gate / 015 整页 |
 | 已完成前置 | `WO-ITEM-01-011` / `011-A` `done/accepted`。本刀不调用它们 |
@@ -23,6 +23,8 @@
 | `04` 01-015 / 07-009 / 03-012 整页 | **out of scope** |
 
 本页关闭 01-015 的 **registry 插入半边**。resolve / `strategyResolutionRef` 仍开。
+
+**最终验收：`ACCEPT`。** focused 7/7；`ARCHITECTURE_VALID`。01-015 整页仍 `ready/blocked`。
 
 ## 1. 功能与目标
 
@@ -119,4 +121,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。01-015 整页保持 blocked。
+页首已 `ready / done`。01-015 整页保持 blocked。
