@@ -42,9 +42,11 @@
 | 4L | [WO-ITEM-10-004-L](./work-orders/WO-ITEM-10-004-L.md) | `ready` | `done` |
 | 4M | [WO-ITEM-10-004-M](./work-orders/WO-ITEM-10-004-M.md) | `ready` | `done` |
 | 4N | [WO-ITEM-10-004-N](./work-orders/WO-ITEM-10-004-N.md) | `ready` | `done` |
+| 4O | [WO-ITEM-10-004-O](./work-orders/WO-ITEM-10-004-O.md) | `ready` | `done` |
+| 4P | [WO-ITEM-10-004-P](./work-orders/WO-ITEM-10-004-P.md) | `ready` | `done` |
 | 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-10-005-A](./work-orders/WO-ITEM-10-005-A.md) | `ready` | `done` |
-| 5B | [WO-ITEM-10-005-B](./work-orders/WO-ITEM-10-005-B.md) | `ready` | `ready` |
+| 5B | [WO-ITEM-10-005-B](./work-orders/WO-ITEM-10-005-B.md) | `ready` | `done` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `incomplete` | `blocked` |
 
@@ -54,7 +56,7 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-002-A` 已 `ready / done / accepted`：只按 §4.2 已写死 tag 计算 `inputHash`。不读 permission snapshot hash，不算 identity/request fingerprint。focused 6/6，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-005`。不得占用 `FX-ITEM-10-002`。10-002 整页仍 blocked。
 
-WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO-002-A已`done/accepted`，交付唯一callable descriptor-safe canonical bytes seam，故`BLOCK-10-002-01`关闭；**inputHash 公式半边已由 `WO-ITEM-10-002-A` 关闭**。Architecture §9要求的permission snapshot hash仍无accepted durable aggregate/value/source/version/ref relation，`BLOCK-10-002-02`继续阻塞 identity/request。迁移分类=`借鉴`、vendor copy=`0`；ITEM-12 owner seam accepted前不得实现ref-as-hash或自签permission digest。不得把 10-002 整页标 ready。
+WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO-002-A已`done/accepted`，交付唯一callable descriptor-safe canonical bytes seam，故`BLOCK-10-002-01`关闭；**inputHash 公式半边已由 `WO-ITEM-10-002-A` 关闭**。`WO-ITEM-12-009-B` / `009-C` 已验收 hash 公式与 persist-intent/exact-ref get；输出 candidate 不是 identity fact，`BLOCK-10-002-02` 仍开。迁移分类=`借鉴`、vendor copy=`0`；ITEM-12 owner seam accepted前不得实现ref-as-hash或自签permission digest。不得把 10-002 整页标 ready。
 
 `WO-ITEM-10-003-B` 已 `ready / done / accepted`：只编译 PrepareEffectInput 信封并调 002-A 出 `inputHash`。不吐 `policyRequestFingerprint`，不算 identity/request，不 persist。focused 8/8，002-A 回归 6/6，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-006`。不得占用 `FX-ITEM-10-002`。10-003 整页仍 blocked。
 
@@ -106,7 +108,11 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-004-N` 已 `ready / done / accepted`：keep-reconciliation persist。focused 5/5，004-I 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-026`。record revision 不变。不得把 10-004 整页标 ready。
 
-`WO-ITEM-10-005-B` 页首 `ready / ready`：Effect recovery view（snapshot + startup class）。fixture `FX-ITEM-10-027`。不得 public facade。不得把 10-005 整页标 ready。
+`WO-ITEM-10-005-B` 已 `ready / done / accepted`：Effect recovery view。focused 5/5，005-A 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-027`。不得 public facade。不得把 10-005 整页标 ready。
+
+`WO-ITEM-10-004-O` 已 `ready / done / accepted`：dispatching 启动恢复 persist。focused 6/6，004-I 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-028`。不得把 10-004 整页标 ready。
+
+`WO-ITEM-10-004-P` 已 `ready / done / accepted`：Pending 启动 class。focused 5/5，004-C 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-029`。不读 Clock。不得把 10-004 整页标 ready。
 
 12-009-01/06 `inspect` 仍不能冻：`contextRef` kind / write CAS / restart 属 07/08/17/18/20。`authorize-by-policy` persist / `later` / pair 仍开。不得发明第二 receipt ledger。
 

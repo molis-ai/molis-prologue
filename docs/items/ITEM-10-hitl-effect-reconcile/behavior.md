@@ -89,7 +89,11 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-N` 已交付 keep-reconciliation persist：只推进信封 `lastCommand`，record revision 不变。
 
-`WO-ITEM-10-005-B` 已冻 Effect recovery view：snapshot + startup class。不 public facade。
+`WO-ITEM-10-005-B` 已交付 Effect recovery view：snapshot + startup class。不 public facade。
+
+`WO-ITEM-10-004-O` 已交付 dispatching 启动恢复 persist：只对 `dispatching` 调 004-I；prepared / authorized 写 0。不调 Host。不自动重放。
+
+`WO-ITEM-10-004-P` 已交付 Pending 启动 class：`open`=`recoverable-wait`；`resolved`/`cancelled`/`expired`=`local-replay`。不读 Clock。不 persist。
 
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 

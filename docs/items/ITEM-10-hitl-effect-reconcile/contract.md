@@ -256,7 +256,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 当前blocker exact为：
 
 1. `BLOCK-10-002-01`（已关闭）：ITEM-05 WO-002-A已`done/accepted`，唯一source为`packages/sdk/src/kernel/canonical-json.ts#encodeCanonicalJsonValueV1`，冻结path/signature/version/bounds/descriptor behavior并通过fresh scoped review；ITEM-10只消费，不得复制recursive sort/`JSON.stringify`实现。
-2. `BLOCK-10-002-02`：`WO-ITEM-12-009-B` 已关闭 content hash 公式可调用半边（`computePermissionSnapshotContentHashV1`）。仍缺 ITEM-12 current-binding `revalidate` 与 verified `{ref,hash}` handoff。解锁必须由 ITEM-12 在 01/06 解除后交付 Application 可 relation 复验的 current digest；ITEM-10不得以ref/digest shape自证authority。
+2. `BLOCK-10-002-02`：`WO-ITEM-12-009-B` 已关闭 content hash 公式可调用半边（`computePermissionSnapshotContentHashV1`）。`WO-ITEM-12-009-C` 已关闭 persist-intent + exact-ref get 半边，输出只是 `PublishedPermissionSnapshotV1` candidate。仍缺 ITEM-12 current-binding `revalidate` 与 verified `{ref,hash}` handoff。解锁必须由 ITEM-12 在 01/06 解除后交付 Application 可 relation 复验的 current digest；ITEM-10不得以ref/digest shape自证authority，也不得把 009-C `publication` 当 identity fact。
 
 ### CTR-ITEM-10-027 Effect canonical inputHash（002-A）
 
@@ -483,12 +483,30 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-050 Effect recovery view（005-B）
 
-`WO-ITEM-10-005-B` 冻结：`getEffectRecoveryViewV1`。页首 `ready / ready`。前置 004-N / 005-A / 004-H。
+`WO-ITEM-10-005-B` 已验收：`getEffectRecoveryViewV1`。
 
-- **Surface：** `packages/sdk/src/agent/application/get-effect-recovery-view.ts`。尚未实现。
+- **Surface：** `packages/sdk/src/agent/application/get-effect-recovery-view.ts`。无 public export。
 - **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`。
 - **Mock / 消费方：** focused `FX-ITEM-10-027`。不要冻 10-005 整页。
 - **版本：** `1`。public facade / persist / 10-005 整页进入本切片为 breaking。
+
+### CTR-ITEM-10-051 dispatching startup recovery persist（004-O）
+
+`WO-ITEM-10-004-O` 已验收：`recoverPersistedEffectAtStartupV1`。只对 `dispatching` 调 004-I；其余 class 写 0。
+
+- **Surface：** `packages/sdk/src/agent/application/recover-effect-startup.ts`。无 public export。
+- **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_INVALID_TRANSITION`、`EFFECT_STALE_REVISION`、`EFFECT_REVISION_EXHAUSTED`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-10-028`。不要冻 10-004 整页。
+- **版本：** `1`。keep / settle / Host receipt / pair / list / 10-004 整页进入本切片为 breaking。
+
+### CTR-ITEM-10-052 Pending startup classifier（004-P）
+
+`WO-ITEM-10-004-P` 已验收：`classifyPendingStartupV1` + `classifyPersistedPendingStartupV1`。`open`=`recoverable-wait`；terminal 三态=`local-replay`。不读 Clock。不 persist。
+
+- **Surface：** `packages/sdk/src/agent/domain/pending-startup.ts` 与 `packages/sdk/src/agent/application/classify-pending-startup.ts`。无 public export。
+- **稳定错误：** `PENDING_INVALID`、`PENDING_NOT_FOUND`。
+- **Mock / 消费方：** focused `FX-ITEM-10-029`。不要冻 10-004 整页。
+- **版本：** `1`。Clock expiry persist / pair / list / 10-004 整页进入本切片为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
