@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Application `persistCharacterDeleteV1`：DELETE → AtomicStore CAS。**不覆盖** disable、catalog、003 整页 |
 | 已完成前置 | `WO-ITEM-18-001-DELETE` / `WO-ITEM-18-003-A` `done/accepted` |
-| 直接后继 | 001 / 002 / 003 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-18-003-E`](./WO-ITEM-18-003-E.md)。001 / 002 / 003 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-DELETE + 003-A codec 扩 `delete`；vendor copy=`0` |
 
 ## 0. Blockers

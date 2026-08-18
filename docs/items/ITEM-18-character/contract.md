@@ -222,6 +222,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-020`。不要冻 001 整页。
 - **版本：** `1`。Store 写入 / enable / 001 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-027 Character disable persist-intent store（003-E）
+
+`WO-ITEM-18-003-E` 待验收 Application `persistCharacterDisableV1`：001-DISABLE 后再 AtomicStore CAS。不 enable。
+
+- **Surface：** `packages/sdk/src/character/application/persist-disable.ts#persistCharacterDisableV1`。无 public export。
+- **输入 / 输出：** store + DISABLE 输入（无 current）→ disabled persistIntent + characterRef + storeRevision。
+- **稳定错误：** DISABLE 码 + `CHARACTER_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-021`。不要冻 003 整页。
+- **版本：** `1`。enable / 003 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

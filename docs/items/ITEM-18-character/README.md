@@ -29,6 +29,7 @@
 | 3B | [WO-ITEM-18-003-B](./work-orders/WO-ITEM-18-003-B.md) | `ready` | `done` |
 | 3C | [WO-ITEM-18-003-C](./work-orders/WO-ITEM-18-003-C.md) | `ready` | `done` |
 | 3D | [WO-ITEM-18-003-D](./work-orders/WO-ITEM-18-003-D.md) | `ready` | `done` |
+| 3E | [WO-ITEM-18-003-E](./work-orders/WO-ITEM-18-003-E.md) | `ready` | `ready` |
 | 4 | [WO-ITEM-18-004](./work-orders/WO-ITEM-18-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-18-005](./work-orders/WO-ITEM-18-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-18-006](./work-orders/WO-ITEM-18-006.md) | `incomplete` | `blocked` |
@@ -66,3 +67,5 @@
 `WO-ITEM-18-003-C` 已 `ready / done / accepted`：raw list 窗口 + Host cursor 往返。focused 6/6，003-B 回归 7/7。不编解码 cursor。不 states 过滤。不得把 003 整页标 ready。
 
 `WO-ITEM-18-003-D` 已 `ready / done / accepted`：单条 tombstone persist-intent 写入 AtomicStore。focused 5/5，003-A 回归 6/6，001-DELETE 回归 6/6。不 disable。不得把 003 整页标 ready。
+
+`WO-ITEM-18-003-E` 已 `ready / ready`：单条 disabled persist-intent 写入 AtomicStore。不 enable。不得把 003 整页标 ready。
