@@ -22,7 +22,7 @@
 
 `WO-ITEM-18-001-DELETE` 已验收：单条 delete 装配 `tombstoned` persist-intent。不 purge。不写 Store。不得把 001 / 003 整页标 ready。
 
-`WO-ITEM-18-003-D` 待验收：tombstone persist-intent 写入 AtomicStore。不 disable。不得把 003 整页标 ready。
+`WO-ITEM-18-003-D` 已验收：tombstone persist-intent 写入 AtomicStore。不 disable。不得把 003 整页标 ready。
 
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 

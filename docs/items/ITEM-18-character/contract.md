@@ -204,7 +204,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-025 Character delete persist-intent store（003-D）
 
-`WO-ITEM-18-003-D` 待验收 Application `persistCharacterDeleteV1`：001-DELETE 后再 AtomicStore CAS。不 disable。
+`WO-ITEM-18-003-D` 已验收 Application `persistCharacterDeleteV1`：001-DELETE 后再 AtomicStore CAS。不 disable。
 
 - **Surface：** `packages/sdk/src/character/application/persist-delete.ts#persistCharacterDeleteV1`。无 public export。
 - **输入 / 输出：** store + DELETE 输入（无 current）→ tombstone persistIntent + characterRef + storeRevision。
