@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-01` / `ACT-ITEM-01-015` 切片 `01-015-B` / `CTR-ITEM-01-022` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M1` |
 | 覆盖 | `resolveStrategiesV1`：选槽 ∩ capability ready。**不覆盖** Core gate / 015 整页 |
 | 已完成前置 | `WO-ITEM-01-015-A` `done/accepted` |
@@ -22,6 +22,8 @@
 | `03` Host execute / 007 / 008 / 03-012 整页 | **out of scope** |
 
 本页关闭 01-015 的 **resolve 半边**。Core gate 仍开。007-009 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 6/6；015-A 回归 7/7；`ARCHITECTURE_VALID`。01-015 整页仍 `ready/blocked`。
 
 ## 1. 功能与目标
 
@@ -121,4 +123,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。01-015 整页保持 blocked。
+页首已 `ready / done`。01-015 整页保持 blocked。

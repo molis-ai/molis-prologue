@@ -1560,7 +1560,7 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 
 ### CTR-ITEM-01-022 Strategy resolution（015-B）
 
-`WO-ITEM-01-015-B` 冻 `resolveStrategiesV1`：015-A snapshot + request + capability truth → 九槽 receipt。不 Core gate。不执行 `execution_failure`。
+`WO-ITEM-01-015-B` 已验收 `resolveStrategiesV1`：015-A snapshot + request + capability truth → 九槽 receipt。不 Core gate。不执行 `execution_failure`。已关闭 01-015 resolve 半边。
 
 - **Surface：** `packages/sdk/src/composition/strategy-resolution.ts#resolveStrategiesV1`。无 public export。
 - **输入 / 输出：** `{runtimeInstanceId, runRef, request, registry, capabilityTruth}` → `StrategyResolutionReceipt`。
