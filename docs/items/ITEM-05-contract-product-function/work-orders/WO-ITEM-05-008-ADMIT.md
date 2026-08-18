@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-05` / `ACT-ITEM-05-008` 切片 `05-008-ADMIT` / `CTR-ITEM-05-167` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `createProductFunctionRunPreparedAttemptAdmit`：008-PEEK → 010-J。**不覆盖** Host execute、persist、008 整页 |
 | 已完成前置 | `WO-ITEM-05-008-ATTEST` / `008-PEEK` / `WO-ITEM-03-010-J` `done/accepted` |
@@ -120,4 +120,4 @@ PEEK 失败不进入 010-J。010-J 失败不编造 `phase=execute`。不自动 e
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 008 / 04-011 / 03-010 / 03-012 整页保持 blocked。
+页首已 `ready / done`。007 / 008 / 04-011 / 03-010 / 03-012 整页保持 blocked。
