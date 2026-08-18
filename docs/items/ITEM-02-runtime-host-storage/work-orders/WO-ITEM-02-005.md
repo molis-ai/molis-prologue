@@ -10,6 +10,8 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 前置状态 | `WO-ITEM-02-002` 已验收；本 WO 可独立执行，不依赖 `WO-ITEM-02-003/004` |
 
+**2026-08-19 leftover：durable consume 领取页是 [`WO-ITEM-02-023`](./WO-ITEM-02-023.md)。** 本页仍无 consume 方法；页首保持 `ready/done`。不得把本页标为本刀 ready。
+
 ## 1. 功能与目标
 
 为 Prologue 建立唯一的 JavaScript SecureContent 边界：App 可以把一段 secret 交给已经认证并声明 `secure-content@1` 的 Host，得到 opaque `secure-content` ref；之后只能申请绑定 owner、ref、purpose 和 request digest 的短期单次使用 token，或按 key-first 顺序不可逆销毁该 ref。SDK 永远没有 plaintext read、decrypt、reveal 或 export 能力。
@@ -365,7 +367,7 @@ expiresAtMonotonicMs = issuedAt.monotonicMs + ttlMs
 - 控制顺序exact为：public input validation → one clock sample → reading validation → checked dual addition → one backend call → fulfilled result discriminant → typed error或success shape → `expiresAtMs` exact equality → frozen output。backend success后不再读clock；wrong expiry为`HOST_RESPONSE_INVALID`且不自动发第二次authorize。
 - success value own keys exact `useTokenRef,expiresAtMs`；public expiry必须exact等于boundary计算值。token ref safe、opaque且不编码owner/secret/path。
 - authorize没有idempotency key；每次成功可签发不同token，但每个token都只能由对应Host operation原子消费一次。并发authorize不得复用同一个bearer token。
-- duplicate、expired、wrong-purpose、wrong-request、wrong-clock-epoch token的真实consume与不存在同形。此consume行为由下游Host operation验收，不在本WO增加方法。
+- duplicate、expired、wrong-purpose、wrong-request、wrong-clock-epoch token的真实consume与不存在同形。此consume行为由 [`WO-ITEM-02-023`](./WO-ITEM-02-023.md) 领取；本 WO 不增加方法。clock-epoch 列不在 008 表内，023 只比 monotonic expiry。
 - destroy与authorize并发由backend按ref线性化：authorize先线性化可得到token，但destroy后该token消费仍必须因key authority消失而失败；destroy先线性化则authorize=`KEY_NOT_FOUND`。
 
 #### Destroy / key-first purge

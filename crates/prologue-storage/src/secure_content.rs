@@ -81,6 +81,22 @@ pub struct SecureAuthorize<'a> {
     pub expires_at_monotonic_ms: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecureConsume<'a> {
+    pub token_ref: &'a str,
+    pub owner_digest: &'a str,
+    pub purpose: &'a str,
+    pub request_digest: &'a str,
+    pub now_monotonic_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecureConsumeReceipt {
+    pub ref_id: String,
+    pub purpose: String,
+    pub request_digest: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecureUseToken {
     pub use_token_ref: String,
@@ -261,6 +277,83 @@ pub fn authorize(
                 i64::try_from(input.expires_at_monotonic_ms).map_err(|_| StorageError::OptionsInvalid)?],
         ).map_err(|_| StorageError::Unavailable)?;
         Ok(SecureUseToken { use_token_ref: input.token_ref.to_owned(), expires_at_monotonic_ms: input.expires_at_monotonic_ms })
+    })
+}
+
+/// Host-internal single-use consume. Receipt has no token, owner, or key material.
+pub fn consume_use_token(
+    store: &SqliteStore,
+    input: SecureConsume<'_>,
+) -> Result<SecureConsumeReceipt, StorageError> {
+    store.immediate(|transaction| consume_use_token_in(transaction, input))
+}
+
+pub fn consume_use_token_in(
+    transaction: &rusqlite::Transaction<'_>,
+    input: SecureConsume<'_>,
+) -> Result<SecureConsumeReceipt, StorageError> {
+    let now = crate::sqlite::to_i64(input.now_monotonic_ms)?;
+    if !safe_identifier(input.token_ref)
+        || !canonical_digest(input.owner_digest)
+        || (input.purpose != "provider_auth" && input.purpose != "resource_decrypt")
+        || !canonical_digest(input.request_digest)
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    let row: Option<(String, String, String, String, i64, i64)> = transaction
+        .query_row(
+            "SELECT owner_digest, ref_id, purpose, request_digest, expires_at_monotonic_ms, consumed
+             FROM secure_use_tokens WHERE token_ref = ?1",
+            params![input.token_ref],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|_| StorageError::Unavailable)?;
+    let Some((owner_digest, ref_id, purpose, request_digest, expires_at, consumed)) = row else {
+        return Err(StorageError::KeyNotFound);
+    };
+    if consumed != 0
+        || owner_digest != input.owner_digest
+        || purpose != input.purpose
+        || request_digest != input.request_digest
+        || now >= expires_at
+    {
+        return Err(StorageError::KeyNotFound);
+    }
+    let content: Option<(i64, Option<Vec<u8>>)> = transaction
+        .query_row(
+            "SELECT destroyed, wrapped_key FROM secure_content WHERE owner_digest = ?1 AND ref_id = ?2",
+            params![input.owner_digest, ref_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| StorageError::Unavailable)?;
+    match content {
+        Some((destroyed, Some(wrapped_key))) if destroyed == 0 && !wrapped_key.is_empty() => {}
+        _ => return Err(StorageError::KeyNotFound),
+    }
+    let changed = transaction
+        .execute(
+            "UPDATE secure_use_tokens SET consumed = 1 WHERE token_ref = ?1 AND consumed = 0",
+            params![input.token_ref],
+        )
+        .map_err(|_| StorageError::Unavailable)?;
+    if changed != 1 {
+        return Err(StorageError::KeyNotFound);
+    }
+    Ok(SecureConsumeReceipt {
+        ref_id,
+        purpose,
+        request_digest,
     })
 }
 

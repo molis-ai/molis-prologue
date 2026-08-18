@@ -1,0 +1,278 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-018",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "consume-ok",
+      "operation": "consume",
+      "setup": {
+        "tokenRef": "token:ok",
+        "refId": "content:ok",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:ok",
+        "purpose": "provider_auth",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "ok",
+        "refId": "content:ok",
+        "purpose": "provider_auth",
+        "consumed": 1
+      }
+    },
+    {
+      "id": "consume-duplicate",
+      "operation": "consume-twice",
+      "setup": {
+        "tokenRef": "token:dup",
+        "refId": "content:dup",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:dup",
+        "purpose": "provider_auth",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "KEY_NOT_FOUND",
+        "consumed": 1
+      }
+    },
+    {
+      "id": "consume-reopen",
+      "operation": "consume-reopen",
+      "setup": {
+        "tokenRef": "token:reopen",
+        "refId": "content:reopen",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:reopen",
+        "purpose": "provider_auth",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "KEY_NOT_FOUND",
+        "consumed": 1
+      }
+    },
+    {
+      "id": "consume-expired",
+      "operation": "consume",
+      "setup": {
+        "tokenRef": "token:expired",
+        "refId": "content:expired",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:expired",
+        "purpose": "provider_auth",
+        "nowMonotonicMs": 200
+      },
+      "expected": {
+        "status": "error",
+        "code": "KEY_NOT_FOUND",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "consume-wrong-purpose",
+      "operation": "consume",
+      "setup": {
+        "tokenRef": "token:purpose",
+        "refId": "content:purpose",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:purpose",
+        "purpose": "resource_decrypt",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "KEY_NOT_FOUND",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "consume-wrong-digest",
+      "operation": "consume",
+      "setup": {
+        "tokenRef": "token:digest",
+        "refId": "content:digest",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:digest",
+        "purpose": "provider_auth",
+        "requestDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "KEY_NOT_FOUND",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "consume-missing",
+      "operation": "consume-missing",
+      "setup": {
+        "tokenRef": "token:missing",
+        "refId": "content:missing",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200,
+        "authorize": false
+      },
+      "input": {
+        "tokenRef": "token:missing",
+        "purpose": "provider_auth",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "KEY_NOT_FOUND"
+      }
+    },
+    {
+      "id": "consume-wrong-owner",
+      "operation": "consume",
+      "setup": {
+        "tokenRef": "token:owner",
+        "refId": "content:owner",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:owner",
+        "ownerDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "purpose": "provider_auth",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "KEY_NOT_FOUND",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "consume-after-destroy",
+      "operation": "consume-after-destroy",
+      "setup": {
+        "tokenRef": "token:destroy",
+        "refId": "content:destroy",
+        "purpose": "resource_decrypt",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:destroy",
+        "purpose": "resource_decrypt",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "KEY_NOT_FOUND",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "consume-invalid",
+      "operation": "consume-invalid",
+      "setup": {
+        "tokenRef": "token:history",
+        "refId": "content:history",
+        "purpose": "test",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "probes": [
+          {
+            "tokenRef": "",
+            "purpose": "provider_auth",
+            "nowMonotonicMs": 0
+          },
+          {
+            "tokenRef": "token:history",
+            "purpose": "provider_auth",
+            "requestDigest": "sha256:not-canonical",
+            "nowMonotonicMs": 0
+          },
+          {
+            "tokenRef": "token:history",
+            "purpose": "test",
+            "nowMonotonicMs": 100
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "RUNTIME_OPTIONS_INVALID",
+        "newRows": 0,
+        "consumed": 0
+      }
+    },
+    {
+      "id": "consume-race",
+      "operation": "race",
+      "setup": {
+        "tokenRef": "token:race",
+        "refId": "content:race",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:race",
+        "purpose": "provider_auth",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "okCount": 1,
+        "notFoundCount": 1,
+        "code": "KEY_NOT_FOUND",
+        "consumed": 1
+      }
+    },
+    {
+      "id": "consume-rollback",
+      "operation": "rollback",
+      "setup": {
+        "tokenRef": "token:rollback",
+        "refId": "content:rollback",
+        "purpose": "provider_auth",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "tokenRef": "token:rollback",
+        "purpose": "provider_auth",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "ok",
+        "consumedAfterRollback": 0,
+        "consumed": 1
+      }
+    },
+    {
+      "id": "js-no-consume",
+      "operation": "source-scan",
+      "input": {},
+      "expected": {
+        "status": "ok",
+        "commandCount": 42,
+        "capabilityCount": 13,
+        "needles": ["consumeUse", "secure_consume", "secure_consume_use_v1"]
+      }
+    }
+  ]
+}

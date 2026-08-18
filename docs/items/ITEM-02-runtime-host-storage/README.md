@@ -51,6 +51,7 @@
 | 35 | [WO-ITEM-02-020](./work-orders/WO-ITEM-02-020.md) | `ready` | `done` |
 | 36 | [WO-ITEM-02-021](./work-orders/WO-ITEM-02-021.md) | `ready` | `done` |
 | 37 | [WO-ITEM-02-022](./work-orders/WO-ITEM-02-022.md) | `ready` | `done` |
+| 38 | [WO-ITEM-02-023](./work-orders/WO-ITEM-02-023.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -59,6 +60,8 @@
 `WO-ITEM-02-018` 已 `ready / done / accepted`：docs-only model-network topology 登记。冻结 `model.network@1`、四 command/method、`prologue-host:model-network`、internal `createTauriModelNetworkHostPort`。产品 allowlist 为空。accepted topology 仍 31/10。只关 `BLOCK-03-012-03` 登记半边，不得把 03-012 标 ready。§4.3 领取权仍是 012-S。HTTP/TLS crate 改由 [`WO-ITEM-02-022`](./work-orders/WO-ITEM-02-022.md) 委托。
 
 `WO-ITEM-02-022` 已 `ready / done`：docs-only HTTP/TLS crate 登记。冻结 `http = "1.5.0"` 与 `rustls = "0.23.43"`（`default-features=false`，仅 `std`）。产品 allowlist 为空。一次产品写入委托 [`WO-ITEM-03-012-T`](../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-T.md)。只关 `BLOCK-03-012-04` crate 登记半边，不得把 03-012 标 ready。
+
+`WO-ITEM-02-023` 已 `ready / done`：Host-internal `consume_use_token` / `consume_use_token_in`。权威是已有 `secure_use_tokens.consumed` 列，不是假表。focused 1/1（`FX-ITEM-02-018` 13 cases），一次成功、二次同形 `KEY_NOT_FOUND`、reopen 仍 consumed、rollback 未烧 token。JS/command=0。42/13 不变。关闭 012 leftover 的 consume 产品半边，不解 08 / 同事务 claim。不得把 02-005 / 02-008 / 03-012 / 03-010 / 12-005 / 10-003 整页标 ready。
 
 `WO-ITEM-02-019` 已 `ready / done / accepted`：docs-only dispatch-fence topology 登记。冻结 `dispatch-fence@1`、三 command/method、`prologue-host:dispatch-fence`、internal `createTauriDispatchFencePort`。产品 allowlist 为空。accepted topology 仍 31/10。`ARCHITECTURE_VALID`。只关 `BLOCK-10-003-A-01` 登记半边，不得把 10-003-A / 12-005 标 ready。
 
