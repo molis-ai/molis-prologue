@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `intersectAndPrepareCharacterDeleteV1`（同一文件内 delete fingerprint）。**不覆盖** Store 写入、disable 边、001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-OWNER` / `001-B` `done/accepted`；CTR-ITEM-18-023 已裁定 |
-| 直接后继 | 001 / 002 / 003 整页仍 blocked。不得把 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-18-003-D`](./WO-ITEM-18-003-D.md)。001 / 002 / 003 整页仍 blocked。不得把 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 19-001-DELETE CAS 姿势 + 001-OWNER 同构 fingerprint + 001-B state；vendor copy=`0` |
 
 ## 0. Blockers
