@@ -67,6 +67,10 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-003-A-E` 已交付 process-private fence 表与 private `assert_active`。不注册 JS command。003-A / 12-005 / 007 / 008 整页仍 blocked。
 
+### 1.1j ACT-ITEM-10-003-A-F JS Port + 三 command（ready）
+
+`WO-ITEM-10-003-A-F` 领取 02-020 16 条：internal `createTauriDispatchFencePort` 走三 typed command。无 `PrologueHost` field。无 `assert` IPC。003-A / 12-005 / 10-003 整页仍 blocked。
+
 ### 1.2b ACT-ITEM-10-002-A inputHash 半边（已验收）
 
 `WO-ITEM-10-002-A` 已按 §4.2 已写死公式算 `inputHash`。不读 snapshot hash，不算 identity/request fingerprint。10-002 整页仍 blocked。
