@@ -212,3 +212,13 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-014`。后继 008 resources/prompts。
 - **版本：** `1`。resources/prompts I/O/001-A 整页进入本切片为 breaking。
+
+## CTR-ITEM-21-019 MCP server-config limits domain（001-G）
+
+`WO-ITEM-21-001-G` 冻 Domain `validateMcpServerLimitsV1`：只收 `McpServerConfig.limits` 三键。不查 Host。不实现后四项 limits。
+
+- **Surface：** `packages/sdk/src/mcp/domain/server-limits.ts#validateMcpServerLimitsV1`。无 public export。
+- **输入 / 输出：** `{messageBytes, schemaBytes, timeoutMs}` → 冻结同三元组。`messageBytes`=`1024..8388608`；`schemaBytes`=`1024..1048576`；`timeoutMs`=`100..300000`。
+- **稳定错误：** `MCP_INVALID_CONFIG`。不发 `MCP_RESPONSE_TOO_LARGE`。
+- **Mock / 消费方：** focused `FX-ITEM-21-015`。不要冻 001-A / 001-B 整页。
+- **版本：** `1`。后四项 limits / snapshot / 001-A 整页进入本切片为 breaking。

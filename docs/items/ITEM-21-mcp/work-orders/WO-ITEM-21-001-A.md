@@ -13,7 +13,7 @@
 
 **不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 snapshot identity、limits 与多个 reducer。
 
-独立切片 [`WO-ITEM-21-001-C`](./WO-ITEM-21-001-C.md) 已验收连接 9 边分类。独立切片 [`WO-ITEM-21-001-D`](./WO-ITEM-21-001-D.md) 已验收 toolPolicy `default` 的 `ask|deny`。独立切片 [`WO-ITEM-21-001-E`](./WO-ITEM-21-001-E.md) 已验收 transport `kind` 的 `stdio|http|process-local`。独立切片 [`WO-ITEM-21-001-F`](./WO-ITEM-21-001-F.md) 已验收 content `trust` 的 `untrusted-mcp-resource|untrusted-mcp-prompt`。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 12-005 / 13-004 / 08-004 不得借本页标 ready。
+独立切片 [`WO-ITEM-21-001-C`](./WO-ITEM-21-001-C.md) 已验收连接 9 边分类。独立切片 [`WO-ITEM-21-001-D`](./WO-ITEM-21-001-D.md) 已验收 toolPolicy `default` 的 `ask|deny`。独立切片 [`WO-ITEM-21-001-E`](./WO-ITEM-21-001-E.md) 已验收 transport `kind` 的 `stdio|http|process-local`。独立切片 [`WO-ITEM-21-001-F`](./WO-ITEM-21-001-F.md) 已验收 content `trust` 的 `untrusted-mcp-resource|untrusted-mcp-prompt`。独立切片 [`WO-ITEM-21-001-G`](./WO-ITEM-21-001-G.md) 已冻 `ready/ready`：只收 `McpServerConfig.limits` 三键。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 12-005 / 13-004 / 08-004 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

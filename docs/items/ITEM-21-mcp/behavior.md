@@ -12,6 +12,8 @@
 
 `WO-ITEM-21-001-F` 已验收 Domain content `trust`：`untrusted-mcp-resource|untrusted-mcp-prompt`。未知字面为 `MCP_INVALID_CONFIG`。resources / prompts I/O 仍归 008 / 001-A 整页。
 
+`WO-ITEM-21-001-G` 已冻 `ready/ready`：Domain 校验 `limits` 三键。越界与 extra-key 一律 `MCP_INVALID_CONFIG`。后四项 limits / snapshot 仍归 001-A / 001-B。
+
 ### BEH-ITEM-21-001 — happy path
 
 Given 已启用且授权完整的 MCP Server
