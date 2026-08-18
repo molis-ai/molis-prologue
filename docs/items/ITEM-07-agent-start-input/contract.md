@@ -1131,7 +1131,7 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 
 ### CTR-ITEM-07-018 Execution-profile live-registry Port（009-H）
 
-`WO-ITEM-07-009-H` 冻 07-owned `StrategyResolutionPortV1` + Application `resolveExecutionProfileRegistryV1` + composition `createStrategyResolutionPortV1`。Application 只调 Port，再交给 009-G。composition 用已验收 `resolveStrategiesV1` 实现 Port。Application 不 import `composition/`。
+`WO-ITEM-07-009-H` 已验收 07-owned `StrategyResolutionPortV1` + Application `resolveExecutionProfileRegistryV1` + composition `createStrategyResolutionPortV1`。Application 只调 Port，再交给 009-G。composition 用已验收 `resolveStrategiesV1` 实现 Port。Application 不 import `composition/`。已关闭 `BLOCK-07-009-03` live-registry Port 半边。
 
 - **Surface：** `packages/sdk/src/agent/ports/strategy-resolution.ts`、`packages/sdk/src/agent/application/resolve-execution-profile-registry.ts#resolveExecutionProfileRegistryV1`、`packages/sdk/src/composition/strategy-resolution-port.ts#createStrategyResolutionPortV1`。无 public export。
 - **输入 / 输出：** 009-F + `resolveStrategies` + `runtimeInstanceId` + `runRef` → 009-G fragment。

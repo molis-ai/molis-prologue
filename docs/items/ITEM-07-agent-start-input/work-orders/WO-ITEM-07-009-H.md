@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-07` / `ACT-ITEM-07-009` 切片 `07-009-H` / `CTR-ITEM-07-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Port + `resolveExecutionProfileRegistryV1` + `createStrategyResolutionPortV1`。**不覆盖** 009 整页 / createRuntime 接线 / fingerprint 复算 |
 | 已完成前置 | `WO-ITEM-07-009-G` / `WO-ITEM-01-015-B` `done/accepted` |
@@ -135,4 +135,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。07-009 整页保持 blocked。
+页首已 `ready / done`。07-009 整页保持 blocked。
