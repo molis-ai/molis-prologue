@@ -160,7 +160,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-020 Checkpoint session index persist（001-I）
 
-`WO-ITEM-16-001-I` 待验收 Application `persistCheckpointSessionIndexV1`：001-E 行存在后再 CAS session/operation 索引。不 list。不 Host。
+`WO-ITEM-16-001-I` 已验收 Application `persistCheckpointSessionIndexV1`：001-E 行存在后再 CAS session/operation 索引。不 list。不 Host。
 
 - **Surface：** `packages/sdk/src/checkpoint/application/persist-checkpoint-session-index.ts#persistCheckpointSessionIndexV1`。无 public export。
 - **输入 / 输出：** store + owner + id + sessionRef + operationRef + key → `{ checkpointRef, sessionRef, operationRef, storeRevision }`。
