@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `transitionSteerQueueV1`：enqueue / consume。**不覆盖** persist、loop、public |
 | 已完成前置 | `WO-ITEM-08-001` `done/accepted`（steer-eligible：running + receiving/awaiting-tools） |
-| 直接后继 | 009 整页 / 004 仍 blocked。不得把 08-004 / 08-009 整页 / 10-002 / 12-005 / 13-004 标 ready |
+| 直接后继 | [`WO-ITEM-08-009-B`](./WO-ITEM-08-009-B.md) 已冻 `ready/ready`。009 整页 / 004 仍 blocked。不得把 08-004 / 08-009 整页 / 10-002 / 12-005 / 13-004 标 ready |
 | 迁移分类 | `全新实现` 队列 reducer；资格规则借鉴 001；vendor copy=`0` |
 
 ## 0. Blockers

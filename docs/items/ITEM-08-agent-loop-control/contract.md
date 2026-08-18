@@ -236,6 +236,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-012`。后继 009 persist。
 - **版本：** `1`。persist/loop/public 进入本切片为 breaking。
 
+### CTR-ITEM-08-017 Steer queue persist（009-B）
+
+`WO-ITEM-08-009-B` 交付 `persistAgentSteerV1`：第二 Atomic kind 的 enqueue/consume CAS。不实现 loop 或 public steer。
+
+- **Surface：** `packages/sdk/src/agent/application/steer-agent.ts#persistAgentSteerV1`。无 public export。
+- **输入 / 输出：** store + runRef + command + facts → `{ queue, receipt, runRef, storeRevision }`。
+- **稳定错误：** `STEER_INPUT_INVALID`、`STEER_TOO_LARGE`、`STEER_QUEUE_FULL`、`STEER_QUEUE_EMPTY`、`RUN_NOT_RUNNING`、`TURN_NOT_ACTIVE`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-08-015`。后继 009 safe-boundary。
+- **版本：** `1`。loop/public/009 整页进入本切片为 breaking。
+
 ### CTR-ITEM-08-015 Verification domain（010-A）
 
 `WO-ITEM-08-010-A` 已验收 `transitionVerificationV1` 的 on/off 状态。不实现 Host verifier 或 loop。

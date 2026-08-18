@@ -29,6 +29,7 @@
 | 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-08-009](./work-orders/WO-ITEM-08-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-08-009-A](./work-orders/WO-ITEM-08-009-A.md) | `ready` | `done` |
+| 9B | [WO-ITEM-08-009-B](./work-orders/WO-ITEM-08-009-B.md) | `ready` | `ready` |
 | 10 | [WO-ITEM-08-010](./work-orders/WO-ITEM-08-010.md) | `incomplete` | `blocked` |
 | 10A | [WO-ITEM-08-010-A](./work-orders/WO-ITEM-08-010-A.md) | `ready` | `done` |
 | 11 | [WO-ITEM-08-011](./work-orders/WO-ITEM-08-011.md) | `incomplete` | `blocked` |
@@ -52,6 +53,8 @@ WO-ITEM-08-003 已 `ready / done / accepted`：`continueAgentRunV1` 消费 001 `
 `WO-ITEM-08-007-B` 已 `ready / done / accepted`：纯 Domain `validateAgentSubscribeWindowV1`（`limit` / `bufferSize` `1..1000`）。focused 7/7，007-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-08-014`。不得把 007 整页或 004 / 10-002 标 ready。
 
 `WO-ITEM-08-009-A` 已 `ready / done / accepted`：纯 Domain `transitionSteerQueueV1`（enqueue/consume，无 raw message / persist）。focused 11/11，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-08-012`。不得把 009 整页或 004 标 ready。
+
+`WO-ITEM-08-009-B` 设计已冻 `ready / ready`：Application `persistAgentSteerV1`。不读 Run state。不 loop。不得把 009 / 004 整页标 ready。
 
 `WO-ITEM-08-010-A` 已 `ready / done / accepted`：纯 Domain `transitionVerificationV1`（on/off skip/pass/fail/repair/budget）。focused 11/11，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-08-013`。不得把 010 整页或 004 标 ready。
 
