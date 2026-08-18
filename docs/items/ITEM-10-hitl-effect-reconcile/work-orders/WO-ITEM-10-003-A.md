@@ -15,7 +15,7 @@
 
 ## 0. 当前结论
 
-**不可开始开发整页。** 10-001 已写死：`begin-dispatch` 命令闭集只有 `{kind, effectRef, fenceRef}`，reducer 不认证、不 mint。12-005 `BLOCK-12-005-04` 要的是 Host 在同一 native command 里复验 **current Effect revision + inputHash + fence**。独立切片 [`WO-ITEM-10-003-A-A`](./WO-ITEM-10-003-A-A.md) 已验收 issue 信封 + Domain `assert_active` 比较半边。独立切片 [`WO-ITEM-10-003-A-C`](./WO-ITEM-10-003-A-C.md) 已验收 inspect/revoke 信封 + Domain revoke 转移。独立切片 [`WO-ITEM-10-003-A-B`](./WO-ITEM-10-003-A-B.md) 写 Host 表剩余 I/O blocker；`BLOCK-10-003-A-B-01` 已由 [`WO-ITEM-02-020`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-020.md) 关闭。独立切片 [`WO-ITEM-10-003-A-D`](./WO-ITEM-10-003-A-D.md) 已验收 retry 表 + mint 字面。独立切片 [`WO-ITEM-10-003-A-E`](./WO-ITEM-10-003-A-E.md) 已验收 Host-private 表 + private assert。JS Port / 三 command / 003-A 整页仍开。任一 Host 产品 blocker 未关都不得把本页或 10-003 标 ready。不关 `BLOCK-12-005-04`。
+**不可开始开发整页。** 10-001 已写死：`begin-dispatch` 命令闭集只有 `{kind, effectRef, fenceRef}`，reducer 不认证、不 mint。12-005 `BLOCK-12-005-04` 要的是 Host 在同一 native command 里复验 **current Effect revision + inputHash + fence**。独立切片 [`WO-ITEM-10-003-A-A`](./WO-ITEM-10-003-A-A.md) 已验收 issue 信封 + Domain `assert_active` 比较半边。独立切片 [`WO-ITEM-10-003-A-C`](./WO-ITEM-10-003-A-C.md) 已验收 inspect/revoke 信封 + Domain revoke 转移。独立切片 [`WO-ITEM-10-003-A-B`](./WO-ITEM-10-003-A-B.md) 写 Host 表剩余 I/O blocker；`BLOCK-10-003-A-B-01` 已由 [`WO-ITEM-02-020`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-020.md) 关闭。独立切片 [`WO-ITEM-10-003-A-D`](./WO-ITEM-10-003-A-D.md) 已验收 retry 表 + mint 字面。独立切片 [`WO-ITEM-10-003-A-E`](./WO-ITEM-10-003-A-E.md) 已验收 Host-private 表 + private assert。JS Port / 三 command 领取权已由 [`WO-ITEM-02-021`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-021.md) 改委托给 [`WO-ITEM-10-003-A-F`](./WO-ITEM-10-003-A-F.md)。本页整页仍开。任一 Host 产品 blocker 未关都不得把本页或 10-003 标 ready。不关 `BLOCK-12-005-04`。
 
 ## 1. 功能与目标
 
@@ -62,7 +62,7 @@ ITEM-10 拥有 fence 语义与 private assert 字段。ITEM-02 拥有 capability
 
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
-| `BLOCK-10-003-A-01` | 没有 `dispatch-fence@1` / 三 command / explicit ACL / internal factory 的 ITEM-02 docs-only 登记。比照 `WO-ITEM-02-016` / `02-018` | ITEM-02 Host topology | **登记半边已由 [`WO-ITEM-02-019`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-019.md) 关闭**。产品半边仍开（exact union 见 [`003-A-B`](./WO-ITEM-10-003-A-B.md) `BLOCK-10-003-A-B-01`）。本页不得自写 `lib.rs` / ACL，不得把本页标 ready |
+| `BLOCK-10-003-A-01` | 没有 `dispatch-fence@1` / 三 command / explicit ACL / internal factory 的 ITEM-02 docs-only 登记。比照 `WO-ITEM-02-016` / `02-018` | ITEM-02 Host topology | **登记半边已由 [`WO-ITEM-02-019`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-019.md) 关闭**。领取权已由 [`WO-ITEM-02-021`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-021.md) 改给 [`003-A-F`](./WO-ITEM-10-003-A-F.md)。本页不得自写 `lib.rs` / ACL，不得把本页标 ready |
 | `BLOCK-10-003-A-02` | Grant / `grantNonceConsumed` 无 accepted source | 后继 10-003 Grant 半边 | **out of scope**。第一刀 fence 行不含 grant 字段 |
 | `BLOCK-10-003-A-03` | `executorRef` / `effect-executor` 不在已验收 Effect record | 10-003 整页 service | **out of scope**。assert 不比较 executor |
 | `BLOCK-10-003-A-04` | 10-003 整页 prepare/adjust/expiry deny/unknown reconcile 未设计 | 10-003 父页 | **out of scope** |
@@ -149,8 +149,9 @@ interface DispatchFencePort {
 - [x] 绑定字段只引用 10-001 已有键
 - [x] 列出 ITEM-02 登记与 Grant/executor 为精确 blocker
 - [x] ITEM-02 docs-only 登记 accepted（02-019）；§5 已填 command / ACL 字面量
-- [ ] Host 表 I/O 仍缺 retry 表 / mint 字面 / exact union（见 [`003-A-B`](./WO-ITEM-10-003-A-B.md)）；本页不得改为 `ready / blocked`
-- [ ] 不得把 12-005-04 标关闭，直到本页 **产品** accepted
+- [x] Host 表 I/O：retry / mint / union / 表产品已由 A-B/D/E + 02-020 关闭
+- [ ] JS Port / 三 command 改由 [`003-A-F`](./WO-ITEM-10-003-A-F.md) 领取；本页不得改为 `ready`
+- [ ] 不得把 12-005-04 标关闭，直到 fence **产品**（003-A-F）accepted
 
 ## 8. 失败与恢复
 

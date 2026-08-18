@@ -27,7 +27,7 @@
 
 02-019 已冻 `dispatch-fence@1`、三 command/method、`prologue-host:dispatch-fence`、`createTauriDispatchFencePort`。003-A-B 指出还缺 exact union：`lib.rs` / ACL toml / bridge / `dispatch_fence.rs` 路径未写成 numbered list。
 
-本页只冻结 **ITEM-02 shared Host/plugin** 16 条路径。产品 allowlist 仍空。一次产品实现仍委托 **WO-ITEM-10-003-A**，且只有该页 `ready/ready` 后才能领取。
+本页只冻结 **ITEM-02 shared Host/plugin** 16 条路径。产品 allowlist 仍空。一次产品实现现由 [`WO-ITEM-02-021`](./WO-ITEM-02-021.md) 委托 **WO-ITEM-10-003-A-F**，且只有该切片页首 `ready/ready` 后才能领取。003-A 父页保持 `incomplete/blocked`。
 
 不交付 fence 表、CSPRNG mint、retry 表、`assert_active` JS command。不改变 accepted 31/10。
 
@@ -40,10 +40,10 @@ Current accepted Host 仍是 **31 / 10**。`permissions/default.toml` 仍是 `pr
 ## 3. 架构位置与调用链
 
 ```text
-future 10-003-A 产品（本页不存在）
+future 10-003-A-F 产品（本页不存在）
 → createTauriDispatchFencePort().issue|inspect|revoke
 → ITEM-02 typed bridge / explicit dispatch-fence ACL
-→ ITEM-10 Rust Host-private 表（003-A 点名，本页不创建）
+→ ITEM-10 Rust Host-private 表（003-A-E 已建；003-A-F 点名 handler）
 ```
 
 ITEM-02 只拥有 shared union 与接线许可。ITEM-10 拥有 `dispatch_fence.rs` 与 Domain 比较。
@@ -62,7 +62,7 @@ private `assert_active` **不是** 本 union 的第四 command。
 
 ### 4.2 Exact shared union（现在冻结）
 
-10-003-A **只有**页首 `ready/ready` 时，才可在一个串行 diff 内写下列路径。编号即 union membership，不得增删改名：
+10-003-A-F **只有**页首 `ready/ready` 时，才可在一个串行 diff 内写下列路径（[`WO-ITEM-02-021`](./WO-ITEM-02-021.md)）。编号即 union membership，不得增删改名：
 
 1. `packages/sdk/src/host/contract.ts`（**零** `PrologueHost` field）
 2. `packages/sdk/src/host/manifest.ts`
@@ -83,11 +83,11 @@ private `assert_active` **不是** 本 union 的第四 command。
 
 禁止改 `permissions/default.toml`、`authorized-root.toml`、`policy-receipt.toml`、`permission-snapshot-relation.toml`、`file-read.toml`、public `host/tauri.ts`、package/API Report。不得用 `#[path]` 冒充 `lib.rs`。
 
-ITEM-10 语义文件（`dispatch_fence.rs`、`createTauriDispatchFencePort`、Port 类型、focused test）由 003-A 产品页自行点名。本页不把它们写进 ITEM-02 union，避免 ITEM-02 领取 Domain 比较。
+ITEM-10 语义文件（`dispatch_fence.rs`、`createTauriDispatchFencePort`、Port 类型、focused test）由 003-A-F 产品页自行点名。本页不把它们写进 ITEM-02 union，避免 ITEM-02 领取 Domain 比较。
 
 ### 4.3 本页产品 allowlist
 
-**empty。** 不创建或修改任何 `packages/**`、`crates/**`、config、lock 或 test source。第 10～13 条 toml 与 `mod dispatch_fence` 都是未来 003-A 才可新建的路径，本页只冻名字。
+**empty。** 不创建或修改任何 `packages/**`、`crates/**`、config、lock 或 test source。第 10～13 条 toml 与三 handler 都是未来 003-A-F 才可新建的路径；`mod dispatch_fence` 已由 003-A-E 写入。本页只冻名字。
 
 ## 5. Contract
 
@@ -121,4 +121,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / done`。003-A / 003-A-B 保持 blocked。
+页首已 `ready / done`。领取权见 [`WO-ITEM-02-021`](./WO-ITEM-02-021.md)。003-A / 003-A-B 保持 blocked。

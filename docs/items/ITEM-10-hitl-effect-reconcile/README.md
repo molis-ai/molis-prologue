@@ -53,6 +53,8 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-003-A-E` 已 `ready / done / accepted`：Host-private fence 表 + private `assert_active`。不注册 JS command，31/10 不变。focused Rust 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-010`。003-A / 12-005 / 007 / 008 整页仍 blocked。
 
+`WO-ITEM-02-021` 把 02-020 16 条领取权改委托给未来 `WO-ITEM-10-003-A-F`。003-A 父页保持 `incomplete/blocked`。不得把 003-A / 10-003 / 12-005 整页标 ready。
+
 `WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：identity/request、Grant、fence 产品与 10-004 ledger 仍开。不得把本页标 ready。
 
 `WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 10-002 / 12-005 整页标 ready。

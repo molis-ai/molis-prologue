@@ -1,6 +1,6 @@
 # WO-ITEM-02-019 — Host Dispatch Fence Topology Delegation
 
-> 本页是 docs-only owner registration：冻结 additive optional dispatch-fence topology 字面量，并把一次产品实现委托给 [`WO-ITEM-10-003-A`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A.md)。本页不写产品、不 mint fence、不把 10-003-A / 10-003 / 12-005 标 ready。accepted 拓扑在本页后继产品 accepted 前仍是 31/10。
+> 本页是 docs-only owner registration：冻结 additive optional dispatch-fence topology 字面量。一次产品实现最初委托 [`WO-ITEM-10-003-A`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A.md)；领取权已由 [`WO-ITEM-02-021`](./WO-ITEM-02-021.md) 改委托给 [`WO-ITEM-10-003-A-F`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-F.md)。本页不写产品、不 mint fence、不把 10-003-A / 10-003 / 12-005 标 ready。accepted 拓扑在 003-A-F 产品 accepted 前仍是 31/10。
 
 | 项目 | 值 |
 |---|---|
@@ -61,7 +61,7 @@ Capability ID 固定为 `dispatch-fence@1`。三命令必须与 10-003-A Port 1:
 
 Permission set identifier 固定为 `dispatch-fence`。Consumer 显式授权字符串固定为 `prologue-host:dispatch-fence`。其 set 只含三个 `allow-dispatch-fence-issue-v1` / `allow-dispatch-fence-inspect-v1` / `allow-dispatch-fence-revoke-v1`。未授权时 Tauri ACL 在 handler / mint 前拒绝。
 
-accepted topology 仍 31/10。未来 10-003-A 产品 accepted 后目标才是 34/11；在该产品 WO accepted 前，任何文档不得把 34/11 写成 accepted。
+accepted topology 仍 31/10。未来 10-003-A-F 产品 accepted 后目标才是 34/11；在该产品 WO accepted 前，任何文档不得把 34/11 写成 accepted。003-A 父页保持 `incomplete/blocked`。
 
 ### 4.2 Disjoint 不变量（现在就生效）
 
@@ -88,7 +88,7 @@ accepted topology 仍 31/10。未来 10-003-A 产品 accepted 后目标才是 34
 
 本页产品 execution allowlist 为 **empty**：不创建或修改任何 `packages/**`、`crates/**`、config、lock 或 test source。不得改 `lib.rs`、ACL toml、Rust / TS 产品代码。
 
-后继产品实现一次性委托给 **WO-ITEM-10-003-A**。长期 shared owner 仍是 ITEM-02。10-003-A **只有**页首同时为 `ready/ready` 时，才可领取 Host 接线。当前 10-003-A 仍 `incomplete/blocked`。
+后继产品实现一次性委托已由 [`WO-ITEM-02-021`](./WO-ITEM-02-021.md) 改给 **WO-ITEM-10-003-A-F**。长期 shared owner 仍是 ITEM-02。003-A-F **只有**页首同时为 `ready/ready` 时，才可领取 Host 接线。003-A 父页保持 `incomplete/blocked`。
 
 ## 5. Contract
 
@@ -138,5 +138,5 @@ node scripts/check-architecture.mjs --verify-only
 
 1. 本页已 `ready/done`，只做 docs-only registration，不写产品。
 2. 主 Session 更新 10-003-A `BLOCK-10-003-A-01` 登记半边，并保持 10-003-A `incomplete/blocked`。
-3. 10-003-A 产品与 12-005-04 关闭前，不得把 10-003 / 12-005 标 ready。
-4. 10-003-A accepted 前，accepted topology 数字仍是 31/10。
+3. 10-003-A-F 产品与 12-005-04 关闭前，不得把 10-003 / 12-005 / 003-A 整页标 ready。
+4. 10-003-A-F accepted 前，accepted topology 数字仍是 31/10。
