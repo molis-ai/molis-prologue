@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMemoryContentV1` + `computeMemoryInputFingerprintV1`。**不覆盖** owner 求交、CAS、persist、purge、cursor codec、001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-A`～`001-J` `done/accepted`；CTR-ITEM-19-022 已写入 |
-| 直接后继 | 001 整页仍 blocked。下一步不是 001-K。不得把 19-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-19-001-OWNER`](./WO-ITEM-19-001-OWNER.md) 已冻 `ready/ready`。001 整页仍 blocked。下一步不是 001-K。不得把 19-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` content 闭集 + Memory 自有 fingerprint；vendor copy=`0` |
 
 ## 0. Blockers

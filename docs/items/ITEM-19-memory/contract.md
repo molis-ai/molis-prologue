@@ -744,3 +744,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_CONTENT_TOO_LARGE`。
 - **Mock / 消费方：** focused `FX-ITEM-19-019`。后继 001 CAS。不要冻 001-K。
 - **版本：** `1`。CAS / persist / cursor codec / 001 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-024 Memory owner ∩ CAS persist-intent（001-OWNER）
+
+`WO-ITEM-19-001-OWNER` 交付 Domain `intersectAndPrepareMemoryWriteV1`：owner 求交、CAS 决胜、装配 persist-intent。不写 Host。不实现 cursor。不得冻 001-K。
+
+- **Surface：** `packages/sdk/src/memory/domain/owner-cas.ts#intersectAndPrepareMemoryWriteV1`。无 public export。
+- **输入 / 输出：** Runtime owner + scope + create/update → accepted persist-intent。
+- **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_SCOPE_DENIED`、`MEMORY_REVISION_CONFLICT`、`MEMORY_CONTENT_TOO_LARGE`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-020`。后继 Host persist。不要冻 001-K。
+- **版本：** `1`。Host 写入 / cursor / 001 整页进入本切片为 breaking。
