@@ -20,7 +20,7 @@
 | `BLOCK-07-009-03` | profile fingerprint 算法未写死；禁止发明 digest | **公式半边已关**（[`WO-ITEM-07-009-A`](./WO-ITEM-07-009-A.md) `done/accepted`）。**merge 半边已关**（[`WO-ITEM-07-009-B`](./WO-ITEM-07-009-B.md)）。**deny 求交半边已关**（[`WO-ITEM-07-009-C`](./WO-ITEM-07-009-C.md)）。clip / receipt / registry 仍开 |
 | `BLOCK-07-009-04` | 18-E 只证明 `{ preset }`，不解 effort/sandbox/merge/receipt | **closed**（消费方，不是本页开工条件） |
 
-精确后继：`BLOCK-07-009-01/02` 已关。独立切片 [`WO-ITEM-07-009-A`](./WO-ITEM-07-009-A.md) / [`009-B`](./WO-ITEM-07-009-B.md) / [`009-C`](./WO-ITEM-07-009-C.md) / [`009-D`](./WO-ITEM-07-009-D.md) 已验收。独立切片 [`WO-ITEM-07-009-E`](./WO-ITEM-07-009-E.md) 已冻：runtime/default refinement clip。effort/sandbox 全序 / receipt / registry 仍开。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 07-009 / 18-001 / 10-002 / 08-004 / 12-005 标 ready。
+精确后继：`BLOCK-07-009-01/02` 已关。独立切片 [`WO-ITEM-07-009-A`](./WO-ITEM-07-009-A.md) / [`009-B`](./WO-ITEM-07-009-B.md) / [`009-C`](./WO-ITEM-07-009-C.md) / [`009-D`](./WO-ITEM-07-009-D.md) / [`009-E`](./WO-ITEM-07-009-E.md) 已验收。effort/sandbox 全序 / receipt / registry 仍开。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 07-009 / 18-001 / 10-002 / 08-004 / 12-005 标 ready。
 
 ## 1. 功能与目标
 

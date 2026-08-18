@@ -1100,7 +1100,7 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 
 ### CTR-ITEM-07-015 Execution-profile ceiling clip（009-E）
 
-`WO-ITEM-07-009-E` 待验收 Domain `clipExecutionProfileV1`：`chosenLayer` 为 start/character 走 009-C deny；runtime/default 只 clip refinement。不发明 effort/sandbox 全序。
+`WO-ITEM-07-009-E` 已验收 Domain `clipExecutionProfileV1`：`chosenLayer` 为 start/character 走 009-C deny；runtime/default 只 clip refinement。不发明 effort/sandbox 全序。
 
 - **Surface：** `packages/sdk/src/agent/domain/execution-profile-resolution.ts#clipExecutionProfileV1`。无 public export。
 - **输入 / 输出：** `{profile, chosenLayer, parent?, host?, policy?}` → 009-A `{profile, profileFingerprint}`。

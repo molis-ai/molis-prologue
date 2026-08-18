@@ -44,7 +44,7 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 
 `WO-ITEM-07-009-D` 已验收：merge 后再 deny。不 clip。不得把 009 整页标 ready。
 
-`WO-ITEM-07-009-E` 待验收：`chosenLayer=runtime|default` 时 refinement clip 成 off。start/character 仍走 009-C deny。不得把 009 整页标 ready。
+`WO-ITEM-07-009-E` 已验收：`chosenLayer=runtime|default` 时 refinement clip 成 off。start/character 仍走 009-C deny。不得把 009 整页标 ready。
 
 ## 3. Failure, concurrency and recovery rules
 

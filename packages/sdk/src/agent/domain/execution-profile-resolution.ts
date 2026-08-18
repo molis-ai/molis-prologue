@@ -392,3 +392,62 @@ export function resolveExecutionProfileV1(
     return invalid();
   }
 }
+
+const CLIP_ROOT_KEYS = Object.freeze([
+  "profile",
+  "chosenLayer",
+  "parent",
+  "host",
+  "policy",
+] as const);
+const CLIP_CHOSEN = Object.freeze(["start", "character", "runtime", "default"] as const);
+
+function isChosenLayer(value: unknown): value is "start" | "character" | "runtime" | "default" {
+  return typeof value === "string" && (CLIP_CHOSEN as readonly string[]).includes(value);
+}
+
+export function clipExecutionProfileV1(
+  input: unknown,
+): ExecutionProfileIntersectResultV1 {
+  try {
+    const root = readClosedOwn(input, CLIP_ROOT_KEYS, INTERSECT_FORBIDDEN);
+    if (!root || !root.has("profile") || !root.has("chosenLayer")) return invalid();
+    const chosenLayer = root.get("chosenLayer");
+    if (!isChosenLayer(chosenLayer)) return invalid();
+    const ceilings: Record<string, unknown> = { profile: root.get("profile") };
+    if (root.has("parent")) ceilings.parent = root.get("parent");
+    if (root.has("host")) ceilings.host = root.get("host");
+    if (root.has("policy")) ceilings.policy = root.get("policy");
+    if (chosenLayer === "start" || chosenLayer === "character") {
+      return intersectExecutionProfileV1(Object.freeze(ceilings));
+    }
+    const first = computeExecutionProfileFingerprintV1(root.get("profile"));
+    if (first.status !== "ok") return first;
+    let refinement = first.value.profile.refinement;
+    for (const name of INTERSECT_LAYERS) {
+      if (!root.has(name)) continue;
+      const layer = readLayer(root.get(name));
+      if (layer === undefined) return invalid();
+      if (layer.preset !== undefined && layer.preset !== first.value.profile.preset) {
+        return denied();
+      }
+      if (layer.effort !== undefined && layer.effort !== first.value.profile.effort) {
+        return effortUnsupported();
+      }
+      if (layer.sandboxMode !== undefined && layer.sandboxMode !== first.value.profile.sandboxMode) {
+        return denied();
+      }
+      if (layer.refinement === "off" && first.value.profile.refinement === "on") {
+        refinement = "off";
+      }
+    }
+    return computeExecutionProfileFingerprintV1(Object.freeze({
+      preset: first.value.profile.preset,
+      effort: first.value.profile.effort,
+      sandboxMode: first.value.profile.sandboxMode,
+      refinement,
+    }));
+  } catch {
+    return invalid();
+  }
+}

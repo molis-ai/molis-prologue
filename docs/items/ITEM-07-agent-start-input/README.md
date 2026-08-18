@@ -27,7 +27,7 @@
 | 9B | [WO-ITEM-07-009-B](./work-orders/WO-ITEM-07-009-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-07-009-C](./work-orders/WO-ITEM-07-009-C.md) | `ready` | `done` |
 | 9D | [WO-ITEM-07-009-D](./work-orders/WO-ITEM-07-009-D.md) | `ready` | `done` |
-| 9E | [WO-ITEM-07-009-E](./work-orders/WO-ITEM-07-009-E.md) | `ready` | `ready` |
+| 9E | [WO-ITEM-07-009-E](./work-orders/WO-ITEM-07-009-E.md) | `ready` | `done` |
 | 10 | [WO-ITEM-07-010](./work-orders/WO-ITEM-07-010.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -52,6 +52,6 @@ WO-ITEM-07-009 仍 `incomplete/blocked`。`BLOCK-07-009-01/02` 已关（03-010-B
 
 `WO-ITEM-07-009-D` 已 `ready / done / accepted`：009-B merge 后再 009-C deny。focused 6/6，009-B 回归 8/8，009-C 回归 7/7。不 clip。不得把 009 整页标 ready。
 
-`WO-ITEM-07-009-E` 已 `ready / ready`：runtime/default 上 refinement clip。不发明 effort/sandbox 全序。不得把 009 整页标 ready。
+`WO-ITEM-07-009-E` 已 `ready / done / accepted`：Domain `clipExecutionProfileV1`（runtime/default refinement clip）。focused 6/6，009-C 回归 7/7，009-D 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-07-010`。不得把 009 整页标 ready。
 
 WO-ITEM-07-010 仍是 BLOCK-12-009-01/06 的 ITEM-07 owner correction：`AgentResolutionReceipt.ref` 是 authoritative permission composition locator，receipt 本身不再携带任何 permission-snapshot candidate/current ref。ITEM-12 另行发布唯一 candidate，root current relation 仍只由 ITEM-08 `agent-run` owner 写入。ITEM-18/20 的 source contribution 与 ITEM-08 exact attach surface 未 accepted 前，010 不冻结实现 API、fixture、argv 或文件 allowlist。

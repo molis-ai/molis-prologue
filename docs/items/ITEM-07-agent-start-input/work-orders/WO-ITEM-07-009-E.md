@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-07` / `ACT-ITEM-07-009` 切片 `07-009-E` / `CTR-ITEM-07-015` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `clipExecutionProfileV1`：chosenLayer + 009-C deny + refinement clip。**不覆盖** registry、receipt、009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-C` / `009-D` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` `FX-ITEM-07-005` | **out of scope** |
 
 本页关闭 `BLOCK-07-009-03` 的 **runtime/default refinement clip 半边**。effort/sandbox 仍无全序。receipt / registry 仍开。007-009 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 6/6；009-C 回归 7/7；009-D 回归 6/6；`ARCHITECTURE_VALID`。009 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -112,4 +114,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 009 整页保持 blocked。
+页首已 `ready / done`。007 / 009 整页保持 blocked。
