@@ -777,7 +777,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 ## CTR-ITEM-19-027 Memory list persist-intent page（003-C）
 
-`WO-ITEM-19-003-C` 待验收 Application `listMemoryWriteV1`：Runtime owner 的 AtomicStore `memory-entry` 窗口 + Host cursor 原样往返。不投影 MemorySnapshot。不实现 scope/states 过滤。不 purge。不 query ranking。
+`WO-ITEM-19-003-C` 已验收 Application `listMemoryWriteV1`：Runtime owner 的 AtomicStore `memory-entry` 窗口 + Host cursor 原样往返。不投影 MemorySnapshot。不实现 scope/states 过滤。不 purge。不 query ranking。
 
 - **Surface：** `packages/sdk/src/memory/application/list-memory.ts#listMemoryWriteV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + limit + optional cursor → persist-intent 页 + optional nextCursor。

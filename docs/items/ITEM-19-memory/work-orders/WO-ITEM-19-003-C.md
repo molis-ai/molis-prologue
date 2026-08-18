@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-003` 切片 `19-003-C` / `CTR-ITEM-19-027` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Application `listMemoryWriteV1`：owner 窗口 + Host token 往返。**不覆盖** scope/states 过滤、MemorySnapshot、purge、query ranking、002 ports、003 整页 |
 | 已完成前置 | `WO-ITEM-19-003-B` / `WO-ITEM-19-001-B` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 19-001 / 002 / 003 整页 | **out of scope** |
 
 本页关闭 003 leftover 的 **raw list 窗口 + cursor 往返半边**。003 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 6/6；003-B 回归 8/8；`ARCHITECTURE_VALID`。003 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -117,4 +119,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 / 002 / 003 整页保持 blocked。
+页首已 `ready / done`。001 / 002 / 003 整页保持 blocked。

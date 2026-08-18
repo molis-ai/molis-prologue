@@ -1,0 +1,195 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { getMemoryWriteV1 } from "../../../src/memory/application/get-memory.js";
+import { listMemoryWriteV1 } from "../../../src/memory/application/list-memory.js";
+import { persistMemoryWriteV1 } from "../../../src/memory/application/persist-memory.js";
+import { createAtomicStoreKernel } from "../../../src/storage/atomic-store.js";
+
+type Expected = Readonly<{
+  status: "ok" | "error";
+  itemCount?: number;
+  listCalls?: number;
+  code?: string;
+}>;
+
+type CaseInput = Readonly<{
+  limit: number;
+  extra?: boolean;
+}>;
+
+type FixtureCase = Readonly<{
+  id: string;
+  operation: "list-memory";
+  input: CaseInput;
+  expected: Expected;
+}>;
+
+type Fixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-19-023";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+
+const FIXTURE = JSON.parse(
+  readFileSync(new URL("../../fixtures/item-19/list-memory.v1.json", import.meta.url), "utf8"),
+) as Fixture;
+const SOURCE = readFileSync(
+  new URL("../../../src/memory/application/list-memory.ts", import.meta.url),
+  "utf8",
+);
+
+const REQUIRED_IDS = Object.freeze([
+  "empty",
+  "invalid-limit",
+  "extra-key",
+]);
+
+const OWNER = Object.freeze({ appId: "app.1", ownerSubjectId: "user.1" });
+const STORE_EPOCH = `sha256:${"ab".repeat(32)}` as const;
+
+function wrapStore(
+  store: ReturnType<typeof createAtomicStoreKernel>,
+  counts: { list: number },
+) {
+  return {
+    get: store.get.bind(store),
+    async list(request: Parameters<typeof store.list>[0]) {
+      counts.list += 1;
+      return store.list(request);
+    },
+    commit: store.commit.bind(store),
+  };
+}
+
+function listInput(
+  store: unknown,
+  row: CaseInput,
+): Record<string, unknown> {
+  const envelope: Record<string, unknown> = {
+    store,
+    runtimeOwner: OWNER,
+    limit: row.limit,
+  };
+  if (row.extra === true) envelope.scope = { kind: "owner" };
+  return envelope;
+}
+
+async function persistNote(store: unknown, text: string, key: string) {
+  const created = await persistMemoryWriteV1({
+    store,
+    runtimeOwner: OWNER,
+    command: "create",
+    scope: { kind: "owner" },
+    create: {
+      kind: "note",
+      content: { kind: "inline", text },
+      retention: { kind: "keep" },
+      idempotencyKey: key,
+    },
+  });
+  expect(created.status).toBe("ok");
+  return created;
+}
+
+describe("WO-ITEM-19-003-C listMemoryWriteV1", () => {
+  it("fixture root and closed case order", () => {
+    expect(Object.keys(FIXTURE)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(FIXTURE.schemaVersion).toBe(1);
+    expect(FIXTURE.fixtureId).toBe("FX-ITEM-19-023");
+    expect(FIXTURE.contractVersion).toBe(1);
+    expect(FIXTURE.cases.map((row) => row.id)).toEqual([...REQUIRED_IDS]);
+    for (const row of FIXTURE.cases) {
+      expect(Object.keys(row)).toEqual(["id", "operation", "input", "expected"]);
+      expect(row.operation).toBe("list-memory");
+    }
+  });
+
+  it.each(FIXTURE.cases)("$id", async (row) => {
+    const store = createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
+    const counts = { list: 0 };
+    const wrapped = wrapStore(store, counts);
+    const result = await listMemoryWriteV1(listInput(wrapped, row.input));
+    if (row.expected.status === "error") {
+      expect(result).toEqual({ status: "error", code: row.expected.code });
+      if (row.expected.listCalls !== undefined) {
+        expect(counts.list).toBe(row.expected.listCalls);
+      }
+      return;
+    }
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.value.items).toHaveLength(row.expected.itemCount ?? 0);
+    expect(result.value.nextCursor).toBeUndefined();
+  });
+
+  it("lists two persisted entries then pages by host cursor", async () => {
+    const store = createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
+    const wrapped = wrapStore(store, { list: 0 });
+    const first = await persistNote(wrapped, "alpha", "mem:l:1");
+    const second = await persistNote(wrapped, "beta", "mem:l:2");
+    expect(first.status).toBe("ok");
+    expect(second.status).toBe("ok");
+    if (first.status !== "ok" || second.status !== "ok") return;
+
+    const pageOne = await listMemoryWriteV1({
+      store: wrapped,
+      runtimeOwner: OWNER,
+      limit: 1,
+    });
+    expect(pageOne.status).toBe("ok");
+    if (pageOne.status !== "ok") return;
+    expect(pageOne.value.items).toHaveLength(1);
+    expect(typeof pageOne.value.nextCursor).toBe("string");
+
+    const pageTwo = await listMemoryWriteV1({
+      store: wrapped,
+      runtimeOwner: OWNER,
+      limit: 1,
+      cursor: pageOne.value.nextCursor,
+    });
+    expect(pageTwo.status).toBe("ok");
+    if (pageTwo.status !== "ok") return;
+    expect(pageTwo.value.items).toHaveLength(1);
+    expect(pageTwo.value.nextCursor).toBeUndefined();
+
+    const ids = [
+      pageOne.value.items[0]?.memoryRef.id,
+      pageTwo.value.items[0]?.memoryRef.id,
+    ];
+    expect(new Set(ids)).toEqual(new Set([
+      first.value.memoryRef.id,
+      second.value.memoryRef.id,
+    ]));
+
+    const replay = await listMemoryWriteV1({
+      store: wrapped,
+      runtimeOwner: OWNER,
+      limit: 1,
+      cursor: pageOne.value.nextCursor,
+    });
+    expect(replay).toEqual({ status: "error", code: "MEMORY_CURSOR_INVALID" });
+
+    const current = await getMemoryWriteV1({
+      store: wrapped,
+      runtimeOwner: OWNER,
+      memoryRef: first.value.memoryRef,
+    });
+    expect(current.status).toBe("ok");
+  });
+
+  it("source stays in memory/application and kernel", () => {
+    expect(SOURCE).toContain("listMemoryWriteV1");
+    expect(SOURCE).toContain("validateMemoryQueryLimitV1");
+    expect(SOURCE).toContain("prologue.memory.list.v1");
+    expect(SOURCE).toContain("MEMORY_ENTRY_STORE_CODEC");
+    expect(SOURCE).not.toContain("persistMemoryWriteV1");
+    expect(SOURCE).not.toContain("getMemoryWriteV1");
+    expect(SOURCE).not.toContain("host/");
+    expect(SOURCE).not.toContain("storage/");
+    expect(SOURCE).not.toContain("Date");
+    expect(SOURCE).not.toContain("session/");
+    expect(SOURCE).not.toContain("agent/");
+  });
+});
