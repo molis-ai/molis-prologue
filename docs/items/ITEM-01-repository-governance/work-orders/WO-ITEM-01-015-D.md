@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M1` |
 | 覆盖 | `createStrategyCoreGateInputV1`：015-C 投影 + `inputDigest`。**不覆盖** 015 整页 / 01-014 / 改 015-C |
 | 已完成前置 | `WO-ITEM-01-015-C` `done/accepted`；规则 9 `inputDigest` 公式已写入 CTR-ITEM-01-010 |
-| 直接后继 | 01-015 整页 / 01-014 / 07-009 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-01-014-A`](./WO-ITEM-01-014-A.md) 已冻 `ready/ready`。01-015 / 01-014 整页 / 07-009 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 015-C 投影 + 规则 4/8 同一 house canonical；vendor copy=`0` |
 
 ## 0. Blockers

@@ -9,6 +9,8 @@
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `governance` / `M8` |
 
+独立切片 [`WO-ITEM-01-014-A`](./WO-ITEM-01-014-A.md) 已冻 `ready/ready`：只做 CASE-06 / MECH-04 的 `StrategyCoreGateInput` 核验。**本页仍 `ready/blocked`，不得标 ready。** 不得把 015 / 007 / 008 / 03-012 整页标 ready。
+
 ## 1. 功能与目标
 
 M8 Core release owner 可以用一条 fail-closed、可重复的机器检查回答：冻结 Core Profile 中每条需求和 reviewed source row，是否都绑定 current owner、Contract、Behavior、可执行 Work Order、实现路径和已通过的必跑命令。

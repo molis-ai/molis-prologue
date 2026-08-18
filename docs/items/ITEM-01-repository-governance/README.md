@@ -37,6 +37,7 @@
 | 12 | [WO-ITEM-01-012](./work-orders/WO-ITEM-01-012.md) | `incomplete` | `blocked` |
 | 13 | [WO-ITEM-01-013](./work-orders/WO-ITEM-01-013.md) | `ready` | `blocked` |
 | 14 | [WO-ITEM-01-014](./work-orders/WO-ITEM-01-014.md) | `ready` | `blocked` |
+| 14A | [WO-ITEM-01-014-A](./work-orders/WO-ITEM-01-014-A.md) | `ready` | `ready` |
 | 15 | [WO-ITEM-01-015](./work-orders/WO-ITEM-01-015.md) | `ready` | `blocked` |
 | 15A | [WO-ITEM-01-015-A](./work-orders/WO-ITEM-01-015-A.md) | `ready` | `done` |
 | 15B | [WO-ITEM-01-015-B](./work-orders/WO-ITEM-01-015-B.md) | `ready` | `done` |
@@ -75,5 +76,7 @@
 `WO-ITEM-01-015-C` 已 `ready / done / accepted`：`createStrategyCoreGateProjectionV1` 校验 frozen `runtime-1.0-core` + 复算 015-B fingerprint + 按槽序投影。focused 6/6，015-B 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-017`。不发明 `inputDigest`。不得把 015 整页标 ready。
 
 `WO-ITEM-01-015-D` 已 `ready / done / accepted`：`createStrategyCoreGateInputV1` 在 015-C 投影上按规则 9 绑定 `inputDigest`。focused 6/6，015-C 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-018`。不得把 015 整页标 ready。
+
+`WO-ITEM-01-014-A` 已冻 `ready / ready`：`validateStrategyCoreGateInputV1`（015-D 复算 ∩ 声称 DTO，CASE-06）。fixture `FX-ITEM-01-019`。不得把 014 / 015 整页标 ready。
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。

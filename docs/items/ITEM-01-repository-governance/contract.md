@@ -1588,6 +1588,16 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 - **Mock / 消费方：** focused `FX-ITEM-01-018`。015-C 回归。不要冻 015 整页。
 - **版本：** `1`。改 tag / 预像键序 / 015 整页进入本切片为 breaking。
 
+### CTR-ITEM-01-025 Strategy Core gate input conformance（014-A）
+
+`WO-ITEM-01-014-A` 冻 `validateStrategyCoreGateInputV1`：用已验收 015-D 复算官方 DTO，与调用方声称的 `gateInput` 比对。不一致或 015-D 失败一律 `CAPABILITY_COVERAGE_INPUT_INVALID`。不读 requirements、不跑 coverage 行、不读 Full Matrix。
+
+- **Surface：** `packages/sdk/src/composition/strategy-core-gate-conformance.ts#validateStrategyCoreGateInputV1`。无 public export。
+- **输入 / 输出：** `{gateInput, receipt, coreProfile, coreProfileDigest}` → `{status:"ok", value:gateInput}` 或 `{status:"error", code:"CAPABILITY_COVERAGE_INPUT_INVALID"}`。
+- **稳定错误：** `CAPABILITY_COVERAGE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-01-019`。015-D 回归。不要冻 014 / 015 整页。
+- **版本：** `1`。014 整页 / coverage 行进入本切片为 breaking。
+
 ## 错误与安全上下文
 
 所有 gate error 形状固定为：
