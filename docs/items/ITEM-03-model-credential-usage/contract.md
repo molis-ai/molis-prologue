@@ -1572,7 +1572,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-041 preparationReceiptDigest 公式（012-N）
 
-`WO-ITEM-03-012-N` 冻 Domain `computeModelNetworkPreparationReceiptDigestV1`：按 012.md §4.3 已写死 tag `prologue-model-network-preparation-receipt-v1\0`，对 preparation 闭集去掉 `receiptDigest` 做一次 house canonical + FRAME。不消费 token。不发网。
+`WO-ITEM-03-012-N` 已验收 Domain `computeModelNetworkPreparationReceiptDigestV1`：按 012.md §4.3 已写死 tag `prologue-model-network-preparation-receipt-v1\0`，对 preparation 闭集去掉 `receiptDigest` 做一次 house canonical + FRAME。不消费 token。不发网。已关闭 `BLOCK-03-012-06` preparationReceiptDigest 公式半边。
 
 - **Surface：** `packages/sdk/src/model/domain/network-preparation-receipt-digest.ts#computeModelNetworkPreparationReceiptDigestV1`。无 public export。
 - **输入 / 输出：** 17 键闭集 → `{schemaVersion:1,receiptDigest}`。
