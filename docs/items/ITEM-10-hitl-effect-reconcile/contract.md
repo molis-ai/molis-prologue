@@ -364,6 +364,10 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-013`。不要冻 10-004 整页，不要冻 list。
 - **版本：** `1`。list / 换绑 session 进入本切片为 breaking。
 
+### CTR-ITEM-10-037 open Pending persist + get（004-C）
+
+`WO-ITEM-10-004-C` 页首 `ready/ready`：`persistOpenPendingV1` + `getOpenPendingV1`。不 respond。详见 [`WO-ITEM-10-004-C`](./work-orders/WO-ITEM-10-004-C.md)。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。
