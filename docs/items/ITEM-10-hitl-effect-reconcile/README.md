@@ -17,6 +17,7 @@
 | 1 | [WO-ITEM-10-001](./work-orders/WO-ITEM-10-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-10-002](./work-orders/WO-ITEM-10-002.md) | `incomplete` | `blocked` |
 | 2A | [WO-ITEM-10-002-A](./work-orders/WO-ITEM-10-002-A.md) | `ready` | `done` |
+| 2B | [WO-ITEM-10-002-B](./work-orders/WO-ITEM-10-002-B.md) | `ready` | `done` |
 | 3 | [WO-ITEM-10-003](./work-orders/WO-ITEM-10-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-10-003-A](./work-orders/WO-ITEM-10-003-A.md) | `incomplete` | `blocked` |
 | 3AA | [WO-ITEM-10-003-A-A](./work-orders/WO-ITEM-10-003-A-A.md) | `ready` | `done` |
@@ -57,7 +58,9 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-002-A` 已 `ready / done / accepted`：只按 §4.2 已写死 tag 计算 `inputHash`。不读 permission snapshot hash，不算 identity/request fingerprint。focused 6/6，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-005`。不得占用 `FX-ITEM-10-002`。10-002 整页仍 blocked。
 
-WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO-002-A已`done/accepted`，交付唯一callable descriptor-safe canonical bytes seam，故`BLOCK-10-002-01`关闭；**inputHash 公式半边已由 `WO-ITEM-10-002-A` 关闭**。`WO-ITEM-12-009-B` / `009-C` 已验收 hash 公式与 persist-intent/exact-ref get；输出 candidate 不是 identity fact，`BLOCK-10-002-02` 仍开。迁移分类=`借鉴`、vendor copy=`0`；ITEM-12 owner seam accepted前不得实现ref-as-hash或自签permission digest。不得把 10-002 整页标 ready。
+`WO-ITEM-10-002-B` 已 `ready / done / accepted`：只按 §4.2 已写死 tag 计算 identity/request fingerprint。focused 10/10，002-A 6/6，10-001 263/263，`ARCHITECTURE_VALID`。caller `permissionSnapshotHash` 只做 `sha256:` 原样绑定。**不**关 `BLOCK-10-002-02`，不得声称该 hash 是 current binding。fixture `FX-ITEM-10-031`。不得占用 `FX-ITEM-10-002`。不得把 10-002 / 10-003 / 12-005 / 12-009 / 03-012 整页标 ready。
+
+WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO-002-A已`done/accepted`，交付唯一callable descriptor-safe canonical bytes seam，故`BLOCK-10-002-01`关闭；**inputHash 公式半边已由 `WO-ITEM-10-002-A` 关闭**；**identity/request 公式半边已由 `WO-ITEM-10-002-B` 冻结**。`WO-ITEM-12-009-B` / `009-C` 已验收 hash 公式与 persist-intent/exact-ref get；输出 candidate 不是 identity fact，`BLOCK-10-002-02` 仍开。迁移分类=`借鉴`、vendor copy=`0`；ITEM-12 verified handoff accepted前不得把 caller hash / 009-C `publication` 当 current。不得把 10-002 整页标 ready。
 
 `WO-ITEM-10-003-B` 已 `ready / done / accepted`：只编译 PrepareEffectInput 信封并调 002-A 出 `inputHash`。不吐 `policyRequestFingerprint`，不算 identity/request，不 persist。focused 8/8，002-A 回归 6/6，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-006`。不得占用 `FX-ITEM-10-002`。10-003 整页仍 blocked。
 

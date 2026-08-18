@@ -105,8 +105,6 @@ describe("WO-ITEM-10-002-A computeEffectCanonicalInputHashV1", () => {
     expect(SOURCE).toContain("computeEffectCanonicalInputHashV1");
     expect(SOURCE).toContain("encodeCanonicalJsonValueV1");
     expect(SOURCE).toContain("prologue-effect-canonical-input-v1");
-    expect(SOURCE).not.toContain("prologue-effect-identity-v1");
-    expect(SOURCE).not.toContain("prologue-effect-request-v1");
     expect(SOURCE).not.toContain("new Date");
     expect(SOURCE).not.toContain("host/");
     expect(SOURCE).not.toContain("https://");

@@ -1,6 +1,6 @@
 # WO-ITEM-10-002 Effect identity / request fingerprint readiness
 
-> 本Work Order已完成current-byte readiness调查并冻结候选边界，但 `BLOCK-10-002-02` 尚未accepted；本页不构成整页开发授权。独立切片 [`WO-ITEM-10-002-A`](./WO-ITEM-10-002-A.md) 已验收：只算 §4.2 `inputHash`。**不得把本页标 ready。**
+> 本Work Order已完成current-byte readiness调查并冻结候选边界，但 `BLOCK-10-002-02` 尚未accepted；本页不构成整页开发授权。独立切片 [`WO-ITEM-10-002-A`](./WO-ITEM-10-002-A.md) 已验收：只算 §4.2 `inputHash`。独立切片 [`WO-ITEM-10-002-B`](./WO-ITEM-10-002-B.md) 只关 identity/request **公式**半边：caller `permissionSnapshotHash` 仅 `sha256:` 原样绑定。**本刀不关 `BLOCK-10-002-02`。** **不得把本页标 ready。**
 
 | 项目 | 值 |
 |---|---|
@@ -14,7 +14,7 @@
 
 ## 当前结论
 
-**不可开始开发。** 候选identity/request分层、domain tags、字段顺序、adjust重算与安全边界已收敛；ITEM-05 accepted JCS/canonical bytes function已存在，`BLOCK-10-002-01`关闭。`WO-ITEM-12-009-B` 已验收 content hash 公式。`WO-ITEM-12-009-C` 已验收 persist-intent + exact-ref get，输出只是 `PublishedPermissionSnapshotV1` candidate。二者都**不**关闭 `BLOCK-10-002-02`：仍缺 current-binding revalidate / verified handoff。ITEM-10 仍不得自签 permission digest，也不得把未 attach 的 candidate 当 identity fact。
+**整页不可开始开发。** `WO-ITEM-10-002-A` 已关 `inputHash` 公式。`WO-ITEM-10-002-B` 已冻 identity/request **公式**（caller `permissionSnapshotHash` 只做 `sha256:` 原样绑定，类似 13-004-B fingerprint）。二者都**不**关闭 `BLOCK-10-002-02`：仍缺 ITEM-12 current-binding revalidate / verified `{ref,hash}` handoff。ITEM-10 不得声称 002-B 绑的 hash 是 current binding，不得自签 permission digest，不得把 009-C `publication` / `permissionSnapshotRef` / PolicyReceipt digest 当 identity fact。不要再切公式孪生。
 
 ## 1. 功能与目标
 
@@ -120,15 +120,17 @@ ITEM-05 WO-002-A已在kernel-safe path交付同步、descriptor-safe、bounded `
 
 ### `BLOCK-10-002-02` — permission snapshot hash truth
 
-对应语义owner必须冻结immutable permission snapshot digest的value/source/version、exact ref↔hash relation和consumer handoff，并`done/accepted`。`WO-ITEM-12-009-B` 只关 hash 公式。`WO-ITEM-12-009-C` 只关 persist-intent + exact-ref get，输出 candidate，不是 current，也不是 verified `{ref,hash}`。ITEM-10 不得把 009-C `publication` 当 identity fact。当前仍缺 current-binding revalidate。`permissionSnapshotRef` 本身不是hash，PolicyReceipt digest也不是snapshot hash。
+对应语义owner必须冻结immutable permission snapshot digest的value/source/version、exact ref↔hash relation和consumer handoff，并`done/accepted`。`WO-ITEM-12-009-B` 只关 hash 公式。`WO-ITEM-12-009-C` 只关 persist-intent + exact-ref get，输出 candidate，不是 current，也不是 verified `{ref,hash}`。`WO-ITEM-10-002-B` 只关 identity/request **公式**，caller hash 原样绑定，**不**关闭本 blocker。ITEM-10 不得把 009-C `publication` 当 identity fact。当前仍缺 current-binding revalidate。`permissionSnapshotRef` 本身不是hash，PolicyReceipt digest也不是snapshot hash。
 
-两个blocker解锁前，唯一候选production owner仍是：
+公式半边的 production owner 已由 002-A / 002-B 写到：
 
 ```text
 packages/sdk/src/kernel/effect-identity.ts
 ```
 
-但它尚不是write allowlist。`FX-ITEM-10-002` 与exact focused test path同样不冻结，避免用未accepted JCS bytes伪造literal expected。解锁后必须先更新本WO，冻结exact type/function names、error precedence、fixture/test allowlist和可直接运行的focused/strict/owner-regression/architecture/diff命令，再改为`ready/ready`。
+`FX-ITEM-10-002` 仍不冻结（整页 verified matrix）。002-B 使用新 ID `FX-ITEM-10-031`。整页不得改为`ready/ready`。
+
+2026-08-19 leftover：公式半边已分给 002-A / 002-B。剩余只是 verified handoff。不要再切航海词孪生。
 
 本轮docs-only validation：
 
@@ -137,12 +139,12 @@ packages/sdk/src/kernel/effect-identity.ts
 ```
 
 ```json
-["git","diff","--check","--","docs/items/ITEM-10-hitl-effect-reconcile/README.md","docs/items/ITEM-10-hitl-effect-reconcile/plan.md","docs/items/ITEM-10-hitl-effect-reconcile/contract.md","docs/items/ITEM-10-hitl-effect-reconcile/behavior.md","docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-002.md"]
+["git","diff","--check","--","docs/items/ITEM-10-hitl-effect-reconcile/README.md","docs/items/ITEM-10-hitl-effect-reconcile/plan.md","docs/items/ITEM-10-hitl-effect-reconcile/contract.md","docs/items/ITEM-10-hitl-effect-reconcile/behavior.md","docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-002.md","docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-002-B.md"]
 ```
 
 ## 8. 失败与恢复
 
-- 当前任何产品/test/fixture写入都属越界；不允许本WO追加local recursive sort、WebCrypto、ref-as-hash、caller-supplied owner override或permission digest mint作为compat layer。
+- 本整页仍不得写产品/test/fixture。公式半边只由 [`002-B`](./WO-ITEM-10-002-B.md) 按自己的 allowlist 实现。不允许本整页追加local recursive sort、WebCrypto、ref-as-hash、caller-supplied owner override或permission digest mint作为compat layer。
 - 若upstream seam与候选preimage无法对齐，停止并做Contract review，不修改accepted owner或CTR-ITEM-10-001～010迎合实现。
 - 回滚只涉及本次五份ITEM-10文档patch；不清理、覆盖或还原shared dirty worktree的其他改动。
 

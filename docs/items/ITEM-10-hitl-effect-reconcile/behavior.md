@@ -129,6 +129,10 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-002-A` 已按 §4.2 已写死公式算 `inputHash`。不读 snapshot hash，不算 identity/request fingerprint。10-002 整页仍 blocked。
 
+### 1.2c ACT-ITEM-10-002-B identity/request 公式半边（已验收）
+
+`WO-ITEM-10-002-B` 按 §4.2 已写死 tag 算 `identityFingerprint` / `requestFingerprint`。caller `permissionSnapshotHash` 只验 `sha256:` 形并原样绑定。不关 `BLOCK-10-002-02`。不得声称该 hash 是 current binding。10-002 整页仍 blocked。
+
 ### 1.2 ACT-ITEM-10-002 identity/fingerprint candidate boundary（当前`incomplete/blocked`）
 
 - Identity只绑定Architecture §9的七类fact：Runtime-derived owner、session、operation、canonical capability、exact implementation ref、canonical input hash、permission snapshot hash。`effectClass`、Effect exact ref/revision与expiry属于request fingerprint，不属于Effect identity；state、idempotency key、PolicyReceipt、Grant、Fence和terminal receipt两者都不包含。
@@ -136,7 +140,7 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 - Adjust消费WO-001的detached adjustment intent，重算input/identity，再用next Effect revision重算request fingerprint；WO-003只能把新input hash交给`commit-adjusted-prepared`并做atomic relation commit。旧grant绑定旧request fingerprint/ref revision，无论输入是否canonical-equivalent都不得复用。
 - 候选函数必须同步、pure、descriptor-safe、non-throwing、fresh recursively frozen；对getter/Proxy/cycle/sparse/unsafe Unicode/number/超限input都是closed safe error，getter读取0。不读Clock/random/env/path，不做I/O/CAS/Host/Policy求值/权威校验/ref mint。
 - Kill/restart只丢失未使用的pure value，不产生durable partial fact；并发同input得到byte-identical value但不产生winner。Public event/error/log不得输出canonical input、owner、path、secret或raw dependency cause。
-- 当前仍不可执行：ITEM-05 callable accepted JCS/canonical bytes value seam已由WO-002-A交付，`BLOCK-10-002-01`关闭；permission-snapshot hash truth仍无accepted owner。Exact ref不能替代snapshot hash，ITEM-10也不得自签permission digest。
+- 公式半边可执行：`inputHash` 归 002-A，identity/request 归 002-B。verified current 仍不可执行：`BLOCK-10-002-02` 仍开。Exact ref、009-C `publication`、PolicyReceipt digest 不能替代 snapshot hash，ITEM-10也不得自签permission digest，不得把 002-B 回显的 hash 写成 current binding。
 
 ## 2. Behavior matrix
 

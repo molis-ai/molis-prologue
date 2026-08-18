@@ -173,7 +173,7 @@ Error precedence exact：Pending先preflight/decode record，再preflight/decode
 
 ### CTR-ITEM-10-000-A Effect identity candidate extension（ACT-002，非冻结Contract）
 
-ACT-002的候选internal surface只能落在`packages/sdk/src/kernel/effect-identity.ts`，不新增package/public export，不修改CTR-ITEM-10-001～010。下列边界已裁决，但因两个accepted owner seam缺失，精确function/type names与implementation allowlist尚未冻结，不构成开工授权。
+ACT-002的候选internal surface只能落在`packages/sdk/src/kernel/effect-identity.ts`，不新增package/public export，不修改CTR-ITEM-10-001～010。`inputHash` 公式已由 CTR-ITEM-10-027 冻结；identity/request **公式**已由 CTR-ITEM-10-054 冻结。本 000-A 仍是整页 candidate：不构成 verified handoff，也不构成 10-002 整页开工。`BLOCK-10-002-02` 仍开。
 
 ```ts
 interface ComputeEffectIdentityInputV1 {
@@ -256,17 +256,17 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 当前blocker exact为：
 
 1. `BLOCK-10-002-01`（已关闭）：ITEM-05 WO-002-A已`done/accepted`，唯一source为`packages/sdk/src/kernel/canonical-json.ts#encodeCanonicalJsonValueV1`，冻结path/signature/version/bounds/descriptor behavior并通过fresh scoped review；ITEM-10只消费，不得复制recursive sort/`JSON.stringify`实现。
-2. `BLOCK-10-002-02`：`WO-ITEM-12-009-B` 已关闭 content hash 公式可调用半边（`computePermissionSnapshotContentHashV1`）。`WO-ITEM-12-009-C` 已关闭 persist-intent + exact-ref get 半边，输出只是 `PublishedPermissionSnapshotV1` candidate。仍缺 ITEM-12 current-binding `revalidate` 与 verified `{ref,hash}` handoff。解锁必须由 ITEM-12 在 01/06 解除后交付 Application 可 relation 复验的 current digest；ITEM-10不得以ref/digest shape自证authority，也不得把 009-C `publication` 当 identity fact。
+2. `BLOCK-10-002-02`：`WO-ITEM-12-009-B` 已关闭 content hash 公式可调用半边（`computePermissionSnapshotContentHashV1`）。`WO-ITEM-12-009-C` 已关闭 persist-intent + exact-ref get 半边，输出只是 `PublishedPermissionSnapshotV1` candidate。`WO-ITEM-10-002-B` 只关 identity/request 公式，caller `permissionSnapshotHash` 原样绑定，**不**关闭本 blocker，也不得把该 hash 写成 current binding。仍缺 ITEM-12 current-binding `revalidate` 与 verified `{ref,hash}` handoff。解锁必须由 ITEM-12 在 01/06 解除后交付 Application 可 relation 复验的 current digest；ITEM-10不得以ref/digest shape自证authority，也不得把 009-C `publication` 当 identity fact。
 
 ### CTR-ITEM-10-027 Effect canonical inputHash（002-A）
 
-`WO-ITEM-10-002-A` 已验收 kernel `computeEffectCanonicalInputHashV1`：按 10-002 §4.2 已写死 tag `prologue-effect-canonical-input-v1\0`，对 `canonicalInput` 做 JCS + FRAME。不读 permission snapshot hash。不算 identity/request fingerprint。已关闭 10-002 inputHash 公式半边。
+`WO-ITEM-10-002-A` 已验收 kernel `computeEffectCanonicalInputHashV1`：按 10-002 §4.2 已写死 tag `prologue-effect-canonical-input-v1\0`，对 `canonicalInput` 做 JCS + FRAME。不读 permission snapshot hash。不算 identity/request fingerprint。已关闭 10-002 inputHash 公式半边。identity/request 公式见 CTR-ITEM-10-054。
 
 - **Surface：** `packages/sdk/src/kernel/effect-identity.ts#computeEffectCanonicalInputHashV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion,canonicalInput}` → `{schemaVersion:1,inputHash}`。
 - **稳定错误：** `EFFECT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-10-005`。不要冻 10-002 整页。
-- **版本：** `1`。改 tag / identity 半边 / 10-002 整页进入本切片为 breaking。
+- **版本：** `1`。改 tag / 002-A 函数体 / 10-002 整页进入本切片为 breaking。
 
 ### CTR-ITEM-10-028 prepare 信封 + inputHash（003-B）
 
@@ -516,6 +516,16 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **稳定错误：** `PENDING_INVALID`、`PENDING_NOT_FOUND`。
 - **Mock / 消费方：** focused `FX-ITEM-10-030`。不要冻 10-005 整页。
 - **版本：** `1`。public facade / persist / pair / 10-005 整页进入本切片为 breaking。
+
+### CTR-ITEM-10-054 identity / request fingerprint 公式（002-B）
+
+`WO-ITEM-10-002-B` 冻结 kernel `computeEffectIdentityFingerprintV1` 与 `computeEffectRequestFingerprintV1`：按 10-002 §4.2 已写死 tag 计算 identity/request fingerprint。`inputHash` 只调 002-A。caller `permissionSnapshotHash` / request `identityFingerprint` 只验 `sha256:` 形并原样绑定。**不**关闭 `BLOCK-10-002-02`。不得声称该 hash 是 current binding。不得把 009-C `publication` / `permissionSnapshotRef` / PolicyReceipt digest 当 identity fact。
+
+- **Surface：** `packages/sdk/src/kernel/effect-identity.ts#computeEffectIdentityFingerprintV1` 与 `#computeEffectRequestFingerprintV1`。无 public export。
+- **输入 / 输出：** identity 8 键 → 冻结 identity 值（含 `fingerprint`，不回显 raw owner / `canonicalInput`）；request 4/5 键 → 冻结 request 值（缺省 `expiresAt=null`）。
+- **稳定错误：** `EFFECT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-10-031`。不要冻 10-002 整页。不要占用 `FX-ITEM-10-002`。
+- **版本：** `1`。改 tag / FRAME / OPTIONAL_UTF8 / 把 caller hash 当 current / 10-002 整页进入本切片为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
