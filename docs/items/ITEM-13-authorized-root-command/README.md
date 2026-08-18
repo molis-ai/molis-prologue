@@ -21,6 +21,7 @@
 | 4A | [WO-ITEM-13-004-A](./work-orders/WO-ITEM-13-004-A.md) | `ready` | `done` |
 | 4B | [WO-ITEM-13-004-B](./work-orders/WO-ITEM-13-004-B.md) | `ready` | `done` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
+| 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
 | 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-13-007](./work-orders/WO-ITEM-13-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-13-008-A](./work-orders/WO-ITEM-13-008-A.md) | `incomplete` | `blocked` |
@@ -41,5 +42,9 @@ WO-ITEM-13-004 整页仍 `incomplete/blocked`：commit/touch 仍等 12-005 lease
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
 WO-ITEM-13-004-B 已 `ready / done / accepted`：commit 信封 Domain `compileCommitPatchIntentV1`。focused 13/13，004-A 回归 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。闭集十一键 + shape-only 八枚 ExactRef。不 lookup lease / checkpoint / secret-scan，不 persist proposal，不 touch。fixture `FX-ITEM-13-009`。不得把 13-004 / 12-005 / 10-003 整页标 ready。
+
+WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
+
+WO-ITEM-13-005-A 已 `ready / done / accepted`：Host-private FIFO 表 `FileMutationQueueState`（apply/inspect/revoke + `assert_head`）。focused Rust 11/11，`COMMAND_NAMES.len()==34`，`ARCHITECTURE_VALID`。shape-only `pathIdentityFingerprint`，不 touch，不 lookup lease / Grant / proposal。fixture `FX-ITEM-13-010`。不得占用 `FX-ITEM-13-003` / `008` / `009`。不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。
 
 WO-ITEM-13-010已`ready/done/accepted`：ACT-001的最小source-owner与descriptor-safe grammar correction把request/reauthorize/inspect/revoke canonical input grammar从Tauri adapter私有实现上提为ITEM-13 neutral Port-input parser；Tauri与后续MemoryHost/Mock只能消费四个throwing-free seam并映射各自错误，不复制grammar。新owner有意移除旧Tauri array validator的`input.length` property get：own prototype/keys/data descriptors/canonical values均合法的Array Proxy即使`get` trap会throw也会accepted，且trap调用数为0；throwing structural trap与revoked Proxy仍返回`undefined`。Exact3交付通过focused `15/15`、strict TypeScript、docs/diff/status gates，fresh scoped review Blocker/P1/P2=`0/0/0`；public schema/error/authority/wire/output/state、Rust与package/API surface均不变。它已解除ITEM-02 WO-009的root parser owner blocker。

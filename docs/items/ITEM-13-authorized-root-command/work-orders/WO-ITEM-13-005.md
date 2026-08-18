@@ -1,6 +1,6 @@
 # WO-ITEM-13-005 技术任务书
 
-> 本文件是这个 Work Order 的唯一入口，但当前逐任务设计尚未完成，不能用于开发。
+> 本文件是 ACT-ITEM-13-005 的唯一父页，但整页逐任务设计尚未完成，不能用于开发。**不得把本页标 ready。** 独立切片 [`WO-ITEM-13-005-A`](./WO-ITEM-13-005-A.md) 只关闭 Host-private FIFO 表半边（apply/inspect/revoke + `assert_head`，不含 touch）。
 
 | 项目 | 值 |
 |---|---|
@@ -11,50 +11,71 @@
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
+**不可开始开发整页。** 完整 ACT-005 是 per-path FIFO mutation queue + cross-process lease/journal + crash reclaim。12-005 lease 产品、13-004 Host commit、10-003 Grant、ITEM-02 file-write topology 与 durable `prologue-storage` 表仍开；12+13 未通过前禁止真实 touch / 开放写或 command Tool。
 
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+独立切片 [`WO-ITEM-13-005-A`](./WO-ITEM-13-005-A.md) 已交付 **不依赖 lease / Host commit / Grant** 的 process-private FIFO 表：shape-only `pathIdentityFingerprint` 入队、cancel tombstone、`assert_head`。它不 persist、不 claim、不 reclaim、不 touch。整页仍 `incomplete/blocked`。
+
+**本页仍 `incomplete/blocked`。** 不得借 005-A、004-A/B、12-005-C 或 16-001-K 把本页标 ready。
+
+## 0. Leftover / blocker
+
+| Blocker | 当前缺口 | 唯一 owner | 本页状态 |
+|---|---|---|---|
+| `BLOCK-13-005-01` Host-private FIFO 表 | apply/inspect/revoke + `assert_head`；shape-only path identity；无 touch | ITEM-13 / [`005-A`](./WO-ITEM-13-005-A.md) | **closed**（005-A `ready/done`）。整页仍 blocked |
+| `BLOCK-13-005-02` durable storage + cross-process lease/journal | plan 唯一产品文件 `crates/prologue-storage/src/file_mutation_queue.rs`；CTR-008 expiry/heartbeat/journal | ITEM-13 后继；durable primitive 消费 ITEM-02 | **open。** 005-A `restart()` 清空，不能冒充跨进程 reclaim |
+| `BLOCK-13-005-03` claim 前复验 proposal/fingerprint | CTR-008 Claim 前复验；需要 13-004 Host persist 的 `patch-proposal` | ITEM-13 / 004 Host | **open。** 005-A 的 `expectedTargetFingerprint` 只是原样绑定 |
+| `BLOCK-13-005-04` started 无 receipt reconcile | BEH-009；holder crash 后 started≠unstarted | ITEM-13 后继 | **open。** 005-A 无 `started` 态。对照 03-012-R：不得把 process-private 行写成 durable crash ledger |
+| `BLOCK-13-005-05` 12-005 lease 产品 + 13-004 Host commit + 10-003 Grant | 真实写链仍开 | ITEM-12 / 13-004 / ITEM-10 | **open。** 本页不得发明 lease Host，不得把外国整页标 ready |
+| `BLOCK-13-005-06` file-write Host topology | 无 008-D 对等的 write capability/command/ACL 委托 | ITEM-02 | **open。** 本页不得发明第五/第六 Host command |
+| `BLOCK-13-005-07` 真实 touch / `FX-ITEM-13-005` crash-queue | replace/fence/receipt/queue lease kill windows | ITEM-13 后继 | **forbidden** 直至 12+13 写闸关闭。禁止占用 `FX-ITEM-13-003` / `008` / `009` / `005` |
+
+### 为何不能把整页标 ready
+
+1. CTR-008 / BEH-009 要求 lease expiry 后 unstarted reclaim、started 无 receipt reconcile。005-A 是 process-private，`restart` 后两种崩溃同形 `NOT_FOUND`。这正是 03-012 leftover 否决「假 durable」的理由，不是可再切的微表。
+2. Plan 产品文件是 `prologue-storage/src/file_mutation_queue.rs`。005-A 只冻 host-tauri `#[path]` 表，不领 storage、不改 `sqlite.rs`。
+3. Claim 复验 proposal 仍绑 13-004 Host persist。005-A 不解本行。
+4. 用户硬规则：不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。
+
+### 为何本轮冻了 005-A 而不是否决
+
+FIFO 不必绑真实 path/touch/lease：queue key 消费已给出的 `identityFingerprint`。空 `classifyQueueV1` 过薄，未建。航海词 apply/inspect/revoke 留在同一页。
 
 ## 1. 功能与目标
 
 Deliver Per-path FIFO file mutation queue and recovery with exact refs, bounded outputs, stable errors and evidence for the frozen ACT-ITEM-13-005 boundary.
 
-> 这是候选描述，不代表 Contract 已冻结。
+> 005-A 只冻 Host-private FIFO 表。上句仍是整页候选，不代表 CTR-008 durable 已冻结。
 
 ## 2. 必要背景与系统边界
 
-待设计：说明为什么做、处于哪一层、真实消费者、上游/下游 owner，以及明确不做什么。
+整页仍待设计。已冻结的半边只在 [`005-A`](./WO-ITEM-13-005-A.md)。明确整页不做：开放 builtin Tool、shell/eval、把 checkpoint/secret-scan 改可选、领取 12-005 Host plugin、改 roadmap、占用 `FX-ITEM-13-003` / `008` / `009`。
 
 ## 3. 架构位置与调用链
 
-待设计：给出实际组件、输入输出、副作用边界，以及从 public/application/domain/port/adapter 到 receipt/event 的完整调用链。
+整页目标链仍是 Item `plan.md` ACT-005：canonical root/path + lease clock/journal → per-path FIFO → cross-process reclaim。005-A 只覆盖 process-private 入队/取消/head。后续链未冻。
 
 ## 4. 技术逻辑
 
-待设计：写清模块职责、关键算法和顺序、状态转换、幂等/并发/失败/恢复机制，以及禁止的替代实现。
+整页未冻。禁止实现者补猜 storage schema、claim 状态机或 touch。
 
 ## 5. Contract
 
-待设计：逐项写出本任务消费或产出的 Contract，包括 input、output、stable error、Mock、consumer 和 versioning。
-
-Contract 未完成前不得编码；实现者不能自行补猜公共 API 或 Port 语义。
+整页仍消费草稿 CTR-ITEM-13-008。已冻子集见 CTR-ITEM-13-016。执行者不得自行补 queue Port 或 durable 行语义。
 
 ## 6. 行为与边界
 
-待设计：覆盖正常、校验失败、取消/超时、并发、崩溃恢复、安全与隐私行为，并列出唯一允许修改的文件。
+整页未冻。005-A 产品 allowlist 不得被本页扩大到 `prologue-storage`、`lib.rs` 或 write command。
 
 ## 7. 验收
 
-待设计：至少提供正向、负向、边界、恢复和并发案例，以及可直接运行的 typecheck/lint/test 命令与 Definition of Done。
+整页无开工命令。005-A 的门只证明 process-private FIFO 表，不能当本页 DoD，也不能当 BEH-009 证据。
 
 ## 8. 失败与恢复
 
-- 当前状态下任何产品写入都属于越界。
-- 若已有试验代码，只能作为设计输入，不能用它反向替代 Contract 或验收标准。
-- 设计完成后将本页更新为 `设计状态=ready`；前置完成后再将执行状态更新为 `ready`。
+当前任何整页产品写入都属于越界。需要真实 write touch / 开放 command Tool / 绕过 12-005 / 把 process-private 行写成 durable reclaim 时停止。
 
 ## 9. 开工顺序
 
-1. 维护者补齐第 1～8 节，并确认前置 Work Order。
-2. 评审功能目标、技术逻辑、Contract、边界、文件清单和验收案例。
-3. 只有页首同时为 `ready / ready` 时，执行者才开始修改代码。
+1. 005-A 已 `ready / done`。整页仍 `incomplete/blocked`。
+2. 外国 02～07 关闭前，本页保持 `incomplete/blocked`。
+3. 只有本页页首同时为 `ready / ready` 时，才允许领取 durable queue / claim / touch。

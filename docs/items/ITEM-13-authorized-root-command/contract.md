@@ -267,6 +267,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-009`。不要冻 13-004 整页。
 - **版本：** `1`。Host prepare/commit、proposal persist、hunk grammar、lease lookup、touch 进入本切片为 breaking。
 
+## CTR-ITEM-13-016 Mutation queue Host-private 表（005-A）
+
+`WO-ITEM-13-005-A` 已实现 Host-private `FileMutationQueueState`。不实现 durable storage、claim、touch，不 lookup lease/Grant/proposal。
+
+- **Surface：** `crates/prologue-host-tauri/src/file_mutation_queue.rs#FileMutationQueueState`。无 public export。无 Tauri command。无 `HostState` 字段。
+- **输入 / 输出：** 闭集六键 `schemaVersion, rootRef, pathIdentityFingerprint, operationRef, expectedTargetFingerprint, idempotencyKey` → 九键 snapshot 或 `QUEUE_*`。inspect 两键；revoke 三键；`assert_head` 成功四键 `{schemaVersion, queueVersion, ref, status}` 且 `status` 仅 `queued`。`pathIdentityFingerprint` / `expectedTargetFingerprint` 都是 `sha256:` + 64 小写 hex 原样绑定，表不得要求二者相等，也不得发明预像。FIFO group = attested owner + `rootRef` exact + path identity。`queuePosition` 只计 uncancelled。cancel 是 tombstone，行仍占容量。shape-only identity 不是 path authority。
+- **稳定错误：** `QUEUE_INPUT_INVALID` / `QUEUE_ITEM_NOT_FOUND` / `QUEUE_ITEM_CANCELLED` / `QUEUE_NOT_HEAD` / `QUEUE_ASSERT_MISMATCH` / `QUEUE_AUTHORITY_INVALID` / `QUEUE_IDEMPOTENCY_CONFLICT` / `QUEUE_UNAVAILABLE` / `QUEUE_PROTOCOL_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-010`。不要冻 13-005 整页。
+- **版本：** `1`。durable persist、TTL/claim/started、Host commit/touch、改 `lib.rs` 进入本切片为 breaking。
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
@@ -351,6 +361,8 @@ Default Effect class=`unknown`且ask；只有Host-approved immutable script prof
 
 Queue key=`owner + root id/revision + canonical opaque path identity`。同key FIFO；lease有expiry/heartbeat/journal。Claim前复验proposal/fingerprint，commit后原子记录receipt+release。Crash时started无receipt项reconcile，未started项可在lease expiry后重新claim；禁止last-write-wins。
 
+Host-private process-private 表半边见 CTR-ITEM-13-016。该半边不是本条 durable lease/journal，不得把 `restart()` 清空写成 unstarted reclaim。整页 queue / claim / touch 仍 blocked。
+
 ## CTR-ITEM-13-009 Errors
 
 | code | category | retryable | recovery |
@@ -372,6 +384,15 @@ Queue key=`owner + root id/revision + canonical opaque path identity`。同key F
 | `FILE_POLICY_DENIED` | policy | false | none |
 | `PATCH_INVALID` | validation | false | none |
 | `PATCH_CONFLICT` | conflict | true | resume |
+| `QUEUE_INPUT_INVALID` | validation | false | none |
+| `QUEUE_ITEM_NOT_FOUND` | validation | false | none |
+| `QUEUE_ITEM_CANCELLED` | validation | false | none |
+| `QUEUE_NOT_HEAD` | conflict | true | resume |
+| `QUEUE_ASSERT_MISMATCH` | validation | false | none |
+| `QUEUE_AUTHORITY_INVALID` | unavailable | true | reopen |
+| `QUEUE_IDEMPOTENCY_CONFLICT` | conflict | false | new key |
+| `QUEUE_UNAVAILABLE` | unavailable | true | retry |
+| `QUEUE_PROTOCOL_INVALID` | validation | false | none |
 | `CHECKPOINT_REQUIRED` | policy | false | none |
 | `CHECKPOINT_STALE` | conflict | true | resume |
 | `CHECKPOINT_SCOPE_MISMATCH` | policy | false | none |
@@ -413,7 +434,7 @@ App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports
 
 ## CTR-ITEM-13-012 Versioning
 
-Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。
+Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。process-private queue 表六键改键、把 TTL/claim/started/touch 或 `lib.rs` command 塞进 CTR-ITEM-13-016 亦属 breaking。
 
 ## CTR-ITEM-13-013 Opaque native file source streaming（M-07 / P0）
 
