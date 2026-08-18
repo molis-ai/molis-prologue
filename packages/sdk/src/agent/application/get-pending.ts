@@ -2,15 +2,31 @@ import { validateExactRef } from "../../kernel/admin/exact-ref.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { deriveOwnerNamespaceDigest } from "../../kernel/identity.js";
 import type { AtomicStorePort, StoredEnvelope } from "../../kernel/store.js";
+import type { PendingRecordV1 } from "../domain/pending.js";
 import {
   PENDING_RECORD_KIND,
   PENDING_RECORD_STORE_CODEC,
+  type OrdinaryAcceptedPendingResponseV1,
   type PendingRecordStoreEnvelopeV1,
   type PersistOpenPendingValueV1,
 } from "./persist-pending.js";
 
 export type GetOpenPendingResultV1 =
   | Readonly<{ readonly status: "ok"; readonly value: PersistOpenPendingValueV1 }>
+  | Readonly<{
+      readonly status: "error";
+      readonly code: "PENDING_INVALID" | "PENDING_NOT_FOUND";
+    }>;
+
+export type GetPendingRecordValueV1 = Readonly<{
+  readonly record: PendingRecordV1;
+  readonly pendingRef: ExactRef<"pending">;
+  readonly storeRevision: number;
+  readonly acceptedResponse?: OrdinaryAcceptedPendingResponseV1;
+}>;
+
+export type GetPendingRecordResultV1 =
+  | Readonly<{ readonly status: "ok"; readonly value: GetPendingRecordValueV1 }>
   | Readonly<{
       readonly status: "error";
       readonly code: "PENDING_INVALID" | "PENDING_NOT_FOUND";
@@ -109,6 +125,14 @@ function decodePendingRef(value: unknown): ExactRef<"pending"> | undefined {
   }
 }
 
+function decodeExactPendingRef(value: unknown): ExactRef<"pending"> | undefined {
+  try {
+    return validateExactRef(value, "pending");
+  } catch {
+    return undefined;
+  }
+}
+
 function sameOwner(left: OwnerScope, right: OwnerScope): boolean {
   return left.appId === right.appId && left.ownerSubjectId === right.ownerSubjectId;
 }
@@ -143,6 +167,41 @@ export async function getOpenPendingV1(input: unknown): Promise<GetOpenPendingRe
       record: row.value.record,
       pendingRef: row.value.record.ref,
       storeRevision: row.ref.revision,
+    }),
+  });
+}
+
+export async function getPendingRecordV1(input: unknown): Promise<GetPendingRecordResultV1> {
+  const root = readClosedOwn(input, ROOT_KEYS);
+  if (!root || root.size !== ROOT_KEYS.length) return invalid();
+  const store = decodeStore(root.get("store"));
+  const owner = decodeOwner(root.get("runtimeOwner"));
+  const pendingRef = decodeExactPendingRef(root.get("pendingRef"));
+  if (!store || !owner || !pendingRef) return invalid();
+
+  let row: StoredEnvelope<PendingRecordStoreEnvelopeV1> | null;
+  try {
+    row = await store.get({
+      owner,
+      kind: PENDING_RECORD_KIND,
+      id: pendingRef.id,
+      codec: PENDING_RECORD_STORE_CODEC,
+    });
+  } catch {
+    return invalid();
+  }
+  if (row === null) return notFound();
+  if (!sameOwner(row.value.owner, owner)) return invalid();
+  if (row.value.pendingId !== pendingRef.id || row.value.record.ref.revision !== pendingRef.revision) {
+    return notFound();
+  }
+  return Object.freeze({
+    status: "ok" as const,
+    value: Object.freeze({
+      record: row.value.record,
+      pendingRef: row.value.record.ref,
+      storeRevision: row.ref.revision,
+      ...(row.value.acceptedResponse ? { acceptedResponse: row.value.acceptedResponse } : {}),
     }),
   });
 }

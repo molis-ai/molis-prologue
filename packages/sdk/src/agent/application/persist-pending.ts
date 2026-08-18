@@ -29,6 +29,15 @@ export type PersistOpenPendingResultV1 =
   | Readonly<{ readonly status: "ok"; readonly value: PersistOpenPendingValueV1 }>
   | Readonly<{ readonly status: "error"; readonly code: PersistOpenPendingErrorCodeV1 }>;
 
+export type OrdinaryAcceptedPendingResponseV1 =
+  | Readonly<{ readonly kind: "text"; readonly text: string }>
+  | Readonly<{
+      readonly kind: "single_choice";
+      readonly optionId: string;
+      readonly selectedValue: string;
+    }>
+  | Readonly<{ readonly kind: "confirmation"; readonly confirmed: boolean }>;
+
 export type PendingRecordStoreEnvelopeV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly owner: OwnerScope;
@@ -37,6 +46,7 @@ export type PendingRecordStoreEnvelopeV1 = Readonly<{
   readonly lastCommand: Readonly<{
     readonly idempotencyKey: string;
   }>;
+  readonly acceptedResponse?: OrdinaryAcceptedPendingResponseV1;
 }>;
 
 const ROOT_KEYS = Object.freeze([
@@ -61,6 +71,14 @@ const ENVELOPE_KEYS = Object.freeze([
   "pendingId",
   "record",
   "lastCommand",
+  "acceptedResponse",
+] as const);
+const ACCEPTED_KEYS = Object.freeze([
+  "kind",
+  "text",
+  "optionId",
+  "selectedValue",
+  "confirmed",
 ] as const);
 const LAST_COMMAND_KEYS = Object.freeze(["idempotencyKey"] as const);
 export const PENDING_RECORD_KIND = "pending-record";
@@ -164,6 +182,34 @@ function decodeRecord(value: unknown): PendingRecordV1 | undefined {
   return decoded.status === "ok" ? decoded.value : undefined;
 }
 
+export function decodeOrdinaryAcceptedPendingResponseV1(
+  value: unknown,
+): OrdinaryAcceptedPendingResponseV1 | undefined {
+  const values = readClosed(value, ACCEPTED_KEYS, []);
+  if (!values) return undefined;
+  const kind = values.get("kind");
+  if (kind === "text") {
+    if (values.size !== 2) return undefined;
+    const text = values.get("text");
+    if (typeof text !== "string") return undefined;
+    return Object.freeze({ kind: "text" as const, text });
+  }
+  if (kind === "single_choice") {
+    if (values.size !== 3) return undefined;
+    const optionId = values.get("optionId");
+    const selectedValue = values.get("selectedValue");
+    if (typeof optionId !== "string" || typeof selectedValue !== "string") return undefined;
+    return Object.freeze({ kind: "single_choice" as const, optionId, selectedValue });
+  }
+  if (kind === "confirmation") {
+    if (values.size !== 2) return undefined;
+    const confirmed = values.get("confirmed");
+    if (typeof confirmed !== "boolean") return undefined;
+    return Object.freeze({ kind: "confirmation" as const, confirmed });
+  }
+  return undefined;
+}
+
 function readEnvelope(value: unknown): PendingRecordStoreEnvelopeV1 | undefined {
   const values = readClosed(value, ENVELOPE_KEYS, []);
   if (!values || values.get("schemaVersion") !== 1) return undefined;
@@ -174,12 +220,18 @@ function readEnvelope(value: unknown): PendingRecordStoreEnvelopeV1 | undefined 
   if (!owner || !pendingId || !record || !last) return undefined;
   const idempotencyKey = decodeOwnerPart(last.get("idempotencyKey"));
   if (!idempotencyKey) return undefined;
+  const acceptedRaw = values.get("acceptedResponse");
+  const acceptedResponse = acceptedRaw === undefined
+    ? undefined
+    : decodeOrdinaryAcceptedPendingResponseV1(acceptedRaw);
+  if (acceptedRaw !== undefined && !acceptedResponse) return undefined;
   return Object.freeze({
     schemaVersion: 1 as const,
     owner,
     pendingId,
     record,
     lastCommand: Object.freeze({ idempotencyKey }),
+    ...(acceptedResponse ? { acceptedResponse } : {}),
   });
 }
 

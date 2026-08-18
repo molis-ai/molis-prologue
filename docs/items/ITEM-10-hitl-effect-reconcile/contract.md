@@ -375,7 +375,12 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-038 普通 Pending respond persist + get（004-D）
 
-`WO-ITEM-10-004-D` 页首 `ready/ready`：`persistOrdinaryPendingRespondV1` + `getPendingRecordV1`。不 approval respond。详见 [`WO-ITEM-10-004-D`](./work-orders/WO-ITEM-10-004-D.md)。
+`WO-ITEM-10-004-D` 已验收：`persistOrdinaryPendingRespondV1` + `getPendingRecordV1`。不 approval respond。
+
+- **Surface：** `packages/sdk/src/agent/application/persist-pending-respond.ts` 与 `get-pending.ts#getPendingRecordV1`。无 public export。
+- **稳定错误：** `PENDING_INVALID`、`PENDING_NOT_FOUND`、`PENDING_NOT_OPEN`、`PENDING_KIND_MISMATCH`、`PENDING_RESPONSE_INVALID`、`PENDING_STALE_REVISION`、`PENDING_REVISION_EXHAUSTED`、`PENDING_EFFECT_MISMATCH`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-10-015`。不要冻 10-004 整页。
+- **版本：** `1`。approval respond / receipt / list / 10-004 整页进入本切片为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 

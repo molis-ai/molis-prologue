@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-015",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-text",
+      "operation": "respond-text",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "respond-extra",
+      "expected": { "status": "error", "code": "PENDING_INVALID" }
+    },
+    {
+      "id": "missing-row",
+      "operation": "respond-missing",
+      "expected": { "status": "error", "code": "PENDING_NOT_FOUND" }
+    }
+  ]
+}
