@@ -1517,6 +1517,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-072 | Session directory operation 分桶 / 计数（012-E） | 六字面 → 三桶；`states` → 三计数 | `SESSION_INVALID` | focused `FX-ITEM-04-082` | `1`；改分桶 / clamp overflow / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-073 | Session directory lastActivity max（012-F） | session + ops + events 取 max | `SESSION_INVALID` | focused `FX-ITEM-04-083` | `1`；改 max 语义 / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-074 | Session directory P0 filter 拒绝（012-G） | own `tagsAny`/`favorite` → unsupported | `SESSION_FILTER_UNSUPPORTED`、`SESSION_INVALID` | focused `FX-ITEM-04-084` | `1`；空数组/false 当忽略 / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-075 | Session directory sort 主字段（012-H） | `updated_desc`/`created_desc` → primary + descending | `SESSION_INVALID` | focused `FX-ITEM-04-085` | `1`；改 primary 名 / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1987,6 +1988,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-075 Session directory sort 主字段（012-H）
+
+`WO-ITEM-04-012-H` 交付 Domain `compileSessionDirectorySortPrimaryV1`。`updated_desc`→`lastActivityAtMs`，`created_desc`→`createdAtMs`，方向恒 `descending`。不编 cursor。
+
+- **Surface：** `packages/sdk/src/session/domain/session-directory-sort-primary.ts#compileSessionDirectorySortPrimaryV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion:1,sort}` → `{schemaVersion:1,sort,primary,direction:"descending"}`。其它 → `SESSION_INVALID`。
+- **稳定错误：** 仅 `SESSION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-085`。后继 cursor。不得当 list 已通。
+- **版本：** `1`。改 primary 名 / 标 012-A ready 为 breaking。
 
 ### CTR-ITEM-04-074 Session directory P0 filter 拒绝（012-G）
 

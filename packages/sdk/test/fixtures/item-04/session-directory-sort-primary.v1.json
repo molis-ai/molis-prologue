@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-085",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "updated-desc",
+      "input": { "schemaVersion": 1, "sort": "updated_desc" },
+      "expected": {
+        "status": "ok",
+        "sort": "updated_desc",
+        "primary": "lastActivityAtMs",
+        "direction": "descending"
+      }
+    },
+    {
+      "id": "created-desc",
+      "input": { "schemaVersion": 1, "sort": "created_desc" },
+      "expected": {
+        "status": "ok",
+        "sort": "created_desc",
+        "primary": "createdAtMs",
+        "direction": "descending"
+      }
+    },
+    {
+      "id": "unknown-sort",
+      "input": { "schemaVersion": 1, "sort": "lastActivityAtMs" },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    },
+    {
+      "id": "schema-version",
+      "input": { "schemaVersion": 2, "sort": "updated_desc" },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "input": { "schemaVersion": 1, "sort": "updated_desc", "direction": "ascending" },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    }
+  ]
+}

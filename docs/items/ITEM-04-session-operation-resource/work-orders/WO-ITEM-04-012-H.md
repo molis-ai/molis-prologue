@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-H` / `CTR-ITEM-04-075` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileSessionDirectorySortPrimaryV1`。**不覆盖** cursor token、list、012-A 整页 |
 | 已完成前置 | 012-A §4.3 两行字面；012-G P0 filter 拒绝 |
@@ -117,8 +117,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 两 sort 主字段逐字；未知 / extra-key = `SESSION_INVALID`
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] 两 sort 主字段逐字；未知 / extra-key = `SESSION_INVALID`
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT-WITH-P2`。** 独立复核 fresh explore：Blocker/P1=`0`。补 `schema-version` 后 focused 6/6；012-G 回归 8/8；allowlist tsc 0；`ARCHITECTURE_VALID`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
