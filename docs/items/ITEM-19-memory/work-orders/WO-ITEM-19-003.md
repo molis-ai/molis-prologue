@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-19-003-A`](./WO-ITEM-19-003-A.md) 已冻 `ready/ready`：只把 001-OWNER persist-intent CAS 进 AtomicStore。**本页仍 `incomplete/blocked`，不得标 ready。** purge / query / list cursor 仍开。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-19-003-A`](./WO-ITEM-19-003-A.md) 已验收：只把 001-OWNER persist-intent CAS 进 AtomicStore。**本页仍 `incomplete/blocked`，不得标 ready。** purge / query / list cursor 仍开。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

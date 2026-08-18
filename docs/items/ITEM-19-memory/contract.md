@@ -757,7 +757,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 ## CTR-ITEM-19-025 Memory persist-intent store（003-A）
 
-`WO-ITEM-19-003-A` 交付 Application `persistMemoryWriteV1`：001-OWNER 后再 AtomicStore CAS。不 purge。不实现 query。
+`WO-ITEM-19-003-A` 已验收 Application `persistMemoryWriteV1`：001-OWNER 后再 AtomicStore CAS。不 purge。不实现 query。
 
 - **Surface：** `packages/sdk/src/memory/application/persist-memory.ts#persistMemoryWriteV1`。无 public export。
 - **输入 / 输出：** store + OWNER 输入（无 current）→ persistIntent + memoryRef + storeRevision。
