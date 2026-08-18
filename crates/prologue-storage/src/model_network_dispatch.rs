@@ -1,13 +1,16 @@
-//! Host-internal durable model-network `claimed` primitive.
+//! Host-internal durable model-network claim / promote primitive.
 //! Generic Atomic commit/list reject `model-network-dispatch`.
 
 use rusqlite::{params, OptionalExtension};
 
+use crate::secure_content::{consume_use_token_in, SecureConsume};
 use crate::{SqliteStore, StorageError};
 
 pub const DISPATCH_KIND: &str = "model-network-dispatch";
 
 const CLAIMED: &str = "claimed";
+const DISPATCHING_AMBIGUOUS: &str = "dispatching_ambiguous";
+const PROVIDER_AUTH: &str = "provider_auth";
 const MAX_REVISION: u32 = 2147483647;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +20,18 @@ pub struct DispatchClaim<'a> {
     pub attempt_id: &'a str,
     pub attempt_revision: u32,
     pub dispatch_fingerprint: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DispatchPromote<'a> {
+    pub owner_digest: &'a str,
+    pub runtime_instance: &'a str,
+    pub attempt_id: &'a str,
+    pub attempt_revision: u32,
+    pub dispatch_fingerprint: &'a str,
+    pub token_ref: &'a str,
+    pub request_digest: &'a str,
+    pub now_monotonic_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,13 +89,41 @@ fn validate_claim(input: &DispatchClaim<'_>) -> Result<(), StorageError> {
     Ok(())
 }
 
+fn validate_promote(input: &DispatchPromote<'_>) -> Result<(), StorageError> {
+    validate_key(
+        input.owner_digest,
+        input.runtime_instance,
+        input.attempt_id,
+        input.attempt_revision,
+    )?;
+    if !canonical_digest(input.dispatch_fingerprint)
+        || !safe_identifier(input.token_ref)
+        || !canonical_digest(input.request_digest)
+    {
+        return Err(StorageError::OptionsInvalid);
+    }
+    let _ = crate::sqlite::to_i64(input.now_monotonic_ms)?;
+    Ok(())
+}
+
+fn accepted_status(status: &str) -> Option<&'static str> {
+    if status == CLAIMED {
+        Some(CLAIMED)
+    } else if status == DISPATCHING_AMBIGUOUS {
+        Some(DISPATCHING_AMBIGUOUS)
+    } else {
+        None
+    }
+}
+
 fn receipt(
+    status: &'static str,
     attempt_id: &str,
     attempt_revision: u32,
     dispatch_fingerprint: &str,
 ) -> DispatchClaimReceipt {
     DispatchClaimReceipt {
-        status: CLAIMED,
+        status,
         attempt_id: attempt_id.to_owned(),
         attempt_revision,
         dispatch_fingerprint: dispatch_fingerprint.to_owned(),
@@ -130,15 +173,16 @@ pub fn claim_dispatch_in(
         input.attempt_revision,
     )?;
     if let Some((fingerprint, status)) = existing {
-        if fingerprint == input.dispatch_fingerprint && status == CLAIMED {
+        if fingerprint != input.dispatch_fingerprint {
+            return Err(StorageError::IdempotencyConflict);
+        }
+        if let Some(status) = accepted_status(&status) {
             return Ok(receipt(
+                status,
                 input.attempt_id,
                 input.attempt_revision,
                 &fingerprint,
             ));
-        }
-        if fingerprint != input.dispatch_fingerprint {
-            return Err(StorageError::IdempotencyConflict);
         }
         return Err(StorageError::Corrupt);
     }
@@ -158,9 +202,82 @@ pub fn claim_dispatch_in(
         )
         .map_err(|_| StorageError::Unavailable)?;
     Ok(receipt(
+        CLAIMED,
         input.attempt_id,
         input.attempt_revision,
         input.dispatch_fingerprint,
+    ))
+}
+
+pub fn promote_dispatch_ambiguous(
+    store: &SqliteStore,
+    input: DispatchPromote<'_>,
+) -> Result<DispatchClaimReceipt, StorageError> {
+    store.immediate(|transaction| promote_dispatch_ambiguous_in(transaction, input))
+}
+
+pub fn promote_dispatch_ambiguous_in(
+    transaction: &rusqlite::Transaction<'_>,
+    input: DispatchPromote<'_>,
+) -> Result<DispatchClaimReceipt, StorageError> {
+    validate_promote(&input)?;
+    let existing = load_claim(
+        transaction,
+        input.owner_digest,
+        input.runtime_instance,
+        input.attempt_id,
+        input.attempt_revision,
+    )?;
+    let Some((fingerprint, status)) = existing else {
+        return Err(StorageError::NotFound);
+    };
+    if fingerprint != input.dispatch_fingerprint {
+        return Err(StorageError::IdempotencyConflict);
+    }
+    if status == DISPATCHING_AMBIGUOUS {
+        return Ok(receipt(
+            DISPATCHING_AMBIGUOUS,
+            input.attempt_id,
+            input.attempt_revision,
+            &fingerprint,
+        ));
+    }
+    if status != CLAIMED {
+        return Err(StorageError::Corrupt);
+    }
+    consume_use_token_in(
+        transaction,
+        SecureConsume {
+            token_ref: input.token_ref,
+            owner_digest: input.owner_digest,
+            purpose: PROVIDER_AUTH,
+            request_digest: input.request_digest,
+            now_monotonic_ms: input.now_monotonic_ms,
+        },
+    )?;
+    let changed = transaction
+        .execute(
+            "UPDATE model_network_dispatch_claims SET status = ?1
+             WHERE owner_digest = ?2 AND runtime_instance = ?3 AND attempt_id = ?4
+               AND attempt_revision = ?5 AND status = ?6",
+            params![
+                DISPATCHING_AMBIGUOUS,
+                input.owner_digest,
+                input.runtime_instance,
+                input.attempt_id,
+                i64::from(input.attempt_revision),
+                CLAIMED
+            ],
+        )
+        .map_err(|_| StorageError::Unavailable)?;
+    if changed != 1 {
+        return Err(StorageError::Unavailable);
+    }
+    Ok(receipt(
+        DISPATCHING_AMBIGUOUS,
+        input.attempt_id,
+        input.attempt_revision,
+        &fingerprint,
     ))
 }
 
@@ -183,9 +300,14 @@ pub fn inspect_dispatch(
         else {
             return Ok(None);
         };
-        if status != CLAIMED {
+        let Some(status) = accepted_status(&status) else {
             return Err(StorageError::Corrupt);
-        }
-        Ok(Some(receipt(attempt_id, attempt_revision, &fingerprint)))
+        };
+        Ok(Some(receipt(
+            status,
+            attempt_id,
+            attempt_revision,
+            &fingerprint,
+        )))
     })
 }

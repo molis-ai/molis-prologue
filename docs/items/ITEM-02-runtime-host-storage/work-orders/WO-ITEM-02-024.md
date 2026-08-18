@@ -17,6 +17,8 @@
 
 **已完成。** 不得把 02-008 / 03-012 / 03-010 / 12-005 / 10-003 整页标 ready。不解 012-U / consume+ambiguous / live send。
 
+**025 修订：** `inspect_dispatch` / `claim_dispatch` 现对 `claimed` 与 `dispatching_ambiguous` 返回该 status 的 receipt。本页仍只 INSERT `claimed`，不 consume。写入 `dispatching_ambiguous` 归 [`WO-ITEM-02-025`](./WO-ITEM-02-025.md)。
+
 ## 0. Blockers
 
 | Blocker | 状态 |

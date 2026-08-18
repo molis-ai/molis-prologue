@@ -1,0 +1,309 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-020",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "promote-ok",
+      "operation": "promote",
+      "setup": {
+        "runtimeInstance": "runtime.ok",
+        "attemptId": "attempt.ok",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.ok",
+        "refId": "content.ok",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "runtimeInstance": "runtime.ok",
+        "attemptId": "attempt.ok",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.ok",
+        "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "dispatching_ambiguous",
+        "attemptId": "attempt.ok",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "consumed": 1
+      }
+    },
+    {
+      "id": "promote-replay",
+      "operation": "promote-twice",
+      "setup": {
+        "runtimeInstance": "runtime.replay",
+        "attemptId": "attempt.replay",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.replay",
+        "refId": "content.replay",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "runtimeInstance": "runtime.replay",
+        "attemptId": "attempt.replay",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.replay",
+        "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "dispatching_ambiguous",
+        "attemptId": "attempt.replay",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "consumed": 1
+      }
+    },
+    {
+      "id": "promote-missing-claim",
+      "operation": "promote-missing",
+      "setup": {
+        "tokenRef": "token.missing",
+        "refId": "content.missing",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "runtimeInstance": "runtime.missing",
+        "attemptId": "attempt.missing",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.missing",
+        "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "NOT_FOUND",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "promote-conflict",
+      "operation": "promote-conflict",
+      "setup": {
+        "runtimeInstance": "runtime.conflict",
+        "attemptId": "attempt.conflict",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.conflict",
+        "refId": "content.conflict",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "runtimeInstance": "runtime.conflict",
+        "attemptId": "attempt.conflict",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "tokenRef": "token.conflict",
+        "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "IDEMPOTENCY_CONFLICT",
+        "retainedStatus": "claimed",
+        "retainedFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "promote-bad-token",
+      "operation": "promote-bad-token",
+      "setup": {
+        "runtimeInstance": "runtime.bad",
+        "attemptId": "attempt.bad",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.bad",
+        "refId": "content.bad",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "probes": [
+          {
+            "runtimeInstance": "runtime.bad",
+            "attemptId": "attempt.bad",
+            "attemptRevision": 1,
+            "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "tokenRef": "token.absent",
+            "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "nowMonotonicMs": 100
+          },
+          {
+            "runtimeInstance": "runtime.bad",
+            "attemptId": "attempt.bad",
+            "attemptRevision": 1,
+            "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "tokenRef": "token.bad",
+            "requestDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "nowMonotonicMs": 100
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "KEY_NOT_FOUND",
+        "retainedStatus": "claimed",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "promote-reopen",
+      "operation": "promote-reopen",
+      "setup": {
+        "runtimeInstance": "runtime.reopen",
+        "attemptId": "attempt.reopen",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.reopen",
+        "refId": "content.reopen",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "runtimeInstance": "runtime.reopen",
+        "attemptId": "attempt.reopen",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.reopen",
+        "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "dispatching_ambiguous",
+        "attemptId": "attempt.reopen",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "consumed": 1
+      }
+    },
+    {
+      "id": "promote-rollback",
+      "operation": "rollback",
+      "setup": {
+        "runtimeInstance": "runtime.rollback",
+        "attemptId": "attempt.rollback",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.rollback",
+        "refId": "content.rollback",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "runtimeInstance": "runtime.rollback",
+        "attemptId": "attempt.rollback",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.rollback",
+        "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "claimed",
+        "inspectAfterRollback": "claimed",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "promote-invalid",
+      "operation": "promote-invalid",
+      "setup": {
+        "runtimeInstance": "runtime.history",
+        "attemptId": "attempt.history",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.history",
+        "refId": "content.history",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "probes": [
+          {
+            "runtimeInstance": "runtime.history",
+            "attemptId": "attempt.history",
+            "attemptRevision": 1,
+            "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "tokenRef": "",
+            "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "nowMonotonicMs": 100
+          },
+          {
+            "runtimeInstance": "runtime.history",
+            "attemptId": "attempt.history",
+            "attemptRevision": 0,
+            "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "tokenRef": "token.history",
+            "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "nowMonotonicMs": 100
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "RUNTIME_OPTIONS_INVALID",
+        "retainedStatus": "claimed",
+        "consumed": 0
+      }
+    },
+    {
+      "id": "claim-after-ambiguous",
+      "operation": "claim-after-ambiguous",
+      "setup": {
+        "runtimeInstance": "runtime.after",
+        "attemptId": "attempt.after",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.after",
+        "refId": "content.after",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "runtimeInstance": "runtime.after",
+        "attemptId": "attempt.after",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.after",
+        "requestDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "nowMonotonicMs": 100
+      },
+      "expected": {
+        "status": "dispatching_ambiguous",
+        "attemptId": "attempt.after",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "consumed": 1
+      }
+    },
+    {
+      "id": "inspect-claimed",
+      "operation": "inspect-claimed",
+      "setup": {
+        "runtimeInstance": "runtime.inspect",
+        "attemptId": "attempt.inspect",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tokenRef": "token.inspect",
+        "refId": "content.inspect",
+        "expiresAtMonotonicMs": 200
+      },
+      "input": {
+        "runtimeInstance": "runtime.inspect",
+        "attemptId": "attempt.inspect",
+        "attemptRevision": 1
+      },
+      "expected": {
+        "status": "claimed",
+        "attemptId": "attempt.inspect",
+        "attemptRevision": 1,
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "consumed": 0
+      }
+    }
+  ]
+}

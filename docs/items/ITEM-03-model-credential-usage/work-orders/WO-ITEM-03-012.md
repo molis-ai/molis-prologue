@@ -46,11 +46,13 @@
 | §4.4 非 ambiguous 的先-CAS 中间态 | 本页 Contract | **本轮已修订**。见 §4.4 / §6.2 |
 | reserved kind + durable `claimed` 表 | ITEM-02 storage | [`WO-ITEM-02-024`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-024.md) 已 `done/accepted` |
 | execute 接线到 `claimed` 后仍拒 send | [`012-U`](./WO-ITEM-03-012-U.md) | **已关闭** `ready/done` |
-| consume + `dispatching_ambiguous` 同事务 | ITEM-02 storage 后继 | 在 `claimed` 之后；仍不得 live send 除非 12-005 per-touch 关 |
+| consume + `dispatching_ambiguous` 同事务 | ITEM-02 storage | [`WO-ITEM-02-025`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-025.md) 产品已实现，012-V 仍空。仍不得 live send |
 
 **2026-08-19 leftover：012-U 已关闭 execute → durable `claimed`。** [`WO-ITEM-03-012-U.md`](./WO-ITEM-03-012-U.md) `ready/done`。七键 + prepared 写下 `claimed` 后仍 `SEND_CLOSED`。六键 invoke=0。不得 live send。不得 consume。不得自动 replay。不得占用 `012-G` / `012-R` / `012-S` / `012-T` / `010-H` / `004-AO` / `FX-ITEM-03-022` / `035` / `036` / `037` / `038`。
 
-M2 主链路在 012-T / 02-023 / 02-024 / 012-U 之后仍开：consume+ambiguous 同事务、live write、after-dispatch cancel。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 012 / 010 / 008 / 04-011 / 12-005 / 10-003 整页标 ready。
+**2026-08-19 leftover：02-025 产品已实现，012-V 仍空。** consume + `dispatching_ambiguous` 同事务已在 ITEM-02 storage 落地。execute 八键接线字母尚未占用。不得 live send。不得写 `streaming`。不得把本页标 ready。
+
+M2 主链路在 012-T / 02-023 / 02-024 / 012-U / 02-025 之后仍开：012-V execute 八键接线、live write、after-dispatch cancel。**本页仍 `incomplete/blocked`，不得标 ready。** 不得占用 `012-V`。不得把 012 / 010 / 008 / 04-011 / 12-005 / 10-003 整页标 ready。
 
 设计解锁必须同时满足：十二项Blocker关闭、Item三文档与WO03-010/012 byte-equivalent、直接producer source accepted。Contract足够只会把本页改为`ready / blocked`；所有真实前置accepted后才允许`ready / ready`。
 
