@@ -89,6 +89,7 @@
 | 18 | [WO-ITEM-04-012-A](./work-orders/WO-ITEM-04-012-A.md) | `incomplete` | `blocked` |
 | 18C | [WO-ITEM-04-012-C](./work-orders/WO-ITEM-04-012-C.md) | `ready` | `done` |
 | 18D | [WO-ITEM-04-012-D](./work-orders/WO-ITEM-04-012-D.md) | `ready` | `done` |
+| 18E | [WO-ITEM-04-012-E](./work-orders/WO-ITEM-04-012-E.md) | `ready` | `done` |
 | 19 | [WO-ITEM-04-012-B](./work-orders/WO-ITEM-04-012-B.md) | `incomplete` | `blocked` |
 | 20 | [WO-ITEM-04-013](./work-orders/WO-ITEM-04-013.md) | `incomplete` | `blocked` |
 | 21 | [WO-ITEM-04-014-A](./work-orders/WO-ITEM-04-014-A.md) | `incomplete` | `blocked` |
@@ -241,6 +242,8 @@ Historical product integration checkpoint发现的ACT-007唯一source-graph P1�
 `WO-ITEM-04-012-C` 已 `ready / done`：`BLOCK-04-012-A-12` 的 preview digest 公式半边。纯 Domain `compileSessionPurgePreviewDigestV1`。focused 7/7，001-C 7/7，001-D 9/9。不 list、不 purge、不 Clock、不 Host。fixture `FX-ITEM-04-080`。不得占用 `FX-ITEM-04-009`。不得把 012-A / 012-B / 011 整页标 ready。
 
 `WO-ITEM-04-012-D` 已 `ready / done`：`BLOCK-04-012-A-11` 的 TTL 公式 + stale 判定半边。focused 8/8，012-C 回归 7/7。固定 `300000`；`now >= expires` → `SESSION_PURGE_PREVIEW_STALE`。不采样 Clock。fixture `FX-ITEM-04-081`。不得把 012-A / 012-B / 011 整页标 ready。
+
+`WO-ITEM-04-012-E` 已 `ready / done`：`BLOCK-04-012-A-03` 的分组 / 计数公式半边。focused 11/11，012-C 7/7，012-D 8/8。六字面三桶；不 list。fixture `FX-ITEM-04-082`。不得把 012-A / 012-B / 011 整页标 ready。
 
 `WO-ITEM-04-012-B` 已完成 P1 Session title/tags/favorite mutation与metadata-bound directory filter的逐任务 source 审计，仍保持 `incomplete / blocked`：B不修改A/P0 files且不创建phantom `012`。current Session core/repository/projector无metadata truth，Plan的单Application文件也无法闭合pure normalization、与唯一Session revision共享CAS的core+protected version/head/index+command原子transaction、P1 get/filter cursor、purge cleanup和shared Session idempotency namespace。开工前必须先accepted 012-A与production Host/native metadata capability，再由ITEM-04接受36项gap、第5节exact Domain/Application/Port/preimage/error、6-file allowlist和独立`FX-ITEM-04-020`的200 local + 251 predecessor rows/16-mutation oracle，并把ACT-014-B public test移出B gate。关闭前不得改A/FX-009、建第二Session core/cursor/ledger、存title/tags plaintext、用JS全量filter或Memory-only结果声称production capability。
 

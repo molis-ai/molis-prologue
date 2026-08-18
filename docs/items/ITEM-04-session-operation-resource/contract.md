@@ -1514,6 +1514,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-069 | Product Function execute-intent persist（004-AP） | `prompt_persisted` + 010-K 五键 → inspect `run.executeIntent` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-079` | `1`；改 run.stage / mark-dispatched / origin / persist `profileRef` / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-070 | Session purge-preview digest（012-C） | 14 键闭集 → `{ schemaVersion:1, impactDigest }` | `SESSION_INVALID` | focused `FX-ITEM-04-080` | `1`；改 preimage / list/purge / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-071 | Session purge-preview TTL / stale（012-D） | `nowMs + 300000`；`now >= expires` → stale | `SESSION_INVALID`、`SESSION_PURGE_PREVIEW_STALE` | focused `FX-ITEM-04-081` | `1`；改 TTL / Date.now / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-072 | Session directory operation 分桶 / 计数（012-E） | 六字面 → 三桶；`states` → 三计数 | `SESSION_INVALID` | focused `FX-ITEM-04-082` | `1`；改分桶 / clamp overflow / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1984,6 +1985,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-072 Session directory operation 分桶 / 计数（012-E）
+
+`WO-ITEM-04-012-E` 交付 Domain `classifySessionDirectoryOperationBucketV1` 与 `compileSessionDirectoryOperationCountsV1`。`prepared|running`→`active`；`completed|failed|cancelled`→`terminal`；`reconciliation_required`→`reconciliationRequired`。overflow / 非法 → `SESSION_INVALID`。不 list。
+
+- **Surface：** `packages/sdk/src/session/domain/session-directory-operation-counts.ts`。无 public export。
+- **输入 / 输出：** `{schemaVersion:1,state}` → `{schemaVersion:1,bucket}`。`{schemaVersion:1,states}` → `{schemaVersion:1,active,terminal,reconciliationRequired}`。
+- **稳定错误：** 仅 `SESSION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-082`。后继 012-A directory。不得当 list 已通。
+- **版本：** `1`。改分桶字面 / clamp overflow / 标 012-A ready 为 breaking。
 
 ### CTR-ITEM-04-071 Session purge-preview TTL / stale（012-D）
 
