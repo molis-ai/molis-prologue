@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-009` 切片 `08-009-C` / `CTR-ITEM-08-021` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `getAgentSteerV1`：exact runRef → queue。**不覆盖** loop、list、009 整页 |
 | 已完成前置 | `WO-ITEM-08-009-B` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 009 / 004 整页 | **out of scope** |
 
 本页关闭 009 leftover 的 **exact-ref get 半边**。009 整页仍缺 safe-boundary。
+
+**最终验收：`ACCEPT`。** focused 6/6；009-B 回归 17/17；`ARCHITECTURE_VALID`。009 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -112,4 +114,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。009 整页保持 blocked。
+页首已 `ready / done`。009 整页保持 blocked。

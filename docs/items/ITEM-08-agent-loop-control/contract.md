@@ -248,7 +248,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-021 Steer get by exact run ref（009-C）
 
-`WO-ITEM-08-009-C` 待验收 Application `getAgentSteerV1`：exact runRef 读回 009-B queue。不 list。不 loop。
+`WO-ITEM-08-009-C` 已验收 Application `getAgentSteerV1`：exact runRef 读回 009-B queue。不 list。不 loop。
 
 - **Surface：** `packages/sdk/src/agent/application/get-steer.ts#getAgentSteerV1`。无 public export。
 - **输入 / 输出：** store + owner + exact runRef → `{ queue, receipt, runRef, storeRevision }`。

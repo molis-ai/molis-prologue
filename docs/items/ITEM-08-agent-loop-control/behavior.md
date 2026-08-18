@@ -35,7 +35,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 `WO-ITEM-08-009-B` 已验收 Application persist。loop / public 仍归 009/004。不得把 009 / 004 整页标 ready。
 
-`WO-ITEM-08-009-C` 待验收：steer exact-ref get。不 list。不 loop。不得把 009 / 004 整页标 ready。
+`WO-ITEM-08-009-C` 已验收：steer exact-ref get。不 list。不 loop。不得把 009 / 004 整页标 ready。
 
 `WO-ITEM-08-010-A` 已验收 Domain verification on/off。Host verifier / loop / detached Run 仍归 010/004。
 
