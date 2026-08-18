@@ -14,6 +14,8 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-005-A` 已验收 Domain apply 信封：`schemaVersion` + `rootRef` + `mode` + `expectedCapabilityDigest` + `ttlMs` + `idempotencyKey`。非法一律 `SANDBOX_INPUT_INVALID`。不签发 lease。Host apply / fence 仍归 005 整页。
 
+`WO-ITEM-12-005-B` 页首 `ready/ready`：revoke `{schemaVersion,ref,idempotencyKey}` + 收窄 assert `{schemaVersion,policyReceiptRef,effectRef,effectRevision,dispatchFenceRef}`。拒绝 `executorRef` 与 digest 键。不调 Host。12-005 整页仍 blocked。
+
 ## ACT-ITEM-12-001 focused behavior
 
 | Focused ID | 场景 | exact结果 |
