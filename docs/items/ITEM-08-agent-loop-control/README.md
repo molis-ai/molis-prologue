@@ -33,7 +33,7 @@
 | 10 | [WO-ITEM-08-010](./work-orders/WO-ITEM-08-010.md) | `incomplete` | `blocked` |
 | 10A | [WO-ITEM-08-010-A](./work-orders/WO-ITEM-08-010-A.md) | `ready` | `done` |
 | 10B | [WO-ITEM-08-010-B](./work-orders/WO-ITEM-08-010-B.md) | `ready` | `done` |
-| 10C | [WO-ITEM-08-010-C](./work-orders/WO-ITEM-08-010-C.md) | `ready` | `ready` |
+| 10C | [WO-ITEM-08-010-C](./work-orders/WO-ITEM-08-010-C.md) | `ready` | `done` |
 | 11 | [WO-ITEM-08-011](./work-orders/WO-ITEM-08-011.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -62,6 +62,6 @@ WO-ITEM-08-003 已 `ready / done / accepted`：`continueAgentRunV1` 消费 001 `
 
 `WO-ITEM-08-010-B` 已 `ready / done / accepted`：verification record AtomicStore CAS。focused 5/5，010-A 回归 11/11。不 Host verifier。不得把 010 / 004 整页标 ready。
 
-`WO-ITEM-08-010-C` 已 `ready / ready`：verification exact-ref get。不 list。不 Host verifier。不得把 010 / 004 整页标 ready。
+`WO-ITEM-08-010-C` 已 `ready / done / accepted`：Application `getAgentVerificationV1`（exact runRef → 010-B record）。focused 6/6，010-B 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-017`。不得把 010 / 004 整页或 Host verifier 标 ready。
 
 WO-ITEM-08-011 只冻结 root `agent-run` 是其 current permission binding 的既有状态 owner，并记录 BLOCK-12-009-01/06 的最小跨 owner 解锁条件。它不覆盖 child/Subagent/Skill context，不给 ITEM-12、ITEM-10、ITEM-07 receipt 或 ITEM-04 Operation 新建 current mapping；ITEM-07/17/20 的 owner Contract 尚未 accepted 前，surface、错误、fixture、实现文件和验收 argv 均保持未冻结。

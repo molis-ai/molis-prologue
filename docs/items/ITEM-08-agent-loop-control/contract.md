@@ -268,7 +268,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-019 Verification get by exact run ref（010-C）
 
-`WO-ITEM-08-010-C` 待验收 Application `getAgentVerificationV1`：exact runRef 读回 010-B record。不 list。不 Host verifier。
+`WO-ITEM-08-010-C` 已验收 Application `getAgentVerificationV1`：exact runRef 读回 010-B record。不 list。不 Host verifier。
 
 - **Surface：** `packages/sdk/src/agent/application/get-verification.ts#getAgentVerificationV1`。无 public export。
 - **输入 / 输出：** store + owner + exact runRef → `{ record, runRef, storeRevision }`。
