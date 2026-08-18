@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-07-012",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "refinement-on-bind",
+      "operation": "profile-receipt-bind",
+      "input": {
+        "runtime": {
+          "preset": "default",
+          "effort": "medium",
+          "sandboxMode": "read_only",
+          "refinement": "on"
+        },
+        "chosenLayer": "default",
+        "strategyResolutionRef": {
+          "kind": "strategy-resolution",
+          "id": "sr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "revision": 1
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "preset": "default",
+        "modelReasoningEffort": "medium",
+        "sandboxMode": "read_only",
+        "refinement": "on",
+        "strategy": "standard",
+        "bound": true
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "profile-receipt-bind",
+      "input": {
+        "runtime": {
+          "preset": "default",
+          "effort": "medium",
+          "sandboxMode": "read_only",
+          "refinement": "on"
+        },
+        "chosenLayer": "runtime",
+        "strategyResolutionRef": {
+          "kind": "strategy-resolution",
+          "id": "sr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "revision": 1
+        },
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "EXECUTION_PROFILE_INVALID"
+      }
+    },
+    {
+      "id": "illegal-kind",
+      "operation": "profile-receipt-bind",
+      "input": {
+        "runtime": {
+          "preset": "default",
+          "effort": "medium",
+          "sandboxMode": "read_only",
+          "refinement": "on"
+        },
+        "chosenLayer": "default",
+        "strategyResolutionRef": {
+          "kind": "strategy-resolution-receipt",
+          "id": "sr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "revision": 1
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "REFINEMENT_STRATEGY_UNAVAILABLE"
+      }
+    }
+  ]
+}

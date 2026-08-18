@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Application `resolveExecutionProfileReceiptV1`：009-B → 009-E → receipt 名投影。**不覆盖** live registry、`strategyResolutionRef`、009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-B` / `009-E` `done/accepted` |
-| 直接后继 | [`WO-ITEM-07-009-G`](./WO-ITEM-07-009-G.md) 已冻 `ready/ready`。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-07-009-G`](./WO-ITEM-07-009-G.md) 已 `done`。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 009-B + 009-E + BEH-013 `standard` 名；vendor copy=`0` |
 
 ## 0. Blockers
