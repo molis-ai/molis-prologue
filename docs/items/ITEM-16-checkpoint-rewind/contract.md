@@ -178,6 +178,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-016`。不要冻 001 整页。不要冻 list。
 - **版本：** `1`。list / Host / 001 整页进入本切片为 breaking。
 
+### CTR-ITEM-16-022 Host-private snapshot 表（001-K）
+
+`WO-ITEM-16-001-K` 已实现、尚未独立验收：`CheckpointSnapshotState` apply/inspect/revoke + private `assert_ready`。注入 bytes，不读盘，不领写 command，不 list。`#[path]` 测试，不挂 `lib.rs` / `HostState`。不得把 001 整页或 13-004 / 12-005 标 ready。
+
+- **Surface：** `crates/prologue-host-tauri/src/checkpoint.rs` 的 `CheckpointSnapshotState`。无 public JS export。无 Tauri command。
+- **输入 / 输出：** apply 七键 + 注入 bytes → 九键 snapshot；inspect 两键；revoke 三键；`assert_ready` 成功四键 bounded fact。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_SNAPSHOT_NOT_FOUND`、`CHECKPOINT_SNAPSHOT_REVOKED`、`CHECKPOINT_ASSERT_MISMATCH`、`CHECKPOINT_AUTHORITY_INVALID`、`CHECKPOINT_IDEMPOTENCY_CONFLICT`、`CHECKPOINT_UNAVAILABLE`、`CHECKPOINT_PROTOCOL_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-017` + Rust `item_16_checkpoint_snapshot`。不要冻 001 整页。不要冻 list。
+- **版本：** `1`。改 34/11 / 加 JS command / 改 `lib.rs` / 读盘 / 001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

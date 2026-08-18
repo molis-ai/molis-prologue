@@ -20,6 +20,8 @@
 
 `WO-ITEM-16-001-J` 已验收：rewind session/target 索引 persist。不 list。不 Host。不得把 001 整页标 ready。
 
+`WO-ITEM-16-001-K` 已实现 Host-private snapshot 表：注入 bytes，不读盘，不领写 command，不 list。restart 清空。不得把 001 整页或 13-004 / 12-005 标 ready。本表不是 13-004 的 `checkpointRef` ready。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

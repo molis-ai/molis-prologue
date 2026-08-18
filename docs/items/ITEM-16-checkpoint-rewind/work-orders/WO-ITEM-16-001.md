@@ -11,52 +11,78 @@
 
 ## 当前结论
 
-**不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 checkpoint/rewind state machine。
+**不可开始开发整页。** 不得标 `ready/ready`。完整 ACT-001 含 checkpoint/rewind state machine。
 
-独立切片 [`WO-ITEM-16-001-A`](./WO-ITEM-16-001-A.md) / [`WO-ITEM-16-001-B`](./WO-ITEM-16-001-B.md) / [`WO-ITEM-16-001-C`](./WO-ITEM-16-001-C.md) / [`WO-ITEM-16-001-D`](./WO-ITEM-16-001-D.md) / [`WO-ITEM-16-001-E`](./WO-ITEM-16-001-E.md) / [`WO-ITEM-16-001-F`](./WO-ITEM-16-001-F.md) / [`WO-ITEM-16-001-G`](./WO-ITEM-16-001-G.md) / [`WO-ITEM-16-001-H`](./WO-ITEM-16-001-H.md) / [`WO-ITEM-16-001-I`](./WO-ITEM-16-001-I.md) / [`WO-ITEM-16-001-J`](./WO-ITEM-16-001-J.md) 已 `done/accepted`。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-001 仍缺 Host / per-file / list。13-004 / 10-002 / 12-005 不得借本页标 ready。
+独立切片 [`WO-ITEM-16-001-A`](./WO-ITEM-16-001-A.md)～[`WO-ITEM-16-001-J`](./WO-ITEM-16-001-J.md) 已 `done/accepted`。[`WO-ITEM-16-001-K`](./WO-ITEM-16-001-K.md) 已 `done`：已实现 Host-private snapshot 表半边（注入 bytes，`#[path]`，不领写 command、不 list）。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-001 仍缺 disk capture / per-file / list。13-004 / 10-002 / 12-005 不得借本页或 001-K 标 ready。001-K 不得被当成 13-004 的 `checkpointRef` ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+
+## 0. Leftover / blocker
+
+| Blocker | 当前缺口 | 唯一 owner | 本页状态 |
+|---|---|---|---|
+| `BLOCK-16-001-01` Domain / persist / get / index | A～J 分类、三态/六态、reason、record、exact get、session 索引 | ITEM-16 / 001-A～J | **closed**（accepted） |
+| `BLOCK-16-001-02` Host-private snapshot 表 | process-private apply/inspect/revoke + `assert_ready`；注入 bytes，不读盘 | ITEM-16 / [`001-K`](./WO-ITEM-16-001-K.md) | **已实现**（001-K `done`）。不关整页 |
+| `BLOCK-16-001-03` disk capture / 13 file-read touch | 真实读盘要 `files.rs`；native path touch 仍可能绑 12-005 lease | ITEM-13 / ITEM-12 | **open。** 001-K 不领。不得发明读盘 command |
+| `BLOCK-16-001-04` per-file planned/started | rewind dispatch 五态矩阵 | ITEM-16 后继 | **open。** 001-K 单条 snapshot handle 不是 per-file |
+| `BLOCK-16-001-05` list / cursor | session 过滤、cursor 编解码、public snapshot 投影 | ITEM-16 / 003·005 | **open。** 001-I/J 索引不是 list |
+| `BLOCK-16-001-06` 16-003 durable blob | `prologue-storage/src/checkpoint/` 持久化 | ITEM-16 / 16-003 | **open。** 001-K restart 清空，不是权威 |
+| `BLOCK-16-001-07` 13-004 / 12-005 整页 | 写拓扑、lease 产品接线仍开 | ITEM-13 / ITEM-12 | **open。** 本页不得标它们 ready |
+| `BLOCK-16-001-08` 写 command / 02 write topology | 无 checkpoint/write Host command | ITEM-02 | **open。** 001-K 不领、不改 34/11 |
+
+`BLOCK-16-001-02` 只关 Host-private 表半边。03～08 足以阻止整页 ready。不要用 fixture/Mock/注入 bytes 冒充 disk / write / lease。
 
 ## 1. 功能与目标
 
 Deliver Checkpoint, rewind and file-support domain state with exact refs, bounded outputs, stable errors and evidence for the frozen ACT-ITEM-16-001 boundary.
 
-> 这是候选描述，不代表 Contract 已冻结。
+> 这是候选描述，不代表 Contract 已冻结。001-A～J / 001-K 只关闭上表已标半边。
 
 ## 2. 必要背景与系统边界
 
 待设计：说明为什么做、处于哪一层、真实消费者、上游/下游 owner，以及明确不做什么。
 
+已冻半边只在对应字母切片。整页仍不做：开放写/command Tool、disk capture、list、把 13-004 / 12-005 标 ready。
+
 ## 3. 架构位置与调用链
 
 待设计：给出实际组件、输入输出、副作用边界，以及从 public/application/domain/port/adapter 到 receipt/event 的完整调用链。
+
+001-K 只覆盖 `#[path] CheckpointSnapshotState`；不进 `lib.rs` / JS Port。
 
 ## 4. 技术逻辑
 
 待设计：写清模块职责、关键算法和顺序、状态转换、幂等/并发/失败/恢复机制，以及禁止的替代实现。
 
+整页未冻。禁止实现者从 001-K 补猜 disk / per-file / list。
+
 ## 5. Contract
 
 待设计：逐项写出本任务消费或产出的 Contract，包括 input、output、stable error、Mock、consumer 和 versioning。
 
-Contract 未完成前不得编码；实现者不能自行补猜公共 API 或 Port 语义。
+Contract 未完成前不得编码整页；已冻子集见 CTR-ITEM-16-012～022。执行者不能自行补猜 public facade 或 HostPort disk 语义。
 
 ## 6. 行为与边界
 
 待设计：覆盖正常、校验失败、取消/超时、并发、崩溃恢复、安全与隐私行为，并列出唯一允许修改的文件。
 
+整页未冻。001-K 产品 allowlist 不得被本页扩大到写 command / `files.rs`。
+
 ## 7. 验收
 
 待设计：至少提供正向、负向、边界、恢复和并发案例，以及可直接运行的 typecheck/lint/test 命令与 Definition of Done。
 
+整页无开工命令。001-K 的门只证明 Host-private 表，不能当本页 DoD。
+
 ## 8. 失败与恢复
 
-- 当前状态下任何产品写入都属于越界。
+- 当前状态下任何整页产品写入都属于越界。
 - 若已有试验代码，只能作为设计输入，不能用它反向替代 Contract 或验收标准。
 - 设计完成后将本页更新为 `设计状态=ready`；前置完成后再将执行状态更新为 `ready`。
+- 需要真实 write touch / 开放 command Tool / 绕过 12-005 / 把本页标 ready 时停止。
 
 ## 9. 开工顺序
 
-1. 维护者补齐第 1～8 节，并确认前置 Work Order。
-2. 评审功能目标、技术逻辑、Contract、边界、文件清单和验收案例。
-3. 只有页首同时为 `ready / ready` 时，执行者才开始修改代码。
+1. 001-A～J 已 accepted；001-K 已 `done`。Host-private 表半边已实现，整页仍 blocked。
+2. 外国 03～08 关闭前，本页保持 `incomplete/blocked`。
+3. 只有页首同时为 `ready / ready` 时，执行者才开始修改整页代码。

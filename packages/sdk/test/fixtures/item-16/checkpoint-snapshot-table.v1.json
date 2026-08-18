@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-017",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "apply-empty",
+      "operation": "apply",
+      "bytesHex": "",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.empty",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path-1", "revision": 1 },
+        "bytesHash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "logicalSize": 0,
+        "idempotencyKey": "snap-empty"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "apply",
+      "bytesHex": "",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.extra",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path-1", "revision": 1 },
+        "bytesHash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "logicalSize": 0,
+        "idempotencyKey": "snap-extra",
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "path-key",
+      "operation": "apply",
+      "bytesHex": "",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.path",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path-1", "revision": 1 },
+        "bytesHash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "logicalSize": 0,
+        "idempotencyKey": "snap-path",
+        "path": "/tmp/x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "lease-key",
+      "operation": "apply",
+      "bytesHex": "",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.lease",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path-1", "revision": 1 },
+        "bytesHash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "logicalSize": 0,
+        "idempotencyKey": "snap-lease",
+        "lease": "lease:1"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "logical-oversize",
+      "operation": "apply",
+      "bytesHex": "",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.oversize",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path-1", "revision": 1 },
+        "bytesHash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "logicalSize": 16777217,
+        "idempotencyKey": "snap-oversize"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "hash-mismatch",
+      "operation": "apply",
+      "bytesHex": "",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hash",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path-1", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 0,
+        "idempotencyKey": "snap-hash"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    }
+  ]
+}
