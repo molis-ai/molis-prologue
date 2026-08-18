@@ -40,6 +40,8 @@
 | 4J | [WO-ITEM-10-004-J](./work-orders/WO-ITEM-10-004-J.md) | `ready` | `done` |
 | 4K | [WO-ITEM-10-004-K](./work-orders/WO-ITEM-10-004-K.md) | `ready` | `done` |
 | 4L | [WO-ITEM-10-004-L](./work-orders/WO-ITEM-10-004-L.md) | `ready` | `done` |
+| 4M | [WO-ITEM-10-004-M](./work-orders/WO-ITEM-10-004-M.md) | `ready` | `done` |
+| 4N | [WO-ITEM-10-004-N](./work-orders/WO-ITEM-10-004-N.md) | `ready` | `ready` |
 | 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-10-005-A](./work-orders/WO-ITEM-10-005-A.md) | `ready` | `done` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
@@ -98,6 +100,10 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 `WO-ITEM-10-004-K` 已 `ready / done / accepted`：authorized `begin-dispatch` persist。focused 5/5，004-A 回归 4/4，004-J 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-023`。`fenceRef` 是 citation。不 inspect Host fence。不得把 10-004 / 10-003 / 007 / 008 / 03-012 整页标 ready。
 
 `WO-ITEM-10-004-L` 已 `ready / done / accepted`：dispatching settle persist。focused 5/5，004-A 回归 4/4，004-K 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-024`。`effectReceiptRef` 是 citation。不 inspect Host。不得把 10-004 / 007 / 008 整页标 ready。
+
+`WO-ITEM-10-004-M` 已 `ready / done / accepted`：reconciliation-required settle persist。focused 5/5，004-I 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-025`。`effectReceiptRef` 是 citation。不得把 10-004 整页标 ready。
+
+`WO-ITEM-10-004-N` 页首 `ready / ready`：keep-reconciliation persist。fixture `FX-ITEM-10-026`。前置 004-M。不得把 10-004 整页标 ready。
 
 12-009-01/06 `inspect` 仍不能冻：`contextRef` kind / write CAS / restart 属 07/08/17/18/20。`authorize-by-policy` persist / `later` / pair 仍开。不得发明第二 receipt ledger。
 

@@ -463,6 +463,24 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-024`。不要冻 10-004 整页。
 - **版本：** `1`。Host receipt / reconcile-settled / pair / list / 10-004 整页进入本切片为 breaking。
 
+### CTR-ITEM-10-048 reconciliation-required settle persist（004-M）
+
+`WO-ITEM-10-004-M` 已验收：`persistEffectReconcileSettleV1`。不 inspect Host receipt。
+
+- **Surface：** `packages/sdk/src/agent/application/persist-effect-reconcile-settle.ts`。get 复用 `getEffectRecordV1`。无 public export。
+- **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_INVALID_TRANSITION`、`EFFECT_STALE_REVISION`、`EFFECT_REVISION_EXHAUSTED`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-10-025`。不要冻 10-004 整页。
+- **版本：** `1`。Host receipt / keep-reconciliation / pair / list / 10-004 整页进入本切片为 breaking。
+
+### CTR-ITEM-10-049 keep-reconciliation persist（004-N）
+
+`WO-ITEM-10-004-N` 冻结：`persistEffectKeepReconciliationV1`。页首 `ready / ready`。前置 004-M。
+
+- **Surface：** `packages/sdk/src/agent/application/persist-effect-keep-reconciliation.ts`。尚未实现。
+- **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_INVALID_TRANSITION`、`EFFECT_STALE_REVISION`、`EFFECT_REVISION_EXHAUSTED`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-10-026`。不要冻 10-004 整页。
+- **版本：** `1`。settle / pair / list / 10-004 整页进入本切片为 breaking。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。

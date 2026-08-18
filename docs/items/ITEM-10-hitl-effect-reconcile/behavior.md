@@ -85,6 +85,10 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-L` 交付 dispatching settle-succeeded/failed CAS。`effectReceiptRef` 是 citation。004-H 对 after 行是 `local-replay`。不 inspect Host。
 
+`WO-ITEM-10-004-M` 交付 reconciliation-required reconcile-succeeded/failed CAS。`effectReceiptRef` 是 citation。004-H 对 after 行是 `local-replay`。
+
+`WO-ITEM-10-004-N` 已冻 keep-reconciliation persist：只推进信封 `lastCommand`，record revision 不变。
+
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 
 `WO-ITEM-10-005-A` 已交付 exact-ref get + 10-001 projector。不回显正文。不 public facade。10-005 / 10-004 整页仍 blocked。
