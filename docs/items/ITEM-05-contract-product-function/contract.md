@@ -993,6 +993,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-167 | run existing-attempt official execute-intent compile（008-ADMIT） | PEEK → 010-J | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-168 | run existing-attempt official write and execute-intent close（008-APPLY） | ATTEST → ADMIT | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / persist execute-intent / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-169 | run existing-attempt execute-intent persist consume（008-BOUND） | APPLY → 004-AP | extra-key / timeout / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-170 | run existing-attempt execute-intent inspect（008-READ） | PEEK → run.executeIntent | extra-key / 未 BOUND | 组合测试 | `1`；execute 三态 / persist / 008 整页进入本切片为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2291,6 +2292,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** extra-key / 非法 timeout `FUNCTION_NOT_EXECUTABLE`；未 SEAL / 已写入再 persist `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** 组合测试。不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / persist `profileRef` / origin 进入 JS / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-170 run existing-attempt execute-intent inspect（008-READ）
+
+`WO-ITEM-05-008-READ` 交付 Application `createProductFunctionRunPreparedAttemptRead`：PEEK 后再核验 durable `run.executeIntent`。不调 Host / 发网。无 `execute()`。不 persist。
+
+- **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-read.ts#createProductFunctionRunPreparedAttemptRead`。无 public export。
+- **输入 / 输出：** 一键 `{operationRef}` → handle + `run.executeIntent` 六键。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 BOUND `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** 组合测试。不要冻 Host execute / 004-AO。
+- **版本：** `1`。execute 三态 / persist / origin 进入 JS / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
 
