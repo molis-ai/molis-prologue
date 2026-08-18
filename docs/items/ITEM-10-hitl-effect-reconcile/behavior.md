@@ -75,6 +75,10 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-G` 已交付 prepared Effect standalone cancel/deny CAS + exact after-ref get。信封可选 `terminal`。不 authorize-by-policy。10-004 / 10-003 整页仍 blocked。
 
+### 1.1s ACT-ITEM-10-005-A safe snapshot get（ready）
+
+`WO-ITEM-10-005-A` 页首 `ready/ready`：exact-ref get + 10-001 projector。不回显正文。不 public facade。10-005 / 10-004 整页仍 blocked。
+
 ### 1.1b ACT-ITEM-10-003-A Host-private fence candidate（当前`incomplete/blocked`）
 
 `WO-ITEM-10-003-A` 只设计 Host process-private fence 表：mint `dispatch-fence`、inspect/revoke、same-command `assert_active` 比较 `effectRef` / revision / `inputHash`。10-001 `begin-dispatch` 仍只贴 caller ref。shape-only ref 不是权威。ITEM-02 登记与 10-003 整页未关前不得实现 Host 产品。不自动 replay，不关 `BLOCK-12-005-04`。
