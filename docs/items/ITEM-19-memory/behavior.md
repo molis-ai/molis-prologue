@@ -26,7 +26,7 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 合同纠偏（001-J 后、非 001-K，见 CTR-ITEM-19-022）：Memory content 收回自有闭集 `{ kind: "inline", text } | { kind: "resource", ref: ExactRef<"result-resource"> }`；inline UTF-8 `0..16384` 含端点、空串合法、NUL 非法。`inputFingerprint` 由 Memory 自有公式计算，不等 10-002，不含 permission snapshot hash。list cursor 复述 ITEM-06，Host AtomicStore token 原样往返；query cursor / `queryFingerprint` / ranking 归 ACT-004。001 整页仍 blocked，不得标 ready。
 
-`WO-ITEM-19-001-INPUT` 设计已冻：同一 WO 内实现 content 闭集与 create/update `inputFingerprint`。不 persist。不实现 cursor codec。不得把 001 / 10-002 / 08-004 整页标 ready。不得冻 001-K。
+`WO-ITEM-19-001-INPUT` 已验收：同一 WO 内实现 content 闭集与 create/update `inputFingerprint`。不 persist。不实现 cursor codec。不得把 001 / 10-002 / 08-004 整页标 ready。不得冻 001-K。
 
 ### BEH-ITEM-19-001 — happy path
 

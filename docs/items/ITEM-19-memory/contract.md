@@ -737,7 +737,7 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 
 ## CTR-ITEM-19-023 Memory content + inputFingerprint（001-INPUT）
 
-`WO-ITEM-19-001-INPUT` 交付 Domain `validateMemoryContentV1` 与 `computeMemoryInputFingerprintV1`：同一 WO 实现 CTR-ITEM-19-022 裁决 1+2。不 persist。不实现 cursor codec。不得冻 001-K。
+`WO-ITEM-19-001-INPUT` 已验收 Domain `validateMemoryContentV1` 与 `computeMemoryInputFingerprintV1`：同一 WO 实现 CTR-ITEM-19-022 裁决 1+2。不 persist。不实现 cursor codec。不得冻 001-K。
 
 - **Surface：** `packages/sdk/src/memory/domain/content.ts#validateMemoryContentV1`；`packages/sdk/src/memory/domain/input-fingerprint.ts#computeMemoryInputFingerprintV1`。无 public export。
 - **输入 / 输出：** closed content → frozen content；closed create/update 键集 → `{ inputFingerprint }`。

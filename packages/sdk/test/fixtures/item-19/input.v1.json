@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-19-019",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "inline-empty",
+      "operation": "content",
+      "input": { "kind": "inline", "text": "" },
+      "expected": { "status": "ok", "kind": "inline", "text": "" }
+    },
+    {
+      "id": "inline-hello",
+      "operation": "content",
+      "input": { "kind": "inline", "text": "hello" },
+      "expected": { "status": "ok", "kind": "inline", "text": "hello" }
+    },
+    {
+      "id": "resource",
+      "operation": "content",
+      "input": {
+        "kind": "resource",
+        "ref": { "kind": "result-resource", "id": "res.1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok",
+        "kind": "resource",
+        "ref": { "kind": "result-resource", "id": "res.1", "revision": 1 }
+      }
+    },
+    {
+      "id": "nul",
+      "operation": "content",
+      "input": { "kind": "inline", "text": "a\u0000b" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "unknown-kind",
+      "operation": "content",
+      "input": { "kind": "blob", "text": "hello" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "inline-with-ref",
+      "operation": "content",
+      "input": {
+        "kind": "inline",
+        "text": "hello",
+        "ref": { "kind": "result-resource", "id": "res.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "resource-missing-ref",
+      "operation": "content",
+      "input": { "kind": "resource" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "extra-key-ownerFingerprint",
+      "operation": "content",
+      "input": { "kind": "inline", "text": "hello", "ownerFingerprint": "x" },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    }
+  ]
+}

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-INPUT` / `CTR-ITEM-19-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMemoryContentV1` + `computeMemoryInputFingerprintV1`。**不覆盖** owner 求交、CAS、persist、purge、cursor codec、001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-A`～`001-J` `done/accepted`；CTR-ITEM-19-022 已写入 |
@@ -24,6 +24,8 @@
 | `05` 001-K / 10-002 / 08-004 / 19-001 整页 | **out of scope** |
 
 本页关闭 CTR-ITEM-19-022 **裁决 1+2 的实现半边**。裁决 3 保持文档事实。001 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 14/14；001-J 13/13；001-A 8/8；`ARCHITECTURE_VALID`。001 整页仍 `incomplete/blocked`。不得冻 001-K。
 
 ## 1. 功能与目标
 
@@ -151,4 +153,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。不得冻 001-K。
+页首已 `ready / done`。001 整页保持 blocked。不得冻 001-K。
