@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-032",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-dispatch",
+      "operation": "network-dispatch-fingerprint",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "dispatchFenceRef": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "network-dispatch-fingerprint",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "dispatchFenceRef": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "origin-forbidden",
+      "operation": "network-dispatch-fingerprint",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "dispatchFenceRef": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "origin": "https://api.openai.com"
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    }
+  ]
+}

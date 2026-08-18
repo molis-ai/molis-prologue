@@ -92,6 +92,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-012-L` 已验收：Domain 按 §4.3 已写死 tag 复算 `guardDigest`。`targetFingerprint` 原样绑定。不消费 token，不发网。不得把 012 / 010 / 008 整页标 ready。不得占用 `012-G`。
 
+`WO-ITEM-03-012-M` 已验收：Domain 按 §4.3 已写死 tag 复算 `dispatchFingerprint`。`dispatchFenceRef` 只校验形。不查 fence 表，不发网。不得把 012 / 010 / 008 整页标 ready。不得占用 `012-G`。
+
 `WO-ITEM-03-010-F` 已验收：010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。[`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。
 
 `WO-ITEM-03-010-G` 已验收：010-D 后再整把 010-F。一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。

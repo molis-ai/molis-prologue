@@ -1562,7 +1562,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-040 dispatchFingerprint 公式（012-M）
 
-`WO-ITEM-03-012-M` 冻 Domain `computeModelNetworkDispatchFingerprintV1`：按 012.md §4.3 已写死 tag `prologue-model-network-dispatch-v1\0` 与 FRAME 链复算 `dispatchFingerprint`。`dispatchFenceRef` 只校验 ExactRef 形。不实现 fence 产品。不发网。
+`WO-ITEM-03-012-M` 已验收 Domain `computeModelNetworkDispatchFingerprintV1`：按 012.md §4.3 已写死 tag `prologue-model-network-dispatch-v1\0` 与 FRAME 链复算 `dispatchFingerprint`。`dispatchFenceRef` 只校验 ExactRef 形。不实现 fence 产品。不发网。已关闭 `BLOCK-03-012-07` dispatchFingerprint 公式半边。
 
 - **Surface：** `packages/sdk/src/model/domain/network-dispatch-fingerprint.ts#computeModelNetworkDispatchFingerprintV1`。无 public export。
 - **输入 / 输出：** 5 键闭集 → `{schemaVersion:1,dispatchFingerprint}`。
