@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M1` |
 | 覆盖 | `createStrategyCoreGateProjectionV1`：profile 校验 + receipt 核验 + 槽投影。**不覆盖** `inputDigest` / 015 整页 / 01-014 |
 | 已完成前置 | `WO-ITEM-01-015-B` `done/accepted` |
-| 直接后继 | 01-015 整页 / 01-014 / 07-009 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-01-015-D`](./WO-ITEM-01-015-D.md) 已冻 `ready/ready`。01-015 整页 / 01-014 / 07-009 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 015-B receipt + CTR-010 规则 9；vendor copy=`0` |
 
 ## 0. Blockers

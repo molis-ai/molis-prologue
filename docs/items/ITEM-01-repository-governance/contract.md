@@ -1398,7 +1398,7 @@ registry/resolver 按以下唯一规则工作：
 6. selected descriptor 必须 available，且 `minimum ready module ∪ descriptor.requiredModules` 在 current `RuntimeCapabilityTruthReceipt` 全为 `ready`。否则只在其 frozen fallback 声明包含 `preflight_unavailable`、fallback available、同 slot、required modules ready 时选择一次 `declared_fallback`；否则该 slot进入 unavailable且不执行。额外 ready module不能激活未选择 descriptor。
 7. `execution_failure` fallback 不在 resolution 时提前执行；receipt 只冻结 primary/fallback exact refs与 error allowlist。Runtime 仅在 primary Attempt 返回 allowlist 内 exact stable code时创建一次 linked fallback Attempt；timeout/cancel/unknown effect、未列 code、fallback 再失败均不得继续 fallback或解析 latest。
 8. requested 恰好九行并按 closed slot order；effective 与 unavailable 是其无交叠严格分区。`fingerprint = SHA256(UTF8("prologue-strategy-resolution-v1\0" + canonicalReceiptJsonWithoutRefAndFingerprint))`；`ref={kind:"strategy-resolution",id:"sr_" + fingerprint hex,revision:1}`。input 绑定 `runtimeInstanceId`、exact runRef、registryDigest、capabilityTruthDigest、source/descriptor/fallback 与 hardBoundaryDigest；output deep-copy/deep-freeze且无 caller alias。
-9. `createStrategyCoreGateInput` 只接受 schema-valid、`status=frozen`、`profileId=runtime-1.0-core` 的 Core Profile及已验证 receipt；按 slot order投影 effective/unavailable并绑定 profile file digest。它不读取/输出 Full Matrix allowlist，也不改变 registry；profile不符返回 `STRATEGY_PROFILE_SCOPE_MISMATCH`。
+9. `createStrategyCoreGateInput` 只接受 schema-valid、`status=frozen`、`profileId=runtime-1.0-core` 的 Core Profile及已验证 receipt；按 slot order投影 effective/unavailable并绑定 profile file digest。`inputDigest = SHA256(UTF8("prologue-strategy-core-gate-v1\0" + canonicalGateJsonWithoutInputDigest))`；canonical 键序为 `schemaVersion, gateProfile, coreProfileDigest, strategyResolutionFingerprint, effectiveSlots, unavailableSlots`，与 `StrategyCoreGateInput` 声明序去掉 `inputDigest` 相同；编码复用规则 4/8 同一 house canonical JSON。它不读取/输出 Full Matrix allowlist，也不改变 registry；profile不符返回 `STRATEGY_PROFILE_SCOPE_MISMATCH`。015-C 投影半边不含此键。
 
 trusted 验收测试 使用以下 pure seams：
 
@@ -1577,6 +1577,16 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 - **稳定错误：** `STRATEGY_REGISTRY_INVALID`、`STRATEGY_PROFILE_SCOPE_MISMATCH`、`CORE_RELEASE_PROFILE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-01-017`。不要冻 015 整页。
 - **版本：** `1`。`inputDigest` / 015 整页进入本切片为 breaking。
+
+### CTR-ITEM-01-024 Strategy Core gate inputDigest（015-D）
+
+`WO-ITEM-01-015-D` 冻 `createStrategyCoreGateInputV1`：先走已验收 015-C 投影，再按 CTR-ITEM-01-010 规则 9 写死公式绑定 `inputDigest`。不改 015-C 产品、不读 Full Matrix。
+
+- **Surface：** `packages/sdk/src/composition/strategy-core-gate-input.ts#createStrategyCoreGateInputV1`。无 public export。
+- **输入 / 输出：** `{receipt, coreProfile, coreProfileDigest}` → `StrategyCoreGateInput`（含 `inputDigest`）。
+- **稳定错误：** `STRATEGY_REGISTRY_INVALID`、`STRATEGY_PROFILE_SCOPE_MISMATCH`、`CORE_RELEASE_PROFILE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-01-018`。015-C 回归。不要冻 015 整页。
+- **版本：** `1`。改 tag / 预像键序 / 015 整页进入本切片为 breaking。
 
 ## 错误与安全上下文
 
