@@ -258,7 +258,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-018 Verification persist（010-B）
 
-`WO-ITEM-08-010-B` 待验收 Application `persistAgentVerificationV1`：010-A 后再 AtomicStore CAS。不 Host verifier。不 evidence。
+`WO-ITEM-08-010-B` 已验收 Application `persistAgentVerificationV1`：010-A 后再 AtomicStore CAS。不 Host verifier。不 evidence。
 
 - **Surface：** `packages/sdk/src/agent/application/verification-ledger.ts#persistAgentVerificationV1`。无 public export。
 - **输入 / 输出：** store + runRef + command + facts + key → `{ record, runRef, storeRevision }`。

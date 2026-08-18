@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-010` 切片 `08-010-B` / `CTR-ITEM-08-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Application `persistAgentVerificationV1`：010-A → AtomicStore CAS。**不覆盖** Host verifier、evidence、loop、010 整页 |
 | 已完成前置 | `WO-ITEM-08-010-A` / `002` / `006-B` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 010 / 004 整页 | **out of scope** |
 
 本页关闭 010 leftover 的 **单条 verification record 可 durable 半边**。010 整页仍缺 Host verifier。
+
+**最终验收：`ACCEPT`。** focused 5/5；010-A 回归 11/11；`ARCHITECTURE_VALID`。010 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -114,4 +116,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。010 / 004 整页保持 blocked。
+页首已 `ready / done`。010 / 004 整页保持 blocked。
