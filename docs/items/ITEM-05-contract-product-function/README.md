@@ -183,6 +183,7 @@
 | 8ATTEST | [WO-ITEM-05-008-ATTEST](./work-orders/WO-ITEM-05-008-ATTEST.md) | `ready` | `done` |
 | 8ADMIT | [WO-ITEM-05-008-ADMIT](./work-orders/WO-ITEM-05-008-ADMIT.md) | `ready` | `done` |
 | 8APPLY | [WO-ITEM-05-008-APPLY](./work-orders/WO-ITEM-05-008-APPLY.md) | `ready` | `done` |
+| 8BOUND | [WO-ITEM-05-008-BOUND](./work-orders/WO-ITEM-05-008-BOUND.md) | `ready` | `ready` |
 | 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
@@ -499,6 +500,8 @@
 `WO-ITEM-05-008-ADMIT` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 execute-intent 编译消费半边。PEEK 后再注入 010-J compile。focused 7/7，ATTEST 12/12，010-J 5/5，010-I 7/7。一次 compile 交出 `phase=execute`，digest 与七键原样。无 `execute()`。不 persist `profileRef`。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-008-APPLY` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方写入与 execute-intent 编译可由 SEAL 一次 persist 收口半边。ATTEST 后再 ADMIT。focused 7/7，ADMIT 7/7，ATTEST 12/12，010-J 5/5，010-I 7/7。SEAL 一次 persist 交出 `phase=execute`。无 `execute()`。不 persist `profileRef`。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
+
+`WO-ITEM-05-008-BOUND` 设计已冻 `ready / ready`：APPLY 后再 004-AP。SEAL 一次 persist 写出 durable `run.executeIntent`。无 `execute()`。不 persist `profileRef`。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 
 `WO-ITEM-05-007-V` 已 `ready / done / accepted`：Application `checkDeadline`（无 callContext，一次已有 004-T 三键）。focused 5/5，007-U 回归 5/5，`git diff --check` 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-05-042`。不 persist total。不得把 007 整页标 ready，不得占用 `FX-ITEM-05-015`。
 

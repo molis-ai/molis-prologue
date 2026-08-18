@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `recordProductFunctionExecuteIntent`：`prompt_persisted` 上一次 CAS 追加 `record-product-function-execute-intent`，inspect 投影 `run.executeIntent`。**不覆盖** Host execute、三态、`mark-dispatched`、008 整页 |
 | 已完成前置 | `WO-ITEM-04-004-AN` / `WO-ITEM-03-010-K` / `WO-ITEM-05-008-APPLY` `done/accepted` |
-| 直接后继 | 008 消费本页必须等本页 **accepted**。04-011 / 007 / 008 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 004-AO / 012-G / 010-H |
+| 直接后继 | [`WO-ITEM-05-008-BOUND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BOUND.md) 已冻 `ready/ready`。04-011 / 007 / 008 / 03-010 / 03-012 整页仍 blocked。不得把它们标 ready。不要冻 Host execute / 004-AO / 012-G / 010-H |
 | 迁移分类 | `适配复用` 004-AN after-record + 010-K 五键闭集；vendor copy=`0` |
 
 ## 0. Blockers
