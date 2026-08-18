@@ -83,6 +83,8 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-K` 交付 authorized `begin-dispatch` CAS。`fenceRef` 是 citation。004-H 对 after 行是 `reconcile`。不 inspect Host fence。
 
+`WO-ITEM-10-004-L` 交付 dispatching settle-succeeded/failed CAS。`effectReceiptRef` 是 citation。004-H 对 after 行是 `local-replay`。不 inspect Host。
+
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 
 `WO-ITEM-10-005-A` 已交付 exact-ref get + 10-001 projector。不回显正文。不 public facade。10-005 / 10-004 整页仍 blocked。
