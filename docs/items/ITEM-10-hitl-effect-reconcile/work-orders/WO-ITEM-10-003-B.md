@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-003` 切片 `10-003-B` / `CTR-ITEM-10-028` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `compilePrepareEffectInputV1`：信封 + 002-A `inputHash`。**不覆盖** identity、request、Grant、fence、10-003 整页 |
 | 已完成前置 | `WO-ITEM-10-001` `done`；`WO-ITEM-10-002-A` `done` |
@@ -23,6 +23,8 @@
 | `04` 10-003 / 10-002 / 12-005 / 03-012 整页 | **out of scope** |
 
 本页关闭 10-003 的 **prepare 信封消费 002-A 半边**。identity / service 仍开。
+
+**最终验收：`ACCEPT`。** focused 8/8；002-A 回归 6/6；10-001 回归 263/263；`ARCHITECTURE_VALID`。10-003 整页仍 `incomplete/blocked`。不得占用 `FX-ITEM-10-002`。
 
 ## 1. 功能与目标
 
@@ -115,4 +117,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。10-003 / 10-002 整页保持 blocked。
+页首已 `ready / done`。10-003 / 10-002 整页保持 blocked。

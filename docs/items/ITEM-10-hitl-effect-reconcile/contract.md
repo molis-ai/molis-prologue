@@ -270,7 +270,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-028 prepare 信封 + inputHash（003-B）
 
-`WO-ITEM-10-003-B` 编译 CTR-004 `PrepareEffectInput` 闭集，只调已验收 `computeEffectCanonicalInputHashV1` 出 `inputHash`。`permissionSnapshotRef` 只验形。不吐 `policyRequestFingerprint`。不算 identity/request。不组装 EffectRecord。
+`WO-ITEM-10-003-B` 已验收：编译 CTR-004 `PrepareEffectInput` 闭集，只调已验收 `computeEffectCanonicalInputHashV1` 出 `inputHash`。`permissionSnapshotRef` 只验形。不吐 `policyRequestFingerprint`。不算 identity/request。不组装 EffectRecord。
 
 - **Surface：** `packages/sdk/src/agent/domain/prepare-effect-input.ts#compilePrepareEffectInputV1`。无 public export。
 - **输入 / 输出：** 9 键或 10 键闭集 → 冻结信封 + `inputHash`（不回显 `canonicalInput`）。
