@@ -23,7 +23,7 @@
 | 6 | [WO-ITEM-08-006](./work-orders/WO-ITEM-08-006.md) | `incomplete` | `blocked` |
 | 6A | [WO-ITEM-08-006-A](./work-orders/WO-ITEM-08-006-A.md) | `ready` | `done` |
 | 6B | [WO-ITEM-08-006-B](./work-orders/WO-ITEM-08-006-B.md) | `ready` | `done` |
-| 6C | [WO-ITEM-08-006-C](./work-orders/WO-ITEM-08-006-C.md) | `ready` | `ready` |
+| 6C | [WO-ITEM-08-006-C](./work-orders/WO-ITEM-08-006-C.md) | `ready` | `done` |
 | 7 | [WO-ITEM-08-007](./work-orders/WO-ITEM-08-007.md) | `incomplete` | `blocked` |
 | 7A | [WO-ITEM-08-007-A](./work-orders/WO-ITEM-08-007-A.md) | `ready` | `done` |
 | 7B | [WO-ITEM-08-007-B](./work-orders/WO-ITEM-08-007-B.md) | `ready` | `done` |
@@ -51,7 +51,7 @@ WO-ITEM-08-003 已 `ready / done / accepted`：`continueAgentRunV1` 消费 001 `
 
 `WO-ITEM-08-006-B` 已 `ready / done / accepted`：Application `persistAgentBudgetV1`（第二 Atomic kind CAS）。focused 15/15，006-A 回归 10/10，002 回归 16/16，`ARCHITECTURE_VALID`。replay 原样交出 lastCommand.accounting。不改 002 codec。不 loop。fixture `FX-ITEM-08-003`。不得把 006 / 004 整页标 ready。
 
-`WO-ITEM-08-006-C` 已 `ready / ready`：budget exact-ref get。不 list。不 loop。不得把 006 / 004 整页标 ready。
+`WO-ITEM-08-006-C` 已 `ready / done / accepted`：Application `getAgentBudgetV1`（exact runRef → 006-B ledger）。focused 6/6，006-B 回归 15/15，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-018`。不得把 006 / 004 整页或 loop 标 ready。
 
 `WO-ITEM-08-007-A` 已 `ready / done / accepted`：纯 Domain `projectAgentEventV1`（§5 闭集，无 pending / public / cursor）。focused 9/9，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。`pending` 与 forbidden `text` 拒绝。fixture `FX-ITEM-08-011`。不得把 007 整页或 004 / 10-002 标 ready。
 

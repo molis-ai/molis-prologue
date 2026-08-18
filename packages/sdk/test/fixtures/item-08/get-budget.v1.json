@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-018",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "get-after-reserve",
+      "operation": "get-budget",
+      "input": {
+        "seed": "reserve",
+        "runId": "run.b.get",
+        "key": "budget:get"
+      },
+      "expected": {
+        "status": "ok",
+        "accounting": "settled",
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "missing",
+      "operation": "get-budget",
+      "input": {
+        "seed": "none",
+        "runId": "run.b.miss",
+        "runRef": { "kind": "agent-run", "id": "run.b.miss", "revision": 1 }
+      },
+      "expected": {
+        "status": "error",
+        "code": "BUDGET_NOT_FOUND",
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "get-budget",
+      "input": {
+        "seed": "none",
+        "extra": true,
+        "runId": "run.b.x",
+        "runRef": { "kind": "agent-run", "id": "run.b.x", "revision": 1 }
+      },
+      "expected": {
+        "status": "error",
+        "code": "BUDGET_INVALID",
+        "getCalls": 0
+      }
+    }
+  ]
+}

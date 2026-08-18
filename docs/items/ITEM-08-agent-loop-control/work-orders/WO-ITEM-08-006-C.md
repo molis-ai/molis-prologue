@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-006` 切片 `08-006-C` / `CTR-ITEM-08-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `getAgentBudgetV1`：exact runRef → ledger。**不覆盖** loop、list、006 整页 |
 | 已完成前置 | `WO-ITEM-08-006-B` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 006 / 004 整页 | **out of scope** |
 
 本页关闭 006 leftover 的 **exact-ref get 半边**。006 整页仍缺 loop。
+
+**最终验收：`ACCEPT`。** focused 6/6；006-B 回归 15/15；`ARCHITECTURE_VALID`。006 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -112,4 +114,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。006 整页保持 blocked。
+页首已 `ready / done`。006 整页保持 blocked。
