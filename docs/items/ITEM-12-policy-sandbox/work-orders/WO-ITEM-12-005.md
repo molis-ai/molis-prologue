@@ -1,6 +1,6 @@
 # WO-ITEM-12-005 Host Sandbox Lease Readiness Audit
 
-> 本文件是本 Work Order 的唯一技术需求书。Current-byte audit 已把已知边界、候选最小切片和真实前置写清，但四个 authority/source seam 尚未全部由各自 owner 接受，因此仍不可开发整页。独立切片 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 已验收：只编译 §4.1 apply 五键信封。独立切片 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 已验收：只编译 revoke 三键 + 收窄 assert 五键。独立切片 [`WO-ITEM-12-005-C`](./WO-ITEM-12-005-C.md) 已验收 Host-private lease 表 + private `assert_active` 半边；不挂 `lib.rs`，不改 34/11。**表半边已抽完，不得再切同构表。** lease **产品接线**已由独立切片 [`WO-ITEM-12-005-D`](./WO-ITEM-12-005-D.md) 领取并落地 02-016 §4.3；本页页首仍 `incomplete/blocked`，**不得把本页标 ready。**
+> 本文件是本 Work Order 的唯一技术需求书。Current-byte audit 已把已知边界、候选最小切片和真实前置写清，但四个 authority/source seam 尚未全部由各自 owner 接受，因此仍不可开发整页。独立切片 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 已验收：只编译 §4.1 apply 五键信封。独立切片 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 已验收：只编译 revoke 三键 + 收窄 assert 五键。独立切片 [`WO-ITEM-12-005-C`](./WO-ITEM-12-005-C.md) 已验收 Host-private lease 表 + private `assert_active` 半边；不挂 `lib.rs`，不改 34/11。**表半边已抽完，不得再切同构表。** lease **产品接线**已由独立切片 [`WO-ITEM-12-005-D`](./WO-ITEM-12-005-D.md) 领取并落地 02-016 §4.3。**2026-08-19 leftover 否决新建 `WO-ITEM-12-005-E`**（字母 E 空闲；不要用 G）：per-touch / same-command assert 不是可独立观察的零 touch 半边。本页页首仍 `incomplete/blocked`，**不得把本页标 ready。**
 
 | 项目 | 值 |
 |---|---|
@@ -15,7 +15,7 @@
 
 候选最小结果是一个 internal `HostSandboxPort`：真实 Host 诚实报告当前可证明的sandbox boundary，按 Runtime identity、authorized root、mode和capability digest签发最多5分钟的ephemeral lease，并在每个native path/process/network touch中把lease、Policy、Effect、dispatch fence、canonical target与实际物理事实作为同一Host线性化检查。任一事实缺失、过期、revoked、改变或不可证明时，physical executor count必须为0。
 
-本次只完成readiness设计审计，不实现整页产品。apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 关闭。revoke / 收窄 assert Domain 半边已由 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 关闭。Host-private 表半边已由 [`WO-ITEM-12-005-C`](./WO-ITEM-12-005-C.md) 抽完并验收（不挂 `lib.rs`，34/11 不变）。**不得再切同构 Host-private 表。** lease 产品接线由 [`WO-ITEM-12-005-D`](./WO-ITEM-12-005-D.md) 领取 02-016 §4.3；本页页首仍不是 ready。当前输入仍不足以让整页 Host 产品安全签发 OS/same-command lease，所以本页不把候选 Port 冒充 frozen Contract，也不把`ExactRef` shape冒充执行权。
+本次只完成readiness设计审计，不实现整页产品。apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 关闭。revoke / 收窄 assert Domain 半边已由 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 关闭。Host-private 表半边已由 [`WO-ITEM-12-005-C`](./WO-ITEM-12-005-C.md) 抽完并验收（不挂 `lib.rs`，34/11 不变）。**不得再切同构 Host-private 表。** lease 产品接线已由 [`WO-ITEM-12-005-D`](./WO-ITEM-12-005-D.md) 领取 02-016 §4.3。**不得再领 §4.3，不得新建 005-E。** 本页页首仍不是 ready。当前输入仍不足以让整页 Host 产品安全签发 OS/same-command lease，所以本页不把候选 Port 冒充 frozen Contract，也不把`ExactRef` shape冒充执行权。
 
 ### 1.1 Adeptify窄调研结论
 
@@ -64,24 +64,32 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 | `BLOCK-12-005-01` Policy authority source已解除 | WO-ITEM-12-008现`ready/done/accepted`；exact20 source、Host进程私有authority、TTL/restart/idempotency/capacity与private active-assert均current | 无剩余动作；本WO只消费accepted Host-private assert seam，shape-only ref或caller object仍无authority |
 | `BLOCK-12-005-02` authorized root authority已解除 | WO-ITEM-13-001现`ready/done/accepted`；union22自动门、fresh review及真实selected/cancel Gate4均通过，20/7 root authority source current | 无剩余动作；本WO只消费accepted opaque root grant/inspect/revoke seam，file/process后续仍消费本WO |
 | `BLOCK-12-005-03` Host transport/topology登记半边 | **registration half closed**（WO-ITEM-02-016 `ready/ready`）：已冻 `host-sandbox@1`、四 command/method、`prologue-host:host-sandbox`、internal `createTauriHostSandboxPort`、与 default16/root4/receipt3/relation4/file-read4 disjoint。产品半边领取权 = [`005-D`](./WO-ITEM-12-005-D.md) | 04 已关。**§4.3 唯一领取切片是 005-D**，不是本页。本页页首保持 `incomplete/blocked`，**不得领 §4.3**；不得用 Mock/JS sandbox 代替 Host lease |
-| `BLOCK-12-005-04` dispatch authority没有accepted source | [`003-A-E`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-E.md) 表 + private assert；[`003-A-F`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-F.md) 三 JS command / 34/11。003-A 整页仍开。same-command 可调 `DispatchFenceState.assert_active` | **closed**（源 + 产品）。12-005 整页仍 blocked：lease 产品接线未领，且不得用 03-012 倒逼 ready |
+| `BLOCK-12-005-04` dispatch authority没有accepted source | [`003-A-E`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-E.md) 表 + private assert；[`003-A-F`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-F.md) 三 JS command / 34/11。003-A 整页仍开。same-command 可调 `DispatchFenceState.assert_active` | **closed**（源 + 产品）。接线半边已由 005-D 关。12-005 整页仍 blocked：OS / same-command+touch / digest 预像仍开，且不得用 03-012 倒逼 ready |
 
-`BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。**apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 关闭**。**revoke / 收窄 assert Domain 半边已由 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 关闭**：不发明 digest，不写 `executorRef`。**Host-private 表 + private assert 半边已由 [`WO-ITEM-12-005-C`](./WO-ITEM-12-005-C.md) 抽完**：不改 `lib.rs` / 34/11。**不得再切同构表。** lease **产品接线**由 [`005-D`](./WO-ITEM-12-005-D.md) 领取，不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。`BLOCK-12-005-04` 已关。本WO保持`incomplete/blocked`。不得把本页标 ready。
+`BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。**apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 关闭**。**revoke / 收窄 assert Domain 半边已由 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 关闭**：不发明 digest，不写 `executorRef`。**Host-private 表 + private assert 半边已由 [`WO-ITEM-12-005-C`](./WO-ITEM-12-005-C.md) 抽完**。**不得再切同构表。** lease **产品接线**已由 [`005-D`](./WO-ITEM-12-005-D.md) 领取 02-016 §4.3。`BLOCK-12-005-04` 已关。本WO保持`incomplete/blocked`。不得把本页标 ready。
 
-### 3.2 2026-08-19 leftover：表半边已抽完；§4.3 唯一领取切片 = 005-D
+### 3.2 2026-08-19 leftover：否决 005-E（per-touch / same-command assert）
 
-表半边已经抽完：005-A/B Domain 信封已验收；005-C Host-private lease 表 + private `assert_active` 已验收，不挂 `lib.rs` / `HostState`。`BLOCK-12-005-01`～`04` 均已关（04 = fence **产品**）。**禁止新建 Host-private 表切片，不得再开与 005-C 同构的第二张表。** 同构表再切一次不会让 ACL 或 OS/same-command 变成可实现 Contract。
+字母 **`E` 空闲**。本轮只核对 leftover 的 per-touch / same-command assert：**不建 `WO-ITEM-12-005-E`。不要用 `G`。** 不得把 12-005 / 03-012 / 03-010 / 05-008 / 13-004 整页标 ready。不得再切同构 Host-private 表。不得再领 02-016 §4.3。不得发明 `expectedCapabilityDigest` 预像、origin/path 进 JS、OS `sandbox-exec`。不得开放写 / 命令 / 网络 Tool touch。不得改 012-S～V 产品。不得抢 [`WO-ITEM-03-012-W`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-W.md) 的 Host IP 表。
 
-01～04 已关，但本页页首仍不是 ready：OS adapter / same-command touch / digest 预像仍开。**[`WO-ITEM-12-005-D`](./WO-ITEM-12-005-D.md) 是 02-016 §4.3 的唯一领取切片**（4 command 故 17 路径）。整页 `ready/ready` 仍禁止，本页不得自行领取 §4.3。外国 owner 现况如下；本页只记录，不发明 execute / digest / origin / path，不占用 `FX-ITEM-12-003` / `FX-ITEM-03-022` / `012-G`。
+**已关半边（不是本轮新切片）：** 005-A apply Domain；005-B revoke + 收窄 Domain assert；005-C 表 + `pub(crate) assert_active`；005-D 四 command 接线。`BLOCK-12-005-01`～`04` 均已关。
+
+**为何不能冻 005-E：**
+
+1. **过薄。** `SandboxLeaseState.assert_active` 已在 crate 内可被同一 native command 连调；005-D `handle(..., "assert")` 已把 JS 五键解到该函数。再冻「同一 command 内复验 lease N 次、仍 0 touch」只是复包 005-C/D，没有新的独立可观察产品行为。CommandGuard / touch-slot / 把两份已冻信封拉链到一起，同样过薄。
+2. **真 leftover 不能在零 touch 下独立关闭。** §4.2 第 5～6 步要求：同一 native command 内权威读取 current PolicyReceipt、Effect revision、executor 与 dispatch fence，再读 lease/root/capability/revoke/expiry/epoch，**立刻**复验该 executor 拥有的物理事实（symlink / DNS / redirect / executable+argv）并 touch；assert 与 touch 之间不得回到 JS。这必须 `executorRef`、`targetFingerprint` 预像或 OS / live DNS / 写触点。本轮禁止发明这三项，也禁止发网。005-C 明确不得 `use` `dispatch_fence` / `policy_receipt` / `authorized_root`；lease+Policy+fence 组合归 13-004 / 03-012 的 consumer command，不是 12 侧再包一层 assert。
+3. **主链路写闸仍开。** 下一刀是 live write。005-D 只关「lease 产品不可达」。`BLOCK-13-004-02` 剩余是 13-004 未来 write command 在 same-command 内调用**已有** `assert_active` 再 atomic replace。12+13 写闸未关前不得开放 send。`BLOCK-03-012-02` 的 per-touch + 实际 executor 组合仍开；012-W 只冻单地址分类、不查 DNS，本页不抢该表。
 
 | 外国 owner | 当前缺口 | 与本页关系 | 本页动作 |
 |---|---|---|---|
-| ITEM-10 fence **产品**（003-A） | A-E 表 + A-F JS Port / 34/11 已验收。003-A 整页仍开（Grant / `executorRef` / 10-003 service） | **`BLOCK-12-005-04` 已关**。不再等 003-A 整页来关本页 04 | 不得把本页标 ready |
-| ITEM-02 sandbox **产品**接线（02-016 §4.3） | capability/command/ACL/factory 字面已冻；十七路径仍空。005-C 表不挂 `HostState` | **领取权 = 005-D**，不是本页页首 ready | 本页 **不得领 §4.3**；不得再切同构表冒充接线 |
-| ITEM-03 Host execute（03-012） | `execute` 仍不可达。`BLOCK-03-012-02` 等 lease **产品** + network target/DNS/per-touch；`BLOCK-03-012-03` 产品半边仍开；`BLOCK-03-012-08` ledger 仍开 | **后继 consumer。** 005-D 只解「lease 产品不可达」半边，**不解 `BLOCK-03-012-02` 整行** | **不得用 03-012 倒逼本页 ready**；不得冻 execute、不得占用 `012-G`、不得发明 origin/path |
-| ITEM-07 009 leftover | createRuntime 接线 / effort-sandbox 全序写不成闭集 I/O | 正交；不解本页 lease | 不得把 07-009 标 ready |
+| ITEM-10 fence **产品**（003-A） | A-E/A-F 已验收。003-A 整页仍开（Grant / `executorRef`） | 04 已关 | 不得把本页标 ready |
+| ITEM-02 sandbox 接线（02-016 §4.3） | 005-D 已领取十七路径 | 接线半边已关 | **不得再领 §4.3** |
+| ITEM-13 write（13-004） | same-command assert+touch 仍开；004-B `sandboxLeaseRef` 只是 kind | **后继 consumer。** 写闸未关 | 不得冻 touch；不得把 13-004 / 本页标 ready |
+| ITEM-03 execute（03-012） | 012-W 冻 IP 分类（不查 DNS）；per-touch + live send 仍开 | **后继。** 写闸未关前不得开放 send | 不得冻 execute / origin / path；不得占用 `012-G`；不得抢 012-W |
+| digest 预像 | `expectedCapabilityDigest` 无公式 | 本页继续原样绑定 | **不得发明预像** |
+| OS adapter | 005-D 诚实 `osAdapter="none"`；`prologue-sandbox` 不存在 | P1 / 整页 | 不得实现 `sandbox-exec` |
 
-依赖方向固定：`10-003-A 产品 → 005-D lease 接线 → 03-012 execute 仍另要 HTTP/ledger`。禁止倒过来用 03-012 或 07-009 逼本页 ready。`expectedCapabilityDigest` 预像仍无公式，本页继续不发明 digest。
+依赖方向固定：`005-D lease 接线 → 13-004 same-command assert+write → 之后才谈 03-012 send`。禁止倒过来用 send 或 07-009 逼本页 ready。整页 `ready/ready` 仍禁止。
 
 ## 4. 技术逻辑
 
@@ -239,14 +247,14 @@ Fixture IDs/types只是为了封闭未来验收面；外部owner尚未冻结的f
 
 ## 8. 失败与恢复
 
-当前失败恢复是“不开始整页产品实现”：任何实验source都不能反向冻结本页 Contract，应留在本页 allowlist 之外并由其 owner 处置。005-C 表半边已抽完；不得再按其姿势切第二张表。§4.3 只许 [`005-D`](./WO-ITEM-12-005-D.md) 领取。本页页首 `ready/ready` 前，本页不得领取 §4.3、创建 `crates/prologue-sandbox`、占用 `FX-ITEM-12-003` 或使用 Mock 证明 OS isolation。
+当前失败恢复是“不开始整页产品实现”：任何实验source都不能反向冻结本页 Contract，应留在本页 allowlist 之外并由其 owner 处置。005-C 表半边已抽完；不得再按其姿势切第二张表。§4.3 只许 [`005-D`](./WO-ITEM-12-005-D.md) 领取，且已领取。**不得新建 005-E。** 本页页首 `ready/ready` 前，本页不得再领 §4.3、创建 `crates/prologue-sandbox`、占用 `FX-ITEM-12-003` 或使用 Mock 证明 OS isolation。
 
 未来运行时：apply在OS setup前失败为zero lease；partial setup可证明清理完成才返回`SANDBOX_APPLY_FAILED`，不能证明则quarantine该boundary并返回`SANDBOX_CLEANUP_UNCERTAIN`。Host restart、root revision/capability digest/revocation epoch变化立即invalidates旧lease。Touch前失败不产生effect；touch后transport/crash未知不自动重放，交ITEM-10 reconcile。Rollback不能撤销已发生external effect，只能revoke未来使用并以new Effect重新evaluate/approve/fence。
 
 ## 9. 开工顺序
 
-1. ITEM-13 authorized-root/root guard与ITEM-12 PolicyReceipt authority均已accepted；ITEM-02 已用 WO-ITEM-02-016 冻结 sandbox IDs（登记半边），WO-ITEM-02-019 冻结 dispatch-fence IDs（登记半边）。`BLOCK-12-005-04` 已关。独立切片 [`005-C`](./WO-ITEM-12-005-C.md) 已关 Host-private 表半边。**不得再切同构表。** [`005-D`](./WO-ITEM-12-005-D.md) 是 §4.3 唯一领取切片。本页保持 `incomplete/blocked`。
-2. 本页页首仍须 `ready/ready` 后，设计owner才回到本页，以真实 OS/same-command symbols 替换剩余 candidate。**不得用 03-012 execute 缺口倒逼本步。** 005-D accepted 不解本步。
+1. ITEM-13 authorized-root/root guard与ITEM-12 PolicyReceipt authority均已accepted；ITEM-02 已用 WO-ITEM-02-016 冻结 sandbox IDs（登记半边），WO-ITEM-02-019 冻结 dispatch-fence IDs（登记半边）。`BLOCK-12-005-04` 已关。独立切片 [`005-C`](./WO-ITEM-12-005-C.md) 已关 Host-private 表半边。**不得再切同构表。** [`005-D`](./WO-ITEM-12-005-D.md) 是 §4.3 唯一领取切片且已领取。**leftover 否决 005-E。** 本页保持 `incomplete/blocked`。
+2. 本页页首仍须 `ready/ready` 后，设计owner才回到本页，以真实 OS/same-command+touch symbols 替换剩余 candidate。**不得用 03-012 execute 缺口倒逼本步。** 005-D accepted 不解本步。12+13 写闸未关前不得开放 send。
 3. 合格Runtime只能按最终本页实现一个最小lease/apply/assert/revoke vertical slice；不得顺手实现profile/public/Admin、approval UI/ledger reducer、ITEM-13 executor、network policy、hard-deny 或 03-012 Host execute。
 4. 任一owner seam仍缺失、final implementation必须修改未授权shared file、或same-command authority无法证明时保持blocked并回owner correction，不能以fixture/Mock/JS签名绕过。
 5. Handoff只报告changed paths、16/16 cases、8/8 mutants、direct gates、capability truth、migration=`全新实现`、无vendor copy及未决项；不生成artifact/evidence/checksum/manifest或模型绑定。

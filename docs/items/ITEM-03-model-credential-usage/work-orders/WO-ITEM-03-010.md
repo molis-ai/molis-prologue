@@ -16,7 +16,7 @@
 
 **不可开始开发。** `ResolvedModelInputV1` 已 accepted。仍缺 ITEM-14 Tool freeze 与 ACT-012 两阶段 transport，不能完成 dispatch。
 
-独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 已验收 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。独立切片 [`WO-ITEM-03-010-C`](./WO-ITEM-03-010-C.md) 已验收 timeout 三整数界。独立切片 [`WO-ITEM-03-010-D`](./WO-ITEM-03-010-D.md) 只编译 existing-attempt intent，不调 transport。独立切片 [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md) 注入 adapter.prepare 且 Provider effect=0。独立切片 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已验收：010-E 后再 012-H，一次 prepare 交出 `request + requestBodyDigest + profileRef`，`execute` 不可达。[`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。独立切片 [`WO-ITEM-03-010-G`](./WO-ITEM-03-010-G.md) 已验收：010-D 后再整把 010-F，一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`，`execute` 不可达。独立切片 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已验收：010-G 后再外层 012-H，一次 prepare 交出 `profile` 七键。字母跳过 `010-H`。独立切片 [`WO-ITEM-03-010-J`](./WO-ITEM-03-010-J.md) 已验收：只编译 existing-attempt execute-intent 闭集。独立切片 [`WO-ITEM-03-010-K`](./WO-ITEM-03-010-K.md) 已验收：绑定 timeout 三界与 Attempt 身份。[`WO-ITEM-05-008-ADMIT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ADMIT.md) 已验收：008 注入 010-J。[`WO-ITEM-04-004-AP`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已验收：五键 durable。[`WO-ITEM-05-008-BOUND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BOUND.md) / [`WO-ITEM-05-008-READ`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-READ.md) 已验收：008 persist + Operation-ref 核验。**JS execute-intent 半边已停。本轮不冻新字母切片。本页仍 `incomplete/blocked`，不得标 ready。**
+独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 已验收 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。独立切片 [`WO-ITEM-03-010-C`](./WO-ITEM-03-010-C.md) 已验收 timeout 三整数界。独立切片 [`WO-ITEM-03-010-D`](./WO-ITEM-03-010-D.md) 只编译 existing-attempt intent，不调 transport。独立切片 [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md) 注入 adapter.prepare 且 Provider effect=0。独立切片 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已验收：010-E 后再 012-H，一次 prepare 交出 `request + requestBodyDigest + profileRef`，`execute` 不可达。[`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。独立切片 [`WO-ITEM-03-010-G`](./WO-ITEM-03-010-G.md) 已验收：010-D 后再整把 010-F，一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`，`execute` 不可达。独立切片 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已验收：010-G 后再外层 012-H，一次 prepare 交出 `profile` 七键。字母跳过 `010-H`。独立切片 [`WO-ITEM-03-010-J`](./WO-ITEM-03-010-J.md) 已验收：只编译 existing-attempt execute-intent 闭集。独立切片 [`WO-ITEM-03-010-K`](./WO-ITEM-03-010-K.md) 已验收：绑定 timeout 三界与 Attempt 身份。[`WO-ITEM-05-008-ADMIT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ADMIT.md) 已验收：008 注入 010-J。[`WO-ITEM-04-004-AP`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已验收：五键 durable。[`WO-ITEM-05-008-BOUND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BOUND.md) / [`WO-ITEM-05-008-READ`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-READ.md) 已验收：008 persist + Operation-ref 核验。[`012-V`](./WO-ITEM-03-012-V.md) 已关 execute → consume+ambiguous，仍 `SEND_CLOSED`。**JS execute-intent 半边已停。012-V 不解 `05` / `07`。本轮不冻新字母切片。本页仍 `incomplete/blocked`，不得标 ready。**
 
 ### 0.1 已关闭（本页不再当作开工缺口）
 
@@ -37,32 +37,38 @@
 |---|---|---|---|
 | `BLOCK-03-010-04` | **关闭。** `WO-ITEM-03-009` `done/accepted`（`4783a9f`）。本页只消费 `ResolvedModelInputV1` / fingerprints / batch guard | ITEM-03 ACT-009 | 不重做 resolve；不读 body |
 | `BLOCK-03-010-05` | 非空 `ModelToolDefinition[]` 无 Runtime-scoped freeze/use guard/delete-vs-fence producer，无法证明 `MODEL_TOOL_DEFINITION_STALE`。空 definitions 由本页第 4.3 节关闭，不等待 ITEM-14 | **剩余唯一 owner = ITEM-14 + ITEM-06 freeze**。本页只投影 | 冻结 metadata-only `FrozenModelToolBundleV1` 或 byte-equivalent：exact ref/revision/name/description/schema fingerprint/snapshot digest/use guard。本页不读 Tool repository。见本节 leftover |
-| `BLOCK-03-010-07` | 现有 `ModelNetworkHostPort.dispatch(): AsyncIterable` 仍是一阶段，不能区分 `known_not_dispatched` / `dispatched` / `unknown`；ITEM-12 / Host network / ACT-012 无 producer | **剩余唯一 owner = ACT-012 + ITEM-12 / ITEM-02 Host**（`012-01` / `012-03` 产品 / `012-04` / `012-08` + `12-005`）。本页只消费 | **prepare 消费半边已由 `WO-ITEM-03-010-F` 关闭**。**execute-intent 编译半边已由 `WO-ITEM-03-010-J` 关闭**。**execute-intent 绑定半边已由 `WO-ITEM-03-010-K` 关闭**。**五键 durable 半边已由 `WO-ITEM-04-004-AP` 关闭**。**008 persist / Operation-ref 核验半边已由 `WO-ITEM-05-008-BOUND` / `READ` 关闭**。`execute` 三态仍归上述 owner；`execute` 只在 `markDispatched(applied)` 之后。JS execute-intent 半边已停。见本节 leftover。scripted double 不能声称真实 network |
+| `BLOCK-03-010-07` | 现有 `ModelNetworkHostPort.dispatch(): AsyncIterable` 仍是一阶段，不能区分 `known_not_dispatched` / `dispatched` / `unknown`；ITEM-12 / Host network / ACT-012 无 producer | **剩余唯一 owner = ACT-012 + ITEM-12 / ITEM-02 Host**（`012-01` / `012-03` 产品 / `012-04` / `012-08` + `12-005`）。本页只消费 | **prepare 消费半边已由 `WO-ITEM-03-010-F` 关闭**。**execute-intent 编译半边已由 `WO-ITEM-03-010-J` 关闭**。**execute-intent 绑定半边已由 `WO-ITEM-03-010-K` 关闭**。**五键 durable 半边已由 `WO-ITEM-04-004-AP` 关闭**。**008 persist / Operation-ref 核验半边已由 `WO-ITEM-05-008-BOUND` / `READ` 关闭**。**execute → consume+ambiguous 半边已由 [`012-V`](./WO-ITEM-03-012-V.md) 关闭**（仍 `SEND_CLOSED`；`dispatching_ambiguous` 不是本页三态）。`execute` 三态 / sink / live write / `12-005` per-touch 仍归上述 owner；`execute` 只在 `markDispatched(applied)` 之后。JS execute-intent 半边已停。见本节 leftover。scripted double 不能声称真实 network |
 
 `04` 已关。解锁顺序：先关闭 `05/07` 的真实 producer，两项全部 accepted 后才可把设计状态改为 `ready`。执行还必须等待这些 producer 实现 accepted。不得把 008 已拒绝的 `recordGuardDigest` / Policy-on-receipt 或 ITEM-04 已否定的 `beginAttempt` 当作解锁条件。
 
-### 0.3 2026-08-19 leftover：不能再切 JS 半边
+### 0.3 2026-08-19 leftover：012-V 之后仍不能再切 JS 半边
 
-**本轮禁止新建字母切片。** 不冻 `010-L`（下一空字母；本轮不建该页）。不得占用 `010-H` / `012-G` / `004-AO`。不得再拆 008 航海词孪生。不得在本页建 Host-private 表。
+**本轮禁止新建字母切片。** 不冻 `010-L`（下一空字母；本轮不建该页）。不得占用 `010-H` / `012-G` / `004-AO`。不得再拆 008 航海词孪生。不得在本页建 Host-private 表。不得让 JS `execute()` 可达外呼。不得把 `WO-ITEM-03-010` / `WO-ITEM-03-012` / `WO-ITEM-05-008` / `WO-ITEM-04-011` / `WO-ITEM-12-005` 整页标 ready。
 
-010-A～K（跳过 H）已关 options / effort / timeout / existing-attempt / prepare / execute-intent compile+bind。JS execute-intent 半边（编译 / 绑定 / durable / Operation-ref 核验）已停。本页不再拥有可独立观察、且能关 `05` 或 `07` 的 JS leftover。
+[`012-V`](./WO-ITEM-03-012-V.md) 已 `ready/done`：八键 execute + `claim_dispatch` + `promote_dispatch_ambiguous` 后仍 `MODEL_NETWORK_SEND_CLOSED`；inspect=`dispatching_ambiguous`；token `consumed=1`。**这不解本页 `05` / `07`，也不授权冻新切片。** `dispatching_ambiguous` + 0 request byte 不是本页三态 `known_not_dispatched | dispatched | unknown`。
 
-对下一刀 JS 半边逐项否决：
+010-A～K（跳过 H）已关 options / effort / timeout / existing-attempt / prepare / execute-intent compile+bind。JS execute-intent 半边（编译 / 绑定 / durable / Operation-ref 核验）已停。本页仍没有可独立观察、能关 `05` 或 `07`、且不解 Host send 的 leftover。
 
-1. **再编译 / 再绑定 / 再装配 execute-intent：** 010-J/K 已交出闭集 + 两 ref + 三 timeout。再切 assemble / re-export / factory 是单个纯函数微 WO，解不开 `05` / `07`。
-2. **008 再包一层航海词孪生：** ADMIT/APPLY/BOUND/READ 已消费 010-J/K 与 durable 五键。再切下一航海词只是 008 编排镜像，不解 Host execute。
-3. **本页 Host-private 表或让 JS `execute()` 可达：** `execute` 不可达。进程内 latch/Map/AtomicStore 行不能区分三态，且与 012 leftover 否决的 `012-R` 同形。Host-private 表归 ACT-012，本页禁止新建。
-4. **`markDispatched` 后调 execute / sink / 三态：** leftover 的剩余唯一 owner 是 ACT-012 + ITEM-12 / ITEM-02 Host。本页只消费，不能在 JS 里伪造 `known_not_dispatched` / `dispatched` / `unknown`。
+对下一刀逐项否决：
+
+1. **再编译 / 再绑定 / 再装配 execute-intent 或补 `useTokenRef`：** 010-J/K 已交出闭集 + 两 ref + 三 timeout。把 012-V 第八键编进 010 是单个纯函数微 WO，解不开 `05` / `07`，也不解 live write。
+2. **008 再包一层航海词孪生：** ADMIT/APPLY/BOUND/READ 已消费 010-J/K 与 durable 五键。再包 012-V `SEND_CLOSED` 只是 008 编排镜像，不是 Host execute / transport / sink / 三态。
+3. **本页 Host-private 表或让 JS `execute()` 可达外呼：** 010 的 `execute()` 仍不可达。012-V 的 Host handler 可达但 0 request byte。进程内 latch/Map/AtomicStore 行不能区分三态，且与否决的 `012-R` 同形。Host-private 表归 ACT-012，本页禁止新建。
+4. **`markDispatched` 后调 execute / sink / 三态：** leftover 的剩余唯一 owner 仍是 ACT-012 + ITEM-12 / ITEM-02 Host。本页只消费，不能在 JS 里把 `dispatching_ambiguous` 伪造成本页三态。
 5. **非空 Tool freeze 投影：** 空 definitions 已由 010-A / §4.3 关。`FrozenModelToolBundleV1` 的剩余唯一 owner 是 ITEM-14 + ITEM-06 freeze；本页只投影。再切 Domain classify 不产生 Runtime-scoped freeze/use guard/delete-vs-fence。
+6. **消费 012-W IP 分类：** 012-W 是 Host-only 分类半边，无 JS export。006 把 IP 表归 Host。本页再切 Domain 孪生不解 `07`。
 
-仍开、不得借本页标 ready：
+012-V 之后仍缺、不得借本页标 ready：
 
 | leftover | 剩余唯一 owner | 本页角色 |
 |---|---|---|
 | `BLOCK-03-010-05` `FrozenModelToolBundleV1` | ITEM-14 + ITEM-06 freeze | 只投影；不读 Tool repository |
-| `BLOCK-03-010-07` Host execute 三态 | ACT-012 + ITEM-12 / ITEM-02（`012-01` / `012-03` 产品 / `012-04` / `012-08` + `12-005`） | 只消费；不实现真实 Host |
+| `BLOCK-03-010-07` Host execute 三态 `known_not_dispatched \| dispatched \| unknown` | ACT-012 + ITEM-12 / ITEM-02（`012-01` / `012-04` live write / `012-08` after-dispatch cancel + `12-005` per-touch） | 只消费；012-V 的 `dispatching_ambiguous` + `SEND_CLOSED` 不是本页三态 |
+| live write / DNS / TLS / HTTP | ACT-012 `012-04`（012-T 只关 fail-closed；012-W 只关分类） | 不发网 |
+| output sink / ResultResource / terminal | `BLOCK-05-008-13` + ACT-011/013/014；本页 `08` 已关「不发明 incremental writer」 | 不新建 sink |
+| `12-005` per-touch | ITEM-12 ACT-005：005-D 只关 lease 产品「不可达」；OS / same-command / per-touch 仍开 | 不倒逼 12-005 ready；不领 §4.3 |
 
-**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 `WO-ITEM-03-010` / `WO-ITEM-03-012` / `WO-ITEM-05-008` 整页标 ready。
+**本页仍 `incomplete/blocked`，不得标 ready。**
 
 ## 1. 功能与目标
 
