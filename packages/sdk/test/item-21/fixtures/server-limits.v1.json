@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-21-015",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "lower-bounds",
+      "operation": "server-limits",
+      "input": {
+        "messageBytes": 1024,
+        "schemaBytes": 1024,
+        "timeoutMs": 100
+      },
+      "expected": {
+        "status": "ok",
+        "messageBytes": 1024,
+        "schemaBytes": 1024,
+        "timeoutMs": 100
+      }
+    },
+    {
+      "id": "message-bytes-max",
+      "operation": "server-limits",
+      "input": {
+        "messageBytes": 8388608,
+        "schemaBytes": 1024,
+        "timeoutMs": 100
+      },
+      "expected": {
+        "status": "ok",
+        "messageBytes": 8388608,
+        "schemaBytes": 1024,
+        "timeoutMs": 100
+      }
+    },
+    {
+      "id": "message-bytes-over",
+      "operation": "server-limits",
+      "input": {
+        "messageBytes": 8388609,
+        "schemaBytes": 1024,
+        "timeoutMs": 100
+      },
+      "expected": {
+        "status": "error",
+        "code": "MCP_INVALID_CONFIG"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "server-limits",
+      "input": {
+        "messageBytes": 1024,
+        "schemaBytes": 1024,
+        "timeoutMs": 100,
+        "resourceBytes": 1024
+      },
+      "expected": {
+        "status": "error",
+        "code": "MCP_INVALID_CONFIG"
+      }
+    }
+  ]
+}

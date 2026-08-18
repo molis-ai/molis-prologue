@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyMcpContentTrustV1`：闭集 `{ trust }`。**不覆盖** resources/prompts I/O、001-A 整页 |
 | 已完成前置 | `WO-ITEM-21-001-C`～`001-E` `done/accepted`。本刀不调用它们 |
-| 直接后继 | [`WO-ITEM-21-001-G`](./WO-ITEM-21-001-G.md) 已冻 `ready/ready`。001-A / 001-B 整页仍 blocked。不得把 21-001-A / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-21-001-G`](./WO-ITEM-21-001-G.md) 已 `done`。001-A / 001-B 整页仍 blocked。不得把 21-001-A / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
 | 迁移分类 | `全新实现` MCP content trust 分类；vendor copy=`0` |
 
 ## 0. Blockers

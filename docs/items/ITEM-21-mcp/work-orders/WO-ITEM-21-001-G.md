@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-21` / `ACT-ITEM-21-001` 切片 `21-001-G` / `CTR-ITEM-21-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMcpServerLimitsV1`：闭集 `{ messageBytes, schemaBytes, timeoutMs }`。**不覆盖** 001-A snapshot、001-B resources、autoAllow |
 | 已完成前置 | `WO-ITEM-21-001-C`～`001-F` `done/accepted`。本刀不调用它们 |
@@ -23,6 +23,8 @@
 | `04` 21-001-A / 001-B / 10-002 / 12-005 / 13-004 / 08-004 整页 | **out of scope** |
 
 本页关闭 001 leftover 的 **server-config limits 三键半边**。001-A / 001-B 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 7/7；001-F 回归 7/7；`ARCHITECTURE_VALID`。001-A / 001-B 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -113,4 +115,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001-A / 001-B 整页保持 blocked。
+页首已 `ready / done`。001-A / 001-B 整页保持 blocked。
