@@ -46,7 +46,7 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 
 `WO-ITEM-07-009-E` 已验收：`chosenLayer=runtime|default` 时 refinement clip 成 off。start/character 仍走 009-C deny。不得把 009 整页标 ready。
 
-`WO-ITEM-07-009-F` 已冻 `ready/ready`：Application 把 009-B→009-E 收成 receipt 片段。`on` 写 `strategy:"standard"`，`off` 省略。不查 live registry。不得把 009 整页标 ready。
+`WO-ITEM-07-009-F` 已验收：Application 把 009-B→009-E 收成 receipt 片段。`on` 写 `strategy:"standard"`，`off` 省略。不查 live registry。不得把 009 整页标 ready。
 
 ## 3. Failure, concurrency and recovery rules
 

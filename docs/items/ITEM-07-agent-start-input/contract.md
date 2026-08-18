@@ -1111,7 +1111,7 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 
 ### CTR-ITEM-07-016 Execution-profile receipt fragment（009-F）
 
-`WO-ITEM-07-009-F` 冻 Application `resolveExecutionProfileReceiptV1`：009-B merge 后再 009-E clip，投影 `AgentExecutionResolutionReceipt` 片段。`strategy` 只允许已写死 `"standard"`。不查 live registry。不 persist。不发明 `strategyResolutionRef`。
+`WO-ITEM-07-009-F` 已验收 Application `resolveExecutionProfileReceiptV1`：009-B merge 后再 009-E clip，投影 `AgentExecutionResolutionReceipt` 片段。`strategy` 只允许已写死 `"standard"`。不查 live registry。不 persist。不发明 `strategyResolutionRef`。已关闭 `BLOCK-07-009-03` receipt 名投影半边。
 
 - **Surface：** `packages/sdk/src/agent/application/resolve-execution-profile.ts#resolveExecutionProfileReceiptV1`。无 public export。
 - **输入 / 输出：** `{runtime, chosenLayer, character?, start?, parent?, host?, policy?, strategy?}` → `{schemaVersion:1, preset, modelReasoningEffort, sandboxMode, refinement, profileFingerprint, strategy?}`。`strategy` 仅 `refinement=on` 时出现且恒 `"standard"`。
