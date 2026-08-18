@@ -10,6 +10,8 @@
 
 `WO-ITEM-16-001-E` 已验收：checkpoint record persist。不 Host。不 rewind。不得把 001 整页标 ready。
 
+`WO-ITEM-16-001-F` 待验收：rewind record persist。不 Host。不 per-file。不得把 001 整页标 ready。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

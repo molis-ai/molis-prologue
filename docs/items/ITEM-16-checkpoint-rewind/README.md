@@ -20,6 +20,7 @@
 | 1C | [WO-ITEM-16-001-C](./work-orders/WO-ITEM-16-001-C.md) | `ready` | `done` |
 | 1D | [WO-ITEM-16-001-D](./work-orders/WO-ITEM-16-001-D.md) | `ready` | `done` |
 | 1E | [WO-ITEM-16-001-E](./work-orders/WO-ITEM-16-001-E.md) | `ready` | `done` |
+| 1F | [WO-ITEM-16-001-F](./work-orders/WO-ITEM-16-001-F.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -43,3 +44,5 @@
 `WO-ITEM-16-001-D` 已 `ready / done / accepted`：纯 Domain `classifyCheckpointReasonV1`（`before_mutation|after_batch|manual`）。focused 8/8，001-C 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-16-010`。不得把 001 整页或 13-004 / 10-002 / 12-005 标 ready。
 
 `WO-ITEM-16-001-E` 已 `ready / done / accepted`：Application `persistCheckpointV1`（001-B → AtomicStore CAS）。focused 5/5，001-B 回归 9/9，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-011`。不得把 001 整页或 rewind/Host 标 ready。
+
+`WO-ITEM-16-001-F` 已 `ready / ready`：rewind record AtomicStore CAS。不 Host。不 per-file。不得把 001 整页标 ready。

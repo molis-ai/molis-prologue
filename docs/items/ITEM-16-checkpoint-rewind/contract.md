@@ -128,6 +128,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-011`。不要冻 001 整页。
 - **版本：** `1`。Host / rewind / 001 整页进入本切片为 breaking。
 
+### CTR-ITEM-16-017 Rewind record persist（001-F）
+
+`WO-ITEM-16-001-F` 待验收 Application `persistRewindV1`：001-C 后再 AtomicStore CAS。不 Host。不 per-file。
+
+- **Surface：** `packages/sdk/src/checkpoint/application/persist-rewind.ts#persistRewindV1`。无 public export。
+- **输入 / 输出：** store + owner + id + command + key → `{ record, rewindRef, storeRevision }`。
+- **稳定错误：** `REWIND_INPUT_INVALID`、`REWIND_INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`REWIND_STALE_REVISION`。
+- **Mock / 消费方：** focused `FX-ITEM-16-012`。不要冻 001 整页。
+- **版本：** `1`。Host / per-file / 001 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

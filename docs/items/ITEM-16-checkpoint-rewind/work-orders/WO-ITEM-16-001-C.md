@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `transitionRewindV1`：Rewind 六态。**不覆盖** Host bytes、per-file dispatch、ITEM-10 grant |
 | 已完成前置 | `WO-ITEM-16-001-A` / `001-B` `done/accepted`。CTR-ITEM-16-005 Rewind 六态已写明 |
-| 直接后继 | 001 整页 / 002 Host 仍 blocked。不得把 001 整页 / 13-004 / 10-002 / 12-005 标 ready |
+| 直接后继 | [`WO-ITEM-16-001-F`](./WO-ITEM-16-001-F.md)。001 整页 / 002 Host 仍 blocked。不得把 001 整页 / 13-004 / 10-002 / 12-005 标 ready |
 | 迁移分类 | `全新实现` 状态 reducer；vendor copy=`0` |
 
 ## 0. Blockers
