@@ -754,7 +754,13 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 ## CTR-ITEM-12-019 revoke / 收窄 assert 信封 Domain（005-B）
 
-`WO-ITEM-12-005-B` 页首 `ready/ready`：编译 revoke 三键与收窄 assert 五键。不发明 `expectedCapabilityDigest` 预像。不写 `executorRef`。不调 Host。详见 [`WO-ITEM-12-005-B`](./work-orders/WO-ITEM-12-005-B.md)。
+`WO-ITEM-12-005-B` 已验收：编译 revoke 三键与收窄 assert 五键。不发明 `expectedCapabilityDigest` 预像。不写 `executorRef`。不调 Host。
+
+- **Surface：** `packages/sdk/src/policy/domain/sandbox-lease-intent.ts`。无 public export。
+- **输入 / 输出：** revoke `{schemaVersion,ref,idempotencyKey}`；assert `{schemaVersion,policyReceiptRef,effectRef,effectRevision,dispatchFenceRef}`。
+- **稳定错误：** `SANDBOX_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-12-015`。不要冻 12-005 整页。
+- **版本：** `1`。`executorRef` / digest 公式 / Host lease 进入本切片为 breaking。
 
 ## CTR-ITEM-12-010 Versioning
 

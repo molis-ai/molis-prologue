@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-12` / `ACT-ITEM-12-005` 切片 `12-005-B` / `CTR-ITEM-12-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain 编译 revoke + 收窄 assert。**不覆盖** Host lease、02-016 接线、capabilities、lease snapshot、OS |
 | 已完成前置 | 005-A `done`；12-008 / 13-001 / 10-001 / 003-A-F `done` |
@@ -23,6 +23,8 @@
 | `04` 12-005 / 007 / 008 / 03-012 整页 | **out of scope** |
 
 本页关闭 12-005 的 **revoke 输入 + 收窄 assert 输入 Domain 半边**。不把 12-005 标 ready。
+
+**最终验收：`ACCEPT`。** focused 10/10；005-A 回归 8/8；`ARCHITECTURE_VALID`。12-005 / 007 / 008 / 03-012 整页仍 blocked。
 
 ## 1. 功能与目标
 
@@ -132,5 +134,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready/ready`。12-005 整页保持 blocked。
-2. 先写两份 compile，再写 fixture + 005-A 回归。
+页首已 `ready / done`。12-005 整页保持 blocked。

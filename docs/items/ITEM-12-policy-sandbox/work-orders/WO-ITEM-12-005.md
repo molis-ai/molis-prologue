@@ -1,6 +1,6 @@
 # WO-ITEM-12-005 Host Sandbox Lease Readiness Audit
 
-> 本文件是本 Work Order 的唯一技术需求书。Current-byte audit 已把已知边界、候选最小切片和真实前置写清，但四个 authority/source seam 尚未全部由各自 owner 接受，因此仍不可开发整页。独立切片 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 已验收：只编译 §4.1 apply 五键信封。独立切片 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 页首 `ready/ready`：只编译 revoke 三键 + 收窄 assert 五键。**不得把本页标 ready。**
+> 本文件是本 Work Order 的唯一技术需求书。Current-byte audit 已把已知边界、候选最小切片和真实前置写清，但四个 authority/source seam 尚未全部由各自 owner 接受，因此仍不可开发整页。独立切片 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 已验收：只编译 §4.1 apply 五键信封。独立切片 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 已验收：只编译 revoke 三键 + 收窄 assert 五键。**不得把本页标 ready。**
 
 | 项目 | 值 |
 |---|---|
@@ -66,7 +66,7 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 | `BLOCK-12-005-03` Host transport/topology登记半边 | **registration half closed**（WO-ITEM-02-016 `ready/ready`）：已冻 `host-sandbox@1`、四 command/method、`prologue-host:host-sandbox`、internal `createTauriHostSandboxPort`、与 default16/root4/receipt3/relation4/file-read4 disjoint。产品 allowlist 空；lease/assert/touch 仍归本页 | 本页只有 `BLOCK-12-005-04` 也关闭且页首 `ready/ready` 后，才可领取 02-016 §4.3 一次产品接线。不得把本页标 ready；不得用 Mock/JS sandbox 代替 Host lease |
 | `BLOCK-12-005-04` dispatch authority没有accepted source | [`003-A-E`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-E.md) 表 + private assert；[`003-A-F`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-F.md) 三 JS command / 34/11。003-A 整页仍开。same-command 可调 `DispatchFenceState.assert_active` | **closed**（源 + 产品）。12-005 整页仍 blocked：lease 产品接线未领 02-016 |
 
-`BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。**apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 关闭**。**revoke / 收窄 assert Domain 半边由 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 领取**：不发明 digest，不写 `executorRef`。剩余 lease 产品半边不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。`BLOCK-12-005-04` 已关。02-016 产品接线未领前，本WO保持`incomplete/blocked`。不得把本页标 ready。
+`BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。**apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 关闭**。**revoke / 收窄 assert Domain 半边已由 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 关闭**：不发明 digest，不写 `executorRef`。剩余 lease 产品半边不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。`BLOCK-12-005-04` 已关。02-016 产品接线未领前，本WO保持`incomplete/blocked`。不得把本页标 ready。
 
 ### 3.2 2026-08-18 leftover：Host-execute / lease 外国 owner
 
