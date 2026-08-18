@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-017",
+  "contractVersion": 1,
+  "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "otherDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "rootId": "root-1"
+}
