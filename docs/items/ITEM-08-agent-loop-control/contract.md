@@ -266,6 +266,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-016`。不要冻 010 整页。
 - **版本：** `1`。Host verifier / evidence / 010 整页进入本切片为 breaking。
 
+### CTR-ITEM-08-019 Verification get by exact run ref（010-C）
+
+`WO-ITEM-08-010-C` 待验收 Application `getAgentVerificationV1`：exact runRef 读回 010-B record。不 list。不 Host verifier。
+
+- **Surface：** `packages/sdk/src/agent/application/get-verification.ts#getAgentVerificationV1`。无 public export。
+- **输入 / 输出：** store + owner + exact runRef → `{ record, runRef, storeRevision }`。
+- **稳定错误：** `VERIFICATION_INPUT_INVALID`、`VERIFICATION_NOT_FOUND`。不发 `RUN_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-08-017`。不要冻 010 整页。
+- **版本：** `1`。Host verifier / list / 010 整页进入本切片为 breaking。
+
 ### CTR-ITEM-08-016 Budget ledger persist（006-B）
 
 `WO-ITEM-08-006-B` 已交付 `persistAgentBudgetV1`：第二 Atomic kind 的 reserve/commit/release CAS。不实现 loop 或 03-017。

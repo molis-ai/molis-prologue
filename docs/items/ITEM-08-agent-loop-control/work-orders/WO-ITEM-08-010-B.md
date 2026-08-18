@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Application `persistAgentVerificationV1`：010-A → AtomicStore CAS。**不覆盖** Host verifier、evidence、loop、010 整页 |
 | 已完成前置 | `WO-ITEM-08-010-A` / `002` / `006-B` `done/accepted` |
-| 直接后继 | 010 / 004 整页仍 blocked。不得把 08-004 / 10-002 标 ready |
+| 直接后继 | [`WO-ITEM-08-010-C`](./WO-ITEM-08-010-C.md)。010 / 004 整页仍 blocked。不得把 08-004 / 10-002 标 ready |
 | 迁移分类 | `适配复用` 010-A reducer + 006-B persist 姿势；vendor copy=`0` |
 
 ## 0. Blockers
