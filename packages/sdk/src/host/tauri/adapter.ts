@@ -63,6 +63,7 @@ const COMMAND_BY_CAPABILITY = Object.freeze({
   "clock.monotonic@1": "plugin:prologue-host|clock_sample_v1",
   "dispatch-fence@1": "plugin:prologue-host|dispatch_fence_issue_v1",
   "file-read@1": "plugin:prologue-host|file_list_v1",
+  "host-sandbox@1": "plugin:prologue-host|host_sandbox_apply_v1",
   "permission-snapshot-relation@1": "plugin:prologue-host|permission_snapshot_publish_v1",
   "policy-receipt@1": "plugin:prologue-host|policy_receipt_issue_v1",
   "storage.atomic@1": "plugin:prologue-host|atomic_commit_v1",
@@ -105,6 +106,10 @@ const COMMANDS = Object.freeze({
   dispatchFenceInspect: "plugin:prologue-host|dispatch_fence_inspect_v1",
   dispatchFenceIssue: "plugin:prologue-host|dispatch_fence_issue_v1",
   dispatchFenceRevoke: "plugin:prologue-host|dispatch_fence_revoke_v1",
+  hostSandboxApply: "plugin:prologue-host|host_sandbox_apply_v1",
+  hostSandboxAssert: "plugin:prologue-host|host_sandbox_assert_v1",
+  hostSandboxCapabilities: "plugin:prologue-host|host_sandbox_capabilities_v1",
+  hostSandboxRevoke: "plugin:prologue-host|host_sandbox_revoke_v1",
 });
 
 type TauriHostFactoryDependencies = Readonly<{

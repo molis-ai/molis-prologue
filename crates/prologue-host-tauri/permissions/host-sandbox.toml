@@ -1,0 +1,9 @@
+[[set]]
+identifier = "host-sandbox"
+description = "Explicit host-sandbox capabilities/apply/assert/revoke commands"
+permissions = [
+  "allow-host-sandbox-capabilities-v1",
+  "allow-host-sandbox-apply-v1",
+  "allow-host-sandbox-assert-v1",
+  "allow-host-sandbox-revoke-v1",
+]

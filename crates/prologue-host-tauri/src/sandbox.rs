@@ -1,8 +1,8 @@
 //! Process-private sandbox-lease table. AtomicStore rows and
 //! shape-valid refs have no authority.
 //!
-//! This module is compiled into focused tests via `#[path]`. It is not
-//! registered on `HostState` or as a Tauri command.
+//! `handle` is the product command entry. OS adapter / same-command
+//! touch remain out of scope.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -100,14 +100,12 @@ impl SandboxLeaseState {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn bind_transport(&self, transport_id: &str, authority: SandboxAuthority) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.transports.insert(transport_id.to_owned(), authority);
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn authority_for(
         &self,
         transport_id: &str,
@@ -284,6 +282,38 @@ impl SandboxLeaseState {
     }
 }
 
+pub(crate) fn handle(
+    state: &SandboxLeaseState,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+    now_ms: Result<u64, SandboxFault>,
+) -> Result<Value, SandboxFault> {
+    let authority = state.authority_for(transport_id)?;
+    let now_ms = now_ms?;
+    match operation {
+        "capabilities" => {
+            decode_capabilities(payload)?;
+            Ok(capabilities_snapshot())
+        }
+        "apply" => state.apply(&authority, payload, now_ms),
+        "assert" => {
+            let request = decode_assert(payload)?;
+            state.assert_active(
+                &authority,
+                &request.lease_id,
+                &request.root_id,
+                request.root_revision,
+                &request.mode,
+                &request.digest,
+                now_ms,
+            )
+        }
+        "revoke" => state.revoke(&authority, payload, now_ms),
+        _ => Err(SandboxFault::new("SANDBOX_PROTOCOL_INVALID")),
+    }
+}
+
 struct ApplyFacts {
     binding: LeaseBinding,
     idempotency_key: String,
@@ -292,6 +322,14 @@ struct ApplyFacts {
 struct RevokeRequest {
     ref_id: String,
     idempotency_key: String,
+}
+
+struct AssertRequest {
+    lease_id: String,
+    root_id: String,
+    root_revision: u32,
+    mode: String,
+    digest: String,
 }
 
 fn promote(row: &mut LeaseRow, now_ms: u64) {
@@ -326,6 +364,18 @@ fn snapshot(row: &LeaseRow) -> Value {
         "status".to_owned(),
         Value::String(row.status.as_str().to_owned()),
     );
+    Value::Object(output)
+}
+
+fn capabilities_snapshot() -> Value {
+    let mut output = Map::new();
+    output.insert("schemaVersion".to_owned(), Value::from(1));
+    output.insert(
+        "hostSandboxVersion".to_owned(),
+        Value::String("host-sandbox-v1".to_owned()),
+    );
+    output.insert("osAdapter".to_owned(), Value::String("none".to_owned()));
+    output.insert("provenBoundaries".to_owned(), Value::Array(Vec::new()));
     Value::Object(output)
 }
 
@@ -534,6 +584,47 @@ fn decode_inspect(payload: &Value) -> Result<String, SandboxFault> {
         return Err(SandboxFault::new("SANDBOX_INPUT_INVALID"));
     }
     decode_lease_ref(body.get("ref"))
+}
+
+fn decode_capabilities(payload: &Value) -> Result<(), SandboxFault> {
+    let body = exact(payload, &["schemaVersion"])?;
+    if body.get("schemaVersion") != Some(&Value::from(1)) {
+        return Err(SandboxFault::new("SANDBOX_INPUT_INVALID"));
+    }
+    Ok(())
+}
+
+fn decode_assert(payload: &Value) -> Result<AssertRequest, SandboxFault> {
+    let body = exact(
+        payload,
+        &[
+            "schemaVersion",
+            "ref",
+            "rootRef",
+            "mode",
+            "expectedCapabilityDigest",
+        ],
+    )?;
+    if body.get("schemaVersion") != Some(&Value::from(1)) {
+        return Err(SandboxFault::new("SANDBOX_INPUT_INVALID"));
+    }
+    let lease_id = decode_lease_ref(body.get("ref"))?;
+    let (root_id, root_revision) = decode_root_ref(body.get("rootRef"))?;
+    let mode = text(body.get("mode"))?;
+    if !is_mode(mode) {
+        return Err(SandboxFault::new("SANDBOX_INPUT_INVALID"));
+    }
+    let digest = text(body.get("expectedCapabilityDigest"))?;
+    if !is_digest(digest) {
+        return Err(SandboxFault::new("SANDBOX_INPUT_INVALID"));
+    }
+    Ok(AssertRequest {
+        lease_id,
+        root_id,
+        root_revision,
+        mode: mode.to_owned(),
+        digest: digest.to_owned(),
+    })
 }
 
 fn decode_revoke(payload: &Value) -> Result<RevokeRequest, SandboxFault> {

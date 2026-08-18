@@ -264,6 +264,10 @@ async function runTauriCase(row: ClockFixtureCase): Promise<void> {
     dispatchFenceInspect: unavailable,
     dispatchFenceIssue: unavailable,
     dispatchFenceRevoke: unavailable,
+    hostSandboxApply: unavailable,
+    hostSandboxAssert: unavailable,
+    hostSandboxCapabilities: unavailable,
+    hostSandboxRevoke: unavailable,
   });
   const host = createTauriHostFactory(Object.freeze({
     createBridge: () => bridge,

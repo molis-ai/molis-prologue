@@ -11,6 +11,7 @@ mod model_network;
 mod permission_snapshot_relation;
 mod policy_receipt;
 mod root_guard;
+mod sandbox;
 mod secure_content;
 
 use std::{fs, sync::Mutex};
@@ -51,6 +52,7 @@ use self::{
     handshake::HandshakeState,
     model_network::ModelNetworkState,
     policy_receipt::PolicyReceiptState,
+    sandbox::SandboxLeaseState,
     secure_content::{
         KeychainVault, aad_digest, owner_digest, provision_fingerprint, provision_material,
         secure_reference, write_material,
@@ -65,6 +67,7 @@ pub(crate) struct HostState {
     pub(crate) roots: AuthorizedRootState,
     pub(crate) policy_receipts: PolicyReceiptState,
     pub(crate) dispatch_fences: DispatchFenceState,
+    pub(crate) sandbox: SandboxLeaseState,
     pub(crate) model_network: ModelNetworkState,
     pub(crate) files: files::FileReadState,
 }
@@ -82,6 +85,7 @@ impl HostState {
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
             dispatch_fences: DispatchFenceState::new(),
+            sandbox: SandboxLeaseState::new(),
             model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
         })
@@ -98,6 +102,7 @@ impl HostState {
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
             dispatch_fences: DispatchFenceState::new(),
+            sandbox: SandboxLeaseState::new(),
             model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
         })
@@ -196,6 +201,10 @@ where
             dispatch_fence_inspect_v1,
             dispatch_fence_issue_v1,
             dispatch_fence_revoke_v1,
+            host_sandbox_apply_v1,
+            host_sandbox_assert_v1,
+            host_sandbox_capabilities_v1,
+            host_sandbox_revoke_v1,
         ])
         .build()
 }
@@ -361,6 +370,14 @@ fn handshake_v1<R: tauri::Runtime>(
         state.dispatch_fences.bind_transport(
             webview.label(),
             dispatch_fence::FenceAuthority {
+                owner_digest: attested_owner.clone(),
+                runtime_instance: runtime_instance_id.to_owned(),
+                host_instance_epoch: host_epoch.clone(),
+            },
+        );
+        state.sandbox.bind_transport(
+            webview.label(),
+            sandbox::SandboxAuthority {
                 owner_digest: attested_owner.clone(),
                 runtime_instance: runtime_instance_id.to_owned(),
                 host_instance_epoch: host_epoch.clone(),
@@ -716,6 +733,58 @@ fn dispatch_fence_revoke_v1<R: tauri::Runtime>(
     )
 }
 
+#[tauri::command]
+fn host_sandbox_apply_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_sandbox(&state, webview.label(), &payload, "apply"),
+    )
+}
+
+#[tauri::command]
+fn host_sandbox_assert_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_sandbox(&state, webview.label(), &payload, "assert"),
+    )
+}
+
+#[tauri::command]
+fn host_sandbox_capabilities_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_sandbox(&state, webview.label(), &payload, "capabilities"),
+    )
+}
+
+#[tauri::command]
+fn host_sandbox_revoke_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_sandbox(&state, webview.label(), &payload, "revoke"),
+    )
+}
+
 fn command(schema_version: u8, outcome: Result<Value, WireFault>) -> Value {
     if schema_version != WIRE_SCHEMA_VERSION {
         err(WireFault::new("HOST_RESPONSE_INVALID"))
@@ -773,6 +842,14 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         | "FENCE_IDEMPOTENCY_CONFLICT" => ("never", "fix_input"),
         "FENCE_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
         "FENCE_UNAVAILABLE" | "FENCE_PROTOCOL_INVALID" => ("after_restart", "reopen_runtime"),
+        "SANDBOX_INPUT_INVALID"
+        | "SANDBOX_LEASE_NOT_FOUND"
+        | "SANDBOX_LEASE_EXPIRED"
+        | "SANDBOX_LEASE_REVOKED"
+        | "SANDBOX_ASSERT_MISMATCH"
+        | "SANDBOX_IDEMPOTENCY_CONFLICT" => ("never", "fix_input"),
+        "SANDBOX_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
+        "SANDBOX_UNAVAILABLE" | "SANDBOX_PROTOCOL_INVALID" => ("after_restart", "reopen_runtime"),
         "FILE_INPUT_INVALID" | "FILE_CURSOR_INVALID" => ("never", "fix_input"),
         "FILE_POLICY_DENIED" | "FILE_TOO_LARGE" | "PATH_OUTSIDE_ROOT" | "PATH_UNSUPPORTED_TYPE" => {
             ("never", "none")
@@ -836,6 +913,25 @@ fn receipt_fault(fault: policy_receipt::ReceiptFault) -> WireFault {
 
 fn fence_fault(fault: dispatch_fence::FenceFault) -> WireFault {
     WireFault::new(fault.code)
+}
+
+fn sandbox_fault(fault: sandbox::SandboxFault) -> WireFault {
+    WireFault::new(fault.code)
+}
+
+fn handle_sandbox(
+    state: &HostState,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+) -> Result<Value, WireFault> {
+    let now_ms = state
+        .clock
+        .sample()
+        .map(|reading| reading.monotonic_ms)
+        .map_err(|_| sandbox::SandboxFault::new("CLOCK_UNSAFE"));
+    sandbox::handle(&state.sandbox, transport_id, payload, operation, now_ms)
+        .map_err(sandbox_fault)
 }
 
 fn handle_dispatch_fence(

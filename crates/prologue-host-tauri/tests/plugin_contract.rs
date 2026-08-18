@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use prologue_host_contract::{
-    COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS, command_set, full_command_set,
-    sha256_digest,
+    CAPABILITY_COMMANDS, COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS, command_set,
+    full_command_set, sha256_digest,
 };
 use prologue_storage::StorageError;
 use serde_json::{Value, json};
@@ -85,7 +85,7 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
         .collect();
     assert_eq!(observed_permissions, expected_permissions);
     assert_eq!(observed_permissions.len(), 16);
-    assert_eq!(command_set().len(), 34);
+    assert_eq!(command_set().len(), 38);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     let root_toml = include_str!("../permissions/authorized-root.toml");
     let root_permissions: BTreeSet<String> = root_toml
@@ -200,15 +200,42 @@ fn plugin_acl_and_protocol_are_closed_and_root_is_explicit_only() {
     assert!(fence_permissions.is_disjoint(&receipt_permissions));
     assert!(fence_permissions.is_disjoint(&relation_permissions));
     assert!(fence_permissions.is_disjoint(&file_permissions));
-    assert_eq!(COMMAND_NAMES.len(), 34);
-    assert_eq!(command_set().len(), 34);
+    let sandbox_toml = include_str!("../permissions/host-sandbox.toml");
+    let sandbox_permissions: BTreeSet<String> = sandbox_toml
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix('"'))
+        .map(|line| line.trim_end_matches(',').trim_end_matches('"'))
+        .filter_map(|line| line.strip_prefix("allow-").map(ToOwned::to_owned))
+        .collect();
+    assert_eq!(
+        sandbox_permissions,
+        [
+            "host-sandbox-apply-v1",
+            "host-sandbox-assert-v1",
+            "host-sandbox-capabilities-v1",
+            "host-sandbox-revoke-v1"
+        ]
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+    );
+    assert!(sandbox_permissions.is_disjoint(&observed_permissions));
+    assert!(sandbox_permissions.is_disjoint(&root_permissions));
+    assert!(sandbox_permissions.is_disjoint(&receipt_permissions));
+    assert!(sandbox_permissions.is_disjoint(&relation_permissions));
+    assert!(sandbox_permissions.is_disjoint(&file_permissions));
+    assert!(sandbox_permissions.is_disjoint(&fence_permissions));
+    assert_eq!(COMMAND_NAMES.len(), 38);
+    assert_eq!(command_set().len(), 38);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 12);
     let _initializer = prologue_host_tauri::init::<tauri::test::MockRuntime>;
 }
 
 #[test]
 fn mutation_recovery_inspection_reuses_existing_command_topology() {
-    assert_eq!(COMMAND_NAMES.len(), 34);
-    assert_eq!(command_set().len(), 34);
+    assert_eq!(COMMAND_NAMES.len(), 38);
+    assert_eq!(command_set().len(), 38);
     assert_eq!(full_command_set(), FULL_COMMAND_IDS.into_iter().collect());
     assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
 
@@ -581,8 +608,8 @@ fn mutation_recovery_inspection_reuses_existing_command_topology() {
         Some(&json!("upgrade_host"))
     );
 
-    assert_eq!(COMMAND_NAMES.len(), 34);
-    assert_eq!(command_set().len(), 34);
+    assert_eq!(COMMAND_NAMES.len(), 38);
+    assert_eq!(command_set().len(), 38);
 }
 
 #[test]

@@ -152,8 +152,8 @@ fn assert_closed_snapshot(
 
 #[test]
 fn accepted_command_count_is_thirty_four() {
-    assert_eq!(COMMAND_NAMES.len(), 34);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 11);
+    assert_eq!(COMMAND_NAMES.len(), 38);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 12);
     assert!(
         !COMMAND_NAMES
             .iter()

@@ -37,6 +37,12 @@ const KNOWN_CAPABILITY_COMMANDS = Object.freeze({
     "plugin:prologue-host|file_list_v1",
     "plugin:prologue-host|file_read_text_v1",
   ]),
+  "host-sandbox@1": Object.freeze([
+    "plugin:prologue-host|host_sandbox_apply_v1",
+    "plugin:prologue-host|host_sandbox_assert_v1",
+    "plugin:prologue-host|host_sandbox_capabilities_v1",
+    "plugin:prologue-host|host_sandbox_revoke_v1",
+  ]),
   "permission-snapshot-relation@1": Object.freeze([
     "plugin:prologue-host|permission_rule_set_reference_inspect_v1",
     "plugin:prologue-host|permission_rule_set_tombstone_v1",

@@ -445,6 +445,54 @@
           "markdownDescription": "Denies the handshake_v1 command without any pre-configured scope."
         },
         {
+          "description": "Enables the host_sandbox_apply_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-host-sandbox-apply-v1",
+          "markdownDescription": "Enables the host_sandbox_apply_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the host_sandbox_apply_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-host-sandbox-apply-v1",
+          "markdownDescription": "Denies the host_sandbox_apply_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the host_sandbox_assert_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-host-sandbox-assert-v1",
+          "markdownDescription": "Enables the host_sandbox_assert_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the host_sandbox_assert_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-host-sandbox-assert-v1",
+          "markdownDescription": "Denies the host_sandbox_assert_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the host_sandbox_capabilities_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-host-sandbox-capabilities-v1",
+          "markdownDescription": "Enables the host_sandbox_capabilities_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the host_sandbox_capabilities_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-host-sandbox-capabilities-v1",
+          "markdownDescription": "Denies the host_sandbox_capabilities_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the host_sandbox_revoke_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-host-sandbox-revoke-v1",
+          "markdownDescription": "Enables the host_sandbox_revoke_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the host_sandbox_revoke_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-host-sandbox-revoke-v1",
+          "markdownDescription": "Denies the host_sandbox_revoke_v1 command without any pre-configured scope."
+        },
+        {
           "description": "Enables the journal_append_v1 command without any pre-configured scope.",
           "type": "string",
           "const": "allow-journal-append-v1",
@@ -725,6 +773,12 @@
           "type": "string",
           "const": "file-read",
           "markdownDescription": "Explicit file-read list/find/grep/readText commands\n#### This permission set includes:\n\n- `allow-file-find-v1`\n- `allow-file-grep-v1`\n- `allow-file-list-v1`\n- `allow-file-read-text-v1`"
+        },
+        {
+          "description": "Explicit host-sandbox capabilities/apply/assert/revoke commands\n#### This permission set includes:\n\n- `allow-host-sandbox-capabilities-v1`\n- `allow-host-sandbox-apply-v1`\n- `allow-host-sandbox-assert-v1`\n- `allow-host-sandbox-revoke-v1`",
+          "type": "string",
+          "const": "host-sandbox",
+          "markdownDescription": "Explicit host-sandbox capabilities/apply/assert/revoke commands\n#### This permission set includes:\n\n- `allow-host-sandbox-capabilities-v1`\n- `allow-host-sandbox-apply-v1`\n- `allow-host-sandbox-assert-v1`\n- `allow-host-sandbox-revoke-v1`"
         },
         {
           "description": "Explicit permission snapshot relation inspect/tombstone/get/publish commands\n#### This permission set includes:\n\n- `allow-permission-rule-set-reference-inspect-v1`\n- `allow-permission-rule-set-tombstone-v1`\n- `allow-permission-snapshot-get-v1`\n- `allow-permission-snapshot-publish-v1`",

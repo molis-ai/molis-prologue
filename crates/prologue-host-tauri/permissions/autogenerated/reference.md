@@ -335,6 +335,110 @@ Denies the handshake_v1 command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host:allow-host-sandbox-apply-v1`
+
+</td>
+<td>
+
+Enables the host_sandbox_apply_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-host-sandbox-apply-v1`
+
+</td>
+<td>
+
+Denies the host_sandbox_apply_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-host-sandbox-assert-v1`
+
+</td>
+<td>
+
+Enables the host_sandbox_assert_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-host-sandbox-assert-v1`
+
+</td>
+<td>
+
+Denies the host_sandbox_assert_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-host-sandbox-capabilities-v1`
+
+</td>
+<td>
+
+Enables the host_sandbox_capabilities_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-host-sandbox-capabilities-v1`
+
+</td>
+<td>
+
+Denies the host_sandbox_capabilities_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-host-sandbox-revoke-v1`
+
+</td>
+<td>
+
+Enables the host_sandbox_revoke_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-host-sandbox-revoke-v1`
+
+</td>
+<td>
+
+Denies the host_sandbox_revoke_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-journal-append-v1`
 
 </td>
@@ -939,6 +1043,19 @@ Explicit dispatch-fence issue/inspect/revoke commands
 <td>
 
 Explicit file-read list/find/grep/readText commands
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:host-sandbox`
+
+</td>
+<td>
+
+Explicit host-sandbox capabilities/apply/assert/revoke commands
 
 </td>
 </tr>

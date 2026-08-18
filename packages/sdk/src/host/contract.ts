@@ -6,8 +6,10 @@ import type {
 import type { AuthorizedRootPort } from "../agent/ports/authorized-root-port.js";
 import type { DispatchFencePort } from "../agent/ports/dispatch-fence-port.js";
 import type { PolicyReceiptPort } from "../policy/ports/policy-receipt-port.js";
+import type { HostSandboxPort } from "../policy/ports/host-sandbox-port.js";
 
 export type { DispatchFencePort };
+export type { HostSandboxPort };
 
 export type { ExactRef, OwnerScope } from "../kernel/identity.js";
 

@@ -18,6 +18,8 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-005-C` 冻结 Host-private lease 表 + private `assert_active`（CTR-ITEM-12-021）。不注册 JS command，不改 accepted 34/11，不领 02-016 §4.3。过期/revoked/mismatch 失败；成功只返回 bounded fact。CTR-ITEM-12-005 Port/OS/same-command 仍 candidate。12-005 整页仍 blocked。
 
+`WO-ITEM-12-005-D` 已落地 lease 产品接线（CTR-ITEM-12-023）：`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。JS 只见 ExactRef / bounded snapshot，无 path。capabilities 诚实 `osAdapter="none"`。产品测试拓扑 38/12；正式 accepted 投影待主 Session。不解 `BLOCK-03-012-02` 整行。12-005 整页仍 blocked。
+
 ### 1.1r ACT-ITEM-12-009-B snapshot content hash（已验收）
 
 `WO-ITEM-12-009-B` 已交付按 CTR-ITEM-12-011 已写死 frame 计算 content hash 与 `ref.id=hash`。不 issue，不 attach current，不关 `BLOCK-10-002-02`。12-009 / 10-002 整页仍 blocked。
@@ -147,7 +149,20 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 | `BEH-ITEM-12-071` | `restart()` 后 inspect 旧 ref | `SANDBOX_LEASE_NOT_FOUND`；行数 0 |
 | `BEH-ITEM-12-072` | authority mismatch、extra-key/`origin`/`path`/`execute` | mismatch=`SANDBOX_AUTHORITY_INVALID`；闭集破坏=`SANDBOX_INPUT_INVALID`；`COMMAND_NAMES.len()==34` |
 
-以下Host行仍是Item-level candidate behavior，不是可实现的frozen oracle。WO-005 整页 `incomplete/blocked`；005-C 只冻上表，不使 BEH-001～011 变成可实现 fixture。
+## ACT-ITEM-12-005-D lease 产品接线（切片冻结；整页仍 candidate）
+
+`WO-ITEM-12-005-D` 冻结下表。实现后 focused Port / plugin 必须逐项可观察。本表不是 OS / same-command oracle；BEH-ITEM-12-001～011 仍 candidate。
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-073` | Port apply 合法 `workspace_write`；extra-key | 九键 snapshot 无 path；extra-key invoke=0 且 `SANDBOX_INPUT_INVALID` |
+| `BEH-ITEM-12-074` | Port revoke 后 JS assert | `SANDBOX_LEASE_REVOKED` / `never` / `fix_input`；成功 fact=0 |
+| `BEH-ITEM-12-075` | JS assert 送 005-B Domain 五键或 `executorRef` | invoke=0；`SANDBOX_INPUT_INVALID` |
+| `BEH-ITEM-12-076` | capabilities | `osAdapter="none"` 且 `provenBoundaries=[]`；无 `inspect` 方法 |
+| `BEH-ITEM-12-077` | 仅 default16；显式 `prologue-host:host-sandbox` 且 advertised | 四 command 在 handler 前 deny；授权后可达且不自动获得 root/receipt/fence/file-read/touch；host-sandbox4 与 default16 等 pairwise disjoint |
+| `BEH-ITEM-12-078` | 本切片 accepted 后的拓扑 | `COMMAND_NAMES.len()==38`；capability 12；default16=16；12-005 整页仍 blocked |
+
+以下Host行仍是Item-level candidate behavior，不是可实现的frozen oracle。WO-005 整页 `incomplete/blocked`；005-C 只冻表，005-D 只冻接线，不使 BEH-001～011 变成可实现 fixture。
 
 | Behavior ID | 场景 | candidate验收结果 |
 |---|---|---|

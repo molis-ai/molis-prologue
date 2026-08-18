@@ -32,6 +32,7 @@
 | 9A | [WO-ITEM-12-005-A](./work-orders/WO-ITEM-12-005-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-12-005-B](./work-orders/WO-ITEM-12-005-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-12-005-C](./work-orders/WO-ITEM-12-005-C.md) | `ready` | `done` |
+| 9D | [WO-ITEM-12-005-D](./work-orders/WO-ITEM-12-005-D.md) | `ready` | `done` |
 | 9 | [WO-ITEM-12-005](./work-orders/WO-ITEM-12-005.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-12-006](./work-orders/WO-ITEM-12-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-12-007-A](./work-orders/WO-ITEM-12-007-A.md) | `incomplete` | `blocked` |
@@ -73,8 +74,12 @@ WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host
 
 `WO-ITEM-12-005-B` 已 `ready / done / accepted`：revoke 三键 + 收窄 assert 五键 Domain。focused 10/10，005-A 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-015`。不发明 digest，不写 `executorRef`，不领 02-016。不得把 12-005 / 007 / 008 / 03-012 整页标 ready。
 
-`WO-ITEM-12-005-C` 已 `ready / done / accepted`：Host-private lease 表 + private `assert_active`。focused Rust 8/8，`COMMAND_NAMES.len()==34`，`ARCHITECTURE_VALID`。不注册 JS command，不改 `lib.rs` / 34/11，不领 02-016 §4.3。fixture `FX-ITEM-12-017`。不得把 12-005 / 007 / 008 / 03-012 整页标 ready。
+`WO-ITEM-12-005-C` 已 `ready / done / accepted`：Host-private lease 表 + private `assert_active`。focused Rust 8/8，当时 `COMMAND_NAMES.len()==34`，`ARCHITECTURE_VALID`。不注册 JS command，不改 `lib.rs` / 34/11，不领 02-016 §4.3。fixture `FX-ITEM-12-017`。不得把 12-005 / 007 / 008 / 03-012 整页标 ready。
 
-WO-ITEM-12-005 已完成current-byte readiness审计，但诚实终态仍为`incomplete/blocked`，不能开发整页：authorized-root lifecycle与PolicyReceipt authority现均已accepted；WO-ITEM-02-016 已冻 sandbox capability/command/ACL/factory（`BLOCK-12-005-03` 登记半边）。apply 信封 Domain 半边已由 `WO-ITEM-12-005-A` 冻结。revoke / 收窄 assert Domain 半边已由 `WO-ITEM-12-005-B` 冻结。Host-private 表半边由 `WO-ITEM-12-005-C` 领取，仍不领 02-016 §4.3。`BLOCK-12-005-04` 已由 `10-003-A-E`（表 + private assert）与 `10-003-A-F`（JS Port / 34/11）关闭。lease 产品接线仍开。不得把本页标 ready，不得发明 execute / digest / origin / path，不得占用 `FX-ITEM-12-003` / `012-G`。
+`WO-ITEM-12-005-D` 已 `ready / done / accepted`：lease 产品接线。`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。focused TS 14/14，005-A/B 18/18，adapter 14/14，Rust 10/10，plugin 8/8，protocol 3/3，`ARCHITECTURE_VALID`。accepted 拓扑现为 **38/12**。`osAdapter="none"`，无 path，无 OS isolation。不解 `BLOCK-03-012-02` 整行。不得把 12-005 / 03-012 / 13-004 / 10-003 / 27-008 整页标 ready。
+
+`WO-ITEM-12-005-D` 已 `ready / done`：lease 产品接线。`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。02-016 §4.3 已领取并落地。产品测试拓扑 38/12；正式 accepted 投影待主 Session。fixture `FX-ITEM-12-019`。不得占用 `FX-ITEM-12-003` / `017`。不解 `BLOCK-03-012-02` 整行。12-005 / 03-012 / 13-004 / 10-003 / 27-008 整页仍 blocked。
+
+WO-ITEM-12-005 已完成current-byte readiness审计，但诚实终态仍为`incomplete/blocked`，不能开发整页：authorized-root lifecycle与PolicyReceipt authority现均已accepted；WO-ITEM-02-016 已冻 sandbox capability/command/ACL/factory（`BLOCK-12-005-03` 登记半边）。apply 信封 Domain 半边已由 `WO-ITEM-12-005-A` 冻结。revoke / 收窄 assert Domain 半边已由 `WO-ITEM-12-005-B` 冻结。Host-private 表半边由 `WO-ITEM-12-005-C` 领取。`BLOCK-12-005-04` 已由 `10-003-A-E`（表 + private assert）与 `10-003-A-F`（JS Port / 34/11）关闭。lease 产品接线由 `WO-ITEM-12-005-D` 领取 §4.3，整页仍 blocked（OS / same-command / digest 预像仍开）。不得把本页标 ready，不得发明 execute / digest / origin / path，不得占用 `FX-ITEM-12-003` / `012-G`。
 
 WO-ITEM-12-006的`ACT-ITEM-12-006-A` pure source已`done/accepted`：exact三文件交付`hard-deny-corpus-v1` domain-discriminated closed value、逐class normative semantics、guarantee-inclusive canonical digest、compile-time singleton current lookup（`sourceRef=null`）与descriptor-safe metadata query，给WO-009提供required version+digest。Process hard floor只保留current evidence支持的filesystem format、process amplification及明确no-shell eval bypass，普通inline code/recursive delete/remote pipe-to-shell不误标hard deny。最终focused `10/10`、accepted predecessor `82/82`、strict TypeScript与diff全绿；fresh Grok review发现的revoked Proxy `Array.isArray`泄漏已定点修复并通过最终相关门，Blocker/P1/P2=`0/0/0`。迁移分类=`借鉴`、vendor copy=`0`。`ACT-ITEM-12-006-B` Host integration仍`incomplete/blocked`：ITEM-13继续唯一拥有physical path truth，ITEM-03/Host继续拥有DNS/IP/redirect与transport，command executable/classifier也待owner冻结；只有owner证明class guarantee才可投影，catalog hit/null不是allow/deny或Host evidence。按JIT原则当前不创建空的006-B WO，exact facts、Host semantic digest与same-touch seam accepted后再登记。

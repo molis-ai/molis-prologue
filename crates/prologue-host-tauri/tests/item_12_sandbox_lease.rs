@@ -1,11 +1,21 @@
 use prologue_host_contract::{COMMAND_NAMES, sha256_digest};
 use serde_json::{Value, json};
+use tauri::{
+    WebviewWindowBuilder,
+    ipc::{CallbackFn, InvokeBody},
+    test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets},
+    webview::InvokeRequest,
+};
 
 #[allow(dead_code)]
 #[path = "../src/sandbox.rs"]
 mod sandbox;
 
-use sandbox::{SandboxAuthority, SandboxLeaseState};
+#[allow(dead_code)]
+#[path = "../src/lib.rs"]
+mod plugin_under_test;
+
+use sandbox::{SandboxAuthority, SandboxLeaseState, handle};
 
 fn authority() -> SandboxAuthority {
     SandboxAuthority {
@@ -38,9 +48,12 @@ fn lease_id(snapshot: &Value) -> String {
 }
 
 #[test]
-fn accepted_command_count_is_thirty_four() {
-    assert_eq!(COMMAND_NAMES.len(), 34);
-    assert!(!COMMAND_NAMES.iter().any(|name| name.contains("host_sandbox")));
+fn accepted_command_count_is_thirty_eight() {
+    assert_eq!(COMMAND_NAMES.len(), 38);
+    assert!(COMMAND_NAMES.contains(&"host_sandbox_apply_v1"));
+    assert!(COMMAND_NAMES.contains(&"host_sandbox_assert_v1"));
+    assert!(COMMAND_NAMES.contains(&"host_sandbox_capabilities_v1"));
+    assert!(COMMAND_NAMES.contains(&"host_sandbox_revoke_v1"));
 }
 
 #[test]
@@ -209,4 +222,135 @@ fn assert_mismatch_on_digest() {
         .assert_active(&authority(), &id, "root-1", 1, "workspace_write", OTHER_DIGEST, 11)
         .expect_err("mismatch");
     assert_eq!(error.code, "SANDBOX_ASSERT_MISMATCH");
+}
+
+#[test]
+fn handshake_bind_then_handle_apply_returns_nine_keys_without_path() {
+    let table = SandboxLeaseState::new();
+    table.bind_transport("main", authority());
+    let snapshot = handle(
+        &table,
+        "main",
+        &apply_body("workspace_write", DIGEST, 1000, "lease-bind"),
+        "apply",
+        Ok(10),
+    )
+    .expect("apply");
+    let object = snapshot.as_object().expect("object");
+    assert_eq!(object.len(), 9);
+    assert!(object.get("path").is_none());
+    assert!(object.get("origin").is_none());
+    assert_eq!(
+        object.get("leaseVersion").and_then(Value::as_str),
+        Some("sandbox-lease-v1")
+    );
+    assert_eq!(
+        object.get("status").and_then(Value::as_str),
+        Some("active")
+    );
+    let rendered = snapshot.to_string();
+    assert!(!rendered.contains("path"));
+    assert!(!rendered.contains("origin"));
+}
+
+fn request(command: &str, payload: Value) -> InvokeRequest {
+    InvokeRequest {
+        cmd: command.to_owned(),
+        callback: CallbackFn(0),
+        error: CallbackFn(1),
+        url: "tauri://localhost".parse().expect("local url"),
+        body: InvokeBody::Json(payload),
+        headers: Default::default(),
+        invoke_key: INVOKE_KEY.to_owned(),
+    }
+}
+
+fn invoke(
+    webview: &tauri::WebviewWindow<MockRuntime>,
+    command: &str,
+    payload: Value,
+) -> Result<Value, Value> {
+    get_ipc_response(webview, request(command, payload))
+        .map(|body| body.deserialize::<Value>().expect("json response"))
+}
+
+#[test]
+fn handshake_then_invoke_apply_returns_nine_keys_without_path() {
+    let mut context = mock_context(noop_assets());
+    for command in [
+        "plugin:prologue-host|handshake_v1",
+        "plugin:prologue-host|host_sandbox_apply_v1",
+    ] {
+        context
+            .runtime_authority_mut()
+            .__allow_command(command.to_owned(), Default::default());
+    }
+    let app = mock_builder()
+        .plugin(plugin_under_test::init_for_test())
+        .build(context)
+        .expect("sandbox plugin test app");
+    let webview = WebviewWindowBuilder::new(&app, "sandbox", Default::default())
+        .build()
+        .expect("sandbox webview");
+    let handshake = invoke(
+        &webview,
+        "plugin:prologue-host|handshake_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "clientHandshakeNonce": "A".repeat(43),
+                "request": {
+                    "clientProtocol": {
+                        "min": { "major": 1, "minor": 0 },
+                        "max": { "major": 1, "minor": 0 }
+                    },
+                    "app": {
+                        "appId": "com.prologue.sandbox-lease",
+                        "appVersion": "1.0.0",
+                        "dataCompatibilityVersion": 1
+                    },
+                    "requiredCapabilities": [{
+                        "id": "secure-content@1",
+                        "minMajor": 1,
+                        "minMinor": 0,
+                        "required": true
+                    }],
+                    "optionalCapabilities": []
+                }
+            }
+        }),
+    )
+    .expect("handshake");
+    assert_eq!(
+        handshake.get("status"),
+        Some(&Value::String("ok".to_owned()))
+    );
+    let applied = invoke(
+        &webview,
+        "plugin:prologue-host|host_sandbox_apply_v1",
+        json!({
+            "schemaVersion": 1,
+            "payload": {
+                "schemaVersion": 1,
+                "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+                "mode": "workspace_write",
+                "expectedCapabilityDigest": DIGEST,
+                "ttlMs": 1000,
+                "idempotencyKey": "lease-invoke"
+            }
+        }),
+    )
+    .expect("apply invoke");
+    assert_eq!(applied.get("status"), Some(&Value::String("ok".to_owned())));
+    let value = applied.get("value").expect("value");
+    let object = value.as_object().expect("object");
+    assert_eq!(object.len(), 9);
+    assert!(object.get("path").is_none());
+    assert_eq!(
+        object.get("leaseVersion").and_then(Value::as_str),
+        Some("sandbox-lease-v1")
+    );
+    let rendered = value.to_string();
+    assert!(!rendered.contains("path"));
+    assert!(!rendered.contains("origin"));
 }

@@ -4,6 +4,7 @@ import type { OwnerScope, ExactRef } from "../contract.js";
 import { decodeAuthorizedRootTransport } from "./authorized-root.js";
 import { decodeFileReadTransport } from "./files.js";
 import { decodeDispatchFenceTransport } from "./dispatch-fence.js";
+import { decodeHostSandboxTransport } from "./host-sandbox.js";
 import { decodePolicyReceiptTransport } from "./policy-receipt.js";
 
 const WIRE_SCHEMA_VERSION = 1 as const;
@@ -41,6 +42,10 @@ const FILE_READ_TEXT_COMMAND = "plugin:prologue-host|file_read_text_v1";
 const DISPATCH_FENCE_INSPECT_COMMAND = "plugin:prologue-host|dispatch_fence_inspect_v1";
 const DISPATCH_FENCE_ISSUE_COMMAND = "plugin:prologue-host|dispatch_fence_issue_v1";
 const DISPATCH_FENCE_REVOKE_COMMAND = "plugin:prologue-host|dispatch_fence_revoke_v1";
+const HOST_SANDBOX_APPLY_COMMAND = "plugin:prologue-host|host_sandbox_apply_v1";
+const HOST_SANDBOX_ASSERT_COMMAND = "plugin:prologue-host|host_sandbox_assert_v1";
+const HOST_SANDBOX_CAPABILITIES_COMMAND = "plugin:prologue-host|host_sandbox_capabilities_v1";
+const HOST_SANDBOX_REVOKE_COMMAND = "plugin:prologue-host|host_sandbox_revoke_v1";
 
 const ERROR_CODES: readonly RuntimeHostErrorCode[] = [
   "RUNTIME_OPTIONS_INVALID", "RUNTIME_IDENTITY_REJECTED", "STORAGE_OPEN_FAILED",
@@ -105,6 +110,10 @@ export type TauriBridge = Readonly<{
   dispatchFenceInspect(input: unknown): Promise<unknown>;
   dispatchFenceIssue(input: unknown): Promise<unknown>;
   dispatchFenceRevoke(input: unknown): Promise<unknown>;
+  hostSandboxApply(input: unknown): Promise<unknown>;
+  hostSandboxAssert(input: unknown): Promise<unknown>;
+  hostSandboxCapabilities(input: unknown): Promise<unknown>;
+  hostSandboxRevoke(input: unknown): Promise<unknown>;
 }>;
 
 type TauriBridgeTransport = Readonly<{
@@ -142,6 +151,10 @@ type TauriBridgeTransport = Readonly<{
   dispatchFenceInspect(payload: unknown): Promise<unknown>;
   dispatchFenceIssue(payload: unknown): Promise<unknown>;
   dispatchFenceRevoke(payload: unknown): Promise<unknown>;
+  hostSandboxApply(payload: unknown): Promise<unknown>;
+  hostSandboxAssert(payload: unknown): Promise<unknown>;
+  hostSandboxCapabilities(payload: unknown): Promise<unknown>;
+  hostSandboxRevoke(payload: unknown): Promise<unknown>;
 }>;
 
 const BRIDGE_METHOD_NAMES = [
@@ -154,6 +167,7 @@ const BRIDGE_METHOD_NAMES = [
   "permissionSnapshotGet", "permissionSnapshotPublish",
   "fileList", "fileFind", "fileGrep", "fileReadText",
   "dispatchFenceInspect", "dispatchFenceIssue", "dispatchFenceRevoke",
+  "hostSandboxApply", "hostSandboxAssert", "hostSandboxCapabilities", "hostSandboxRevoke",
 ] as const;
 
 function isPlainObject(input: unknown): input is object {
@@ -411,6 +425,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     dispatchFenceInspect: values[31] as TauriBridgeTransport["dispatchFenceInspect"],
     dispatchFenceIssue: values[32] as TauriBridgeTransport["dispatchFenceIssue"],
     dispatchFenceRevoke: values[33] as TauriBridgeTransport["dispatchFenceRevoke"],
+    hostSandboxApply: values[34] as TauriBridgeTransport["hostSandboxApply"],
+    hostSandboxAssert: values[35] as TauriBridgeTransport["hostSandboxAssert"],
+    hostSandboxCapabilities: values[36] as TauriBridgeTransport["hostSandboxCapabilities"],
+    hostSandboxRevoke: values[37] as TauriBridgeTransport["hostSandboxRevoke"],
   });
   return Object.freeze({
     handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
@@ -447,6 +465,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     dispatchFenceInspect: async (payload) => decodeDispatchFenceTransport(transport.dispatchFenceInspect(makeWireEnvelope(payload)), "inspect"),
     dispatchFenceIssue: async (payload) => decodeDispatchFenceTransport(transport.dispatchFenceIssue(makeWireEnvelope(payload)), "issue"),
     dispatchFenceRevoke: async (payload) => decodeDispatchFenceTransport(transport.dispatchFenceRevoke(makeWireEnvelope(payload)), "revoke"),
+    hostSandboxApply: async (payload) => decodeHostSandboxTransport(transport.hostSandboxApply(makeWireEnvelope(payload)), "apply"),
+    hostSandboxAssert: async (payload) => decodeHostSandboxTransport(transport.hostSandboxAssert(makeWireEnvelope(payload)), "assert"),
+    hostSandboxCapabilities: async (payload) => decodeHostSandboxTransport(transport.hostSandboxCapabilities(makeWireEnvelope(payload)), "capabilities"),
+    hostSandboxRevoke: async (payload) => decodeHostSandboxTransport(transport.hostSandboxRevoke(makeWireEnvelope(payload)), "revoke"),
   });
 }
 
@@ -560,6 +582,18 @@ async function invokeDispatchFenceIssue(payload: unknown): Promise<unknown> {
 async function invokeDispatchFenceRevoke(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(DISPATCH_FENCE_REVOKE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
+async function invokeHostSandboxApply(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(HOST_SANDBOX_APPLY_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeHostSandboxAssert(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(HOST_SANDBOX_ASSERT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeHostSandboxCapabilities(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(HOST_SANDBOX_CAPABILITIES_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeHostSandboxRevoke(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(HOST_SANDBOX_REVOKE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
 
 export function createDefaultTauriBridge(): TauriBridge {
   return createTauriBridge(Object.freeze({
@@ -597,5 +631,9 @@ export function createDefaultTauriBridge(): TauriBridge {
     dispatchFenceInspect: invokeDispatchFenceInspect,
     dispatchFenceIssue: invokeDispatchFenceIssue,
     dispatchFenceRevoke: invokeDispatchFenceRevoke,
+    hostSandboxApply: invokeHostSandboxApply,
+    hostSandboxAssert: invokeHostSandboxAssert,
+    hostSandboxCapabilities: invokeHostSandboxCapabilities,
+    hostSandboxRevoke: invokeHostSandboxRevoke,
   }));
 }

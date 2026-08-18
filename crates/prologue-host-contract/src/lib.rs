@@ -15,7 +15,7 @@ pub const WIRE_SCHEMA_VERSION: u8 = 1;
 
 /// The closed command set. The names are intentionally sorted by Unicode code
 /// unit (equivalent to byte order for this ASCII-only set).
-pub const COMMAND_NAMES: [&str; 34] = [
+pub const COMMAND_NAMES: [&str; 38] = [
     "atomic_commit_v1",
     "atomic_get_v1",
     "atomic_list_v1",
@@ -28,6 +28,10 @@ pub const COMMAND_NAMES: [&str; 34] = [
     "file_list_v1",
     "file_read_text_v1",
     "handshake_v1",
+    "host_sandbox_apply_v1",
+    "host_sandbox_assert_v1",
+    "host_sandbox_capabilities_v1",
+    "host_sandbox_revoke_v1",
     "journal_append_v1",
     "journal_read_v1",
     "lease_acquire_v1",
@@ -52,7 +56,7 @@ pub const COMMAND_NAMES: [&str; 34] = [
     "secure_write_v1",
 ];
 
-pub const FULL_COMMAND_IDS: [&str; 34] = [
+pub const FULL_COMMAND_IDS: [&str; 38] = [
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",
@@ -65,6 +69,10 @@ pub const FULL_COMMAND_IDS: [&str; 34] = [
     "plugin:prologue-host|file_list_v1",
     "plugin:prologue-host|file_read_text_v1",
     "plugin:prologue-host|handshake_v1",
+    "plugin:prologue-host|host_sandbox_apply_v1",
+    "plugin:prologue-host|host_sandbox_assert_v1",
+    "plugin:prologue-host|host_sandbox_capabilities_v1",
+    "plugin:prologue-host|host_sandbox_revoke_v1",
     "plugin:prologue-host|journal_append_v1",
     "plugin:prologue-host|journal_read_v1",
     "plugin:prologue-host|lease_acquire_v1",
@@ -108,7 +116,7 @@ pub const DEFAULT_COMMAND_NAMES: [&str; 16] = [
     "secure_write_v1",
 ];
 
-pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 11] = [
+pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 12] = [
     (
         "authorized-root@1",
         &[
@@ -137,6 +145,15 @@ pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 11] = [
             "plugin:prologue-host|file_grep_v1",
             "plugin:prologue-host|file_list_v1",
             "plugin:prologue-host|file_read_text_v1",
+        ],
+    ),
+    (
+        "host-sandbox@1",
+        &[
+            "plugin:prologue-host|host_sandbox_apply_v1",
+            "plugin:prologue-host|host_sandbox_assert_v1",
+            "plugin:prologue-host|host_sandbox_capabilities_v1",
+            "plugin:prologue-host|host_sandbox_revoke_v1",
         ],
     ),
     (
