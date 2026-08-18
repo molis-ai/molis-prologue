@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-037",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-prepare-openai",
+      "operation": "prepare",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "routeKey": "openai.chat-completions.v1",
+        "profileRef": {
+          "kind": "model-network-route-profile",
+          "id": "mnrp:openai.chat-completions.v1",
+          "revision": 1
+        },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "prepare-extra-key",
+      "operation": "prepare",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "routeKey": "openai.chat-completions.v1",
+        "profileRef": {
+          "kind": "model-network-route-profile",
+          "id": "mnrp:openai.chat-completions.v1",
+          "revision": 1
+        },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "latest": true
+      },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "legal-inspect",
+      "operation": "inspect",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "model-network-preparation", "id": "mnprep:issued", "revision": 1 }
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "legal-cancel",
+      "operation": "cancel",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "model-network-preparation", "id": "mnprep:issued", "revision": 1 },
+        "idempotencyKey": "revoke-1"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "execute-any",
+      "operation": "execute",
+      "input": { "schemaVersion": 1 },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "inspect-012-i-envelope",
+      "operation": "inspect",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "cancel-012-j-envelope",
+      "operation": "cancel",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "reason": "caller"
+      },
+      "expected": { "status": "error", "code": "MODEL_INPUT_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "host-capability-missing-wire",
+      "operation": "prepare",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "routeKey": "openai.chat-completions.v1",
+        "profileRef": {
+          "kind": "model-network-route-profile",
+          "id": "mnrp:openai.chat-completions.v1",
+          "revision": 1
+        },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "wire": {
+        "schemaVersion": 1,
+        "status": "error",
+        "error": { "code": "HOST_CAPABILITY_MISSING", "retry": "after_capability_change", "recovery": "upgrade_host" }
+      },
+      "expected": { "status": "error", "code": "HOST_CAPABILITY_MISSING", "retry": "after_capability_change", "recovery": "upgrade_host" }
+    }
+  ]
+}

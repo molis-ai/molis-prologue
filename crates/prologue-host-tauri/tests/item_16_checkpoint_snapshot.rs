@@ -160,7 +160,7 @@ fn assert_ready_fact(value: &Value) {
 
 #[test]
 fn accepted_command_count_is_thirty_four() {
-    assert_eq!(COMMAND_NAMES.len(), 38);
+    assert_eq!(COMMAND_NAMES.len(), 42);
     assert!(
         !COMMAND_NAMES
             .iter()

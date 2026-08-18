@@ -5,6 +5,7 @@ import { decodeAuthorizedRootTransport } from "./authorized-root.js";
 import { decodeFileReadTransport } from "./files.js";
 import { decodeDispatchFenceTransport } from "./dispatch-fence.js";
 import { decodeHostSandboxTransport } from "./host-sandbox.js";
+import { decodeModelNetworkTransport } from "./model-network.js";
 import { decodePolicyReceiptTransport } from "./policy-receipt.js";
 
 const WIRE_SCHEMA_VERSION = 1 as const;
@@ -46,6 +47,10 @@ const HOST_SANDBOX_APPLY_COMMAND = "plugin:prologue-host|host_sandbox_apply_v1";
 const HOST_SANDBOX_ASSERT_COMMAND = "plugin:prologue-host|host_sandbox_assert_v1";
 const HOST_SANDBOX_CAPABILITIES_COMMAND = "plugin:prologue-host|host_sandbox_capabilities_v1";
 const HOST_SANDBOX_REVOKE_COMMAND = "plugin:prologue-host|host_sandbox_revoke_v1";
+const MODEL_NETWORK_CANCEL_COMMAND = "plugin:prologue-host|model_network_cancel_v1";
+const MODEL_NETWORK_EXECUTE_COMMAND = "plugin:prologue-host|model_network_execute_v1";
+const MODEL_NETWORK_INSPECT_COMMAND = "plugin:prologue-host|model_network_inspect_v1";
+const MODEL_NETWORK_PREPARE_COMMAND = "plugin:prologue-host|model_network_prepare_v1";
 
 const ERROR_CODES: readonly RuntimeHostErrorCode[] = [
   "RUNTIME_OPTIONS_INVALID", "RUNTIME_IDENTITY_REJECTED", "STORAGE_OPEN_FAILED",
@@ -114,6 +119,10 @@ export type TauriBridge = Readonly<{
   hostSandboxAssert(input: unknown): Promise<unknown>;
   hostSandboxCapabilities(input: unknown): Promise<unknown>;
   hostSandboxRevoke(input: unknown): Promise<unknown>;
+  modelNetworkCancel(input: unknown): Promise<unknown>;
+  modelNetworkExecute(input: unknown): Promise<unknown>;
+  modelNetworkInspect(input: unknown): Promise<unknown>;
+  modelNetworkPrepare(input: unknown): Promise<unknown>;
 }>;
 
 type TauriBridgeTransport = Readonly<{
@@ -155,6 +164,10 @@ type TauriBridgeTransport = Readonly<{
   hostSandboxAssert(payload: unknown): Promise<unknown>;
   hostSandboxCapabilities(payload: unknown): Promise<unknown>;
   hostSandboxRevoke(payload: unknown): Promise<unknown>;
+  modelNetworkCancel(payload: unknown): Promise<unknown>;
+  modelNetworkExecute(payload: unknown): Promise<unknown>;
+  modelNetworkInspect(payload: unknown): Promise<unknown>;
+  modelNetworkPrepare(payload: unknown): Promise<unknown>;
 }>;
 
 const BRIDGE_METHOD_NAMES = [
@@ -168,6 +181,7 @@ const BRIDGE_METHOD_NAMES = [
   "fileList", "fileFind", "fileGrep", "fileReadText",
   "dispatchFenceInspect", "dispatchFenceIssue", "dispatchFenceRevoke",
   "hostSandboxApply", "hostSandboxAssert", "hostSandboxCapabilities", "hostSandboxRevoke",
+  "modelNetworkCancel", "modelNetworkExecute", "modelNetworkInspect", "modelNetworkPrepare",
 ] as const;
 
 function isPlainObject(input: unknown): input is object {
@@ -429,6 +443,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     hostSandboxAssert: values[35] as TauriBridgeTransport["hostSandboxAssert"],
     hostSandboxCapabilities: values[36] as TauriBridgeTransport["hostSandboxCapabilities"],
     hostSandboxRevoke: values[37] as TauriBridgeTransport["hostSandboxRevoke"],
+    modelNetworkCancel: values[38] as TauriBridgeTransport["modelNetworkCancel"],
+    modelNetworkExecute: values[39] as TauriBridgeTransport["modelNetworkExecute"],
+    modelNetworkInspect: values[40] as TauriBridgeTransport["modelNetworkInspect"],
+    modelNetworkPrepare: values[41] as TauriBridgeTransport["modelNetworkPrepare"],
   });
   return Object.freeze({
     handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
@@ -469,6 +487,10 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     hostSandboxAssert: async (payload) => decodeHostSandboxTransport(transport.hostSandboxAssert(makeWireEnvelope(payload)), "assert"),
     hostSandboxCapabilities: async (payload) => decodeHostSandboxTransport(transport.hostSandboxCapabilities(makeWireEnvelope(payload)), "capabilities"),
     hostSandboxRevoke: async (payload) => decodeHostSandboxTransport(transport.hostSandboxRevoke(makeWireEnvelope(payload)), "revoke"),
+    modelNetworkCancel: async (payload) => decodeModelNetworkTransport(transport.modelNetworkCancel(makeWireEnvelope(payload)), "cancel"),
+    modelNetworkExecute: async (payload) => decodeModelNetworkTransport(transport.modelNetworkExecute(makeWireEnvelope(payload)), "execute"),
+    modelNetworkInspect: async (payload) => decodeModelNetworkTransport(transport.modelNetworkInspect(makeWireEnvelope(payload)), "inspect"),
+    modelNetworkPrepare: async (payload) => decodeModelNetworkTransport(transport.modelNetworkPrepare(makeWireEnvelope(payload)), "prepare"),
   });
 }
 
@@ -594,6 +616,18 @@ async function invokeHostSandboxCapabilities(payload: unknown): Promise<unknown>
 async function invokeHostSandboxRevoke(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(HOST_SANDBOX_REVOKE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
+async function invokeModelNetworkCancel(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(MODEL_NETWORK_CANCEL_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeModelNetworkExecute(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(MODEL_NETWORK_EXECUTE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeModelNetworkInspect(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(MODEL_NETWORK_INSPECT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeModelNetworkPrepare(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(MODEL_NETWORK_PREPARE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
 
 export function createDefaultTauriBridge(): TauriBridge {
   return createTauriBridge(Object.freeze({
@@ -635,5 +669,9 @@ export function createDefaultTauriBridge(): TauriBridge {
     hostSandboxAssert: invokeHostSandboxAssert,
     hostSandboxCapabilities: invokeHostSandboxCapabilities,
     hostSandboxRevoke: invokeHostSandboxRevoke,
+    modelNetworkCancel: invokeModelNetworkCancel,
+    modelNetworkExecute: invokeModelNetworkExecute,
+    modelNetworkInspect: invokeModelNetworkInspect,
+    modelNetworkPrepare: invokeModelNetworkPrepare,
   }));
 }

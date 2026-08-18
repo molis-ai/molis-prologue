@@ -553,6 +553,54 @@
           "markdownDescription": "Denies the lease_renew_v1 command without any pre-configured scope."
         },
         {
+          "description": "Enables the model_network_cancel_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-model-network-cancel-v1",
+          "markdownDescription": "Enables the model_network_cancel_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the model_network_cancel_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-model-network-cancel-v1",
+          "markdownDescription": "Denies the model_network_cancel_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the model_network_execute_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-model-network-execute-v1",
+          "markdownDescription": "Enables the model_network_execute_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the model_network_execute_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-model-network-execute-v1",
+          "markdownDescription": "Denies the model_network_execute_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the model_network_inspect_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-model-network-inspect-v1",
+          "markdownDescription": "Enables the model_network_inspect_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the model_network_inspect_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-model-network-inspect-v1",
+          "markdownDescription": "Denies the model_network_inspect_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the model_network_prepare_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-model-network-prepare-v1",
+          "markdownDescription": "Enables the model_network_prepare_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the model_network_prepare_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-model-network-prepare-v1",
+          "markdownDescription": "Denies the model_network_prepare_v1 command without any pre-configured scope."
+        },
+        {
           "description": "Enables the permission_rule_set_reference_inspect_v1 command without any pre-configured scope.",
           "type": "string",
           "const": "allow-permission-rule-set-reference-inspect-v1",
@@ -779,6 +827,12 @@
           "type": "string",
           "const": "host-sandbox",
           "markdownDescription": "Explicit host-sandbox capabilities/apply/assert/revoke commands\n#### This permission set includes:\n\n- `allow-host-sandbox-capabilities-v1`\n- `allow-host-sandbox-apply-v1`\n- `allow-host-sandbox-assert-v1`\n- `allow-host-sandbox-revoke-v1`"
+        },
+        {
+          "description": "Explicit model-network prepare/execute/inspect/cancel commands\n#### This permission set includes:\n\n- `allow-model-network-prepare-v1`\n- `allow-model-network-execute-v1`\n- `allow-model-network-inspect-v1`\n- `allow-model-network-cancel-v1`",
+          "type": "string",
+          "const": "model-network",
+          "markdownDescription": "Explicit model-network prepare/execute/inspect/cancel commands\n#### This permission set includes:\n\n- `allow-model-network-prepare-v1`\n- `allow-model-network-execute-v1`\n- `allow-model-network-inspect-v1`\n- `allow-model-network-cancel-v1`"
         },
         {
           "description": "Explicit permission snapshot relation inspect/tombstone/get/publish commands\n#### This permission set includes:\n\n- `allow-permission-rule-set-reference-inspect-v1`\n- `allow-permission-rule-set-tombstone-v1`\n- `allow-permission-snapshot-get-v1`\n- `allow-permission-snapshot-publish-v1`",

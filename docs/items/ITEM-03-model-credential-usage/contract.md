@@ -1597,7 +1597,7 @@ export interface UsageSummary {
 - **Surface：** `crates/prologue-host-tauri/src/model_network.rs#ModelNetworkState` 与 `HostState.model_network`。无 public JS export。无 Tauri command。
 - **输入 / 输出：** 七键 prepare / 两键 inspect / 九键 snapshot。assert 无 IPC。
 - **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_NETWORK_IDEMPOTENCY_CONFLICT`、`MODEL_NETWORK_NOT_FOUND`、`MODEL_NETWORK_AUTHORITY_INVALID`、`MODEL_NETWORK_UNAVAILABLE`、`MODEL_NETWORK_MISMATCH`。
-- **Mock / 消费方：** focused `FX-ITEM-03-035` + Rust 表测试。Mock 不能证明 ACL 或发网。后继 JS command 登记不得由本页预领。
+- **Mock / 消费方：** focused `FX-ITEM-03-035` + Rust 表测试。Mock 不能证明 ACL 或发网。JS command 接线由 [`WO-ITEM-03-012-S`](./work-orders/WO-ITEM-03-012-S.md) 领取，不得由本页预领。
 - **版本：** `1`。改 34/11 / 加 JS command / 发网 / execute 可达 / 012 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-044 Host-private revoke prepared 行（012-Q）
@@ -1607,8 +1607,18 @@ export interface UsageSummary {
 - **Surface：** `crates/prologue-host-tauri/src/model_network.rs#ModelNetworkState.revoke`。无 public JS export。无 Tauri command。
 - **输入 / 输出：** 三键 revoke `{schemaVersion,ref,idempotencyKey}` → 九键 snapshot（`status=revoked`）。inspect 两键可读 revoked。assert 无 IPC。
 - **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_NETWORK_IDEMPOTENCY_CONFLICT`、`MODEL_NETWORK_NOT_FOUND`、`MODEL_NETWORK_AUTHORITY_INVALID`、`MODEL_NETWORK_UNAVAILABLE`、`MODEL_NETWORK_MISMATCH`、`MODEL_NETWORK_REVOKED`。
-- **Mock / 消费方：** focused `FX-ITEM-03-036` + 既有 `item_03_model_network` / `FX-ITEM-03-035` 回归。Mock 不能证明 ACL 或发网。后继 JS command / after-dispatch cancel 不得由本页预领。
+- **Mock / 消费方：** focused `FX-ITEM-03-036` + 既有 `item_03_model_network` / `FX-ITEM-03-035` 回归。Mock 不能证明 ACL 或发网。JS command 接线由 [`WO-ITEM-03-012-S`](./work-orders/WO-ITEM-03-012-S.md) 领取。after-dispatch cancel 不得由本页预领。
 - **版本：** `1`。改 34/11 / 加 JS command / 发网 / execute 可达 / 发明 after-dispatch 状态 / 012 整页进入本切片为 breaking。
+
+### CTR-ITEM-03-045 JS command 产品接线（012-S）
+
+`WO-ITEM-03-012-S` 已领取并实现 02-018 §4.3：`createTauriModelNetworkHostPort` + 四 typed command + `HostState.model_network`。prepare/inspect/cancel 到达已验收 012-P/Q 表。`execute` command 1:1 登记，任意输入 `MODEL_INPUT_INVALID`，零 HTTP。handshake bind 已存在，不改 bind 语义。accepted 拓扑现为 **42/13**。不解 HTTP / ledger / 三态 / 012 整页。不得改 012-H 产品语义。
+
+- **Surface：** `ModelNetworkHostPort` + `createTauriModelNetworkHostPort` + 四 Tauri command + `HostState.model_network`。无 public export。无 `PrologueHost` field。
+- **输入 / 输出：** prepare=012-P 七键 → 九键 snapshot；inspect=两键 → 九键；cancel=012-Q 三键 → 九键 `status=revoked`；execute=任意 → `MODEL_INPUT_INVALID`。JS 无 origin/path。
+- **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_NETWORK_IDEMPOTENCY_CONFLICT`、`MODEL_NETWORK_NOT_FOUND`、`MODEL_NETWORK_AUTHORITY_INVALID`、`MODEL_NETWORK_UNAVAILABLE`、`MODEL_NETWORK_MISMATCH`、`MODEL_NETWORK_REVOKED` + existing `HOST_*`。
+- **Mock / 消费方：** focused `FX-ITEM-03-037` + plugin 42/13。Mock 不能证明 ACL 或发网。012-04/08 不得把本页当 execute 已通。
+- **版本：** `1`。第五 command / Host field / 改 default16 / 发网 / execute 可达外呼 / 012 整页进入本切片为 breaking。本切片 accepted 后 accepted 拓扑是 42/13。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 

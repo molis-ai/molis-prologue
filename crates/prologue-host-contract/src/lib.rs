@@ -15,7 +15,7 @@ pub const WIRE_SCHEMA_VERSION: u8 = 1;
 
 /// The closed command set. The names are intentionally sorted by Unicode code
 /// unit (equivalent to byte order for this ASCII-only set).
-pub const COMMAND_NAMES: [&str; 38] = [
+pub const COMMAND_NAMES: [&str; 42] = [
     "atomic_commit_v1",
     "atomic_get_v1",
     "atomic_list_v1",
@@ -37,6 +37,10 @@ pub const COMMAND_NAMES: [&str; 38] = [
     "lease_acquire_v1",
     "lease_release_v1",
     "lease_renew_v1",
+    "model_network_cancel_v1",
+    "model_network_execute_v1",
+    "model_network_inspect_v1",
+    "model_network_prepare_v1",
     "permission_rule_set_reference_inspect_v1",
     "permission_rule_set_tombstone_v1",
     "permission_snapshot_get_v1",
@@ -56,7 +60,7 @@ pub const COMMAND_NAMES: [&str; 38] = [
     "secure_write_v1",
 ];
 
-pub const FULL_COMMAND_IDS: [&str; 38] = [
+pub const FULL_COMMAND_IDS: [&str; 42] = [
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",
@@ -78,6 +82,10 @@ pub const FULL_COMMAND_IDS: [&str; 38] = [
     "plugin:prologue-host|lease_acquire_v1",
     "plugin:prologue-host|lease_release_v1",
     "plugin:prologue-host|lease_renew_v1",
+    "plugin:prologue-host|model_network_cancel_v1",
+    "plugin:prologue-host|model_network_execute_v1",
+    "plugin:prologue-host|model_network_inspect_v1",
+    "plugin:prologue-host|model_network_prepare_v1",
     "plugin:prologue-host|permission_rule_set_reference_inspect_v1",
     "plugin:prologue-host|permission_rule_set_tombstone_v1",
     "plugin:prologue-host|permission_snapshot_get_v1",
@@ -116,7 +124,7 @@ pub const DEFAULT_COMMAND_NAMES: [&str; 16] = [
     "secure_write_v1",
 ];
 
-pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 12] = [
+pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 13] = [
     (
         "authorized-root@1",
         &[
@@ -154,6 +162,15 @@ pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 12] = [
             "plugin:prologue-host|host_sandbox_assert_v1",
             "plugin:prologue-host|host_sandbox_capabilities_v1",
             "plugin:prologue-host|host_sandbox_revoke_v1",
+        ],
+    ),
+    (
+        "model.network@1",
+        &[
+            "plugin:prologue-host|model_network_cancel_v1",
+            "plugin:prologue-host|model_network_execute_v1",
+            "plugin:prologue-host|model_network_inspect_v1",
+            "plugin:prologue-host|model_network_prepare_v1",
         ],
     ),
     (

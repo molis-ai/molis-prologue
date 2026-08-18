@@ -64,6 +64,7 @@ const COMMAND_BY_CAPABILITY = Object.freeze({
   "dispatch-fence@1": "plugin:prologue-host|dispatch_fence_issue_v1",
   "file-read@1": "plugin:prologue-host|file_list_v1",
   "host-sandbox@1": "plugin:prologue-host|host_sandbox_apply_v1",
+  "model.network@1": "plugin:prologue-host|model_network_prepare_v1",
   "permission-snapshot-relation@1": "plugin:prologue-host|permission_snapshot_publish_v1",
   "policy-receipt@1": "plugin:prologue-host|policy_receipt_issue_v1",
   "storage.atomic@1": "plugin:prologue-host|atomic_commit_v1",
@@ -110,6 +111,10 @@ const COMMANDS = Object.freeze({
   hostSandboxAssert: "plugin:prologue-host|host_sandbox_assert_v1",
   hostSandboxCapabilities: "plugin:prologue-host|host_sandbox_capabilities_v1",
   hostSandboxRevoke: "plugin:prologue-host|host_sandbox_revoke_v1",
+  modelNetworkCancel: "plugin:prologue-host|model_network_cancel_v1",
+  modelNetworkExecute: "plugin:prologue-host|model_network_execute_v1",
+  modelNetworkInspect: "plugin:prologue-host|model_network_inspect_v1",
+  modelNetworkPrepare: "plugin:prologue-host|model_network_prepare_v1",
 });
 
 type TauriHostFactoryDependencies = Readonly<{

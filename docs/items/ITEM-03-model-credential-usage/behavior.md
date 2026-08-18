@@ -100,7 +100,9 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-012-P` 已验收 Host-private prepare 表 + private `assert_prepared` 半边（方案 A）。不登记 JS command。34/11 不变。`execute` 不可达。零 HTTP。不得领取 02-018 十六文件。不得把 012 / 010 / 008 / 04-011 / 12-005 整页标 ready。不得占用 `012-G`。后继 [`WO-ITEM-03-012-Q`](./work-orders/WO-ITEM-03-012-Q.md) 交付 Host-private revoke prepared 行。
 
-`WO-ITEM-03-012-Q` 已验收 Host-private `revoke`：`prepared` → `revoked`。inspect 仍两键可读 revoked。`assert_prepared` 遇 revoked = `MODEL_NETWORK_REVOKED`。不重做 inspect。不登记 JS command。34/11 不变。`execute` 不可达。零 HTTP。不得领取 02-018 十六文件。不得把 012 / 010 / 008 / 04-011 / 12-005 整页标 ready。不得占用 `012-G`。after-dispatch Host cancel 仍开。
+`WO-ITEM-03-012-Q` 已验收 Host-private `revoke`：`prepared` → `revoked`。inspect 仍两键可读 revoked。`assert_prepared` 遇 revoked = `MODEL_NETWORK_REVOKED`。不重做 inspect。不登记 JS command。34/11 不变。`execute` 不可达。零 HTTP。不得领取 02-018 十六文件。不得把 012 / 010 / 008 / 04-011 / 12-005 整页标 ready。不得占用 `012-G`。after-dispatch Host cancel 仍开。后继 [`WO-ITEM-03-012-S`](./work-orders/WO-ITEM-03-012-S.md) 领取 02-018 §4.3 JS command 产品接线。
+
+`WO-ITEM-03-012-S` 已交付 JS command 产品接线（CTR-ITEM-03-045）：`createTauriModelNetworkHostPort` + 四 command + `HostState.model_network`。prepare=012-P 七键 → 九键；inspect=两键 → 九键；cancel=012-Q 三键 → revoke。`execute` 任意输入 `MODEL_INPUT_INVALID`，invoke=0，零 HTTP。`prologue-host:model-network` explicit-only；default16 不变。accepted 拓扑现为 **42/13**。不解 HTTP / ledger / 三态 / 012 整页。不得改 012-H 产品语义。不得占用 `012-G` / `012-R` / `FX-ITEM-03-022` / `035` / `036`。fixture `FX-ITEM-03-037`。
 
 `WO-ITEM-03-010-F` 已验收：010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。[`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。
 

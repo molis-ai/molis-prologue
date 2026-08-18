@@ -268,6 +268,10 @@ async function runTauriCase(row: ClockFixtureCase): Promise<void> {
     hostSandboxAssert: unavailable,
     hostSandboxCapabilities: unavailable,
     hostSandboxRevoke: unavailable,
+    modelNetworkCancel: unavailable,
+    modelNetworkExecute: unavailable,
+    modelNetworkInspect: unavailable,
+    modelNetworkPrepare: unavailable,
   });
   const host = createTauriHostFactory(Object.freeze({
     createBridge: () => bridge,

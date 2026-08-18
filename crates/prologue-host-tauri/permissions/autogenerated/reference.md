@@ -569,6 +569,110 @@ Denies the lease_renew_v1 command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host:allow-model-network-cancel-v1`
+
+</td>
+<td>
+
+Enables the model_network_cancel_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-model-network-cancel-v1`
+
+</td>
+<td>
+
+Denies the model_network_cancel_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-model-network-execute-v1`
+
+</td>
+<td>
+
+Enables the model_network_execute_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-model-network-execute-v1`
+
+</td>
+<td>
+
+Denies the model_network_execute_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-model-network-inspect-v1`
+
+</td>
+<td>
+
+Enables the model_network_inspect_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-model-network-inspect-v1`
+
+</td>
+<td>
+
+Denies the model_network_inspect_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-model-network-prepare-v1`
+
+</td>
+<td>
+
+Enables the model_network_prepare_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-model-network-prepare-v1`
+
+</td>
+<td>
+
+Denies the model_network_prepare_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-permission-rule-set-reference-inspect-v1`
 
 </td>
@@ -1056,6 +1160,19 @@ Explicit file-read list/find/grep/readText commands
 <td>
 
 Explicit host-sandbox capabilities/apply/assert/revoke commands
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:model-network`
+
+</td>
+<td>
+
+Explicit model-network prepare/execute/inspect/cancel commands
 
 </td>
 </tr>

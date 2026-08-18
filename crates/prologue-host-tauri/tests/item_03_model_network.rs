@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 #[path = "../src/model_network.rs"]
 mod model_network;
 
-use model_network::{ModelNetworkState, NetworkAuthority};
+use model_network::{ModelNetworkState, NetworkAuthority, handle};
 
 const FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-prepare-table.v1.json");
@@ -152,13 +152,12 @@ fn assert_closed_snapshot(
 
 #[test]
 fn accepted_command_count_is_thirty_four() {
-    assert_eq!(COMMAND_NAMES.len(), 38);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 12);
-    assert!(
-        !COMMAND_NAMES
-            .iter()
-            .any(|name| name.contains("model_network"))
-    );
+    assert_eq!(COMMAND_NAMES.len(), 42);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 13);
+    assert!(COMMAND_NAMES.contains(&"model_network_cancel_v1"));
+    assert!(COMMAND_NAMES.contains(&"model_network_execute_v1"));
+    assert!(COMMAND_NAMES.contains(&"model_network_inspect_v1"));
+    assert!(COMMAND_NAMES.contains(&"model_network_prepare_v1"));
 }
 
 #[test]
@@ -673,5 +672,57 @@ fn revoke_restart_not_found() {
         .expect_err("inspect restart");
     assert_eq!(inspect_missing.code, "MODEL_NETWORK_NOT_FOUND");
     assert_eq!(table.row_count(), 0);
+    assert_eq!(table.mint_count(), 0);
+}
+
+#[test]
+fn handle_prepare_inspect_cancel_and_execute_never_reads_table() {
+    let table = ModelNetworkState::new();
+    table.bind_transport("wv", authority());
+    let prepared = handle(
+        &table,
+        "wv",
+        &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("prepare");
+    assert_closed_snapshot(
+        &prepared,
+        "prepared",
+        "att-1",
+        "openai.chat-completions.v1",
+        RECEIPT,
+    );
+    let prep_id = prepared
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    let inspected = handle(&table, "wv", &inspect_body(&prep_id), "inspect").expect("inspect");
+    assert_eq!(inspected, prepared);
+    let cancelled = handle(&table, "wv", &revoke_body(&prep_id, "revoke-1"), "cancel")
+        .expect("cancel");
+    assert_closed_snapshot(
+        &cancelled,
+        "revoked",
+        "att-1",
+        "openai.chat-completions.v1",
+        RECEIPT,
+    );
+    let replay = handle(&table, "wv", &revoke_body(&prep_id, "revoke-1"), "cancel")
+        .expect("replay");
+    assert_eq!(replay, cancelled);
+    let mint = table.mint_count();
+    let execute = handle(&table, "wv", &json!({ "schemaVersion": 1 }), "execute")
+        .expect_err("execute");
+    assert_eq!(execute.code, "MODEL_INPUT_INVALID");
+    assert_eq!(table.mint_count(), mint);
+}
+
+#[test]
+fn handle_execute_rejects_before_authority() {
+    let table = ModelNetworkState::new();
+    let error = handle(&table, "missing", &json!({}), "execute").expect_err("execute");
+    assert_eq!(error.code, "MODEL_INPUT_INVALID");
     assert_eq!(table.mint_count(), 0);
 }

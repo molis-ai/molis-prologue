@@ -205,6 +205,10 @@ where
             host_sandbox_assert_v1,
             host_sandbox_capabilities_v1,
             host_sandbox_revoke_v1,
+            model_network_cancel_v1,
+            model_network_execute_v1,
+            model_network_inspect_v1,
+            model_network_prepare_v1,
         ])
         .build()
 }
@@ -785,6 +789,58 @@ fn host_sandbox_revoke_v1<R: tauri::Runtime>(
     )
 }
 
+#[tauri::command]
+fn model_network_cancel_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_model_network(&state, webview.label(), &payload, "cancel"),
+    )
+}
+
+#[tauri::command]
+fn model_network_execute_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_model_network(&state, webview.label(), &payload, "execute"),
+    )
+}
+
+#[tauri::command]
+fn model_network_inspect_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_model_network(&state, webview.label(), &payload, "inspect"),
+    )
+}
+
+#[tauri::command]
+fn model_network_prepare_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_model_network(&state, webview.label(), &payload, "prepare"),
+    )
+}
+
 fn command(schema_version: u8, outcome: Result<Value, WireFault>) -> Value {
     if schema_version != WIRE_SCHEMA_VERSION {
         err(WireFault::new("HOST_RESPONSE_INVALID"))
@@ -850,6 +906,13 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         | "SANDBOX_IDEMPOTENCY_CONFLICT" => ("never", "fix_input"),
         "SANDBOX_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
         "SANDBOX_UNAVAILABLE" | "SANDBOX_PROTOCOL_INVALID" => ("after_restart", "reopen_runtime"),
+        "MODEL_INPUT_INVALID"
+        | "MODEL_NETWORK_IDEMPOTENCY_CONFLICT"
+        | "MODEL_NETWORK_NOT_FOUND"
+        | "MODEL_NETWORK_MISMATCH"
+        | "MODEL_NETWORK_REVOKED" => ("never", "fix_input"),
+        "MODEL_NETWORK_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
+        "MODEL_NETWORK_UNAVAILABLE" => ("after_restart", "reopen_runtime"),
         "FILE_INPUT_INVALID" | "FILE_CURSOR_INVALID" => ("never", "fix_input"),
         "FILE_POLICY_DENIED" | "FILE_TOO_LARGE" | "PATH_OUTSIDE_ROOT" | "PATH_UNSUPPORTED_TYPE" => {
             ("never", "none")
@@ -917,6 +980,20 @@ fn fence_fault(fault: dispatch_fence::FenceFault) -> WireFault {
 
 fn sandbox_fault(fault: sandbox::SandboxFault) -> WireFault {
     WireFault::new(fault.code)
+}
+
+fn network_fault(fault: model_network::NetworkFault) -> WireFault {
+    WireFault::new(fault.code)
+}
+
+fn handle_model_network(
+    state: &HostState,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+) -> Result<Value, WireFault> {
+    model_network::handle(&state.model_network, transport_id, payload, operation)
+        .map_err(network_fault)
 }
 
 fn handle_sandbox(

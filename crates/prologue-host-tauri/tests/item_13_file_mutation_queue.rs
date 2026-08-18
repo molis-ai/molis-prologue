@@ -161,7 +161,7 @@ fn assert_head_fact(value: &Value) {
 
 #[test]
 fn accepted_command_count_is_thirty_four() {
-    assert_eq!(COMMAND_NAMES.len(), 38);
+    assert_eq!(COMMAND_NAMES.len(), 42);
     assert!(!COMMAND_NAMES
         .iter()
         .any(|name| name.contains("mutation_queue") || name.contains("file_mutation")));

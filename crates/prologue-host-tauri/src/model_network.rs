@@ -1,8 +1,8 @@
 //! Process-private model-network prepare table. AtomicStore rows and
 //! shape-valid refs have no authority.
 //!
-//! prepare/inspect/revoke/assert_prepared are Host-private. They are
-//! not JS commands.
+//! `handle` is the product command entry. HTTP / ledger / execute
+//! remain out of scope.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -29,7 +29,6 @@ pub(crate) struct NetworkAuthority {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[allow(dead_code)]
 pub(crate) struct NetworkFault {
     pub code: &'static str,
 }
@@ -110,7 +109,6 @@ impl ModelNetworkState {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn authority_for(
         &self,
         transport_id: &str,
@@ -143,7 +141,6 @@ impl ModelNetworkState {
         self.inner.lock().map(|inner| inner.rows.len()).unwrap_or(0)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn prepare(
         &self,
         authority: &NetworkAuthority,
@@ -186,7 +183,6 @@ impl ModelNetworkState {
         Ok(output)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn inspect(
         &self,
         authority: &NetworkAuthority,
@@ -207,7 +203,6 @@ impl ModelNetworkState {
         Ok(snapshot(row))
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revoke(
         &self,
         authority: &NetworkAuthority,
@@ -273,6 +268,24 @@ impl ModelNetworkState {
             return Err(NetworkFault::new("MODEL_NETWORK_MISMATCH"));
         }
         Ok(())
+    }
+}
+
+pub(crate) fn handle(
+    state: &ModelNetworkState,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+) -> Result<Value, NetworkFault> {
+    if operation == "execute" {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    let authority = state.authority_for(transport_id)?;
+    match operation {
+        "prepare" => state.prepare(&authority, payload),
+        "inspect" => state.inspect(&authority, payload),
+        "cancel" => state.revoke(&authority, payload),
+        _ => Err(NetworkFault::new("MODEL_INPUT_INVALID")),
     }
 }
 

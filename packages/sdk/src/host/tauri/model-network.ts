@@ -1,0 +1,402 @@
+import { createRuntimeHostError } from "../errors.js";
+import type { RuntimeHostError } from "../errors.js";
+import { validateExactRef } from "../../kernel/admin/exact-ref.js";
+import type { ExactRef } from "../../kernel/identity.js";
+import type {
+  ModelNetworkHostOperationV1,
+  ModelNetworkHostPort,
+  ModelNetworkPreparationSnapshotV1,
+  ModelNetworkRouteKeyV1,
+} from "../../model/ports/model-network-host-port.js";
+
+export type ModelNetworkBridge = Readonly<{
+  modelNetworkPrepare(input: unknown): Promise<unknown>;
+  modelNetworkExecute(input: unknown): Promise<unknown>;
+  modelNetworkInspect(input: unknown): Promise<unknown>;
+  modelNetworkCancel(input: unknown): Promise<unknown>;
+}>;
+
+type Dependencies = Readonly<{
+  getBridge(): ModelNetworkBridge;
+}>;
+
+export type ModelNetworkPortErrorCodeV1 =
+  | "MODEL_INPUT_INVALID"
+  | "MODEL_NETWORK_IDEMPOTENCY_CONFLICT"
+  | "MODEL_NETWORK_NOT_FOUND"
+  | "MODEL_NETWORK_MISMATCH"
+  | "MODEL_NETWORK_REVOKED"
+  | "MODEL_NETWORK_AUTHORITY_INVALID"
+  | "MODEL_NETWORK_UNAVAILABLE";
+
+export type ModelNetworkPortErrorV1 = Readonly<{
+  readonly code: ModelNetworkPortErrorCodeV1;
+  readonly retry: "never" | "after_restart";
+  readonly recovery: "fix_input" | "reopen_runtime";
+  readonly operation: ModelNetworkHostOperationV1;
+}>;
+
+const SNAPSHOT_KEYS = Object.freeze([
+  "schemaVersion",
+  "status",
+  "ref",
+  "attemptRef",
+  "routeKey",
+  "routeProfileRef",
+  "networkRequestDigest",
+  "guardDigest",
+  "receiptDigest",
+] as const);
+
+const PREPARE_KEYS = Object.freeze([
+  "schemaVersion",
+  "attemptRef",
+  "routeKey",
+  "profileRef",
+  "networkRequestDigest",
+  "guardDigest",
+  "receiptDigest",
+] as const);
+
+const INSPECT_KEYS = Object.freeze(["schemaVersion", "ref"] as const);
+
+const CANCEL_KEYS = Object.freeze(["schemaVersion", "ref", "idempotencyKey"] as const);
+
+const MODEL_NETWORK_POLICY = Object.freeze({
+  MODEL_INPUT_INVALID: Object.freeze({ retry: "never", recovery: "fix_input" }),
+  MODEL_NETWORK_IDEMPOTENCY_CONFLICT: Object.freeze({ retry: "never", recovery: "fix_input" }),
+  MODEL_NETWORK_NOT_FOUND: Object.freeze({ retry: "never", recovery: "fix_input" }),
+  MODEL_NETWORK_MISMATCH: Object.freeze({ retry: "never", recovery: "fix_input" }),
+  MODEL_NETWORK_REVOKED: Object.freeze({ retry: "never", recovery: "fix_input" }),
+  MODEL_NETWORK_AUTHORITY_INVALID: Object.freeze({ retry: "never", recovery: "reopen_runtime" }),
+  MODEL_NETWORK_UNAVAILABLE: Object.freeze({ retry: "after_restart", recovery: "reopen_runtime" }),
+} as const);
+
+const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
+const PREP_PREFIX = "mnprep:";
+const PROFILE_PREFIX = "mnrp:";
+
+function isPlainObject(input: unknown): input is object {
+  if (typeof input !== "object" || input === null) return false;
+  try {
+    return Object.getPrototypeOf(input) === Object.prototype;
+  } catch {
+    return false;
+  }
+}
+
+function readExact(input: unknown, keys: readonly string[]): readonly unknown[] | undefined {
+  if (!isPlainObject(input)) return undefined;
+  try {
+    const ownKeys = Reflect.ownKeys(input);
+    if (
+      ownKeys.length !== keys.length
+      || ownKeys.some((key) => typeof key !== "string" || !keys.includes(key))
+    ) {
+      return undefined;
+    }
+    const values: unknown[] = [];
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      values.push(descriptor.value);
+    }
+    return Object.freeze(values);
+  } catch {
+    return undefined;
+  }
+}
+
+function isNetworkCode(code: unknown): code is ModelNetworkPortErrorCodeV1 {
+  return typeof code === "string" && Object.prototype.hasOwnProperty.call(MODEL_NETWORK_POLICY, code);
+}
+
+function isRuntimeHostError(input: unknown): input is RuntimeHostError {
+  try {
+    if (typeof input !== "object" || input === null) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(input, "code");
+    if (!descriptor || !("value" in descriptor) || typeof descriptor.value !== "string") {
+      return false;
+    }
+    return descriptor.value.startsWith("HOST_")
+      || descriptor.value.startsWith("RUNTIME_");
+  } catch {
+    return false;
+  }
+}
+
+function createNetworkError(
+  code: ModelNetworkPortErrorCodeV1,
+  operation: ModelNetworkHostOperationV1,
+): ModelNetworkPortErrorV1 {
+  const policy = MODEL_NETWORK_POLICY[code];
+  return Object.freeze({
+    code,
+    retry: policy.retry,
+    recovery: policy.recovery,
+    operation,
+  });
+}
+
+function parseHostNetworkError(input: unknown): RuntimeHostError | undefined {
+  const values = readExact(input, ["code", "retry", "recovery"]);
+  if (!values || typeof values[0] !== "string") return undefined;
+  const code = values[0];
+  if (
+    code !== "HOST_RESPONSE_INVALID"
+    && code !== "HOST_TRANSPORT_UNAVAILABLE"
+    && code !== "HOST_CAPABILITY_MISSING"
+    && code !== "HOST_COMMAND_MISSING"
+  ) {
+    return undefined;
+  }
+  const expected = createRuntimeHostError(code);
+  if (values[1] !== expected.retry || values[2] !== expected.recovery) return undefined;
+  return expected;
+}
+
+function parseDomainWireError(
+  input: unknown,
+  operation: ModelNetworkHostOperationV1,
+): ModelNetworkPortErrorV1 | undefined {
+  const values = readExact(input, ["code", "retry", "recovery"]);
+  if (!values || !isNetworkCode(values[0])) return undefined;
+  const expected = createNetworkError(values[0], operation);
+  if (values[1] !== expected.retry || values[2] !== expected.recovery) return undefined;
+  return expected;
+}
+
+function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
+  try {
+    return validateExactRef(input, kind);
+  } catch {
+    return undefined;
+  }
+}
+
+function isDigest(value: unknown): value is `sha256:${string}` {
+  return typeof value === "string" && DIGEST_PATTERN.test(value);
+}
+
+function isRouteKey(value: unknown): value is ModelNetworkRouteKeyV1 {
+  return value === "openai.chat-completions.v1" || value === "anthropic.messages.v1";
+}
+
+function isSafeAscii(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const bytes = new TextEncoder().encode(value);
+  if (bytes.byteLength < 1 || bytes.byteLength > 256) return false;
+  return bytes.every((byte, index) => {
+    if (
+      (byte >= 65 && byte <= 90)
+      || (byte >= 97 && byte <= 122)
+      || (byte >= 48 && byte <= 57)
+    ) {
+      return true;
+    }
+    if (
+      byte === 46
+      || byte === 95
+      || byte === 58
+      || byte === 64
+      || byte === 47
+      || byte === 45
+    ) {
+      return index > 0;
+    }
+    return false;
+  });
+}
+
+function copySnapshot(
+  input: unknown,
+  operation: ModelNetworkHostOperationV1,
+): ModelNetworkPreparationSnapshotV1 {
+  const values = readExact(input, SNAPSHOT_KEYS);
+  const ref = values ? copyRef(values[2], "model-network-preparation") : undefined;
+  const attemptRef = values ? copyRef(values[3], "attempt") : undefined;
+  const routeProfileRef = values ? copyRef(values[5], "model-network-route-profile") : undefined;
+  if (
+    !values
+    || values[0] !== 1
+    || (values[1] !== "prepared" && values[1] !== "revoked")
+    || !ref
+    || !attemptRef
+    || !isRouteKey(values[4])
+    || !routeProfileRef
+    || routeProfileRef.revision !== 1
+    || routeProfileRef.id !== `${PROFILE_PREFIX}${values[4]}`
+    || !isDigest(values[6])
+    || !isDigest(values[7])
+    || !isDigest(values[8])
+  ) {
+    throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    status: values[1],
+    ref,
+    attemptRef,
+    routeKey: values[4],
+    routeProfileRef,
+    networkRequestDigest: values[6],
+    guardDigest: values[7],
+    receiptDigest: values[8],
+  });
+}
+
+export async function decodeModelNetworkTransport(
+  result: Promise<unknown>,
+  operation: ModelNetworkHostOperationV1,
+): Promise<unknown> {
+  let envelope: unknown;
+  try {
+    envelope = await result;
+  } catch (error) {
+    if (isRuntimeHostError(error) || isNetworkPortError(error)) throw error;
+    throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE");
+  }
+  const success = readExact(envelope, ["schemaVersion", "status", "value"]);
+  if (success && success[0] === 1 && success[1] === "ok") return success[2];
+  const failure = readExact(envelope, ["schemaVersion", "status", "error"]);
+  if (failure && failure[0] === 1 && failure[1] === "error") {
+    const hostError = parseHostNetworkError(failure[2]);
+    if (hostError) throw hostError;
+    const domainError = parseDomainWireError(failure[2], operation);
+    if (domainError) throw domainError;
+    throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+  }
+  throw createRuntimeHostError("HOST_RESPONSE_INVALID");
+}
+
+function isNetworkPortError(input: unknown): input is ModelNetworkPortErrorV1 {
+  const values = readExact(input, ["code", "retry", "recovery", "operation"]);
+  if (!values || !isNetworkCode(values[0])) return false;
+  const expected = createNetworkError(values[0], values[3] as ModelNetworkHostOperationV1);
+  return values[1] === expected.retry
+    && values[2] === expected.recovery
+    && (
+      values[3] === "prepare"
+      || values[3] === "execute"
+      || values[3] === "inspect"
+      || values[3] === "cancel"
+    );
+}
+
+function safeDependencies(input: unknown): Dependencies {
+  const values = readExact(input, ["getBridge"]);
+  if (!values || typeof values[0] !== "function") {
+    throw createNetworkError("MODEL_INPUT_INVALID", "prepare");
+  }
+  return Object.freeze({ getBridge: values[0] as Dependencies["getBridge"] });
+}
+
+function compilePrepare(input: unknown): unknown {
+  const values = readExact(input, PREPARE_KEYS);
+  const attemptRef = values ? copyRef(values[1], "attempt") : undefined;
+  const routeKey = values && isRouteKey(values[2]) ? values[2] : undefined;
+  const profileRef = values ? copyRef(values[3], "model-network-route-profile") : undefined;
+  if (
+    !values
+    || values[0] !== 1
+    || !attemptRef
+    || !routeKey
+    || !profileRef
+    || profileRef.revision !== 1
+    || profileRef.id !== `${PROFILE_PREFIX}${routeKey}`
+    || !isDigest(values[4])
+    || !isDigest(values[5])
+    || !isDigest(values[6])
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    attemptRef,
+    routeKey,
+    profileRef,
+    networkRequestDigest: values[4],
+    guardDigest: values[5],
+    receiptDigest: values[6],
+  });
+}
+
+function compileInspect(input: unknown): unknown {
+  const values = readExact(input, INSPECT_KEYS);
+  const ref = values ? copyRef(values[1], "model-network-preparation") : undefined;
+  if (!values || values[0] !== 1 || !ref || ref.revision !== 1) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    ref,
+  });
+}
+
+function compileCancel(input: unknown): unknown {
+  const values = readExact(input, CANCEL_KEYS);
+  const ref = values ? copyRef(values[1], "model-network-preparation") : undefined;
+  if (
+    !values
+    || values[0] !== 1
+    || !ref
+    || ref.revision !== 1
+    || !ref.id.startsWith(PREP_PREFIX)
+    || !isSafeAscii(values[2])
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    ref,
+    idempotencyKey: values[2],
+  });
+}
+
+export function createTauriModelNetworkHostPort(input: unknown): ModelNetworkHostPort {
+  const dependencies = safeDependencies(input);
+
+  function project(error: unknown, operation: ModelNetworkHostOperationV1): never {
+    if (isRuntimeHostError(error)) throw error;
+    if (isNetworkPortError(error)) {
+      if (error.operation === operation) throw error;
+      throw createNetworkError(error.code, operation);
+    }
+    throw createNetworkError("MODEL_NETWORK_UNAVAILABLE", operation);
+  }
+
+  async function invoke(
+    operation: Exclude<ModelNetworkHostOperationV1, "execute">,
+    call: (bridge: ModelNetworkBridge) => Promise<unknown>,
+  ): Promise<ModelNetworkPreparationSnapshotV1> {
+    try {
+      const bridge = dependencies.getBridge();
+      return copySnapshot(await call(bridge), operation);
+    } catch (error) {
+      return project(error, operation);
+    }
+  }
+
+  return Object.freeze({
+    async prepare(rawInput: unknown): Promise<ModelNetworkPreparationSnapshotV1> {
+      const compiled = compilePrepare(rawInput);
+      if (!compiled) throw createNetworkError("MODEL_INPUT_INVALID", "prepare");
+      return invoke("prepare", (bridge) => bridge.modelNetworkPrepare(compiled));
+    },
+    async execute(_rawInput: unknown): Promise<never> {
+      throw createNetworkError("MODEL_INPUT_INVALID", "execute");
+    },
+    async inspect(rawInput: unknown): Promise<ModelNetworkPreparationSnapshotV1> {
+      const compiled = compileInspect(rawInput);
+      if (!compiled) throw createNetworkError("MODEL_INPUT_INVALID", "inspect");
+      return invoke("inspect", (bridge) => bridge.modelNetworkInspect(compiled));
+    },
+    async cancel(rawInput: unknown): Promise<ModelNetworkPreparationSnapshotV1> {
+      const compiled = compileCancel(rawInput);
+      if (!compiled) throw createNetworkError("MODEL_INPUT_INVALID", "cancel");
+      return invoke("cancel", (bridge) => bridge.modelNetworkCancel(compiled));
+    },
+  });
+}
