@@ -37,6 +37,7 @@
 | 3A | [WO-ITEM-19-003-A](./work-orders/WO-ITEM-19-003-A.md) | `ready` | `done` |
 | 3B | [WO-ITEM-19-003-B](./work-orders/WO-ITEM-19-003-B.md) | `ready` | `done` |
 | 3C | [WO-ITEM-19-003-C](./work-orders/WO-ITEM-19-003-C.md) | `ready` | `done` |
+| 3D | [WO-ITEM-19-003-D](./work-orders/WO-ITEM-19-003-D.md) | `ready` | `ready` |
 | 4 | [WO-ITEM-19-004](./work-orders/WO-ITEM-19-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-19-005](./work-orders/WO-ITEM-19-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-19-006](./work-orders/WO-ITEM-19-006.md) | `incomplete` | `blocked` |
@@ -83,3 +84,5 @@
 `WO-ITEM-19-003-B` 已 `ready / done / accepted`：按 exact ref 读回 persist-intent。focused 8/8，003-A 回归 7/7。无 silent latest。不 purge、不 list。不得把 003 整页标 ready。
 
 `WO-ITEM-19-003-C` 已 `ready / done / accepted`：raw list 窗口 + Host cursor 往返。focused 6/6，003-B 回归 8/8。不编解码 cursor。不 scope/states 过滤。不得把 003 整页标 ready。
+
+`WO-ITEM-19-003-D` 已 `ready / ready`：单条 tombstone persist-intent 写入 AtomicStore。不 purge。不得把 003 整页标 ready。

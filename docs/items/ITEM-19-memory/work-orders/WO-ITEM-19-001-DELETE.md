@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `intersectAndPrepareMemoryDeleteV1`（同一文件内 delete fingerprint）。**不覆盖** Store 写入、purge、scope-delete preview、001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-OWNER` / `001-E` / `001-J` `done/accepted` |
-| 直接后继 | 001 / 002 / 003 整页仍 blocked。不得冻 001-K。不得把 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-19-003-D`](./WO-ITEM-19-003-D.md)。001 / 002 / 003 整页仍 blocked。不得冻 001-K。不得把 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 001-OWNER CAS 姿势 + 001-INPUT 同构 fingerprint + 001-E state；vendor copy=`0` |
 
 ## 0. Blockers

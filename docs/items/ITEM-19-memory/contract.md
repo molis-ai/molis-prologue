@@ -794,3 +794,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_SCOPE_DENIED`、`MEMORY_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-024`。不要冻 001-K。
 - **版本：** `1`。Store 写入 / purge / 001 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-029 Memory delete persist-intent store（003-D）
+
+`WO-ITEM-19-003-D` 待验收 Application `persistMemoryDeleteV1`：001-DELETE 后再 AtomicStore CAS。不 purge。
+
+- **Surface：** `packages/sdk/src/memory/application/persist-delete.ts#persistMemoryDeleteV1`。无 public export。
+- **输入 / 输出：** store + DELETE 输入（无 current）→ tombstone persistIntent + memoryRef + storeRevision。
+- **稳定错误：** DELETE 码 + `MEMORY_INVALID_INPUT`。
+- **Mock / 消费方：** focused `FX-ITEM-19-025`。不要冻 003 整页。
+- **版本：** `1`。purge / 003 整页进入本切片为 breaking。
