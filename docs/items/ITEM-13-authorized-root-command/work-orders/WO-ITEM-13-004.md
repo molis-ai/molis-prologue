@@ -1,6 +1,6 @@
 # WO-ITEM-13-004 技术任务书
 
-> 本文件是 ACT-ITEM-13-004 的唯一父页，但整页逐任务设计尚未完成，不能用于开发。**不得把本页标 ready。** 独立切片 [`WO-ITEM-13-004-A`](./WO-ITEM-13-004-A.md) 只关闭 prepare 信封 Domain 半边。
+> 本文件是 ACT-ITEM-13-004 的唯一父页，但整页逐任务设计尚未完成，不能用于开发。**不得把本页标 ready。** 独立切片 [`WO-ITEM-13-004-A`](./WO-ITEM-13-004-A.md) 只关闭 prepare 信封 Domain 半边。独立切片 [`WO-ITEM-13-004-B`](./WO-ITEM-13-004-B.md) 只关闭 commit 信封 Domain 半边。
 
 | 项目 | 值 |
 |---|---|
@@ -15,44 +15,47 @@
 
 独立切片 [`WO-ITEM-13-004-A`](./WO-ITEM-13-004-A.md) 已验收 **不依赖 lease** 的 prepare Domain 信封：闭集七键 + `replace-text-v1` + shape-only `OpaquePathRef`。它不实现 Host prepare、不 persist proposal、不 touch。
 
-**本页仍 `incomplete/blocked`。** 不得借 004-A、16-001 字母切片或 24-009-A classify 把本页标 ready。
+独立切片 [`WO-ITEM-13-004-B`](./WO-ITEM-13-004-B.md) 已实现 **不依赖 lease** 的 commit Domain 信封：闭集十一键 + shape-only 八枚 ExactRef。它不实现 Host commit、不 persist proposal、不 lookup lease、不 touch。整页仍 `incomplete/blocked`。
+
+**本页仍 `incomplete/blocked`。** 不得借 004-A / 004-B、16-001 字母切片或 24-009-A/B 把本页标 ready。
 
 ## 0. Leftover / blocker
 
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
 | `BLOCK-13-004-01` prepare 信封 Domain | 七键 + `UnifiedPatch` 闭集 + `OpaquePathRef` 九键拷贝 | ITEM-13 / [`004-A`](./WO-ITEM-13-004-A.md) | **closed**（004-A accepted）。shape-only `targetRef` 不是 path authority |
-| `BLOCK-13-004-02` 12-005 lease 产品 + same-command assert+touch | apply/revoke Domain 已由 005-A/B 关；lease 产品未领 02-016；assert+touch 未冻 | ITEM-12 / WO-ITEM-12-005 | **open。整页 commit/touch 的硬前置。** 本页不得发明 lease Host，不得把 12-005 标 ready |
-| `BLOCK-13-004-03` checkpoint Host ready | 16-001-A..J Domain/persist 已验收；001 整页与 Host snapshot/`ready` 仍开 | ITEM-16 / WO-ITEM-16-001 | **open。** commit 的 `checkpointRef` 不能在本页冒充 ready |
-| `BLOCK-13-004-04` secret-scan 写闸 receipt | 009-A 只 classify；009 整页 `SecretScanDecisionReceipt` 仍开 | ITEM-24 / WO-ITEM-24-009 | **open。** 本页不得调 `classifySecretScanV1` 当写闸 |
-| `BLOCK-13-004-05` Effect / fence / grant 产品 | 003-A-E/F 与 JS Port 已关；003-A 整页与 Grant mint 仍开 | ITEM-10 / WO-ITEM-10-003 | **open。** commit 的 `effectRef` / `authorizationGrantRef` / `dispatchFenceRef` 无整页 source |
+| `BLOCK-13-004-02` 12-005 lease 产品 + same-command assert+touch | apply/revoke Domain 已由 005-A/B 关；005-C 表已验收；lease 产品未领 02-016；assert+touch 未冻 | ITEM-12 / WO-ITEM-12-005 | **open。整页 commit/touch 的硬前置。** 本页不得发明 lease Host，不得把 12-005 标 ready。004-B 的 `sandboxLeaseRef` 只是 kind，不解本行 |
+| `BLOCK-13-004-03` checkpoint Host ready | 16-001-A..J Domain/persist 已验收；001 整页与 Host snapshot/`ready` 仍开 | ITEM-16 / WO-ITEM-16-001 | **open。** commit 的 `checkpointRef` 不能在本页冒充 ready。004-B 不解本行 |
+| `BLOCK-13-004-04` secret-scan 写闸 receipt | 009-A 只 classify；009-B 只 Memory receipt；009 整页 `SecretScanDecisionReceipt` 写闸仍开 | ITEM-24 / WO-ITEM-24-009 | **open。** 本页不得调 `classifySecretScanV1` 当写闸。004-B 不解本行 |
+| `BLOCK-13-004-05` Effect / fence / grant 产品 | 003-A-E/F 与 JS Port 已关；003-A 整页与 Grant mint 仍开 | ITEM-10 / WO-ITEM-10-003 | **open。** commit 的 `effectRef` / `authorizationGrantRef` / `dispatchFenceRef` 无整页 source。004-B 不解本行 |
 | `BLOCK-13-004-06` mutation queue | [`WO-ITEM-13-005`](./WO-ITEM-13-005.md) 仍是 stub | ITEM-13 / ACT-005 | **open。** 不得在本页冻 queue 表或 FIFO lease |
 | `BLOCK-13-004-07` file-write Host topology | 无 008-D 对等的 write capability/command/ACL 委托 | ITEM-02 | **open。** 本页不得发明第五/第六 Host command，不得改 default16/root4/file-read4 |
-| `BLOCK-13-004-08` 真实 atomic replace / touch | 12+13 未通过前禁止 | ITEM-13 后继 | **forbidden。** 004-A 已写明；本页不得冻 touch |
-| `BLOCK-13-004-09` commit 信封 / hunk apply / PatchProposal persist | commit 十键仍绑 02～08；hunk grammar 未冻 | ITEM-13 后继字母切片 | **open。** 不要假装可实现。下一刀若仍等 12-005，只许再冻 **不依赖 lease** 的 Domain 半边 |
+| `BLOCK-13-004-08` 真实 atomic replace / touch | 12+13 未通过前禁止 | ITEM-13 后继 | **forbidden。** 004-A / 004-B 已写明；本页不得冻 touch |
+| `BLOCK-13-004-09` commit 信封 / hunk apply / PatchProposal persist | commit 十一键 Domain 已由 [`004-B`](./WO-ITEM-13-004-B.md) 实现 | ITEM-13 / 004-B | **Domain 半边 closed（已实现）。** hunk apply、proposal persist、Host commit 仍开，仍绑 02～08。不要假装可实现 Host commit。整页仍 blocked |
 
-`BLOCK-13-004-02` 是整页唯一仍把 **真实写** 卡住的外国 Host enforcement。其余 03～07 也足以阻止整页 ready。不要用 fixture/Mock/JS 签名绕过。
+`BLOCK-13-004-02` 是整页唯一仍把 **真实写** 卡住的外国 Host enforcement。其余 03～08 也足以阻止整页 ready。不要用 fixture/Mock/JS 签名绕过。
 
 ### 为何不能把整页标 ready
 
-1. Commit 输入显式要求 `sandboxLeaseRef` / `checkpointRef` / `secretScanDecisionRef` / `dispatchFenceRef` / `effectRef`。对应外国页均未整页 accepted。
+1. Commit 输入显式要求 `sandboxLeaseRef` / `checkpointRef` / `secretScanDecisionRef` / `dispatchFenceRef` / `effectRef`。004-B 只校验 kind，对应外国页均未整页 accepted。
 2. Plan 的 004 产品文件是 `file-mutation-service.ts` + `file_mutation.rs`，那是 Host apply，不是 Domain 信封。
 3. Adeptify write_text 是同一 command 内 assert 后立刻 replace；Prologue 把 prepare/commit 拆开，且 X-08 要求 checkpoint。不能把 Adeptify 单命令 touch 搬进来。
 4. 用户硬规则：12-005 lease 产品仍开时，不得把 13-004 / 12-005 / 10-003 整页标 ready。
+5. 004-A / 004-B 之后，不依赖 lease 的 Domain 信封已抽完。下一刀若仍等 12-005，不要再切微 Domain。
 
 ## 1. 功能与目标（整页候选，未冻）
 
 Deliver Checkpointed and secret-scanned patch prepare/commit with exact refs, bounded outputs, stable errors and evidence for the frozen ACT-ITEM-13-004 boundary.
 
-> 004-A 只冻 prepare Domain 信封。上句仍是整页候选，不代表 Contract 已冻结。
+> 004-A 只冻 prepare Domain 信封。004-B 只冻 commit Domain 信封。上句仍是整页候选，不代表 Contract 已冻结。
 
 ## 2. 必要背景与系统边界
 
-整页仍待设计。已冻结的半边只在 [`004-A`](./WO-ITEM-13-004-A.md)。明确整页不做：开放 builtin Tool、shell/eval、把 checkpoint/secret-scan 改可选、领取 12-005 Host plugin、改 roadmap。
+整页仍待设计。已冻结的半边只在 [`004-A`](./WO-ITEM-13-004-A.md) 与 [`004-B`](./WO-ITEM-13-004-B.md)。明确整页不做：开放 builtin Tool、shell/eval、把 checkpoint/secret-scan 改可选、领取 12-005 Host plugin、改 roadmap。
 
 ## 3. 架构位置与调用链
 
-整页目标链仍是 Item `plan.md` ACT-004：prepare 零写 → commit 前 same-command 复验 lease/Policy/fence/checkpoint/secret-scan → queue → atomic replace。004-A 只覆盖链首 Domain compile。后续链未冻。
+整页目标链仍是 Item `plan.md` ACT-004：prepare 零写 → commit 前 same-command 复验 lease/Policy/fence/checkpoint/secret-scan → queue → atomic replace。004-A / 004-B 只覆盖链首两条 Domain compile。后续链未冻。
 
 ## 4. 技术逻辑
 
@@ -60,15 +63,15 @@ Deliver Checkpointed and secret-scanned patch prepare/commit with exact refs, bo
 
 ## 5. Contract
 
-整页仍消费草稿 CTR-ITEM-13-004。已冻子集见 CTR-ITEM-13-014。执行者不得自行补 `FilePort.preparePatch` / `commitPatch` 产品语义。
+整页仍消费草稿 CTR-ITEM-13-004。已冻子集见 CTR-ITEM-13-014 / CTR-ITEM-13-015。执行者不得自行补 `FilePort.preparePatch` / `commitPatch` 产品语义。
 
 ## 6. 行为与边界
 
-整页未冻。004-A 产品 allowlist 不得被本页扩大到 Host/crate。
+整页未冻。004-A / 004-B 产品 allowlist 不得被本页扩大到 Host/crate。
 
 ## 7. 验收
 
-整页无开工命令。004-A 的门只证明 Domain 信封，不能当本页 DoD。
+整页无开工命令。004-A / 004-B 的门只证明 Domain 信封，不能当本页 DoD。
 
 ## 8. 失败与恢复
 
@@ -76,6 +79,6 @@ Deliver Checkpointed and secret-scanned patch prepare/commit with exact refs, bo
 
 ## 9. 开工顺序
 
-1. 004-A 可按其页首 `ready / ready` 独立实现 Domain 信封。
-2. 外国 02～07 关闭前，本页保持 `incomplete/blocked`。
+1. 004-A 已 `ready / done`。004-B 已实现 commit Domain 信封。整页仍 `incomplete/blocked`。
+2. 外国 02～08 关闭前，本页保持 `incomplete/blocked`。
 3. 只有本页页首同时为 `ready / ready` 时，才允许领取 Host prepare/commit 产品。

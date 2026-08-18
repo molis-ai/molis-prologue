@@ -245,7 +245,7 @@ interface CommitPatchInput {
 
 Prepare produces normalized diff summary/new fingerprint/effectRef and no target write。Commit验证checkpoint=`ready`且same Runtime-derived owner/session/root/proposal/target base fingerprint；同时读取 ITEM-24 owner 签发的 `SecretScanDecisionReceipt`，要求 decision=`allow`、未过期，且 exact owner/proposal/content fingerprint/policy version 全部匹配，再通过 mutation queue + atomic replace。Checkpoint 或 secret-scan decision missing/stale/blocked/mismatch、queue取消、fingerprint变化时file write=0。多file每个target独立proposal/checkpoint/secret-scan decision/receipt，不宣称transaction atomic。
 
-Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。整页 prepare/commit Host 仍 blocked，不得把本条当开工授权。
+Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Domain 半边见 CTR-ITEM-13-015。整页 prepare/commit Host 仍 blocked，不得把本条当开工授权。
 
 ## CTR-ITEM-13-014 PreparePatch Domain envelope（004-A）
 
@@ -256,6 +256,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。整页 prepare/commit Ho
 - **稳定错误：** 只有 `PATCH_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-13-008`。不要冻 13-004 整页。
 - **版本：** `1`。Host prepare/commit、hunk grammar、lease lookup、touch 进入本切片为 breaking。
+
+## CTR-ITEM-13-015 CommitPatch Domain envelope（004-B）
+
+`WO-ITEM-13-004-B` 已实现 Domain `compileCommitPatchIntentV1`。不实现 Host prepare/commit，不 persist proposal，不 touch，不 lookup lease/checkpoint/secret-scan/Effect/fence。
+
+- **Surface：** `packages/sdk/src/agent/domain/commit-patch-intent.ts#compileCommitPatchIntentV1`。无 public export。不实现 `FilePort.commitPatch`。
+- **输入 / 输出：** 闭集十一键 `schemaVersion, proposalRef, expectedProposalRevision, expectedTargetFingerprint, effectRef, authorizationGrantRef, policyReceiptRef, sandboxLeaseRef, dispatchFenceRef, checkpointRef, secretScanDecisionRef` → 冻结信封或 `PATCH_INVALID`。八枚 ExactRef 只校验 kind；`expectedProposalRevision` 必须等于 `proposalRef.revision`（`1..2147483647`）；`expectedTargetFingerprint` 是 `sha256:` + 64 小写 hex 原样绑定，Domain 不得把它和其它字段比较，也不得发明预像。shape-only ref 不是执行权。
+- **稳定错误：** 只有 `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-009`。不要冻 13-004 整页。
+- **版本：** `1`。Host prepare/commit、proposal persist、hunk grammar、lease lookup、touch 进入本切片为 breaking。
 
 ## CTR-ITEM-13-005 CommandPort
 
@@ -403,7 +413,7 @@ App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports
 
 ## CTR-ITEM-13-012 Versioning
 
-Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。
+Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。
 
 ## CTR-ITEM-13-013 Opaque native file source streaming（M-07 / P0）
 
