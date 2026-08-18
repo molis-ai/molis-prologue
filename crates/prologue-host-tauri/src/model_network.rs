@@ -1,8 +1,8 @@
 //! Process-private model-network prepare table. AtomicStore rows and
 //! shape-valid refs have no authority.
 //!
-//! `handle` is the product command entry. HTTP / ledger / execute
-//! remain out of scope.
+//! `handle` is the product command entry. execute decodes then
+//! refuses request bytes. ledger remains out of scope.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -78,6 +78,11 @@ struct Inner {
     prepare_keys: HashMap<String, String>,
     revoke_keys: HashMap<String, String>,
     mint_count: u64,
+    resolve_count: u64,
+    open_socket_count: u64,
+    handshake_tls_count: u64,
+    write_http_count: u64,
+    refuse_count: u64,
 }
 
 impl Inner {
@@ -88,18 +93,39 @@ impl Inner {
             prepare_keys: HashMap::new(),
             revoke_keys: HashMap::new(),
             mint_count: 0,
+            resolve_count: 0,
+            open_socket_count: 0,
+            handshake_tls_count: 0,
+            write_http_count: 0,
+            refuse_count: 0,
+        }
+    }
+}
+
+struct FailClosedClient {
+    method: http::Method,
+    min_tls: rustls::ProtocolVersion,
+}
+
+impl FailClosedClient {
+    fn new() -> Self {
+        Self {
+            method: http::Method::POST,
+            min_tls: rustls::ProtocolVersion::TLSv1_2,
         }
     }
 }
 
 pub(crate) struct ModelNetworkState {
     inner: Mutex<Inner>,
+    client: FailClosedClient,
 }
 
 impl ModelNetworkState {
     pub(crate) fn new() -> Self {
         Self {
             inner: Mutex::new(Inner::new()),
+            client: FailClosedClient::new(),
         }
     }
 
@@ -139,6 +165,46 @@ impl ModelNetworkState {
     #[allow(dead_code)]
     pub(crate) fn row_count(&self) -> usize {
         self.inner.lock().map(|inner| inner.rows.len()).unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn resolve_count(&self) -> u64 {
+        self.inner
+            .lock()
+            .map(|inner| inner.resolve_count)
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn open_socket_count(&self) -> u64 {
+        self.inner
+            .lock()
+            .map(|inner| inner.open_socket_count)
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn handshake_tls_count(&self) -> u64 {
+        self.inner
+            .lock()
+            .map(|inner| inner.handshake_tls_count)
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn write_http_count(&self) -> u64 {
+        self.inner
+            .lock()
+            .map(|inner| inner.write_http_count)
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn refuse_count(&self) -> u64 {
+        self.inner
+            .lock()
+            .map(|inner| inner.refuse_count)
+            .unwrap_or(0)
     }
 
     pub(crate) fn prepare(
@@ -236,7 +302,6 @@ impl ModelNetworkState {
         Ok(output)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn assert_prepared(
         &self,
         authority: &NetworkAuthority,
@@ -269,6 +334,61 @@ impl ModelNetworkState {
         }
         Ok(())
     }
+
+    pub(crate) fn refuse_request_bytes(
+        &self,
+        authority: &NetworkAuthority,
+        payload: &Value,
+    ) -> Result<Value, NetworkFault> {
+        let method_ok = self.client.method == http::Method::POST;
+        let tls_ok = self.client.min_tls == rustls::ProtocolVersion::TLSv1_2;
+        if !method_ok || !tls_ok {
+            return Err(NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"));
+        }
+        let request = decode_execute(payload)?;
+        self.assert_prepared(
+            authority,
+            &request.ref_id,
+            &request.attempt_id,
+            &request.network_request_digest,
+            &request.guard_digest,
+            &request.receipt_digest,
+        )?;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"))?;
+        inner.refuse_count = inner.refuse_count.saturating_add(1);
+        Err(NetworkFault::new("MODEL_NETWORK_SEND_CLOSED"))
+    }
+
+    #[allow(dead_code)]
+    fn resolve_name(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.resolve_count = inner.resolve_count.saturating_add(1);
+        }
+    }
+
+    #[allow(dead_code)]
+    fn open_socket(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.open_socket_count = inner.open_socket_count.saturating_add(1);
+        }
+    }
+
+    #[allow(dead_code)]
+    fn handshake_tls(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.handshake_tls_count = inner.handshake_tls_count.saturating_add(1);
+        }
+    }
+
+    #[allow(dead_code)]
+    fn write_http(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.write_http_count = inner.write_http_count.saturating_add(1);
+        }
+    }
 }
 
 pub(crate) fn handle(
@@ -277,14 +397,12 @@ pub(crate) fn handle(
     payload: &Value,
     operation: &'static str,
 ) -> Result<Value, NetworkFault> {
-    if operation == "execute" {
-        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
-    }
     let authority = state.authority_for(transport_id)?;
     match operation {
         "prepare" => state.prepare(&authority, payload),
         "inspect" => state.inspect(&authority, payload),
         "cancel" => state.revoke(&authority, payload),
+        "execute" => state.refuse_request_bytes(&authority, payload),
         _ => Err(NetworkFault::new("MODEL_INPUT_INVALID")),
     }
 }
@@ -351,6 +469,14 @@ fn json_profile_ref(id: &str) -> Value {
 struct RevokeRequest {
     ref_id: String,
     idempotency_key: String,
+}
+
+struct ExecuteRequest {
+    attempt_id: String,
+    ref_id: String,
+    network_request_digest: String,
+    guard_digest: String,
+    receipt_digest: String,
 }
 
 fn prepare_scope(authority: &NetworkAuthority, attempt_id: &str) -> String {
@@ -561,5 +687,34 @@ fn decode_revoke(payload: &Value) -> Result<RevokeRequest, NetworkFault> {
     Ok(RevokeRequest {
         ref_id,
         idempotency_key: idempotency_key.to_owned(),
+    })
+}
+
+fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
+    let body = exact(
+        payload,
+        &[
+            "schemaVersion",
+            "attemptRef",
+            "ref",
+            "networkRequestDigest",
+            "guardDigest",
+            "receiptDigest",
+        ],
+    )?;
+    if body.get("schemaVersion") != Some(&Value::from(1)) {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    let (attempt_id, _attempt_revision) = decode_attempt_ref(body.get("attemptRef"))?;
+    let ref_id = decode_prep_ref(body.get("ref"))?;
+    if !ref_id.starts_with(PREP_PREFIX) {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    Ok(ExecuteRequest {
+        attempt_id,
+        ref_id,
+        network_request_digest: decode_digest(body.get("networkRequestDigest"))?,
+        guard_digest: decode_digest(body.get("guardDigest"))?,
+        receipt_digest: decode_digest(body.get("receiptDigest"))?,
     })
 }

@@ -114,7 +114,7 @@ Shared Host/plugin（本页授权，**012-S** 领取）：
 16. `crates/prologue-host-tauri/src/lib.rs`（只允许四 handler / `policy()` 七臂 + `handle_model_network`；handshake bind **已存在**，不得改 bind 语义）
 17. `crates/prologue-host-tauri/tests/plugin_contract.rs`
 
-禁止改 `permissions/default.toml`、`authorized-root.toml`、`policy-receipt.toml`、`permission-snapshot-relation.toml`、`file-read.toml`、`dispatch-fence.toml`、`host-sandbox.toml`、public `host/tauri.ts`、package/API Report。ITEM-03 语义 / fixture 由 012-S 自行点名。**禁止**加 HTTP/TLS/DNS crate。
+禁止改 `permissions/default.toml`、`authorized-root.toml`、`policy-receipt.toml`、`permission-snapshot-relation.toml`、`file-read.toml`、`dispatch-fence.toml`、`host-sandbox.toml`、public `host/tauri.ts`、package/API Report。ITEM-03 语义 / fixture 由 012-S 自行点名。**012-S 禁止**加 HTTP/TLS/DNS crate。HTTP/TLS crate 登记改由 [`WO-ITEM-02-022`](./WO-ITEM-02-022.md) 委托，产品只由 [`012-T`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-T.md) 领取；§4.3 十七路径领取权仍是 012-S，不得改。
 
 ## 5. Contract
 

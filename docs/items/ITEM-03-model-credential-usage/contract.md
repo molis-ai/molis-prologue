@@ -1612,13 +1612,23 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-045 JS command 产品接线（012-S）
 
-`WO-ITEM-03-012-S` 已领取并实现 02-018 §4.3：`createTauriModelNetworkHostPort` + 四 typed command + `HostState.model_network`。prepare/inspect/cancel 到达已验收 012-P/Q 表。`execute` command 1:1 登记，任意输入 `MODEL_INPUT_INVALID`，零 HTTP。handshake bind 已存在，不改 bind 语义。accepted 拓扑现为 **42/13**。不解 HTTP / ledger / 三态 / 012 整页。不得改 012-H 产品语义。
+`WO-ITEM-03-012-S` 已领取并实现 02-018 §4.3：`createTauriModelNetworkHostPort` + 四 typed command + `HostState.model_network`。prepare/inspect/cancel 到达已验收 012-P/Q 表。`execute` command 1:1 登记，任意输入 `MODEL_INPUT_INVALID`，零 HTTP。handshake bind 已存在，不改 bind 语义。accepted 拓扑现为 **42/13**。不解 HTTP / ledger / 三态 / 012 整页。不得改 012-H 产品语义。execute 任意恒拒已由 [`012-T`](./work-orders/WO-ITEM-03-012-T.md) 收窄，见 CTR-ITEM-03-046。
 
 - **Surface：** `ModelNetworkHostPort` + `createTauriModelNetworkHostPort` + 四 Tauri command + `HostState.model_network`。无 public export。无 `PrologueHost` field。
 - **输入 / 输出：** prepare=012-P 七键 → 九键 snapshot；inspect=两键 → 九键；cancel=012-Q 三键 → 九键 `status=revoked`；execute=任意 → `MODEL_INPUT_INVALID`。JS 无 origin/path。
 - **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_NETWORK_IDEMPOTENCY_CONFLICT`、`MODEL_NETWORK_NOT_FOUND`、`MODEL_NETWORK_AUTHORITY_INVALID`、`MODEL_NETWORK_UNAVAILABLE`、`MODEL_NETWORK_MISMATCH`、`MODEL_NETWORK_REVOKED` + existing `HOST_*`。
 - **Mock / 消费方：** focused `FX-ITEM-03-037` + plugin 42/13。Mock 不能证明 ACL 或发网。012-04/08 不得把本页当 execute 已通。
 - **版本：** `1`。第五 command / Host field / 改 default16 / 发网 / execute 可达外呼 / 012 整页进入本切片为 breaking。本切片 accepted 后 accepted 拓扑是 42/13。
+
+### CTR-ITEM-03-046 fail-closed HTTP/TLS client（012-T）
+
+`WO-ITEM-03-012-T` 已交付 02-022 crate 登记：`http` + `rustls` 直接依赖 + fail-closed client。Tauri factory `execute` 六键 decode 后 `assert_prepared`，再 `MODEL_NETWORK_SEND_CLOSED`。invoke 可达 handler。mint/行不变。request byte=0。不解 08 ledger / 三态 / live send。不得改 012-H 产品语义。
+
+- **Surface：** `ModelNetworkState.refuse_request_bytes` + factory `execute` 六键 + `http`/`rustls` 直接依赖。无 public export。无 `PrologueHost` field。
+- **输入 / 输出：** `schemaVersion, attemptRef, ref, networkRequestDigest, guardDigest, receiptDigest` → `MODEL_NETWORK_SEND_CLOSED`。形错 invoke=0。JS 无 origin/path。
+- **稳定错误：** 012-S 七码 + `MODEL_NETWORK_SEND_CLOSED` + existing `HOST_*`。
+- **Mock / 消费方：** focused `FX-ITEM-03-038`。Mock 不能证明 ACL 或外网。012-08 不得把本页当可 send。
+- **版本：** `1`。live I/O / 三态 / 写 P/Q 为 `dispatching_ambiguous` / 012 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 

@@ -913,6 +913,7 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         | "MODEL_NETWORK_REVOKED" => ("never", "fix_input"),
         "MODEL_NETWORK_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
         "MODEL_NETWORK_UNAVAILABLE" => ("after_restart", "reopen_runtime"),
+        "MODEL_NETWORK_SEND_CLOSED" => ("never", "fix_input"),
         "FILE_INPUT_INVALID" | "FILE_CURSOR_INVALID" => ("never", "fix_input"),
         "FILE_POLICY_DENIED" | "FILE_TOO_LARGE" | "PATH_OUTSIDE_ROOT" | "PATH_UNSUPPORTED_TYPE" => {
             ("never", "none")

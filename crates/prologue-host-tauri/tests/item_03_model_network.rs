@@ -11,6 +11,8 @@ const FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-prepare-table.v1.json");
 const REVOKE_FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-prepare-revoke.v1.json");
+const SEND_CLOSED_FIXTURE: &str =
+    include_str!("../../../packages/sdk/test/fixtures/item-03/model-network-send-closed.v1.json");
 const SOURCE: &str = include_str!("../src/model_network.rs");
 
 const REQUEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -67,6 +69,29 @@ fn inspect_body(prep_id: &str) -> Value {
             "revision": 1
         }
     })
+}
+
+fn execute_body(prep_id: &str, attempt_id: &str, receipt: &str) -> Value {
+    json!({
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": attempt_id, "revision": 1 },
+        "ref": {
+            "kind": "model-network-preparation",
+            "id": prep_id,
+            "revision": 1
+        },
+        "networkRequestDigest": REQUEST,
+        "guardDigest": GUARD,
+        "receiptDigest": receipt
+    })
+}
+
+fn assert_io_closed(table: &ModelNetworkState, refuse: u64) {
+    assert_eq!(table.resolve_count(), 0);
+    assert_eq!(table.open_socket_count(), 0);
+    assert_eq!(table.handshake_tls_count(), 0);
+    assert_eq!(table.write_http_count(), 0);
+    assert_eq!(table.refuse_count(), refuse);
 }
 
 fn revoke_body(prep_id: &str, key: &str) -> Value {
@@ -723,6 +748,185 @@ fn handle_prepare_inspect_cancel_and_execute_never_reads_table() {
 fn handle_execute_rejects_before_authority() {
     let table = ModelNetworkState::new();
     let error = handle(&table, "missing", &json!({}), "execute").expect_err("execute");
-    assert_eq!(error.code, "MODEL_INPUT_INVALID");
+    assert_eq!(error.code, "MODEL_NETWORK_AUTHORITY_INVALID");
     assert_eq!(table.mint_count(), 0);
+    assert_io_closed(&table, 0);
+}
+
+#[test]
+fn send_closed_fixture_root_and_forbidden_bytes() {
+    let fixture: Value = serde_json::from_str(SEND_CLOSED_FIXTURE).expect("fixture");
+    assert_eq!(
+        own_keys(&fixture),
+        ["cases", "contractVersion", "fixtureId", "schemaVersion"]
+    );
+    assert_eq!(fixture.get("schemaVersion"), Some(&Value::from(1)));
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-03-038")
+    );
+    assert_eq!(fixture.get("contractVersion"), Some(&Value::from(1)));
+    assert!(!SEND_CLOSED_FIXTURE.contains("authorization"));
+    assert!(!SEND_CLOSED_FIXTURE.contains("https://"));
+    assert!(!SEND_CLOSED_FIXTURE.contains(&locator_field()));
+    assert!(!SEND_CLOSED_FIXTURE.contains("bearer "));
+    assert!(!SEND_CLOSED_FIXTURE.contains("x-api-key"));
+    assert!(SOURCE.contains("http::Method::POST"));
+    assert!(SOURCE.contains("rustls::ProtocolVersion::TLSv1_2"));
+    assert!(SOURCE.contains("fn refuse_request_bytes"));
+    assert!(!SOURCE.contains("fn execute"));
+    assert!(!SOURCE.contains("fn send"));
+    assert!(!SOURCE.contains("fn connect"));
+    assert!(!SOURCE.contains("fn dns"));
+    assert!(!SOURCE.contains("https://"));
+    assert!(!SOURCE.contains("ClientConfig"));
+    assert!(!SOURCE.contains("dangerous()"));
+}
+
+#[test]
+fn handle_legal_execute_refuses_without_io() {
+    let table = ModelNetworkState::new();
+    table.bind_transport("wv", authority());
+    let prepared = handle(
+        &table,
+        "wv",
+        &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("prepare");
+    let prep_id = prepared
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    let mint = table.mint_count();
+    let refused = handle(
+        &table,
+        "wv",
+        &execute_body(&prep_id, "att-1", RECEIPT),
+        "execute",
+    )
+    .expect_err("refuse");
+    assert_eq!(refused.code, "MODEL_NETWORK_SEND_CLOSED");
+    assert_eq!(table.mint_count(), mint);
+    assert_eq!(table.row_count(), 1);
+    assert_io_closed(&table, 1);
+    let inspected = handle(&table, "wv", &inspect_body(&prep_id), "inspect").expect("inspect");
+    assert_eq!(
+        inspected.get("status").and_then(Value::as_str),
+        Some("prepared")
+    );
+    let again = handle(
+        &table,
+        "wv",
+        &execute_body(&prep_id, "att-1", RECEIPT),
+        "execute",
+    )
+    .expect_err("again");
+    assert_eq!(again.code, "MODEL_NETWORK_SEND_CLOSED");
+    assert_eq!(table.mint_count(), mint);
+    assert_io_closed(&table, 2);
+    assert_eq!(table.write_http_count(), 0);
+}
+
+#[test]
+fn handle_execute_shape_and_table_faults() {
+    let table = ModelNetworkState::new();
+    table.bind_transport("wv", authority());
+    let prepared = handle(
+        &table,
+        "wv",
+        &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("prepare");
+    let prep_id = prepared
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    let extra = {
+        let mut body = execute_body(&prep_id, "att-1", RECEIPT);
+        body.as_object_mut()
+            .expect("object")
+            .insert("latest".to_owned(), json!(true));
+        body
+    };
+    let extra_err = handle(&table, "wv", &extra, "execute").expect_err("extra");
+    assert_eq!(extra_err.code, "MODEL_INPUT_INVALID");
+    let any_err = handle(&table, "wv", &json!({ "schemaVersion": 1 }), "execute")
+        .expect_err("any");
+    assert_eq!(any_err.code, "MODEL_INPUT_INVALID");
+    let mut envelope = json!({
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-1", "revision": 1 },
+        "dispatchFingerprint": OTHER,
+        "preparation": { "schemaVersion": 1 },
+        "request": { "schemaVersion": 1 }
+    });
+    envelope
+        .as_object_mut()
+        .expect("object")
+        .insert(locator_field(), json!(true));
+    let envelope_err = handle(&table, "wv", &envelope, "execute").expect_err("envelope");
+    assert_eq!(envelope_err.code, "MODEL_INPUT_INVALID");
+    let missing = handle(
+        &table,
+        "wv",
+        &execute_body("mnprep:missing-row", "att-1", RECEIPT),
+        "execute",
+    )
+    .expect_err("missing");
+    assert_eq!(missing.code, "MODEL_NETWORK_NOT_FOUND");
+    handle(&table, "wv", &revoke_body(&prep_id, "revoke-1"), "cancel").expect("revoke");
+    let revoked = handle(
+        &table,
+        "wv",
+        &execute_body(&prep_id, "att-1", RECEIPT),
+        "execute",
+    )
+    .expect_err("revoked");
+    assert_eq!(revoked.code, "MODEL_NETWORK_REVOKED");
+    assert_eq!(table.mint_count(), 1);
+    assert_io_closed(&table, 0);
+}
+
+#[test]
+fn handle_execute_mismatch_and_restart() {
+    let table = ModelNetworkState::new();
+    table.bind_transport("wv", authority());
+    let prepared = handle(
+        &table,
+        "wv",
+        &prepare_body("att-1", "openai.chat-completions.v1", RECEIPT),
+        "prepare",
+    )
+    .expect("prepare");
+    let prep_id = prepared
+        .pointer("/ref/id")
+        .and_then(Value::as_str)
+        .expect("id")
+        .to_owned();
+    let mismatch = handle(
+        &table,
+        "wv",
+        &execute_body(&prep_id, "att-1", OTHER),
+        "execute",
+    )
+    .expect_err("mismatch");
+    assert_eq!(mismatch.code, "MODEL_NETWORK_MISMATCH");
+    assert_io_closed(&table, 0);
+    table.restart();
+    table.bind_transport("wv", authority());
+    let restarted = handle(
+        &table,
+        "wv",
+        &execute_body(&prep_id, "att-1", RECEIPT),
+        "execute",
+    )
+    .expect_err("restart");
+    assert_eq!(restarted.code, "MODEL_NETWORK_NOT_FOUND");
+    assert_eq!(table.row_count(), 0);
+    assert_eq!(table.mint_count(), 0);
+    assert_io_closed(&table, 0);
 }

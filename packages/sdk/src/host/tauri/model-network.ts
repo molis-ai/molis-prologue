@@ -27,7 +27,8 @@ export type ModelNetworkPortErrorCodeV1 =
   | "MODEL_NETWORK_MISMATCH"
   | "MODEL_NETWORK_REVOKED"
   | "MODEL_NETWORK_AUTHORITY_INVALID"
-  | "MODEL_NETWORK_UNAVAILABLE";
+  | "MODEL_NETWORK_UNAVAILABLE"
+  | "MODEL_NETWORK_SEND_CLOSED";
 
 export type ModelNetworkPortErrorV1 = Readonly<{
   readonly code: ModelNetworkPortErrorCodeV1;
@@ -62,6 +63,15 @@ const INSPECT_KEYS = Object.freeze(["schemaVersion", "ref"] as const);
 
 const CANCEL_KEYS = Object.freeze(["schemaVersion", "ref", "idempotencyKey"] as const);
 
+const EXECUTE_KEYS = Object.freeze([
+  "schemaVersion",
+  "attemptRef",
+  "ref",
+  "networkRequestDigest",
+  "guardDigest",
+  "receiptDigest",
+] as const);
+
 const MODEL_NETWORK_POLICY = Object.freeze({
   MODEL_INPUT_INVALID: Object.freeze({ retry: "never", recovery: "fix_input" }),
   MODEL_NETWORK_IDEMPOTENCY_CONFLICT: Object.freeze({ retry: "never", recovery: "fix_input" }),
@@ -70,6 +80,7 @@ const MODEL_NETWORK_POLICY = Object.freeze({
   MODEL_NETWORK_REVOKED: Object.freeze({ retry: "never", recovery: "fix_input" }),
   MODEL_NETWORK_AUTHORITY_INVALID: Object.freeze({ retry: "never", recovery: "reopen_runtime" }),
   MODEL_NETWORK_UNAVAILABLE: Object.freeze({ retry: "after_restart", recovery: "reopen_runtime" }),
+  MODEL_NETWORK_SEND_CLOSED: Object.freeze({ retry: "never", recovery: "fix_input" }),
 } as const);
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -335,6 +346,33 @@ function compileInspect(input: unknown): unknown {
   });
 }
 
+function compileExecute(input: unknown): unknown {
+  const values = readExact(input, EXECUTE_KEYS);
+  const attemptRef = values ? copyRef(values[1], "attempt") : undefined;
+  const ref = values ? copyRef(values[2], "model-network-preparation") : undefined;
+  if (
+    !values
+    || values[0] !== 1
+    || !attemptRef
+    || !ref
+    || ref.revision !== 1
+    || !ref.id.startsWith(PREP_PREFIX)
+    || !isDigest(values[3])
+    || !isDigest(values[4])
+    || !isDigest(values[5])
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    attemptRef,
+    ref,
+    networkRequestDigest: values[3],
+    guardDigest: values[4],
+    receiptDigest: values[5],
+  });
+}
+
 function compileCancel(input: unknown): unknown {
   const values = readExact(input, CANCEL_KEYS);
   const ref = values ? copyRef(values[1], "model-network-preparation") : undefined;
@@ -385,8 +423,19 @@ export function createTauriModelNetworkHostPort(input: unknown): ModelNetworkHos
       if (!compiled) throw createNetworkError("MODEL_INPUT_INVALID", "prepare");
       return invoke("prepare", (bridge) => bridge.modelNetworkPrepare(compiled));
     },
-    async execute(_rawInput: unknown): Promise<never> {
-      throw createNetworkError("MODEL_INPUT_INVALID", "execute");
+    async execute(rawInput: unknown): Promise<never> {
+      const compiled = compileExecute(rawInput);
+      if (!compiled) throw createNetworkError("MODEL_INPUT_INVALID", "execute");
+      try {
+        const bridge = dependencies.getBridge();
+        await decodeModelNetworkTransport(
+          bridge.modelNetworkExecute(compiled),
+          "execute",
+        );
+        throw createNetworkError("MODEL_NETWORK_UNAVAILABLE", "execute");
+      } catch (error) {
+        return project(error, "execute");
+      }
     },
     async inspect(rawInput: unknown): Promise<ModelNetworkPreparationSnapshotV1> {
       const compiled = compileInspect(rawInput);
