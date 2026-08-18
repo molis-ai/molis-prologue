@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-J` / `CTR-ITEM-16-021` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Application `persistRewindSessionIndexV1`：001-F 行存在后再写索引。**不覆盖** list、Host、001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-F` `done/accepted` |
@@ -23,6 +23,8 @@
 | `04` 16-001 整页 | **out of scope** |
 
 本页关闭 001 leftover 的 **rewind session/target 索引可 durable 半边**。001 整页仍缺 Host / per-file / list。
+
+**最终验收：`ACCEPT`。** focused 6/6；001-F 回归 5/5；001-H 回归 6/6；`ARCHITECTURE_VALID`。001 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -117,4 +119,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。

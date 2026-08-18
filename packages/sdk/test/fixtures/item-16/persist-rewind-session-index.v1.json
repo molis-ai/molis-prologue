@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "index-after-prepare",
+      "operation": "persist-rewind-session-index",
+      "input": {
+        "seed": "prepare",
+        "rewindId": "rw.idx",
+        "key": "rw:idx",
+        "sessionRef": { "kind": "session", "id": "session.idx", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "cp.idx", "revision": 1 }
+      },
+      "expected": { "status": "ok", "storeRevision": 1 }
+    },
+    {
+      "id": "missing",
+      "operation": "persist-rewind-session-index",
+      "input": {
+        "seed": "none",
+        "rewindId": "rw.missing",
+        "key": "rw:miss",
+        "sessionRef": { "kind": "session", "id": "session.idx", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "cp.idx", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "REWIND_NOT_FOUND", "commitCalls": 0 }
+    },
+    {
+      "id": "extra-key",
+      "operation": "persist-rewind-session-index",
+      "input": {
+        "seed": "prepare",
+        "extra": true,
+        "rewindId": "rw.extra",
+        "key": "rw:extra",
+        "sessionRef": { "kind": "session", "id": "session.idx", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "cp.idx", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID", "commitCalls": 0 }
+    }
+  ]
+}

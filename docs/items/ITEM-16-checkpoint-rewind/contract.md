@@ -170,7 +170,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-021 Rewind session index persist（001-J）
 
-`WO-ITEM-16-001-J` 待验收 Application `persistRewindSessionIndexV1`：001-F 行存在后再 CAS session/target 索引。不 list。不 Host。
+`WO-ITEM-16-001-J` 已验收 Application `persistRewindSessionIndexV1`：001-F 行存在后再 CAS session/target 索引。不 list。不 Host。
 
 - **Surface：** `packages/sdk/src/checkpoint/application/persist-rewind-session-index.ts#persistRewindSessionIndexV1`。无 public export。
 - **输入 / 输出：** store + owner + id + sessionRef + targetCheckpointRef + key → `{ rewindRef, sessionRef, targetCheckpointRef, storeRevision }`。

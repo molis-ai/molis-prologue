@@ -18,7 +18,7 @@
 
 `WO-ITEM-16-001-I` 已验收：checkpoint session/operation 索引 persist。不 list。不 Host。不得把 001 整页标 ready。
 
-`WO-ITEM-16-001-J` 待验收：rewind session/target 索引 persist。不 list。不 Host。不得把 001 整页标 ready。
+`WO-ITEM-16-001-J` 已验收：rewind session/target 索引 persist。不 list。不 Host。不得把 001 整页标 ready。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
