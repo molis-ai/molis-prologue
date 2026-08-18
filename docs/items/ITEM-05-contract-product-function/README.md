@@ -14,6 +14,8 @@
 
 已停止继续拆 `WO-ITEM-05-007` 单函数微 WO。后续只在能独立交付可观察行为、拥有稳定 Contract、包含组合测试并通过架构门时新建 WO；内部函数拆分留在同一 WO。父级组合验收见 `packages/sdk/test/item-05/prepare-pipeline.test.ts`（begin → stage → Store/CAS → freeze persist → binding → recovery）。007 整页仍 `incomplete/blocked`。
 
+**2026-08-19 leftover：Function persist / public prepare 不能再冻 ready/ready 字母页。** persist 半边已由 `007-G` / `007-H` + `007-PUT` + `007-PIPE` + parent pipeline 收口。把 PIPE 再包一层 public 过薄。四键 public prepare 仍缺 `requiredCapabilities` 抽取、BEH-002、CTR-005 public 类型、metadata Port；`FX-ITEM-05-015` 44 cases 仍绑未验收外国 owner，不得冻整表。不得新建 `007-PUBLIC`。详见 [`WO-ITEM-05-007.md`](./work-orders/WO-ITEM-05-007.md) §0.1。
+
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-05-001](./work-orders/WO-ITEM-05-001.md) | `ready` | `done` |
@@ -309,6 +311,8 @@
 `WO-ITEM-05-007-HALT` 已 `ready / done / accepted`：prepared stage 一次 007-F + 007-X；之后 PUT 只读 `FUNCTION_CANCELLED`，function freeze 不增。007 / 008 / 04-011 整页仍 blocked。
 
 `WO-ITEM-05-007-PIPE` 已 `ready / done / accepted`：ready inspect + `binding.object` 投影 `PreparedProductFunctionRunV1`。focused 6/6，HALT 4/4，PUT 5/5。同 Store 重启 handle 相等；halt 后不可投影。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
+
+`WO-ITEM-05-007` 2026-08-19 leftover：Function persist / public prepare **不能冻** `ready/ready` 字母页。persist 已关；再包 PIPE 过薄；四键 public prepare 与 FX-015 整表仍缺外国事实。007 整页保持 `incomplete/blocked`。不得新建 `007-PUBLIC`。
 
 `WO-ITEM-05-008-BEGIN` 已 `ready / done / accepted`：05 编排 004-AD/AE begin/release。focused 5/5，004-AE 6/6，PIPE 5/5。execute / join / resume 可观察。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 
