@@ -15,7 +15,7 @@
 
 ## 0. 当前结论
 
-**不可开始开发。** 10-001 已写死：`begin-dispatch` 命令闭集只有 `{kind, effectRef, fenceRef}`，reducer 不认证、不 mint。12-005 `BLOCK-12-005-04` 要的是 Host 在同一 native command 里复验 **current Effect revision + inputHash + fence**。本页把该权威表的目标形状、绑定字段和 blocker 写清；任一 blocker 未关都不得把本页或 10-003 标 ready。
+**不可开始开发整页。** 10-001 已写死：`begin-dispatch` 命令闭集只有 `{kind, effectRef, fenceRef}`，reducer 不认证、不 mint。12-005 `BLOCK-12-005-04` 要的是 Host 在同一 native command 里复验 **current Effect revision + inputHash + fence**。独立切片 [`WO-ITEM-10-003-A-A`](./WO-ITEM-10-003-A-A.md) 领取 issue 信封 + Domain `assert_active` 比较半边。Host 表 / mint / Port 仍开。任一 Host 产品 blocker 未关都不得把本页或 10-003 标 ready。
 
 ## 1. 功能与目标
 
