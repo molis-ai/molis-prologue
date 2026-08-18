@@ -1550,6 +1550,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-030`。010-C 回归。不要冻 012 整页。
 - **版本：** `1`。改 tag / FRAME 序 / Host consume / 012 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-039 guardDigest 公式（012-L）
+
+`WO-ITEM-03-012-L` 冻 Domain `computeModelNetworkGuardDigestV1`：按 012.md §4.3 已写死 tag `prologue-model-network-guard-v1\0` 与 FRAME 链复算 `guardDigest`。`targetFingerprint` / `hostCapabilityDigest` 原样绑定。不消费 token。不发网。不发明第二套 tag。
+
+- **Surface：** `packages/sdk/src/model/domain/network-guard-digest.ts#computeModelNetworkGuardDigestV1`。无 public export。
+- **输入 / 输出：** 10 键闭集 → `{schemaVersion:1,guardDigest}`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-031`。012-K 回归。不要冻 012 整页。
+- **版本：** `1`。改 tag / FRAME 序 / 发明 targetFingerprint / Host consume / 012 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。

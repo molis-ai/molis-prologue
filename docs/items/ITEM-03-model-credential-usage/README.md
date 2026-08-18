@@ -58,6 +58,7 @@
 | 16I | [WO-ITEM-03-012-I](./work-orders/WO-ITEM-03-012-I.md) | `ready` | `done` |
 | 16J | [WO-ITEM-03-012-J](./work-orders/WO-ITEM-03-012-J.md) | `ready` | `done` |
 | 16K | [WO-ITEM-03-012-K](./work-orders/WO-ITEM-03-012-K.md) | `ready` | `done` |
+| 16L | [WO-ITEM-03-012-L](./work-orders/WO-ITEM-03-012-L.md) | `ready` | `ready` |
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
 | 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `done` |
@@ -149,6 +150,8 @@
 `WO-ITEM-03-012-J` 已 `ready / done / accepted`：`BLOCK-03-012-01` JS cancel 投影半边。`createModelNetworkHostCancel` 增加 `cancel`，只投影脚本化 native 事实；execute 仍不可达。focused 6/6，012-I 回归 6/6，012-H 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-029`。不得占用 `012-G`。不得再拆 008 航海词孪生。012 整页仍 blocked。
 
 `WO-ITEM-03-012-K` 已 `ready / done / accepted`：`BLOCK-03-012-06` `networkRequestDigest` 公式半边。Domain 只按 §4.3 已写死 tag 复算 digest；不消费 token，不发网。focused 6/6，010-C 回归 8/8，012-J 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-030`。不得占用 `012-G`。012 整页仍 blocked。
+
+`WO-ITEM-03-012-L` 已冻 `ready / ready`：`BLOCK-03-012-06` `guardDigest` 公式半边。Domain 只按 §4.3 已写死 tag 复算 digest；`targetFingerprint` 原样绑定，不消费 token，不发网。fixture `FX-ITEM-03-031`。不得占用 `012-G`。012 整页仍 blocked。
 
 `WO-ITEM-03-012` 已完成真实Model network Host逐任务审计并写出两阶段prepare/execute/inspect/cancel Port、fixed route与request/guard/dispatch preimage、native at-most-once ledger、DNS/TLS/Policy/credential/fence控制顺序、crash/response-loss矩阵、FX-022与focused TypeScript/Rust命令，但仍为 `incomplete / blocked`：`BLOCK-03-012-01` Contract prepare 半边已由 012-H 关闭，JS inspect 投影半边已由 012-I 关闭，JS cancel 投影半边已由 012-J 关闭，`BLOCK-03-012-06` 公式半边已由 012-K 关闭，`BLOCK-03-012-05` Contract 半边已由 012-F 关闭，`BLOCK-03-012-03` 登记半边已由 02-018 关闭。WO12-005/006未冻结network enforcement，ITEM-02 产品半边仍无 network 接线，Host execute / 三态 / credential token / Attempt fence / native ledger 仍开。不得在本WO direct invoke/fetch、扩Host manifest/ACL/Cargo、从环境或Model名猜endpoint、创建第二Policy/credential/Operation owner或在unknown窗口重发。
 
