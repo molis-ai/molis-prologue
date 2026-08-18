@@ -14,7 +14,7 @@
 
 ## 当前结论
 
-**不可开始开发。** 候选identity/request分层、domain tags、字段顺序、adjust重算与安全边界已收敛；ITEM-05 accepted JCS/canonical bytes function已存在，`BLOCK-10-002-01`关闭。`WO-ITEM-12-009-B` 已验收：ITEM-12 Domain 可按 CTR-ITEM-12-011 已写死 frame 算出 content hash 与 `ref.id=hash`。这只关闭 hash 公式可调用半边，**不**关闭 `BLOCK-10-002-02`：仍缺 current-binding revalidate / verified handoff。ITEM-10 仍不得自签 permission digest，也不得把未 attach 的 candidate 当 identity fact。
+**不可开始开发。** 候选identity/request分层、domain tags、字段顺序、adjust重算与安全边界已收敛；ITEM-05 accepted JCS/canonical bytes function已存在，`BLOCK-10-002-01`关闭。`WO-ITEM-12-009-B` 已验收 content hash 公式。`WO-ITEM-12-009-C` 已验收 persist-intent + exact-ref get，输出只是 `PublishedPermissionSnapshotV1` candidate。二者都**不**关闭 `BLOCK-10-002-02`：仍缺 current-binding revalidate / verified handoff。ITEM-10 仍不得自签 permission digest，也不得把未 attach 的 candidate 当 identity fact。
 
 ## 1. 功能与目标
 
@@ -120,7 +120,7 @@ ITEM-05 WO-002-A已在kernel-safe path交付同步、descriptor-safe、bounded `
 
 ### `BLOCK-10-002-02` — permission snapshot hash truth
 
-对应语义owner必须冻结immutable permission snapshot digest的value/source/version、exact ref↔hash relation和consumer handoff，并`done/accepted`。当前ITEM-12 accepted source只有capability/evaluator/PolicyReceipt，`permissionSnapshotRef`本身不是hash，PolicyReceipt digest也不是snapshot hash。
+对应语义owner必须冻结immutable permission snapshot digest的value/source/version、exact ref↔hash relation和consumer handoff，并`done/accepted`。`WO-ITEM-12-009-B` 只关 hash 公式。`WO-ITEM-12-009-C` 只关 persist-intent + exact-ref get，输出 candidate，不是 current，也不是 verified `{ref,hash}`。ITEM-10 不得把 009-C `publication` 当 identity fact。当前仍缺 current-binding revalidate。`permissionSnapshotRef` 本身不是hash，PolicyReceipt digest也不是snapshot hash。
 
 两个blocker解锁前，唯一候选production owner仍是：
 

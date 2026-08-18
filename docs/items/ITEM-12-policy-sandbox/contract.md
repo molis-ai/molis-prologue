@@ -762,6 +762,16 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 - **Mock / 消费方：** focused `FX-ITEM-12-015`。不要冻 12-005 整页。
 - **版本：** `1`。`executorRef` / digest 公式 / Host lease 进入本切片为 breaking。
 
+## CTR-ITEM-12-021 Host-private sandbox lease 表（005-C）
+
+`WO-ITEM-12-005-C` 已验收：`SandboxLeaseState` apply/inspect/revoke + private `assert_active`。`#[path]` 测试，不改 `lib.rs` / 34/11，不领 02-016 §4.3。
+
+- **Surface：** `crates/prologue-host-tauri/src/sandbox.rs`。无 public JS export。无 Tauri command。无 `HostState` 字段。
+- **输入 / 输出：** apply=005-A 六键 + `now_ms` → 九键 snapshot；inspect 两键；revoke=005-B 三键；`assert_active` 成功四键 fact。
+- **稳定错误：** `SANDBOX_INPUT_INVALID`、`SANDBOX_LEASE_NOT_FOUND`、`SANDBOX_LEASE_EXPIRED`、`SANDBOX_LEASE_REVOKED`、`SANDBOX_ASSERT_MISMATCH`、`SANDBOX_AUTHORITY_INVALID`、`SANDBOX_IDEMPOTENCY_CONFLICT`、`SANDBOX_UNAVAILABLE`、`SANDBOX_PROTOCOL_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-12-017` + Rust `item_12_sandbox_lease`。不要冻 12-005 整页。
+- **版本：** `1`。改 34/11 / 加 JS command / 改 `lib.rs` / 发明 digest / 12-005 整页进入本切片为 breaking。
+
 ## CTR-ITEM-12-020 permission-snapshot content hash（009-B）
 
 `WO-ITEM-12-009-B` 已验收：`computePermissionSnapshotContentHashV1`。按 CTR-ITEM-12-011 已写死 preimage。不 issue / current / revalidate。
@@ -771,6 +781,16 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 - **稳定错误：** `SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-016`。不要冻 12-009 / 10-002 整页。
 - **版本：** `1`。改 tag / issue / current / 12-009 整页进入本切片为 breaking。
+
+## CTR-ITEM-12-022 permission-snapshot persist-intent + exact-ref get（009-C）
+
+`WO-ITEM-12-009-C` 已验收：`compilePermissionSnapshotPersistIntentV1` 与 `readPermissionSnapshotExactRefV1`。成功只出 `PublishedPermissionSnapshotV1` candidate 或 `PermissionSnapshotV1`。不 issue / attach / revalidate。不调 Host。不关 `BLOCK-10-002-02`。ITEM-10 不得把 `publication` 当 identity fact。
+
+- **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-content.ts#compilePermissionSnapshotPersistIntentV1` 与 `#readPermissionSnapshotExactRefV1`。无 public export。
+- **输入 / 输出：** persist `{schemaVersion,value}` → `{schemaVersion,snapshotCommit,ruleSetBindings,publication}`。get `{schemaVersion,ref,snapshot}` → `PermissionSnapshotV1`。
+- **稳定错误：** `SNAPSHOT_INVALID`。不实现 `PERMISSION_SNAPSHOT_*`。
+- **Mock / 消费方：** focused `FX-ITEM-12-018`。不要冻 12-009 / 10-002 / 12-005 / 07-009 整页。不要关 `BLOCK-10-002-02`。
+- **版本：** `1`。issue / attach / revalidate / 改 publication 形 / 12-009 整页进入本切片为 breaking。
 
 ## CTR-ITEM-12-010 Versioning
 

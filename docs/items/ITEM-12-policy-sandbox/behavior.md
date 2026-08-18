@@ -16,9 +16,15 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-005-B` 已验收：revoke `{schemaVersion,ref,idempotencyKey}` + 收窄 assert `{schemaVersion,policyReceiptRef,effectRef,effectRevision,dispatchFenceRef}`。拒绝 `executorRef` 与 digest 键。不调 Host。12-005 整页仍 blocked。
 
+`WO-ITEM-12-005-C` 冻结 Host-private lease 表 + private `assert_active`（CTR-ITEM-12-021）。不注册 JS command，不改 accepted 34/11，不领 02-016 §4.3。过期/revoked/mismatch 失败；成功只返回 bounded fact。CTR-ITEM-12-005 Port/OS/same-command 仍 candidate。12-005 整页仍 blocked。
+
 ### 1.1r ACT-ITEM-12-009-B snapshot content hash（已验收）
 
 `WO-ITEM-12-009-B` 已交付按 CTR-ITEM-12-011 已写死 frame 计算 content hash 与 `ref.id=hash`。不 issue，不 attach current，不关 `BLOCK-10-002-02`。12-009 / 10-002 整页仍 blocked。
+
+### 1.1s ACT-ITEM-12-009-C persist-intent + exact-ref get（已验收）
+
+`WO-ITEM-12-009-C` 已交付 Domain persist-intent + exact-ref get。成功只出 `PublishedPermissionSnapshotV1` candidate 或 `PermissionSnapshotV1`。不 attach current，不调 Host，不关 `BLOCK-10-002-02`。ITEM-10 不得把 candidate 当 identity fact。12-009 / 10-002 整页仍 blocked。
 
 ## ACT-ITEM-12-001 focused behavior
 
@@ -114,7 +120,7 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 ## ACT-ITEM-12-009 permission snapshot design behavior
 
-以下行为已冻结为WO-009退出目标，但因剩余 `BLOCK-12-009-01/02/04/06` 尚未accepted而不是可执行fixture/oracle；03/05 已由 accepted ITEM-12 source 解除。blocker解除后只能补真实source symbols、bounds、allowlist与commands，不能弱化这些结果。
+以下行为已冻结为WO-009退出目标，但因剩余 `BLOCK-12-009-01/02/04/06` 尚未accepted而不是可执行fixture/oracle；03/05 已由 accepted ITEM-12 source 解除。009-B/009-C 只关 hash 与 persist-intent/exact-ref get 半边。blocker解除后只能补真实source symbols、bounds、allowlist与commands，不能弱化这些结果。
 
 | Behavior ID | 场景 | exact结果 |
 |---|---|---|
@@ -128,7 +134,20 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 | `BEH-ITEM-12-045` | rule-set tombstone、composition revision失效、hard-deny升级、Host semantic capability loss、parent不再可复验，或context current已replace | 旧snapshot仍可`get`审计但`revalidate(contextRef,oldRef)`失败；未dispatch Effect不继续。已dispatch uncertain effect只进入ITEM-10 receipt/reconcile，不由snapshot自动重放或回滚 |
 | `BEH-ITEM-12-046` | ITEM-10准备Effect、revalidate期间current replace、crash后恢复、最终reference-aware GC | ITEM-12在source复验前后读取同一authoritative current relation，只有exact context→ref及relation revision未变才交deep-frozen `{schemaVersion,snapshotVersion,ref,hash}`；Domain不读source。恢复后重新revalidate；仍被context/Run/Effect/reconcile/audit引用时不得GC，missing row或binding mismatch fail closed且不重建旧authority |
 
-以下Host行仍是Item-level candidate behavior，不是可实现的frozen oracle。WO-005 `BLOCK-12-005-01～04`解除并以真实owner symbols修订Contract/fixture/gates前，不得据此开发或声称通过。
+## ACT-ITEM-12-005-C Host-private lease 表（切片冻结；整页仍 candidate）
+
+`WO-ITEM-12-005-C` 冻结下表。实现后 focused Rust 必须逐项可观察。本表不是 Port/OS/same-command oracle；BEH-ITEM-12-001～011 仍 candidate。
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-067` | 同 attested + 同 key + 同 root/mode/digest/ttl apply 两次 | 同一 `sandbox-lease` ref；CSPRNG/mint 只一次；status=`active` |
+| `BEH-ITEM-12-068` | 同 key 换 digest 或 mode 或 root 或 ttl | `SANDBOX_IDEMPOTENCY_CONFLICT`；旧行不变 |
+| `BEH-ITEM-12-069` | revoke 后 `assert_active` | `SANDBOX_LEASE_REVOKED`；成功 fact=0 |
+| `BEH-ITEM-12-070` | injected `now_ms >= expiresAt` 后 assert | 同锁推 `expired`；`SANDBOX_LEASE_EXPIRED` |
+| `BEH-ITEM-12-071` | `restart()` 后 inspect 旧 ref | `SANDBOX_LEASE_NOT_FOUND`；行数 0 |
+| `BEH-ITEM-12-072` | authority mismatch、extra-key/`origin`/`path`/`execute` | mismatch=`SANDBOX_AUTHORITY_INVALID`；闭集破坏=`SANDBOX_INPUT_INVALID`；`COMMAND_NAMES.len()==34` |
+
+以下Host行仍是Item-level candidate behavior，不是可实现的frozen oracle。WO-005 整页 `incomplete/blocked`；005-C 只冻上表，不使 BEH-001～011 变成可实现 fixture。
 
 | Behavior ID | 场景 | candidate验收结果 |
 |---|---|---|
@@ -154,5 +173,6 @@ Decision action先于source/specificity；因此任何deny永远胜ask/allow，�
 - 一个PolicyReceipt不可换target/Effect/fence重用；Host assert mismatch稳定拒绝。
 - Apply失败若创建过OS resources，adapter必须清理；无法证明清理完成则Host capability标unavailable，不能返回部分lease。
 - 已dispatch external effect不可由policy rollback；由ITEM-10 receipt/reconcile拥有。
+- 005-C 表半边：无 OS，故无 applying/quarantined；`restart()` 清空；旧 ref 不恢复。整页 Port/OS 行为仍看上表 candidate 行。
 
 任何实现让`never`自动allow、Dangerous关闭hard deny、source-specific allow覆盖deny、JS-only fallback声称sandbox、Effect class alias或公开owner override，必须停止并进入`contract_review`。

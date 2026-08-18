@@ -1,6 +1,6 @@
 # WO-ITEM-12-009 Permission Snapshot Aggregate Readiness Design
 
-> 本文件是本 Work Order 的唯一技术需求书。它为ITEM-10 `BLOCK-10-002-02`登记唯一owner并冻结最小正确语义。ITEM-12 已解除 hard-deny corpus（`BLOCK-12-009-03`）与 rule-set relation transaction（`BLOCK-12-009-05`）；剩余 `01/02/04/06` 仍属外部 owner，因此当前只允许继续设计纠偏，不允许产品实现，也不得改页首为 `ready`。
+> 本文件是本 Work Order 的唯一技术需求书。它为ITEM-10 `BLOCK-10-002-02`登记唯一owner并冻结最小正确语义。ITEM-12 已解除 hard-deny corpus（`BLOCK-12-009-03`）与 rule-set relation transaction（`BLOCK-12-009-05`）；content hash 半边已由 [`WO-ITEM-12-009-B`](./WO-ITEM-12-009-B.md) 验收，content persist-intent + exact-ref get 半边已由 [`WO-ITEM-12-009-C`](./WO-ITEM-12-009-C.md) 验收。剩余 `01/02/04/06` 仍属外部 owner，因此当前只允许继续设计纠偏，不允许整页产品实现，也不得改页首为 `ready`。
 
 | 项目 | 值 |
 |---|---|
@@ -25,14 +25,14 @@
 
 Prologue current source只有以下拼块，均不能替代本aggregate：
 
-- `ExactRef<"permission-snapshot">` 已有 accepted relation store（WO-009-A），但仍没有 aggregate issuer、canonicalizer、ref↔hash owner 或 context-current writer；ITEM-10 `effect-identity.ts`尚不存在。
+- `ExactRef<"permission-snapshot">` 已有 accepted relation store（WO-009-A）、content hash / ref↔hash（WO-009-B）与 Domain persist-intent + exact-ref get（WO-009-C）。仍没有 aggregate `issue`、context-current writer 或 current-binding revalidate。ITEM-10 `effect-identity.ts`尚不存在。009-C 的 `PublishedPermissionSnapshotV1` 不是 identity fact。
 - ACT-003 profile只投影posture→sandbox/approval+未解引用rule-set refs，没有current/precedence/persistence。
 - ACT-004/004-A 已交付 single-row Admin 与唯一 definition content digest；WO-009-A 已把 production delete 切到 required `referenceTruth`。`activeReferenceCreatePaths="none"` 只保留为 legacy prepared compatibility，不再是 current truth。Admin snapshot fingerprint 仍不能替代 content digest。
 - ACT-006-A `hard-deny-corpus-v1` 已提供 compile-time current version+digest；ACT-006-B physical enforcement 仍归 BLOCK-02。
 - ACT-008 PolicyReceipt是单次capability+target decision，Host process-private、TTL/revoke且restart清空；它不是permission snapshot或durable authority。
 - ITEM-02 Host manifest、ITEM-07 execution profile、ITEM-18 Character profile ref、ITEM-20 `effectivePermissionHash`都没有本WO要求的最终aggregate owner。
 
-Adeptify由Grok xhigh只读定位并由本次窄读核证：`decision-gate/hash.ts`有stable JSON SHA-256；`decision-gate/storage-repository.ts`有owner-scoped lock/CAS但immutable evidence含`issuedAt`且record可变；`local-agent/owner-validation.ts#scopeIsWithin`只证明capability/path/duration收窄；`decision-gate-invocation-binding-store.test.ts`证明一种invocation binding可跨restart恢复。仓库没有统一permission profile/snapshot schema，更没有六层求交、exact ref get、ref↔hash重算、source revalidation与permission handoff。因此无可直接迁移代码；classification=`全新实现`，只借fail-closed、subset和CAS行为。
+Adeptify由Grok xhigh只读定位并由本次窄读核证：`decision-gate/hash.ts`有stable JSON SHA-256；`decision-gate/storage-repository.ts`有owner-scoped lock/CAS但immutable evidence含`issuedAt`且record可变；`local-agent/owner-validation.ts#scopeIsWithin`只证明capability/path/duration收窄；`decision-gate-invocation-binding-store.test.ts`证明一种invocation binding可跨restart恢复。仓库没有统一permission profile/snapshot schema，更没有六层求交、source revalidation与permission handoff。因此无可直接迁移代码；classification=`全新实现`，只借fail-closed、subset和CAS行为。
 
 ## 3. 架构位置与调用链
 
@@ -115,15 +115,15 @@ Service语义固定：
 | `BLOCK-12-009-05` rule-set relation transaction | **已解除**：WO-004-A `done/accepted`，digest owner=`packages/sdk/src/policy/domain/rule-set.ts`（`digestPermissionRuleSetDefinition`）；WO-ITEM-02-008-C accepted Host/SQLite exact4 seam；WO-009-A `done/accepted`，Port=`packages/sdk/src/policy/ports/permission-snapshot-relation-port.ts`，adapter=`packages/sdk/src/host/tauri/permission-snapshot-relation.ts`（`createTauriPermissionSnapshotRelation`），SQLite=`crates/prologue-storage/src/permission_relation.rs`。Admin factory required `referenceTruth`；legacy `activeReferenceCreatePaths="none"` 只作 old prepared compatibility | 保持 edge 只是 content dependency 而非 context current；不得新增第15 Admin kind、generic Atomic publication 或第二 reverse index |
 | `BLOCK-12-009-06` singular lineage/current lifecycle未被consumer接受 | ITEM-07有双snapshot字段且无authoritative current relation；lineage bound、replace/restart语义未知；ITEM-20 hash无owner | ITEM-07/08/17/20 context owner收敛为单current ref与parent lineage，冻结relation revision、CAS replace winner、response-loss inspect/replay、restart restore、ITEM-12 before/after `inspect` 及bounded traversal；ITEM-20只消费ITEM-12 verified hash，不另建issuer/current writer |
 
-除已解除的 BLOCK-03/05 外，剩余 `BLOCK-12-009-01/02/04/06` 必须全部由各自 owner 以 accepted Contract/source 解除后，主 Session 才能按 current source 修订本 WO 为 `ready`。Mock、shape-valid ExactRef、process-private receipt/grant、caller object、聊天约定或 candidate type 都不能解除 blocker。
+除已解除的 BLOCK-03/05 外，剩余 `BLOCK-12-009-01/02/04/06` 必须全部由各自 owner 以 accepted Contract/source 解除后，主 Session 才能按 current source 修订本 WO 为 `ready`。Mock、shape-valid ExactRef、process-private receipt/grant、caller object、聊天约定或 candidate type 都不能解除 blocker。009-C 的 persist-intent / exact-ref get 也不解除这些 blocker。
 
 ## 7. 验收
 
 ### 7.1 写范围与验证计划
 
-当前唯一允许写入的是本次设计文档：ITEM-12 README/plan/contract/behavior、本WO，以及architecture §10最小ownership澄清。禁止产品代码、tests/fixtures、roadmap、requirements、ITEM-10/07/18/20、ITEM-06 topology与vendor文件；不提交。
+当前整页仍不得改页首为 `ready`。独立切片 009-A / 009-B / 009-C 已验收；009-C 只交付 Domain persist-intent + exact-ref get，不授权本页 aggregate / issue / current。禁止本页产品代码、roadmap、requirements、ITEM-07/18/20、ITEM-06 topology与vendor文件；不提交。
 
-当前不冻结future product file allowlist、fixture path/case count或test argv。Blocker解除后，implementation-ready修订必须按真实owner symbols给出互不冲突的exact paths，并先构造independent oracle；oracle不能按caseId分派、从candidate读expected、复刻production实现或用PolicyReceipt/Mock Host自证权限。
+当前不冻结future product file allowlist、fixture path/case count或test argv，也不提前冻 01/02/04/06 外国 owner 的 exact fixture。Blocker解除后，implementation-ready修订必须按真实owner symbols给出互不冲突的exact paths，并先构造independent oracle；oracle不能按caseId分派、从candidate读expected、复刻production实现或用PolicyReceipt/Mock Host自证权限。
 
 风险匹配的最低验证面是：
 
@@ -154,6 +154,7 @@ git diff --no-index --check /dev/null docs/items/ITEM-12-policy-sandbox/work-ord
 - [x] Adeptify窄调研完成并登记`全新实现`，无vendor copy。
 - [x] `BLOCK-12-009-03` 由 WO-006-A、`BLOCK-12-009-05` 由 WO-004-A + WO-ITEM-02-008-C + WO-009-A 以 accepted Contract/source 解除。
 - [x] content hash 可调用半边由 [`WO-ITEM-12-009-B`](./WO-ITEM-12-009-B.md) 验收；不关闭 01/02/04/06，不把本页标 ready。
+- [x] content persist-intent + exact-ref get 半边由 [`WO-ITEM-12-009-C`](./WO-ITEM-12-009-C.md) 验收；不 attach current，不关闭 `BLOCK-10-002-02`，不把本页标 ready。
 - [ ] 剩余 `BLOCK-12-009-01/02/04/06` 全部由各自owner以accepted Contract/source解除，尤其01/06必须冻结authoritative context-current owner、exact attach/replace CAS、relation revision/restart restore与revalidate `inspect` 语义。
 - [ ] Exact source-ref kinds/cardinality、parent traversal bound、transient ceiling/subset representation和error class/category按accepted source补齐。
 - [ ] Future exact product allowlist、independent fixture/oracle、direct commands与ITEM-10 integration gate冻结后，设计/执行状态才能改`ready`。
@@ -169,4 +170,4 @@ git diff --no-index --check /dev/null docs/items/ITEM-12-policy-sandbox/work-ord
 
 ### 9.1 Handoff
 
-下一步只核对剩余 `BLOCK-12-009-01/02/04/06`。01/06 仍由 ITEM-07/08/17/18/20 冻结 composition locator、context-current write 与 replace/restart/revalidate lifecycle；02 由 ITEM-02/13 冻结 Host semantic ceiling；04 由 ITEM-07/18/20 冻结 island/Start/subset。`PermissionSnapshotCurrentBindingReadPort.inspect` 的 `{contextRef,currentRef,relationRevision}` **仍不构成实现授权**：`contextRef` kind、write CAS、restart restore 与 lifecycle stale code 未由那些 owner accepted。ITEM-12 不得从 content row 猜 current，也不得另开 inspect 微 WO。ITEM-12 只发布这些 owner 必须满足的 consume-side Port，不提前猜其 write API、locator kind 或实现。真实依赖可并行设计，但共享文档与product writer串行。最后一个blocker解除后，用fresh context重新读取CTR-ITEM-12-011与current source，只补exact locator/bounds/error mapping/allowlist/tests，然后才把WO状态改为`ready`。ITEM-10随后在application边界接current-binding revalidated handoff，Domain只接hash；不要让ITEM-10重新设计permission source、current relation或digest。
+2026-08-18 leftover：009-C 已验收 content persist-intent + exact-ref get。未另开空 WO 的两半边仍被外国 owner 卡住——`issue` 信封要 `compositionRef` kind（01）；revalidate 纯函数若收“当前 source digest”会提前冻 01/02/04 exact fixture，current-binding 则属 01/06。下一步只核对剩余 `BLOCK-12-009-01/02/04/06`。01/06 仍由 ITEM-07/08/17/18/20 冻结 composition locator、context-current write 与 replace/restart/revalidate lifecycle；02 由 ITEM-02/13 冻结 Host semantic ceiling；04 由 ITEM-07/18/20 冻结 island/Start/subset。不要提前冻这些外国 owner 的 exact fixture。`PermissionSnapshotCurrentBindingReadPort.inspect` 的 `{contextRef,currentRef,relationRevision}` **仍不构成实现授权**：`contextRef` kind、write CAS、restart restore 与 lifecycle stale code 未由那些 owner accepted。ITEM-12 不得从 content row 猜 current，也不得另开 inspect 微 WO。ITEM-12 只发布这些 owner 必须满足的 consume-side Port，不提前猜其 write API、locator kind 或实现。真实依赖可并行设计，但共享文档与product writer串行。最后一个blocker解除后，用fresh context重新读取CTR-ITEM-12-011与current source，只补exact locator/bounds/error mapping/allowlist/tests，然后才把WO状态改为`ready`。ITEM-10随后在application边界接current-binding revalidated handoff，Domain只接hash；不要让ITEM-10把 009-C candidate 当 identity fact，也不要让它重新设计permission source、current relation或digest。
