@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-017",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-index",
+      "operation": "persist-index",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-pending",
+      "operation": "persist-index-missing",
+      "expected": { "status": "error", "code": "PENDING_NOT_FOUND" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "persist-index-extra",
+      "expected": { "status": "error", "code": "PENDING_INVALID" }
+    }
+  ]
+}
