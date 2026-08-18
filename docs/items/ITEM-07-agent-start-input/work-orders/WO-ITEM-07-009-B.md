@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `mergeExecutionProfileV1`：三层 coalesce → 009-A。**不覆盖** 求交、receipt、009 整页 |
 | 已完成前置 | `WO-ITEM-07-009-A` `done/accepted` |
-| 直接后继 | 007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-07-009-C`](./WO-ITEM-07-009-C.md)。007 / 009 整页 / 010 / 08-004 / 10-002 / 12-005 仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 009-A + Contract §4 Character→Start→Runtime；vendor copy=`0` |
 
 ## 0. Blockers
