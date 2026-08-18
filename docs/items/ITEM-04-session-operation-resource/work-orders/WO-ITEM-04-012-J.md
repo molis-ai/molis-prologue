@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-J` / `CTR-ITEM-04-077` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileSessionDirectoryQueryV1`。**不覆盖** queryDigest 公式、list、cursor token、012-A 整页 |
 | 已完成前置 | 012-A §4.2 字面；012-G filter 拒绝；012-H sort |
@@ -119,8 +119,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 缺省 states 为三字面；P1 filter 原码拒绝；不发明 queryDigest
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] 缺省 states 为三字面；P1 filter 原码拒绝；不发明 queryDigest
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 8/8；012-G 回归 8/8；012-H 回归 6/6；allowlist tsc 0；`ARCHITECTURE_VALID`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 

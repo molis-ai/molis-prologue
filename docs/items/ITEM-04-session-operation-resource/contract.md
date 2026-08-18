@@ -1993,7 +1993,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-077 Session directory P0 query 规范化（012-J）
 
-`WO-ITEM-04-012-J` 领取 Domain `compileSessionDirectoryQueryV1`。先 012-G 再 012-H。缺省 `states` 为 `active/archived/purging`。不发明 `queryDigest`。
+`WO-ITEM-04-012-J` 已验收 Domain `compileSessionDirectoryQueryV1`。先 012-G 再 012-H。缺省 `states` 为 `active/archived/purging`。不发明 `queryDigest`。
 
 - **Surface：** Domain `compileSessionDirectoryQueryV1`。无 public export。
 - **输入 / 输出：** 规范化 query。`favorite`/`tagsAny` → `SESSION_FILTER_UNSUPPORTED`。其它非法 → `SESSION_INVALID`。

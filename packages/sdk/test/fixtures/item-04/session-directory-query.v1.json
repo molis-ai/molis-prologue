@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-087",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "defaults",
+      "input": { "schemaVersion": 1, "sort": "updated_desc", "limit": 20 },
+      "expected": {
+        "status": "ok",
+        "states": ["active", "archived", "purging"],
+        "sort": "updated_desc",
+        "limit": 20
+      }
+    },
+    {
+      "id": "states-reorder",
+      "input": {
+        "schemaVersion": 1,
+        "states": ["purging", "active"],
+        "sort": "created_desc",
+        "limit": 3
+      },
+      "expected": {
+        "status": "ok",
+        "states": ["active", "purging"],
+        "sort": "created_desc",
+        "limit": 3
+      }
+    },
+    {
+      "id": "favorite-false",
+      "input": {
+        "schemaVersion": 1,
+        "sort": "updated_desc",
+        "limit": 20,
+        "favorite": false
+      },
+      "expected": { "status": "error", "code": "SESSION_FILTER_UNSUPPORTED" }
+    },
+    {
+      "id": "purged-state",
+      "input": {
+        "schemaVersion": 1,
+        "states": ["purged"],
+        "sort": "updated_desc",
+        "limit": 20
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "schemaVersion": 1,
+        "sort": "updated_desc",
+        "limit": 20,
+        "cursor": "no"
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    }
+  ]
+}
