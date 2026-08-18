@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-005` 切片 `10-005-B` / `CTR-ITEM-10-050` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `getEffectRecoveryViewV1`。**不覆盖** public facade / persist / 10-005 整页 |
 | 已完成前置 | 005-A / 004-H / 004-N `done` |
@@ -23,6 +23,8 @@
 | `04` 10-005 / 10-004 / 10-002 / 007 / 008 整页 | **out of scope** |
 
 本页关闭 10-005 的 **durable Effect 可投影成 recovery view 半边**。不把 10-005 标 ready。
+
+**最终验收：`ACCEPT`。** focused 5/5；005-A 回归 5/5；`ARCHITECTURE_VALID`。10-005 整页仍 blocked。004-O 保持 `ready / ready`。
 
 ## 1. 功能与目标
 
@@ -111,4 +113,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。实现前确认 004-N 已 `done`。10-005 整页保持 blocked。
+页首已 `ready / done`。10-005 整页保持 blocked。004-O 保持 `ready / ready`。
