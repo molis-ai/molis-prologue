@@ -881,6 +881,50 @@ fn permission_snapshot_kind_is_reserved_before_clock_and_sql() {
 }
 
 #[test]
+fn model_network_dispatch_kind_is_reserved_before_clock_and_sql() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let unsafe_clock = MutationClock {
+        wall_time_ms: 1,
+        monotonic_ms: 1,
+        fingerprint: "clock:other",
+    };
+    assert_eq!(
+        commit(
+            &store,
+            AtomicCommit {
+                owner_digest: OWNER,
+                kind: "model-network-dispatch",
+                id: "dispatch.reserved",
+                expected_revision: 0,
+                value: Some(b"x".as_slice()),
+                codec_id: "model-network-dispatch-value-v1",
+                codec_version: 1,
+                idempotency_key: "reserved",
+                fingerprint: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                lease: None,
+                clock: unsafe_clock,
+            },
+        ),
+        Err(StorageError::OptionsInvalid)
+    );
+    assert_eq!(
+        list(
+            &store,
+            OWNER,
+            "model-network-dispatch",
+            "model-network-dispatch-value-v1",
+            1
+        ),
+        Err(StorageError::OptionsInvalid)
+    );
+    assert!(
+        get(&store, OWNER, "model-network-dispatch", "dispatch.reserved")
+            .expect("generic get remains available")
+            .is_none()
+    );
+}
+
+#[test]
 fn mutation_recovery_inspection_reopens_and_rejects_corrupt_relations() {
     const FINGERPRINT: &str =
         "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

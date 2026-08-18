@@ -3,6 +3,7 @@
 pub mod atomic;
 pub mod journal;
 pub mod lease;
+pub mod model_network_dispatch;
 pub mod permission_relation;
 pub mod resource_content_authority;
 pub mod resource_reference;

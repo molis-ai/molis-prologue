@@ -22,7 +22,7 @@
 | `BLOCK-03-012-05` | 三个 `routeKey` 没有 Host-owned exact route/auth profile。OpenAI/Anthropic固定origin/path/auth header未冻结；`openai-compatible` endpoint又明确归P1 ACT-022，无法从D-07自行推导一个P0 locator | ITEM-03 route Contract；P1 custom endpoint仍归ACT-022 | **Contract 半边已由 `WO-ITEM-03-012-F` 关闭**：P0 Host 表已冻；JS 只传 `routeKey` / opaque `profileRef`；compatible 保持 P0 unavailable（ACT-022）。Host 查表/execute 仍归 01/03/04 |
 | `BLOCK-03-012-06` | accepted `SecureContentHostPort.authorizeUse` token只绑定`purpose + requestDigest`；现有source未冻结requestDigest是否包含runtime/attempt/provider/route/body，也未给native consumer exact provider/auth binding与single-use consume顺序 | ITEM-02 SecureContent + ITEM-03 Credential binding | **networkRequestDigest 公式半边已由 `WO-ITEM-03-012-K` 关闭**。**guardDigest 公式半边已由 `WO-ITEM-03-012-L` 关闭**。**preparationReceiptDigest 公式半边已由 `WO-ITEM-03-012-N` 关闭**。**prepare 三 digest 收口半边已由 `WO-ITEM-03-012-O` 关闭**：012-K → 012-L → 012-N。`targetFingerprint` 只原样绑定。Host 原子比较 / single-use consume 仍开；不得把 012 整页标 ready |
 | `BLOCK-03-012-07` | ITEM-04 dispatch fence ref/revision/inspect source与WO03-010 consumer Port均未accepted；Host不能验证fence属于同一Attempt，也不能让Application对响应丢失做唯一终态裁决 | ITEM-04 Attempt/Operation owner；ITEM-03只消费 | **dispatchFingerprint 公式半边已由 `WO-ITEM-03-012-M` 关闭**：§4.3 tag + FRAME 链可复算；`dispatchFenceRef` 只校验形。Host 复验 / fence 产品 / loser=0 仍开；不得把 012 整页标 ready |
-| `BLOCK-03-012-08` | 无native **durable** dispatch ledger、execute CAS、inspect/cancel与stream replay边界；进程/IPC崩溃后无法证明是否开始发送。012-P/Q 只是 process-private `prepared\|revoked` 表，**不是** 08 ledger | ITEM-03 ACT-012，durable primitive消费ITEM-02；token consume 归 ITEM-02 SecureContent；lease 归 12-005 产品 | **2026-08-18 leftover 否决 `012-R`（ledger 占用语义）**。**2026-08-19 leftover 否决冻 `012-U`**：见本节 leftover。`atomic::commit` / journal / lease 不能单独冒充 08；generic atomic 无 reserved kind，且与 token consume 不是同一 `BEGIN IMMEDIATE`。仍须接受第4.4/6.2节；`dispatching_ambiguous` 必须在任何 request byte 之前 durable commit，并与 single-use token consume 同事务或 accepted 等价原子。不得把 P/Q 行写成 `dispatching_ambiguous` / `streaming` / `ended`。字母 **U 仍空** |
+| `BLOCK-03-012-08` | 无native **durable** dispatch ledger、execute CAS、inspect/cancel与stream replay边界；进程/IPC崩溃后无法证明是否开始发送。012-P/Q 只是 process-private `prepared\|revoked` 表，**不是** 08 ledger | ITEM-03 ACT-012，durable primitive消费ITEM-02；token consume 归 ITEM-02 SecureContent；lease 归 12-005 产品 | **2026-08-19 主 Session 选定方案 1**：§4.4/§6.2 正式插入 durable `claimed`（先 CAS、不 consume、0 request byte）。**`dispatching_ambiguous` 仍必须与 consume 同事务，且仍在任何 request byte 之前。** 否决方案 2（consume+ambiguous 却仍拒 send 会烧掉 token 并把 0 byte 标 unknown）。否决方案 3（live send 仍绑 12-005 per-touch / DNS）。`claimed` 原语由 [`WO-ITEM-02-024`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-024.md) 领取。字母 **U 仍空**，留给 execute 接线，不得占用 `012-R`。不得把 P/Q 写成 `claimed` / `dispatching_ambiguous` |
 | `BLOCK-03-012-09` | AbortSignal不能过Tauri wire；未冻结stream channel sequence、backpressure、timeout clock、response header/body limits、late frame/cancel precedence | ITEM-03 ACT-012；Host Clock源归ITEM-02 | accepted command-specific open/channel/inspect/cancel wire；Host monotonic clock执行connect/idle/total；Application只做terminal CAS；所有late frame被native state拒绝 |
 | `BLOCK-03-012-10` | `ModelDomainError`没有closed native transport/route/contract-violation映射；ITEM-12与Host safe error也未定义本consumer如何投影 | ITEM-03 error policy，消费ITEM-02/12 stable code | 接受第5节映射；raw Rust/HTTP/DNS/TLS/error body不跨IPC；unknown/shape contradiction只能`RECONCILIATION_REQUIRED` |
 | `BLOCK-03-012-11` | ACT-012复用FX-006 ModelCall race fixture，但没有独立Host network oracle；Plan四文件allowlist也未包含本页要求的FX-022 | ITEM-03 Plan/ACT-012 | 新增并冻结 `FX-ITEM-03-022` 与五文件allowlist；fixture只含synthetic route/ref/schedule/safe verdict，普通测试零外网/真实key |
@@ -34,29 +34,23 @@
 
 **2026-08-19 leftover：012-04 crate + fail-closed client 半边已由 [`012-T`](./WO-ITEM-03-012-T.md) 关闭（`ready/done`）。** Cargo 字面由 [`02-022`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-022.md) 委托并写入。execute 已从「任意输入恒拒」收窄为「六键 decode + `assert_prepared` 后 `MODEL_NETWORK_SEND_CLOSED`」；invoke 可达 handler；mint/行不变；0 request byte。不得 live send。不得写 P/Q 为 `dispatching_ambiguous` / `streaming` / `ended`。不得占用 `012-G` / `012-R` / `012-S` / `FX-ITEM-03-022` / `035` / `036` / `037`。
 
-**2026-08-19 leftover：不能冻 `012-U`（08 durable ledger / execute CAS）。字母 U 仍空，本次否决不占用该字母。** 012-T 已关 fail-closed / 0 request byte。本轮只评估 08 半边：durable `dispatching_ambiguous` CAS（跨重启可区分 prepared vs claimed），权威必须在 `prologue-storage`，execute 仍不得 `write_http`。对 08 的逐项否决（012-R Host-private 否决仍生效）：
+**2026-08-19 leftover：主 Session 选定方案 1，正式修订 §4.4 / §6.2。** 在 `prepared` 与 `dispatching_ambiguous` 之间插入 durable **`claimed`**：只占 executor 席，**不 consume token**，**0 request byte**。`claimed` 不是 ambiguous；crash / reopen 仍是 `claimed` / `known_not_dispatched`，token 仍活。`dispatching_ambiguous` 定义不变：必须与 consume 同事务，且必须在任何 request byte 之前。
 
-1. **再切 Host-private / process-private 表**：否决。`ModelNetworkState.restart()` / 新 `HostState` 清空的 P/Q 行不是 ledger。进程内 CAS 写成 `dispatching_ambiguous`、把 P/Q persist 当成 durable CAS、不改 status 的 mutex claim、after-dispatch Host cancel，仍不是可独立观察的 08 半边。
-2. **把 P/Q 行写成 `dispatching_ambiguous` / `streaming` / `ended`**：否决。P/Q 只许 `prepared|revoked`。
-3. **durable `dispatching_ambiguous` 但不 consume token**：否决。§4.4 / §6.2 / §6.3 要求该态与 single-use token consume 同事务，或由 accepted 等价原子证明「只要可能发送就不能再次消费/重发」。无 consume 的 durable 行会锁死分裂：token 仍活、ledger 已 ambiguous；后继无法再同事务 consume+claim；崩溃后会把本进程 `SEND_CLOSED` 已证 0 request byte 的 attempt 标 unknown。
-4. **consume + `dispatching_ambiguous` + 仍 `SEND_CLOSED`**：否决。ITEM-02 consume **产品未验收**。`secure_use_tokens.consumed` 列存在，但 `crates/prologue-storage/src/secure_content.rs` 与 Host **没有** `consume` API；`authorize` 只 INSERT `consumed=0`。WO-02-005 / 02-008 把 consume 写成 future Host-owned operation（`purpose + requestDigest`），不是已验收产品。本刀若在 ITEM-03 私写 SQL consume 即第二 owner。即便有 API：本刀仍拒 send，consume 会烧掉 single-use token，并把 Attempt 推进到 crash=`unknown`，不是可独立观察的有用半边。
-5. **另发明 §4.4 `claimed` 中间态（不 consume、不叫 `dispatching_ambiguous`）**：否决。本 leftover 必须接受第4.4/6.2节状态机，不得改写它来冒充半边。那会变成第二 dispatch ledger，或再次占用 ledger 语义（与 012-R 同形）。
-6. **generic `atomic::commit` / journal / lease 冒充 native dispatch ledger**：不足。它们是已验收 durable primitive，但 (a) generic atomic 未保留 model-network kind，JS `atomic_commit_v1` 可伪造 executor 行；(b) 各 API 自己 `store.immediate` / `BEGIN IMMEDIATE`，**没有**已验收的跨模块 in-tx hook，不能与 token consume 同事务。`restart()` 清空的 Host-private 表不算等价。
+否决方案 2：consume + 写 `dispatching_ambiguous` 却仍 `SEND_CLOSED` 会烧掉 single-use token，并把已证 0 byte 的 attempt 标 unknown，后继无法在同一 prepare 上发网。否决方案 3：live DNS/TLS/write 仍绑 `BLOCK-03-012-02` / 12-005 per-touch，不能和 ledger 绑成一刀。
 
-**12-005 per-touch / live DNS 不是本半边 blocker。** 无 08 则 execute 本就不得 `write_http`（012-T 已关 0 request byte）。缺的是外国 consume / 同事务事实，不是 live send。
+012-R Host-private 否决仍生效。P/Q 只许 `prepared|revoked`，不得写成 `claimed` / `dispatching_ambiguous`。generic `atomic_commit_v1` 不得写 executor 行。
 
 | 缺口 | 唯一 owner | 现状 / 解锁 |
 |---|---|---|
-| SecureContent token consume 产品 | ITEM-02 SecureContent | 领取页 [`WO-ITEM-02-023`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-023.md) `ready/ready`。本页**不解** 08。accepted `consume_use_token` 后本行闭合 |
-| consume + dispatch claim 同事务 | ITEM-02 storage | 须同一 `BEGIN IMMEDIATE` 内 consume **并且** 写下 durable claim。新号，**不是** `WO-ITEM-02-022`，**不是** `FX-ITEM-03-022` |
-| reserved kind 或专用 ledger 表 | ITEM-02 storage | generic atomic 可被 JS 写入；无 `model-network-dispatch` 保留 kind / 专用模块 |
-| §4.4 是否允许非 ambiguous 的先-CAS 中间态 | ITEM-03 parent Contract | 当前没有该态。若要先 claim 后 consume，必须正式修订 §4.4/6.2，不能由字母页改写 |
+| SecureContent token consume 产品 | ITEM-02 SecureContent | [`WO-ITEM-02-023`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-023.md) 已 `done/accepted` |
+| §4.4 非 ambiguous 的先-CAS 中间态 | 本页 Contract | **本轮已修订**。见 §4.4 / §6.2 |
+| reserved kind + durable `claimed` 表 | ITEM-02 storage | [`WO-ITEM-02-024`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-024.md) 产品已实现，U 仍空 |
+| execute 接线到 `claimed` 后仍拒 send | 本页后继 `012-U` | **U 仍空**。02-024 产品已实现 |
+| consume + `dispatching_ambiguous` 同事务 | ITEM-02 storage 后继 | 在 `claimed` 之后；仍不得 live send 除非 12-005 per-touch 关 |
 
-**2026-08-19 leftover：ITEM-02 consume 领取页是 [`WO-ITEM-02-023`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-023.md)，不是 012-U。** 023 只关 `consume_use_token` 本身。不解 08，不写 dispatch claim，不同事务 hook。字母 **U 仍空**。本页仍 `incomplete/blocked`。
+**不得**在 02-024 accepted 前建 `WO-ITEM-03-012-U.md`。不得 live send。不得自动 replay。不得占用 `012-G` / `012-R` / `012-S` / `012-T` / `010-H` / `004-AO` / `FX-ITEM-03-022` / `035` / `036` / `037` / `038`。
 
-在上表闭合前 **不建** `WO-ITEM-03-012-U.md`，不把 U 标 ready。不得 live send。不得自动 replay。不得占用 `012-G` / `012-R` / `012-S` / `012-T` / `010-H` / `004-AO` / `FX-ITEM-03-022` / `035` / `036` / `037` / `038`。
-
-M2 主链路在 012-T 之后仍开：012-08 ledger/execute CAS（`012-U` 本轮否决）、012-04 live DNS/TLS/HTTP write、after-dispatch Host cancel。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 012 / 010 / 008 / 04-011 / 12-005 / 10-003 整页标 ready。
+M2 主链路在 012-T / 02-023 / 02-024 产品之后仍开：012-U 接线、consume+ambiguous 同事务、live write、after-dispatch cancel。**02-024 产品已实现，U 仍空。本页仍 `incomplete/blocked`，不得标 ready。** 不得把 012 / 010 / 008 / 04-011 / 12-005 / 10-003 整页标 ready。
 
 设计解锁必须同时满足：十二项Blocker关闭、Item三文档与WO03-010/012 byte-equivalent、直接producer source accepted。Contract足够只会把本页改为`ready / blocked`；所有真实前置accepted后才允许`ready / ready`。
 
@@ -320,20 +314,23 @@ native ledger唯一key为`ownerDigest + runtimeInstanceRef + attemptRef`，唯�
 ```text
 absent
   → prepared
-  → dispatching_ambiguous   # same durable transaction consumes token
+  → claimed                 # durable executor reservation; token NOT consumed; 0 request bytes
+  → dispatching_ambiguous   # same durable transaction consumes token; still 0 request bytes
   → streaming
   → ended | failed_after_dispatch | cancelled_after_dispatch
 
 prepared → known_not_dispatched
+claimed → known_not_dispatched   # token still live; may continue or cancel
 dispatching_ambiguous | streaming → unknown
 ```
 
 - same key/same fingerprint `prepare` replay同一receipt；different fingerprint为idempotency conflict且不consume token/assert/network。
-- `execute`只有`prepared` CAS winner可成为native executor。loser只能读取existing truth；不得启动第二resolver/socket/request。
-- `dispatching_ambiguous`必须在任何可能的Provider request byte之前durable commit，并与single-use token consume属于同一transaction owner或由accepted等价atomic primitive证明。commit response loss以后永不退回prepared。
-- DNS/TLS/connect明确证明零request byte且Host成功写terminal ledger时可成为`known_not_dispatched`；崩溃、I/O library语义不明、ledger write loss一律unknown。
+- `execute`只有`prepared` 且尚未 `claimed` 的 CAS winner可成为native executor。同 key 同 fingerprint 的 `claimed` replay 同一 claim receipt，不启动第二 resolver/socket/request。同 key 异 fingerprint = `IDEMPOTENCY_CONFLICT`。
+- **`claimed`（方案 1，2026-08-19 修订）** 是 durable 先-CAS 中间态：只证明 executor 席已占，**不** consume token，**不** 允许 request byte，**不是** `dispatching_ambiguous`。权威在 `prologue-storage` reserved `model-network-dispatch` 表，不在 P/Q process-private 行。crash / 新 `HostState` / 关库重开后仍为 `claimed`。
+- `dispatching_ambiguous`必须在任何可能的Provider request byte之前durable commit，并与single-use token consume属于同一transaction owner或由accepted等价atomic primitive证明。它只能从 `claimed` 前进一步。commit response loss以后永不退回prepared或claimed。
+- DNS/TLS/connect明确证明零request byte且Host成功写terminal ledger时可成为`known_not_dispatched`；**仅** `dispatching_ambiguous` / streaming / write 已开始后的崩溃、I/O library语义不明、ledger write loss一律unknown。`claimed` 上的崩溃不得标 unknown。
 - `streaming/terminal`不代表Provider完成业务副作用，只代表Host已把request视为possibly dispatched。无Provider idempotency header，不自动retry。
-- process restart使ITEM-12 lease失效。旧ledger若为prepared只能re-prepare新authorization；若为dispatching/streaming则unknown/reconcile，绝不续用旧token/lease或重发。
+- process restart使ITEM-12 lease失效。旧ledger若为prepared只能re-prepare新authorization；若为`claimed`则 claim 仍在、token 仍活、lease 必须重取，不得自动 send；若为dispatching/streaming则unknown/reconcile，绝不续用旧token/lease或重发。
 
 ### 4.5 Host network安全闭集
 
@@ -415,14 +412,16 @@ dispatching_ambiguous | streaming → unknown
 | native prepare response loss | prepared或absent；Provider 0 | inspect/replay同fingerprint preparation | execute“试试看” |
 | ITEM-04 fence response loss | fence可能committed | ITEM-04 inspect；未知则Operation unknown | 第二begin/execute |
 | execute invoke前 | prepared | 可安全cancel；request 0 | 将signal丢失当成功 |
-| ledger/token atomic commit前 | prepared、token未consume | native known-not-dispatched | 发送request |
-| ledger/token commit response loss | dispatching_ambiguous | unknown/reconcile | 退回prepared/重发 |
+| claim CAS 前 | prepared、token未consume | native known-not-dispatched | 发送request / 写 dispatching_ambiguous / consume |
+| claim durable commit 后、consume 前 | **claimed**、token未consume | inspect=`claimed`；request 0；token 仍活 | 写成 `dispatching_ambiguous`；烧掉 token；标 unknown；自动 send |
+| ledger/token atomic commit前 | claimed、token未consume | native known-not-dispatched | 发送request |
+| ledger/token commit response loss | dispatching_ambiguous | unknown/reconcile | 退回prepared/claimed/重发 |
 | DNS/connect/TLS进行中crash | dispatching_ambiguous | unknown；即使猜测未写byte | 自动retry |
 | request write/first response前crash | dispatching/streaming | unknown | 新Attempt自动替换 |
 | stream中IPC loss | active/terminal可能存在 | inspect只返回safe dispatch truth；正文不可拼接 | 重开相同request/拼新旧stream |
 | cancel response loss | active/terminal/unknown | inspect；after-dispatch仍dispatchKnown=true或unknown | cancel当zero effect |
 | response_end/terminal commit loss | native terminal与ITEM-04 terminal可能不同步 | 两ownerexact inspect后reconcile | 修改native ledger冒充Operation terminal |
-| Host process restart | old sandbox lease必失效；ledger按durable事实 | prepared重授权；ambiguous/active→unknown | 恢复旧token/lease/channel |
+| Host process restart | old sandbox lease必失效；ledger按durable事实 | prepared重授权；**claimed 仍 claimed、token 仍活、lease 重取、不得自动 send**；ambiguous/active→unknown | 恢复旧lease/channel；把 claimed 标 unknown |
 
 ### 6.3 Idempotency/CAS invariants
 

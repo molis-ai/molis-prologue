@@ -1870,6 +1870,7 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 | CTR-ITEM-02-014 | source-internal `ResourceContentAuthorityPort` | put/destroy/inspect published + orphan content authority；cleanup ciphertext after `keyDestroyed:true`。方法集与 ITEM-04 `ResultResourcePurgeEffectsPort` 逐字同形（另加测试 `put*`）。SecureContent 调用恒 0。不进 `PrologueHost` / package | `RUNTIME_OPTIONS_INVALID`、`RESOURCE_NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`PURGE_UNCERTAIN`、`STORAGE_UNAVAILABLE`、`RECONCILIATION_REQUIRED` | JS Memory 只证形状；Rust SQLite failpoint 证 wipe-before-commit rollback；008 消费 Port | authority schema 1；WO-ITEM-02-014；把 SecureContent 当 ResultResource substrate 或把 key 暴露给 JS 为 breaking/security |
 | CTR-ITEM-02-015 | kernel `canonicalSafeIntegerDecimalBytes`（017） | unknown → UTF-8 decimal bytes 或 `undefined`；`0..9007199254740991` | 无 code；非法 `undefined` | focused `FX-ITEM-02-017`；后继 05-007-D / 008 / 009 / 010 | `1`；改范围/前导零/符号或把 02-011 标 ready 为 breaking |
 | CTR-ITEM-02-016 | Host-internal `consume_use_token`（023） | `{token_ref,owner_digest,purpose,request_digest,now_monotonic_ms}` → `{ref_id,purpose,request_digest}`；`consumed=0→1` 在一次 `BEGIN IMMEDIATE`；JS/command=0 | `RUNTIME_OPTIONS_INVALID`、`KEY_NOT_FOUND`（重复/过期/错绑定/缺行/已毁同形）、`STORAGE_UNAVAILABLE` | focused `FX-ITEM-02-018` + SQLite reopen；后继 ITEM-02 同事务刀与 012 execute。Memory ≠ durable | `1`；加 JS consume / 新 command / 可区分失败码 / 把 03-012 标 ready 为 breaking |
+| CTR-ITEM-02-017 | Host-internal `claim_dispatch`（024） | `{owner_digest,runtime_instance,attempt_id,attempt_revision,dispatch_fingerprint}` → `{status:"claimed",...}`；专用表；generic atomic 拒 `model-network-dispatch`；JS/command=0 | `RUNTIME_OPTIONS_INVALID`、`IDEMPOTENCY_CONFLICT`、`STORAGE_UNAVAILABLE`、`STORAGE_CORRUPT` | focused `FX-ITEM-02-019` + reopen；后继 `012-U`。不得当 execute 已通 | `1`；加 JS command / 写 `dispatching_ambiguous` / consume / 把 03-012 标 ready 为 breaking |
 
 ## State、error 与版本不变量
 
@@ -1904,3 +1905,13 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 - **稳定错误：** 形错=`RUNTIME_OPTIONS_INVALID`；重复/过期/错 owner/purpose/digest/缺行/已毁=`KEY_NOT_FOUND` 同形。
 - **Mock / 消费方：** focused `FX-ITEM-02-018`。后继同事务刀与 012 execute。Memory ≠ Host。
 - **版本：** `1`。加 JS consume 或把 03-012 标 ready 为 breaking。
+
+### CTR-ITEM-02-017 durable model-network `claimed`（024）
+
+`WO-ITEM-02-024` 已验收 Host-internal durable `claimed`。不实现 012-U 接线、consume、`dispatching_ambiguous` 或 live send。
+
+- **Surface：** `prologue_storage::model_network_dispatch::{claim_dispatch,claim_dispatch_in,inspect_dispatch}`。无 public export。无 `PrologueHost` field。
+- **输入 / 输出：** closed five-key → `{status:"claimed",attempt_id,attempt_revision,dispatch_fingerprint}`。
+- **稳定错误：** 形错=`RUNTIME_OPTIONS_INVALID`；异 fingerprint=`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-02-019`。后继 `012-U`。Memory ≠ Host。
+- **版本：** `1`。加 JS command 或把 03-012 标 ready 为 breaking。

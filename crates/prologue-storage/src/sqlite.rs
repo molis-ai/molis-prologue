@@ -260,6 +260,15 @@ impl SqliteStore {
                     cleanup TEXT,
                     last_command_fingerprint TEXT,
                     PRIMARY KEY (owner_digest, stage_id)
+                 );
+                 CREATE TABLE IF NOT EXISTS model_network_dispatch_claims (
+                    owner_digest TEXT NOT NULL,
+                    runtime_instance TEXT NOT NULL,
+                    attempt_id TEXT NOT NULL,
+                    attempt_revision INTEGER NOT NULL,
+                    dispatch_fingerprint TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    PRIMARY KEY (owner_digest, runtime_instance, attempt_id, attempt_revision)
                  );",
             )
             .map_err(|_| StorageError::Unavailable)?;

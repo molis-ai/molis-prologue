@@ -106,6 +106,7 @@ pub(crate) const RESERVED_SNAPSHOT_KIND: &str = "permission-snapshot";
 pub(crate) const RESERVED_RESOURCE_HEAD_KIND: &str = "result-resource-head";
 pub(crate) const RESERVED_RESOURCE_USE_KIND: &str = "result-resource-use";
 pub(crate) const RESERVED_RESOURCE_REFGATE_KIND: &str = "result-resource-refgate";
+pub(crate) const RESERVED_MODEL_NETWORK_DISPATCH_KIND: &str = "model-network-dispatch";
 const MAX_REVISION: u32 = 2_147_483_647;
 
 fn atomic_read_error(error: rusqlite::Error) -> StorageError {
@@ -123,6 +124,7 @@ fn reject_reserved_kind(kind: &str) -> Result<(), StorageError> {
         || kind == RESERVED_RESOURCE_HEAD_KIND
         || kind == RESERVED_RESOURCE_USE_KIND
         || kind == RESERVED_RESOURCE_REFGATE_KIND
+        || kind == RESERVED_MODEL_NETWORK_DISPATCH_KIND
     {
         return Err(StorageError::OptionsInvalid);
     }
