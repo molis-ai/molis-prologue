@@ -474,12 +474,21 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-049 keep-reconciliation persist（004-N）
 
-`WO-ITEM-10-004-N` 冻结：`persistEffectKeepReconciliationV1`。页首 `ready / ready`。前置 004-M。
+`WO-ITEM-10-004-N` 已验收：`persistEffectKeepReconciliationV1`。
 
-- **Surface：** `packages/sdk/src/agent/application/persist-effect-keep-reconciliation.ts`。尚未实现。
+- **Surface：** `packages/sdk/src/agent/application/persist-effect-keep-reconciliation.ts`。get 复用 `getEffectRecordV1`。无 public export。
 - **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_INVALID_TRANSITION`、`EFFECT_STALE_REVISION`、`EFFECT_REVISION_EXHAUSTED`、`IDEMPOTENCY_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-10-026`。不要冻 10-004 整页。
 - **版本：** `1`。settle / pair / list / 10-004 整页进入本切片为 breaking。
+
+### CTR-ITEM-10-050 Effect recovery view（005-B）
+
+`WO-ITEM-10-005-B` 冻结：`getEffectRecoveryViewV1`。页首 `ready / ready`。前置 004-N / 005-A / 004-H。
+
+- **Surface：** `packages/sdk/src/agent/application/get-effect-recovery-view.ts`。尚未实现。
+- **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`。
+- **Mock / 消费方：** focused `FX-ITEM-10-027`。不要冻 10-005 整页。
+- **版本：** `1`。public facade / persist / 10-005 整页进入本切片为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 

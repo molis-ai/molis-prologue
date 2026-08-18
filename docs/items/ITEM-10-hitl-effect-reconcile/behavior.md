@@ -87,7 +87,9 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-M` 交付 reconciliation-required reconcile-succeeded/failed CAS。`effectReceiptRef` 是 citation。004-H 对 after 行是 `local-replay`。
 
-`WO-ITEM-10-004-N` 已冻 keep-reconciliation persist：只推进信封 `lastCommand`，record revision 不变。
+`WO-ITEM-10-004-N` 已交付 keep-reconciliation persist：只推进信封 `lastCommand`，record revision 不变。
+
+`WO-ITEM-10-005-B` 已冻 Effect recovery view：snapshot + startup class。不 public facade。
 
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 

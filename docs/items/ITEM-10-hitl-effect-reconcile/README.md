@@ -41,9 +41,10 @@
 | 4K | [WO-ITEM-10-004-K](./work-orders/WO-ITEM-10-004-K.md) | `ready` | `done` |
 | 4L | [WO-ITEM-10-004-L](./work-orders/WO-ITEM-10-004-L.md) | `ready` | `done` |
 | 4M | [WO-ITEM-10-004-M](./work-orders/WO-ITEM-10-004-M.md) | `ready` | `done` |
-| 4N | [WO-ITEM-10-004-N](./work-orders/WO-ITEM-10-004-N.md) | `ready` | `ready` |
+| 4N | [WO-ITEM-10-004-N](./work-orders/WO-ITEM-10-004-N.md) | `ready` | `done` |
 | 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-10-005-A](./work-orders/WO-ITEM-10-005-A.md) | `ready` | `done` |
+| 5B | [WO-ITEM-10-005-B](./work-orders/WO-ITEM-10-005-B.md) | `ready` | `ready` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `incomplete` | `blocked` |
 
@@ -103,7 +104,9 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-004-M` 已 `ready / done / accepted`：reconciliation-required settle persist。focused 5/5，004-I 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-025`。`effectReceiptRef` 是 citation。不得把 10-004 整页标 ready。
 
-`WO-ITEM-10-004-N` 页首 `ready / ready`：keep-reconciliation persist。fixture `FX-ITEM-10-026`。前置 004-M。不得把 10-004 整页标 ready。
+`WO-ITEM-10-004-N` 已 `ready / done / accepted`：keep-reconciliation persist。focused 5/5，004-I 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-026`。record revision 不变。不得把 10-004 整页标 ready。
+
+`WO-ITEM-10-005-B` 页首 `ready / ready`：Effect recovery view（snapshot + startup class）。fixture `FX-ITEM-10-027`。不得 public facade。不得把 10-005 整页标 ready。
 
 12-009-01/06 `inspect` 仍不能冻：`contextRef` kind / write CAS / restart 属 07/08/17/18/20。`authorize-by-policy` persist / `later` / pair 仍开。不得发明第二 receipt ledger。
 

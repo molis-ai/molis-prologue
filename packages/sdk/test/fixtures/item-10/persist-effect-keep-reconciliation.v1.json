@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-026",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-keep",
+      "operation": "keep",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "extra",
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "missing-row",
+      "operation": "missing",
+      "expected": { "status": "error", "code": "EFFECT_NOT_FOUND" }
+    }
+  ]
+}

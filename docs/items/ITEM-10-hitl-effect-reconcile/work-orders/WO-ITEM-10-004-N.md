@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-004` 切片 `10-004-N` / `CTR-ITEM-10-049` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `persistEffectKeepReconciliationV1` + `getEffectRecordV1`。**不覆盖** settle / pair / list / 10-004 整页 |
 | 已完成前置 | 10-001 / 004-I / 004-M `done` |
@@ -23,6 +23,8 @@
 | `04` 10-004 / 10-003 / 007 / 008 整页 | **out of scope** |
 
 本页关闭 10-004 的 **reconciliation-required 可 durable keep 半边**。10-001 该边是 no-change：`afterEffect` 与 before 同 revision。本刀只 CAS 信封 `lastCommand`。不把 10-004 标 ready。
+
+**最终验收：`ACCEPT`。** focused 5/5；004-I 回归 5/5；`ARCHITECTURE_VALID`。10-004 整页仍 blocked。005-B 保持 `ready / ready`。
 
 ## 1. 功能与目标
 
@@ -120,4 +122,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。实现前确认 004-M 已 `done`。10-004 整页保持 blocked。
+页首已 `ready / done`。10-004 整页保持 blocked。005-B 保持 `ready / ready`。
