@@ -32,7 +32,7 @@
 | 4B | [WO-ITEM-10-004-B](./work-orders/WO-ITEM-10-004-B.md) | `ready` | `done` |
 | 4C | [WO-ITEM-10-004-C](./work-orders/WO-ITEM-10-004-C.md) | `ready` | `done` |
 | 4D | [WO-ITEM-10-004-D](./work-orders/WO-ITEM-10-004-D.md) | `ready` | `done` |
-| 4E | [WO-ITEM-10-004-E](./work-orders/WO-ITEM-10-004-E.md) | `ready` | `ready` |
+| 4E | [WO-ITEM-10-004-E](./work-orders/WO-ITEM-10-004-E.md) | `ready` | `done` |
 | 5 | [WO-ITEM-10-005](./work-orders/WO-ITEM-10-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `incomplete` | `blocked` |
@@ -73,6 +73,6 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-004-D` 已 `ready / done / accepted`：普通三种 kind respond persist + exact after-ref get。focused 6/6，004-C 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-015`。不得 approval respond / list。不得把 10-004 / 10-003 / 007 / 008 / 03-012 整页标 ready。
 
-`WO-ITEM-10-004-E` 页首 `ready / ready`：普通 cancel/expire persist。不得 approval pair / Clock / list。不得把 10-004 / 10-003 / 007 / 008 / 03-012 整页标 ready。
+`WO-ITEM-10-004-E` 已 `ready / done / accepted`：普通 cancel/expire persist。focused 5/5，004-D 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-016`。不得 approval pair / Clock / list。不得把 10-004 / 10-003 / 007 / 008 / 03-012 整页标 ready。
 
 `WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 10-002 / 12-005 整页标 ready。

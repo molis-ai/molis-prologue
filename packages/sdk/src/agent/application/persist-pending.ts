@@ -38,6 +38,10 @@ export type OrdinaryAcceptedPendingResponseV1 =
     }>
   | Readonly<{ readonly kind: "confirmation"; readonly confirmed: boolean }>;
 
+export type OrdinaryPendingTerminalV1 =
+  | Readonly<{ readonly kind: "cancel"; readonly reasonCode?: string }>
+  | Readonly<{ readonly kind: "expire" }>;
+
 export type PendingRecordStoreEnvelopeV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly owner: OwnerScope;
@@ -47,6 +51,7 @@ export type PendingRecordStoreEnvelopeV1 = Readonly<{
     readonly idempotencyKey: string;
   }>;
   readonly acceptedResponse?: OrdinaryAcceptedPendingResponseV1;
+  readonly terminal?: OrdinaryPendingTerminalV1;
 }>;
 
 const ROOT_KEYS = Object.freeze([
@@ -72,6 +77,7 @@ const ENVELOPE_KEYS = Object.freeze([
   "record",
   "lastCommand",
   "acceptedResponse",
+  "terminal",
 ] as const);
 const ACCEPTED_KEYS = Object.freeze([
   "kind",
@@ -80,6 +86,7 @@ const ACCEPTED_KEYS = Object.freeze([
   "selectedValue",
   "confirmed",
 ] as const);
+const TERMINAL_KEYS = Object.freeze(["kind", "reasonCode"] as const);
 const LAST_COMMAND_KEYS = Object.freeze(["idempotencyKey"] as const);
 export const PENDING_RECORD_KIND = "pending-record";
 const TEXT_ENCODER = new TextEncoder();
@@ -210,6 +217,24 @@ export function decodeOrdinaryAcceptedPendingResponseV1(
   return undefined;
 }
 
+export function decodeOrdinaryPendingTerminalV1(
+  value: unknown,
+): OrdinaryPendingTerminalV1 | undefined {
+  const values = readClosed(value, TERMINAL_KEYS, []);
+  if (!values) return undefined;
+  const kind = values.get("kind");
+  if (kind === "expire") {
+    if (values.size !== 1) return undefined;
+    return Object.freeze({ kind: "expire" as const });
+  }
+  if (kind !== "cancel") return undefined;
+  if (values.size === 1) return Object.freeze({ kind: "cancel" as const });
+  if (values.size !== 2) return undefined;
+  const reasonCode = values.get("reasonCode");
+  if (typeof reasonCode !== "string") return undefined;
+  return Object.freeze({ kind: "cancel" as const, reasonCode });
+}
+
 function readEnvelope(value: unknown): PendingRecordStoreEnvelopeV1 | undefined {
   const values = readClosed(value, ENVELOPE_KEYS, []);
   if (!values || values.get("schemaVersion") !== 1) return undefined;
@@ -225,6 +250,11 @@ function readEnvelope(value: unknown): PendingRecordStoreEnvelopeV1 | undefined 
     ? undefined
     : decodeOrdinaryAcceptedPendingResponseV1(acceptedRaw);
   if (acceptedRaw !== undefined && !acceptedResponse) return undefined;
+  const terminalRaw = values.get("terminal");
+  const terminal = terminalRaw === undefined
+    ? undefined
+    : decodeOrdinaryPendingTerminalV1(terminalRaw);
+  if (terminalRaw !== undefined && !terminal) return undefined;
   return Object.freeze({
     schemaVersion: 1 as const,
     owner,
@@ -232,6 +262,7 @@ function readEnvelope(value: unknown): PendingRecordStoreEnvelopeV1 | undefined 
     record,
     lastCommand: Object.freeze({ idempotencyKey }),
     ...(acceptedResponse ? { acceptedResponse } : {}),
+    ...(terminal ? { terminal } : {}),
   });
 }
 

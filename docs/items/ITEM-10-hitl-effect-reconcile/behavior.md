@@ -63,9 +63,9 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-D` 已交付普通三种 kind respond CAS + exact after-ref get。信封可选 `acceptedResponse`。不 approval respond。10-004 / 10-003 整页仍 blocked。
 
-### 1.1o ACT-ITEM-10-004-E 普通 cancel/expire persist（ready）
+### 1.1o ACT-ITEM-10-004-E 普通 cancel/expire persist（已验收）
 
-`WO-ITEM-10-004-E` 页首 `ready/ready`：普通 cancel/expire CAS。信封可选 `terminal`。不读 Clock。不 approval pair。10-004 / 10-003 整页仍 blocked。
+`WO-ITEM-10-004-E` 已交付普通 cancel/expire CAS。信封可选 `terminal`。不读 Clock。不 approval pair。10-004 / 10-003 整页仍 blocked。
 
 ### 1.1b ACT-ITEM-10-003-A Host-private fence candidate（当前`incomplete/blocked`）
 

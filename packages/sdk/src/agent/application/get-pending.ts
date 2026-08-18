@@ -7,6 +7,7 @@ import {
   PENDING_RECORD_KIND,
   PENDING_RECORD_STORE_CODEC,
   type OrdinaryAcceptedPendingResponseV1,
+  type OrdinaryPendingTerminalV1,
   type PendingRecordStoreEnvelopeV1,
   type PersistOpenPendingValueV1,
 } from "./persist-pending.js";
@@ -23,6 +24,7 @@ export type GetPendingRecordValueV1 = Readonly<{
   readonly pendingRef: ExactRef<"pending">;
   readonly storeRevision: number;
   readonly acceptedResponse?: OrdinaryAcceptedPendingResponseV1;
+  readonly terminal?: OrdinaryPendingTerminalV1;
 }>;
 
 export type GetPendingRecordResultV1 =
@@ -202,6 +204,7 @@ export async function getPendingRecordV1(input: unknown): Promise<GetPendingReco
       pendingRef: row.value.record.ref,
       storeRevision: row.ref.revision,
       ...(row.value.acceptedResponse ? { acceptedResponse: row.value.acceptedResponse } : {}),
+      ...(row.value.terminal ? { terminal: row.value.terminal } : {}),
     }),
   });
 }

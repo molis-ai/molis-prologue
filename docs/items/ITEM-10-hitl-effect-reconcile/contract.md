@@ -384,7 +384,12 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-039 普通 Pending cancel/expire persist（004-E）
 
-`WO-ITEM-10-004-E` 页首 `ready/ready`：`persistOrdinaryPendingTerminalV1`。不 approval pair，不读 Clock。详见 [`WO-ITEM-10-004-E`](./work-orders/WO-ITEM-10-004-E.md)。
+`WO-ITEM-10-004-E` 已验收：`persistOrdinaryPendingTerminalV1`。不 approval pair，不读 Clock。
+
+- **Surface：** `packages/sdk/src/agent/application/persist-pending-terminal.ts`。get 复用 `getPendingRecordV1`。无 public export。
+- **稳定错误：** `PENDING_INVALID`、`PENDING_NOT_FOUND`、`PENDING_NOT_OPEN`、`PENDING_STALE_REVISION`、`PENDING_REVISION_EXHAUSTED`、`PENDING_EFFECT_MISMATCH`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-10-016`。不要冻 10-004 整页。
+- **版本：** `1`。approval pair / Clock / list / 10-004 整页进入本切片为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
