@@ -245,6 +245,18 @@ interface CommitPatchInput {
 
 Prepare produces normalized diff summary/new fingerprint/effectRef and no target write。Commit验证checkpoint=`ready`且same Runtime-derived owner/session/root/proposal/target base fingerprint；同时读取 ITEM-24 owner 签发的 `SecretScanDecisionReceipt`，要求 decision=`allow`、未过期，且 exact owner/proposal/content fingerprint/policy version 全部匹配，再通过 mutation queue + atomic replace。Checkpoint 或 secret-scan decision missing/stale/blocked/mismatch、queue取消、fingerprint变化时file write=0。多file每个target独立proposal/checkpoint/secret-scan decision/receipt，不宣称transaction atomic。
 
+Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。整页 prepare/commit Host 仍 blocked，不得把本条当开工授权。
+
+## CTR-ITEM-13-014 PreparePatch Domain envelope（004-A）
+
+`WO-ITEM-13-004-A` 已验收 Domain `compilePreparePatchIntentV1`。不实现 Host prepare/commit，不 touch，不 lookup lease/checkpoint/secret-scan。
+
+- **Surface：** `packages/sdk/src/agent/domain/prepare-patch-intent.ts#compilePreparePatchIntentV1`。无 public export。不实现 `FilePort.preparePatch`。
+- **输入 / 输出：** 闭集七键 `schemaVersion, rootRef, targetRef, baseFingerprint, patch, operationRef, idempotencyKey` → 冻结信封或 `PATCH_INVALID`。`patch` P0 只允许 `{schemaVersion:1, grammar:"replace-text-v1", text}`；`text` UTF-8 `0..1048576`、无 NUL。`targetRef` 本地拷贝 CTR-002 九键；`kind` 只允许 `file` / `absent-leaf`；`targetRef.rootRef` 必须等于根 `rootRef`；`grantRevision` 必须等于 `rootRef.revision`。`baseFingerprint` 与 `identityFingerprint` 都是 `sha256:` + 64 小写 hex 原样绑定，Domain 不得要求二者相等，也不得发明预像。
+- **稳定错误：** 只有 `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-008`。不要冻 13-004 整页。
+- **版本：** `1`。Host prepare/commit、hunk grammar、lease lookup、touch 进入本切片为 breaking。
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
@@ -391,7 +403,7 @@ App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports
 
 ## CTR-ITEM-13-012 Versioning
 
-Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。
+Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。
 
 ## CTR-ITEM-13-013 Opaque native file source streaming（M-07 / P0）
 
