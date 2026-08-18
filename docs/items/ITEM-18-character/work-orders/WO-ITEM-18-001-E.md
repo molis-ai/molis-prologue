@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyExecutionProfilePresetV1`：闭集 `{ preset }`。**不覆盖** fingerprint、effort/sandbox、001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-A`～`001-D` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001 整页仍 blocked。不得把 18-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-18-001-OWNER`](./WO-ITEM-18-001-OWNER.md)。001 整页仍 blocked。不得把 18-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` execution-profile preset 分类；vendor copy=`0` |
 
 ## 0. Blockers
