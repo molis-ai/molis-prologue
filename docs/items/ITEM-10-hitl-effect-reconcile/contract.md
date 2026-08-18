@@ -308,7 +308,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-032 fence retry 表 + mint 字面（003-A-D）
 
-`WO-ITEM-10-003-A-D` 冻 Host fence 八码 `retry/recovery` 与 `ref.id` 文法。不写 Host 表。不抄 `re_evaluate`。不发明 digest id。
+`WO-ITEM-10-003-A-D` 已验收：冻 Host fence 八码 `retry/recovery` 与 `ref.id` 文法。不写 Host 表。不抄 `re_evaluate`。不发明 digest id。
 
 **retry / recovery：**
 

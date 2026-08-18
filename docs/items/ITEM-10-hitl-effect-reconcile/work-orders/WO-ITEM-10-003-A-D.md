@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-003` 切片 `10-003-A-D` / `CTR-ITEM-10-032` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Host fence 八码 retry/recovery + mint id 文法。**不覆盖** Host 表产品、003-A 整页 |
 | 已完成前置 | `WO-ITEM-10-003-A-B` I/O 盘点；`WO-ITEM-12-008` mint 姿势已验收；`WO-ITEM-02-020` union 已关 |
@@ -22,6 +22,8 @@
 | `03` 007 / 008 / 03-010 / 03-012 / 04-011 整页 | **out of scope** |
 
 本页关闭 `BLOCK-10-003-A-B-02` 与 `BLOCK-10-003-A-B-03`。不关产品半边。
+
+**最终验收：`ACCEPT`。** docs-only；`ARCHITECTURE_VALID`。产品 allowlist 空。003-A / 003-A-B / 12-005 仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -120,11 +122,11 @@ docs-only。`cwd=/Users/yijunwang/code/prologue`：
 node scripts/check-architecture.mjs --verify-only
 ```
 
-- [ ] 产品 allowlist 空；未改 `packages/**` / `crates/**`
-- [ ] 八码 retry/recovery 已写入 Contract；无 `re_evaluate`
-- [ ] mint 字面是 `fence:` + URL_SAFE_NO_PAD(32) + 8 次；无 digest id
-- [ ] 003-A / 003-A-B / 12-005 仍 `incomplete/blocked`
-- [ ] 未把 007 / 008 / 03-010 / 03-012 / 04-011 整页标 ready
+- [x] 产品 allowlist 空；未改 `packages/**` / `crates/**`
+- [x] 八码 retry/recovery 已写入 Contract；无 `re_evaluate`
+- [x] mint 字面是 `fence:` + URL_SAFE_NO_PAD(32) + 8 次；无 digest id
+- [x] 003-A / 003-A-B / 12-005 仍 `incomplete/blocked`
+- [x] 未把 007 / 008 / 03-010 / 03-012 / 04-011 整页标 ready
 
 ## 8. 失败与恢复
 
@@ -132,4 +134,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。只写本页与状态投影。003-A / 003-A-B 保持 blocked。
+页首已 `ready / done`。003-A / 003-A-B 保持 blocked。

@@ -22,7 +22,7 @@
 | 3AA | [WO-ITEM-10-003-A-A](./work-orders/WO-ITEM-10-003-A-A.md) | `ready` | `done` |
 | 3AB | [WO-ITEM-10-003-A-B](./work-orders/WO-ITEM-10-003-A-B.md) | `incomplete` | `blocked` |
 | 3AC | [WO-ITEM-10-003-A-C](./work-orders/WO-ITEM-10-003-A-C.md) | `ready` | `done` |
-| 3AD | [WO-ITEM-10-003-A-D](./work-orders/WO-ITEM-10-003-A-D.md) | `ready` | `ready` |
+| 3AD | [WO-ITEM-10-003-A-D](./work-orders/WO-ITEM-10-003-A-D.md) | `ready` | `done` |
 | 3B | [WO-ITEM-10-003-B](./work-orders/WO-ITEM-10-003-B.md) | `ready` | `done` |
 | 3C | [WO-ITEM-10-003-C](./work-orders/WO-ITEM-10-003-C.md) | `ready` | `done` |
 | 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `incomplete` | `blocked` |
@@ -48,7 +48,7 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-003-A-B` 仍 `incomplete / blocked`：已把 02-019 command / ACL 填进 Host 表 I/O。`BLOCK-10-003-A-B-01` 已由 `02-020` 关闭。`003-A-D` 领取 retry 表与 mint 字面。产品半边仍开。不关 `BLOCK-12-005-04`。不得把 003-A / 10-003 / 12-005 / 03-012 / 07-009 整页标 ready。
 
-`WO-ITEM-10-003-A-D` 已 `ready / ready`：冻八码 retry/recovery 与 `fence:` + CSPRNG mint 字面。不写 Host 表，不发明 digest，不抄 `re_evaluate`。003-A / 003-A-B 仍 blocked。
+`WO-ITEM-10-003-A-D` 已 `ready / done / accepted`：冻八码 retry/recovery 与 `fence:` + CSPRNG mint 字面。不写 Host 表，不发明 digest，不抄 `re_evaluate`。`ARCHITECTURE_VALID`。003-A / 003-A-B 仍 blocked。
 
 `WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：identity/request、Grant、fence 产品与 10-004 ledger 仍开。不得把本页标 ready。
 
