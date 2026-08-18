@@ -18,6 +18,8 @@
 
 `WO-ITEM-18-003-C` 已验收：raw list 窗口 + Host cursor 原样往返。重放 cursor 发 `CHARACTER_CURSOR_INVALID`。不 states 过滤。不得把 003 整页标 ready。
 
+合同纠偏（CTR-ITEM-18-023）：public `delete` 是 `active → tombstoned` 一条 CAS。`disabled` 不是删除中间态。无 public `disable()`。不得把 001 / 003 整页标 ready。
+
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 
 Given 有效 Character 与 model/Skill/Tool/MCP/Memory exact bindings，When Agent start 指定 characterRef，Then resolver 冻结完整 ExecutorSnapshot，TaskBoard assignment 和 Run receipt 引用同一 fingerprint。

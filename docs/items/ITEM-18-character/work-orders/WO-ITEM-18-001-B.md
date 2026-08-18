@@ -46,7 +46,7 @@ active/disabled/tombstoned 转移；001-A limit；draft / binding；fingerprint�
 
 ## 2. 必要背景与系统边界
 
-`CharacterState` 已写死三字面。行为段写 `active→disabled→tombstoned`。转移边与 persist 仍归 001 整页。本刀只分类字面量。
+`CharacterState` 已写死三字面。CTR-ITEM-18-023 已裁定 public delete 边是 `active → tombstoned`，`disabled` 不是该边中间态。disable 边仍归 001 整页。本刀只分类字面量。
 
 ## 3. 架构位置与调用链
 
