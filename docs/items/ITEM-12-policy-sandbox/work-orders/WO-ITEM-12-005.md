@@ -85,7 +85,13 @@ lease 产品接线仍不可冻。外国 owner 现况如下；本页只记录，�
 
 ### 4.1 解锁后必须冻结的最小数据
 
-下面是owner必须共同裁决的closed fields，不是当前可实现Contract：
+**已冻 Domain 信封（不可由实现者改键）：**
+
+- apply：[`005-A`](./WO-ITEM-12-005-A.md) `schemaVersion, rootRef, mode, expectedCapabilityDigest, ttlMs, idempotencyKey`（digest **原样绑定**，无预像）
+- revoke：[`005-B`](./WO-ITEM-12-005-B.md) `schemaVersion, ref, idempotencyKey`（`ref.kind=sandbox-lease`）
+- assert 第一刀：[`005-B`](./WO-ITEM-12-005-B.md) `schemaVersion, policyReceiptRef, effectRef, effectRevision, dispatchFenceRef`。**不含** `executorRef` / `expectedCapabilityDigest` / `canonicalInputHash` / `targetFingerprint` / `capability`
+
+下面仍是 candidate，不是当前可实现 Contract：
 
 ```ts
 type ProvenSandboxBoundary =
