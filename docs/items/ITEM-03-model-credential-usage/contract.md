@@ -1542,7 +1542,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-038 networkRequestDigest 公式（012-K）
 
-`WO-ITEM-03-012-K` 冻 Domain `computeNetworkRequestDigestV1`：按 012.md §4.3 已写死 tag `prologue-model-network-request-v1\0` 与 FRAME 链复算 `networkRequestDigest`。不消费 token。不发网。不发明第二套 tag。
+`WO-ITEM-03-012-K` 已验收 Domain `computeNetworkRequestDigestV1`：按 012.md §4.3 已写死 tag `prologue-model-network-request-v1\0` 与 FRAME 链复算 `networkRequestDigest`。不消费 token。不发网。不发明第二套 tag。已关闭 `BLOCK-03-012-06` 公式半边。
 
 - **Surface：** `packages/sdk/src/model/domain/network-request-digest.ts#computeNetworkRequestDigestV1`。无 public export。
 - **输入 / 输出：** 14 键闭集 → `{schemaVersion:1,networkRequestDigest}`。
