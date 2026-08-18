@@ -77,6 +77,8 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-H` 交付单条 Effect startup class：`authorized` 一律 `re-evaluate`，不把 `policyReceiptRef` 当跨重启权威。不 inspect Host，不改 record。`authorize-by-policy` persist / pair / `later` 仍不可冻。
 
+`WO-ITEM-10-004-I` 交付 dispatching `require-reconciliation` CAS。不写 terminal，不证明 Host receipt。10-004 整页仍 blocked。
+
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 
 `WO-ITEM-10-005-A` 已交付 exact-ref get + 10-001 projector。不回显正文。不 public facade。10-005 / 10-004 整页仍 blocked。
