@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action | `ITEM-02` / `ACT-ITEM-02-021` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 唯一目的 | 解除「003-A 父页 ready/ready 才能领 union」与「003-A 整页不得标 ready」的死锁 |
 | 迁移分类 | `N/A / docs-only owner registration`；不复制 vendor 代码 |
@@ -20,6 +20,8 @@
 | `03` 003-A / 12-005 / 10-003 整页 | **out of scope** |
 
 本页只改委托。不关 `BLOCK-12-005-04`。不把 34/11 写成 accepted。
+
+**最终验收：`ACCEPT`。** docs-only；`ARCHITECTURE_VALID`。产品 allowlist 空。003-A / 12-005 / 10-003 仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -102,10 +104,10 @@ docs-only。`cwd=/Users/yijunwang/code/prologue`：
 node scripts/check-architecture.mjs --verify-only
 ```
 
-- [ ] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock
-- [ ] 领取权字面已改为 003-A-F；02-020 16 条未改
-- [ ] 003-A / 12-005 / 10-003 页首仍 `incomplete/blocked`
-- [ ] 未把 34/11 写成 accepted
+- [x] 本页产品 allowlist 为空；没有修改 `packages/**`、`crates/**`、config / lock
+- [x] 领取权字面已改为 003-A-F；02-020 16 条未改
+- [x] 003-A / 12-005 / 10-003 页首仍 `incomplete/blocked`
+- [x] 未把 34/11 写成 accepted
 
 ## 8. 失败与恢复
 
@@ -113,6 +115,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 本页 `ready/ready` 后只改委托文档。
-2. 003-A-F 随后才能标 `ready/ready` 并领产品。
-3. 003-A / 12-005 / 10-003 保持 blocked。
+页首已 `ready / done`。003-A-F 现在可以标 `ready/ready` 并领产品。003-A / 12-005 / 10-003 保持 blocked。
