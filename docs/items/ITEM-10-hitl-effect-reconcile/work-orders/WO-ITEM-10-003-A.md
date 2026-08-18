@@ -62,7 +62,7 @@ ITEM-10 拥有 fence 语义与 private assert 字段。ITEM-02 拥有 capability
 
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
-| `BLOCK-10-003-A-01` | 没有 `dispatch-fence@1` / 三 command / explicit ACL / internal factory 的 ITEM-02 docs-only 登记。比照 `WO-ITEM-02-016` / `02-018` | ITEM-02 Host topology | **open**。本页不得自写 `lib.rs` / ACL |
+| `BLOCK-10-003-A-01` | 没有 `dispatch-fence@1` / 三 command / explicit ACL / internal factory 的 ITEM-02 docs-only 登记。比照 `WO-ITEM-02-016` / `02-018` | ITEM-02 Host topology | **登记半边已由 [`WO-ITEM-02-019`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-019.md) 冻结**。产品半边仍开。本页不得自写 `lib.rs` / ACL，不得把本页标 ready |
 | `BLOCK-10-003-A-02` | Grant / `grantNonceConsumed` 无 accepted source | 后继 10-003 Grant 半边 | **out of scope**。第一刀 fence 行不含 grant 字段 |
 | `BLOCK-10-003-A-03` | `executorRef` / `effect-executor` 不在已验收 Effect record | 10-003 整页 service | **out of scope**。assert 不比较 executor |
 | `BLOCK-10-003-A-04` | 10-003 整页 prepare/adjust/expiry deny/unknown reconcile 未设计 | 10-003 父页 | **out of scope** |
