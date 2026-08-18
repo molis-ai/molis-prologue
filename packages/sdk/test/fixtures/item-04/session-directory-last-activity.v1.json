@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-083",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "session-only",
+      "input": {
+        "schemaVersion": 1,
+        "sessionUpdatedAtMs": 10,
+        "operationUpdatedAtMs": [],
+        "eventOccurredAtMs": []
+      },
+      "expected": { "status": "ok", "lastActivityAtMs": 10 }
+    },
+    {
+      "id": "ops-max",
+      "input": {
+        "schemaVersion": 1,
+        "sessionUpdatedAtMs": 10,
+        "operationUpdatedAtMs": [4, 21],
+        "eventOccurredAtMs": [8]
+      },
+      "expected": { "status": "ok", "lastActivityAtMs": 21 }
+    },
+    {
+      "id": "event-max",
+      "input": {
+        "schemaVersion": 1,
+        "sessionUpdatedAtMs": 10,
+        "operationUpdatedAtMs": [7],
+        "eventOccurredAtMs": [3, 30]
+      },
+      "expected": { "status": "ok", "lastActivityAtMs": 30 }
+    },
+    {
+      "id": "session-max",
+      "input": {
+        "schemaVersion": 1,
+        "sessionUpdatedAtMs": 10,
+        "operationUpdatedAtMs": [4],
+        "eventOccurredAtMs": [8]
+      },
+      "expected": { "status": "ok", "lastActivityAtMs": 10 }
+    },
+    {
+      "id": "equal",
+      "input": {
+        "schemaVersion": 1,
+        "sessionUpdatedAtMs": 10,
+        "operationUpdatedAtMs": [10],
+        "eventOccurredAtMs": [10]
+      },
+      "expected": { "status": "ok", "lastActivityAtMs": 10 }
+    },
+    {
+      "id": "bad-time",
+      "input": {
+        "schemaVersion": 1,
+        "sessionUpdatedAtMs": 10,
+        "operationUpdatedAtMs": [-1],
+        "eventOccurredAtMs": []
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "schemaVersion": 1,
+        "sessionUpdatedAtMs": 10,
+        "operationUpdatedAtMs": [],
+        "eventOccurredAtMs": [],
+        "title": "no"
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    }
+  ]
+}
