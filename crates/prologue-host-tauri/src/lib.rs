@@ -7,6 +7,7 @@ mod clock;
 mod dispatch_fence;
 mod files;
 mod handshake;
+mod model_network;
 mod permission_snapshot_relation;
 mod policy_receipt;
 mod root_guard;
@@ -48,6 +49,7 @@ use self::{
     clock::HostClock,
     dispatch_fence::DispatchFenceState,
     handshake::HandshakeState,
+    model_network::ModelNetworkState,
     policy_receipt::PolicyReceiptState,
     secure_content::{
         KeychainVault, aad_digest, owner_digest, provision_fingerprint, provision_material,
@@ -63,6 +65,7 @@ pub(crate) struct HostState {
     pub(crate) roots: AuthorizedRootState,
     pub(crate) policy_receipts: PolicyReceiptState,
     pub(crate) dispatch_fences: DispatchFenceState,
+    pub(crate) model_network: ModelNetworkState,
     pub(crate) files: files::FileReadState,
 }
 
@@ -79,6 +82,7 @@ impl HostState {
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
             dispatch_fences: DispatchFenceState::new(),
+            model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
         })
     }
@@ -94,6 +98,7 @@ impl HostState {
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
             dispatch_fences: DispatchFenceState::new(),
+            model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
         })
     }
@@ -356,6 +361,14 @@ fn handshake_v1<R: tauri::Runtime>(
         state.dispatch_fences.bind_transport(
             webview.label(),
             dispatch_fence::FenceAuthority {
+                owner_digest: attested_owner.clone(),
+                runtime_instance: runtime_instance_id.to_owned(),
+                host_instance_epoch: host_epoch.clone(),
+            },
+        );
+        state.model_network.bind_transport(
+            webview.label(),
+            model_network::NetworkAuthority {
                 owner_digest: attested_owner,
                 runtime_instance: runtime_instance_id.to_owned(),
                 host_instance_epoch: host_epoch,

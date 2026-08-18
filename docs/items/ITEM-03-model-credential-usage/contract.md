@@ -1590,6 +1590,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-034`。012-N/L/K 回归。不要冻 012 整页。
 - **版本：** `1`。Host consume / execute / 012 整页进入本切片为 breaking。
 
+### CTR-ITEM-03-043 Host-private model-network prepare 表（012-P）
+
+`WO-ITEM-03-012-P` 已验收 Host-private `ModelNetworkState` + `HostState.model_network` + handshake `bind_transport` + private `assert_prepared`。不登记 JS command。34/11 不变。`execute` 不可达。零 HTTP。已关闭 `BLOCK-03-012-03` Host-private prepare 表半边。
+
+- **Surface：** `crates/prologue-host-tauri/src/model_network.rs#ModelNetworkState` 与 `HostState.model_network`。无 public JS export。无 Tauri command。
+- **输入 / 输出：** 七键 prepare / 两键 inspect / 九键 snapshot。assert 无 IPC。
+- **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_NETWORK_IDEMPOTENCY_CONFLICT`、`MODEL_NETWORK_NOT_FOUND`、`MODEL_NETWORK_AUTHORITY_INVALID`、`MODEL_NETWORK_UNAVAILABLE`、`MODEL_NETWORK_MISMATCH`。
+- **Mock / 消费方：** focused `FX-ITEM-03-035` + Rust 表测试。Mock 不能证明 ACL 或发网。后继 JS command 登记不得由本页预领。
+- **版本：** `1`。改 34/11 / 加 JS command / 发网 / execute 可达 / 012 整页进入本切片为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。

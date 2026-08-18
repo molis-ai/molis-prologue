@@ -96,6 +96,10 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-012-N` 已验收：Domain 按 §4.3 已写死 tag 对 preparation 闭集复算 `receiptDigest`。`targetFingerprint` 原样绑定。不消费 token，不发网。不得把 012 / 010 / 008 整页标 ready。不得占用 `012-G`。
 
+`WO-ITEM-03-012-O` 已验收：Domain 按 012-K → 012-L → 012-N 一次收口三 digest。不消费 token，不发网。不得把 012 / 010 / 008 整页标 ready。不得占用 `012-G`。
+
+`WO-ITEM-03-012-P` 已验收 Host-private prepare 表 + private `assert_prepared` 半边（方案 A）。不登记 JS command。34/11 不变。`execute` 不可达。零 HTTP。不得领取 02-018 十六文件。不得把 012 / 010 / 008 / 04-011 / 12-005 整页标 ready。不得占用 `012-G`。
+
 `WO-ITEM-03-010-F` 已验收：010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。[`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。
 
 `WO-ITEM-03-010-G` 已验收：010-D 后再整把 010-F。一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。

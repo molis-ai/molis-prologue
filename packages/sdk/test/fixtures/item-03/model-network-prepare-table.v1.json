@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-035",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-openai",
+      "operation": "prepare",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-openai", "revision": 1 },
+        "routeKey": "openai.chat-completions.v1",
+        "profileRef": {
+          "kind": "model-network-route-profile",
+          "id": "mnrp:openai.chat-completions.v1",
+          "revision": 1
+        },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "legal-anthropic",
+      "operation": "prepare",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-anthropic", "revision": 1 },
+        "routeKey": "anthropic.messages.v1",
+        "profileRef": {
+          "kind": "model-network-route-profile",
+          "id": "mnrp:anthropic.messages.v1",
+          "revision": 1
+        },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "prepare",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-extra", "revision": 1 },
+        "routeKey": "openai.chat-completions.v1",
+        "profileRef": {
+          "kind": "model-network-route-profile",
+          "id": "mnrp:openai.chat-completions.v1",
+          "revision": 1
+        },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "compatible-unavailable",
+      "operation": "prepare",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-compat", "revision": 1 },
+        "routeKey": "openai-compatible.chat-completions.v1",
+        "profileRef": {
+          "kind": "model-network-route-profile",
+          "id": "mnrp:openai-compatible.chat-completions.v1",
+          "revision": 1
+        },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "profile-mismatch",
+      "operation": "prepare",
+      "input": {
+        "schemaVersion": 1,
+        "attemptRef": { "kind": "attempt", "id": "att-mismatch", "revision": 1 },
+        "routeKey": "openai.chat-completions.v1",
+        "profileRef": {
+          "kind": "model-network-route-profile",
+          "id": "mnrp:anthropic.messages.v1",
+          "revision": 1
+        },
+        "networkRequestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "status": "error",
+        "code": "MODEL_INPUT_INVALID"
+      }
+    }
+  ]
+}
