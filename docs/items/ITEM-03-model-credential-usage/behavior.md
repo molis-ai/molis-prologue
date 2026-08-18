@@ -110,6 +110,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-012-V` 已交付 execute 八键 + claim + promote（CTR-ITEM-03-048）：合法八键 + prepared + matching token → `claim_dispatch` 后 `promote_dispatch_ambiguous`，仍 `MODEL_NETWORK_SEND_CLOSED`。`inspect_dispatch=dispatching_ambiguous`。token `consumed=1`。同八键 replay 不再二次 consume。七键 / 六键 / `{schemaVersion:1}` invoke=0。错 token / 过期 = `MODEL_INPUT_INVALID`，行仍 `claimed`（若 claim 已成功），token 未烧。异 fingerprint = `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。关库后再开同一 sqlite，inspect 仍 `dispatching_ambiguous`。四 I/O 计数=0。P/Q 仍 `prepared|revoked`。42/13 不变。不得 live send。不得写 streaming。不得把 012 整页标 ready。fixture `FX-ITEM-03-040`。不得占用 `012-G` / `012-R` / `012-S` / `012-T` / `012-U` / `FX-ITEM-03-022` / `035`～`039`。
 
+`WO-ITEM-03-012-W` 已交付 Host-private `classify_network_address`（CTR-ITEM-03-049）：4/16 字节 → `Public` 或十个 deny class；其它长度 `MODEL_INPUT_INVALID`。IPv4-mapped 先抽出 v4。先匹配先赢。不查 DNS、不 connect、不改 execute。42/13 不变。不得 live send。不得把 012 整页标 ready。fixture `FX-ITEM-03-041`。不得占用 `012-G` / `012-R` / `012-S`～`V` / `FX-ITEM-03-022` / `035`～`040`。
+
 `WO-ITEM-03-010-F` 已验收：010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。[`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。
 
 `WO-ITEM-03-010-G` 已验收：010-D 后再整把 010-F。一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。

@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-041",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "deny-metadata",
+      "input": [169, 254, 169, 254],
+      "expected": { "verdict": "denied", "class": "metadata" }
+    },
+    {
+      "id": "deny-unspecified",
+      "input": [0, 0, 0, 0],
+      "expected": { "verdict": "denied", "class": "unspecified" }
+    },
+    {
+      "id": "deny-loopback",
+      "input": [127, 0, 0, 1],
+      "expected": { "verdict": "denied", "class": "loopback" }
+    },
+    {
+      "id": "deny-private",
+      "input": [10, 1, 2, 3],
+      "expected": { "verdict": "denied", "class": "private" }
+    },
+    {
+      "id": "deny-link-local",
+      "input": [169, 254, 0, 1],
+      "expected": { "verdict": "denied", "class": "link_local" }
+    },
+    {
+      "id": "deny-carrier-nat",
+      "input": [100, 64, 0, 1],
+      "expected": { "verdict": "denied", "class": "carrier_nat" }
+    },
+    {
+      "id": "deny-multicast",
+      "input": [224, 0, 0, 1],
+      "expected": { "verdict": "denied", "class": "multicast" }
+    },
+    {
+      "id": "deny-documentation",
+      "input": [192, 0, 2, 1],
+      "expected": { "verdict": "denied", "class": "documentation" }
+    },
+    {
+      "id": "deny-benchmark",
+      "input": [198, 18, 0, 1],
+      "expected": { "verdict": "denied", "class": "benchmark" }
+    },
+    {
+      "id": "deny-reserved",
+      "input": [255, 255, 255, 255],
+      "expected": { "verdict": "denied", "class": "reserved" }
+    },
+    {
+      "id": "v6-loopback",
+      "input": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+      "expected": { "verdict": "denied", "class": "loopback" }
+    },
+    {
+      "id": "v6-link-local",
+      "input": [254, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+      "expected": { "verdict": "denied", "class": "link_local" }
+    },
+    {
+      "id": "v6-private",
+      "input": [252, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+      "expected": { "verdict": "denied", "class": "private" }
+    },
+    {
+      "id": "v6-documentation",
+      "input": [32, 1, 13, 184, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+      "expected": { "verdict": "denied", "class": "documentation" }
+    },
+    {
+      "id": "mapped-loopback",
+      "input": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 127, 0, 0, 1],
+      "expected": { "verdict": "denied", "class": "loopback" }
+    },
+    {
+      "id": "mapped-public",
+      "input": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 8, 8, 8, 8],
+      "expected": { "verdict": "public" }
+    },
+    {
+      "id": "v4-public",
+      "input": [8, 8, 8, 8],
+      "expected": { "verdict": "public" }
+    },
+    {
+      "id": "invalid-empty",
+      "input": [],
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "invalid-three",
+      "input": [1, 2, 3],
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "invalid-five",
+      "input": [1, 2, 3, 4, 5],
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    }
+  ]
+}

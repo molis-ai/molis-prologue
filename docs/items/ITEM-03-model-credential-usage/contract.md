@@ -1650,6 +1650,16 @@ export interface UsageSummary {
 - **Mock / 消费方：** focused `FX-ITEM-03-040` + 012-U/T 回归。不得当 live send 已通。
 - **版本：** `1`。live send / 写 streaming / 标 012 ready 为 breaking。
 
+### CTR-ITEM-03-049 Host IP hard-deny 分类（012-W）
+
+`WO-ITEM-03-012-W` 已交付 Host-private `classify_network_address`。只吃 4 或 16 字节 octet 数组。IPv4-mapped 先抽出 v4 再按 v4 规则。十个 deny class 先匹配先赢：`metadata | unspecified | loopback | private | link_local | carrier_nat | multicast | documentation | benchmark | reserved`。其余 `Public`。其它长度 `MODEL_INPUT_INVALID`。无 JS。无新 command。不解 DNS / connect / send。不得改 012-H / 012-V 产品语义。不得改 42/13。
+
+- **Surface：** Host-private `crates/prologue-host-tauri/src/network_address.rs#classify_network_address`。无 public export。无新 command。
+- **输入 / 输出：** 4 或 16 字节 → `Public` | `Denied(class)`。其它长度 → `MODEL_INPUT_INVALID`。
+- **稳定错误：** 仅 `MODEL_INPUT_INVALID`。本页不发 `SEND_CLOSED` / 三态。
+- **Mock / 消费方：** focused `FX-ITEM-03-041`。后继 fake resolver / 012 execute。不得当 live DNS 已通。
+- **版本：** `1`。改 range / class 名 / 把 execute 发网 / 标 012 ready 为 breaking。
+
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
 `WO-ITEM-03-012-C` 交付 Domain `compileModelDispatchRouteIntentV1` 与 Application `createModelDispatchRoutePrepare`：已冻结 P0 `routeKey` 闭集，`providerEffect=0`。不调 Host / execute。不发明 origin / digest。
