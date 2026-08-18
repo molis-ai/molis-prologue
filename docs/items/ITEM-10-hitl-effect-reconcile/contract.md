@@ -411,7 +411,12 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-042 Pending/Effect safe snapshot get（005-A）
 
-`WO-ITEM-10-005-A` 页首 `ready/ready`：`getPendingSnapshotV1` + `getEffectSnapshotV1`。不 public facade。详见 [`WO-ITEM-10-005-A`](./work-orders/WO-ITEM-10-005-A.md)。
+`WO-ITEM-10-005-A` 已验收：`getPendingSnapshotV1` + `getEffectSnapshotV1`。不 public facade。
+
+- **Surface：** `packages/sdk/src/agent/application/get-pending-snapshot.ts` 与 `get-effect-snapshot.ts`。无 public export。
+- **稳定错误：** `PENDING_INVALID`、`PENDING_NOT_FOUND`、`EFFECT_INVALID`、`EFFECT_NOT_FOUND`。
+- **Mock / 消费方：** focused `FX-ITEM-10-019`。不要冻 10-005 整页。
+- **版本：** `1`。public facade / receipt / 10-005 整页进入本切片为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
