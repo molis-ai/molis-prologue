@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `validateMemoryScopeV1`：`MemoryScope` 四变体 + 嵌套 ExactRef。**不覆盖** owner 求交、CAS、content、fingerprint、001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-A`～`001-I` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 合同纠偏已写入 CTR-ITEM-19-022。下一步不是 001-K。001 整页仍 blocked。不得把 19-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | 合同纠偏已写入 CTR-ITEM-19-022。[`WO-ITEM-19-001-INPUT`](./WO-ITEM-19-001-INPUT.md) 已冻 `ready/ready`。下一步不是 001-K。001 整页仍 blocked。不得把 19-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` scope 形状；vendor copy=`0` |
 
 ## 0. Blockers

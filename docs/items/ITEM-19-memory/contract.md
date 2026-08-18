@@ -734,3 +734,13 @@ inputFingerprint = sha256Digest(
 **裁决 3 — cursor owner 分叉。** list（`MemoryListQuery` / `MemoryRepositoryQuery` / relation list）复述 ITEM-06 / CTR-ITEM-06-004：Host AtomicStore 是 raw window 与 opaque single-use token 的唯一 owner；ITEM-19 原样往返 Host token，不签发、解析、重签、缓存、持久化或包装第二 token；tamper / replay / binding drift 映射 `MEMORY_CURSOR_INVALID`；001 剩余半边不编解码 list cursor。query（`MemoryQuery` / `MemorySearchInput` / `MemoryQueryReceipt.queryFingerprint`）归 `ACT-ITEM-19-004`：ranking 键是 score desc、updatedAt desc、id asc，不是 AtomicStore `(id, revision)` raw order；query cursor 与 `queryFingerprint` 等 ranking 公式后再写；001 剩余半边不再假装有 query cursor codec。
 
 Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injection budget、extraction policy/consent、content/index/status protocols 分别版本化。改变 Runtime owner、scope、ranking、default extraction、consent、export redaction、relation owner/state/permission 或 purge recovery 属 breaking/security review。content 闭集、`inputFingerprint` 公式或 list/query cursor owner 变化亦属 breaking/security review。
+
+## CTR-ITEM-19-023 Memory content + inputFingerprint（001-INPUT）
+
+`WO-ITEM-19-001-INPUT` 交付 Domain `validateMemoryContentV1` 与 `computeMemoryInputFingerprintV1`：同一 WO 实现 CTR-ITEM-19-022 裁决 1+2。不 persist。不实现 cursor codec。不得冻 001-K。
+
+- **Surface：** `packages/sdk/src/memory/domain/content.ts#validateMemoryContentV1`；`packages/sdk/src/memory/domain/input-fingerprint.ts#computeMemoryInputFingerprintV1`。无 public export。
+- **输入 / 输出：** closed content → frozen content；closed create/update 键集 → `{ inputFingerprint }`。
+- **稳定错误：** `MEMORY_INVALID_INPUT`、`MEMORY_CONTENT_TOO_LARGE`。
+- **Mock / 消费方：** focused `FX-ITEM-19-019`。后继 001 CAS。不要冻 001-K。
+- **版本：** `1`。CAS / persist / cursor codec / 001 整页进入本切片为 breaking。

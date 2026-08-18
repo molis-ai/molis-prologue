@@ -29,6 +29,7 @@
 | 1H | [WO-ITEM-19-001-H](./work-orders/WO-ITEM-19-001-H.md) | `ready` | `done` |
 | 1I | [WO-ITEM-19-001-I](./work-orders/WO-ITEM-19-001-I.md) | `ready` | `done` |
 | 1J | [WO-ITEM-19-001-J](./work-orders/WO-ITEM-19-001-J.md) | `ready` | `done` |
+| 1INPUT | [WO-ITEM-19-001-INPUT](./work-orders/WO-ITEM-19-001-INPUT.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-19-004](./work-orders/WO-ITEM-19-004.md) | `incomplete` | `blocked` |
@@ -66,4 +67,4 @@
 
 `WO-ITEM-19-001-J` 已 `ready / done / accepted`：纯 Domain `validateMemoryScopeV1`（四变体 + ExactRef）。focused 13/13，001-I 回归 7/7，`ARCHITECTURE_VALID`。review Blocker/P1=`0/0`。fixture `FX-ITEM-19-018`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
-001-J 后合同纠偏已写入 CTR-ITEM-19-022（content 自有闭集、Memory 自有 `inputFingerprint`、list/query cursor 分叉）。001 整页仍 `incomplete/blocked`。下一步不是 001-K。不得把 001 / 10-002 / 08-004 标 ready。
+001-J 后合同纠偏已写入 CTR-ITEM-19-022（content 自有闭集、Memory 自有 `inputFingerprint`、list/query cursor 分叉）。`WO-ITEM-19-001-INPUT` 设计已冻 `ready / ready`：同一 WO 内实现 content 闭集 + create/update `inputFingerprint`。001 整页仍 `incomplete/blocked`。下一步不是 001-K。不得把 001 / 10-002 / 08-004 标 ready。
