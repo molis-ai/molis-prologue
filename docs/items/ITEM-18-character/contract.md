@@ -159,6 +159,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-015`。不要冻 003 整页。
 - **版本：** `1`。binding 存在性 / catalog / 003 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-021 Character get persist-intent（003-B）
+
+`WO-ITEM-18-003-B` 待验收 Application `getCharacterWriteV1`：按 exact `characterRef` 读回 003-A persist-intent。禁止 silent latest。不投影 CharacterSnapshot。不 list。
+
+- **Surface：** `packages/sdk/src/character/application/get-character.ts#getCharacterWriteV1`。无 public export。
+- **输入 / 输出：** store + runtimeOwner + exact characterRef → persistIntent + characterRef + storeRevision。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_NOT_FOUND`。
+- **Mock / 消费方：** focused `FX-ITEM-18-016`。不要冻 003 整页。
+- **版本：** `1`。CharacterSnapshot / list / catalog / 003 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
