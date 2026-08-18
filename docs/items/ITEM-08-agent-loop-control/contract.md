@@ -316,6 +316,17 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-014`。后继 007 subscribe。
 - **版本：** `1`。subscribe/cursor/007 整页进入本切片为 breaking。
 
+### CTR-ITEM-08-022 Next-turn observation envelope（004-A）
+
+`WO-ITEM-08-004-A` 已交付 `compileNextTurnObservationEnvelopeV1`：已结算 call + observation ref → next-turn 信封。不实现 loop Application、model/broker execute 或 CTR-006 整表。
+
+- **Surface：** `packages/sdk/src/agent/domain/next-turn-observations.ts#compileNextTurnObservationEnvelopeV1`。无 public export。
+- **输入 / 输出：** closed `{ schemaVersion, runRef, turnRef, calls, observations }` → `{ status:"ok", value }`；`value` 为 `{ schemaVersion:1, decision:"continue", runRef, turnRef, observationRefs }` 或 `{ schemaVersion:1, decision:"reconcile", runRef, turnRef }`。`observationRefs` 只含 succeeded/failed，按 `logicalIndex` 升序。
+- **错误优先级：** decode/形状/禁止键/空 calls/in-flight → `LOOP_PROTOCOL_VIOLATION`；其后 `reconciliation-required` → `reconcile`（不再验 bijection）；再后 mismatch → `TOOL_OBSERVATION_INVALID`。
+- **稳定错误：** `LOOP_PROTOCOL_VIOLATION`、`TOOL_OBSERVATION_INVALID`。不发 `MAX_ITERATIONS_REACHED` / `MODEL_CALL_FAILED` / `OBSERVATION_NOT_COMMITTED` / `CONTINUE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-08-020`。后继 004 loop。Memory ≠ Host。
+- **版本：** `1`。loop/Host/broker/004 整页进入本切片为 breaking。
+
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 
 本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。
