@@ -45,7 +45,7 @@
 | 14F | [WO-ITEM-03-010-F](./work-orders/WO-ITEM-03-010-F.md) | `ready` | `done` |
 | 14G | [WO-ITEM-03-010-G](./work-orders/WO-ITEM-03-010-G.md) | `ready` | `done` |
 | 14I | [WO-ITEM-03-010-I](./work-orders/WO-ITEM-03-010-I.md) | `ready` | `done` |
-| 14J | [WO-ITEM-03-010-J](./work-orders/WO-ITEM-03-010-J.md) | `ready` | `ready` |
+| 14J | [WO-ITEM-03-010-J](./work-orders/WO-ITEM-03-010-J.md) | `ready` | `done` |
 | 15 | [WO-ITEM-03-011](./work-orders/WO-ITEM-03-011.md) | `incomplete` | `blocked` |
 | 16A | [WO-ITEM-03-012-A](./work-orders/WO-ITEM-03-012-A.md) | `ready` | `done` |
 | 16B | [WO-ITEM-03-012-B](./work-orders/WO-ITEM-03-012-B.md) | `ready` | `done` |
@@ -120,7 +120,7 @@
 
 `WO-ITEM-03-010-I` 已 `ready / done / accepted`：官方 010 Port 的 012-E 闭集投影半边。010-G 后再外层 012-H。focused 7/7，010-G 7/7，012-H 6/6，FUSE 8/8。一次 prepare 交出 `profile` 七键。`execute` 不可达。不调 Host / 发网。字母跳过 `010-H`。010 / 012 / 008 整页仍 blocked。[`WO-ITEM-05-008-WELD`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WELD.md)、[`WO-ITEM-05-008-SEIZE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SEIZE.md)、[`WO-ITEM-05-008-BELAY`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BELAY.md) 与 [`WO-ITEM-05-008-ATTEST`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ATTEST.md) 已 `done`。
 
-`WO-ITEM-03-010-J` 设计已冻：只编译 existing-attempt execute-intent 闭集，输入必须是 ATTEST 已冻的 digest + 七键。无 `execute()`。不 persist `profileRef`。不调 Host / 发网。字母跳过 `010-H`。010 / 012 / 008 整页仍 blocked。
+`WO-ITEM-03-010-J` 已 `ready / done / accepted`：execute-intent 编译半边。只编译 existing-attempt execute-intent 闭集，输入必须是 ATTEST 已冻的 digest + 七键。focused 5/5，010-I 7/7，010-D 5/5，012-A 5/5，ATTEST 12/12。无 `execute()`。不 persist `profileRef`。不调 Host / 发网。字母跳过 `010-H`。010 / 012 / 008 整页仍 blocked。
 
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：ITEM-05唯一Contract/schema/validator producer WOs未冻结且当前semantic callback只支持ProductFunction context，`JsonSchema` owner、Provider schema profile、WO-010 output seam和ITEM-04 validation-read/terminal binding均未形成source fixed point。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 

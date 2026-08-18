@@ -1497,12 +1497,12 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/application/prepared-attempt-intent-profile-prepare.ts#createPreparedAttemptIntentProfilePrepare`。无 public export。
 - **输入 / 输出：** 十键 → `{intent,request,requestBodyDigest,profileRef,profile,providerEffect:0}`；execute 任意 → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
-- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-WELD`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WELD.md)、[`WO-ITEM-05-008-SEIZE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SEIZE.md)、[`WO-ITEM-05-008-BELAY`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BELAY.md) 与 [`WO-ITEM-05-008-ATTEST`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ATTEST.md) 已 `done`。下一主链路 [`WO-ITEM-03-010-J`](./work-orders/WO-ITEM-03-010-J.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO。
+- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-WELD`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-WELD.md)、[`WO-ITEM-05-008-SEIZE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SEIZE.md)、[`WO-ITEM-05-008-BELAY`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BELAY.md) 与 [`WO-ITEM-05-008-ATTEST`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ATTEST.md) 已 `done`。[`WO-ITEM-03-010-J`](./work-orders/WO-ITEM-03-010-J.md) 已 `done`。不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / origin 进入 JS / 010 整页进入本切片为 breaking。
 
 ### CTR-ITEM-03-034 existing-attempt official execute-intent compile（010-J）
 
-`WO-ITEM-03-010-J` 交付 Domain `compilePreparedAttemptExecuteIntentV1`：只编译 execute-intent 闭集，输入必须是 ATTEST 已冻的 digest + `profile` 七键。不调 Host / 发网。无 `execute()`。不 persist `profileRef`。
+`WO-ITEM-03-010-J` 已验收 Domain `compilePreparedAttemptExecuteIntentV1`：只编译 execute-intent 闭集，输入必须是 ATTEST 已冻的 digest + `profile` 七键。不调 Host / 发网。无 `execute()`。不 persist `profileRef`。已关闭 `BLOCK-05-008-05` / 010 `runPreparedAttempt` 的 execute-intent 编译半边。
 
 - **Surface：** `packages/sdk/src/model/domain/prepared-attempt-execute-intent.ts#compilePreparedAttemptExecuteIntentV1`。无 public export。
 - **输入 / 输出：** digest + profile 七键 → existing-attempt execute-intent；digest 与七键原样透传。
