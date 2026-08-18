@@ -71,9 +71,9 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-F` 已交付 Pending session/operation 索引 persist + get。refs 只从 Pending 行拷贝。不 list。10-004 / 10-003 整页仍 blocked。
 
-### 1.1q ACT-ITEM-10-004-G prepared Effect cancel/deny（ready）
+### 1.1q ACT-ITEM-10-004-G prepared Effect cancel/deny（已验收）
 
-`WO-ITEM-10-004-G` 页首 `ready/ready`：prepared Effect standalone cancel/deny CAS + exact after-ref get。信封可选 `terminal`。不 authorize-by-policy。10-004 / 10-003 整页仍 blocked。
+`WO-ITEM-10-004-G` 已交付 prepared Effect standalone cancel/deny CAS + exact after-ref get。信封可选 `terminal`。不 authorize-by-policy。10-004 / 10-003 整页仍 blocked。
 
 ### 1.1b ACT-ITEM-10-003-A Host-private fence candidate（当前`incomplete/blocked`）
 

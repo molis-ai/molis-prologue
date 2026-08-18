@@ -402,7 +402,12 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-041 prepared Effect cancel/deny persist + get（004-G）
 
-`WO-ITEM-10-004-G` 页首 `ready/ready`：`persistPreparedEffectTerminalV1` + `getEffectRecordV1`。不 authorize-by-policy。详见 [`WO-ITEM-10-004-G`](./work-orders/WO-ITEM-10-004-G.md)。
+`WO-ITEM-10-004-G` 已验收：`persistPreparedEffectTerminalV1` + `getEffectRecordV1`。不 authorize-by-policy。
+
+- **Surface：** `packages/sdk/src/agent/application/persist-effect-terminal.ts` 与 `get-effect.ts#getEffectRecordV1`。无 public export。
+- **稳定错误：** `EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_INVALID_TRANSITION`、`EFFECT_STALE_REVISION`、`EFFECT_REVISION_EXHAUSTED`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-10-018`。不要冻 10-004 整页。
+- **版本：** `1`。authorize-by-policy / pair / list / 10-004 整页进入本切片为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 

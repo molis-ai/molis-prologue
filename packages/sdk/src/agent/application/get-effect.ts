@@ -2,15 +2,31 @@ import { validateExactRef } from "../../kernel/admin/exact-ref.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { deriveOwnerNamespaceDigest } from "../../kernel/identity.js";
 import type { AtomicStorePort, StoredEnvelope } from "../../kernel/store.js";
+import type { EffectRecordV1 } from "../domain/effect.js";
 import {
   EFFECT_RECORD_KIND,
   EFFECT_RECORD_STORE_CODEC,
   type EffectRecordStoreEnvelopeV1,
   type PersistPreparedEffectValueV1,
+  type PreparedEffectTerminalV1,
 } from "./persist-effect.js";
 
 export type GetPreparedEffectResultV1 =
   | Readonly<{ readonly status: "ok"; readonly value: PersistPreparedEffectValueV1 }>
+  | Readonly<{
+      readonly status: "error";
+      readonly code: "EFFECT_INVALID" | "EFFECT_NOT_FOUND";
+    }>;
+
+export type GetEffectRecordValueV1 = Readonly<{
+  readonly record: EffectRecordV1;
+  readonly effectRef: ExactRef<"effect">;
+  readonly storeRevision: number;
+  readonly terminal?: PreparedEffectTerminalV1;
+}>;
+
+export type GetEffectRecordResultV1 =
+  | Readonly<{ readonly status: "ok"; readonly value: GetEffectRecordValueV1 }>
   | Readonly<{
       readonly status: "error";
       readonly code: "EFFECT_INVALID" | "EFFECT_NOT_FOUND";
@@ -110,6 +126,14 @@ function decodeEffectRef(value: unknown): ExactRef<"effect"> | undefined {
   }
 }
 
+function decodeExactEffectRef(value: unknown): ExactRef<"effect"> | undefined {
+  try {
+    return validateExactRef(value, "effect");
+  } catch {
+    return undefined;
+  }
+}
+
 function sameOwner(left: OwnerScope, right: OwnerScope): boolean {
   return left.appId === right.appId && left.ownerSubjectId === right.ownerSubjectId;
 }
@@ -144,6 +168,41 @@ export async function getPreparedEffectV1(input: unknown): Promise<GetPreparedEf
       record: row.value.record,
       effectRef: row.value.record.ref,
       storeRevision: row.ref.revision,
+    }),
+  });
+}
+
+export async function getEffectRecordV1(input: unknown): Promise<GetEffectRecordResultV1> {
+  const root = readClosedOwn(input, ROOT_KEYS);
+  if (!root || root.size !== ROOT_KEYS.length) return invalid();
+  const store = decodeStore(root.get("store"));
+  const owner = decodeOwner(root.get("runtimeOwner"));
+  const effectRef = decodeExactEffectRef(root.get("effectRef"));
+  if (!store || !owner || !effectRef) return invalid();
+
+  let row: StoredEnvelope<EffectRecordStoreEnvelopeV1> | null;
+  try {
+    row = await store.get({
+      owner,
+      kind: EFFECT_RECORD_KIND,
+      id: effectRef.id,
+      codec: EFFECT_RECORD_STORE_CODEC,
+    });
+  } catch {
+    return invalid();
+  }
+  if (row === null) return notFound();
+  if (!sameOwner(row.value.owner, owner)) return invalid();
+  if (row.value.effectId !== effectRef.id || row.value.record.ref.revision !== effectRef.revision) {
+    return notFound();
+  }
+  return Object.freeze({
+    status: "ok" as const,
+    value: Object.freeze({
+      record: row.value.record,
+      effectRef: row.value.record.ref,
+      storeRevision: row.ref.revision,
+      ...(row.value.terminal ? { terminal: row.value.terminal } : {}),
     }),
   });
 }

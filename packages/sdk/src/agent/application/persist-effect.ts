@@ -26,6 +26,11 @@ export type PersistPreparedEffectResultV1 =
   | Readonly<{ readonly status: "ok"; readonly value: PersistPreparedEffectValueV1 }>
   | Readonly<{ readonly status: "error"; readonly code: PersistPreparedEffectErrorCodeV1 }>;
 
+export type PreparedEffectTerminalV1 = Readonly<{
+  readonly kind: "cancel" | "deny";
+  readonly reasonCode?: string;
+}>;
+
 export type EffectRecordStoreEnvelopeV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly owner: OwnerScope;
@@ -34,6 +39,7 @@ export type EffectRecordStoreEnvelopeV1 = Readonly<{
   readonly lastCommand: Readonly<{
     readonly idempotencyKey: string;
   }>;
+  readonly terminal?: PreparedEffectTerminalV1;
 }>;
 
 const ROOT_KEYS = Object.freeze([
@@ -61,7 +67,9 @@ const ENVELOPE_KEYS = Object.freeze([
   "effectId",
   "record",
   "lastCommand",
+  "terminal",
 ] as const);
+const TERMINAL_KEYS = Object.freeze(["kind", "reasonCode"] as const);
 const LAST_COMMAND_KEYS = Object.freeze(["idempotencyKey"] as const);
 export const EFFECT_RECORD_KIND = "effect-record";
 const TEXT_ENCODER = new TextEncoder();
@@ -177,6 +185,20 @@ function decodeRecord(value: unknown): EffectRecordV1 | undefined {
   return decoded.status === "ok" ? decoded.value : undefined;
 }
 
+export function decodePreparedEffectTerminalV1(
+  value: unknown,
+): PreparedEffectTerminalV1 | undefined {
+  const values = readClosed(value, TERMINAL_KEYS, []);
+  if (!values) return undefined;
+  const kind = values.get("kind");
+  if (kind !== "cancel" && kind !== "deny") return undefined;
+  if (values.size === 1) return Object.freeze({ kind });
+  if (values.size !== 2) return undefined;
+  const reasonCode = values.get("reasonCode");
+  if (typeof reasonCode !== "string") return undefined;
+  return Object.freeze({ kind, reasonCode });
+}
+
 function readEnvelope(value: unknown): EffectRecordStoreEnvelopeV1 | undefined {
   const values = readClosed(value, ENVELOPE_KEYS, []);
   if (!values || values.get("schemaVersion") !== 1) return undefined;
@@ -187,12 +209,18 @@ function readEnvelope(value: unknown): EffectRecordStoreEnvelopeV1 | undefined {
   if (!owner || !effectId || !record || !last) return undefined;
   const idempotencyKey = decodeOwnerPart(last.get("idempotencyKey"));
   if (!idempotencyKey) return undefined;
+  const terminalRaw = values.get("terminal");
+  const terminal = terminalRaw === undefined
+    ? undefined
+    : decodePreparedEffectTerminalV1(terminalRaw);
+  if (terminalRaw !== undefined && !terminal) return undefined;
   return Object.freeze({
     schemaVersion: 1 as const,
     owner,
     effectId,
     record,
     lastCommand: Object.freeze({ idempotencyKey }),
+    ...(terminal ? { terminal } : {}),
   });
 }
 

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-018",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-cancel",
+      "operation": "cancel",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "cancel-extra",
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "missing-row",
+      "operation": "cancel-missing",
+      "expected": { "status": "error", "code": "EFFECT_NOT_FOUND" }
+    }
+  ]
+}
