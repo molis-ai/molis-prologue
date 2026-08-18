@@ -23,7 +23,7 @@
 | 1OWNER | [WO-ITEM-18-001-OWNER](./work-orders/WO-ITEM-18-001-OWNER.md) | `ready` | `done` |
 | 2 | [WO-ITEM-18-002](./work-orders/WO-ITEM-18-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-18-003](./work-orders/WO-ITEM-18-003.md) | `incomplete` | `blocked` |
-| 3A | [WO-ITEM-18-003-A](./work-orders/WO-ITEM-18-003-A.md) | `ready` | `ready` |
+| 3A | [WO-ITEM-18-003-A](./work-orders/WO-ITEM-18-003-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-18-004](./work-orders/WO-ITEM-18-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-18-005](./work-orders/WO-ITEM-18-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-18-006](./work-orders/WO-ITEM-18-006.md) | `incomplete` | `blocked` |
@@ -50,4 +50,4 @@
 
 `WO-ITEM-18-001-OWNER` 已 `ready / done / accepted`：draft 闭集 + fingerprint + persist-intent。focused 6/6，001-B 回归 8/8，001-E 回归 8/8。不写 Host。不解析 binding 存在性。不得把 001 整页标 ready。
 
-`WO-ITEM-18-003-A` 已 `ready / ready`：OWNER persist-intent 写入 AtomicStore。不解析 binding 存在性。不得把 003 整页标 ready。
+`WO-ITEM-18-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 6/6，001-OWNER 回归 6/6。不解析 binding 存在性。不得把 003 整页标 ready。

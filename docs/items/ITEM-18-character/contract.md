@@ -151,7 +151,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-020 Character persist-intent store（003-A）
 
-`WO-ITEM-18-003-A` 待验收 Application `persistCharacterWriteV1`：001-OWNER 后再 AtomicStore CAS。不解析 binding 存在性。
+`WO-ITEM-18-003-A` 已验收 Application `persistCharacterWriteV1`：001-OWNER 后再 AtomicStore CAS。不解析 binding 存在性。
 
 - **Surface：** `packages/sdk/src/character/application/persist-character.ts#persistCharacterWriteV1`。无 public export。
 - **输入 / 输出：** store + OWNER 输入（无 current）→ persistIntent + characterRef + storeRevision。

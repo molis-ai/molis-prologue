@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-18-015",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "create-persist",
+      "operation": "persist-character",
+      "input": {
+        "command": "create",
+        "create": {
+          "name": "Guide",
+          "skillRefs": [],
+          "toolRefs": [],
+          "mcpServerRefs": [],
+          "idempotencyKey": "char:p:1"
+        }
+      },
+      "expected": { "status": "ok", "storeRevision": 1, "intentRevision": 1 }
+    },
+    {
+      "id": "create-replay",
+      "operation": "persist-character",
+      "input": {
+        "command": "create",
+        "create": {
+          "name": "Guide",
+          "skillRefs": [],
+          "toolRefs": [],
+          "mcpServerRefs": [],
+          "idempotencyKey": "char:p:1"
+        },
+        "replay": true
+      },
+      "expected": { "status": "ok", "storeRevision": 1, "intentRevision": 1, "commitCalls": 1 }
+    },
+    {
+      "id": "extra-key",
+      "operation": "persist-character",
+      "input": {
+        "command": "create",
+        "extra": true,
+        "create": {
+          "name": "Guide",
+          "skillRefs": [],
+          "toolRefs": [],
+          "mcpServerRefs": [],
+          "idempotencyKey": "char:p:x"
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID", "commitCalls": 0 }
+    }
+  ]
+}

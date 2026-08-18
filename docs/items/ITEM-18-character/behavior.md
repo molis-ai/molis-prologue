@@ -12,7 +12,7 @@
 
 `WO-ITEM-18-001-OWNER` 已验收：draft 闭集 + fingerprint + persist-intent。不写 Host。不解析 binding 存在性。不得把 001 整页标 ready。
 
-`WO-ITEM-18-003-A` 待验收：persist-intent 写入 AtomicStore。不解析 binding 存在性。不得把 003 整页标 ready。
+`WO-ITEM-18-003-A` 已验收：persist-intent 写入 AtomicStore。不解析 binding 存在性。不得把 003 整页标 ready。
 
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 
