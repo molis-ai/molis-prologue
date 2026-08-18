@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-07` / `ACT-ITEM-07-009` 切片 `07-009-A` / `CTR-ITEM-07-011` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `computeExecutionProfileFingerprintV1`：闭集 fragment + 07-001 同构 fingerprint。**不覆盖** merge、receipt、求交、009 整页 |
 | 已完成前置 | `WO-ITEM-07-001`～`008` / `18-001-E` / `03-010-B` / `12-001-A` `done/accepted` |
@@ -24,6 +24,8 @@
 | `05` 07-009 / 08-004 / 10-002 / 12-005 整页 | **out of scope** |
 
 本页关闭 `BLOCK-07-009-03` 的 **profile fingerprint 公式半边**。求交 / merge / receipt / strategy registry 仍开。007-009 整页仍 blocked。
+
+**最终验收：`ACCEPT`。** focused 9/9；001 回归 9/9；`ARCHITECTURE_VALID`。009 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -144,4 +146,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。007 / 009 整页保持 blocked。
+页首已 `ready / done`。007 / 009 整页保持 blocked。

@@ -36,7 +36,7 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 | BEH-ITEM-07-016 | resolution committed、ITEM-12 candidate published、root Run initial attach | receipt中permission-snapshot ref字段数=0；ITEM-12 candidate身份数=1；ITEM-08在root Run create/state-lineage同一owner CAS中attach后current数=1；publication后attach前crash时current/handoff均为0 |
 | BEH-ITEM-07-017 | default executor、root parent absent、Skill不同execution mode或caller提交hash/ref | default无synthetic Character，root parent必absent；Skill slot只按ITEM-20 accepted mode适用；caller composition/candidate/hash/digest全部拒绝且ITEM-12 publish、Run create、current attach为0 |
 
-`WO-ITEM-07-009-A` 设计已冻：闭集四键算出 `profileFingerprint`。`on` 编码 `strategy="standard"`，`off` 省略该键。不含 permission snapshot。不得把 009 整页标 ready。
+`WO-ITEM-07-009-A` 已验收：闭集四键算出 `profileFingerprint`。`on` 编码 `strategy="standard"`，`off` 省略该键。不含 permission snapshot。不得把 009 整页标 ready。
 
 ## 3. Failure, concurrency and recovery rules
 

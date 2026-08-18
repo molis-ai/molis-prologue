@@ -1,0 +1,170 @@
+import { encodeCanonicalJsonValueV1 } from "../../kernel/canonical-json.js";
+import { sha256Digest } from "../../kernel/sha256.js";
+import { isRefinementMode, type RefinementMode } from "./execution-mode.js";
+
+export type ExecutionProfilePresetV1 = "default" | "worker" | "explorer";
+export type ExecutionProfileEffortV1 = "minimal" | "low" | "medium" | "high" | "xhigh";
+export type ExecutionProfileSandboxV1 = "read_only" | "workspace_write" | "danger_full_access";
+
+export type ExecutionProfileCanonicalV1 =
+  | Readonly<{
+      readonly preset: ExecutionProfilePresetV1;
+      readonly effort: ExecutionProfileEffortV1;
+      readonly sandboxMode: ExecutionProfileSandboxV1;
+      readonly refinement: "on";
+      readonly strategy: "standard";
+    }>
+  | Readonly<{
+      readonly preset: ExecutionProfilePresetV1;
+      readonly effort: ExecutionProfileEffortV1;
+      readonly sandboxMode: ExecutionProfileSandboxV1;
+      readonly refinement: "off";
+    }>;
+
+export type ExecutionProfileFingerprintValueV1 = Readonly<{
+  readonly profile: ExecutionProfileCanonicalV1;
+  readonly profileFingerprint: `sha256:${string}`;
+}>;
+
+export type ExecutionProfileFingerprintResultV1 =
+  | Readonly<{ readonly status: "ok"; readonly value: ExecutionProfileFingerprintValueV1 }>
+  | Readonly<{ readonly status: "error"; readonly code: "EXECUTION_PROFILE_INVALID" }>;
+
+const ROOT_KEYS = Object.freeze(["preset", "effort", "sandboxMode", "refinement"] as const);
+const PRESETS = Object.freeze(["default", "worker", "explorer"] as const);
+const EFFORTS = Object.freeze(["minimal", "low", "medium", "high", "xhigh"] as const);
+const SANDBOXES = Object.freeze(["read_only", "workspace_write", "danger_full_access"] as const);
+const FORBIDDEN = Object.freeze([
+  "permissionSnapshot",
+  "ownerFingerprint",
+  "digest",
+  "execute",
+  "path",
+  "owner",
+  "strategy",
+  "callback",
+  "grant",
+] as const);
+const TEXT_ENCODER = new TextEncoder();
+const PROFILE_TAG = "prologue-agent-execution-profile-v1\0";
+const AGENT_PROFILE_ENCODING_LIMITS_V1 = Object.freeze({
+  maxDepth: 8,
+  maxNodes: 4096,
+  maxObjectProperties: 32,
+  maxArrayItems: 64,
+  maxStringUtf8Bytes: 65536,
+  maxCanonicalBytes: 262144,
+});
+
+function invalid(): ExecutionProfileFingerprintResultV1 {
+  return Object.freeze({
+    status: "error" as const,
+    code: "EXECUTION_PROFILE_INVALID" as const,
+  });
+}
+
+function isDataDescriptor(descriptor: PropertyDescriptor): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(descriptor, "value") &&
+    typeof descriptor.get !== "function" &&
+    typeof descriptor.set !== "function"
+  );
+}
+
+function isPreset(value: unknown): value is ExecutionProfilePresetV1 {
+  return typeof value === "string" && (PRESETS as readonly string[]).includes(value);
+}
+
+function isEffort(value: unknown): value is ExecutionProfileEffortV1 {
+  return typeof value === "string" && (EFFORTS as readonly string[]).includes(value);
+}
+
+function isSandbox(value: unknown): value is ExecutionProfileSandboxV1 {
+  return typeof value === "string" && (SANDBOXES as readonly string[]).includes(value);
+}
+
+function readClosed(
+  input: unknown,
+  required: readonly string[],
+): ReadonlyMap<string, unknown> | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;
+    const allow = new Set<string>(required);
+    const values = new Map<string, unknown>();
+    for (const key of Reflect.ownKeys(input)) {
+      if (typeof key !== "string" || !allow.has(key) || (FORBIDDEN as readonly string[]).includes(key)) {
+        return undefined;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (
+        descriptor === undefined ||
+        !isDataDescriptor(descriptor) ||
+        descriptor.enumerable !== true
+      ) {
+        return undefined;
+      }
+      values.set(key, descriptor.value);
+    }
+    for (const key of required) {
+      if (!values.has(key)) return undefined;
+    }
+    return values;
+  } catch {
+    return undefined;
+  }
+}
+
+export function computeExecutionProfileFingerprintV1(
+  input: unknown,
+): ExecutionProfileFingerprintResultV1 {
+  try {
+    const root = readClosed(input, ROOT_KEYS);
+    if (!root) return invalid();
+    const preset = root.get("preset");
+    const effort = root.get("effort");
+    const sandboxMode = root.get("sandboxMode");
+    const refinement = root.get("refinement");
+    if (
+      !isPreset(preset) ||
+      !isEffort(effort) ||
+      !isSandbox(sandboxMode) ||
+      !isRefinementMode(refinement)
+    ) {
+      return invalid();
+    }
+    const profile: ExecutionProfileCanonicalV1 = refinement === "on"
+      ? Object.freeze({
+          preset,
+          effort,
+          sandboxMode,
+          refinement: "on" as const,
+          strategy: "standard" as const,
+        })
+      : Object.freeze({
+          preset,
+          effort,
+          sandboxMode,
+          refinement: "off" as const,
+        });
+    const encoded = encodeCanonicalJsonValueV1(Object.freeze({
+      schemaVersion: 1,
+      value: profile,
+      limits: AGENT_PROFILE_ENCODING_LIMITS_V1,
+    }));
+    if (encoded.status !== "valid") return invalid();
+    const prefix = TEXT_ENCODER.encode(PROFILE_TAG);
+    const combined = new Uint8Array(prefix.byteLength + encoded.bytes.byteLength);
+    combined.set(prefix, 0);
+    combined.set(encoded.bytes, prefix.byteLength);
+    return Object.freeze({
+      status: "ok" as const,
+      value: Object.freeze({
+        profile,
+        profileFingerprint: sha256Digest(combined),
+      }),
+    });
+  } catch {
+    return invalid();
+  }
+}

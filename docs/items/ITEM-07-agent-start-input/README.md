@@ -23,7 +23,7 @@
 | 7 | [WO-ITEM-07-007](./work-orders/WO-ITEM-07-007.md) | `ready` | `done` |
 | 8 | [WO-ITEM-07-008](./work-orders/WO-ITEM-07-008.md) | `ready` | `done` |
 | 9 | [WO-ITEM-07-009](./work-orders/WO-ITEM-07-009.md) | `incomplete` | `blocked` |
-| 9A | [WO-ITEM-07-009-A](./work-orders/WO-ITEM-07-009-A.md) | `ready` | `ready` |
+| 9A | [WO-ITEM-07-009-A](./work-orders/WO-ITEM-07-009-A.md) | `ready` | `done` |
 | 10 | [WO-ITEM-07-010](./work-orders/WO-ITEM-07-010.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -44,6 +44,6 @@ WO-ITEM-07-007 已 `done / accepted`：bounded explanation projector；AC-14 sel
 
 WO-ITEM-07-008 已 `done / accepted`：source-internal builders / conformance / mock parity。消费 001–007 reducers 与 owner fixtures；`FX-ITEM-07-004` freeze-races。`@prologue/sdk/testing` 仍不激活。
 
-WO-ITEM-07-009 仍 `incomplete/blocked`。`BLOCK-07-009-01/02` 已关（03-010-B effort、12-001-A sandbox mode）。`WO-ITEM-07-009-A` 设计已冻 `ready / ready`：闭集 profile fragment + 07-001 同构 fingerprint。求交 / merge / receipt 仍开。不得把 009 整页标 ready。
+WO-ITEM-07-009 仍 `incomplete/blocked`。`BLOCK-07-009-01/02` 已关（03-010-B effort、12-001-A sandbox mode）。`WO-ITEM-07-009-A` 已 `ready / done / accepted`：闭集 profile fragment + 07-001 同构 fingerprint。focused 9/9，001 回归 9/9。求交 / merge / receipt 仍开。不得把 009 整页标 ready。
 
 WO-ITEM-07-010 仍是 BLOCK-12-009-01/06 的 ITEM-07 owner correction：`AgentResolutionReceipt.ref` 是 authoritative permission composition locator，receipt 本身不再携带任何 permission-snapshot candidate/current ref。ITEM-12 另行发布唯一 candidate，root current relation 仍只由 ITEM-08 `agent-run` owner 写入。ITEM-18/20 的 source contribution 与 ITEM-08 exact attach surface 未 accepted 前，010 不冻结实现 API、fixture、argv 或文件 allowlist。

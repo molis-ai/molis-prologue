@@ -1057,7 +1057,7 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 
 ### CTR-ITEM-07-011 Execution-profile fingerprint（009-A）
 
-`WO-ITEM-07-009-A` 交付 Domain `computeExecutionProfileFingerprintV1`：闭集四键 → canonical fragment + 07-001 同构 `profileFingerprint`。不 import `model/domain` / `policy/**` / `character/**`。不含 permission snapshot hash。不 merge。不 persist。已关闭 `BLOCK-07-009-03` 公式半边。
+`WO-ITEM-07-009-A` 已验收 Domain `computeExecutionProfileFingerprintV1`：闭集四键 → canonical fragment + 07-001 同构 `profileFingerprint`。不 import `model/domain` / `policy/**` / `character/**`。不含 permission snapshot hash。不 merge。不 persist。已关闭 `BLOCK-07-009-03` 公式半边。
 
 - **Surface：** `packages/sdk/src/agent/domain/execution-profile-resolution.ts#computeExecutionProfileFingerprintV1`。无 public export。
 - **输入 / 输出：** `{preset,effort,sandboxMode,refinement}` → `{profile, profileFingerprint}`。
