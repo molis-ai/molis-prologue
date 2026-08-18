@@ -9,7 +9,7 @@
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `governance` / `M8` |
 
-独立切片 [`WO-ITEM-01-014-A`](./WO-ITEM-01-014-A.md) 已冻 `ready/ready`：只做 CASE-06 / MECH-04 的 `StrategyCoreGateInput` 核验。**本页仍 `ready/blocked`，不得标 ready。** 不得把 015 / 007 / 008 / 03-012 整页标 ready。
+独立切片 [`WO-ITEM-01-014-A`](./WO-ITEM-01-014-A.md) 已验收：只做 CASE-06 / MECH-04 的 `StrategyCoreGateInput` 核验。**本页仍 `ready/blocked`，不得标 ready。** 不得把 015 / 007 / 008 / 03-012 整页标 ready。
 
 ## 1. 功能与目标
 

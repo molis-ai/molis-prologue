@@ -1590,7 +1590,7 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 
 ### CTR-ITEM-01-025 Strategy Core gate input conformance（014-A）
 
-`WO-ITEM-01-014-A` 冻 `validateStrategyCoreGateInputV1`：用已验收 015-D 复算官方 DTO，与调用方声称的 `gateInput` 比对。不一致或 015-D 失败一律 `CAPABILITY_COVERAGE_INPUT_INVALID`。不读 requirements、不跑 coverage 行、不读 Full Matrix。
+`WO-ITEM-01-014-A` 已验收 `validateStrategyCoreGateInputV1`：用已验收 015-D 复算官方 DTO，与调用方声称的 `gateInput` 比对。不一致或 015-D 失败一律 `CAPABILITY_COVERAGE_INPUT_INVALID`。不读 requirements、不跑 coverage 行、不读 Full Matrix。已关闭 014 CASE-06 半边。
 
 - **Surface：** `packages/sdk/src/composition/strategy-core-gate-conformance.ts#validateStrategyCoreGateInputV1`。无 public export。
 - **输入 / 输出：** `{gateInput, receipt, coreProfile, coreProfileDigest}` → `{status:"ok", value:gateInput}` 或 `{status:"error", code:"CAPABILITY_COVERAGE_INPUT_INVALID"}`。

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-01` / `ACT-ITEM-01-014` 切片 `01-014-A` / `CTR-ITEM-01-025` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `governance` / `M8` |
 | 覆盖 | `validateStrategyCoreGateInputV1`：015-D 复算 ∩ 声称 DTO。**不覆盖** 014 整页 / 70 行 / CLI |
 | 已完成前置 | `WO-ITEM-01-015-D` `done/accepted` |
@@ -121,4 +121,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。01-014 整页保持 blocked。
+页首已 `ready / done`。01-014 整页保持 blocked。
