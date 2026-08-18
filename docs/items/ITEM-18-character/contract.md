@@ -234,7 +234,7 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 
 ## CTR-ITEM-18-028 Character enable persist-intent（001-ENABLE）
 
-`WO-ITEM-18-001-ENABLE` 待验收 Domain `intersectAndPrepareCharacterEnableV1`：enable fingerprint + owner CAS + `active` persist-intent。不写 Host。不改 public delete 边。不复活 `tombstoned`。
+`WO-ITEM-18-001-ENABLE` 已验收 Domain `intersectAndPrepareCharacterEnableV1`：enable fingerprint + owner CAS + `active` persist-intent。不写 Host。不改 public delete 边。不复活 `tombstoned`。
 
 - **Surface：** `packages/sdk/src/character/domain/enable-cas.ts#intersectAndPrepareCharacterEnableV1`。无 public export。无 public `enable()`。
 - **输入 / 输出：** Runtime owner + enable + current → accepted `state=active` persist-intent。根闭集 `runtimeOwner` / `command:"enable"` / `enable:{characterRef,expectedRevision,idempotencyKey}` / `current`。fingerprint tag=`prologue.character.enable.v1\0`；payload `{command:"enable",characterRef}`；limits 同 001-OWNER。`current.state` 必须是 `disabled` 才可前进；合法 replay 保持 `active` 且 revision 不涨；`tombstoned` 或非 replay 的 `active` 发 `CHARACTER_STALE_REVISION`。
