@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `transitionVerificationV1`：mode on/off 与 pass/fail/skip/repair/budget。**不覆盖** loop、Host verifier、detached Run |
 | 已完成前置 | `WO-ITEM-08-001` / `006-A` `done/accepted`（Run 身份不变；budgetReservable 已是 001 fact） |
-| 直接后继 | 010 整页 / 004 仍 blocked。不得把 08-004 / 08-010 整页 / 10-002 标 ready |
+| 直接后继 | [`WO-ITEM-08-010-B`](./WO-ITEM-08-010-B.md)。010 整页 / 004 仍 blocked。不得把 08-004 / 08-010 整页 / 10-002 标 ready |
 | 迁移分类 | `全新实现` 状态 reducer；vendor copy=`0` |
 
 ## 0. Blockers
