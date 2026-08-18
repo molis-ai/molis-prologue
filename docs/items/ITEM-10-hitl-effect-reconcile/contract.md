@@ -330,7 +330,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-033 Host-private fence 表（003-A-E）
 
-`WO-ITEM-10-003-A-E` 交付 `DispatchFenceState`：issue/inspect/revoke + private `assert_active`。挂 `HostState.dispatch_fences`。handshake bind attested authority。不注册 JS command。31/10 不变。
+`WO-ITEM-10-003-A-E` 已验收：`DispatchFenceState` issue/inspect/revoke + private `assert_active`。挂 `HostState.dispatch_fences`。handshake bind attested authority。不注册 JS command。31/10 不变。
 
 - **Surface：** `crates/prologue-host-tauri/src/dispatch_fence.rs`。无 public JS export。
 - **稳定错误：** 八码 + 003-A-D retry 表。

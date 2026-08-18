@@ -23,7 +23,7 @@
 | 3AB | [WO-ITEM-10-003-A-B](./work-orders/WO-ITEM-10-003-A-B.md) | `incomplete` | `blocked` |
 | 3AC | [WO-ITEM-10-003-A-C](./work-orders/WO-ITEM-10-003-A-C.md) | `ready` | `done` |
 | 3AD | [WO-ITEM-10-003-A-D](./work-orders/WO-ITEM-10-003-A-D.md) | `ready` | `done` |
-| 3AE | [WO-ITEM-10-003-A-E](./work-orders/WO-ITEM-10-003-A-E.md) | `ready` | `ready` |
+| 3AE | [WO-ITEM-10-003-A-E](./work-orders/WO-ITEM-10-003-A-E.md) | `ready` | `done` |
 | 3B | [WO-ITEM-10-003-B](./work-orders/WO-ITEM-10-003-B.md) | `ready` | `done` |
 | 3C | [WO-ITEM-10-003-C](./work-orders/WO-ITEM-10-003-C.md) | `ready` | `done` |
 | 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `incomplete` | `blocked` |
@@ -51,7 +51,7 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-003-A-D` 已 `ready / done / accepted`：冻八码 retry/recovery 与 `fence:` + CSPRNG mint 字面。不写 Host 表，不发明 digest，不抄 `re_evaluate`。`ARCHITECTURE_VALID`。003-A / 003-A-B 仍 blocked。
 
-`WO-ITEM-10-003-A-E` 已 `ready / ready`：Host-private fence 表 + private `assert_active`。不注册 JS command，31/10 不变。不得把 003-A / 12-005 / 007 / 008 整页标 ready。
+`WO-ITEM-10-003-A-E` 已 `ready / done / accepted`：Host-private fence 表 + private `assert_active`。不注册 JS command，31/10 不变。focused Rust 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-010`。003-A / 12-005 / 007 / 008 整页仍 blocked。
 
 `WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：identity/request、Grant、fence 产品与 10-004 ledger 仍开。不得把本页标 ready。
 

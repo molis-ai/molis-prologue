@@ -64,9 +64,9 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 | `BLOCK-12-005-01` Policy authority source已解除 | WO-ITEM-12-008现`ready/done/accepted`；exact20 source、Host进程私有authority、TTL/restart/idempotency/capacity与private active-assert均current | 无剩余动作；本WO只消费accepted Host-private assert seam，shape-only ref或caller object仍无authority |
 | `BLOCK-12-005-02` authorized root authority已解除 | WO-ITEM-13-001现`ready/done/accepted`；union22自动门、fresh review及真实selected/cancel Gate4均通过，20/7 root authority source current | 无剩余动作；本WO只消费accepted opaque root grant/inspect/revoke seam，file/process后续仍消费本WO |
 | `BLOCK-12-005-03` Host transport/topology登记半边 | **registration half closed**（WO-ITEM-02-016 `ready/ready`）：已冻 `host-sandbox@1`、四 command/method、`prologue-host:host-sandbox`、internal `createTauriHostSandboxPort`、与 default16/root4/receipt3/relation4/file-read4 disjoint。产品 allowlist 空；lease/assert/touch 仍归本页 | 本页只有 `BLOCK-12-005-04` 也关闭且页首 `ready/ready` 后，才可领取 02-016 §4.3 一次产品接线。不得把本页标 ready；不得用 Mock/JS sandbox 代替 Host lease |
-| `BLOCK-12-005-04` dispatch authority没有accepted source | [`WO-ITEM-10-003-A`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A.md) 仍 `incomplete/blocked`：candidate Host-private fence 表 + private `assert_active`，不是产品。[`WO-ITEM-02-019`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-019.md) 已关 `dispatch-fence@1` **登记**半边；产品 allowlist 空，一次产品委托 003-A。[`WO-ITEM-10-003-B`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-B.md) 只覆盖 prepare 信封 + 002-A `inputHash`，明确不覆盖 fence / mint / assert_active / persist。Host 仍无 same-command authoritative fence lookup | ITEM-10 先关 003-A **产品**（Host-private 表 + private assert）。登记半边已关，不再等 02-019。003-B 不解本 blocker。本 blocker 在 003-A **产品** accepted 前保持 open |
+| `BLOCK-12-005-04` dispatch authority没有accepted source | [`WO-ITEM-10-003-A-E`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-E.md) 已交付 Host-private 表 + private `assert_active`。003-A 整页 / JS command / 34/11 仍开。same-command 可调 `DispatchFenceState.assert_active` | **closed**（表 + private assert 源）。12-005 整页仍 blocked：lease 产品接线未领 02-016 |
 
-`BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。**apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 关闭**：只编译 §4.1 五键，不签发 lease。剩余产品半边与`BLOCK-12-005-04`不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。二项（产品接线 + ITEM-10 fence）accepted前，本WO保持`incomplete/blocked`。不得把本页标 ready。
+`BLOCK-12-005-03` 登记半边已由 WO-ITEM-02-016 关闭。**apply 信封 Domain 半边已由 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 关闭**：只编译 §4.1 五键，不签发 lease。剩余 lease 产品半边不能用Mock、plain object、caller签名、JS cache、shared secret进入JS、随机ref、Tauri invoke成功或fixture代替。`BLOCK-12-005-04` 源已关。02-016 产品接线未领前，本WO保持`incomplete/blocked`。不得把本页标 ready。
 
 ### 3.2 2026-08-18 leftover：Host-execute / lease 外国 owner
 
@@ -74,7 +74,7 @@ lease 产品接线仍不可冻。外国 owner 现况如下；本页只记录，�
 
 | 外国 owner | 当前缺口 | 与本页关系 | 本页动作 |
 |---|---|---|---|
-| ITEM-10 fence **产品**（003-A） | Host-private 表、mint / inspect / revoke、same-command `assert_active` 未实现。02-019 只登记。003-B 只编译 prepare 信封 | **本页 `BLOCK-12-005-04` 的唯一剩余 producer** | 等 003-A 产品 accepted。不得在本页发明 fence 表或 JS Map |
+| ITEM-10 fence **产品**（003-A） | [`003-A-E`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-003-A-E.md) 已交付表 + private assert。JS command / 003-A 整页仍开 | **`BLOCK-12-005-04` 源已关**。lease 仍等 02-016 产品 | 不得把本页标 ready |
 | ITEM-02 sandbox **产品**接线（02-016 §4.3） | capability/command/ACL/factory 字面已冻；`lib.rs` / bridge / adapter / ACL toml / `prologue-sandbox` crate 仍空 | 本页领取产品接线的前置是 04 也关且页首 `ready/ready` | 不得提前改 Host plugin / Cargo / ACL |
 | ITEM-03 Host execute（03-012） | `execute` 仍不可达。`BLOCK-03-012-02` 等本页 lease；`BLOCK-03-012-03` 登记半边已由 02-018 关，产品半边仍开；`BLOCK-03-012-08` native ledger / execute CAS 仍开 | **后继 consumer，不是本页开工条件** | 不得在本页冻 Host execute、不得占用 `012-G`、不得发明 origin/path |
 | ITEM-07 009 leftover | createRuntime 接线 / effort-sandbox 全序写不成闭集 I/O | 正交；不解本页 lease | 不得把 07-009 标 ready |

@@ -63,9 +63,9 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-003-A-D` 已冻八码 retry/recovery 与 `fence:` + CSPRNG mint 文法。不写 Host 表。不抄 `re_evaluate`。003-A / 003-A-B 仍 blocked。
 
-### 1.1i ACT-ITEM-10-003-A-E Host fence 表（当前`ready/ready`）
+### 1.1i ACT-ITEM-10-003-A-E Host fence 表（已验收）
 
-`WO-ITEM-10-003-A-E` 交付 process-private fence 表与 private `assert_active`。不注册 JS command。003-A / 12-005 / 007 / 008 整页仍 blocked。
+`WO-ITEM-10-003-A-E` 已交付 process-private fence 表与 private `assert_active`。不注册 JS command。003-A / 12-005 / 007 / 008 整页仍 blocked。
 
 ### 1.2b ACT-ITEM-10-002-A inputHash 半边（已验收）
 

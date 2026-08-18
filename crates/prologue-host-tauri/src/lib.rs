@@ -4,6 +4,7 @@
 
 mod authorized_root;
 mod clock;
+mod dispatch_fence;
 mod files;
 mod handshake;
 mod permission_snapshot_relation;
@@ -45,6 +46,7 @@ use zeroize::Zeroize;
 use self::{
     authorized_root::{AuthorizedRootState, RootAuthority, RootFault},
     clock::HostClock,
+    dispatch_fence::DispatchFenceState,
     handshake::HandshakeState,
     policy_receipt::PolicyReceiptState,
     secure_content::{
@@ -60,6 +62,7 @@ pub(crate) struct HostState {
     pub(crate) store: SqliteStore,
     pub(crate) roots: AuthorizedRootState,
     pub(crate) policy_receipts: PolicyReceiptState,
+    pub(crate) dispatch_fences: DispatchFenceState,
     pub(crate) files: files::FileReadState,
 }
 
@@ -75,6 +78,7 @@ impl HostState {
             store: SqliteStore::open(&database).map_err(|_| ())?,
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
+            dispatch_fences: DispatchFenceState::new(),
             files: files::FileReadState::new(),
         })
     }
@@ -89,6 +93,7 @@ impl HostState {
             store: SqliteStore::open_in_memory().map_err(|_| ())?,
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
+            dispatch_fences: DispatchFenceState::new(),
             files: files::FileReadState::new(),
         })
     }
@@ -340,6 +345,14 @@ fn handshake_v1<R: tauri::Runtime>(
         state.policy_receipts.bind_transport(
             webview.label(),
             policy_receipt::ReceiptAuthority {
+                owner_digest: attested_owner.clone(),
+                runtime_instance: runtime_instance_id.to_owned(),
+                host_instance_epoch: host_epoch.clone(),
+            },
+        );
+        state.dispatch_fences.bind_transport(
+            webview.label(),
+            dispatch_fence::FenceAuthority {
                 owner_digest: attested_owner,
                 runtime_instance: runtime_instance_id.to_owned(),
                 host_instance_epoch: host_epoch,
