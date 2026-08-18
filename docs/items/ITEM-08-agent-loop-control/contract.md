@@ -246,6 +246,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-015`。后继 009 safe-boundary。
 - **版本：** `1`。loop/public/009 整页进入本切片为 breaking。
 
+### CTR-ITEM-08-021 Steer get by exact run ref（009-C）
+
+`WO-ITEM-08-009-C` 待验收 Application `getAgentSteerV1`：exact runRef 读回 009-B queue。不 list。不 loop。
+
+- **Surface：** `packages/sdk/src/agent/application/get-steer.ts#getAgentSteerV1`。无 public export。
+- **输入 / 输出：** store + owner + exact runRef → `{ queue, receipt, runRef, storeRevision }`。
+- **稳定错误：** `STEER_INPUT_INVALID`、`STEER_NOT_FOUND`。不发 `RUN_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-08-019`。不要冻 009 整页。
+- **版本：** `1`。loop / list / 009 整页进入本切片为 breaking。
+
 ### CTR-ITEM-08-015 Verification domain（010-A）
 
 `WO-ITEM-08-010-A` 已验收 `transitionVerificationV1` 的 on/off 状态。不实现 Host verifier 或 loop。

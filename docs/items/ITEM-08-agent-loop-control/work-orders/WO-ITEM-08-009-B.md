@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `persistAgentSteerV1`：第二 Atomic kind 的 enqueue/consume CAS。**不覆盖** loop、safe-boundary、public |
 | 已完成前置 | `WO-ITEM-08-001` / `002` / `009-A` / `006-B` `done/accepted`。本刀只读 009-A reducer 与 006-B persist 姿势，不改它们 |
-| 直接后继 | 009 整页 / 004 仍 blocked。不得把 08-004 / 08-009 整页标 ready |
+| 直接后继 | [`WO-ITEM-08-009-C`](./WO-ITEM-08-009-C.md)。009 整页 / 004 仍 blocked。不得把 08-004 / 08-009 整页标 ready |
 | 迁移分类 | `借鉴` 006-B persist + 009-A reducer；vendor copy=`0` |
 
 ## 0. Blockers
