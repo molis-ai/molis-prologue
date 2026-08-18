@@ -25,6 +25,7 @@
 | 3 | [WO-ITEM-18-003](./work-orders/WO-ITEM-18-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-18-003-A](./work-orders/WO-ITEM-18-003-A.md) | `ready` | `done` |
 | 3B | [WO-ITEM-18-003-B](./work-orders/WO-ITEM-18-003-B.md) | `ready` | `done` |
+| 3C | [WO-ITEM-18-003-C](./work-orders/WO-ITEM-18-003-C.md) | `ready` | `ready` |
 | 4 | [WO-ITEM-18-004](./work-orders/WO-ITEM-18-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-18-005](./work-orders/WO-ITEM-18-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-18-006](./work-orders/WO-ITEM-18-006.md) | `incomplete` | `blocked` |
@@ -54,3 +55,5 @@
 `WO-ITEM-18-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 6/6，001-OWNER 回归 6/6。不解析 binding 存在性。不得把 003 整页标 ready。
 
 `WO-ITEM-18-003-B` 已 `ready / done / accepted`：按 exact ref 读回 persist-intent。focused 7/7，003-A 回归 6/6。无 silent latest。不 list。不得把 003 整页标 ready。
+
+`WO-ITEM-18-003-C` 已 `ready / ready`：raw list 窗口 + Host cursor 往返。不编解码 cursor。不 states 过滤。不得把 003 整页标 ready。

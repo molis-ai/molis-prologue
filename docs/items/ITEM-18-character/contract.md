@@ -62,6 +62,7 @@ delete 使该 Character 对新 resolution 不可用，但不改写已冻结 Run 
 | CHARACTER_SNAPSHOT_UNAVAILABLE | unavailable | false | none |
 | DEFAULT_EXECUTOR_DISABLED | policy | false | none |
 | IDEMPOTENCY_CONFLICT | conflict | false | none |
+| CHARACTER_CURSOR_INVALID | validation | false | none |
 
 ## CTR-ITEM-18-008 Mock
 
@@ -168,6 +169,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_NOT_FOUND`。
 - **Mock / 消费方：** focused `FX-ITEM-18-016`。不要冻 003 整页。
 - **版本：** `1`。CharacterSnapshot / list / catalog / 003 整页进入本切片为 breaking。
+
+## CTR-ITEM-18-022 Character list persist-intent page（003-C）
+
+`WO-ITEM-18-003-C` 待验收 Application `listCharacterWriteV1`：Runtime owner 的 AtomicStore `character-entry` 窗口 + Host cursor 原样往返。不投影 CharacterSnapshot。不实现 states 过滤。
+
+- **Surface：** `packages/sdk/src/character/application/list-character.ts#listCharacterWriteV1`。无 public export。
+- **输入 / 输出：** store + runtimeOwner + limit + optional cursor → persist-intent 页 + optional nextCursor。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_CURSOR_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-017`。不要冻 003 整页。
+- **版本：** `1`。states 过滤 / CharacterSnapshot / catalog / 003 整页进入本切片为 breaking。
 
 ## 完整 public / port signatures
 
