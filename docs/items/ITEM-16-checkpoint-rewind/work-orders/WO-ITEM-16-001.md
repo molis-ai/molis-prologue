@@ -13,7 +13,7 @@
 
 **不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 checkpoint/rewind state machine。
 
-独立切片 [`WO-ITEM-16-001-A`](./WO-ITEM-16-001-A.md) / [`WO-ITEM-16-001-B`](./WO-ITEM-16-001-B.md) / [`WO-ITEM-16-001-C`](./WO-ITEM-16-001-C.md) / [`WO-ITEM-16-001-D`](./WO-ITEM-16-001-D.md) / [`WO-ITEM-16-001-E`](./WO-ITEM-16-001-E.md) / [`WO-ITEM-16-001-F`](./WO-ITEM-16-001-F.md) 已 `done/accepted`。独立切片 [`WO-ITEM-16-001-G`](./WO-ITEM-16-001-G.md) 已冻：checkpoint exact-ref get。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-001 仍缺 Host / per-file。13-004 / 10-002 / 12-005 不得借本页标 ready。
+独立切片 [`WO-ITEM-16-001-A`](./WO-ITEM-16-001-A.md) / [`WO-ITEM-16-001-B`](./WO-ITEM-16-001-B.md) / [`WO-ITEM-16-001-C`](./WO-ITEM-16-001-C.md) / [`WO-ITEM-16-001-D`](./WO-ITEM-16-001-D.md) / [`WO-ITEM-16-001-E`](./WO-ITEM-16-001-E.md) / [`WO-ITEM-16-001-F`](./WO-ITEM-16-001-F.md) / [`WO-ITEM-16-001-G`](./WO-ITEM-16-001-G.md) 已 `done/accepted`。**本页仍 `incomplete/blocked`，不得标 ready。** 完整 ACT-001 仍缺 Host / per-file。13-004 / 10-002 / 12-005 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

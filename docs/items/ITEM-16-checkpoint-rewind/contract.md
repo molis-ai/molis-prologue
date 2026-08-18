@@ -140,7 +140,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-018 Checkpoint get by exact ref（001-G）
 
-`WO-ITEM-16-001-G` 待验收 Application `getCheckpointV1`：exact ref 读回 001-E record。不 list。不 Host。
+`WO-ITEM-16-001-G` 已验收 Application `getCheckpointV1`：exact ref 读回 001-E record。不 list。不 Host。
 
 - **Surface：** `packages/sdk/src/checkpoint/application/get-checkpoint.ts#getCheckpointV1`。无 public export。
 - **输入 / 输出：** store + runtimeOwner + exact checkpointRef → `{ record, checkpointRef, storeRevision }`。

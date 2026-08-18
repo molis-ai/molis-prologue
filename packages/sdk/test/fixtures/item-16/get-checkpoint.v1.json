@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-013",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "get-after-begin",
+      "operation": "get-checkpoint",
+      "input": {
+        "seed": "begin",
+        "checkpointId": "cp.get",
+        "key": "cp:get"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "capturing",
+        "revision": 1,
+        "storeRevision": 1
+      }
+    },
+    {
+      "id": "missing",
+      "operation": "get-checkpoint",
+      "input": {
+        "seed": "none",
+        "checkpointRef": {
+          "kind": "checkpoint",
+          "id": "cp.missing",
+          "revision": 1
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_NOT_FOUND",
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "get-checkpoint",
+      "input": {
+        "seed": "none",
+        "extra": true,
+        "checkpointRef": {
+          "kind": "checkpoint",
+          "id": "cp.missing",
+          "revision": 1
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID",
+        "getCalls": 0
+      }
+    }
+  ]
+}
