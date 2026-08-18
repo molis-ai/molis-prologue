@@ -290,7 +290,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-030 issue 信封 + Domain assert_active（003-A-A）
 
-`WO-ITEM-10-003-A-A` 编译 003-A 五键 issue 信封，并对 caller snapshot 做 `assert_active` 三元组比较。不 mint，不写 Host 表。不关 `BLOCK-12-005-04`。
+`WO-ITEM-10-003-A-A` 已验收：编译 003-A 五键 issue 信封，并对 caller snapshot 做 `assert_active` 三元组比较。不 mint，不写 Host 表。不关 `BLOCK-12-005-04`。
 
 - **Surface：** `packages/sdk/src/agent/domain/dispatch-fence-intent.ts#compileIssueDispatchFenceIntentV1` 与 `assertDispatchFenceActiveV1`。无 public export。
 - **稳定错误：** `FENCE_INPUT_INVALID`、`FENCE_REVOKED`、`FENCE_MISMATCH`。

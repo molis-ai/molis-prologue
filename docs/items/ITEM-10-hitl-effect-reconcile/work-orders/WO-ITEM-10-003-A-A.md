@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-003` 切片 `10-003-A-A` / `CTR-ITEM-10-030` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `compileIssueDispatchFenceIntentV1` + `assertDispatchFenceActiveV1`。**不覆盖** Host mint / Port / ACL / 12-005 lease |
 | 已完成前置 | `WO-ITEM-10-001` `done`；`WO-ITEM-02-019` 只关登记；`WO-ITEM-12-008` 姿势已验收 |
@@ -23,6 +23,8 @@
 | `04` 10-003-A / 12-005 / 03-012 / 07-009 整页 | **out of scope** |
 
 本页关闭 003-A 的 **issue 信封 + Domain assert 比较半边**。Host 产品仍开。不关 `BLOCK-12-005-04`。
+
+**最终验收：`ACCEPT`。** focused 8/8；003-C 回归 8/8；10-001 回归 263/263；`ARCHITECTURE_VALID`。003-A 整页仍 `incomplete/blocked`。不得占用 `FX-ITEM-10-002` / `FX-ITEM-10-003`。
 
 ## 1. 功能与目标
 
@@ -129,4 +131,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。003-A / 10-003 / 12-005 整页保持 blocked。
+页首已 `ready / done`。003-A / 10-003 / 12-005 整页保持 blocked。

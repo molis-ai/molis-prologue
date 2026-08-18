@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-008",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-issue",
+      "operation": "compile-issue",
+      "input": {
+        "schemaVersion": 1,
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "effectRevision": 1,
+        "inputHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "idempotencyKey": "fence-1"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "issue-extra-key",
+      "operation": "compile-issue",
+      "input": {
+        "schemaVersion": 1,
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "effectRevision": 1,
+        "inputHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "idempotencyKey": "fence-1",
+        "latest": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "FENCE_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "assert-active-hit",
+      "operation": "assert-active",
+      "input": {
+        "schemaVersion": 1,
+        "snapshot": {
+          "schemaVersion": 1,
+          "fenceVersion": "dispatch-fence-v1",
+          "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+          "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+          "effectRevision": 1,
+          "inputHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "active"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "effectRevision": 1,
+        "inputHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "assert-mismatch",
+      "operation": "assert-active",
+      "input": {
+        "schemaVersion": 1,
+        "snapshot": {
+          "schemaVersion": 1,
+          "fenceVersion": "dispatch-fence-v1",
+          "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+          "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+          "effectRevision": 1,
+          "inputHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "active"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "effectRevision": 1,
+        "inputHash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": {
+        "status": "error",
+        "code": "FENCE_MISMATCH"
+      }
+    },
+    {
+      "id": "assert-revoked",
+      "operation": "assert-active",
+      "input": {
+        "schemaVersion": 1,
+        "snapshot": {
+          "schemaVersion": 1,
+          "fenceVersion": "dispatch-fence-v1",
+          "ref": { "kind": "dispatch-fence", "id": "fence-1", "revision": 1 },
+          "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+          "effectRevision": 1,
+          "inputHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "revoked"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "effectRevision": 1,
+        "inputHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "status": "error",
+        "code": "FENCE_REVOKED"
+      }
+    }
+  ]
+}

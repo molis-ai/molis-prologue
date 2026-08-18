@@ -19,7 +19,7 @@
 | 2A | [WO-ITEM-10-002-A](./work-orders/WO-ITEM-10-002-A.md) | `ready` | `done` |
 | 3 | [WO-ITEM-10-003](./work-orders/WO-ITEM-10-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-10-003-A](./work-orders/WO-ITEM-10-003-A.md) | `incomplete` | `blocked` |
-| 3AA | [WO-ITEM-10-003-A-A](./work-orders/WO-ITEM-10-003-A-A.md) | `ready` | `ready` |
+| 3AA | [WO-ITEM-10-003-A-A](./work-orders/WO-ITEM-10-003-A-A.md) | `ready` | `done` |
 | 3B | [WO-ITEM-10-003-B](./work-orders/WO-ITEM-10-003-B.md) | `ready` | `done` |
 | 3C | [WO-ITEM-10-003-C](./work-orders/WO-ITEM-10-003-C.md) | `ready` | `done` |
 | 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `incomplete` | `blocked` |
@@ -39,7 +39,7 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-003-C` 已 `ready / done / accepted`：003-B 信封 + caller `effectRef` → 10-001 prepared record。不 persist，不 mint，不算 identity。focused 8/8，003-B 回归 8/8，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-007`。不得占用 `FX-ITEM-10-002`。10-003 整页仍 blocked。
 
-`WO-ITEM-10-003-A-A` 已 `ready / ready`：issue 信封 + Domain `assert_active` 比较。不 mint，不写 Host 表，不关 `BLOCK-12-005-04`。不得占用 `FX-ITEM-10-002` / `FX-ITEM-10-003`。003-A / 12-005 / 03-012 / 07-009 整页仍 blocked。
+`WO-ITEM-10-003-A-A` 已 `ready / done / accepted`：issue 信封 + Domain `assert_active` 比较。不 mint，不写 Host 表，不关 `BLOCK-12-005-04`。focused 8/8，003-C 回归 8/8，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-008`。不得占用 `FX-ITEM-10-002` / `FX-ITEM-10-003`。003-A / 12-005 / 03-012 / 07-009 整页仍 blocked。
 
 `WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：identity/request、Grant、fence 产品与 10-004 ledger 仍开。不得把本页标 ready。
 
