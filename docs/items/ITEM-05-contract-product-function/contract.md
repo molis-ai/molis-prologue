@@ -2268,12 +2268,12 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-admit.ts#createProductFunctionRunPreparedAttemptAdmit`。无 public export。
 - **输入 / 输出：** 一键 → PEEK handle + `{disposition,newOperationCount:0,newAttemptCount:0,phase:"execute",providerEffect:0,requestBodyDigest,profile}`。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 ATTEST `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-APPLY`](./work-orders/WO-ITEM-05-008-APPLY.md) 已冻 `ready/ready`。不要冻 Host execute / 004-AO / 004-AP。
+- **Mock / 消费方：** 组合测试。后继 [`WO-ITEM-05-008-APPLY`](./work-orders/WO-ITEM-05-008-APPLY.md) 已 `done`。不要冻 Host execute / 004-AO / 004-AP。
 - **版本：** `1`。execute 三态 / persist `profileRef` / origin 进入 JS / 008 整页进入本切片为 breaking。
 
 ### CTR-ITEM-05-168 run existing-attempt official write and execute-intent close（008-APPLY）
 
-`WO-ITEM-05-008-APPLY` 交付 Application `createProductFunctionRunPreparedAttemptApply`：ATTEST 后再 ADMIT。SEAL 一次 persist 交出 `phase=execute`。不调 Host / 发网。无 `execute()`。不 persist `profileRef`。
+`WO-ITEM-05-008-APPLY` 已验收 Application `createProductFunctionRunPreparedAttemptApply`：ATTEST 后再 ADMIT。SEAL 一次 persist 交出 `phase=execute`。不调 Host / 发网。无 `execute()`。不 persist `profileRef`。已关闭 `BLOCK-05-008-05` 官方写入与 execute-intent 编译可由 SEAL 一次 persist 收口半边。
 
 - **Surface：** `packages/sdk/src/function/application/run-product-function-prepared-attempt-apply.ts#createProductFunctionRunPreparedAttemptApply`。无 public export。
 - **输入 / 输出：** 十六键 → ATTEST handle + `{disposition,newOperationCount:0,newAttemptCount:0,phase:"execute",providerEffect:0,requestBodyDigest,profile}`。
