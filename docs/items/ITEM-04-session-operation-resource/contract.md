@@ -1524,6 +1524,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-079 | Session directory P0 首页投影（012-M） | 012-J + 012-L + 012-H → items，无 nextCursor | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED` | focused `FX-ITEM-04-089` | `1`；发明 cursor/HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-080 | Session directory cursor↔query sort 绑定（012-N） | 012-J + 012-I；sort 必须相同 | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED`、`CURSOR_INVALID` | focused `FX-ITEM-04-090` | `1`；发明 queryDigest/HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-081 | Session directory get-entry 绑定（012-O） | 请求 ref 必须等于 012-L observation.ref | `SESSION_INVALID`、`SESSION_NOT_FOUND` | focused `FX-ITEM-04-091` | `1`；把 NOT_FOUND 写成 INVALID / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-082 | Session directory cursor 窗口上界（012-P） | 012-I 后 `lastPrimaryAtMs <= snapshotUpperBoundAtMs` | `CURSOR_INVALID` | focused `FX-ITEM-04-092` | `1`；放宽越界 / HMAC / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1995,9 +1996,19 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
+### CTR-ITEM-04-082 Session directory cursor 窗口上界（012-P）
+
+`WO-ITEM-04-012-P` 领取 Domain `compileSessionDirectoryCursorWindowV1`。012-I 合法后 `lastPrimaryAtMs <= snapshotUpperBoundAtMs`。越界或 012-I 失败 = `CURSOR_INVALID`。不 HMAC。
+
+- **Surface：** Domain `compileSessionDirectoryCursorWindowV1`。无 public export。
+- **输入 / 输出：** 012-I 九键 → 冻结同形。越界 → `CURSOR_INVALID`。
+- **稳定错误：** 仅 `CURSOR_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-092`。后继 list。不得当 HMAC 已通。
+- **版本：** `1`。放宽越界 / HMAC / 标 012-A ready 为 breaking。
+
 ### CTR-ITEM-04-081 Session directory get-entry 绑定（012-O）
 
-`WO-ITEM-04-012-O` 领取 Domain `compileSessionDirectoryGetEntryV1`。请求 ref 必须等于 012-L observation.ref。不对齐 = `SESSION_NOT_FOUND`，不回 observation。
+`WO-ITEM-04-012-O` 已验收 Domain `compileSessionDirectoryGetEntryV1`。请求 ref 必须等于 012-L observation.ref。不对齐 = `SESSION_NOT_FOUND`，不回 observation。
 
 - **Surface：** Domain `compileSessionDirectoryGetEntryV1`。无 public export。
 - **输入 / 输出：** ref + observation → 012-L entry。ref 不对 = `SESSION_NOT_FOUND`。

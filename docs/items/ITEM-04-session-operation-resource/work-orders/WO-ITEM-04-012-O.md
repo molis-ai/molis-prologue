@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-O` / `CTR-ITEM-04-081` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileSessionDirectoryGetEntryV1`。**不覆盖** list / Port / 012-A 整页 |
 | 已完成前置 | 012-L P0 entry；012-A §5.1 get 字面 |
@@ -108,8 +108,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] ref 对齐返回 012-L entry；不对齐 = `SESSION_NOT_FOUND` 且无 observation
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] ref 对齐返回 012-L entry；不对齐 = `SESSION_NOT_FOUND` 且无 observation
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 5/5；012-L 回归 5/5；allowlist tsc 0；`ARCHITECTURE_VALID`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
