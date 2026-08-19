@@ -1428,7 +1428,7 @@ export interface UsageSummary {
 
 - **Surface：** `packages/sdk/src/model/domain/usage.ts#encodeUsageCostStoredRecordV1`、`#decodeUsageCostStoredRecordV1`。无 public export。无 Port。
 - **输入 / 输出：** 活 `UsageCostV1`（estimated `amountMicros` 为 bigint）→ frozen `UsageCostStoredRecordV1`（estimated `amountMicros` 为 `/^(0|[1-9][0-9]{0,19})$/` 字符串）；durable stored → frozen `UsageCostV1`。unknown 的 `amountMicros` 恒 `null`。
-- **稳定错误：** encode 形状/关系非法 = `MODEL_INPUT_INVALID`。decode 畸形/非 canonical/关系漂移 = `STORAGE_CORRUPT`。cost unknown 不是错误。不得在本切片映射 `RECONCILIATION_REQUIRED`。
+- **稳定错误：** encode 形状/关系非法 = `MODEL_INPUT_INVALID`（recovery `fix_input`）。decode 畸形/非 canonical/关系漂移 = `STORAGE_CORRUPT`（recovery `manual_storage_repair`）。`createUsageDomainError` 无参默认仍为前者。cost unknown 不是错误。不得在本切片映射 `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-03-045`。013-A / 013-B 回归。后继 013 repository。不得当 ledger / settle 已通。
 - **版本：** `1`。改 decimal grammar、unknown=`null`、错误分界、Store / settle / 标 013 ready 为 breaking。
 

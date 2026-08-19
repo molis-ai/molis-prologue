@@ -50,7 +50,7 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-013-B` 已 `ready / done / accepted`：Usage receipt identity + `receiptDigest` Domain。同 Attempt 同 `ref`；token/cost/resolution/time 进入 §4.3 FRAME。不读 Store / Clock / 完整 resolution 正文。013 / 010 / 012 整页仍 blocked。
 
-`WO-ITEM-03-013-C` 已冻 `ready / ready`：Usage cost stored-record decimal Domain。estimated bigint ↔ canonical unsigned decimal；unknown `amountMicros` 恒 `null`；decode 畸形 stored = `STORAGE_CORRUPT`，encode 活对象畸形 = `MODEL_INPUT_INVALID`。不读 Store / Clock。不 `appendOnce`。013 / 010 / 012 整页仍 blocked。
+`WO-ITEM-03-013-C` 已 `ready / done / accepted`：Usage cost stored-record decimal Domain。estimated bigint ↔ canonical unsigned decimal；unknown `amountMicros` 恒 `null`；decode 畸形 stored = `STORAGE_CORRUPT`，encode 活对象畸形 = `MODEL_INPUT_INVALID`。不读 Store / Clock。不 `appendOnce`。013 / 010 / 012 整页仍 blocked。
 
 `WO-ITEM-03-014-A` 只证明 014 §4.4 十五行五态映射。probe / Clock / public list 仍归 014 整页。
 

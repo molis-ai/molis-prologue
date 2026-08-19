@@ -59,6 +59,22 @@ export type UsageCostV1 = Readonly<
     }
 >;
 
+export type UsageCostStoredRecordV1 = Readonly<
+  | {
+      readonly status: "estimated";
+      readonly currency: "USD";
+      readonly amountMicros: string;
+      readonly priceVersion: string;
+      readonly pricingSnapshotDigest: `sha256:${string}`;
+      readonly calculationRuleVersion: "usage-cost-usd-micros-half-up-v1";
+    }
+  | {
+      readonly status: "unknown";
+      readonly amountMicros: null;
+      readonly reasonCode: UsageCostUnknownReason;
+    }
+>;
+
 export interface FrozenUsagePricingV1 {
   readonly currency: "USD";
   readonly inputUsdMicrosPerMillion: number;
@@ -85,9 +101,9 @@ export interface UsageReceiptV1 {
   readonly receiptDigest: `sha256:${string}`;
 }
 
-export type UsageDomainErrorCode = "MODEL_INPUT_INVALID";
+export type UsageDomainErrorCode = "MODEL_INPUT_INVALID" | "STORAGE_CORRUPT";
 export type UsageDomainErrorRetry = "never";
-export type UsageDomainErrorRecovery = "fix_input";
+export type UsageDomainErrorRecovery = "fix_input" | "manual_storage_repair";
 
 export interface UsageDomainError extends Error {
   readonly name: "ModelDomainError";
@@ -158,6 +174,23 @@ const UNKNOWN_REASONS = Object.freeze([
   "counter_overflow",
   "attempt_unknown",
 ] as const);
+const COST_ESTIMATED_KEYS = Object.freeze([
+  "status",
+  "currency",
+  "amountMicros",
+  "priceVersion",
+  "pricingSnapshotDigest",
+  "calculationRuleVersion",
+] as const);
+const COST_UNKNOWN_KEYS = Object.freeze(["status", "amountMicros", "reasonCode"] as const);
+const COST_UNKNOWN_REASONS = Object.freeze([
+  "usage_unknown",
+  "price_unavailable",
+  "price_mismatch",
+  "arithmetic_overflow",
+] as const);
+const COST_RULE_VERSION = "usage-cost-usd-micros-half-up-v1" as const;
+const CANONICAL_DECIMAL = /^(0|[1-9][0-9]{0,19})$/;
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const PRICE_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}$/;
 const PROVIDER_ID_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
@@ -205,30 +238,31 @@ function readClosedObject(
   input: unknown,
   allowed: readonly string[],
   required: readonly string[],
+  fail: () => never = invalid,
 ): ClosedValues {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) return invalid();
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return fail();
   try {
-    if (Object.getPrototypeOf(input) !== Object.prototype) return invalid();
+    if (Object.getPrototypeOf(input) !== Object.prototype) return fail();
     const allow = new Set(allowed);
     const values = new Map<string, unknown>();
     for (const key of Reflect.ownKeys(input)) {
-      if (typeof key !== "string" || !allow.has(key)) return invalid();
+      if (typeof key !== "string" || !allow.has(key)) return fail();
       const descriptor = Reflect.getOwnPropertyDescriptor(input, key);
       if (
         descriptor === undefined ||
         !isDataDescriptor(descriptor) ||
         descriptor.enumerable !== true
       ) {
-        return invalid();
+        return fail();
       }
       values.set(key, descriptor.value);
     }
     for (const key of required) {
-      if (!values.has(key)) return invalid();
+      if (!values.has(key)) return fail();
     }
     return values;
   } catch {
-    return invalid();
+    return fail();
   }
 }
 
@@ -251,21 +285,29 @@ function isPriceVersion(value: unknown): value is string {
   return typeof value === "string" && PRICE_VERSION_PATTERN.test(value);
 }
 
-export function createUsageDomainError(): UsageDomainError {
-  const error = new Error("MODEL_INPUT_INVALID") as UsageDomainError;
+export function createUsageDomainError(code: UsageDomainErrorCode = "MODEL_INPUT_INVALID"): UsageDomainError {
+  const resolved: UsageDomainErrorCode =
+    code === "STORAGE_CORRUPT" ? "STORAGE_CORRUPT" : "MODEL_INPUT_INVALID";
+  const recovery: UsageDomainErrorRecovery =
+    resolved === "STORAGE_CORRUPT" ? "manual_storage_repair" : "fix_input";
+  const error = new Error(resolved) as UsageDomainError;
   Object.defineProperties(error, {
     name: { configurable: false, enumerable: true, value: "ModelDomainError", writable: false },
-    message: { configurable: false, enumerable: false, value: "MODEL_INPUT_INVALID", writable: false },
+    message: { configurable: false, enumerable: false, value: resolved, writable: false },
     stack: { configurable: false, enumerable: false, value: undefined, writable: false },
-    code: { configurable: false, enumerable: true, value: "MODEL_INPUT_INVALID", writable: false },
+    code: { configurable: false, enumerable: true, value: resolved, writable: false },
     retry: { configurable: false, enumerable: true, value: "never", writable: false },
-    recovery: { configurable: false, enumerable: true, value: "fix_input", writable: false },
+    recovery: { configurable: false, enumerable: true, value: recovery, writable: false },
   });
   return Object.freeze(error);
 }
 
 function invalid(): never {
   throw createUsageDomainError();
+}
+
+function corrupt(): never {
+  throw createUsageDomainError("STORAGE_CORRUPT");
 }
 
 function copyObservation(input: unknown): TokenUsageObservationV1 {
@@ -561,4 +603,137 @@ export function prepareUsageReceiptV1(input: unknown): UsageReceiptV1 {
     clockFingerprint,
     receiptDigest,
   });
+}
+
+function isCostUnknownReason(value: unknown): value is UsageCostUnknownReason {
+  return typeof value === "string" && (COST_UNKNOWN_REASONS as readonly string[]).includes(value);
+}
+
+function readCostStatus(input: unknown, fail: () => never): unknown {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return fail();
+  try {
+    if (Object.getPrototypeOf(input) !== Object.prototype) return fail();
+    const statusDescriptor = Reflect.getOwnPropertyDescriptor(input, "status");
+    if (
+      statusDescriptor === undefined ||
+      !isDataDescriptor(statusDescriptor) ||
+      statusDescriptor.enumerable !== true
+    ) {
+      return fail();
+    }
+    return statusDescriptor.value;
+  } catch {
+    return fail();
+  }
+}
+
+function encodeEstimatedDecimal(amountMicros: unknown): string {
+  if (typeof amountMicros !== "bigint") return invalid();
+  const amountText = canonicalDecimal(amountMicros);
+  if (!CANONICAL_DECIMAL.test(amountText)) return invalid();
+  return amountText;
+}
+
+function decodeEstimatedDecimal(amountMicros: unknown): bigint {
+  if (typeof amountMicros !== "string" || !CANONICAL_DECIMAL.test(amountMicros)) return corrupt();
+  let amount: bigint;
+  try {
+    amount = BigInt(amountMicros);
+  } catch {
+    return corrupt();
+  }
+  if (amount.toString() !== amountMicros || amount < 0n || amount > MAX_MICROS) return corrupt();
+  return amount;
+}
+
+export function encodeUsageCostStoredRecordV1(cost: unknown): UsageCostStoredRecordV1 {
+  try {
+    const status = readCostStatus(cost, invalid);
+    if (status === "estimated") {
+      const values = readClosedObject(cost, COST_ESTIMATED_KEYS, COST_ESTIMATED_KEYS, invalid);
+      if (values.get("status") !== "estimated") return invalid();
+      if (values.get("currency") !== "USD") return invalid();
+      const priceVersion = values.get("priceVersion");
+      const pricingSnapshotDigest = values.get("pricingSnapshotDigest");
+      if (!isPriceVersion(priceVersion) || !isDigest(pricingSnapshotDigest)) return invalid();
+      if (values.get("calculationRuleVersion") !== COST_RULE_VERSION) return invalid();
+      return Object.freeze({
+        status: "estimated" as const,
+        currency: "USD" as const,
+        amountMicros: encodeEstimatedDecimal(values.get("amountMicros")),
+        priceVersion,
+        pricingSnapshotDigest,
+        calculationRuleVersion: COST_RULE_VERSION,
+      });
+    }
+    if (status === "unknown") {
+      const values = readClosedObject(cost, COST_UNKNOWN_KEYS, COST_UNKNOWN_KEYS, invalid);
+      if (values.get("status") !== "unknown") return invalid();
+      if (values.get("amountMicros") !== null) return invalid();
+      const reasonCode = values.get("reasonCode");
+      if (!isCostUnknownReason(reasonCode)) return invalid();
+      return Object.freeze({
+        status: "unknown" as const,
+        amountMicros: null,
+        reasonCode,
+      });
+    }
+    return invalid();
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      (error as UsageDomainError).name === "ModelDomainError" &&
+      (error as UsageDomainError).code === "MODEL_INPUT_INVALID"
+    ) {
+      throw error;
+    }
+    return invalid();
+  }
+}
+
+export function decodeUsageCostStoredRecordV1(stored: unknown): UsageCostV1 {
+  try {
+    const status = readCostStatus(stored, corrupt);
+    if (status === "estimated") {
+      const values = readClosedObject(stored, COST_ESTIMATED_KEYS, COST_ESTIMATED_KEYS, corrupt);
+      if (values.get("status") !== "estimated") return corrupt();
+      if (values.get("currency") !== "USD") return corrupt();
+      const priceVersion = values.get("priceVersion");
+      const pricingSnapshotDigest = values.get("pricingSnapshotDigest");
+      if (!isPriceVersion(priceVersion) || !isDigest(pricingSnapshotDigest)) return corrupt();
+      if (values.get("calculationRuleVersion") !== COST_RULE_VERSION) return corrupt();
+      return Object.freeze({
+        status: "estimated" as const,
+        currency: "USD" as const,
+        amountMicros: decodeEstimatedDecimal(values.get("amountMicros")),
+        priceVersion,
+        pricingSnapshotDigest,
+        calculationRuleVersion: COST_RULE_VERSION,
+      });
+    }
+    if (status === "unknown") {
+      const values = readClosedObject(stored, COST_UNKNOWN_KEYS, COST_UNKNOWN_KEYS, corrupt);
+      if (values.get("status") !== "unknown") return corrupt();
+      if (values.get("amountMicros") !== null) return corrupt();
+      const reasonCode = values.get("reasonCode");
+      if (!isCostUnknownReason(reasonCode)) return corrupt();
+      return Object.freeze({
+        status: "unknown" as const,
+        amountMicros: null,
+        reasonCode,
+      });
+    }
+    return corrupt();
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      (error as UsageDomainError).name === "ModelDomainError" &&
+      (error as UsageDomainError).code === "STORAGE_CORRUPT"
+    ) {
+      throw error;
+    }
+    return corrupt();
+  }
 }

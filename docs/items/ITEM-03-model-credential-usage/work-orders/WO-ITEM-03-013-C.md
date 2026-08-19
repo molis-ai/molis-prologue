@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-013` 切片 `03-013-C` / `CTR-ITEM-03-053` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 18/18 + 013-A 12/12 + 013-B 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `encodeUsageCostStoredRecordV1` / `decodeUsageCostStoredRecordV1`。**不覆盖** repository、AtomicStore、terminal CAS、Clock、013 整页 |
 | 已完成前置 | `WO-ITEM-03-013-A` / `WO-ITEM-03-013-B` `done/accepted` |
@@ -195,11 +196,13 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain encode/decode；I/O=0
-- [ ] estimated decimal round-trip；unknown `null`；畸形 stored = `STORAGE_CORRUPT`
-- [ ] Store / settle / Model Admin / Clock 调用次数=0
-- [ ] 013 / 010 / 012 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain encode/decode；I/O=0
+- [x] estimated decimal round-trip；unknown `null`；畸形 stored = `STORAGE_CORRUPT`
+- [x] Store / settle / Model Admin / Clock 调用次数=0
+- [x] 013 / 010 / 012 整页仍 blocked
+- [x] review Blocker/P1=0
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1/P2=`0/0/0`。focused 18/18；013-A 回归 12/12；013-B 回归 13/13；合计 43/43；isolated tsc 0；`ARCHITECTURE_VALID`。013 / 010 / 012 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -211,3 +214,5 @@ node scripts/check-architecture.mjs --verify-only
 2. 在 `usage.ts` 增加 encode/decode + `STORAGE_CORRUPT` Domain 码 + `FX-ITEM-03-045` + focused。
 3. 跑 §7。不得改 roadmap。不得 commit。
 4. 不得实现 Store / settle / Model Admin。不得把 013 整页标 ready。
+
+**已完成。** 不得实现 Store / settle / Model Admin。不得把 013 整页标 ready。

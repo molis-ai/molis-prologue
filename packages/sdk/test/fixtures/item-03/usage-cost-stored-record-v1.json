@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-045",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "estimated-zero",
+      "path": "round-trip",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "0",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1"
+      },
+      "expected": { "status": "estimated", "amountMicros": "0" }
+    },
+    {
+      "id": "estimated-canonical",
+      "path": "round-trip",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "123",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1"
+      },
+      "expected": { "status": "estimated", "amountMicros": "123" }
+    },
+    {
+      "id": "estimated-max",
+      "path": "round-trip",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "99999999999999999999",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1"
+      },
+      "expected": { "status": "estimated", "amountMicros": "99999999999999999999" }
+    },
+    {
+      "id": "unknown-null",
+      "path": "round-trip",
+      "input": {
+        "status": "unknown",
+        "amountMicros": null,
+        "reasonCode": "usage_unknown"
+      },
+      "expected": { "status": "unknown", "amountMicros": null, "reasonCode": "usage_unknown" }
+    },
+    {
+      "id": "leading-zero",
+      "path": "decode",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "01",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "signed-plus",
+      "path": "decode",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "+1",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "decimal-point",
+      "path": "decode",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "1.0",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "exponent",
+      "path": "decode",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "1e2",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "twenty-one-digits",
+      "path": "decode",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "100000000000000000000",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "bigint-live",
+      "path": "decode",
+      "amountMicrosAs": "bigint",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "123",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "unknown-with-zero-string",
+      "path": "decode",
+      "input": {
+        "status": "unknown",
+        "amountMicros": "0",
+        "reasonCode": "usage_unknown"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "encode-extra-key",
+      "path": "encode",
+      "input": {
+        "status": "estimated",
+        "currency": "USD",
+        "amountMicros": "1",
+        "priceVersion": "price-v1",
+        "pricingSnapshotDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "calculationRuleVersion": "usage-cost-usd-micros-half-up-v1",
+        "owner": "no"
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    }
+  ]
+}
