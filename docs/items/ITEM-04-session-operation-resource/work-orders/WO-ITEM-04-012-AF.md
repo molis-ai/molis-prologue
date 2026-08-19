@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-AF` / `CTR-ITEM-04-098` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryListPagesV1`。**不覆盖** nextCursor / HMAC / Port.list / 012-A 整页 |
 | 已完成前置 | 012-AD 首页 Application；012-AE continuation Application |
@@ -118,8 +118,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 一次 bind 得到 listFirstPage + listContinuation；不重写 012-AD/AE
-- [ ] 012-A / 012-B / 011 整页仍 blocked；无 HMAC / Port.list
+- [x] 一次 bind 得到 listFirstPage + listContinuation；不重写 012-AD/AE
+- [x] 012-A / 012-B / 011 整页仍 blocked；无 HMAC / Port.list
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 7/7；012-AD 回归 7/7；012-AE 回归 8/8；合计 22/22；allowlist tsc 0；`ARCHITECTURE_VALID`。只组合 012-AD/AE。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 

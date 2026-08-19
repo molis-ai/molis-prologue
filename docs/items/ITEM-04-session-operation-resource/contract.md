@@ -2041,7 +2041,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-098 Session directory list pages kit（012-AF）
 
-`WO-ITEM-04-012-AF` 冻结 Application `bindSessionDirectoryListPagesV1`。一次 bind 必须调用 012-AD 与 012-AE。不重写 012-M/R。无 nextCursor。不 HMAC。不调 Port.list。
+`WO-ITEM-04-012-AF` 已交付 Application `bindSessionDirectoryListPagesV1`。一次 bind 必须调用 012-AD 与 012-AE。不重写 012-M/R。无 nextCursor。不 HMAC。不调 Port.list。
 
 - **Surface：** Application `bindSessionDirectoryListPagesV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, entries}` → `{ listFirstPage, listContinuation }`。
