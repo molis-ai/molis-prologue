@@ -26,6 +26,7 @@
 | 2D | [WO-ITEM-09-002-D](./work-orders/WO-ITEM-09-002-D.md) | `ready` | `done` |
 | 2E | [WO-ITEM-09-002-E](./work-orders/WO-ITEM-09-002-E.md) | `ready` | `done` |
 | 2F | [WO-ITEM-09-002-F](./work-orders/WO-ITEM-09-002-F.md) | `ready` | `done` |
+| 2G | [WO-ITEM-09-002-G](./work-orders/WO-ITEM-09-002-G.md) | `ready` | `done` |
 | 3 | [WO-ITEM-09-003](./work-orders/WO-ITEM-09-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-09-004](./work-orders/WO-ITEM-09-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-09-005](./work-orders/WO-ITEM-09-005.md) | `incomplete` | `blocked` |
@@ -58,3 +59,5 @@
 `WO-ITEM-09-002-E` 已 `ready / done / accepted`：Domain `prepareBoardReplaceDependenciesV1`。replace-dependencies 六键闭集，自依赖/重复 id 发 `DEPENDENCY_INVALID`。不 persist。不发明 fingerprint tag。不调用 001-D。不发 `BOARD_CYCLE`。focused 8/8，002-D 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-017` / `CTR-ITEM-09-018`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
 
 `WO-ITEM-09-002-F` 已 `ready / done / accepted`：Domain `prepareBoardStartNodeV1`。start-node 七键闭集。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-E 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-018` / `CTR-ITEM-09-019`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+
+`WO-ITEM-09-002-G` 已 `ready / done / accepted`：Domain `prepareBoardCompleteNodeV1`。complete-node 七键闭集；`resultRefs` 0..32，重复 id 发 `DEPENDENCY_INVALID`。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-F 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-019` / `CTR-ITEM-09-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
