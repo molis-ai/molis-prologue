@@ -1441,10 +1441,22 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 - **Surface：** `packages/sdk/src/model/application/usage-receipt-store.ts#bindUsageReceiptStoreV1`；`packages/sdk/src/model/ports/usage-repository.ts` 的 `{persist,get}` 类型。无 public export。
 - **输入 / 输出：** `{schemaVersion, store, owner}` → `{ persist, get }`。persist `{schemaVersion, receipt, idempotencyKey}` → frozen `UsageReceiptV1`。get `{schemaVersion, ref}` → frozen `UsageReceiptV1`。
 - **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。013-C encode 失败原样 `MODEL_INPUT_INVALID`。013-C decode 失败原样 `STORAGE_CORRUPT`。same Attempt 不同 `receiptDigest` = `IDEMPOTENCY_CONFLICT`。get miss = `USAGE_UNAVAILABLE`。不得在本切片映射 `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** focused `FX-ITEM-03-046`。测试注入 `createAtomicStoreKernel`。013-A / 013-B / 013-C 回归。后继 commit-usage / terminal。不得当 ledger / settle 已通。
+- **Mock / 消费方：** focused `FX-ITEM-03-046`。测试注入 `createAtomicStoreKernel`。013-A / 013-B / 013-C 回归。后继 [`013-E`](./work-orders/WO-ITEM-03-013-E.md) commit Application / terminal。不得当 ledger / settle 已通。
 - **版本：** `1`。改 kind/codec/`expectedRevision=0`、digest 冲突规则、加 list、标 013 ready 为 breaking。
 
 不得占用 `FX-ITEM-03-008` / `044` / `045`。
+
+### CTR-ITEM-03-055 Usage commit Application（013-E）
+
+`WO-ITEM-03-013-E` 只拥有 Application `bindUsageReceiptCommitV1`。必须调用已验收 `bindUsageReceiptStoreV1` 与 `prepareUsageReceiptV1`。commit 先 prepare source 再 persist。不写 Host。无 list。不 settle。不读 Clock Port / current Model / Tokenizer。不接线 terminal / 008 pricing。
+
+- **Surface：** `packages/sdk/src/model/application/commit-usage.ts#bindUsageReceiptCommitV1`。无 public export。无新 Port。
+- **输入 / 输出：** `{schemaVersion, store, owner}` → `{ commit, get }`。commit `{schemaVersion, source, idempotencyKey}` → frozen `UsageReceiptV1`。get `{schemaVersion, ref}` → frozen `UsageReceiptV1`。`source` 对齐 013-B 已冻键。
+- **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。013-B 失败原样 `MODEL_INPUT_INVALID`。013-D persist/get 失败原样。不得在本切片映射 `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-03-047`。测试注入 `createAtomicStoreKernel`。013-A / 013-B / 013-C / 013-D 回归。后继 terminal。不得当 ledger / settle 已通。
+- **版本：** `1`。改 prepare-then-persist 顺序、加 settle / list、标 013 ready 为 breaking。
+
+不得占用 `FX-ITEM-03-008` / `044` / `045` / `046`。
 
 ### CTR-ITEM-03-018 Availability classify（014-A）
 

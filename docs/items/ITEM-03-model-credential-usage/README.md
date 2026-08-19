@@ -77,6 +77,7 @@
 | 17B | [WO-ITEM-03-013-B](./work-orders/WO-ITEM-03-013-B.md) | `ready` | `done` |
 | 17C | [WO-ITEM-03-013-C](./work-orders/WO-ITEM-03-013-C.md) | `ready` | `done` |
 | 17D | [WO-ITEM-03-013-D](./work-orders/WO-ITEM-03-013-D.md) | `ready` | `done` |
+| 17E | [WO-ITEM-03-013-E](./work-orders/WO-ITEM-03-013-E.md) | `ready` | `ready` |
 | 18 | [WO-ITEM-03-014](./work-orders/WO-ITEM-03-014.md) | `incomplete` | `blocked` |
 | 18A | [WO-ITEM-03-014-A](./work-orders/WO-ITEM-03-014-A.md) | `ready` | `done` |
 | 19 | [WO-ITEM-03-015](./work-orders/WO-ITEM-03-015.md) | `incomplete` | `blocked` |
@@ -205,6 +206,8 @@
 `WO-ITEM-03-013-C` 已 `ready / done / accepted`：Domain `encodeUsageCostStoredRecordV1` / `decodeUsageCostStoredRecordV1`。estimated `amountMicros` bigint ↔ canonical unsigned decimal；unknown 恒 `null`；畸形 stored = `STORAGE_CORRUPT`。I/O=0。focused 18/18，013-A 12/12，013-B 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-045` / `CTR-ITEM-03-053`。独立复核 ACCEPT，Blocker/P1=`0/0`。不写 AtomicStore / `appendOnce` / terminal / Clock。不得把 013 / 010 / 012 整页标 ready。
 
 `WO-ITEM-03-013-D` 已 `ready / done / accepted`：Application `bindUsageReceiptStoreV1` persist/get。caller 给已冻 013-B `UsageReceiptV1`；persist 先 013-C encode cost 再 AtomicStore CAS `expectedRevision=0`；get decode 后再交 `UsageReceiptV1`。same digest replay 原值；same Attempt 不同 digest = `IDEMPOTENCY_CONFLICT`。测试注入 `createAtomicStoreKernel`。focused 10/10，013-C/B/A 回归 43/43，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-046` / `CTR-ITEM-03-054`。独立复核 ACCEPT，Blocker/P1=`0/0`。不写 Host。无 list / update / delete。不接线 terminal / Clock / 008 pricing。不得占用 `FX-ITEM-03-008` / `044` / `045`。不得把 013 / 010 / 012 整页标 ready。
+
+`WO-ITEM-03-013-E` 已冻 `ready / ready`：Application `bindUsageReceiptCommitV1`。source（013-B 已冻键）→ `prepareUsageReceiptV1` → 013-D persist；成功可用 013-D get 读回。不 settle。不读 Clock Port / current Model / Tokenizer。fixture `FX-ITEM-03-047` / `CTR-ITEM-03-055`。不得占用 `FX-ITEM-03-008` / `044` / `045` / `046`。不得把 013 / 010 / 012 整页标 ready。
 
 `WO-ITEM-03-014` 已完成P0 Model availability逐任务审计并写出configuration-readiness边界、closed五态/reason/digest、单raw-page bounded parallel、Clock/cursor/error优先级、restart/race矩阵、exact 42-case FX-010与focused命令，但仍为 `incomplete / blocked`：WO008没有无session/无bundle的readiness source，CTR-ITEM-06-006没有零lease/callback的read-only attachment inspect，CTR-007的open reason/P1 diagnostic/states cursor binding与Plan四文件/Clock/focused gate尚未收敛。不得用resolution/attachment lease探活、创建availability cache/第二cursor/registry、执行network diagnostic或把unknown/last-known-good当ready。
 

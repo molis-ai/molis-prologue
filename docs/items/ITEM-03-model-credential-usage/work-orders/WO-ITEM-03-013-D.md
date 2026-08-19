@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindUsageReceiptStoreV1`：persist/get。**不覆盖** terminal CAS、Clock、008 pricing、Tokenizer、013 整页、FX-008 64 cases |
 | 已完成前置 | `WO-ITEM-03-013-A` / `013-B` / `013-C` `done/accepted`。ITEM-02 `AtomicStorePort` / `createAtomicStoreKernel` accepted |
-| 直接后继 | leftover：terminal CAS / `usageReceiptRefs` / Clock / 008 pricing / Tokenizer。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-03-013-E`](./WO-ITEM-03-013-E.md) Usage commit Application（`ready/ready`）。terminal CAS / Clock / 008 pricing / Tokenizer 仍 leftover。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 013 §4.2 append-once + 013-C codec + 009-D factory 捕获 + 10-004-A AtomicStore CAS；vendor copy=`0` |
 
 ## 0. Blockers
@@ -75,7 +75,7 @@ ITEM-03 独占 `model/**` 与 `test/item-03/**`。Application 只许 kernel / �
 → get：AtomicStore get → decodeUsageCostStoredRecordV1 → frozen UsageReceiptV1
 ```
 
-后继 commit-usage / terminal binding 才消费 persist 结果。本刀调用链止于 repository persist/get。
+后继 [`013-E`](./WO-ITEM-03-013-E.md) commit Application / terminal binding 才消费 persist 结果。本刀调用链止于 repository persist/get。
 
 ### 3.1 只读 accepted source
 
@@ -140,7 +140,7 @@ persist 的 `receipt` 必须是普通对象 closed-copy，键恰好 013 §4.1：
 
 **稳定错误：** 形状/extra-key/非法 receipt/key/ref = `MODEL_INPUT_INVALID`。013-C encode 失败原样 `MODEL_INPUT_INVALID`。013-C decode 失败原样 `STORAGE_CORRUPT`。same Attempt 不同 `receiptDigest` = `IDEMPOTENCY_CONFLICT`（旧行不变）。get miss / 外 owner miss / Store 不可用 = `USAGE_UNAVAILABLE`。不得在本切片发明 `USAGE_INVALID` / `RECONCILIATION_REQUIRED` 映射。
 
-**Mock / 消费方：** focused `FX-ITEM-03-046`。测试注入 `createAtomicStoreKernel`。013-C / 013-B / 013-A 回归。后继 commit-usage / terminal。不得当 ledger / settle / Budget 已通。无 Host 声称。
+**Mock / 消费方：** focused `FX-ITEM-03-046`。测试注入 `createAtomicStoreKernel`。013-C / 013-B / 013-A 回归。后继 [`013-E`](./WO-ITEM-03-013-E.md) commit Application / terminal。不得当 ledger / settle / Budget 已通。无 Host 声称。
 
 **版本：** schema `1`。改 kind/codec/`expectedRevision=0`、digest 冲突规则、加 list、标 013 ready 为 breaking。
 
