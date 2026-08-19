@@ -2039,6 +2039,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-107`。不得当 listDirectory / HMAC / 012-A 整页已通。
 - **版本：** `1`。加 HMAC / 自算 queryDigest / 标 012-A ready 为 breaking。
 
+### CTR-ITEM-04-098 Session directory list pages kit（012-AF）
+
+`WO-ITEM-04-012-AF` 冻结 Application `bindSessionDirectoryListPagesV1`。一次 bind 必须调用 012-AD 与 012-AE。不重写 012-M/R。无 nextCursor。不 HMAC。不调 Port.list。
+
+- **Surface：** Application `bindSessionDirectoryListPagesV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion, entries}` → `{ listFirstPage, listContinuation }`。
+- **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-108`。不得当 listDirectory / HMAC / 012-A 整页已通。
+- **版本：** `1`。重写 012-M/R / 加 HMAC / 标 012-A ready 为 breaking。
+
 ### CTR-ITEM-04-094 Session directory owner / runtimeIdentity 绑定（012-AB）
 
 `WO-ITEM-04-012-AB` 已验收 Application `bindSessionDirectoryOwnerBoundGetV1`。捕获 RuntimeIdentity，在 012-W 观察上比较 `session.ownerNamespaceDigest`。foreign 与 miss 同形 `SESSION_NOT_FOUND`。不只包 012-X。无 list。不 HMAC。

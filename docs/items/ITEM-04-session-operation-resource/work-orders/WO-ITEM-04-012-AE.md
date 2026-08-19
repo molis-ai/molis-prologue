@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryListContinuationV1`。**不覆盖** nextCursor / HMAC / Port.list / 012-A 整页 |
 | 已完成前置 | 012-R continuation Domain；012-AD 首页 Application 姿势 |
-| 直接后继 | nextCursor / HMAC。012-A / 012-B / 011 仍 blocked |
+| 直接后继 | [`012-AF`](./WO-ITEM-04-012-AF.md) list pages kit。HMAC / Port.list 仍 blocked。012-A / 012-B / 011 仍 blocked |
 | 迁移分类 | `适配复用` 012-A §4.3 + 012-AD 捕获姿势；vendor copy=`0` |
 
 ## 0. Blockers
