@@ -549,7 +549,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-057 MockHitlKit 组合（006-C）
 
-`WO-ITEM-10-006-C` 冻结 testing `bindMockHitlKitV1`。一次 bind 必须调用 006-A 与 006-B，方法引用二者输出，不重写 persist/respond。不 pair。不 list。
+`WO-ITEM-10-006-C` 已验收 testing `bindMockHitlKitV1`。一次 bind 必须调用 006-A 与 006-B，方法引用二者输出，不重写 persist/respond。不 pair。不 list。
 
 - **Surface：** `packages/sdk/src/testing/mock-hitl-kit.ts#bindMockHitlKitV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, store}` → `{ persistPrepared, getPrepared, persistOpen, getOpen, respondOrdinary, getRecord }`。

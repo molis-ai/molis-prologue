@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-034",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "bind-ok",
+      "operation": "bind-ok",
+      "input": {
+        "prepare": {
+          "schemaVersion": 1,
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "capability": { "kind": "tool", "operation": "invoke" },
+          "implementationRef": { "kind": "tool", "id": "impl-1", "revision": 1 },
+          "effectClass": "safe_read",
+          "canonicalInput": { "k": "v" },
+          "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "snap-1", "revision": 1 },
+          "idempotencyKey": "prepare-1"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "idempotencyKey": "persist-1",
+        "record": {
+          "schemaVersion": 1,
+          "ref": { "kind": "pending", "id": "pending-text", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "state": "open",
+          "kind": "text",
+          "safePromptSummary": "ask text",
+          "expiresAt": "2026-08-13T00:00:00.000Z",
+          "textMaxUtf8Bytes": 64
+        },
+        "pendingIdempotencyKey": "pending-1"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "respond-ok",
+      "operation": "respond-ok",
+      "input": {
+        "record": {
+          "schemaVersion": 1,
+          "ref": { "kind": "pending", "id": "pending-text", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "state": "open",
+          "kind": "text",
+          "safePromptSummary": "ask text",
+          "expiresAt": "2026-08-13T00:00:00.000Z",
+          "textMaxUtf8Bytes": 64
+        },
+        "pendingIdempotencyKey": "pending-1",
+        "command": {
+          "kind": "respond",
+          "pendingRef": { "kind": "pending", "id": "pending-text", "revision": 1 },
+          "response": { "kind": "text", "text": "hello" }
+        },
+        "respondIdempotencyKey": "respond-1"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "bind",
+      "input": { "schemaVersion": 1, "list": true },
+      "expected": { "status": "error", "code": "RUNTIME_OPTIONS_INVALID" }
+    },
+    {
+      "id": "bad-store",
+      "operation": "bind",
+      "input": { "schemaVersion": 1, "store": { "get": true } },
+      "expected": { "status": "error", "code": "RUNTIME_OPTIONS_INVALID" }
+    },
+    {
+      "id": "bind-capture",
+      "operation": "bind-capture",
+      "input": {
+        "prepare": {
+          "schemaVersion": 1,
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "capability": { "kind": "tool", "operation": "invoke" },
+          "implementationRef": { "kind": "tool", "id": "impl-1", "revision": 1 },
+          "effectClass": "safe_read",
+          "canonicalInput": { "k": "v" },
+          "permissionSnapshotRef": { "kind": "permission-snapshot", "id": "snap-1", "revision": 1 },
+          "idempotencyKey": "prepare-1"
+        },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "idempotencyKey": "persist-1",
+        "record": {
+          "schemaVersion": 1,
+          "ref": { "kind": "pending", "id": "pending-text", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "state": "open",
+          "kind": "text",
+          "safePromptSummary": "ask text",
+          "expiresAt": "2026-08-13T00:00:00.000Z",
+          "textMaxUtf8Bytes": 64
+        },
+        "pendingIdempotencyKey": "pending-1"
+      },
+      "expected": { "status": "ok" }
+    }
+  ]
+}

@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-10-006-A`](./WO-ITEM-10-006-A.md) 已交付 MockEffectLedger persist/get。独立切片 [`WO-ITEM-10-006-B`](./WO-ITEM-10-006-B.md) 已交付 MockHitlController 普通 Pending。独立切片 [`WO-ITEM-10-006-C`](./WO-ITEM-10-006-C.md) 已冻 ledger+controller kit。pair / list / contract suite 仍开。不得把本页标 ready。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-10-006-A`](./WO-ITEM-10-006-A.md) 已交付 MockEffectLedger persist/get。独立切片 [`WO-ITEM-10-006-B`](./WO-ITEM-10-006-B.md) 已交付 MockHitlController 普通 Pending。独立切片 [`WO-ITEM-10-006-C`](./WO-ITEM-10-006-C.md) 已交付 ledger+controller kit。pair / list / contract suite 仍开。不得把本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-006` 切片 `10-006-C` / `CTR-ITEM-10-057` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | testing `bindMockHitlKitV1`。**不覆盖** pair / list / 10-006 整页 |
 | 已完成前置 | 006-A ledger mock；006-B controller mock |
@@ -22,6 +22,8 @@
 | `03` 12-005 / Host execute | **out of scope** |
 
 本页关闭 ACT-006 的 **kit factory**半边。不把 10-006 标 ready。
+
+**实现验收事实。** focused `8/8`；006-A 回归 `9/9`；006-B 回归 `9/9`；合计 `26/26`；isolated tsc 0；`ARCHITECTURE_VALID`。一次 bind 得到冻结 `{ persistPrepared, getPrepared, persistOpen, getOpen, respondOrdinary, getRecord }`；方法引用 006-A / 006-B，源含 `bindMockEffectLedgerV1` 与 `bindMockHitlControllerV1`，不含 `persistPreparedEffectV1` / `persistOpenPendingV1` / `persistOrdinaryPendingRespondV1` / `proposePendingTransitionV1`，也不二次 `Function.prototype.bind`。bind-ok 与单独 006-A persistPrepared+getPrepared、单独 006-B persistOpen+getOpen 相等；respond-ok after 与单独 006-B 相等；根 `list` / 无 `commit`=`RUNTIME_OPTIONS_INVALID`；bind 后改原 `store.commit` 仍走已捕获实现。无 pair / list / Grant / `Date.now`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 `incomplete/blocked`。独立复核未跑。
 
 ## 1. 功能与目标
 
@@ -119,8 +121,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 一次 bind 得到 ledger 两方法 + controller 四方法；不重写 006-A/B
-- [ ] 10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked
+- [x] 一次 bind 得到 ledger 两方法 + controller 四方法；不重写 006-A/B
+- [x] 10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 8/8；006-A 回归 9/9；006-B 回归 9/9；合计 26/26；allowlist tsc 0；`ARCHITECTURE_VALID`。只组合 006-A/B，不重写 persist/respond。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -128,6 +132,6 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready / ready`。10-006 仍 blocked。
-2. 写 testing factory + `FX-ITEM-10-034` + focused。
-3. 跑 §7。不得改 roadmap。不得 commit。
+1. 页首已 `ready / done`。10-006 仍 blocked。
+2. testing factory + `FX-ITEM-10-034` + focused 已交付。
+3. §7 已跑绿。不得改 roadmap。不得 commit。
