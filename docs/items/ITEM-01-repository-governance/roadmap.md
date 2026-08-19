@@ -15,7 +15,7 @@
 
 | 事实 | 唯一 owner |
 |---|---|
-| 产品范围、优先级、需求 ID | [`product/requirements.md`](../../product/requirements.md)；当前 §5 为 303 个唯一需求 ID（P0 208 / P1 84 / P2 11） |
+| 产品范围、优先级、需求 ID | [`product/requirements.md`](../../product/requirements.md)；当前 §5 为 303 个唯一需求 ID（P0 208 / P1 84 / P2 11）；D-24 的 Marketing Research Integration Profile 只组合现有能力，不新增 ID |
 | Runtime 1.0 exact Core Profile | [`core-release-profile.yaml`](./core-release-profile.yaml)；D-15/D-22 已确认，当前 123-ID profile 为 `frozen`；不得自行改变需求优先级 |
 | 架构边界、调用链、不变量 | [`product/architecture.md`](../../product/architecture.md) |
 | Item、依赖、里程碑、状态、阻塞和完成情况 | 本文件 |
@@ -35,7 +35,7 @@
 
 | 里程碑 | 开发者闭环 | 核心 Item | 状态 | 退出门 |
 |---|---|---|---|---|
-| M0 需求与关键决策冻结 | 能清楚回答做什么、不做什么、安全和发布承诺 | 全局 | `completed_design` | D-01～D-23 已确认并写回；303 functional IDs / P0 208 / P1 84 / P2 11 冻结 |
+| M0 需求与关键决策冻结 | 能清楚回答做什么、不做什么、安全和发布承诺 | 全局 | `completed_design` | D-01～D-24 已确认并写回；303 functional IDs / P0 208 / P1 84 / P2 11 冻结；D-24 为组合现有能力的 Integration Profile，不扩范围计数 |
 | M1 架构与可执行基线 | 能按 Item 找到 Contract、Behavior、Work Order、路径和验收命令 | 01/36 | `completed_design` | architecture/roadmap、36 个 Item 三文件、Markdown Work Order、Core/Full profiles、来源/许可清单、AGENTS 与直接文档审计同一 fixed point |
 | M2 安全模型调用纵切 | 独立 App 安全保存凭据和产品数据，并得到可恢复 typed result | 02～06、24、27 基础 | `planned` | Host handshake、Credential、Model、Session/Operation/Resource、AppData、Function、Mock/clean consumer + `OBS-M2` 直接验证通过 |
 | M3 安全 Agent 纵切 | 在授权根内读改文件/跑命令，审批、崩溃与对账语义成立 | 07、08、10、12～14、16 core | `planned` | 安全 evaluator、before-mutation checkpoint 整批 preflight 和 Host enforcement 先于写/命令；M3 只闭合 broker + 本纵切所需 system Tool 子集（含 ask/file/command/`invoke-skill` 薄 target），完整系统 Tool 集留 M5/M8；minimal-agent + `OBS-M3` 通过 |
@@ -103,6 +103,7 @@
 | `AC-28` UI-control strategy / capability | ITEM-31：统一 Browser/Desktop facade、state/error/effect/Mock parity | ITEM-01 strategy registry 与 ITEM-14 Tool broker只装配/委托；ITEM-26 仅 P2 remote adapter | `CTR-ITEM-31-001/006` + `BEH-ITEM-31-001/010` + ACT-ITEM-31-001/006；P2 remote evidence 不阻塞 P0 local |
 | `AC-29` Quick App `standard` preset | ITEM-01：preset、starter、composition/capability truth | ITEM-31 只是可选 ui-control capability target；不是 AC owner，ITEM-30 只提供迁移 consumer evidence | `CTR-ITEM-01-006/010` + `BEH-ITEM-01-013/017` + ACT-ITEM-01-010/015；任何领域 Item 不得重建 preset/template |
 | `G9` Flyleaf-shaped local-first conformance | ITEM-27：只拥有 build/test harness、synthetic fixture 与 conformance receipt | ITEM-01 仍是 `flyleaf-shaped-adapter` starter/template/capability truth 唯一 owner；其他 Item 只提供 exact public refs | `CTR-ITEM-27-013` + `BEH-ITEM-27-013` + `ACT-ITEM-27-011`；不扩大 Runtime facade，真实 Flyleaf cutover/Tauri evidence 仍归 ITEM-30 |
+| Flyleaf `MR-001` Marketing Research 三层纵切 | App owner=Founder Lab；跨仓协调=Flyleaf MR-001；Prologue 不拥有 App 对象或 UI | ITEM-04/08/10/12/14/24/25/29/35 只按既有 Contract 提供 Session/Run、Harness、Policy、Tool、Receipt、Recovery 与 ResultResource 能力；SEL 为外部证据能力 | 不新增 Prologue Item / requirement ID / hard edge；不改变现有状态或 W0～W11；只有真实纵切暴露现有 Contract 缺口时，才由对应 owner 另立 WO |
 
 ## 4. Critical path
 
@@ -152,7 +153,7 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 
 ## 5. 已冻结决策
 
-一骏于 2026-08-08 确认 D-01～D-22 全部采用推荐值。下表是机器重签使用的唯一 decision row；所有行都必须保持 `**已确认**` 前缀。改变结论时先进入 requirement/contract review，不能由`执行者` 改写。
+一骏于 2026-08-08 确认 D-01～D-22 全部采用推荐值，2026-08-11 确认 D-23，2026-08-16 确认 D-24。下表是机器重签使用的唯一 decision row；所有行都必须保持 `**已确认**` 前缀。改变结论时先进入 requirement/contract review，不能由`执行者` 改写。
 
 | 决策 | 问题 | 已确认结论 | 影响 / 实现门 |
 |---|---|---|---|
@@ -179,6 +180,7 @@ P2  26 only after its exact local contracts; never a P0 predecessor
 | D-21 | R59～R70、R75～R115 requirement 分级 | **已确认**：整包采用 §6.1 exact R-ID split；运行正确性/fail-closed 进 P0，扩展正向实现进 P1，实时媒体 P2，纯纠错不建第二需求 | 01～32（exact owner 见 §6.1） |
 | D-22 | Runtime 1.0 Core 的 123-ID exact candidate 是否冻结 | **已确认**：冻结 `core-release-profile.yaml` 当前 123 IDs；其余 P0 留 M9 Full Matrix；启用模块仍需完整代码与测试检查 | 01/07～09/14/17/18/20/25/29/31/M8 |
 | D-23 | 是否保留旧 trace/evidence/dispatch/artifact/模型绑定治理体系 | **已确认**：正式退休；不恢复旧 manifest/schema/compiler。需求、测试、Git/CI、消费者迁移审计与普通代码审查继续保留，治理门直接读取这些当前事实 | 01/24/30；旧独立治理文件不得成为前置 |
+| D-24 | Flyleaf / Founder Lab / SEL 三层纵切与首个外部 Runtime 怎么落 | **已确认**：保留 Prologue 原生 Runtime；首个外部 adapter 从 Claude Code / Grok 中选择，DSH 不进入当前计划；Marketing Research 由 Flyleaf MR-001 跨仓协调；逐项 capability preflight fail closed | 不新增 Prologue Item / ID / hard edge；不改变 W0～W11；真实缺口由现有 owner 另立 WO |
 
 ### 5.1 D-14 ContextSource Work Order 迁移映射
 

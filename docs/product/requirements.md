@@ -3,10 +3,10 @@
 | 字段 | 内容 |
 |------|------|
 | 项目名 | Prologue |
-| 文档版本 | **v1.10**（D-01～D-23 全部确认；Runtime Core / Full Matrix 双 Gate 冻结） |
+| 文档版本 | **v1.11**（D-01～D-24 全部确认；Runtime Core / Full Matrix 双 Gate 冻结） |
 | 状态 | 完整需求（背景 / 范围 / 能力矩阵 / 管理与执行指定 / 端到端对照 / 验收 / 里程碑） |
-| 日期 | 2026-08-11 |
-| 最近修订 | 2026-08-11：确认 D-23，正式退休旧 trace/evidence/dispatch/artifact/模型绑定治理体系；保留功能需求、测试、Git/CI 与消费者迁移检查，并将当前范围统一为 36 Items、303 functional IDs（P0 208 / P1 84 / P2 11）。此前 2026-08-10：纳入 **M-11** / **ITEM-33**；**MEM-04b** / **ITEM-34**；**SCEN-01～08** / **ITEM-35** |
+| 日期 | 2026-08-16 |
+| 最近修订 | 2026-08-16：确认 D-24，登记 Founder Lab Marketing Research 三层纵切、逐项 capability preflight 和 Claude Code / Grok 首个外部适配方向；不新增 functional ID，不改变 36 Items、303 IDs、优先级或 critical path。此前 2026-08-11：确认 D-23 并退休旧治理体系 |
 | 参考源码 | `/Users/yijunwang/code/adeptify`（主基线）、`/Users/yijunwang/code/reference/{pi,qm}`、`/Users/yijunwang/reference/CodePilot` |
 | 路径 | `/Users/yijunwang/code/prologue` |
 | 本文定位 | **Prologue 唯一需求真相源**（已合并原 `01-requirements` 与 `02-e2e-capability-comparison`） |
@@ -114,6 +114,7 @@
 | S13 快速新建 AI App | 选择 capability preset → 用 TestKit 开发 → 接 Tauri Host → 保持同一 Contract 切换真实 Provider | App Kit / Testing / Host |
 | S14 数据工作台 | 注册 App-owned DataSource adapter → inspect schema → 执行有界查询 → 结果进 ResultResource → Agent/产品消费 | DataSource / Tool / Resource |
 | S15 跨 Session 协作 | 对精确 recipient 投递 request/handoff → durable receipt → accept/reject/respond → TaskBoard 投影同一事实 | Session Delivery / TaskBoard |
+| S16 Marketing Research 集成参考 | Founder Lab 提供 Direction / Idea 与业务规则 → Research Harness 规划证据目标并在需要时调用 SEL → 返回有界 ResultResource / Evidence refs → App 形成 Claim / Research Result；Flyleaf 负责交互与恢复 | Agent / Scenario Pack / Tool / Resource / Recovery；产品对象与 UI 归 App / Flyleaf |
 
 ---
 
@@ -403,6 +404,8 @@
 
 与 PL-01：纯内容 Plugin 仍可独立安装；**场景包**是更高层组合（可引用或内嵌 contribution）。与 R-10：策略实现与 registry 归 composition；场景包只 **选用** profile/slot refs。与 **Plan**：引擎已有 `mode=plan` / Exit Plan / Board 规划；场景包只做 **谁规划、怎么拆、默认是否 plan-first**。
 
+首个已确认的跨产品 Integration Profile 是 **Founder Lab Marketing Research**。它只组合现有能力，不新增需求 ID：Founder Lab 拥有 Direction / IdeaVersion / MvpScopeVersion / Claim / Evidence / Research Result / Decision；Research Harness 拥有研究拆解、证据目标、预算、停止条件和综合；需要公网证据时通过窄 Port 调用 SEL；Flyleaf 拥有 Workspace、上下文授权、审阅、修改、撤回和恢复。Prologue 不保存 App 业务对象，SEL Evidence 也不能自动晋升为 Build / Hold / Drop Decision。协调入口为 `adeptify/flyleaf` 的 `docs/execution/MR-001-marketing-research-three-layer-vertical-slice.md`，当前未排期且不改变 ITEM-35 的既有状态或前置关系。
+
 ### 5.6 统一资源管理 Admin（CRUD，P0 钉死）
 
 > **Character / Skill / Tool / MCP Server / Memory / Artifact / Model** 均提供可脚本化管理面，**无 UI**（§6 端到端对照 GAP-01）。  
@@ -599,7 +602,7 @@ T-21 的 P0 exact Tool ID 集合为：`read-file`、`write-file`、`edit-file`�
 | O-08 | Card 结果协议（引擎事件/schema，无渲染） | P1 | A | Adeptify Card；UI OUT |
 | A-34 | Background agent / 任务队列 / **cron**（可脱离前台） | P1 | N/Q | 对齐 Cursor BG + qm cron/worker；**本地队列优先**；云 VM 仍 P2 |
 | A-37 | **Completion evidence**（完成证据清单） | P1 | A | Adeptify completion-evidence：变更/测试回执可审计，防「口头完成」 |
-| A-38 | **Harness 适配接口**（可插拔执行后端） | P1 | Q | 对齐 qm harness-router；V1 默认自有 loop，接口预留 Pi/Codex 等 |
+| A-38 | **Harness 适配接口**（可插拔执行后端） | P1 | Q | 对齐 qm harness-router；V1 默认自有 loop；首个外部 adapter 从 Claude Code / Grok 中选择，DSH 仅作参考且不进入当前计划 |
 | A-01b | `agentLoopContinue` 式无新 user 续跑 | P0 | P | 对齐 Pi：retry / 已有 toolResult 续转 |
 | M-10b | Provider failover 链可配置 | P1 | N | 显式链，不静默乱跳 |
 | T-15 | 多模态产出 Tool（图/文件生成，可选） | P1 | N | 输入多模态已有；产出可选 |
@@ -1269,6 +1272,7 @@ Host (tauri | headless)
 | UI-control | Browser 与 Desktop/Computer Use 共用一套 P0 Tool/Effect/安全合同，单独 Item 实现 | 产品方 2026-08-05 |
 | D-01～D-22 | 全部采用 `docs/items/ITEM-01-repository-governance/roadmap.md` 推荐值；包括 ContextSource 独立 ITEM-32、Core 123-ID、D-21 exact split、Delivery/Todo 与 Catalog/Skill interop | 一骏 2026-08-08「待决策都按你推荐」 |
 | D-23 治理简化 | 正式退休旧 trace/evidence/dispatch/artifact/模型绑定治理体系；不恢复旧 manifest/schema/compiler。功能需求、测试、Git/CI、消费者迁移检查和普通代码审查继续保留 | 一骏 2026-08-11 |
+| D-24 Flyleaf / Founder Lab / SEL 三层纵切 | Prologue 保留原生 Runtime；首个外部 Runtime 沿用 Claude Code 或 Grok，不安排 DSH；Marketing Research 作为首个三层 Integration Profile；执行前逐项 capability preflight；以 Flyleaf MR-001 记录新增工作但不改变现有 Item、303 IDs、优先级或 critical path | 一骏 2026-08-16 |
 | 端到端对照 / 文档合并 / 二次复扫 | 见 v1.0–v1.1 | 既有 |
 
 ---
@@ -1313,6 +1317,7 @@ Host (tauri | headless)
 | **v1.8-draft** | 2026-08-04 | 将 `HK-07` 拆为 P0 callback/command 与 P1 `HK-07b` http/prompt；将 `MEM-06` 拆为 P0 删除/保留与 P1 `MEM-06b` 版本化导出，使 Requirement、Work Order 与 release gate 保持单一优先级 |
 | **v1.9** | 2026-08-08 | 冻结 D-01～D-22 推荐方案：Runtime Core 123-ID/Full Matrix 双 Gate、D-21 exact priority split、ContextSource 独立 ITEM-32、Delivery/Todo、Catalog/Skill interop、Prologue Dev Skill 时机；293 functional IDs 的优先级与 owner 固定 |
 | **v1.10** | 2026-08-11 | 纳入 ITEM-33～36 并统一 303 functional IDs（P0 208 / P1 84 / P2 11）；D-23 正式退休独立 trace/evidence/dispatch/artifact/模型绑定治理，发布门改为当前文档、代码、自动化测试、Git/CI 与消费者审计的直接检查 |
+| **v1.11** | 2026-08-16 | 确认 D-24：登记 Founder Lab Marketing Research Integration Profile、逐项 capability preflight 和 Claude Code / Grok 首个外部适配方向；无新增 requirement ID / Prologue Item，不改变 36 Items、303 IDs 或 critical path |
 
 ---
 

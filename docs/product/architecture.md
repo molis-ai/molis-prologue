@@ -2,9 +2,9 @@
 
 | 字段 | 内容 |
 |---|---|
-| 状态 | Frozen design baseline；D-01～D-23 已全部确认 |
-| 版本 | v0.7 |
-| 日期 | 2026-08-11 |
+| 状态 | Frozen design baseline；D-01～D-24 已全部确认 |
+| 版本 | v0.8 |
+| 日期 | 2026-08-16 |
 | 设计目标 | 替换并优化 Adeptify SDK；同时成为独立第三方 App 可嵌入的无 UI Runtime |
 | 产品范围 | [`requirements.md`](./requirements.md) |
 | 交付控制 | [`ITEM-01 roadmap.md`](../items/ITEM-01-repository-governance/roadmap.md) |
@@ -25,6 +25,7 @@ Prologue 采用“一个公开 SDK facade + 领域内部分层 + 原生 Host 强
 - Runtime 1.0 用 exact Core Profile 先闭合安全内核与编码 Agent 内核；完整 P0 能力矩阵另由 M9 闭合，两套 Gate 都直接读取当前文档、代码、自动化测试与 CI/消费者审计，不生成独立 trace/evidence manifest。
 - 执行流程由可版本化 strategy slots 组成，SDK 内置 `standard` 预设；Effect/Policy/Host/Operation-Attempt/`Pending`/单写 owner/`system-tooling` 是硬边界，不是策略槽。
 - Browser 与 Desktop/Computer Use 作为 P0 UI-control 系统 Tool 下沉，共用 observe/action/receipt 合同和同一 Effect 链；用户界面、编辑器和远程执行位置仍归 App/Host adapter。
+- Prologue 只负责“AI 怎么干活”：原生 Runtime、安全、执行事实、Harness 与外部 adapter；App Plugin 拥有产品对象和唯一写入，Flyleaf 拥有用户理解、直接操作、审阅和恢复这些工作的应用交互 Runtime。三者不共享业务状态机。
 
 ## 2. 系统上下文与信任边界
 
@@ -326,6 +327,29 @@ Subagent 获得独立上下文、TaskBoard assignment、精确 Character/model�
 TaskBoard 可以携带 `GoalSpec{outcome,constraints,verification}`，但不创建 Goal repository/ref/state machine。所有 required Task 终态后进入 goal verification；未满足且仍有预算时，通过同一 Board mutation 追加 Task，否则进入 blocked/`Pending`/终态。`waitAny/waitAll` 仅组合 ITEM-04 canonical cursor，最多 8 targets，`timeoutMs=0` 返回当前快照；waitAll 只循环 waitAny，“终态”不等于“正确”。
 
 Refinement 有两层：P0 `off|on` 开关默认 on，仅在同 Run 内用 outputSchema/validator 执行 `standard` verification；P1 detached/full workflow 才启动隔离 reviewer、有界循环与修复回投。P1 流程使用终止前可 block 的 finalize hook，不改写已终态的 SubagentStop 事实。
+
+### 8.1 Marketing Research Integration Profile（跨仓引用，不改变 critical path）
+
+首个已确认的三层产品纵切由 `adeptify/flyleaf` 的 `MR-001` 协调：
+
+```text
+Flyleaf App Interaction Runtime
+↕ controlled context / review / recovery
+Founder Lab / Alchemist
+↕ typed Invocation / ResultResource refs
+Prologue Research Harness
+↕ SearchEvidencePort（只在需要外部证据时）
+SEL
+```
+
+- Founder Lab 唯一拥有 Direction、IdeaVersion、MvpScopeVersion、Claim、Evidence、Research Result 与后续 Decision；Prologue 不把这些类型放进 Domain 或 AppData 公共模型。
+- Research Harness 拆解研究问题、Evidence Targets、反方检查、预算和停止条件；它返回候选结构化结果或 ResultResource refs，不直接写 Founder Lab。
+- SEL 负责搜索、来源、去重、Evidence Map、Gap、预算和 checkpoint；它不是每个 Research Run 的强制依赖，也不形成 Build / Hold / Drop Decision。
+- Flyleaf 负责受控上下文、运行状态、来源阅读、Claim/Evidence 对照、批注、修改、部分接受、撤回和恢复；不读取 Prologue internal 或 Founder Lab 私有数据库。
+- 每次 Invocation 在 dispatch 前执行逐项 capability preflight。Receipt 至少记录 requested/effective runtime、provider、adapter、model，以及每项能力的 native/emulated/unavailable/undetermined 状态、替换或拒绝原因、允许的 Effect 和必须返回的 evidence。
+- 正式写回、Artifact 晋升或 Delivery 所需能力不满足时 fail closed；UI 由 Flyleaf 说明原因和可操作选择。不能暗换 Runtime，也不能把 emulated 输出冒充正式交付。
+
+这个 Profile 只引用现有 ITEM-04/08/10/12/14/24/25/29/35 等 owner，不创建第二 Runtime、第二 Ledger 或第二 App writer；当前不新增 Prologue Item，不改变任何 Item 状态、依赖或实施波次。
 
 ## 9. 副作用、审批与恢复
 
@@ -736,7 +760,7 @@ Nexus 的处理单位是 capability，不是目录。每项先固定源码、tes
 
 ## 17. 已冻结决策
 
-以下 D-01～D-22 已由一骏于 2026-08-08 统一确认“按推荐”，D-23 于 2026-08-11 确认。改变任一项必须先更新 requirements、受影响 Item Contract/Behavior、roadmap 与 Work Order，不得由`执行者` 临场解释。
+以下 D-01～D-22 已由一骏于 2026-08-08 统一确认“按推荐”，D-23 于 2026-08-11 确认，D-24 于 2026-08-16 确认。改变任一项必须先更新 requirements、受影响 Item Contract/Behavior、roadmap 与 Work Order，不得由`执行者` 临场解释。
 
 | ID | 问题 | 已确认结论 |
 |---|---|---|
@@ -763,3 +787,4 @@ Nexus 的处理单位是 capability，不是目录。每项先固定源码、tes
 | D-21 | Review 新增安全/容量/可移植性原子要求 | **已确认**：采用 SSOT §6.1 exact R-ID split；不得由`执行者`重新分级 |
 | D-22 | Runtime 1.0 Core exact candidate | **已确认**：冻结 `core-release-profile.yaml` 当前 123 IDs；其余 P0 留在 M9 Full Matrix，启用模块仍需完整代码与测试检查 |
 | D-23 | 旧治理体系 | **已确认**：退休独立 trace/evidence/dispatch/artifact/模型绑定治理，不恢复旧 manifest/schema/compiler；需求、代码、测试、Git/CI、消费者迁移检查与普通代码审查继续作为直接事实 |
+| D-24 | Flyleaf / Founder Lab / SEL 三层纵切与首个外部 Runtime | **已确认**：Prologue 保留原生 Runtime；首个外部 adapter 从 Claude Code / Grok 中选择，DSH 不进入当前计划；Marketing Research 为首个三层 Integration Profile；逐项 capability preflight fail closed；新增工作由 Flyleaf MR-001 协调且不改变 Prologue critical path |
