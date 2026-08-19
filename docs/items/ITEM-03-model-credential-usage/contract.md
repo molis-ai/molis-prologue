@@ -1448,7 +1448,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 ### CTR-ITEM-03-056 Budget 只见 terminal Usage refs（013-G）
 
-`WO-ITEM-03-013-G` 已冻 Domain `selectBudgetVisibleUsageReceiptsV1`：闭集三键，候选 ∩ terminal `usage-receipt` rev `1`，保持候选序。空 terminal → `[]`。不查 Store。不写 ledger。
+`WO-ITEM-03-013-G` 已交付 Domain `selectBudgetVisibleUsageReceiptsV1`：闭集三键，候选 ∩ terminal `usage-receipt` rev `1`，保持候选序。空 terminal → `[]`。不查 Store。不写 ledger。
 
 - **Surface：** `packages/sdk/src/model/domain/usage-budget-visibility.ts#selectBudgetVisibleUsageReceiptsV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, candidateRefs, terminalUsageReceiptRefs}` → 冻结交集数组。

@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-013` 切片 `03-013-G` / `CTR-ITEM-03-056` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + commit 10/10 + identity 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `selectBudgetVisibleUsageReceiptsV1`。**不覆盖** Budget ledger、reserve/settle、list Port、013 persist、017 整页 |
 | 已完成前置 | `WO-ITEM-03-013-B` / `013-E` / `WO-ITEM-04-004-AS` `done/accepted`。013 leftover 否决 `013-F`；`BLOCK-03-013-11` 点名 orphan 对 Budget 不可见 |
@@ -139,10 +140,10 @@ git diff --check -- packages/sdk/src/model/domain/usage-budget-visibility.ts pac
 
 ### Definition of Done
 
-- [ ] 空+空与一对可见成功；orphan / extra-key / accessor / `-0` / `revision≠1` / 长度 65 = `MODEL_INPUT_INVALID` 或空输出（orphan）
-- [ ] 不改 `usage.ts` / store / commit；不 import `session/**`
-- [ ] 013 / 017 / 010 / 012 整页仍 `incomplete/blocked` 或保持既有 accepted
-- [ ] review Blocker/P1=`0`
+- [x] 空+空与一对可见成功；orphan / extra-key / accessor / `-0` / `revision≠1` / 长度 65 = `MODEL_INPUT_INVALID` 或空输出（orphan）
+- [x] 不改 `usage.ts` / store / commit；不 import `session/**`
+- [x] 013 / 017 / 010 / 012 整页仍 `incomplete/blocked` 或保持既有 accepted
+- [x] review Blocker/P1=`0`
 
 ## 8. 失败与恢复
 

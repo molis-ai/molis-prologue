@@ -56,7 +56,7 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-013-E` 已 `ready / done / accepted`：Usage commit Application。`bindUsageReceiptCommitV1` 必须调用 013-D store 与 013-B prepare。commit 吃 source（013-B 已冻键）+ `idempotencyKey`；prepare 失败 persist=0；persist 失败原样。成功 receipt 可用 013-D get 读回。不 settle。不读 Clock Port / current Model / Tokenizer。013 / 010 / 012 整页仍 blocked。
 
-`WO-ITEM-03-013-G` 已冻 Domain `selectBudgetVisibleUsageReceiptsV1`（CTR-ITEM-03-056）：候选 ∩ terminal `usage-receipt` refs，orphan 不进输出。不查 Store。不写 ledger。不得把 013 / 017 整页标 ready。fixture `FX-ITEM-03-048`。
+`WO-ITEM-03-013-G` 已交付 Domain `selectBudgetVisibleUsageReceiptsV1`（CTR-ITEM-03-056）：候选 ∩ terminal `usage-receipt` refs，orphan 不进输出。不查 Store。不写 ledger。不得把 013 / 017 整页标 ready。fixture `FX-ITEM-03-048`。
 
 `WO-ITEM-03-014-A` 只证明 014 §4.4 十五行五态映射。probe / Clock / public list 仍归 014 整页。
 

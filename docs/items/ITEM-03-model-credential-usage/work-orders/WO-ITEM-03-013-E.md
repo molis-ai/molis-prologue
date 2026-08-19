@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindUsageReceiptCommitV1`：source → prepare → persist。**不覆盖** terminal CAS、Clock authenticity、008 pricing、Tokenizer、013 整页、FX-008 64 cases |
 | 已完成前置 | `WO-ITEM-03-013-A` / `013-B` / `013-C` / `013-D` `done/accepted` |
-| 直接后继 | leftover：Clock / 008 pricing / Tokenizer。[`013-G`](./WO-ITEM-03-013-G.md) 冻 orphan 可见性 Domain。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | leftover：Clock / 008 pricing / Tokenizer。[`013-G`](./WO-ITEM-03-013-G.md) 已关 orphan 可见性 Domain。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 013 §4.4 步 2–3 + 013-B prepare + 013-D persist/get + 012-AF kit / 009-D 组合；vendor copy=`0` |
 
 ## 0. Blockers
