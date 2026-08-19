@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryOwnerBoundApplicationV1`。**不覆盖** list / HMAC / 012-A 整页 |
 | 已完成前置 | 012-AB owner-bound get；012-Z archive 委托 |
-| 直接后继 | public facade。list 仍 blocked。012-A / 012-B / 011 仍 blocked |
+| 直接后继 | [`012-AD`](./WO-ITEM-04-012-AD.md) list 首页。HMAC / Port.list 仍 blocked。012-A / 012-B / 011 仍 blocked |
 | 迁移分类 | `适配复用` 012-A §5.1 去掉 list；vendor copy=`0` |
 
 ## 0. Blockers
