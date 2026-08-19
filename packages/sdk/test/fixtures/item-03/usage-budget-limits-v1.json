@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-050",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "input-only-min",
+      "path": "round-trip",
+      "input": { "maxInputTokens": 1 },
+      "expected": { "maxInputTokens": 1 }
+    },
+    {
+      "id": "output-only-max",
+      "path": "round-trip",
+      "input": { "maxOutputTokens": 9007199254740991 },
+      "expected": { "maxOutputTokens": 9007199254740991 }
+    },
+    {
+      "id": "total-only",
+      "path": "round-trip",
+      "input": { "maxTotalTokens": 2 },
+      "expected": { "maxTotalTokens": 2 }
+    },
+    {
+      "id": "cost-only-min",
+      "path": "round-trip",
+      "amountMicrosAs": "bigint",
+      "input": { "maxCostMicros": "1" },
+      "expected": { "maxCostMicros": "1" }
+    },
+    {
+      "id": "four-keys",
+      "path": "round-trip",
+      "amountMicrosAs": "bigint",
+      "input": {
+        "maxInputTokens": 10,
+        "maxOutputTokens": 20,
+        "maxTotalTokens": 30,
+        "maxCostMicros": "1"
+      },
+      "expected": {
+        "maxInputTokens": 10,
+        "maxOutputTokens": 20,
+        "maxTotalTokens": 30,
+        "maxCostMicros": "1"
+      }
+    },
+    {
+      "id": "total-tighter-than-sum",
+      "path": "round-trip",
+      "input": {
+        "maxInputTokens": 10,
+        "maxOutputTokens": 20,
+        "maxTotalTokens": 20
+      },
+      "expected": {
+        "maxInputTokens": 10,
+        "maxOutputTokens": 20,
+        "maxTotalTokens": 20
+      }
+    },
+    {
+      "id": "empty-limits",
+      "path": "encode",
+      "input": {},
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "path": "encode",
+      "input": { "maxInputTokens": 1, "ledger": true },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "cost-zero-live",
+      "path": "encode",
+      "amountMicrosAs": "bigint",
+      "input": { "maxCostMicros": "0" },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "token-zero",
+      "path": "encode",
+      "input": { "maxInputTokens": 0 },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "overflow-input-output",
+      "path": "encode",
+      "input": { "maxInputTokens": 9007199254740991, "maxOutputTokens": 1 },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "total-lt-input",
+      "path": "encode",
+      "input": { "maxInputTokens": 5, "maxTotalTokens": 4 },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "decode-empty",
+      "path": "decode",
+      "input": {},
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "decode-cost-zero",
+      "path": "decode",
+      "input": { "maxCostMicros": "0" },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    }
+  ]
+}

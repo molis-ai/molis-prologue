@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / budget schema target `1` / decision schema target `1` |
 
-独立切片 [`WO-ITEM-03-017-A`](./WO-ITEM-03-017-A.md) 只做 Domain `maxCostMicros` stored-record decimal codec（`ready/done/accepted`）。**本页仍 `incomplete/blocked`，不得标 ready。** 不是 `013-F`。不是 ledger / reserve / settle。
+独立切片 [`WO-ITEM-03-017-A`](./WO-ITEM-03-017-A.md) 只做 Domain `maxCostMicros` stored-record decimal codec（`ready/done/accepted`）。独立切片 [`WO-ITEM-03-017-B`](./WO-ITEM-03-017-B.md) 只做 Domain 四槽 limits 闭集 + total 关系 + `limitsStored` envelope（`ready/done/accepted`）。**本页仍 `incomplete/blocked`，不得标 ready。** 不是 `013-F`。不是 ledger / reserve / settle。
 
 ## 0. 当前裁决与 exact blockers
 
@@ -32,7 +32,7 @@
 | `BLOCK-03-017-10` | budget decision与ITEM-04 `beginAttempt`之间没有绑定；旧receipt可被另一Attempt复用，crash在reserve后也无法证明是否安全释放 | ITEM-04 dispatch-fence owner + ITEM-03 ACT-010/017 | `beginAttempt`接收并原子复验exact budget authorization guard（或byte-equivalent不可伪造方案），绑定Operation/Attempt/model-call fingerprint；fence已存在先short-circuit，budget call=0 |
 | `BLOCK-03-017-11` | current snapshot保存无界 `observedReceiptRefs[]`，会超过公共响应和AtomicStore 1 MiB上限；aggregate digest又没有count/unknown/reservation结构，无法独立恢复 | ITEM-03 CTR-009 | 用第 5.1 节bounded accounting summary + digest + counts替换无界refs；完整membership只在唯一ledger内部，public/event/error不展开receipt正文或任意长列表 |
 | `BLOCK-03-017-12` | current `budgetId`允许任意多个active budget，但没有active-set排序、scope index、create/update/disable语义；同scope重置或revision更新也未定义 | ITEM-03 CTR-009 | 接受第 4.2/4.3 节identity/cardinality：多个budget可存在，active set由唯一ledger owner维护，按scope-rank + budget ref code-unit排序；create revision0、update exact CAS、disable不退款/不撤销既有reservation，无delete/reset P0 |
-| `BLOCK-03-017-13` | `maxCostMicros: bigint`不能直接进入CanonicalStoreData。**Domain decimal 半边已由 [`017-A`](./WO-ITEM-03-017-A.md) 关闭**（`ready/done/accepted`）：live bigint ↔ canonical unsigned decimal，unknown `null` 永不 0，畸形 stored = `STORAGE_CORRUPT`。token/cost范围、空limits、total relation、完整 stored envelope/ledger 仍开 | ITEM-03 domain/ledger codec | 017-A 只关 Domain encode/decode。范围/空limits/total/ledger 仍须第 5.1/5.3 节其余规则 |
+| `BLOCK-03-017-13` | `maxCostMicros: bigint`不能直接进入CanonicalStoreData。**Domain decimal 半边已由 [`017-A`](./WO-ITEM-03-017-A.md) 关闭**（`ready/done/accepted`）。**范围 / 空 limits / total 关系 / `limitsStored` envelope Domain 半边已由 [`017-B`](./WO-ITEM-03-017-B.md) 关闭**（`ready/done/accepted`）。完整 `UsageBudgetStoredV1` / accountingStored / ledger 仍开 | ITEM-03 domain/ledger codec | 017-A 只关单键 decimal。017-B 只关四槽 limits Domain。ledger 仍须第 5.1/5.3 节其余规则 |
 | `BLOCK-03-017-14` | unknown只有一个policy，但token/cost可分别known/unknown；current reason precedence会把已知exceeded误藏在unknown后，也没有unknown reservation accounting | ITEM-03 CTR-009 | 逐configured dimension评估：任何已知exceeded优先deny；其余unknown按policy。`allow_with_warning`记录unknown liability，settlement unknown至少消费对应已知full reservation，永不退款为0 |
 | `BLOCK-03-017-15` | ITEM-08已拥有Agent Run级 token/cost/iteration/wall-time reservation；若ACT-017再管理Run/iteration或直接pause/stop会成为第二owner；ITEM-08又允许later authoritative adjustment而ACT-013是one immutable receipt | ITEM-08 Run budget owner + ITEM-03 Runtime/Session budget owner | 冻结第 2.3/4.4 节交集链：ITEM-03不拥有Run/iteration/control，ITEM-08不拥有Runtime/Session config；两者由ACT-010固定顺序reserve/settle。ITEM-08须对齐accepted ACT-013 terminal receipt或另行定义adjustment owner，不能由ACT-017补写 |
 | `BLOCK-03-017-16` | current error union只有五项，缺input/source/ledger corrupt/reservation mismatch/release unsafe/active-set drift/reconciliation；没有错误优先级或安全context | ITEM-03 CTR-009 | 上收第 5.4节 exact codes/projection/precedence；raw owner/key/prompt/response/provider body/path/price table不进error/log/event |
@@ -194,7 +194,7 @@ Plan接受 `BLOCK-03-017-03/17` 后，目标文件恰好五个：
 - token limit为safe integer `1..9007199254740991`；`maxCostMicros`为bigint `1..99999999999999999999n`。至少一项limit存在；unknown/extra/undefined-as-field拒绝。
 - `maxTotalTokens`只指canonical input tokens + Provider-visible output tokens；不猜Provider私有cache/reasoning breakdown。safe-add overflow拒绝。
 - `enabled=false`保留limits、accounted usage、unknown counts与既有reservation；不接受新reservation，不撤销已授权dispatch。P0无delete、reset、time window或silent new epoch。
-- public/domain bigint；stored/fixture一律canonical unsigned decimal string，无`+`、前导0（除exact `"0"`）、exponent/decimal/whitespace。decode→encode bytes不等为corrupt。**Domain `maxCostMicros` 半边见 [`017-A`](./WO-ITEM-03-017-A.md)。**
+- public/domain bigint；stored/fixture一律canonical unsigned decimal string，无`+`、前导0（除exact `"0"`）、exponent/decimal/whitespace。decode→encode bytes不等为corrupt。**Domain `maxCostMicros` 半边见 [`017-A`](./WO-ITEM-03-017-A.md)。四槽 limits 闭集 / total / `limitsStored` 见 [`017-B`](./WO-ITEM-03-017-B.md)。**
 - exact refs、snapshots、receipts均copy + deep-freeze；input mutation、returned array/object mutation不影响ledger。
 
 ### 4.2 config与active-set semantics
@@ -510,7 +510,7 @@ export interface UsageBudgetLedgerPortV1 {
 
 ### 5.3 closed stored schema与canonical preimages
 
-Stored graph只允许`null | boolean | number | string | array | closed object`；所有bigint改为decimal string。`maxCostMicros` Domain encode/decode 半边见 [`017-A`](./WO-ITEM-03-017-A.md)；本页不把完整 `UsageBudgetStoredV1` 标已通。closed row families：
+Stored graph只允许`null | boolean | number | string | array | closed object`；所有bigint改为decimal string。`maxCostMicros` Domain encode/decode 半边见 [`017-A`](./WO-ITEM-03-017-A.md)。四槽 `limitsStored` Domain 半边见 [`017-B`](./WO-ITEM-03-017-B.md)；本页不把完整 `UsageBudgetStoredV1` 标已通。closed row families：
 
 ```text
 UsageBudgetStoredV1

@@ -60,6 +60,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-017-A` 只证明 UsageBudget limit stored-record decimal Domain：live bigint `maxCostMicros` ↔ canonical unsigned decimal；unknown 恒 `null` 永不 0；decode 畸形 stored = `STORAGE_CORRUPT`，encode 活对象畸形 = `MODEL_INPUT_INVALID`。不写 ledger。不 reserve/settle。不得把 017 / 013 / 010 / 012 整页标 ready。fixture `FX-ITEM-03-049`。
 
+`WO-ITEM-03-017-B` 只证明 UsageBudget 四槽 limits 闭集 + total 关系 + `limitsStored` Domain：至少一键；token `1..9007199254740991`；配置 cost `1n..MAX` 不得 0/null；empty/extra/undefined-as-field 拒绝；total 不得小于已给 input/output；input+output overflow 拒绝。cost stored 必须调用 017-A。不写 ledger。不 reserve/settle。不得把 017 / 013 / 010 / 012 整页标 ready。fixture `FX-ITEM-03-050`。
+
 `WO-ITEM-03-014-A` 只证明 014 §4.4 十五行五态映射。probe / Clock / public list 仍归 014 整页。
 
 ## 实现期 failure 与 handoff 行为

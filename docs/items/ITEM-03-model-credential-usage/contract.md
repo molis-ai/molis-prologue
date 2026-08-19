@@ -1468,6 +1468,18 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `"+1"` / `"1.0"` / `"1e2"` / 21 位 / bigint live graph normalize 成合法 bigint。不得占用 `FX-ITEM-03-008` / `044`～`048`。
 
+### CTR-ITEM-03-058 UsageBudget limits 四槽闭集 + limitsStored Domain（017-B）
+
+`WO-ITEM-03-017-B` 只拥有纯 Domain `validateUsageBudgetLimitsV1` / `encodeUsageBudgetLimitsStoredV1` / `decodeUsageBudgetLimitsStoredV1`。不写 ledger，不 reserve/settle，不读 Clock / current Model / Tokenizer。必须调用已验收 017-A cost codec，不改 `usage-budget-codec.ts`。配置层 cost 为 `1n..99999999999999999999n`，不得 `0n` / `null`。
+
+- **Surface：** `packages/sdk/src/model/domain/usage-budget-limits.ts#validateUsageBudgetLimitsV1`、`#encodeUsageBudgetLimitsStoredV1`、`#decodeUsageBudgetLimitsStoredV1`。无 public export。无 Port。
+- **输入 / 输出：** 活四槽闭集（`maxInputTokens` / `maxOutputTokens` / `maxTotalTokens` / `maxCostMicros`）至少一键 → frozen live；live → frozen stored（token 仍 number；cost 为 017-A canonical decimal 字符串）；durable stored → frozen live。`maxTotalTokens` 不得小于已给 input/output；input+output safe-add overflow 拒绝。
+- **稳定错误：** 活形状/范围/空 limits/关系 = `MODEL_INPUT_INVALID`（recovery `fix_input`）。stored 畸形/0/null/overflow/关系 = `STORAGE_CORRUPT`（recovery `manual_storage_repair`）。`createUsageDomainError` 从 `usage.ts` 导入。不得在本切片映射 `USAGE_BUDGET_INPUT_INVALID` / `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-03-050`。017-A 回归。后继 017 ledger stored envelope。不得当 ledger / reserve / settle 已通。
+- **版本：** `1`。改四槽闭集、范围、total 关系、cost 不得 0/null、错误分界、ledger / 标 017 ready 为 breaking。
+
+不得占用 `FX-ITEM-03-008` / `044`～`049`。
+
 ### CTR-ITEM-03-055 Usage commit Application（013-E）
 
 `WO-ITEM-03-013-E` 已 `ready / done`（待独立评审）：只拥有 Application `bindUsageReceiptCommitV1`。必须调用已验收 `bindUsageReceiptStoreV1` 与 `prepareUsageReceiptV1`。commit 先 prepare source 再 persist。不写 Host。无 list。不 settle。不读 Clock Port / current Model / Tokenizer。不接线 terminal / 008 pricing。
