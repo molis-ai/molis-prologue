@@ -29,7 +29,7 @@
 | 8 | [WO-ITEM-12-009-A](./work-orders/WO-ITEM-12-009-A.md) | `ready` | `done` |
 | 8B | [WO-ITEM-12-009-B](./work-orders/WO-ITEM-12-009-B.md) | `ready` | `done` |
 | 8C | [WO-ITEM-12-009-C](./work-orders/WO-ITEM-12-009-C.md) | `ready` | `done` |
-| 8D | [WO-ITEM-12-009-D](./work-orders/WO-ITEM-12-009-D.md) | `ready` | `ready` |
+| 8D | [WO-ITEM-12-009-D](./work-orders/WO-ITEM-12-009-D.md) | `ready` | `done` |
 | 9A | [WO-ITEM-12-005-A](./work-orders/WO-ITEM-12-005-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-12-005-B](./work-orders/WO-ITEM-12-005-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-12-005-C](./work-orders/WO-ITEM-12-005-C.md) | `ready` | `done` |
@@ -65,7 +65,7 @@ WO-ITEM-12-004-A已`done/accepted`：把ACT-004原先私有于Admin adapter的ca
 
 WO-ITEM-12-008已`ready/done/accepted`：exact union20交付internal evaluate→Host issue/inspect/revoke、Host process-private authority table、TTL/restart/idempotency/capacity、独立receipt digest与closed safe error；它不签发approval grant/fence、不执行touch、不实现sandbox。最终TS focused 10/10、Rust authority 7/7、plugin 6/6、accepted predecessor 124/124、strict TypeScript、workspace all-targets与union20 diff全绿，fresh review Blocker/P1/必要P2=`0/0/0`。
 
-WO-ITEM-12-009是ITEM-10 `BLOCK-10-002-02`的唯一前置 owner，当前仍保持`incomplete/blocked`：它冻结六层source aggregate、content-addressed ref↔hash，以及“可并存多个historical content row，但一个可执行context只有一个authoritative current ref”的边界；`issue`发布candidate不等于current，只有context owner以CAS原子attach/replace且ITEM-12按exact context binding复验后才产生ITEM-10 verified handoff。WO-009 §6.1 现已把 `BLOCK-12-009-05` 记为已解除，与 accepted 009-A 对齐；页首不改 `ready`。剩余 `01/02/04/06` 仍等待 profile/current composition、context locator/current-relation owner、stable Host semantic ceiling（含ACT-006-B physical enforcement truth）、island/Start/subset source及ITEM-07单ref/lineage收敛。009-C 已验收 persist-intent + exact-ref get，不解 `BLOCK-10-002-02`。
+WO-ITEM-12-009是ITEM-10 `BLOCK-10-002-02`的唯一前置 owner，当前仍保持`incomplete/blocked`：它冻结六层source aggregate、content-addressed ref↔hash，以及“可并存多个historical content row，但一个可执行context只有一个authoritative current ref”的边界；`issue`发布candidate不等于current，只有context owner以CAS原子attach/replace且ITEM-12按exact context binding复验后才产生ITEM-10 verified handoff。WO-009 §6.1 现已把 `BLOCK-12-009-05` 记为已解除，与 accepted 009-A 对齐；页首不改 `ready`。剩余 `01/02/04/06` 仍等待 profile/current composition、context locator/current-relation owner、stable Host semantic ceiling（含ACT-006-B physical enforcement truth）、island/Start/subset source及ITEM-07单ref/lineage收敛。009-C 已验收 persist-intent + exact-ref get；009-D 切片已 `done`（candidate persist/get），不解 `BLOCK-10-002-02`。
 
 WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host/SQLite seam接成permission snapshot↔permission-rule-set relation Port，把CTR-ITEM-12-006改为required `referenceTruth`注入，并验证row+marker+edges+guard heads+receipts在一个`BEGIN IMMEDIATE`中all-or-none；typed get、reserved-kind fence、retained replay、legacy no-active compatibility、publish/delete race与descriptor-safe semantic graph均闭合。Official Vitest `65/65`、strict TypeScript、relation `18/18`、storage `6/6`、plugin `6/6`、PolicyReceipt `7/7`、Tauri relation `5/5`及workspace/fmt/scoped/public gates通过，fresh scoped review Blocker/P1=`0/0`。它关闭`BLOCK-12-009-05`，但不交付snapshot aggregate composition、context attachment/current、revalidate/handoff、release或GC；因此WO-009整体状态不变。
 
@@ -73,7 +73,7 @@ WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host
 
 `WO-ITEM-12-009-C` 已 `ready / done`：Domain persist-intent + exact-ref get。输出 `PublishedPermissionSnapshotV1` candidate，不 attach current，不调 Host，不关 `BLOCK-10-002-02`。focused 7/7，009-B 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-018`。不得占用 `FX-ITEM-12-003` / `FX-ITEM-12-017` / `CTR-ITEM-12-021`。不得把 12-009 / 10-002 / 12-005 / 07-009 整页标 ready。
 
-`WO-ITEM-12-009-D` 已冻 `ready / ready`：candidate persist/get。`bindPermissionSnapshotCandidateStoreV1` 调用 009-C compile/read + 009-A 形 Port，不 issue / attach。fixture `FX-ITEM-12-023`。不关 `BLOCK-10-002-02`。不得把 12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页标 ready。
+`WO-ITEM-12-009-D` 已 `ready / done / accepted`：candidate persist/get。`bindPermissionSnapshotCandidateStoreV1` 调用 009-C compile/read + 009-A 形 Port，不 issue / attach。focused 9/9，009-C 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-023`。不关 `BLOCK-10-002-02`。不得把 12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页标 ready。
 
 `WO-ITEM-12-005-A` 已 `ready / done / accepted`：`BLOCK-12-005` apply 信封 Domain 半边。Domain 只编译 §4.1 五键闭集，不签发 lease，不发网。focused 8/8，12-001-A 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-014`。不得占用 `FX-ITEM-12-003`。12-005 整页仍 blocked。
 

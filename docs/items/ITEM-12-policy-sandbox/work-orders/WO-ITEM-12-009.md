@@ -1,6 +1,6 @@
 # WO-ITEM-12-009 Permission Snapshot Aggregate Readiness Design
 
-> 本文件是本 Work Order 的唯一技术需求书。它为ITEM-10 `BLOCK-10-002-02`登记唯一owner并冻结最小正确语义。ITEM-12 已解除 hard-deny corpus（`BLOCK-12-009-03`）与 rule-set relation transaction（`BLOCK-12-009-05`）；content hash 半边已由 [`WO-ITEM-12-009-B`](./WO-ITEM-12-009-B.md) 验收，content persist-intent + exact-ref get 半边已由 [`WO-ITEM-12-009-C`](./WO-ITEM-12-009-C.md) 验收。剩余 `01/02/04/06` 仍属外部 owner，因此当前只允许继续设计纠偏，不允许整页产品实现，也不得改页首为 `ready`。
+> 本文件是本 Work Order 的唯一技术需求书。它为ITEM-10 `BLOCK-10-002-02`登记唯一owner并冻结最小正确语义。ITEM-12 已解除 hard-deny corpus（`BLOCK-12-009-03`）与 rule-set relation transaction（`BLOCK-12-009-05`）；content hash 半边已由 [`WO-ITEM-12-009-B`](./WO-ITEM-12-009-B.md) 验收，content persist-intent + exact-ref get 半边已由 [`WO-ITEM-12-009-C`](./WO-ITEM-12-009-C.md) 验收，candidate persist/get 半边已由 [`WO-ITEM-12-009-D`](./WO-ITEM-12-009-D.md) 交付。剩余 `01/02/04/06` 仍属外部 owner，因此当前只允许继续设计纠偏，不允许整页产品实现，也不得改页首为 `ready`。
 
 | 项目 | 值 |
 |---|---|
@@ -25,7 +25,7 @@
 
 Prologue current source只有以下拼块，均不能替代本aggregate：
 
-- `ExactRef<"permission-snapshot">` 已有 accepted relation store（WO-009-A）、content hash / ref↔hash（WO-009-B）与 Domain persist-intent + exact-ref get（WO-009-C）。仍没有 aggregate `issue`、context-current writer 或 current-binding revalidate。ITEM-10 `effect-identity.ts`尚不存在。009-C 的 `PublishedPermissionSnapshotV1` 不是 identity fact。
+- `ExactRef<"permission-snapshot">` 已有 accepted relation store（WO-009-A）、content hash / ref↔hash（WO-009-B）、Domain persist-intent + exact-ref get（WO-009-C）与 candidate persist/get（WO-009-D）。仍没有 aggregate `issue`、context-current writer 或 current-binding revalidate。ITEM-10 `effect-identity.ts`尚不存在。009-C / 009-D 的 `publication` / candidate row 不是 identity fact。
 - ACT-003 profile只投影posture→sandbox/approval+未解引用rule-set refs，没有current/precedence/persistence。
 - ACT-004/004-A 已交付 single-row Admin 与唯一 definition content digest；WO-009-A 已把 production delete 切到 required `referenceTruth`。`activeReferenceCreatePaths="none"` 只保留为 legacy prepared compatibility，不再是 current truth。Admin snapshot fingerprint 仍不能替代 content digest。
 - ACT-006-A `hard-deny-corpus-v1` 已提供 compile-time current version+digest；ACT-006-B physical enforcement 仍归 BLOCK-02。
@@ -115,13 +115,13 @@ Service语义固定：
 | `BLOCK-12-009-05` rule-set relation transaction | **已解除**：WO-004-A `done/accepted`，digest owner=`packages/sdk/src/policy/domain/rule-set.ts`（`digestPermissionRuleSetDefinition`）；WO-ITEM-02-008-C accepted Host/SQLite exact4 seam；WO-009-A `done/accepted`，Port=`packages/sdk/src/policy/ports/permission-snapshot-relation-port.ts`，adapter=`packages/sdk/src/host/tauri/permission-snapshot-relation.ts`（`createTauriPermissionSnapshotRelation`），SQLite=`crates/prologue-storage/src/permission_relation.rs`。Admin factory required `referenceTruth`；legacy `activeReferenceCreatePaths="none"` 只作 old prepared compatibility | 保持 edge 只是 content dependency 而非 context current；不得新增第15 Admin kind、generic Atomic publication 或第二 reverse index |
 | `BLOCK-12-009-06` singular lineage/current lifecycle未被consumer接受 | ITEM-07有双snapshot字段且无authoritative current relation；lineage bound、replace/restart语义未知；ITEM-20 hash无owner | ITEM-07/08/17/20 context owner收敛为单current ref与parent lineage，冻结relation revision、CAS replace winner、response-loss inspect/replay、restart restore、ITEM-12 before/after `inspect` 及bounded traversal；ITEM-20只消费ITEM-12 verified hash，不另建issuer/current writer |
 
-除已解除的 BLOCK-03/05 外，剩余 `BLOCK-12-009-01/02/04/06` 必须全部由各自 owner 以 accepted Contract/source 解除后，主 Session 才能按 current source 修订本 WO 为 `ready`。Mock、shape-valid ExactRef、process-private receipt/grant、caller object、聊天约定或 candidate type 都不能解除 blocker。009-C 的 persist-intent / exact-ref get 也不解除这些 blocker。
+除已解除的 BLOCK-03/05 外，剩余 `BLOCK-12-009-01/02/04/06` 必须全部由各自 owner 以 accepted Contract/source 解除后，主 Session 才能按 current source 修订本 WO 为 `ready`。Mock、shape-valid ExactRef、process-private receipt/grant、caller object、聊天约定或 candidate type 都不能解除 blocker。009-C 的 persist-intent / exact-ref get 与 009-D 的 candidate persist/get 也不解除这些 blocker。
 
 ## 7. 验收
 
 ### 7.1 写范围与验证计划
 
-当前整页仍不得改页首为 `ready`。独立切片 009-A / 009-B / 009-C 已验收；独立切片 [`009-D`](./WO-ITEM-12-009-D.md) 已冻 candidate persist/get。009-C 只交付 Domain persist-intent + exact-ref get；009-D 只把该 intent 交给 009-A 形 Port。二者都不授权本页 aggregate / issue / current。禁止本页产品代码、roadmap、requirements、ITEM-07/18/20、ITEM-06 topology与vendor文件；不提交。
+当前整页仍不得改页首为 `ready`。独立切片 009-A / 009-B / 009-C 已验收；独立切片 [`009-D`](./WO-ITEM-12-009-D.md) 已 `done`（candidate persist/get）。009-C 只交付 Domain persist-intent + exact-ref get；009-D 只把该 intent 交给 009-A 形 Port。二者都不授权本页 aggregate / issue / current。禁止本页产品代码、roadmap、requirements、ITEM-07/18/20、ITEM-06 topology与vendor文件；不提交。
 
 当前不冻结future product file allowlist、fixture path/case count或test argv，也不提前冻 01/02/04/06 外国 owner 的 exact fixture。Blocker解除后，implementation-ready修订必须按真实owner symbols给出互不冲突的exact paths，并先构造independent oracle；oracle不能按caseId分派、从candidate读expected、复刻production实现或用PolicyReceipt/Mock Host自证权限。
 

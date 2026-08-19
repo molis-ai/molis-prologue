@@ -34,9 +34,9 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-009-C` 已交付 Domain persist-intent + exact-ref get。成功只出 `PublishedPermissionSnapshotV1` candidate 或 `PermissionSnapshotV1`。不 attach current，不调 Host，不关 `BLOCK-10-002-02`。ITEM-10 不得把 candidate 当 identity fact。12-009 / 10-002 整页仍 blocked。
 
-### 1.1t ACT-ITEM-12-009-D candidate persist/get（已冻）
+### 1.1t ACT-ITEM-12-009-D candidate persist/get（已交付）
 
-`WO-ITEM-12-009-D` 已冻 testing/application candidate persist/get（CTR-ITEM-12-027）：捕获 009-A 形 Port，调用 009-C compile/read。不 issue / attach。不关 `BLOCK-10-002-02`。fixture `FX-ITEM-12-023`。12-009 / 10-002 整页仍 blocked。
+`WO-ITEM-12-009-D` 已交付 application candidate persist/get（CTR-ITEM-12-027）：捕获 009-A 形 Port，调用 009-C compile/read。不 issue / attach。不关 `BLOCK-10-002-02`。fixture `FX-ITEM-12-023`。12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页仍 blocked。
 
 ## ACT-ITEM-12-001 focused behavior
 

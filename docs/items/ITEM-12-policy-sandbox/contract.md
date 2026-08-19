@@ -834,10 +834,10 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 
 ### CTR-ITEM-12-027 permission-snapshot candidate persist/get（009-D）
 
-`WO-ITEM-12-009-D` 冻结 application `bindPermissionSnapshotCandidateStoreV1`。捕获 009-A 形 Port，persist 必须先 009-C compile 再 `publish`，get 必须先 Port `get` 再 009-C read。不 issue。不 attach。不关 `BLOCK-10-002-02`。
+`WO-ITEM-12-009-D` 已交付 application `bindPermissionSnapshotCandidateStoreV1`。捕获 009-A 形 Port，persist 必须先 009-C compile 再 `publish`，get 必须先 Port `get` 再 009-C read。不 issue。不 attach。不关 `BLOCK-10-002-02`。12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页仍 blocked。
 
 - **Surface：** `packages/sdk/src/policy/application/permission-snapshot-candidate.ts#bindPermissionSnapshotCandidateStoreV1`。无 public export。
-- **输入 / 输出：** `{schemaVersion, port}` → `{ persist, get }`。
+- **输入 / 输出：** `{schemaVersion, port}` → `{ persist, get }`。persist `{schemaVersion,value}` → `{publication, storeReceipt}`。get `{schemaVersion,ref,codec}` → `PermissionSnapshotV1`。
 - **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`；方法 `SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-12-023`。不得当 current / verified / 10-002 整页已通。
 - **版本：** `1`。加 issue/attach / 标 12-009 / 10-002 ready 为 breaking。

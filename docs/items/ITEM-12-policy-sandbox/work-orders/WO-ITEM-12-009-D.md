@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-12` / `ACT-ITEM-12-009` 切片 `12-009-D` / `CTR-ITEM-12-027` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | application `bindPermissionSnapshotCandidateStoreV1`。**不覆盖** issue / current / 12-009 整页 |
 | 已完成前置 | 009-A typed publish/get；009-C persist-intent + exact-ref read |
@@ -21,7 +21,7 @@
 | `02` issue / compositionRef / current attach / revalidate | **out of scope**（`BLOCK-12-009-01/02/04/06`、`BLOCK-10-002-02`） |
 | `03` 12-005 per-touch / Host execute / 05-008 航海词 | **out of scope** |
 
-本页关闭 12-009 的 **candidate row persist/get**半边。不把 12-009 / 10-002 标 ready。不关闭 `BLOCK-10-002-02`。ITEM-10 仍不得把 `publication` 当 identity fact。
+本页关闭 12-009 的 **candidate row persist/get**半边。不把 12-009 / 10-002 / 12-005 / 03-012 / 05-008 标 ready。不关闭 `BLOCK-10-002-02`。ITEM-10 仍不得把 `publication` 当 identity fact。
 
 009 leftover 否决 `issue` 信封与 inspect 微 WO。本刀不是 issue：不读 `compositionRef`，不写 context-current。本刀不是 inspect：不读 `contextRef`。只把已验收 persist-intent 交给已验收 Port。
 
@@ -139,10 +139,14 @@ cd /Users/yijunwang/code/prologue
 node scripts/check-architecture.mjs --verify-only
 ```
 
+**实现事实：** focused 9/9；009-C 回归 7/7；isolated tsc 0；`ARCHITECTURE_VALID`。12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页仍 `incomplete/blocked`。`BLOCK-10-002-02` 仍开。
+
 ### Definition of Done
 
-- [ ] persist/get 调用 009-C + 009-A 形 Port；bind-ok 与单独 009-C 相等
-- [ ] 12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页仍 blocked；`BLOCK-10-002-02` 仍开
+- [x] persist/get 调用 009-C + 009-A 形 Port；bind-ok 与单独 009-C 相等
+- [x] 12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页仍 blocked；`BLOCK-10-002-02` 仍开
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 9/9；009-C 回归 7/7；合计 16/16；allowlist tsc 0；`ARCHITECTURE_VALID`。只组合 009-C + Port 形，不 issue / attach。12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页仍 `incomplete/blocked`。`BLOCK-10-002-02` 仍开。
 
 ## 8. 失败与恢复
 
@@ -150,6 +154,6 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready / ready`。12-009 / 10-002 仍 blocked。
-2. 写 application factory + `FX-ITEM-12-023` + focused。
+1. 本页已 `ready / done`。12-009 / 10-002 / 12-005 / 03-012 / 05-008 仍 blocked。
+2. application factory + `FX-ITEM-12-023` + focused 已写。
 3. 跑 §7。不得改 roadmap。不得 commit。

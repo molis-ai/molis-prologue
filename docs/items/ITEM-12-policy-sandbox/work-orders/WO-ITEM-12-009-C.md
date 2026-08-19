@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain persist-intent + exact-ref get。**不覆盖** issue / current / revalidate / 12-009 整页 |
 | 已完成前置 | 12-009-A relation **产品不改**；12-009-B hash **产品不改**；009 §4.1 value / publication / get 形已写死 |
-| 直接后继 | [`009-D`](./WO-ITEM-12-009-D.md) candidate persist/get。12-009 / 10-002 整页仍 blocked |
+| 直接后继 | [`009-D`](./WO-ITEM-12-009-D.md) 切片已 `done`（candidate persist/get）。issue / attach 仍 blocked。12-009 / 10-002 整页仍 blocked |
 | 迁移分类 | `全新实现` 已写死 persist/get 形；vendor copy=`0` |
 
 ## 0. Blockers

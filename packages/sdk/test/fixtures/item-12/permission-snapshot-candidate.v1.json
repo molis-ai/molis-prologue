@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-023",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "bind-ok",
+      "operation": "bind-ok",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "compile-fail",
+      "operation": "compile-fail",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "get-miss",
+      "operation": "get-miss",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "extra-key",
+      "expected": { "status": "error", "code": "RUNTIME_OPTIONS_INVALID" }
+    },
+    {
+      "id": "bind-capture",
+      "operation": "bind-capture",
+      "expected": { "status": "ok" }
+    }
+  ]
+}
