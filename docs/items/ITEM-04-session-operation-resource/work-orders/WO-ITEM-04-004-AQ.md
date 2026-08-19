@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-AQ` / `CTR-ITEM-04-099` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 10/10 + operation-state 36/36；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileUsageSettleBindingV1`。**不覆盖** `settleAttempt` CAS、Attempt record 新字段、`transitions.ts` 命令形、013 persist、004 / 011 整页 |
 | 已完成前置 | `WO-ITEM-04-004` / `WO-ITEM-04-004-AP` / `WO-ITEM-03-013-E` `done/accepted`。013 leftover 否决 `013-F`；terminal owner 是 ITEM-04。04-011 leftover 否决再切 004 单 CAS **包一层**；本刀是 leftover 点名的 digest 绑定，不是包一层已有 CAS |
@@ -150,10 +151,12 @@ git diff --check -- packages/sdk/src/session/domain/usage-settle-binding.ts pack
 
 ### Definition of Done
 
-- [ ] 空+空与一对合法绑定成功；不等长 / extra-key / accessor / `-0` / 非 sha256 = `OPERATION_INVALID`
-- [ ] 不改 `transitions.ts`；不 import `model/**` / store / `settleAttempt`
-- [ ] 004 / 011 / 013 整页仍 `incomplete/blocked` 或保持既有 accepted，不得把整页标 ready
-- [ ] review Blocker/P1=`0`
+- [x] 空+空与一对合法绑定成功；不等长 / extra-key / accessor / `-0` / 非 sha256 = `OPERATION_INVALID`
+- [x] 不改 `transitions.ts`；不 import `model/**` / store / `settleAttempt`
+- [x] 004 / 011 / 013 整页仍 `incomplete/blocked` 或保持既有 accepted，不得把整页标 ready
+- [x] review Blocker/P1=`0`
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1/P2=`0/0/0`。focused 10/10；operation-state 36/36；isolated tsc 0；`ARCHITECTURE_VALID`。004 / 011 / 013 整页未标 ready。不改 `transitions.ts`，不接线 `settleAttempt`。
 
 ## 8. 失败与恢复
 
@@ -161,6 +164,4 @@ git diff --check -- packages/sdk/src/session/domain/usage-settle-binding.ts pack
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready/ready`。004 / 011 / 013 整页仍 blocked。
-2. 写 Domain + `FX-ITEM-04-109` + focused。
-3. 跑 §7。不得改 roadmap。不得 commit。
+页首已 `ready / done / accepted`。004 / 011 / 013 整页仍 blocked。不得把它们标 ready。

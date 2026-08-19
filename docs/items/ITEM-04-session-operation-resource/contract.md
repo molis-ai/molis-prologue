@@ -2312,7 +2312,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-099 settle-attempt Usage ref+digest 绑定（004-AQ）
 
-`WO-ITEM-04-004-AQ` 交付 Domain `compileUsageSettleBindingV1`：闭集三键等长绑定 caller 已给的 Usage ref+digest。空+空合法。不改 `transitions.ts`。不查 013 store。不调 `settleAttempt`。
+`WO-ITEM-04-004-AQ` 已验收 Domain `compileUsageSettleBindingV1`：闭集三键等长绑定 caller 已给的 Usage ref+digest。空+空合法。不改 `transitions.ts`。不查 013 store。不调 `settleAttempt`。
 
 - **Surface：** `packages/sdk/src/session/domain/usage-settle-binding.ts#compileUsageSettleBindingV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, usageReceiptRefs, usageReceiptDigests}` → 冻结等长 `{ schemaVersion:1, usageReceiptRefs, usageReceiptDigests }`。

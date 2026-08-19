@@ -168,7 +168,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-AP` 已验收 `recordProductFunctionExecuteIntent`：`prompt_persisted` 且已有 `run.profile` 后记下 010-K 五键，inspect `run.executeIntent`。不改 run.stage。不得 mark-dispatched。不得 origin / digest。字母跳过 `004-AO`。不得把 007 / 008 / 04-011 整页标 ready。
 
-`WO-ITEM-04-004-AQ` 交付 Domain `compileUsageSettleBindingV1`（CTR-ITEM-04-099）：闭集 `schemaVersion + usageReceiptRefs + usageReceiptDigests` 等长绑定。空+空合法。不改 `transitions.ts`。不查 013 store。不得把 007 / 008 / 04-011 整页标 ready。fixture `FX-ITEM-04-109`。
+`WO-ITEM-04-004-AQ` 已验收 Domain `compileUsageSettleBindingV1`（CTR-ITEM-04-099）：闭集 `schemaVersion + usageReceiptRefs + usageReceiptDigests` 等长绑定。空+空合法。不改 `transitions.ts`。不查 013 store。不得把 007 / 008 / 04-011 整页标 ready。fixture `FX-ITEM-04-109`。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|
