@@ -272,6 +272,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-025`。001-C 回归。后继 003 binding store。不要冻 001 整页。
 - **版本：** `1`。Store 写入 / live Port / 标 001 ready 为 breaking。
 
+## CTR-ITEM-18-032 Character replaceBindings persist-intent store（003-G）
+
+`WO-ITEM-18-003-G` 冻结 Application `persistCharacterBindingWriteV1`：001-BINDING 后再 AtomicStore CAS。不 live resolve。不 `modelBinding`。
+
+- **Surface：** `packages/sdk/src/character/application/persist-bindings.ts#persistCharacterBindingWriteV1`。无 public export。
+- **输入 / 输出：** store + BINDING 输入（无 current）→ replaceBindings persistIntent + characterRef + storeRevision。
+- **稳定错误：** BINDING 码 + `CHARACTER_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-026`。测试注入 `createAtomicStoreKernel`。不要冻 003 整页。
+- **版本：** `1`。live Port / 003 整页进入本切片为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

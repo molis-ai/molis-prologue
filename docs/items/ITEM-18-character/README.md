@@ -34,6 +34,7 @@
 | 3D | [WO-ITEM-18-003-D](./work-orders/WO-ITEM-18-003-D.md) | `ready` | `done` |
 | 3E | [WO-ITEM-18-003-E](./work-orders/WO-ITEM-18-003-E.md) | `ready` | `done` |
 | 3F | [WO-ITEM-18-003-F](./work-orders/WO-ITEM-18-003-F.md) | `ready` | `done` |
+| 3G | [WO-ITEM-18-003-G](./work-orders/WO-ITEM-18-003-G.md) | `ready` | `done` |
 | 4 | [WO-ITEM-18-004](./work-orders/WO-ITEM-18-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-18-005](./work-orders/WO-ITEM-18-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-18-006](./work-orders/WO-ITEM-18-006.md) | `incomplete` | `blocked` |
@@ -81,3 +82,5 @@
 `WO-ITEM-18-003-E` 已 `ready / done / accepted`：单条 disabled persist-intent 写入 AtomicStore。focused 5/5，003-A 回归 6/6，001-DISABLE 回归 6/6。不 enable。不得把 003 整页标 ready。
 
 `WO-ITEM-18-003-F` 已 `ready / done / accepted`：单条 enable persist-intent 写入 AtomicStore。focused 5/5，003-A 回归 6/6，001-ENABLE 回归 6/6。不复活 tombstone。不得把 003 整页标 ready。
+
+`WO-ITEM-18-003-G` 已 `ready / done / accepted`：Application `persistCharacterBindingWriteV1`。先 001-BINDING 再 AtomicStore CAS。不 live resolve。focused 6/6，003-A 回归 6/6，001-BINDING 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-026` / `CTR-ITEM-18-032`。独立复核 ACCEPT-WITH-P2，Blocker/P1=`0/0`。不得把 001 / 003 整页标 ready。
