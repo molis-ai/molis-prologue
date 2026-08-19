@@ -69,7 +69,7 @@
 | 8AN | [WO-ITEM-04-004-AN](./work-orders/WO-ITEM-04-004-AN.md) | `ready` | `done` |
 | 8AP | [WO-ITEM-04-004-AP](./work-orders/WO-ITEM-04-004-AP.md) | `ready` | `done` |
 | 8AQ | [WO-ITEM-04-004-AQ](./work-orders/WO-ITEM-04-004-AQ.md) | `ready` | `done` |
-| 8AR | [WO-ITEM-04-004-AR](./work-orders/WO-ITEM-04-004-AR.md) | `ready` | `ready` |
+| 8AR | [WO-ITEM-04-004-AR](./work-orders/WO-ITEM-04-004-AR.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -237,7 +237,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-004-AQ` 已 `ready / done / accepted`：Domain `compileUsageSettleBindingV1`（settle Usage ref+digest 绑定半边）。focused 10/10，operation-state 36/36。两数组等长；空+空合法；每个 ref `kind=usage-receipt` `revision=1`；每个 digest `sha256:`+64 小写 hex。不改 `transitions.ts`。不 import `model/**` / 013 store / `settleAttempt`。不查 AtomicStore。fixture `FX-ITEM-04-109` / `CTR-ITEM-04-099`。04-004 / 04-011 / 013 整页仍 blocked。
 
-`WO-ITEM-04-004-AR` 已 `ready / ready`：Application `settleAttempt` 接线 `compileUsageSettleBindingV1`，Domain `settle-attempt` 命令形加 `usageReceiptDigests`。空 refs 缺键或 `[]` 兼容。不改 Attempt 记录字段。不查 013 store。fixture `FX-ITEM-04-110` / `CTR-ITEM-04-100`。04-004 / 04-011 / 013 整页仍 blocked 或保持既有 accepted。
+`WO-ITEM-04-004-AR` 已 `ready / done / accepted`：Application `settleAttempt` 接线 `compileUsageSettleBindingV1`，Domain `settle-attempt` 命令形加 `usageReceiptDigests`。focused 10/10，回归 1044/1044。空 refs 缺键或 `[]` 兼容。不改 Attempt 记录字段。不查 013 store。fixture `FX-ITEM-04-110` / `CTR-ITEM-04-100`。04-004 / 04-011 / 013 整页仍 blocked 或保持既有 accepted。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

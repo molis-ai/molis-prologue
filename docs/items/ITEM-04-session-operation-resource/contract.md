@@ -2323,7 +2323,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-100 settleAttempt Usage 绑定接线（004-AR）
 
-`WO-ITEM-04-004-AR` 冻 Application `settleAttempt` 调用 `compileUsageSettleBindingV1`，并最小修订 Domain `settle-attempt` 命令形加 `usageReceiptDigests`。空 refs 缺键或 `[]` 兼容。不改 Attempt 记录字段。不查 013 store。
+`WO-ITEM-04-004-AR` 已验收 Application `settleAttempt` 调用 `compileUsageSettleBindingV1`，并最小修订 Domain `settle-attempt` 命令形加 `usageReceiptDigests`。空 refs 缺键或 `[]` 兼容。不改 Attempt 记录字段。不查 013 store。
 
 - **Surface：** `packages/sdk/src/session/application/operation-service.ts#settleAttempt`；`packages/sdk/src/session/domain/transitions.ts` `settle-attempt` 命令形。无 public export。
 - **输入 / 输出：** 现有七键 + optional `usageReceiptDigests` → 现有 mutation receipt。非空 refs 必须等长合法 digest。

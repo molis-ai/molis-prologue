@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-AR` / `CTR-ITEM-04-100` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 10 + 回归 1044 = 1054/1054；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `settleAttempt` 接线 `compileUsageSettleBindingV1` + Domain `settle-attempt` 命令形加 `usageReceiptDigests`。**不覆盖** 013 persist、Clock、008 pricing、Tokenizer、Attempt 新字段、查 013 store、004 / 011 整页 |
 | 已完成前置 | `WO-ITEM-04-004` / `WO-ITEM-04-004-AQ` / `WO-ITEM-03-013-E` `done/accepted`。013 leftover 否决 `013-F`；terminal owner 是 ITEM-04。04-011 leftover 否决再切 004 单 CAS **包一层**；本刀是 leftover 点名的 digest **接线**，不是包一层已有 CAS |
@@ -82,6 +83,7 @@ packages/sdk/test/fixtures/item-04/settle-attempt-usage-binding.v1.json
 packages/sdk/test/item-04/operation-service.test.ts
 packages/sdk/test/item-04/memory-parity.test.ts
 packages/sdk/test/item-04/operation-dispatch-use.test.ts
+packages/sdk/test/fixtures/item-04/operation-service-v1.json
 docs/items/ITEM-04-session-operation-resource/contract.md
 docs/items/ITEM-04-session-operation-resource/behavior.md
 docs/items/ITEM-04-session-operation-resource/README.md
@@ -91,7 +93,9 @@ docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AR.md
 docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-013.md
 ```
 
-禁止改 `attempt.ts` / `usage-settle-binding.ts` / `model/**` / 013 产品 / `operation-attempt-transitions-v1.json` / `operation-service-v1.json` / roadmap / `scripts/check-docs.mjs` / `docs/wyj-verify/**`。禁止占用 `FX-ITEM-04-003` / `079` / `080`～`109`。禁止新建 `011-A` / `012-K` / `013-F`。禁止把 004 / 011 / 013 整页标 ready。数字字面不得下划线。
+禁止改 `attempt.ts` / `usage-settle-binding.ts` / `model/**` / 013 产品 / `operation-attempt-transitions-v1.json` / roadmap / `scripts/check-docs.mjs` / `docs/wyj-verify/**`。`operation-service-v1.json` **只许**更新下面 5 个 settle 相关 case 的 `valueDigest`（payload 新增 `usageReceiptDigests` 后 command fact JSON 变了）；禁止改其它字段、其它 case、contractVersion。禁止占用 `FX-ITEM-04-003` / `079` / `080`～`109`。禁止新建 `011-A` / `012-K` / `013-F`。禁止把 004 / 011 / 013 整页标 ready。数字字面不得下划线。
+
+允许更新的 pin 行：`CMD-05-SETTLE-COMPLETED` / `CMD-06-SETTLE-FAILED-RETRY` / `IDM-03-TERMINAL-NO-CHANGE` / `QRY-03-TERMINAL` / `SEC-02-LIMIT-REDACTION`。`memory-parity.test.ts` 的 `operation-service` `fileSha` 必须跟着这 5 行一起改。空 refs full-chain 与 Domain fixture **仍零改动**。禁止为保旧指纹省略空数组。
 
 现有非空 refs Application caller **必须**补等长合法 digest，否则会红：
 
@@ -107,7 +111,7 @@ digest 可用现有 `digest` / `digestLabel`，禁止从 013 store 计算。`ope
 
 Usage refs **改由** compile 输出，不再单独 `copyExactRefArrayForDomain(usage)`。`resultResourceRefs` / `terminalFingerprint` 仍走现有拷贝。
 
-`CommandBinding.payload` 在现有四键后追加 `usageReceiptDigests`（含空数组，不省略）。`createCommand` 与 `OperationAttemptCommandV1` 的 `settle-attempt` 变体带上该数组。空 refs 成功路径的 commandFingerprint 因此会变；禁止为保旧指纹省略空数组；禁止改 pinned JSON。
+`CommandBinding.payload` 在现有四键后追加 `usageReceiptDigests`（含空数组，不省略）。`createCommand` 与 `OperationAttemptCommandV1` 的 `settle-attempt` 变体带上该数组。空 refs 成功路径的 commandFingerprint 因此会变；禁止为保旧指纹省略空数组。`operation-service-v1.json` 只更新 5 个 settle `valueDigest`。
 
 `nextAttempt` / replayTerminal / inspect **不得**写或投影 digest。Domain no_change 仍只比 refs；digest 身份在 Application commandFingerprint。同 idempotencyKey 不同 digest = 现有 `IDEMPOTENCY_CONFLICT`。
 
@@ -151,16 +155,18 @@ cd /Users/yijunwang/code/prologue
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/settle-attempt-usage-binding.test.ts packages/sdk/test/item-04/usage-settle-binding.test.ts packages/sdk/test/item-04/operation-state.test.ts packages/sdk/test/item-04/operation-service.test.ts packages/sdk/test/item-04/operation-dispatch-use.test.ts packages/sdk/test/item-04/memory-parity.test.ts
 node node_modules/typescript/bin/tsc --noEmit --pretty false --strict --module NodeNext --moduleResolution NodeNext --target ES2024 --lib ES2024,DOM --verbatimModuleSyntax --exactOptionalPropertyTypes --noUncheckedIndexedAccess --types node,vitest/globals packages/sdk/src/session/application/operation-service.ts packages/sdk/src/session/domain/transitions.ts packages/sdk/src/session/domain/usage-settle-binding.ts packages/sdk/test/item-04/settle-attempt-usage-binding.test.ts
 node scripts/check-architecture.mjs --verify-only
-git diff --check -- packages/sdk/src/session/application/operation-service.ts packages/sdk/src/session/domain/transitions.ts packages/sdk/test/item-04/settle-attempt-usage-binding.test.ts packages/sdk/test/fixtures/item-04/settle-attempt-usage-binding.v1.json packages/sdk/test/item-04/operation-service.test.ts packages/sdk/test/item-04/memory-parity.test.ts packages/sdk/test/item-04/operation-dispatch-use.test.ts
+git diff --check -- packages/sdk/src/session/application/operation-service.ts packages/sdk/src/session/domain/transitions.ts packages/sdk/test/item-04/settle-attempt-usage-binding.test.ts packages/sdk/test/fixtures/item-04/settle-attempt-usage-binding.v1.json packages/sdk/test/item-04/operation-service.test.ts packages/sdk/test/item-04/memory-parity.test.ts packages/sdk/test/item-04/operation-dispatch-use.test.ts packages/sdk/test/fixtures/item-04/operation-service-v1.json
 ```
 
 ### Definition of Done
 
-- [ ] 空 refs 缺键或 `[]` 成功；非空缺 digest / 不等长 / 非法 digest / `revision≠1` / extra-key = `OPERATION_INVALID` 且 Clock/CAS=`0`
-- [ ] `settleAttempt` 调用 `compileUsageSettleBindingV1`；不改 `attempt.ts` / helper 产品；不 import `model/**` / 013 store
-- [ ] 现有非空 refs Application settle 测试已补等长 digest；空 refs 与 Domain fixture 零改动
-- [ ] 004 / 011 / 013 整页仍 `incomplete/blocked` 或保持既有 accepted，不得把整页标 ready
-- [ ] review Blocker/P1=`0`
+- [x] 空 refs 缺键或 `[]` 成功；非空缺 digest / 不等长 / 非法 digest / `revision≠1` / extra-key = `OPERATION_INVALID` 且 Clock/CAS=`0`
+- [x] `settleAttempt` 调用 `compileUsageSettleBindingV1`；不改 `attempt.ts` / helper 产品；不 import `model/**` / 013 store
+- [x] 现有非空 refs Application settle 测试已补等长 digest；空 refs 与 Domain fixture 零改动
+- [x] 004 / 011 / 013 整页仍 `incomplete/blocked` 或保持既有 accepted，不得把整页标 ready
+- [x] review Blocker/P1=`0`
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1/P2=`0/0/0`。focused 10 + 回归 1044 = 1054/1054；`ARCHITECTURE_VALID`。004 / 011 / 013 整页未标 ready。不改 `attempt.ts`，不查 013 store。
 
 ## 8. 失败与恢复
 
@@ -168,4 +174,4 @@ git diff --check -- packages/sdk/src/session/application/operation-service.ts pa
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。004 / 011 / 013 整页仍 blocked 或既有 accepted。不得把它们标 ready。
+页首已 `ready / done / accepted`。004 / 011 / 013 整页仍 blocked 或既有 accepted。不得把它们标 ready。

@@ -641,6 +641,7 @@ async function runCase(row: FixtureCase): Promise<void> {
       usageReceiptRefs: Object.freeze([
         Object.freeze({ kind: "usage-receipt" as const, id: "usage-004-b", revision: 1 }),
       ]),
+      usageReceiptDigests: Object.freeze([digest(`${row.caseId}:usage`)]),
       resultResourceRefs: Object.freeze([
         Object.freeze({ kind: "result-resource" as const, id: "result-004-b", revision: 1 }),
       ]),

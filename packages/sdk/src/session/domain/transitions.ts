@@ -69,6 +69,7 @@ export type OperationAttemptCommandV1 =
     readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
     readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
     readonly terminalFingerprint: Sha256Fingerprint;
+    readonly usageReceiptDigests: readonly Sha256Fingerprint[];
     readonly nowMs: number;
   }>
   | Readonly<{
@@ -296,6 +297,34 @@ function copyReconcileOutcome(input: unknown): ReconcileOutcomeV1 | undefined {
   return undefined;
 }
 
+function copyFingerprintArrayForDomain(input: unknown): readonly Sha256Fingerprint[] | undefined {
+  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype) {
+    return undefined;
+  }
+  try {
+    const ownKeys = Reflect.ownKeys(input);
+    const expectedKeys = Array.from({ length: input.length }, (_, index) => String(index));
+    expectedKeys.push("length");
+    if (ownKeys.length !== expectedKeys.length || ownKeys.some((key) => !expectedKeys.includes(String(key)))) {
+      return undefined;
+    }
+    const digests: Sha256Fingerprint[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      if (!isDomainFingerprint(descriptor.value)) {
+        return undefined;
+      }
+      digests.push(descriptor.value);
+    }
+    return Object.freeze(digests);
+  } catch {
+    return undefined;
+  }
+}
+
 function copyCommand(input: unknown): OperationAttemptCommandV1 | undefined {
   const header = readClosedDataObject(
     input,
@@ -303,7 +332,7 @@ function copyCommand(input: unknown): OperationAttemptCommandV1 | undefined {
     [
       "attemptId", "safeRetryFingerprint", "attemptRef", "dispatchFingerprint",
       "resolutionReceiptRef", "acceptedEventDigest", "outcome", "usageReceiptRefs",
-      "resultResourceRefs", "terminalFingerprint", "evidenceDigest", "reasonCode", "errorCode",
+      "usageReceiptDigests", "resultResourceRefs", "terminalFingerprint", "evidenceDigest", "reasonCode", "errorCode",
     ],
   );
   if (!header) {
@@ -381,10 +410,13 @@ function copyCommand(input: unknown): OperationAttemptCommandV1 | undefined {
   if (kind === "settle-attempt") {
     const allowed = [
       "kind", "operationRef", "attemptRef", "outcome", "usageReceiptRefs",
-      "resultResourceRefs", "terminalFingerprint", "nowMs",
+      "usageReceiptDigests", "resultResourceRefs", "terminalFingerprint", "nowMs",
     ];
     const outcome = copySettleOutcome(snapshotValue(header, "outcome"));
     const usageReceiptRefs = copyExactRefArrayForDomain(snapshotValue(header, "usageReceiptRefs"), "usage-receipt");
+    const usageReceiptDigests = snapshotHas(header, "usageReceiptDigests")
+      ? copyFingerprintArrayForDomain(snapshotValue(header, "usageReceiptDigests"))
+      : Object.freeze([]);
     const resultResourceRefs = copyExactRefArrayForDomain(snapshotValue(header, "resultResourceRefs"), "result-resource");
     const terminalFingerprint = snapshotValue(header, "terminalFingerprint");
     if (
@@ -392,6 +424,7 @@ function copyCommand(input: unknown): OperationAttemptCommandV1 | undefined {
       !attemptRef ||
       !outcome ||
       !usageReceiptRefs ||
+      !usageReceiptDigests ||
       !resultResourceRefs ||
       !isDomainFingerprint(terminalFingerprint)
     ) {
@@ -410,6 +443,7 @@ function copyCommand(input: unknown): OperationAttemptCommandV1 | undefined {
       usageReceiptRefs,
       resultResourceRefs,
       terminalFingerprint,
+      usageReceiptDigests,
       nowMs,
     });
   }

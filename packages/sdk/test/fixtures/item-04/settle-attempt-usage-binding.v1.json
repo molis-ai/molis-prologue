@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-110",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "empty-omit-ok",
+      "operation": "settle-attempt-usage-binding",
+      "input": {
+        "usageReceiptRefs": [],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "ok",
+        "disposition": "applied"
+      }
+    },
+    {
+      "id": "empty-array-ok",
+      "operation": "settle-attempt-usage-binding",
+      "input": {
+        "usageReceiptRefs": [],
+        "usageReceiptDigests": [],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "ok",
+        "disposition": "applied"
+      }
+    },
+    {
+      "id": "one-pair-ok",
+      "operation": "settle-attempt-usage-binding",
+      "input": {
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 1 }
+        ],
+        "usageReceiptDigests": [
+          "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "ok",
+        "disposition": "applied"
+      }
+    },
+    {
+      "id": "nonempty-omit",
+      "operation": "settle-attempt-usage-binding",
+      "input": {
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 1 }
+        ],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "OPERATION_INVALID",
+        "clockCalls": 0,
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "length-mismatch",
+      "operation": "settle-attempt-usage-binding",
+      "input": {
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 1 }
+        ],
+        "usageReceiptDigests": [],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "OPERATION_INVALID",
+        "clockCalls": 0,
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "digest-not-sha256",
+      "operation": "settle-attempt-usage-binding",
+      "input": {
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 1 }
+        ],
+        "usageReceiptDigests": [
+          "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        ],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "OPERATION_INVALID",
+        "clockCalls": 0,
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "revision-not-one",
+      "operation": "settle-attempt-usage-binding",
+      "input": {
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 2 }
+        ],
+        "usageReceiptDigests": [
+          "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "error",
+        "code": "OPERATION_INVALID",
+        "clockCalls": 0,
+        "commitCalls": 0
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "settle-attempt-usage-binding",
+      "input": {
+        "usageReceiptRefs": [],
+        "usageReceiptDigests": [],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" },
+        "store": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "OPERATION_INVALID",
+        "clockCalls": 0,
+        "commitCalls": 0
+      }
+    }
+  ]
+}

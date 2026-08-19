@@ -433,6 +433,7 @@ async function settle(
     attemptRef,
     outcome,
     usageReceiptRefs: [USAGE_REF],
+    usageReceiptDigests: [digest(`${label}:usage`)],
     resultResourceRefs: [RESULT_REF],
     terminalFingerprint: digest(`${label}:terminal`),
     idempotencyKey,
@@ -891,6 +892,7 @@ async function runFixtureCase(row: FixtureCase): Promise<void> {
         id: `usage-${ordinal}-${index}-${"u".repeat(220)}`,
         revision: 1,
       })));
+      const usageReceiptDigests = Object.freeze(Array.from({ length: 64 }, (_, index) => digest(`${label}:${ordinal}:${index}:usage`)));
       const resultResourceRefs = Object.freeze(Array.from({ length: 64 }, (_, index) => Object.freeze({
         kind: "result-resource" as const,
         id: `result-${ordinal}-${index}-${"r".repeat(218)}`,
@@ -903,6 +905,7 @@ async function runFixtureCase(row: FixtureCase): Promise<void> {
           attemptRef: dispatched.changedAttemptRef as ExactRef<"attempt">,
           outcome: Object.freeze({ kind: "failed", errorCode: "TRANSIENT", retryEligible: true, final: false }),
           usageReceiptRefs,
+          usageReceiptDigests,
           resultResourceRefs,
           terminalFingerprint: digest(`${label}:${ordinal}:terminal`),
           idempotencyKey: `${label}:${ordinal}:settle`,

@@ -63,6 +63,7 @@ import {
   type OperationAttemptCommandV1,
   type OperationDomainResult,
 } from "../domain/transitions.js";
+import { compileUsageSettleBindingV1 } from "../domain/usage-settle-binding.js";
 import {
   createPreparationLiveSignalRegistry,
   type ProductFunctionPreparationLiveSignalReceipt,
@@ -369,6 +370,7 @@ export interface SettleAttemptInput {
   readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
   readonly terminalFingerprint: `sha256:${string}`;
   readonly idempotencyKey: string;
+  readonly usageReceiptDigests?: readonly `sha256:${string}`[];
 }
 
 export interface MarkAttemptUnknownInput {
@@ -1905,26 +1907,39 @@ export function createOperationApplicationService(input: Readonly<{
   };
 
   const settleAttempt = (raw: SettleAttemptInput): Promise<OperationMutationReceipt> => normalize(async () => {
-    const value = readClosedDataObject(raw, ["operationRef", "attemptRef", "outcome", "usageReceiptRefs", "resultResourceRefs", "terminalFingerprint", "idempotencyKey"]);
+    const value = readClosedDataObject(
+      raw,
+      ["operationRef", "attemptRef", "outcome", "usageReceiptRefs", "resultResourceRefs", "terminalFingerprint", "idempotencyKey"],
+      ["usageReceiptDigests"],
+    );
     if (!value) invalid();
     const opRef = operationRef(snapshotValue(value, "operationRef"));
     const attRef = attemptRef(snapshotValue(value, "attemptRef"));
     const outcome = copySettleOutcome(snapshotValue(value, "outcome"));
-    const usageReceiptRefs = copyExactRefArrayForDomain(snapshotValue(value, "usageReceiptRefs"), "usage-receipt");
     const resultResourceRefs = copyExactRefArrayForDomain(snapshotValue(value, "resultResourceRefs"), "result-resource");
     const terminalFingerprint = snapshotValue(value, "terminalFingerprint");
-    if (!usageReceiptRefs || !resultResourceRefs || !isDomainFingerprint(terminalFingerprint)) invalid();
+    if (!resultResourceRefs || !isDomainFingerprint(terminalFingerprint)) invalid();
+    const compiled = compileUsageSettleBindingV1(Object.freeze({
+      schemaVersion: 1,
+      usageReceiptRefs: snapshotValue(value, "usageReceiptRefs"),
+      usageReceiptDigests: snapshotHas(value, "usageReceiptDigests")
+        ? snapshotValue(value, "usageReceiptDigests")
+        : Object.freeze([]),
+    }));
+    if (compiled.status !== "ok") invalid();
+    const usageReceiptRefs = compiled.value.usageReceiptRefs;
+    const usageReceiptDigests = compiled.value.usageReceiptDigests;
     const binding: CommandBinding = Object.freeze({
       kind: "settle-attempt", operationId: opRef.id, operationRevision: opRef.revision,
       targetOperationId: null, attemptId: attRef.id, attemptRevision: attRef.revision,
-      payload: Object.freeze({ outcome, resultResourceRefs, terminalFingerprint, usageReceiptRefs }),
+      payload: Object.freeze({ outcome, resultResourceRefs, terminalFingerprint, usageReceiptRefs, usageReceiptDigests }),
       idempotencyKey: copyIdempotency(value),
     });
     return executeExisting({
       binding, operationRef: opRef, attemptRef: attRef, closeOpenUsesOnLeave: true,
       createCommand: (nowMs) => Object.freeze({
         kind: "settle-attempt", operationRef: opRef, attemptRef: attRef, outcome,
-        usageReceiptRefs, resultResourceRefs, terminalFingerprint, nowMs,
+        usageReceiptRefs, resultResourceRefs, terminalFingerprint, usageReceiptDigests, nowMs,
       }),
     });
   });
