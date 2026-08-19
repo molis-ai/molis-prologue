@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-AA` / `CTR-ITEM-04-093` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryApplicationV1`。**不覆盖** list / HMAC / 012-A 整页 |
 | 已完成前置 | 012-Y get；012-Z archive 委托 |
@@ -113,8 +113,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 一次 bind 得到 get+archive；list extra-key 失败；不重写 012-Y/Z
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] 一次 bind 得到 get+archive；list extra-key 失败；不重写 012-Y/Z
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 7/7；012-Y 回归 7/7；012-Z 回归 7/7；allowlist tsc 0；`ARCHITECTURE_VALID`。调用 `bindSessionDirectoryGetV1` 与 `bindSessionDirectoryArchiveV1`。list extra-key = `RUNTIME_OPTIONS_INVALID`。不重写 get/archive。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 

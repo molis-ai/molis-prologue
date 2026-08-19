@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-103",
+  "contractVersion": 1,
+  "observation": {
+    "session": {
+      "schemaVersion": 1,
+      "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ref": { "kind": "session", "id": "sess1", "revision": 2 },
+      "state": "active",
+      "persistence": "encrypted",
+      "createdAtMs": 100,
+      "updatedAtMs": 400
+    },
+    "sessionValueDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "lastActivityAtMs": 500,
+    "operationCounts": { "active": 1, "terminal": 1, "reconciliationRequired": 0 },
+    "operationAggregateDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "sourceGenerationDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "archiveInput": {
+    "ref": { "kind": "session", "id": "sess1", "revision": 2 },
+    "expectedRevision": 2,
+    "targetState": "archived",
+    "idempotencyKey": "archive-1"
+  },
+  "receipt": {
+    "ref": { "kind": "session", "id": "sess1", "revision": 3 },
+    "state": "archived",
+    "commandFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "changedFieldsDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "idempotencyReplay": false
+  },
+  "cases": [
+    { "id": "bind-ok" },
+    { "id": "bad-source" },
+    { "id": "bad-sessions" },
+    { "id": "extra-key" },
+    { "id": "get-miss" },
+    { "id": "archive-invalid-target" }
+  ]
+}
