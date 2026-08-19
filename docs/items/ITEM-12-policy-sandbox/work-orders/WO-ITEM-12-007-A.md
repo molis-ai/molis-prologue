@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | testing `bindMockPolicyEvaluatorV1`。**不覆盖** sandbox Host mock / crate / OS / 007-B |
 | 已完成前置 | 12-002 production `evaluatePolicy`；`FX-ITEM-12-001` |
-| 直接后继 | mock-sandbox-host（另页）。007-B / 12-005 整页仍 blocked |
+| 直接后继 | [`007-C`](./WO-ITEM-12-007-C.md) MockSandboxHost。007-B / 12-005 整页仍 blocked |
 | 迁移分类 | `适配复用` CTR-ITEM-12-008 + 12-002；vendor copy=`0` |
 
 ## 0. Blockers

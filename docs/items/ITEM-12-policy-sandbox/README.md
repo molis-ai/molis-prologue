@@ -37,6 +37,7 @@
 | 10 | [WO-ITEM-12-006](./work-orders/WO-ITEM-12-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-12-007-A](./work-orders/WO-ITEM-12-007-A.md) | `ready` | `done` |
 | 12 | [WO-ITEM-12-007-B](./work-orders/WO-ITEM-12-007-B.md) | `incomplete` | `blocked` |
+| 12C | [WO-ITEM-12-007-C](./work-orders/WO-ITEM-12-007-C.md) | `ready` | `ready` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -83,5 +84,7 @@ WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host
 WO-ITEM-12-005 已完成current-byte readiness审计，但诚实终态仍为`incomplete/blocked`，不能开发整页：authorized-root lifecycle与PolicyReceipt authority现均已accepted；WO-ITEM-02-016 已冻 sandbox capability/command/ACL/factory（`BLOCK-12-005-03` 登记半边）。apply 信封 Domain 半边已由 `WO-ITEM-12-005-A` 冻结。revoke / 收窄 assert Domain 半边已由 `WO-ITEM-12-005-B` 冻结。Host-private 表半边由 `WO-ITEM-12-005-C` 领取。`BLOCK-12-005-04` 已由 `10-003-A-E`（表 + private assert）与 `10-003-A-F`（JS Port / 34/11）关闭。lease 产品接线由 `WO-ITEM-12-005-D` 领取 §4.3，整页仍 blocked（OS / same-command / digest 预像仍开）。不得把本页标 ready，不得发明 execute / digest / origin / path，不得占用 `FX-ITEM-12-003` / `012-G`。
 
 `WO-ITEM-12-007-A` 已 `ready / done`：ACT-007 的 MockPolicyEvaluator 半边。`bindMockPolicyEvaluatorV1` 调用生产 `evaluatePolicy`，与 `FX-ITEM-12-001` 矩阵同形。不写 `mock-sandbox-host`、不建 `crates/prologue-sandbox`、不声称 OS isolation。fixture `FX-ITEM-12-020`。focused `10/10` + parity `17/17` + 002 回归 `29/29`，`ARCHITECTURE_VALID`。007-B / 12-005 / 12-009 整页仍 blocked。不得把 12-005 / 03-012 / Host execute 整页标 ready。
+
+`WO-ITEM-12-007-C` 已冻 `ready / ready`：ACT-007 的 MockSandboxHost 半边。实现 `HostSandboxPort`；capabilities 与 005-D 同形 `osAdapter="none"`。clock / revoke / loseCapability 可注入。不建 crate，不标 007-B / 12-005 ready。fixture `FX-ITEM-12-021`。
 
 WO-ITEM-12-006的`ACT-ITEM-12-006-A` pure source已`done/accepted`：exact三文件交付`hard-deny-corpus-v1` domain-discriminated closed value、逐class normative semantics、guarantee-inclusive canonical digest、compile-time singleton current lookup（`sourceRef=null`）与descriptor-safe metadata query，给WO-009提供required version+digest。Process hard floor只保留current evidence支持的filesystem format、process amplification及明确no-shell eval bypass，普通inline code/recursive delete/remote pipe-to-shell不误标hard deny。最终focused `10/10`、accepted predecessor `82/82`、strict TypeScript与diff全绿；fresh Grok review发现的revoked Proxy `Array.isArray`泄漏已定点修复并通过最终相关门，Blocker/P1/P2=`0/0/0`。迁移分类=`借鉴`、vendor copy=`0`。`ACT-ITEM-12-006-B` Host integration仍`incomplete/blocked`：ITEM-13继续唯一拥有physical path truth，ITEM-03/Host继续拥有DNS/IP/redirect与transport，command executable/classifier也待owner冻结；只有owner证明class guarantee才可投影，catalog hit/null不是allow/deny或Host evidence。按JIT原则当前不创建空的006-B WO，exact facts、Host semantic digest与same-touch seam accepted后再登记。

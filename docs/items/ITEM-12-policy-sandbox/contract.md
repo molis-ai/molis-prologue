@@ -698,6 +698,16 @@ MockPolicyEvaluator运行production pure evaluator。MockSandboxHost默认只声
 - **Mock / 消费方：** focused `FX-ITEM-12-020` + 只读 `FX-ITEM-12-001`。不得当 OS / 12-005 已通。
 - **版本：** `1`。重写 precedence / 加 Host mock / 标 12-005 ready 为 breaking。
 
+### CTR-ITEM-12-025 MockSandboxHost（012-007-C）
+
+`WO-ITEM-12-007-C` 领取 testing `bindMockSandboxHostV1`。实现 `HostSandboxPort` 四方法。capabilities 必须 `osAdapter="none"` 且 `provenBoundaries=[]`。clock / revoke / capability loss 可注入。无 crate。不声称 OS isolation。
+
+- **Surface：** `packages/sdk/src/testing/mock-sandbox-host.ts#bindMockSandboxHostV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion, clock}` → `{ capabilities, apply, assert, revoke, loseCapability }`。
+- **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`。方法：`SANDBOX_INPUT_INVALID` / `SANDBOX_LEASE_NOT_FOUND` / `SANDBOX_LEASE_EXPIRED` / `SANDBOX_LEASE_REVOKED` / `SANDBOX_ASSERT_MISMATCH` / `SANDBOX_IDEMPOTENCY_CONFLICT` / `SANDBOX_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-12-021`。不得当 OS / 12-005 已通。
+- **版本：** `1`。把 `osAdapter` 写成非 `none` / 加 crate / 标 12-005 / 007-B ready 为 breaking。
+
 ## CTR-ITEM-12-009 Consumer
 
 Consumer选择profile、管理允许的user/project/runtime rules并显示safe summary/explanation。Consumer不能创建Host/Policy receipts、hard-deny例外、managed override或internal owner。

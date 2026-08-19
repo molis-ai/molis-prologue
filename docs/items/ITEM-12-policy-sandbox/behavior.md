@@ -20,6 +20,8 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-007-A` 已验收 testing MockPolicyEvaluator（CTR-ITEM-12-024）：`bindMockPolicyEvaluatorV1` 调用生产 `evaluatePolicy`。不写 sandbox Host mock，不建 crate，不声称 OS isolation。12-005 / 007-B 整页仍 blocked。fixture `FX-ITEM-12-020`。
 
+`WO-ITEM-12-007-C` 领取 testing MockSandboxHost（CTR-ITEM-12-025）：`bindMockSandboxHostV1` 实现 `HostSandboxPort`。capabilities 诚实 `osAdapter="none"`。clock / revoke / capability loss 可注入。不建 crate。12-005 / 007-B 整页仍 blocked。fixture `FX-ITEM-12-021`。
+
 `WO-ITEM-12-005-D` 已落地 lease 产品接线（CTR-ITEM-12-023）：`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。JS 只见 ExactRef / bounded snapshot，无 path。capabilities 诚实 `osAdapter="none"`。产品测试拓扑 38/12；正式 accepted 投影待主 Session。不解 `BLOCK-03-012-02` 整行。12-005 整页仍 blocked。
 
 ### 1.1r ACT-ITEM-12-009-B snapshot content hash（已验收）
