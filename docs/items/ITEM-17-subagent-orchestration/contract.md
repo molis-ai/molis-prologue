@@ -229,6 +229,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-019`。后继 013 synthesis。
 - **版本：** `1`。synthesis I/O/board/001 整页进入本切片为 breaking。
 
+## CTR-ITEM-17-026 ParentLink domain（001-LINK）
+
+`WO-ITEM-17-001-LINK` 冻结 `validateParentLinkV1`：闭集 `ParentLink` → 冻结三 ref。不 persist。不发明 fingerprint tag。
+
+- **Surface：** `packages/sdk/src/subagent/domain/parent-link.ts#validateParentLinkV1`。无 public export。
+- **输入 / 输出：** closed `{ parentSessionRef, parentOperationRef, assignmentRef }` → frozen 三 ref。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。不发 `SUBAGENT_BUDGET_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-020`。001-G 回归。不要冻 001 整页。
+- **版本：** `1`。spawn / budget / fingerprint / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

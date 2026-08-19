@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P1` / `M5` |
 | 覆盖 | 纯 Domain `classifySynthesisResultStateV1`：闭集 `{ state }`。**不覆盖** synthesis I/O、board、001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-A`～`001-F` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001 整页仍 blocked。不得把 17-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-17-001-LINK`](./WO-ITEM-17-001-LINK.md) 领取 ParentLink。001 整页仍 blocked。不得把 17-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` synthesis result state 分类；vendor copy=`0` |
 
 ## 0. Blockers
