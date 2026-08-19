@@ -11,17 +11,15 @@
 
 ## 当前结论
 
-**不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 DAG cycle、readiness 与 terminal propagation。
+**不可开始开发。** 不得标 `ready/ready`。Domain DAG reducer 半边已由 [`WO-ITEM-09-001-D`](./WO-ITEM-09-001-D.md) 验收；**persist / Board service / journal 仍开**。
 
-独立切片 [`WO-ITEM-09-001-A`](./WO-ITEM-09-001-A.md) 已验收 `DependencyFailurePolicy` 三字面。独立切片 [`WO-ITEM-09-001-B`](./WO-ITEM-09-001-B.md) 已验收 query `limit 1..500`。独立切片 [`WO-ITEM-09-001-C`](./WO-ITEM-09-001-C.md) 已验收 P0 `plan|build`。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 08-004 不得借本页标 ready。
+独立切片 [`WO-ITEM-09-001-A`](./WO-ITEM-09-001-A.md) 已验收 `DependencyFailurePolicy` 三字面。独立切片 [`WO-ITEM-09-001-B`](./WO-ITEM-09-001-B.md) 已验收 query `limit 1..500`。独立切片 [`WO-ITEM-09-001-C`](./WO-ITEM-09-001-C.md) 已验收 P0 `plan|build`。独立切片 [`WO-ITEM-09-001-D`](./WO-ITEM-09-001-D.md) 已验收 `reduceBoardDagV1`（cycle / readiness / terminal propagation）。**本页仍 `incomplete/blocked`，不得标 ready。** leftover：persist / Board service / journal。09-002 / 10-002 / 08-004 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
 ## 1. 功能与目标
 
-pure DAG reducer；cycle/readiness/terminal propagation exhaustive
-
-> 这是候选描述，不代表 Contract 已冻结。
+Domain DAG reducer（cycle / readiness / terminal propagation）已由 [`WO-ITEM-09-001-D`](./WO-ITEM-09-001-D.md) 实现，不得在本页重做。本页 leftover：persist / Board service / journal / public facade。不得把本页标 ready。
 
 ## 2. 必要背景与系统边界
 

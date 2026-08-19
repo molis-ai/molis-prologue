@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-012",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "linear-ready",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "fail-dependents",
+        "nodes": [
+          { "id": "A", "state": "succeeded", "optional": false },
+          { "id": "B", "state": "created", "optional": false }
+        ],
+        "dependencies": [{ "from": "A", "to": "B" }]
+      },
+      "expected": {
+        "status": "ok",
+        "failurePolicy": "fail-dependents",
+        "boardState": "waiting",
+        "nodes": [
+          { "id": "A", "state": "succeeded", "optional": false },
+          { "id": "B", "state": "ready", "optional": false }
+        ]
+      }
+    },
+    {
+      "id": "cycle",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "fail-dependents",
+        "nodes": [
+          { "id": "A", "state": "created", "optional": false },
+          { "id": "B", "state": "created", "optional": false }
+        ],
+        "dependencies": [
+          { "from": "A", "to": "B" },
+          { "from": "B", "to": "A" }
+        ]
+      },
+      "expected": { "status": "error", "code": "BOARD_CYCLE" }
+    },
+    {
+      "id": "self-edge",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "fail-dependents",
+        "nodes": [{ "id": "A", "state": "created", "optional": false }],
+        "dependencies": [{ "from": "A", "to": "A" }]
+      },
+      "expected": { "status": "error", "code": "BOARD_CYCLE" }
+    },
+    {
+      "id": "dangling",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "fail-dependents",
+        "nodes": [{ "id": "A", "state": "created", "optional": false }],
+        "dependencies": [{ "from": "A", "to": "B" }]
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "duplicate-id",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "fail-dependents",
+        "nodes": [
+          { "id": "A", "state": "created", "optional": false },
+          { "id": "A", "state": "ready", "optional": false }
+        ],
+        "dependencies": []
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "fail-dependents",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "fail-dependents",
+        "nodes": [
+          { "id": "A", "state": "failed", "optional": false },
+          { "id": "B", "state": "created", "optional": false },
+          { "id": "C", "state": "created", "optional": false },
+          { "id": "D", "state": "created", "optional": false }
+        ],
+        "dependencies": [
+          { "from": "A", "to": "B" },
+          { "from": "B", "to": "C" }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "failurePolicy": "fail-dependents",
+        "boardState": "failed",
+        "nodes": [
+          { "id": "A", "state": "failed", "optional": false },
+          { "id": "B", "state": "failed", "optional": false, "reason": "upstream-failed" },
+          { "id": "C", "state": "failed", "optional": false, "reason": "upstream-failed" },
+          { "id": "D", "state": "created", "optional": false }
+        ]
+      }
+    },
+    {
+      "id": "block-dependents",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "block-dependents",
+        "nodes": [
+          { "id": "A", "state": "failed", "optional": false },
+          { "id": "B", "state": "created", "optional": false },
+          { "id": "C", "state": "created", "optional": false },
+          { "id": "D", "state": "created", "optional": false }
+        ],
+        "dependencies": [
+          { "from": "A", "to": "B" },
+          { "from": "B", "to": "C" }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "failurePolicy": "block-dependents",
+        "boardState": "blocked",
+        "nodes": [
+          { "id": "A", "state": "failed", "optional": false },
+          { "id": "B", "state": "blocked", "optional": false },
+          { "id": "C", "state": "blocked", "optional": false },
+          { "id": "D", "state": "created", "optional": false }
+        ]
+      }
+    },
+    {
+      "id": "cancel-dependents",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "cancel-dependents",
+        "nodes": [
+          { "id": "A", "state": "failed", "optional": false },
+          { "id": "B", "state": "created", "optional": false },
+          { "id": "C", "state": "created", "optional": false },
+          { "id": "D", "state": "created", "optional": false }
+        ],
+        "dependencies": [
+          { "from": "A", "to": "B" },
+          { "from": "B", "to": "C" }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "failurePolicy": "cancel-dependents",
+        "boardState": "failed",
+        "nodes": [
+          { "id": "A", "state": "failed", "optional": false },
+          { "id": "B", "state": "cancelled", "optional": false, "reason": "upstream-cancelled" },
+          { "id": "C", "state": "cancelled", "optional": false, "reason": "upstream-cancelled" },
+          { "id": "D", "state": "created", "optional": false }
+        ]
+      }
+    },
+    {
+      "id": "unknown-policy",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "skip-dependents",
+        "nodes": [
+          { "id": "A", "state": "succeeded", "optional": false },
+          { "id": "B", "state": "created", "optional": false }
+        ],
+        "dependencies": [{ "from": "A", "to": "B" }]
+      },
+      "expected": { "status": "error", "code": "FAILURE_POLICY_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "reduce",
+      "input": {
+        "failurePolicy": "fail-dependents",
+        "nodes": [{ "id": "A", "state": "created", "optional": false }],
+        "dependencies": [],
+        "grant": true
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    }
+  ]
+}

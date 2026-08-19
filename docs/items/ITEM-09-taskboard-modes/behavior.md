@@ -4,11 +4,13 @@
 
 Readiness 与 failure propagation 只由 committed Plan snapshot中的 `DependencyFailurePolicy` 决定。Runtime 不能根据 prompt、worker数或错误文案选策略。Board mutation 以一个 CAS+journal transaction提交，公开 event由 ITEM-04 outbox投影。
 
-`WO-ITEM-09-001-A` 已验收 Domain 三字面：`fail-dependents` / `cancel-dependents` / `block-dependents`。DAG / node 边 / journal 仍归 001 整页。
+`WO-ITEM-09-001-A` 已验收 Domain 三字面：`fail-dependents` / `cancel-dependents` / `block-dependents`。journal 仍归 001 leftover / 002。
 
-`WO-ITEM-09-001-B` 已验收 Domain `limit 1..500`。afterCursor / subscribe / DAG 仍归 001/002。
+`WO-ITEM-09-001-B` 已验收 Domain `limit 1..500`。afterCursor / subscribe 仍归 002。
 
 `WO-ITEM-09-001-C` 已验收 Domain `plan|build`。`ask/debug` 为 `MODE_UNAVAILABLE`。Host/Policy 求交 / Exit Plan 仍归 004/005。
+
+`WO-ITEM-09-001-D` 已落地 Domain `reduceBoardDagV1`（cycle / readiness / 三政策传播）。调用 001-A，不重写字面分类。running-node cancel 仍归 ITEM-08。persist / journal / Board service 仍归 001 leftover 与 002。不得把 001 整页当已通。本切片尚未写验收结论。
 
 ## 2. Behavior matrix
 
