@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-092",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "in-window",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sort": "updated_desc",
+        "snapshotGeneration": 1,
+        "snapshotUpperBoundAtMs": 1000,
+        "lastPrimaryAtMs": 900,
+        "lastSessionId": "sess1",
+        "lastRevision": 2
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "equal-bound",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sort": "updated_desc",
+        "snapshotGeneration": 1,
+        "snapshotUpperBoundAtMs": 1000,
+        "lastPrimaryAtMs": 1000,
+        "lastSessionId": "sess1",
+        "lastRevision": 2
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "over-bound",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sort": "updated_desc",
+        "snapshotGeneration": 1,
+        "snapshotUpperBoundAtMs": 1000,
+        "lastPrimaryAtMs": 1001,
+        "lastSessionId": "sess1",
+        "lastRevision": 2
+      },
+      "expected": { "status": "error", "code": "CURSOR_INVALID" }
+    },
+    {
+      "id": "bad-cursor",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sort": "updated_desc",
+        "snapshotGeneration": 1,
+        "snapshotUpperBoundAtMs": 1000,
+        "lastPrimaryAtMs": 900,
+        "lastSessionId": "sess1",
+        "lastRevision": 2,
+        "token": "no"
+      },
+      "expected": { "status": "error", "code": "CURSOR_INVALID" }
+    }
+  ]
+}

@@ -1525,6 +1525,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-080 | Session directory cursor↔query sort 绑定（012-N） | 012-J + 012-I；sort 必须相同 | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED`、`CURSOR_INVALID` | focused `FX-ITEM-04-090` | `1`；发明 queryDigest/HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-081 | Session directory get-entry 绑定（012-O） | 请求 ref 必须等于 012-L observation.ref | `SESSION_INVALID`、`SESSION_NOT_FOUND` | focused `FX-ITEM-04-091` | `1`；把 NOT_FOUND 写成 INVALID / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-082 | Session directory cursor 窗口上界（012-P） | 012-I 后 `lastPrimaryAtMs <= snapshotUpperBoundAtMs` | `CURSOR_INVALID` | focused `FX-ITEM-04-092` | `1`；放宽越界 / HMAC / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-083 | Session directory cursor 严格 after（012-Q） | 012-P + 012-L → `before|equal|after` | `SESSION_INVALID`、`CURSOR_INVALID` | focused `FX-ITEM-04-093` | `1`；发明 HMAC / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1996,9 +1997,19 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
+### CTR-ITEM-04-083 Session directory cursor 严格 after（012-Q）
+
+`WO-ITEM-04-012-Q` 领取 Domain `classifySessionDirectoryAfterCursorV1`。012-P 合法 cursor 与 012-L observation 比较：primary 降序、id UTF-16 升序、revision 降序。输出 `before|equal|after`。不 HMAC。
+
+- **Surface：** Domain `classifySessionDirectoryAfterCursorV1`。无 public export。
+- **输入 / 输出：** cursor + observation → `{ schemaVersion:1, relation }`。坏 cursor → `CURSOR_INVALID`。坏 observation / extra-key → `SESSION_INVALID`。
+- **稳定错误：** `SESSION_INVALID` | `CURSOR_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-093`。后继 list continuation。不得当 HMAC 已通。
+- **版本：** `1`。发明 HMAC / 标 012-A ready 为 breaking。
+
 ### CTR-ITEM-04-082 Session directory cursor 窗口上界（012-P）
 
-`WO-ITEM-04-012-P` 领取 Domain `compileSessionDirectoryCursorWindowV1`。012-I 合法后 `lastPrimaryAtMs <= snapshotUpperBoundAtMs`。越界或 012-I 失败 = `CURSOR_INVALID`。不 HMAC。
+`WO-ITEM-04-012-P` 已验收 Domain `compileSessionDirectoryCursorWindowV1`。012-I 合法后 `lastPrimaryAtMs <= snapshotUpperBoundAtMs`。越界或 012-I 失败 = `CURSOR_INVALID`。不 HMAC。
 
 - **Surface：** Domain `compileSessionDirectoryCursorWindowV1`。无 public export。
 - **输入 / 输出：** 012-I 九键 → 冻结同形。越界 → `CURSOR_INVALID`。

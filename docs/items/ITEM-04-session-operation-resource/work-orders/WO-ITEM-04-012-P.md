@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-P` / `CTR-ITEM-04-082` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileSessionDirectoryCursorWindowV1`。**不覆盖** HMAC token、queryDigest、list、012-A 整页 |
 | 已完成前置 | 012-I logical 九键；012-A §4.3 / §4.9 window |
@@ -107,8 +107,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] `<=` 合法；`>` = `CURSOR_INVALID`；012-I 失败也是 `CURSOR_INVALID`
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] `<=` 合法；`>` = `CURSOR_INVALID`；012-I 失败也是 `CURSOR_INVALID`
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 5/5；012-I 回归 5/5；allowlist tsc 0；`ARCHITECTURE_VALID`。012-I 失败映射为 `CURSOR_INVALID`，不是 `SESSION_INVALID`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
