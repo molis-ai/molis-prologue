@@ -26,6 +26,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-002-G` 只证明 complete-node 命令闭集 Domain。不写 Store。不发明 fingerprint tag。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。不得把 001 / 002 整页标 ready。fixture `FX-ITEM-09-019`。
 
+`WO-ITEM-09-002-H` 只证明 fail-node 命令闭集 Domain。不写 Store。不发明 fingerprint tag。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。不得把 001 / 002 整页标 ready。fixture `FX-ITEM-09-020`。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |
