@@ -688,6 +688,16 @@ Policy/Admin已accepted code按各自frozen Contract解释；下表`SANDBOX_*`�
 
 MockPolicyEvaluator运行production pure evaluator。MockSandboxHost默认只声明logical test capability，不声明OS/process enforcement；测试必须显式注入lease clock/revocation/capability loss。Mock不能关闭Tauri security gate。
 
+### CTR-ITEM-12-024 MockPolicyEvaluator（012-007-A）
+
+`WO-ITEM-12-007-A` 领取 testing `bindMockPolicyEvaluatorV1`。`evaluate` 必须调用生产 `evaluatePolicy`。无 sandbox Host mock。无 crate。不声称 OS isolation。
+
+- **Surface：** `packages/sdk/src/testing/mock-policy.ts#bindMockPolicyEvaluatorV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion}` → `{ evaluate }`。
+- **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。`evaluate` 错误仍归 12-002。
+- **Mock / 消费方：** focused `FX-ITEM-12-020` + 只读 `FX-ITEM-12-001`。不得当 OS / 12-005 已通。
+- **版本：** `1`。重写 precedence / 加 Host mock / 标 12-005 ready 为 breaking。
+
 ## CTR-ITEM-12-009 Consumer
 
 Consumer选择profile、管理允许的user/project/runtime rules并显示safe summary/explanation。Consumer不能创建Host/Policy receipts、hard-deny例外、managed override或internal owner。
