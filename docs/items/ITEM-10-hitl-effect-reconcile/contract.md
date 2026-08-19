@@ -527,6 +527,16 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-031`。不要冻 10-002 整页。不要占用 `FX-ITEM-10-002`。
 - **版本：** `1`。改 tag / FRAME / OPTIONAL_UTF8 / 把 caller hash 当 current / 10-002 整页进入本切片为 breaking。
 
+### CTR-ITEM-10-055 MockEffectLedger persist/get（006-A）
+
+`WO-ITEM-10-006-A` 领取 testing `bindMockEffectLedgerV1`。捕获 `store`，`persistPrepared` / `getPrepared` 必须调用 004-A。不 pair。不 list。
+
+- **Surface：** `packages/sdk/src/testing/mock-effect-ledger.ts#bindMockEffectLedgerV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion, store}` → `{ persistPrepared, getPrepared }`。
+- **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-10-032`。不得当 pair / 10-006 整页已通。
+- **版本：** `1`。加 pair/list / 标 10-006 ready 为 breaking。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。

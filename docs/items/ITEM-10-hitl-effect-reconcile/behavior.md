@@ -97,6 +97,8 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-P` 已交付 Pending 启动 class：`open`=`recoverable-wait`；`resolved`/`cancelled`/`expired`=`local-replay`。不读 Clock。不 persist。
 
+`WO-ITEM-10-006-A` 领取 testing MockEffectLedger persist/get（CTR-ITEM-10-055）：捕获 store，调用 004-A。不 pair / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-032`。
+
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 
 `WO-ITEM-10-005-A` 已交付 exact-ref get + 10-001 projector。不回显正文。不 public facade。10-005 / 10-004 整页仍 blocked。
