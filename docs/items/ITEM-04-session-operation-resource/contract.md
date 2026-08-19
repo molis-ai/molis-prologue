@@ -1529,6 +1529,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-084 | Session directory continuation page（012-R） | 012-N + 012-P + 012-Q → 仅 `after` items，无 nextCursor | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED`、`CURSOR_INVALID` | focused `FX-ITEM-04-094` | `1`；发明 HMAC/nextCursor / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-085 | Session directory cursor 窗口身份（012-S） | 012-P 后 owner/generation/queryDigest 不透明相等 | `SESSION_INVALID`、`CURSOR_INVALID` | focused `FX-ITEM-04-095` | `1`；发明 queryDigest/HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-086 | Session directory cursor last-tuple 锚点（012-T） | entries 中恰好一条 012-Q `equal` | `SESSION_INVALID`、`CURSOR_INVALID` | focused `FX-ITEM-04-096` | `1`；放宽缺锚点 / HMAC / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-087 | Session directory page ref 去重（012-U） | 012-L entries 不得重复 ref | `SESSION_INVALID` | focused `FX-ITEM-04-097` | `1`；放宽重复 / HMAC / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -2000,9 +2001,19 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
+### CTR-ITEM-04-087 Session directory page ref 去重（012-U）
+
+`WO-ITEM-04-012-U` 领取 Domain `compileSessionDirectoryPageUniqV1`。012-L entries 不得出现相同 `ref.kind/id/revision`。重复 = `SESSION_INVALID`。保持输入顺序，不重排。不 HMAC。
+
+- **Surface：** Domain `compileSessionDirectoryPageUniqV1`。无 public export。
+- **输入 / 输出：** entries → `{ schemaVersion:1, items }`。重复 ref → `SESSION_INVALID`。
+- **稳定错误：** 仅 `SESSION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-097`。后继 list page。不得当 HMAC 已通。
+- **版本：** `1`。放宽重复 / HMAC / 标 012-A ready 为 breaking。
+
 ### CTR-ITEM-04-086 Session directory cursor last-tuple 锚点（012-T）
 
-`WO-ITEM-04-012-T` 领取 Domain `compileSessionDirectoryCursorAnchorV1`。012-P cursor + entries：必须恰好一条 012-Q `equal`。0 条 = `CURSOR_INVALID`（tuple 不存在）。多于一条 = `SESSION_INVALID`。不 HMAC。
+`WO-ITEM-04-012-T` 已验收 Domain `compileSessionDirectoryCursorAnchorV1`。012-P cursor + entries：必须恰好一条 012-Q `equal`。0 条 = `CURSOR_INVALID`（tuple 不存在）。多于一条 = `SESSION_INVALID`。不 HMAC。
 
 - **Surface：** Domain `compileSessionDirectoryCursorAnchorV1`。无 public export。
 - **输入 / 输出：** cursor + entries → 那条 012-L `equal` entry。缺锚点 → `CURSOR_INVALID`。
