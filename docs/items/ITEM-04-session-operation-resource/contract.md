@@ -1531,6 +1531,8 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-086 | Session directory cursor last-tuple 锚点（012-T） | entries 中恰好一条 012-Q `equal` | `SESSION_INVALID`、`CURSOR_INVALID` | focused `FX-ITEM-04-096` | `1`；放宽缺锚点 / HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-087 | Session directory page ref 去重（012-U） | 012-L entries 不得重复 ref | `SESSION_INVALID` | focused `FX-ITEM-04-097` | `1`；放宽重复 / HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-088 | Session directory page 顺序校验（012-V） | 012-U 后相邻项必须符合 012-A §4.3 顺序 | `SESSION_INVALID` | focused `FX-ITEM-04-098` | `1`；放宽逆序 / HMAC / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-089 | Session directory Source Port get-one（012-W） | 闭集 factory 捕获 `get`；observation \| null | `SESSION_INVALID`、`RUNTIME_OPTIONS_INVALID`、`STORAGE_CORRUPT` | focused `FX-ITEM-04-099` | `1`；加 list / HMAC / queryDigest / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-090 | Session directory source→entry 投影（012-X） | 012-W observation + ref → P0 entry | `SESSION_INVALID`、`SESSION_NOT_FOUND` | focused `FX-ITEM-04-100` | `1`；把 NOT_FOUND 写成 INVALID / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -2001,6 +2003,26 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-090 Session directory source→entry 投影（012-X）
+
+`WO-ITEM-04-012-X` 领取 Domain `compileSessionDirectorySourceEntryV1`。012-W observation + request ref → 012-L 同形 P0 entry。purged / ref 不对 = `SESSION_NOT_FOUND`。不 HMAC。
+
+- **Surface：** Domain `compileSessionDirectorySourceEntryV1`。无 public export。
+- **输入 / 输出：** ref + 012-W observation → P0 entry。purged / mismatch → `SESSION_NOT_FOUND`。
+- **稳定错误：** `SESSION_INVALID` | `SESSION_NOT_FOUND`。
+- **Mock / 消费方：** focused `FX-ITEM-04-100`。后继 Application get。不得当 list / HMAC 已通。
+- **版本：** `1`。把 NOT_FOUND 写成 INVALID / 标 012-A ready 为 breaking。
+
+### CTR-ITEM-04-089 Session directory Source Port get-one（012-W）
+
+`WO-ITEM-04-012-W` 已验收 Port `bindSessionDirectorySourcePortV1`。闭集 factory 捕获 `get`。get 输入只有 `sessionRef`。planted 观察闭集校验；坏行 = `STORAGE_CORRUPT`。不 list。不 HMAC。不计算 queryDigest。
+
+- **Surface：** Port `bindSessionDirectorySourcePortV1`。无 public export。无 `list`。
+- **输入 / 输出：** `{schemaVersion,get}` → 冻结 Port。get → observation | null。
+- **稳定错误：** `SESSION_INVALID` | `RUNTIME_OPTIONS_INVALID` | `STORAGE_CORRUPT`。
+- **Mock / 消费方：** focused `FX-ITEM-04-099`。后继 Application get。不得当 list / HMAC 已通。
+- **版本：** `1`。加 list / 发明 queryDigest / HMAC / 标 012-A ready 为 breaking。
 
 ### CTR-ITEM-04-088 Session directory page 顺序校验（012-V）
 

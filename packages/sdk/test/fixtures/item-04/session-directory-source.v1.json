@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-099",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "get-hit",
+      "kind": "observation",
+      "input": {
+        "session": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "ref": { "kind": "session", "id": "sess1", "revision": 2 },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 100,
+          "updatedAtMs": 400
+        },
+        "sessionValueDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lastActivityAtMs": 500,
+        "operationCounts": { "active": 1, "terminal": 1, "reconciliationRequired": 0 },
+        "operationAggregateDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "sourceGenerationDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "get-miss",
+      "kind": "request",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "missing", "revision": 1 }
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "bad-observation",
+      "kind": "observation",
+      "input": {
+        "session": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "ref": { "kind": "session", "id": "sess1", "revision": 2 },
+          "state": "active",
+          "persistence": "encrypted",
+          "createdAtMs": 100,
+          "updatedAtMs": 400
+        },
+        "sessionValueDigest": "not-a-digest",
+        "lastActivityAtMs": 500,
+        "operationCounts": { "active": 1, "terminal": 1, "reconciliationRequired": 0 },
+        "operationAggregateDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "sourceGenerationDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    },
+    {
+      "id": "bad-request",
+      "kind": "request",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess1", "revision": 2 },
+        "token": "no"
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    }
+  ]
+}

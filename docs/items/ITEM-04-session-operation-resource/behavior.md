@@ -44,6 +44,10 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-012-V` 已交付 Domain page 顺序校验（CTR-ITEM-04-088）：先 012-U，再按 012-H primary 降序 + id 升序 + revision 降序检查相邻项。逆序 = `SESSION_INVALID`。不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-098`。
 
+`WO-ITEM-04-012-W` 已交付 Session directory Source Port get-one（CTR-ITEM-04-089）：闭集 factory 捕获 `get`；请求只有 `sessionRef`；坏观察 = `STORAGE_CORRUPT`。不 list、不 HMAC、不发明 queryDigest。012-A 整页仍 blocked。fixture `FX-ITEM-04-099`。
+
+`WO-ITEM-04-012-X` 领取 Domain source→entry 投影（CTR-ITEM-04-090）：012-W observation + request ref → P0 entry。purged / mismatch = `SESSION_NOT_FOUND`。不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-100`。
+
 `WO-ITEM-04-003-B` 已验收 Domain operation `kind`：7 字面闭集。未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
 
 `WO-ITEM-04-003-C` 已验收 Domain attempt `state`：`prepared|dispatched|receiving|committed|failed|cancelled|unknown`。**`unknown` 合法**。其余未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
