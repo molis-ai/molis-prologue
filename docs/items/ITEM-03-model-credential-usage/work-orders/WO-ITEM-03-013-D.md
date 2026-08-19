@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-013` 切片 `03-013-D` / `CTR-ITEM-03-054` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 10/10 + 013-C 18 + 013-B 13 + 013-A 12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindUsageReceiptStoreV1`：persist/get。**不覆盖** terminal CAS、Clock、008 pricing、Tokenizer、013 整页、FX-008 64 cases |
 | 已完成前置 | `WO-ITEM-03-013-A` / `013-B` / `013-C` `done/accepted`。ITEM-02 `AtomicStorePort` / `createAtomicStoreKernel` accepted |
@@ -179,11 +180,13 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] factory persist 先 013-C encode 再 CAS `expectedRevision=0`；get 先 decode 再交 `UsageReceiptV1`
-- [ ] same digest replay 原值；same Attempt 不同 digest = `IDEMPOTENCY_CONFLICT`
-- [ ] 测试注入 `createAtomicStoreKernel`；Host / list / settle 调用次数=0
-- [ ] 013 / 010 / 012 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] factory persist 先 013-C encode 再 CAS `expectedRevision=0`；get 先 decode 再交 `UsageReceiptV1`
+- [x] same digest replay 原值；same Attempt 不同 digest = `IDEMPOTENCY_CONFLICT`
+- [x] 测试注入 `createAtomicStoreKernel`；Host / list / settle 调用次数=0
+- [x] 013 / 010 / 012 整页仍 blocked
+- [x] review Blocker/P1=0
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1/P2=`0/0/0`。focused 10/10；013-C 回归 18/18；013-B 13/13；013-A 12/12；合计 53/53；isolated tsc 0；`ARCHITECTURE_VALID`。013 / 010 / 012 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -195,3 +198,5 @@ node scripts/check-architecture.mjs --verify-only
 2. 写 Port 类型 + `bindUsageReceiptStoreV1` + `FX-ITEM-03-046` + focused。
 3. 跑 §7。不得改 roadmap。不得 commit。
 4. 不得实现 settle / Model Admin / Clock。不得把 013 整页标 ready。
+
+**已完成。** 不得实现 settle / Clock / 008。不得把 013 整页标 ready。
