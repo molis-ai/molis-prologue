@@ -31,7 +31,7 @@
 | terminal CAS / `usageReceiptRefs` / 04-004 | **open** |
 | Clock authenticity / 008 pricing producer / Tokenizer observation | **open** |
 
-`BLOCK-03-013-05` 的 Domain `receiptDigest` 预像半边已关；storage-safe cost encoding 的 Domain 半边已由 013-C 收口；Clock proof + public CTR-005 仍开。`BLOCK-03-013-10` 的 Domain decimal grammar 已由 013-C 收口；persist/get 接线已由 013-D 收口，terminal 写入仍开。`BLOCK-03-013-11` 的 deterministic ref 半边已关；013-D 已实现 expectedRevision=0 append / exact get / digest 冲突；orphan 进 Budget 仍开。013-E 已关 §4.4 步 2–3。步 4 terminal CAS 仍开。ITEM-04 [`004-AQ`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AQ.md) 已验收 digest 绑定 Domain 半边。**不得冻 `013-F`**：再包一层 commit / 再 get 一次过薄。页首仍 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
+`BLOCK-03-013-05` 的 Domain `receiptDigest` 预像半边已关；storage-safe cost encoding 的 Domain 半边已由 013-C 收口；Clock proof + public CTR-005 仍开。`BLOCK-03-013-10` 的 Domain decimal grammar 已由 013-C 收口；persist/get 接线已由 013-D 收口，terminal 写入仍开。`BLOCK-03-013-11` 的 deterministic ref 半边已关；013-D 已实现 expectedRevision=0 append / exact get / digest 冲突；orphan 进 Budget 仍开。013-E 已关 §4.4 步 2–3。步 4 terminal CAS 仍开。ITEM-04 [`004-AQ`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AQ.md) 已验收 digest 绑定 Domain 半边。[`004-AR`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AR.md) 冻接线半边（命令形 + Application）；整页仍 blocked。**不得冻 `013-F`**：再包一层 commit / 再 get 一次过薄。页首仍 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
 
 ### 2026-08-19 leftover 线（013-E accepted / HEAD `b19cf4b5`；缓冲=0；不冻）
 

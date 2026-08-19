@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileUsageSettleBindingV1`。**不覆盖** `settleAttempt` CAS、Attempt record 新字段、`transitions.ts` 命令形、013 persist、004 / 011 整页 |
 | 已完成前置 | `WO-ITEM-04-004` / `WO-ITEM-04-004-AP` / `WO-ITEM-03-013-E` `done/accepted`。013 leftover 否决 `013-F`；terminal owner 是 ITEM-04。04-011 leftover 否决再切 004 单 CAS **包一层**；本刀是 leftover 点名的 digest 绑定，不是包一层已有 CAS |
-| 直接后继 | 后继 Application 才把已冻绑定接到 `settleAttempt`，并最小修订 004 Domain 命令形加 `usageReceiptDigests`。本页不冻那刀。004 / 011 / 013 整页仍 blocked。不得把它们标 ready。不要冻 HMAC / Port.list / Host execute / `011-A` / `012-K` / `013-F` |
+| 直接后继 | [`WO-ITEM-04-004-AR`](./WO-ITEM-04-004-AR.md) 把已冻绑定接到 `settleAttempt`，并最小修订 004 Domain 命令形加 `usageReceiptDigests`。004 / 011 / 013 整页仍 blocked。不得把它们标 ready。不要冻 HMAC / Port.list / Host execute / `011-A` / `012-K` / `013-F` |
 | 迁移分类 | `适配复用` 已验收 `copyExactRefArrayForDomain` + `isDomainFingerprint` + 013 leftover exact ref+digest 配对；vendor copy=`0` |
 
 ## 0. Blockers
