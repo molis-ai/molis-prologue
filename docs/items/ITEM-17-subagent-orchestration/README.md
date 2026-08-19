@@ -23,6 +23,7 @@
 | 1F | [WO-ITEM-17-001-F](./work-orders/WO-ITEM-17-001-F.md) | `ready` | `done` |
 | 1G | [WO-ITEM-17-001-G](./work-orders/WO-ITEM-17-001-G.md) | `ready` | `done` |
 | 1LINK | [WO-ITEM-17-001-LINK](./work-orders/WO-ITEM-17-001-LINK.md) | `ready` | `done` |
+| 1FANOUT | [WO-ITEM-17-001-FANOUT](./work-orders/WO-ITEM-17-001-FANOUT.md) | `ready` | `done` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -59,3 +60,5 @@
 `WO-ITEM-17-001-G` 已 `ready / done / accepted`：纯 Domain `classifySynthesisResultStateV1`（`completed|failed|reconciliation_required`）。focused 8/8，001-F 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-17-019`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-17-001-LINK` 已 `ready / done / accepted`：Domain `validateParentLinkV1`。ParentLink 三键闭集，不 persist，不发明 fingerprint tag。focused 7/7，001-G 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-020` / `CTR-ITEM-17-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-17-001-FANOUT` 已 `ready / done / accepted`：Domain `validateSpawnFanoutV1`。P0 depth=1、concurrent=8。不 persist。不解 budget。focused 8/8，001-LINK 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-021` / `CTR-ITEM-17-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。

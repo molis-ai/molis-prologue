@@ -16,6 +16,8 @@
 
 `WO-ITEM-17-001-LINK` 只证明 ParentLink 三键闭集 Domain。不写 Store。不发明 fingerprint tag。不得把 001 整页标 ready。fixture `FX-ITEM-17-020`。
 
+`WO-ITEM-17-001-FANOUT` 只证明 spawn depth=1 且同 Session 并发 8。不写 Store。不解 budget。不得把 001 整页标 ready。fixture `FX-ITEM-17-021`。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。

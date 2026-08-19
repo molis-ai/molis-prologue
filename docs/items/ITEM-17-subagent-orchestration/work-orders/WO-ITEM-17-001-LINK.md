@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateParentLinkV1`。**不覆盖** spawn、budget、fingerprint、001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-A`～`001-G` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001 整页仍 blocked。不得把 17-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-17-001-FANOUT`](./WO-ITEM-17-001-FANOUT.md) 领取 spawn 两界。001 整页仍 blocked。不得把 17-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 合同 `ParentLink` + 已验收 ExactRef 闭集；vendor copy=`0` |
 
 ## 0. Blockers

@@ -239,6 +239,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-020`。001-G 回归。不要冻 001 整页。
 - **版本：** `1`。spawn / budget / fingerprint / 标 001 ready 为 breaking。
 
+## CTR-ITEM-17-027 Spawn depth/concurrency domain（001-FANOUT）
+
+`WO-ITEM-17-001-FANOUT` 冻结 `validateSpawnFanoutV1`：闭集 `{ parentDepth, activeChildCount }` → P0 depth=1、concurrent=8。不 persist。不算 SHA。不解 budget。
+
+- **Surface：** `packages/sdk/src/subagent/domain/spawn-fanout.ts#validateSpawnFanoutV1`。无 public export。
+- **输入 / 输出：** closed `{ parentDepth, activeChildCount }` → frozen `{ parentDepth:0, activeChildCount, maxDepth:1, maxConcurrent:8 }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。不发 `SUBAGENT_BUDGET_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-021`。001-LINK 回归。不要冻 001 整页。
+- **版本：** `1`。spawn persist / budget / fingerprint / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
