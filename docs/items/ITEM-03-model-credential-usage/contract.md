@@ -1480,6 +1480,18 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 不得占用 `FX-ITEM-03-008` / `044`～`049`。
 
+### CTR-ITEM-03-059 UsageBudget 配置 stored envelope Domain（017-C）
+
+`WO-ITEM-03-017-C` 只拥有纯 Domain `encodeUsageBudgetConfigStoredV1` / `decodeUsageBudgetConfigStoredV1`。必须调用 017-B。digest 只验注入 `sha256:` 形，不计算 preimage。不写 accountingStored。不写 ledger。
+
+- **Surface：** `packages/sdk/src/model/domain/usage-budget-config.ts#encodeUsageBudgetConfigStoredV1`、`#decodeUsageBudgetConfigStoredV1`。无 public export。
+- **输入 / 输出：** 活九键（`schemaVersion,budgetId,scope,revision,limits,enabled,unknownUsagePolicy,configDigest,activeIndexDigest`）→ frozen stored（`limits` 变 `limitsStored`）；stored → frozen live。
+- **稳定错误：** 活失败 `MODEL_INPUT_INVALID`；stored 失败 `STORAGE_CORRUPT`。017-B 失败原样。
+- **Mock / 消费方：** focused `FX-ITEM-03-051`。017-B 回归。后继 ledger。不得当 reserve/settle 已通。
+- **版本：** `1`。改 budgetId 文法、digest 计算、accounting、标 017 ready 为 breaking。
+
+不得占用 `FX-ITEM-03-008` / `044`～`050`。
+
 ### CTR-ITEM-03-055 Usage commit Application（013-E）
 
 `WO-ITEM-03-013-E` 已 `ready / done`（待独立评审）：只拥有 Application `bindUsageReceiptCommitV1`。必须调用已验收 `bindUsageReceiptStoreV1` 与 `prepareUsageReceiptV1`。commit 先 prepare source 再 persist。不写 Host。无 list。不 settle。不读 Clock Port / current Model / Tokenizer。不接线 terminal / 008 pricing。

@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-051",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "runtime-min",
+      "path": "round-trip",
+      "input": {
+        "schemaVersion": 1,
+        "budgetId": "a",
+        "scope": { "kind": "runtime" },
+        "revision": 1,
+        "limits": { "maxInputTokens": 1 },
+        "enabled": true,
+        "unknownUsagePolicy": "fail_closed",
+        "configDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "activeIndexDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "budgetId": "a", "revision": 1, "enabled": true }
+    },
+    {
+      "id": "session-scope",
+      "path": "round-trip",
+      "input": {
+        "schemaVersion": 1,
+        "budgetId": "sess.1",
+        "scope": {
+          "kind": "session",
+          "sessionRef": { "kind": "session", "id": "s1", "revision": 1 }
+        },
+        "revision": 1,
+        "limits": { "maxOutputTokens": 2 },
+        "enabled": false,
+        "unknownUsagePolicy": "fail_closed",
+        "configDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "activeIndexDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "budgetId": "sess.1", "enabled": false }
+    },
+    {
+      "id": "allow-warning",
+      "path": "round-trip",
+      "amountMicrosAs": "bigint",
+      "input": {
+        "schemaVersion": 1,
+        "budgetId": "cost-1",
+        "scope": { "kind": "runtime" },
+        "revision": 2,
+        "limits": { "maxCostMicros": "1" },
+        "enabled": true,
+        "unknownUsagePolicy": "allow_with_warning",
+        "configDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "activeIndexDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "budgetId": "cost-1", "unknownUsagePolicy": "allow_with_warning" }
+    },
+    {
+      "id": "empty-limits",
+      "path": "encode",
+      "input": {
+        "schemaVersion": 1,
+        "budgetId": "a",
+        "scope": { "kind": "runtime" },
+        "revision": 1,
+        "limits": {},
+        "enabled": true,
+        "unknownUsagePolicy": "fail_closed",
+        "configDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "activeIndexDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "path": "encode",
+      "input": {
+        "schemaVersion": 1,
+        "budgetId": "a",
+        "scope": { "kind": "runtime" },
+        "revision": 1,
+        "limits": { "maxInputTokens": 1 },
+        "enabled": true,
+        "unknownUsagePolicy": "fail_closed",
+        "configDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "activeIndexDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ledger": true
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "bad-budget-id",
+      "path": "encode",
+      "input": {
+        "schemaVersion": 1,
+        "budgetId": "A",
+        "scope": { "kind": "runtime" },
+        "revision": 1,
+        "limits": { "maxInputTokens": 1 },
+        "enabled": true,
+        "unknownUsagePolicy": "fail_closed",
+        "configDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "activeIndexDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "revision-zero",
+      "path": "encode",
+      "input": {
+        "schemaVersion": 1,
+        "budgetId": "a",
+        "scope": { "kind": "runtime" },
+        "revision": 0,
+        "limits": { "maxInputTokens": 1 },
+        "enabled": true,
+        "unknownUsagePolicy": "fail_closed",
+        "configDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "activeIndexDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "decode-empty",
+      "path": "decode",
+      "input": {},
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "decode-bad-digest",
+      "path": "decode",
+      "input": {
+        "schemaVersion": 1,
+        "budgetId": "a",
+        "scope": { "kind": "runtime" },
+        "revision": 1,
+        "limitsStored": { "maxInputTokens": 1 },
+        "enabled": true,
+        "unknownUsagePolicy": "fail_closed",
+        "configDigest": "sha256:zz",
+        "activeIndexDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "decode-extra",
+      "path": "decode",
+      "input": {
+        "schemaVersion": 1,
+        "budgetId": "a",
+        "scope": { "kind": "runtime" },
+        "revision": 1,
+        "limitsStored": { "maxInputTokens": 1 },
+        "enabled": true,
+        "unknownUsagePolicy": "fail_closed",
+        "configDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "activeIndexDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "accountingStored": true
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    }
+  ]
+}
