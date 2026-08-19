@@ -43,6 +43,7 @@
 | 15B | [WO-ITEM-01-015-B](./work-orders/WO-ITEM-01-015-B.md) | `ready` | `done` |
 | 15C | [WO-ITEM-01-015-C](./work-orders/WO-ITEM-01-015-C.md) | `ready` | `done` |
 | 15D | [WO-ITEM-01-015-D](./work-orders/WO-ITEM-01-015-D.md) | `ready` | `done` |
+| 15E | [WO-ITEM-01-015-E](./work-orders/WO-ITEM-01-015-E.md) | `ready` | `done` |
 | 16 | [WO-ITEM-01-016](./work-orders/WO-ITEM-01-016.md) | `ready` | `blocked` |
 
 `WO-ITEM-01-001` 的 `bootstrap-anchor-v5` 与 `WO-ITEM-01-002` 的 `entrypoint-generation-v4` 均已完成实现，页内必跑命令和代码审查通过。WO-002 的 frozen 21-entry package truth、atomic emitter、current/foreign race、fault/crash、Proxy/redaction/path 与 environment decision oracle 均由当前代码和测试保留；generated wire `generatorContract` 仍为 v3。
@@ -76,6 +77,8 @@
 `WO-ITEM-01-015-C` 已 `ready / done / accepted`：`createStrategyCoreGateProjectionV1` 校验 frozen `runtime-1.0-core` + 复算 015-B fingerprint + 按槽序投影。focused 6/6，015-B 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-017`。不发明 `inputDigest`。不得把 015 整页标 ready。
 
 `WO-ITEM-01-015-D` 已 `ready / done / accepted`：`createStrategyCoreGateInputV1` 在 015-C 投影上按规则 9 绑定 `inputDigest`。focused 6/6，015-C 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-018`。不得把 015 整页标 ready。
+
+`WO-ITEM-01-015-E` 已 `ready / done / accepted`：`createStandardPresetDescriptorsV1` 冻结九槽 `standard` 表（`unavailable` + `STANDARD_STRATEGY_NOT_ASSEMBLED`，无 fingerprint / fallback）。focused 8/8，015-A 7/7，015-B 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-020` / `CTR-ITEM-01-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不发明 live registry getter。不得把 015 整页标 ready。父页 015 仍 `ready/blocked`。
 
 `WO-ITEM-01-014-A` 已 `ready / done / accepted`：`validateStrategyCoreGateInputV1` 用 015-D 复算核验声称 DTO。focused 6/6，015-D 回归 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-01-019`。不得把 014 / 015 整页标 ready。
 

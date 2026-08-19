@@ -9,7 +9,9 @@
 | 执行状态 | `blocked` |
 | 优先级 / Milestone | `P0` / `M1` |
 
-独立切片 [`WO-ITEM-01-015-A`](./WO-ITEM-01-015-A.md) 已验收：只做 descriptor 插入 + `registryDigest`。独立切片 [`WO-ITEM-01-015-B`](./WO-ITEM-01-015-B.md) 已验收：resolve 半边。独立切片 [`WO-ITEM-01-015-C`](./WO-ITEM-01-015-C.md) 已验收：Core 投影半边（无 `inputDigest`）。独立切片 [`WO-ITEM-01-015-D`](./WO-ITEM-01-015-D.md) 已验收：官方 Core gate DTO + 规则 9 `inputDigest`。**本页仍 `ready/blocked`，不得标 ready。** 不得把 07-009 整页标 ready。
+独立切片 [`WO-ITEM-01-015-A`](./WO-ITEM-01-015-A.md) 已验收：只做 descriptor 插入 + `registryDigest`。独立切片 [`WO-ITEM-01-015-B`](./WO-ITEM-01-015-B.md) 已验收：resolve 半边。独立切片 [`WO-ITEM-01-015-C`](./WO-ITEM-01-015-C.md) 已验收：Core 投影半边（无 `inputDigest`）。独立切片 [`WO-ITEM-01-015-D`](./WO-ITEM-01-015-D.md) 已验收：官方 Core gate DTO + 规则 9 `inputDigest`。独立切片 [`WO-ITEM-01-015-E`](./WO-ITEM-01-015-E.md) 已验收 **standard 九槽表半边**：`createStandardPresetDescriptorsV1` 冻结 9 条 `unavailable` + `presetTags=["standard"]` 的 house descriptor，不发明 live getter。**本页仍 `ready/blocked`，不得标 ready。** 不得把 07-009 / 01-014 整页标 ready。
+
+2026-08-19 leftover：015-E 关闭的是表，不是 current Runtime snapshot。owner-available 领域实现、createRuntime 接线、`getCurrentStrategyRegistrySnapshot`（禁止发明）仍开。`standard-preset.ts` 由 015-E 领取；本页整页保持 blocked。
 
 ## 1. 功能与目标
 

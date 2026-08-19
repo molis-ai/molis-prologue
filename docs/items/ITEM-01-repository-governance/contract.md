@@ -1598,6 +1598,30 @@ trusted 验收测试只验证三个 pure seam、closed fixture/owner/import边�
 - **Mock / 消费方：** focused `FX-ITEM-01-019`。015-D 回归。不要冻 014 / 015 整页。
 - **版本：** `1`。014 整页 / coverage 行进入本切片为 breaking。
 
+### CTR-ITEM-01-026 Standard preset descriptors（015-E）
+
+`WO-ITEM-01-015-E` 实现 `createStandardPresetDescriptorsV1`：零参或闭空 `{}` → 九槽 `standard` 标签、`availability=unavailable`、reason=`STANDARD_STRATEGY_NOT_ASSEMBLED` 的 descriptor 表。不 resolve。不 Core gate。不发明 `getCurrentStrategyRegistrySnapshot` 或 Runtime 新字段。领取 01-015 的 standard 表半边。015-A 可插入该表；015-B `{preset:"standard"}` 空 overrides 的 receipt 为 `effective=[]`、`unavailable.length=9`、`fallbacks=[]`。
+
+- **Surface：** `packages/sdk/src/composition/standard-preset.ts#createStandardPresetDescriptorsV1`。无 public export。
+- **输入 / 输出：** 零参 / `input===undefined` / 闭空 `{}` → 9 条 frozen descriptor（闭集键恰好 `schemaVersion, ref, slot, ownerItemId, sourceContractRef, version, availability, unavailableReasonCode, requiredModules, presetTags`）；extra-key / accessor / 非 `Object.prototype` / 数组 / `null` / 数字（含 `-0`）/ 字符串 → `STRATEGY_DESCRIPTOR_INVALID`。
+- **稳定错误：** `STRATEGY_DESCRIPTOR_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-01-020`。015-A 插入 + 015-B 空 request 组合。不要冻 015 整页。
+- **版本：** `1`。改槽序 / 改 `available` / 发明 getter / 015 整页进入本切片为 breaking。
+
+九槽 identity（槽序 = 015-A `SLOTS`）：
+
+| slot | ownerItemId | requiredModules | ref.id |
+|---|---|---|---|
+| `agent-loop-driver` | `ITEM-08` | `agent` | `std-agent-loop-driver` |
+| `background-scheduler` | `ITEM-25` | `session` | `std-background-scheduler` |
+| `compaction` | `ITEM-11` | `agent` | `std-compaction` |
+| `context-pack-assembler` | `ITEM-11` | `agent` | `std-context-pack-assembler` |
+| `model-resolution` | `ITEM-03` | `model` | `std-model-resolution` |
+| `refinement` | `ITEM-08` | `agent` | `std-refinement` |
+| `taskboard-plan-ingestion` | `ITEM-09` | `agent` | `std-taskboard-plan-ingestion` |
+| `tool-scheduler` | `ITEM-14` | `tool` | `std-tool-scheduler` |
+| `ui-control` | `ITEM-31` | `ui-control` | `std-ui-control` |
+
 ## 错误与安全上下文
 
 所有 gate error 形状固定为：
