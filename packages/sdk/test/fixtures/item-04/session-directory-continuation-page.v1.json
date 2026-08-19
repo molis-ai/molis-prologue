@@ -1,0 +1,234 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-094",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "after-keep",
+      "input": {
+        "schemaVersion": 1,
+        "query": { "schemaVersion": 1, "sort": "updated_desc", "limit": 10 },
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 500,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "entries": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "session", "id": "sess1", "revision": 2 },
+            "state": "active",
+            "persistence": "encrypted",
+            "createdAtMs": 100,
+            "updatedAtMs": 400,
+            "lastActivity": {
+              "schemaVersion": 1,
+              "sessionUpdatedAtMs": 400,
+              "operationUpdatedAtMs": [500],
+              "eventOccurredAtMs": [300]
+            },
+            "operations": {
+              "schemaVersion": 1,
+              "states": ["prepared", "completed", "reconciliation_required"]
+            }
+          },
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "session", "id": "sess2", "revision": 2 },
+            "state": "active",
+            "persistence": "encrypted",
+            "createdAtMs": 100,
+            "updatedAtMs": 400,
+            "lastActivity": {
+              "schemaVersion": 1,
+              "sessionUpdatedAtMs": 400,
+              "operationUpdatedAtMs": [400],
+              "eventOccurredAtMs": [300]
+            },
+            "operations": {
+              "schemaVersion": 1,
+              "states": ["prepared", "completed", "reconciliation_required"]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "ids": ["sess2"]
+      }
+    },
+    {
+      "id": "equal-drop",
+      "input": {
+        "schemaVersion": 1,
+        "query": { "schemaVersion": 1, "sort": "updated_desc", "limit": 10 },
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 500,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "entries": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "session", "id": "sess1", "revision": 2 },
+            "state": "active",
+            "persistence": "encrypted",
+            "createdAtMs": 100,
+            "updatedAtMs": 400,
+            "lastActivity": {
+              "schemaVersion": 1,
+              "sessionUpdatedAtMs": 400,
+              "operationUpdatedAtMs": [500],
+              "eventOccurredAtMs": [300]
+            },
+            "operations": {
+              "schemaVersion": 1,
+              "states": ["prepared", "completed", "reconciliation_required"]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "ids": []
+      }
+    },
+    {
+      "id": "limit-cut",
+      "input": {
+        "schemaVersion": 1,
+        "query": { "schemaVersion": 1, "sort": "updated_desc", "limit": 1 },
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 500,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "entries": [
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "session", "id": "sess2", "revision": 2 },
+            "state": "active",
+            "persistence": "encrypted",
+            "createdAtMs": 100,
+            "updatedAtMs": 400,
+            "lastActivity": {
+              "schemaVersion": 1,
+              "sessionUpdatedAtMs": 400,
+              "operationUpdatedAtMs": [400],
+              "eventOccurredAtMs": [300]
+            },
+            "operations": {
+              "schemaVersion": 1,
+              "states": ["prepared", "completed", "reconciliation_required"]
+            }
+          },
+          {
+            "schemaVersion": 1,
+            "ref": { "kind": "session", "id": "sess3", "revision": 1 },
+            "state": "active",
+            "persistence": "encrypted",
+            "createdAtMs": 50,
+            "updatedAtMs": 250,
+            "lastActivity": {
+              "schemaVersion": 1,
+              "sessionUpdatedAtMs": 250,
+              "operationUpdatedAtMs": [250],
+              "eventOccurredAtMs": [200]
+            },
+            "operations": {
+              "schemaVersion": 1,
+              "states": ["prepared", "completed", "reconciliation_required"]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "status": "ok",
+        "ids": ["sess2"]
+      }
+    },
+    {
+      "id": "sort-mismatch",
+      "input": {
+        "schemaVersion": 1,
+        "query": { "schemaVersion": 1, "sort": "created_desc", "limit": 10 },
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 500,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "entries": []
+      },
+      "expected": { "status": "error", "code": "CURSOR_INVALID" }
+    },
+    {
+      "id": "over-bound",
+      "input": {
+        "schemaVersion": 1,
+        "query": { "schemaVersion": 1, "sort": "updated_desc", "limit": 10 },
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 1001,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "entries": []
+      },
+      "expected": { "status": "error", "code": "CURSOR_INVALID" }
+    },
+    {
+      "id": "favorite-false",
+      "input": {
+        "schemaVersion": 1,
+        "query": {
+          "schemaVersion": 1,
+          "sort": "updated_desc",
+          "limit": 10,
+          "favorite": false
+        },
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 500,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "entries": []
+      },
+      "expected": { "status": "error", "code": "SESSION_FILTER_UNSUPPORTED" }
+    }
+  ]
+}

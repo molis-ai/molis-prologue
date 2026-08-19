@@ -34,7 +34,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-012-Q` 已交付 Domain cursor 严格 after 比较（CTR-ITEM-04-083）：012-P cursor + 012-L observation → `before|equal|after`。012-A §4.3 primary 降序，id UTF-16 升序，revision 降序。不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-093`。
 
-`WO-ITEM-04-012-R` 领取 Domain continuation page（CTR-ITEM-04-084）：012-N bind + 012-P 窗口 + 012-Q after + 012-L；只保留 `after`；截断 `limit`；无 nextCursor。不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-094`。
+`WO-ITEM-04-012-R` 已交付 Domain continuation page（CTR-ITEM-04-084）：012-N bind + 012-P 窗口 + 012-Q after + 012-L；只保留 `after`；截断 `limit`；无 nextCursor。不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-094`。
+
+`WO-ITEM-04-012-S` 领取 Domain cursor 窗口身份绑定（CTR-ITEM-04-085）：012-P 后 owner / generation / queryDigest 不透明相等；任一不等 = `CURSOR_INVALID`。不发明 queryDigest。012-A 整页仍 blocked。fixture `FX-ITEM-04-095`。
 
 `WO-ITEM-04-003-B` 已验收 Domain operation `kind`：7 字面闭集。未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
 

@@ -1527,6 +1527,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-082 | Session directory cursor 窗口上界（012-P） | 012-I 后 `lastPrimaryAtMs <= snapshotUpperBoundAtMs` | `CURSOR_INVALID` | focused `FX-ITEM-04-092` | `1`；放宽越界 / HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-083 | Session directory cursor 严格 after（012-Q） | 012-P + 012-L → `before|equal|after` | `SESSION_INVALID`、`CURSOR_INVALID` | focused `FX-ITEM-04-093` | `1`；发明 HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-084 | Session directory continuation page（012-R） | 012-N + 012-P + 012-Q → 仅 `after` items，无 nextCursor | `SESSION_INVALID`、`SESSION_FILTER_UNSUPPORTED`、`CURSOR_INVALID` | focused `FX-ITEM-04-094` | `1`；发明 HMAC/nextCursor / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-085 | Session directory cursor 窗口身份（012-S） | 012-P 后 owner/generation/queryDigest 不透明相等 | `SESSION_INVALID`、`CURSOR_INVALID` | focused `FX-ITEM-04-095` | `1`；发明 queryDigest/HMAC / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -1998,9 +1999,19 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
+### CTR-ITEM-04-085 Session directory cursor 窗口身份（012-S）
+
+`WO-ITEM-04-012-S` 领取 Domain `compileSessionDirectoryCursorIdentityV1`。012-P 合法后，请求的 `ownerNamespaceDigest` / `snapshotGeneration` / `queryDigest` 必须与 cursor 对应字段逐项相等。不等或形错 = `CURSOR_INVALID`。不计算 queryDigest。不 HMAC。
+
+- **Surface：** Domain `compileSessionDirectoryCursorIdentityV1`。无 public export。
+- **输入 / 输出：** cursor + 三身份字段 → 012-P 冻结 cursor。任一不等 → `CURSOR_INVALID`。
+- **稳定错误：** `SESSION_INVALID` | `CURSOR_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-095`。后继 list Application。不得当 HMAC / queryDigest 公式已通。
+- **版本：** `1`。发明 queryDigest / HMAC / 标 012-A ready 为 breaking。
+
 ### CTR-ITEM-04-084 Session directory continuation page（012-R）
 
-`WO-ITEM-04-012-R` 领取 Domain `compileSessionDirectoryContinuationPageV1`。012-N bind + 012-P 窗口后，只保留 012-Q `after` 的 012-L entries，再按 012-H 排序并截断 `limit`。无 nextCursor。不 HMAC。
+`WO-ITEM-04-012-R` 已验收 Domain `compileSessionDirectoryContinuationPageV1`。012-N bind + 012-P 窗口后，只保留 012-Q `after` 的 012-L entries，再按 012-H 排序并截断 `limit`。无 nextCursor。不 HMAC。
 
 - **Surface：** Domain `compileSessionDirectoryContinuationPageV1`。无 public export。
 - **输入 / 输出：** query + cursor + entries → `{ schemaVersion:1, items }`。`before`/`equal` 丢弃。坏 cursor → `CURSOR_INVALID`。
