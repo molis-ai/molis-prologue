@@ -1,0 +1,87 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { prepareBoardCancelNodeV1 } from "../../../src/taskboard/domain/cancel-node.js";
+
+type Expected = Readonly<{
+  status: "ok" | "error";
+  code?: string;
+}>;
+
+type FixtureCase = Readonly<{
+  id: string;
+  input: Record<string, unknown>;
+  expected: Expected;
+}>;
+
+type Fixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-09-021";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+
+const FIXTURE = JSON.parse(
+  readFileSync(new URL("../../fixtures/item-09/cancel-node.v1.json", import.meta.url), "utf8"),
+) as Fixture;
+const SOURCE = readFileSync(
+  new URL("../../../src/taskboard/domain/cancel-node.ts", import.meta.url),
+  "utf8",
+);
+const CASE_IDS = [
+  "legal-cancel",
+  "extra-key",
+  "unknown-kind",
+  "empty-reason",
+  "zero-node-revision",
+] as const;
+
+describe("FX-ITEM-09-021 Board cancel-node Domain", () => {
+  it("fixture header and closed case order", () => {
+    expect(Object.keys(FIXTURE)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(FIXTURE.schemaVersion).toBe(1);
+    expect(FIXTURE.fixtureId).toBe("FX-ITEM-09-021");
+    expect(FIXTURE.contractVersion).toBe(1);
+    expect(FIXTURE.cases.map((row) => row.id)).toEqual([...CASE_IDS]);
+  });
+
+  it.each(FIXTURE.cases)("$id", (row) => {
+    const result = prepareBoardCancelNodeV1(row.input);
+    expect(result.status).toBe(row.expected.status);
+    if (row.expected.status === "error") {
+      expect(result.status === "error" && result.code).toBe(row.expected.code);
+      return;
+    }
+    if (result.status !== "ok") throw new Error("expected ok");
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.value)).toBe(true);
+    expect(result.value.kind).toBe("cancel-node");
+    expect(result.value.nodeRef).toEqual({ kind: "task-node", id: "n1", revision: 1 });
+    expect(result.value.reasonCode).toBe("user-cancel");
+    expect(result.value.expectedNodeRevision).toBe(1);
+  });
+
+  it("NUL reasonCode is DEPENDENCY_INVALID", () => {
+    const result = prepareBoardCancelNodeV1({
+      kind: "cancel-node",
+      boardRef: { kind: "task-board", id: "b1", revision: 1 },
+      expectedRevision: 1,
+      idempotencyKey: "cancel-1",
+      nodeRef: { kind: "task-node", id: "n1", revision: 1 },
+      expectedNodeRevision: 1,
+      reasonCode: "user\0cancel",
+    });
+    expect(result).toEqual({ status: "error", code: "DEPENDENCY_INVALID" });
+  });
+
+  it("source does not persist or call 002-H / 002-G / 001-D", () => {
+    expect(SOURCE).not.toContain("prepareBoardFailNodeV1");
+    expect(SOURCE).not.toContain("prepareBoardCompleteNodeV1");
+    expect(SOURCE).not.toContain("reduceBoardDagV1");
+    expect(SOURCE).not.toContain("sha256Digest");
+    expect(SOURCE).not.toContain("new Date");
+    expect(SOURCE).not.toContain("AtomicStore");
+    expect(SOURCE).not.toContain("from \"../../session");
+    expect(SOURCE).not.toContain("from \"../../host");
+  });
+});

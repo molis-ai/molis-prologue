@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-021",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-cancel",
+      "input": {
+        "kind": "cancel-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "cancel-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 1,
+        "reasonCode": "user-cancel"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "kind": "cancel-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "cancel-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 1,
+        "reasonCode": "user-cancel",
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "unknown-kind",
+      "input": {
+        "kind": "cancel-board",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "cancel-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 1,
+        "reasonCode": "user-cancel"
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "empty-reason",
+      "input": {
+        "kind": "cancel-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "cancel-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 1,
+        "reasonCode": ""
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "zero-node-revision",
+      "input": {
+        "kind": "cancel-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "cancel-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 0,
+        "reasonCode": "user-cancel"
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    }
+  ]
+}

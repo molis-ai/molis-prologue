@@ -28,6 +28,7 @@
 | 2F | [WO-ITEM-09-002-F](./work-orders/WO-ITEM-09-002-F.md) | `ready` | `done` |
 | 2G | [WO-ITEM-09-002-G](./work-orders/WO-ITEM-09-002-G.md) | `ready` | `done` |
 | 2H | [WO-ITEM-09-002-H](./work-orders/WO-ITEM-09-002-H.md) | `ready` | `done` |
+| 2I | [WO-ITEM-09-002-I](./work-orders/WO-ITEM-09-002-I.md) | `ready` | `done` |
 | 3 | [WO-ITEM-09-003](./work-orders/WO-ITEM-09-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-09-004](./work-orders/WO-ITEM-09-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-09-005](./work-orders/WO-ITEM-09-005.md) | `incomplete` | `blocked` |
@@ -64,3 +65,5 @@
 `WO-ITEM-09-002-G` 已 `ready / done / accepted`：Domain `prepareBoardCompleteNodeV1`。complete-node 七键闭集；`resultRefs` 0..32，重复 id 发 `DEPENDENCY_INVALID`。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-F 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-019` / `CTR-ITEM-09-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
 
 `WO-ITEM-09-002-H` 已 `ready / done / accepted`：Domain `prepareBoardFailNodeV1`。fail-node 七键闭集；`errorRef.kind=error-record`。不 persist。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-G 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-020` / `CTR-ITEM-09-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。
+
+`WO-ITEM-09-002-I` 已 `ready / done / accepted`：Domain `prepareBoardCancelNodeV1`。cancel-node 七键闭集；`reasonCode` UTF-8 `1..256`。不 persist。不解 cancel-board。不读当前 NodeState。不发 `NODE_TRANSITION_INVALID`。focused 8/8，002-H 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-021` / `CTR-ITEM-09-022`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。

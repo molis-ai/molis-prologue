@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `prepareBoardFailNodeV1`。**不覆盖** 当前 node state 求交、Store、journal、001-D、002 整页 |
 | 已完成前置 | `WO-ITEM-09-002-G` `done/accepted`。本刀不调用 002-G / 002-F / 001-D |
-| 直接后继 | leftover persist / journal / listNodes / subscribe / cancel-node / cancel-board 仍开。001 / 002 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-09-002-I`](./WO-ITEM-09-002-I.md) 领取 cancel-node 命令闭集。leftover persist / journal / listNodes / cancel-board 仍开。001 / 002 整页仍 blocked |
 | 迁移分类 | `适配复用` 合同 fail-node + 002-F/G ExactRef/key 界；vendor copy=`0` |
 
 ## 0. Blockers
