@@ -114,6 +114,7 @@
 | 18AB | [WO-ITEM-04-012-AB](./work-orders/WO-ITEM-04-012-AB.md) | `ready` | `done` |
 | 18AC | [WO-ITEM-04-012-AC](./work-orders/WO-ITEM-04-012-AC.md) | `ready` | `done` |
 | 18AD | [WO-ITEM-04-012-AD](./work-orders/WO-ITEM-04-012-AD.md) | `ready` | `done` |
+| 18AE | [WO-ITEM-04-012-AE](./work-orders/WO-ITEM-04-012-AE.md) | `ready` | `ready` |
 | 19 | [WO-ITEM-04-012-B](./work-orders/WO-ITEM-04-012-B.md) | `incomplete` | `blocked` |
 | 20 | [WO-ITEM-04-013](./work-orders/WO-ITEM-04-013.md) | `incomplete` | `blocked` |
 | 21 | [WO-ITEM-04-014-A](./work-orders/WO-ITEM-04-014-A.md) | `incomplete` | `blocked` |
@@ -316,6 +317,8 @@ Historical product integration checkpoint发现的ACT-007唯一source-graph P1�
 `WO-ITEM-04-012-AC` 已 `ready / done`：owner-bound get+archive 组合 factory。focused 8/8，012-AB 回归 8/8，012-Z 回归 7/7。调用 012-AB 与 012-Z，无 list / HMAC。不走无 owner 的 012-AA/Y。fixture `FX-ITEM-04-105`。不得把 012-A / 012-B / 011 整页标 ready。
 
 `WO-ITEM-04-012-AD` 已 `ready / done / accepted`：list 首页 Application。focused 7/7，012-M 回归 6/6，012-V 回归 8/8。`bindSessionDirectoryListFirstPageV1` 调用 012-M 并对投影去重。无 nextCursor / HMAC / queryDigest / Port.list。fixture `FX-ITEM-04-106`。不得把 012-A / 012-B / 011 整页标 ready。
+
+`WO-ITEM-04-012-AE` 已冻 `ready / ready`：list continuation Application。`bindSessionDirectoryListContinuationV1` 调用 012-R 并对投影去重。cursor `queryDigest` 只原样绑定。无 HMAC / Port.list。fixture `FX-ITEM-04-107`。不得把 012-A / 012-B / 011 整页标 ready。
 
 `WO-ITEM-04-012-B` 已完成 P1 Session title/tags/favorite mutation与metadata-bound directory filter的逐任务 source 审计，仍保持 `incomplete / blocked`：B不修改A/P0 files且不创建phantom `012`。current Session core/repository/projector无metadata truth，Plan的单Application文件也无法闭合pure normalization、与唯一Session revision共享CAS的core+protected version/head/index+command原子transaction、P1 get/filter cursor、purge cleanup和shared Session idempotency namespace。开工前必须先accepted 012-A与production Host/native metadata capability，再由ITEM-04接受36项gap、第5节exact Domain/Application/Port/preimage/error、6-file allowlist和独立`FX-ITEM-04-020`的200 local + 251 predecessor rows/16-mutation oracle，并把ACT-014-B public test移出B gate。关闭前不得改A/FX-009、建第二Session core/cursor/ledger、存title/tags plaintext、用JS全量filter或Memory-only结果声称production capability。
 
