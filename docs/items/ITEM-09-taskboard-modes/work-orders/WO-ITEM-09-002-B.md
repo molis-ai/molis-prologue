@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validateTaskNodeDraftV1`。**不覆盖** add-nodes 整命令、依赖边、Store、002 整页 |
 | 已完成前置 | `WO-ITEM-09-002-A` `done/accepted`。本刀不调用 002-A / 001-D |
-| 直接后继 | 后继 002 add-nodes 命令才组数组+边。001 / 002 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-09-002-C`](./WO-ITEM-09-002-C.md) 领取 DependencyDraft 两键。leftover persist / journal / listNodes 仍开。001 / 002 整页仍 blocked |
 | 迁移分类 | `适配复用` 合同 `TaskNodeDraft` + 002-A 摘要界 + 001-D `id` 长度；vendor copy=`0` |
 
 ## 0. Blockers
