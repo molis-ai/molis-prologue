@@ -43,6 +43,7 @@
 | 11 | [WO-ITEM-09-011](./work-orders/WO-ITEM-09-011.md) | `incomplete` | `blocked` |
 | 11A | [WO-ITEM-09-011-A](./work-orders/WO-ITEM-09-011-A.md) | `ready` | `done` |
 | 11B | [WO-ITEM-09-011-B](./work-orders/WO-ITEM-09-011-B.md) | `ready` | `done` |
+| 11C | [WO-ITEM-09-011-C](./work-orders/WO-ITEM-09-011-C.md) | `ready` | `done` |
 | 12 | [WO-ITEM-09-012](./work-orders/WO-ITEM-09-012.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -82,3 +83,5 @@
 `WO-ITEM-09-011-A` 已 `ready / done / accepted`：Domain `validateGoalOutcomeV1`。闭集 `{ outcome }`，UTF-8 `1..1024`。非法发 `GOAL_INVALID`。不 persist。不发明 GoalConstraint 字段。focused 8/8，002-K 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-025` / `CTR-ITEM-09-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。
 
 `WO-ITEM-09-011-B` 已 `ready / done / accepted`：Domain `validateGoalClosedTypesV1`。leftover 钉 `GoalConstraint.summary`、`algorithm="goal-v1"`、可选 `GoalBudgetCeiling` 维界。错误映射 `GOAL_CONSTRAINT_INVALID` / `GOAL_INVALID` / `GOAL_BUDGET_INVALID`。不 persist。不调用 011-A。focused 10/10，011-A 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-026` / `CTR-ITEM-09-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。
+
+`WO-ITEM-09-011-C` 已 `ready / done / accepted`：Domain `prepareBoardSetGoalV1`。setGoal 四键信封，必须调用 011-A/B。不 persist。不发 `BOARD_REVISION_CONFLICT`。focused 9/9，011-B 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-027` / `CTR-ITEM-09-028`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。

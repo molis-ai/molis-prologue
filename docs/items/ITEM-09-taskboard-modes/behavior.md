@@ -40,6 +40,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-011-B` 只证明剩余 Goal 闭集：`constraints` `0..32` × `{ summary }`、`verification.algorithm="goal-v1"`、可选 `GoalBudgetCeiling` 维界。错误映射 `GOAL_CONSTRAINT_INVALID` / `GOAL_INVALID` / `GOAL_BUDGET_INVALID`。不 persist。不调用 011-A。不得把 011 整页标 ready。fixture `FX-ITEM-09-026`。
 
+`WO-ITEM-09-011-C` 只证明 setGoal 信封四键。必须调用 011-A/B。不 persist。不发 `BOARD_REVISION_CONFLICT`。不得把 011 整页标 ready。fixture `FX-ITEM-09-027`。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |

@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-027",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "set-goal-1",
+        "goal": {
+          "outcome": "Ship",
+          "constraints": [],
+          "verification": { "algorithm": "goal-v1" }
+        }
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "set-goal-1",
+        "goal": {
+          "outcome": "Ship",
+          "constraints": [],
+          "verification": { "algorithm": "goal-v1" }
+        },
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    },
+    {
+      "id": "empty-outcome",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "set-goal-1",
+        "goal": {
+          "outcome": "",
+          "constraints": [],
+          "verification": { "algorithm": "goal-v1" }
+        }
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    },
+    {
+      "id": "unknown-algorithm",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "set-goal-1",
+        "goal": {
+          "outcome": "Ship",
+          "constraints": [],
+          "verification": { "algorithm": "goal-v2" }
+        }
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    },
+    {
+      "id": "budget-zero-iterations",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "set-goal-1",
+        "goal": {
+          "outcome": "Ship",
+          "constraints": [],
+          "verification": { "algorithm": "goal-v1" },
+          "budgetCeiling": {
+            "maxIterations": 0,
+            "maxInputTokens": 1,
+            "maxOutputTokens": 1,
+            "wallTimeMs": 1000
+          }
+        }
+      },
+      "expected": { "status": "error", "code": "GOAL_BUDGET_INVALID" }
+    },
+    {
+      "id": "empty-summary",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "set-goal-1",
+        "goal": {
+          "outcome": "Ship",
+          "constraints": [{ "summary": "" }],
+          "verification": { "algorithm": "goal-v1" }
+        }
+      },
+      "expected": { "status": "error", "code": "GOAL_CONSTRAINT_INVALID" }
+    }
+  ]
+}

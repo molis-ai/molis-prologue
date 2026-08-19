@@ -47,6 +47,12 @@ interface GoalSpec {
   verification: GoalVerificationSpec;
   budgetCeiling?: GoalBudgetCeiling; // 可选；维界同 IngestPlan AgentBudget leftover
 }
+interface SetGoalCommand {
+  boardRef: ExactRef<"task-board">;
+  expectedRevision: number; // 1..2147483647；拒 -0
+  idempotencyKey: string; // UTF-8 1..256
+  goal: GoalSpec;
+}
 
 interface CreateBoardCommand {
   runRef: ExactRef<"agent-run">;
@@ -323,6 +329,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-026`。011-A 回归。后继 011 setGoal。
 - **版本：** `1`。Store / outcome 并入 / 标 011 ready 为 breaking。
 
+## CTR-ITEM-09-028 setGoal 信封 domain（011-C）
+
+`WO-ITEM-09-011-C` 冻结 `prepareBoardSetGoalV1`：闭集 `SetGoalCommand`。必须调用 011-A / 011-B。不 persist。不发 `BOARD_REVISION_CONFLICT` / `IDEMPOTENCY_CONFLICT`。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/set-goal.ts#prepareBoardSetGoalV1`。无 public export。
+- **输入 / 输出：** closed `{ boardRef, expectedRevision, idempotencyKey, goal }` → frozen 信封。
+- **稳定错误：** `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID`。不发 `DEPENDENCY_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-027`。011-B 回归。后继 persist。
+- **版本：** `1`。Store / fingerprint / 标 011 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -354,6 +370,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-025 | listNodes states filter domain（002-K） | closed `{ states }` → unique NodeState[] | `LIMIT_INVALID` | focused `FX-ITEM-09-024`；后继 002 list | states `1` |
 | CTR-ITEM-09-026 | Goal outcome domain（011-A） | closed `{ outcome }` → frozen outcome | `GOAL_INVALID` | focused `FX-ITEM-09-025`；后继 011 setGoal | outcome `1` |
 | CTR-ITEM-09-027 | Goal closed types domain（011-B） | closed `{ constraints, verification, budgetCeiling? }` | `GOAL_CONSTRAINT_INVALID`、`GOAL_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-026`；后继 011 setGoal | closed-types `1` |
+| CTR-ITEM-09-028 | setGoal 信封 domain（011-C） | closed SetGoalCommand → frozen 信封 | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-027`；后继 persist | setGoal `1` |
 
 ## 3. DAG and failure algorithm
 
