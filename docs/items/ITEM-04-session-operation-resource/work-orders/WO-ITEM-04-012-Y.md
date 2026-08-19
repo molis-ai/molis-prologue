@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-Y` / `CTR-ITEM-04-091` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryGetV1`。**不覆盖** list / archive / HMAC / 012-A 整页 |
 | 已完成前置 | 012-W Port get-one；012-X source→entry |
@@ -123,8 +123,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] hit 返回 P0 entry；miss / purged = `SESSION_NOT_FOUND`；无 list
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] hit 返回 P0 entry；miss / purged = `SESSION_NOT_FOUND`；无 list
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 7/7；012-X 回归 6/6；012-W 回归 8/8；allowlist tsc 0；`ARCHITECTURE_VALID`。真实路径 012-W `get` → 012-X。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
