@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | testing `bindMockSandboxHostV1`。**不覆盖** OS / crate / 007-B / 12-005 整页 |
 | 已完成前置 | 005-A/B compile；005-D Port 形 + `osAdapter="none"`；007-A evaluator mock |
-| 直接后继 | TestKit 组合。007-B / 12-005 整页仍 blocked |
+| 直接后继 | [`007-D`](./WO-ITEM-12-007-D.md) kit factory。007-B / 12-005 整页仍 blocked |
 | 迁移分类 | `适配复用` CTR-ITEM-12-008 + 005-D 可见形；vendor copy=`0` |
 
 ## 0. Blockers
