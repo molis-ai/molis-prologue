@@ -48,7 +48,7 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-013-A` 只证明 token/cost 分离与 half-up micros：unknown 永不填 0；Store / settle 仍归 013 整页。
 
-`WO-ITEM-03-013-B` 只证明 Usage receipt identity + `receiptDigest` Domain：同 Attempt 同 `ref`；token/cost/resolution/time 进入 §4.3 FRAME。不读 Store / Clock / 完整 resolution 正文。013 / 010 / 012 整页仍 blocked。
+`WO-ITEM-03-013-B` 已 `ready / done / accepted`：Usage receipt identity + `receiptDigest` Domain。同 Attempt 同 `ref`；token/cost/resolution/time 进入 §4.3 FRAME。不读 Store / Clock / 完整 resolution 正文。013 / 010 / 012 整页仍 blocked。
 
 `WO-ITEM-03-014-A` 只证明 014 §4.4 十五行五态映射。probe / Clock / public list 仍归 014 整页。
 

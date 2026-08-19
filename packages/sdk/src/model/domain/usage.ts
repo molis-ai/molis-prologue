@@ -1,4 +1,6 @@
-import { sha256Digest } from "../../kernel/sha256.js";
+import { canonicalExactRefBytes } from "../../kernel/admin/exact-ref.js";
+import type { ExactRef } from "../../kernel/identity.js";
+import { sha256Digest, sha256Hex } from "../../kernel/sha256.js";
 
 export type TokenUsageUnknownReason =
   | "provider_missing"
@@ -65,6 +67,24 @@ export interface FrozenUsagePricingV1 {
   readonly pricingSnapshotDigest: `sha256:${string}`;
 }
 
+export interface UsageReceiptV1 {
+  readonly schemaVersion: 1;
+  readonly ref: ExactRef<"usage-receipt">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly terminalFingerprint: `sha256:${string}`;
+  readonly resolutionRef: ExactRef<"model-resolution-receipt">;
+  readonly resolutionReceiptDigest: `sha256:${string}`;
+  readonly modelRef: ExactRef<"model">;
+  readonly modelFingerprint: `sha256:${string}`;
+  readonly providerId: string;
+  readonly tokenUsage: TokenUsageObservationV1;
+  readonly cost: UsageCostV1;
+  readonly recordedAtMs: number;
+  readonly clockFingerprint: `sha256:${string}`;
+  readonly receiptDigest: `sha256:${string}`;
+}
+
 export type UsageDomainErrorCode = "MODEL_INPUT_INVALID";
 export type UsageDomainErrorRetry = "never";
 export type UsageDomainErrorRecovery = "fix_input";
@@ -77,8 +97,28 @@ export interface UsageDomainError extends Error {
 }
 
 const TEXT_ENCODER = new TextEncoder();
+const EMPTY = new Uint8Array(0);
 const ROOT_REQUIRED = Object.freeze(["tokenUsage"] as const);
 const ROOT_OPTIONAL = Object.freeze(["pricing"] as const);
+const RECEIPT_ROOT_REQUIRED = Object.freeze([
+  "schemaVersion",
+  "tokenUsage",
+  "operationRef",
+  "attemptRef",
+  "terminalFingerprint",
+  "resolution",
+  "recordedAtMs",
+  "clockFingerprint",
+] as const);
+const RECEIPT_ROOT_OPTIONAL = Object.freeze(["pricing"] as const);
+const RESOLUTION_KEYS = Object.freeze([
+  "ref",
+  "digest",
+  "modelRef",
+  "modelFingerprint",
+  "providerId",
+] as const);
+const REF_KEYS = Object.freeze(["kind", "id", "revision"] as const);
 const PRICING_KEYS = Object.freeze([
   "currency",
   "inputUsdMicrosPerMillion",
@@ -120,6 +160,7 @@ const UNKNOWN_REASONS = Object.freeze([
 ] as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const PRICE_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}$/;
+const PROVIDER_ID_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
 const MAX_MICROS = 99_999_999_999_999_999_999n;
 const HALF_UP = 500_000n;
 const MILLION = 1_000_000n;
@@ -371,4 +412,153 @@ export function prepareUsageCostV1(input: unknown): UsageCostV1 {
   if (tokenUsage.provenance === "unknown") return unknownCost("usage_unknown");
   if (pricing === undefined) return unknownCost("price_unavailable");
   return estimateCost(pricing, tokenUsage.inputTokens, tokenUsage.outputTokens);
+}
+
+function isProviderId(value: unknown): value is string {
+  if (typeof value !== "string" || !PROVIDER_ID_PATTERN.test(value)) return false;
+  const bytes = TEXT_ENCODER.encode(value).byteLength;
+  return bytes >= 1 && bytes <= 128;
+}
+
+function canonicalDecimal(value: number | bigint): string {
+  if (typeof value === "bigint") {
+    if (value < 0n || value > MAX_MICROS) return invalid();
+    return value.toString();
+  }
+  if (!isClosedInteger(value, 0, Number.MAX_SAFE_INTEGER)) return invalid();
+  return String(value);
+}
+
+function exactRefBytes<K extends string>(ref: ExactRef<K>, expectedKind: K): Uint8Array {
+  try {
+    return canonicalExactRefBytes(ref, expectedKind);
+  } catch {
+    return invalid();
+  }
+}
+
+function copyExactRef<K extends string>(input: unknown, expectedKind: K): ExactRef<K> {
+  const values = readClosedObject(input, REF_KEYS, REF_KEYS);
+  const kind = values.get("kind");
+  const id = values.get("id");
+  const revision = values.get("revision");
+  if (kind !== expectedKind || typeof id !== "string" || typeof revision !== "number") {
+    return invalid();
+  }
+  const ref = Object.freeze({ kind: expectedKind, id, revision });
+  exactRefBytes(ref, expectedKind);
+  return ref;
+}
+
+function copyResolution(input: unknown): Readonly<{
+  readonly ref: ExactRef<"model-resolution-receipt">;
+  readonly digest: `sha256:${string}`;
+  readonly modelRef: ExactRef<"model">;
+  readonly modelFingerprint: `sha256:${string}`;
+  readonly providerId: string;
+}> {
+  const values = readClosedObject(input, RESOLUTION_KEYS, RESOLUTION_KEYS);
+  const digest = values.get("digest");
+  const modelFingerprint = values.get("modelFingerprint");
+  const providerId = values.get("providerId");
+  if (!isDigest(digest) || !isDigest(modelFingerprint) || !isProviderId(providerId)) {
+    return invalid();
+  }
+  return Object.freeze({
+    ref: copyExactRef(values.get("ref"), "model-resolution-receipt"),
+    digest,
+    modelRef: copyExactRef(values.get("modelRef"), "model"),
+    modelFingerprint,
+    providerId,
+  });
+}
+
+function tokenObservationDigest(tokenUsage: TokenUsageObservationV1): `sha256:${string}` {
+  return sha256Digest(concat([
+    utf8("prologue-model-token-usage-observation-v1\0"),
+    frame(utf8(tokenUsage.provenance)),
+    frame(tokenUsage.inputTokens === null ? EMPTY : utf8(canonicalDecimal(tokenUsage.inputTokens))),
+    frame(tokenUsage.outputTokens === null ? EMPTY : utf8(canonicalDecimal(tokenUsage.outputTokens))),
+    frame(tokenUsage.provenance === "estimated" ? utf8(tokenUsage.estimateRuleVersion) : EMPTY),
+    frame(tokenUsage.provenance === "estimated" ? utf8(tokenUsage.estimatorFingerprint) : EMPTY),
+    frame(tokenUsage.provenance === "unknown" ? utf8(tokenUsage.reasonCode) : EMPTY),
+  ]));
+}
+
+function canonicalCostBytes(cost: UsageCostV1): Uint8Array {
+  return concat([
+    frame(utf8(cost.status)),
+    frame(cost.status === "estimated" ? utf8("USD") : EMPTY),
+    frame(cost.amountMicros === null ? EMPTY : utf8(canonicalDecimal(cost.amountMicros))),
+    frame(cost.status === "estimated" ? utf8(cost.priceVersion) : EMPTY),
+    frame(cost.status === "estimated" ? utf8(cost.pricingSnapshotDigest) : EMPTY),
+    frame(cost.status === "estimated" ? utf8(cost.calculationRuleVersion) : EMPTY),
+    frame(cost.status === "unknown" ? utf8(cost.reasonCode) : EMPTY),
+  ]);
+}
+
+export function prepareUsageReceiptV1(input: unknown): UsageReceiptV1 {
+  const root = readClosedObject(
+    input,
+    [...RECEIPT_ROOT_REQUIRED, ...RECEIPT_ROOT_OPTIONAL],
+    RECEIPT_ROOT_REQUIRED,
+  );
+  if (root.get("schemaVersion") !== 1) return invalid();
+  const terminalFingerprint = root.get("terminalFingerprint");
+  const clockFingerprint = root.get("clockFingerprint");
+  const recordedAtMs = root.get("recordedAtMs");
+  if (!isDigest(terminalFingerprint) || !isDigest(clockFingerprint)) return invalid();
+  if (!isClosedInteger(recordedAtMs, 0, Number.MAX_SAFE_INTEGER)) return invalid();
+  const operationRef = copyExactRef(root.get("operationRef"), "operation");
+  const attemptRef = copyExactRef(root.get("attemptRef"), "attempt");
+  const resolution = copyResolution(root.get("resolution"));
+  const tokenUsage = copyObservation(root.get("tokenUsage"));
+  const pricing = root.has("pricing") ? root.get("pricing") : undefined;
+  const cost = prepareUsageCostV1(
+    pricing === undefined ? { tokenUsage } : { tokenUsage, pricing },
+  );
+  const identityHex = sha256Hex(concat([
+    utf8("prologue-model-usage-identity-v1\0"),
+    frame(exactRefBytes(operationRef, "operation")),
+    frame(exactRefBytes(attemptRef, "attempt")),
+  ]));
+  const ref = Object.freeze({
+    kind: "usage-receipt" as const,
+    id: `usage-receipt:${identityHex}`,
+    revision: 1,
+  });
+  const observationDigest = tokenObservationDigest(tokenUsage);
+  const receiptDigest = sha256Digest(concat([
+    utf8("prologue-model-usage-receipt-v1\0"),
+    frame(exactRefBytes(ref, "usage-receipt")),
+    frame(exactRefBytes(operationRef, "operation")),
+    frame(exactRefBytes(attemptRef, "attempt")),
+    frame(utf8(terminalFingerprint)),
+    frame(exactRefBytes(resolution.ref, "model-resolution-receipt")),
+    frame(utf8(resolution.digest)),
+    frame(exactRefBytes(resolution.modelRef, "model")),
+    frame(utf8(resolution.modelFingerprint)),
+    frame(utf8(resolution.providerId)),
+    frame(utf8(observationDigest)),
+    frame(canonicalCostBytes(cost)),
+    frame(utf8(canonicalDecimal(recordedAtMs))),
+    frame(utf8(clockFingerprint)),
+  ]));
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    ref,
+    operationRef,
+    attemptRef,
+    terminalFingerprint,
+    resolutionRef: resolution.ref,
+    resolutionReceiptDigest: resolution.digest,
+    modelRef: resolution.modelRef,
+    modelFingerprint: resolution.modelFingerprint,
+    providerId: resolution.providerId,
+    tokenUsage,
+    cost,
+    recordedAtMs,
+    clockFingerprint,
+    receiptDigest,
+  });
 }

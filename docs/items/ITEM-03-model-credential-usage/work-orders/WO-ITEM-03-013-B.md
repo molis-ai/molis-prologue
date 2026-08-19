@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-013` 切片 `03-013-B` / `CTR-ITEM-03-052` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + 013-A 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `prepareUsageReceiptV1`：identity + `receiptDigest`。**不覆盖** repository、stored-record codec、terminal CAS、013 整页 |
 | 已完成前置 | `WO-ITEM-03-013-A` `done/accepted`。ITEM-02 `sha256Digest` / `canonicalExactRefBytes` accepted |
@@ -221,7 +222,14 @@ git diff --check -- packages/sdk/src/model/domain/usage.ts packages/sdk/test/fix
 node scripts/check-architecture.mjs --verify-only
 ```
 
-DoD：仅 Domain；Store / settle / Model Admin / Clock 调用次数=0；013 / 010 / 012 整页仍 blocked；review Blocker/P1=0。
+### Definition of Done
+
+- [x] 仅 Domain `prepareUsageReceiptV1`；必须调用 `prepareUsageCostV1`
+- [x] Store / settle / Model Admin / Clock 调用次数=0
+- [x] 013 / 010 / 012 整页仍 blocked
+- [x] review Blocker/P1=0
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1/P2=`0/0/0`。focused 13/13；013-A 回归 12/12；合计 25/25；isolated tsc 0；`ARCHITECTURE_VALID`。013 / 010 / 012 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -232,3 +240,5 @@ DoD：仅 Domain；Store / settle / Model Admin / Clock 调用次数=0；013 / 0
 1. 确认本页 `ready / ready`。013 / 010 / 012 整页仍 blocked。
 2. 在 `usage.ts` 增加 `prepareUsageReceiptV1` + `FX-ITEM-03-044` + focused。
 3. 跑 §7。不得改 roadmap。不得 commit。
+
+**已完成。** 不得实现 Store / settle / Model Admin。不得把 013 整页标 ready。
