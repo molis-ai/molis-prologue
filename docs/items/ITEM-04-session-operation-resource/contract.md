@@ -2004,7 +2004,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-088 Session directory page 顺序校验（012-V）
 
-`WO-ITEM-04-012-V` 领取 Domain `compileSessionDirectoryPageOrderV1`。先 012-U 去重，再按 012-H `primary` 降序、id UTF-16 升序、revision 降序检查相邻项。逆序 = `SESSION_INVALID`。不重排。不 HMAC。
+`WO-ITEM-04-012-V` 已验收 Domain `compileSessionDirectoryPageOrderV1`。先 012-U 去重，再按 012-H `primary` 降序、id UTF-16 升序、revision 降序检查相邻项。逆序 = `SESSION_INVALID`。不重排。不 HMAC。
 
 - **Surface：** Domain `compileSessionDirectoryPageOrderV1`。无 public export。
 - **输入 / 输出：** sort + entries → `{ schemaVersion:1, items }`。逆序 / 重复 → `SESSION_INVALID`。
