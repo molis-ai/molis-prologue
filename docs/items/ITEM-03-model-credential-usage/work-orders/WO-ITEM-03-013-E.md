@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-013` 切片 `03-013-E` / `CTR-ITEM-03-055` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT-WITH-P2`；Blocker/P1=`0/0`；focused 10/10 + 013-D/C/B/A 53/53；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindUsageReceiptCommitV1`：source → prepare → persist。**不覆盖** terminal CAS、Clock authenticity、008 pricing、Tokenizer、013 整页、FX-008 64 cases |
 | 已完成前置 | `WO-ITEM-03-013-A` / `013-B` / `013-C` / `013-D` `done/accepted` |
@@ -152,11 +153,13 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] factory 必须调用 `bindUsageReceiptStoreV1` 与 `prepareUsageReceiptV1`；commit 先 prepare 再 persist
-- [ ] 013-B / 013-D 失败原样；prepare 失败 persist=0
-- [ ] 成功 receipt 可用 013-D get 读回；测试注入 kernel；Host / list / settle 调用次数=0
-- [ ] 013 / 010 / 012 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] factory 必须调用 `bindUsageReceiptStoreV1` 与 `prepareUsageReceiptV1`；commit 先 prepare 再 persist
+- [x] 013-B / 013-D 失败原样；prepare 失败 persist=0
+- [x] 成功 receipt 可用 013-D get 读回；测试注入 kernel；Host / list / settle 调用次数=0
+- [x] 013 / 010 / 012 整页仍 blocked
+- [x] review Blocker/P1=0
+
+**最终验收：`ACCEPT-WITH-P2`。** 独立复核 fresh explore：Blocker/P1=`0/0`，P2=1（源码顺序断言打在 import 上，`prepare-fail` commit=0 已钉 call-site）。focused 10/10；013-D/C/B/A 回归 53/53；合计 63/63；isolated tsc 0；`ARCHITECTURE_VALID`。013 / 010 / 012 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -168,3 +171,5 @@ node scripts/check-architecture.mjs --verify-only
 2. 写 `commit-usage.ts` + `FX-ITEM-03-047` + focused。
 3. 跑 §7。不得改 roadmap。不得 commit。
 4. 不得实现 settle / Model Admin / Clock。不得把 013 整页标 ready。
+
+**已完成。** 不得实现 settle / Clock / 008。不得把 013 整页标 ready。

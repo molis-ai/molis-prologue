@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindUsageReceiptStoreV1`：persist/get。**不覆盖** terminal CAS、Clock、008 pricing、Tokenizer、013 整页、FX-008 64 cases |
 | 已完成前置 | `WO-ITEM-03-013-A` / `013-B` / `013-C` `done/accepted`。ITEM-02 `AtomicStorePort` / `createAtomicStoreKernel` accepted |
-| 直接后继 | [`WO-ITEM-03-013-E`](./WO-ITEM-03-013-E.md) Usage commit Application（`ready/ready`）。terminal CAS / Clock / 008 pricing / Tokenizer 仍 leftover。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-03-013-E`](./WO-ITEM-03-013-E.md) Usage commit Application（`ready/done`，待独立评审）。terminal CAS / Clock / 008 pricing / Tokenizer 仍 leftover。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 013 §4.2 append-once + 013-C codec + 009-D factory 捕获 + 10-004-A AtomicStore CAS；vendor copy=`0` |
 
 ## 0. Blockers
