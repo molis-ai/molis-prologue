@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-023",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": { "nodes": [{}], "dependencies": [] },
+      "expected": { "status": "ok", "nodeCount": 1, "dependencyCount": 0 }
+    },
+    {
+      "id": "extra-key",
+      "input": { "nodes": [{}], "dependencies": [], "fingerprint": true },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "too-many-nodes",
+      "input": {
+        "nodes": [
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}
+        ],
+        "dependencies": []
+      },
+      "expected": { "status": "error", "code": "PLAN_TOO_LARGE" }
+    },
+    {
+      "id": "too-many-deps",
+      "input": {
+        "nodes": [{}],
+        "dependencies": [
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}
+        ]
+      },
+      "expected": { "status": "error", "code": "PLAN_TOO_LARGE" }
+    },
+    {
+      "id": "nodes-not-array",
+      "input": { "nodes": {}, "dependencies": [] },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    }
+  ]
+}

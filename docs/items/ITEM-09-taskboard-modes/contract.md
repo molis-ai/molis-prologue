@@ -270,6 +270,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-022`。002-I 回归。后继 002 persist。
 - **版本：** `1`。Store / journal / fingerprint / 标 002 ready 为 breaking。
 
+## CTR-ITEM-09-024 Plan graph size domain（003-A）
+
+`WO-ITEM-09-003-A` 冻结 `validatePlanGraphSizeV1`：闭集 `{ nodes, dependencies }` 只验个数。`PLAN_TOO_LARGE` 量纲 = 001-D leftover `nodes.length>32` 或 `dependencies.length>64`。不 persist。不验成员 draft。不调用 001-D / 002-D。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/plan-graph-size.ts#validatePlanGraphSizeV1`。无 public export。
+- **输入 / 输出：** closed `{ nodes, dependencies }` → frozen `{ nodeCount, dependencyCount }`。
+- **稳定错误：** `PLAN_TOO_LARGE`、`PLAN_INVALID`。不发 `DEPENDENCY_INVALID` / `BOARD_CYCLE`。
+- **Mock / 消费方：** focused `FX-ITEM-09-023`。001-D 回归。后继 003 ingest。
+- **版本：** `1`。Store / 成员 draft / Policy / 标 003 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -297,6 +307,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-021 | fail-node command domain（002-H） | closed fail-node 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-020`；后继 002 persist / cancel | fail-node `1` |
 | CTR-ITEM-09-022 | cancel-node command domain（002-I） | closed cancel-node 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-021`；后继 cancel-board / persist | cancel-node `1` |
 | CTR-ITEM-09-023 | cancel-board command domain（002-J） | closed cancel-board 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-022`；后继 002 persist | cancel-board `1` |
+| CTR-ITEM-09-024 | plan graph size domain（003-A） | closed `{ nodes, dependencies }` → frozen counts | `PLAN_TOO_LARGE`、`PLAN_INVALID` | focused `FX-ITEM-09-023`；后继 003 ingest | size `1` |
 
 ## 3. DAG and failure algorithm
 
