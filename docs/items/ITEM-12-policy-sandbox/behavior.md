@@ -18,7 +18,7 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-005-C` 冻结 Host-private lease 表 + private `assert_active`（CTR-ITEM-12-021）。不注册 JS command，不改 accepted 34/11，不领 02-016 §4.3。过期/revoked/mismatch 失败；成功只返回 bounded fact。CTR-ITEM-12-005 Port/OS/same-command 仍 candidate。12-005 整页仍 blocked。
 
-`WO-ITEM-12-007-A` 领取 testing MockPolicyEvaluator（CTR-ITEM-12-024）：`bindMockPolicyEvaluatorV1` 调用生产 `evaluatePolicy`。不写 sandbox Host mock，不建 crate，不声称 OS isolation。12-005 / 007-B 整页仍 blocked。fixture `FX-ITEM-12-020`。
+`WO-ITEM-12-007-A` 已验收 testing MockPolicyEvaluator（CTR-ITEM-12-024）：`bindMockPolicyEvaluatorV1` 调用生产 `evaluatePolicy`。不写 sandbox Host mock，不建 crate，不声称 OS isolation。12-005 / 007-B 整页仍 blocked。fixture `FX-ITEM-12-020`。
 
 `WO-ITEM-12-005-D` 已落地 lease 产品接线（CTR-ITEM-12-023）：`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。JS 只见 ExactRef / bounded snapshot，无 path。capabilities 诚实 `osAdapter="none"`。产品测试拓扑 38/12；正式 accepted 投影待主 Session。不解 `BLOCK-03-012-02` 整行。12-005 整页仍 blocked。
 

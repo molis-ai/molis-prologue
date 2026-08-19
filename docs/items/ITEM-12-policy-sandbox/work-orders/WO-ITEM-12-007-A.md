@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-12` / `ACT-ITEM-12-007` 切片 `12-007-A` / `CTR-ITEM-12-024` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | testing `bindMockPolicyEvaluatorV1`。**不覆盖** sandbox Host mock / crate / OS / 007-B |
 | 已完成前置 | 12-002 production `evaluatePolicy`；`FX-ITEM-12-001` |
@@ -22,6 +22,8 @@
 | `03` Host execute / Grant / 12-009 attach | **out of scope** |
 
 本页关闭 ACT-007 的 **MockPolicyEvaluator**半边。Plan 里的 `mock-sandbox-host.ts`、`crates/prologue-sandbox/**`、P1 split/OS 测试仍开，归 007-B 或后续页。不把 12-005 标 ready。
+
+**最终验收：`ACCEPT`。** focused `10/10` + parity `17/17`；12-002 回归 `29/29`；合计 `56/56`；allowlist tsc 0；`ARCHITECTURE_VALID`。`evaluate` 调用生产 `evaluatePolicy(`；`FX-ITEM-12-001` 14/8 只读同形。无 crate / `mock-sandbox-host` / OS 声称。12-005 / 007-B / 12-009 整页仍 blocked。
 
 ## 1. 功能与目标
 
@@ -116,9 +118,11 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] Mock 调用生产 `evaluatePolicy`；`FX-ITEM-12-001` 矩阵同形；不改 001 正文
-- [ ] 无 crate / mock-sandbox-host / OS 声称
-- [ ] 12-005 / 007-B / 12-009 整页仍 blocked
+- [x] Mock 调用生产 `evaluatePolicy`；`FX-ITEM-12-001` 矩阵同形；不改 001 正文
+- [x] 无 crate / mock-sandbox-host / OS 声称
+- [x] 12-005 / 007-B / 12-009 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 10/10；parity 17/17；012-002 回归 29/29；allowlist tsc 0；`ARCHITECTURE_VALID`。`evaluate` 调用生产 `evaluatePolicy`。`FX-ITEM-12-001` 只读且 14/8 同形。无 crate / mock-sandbox-host / OS 声称。12-005 / 007-B / 12-009 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -126,6 +130,6 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready/ready`。12-005 / 007-B 仍 blocked。
-2. 写 testing factory + fixture + 测试。
-3. 跑 §7。不得改 roadmap。不得 commit。
+1. 页首已 `ready / done`。12-005 / 007-B / 12-009 整页仍 blocked。
+2. testing factory + `FX-ITEM-12-020` + focused/parity 已交付。
+3. §7 已跑绿。不得改 roadmap。不得 commit。

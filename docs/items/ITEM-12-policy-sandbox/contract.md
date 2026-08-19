@@ -690,7 +690,7 @@ MockPolicyEvaluator运行production pure evaluator。MockSandboxHost默认只声
 
 ### CTR-ITEM-12-024 MockPolicyEvaluator（012-007-A）
 
-`WO-ITEM-12-007-A` 领取 testing `bindMockPolicyEvaluatorV1`。`evaluate` 必须调用生产 `evaluatePolicy`。无 sandbox Host mock。无 crate。不声称 OS isolation。
+`WO-ITEM-12-007-A` 已验收 testing `bindMockPolicyEvaluatorV1`。`evaluate` 必须调用生产 `evaluatePolicy`。无 sandbox Host mock。无 crate。不声称 OS isolation。
 
 - **Surface：** `packages/sdk/src/testing/mock-policy.ts#bindMockPolicyEvaluatorV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion}` → `{ evaluate }`。
