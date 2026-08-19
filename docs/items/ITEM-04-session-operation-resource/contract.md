@@ -298,6 +298,7 @@ export interface AttemptRecordV1 {
   readonly dispatchFingerprint?: Sha256Fingerprint;
   readonly resolutionReceiptRef?: string;
   readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  readonly usageReceiptDigests: readonly Sha256Fingerprint[];
   readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
   readonly terminal?: AttemptTerminalV1;
   readonly evidenceDigest?: Sha256Fingerprint;
@@ -539,6 +540,7 @@ export interface AttemptSnapshot {
   readonly dispatchFingerprint?: string;
   readonly resolutionReceiptRef?: string;
   readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  readonly usageReceiptDigests: readonly Sha256Fingerprint[];
   readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
   readonly errorCode?: string;
 }
@@ -658,7 +660,7 @@ export interface OperationListPage {
 }
 
 export type OperationTerminalProjection =
-  | Readonly<{ readonly state: "completed"; readonly operationRef: ExactRef<"operation">; readonly terminalResultRef?: ExactRef<"result-resource">; readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[]; readonly resultResourceRefs: readonly ExactRef<"result-resource">[] }>
+  | Readonly<{ readonly state: "completed"; readonly operationRef: ExactRef<"operation">; readonly terminalResultRef?: ExactRef<"result-resource">; readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[]; readonly usageReceiptDigests: readonly Sha256Fingerprint[]; readonly resultResourceRefs: readonly ExactRef<"result-resource">[] }>
   | Readonly<{ readonly state: "failed"; readonly operationRef: ExactRef<"operation">; readonly errorCode: string; readonly causeRef?: string }>
   | Readonly<{ readonly state: "cancelled"; readonly operationRef: ExactRef<"operation">; readonly reasonCode?: string }>;
 ```
@@ -1514,6 +1516,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-069 | Product Function execute-intent persist（004-AP） | `prompt_persisted` + 010-K 五键 → inspect `run.executeIntent` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-079` | `1`；改 run.stage / mark-dispatched / origin / persist `profileRef` / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-099 | settle-attempt Usage ref+digest 绑定（004-AQ） | 三键闭集 → 等长冻结 `{ schemaVersion:1, usageReceiptRefs, usageReceiptDigests }` | `OPERATION_INVALID` | focused `FX-ITEM-04-109` | `1`；改 settle 命令形 / 查 Store / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-100 | settleAttempt Usage 绑定接线（004-AR） | 七键 + optional `usageReceiptDigests` → 现有 settle receipt；空 refs 缺键或 `[]` 成功 | `OPERATION_INVALID` | focused `FX-ITEM-04-110` | `1`；查 Store / 改 Attempt 记录 / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
+| CTR-ITEM-04-101 | Attempt 写入 usageReceiptDigests（004-AS） | settle 成功 → stored Attempt / snapshot / replayTerminal 等长 digest（含空）；Domain copy 缺键默认 `[]` | 非法形状走现有 Attempt copy 失败 | focused `FX-ITEM-04-111` | `1`；查 Store / 再包一层 CAS / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-070 | Session purge-preview digest（012-C） | 14 键闭集 → `{ schemaVersion:1, impactDigest }` | `SESSION_INVALID` | focused `FX-ITEM-04-080` | `1`；改 preimage / list/purge / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-071 | Session purge-preview TTL / stale（012-D） | `nowMs + 300000`；`now >= expires` → stale | `SESSION_INVALID`、`SESSION_PURGE_PREVIEW_STALE` | focused `FX-ITEM-04-081` | `1`；改 TTL / Date.now / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-072 | Session directory operation 分桶 / 计数（012-E） | 六字面 → 三桶；`states` → 三计数 | `SESSION_INVALID` | focused `FX-ITEM-04-082` | `1`；改分桶 / clamp overflow / 标 012-A ready 为 breaking |
@@ -2330,6 +2333,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** 本刀新增路径仅 `OPERATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-04-110`。不得当 013 store 已通 / Attempt digest 字段已写。
 - **版本：** `1`。查 Store / 改 Attempt 记录 / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking。
+
+### CTR-ITEM-04-101 Attempt 写入 usageReceiptDigests（004-AS）
+
+`WO-ITEM-04-004-AS` 冻 Attempt 记录加 `usageReceiptDigests`：`nextAttempt` 写入 004-AR 已 compile 的数组；copy/project 与 completed `replayTerminal` 读回等长 digest（含空）。Domain copy 缺键默认 `[]`，不在 copy 强制等长。不改 `usage-settle-binding.ts`。不查 013 store。
+
+- **Surface：** `packages/sdk/src/session/domain/attempt.ts` copy/project；`transitions.ts#nextAttempt`；`operation-service.ts#replayTerminal` completed。无 public export。
+- **输入 / 输出：** 已 compile 的 settle command → stored Attempt / AttemptSnapshot / completed replayTerminal 带 `usageReceiptDigests`（含 `[]`）。
+- **稳定错误：** 本刀不新增错误码。非法 digest 形状走现有 Attempt copy 失败。
+- **Mock / 消费方：** focused `FX-ITEM-04-111`。不得当 013 store 已通 / 004 或 011 整页 ready。
+- **版本：** `1`。查 Store / 再包一层 CAS / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking。
 
 ### CTR-ITEM-04-062 Product Function existing-attempt persist（004-AH）
 
