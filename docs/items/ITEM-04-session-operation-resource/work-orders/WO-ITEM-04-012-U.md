@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-U` / `CTR-ITEM-04-087` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileSessionDirectoryPageUniqV1`。**不覆盖** HMAC、queryDigest、list Port、012-A 整页 |
 | 已完成前置 | 012-L P0 entry；012-A §4.2 items 无重复 |
@@ -118,8 +118,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 不同 ref 保持顺序；相同 ref = `SESSION_INVALID`；空页合法
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] 不同 ref 保持顺序；相同 ref = `SESSION_INVALID`；空页合法
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT-WITH-P2`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 8/8；012-L 回归 5/5；allowlist tsc 0；`ARCHITECTURE_VALID`。P2：`uniq-keep` 未单列逆序合法页。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
