@@ -18,6 +18,8 @@
 
 `WO-ITEM-17-001-FANOUT` 只证明 spawn depth=1 且同 Session 并发 8。不写 Store。不解 budget。不得把 001 整页标 ready。fixture `FX-ITEM-17-021`。
 
+`WO-ITEM-17-001-BUDGET` 只证明 SubagentBudget 四键正安全整数。不写 Store。不解 spawn persist。不得把 001 整页标 ready。fixture `FX-ITEM-17-022`。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。

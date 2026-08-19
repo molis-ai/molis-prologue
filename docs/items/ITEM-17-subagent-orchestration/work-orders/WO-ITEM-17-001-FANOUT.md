@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSpawnFanoutV1`。**不覆盖** spawn persist、budget、fingerprint、001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-LINK` `done/accepted`。本刀不调用 LINK |
-| 直接后继 | leftover spawn persist / budget 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-17-001-BUDGET`](./WO-ITEM-17-001-BUDGET.md) 领取 budget 四键。leftover spawn persist 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` CTR-001 已写死 8/1 两界；vendor copy=`0` |
 
 ## 0. Blockers

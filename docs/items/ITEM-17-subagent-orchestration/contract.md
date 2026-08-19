@@ -249,6 +249,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-021`。001-LINK 回归。不要冻 001 整页。
 - **版本：** `1`。spawn persist / budget / fingerprint / 标 001 ready 为 breaking。
 
+## CTR-ITEM-17-028 SubagentBudget domain（001-BUDGET）
+
+`WO-ITEM-17-001-BUDGET` 冻结 `validateSubagentBudgetV1`：闭集四键正安全整数。不 persist。不算 SHA。不解 spawn persist。
+
+- **Surface：** `packages/sdk/src/subagent/domain/budget.ts#validateSubagentBudgetV1`。无 public export。
+- **输入 / 输出：** closed `{ maxTurns, maxModelTokens, maxToolCalls, maxDurationMs }` → frozen 四元组。
+- **稳定错误：** `SUBAGENT_BUDGET_INVALID`。不发 `SUBAGENT_ASSIGNMENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-022`。001-FANOUT 回归。不要冻 001 整页。
+- **版本：** `1`。spawn persist / fingerprint / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

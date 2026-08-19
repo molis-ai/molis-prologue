@@ -24,6 +24,7 @@
 | 1G | [WO-ITEM-17-001-G](./work-orders/WO-ITEM-17-001-G.md) | `ready` | `done` |
 | 1LINK | [WO-ITEM-17-001-LINK](./work-orders/WO-ITEM-17-001-LINK.md) | `ready` | `done` |
 | 1FANOUT | [WO-ITEM-17-001-FANOUT](./work-orders/WO-ITEM-17-001-FANOUT.md) | `ready` | `done` |
+| 1BUDGET | [WO-ITEM-17-001-BUDGET](./work-orders/WO-ITEM-17-001-BUDGET.md) | `ready` | `done` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -62,3 +63,5 @@
 `WO-ITEM-17-001-LINK` 已 `ready / done / accepted`：Domain `validateParentLinkV1`。ParentLink 三键闭集，不 persist，不发明 fingerprint tag。focused 7/7，001-G 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-020` / `CTR-ITEM-17-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-17-001-FANOUT` 已 `ready / done / accepted`：Domain `validateSpawnFanoutV1`。P0 depth=1、concurrent=8。不 persist。不解 budget。focused 8/8，001-LINK 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-021` / `CTR-ITEM-17-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-17-001-BUDGET` 已 `ready / done / accepted`：Domain `validateSubagentBudgetV1`。闭集四键正安全整数 `1..9007199254740991`。不 persist。不发明 duration 墙。focused 8/8，001-FANOUT 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-022` / `CTR-ITEM-17-028`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
