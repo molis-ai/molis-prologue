@@ -757,6 +757,65 @@ function ownMethod<T>(input: unknown, key: string): T | undefined {
   return typeof value === "function" ? value as T : undefined;
 }
 
+function captureUsageReceiptGet(
+  value: unknown,
+): ((input: unknown) => Promise<unknown>) | undefined {
+  if (!readClosedDataObject(value, ["get"])) {
+    return undefined;
+  }
+  const method = ownMethod<(input: unknown) => Promise<unknown>>(value, "get");
+  if (!method) {
+    return undefined;
+  }
+  return Function.prototype.bind.call(method, value) as (input: unknown) => Promise<unknown>;
+}
+
+function readEnumerableOwnString(input: unknown, key: string): string | undefined {
+  if ((typeof input !== "object" && typeof input !== "function") || input === null) {
+    return undefined;
+  }
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    if (
+      !descriptor ||
+      !("value" in descriptor) ||
+      descriptor.enumerable !== true ||
+      typeof descriptor.value !== "string"
+    ) {
+      return undefined;
+    }
+    return descriptor.value;
+  } catch {
+    return undefined;
+  }
+}
+
+async function verifyUsageReceiptStoreDigests(
+  get: (input: unknown) => Promise<unknown>,
+  refs: readonly ExactRef<"usage-receipt">[],
+  digests: readonly `sha256:${string}`[],
+): Promise<void> {
+  for (let index = 0; index < refs.length; index += 1) {
+    const ref = refs[index];
+    const digest = digests[index];
+    if (ref === undefined || digest === undefined) {
+      invalid();
+    }
+    let stored: unknown;
+    try {
+      stored = await get(Object.freeze({
+        schemaVersion: 1,
+        ref,
+      }));
+    } catch {
+      invalid();
+    }
+    if (readEnumerableOwnString(stored, "receiptDigest") !== digest) {
+      invalid();
+    }
+  }
+}
+
 function copySafeRef<K extends "operation" | "attempt" | "result-resource">(
   input: unknown,
   kind: K,
@@ -1321,11 +1380,14 @@ export function createOperationApplicationService(input: Readonly<{
   repository: OperationRepository;
   effects: OperationEffectsPort;
   resourceReferenceTxn?: ResourceReferenceTxnPort;
+  usageReceipts?: Readonly<{
+    readonly get: (input: unknown) => Promise<unknown>;
+  }>;
 }>): OperationApplicationService {
   const factory = readClosedDataObject(
     input,
     ["runtimeIdentity", "repository", "effects"],
-    ["resourceReferenceTxn"],
+    ["resourceReferenceTxn", "usageReceipts"],
   );
   const runtimeIdentity = copyRuntimeIdentity(factory && snapshotValue(factory, "runtimeIdentity"));
   const repositoryValue = factory && snapshotValue(factory, "repository");
@@ -1347,6 +1409,13 @@ export function createOperationApplicationService(input: Readonly<{
         namespaceDigest: runtimeIdentity.namespaceDigest,
       });
     } catch {
+      throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
+    }
+  }
+  let usageReceiptGet: ((input: unknown) => Promise<unknown>) | undefined;
+  if (factory && snapshotHas(factory, "usageReceipts")) {
+    usageReceiptGet = captureUsageReceiptGet(snapshotValue(factory, "usageReceipts"));
+    if (!usageReceiptGet) {
       throw createRuntimeHostError("RUNTIME_OPTIONS_INVALID");
     }
   }
@@ -1931,6 +2000,13 @@ export function createOperationApplicationService(input: Readonly<{
     if (compiled.status !== "ok") invalid();
     const usageReceiptRefs = compiled.value.usageReceiptRefs;
     const usageReceiptDigests = compiled.value.usageReceiptDigests;
+    if (usageReceiptGet) {
+      await verifyUsageReceiptStoreDigests(
+        usageReceiptGet,
+        usageReceiptRefs,
+        usageReceiptDigests,
+      );
+    }
     const binding: CommandBinding = Object.freeze({
       kind: "settle-attempt", operationId: opRef.id, operationRevision: opRef.revision,
       targetOperationId: null, attemptId: attRef.id, attemptRevision: attRef.revision,

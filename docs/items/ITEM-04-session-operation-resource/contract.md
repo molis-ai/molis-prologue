@@ -2347,7 +2347,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-102 settleAttempt 注入 get 核对 store digest（004-AT）
 
-`WO-ITEM-04-004-AT` 冻 CAS 前只读核对：factory optional `usageReceipts:{get}`；compile 成功后对每个 `usage-receipt` ref 调注入 get，stored `receiptDigest` 必须与 compile 后 digest 逐字节相等。缺该键保持 004-AS。不是再包一层 CAS。禁止 import `model/**`。
+`WO-ITEM-04-004-AT` 已验收 CAS 前只读核对：factory optional `usageReceipts:{get}`；compile 成功后对每个 `usage-receipt` ref 调注入 get，stored `receiptDigest` 必须与 compile 后 digest 逐字节相等。缺该键保持 004-AS。不是再包一层 CAS。禁止 import `model/**`。
 
 - **Surface：** `packages/sdk/src/session/application/operation-service.ts#createOperationApplicationService` optional `usageReceipts`；`settleAttempt` compile 后、现有 CAS 前只读核对。无 public export。无 Port 文件。
 - **输入 / 输出：** 缺 `usageReceipts` → 004-AS。绑 get 后空 refs 成功且 get=`0`；非空逐条 get，digest 相等才进现有 CAS。

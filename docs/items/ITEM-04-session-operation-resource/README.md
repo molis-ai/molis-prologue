@@ -71,7 +71,7 @@
 | 8AQ | [WO-ITEM-04-004-AQ](./work-orders/WO-ITEM-04-004-AQ.md) | `ready` | `done` |
 | 8AR | [WO-ITEM-04-004-AR](./work-orders/WO-ITEM-04-004-AR.md) | `ready` | `done` |
 | 8AS | [WO-ITEM-04-004-AS](./work-orders/WO-ITEM-04-004-AS.md) | `ready` | `done` |
-| 8AT | [WO-ITEM-04-004-AT](./work-orders/WO-ITEM-04-004-AT.md) | `ready` | `ready` |
+| 8AT | [WO-ITEM-04-004-AT](./work-orders/WO-ITEM-04-004-AT.md) | `ready` | `done` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -243,7 +243,7 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 
 `WO-ITEM-04-004-AS` 已 `ready / done / accepted`：Attempt 记录加 `usageReceiptDigests`，`nextAttempt` 写入 compile 后数组，inspect / snapshot 读回等长 digest（含空）。focused 9/9，回归 1033/1033。不改 `usage-settle-binding.ts`。不查 013 store。不算 SHA。fixture `FX-ITEM-04-111` / `CTR-ITEM-04-101`。04-004 / 04-011 / 013 整页仍 blocked 或保持既有 accepted。
 
-`WO-ITEM-04-004-AT` 已 `ready / ready`：`settleAttempt` 在 compile 后、现有单次 CAS 前，用注入的 `usageReceipts.get` 核对 stored `receiptDigest`。缺该键保持 004-AS。不是再包一层 CAS。不是 `013-F`。不给 Attempt 加字段。fixture `FX-ITEM-04-112` / `CTR-ITEM-04-102`。04-004 / 04-011 / 013 整页仍 blocked 或保持既有 accepted。
+`WO-ITEM-04-004-AT` 已 `ready / done / accepted`：`settleAttempt` 在 compile 后、现有单次 CAS 前，用注入的 `usageReceipts.get` 核对 stored `receiptDigest`。focused 13/13。缺该键保持 004-AS。不是再包一层 CAS。不是 `013-F`。不给 Attempt 加字段。fixture `FX-ITEM-04-112` / `CTR-ITEM-04-102`。04-004 / 04-011 / 013 整页仍 blocked 或保持既有 accepted。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

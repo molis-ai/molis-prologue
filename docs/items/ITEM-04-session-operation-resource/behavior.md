@@ -174,7 +174,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-AS` 已验收 Attempt `usageReceiptDigests` 字段半边（CTR-ITEM-04-101）：`nextAttempt` 写入 compile 后数组；copy/project / completed `replayTerminal` 读回等长 digest（含空）。Domain copy 缺键默认 `[]`。不改 `usage-settle-binding.ts`。不查 013 store。不得把 007 / 008 / 04-011 整页标 ready。fixture `FX-ITEM-04-111`。
 
-`WO-ITEM-04-004-AT` 冻 store 核对半边（CTR-ITEM-04-102）：factory optional `usageReceipts:{get}`；compile 后、现有单次 CAS 前核对 stored `receiptDigest`。缺该键保持 004-AS。miss/throw/不等 → `OPERATION_INVALID`，Clock/commit=`0`。不是再包一层 CAS。禁止 import `model/**`。不得把 007 / 008 / 04-011 整页标 ready。fixture `FX-ITEM-04-112`。
+`WO-ITEM-04-004-AT` 已验收 store 核对半边（CTR-ITEM-04-102）：factory optional `usageReceipts:{get}`；compile 后、现有单次 CAS 前核对 stored `receiptDigest`。缺该键保持 004-AS。miss/throw/不等 → `OPERATION_INVALID`，Clock/commit=`0`。不是再包一层 CAS。禁止 import `model/**`。不得把 007 / 008 / 04-011 整页标 ready。fixture `FX-ITEM-04-112`。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

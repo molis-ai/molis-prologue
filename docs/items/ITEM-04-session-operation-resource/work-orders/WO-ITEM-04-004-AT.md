@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-AT` / `CTR-ITEM-04-102` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13 + 主 Session 回归 110/110；实现者含 memory-parity 1019/1019；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | factory optional `usageReceipts:{get}`；compile 后、Clock/CAS 前只读核对 stored digest。**不覆盖** 再包一层 CAS、013 persist、Attempt 新字段、004 / 011 整页 |
 | 已完成前置 | `WO-ITEM-04-004` / `WO-ITEM-04-004-AQ` / `WO-ITEM-04-004-AR` / `WO-ITEM-04-004-AS` / `WO-ITEM-03-013-D` / `WO-ITEM-03-013-E` `done/accepted`。013 leftover 否决 `013-F`；04-011 leftover 否决再切 004 单 CAS **包一层**；terminal owner 是 ITEM-04 |
@@ -172,11 +173,13 @@ git diff --check -- packages/sdk/src/session/application/operation-service.ts pa
 
 ### Definition of Done
 
-- [ ] 缺 `usageReceipts` 保持 004-AS；空 refs 绑 get 时 getCalls=`0`
-- [ ] 绑 get 后 compile 成功才 get；miss/throw/不等 → `OPERATION_INVALID` 且 Clock/CAS=`0`；不泄漏 013 码
-- [ ] get 已 bind 捕获；不改 helper / `attempt.ts`；不再包一层 CAS；不 import `model/**` / 013 store
-- [ ] 现有空 refs / 无 `usageReceipts` settle 测试零改动；004 / 011 / 013 整页仍 `incomplete/blocked` 或既有 accepted
-- [ ] review Blocker/P1=`0`
+- [x] 缺 `usageReceipts` 保持 004-AS；空 refs 绑 get 时 getCalls=`0`
+- [x] 绑 get 后 compile 成功才 get；miss/throw/不等 → `OPERATION_INVALID` 且 Clock/CAS=`0`；不泄漏 013 码
+- [x] get 已 bind 捕获；不改 helper / `attempt.ts`；不再包一层 CAS；不 import `model/**` / 013 store
+- [x] 现有空 refs / 无 `usageReceipts` settle 测试零改动；004 / 011 / 013 整页仍 `incomplete/blocked` 或既有 accepted
+- [x] review Blocker/P1=`0`
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1/P2=`0/0/0`。缺 `usageReceipts` 保持 004-AS；绑 get 后 compile 成功才核对；不泄漏 013 码；不再包一层 CAS。004 / 011 / 013 整页未标 ready。
 
 ## 8. 失败与恢复
 
@@ -184,4 +187,4 @@ git diff --check -- packages/sdk/src/session/application/operation-service.ts pa
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。004 / 011 / 013 整页仍 blocked 或既有 accepted。不得把它们标 ready。不得改 roadmap。不得 commit。
+页首已 `ready / done / accepted`。004 / 011 / 013 整页仍 blocked 或既有 accepted。不得把它们标 ready。
