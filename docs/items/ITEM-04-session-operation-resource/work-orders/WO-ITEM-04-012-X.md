@@ -6,9 +6,9 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-X` / `CTR-ITEM-04-090` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
-| 覆盖 | Domain `compileSessionDirectorySourceEntryV1`。**不覆盖** list / HMAC / Application factory / 012-A 整页 |
+| 覆盖 | Application `compileSessionDirectorySourceEntryV1`（消费 012-W Port 观察）。**不覆盖** list / HMAC / Application factory / 012-A 整页 |
 | 已完成前置 | 012-W Port observation；012-O get-entry 绑定；012-L P0 字段 |
 | 直接后继 | getDirectoryEntry Application。012-A / 012-B / 011 仍 blocked |
 | 迁移分类 | `适配复用` 012-A §4.4 / §5.1；vendor copy=`0` |
@@ -58,7 +58,7 @@ future getDirectoryEntry
 ### 4.1 允许修改
 
 ```text
-packages/sdk/src/session/domain/session-directory-source-entry.ts
+packages/sdk/src/session/application/session-directory-source-entry.ts
 packages/sdk/test/item-04/session-directory-source-entry.test.ts
 packages/sdk/test/fixtures/item-04/session-directory-source-entry.v1.json
 docs/items/ITEM-04-session-operation-resource/contract.md
@@ -82,7 +82,7 @@ export function compileSessionDirectorySourceEntryV1(input: unknown): Result;
 
 ### CTR-ITEM-04-090
 
-**Surface：** Domain `compileSessionDirectorySourceEntryV1`。无 public export。
+**Surface：** Application `compileSessionDirectorySourceEntryV1`。无 public export。放在 application 层是因为必须调用 Port 观察编译，Domain 不得依赖 Port。
 
 **输入 / 输出：** request ref + 012-W observation → 012-L 同形 entry。purged / mismatch = `SESSION_NOT_FOUND`。
 
@@ -103,14 +103,16 @@ fixture `FX-ITEM-04-100`。至少：`ref-match`；`ref-mismatch`；`purged-state
 ```bash
 cd /Users/yijunwang/code/prologue
 ./node_modules/.bin/vitest run packages/sdk/test/item-04/session-directory-source-entry.test.ts packages/sdk/test/item-04/session-directory-source.test.ts
-./node_modules/.bin/tsc --noEmit --pretty false --strict --target ES2024 --module NodeNext --moduleResolution NodeNext --lib ES2024,DOM,DOM.Iterable --types node,vitest/globals packages/sdk/src/session/domain/session-directory-source-entry.ts packages/sdk/test/item-04/session-directory-source-entry.test.ts
+./node_modules/.bin/tsc --noEmit --pretty false --strict --target ES2024 --module NodeNext --moduleResolution NodeNext --lib ES2024,DOM,DOM.Iterable --types node,vitest/globals packages/sdk/src/session/application/session-directory-source-entry.ts packages/sdk/test/item-04/session-directory-source-entry.test.ts
 node scripts/check-architecture.mjs --verify-only
 ```
 
 ### Definition of Done
 
-- [ ] ref 对齐返回 P0 entry；purged / mismatch = `SESSION_NOT_FOUND`
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] ref 对齐返回 P0 entry；purged / mismatch = `SESSION_NOT_FOUND`
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 6/6；012-W 回归 8/8；allowlist tsc 0；`ARCHITECTURE_VALID`。实现在 application 层（Domain 不得依赖 Port）。调用 012-W observation 编译。purged / mismatch = `SESSION_NOT_FOUND`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
