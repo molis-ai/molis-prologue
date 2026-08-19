@@ -68,6 +68,7 @@
 | 8AM | [WO-ITEM-04-004-AM](./work-orders/WO-ITEM-04-004-AM.md) | `ready` | `done` |
 | 8AN | [WO-ITEM-04-004-AN](./work-orders/WO-ITEM-04-004-AN.md) | `ready` | `done` |
 | 8AP | [WO-ITEM-04-004-AP](./work-orders/WO-ITEM-04-004-AP.md) | `ready` | `done` |
+| 8AQ | [WO-ITEM-04-004-AQ](./work-orders/WO-ITEM-04-004-AQ.md) | `ready` | `ready` |
 | 9 | [WO-ITEM-04-005](./work-orders/WO-ITEM-04-005.md) | `ready` | `done` |
 | 10 | [WO-ITEM-04-006](./work-orders/WO-ITEM-04-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-04-007](./work-orders/WO-ITEM-04-007.md) | `ready` | `done` |
@@ -232,6 +233,8 @@ WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004�
 `WO-ITEM-04-004-AN` 已 `ready / done / accepted`：`prompt_persisted` 且已有 `run.header` 后记下官方 012-E 闭集。focused 7/7，004-AM 6/6。inspect `run.profile`。不改 run.stage。不 mark-dispatched。不发明 origin / digest。04-011 / 008 / 03-010 / 03-012 整页仍 blocked。
 
 `WO-ITEM-04-004-AP` 已 `ready / done / accepted`：`prompt_persisted` 且已有 `run.profile` 后记下 010-K 五键。focused 8/8，004-AN 7/7，010-K 6/6。inspect `run.executeIntent`。不改 run.stage。不 mark-dispatched。不发明 origin / digest。字母跳过 `004-AO`。04-011 / 008 / 03-010 / 03-012 整页仍 blocked。
+
+`WO-ITEM-04-004-AQ` 已冻 `ready / ready`：Domain `compileUsageSettleBindingV1`（settle Usage ref+digest 绑定半边）。两数组等长；空+空合法；每个 ref `kind=usage-receipt` `revision=1`；每个 digest `sha256:`+64 小写 hex。不改 `transitions.ts`。不 import `model/**` / 013 store / `settleAttempt`。不查 AtomicStore。fixture `FX-ITEM-04-109` / `CTR-ITEM-04-099`。04-004 / 04-011 / 013 整页仍 blocked。
 
 `WO-ITEM-04-001-B` 已 `ready / done / accepted`：旧whole-directory equality已删除，两份accepted source的exact imports仍保留，全部current/future Domain source继续执行forbidden dependency scan，synthetic deny proof也真实命中。Session `21/21`及WO003四门全绿。
 

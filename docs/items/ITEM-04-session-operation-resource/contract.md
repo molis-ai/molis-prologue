@@ -1512,6 +1512,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-067 | Product Function dispatch-header persist（004-AM） | `prompt_persisted` + content-type → inspect `run.header` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-077` | `1`；改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-068 | Product Function dispatch-profile persist（004-AN） | `prompt_persisted` + 012-E 闭集 → inspect `run.profile` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-078` | `1`；改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking |
 | CTR-ITEM-04-069 | Product Function execute-intent persist（004-AP） | `prompt_persisted` + 010-K 五键 → inspect `run.executeIntent` | `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED` | focused `FX-ITEM-04-079` | `1`；改 run.stage / mark-dispatched / origin / persist `profileRef` / 04-011 整页进入本切片为 breaking |
+| CTR-ITEM-04-099 | settle-attempt Usage ref+digest 绑定（004-AQ） | 三键闭集 → 等长冻结 `{ schemaVersion:1, usageReceiptRefs, usageReceiptDigests }` | `OPERATION_INVALID` | focused `FX-ITEM-04-109` | `1`；改 settle 命令形 / 查 Store / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-070 | Session purge-preview digest（012-C） | 14 键闭集 → `{ schemaVersion:1, impactDigest }` | `SESSION_INVALID` | focused `FX-ITEM-04-080` | `1`；改 preimage / list/purge / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-071 | Session purge-preview TTL / stale（012-D） | `nowMs + 300000`；`now >= expires` → stale | `SESSION_INVALID`、`SESSION_PURGE_PREVIEW_STALE` | focused `FX-ITEM-04-081` | `1`；改 TTL / Date.now / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-072 | Session directory operation 分桶 / 计数（012-E） | 六字面 → 三桶；`states` → 三计数 | `SESSION_INVALID` | focused `FX-ITEM-04-082` | `1`；改分桶 / clamp overflow / 标 012-A ready 为 breaking |
@@ -2308,6 +2309,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** `OPERATION_INVALID`、`IDEMPOTENCY_CONFLICT`、`RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-04-079`。008 后继必须等本页 accepted。不要冻 Host execute / 004-AO。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / persist `profileRef` / 04-011 整页进入本切片为 breaking。
+
+### CTR-ITEM-04-099 settle-attempt Usage ref+digest 绑定（004-AQ）
+
+`WO-ITEM-04-004-AQ` 交付 Domain `compileUsageSettleBindingV1`：闭集三键等长绑定 caller 已给的 Usage ref+digest。空+空合法。不改 `transitions.ts`。不查 013 store。不调 `settleAttempt`。
+
+- **Surface：** `packages/sdk/src/session/domain/usage-settle-binding.ts#compileUsageSettleBindingV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion, usageReceiptRefs, usageReceiptDigests}` → 冻结等长 `{ schemaVersion:1, usageReceiptRefs, usageReceiptDigests }`。
+- **稳定错误：** 仅 `OPERATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-109`。后继 settle Application。不得当 digest CAS / 013 store 已通。
+- **版本：** `1`。改 settle 命令形 / 查 Store / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking。
 
 ### CTR-ITEM-04-062 Product Function existing-attempt persist（004-AH）
 
