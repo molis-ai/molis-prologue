@@ -529,7 +529,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-055 MockEffectLedger persist/get（006-A）
 
-`WO-ITEM-10-006-A` 领取 testing `bindMockEffectLedgerV1`。捕获 `store`，`persistPrepared` / `getPrepared` 必须调用 004-A。不 pair。不 list。
+`WO-ITEM-10-006-A` 已验收 testing `bindMockEffectLedgerV1`。捕获 `store`，`persistPrepared` / `getPrepared` 必须调用 004-A。不 pair。不 list。
 
 - **Surface：** `packages/sdk/src/testing/mock-effect-ledger.ts#bindMockEffectLedgerV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, store}` → `{ persistPrepared, getPrepared }`。

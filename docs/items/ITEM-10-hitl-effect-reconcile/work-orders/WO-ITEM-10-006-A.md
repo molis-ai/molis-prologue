@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-006` 切片 `10-006-A` / `CTR-ITEM-10-055` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | testing `bindMockEffectLedgerV1`。**不覆盖** HITL controller / pair / list / 10-006 整页 |
 | 已完成前置 | 004-A persist/get prepared |
@@ -22,6 +22,8 @@
 | `03` 12-005 / Host execute | **out of scope** |
 
 本页关闭 ACT-006 的 **MockEffectLedger persist/get**半边。不把 10-006 标 ready。
+
+**实现验收事实。** focused `9/9`；004-A 回归 `4/4`；合计 `13/13`；allowlist tsc 0；`ARCHITECTURE_VALID`。一次 bind 得到冻结 `{ persistPrepared, getPrepared }`；方法调用 004-A，源含 `persistPreparedEffectV1` 与 `getPreparedEffectV1`，不含 `computeAtomicCommitFingerprint`。bind-ok 与单独 persist+get 相等；未知 ref=`EFFECT_NOT_FOUND`；无 `commit` / 根 `list`=`RUNTIME_OPTIONS_INVALID`；bind 后改原 `store.commit` 仍走捕获实现。无 pair / list / Grant / `Date.now`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 `incomplete/blocked`。独立复核未跑。
 
 ## 1. 功能与目标
 
@@ -130,8 +132,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] persist/get 调用 004-A；bind-ok 与单独 persist+get 相等
-- [ ] 10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked
+- [x] persist/get 调用 004-A；bind-ok 与单独 persist+get 相等
+- [x] 10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 9/9；004-A 回归 4/4；allowlist tsc 0；`ARCHITECTURE_VALID`。调用 004-A persist/get，不重写 CAS。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -139,6 +143,6 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready/ready`。10-006 仍 blocked。
-2. 写 testing + fixture + 测试。
-3. 跑 §7。不得改 roadmap。不得 commit。
+1. 页首已 `ready / done`。10-006 仍 blocked。
+2. testing factory + `FX-ITEM-10-032` + focused 已交付。
+3. §7 已跑绿。不得改 roadmap。不得 commit。
