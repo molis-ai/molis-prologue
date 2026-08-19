@@ -74,6 +74,7 @@
 | 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
 | 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `done` |
+| 17B | [WO-ITEM-03-013-B](./work-orders/WO-ITEM-03-013-B.md) | `ready` | `ready` |
 | 18 | [WO-ITEM-03-014](./work-orders/WO-ITEM-03-014.md) | `incomplete` | `blocked` |
 | 18A | [WO-ITEM-03-014-A](./work-orders/WO-ITEM-03-014-A.md) | `ready` | `done` |
 | 19 | [WO-ITEM-03-015](./work-orders/WO-ITEM-03-015.md) | `incomplete` | `blocked` |
@@ -196,6 +197,8 @@
 `WO-ITEM-03-013` 已完成P0 immutable usage/cost逐任务审计并写出token与cost分离的closed receipt、frozen pricing与bigint half-up算法、append-once repository/codec、deterministic ref/preimage、terminal binding顺序、crash/response-loss矩阵、FX-008与focused命令，但仍为 `incomplete / blocked`：当前Plan把terminal后append与ITEM-04 terminal原子usage refs写成循环，WO04-004未冻结revision/terminal source，WO06-003只读Admin query不是usage append owner，CTR-005缺time/digest/pricing/codec，WO008无frozen price，ITEM11 estimated observation和one-Attempt ledger也未形成accepted source fixed point。不得把Usage注册成Admin资源、Application direct Store、读取current Model价格、以float/0表示unknown、terminal后回写Attempt或让未绑定receipt进入Budget/query。
 
 `WO-ITEM-03-013-A` 已 `done/accepted`：Domain `prepareUsageCostV1`；unknown 不填 0。focused 12/12。不把 013 整页标 ready。
+
+`WO-ITEM-03-013-B` 现为 `ready / ready`：Domain `prepareUsageReceiptV1`（identity + `receiptDigest` FRAME）。必须调用 013-A。I/O=0。fixture `FX-ITEM-03-044` / `CTR-ITEM-03-052`。不写 repository / stored-record / terminal CAS。不得占用 `FX-ITEM-03-008`。013 / 010 / 012 整页仍 blocked。
 
 `WO-ITEM-03-014` 已完成P0 Model availability逐任务审计并写出configuration-readiness边界、closed五态/reason/digest、单raw-page bounded parallel、Clock/cursor/error优先级、restart/race矩阵、exact 42-case FX-010与focused命令，但仍为 `incomplete / blocked`：WO008没有无session/无bundle的readiness source，CTR-ITEM-06-006没有零lease/callback的read-only attachment inspect，CTR-007的open reason/P1 diagnostic/states cursor binding与Plan四文件/Clock/focused gate尚未收敛。不得用resolution/attachment lease探活、创建availability cache/第二cursor/registry、执行network diagnostic或把unknown/last-known-good当ready。
 

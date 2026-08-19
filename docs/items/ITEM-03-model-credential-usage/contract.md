@@ -1407,8 +1407,20 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/usage.ts#prepareUsageCostV1`。无 public export。
 - **输入 / 输出：** closed `{ tokenUsage, pricing? }` → frozen `UsageCostV1`。unknown 的 `amountMicros` 为 `null`。
 - **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。cost unknown 不是错误。
-- **Mock / 消费方：** focused `FX-ITEM-03-008` Domain 行。后继 013 repository。
+- **Mock / 消费方：** focused `FX-ITEM-03-008` Domain 行。后继 [`013-B`](./work-orders/WO-ITEM-03-013-B.md) identity / 013 repository。
 - **版本：** `1`。Store / settle 进入本切片为 breaking。
+
+### CTR-ITEM-03-052 Usage receipt identity + receiptDigest Domain（013-B）
+
+`WO-ITEM-03-013-B` 只拥有纯 Domain `prepareUsageReceiptV1`。必须调用已验收 `prepareUsageCostV1`。不写 Store，不 settle Attempt，不读 Clock / current Model / Tokenizer。不读完整 `ModelResolutionReceiptV1` 正文。
+
+- **Surface：** `packages/sdk/src/model/domain/usage.ts#prepareUsageReceiptV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, tokenUsage, operationRef, attemptRef, terminalFingerprint, resolution:{ref,digest,modelRef,modelFingerprint,providerId}, recordedAtMs, clockFingerprint, pricing?}` → frozen `UsageReceiptV1`（含 §4.2 `ref` 与 §4.3 `receiptDigest`）。
+- **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。cost unknown 不是错误。
+- **Mock / 消费方：** focused `FX-ITEM-03-044`。013-A 回归。后继 013 repository。不得当 ledger / settle 已通。
+- **版本：** `1`。改 identity / receipt tag / 字段序 / Store / settle / 标 013 ready 为 breaking。
+
+`receiptDigest` FRAME 已从已列字段闭合，见 [`WO-ITEM-03-013-B`](./work-orders/WO-ITEM-03-013-B.md) §4.3：tag `prologue-model-usage-receipt-v1`；字段序取 013 §4.5；`canonicalCostBytes` 为 `UsageCostV1` 七槽；不含 `receiptDigest` 自身、HMAC、queryDigest、012 网络 digest。
 
 ### CTR-ITEM-03-018 Availability classify（014-A）
 

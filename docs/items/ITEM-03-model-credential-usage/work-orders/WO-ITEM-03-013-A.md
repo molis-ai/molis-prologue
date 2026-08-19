@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | 013 §4.1 observation/cost 闭集；§4.3 half-up micros。**不覆盖** repository、terminal CAS、Tokenizer、public Usage |
 | 已完成前置 | `WO-ITEM-03-001`～`009`、`010-A` `done/accepted`。ITEM-02 SHA / ExactRef accepted |
-| 直接后继 | 013 整页仍 blocked（terminal binding / repository / 008 pricing producer）。不得把 013 / 010 整页或禁标页标 ready |
+| 直接后继 | [`WO-ITEM-03-013-B`](./WO-ITEM-03-013-B.md) identity / digest Domain。013 整页仍 blocked（terminal binding / repository / 008 pricing producer）。不得把 013 / 010 整页或禁标页标 ready |
 | 迁移分类 | `全新实现`；vendor copy=`0` |
 
 ## 0. Blockers
