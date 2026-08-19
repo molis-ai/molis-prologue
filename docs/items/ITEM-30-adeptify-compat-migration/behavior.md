@@ -80,6 +80,10 @@ runner 在临时 detached worktree 中应用 tarball/compat patch，只改 recip
 
 给定两份已经是值的 surface disposition 与 consumer source lock，Domain 在零 I/O 下验证：5 个入口、442 行、289 个唯一符号、28 个 group、每个符号恰好一组、四消费者 production import 均可迁移、current/nexus revision 与 leftover pin 及跨文件字段三等。合法输入得到同一冻结计数对象。wrapper extra-key、少入口、重复分配、不可迁移 consumer symbol、role 混用或 revision 与 pin 漂移分别映射 `CTR-ITEM-30-017` 稳定错误。不读 `repositoryPath`/`repositoryRoot`、不 git、不 Host、不把 live HEAD 当闭包证据。
 
+### BEH-ITEM-30-020 — 注入 catalog 的 target Contract 闭集（001-B）
+
+给定 001-A 已能接受的 surface/lock 值，外加一份注入 catalog（`catalogRevision` + exact `contractIds`/`behaviorIds`），Domain 先跑 001-A，再把 group 声明的 CTR/BEH 与 catalog 求交。001-A 失败原样返回。catalog 空 revision 映射 `MIGRATION_TARGET_CONTRACT_UNFROZEN`；wildcard/非 exact id 映射 `MIGRATION_TARGET_CONTRACT_PATTERN_FORBIDDEN`；缺声明 id 映射 `MIGRATION_TARGET_CONTRACT_MISSING`。不读 `docs/`，不 git，不 Host。
+
 ## 行为退出门
 
 - `BEH-ITEM-30-001`—`018` 均有确定 fixture、stable error expectation 与实际 receipt ref。`BEH-ITEM-30-019` 只关闭已捕获 JSON 闭包；不能替代 001 的 live snapshot 或四消费者 detached-worktree Gate。

@@ -20,6 +20,7 @@
 |---:|---|---|---|
 | 1 | [WO-ITEM-30-001](./work-orders/WO-ITEM-30-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-30-001-A](./work-orders/WO-ITEM-30-001-A.md) | `ready` | `done` |
+| 1B | [WO-ITEM-30-001-B](./work-orders/WO-ITEM-30-001-B.md) | `ready` | `done` |
 | 2 | [WO-ITEM-30-002](./work-orders/WO-ITEM-30-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-30-003](./work-orders/WO-ITEM-30-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-30-004](./work-orders/WO-ITEM-30-004.md) | `incomplete` | `blocked` |
@@ -41,3 +42,5 @@
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 `WO-ITEM-30-001-A` 已 `ready / done / accepted`：纯 Domain `closeAdeptifySurfaceInventoryV1`（已捕获 surface + lock 值 → 5/442/289 闭包）。focused 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。不读 live HEAD / Host。不得把 001 / 002 / 015 / 016 整页或 ITEM-30 parent 标 ready。
+
+`WO-ITEM-30-001-B` 已 `ready / done / accepted`：纯 Domain `closeAdeptifyTargetContractSetV1`。先跑 001-A，再把 group CTR/BEH 与注入 catalog 求交。不读 `docs/`，不 git，不 Host。focused 8/8，001-A 回归 10/10，isolated tsc 0。fixture `FX-ITEM-30-019` / `CTR-ITEM-30-018`。独立复核 ACCEPT-WITH-P2，Blocker/P1=`0/0`。不得把 001 / 002 / 015 / 016 整页标 ready。

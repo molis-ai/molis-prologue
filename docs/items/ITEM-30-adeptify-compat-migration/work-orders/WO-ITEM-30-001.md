@@ -13,7 +13,7 @@
 
 **不可开始开发。** leftover ACT-001 仍捆着 freezeSnapshot、API Report 复算、external evidence verifier（CTR-015/016）与 live consumer HEAD。外国 blocker（Elsewhere lock `ebd723…` vs HEAD `3ddfb1…`、目标 revision 未确认、live Host、双写 cutover、WO-008～011 投影）未解除。
 
-独立切片 [`WO-ITEM-30-001-A`](./WO-ITEM-30-001-A.md) 已验收已捕获 JSON 的 5/442/289 闭包 Domain 半边。**本页保持 `incomplete/blocked`，不得标 ready。** 不得把 002 / 015 / 016 整页标 ready。
+独立切片 [`WO-ITEM-30-001-A`](./WO-ITEM-30-001-A.md) 已验收已捕获 JSON 的 5/442/289 闭包 Domain 半边。独立切片 [`WO-ITEM-30-001-B`](./WO-ITEM-30-001-B.md) 已验收注入 catalog 的 target Contract 闭集 Domain 半边。**本页保持 `incomplete/blocked`，不得标 ready。** 不得把 002 / 015 / 016 整页标 ready。
 
 ## 1. 功能与目标
 

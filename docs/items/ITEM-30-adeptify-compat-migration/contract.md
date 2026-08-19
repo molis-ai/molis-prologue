@@ -388,6 +388,7 @@ Inventory Port 只读 source。DataMigrationPort 只能调用 manifest 指定的
 | `CTR-ITEM-30-015` | external consumer migration recipe | exact consumer source-lock row + Prologue tarball/compat digests → validated migration recipe with tracked-file read policy, exact external write allowlist and install/validation argv | `CONSUMER_PACKET_INVALID`、`CONSUMER_PACKET_SOURCE_DRIFT`、`CONSUMER_PACKET_PATH_INVALID`、`CONSUMER_PACKET_COMMAND_INVALID` | fixtures for four consumers；consumer owner/runtime | recipe schema 1；source row or command/write policy change requires review |
 | `CTR-ITEM-30-016` | external consumer conformance runner | exact migration recipe + detached worktree + Prologue tarball → `ConsumerConformanceResult` only after revision/path/command/tarball/Host/forbidden scans all match | `CONSUMER_SOURCE_DRIFT`、`CONSUMER_EXTERNAL_WRITE_SCOPE_VIOLATION`、`CONSUMER_EXTERNAL_COMMAND_INCOMPLETE`、`CONSUMER_EXTERNAL_HOST_CONFORMANCE_MISSING`、`CONSUMER_CLEANUP_FAILED` | tampered/missing/complete recipes；MIG-03～06/MIG-10/AC-22 Gate | result schema 1；synthetic fixture never substitutes for real detached-worktree build/test |
 | `CTR-ITEM-30-017` | captured surface/lock Domain closure（001-A） | `{ surfaceDisposition, consumerSourceLock }` 值 → 5/442/289/28 冻结计数；不读路径、不 git、不 Host | `MIGRATION_ENTRY_INVALID`、`MIGRATION_DISPOSITION_INVALID`、`MIGRATION_MECHANISM_INVALID`、`MIGRATION_SURFACE_DUPLICATE`、`MIGRATION_EXPORT_UNCLASSIFIED`、`MIGRATION_CONSUMER_SYMBOL_UNMAPPED`、`MIGRATION_SOURCE_ROLE_MISMATCH`、`MIGRATION_MANIFEST_STALE` | `FX-ITEM-30-018` + 两份已入库 JSON；001 freezeSnapshot / 002 live inventory | schema `1`；live HEAD / API Report 复算 / WO 投影进入本切片为 breaking |
+| `CTR-ITEM-30-018` | injected target Contract set（001-B） | `{ surfaceDisposition, consumerSourceLock, contractCatalog }` → 001-A 后再求交 group CTR/BEH ⊆ catalog | 001-A 码 + `MIGRATION_TARGET_CONTRACT_MISSING`、`MIGRATION_TARGET_CONTRACT_UNFROZEN`、`MIGRATION_TARGET_CONTRACT_PATTERN_FORBIDDEN` | `FX-ITEM-30-019`；catalog 由测试从 live JSON 收集 | schema `1`；读 docs catalog / live HEAD / 标 001 ready 为 breaking |
 
 ### CTR-ITEM-30-017 captured surface/lock Domain closure（001-A）
 
@@ -397,6 +398,15 @@ Inventory Port 只读 source。DataMigrationPort 只能调用 manifest 指定的
 - **输入 / 输出：** closed `{ surfaceDisposition, consumerSourceLock }` → frozen `{ schemaVersion:1, entrypointCount:5, exportedRowCount:442, uniqueSymbolCount:289, groupCount:28, sourceBaselineCount:2, consumerIds, unclassifiedCount:0, duplicateAssignmentCount:0, unmigratableConsumerSymbolCount:0, consumerProductionImportCount }`。
 - **稳定错误：** `MIGRATION_ENTRY_INVALID`、`MIGRATION_DISPOSITION_INVALID`、`MIGRATION_MECHANISM_INVALID`、`MIGRATION_SURFACE_DUPLICATE`、`MIGRATION_EXPORT_UNCLASSIFIED`、`MIGRATION_CONSUMER_SYMBOL_UNMAPPED`、`MIGRATION_SOURCE_ROLE_MISMATCH`、`MIGRATION_MANIFEST_STALE`。
 - **Mock / 消费方：** focused `FX-ITEM-30-018`。不要冻 001 整页。
+
+### CTR-ITEM-30-018 注入 catalog 的 target Contract 闭集（001-B）
+
+`WO-ITEM-30-001-B` 冻结 `closeAdeptifyTargetContractSetV1`：必须先调用 001-A，再把 group 声明的 exact CTR/BEH 与注入 `contractCatalog` 求交。不读 `docs/`。不 git。不 Host。已关闭 leftover `CTR-ITEM-30-003` 的注入 catalog 存在性半边。001 整页仍 blocked。
+
+- **Surface：** `packages/adeptify-compat/src/domain/target-contract-set.ts#closeAdeptifyTargetContractSetV1`。无 public export。
+- **输入 / 输出：** closed `{ surfaceDisposition, consumerSourceLock, contractCatalog }` → frozen `{ schemaVersion:1, catalogRevision, targetContractCount, targetBehaviorCount, missingCount:0, forbiddenPatternCount:0, entrypointCount:5, uniqueSymbolCount:289 }`。
+- **稳定错误：** 001-A 全部码 + `MIGRATION_TARGET_CONTRACT_MISSING` / `MIGRATION_TARGET_CONTRACT_UNFROZEN` / `MIGRATION_TARGET_CONTRACT_PATTERN_FORBIDDEN`。
+- **Mock / 消费方：** focused `FX-ITEM-30-019`。测试现场收集 unique CTR/BEH。不要冻 001 整页。
 - **版本：** `1`。live HEAD / API Report 复算 / WO 投影 / 015/016 / 001 整页进入本切片为 breaking。
 
 ## 错误、安全与版本不变量
