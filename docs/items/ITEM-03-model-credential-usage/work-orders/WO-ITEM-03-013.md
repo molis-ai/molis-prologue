@@ -31,16 +31,45 @@
 | terminal CAS / `usageReceiptRefs` / 04-004 | **open** |
 | Clock authenticity / 008 pricing producer / Tokenizer observation | **open** |
 
-`BLOCK-03-013-05` 的 Domain `receiptDigest` 预像半边已关；storage-safe cost encoding 的 Domain 半边已由 013-C 收口；Clock proof + public CTR-005 仍开。`BLOCK-03-013-10` 的 Domain decimal grammar 已由 013-C 收口；persist/get 接线已由 013-D 收口，terminal 写入仍开。`BLOCK-03-013-11` 的 deterministic ref 半边已关；013-D 已实现 expectedRevision=0 append / exact get / digest 冲突；orphan 进 Budget 仍开。013-E 已实现 §4.4 步 2–3（`ready/done`，待独立评审），不关步 4。页首仍 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
+`BLOCK-03-013-05` 的 Domain `receiptDigest` 预像半边已关；storage-safe cost encoding 的 Domain 半边已由 013-C 收口；Clock proof + public CTR-005 仍开。`BLOCK-03-013-10` 的 Domain decimal grammar 已由 013-C 收口；persist/get 接线已由 013-D 收口，terminal 写入仍开。`BLOCK-03-013-11` 的 deterministic ref 半边已关；013-D 已实现 expectedRevision=0 append / exact get / digest 冲突；orphan 进 Budget 仍开。013-E 已关 §4.4 步 2–3。步 4 terminal CAS 仍开。**不得冻 `013-F`**：再包一层 commit / 再 get 一次过薄。页首仍 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
+
+### 2026-08-19 leftover 线（013-E accepted / HEAD `b19cf4b5`；缓冲=0；不冻）
+
+对照 `03-012-S` / `005-D` / `009-D`：只有独立可观察半边 + 外国 blocker 可诚实标 out of scope 才能冻字母页。**本 leftover 不是那种半边。不建 `013-F`。不解 blocker。不把页首改为 ready。** 不得冻 HMAC / Port.list / `005-E` / `007-PUBLIC` / `009-E` / `010-L` / `011-A`。不得改 `usage.ts` / `commit-usage.ts` / `usage-receipt-store.ts`。不得把 013 / 010 / 012 / 12-005 / 05-007 / 05-008 / 27-008 / 27-009 / 13-004 / 04-011 整页标 ready。
+
+013 剩余：terminal CAS / Clock / 008 pricing / Tokenizer。本 leftover 线先否决 `013-F`，再核对 policy / Function persist / AppData / Host execute。**无一可冻。**
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| `013-F` 再包 commit / 再 get | **过薄，不新建** | 013-E 已关 source→prepare→persist。再包一层无新可观察行为。字母 `F` 空闲，留给 blocker 关闭后的 fresh 设计 |
+| terminal CAS / `usageReceiptRefs` | **不能冻** | 外国 owner = ITEM-04 `settleAttempt` 同事务。013 不得发明 Attempt terminal writer，不得让 orphan 进 Budget |
+| Clock authenticity | **不能冻** | 013-E 已收 caller `recordedAtMs` / `clockFingerprint` 原样。Clock proof 要 Host `ClockPort`；再 stamp 会改 013-E 闭集。CTR-005 public schema 仍开 |
+| 008 pricing producer | **不能冻** | 外国 owner = ACT-008。008 已 accepted，无 frozen pricing snapshot。013 只验证并复制；禁止读 current Model |
+| Tokenizer observation | **不能冻** | 外国 owner = ITEM-11。013 不实现第二 tokenizer。`011-A` 是 04-011 native Session ledger，禁冻 |
+| HMAC / `Port.list` | **禁止** | 04-012 leftover 否决发明 HMAC / queryDigest FRAME / `AtomicStorePort.list`。013-D 已无 list |
+| policy 12-005 per-touch | **不能冻** | leftover 否决 `005-E`。真 leftover 要 `executorRef` / `targetFingerprint` 预像或 OS / live DNS / 写触点。零 touch 再 assert 过薄 |
+| policy 12-009 issue / inspect | **不能冻** | leftover 否决 `009-E`。`compositionRef` / `contextRef` 仍归 07/08/17/18/20 |
+| Function persist 05-007 public prepare | **不能冻** | persist 已由 `007-G`/`007-H` + PUT + PIPE 关。leftover 否决 `007-PUBLIC`。四键 public prepare 仍缺 `requiredCapabilities` / BEH-002 / CTR-005 |
+| Function 05-008 Host execute | **不能冻** | leftover 否决再建航海词。JS execute-intent 已停。Host 仍 `SEND_CLOSED`。per-touch 必须在 DNS 之前 |
+| AppData 27-008 Host / `app-data@1` | **不能冻** | leftover 否决 `008-B`。`02-015` 不加 `app-data@1`。Memory `008-A` 已关。不得第二 writer |
+| AppData 27-009 public / `runtime.appData` | **不能冻** | leftover 否决 `009-E`。必须绑 ITEM-01 export。再包 `009-D` 过薄 |
+| Host execute `012-Z` | **不能冻** | 012 leftover 否决。execute→planted resolver 禁止。live write / after-dispatch cancel / 三态仍开 |
+| Host execute `13-004-C` | **不能冻** | leftover 否决 `004-C`。M3；Domain 信封已抽完。same-command assert+touch 仍绑 12-005 |
+| `04-011-A` native Session ledger | **不能冻** | leftover 否决。字母 `A` 仍空 |
+| `03-010-L` JS execute | **不能冻** | leftover 否决。JS execute-intent 半边已停 |
+
+外国事实仍缺（关不了本 leftover）：ITEM-04 terminal CAS；Host Clock proof + CTR-005 public；ACT-008 frozen pricing snapshot；ITEM-11 Tokenizer；12-005 OS / same-command+touch；03-012 live write / 三态。
+
+本 leftover 没有产品 allowlist、没有新 CTR/FX。占用禁止：`FX-ITEM-03-008` / `044`～`047`。页首保持 `incomplete/blocked`。
 
 ### Source blocker
 
 | Blocker | 当前缺口 | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
-| `BLOCK-03-013-01` | Plan要求“terminal Attempt后append receipt”，但CTR-ITEM-04-002又要求`settleAttempt.usageReceiptRefs`与terminal同事务；terminal后不能再修改Attempt，形成不可执行循环。§4.4 步 2–3 已由 [`013-E`](./WO-ITEM-03-013-E.md) 实现为 source→prepare→persist（`ready/done`，待独立评审）；步 4 terminal CAS 仍开 | ITEM-04 terminal state；ITEM-03 usage producer | 接受本页第4.4节顺序：ITEM-03先幂等commit canonical receipt（013-E），ITEM-04随后以exact ref+digest做terminal CAS；write failure只延迟settle，不改变planned terminal outcome。013-E 不关步 4 |
+| `BLOCK-03-013-01` | Plan要求“terminal Attempt后append receipt”，但CTR-ITEM-04-002又要求`settleAttempt.usageReceiptRefs`与terminal同事务；terminal后不能再修改Attempt，形成不可执行循环。§4.4 步 2–3 已由 [`013-E`](./WO-ITEM-03-013-E.md) 实现为 source→prepare→persist（`ready/done/accepted`）；步 4 terminal CAS 仍开 | ITEM-04 terminal state；ITEM-03 usage producer | 接受本页第4.4节顺序：ITEM-03先幂等commit canonical receipt（013-E），ITEM-04随后以exact ref+digest做terminal CAS；write failure只延迟settle，不改变planned terminal outcome。013-E 不关步 4 |
 | `BLOCK-03-013-02` | 直接前置WO-ITEM-04-004仍`incomplete / blocked`；当前Operation/Attempt snapshot无revision，Attempt无terminal fingerprint/settled time，调用却要求expected revisions | ITEM-04 ACT-004 | WO04-004 accepted并提供revision-bearing prepared/dispatched/receiving/terminal handle、terminal proposal/fingerprint、settle new/join/replay/inspect语义 |
 | `BLOCK-03-013-03` | Plan依赖WO-ITEM-06-003/CTR-ITEM-06-004，但它只提供14类Admin registration的get/list query；`usage-receipt`不在registration matrix，也没有append/create owner | ITEM-03 narrow repository消费ITEM-02；ITEM-06保持不变 | 移除错误的Admin write依赖，改为accepted CTR-ITEM-02-003/009 typed AtomicStore+Clock source与本页narrow repository；不得把Usage伪装为可更新/删除Admin资源 |
-| `BLOCK-03-013-04` | 第五文件 Port + persist/get factory 已由 [`013-D`](./WO-ITEM-03-013-D.md) 实现（`ready/done/accepted`）。commit Application 已由 [`013-E`](./WO-ITEM-03-013-E.md) 实现（`ready/done`，待独立评审）。无 list。Application 捕获 AtomicStore `get`/`commit`，不碰 `storage/atomic-store.js` | ITEM-03 ACT-013 切片 013-D / 013-E | persist/get 已关。013-E 关 source→prepare→persist 编排。terminal / list 仍禁 |
+| `BLOCK-03-013-04` | 第五文件 Port + persist/get factory 已由 [`013-D`](./WO-ITEM-03-013-D.md) 实现（`ready/done/accepted`）。commit Application 已由 [`013-E`](./WO-ITEM-03-013-E.md) 实现（`ready/done/accepted`）。无 list。Application 捕获 AtomicStore `get`/`commit`，不碰 `storage/atomic-store.js` | ITEM-03 ACT-013 切片 013-D / 013-E | persist/get 已关。013-E 关 source→prepare→persist 编排。terminal / list 仍禁 |
 | `BLOCK-03-013-05` | Domain `receiptDigest` 预像已由 013-B 闭合。storage-safe cost encoding Domain 半边已由 013-C 收口（`ready/done/accepted`）。persist/get 由 013-D 冻结。仍缺 Clock authenticity、CTR-005 public schema 上收 | ITEM-03 CTR-005；Clock leftover | 013-B/C/D 不关 Clock proof + public CTR-005。P1 query只消费既有time，不回读wall clock |
 | `BLOCK-03-013-06` | 单一`provenance`同时描述token与cost，但真实常见组合是“token=reported，cost=由冻结price estimated”；缺price时也必须保留reported token并把cost typed unknown | ITEM-03 CTR-005 | 拆成closed `tokenUsage`与`cost`两个事实；保持M-06 reported/estimated/unknown token truth，cost独立`estimated|unknown`；禁止用0表示unknown |
 | `BLOCK-03-013-07` | WO03-008候选resolution receipt没有调用时冻结的pricing snapshot/digest。append时读取current Model会用新价格重算历史，Model删除后还无法恢复 | ITEM-03 ACT-008 resolution source | resolution receipt/terminal usage source冻结exact Model ref/fingerprint、providerId与optional pricing snapshot/digest；ACT-013只验证并复制，调用current Model Admin=0 |
