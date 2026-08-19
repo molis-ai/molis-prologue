@@ -54,7 +54,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-012-AA` 已交付 Application get+archive factory（CTR-ITEM-04-093）：一次绑定 012-Y get 与 012-Z archive。不 list、不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-103`。
 
-`WO-ITEM-04-012-AB` 领取 Application owner / runtimeIdentity 绑定（CTR-ITEM-04-094）：捕获 RuntimeIdentity，在 012-W 观察上比较 `ownerNamespaceDigest`。foreign / miss 同形 `SESSION_NOT_FOUND`。不 list、不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-104`。
+`WO-ITEM-04-012-AB` 已交付 Application owner / runtimeIdentity 绑定（CTR-ITEM-04-094）：捕获 RuntimeIdentity，在 012-W 观察上比较 `ownerNamespaceDigest`。foreign / miss 同形 `SESSION_NOT_FOUND`。不 list、不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-104`。
+
+`WO-ITEM-04-012-AC` 领取 Application owner-bound get+archive factory（CTR-ITEM-04-095）：一次绑定 012-AB get 与 012-Z archive。不 list、不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-105`。
 
 `WO-ITEM-04-003-B` 已验收 Domain operation `kind`：7 字面闭集。未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
 

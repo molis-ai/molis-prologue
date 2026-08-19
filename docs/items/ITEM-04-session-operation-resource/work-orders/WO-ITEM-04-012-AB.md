@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-AB` / `CTR-ITEM-04-094` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryOwnerBoundGetV1`。**不覆盖** list / HMAC / 012-A 整页 |
 | 已完成前置 | 012-W Port get-one；012-X source→entry；012-Y getDirectoryEntry |
@@ -132,9 +132,11 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] foreign = `SESSION_NOT_FOUND` 且与 miss 同形；比较发生在 012-W 观察而非 012-X entry
-- [ ] 必须调用 012-Y；不改 012-Y / 012-AA
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] foreign = `SESSION_NOT_FOUND` 且与 miss 同形；比较发生在 012-W 观察而非 012-X entry
+- [x] 必须调用 012-Y；不改 012-Y / 012-AA
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 8/8；012-Y 回归 7/7；012-X 回归 6/6；allowlist tsc 0；`ARCHITECTURE_VALID`。调用 `bindSessionDirectoryGetV1`。两条只差 `session.ownerNamespaceDigest` 的观察 P0 entry 相同，foreign = 与 miss 同形的 `SESSION_NOT_FOUND`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 

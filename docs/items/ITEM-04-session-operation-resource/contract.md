@@ -1537,6 +1537,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-092 | Session directory setArchiveState 委托（012-Z） | 捕获 service.setArchiveState 快照转发 | `SESSION_INVALID`、`RUNTIME_OPTIONS_INVALID`、`INVALID_TRANSITION`、`REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | focused `FX-ITEM-04-102` | `1`；复制 reducer / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-093 | Session directory get+archive factory（012-AA） | 012-Y + 012-Z → `{ getDirectoryEntry, setArchiveState }` | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-04-103` | `1`；加 list / HMAC / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-094 | Session directory owner / runtimeIdentity 绑定（012-AB） | 捕获 identity；012-W 观察 digest 不等 → NOT_FOUND | `RUNTIME_OPTIONS_INVALID`、`SESSION_NOT_FOUND` | focused `FX-ITEM-04-104` | `1`；只在 P0 entry 上比 owner / 标 012-A ready 为 breaking |
+| CTR-ITEM-04-095 | Session directory owner-bound get+archive factory（012-AC） | 012-AB + 012-Z → `{ getDirectoryEntry, setArchiveState }` | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-04-105` | `1`；用无 owner 的 012-AA/Y 组 get / 标 012-A ready 为 breaking |
 
 ## Testing Memory composition（CTR-ITEM-04-015）
 
@@ -2008,9 +2009,19 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **Mock / 消费方：** focused `FX-ITEM-04-078`。后继 008-CITE 至 008-YANK 已验收。JS 侧 profile 车道已收口；下一主链路依赖 `BLOCK-03-012-05`。
 - **版本：** `1`。改 run.stage / mark-dispatched / origin / 04-011 整页进入本切片为 breaking。
 
+### CTR-ITEM-04-095 Session directory owner-bound get+archive factory（012-AC）
+
+`WO-ITEM-04-012-AC` 领取 Application `bindSessionDirectoryOwnerBoundApplicationV1`。一次绑定 012-AB owner-bound get 与 012-Z archive。无 list。不 HMAC。不走无 owner 的 012-AA/Y。
+
+- **Surface：** Application `bindSessionDirectoryOwnerBoundApplicationV1`。无 public export。无 list。
+- **输入 / 输出：** `{schemaVersion, runtimeIdentity, source, sessions}` → `{ getDirectoryEntry, setArchiveState }`。
+- **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-105`。后继 facade。不得当 list / HMAC 已通。
+- **版本：** `1`。加 list / HMAC / 用无 owner 的 012-AA/Y 组 get / 标 012-A ready 为 breaking。
+
 ### CTR-ITEM-04-094 Session directory owner / runtimeIdentity 绑定（012-AB）
 
-`WO-ITEM-04-012-AB` 领取 Application `bindSessionDirectoryOwnerBoundGetV1`。捕获 RuntimeIdentity，在 012-W 观察上比较 `session.ownerNamespaceDigest`。foreign 与 miss 同形 `SESSION_NOT_FOUND`。不只包 012-X。无 list。不 HMAC。
+`WO-ITEM-04-012-AB` 已验收 Application `bindSessionDirectoryOwnerBoundGetV1`。捕获 RuntimeIdentity，在 012-W 观察上比较 `session.ownerNamespaceDigest`。foreign 与 miss 同形 `SESSION_NOT_FOUND`。不只包 012-X。无 list。不 HMAC。
 
 - **Surface：** Application `bindSessionDirectoryOwnerBoundGetV1`。无 public export。无 list。
 - **输入 / 输出：** `{schemaVersion, runtimeIdentity, source:{get}}` → `{ getDirectoryEntry }`。
