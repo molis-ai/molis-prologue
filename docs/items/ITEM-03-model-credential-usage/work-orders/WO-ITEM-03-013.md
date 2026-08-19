@@ -31,7 +31,7 @@
 | terminal CAS / `usageReceiptRefs` / 04-004 | **open** |
 | Clock authenticity / 008 pricing producer / Tokenizer observation | **open** |
 
-`BLOCK-03-013-05` 的 Domain `receiptDigest` 预像半边已关；storage-safe cost encoding 的 Domain 半边已由 013-C 收口；Clock proof + public CTR-005 仍开。`BLOCK-03-013-10` 的 Domain decimal grammar 已由 013-C 收口；persist/get 接线已由 013-D 收口，terminal 写入仍开。`BLOCK-03-013-11` 的 deterministic ref 半边已关；013-D 已实现 expectedRevision=0 append / exact get / digest 冲突；orphan 进 Budget 仍开。013-E 已关 §4.4 步 2–3。步 4 terminal CAS 仍开。ITEM-04 [`004-AQ`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AQ.md) 已验收 digest 绑定 Domain 半边。[`004-AR`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AR.md) 已验收接线半边（命令形 + Application）。[`004-AS`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AS.md) 已验收 Attempt digest 字段半边（写入 stored Attempt / inspect 读回）；不查 013 store。[`004-AT`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AT.md) 已验收 store 核对半边（注入 get，CAS 前只读）；013 整页仍 blocked。步 4 整条 terminal CAS 仍开。整页仍 blocked。**不得冻 `013-F`**：再包一层 commit / 再 get 一次过薄。页首仍 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
+`BLOCK-03-013-05` 的 Domain `receiptDigest` 预像半边已关；storage-safe cost encoding 的 Domain 半边已由 013-C 收口；Clock proof + public CTR-005 仍开。`BLOCK-03-013-10` 的 Domain decimal grammar 已由 013-C 收口；persist/get 接线已由 013-D 收口，terminal 写入仍开。`BLOCK-03-013-11` 的 deterministic ref 半边已关；013-D 已实现 expectedRevision=0 append / exact get / digest 冲突；orphan 进 Budget 仍开。013-E 已关 §4.4 步 2–3。步 4 terminal CAS 仍开。ITEM-04 [`004-AQ`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AQ.md) 已验收 digest 绑定 Domain 半边。[`004-AR`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AR.md) 已验收接线半边（命令形 + Application）。[`004-AS`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AS.md) 已验收 Attempt digest 字段半边（写入 stored Attempt / inspect 读回）；不查 013 store。[`004-AT`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AT.md) 已验收 store 核对半边（注入 get，CAS 前只读）。[`013-G`](./WO-ITEM-03-013-G.md) 冻 orphan 对 Budget 不可见 Domain 半边（`ready/ready`）。013 整页仍 blocked。步 4 整条 terminal CAS / Clock / 008 / Tokenizer 仍开。整页仍 blocked。**不得冻 `013-F`**：再包一层 commit / 再 get 一次过薄。页首仍 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
 
 ### 2026-08-19 leftover 线（013-E accepted / HEAD `b19cf4b5`；缓冲=0；不冻）
 
@@ -42,7 +42,7 @@
 | 候选半边 | 裁决 | 理由 |
 |---|---|---|
 | `013-F` 再包 commit / 再 get | **过薄，不新建** | 013-E 已关 source→prepare→persist。再包一层无新可观察行为。字母 `F` 空闲，留给 blocker 关闭后的 fresh 设计 |
-| terminal CAS / `usageReceiptRefs` | **不能冻** | 外国 owner = ITEM-04 `settleAttempt` 同事务。013 不得发明 Attempt terminal writer，不得让 orphan 进 Budget |
+| terminal CAS / `usageReceiptRefs` | **ITEM-04 半边已关** | 004-AQ～AT 已验收。013 不得发明 Attempt terminal writer。orphan 可见性 Domain 半边由 [`013-G`](./WO-ITEM-03-013-G.md) 领取 |
 | Clock authenticity | **不能冻** | 013-E 已收 caller `recordedAtMs` / `clockFingerprint` 原样。Clock proof 要 Host `ClockPort`；再 stamp 会改 013-E 闭集。CTR-005 public schema 仍开 |
 | 008 pricing producer | **不能冻** | 外国 owner = ACT-008。008 已 accepted，无 frozen pricing snapshot。013 只验证并复制；禁止读 current Model |
 | Tokenizer observation | **不能冻** | 外国 owner = ITEM-11。013 不实现第二 tokenizer。`011-A` 是 04-011 native Session ledger，禁冻 |
