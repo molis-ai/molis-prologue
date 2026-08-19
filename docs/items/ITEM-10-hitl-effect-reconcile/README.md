@@ -53,7 +53,7 @@
 | 6A | [WO-ITEM-10-006-A](./work-orders/WO-ITEM-10-006-A.md) | `ready` | `done` |
 | 6B | [WO-ITEM-10-006-B](./work-orders/WO-ITEM-10-006-B.md) | `ready` | `done` |
 | 6C | [WO-ITEM-10-006-C](./work-orders/WO-ITEM-10-006-C.md) | `ready` | `done` |
-| 6D | [WO-ITEM-10-006-D](./work-orders/WO-ITEM-10-006-D.md) | `ready` | `ready` |
+| 6D | [WO-ITEM-10-006-D](./work-orders/WO-ITEM-10-006-D.md) | `ready` | `done` |
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -130,7 +130,7 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-006-C` 已 `ready / done / accepted`：ACT-006 的 MockHitlKit 组合半边。`bindMockHitlKitV1` 一次 bind 调用 006-A + 006-B，不重写 persist/respond。不 pair / list / Grant。fixture `FX-ITEM-10-034`。focused `8/8` + 006-A 回归 `9/9` + 006-B 回归 `9/9`，`ARCHITECTURE_VALID`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
 
-`WO-ITEM-10-006-D` 已冻 `ready / ready`：ACT-006 的 MockHitlTerminal 普通 cancel/expire 半边。`bindMockHitlTerminalV1` 调用 004-C/E，不 pair / later / list。fixture `FX-ITEM-10-035`。不得把 10-006 / 004 / 005 / 003 / 002 / 12-005 整页标 ready。
+`WO-ITEM-10-006-D` 已 `ready / done / accepted`：ACT-006 的 MockHitlTerminal 普通 cancel/expire 半边。`bindMockHitlTerminalV1` 调用 004-C/E，不重写 CAS。不 pair / later / list / Grant。fixture `FX-ITEM-10-035`。focused `9/9` + 004-C 回归 `5/5` + 004-E 回归 `5/5`，`ARCHITECTURE_VALID`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
 
 12-009-01/06 `inspect` 仍不能冻：`contextRef` kind / write CAS / restart 属 07/08/17/18/20。`authorize-by-policy` persist / `later` / pair 仍开。不得发明第二 receipt ledger。
 

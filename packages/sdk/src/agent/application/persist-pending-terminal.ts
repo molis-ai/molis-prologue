@@ -294,6 +294,7 @@ export async function persistOrdinaryPendingTerminalV1(
   if (proposal.status !== "ok") {
     return domainError(proposal.code);
   }
+  if (!("proposalKind" in proposal.value)) return invalid();
   if (proposal.value.proposalKind !== "pending-transition") return invalid();
   if (proposal.value.effectMutation) return invalid();
   if (proposal.value.acceptedResponse) return invalid();

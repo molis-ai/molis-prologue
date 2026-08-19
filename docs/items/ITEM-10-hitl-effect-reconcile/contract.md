@@ -559,7 +559,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-058 MockHitlTerminal 普通 cancel/expire（006-D）
 
-`WO-ITEM-10-006-D` 冻结 testing `bindMockHitlTerminalV1`。捕获 `store`，open / cancel / expire 必须调用 004-C/E。不 pair。不 later。不 list。
+`WO-ITEM-10-006-D` 已验收 testing `bindMockHitlTerminalV1`。捕获 `store`，open / cancel / expire 必须调用 004-C/E。不 pair。不 later。不 list。
 
 - **Surface：** `packages/sdk/src/testing/mock-hitl-terminal.ts#bindMockHitlTerminalV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, store}` → `{ persistOpen, persistTerminal, getRecord }`。

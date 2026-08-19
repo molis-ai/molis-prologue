@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | testing `bindMockHitlKitV1`。**不覆盖** pair / list / 10-006 整页 |
 | 已完成前置 | 006-A ledger mock；006-B controller mock |
-| 直接后继 | [`006-D`](./WO-ITEM-10-006-D.md) terminal mock。10-006 / 004 / 005 整页仍 blocked |
+| 直接后继 | [`006-D`](./WO-ITEM-10-006-D.md) terminal mock 已交付。10-006 / 004 / 005 整页仍 blocked |
 | 迁移分类 | `适配复用` 006-A + 006-B 组合；vendor copy=`0` |
 
 ## 0. Blockers

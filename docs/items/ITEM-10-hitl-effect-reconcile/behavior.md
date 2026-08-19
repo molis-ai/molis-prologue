@@ -103,7 +103,7 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-006-C` 已验收 testing MockHitlKit（CTR-ITEM-10-057）：一次 bind 调用 006-A + 006-B。不 pair / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-034`。
 
-`WO-ITEM-10-006-D` 已冻 testing MockHitlTerminal 普通 cancel/expire（CTR-ITEM-10-058）：捕获 store，调用 004-C/E。不 pair / later / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-035`。
+`WO-ITEM-10-006-D` 已验收 testing MockHitlTerminal 普通 cancel/expire（CTR-ITEM-10-058）：捕获 store，调用 004-C/E。不 pair / later / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-035`。
 
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 

@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-006` 切片 `10-006-D` / `CTR-ITEM-10-058` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | testing `bindMockHitlTerminalV1`。**不覆盖** pair / list / 10-006 整页 |
 | 已完成前置 | 004-C open persist/get；004-E cancel/expire persist；006-B store 捕获姿势 |
@@ -22,6 +22,8 @@
 | `03` 12-005 / Host execute | **out of scope** |
 
 本页关闭 ACT-006 的 **MockHitlTerminal 普通 cancel/expire**半边。不把 10-006 标 ready。10-006 leftover 否决的是 pair / later / list，不是普通 cancel/expire。
+
+**实现验收事实。** focused `9/9`；004-C 回归 `5/5`；004-E 回归 `5/5`；合计 `19/19`；isolated tsc 0；`ARCHITECTURE_VALID`。一次 bind 得到冻结 `{ persistOpen, persistTerminal, getRecord }`；方法调用 004-C/E，源含字面静态 import `persistOpenPendingV1` / `persistOrdinaryPendingTerminalV1` / `getPendingRecordV1`，不含 `proposePendingTransitionV1`。bind-ok 与单独 004-C persist+get 相等；cancel-ok / expire-ok after 与单独 004-E 相等；根 `list`=`RUNTIME_OPTIONS_INVALID`；bind 后改原 `store.commit` 仍走捕获实现。URL 加载已否决。004-E 仅类型收窄（`proposal.status === "ok"` 后先 `'proposalKind' in proposal.value`），好让 isolated tsc 跟随静态 import；不改 CAS / 错误码 / envelope / fingerprint / reducer。无 pair / later / list / Grant / `Date.now`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 `incomplete/blocked`。独立复核未跑。
 
 004-E `persist-pending-terminal.ts` isolated tsc 有与 004-D 同形的 `proposalKind` 预存错误。本刀允许、且仅允许对该文件做 **type-narrow only**（`'proposalKind' in`），好让字面静态 import 同时过 architecture 与 isolated tsc。不改 CAS / 错误码 / envelope / fingerprint / reducer。
 
@@ -127,8 +129,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 调用 004-C/E；cancel/expire 与单独调用相等
-- [ ] 10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked
+- [x] 调用 004-C/E；cancel/expire 与单独调用相等
+- [x] 10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 9/9；004-C 回归 5/5；004-E 回归 5/5；合计 19/19；allowlist tsc 0；`ARCHITECTURE_VALID`。004-E 仅类型收窄。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -136,6 +140,6 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready / ready`。10-006 仍 blocked。
-2. 写 testing factory + `FX-ITEM-10-035` + focused。
-3. 跑 §7。不得改 roadmap。不得 commit。
+1. 页首已 `ready / done`。10-006 仍 blocked。
+2. testing factory + `FX-ITEM-10-035` + focused 已交付。
+3. §7 已跑绿。不得改 roadmap。不得 commit。
