@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | testing `bindMockEffectLedgerV1`。**不覆盖** HITL controller / pair / list / 10-006 整页 |
 | 已完成前置 | 004-A persist/get prepared |
-| 直接后继 | mock HITL controller。10-006 / 004 / 005 整页仍 blocked |
+| 直接后继 | [`006-B`](./WO-ITEM-10-006-B.md)。10-006 / 004 / 005 整页仍 blocked |
 | 迁移分类 | `适配复用` 004-A + 12-007 组合姿势；vendor copy=`0` |
 
 ## 0. Blockers

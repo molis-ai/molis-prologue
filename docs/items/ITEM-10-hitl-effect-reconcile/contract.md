@@ -537,6 +537,16 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-032`。不得当 pair / 10-006 整页已通。
 - **版本：** `1`。加 pair/list / 标 10-006 ready 为 breaking。
 
+### CTR-ITEM-10-056 MockHitlController 普通 Pending（006-B）
+
+`WO-ITEM-10-006-B` 领取 testing `bindMockHitlControllerV1`。捕获 `store`，open / get / ordinary respond 必须调用 004-C/D。不 pair。不 list。
+
+- **Surface：** `packages/sdk/src/testing/mock-hitl-controller.ts#bindMockHitlControllerV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion, store}` → `{ persistOpen, getOpen, respondOrdinary, getRecord }`。
+- **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-10-033`。不得当 pair / 10-006 整页已通。
+- **版本：** `1`。加 pair/list / 标 10-006 ready 为 breaking。
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。

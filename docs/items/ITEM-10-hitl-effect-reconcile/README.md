@@ -51,6 +51,7 @@
 | 5C | [WO-ITEM-10-005-C](./work-orders/WO-ITEM-10-005-C.md) | `ready` | `done` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
 | 6A | [WO-ITEM-10-006-A](./work-orders/WO-ITEM-10-006-A.md) | `ready` | `done` |
+| 6B | [WO-ITEM-10-006-B](./work-orders/WO-ITEM-10-006-B.md) | `ready` | `ready` |
 | 7 | [WO-ITEM-10-007](./work-orders/WO-ITEM-10-007.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -122,6 +123,8 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 `WO-ITEM-10-004-P` 已 `ready / done / accepted`：Pending 启动 class。focused 5/5，004-C 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-029`。不读 Clock。不得把 10-004 整页标 ready。
 
 `WO-ITEM-10-006-A` 已 `ready / done`：ACT-006 的 MockEffectLedger persist/get 半边。`bindMockEffectLedgerV1` 调用 004-A，不重写 CAS。不 pair / list / Grant。fixture `FX-ITEM-10-032`。focused `9/9` + 004-A 回归 `4/4`，`ARCHITECTURE_VALID`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
+
+`WO-ITEM-10-006-B` 已冻 `ready / ready`：ACT-006 的 MockHitlController 普通 Pending 半边。调用 004-C/D，不 pair / list。fixture `FX-ITEM-10-033`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
 
 12-009-01/06 `inspect` 仍不能冻：`contextRef` kind / write CAS / restart 属 07/08/17/18/20。`authorize-by-policy` persist / `later` / pair 仍开。不得发明第二 receipt ledger。
 
