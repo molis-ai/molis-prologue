@@ -710,7 +710,7 @@ MockPolicyEvaluator运行production pure evaluator。MockSandboxHost默认只声
 
 ### CTR-ITEM-12-026 Mock policy+sandbox kit（012-007-D）
 
-`WO-ITEM-12-007-D` 领取 testing `bindMockPolicyKitV1`。一次绑定 007-A evaluate 与 007-C sandbox。不重写。无 crate。不声称 OS isolation。
+`WO-ITEM-12-007-D` 已验收 testing `bindMockPolicyKitV1`。一次绑定 007-A evaluate 与 007-C sandbox。不重写。无 crate。不声称 OS isolation。
 
 - **Surface：** `packages/sdk/src/testing/mock-policy-kit.ts#bindMockPolicyKitV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, clock}` → `{ evaluate, capabilities, apply, assert, revoke, loseCapability }`。

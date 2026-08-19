@@ -38,7 +38,7 @@
 | 11 | [WO-ITEM-12-007-A](./work-orders/WO-ITEM-12-007-A.md) | `ready` | `done` |
 | 12 | [WO-ITEM-12-007-B](./work-orders/WO-ITEM-12-007-B.md) | `incomplete` | `blocked` |
 | 12C | [WO-ITEM-12-007-C](./work-orders/WO-ITEM-12-007-C.md) | `ready` | `done` |
-| 12D | [WO-ITEM-12-007-D](./work-orders/WO-ITEM-12-007-D.md) | `ready` | `ready` |
+| 12D | [WO-ITEM-12-007-D](./work-orders/WO-ITEM-12-007-D.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -88,6 +88,6 @@ WO-ITEM-12-005 已完成current-byte readiness审计，但诚实终态仍为`inc
 
 `WO-ITEM-12-007-C` 已 `ready / done`：ACT-007 的 MockSandboxHost 半边。`bindMockSandboxHostV1` 实现 `HostSandboxPort`；capabilities 与 005-D 同形 `osAdapter="none"`。clock / revoke / loseCapability 可注入。不建 crate，不标 007-B / 12-005 ready。fixture `FX-ITEM-12-021`。focused `14/14` + 005-D 回归 `14/14`，`ARCHITECTURE_VALID`。007-B / 12-005 整页仍 blocked。
 
-`WO-ITEM-12-007-D` 已冻 `ready / ready`：ACT-007 的 Mock policy+sandbox kit。调用 007-A + 007-C，不重写。不建 crate，不标 007-B / 12-005 ready。fixture `FX-ITEM-12-022`。
+`WO-ITEM-12-007-D` 已 `ready / done`：ACT-007 的 Mock policy+sandbox kit。`bindMockPolicyKitV1` 调用 007-A + 007-C，不重写。不建 crate，不标 007-B / 12-005 ready。fixture `FX-ITEM-12-022`。focused `9/9` + 007-A `10/10` + 007-C `14/14`，`ARCHITECTURE_VALID`。007-B / 12-005 整页仍 blocked。
 
 WO-ITEM-12-006的`ACT-ITEM-12-006-A` pure source已`done/accepted`：exact三文件交付`hard-deny-corpus-v1` domain-discriminated closed value、逐class normative semantics、guarantee-inclusive canonical digest、compile-time singleton current lookup（`sourceRef=null`）与descriptor-safe metadata query，给WO-009提供required version+digest。Process hard floor只保留current evidence支持的filesystem format、process amplification及明确no-shell eval bypass，普通inline code/recursive delete/remote pipe-to-shell不误标hard deny。最终focused `10/10`、accepted predecessor `82/82`、strict TypeScript与diff全绿；fresh Grok review发现的revoked Proxy `Array.isArray`泄漏已定点修复并通过最终相关门，Blocker/P1/P2=`0/0/0`。迁移分类=`借鉴`、vendor copy=`0`。`ACT-ITEM-12-006-B` Host integration仍`incomplete/blocked`：ITEM-13继续唯一拥有physical path truth，ITEM-03/Host继续拥有DNS/IP/redirect与transport，command executable/classifier也待owner冻结；只有owner证明class guarantee才可投影，catalog hit/null不是allow/deny或Host evidence。按JIT原则当前不创建空的006-B WO，exact facts、Host semantic digest与same-touch seam accepted后再登记。

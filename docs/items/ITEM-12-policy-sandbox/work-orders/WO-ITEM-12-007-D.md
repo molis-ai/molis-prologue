@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-12` / `ACT-ITEM-12-007` 切片 `12-007-D` / `CTR-ITEM-12-026` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | testing `bindMockPolicyKitV1`。**不覆盖** OS / crate / 007-B / 12-005 整页 |
 | 已完成前置 | 007-A evaluator mock；007-C sandbox mock |
@@ -22,6 +22,8 @@
 | `03` Host execute / Grant | **out of scope** |
 
 本页关闭 ACT-007 的 **kit factory**半边。007-B 仍是 P1 OS。不把 12-005 标 ready。
+
+**实现验收事实。** focused `9/9`；007-A 回归 `10/10`；007-C 回归 `14/14`；合计 `33/33`；allowlist tsc 0；`ARCHITECTURE_VALID`。一次 bind 得到 `evaluate` + sandbox 四方法 + `loseCapability`；方法引用 007-A / 007-C，源含 `bindMockPolicyEvaluatorV1` 与 `bindMockSandboxHostV1`，不含 `evaluatePolicy(` / `compileApplySandboxIntentV1(`。capabilities `osAdapter="none"`。clock expire 仍 `SANDBOX_LEASE_EXPIRED`；`loseCapability` 后 capabilities=`SANDBOX_UNAVAILABLE`。无 crate / `Date.now`。007-B / 12-005 整页仍 `incomplete/blocked`。独立复核未跑。
 
 ## 1. 功能与目标
 
@@ -117,8 +119,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 一次 bind 得到 evaluate + sandbox 四方法 + loseCapability；不重写 007-A/C
-- [ ] 12-005 / 007-B 整页仍 blocked
+- [x] 一次 bind 得到 evaluate + sandbox 四方法 + loseCapability；不重写 007-A/C
+- [x] 12-005 / 007-B 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 9/9；007-A 回归 10/10；007-C 回归 14/14；allowlist tsc 0；`ARCHITECTURE_VALID`。调用 007-A 与 007-C，不重写。capabilities `osAdapter="none"`。12-005 / 007-B 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -126,6 +130,6 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready/ready`。12-005 / 007-B 仍 blocked。
-2. 写 testing + fixture + 测试。
-3. 跑 §7。不得改 roadmap。不得 commit。
+1. 页首已 `ready / done`。12-005 / 007-B 仍 blocked。
+2. testing factory + `FX-ITEM-12-022` + focused 已交付。
+3. §7 已跑绿。不得改 roadmap。不得 commit。
