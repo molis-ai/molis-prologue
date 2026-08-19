@@ -2011,7 +2011,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-095 Session directory owner-bound get+archive factory（012-AC）
 
-`WO-ITEM-04-012-AC` 领取 Application `bindSessionDirectoryOwnerBoundApplicationV1`。一次绑定 012-AB owner-bound get 与 012-Z archive。无 list。不 HMAC。不走无 owner 的 012-AA/Y。
+`WO-ITEM-04-012-AC` 已验收 Application `bindSessionDirectoryOwnerBoundApplicationV1`。一次绑定 012-AB owner-bound get 与 012-Z archive。无 list。不 HMAC。不走无 owner 的 012-AA/Y。
 
 - **Surface：** Application `bindSessionDirectoryOwnerBoundApplicationV1`。无 public export。无 list。
 - **输入 / 输出：** `{schemaVersion, runtimeIdentity, source, sessions}` → `{ getDirectoryEntry, setArchiveState }`。

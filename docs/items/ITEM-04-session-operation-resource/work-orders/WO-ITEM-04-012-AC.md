@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-AC` / `CTR-ITEM-04-095` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryOwnerBoundApplicationV1`。**不覆盖** list / HMAC / 012-A 整页 |
 | 已完成前置 | 012-AB owner-bound get；012-Z archive 委托 |
@@ -119,8 +119,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 一次 bind 得到 owner-bound get + archive；foreign = NOT_FOUND；不走 012-AA/Y
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] 一次 bind 得到 owner-bound get + archive；foreign = NOT_FOUND；不走 012-AA/Y
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 8/8；012-AB 回归 8/8；012-Z 回归 7/7；allowlist tsc 0；`ARCHITECTURE_VALID`。调用 `bindSessionDirectoryOwnerBoundGetV1` 与 `bindSessionDirectoryArchiveV1`。不走 012-AA/Y。foreign = 与 miss 同形 `SESSION_NOT_FOUND`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
