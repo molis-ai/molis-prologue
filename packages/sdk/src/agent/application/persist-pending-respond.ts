@@ -233,11 +233,12 @@ function acceptedFromCommand(
   command: OrdinaryRespondCommandV1,
   record: PendingRecordV1,
 ): OrdinaryAcceptedPendingResponseV1 | undefined {
-  if (command.response.kind === "text") {
-    return Object.freeze({ kind: "text" as const, text: command.response.text });
+  const response = command.response;
+  if (response.kind === "text") {
+    return Object.freeze({ kind: "text" as const, text: response.text });
   }
-  if (command.response.kind === "single_choice") {
-    const option = record.options?.find((candidate) => candidate.id === command.response.optionId);
+  if (response.kind === "single_choice") {
+    const option = record.options?.find((candidate) => candidate.id === response.optionId);
     if (!option) return undefined;
     return Object.freeze({
       kind: "single_choice" as const,
@@ -247,7 +248,7 @@ function acceptedFromCommand(
   }
   return Object.freeze({
     kind: "confirmation" as const,
-    confirmed: command.response.confirmed,
+    confirmed: response.confirmed,
   });
 }
 
@@ -331,6 +332,7 @@ export async function persistOrdinaryPendingRespondV1(
   if (proposal.status !== "ok") {
     return domainError(proposal.code);
   }
+  if (!("proposalKind" in proposal.value)) return invalid();
   if (proposal.value.proposalKind !== "pending-transition") return invalid();
   if (proposal.value.effectMutation) return invalid();
   if (proposal.value.afterPending.state !== "resolved") return invalid();

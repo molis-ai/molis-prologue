@@ -539,13 +539,23 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-056 MockHitlController 普通 Pending（006-B）
 
-`WO-ITEM-10-006-B` 领取 testing `bindMockHitlControllerV1`。捕获 `store`，open / get / ordinary respond 必须调用 004-C/D。不 pair。不 list。
+`WO-ITEM-10-006-B` 已验收 testing `bindMockHitlControllerV1`。捕获 `store`，open / get / ordinary respond 必须调用 004-C/D。不 pair。不 list。
 
 - **Surface：** `packages/sdk/src/testing/mock-hitl-controller.ts#bindMockHitlControllerV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, store}` → `{ persistOpen, getOpen, respondOrdinary, getRecord }`。
 - **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-10-033`。不得当 pair / 10-006 整页已通。
 - **版本：** `1`。加 pair/list / 标 10-006 ready 为 breaking。
+
+### CTR-ITEM-10-057 MockHitlKit 组合（006-C）
+
+`WO-ITEM-10-006-C` 冻结 testing `bindMockHitlKitV1`。一次 bind 必须调用 006-A 与 006-B，方法引用二者输出，不重写 persist/respond。不 pair。不 list。
+
+- **Surface：** `packages/sdk/src/testing/mock-hitl-kit.ts#bindMockHitlKitV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion, store}` → `{ persistPrepared, getPrepared, persistOpen, getOpen, respondOrdinary, getRecord }`。
+- **稳定错误：** factory 仅 `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-10-034`。不得当 pair / 10-006 整页已通。
+- **版本：** `1`。重写 persist/respond / 加 pair/list / 标 10-006 ready 为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 

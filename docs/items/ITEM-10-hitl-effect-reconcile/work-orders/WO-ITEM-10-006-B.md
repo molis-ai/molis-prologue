@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-006` 切片 `10-006-B` / `CTR-ITEM-10-056` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | testing `bindMockHitlControllerV1`。**不覆盖** pair / list / 10-006 整页 |
 | 已完成前置 | 004-C open persist/get；004-D ordinary respond；006-A store 捕获姿势 |
-| 直接后继 | contract suite。10-006 / 004 / 005 整页仍 blocked |
+| 直接后继 | [`006-C`](./WO-ITEM-10-006-C.md) kit。10-006 / 004 / 005 整页仍 blocked |
 | 迁移分类 | `适配复用` 004-C/D + 006-A；vendor copy=`0` |
 
 ## 0. Blockers
@@ -22,6 +22,8 @@
 | `03` 12-005 / Host execute | **out of scope** |
 
 本页关闭 ACT-006 的 **MockHitlController 普通 Pending**半边。不把 10-006 标 ready。
+
+**实现验收事实。** focused `9/9`；004-C 回归 `5/5`；004-D 回归 `6/6`；合计 `20/20`；isolated tsc 0；`ARCHITECTURE_VALID`。一次 bind 得到冻结 `{ persistOpen, getOpen, respondOrdinary, getRecord }`；方法调用 004-C/D，源含字面静态 import `persistOpenPendingV1` / `getOpenPendingV1` / `persistOrdinaryPendingRespondV1` / `getPendingRecordV1`，不含 `proposePendingTransitionV1`。bind-ok 与单独 004-C persist+get 相等；respond-ok after 与单独 004-D 相等；未知 ref=`PENDING_NOT_FOUND`；根 `list`=`RUNTIME_OPTIONS_INVALID`；bind 后改原 `store.commit` 仍走捕获实现。URL 加载已否决：architecture 要求 `import()` 参数是字面 specifier。004-D 仅类型收窄，好让 isolated tsc 跟随静态 import；不改 CAS / 错误码 / envelope / fingerprint / reducer。无 pair / list / Grant / `Date.now`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 `incomplete/blocked`。
 
 ## 1. 功能与目标
 
@@ -40,7 +42,7 @@
 
 方法错误码仍归 004-C/D。bind 后改原 `store.commit` 不得影响已捕获实现。
 
-禁止 HMAC / `Date.now` / pair / `effect_approval` 专用路径 / cancel / expire / Clock / 改 004-C/D / 006-A 产品。
+禁止 HMAC / `Date.now` / pair / `effect_approval` 专用路径 / cancel / expire / Clock / 改 004-C / 006-A 产品。004-D 仅允许 type-narrow，不得改运行时。
 
 ### 1.1 非目标
 
@@ -59,7 +61,7 @@ future 10-006 contract suite
 → persistOrdinaryPendingRespondV1 / getPendingRecordV1
 ```
 
-必须放在 `packages/sdk/src/testing/mock-hitl-controller.ts`。禁止 public export。禁止改 004-C/D 产品。
+必须放在 `packages/sdk/src/testing/mock-hitl-controller.ts`。禁止 public export。禁止改 004-C 产品。004-D 仅允许 type-narrow。
 
 ## 4. 技术逻辑
 
@@ -69,6 +71,7 @@ future 10-006 contract suite
 packages/sdk/src/testing/mock-hitl-controller.ts
 packages/sdk/test/item-10/p0/mock-hitl-controller.test.ts
 packages/sdk/test/fixtures/item-10/mock-hitl-controller.v1.json
+packages/sdk/src/agent/application/persist-pending-respond.ts
 docs/items/ITEM-10-hitl-effect-reconcile/contract.md
 docs/items/ITEM-10-hitl-effect-reconcile/behavior.md
 docs/items/ITEM-10-hitl-effect-reconcile/README.md
@@ -77,7 +80,9 @@ docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-006-A.md
 docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-006-B.md
 ```
 
-禁止改 004 / 005 / 002 / 003 产品、roadmap、`FX-001`～`032`。禁止 leftover junk。
+`persist-pending-respond.ts` 仅 **type-narrow only**。URL 加载已否决：architecture 要求字面 specifier。004-D 类型收窄是为了 isolated tsc 跟随静态 import；不改 CAS、错误码、envelope、fingerprint、reducer 调用。不得把 004-D / 10-004 / 10-006 整页标 ready。不得新建 006-C / 011-A / 004-D 字母页。
+
+禁止改 004-C / 006-A 产品、004-D 运行时、005 / 002 / 003 产品、roadmap、`FX-001`～`032`。禁止 leftover junk。
 
 ### 4.2 API
 
@@ -126,15 +131,17 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 调用 004-C/D；open + respond 与单独调用相等
-- [ ] 10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked
+- [x] 调用 004-C/D；open + respond 与单独调用相等
+- [x] 10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 9/9；004-C 回归 5/5；004-D 回归 6/6；allowlist tsc 0；`ARCHITECTURE_VALID`。字面静态 import 004-C/D；004-D 仅类型收窄。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
-需要 pair、list、Grant、改 004-C/D、标 10-006 / 12-005 ready 时停止。
+需要 pair、list、Grant、改 004-C/D 运行时、标 10-006 / 12-005 ready 时停止。
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready/ready`。10-006 仍 blocked。
-2. 写 testing + fixture + 测试。
-3. 跑 §7。不得改 roadmap。不得 commit。
+1. 页首已 `ready / done`。10-006 仍 blocked。
+2. testing factory + `FX-ITEM-10-033` + focused 已交付。
+3. §7 已跑绿。不得改 roadmap。不得 commit。

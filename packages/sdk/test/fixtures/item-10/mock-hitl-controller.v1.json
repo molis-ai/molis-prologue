@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-033",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "bind-ok",
+      "operation": "bind-ok",
+      "input": {
+        "record": {
+          "schemaVersion": 1,
+          "ref": { "kind": "pending", "id": "pending-text", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "state": "open",
+          "kind": "text",
+          "safePromptSummary": "ask text",
+          "expiresAt": "2026-08-13T00:00:00.000Z",
+          "textMaxUtf8Bytes": 64
+        },
+        "idempotencyKey": "pending-1"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "respond-ok",
+      "operation": "respond-ok",
+      "input": {
+        "record": {
+          "schemaVersion": 1,
+          "ref": { "kind": "pending", "id": "pending-text", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "state": "open",
+          "kind": "text",
+          "safePromptSummary": "ask text",
+          "expiresAt": "2026-08-13T00:00:00.000Z",
+          "textMaxUtf8Bytes": 64
+        },
+        "idempotencyKey": "pending-1",
+        "command": {
+          "kind": "respond",
+          "pendingRef": { "kind": "pending", "id": "pending-text", "revision": 1 },
+          "response": { "kind": "text", "text": "hello" }
+        },
+        "respondIdempotencyKey": "respond-1"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "get-miss",
+      "operation": "get-miss",
+      "input": {
+        "pendingRef": { "kind": "pending", "id": "pending-missing", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "PENDING_NOT_FOUND" }
+    },
+    {
+      "id": "extra-key",
+      "operation": "bind",
+      "input": { "schemaVersion": 1, "list": true },
+      "expected": { "status": "error", "code": "RUNTIME_OPTIONS_INVALID" }
+    },
+    {
+      "id": "bind-capture",
+      "operation": "bind-capture",
+      "input": {
+        "record": {
+          "schemaVersion": 1,
+          "ref": { "kind": "pending", "id": "pending-text", "revision": 1 },
+          "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+          "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+          "state": "open",
+          "kind": "text",
+          "safePromptSummary": "ask text",
+          "expiresAt": "2026-08-13T00:00:00.000Z",
+          "textMaxUtf8Bytes": 64
+        },
+        "idempotencyKey": "pending-1"
+      },
+      "expected": { "status": "ok" }
+    }
+  ]
+}

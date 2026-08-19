@@ -99,7 +99,9 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-006-A` 已验收 testing MockEffectLedger persist/get（CTR-ITEM-10-055）：捕获 store，调用 004-A。不 pair / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-032`。
 
-`WO-ITEM-10-006-B` 领取 testing MockHitlController 普通 Pending（CTR-ITEM-10-056）：捕获 store，调用 004-C/D。不 pair / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-033`。
+`WO-ITEM-10-006-B` 已验收 testing MockHitlController 普通 Pending（CTR-ITEM-10-056）：捕获 store，调用 004-C/D。不 pair / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-033`。
+
+`WO-ITEM-10-006-C` 已冻 testing MockHitlKit（CTR-ITEM-10-057）：一次 bind 调用 006-A + 006-B。不 pair / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-034`。
 
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 
