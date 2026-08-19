@@ -280,6 +280,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-023`。001-D 回归。后继 003 ingest。
 - **版本：** `1`。Store / 成员 draft / Policy / 标 003 ready 为 breaking。
 
+## CTR-ITEM-09-025 Board listNodes states filter domain（002-K）
+
+`WO-ITEM-09-002-K` 冻结 `validateBoardNodeStatesFilterV1`：闭集 `{ states }` → unique `NodeState[]`。未知字面 / 非 dense / 重复 / extra-key → `LIMIT_INVALID`（query filter bound，与 001-B 同族）。不发明 `STATES_INVALID`。不 persist。不解 afterCursor。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/node-states-filter.ts#validateBoardNodeStatesFilterV1`。无 public export。
+- **输入 / 输出：** closed `{ states }` → frozen unique `NodeState[]`。
+- **稳定错误：** `LIMIT_INVALID`。不发 `CURSOR_INVALID` / `DEPENDENCY_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-024`。001-B 回归。后继 002 list service。
+- **版本：** `1`。Store / afterCursor / 标 002 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -308,6 +318,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-022 | cancel-node command domain（002-I） | closed cancel-node 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-021`；后继 cancel-board / persist | cancel-node `1` |
 | CTR-ITEM-09-023 | cancel-board command domain（002-J） | closed cancel-board 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-022`；后继 002 persist | cancel-board `1` |
 | CTR-ITEM-09-024 | plan graph size domain（003-A） | closed `{ nodes, dependencies }` → frozen counts | `PLAN_TOO_LARGE`、`PLAN_INVALID` | focused `FX-ITEM-09-023`；后继 003 ingest | size `1` |
+| CTR-ITEM-09-025 | listNodes states filter domain（002-K） | closed `{ states }` → unique NodeState[] | `LIMIT_INVALID` | focused `FX-ITEM-09-024`；后继 002 list | states `1` |
 
 ## 3. DAG and failure algorithm
 

@@ -34,6 +34,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-003-A` 只证明 Plan 图个数量纲：`nodes 0..32`、`dependencies 0..64`。超长是 `PLAN_TOO_LARGE`。不验成员 draft。不写 Store。不得把 003 整页标 ready。fixture `FX-ITEM-09-023`。
 
+`WO-ITEM-09-002-K` 只证明 listNodes `states` 是 unique `NodeState` 十一字面。未知 / 重复 / extra → `LIMIT_INVALID`。不发明 `STATES_INVALID`。不解 afterCursor。不写 Store。不得把 002 整页标 ready。fixture `FX-ITEM-09-024`。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |
