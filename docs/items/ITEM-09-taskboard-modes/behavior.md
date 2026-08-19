@@ -18,6 +18,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-002-C` 只证明 DependencyDraft 两键闭集 Domain。不写 Store。不发明 fingerprint tag。不调用 001-D / 002-B。不得把 001 / 002 整页标 ready。fixture `FX-ITEM-09-015`。
 
+`WO-ITEM-09-002-D` 只证明 add-nodes 命令闭集 Domain。必须调用 002-B/C。不写 Store。不发明 fingerprint tag。不调用 001-D。不得把 001 / 002 整页标 ready。fixture `FX-ITEM-09-016`。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |

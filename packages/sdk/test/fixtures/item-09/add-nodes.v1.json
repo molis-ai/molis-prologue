@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-one",
+      "input": {
+        "kind": "add-nodes",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "add-1",
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": []
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "kind": "add-nodes",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "add-1",
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "unknown-kind",
+      "input": {
+        "kind": "start-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "add-1",
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": []
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "dangling-edge",
+      "input": {
+        "kind": "add-nodes",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "add-1",
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [
+          { "fromClientNodeKey": "n1", "toClientNodeKey": "n2" }
+        ]
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "cycle-two",
+      "input": {
+        "kind": "add-nodes",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "add-1",
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          },
+          {
+            "clientNodeKey": "n2",
+            "kind": "agent",
+            "titleSummary": "Draft another node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [
+          { "fromClientNodeKey": "n1", "toClientNodeKey": "n2" },
+          { "fromClientNodeKey": "n2", "toClientNodeKey": "n1" }
+        ]
+      },
+      "expected": { "status": "error", "code": "BOARD_CYCLE" }
+    }
+  ]
+}
