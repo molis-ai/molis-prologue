@@ -20,6 +20,7 @@
 | 1C | [WO-ITEM-09-001-C](./work-orders/WO-ITEM-09-001-C.md) | `ready` | `done` |
 | 1D | [WO-ITEM-09-001-D](./work-orders/WO-ITEM-09-001-D.md) | `ready` | `done` |
 | 2 | [WO-ITEM-09-002](./work-orders/WO-ITEM-09-002.md) | `incomplete` | `blocked` |
+| 2A | [WO-ITEM-09-002-A](./work-orders/WO-ITEM-09-002-A.md) | `ready` | `done` |
 | 3 | [WO-ITEM-09-003](./work-orders/WO-ITEM-09-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-09-004](./work-orders/WO-ITEM-09-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-09-005](./work-orders/WO-ITEM-09-005.md) | `incomplete` | `blocked` |
@@ -40,3 +41,5 @@
 `WO-ITEM-09-001-C` 已 `ready / done / accepted`：纯 Domain `classifyP0ExecutionModeV1`（`plan|build`）。focused 8/8，001-A/B 回归 16/16，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-011`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-09-001-D` 已 `ready / done / accepted`：Domain `reduceBoardDagV1`（cycle / readiness / terminal propagation）。调用 001-A，不重写政策分类体。focused 15/15，001-A/B/C 回归 24/24，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-012` / `CTR-ITEM-09-013`。独立复核 ACCEPT，Blocker/P1=`0/0`。001 整页仍 `incomplete/blocked`（persist / service 仍开）。不得把 001 / 002 / 10-002 / 08-004 标 ready。
+
+`WO-ITEM-09-002-A` 已 `ready / done / accepted`：Domain `prepareBoardCreateV1`。CreateBoard 闭集，必须调用 001-A，不调用 001-D。成功 `boardState=created` `revision=1`。不写 Host。不发明 fingerprint tag。focused 8/8，001-A 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-013` / `CTR-ITEM-09-014`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 002 整页标 ready。

@@ -170,6 +170,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-012`。后继 002 service。
 - **版本：** `1`。persist / running cancel-port / FX-ITEM-09-001 整页 / 001 整页进入本切片为 breaking。
 
+## CTR-ITEM-09-014 Board create command domain（002-A）
+
+`WO-ITEM-09-002-A` 冻结 `prepareBoardCreateV1`：闭集 `CreateBoardCommand` → `revision=1` 且 `boardState=created`。必须调用 001-A。不调用 001-D。不 persist。不发明 fingerprint tag。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/board-create.ts#prepareBoardCreateV1`。无 public export。
+- **输入 / 输出：** closed `{ runRef, failurePolicy, idempotencyKey, titleSummary? }` → frozen create 预备。
+- **稳定错误：** `FAILURE_POLICY_INVALID`、`DEPENDENCY_INVALID`。不发 `BOARD_CYCLE`。
+- **Mock / 消费方：** focused `FX-ITEM-09-013`。001-A 回归。后继 002 persist。
+- **版本：** `1`。Store / journal / fingerprint / 标 002 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -187,6 +197,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-011 | query limit domain（001-B） | closed `{ limit }` → frozen `{ limit }` | `LIMIT_INVALID` | focused `FX-ITEM-09-010`；后继 002 listNodes | limit `1` |
 | CTR-ITEM-09-012 | P0 execution mode domain（001-C） | closed `{ mode }` → frozen `plan\|build` | `MODE_UNAVAILABLE` | focused `FX-ITEM-09-011`；后继 004 resolver | mode `1` |
 | CTR-ITEM-09-013 | DAG reducer domain（001-D） | closed `{ failurePolicy, nodes, dependencies }` → frozen boardState+nodes | `BOARD_CYCLE`、`DEPENDENCY_INVALID`、`FAILURE_POLICY_INVALID` | focused `FX-ITEM-09-012`；后继 002 service | dag `1` |
+| CTR-ITEM-09-014 | create command domain（002-A） | closed CreateBoardCommand → `revision=1` `boardState=created` | `FAILURE_POLICY_INVALID`、`DEPENDENCY_INVALID` | focused `FX-ITEM-09-013`；后继 002 persist | create `1` |
 
 ## 3. DAG and failure algorithm
 

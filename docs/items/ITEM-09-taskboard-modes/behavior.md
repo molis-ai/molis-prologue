@@ -12,6 +12,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-001-D` 已落地 Domain `reduceBoardDagV1`（cycle / readiness / 三政策传播）。调用 001-A，不重写字面分类。running-node cancel 仍归 ITEM-08。persist / journal / Board service 仍归 001 leftover 与 002。不得把 001 整页当已通。本切片尚未写验收结论。
 
+`WO-ITEM-09-002-A` 只证明 CreateBoard 命令闭集 Domain：必须调用 001-A；成功 `boardState=created` 且 `revision=1`。不写 Store。不调用 001-D。不发明 fingerprint tag。不得把 001 / 002 整页标 ready。fixture `FX-ITEM-09-013`。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |
