@@ -2021,7 +2021,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-096 Session directory list first-page Application（012-AD）
 
-`WO-ITEM-04-012-AD` 冻结 Application `bindSessionDirectoryListFirstPageV1`。捕获 entries，listFirstPage 必须先 012-M 再 012-V。无 nextCursor。不 HMAC。不发明 queryDigest。不调 Port.list。
+`WO-ITEM-04-012-AD` 已交付 Application `bindSessionDirectoryListFirstPageV1`。捕获 entries，listFirstPage 必须调用 012-M，再对投影 items 去重。不得把投影喂回 012-V。无 nextCursor。不 HMAC。不发明 queryDigest。不调 Port.list。
 
 - **Surface：** Application `bindSessionDirectoryListFirstPageV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, entries}` → `{ listFirstPage }`。`listFirstPage(query)` → `{schemaVersion, items}`。

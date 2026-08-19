@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryOwnerBoundApplicationV1`。**不覆盖** list / HMAC / 012-A 整页 |
 | 已完成前置 | 012-AB owner-bound get；012-Z archive 委托 |
-| 直接后继 | [`012-AD`](./WO-ITEM-04-012-AD.md) list 首页。HMAC / Port.list 仍 blocked。012-A / 012-B / 011 仍 blocked |
+| 直接后继 | [`012-AD`](./WO-ITEM-04-012-AD.md) list 首页已 `done`。continuation / nextCursor / HMAC / Port.list 仍 blocked。012-A / 012-B / 011 仍 blocked |
 | 迁移分类 | `适配复用` 012-A §5.1 去掉 list；vendor copy=`0` |
 
 ## 0. Blockers
@@ -21,7 +21,7 @@
 | `02` list / HMAC / queryDigest | **out of scope** |
 | `03` 12-005 / Host execute | **out of scope** |
 
-本页关闭 `BLOCK-04-012-A-08` / `A-09` 的 **owner-bound get+archive factory**半边。list 仍开。不把 012-A 标 ready。
+本页关闭 `BLOCK-04-012-A-08` / `A-09` 的 **owner-bound get+archive factory**半边。list 首页 Application 半边已由 [`012-AD`](./WO-ITEM-04-012-AD.md) 关闭。continuation / HMAC / Port.list 仍开。不把 012-A 标 ready。
 
 ## 1. 功能与目标
 

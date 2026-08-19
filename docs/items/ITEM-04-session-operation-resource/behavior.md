@@ -58,7 +58,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-012-AC` 已交付 Application owner-bound get+archive factory（CTR-ITEM-04-095）：一次绑定 012-AB get 与 012-Z archive。不 list、不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-105`。
 
-`WO-ITEM-04-012-AD` 已冻 Application list 首页（CTR-ITEM-04-096）：捕获 entries，调用 012-M 再 012-V。无 nextCursor / HMAC / queryDigest。012-A 整页仍 blocked。fixture `FX-ITEM-04-106`。
+`WO-ITEM-04-012-AD` 已交付 Application list 首页（CTR-ITEM-04-096）：捕获 entries，调用 012-M 并对投影去重。无 nextCursor / HMAC / queryDigest。012-A 整页仍 blocked。fixture `FX-ITEM-04-106`。
 
 `WO-ITEM-04-003-B` 已验收 Domain operation `kind`：7 字面闭集。未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
 

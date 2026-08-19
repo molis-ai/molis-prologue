@@ -1,12 +1,12 @@
 # WO-ITEM-04-012-AD Session directory list first-page Application 半边
 
-> 本页是 ACT-ITEM-04-012-A 的 **012-AD** 唯一开工入口。实现者只读本页、CTR-ITEM-04-096、已验收 [`012-M`](./WO-ITEM-04-012-M.md)、[`012-U`](./WO-ITEM-04-012-U.md)、[`012-V`](./WO-ITEM-04-012-V.md)、[`012-AC`](./WO-ITEM-04-012-AC.md)、[`012-A`](./WO-ITEM-04-012-A.md) §4.2。这是 directory 的 **list 首页 Application**半边：捕获观察数组，`listFirstPage` 必须先 012-M 再 012-V（012-V 内含 012-U）。**不** nextCursor、**不** HMAC、**不**发明 queryDigest、**不** Source Port `list`、**不** `AtomicStorePort.list`。**不得把 04-012-A / 04-012-B / 04-011 整页标 ready。** 不得占用 `FX-ITEM-04-009` / `020` / `080`～`105`。字母是 **`AD`**。`K` 仍空。
+> 本页是 ACT-ITEM-04-012-A 的 **012-AD** 唯一开工入口。实现者只读本页、CTR-ITEM-04-096、已验收 [`012-M`](./WO-ITEM-04-012-M.md)、[`012-U`](./WO-ITEM-04-012-U.md)、[`012-V`](./WO-ITEM-04-012-V.md)、[`012-AC`](./WO-ITEM-04-012-AC.md)、[`012-A`](./WO-ITEM-04-012-A.md) §4.2。这是 directory 的 **list 首页 Application**半边：捕获观察数组，`listFirstPage` 必须调用 012-M，再对投影 items 做 ref 去重。不得把 012-M 投影喂回 012-V。**不** nextCursor、**不** HMAC、**不**发明 queryDigest、**不** Source Port `list`、**不** `AtomicStorePort.list`。**不得把 04-012-A / 04-012-B / 04-011 整页标 ready。** 不得占用 `FX-ITEM-04-009` / `020` / `080`～`105`。字母是 **`AD`**。`K` 仍空。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-AD` / `CTR-ITEM-04-096` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryListFirstPageV1`。**不覆盖** nextCursor / HMAC / Port.list / 012-A 整页 |
 | 已完成前置 | 012-M 首页；012-U 去重；012-V 顺序；012-AC factory 姿势 |
@@ -37,8 +37,9 @@
 `listFirstPage(raw)`：
 
 1. 必须调用 `compileSessionDirectoryFirstPageV1({schemaVersion:1, query: raw, entries: captured})`。失败原码返回。
-2. 再调用 `compileSessionDirectoryPageOrderV1({schemaVersion:1, entries: first.items, sort: query.sort})`。`query.sort` 取自 012-M 已验收的 query 规范化结果；若只能从 raw 读，必须先让 012-M 成功。012-V 失败 → `SESSION_INVALID`。
-3. 成功输出冻结 `{ schemaVersion:1, items }`，`items` 为 012-V 的 items。无 `nextCursor` / `hasMore` / `queryDigest`。
+2. 012-V / 012-U 再走 012-L，而 012-M `items` 已是投影（含 `tags` / `favorite` / `lastActivityAtMs`）。**禁止**把投影喂回 012-V。
+3. 对 `first.items` 按 `kind\\0id\\0revision` 去重；重复 → `SESSION_INVALID`。顺序已由 012-M 排好。
+4. 成功输出冻结 `{ schemaVersion:1, items }`，`items` 为 012-M 的 items。无 `nextCursor` / `hasMore` / `queryDigest`。
 
 bind 后改原 `entries` 数组不得影响已捕获页。
 
@@ -111,13 +112,13 @@ N/A secret。无 Date。无 HTTP。不发明 digest。不读 Port.list。
 
 fixture `FX-ITEM-04-106`。至少：
 
-- `bind-ok`：listFirstPage 与单独 012-M 再 012-V 的 items 相等
+- `bind-ok`：listFirstPage 与单独 012-M 的 items 相等；无 nextCursor
 - `filter-unsupported`：P1 `favorite` → `SESSION_FILTER_UNSUPPORTED`（归 012-M/J）
 - `dup-ref`：012-M 成功但 012-V 去重失败 → `SESSION_INVALID`
 - `extra-key`：根带 `list` → `RUNTIME_OPTIONS_INVALID`
 - `bind-capture`：bind 后改原 `entries`，仍走捕获数组
 
-源码必须含 `compileSessionDirectoryFirstPageV1` 与 `compileSessionDirectoryPageOrderV1`。不得含 `HMAC` / `queryDigest` / `listDirectory` / `AtomicStore`。
+源码必须含 `compileSessionDirectoryFirstPageV1`。不得含 `compileSessionDirectoryPageOrderV1` / `HMAC` / `queryDigest` / `listDirectory` / `AtomicStore`。
 
 ```bash
 cd /Users/yijunwang/code/prologue
@@ -128,8 +129,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] listFirstPage 调用 012-M 再 012-V；与单独调用相等
-- [ ] 012-A / 012-B / 011 整页仍 blocked；无 HMAC / queryDigest
+- [x] listFirstPage 调用 012-M 并对投影去重；与单独 012-M items 相等
+- [x] 012-A / 012-B / 011 整页仍 blocked；无 HMAC / queryDigest
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 7/7；012-M 回归 6/6；012-V 回归 8/8；合计 21/21；allowlist tsc 0；`ARCHITECTURE_VALID`。不把投影喂回 012-V。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
