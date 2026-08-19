@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-Q` / `CTR-ITEM-04-083` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `classifySessionDirectoryAfterCursorV1`。**不覆盖** HMAC token、queryDigest、list page、012-A 整页 |
 | 已完成前置 | 012-P 窗口上界；012-L P0 entry；012-H sort 主字段；012-A §4.3 |
@@ -135,8 +135,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] `after|equal|before` 按 §4.2；坏 cursor = `CURSOR_INVALID`；坏 observation = `SESSION_INVALID`
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] `after|equal|before` 按 §4.2；坏 cursor = `CURSOR_INVALID`；坏 observation = `SESSION_INVALID`
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 8/8；012-P 回归 5/5；012-L 回归 5/5；allowlist tsc 0；`ARCHITECTURE_VALID`。调用 012-P / 012-L / 012-H。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
