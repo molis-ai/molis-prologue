@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-S` / `CTR-ITEM-04-085` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileSessionDirectoryCursorIdentityV1`。**不覆盖** HMAC、queryDigest 公式、list、012-A 整页 |
 | 已完成前置 | 012-P 窗口上界；012-I 九键；012-A §4.3 wrong owner/query/generation |
@@ -117,8 +117,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 三字段全等才 ok；任一不等或 012-P 失败 = `CURSOR_INVALID`；root extra-key = `SESSION_INVALID`
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] 三字段全等才 ok；任一不等或 012-P 失败 = `CURSOR_INVALID`；root extra-key = `SESSION_INVALID`
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT-WITH-P2`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 7/7；012-P 回归 5/5；allowlist tsc 0；`ARCHITECTURE_VALID`。P2：fixture 未单列 digest 形错 / generation `-0`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 

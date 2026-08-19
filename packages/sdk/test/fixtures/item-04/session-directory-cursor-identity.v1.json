@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-095",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "identity-match",
+      "input": {
+        "schemaVersion": 1,
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 900,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshotGeneration": 1,
+        "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "owner-mismatch",
+      "input": {
+        "schemaVersion": 1,
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 900,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "ownerNamespaceDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "snapshotGeneration": 1,
+        "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "status": "error", "code": "CURSOR_INVALID" }
+    },
+    {
+      "id": "generation-mismatch",
+      "input": {
+        "schemaVersion": 1,
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 900,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshotGeneration": 2,
+        "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "status": "error", "code": "CURSOR_INVALID" }
+    },
+    {
+      "id": "query-mismatch",
+      "input": {
+        "schemaVersion": 1,
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 900,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshotGeneration": 1,
+        "queryDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": { "status": "error", "code": "CURSOR_INVALID" }
+    },
+    {
+      "id": "over-bound",
+      "input": {
+        "schemaVersion": 1,
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 1001,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshotGeneration": 1,
+        "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "status": "error", "code": "CURSOR_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "schemaVersion": 1,
+        "cursor": {
+          "schemaVersion": 1,
+          "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sort": "updated_desc",
+          "snapshotGeneration": 1,
+          "snapshotUpperBoundAtMs": 1000,
+          "lastPrimaryAtMs": 900,
+          "lastSessionId": "sess1",
+          "lastRevision": 2
+        },
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snapshotGeneration": 1,
+        "queryDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "token": "no"
+      },
+      "expected": { "status": "error", "code": "SESSION_INVALID" }
+    }
+  ]
+}
