@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-Z` / `CTR-ITEM-04-092` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryArchiveV1`。**不覆盖** list / HMAC / 012-A 整页 / 第二 archive owner |
 | 已完成前置 | accepted `SessionApplicationService.setArchiveState`；012-A §4.4 委托字面 |
@@ -124,8 +124,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 只委托、不复制转移表；factory extra-key = `RUNTIME_OPTIONS_INVALID`
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] 只委托、不复制转移表；factory extra-key = `RUNTIME_OPTIONS_INVALID`
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 7/7；allowlist tsc 0；`ARCHITECTURE_VALID`。只委托、不复制转移表。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
