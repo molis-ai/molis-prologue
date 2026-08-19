@@ -26,7 +26,9 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-012-M` 已交付 Domain P0 首页投影（CTR-ITEM-04-079）：012-J + 012-L + 012-H；无 nextCursor。012-A 整页仍 blocked。fixture `FX-ITEM-04-089`。
 
-`WO-ITEM-04-012-N` 领取 Domain cursor↔query sort 绑定（CTR-ITEM-04-080）：012-J + 012-I；sort 不一致为 `CURSOR_INVALID`。不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-090`。
+`WO-ITEM-04-012-N` 已交付 Domain cursor↔query sort 绑定（CTR-ITEM-04-080）：012-J + 012-I；sort 不一致为 `CURSOR_INVALID`。不 HMAC。012-A 整页仍 blocked。fixture `FX-ITEM-04-090`。
+
+`WO-ITEM-04-012-O` 领取 Domain get-entry 绑定（CTR-ITEM-04-081）：请求 ref 必须等于 012-L observation.ref；不对齐 = `SESSION_NOT_FOUND`。012-A 整页仍 blocked。fixture `FX-ITEM-04-091`。
 
 `WO-ITEM-04-003-B` 已验收 Domain operation `kind`：7 字面闭集。未知字面为 `OPERATION_INVALID`。aggregate / 转移表仍归 003。
 

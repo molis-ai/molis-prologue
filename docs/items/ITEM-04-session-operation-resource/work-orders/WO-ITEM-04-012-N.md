@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-N` / `CTR-ITEM-04-080` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `compileSessionDirectoryCursorBindV1`。**不覆盖** HMAC token、queryDigest 公式、list、012-A 整页 |
 | 已完成前置 | 012-J query；012-I logical 九键；012-A §4.9 cursor 绑定错误 |
@@ -115,8 +115,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] sort 一致可绑定；不一致 = `CURSOR_INVALID`；不发明 queryDigest
-- [ ] 012-A / 012-B / 011 整页仍 blocked
+- [x] sort 一致可绑定；不一致 = `CURSOR_INVALID`；不发明 queryDigest
+- [x] 012-A / 012-B / 011 整页仍 blocked
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 6/6；012-J 回归 8/8；012-I 回归 5/5；allowlist tsc 0；`ARCHITECTURE_VALID`。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
