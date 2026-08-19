@@ -87,6 +87,7 @@
 | 21A | [WO-ITEM-03-017-A](./work-orders/WO-ITEM-03-017-A.md) | `ready` | `done` |
 | 21B | [WO-ITEM-03-017-B](./work-orders/WO-ITEM-03-017-B.md) | `ready` | `done` |
 | 21C | [WO-ITEM-03-017-C](./work-orders/WO-ITEM-03-017-C.md) | `ready` | `done` |
+| 21D | [WO-ITEM-03-017-D](./work-orders/WO-ITEM-03-017-D.md) | `ready` | `done` |
 | 22 | [WO-ITEM-03-018](./work-orders/WO-ITEM-03-018.md) | `incomplete` | `blocked` |
 | 23 | [WO-ITEM-03-019](./work-orders/WO-ITEM-03-019.md) | `incomplete` | `blocked` |
 | 24 | [WO-ITEM-03-020](./work-orders/WO-ITEM-03-020.md) | `incomplete` | `blocked` |
@@ -230,6 +231,8 @@
 `WO-ITEM-03-017-B` 已 `ready / done / accepted`：Domain `validateUsageBudgetLimitsV1` / `encodeUsageBudgetLimitsStoredV1` / `decodeUsageBudgetLimitsStoredV1`。四槽闭集至少一键；token `1..9007199254740991`；配置 cost `1n..MAX` 不得 0/null；total 不得小于已给 input/output；input+output overflow 拒绝；`limitsStored` cost 必须调用 017-A。I/O=0。focused 24/24，017-A 回归 20/20，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-050` / `CTR-ITEM-03-058`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 `013-F`。不写 ledger / reserve / settle。不得把 017 / 013 / 010 / 012 整页标 ready。
 
 `WO-ITEM-03-017-C` 已 `ready / done / accepted`：Domain `encodeUsageBudgetConfigStoredV1` / `decodeUsageBudgetConfigStoredV1`。配置 identity + 017-B limitsStored + 注入 digest 形。不计算 SHA。不写 accounting / ledger。focused 14/14，017-B 回归 24/24，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-051` / `CTR-ITEM-03-059`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 017 整页标 ready。
+
+`WO-ITEM-03-017-D` 已 `ready / done / accepted`：Domain `encodeUsageBudgetAccountingStoredV1` / `decodeUsageBudgetAccountingStoredV1`。会计九键 + 017-A cost + 注入 digest。known-zero 合法。不计算 SHA。不写 ledger。focused 14/14，017-A 回归 20/20，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-052` / `CTR-ITEM-03-060`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 017 整页标 ready。
 
 `WO-ITEM-03-018` 已完成P1 ordered multi-Provider automatic failover逐任务审计并写出default-disabled immutable policy、unique-provider exact targets、closed failure evidence、same-Operation/new-Attempt推进、fresh resolution/guard、attempt/total liability、atomic CAS、crash/restart矩阵、exact 80-case FX-009与direct Node/Vitest/ES2024 gates，但仍为 `incomplete / blocked`：ITEM04没有原子终结失败Attempt并创建下一Attempt的命令/identity/projection，ACT010将unsafe Provider failures压成粗码且没有P1 integration seam，ACT013/017 usage-budget truth未accepted，current enabled/identity/duration/Retry-After/三文件scope也未收敛。不得在policy service dispatch或写Operation、信任`retryEligible` boolean、复用旧resolution/guard/budget、在partial/unknown后切换、skip stale target、用timer/Map补恢复或修改P0/public facade。
 

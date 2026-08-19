@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-052",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "known-zero",
+      "path": "round-trip",
+      "amountMicrosAs": "bigint",
+      "input": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "costMicros": "0",
+        "tokenUnknownCount": 0,
+        "costUnknownCount": 0,
+        "settledReceiptCount": 0,
+        "activeReservationCount": 0,
+        "accountingDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": { "costMicros": "0" }
+    },
+    {
+      "id": "known-canonical",
+      "path": "round-trip",
+      "amountMicrosAs": "bigint",
+      "input": {
+        "inputTokens": 10,
+        "outputTokens": 20,
+        "totalTokens": 25,
+        "costMicros": "123",
+        "tokenUnknownCount": 1,
+        "costUnknownCount": 2,
+        "settledReceiptCount": 3,
+        "activeReservationCount": 4,
+        "accountingDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "costMicros": "123", "totalTokens": 25 }
+    },
+    {
+      "id": "known-max-cost",
+      "path": "round-trip",
+      "amountMicrosAs": "bigint",
+      "input": {
+        "inputTokens": 9007199254740991,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "costMicros": "99999999999999999999",
+        "tokenUnknownCount": 0,
+        "costUnknownCount": 0,
+        "settledReceiptCount": 0,
+        "activeReservationCount": 0,
+        "accountingDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": { "costMicros": "99999999999999999999" }
+    },
+    {
+      "id": "empty-object",
+      "path": "encode",
+      "input": {},
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "path": "encode",
+      "amountMicrosAs": "bigint",
+      "input": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "costMicros": "0",
+        "tokenUnknownCount": 0,
+        "costUnknownCount": 0,
+        "settledReceiptCount": 0,
+        "activeReservationCount": 0,
+        "accountingDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ledger": true
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "negative-count",
+      "path": "encode",
+      "amountMicrosAs": "bigint",
+      "input": {
+        "inputTokens": -1,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "costMicros": "0",
+        "tokenUnknownCount": 0,
+        "costUnknownCount": 0,
+        "settledReceiptCount": 0,
+        "activeReservationCount": 0,
+        "accountingDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": { "code": "MODEL_INPUT_INVALID" }
+    },
+    {
+      "id": "decode-null-cost",
+      "path": "decode",
+      "input": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "costMicros": null,
+        "tokenUnknownCount": 0,
+        "costUnknownCount": 0,
+        "settledReceiptCount": 0,
+        "activeReservationCount": 0,
+        "accountingDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "decode-leading-zero",
+      "path": "decode",
+      "input": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "costMicros": "01",
+        "tokenUnknownCount": 0,
+        "costUnknownCount": 0,
+        "settledReceiptCount": 0,
+        "activeReservationCount": 0,
+        "accountingDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "decode-bad-digest",
+      "path": "decode",
+      "input": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "costMicros": "0",
+        "tokenUnknownCount": 0,
+        "costUnknownCount": 0,
+        "settledReceiptCount": 0,
+        "activeReservationCount": 0,
+        "accountingDigest": "sha256:zz"
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    },
+    {
+      "id": "decode-extra",
+      "path": "decode",
+      "input": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "totalTokens": 0,
+        "costMicros": "0",
+        "tokenUnknownCount": 0,
+        "costUnknownCount": 0,
+        "settledReceiptCount": 0,
+        "activeReservationCount": 0,
+        "accountingDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "reserve": true
+      },
+      "expected": { "code": "STORAGE_CORRUPT" }
+    }
+  ]
+}

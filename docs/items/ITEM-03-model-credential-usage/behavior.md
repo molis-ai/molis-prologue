@@ -64,6 +64,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-017-C` 只证明 UsageBudget 配置 stored envelope Domain：`budgetId` 文法 + runtime/session scope + revision + 017-B limitsStored + enabled + unknownPolicy + 注入 digest 形。不计算 SHA。不写 accountingStored。不写 ledger。不得把 017 整页标 ready。fixture `FX-ITEM-03-051`。
 
+`WO-ITEM-03-017-D` 只证明 UsageBudget `accountingStored` Domain：九键计数 + 017-A cost decimal + 注入 digest 形。known-zero 合法。`costMicros` 不得 null。不要求 `total===input+output`。不计算 SHA。不写 ledger。不得把 017 整页标 ready。fixture `FX-ITEM-03-052`。
+
 `WO-ITEM-03-014-A` 只证明 014 §4.4 十五行五态映射。probe / Clock / public list 仍归 014 整页。
 
 ## 实现期 failure 与 handoff 行为

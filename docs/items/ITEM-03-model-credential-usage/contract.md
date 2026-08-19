@@ -1492,6 +1492,18 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 不得占用 `FX-ITEM-03-008` / `044`～`050`。
 
+### CTR-ITEM-03-060 UsageBudget accountingStored Domain（017-D）
+
+`WO-ITEM-03-017-D` 只拥有纯 Domain `encodeUsageBudgetAccountingStoredV1` / `decodeUsageBudgetAccountingStoredV1`。必须调用 017-A。digest 只验注入形。会计 known-zero 合法。`costMicros` 不得 `null`。
+
+- **Surface：** `packages/sdk/src/model/domain/usage-budget-accounting.ts#encodeUsageBudgetAccountingStoredV1`、`#decodeUsageBudgetAccountingStoredV1`。无 public export。
+- **输入 / 输出：** 活九键（计数 `0..9007199254740991` + `costMicros` bigint + 注入 digest）→ frozen stored（cost 为 017-A decimal）；stored → frozen live。
+- **稳定错误：** 活失败 `MODEL_INPUT_INVALID`；stored 失败 `STORAGE_CORRUPT`。017-A 失败原样。
+- **Mock / 消费方：** focused `FX-ITEM-03-052`。017-A 回归。后继 ledger。不得当 reserve/settle 已通。
+- **版本：** `1`。改九键、cost 不得 null、digest 计算、标 017 ready 为 breaking。
+
+不得占用 `FX-ITEM-03-008` / `044`～`051`。
+
 ### CTR-ITEM-03-055 Usage commit Application（013-E）
 
 `WO-ITEM-03-013-E` 已 `ready / done`（待独立评审）：只拥有 Application `bindUsageReceiptCommitV1`。必须调用已验收 `bindUsageReceiptStoreV1` 与 `prepareUsageReceiptV1`。commit 先 prepare source 再 persist。不写 Host。无 list。不 settle。不读 Clock Port / current Model / Tokenizer。不接线 terminal / 008 pricing。
