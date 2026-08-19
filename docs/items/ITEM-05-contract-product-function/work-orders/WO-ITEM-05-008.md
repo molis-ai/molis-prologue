@@ -57,6 +57,19 @@
 
 本页不得自建 Host-private execute 表。P/Q 姿势重启清空，证明不了是否已发送。012-V 的 durable `dispatching_ambiguous` 在 0 request byte 下仍关不了 `runPreparedAttempt` 三态。**本页仍 `incomplete/blocked`，不得标 ready。**
 
+### 0.1 2026-08-19 leftover 核对（012-Y 之后；本轮不冻）
+
+012-W/X/Y 已关分类 / 查表 / planted resolver。**这不解 `runPreparedAttempt` 三态 / sink / live write。** **仍否决再建航海词切片。** 不得占用 `010-H` / `012-G` / `004-AO`。不得建 Host-private 表。不得让 JS `execute()` 可达外呼。不得接线 execute → planted resolver。不得把 `007` / `008` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| 下一刀 008 航海词（再包 READ / BOUND / fail-quit / `SEND_CLOSED`） | **过薄，不新建** | JS execute-intent 半边已停。不是 Host execute / transport / sink / 三态 |
+| 本页自建 execute 表 | **禁止** | P/Q 重启清空。durable ledger 归 012-08，已由 012-U/V 收到 `claimed` / `dispatching_ambiguous` |
+| 008 调 012-Y planted resolver | **禁止** | 12-005 leftover：per-touch 必须在 DNS 之前。不得倒逼 12-005 ready |
+| output sink / ResultResource / terminal | **不能冻** | `BLOCK-05-008-13` 仍开。本页不发明 incremental sink |
+
+012-Y 之后仍缺：`012-01` 三态、`012-04` live write、`012-08` after-dispatch cancel / streaming、`12-005` per-touch、sink。本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
+
 ## 1. 功能与目标
 
 本任务交付 Product Function 的唯一 run application orchestrator。它从 exact prepared Operation恢复 frozen Function、input/output Contract、validated input resource、Model resolution和descriptors，安全产生一次prompt，随后把同一 prepared Attempt交给 ITEM-03 ModelCall execution path。

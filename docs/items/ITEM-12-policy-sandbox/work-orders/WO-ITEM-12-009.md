@@ -171,3 +171,27 @@ git diff --no-index --check /dev/null docs/items/ITEM-12-policy-sandbox/work-ord
 ### 9.1 Handoff
 
 2026-08-18 leftover：009-C 已验收 content persist-intent + exact-ref get。未另开空 WO 的两半边仍被外国 owner 卡住——`issue` 信封要 `compositionRef` kind（01）；revalidate 纯函数若收“当前 source digest”会提前冻 01/02/04 exact fixture，current-binding 则属 01/06。下一步只核对剩余 `BLOCK-12-009-01/02/04/06`。01/06 仍由 ITEM-07/08/17/18/20 冻结 composition locator、context-current write 与 replace/restart/revalidate lifecycle；02 由 ITEM-02/13 冻结 Host semantic ceiling；04 由 ITEM-07/18/20 冻结 island/Start/subset。不要提前冻这些外国 owner 的 exact fixture。`PermissionSnapshotCurrentBindingReadPort.inspect` 的 `{contextRef,currentRef,relationRevision}` **仍不构成实现授权**：`contextRef` kind、write CAS、restart restore 与 lifecycle stale code 未由那些 owner accepted。ITEM-12 不得从 content row 猜 current，也不得另开 inspect 微 WO。ITEM-12 只发布这些 owner 必须满足的 consume-side Port，不提前猜其 write API、locator kind 或实现。真实依赖可并行设计，但共享文档与product writer串行。最后一个blocker解除后，用fresh context重新读取CTR-ITEM-12-011与current source，只补exact locator/bounds/error mapping/allowlist/tests，然后才把WO状态改为`ready`。ITEM-10随后在application边界接current-binding revalidated handoff，Domain只接hash；不要让ITEM-10把 009-C candidate 当 identity fact，也不要让它重新设计permission source、current relation或digest。
+
+### 9.2 2026-08-19 leftover 核对（009-D 之后；本轮不冻）
+
+对照 `03-012-S` / `012-T` / `02-023`：只有「独立可观察半边 + 外国 blocker 可诚实标 out of scope」才能冻字母页。009-D 已关 candidate persist/get。**本 leftover 不解 `01/02/04/06`，不把页首改为 ready，不新建 `009-E`。** 否决 issue / inspect 微 WO。不得占用 `FX-ITEM-12-003` / `017` / `018` / `023`。不得把 12-009 / 10-002 / 12-005 / 07-010 / 08-011 整页标 ready。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| 再包 009-D persist/get | **过薄，不新建** | 009-D 已把 009-C intent 交给 009-A 形 Port。再包一层 kit / 改名 factory 无新可观察行为 |
+| `issue({compositionRef})` | **不能冻** | 07-004 虽有 `kind="agent-resolution-receipt"`，07-010 仍 `incomplete/blocked`：slot DTO、source-ref kind/cardinality、ITEM-18 Character contribution、ITEM-20 Skill slot 未冻。issue 不能把这些诚实标 out of scope 还声称读 composition |
+| `inspect` 微 WO / current-binding Domain | **否决** | `contextRef` kind、write CAS、restart restore、stale code 仍归 01/06。CTR-011 inspect 形不是实现授权 |
+| revalidate 纯函数 | **不能冻** | 若收“当前 source digest”会提前冻 01/02/04 exact fixture；若读 current 则属 01/06 |
+| rule-layer digest 单函数 / HardDeny resolver 再包 `getCurrentHardDenyCorpus` | **微 WO，不新建** | 009-B 已编外层 preimage；inner formula 不解 issue。再包 006-A 过薄 |
+| 把 009-D `publication` 当 10-002 identity | **禁止** | `BLOCK-10-002-02` 仍要 current-binding revalidate + verified hash。candidate row ≠ current ≠ handoff |
+
+外国事实仍缺：
+
+| 缺口 | 唯一 owner | 当前事实 |
+|---|---|---|
+| composition locator + slot DTO | [`WO-ITEM-07-010`](../../ITEM-07-agent-start-input/work-orders/WO-ITEM-07-010.md) | locator 概念已写 `AgentResolutionReceipt.ref`；实现 API / fixture / allowlist 明确未冻 |
+| root current attach surface | [`WO-ITEM-08-011`](../../ITEM-08-agent-loop-control/work-orders/WO-ITEM-08-011.md) | 只冻 owner 责任，不冻 DTO / Port / 错误 / argv |
+| Host semantic ceiling digest | ITEM-02/13 | manifest 含 instance/attestation；authorized-root 无跨 instance semantic digest。不得用 005-D lease 或 PolicyReceipt 替代 |
+| island/Start/subset | ITEM-07/18/20 | 只有 refs/hash shape，无 canonical contribution owner |
+
+本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。

@@ -59,6 +59,21 @@
 
 M2 主链路在 012-Y 之后仍开：12-005 per-touch、live write、after-dispatch cancel。**不得**先把 execute 接到 planted resolver：§5.2.4 要求 per-touch 在 DNS 之前。12-005 leftover 已否决再切零 touch 字母页。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 012 / 010 / 008 / 04-011 / 12-005 / 10-003 整页标 ready。
 
+### 0.5 2026-08-19 leftover 核对（本轮；不冻）
+
+对照 012-Y accepted + 12-005 leftover 否决 005-E：本 leftover **没有**可独立观察、能关 live write / per-touch / after-dispatch cancel、且不解 send 的半边。**不新建 `012-Z` / 不占用 `012-G` / `012-R`。** 不解 blocker，不把页首改为 ready。不得 live send。不得改 42/13。不得发明第五 model-network command。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| execute → planted resolver（012-Y 后再进一步） | **禁止** | §5.2.4：per-touch 在 DNS 之前。12-005 leftover 否决零 touch 字母页。先接线会倒逼 12-005 ready |
+| live DNS / TLS / HTTP write | **不能冻** | 仍绑 `BLOCK-03-012-02` / 12-005 per-touch。012-T 只关 fail-closed；012-Y 0 live DNS |
+| after-dispatch Host cancel | **不能冻** | 08 leftover 已否决：无 live send 时 after-dispatch cancel 不是可独立观察半边。012-Q 只关 cancel-prepared |
+| 再切 Host-private 表 / ledger 占用 `012-R` | **否决** | 表半边已抽完。P/Q 只许 `prepared\|revoked` |
+| JS Domain 孪生 012-W 分类 | **微 WO，不新建** | Host-only 分类；006 把 IP 表归 Host |
+| 010-L / 008 航海词再包 `SEND_CLOSED` | **否决** | 010 leftover 禁止 `010-L`；008 leftover 否决航海词 |
+
+本 leftover 没有产品 allowlist、没有新 CTR/FX。占用禁止：`FX-ITEM-03-022` / `035`～`042`。页首保持 `incomplete/blocked`。
+
 设计解锁必须同时满足：十二项Blocker关闭、Item三文档与WO03-010/012 byte-equivalent、直接producer source accepted。Contract足够只会把本页改为`ready / blocked`；所有真实前置accepted后才允许`ready / ready`。
 
 ## 1. 功能与目标

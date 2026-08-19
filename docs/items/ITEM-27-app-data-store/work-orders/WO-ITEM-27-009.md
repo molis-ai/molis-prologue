@@ -36,6 +36,20 @@
 
 12-005 / 008 Host / `app-data@1` / 10-002 不得借本页标 ready。
 
+### 0.1 2026-08-19 leftover 核对（本轮；不冻）
+
+对照 009-A～D accepted + 008 leftover：**仍否决 `009-E`。** 字母下一空位是 `E`，保留给 ITEM-01 export / `runtime.appData` / public DTO / Operation 关闭后的 fresh 设计。现在不得建文件、不得标 ready。不解 blocker。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| source-internal module（六键 + 可选 secure + Memory commit） | **已关，不再切** | 009-A～D 已验收。`hostAdapter==="unavailable"` |
+| 再包 009-D 一层 composition / 改名 factory | **过薄，不新建** | 无新可观察 public 行为。deep import 不算 `@prologue/sdk/app-data` |
+| public facade / `runtime.appData` | **不能冻** | 必须绑 ITEM-01 export / `create-runtime`。current 20 个 `unavailable` 之一；`Runtime` 无 `appData` 字段。ITEM-01：目录、`export {}`、import success 都不是 capability evidence |
+| 缩成「不要 Operation、不要 Runtime owner」的第二套 facade | **禁止** | 静默改 §2，仍无法证明 public 边界 |
+| 把 008-A Memory commit 再挂一次 | **过薄** | 009-D 已可选装配。不解 008 Host |
+
+已占用 fixture 不得复用：`020`（superseded）、`024`、`030`、`032`、`031`、`033`～`036`。本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
+
 ## 1. 功能与目标
 
 Implement ITEM-27 Action 9 AppData boundary.

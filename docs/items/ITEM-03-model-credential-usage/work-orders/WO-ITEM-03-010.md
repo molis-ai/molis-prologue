@@ -70,6 +70,21 @@
 
 **本页仍 `incomplete/blocked`，不得标 ready。**
 
+### 0.4 2026-08-19 leftover 核对（012-Y 之后；本轮不冻）
+
+012-W/X/Y 已关 IP 分类 / Host 查表 / planted resolver。**这不解本页 `05` / `07`。** 本 leftover **禁止新建 `010-L`**（下一空字母；本轮不建该页）。不得占用 `010-H` / `012-G` / `004-AO`。不得再拆 008 航海词孪生。不得在本页建 Host-private 表。不得让 JS `execute()` 可达外呼。不得接线 execute → planted resolver。不得把 `010` / `012` / `008` / `04-011` / `12-005` 整页标 ready。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| 再编译 / 再绑定 execute-intent 或补 `useTokenRef` | **微 WO，不新建** | 010-J/K 已交出闭集。把 012-V 第八键编进 010 解不开 `05` / `07` / live write |
+| 008 再包一层航海词 | **否决** | ADMIT/APPLY/BOUND/READ 已停 JS execute-intent 半边。再包 `SEND_CLOSED` 不是 Host 三态 |
+| 本页 Host-private 表 / JS `execute()` 外呼 | **禁止** | 010 的 `execute()` 仍不可达。进程内 latch 不能区分三态，与否决的 `012-R` 同形 |
+| 非空 Tool freeze 投影 | **不能冻** | 空 definitions 已由 010-A / §4.3 关。`FrozenModelToolBundleV1` 剩余唯一 owner = ITEM-14 + ITEM-06 freeze |
+| 消费 012-W/Y 作 JS Domain 孪生 | **不能冻** | 012-W/Y 是 Host-only；006 把 IP 表归 Host。不解 `07` |
+| `markDispatched` 后调 execute / sink / 三态 | **外国 owner** | ACT-012 + ITEM-12 / ITEM-02。012-Y 之后仍缺 12-005 per-touch、live write、after-dispatch cancel。`dispatching_ambiguous` + 0 byte 不是本页三态 |
+
+本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
+
 ## 1. 功能与目标
 
 本任务是 Model 调用的唯一 application orchestrator。它把 already-closed 用户意图绑定到唯一 Operation/Attempt，完成 resolution/input/Tool/options/output-mode preflight，准备 Provider request，在 `markDispatched(applied)` 之后才调用 transport，并把资源、usage 摘要和 terminal 交回各自唯一 owner。

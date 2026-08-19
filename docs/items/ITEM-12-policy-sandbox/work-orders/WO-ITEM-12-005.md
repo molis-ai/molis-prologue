@@ -91,6 +91,23 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 
 依赖方向固定：`005-D lease 接线 → 13-004 same-command assert+write → 之后才谈 03-012 send`。禁止倒过来用 send 或 07-009 逼本页 ready。整页 `ready/ready` 仍禁止。
 
+### 3.3 2026-08-19 leftover 核对（本轮；不冻）
+
+本轮对照 005-D accepted、012-Y planted resolver、13-004-A/B Domain 信封后再次核对：**仍否决 `005-E`。字母 E 仍空。不要用 G。** 不解 blocker，不把页首改为 ready。不得再切同构 Host-private 表，不得再领 §4.3，不得接线 execute → planted resolver。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| 零 touch same-command 再 assert N 次 | **过薄** | 005-C `assert_active` + 005-D JS `assert` 已可达。CommandGuard / 拉链两份信封不解 leftover |
+| per-touch + 物理复验 | **不能冻** | 必须 `executorRef` / `targetFingerprint` 预像或 OS / live DNS / 写触点。本轮禁止发明这三项，也禁止发网 |
+| OS `sandbox-exec` / `prologue-sandbox` | **不能冻** | 005-D 诚实 `osAdapter="none"`。007-B 是 P1，不是本 leftover 半边 |
+| `expectedCapabilityDigest` 预像 | **不能冻** | 无公式。继续原样绑定 |
+| 13-004 write command 内 assert+touch | **后继，不在本页冻** | 004-A/B 已抽完不依赖 lease 的 Domain 信封。真 leftover 是 13 的 Host write command 调已有 `assert_active` 再 atomic replace。本页不得代写 13 Host，不得把 13-004 标 ready |
+| execute → 012-Y planted resolver | **禁止** | §5.2.4 要求 per-touch 在 DNS 之前。012 leftover 已否决先接线 |
+
+过期事实（关不了本 leftover，只纠正下游引用）：`BLOCK-12-005-01`～`04` 均已关。27-008 原文仍写「03 topology / 04 fence 仍开」已过期；真缺口是 OS / same-command+touch / digest 预像，外加 27 自己的未登记 `app-data@1`。13-004 `BLOCK-13-004-02` 原文「lease 产品未领 02-016」已过期：005-D 已领取；剩余只是 same-command assert+touch。
+
+本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
+
 ## 4. 技术逻辑
 
 ### 4.1 解锁后必须冻结的最小数据

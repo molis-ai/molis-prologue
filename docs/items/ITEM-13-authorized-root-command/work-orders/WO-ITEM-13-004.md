@@ -24,7 +24,7 @@
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
 | `BLOCK-13-004-01` prepare 信封 Domain | 七键 + `UnifiedPatch` 闭集 + `OpaquePathRef` 九键拷贝 | ITEM-13 / [`004-A`](./WO-ITEM-13-004-A.md) | **closed**（004-A accepted）。shape-only `targetRef` 不是 path authority |
-| `BLOCK-13-004-02` 12-005 lease 产品 + same-command assert+touch | apply/revoke Domain 已由 005-A/B 关；005-C 表已验收；lease 产品未领 02-016；assert+touch 未冻 | ITEM-12 / WO-ITEM-12-005 | **open。整页 commit/touch 的硬前置。** 本页不得发明 lease Host，不得把 12-005 标 ready。004-B 的 `sandboxLeaseRef` 只是 kind，不解本行 |
+| `BLOCK-13-004-02` 12-005 lease 产品 + same-command assert+touch | apply/revoke Domain 已由 005-A/B 关；005-C 表已验收；**lease 产品已由 [`005-D`](../../ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005-D.md) 领取 02-016 §4.3**（过期「未领」已纠正）。剩余是 same-command assert+touch；12-005 leftover 否决 `005-E` | ITEM-12 / WO-ITEM-12-005 | **open（touch 半边）。** 本页不得发明 lease Host，不得把 12-005 标 ready。004-B 的 `sandboxLeaseRef` 只是 kind，不解本行 |
 | `BLOCK-13-004-03` checkpoint Host ready | 16-001-A..J Domain/persist 已验收；001 整页与 Host snapshot/`ready` 仍开 | ITEM-16 / WO-ITEM-16-001 | **open。** commit 的 `checkpointRef` 不能在本页冒充 ready。004-B 不解本行 |
 | `BLOCK-13-004-04` secret-scan 写闸 receipt | 009-A 只 classify；009-B 只 Memory receipt；009 整页 `SecretScanDecisionReceipt` 写闸仍开 | ITEM-24 / WO-ITEM-24-009 | **open。** 本页不得调 `classifySecretScanV1` 当写闸。004-B 不解本行 |
 | `BLOCK-13-004-05` Effect / fence / grant 产品 | 003-A-E/F 与 JS Port 已关；003-A 整页与 Grant mint 仍开 | ITEM-10 / WO-ITEM-10-003 | **open。** commit 的 `effectRef` / `authorizationGrantRef` / `dispatchFenceRef` 无整页 source。004-B 不解本行 |
@@ -33,7 +33,13 @@
 | `BLOCK-13-004-08` 真实 atomic replace / touch | 12+13 未通过前禁止 | ITEM-13 后继 | **forbidden。** 004-A / 004-B 已写明；本页不得冻 touch |
 | `BLOCK-13-004-09` commit 信封 / hunk apply / PatchProposal persist | commit 十一键 Domain 已由 [`004-B`](./WO-ITEM-13-004-B.md) 实现 | ITEM-13 / 004-B | **Domain 半边 closed（已实现）。** hunk apply、proposal persist、Host commit 仍开，仍绑 02～08。不要假装可实现 Host commit。整页仍 blocked |
 
-`BLOCK-13-004-02` 是整页唯一仍把 **真实写** 卡住的外国 Host enforcement。其余 03～08 也足以阻止整页 ready。不要用 fixture/Mock/JS 签名绕过。
+`BLOCK-13-004-02` 的 **lease 产品不可达** 半边已关；仍把 **真实写** 卡住的是 same-command assert+touch。其余 03～08 也足以阻止整页 ready。不要用 fixture/Mock/JS 签名绕过。
+
+### 0.1 2026-08-19 leftover 核对（本轮；不冻）
+
+004-A / 004-B 已抽完不依赖 lease 的 Domain 信封。**不得再切微 Domain。不得新建 `004-C`。** 不解 blocker，不把页首改为 ready。12-005 leftover 否决 `005-E`；本页不得代写 12 Host，不得冻 touch。
+
+下一刀若仍等 12-005 per-touch，保持 blocked。不得开放写 / 命令 Tool。
 
 ### 为何不能把整页标 ready
 

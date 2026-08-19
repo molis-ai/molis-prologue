@@ -24,6 +24,23 @@ Memory-only 门面若要另开，必须是新的 `008-A` 切片并 N/A Host；�
 
 独立切片 [`WO-ITEM-27-008-A`](./WO-ITEM-27-008-A.md) 只做 Memory 门面（Host N/A）。**本页仍 `incomplete/blocked`，不得标 ready。**
 
+### 0.1 2026-08-19 leftover 核对（本轮；不冻）
+
+对照 `03-012-S` / `005-D` / `009-D`：只有独立可观察半边 + 外国 blocker 可诚实标 out of scope 才能冻字母页。**本 leftover 不是那种半边。不建 `008-B`。不解 blocker。不把页首改为 ready。** 不得发明 `app-data@1`。不得把 Memory-only 冒充本 ACT。不得把 008 / 009 / 12-005 / 03-012 整页标 ready。
+
+过期事实（原文 blocker 表）：`BLOCK-12-005-03` 登记半边已由 02-016 关；`04` fence 源 + 产品已由 10-003-A-E/F 关；lease 产品已由 005-D 关「不可达」。**这不解本 leftover。** 12-005 真剩余是 OS / same-command+touch / digest 预像；其 leftover 否决 `005-E`。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| Memory `AppDataCommitPort` | **已关，不再切** | [`008-A`](./WO-ITEM-27-008-A.md) `hostAdapter==="unavailable"`。再包一层 composition / 改名 factory 过薄 |
+| Host adapter / `app-data@1` command 表 | **不能冻** | 27 不得发明 Host command/capability。`02-015` 明确不加 `app-data@1`。第二 writer：003/005/006 已用 generic `AtomicStorePort` kind `app-data-record` 写同一批行。再切 Host-private 表冒充 durable AppData 否决 |
+| 零 touch 再包 12-005 lease | **过薄 / 错 owner** | 005-D 已接线。AppData 不是 12-005 per-touch leftover 的独立半边 |
+| Rust `app_data/**` | **不能冻** | 只写 TS Memory 不是本 ACT。Host crate / command 归 ITEM-02，且 command 表未登记 |
+
+外国事实仍缺：12-005 per-touch/OS、ITEM-02 `app-data@1` 登记、Host adapter 与 generic Atomic 的单一写 owner 裁决。08 整页单一 outcome 是窄 Port **和** Host adapter；不能把 Host 诚实标 out of scope 还声称关闭本 ACT。
+
+本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
+
 ## 1. 功能与目标
 
 Implement ITEM-27 Action 8 AppData boundary.

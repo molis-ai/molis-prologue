@@ -59,6 +59,23 @@
 
 与 `03-012-S` 的差别：`012-S` 能领 JS command 接线、把 HTTP/ledger/三态标 out of scope。四键 public prepare 不能把 `requiredCapabilities` 抽取、BEH-002、CTR-005 public 类型诚实标 out of scope 还声称交出可恢复 handle。
 
+### 0.2 2026-08-19 leftover 核对（本轮；不冻）
+
+对照 `03-012-S` / 009-D / 005-D：本 leftover **仍不是**可冻半边。**不得新建 `007-PUBLIC` 或下一空非 `G` 字母页。** 不解 blocker，不把页首改为 ready。不得占用 `FX-ITEM-05-015`。不得把 `007` / `008` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| Function persist | **已关，不再切** | `007-G`/`007-H` freeze persist + `007-PUT` + `007-PIPE` + `prepare-pipeline.test.ts` 已证明 begin → stage → Store/CAS → freeze persist → binding → 同 Store 重启相等 |
+| 再包 PIPE 一层 public / 改名 factory | **过薄，不新建** | `007-ORCH`/`007-PUT` 已吃预计算键；`007-PIPE` 已从 Operation ref 投影 `PreparedProductFunctionRunV1` |
+| 四键 public `prepare` | **不能冻** | 见下表。不是再切纯函数就能关 |
+| `requiredCapabilities` Domain compiler | **不能冻** | ACT-006 明确不声明 capability requirement。exact 变体只有 `modelRef`，须读 ITEM-03 model catalog；purpose 只有 opaque `requirementsFingerprint`，不可反解 `ModelCapabilityRequirementV1`。`007-N` 把 compiler 标 out of scope 且只收已派生输入 |
+| `ProductFunctionPrepareMetadataPort` 再包 Admin get | **过薄** | Function/Contract Admin get 已验收。再包一层不解 BEH-002 / CTR-005 public 类型 |
+| `FX-ITEM-05-015` 44 cases | **不能冻整表** | 仍绑未验收外国 owner。本轮不得领取 |
+
+外国事实仍缺（与 §0.1 同，本轮无新落地）：`modelPolicy` 抽取、BEH-002 builder missing=prepare deny 未改成 pre-dispatch run deny、CTR-005 仍有 `modelOverride` / 瘦 `PreparedProductFunctionRun`、metadata Port 未验收、`callContext` / model `recover` / input `read` 半边仍开。012/013 仍是占位。本页 §1.3 禁止新增 facade/command。
+
+本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
+
 ## 1. 功能与目标
 
 ### 1.1 真实职责
