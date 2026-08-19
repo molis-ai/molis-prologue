@@ -29,7 +29,7 @@ function markdownFiles(path) {
   return result;
 }
 
-const expectedDocsEntries = ["README.md", "items", "product"];
+const expectedDocsEntries = ["README.md", "items", "product", "wyj-verify"];
 const actualDocsEntries = entries(DOCS).map((entry) => entry.name);
 if (JSON.stringify(actualDocsEntries) !== JSON.stringify(expectedDocsEntries)) {
   fail(`docs/ 只能包含 ${expectedDocsEntries.join(", ")}；当前为 ${actualDocsEntries.join(", ")}`);
