@@ -41,6 +41,7 @@
 | 9 | [WO-ITEM-09-009](./work-orders/WO-ITEM-09-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-09-010](./work-orders/WO-ITEM-09-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-09-011](./work-orders/WO-ITEM-09-011.md) | `incomplete` | `blocked` |
+| 11A | [WO-ITEM-09-011-A](./work-orders/WO-ITEM-09-011-A.md) | `ready` | `done` |
 | 12 | [WO-ITEM-09-012](./work-orders/WO-ITEM-09-012.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -76,3 +77,5 @@
 `WO-ITEM-09-003-A` 已 `ready / done / accepted`：Domain `validatePlanGraphSizeV1`。`PLAN_TOO_LARGE` 量纲 = `nodes>32` 或 `deps>64`。不验成员 draft。不 persist。focused 8/8，001-D 回归 15/15，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-023` / `CTR-ITEM-09-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 003 整页标 ready。
 
 `WO-ITEM-09-002-K` 已 `ready / done / accepted`：Domain `validateBoardNodeStatesFilterV1`。listNodes `states` unique NodeState 十一字面。未知 / 重复 / extra 发 `LIMIT_INVALID`。不发明 `STATES_INVALID`。不解 afterCursor。focused 8/8，001-B 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-024` / `CTR-ITEM-09-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
+
+`WO-ITEM-09-011-A` 已 `ready / done / accepted`：Domain `validateGoalOutcomeV1`。闭集 `{ outcome }`，UTF-8 `1..1024`。非法发 `GOAL_INVALID`。不 persist。不发明 GoalConstraint 字段。focused 8/8，002-K 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-025` / `CTR-ITEM-09-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。

@@ -290,6 +290,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-024`。001-B 回归。后继 002 list service。
 - **版本：** `1`。Store / afterCursor / 标 002 ready 为 breaking。
 
+## CTR-ITEM-09-026 Goal outcome domain（011-A）
+
+`WO-ITEM-09-011-A` 冻结 `validateGoalOutcomeV1`：闭集 `{ outcome }` → 冻结有界摘要。UTF-8 `1..1024`（002-A leftover）。不 persist。不发明 GoalConstraint 字段。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/goal-outcome.ts#validateGoalOutcomeV1`。无 public export。
+- **输入 / 输出：** closed `{ outcome }` → frozen `{ outcome }`。
+- **稳定错误：** `GOAL_INVALID`。不发 `GOAL_CONSTRAINT_INVALID` / `GOAL_BUDGET_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-025`。002-K 回归。后继 011 setGoal。
+- **版本：** `1`。Store / constraint 发明 / 标 011 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -319,6 +329,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-023 | cancel-board command domain（002-J） | closed cancel-board 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-022`；后继 002 persist | cancel-board `1` |
 | CTR-ITEM-09-024 | plan graph size domain（003-A） | closed `{ nodes, dependencies }` → frozen counts | `PLAN_TOO_LARGE`、`PLAN_INVALID` | focused `FX-ITEM-09-023`；后继 003 ingest | size `1` |
 | CTR-ITEM-09-025 | listNodes states filter domain（002-K） | closed `{ states }` → unique NodeState[] | `LIMIT_INVALID` | focused `FX-ITEM-09-024`；后继 002 list | states `1` |
+| CTR-ITEM-09-026 | Goal outcome domain（011-A） | closed `{ outcome }` → frozen outcome | `GOAL_INVALID` | focused `FX-ITEM-09-025`；后继 011 setGoal | outcome `1` |
 
 ## 3. DAG and failure algorithm
 
