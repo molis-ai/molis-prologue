@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-09-002-A`](./WO-ITEM-09-002-A.md) 已验收 CreateBoard 命令闭集 Domain 半边。独立切片 [`WO-ITEM-09-002-B`](./WO-ITEM-09-002-B.md) 已验收 leftover **TaskNodeDraft 闭集 Domain** 半边（不 persist、不发明 fingerprint、不标本页 ready）。独立切片 [`WO-ITEM-09-002-C`](./WO-ITEM-09-002-C.md) 已验收 leftover **DependencyDraft 闭集 Domain** 半边（不 persist、不发明 fingerprint、不标本页 ready）。独立切片 [`WO-ITEM-09-002-D`](./WO-ITEM-09-002-D.md) 已验收 leftover **add-nodes 命令闭集 Domain** 半边（必须调用 002-B/C，不 persist、不发明 fingerprint、不标本页 ready）。**本页仍 `incomplete/blocked`，不得标 ready。** persist / journal / listNodes / subscribe 仍开。不得把 001 整页标 ready。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-09-002-A`](./WO-ITEM-09-002-A.md) 已验收 CreateBoard 命令闭集 Domain 半边。独立切片 [`WO-ITEM-09-002-B`](./WO-ITEM-09-002-B.md) 已验收 leftover **TaskNodeDraft 闭集 Domain** 半边（不 persist、不发明 fingerprint、不标本页 ready）。独立切片 [`WO-ITEM-09-002-C`](./WO-ITEM-09-002-C.md) 已验收 leftover **DependencyDraft 闭集 Domain** 半边（不 persist、不发明 fingerprint、不标本页 ready）。独立切片 [`WO-ITEM-09-002-D`](./WO-ITEM-09-002-D.md) 已验收 leftover **add-nodes 命令闭集 Domain** 半边（必须调用 002-B/C，不 persist、不发明 fingerprint、不标本页 ready）。独立切片 [`WO-ITEM-09-002-E`](./WO-ITEM-09-002-E.md) 已验收 leftover **replace-dependencies 命令闭集 Domain** 半边（不 persist、不发明 fingerprint、不标本页 ready）。**本页仍 `incomplete/blocked`，不得标 ready。** persist / journal / listNodes / subscribe 仍开。不得把 001 整页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
