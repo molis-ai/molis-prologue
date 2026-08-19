@@ -58,6 +58,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-013-G` 已交付 Domain `selectBudgetVisibleUsageReceiptsV1`（CTR-ITEM-03-056）：候选 ∩ terminal `usage-receipt` refs，orphan 不进输出。不查 Store。不写 ledger。不得把 013 / 017 整页标 ready。fixture `FX-ITEM-03-048`。
 
+`WO-ITEM-03-017-A` 只证明 UsageBudget limit stored-record decimal Domain：live bigint `maxCostMicros` ↔ canonical unsigned decimal；unknown 恒 `null` 永不 0；decode 畸形 stored = `STORAGE_CORRUPT`，encode 活对象畸形 = `MODEL_INPUT_INVALID`。不写 ledger。不 reserve/settle。不得把 017 / 013 / 010 / 012 整页标 ready。fixture `FX-ITEM-03-049`。
+
 `WO-ITEM-03-014-A` 只证明 014 §4.4 十五行五态映射。probe / Clock / public list 仍归 014 整页。
 
 ## 实现期 failure 与 handoff 行为

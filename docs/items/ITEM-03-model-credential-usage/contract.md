@@ -1456,6 +1456,18 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 - **Mock / 消费方：** focused `FX-ITEM-03-048`。后继 Budget Application。不得当 017 ledger 已通。
 - **版本：** `1`。让 orphan 进输出 / 查 Store / 标 013 或 017 整页 ready 为 breaking。
 
+### CTR-ITEM-03-057 UsageBudget limit stored-record decimal Domain（017-A）
+
+`WO-ITEM-03-017-A` 只拥有纯 Domain `encodeUsageBudgetLimitStoredRecordV1` / `decodeUsageBudgetLimitStoredRecordV1`。不写 ledger，不 reserve/settle，不读 Clock / current Model / Tokenizer。不发明 HMAC / queryDigest / list Port。013-C `CANONICAL_DECIMAL` 未导出：本刀在 `usage-budget-codec.ts` 字面复制 `/^(0|[1-9][0-9]{0,19})$/`，不改 `usage.ts`。
+
+- **Surface：** `packages/sdk/src/model/domain/usage-budget-codec.ts#encodeUsageBudgetLimitStoredRecordV1`、`#decodeUsageBudgetLimitStoredRecordV1`。无 public export。无 Port。
+- **输入 / 输出：** 活 `{ maxCostMicros: bigint | null }` → frozen `{ maxCostMicros: string | null }`（known 为 `/^(0|[1-9][0-9]{0,19})$/` 字符串；unknown 为 JSON `null`）；durable stored → frozen live（known 重建 bigint）。unknown 的 `maxCostMicros` 恒 `null`，永不 `"0"` / `0` / `0n`。
+- **稳定错误：** encode 形状非法 = `MODEL_INPUT_INVALID`（recovery `fix_input`）。decode 畸形/非 canonical = `STORAGE_CORRUPT`（recovery `manual_storage_repair`）。`createUsageDomainError` 从 `usage.ts` 导入；无参默认仍为前者。limit unknown 不是错误。不得在本切片映射 `RECONCILIATION_REQUIRED` / `USAGE_BUDGET_LEDGER_CORRUPT`。
+- **Mock / 消费方：** focused `FX-ITEM-03-049`。013-C 回归。后继 017 ledger stored envelope。不得当 ledger / reserve / settle 已通。
+- **版本：** `1`。改 decimal grammar、unknown=`null`、错误分界、ledger / reserve / 标 017 ready 为 breaking。
+
+encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `"+1"` / `"1.0"` / `"1e2"` / 21 位 / bigint live graph normalize 成合法 bigint。不得占用 `FX-ITEM-03-008` / `044`～`048`。
+
 ### CTR-ITEM-03-055 Usage commit Application（013-E）
 
 `WO-ITEM-03-013-E` 已 `ready / done`（待独立评审）：只拥有 Application `bindUsageReceiptCommitV1`。必须调用已验收 `bindUsageReceiptStoreV1` 与 `prepareUsageReceiptV1`。commit 先 prepare source 再 persist。不写 Host。无 list。不 settle。不读 Clock Port / current Model / Tokenizer。不接线 terminal / 008 pricing。
