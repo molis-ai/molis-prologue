@@ -29,6 +29,7 @@
 | 8 | [WO-ITEM-12-009-A](./work-orders/WO-ITEM-12-009-A.md) | `ready` | `done` |
 | 8B | [WO-ITEM-12-009-B](./work-orders/WO-ITEM-12-009-B.md) | `ready` | `done` |
 | 8C | [WO-ITEM-12-009-C](./work-orders/WO-ITEM-12-009-C.md) | `ready` | `done` |
+| 8D | [WO-ITEM-12-009-D](./work-orders/WO-ITEM-12-009-D.md) | `ready` | `ready` |
 | 9A | [WO-ITEM-12-005-A](./work-orders/WO-ITEM-12-005-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-12-005-B](./work-orders/WO-ITEM-12-005-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-12-005-C](./work-orders/WO-ITEM-12-005-C.md) | `ready` | `done` |
@@ -71,6 +72,8 @@ WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host
 `WO-ITEM-12-009-B` 已 `ready / done / accepted`：Domain `computePermissionSnapshotContentHashV1`，按 CTR-ITEM-12-011 已写死 preimage 出 content hash 与 `ref.id=hash`。focused 5/5，001-A 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-016`。不 issue / attach / revalidate。不得把 12-009 / 10-002 / 12-005 整页标 ready。不得占用 `FX-ITEM-12-003`。
 
 `WO-ITEM-12-009-C` 已 `ready / done`：Domain persist-intent + exact-ref get。输出 `PublishedPermissionSnapshotV1` candidate，不 attach current，不调 Host，不关 `BLOCK-10-002-02`。focused 7/7，009-B 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-018`。不得占用 `FX-ITEM-12-003` / `FX-ITEM-12-017` / `CTR-ITEM-12-021`。不得把 12-009 / 10-002 / 12-005 / 07-009 整页标 ready。
+
+`WO-ITEM-12-009-D` 已冻 `ready / ready`：candidate persist/get。`bindPermissionSnapshotCandidateStoreV1` 调用 009-C compile/read + 009-A 形 Port，不 issue / attach。fixture `FX-ITEM-12-023`。不关 `BLOCK-10-002-02`。不得把 12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页标 ready。
 
 `WO-ITEM-12-005-A` 已 `ready / done / accepted`：`BLOCK-12-005` apply 信封 Domain 半边。Domain 只编译 §4.1 五键闭集，不签发 lease，不发网。focused 8/8，12-001-A 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-014`。不得占用 `FX-ITEM-12-003`。12-005 整页仍 blocked。
 
