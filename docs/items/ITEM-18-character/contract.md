@@ -262,6 +262,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-023`。不要冻 003 整页。
 - **版本：** `1`。`disabled→tombstoned` / 003 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-031 Character replaceBindings persist-intent（001-BINDING）
+
+`WO-ITEM-18-001-BINDING` 冻结 Domain `intersectAndPrepareCharacterBindingWriteV1`：`replaceBindings` 闭集 + 注入 `resolvedTargets` + 必须调用 001-C + owner CAS + bindings fingerprint。不写 Host。不读 Skill/Tool/MCP/Memory 仓库。不实现 `modelBinding`。不发明 add/remove。
+
+- **Surface：** `packages/sdk/src/character/domain/binding-write.ts#intersectAndPrepareCharacterBindingWriteV1`。无 public export。
+- **输入 / 输出：** Runtime owner + `command:"replaceBindings"` + `{characterRef,expectedRevision,idempotencyKey,bindings}` + current + `resolvedTargets` → accepted persist-intent。声明 refs 与 resolved 集合必须相等。`available` 才前进；`missing`→`CHARACTER_BINDING_NOT_FOUND`；`stale`→`CHARACTER_BINDING_STALE`；`denied`/`disabled`→`CHARACTER_BINDING_DENIED`。fingerprint tag=`prologue.character.bindings.v1\0`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_STALE_REVISION`、`IDEMPOTENCY_CONFLICT`、`CHARACTER_BINDING_NOT_FOUND`、`CHARACTER_BINDING_DENIED`、`CHARACTER_BINDING_STALE`。不发 `CHARACTER_NOT_FOUND` / `CHARACTER_DISABLED`。
+- **Mock / 消费方：** focused `FX-ITEM-18-025`。001-C 回归。后继 003 binding store。不要冻 001 整页。
+- **版本：** `1`。Store 写入 / live Port / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

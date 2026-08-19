@@ -25,6 +25,7 @@
 | 1DELETEB | [WO-ITEM-18-001-DELETE-B](./work-orders/WO-ITEM-18-001-DELETE-B.md) | `ready` | `done` |
 | 1DISABLE | [WO-ITEM-18-001-DISABLE](./work-orders/WO-ITEM-18-001-DISABLE.md) | `ready` | `done` |
 | 1ENABLE | [WO-ITEM-18-001-ENABLE](./work-orders/WO-ITEM-18-001-ENABLE.md) | `ready` | `done` |
+| 1BINDING | [WO-ITEM-18-001-BINDING](./work-orders/WO-ITEM-18-001-BINDING.md) | `ready` | `done` |
 | 2 | [WO-ITEM-18-002](./work-orders/WO-ITEM-18-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-18-003](./work-orders/WO-ITEM-18-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-18-003-A](./work-orders/WO-ITEM-18-003-A.md) | `ready` | `done` |
@@ -66,6 +67,8 @@
 `WO-ITEM-18-001-DISABLE` 已 `ready / done / accepted`：`active → disabled` persist-intent。focused 6/6，001-DELETE 回归 6/6。不写 Host。不 enable。不得把 001 整页标 ready。
 
 `WO-ITEM-18-001-ENABLE` 已 `ready / done / accepted`：`disabled → active` persist-intent。focused 6/6，001-DISABLE 回归 6/6。不写 Host。不复活 tombstone。不得把 001 整页标 ready。
+
+`WO-ITEM-18-001-BINDING` 已 `ready / done / accepted`：Domain `intersectAndPrepareCharacterBindingWriteV1`。注入 `resolvedTargets`，必须调用 001-C；任一非 available 零 persist-intent。不写 Host。不解析 Skill/Tool/MCP 仓库。focused 11/11，001-C 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-025` / `CTR-ITEM-18-031`。独立复核 ACCEPT-WITH-P2，Blocker/P1=`0/0`。不得把 001 / 003 整页标 ready。
 
 `WO-ITEM-18-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 6/6，001-OWNER 回归 6/6。不解析 binding 存在性。不得把 003 整页标 ready。
 
