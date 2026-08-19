@@ -38,6 +38,8 @@
 
 `WO-ITEM-18-003-G` 只证明 replaceBindings persist-intent 可 durable：Store 读 current → 001-BINDING → CAS。missing 目标写 0。不 live resolve。不得把 003 整页标 ready。fixture `FX-ITEM-18-026`。
 
+`WO-ITEM-18-008-A` 只证明 catalog install persist-intent：注入 catalog 条目，复验 digest/license/latest 后必须调用 001-OWNER `create`。不写 Host。不读 catalog Port。不计算 SHA。不得把 001 / 003 / 008 整页标 ready。fixture `FX-ITEM-18-027`。
+
 ## BEH-ITEM-18-001 Happy path：绑定后执行
 
 Given 有效 Character 与 model/Skill/Tool/MCP/Memory exact bindings，When Agent start 指定 characterRef，Then resolver 冻结完整 ExecutorSnapshot，TaskBoard assignment 和 Run receipt 引用同一 fingerprint。

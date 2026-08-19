@@ -282,6 +282,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-026`。测试注入 `createAtomicStoreKernel`。不要冻 003 整页。
 - **版本：** `1`。live Port / 003 整页进入本切片为 breaking。
 
+## CTR-ITEM-18-033 Character catalog install persist-intent（008-A）
+
+`WO-ITEM-18-008-A` 冻结 Domain `intersectAndPrepareCharacterCatalogInstallV1`：注入 catalog 条目 + digest/license/latest 预检 + 必须调用 001-OWNER `create`。不写 Host。不读 catalog Port。不发明 catalog fingerprint tag。不计算 SHA。
+
+- **Surface：** `packages/sdk/src/character/domain/catalog-install.ts#intersectAndPrepareCharacterCatalogInstallV1`。无 public export。
+- **输入 / 输出：** Runtime owner + `command:"install"` + `{catalogEntryRef,expectedDigest,idempotencyKey}` + 注入 `catalogEntry` → accepted OWNER `create` persist-intent + `catalogEntryRef` + `contentDigest`。digest 形合法但不相等 → `CHARACTER_CATALOG_ENTRY_STALE`。`latest` / 缺 draft / callback / metadata≠draft → `CHARACTER_CATALOG_ENTRY_INVALID`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_CATALOG_ENTRY_INVALID`、`CHARACTER_CATALOG_ENTRY_STALE`、`IDEMPOTENCY_CONFLICT`。不发 `CHARACTER_CATALOG_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-18-027`。001-OWNER 回归。不要冻 008 整页。
+- **版本：** `1`。live Port / Store / 标 008 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

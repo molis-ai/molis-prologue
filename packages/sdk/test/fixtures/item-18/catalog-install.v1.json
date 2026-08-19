@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-18-027",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-install",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "install",
+        "install": {
+          "catalogEntryRef": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "expectedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "idempotencyKey": "catalog:i:1"
+        },
+        "catalogEntry": {
+          "ref": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "semanticVersion": "1.0.0",
+          "safeMetadata": { "name": "Guide" },
+          "draft": {
+            "name": "Guide",
+            "skillRefs": [],
+            "toolRefs": [],
+            "mcpServerRefs": []
+          },
+          "contentDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "provenance": "prologue-house",
+          "licenseId": "Apache-2.0"
+        }
+      },
+      "expected": { "status": "accepted", "revision": 1 }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "install",
+        "install": {
+          "catalogEntryRef": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "expectedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "idempotencyKey": "catalog:i:1"
+        },
+        "catalogEntry": {
+          "ref": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "semanticVersion": "1.0.0",
+          "safeMetadata": { "name": "Guide" },
+          "draft": {
+            "name": "Guide",
+            "skillRefs": [],
+            "toolRefs": [],
+            "mcpServerRefs": []
+          },
+          "contentDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "provenance": "prologue-house",
+          "licenseId": "Apache-2.0"
+        },
+        "latest": true
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    },
+    {
+      "id": "digest-mismatch",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "install",
+        "install": {
+          "catalogEntryRef": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "expectedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "idempotencyKey": "catalog:i:1"
+        },
+        "catalogEntry": {
+          "ref": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "semanticVersion": "1.0.0",
+          "safeMetadata": { "name": "Guide" },
+          "draft": {
+            "name": "Guide",
+            "skillRefs": [],
+            "toolRefs": [],
+            "mcpServerRefs": []
+          },
+          "contentDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "provenance": "prologue-house",
+          "licenseId": "Apache-2.0"
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_CATALOG_ENTRY_STALE" }
+    },
+    {
+      "id": "latest-id",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "install",
+        "install": {
+          "catalogEntryRef": { "kind": "character-catalog-entry", "id": "latest", "revision": 1 },
+          "expectedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "idempotencyKey": "catalog:i:1"
+        },
+        "catalogEntry": {
+          "ref": { "kind": "character-catalog-entry", "id": "latest", "revision": 1 },
+          "semanticVersion": "1.0.0",
+          "safeMetadata": { "name": "Guide" },
+          "draft": {
+            "name": "Guide",
+            "skillRefs": [],
+            "toolRefs": [],
+            "mcpServerRefs": []
+          },
+          "contentDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "provenance": "prologue-house",
+          "licenseId": "Apache-2.0"
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_CATALOG_ENTRY_INVALID" }
+    },
+    {
+      "id": "missing-draft",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "install",
+        "install": {
+          "catalogEntryRef": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "expectedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "idempotencyKey": "catalog:i:1"
+        },
+        "catalogEntry": {
+          "ref": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "semanticVersion": "1.0.0",
+          "safeMetadata": { "name": "Guide" },
+          "contentDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "provenance": "prologue-house",
+          "licenseId": "Apache-2.0"
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_CATALOG_ENTRY_INVALID" }
+    },
+    {
+      "id": "extra-callback",
+      "input": {
+        "runtimeOwner": { "appId": "app.1", "ownerSubjectId": "user.1" },
+        "command": "install",
+        "install": {
+          "catalogEntryRef": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "expectedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "idempotencyKey": "catalog:i:1"
+        },
+        "catalogEntry": {
+          "ref": { "kind": "character-catalog-entry", "id": "guide.1", "revision": 1 },
+          "semanticVersion": "1.0.0",
+          "safeMetadata": { "name": "Guide" },
+          "draft": {
+            "name": "Guide",
+            "skillRefs": [],
+            "toolRefs": [],
+            "mcpServerRefs": []
+          },
+          "contentDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "provenance": "prologue-house",
+          "licenseId": "Apache-2.0",
+          "callback": "install()"
+        }
+      },
+      "expected": { "status": "error", "code": "CHARACTER_CATALOG_ENTRY_INVALID" }
+    }
+  ]
+}

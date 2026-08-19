@@ -40,6 +40,7 @@
 | 6 | [WO-ITEM-18-006](./work-orders/WO-ITEM-18-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-18-007](./work-orders/WO-ITEM-18-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-18-008](./work-orders/WO-ITEM-18-008.md) | `incomplete` | `blocked` |
+| 8A | [WO-ITEM-18-008-A](./work-orders/WO-ITEM-18-008-A.md) | `ready` | `done` |
 | 9 | [WO-ITEM-18-009-A](./work-orders/WO-ITEM-18-009-A.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-18-009-B](./work-orders/WO-ITEM-18-009-B.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-18-010-A](./work-orders/WO-ITEM-18-010-A.md) | `incomplete` | `blocked` |
@@ -84,3 +85,5 @@
 `WO-ITEM-18-003-F` 已 `ready / done / accepted`：单条 enable persist-intent 写入 AtomicStore。focused 5/5，003-A 回归 6/6，001-ENABLE 回归 6/6。不复活 tombstone。不得把 003 整页标 ready。
 
 `WO-ITEM-18-003-G` 已 `ready / done / accepted`：Application `persistCharacterBindingWriteV1`。先 001-BINDING 再 AtomicStore CAS。不 live resolve。focused 6/6，003-A 回归 6/6，001-BINDING 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-026` / `CTR-ITEM-18-032`。独立复核 ACCEPT-WITH-P2，Blocker/P1=`0/0`。不得把 001 / 003 整页标 ready。
+
+`WO-ITEM-18-008-A` 已 `ready / done / accepted`：Domain `intersectAndPrepareCharacterCatalogInstallV1`。注入 catalog 条目，digest/license/latest 预检后必须调用 001-OWNER `create`。不写 Host。不读 catalog Port。不计算 SHA。focused 10/10，001-OWNER 回归 6/6，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-027` / `CTR-ITEM-18-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 003 / 008 整页标 ready。
