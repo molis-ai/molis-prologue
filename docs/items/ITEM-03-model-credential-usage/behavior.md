@@ -52,6 +52,8 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-013-C` 已 `ready / done / accepted`：Usage cost stored-record decimal Domain。estimated bigint ↔ canonical unsigned decimal；unknown `amountMicros` 恒 `null`；decode 畸形 stored = `STORAGE_CORRUPT`，encode 活对象畸形 = `MODEL_INPUT_INVALID`。不读 Store / Clock。不 `appendOnce`。013 / 010 / 012 整页仍 blocked。
 
+`WO-ITEM-03-013-D` 已 `ready / ready`：Usage receipt persist/get Application。`bindUsageReceiptStoreV1` 捕获 AtomicStore `get`/`commit`；persist 先 013-C encode cost 再 `expectedRevision=0`；get decode 后交出 `UsageReceiptV1`。same digest replay；same Attempt 不同 digest = `IDEMPOTENCY_CONFLICT`。get miss = `USAGE_UNAVAILABLE`。不写 Host。无 list。不接线 terminal CAS / Clock / 008 pricing。013 / 010 / 012 整页仍 blocked。
+
 `WO-ITEM-03-014-A` 只证明 014 §4.4 十五行五态映射。probe / Clock / public list 仍归 014 整页。
 
 ## 实现期 failure 与 handoff 行为

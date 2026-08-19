@@ -1429,10 +1429,22 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/usage.ts#encodeUsageCostStoredRecordV1`、`#decodeUsageCostStoredRecordV1`。无 public export。无 Port。
 - **输入 / 输出：** 活 `UsageCostV1`（estimated `amountMicros` 为 bigint）→ frozen `UsageCostStoredRecordV1`（estimated `amountMicros` 为 `/^(0|[1-9][0-9]{0,19})$/` 字符串）；durable stored → frozen `UsageCostV1`。unknown 的 `amountMicros` 恒 `null`。
 - **稳定错误：** encode 形状/关系非法 = `MODEL_INPUT_INVALID`（recovery `fix_input`）。decode 畸形/非 canonical/关系漂移 = `STORAGE_CORRUPT`（recovery `manual_storage_repair`）。`createUsageDomainError` 无参默认仍为前者。cost unknown 不是错误。不得在本切片映射 `RECONCILIATION_REQUIRED`。
-- **Mock / 消费方：** focused `FX-ITEM-03-045`。013-A / 013-B 回归。后继 013 repository。不得当 ledger / settle 已通。
+- **Mock / 消费方：** focused `FX-ITEM-03-045`。013-A / 013-B 回归。后继 [`013-D`](./work-orders/WO-ITEM-03-013-D.md) persist/get。不得当 ledger / settle 已通。
 - **版本：** `1`。改 decimal grammar、unknown=`null`、错误分界、Store / settle / 标 013 ready 为 breaking。
 
 encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `"+1"` / `"1.0"` / `"1e2"` / 21 位 / bigint live graph normalize 成合法 bigint。不得占用 `FX-ITEM-03-008` / `044`。
+
+### CTR-ITEM-03-054 Usage receipt persist/get Application（013-D）
+
+`WO-ITEM-03-013-D` 只拥有 Application `bindUsageReceiptStoreV1`。捕获 AtomicStore `get`/`commit`。persist 必须先 013-C encode cost 再 CAS `expectedRevision=0`。get 必须 decode cost 后再交 `UsageReceiptV1`。caller 给已冻 013-B receipt。不写 Host。无 list / update / delete。不接线 terminal / Clock / 008 pricing。
+
+- **Surface：** `packages/sdk/src/model/application/usage-receipt-store.ts#bindUsageReceiptStoreV1`；`packages/sdk/src/model/ports/usage-repository.ts` 的 `{persist,get}` 类型。无 public export。
+- **输入 / 输出：** `{schemaVersion, store, owner}` → `{ persist, get }`。persist `{schemaVersion, receipt, idempotencyKey}` → frozen `UsageReceiptV1`。get `{schemaVersion, ref}` → frozen `UsageReceiptV1`。
+- **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。013-C encode 失败原样 `MODEL_INPUT_INVALID`。013-C decode 失败原样 `STORAGE_CORRUPT`。same Attempt 不同 `receiptDigest` = `IDEMPOTENCY_CONFLICT`。get miss = `USAGE_UNAVAILABLE`。不得在本切片映射 `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-03-046`。测试注入 `createAtomicStoreKernel`。013-A / 013-B / 013-C 回归。后继 commit-usage / terminal。不得当 ledger / settle 已通。
+- **版本：** `1`。改 kind/codec/`expectedRevision=0`、digest 冲突规则、加 list、标 013 ready 为 breaking。
+
+不得占用 `FX-ITEM-03-008` / `044` / `045`。
 
 ### CTR-ITEM-03-018 Availability classify（014-A）
 

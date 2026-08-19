@@ -13,22 +13,22 @@
 
 **不可开始开发。** P0 Usage不是可丢弃analytics埋点，而是一次可能计费Attempt的immutable canonical fact。它必须保留reported/estimated/unknown的真实来源、调用时冻结的Model/price、exact Operation/Attempt关系和稳定cost unknown原因；同时不能成为第二Operation owner，也不能因usage storage失败把已确定的Model业务结果改写为失败。
 
-独立切片 [`WO-ITEM-03-013-A`](./WO-ITEM-03-013-A.md) 只做 Domain cost 预检。独立切片 [`WO-ITEM-03-013-B`](./WO-ITEM-03-013-B.md) 只做 Domain receipt identity + `receiptDigest` FRAME（`ready/done/accepted`）。独立切片 [`WO-ITEM-03-013-C`](./WO-ITEM-03-013-C.md) 只做 Domain cost stored-record decimal codec（`ready/done/accepted`）。**本页仍 `incomplete/blocked`，不得标 ready。**
+独立切片 [`WO-ITEM-03-013-A`](./WO-ITEM-03-013-A.md) 只做 Domain cost 预检。独立切片 [`WO-ITEM-03-013-B`](./WO-ITEM-03-013-B.md) 只做 Domain receipt identity + `receiptDigest` FRAME（`ready/done/accepted`）。独立切片 [`WO-ITEM-03-013-C`](./WO-ITEM-03-013-C.md) 只做 Domain cost stored-record decimal codec（`ready/done/accepted`）。独立切片 [`WO-ITEM-03-013-D`](./WO-ITEM-03-013-D.md) 冻 persist/get Application（`ready/ready`）。**本页仍 `incomplete/blocked`，不得标 ready。**
 
-### 2026-08-19 leftover 核对（013-C ready/done）
+### 2026-08-19 leftover 核对（013-D ready/ready）
 
-013-B 已关 **receipt identity / digest Domain 半边**。[`013-C`](./WO-ITEM-03-013-C.md) 已关 **cost stored-record decimal Domain 半边**（`ready/done/accepted`）：domain bigint；stored `0|[1-9][0-9]{0,19}`；unknown `null`；round-trip 不等 = `STORAGE_CORRUPT`。不写 AtomicStore / `appendOnce` / terminal / Clock。不猜 HMAC / queryDigest。
+013-B 已关 **receipt identity / digest Domain 半边**。[`013-C`](./WO-ITEM-03-013-C.md) 已关 **cost stored-record decimal Domain 半边**（`ready/done/accepted`）。[`013-D`](./WO-ITEM-03-013-D.md) 冻 **repository persist/get Application 半边**（`ready/ready`，未实现）：已冻 `UsageReceiptV1` → 013-C encode cost → AtomicStore CAS `expectedRevision=0`；get decode 后再交 receipt。same digest replay；same Attempt 不同 digest = `IDEMPOTENCY_CONFLICT`。不写 Host。无 list。不接线 terminal / Clock / 008。不占用 `FX-ITEM-03-008`。
 
 | 半边 | 状态 |
 |---|---|
 | Domain cost（013-A / CTR-017 / `FX-008` Domain 行） | **closed** |
 | Domain identity + `receiptDigest` FRAME（013-B / CTR-052 / `FX-044`） | **closed** |
 | Domain cost stored-record decimal（013-C / CTR-053 / `FX-045`） | **closed** |
-| repository / `appendOnce` / AtomicStore | **open** |
+| repository / `appendOnce` / AtomicStore（013-D / CTR-054 / `FX-046` persist/get） | **013-D ready/ready（未实现）** |
 | terminal CAS / `usageReceiptRefs` / 04-004 | **open** |
 | Clock authenticity / 008 pricing producer / Tokenizer observation | **open** |
 
-`BLOCK-03-013-05` 的 Domain `receiptDigest` 预像半边已关；storage-safe cost encoding 的 Domain 半边已由 013-C 收口；Clock proof + public CTR-005 仍开。`BLOCK-03-013-10` 的 Domain decimal grammar 已由 013-C 收口；repository 写入 AtomicStore 仍开。`BLOCK-03-013-11` 的 deterministic ref 半边已关；append / response-loss / orphan 仍开。页首仍 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
+`BLOCK-03-013-05` 的 Domain `receiptDigest` 预像半边已关；storage-safe cost encoding 的 Domain 半边已由 013-C 收口；Clock proof + public CTR-005 仍开。`BLOCK-03-013-10` 的 Domain decimal grammar 已由 013-C 收口；persist/get 接线由 013-D 冻结，terminal 写入仍开。`BLOCK-03-013-11` 的 deterministic ref 半边已关；013-D 冻 expectedRevision=0 append / exact get / digest 冲突；orphan 进 Budget 仍开。页首仍 `incomplete/blocked`。不得把 013 / 010 / 012 整页标 ready。
 
 ### Source blocker
 
@@ -37,14 +37,14 @@
 | `BLOCK-03-013-01` | Plan要求“terminal Attempt后append receipt”，但CTR-ITEM-04-002又要求`settleAttempt.usageReceiptRefs`与terminal同事务；terminal后不能再修改Attempt，形成不可执行循环 | ITEM-04 terminal state；ITEM-03 usage producer | 接受本页第4.4节顺序或byte-equivalent方案：ITEM-03先幂等commit canonical receipt，ITEM-04随后以exact ref+digest做terminal CAS；write failure只延迟settle，不改变planned terminal outcome |
 | `BLOCK-03-013-02` | 直接前置WO-ITEM-04-004仍`incomplete / blocked`；当前Operation/Attempt snapshot无revision，Attempt无terminal fingerprint/settled time，调用却要求expected revisions | ITEM-04 ACT-004 | WO04-004 accepted并提供revision-bearing prepared/dispatched/receiving/terminal handle、terminal proposal/fingerprint、settle new/join/replay/inspect语义 |
 | `BLOCK-03-013-03` | Plan依赖WO-ITEM-06-003/CTR-ITEM-06-004，但它只提供14类Admin registration的get/list query；`usage-receipt`不在registration matrix，也没有append/create owner | ITEM-03 narrow repository消费ITEM-02；ITEM-06保持不变 | 移除错误的Admin write依赖，改为accepted CTR-ITEM-02-003/009 typed AtomicStore+Clock source与本页narrow repository；不得把Usage伪装为可更新/删除Admin资源 |
-| `BLOCK-03-013-04` | 当前四文件没有Repository Port/adapter，Application若直接碰raw AtomicStore会破坏分层，测试也无法证明runtime/repository parity | ITEM-03 ACT-013 | Plan接受第五文件`ports/usage-repository.ts`，冻结本页append-once/exact-get Port和AtomicStore adapter factory；无list/query/update/delete |
-| `BLOCK-03-013-05` | Domain `receiptDigest` 预像已由 013-B 闭合。storage-safe cost encoding Domain 半边已由 013-C 收口（`ready/done`，未 accepted）。仍缺 Clock authenticity、CTR-005 public schema 上收 | ITEM-03 CTR-005；repository leftover | 013-B 已冻 Domain FRAME。013-C Domain stored decimal 已实现。剩余：Clock proof + public CTR-005。P1 query只消费既有time，不回读wall clock |
+| `BLOCK-03-013-04` | 第五文件 Port + persist/get factory 已由 [`013-D`](./WO-ITEM-03-013-D.md) 冻结（`ready/ready`，未实现）。无 list。Application 捕获 AtomicStore `get`/`commit`，不碰 `storage/atomic-store.js` | ITEM-03 ACT-013 切片 013-D | 013-D accepted 后本行可关。terminal / list 仍禁 |
+| `BLOCK-03-013-05` | Domain `receiptDigest` 预像已由 013-B 闭合。storage-safe cost encoding Domain 半边已由 013-C 收口（`ready/done/accepted`）。persist/get 由 013-D 冻结。仍缺 Clock authenticity、CTR-005 public schema 上收 | ITEM-03 CTR-005；Clock leftover | 013-B/C/D 不关 Clock proof + public CTR-005。P1 query只消费既有time，不回读wall clock |
 | `BLOCK-03-013-06` | 单一`provenance`同时描述token与cost，但真实常见组合是“token=reported，cost=由冻结price estimated”；缺price时也必须保留reported token并把cost typed unknown | ITEM-03 CTR-005 | 拆成closed `tokenUsage`与`cost`两个事实；保持M-06 reported/estimated/unknown token truth，cost独立`estimated|unknown`；禁止用0表示unknown |
 | `BLOCK-03-013-07` | WO03-008候选resolution receipt没有调用时冻结的pricing snapshot/digest。append时读取current Model会用新价格重算历史，Model删除后还无法恢复 | ITEM-03 ACT-008 resolution source | resolution receipt/terminal usage source冻结exact Model ref/fingerprint、providerId与optional pricing snapshot/digest；ACT-013只验证并复制，调用current Model Admin=0 |
 | `BLOCK-03-013-08` | Architecture明确estimated token来自ITEM-11 TokenizerPort且不得伪装reported；ACT-013无Tokenizer observation/source，Provider adapter只可靠产生reported或unknown | ITEM-11 Tokenizer；ACT-010只转交 | accepted post-dispatch `TokenUsageObservationV1`：reported来自Provider，estimated必须携带exact tokenizer/rule fingerprint，unknown携带closed reason；ACT-013不实现第二tokenizer |
 | `BLOCK-03-013-09` | 未冻结cost整数算法、rounding、overflow、price mismatch、partial token关系；Adeptify基线也指出`input+output==total`的旧假设会误伤reasoning/cache细分 | ITEM-03 usage domain | 接受第4.3节独立input/output计价、half-up micros或明确替代算法、20-digit bound、known/unknown relation；不要求Provider私有total等于简单相加 |
-| `BLOCK-03-013-10` | public `bigint costMicros`不能直接进入CTR-ITEM-02-003 live graph。Domain stored decimal 已由 [`013-C`](./WO-ITEM-03-013-C.md) 收口（`ready/done`，未 accepted）。仍缺 repository 把 stored string 写入 AtomicStore | ITEM-03 repository codec，消费 013-C + ITEM-02 | 013-C：domain bigint；stored unsigned decimal `0|[1-9][0-9]{0,19}`；unknown null；round-trip 不等 = `STORAGE_CORRUPT`。repository leftover 仍须 encode→Store→decode；无float/JSON bigint |
-| `BLOCK-03-013-11` | Domain deterministic ref 已由 013-B 闭合。仍缺 append response-loss inspection、same-key/different-fact 冲突与 orphan visibility | ITEM-03 repository；terminal绑定消费ITEM-04 | 013-B 已冻 §4.2 identity。剩余：expectedRevision=0 append、exact get/replay；只有ITEM-04 terminal引用的receipt可进入budget/public consumer |
+| `BLOCK-03-013-10` | public `bigint costMicros`不能直接进入CTR-ITEM-02-003 live graph。Domain stored decimal 已由 [`013-C`](./WO-ITEM-03-013-C.md) 收口（`ready/done/accepted`）。encode→Store→decode 由 [`013-D`](./WO-ITEM-03-013-D.md) 冻结（`ready/ready`，未实现） | ITEM-03 013-D，消费 013-C + ITEM-02 | 013-D：persist 先 encode cost 再 CAS；get decode 后重建 bigint。无float/JSON bigint。terminal 仍开 |
+| `BLOCK-03-013-11` | Domain deterministic ref 已由 013-B 闭合。expectedRevision=0 append / exact get / same-Attempt digest 冲突已由 [`013-D`](./WO-ITEM-03-013-D.md) 冻结。仍缺 orphan 对 Budget/query 不可见（需 terminal 引用） | ITEM-03 013-D；terminal绑定消费ITEM-04 | 013-D 不关 Budget/query visibility。只有ITEM-04 terminal引用的receipt可进入budget/public consumer |
 | `BLOCK-03-013-12` | `USAGE_UNAVAILABLE|IDEMPOTENCY_CONFLICT|RECONCILIATION_REQUIRED`没有closed error shape/precedence，也未说明Host Store/Clock code如何安全映射 | ITEM-03 error policy；Host code保持ITEM-02 owner | 上收第5.2节映射；known Store/Clock error保持安全code或映射USAGE_UNAVAILABLE，malformed/conflicting durable fact只能reconcile；无raw cause/body |
 | `BLOCK-03-013-13` | FX-008只有名称/目标，无closed schema、counts、independent oracle或focused validation IDs | ITEM-03 ACT-013 Plan | 接受第7节FX-008、五文件allowlist与四条direct argv；aggregate VAL-003不能替代focused gate |
 
@@ -243,7 +243,7 @@ ref = {
 
 AtomicStore exact固定：kind=`model.usage-receipt`、id=`ref.id`、codecId=`prologue.model.usage-receipt`、codecVersion=`1`、expectedRevision=`0`，不使用lease。same key/same receipt replay原值；same Attempt任意key/different digest为`IDEMPOTENCY_CONFLICT`且旧row不变；update/delete/list永不存在。
 
-Stored record字段与receipt相同，但`cost.amountMicros`在estimated variant编码为canonical decimal string `0|[1-9][0-9]{0,19}`，unknown为null。domain encode两次byte-identical→Store→decode→re-encode round-trip；leading zero、sign、decimal/exponent、20位越界、bigint live graph或关系漂移是`STORAGE_CORRUPT`。返回domain receipt重新构造bigint并deep-freeze。**Domain encode/decode 半边见 [`013-C`](./WO-ITEM-03-013-C.md)（`ready/done`，未 accepted）。** repository 接线仍 leftover。
+Stored record字段与receipt相同，但`cost.amountMicros`在estimated variant编码为canonical decimal string `0|[1-9][0-9]{0,19}`，unknown为null。domain encode两次byte-identical→Store→decode→re-encode round-trip；leading zero、sign、decimal/exponent、20位越界、bigint live graph或关系漂移是`STORAGE_CORRUPT`。返回domain receipt重新构造bigint并deep-freeze。**Domain encode/decode 半边见 [`013-C`](./WO-ITEM-03-013-C.md)（`ready/done/accepted`）。** persist/get 接线见 [`013-D`](./WO-ITEM-03-013-D.md)（`ready/ready`）。terminal 仍 leftover。
 
 ### 4.3 Price/cost关系与整数算法
 
@@ -291,7 +291,7 @@ Usage write transient failure使Operation保持当前nonterminal state，planned
 
 `FRAME(bytes)=u32be(length)||bytes`；ordinary strings使用UTF-8；nested union使用字段声明顺序的canonical bytes。receipt digest不含raw idempotency key、owner、Store envelope/digest。
 
-**Domain 半边已由 [`013-B`](./WO-ITEM-03-013-B.md) §4.3 冻结。** tag 与字段序保持下列公式；`canonicalCostBytes` 现为 `UsageCostV1` 七槽（`status, currency, amountMicros, priceVersion, pricingSnapshotDigest, calculationRuleVersion, reasonCode`），缺席槽 `EMPTY`。指纹/providerId/digest 字面 `FRAME(UTF8(s))`；整数/micros `FRAME(UTF8(canonicalDecimal(n)))`。不含完整 resolution 正文、Clock proof、`schemaVersion`、`receiptDigest` 自身。stored-record decimal Domain 半边见 [`013-C`](./WO-ITEM-03-013-C.md)（`ready/done`，未 accepted）；repository 接线仍 leftover。
+**Domain 半边已由 [`013-B`](./WO-ITEM-03-013-B.md) §4.3 冻结。** tag 与字段序保持下列公式；`canonicalCostBytes` 现为 `UsageCostV1` 七槽（`status, currency, amountMicros, priceVersion, pricingSnapshotDigest, calculationRuleVersion, reasonCode`），缺席槽 `EMPTY`。指纹/providerId/digest 字面 `FRAME(UTF8(s))`；整数/micros `FRAME(UTF8(canonicalDecimal(n)))`。不含完整 resolution 正文、Clock proof、`schemaVersion`、`receiptDigest` 自身。stored-record decimal Domain 半边见 [`013-C`](./WO-ITEM-03-013-C.md)（`ready/done/accepted`）；persist/get 见 [`013-D`](./WO-ITEM-03-013-D.md)（`ready/ready`）；terminal 仍 leftover。
 
 ```text
 tokenObservationDigest = SHA256(

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `encodeUsageCostStoredRecordV1` / `decodeUsageCostStoredRecordV1`。**不覆盖** repository、AtomicStore、terminal CAS、Clock、013 整页 |
 | 已完成前置 | `WO-ITEM-03-013-A` / `WO-ITEM-03-013-B` `done/accepted` |
-| 直接后继 | 013 leftover：repository / `appendOnce` / terminal CAS / Clock authenticity / 008 pricing / Tokenizer。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-03-013-D`](./WO-ITEM-03-013-D.md) persist/get Application（`ready/ready`）。terminal CAS / Clock / 008 pricing 仍 leftover。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 013 §4.2 stored decimal grammar + 013-A `UsageCostV1`；vendor copy=`0` |
 
 ## 0. Blockers
