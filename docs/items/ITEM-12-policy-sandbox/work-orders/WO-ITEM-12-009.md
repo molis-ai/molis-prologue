@@ -121,7 +121,7 @@ Service语义固定：
 
 ### 7.1 写范围与验证计划
 
-当前整页仍不得改页首为 `ready`。独立切片 009-A / 009-B / 009-C 已验收；009-C 只交付 Domain persist-intent + exact-ref get，不授权本页 aggregate / issue / current。禁止本页产品代码、roadmap、requirements、ITEM-07/18/20、ITEM-06 topology与vendor文件；不提交。
+当前整页仍不得改页首为 `ready`。独立切片 009-A / 009-B / 009-C 已验收；独立切片 [`009-D`](./WO-ITEM-12-009-D.md) 已冻 candidate persist/get。009-C 只交付 Domain persist-intent + exact-ref get；009-D 只把该 intent 交给 009-A 形 Port。二者都不授权本页 aggregate / issue / current。禁止本页产品代码、roadmap、requirements、ITEM-07/18/20、ITEM-06 topology与vendor文件；不提交。
 
 当前不冻结future product file allowlist、fixture path/case count或test argv，也不提前冻 01/02/04/06 外国 owner 的 exact fixture。Blocker解除后，implementation-ready修订必须按真实owner symbols给出互不冲突的exact paths，并先构造independent oracle；oracle不能按caseId分派、从candidate读expected、复刻production实现或用PolicyReceipt/Mock Host自证权限。
 
