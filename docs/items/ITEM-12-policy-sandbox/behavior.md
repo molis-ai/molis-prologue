@@ -20,7 +20,7 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-007-A` 已验收 testing MockPolicyEvaluator（CTR-ITEM-12-024）：`bindMockPolicyEvaluatorV1` 调用生产 `evaluatePolicy`。不写 sandbox Host mock，不建 crate，不声称 OS isolation。12-005 / 007-B 整页仍 blocked。fixture `FX-ITEM-12-020`。
 
-`WO-ITEM-12-007-C` 领取 testing MockSandboxHost（CTR-ITEM-12-025）：`bindMockSandboxHostV1` 实现 `HostSandboxPort`。capabilities 诚实 `osAdapter="none"`。clock / revoke / capability loss 可注入。不建 crate。12-005 / 007-B 整页仍 blocked。fixture `FX-ITEM-12-021`。
+`WO-ITEM-12-007-C` 已验收 testing MockSandboxHost（CTR-ITEM-12-025）：`bindMockSandboxHostV1` 实现 `HostSandboxPort`。capabilities 诚实 `osAdapter="none"`。clock / revoke / capability loss 可注入。不建 crate。12-005 / 007-B 整页仍 blocked。fixture `FX-ITEM-12-021`。
 
 `WO-ITEM-12-005-D` 已落地 lease 产品接线（CTR-ITEM-12-023）：`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。JS 只见 ExactRef / bounded snapshot，无 path。capabilities 诚实 `osAdapter="none"`。产品测试拓扑 38/12；正式 accepted 投影待主 Session。不解 `BLOCK-03-012-02` 整行。12-005 整页仍 blocked。
 
@@ -165,6 +165,19 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 | `BEH-ITEM-12-076` | capabilities | `osAdapter="none"` 且 `provenBoundaries=[]`；无 `inspect` 方法 |
 | `BEH-ITEM-12-077` | 仅 default16；显式 `prologue-host:host-sandbox` 且 advertised | 四 command 在 handler 前 deny；授权后可达且不自动获得 root/receipt/fence/file-read/touch；host-sandbox4 与 default16 等 pairwise disjoint |
 | `BEH-ITEM-12-078` | 本切片 accepted 后的拓扑 | `COMMAND_NAMES.len()==38`；capability 12；default16=16；12-005 整页仍 blocked |
+
+## ACT-ITEM-12-007-C MockSandboxHost（切片冻结；OS 仍 candidate）
+
+`WO-ITEM-12-007-C` 冻结下表。实现后 focused Memory mock 必须逐项可观察。本表不是 OS isolation / 12-005 整页 oracle。
+
+| Behavior ID | 场景 | exact结果 |
+|---|---|---|
+| `BEH-ITEM-12-079` | capabilities | `osAdapter="none"` 且 `provenBoundaries=[]` |
+| `BEH-ITEM-12-080` | apply 后用返回 ref 做 005-D 五键 assert | 四键 `{schemaVersion,leaseVersion,ref,status:"active"}` |
+| `BEH-ITEM-12-081` | VirtualClock `advanceBy` 使 `now >= expiresAt` 后 assert | 行标 `expired`；`SANDBOX_LEASE_EXPIRED` / `never` / `fix_input` |
+| `BEH-ITEM-12-082` | revoke 后再 assert | `SANDBOX_LEASE_REVOKED` / `never` / `fix_input` |
+| `BEH-ITEM-12-083` | `loseCapability` 后四方法 | `SANDBOX_UNAVAILABLE` / `after_restart` / `reopen_runtime` |
+| `BEH-ITEM-12-084` | assert 带 `policyReceiptRef`；factory 根带 `list` | 前者 `SANDBOX_INPUT_INVALID`；后者 `RUNTIME_OPTIONS_INVALID` |
 
 以下Host行仍是Item-level candidate behavior，不是可实现的frozen oracle。WO-005 整页 `incomplete/blocked`；005-C 只冻表，005-D 只冻接线，不使 BEH-001～011 变成可实现 fixture。
 

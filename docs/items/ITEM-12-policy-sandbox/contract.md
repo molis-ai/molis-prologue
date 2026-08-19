@@ -700,7 +700,7 @@ MockPolicyEvaluator运行production pure evaluator。MockSandboxHost默认只声
 
 ### CTR-ITEM-12-025 MockSandboxHost（012-007-C）
 
-`WO-ITEM-12-007-C` 领取 testing `bindMockSandboxHostV1`。实现 `HostSandboxPort` 四方法。capabilities 必须 `osAdapter="none"` 且 `provenBoundaries=[]`。clock / revoke / capability loss 可注入。无 crate。不声称 OS isolation。
+`WO-ITEM-12-007-C` 已验收 testing `bindMockSandboxHostV1`。实现 `HostSandboxPort` 四方法。capabilities 必须 `osAdapter="none"` 且 `provenBoundaries=[]`。clock / revoke / capability loss 可注入。无 crate。不声称 OS isolation。
 
 - **Surface：** `packages/sdk/src/testing/mock-sandbox-host.ts#bindMockSandboxHostV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, clock}` → `{ capabilities, apply, assert, revoke, loseCapability }`。

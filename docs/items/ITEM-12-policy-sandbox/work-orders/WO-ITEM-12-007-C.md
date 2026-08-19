@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-12` / `ACT-ITEM-12-007` 切片 `12-007-C` / `CTR-ITEM-12-025` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | testing `bindMockSandboxHostV1`。**不覆盖** OS / crate / 007-B / 12-005 整页 |
 | 已完成前置 | 005-A/B compile；005-D Port 形 + `osAdapter="none"`；007-A evaluator mock |
@@ -22,6 +22,8 @@
 | `03` Host execute / Grant / 03-012 | **out of scope** |
 
 本页关闭 ACT-007 的 **MockSandboxHost**半边。007-B 仍是 P1 OS conformance，不得改其页首。不把 12-005 标 ready。
+
+**实现验收事实。** focused `14/14`；005-D Port 回归 `14/14`；allowlist tsc 0；`ARCHITECTURE_VALID`。capabilities 诚实 `osAdapter="none"` 且 `provenBoundaries=[]`。VirtualClock `advanceBy` 过 ttl 后 assert=`SANDBOX_LEASE_EXPIRED`；revoke 后再 assert=`SANDBOX_LEASE_REVOKED`；`loseCapability` 后四方法=`SANDBOX_UNAVAILABLE`。源调用 `compileApplySandboxIntentV1(` 与 `compileRevokeSandboxLeaseInputV1(`，不含 `Date.now` / `sandbox-exec` / `prologue-sandbox` / `osAdapter: "seatbelt"`。007-B / 12-005 整页仍 `incomplete/blocked`。独立复核未跑。
 
 ## 1. 功能与目标
 
@@ -156,8 +158,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] capabilities 诚实 `osAdapter="none"`；clock expire / revoke / loseCapability 可观察
-- [ ] 无 crate / 007-B / 12-005 整页 ready
+- [x] capabilities 诚实 `osAdapter="none"`；clock expire / revoke / loseCapability 可观察
+- [x] 无 crate / 007-B / 12-005 整页 ready
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 14/14；005-D 回归 14/14；allowlist tsc 0；`ARCHITECTURE_VALID`。capabilities `osAdapter="none"`。clock expire / revoke / loseCapability 成立。无 crate。12-005 / 007-B 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
@@ -165,6 +169,6 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认本页 `ready/ready`。12-005 / 007-B 仍 blocked。
-2. 写 testing + fixture + 测试。
-3. 跑 §7。不得改 roadmap。不得 commit。
+1. 页首已 `ready / done`。12-005 / 007-B 仍 blocked。
+2. testing factory + `FX-ITEM-12-021` + focused 已交付。
+3. §7 已跑绿。不得改 roadmap。不得 commit。
