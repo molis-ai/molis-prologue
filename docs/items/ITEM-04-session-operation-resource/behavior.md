@@ -172,7 +172,7 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-004-AR` 已验收 Application `settleAttempt` 接线 `compileUsageSettleBindingV1`，并最小修订 Domain `settle-attempt` 命令形加 `usageReceiptDigests`。空 refs 缺键或 `[]` 兼容。不改 Attempt 记录字段。不查 013 store。不得把 007 / 008 / 04-011 整页标 ready。fixture `FX-ITEM-04-110`。
 
-`WO-ITEM-04-004-AS` 冻 Attempt `usageReceiptDigests` 字段半边（CTR-ITEM-04-101）：`nextAttempt` 写入 compile 后数组；copy/project / completed `replayTerminal` 读回等长 digest（含空）。Domain copy 缺键默认 `[]`。不改 `usage-settle-binding.ts`。不查 013 store。不得把 007 / 008 / 04-011 整页标 ready。fixture `FX-ITEM-04-111`。
+`WO-ITEM-04-004-AS` 已验收 Attempt `usageReceiptDigests` 字段半边（CTR-ITEM-04-101）：`nextAttempt` 写入 compile 后数组；copy/project / completed `replayTerminal` 读回等长 digest（含空）。Domain copy 缺键默认 `[]`。不改 `usage-settle-binding.ts`。不查 013 store。不得把 007 / 008 / 04-011 整页标 ready。fixture `FX-ITEM-04-111`。
 
 | Behavior ID | 类别 | 场景 | 可观察结果 / oracle |
 |---|---|---|---|

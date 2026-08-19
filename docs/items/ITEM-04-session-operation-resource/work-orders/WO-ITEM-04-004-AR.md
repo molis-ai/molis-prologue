@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `settleAttempt` 接线 `compileUsageSettleBindingV1` + Domain `settle-attempt` 命令形加 `usageReceiptDigests`。**不覆盖** 013 persist、Clock、008 pricing、Tokenizer、Attempt 新字段、查 013 store、004 / 011 整页 |
 | 已完成前置 | `WO-ITEM-04-004` / `WO-ITEM-04-004-AQ` / `WO-ITEM-03-013-E` `done/accepted`。013 leftover 否决 `013-F`；terminal owner 是 ITEM-04。04-011 leftover 否决再切 004 单 CAS **包一层**；本刀是 leftover 点名的 digest **接线**，不是包一层已有 CAS |
-| 直接后继 | [`WO-ITEM-04-004-AS`](./WO-ITEM-04-004-AS.md) 已 `ready / ready` 给 Attempt 加 `usageReceiptDigests` 并让 inspect 读回。后继才查 013 store 或收口步 4 整条 terminal CAS。004 / 011 / 013 整页仍 blocked 或保持既有 accepted。不得把它们标 ready。不要冻 HMAC / Port.list / Host execute / `011-A` / `012-K` / `013-F` |
+| 直接后继 | [`WO-ITEM-04-004-AS`](./WO-ITEM-04-004-AS.md) 已 `ready / done / accepted` 给 Attempt 加 `usageReceiptDigests` 并让 inspect 读回。后继才查 013 store 或收口步 4 整条 terminal CAS。004 / 011 / 013 整页仍 blocked 或保持既有 accepted。不得把它们标 ready。不要冻 HMAC / Port.list / Host execute / `011-A` / `012-K` / `013-F` |
 | 迁移分类 | `适配复用` 已验收 `compileUsageSettleBindingV1` + 现有 `settleAttempt`；vendor copy=`0` |
 
 ## 0. Blockers

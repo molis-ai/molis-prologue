@@ -257,7 +257,7 @@ describe("WO-ITEM-04-004-AR settleAttempt usage binding", () => {
     expect(TRANSITIONS_SOURCE).not.toContain("new Date");
     expect(SERVICE_SOURCE).not.toContain("AtomicStore");
     expect(TRANSITIONS_SOURCE).not.toContain("AtomicStore");
-    expect(ATTEMPT_SOURCE).not.toContain("usageReceiptDigests");
+    expect(ATTEMPT_SOURCE).toContain("usageReceiptDigests");
   });
 
   it.each(FIXTURE.cases)("$id", async (row) => {
@@ -285,15 +285,16 @@ describe("WO-ITEM-04-004-AR settleAttempt usage binding", () => {
     const stored = await harness.repository.get(result.committedOperationRef.id);
     const attempt = stored?.record.operation.attempts[0];
     expect(attempt?.usageReceiptRefs).toEqual([USAGE_ONE]);
-    expect(Reflect.ownKeys(attempt ?? {})).not.toContain("usageReceiptDigests");
-    expect(JSON.stringify(attempt)).not.toContain("usageReceiptDigests");
+    expect(attempt?.usageReceiptDigests).toEqual([DIGEST_A]);
+    expect(Reflect.ownKeys(attempt ?? {})).toContain("usageReceiptDigests");
     const snapshot = await harness.service.get(result.committedOperationRef);
     expect(JSON.stringify(snapshot)).not.toContain("usageReceiptDigests");
     const terminal = await harness.service.replayTerminal(result.committedOperationRef);
-    expect(Object.keys(terminal)).not.toContain("usageReceiptDigests");
+    expect(Object.keys(terminal)).toContain("usageReceiptDigests");
     expect(terminal).toMatchObject({
       state: "completed",
       usageReceiptRefs: [USAGE_ONE],
+      usageReceiptDigests: [DIGEST_A],
     });
   });
 

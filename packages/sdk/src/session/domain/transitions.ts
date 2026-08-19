@@ -4,6 +4,7 @@ import {
   type AttemptTerminalV1,
   copyExactRefArrayForDomain,
   copyExactRefForDomain,
+  copyFingerprintArrayForDomain,
   isDomainFingerprint,
   isDomainId,
   isDomainTime,
@@ -295,34 +296,6 @@ function copyReconcileOutcome(input: unknown): ReconcileOutcomeV1 | undefined {
     return Object.freeze({ kind, ...(hasReason ? { reasonCode: reasonCode as string } : {}) });
   }
   return undefined;
-}
-
-function copyFingerprintArrayForDomain(input: unknown): readonly Sha256Fingerprint[] | undefined {
-  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype) {
-    return undefined;
-  }
-  try {
-    const ownKeys = Reflect.ownKeys(input);
-    const expectedKeys = Array.from({ length: input.length }, (_, index) => String(index));
-    expectedKeys.push("length");
-    if (ownKeys.length !== expectedKeys.length || ownKeys.some((key) => !expectedKeys.includes(String(key)))) {
-      return undefined;
-    }
-    const digests: Sha256Fingerprint[] = [];
-    for (let index = 0; index < input.length; index += 1) {
-      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
-      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
-        return undefined;
-      }
-      if (!isDomainFingerprint(descriptor.value)) {
-        return undefined;
-      }
-      digests.push(descriptor.value);
-    }
-    return Object.freeze(digests);
-  } catch {
-    return undefined;
-  }
 }
 
 function copyCommand(input: unknown): OperationAttemptCommandV1 | undefined {
@@ -726,6 +699,7 @@ function nextAttempt(
     dispatchFingerprint?: Sha256Fingerprint;
     resolutionReceiptRef?: string;
     usageReceiptRefs?: readonly ExactRef<"usage-receipt">[];
+    usageReceiptDigests?: readonly Sha256Fingerprint[];
     resultResourceRefs?: readonly ExactRef<"result-resource">[];
     terminal?: AttemptTerminalV1;
     evidenceDigest?: Sha256Fingerprint;
@@ -748,6 +722,7 @@ function nextAttempt(
       ? { resolutionReceiptRef: (patch.resolutionReceiptRef ?? attempt.resolutionReceiptRef) as string }
       : {}),
     usageReceiptRefs: patch.usageReceiptRefs ?? attempt.usageReceiptRefs,
+    usageReceiptDigests: patch.usageReceiptDigests ?? attempt.usageReceiptDigests ?? Object.freeze([]),
     resultResourceRefs: patch.resultResourceRefs ?? attempt.resultResourceRefs,
     ...(patch.terminal ? { terminal: patch.terminal } : {}),
     ...(patch.evidenceDigest ? { evidenceDigest: patch.evidenceDigest } : {}),
@@ -962,6 +937,7 @@ export function transitionOperation(input: unknown): OperationDomainResult<Opera
         ordinal: record.attempts.length + 1,
         state: "prepared" as const,
         usageReceiptRefs: Object.freeze([]),
+        usageReceiptDigests: Object.freeze([]),
         resultResourceRefs: Object.freeze([]),
       });
       return okProposal(makeProposal(
@@ -1019,6 +995,7 @@ export function transitionOperation(input: unknown): OperationDomainResult<Opera
       const changed = nextAttempt(attempt, {
         state: nextState,
         usageReceiptRefs: command.usageReceiptRefs,
+        usageReceiptDigests: command.usageReceiptDigests,
         resultResourceRefs: command.resultResourceRefs,
         terminal: attemptTerminal,
       });

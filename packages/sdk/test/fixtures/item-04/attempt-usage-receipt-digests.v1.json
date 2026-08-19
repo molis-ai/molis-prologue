@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-04-111",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "empty-omit-ok",
+      "operation": "settle-attempt-usage-digests",
+      "input": {
+        "usageReceiptRefs": [],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "ok",
+        "disposition": "applied",
+        "usageReceiptRefs": [],
+        "usageReceiptDigests": []
+      }
+    },
+    {
+      "id": "empty-array-ok",
+      "operation": "settle-attempt-usage-digests",
+      "input": {
+        "usageReceiptRefs": [],
+        "usageReceiptDigests": [],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "ok",
+        "disposition": "applied",
+        "usageReceiptRefs": [],
+        "usageReceiptDigests": []
+      }
+    },
+    {
+      "id": "one-pair-ok",
+      "operation": "settle-attempt-usage-digests",
+      "input": {
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 1 }
+        ],
+        "usageReceiptDigests": [
+          "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ],
+        "resultResourceRefs": [],
+        "outcome": { "kind": "completed" }
+      },
+      "expected": {
+        "status": "ok",
+        "disposition": "applied",
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 1 }
+        ],
+        "usageReceiptDigests": [
+          "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ]
+      }
+    },
+    {
+      "id": "copy-omit-empty",
+      "operation": "copy-attempt-record",
+      "input": {
+        "schemaVersion": 1,
+        "id": "attempt-1",
+        "revision": 2,
+        "ordinal": 1,
+        "state": "dispatched",
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "usageReceiptRefs": [],
+        "resultResourceRefs": []
+      },
+      "expected": {
+        "status": "ok",
+        "usageReceiptRefs": [],
+        "usageReceiptDigests": []
+      }
+    },
+    {
+      "id": "copy-nonempty-omit",
+      "operation": "copy-attempt-record",
+      "input": {
+        "schemaVersion": 1,
+        "id": "attempt-1",
+        "revision": 3,
+        "ordinal": 1,
+        "state": "committed",
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 1 }
+        ],
+        "resultResourceRefs": [],
+        "terminal": {
+          "kind": "committed",
+          "terminalFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 1 }
+        ],
+        "usageReceiptDigests": []
+      }
+    },
+    {
+      "id": "copy-illegal-digest",
+      "operation": "copy-attempt-record",
+      "input": {
+        "schemaVersion": 1,
+        "id": "attempt-1",
+        "revision": 3,
+        "ordinal": 1,
+        "state": "committed",
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "usageReceiptRefs": [
+          { "kind": "usage-receipt", "id": "receipt1", "revision": 1 }
+        ],
+        "usageReceiptDigests": [
+          "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        ],
+        "resultResourceRefs": [],
+        "terminal": {
+          "kind": "committed",
+          "terminalFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      },
+      "expected": {
+        "status": "error"
+      }
+    },
+    {
+      "id": "copy-sparse",
+      "operation": "copy-attempt-record",
+      "input": {
+        "schemaVersion": 1,
+        "id": "attempt-1",
+        "revision": 3,
+        "ordinal": 1,
+        "state": "committed",
+        "dispatchFingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "usageReceiptRefs": [],
+        "resultResourceRefs": [],
+        "terminal": {
+          "kind": "committed",
+          "terminalFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      },
+      "expected": {
+        "status": "error"
+      }
+    }
+  ]
+}

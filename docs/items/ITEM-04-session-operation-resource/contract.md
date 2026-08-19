@@ -2336,7 +2336,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-101 Attempt 写入 usageReceiptDigests（004-AS）
 
-`WO-ITEM-04-004-AS` 冻 Attempt 记录加 `usageReceiptDigests`：`nextAttempt` 写入 004-AR 已 compile 的数组；copy/project 与 completed `replayTerminal` 读回等长 digest（含空）。Domain copy 缺键默认 `[]`，不在 copy 强制等长。不改 `usage-settle-binding.ts`。不查 013 store。
+`WO-ITEM-04-004-AS` 已验收 Attempt 记录加 `usageReceiptDigests`：`nextAttempt` 写入 004-AR 已 compile 的数组；copy/project 与 completed `replayTerminal` 读回等长 digest（含空）。Domain copy 缺键默认 `[]`，不在 copy 强制等长。不改 `usage-settle-binding.ts`。不查 013 store。
 
 - **Surface：** `packages/sdk/src/session/domain/attempt.ts` copy/project；`transitions.ts#nextAttempt`；`operation-service.ts#replayTerminal` completed。无 public export。
 - **输入 / 输出：** 已 compile 的 settle command → stored Attempt / AttemptSnapshot / completed replayTerminal 带 `usageReceiptDigests`（含 `[]`）。

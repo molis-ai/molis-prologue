@@ -43,6 +43,7 @@ export interface AttemptRecordV1 {
   readonly dispatchFingerprint?: Sha256Fingerprint;
   readonly resolutionReceiptRef?: string;
   readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  readonly usageReceiptDigests: readonly Sha256Fingerprint[];
   readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
   readonly terminal?: AttemptTerminalV1;
   readonly evidenceDigest?: Sha256Fingerprint;
@@ -57,6 +58,7 @@ export interface AttemptSnapshot {
   readonly dispatchFingerprint?: string;
   readonly resolutionReceiptRef?: string;
   readonly usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+  readonly usageReceiptDigests: readonly Sha256Fingerprint[];
   readonly resultResourceRefs: readonly ExactRef<"result-resource">[];
   readonly errorCode?: string;
 }
@@ -236,6 +238,36 @@ export function copyExactRefArrayForDomain<K extends string>(
   }
 }
 
+export function copyFingerprintArrayForDomain(
+  input: unknown,
+): readonly Sha256Fingerprint[] | undefined {
+  if (!Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype || input.length > 64) {
+    return undefined;
+  }
+  try {
+    const ownKeys = Reflect.ownKeys(input);
+    const expectedKeys = Array.from({ length: input.length }, (_, index) => String(index));
+    expectedKeys.push("length");
+    if (ownKeys.length !== expectedKeys.length || ownKeys.some((key) => !expectedKeys.includes(String(key)))) {
+      return undefined;
+    }
+    const digests: Sha256Fingerprint[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, String(index));
+      if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) {
+        return undefined;
+      }
+      if (!isDomainFingerprint(descriptor.value)) {
+        return undefined;
+      }
+      digests.push(descriptor.value);
+    }
+    return Object.freeze(digests);
+  } catch {
+    return undefined;
+  }
+}
+
 function invalidAttemptRef(): AttemptRefValidationResult {
   return Object.freeze({ status: "invalid" as const });
 }
@@ -310,7 +342,7 @@ export function copyAttemptRecordForDomain(input: unknown): AttemptRecordV1 | un
   const snapshot = readClosedDataObject(
     input,
     ["schemaVersion", "id", "revision", "ordinal", "state", "usageReceiptRefs", "resultResourceRefs"],
-    ["dispatchFingerprint", "resolutionReceiptRef", "terminal", "evidenceDigest", "reasonCode"],
+    ["dispatchFingerprint", "resolutionReceiptRef", "usageReceiptDigests", "terminal", "evidenceDigest", "reasonCode"],
   );
   if (!snapshot) {
     return undefined;
@@ -321,6 +353,9 @@ export function copyAttemptRecordForDomain(input: unknown): AttemptRecordV1 | un
   const ordinal = snapshotValue(snapshot, "ordinal");
   const state = snapshotValue(snapshot, "state");
   const usageReceiptRefs = copyExactRefArrayForDomain(snapshotValue(snapshot, "usageReceiptRefs"), "usage-receipt");
+  const usageReceiptDigests = snapshotHas(snapshot, "usageReceiptDigests")
+    ? copyFingerprintArrayForDomain(snapshotValue(snapshot, "usageReceiptDigests"))
+    : Object.freeze([]);
   const resultResourceRefs = copyExactRefArrayForDomain(snapshotValue(snapshot, "resultResourceRefs"), "result-resource");
   if (
     schemaVersion !== 1 ||
@@ -333,6 +368,7 @@ export function copyAttemptRecordForDomain(input: unknown): AttemptRecordV1 | un
     ordinal > 64 ||
     !isAttemptState(state) ||
     !usageReceiptRefs ||
+    !usageReceiptDigests ||
     !resultResourceRefs
   ) {
     return undefined;
@@ -360,7 +396,7 @@ export function copyAttemptRecordForDomain(input: unknown): AttemptRecordV1 | un
   }
 
   const isOpen = state === "prepared" || state === "dispatched" || state === "receiving";
-  if (isOpen && (hasTerminal || hasEvidence || hasReason || usageReceiptRefs.length > 0 || resultResourceRefs.length > 0)) {
+  if (isOpen && (hasTerminal || hasEvidence || hasReason || usageReceiptRefs.length > 0 || usageReceiptDigests.length > 0 || resultResourceRefs.length > 0)) {
     return undefined;
   }
   if (state === "prepared" && (hasDispatch || hasResolution)) {
@@ -369,7 +405,7 @@ export function copyAttemptRecordForDomain(input: unknown): AttemptRecordV1 | un
   if ((state === "dispatched" || state === "receiving" || state === "unknown" || state === "committed") && !hasDispatch) {
     return undefined;
   }
-  if (state === "unknown" && (!hasEvidence || !hasReason || hasTerminal || usageReceiptRefs.length > 0 || resultResourceRefs.length > 0)) {
+  if (state === "unknown" && (!hasEvidence || !hasReason || hasTerminal || usageReceiptRefs.length > 0 || usageReceiptDigests.length > 0 || resultResourceRefs.length > 0)) {
     return undefined;
   }
   if (state === "committed" && (!terminal || terminal.kind !== "committed")) {
@@ -394,6 +430,7 @@ export function copyAttemptRecordForDomain(input: unknown): AttemptRecordV1 | un
     ...(hasDispatch ? { dispatchFingerprint: dispatchFingerprint as Sha256Fingerprint } : {}),
     ...(hasResolution ? { resolutionReceiptRef: resolutionReceiptRef as string } : {}),
     usageReceiptRefs,
+    usageReceiptDigests,
     resultResourceRefs,
     ...(terminal ? { terminal } : {}),
     ...(hasEvidence ? { evidenceDigest: evidenceDigest as Sha256Fingerprint } : {}),
@@ -442,6 +479,7 @@ export function projectAttemptSnapshot(input: unknown): OperationDomainResult<At
       ...(attempt.dispatchFingerprint ? { dispatchFingerprint: attempt.dispatchFingerprint } : {}),
       ...(attempt.resolutionReceiptRef ? { resolutionReceiptRef: attempt.resolutionReceiptRef } : {}),
       usageReceiptRefs: Object.freeze(attempt.usageReceiptRefs.map((receiptRef) => Object.freeze({ ...receiptRef }))),
+      usageReceiptDigests: Object.freeze([...attempt.usageReceiptDigests]),
       resultResourceRefs: Object.freeze(attempt.resultResourceRefs.map((resourceRef) => Object.freeze({ ...resourceRef }))),
       ...(errorCode ? { errorCode } : {}),
     });

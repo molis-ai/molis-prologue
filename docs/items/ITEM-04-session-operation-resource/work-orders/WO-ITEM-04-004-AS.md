@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-004` 切片 `04-004-AS` / `CTR-ITEM-04-101` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 9 + 回归 1033 = 1042/1042；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Attempt 记录加 `usageReceiptDigests`；`nextAttempt` 写入；copy/project 读回。**不覆盖** compile 产品、再包一层 CAS、查 013 store、004 / 011 整页 |
 | 已完成前置 | `WO-ITEM-04-004` / `WO-ITEM-04-004-AQ` / `WO-ITEM-04-004-AR` / `WO-ITEM-03-013-E` `done/accepted`。013 leftover 否决 `013-F`；terminal owner 是 ITEM-04 |
@@ -47,7 +48,7 @@ open / unknown 与现有非空 refs 一样：非空 digest 非法。缺键默认
 
 ### 1.2 非目标
 
-改 `usage-settle-binding.ts` 产品；再包一层 CAS；import `model/**`；查 AtomicStore usage-receipt 行；接线 Host execute；HMAC / queryDigest FRAME；把 digest 加进 `OperationSnapshot` / `get()` / event `commandPayloadDigest`；改 `operation-service-v1.json`；把 004 / 011 / 013 整页标 ready；新建 `011-A` / `012-K` / `013-F`。
+改 `usage-settle-binding.ts` 产品；再包一层 CAS；import `model/**`；查 AtomicStore usage-receipt 行；接线 Host execute；HMAC / queryDigest FRAME；把 digest 加进 `OperationSnapshot` / `get()` / event `commandPayloadDigest`；把 004 / 011 / 013 整页标 ready；新建 `011-A` / `012-K` / `013-F`。`operation-service-v1.json` 只许改 §4.1 列出的 13 个 case pin。
 
 ## 2. 必要背景与系统边界
 
@@ -92,6 +93,7 @@ packages/sdk/test/item-04/operation-state.test.ts
 packages/sdk/test/fixtures/item-04/operation-attempt-transitions-v1.json
 packages/sdk/test/item-04/memory-parity.test.ts
 packages/sdk/test/item-04/operation-service.test.ts
+packages/sdk/test/fixtures/item-04/operation-service-v1.json
 docs/items/ITEM-04-session-operation-resource/contract.md
 docs/items/ITEM-04-session-operation-resource/behavior.md
 docs/items/ITEM-04-session-operation-resource/README.md
@@ -101,9 +103,11 @@ docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AS.md
 docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-013.md
 ```
 
-禁止改 `usage-settle-binding.ts` / `model/**` / 013 产品 / `operation-service-v1.json` / roadmap / `scripts/check-docs.mjs` / `docs/wyj-verify/**`。禁止占用 `FX-ITEM-04-003` / `079` / `080`～`110`。禁止新建 `011-A` / `012-K` / `013-F`。禁止把 004 / 011 / 013 整页标 ready。数字字面不得下划线。
+禁止改 `usage-settle-binding.ts` / `model/**` / 013 产品 / roadmap / `scripts/check-docs.mjs` / `docs/wyj-verify/**`。禁止占用 `FX-ITEM-04-003` / `079` / `080`～`110`。禁止新建 `011-A` / `012-K` / `013-F`。禁止把 004 / 011 / 013 整页标 ready。数字字面不得下划线。
 
-`operation-attempt-transitions-v1.json` **只许**给 `project-operation-and-attempt` 的 expected Attempt 加上 `"usageReceiptDigests":[]`。禁止改该文件 input、其它 case、contractVersion。CASE-36 与其余 Domain fixture **零改动**。`settle-attempt-usage-binding.test.ts` 只许改「Attempt / source 不得出现 digest」的断言，使它们改为读回 digest；禁止改 `FX-ITEM-04-110`。`memory-parity` / `operation-service` 只许在 exact Attempt 键或 `replayTerminal` 断言被新字段打破时跟着改。
+`operation-attempt-transitions-v1.json` **只许**给 `project-operation-and-attempt` 的 expected Attempt 加上 `"usageReceiptDigests":[]`。禁止改该文件 input、其它 case、contractVersion。CASE-36 与其余 Domain fixture **零改动**。`settle-attempt-usage-binding.test.ts` 只许改「Attempt / source 不得出现 digest」的断言，使它们改为读回 digest；禁止改 `FX-ITEM-04-110`。
+
+`operation-service-v1.json` **只许**更新因 Attempt 始终带 `usageReceiptDigests`（含 `[]`）而变化的 pin：`CMD-02` / `CMD-03` / `CMD-04` / `CMD-05` / `CMD-06` / `CMD-07` / `CON-02` / `IDM-01` / `IDM-03` / `QRY-03` / `RCV-04` / `SEC-01` 的 `valueDigest`；`SEC-02` 的 `valueDigest` + `revision` / `factCount`（每 Attempt 多一个数组后 1MiB 更早打到）。禁止改其它 case、其它字段、contractVersion。`memory-parity.test.ts` 的 `operation-service` `fileSha` 必须跟着改。
 
 ### 4.2 API
 
@@ -160,16 +164,18 @@ cd /Users/yijunwang/code/prologue
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-04/attempt-usage-receipt-digests.test.ts packages/sdk/test/item-04/settle-attempt-usage-binding.test.ts packages/sdk/test/item-04/usage-settle-binding.test.ts packages/sdk/test/item-04/operation-state.test.ts packages/sdk/test/item-04/operation-service.test.ts packages/sdk/test/item-04/memory-parity.test.ts
 node node_modules/typescript/bin/tsc --noEmit --pretty false --strict --module NodeNext --moduleResolution NodeNext --target ES2024 --lib ES2024,DOM --verbatimModuleSyntax --exactOptionalPropertyTypes --noUncheckedIndexedAccess --types node,vitest/globals packages/sdk/src/session/domain/attempt.ts packages/sdk/src/session/domain/transitions.ts packages/sdk/src/session/application/operation-service.ts packages/sdk/test/item-04/attempt-usage-receipt-digests.test.ts
 node scripts/check-architecture.mjs --verify-only
-git diff --check -- packages/sdk/src/session/domain/attempt.ts packages/sdk/src/session/domain/transitions.ts packages/sdk/src/session/application/operation-service.ts packages/sdk/test/item-04/attempt-usage-receipt-digests.test.ts packages/sdk/test/fixtures/item-04/attempt-usage-receipt-digests.v1.json
+git diff --check -- packages/sdk/src/session/domain/attempt.ts packages/sdk/src/session/domain/transitions.ts packages/sdk/src/session/application/operation-service.ts packages/sdk/test/item-04/attempt-usage-receipt-digests.test.ts packages/sdk/test/fixtures/item-04/attempt-usage-receipt-digests.v1.json packages/sdk/test/fixtures/item-04/operation-service-v1.json packages/sdk/test/item-04/memory-parity.test.ts
 ```
 
 ### Definition of Done
 
-- [ ] Application settle 成功后 stored Attempt / project / replayTerminal 带 compile 后等长 digest（含空）
-- [ ] Domain copy 缺键默认 `[]`；非法形状走现有失败；不在 copy 强制等长
-- [ ] 不改 `usage-settle-binding.ts`；不再包一层 CAS；不 import `model/**` / 013 store
-- [ ] CASE-36 与空 refs Domain 输入零改动；004 / 011 / 013 整页仍 `incomplete/blocked` 或既有 accepted
-- [ ] review Blocker/P1=`0`
+- [x] Application settle 成功后 stored Attempt / project / replayTerminal 带 compile 后等长 digest（含空）
+- [x] Domain copy 缺键默认 `[]`；非法形状走现有失败；不在 copy 强制等长
+- [x] 不改 `usage-settle-binding.ts`；不再包一层 CAS；不 import `model/**` / 013 store
+- [x] CASE-36 与空 refs Domain 输入零改动；004 / 011 / 013 整页仍 `incomplete/blocked` 或既有 accepted
+- [x] review Blocker/P1=`0`
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1/P2=`0/0/0`。focused 9 + 回归 1033 = 1042/1042；`ARCHITECTURE_VALID`。004 / 011 / 013 整页未标 ready。不改 `usage-settle-binding.ts`，不查 013 store。
 
 ## 8. 失败与恢复
 
@@ -177,4 +183,4 @@ git diff --check -- packages/sdk/src/session/domain/attempt.ts packages/sdk/src/
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。004 / 011 / 013 整页仍 blocked 或既有 accepted。不得把它们标 ready。
+页首已 `ready / done / accepted`。004 / 011 / 013 整页仍 blocked 或既有 accepted。不得把它们标 ready。

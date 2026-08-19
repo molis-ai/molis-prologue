@@ -28,6 +28,7 @@ import type { ResourceReferenceTxnPort } from "../ports/resource-use.js";
 import {
   copyExactRefArrayForDomain,
   copyExactRefForDomain,
+  copyFingerprintArrayForDomain,
   isDomainFingerprint,
   isDomainId,
   isSafeDomainText,
@@ -467,6 +468,7 @@ export type OperationTerminalProjection =
       operationRef: ExactRef<"operation">;
       terminalResultRef?: ExactRef<"result-resource">;
       usageReceiptRefs: readonly ExactRef<"usage-receipt">[];
+      usageReceiptDigests: readonly `sha256:${string}`[];
       resultResourceRefs: readonly ExactRef<"result-resource">[];
     }>
   | Readonly<{
@@ -2276,6 +2278,7 @@ export function createOperationApplicationService(input: Readonly<{
       return Object.freeze({ state: "completed", operationRef: operation.ref,
         ...(terminal.terminalResultRef ? { terminalResultRef: Object.freeze({ ...terminal.terminalResultRef }) } : {}),
         usageReceiptRefs: copyExactRefArrayForDomain(last.usageReceiptRefs, "usage-receipt") ?? Object.freeze([]),
+        usageReceiptDigests: copyFingerprintArrayForDomain(last.usageReceiptDigests ?? Object.freeze([])) ?? Object.freeze([]),
         resultResourceRefs: copyExactRefArrayForDomain(last.resultResourceRefs, "result-resource") ?? Object.freeze([]),
       });
     }

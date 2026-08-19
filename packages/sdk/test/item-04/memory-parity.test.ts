@@ -5330,8 +5330,8 @@ for (const row of predecessorRows) {
 afterAll(async () => {
   const pins = [
     ["session-service", "sha256:76d85caddcdaf31e6b7eb39d78eeabf791a36a2f205a230f4b80ab2faa3bfcb7", "../fixtures/item-04/session-service-v1.json"],
-    ["operation-domain", "sha256:18deca3fa4261e27cc17b4655af348f373419db62f9965f942db38b6b2243697", "../fixtures/item-04/operation-attempt-transitions-v1.json"],
-    ["operation-service", "sha256:4b6647c9d3c1d17727c9da304840f778d0f5dae1934dc3e03787ca0bf28c2d1e", "../fixtures/item-04/operation-service-v1.json"],
+    ["operation-domain", "sha256:fb94dbf3cb93adbe39c610b275f610a176f28958913bd1cfbe9e442add407411", "../fixtures/item-04/operation-attempt-transitions-v1.json"],
+    ["operation-service", "sha256:29d7823fd660fc7996196d50ea5e2d0aa6e6bccf3d5aa483bf0e574d34b4b9a3", "../fixtures/item-04/operation-service-v1.json"],
     ["event-journal", "sha256:40d798f3237fab48ee9bf27287fbf8b0348454044f120a7b1ef4fb1d9cff28cf", "../fixtures/item-04/event-journal-v1.jsonl"],
     ["event-subscription", "sha256:c2101b40dce3374457479cab5e2f7f580b33d2323ff8e68c8c8670f248c0b4c0", "../fixtures/item-04/backpressure-v1.json"],
     ["result-resource", "sha256:423eb46bbbc9bb4acdc75f46825ee8b25dc1d4c2724699abaaa70f490c3627ab", "../fixtures/item-04/result-resource-v1.bundle.json"],
