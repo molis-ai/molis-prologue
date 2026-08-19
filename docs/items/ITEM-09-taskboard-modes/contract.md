@@ -28,11 +28,24 @@ interface TaskBoardFacade {
   clearGoal(input: ClearGoalCommand): Promise<BoardMutationReceipt>;
 }
 
+interface GoalConstraint {
+  summary: string; // UTF-8 1..1024；无 NUL / unpaired surrogate（002-A leftover）；BEH-017 禁止正文进错误
+}
+interface GoalVerificationSpec {
+  algorithm: "goal-v1"; // CTR-009 leftover；P0 Domain validateGoalClosedTypesV1
+}
+interface GoalBudgetCeiling {
+  maxIterations: number; // 1..256
+  maxInputTokens: number; // 1..2000000
+  maxOutputTokens: number; // 1..2000000
+  maxCostMicrounits?: number; // 0..9007199254740991；拒 -0
+  wallTimeMs: number; // 1000..86400000
+}
 interface GoalSpec {
   outcome: string;
-  constraints: readonly GoalConstraint[];
+  constraints: readonly GoalConstraint[]; // 0..32 dense；成员闭集 { summary }
   verification: GoalVerificationSpec;
-  budgetCeiling?: GoalBudgetCeiling;
+  budgetCeiling?: GoalBudgetCeiling; // 可选；维界同 IngestPlan AgentBudget leftover
 }
 
 interface CreateBoardCommand {
@@ -300,6 +313,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-025`。002-K 回归。后继 011 setGoal。
 - **版本：** `1`。Store / constraint 发明 / 标 011 ready 为 breaking。
 
+## CTR-ITEM-09-027 Goal closed types domain（011-B）
+
+`WO-ITEM-09-011-B` 冻结 `validateGoalClosedTypesV1`：闭集 `{ constraints, verification, budgetCeiling? }`。`GoalConstraint.summary` UTF-8 `1..1024`。`constraints` `0..32`。`algorithm` 只允许 `goal-v1`。`GoalBudgetCeiling` 维界同 AgentBudget leftover。不 persist。不调用 011-A。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/goal-closed-types.ts#validateGoalClosedTypesV1`。无 public export。
+- **输入 / 输出：** closed `{ constraints, verification, budgetCeiling? }` → frozen 同形。
+- **稳定错误：** `GOAL_CONSTRAINT_INVALID`、`GOAL_INVALID`、`GOAL_BUDGET_INVALID`。不发 `GOAL_VERIFICATION_FAILED` / `GOAL_BUDGET_EXHAUSTED`。
+- **Mock / 消费方：** focused `FX-ITEM-09-026`。011-A 回归。后继 011 setGoal。
+- **版本：** `1`。Store / outcome 并入 / 标 011 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -330,6 +353,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-024 | plan graph size domain（003-A） | closed `{ nodes, dependencies }` → frozen counts | `PLAN_TOO_LARGE`、`PLAN_INVALID` | focused `FX-ITEM-09-023`；后继 003 ingest | size `1` |
 | CTR-ITEM-09-025 | listNodes states filter domain（002-K） | closed `{ states }` → unique NodeState[] | `LIMIT_INVALID` | focused `FX-ITEM-09-024`；后继 002 list | states `1` |
 | CTR-ITEM-09-026 | Goal outcome domain（011-A） | closed `{ outcome }` → frozen outcome | `GOAL_INVALID` | focused `FX-ITEM-09-025`；后继 011 setGoal | outcome `1` |
+| CTR-ITEM-09-027 | Goal closed types domain（011-B） | closed `{ constraints, verification, budgetCeiling? }` | `GOAL_CONSTRAINT_INVALID`、`GOAL_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-026`；后继 011 setGoal | closed-types `1` |
 
 ## 3. DAG and failure algorithm
 
