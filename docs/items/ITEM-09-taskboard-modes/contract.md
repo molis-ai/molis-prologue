@@ -180,6 +180,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-013`。001-A 回归。后继 002 persist。
 - **版本：** `1`。Store / journal / fingerprint / 标 002 ready 为 breaking。
 
+## CTR-ITEM-09-015 Board TaskNodeDraft domain（002-B）
+
+`WO-ITEM-09-002-B` 冻结 `validateTaskNodeDraftV1`：闭集 `TaskNodeDraft` → 冻结 draft。不 persist。不发明 fingerprint tag。不调用 001-D / 002-A。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/node-draft.ts#validateTaskNodeDraftV1`。无 public export。
+- **输入 / 输出：** closed `{ clientNodeKey, kind, titleSummary, optional, inputResourceRefs, assigneeRef? }` → frozen draft。
+- **稳定错误：** `DEPENDENCY_INVALID`。不发 `BOARD_CYCLE` / `FAILURE_POLICY_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-014`。002-A 回归。后继 002 add-nodes。
+- **版本：** `1`。Store / journal / fingerprint / 标 002 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -198,6 +208,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-012 | P0 execution mode domain（001-C） | closed `{ mode }` → frozen `plan\|build` | `MODE_UNAVAILABLE` | focused `FX-ITEM-09-011`；后继 004 resolver | mode `1` |
 | CTR-ITEM-09-013 | DAG reducer domain（001-D） | closed `{ failurePolicy, nodes, dependencies }` → frozen boardState+nodes | `BOARD_CYCLE`、`DEPENDENCY_INVALID`、`FAILURE_POLICY_INVALID` | focused `FX-ITEM-09-012`；后继 002 service | dag `1` |
 | CTR-ITEM-09-014 | create command domain（002-A） | closed CreateBoardCommand → `revision=1` `boardState=created` | `FAILURE_POLICY_INVALID`、`DEPENDENCY_INVALID` | focused `FX-ITEM-09-013`；后继 002 persist | create `1` |
+| CTR-ITEM-09-015 | node draft domain（002-B） | closed TaskNodeDraft → frozen draft | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-014`；后继 002 add-nodes | draft `1` |
 
 ## 3. DAG and failure algorithm
 

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `prepareBoardCreateV1`。**不覆盖** Store、journal、001-D、Goal、Exit Plan、002 整页 |
 | 已完成前置 | `WO-ITEM-09-001-A` `done/accepted`。001-D 已验收但不调用。001 / 002 整页仍 blocked |
-| 直接后继 | 后继 002 persist / service 才写 journal。001 / 002 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-09-002-B`](./WO-ITEM-09-002-B.md) 领取 node draft。后继 persist / service 才写 journal。001 / 002 整页仍 blocked |
 | 迁移分类 | `适配复用` CreateBoardCommand + 必须调用 001-A；vendor copy=`0` |
 
 ## 0. Blockers

@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-agent",
+      "input": {
+        "clientNodeKey": "n1",
+        "kind": "agent",
+        "titleSummary": "Draft the next node",
+        "optional": false,
+        "inputResourceRefs": []
+      },
+      "expected": { "status": "ok", "kind": "agent" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "clientNodeKey": "n1",
+        "kind": "agent",
+        "titleSummary": "Draft the next node",
+        "optional": false,
+        "inputResourceRefs": [],
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "unknown-kind",
+      "input": {
+        "clientNodeKey": "n1",
+        "kind": "worker",
+        "titleSummary": "Draft the next node",
+        "optional": false,
+        "inputResourceRefs": []
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "empty-key",
+      "input": {
+        "clientNodeKey": "",
+        "kind": "agent",
+        "titleSummary": "Draft the next node",
+        "optional": false,
+        "inputResourceRefs": []
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "optional-number",
+      "input": {
+        "clientNodeKey": "n1",
+        "kind": "agent",
+        "titleSummary": "Draft the next node",
+        "optional": 1,
+        "inputResourceRefs": []
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    }
+  ]
+}
