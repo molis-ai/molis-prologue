@@ -260,6 +260,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-021`。002-H 回归。后继 cancel-board / persist。
 - **版本：** `1`。Store / journal / fingerprint / 标 002 ready 为 breaking。
 
+## CTR-ITEM-09-023 Board cancel-board command domain（002-J）
+
+`WO-ITEM-09-002-J` 冻结 `prepareBoardCancelBoardV1`：闭集 cancel-board 命令 → 冻结命令。不 persist。不发明 fingerprint tag。不调用 001-D / 002-I。不发 `NODE_TRANSITION_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/cancel-board.ts#prepareBoardCancelBoardV1`。无 public export。
+- **输入 / 输出：** closed `{ kind:"cancel-board", boardRef, expectedRevision, idempotencyKey, reasonCode }` → frozen 命令。
+- **稳定错误：** `DEPENDENCY_INVALID`。不发 `NODE_TRANSITION_INVALID` / `BOARD_CYCLE`。
+- **Mock / 消费方：** focused `FX-ITEM-09-022`。002-I 回归。后继 002 persist。
+- **版本：** `1`。Store / journal / fingerprint / 标 002 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -286,6 +296,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-020 | complete-node command domain（002-G） | closed complete-node 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-019`；后继 002 persist | complete-node `1` |
 | CTR-ITEM-09-021 | fail-node command domain（002-H） | closed fail-node 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-020`；后继 002 persist / cancel | fail-node `1` |
 | CTR-ITEM-09-022 | cancel-node command domain（002-I） | closed cancel-node 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-021`；后继 cancel-board / persist | cancel-node `1` |
+| CTR-ITEM-09-023 | cancel-board command domain（002-J） | closed cancel-board 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-022`；后继 002 persist | cancel-board `1` |
 
 ## 3. DAG and failure algorithm
 
