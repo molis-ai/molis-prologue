@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Domain `prepareUsageReceiptV1`：identity + `receiptDigest`。**不覆盖** repository、stored-record codec、terminal CAS、013 整页 |
 | 已完成前置 | `WO-ITEM-03-013-A` `done/accepted`。ITEM-02 `sha256Digest` / `canonicalExactRefBytes` accepted |
-| 直接后继 | 013 leftover：repository / decimal stored-record / terminal CAS。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
+| 直接后继 | [`WO-ITEM-03-013-C`](./WO-ITEM-03-013-C.md) decimal stored-record Domain。repository / terminal CAS 仍 leftover。013 / 010 / 012 整页仍 blocked。不得把它们标 ready |
 | 迁移分类 | `适配复用` 013 §4.2 identity + §4.5 receipt tag + 013-A cost；vendor copy=`0` |
 
 ## 0. Blockers

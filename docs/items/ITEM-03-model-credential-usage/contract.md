@@ -1417,10 +1417,22 @@ export interface UsageSummary {
 - **Surface：** `packages/sdk/src/model/domain/usage.ts#prepareUsageReceiptV1`。无 public export。
 - **输入 / 输出：** closed `{schemaVersion, tokenUsage, operationRef, attemptRef, terminalFingerprint, resolution:{ref,digest,modelRef,modelFingerprint,providerId}, recordedAtMs, clockFingerprint, pricing?}` → frozen `UsageReceiptV1`（含 §4.2 `ref` 与 §4.3 `receiptDigest`）。
 - **稳定错误：** 形状非法 = `MODEL_INPUT_INVALID`。cost unknown 不是错误。
-- **Mock / 消费方：** focused `FX-ITEM-03-044`。013-A 回归。后继 013 repository。不得当 ledger / settle 已通。
+- **Mock / 消费方：** focused `FX-ITEM-03-044`。013-A 回归。后继 [`013-C`](./work-orders/WO-ITEM-03-013-C.md) stored-record decimal / 013 repository。不得当 ledger / settle 已通。
 - **版本：** `1`。改 identity / receipt tag / 字段序 / Store / settle / 标 013 ready 为 breaking。
 
 `receiptDigest` FRAME 已从已列字段闭合，见 [`WO-ITEM-03-013-B`](./work-orders/WO-ITEM-03-013-B.md) §4.3：tag `prologue-model-usage-receipt-v1`；字段序取 013 §4.5；`canonicalCostBytes` 为 `UsageCostV1` 七槽；不含 `receiptDigest` 自身、HMAC、queryDigest、012 网络 digest。
+
+### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
+
+`WO-ITEM-03-013-C` 只拥有纯 Domain `encodeUsageCostStoredRecordV1` / `decodeUsageCostStoredRecordV1`。不写 Store，不 settle Attempt，不读 Clock / current Model。不发明 HMAC / queryDigest / list Port。
+
+- **Surface：** `packages/sdk/src/model/domain/usage.ts#encodeUsageCostStoredRecordV1`、`#decodeUsageCostStoredRecordV1`。无 public export。无 Port。
+- **输入 / 输出：** 活 `UsageCostV1`（estimated `amountMicros` 为 bigint）→ frozen `UsageCostStoredRecordV1`（estimated `amountMicros` 为 `/^(0|[1-9][0-9]{0,19})$/` 字符串）；durable stored → frozen `UsageCostV1`。unknown 的 `amountMicros` 恒 `null`。
+- **稳定错误：** encode 形状/关系非法 = `MODEL_INPUT_INVALID`。decode 畸形/非 canonical/关系漂移 = `STORAGE_CORRUPT`。cost unknown 不是错误。不得在本切片映射 `RECONCILIATION_REQUIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-03-045`。013-A / 013-B 回归。后继 013 repository。不得当 ledger / settle 已通。
+- **版本：** `1`。改 decimal grammar、unknown=`null`、错误分界、Store / settle / 标 013 ready 为 breaking。
+
+encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `"+1"` / `"1.0"` / `"1e2"` / 21 位 / bigint live graph normalize 成合法 bigint。不得占用 `FX-ITEM-03-008` / `044`。
 
 ### CTR-ITEM-03-018 Availability classify（014-A）
 
