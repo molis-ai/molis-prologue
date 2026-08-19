@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Attempt 记录加 `usageReceiptDigests`；`nextAttempt` 写入；copy/project 读回。**不覆盖** compile 产品、再包一层 CAS、查 013 store、004 / 011 整页 |
 | 已完成前置 | `WO-ITEM-04-004` / `WO-ITEM-04-004-AQ` / `WO-ITEM-04-004-AR` / `WO-ITEM-03-013-E` `done/accepted`。013 leftover 否决 `013-F`；terminal owner 是 ITEM-04 |
-| 直接后继 | 后继才查 013 store，或收口步 4 整条 terminal CAS。本页不冻那刀。004 / 011 / 013 整页仍 blocked 或保持既有 accepted。不得把它们标 ready。不要冻 HMAC / Port.list / Host execute / `011-A` / `012-K` / `013-F` |
+| 直接后继 | [`WO-ITEM-04-004-AT`](./WO-ITEM-04-004-AT.md) `ready / ready`：compile 后、现有单次 CAS 前，用注入 get 核对 stored `receiptDigest`。004 / 011 / 013 整页仍 blocked 或保持既有 accepted。不得把它们标 ready。不要冻 HMAC / Port.list / Host execute / `011-A` / `012-K` / `013-F` |
 | 迁移分类 | `适配复用` 已验收 004-AR command payload digest + Attempt copy；vendor copy=`0` |
 
 ## 0. Blockers

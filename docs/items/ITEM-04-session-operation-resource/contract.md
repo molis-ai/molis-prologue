@@ -1517,6 +1517,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-099 | settle-attempt Usage ref+digest 绑定（004-AQ） | 三键闭集 → 等长冻结 `{ schemaVersion:1, usageReceiptRefs, usageReceiptDigests }` | `OPERATION_INVALID` | focused `FX-ITEM-04-109` | `1`；改 settle 命令形 / 查 Store / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-100 | settleAttempt Usage 绑定接线（004-AR） | 七键 + optional `usageReceiptDigests` → 现有 settle receipt；空 refs 缺键或 `[]` 成功 | `OPERATION_INVALID` | focused `FX-ITEM-04-110` | `1`；查 Store / 改 Attempt 记录 / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-101 | Attempt 写入 usageReceiptDigests（004-AS） | settle 成功 → stored Attempt / snapshot / replayTerminal 等长 digest（含空）；Domain copy 缺键默认 `[]` | 非法形状走现有 Attempt copy 失败 | focused `FX-ITEM-04-111` | `1`；查 Store / 再包一层 CAS / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
+| CTR-ITEM-04-102 | settleAttempt 注入 get 核对 store digest（004-AT） | 缺 `usageReceipts` → 004-AS；绑 get 后 compile 成功才逐条 get，digest 逐字节相等才进现有 CAS | `OPERATION_INVALID`（Clock/commit=`0`）；factory 非法 = `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-04-112` | `1`；再包一层 CAS / import `model/**` / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking |
 | CTR-ITEM-04-070 | Session purge-preview digest（012-C） | 14 键闭集 → `{ schemaVersion:1, impactDigest }` | `SESSION_INVALID` | focused `FX-ITEM-04-080` | `1`；改 preimage / list/purge / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-071 | Session purge-preview TTL / stale（012-D） | `nowMs + 300000`；`now >= expires` → stale | `SESSION_INVALID`、`SESSION_PURGE_PREVIEW_STALE` | focused `FX-ITEM-04-081` | `1`；改 TTL / Date.now / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-072 | Session directory operation 分桶 / 计数（012-E） | 六字面 → 三桶；`states` → 三计数 | `SESSION_INVALID` | focused `FX-ITEM-04-082` | `1`；改分桶 / clamp overflow / 标 012-A ready 为 breaking |
@@ -2343,6 +2344,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** 本刀不新增错误码。非法 digest 形状走现有 Attempt copy 失败。
 - **Mock / 消费方：** focused `FX-ITEM-04-111`。不得当 013 store 已通 / 004 或 011 整页 ready。
 - **版本：** `1`。查 Store / 再包一层 CAS / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking。
+
+### CTR-ITEM-04-102 settleAttempt 注入 get 核对 store digest（004-AT）
+
+`WO-ITEM-04-004-AT` 冻 CAS 前只读核对：factory optional `usageReceipts:{get}`；compile 成功后对每个 `usage-receipt` ref 调注入 get，stored `receiptDigest` 必须与 compile 后 digest 逐字节相等。缺该键保持 004-AS。不是再包一层 CAS。禁止 import `model/**`。
+
+- **Surface：** `packages/sdk/src/session/application/operation-service.ts#createOperationApplicationService` optional `usageReceipts`；`settleAttempt` compile 后、现有 CAS 前只读核对。无 public export。无 Port 文件。
+- **输入 / 输出：** 缺 `usageReceipts` → 004-AS。绑 get 后空 refs 成功且 get=`0`；非空逐条 get，digest 相等才进现有 CAS。
+- **稳定错误：** 本刀新增 settle 路径仅 `OPERATION_INVALID`（Clock/commit=`0`）。factory 非法 `usageReceipts` = `RUNTIME_OPTIONS_INVALID`。不得泄漏 `USAGE_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-04-112`。测试注入 fake get。不得当 013 store 已接到产品 / 004 或 011 整页 ready。
+- **版本：** `1`。再包一层 CAS / import `model/**` / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking。
 
 ### CTR-ITEM-04-062 Product Function existing-attempt persist（004-AH）
 
