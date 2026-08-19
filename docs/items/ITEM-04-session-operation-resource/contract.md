@@ -2031,7 +2031,7 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 
 ### CTR-ITEM-04-097 Session directory list continuation Application（012-AE）
 
-`WO-ITEM-04-012-AE` 冻结 Application `bindSessionDirectoryListContinuationV1`。捕获 entries，listContinuation 必须调用 012-R，再对投影 items 去重。不得把投影喂回 012-V。cursor `queryDigest` 只原样绑定。无 nextCursor。不 HMAC。不调 Port.list。
+`WO-ITEM-04-012-AE` 已交付 Application `bindSessionDirectoryListContinuationV1`。捕获 entries，listContinuation 必须调用 012-R，再对投影 items 去重。不得把投影喂回 012-V。cursor `queryDigest` 只原样绑定。无 nextCursor。不 HMAC。不调 Port.list。
 
 - **Surface：** Application `bindSessionDirectoryListContinuationV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, entries}` → `{ listContinuation }`。`listContinuation({schemaVersion, query, cursor})` → `{schemaVersion, items}`。

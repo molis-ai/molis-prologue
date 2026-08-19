@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-04` / `ACT-ITEM-04-012` 切片 `04-012-AE` / `CTR-ITEM-04-097` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | Application `bindSessionDirectoryListContinuationV1`。**不覆盖** nextCursor / HMAC / Port.list / 012-A 整页 |
 | 已完成前置 | 012-R continuation Domain；012-AD 首页 Application 姿势 |
@@ -128,8 +128,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] listContinuation 调用 012-R 并对投影去重；与单独 012-R items 相等
-- [ ] 012-A / 012-B / 011 整页仍 blocked；无 HMAC / 自算 queryDigest
+- [x] listContinuation 调用 012-R 并对投影去重；与单独 012-R items 相等
+- [x] 012-A / 012-B / 011 整页仍 blocked；无 HMAC / 自算 queryDigest
+
+**最终验收：`ACCEPT`。** 独立复核 fresh explore：Blocker/P1=`0`。focused 8/8；012-R 回归 8/8；合计 16/16；allowlist tsc 0；`ARCHITECTURE_VALID`。不把投影喂回 012-V。012-A / 012-B / 011 整页仍 `incomplete/blocked`。
 
 ## 8. 失败与恢复
 
