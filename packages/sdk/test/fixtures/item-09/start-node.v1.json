@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-018",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-start",
+      "input": {
+        "kind": "start-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "start-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 1,
+        "attemptRef": { "kind": "attempt", "id": "a1", "revision": 1 }
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "kind": "start-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "start-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 1,
+        "attemptRef": { "kind": "attempt", "id": "a1", "revision": 1 },
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "unknown-kind",
+      "input": {
+        "kind": "complete-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "start-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 1,
+        "attemptRef": { "kind": "attempt", "id": "a1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "bad-attempt-kind",
+      "input": {
+        "kind": "start-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "start-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 1,
+        "attemptRef": { "kind": "task-node", "id": "a1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "zero-node-revision",
+      "input": {
+        "kind": "start-node",
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "start-1",
+        "nodeRef": { "kind": "task-node", "id": "n1", "revision": 1 },
+        "expectedNodeRevision": 0,
+        "attemptRef": { "kind": "attempt", "id": "a1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    }
+  ]
+}

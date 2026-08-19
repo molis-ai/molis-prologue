@@ -220,6 +220,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-017`。002-D 回归。后继 002 persist。
 - **版本：** `1`。Store / journal / fingerprint / 标 002 ready 为 breaking。
 
+## CTR-ITEM-09-019 Board start-node command domain（002-F）
+
+`WO-ITEM-09-002-F` 冻结 `prepareBoardStartNodeV1`：闭集 start-node 命令 → 冻结命令。不 persist。不发明 fingerprint tag。不调用 001-D / 002-E。不发 `NODE_TRANSITION_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/start-node.ts#prepareBoardStartNodeV1`。无 public export。
+- **输入 / 输出：** closed `{ kind:"start-node", boardRef, expectedRevision, idempotencyKey, nodeRef, expectedNodeRevision, attemptRef }` → frozen 命令。
+- **稳定错误：** `DEPENDENCY_INVALID`。不发 `NODE_TRANSITION_INVALID` / `BOARD_CYCLE`。
+- **Mock / 消费方：** focused `FX-ITEM-09-018`。002-E 回归。后继 002 persist。
+- **版本：** `1`。Store / journal / fingerprint / 标 002 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -242,6 +252,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-016 | dependency draft domain（002-C） | closed DependencyDraft → frozen 边 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-015`；后继 002 add-nodes | edge `1` |
 | CTR-ITEM-09-017 | add-nodes command domain（002-D） | closed add-nodes 命令 → frozen 命令 | `DEPENDENCY_INVALID`、`BOARD_CYCLE` | focused `FX-ITEM-09-016`；后继 002 persist | add-nodes `1` |
 | CTR-ITEM-09-018 | replace-dependencies command domain（002-E） | closed replace-dependencies 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-017`；后继 002 persist | replace-deps `1` |
+| CTR-ITEM-09-019 | start-node command domain（002-F） | closed start-node 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-018`；后继 002 persist | start-node `1` |
 
 ## 3. DAG and failure algorithm
 
