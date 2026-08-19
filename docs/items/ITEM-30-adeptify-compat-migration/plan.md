@@ -168,7 +168,7 @@ fixture 只能存相对 source ref、digest、schema、stable code 与有界 syn
 
 | Action | 单一产物 | 前置 / 退出门 |
 |---|---|---|
-| `ACT-ITEM-30-001` | snapshot + manifest schemas/validator + external evidence verifier | `CTR-ITEM-30-001`、`CTR-ITEM-30-002`、`CTR-ITEM-30-003`、`CTR-ITEM-30-004`、`CTR-ITEM-30-015`、`CTR-ITEM-30-016` 冻结；invalid/digest/authorization/write-scope tests 通过 |
+| `ACT-ITEM-30-001` | snapshot + manifest schemas/validator + external evidence verifier | `CTR-ITEM-30-001`、`CTR-ITEM-30-002`、`CTR-ITEM-30-003`、`CTR-ITEM-30-004`、`CTR-ITEM-30-015`、`CTR-ITEM-30-016` 冻结；invalid/digest/authorization/write-scope tests 通过。**001-A** 只关闭已捕获 surface/lock JSON 的 Domain 闭包（`CTR-ITEM-30-017`）；freezeSnapshot / live HEAD / 015/016 仍开，本 Action 整页不得 ready |
 | `ACT-ITEM-30-002` | current published/Host/migration + frozen Nexus + consumer callsite inventory | `ACT-ITEM-30-001`；`adeptify-sdk-surface-disposition.json` 与 `consumer-source-lock.json` exact digest；`CTR-ITEM-30-001`、`CTR-ITEM-30-002`、`CTR-ITEM-30-003`、`CTR-ITEM-30-004`；双基线 role 不混淆，5/442/289 exact surface 与 consumer callsite/target-set 均零 gap；ITEM-31 无 callsite 必须有逐 source/import/symbol negative receipt，ITEM-32 callsite/feature 必须产生 staged target gate |
 | `ACT-ITEM-30-003` | Nexus 248 exact feature disposition/index + family navigation manifest | `ACT-ITEM-30-002`；`CTR-ITEM-30-005`；pinned checklist 与 output ID/title/section/line/status/priority 集合严格相等且各出现一次；每个 non-drop 有真实 requirement/Item/CTR/BEH 与 mechanism，每个 drop 有负面证据，design gap=0；Context Source 指向 ITEM-32 exact set，UI-control 指向 ITEM-31 或有纯 UI/Shell negative evidence |
 | `ACT-ITEM-30-004` | vendor provenance Gate | `ACT-ITEM-30-003`；`CTR-ITEM-30-006`；每个 vendor entry 有 approved VENDOR ref；未批准 entry 零复制 |

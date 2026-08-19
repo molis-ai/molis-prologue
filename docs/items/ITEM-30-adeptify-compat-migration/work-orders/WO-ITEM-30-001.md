@@ -11,9 +11,9 @@
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
+**不可开始开发。** leftover ACT-001 仍捆着 freezeSnapshot、API Report 复算、external evidence verifier（CTR-015/016）与 live consumer HEAD。外国 blocker（Elsewhere lock `ebd723…` vs HEAD `3ddfb1…`、目标 revision 未确认、live Host、双写 cutover、WO-008～011 投影）未解除。
 
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+独立切片 [`WO-ITEM-30-001-A`](./WO-ITEM-30-001-A.md) 已验收已捕获 JSON 的 5/442/289 闭包 Domain 半边。**本页保持 `incomplete/blocked`，不得标 ready。** 不得把 002 / 015 / 016 整页标 ready。
 
 ## 1. 功能与目标
 

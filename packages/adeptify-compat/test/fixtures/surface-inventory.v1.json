@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-30-018",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "happy-live", "mutation": "none", "expected": { "status": "ok" } },
+    { "id": "extra-key", "mutation": "wrapper-git", "expected": { "status": "error", "code": "MIGRATION_ENTRY_INVALID" } },
+    { "id": "four-entrypoints", "mutation": "pop-entrypoint", "expected": { "status": "error", "code": "MIGRATION_EXPORT_UNCLASSIFIED" } },
+    { "id": "duplicate-symbol", "mutation": "duplicate-symbol", "expected": { "status": "error", "code": "MIGRATION_SURFACE_DUPLICATE" } },
+    { "id": "consumer-unmapped", "mutation": "add-tauri-invoke", "expected": { "status": "error", "code": "MIGRATION_CONSUMER_SYMBOL_UNMAPPED" } },
+    { "id": "role-mix", "mutation": "roles-consumer", "expected": { "status": "error", "code": "MIGRATION_SOURCE_ROLE_MISMATCH" } },
+    { "id": "revision-stale", "mutation": "stale-current", "expected": { "status": "error", "code": "MIGRATION_MANIFEST_STALE" } },
+    { "id": "drop-compat", "mutation": "drop-eligible", "expected": { "status": "error", "code": "MIGRATION_DISPOSITION_INVALID" } }
+  ]
+}
