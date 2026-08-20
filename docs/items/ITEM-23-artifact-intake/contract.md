@@ -129,7 +129,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 ### CTR-ITEM-23-015 Artifact snapshot ref 信封 domain（001-REF）
 
-`WO-ITEM-23-001-REF` 领取 leftover `validateArtifactSnapshotRefV1`：闭集 `{ typeRef, title, publication, ref }`。必须调用 CORE。`ref` leftover 钉 ExactRef `"artifact"`。不解 fields / persist / owner / contentRef。不发明 `ARTIFACT_REF_INVALID`。
+`WO-ITEM-23-001-REF` 冻结 `validateArtifactSnapshotRefV1`：闭集 `{ typeRef, title, publication, ref }`。必须调用 CORE。`ref` leftover 钉 ExactRef `"artifact"`。不解 fields / persist / owner / contentRef。不发明 `ARTIFACT_REF_INVALID`。
 
 - **Surface：** `packages/sdk/src/artifact/domain/snapshot-ref.ts#validateArtifactSnapshotRefV1`。无 public export。
 - **输入 / 输出：** closed `{ typeRef, title, publication, ref }` → frozen `{ typeRef, title, publication, ref }`。

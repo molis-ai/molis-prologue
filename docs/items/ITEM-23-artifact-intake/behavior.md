@@ -8,7 +8,7 @@ Artifact publication 为 `draft → published → archived`，只能由明确 mu
 
 `WO-ITEM-23-001-CORE` 只证明 snapshot 核心信封：必须调用 001-C。`typeRef` leftover 钉 ExactRef。`title` leftover 钉 identity。`fields` extra。不 persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-015`。
 
-`WO-ITEM-23-001-REF` 领取 leftover snapshot ref 信封：闭集 `{ typeRef, title, publication, ref }`。必须调用 CORE。`ref` leftover 钉 ExactRef `"artifact"`。`fields` / `contentRef` extra。不 persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-016`。
+`WO-ITEM-23-001-REF` 只证明 snapshot ref 信封：闭集 `{ typeRef, title, publication, ref }`。必须调用 CORE。`ref` leftover 钉 ExactRef `"artifact"`。`fields` / `contentRef` extra。不 persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-016`。
 
 ### BEH-ITEM-23-001 — happy path
 
