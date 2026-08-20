@@ -22,7 +22,7 @@ type UiObservationKind =
 type UiAction =
   | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" } // P1 Domain classifyUiPointerButtonV1({ button })；未知字面 UI_ACTION_INVALID
   | { kind: "key"; key: string; modifiers?: readonly string[] }
-  | { kind: "text"; textResourceRef: ResultResourceRef }
+  | { kind: "text"; textResourceRef: ResultResourceRef } // P0 Domain validateUiActionTextV1({ action })；非 text / 坏 ExactRef UI_ACTION_INVALID
   | { kind: "navigate"; url: string }
   | { kind: "wait"; condition: UiWaitCondition; timeoutMs: number };
 // P1 Domain classifyUiActionKindV1({ kind })；未知字面 UI_ACTION_INVALID。不读 point/url/condition。
@@ -152,6 +152,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_OBSERVATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-010`。001-A 回归。后继 observe bounds。
 - **版本：** `1`。bounds / observe / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-011 UI-control text action domain（001-TEXT）
+
+`WO-ITEM-31-001-TEXT` 冻结 `validateUiActionTextV1`：闭集 `{ action }`。必须调用 001-B。`textResourceRef` leftover 钉 `ExactRef<"result-resource">`。不解坐标。不 persist。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-text.ts#validateUiActionTextV1`。无 public export。
+- **输入 / 输出：** closed `{ action }` → frozen `{ kind:"text", textResourceRef }`。
+- **稳定错误：** `UI_ACTION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-011`。001-B 回归。后继 pointer/key/navigate/wait。
+- **版本：** `1`。坐标 / bounds / persist / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

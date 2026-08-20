@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-31-011",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-text",
+      "input": {
+        "action": {
+          "kind": "text",
+          "textResourceRef": { "kind": "result-resource", "id": "ui.text.1", "revision": 1 }
+        }
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "pointer-kind",
+      "input": {
+        "action": {
+          "kind": "pointer",
+          "textResourceRef": { "kind": "result-resource", "id": "ui.text.1", "revision": 1 }
+        }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "unknown-kind",
+      "input": {
+        "action": {
+          "kind": "token",
+          "textResourceRef": { "kind": "result-resource", "id": "ui.text.1", "revision": 1 }
+        }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-url",
+      "input": {
+        "action": {
+          "kind": "text",
+          "textResourceRef": { "kind": "result-resource", "id": "ui.text.1", "revision": 1 },
+          "url": "https://example.invalid"
+        }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "action": {
+          "kind": "text",
+          "textResourceRef": { "kind": "result-resource", "id": "", "revision": 1 }
+        }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "bad-ref-kind",
+      "input": {
+        "action": {
+          "kind": "text",
+          "textResourceRef": { "kind": "tool", "id": "ui.text.1", "revision": 1 }
+        }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "action": {
+          "kind": "text",
+          "textResourceRef": { "kind": "result-resource", "id": "ui.text.1", "revision": 1 }
+        },
+        "targetRef": { "kind": "ui-target", "id": "t1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    }
+  ]
+}

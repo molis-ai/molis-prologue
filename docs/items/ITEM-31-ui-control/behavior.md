@@ -8,6 +8,8 @@
 
 `WO-ITEM-31-001-KINDS` 只证明 `UiObserveInput.kinds` 数组：必须调用 001-A。空 / 重复 / extra / 未知字面为 `UI_OBSERVATION_INVALID`。不解 bounds。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-010`。
 
+`WO-ITEM-31-001-TEXT` 只证明 `UiAction` text 变体：必须调用 001-B。`textResourceRef` leftover 钉 `ExactRef<"result-resource">`。pointer / extra / 空 id 为 `UI_ACTION_INVALID`。不解坐标。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-011`。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |
