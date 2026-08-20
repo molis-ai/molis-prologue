@@ -238,6 +238,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-022`。001-SNAP 回归。不要冻 001 整页。
 - **版本：** `1`。Date / parentCheckpointRef / persist / Host / 独立 `{ createdAt }` / 整包喂 SNAP / 缺 createdAt 退回 SNAP / 调用 CREATE / leftover 钉 state / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-028 Checkpoint snapshot parentCheckpointRef 信封 domain（001-PARENT）
+
+`WO-ITEM-16-001-PARENT` 冻结 `validateCheckpointSnapshotParentV1`：闭集 TIME 七键 + `parentCheckpointRef`。必须抽出 TIME 七键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`state` extra。不解 Date / persist / Host / state 转移。不调用 SNAP / CREATE。不发明 `CHECKPOINT_PARENT_INVALID`。TIME 合法七键对本刀非法。缺 `parentCheckpointRef` 不得退回 TIME。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-parent.ts#validateCheckpointSnapshotParentV1`。无 public export。
+- **输入 / 输出：** closed 八键 → frozen 同八键。TIME 七键为 TIME frozen 成功值。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 TIME 原样码。本切片不发 `CHECKPOINT_PARENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-023`。001-TIME 回归。不要冻 001 整页。
+- **版本：** `1`。Date / persist / Host / leftover 钉 state / 独立 `{ parentCheckpointRef }` / 整包喂 TIME / 缺 parentCheckpointRef 退回 TIME / 抽出 SNAP / 调用 CREATE / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -323,7 +333,7 @@ interface CheckpointSnapshot {
   sessionRef: ExactRef<"session">; // leftover 钉同形；kind==="session"
   operationRef: ExactRef<"operation">; // leftover 钉同形；kind==="operation"
   rootRef: ExactRef<"authorized-root">; // leftover 钉同形；kind==="authorized-root"
-  parentCheckpointRef?: ExactRef<"checkpoint">;
+  parentCheckpointRef?: ExactRef<"checkpoint">; // leftover 钉闭集 { kind, id, revision }；kind==="checkpoint"；snapshot parent 信封 P0 Domain validateCheckpointSnapshotParentV1：闭集恰好 TIME 七键 + parentCheckpointRef。必须抽出 TIME 七键。禁止独立 { parentCheckpointRef }。禁止抽出 SNAP。缺 parentCheckpointRef 不得退回 TIME。禁止 leftover 钉 state
   manifestFingerprint?: string;
   coveredCount: number;
   excludedCount: number;

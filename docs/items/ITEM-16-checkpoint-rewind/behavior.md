@@ -32,6 +32,8 @@
 
 `WO-ITEM-16-001-TIME` 已验收 Checkpoint snapshot createdAt 信封：闭集 SNAP 六键 + `createdAt`。必须抽出 SNAP 六键。`createdAt` leftover 钉 identity。`parentCheckpointRef` / `state` extra。SNAP 合法六键对本刀非法。本刀合法七键对 SNAP 非法。缺 `createdAt` 不得退回 SNAP。不解 Date / persist / Host。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_TIME_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-022`。
 
+`WO-ITEM-16-001-PARENT` 设计闭合 Checkpoint snapshot parentCheckpointRef 信封：闭集 TIME 七键 + `parentCheckpointRef`。必须抽出 TIME 七键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`state` extra。TIME 合法七键对本刀非法。本刀合法八键对 TIME 非法。缺 `parentCheckpointRef` 不得退回 TIME。不解 Date / persist / Host / state 转移。不调用 SNAP / CREATE。不发明 `CHECKPOINT_PARENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-023`。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

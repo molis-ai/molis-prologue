@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateCheckpointSnapshotTimeV1`。**不覆盖** Date / parentCheckpointRef / state 转移 / persist / Host / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-SNAP` `done/accepted`。本刀必须调用 SNAP。不得把 `createdAt` 喂给 SNAP。**禁止**调用 CREATE / 001-D / PREVIEW / CONFIRM |
-| 直接后继 | leftover parentCheckpointRef ExactRef / state classify / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
+| 直接后继 | leftover snapshot parentCheckpointRef 信封已由 [`WO-ITEM-16-001-PARENT`](./WO-ITEM-16-001-PARENT.md) 领取。leftover state classify / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` 001-SNAP + identity leftover（STAMP / EXPIRE / 29-TIME 时间串纪律）；vendor copy=`0` |
 
 ## 0. Blockers
