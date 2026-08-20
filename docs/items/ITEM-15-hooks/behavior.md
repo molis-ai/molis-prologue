@@ -16,6 +16,8 @@ Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability i
 
 `WO-ITEM-15-001-F` 已验收 Domain registration `state`：`active|disabled|tombstoned`。未知字面为 `HOOK_OUTPUT_INVALID`。bus / persist 仍归 001 整页。
 
+`WO-ITEM-15-001-G` 只证明 HookDefinition `events` unique P0 数组。空 / extra / 重复发 `HOOK_OUTPUT_INVALID`。P1 发 `HOOK_EVENT_UNSUPPORTED`。不调 001-A。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-15-017`。
+
 ## BEH-ITEM-15-003 Cancel 与 timeout
 
 Given pre Hook timeout 或 Operation cancel，Then中止剩余 pre chain并且目标 Tool 不执行。Given post Hook timeout，Then原 Tool terminal receipt 保持，另记 Hook failure。

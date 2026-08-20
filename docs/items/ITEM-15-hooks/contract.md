@@ -456,3 +456,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-016`。后继 001 registry。
 - **版本：** `1`。bus/persist/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-15-021 Hook events 数组 domain（001-G）
+
+`WO-ITEM-15-001-G` 冻结 `validateHookEventsV1`：闭集 `{ events }` → unique P0 event 数组。不调 001-A。不 persist。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-events.ts#validateHookEventsV1`。无 public export。
+- **输入 / 输出：** closed `{ events }` → frozen unique P0 event[]。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`。
+- **Mock / 消费方：** focused `FX-ITEM-15-017`。001-F 回归。后继 HookDefinition。不要冻 001 整页。
+- **版本：** `1`。bus / persist / 标 001 ready 为 breaking。

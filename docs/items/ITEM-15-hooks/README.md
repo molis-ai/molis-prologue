@@ -21,6 +21,7 @@
 | 1D | [WO-ITEM-15-001-D](./work-orders/WO-ITEM-15-001-D.md) | `ready` | `done` |
 | 1E | [WO-ITEM-15-001-E](./work-orders/WO-ITEM-15-001-E.md) | `ready` | `done` |
 | 1F | [WO-ITEM-15-001-F](./work-orders/WO-ITEM-15-001-F.md) | `ready` | `done` |
+| 1G | [WO-ITEM-15-001-G](./work-orders/WO-ITEM-15-001-G.md) | `ready` | `done` |
 | 2 | [WO-ITEM-15-002](./work-orders/WO-ITEM-15-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-15-003](./work-orders/WO-ITEM-15-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-15-004](./work-orders/WO-ITEM-15-004.md) | `incomplete` | `blocked` |
@@ -50,3 +51,5 @@
 `WO-ITEM-15-001-E` 已 `ready / done / accepted`：纯 Domain `classifyHookRetrySafetyV1`（`pure|idempotent_by_delivery_key|non_idempotent`）。focused 8/8，001-D 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-15-015`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-15-001-F` 已 `ready / done / accepted`：纯 Domain `classifyHookRegistrationStateV1`（`active|disabled|tombstoned`）。focused 8/8，001-E 回归 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-15-016`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-15-001-G` 已 `ready / done / accepted`：Domain `validateHookEventsV1`。闭集 `{ events }` unique P0 数组。空 / extra / 重复发 `HOOK_OUTPUT_INVALID`。P1 发 `HOOK_EVENT_UNSUPPORTED`。不调 001-A。不 persist。focused 8/8，001-F 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-017` / `CTR-ITEM-15-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
