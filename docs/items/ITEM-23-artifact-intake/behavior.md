@@ -12,7 +12,7 @@ Artifact publication 为 `draft → published → archived`，只能由明确 mu
 
 `WO-ITEM-23-001-OWNER` 只证明 snapshot owner 信封：闭集 `{ typeRef, title, publication, ref, owner }`。必须抽出 REF 四键。不得把 owner 喂给 REF。REF 合法四键缺 owner 为 `ARTIFACT_SCHEMA_INVALID`。`owner` leftover 钉 identity。`fields` / `contentRef` extra。不 persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-017`。
 
-`WO-ITEM-23-001-INTENT` 已 `ready / ready`：mutation intent 核心信封。闭集 `{ ref, artifactRef, expectedRevision }`。`ref` leftover 钉 ExactRef `"artifact-mutation-intent"`。`artifactRef` leftover 钉 ExactRef `"artifact"`。`expectedRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `expiresAt` extra。不解 digest / persist。不调用 OWNER。不发明 `ARTIFACT_INTENT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-018`。
+`WO-ITEM-23-001-INTENT` 已验收 mutation intent 核心信封：闭集 `{ ref, artifactRef, expectedRevision }`。`ref` leftover 钉 ExactRef `"artifact-mutation-intent"`。`artifactRef` leftover 钉 ExactRef `"artifact"`。`expectedRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `expiresAt` extra。不解 digest / persist。不调用 OWNER。不发明 `ARTIFACT_INTENT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-018`。
 
 ### BEH-ITEM-23-001 — happy path
 

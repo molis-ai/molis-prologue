@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-23` / `ACT-ITEM-23-001` 切片 `23-001-INTENT` / `CTR-ITEM-23-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + OWNER 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | Domain `validateArtifactMutationIntentCoreV1`。**不覆盖** mutationHash / previewRef / policyRevision / expiresAt / persist / 转移表 / fields / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-23-001-OWNER` `done/accepted`。本刀 **禁止** 调用 OWNER / REF / CORE / 001-C（mutation intent 不是 snapshot）。不调用 type registry |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 OWNER / REF / CORE / 001-C / digest；不发明 `ARTIFACT_INTENT_INVALID`；不解 mutationHash；`expectedRevision` 保持 string
-- [ ] legal-min 合法；extra hash/expires/root；missing-ref / missing-revision / wrong-kind / empty-id 为 `ARTIFACT_SCHEMA_INVALID`
-- [ ] 不改 OWNER / REF / CORE / 001-C 产品；23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 OWNER / REF / CORE / 001-C / digest；不发明 `ARTIFACT_INTENT_INVALID`；不解 mutationHash；`expectedRevision` 保持 string
+- [x] legal-min 合法；extra hash/expires/root；missing-ref / missing-revision / wrong-kind / empty-id 为 `ARTIFACT_SCHEMA_INVALID`
+- [x] 不改 OWNER / REF / CORE / 001-C 产品；23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
