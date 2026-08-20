@@ -30,6 +30,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-EXEC` 只证明 execution 信封。必须调用 001-A / 001-B / 001-INLINE。finite `totalSteps` 必须等于 `steps.length`。不解码 step 成员。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-20-024`。
 
+`WO-ITEM-20-001-CAP` 只证明 finite step `capabilityRef` 四 kind ExactRef。未知 kind / extra / 空 id 为 `SKILL_INVALID_MANIFEST`。不解 step id。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-20-025`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

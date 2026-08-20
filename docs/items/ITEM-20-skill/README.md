@@ -28,6 +28,7 @@
 | 1K | [WO-ITEM-20-001-K](./work-orders/WO-ITEM-20-001-K.md) | `ready` | `done` |
 | 1INLINE | [WO-ITEM-20-001-INLINE](./work-orders/WO-ITEM-20-001-INLINE.md) | `ready` | `done` |
 | 1EXEC | [WO-ITEM-20-001-EXEC](./work-orders/WO-ITEM-20-001-EXEC.md) | `ready` | `done` |
+| 1CAP | [WO-ITEM-20-001-CAP](./work-orders/WO-ITEM-20-001-CAP.md) | `ready` | `done` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -70,3 +71,5 @@
 `WO-ITEM-20-001-INLINE` 已 `ready / done / accepted`：Domain `validateSkillInlineForkContentV1`。必须调用 001-B。`contentRef` leftover 钉 `ExactRef<"result-resource">`。不解 DAG / 正文。focused 8/8，001-B 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-023` / `CTR-ITEM-20-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-20-001-EXEC` 已 `ready / done / accepted`：Domain `validateSkillExecutionV1`。必须调用 001-A / 001-B / 001-INLINE。finite leftover 钉 `totalSteps===steps.length`，不解码成员。focused 8/8，INLINE 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-024` / `CTR-ITEM-20-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-20-001-CAP` 已 `ready / done / accepted`：Domain `validateFiniteStepCapabilityRefV1`。四 kind ExactRef。不解 step id。focused 8/8，EXEC 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-025` / `CTR-ITEM-20-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。

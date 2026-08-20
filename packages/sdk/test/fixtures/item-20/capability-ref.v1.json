@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-025",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-tool",
+      "input": {
+        "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 }
+      },
+      "expected": { "status": "ok", "kind": "tool" }
+    },
+    {
+      "id": "legal-mcp",
+      "input": {
+        "capabilityRef": { "kind": "mcp-tool", "id": "mcp.search", "revision": 1 }
+      },
+      "expected": { "status": "ok", "kind": "mcp-tool" }
+    },
+    {
+      "id": "unknown-kind",
+      "input": {
+        "capabilityRef": { "kind": "skill", "id": "tool.read", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 },
+        "id": "step.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "capabilityRef": { "kind": "tool", "id": "", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}

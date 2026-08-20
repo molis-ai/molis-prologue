@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillExecutionV1`。**不覆盖** DAG 成员 / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-INLINE` `done/accepted`。本刀必须调用 001-A / 001-B / 001-INLINE |
-| 直接后继 | leftover DAG 成员 / persist-intent 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-20-001-CAP`](./WO-ITEM-20-001-CAP.md) 领取 capabilityRef。leftover step id 文法 / persist-intent 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-A/B/INLINE 组合成 execution 信封；vendor copy=`0` |
 
 ## 0. Blockers

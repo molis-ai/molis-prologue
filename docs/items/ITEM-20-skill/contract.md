@@ -633,3 +633,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-024`。001-INLINE 回归。不要冻 001 整页。
 - **版本：** `1`。step id 文法 / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-027 Finite step capabilityRef domain（001-CAP）
+
+`WO-ITEM-20-001-CAP` 冻结 `validateFiniteStepCapabilityRefV1`：闭集 `{ capabilityRef }`。四 kind ExactRef。不解 step id。不 persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/capability-ref.ts#validateFiniteStepCapabilityRefV1`。无 public export。
+- **输入 / 输出：** closed `{ capabilityRef }` → frozen ExactRef 四 kind。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-025`。001-EXEC 回归。不要冻 001 整页。
+- **版本：** `1`。step id 文法 / persist / 标 001 ready 为 breaking。
