@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-SNAP` / `CTR-ITEM-20-046` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + STATUS 12/12 + HEAD 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillSnapshotEnvelopeV1`。**不覆盖** persist / fingerprint digest / timeout 数值界 / secrets 数组 / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-STATUS` / `WO-ITEM-20-001-HEAD` `done/accepted`。本刀必须调用 STATUS / HEAD。不得把 `manifest` 喂给 STATUS。不得把 STATUS 五键喂给 HEAD。**禁止**调用 META / PACK / UPDATE / REWRITE / 001-G |
@@ -146,10 +147,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 STATUS / HEAD；抽出子集，不整包喂；不 persist / digest；不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`；不调 PACK / 001-G
-- [ ] legal-min 合法；extra hash/source/nested/root；missing-manifest / missing-ref / empty-version 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 STATUS / HEAD / PACK 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 STATUS / HEAD；抽出子集，不整包喂；不 persist / digest；不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`；不调 PACK / 001-G
+- [x] legal-min 合法；extra hash/source/nested/root；missing-manifest / missing-ref / empty-version 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 STATUS / HEAD / PACK 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

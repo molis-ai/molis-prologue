@@ -47,7 +47,7 @@
 | 1PACK | [WO-ITEM-20-001-PACK](./work-orders/WO-ITEM-20-001-PACK.md) | `ready` | `done` |
 | 1REWRITE | [WO-ITEM-20-001-REWRITE](./work-orders/WO-ITEM-20-001-REWRITE.md) | `ready` | `done` |
 | 1STATUS | [WO-ITEM-20-001-STATUS](./work-orders/WO-ITEM-20-001-STATUS.md) | `ready` | `done` |
-| 1SNAP | [WO-ITEM-20-001-SNAP](./work-orders/WO-ITEM-20-001-SNAP.md) | `ready` | `ready` |
+| 1SNAP | [WO-ITEM-20-001-SNAP](./work-orders/WO-ITEM-20-001-SNAP.md) | `ready` | `done` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -129,4 +129,4 @@
 
 `WO-ITEM-20-001-STATUS` 已 `ready / done / accepted`：Domain `validateSkillSnapshotStatusV1`。闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion }`。必须抽出 `{ state }` 调用 001-G。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"skill"`。`registryRevision` leftover 钉正整数非 `-0`。`semanticVersion` leftover 钉 identity。`manifest` / hashes extra。不解 persist / fingerprint digest。不调用 HEAD / PACK / UPDATE / META。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。focused 12/12，001-G 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-043` / `CTR-ITEM-20-045`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
 
-`WO-ITEM-20-001-SNAP` 已 `ready / ready`：Domain `validateSkillSnapshotEnvelopeV1`。闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion, manifest }`。必须抽出 STATUS 五键与 HEAD 七键。不得把 manifest 喂给 STATUS。不得把 STATUS 五键喂给 HEAD。hashes extra。不解 persist / fingerprint digest。不调用 PACK / 001-G。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。fixture `FX-ITEM-20-044` / `CTR-ITEM-20-046`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
+`WO-ITEM-20-001-SNAP` 已 `ready / done / accepted`：Domain `validateSkillSnapshotEnvelopeV1`。闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion, manifest }`。必须抽出 STATUS 五键与 HEAD 七键。不得把 manifest 喂给 STATUS。不得把 STATUS 五键喂给 HEAD。hashes extra。不解 persist / fingerprint digest。不调用 PACK / 001-G。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。focused 12/12，001-STATUS 回归 12/12，001-HEAD 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-044` / `CTR-ITEM-20-046`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
