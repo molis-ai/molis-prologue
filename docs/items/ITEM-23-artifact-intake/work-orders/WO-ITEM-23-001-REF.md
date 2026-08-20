@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | Domain `validateArtifactSnapshotRefV1`。**不覆盖** 转移表 / fields / persist / owner / contentRef / 独立 `{ ref }` / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-23-001-CORE` `done/accepted`。本刀必须调用 CORE。不得把 `ref` 喂给 CORE。不调用 type registry |
-| 直接后继 | leftover 转移表 / fields schema / persist / owner / contentRef 仍开。001-A / 001-B 整页仍 blocked。不得把 23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 标 ready |
+| 直接后继 | [`WO-ITEM-23-001-OWNER`](./WO-ITEM-23-001-OWNER.md) 领取 leftover snapshot owner 信封。leftover 转移表 / fields schema / persist / contentRef 仍开。001-A / 001-B 整页仍 blocked。不得把 23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 标 ready |
 | 迁移分类 | `适配复用` 001-CORE + ExactRef leftover；vendor copy=`0` |
 
 ## 0. Blockers

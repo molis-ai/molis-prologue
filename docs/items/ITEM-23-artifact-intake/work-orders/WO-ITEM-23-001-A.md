@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。独立切片 [`WO-ITEM-23-001-C`](./WO-ITEM-23-001-C.md) 已验收 leftover **publication 三字面 Domain** 半边。独立切片 [`WO-ITEM-23-001-CORE`](./WO-ITEM-23-001-CORE.md) 已验收 leftover **snapshot 核心信封 Domain** 半边（必须调用 001-C；不解转移 / fields / persist / 001-A 整页）。独立切片 [`WO-ITEM-23-001-REF`](./WO-ITEM-23-001-REF.md) 已验收 leftover **snapshot ref 信封 Domain** 半边（必须调用 CORE；不解转移 / fields / persist / owner / contentRef / 001-A 整页）。**本页仍 `incomplete/blocked`，不得标 ready。** leftover：转移表 / fields schema / persist。10-002 / 08-004 / 20-001 / 31-001 不得借本页标 ready。
+**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。独立切片 [`WO-ITEM-23-001-C`](./WO-ITEM-23-001-C.md) 已验收 leftover **publication 三字面 Domain** 半边。独立切片 [`WO-ITEM-23-001-CORE`](./WO-ITEM-23-001-CORE.md) 已验收 leftover **snapshot 核心信封 Domain** 半边（必须调用 001-C；不解转移 / fields / persist / 001-A 整页）。独立切片 [`WO-ITEM-23-001-REF`](./WO-ITEM-23-001-REF.md) 已验收 leftover **snapshot ref 信封 Domain** 半边（必须调用 CORE；不解转移 / fields / persist / owner / contentRef / 001-A 整页）。独立切片 [`WO-ITEM-23-001-OWNER`](./WO-ITEM-23-001-OWNER.md) 已设计 `ready/ready` leftover **snapshot owner 信封 Domain** 半边（闭集恰好 `{ typeRef, title, publication, ref, owner }`；必须抽出 REF 四键；不解转移 / fields / persist / contentRef / 独立 `{ owner }` / 001-A 整页）。**本页仍 `incomplete/blocked`，不得标 ready。** leftover：转移表 / fields schema / persist / contentRef。10-002 / 08-004 / 20-001 / 31-001 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
