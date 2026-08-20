@@ -15,7 +15,7 @@ interface DataSourceDefinition {
   credentialRef?: OpaqueCredentialRef;
   enabled: boolean; // leftover 钉 typeof boolean；P1 Domain validateDataSourceDefinitionCoreV1
   limits: QueryLimits;
-  policyProfileRef: ExactRef<"permission-snapshot">;
+  policyProfileRef: ExactRef<"permission-snapshot">; // leftover 钉闭集 { kind, id, revision }；kind==="permission-snapshot"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；definition policy 信封 P1 Domain validateDataSourceDefinitionPolicyV1。必须抽出 CORE 三键调用 validateDataSourceDefinitionCoreV1，不得把 policyProfileRef 喂给 CORE
 }
 
 interface ParameterizedQuery {
@@ -166,6 +166,16 @@ Public facade SemVer、driver protocol、dialect capability schema、schema snap
 - **稳定错误：** `DATA_SOURCE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-28-009`。不要冻 001 整页。
 - **版本：** `1`。QueryLimits 数值界 / persist / 调用 001-A/B classify / 标 001 整页 ready 为 breaking。
+
+## CTR-ITEM-28-016 DataSource definition policy 信封 domain（001-POLICY）
+
+`WO-ITEM-28-001-POLICY` 冻结 `validateDataSourceDefinitionPolicyV1`：闭集 `{ id, enabled, driverRef, policyProfileRef }`。必须抽出 CORE 三键。`policyProfileRef` leftover 钉 ExactRef `"permission-snapshot"`。不解 QueryLimits / connectionRef / persist。不发明 `DATA_SOURCE_POLICY_INVALID`。
+
+- **Surface：** `packages/sdk/src/data-source/domain/definition-policy.ts#validateDataSourceDefinitionPolicyV1`。无 public export。
+- **输入 / 输出：** closed `{ id, enabled, driverRef, policyProfileRef }` → frozen 同四键。
+- **稳定错误：** `DATA_SOURCE_INVALID`。本切片不发 `DATA_SOURCE_POLICY_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-28-010`。001-CORE 回归。不要冻 001 整页。
+- **版本：** `1`。QueryLimits 数值界 / connectionRef / persist / 独立 `{ policyProfileRef }` / 整包喂 CORE / 标 001 ready 为 breaking。
 
 ## 4. Invariants
 

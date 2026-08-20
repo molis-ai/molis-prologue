@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P1` / `M6` |
 | 覆盖 | Domain `validateDataSourceDefinitionCoreV1`。**不覆盖** QueryLimits 数值界 / persist / 001-A/B classify / 001 整页 |
 | 已完成前置 | `WO-ITEM-28-001-A` / `001-B` `done/accepted`。本刀 **禁止** 调用它们。无产品函数前置 |
-| 直接后继 | leftover `connectionRef` / `credentialRef` / `limits` / `policyProfileRef` / persist 仍开。001 整页仍 blocked |
+| 直接后继 | leftover definition policy 由 [`WO-ITEM-28-001-POLICY`](./WO-ITEM-28-001-POLICY.md) 领取。leftover `connectionRef` / `credentialRef` / `limits` / persist 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` identity leftover + ExactRef leftover + boolean leftover；vendor copy=`0` |
 
 ## 0. Blockers

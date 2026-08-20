@@ -8,6 +8,8 @@
 
 `WO-ITEM-28-001-CORE` 已验收 definition 核心信封：闭集 `{ id, enabled, driverRef }`。`id` leftover 钉 identity。`enabled` leftover 钉 boolean。`driverRef` leftover 钉 ExactRef data-source-driver。`limits` / `connectionRef` extra。不解 QueryLimits 数值界。不 persist。不调用 001-A / 001-B classify。不得把 001 整页标 ready。fixture `FX-ITEM-28-009`。
 
+`WO-ITEM-28-001-POLICY` 只证明 definition policy 信封：闭集 `{ id, enabled, driverRef, policyProfileRef }`。必须抽出 CORE 三键调用 `validateDataSourceDefinitionCoreV1`。不得把 `policyProfileRef` 喂给 CORE。CORE 合法三键缺 `policyProfileRef` 为 `DATA_SOURCE_INVALID`。`policyProfileRef` leftover 钉 ExactRef `"permission-snapshot"`。`limits` / `connectionRef` / `credentialRef` extra。不解 QueryLimits 数值界 / persist。不发明 `DATA_SOURCE_POLICY_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-28-010`。
+
 DataSource lifecycle：`registered → ready | disabled | degraded | unavailable`；每次 health/capability resolution 产生 receipt，不直接改历史 query。Read Query 与 Mutation 分别复用 Operation/Attempt/Effect；schema refresh 只创建新 exact revision。
 
 ### BEH-ITEM-28-001 — 正常 inspect/query

@@ -13,7 +13,7 @@
 
 **不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 registry、driver attachment 与转移表。
 
-独立切片 [`WO-ITEM-28-001-A`](./WO-ITEM-28-001-A.md) 已验收 DataSource `state` 的 `registered|disabled|ready|degraded|unavailable`。独立切片 [`WO-ITEM-28-001-B`](./WO-ITEM-28-001-B.md) 已验收 statement `kind` 的 `read|mutation|unknown`。独立切片 [`WO-ITEM-28-001-CORE`](./WO-ITEM-28-001-CORE.md) 已验收 leftover **definition 核心信封 Domain** 半边（闭集 `{ id, enabled, driverRef }`；不解 QueryLimits 数值界 / persist / 001 整页）。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 08-004 / 20-001 / 31-001 / 23-001-A / 23-001-B 不得借本页标 ready。
+独立切片 [`WO-ITEM-28-001-A`](./WO-ITEM-28-001-A.md) 已验收 DataSource `state` 的 `registered|disabled|ready|degraded|unavailable`。独立切片 [`WO-ITEM-28-001-B`](./WO-ITEM-28-001-B.md) 已验收 statement `kind` 的 `read|mutation|unknown`。独立切片 [`WO-ITEM-28-001-CORE`](./WO-ITEM-28-001-CORE.md) 已验收 leftover **definition 核心信封 Domain** 半边（闭集 `{ id, enabled, driverRef }`；不解 QueryLimits 数值界 / persist / 001 整页）。独立切片 [`WO-ITEM-28-001-POLICY`](./WO-ITEM-28-001-POLICY.md) 已 `ready/ready` leftover **definition policy 信封 Domain** 半边（必须调用 CORE；`policyProfileRef` leftover 钉 ExactRef；不解 QueryLimits / connectionRef / persist / 001 整页）。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 08-004 / 20-001 / 31-001 / 23-001-A / 23-001-B 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
