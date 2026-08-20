@@ -24,6 +24,8 @@
 
 `WO-ITEM-16-001-CREATE` 已验收 create 输入信封：闭集 `{ sessionRef, operationRef, rootRef, reason, expectedSessionRevision, idempotencyKey }`。必须抽出 `{ reason }` 调用 001-D。不得把 refs / revision / key 喂给 001-D。001-D 合法 `{ reason }` 缺五键为 `CHECKPOINT_INPUT_INVALID`。三枚 ExactRef leftover。`expectedSessionRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`targetRefs` extra。不解 persist / Host / digest。不调用 001-E～K。不发明 `CHECKPOINT_CREATE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-018`。
 
+`WO-ITEM-16-001-PREVIEW` 设计闭合 rewind preview 输入信封：闭集 `{ sessionRef, targetCheckpointRef, expectedSessionRevision, conflictPolicy, idempotencyKey }`。两枚 ExactRef leftover。`expectedSessionRevision` leftover 钉正整数非 `-0`。`conflictPolicy` leftover 钉字面 `"fail"`。`idempotencyKey` leftover 钉 identity。CREATE 合法六键对本刀非法。本刀合法五键对 CREATE 非法。不解 persist / Host / digest。不调用 CREATE / 001-D。不发明 `REWIND_PREVIEW_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-019`。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

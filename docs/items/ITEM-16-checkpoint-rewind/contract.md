@@ -23,11 +23,11 @@ CheckpointSnapshot 包含 exact checkpoint ref、Session/root refs、manifest fi
 ## CTR-ITEM-16-003 Rewind preview 输入/输出
 
     interface PreviewRewindInput {
-      sessionRef: ExactRef<"session">;
-      targetCheckpointRef: ExactRef<"checkpoint">;
-      expectedSessionRevision: number;
-      conflictPolicy: "fail";
-      idempotencyKey: string;
+      sessionRef: ExactRef<"session">; // leftover 钉闭集 { kind, id, revision }；kind==="session"；rewind preview 信封 P0 Domain validatePreviewRewindInputV1：闭集恰好 { sessionRef, targetCheckpointRef, expectedSessionRevision, conflictPolicy, idempotencyKey }。禁止独立 { sessionRef }。禁止调用 CREATE/001-D
+      targetCheckpointRef: ExactRef<"checkpoint">; // leftover 钉闭集 { kind, id, revision }；kind==="checkpoint"
+      expectedSessionRevision: number; // leftover 钉整数 1..2147483647 非 -0；字符串 "1" 非法
+      conflictPolicy: "fail"; // leftover 钉字面 "fail"；force / 未知字面 REWIND_INPUT_INVALID。不另建 classify
+      idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
     }
 
 输出 RewindProposal，列出 create/update/delete/unchanged/conflict/excluded 的安全计数和每项 opaque ref，附 expected current fingerprints。P0 conflictPolicy 固定 fail，不提供 force 覆盖。
@@ -197,6 +197,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 001-D 原样码。本切片不发 `CHECKPOINT_CREATE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-018`。001-D 回归。不要冻 001 整页。
 - **版本：** `1`。persist / Host / leftover 钉 targetRefs / 独立 `{ reason }` / 整包喂 001-D / 调用 001-E / 标 001 ready 为 breaking。
+
+### CTR-ITEM-16-024 Rewind preview 输入信封 domain（001-PREVIEW）
+
+`WO-ITEM-16-001-PREVIEW` 冻结 `validatePreviewRewindInputV1`：闭集 `{ sessionRef, targetCheckpointRef, expectedSessionRevision, conflictPolicy, idempotencyKey }`。`sessionRef` leftover 钉 ExactRef `"session"`。`targetCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`expectedSessionRevision` leftover 钉正整数非 `-0`。`conflictPolicy` leftover 钉字面 `"fail"`。`idempotencyKey` leftover 钉 identity。不解 persist / Host / digest。不调用 CREATE / 001-D。不发明 `REWIND_PREVIEW_INVALID`。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/preview-input.ts#validatePreviewRewindInputV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen 同五键。
+- **稳定错误：** `REWIND_INPUT_INVALID`。本切片不发 `REWIND_PREVIEW_INVALID` / `CHECKPOINT_PREVIEW_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-019`。001-CREATE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / Host / leftover 钉 force / 独立 `{ sessionRef }` / 调用 CREATE / 另建 classify / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 
