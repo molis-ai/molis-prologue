@@ -20,7 +20,7 @@
 
 `WO-ITEM-21-001-CONFIG` 只证明 process-local config 信封：闭集 `{ name, enabled, limits, toolPolicy, transport }`。必须抽出 CORE 四键调用 `validateMcpServerConfigCoreV1`。必须抽出 `{ transport }` 调用 `validateMcpProcessLocalTransportV1`。不得把 `transport` 喂给 CORE。CORE 合法四键缺 `transport` 为 `MCP_INVALID_CONFIG`。LOCAL 合法一键缺 CORE 为 `MCP_INVALID_CONFIG`。`authRef` / `protocolRevisions` / `autoAllow` extra。不解 autoAllow 数组 / protocolRevisions 数组 / snapshot / persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-018`。
 
-`WO-ITEM-21-001-TOOL` 只证明 Tool snapshot 核心信封：闭集 `{ ref, serverRef, remoteName }`。`ref` leftover 钉 ExactRef `"tool"`。`serverRef` leftover 钉 ExactRef `"mcp-server"`。`remoteName` leftover 钉 identity。`inputSchema` / `schemaFingerprint` extra。不解 schemaFingerprint 公式 / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-019`。
+`WO-ITEM-21-001-TOOL` 已验收 Tool snapshot 核心信封：闭集 `{ ref, serverRef, remoteName }`。`ref` leftover 钉 ExactRef `"tool"`。`serverRef` leftover 钉 ExactRef `"mcp-server"`。`remoteName` leftover 钉 identity。`inputSchema` / `schemaFingerprint` extra。不解 schemaFingerprint 公式 / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-019`。
 
 ### BEH-ITEM-21-001 — happy path
 

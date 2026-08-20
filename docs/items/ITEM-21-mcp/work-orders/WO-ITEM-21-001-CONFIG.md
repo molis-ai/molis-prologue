@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMcpProcessLocalConfigV1`。**不覆盖** autoAllow / protocolRevisions / authRef / argv / fingerprint / snapshot / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-21-001-CORE` / `WO-ITEM-21-001-LOCAL` `done/accepted`。本刀必须调用 CORE / LOCAL。不得把 `transport` 喂给 CORE。不得把 CORE 四键喂给 LOCAL。不调用 001-C / 001-D / 001-E / 001-F / 001-G 产品 |
-| 直接后继 | leftover Tool snapshot 核心由 [`WO-ITEM-21-001-TOOL`](./WO-ITEM-21-001-TOOL.md) 领取。leftover autoAllow 数组 / stdio argv / http `OpaqueEndpointRef` / fingerprint / snapshot identity / protocolRevisions 数组仍开。001-A / 001-B 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover Tool snapshot 核心已由 [`WO-ITEM-21-001-TOOL`](./WO-ITEM-21-001-TOOL.md) 关闭。leftover autoAllow 数组 / stdio argv / http `OpaqueEndpointRef` / fingerprint / snapshot identity / protocolRevisions 数组仍开。001-A / 001-B 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-CORE + 001-LOCAL；vendor copy=`0` |
 
 ## 0. Blockers
