@@ -228,6 +228,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-021`。001-CREATE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / Host / leftover 钉 state / createdAt / 独立 `{ ref }` / 抽出 CREATE / 调用 001-D / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-027 Checkpoint snapshot createdAt 信封 domain（001-TIME）
+
+`WO-ITEM-16-001-TIME` 冻结 `validateCheckpointSnapshotTimeV1`：闭集 SNAP 六键 + `createdAt`。必须抽出 SNAP 六键。`createdAt` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，不解 Date / ISO。`parentCheckpointRef` / `state` extra。不解 persist / Host。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_TIME_INVALID`。SNAP 合法六键对本刀非法。缺 `createdAt` 不得退回 SNAP。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-time.ts#validateCheckpointSnapshotTimeV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen 同七键。SNAP 六键为 SNAP frozen 成功值。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 SNAP 原样码。本切片不发 `CHECKPOINT_TIME_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-022`。001-SNAP 回归。不要冻 001 整页。
+- **版本：** `1`。Date / parentCheckpointRef / persist / Host / 独立 `{ createdAt }` / 整包喂 SNAP / 缺 createdAt 退回 SNAP / 调用 CREATE / leftover 钉 state / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -319,7 +329,7 @@ interface CheckpointSnapshot {
   excludedCount: number;
   toolReceiptRefs: readonly ExactRef<"tool-receipt">[];
   effectRefs: readonly ExactRef<"effect">[];
-  createdAt: string;
+  createdAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不解 Date / ISO。snapshot 时间信封 P0 Domain validateCheckpointSnapshotTimeV1：闭集恰好 SNAP 六键 + createdAt。必须抽出 SNAP 六键。禁止独立 { createdAt }。禁止调用 CREATE。禁止 leftover 钉 parentCheckpointRef
 }
 
 interface RewindProposalEntry {

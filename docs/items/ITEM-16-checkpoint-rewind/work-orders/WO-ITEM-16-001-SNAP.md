@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateCheckpointSnapshotCoreV1`。**不覆盖** persist / Host / state 转移 / createdAt / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-CREATE` `done/accepted`。本刀 **禁止** 调用 CREATE / 001-D / PREVIEW / CONFIRM / persist / 001-K |
-| 直接后继 | leftover createdAt identity / parentCheckpointRef ExactRef / state classify / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
+| 直接后继 | leftover snapshot createdAt 信封已由 [`WO-ITEM-16-001-TIME`](./WO-ITEM-16-001-TIME.md) 领取。leftover parentCheckpointRef ExactRef / state classify / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` CREATE ExactRef leftover + schemaVersion leftover + 正整数 leftover；vendor copy=`0` |
 
 ## 0. Blockers
