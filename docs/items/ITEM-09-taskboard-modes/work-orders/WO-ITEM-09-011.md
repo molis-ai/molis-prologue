@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-09-011-A`](./WO-ITEM-09-011-A.md) 已验收 leftover **Goal `outcome` 有界摘要 Domain** 半边。独立切片 [`WO-ITEM-09-011-B`](./WO-ITEM-09-011-B.md) 已验收 leftover **GoalConstraint / verification / budgetCeiling 闭集 Domain** 半边。独立切片 [`WO-ITEM-09-011-C`](./WO-ITEM-09-011-C.md) 已验收 leftover **setGoal 信封 Domain** 半边。独立切片 [`WO-ITEM-09-011-D`](./WO-ITEM-09-011-D.md) 已验收 leftover **clearGoal 信封 Domain** 半边。独立切片 [`WO-ITEM-09-011-E`](./WO-ITEM-09-011-E.md) 领取 leftover **Goal persist-intent Domain** 半边（kind/codec/fingerprint，不写 Store、不标本页 ready）。**本页仍 `incomplete/blocked`，不得标 ready。** Store CAS / journal 仍开。不得把 001 / 002 整页标 ready。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-09-011-A`](./WO-ITEM-09-011-A.md) 已验收 leftover **Goal `outcome` 有界摘要 Domain** 半边。独立切片 [`WO-ITEM-09-011-B`](./WO-ITEM-09-011-B.md) 已验收 leftover **GoalConstraint / verification / budgetCeiling 闭集 Domain** 半边。独立切片 [`WO-ITEM-09-011-C`](./WO-ITEM-09-011-C.md) 已验收 leftover **setGoal 信封 Domain** 半边。独立切片 [`WO-ITEM-09-011-D`](./WO-ITEM-09-011-D.md) 已验收 leftover **clearGoal 信封 Domain** 半边。独立切片 [`WO-ITEM-09-011-E`](./WO-ITEM-09-011-E.md) 已验收 leftover **Goal persist-intent Domain** 半边。独立切片 [`WO-ITEM-09-011-F`](./WO-ITEM-09-011-F.md) 已验收 leftover **persist-intent AtomicStore CAS** 半边。**本页仍 `incomplete/blocked`，不得标 ready。** journal / get persist-intent 仍开。不得把 001 / 002 整页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

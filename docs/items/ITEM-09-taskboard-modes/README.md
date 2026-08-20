@@ -46,6 +46,7 @@
 | 11C | [WO-ITEM-09-011-C](./work-orders/WO-ITEM-09-011-C.md) | `ready` | `done` |
 | 11D | [WO-ITEM-09-011-D](./work-orders/WO-ITEM-09-011-D.md) | `ready` | `done` |
 | 11E | [WO-ITEM-09-011-E](./work-orders/WO-ITEM-09-011-E.md) | `ready` | `done` |
+| 11F | [WO-ITEM-09-011-F](./work-orders/WO-ITEM-09-011-F.md) | `ready` | `done` |
 | 12 | [WO-ITEM-09-012](./work-orders/WO-ITEM-09-012.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
@@ -91,3 +92,5 @@
 `WO-ITEM-09-011-D` 已 `ready / done / accepted`：Domain `prepareBoardClearGoalV1`。clearGoal 三键信封。根带 `goal` 非法。不 persist。不调用 011-C。`UpdateGoalCommand` leftover 钉为与 set 同形。focused 7/7，011-C 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-028` / `CTR-ITEM-09-029`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。
 
 `WO-ITEM-09-011-E` 已 `ready / done / accepted`：Domain `prepareBoardGoalPersistIntentV1`。leftover 钉 `kind=task-board-entry`、`codecId=task-board-entry-v1`、tag=`prologue.taskboard.goal.v1\0`。必须调用 011-C/D。不写 Store。focused 9/9，011-D 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-029` / `CTR-ITEM-09-030`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。
+
+`WO-ITEM-09-011-F` 已 `ready / done / accepted`：Application `persistBoardGoalWriteV1`。必须调用 011-E。kind/codec 用 011-E leftover。无行 CAS `expectedRevision=0`，首次 `storeRevision=1`。同 key 同 fingerprint replay 写 0。不 journal。不发明 `goal-entry`。focused 6/6，011-E 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-030` / `CTR-ITEM-09-031`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。

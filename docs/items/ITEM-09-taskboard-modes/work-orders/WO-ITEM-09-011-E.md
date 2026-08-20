@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `prepareBoardGoalPersistIntentV1`。**不覆盖** Store 写入、replay CAS、011 整页 |
 | 已完成前置 | `WO-ITEM-09-011-D` `done/accepted`。必须调用 011-C 或 011-D |
-| 直接后继 | leftover Store CAS / journal 仍开。011 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-09-011-F`](./WO-ITEM-09-011-F.md) 领取 Store CAS。011 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-OWNER fingerprint + A-40 Board 单仓 + 011-C/D 信封；vendor copy=`0` |
 
 ## 0. Blockers

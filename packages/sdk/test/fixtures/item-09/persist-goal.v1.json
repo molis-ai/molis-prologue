@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-030",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-set",
+      "input": {
+        "command": "set",
+        "replay": false,
+        "extra": false
+      },
+      "expected": { "status": "ok", "storeRevision": 1 }
+    },
+    {
+      "id": "set-replay",
+      "input": {
+        "command": "set",
+        "replay": true,
+        "extra": false
+      },
+      "expected": { "status": "ok", "storeRevision": 1, "commitCalls": 1 }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "command": "set",
+        "replay": false,
+        "extra": true
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID", "commitCalls": 0 }
+    }
+  ]
+}

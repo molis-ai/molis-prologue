@@ -46,6 +46,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-011-E` 只证明 Goal persist-intent：`kind=task-board-entry`、`codecId=task-board-entry-v1`、tag=`prologue.taskboard.goal.v1\0`。必须调用 011-C/D。不写 Store。不得把 011 整页标 ready。fixture `FX-ITEM-09-029`。
 
+`WO-ITEM-09-011-F` 只证明 persist-intent AtomicStore CAS。必须调用 011-E。同 key 同 fingerprint replay 写 0。不 journal。不得把 011 整页标 ready。fixture `FX-ITEM-09-030`。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |
