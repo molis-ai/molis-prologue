@@ -29,7 +29,7 @@
 | 1APPLY | [WO-ITEM-29-001-APPLY](./work-orders/WO-ITEM-29-001-APPLY.md) | `ready` | `done` |
 | 1CAS | [WO-ITEM-29-001-CAS](./work-orders/WO-ITEM-29-001-CAS.md) | `ready` | `done` |
 | 1TERM | [WO-ITEM-29-001-TERM](./work-orders/WO-ITEM-29-001-TERM.md) | `ready` | `done` |
-| 1REPLY | [WO-ITEM-29-001-REPLY](./work-orders/WO-ITEM-29-001-REPLY.md) | `ready` | `ready` |
+| 1REPLY | [WO-ITEM-29-001-REPLY](./work-orders/WO-ITEM-29-001-REPLY.md) | `ready` | `done` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -77,4 +77,4 @@
 
 `WO-ITEM-29-001-TERM` 已 `ready / done / accepted`：Domain `validateDeliverySnapshotTerminalV1`。闭集 `{ envelope, state, revision, terminalReceiptRef }`。必须抽出 SPAN 三键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`dispatchAttempt` / `responseRef` extra。不解 Date / hop 派生 / persist / dispatchAttempt。不调用 SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_TERMINAL_INVALID`。缺 `terminalReceiptRef` 不得退回 SPAN。focused 12/12，001-SPAN 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-027` / `CTR-ITEM-29-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
 
-`WO-ITEM-29-001-REPLY` 已 `ready / ready`：Domain `validateDeliverySnapshotReplyV1`。闭集 `{ envelope, state, revision, terminalReceiptRef, responseRef }`。必须抽出 TERM 四键。`responseRef` leftover 钉 ExactRef `"delivery"`。`dispatchAttempt` extra。不解 Date / hop 派生 / persist / dispatchAttempt。不调用 SPAN / SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_REPLY_INVALID`。缺 `responseRef` 不得退回 TERM。fixture `FX-ITEM-29-028` / `CTR-ITEM-29-028`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
+`WO-ITEM-29-001-REPLY` 已 `ready / done / accepted`：Domain `validateDeliverySnapshotReplyV1`。闭集 `{ envelope, state, revision, terminalReceiptRef, responseRef }`。必须抽出 TERM 四键。`responseRef` leftover 钉 ExactRef `"delivery"`。`dispatchAttempt` extra。不解 Date / hop 派生 / persist / dispatchAttempt。不调用 SPAN / SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_REPLY_INVALID`。缺 `responseRef` 不得退回 TERM。focused 12/12，001-TERM 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-028` / `CTR-ITEM-29-028`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
