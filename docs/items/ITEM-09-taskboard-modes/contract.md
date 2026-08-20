@@ -360,6 +360,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-028`。011-C 回归。后继 persist。
 - **版本：** `1`。Store / fingerprint / 标 011 ready 为 breaking。
 
+## CTR-ITEM-09-030 Goal persist-intent domain（011-E）
+
+`WO-ITEM-09-011-E` 冻结 `prepareBoardGoalPersistIntentV1`：leftover 钉 `kind="task-board-entry"`、`codecId="task-board-entry-v1"`、tag=`prologue.taskboard.goal.v1\0`。必须调用 011-C 或 011-D。不写 Store。不发明 `goal-entry`。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/goal-persist-intent.ts#prepareBoardGoalPersistIntentV1`。无 public export。
+- **输入 / 输出：** closed `{ command, envelope }` → frozen persist-intent。
+- **稳定错误：** `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID`。不发 `BOARD_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-09-029`。011-D 回归。后继 Store CAS。
+- **版本：** `1`。Store commit / `goal-entry` / 标 011 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -393,6 +403,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-027 | Goal closed types domain（011-B） | closed `{ constraints, verification, budgetCeiling? }` | `GOAL_CONSTRAINT_INVALID`、`GOAL_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-026`；后继 011 setGoal | closed-types `1` |
 | CTR-ITEM-09-028 | setGoal 信封 domain（011-C） | closed SetGoalCommand → frozen 信封 | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-027`；后继 persist | setGoal `1` |
 | CTR-ITEM-09-029 | clearGoal 信封 domain（011-D） | closed ClearGoalCommand → frozen 信封 | `GOAL_INVALID` | focused `FX-ITEM-09-028`；后继 persist | clearGoal `1` |
+| CTR-ITEM-09-030 | Goal persist-intent domain（011-E） | closed `{ command, envelope }` → kind/codec/fingerprint | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-029`；后继 Store CAS | persist-intent `1` |
 
 ## 3. DAG and failure algorithm
 

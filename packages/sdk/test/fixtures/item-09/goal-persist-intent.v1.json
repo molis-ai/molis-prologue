@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-029",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-set",
+      "input": {
+        "command": "set",
+        "envelope": {
+          "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "set-goal-1",
+          "goal": {
+            "outcome": "Ship",
+            "constraints": [],
+            "verification": { "algorithm": "goal-v1" }
+          }
+        }
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "legal-clear",
+      "input": {
+        "command": "clear",
+        "envelope": {
+          "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "clear-goal-1"
+        }
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "command": "set",
+        "envelope": {
+          "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "set-goal-1",
+          "goal": {
+            "outcome": "Ship",
+            "constraints": [],
+            "verification": { "algorithm": "goal-v1" }
+          }
+        },
+        "store": true
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    },
+    {
+      "id": "unknown-command",
+      "input": {
+        "command": "patch",
+        "envelope": {
+          "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "set-goal-1"
+        }
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    },
+    {
+      "id": "empty-outcome",
+      "input": {
+        "command": "set",
+        "envelope": {
+          "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "set-goal-1",
+          "goal": {
+            "outcome": "",
+            "constraints": [],
+            "verification": { "algorithm": "goal-v1" }
+          }
+        }
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    },
+    {
+      "id": "clear-with-goal",
+      "input": {
+        "command": "clear",
+        "envelope": {
+          "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+          "expectedRevision": 1,
+          "idempotencyKey": "clear-goal-1",
+          "goal": { "outcome": "Ship" }
+        }
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    }
+  ]
+}
