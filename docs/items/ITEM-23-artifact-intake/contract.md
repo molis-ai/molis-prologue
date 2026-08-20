@@ -26,7 +26,7 @@ type ArtifactMutationIntent = {
   artifactRef: ExactRef<"artifact">; // leftover 钉三键 kind==="artifact"；同一 id/revision leftover
   expectedRevision: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 number；不是 ExactRef 正则。CAS 冲突码不属本刀
   mutationHash: string; // 001-INTENT extra；公式未钉，禁止发明 digest
-  previewRef: ResultResourceRef; // 001-INTENT extra；ResultResourceRef 键未钉
+  previewRef: ResultResourceRef; // leftover 钉 ExactRef<"result-resource"> 三键；kind==="result-resource"；mutation intent previewRef 信封 P0 Domain validateArtifactMutationIntentPreviewV1：闭集恰好 { ref, artifactRef, expectedRevision, policyRevision, expiresAt, previewRef }。必须抽出 EXPIRE 五键调用 validateArtifactMutationIntentExpiryV1，不得把 previewRef 喂给 EXPIRE。禁止独立 { previewRef }。禁止缺 previewRef 缺省退回 EXPIRE。mutationHash extra
   policyRevision: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 number。policyRevision 信封 P0 Domain validateArtifactMutationIntentPolicyV1。必须从四键根抽出 INTENT 三键调用 validateArtifactMutationIntentCoreV1，不得把 policyRevision 喂给 INTENT
   expiresAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。mutation intent expiresAt 信封 P0 Domain validateArtifactMutationIntentExpiryV1：闭集恰好 { ref, artifactRef, expectedRevision, policyRevision, expiresAt }。必须抽出 POLICY 四键调用 validateArtifactMutationIntentPolicyV1，不得把 expiresAt 喂给 POLICY。不解 Date 先后比较，不发明 ARTIFACT_INTENT_EXPIRED
 };
@@ -196,6 +196,16 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 STAMP 原样码。本切片不发 `ARTIFACT_ASSET_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-022`。001-STAMP 回归。不要冻 001-A 整页。
 - **版本：** `1`。fields / persist / Date / 独立 `{ contentRef }` / 整包喂 STAMP / 缺 contentRef 缺省退回 STAMP / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-23-022 Artifact mutation intent previewRef 信封 domain（001-PREVIEW）
+
+`WO-ITEM-23-001-PREVIEW` 冻结 `validateArtifactMutationIntentPreviewV1`：闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt, previewRef }`。必须抽出 EXPIRE 五键。`previewRef` leftover 钉 ExactRef `"result-resource"`。`mutationHash` extra。不解 Date / persist / digest。不调用 POLICY / INTENT / ASSET。不发明 `ARTIFACT_PREVIEW_INVALID`。缺 `previewRef` 不得退回 EXPIRE。
+
+- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-preview.ts#validateArtifactMutationIntentPreviewV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen EXPIRE 五键 + `previewRef`。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 EXPIRE 原样码。本切片不发 `ARTIFACT_PREVIEW_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-23-023`。001-EXPIRE 回归。不要冻 001-A 整页。
+- **版本：** `1`。mutationHash / persist / Date / 独立 `{ previewRef }` / 整包喂 EXPIRE / 缺 previewRef 缺省退回 EXPIRE / 标 001-A ready 为 breaking。
 
 ## Contract assurance catalog
 

@@ -22,6 +22,8 @@ Artifact publication 为 `draft → published → archived`，只能由明确 mu
 
 `WO-ITEM-23-001-ASSET` 已验收 snapshot contentRef 信封：闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt, contentRef }`。必须抽出 STAMP 七键。不得把 `contentRef` 喂给 STAMP。STAMP 合法七键缺 `contentRef` 为 `ARTIFACT_SCHEMA_INVALID`。`contentRef` leftover 钉 ExactRef `"result-resource"`。`fields` extra。不解 Date / persist / fields schema。不调用 OWNER / REF / CORE / EXPIRE。不发明 `ARTIFACT_ASSET_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-022`。
 
+`WO-ITEM-23-001-PREVIEW` 设计闭合 mutation intent previewRef 信封：闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt, previewRef }`。必须抽出 EXPIRE 五键。不得把 `previewRef` 喂给 EXPIRE。EXPIRE 合法五键缺 `previewRef` 为 `ARTIFACT_SCHEMA_INVALID`。`previewRef` leftover 钉 ExactRef `"result-resource"`。`mutationHash` extra。不解 Date / digest / persist。不调用 POLICY / INTENT / ASSET。不发明 `ARTIFACT_PREVIEW_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-023`。
+
 ### BEH-ITEM-23-001 — happy path
 
 Given Agent 产出 ResultResource，When harvest 建 candidate、App preview/promote 并确认，Then 先得到带 SourceTrace 的 Candidate，再得到 exact Artifact snapshot 与 mutation/checkpoint receipt；Context 消费者只读 ref。

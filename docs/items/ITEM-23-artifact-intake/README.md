@@ -25,6 +25,7 @@
 | 2STAMP | [WO-ITEM-23-001-STAMP](./work-orders/WO-ITEM-23-001-STAMP.md) | `ready` | `done` |
 | 2EXPIRE | [WO-ITEM-23-001-EXPIRE](./work-orders/WO-ITEM-23-001-EXPIRE.md) | `ready` | `done` |
 | 2ASSET | [WO-ITEM-23-001-ASSET](./work-orders/WO-ITEM-23-001-ASSET.md) | `ready` | `done` |
+| 2PREVIEW | [WO-ITEM-23-001-PREVIEW](./work-orders/WO-ITEM-23-001-PREVIEW.md) | `ready` | `ready` |
 | 3 | [WO-ITEM-23-002-A](./work-orders/WO-ITEM-23-002-A.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-23-002-B](./work-orders/WO-ITEM-23-002-B.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-23-003](./work-orders/WO-ITEM-23-003.md) | `incomplete` | `blocked` |
@@ -55,3 +56,5 @@
 `WO-ITEM-23-001-EXPIRE` 已 `ready / done / accepted`：Domain `validateArtifactMutationIntentExpiryV1`。闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt }`。必须抽出 POLICY 四键。`expiresAt` leftover 钉 identity。`mutationHash` / `previewRef` extra。不解 Date / digest / persist。不调用 INTENT / OWNER / STAMP。不发明 `ARTIFACT_INTENT_EXPIRED`。focused 12/12，001-POLICY 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-021` / `CTR-ITEM-23-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 29-001 标 ready。
 
 `WO-ITEM-23-001-ASSET` 已 `ready / done / accepted`：Domain `validateArtifactSnapshotAssetV1`。闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt, contentRef }`。必须抽出 STAMP 七键。`contentRef` leftover 钉 ExactRef `"result-resource"`。`fields` extra。不解 Date / persist / fields schema。不调用 OWNER / REF / CORE / EXPIRE。不发明 `ARTIFACT_ASSET_INVALID`。focused 12/12，001-STAMP 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-022` / `CTR-ITEM-23-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 29-001 标 ready。
+
+`WO-ITEM-23-001-PREVIEW` 已 `ready / ready`：Domain `validateArtifactMutationIntentPreviewV1`。闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt, previewRef }`。必须抽出 EXPIRE 五键。`previewRef` leftover 钉 ExactRef `"result-resource"`。`mutationHash` extra。不解 Date / digest / persist。不调用 POLICY / INTENT / ASSET。不发明 `ARTIFACT_PREVIEW_INVALID`。缺 `previewRef` 不得退回 EXPIRE。fixture `FX-ITEM-23-023` / `CTR-ITEM-23-022`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 29-001 标 ready。
