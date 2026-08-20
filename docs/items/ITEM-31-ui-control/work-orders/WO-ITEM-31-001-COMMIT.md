@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-31` / `ACT-ITEM-31-001` 切片 `31-001-COMMIT` / `CTR-ITEM-31-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + PREPARE 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionCommitInputV1`。**不覆盖** abortSignal / wait / bounds / Host / persist / grant 复验 / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-PREPARE` `done/accepted`。本刀 **禁止** 调用 PREPARE / ACTION / OBSERVE（commit 无 `action`/`kinds`）。不调用 001-B |
@@ -146,10 +147,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 PREPARE / ACTION / OBSERVE / digest；不发明 `UI_COMMIT_INVALID`；不解 wait / grant 复验
-- [ ] legal-min 合法；extra abort/action/root；missing-intent / missing-key / wrong-kind / empty-id 为 `UI_ACTION_INVALID`
-- [ ] 不改 PREPARE / ACTION 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 PREPARE / ACTION / OBSERVE / digest；不发明 `UI_COMMIT_INVALID`；不解 wait / grant 复验
+- [x] legal-min 合法；extra abort/action/root；missing-intent / missing-key / wrong-kind / empty-id 为 `UI_ACTION_INVALID`
+- [x] 不改 PREPARE / ACTION 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

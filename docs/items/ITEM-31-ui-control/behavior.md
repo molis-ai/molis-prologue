@@ -22,7 +22,7 @@
 
 `WO-ITEM-31-001-PREPARE` 已验收 prepare 信封：闭集 `{ targetRef, observationRef, action, idempotencyKey }`。必须抽出 `{ action }` 调用 ACTION。不得把 targetRef 喂给 ACTION。`targetRef` leftover 钉 ExactRef `"ui-target"`。`observationRef` leftover 钉 ExactRef `"ui-observation"`。`idempotencyKey` leftover 钉 identity。`bounds` / `abortSignal` extra。不解 wait / persist。不调用 OBSERVE。不发明 `UI_PREPARE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-017`。
 
-`WO-ITEM-31-001-COMMIT` 已 `ready / ready`：commit 信封。闭集 `{ intentRef, grantRef, expectedTargetRevision, idempotencyKey }`。`intentRef` leftover 钉 ExactRef `"ui-action-intent"`。`grantRef` leftover 钉 ExactRef `"effect-grant"`。`expectedTargetRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 wait / persist / grant 复验。不调用 PREPARE。不发明 `UI_COMMIT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-018`。
+`WO-ITEM-31-001-COMMIT` 已验收 commit 信封：闭集 `{ intentRef, grantRef, expectedTargetRevision, idempotencyKey }`。`intentRef` leftover 钉 ExactRef `"ui-action-intent"`。`grantRef` leftover 钉 ExactRef `"effect-grant"`。`expectedTargetRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 wait / persist / grant 复验。不调用 PREPARE。不发明 `UI_COMMIT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-018`。
 
 ## 1. 行为矩阵
 

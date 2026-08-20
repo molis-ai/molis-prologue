@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-31-018",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "intentRef": { "kind": "ui-action-intent", "id": "ui.intent.1", "revision": 1 },
+        "grantRef": { "kind": "effect-grant", "id": "grant.1", "revision": 1 },
+        "expectedTargetRevision": 1,
+        "idempotencyKey": "commit.1"
+      },
+      "expected": {
+        "status": "ok",
+        "intentId": "ui.intent.1",
+        "grantId": "grant.1",
+        "expectedTargetRevision": 1,
+        "idempotencyKey": "commit.1"
+      }
+    },
+    {
+      "id": "extra-abort",
+      "input": {
+        "intentRef": { "kind": "ui-action-intent", "id": "ui.intent.1", "revision": 1 },
+        "grantRef": { "kind": "effect-grant", "id": "grant.1", "revision": 1 },
+        "expectedTargetRevision": 1,
+        "idempotencyKey": "commit.1",
+        "abortSignal": true
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-action",
+      "input": {
+        "intentRef": { "kind": "ui-action-intent", "id": "ui.intent.1", "revision": 1 },
+        "grantRef": { "kind": "effect-grant", "id": "grant.1", "revision": 1 },
+        "expectedTargetRevision": 1,
+        "idempotencyKey": "commit.1",
+        "action": { "kind": "navigate", "url": "https://example.invalid/page" }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "missing-intent",
+      "input": {
+        "grantRef": { "kind": "effect-grant", "id": "grant.1", "revision": 1 },
+        "expectedTargetRevision": 1,
+        "idempotencyKey": "commit.1"
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "missing-key",
+      "input": {
+        "intentRef": { "kind": "ui-action-intent", "id": "ui.intent.1", "revision": 1 },
+        "grantRef": { "kind": "effect-grant", "id": "grant.1", "revision": 1 },
+        "expectedTargetRevision": 1
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "intentRef": { "kind": "ui-target", "id": "ui.intent.1", "revision": 1 },
+        "grantRef": { "kind": "effect-grant", "id": "grant.1", "revision": 1 },
+        "expectedTargetRevision": 1,
+        "idempotencyKey": "commit.1"
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "intentRef": { "kind": "ui-action-intent", "id": "ui.intent.1", "revision": 1 },
+        "grantRef": { "kind": "effect-grant", "id": "grant.1", "revision": 1 },
+        "expectedTargetRevision": 1,
+        "idempotencyKey": "commit.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "intentRef": { "kind": "ui-action-intent", "id": "ui.intent.1", "revision": 1 },
+        "grantRef": { "kind": "effect-grant", "id": "grant.1", "revision": 1 },
+        "expectedTargetRevision": 1,
+        "idempotencyKey": ""
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    }
+  ]
+}
