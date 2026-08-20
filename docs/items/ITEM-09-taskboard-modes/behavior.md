@@ -34,6 +34,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-003-A` 只证明 Plan 图个数量纲：`nodes 0..32`、`dependencies 0..64`。超长是 `PLAN_TOO_LARGE`。不验成员 draft。不写 Store。不得把 003 整页标 ready。fixture `FX-ITEM-09-023`。
 
+`WO-ITEM-09-003-B` 已验收 Plan 图成员解码：必须调用 003-A / 002-B / 002-C。超长仍 `PLAN_TOO_LARGE`。环为 `BOARD_CYCLE`。不解 ingest 整命令。不 persist。不得把 003 整页标 ready。fixture `FX-ITEM-09-032`。
+
 `WO-ITEM-09-002-K` 只证明 listNodes `states` 是 unique `NodeState` 十一字面。未知 / 重复 / extra → `LIMIT_INVALID`。不发明 `STATES_INVALID`。不解 afterCursor。不写 Store。不得把 002 整页标 ready。fixture `FX-ITEM-09-024`。
 
 `WO-ITEM-09-011-A` 只证明 Goal `outcome` 有界摘要 UTF-8 `1..1024`。非法为 `GOAL_INVALID`。不发明 constraint 结构。不写 Store。不得把 011 整页标 ready。fixture `FX-ITEM-09-025`。

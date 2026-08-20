@@ -390,6 +390,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-031`。011-F 回归。后继 journal。不要冻 011 整页。
 - **版本：** `1`。journal / `goal-entry` / silent latest / 标 011 ready 为 breaking。
 
+## CTR-ITEM-09-033 Plan graph drafts domain（003-B）
+
+`WO-ITEM-09-003-B` 冻结 `validatePlanGraphDraftsV1`：闭集 `{ nodes, dependencies }`。必须调用 003-A / 002-B / 002-C。unique / exists / cycle leftover 钉自 002-D。不 persist。不解 ingest 整命令。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/plan-graph-drafts.ts#validatePlanGraphDraftsV1`。无 public export。
+- **输入 / 输出：** closed `{ nodes, dependencies }` → frozen draft 图。
+- **稳定错误：** `PLAN_TOO_LARGE`、`PLAN_INVALID`、`DEPENDENCY_INVALID`、`BOARD_CYCLE`。
+- **Mock / 消费方：** focused `FX-ITEM-09-032`。003-A / 002-B 回归。后继 ingest 整命令。不要冻 003 整页。
+- **版本：** `1`。Policy / persist / 标 003 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -426,6 +436,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-030 | Goal persist-intent domain（011-E） | closed `{ command, envelope }` → kind/codec/fingerprint | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-029`；后继 Store CAS | persist-intent `1` |
 | CTR-ITEM-09-031 | Goal persist-intent store（011-F） | store + owner + 011-E 输入 → CAS persistIntent | 011-E 码、`GOAL_INVALID`、`BOARD_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | focused `FX-ITEM-09-030`；后继 get/journal | store `1` |
 | CTR-ITEM-09-032 | Goal persist-intent get（011-G） | store + owner + exact boardRef → persistIntent | `GOAL_INVALID`、`BOARD_NOT_FOUND` | focused `FX-ITEM-09-031`；后继 journal | get `1` |
+| CTR-ITEM-09-033 | plan graph drafts domain（003-B） | closed `{ nodes, dependencies }` → frozen draft 图 | `PLAN_TOO_LARGE`、`PLAN_INVALID`、`DEPENDENCY_INVALID`、`BOARD_CYCLE` | focused `FX-ITEM-09-032`；后继 ingest | drafts `1` |
 
 ## 3. DAG and failure algorithm
 

@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-032",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": []
+      },
+      "expected": { "status": "ok", "nodeCount": 1, "dependencyCount": 0 }
+    },
+    {
+      "id": "legal-path",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          },
+          {
+            "clientNodeKey": "n2",
+            "kind": "tool",
+            "titleSummary": "Run the tool",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [{ "fromClientNodeKey": "n1", "toClientNodeKey": "n2" }]
+      },
+      "expected": { "status": "ok", "nodeCount": 2, "dependencyCount": 1 }
+    },
+    {
+      "id": "too-many-nodes",
+      "input": {
+        "nodes": [
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}
+        ],
+        "dependencies": []
+      },
+      "expected": { "status": "error", "code": "PLAN_TOO_LARGE" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "duplicate-key",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          },
+          {
+            "clientNodeKey": "n1",
+            "kind": "tool",
+            "titleSummary": "Run the tool",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": []
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "dangling-edge",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [{ "fromClientNodeKey": "n1", "toClientNodeKey": "n2" }]
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    },
+    {
+      "id": "cycle",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          },
+          {
+            "clientNodeKey": "n2",
+            "kind": "tool",
+            "titleSummary": "Run the tool",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [
+          { "fromClientNodeKey": "n1", "toClientNodeKey": "n2" },
+          { "fromClientNodeKey": "n2", "toClientNodeKey": "n1" }
+        ]
+      },
+      "expected": { "status": "error", "code": "BOARD_CYCLE" }
+    },
+    {
+      "id": "bad-draft",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "worker",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": []
+      },
+      "expected": { "status": "error", "code": "DEPENDENCY_INVALID" }
+    }
+  ]
+}

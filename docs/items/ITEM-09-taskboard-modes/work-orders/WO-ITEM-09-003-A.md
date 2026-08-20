@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validatePlanGraphSizeV1`。**不覆盖** draft 成员、ingest 整信封、Store、001-D、003 整页 |
 | 已完成前置 | `WO-ITEM-09-002-J` `done/accepted`。本刀不调用 002-D / 001-D |
-| 直接后继 | leftover ingest 整命令 / persist / Policy 仍开。003 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-09-003-B`](./WO-ITEM-09-003-B.md) 已验收 graph 成员解码。leftover ingest 整命令 / persist / Policy 仍开。003 整页仍 blocked |
 | 迁移分类 | `适配复用` CTR-003 `PLAN_TOO_LARGE` + 001-D leftover `nodes 0..32` / `deps 0..64`；vendor copy=`0` |
 
 ## 0. Blockers
