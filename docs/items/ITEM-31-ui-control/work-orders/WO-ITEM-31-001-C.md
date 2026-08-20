@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `classifyUiPointerButtonV1`：闭集 `{ button }`。**不覆盖** point、action kind、adapter、Host |
 | 已完成前置 | `WO-ITEM-31-001-A` / `001-B` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001 整页仍 blocked。不得把 31-001 / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-31-001-POINTER`](./WO-ITEM-31-001-POINTER.md) 领取 pointer 变体。001 整页仍 blocked。不得把 31-001 / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
 | 迁移分类 | `全新实现` pointer button 分类；vendor copy=`0` |
 
 ## 0. Blockers

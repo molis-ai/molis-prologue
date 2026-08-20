@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `classifyUiActionKindV1`：闭集 `{ kind }`。**不覆盖** point、url、wait condition、adapter、Host |
 | 已完成前置 | `WO-ITEM-31-001-A` `done/accepted`。本刀不调用它 |
-| 直接后继 | [`WO-ITEM-31-001-TEXT`](./WO-ITEM-31-001-TEXT.md) / [`WO-ITEM-31-001-KEY`](./WO-ITEM-31-001-KEY.md) 领取 text/key 变体。001 整页仍 blocked。不得把 31-001 / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-31-001-TEXT`](./WO-ITEM-31-001-TEXT.md) / [`WO-ITEM-31-001-KEY`](./WO-ITEM-31-001-KEY.md) / [`WO-ITEM-31-001-POINTER`](./WO-ITEM-31-001-POINTER.md) 领取 text/key/pointer 变体。001 整页仍 blocked。不得把 31-001 / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
 | 迁移分类 | `全新实现` action kind 分类；vendor copy=`0` |
 
 ## 0. Blockers

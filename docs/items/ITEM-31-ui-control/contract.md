@@ -20,7 +20,7 @@ type UiObservationKind =
   | "window-metadata"; // P1 Domain classifyUiObservationKindV1({ kind })；未知字面 UI_OBSERVATION_INVALID。kinds 数组 P0 Domain validateUiObservationKindsV1({ kinds })
 
 type UiAction =
-  | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" } // P1 Domain classifyUiPointerButtonV1({ button })；未知字面 UI_ACTION_INVALID
+  | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" } // P0 Domain validateUiActionPointerV1({ action })；P1 Domain classifyUiPointerButtonV1({ button })；未知字面 UI_ACTION_INVALID
   | { kind: "key"; key: string; modifiers?: readonly string[] } // P0 Domain validateUiActionKeyV1({ action })；非 key / extra modifiers UI_ACTION_INVALID
   | { kind: "text"; textResourceRef: ResultResourceRef } // P0 Domain validateUiActionTextV1({ action })；非 text / 坏 ExactRef UI_ACTION_INVALID
   | { kind: "navigate"; url: string }
@@ -172,6 +172,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-012`。001-B 回归。后继 modifiers / pointer。
 - **版本：** `1`。modifiers / 坐标 / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-013 UI-control pointer action domain（001-POINTER）
+
+`WO-ITEM-31-001-POINTER` 冻结 `validateUiActionPointerV1`：闭集 `{ action }`。必须调用 001-B 与 001-C。`point.{x,y}` leftover 钉 finite number，禁止 `-0`。不发明像素上界。不 persist。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-pointer.ts#validateUiActionPointerV1`。无 public export。
+- **输入 / 输出：** closed `{ action }` → frozen `{ kind:"pointer", point, button }`。
+- **稳定错误：** `UI_ACTION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-013`。001-B / 001-C 回归。后继 bounds。
+- **版本：** `1`。bounds 上界 / persist / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

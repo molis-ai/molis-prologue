@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionKeyV1`。**不覆盖** modifiers、pointer/text/navigate/wait 字段、bounds、001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-B` `done/accepted`。本刀必须调用 001-B。不调用 001-A / 001-C / KINDS / TEXT |
-| 直接后继 | leftover modifiers / pointer 坐标 / url / wait timeout / bounds / Host 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-31-001-POINTER`](./WO-ITEM-31-001-POINTER.md) 领取 pointer 变体。leftover modifiers / url / wait timeout / bounds / Host 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-B kind + 15-001-ID identity leftover；vendor copy=`0` |
 
 ## 0. Blockers
