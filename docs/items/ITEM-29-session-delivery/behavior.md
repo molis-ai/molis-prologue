@@ -42,7 +42,7 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-REPLY` 已验收 timed snapshot responseRef 信封：闭集 `{ envelope, state, revision, terminalReceiptRef, responseRef }`。必须抽出 TERM 四键。不得把 `responseRef` 喂给 TERM。TERM 合法四键缺 `responseRef` 为 `DELIVERY_INVALID`。`responseRef` leftover 钉 ExactRef `"delivery"`。`dispatchAttempt` extra。不解 Date / hop 派生 / persist / dispatchAttempt。不调用 SPAN / SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_REPLY_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-028`。
 
-`WO-ITEM-29-001-LINK` 设计闭合 envelope replyTo 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }`。必须抽出 TTL 八键。不得把 `replyTo` 喂给 TTL。TTL 合法八键缺 `replyTo` 为 `DELIVERY_INVALID`。`replyTo` leftover 钉 ExactRef `"delivery"`。`hopCount` / `parentDeliveryRef` extra。不解 Date / hop 派生 / persist。不调用 TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_LINK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-029`。
+`WO-ITEM-29-001-LINK` 已验收 envelope replyTo 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }`。必须抽出 TTL 八键。不得把 `replyTo` 喂给 TTL。TTL 合法八键缺 `replyTo` 为 `DELIVERY_INVALID`。`replyTo` leftover 钉 ExactRef `"delivery"`。`hopCount` / `parentDeliveryRef` extra。不解 Date / hop 派生 / persist。不调用 TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_LINK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-029`。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
