@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-039",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "sourceRef": { "kind": "skill-source", "id": "src.1", "revision": 1 },
+        "ignoreSnapshotRef": { "kind": "ignore-snapshot", "id": "ign.1", "revision": 1 },
+        "maxEntries": 1,
+        "maxBytes": 1
+      },
+      "expected": {
+        "status": "ok",
+        "sourceId": "src.1",
+        "ignoreId": "ign.1",
+        "maxEntries": 1,
+        "maxBytes": 1
+      }
+    },
+    {
+      "id": "extra-deadline",
+      "input": {
+        "sourceRef": { "kind": "skill-source", "id": "src.1", "revision": 1 },
+        "ignoreSnapshotRef": { "kind": "ignore-snapshot", "id": "ign.1", "revision": 1 },
+        "maxEntries": 1,
+        "maxBytes": 1,
+        "deadlineAt": "2026-01-01T00:00:00Z"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-abort",
+      "input": {
+        "sourceRef": { "kind": "skill-source", "id": "src.1", "revision": 1 },
+        "ignoreSnapshotRef": { "kind": "ignore-snapshot", "id": "ign.1", "revision": 1 },
+        "maxEntries": 1,
+        "maxBytes": 1,
+        "abortSignal": true
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-source",
+      "input": {
+        "ignoreSnapshotRef": { "kind": "ignore-snapshot", "id": "ign.1", "revision": 1 },
+        "maxEntries": 1,
+        "maxBytes": 1
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-budget",
+      "input": {
+        "sourceRef": { "kind": "skill-source", "id": "src.1", "revision": 1 },
+        "ignoreSnapshotRef": { "kind": "ignore-snapshot", "id": "ign.1", "revision": 1 },
+        "maxBytes": 1
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "sourceRef": { "kind": "skill", "id": "src.1", "revision": 1 },
+        "ignoreSnapshotRef": { "kind": "ignore-snapshot", "id": "ign.1", "revision": 1 },
+        "maxEntries": 1,
+        "maxBytes": 1
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "sourceRef": { "kind": "skill-source", "id": "src.1", "revision": 1 },
+        "ignoreSnapshotRef": { "kind": "ignore-snapshot", "id": "ign.1", "revision": 1 },
+        "maxEntries": 1,
+        "maxBytes": 1,
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "sourceRef": { "kind": "skill-source", "id": "src.1", "revision": 1 },
+        "ignoreSnapshotRef": { "kind": "ignore-snapshot", "id": "", "revision": 1 },
+        "maxEntries": 1,
+        "maxBytes": 1
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}

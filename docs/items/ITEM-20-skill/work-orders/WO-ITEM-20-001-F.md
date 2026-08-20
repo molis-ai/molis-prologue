@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `validateSkillDiscoveryBudgetV1`：闭集 `{ maxEntries, maxBytes }`。**不覆盖** sourceRef、ignore、deadlineAt、fingerprint |
 | 已完成前置 | `WO-ITEM-20-001-A`～`001-E` `done/accepted`。本刀不调用它们 |
-| 直接后继 | leftover Skill discovery 信封由 [`WO-ITEM-20-001-DISCOVER`](./WO-ITEM-20-001-DISCOVER.md) 领取。001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
+| 直接后继 | leftover Skill discovery 信封已由 [`WO-ITEM-20-001-DISCOVER`](./WO-ITEM-20-001-DISCOVER.md) 关闭。001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
 | 迁移分类 | `全新实现` discovery budget；vendor copy=`0` |
 
 ## 0. Blockers
