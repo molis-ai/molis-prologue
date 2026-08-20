@@ -26,6 +26,7 @@ type UiAction =
   | { kind: "navigate"; url: string } // P0 Domain validateUiActionNavigateV1({ action })；非 navigate / 空 url UI_ACTION_INVALID
   | { kind: "wait"; condition: UiWaitCondition; timeoutMs: number };
 // P1 Domain classifyUiActionKindV1({ kind })；未知字面 UI_ACTION_INVALID。不读 point/url/condition。
+// P0 Domain validateUiActionV1({ action }) leftover 钉联合信封：必须调用 001-B 与 pointer|key|text|navigate 变体；wait extra → UI_ACTION_INVALID。
 
 interface UiObserveInput {
   targetRef: ExactRef<"ui-target">; // leftover 钉三键 kind==="ui-target"；P0 Domain validateUiObserveInputV1
@@ -202,6 +203,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_OBSERVATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-015`。KINDS 回归。后继 bounds / wait。不要冻 001 整页。
 - **版本：** `1`。bounds 数值界 / wait / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-016 UI-control UiAction 联合信封 domain（001-ACTION）
+
+`WO-ITEM-31-001-ACTION` 冻结 `validateUiActionV1`：闭集 `{ action }`。必须调用 001-B 与 TEXT / KEY / POINTER / NAVIGATE。`wait` extra。不解 modifiers / bounds / Host。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action.ts#validateUiActionV1`。无 public export。
+- **输入 / 输出：** closed `{ action }` → frozen pointer\|key\|text\|navigate。
+- **稳定错误：** `UI_ACTION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-016`。001-B / 四变体回归。不要冻 001 整页。
+- **版本：** `1`。wait / modifiers / bounds / persist / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

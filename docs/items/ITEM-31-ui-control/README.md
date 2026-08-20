@@ -24,6 +24,7 @@
 | 1POINTER | [WO-ITEM-31-001-POINTER](./work-orders/WO-ITEM-31-001-POINTER.md) | `ready` | `done` |
 | 1NAVIGATE | [WO-ITEM-31-001-NAVIGATE](./work-orders/WO-ITEM-31-001-NAVIGATE.md) | `ready` | `done` |
 | 1OBSERVE | [WO-ITEM-31-001-OBSERVE](./work-orders/WO-ITEM-31-001-OBSERVE.md) | `ready` | `done` |
+| 1ACTION | [WO-ITEM-31-001-ACTION](./work-orders/WO-ITEM-31-001-ACTION.md) | `ready` | `done` |
 | 2 | [WO-ITEM-31-002](./work-orders/WO-ITEM-31-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-31-003](./work-orders/WO-ITEM-31-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-31-004](./work-orders/WO-ITEM-31-004.md) | `incomplete` | `blocked` |
@@ -49,3 +50,5 @@
 `WO-ITEM-31-001-NAVIGATE` 已 `ready / done / accepted`：Domain `validateUiActionNavigateV1`。必须调用 001-B。`url` leftover 钉 identity UTF-8 `1..256`。不发明 URL 解析器。focused 9/9，001-B 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-014` / `CTR-ITEM-31-014`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-31-001-OBSERVE` 已 `ready / done / accepted`：Domain `validateUiObserveInputV1`。必须调用 KINDS。`targetRef` leftover 钉 `ExactRef<"ui-target">`。`bounds` extra。不解 wait。focused 11/11，KINDS 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-015` / `CTR-ITEM-31-015`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-31-001-ACTION` 已 `ready / done / accepted`：Domain `validateUiActionV1`。必须调用 001-B 与 TEXT / KEY / POINTER / NAVIGATE。`wait` extra。含 `modifiers` 非法。不解 bounds。focused 10/10，001-B 回归 10/10，TEXT 10/10，KEY 9/9，POINTER 10/10，NAVIGATE 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-016` / `CTR-ITEM-31-016`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。

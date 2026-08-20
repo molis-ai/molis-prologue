@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiObserveInputV1`。**不覆盖** bounds 数值界、wait、Host、001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-KINDS` `done/accepted`。本刀必须调用 KINDS。不调用 001-B / TEXT / wait |
-| 直接后继 | leftover wait timeout / modifiers / bounds / Host 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-31-001-ACTION`](./WO-ITEM-31-001-ACTION.md) 领取 UiAction 联合信封。leftover wait timeout / modifiers / bounds / Host 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` KINDS 数组 + INLINE ExactRef leftover；vendor copy=`0` |
 
 ## 0. Blockers

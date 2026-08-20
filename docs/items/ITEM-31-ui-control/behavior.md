@@ -18,6 +18,8 @@
 
 `WO-ITEM-31-001-OBSERVE` 已验收 observe 信封：必须调用 KINDS。`targetRef` leftover 钉 `ExactRef<"ui-target">`。`bounds` extra。不解 wait。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-015`。
 
+`WO-ITEM-31-001-ACTION` 只证明 `UiAction` 联合信封：必须调用 001-B 与四变体。`wait` extra。含 `modifiers` 非法。不解 bounds。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-016`。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |
