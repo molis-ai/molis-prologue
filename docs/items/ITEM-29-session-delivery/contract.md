@@ -59,7 +59,7 @@ export interface DeliveryEnvelopeBase {
   readonly source: DeliveryEndpoint;
   readonly recipient: DeliveryEndpoint;
   readonly correlationId: string; // leftover 钉 identity UTF-8 1..256
-  readonly replyTo?: ExactRef<"delivery">; // 001-CORE extra
+  readonly replyTo?: ExactRef<"delivery">; // leftover 钉三键 kind==="delivery"；envelope replyTo 信封 P0 Domain validateDeliveryEnvelopeLinkV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }。必须抽出 TTL 八键调用 validateDeliveryEnvelopeTtlV1，不得把 replyTo 喂给 TTL。禁止独立 { replyTo }。禁止缺 replyTo 缺省退回 TTL。parentDeliveryRef extra
   readonly parentDeliveryRef?: ExactRef<"delivery">; // 001-CORE extra
   readonly context: DeliveryContext; // 001-CORE extra
   readonly createdAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。envelope createdAt 信封 P0 Domain validateDeliveryEnvelopeTimeV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }。必须抽出 CORE 六键调用 validateDeliveryEnvelopeCoreV1，不得把 createdAt 喂给 CORE
@@ -455,6 +455,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID` 及 TERM 原样码。本切片不发 `DELIVERY_REPLY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-028`。001-TERM 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / dispatchAttempt / 独立 `{ responseRef }` / 整包喂 TERM / 缺 responseRef 缺省退回 TERM / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-029 Delivery envelope replyTo 信封 domain（001-LINK）
+
+`WO-ITEM-29-001-LINK` 冻结 `validateDeliveryEnvelopeLinkV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }`。必须抽出 TTL 八键。`replyTo` leftover 钉 ExactRef `"delivery"`。`hopCount` / `parentDeliveryRef` extra。不解 Date / hop / persist。不调用 TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_LINK_INVALID`。缺 `replyTo` 不得退回 TTL。
+
+- **Surface：** `packages/sdk/src/delivery/domain/envelope-link.ts#validateDeliveryEnvelopeLinkV1`。无 public export。
+- **输入 / 输出：** closed 九键 → frozen TTL 八键 + `replyTo`。
+- **稳定错误：** `DELIVERY_INVALID` 及 TTL 原样码。本切片不发 `DELIVERY_LINK_INVALID` / `DELIVERY_REPLY_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-029`。001-TTL 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / leftover 钉 parentDeliveryRef / 独立 `{ replyTo }` / 整包喂 TTL / 缺 replyTo 缺省退回 TTL / 调用 TIME/SEAL/REPLY / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 
