@@ -75,14 +75,14 @@ interface UiActionCommitInput {
 }
 
 interface UiActionReceipt {
-  ref: ExactRef<"ui-action-receipt">;
-  operationRef: ExactRef<"operation">;
-  attemptRef: ExactRef<"attempt">;
-  targetRef: ExactRef<"ui-target">;
-  state: "succeeded" | "failed" | "cancelled" | "reconciliation-required";
-  effectReceiptRef?: ExactRef<"effect-receipt">;
-  resultingObservationRef?: ExactRef<"ui-observation">;
-  safeSummary: string;
+  ref: ExactRef<"ui-action-receipt">; // leftover 钉三键 kind==="ui-action-receipt"；receipt 信封 P0 Domain validateUiActionReceiptCoreV1：闭集恰好 { ref, operationRef, attemptRef, targetRef, state, safeSummary }。不得调用 COMMIT
+  operationRef: ExactRef<"operation">; // leftover 钉三键 kind==="operation"
+  attemptRef: ExactRef<"attempt">; // leftover 钉三键 kind==="attempt"
+  targetRef: ExactRef<"ui-target">; // leftover 钉三键 kind==="ui-target"
+  state: "succeeded" | "failed" | "cancelled" | "reconciliation-required"; // leftover 钉四字面；未知字面 UI_ACTION_INVALID。不另建 classify
+  effectReceiptRef?: ExactRef<"effect-receipt">; // 001-RECEIPT extra；禁止缺省退回 RECEIPT
+  resultingObservationRef?: ExactRef<"ui-observation">; // 001-RECEIPT extra
+  safeSummary: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 
 interface UiControlPort {
@@ -233,6 +233,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_COMMIT_INVALID` / `UI_ACTION_GRANT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-018`。001-PREPARE 回归。不要冻 001 整页。
 - **版本：** `1`。wait / bounds / persist / 独立 `{ intentRef }` / 调用 PREPARE / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-019 UI-control action receipt 信封 domain（001-RECEIPT）
+
+`WO-ITEM-31-001-RECEIPT` 冻结 `validateUiActionReceiptCoreV1`：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-receipt.ts#validateUiActionReceiptCoreV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen 同六键。
+- **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_RECEIPT_INVALID` / `UI_ACTION_GRANT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-019`。001-COMMIT 回归。不要冻 001 整页。
+- **版本：** `1`。wait / bounds / persist / 独立 `{ ref }` / 可选 refs 缺省退回 / 调用 COMMIT / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

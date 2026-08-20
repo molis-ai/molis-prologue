@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionCommitInputV1`。**不覆盖** abortSignal / wait / bounds / Host / persist / grant 复验 / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-PREPARE` `done/accepted`。本刀 **禁止** 调用 PREPARE / ACTION / OBSERVE（commit 无 `action`/`kinds`）。不调用 001-B |
-| 直接后继 | leftover wait timeout / modifiers / bounds / Host / grant 复验仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready |
+| 直接后继 | leftover action receipt 信封已由 [`WO-ITEM-31-001-RECEIPT`](./WO-ITEM-31-001-RECEIPT.md) 领取。leftover wait timeout / modifiers / bounds / Host / grant 复验仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + revision leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers
