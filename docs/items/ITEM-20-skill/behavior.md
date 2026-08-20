@@ -46,6 +46,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-TRIGGER` 只证明 SkillManifest trigger 信封：闭集 `{ trigger }`。`trigger` 闭集恰好 `{ userInvocable, autoInvocable }`。两键 leftover 钉 `typeof === "boolean"`。`0` / `1` / `"true"` 非法。`timeoutMs` / `execution` / `requiredSecrets` / `schedule` extra。不 persist。不调用 CORE / ID / EXEC / 001-C。不得把 001 整页标 ready。fixture `FX-ITEM-20-032`。
 
+`WO-ITEM-20-001-REQ` 领取 leftover SkillSecretRequirement 信封：闭集 `{ id, kind, injectionName, required, setupHintCode }`。`kind` leftover 钉 `environment|credential-file`。三串 leftover 钉 identity。`required` leftover 钉 boolean。`value` / `path` extra。不解数组冲突。不注入。不 persist。不调用 plugin Domain。不得把 001 整页标 ready。fixture `FX-ITEM-20-033`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

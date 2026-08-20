@@ -29,11 +29,11 @@ type SkillManifest = {
 };
 
 type SkillSecretRequirement = {
-  id: string;
-  kind: "environment" | "credential-file";
-  injectionName: string;
-  required: boolean;
-  setupHintCode: string;
+  id: string; // leftover 钉 identity UTF-8 1..256；P0 Domain validateSkillSecretRequirementV1
+  kind: "environment" | "credential-file"; // leftover 钉两字面；未知字面 SKILL_INVALID_MANIFEST；P0 Domain validateSkillSecretRequirementV1
+  injectionName: string; // leftover 钉 identity UTF-8 1..256，不发明 env-var / path 正则
+  required: boolean; // leftover 钉 typeof boolean；0/1/"true" 非法
+  setupHintCode: string; // leftover 钉 identity UTF-8 1..256
 };
 
 type SkillResourceDeclaration = {
@@ -713,3 +713,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-032`。001-ID 回归。不要冻 001 整页。
 - **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 调用 CORE/ID/EXEC / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-035 SkillSecretRequirement 信封 domain（001-REQ）
+
+`WO-ITEM-20-001-REQ` 领取 leftover 并冻结 `validateSkillSecretRequirementV1`：闭集 `{ id, kind, injectionName, required, setupHintCode }`。`kind` leftover 钉 `environment|credential-file`。三串 leftover 钉 identity。`required` leftover 钉 boolean。不解数组冲突 / Host 注入 / persist。不调用 plugin Domain。
+
+- **Surface：** `packages/sdk/src/skill/domain/secret-requirement.ts#validateSkillSecretRequirementV1`。无 public export。
+- **输入 / 输出：** closed `{ id, kind, injectionName, required, setupHintCode }` → frozen 信封。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-033`。001-TRIGGER 回归。不要冻 001 整页。
+- **版本：** `1`。数组冲突 / Host 注入 / persist / 调用 plugin Domain / 标 001 ready 为 breaking。

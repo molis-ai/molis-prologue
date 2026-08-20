@@ -36,6 +36,7 @@
 | 1CORE | [WO-ITEM-20-001-CORE](./work-orders/WO-ITEM-20-001-CORE.md) | `ready` | `done` |
 | 1ID | [WO-ITEM-20-001-ID](./work-orders/WO-ITEM-20-001-ID.md) | `ready` | `done` |
 | 1TRIGGER | [WO-ITEM-20-001-TRIGGER](./work-orders/WO-ITEM-20-001-TRIGGER.md) | `ready` | `done` |
+| 1REQ | [WO-ITEM-20-001-REQ](./work-orders/WO-ITEM-20-001-REQ.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -94,3 +95,5 @@
 `WO-ITEM-20-001-ID` 已 `ready / done / accepted`：Domain `validateSkillManifestIdentityV1`。`schemaVersion` leftover 钉 `"1"`。id/version/description leftover 钉 identity。`timeoutMs` / `requiredSecrets` / `execution` extra。不解 persist。focused 11/11，CORE 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-031` / `CTR-ITEM-20-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-20-001-TRIGGER` 已 `ready / done / accepted`：Domain `validateSkillTriggerV1`。闭集 `{ trigger }`。`userInvocable`/`autoInvocable` leftover 钉 `typeof === "boolean"`。`0` / `1` / `"true"` 非法。extra 含 `timeoutMs` / `execution` / `requiredSecrets` / `schedule` / `fingerprint`。不解 timeout 数值界 / secrets 数组 / persist。不调用 CORE / ID / EXEC / 001-C。focused 11/11，001-ID 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-032` / `CTR-ITEM-20-034`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
+
+`WO-ITEM-20-001-REQ` 领取 leftover **SkillSecretRequirement 信封 Domain**：`validateSkillSecretRequirementV1`。闭集 `{ id, kind, injectionName, required, setupHintCode }`。`kind` leftover 钉 `environment|credential-file`。三串 leftover 钉 identity。`required` leftover 钉 boolean。`value` / `path` extra。不解数组冲突 / Host 注入 / persist。不调用 plugin Domain。fixture `FX-ITEM-20-033` / `CTR-ITEM-20-035`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。

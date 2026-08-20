@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillTriggerV1`。**不覆盖** timeoutMs 数值界 / requiredSecrets 数组 / persist / CORE/ID/EXEC wrapping / 001 整页 |
 | 已完成前置 | 无产品函数前置。001-CORE / 001-ID / EXEC / 001-C `done/accepted` 但本刀 **禁止** 调用 |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | [`WO-ITEM-20-001-REQ`](./WO-ITEM-20-001-REQ.md) 领取 leftover SkillSecretRequirement 信封。leftover persist-intent / timeout 数值界 / secrets 数组冲突仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 21-001-CORE boolean leftover；vendor copy=`0` |
 
 ## 0. Blockers
