@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionReceiptCoreV1`。**不覆盖** optional refs / wait / bounds / Host / persist / grant 复验 / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-COMMIT` `done/accepted`。本刀 **禁止** 调用 COMMIT / PREPARE / ACTION / OBSERVE（receipt 无 `intentRef`/`action`）。不调用 001-B |
-| 直接后继 | leftover action intent 核心信封已由 [`WO-ITEM-31-001-INTENT`](./WO-ITEM-31-001-INTENT.md) 领取。leftover wait timeout / modifiers / bounds / Host / grant 复验 / fingerprint digest 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready |
+| 直接后继 | leftover action receipt effectReceiptRef 信封已由 [`WO-ITEM-31-001-EFFECT`](./WO-ITEM-31-001-EFFECT.md) 领取。leftover action intent 核心信封已由 [`WO-ITEM-31-001-INTENT`](./WO-ITEM-31-001-INTENT.md) 领取。leftover resultingObservationRef / wait timeout / modifiers / bounds / Host / grant 复验 / fingerprint digest 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + identity leftover + 四字面 state leftover；vendor copy=`0` |
 
 ## 0. Blockers

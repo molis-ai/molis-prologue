@@ -80,8 +80,8 @@ interface UiActionReceipt {
   attemptRef: ExactRef<"attempt">; // leftover 钉三键 kind==="attempt"
   targetRef: ExactRef<"ui-target">; // leftover 钉三键 kind==="ui-target"
   state: "succeeded" | "failed" | "cancelled" | "reconciliation-required"; // leftover 钉四字面；未知字面 UI_ACTION_INVALID。不另建 classify
-  effectReceiptRef?: ExactRef<"effect-receipt">; // 001-RECEIPT extra；禁止缺省退回 RECEIPT
-  resultingObservationRef?: ExactRef<"ui-observation">; // 001-RECEIPT extra
+  effectReceiptRef?: ExactRef<"effect-receipt">; // leftover 钉三键 kind==="effect-receipt"；action receipt effectReceiptRef 信封 P0 Domain validateUiActionReceiptEffectV1：闭集恰好 { ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef }。必须抽出 RECEIPT 六键调用 validateUiActionReceiptCoreV1，不得把 effectReceiptRef 喂给 RECEIPT。禁止独立 { effectReceiptRef }。禁止缺 effectReceiptRef 缺省退回 RECEIPT。resultingObservationRef extra
+  resultingObservationRef?: ExactRef<"ui-observation">; // 001-RECEIPT / 001-EFFECT extra
   safeSummary: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 
@@ -263,6 +263,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_EXPIRY_INVALID` / `UI_INTENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-021`。001-INTENT 回归。不要冻 001 整页。
 - **版本：** `1`。Date / fingerprint digest / preview / wait / persist / 独立 `{ expiresAt }` / 整包喂 INTENT / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-022 UI-control action receipt effectReceiptRef 信封 domain（001-EFFECT）
+
+`WO-ITEM-31-001-EFFECT` 冻结 `validateUiActionReceiptEffectV1`：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef }`。必须抽出 RECEIPT 六键。`effectReceiptRef` leftover 钉 ExactRef `"effect-receipt"`。`resultingObservationRef` extra。不解 wait / persist。不调用 COMMIT / INTENT。不发明 `UI_EFFECT_INVALID`。缺 `effectReceiptRef` 不得退回 RECEIPT。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-receipt-effect.ts#validateUiActionReceiptEffectV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen RECEIPT 六键 + `effectReceiptRef`。
+- **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_EFFECT_INVALID` / `UI_RECEIPT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-022`。001-RECEIPT 回归。不要冻 001 整页。
+- **版本：** `1`。wait / bounds / persist / 独立 `{ effectReceiptRef }` / 整包喂 RECEIPT / 缺 effectReceiptRef 缺省退回 RECEIPT / 调用 COMMIT / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 
