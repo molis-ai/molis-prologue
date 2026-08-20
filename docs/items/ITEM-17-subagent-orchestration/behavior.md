@@ -22,7 +22,7 @@
 
 `WO-ITEM-17-001-SPAWN` 只证明 spawn 必填五键信封。必须调用 LINK / BUDGET。不 persist。不发明 kind/codec/tag。不得把 001 整页标 ready。fixture `FX-ITEM-17-023`。
 
-`WO-ITEM-17-001-CHAR` 设计闭合 spawn characterRef 信封：闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键。不得把 `characterRef` 喂给 SPAWN。SPAWN 合法五键缺 `characterRef` 为 `SUBAGENT_ASSIGNMENT_INVALID`。本刀合法六键对 SPAWN 非法。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-024`。
+`WO-ITEM-17-001-CHAR` 已验收 spawn characterRef 信封：闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键。不得把 `characterRef` 喂给 SPAWN。SPAWN 合法五键缺 `characterRef` 为 `SUBAGENT_ASSIGNMENT_INVALID`。本刀合法六键对 SPAWN 非法。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-024`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 

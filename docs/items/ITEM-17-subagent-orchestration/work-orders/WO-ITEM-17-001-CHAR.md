@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-CHAR` / `CTR-ITEM-17-030` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + SPAWN 8/8；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSpawnCharacterV1`。**不覆盖** persist / tag / modelResolution / toolAllowlist / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-SPAWN` `done/accepted`。本刀必须调用 SPAWN。不得把 `characterRef` 喂给 SPAWN。**禁止**调用 LINK / BUDGET / FANOUT |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 SPAWN；抽出五键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_CHARACTER_INVALID`；缺 characterRef 不得退回 SPAWN；不调用 LINK / BUDGET
-- [ ] legal-min 合法；extra hash/model/skills/root；missing-character / missing-budget / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 SPAWN / LINK / BUDGET 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 SPAWN；抽出五键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_CHARACTER_INVALID`；缺 characterRef 不得退回 SPAWN；不调用 LINK / BUDGET
+- [x] legal-min 合法；extra hash/model/skills/root；missing-character / missing-budget / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 SPAWN / LINK / BUDGET 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
