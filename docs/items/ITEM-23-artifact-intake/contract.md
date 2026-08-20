@@ -17,8 +17,8 @@ type ArtifactSnapshot = {
   relations: readonly ArtifactRelation[];
   publication: "draft" | "published" | "archived"; // P0 Domain classifyArtifactPublicationV1({ publication })；未知字面 ARTIFACT_SCHEMA_INVALID。snapshot 核心信封 P0 Domain validateArtifactSnapshotCoreV1
   sourceTrace?: SourceTrace;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。snapshot 时间戳信封 P0 Domain validateArtifactSnapshotStampV1：闭集恰好 { typeRef, title, publication, ref, owner, createdAt, updatedAt }。必须抽出 OWNER 五键调用 validateArtifactSnapshotOwnerV1，不得把 createdAt/updatedAt 喂给 OWNER
+  updatedAt: string; // leftover 钉 identity UTF-8 1..256；不解先后比较 / ISO
 };
 
 type ArtifactMutationIntent = {
@@ -166,6 +166,16 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_POLICY_INVALID` / `ARTIFACT_INTENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-019`。001-INTENT 回归。不要冻 001-A 整页。
 - **版本：** `1`。mutationHash / persist / 独立 `{ policyRevision }` / 整包喂 INTENT / 把 `policyRevision` 改成 number / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-23-019 Artifact snapshot 时间戳信封 domain（001-STAMP）
+
+`WO-ITEM-23-001-STAMP` 冻结 `validateArtifactSnapshotStampV1`：闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt }`。必须抽出 OWNER 五键。`createdAt` / `updatedAt` leftover 钉 identity string。`fields` / `contentRef` extra。不解 Date / persist。不调用 REF / CORE。不发明 `ARTIFACT_STAMP_INVALID`。
+
+- **Surface：** `packages/sdk/src/artifact/domain/snapshot-stamp.ts#validateArtifactSnapshotStampV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen 同七键。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_STAMP_INVALID` / `ARTIFACT_OWNER_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-23-020`。001-OWNER 回归。不要冻 001-A 整页。
+- **版本：** `1`。Date 解析 / fields / persist / 独立 `{ createdAt }` / 整包喂 OWNER / 标 001-A ready 为 breaking。
 
 ## Contract assurance catalog
 
