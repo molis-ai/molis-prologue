@@ -415,9 +415,9 @@ interface SkillSourceContent {
 }
 
 interface SkillPackResolveInput {
-  packSourceRef: ExactRef<"skill-pack-source">;
-  requestedRef: string;
-  deadlineAt: string;
+  packSourceRef: ExactRef<"skill-pack-source">; // leftover 钉闭集 { kind, id, revision }；kind==="skill-pack-source"；pack resolve 信封 P0 Domain validateSkillPackResolveInputV1：闭集恰好 { packSourceRef, requestedRef, deadlineAt }。不得调用 PACK/DISCOVER/DEADLINE。禁止独立 { packSourceRef }
+  requestedRef: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 ExactRef 正则
+  deadlineAt: string; // leftover 钉 identity UTF-8 1..256；不是 Date。不解 Date 先后比较
 }
 interface SkillPackExactCommit {
   packSourceRef: ExactRef<"skill-pack-source">;
@@ -843,3 +843,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 DISCOVER 原样码。本切片不发 `SKILL_DISCOVERY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-045`。001-DISCOVER 回归。不要冻 001 整页。
 - **版本：** `1`。Date 比较 / persist / abortSignal / 独立 `{ deadlineAt }` / 整包喂 DISCOVER / 调用 001-F / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-048 Skill pack resolve 信封 domain（001-RESOLVE）
+
+`WO-ITEM-20-001-RESOLVE` 冻结 `validateSkillPackResolveInputV1`：闭集 `{ packSourceRef, requestedRef, deadlineAt }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`requestedRef` leftover 钉 identity。`deadlineAt` leftover 钉 identity。digest extra。不解 Date / persist。不调用 PACK / DISCOVER / DEADLINE。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。
+
+- **Surface：** `packages/sdk/src/skill/domain/pack-resolve.ts#validateSkillPackResolveInputV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_PACK_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-046`。001-DEADLINE 回归。不要冻 001 整页。
+- **版本：** `1`。digest / persist / Date / 独立 `{ packSourceRef }` / 调用 PACK/DISCOVER/DEADLINE / `prologue.skill.input.v1` / 标 001 ready 为 breaking。

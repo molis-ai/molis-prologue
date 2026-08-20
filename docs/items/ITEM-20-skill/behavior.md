@@ -72,6 +72,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-DEADLINE` 已验收 Skill discovery deadlineAt 信封：闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes, deadlineAt }`。必须抽出 DISCOVER 四键。不得把 `deadlineAt` 喂给 DISCOVER。DISCOVER 合法四键缺 `deadlineAt` 为 `SKILL_INVALID_MANIFEST`。`deadlineAt` leftover 钉 identity。`abortSignal` extra。不解 Date / persist。不调用 001-F。不发明 `SKILL_DISCOVERY_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-045`。
 
+`WO-ITEM-20-001-RESOLVE` 只证明 Skill pack resolve 信封：闭集 `{ packSourceRef, requestedRef, deadlineAt }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`requestedRef` leftover 钉 identity。`deadlineAt` leftover 钉 identity。digest extra。不解 Date / persist。不调用 PACK / DISCOVER / DEADLINE。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-046`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

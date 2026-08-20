@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillDiscoveryDeadlineV1`。**不覆盖** Date 比较 / abortSignal / persist / source I/O / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-DISCOVER` `done/accepted`。本刀必须调用 DISCOVER。不得把 `deadlineAt` 喂给 DISCOVER。**禁止**调用 001-F / UPDATE / META / HEAD / PACK |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready |
+| 直接后继 | leftover Skill pack resolve 信封已由 [`WO-ITEM-20-001-RESOLVE`](./WO-ITEM-20-001-RESOLVE.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready |
 | 迁移分类 | `适配复用` 001-DISCOVER + identity leftover（EXPIRE / TTL 时间串纪律）；vendor copy=`0` |
 
 ## 0. Blockers

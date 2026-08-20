@@ -49,6 +49,7 @@
 | 1STATUS | [WO-ITEM-20-001-STATUS](./work-orders/WO-ITEM-20-001-STATUS.md) | `ready` | `done` |
 | 1SNAP | [WO-ITEM-20-001-SNAP](./work-orders/WO-ITEM-20-001-SNAP.md) | `ready` | `done` |
 | 1DEADLINE | [WO-ITEM-20-001-DEADLINE](./work-orders/WO-ITEM-20-001-DEADLINE.md) | `ready` | `done` |
+| 1RESOLVE | [WO-ITEM-20-001-RESOLVE](./work-orders/WO-ITEM-20-001-RESOLVE.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -133,3 +134,5 @@
 `WO-ITEM-20-001-SNAP` 已 `ready / done / accepted`：Domain `validateSkillSnapshotEnvelopeV1`。闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion, manifest }`。必须抽出 STATUS 五键与 HEAD 七键。不得把 manifest 喂给 STATUS。不得把 STATUS 五键喂给 HEAD。hashes extra。不解 persist / fingerprint digest。不调用 PACK / 001-G。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。focused 12/12，001-STATUS 回归 12/12，001-HEAD 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-044` / `CTR-ITEM-20-046`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
 
 `WO-ITEM-20-001-DEADLINE` 已 `ready / done / accepted`：Domain `validateSkillDiscoveryDeadlineV1`。闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes, deadlineAt }`。必须抽出 DISCOVER 四键。`deadlineAt` leftover 钉 identity。`abortSignal` extra。不解 Date / persist。不调用 001-F。不发明 `SKILL_DISCOVERY_INVALID` / `prologue.skill.input.v1`。focused 12/12，001-DISCOVER 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-045` / `CTR-ITEM-20-047`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready。
+
+`WO-ITEM-20-001-RESOLVE` 已 `ready / ready`：Domain `validateSkillPackResolveInputV1`。闭集 `{ packSourceRef, requestedRef, deadlineAt }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`requestedRef` leftover 钉 identity。`deadlineAt` leftover 钉 identity。digest extra。不解 Date / persist。不调用 PACK / DISCOVER / DEADLINE。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。fixture `FX-ITEM-20-046` / `CTR-ITEM-20-048`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready。
