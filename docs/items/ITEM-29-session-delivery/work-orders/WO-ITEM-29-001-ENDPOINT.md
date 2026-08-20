@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEndpointV1`。**不覆盖** hop / fingerprint / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-B` `done/accepted`。本刀不调用 001-A / 001-B |
-| 直接后继 | leftover envelope 核心由 [`WO-ITEM-29-001-CORE`](./WO-ITEM-29-001-CORE.md) 领取。leftover fingerprint / hop 派生仍开。001 整页仍 blocked |
+| 直接后继 | leftover envelope 核心已由 [`WO-ITEM-29-001-CORE`](./WO-ITEM-29-001-CORE.md) 关闭。leftover fingerprint / hop 派生仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` INLINE ExactRef leftover + 22-REQ 标签联合姿势；vendor copy=`0` |
 
 ## 0. Blockers

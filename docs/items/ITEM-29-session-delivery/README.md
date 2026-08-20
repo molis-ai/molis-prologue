@@ -18,7 +18,7 @@
 | 1A | [WO-ITEM-29-001-A](./work-orders/WO-ITEM-29-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-29-001-B](./work-orders/WO-ITEM-29-001-B.md) | `ready` | `done` |
 | 1ENDPOINT | [WO-ITEM-29-001-ENDPOINT](./work-orders/WO-ITEM-29-001-ENDPOINT.md) | `ready` | `done` |
-| 1CORE | [WO-ITEM-29-001-CORE](./work-orders/WO-ITEM-29-001-CORE.md) | `ready` | `ready` |
+| 1CORE | [WO-ITEM-29-001-CORE](./work-orders/WO-ITEM-29-001-CORE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -44,4 +44,4 @@
 
 `WO-ITEM-29-001-ENDPOINT` 已 `ready / done / accepted`：Domain `validateDeliveryEndpointV1`。`session|agent-run` + ExactRef leftover。未知 kind extra 为 `DELIVERY_INVALID`。坏 ref 为 `DELIVERY_REF_INVALID`。不解 hop / fingerprint。focused 11/11，001-A 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-016` / `CTR-ITEM-29-016`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
-`WO-ITEM-29-001-CORE` 已 `ready / ready`：Domain `validateDeliveryEnvelopeCoreV1`。闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId }`。必须抽出 `{ endpoint: source }` 与 `{ endpoint: recipient }` 调用 ENDPOINT。不得把 `owner` / `hopCount` 喂给 ENDPOINT。ENDPOINT 合法 `{ endpoint }` 缺 CORE 为 `DELIVERY_INVALID`。`schemaVersion` leftover 钉数字 `1`。`deliveryRef` leftover 钉 ExactRef `"delivery"`。`owner` leftover 钉 identity `{ appId, ownerSubjectId }`。`correlationId` leftover 钉 identity。`hopCount` / `createdAt` / `kind` / `body` extra。不解 hop 派生 / fingerprint / persist。不发明 `DELIVERY_ENVELOPE_INVALID`。不调用 001-A / 001-B。fixture `FX-ITEM-29-017` / `CTR-ITEM-29-017`。不得把 001 整页或 31-001 / 20-001 / 10-002 / 08-004 标 ready。
+`WO-ITEM-29-001-CORE` 已 `ready / done / accepted`：Domain `validateDeliveryEnvelopeCoreV1`。闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId }`。必须抽出 `{ endpoint: source }` 与 `{ endpoint: recipient }` 调用 ENDPOINT。不得把 `owner` / `hopCount` 喂给 ENDPOINT。ENDPOINT 合法 `{ endpoint }` 缺 CORE 为 `DELIVERY_INVALID`。`schemaVersion` leftover 钉数字 `1`。`deliveryRef` leftover 钉 ExactRef `"delivery"`。`owner` leftover 钉 identity `{ appId, ownerSubjectId }`。`correlationId` leftover 钉 identity。`hopCount` / `createdAt` / `kind` / `body` extra。不解 hop 派生 / fingerprint / persist。不发明 `DELIVERY_ENVELOPE_INVALID`。不调用 001-A / 001-B。focused 12/12，ENDPOINT 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-017` / `CTR-ITEM-29-017`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 10-002 / 08-004 标 ready。
