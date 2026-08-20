@@ -28,6 +28,7 @@
 | 1SPAWN | [WO-ITEM-17-001-SPAWN](./work-orders/WO-ITEM-17-001-SPAWN.md) | `ready` | `done` |
 | 1CHAR | [WO-ITEM-17-001-CHAR](./work-orders/WO-ITEM-17-001-CHAR.md) | `ready` | `done` |
 | 1RESULT | [WO-ITEM-17-001-RESULT](./work-orders/WO-ITEM-17-001-RESULT.md) | `ready` | `done` |
+| 1COMMIT | [WO-ITEM-17-001-COMMIT](./work-orders/WO-ITEM-17-001-COMMIT.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -74,3 +75,5 @@
 `WO-ITEM-17-001-CHAR` 已 `ready / done / accepted`：Domain `validateSubagentSpawnCharacterV1`。闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。缺 `characterRef` 不得退回 SPAWN。focused 12/12，001-SPAWN 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-024` / `CTR-ITEM-17-030`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
 
 `WO-ITEM-17-001-RESULT` 已 `ready / done / accepted`：Domain `validateSubagentResultEnvelopeCoreV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome }`。必须抽出 `{ outcome }` 调用 001-F。`schemaVersion` leftover 钉数字 `1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`assignmentRef` leftover 钉 ExactRef `"task-assignment"`。`evidenceRefs` / `resourceRefs` / `usage` extra。不解 persist / tag / 数组界。不调用 SPAWN / CHAR / LINK / BUDGET。不发明 `SUBAGENT_RESULT_INVALID`。001-F 合法 `{ outcome }` 对本刀非法。focused 12/12，001-F 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-025` / `CTR-ITEM-17-031`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
+
+`WO-ITEM-17-001-COMMIT` 已 `ready / ready`：Domain `validateSubagentResultCommitCoreV1`。闭集 `{ childRef, expectedRevision, envelope }`。必须抽出 nested `envelope` 调用 RESULT。`childRef` leftover 钉 ExactRef `"subagent-run"`。`expectedRevision` leftover 钉正整数非 `-0`。`envelopeFingerprint` extra。不解 persist / tag / digest。不调用 001-F / SPAWN / CHAR。不发明 `SUBAGENT_COMMIT_INVALID`。RESULT 合法四键作为根对本刀非法。fixture `FX-ITEM-17-026` / `CTR-ITEM-17-032`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。

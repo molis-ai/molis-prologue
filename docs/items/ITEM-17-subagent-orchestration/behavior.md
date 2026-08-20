@@ -26,6 +26,8 @@
 
 `WO-ITEM-17-001-RESULT` 已验收 result envelope 核心信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome }`。必须抽出 `{ outcome }` 调用 001-F。不得把 refs / schemaVersion 喂给 001-F。001-F 合法 `{ outcome }` 对本刀非法。本刀合法四键对 001-F 非法。`schemaVersion` leftover 钉数字 `1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`assignmentRef` leftover 钉 ExactRef `"task-assignment"`。`evidenceRefs` / `resourceRefs` / `usage` extra。不解 persist / tag / 数组界。不调用 SPAWN / CHAR / LINK / BUDGET。不发明 `SUBAGENT_RESULT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-025`。
 
+`WO-ITEM-17-001-COMMIT` 设计闭合 result commit 信封：闭集 `{ childRef, expectedRevision, envelope }`。必须抽出 nested `envelope` 调用 RESULT。不得把 `childRef` / `expectedRevision` 喂给 RESULT。RESULT 合法四键作为根对本刀非法。本刀合法三键对 RESULT 非法。`childRef` leftover 钉 ExactRef `"subagent-run"`。`expectedRevision` leftover 钉正整数非 `-0`。`envelopeFingerprint` extra。不解 persist / tag / digest。不调用 001-F / SPAWN / CHAR。不发明 `SUBAGENT_COMMIT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-026`。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。

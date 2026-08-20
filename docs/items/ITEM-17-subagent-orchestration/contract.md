@@ -289,6 +289,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-025`。001-F 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / 独立 `{ outcome }` / 整包喂 001-F / leftover 钉数组界 / 调用 SPAWN/CHAR / 标 001 ready 为 breaking。
 
+## CTR-ITEM-17-032 result commit 信封 domain（001-COMMIT）
+
+`WO-ITEM-17-001-COMMIT` 冻结 `validateSubagentResultCommitCoreV1`：闭集 `{ childRef, expectedRevision, envelope }`。必须抽出 nested `envelope` 调用 `validateSubagentResultEnvelopeCoreV1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`expectedRevision` leftover 钉正整数非 `-0`。`envelopeFingerprint` extra。不解 persist / tag / digest。不调用 001-F / SPAWN / CHAR。不发明 `SUBAGENT_COMMIT_INVALID`。RESULT 合法四键作为根对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/result-commit.ts#validateSubagentResultCommitCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen `{ childRef, expectedRevision, envelope }`。`envelope` 为 RESULT frozen 四键。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 RESULT 原样码。本切片不发 `SUBAGENT_COMMIT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-026`。001-RESULT 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 envelopeFingerprint identity / 独立 `{ envelope }` / 两键 `{ childRef, envelope }` / 整包喂 RESULT / 抽出 001-F / 调用 SPAWN/CHAR / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -549,10 +559,10 @@ interface SubagentQuery {
 }
 interface SubagentPage { items: readonly SubagentSnapshot[]; nextCursor?: string; }
 interface SubagentResultCommit {
-  childRef: ExactRef<"subagent-run">;
-  expectedRevision: number;
-  envelope: SubagentResultEnvelope;
-  envelopeFingerprint: string;
+  childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"；result commit 信封 P0 Domain validateSubagentResultCommitCoreV1：闭集恰好 { childRef, expectedRevision, envelope }。必须抽出 nested envelope 调用 validateSubagentResultEnvelopeCoreV1。不得把 childRef / expectedRevision 喂给 RESULT。禁止独立 { envelope }。禁止两键 { childRef, envelope }。禁止抽出 001-F
+  expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0；字符串 "1" 非法。不要求等于 childRef.revision 或 envelope.childRef.revision
+  envelope: SubagentResultEnvelope; // leftover 钉 RESULT 四键闭集 { schemaVersion, childRef, assignmentRef, outcome }
+  envelopeFingerprint: string; // extra；公式未钉，禁止 leftover 钉 hash identity
 }
 interface WorkerClaim {
   childRef: ExactRef<"subagent-run">;
