@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-PARENT` / `CTR-ITEM-16-028` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + TIME 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateCheckpointSnapshotParentV1`。**不覆盖** Date / state 转移 / persist / Host / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-TIME` `done/accepted`。本刀必须调用 TIME。不得把 `parentCheckpointRef` 喂给 TIME。**禁止**调用 SNAP / CREATE / 001-D / PREVIEW / CONFIRM |
@@ -144,10 +145,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 TIME；抽出七键，不整包喂；不 persist / digest / Date；不发明 `CHECKPOINT_PARENT_INVALID`；缺 parentCheckpointRef 不得退回 TIME；不调用 SNAP / CREATE；不解 state
-- [ ] legal-min 合法；extra state/hash/root/snap；missing-parent / missing-created / wrong-kind 为 `CHECKPOINT_INPUT_INVALID`
-- [ ] 不改 TIME / SNAP / CREATE / PREVIEW / CONFIRM 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 TIME；抽出七键，不整包喂；不 persist / digest / Date；不发明 `CHECKPOINT_PARENT_INVALID`；缺 parentCheckpointRef 不得退回 TIME；不调用 SNAP / CREATE；不解 state
+- [x] legal-min 合法；extra state/hash/root/snap；missing-parent / missing-created / wrong-kind 为 `CHECKPOINT_INPUT_INVALID`
+- [x] 不改 TIME / SNAP / CREATE / PREVIEW / CONFIRM 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
