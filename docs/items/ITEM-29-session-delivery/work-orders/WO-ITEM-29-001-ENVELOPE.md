@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeDraftV1`。**不覆盖** hopCount / TTL / fingerprint / persist / context / labels / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-CORE` / `WO-ITEM-29-001-A` `done/accepted`。本刀必须调用 CORE / 001-A。不得把 `kind` / `body` / `injectedItems` 喂给 CORE。不得把 `owner` / CORE 六键喂给 001-A。不调用 001-B / ENDPOINT 产品 |
-| 直接后继 | leftover hop 派生 / fingerprint / TTL / persist / context 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover snapshot 核心由 [`WO-ITEM-29-001-SNAPSHOT`](./WO-ITEM-29-001-SNAPSHOT.md) 领取。leftover hop 派生 / fingerprint / TTL / persist 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 001-CORE + 001-A shape；vendor copy=`0` |
 
 ## 0. Blockers

@@ -22,6 +22,8 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-ENVELOPE` 已验收 envelope draft 信封：根允许 CORE 六键 + `kind` + `body` + `injectedItems`。必须抽出 CORE 六键。必须抽出 `{ kind, body? injectedItems? }` 调用 001-A。不得把 `kind`/`body` 喂给 CORE。不得把 `owner` 喂给 001-A。CORE 合法六键缺 `kind` 为 `DELIVERY_INVALID`。001-A 合法 shape 缺 CORE 为 `DELIVERY_INVALID`。`hopCount` / `createdAt` / `context` / `labels` extra。不解 hop 派生 / fingerprint / persist。不发明 `DELIVERY_ENVELOPE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-018`。
 
+`WO-ITEM-29-001-SNAPSHOT` 只证明 snapshot 核心信封：闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 ENVELOPE。不得把 `state`/`revision` 喂给 ENVELOPE。ENVELOPE 合法 draft 缺 `state` 为 `DELIVERY_INVALID`。`state` leftover 钉九字面。`revision` leftover 钉正整数非 `-0`。`dispatchAttempt` extra。不解 hop / fingerprint / persist。不发明 `DELIVERY_SNAPSHOT_INVALID`。不另建 classify。不得把 001 整页标 ready。fixture `FX-ITEM-29-019`。
+
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
 发送前用 canonical envelope fingerprint 求值；deny 直接失败，ask 停在未 dispatch 的 prepared 边界。即使 source 可读某 ResultResource，recipient 无权读取时也不得把该 ref 投递为可访问 context。prompt、label 或 delivery kind 不能扩大 mode、sandbox、budget 或 Host capability。

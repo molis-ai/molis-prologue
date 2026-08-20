@@ -82,12 +82,12 @@ export type DeliveryEnvelope = DeliveryEnvelopeBase &
   ); // envelope draft Domain validateDeliveryEnvelopeDraftV1：根允许 CORE 六键 + kind + body + injectedItems。必须抽出 CORE 六键调用 validateDeliveryEnvelopeCoreV1，抽出 { kind, body? injectedItems? } 调用 validateDeliveryEnvelopeShapeV1，不得把 kind/body 喂给 CORE，不得把 owner 喂给 001-A。hopCount / createdAt / context / labels extra
 
 export interface DeliverySnapshot {
-  readonly envelope: DeliveryEnvelope;
-  readonly state: DeliveryState;
-  readonly revision: number;
-  readonly dispatchAttempt: number;
-  readonly terminalReceiptRef?: ExactRef<"delivery-receipt">;
-  readonly responseRef?: ExactRef<"delivery">;
+  readonly envelope: DeliveryEnvelope; // snapshot 核心信封 P0 Domain validateDeliverySnapshotCoreV1：闭集恰好 { envelope, state, revision }。必须抽出 envelope 调用 validateDeliveryEnvelopeDraftV1，不得把 state/revision 喂给 ENVELOPE
+  readonly state: DeliveryState; // leftover 钉 queued|dispatching|delivered|accepted|rejected|responded|expired|cancelled|reconciliation_required；未知字面 DELIVERY_INVALID。不另建 classifyDeliveryStateV1
+  readonly revision: number; // leftover 钉整数 1..2147483647 非 -0
+  readonly dispatchAttempt: number; // 001-SNAPSHOT extra；数值界未钉
+  readonly terminalReceiptRef?: ExactRef<"delivery-receipt">; // 001-SNAPSHOT extra
+  readonly responseRef?: ExactRef<"delivery">; // 001-SNAPSHOT extra
 }
 
 export interface DeliveryMutationReceipt {
@@ -301,6 +301,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 | `CTR-ITEM-29-016` | endpoint domain（001-ENDPOINT） | closed `{ endpoint }` → frozen DeliveryEndpoint | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID` | focused `FX-ITEM-29-016`；后继 fingerprint | endpoint `1` |
 | `CTR-ITEM-29-017` | envelope core domain（001-CORE） | closed six-key envelope → frozen core | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID` | focused `FX-ITEM-29-017`；后继 hop/fingerprint | core `1` |
 | `CTR-ITEM-29-018` | envelope draft domain（001-ENVELOPE） | CORE 六键 + kind×body → frozen draft | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE` | focused `FX-ITEM-29-018`；后继 hop/fingerprint | draft `1` |
+| `CTR-ITEM-29-019` | snapshot core domain（001-SNAPSHOT） | envelope + state + revision → frozen snapshot core | `DELIVERY_INVALID` 及 ENVELOPE 原样码 | focused `FX-ITEM-29-019`；后继 hop/fingerprint | snapshot `1` |
 
 `CTR-ITEM-29-001/002/003/004/005/006/009` 的 public 输入均遵守 Runtime-derived owner rule；测试必须对每个 command/query 注入伪造 `owner/appId/ownerSubjectId/principalId/subjectId` 并证明 schema validation 在 durable write/query 前拒绝。Internal repository/policy records 必须带 canonical `OwnerScope { appId, ownerSubjectId }`，且只能由 composition/application service 构造。
 
@@ -353,6 +354,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`。本切片不发 `DELIVERY_ENVELOPE_INVALID` / `DELIVERY_HOP_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-29-018`。001-CORE / 001-A 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / TTL / persist / context / 根 labels / 独立 CORE wrap / 整包喂 CORE/001-A / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-019 Delivery snapshot 核心信封 domain（001-SNAPSHOT）
+
+`WO-ITEM-29-001-SNAPSHOT` 冻结 `validateDeliverySnapshotCoreV1`：闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 ENVELOPE。`state` leftover 钉九字面。`revision` leftover 钉正整数非 `-0`。`dispatchAttempt` extra。不解 hop / fingerprint / persist。不发明 `DELIVERY_SNAPSHOT_INVALID`。不另建 classify。
+
+- **Surface：** `packages/sdk/src/delivery/domain/snapshot-core.ts#validateDeliverySnapshotCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。`envelope` 为 ENVELOPE frozen draft。
+- **稳定错误：** ENVELOPE 错误原样，外加本刀 `DELIVERY_INVALID`。本切片不发 `DELIVERY_SNAPSHOT_INVALID` / `DELIVERY_HOP_LIMIT_EXCEEDED`。
+- **Mock / 消费方：** focused `FX-ITEM-29-019`。001-ENVELOPE 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / dispatchAttempt / 独立 `{ state }` / 整包喂 ENVELOPE / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 
