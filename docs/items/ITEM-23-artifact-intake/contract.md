@@ -27,7 +27,7 @@ type ArtifactMutationIntent = {
   expectedRevision: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 number；不是 ExactRef 正则。CAS 冲突码不属本刀
   mutationHash: string; // 001-INTENT extra；公式未钉，禁止发明 digest
   previewRef: ResultResourceRef; // 001-INTENT extra；ResultResourceRef 键未钉
-  policyRevision: string; // 001-INTENT extra
+  policyRevision: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 number。policyRevision 信封 P0 Domain validateArtifactMutationIntentPolicyV1。必须从四键根抽出 INTENT 三键调用 validateArtifactMutationIntentCoreV1，不得把 policyRevision 喂给 INTENT
   expiresAt: string; // 001-INTENT extra；无 Date
 };
 ```
@@ -156,6 +156,16 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_INTENT_INVALID` / `ARTIFACT_PREVIEW_STALE` / `ARTIFACT_INTENT_EXPIRED` / `ARTIFACT_REVISION_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-23-018`。001-OWNER 回归。不要冻 001-A 整页。
 - **版本：** `1`。mutationHash / persist / 独立 `{ ref }` / 调用 OWNER / 把 `expectedRevision` 改成 number / 标 001-A ready 为 breaking。
+
+### CTR-ITEM-23-018 Artifact mutation intent policyRevision 信封 domain（001-POLICY）
+
+`WO-ITEM-23-001-POLICY` 冻结 `validateArtifactMutationIntentPolicyV1`：闭集 `{ ref, artifactRef, expectedRevision, policyRevision }`。必须抽出 INTENT 三键。`policyRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `expiresAt` extra。不解 persist。不调用 OWNER。不发明 `ARTIFACT_POLICY_INVALID`。
+
+- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-policy.ts#validateArtifactMutationIntentPolicyV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen 同四键。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_POLICY_INVALID` / `ARTIFACT_INTENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-23-019`。001-INTENT 回归。不要冻 001-A 整页。
+- **版本：** `1`。mutationHash / persist / 独立 `{ policyRevision }` / 整包喂 INTENT / 把 `policyRevision` 改成 number / 标 001-A ready 为 breaking。
 
 ## Contract assurance catalog
 

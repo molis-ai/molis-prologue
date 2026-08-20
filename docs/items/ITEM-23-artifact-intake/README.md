@@ -21,6 +21,7 @@
 | 2REF | [WO-ITEM-23-001-REF](./work-orders/WO-ITEM-23-001-REF.md) | `ready` | `done` |
 | 2OWNER | [WO-ITEM-23-001-OWNER](./work-orders/WO-ITEM-23-001-OWNER.md) | `ready` | `done` |
 | 2INTENT | [WO-ITEM-23-001-INTENT](./work-orders/WO-ITEM-23-001-INTENT.md) | `ready` | `done` |
+| 2POLICY | [WO-ITEM-23-001-POLICY](./work-orders/WO-ITEM-23-001-POLICY.md) | `ready` | `ready` |
 | 3 | [WO-ITEM-23-002-A](./work-orders/WO-ITEM-23-002-A.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-23-002-B](./work-orders/WO-ITEM-23-002-B.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-23-003](./work-orders/WO-ITEM-23-003.md) | `incomplete` | `blocked` |
@@ -43,3 +44,5 @@
 `WO-ITEM-23-001-OWNER` 已 `ready / done / accepted`：Domain `validateArtifactSnapshotOwnerV1`。闭集 `{ typeRef, title, publication, ref, owner }`。必须抽出 REF 四键。不得把 owner 喂给 REF。REF 合法四键缺 owner 为 `ARTIFACT_SCHEMA_INVALID`。`owner` leftover 钉 identity `{ appId, ownerSubjectId }`。`fields` / `contentRef` extra。不解转移 / persist / contentRef。不发明 `ARTIFACT_OWNER_INVALID`。不调用 CORE / 001-C 产品。focused 11/11，001-REF 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-017` / `CTR-ITEM-23-016`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 标 ready。
 
 `WO-ITEM-23-001-INTENT` 已 `ready / done / accepted`：Domain `validateArtifactMutationIntentCoreV1`。闭集 `{ ref, artifactRef, expectedRevision }`。`ref` leftover 钉 ExactRef `"artifact-mutation-intent"`。`artifactRef` leftover 钉 ExactRef `"artifact"`。`expectedRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `expiresAt` extra。不解 mutationHash 公式 / persist。不调用 OWNER。不发明 `ARTIFACT_INTENT_INVALID`。focused 13/13，001-OWNER 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-018` / `CTR-ITEM-23-017`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 标 ready。
+
+`WO-ITEM-23-001-POLICY` 已 `ready / ready`：Domain `validateArtifactMutationIntentPolicyV1`。闭集 `{ ref, artifactRef, expectedRevision, policyRevision }`。必须抽出 INTENT 三键。不得把 policyRevision 喂给 INTENT。`policyRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `expiresAt` extra。不解 mutationHash 公式 / persist。不调用 OWNER。不发明 `ARTIFACT_POLICY_INVALID`。fixture `FX-ITEM-23-019` / `CTR-ITEM-23-018`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 标 ready。
