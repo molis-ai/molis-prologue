@@ -10,6 +10,8 @@
 
 `WO-ITEM-31-001-TEXT` 只证明 `UiAction` text 变体：必须调用 001-B。`textResourceRef` leftover 钉 `ExactRef<"result-resource">`。pointer / extra / 空 id 为 `UI_ACTION_INVALID`。不解坐标。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-011`。
 
+`WO-ITEM-31-001-KEY` 只证明 `UiAction` key 变体：必须调用 001-B。`key` leftover 钉 identity UTF-8 `1..256`。含 `modifiers` / text / 空 key 为 `UI_ACTION_INVALID`。不解坐标。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-012`。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |

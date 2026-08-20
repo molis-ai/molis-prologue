@@ -20,6 +20,7 @@
 | 1C | [WO-ITEM-31-001-C](./work-orders/WO-ITEM-31-001-C.md) | `ready` | `done` |
 | 1KINDS | [WO-ITEM-31-001-KINDS](./work-orders/WO-ITEM-31-001-KINDS.md) | `ready` | `done` |
 | 1TEXT | [WO-ITEM-31-001-TEXT](./work-orders/WO-ITEM-31-001-TEXT.md) | `ready` | `done` |
+| 1KEY | [WO-ITEM-31-001-KEY](./work-orders/WO-ITEM-31-001-KEY.md) | `ready` | `done` |
 | 2 | [WO-ITEM-31-002](./work-orders/WO-ITEM-31-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-31-003](./work-orders/WO-ITEM-31-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-31-004](./work-orders/WO-ITEM-31-004.md) | `incomplete` | `blocked` |
@@ -37,3 +38,5 @@
 `WO-ITEM-31-001-KINDS` 已 `ready / done / accepted`：Domain `validateUiObservationKindsV1`。必须调用 001-A。不解 bounds。不 persist。focused 10/10，001-A 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-010` / `CTR-ITEM-31-010`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-31-001-TEXT` 已 `ready / done / accepted`：Domain `validateUiActionTextV1`。必须调用 001-B。`textResourceRef` leftover 钉 `ExactRef<"result-resource">`。不解坐标。focused 10/10，001-B 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-011` / `CTR-ITEM-31-011`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-31-001-KEY` 已 `ready / done / accepted`：Domain `validateUiActionKeyV1`。必须调用 001-B。`key` leftover 钉 identity UTF-8 `1..256`。含 `modifiers` 非法。不解坐标。focused 9/9，001-B 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-012` / `CTR-ITEM-31-012`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
