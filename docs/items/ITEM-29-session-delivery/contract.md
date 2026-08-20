@@ -91,7 +91,7 @@ export interface DeliverySnapshot {
 }
 
 export interface DeliveryMutationReceipt {
-  readonly schemaVersion: 1; // leftover 钉恰好数字 1；字符串 "1" 非法；mutation receipt 信封 P0 Domain validateDeliveryMutationReceiptCoreV1：闭集恰好 { schemaVersion, snapshot, replayed }。必须抽出 SNAPSHOT 三键调用 validateDeliverySnapshotCoreV1，不得把 schemaVersion/replayed 喂给 SNAPSHOT
+  readonly schemaVersion: 1; // leftover 钉恰好数字 1；字符串 "1" 非法；mutation receipt 信封 P0 Domain validateDeliveryMutationReceiptCoreV1：闭集恰好 { schemaVersion, snapshot, replayed }。必须抽出 SNAPSHOT 三键调用 validateDeliverySnapshotCoreV1，不得把 schemaVersion/replayed 喂给 SNAPSHOT。timed mutation receipt Domain validateDeliveryMutationReceiptTimedV1：闭集恰好 { schemaVersion, snapshot, replayed }。必须抽出 snapshot 调用 validateDeliverySnapshotTimedV1，抽出 MUTATION 三键时 snapshot 只含 SNAPSHOT 子集（envelope 为 ENVELOPE 子集，不含 createdAt/expiresAt）。禁止调用 SNAPSHOT/ENVELOPE/SEAL。commandFingerprint extra
   readonly commandFingerprint: string; // 001-MUTATION extra；公式未钉，禁止发明 digest
   readonly beforeRevision?: number; // 001-MUTATION extra；禁止缺省退回 MUTATION
   readonly snapshot: DeliverySnapshot; // 必须抽出 SNAPSHOT 三键；dispatchAttempt / terminalReceiptRef extra
@@ -415,6 +415,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID` 及 SEAL / SNAPSHOT 原样码。本切片不发 `DELIVERY_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-024`。001-SEAL / 001-SNAPSHOT 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / dispatchAttempt / 独立 `{ envelope }` / 整包喂 SEAL/SNAPSHOT / 调用 ENVELOPE / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-025 Delivery timed mutation receipt 信封 domain（001-APPLY）
+
+`WO-ITEM-29-001-APPLY` 冻结 `validateDeliveryMutationReceiptTimedV1`：闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 `snapshot` 调用 SPAN。必须抽出 MUTATION 三键且 snapshot 只含 SNAPSHOT 子集。`commandFingerprint` extra。不解 Date / hop / persist。不调用 SNAPSHOT / ENVELOPE / SEAL。不发明 `DELIVERY_RECEIPT_INVALID`。
+
+- **Surface：** `packages/sdk/src/delivery/domain/mutation-receipt-timed.ts#validateDeliveryMutationReceiptTimedV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen `{ schemaVersion, snapshot: SPAN, replayed }`。
+- **稳定错误：** `DELIVERY_INVALID` 及 SPAN / MUTATION 原样码。本切片不发 `DELIVERY_RECEIPT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-025`。001-SPAN / 001-MUTATION 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / dispatchAttempt / 独立 `{ snapshot }` / 整包喂 SPAN/MUTATION / 调用 SNAPSHOT/ENVELOPE/SEAL / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 
