@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-23` / `ACT-ITEM-23-001` 切片 `23-001-OWNER` / `CTR-ITEM-23-016` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 11/11 + 001-REF 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | Domain `validateArtifactSnapshotOwnerV1`。**不覆盖** 转移表 / fields / persist / contentRef / 独立 `{ owner }` / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-23-001-REF` `done/accepted`。本刀必须调用 REF。不得把 `owner` 喂给 REF。不调用 type registry / CORE / 001-C |
@@ -131,10 +132,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 REF；抽出子集，不整包喂；不调 CORE / 001-C / persist / digest / registry；不发明 `ARTIFACT_OWNER_INVALID`
-- [ ] legal-min 合法；extra fields/content/root/owner；missing-owner / empty-app / empty-subject 为 `ARTIFACT_SCHEMA_INVALID`
-- [ ] 不改 001-C / CORE / REF 产品；23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 REF；抽出子集，不整包喂；不调 CORE / 001-C / persist / digest / registry；不发明 `ARTIFACT_OWNER_INVALID`
+- [x] legal-min 合法；extra fields/content/root/owner；missing-owner / empty-app / empty-subject 为 `ARTIFACT_SCHEMA_INVALID`
+- [x] 不改 001-C / CORE / REF 产品；23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

@@ -19,7 +19,7 @@
 | 2C | [WO-ITEM-23-001-C](./work-orders/WO-ITEM-23-001-C.md) | `ready` | `done` |
 | 2CORE | [WO-ITEM-23-001-CORE](./work-orders/WO-ITEM-23-001-CORE.md) | `ready` | `done` |
 | 2REF | [WO-ITEM-23-001-REF](./work-orders/WO-ITEM-23-001-REF.md) | `ready` | `done` |
-| 2OWNER | [WO-ITEM-23-001-OWNER](./work-orders/WO-ITEM-23-001-OWNER.md) | `ready` | `ready` |
+| 2OWNER | [WO-ITEM-23-001-OWNER](./work-orders/WO-ITEM-23-001-OWNER.md) | `ready` | `done` |
 | 3 | [WO-ITEM-23-002-A](./work-orders/WO-ITEM-23-002-A.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-23-002-B](./work-orders/WO-ITEM-23-002-B.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-23-003](./work-orders/WO-ITEM-23-003.md) | `incomplete` | `blocked` |
@@ -39,4 +39,4 @@
 
 `WO-ITEM-23-001-REF` 已 `ready / done / accepted`：Domain `validateArtifactSnapshotRefV1`。闭集 `{ typeRef, title, publication, ref }`。必须调用 CORE。`ref` leftover 钉 ExactRef `"artifact"`。`fields` / `contentRef` extra。不解转移 / persist / owner。不发明 `ARTIFACT_REF_INVALID`。focused 11/11，001-CORE 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-016` / `CTR-ITEM-23-015`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 标 ready。
 
-`WO-ITEM-23-001-OWNER` 已 `ready / ready`：Domain `validateArtifactSnapshotOwnerV1`。闭集 `{ typeRef, title, publication, ref, owner }`。必须抽出 REF 四键。不得把 owner 喂给 REF。REF 合法四键缺 owner 为 `ARTIFACT_SCHEMA_INVALID`。`owner` leftover 钉 identity `{ appId, ownerSubjectId }`。`fields` / `contentRef` extra。不解转移 / persist / contentRef。不发明 `ARTIFACT_OWNER_INVALID`。不调用 CORE / 001-C 产品。fixture `FX-ITEM-23-017` / `CTR-ITEM-23-016`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 标 ready。
+`WO-ITEM-23-001-OWNER` 已 `ready / done / accepted`：Domain `validateArtifactSnapshotOwnerV1`。闭集 `{ typeRef, title, publication, ref, owner }`。必须抽出 REF 四键。不得把 owner 喂给 REF。REF 合法四键缺 owner 为 `ARTIFACT_SCHEMA_INVALID`。`owner` leftover 钉 identity `{ appId, ownerSubjectId }`。`fields` / `contentRef` extra。不解转移 / persist / contentRef。不发明 `ARTIFACT_OWNER_INVALID`。不调用 CORE / 001-C 产品。focused 11/11，001-REF 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-017` / `CTR-ITEM-23-016`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 标 ready。
