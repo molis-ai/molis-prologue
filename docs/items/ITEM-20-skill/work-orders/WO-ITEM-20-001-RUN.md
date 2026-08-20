@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-RUN` / `CTR-ITEM-20-053` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + INTENT 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillIntentRunV1`。**不覆盖** hash digest / turnRef / persist / Date / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-INTENT` `done/accepted`。本刀必须调用 INTENT。不得把 `runRef` 喂给 INTENT。**禁止**调用 RESUME / 001-H / FETCH |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 INTENT；抽出三键，不整包喂；不 persist / digest / Date；不发明 `SKILL_INTENT_INVALID`；缺 runRef 不得退回 INTENT；不调用 RESUME / 001-H
-- [ ] legal-min 合法；extra hash/turn/root/state；missing-run / missing-expiry / wrong-kind 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 INTENT / RESUME / 001-H 产品；20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 INTENT；抽出三键，不整包喂；不 persist / digest / Date；不发明 `SKILL_INTENT_INVALID`；缺 runRef 不得退回 INTENT；不调用 RESUME / 001-H
+- [x] legal-min 合法；extra hash/turn/root/state；missing-run / missing-expiry / wrong-kind 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 INTENT / RESUME / 001-H 产品；20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
