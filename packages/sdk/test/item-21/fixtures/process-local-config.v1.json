@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-21-018",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" },
+        "transport": {
+          "kind": "process-local",
+          "attachmentRef": {
+            "kind": "mcp-transport-attachment",
+            "id": "att.local",
+            "revision": 1
+          }
+        }
+      },
+      "expected": { "status": "ok", "name": "mcp.local", "attachmentId": "att.local" }
+    },
+    {
+      "id": "extra-auth",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" },
+        "transport": {
+          "kind": "process-local",
+          "attachmentRef": {
+            "kind": "mcp-transport-attachment",
+            "id": "att.local",
+            "revision": 1
+          }
+        },
+        "authRef": "cred.1"
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "extra-revisions",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" },
+        "transport": {
+          "kind": "process-local",
+          "attachmentRef": {
+            "kind": "mcp-transport-attachment",
+            "id": "att.local",
+            "revision": 1
+          }
+        },
+        "protocolRevisions": ["2024-11-05"]
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "missing-transport",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" }
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "missing-core",
+      "input": {
+        "transport": {
+          "kind": "process-local",
+          "attachmentRef": {
+            "kind": "mcp-transport-attachment",
+            "id": "att.local",
+            "revision": 1
+          }
+        }
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "extra-autoAllow",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" },
+        "transport": {
+          "kind": "process-local",
+          "attachmentRef": {
+            "kind": "mcp-transport-attachment",
+            "id": "att.local",
+            "revision": 1
+          }
+        },
+        "autoAllow": []
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" },
+        "transport": {
+          "kind": "process-local",
+          "attachmentRef": {
+            "kind": "mcp-transport-attachment",
+            "id": "att.local",
+            "revision": 1
+          }
+        },
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" },
+        "transport": {
+          "kind": "process-local",
+          "attachmentRef": {
+            "kind": "mcp-transport-attachment",
+            "id": "",
+            "revision": 1
+          }
+        }
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    }
+  ]
+}

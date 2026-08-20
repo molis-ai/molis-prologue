@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-21` / `ACT-ITEM-21-001` 切片 `21-001-CONFIG` / `CTR-ITEM-21-022` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + CORE 11/11 + LOCAL 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMcpProcessLocalConfigV1`。**不覆盖** autoAllow / protocolRevisions / authRef / argv / fingerprint / snapshot / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-21-001-CORE` / `WO-ITEM-21-001-LOCAL` `done/accepted`。本刀必须调用 CORE / LOCAL。不得把 `transport` 喂给 CORE。不得把 CORE 四键喂给 LOCAL。不调用 001-C / 001-D / 001-E / 001-F / 001-G 产品 |
@@ -144,10 +145,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 CORE / LOCAL；抽出子集，不整包喂；不调 001-C～G 产品 / digest；不发明 `MCP_CONFIG_INVALID`
-- [ ] legal-min 合法；extra auth/revisions/autoAllow/root；missing-transport / missing-core / empty-id 为 `MCP_INVALID_CONFIG`
-- [ ] 不改 CORE / LOCAL / 001-C～G 产品；21-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 CORE / LOCAL；抽出子集，不整包喂；不调 001-C～G 产品 / digest；不发明 `MCP_CONFIG_INVALID`
+- [x] legal-min 合法；extra auth/revisions/autoAllow/root；missing-transport / missing-core / empty-id 为 `MCP_INVALID_CONFIG`
+- [x] 不改 CORE / LOCAL / 001-C～G 产品；21-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
