@@ -14,7 +14,7 @@ Artifact publication 为 `draft → published → archived`，只能由明确 mu
 
 `WO-ITEM-23-001-INTENT` 已验收 mutation intent 核心信封：闭集 `{ ref, artifactRef, expectedRevision }`。`ref` leftover 钉 ExactRef `"artifact-mutation-intent"`。`artifactRef` leftover 钉 ExactRef `"artifact"`。`expectedRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `expiresAt` extra。不解 digest / persist。不调用 OWNER。不发明 `ARTIFACT_INTENT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-018`。
 
-`WO-ITEM-23-001-POLICY` 已 `ready / ready`：mutation intent policyRevision 信封。闭集 `{ ref, artifactRef, expectedRevision, policyRevision }`。必须抽出 INTENT 三键。不得把 policyRevision 喂给 INTENT。`policyRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `expiresAt` extra。不解 digest / persist。不调用 OWNER。不发明 `ARTIFACT_POLICY_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-019`。
+`WO-ITEM-23-001-POLICY` 已验收 mutation intent policyRevision 信封：闭集 `{ ref, artifactRef, expectedRevision, policyRevision }`。必须抽出 INTENT 三键。不得把 policyRevision 喂给 INTENT。`policyRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `expiresAt` extra。不解 digest / persist。不调用 OWNER。不发明 `ARTIFACT_POLICY_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-019`。
 
 ### BEH-ITEM-23-001 — happy path
 

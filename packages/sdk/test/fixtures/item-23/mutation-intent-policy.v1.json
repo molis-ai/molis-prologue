@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-23-019",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "ref": { "kind": "artifact-mutation-intent", "id": "mut.note", "revision": 1 },
+        "artifactRef": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "expectedRevision": "1",
+        "policyRevision": "pol.1"
+      },
+      "expected": {
+        "status": "ok",
+        "intentId": "mut.note",
+        "artifactId": "art.note",
+        "expectedRevision": "1",
+        "policyRevision": "pol.1"
+      }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "ref": { "kind": "artifact-mutation-intent", "id": "mut.note", "revision": 1 },
+        "artifactRef": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "expectedRevision": "1",
+        "policyRevision": "pol.1",
+        "mutationHash": "abc"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "extra-expires",
+      "input": {
+        "ref": { "kind": "artifact-mutation-intent", "id": "mut.note", "revision": 1 },
+        "artifactRef": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "expectedRevision": "1",
+        "policyRevision": "pol.1",
+        "expiresAt": "2026-01-01T00:00:00Z"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "missing-policy",
+      "input": {
+        "ref": { "kind": "artifact-mutation-intent", "id": "mut.note", "revision": 1 },
+        "artifactRef": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "expectedRevision": "1"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "empty-policy",
+      "input": {
+        "ref": { "kind": "artifact-mutation-intent", "id": "mut.note", "revision": 1 },
+        "artifactRef": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "expectedRevision": "1",
+        "policyRevision": ""
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "ref": { "kind": "artifact", "id": "mut.note", "revision": 1 },
+        "artifactRef": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "expectedRevision": "1",
+        "policyRevision": "pol.1"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "ref": { "kind": "artifact-mutation-intent", "id": "mut.note", "revision": 1 },
+        "artifactRef": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "expectedRevision": "1",
+        "policyRevision": "pol.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "ref": { "kind": "artifact-mutation-intent", "id": "mut.note", "revision": 1 },
+        "artifactRef": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "expectedRevision": "",
+        "policyRevision": "pol.1"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    }
+  ]
+}
