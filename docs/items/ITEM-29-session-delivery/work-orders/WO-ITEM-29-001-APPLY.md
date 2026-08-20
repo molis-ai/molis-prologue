@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-APPLY` / `CTR-ITEM-29-025` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 11/11 + SPAN 11/11 + MUTATION 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryMutationReceiptTimedV1`。**不覆盖** hop 派生 / fingerprint / persist / dispatchAttempt 数值界 / Date 比较 / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-SPAN` / `WO-ITEM-29-001-MUTATION` `done/accepted`。本刀必须调用 SPAN 与 MUTATION。不得把 `createdAt`/`expiresAt` 喂给 MUTATION。**禁止**调用 ENVELOPE / CORE / TIME / TTL / SEAL / SNAPSHOT / ENDPOINT |
@@ -144,10 +145,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 SPAN 与 MUTATION；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_RECEIPT_INVALID`；不解 hop
-- [ ] legal-min 合法；extra fingerprint/hop/root/dispatch；missing-expires / missing-replayed / empty-created 为 `DELIVERY_INVALID`
-- [ ] 不改 SPAN / MUTATION / SNAPSHOT / SEAL 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 SPAN 与 MUTATION；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_RECEIPT_INVALID`；不解 hop
+- [x] legal-min 合法；extra fingerprint/hop/root/dispatch；missing-expires / missing-replayed / empty-created 为 `DELIVERY_INVALID`
+- [x] 不改 SPAN / MUTATION / SNAPSHOT / SEAL 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

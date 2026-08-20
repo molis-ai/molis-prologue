@@ -34,7 +34,7 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-SPAN` 已验收 timed snapshot 信封：闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 SEAL。必须抽出 SNAPSHOT 三键且 envelope 只含 ENVELOPE 子集。不得把 `createdAt`/`expiresAt` 喂给 SNAPSHOT。SNAPSHOT 合法三键（ENVELOPE envelope）为本刀 `DELIVERY_INVALID`。SEAL 合法 envelope 作为根为本刀 `DELIVERY_INVALID`。`dispatchAttempt` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE / CORE / TIME / TTL。不发明 `DELIVERY_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-024`。
 
-`WO-ITEM-29-001-APPLY` 只证明 timed mutation receipt 信封：闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 `snapshot` 调用 SPAN。必须抽出 MUTATION 三键且 snapshot 只含 SNAPSHOT 子集。不得把 `createdAt`/`expiresAt` 喂给 MUTATION。MUTATION 合法三键（SNAPSHOT envelope）为本刀 `DELIVERY_INVALID`。SPAN 合法三键作为根为本刀 `DELIVERY_INVALID`。`commandFingerprint` extra。不解 Date / hop 派生 / persist。不调用 SNAPSHOT / ENVELOPE / SEAL。不发明 `DELIVERY_RECEIPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-025`。
+`WO-ITEM-29-001-APPLY` 已验收 timed mutation receipt 信封：闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 `snapshot` 调用 SPAN。必须抽出 MUTATION 三键且 snapshot 只含 SNAPSHOT 子集。不得把 `createdAt`/`expiresAt` 喂给 MUTATION。MUTATION 合法三键（SNAPSHOT envelope）为本刀 `DELIVERY_INVALID`。SPAN 合法三键作为根为本刀 `DELIVERY_INVALID`。`commandFingerprint` extra。不解 Date / hop 派生 / persist。不调用 SNAPSHOT / ENVELOPE / SEAL。不发明 `DELIVERY_RECEIPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-025`。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 

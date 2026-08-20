@@ -26,7 +26,7 @@
 | 1TTL | [WO-ITEM-29-001-TTL](./work-orders/WO-ITEM-29-001-TTL.md) | `ready` | `done` |
 | 1SEAL | [WO-ITEM-29-001-SEAL](./work-orders/WO-ITEM-29-001-SEAL.md) | `ready` | `done` |
 | 1SPAN | [WO-ITEM-29-001-SPAN](./work-orders/WO-ITEM-29-001-SPAN.md) | `ready` | `done` |
-| 1APPLY | [WO-ITEM-29-001-APPLY](./work-orders/WO-ITEM-29-001-APPLY.md) | `ready` | `ready` |
+| 1APPLY | [WO-ITEM-29-001-APPLY](./work-orders/WO-ITEM-29-001-APPLY.md) | `ready` | `done` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -68,4 +68,4 @@
 
 `WO-ITEM-29-001-SPAN` 已 `ready / done / accepted`：Domain `validateDeliverySnapshotTimedV1`。闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 SEAL。必须抽出 SNAPSHOT 三键且 envelope 只含 ENVELOPE 子集。`dispatchAttempt` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE / CORE / TIME / TTL。不发明 `DELIVERY_SNAPSHOT_INVALID`。focused 11/11，001-SEAL 回归 11/11，001-SNAPSHOT 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-024` / `CTR-ITEM-29-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
 
-`WO-ITEM-29-001-APPLY` 已 `ready / ready`：Domain `validateDeliveryMutationReceiptTimedV1`。闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 `snapshot` 调用 SPAN。必须抽出 MUTATION 三键且 snapshot 只含 SNAPSHOT 子集（envelope 为 ENVELOPE 子集，不含 createdAt/expiresAt）。`commandFingerprint` extra。不解 Date / hop 派生 / persist。不调用 SNAPSHOT / ENVELOPE / SEAL。不发明 `DELIVERY_RECEIPT_INVALID`。fixture `FX-ITEM-29-025` / `CTR-ITEM-29-025`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
+`WO-ITEM-29-001-APPLY` 已 `ready / done / accepted`：Domain `validateDeliveryMutationReceiptTimedV1`。闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 `snapshot` 调用 SPAN。必须抽出 MUTATION 三键且 snapshot 只含 SNAPSHOT 子集（envelope 为 ENVELOPE 子集，不含 createdAt/expiresAt）。`commandFingerprint` extra。不解 Date / hop 派生 / persist。不调用 SNAPSHOT / ENVELOPE / SEAL。不发明 `DELIVERY_RECEIPT_INVALID`。focused 11/11，001-SPAN 回归 11/11，001-MUTATION 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-025` / `CTR-ITEM-29-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
