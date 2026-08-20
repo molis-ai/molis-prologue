@@ -67,11 +67,11 @@ interface UiActionIntent {
 }
 
 interface UiActionCommitInput {
-  intentRef: ExactRef<"ui-action-intent">;
-  grantRef: ExactRef<"effect-grant">;
-  expectedTargetRevision: number;
-  idempotencyKey: string;
-  abortSignal?: AbortSignal;
+  intentRef: ExactRef<"ui-action-intent">; // leftover 钉三键 kind==="ui-action-intent"；commit 信封 P0 Domain validateUiActionCommitInputV1：闭集恰好 { intentRef, grantRef, expectedTargetRevision, idempotencyKey }。不得调用 PREPARE
+  grantRef: ExactRef<"effect-grant">; // leftover 钉三键 kind==="effect-grant"
+  expectedTargetRevision: number; // leftover 钉整数 1..2147483647 非 -0
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
+  abortSignal?: AbortSignal; // 001-COMMIT extra
 }
 
 interface UiActionReceipt {
@@ -223,6 +223,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_PREPARE_INVALID` / `UI_OBSERVATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-017`。001-ACTION 回归。不要冻 001 整页。
 - **版本：** `1`。wait / bounds / persist / 独立 `{ action }` / 整包喂 ACTION / 调用 OBSERVE / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-018 UI-control commit 信封 domain（001-COMMIT）
+
+`WO-ITEM-31-001-COMMIT` 冻结 `validateUiActionCommitInputV1`：闭集 `{ intentRef, grantRef, expectedTargetRevision, idempotencyKey }`。`intentRef` leftover 钉 ExactRef `"ui-action-intent"`。`grantRef` leftover 钉 ExactRef `"effect-grant"`。`expectedTargetRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 wait / bounds / persist。不调用 PREPARE。不发明 `UI_COMMIT_INVALID`。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/commit-input.ts#validateUiActionCommitInputV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen 同四键。
+- **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_COMMIT_INVALID` / `UI_ACTION_GRANT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-018`。001-PREPARE 回归。不要冻 001 整页。
+- **版本：** `1`。wait / bounds / persist / 独立 `{ intentRef }` / 调用 PREPARE / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

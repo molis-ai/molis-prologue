@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionPrepareInputV1`。**不覆盖** wait timeout / modifiers / bounds / Host / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-ACTION` `done/accepted`。本刀必须调用 ACTION。不得把 `targetRef`/`observationRef`/`idempotencyKey` 喂给 ACTION。**禁止**调用 OBSERVE（OBSERVE 要 `kinds`，错误码不同） |
-| 直接后继 | leftover wait timeout / modifiers / bounds / Host / commit grant 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready |
+| 直接后继 | leftover commit 信封已由 [`WO-ITEM-31-001-COMMIT`](./WO-ITEM-31-001-COMMIT.md) 领取。leftover wait timeout / modifiers / bounds / Host / grant 复验仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-ACTION + ExactRef leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers
