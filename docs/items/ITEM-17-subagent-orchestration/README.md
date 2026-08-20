@@ -29,7 +29,7 @@
 | 1CHAR | [WO-ITEM-17-001-CHAR](./work-orders/WO-ITEM-17-001-CHAR.md) | `ready` | `done` |
 | 1RESULT | [WO-ITEM-17-001-RESULT](./work-orders/WO-ITEM-17-001-RESULT.md) | `ready` | `done` |
 | 1COMMIT | [WO-ITEM-17-001-COMMIT](./work-orders/WO-ITEM-17-001-COMMIT.md) | `ready` | `done` |
-| 1HANDLE | [WO-ITEM-17-001-HANDLE](./work-orders/WO-ITEM-17-001-HANDLE.md) | `ready` | `ready` |
+| 1HANDLE | [WO-ITEM-17-001-HANDLE](./work-orders/WO-ITEM-17-001-HANDLE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -79,4 +79,4 @@
 
 `WO-ITEM-17-001-COMMIT` 已 `ready / done / accepted`：Domain `validateSubagentResultCommitCoreV1`。闭集 `{ childRef, expectedRevision, envelope }`。必须抽出 nested `envelope` 调用 RESULT。`childRef` leftover 钉 ExactRef `"subagent-run"`。`expectedRevision` leftover 钉正整数非 `-0`。`envelopeFingerprint` extra。不解 persist / tag / digest。不调用 001-F / SPAWN / CHAR。不发明 `SUBAGENT_COMMIT_INVALID`。RESULT 合法四键作为根对本刀非法。focused 12/12，001-RESULT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-026` / `CTR-ITEM-17-032`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
 
-`WO-ITEM-17-001-HANDLE` 已 `ready / ready`：Domain `validateSubagentHandleCoreV1`。闭集 `{ childRef, childSessionRef, assignmentRef, state, replayed }`。三枚 ExactRef leftover。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。不解 persist / tag / 转移表。不调用 COMMIT / RESULT / SPAWN / CHAR。不发明 `SUBAGENT_HANDLE_INVALID`。COMMIT 合法三键对本刀非法。fixture `FX-ITEM-17-027` / `CTR-ITEM-17-033`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
+`WO-ITEM-17-001-HANDLE` 已 `ready / done / accepted`：Domain `validateSubagentHandleCoreV1`。闭集 `{ childRef, childSessionRef, assignmentRef, state, replayed }`。三枚 ExactRef leftover。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。不解 persist / tag / 转移表。不调用 COMMIT / RESULT / SPAWN / CHAR。不发明 `SUBAGENT_HANDLE_INVALID`。COMMIT 合法三键对本刀非法。focused 12/12，001-COMMIT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-027` / `CTR-ITEM-17-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。

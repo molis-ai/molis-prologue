@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-HANDLE` / `CTR-ITEM-17-033` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + COMMIT 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentHandleCoreV1`。**不覆盖** persist / tag / 转移表 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-COMMIT` `done/accepted`。本刀 **禁止** 调用 COMMIT / RESULT / 001-F / SPAWN / CHAR / LINK / BUDGET |
@@ -146,10 +147,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 COMMIT / RESULT / SPAWN / persist / digest / Date；不发明 `SUBAGENT_HANDLE_INVALID`；不解转移表
-- [ ] legal-min 合法；extra envelope/hash/root；missing-child / missing-state / wrong-kind / unknown-state 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 COMMIT / RESULT / SPAWN / CHAR 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 COMMIT / RESULT / SPAWN / persist / digest / Date；不发明 `SUBAGENT_HANDLE_INVALID`；不解转移表
+- [x] legal-min 合法；extra envelope/hash/root；missing-child / missing-state / wrong-kind / unknown-state 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 COMMIT / RESULT / SPAWN / CHAR 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

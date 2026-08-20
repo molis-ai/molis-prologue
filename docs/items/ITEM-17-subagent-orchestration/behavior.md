@@ -28,7 +28,7 @@
 
 `WO-ITEM-17-001-COMMIT` 已验收 result commit 信封：闭集 `{ childRef, expectedRevision, envelope }`。必须抽出 nested `envelope` 调用 RESULT。不得把 `childRef` / `expectedRevision` 喂给 RESULT。RESULT 合法四键作为根对本刀非法。本刀合法三键对 RESULT 非法。`childRef` leftover 钉 ExactRef `"subagent-run"`。`expectedRevision` leftover 钉正整数非 `-0`。`envelopeFingerprint` extra。不解 persist / tag / digest。不调用 001-F / SPAWN / CHAR。不发明 `SUBAGENT_COMMIT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-026`。
 
-`WO-ITEM-17-001-HANDLE` 设计闭合 Subagent handle 核心信封：闭集 `{ childRef, childSessionRef, assignmentRef, state, replayed }`。三枚 ExactRef leftover。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。COMMIT 合法三键对本刀非法。本刀合法五键对 COMMIT 非法。不解 persist / tag / 转移表。不调用 COMMIT / RESULT / SPAWN / CHAR。不发明 `SUBAGENT_HANDLE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-027`。
+`WO-ITEM-17-001-HANDLE` 已验收 Subagent handle 核心信封：闭集 `{ childRef, childSessionRef, assignmentRef, state, replayed }`。三枚 ExactRef leftover。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。COMMIT 合法三键对本刀非法。本刀合法五键对 COMMIT 非法。不解 persist / tag / 转移表。不调用 COMMIT / RESULT / SPAWN / CHAR。不发明 `SUBAGENT_HANDLE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-027`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
