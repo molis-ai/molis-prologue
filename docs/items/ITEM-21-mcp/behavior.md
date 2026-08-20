@@ -22,7 +22,7 @@
 
 `WO-ITEM-21-001-TOOL` 已验收 Tool snapshot 核心信封：闭集 `{ ref, serverRef, remoteName }`。`ref` leftover 钉 ExactRef `"tool"`。`serverRef` leftover 钉 ExactRef `"mcp-server"`。`remoteName` leftover 钉 identity。`inputSchema` / `schemaFingerprint` extra。不解 schemaFingerprint 公式 / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-019`。
 
-`WO-ITEM-21-001-CAP` 已 `ready / ready`：Tool snapshot capabilityReceiptRef 信封。闭集 `{ ref, serverRef, remoteName, capabilityReceiptRef }`。必须抽出 TOOL 三键。不得把 capabilityReceiptRef 喂给 TOOL。`capabilityReceiptRef` leftover 钉 ExactRef `"mcp-capability-receipt"`。`inputSchema` / `schemaFingerprint` extra。不解 digest / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-020`。
+`WO-ITEM-21-001-CAP` 已验收 Tool snapshot capabilityReceiptRef 信封：闭集 `{ ref, serverRef, remoteName, capabilityReceiptRef }`。必须抽出 TOOL 三键。不得把 capabilityReceiptRef 喂给 TOOL。`capabilityReceiptRef` leftover 钉 ExactRef `"mcp-capability-receipt"`。`inputSchema` / `schemaFingerprint` extra。不解 digest / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-020`。
 
 ### BEH-ITEM-21-001 — happy path
 

@@ -25,7 +25,7 @@
 | 2LOCAL | [WO-ITEM-21-001-LOCAL](./work-orders/WO-ITEM-21-001-LOCAL.md) | `ready` | `done` |
 | 2CONFIG | [WO-ITEM-21-001-CONFIG](./work-orders/WO-ITEM-21-001-CONFIG.md) | `ready` | `done` |
 | 2TOOL | [WO-ITEM-21-001-TOOL](./work-orders/WO-ITEM-21-001-TOOL.md) | `ready` | `done` |
-| 2CAP | [WO-ITEM-21-001-CAP](./work-orders/WO-ITEM-21-001-CAP.md) | `ready` | `ready` |
+| 2CAP | [WO-ITEM-21-001-CAP](./work-orders/WO-ITEM-21-001-CAP.md) | `ready` | `done` |
 | 3 | [WO-ITEM-21-002](./work-orders/WO-ITEM-21-002.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-21-003](./work-orders/WO-ITEM-21-003.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-21-004](./work-orders/WO-ITEM-21-004.md) | `incomplete` | `blocked` |
@@ -61,4 +61,4 @@
 
 `WO-ITEM-21-001-TOOL` 已 `ready / done / accepted`：Domain `validateMcpToolSnapshotCoreV1`。闭集 `{ ref, serverRef, remoteName }`。`ref` leftover 钉 ExactRef `"tool"`。`serverRef` leftover 钉 ExactRef `"mcp-server"`。`remoteName` leftover 钉 identity。`inputSchema` / `schemaFingerprint` extra。不解 schemaFingerprint 公式 / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。focused 12/12，CONFIG 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-21-019` / `CTR-ITEM-21-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
 
-`WO-ITEM-21-001-CAP` 已 `ready / ready`：Domain `validateMcpToolSnapshotCapabilityV1`。闭集 `{ ref, serverRef, remoteName, capabilityReceiptRef }`。必须抽出 TOOL 三键。不得把 capabilityReceiptRef 喂给 TOOL。`capabilityReceiptRef` leftover 钉 ExactRef `"mcp-capability-receipt"`。`inputSchema` / `schemaFingerprint` extra。不解 schemaFingerprint 公式 / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。fixture `FX-ITEM-21-020` / `CTR-ITEM-21-024`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
+`WO-ITEM-21-001-CAP` 已 `ready / done / accepted`：Domain `validateMcpToolSnapshotCapabilityV1`。闭集 `{ ref, serverRef, remoteName, capabilityReceiptRef }`。必须抽出 TOOL 三键。不得把 capabilityReceiptRef 喂给 TOOL。`capabilityReceiptRef` leftover 钉 ExactRef `"mcp-capability-receipt"`。`inputSchema` / `schemaFingerprint` extra。不解 schemaFingerprint 公式 / persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。focused 12/12，001-TOOL 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-21-020` / `CTR-ITEM-21-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。

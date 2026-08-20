@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-21` / `ACT-ITEM-21-001` 切片 `21-001-CAP` / `CTR-ITEM-21-024` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + TOOL 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMcpToolSnapshotCapabilityV1`。**不覆盖** schemaFingerprint / inputSchema / autoAllow / persist / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-21-001-TOOL` `done/accepted`。本刀必须调用 TOOL。不得把 `capabilityReceiptRef` 喂给 TOOL。**禁止**调用 CONFIG / CORE / LOCAL |
@@ -142,10 +143,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 TOOL；抽出子集，不整包喂；不调 CONFIG / digest；不发明 `MCP_SNAPSHOT_INVALID`；不解 schemaFingerprint
-- [ ] legal-min 合法；extra schema/fingerprint/root；missing-cap / wrong-kind / missing-name / empty-id 为 `MCP_INVALID_CONFIG`
-- [ ] 不改 TOOL / CONFIG 产品；21-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 TOOL；抽出子集，不整包喂；不调 CONFIG / digest；不发明 `MCP_SNAPSHOT_INVALID`；不解 schemaFingerprint
+- [x] legal-min 合法；extra schema/fingerprint/root；missing-cap / wrong-kind / missing-name / empty-id 为 `MCP_INVALID_CONFIG`
+- [x] 不改 TOOL / CONFIG 产品；21-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
