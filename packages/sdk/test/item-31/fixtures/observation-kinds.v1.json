@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-31-010",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-dom",
+      "input": { "kinds": ["dom"] },
+      "expected": { "status": "ok", "kinds": ["dom"] }
+    },
+    {
+      "id": "legal-two",
+      "input": { "kinds": ["dom", "screenshot"] },
+      "expected": { "status": "ok", "kinds": ["dom", "screenshot"] }
+    },
+    {
+      "id": "empty",
+      "input": { "kinds": [] },
+      "expected": { "status": "error", "code": "UI_OBSERVATION_INVALID" }
+    },
+    {
+      "id": "extra-key",
+      "input": { "kinds": ["dom"], "targetRef": { "kind": "ui-target", "id": "t1", "revision": 1 } },
+      "expected": { "status": "error", "code": "UI_OBSERVATION_INVALID" }
+    },
+    {
+      "id": "unknown-kind",
+      "input": { "kinds": ["video"] },
+      "expected": { "status": "error", "code": "UI_OBSERVATION_INVALID" }
+    },
+    {
+      "id": "duplicate",
+      "input": { "kinds": ["dom", "dom"] },
+      "expected": { "status": "error", "code": "UI_OBSERVATION_INVALID" }
+    },
+    {
+      "id": "too-long",
+      "input": {
+        "kinds": ["dom", "accessibility-tree", "screenshot", "window-metadata", "dom"]
+      },
+      "expected": { "status": "error", "code": "UI_OBSERVATION_INVALID" }
+    },
+    {
+      "id": "not-array",
+      "input": { "kinds": {} },
+      "expected": { "status": "error", "code": "UI_OBSERVATION_INVALID" }
+    }
+  ]
+}

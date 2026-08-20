@@ -17,7 +17,7 @@ type UiObservationKind =
   | "dom"
   | "accessibility-tree"
   | "screenshot"
-  | "window-metadata"; // P1 Domain classifyUiObservationKindV1({ kind })；未知字面 UI_OBSERVATION_INVALID
+  | "window-metadata"; // P1 Domain classifyUiObservationKindV1({ kind })；未知字面 UI_OBSERVATION_INVALID。kinds 数组 P0 Domain validateUiObservationKindsV1({ kinds })
 
 type UiAction =
   | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" } // P1 Domain classifyUiPointerButtonV1({ button })；未知字面 UI_ACTION_INVALID
@@ -142,6 +142,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-009`。后继 001 prepareAction。
 - **版本：** `1`。坐标/adapter/Host/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-31-010 UI-control observation kinds 数组 domain（001-KINDS）
+
+`WO-ITEM-31-001-KINDS` 冻结 `validateUiObservationKindsV1`：闭集 `{ kinds }`。必须调用 001-A。不解 bounds。不 persist。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/observation-kinds.ts#validateUiObservationKindsV1`。无 public export。
+- **输入 / 输出：** closed `{ kinds }` → frozen unique `UiObservationKind[]`。
+- **稳定错误：** `UI_OBSERVATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-010`。001-A 回归。后继 observe bounds。
+- **版本：** `1`。bounds / observe / persist / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `classifyUiObservationKindV1`：闭集 `{ kind }`。**不覆盖** observe、adapter、Host、fingerprint |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-31-001 |
-| 直接后继 | 001 整页仍 blocked。不得把 31-001 / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-31-001-KINDS`](./WO-ITEM-31-001-KINDS.md) 领取 kinds 数组。001 整页仍 blocked。不得把 31-001 / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
 | 迁移分类 | `全新实现` observation kind 分类；vendor copy=`0` |
 
 ## 0. Blockers
