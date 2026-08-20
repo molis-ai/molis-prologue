@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-ENVELOPE` / `CTR-ITEM-29-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + CORE 12/12 + 001-A 9/9；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeDraftV1`。**不覆盖** hopCount / TTL / fingerprint / persist / context / labels / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-CORE` / `WO-ITEM-29-001-A` `done/accepted`。本刀必须调用 CORE / 001-A。不得把 `kind` / `body` / `injectedItems` 喂给 CORE。不得把 `owner` / CORE 六键喂给 001-A。不调用 001-B / ENDPOINT 产品 |
@@ -131,7 +132,7 @@ N/A：Host、Store、Clock、network。无 `Date`。无 Promise。并发：纯�
 | `extra-root` | 根含 `fingerprint` → `DELIVERY_INVALID` |
 | `empty-id` | `correlationId=""` → `DELIVERY_INVALID` |
 
-另证：源码含 `validateDeliveryEnvelopeCoreV1` 与 `validateDeliveryEnvelopeShapeV1` 调用；不得含 `classifyDeliveryTransitionV1` / `validateDeliveryEndpointV1` / `DELIVERY_ENVELOPE_INVALID` / `sha256Digest` / `new Date` / `from "../../host` / `skill/domain` / `mcp/domain`。001-CORE / 001-A 回归仍绿。合法 notify 八键整包喂 CORE 与整包喂 001-A 在 focused TS 另证二者拒绝、本刀接受。CORE 合法六键对本刀非法、001-A 合法 shape 对本刀非法。inline `16385` 走 `DELIVERY_PAYLOAD_TOO_LARGE` 原样。`deliveryRef.revision=-0` 走 `DELIVERY_REF_INVALID`。不进 JSON。
+另证：源码含 `validateDeliveryEnvelopeCoreV1` 与 `validateDeliveryEnvelopeShapeV1` 调用；不得含 `classifyDeliveryTransitionV1` / `validateDeliveryEndpointV1` / `DELIVERY_ENVELOPE_INVALID` / `sha256Digest` / `new Date` / `from "../../host` / `skill/domain` / `mcp/domain`。001-CORE / 001-A 回归仍绿。合法 notify 八键整包喂 CORE 与整包喂 001-A 在 focused TS 另证二者拒绝、本刀接受。CORE 合法六键对本刀非法、001-A 合法 shape 对本刀非法。inline `16385` 走 `DELIVERY_PAYLOAD_TOO_LARGE` 原样。`deliveryRef.revision=-0` 走 CORE 原样 `DELIVERY_INVALID`。空 `source.ref.id` 走 `DELIVERY_REF_INVALID`。不进 JSON。
 
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-29/p0/envelope-draft.test.ts packages/sdk/test/item-29/p0/envelope-core.test.ts packages/sdk/test/item-29/p0/envelope-shape.test.ts
@@ -142,10 +143,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 CORE / 001-A；抽出子集，不整包喂；不调 001-B / ENDPOINT 产品 / digest；不发明 `DELIVERY_ENVELOPE_INVALID`
-- [ ] legal-min 合法；extra hop/created/inject/root；missing-kind / missing-core / empty-id 为 `DELIVERY_INVALID`
-- [ ] 不改 CORE / 001-A / 001-B / ENDPOINT 产品；29-001 / 31-001 / 20-001 / 10-002 / 08-004 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 CORE / 001-A；抽出子集，不整包喂；不调 001-B / ENDPOINT 产品 / digest；不发明 `DELIVERY_ENVELOPE_INVALID`
+- [x] legal-min 合法；extra hop/created/inject/root；missing-kind / missing-core / empty-id 为 `DELIVERY_INVALID`
+- [x] 不改 CORE / 001-A / 001-B / ENDPOINT 产品；29-001 / 31-001 / 20-001 / 10-002 / 08-004 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
