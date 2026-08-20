@@ -63,7 +63,7 @@ interface UiActionIntent {
   effectClass: "safe_read" | "mutating_local" | "mutating_external" | "user_visible_effect" | "unknown"; // leftover 钉五字面；未知字面 UI_ACTION_INVALID。不另建 classifyUiActionEffectClassV1
   permissionInputRef: ExactRef<"permission-input">; // leftover 钉三键 kind==="permission-input"
   preview: UiActionPreview; // 001-INTENT extra；键未钉
-  expiresAt: string; // 001-INTENT extra；无 Date
+  expiresAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。intent 过期串信封 P0 Domain validateUiActionIntentExpiryV1：闭集恰好 { ref, effectClass, permissionInputRef, expiresAt }。必须抽出 INTENT 三键调用 validateUiActionIntentCoreV1，不得把 expiresAt 喂给 INTENT
 }
 
 interface UiActionCommitInput {
@@ -253,6 +253,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_INTENT_INVALID` / `UI_ACTION_GRANT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-020`。001-RECEIPT 回归。不要冻 001 整页。
 - **版本：** `1`。fingerprint digest / preview / wait / persist / 独立 `{ ref }` / 新建 classify / 调用 RECEIPT / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-021 UI-control action intent 过期串信封 domain（001-EXPIRE）
+
+`WO-ITEM-31-001-EXPIRE` 冻结 `validateUiActionIntentExpiryV1`：闭集 `{ ref, effectClass, permissionInputRef, expiresAt }`。必须抽出 INTENT 三键。`expiresAt` leftover 钉 identity。`fingerprint` / `preview` extra。不解 Date / wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_EXPIRY_INVALID`。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/intent-expiry.ts#validateUiActionIntentExpiryV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen 同四键。
+- **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_EXPIRY_INVALID` / `UI_INTENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-021`。001-INTENT 回归。不要冻 001 整页。
+- **版本：** `1`。Date / fingerprint digest / preview / wait / persist / 独立 `{ expiresAt }` / 整包喂 INTENT / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

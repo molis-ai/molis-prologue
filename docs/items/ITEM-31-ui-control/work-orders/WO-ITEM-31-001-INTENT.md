@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionIntentCoreV1`。**不覆盖** fingerprint digest / preview / expiresAt / wait / bounds / Host / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-RECEIPT` `done/accepted`。本刀 **禁止** 调用 RECEIPT / COMMIT / PREPARE / ACTION（intent 无 receipt/commit 键）。不另建 classify |
-| 直接后继 | leftover wait timeout / modifiers / bounds / Host / fingerprint digest / preview 键 / expiresAt 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready |
+| 直接后继 | leftover action intent 过期串信封已由 [`WO-ITEM-31-001-EXPIRE`](./WO-ITEM-31-001-EXPIRE.md) 领取。leftover wait timeout / modifiers / bounds / Host / fingerprint digest / preview 键仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + 五字面 effectClass leftover（RECEIPT state 内联纪律）；vendor copy=`0` |
 
 ## 0. Blockers
