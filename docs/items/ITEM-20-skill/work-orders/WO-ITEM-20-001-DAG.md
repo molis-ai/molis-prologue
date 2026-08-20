@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateFiniteSkillDagV1`。**不覆盖** persist / EXEC 整信封 / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-STEP` `done/accepted`。本刀必须调用 STEP。不调用 EXEC / INLINE / Board 001-D |
-| 直接后继 | leftover persist-intent 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-20-001-FINITE`](./WO-ITEM-20-001-FINITE.md) 领取 finite execution+DAG 信封。leftover persist-intent 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` STEP 成员 + 001-A 量纲 + 09-002-D DFS leftover；vendor copy=`0` |
 
 ## 0. Blockers
