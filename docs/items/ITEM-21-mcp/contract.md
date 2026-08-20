@@ -8,7 +8,7 @@ Contract version: 1.0.0-draft。公开 surface 位于 @prologue/sdk/mcp。MCP pr
 
 ~~~ts
 type McpServerConfig = {
-  name: string;
+  name: string; // leftover 钉 identity UTF-8 1..256；P0 Domain validateMcpServerConfigCoreV1
   transport:
     | { kind: "stdio"; executableRef: OpaqueExecutableRef; argv: readonly string[] }
     | { kind: "http"; endpointRef: OpaqueEndpointRef }
@@ -18,10 +18,10 @@ type McpServerConfig = {
         expectedFingerprint: string;
       }; // P1 Domain classifyMcpTransportKindV1({ kind })；未知字面 MCP_INVALID_CONFIG
   authRef?: OpaqueCredentialRef;
-  enabled: boolean;
+  enabled: boolean; // leftover 钉 typeof boolean；P0 Domain validateMcpServerConfigCoreV1
   protocolRevisions: readonly string[];
-  toolPolicy: { autoAllow: readonly string[]; default: "ask" | "deny" }; // P0 Domain classifyMcpToolPolicyDefaultV1({ default })；未知字面 MCP_INVALID_CONFIG
-  limits: { messageBytes: number; schemaBytes: number; timeoutMs: number };
+  toolPolicy: { autoAllow: readonly string[]; default: "ask" | "deny" }; // P0 Domain classifyMcpToolPolicyDefaultV1({ default })；001-CORE 只读 default，autoAllow extra
+  limits: { messageBytes: number; schemaBytes: number; timeoutMs: number }; // P0 Domain validateMcpServerLimitsV1；001-CORE 必须调用
 };
 
 type McpToolSnapshot = {
@@ -222,3 +222,13 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 - **稳定错误：** `MCP_INVALID_CONFIG`。不发 `MCP_RESPONSE_TOO_LARGE`。
 - **Mock / 消费方：** focused `FX-ITEM-21-015`。不要冻 001-A / 001-B 整页。
 - **版本：** `1`。后四项 limits / snapshot / 001-A 整页进入本切片为 breaking。
+
+## CTR-ITEM-21-020 MCP server-config core domain（001-CORE）
+
+`WO-ITEM-21-001-CORE` 冻结 `validateMcpServerConfigCoreV1`：闭集 `{ name, enabled, limits, toolPolicy }`。必须调用 001-D / 001-G。`toolPolicy` 只读 `default`。不解 autoAllow / transport / snapshot。
+
+- **Surface：** `packages/sdk/src/mcp/domain/server-config-core.ts#validateMcpServerConfigCoreV1`。无 public export。
+- **输入 / 输出：** closed `{ name, enabled, limits, toolPolicy }` → frozen core。
+- **稳定错误：** `MCP_INVALID_CONFIG`。
+- **Mock / 消费方：** focused `FX-ITEM-21-016`。001-G / 001-D 回归。不要冻 001-A / 001-B 整页。
+- **版本：** `1`。autoAllow / transport / snapshot / 标 001-A ready 为 breaking。

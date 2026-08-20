@@ -14,6 +14,8 @@
 
 `WO-ITEM-21-001-G` 已验收：Domain 校验 `limits` 三键。越界与 extra-key 一律 `MCP_INVALID_CONFIG`。后四项 limits / snapshot 仍归 001-A / 001-B。
 
+`WO-ITEM-21-001-CORE` 已验收 server-config 核心信封：必须调用 001-D / 001-G。`name` leftover 钉 identity。`toolPolicy` 只读 `default`。`autoAllow` / `transport` extra。不解 snapshot。不 persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-016`。
+
 ### BEH-ITEM-21-001 — happy path
 
 Given 已启用且授权完整的 MCP Server

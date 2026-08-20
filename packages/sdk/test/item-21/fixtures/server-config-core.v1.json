@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-21-016",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-ask",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" }
+      },
+      "expected": { "status": "ok", "default": "ask", "enabled": true }
+    },
+    {
+      "id": "legal-deny",
+      "input": {
+        "name": "mcp.local",
+        "enabled": false,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "deny" }
+      },
+      "expected": { "status": "ok", "default": "deny", "enabled": false }
+    },
+    {
+      "id": "extra-transport",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" },
+        "transport": { "kind": "stdio" }
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "extra-autoAllow",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask", "autoAllow": ["tool.a"] }
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "empty-name",
+      "input": {
+        "name": "",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" }
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "unknown-default",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "allow" }
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "limits-over",
+      "input": {
+        "name": "mcp.local",
+        "enabled": true,
+        "limits": { "messageBytes": 8388609, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" }
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    },
+    {
+      "id": "enabled-one",
+      "input": {
+        "name": "mcp.local",
+        "enabled": 1,
+        "limits": { "messageBytes": 1024, "schemaBytes": 1024, "timeoutMs": 100 },
+        "toolPolicy": { "default": "ask" }
+      },
+      "expected": { "status": "error", "code": "MCP_INVALID_CONFIG" }
+    }
+  ]
+}
