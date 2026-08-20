@@ -29,7 +29,7 @@
 | 1CREATE | [WO-ITEM-16-001-CREATE](./work-orders/WO-ITEM-16-001-CREATE.md) | `ready` | `done` |
 | 1PREVIEW | [WO-ITEM-16-001-PREVIEW](./work-orders/WO-ITEM-16-001-PREVIEW.md) | `ready` | `done` |
 | 1CONFIRM | [WO-ITEM-16-001-CONFIRM](./work-orders/WO-ITEM-16-001-CONFIRM.md) | `ready` | `done` |
-| 1SNAP | [WO-ITEM-16-001-SNAP](./work-orders/WO-ITEM-16-001-SNAP.md) | `ready` | `ready` |
+| 1SNAP | [WO-ITEM-16-001-SNAP](./work-orders/WO-ITEM-16-001-SNAP.md) | `ready` | `done` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -72,4 +72,4 @@
 
 `WO-ITEM-16-001-CONFIRM` 已 `ready / done / accepted`：Domain `validateConfirmRewindInputV1`。闭集 `{ proposalRef, expectedRevision, authorizationGrantRef, idempotencyKey }`。`proposalRef` leftover 钉 ExactRef `"rewind-proposal"`。`authorizationGrantRef` leftover 钉 ExactRef `"authorization-grant"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 persist / Host / digest。不调用 PREVIEW / CREATE。不发明 `REWIND_CONFIRM_INVALID`。focused 12/12，001-PREVIEW 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-020` / `CTR-ITEM-16-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
 
-`WO-ITEM-16-001-SNAP` 已 `ready / ready`：Domain `validateCheckpointSnapshotCoreV1`。闭集 `{ schemaVersion, ref, sessionRef, operationRef, rootRef, revision }`。`schemaVersion` leftover 钉数字 `1`。四枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `createdAt` extra。不解 persist / Host / digest。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_SNAPSHOT_INVALID`。CREATE 合法六键对本刀非法。fixture `FX-ITEM-16-021` / `CTR-ITEM-16-026`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
+`WO-ITEM-16-001-SNAP` 已 `ready / done / accepted`：Domain `validateCheckpointSnapshotCoreV1`。闭集 `{ schemaVersion, ref, sessionRef, operationRef, rootRef, revision }`。`schemaVersion` leftover 钉数字 `1`。四枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `createdAt` extra。不解 persist / Host / digest。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_SNAPSHOT_INVALID`。CREATE 合法六键对本刀非法。focused 12/12，001-CREATE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-021` / `CTR-ITEM-16-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。

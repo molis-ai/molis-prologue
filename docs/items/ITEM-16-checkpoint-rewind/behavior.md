@@ -28,7 +28,7 @@
 
 `WO-ITEM-16-001-CONFIRM` 已验收 rewind confirm 输入信封：闭集 `{ proposalRef, expectedRevision, authorizationGrantRef, idempotencyKey }`。两枚 ExactRef leftover。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。PREVIEW 合法五键对本刀非法。本刀合法四键对 PREVIEW 非法。不解 persist / Host / digest。不调用 PREVIEW / CREATE。不发明 `REWIND_CONFIRM_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-020`。
 
-`WO-ITEM-16-001-SNAP` 设计闭合 Checkpoint snapshot 核心信封：闭集 `{ schemaVersion, ref, sessionRef, operationRef, rootRef, revision }`。`schemaVersion` leftover 钉数字 `1`。四枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `createdAt` extra。CREATE 合法六键对本刀非法。本刀合法六键对 CREATE 非法。不解 persist / Host / digest。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-021`。
+`WO-ITEM-16-001-SNAP` 已验收 Checkpoint snapshot 核心信封：闭集 `{ schemaVersion, ref, sessionRef, operationRef, rootRef, revision }`。`schemaVersion` leftover 钉数字 `1`。四枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `createdAt` extra。CREATE 合法六键对本刀非法。本刀合法六键对 CREATE 非法。不解 persist / Host / digest。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-021`。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
