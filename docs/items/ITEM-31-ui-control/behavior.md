@@ -32,7 +32,7 @@
 
 `WO-ITEM-31-001-EFFECT` 已验收 action receipt effectReceiptRef 信封：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef }`。必须抽出 RECEIPT 六键。不得把 `effectReceiptRef` 喂给 RECEIPT。RECEIPT 合法六键缺 `effectReceiptRef` 为 `UI_ACTION_INVALID`。`effectReceiptRef` leftover 钉 ExactRef `"effect-receipt"`。`resultingObservationRef` extra。不解 wait / persist。不调用 COMMIT / INTENT。不发明 `UI_EFFECT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-022`。
 
-`WO-ITEM-31-001-VIEW` 设计闭合 action receipt resultingObservationRef 信封：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef, resultingObservationRef }`。必须抽出 EFFECT 七键。不得把 `resultingObservationRef` 喂给 EFFECT。EFFECT 合法七键缺 `resultingObservationRef` 为 `UI_ACTION_INVALID`。`resultingObservationRef` leftover 钉 ExactRef `"ui-observation"`。不解 wait / persist。不调用 RECEIPT / COMMIT / INTENT。不发明 `UI_VIEW_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-023`。
+`WO-ITEM-31-001-VIEW` 已验收 action receipt resultingObservationRef 信封：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef, resultingObservationRef }`。必须抽出 EFFECT 七键。不得把 `resultingObservationRef` 喂给 EFFECT。EFFECT 合法七键缺 `resultingObservationRef` 为 `UI_ACTION_INVALID`。`resultingObservationRef` leftover 钉 ExactRef `"ui-observation"`。不解 wait / persist。不调用 RECEIPT / COMMIT / INTENT。不发明 `UI_VIEW_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-023`。
 
 ## 1. 行为矩阵
 
