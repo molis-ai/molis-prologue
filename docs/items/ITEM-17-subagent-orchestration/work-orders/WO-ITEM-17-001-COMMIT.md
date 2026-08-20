@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentResultCommitCoreV1`。**不覆盖** persist / tag / envelopeFingerprint digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-RESULT` `done/accepted`。本刀必须调用 RESULT。不得把 `childRef` / `expectedRevision` 喂给 RESULT。**禁止**调用 001-F / SPAWN / CHAR / LINK / BUDGET |
-| 直接后继 | leftover envelopeFingerprint digest 公式 / persist / evidenceRefs 数组仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover Subagent handle 核心信封已由 [`WO-ITEM-17-001-HANDLE`](./WO-ITEM-17-001-HANDLE.md) 领取。leftover envelopeFingerprint digest 公式 / persist / evidenceRefs 数组仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` 001-RESULT + ExactRef leftover + 正整数 leftover；vendor copy=`0` |
 
 ## 0. Blockers

@@ -299,6 +299,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-026`。001-RESULT 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 envelopeFingerprint identity / 独立 `{ envelope }` / 两键 `{ childRef, envelope }` / 整包喂 RESULT / 抽出 001-F / 调用 SPAWN/CHAR / 标 001 ready 为 breaking。
 
+## CTR-ITEM-17-033 Subagent handle 核心信封 domain（001-HANDLE）
+
+`WO-ITEM-17-001-HANDLE` 冻结 `validateSubagentHandleCoreV1`：闭集 `{ childRef, childSessionRef, assignmentRef, state, replayed }`。三枚 ExactRef leftover。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。不解 persist / tag / 转移表。不调用 COMMIT / RESULT / SPAWN / CHAR。不发明 `SUBAGENT_HANDLE_INVALID`。COMMIT 合法三键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/handle-core.ts#validateSubagentHandleCoreV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen 同五键。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_HANDLE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-027`。不要冻 001 整页。
+- **版本：** `1`。persist / tag / 独立 `{ childRef }` / 抽出 COMMIT / leftover 钉转移表 / 另建 classify / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -413,11 +423,11 @@ interface SubagentSnapshot {
   pendingRef?: ExactRef<"pending">;
 }
 interface SubagentHandle {
-  childRef: ExactRef<"subagent-run">;
-  childSessionRef: ExactRef<"session">;
-  assignmentRef: ExactRef<"task-assignment">;
-  state: SubagentRunState;
-  replayed: boolean;
+  childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"；handle 核心信封 P0 Domain validateSubagentHandleCoreV1：闭集恰好 { childRef, childSessionRef, assignmentRef, state, replayed }。禁止抽出 COMMIT。禁止独立 { childRef }
+  childSessionRef: ExactRef<"session">; // leftover 钉同形；kind==="session"
+  assignmentRef: ExactRef<"task-assignment">; // leftover 钉同形；kind==="task-assignment"
+  state: SubagentRunState; // leftover 钉九字面 queued|claimed|running|waiting_input|paused|completed|failed|cancelled|reconciliation_required；未知字面 SUBAGENT_ASSIGNMENT_INVALID。不另建 classify。不跑转移表
+  replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 interface SubagentControlReceipt {
   childRef: ExactRef<"subagent-run">;
