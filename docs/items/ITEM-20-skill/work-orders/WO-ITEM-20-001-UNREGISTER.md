@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-UNREGISTER` / `CTR-ITEM-20-042` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + 001-UPDATE 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillUnregisterMetaV1`。**不覆盖** persist / origin / provenance / licenseId / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-UPDATE` `done/accepted`。本刀 **禁止** 调用 UPDATE / META / HEAD（unregister 无 `provenance`/`licenseId`/`origin`）。不调用 DISCOVER |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 UPDATE / META / HEAD / digest；不发明 `SKILL_UNREGISTER_INVALID`
-- [ ] legal-min 合法；extra provenance/origin/root；missing-ref / missing-key / wrong-kind / empty-id 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 UPDATE / META / DISCOVER 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 UPDATE / META / HEAD / digest；不发明 `SKILL_UNREGISTER_INVALID`
+- [x] legal-min 合法；extra provenance/origin/root；missing-ref / missing-key / wrong-kind / empty-id 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 UPDATE / META / DISCOVER 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
