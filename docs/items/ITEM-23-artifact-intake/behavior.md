@@ -20,7 +20,7 @@ Artifact publication 为 `draft → published → archived`，只能由明确 mu
 
 `WO-ITEM-23-001-EXPIRE` 已验收 mutation intent expiresAt 信封：闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt }`。必须抽出 POLICY 四键。不得把 `expiresAt` 喂给 POLICY。POLICY 合法四键缺 `expiresAt` 为 `ARTIFACT_SCHEMA_INVALID`。`expiresAt` leftover 钉 identity。`mutationHash` / `previewRef` extra。不解 Date / digest / persist。不调用 INTENT / OWNER / STAMP。不发明 `ARTIFACT_INTENT_EXPIRED`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-021`。
 
-`WO-ITEM-23-001-ASSET` 只证明 snapshot contentRef 信封：闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt, contentRef }`。必须抽出 STAMP 七键。不得把 `contentRef` 喂给 STAMP。STAMP 合法七键缺 `contentRef` 为 `ARTIFACT_SCHEMA_INVALID`。`contentRef` leftover 钉 ExactRef `"result-resource"`。`fields` extra。不解 Date / persist / fields schema。不调用 OWNER / REF / CORE / EXPIRE。不发明 `ARTIFACT_ASSET_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-022`。
+`WO-ITEM-23-001-ASSET` 已验收 snapshot contentRef 信封：闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt, contentRef }`。必须抽出 STAMP 七键。不得把 `contentRef` 喂给 STAMP。STAMP 合法七键缺 `contentRef` 为 `ARTIFACT_SCHEMA_INVALID`。`contentRef` leftover 钉 ExactRef `"result-resource"`。`fields` extra。不解 Date / persist / fields schema。不调用 OWNER / REF / CORE / EXPIRE。不发明 `ARTIFACT_ASSET_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-022`。
 
 ### BEH-ITEM-23-001 — happy path
 

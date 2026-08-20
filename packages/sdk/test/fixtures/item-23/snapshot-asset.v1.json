@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-23-022",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "ref": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "owner": { "appId": "app.local", "ownerSubjectId": "user.1" },
+        "createdAt": "created.1",
+        "updatedAt": "updated.1",
+        "contentRef": { "kind": "result-resource", "id": "res.1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok",
+        "title": "Meeting notes",
+        "publication": "draft",
+        "refId": "art.note",
+        "appId": "app.local",
+        "ownerSubjectId": "user.1",
+        "createdAt": "created.1",
+        "updatedAt": "updated.1",
+        "contentId": "res.1"
+      }
+    },
+    {
+      "id": "extra-fields",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "ref": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "owner": { "appId": "app.local", "ownerSubjectId": "user.1" },
+        "createdAt": "created.1",
+        "updatedAt": "updated.1",
+        "contentRef": { "kind": "result-resource", "id": "res.1", "revision": 1 },
+        "fields": {}
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "extra-persist",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "ref": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "owner": { "appId": "app.local", "ownerSubjectId": "user.1" },
+        "createdAt": "created.1",
+        "updatedAt": "updated.1",
+        "contentRef": { "kind": "result-resource", "id": "res.1", "revision": 1 },
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "missing-content",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "ref": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "owner": { "appId": "app.local", "ownerSubjectId": "user.1" },
+        "createdAt": "created.1",
+        "updatedAt": "updated.1"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "missing-created",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "ref": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "owner": { "appId": "app.local", "ownerSubjectId": "user.1" },
+        "updatedAt": "updated.1",
+        "contentRef": { "kind": "result-resource", "id": "res.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "ref": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "owner": { "appId": "app.local", "ownerSubjectId": "user.1" },
+        "createdAt": "created.1",
+        "updatedAt": "updated.1",
+        "contentRef": { "kind": "artifact", "id": "res.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "ref": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "owner": { "appId": "app.local", "ownerSubjectId": "user.1" },
+        "createdAt": "created.1",
+        "updatedAt": "updated.1",
+        "contentRef": { "kind": "result-resource", "id": "res.1", "revision": 1 },
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "empty-created",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "ref": { "kind": "artifact", "id": "art.note", "revision": 1 },
+        "owner": { "appId": "app.local", "ownerSubjectId": "user.1" },
+        "createdAt": "",
+        "updatedAt": "updated.1",
+        "contentRef": { "kind": "result-resource", "id": "res.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    }
+  ]
+}
