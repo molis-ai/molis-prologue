@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillManifestHeadV1`。**不覆盖** timeoutMs 数值界 / requiredSecrets 数组 / persist / 独立 ID wrap / 独立 BODY wrap / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-ID` / `WO-ITEM-20-001-BODY` `done/accepted`。本刀必须调用 ID / BODY。不调用 CORE / TRIGGER / REQ / EXEC / INLINE / plugin Domain |
-| 直接后继 | leftover SkillSourceEntry 信封已由 [`WO-ITEM-20-001-ENTRY`](./WO-ITEM-20-001-ENTRY.md) 关闭。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover SkillSourceEntry 信封已由 [`WO-ITEM-20-001-ENTRY`](./WO-ITEM-20-001-ENTRY.md) 关闭。leftover Skill snapshot 信封已由 [`WO-ITEM-20-001-SNAP`](./WO-ITEM-20-001-SNAP.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-ID + 001-BODY；vendor copy=`0` |
 
 ## 0. Blockers

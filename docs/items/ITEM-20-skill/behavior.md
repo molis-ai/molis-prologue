@@ -68,6 +68,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-STATUS` 已验收 Skill snapshot status 信封：闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion }`。必须抽出 `{ state }` 调用 001-G。不得把 `ref` / `schemaVersion` 喂给 001-G。001-G 合法 `{ state }` 缺其余四键为 `SKILL_INVALID_MANIFEST`。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"skill"`。`registryRevision` leftover 钉正整数非 `-0`。`semanticVersion` leftover 钉 identity。`manifest` / `contentHash` extra。不解 persist / fingerprint digest。不调用 HEAD / PACK。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-043`。
 
+`WO-ITEM-20-001-SNAP` 只证明 Skill snapshot 信封：闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion, manifest }`。必须抽出 STATUS 五键与 HEAD 七键。不得把 manifest 喂给 STATUS。STATUS 合法五键缺 manifest 为 `SKILL_INVALID_MANIFEST`。HEAD 合法七键作为根为 `SKILL_INVALID_MANIFEST`。hashes extra。不解 persist / fingerprint digest。不调用 PACK / 001-G。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-044`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

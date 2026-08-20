@@ -187,10 +187,10 @@ interface SkillSnapshot {
   state: SkillState; // P0 Domain classifySkillStateV1({ state })；未知字面 SKILL_INVALID_MANIFEST。STATUS 必须抽出 { state }，禁止整包喂 001-G
   registryRevision: number; // leftover 钉整数 1..2147483647 非 -0
   semanticVersion: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不解 semver
-  manifest: SkillManifest; // 001-STATUS extra；禁止缺省退回 STATUS；digest/HEAD leftover 未钉
-  contentHash: string; // 001-STATUS extra；公式未钉，禁止发明 digest
-  sourceFingerprint: string; // 001-STATUS extra；公式未钉
-  snapshotFingerprint: string; // 001-STATUS extra；公式未钉
+  manifest: SkillManifest; // snapshot 信封 P0 Domain validateSkillSnapshotEnvelopeV1：闭集恰好 { schemaVersion, ref, state, registryRevision, semanticVersion, manifest }。必须抽出 STATUS 五键调用 validateSkillSnapshotStatusV1，抽出 HEAD 七键调用 validateSkillManifestHeadV1，不得把 manifest 喂给 STATUS，不得把 STATUS 五键喂给 HEAD。不得调用 PACK / 001-G
+  contentHash: string; // 001-SNAP extra；公式未钉，禁止发明 digest
+  sourceFingerprint: string; // 001-SNAP extra；公式未钉
+  snapshotFingerprint: string; // 001-SNAP extra；公式未钉
 }
 
 interface SkillFacade {
@@ -823,3 +823,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 001-G 原样码。本切片不发 `SKILL_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-043`。001-G 回归。不要冻 001 整页。
 - **版本：** `1`。persist / fingerprint digest / manifest fallback / 独立 `{ state }` / 整包喂 001-G / 调用 HEAD/PACK / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-046 Skill snapshot 信封 domain（001-SNAP）
+
+`WO-ITEM-20-001-SNAP` 冻结 `validateSkillSnapshotEnvelopeV1`：闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion, manifest }`。必须抽出 STATUS 五键与 HEAD 七键。hashes extra。不解 persist / digest。不调用 PACK / 001-G。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。
+
+- **Surface：** `packages/sdk/src/skill/domain/snapshot-envelope.ts#validateSkillSnapshotEnvelopeV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen 同六键。`manifest` 为 HEAD 七键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 STATUS / HEAD 原样码。本切片不发 `SKILL_SNAPSHOT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-044`。001-STATUS / 001-HEAD 回归。不要冻 001 整页。
+- **版本：** `1`。persist / fingerprint digest / 独立 `{ manifest }` / 整包喂 STATUS/HEAD / 调用 PACK/001-G / 标 001 ready 为 breaking。
