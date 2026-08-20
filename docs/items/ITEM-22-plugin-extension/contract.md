@@ -8,9 +8,9 @@ Contract version: 1.1.0-rc.1。公开 surface 位于 `runtime.plugins`；本地 
 
 ~~~ts
 type PluginManifest = {
-  schemaVersion: "1";
-  id: string;
-  version: string;
+  schemaVersion: "1"; // leftover 钉恰好 "1"；P0 Domain validatePluginManifestIdentityV1
+  id: string; // leftover 钉 identity UTF-8 1..256，不发明 ExactRef 正则；P0 Domain validatePluginManifestIdentityV1
+  version: string; // leftover 钉 identity UTF-8 1..256
   skills: readonly ExactRef<"skill">[];
   mcpServers: readonly ExactRef<"mcp-server">[];
   hooks: readonly ExactRef<"hook">[];
@@ -177,3 +177,13 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-012`。001-D 回归。后继 requiredSecrets 数组。
 - **版本：** `1`。数组冲突 / Host 注入 / persist / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-22-017 PluginManifest 身份信封 domain（001-ID）
+
+`WO-ITEM-22-001-ID` 领取 leftover 并冻结 `validatePluginManifestIdentityV1`：闭集 `{ schemaVersion, id, version }`。`schemaVersion` leftover 钉 `"1"`。`id`/`version` leftover 钉 identity。不解 requiredSecrets 数组长度/冲突 / persist。不调用 001-D/E/F/REQ。
+
+- **Surface：** `packages/sdk/src/plugin/domain/manifest-identity.ts#validatePluginManifestIdentityV1`。无 public export。
+- **输入 / 输出：** closed `{ schemaVersion, id, version }` → frozen identity。
+- **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-22-013`。不要冻 001-A 整页。
+- **版本：** `1`。requiredSecrets 数组冲突 / persist / 调用 001-D/E/F/REQ / 标 001-A ready 为 breaking。

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validatePluginSecretRequirementV1`。**不覆盖** requiredSecrets 数组去重/冲突、Host 注入、001-A 整页 |
 | 已完成前置 | `WO-ITEM-22-001-D` `done/accepted`。本刀必须调用 001-D。不调用 001-E / 001-F |
-| 直接后继 | leftover requiredSecrets 数组冲突 / Host 注入 / 001-A 整页仍开。001-A / 001-B / 001-C 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-22-001-ID`](./WO-ITEM-22-001-ID.md) 领取 leftover identity envelope。requiredSecrets 数组冲突 / Host 注入 / 001-A 整页仍开。001-A / 001-B / 001-C 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-D kind + 公共类型六键 + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

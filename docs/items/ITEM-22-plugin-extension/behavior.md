@@ -8,6 +8,8 @@
 
 `WO-ITEM-22-001-REQ` 只证明单条 `PluginSecretRequirement` 六键信封：必须调用 001-D。未知 source / extra `value`/`path` / 空 id / `required=1` 为 `PLUGIN_INVALID_MANIFEST`。不解数组冲突。不 persist。不注入。不得把 001-A 整页标 ready。fixture `FX-ITEM-22-012`。
 
+`WO-ITEM-22-001-ID` 领取 leftover identity 信封：闭集 `{ schemaVersion, id, version }`。`schemaVersion` leftover 钉恰好 `"1"`。`id`/`version` leftover 钉 identity。extra 含 `skills` / `requiredSecrets` / `fingerprint`。不解 requiredSecrets 数组长度/冲突。不 persist。不调用 001-D / 001-E / 001-F / 001-REQ。不得把 001-A 整页标 ready。fixture `FX-ITEM-22-013`。
+
 ## 状态约束
 
 Plugin lifecycle 为 inspected → prepared → installed_disabled → enabled → disabled → uninstalled。prepared intent 不等于安装；enabled 不等于跳过各能力的运行时 policy。
