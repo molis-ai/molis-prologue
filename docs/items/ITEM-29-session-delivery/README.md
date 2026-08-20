@@ -20,7 +20,7 @@
 | 1ENDPOINT | [WO-ITEM-29-001-ENDPOINT](./work-orders/WO-ITEM-29-001-ENDPOINT.md) | `ready` | `done` |
 | 1CORE | [WO-ITEM-29-001-CORE](./work-orders/WO-ITEM-29-001-CORE.md) | `ready` | `done` |
 | 1ENVELOPE | [WO-ITEM-29-001-ENVELOPE](./work-orders/WO-ITEM-29-001-ENVELOPE.md) | `ready` | `done` |
-| 1SNAPSHOT | [WO-ITEM-29-001-SNAPSHOT](./work-orders/WO-ITEM-29-001-SNAPSHOT.md) | `ready` | `ready` |
+| 1SNAPSHOT | [WO-ITEM-29-001-SNAPSHOT](./work-orders/WO-ITEM-29-001-SNAPSHOT.md) | `ready` | `done` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -50,4 +50,4 @@
 
 `WO-ITEM-29-001-ENVELOPE` 已 `ready / done / accepted`：Domain `validateDeliveryEnvelopeDraftV1`。根允许 CORE 六键 + `kind` + `body` + `injectedItems`。必须抽出 CORE 六键调用 CORE。必须抽出 `{ kind, body? injectedItems? }` 调用 001-A。不得把 `kind`/`body` 喂给 CORE。不得把 `owner` 喂给 001-A。CORE 合法六键缺 `kind` 为 `DELIVERY_INVALID`。001-A 合法 shape 缺 CORE 为 `DELIVERY_INVALID`。`hopCount` / `createdAt` / `context` / `labels` extra。不解 hop 派生 / fingerprint / persist。不发明 `DELIVERY_ENVELOPE_INVALID`。focused 13/13，CORE 回归 12/12，001-A 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-018` / `CTR-ITEM-29-018`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 10-002 / 08-004 标 ready。
 
-`WO-ITEM-29-001-SNAPSHOT` 已 `ready / ready`：Domain `validateDeliverySnapshotCoreV1`。闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 ENVELOPE。`state` leftover 钉九字面。`revision` leftover 钉正整数非 `-0`。`dispatchAttempt` extra。不解 hop / fingerprint / persist。不发明 `DELIVERY_SNAPSHOT_INVALID`。不另建 classify。fixture `FX-ITEM-29-019` / `CTR-ITEM-29-019`。不得把 001 整页或 31-001 / 20-001 / 10-002 / 08-004 标 ready。
+`WO-ITEM-29-001-SNAPSHOT` 已 `ready / done / accepted`：Domain `validateDeliverySnapshotCoreV1`。闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 ENVELOPE。`state` leftover 钉九字面。`revision` leftover 钉正整数非 `-0`。`dispatchAttempt` extra。不解 hop / fingerprint / persist。不发明 `DELIVERY_SNAPSHOT_INVALID`。不另建 classify。focused 13/13，ENVELOPE 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-019` / `CTR-ITEM-29-019`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 10-002 / 08-004 标 ready。

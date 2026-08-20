@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-SNAPSHOT` / `CTR-ITEM-29-019` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + ENVELOPE 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliverySnapshotCoreV1`。**不覆盖** hopCount / dispatchAttempt / fingerprint / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-ENVELOPE` `done/accepted`。本刀必须调用 ENVELOPE。不得把 `state` / `revision` 喂给 ENVELOPE。不调用 001-B / ENDPOINT / CORE 产品 |
@@ -142,10 +143,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 ENVELOPE；抽出 `envelope`，不整包喂；不调 001-B / ENDPOINT / CORE 产品 / digest；不发明 `DELIVERY_SNAPSHOT_INVALID`；不另建 classify
-- [ ] legal-min 合法；extra attempt/hop/root；missing-state / missing-envelope / unknown-state / empty-id 为 `DELIVERY_INVALID`
-- [ ] 不改 ENVELOPE / 001-A / 001-B / CORE / ENDPOINT 产品；29-001 / 31-001 / 20-001 / 10-002 / 08-004 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 ENVELOPE；抽出 `envelope`，不整包喂；不调 001-B / ENDPOINT / CORE 产品 / digest；不发明 `DELIVERY_SNAPSHOT_INVALID`；不另建 classify
+- [x] legal-min 合法；extra attempt/hop/root；missing-state / missing-envelope / unknown-state / empty-id 为 `DELIVERY_INVALID`
+- [x] 不改 ENVELOPE / 001-A / 001-B / CORE / ENDPOINT 产品；29-001 / 31-001 / 20-001 / 10-002 / 08-004 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
