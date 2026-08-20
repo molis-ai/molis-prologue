@@ -426,10 +426,10 @@ interface SkillPackExactCommit {
   licenseId: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 interface SkillPackFetchInput {
-  exactCommit: SkillPackExactCommit;
-  expectedDigest?: string;
-  deadlineAt: string;
-  idempotencyKey: string;
+  exactCommit: SkillPackExactCommit; // fetch 信封 P0 Domain validateSkillPackFetchInputV1：闭集恰好 { exactCommit, deadlineAt, idempotencyKey }。必须抽出 nested exactCommit 调用 validateSkillPackExactCommitCoreV1，不得把 deadlineAt/idempotencyKey 喂给 EXACT。禁止独立 { exactCommit }
+  expectedDigest?: string; // 001-FETCH extra；公式未钉，禁止 leftover 钉 identity
+  deadlineAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 interface SkillPackSnapshot {
   ref: ExactRef<"skill-pack">;
@@ -863,3 +863,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-047`。001-RESOLVE 回归。不要冻 001 整页。
 - **版本：** `1`。digest / persist / Date / leftover 钉 commitHash identity / 独立 `{ packSourceRef }` / 调用 RESOLVE/PACK/META / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-050 Skill pack fetch 信封 domain（001-FETCH）
+
+`WO-ITEM-20-001-FETCH` 冻结 `validateSkillPackFetchInputV1`：闭集 `{ exactCommit, deadlineAt, idempotencyKey }`。必须抽出 nested `exactCommit` 调用 EXACT。`deadlineAt` leftover 钉 identity。`idempotencyKey` leftover 钉 identity。`expectedDigest` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。
+
+- **Surface：** `packages/sdk/src/skill/domain/pack-fetch.ts#validateSkillPackFetchInputV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。`exactCommit` 为 EXACT frozen value。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 EXACT 原样码。本切片不发 `SKILL_PACK_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-048`。001-EXACT 回归。不要冻 001 整页。
+- **版本：** `1`。digest / persist / Date / leftover 钉 expectedDigest identity / 独立 `{ exactCommit }` / 调用 RESOLVE/PACK/META / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
