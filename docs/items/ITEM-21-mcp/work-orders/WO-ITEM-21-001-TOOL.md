@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMcpToolSnapshotCoreV1`。**不覆盖** schemaFingerprint / inputSchema / capabilityReceiptRef / autoAllow / persist / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-21-001-CONFIG` `done/accepted`。本刀 **禁止** 调用 CONFIG / CORE / LOCAL / 001-E（tool snapshot 不是 server config）。不调用 001-C / 001-D / 001-F / 001-G |
-| 直接后继 | leftover schemaFingerprint 公式 / autoAllow 数组 / stdio argv / http `OpaqueEndpointRef` / expectedFingerprint 仍开。001-A / 001-B 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover capabilityReceiptRef 信封已由 [`WO-ITEM-21-001-CAP`](./WO-ITEM-21-001-CAP.md) 领取。leftover schemaFingerprint 公式 / autoAllow 数组 / stdio argv / http `OpaqueEndpointRef` / expectedFingerprint 仍开。001-A / 001-B 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

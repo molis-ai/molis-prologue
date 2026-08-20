@@ -30,7 +30,7 @@ type McpToolSnapshot = {
   remoteName: string; // leftover 钉 identity UTF-8 1..256
   inputSchema: JsonSchema; // 001-TOOL extra
   schemaFingerprint: string; // 001-TOOL extra；公式未钉，禁止发明 digest
-  capabilityReceiptRef: ExactRef<"mcp-capability-receipt">; // 001-TOOL extra
+  capabilityReceiptRef: ExactRef<"mcp-capability-receipt">; // leftover 钉三键 kind==="mcp-capability-receipt"；capability 信封 P0 Domain validateMcpToolSnapshotCapabilityV1。必须抽出 TOOL 三键调用 validateMcpToolSnapshotCoreV1，不得把 capabilityReceiptRef 喂给 TOOL
 };
 ~~~
 
@@ -262,3 +262,13 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 - **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_SNAPSHOT_INVALID` / `MCP_SCHEMA_DRIFT`。
 - **Mock / 消费方：** focused `FX-ITEM-21-019`。001-CONFIG 回归。不要冻 001-A 整页。
 - **版本：** `1`。schemaFingerprint / autoAllow / persist / 独立 `{ ref }` / 调用 CONFIG / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-21-024 MCP Tool snapshot capabilityReceiptRef 信封 domain（001-CAP）
+
+`WO-ITEM-21-001-CAP` 冻结 `validateMcpToolSnapshotCapabilityV1`：闭集 `{ ref, serverRef, remoteName, capabilityReceiptRef }`。必须抽出 TOOL 三键。`capabilityReceiptRef` leftover 钉 ExactRef `"mcp-capability-receipt"`。`inputSchema` / `schemaFingerprint` extra。不解 persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。
+
+- **Surface：** `packages/sdk/src/mcp/domain/tool-snapshot-capability.ts#validateMcpToolSnapshotCapabilityV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen 同四键。
+- **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_SNAPSHOT_INVALID` / `MCP_CAPABILITY_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-21-020`。001-TOOL 回归。不要冻 001-A 整页。
+- **版本：** `1`。schemaFingerprint / autoAllow / persist / 独立 `{ capabilityReceiptRef }` / 整包喂 TOOL / 调用 CONFIG / 标 001-A ready 为 breaking。
