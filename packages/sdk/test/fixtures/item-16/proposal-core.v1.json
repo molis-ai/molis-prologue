@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-024",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "revision": 1,
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "expiresAt": "exp.1"
+      },
+      "expected": {
+        "status": "ok",
+        "proposalId": "prop.1",
+        "sessionId": "sess.1",
+        "checkpointId": "ckpt.1",
+        "revision": 1,
+        "expectedSessionRevision": 1,
+        "expiresAt": "exp.1"
+      }
+    },
+    {
+      "id": "extra-entries",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "revision": 1,
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "expiresAt": "exp.1",
+        "entries": []
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "revision": 1,
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "expiresAt": "exp.1",
+        "proposalFingerprint": "hash.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "missing-ref",
+      "input": {
+        "schemaVersion": 1,
+        "revision": 1,
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "expiresAt": "exp.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "missing-expires",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "revision": 1,
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint", "id": "prop.1", "revision": 1 },
+        "revision": 1,
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "expiresAt": "exp.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "revision": 1,
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "expiresAt": "exp.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "string-version",
+      "input": {
+        "schemaVersion": "1",
+        "ref": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "revision": 1,
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "expiresAt": "exp.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    }
+  ]
+}

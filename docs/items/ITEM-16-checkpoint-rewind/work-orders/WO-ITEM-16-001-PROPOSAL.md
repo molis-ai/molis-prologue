@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-PROPOSAL` / `CTR-ITEM-16-029` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + PREVIEW 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateRewindProposalCoreV1`。**不覆盖** persist / Host / entries 数组 / fingerprint digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-CONFIRM` `done/accepted`。本刀 **禁止** 调用 PREVIEW / CONFIRM / CREATE / SNAP / TIME / PARENT |
@@ -150,10 +151,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 PREVIEW / CONFIRM / CREATE / SNAP / persist / digest / Date；不发明 `REWIND_PROPOSAL_INVALID`；不解 entries / fingerprint
-- [ ] legal-min 合法；extra entries/hash/root；missing-ref / missing-expires / wrong-kind / string-version 为 `REWIND_INPUT_INVALID`
-- [ ] 不改 PREVIEW / CONFIRM / CREATE / SNAP / TIME / PARENT 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 PREVIEW / CONFIRM / CREATE / SNAP / persist / digest / Date；不发明 `REWIND_PROPOSAL_INVALID`；不解 entries / fingerprint
+- [x] legal-min 合法；extra entries/hash/root；missing-ref / missing-expires / wrong-kind / string-version 为 `REWIND_INPUT_INVALID`
+- [x] 不改 PREVIEW / CONFIRM / CREATE / SNAP / TIME / PARENT 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

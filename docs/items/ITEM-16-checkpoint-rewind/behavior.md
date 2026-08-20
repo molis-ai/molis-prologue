@@ -34,7 +34,7 @@
 
 `WO-ITEM-16-001-PARENT` 已验收 Checkpoint snapshot parentCheckpointRef 信封：闭集 TIME 七键 + `parentCheckpointRef`。必须抽出 TIME 七键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`state` extra。TIME 合法七键对本刀非法。本刀合法八键对 TIME 非法。缺 `parentCheckpointRef` 不得退回 TIME。不解 Date / persist / Host / state 转移。不调用 SNAP / CREATE。不发明 `CHECKPOINT_PARENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-023`。
 
-`WO-ITEM-16-001-PROPOSAL` 设计闭合 Rewind proposal 核心信封：闭集 `{ schemaVersion, ref, revision, sessionRef, targetCheckpointRef, expectedSessionRevision, expiresAt }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。两枚正整数 leftover。`expiresAt` leftover 钉 identity。`entries` / `proposalFingerprint` extra。PREVIEW 合法五键对本刀非法。本刀合法七键对 PREVIEW 非法。不解 persist / Host / digest / Date。不调用 PREVIEW / CONFIRM / CREATE。不发明 `REWIND_PROPOSAL_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-024`。
+`WO-ITEM-16-001-PROPOSAL` 已验收 Rewind proposal 核心信封：闭集 `{ schemaVersion, ref, revision, sessionRef, targetCheckpointRef, expectedSessionRevision, expiresAt }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。两枚正整数 leftover。`expiresAt` leftover 钉 identity。`entries` / `proposalFingerprint` extra。PREVIEW 合法五键对本刀非法。本刀合法七键对 PREVIEW 非法。不解 persist / Host / digest / Date。不调用 PREVIEW / CONFIRM / CREATE。不发明 `REWIND_PROPOSAL_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-024`。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
