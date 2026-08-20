@@ -284,10 +284,10 @@ interface SkillRegisterInput {
   manifest: SkillManifest;
   content?: SafeInlineText;
   contentRef?: ResultResourceRef;
-  origin: "app" | "directory" | "git-pack"; // P0 Domain classifySkillOriginV1({ origin })；未知字面 SKILL_INVALID_MANIFEST
-  provenance: string;
-  licenseId: string;
-  idempotencyKey: string;
+  origin: "app" | "directory" | "git-pack"; // P0 Domain classifySkillOriginV1({ origin })；未知字面 SKILL_INVALID_MANIFEST。register meta 信封 P0 Domain validateSkillRegisterMetaV1：闭集恰好 { origin, provenance, licenseId, idempotencyKey }。必须抽出 { origin } 调用 classifySkillOriginV1，不得把三串喂给 001-K
+  provenance: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；P0 Domain validateSkillRegisterMetaV1
+  licenseId: string; // leftover 钉 identity UTF-8 1..256
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256
 }
 interface SkillUpdateInput {
   skillRef: ExactRef<"skill">;
@@ -753,3 +753,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_SOURCE_ENTRY_INVALID` / `SKILL_SOURCE_KIND_INVALID` / `SKILL_SOURCE_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-036`。001-I 回归。不要冻 001 整页。
 - **版本：** `1`。byteLength 数值界 / contentHash / SkillResourceDeclaration / allowedToolRefs 数组 / persist / 独立 `{ entryRef }` / 整包喂 001-I / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-039 Skill register meta 信封 domain（001-META）
+
+`WO-ITEM-20-001-META` 冻结 `validateSkillRegisterMetaV1`：闭集 `{ origin, provenance, licenseId, idempotencyKey }`。必须抽出 `{ origin }` 调用 001-K。三串 leftover 钉 identity。`manifest` / `content` / `contentRef` extra。不解 persist。不发明 `SKILL_REGISTER_INVALID`。
+
+- **Surface：** `packages/sdk/src/skill/domain/register-meta.ts#validateSkillRegisterMetaV1`。无 public export。
+- **输入 / 输出：** closed `{ origin, provenance, licenseId, idempotencyKey }` → frozen 同四键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_REGISTER_INVALID` / `SKILL_ORIGIN_INVALID` / `SKILL_MODE_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-20-037`。001-K 回归。不要冻 001 整页。
+- **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 独立 `{ origin }` / 整包喂 001-K / 标 001 ready 为 breaking。

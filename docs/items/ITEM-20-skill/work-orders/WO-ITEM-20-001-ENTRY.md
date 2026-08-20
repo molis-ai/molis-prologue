@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillSourceEntryV1`。**不覆盖** byteLength 数值界 / contentHash / rejectionCode / SkillResourceDeclaration / allowedToolRefs 数组 / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-I` `done/accepted`。本刀必须调用 001-I。不得把 `entryRef` / `ignored` 喂给 001-I。不调用 HEAD / BODY / CORE / ID / REQ / EXEC / INLINE / 001-F / plugin Domain |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover Skill register meta 由 [`WO-ITEM-20-001-META`](./WO-ITEM-20-001-META.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-I kind + ExactRef leftover + boolean leftover；vendor copy=`0` |
 
 ## 0. Blockers
