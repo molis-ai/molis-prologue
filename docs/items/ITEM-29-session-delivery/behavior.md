@@ -30,7 +30,7 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-TTL` 已验收 envelope expiresAt 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt }`。必须抽出 TIME 七键。不得把 `expiresAt` 喂给 TIME。TIME 合法七键缺 `expiresAt` 为 `DELIVERY_INVALID`。`expiresAt` leftover 钉 identity。`hopCount` extra。不解 Date / hop 派生 / persist。不调用 CORE / ENVELOPE。不发明 `DELIVERY_TTL_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-022`。
 
-`WO-ITEM-29-001-SEAL` 只证明 timed shape 信封：根允许 TTL 八键 + `kind` + `body` + `injectedItems`。必须抽出 TTL 八键。必须抽出 `{ kind, body? injectedItems? }` 调用 001-A。不得把 `kind`/`body` 喂给 TTL。不得把 TTL 八键喂给 001-A。TTL 合法八键缺 `kind` 为 `DELIVERY_INVALID`。ENVELOPE 合法 draft 缺 `createdAt`/`expiresAt` 为 `DELIVERY_INVALID`。`hopCount` / `context` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE / CORE / TIME。不发明 `DELIVERY_ENVELOPE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-023`。
+`WO-ITEM-29-001-SEAL` 已验收 timed shape 信封：根允许 TTL 八键 + `kind` + `body` + `injectedItems`。必须抽出 TTL 八键。必须抽出 `{ kind, body? injectedItems? }` 调用 001-A。不得把 `kind`/`body` 喂给 TTL。不得把 TTL 八键喂给 001-A。TTL 合法八键缺 `kind` 为 `DELIVERY_INVALID`。ENVELOPE 合法 draft 缺 `createdAt`/`expiresAt` 为 `DELIVERY_INVALID`。`hopCount` / `context` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE / CORE / TIME。不发明 `DELIVERY_ENVELOPE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-023`。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 

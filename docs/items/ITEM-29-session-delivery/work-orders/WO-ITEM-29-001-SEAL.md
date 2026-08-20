@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-SEAL` / `CTR-ITEM-29-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 11/11 + TTL 12/12 + 001-A 9/9；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeSealV1`。**不覆盖** hop 派生 / fingerprint / persist / context / Date 比较 / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-TTL` / `WO-ITEM-29-001-A` `done/accepted`。本刀必须调用 TTL / 001-A。不得把 `kind`/`body`/`injectedItems` 喂给 TTL。不得把 TTL 八键喂给 001-A。**禁止**调用 ENVELOPE / CORE / TIME / SNAPSHOT / ENDPOINT |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 TTL 与 001-A；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_ENVELOPE_INVALID`；不解 hop
-- [ ] legal-min 合法；extra hop/root/context/labels；missing-kind / missing-expires / empty-expires 为 `DELIVERY_INVALID`
-- [ ] 不改 TTL / ENVELOPE / 001-A 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 TTL 与 001-A；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_ENVELOPE_INVALID`；不解 hop
+- [x] legal-min 合法；extra hop/root/context/labels；missing-kind / missing-expires / empty-expires 为 `DELIVERY_INVALID`
+- [x] 不改 TTL / ENVELOPE / 001-A 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
