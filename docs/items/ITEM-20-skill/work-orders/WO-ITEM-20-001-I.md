@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifySkillSourceEntryKindV1`：闭集 `{ kind }`。**不覆盖** source walk、ignore、fingerprint |
 | 已完成前置 | `WO-ITEM-20-001-A`～`001-H` `done/accepted`。本刀不调用它们 |
-| 直接后继 | leftover SkillSourceEntry 信封由 [`WO-ITEM-20-001-ENTRY`](./WO-ITEM-20-001-ENTRY.md) 领取。001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover SkillSourceEntry 信封已由 [`WO-ITEM-20-001-ENTRY`](./WO-ITEM-20-001-ENTRY.md) 关闭。001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `全新实现` source-entry kind 分类；vendor copy=`0` |
 
 ## 0. Blockers

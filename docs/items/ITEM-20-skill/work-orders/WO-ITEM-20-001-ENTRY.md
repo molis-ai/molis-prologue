@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-ENTRY` / `CTR-ITEM-20-038` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + 001-I 9/9；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillSourceEntryV1`。**不覆盖** byteLength 数值界 / contentHash / rejectionCode / SkillResourceDeclaration / allowedToolRefs 数组 / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-I` `done/accepted`。本刀必须调用 001-I。不得把 `entryRef` / `ignored` 喂给 001-I。不调用 HEAD / BODY / CORE / ID / REQ / EXEC / INLINE / 001-F / plugin Domain |
@@ -144,10 +145,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 001-I；抽出 `{ kind }`，不整包喂；不调 HEAD / BODY / CORE / 001-F / REQ / digest；不发明 `SKILL_SOURCE_ENTRY_INVALID`
-- [ ] legal-min 合法；extra hash/bytes/root；missing-ref / missing-ignored / unknown-kind / empty-id 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 001-A～K / INLINE / EXEC / CAP / BIND / STEP / DAG / FINITE / CORE / ID / TRIGGER / REQ / BODY / HEAD 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 001-I；抽出 `{ kind }`，不整包喂；不调 HEAD / BODY / CORE / 001-F / REQ / digest；不发明 `SKILL_SOURCE_ENTRY_INVALID`
+- [x] legal-min 合法；extra hash/bytes/root；missing-ref / missing-ignored / unknown-kind / empty-id 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 001-A～K / INLINE / EXEC / CAP / BIND / STEP / DAG / FINITE / CORE / ID / TRIGGER / REQ / BODY / HEAD 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
