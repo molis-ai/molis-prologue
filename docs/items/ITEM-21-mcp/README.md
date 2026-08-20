@@ -22,7 +22,7 @@
 | 2F | [WO-ITEM-21-001-F](./work-orders/WO-ITEM-21-001-F.md) | `ready` | `done` |
 | 2G | [WO-ITEM-21-001-G](./work-orders/WO-ITEM-21-001-G.md) | `ready` | `done` |
 | 2CORE | [WO-ITEM-21-001-CORE](./work-orders/WO-ITEM-21-001-CORE.md) | `ready` | `done` |
-| 2LOCAL | [WO-ITEM-21-001-LOCAL](./work-orders/WO-ITEM-21-001-LOCAL.md) | `ready` | `ready` |
+| 2LOCAL | [WO-ITEM-21-001-LOCAL](./work-orders/WO-ITEM-21-001-LOCAL.md) | `ready` | `done` |
 | 3 | [WO-ITEM-21-002](./work-orders/WO-ITEM-21-002.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-21-003](./work-orders/WO-ITEM-21-003.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-21-004](./work-orders/WO-ITEM-21-004.md) | `incomplete` | `blocked` |
@@ -52,4 +52,4 @@
 
 `WO-ITEM-21-001-CORE` 已 `ready / done / accepted`：Domain `validateMcpServerConfigCoreV1`。必须调用 001-D / 001-G。`name` leftover 钉 identity。`toolPolicy` 只读 `default`。autoAllow / transport extra。不解 snapshot。focused 11/11，001-G 回归 7/7，001-D 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-21-016` / `CTR-ITEM-21-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页标 ready。
 
-`WO-ITEM-21-001-LOCAL` 已 `ready / ready`：Domain `validateMcpProcessLocalTransportV1`。闭集 `{ transport }`，`transport` 闭集 `{ kind, attachmentRef }`。必须抽出 `{ kind }` 调用 001-E。不得把 `attachmentRef` 喂给 001-E。001-E 合法 `{ kind:"process-local" }` 缺 `transport` 为 `MCP_INVALID_CONFIG`。`kind` 不是 `process-local` 为 `MCP_INVALID_CONFIG`。`attachmentRef` leftover 钉 ExactRef `"mcp-transport-attachment"`。`expectedFingerprint` / `argv` / `endpointRef` extra。不解 autoAllow / snapshot / persist。不发明 `MCP_ATTACHMENT_MISSING`。不调用 CORE / 001-C / 001-D / 001-F / 001-G。fixture `FX-ITEM-21-017` / `CTR-ITEM-21-021`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
+`WO-ITEM-21-001-LOCAL` 已 `ready / done / accepted`：Domain `validateMcpProcessLocalTransportV1`。闭集 `{ transport }`，`transport` 闭集 `{ kind, attachmentRef }`。必须抽出 `{ kind }` 调用 001-E。不得把 `attachmentRef` 喂给 001-E。001-E 合法 `{ kind:"process-local" }` 缺 `transport` 为 `MCP_INVALID_CONFIG`。`kind` 不是 `process-local` 为 `MCP_INVALID_CONFIG`。`attachmentRef` leftover 钉 ExactRef `"mcp-transport-attachment"`。`expectedFingerprint` / `argv` / `endpointRef` extra。不解 autoAllow / snapshot / persist。不发明 `MCP_ATTACHMENT_MISSING`。不调用 CORE / 001-C / 001-D / 001-F / 001-G。focused 12/12，001-E 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-21-017` / `CTR-ITEM-21-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
