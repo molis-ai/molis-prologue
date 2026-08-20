@@ -716,7 +716,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-035 SkillSecretRequirement 信封 domain（001-REQ）
 
-`WO-ITEM-20-001-REQ` 领取 leftover 并冻结 `validateSkillSecretRequirementV1`：闭集 `{ id, kind, injectionName, required, setupHintCode }`。`kind` leftover 钉 `environment|credential-file`。三串 leftover 钉 identity。`required` leftover 钉 boolean。不解数组冲突 / Host 注入 / persist。不调用 plugin Domain。
+`WO-ITEM-20-001-REQ` 冻结 `validateSkillSecretRequirementV1`：闭集 `{ id, kind, injectionName, required, setupHintCode }`。`kind` leftover 钉 `environment|credential-file`。三串 leftover 钉 identity。`required` leftover 钉 boolean。不解数组冲突 / Host 注入 / persist。不调用 plugin Domain。
 
 - **Surface：** `packages/sdk/src/skill/domain/secret-requirement.ts#validateSkillSecretRequirementV1`。无 public export。
 - **输入 / 输出：** closed `{ id, kind, injectionName, required, setupHintCode }` → frozen 信封。

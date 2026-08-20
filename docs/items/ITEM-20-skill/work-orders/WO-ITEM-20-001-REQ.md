@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-REQ` / `CTR-ITEM-20-035` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 11/11 + 001-TRIGGER 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillSecretRequirementV1`。**不覆盖** requiredSecrets 数组长度/冲突 / Host 注入 / timeout 数值界 / persist / 001 整页 |
 | 已完成前置 | 无产品函数前置。001-TRIGGER / 001-ID / 001-CORE `done/accepted` 但本刀 **禁止** 调用。禁止 import `plugin/domain` |
@@ -131,10 +132,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 CORE / ID / TRIGGER / EXEC / plugin Domain / digest
-- [ ] legal-env / legal-file 合法；value / path / fingerprint extra；空 id / required=1 / kind=`file` 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 CORE / ID / TRIGGER 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 CORE / ID / TRIGGER / EXEC / plugin Domain / digest
+- [x] legal-env / legal-file 合法；value / path / fingerprint extra；空 id / required=1 / kind=`file` 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 CORE / ID / TRIGGER 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
