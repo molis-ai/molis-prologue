@@ -319,6 +319,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-028`。001-SPAWN 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / 独立 `{ refinement }` / 整包喂 SPAWN / 缺 refinement 退回 SPAWN / 抽出 CHAR / 调用 LINK/BUDGET / 实现 016 / leftover 钉 modelResolution / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-035 Subagent snapshot 核心信封 domain（001-SNAP）
+
+`WO-ITEM-17-001-SNAP` 冻结 `validateSubagentSnapshotCoreV1`：闭集 `{ schemaVersion, ref, revision, state, childSessionRef, childOperationRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` leftover 钉九字面。`parentLink` / `budget` extra。不解 persist / tag / 转移表。不调用 HANDLE / LINK / BUDGET / SPAWN。不发明 `SUBAGENT_SNAPSHOT_INVALID`。HANDLE 合法五键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/snapshot-core.ts#validateSubagentSnapshotCoreV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen 同六键。`schemaVersion` 为 `1`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_SNAPSHOT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-029`。001-HANDLE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / 独立 `{ ref }` / 抽出 HANDLE / leftover 钉转移表 / leftover 钉 digest / 抽出 LINK/BUDGET / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -418,12 +428,12 @@ interface ParentLink {
   assignmentRef: ExactRef<"task-assignment">;
 }
 interface SubagentSnapshot {
-  schemaVersion: 1;
-  ref: ExactRef<"subagent-run">;
-  revision: number;
-  state: SubagentRunState;
-  childSessionRef: ExactRef<"session">;
-  childOperationRef: ExactRef<"operation">;
+  schemaVersion: 1; // leftover 钉数字 1；snapshot 核心信封 P0 Domain validateSubagentSnapshotCoreV1：闭集恰好 { schemaVersion, ref, revision, state, childSessionRef, childOperationRef }。禁止抽出 HANDLE。禁止独立 { ref }。禁止 leftover 钉转移表
+  ref: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"
+  revision: number; // leftover 钉整数 1..2147483647 非 -0；不要求等于 ref.revision
+  state: SubagentRunState; // leftover 钉九字面 queued|claimed|running|waiting_input|paused|completed|failed|cancelled|reconciliation_required；未知字面 SUBAGENT_ASSIGNMENT_INVALID。不另建 classify。不跑转移表
+  childSessionRef: ExactRef<"session">; // leftover 钉同形；kind==="session"
+  childOperationRef: ExactRef<"operation">; // leftover 钉同形；kind==="operation"
   parentLink: ParentLink;
   frozenResolutionFingerprint: string;
   effectiveCapabilityFingerprint: string;

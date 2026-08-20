@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentHandleCoreV1`。**不覆盖** persist / tag / 转移表 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-COMMIT` `done/accepted`。本刀 **禁止** 调用 COMMIT / RESULT / 001-F / SPAWN / CHAR / LINK / BUDGET |
-| 直接后继 | leftover spawn persist / envelopeFingerprint digest / evidenceRefs 数组仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover Subagent snapshot 核心信封已由 [`WO-ITEM-17-001-SNAP`](./WO-ITEM-17-001-SNAP.md) 领取。leftover spawn persist / envelopeFingerprint digest / evidenceRefs 数组仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + 字面 leftover + boolean leftover；vendor copy=`0` |
 
 ## 0. Blockers
