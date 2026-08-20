@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-22` / `ACT-ITEM-22-001` 切片 `22-001-TICKET` / `CTR-ITEM-22-018` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + ID 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validatePluginInstallIntentCoreV1`。**不覆盖** hash digest / permissionDiff / Date / persist / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-22-001-ID` `done/accepted`。本刀 **禁止** 调用 ID / REQ / 001-D / 001-E / 001-F（install intent 无 schemaVersion/id/version） |
@@ -144,10 +145,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 ID / REQ / digest / Date；不发明 `PLUGIN_INTENT_INVALID`；不解 hash / permissionDiff
-- [ ] legal-min 合法；extra hash/diff/root；missing-ref / missing-expiry / wrong-kind / empty-expiry 为 `PLUGIN_INVALID_MANIFEST`
-- [ ] 不改 ID / REQ 产品；22-001-A / 001-B / 001-C / 20-001 / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 ID / REQ / digest / Date；不发明 `PLUGIN_INTENT_INVALID`；不解 hash / permissionDiff
+- [x] legal-min 合法；extra hash/diff/root；missing-ref / missing-expiry / wrong-kind / empty-expiry 为 `PLUGIN_INVALID_MANIFEST`
+- [x] 不改 ID / REQ 产品；22-001-A / 001-B / 001-C / 20-001 / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

@@ -10,7 +10,7 @@
 
 `WO-ITEM-22-001-ID` 已验收 identity 信封：闭集 `{ schemaVersion, id, version }`。`schemaVersion` leftover 钉恰好 `"1"`。`id`/`version` leftover 钉 identity。extra 含 `skills` / `requiredSecrets` / `fingerprint`。不解 requiredSecrets 数组长度/冲突。不 persist。不调用 001-D / 001-E / 001-F / 001-REQ。不得把 001-A 整页标 ready。fixture `FX-ITEM-22-013`。
 
-`WO-ITEM-22-001-TICKET` 只证明 Plugin install intent 核心信封：闭集 `{ ref, policyRevision, expiresAt }`。`ref` leftover 钉 ExactRef `"plugin-install-intent"`。`policyRevision` leftover 钉 identity。`expiresAt` leftover 钉 identity。hashes / `permissionDiff` extra。不解 Date / digest / persist。不调用 ID / REQ。不发明 `PLUGIN_INTENT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-22-014`。
+`WO-ITEM-22-001-TICKET` 已验收 Plugin install intent 核心信封：闭集 `{ ref, policyRevision, expiresAt }`。`ref` leftover 钉 ExactRef `"plugin-install-intent"`。`policyRevision` leftover 钉 identity。`expiresAt` leftover 钉 identity。hashes / `permissionDiff` extra。不解 Date / digest / persist。不调用 ID / REQ。不发明 `PLUGIN_INTENT_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-22-014`。
 
 ## 状态约束
 
