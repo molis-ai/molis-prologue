@@ -318,12 +318,12 @@ interface SkillListQuery {
 interface SkillPage { items: readonly SkillSnapshot[]; nextCursor?: string; }
 
 interface SkillDiscoveryInput {
-  sourceRef: ExactRef<"skill-source">;
-  ignoreSnapshotRef: ExactRef<"ignore-snapshot">;
-  maxEntries: number;
-  maxBytes: number;
-  deadlineAt: string;
-  abortSignal?: AbortSignal;
+  sourceRef: ExactRef<"skill-source">; // leftover 钉闭集 { kind, id, revision }；kind==="skill-source"；discovery 信封 P0 Domain validateSkillDiscoveryInputV1：闭集恰好 { sourceRef, ignoreSnapshotRef, maxEntries, maxBytes }。必须抽出 { maxEntries, maxBytes } 调用 validateSkillDiscoveryBudgetV1，不得把两枚 ExactRef 喂给 001-F
+  ignoreSnapshotRef: ExactRef<"ignore-snapshot">; // leftover 钉三键 kind==="ignore-snapshot"
+  maxEntries: number; // leftover 钉 1..10000；P0 Domain validateSkillDiscoveryBudgetV1
+  maxBytes: number; // leftover 钉 1..67108864
+  deadlineAt: string; // 001-DISCOVER extra；时间格式未钉
+  abortSignal?: AbortSignal; // 001-DISCOVER extra
 }
 interface SkillDiscoveryCandidate {
   candidateRef: ExactRef<"skill-candidate">;
@@ -773,3 +773,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_UPDATE_INVALID` / `SKILL_REVISION_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-20-038`。001-META 回归。不要冻 001 整页。
 - **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 独立 `{ skillRef }` / 调用 META / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-041 Skill discovery 信封 domain（001-DISCOVER）
+
+`WO-ITEM-20-001-DISCOVER` 冻结 `validateSkillDiscoveryInputV1`：闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes }`。必须抽出 `{ maxEntries, maxBytes }` 调用 001-F。`sourceRef` leftover 钉 ExactRef `"skill-source"`。`deadlineAt` / `abortSignal` extra。不解 persist。不发明 `SKILL_DISCOVERY_INVALID`。
+
+- **Surface：** `packages/sdk/src/skill/domain/discovery-input.ts#validateSkillDiscoveryInputV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen 同四键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。本切片不发 `SKILL_DISCOVERY_INVALID` / `SKILL_SOURCE_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-20-039`。001-F 回归。不要冻 001 整页。
+- **版本：** `1`。deadlineAt / persist / source I/O / 独立 `{ sourceRef }` / 整包喂 001-F / 标 001 ready 为 breaking。

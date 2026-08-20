@@ -58,6 +58,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-UPDATE` 已验收 Skill update meta 信封：闭集 `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。`expectedRevision` leftover 钉正整数非 `-0`。三串 leftover 钉 identity。`manifest` / `origin` / `content` extra。不解 timeout 数值界 / secrets 数组 / persist。不调用 META。不发明 `SKILL_UPDATE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-20-038`。
 
+`WO-ITEM-20-001-DISCOVER` 只证明 Skill discovery 信封：闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes }`。必须抽出 `{ maxEntries, maxBytes }` 调用 001-F。不得把两枚 ExactRef 喂给 001-F。001-F 合法两键缺 ExactRef 为 `SKILL_INVALID_MANIFEST`。`sourceRef` leftover 钉 ExactRef `"skill-source"`。`ignoreSnapshotRef` leftover 钉 ExactRef `"ignore-snapshot"`。`deadlineAt` / `abortSignal` extra。不解 persist / source I/O。不发明 `SKILL_DISCOVERY_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-20-039`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest
