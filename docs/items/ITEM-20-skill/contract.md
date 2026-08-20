@@ -449,10 +449,10 @@ interface FiniteSkillRunInput {
   abortSignal?: AbortSignal;
 }
 interface FiniteSkillResumeInput {
-  runRef: ExactRef<"finite-skill-run">;
-  expectedRevision: number;
-  idempotencyKey: string;
-  abortSignal?: AbortSignal;
+  runRef: ExactRef<"finite-skill-run">; // leftover 钉闭集 { kind, id, revision }；kind==="finite-skill-run"；resume 信封 P0 Domain validateFiniteSkillResumeInputV1：闭集恰好 { runRef, expectedRevision, idempotencyKey }。禁止独立 { runRef }。禁止调用 FETCH/EXACT
+  expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0；字符串 "1" 非法
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
+  abortSignal?: AbortSignal; // 001-RESUME extra；不解 abort / timeout
 }
 interface FiniteStepReceipt {
   stepId: string;
@@ -873,3 +873,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 EXACT 原样码。本切片不发 `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-048`。001-EXACT 回归。不要冻 001 整页。
 - **版本：** `1`。digest / persist / Date / leftover 钉 expectedDigest identity / 独立 `{ exactCommit }` / 调用 RESOLVE/PACK/META / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-051 Skill finite resume 信封 domain（001-RESUME）
+
+`WO-ITEM-20-001-RESUME` 冻结 `validateFiniteSkillResumeInputV1`：闭集 `{ runRef, expectedRevision, idempotencyKey }`。`runRef` leftover 钉 ExactRef `"finite-skill-run"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 persist / timeout / digest。不调用 FETCH / EXACT / PACK。不发明 `SKILL_RESUME_INVALID` / `prologue.skill.input.v1`。
+
+- **Surface：** `packages/sdk/src/skill/domain/resume-input.ts#validateFiniteSkillResumeInputV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_RESUME_INVALID` / `SKILL_PACK_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-049`。001-FETCH 回归。不要冻 001 整页。
+- **版本：** `1`。persist / timeout / digest / 独立 `{ runRef }` / 调用 FETCH / leftover 钉 hashes identity / `prologue.skill.input.v1` / 标 001 ready 为 breaking。

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillPackFetchInputV1`。**不覆盖** digest / persist / Date / 读 pack / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-EXACT` `done/accepted`。本刀必须调用 EXACT。不得把 `deadlineAt`/`idempotencyKey` 喂给 EXACT。**禁止**调用 RESOLVE / PACK / META / DISCOVER / DEADLINE |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度 / commitHash digest 公式仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready |
+| 直接后继 | leftover finite resume 信封已由 [`WO-ITEM-20-001-RESUME`](./WO-ITEM-20-001-RESUME.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度 / commitHash digest 公式仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready |
 | 迁移分类 | `适配复用` 001-EXACT + identity leftover（DEADLINE 时间串 + META 身份串）；vendor copy=`0` |
 
 ## 0. Blockers
