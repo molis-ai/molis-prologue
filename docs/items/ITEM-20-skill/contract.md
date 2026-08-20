@@ -48,7 +48,7 @@ type SkillIntent = {
   ref: ExactRef<"skill-intent">; // leftover 钉闭集 { kind, id, revision }；kind==="skill-intent"；intent 核心信封 P0 Domain validateSkillIntentCoreV1：闭集恰好 { ref, skillRef, expiresAt }。不得调用 RESUME / 001-H。禁止独立 { ref }。禁止两键 { ref, skillRef }
   skillRef: ExactRef<"skill">; // leftover 钉同形；kind==="skill"
   runRef?: ExactRef<"agent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-run"；intent run 信封 P0 Domain validateSkillIntentRunV1：闭集恰好 INTENT 三键 + runRef。必须抽出 INTENT 三键。不得把 runRef 喂给 INTENT。禁止独立 { runRef }。缺 runRef 不得退回 INTENT
-  turnRef?: ExactRef<"turn">; // 001-INTENT extra
+  turnRef?: ExactRef<"turn">; // leftover 钉闭集 { kind, id, revision }；kind==="turn"；intent turn 信封 P0 Domain validateSkillIntentTurnV1：闭集恰好 RUN 四键 + turnRef。必须抽出 RUN 四键。不得把 turnRef 喂给 RUN。禁止独立 { turnRef }。禁止抽出 INTENT。缺 turnRef 不得退回 RUN
   ownerFingerprint: string; // 001-INTENT extra；公式未钉，禁止 leftover 钉 hash identity
   argsHash: string; // 001-INTENT extra
   contentHash: string; // 001-INTENT extra
@@ -903,3 +903,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 INTENT 原样码。本切片不发 `SKILL_INTENT_INVALID` / `SKILL_INTENT_EXPIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-051`。001-INTENT 回归。不要冻 001 整页。
 - **版本：** `1`。digest / persist / Date / leftover 钉 hashes identity / 独立 `{ runRef }` / 整包喂 INTENT / 缺 runRef 退回 INTENT / 调用 RESUME/001-H / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-054 Skill intent turnRef 信封 domain（001-TURN）
+
+`WO-ITEM-20-001-TURN` 冻结 `validateSkillIntentTurnV1`：闭集 RUN 四键 + `turnRef`。必须抽出 RUN 四键调用 `validateSkillIntentRunV1`。`turnRef` leftover 钉 ExactRef `"turn"`。hashes extra。不解 Date / persist / digest。不调用 INTENT / RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `SKILL_TURN_INVALID` / `prologue.skill.input.v1`。缺 `turnRef` 不得退回 RUN。
+
+- **Surface：** `packages/sdk/src/skill/domain/intent-turn.ts#validateSkillIntentTurnV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen `{ ref, skillRef, expiresAt, runRef, turnRef }`。前四键为 RUN frozen 成功值。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 RUN 原样码。本切片不发 `SKILL_INTENT_INVALID` / `SKILL_INTENT_EXPIRED` / `SKILL_TURN_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-052`。001-RUN 回归。不要冻 001 整页。
+- **版本：** `1`。digest / persist / Date / leftover 钉 hashes identity / 独立 `{ turnRef }` / 整包喂 RUN / 抽出 INTENT / 缺 turnRef 退回 RUN / 调用 INTENT/RESUME/001-H / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
