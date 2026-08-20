@@ -22,6 +22,7 @@
 | 1TEXT | [WO-ITEM-31-001-TEXT](./work-orders/WO-ITEM-31-001-TEXT.md) | `ready` | `done` |
 | 1KEY | [WO-ITEM-31-001-KEY](./work-orders/WO-ITEM-31-001-KEY.md) | `ready` | `done` |
 | 1POINTER | [WO-ITEM-31-001-POINTER](./work-orders/WO-ITEM-31-001-POINTER.md) | `ready` | `done` |
+| 1NAVIGATE | [WO-ITEM-31-001-NAVIGATE](./work-orders/WO-ITEM-31-001-NAVIGATE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-31-002](./work-orders/WO-ITEM-31-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-31-003](./work-orders/WO-ITEM-31-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-31-004](./work-orders/WO-ITEM-31-004.md) | `incomplete` | `blocked` |
@@ -43,3 +44,5 @@
 `WO-ITEM-31-001-KEY` 已 `ready / done / accepted`：Domain `validateUiActionKeyV1`。必须调用 001-B。`key` leftover 钉 identity UTF-8 `1..256`。含 `modifiers` 非法。不解坐标。focused 9/9，001-B 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-012` / `CTR-ITEM-31-012`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-31-001-POINTER` 已 `ready / done / accepted`：Domain `validateUiActionPointerV1`。必须调用 001-B 与 001-C。`point.{x,y}` leftover 钉 finite number，禁止 `-0`。不发明像素上界。focused 10/10，001-B 回归 10/10，001-C 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-013` / `CTR-ITEM-31-013`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-31-001-NAVIGATE` 已 `ready / done / accepted`：Domain `validateUiActionNavigateV1`。必须调用 001-B。`url` leftover 钉 identity UTF-8 `1..256`。不发明 URL 解析器。focused 9/9，001-B 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-014` / `CTR-ITEM-31-014`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。

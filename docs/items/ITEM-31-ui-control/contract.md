@@ -23,7 +23,7 @@ type UiAction =
   | { kind: "pointer"; point: { x: number; y: number }; button: "primary" | "secondary" } // P0 Domain validateUiActionPointerV1({ action })；P1 Domain classifyUiPointerButtonV1({ button })；未知字面 UI_ACTION_INVALID
   | { kind: "key"; key: string; modifiers?: readonly string[] } // P0 Domain validateUiActionKeyV1({ action })；非 key / extra modifiers UI_ACTION_INVALID
   | { kind: "text"; textResourceRef: ResultResourceRef } // P0 Domain validateUiActionTextV1({ action })；非 text / 坏 ExactRef UI_ACTION_INVALID
-  | { kind: "navigate"; url: string }
+  | { kind: "navigate"; url: string } // P0 Domain validateUiActionNavigateV1({ action })；非 navigate / 空 url UI_ACTION_INVALID
   | { kind: "wait"; condition: UiWaitCondition; timeoutMs: number };
 // P1 Domain classifyUiActionKindV1({ kind })；未知字面 UI_ACTION_INVALID。不读 point/url/condition。
 
@@ -182,6 +182,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-013`。001-B / 001-C 回归。后继 bounds。
 - **版本：** `1`。bounds 上界 / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-014 UI-control navigate action domain（001-NAVIGATE）
+
+`WO-ITEM-31-001-NAVIGATE` 冻结 `validateUiActionNavigateV1`：闭集 `{ action }`。必须调用 001-B。`url` leftover 钉 identity UTF-8 `1..256`。不发明 URL 解析器。不 persist。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-navigate.ts#validateUiActionNavigateV1`。无 public export。
+- **输入 / 输出：** closed `{ action }` → frozen `{ kind:"navigate", url }`。
+- **稳定错误：** `UI_ACTION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-014`。001-B 回归。后继 wait / bounds。
+- **版本：** `1`。URL 解析器 / persist / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

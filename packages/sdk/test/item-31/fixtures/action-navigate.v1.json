@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-31-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-page",
+      "input": { "action": { "kind": "navigate", "url": "https://example.invalid/page" } },
+      "expected": { "status": "ok", "url": "https://example.invalid/page" }
+    },
+    {
+      "id": "pointer-kind",
+      "input": { "action": { "kind": "pointer", "url": "https://example.invalid/page" } },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "unknown-kind",
+      "input": { "action": { "kind": "token", "url": "https://example.invalid/page" } },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-timeout",
+      "input": {
+        "action": {
+          "kind": "navigate",
+          "url": "https://example.invalid/page",
+          "timeoutMs": 1000
+        }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "empty-url",
+      "input": { "action": { "kind": "navigate", "url": "" } },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "action": { "kind": "navigate", "url": "https://example.invalid/page" },
+        "targetRef": { "kind": "ui-target", "id": "t1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    }
+  ]
+}

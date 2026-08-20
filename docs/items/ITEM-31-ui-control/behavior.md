@@ -14,6 +14,8 @@
 
 `WO-ITEM-31-001-POINTER` 只证明 `UiAction` pointer 变体：必须调用 001-B 与 001-C。`point.{x,y}` leftover 钉 finite number，禁止 `-0`。不发明像素上界。key / extra / 非 number 为 `UI_ACTION_INVALID`。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-013`。
 
+`WO-ITEM-31-001-NAVIGATE` 只证明 `UiAction` navigate 变体：必须调用 001-B。`url` leftover 钉 identity UTF-8 `1..256`。不发明 URL 解析器。pointer / extra / 空 url 为 `UI_ACTION_INVALID`。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-014`。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |

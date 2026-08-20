@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionPointerV1`。**不覆盖** bounds 上界、key/text/navigate/wait、001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-B` / `001-C` `done/accepted`。本刀必须调用 001-B 与 001-C。不调用 001-A / KINDS / TEXT / KEY |
-| 直接后继 | leftover modifiers / url / wait timeout / bounds / Host 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-31-001-NAVIGATE`](./WO-ITEM-31-001-NAVIGATE.md) 领取 navigate 变体。leftover modifiers / wait timeout / bounds / Host 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-B kind + 001-C button + 合同 `point:{x,y}`；vendor copy=`0` |
 
 ## 0. Blockers
