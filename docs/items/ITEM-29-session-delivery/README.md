@@ -28,7 +28,7 @@
 | 1SPAN | [WO-ITEM-29-001-SPAN](./work-orders/WO-ITEM-29-001-SPAN.md) | `ready` | `done` |
 | 1APPLY | [WO-ITEM-29-001-APPLY](./work-orders/WO-ITEM-29-001-APPLY.md) | `ready` | `done` |
 | 1CAS | [WO-ITEM-29-001-CAS](./work-orders/WO-ITEM-29-001-CAS.md) | `ready` | `done` |
-| 1TERM | [WO-ITEM-29-001-TERM](./work-orders/WO-ITEM-29-001-TERM.md) | `ready` | `ready` |
+| 1TERM | [WO-ITEM-29-001-TERM](./work-orders/WO-ITEM-29-001-TERM.md) | `ready` | `done` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -74,4 +74,4 @@
 
 `WO-ITEM-29-001-CAS` 已 `ready / done / accepted`：Domain `validateDeliveryMutationReceiptCasV1`。闭集 `{ schemaVersion, snapshot, replayed, beforeRevision }`。必须抽出 APPLY 三键。`beforeRevision` leftover 钉正整数非 `-0`。`commandFingerprint` extra。不解 Date / hop 派生 / persist。不调用 SPAN / MUTATION / SNAPSHOT / SEAL。不发明 `DELIVERY_CAS_INVALID`。缺 `beforeRevision` 不得退回 APPLY。focused 12/12，001-APPLY 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-026` / `CTR-ITEM-29-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
 
-`WO-ITEM-29-001-TERM` 已 `ready / ready`：Domain `validateDeliverySnapshotTerminalV1`。闭集 `{ envelope, state, revision, terminalReceiptRef }`。必须抽出 SPAN 三键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`dispatchAttempt` / `responseRef` extra。不解 Date / hop 派生 / persist / dispatchAttempt。不调用 SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_TERMINAL_INVALID`。缺 `terminalReceiptRef` 不得退回 SPAN。fixture `FX-ITEM-29-027` / `CTR-ITEM-29-027`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
+`WO-ITEM-29-001-TERM` 已 `ready / done / accepted`：Domain `validateDeliverySnapshotTerminalV1`。闭集 `{ envelope, state, revision, terminalReceiptRef }`。必须抽出 SPAN 三键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`dispatchAttempt` / `responseRef` extra。不解 Date / hop 派生 / persist / dispatchAttempt。不调用 SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_TERMINAL_INVALID`。缺 `terminalReceiptRef` 不得退回 SPAN。focused 12/12，001-SPAN 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-027` / `CTR-ITEM-29-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。

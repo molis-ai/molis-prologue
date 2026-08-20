@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-TERM` / `CTR-ITEM-29-027` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + SPAN 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliverySnapshotTerminalV1`。**不覆盖** hop 派生 / fingerprint / persist / dispatchAttempt 数值界 / Date 比较 / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-SPAN` `done/accepted`。本刀必须调用 SPAN。不得把 `terminalReceiptRef` 喂给 SPAN。**禁止**调用 SNAPSHOT / SEAL / ENVELOPE / APPLY / MUTATION / CAS / CORE / TIME / TTL / ENDPOINT |
@@ -143,10 +144,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 SPAN；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_TERMINAL_INVALID`；缺 terminalReceiptRef 不得退回 SPAN；不解 hop / dispatchAttempt
-- [ ] legal-min 合法；extra dispatch/response/root/hop；missing-terminal / missing-state / wrong-kind 为 `DELIVERY_INVALID`
-- [ ] 不改 SPAN / SEAL / SNAPSHOT / APPLY / CAS 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 SPAN；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_TERMINAL_INVALID`；缺 terminalReceiptRef 不得退回 SPAN；不解 hop / dispatchAttempt
+- [x] legal-min 合法；extra dispatch/response/root/hop；missing-terminal / missing-state / wrong-kind 为 `DELIVERY_INVALID`
+- [x] 不改 SPAN / SEAL / SNAPSHOT / APPLY / CAS 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
