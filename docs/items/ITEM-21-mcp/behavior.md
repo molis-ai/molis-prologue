@@ -18,6 +18,8 @@
 
 `WO-ITEM-21-001-LOCAL` 只证明 process-local transport 信封：闭集 `{ transport }`，`transport` 闭集 `{ kind, attachmentRef }`。必须抽出 `{ kind }` 调用 001-E。不得把 `attachmentRef` 喂给 001-E。`kind` 不是 `process-local` 为 `MCP_INVALID_CONFIG`。`attachmentRef` leftover 钉 ExactRef `"mcp-transport-attachment"`。`expectedFingerprint` / `argv` / `endpointRef` extra。不解 autoAllow / snapshot / persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-017`。
 
+`WO-ITEM-21-001-CONFIG` 只证明 process-local config 信封：闭集 `{ name, enabled, limits, toolPolicy, transport }`。必须抽出 CORE 四键调用 `validateMcpServerConfigCoreV1`。必须抽出 `{ transport }` 调用 `validateMcpProcessLocalTransportV1`。不得把 `transport` 喂给 CORE。CORE 合法四键缺 `transport` 为 `MCP_INVALID_CONFIG`。LOCAL 合法一键缺 CORE 为 `MCP_INVALID_CONFIG`。`authRef` / `protocolRevisions` / `autoAllow` extra。不解 autoAllow 数组 / protocolRevisions 数组 / snapshot / persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-018`。
+
 ### BEH-ITEM-21-001 — happy path
 
 Given 已启用且授权完整的 MCP Server

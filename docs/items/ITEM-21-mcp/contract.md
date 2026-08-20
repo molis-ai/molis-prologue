@@ -8,18 +8,18 @@ Contract version: 1.0.0-draft。公开 surface 位于 @prologue/sdk/mcp。MCP pr
 
 ~~~ts
 type McpServerConfig = {
-  name: string; // leftover 钉 identity UTF-8 1..256；P0 Domain validateMcpServerConfigCoreV1
+  name: string; // leftover 钉 identity UTF-8 1..256；P0 Domain validateMcpServerConfigCoreV1。process-local config 信封 P0 Domain validateMcpProcessLocalConfigV1：闭集恰好 { name, enabled, limits, toolPolicy, transport }。必须抽出 CORE 四键调用 validateMcpServerConfigCoreV1，抽出 { transport } 调用 validateMcpProcessLocalTransportV1，不得把 transport 喂给 CORE，不得把 CORE 四键喂给 LOCAL
   transport:
     | { kind: "stdio"; executableRef: OpaqueExecutableRef; argv: readonly string[] }
     | { kind: "http"; endpointRef: OpaqueEndpointRef }
     | {
         kind: "process-local";
         attachmentRef: ExactRef<"mcp-transport-attachment">; // leftover 钉闭集 { kind, id, revision }；kind==="mcp-transport-attachment"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；process-local transport 信封 P0 Domain validateMcpProcessLocalTransportV1。必须从 { transport } 抽出 { kind } 调用 classifyMcpTransportKindV1，不得把 attachmentRef 喂给 001-E
-        expectedFingerprint: string; // 001-LOCAL extra；不解 fingerprint leftover
-      }; // P1 Domain classifyMcpTransportKindV1({ kind })；未知字面 MCP_INVALID_CONFIG。001-LOCAL 只收 process-local 两键；stdio argv / http endpointRef / expectedFingerprint extra
-  authRef?: OpaqueCredentialRef;
+        expectedFingerprint: string; // 001-LOCAL extra；001-CONFIG extra；不解 fingerprint leftover
+      }; // P1 Domain classifyMcpTransportKindV1({ kind })；未知字面 MCP_INVALID_CONFIG。001-LOCAL 只收 process-local 两键；001-CONFIG 必须抽出 { transport } 调 LOCAL；stdio argv / http endpointRef / expectedFingerprint extra
+  authRef?: OpaqueCredentialRef; // 001-CONFIG extra
   enabled: boolean; // leftover 钉 typeof boolean；P0 Domain validateMcpServerConfigCoreV1
-  protocolRevisions: readonly string[];
+  protocolRevisions: readonly string[]; // 001-CONFIG extra；数组长度未钉
   toolPolicy: { autoAllow: readonly string[]; default: "ask" | "deny" }; // P0 Domain classifyMcpToolPolicyDefaultV1({ default })；001-CORE 只读 default，autoAllow extra
   limits: { messageBytes: number; schemaBytes: number; timeoutMs: number }; // P0 Domain validateMcpServerLimitsV1；001-CORE 必须调用
 };
@@ -242,3 +242,13 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 - **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_ATTACHMENT_MISSING`。
 - **Mock / 消费方：** focused `FX-ITEM-21-017`。001-E 回归。不要冻 001-A / 001-B 整页。
 - **版本：** `1`。argv / fingerprint / http endpointRef / autoAllow / snapshot / 独立 `{ attachmentRef }` / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-21-022 MCP process-local config domain（001-CONFIG）
+
+`WO-ITEM-21-001-CONFIG` 冻结 `validateMcpProcessLocalConfigV1`：闭集 `{ name, enabled, limits, toolPolicy, transport }`。必须抽出 CORE 四键与 LOCAL `{ transport }`。不解 autoAllow / protocolRevisions / authRef / argv / fingerprint / snapshot。不发明 `MCP_CONFIG_INVALID`。
+
+- **Surface：** `packages/sdk/src/mcp/domain/process-local-config.ts#validateMcpProcessLocalConfigV1`。无 public export。
+- **输入 / 输出：** closed `{ name, enabled, limits, toolPolicy, transport }` → frozen 同五键。`transport` 为 `{ kind:"process-local", attachmentRef }`。
+- **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_CONFIG_INVALID` / `MCP_ATTACHMENT_MISSING`。
+- **Mock / 消费方：** focused `FX-ITEM-21-018`。001-CORE / 001-LOCAL 回归。不要冻 001-A / 001-B 整页。
+- **版本：** `1`。autoAllow / protocolRevisions / authRef / argv / fingerprint / snapshot / 独立 CORE wrap / 整包喂 CORE/LOCAL / 标 001-A ready 为 breaking。

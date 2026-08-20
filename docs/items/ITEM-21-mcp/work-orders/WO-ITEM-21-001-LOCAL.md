@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMcpProcessLocalTransportV1`。**不覆盖** argv 数组 / `expectedFingerprint` / http `endpointRef` / autoAllow / snapshot / CORE 加宽 / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-21-001-E` `done/accepted`。本刀必须调用 001-E。不得把 `attachmentRef` 喂给 001-E。不调用 CORE / 001-C / 001-D / 001-F / 001-G |
-| 直接后继 | leftover autoAllow 数组 / stdio argv / http `OpaqueEndpointRef` / fingerprint / snapshot identity 仍开。001-A / 001-B 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover process-local config 由 [`WO-ITEM-21-001-CONFIG`](./WO-ITEM-21-001-CONFIG.md) 领取。autoAllow 数组 / stdio argv / http `OpaqueEndpointRef` / fingerprint / snapshot identity / protocolRevisions 仍开。001-A / 001-B 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-E kind + ExactRef leftover；vendor copy=`0` |
 
 ## 0. Blockers
