@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-SPAN` / `CTR-ITEM-29-024` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 11/11 + SEAL 11/11 + SNAPSHOT 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliverySnapshotTimedV1`。**不覆盖** hop 派生 / fingerprint / persist / dispatchAttempt 数值界 / Date 比较 / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-SEAL` / `WO-ITEM-29-001-SNAPSHOT` `done/accepted`。本刀必须调用 SEAL 与 SNAPSHOT。不得把 `createdAt`/`expiresAt` 喂给 SNAPSHOT。**禁止**调用 ENVELOPE / CORE / TIME / TTL / MUTATION / ENDPOINT |
@@ -144,10 +145,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 SEAL 与 SNAPSHOT；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_SNAPSHOT_INVALID`；不解 hop
-- [ ] legal-min 合法；extra hop/dispatch/root/context；missing-expires / missing-state / empty-created 为 `DELIVERY_INVALID`
-- [ ] 不改 SEAL / SNAPSHOT / ENVELOPE 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 SEAL 与 SNAPSHOT；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_SNAPSHOT_INVALID`；不解 hop
+- [x] legal-min 合法；extra hop/dispatch/root/context；missing-expires / missing-state / empty-created 为 `DELIVERY_INVALID`
+- [x] 不改 SEAL / SNAPSHOT / ENVELOPE 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
