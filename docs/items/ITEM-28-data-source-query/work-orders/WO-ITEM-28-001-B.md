@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P1` / `M6` |
 | 覆盖 | 纯 Domain `classifyQueryStatementKindV1`：闭集 `{ kind }`。**不覆盖** QueryLimits、driver classify、001 整页 |
 | 已完成前置 | `WO-ITEM-28-001-A` `done/accepted`。本刀不调用它 |
-| 直接后继 | 001 整页仍 blocked。不得把 28-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-28-001-CORE`](./WO-ITEM-28-001-CORE.md) 领取 leftover definition 核心信封。001 整页仍 blocked。不得把 28-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` statement kind 分类；vendor copy=`0` |
 
 ## 0. Blockers

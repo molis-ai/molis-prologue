@@ -9,11 +9,11 @@ type DataSourceState = "registered" | "disabled" | "ready" | "degraded" | "unava
 type QueryStatementKind = "read" | "mutation" | "unknown"; // P1 Domain classifyQueryStatementKindV1({ kind })；unknown 合法；第四字面 DATA_QUERY_INVALID
 
 interface DataSourceDefinition {
-  id: string;
-  driverRef: ExactRef<"data-source-driver">;
+  id: string; // leftover 钉 identity UTF-8 1..256，非 ExactRef；P1 Domain validateDataSourceDefinitionCoreV1
+  driverRef: ExactRef<"data-source-driver">; // leftover 钉三键 kind==="data-source-driver"；P1 Domain validateDataSourceDefinitionCoreV1
   connectionRef: OpaqueConnectionRef;
   credentialRef?: OpaqueCredentialRef;
-  enabled: boolean;
+  enabled: boolean; // leftover 钉 typeof boolean；P1 Domain validateDataSourceDefinitionCoreV1
   limits: QueryLimits;
   policyProfileRef: ExactRef<"permission-snapshot">;
 }
@@ -156,6 +156,16 @@ Public facade SemVer、driver protocol、dialect capability schema、schema snap
 - **稳定错误：** `DATA_QUERY_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-28-008`。后继 001 query。
 - **版本：** `1`。QueryLimits/driver I/O/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-28-015 DataSource definition 核心信封 domain（001-CORE）
+
+`WO-ITEM-28-001-CORE` 领取 leftover 并冻结 `validateDataSourceDefinitionCoreV1`：闭集 `{ id, enabled, driverRef }`。不调用 001-A / 001-B classify。`id` leftover 钉 identity。`enabled` leftover 钉 boolean。`driverRef` leftover 钉 ExactRef data-source-driver。不解 QueryLimits 数值界 / persist。
+
+- **Surface：** `packages/sdk/src/data-source/domain/definition-core.ts#validateDataSourceDefinitionCoreV1`。无 public export。
+- **输入 / 输出：** closed `{ id, enabled, driverRef }` → frozen core。
+- **稳定错误：** `DATA_SOURCE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-28-009`。不要冻 001 整页。
+- **版本：** `1`。QueryLimits 数值界 / persist / 调用 001-A/B classify / 标 001 整页 ready 为 breaking。
 
 ## 4. Invariants
 

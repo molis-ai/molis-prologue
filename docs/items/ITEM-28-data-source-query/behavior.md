@@ -6,6 +6,8 @@
 
 `WO-ITEM-28-001-B` 已验收 Domain statement `kind`：`read|mutation|unknown`。`unknown` 合法。第四字面为 `DATA_QUERY_INVALID`。QueryLimits / driver I/O 仍归 001 整页。
 
+`WO-ITEM-28-001-CORE` 领取 leftover definition 核心信封：闭集 `{ id, enabled, driverRef }`。`id` leftover 钉 identity。`enabled` leftover 钉 boolean。`driverRef` leftover 钉 ExactRef data-source-driver。`limits` / `connectionRef` extra。不解 QueryLimits 数值界。不 persist。不调用 001-A / 001-B classify。不得把 001 整页标 ready。fixture `FX-ITEM-28-009`。
+
 DataSource lifecycle：`registered → ready | disabled | degraded | unavailable`；每次 health/capability resolution 产生 receipt，不直接改历史 query。Read Query 与 Mutation 分别复用 Operation/Attempt/Effect；schema refresh 只创建新 exact revision。
 
 ### BEH-ITEM-28-001 — 正常 inspect/query
