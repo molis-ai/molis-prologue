@@ -466,3 +466,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`。
 - **Mock / 消费方：** focused `FX-ITEM-15-017`。001-F 回归。后继 HookDefinition。不要冻 001 整页。
 - **版本：** `1`。bus / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-022 Hook P0 handler domain（001-HANDLER）
+
+`WO-ITEM-15-001-HANDLER` 冻结 `validateHookHandlerV1`：闭集 `{ handler }` → P0 callback/command。P1 `http`/`prompt` 发 `HOOK_HANDLER_UNAVAILABLE`。不 persist。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-handler.ts#validateHookHandlerV1`。无 public export。
+- **输入 / 输出：** closed `{ handler }` → frozen P0 handler。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_HANDLER_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-15-018`。001-G 回归。后继 HookDefinition。不要冻 001 整页。
+- **版本：** `1`。bus / persist / 标 001 ready 为 breaking。

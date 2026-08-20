@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookEventsV1`。**不覆盖** handler / timeout / bus / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-F` `done/accepted`。本刀不调用 001-A～F |
-| 直接后继 | leftover HookDefinition 其余字段 / registry / bus 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-15-001-HANDLER`](./WO-ITEM-15-001-HANDLER.md) 领取 P0 handler。001 整页仍 blocked |
 | 迁移分类 | `适配复用` P0 七字面 + 合同数组≤64 + 002-K 数组姿势；vendor copy=`0` |
 
 ## 0. Blockers
