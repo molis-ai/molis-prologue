@@ -292,6 +292,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-027`。001-OWNER 回归。不要冻 008 整页。
 - **版本：** `1`。live Port / Store / 标 008 ready 为 breaking。
 
+## CTR-ITEM-18-034 Character catalog source Domain（008-B）
+
+`WO-ITEM-18-008-B` 冻结 Domain `queryCharacterCatalogSourceV1`：注入 catalog 表 + `assembled` 门 + 必须调用 001-A `limit` + exact resolve。draft 可选。不写 Host。不读 live Port。不调 008-A。不发明 catalog fingerprint tag / cursor。
+
+- **Surface：** `packages/sdk/src/character/domain/catalog-source.ts#queryCharacterCatalogSourceV1`。无 public export。
+- **输入 / 输出：** `{catalog, command:"list"|"resolve", list?|resolve?}` → frozen first page 或单条 entry。`assembled=false` / miss → `CHARACTER_CATALOG_UNAVAILABLE`。`latest` / 畸形条目 → `CHARACTER_CATALOG_ENTRY_INVALID`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`、`CHARACTER_CATALOG_ENTRY_INVALID`、`CHARACTER_CATALOG_UNAVAILABLE`。不发 `CHARACTER_CATALOG_ENTRY_STALE` / `CHARACTER_NOT_FOUND`。
+- **Mock / 消费方：** focused `FX-ITEM-18-028`。001-A / 008-A 回归。不要冻 008 整页。
+- **版本：** `1`。live Port / cursor codec / 标 008 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

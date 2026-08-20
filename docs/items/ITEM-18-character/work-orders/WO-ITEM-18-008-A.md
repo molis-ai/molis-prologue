@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `intersectAndPrepareCharacterCatalogInstallV1`。**不覆盖** Store、live Port、builtin catalog、008 整页 |
 | 已完成前置 | `WO-ITEM-18-001-OWNER` `done/accepted`。008 / 003 整页仍 blocked |
-| 直接后继 | 后继 003 persist 复用 001-OWNER `create` 行。008 / 001 / 003 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-18-008-B`](./WO-ITEM-18-008-B.md) 领取注入 list/resolve。003 persist 仍复用 001-OWNER `create` 行。008 / 001 / 003 整页仍 blocked |
 | 迁移分类 | `适配复用` CTR-011 install 预检 + 必须调用 001-OWNER create；vendor copy=`0` |
 
 ## 0. Blockers
