@@ -79,7 +79,7 @@ export type DeliveryEnvelope = DeliveryEnvelopeBase &
         readonly body?: never;
         readonly injectedItems: readonly DeliveryInjectionItem[]; // runtime validator enforces 1..64
       }
-  );
+  ); // envelope draft Domain validateDeliveryEnvelopeDraftV1：根允许 CORE 六键 + kind + body + injectedItems。必须抽出 CORE 六键调用 validateDeliveryEnvelopeCoreV1，抽出 { kind, body? injectedItems? } 调用 validateDeliveryEnvelopeShapeV1，不得把 kind/body 喂给 CORE，不得把 owner 喂给 001-A。hopCount / createdAt / context / labels extra
 
 export interface DeliverySnapshot {
   readonly envelope: DeliveryEnvelope;
@@ -300,6 +300,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 | `CTR-ITEM-29-015` | state transition domain（001-B） | closed `{ from, to, kind }` → frozen edge | `DELIVERY_INVALID`、`DELIVERY_TRANSITION_INVALID` | focused `FX-ITEM-29-015`；后继 004 accept/reject | transition `1` |
 | `CTR-ITEM-29-016` | endpoint domain（001-ENDPOINT） | closed `{ endpoint }` → frozen DeliveryEndpoint | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID` | focused `FX-ITEM-29-016`；后继 fingerprint | endpoint `1` |
 | `CTR-ITEM-29-017` | envelope core domain（001-CORE） | closed six-key envelope → frozen core | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID` | focused `FX-ITEM-29-017`；后继 hop/fingerprint | core `1` |
+| `CTR-ITEM-29-018` | envelope draft domain（001-ENVELOPE） | CORE 六键 + kind×body → frozen draft | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE` | focused `FX-ITEM-29-018`；后继 hop/fingerprint | draft `1` |
 
 `CTR-ITEM-29-001/002/003/004/005/006/009` 的 public 输入均遵守 Runtime-derived owner rule；测试必须对每个 command/query 注入伪造 `owner/appId/ownerSubjectId/principalId/subjectId` 并证明 schema validation 在 durable write/query 前拒绝。Internal repository/policy records 必须带 canonical `OwnerScope { appId, ownerSubjectId }`，且只能由 composition/application service 构造。
 
@@ -342,6 +343,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`。本切片不发 `DELIVERY_ENVELOPE_INVALID` / `DELIVERY_CROSS_OWNER_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-29-017`。001-ENDPOINT 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / TTL / body / persist / 独立 `{ owner }` / 整包喂 ENDPOINT / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-018 Delivery envelope draft domain（001-ENVELOPE）
+
+`WO-ITEM-29-001-ENVELOPE` 冻结 `validateDeliveryEnvelopeDraftV1`：根允许 CORE 六键 + `kind` + `body` + `injectedItems`。必须抽出 CORE 六键调用 CORE，抽出 `{ kind, body? injectedItems? }` 调用 001-A。`hopCount` / `createdAt` / `context` / `labels` extra。不解 hop 派生 / fingerprint / persist。不发明 `DELIVERY_ENVELOPE_INVALID`。
+
+- **Surface：** `packages/sdk/src/delivery/domain/envelope-draft.ts#validateDeliveryEnvelopeDraftV1`。无 public export。
+- **输入 / 输出：** 根允许九键 → frozen CORE 六键 + 001-A shape（无 `labels`）。
+- **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`。本切片不发 `DELIVERY_ENVELOPE_INVALID` / `DELIVERY_HOP_LIMIT_EXCEEDED`。
+- **Mock / 消费方：** focused `FX-ITEM-29-018`。001-CORE / 001-A 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / TTL / persist / context / 根 labels / 独立 CORE wrap / 整包喂 CORE/001-A / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 
