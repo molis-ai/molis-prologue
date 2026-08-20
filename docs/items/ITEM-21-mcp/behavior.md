@@ -16,6 +16,8 @@
 
 `WO-ITEM-21-001-CORE` 已验收 server-config 核心信封：必须调用 001-D / 001-G。`name` leftover 钉 identity。`toolPolicy` 只读 `default`。`autoAllow` / `transport` extra。不解 snapshot。不 persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-016`。
 
+`WO-ITEM-21-001-LOCAL` 只证明 process-local transport 信封：闭集 `{ transport }`，`transport` 闭集 `{ kind, attachmentRef }`。必须抽出 `{ kind }` 调用 001-E。不得把 `attachmentRef` 喂给 001-E。`kind` 不是 `process-local` 为 `MCP_INVALID_CONFIG`。`attachmentRef` leftover 钉 ExactRef `"mcp-transport-attachment"`。`expectedFingerprint` / `argv` / `endpointRef` extra。不解 autoAllow / snapshot / persist。不得把 001-A 整页标 ready。fixture `FX-ITEM-21-017`。
+
 ### BEH-ITEM-21-001 — happy path
 
 Given 已启用且授权完整的 MCP Server

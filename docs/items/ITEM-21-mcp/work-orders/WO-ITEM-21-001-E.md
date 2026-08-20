@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyMcpTransportKindV1`：闭集 `{ kind }`。**不覆盖** executableRef、endpointRef、attachmentRef、argv、fingerprint |
 | 已完成前置 | `WO-ITEM-21-001-C` / `001-D` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001-A / 001-B 整页仍 blocked。不得把 21-001-A / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
+| 直接后继 | leftover process-local transport 由 [`WO-ITEM-21-001-LOCAL`](./WO-ITEM-21-001-LOCAL.md) 领取。001-A / 001-B 整页仍 blocked。不得把 21-001-A / 10-002 / 12-005 / 13-004 / 08-004 标 ready |
 | 迁移分类 | `全新实现` transport kind 分类；vendor copy=`0` |
 
 ## 0. Blockers

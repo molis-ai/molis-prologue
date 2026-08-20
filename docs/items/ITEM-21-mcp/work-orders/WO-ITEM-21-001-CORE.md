@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMcpServerConfigCoreV1`。**不覆盖** autoAllow / transport / snapshot / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-21-001-G` `done/accepted`。本刀必须调用 001-D / 001-G。不调用 001-C / 001-E / 001-F |
-| 直接后继 | leftover autoAllow / transport / snapshot 仍开。001-A / 001-B 整页仍 blocked |
+| 直接后继 | leftover process-local transport 由 [`WO-ITEM-21-001-LOCAL`](./WO-ITEM-21-001-LOCAL.md) 领取。autoAllow / stdio argv / http endpointRef / fingerprint / snapshot 仍开。001-A / 001-B 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-D default + 001-G limits + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

@@ -14,9 +14,9 @@ type McpServerConfig = {
     | { kind: "http"; endpointRef: OpaqueEndpointRef }
     | {
         kind: "process-local";
-        attachmentRef: ExactRef<"mcp-transport-attachment">;
-        expectedFingerprint: string;
-      }; // P1 Domain classifyMcpTransportKindV1({ kind })；未知字面 MCP_INVALID_CONFIG
+        attachmentRef: ExactRef<"mcp-transport-attachment">; // leftover 钉闭集 { kind, id, revision }；kind==="mcp-transport-attachment"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；process-local transport 信封 P0 Domain validateMcpProcessLocalTransportV1。必须从 { transport } 抽出 { kind } 调用 classifyMcpTransportKindV1，不得把 attachmentRef 喂给 001-E
+        expectedFingerprint: string; // 001-LOCAL extra；不解 fingerprint leftover
+      }; // P1 Domain classifyMcpTransportKindV1({ kind })；未知字面 MCP_INVALID_CONFIG。001-LOCAL 只收 process-local 两键；stdio argv / http endpointRef / expectedFingerprint extra
   authRef?: OpaqueCredentialRef;
   enabled: boolean; // leftover 钉 typeof boolean；P0 Domain validateMcpServerConfigCoreV1
   protocolRevisions: readonly string[];
@@ -232,3 +232,13 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 - **稳定错误：** `MCP_INVALID_CONFIG`。
 - **Mock / 消费方：** focused `FX-ITEM-21-016`。001-G / 001-D 回归。不要冻 001-A / 001-B 整页。
 - **版本：** `1`。autoAllow / transport / snapshot / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-21-021 MCP process-local transport domain（001-LOCAL）
+
+`WO-ITEM-21-001-LOCAL` 冻结 `validateMcpProcessLocalTransportV1`：闭集 `{ transport }`，`transport` 闭集 `{ kind, attachmentRef }`。必须调用 001-E。`attachmentRef` leftover 钉 ExactRef `"mcp-transport-attachment"`。不解 argv / fingerprint / http endpointRef / autoAllow / snapshot。不发明 `MCP_ATTACHMENT_MISSING`。
+
+- **Surface：** `packages/sdk/src/mcp/domain/process-local-transport.ts#validateMcpProcessLocalTransportV1`。无 public export。
+- **输入 / 输出：** closed `{ transport }` → frozen `{ kind:"process-local", attachmentRef }`。
+- **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_ATTACHMENT_MISSING`。
+- **Mock / 消费方：** focused `FX-ITEM-21-017`。001-E 回归。不要冻 001-A / 001-B 整页。
+- **版本：** `1`。argv / fingerprint / http endpointRef / autoAllow / snapshot / 独立 `{ attachmentRef }` / 标 001-A ready 为 breaking。
