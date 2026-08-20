@@ -24,6 +24,7 @@
 | 2POLICY | [WO-ITEM-23-001-POLICY](./work-orders/WO-ITEM-23-001-POLICY.md) | `ready` | `done` |
 | 2STAMP | [WO-ITEM-23-001-STAMP](./work-orders/WO-ITEM-23-001-STAMP.md) | `ready` | `done` |
 | 2EXPIRE | [WO-ITEM-23-001-EXPIRE](./work-orders/WO-ITEM-23-001-EXPIRE.md) | `ready` | `done` |
+| 2ASSET | [WO-ITEM-23-001-ASSET](./work-orders/WO-ITEM-23-001-ASSET.md) | `ready` | `ready` |
 | 3 | [WO-ITEM-23-002-A](./work-orders/WO-ITEM-23-002-A.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-23-002-B](./work-orders/WO-ITEM-23-002-B.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-23-003](./work-orders/WO-ITEM-23-003.md) | `incomplete` | `blocked` |
@@ -52,3 +53,5 @@
 `WO-ITEM-23-001-STAMP` 已 `ready / done / accepted`：Domain `validateArtifactSnapshotStampV1`。闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt }`。必须抽出 OWNER 五键。`createdAt` / `updatedAt` leftover 钉 identity。`fields` / `contentRef` extra。不解 Date / persist。不调用 REF / CORE。不发明 `ARTIFACT_STAMP_INVALID`。focused 12/12，001-OWNER 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-020` / `CTR-ITEM-23-019`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 标 ready。
 
 `WO-ITEM-23-001-EXPIRE` 已 `ready / done / accepted`：Domain `validateArtifactMutationIntentExpiryV1`。闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt }`。必须抽出 POLICY 四键。`expiresAt` leftover 钉 identity。`mutationHash` / `previewRef` extra。不解 Date / digest / persist。不调用 INTENT / OWNER / STAMP。不发明 `ARTIFACT_INTENT_EXPIRED`。focused 12/12，001-POLICY 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-021` / `CTR-ITEM-23-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 29-001 标 ready。
+
+`WO-ITEM-23-001-ASSET` 已 `ready / ready`：Domain `validateArtifactSnapshotAssetV1`。闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt, contentRef }`。必须抽出 STAMP 七键。`contentRef` leftover 钉 ExactRef `"result-resource"`。`fields` extra。不解 Date / persist / fields schema。不调用 OWNER / REF / CORE / EXPIRE。不发明 `ARTIFACT_ASSET_INVALID`。fixture `FX-ITEM-23-022` / `CTR-ITEM-23-021`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 / 29-001 标 ready。

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | Domain `validateArtifactSnapshotStampV1`。**不覆盖** Date / fields / persist / contentRef / 转移表 / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-23-001-OWNER` `done/accepted`。本刀必须调用 OWNER。不得把 `createdAt` / `updatedAt` 喂给 OWNER。**禁止**调用 REF / CORE / INTENT / POLICY 产品 |
-| 直接后继 | leftover 转移表 / fields schema / persist / contentRef / mutationHash 公式 / previewRef ResultResourceRef / expiresAt / ArtifactRelation 键仍开。001-A / 001-B 整页仍 blocked。不得把 23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 标 ready |
+| 直接后继 | leftover snapshot contentRef 信封已由 [`WO-ITEM-23-001-ASSET`](./WO-ITEM-23-001-ASSET.md) 领取。leftover 转移表 / fields schema / persist / mutationHash 公式 / previewRef ResultResourceRef / ArtifactRelation 键仍开。001-A / 001-B 整页仍 blocked。不得把 23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 标 ready |
 | 迁移分类 | `适配复用` 001-OWNER + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

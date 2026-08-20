@@ -12,7 +12,7 @@ type ArtifactSnapshot = {
   owner: OwnerScope; // leftover 钉闭集 { appId, ownerSubjectId }；二者 identity leftover UTF-8 1..256，无 NUL / unpaired surrogate；不是 ExactRef。snapshot owner 信封 P0 Domain validateArtifactSnapshotOwnerV1。必须从五键根抽出 REF 四键调用 validateArtifactSnapshotRefV1，不得把 owner 喂给 REF
   typeRef: ExactRef<"artifact-type">;
   title: string;
-  contentRef?: ResultResourceRef;
+  contentRef?: ResultResourceRef; // leftover 钉 ExactRef<"result-resource"> 三键；kind==="result-resource"；snapshot contentRef 信封 P0 Domain validateArtifactSnapshotAssetV1：闭集恰好 { typeRef, title, publication, ref, owner, createdAt, updatedAt, contentRef }。必须抽出 STAMP 七键调用 validateArtifactSnapshotStampV1，不得把 contentRef 喂给 STAMP。禁止独立 { contentRef }。禁止缺 contentRef 缺省退回 STAMP。fields extra
   fields: JsonValue;
   relations: readonly ArtifactRelation[];
   publication: "draft" | "published" | "archived"; // P0 Domain classifyArtifactPublicationV1({ publication })；未知字面 ARTIFACT_SCHEMA_INVALID。snapshot 核心信封 P0 Domain validateArtifactSnapshotCoreV1
@@ -186,6 +186,16 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 POLICY 原样码。本切片不发 `ARTIFACT_INTENT_EXPIRED`。
 - **Mock / 消费方：** focused `FX-ITEM-23-021`。001-POLICY 回归。不要冻 001-A 整页。
 - **版本：** `1`。Date 比较 / mutationHash / persist / 独立 `{ expiresAt }` / 整包喂 POLICY / 调用 INTENT / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-23-021 Artifact snapshot contentRef 信封 domain（001-ASSET）
+
+`WO-ITEM-23-001-ASSET` 冻结 `validateArtifactSnapshotAssetV1`：闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt, contentRef }`。必须抽出 STAMP 七键。`contentRef` leftover 钉 ExactRef `"result-resource"`。`fields` extra。不解 Date / persist / fields schema。不调用 OWNER / REF / CORE / EXPIRE。不发明 `ARTIFACT_ASSET_INVALID`。
+
+- **Surface：** `packages/sdk/src/artifact/domain/snapshot-asset.ts#validateArtifactSnapshotAssetV1`。无 public export。
+- **输入 / 输出：** closed 八键 → frozen STAMP 七键 + `contentRef`。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 STAMP 原样码。本切片不发 `ARTIFACT_ASSET_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-23-022`。001-STAMP 回归。不要冻 001-A 整页。
+- **版本：** `1`。fields / persist / Date / 独立 `{ contentRef }` / 整包喂 STAMP / 缺 contentRef 缺省退回 STAMP / 标 001-A ready 为 breaking。
 
 ## Contract assurance catalog
 
