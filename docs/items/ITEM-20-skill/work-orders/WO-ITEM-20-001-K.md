@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifySkillOriginV1`：闭集 `{ origin }`。**不覆盖** source walk、git pack、Host network、fingerprint |
 | 已完成前置 | `WO-ITEM-20-001-A`～`001-J` `done/accepted`。本刀不调用它们 |
-| 直接后继 | leftover Skill register meta 由 [`WO-ITEM-20-001-META`](./WO-ITEM-20-001-META.md) 领取。001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
+| 直接后继 | leftover Skill register meta 已由 [`WO-ITEM-20-001-META`](./WO-ITEM-20-001-META.md) 关闭。001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
 | 迁移分类 | `全新实现` origin 分类；vendor copy=`0` |
 
 ## 0. Blockers

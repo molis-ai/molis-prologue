@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-META` / `CTR-ITEM-20-039` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + 001-K 8/8；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillRegisterMetaV1`。**不覆盖** manifest / content / contentRef / timeout 数值界 / secrets 数组 / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-K` `done/accepted`。本刀必须调用 001-K。不得把 `provenance` / `licenseId` / `idempotencyKey` 喂给 001-K。不调用 HEAD / BODY / ENTRY / ID / REQ |
@@ -142,10 +143,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 001-K；抽出 `{ origin }`，不整包喂；不调 HEAD / ENTRY / ID / REQ / digest；不发明 `SKILL_REGISTER_INVALID`
-- [ ] legal-min 合法；extra manifest/content/root；missing-origin / missing-key / unknown-origin / empty-id 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 001-A～K / INLINE / EXEC / CAP / BIND / STEP / DAG / FINITE / CORE / ID / TRIGGER / REQ / BODY / HEAD / ENTRY 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 001-K；抽出 `{ origin }`，不整包喂；不调 HEAD / ENTRY / ID / REQ / digest；不发明 `SKILL_REGISTER_INVALID`
+- [x] legal-min 合法；extra manifest/content/root；missing-origin / missing-key / unknown-origin / empty-id 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 001-A～K / INLINE / EXEC / CAP / BIND / STEP / DAG / FINITE / CORE / ID / TRIGGER / REQ / BODY / HEAD / ENTRY 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

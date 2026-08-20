@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-037",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "origin": "app",
+        "provenance": "local-pack",
+        "licenseId": "MIT",
+        "idempotencyKey": "reg.1"
+      },
+      "expected": {
+        "status": "ok",
+        "origin": "app",
+        "provenance": "local-pack",
+        "licenseId": "MIT",
+        "idempotencyKey": "reg.1"
+      }
+    },
+    {
+      "id": "extra-manifest",
+      "input": {
+        "origin": "app",
+        "provenance": "local-pack",
+        "licenseId": "MIT",
+        "idempotencyKey": "reg.1",
+        "manifest": {}
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-content",
+      "input": {
+        "origin": "app",
+        "provenance": "local-pack",
+        "licenseId": "MIT",
+        "idempotencyKey": "reg.1",
+        "content": "skill"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-origin",
+      "input": {
+        "provenance": "local-pack",
+        "licenseId": "MIT",
+        "idempotencyKey": "reg.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-key",
+      "input": {
+        "origin": "app",
+        "provenance": "local-pack",
+        "licenseId": "MIT"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "unknown-origin",
+      "input": {
+        "origin": "latest",
+        "provenance": "local-pack",
+        "licenseId": "MIT",
+        "idempotencyKey": "reg.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "origin": "app",
+        "provenance": "local-pack",
+        "licenseId": "MIT",
+        "idempotencyKey": "reg.1",
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "origin": "app",
+        "provenance": "local-pack",
+        "licenseId": "",
+        "idempotencyKey": "reg.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}
