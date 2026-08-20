@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | 纯 Domain `classifyContextProvenanceKindV1`：闭集 `{ provenanceKind }`。**不覆盖** reduce、builder、tokenizer、fingerprint |
 | 已完成前置 | `WO-ITEM-11-001-A` / `001-B` `done/accepted`。本刀不调用它们，也不改 `context-pack.ts` |
-| 直接后继 | 001 整页仍 blocked。不得把 11-001 / 11-002 / 08-004 / 13-004 标 ready |
+| 直接后继 | [`WO-ITEM-11-001-D`](./WO-ITEM-11-001-D.md) 领取 TokenCountResult。001 整页仍 blocked |
 | 迁移分类 | `全新实现` provenance kind 分类；vendor copy=`0` |
 
 ## 0. Blockers

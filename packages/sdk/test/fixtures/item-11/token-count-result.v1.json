@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-11-012",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-exact-zero",
+      "input": {
+        "tokens": 0,
+        "quality": "exact",
+        "tokenizerFingerprint": "tok-v1"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "legal-estimated",
+      "input": {
+        "tokens": 12,
+        "quality": "estimated",
+        "tokenizerFingerprint": "tok-v1"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "tokens": 0,
+        "quality": "exact",
+        "tokenizerFingerprint": "tok-v1",
+        "count": true
+      },
+      "expected": { "status": "error", "code": "CONTEXT_PACK_INPUT_INVALID" }
+    },
+    {
+      "id": "negative-tokens",
+      "input": {
+        "tokens": -1,
+        "quality": "exact",
+        "tokenizerFingerprint": "tok-v1"
+      },
+      "expected": { "status": "error", "code": "TOKEN_COUNT_OVERFLOW" }
+    },
+    {
+      "id": "unknown-quality",
+      "input": {
+        "tokens": 0,
+        "quality": "reported",
+        "tokenizerFingerprint": "tok-v1"
+      },
+      "expected": { "status": "error", "code": "CONTEXT_PACK_INPUT_INVALID" }
+    }
+  ]
+}

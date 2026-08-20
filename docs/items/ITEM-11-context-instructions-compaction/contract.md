@@ -272,3 +272,13 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 - **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-11-011`。后继 001-A reduce。
 - **版本：** `1`。reduce/fingerprint/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-11-017 TokenCountResult domain（001-D）
+
+`WO-ITEM-11-001-D` 冻结 `validateTokenCountResultV1`：闭集 `{ tokens, quality, tokenizerFingerprint }`。不调 Port。不 persist。
+
+- **Surface：** `packages/sdk/src/agent/domain/token-count-result.ts#validateTokenCountResultV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 三元组。
+- **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`、`TOKEN_COUNT_OVERFLOW`。不发 `TOKENIZER_UNAVAILABLE`、`TOKENIZER_FINGERPRINT_MISMATCH`。
+- **Mock / 消费方：** focused `FX-ITEM-11-012`。001-C 回归。后继 Port。不要冻 001 / 009 整页。
+- **版本：** `1`。Port / persist / 标 001 ready 为 breaking。

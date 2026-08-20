@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发。** 当前只有候选目标，尚未把 Item 级设计收敛成可执行任务。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-11-001-D`](./WO-ITEM-11-001-D.md) 已验收 leftover **TokenCountResult 闭集 Domain** 半边。**本页仍 `incomplete/blocked`，不得标 ready。** TokenizerPort / live adapter 仍开。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 

@@ -8,6 +8,8 @@
 
 `WO-ITEM-11-001-C` 已验收 Domain `provenanceKind`：`explicit-resource|authorized-root|memory|transcript|rule`。未知字面为 `CONTEXT_PACK_INPUT_INVALID`。reduce / fingerprint 仍归 001。
 
+`WO-ITEM-11-001-D` 只证明 TokenCountResult 三键。负数 / 溢出发 `TOKEN_COUNT_OVERFLOW`。未知 quality / extra-key 发 `CONTEXT_PACK_INPUT_INVALID`。不调 Port。不得把 001 / 009 整页标 ready。fixture `FX-ITEM-11-012`。
+
 | BEH-ITEM-11-001 | valid refs/revision/budget构建pack | entries按冻结tiers/order；fingerprint确定；optional omissions安全有界；正文resource-only |
 | BEH-ITEM-11-002 | invalid rule、越root glob、stale/unauthorized ref、manual未请求 | fail closed且unauthorized content read=0；manual不注入；Policy hard deny不受影响 |
 | BEH-ITEM-11-003 | discovery/summarizer timeout/cancel | 停止后续read/model；pack/compaction commit=0；旧Session可用；已发生model usage保留receipt |

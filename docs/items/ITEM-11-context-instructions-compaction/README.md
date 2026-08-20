@@ -18,6 +18,7 @@
 | 1A | [WO-ITEM-11-001-A](./work-orders/WO-ITEM-11-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-11-001-B](./work-orders/WO-ITEM-11-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-11-001-C](./work-orders/WO-ITEM-11-001-C.md) | `ready` | `done` |
+| 1D | [WO-ITEM-11-001-D](./work-orders/WO-ITEM-11-001-D.md) | `ready` | `done` |
 | 2 | [WO-ITEM-11-002](./work-orders/WO-ITEM-11-002.md) | `incomplete` | `blocked` |
 | 2A | [WO-ITEM-11-002-A](./work-orders/WO-ITEM-11-002-A.md) | `ready` | `done` |
 | 3 | [WO-ITEM-11-003](./work-orders/WO-ITEM-11-003.md) | `incomplete` | `blocked` |
@@ -36,5 +37,7 @@
 `WO-ITEM-11-001-B` 已 `ready / done / accepted`：纯 Domain `classifyContextClassificationV1`（`system|private|untrusted|public`）。focused 9/9，001-A 回归 12/12，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-11-010`。不得把 001 整页或 08-004 / 13-004 标 ready。
 
 `WO-ITEM-11-001-C` 已 `ready / done / accepted`：纯 Domain `classifyContextProvenanceKindV1`（`explicit-resource|authorized-root|memory|transcript|rule`）。focused 10/10，001-B 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-11-011`。不得把 001 整页标 ready。
+
+`WO-ITEM-11-001-D` 已 `ready / done / accepted`：Domain `validateTokenCountResultV1`。闭集三键。负数 / 溢出发 `TOKEN_COUNT_OVERFLOW`。未知 quality / extra-key 发 `CONTEXT_PACK_INPUT_INVALID`。不调 Port。不 persist。focused 9/9，001-C 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-11-012` / `CTR-ITEM-11-017`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 / 009 整页标 ready。
 
 `WO-ITEM-11-002-A` 已 `ready / done / accepted`：纯 Domain `classifyContextRuleModeV1`（`always|auto|glob|manual`）。focused 9/9，001-A 回归 12/12，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-11-009`。不得把 002 整页或 08-004 / 13-004 标 ready。
