@@ -44,7 +44,7 @@
 | 1UPDATE | [WO-ITEM-20-001-UPDATE](./work-orders/WO-ITEM-20-001-UPDATE.md) | `ready` | `done` |
 | 1DISCOVER | [WO-ITEM-20-001-DISCOVER](./work-orders/WO-ITEM-20-001-DISCOVER.md) | `ready` | `done` |
 | 1UNREGISTER | [WO-ITEM-20-001-UNREGISTER](./work-orders/WO-ITEM-20-001-UNREGISTER.md) | `ready` | `done` |
-| 1PACK | [WO-ITEM-20-001-PACK](./work-orders/WO-ITEM-20-001-PACK.md) | `ready` | `ready` |
+| 1PACK | [WO-ITEM-20-001-PACK](./work-orders/WO-ITEM-20-001-PACK.md) | `ready` | `done` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -120,4 +120,4 @@
 
 `WO-ITEM-20-001-UNREGISTER` 已 `ready / done / accepted`：Domain `validateSkillUnregisterMetaV1`。闭集 `{ skillRef, expectedRevision, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`provenance` / `origin` extra。不解 persist。不调用 UPDATE。不发明 `SKILL_UNREGISTER_INVALID`。focused 12/12，001-UPDATE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-040` / `CTR-ITEM-20-042`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
 
-`WO-ITEM-20-001-PACK` 已 `ready / ready`：Domain `validateSkillRegisterPackV1`。闭集 `{ origin, provenance, licenseId, idempotencyKey, manifest }`。必须抽出 META 四键与 HEAD 七键。不得把 manifest 喂给 META。不得把 META 四键喂给 HEAD。`content` / `contentRef` extra。不解 persist / timeout 数值界。不发明 `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。fixture `FX-ITEM-20-041` / `CTR-ITEM-20-043`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
+`WO-ITEM-20-001-PACK` 已 `ready / done / accepted`：Domain `validateSkillRegisterPackV1`。闭集 `{ origin, provenance, licenseId, idempotencyKey, manifest }`。必须抽出 META 四键与 HEAD 七键。不得把 manifest 喂给 META。不得把 META 四键喂给 HEAD。`content` / `contentRef` extra。不解 persist / timeout 数值界。不发明 `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。focused 11/11，001-META 回归 12/12，001-HEAD 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-041` / `CTR-ITEM-20-043`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
