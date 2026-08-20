@@ -180,7 +180,7 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 
 ## CTR-ITEM-22-017 PluginManifest 身份信封 domain（001-ID）
 
-`WO-ITEM-22-001-ID` 领取 leftover 并冻结 `validatePluginManifestIdentityV1`：闭集 `{ schemaVersion, id, version }`。`schemaVersion` leftover 钉 `"1"`。`id`/`version` leftover 钉 identity。不解 requiredSecrets 数组长度/冲突 / persist。不调用 001-D/E/F/REQ。
+`WO-ITEM-22-001-ID` 冻结 `validatePluginManifestIdentityV1`：闭集 `{ schemaVersion, id, version }`。`schemaVersion` leftover 钉 `"1"`。`id`/`version` leftover 钉 identity。不解 requiredSecrets 数组长度/冲突 / persist。不调用 001-D/E/F/REQ。
 
 - **Surface：** `packages/sdk/src/plugin/domain/manifest-identity.ts#validatePluginManifestIdentityV1`。无 public export。
 - **输入 / 输出：** closed `{ schemaVersion, id, version }` → frozen identity。

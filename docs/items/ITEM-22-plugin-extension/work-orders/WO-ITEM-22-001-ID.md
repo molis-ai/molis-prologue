@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-22` / `ACT-ITEM-22-001` 切片 `22-001-ID` / `CTR-ITEM-22-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 11/11 + 001-REQ 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validatePluginManifestIdentityV1`。**不覆盖** requiredSecrets 数组长度/冲突、001-D/E/F/REQ、persist、001-A 整页 |
 | 已完成前置 | 无产品函数前置。001-D / 001-E / 001-F / 001-REQ `done/accepted` 但本刀 **禁止** 调用 |
@@ -136,10 +137,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调用 001-D / 001-E / 001-F / 001-REQ；不调 digest / persist
-- [ ] legal-min 合法；requiredSecrets / skills / fingerprint extra；空 id / 空 version / `"v1"` / number `1` 为 `PLUGIN_INVALID_MANIFEST`
-- [ ] 不改 001-D/E/F/REQ 产品；001-A / 001-B / 001-C / 20-001 / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调用 001-D / 001-E / 001-F / 001-REQ；不调 digest / persist
+- [x] legal-min 合法；requiredSecrets / skills / fingerprint extra；空 id / 空 version / `"v1"` / number `1` 为 `PLUGIN_INVALID_MANIFEST`
+- [x] 不改 001-D/E/F/REQ 产品；001-A / 001-B / 001-C / 20-001 / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

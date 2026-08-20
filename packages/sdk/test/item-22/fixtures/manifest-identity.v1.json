@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-22-013",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": "1",
+        "id": "plugin.local",
+        "version": "1.0.0"
+      },
+      "expected": { "status": "ok", "id": "plugin.local", "version": "1.0.0" }
+    },
+    {
+      "id": "extra-secrets",
+      "input": {
+        "schemaVersion": "1",
+        "id": "plugin.local",
+        "version": "1.0.0",
+        "requiredSecrets": []
+      },
+      "expected": { "status": "error", "code": "PLUGIN_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-skills",
+      "input": {
+        "schemaVersion": "1",
+        "id": "plugin.local",
+        "version": "1.0.0",
+        "skills": []
+      },
+      "expected": { "status": "error", "code": "PLUGIN_INVALID_MANIFEST" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "schemaVersion": "1",
+        "id": "",
+        "version": "1.0.0"
+      },
+      "expected": { "status": "error", "code": "PLUGIN_INVALID_MANIFEST" }
+    },
+    {
+      "id": "bad-schema",
+      "input": {
+        "schemaVersion": "v1",
+        "id": "plugin.local",
+        "version": "1.0.0"
+      },
+      "expected": { "status": "error", "code": "PLUGIN_INVALID_MANIFEST" }
+    },
+    {
+      "id": "schema-one",
+      "input": {
+        "schemaVersion": 1,
+        "id": "plugin.local",
+        "version": "1.0.0"
+      },
+      "expected": { "status": "error", "code": "PLUGIN_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "schemaVersion": "1",
+        "id": "plugin.local",
+        "version": "1.0.0",
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "PLUGIN_INVALID_MANIFEST" }
+    },
+    {
+      "id": "empty-version",
+      "input": {
+        "schemaVersion": "1",
+        "id": "plugin.local",
+        "version": ""
+      },
+      "expected": { "status": "error", "code": "PLUGIN_INVALID_MANIFEST" }
+    }
+  ]
+}
