@@ -43,6 +43,7 @@
 | 1META | [WO-ITEM-20-001-META](./work-orders/WO-ITEM-20-001-META.md) | `ready` | `done` |
 | 1UPDATE | [WO-ITEM-20-001-UPDATE](./work-orders/WO-ITEM-20-001-UPDATE.md) | `ready` | `done` |
 | 1DISCOVER | [WO-ITEM-20-001-DISCOVER](./work-orders/WO-ITEM-20-001-DISCOVER.md) | `ready` | `done` |
+| 1UNREGISTER | [WO-ITEM-20-001-UNREGISTER](./work-orders/WO-ITEM-20-001-UNREGISTER.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -115,3 +116,5 @@
 `WO-ITEM-20-001-UPDATE` 已 `ready / done / accepted`：Domain `validateSkillUpdateMetaV1`。闭集 `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。`expectedRevision` leftover 钉正整数非 `-0`。三串 leftover 钉 identity。`manifest` / `origin` extra。不解 timeout 数值界 / secrets 数组 / persist。不调用 META。不发明 `SKILL_UPDATE_INVALID`。focused 12/12，001-META 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-038` / `CTR-ITEM-20-040`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
 
 `WO-ITEM-20-001-DISCOVER` 已 `ready / done / accepted`：Domain `validateSkillDiscoveryInputV1`。闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes }`。必须抽出 `{ maxEntries, maxBytes }` 调用 001-F。`sourceRef` leftover 钉 ExactRef `"skill-source"`。`ignoreSnapshotRef` leftover 钉 ExactRef `"ignore-snapshot"`。`deadlineAt` / `abortSignal` extra。不解 persist / source I/O。不发明 `SKILL_DISCOVERY_INVALID`。focused 13/13，001-F 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-039` / `CTR-ITEM-20-041`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
+
+`WO-ITEM-20-001-UNREGISTER` 已 `ready / ready`：Domain `validateSkillUnregisterMetaV1`。闭集 `{ skillRef, expectedRevision, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`provenance` / `origin` extra。不解 persist。不调用 UPDATE。不发明 `SKILL_UNREGISTER_INVALID`。fixture `FX-ITEM-20-040` / `CTR-ITEM-20-042`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。

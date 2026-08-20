@@ -300,9 +300,9 @@ interface SkillUpdateInput {
   idempotencyKey: string; // leftover 钉 identity UTF-8 1..256
 }
 interface SkillUnregisterInput {
-  skillRef: ExactRef<"skill">;
-  expectedRevision: number;
-  idempotencyKey: string;
+  skillRef: ExactRef<"skill">; // leftover 钉闭集 { kind, id, revision }；kind==="skill"；unregister meta 信封 P0 Domain validateSkillUnregisterMetaV1：闭集恰好 { skillRef, expectedRevision, idempotencyKey }。不得调用 UPDATE（无 provenance/licenseId）
+  expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256
 }
 interface SkillMutationReceipt {
   snapshot: SkillSnapshot;
@@ -783,3 +783,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。本切片不发 `SKILL_DISCOVERY_INVALID` / `SKILL_SOURCE_DENIED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-039`。001-F 回归。不要冻 001 整页。
 - **版本：** `1`。deadlineAt / persist / source I/O / 独立 `{ sourceRef }` / 整包喂 001-F / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-042 Skill unregister meta 信封 domain（001-UNREGISTER）
+
+`WO-ITEM-20-001-UNREGISTER` 冻结 `validateSkillUnregisterMetaV1`：闭集 `{ skillRef, expectedRevision, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。`idempotencyKey` leftover 钉 identity。`provenance` / `origin` extra。不解 persist。不调用 UPDATE。不发明 `SKILL_UNREGISTER_INVALID`。
+
+- **Surface：** `packages/sdk/src/skill/domain/unregister-meta.ts#validateSkillUnregisterMetaV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_UNREGISTER_INVALID` / `SKILL_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-20-040`。001-UPDATE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / 独立 `{ skillRef }` / 调用 UPDATE / 标 001 ready 为 breaking。
