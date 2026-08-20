@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-COMMIT` / `CTR-ITEM-17-032` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + RESULT 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentResultCommitCoreV1`。**不覆盖** persist / tag / envelopeFingerprint digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-RESULT` `done/accepted`。本刀必须调用 RESULT。不得把 `childRef` / `expectedRevision` 喂给 RESULT。**禁止**调用 001-F / SPAWN / CHAR / LINK / BUDGET |
@@ -146,10 +147,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 RESULT；抽出 nested envelope，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_COMMIT_INVALID`；不解 fingerprint 公式；不调用 001-F / SPAWN / CHAR
-- [ ] legal-min 合法；extra fingerprint/usage/root；missing-child / missing-envelope / wrong-kind / zero-revision 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 RESULT / 001-F / SPAWN / CHAR 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 RESULT；抽出 nested envelope，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_COMMIT_INVALID`；不解 fingerprint 公式；不调用 001-F / SPAWN / CHAR
+- [x] legal-min 合法；extra fingerprint/usage/root；missing-child / missing-envelope / wrong-kind / zero-revision 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 RESULT / 001-F / SPAWN / CHAR 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
