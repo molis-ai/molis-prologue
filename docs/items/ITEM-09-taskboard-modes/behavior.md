@@ -48,6 +48,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-011-F` 只证明 persist-intent AtomicStore CAS。必须调用 011-E。同 key 同 fingerprint replay 写 0。不 journal。不得把 011 整页标 ready。fixture `FX-ITEM-09-030`。
 
+`WO-ITEM-09-011-G` 只证明按 exact `boardRef` 读回 persist-intent。复用 011-F codec。revision 对不上发 `BOARD_NOT_FOUND`，禁止 silent latest。不 journal。不得把 011 整页标 ready。fixture `FX-ITEM-09-031`。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |

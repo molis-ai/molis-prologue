@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Application `persistBoardGoalWriteV1`。**不覆盖** journal、list、get-by-ref 整页、011 整页 |
 | 已完成前置 | `WO-ITEM-09-011-E` `done/accepted`。必须调用 011-E |
-| 直接后继 | leftover journal / get persist-intent 仍开。011 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-09-011-G`](./WO-ITEM-09-011-G.md) 领取 exact-ref get。011 整页仍 blocked |
 | 迁移分类 | `适配复用` 011-E + 18-003-A AtomicStore CAS；vendor copy=`0` |
 
 ## 0. Blockers

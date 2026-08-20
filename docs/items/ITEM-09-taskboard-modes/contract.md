@@ -380,6 +380,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-030`。011-E 回归。后继 get/journal。
 - **版本：** `1`。journal / `goal-entry` / 标 011 ready 为 breaking。
 
+## CTR-ITEM-09-032 Goal persist-intent get（011-G）
+
+`WO-ITEM-09-011-G` 冻结 `getBoardGoalWriteV1`：按 exact `boardRef` 读回 011-F persist-intent。复用 011-F codec。禁止 silent latest。不发明 `goal-entry`。不 journal。
+
+- **Surface：** `packages/sdk/src/taskboard/application/get-goal.ts#getBoardGoalWriteV1`。无 public export。
+- **输入 / 输出：** store + owner + exact boardRef → persistIntent + boardRef + storeRevision。
+- **稳定错误：** `GOAL_INVALID`、`BOARD_NOT_FOUND`。不发 `BOARD_REVISION_CONFLICT`、`GOAL_NOT_SET`、`GOAL_NOT_FOUND`。
+- **Mock / 消费方：** focused `FX-ITEM-09-031`。011-F 回归。后继 journal。不要冻 011 整页。
+- **版本：** `1`。journal / `goal-entry` / silent latest / 标 011 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -415,6 +425,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-029 | clearGoal 信封 domain（011-D） | closed ClearGoalCommand → frozen 信封 | `GOAL_INVALID` | focused `FX-ITEM-09-028`；后继 persist | clearGoal `1` |
 | CTR-ITEM-09-030 | Goal persist-intent domain（011-E） | closed `{ command, envelope }` → kind/codec/fingerprint | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-029`；后继 Store CAS | persist-intent `1` |
 | CTR-ITEM-09-031 | Goal persist-intent store（011-F） | store + owner + 011-E 输入 → CAS persistIntent | 011-E 码、`GOAL_INVALID`、`BOARD_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | focused `FX-ITEM-09-030`；后继 get/journal | store `1` |
+| CTR-ITEM-09-032 | Goal persist-intent get（011-G） | store + owner + exact boardRef → persistIntent | `GOAL_INVALID`、`BOARD_NOT_FOUND` | focused `FX-ITEM-09-031`；后继 journal | get `1` |
 
 ## 3. DAG and failure algorithm
 

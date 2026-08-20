@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-031",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "get-after-set",
+      "input": {
+        "seed": "set",
+        "extra": false
+      },
+      "expected": { "status": "ok", "storeRevision": 1 }
+    },
+    {
+      "id": "missing",
+      "input": {
+        "seed": "none",
+        "extra": false
+      },
+      "expected": { "status": "error", "code": "BOARD_NOT_FOUND", "getCalls": 1 }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "seed": "none",
+        "extra": true
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID", "getCalls": 0 }
+    }
+  ]
+}
