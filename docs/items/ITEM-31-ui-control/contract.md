@@ -49,10 +49,10 @@ interface UiObservationReceipt {
 }
 
 interface UiActionPrepareInput {
-  targetRef: ExactRef<"ui-target">;
-  observationRef: ExactRef<"ui-observation">;
-  action: UiAction;
-  idempotencyKey: string;
+  targetRef: ExactRef<"ui-target">; // leftover 钉三键 kind==="ui-target"；prepare 信封 P0 Domain validateUiActionPrepareInputV1。必须抽出 { action } 调用 validateUiActionV1，不得把 targetRef 喂给 ACTION
+  observationRef: ExactRef<"ui-observation">; // leftover 钉三键 kind==="ui-observation"
+  action: UiAction; // 必须调用 validateUiActionV1({ action })；wait extra 经 ACTION 原样 UI_ACTION_INVALID
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 
 interface UiActionIntent {
@@ -213,6 +213,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-016`。001-B / 四变体回归。不要冻 001 整页。
 - **版本：** `1`。wait / modifiers / bounds / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-017 UI-control prepare 信封 domain（001-PREPARE）
+
+`WO-ITEM-31-001-PREPARE` 冻结 `validateUiActionPrepareInputV1`：闭集 `{ targetRef, observationRef, action, idempotencyKey }`。必须抽出 `{ action }` 调用 ACTION。`targetRef` leftover 钉 ExactRef `"ui-target"`。`observationRef` leftover 钉 ExactRef `"ui-observation"`。`idempotencyKey` leftover 钉 identity。不解 wait / bounds / persist。不调用 OBSERVE。不发明 `UI_PREPARE_INVALID`。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/prepare-input.ts#validateUiActionPrepareInputV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen 同四键。`action` 为 pointer|key|text|navigate。
+- **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_PREPARE_INVALID` / `UI_OBSERVATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-017`。001-ACTION 回归。不要冻 001 整页。
+- **版本：** `1`。wait / bounds / persist / 独立 `{ action }` / 整包喂 ACTION / 调用 OBSERVE / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 
