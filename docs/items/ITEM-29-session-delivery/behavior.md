@@ -44,7 +44,7 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-LINK` 已验收 envelope replyTo 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }`。必须抽出 TTL 八键。不得把 `replyTo` 喂给 TTL。TTL 合法八键缺 `replyTo` 为 `DELIVERY_INVALID`。`replyTo` leftover 钉 ExactRef `"delivery"`。`hopCount` / `parentDeliveryRef` extra。不解 Date / hop 派生 / persist。不调用 TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_LINK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-029`。
 
-`WO-ITEM-29-001-PARENT` 设计闭合 envelope parentDeliveryRef 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, parentDeliveryRef }`。必须抽出 TTL 八键。不得把 `parentDeliveryRef` 喂给 TTL。TTL 合法八键缺 `parentDeliveryRef` 为 `DELIVERY_INVALID`。LINK 合法九键对本刀非法。本刀合法九键对 LINK 非法。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。`hopCount` / `replyTo` extra。不解 Date / hop 派生 / persist。不调用 LINK / TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_PARENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-030`。
+`WO-ITEM-29-001-PARENT` 已验收 envelope parentDeliveryRef 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, parentDeliveryRef }`。必须抽出 TTL 八键。不得把 `parentDeliveryRef` 喂给 TTL。TTL 合法八键缺 `parentDeliveryRef` 为 `DELIVERY_INVALID`。LINK 合法九键对本刀非法。本刀合法九键对 LINK 非法。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。`hopCount` / `replyTo` extra。不解 Date / hop 派生 / persist。不调用 LINK / TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_PARENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-030`。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 

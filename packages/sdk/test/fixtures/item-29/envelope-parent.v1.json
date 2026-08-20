@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-29-030",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": 1,
+        "deliveryRef": { "kind": "delivery", "id": "dlv.1", "revision": 1 },
+        "owner": { "appId": "app.1", "ownerSubjectId": "owner.1" },
+        "source": { "kind": "session", "ref": { "kind": "session", "id": "sess.1", "revision": 1 } },
+        "recipient": { "kind": "session", "ref": { "kind": "session", "id": "sess.2", "revision": 1 } },
+        "correlationId": "corr.1",
+        "createdAt": "created.1",
+        "expiresAt": "exp.1",
+        "parentDeliveryRef": { "kind": "delivery", "id": "dlv.0", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok",
+        "deliveryId": "dlv.1",
+        "correlationId": "corr.1",
+        "createdAt": "created.1",
+        "expiresAt": "exp.1",
+        "parentId": "dlv.0"
+      }
+    },
+    {
+      "id": "extra-hop",
+      "input": {
+        "schemaVersion": 1,
+        "deliveryRef": { "kind": "delivery", "id": "dlv.1", "revision": 1 },
+        "owner": { "appId": "app.1", "ownerSubjectId": "owner.1" },
+        "source": { "kind": "session", "ref": { "kind": "session", "id": "sess.1", "revision": 1 } },
+        "recipient": { "kind": "session", "ref": { "kind": "session", "id": "sess.2", "revision": 1 } },
+        "correlationId": "corr.1",
+        "createdAt": "created.1",
+        "expiresAt": "exp.1",
+        "parentDeliveryRef": { "kind": "delivery", "id": "dlv.0", "revision": 1 },
+        "hopCount": 0
+      },
+      "expected": { "status": "error", "code": "DELIVERY_INVALID" }
+    },
+    {
+      "id": "extra-reply",
+      "input": {
+        "schemaVersion": 1,
+        "deliveryRef": { "kind": "delivery", "id": "dlv.1", "revision": 1 },
+        "owner": { "appId": "app.1", "ownerSubjectId": "owner.1" },
+        "source": { "kind": "session", "ref": { "kind": "session", "id": "sess.1", "revision": 1 } },
+        "recipient": { "kind": "session", "ref": { "kind": "session", "id": "sess.2", "revision": 1 } },
+        "correlationId": "corr.1",
+        "createdAt": "created.1",
+        "expiresAt": "exp.1",
+        "parentDeliveryRef": { "kind": "delivery", "id": "dlv.0", "revision": 1 },
+        "replyTo": { "kind": "delivery", "id": "dlv.2", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "DELIVERY_INVALID" }
+    },
+    {
+      "id": "missing-parent",
+      "input": {
+        "schemaVersion": 1,
+        "deliveryRef": { "kind": "delivery", "id": "dlv.1", "revision": 1 },
+        "owner": { "appId": "app.1", "ownerSubjectId": "owner.1" },
+        "source": { "kind": "session", "ref": { "kind": "session", "id": "sess.1", "revision": 1 } },
+        "recipient": { "kind": "session", "ref": { "kind": "session", "id": "sess.2", "revision": 1 } },
+        "correlationId": "corr.1",
+        "createdAt": "created.1",
+        "expiresAt": "exp.1"
+      },
+      "expected": { "status": "error", "code": "DELIVERY_INVALID" }
+    },
+    {
+      "id": "missing-expiry",
+      "input": {
+        "schemaVersion": 1,
+        "deliveryRef": { "kind": "delivery", "id": "dlv.1", "revision": 1 },
+        "owner": { "appId": "app.1", "ownerSubjectId": "owner.1" },
+        "source": { "kind": "session", "ref": { "kind": "session", "id": "sess.1", "revision": 1 } },
+        "recipient": { "kind": "session", "ref": { "kind": "session", "id": "sess.2", "revision": 1 } },
+        "correlationId": "corr.1",
+        "createdAt": "created.1",
+        "parentDeliveryRef": { "kind": "delivery", "id": "dlv.0", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "DELIVERY_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "schemaVersion": 1,
+        "deliveryRef": { "kind": "delivery", "id": "dlv.1", "revision": 1 },
+        "owner": { "appId": "app.1", "ownerSubjectId": "owner.1" },
+        "source": { "kind": "session", "ref": { "kind": "session", "id": "sess.1", "revision": 1 } },
+        "recipient": { "kind": "session", "ref": { "kind": "session", "id": "sess.2", "revision": 1 } },
+        "correlationId": "corr.1",
+        "createdAt": "created.1",
+        "expiresAt": "exp.1",
+        "parentDeliveryRef": { "kind": "session", "id": "dlv.0", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "DELIVERY_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "schemaVersion": 1,
+        "deliveryRef": { "kind": "delivery", "id": "dlv.1", "revision": 1 },
+        "owner": { "appId": "app.1", "ownerSubjectId": "owner.1" },
+        "source": { "kind": "session", "ref": { "kind": "session", "id": "sess.1", "revision": 1 } },
+        "recipient": { "kind": "session", "ref": { "kind": "session", "id": "sess.2", "revision": 1 } },
+        "correlationId": "corr.1",
+        "createdAt": "created.1",
+        "expiresAt": "exp.1",
+        "parentDeliveryRef": { "kind": "delivery", "id": "dlv.0", "revision": 1 },
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "DELIVERY_INVALID" }
+    },
+    {
+      "id": "extra-kind",
+      "input": {
+        "schemaVersion": 1,
+        "deliveryRef": { "kind": "delivery", "id": "dlv.1", "revision": 1 },
+        "owner": { "appId": "app.1", "ownerSubjectId": "owner.1" },
+        "source": { "kind": "session", "ref": { "kind": "session", "id": "sess.1", "revision": 1 } },
+        "recipient": { "kind": "session", "ref": { "kind": "session", "id": "sess.2", "revision": 1 } },
+        "correlationId": "corr.1",
+        "createdAt": "created.1",
+        "expiresAt": "exp.1",
+        "parentDeliveryRef": { "kind": "delivery", "id": "dlv.0", "revision": 1 },
+        "kind": "notify"
+      },
+      "expected": { "status": "error", "code": "DELIVERY_INVALID" }
+    }
+  ]
+}
