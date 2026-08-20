@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateFiniteStepCapabilityRefV1`。**不覆盖** step id / DAG / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-EXEC` `done/accepted`。本刀不调用 EXEC / INLINE / 001-A |
-| 直接后继 | leftover step id 文法 / persist-intent 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-20-001-BIND`](./WO-ITEM-20-001-BIND.md) 领取 binding 信封。leftover step id 文法 / persist-intent 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 公共类型四 kind ExactRef + 001-INLINE leftover；vendor copy=`0` |
 
 ## 0. Blockers

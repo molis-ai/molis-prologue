@@ -266,8 +266,8 @@ type FiniteStepCapabilityRef =
 type FiniteStepOnError = "stop" | "continue_with_error" | "compensate"; // P0 Domain classifyFiniteStepOnErrorV1({ onError })；未知字面 SKILL_INVALID_MANIFEST
 interface FiniteSkillBinding {
   from: { kind: "args" } | { kind: "step"; stepId: string }; // P0 Domain classifyFiniteStepBindingFromV1；未知 kind SKILL_INVALID_MANIFEST
-  sourcePointer: string;
-  targetPointer: string;
+  sourcePointer: string; // leftover 钉 identity UTF-8 1..256；P0 Domain validateFiniteSkillBindingV1
+  targetPointer: string; // leftover 钉 identity UTF-8 1..256；不解 JSON Pointer
 }
 interface FiniteSkillStep {
   id: string;
@@ -643,3 +643,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-025`。001-EXEC 回归。不要冻 001 整页。
 - **版本：** `1`。step id 文法 / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-028 FiniteSkillBinding 信封 domain（001-BIND）
+
+`WO-ITEM-20-001-BIND` 冻结 `validateFiniteSkillBindingV1`：闭集 `{ binding }`。必须调用 001-J。pointer leftover 钉 identity UTF-8 `1..256`。不解 JSON Pointer。不 persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/binding.ts#validateFiniteSkillBindingV1`。无 public export。
+- **输入 / 输出：** closed `{ binding }` → frozen `{ from, sourcePointer, targetPointer }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-026`。001-J 回归。后继 DAG 成员。
+- **版本：** `1`。JSON Pointer 解析器 / step id 文法 / persist / 标 001 ready 为 breaking。
