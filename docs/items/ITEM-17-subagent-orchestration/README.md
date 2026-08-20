@@ -26,6 +26,7 @@
 | 1FANOUT | [WO-ITEM-17-001-FANOUT](./work-orders/WO-ITEM-17-001-FANOUT.md) | `ready` | `done` |
 | 1BUDGET | [WO-ITEM-17-001-BUDGET](./work-orders/WO-ITEM-17-001-BUDGET.md) | `ready` | `done` |
 | 1SPAWN | [WO-ITEM-17-001-SPAWN](./work-orders/WO-ITEM-17-001-SPAWN.md) | `ready` | `done` |
+| 1CHAR | [WO-ITEM-17-001-CHAR](./work-orders/WO-ITEM-17-001-CHAR.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -68,3 +69,5 @@
 `WO-ITEM-17-001-BUDGET` 已 `ready / done / accepted`：Domain `validateSubagentBudgetV1`。闭集四键正安全整数 `1..9007199254740991`。不 persist。不发明 duration 墙。focused 8/8，001-FANOUT 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-022` / `CTR-ITEM-17-028`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-17-001-SPAWN` 已 `ready / done / accepted`：Domain `prepareSubagentSpawnV1`。CTR-001 必填五键信封，必须调用 LINK / BUDGET。不 persist。不发明 kind/codec/tag。focused 8/8，001-BUDGET 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-023` / `CTR-ITEM-17-029`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-17-001-CHAR` 已 `ready / ready`：Domain `validateSubagentSpawnCharacterV1`。闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。缺 `characterRef` 不得退回 SPAWN。fixture `FX-ITEM-17-024` / `CTR-ITEM-17-030`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。

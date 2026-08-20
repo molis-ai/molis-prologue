@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `prepareSubagentSpawnV1`。**不覆盖** Store、FANOUT、可选覆盖字段、001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-BUDGET` `done/accepted`。必须调用 LINK / BUDGET |
-| 直接后继 | leftover spawn persist 仍开。001 整页仍 blocked |
+| 直接后继 | leftover spawn characterRef 信封已由 [`WO-ITEM-17-001-CHAR`](./WO-ITEM-17-001-CHAR.md) 领取。leftover spawn persist / modelResolution / toolAllowlist 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` CTR-001 必填键 + LINK + BUDGET + 002-A key 界；vendor copy=`0` |
 
 ## 0. Blockers

@@ -8,7 +8,7 @@ Contract version：1。公开入口为 runtime.agent.spawnSubagent、listSubagen
       parentSessionRef: ExactRef<"session">;
       parentOperationRef: ExactRef<"operation">;
       assignmentRef: ExactRef<"task-assignment">;
-      characterRef?: ExactRef<"character">;
+      characterRef?: ExactRef<"character">; // leftover 钉闭集 { kind, id, revision }；kind==="character"；spawn character 信封 P0 Domain validateSubagentSpawnCharacterV1：闭集恰好 SPAWN 五键 + characterRef。必须抽出 SPAWN 五键。不得把 characterRef 喂给 SPAWN。禁止独立 { characterRef }。缺 characterRef 不得退回 SPAWN
       modelResolution?: ExactModelSelection;
       toolAllowlist?: readonly ExactRef<"tool">[];
       skillRefs?: readonly ExactRef<"skill">[];
@@ -268,6 +268,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`、`SUBAGENT_BUDGET_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-023`。001-BUDGET 回归。后继 persist。不要冻 001 整页。
 - **版本：** `1`。persist / kind / codec / tag / journal / 标 001 ready 为 breaking。
+
+## CTR-ITEM-17-030 spawn characterRef 信封 domain（001-CHAR）
+
+`WO-ITEM-17-001-CHAR` 冻结 `validateSubagentSpawnCharacterV1`：闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键调用 `prepareSubagentSpawnV1`。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。缺 `characterRef` 不得退回 SPAWN。
+
+- **Surface：** `packages/sdk/src/subagent/domain/spawn-character.ts#validateSubagentSpawnCharacterV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ parentLink, budget, idempotencyKey, characterRef }`。前三键为 SPAWN frozen 成功值。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 SPAWN 原样码。本切片不发 `SUBAGENT_CHARACTER_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-024`。001-SPAWN 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / 独立 `{ characterRef }` / 整包喂 SPAWN / 缺 characterRef 退回 SPAWN / 调用 LINK/BUDGET / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 
