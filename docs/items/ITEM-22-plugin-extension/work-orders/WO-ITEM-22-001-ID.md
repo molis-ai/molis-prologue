@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validatePluginManifestIdentityV1`。**不覆盖** requiredSecrets 数组长度/冲突、001-D/E/F/REQ、persist、001-A 整页 |
 | 已完成前置 | 无产品函数前置。001-D / 001-E / 001-F / 001-REQ `done/accepted` 但本刀 **禁止** 调用 |
-| 直接后继 | leftover requiredSecrets 数组冲突 / Host 注入 / fingerprint / 001-A 整页仍开。001-A / 001-B / 001-C 整页仍 blocked。不得把 20-001 / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover Plugin install intent 核心信封已由 [`WO-ITEM-22-001-TICKET`](./WO-ITEM-22-001-TICKET.md) 领取。leftover requiredSecrets 数组冲突 / Host 注入 / fingerprint / 001-A 整页仍开。001-A / 001-B / 001-C 整页仍 blocked。不得把 20-001 / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 20-001-ID identity leftover + schemaVersion 字面；vendor copy=`0` |
 
 ## 0. Blockers

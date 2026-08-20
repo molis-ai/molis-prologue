@@ -29,13 +29,13 @@ type PluginSecretRequirement = {
 };
 
 type PluginInstallIntent = {
-  ref: ExactRef<"plugin-install-intent">;
-  contentHash: string;
-  manifestHash: string;
-  dependencyHash: string;
-  permissionDiff: PermissionDiff;
-  policyRevision: string;
-  expiresAt: string;
+  ref: ExactRef<"plugin-install-intent">; // leftover 钉闭集 { kind, id, revision }；kind==="plugin-install-intent"；install intent 核心信封 P0 Domain validatePluginInstallIntentCoreV1：闭集恰好 { ref, policyRevision, expiresAt }。不得调用 ID。禁止独立 { ref }
+  contentHash: string; // 001-TICKET extra；公式未钉，禁止发明 digest
+  manifestHash: string; // 001-TICKET extra
+  dependencyHash: string; // 001-TICKET extra
+  permissionDiff: PermissionDiff; // 001-TICKET extra；键未钉
+  policyRevision: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 number
+  expiresAt: string; // leftover 钉 identity UTF-8 1..256；不是 Date
 };
 ~~~
 
@@ -187,3 +187,13 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-013`。不要冻 001-A 整页。
 - **版本：** `1`。requiredSecrets 数组冲突 / persist / 调用 001-D/E/F/REQ / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-22-018 Plugin install intent 核心信封 domain（001-TICKET）
+
+`WO-ITEM-22-001-TICKET` 冻结 `validatePluginInstallIntentCoreV1`：闭集 `{ ref, policyRevision, expiresAt }`。`ref` leftover 钉 ExactRef `"plugin-install-intent"`。`policyRevision` leftover 钉 identity。`expiresAt` leftover 钉 identity。hashes / `permissionDiff` extra。不解 Date / digest / persist。不调用 ID / REQ。不发明 `PLUGIN_INTENT_INVALID`。
+
+- **Surface：** `packages/sdk/src/plugin/domain/install-intent.ts#validatePluginInstallIntentCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。
+- **稳定错误：** `PLUGIN_INVALID_MANIFEST`。本切片不发 `PLUGIN_INTENT_INVALID` / `PLUGIN_INTENT_EXPIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-22-014`。001-ID 回归。不要冻 001-A 整页。
+- **版本：** `1`。digest / permissionDiff / Date / persist / 独立 `{ ref }` / 两键 `{ ref, policyRevision }` / 调用 ID / 标 001-A ready 为 breaking。

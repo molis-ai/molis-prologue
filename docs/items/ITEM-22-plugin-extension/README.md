@@ -22,6 +22,7 @@
 | 3F | [WO-ITEM-22-001-F](./work-orders/WO-ITEM-22-001-F.md) | `ready` | `done` |
 | 3REQ | [WO-ITEM-22-001-REQ](./work-orders/WO-ITEM-22-001-REQ.md) | `ready` | `done` |
 | 3ID | [WO-ITEM-22-001-ID](./work-orders/WO-ITEM-22-001-ID.md) | `ready` | `done` |
+| 3TICKET | [WO-ITEM-22-001-TICKET](./work-orders/WO-ITEM-22-001-TICKET.md) | `ready` | `ready` |
 | 4 | [WO-ITEM-22-002-A](./work-orders/WO-ITEM-22-002-A.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-22-002-B](./work-orders/WO-ITEM-22-002-B.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-22-002-C](./work-orders/WO-ITEM-22-002-C.md) | `incomplete` | `blocked` |
@@ -49,3 +50,5 @@
 `WO-ITEM-22-001-REQ` 已 `ready / done / accepted`：Domain `validatePluginSecretRequirementV1`。必须调用 001-D。不解数组冲突。不注入。focused 11/11，001-D 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-22-012` / `CTR-ITEM-22-016`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B / 001-C 整页标 ready。
 
 `WO-ITEM-22-001-ID` 已 `ready / done / accepted`：Domain `validatePluginManifestIdentityV1`。闭集 `{ schemaVersion, id, version }`。`schemaVersion` leftover 钉恰好 `"1"`。`id`/`version` leftover 钉 identity。extra 含 `skills` / `requiredSecrets` / `fingerprint`。不解 requiredSecrets 数组长度/冲突 / persist。不调用 001-D / 001-E / 001-F / 001-REQ。focused 11/11，001-REQ 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-22-013` / `CTR-ITEM-22-017`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B / 001-C 整页或 20-001 / 28-001 / 31-001 / 23-001-A 标 ready。
+
+`WO-ITEM-22-001-TICKET` 已 `ready / ready`：Domain `validatePluginInstallIntentCoreV1`。闭集 `{ ref, policyRevision, expiresAt }`。`ref` leftover 钉 ExactRef `"plugin-install-intent"`。`policyRevision` leftover 钉 identity。`expiresAt` leftover 钉 identity。hashes / `permissionDiff` extra。不解 Date / digest / persist。不调用 ID / REQ。不发明 `PLUGIN_INTENT_INVALID`。fixture `FX-ITEM-22-014` / `CTR-ITEM-22-018`。不得把 001-A / 001-B / 001-C 整页或 20-001 / 28-001 / 31-001 / 23-001-A 标 ready。
