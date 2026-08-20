@@ -22,6 +22,7 @@
 | 1ENVELOPE | [WO-ITEM-29-001-ENVELOPE](./work-orders/WO-ITEM-29-001-ENVELOPE.md) | `ready` | `done` |
 | 1SNAPSHOT | [WO-ITEM-29-001-SNAPSHOT](./work-orders/WO-ITEM-29-001-SNAPSHOT.md) | `ready` | `done` |
 | 1MUTATION | [WO-ITEM-29-001-MUTATION](./work-orders/WO-ITEM-29-001-MUTATION.md) | `ready` | `done` |
+| 1TIME | [WO-ITEM-29-001-TIME](./work-orders/WO-ITEM-29-001-TIME.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -54,3 +55,5 @@
 `WO-ITEM-29-001-SNAPSHOT` 已 `ready / done / accepted`：Domain `validateDeliverySnapshotCoreV1`。闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 ENVELOPE。`state` leftover 钉九字面。`revision` leftover 钉正整数非 `-0`。`dispatchAttempt` extra。不解 hop / fingerprint / persist。不发明 `DELIVERY_SNAPSHOT_INVALID`。不另建 classify。focused 13/13，ENVELOPE 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-019` / `CTR-ITEM-29-019`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 10-002 / 08-004 标 ready。
 
 `WO-ITEM-29-001-MUTATION` 已 `ready / done / accepted`：Domain `validateDeliveryMutationReceiptCoreV1`。闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 SNAPSHOT 三键。`schemaVersion` leftover 钉数字 `1`。`replayed` leftover 钉 boolean。`commandFingerprint` / `eventRefs` extra。不解 hop / fingerprint digest / persist。不调用 ENVELOPE / CORE。不发明 `DELIVERY_RECEIPT_INVALID`。focused 12/12，001-SNAPSHOT 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-020` / `CTR-ITEM-29-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
+
+`WO-ITEM-29-001-TIME` 已 `ready / ready`：Domain `validateDeliveryEnvelopeTimeV1`。闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }`。必须抽出 CORE 六键。`createdAt` leftover 钉 identity。`expiresAt` / `hopCount` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE。不发明 `DELIVERY_TIME_INVALID`。fixture `FX-ITEM-29-021` / `CTR-ITEM-29-021`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。

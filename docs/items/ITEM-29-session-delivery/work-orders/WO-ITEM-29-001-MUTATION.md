@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryMutationReceiptCoreV1`。**不覆盖** commandFingerprint / hop / eventRefs 数组 / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-SNAPSHOT` `done/accepted`。本刀必须调用 SNAPSHOT。不得把 `schemaVersion` / `replayed` 喂给 SNAPSHOT。**禁止**调用 ENVELOPE / CORE / ENDPOINT 产品 |
-| 直接后继 | leftover hop 派生 / fingerprint digest / TTL / persist / dispatchAttempt 数值界 / eventRefs 数组长度仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
+| 直接后继 | leftover envelope createdAt 信封已由 [`WO-ITEM-29-001-TIME`](./WO-ITEM-29-001-TIME.md) 领取。leftover hop 派生 / fingerprint digest / TTL / persist / dispatchAttempt 数值界 / eventRefs 数组长度仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-SNAPSHOT + schemaVersion leftover + boolean leftover；vendor copy=`0` |
 
 ## 0. Blockers

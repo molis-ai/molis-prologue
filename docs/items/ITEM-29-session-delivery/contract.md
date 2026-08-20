@@ -62,8 +62,8 @@ export interface DeliveryEnvelopeBase {
   readonly replyTo?: ExactRef<"delivery">; // 001-CORE extra
   readonly parentDeliveryRef?: ExactRef<"delivery">; // 001-CORE extra
   readonly context: DeliveryContext; // 001-CORE extra
-  readonly createdAt: string; // 001-CORE extra；时间格式未钉
-  readonly expiresAt: string; // 001-CORE extra
+  readonly createdAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。envelope createdAt 信封 P0 Domain validateDeliveryEnvelopeTimeV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }。必须抽出 CORE 六键调用 validateDeliveryEnvelopeCoreV1，不得把 createdAt 喂给 CORE
+  readonly expiresAt: string; // 001-TIME extra；无 Date
   readonly hopCount: number; // 001-CORE extra；caller 不得提交；派生仍归 service
 }
 
@@ -375,6 +375,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** SNAPSHOT 错误原样，外加本刀 `DELIVERY_INVALID`。本切片不发 `DELIVERY_RECEIPT_INVALID` / `DELIVERY_MUTATION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-020`。001-SNAPSHOT 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint digest / persist / 独立 `{ snapshot }` / 整包喂 SNAPSHOT / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-021 Delivery envelope createdAt 信封 domain（001-TIME）
+
+`WO-ITEM-29-001-TIME` 冻结 `validateDeliveryEnvelopeTimeV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }`。必须抽出 CORE 六键。`createdAt` leftover 钉 identity。`expiresAt` / `hopCount` extra。不解 Date / hop / persist。不调用 ENVELOPE。不发明 `DELIVERY_TIME_INVALID`。
+
+- **Surface：** `packages/sdk/src/delivery/domain/envelope-time.ts#validateDeliveryEnvelopeTimeV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen 同七键。
+- **稳定错误：** `DELIVERY_INVALID` 及 CORE 原样码。本切片不发 `DELIVERY_TIME_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-021`。001-CORE 回归。不要冻 001 整页。
+- **版本：** `1`。Date / hop 派生 / expiresAt / persist / 独立 `{ createdAt }` / 整包喂 CORE / 调用 ENVELOPE / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 

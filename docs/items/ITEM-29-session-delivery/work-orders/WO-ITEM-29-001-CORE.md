@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeCoreV1`。**不覆盖** hopCount / body / inject / TTL / fingerprint / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-ENDPOINT` `done/accepted`。本刀必须调用 ENDPOINT。不得把 `owner` / `deliveryRef` 喂给 ENDPOINT。不调用 001-A / 001-B |
-| 直接后继 | leftover envelope draft 已由 [`WO-ITEM-29-001-ENVELOPE`](./WO-ITEM-29-001-ENVELOPE.md) 关闭。leftover hop 派生 / fingerprint / TTL / persist 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover envelope draft 已由 [`WO-ITEM-29-001-ENVELOPE`](./WO-ITEM-29-001-ENVELOPE.md) 关闭。leftover envelope createdAt 信封已由 [`WO-ITEM-29-001-TIME`](./WO-ITEM-29-001-TIME.md) 领取。leftover hop 派生 / fingerprint / TTL / persist 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 001-ENDPOINT + ExactRef leftover + OwnerScope leftover；vendor copy=`0` |
 
 ## 0. Blockers
