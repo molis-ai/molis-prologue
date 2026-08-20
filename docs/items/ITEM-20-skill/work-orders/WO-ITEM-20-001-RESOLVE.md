@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillPackResolveInputV1`。**不覆盖** digest / persist / Date 比较 / exactCommit / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-DEADLINE` `done/accepted`。本刀 **禁止** 调用 DEADLINE / DISCOVER / PACK / 001-F（pack resolve 无 sourceRef/maxEntries/manifest） |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready |
+| 直接后继 | leftover Skill pack exact-commit 信封已由 [`WO-ITEM-20-001-EXACT`](./WO-ITEM-20-001-EXACT.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度 / commitHash digest 公式仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + identity leftover + DEADLINE 时间串 leftover；vendor copy=`0` |
 
 ## 0. Blockers

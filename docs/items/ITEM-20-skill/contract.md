@@ -420,10 +420,10 @@ interface SkillPackResolveInput {
   deadlineAt: string; // leftover 钉 identity UTF-8 1..256；不是 Date。不解 Date 先后比较
 }
 interface SkillPackExactCommit {
-  packSourceRef: ExactRef<"skill-pack-source">;
-  commitHash: string;
-  provenance: string;
-  licenseId: string;
+  packSourceRef: ExactRef<"skill-pack-source">; // leftover 钉闭集 { kind, id, revision }；kind==="skill-pack-source"；exact-commit 信封 P0 Domain validateSkillPackExactCommitCoreV1：闭集恰好 { packSourceRef, provenance, licenseId }。不得调用 RESOLVE/PACK/META。禁止独立 { packSourceRef }。commitHash extra
+  commitHash: string; // 001-EXACT extra；公式未钉，禁止 leftover 钉 identity
+  provenance: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
+  licenseId: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 interface SkillPackFetchInput {
   exactCommit: SkillPackExactCommit;
@@ -853,3 +853,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-046`。001-DEADLINE 回归。不要冻 001 整页。
 - **版本：** `1`。digest / persist / Date / 独立 `{ packSourceRef }` / 调用 PACK/DISCOVER/DEADLINE / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-049 Skill pack exact-commit 信封 domain（001-EXACT）
+
+`WO-ITEM-20-001-EXACT` 冻结 `validateSkillPackExactCommitCoreV1`：闭集 `{ packSourceRef, provenance, licenseId }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`provenance` leftover 钉 identity。`licenseId` leftover 钉 identity。`commitHash` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。
+
+- **Surface：** `packages/sdk/src/skill/domain/pack-exact.ts#validateSkillPackExactCommitCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_PACK_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-047`。001-RESOLVE 回归。不要冻 001 整页。
+- **版本：** `1`。digest / persist / Date / leftover 钉 commitHash identity / 独立 `{ packSourceRef }` / 调用 RESOLVE/PACK/META / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
