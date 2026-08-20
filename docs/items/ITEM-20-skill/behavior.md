@@ -56,6 +56,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-META` 只证明 Skill register meta 信封：闭集 `{ origin, provenance, licenseId, idempotencyKey }`。必须抽出 `{ origin }` 调用 001-K。不得把三串喂给 001-K。001-K 合法 `{ origin:"app" }` 缺三串为 `SKILL_INVALID_MANIFEST`。三串 leftover 钉 identity。`manifest` / `content` / `contentRef` extra。不解 timeout 数值界 / secrets 数组 / persist。不发明 `SKILL_REGISTER_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-20-037`。
 
+`WO-ITEM-20-001-UPDATE` 只证明 Skill update meta 信封：闭集 `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。`expectedRevision` leftover 钉正整数非 `-0`。三串 leftover 钉 identity。`manifest` / `origin` / `content` extra。不解 timeout 数值界 / secrets 数组 / persist。不调用 META。不发明 `SKILL_UPDATE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-20-038`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

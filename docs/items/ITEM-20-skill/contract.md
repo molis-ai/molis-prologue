@@ -290,14 +290,14 @@ interface SkillRegisterInput {
   idempotencyKey: string; // leftover 钉 identity UTF-8 1..256
 }
 interface SkillUpdateInput {
-  skillRef: ExactRef<"skill">;
-  expectedRevision: number;
-  manifest: SkillManifest;
-  content?: SafeInlineText;
-  contentRef?: ResultResourceRef;
-  provenance: string;
-  licenseId: string;
-  idempotencyKey: string;
+  skillRef: ExactRef<"skill">; // leftover 钉闭集 { kind, id, revision }；kind==="skill"；update meta 信封 P0 Domain validateSkillUpdateMetaV1：闭集恰好 { skillRef, expectedRevision, provenance, licenseId, idempotencyKey }。不得调用 META（无 origin）
+  expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0
+  manifest: SkillManifest; // 001-UPDATE extra
+  content?: SafeInlineText; // 001-UPDATE extra
+  contentRef?: ResultResourceRef; // 001-UPDATE extra
+  provenance: string; // leftover 钉 identity UTF-8 1..256
+  licenseId: string; // leftover 钉 identity UTF-8 1..256
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256
 }
 interface SkillUnregisterInput {
   skillRef: ExactRef<"skill">;
@@ -763,3 +763,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_REGISTER_INVALID` / `SKILL_ORIGIN_INVALID` / `SKILL_MODE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-20-037`。001-K 回归。不要冻 001 整页。
 - **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 独立 `{ origin }` / 整包喂 001-K / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-040 Skill update meta 信封 domain（001-UPDATE）
+
+`WO-ITEM-20-001-UPDATE` 冻结 `validateSkillUpdateMetaV1`：闭集 `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。三串 leftover 钉 identity。`manifest` / `origin` extra。不解 persist。不调用 META。不发明 `SKILL_UPDATE_INVALID`。
+
+- **Surface：** `packages/sdk/src/skill/domain/update-meta.ts#validateSkillUpdateMetaV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen 同五键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_UPDATE_INVALID` / `SKILL_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-20-038`。001-META 回归。不要冻 001 整页。
+- **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 独立 `{ skillRef }` / 调用 META / 标 001 ready 为 breaking。

@@ -41,6 +41,7 @@
 | 1HEAD | [WO-ITEM-20-001-HEAD](./work-orders/WO-ITEM-20-001-HEAD.md) | `ready` | `done` |
 | 1ENTRY | [WO-ITEM-20-001-ENTRY](./work-orders/WO-ITEM-20-001-ENTRY.md) | `ready` | `done` |
 | 1META | [WO-ITEM-20-001-META](./work-orders/WO-ITEM-20-001-META.md) | `ready` | `done` |
+| 1UPDATE | [WO-ITEM-20-001-UPDATE](./work-orders/WO-ITEM-20-001-UPDATE.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -109,3 +110,5 @@
 `WO-ITEM-20-001-ENTRY` 已 `ready / done / accepted`：Domain `validateSkillSourceEntryV1`。闭集 `{ entryRef, kind, ignored }`。必须抽出 `{ kind }` 调用 001-I。不得把 `entryRef` / `ignored` 喂给 001-I。001-I 合法 `{ kind:"regular-file" }` 缺 `entryRef`/`ignored` 为 `SKILL_INVALID_MANIFEST`。`entryRef` leftover 钉 ExactRef `"skill-source-entry"`。`ignored` leftover 钉 boolean。`byteLength` / `contentHash` / `rejectionCode` extra。不解 byteLength 数值界 / persist。不发明 `SKILL_SOURCE_ENTRY_INVALID`。不钉 SkillResourceDeclaration / `allowedToolRefs` 数组。不调用 HEAD / BODY / CORE / 001-F / REQ。focused 12/12，001-I 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-036` / `CTR-ITEM-20-038`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
 
 `WO-ITEM-20-001-META` 已 `ready / done / accepted`：Domain `validateSkillRegisterMetaV1`。闭集 `{ origin, provenance, licenseId, idempotencyKey }`。必须抽出 `{ origin }` 调用 001-K。不得把三串喂给 001-K。001-K 合法 `{ origin:"app" }` 缺三串为 `SKILL_INVALID_MANIFEST`。三串 leftover 钉 identity。`manifest` / `content` / `contentRef` extra。不解 timeout 数值界 / secrets 数组 / persist。不发明 `SKILL_REGISTER_INVALID`。不调用 HEAD / ENTRY / ID / REQ。focused 12/12，001-K 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-037` / `CTR-ITEM-20-039`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
+
+`WO-ITEM-20-001-UPDATE` 已 `ready / ready`：Domain `validateSkillUpdateMetaV1`。闭集 `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。`expectedRevision` leftover 钉正整数非 `-0`。三串 leftover 钉 identity。`manifest` / `origin` extra。不解 timeout 数值界 / secrets 数组 / persist。不调用 META。不发明 `SKILL_UPDATE_INVALID`。fixture `FX-ITEM-20-038` / `CTR-ITEM-20-040`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
