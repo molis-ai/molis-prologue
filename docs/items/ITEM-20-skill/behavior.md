@@ -70,7 +70,7 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-SNAP` 已验收 Skill snapshot 信封：闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion, manifest }`。必须抽出 STATUS 五键与 HEAD 七键。不得把 manifest 喂给 STATUS。STATUS 合法五键缺 manifest 为 `SKILL_INVALID_MANIFEST`。HEAD 合法七键作为根为 `SKILL_INVALID_MANIFEST`。hashes extra。不解 persist / fingerprint digest。不调用 PACK / 001-G。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-044`。
 
-`WO-ITEM-20-001-DEADLINE` 只证明 Skill discovery deadlineAt 信封：闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes, deadlineAt }`。必须抽出 DISCOVER 四键。不得把 `deadlineAt` 喂给 DISCOVER。DISCOVER 合法四键缺 `deadlineAt` 为 `SKILL_INVALID_MANIFEST`。`deadlineAt` leftover 钉 identity。`abortSignal` extra。不解 Date / persist。不调用 001-F。不发明 `SKILL_DISCOVERY_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-045`。
+`WO-ITEM-20-001-DEADLINE` 已验收 Skill discovery deadlineAt 信封：闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes, deadlineAt }`。必须抽出 DISCOVER 四键。不得把 `deadlineAt` 喂给 DISCOVER。DISCOVER 合法四键缺 `deadlineAt` 为 `SKILL_INVALID_MANIFEST`。`deadlineAt` leftover 钉 identity。`abortSignal` extra。不解 Date / persist。不调用 001-F。不发明 `SKILL_DISCOVERY_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-045`。
 
 ### BEH-ITEM-20-001 — happy path
 

@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-DEADLINE` / `CTR-ITEM-20-047` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + DISCOVER 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillDiscoveryDeadlineV1`。**不覆盖** Date 比较 / abortSignal / persist / source I/O / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-DISCOVER` `done/accepted`。本刀必须调用 DISCOVER。不得把 `deadlineAt` 喂给 DISCOVER。**禁止**调用 001-F / UPDATE / META / HEAD / PACK |
@@ -142,10 +143,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 DISCOVER；抽出四键，不整包喂；不 persist / digest / Date；不发明 `SKILL_DISCOVERY_INVALID` / `prologue.skill.input.v1`；不解 abortSignal
-- [ ] legal-min 合法；extra abort/persist/root；missing-deadline / missing-source / wrong-kind / empty-deadline 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 DISCOVER / 001-F 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 DISCOVER；抽出四键，不整包喂；不 persist / digest / Date；不发明 `SKILL_DISCOVERY_INVALID` / `prologue.skill.input.v1`；不解 abortSignal
+- [x] legal-min 合法；extra abort/persist/root；missing-deadline / missing-source / wrong-kind / empty-deadline 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 DISCOVER / 001-F 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
