@@ -26,12 +26,12 @@ export type DeliveryState =
   | "reconciliation_required";
 
 export type DeliveryEndpoint =
-  | { readonly kind: "session"; readonly ref: ExactRef<"session"> }
+  | { readonly kind: "session"; readonly ref: ExactRef<"session"> } // leftover 钉；P0 Domain validateDeliveryEndpointV1
   | {
       readonly kind: "agent-run";
       readonly ref: ExactRef<"agent-run">;
       readonly sessionRef: ExactRef<"session">;
-    };
+    }; // leftover 钉 ExactRef 三键；未知 kind DELIVERY_INVALID；坏 ref DELIVERY_REF_INVALID
 
 export type DeliveryBody =
   | {
@@ -298,6 +298,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 | `CTR-ITEM-29-013` | `injectItems` / session-inject-items target | 1..64 typed data-only items + exact source/recipient → delivery + exact Session injection receipt | `DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE`、`DELIVERY_RECIPIENT_NOT_FOUND`、`DELIVERY_POLICY_DENIED`、`DELIVERY_RECONCILIATION_REQUIRED` | scripted SessionInjectionPort；ITEM-14 system Tool/Agent | protocol `1`；item always untrusted |
 | `CTR-ITEM-29-014` | envelope shape domain（001-A） | closed kind/body/inject draft → frozen shape | `DELIVERY_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE` | focused `FX-ITEM-29-014`；后继 001 fingerprint | shape `1` |
 | `CTR-ITEM-29-015` | state transition domain（001-B） | closed `{ from, to, kind }` → frozen edge | `DELIVERY_INVALID`、`DELIVERY_TRANSITION_INVALID` | focused `FX-ITEM-29-015`；后继 004 accept/reject | transition `1` |
+| `CTR-ITEM-29-016` | endpoint domain（001-ENDPOINT） | closed `{ endpoint }` → frozen DeliveryEndpoint | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID` | focused `FX-ITEM-29-016`；后继 fingerprint | endpoint `1` |
 
 `CTR-ITEM-29-001/002/003/004/005/006/009` 的 public 输入均遵守 Runtime-derived owner rule；测试必须对每个 command/query 注入伪造 `owner/appId/ownerSubjectId/principalId/subjectId` 并证明 schema validation 在 durable write/query 前拒绝。Internal repository/policy records 必须带 canonical `OwnerScope { appId, ownerSubjectId }`，且只能由 composition/application service 构造。
 
@@ -320,6 +321,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID`（decode）、`DELIVERY_TRANSITION_INVALID`（边 / occupancy）。
 - **Mock / 消费方：** focused `FX-ITEM-29-015`。后继 004 accept/reject。
 - **版本：** `1`。hop/Date/fingerprint/journal/inject receipt/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-29-016 Delivery endpoint domain（001-ENDPOINT）
+
+`WO-ITEM-29-001-ENDPOINT` 冻结 `validateDeliveryEndpointV1`：闭集 `{ endpoint }`。`session` / `agent-run` 标签联合。ExactRef leftover 钉三键。不 persist。不解 hop / fingerprint。
+
+- **Surface：** `packages/sdk/src/delivery/domain/endpoint.ts#validateDeliveryEndpointV1`。无 public export。
+- **输入 / 输出：** closed `{ endpoint }` → frozen DeliveryEndpoint。
+- **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-016`。001-A 回归。后继 fingerprint。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 

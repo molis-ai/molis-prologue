@@ -16,6 +16,8 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-B` 已验收 Domain 边表：queued→dispatching|cancelled|expired，dispatching→delivered|rejected|cancelled|reconciliation_required，delivered→accepted|rejected|cancelled|expired，accepted→responded|rejected|cancelled|expired；`accepted`/`responded` 仅 `request|handoff`。inject receipt / hop / journal 仍归 001/013。
 
+`WO-ITEM-29-001-ENDPOINT` 已验收 `DeliveryEndpoint` 信封：`session|agent-run` + ExactRef。未知 kind extra 为 `DELIVERY_INVALID`。坏 ref 为 `DELIVERY_REF_INVALID`。不解 hop / fingerprint。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-29-016`。
+
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
 发送前用 canonical envelope fingerprint 求值；deny 直接失败，ask 停在未 dispatch 的 prepared 边界。即使 source 可读某 ResultResource，recipient 无权读取时也不得把该 ref 投递为可访问 context。prompt、label 或 delivery kind 不能扩大 mode、sandbox、budget 或 Host capability。

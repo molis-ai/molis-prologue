@@ -13,7 +13,7 @@
 
 **不可开始开发。** 不得标 `ready/ready`。完整 ACT-001 含 ExactRef、owner 派生、fingerprint。
 
-独立切片 [`WO-ITEM-29-001-A`](./WO-ITEM-29-001-A.md) 已 `done/accepted`：只交付 body/inject 形状。独立切片 [`WO-ITEM-29-001-B`](./WO-ITEM-29-001-B.md) 已验收状态边分类。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 08-004 不得借本页标 ready。
+独立切片 [`WO-ITEM-29-001-A`](./WO-ITEM-29-001-A.md) 已 `done/accepted`：只交付 body/inject 形状。独立切片 [`WO-ITEM-29-001-B`](./WO-ITEM-29-001-B.md) 已验收状态边分类。独立切片 [`WO-ITEM-29-001-ENDPOINT`](./WO-ITEM-29-001-ENDPOINT.md) 已验收 leftover **DeliveryEndpoint 信封 Domain** 半边（`session|agent-run` + ExactRef；不解 hop / fingerprint / persist）。**本页仍 `incomplete/blocked`，不得标 ready。** leftover：fingerprint / hop / owner 派生。10-002 / 08-004 / 31-001 / 20-001 不得借本页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
