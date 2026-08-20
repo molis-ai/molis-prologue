@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyPluginSecretKindV1`：闭集 `{ kind }`。**不覆盖** source 标签联合、Host 注入、fingerprint |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-22-003 |
-| 直接后继 | 001-A / 001-B / 001-C 整页仍 blocked。不得把 22-001-A / 10-002 / 08-004 / 13-004 标 ready |
+| 直接后继 | [`WO-ITEM-22-001-REQ`](./WO-ITEM-22-001-REQ.md) 领取单条信封。001-A / 001-B / 001-C 整页仍 blocked。不得把 22-001-A / 10-002 / 08-004 / 13-004 标 ready |
 | 迁移分类 | `全新实现` plugin secret kind 分类；vendor copy=`0` |
 
 ## 0. Blockers

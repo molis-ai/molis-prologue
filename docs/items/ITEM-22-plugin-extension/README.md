@@ -20,6 +20,7 @@
 | 3D | [WO-ITEM-22-001-D](./work-orders/WO-ITEM-22-001-D.md) | `ready` | `done` |
 | 3E | [WO-ITEM-22-001-E](./work-orders/WO-ITEM-22-001-E.md) | `ready` | `done` |
 | 3F | [WO-ITEM-22-001-F](./work-orders/WO-ITEM-22-001-F.md) | `ready` | `done` |
+| 3REQ | [WO-ITEM-22-001-REQ](./work-orders/WO-ITEM-22-001-REQ.md) | `ready` | `done` |
 | 4 | [WO-ITEM-22-002-A](./work-orders/WO-ITEM-22-002-A.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-22-002-B](./work-orders/WO-ITEM-22-002-B.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-22-002-C](./work-orders/WO-ITEM-22-002-C.md) | `incomplete` | `blocked` |
@@ -43,3 +44,5 @@
 `WO-ITEM-22-001-E` 已 `ready / done / accepted`：纯 Domain `classifyPluginSecretSetupStatusV1`（`configured|missing|denied|unavailable`）。focused 9/9，001-D 回归 7/7，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-22-010`。不得把 001-A / 001-B / 001-C 整页或 10-002 / 08-004 / 13-004 标 ready。
 
 `WO-ITEM-22-001-F` 已 `ready / done / accepted`：纯 Domain `classifyPluginLifecycleStateV1`（`installed-disabled|enabled|disabled|uninstalled|reconciliation-required`）。focused 10/10，001-E 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-22-011`。不得把 001-A / 001-B / 001-C 整页或 10-002 / 08-004 / 13-004 标 ready。
+
+`WO-ITEM-22-001-REQ` 已 `ready / done / accepted`：Domain `validatePluginSecretRequirementV1`。必须调用 001-D。不解数组冲突。不注入。focused 11/11，001-D 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-22-012` / `CTR-ITEM-22-016`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B / 001-C 整页标 ready。

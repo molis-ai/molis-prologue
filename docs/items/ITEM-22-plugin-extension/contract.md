@@ -20,12 +20,12 @@ type PluginManifest = {
 };
 
 type PluginSecretRequirement = {
-  id: string;
-  source: { skillRef: ExactRef<"skill">; requirementId: string } | { kind: "plugin" };
+  id: string; // leftover 钉 UTF-8 1..256；P0 Domain validatePluginSecretRequirementV1
+  source: { skillRef: ExactRef<"skill">; requirementId: string } | { kind: "plugin" }; // P0 Domain validatePluginSecretRequirementV1；未知形 PLUGIN_INVALID_MANIFEST
   kind: "environment" | "credential-file"; // P0 Domain classifyPluginSecretKindV1({ kind })；未知字面 PLUGIN_INVALID_MANIFEST
-  injectionName: string;
+  injectionName: string; // leftover 钉 UTF-8 1..256，不发明 path 文法
   required: boolean;
-  setupHintCode: string;
+  setupHintCode: string; // leftover 钉 UTF-8 1..256
 };
 
 type PluginInstallIntent = {
@@ -167,3 +167,13 @@ Catalog descriptor/draft/ref kinds 全部 lower-kebab，例如 `catalog-source-d
 - **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-22-011`。后继 001-A lifecycle reducer。
 - **版本：** `1`。转移表/Host 注入/001-A 整页进入本切片为 breaking。
+
+## CTR-ITEM-22-016 PluginSecretRequirement 信封 domain（001-REQ）
+
+`WO-ITEM-22-001-REQ` 冻结 `validatePluginSecretRequirementV1`：闭集六键。必须调用 001-D。不解数组冲突。不 persist。不注入。
+
+- **Surface：** `packages/sdk/src/plugin/domain/secret-requirement.ts#validatePluginSecretRequirementV1`。无 public export。
+- **输入 / 输出：** closed `{ id, source, kind, injectionName, required, setupHintCode }` → frozen 信封。
+- **稳定错误：** `PLUGIN_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-22-012`。001-D 回归。后继 requiredSecrets 数组。
+- **版本：** `1`。数组冲突 / Host 注入 / persist / 标 001-A ready 为 breaking。

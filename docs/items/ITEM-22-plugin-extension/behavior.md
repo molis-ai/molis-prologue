@@ -6,6 +6,8 @@
 
 `WO-ITEM-22-001-F` 已验收 Domain lifecycle `state`：`installed-disabled|enabled|disabled|uninstalled|reconciliation-required`。未知字面为 `PLUGIN_INVALID_MANIFEST`。转移表 / Host 注入仍归 001-A 整页。
 
+`WO-ITEM-22-001-REQ` 只证明单条 `PluginSecretRequirement` 六键信封：必须调用 001-D。未知 source / extra `value`/`path` / 空 id / `required=1` 为 `PLUGIN_INVALID_MANIFEST`。不解数组冲突。不 persist。不注入。不得把 001-A 整页标 ready。fixture `FX-ITEM-22-012`。
+
 ## 状态约束
 
 Plugin lifecycle 为 inspected → prepared → installed_disabled → enabled → disabled → uninstalled。prepared intent 不等于安装；enabled 不等于跳过各能力的运行时 policy。
