@@ -26,7 +26,7 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-MUTATION` 已验收 mutation receipt 信封：闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 SNAPSHOT 三键。`schemaVersion` leftover 钉数字 `1`。`replayed` leftover 钉 boolean。`commandFingerprint` / `eventRefs` extra。不解 hop / fingerprint digest / persist。不调用 ENVELOPE / CORE。不发明 `DELIVERY_RECEIPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-020`。
 
-`WO-ITEM-29-001-TIME` 只证明 envelope createdAt 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }`。必须抽出 CORE 六键。不得把 `createdAt` 喂给 CORE。CORE 合法六键缺 `createdAt` 为 `DELIVERY_INVALID`。`createdAt` leftover 钉 identity。`expiresAt` / `hopCount` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE。不发明 `DELIVERY_TIME_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-021`。
+`WO-ITEM-29-001-TIME` 已验收 envelope createdAt 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }`。必须抽出 CORE 六键。不得把 `createdAt` 喂给 CORE。CORE 合法六键缺 `createdAt` 为 `DELIVERY_INVALID`。`createdAt` leftover 钉 identity。`expiresAt` / `hopCount` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE。不发明 `DELIVERY_TIME_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-021`。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
