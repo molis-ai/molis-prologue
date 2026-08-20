@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillManifestCoreV1`。**不覆盖** timeoutMs / requiredSecrets / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-FINITE` `done/accepted`。本刀必须调用 001-C / EXEC；finite 必须调用 FINITE。不调用 INLINE / STEP / Board 001-D |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-20-001-ID`](./WO-ITEM-20-001-ID.md) 领取身份信封。leftover persist-intent / timeout 数值界 / secrets 数组仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-C + EXEC + FINITE；vendor copy=`0` |
 
 ## 0. Blockers

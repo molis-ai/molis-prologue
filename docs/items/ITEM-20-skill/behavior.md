@@ -42,6 +42,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-CORE` 只证明 SkillManifest 核心信封：必须调用 001-C / EXEC；finite 必须调用 FINITE。`timeoutMs` / `requiredSecrets` extra。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-20-030`。
 
+`WO-ITEM-20-001-ID` 只证明 SkillManifest 身份信封：`schemaVersion` leftover 钉 `"1"`。id/version/description leftover 钉 identity。`timeoutMs` / `requiredSecrets` / `execution` extra。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-20-031`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

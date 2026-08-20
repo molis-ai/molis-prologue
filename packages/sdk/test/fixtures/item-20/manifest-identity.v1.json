@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-031",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": "1",
+        "id": "skill.read",
+        "version": "1.0.0",
+        "description": "Read files"
+      },
+      "expected": { "status": "ok", "id": "skill.read", "version": "1.0.0", "description": "Read files" }
+    },
+    {
+      "id": "space-description",
+      "input": {
+        "schemaVersion": "1",
+        "id": "skill.read",
+        "version": "1.0.0",
+        "description": "Read local files safely"
+      },
+      "expected": {
+        "status": "ok",
+        "id": "skill.read",
+        "version": "1.0.0",
+        "description": "Read local files safely"
+      }
+    },
+    {
+      "id": "extra-timeout",
+      "input": {
+        "schemaVersion": "1",
+        "id": "skill.read",
+        "version": "1.0.0",
+        "description": "Read files",
+        "timeoutMs": 1000
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-secrets",
+      "input": {
+        "schemaVersion": "1",
+        "id": "skill.read",
+        "version": "1.0.0",
+        "description": "Read files",
+        "requiredSecrets": []
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-execution",
+      "input": {
+        "schemaVersion": "1",
+        "id": "skill.read",
+        "version": "1.0.0",
+        "description": "Read files",
+        "execution": { "kind": "INLINE" }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "bad-schema",
+      "input": {
+        "schemaVersion": "v1",
+        "id": "skill.read",
+        "version": "1.0.0",
+        "description": "Read files"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "schemaVersion": "1",
+        "id": "",
+        "version": "1.0.0",
+        "description": "Read files"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "schema-one",
+      "input": {
+        "schemaVersion": 1,
+        "id": "skill.read",
+        "version": "1.0.0",
+        "description": "Read files"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}

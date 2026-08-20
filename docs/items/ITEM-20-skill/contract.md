@@ -8,10 +8,10 @@ Contract version: 1.1.0-rc.1。公开 surface 位于 @prologue/sdk/skill；manif
 
 ~~~ts
 type SkillManifest = {
-  schemaVersion: "1";
-  id: string;
-  version: string;
-  description: string;
+  schemaVersion: "1"; // leftover 钉恰好 "1"；P0 Domain validateSkillManifestIdentityV1
+  id: string; // leftover 钉 identity UTF-8 1..256；P0 Domain validateSkillManifestIdentityV1
+  version: string; // leftover 钉 identity UTF-8 1..256
+  description: string; // leftover 钉 identity UTF-8 1..256，不发明 ExactRef 正则
   inputSchema: JsonSchema;
   outputSchema?: JsonSchema;
   execution:
@@ -692,4 +692,14 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **输入 / 输出：** closed `{ execution, idempotency }` → frozen `{ execution, idempotency }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-20-030`。001-C / EXEC / FINITE 回归。不要冻 001 整页。
+- **版本：** `1`。timeout / secrets / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-033 SkillManifest 身份信封 domain（001-ID）
+
+`WO-ITEM-20-001-ID` 冻结 `validateSkillManifestIdentityV1`：闭集 `{ schemaVersion, id, version, description }`。`schemaVersion` leftover 钉 `"1"`。三身份串 leftover 钉 identity。不解 timeout / secrets / persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/manifest-identity.ts#validateSkillManifestIdentityV1`。无 public export。
+- **输入 / 输出：** closed `{ schemaVersion, id, version, description }` → frozen identity。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-031`。CORE 回归。不要冻 001 整页。
 - **版本：** `1`。timeout / secrets / persist / 标 001 ready 为 breaking。
