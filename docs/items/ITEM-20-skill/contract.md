@@ -292,9 +292,9 @@ interface SkillRegisterInput {
 interface SkillUpdateInput {
   skillRef: ExactRef<"skill">; // leftover 钉闭集 { kind, id, revision }；kind==="skill"；update meta 信封 P0 Domain validateSkillUpdateMetaV1：闭集恰好 { skillRef, expectedRevision, provenance, licenseId, idempotencyKey }。不得调用 META（无 origin）
   expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0
-  manifest: SkillManifest; // 001-UPDATE extra
-  content?: SafeInlineText; // 001-UPDATE extra
-  contentRef?: ResultResourceRef; // 001-UPDATE extra
+  manifest: SkillManifest; // update pack 信封 P0 Domain validateSkillUpdatePackV1：闭集恰好 { skillRef, expectedRevision, provenance, licenseId, idempotencyKey, manifest }。必须抽出 UPDATE 五键调用 validateSkillUpdateMetaV1，抽出 HEAD 七键调用 validateSkillManifestHeadV1，不得把 manifest 喂给 UPDATE，不得把 UPDATE 五键喂给 HEAD。不得调用 META / PACK
+  content?: SafeInlineText; // 001-REWRITE extra；禁止缺省退回 REWRITE
+  contentRef?: ResultResourceRef; // 001-REWRITE extra；禁止缺省退回 REWRITE
   provenance: string; // leftover 钉 identity UTF-8 1..256
   licenseId: string; // leftover 钉 identity UTF-8 1..256
   idempotencyKey: string; // leftover 钉 identity UTF-8 1..256
@@ -803,3 +803,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 HEAD 原样码。本切片不发 `SKILL_REGISTER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-041`。001-META / 001-HEAD 回归。不要冻 001 整页。
 - **版本：** `1`。persist / `prologue.skill.input.v1` / content fallback / 独立 `{ manifest }` / 整包喂 META/HEAD / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-044 Skill update pack 信封 domain（001-REWRITE）
+
+`WO-ITEM-20-001-REWRITE` 冻结 `validateSkillUpdatePackV1`：闭集 `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey, manifest }`。必须抽出 UPDATE 五键与 HEAD 七键。`content` / `origin` extra。不解 persist。不调用 META / PACK。不发明 `SKILL_REWRITE_INVALID` / `prologue.skill.input.v1`。
+
+- **Surface：** `packages/sdk/src/skill/domain/update-pack.ts#validateSkillUpdatePackV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen 同六键。`manifest` 为 HEAD 七键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 HEAD 原样码。本切片不发 `SKILL_REWRITE_INVALID` / `SKILL_UPDATE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-042`。001-UPDATE / 001-HEAD 回归。不要冻 001 整页。
+- **版本：** `1`。persist / `prologue.skill.input.v1` / content fallback / 独立 `{ manifest }` / 整包喂 UPDATE/HEAD / 调用 PACK/META / 标 001 ready 为 breaking。

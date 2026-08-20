@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillUpdateMetaV1`。**不覆盖** manifest / content / contentRef / timeout 数值界 / secrets 数组 / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-META` `done/accepted`。本刀 **禁止** 调用 META / HEAD / ID（update 无 `origin`，不得发明 origin）。不调用 ENTRY / REQ |
-| 直接后继 | leftover Skill unregister meta 已由 [`WO-ITEM-20-001-UNREGISTER`](./WO-ITEM-20-001-UNREGISTER.md) 关闭。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover Skill unregister meta 已由 [`WO-ITEM-20-001-UNREGISTER`](./WO-ITEM-20-001-UNREGISTER.md) 关闭。leftover Skill update pack 信封已由 [`WO-ITEM-20-001-REWRITE`](./WO-ITEM-20-001-REWRITE.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + META 三串 identity leftover；vendor copy=`0` |
 
 ## 0. Blockers
