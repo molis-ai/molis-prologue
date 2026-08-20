@@ -50,7 +50,7 @@
 | 1SNAP | [WO-ITEM-20-001-SNAP](./work-orders/WO-ITEM-20-001-SNAP.md) | `ready` | `done` |
 | 1DEADLINE | [WO-ITEM-20-001-DEADLINE](./work-orders/WO-ITEM-20-001-DEADLINE.md) | `ready` | `done` |
 | 1RESOLVE | [WO-ITEM-20-001-RESOLVE](./work-orders/WO-ITEM-20-001-RESOLVE.md) | `ready` | `done` |
-| 1EXACT | [WO-ITEM-20-001-EXACT](./work-orders/WO-ITEM-20-001-EXACT.md) | `ready` | `ready` |
+| 1EXACT | [WO-ITEM-20-001-EXACT](./work-orders/WO-ITEM-20-001-EXACT.md) | `ready` | `done` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -138,4 +138,4 @@
 
 `WO-ITEM-20-001-RESOLVE` 已 `ready / done / accepted`：Domain `validateSkillPackResolveInputV1`。闭集 `{ packSourceRef, requestedRef, deadlineAt }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`requestedRef` leftover 钉 identity。`deadlineAt` leftover 钉 identity。digest extra。不解 Date / persist。不调用 PACK / DISCOVER / DEADLINE。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。focused 12/12，001-DEADLINE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-046` / `CTR-ITEM-20-048`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready。
 
-`WO-ITEM-20-001-EXACT` 已 `ready / ready`：Domain `validateSkillPackExactCommitCoreV1`。闭集 `{ packSourceRef, provenance, licenseId }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`provenance` leftover 钉 identity。`licenseId` leftover 钉 identity。`commitHash` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。fixture `FX-ITEM-20-047` / `CTR-ITEM-20-049`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready。
+`WO-ITEM-20-001-EXACT` 已 `ready / done / accepted`：Domain `validateSkillPackExactCommitCoreV1`。闭集 `{ packSourceRef, provenance, licenseId }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`provenance` leftover 钉 identity。`licenseId` leftover 钉 identity。`commitHash` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。focused 12/12，001-RESOLVE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-047` / `CTR-ITEM-20-049`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready。

@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-047",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "provenance": "prov.1",
+        "licenseId": "lic.1"
+      },
+      "expected": {
+        "status": "ok",
+        "packSourceId": "pack.src.1",
+        "provenance": "prov.1",
+        "licenseId": "lic.1"
+      }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "provenance": "prov.1",
+        "licenseId": "lic.1",
+        "commitHash": "hash.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-persist",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "provenance": "prov.1",
+        "licenseId": "lic.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-license",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "provenance": "prov.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-ref",
+      "input": {
+        "provenance": "prov.1",
+        "licenseId": "lic.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack", "id": "pack.src.1", "revision": 1 },
+        "provenance": "prov.1",
+        "licenseId": "lic.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "provenance": "prov.1",
+        "licenseId": "lic.1",
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "empty-provenance",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "provenance": "",
+        "licenseId": "lic.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}
