@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-28-010",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "id": "ds.local",
+        "enabled": true,
+        "driverRef": { "kind": "data-source-driver", "id": "driver.sqlite", "revision": 1 },
+        "policyProfileRef": { "kind": "permission-snapshot", "id": "policy.ds", "revision": 1 }
+      },
+      "expected": { "status": "ok", "id": "ds.local", "policyId": "policy.ds" }
+    },
+    {
+      "id": "extra-limits",
+      "input": {
+        "id": "ds.local",
+        "enabled": true,
+        "driverRef": { "kind": "data-source-driver", "id": "driver.sqlite", "revision": 1 },
+        "policyProfileRef": { "kind": "permission-snapshot", "id": "policy.ds", "revision": 1 },
+        "limits": { "maxRows": 1 }
+      },
+      "expected": { "status": "error", "code": "DATA_SOURCE_INVALID" }
+    },
+    {
+      "id": "extra-connection",
+      "input": {
+        "id": "ds.local",
+        "enabled": true,
+        "driverRef": { "kind": "data-source-driver", "id": "driver.sqlite", "revision": 1 },
+        "policyProfileRef": { "kind": "permission-snapshot", "id": "policy.ds", "revision": 1 },
+        "connectionRef": "conn.1"
+      },
+      "expected": { "status": "error", "code": "DATA_SOURCE_INVALID" }
+    },
+    {
+      "id": "missing-policy",
+      "input": {
+        "id": "ds.local",
+        "enabled": true,
+        "driverRef": { "kind": "data-source-driver", "id": "driver.sqlite", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "DATA_SOURCE_INVALID" }
+    },
+    {
+      "id": "missing-core",
+      "input": {
+        "policyProfileRef": { "kind": "permission-snapshot", "id": "policy.ds", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "DATA_SOURCE_INVALID" }
+    },
+    {
+      "id": "extra-credential",
+      "input": {
+        "id": "ds.local",
+        "enabled": true,
+        "driverRef": { "kind": "data-source-driver", "id": "driver.sqlite", "revision": 1 },
+        "policyProfileRef": { "kind": "permission-snapshot", "id": "policy.ds", "revision": 1 },
+        "credentialRef": "cred.1"
+      },
+      "expected": { "status": "error", "code": "DATA_SOURCE_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "id": "ds.local",
+        "enabled": true,
+        "driverRef": { "kind": "data-source-driver", "id": "driver.sqlite", "revision": 1 },
+        "policyProfileRef": { "kind": "permission-snapshot", "id": "policy.ds", "revision": 1 },
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "DATA_SOURCE_INVALID" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "id": "ds.local",
+        "enabled": true,
+        "driverRef": { "kind": "data-source-driver", "id": "driver.sqlite", "revision": 1 },
+        "policyProfileRef": { "kind": "permission-snapshot", "id": "", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "DATA_SOURCE_INVALID" }
+    }
+  ]
+}
