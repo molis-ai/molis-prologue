@@ -62,6 +62,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-UNREGISTER` 已验收 Skill unregister meta 信封：闭集 `{ skillRef, expectedRevision, idempotencyKey }`。`skillRef` leftover 钉 ExactRef `"skill"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`provenance` / `origin` extra。不解 persist。不调用 UPDATE。不发明 `SKILL_UNREGISTER_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-20-040`。
 
+`WO-ITEM-20-001-PACK` 已 `ready / ready`：Skill register pack 信封。闭集 `{ origin, provenance, licenseId, idempotencyKey, manifest }`。必须抽出 META 四键与 HEAD 七键。不得把 manifest 喂给 META。`content` / `contentRef` extra。不解 persist。不发明 `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-041`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillUnregisterMetaV1`。**不覆盖** persist / origin / provenance / licenseId / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-UPDATE` `done/accepted`。本刀 **禁止** 调用 UPDATE / META / HEAD（unregister 无 `provenance`/`licenseId`/`origin`）。不调用 DISCOVER |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover register pack 信封已由 [`WO-ITEM-20-001-PACK`](./WO-ITEM-20-001-PACK.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` UPDATE ExactRef leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

@@ -281,9 +281,9 @@ interface FiniteSkillStep {
 }
 
 interface SkillRegisterInput {
-  manifest: SkillManifest;
-  content?: SafeInlineText;
-  contentRef?: ResultResourceRef;
+  manifest: SkillManifest; // register pack 信封 P0 Domain validateSkillRegisterPackV1：闭集恰好 { origin, provenance, licenseId, idempotencyKey, manifest }。必须抽出 META 四键调用 validateSkillRegisterMetaV1，抽出 HEAD 七键调用 validateSkillManifestHeadV1，不得把 manifest 喂给 META，不得把 origin 喂给 HEAD
+  content?: SafeInlineText; // 001-PACK extra；禁止缺省退回 PACK
+  contentRef?: ResultResourceRef; // 001-PACK extra；禁止缺省退回 PACK
   origin: "app" | "directory" | "git-pack"; // P0 Domain classifySkillOriginV1({ origin })；未知字面 SKILL_INVALID_MANIFEST。register meta 信封 P0 Domain validateSkillRegisterMetaV1：闭集恰好 { origin, provenance, licenseId, idempotencyKey }。必须抽出 { origin } 调用 classifySkillOriginV1，不得把三串喂给 001-K
   provenance: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；P0 Domain validateSkillRegisterMetaV1
   licenseId: string; // leftover 钉 identity UTF-8 1..256
@@ -793,3 +793,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_UNREGISTER_INVALID` / `SKILL_REVISION_CONFLICT`。
 - **Mock / 消费方：** focused `FX-ITEM-20-040`。001-UPDATE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / 独立 `{ skillRef }` / 调用 UPDATE / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-043 Skill register pack 信封 domain（001-PACK）
+
+`WO-ITEM-20-001-PACK` 冻结 `validateSkillRegisterPackV1`：闭集 `{ origin, provenance, licenseId, idempotencyKey, manifest }`。必须抽出 META 四键与 HEAD 七键。`content` / `contentRef` extra。不解 persist。不发明 `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。
+
+- **Surface：** `packages/sdk/src/skill/domain/register-pack.ts#validateSkillRegisterPackV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen 同五键。`manifest` 为 HEAD 七键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 HEAD 原样码。本切片不发 `SKILL_REGISTER_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-041`。001-META / 001-HEAD 回归。不要冻 001 整页。
+- **版本：** `1`。persist / `prologue.skill.input.v1` / content fallback / 独立 `{ manifest }` / 整包喂 META/HEAD / 标 001 ready 为 breaking。
