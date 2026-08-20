@@ -32,6 +32,8 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-SEAL` 已验收 timed shape 信封：根允许 TTL 八键 + `kind` + `body` + `injectedItems`。必须抽出 TTL 八键。必须抽出 `{ kind, body? injectedItems? }` 调用 001-A。不得把 `kind`/`body` 喂给 TTL。不得把 TTL 八键喂给 001-A。TTL 合法八键缺 `kind` 为 `DELIVERY_INVALID`。ENVELOPE 合法 draft 缺 `createdAt`/`expiresAt` 为 `DELIVERY_INVALID`。`hopCount` / `context` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE / CORE / TIME。不发明 `DELIVERY_ENVELOPE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-023`。
 
+`WO-ITEM-29-001-SPAN` 只证明 timed snapshot 信封：闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 SEAL。必须抽出 SNAPSHOT 三键且 envelope 只含 ENVELOPE 子集。不得把 `createdAt`/`expiresAt` 喂给 SNAPSHOT。SNAPSHOT 合法三键（ENVELOPE envelope）为本刀 `DELIVERY_INVALID`。SEAL 合法 envelope 作为根为本刀 `DELIVERY_INVALID`。`dispatchAttempt` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE / CORE / TIME / TTL。不发明 `DELIVERY_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-024`。
+
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
 发送前用 canonical envelope fingerprint 求值；deny 直接失败，ask 停在未 dispatch 的 prepared 边界。即使 source 可读某 ResultResource，recipient 无权读取时也不得把该 ref 投递为可访问 context。prompt、label 或 delivery kind 不能扩大 mode、sandbox、budget 或 Host capability。

@@ -82,7 +82,7 @@ export type DeliveryEnvelope = DeliveryEnvelopeBase &
   ); // envelope draft Domain validateDeliveryEnvelopeDraftV1：根允许 CORE 六键 + kind + body + injectedItems。必须抽出 CORE 六键调用 validateDeliveryEnvelopeCoreV1，抽出 { kind, body? injectedItems? } 调用 validateDeliveryEnvelopeShapeV1，不得把 kind/body 喂给 CORE，不得把 owner 喂给 001-A。hopCount / createdAt / context / labels extra。timed shape Domain validateDeliveryEnvelopeSealV1：根允许 TTL 八键 + kind + body + injectedItems。必须抽出 TTL 八键调用 validateDeliveryEnvelopeTtlV1，抽出 { kind, body? injectedItems? } 调用 validateDeliveryEnvelopeShapeV1，不得把 kind/body 喂给 TTL，不得把 TTL 八键喂给 001-A。禁止调用 ENVELOPE。hopCount / context extra
 
 export interface DeliverySnapshot {
-  readonly envelope: DeliveryEnvelope; // snapshot 核心信封 P0 Domain validateDeliverySnapshotCoreV1：闭集恰好 { envelope, state, revision }。必须抽出 envelope 调用 validateDeliveryEnvelopeDraftV1，不得把 state/revision 喂给 ENVELOPE
+  readonly envelope: DeliveryEnvelope; // snapshot 核心信封 P0 Domain validateDeliverySnapshotCoreV1：闭集恰好 { envelope, state, revision }。必须抽出 envelope 调用 validateDeliveryEnvelopeDraftV1，不得把 state/revision 喂给 ENVELOPE。timed snapshot Domain validateDeliverySnapshotTimedV1：闭集恰好 { envelope, state, revision }。必须抽出 envelope 调用 validateDeliveryEnvelopeSealV1，抽出 SNAPSHOT 三键时 envelope 只含 ENVELOPE 子集（不含 createdAt/expiresAt）。禁止调用 ENVELOPE。dispatchAttempt extra
   readonly state: DeliveryState; // leftover 钉 queued|dispatching|delivered|accepted|rejected|responded|expired|cancelled|reconciliation_required；未知字面 DELIVERY_INVALID。不另建 classifyDeliveryStateV1
   readonly revision: number; // leftover 钉整数 1..2147483647 非 -0
   readonly dispatchAttempt: number; // 001-SNAPSHOT extra；数值界未钉
@@ -405,6 +405,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID` 及 TTL / 001-A 原样码。本切片不发 `DELIVERY_ENVELOPE_INVALID` / `DELIVERY_TTL_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-023`。001-TTL / 001-A 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / context / 独立 TTL wrap / 整包喂 TTL/001-A / 调用 ENVELOPE / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-024 Delivery timed snapshot 信封 domain（001-SPAN）
+
+`WO-ITEM-29-001-SPAN` 冻结 `validateDeliverySnapshotTimedV1`：闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 SEAL。必须抽出 SNAPSHOT 三键且 envelope 只含 ENVELOPE 子集。`dispatchAttempt` extra。不解 Date / hop / persist。不调用 ENVELOPE / CORE / TIME / TTL。不发明 `DELIVERY_SNAPSHOT_INVALID`。
+
+- **Surface：** `packages/sdk/src/delivery/domain/snapshot-timed.ts#validateDeliverySnapshotTimedV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen `{ envelope: SEAL, state, revision }`。
+- **稳定错误：** `DELIVERY_INVALID` 及 SEAL / SNAPSHOT 原样码。本切片不发 `DELIVERY_SNAPSHOT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-024`。001-SEAL / 001-SNAPSHOT 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / dispatchAttempt / 独立 `{ envelope }` / 整包喂 SEAL/SNAPSHOT / 调用 ENVELOPE / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 

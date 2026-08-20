@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeSealV1`。**不覆盖** hop 派生 / fingerprint / persist / context / Date 比较 / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-TTL` / `WO-ITEM-29-001-A` `done/accepted`。本刀必须调用 TTL / 001-A。不得把 `kind`/`body`/`injectedItems` 喂给 TTL。不得把 TTL 八键喂给 001-A。**禁止**调用 ENVELOPE / CORE / TIME / SNAPSHOT / ENDPOINT |
-| 直接后继 | leftover hop 派生 / fingerprint digest / persist / dispatchAttempt 数值界 / context 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
+| 直接后继 | leftover timed snapshot 信封已由 [`WO-ITEM-29-001-SPAN`](./WO-ITEM-29-001-SPAN.md) 领取。leftover hop 派生 / fingerprint digest / persist / dispatchAttempt 数值界 / context 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-TTL + 001-A shape；vendor copy=`0` |
 
 ## 0. Blockers
