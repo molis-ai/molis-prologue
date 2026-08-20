@@ -15,7 +15,7 @@ type SkillManifest = {
   inputSchema: JsonSchema;
   outputSchema?: JsonSchema;
   execution:
-    | { kind: "finite"; steps: readonly FiniteSkillStep[]; // leftover 钉 dense 1..64、跨步 unique id、dependsOn/compensation exists、dependsOn DFS cycle；P0 Domain validateFiniteSkillDagV1；finite execution+DAG 信封 P0 Domain validateFiniteSkillExecutionV1；SkillManifest 核心信封 P0 Domain validateSkillManifestCoreV1
+    | { kind: "finite"; steps: readonly FiniteSkillStep[]; // leftover 钉 dense 1..64、跨步 unique id、dependsOn/compensation exists、dependsOn DFS cycle；P0 Domain validateFiniteSkillDagV1；finite execution+DAG 信封 P0 Domain validateFiniteSkillExecutionV1；SkillManifest 核心信封 P0 Domain validateSkillManifestCoreV1；body 信封 P0 Domain validateSkillManifestBodyV1 抽出 { execution, idempotency } 调 CORE，不得把 trigger 喂给 CORE
         limits: { modelCalls: number; capabilityCalls: number; totalSteps: number } }
     | { kind: "INLINE"; contentRef: ResultResourceRef }
     | { kind: "FORK"; contentRef: ResultResourceRef };
@@ -23,8 +23,8 @@ type SkillManifest = {
   allowedToolRefs: readonly ExactRef<"tool">[];
   requiredSecrets?: readonly SkillSecretRequirement[];
   resources?: readonly SkillResourceDeclaration[];
-  trigger: { userInvocable: boolean; autoInvocable: boolean }; // leftover 钉闭集恰好 { userInvocable, autoInvocable }；typeof boolean；0/1/"true" 非法；P0 Domain validateSkillTriggerV1
-  timeoutMs: number;
+  trigger: { userInvocable: boolean; autoInvocable: boolean }; // leftover 钉闭集恰好 { userInvocable, autoInvocable }；typeof boolean；0/1/"true" 非法；P0 Domain validateSkillTriggerV1。SkillManifest body 信封 P0 Domain validateSkillManifestBodyV1：闭集恰好 { execution, idempotency, trigger }；必须抽出 { trigger } 调 TRIGGER
+  timeoutMs: number; // leftover 未钉数值界；body 信封当 extra
   idempotency: "none" | "caller_key" | "pure"; // P0 Domain classifySkillIdempotencyV1({ idempotency })；未知字面 SKILL_INVALID_MANIFEST
 };
 
@@ -723,3 +723,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-033`。001-TRIGGER 回归。不要冻 001 整页。
 - **版本：** `1`。数组冲突 / Host 注入 / persist / 调用 plugin Domain / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-036 SkillManifest body 信封 domain（001-BODY）
+
+`WO-ITEM-20-001-BODY` 冻结 `validateSkillManifestBodyV1`：闭集 `{ execution, idempotency, trigger }`。必须抽出 `{ execution, idempotency }` 调用 CORE；抽出 `{ trigger }` 调用 TRIGGER。不得把 trigger 喂给 CORE。`timeoutMs` / `requiredSecrets` / `schemaVersion` / `id` extra。不 persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/manifest-body.ts#validateSkillManifestBodyV1`。无 public export。
+- **输入 / 输出：** closed `{ execution, idempotency, trigger }` → frozen `{ execution, idempotency, trigger }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
+- **Mock / 消费方：** focused `FX-ITEM-20-034`。001-CORE / 001-TRIGGER / 001-REQ 回归。不要冻 001 整页。
+- **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 整包喂 CORE / 标 001 ready 为 breaking。

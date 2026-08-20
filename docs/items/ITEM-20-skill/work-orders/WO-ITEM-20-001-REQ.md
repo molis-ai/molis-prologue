@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillSecretRequirementV1`。**不覆盖** requiredSecrets 数组长度/冲突 / Host 注入 / timeout 数值界 / persist / 001 整页 |
 | 已完成前置 | 无产品函数前置。001-TRIGGER / 001-ID / 001-CORE `done/accepted` 但本刀 **禁止** 调用。禁止 import `plugin/domain` |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组冲突仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | [`WO-ITEM-20-001-BODY`](./WO-ITEM-20-001-BODY.md) 领取 leftover SkillManifest body 信封。leftover persist-intent / timeout 数值界 / secrets 数组冲突仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 22-001-REQ 单条信封 + identity leftover + boolean leftover；vendor copy=`0` |
 
 ## 0. Blockers
