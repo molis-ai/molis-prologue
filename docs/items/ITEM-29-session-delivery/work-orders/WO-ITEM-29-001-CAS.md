@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-CAS` / `CTR-ITEM-29-026` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + APPLY 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryMutationReceiptCasV1`。**不覆盖** hop 派生 / fingerprint / persist / dispatchAttempt 数值界 / Date 比较 / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-APPLY` `done/accepted`。本刀必须调用 APPLY。不得把 `beforeRevision` 喂给 APPLY。**禁止**调用 SPAN / MUTATION / SNAPSHOT / SEAL / ENVELOPE / CORE / TIME / TTL / ENDPOINT |
@@ -142,10 +143,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 APPLY；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_CAS_INVALID`；缺 beforeRevision 不得退回 APPLY；不解 hop
-- [ ] legal-min 合法；extra fingerprint/hop/root；missing-revision / missing-replayed / wrong-schema / zero-revision 为 `DELIVERY_INVALID`
-- [ ] 不改 APPLY / SPAN / MUTATION 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 APPLY；抽出子集，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_CAS_INVALID`；缺 beforeRevision 不得退回 APPLY；不解 hop
+- [x] legal-min 合法；extra fingerprint/hop/root；missing-revision / missing-replayed / wrong-schema / zero-revision 为 `DELIVERY_INVALID`
+- [x] 不改 APPLY / SPAN / MUTATION 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
