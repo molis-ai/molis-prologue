@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeTtlV1`。**不覆盖** Date 比较 / hop 派生 / kind/body / fingerprint / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-TIME` `done/accepted`。本刀必须调用 TIME。不得把 `expiresAt` 喂给 TIME。**禁止**调用 CORE / ENVELOPE / SNAPSHOT / MUTATION / ENDPOINT |
-| 直接后继 | leftover timed shape 信封已由 [`WO-ITEM-29-001-SEAL`](./WO-ITEM-29-001-SEAL.md) 领取。leftover envelope replyTo 信封已由 [`WO-ITEM-29-001-LINK`](./WO-ITEM-29-001-LINK.md) 领取。leftover hop 派生 / fingerprint digest / persist / dispatchAttempt 数值界仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
+| 直接后继 | leftover timed shape 信封已由 [`WO-ITEM-29-001-SEAL`](./WO-ITEM-29-001-SEAL.md) 领取。leftover envelope replyTo 信封已由 [`WO-ITEM-29-001-LINK`](./WO-ITEM-29-001-LINK.md) 领取。leftover envelope parentDeliveryRef 信封已由 [`WO-ITEM-29-001-PARENT`](./WO-ITEM-29-001-PARENT.md) 领取。leftover hop 派生 / fingerprint digest / persist / dispatchAttempt 数值界仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-TIME + identity leftover（EXPIRE 时间串纪律）；vendor copy=`0` |
 
 ## 0. Blockers

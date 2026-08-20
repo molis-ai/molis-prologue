@@ -31,6 +31,7 @@
 | 1TERM | [WO-ITEM-29-001-TERM](./work-orders/WO-ITEM-29-001-TERM.md) | `ready` | `done` |
 | 1REPLY | [WO-ITEM-29-001-REPLY](./work-orders/WO-ITEM-29-001-REPLY.md) | `ready` | `done` |
 | 1LINK | [WO-ITEM-29-001-LINK](./work-orders/WO-ITEM-29-001-LINK.md) | `ready` | `done` |
+| 1PARENT | [WO-ITEM-29-001-PARENT](./work-orders/WO-ITEM-29-001-PARENT.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -81,3 +82,5 @@
 `WO-ITEM-29-001-REPLY` 已 `ready / done / accepted`：Domain `validateDeliverySnapshotReplyV1`。闭集 `{ envelope, state, revision, terminalReceiptRef, responseRef }`。必须抽出 TERM 四键。`responseRef` leftover 钉 ExactRef `"delivery"`。`dispatchAttempt` extra。不解 Date / hop 派生 / persist / dispatchAttempt。不调用 SPAN / SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_REPLY_INVALID`。缺 `responseRef` 不得退回 TERM。focused 12/12，001-TERM 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-028` / `CTR-ITEM-29-028`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
 
 `WO-ITEM-29-001-LINK` 已 `ready / done / accepted`：Domain `validateDeliveryEnvelopeLinkV1`。闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }`。必须抽出 TTL 八键。`replyTo` leftover 钉 ExactRef `"delivery"`。`hopCount` / `parentDeliveryRef` extra。不解 Date / hop 派生 / persist。不调用 TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_LINK_INVALID`。缺 `replyTo` 不得退回 TTL。focused 12/12，001-TTL 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-029` / `CTR-ITEM-29-029`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
+
+`WO-ITEM-29-001-PARENT` 已 `ready / ready`：Domain `validateDeliveryEnvelopeParentV1`。闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, parentDeliveryRef }`。必须抽出 TTL 八键。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。`hopCount` / `replyTo` extra。不解 Date / hop 派生 / persist。不调用 LINK / TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_PARENT_INVALID`。缺 `parentDeliveryRef` 不得退回 TTL。fixture `FX-ITEM-29-030` / `CTR-ITEM-29-030`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A / 16-001 标 ready。

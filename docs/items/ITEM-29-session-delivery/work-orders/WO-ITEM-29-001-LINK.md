@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeLinkV1`。**不覆盖** hop 派生 / fingerprint / persist / parentDeliveryRef / Date / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-TTL` `done/accepted`。本刀必须调用 TTL。不得把 `replyTo` 喂给 TTL。**禁止**调用 TIME / CORE / SEAL / ENVELOPE / SNAPSHOT / REPLY |
-| 直接后继 | leftover hop 派生 / fingerprint digest / persist / parentDeliveryRef / dispatchAttempt 数值界仍开。001 整页仍 blocked。不得把 29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
+| 直接后继 | leftover envelope parentDeliveryRef 信封已由 [`WO-ITEM-29-001-PARENT`](./WO-ITEM-29-001-PARENT.md) 领取。leftover hop 派生 / fingerprint digest / persist / dispatchAttempt 数值界仍开。001 整页仍 blocked。不得把 29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-TTL + INLINE/REPLY ExactRef leftover；vendor copy=`0` |
 
 ## 0. Blockers
