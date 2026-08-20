@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillInlineForkContentV1`。**不覆盖** DAG / steps / limits / 正文 / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-K` `done/accepted`。本刀必须调用 001-B，不调用 001-A / D / E / J |
-| 直接后继 | leftover DAG / persist-intent 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-20-001-EXEC`](./WO-ITEM-20-001-EXEC.md) 领取 execution 信封。leftover DAG / persist-intent 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-B kind + ExactRef `result-resource` leftover；vendor copy=`0` |
 
 ## 0. Blockers

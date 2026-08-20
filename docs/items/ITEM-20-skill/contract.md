@@ -623,3 +623,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-023`。001-B 回归。不要冻 001 整页。
 - **版本：** `1`。DAG / 正文 / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-026 Skill execution 信封 domain（001-EXEC）
+
+`WO-ITEM-20-001-EXEC` 冻结 `validateSkillExecutionV1`：闭集 `{ execution }`。必须调用 001-A / 001-B / 001-INLINE。finite leftover 钉 `totalSteps===steps.length`，不解码成员。不 persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/execution.ts#validateSkillExecutionV1`。无 public export。
+- **输入 / 输出：** closed `{ execution }` → frozen INLINE/FORK content 或 finite `{ limits, stepCount }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
+- **Mock / 消费方：** focused `FX-ITEM-20-024`。001-INLINE 回归。不要冻 001 整页。
+- **版本：** `1`。step id 文法 / persist / 标 001 ready 为 breaking。
