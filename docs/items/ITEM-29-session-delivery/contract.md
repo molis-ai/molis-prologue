@@ -93,7 +93,7 @@ export interface DeliverySnapshot {
 export interface DeliveryMutationReceipt {
   readonly schemaVersion: 1; // leftover 钉恰好数字 1；字符串 "1" 非法；mutation receipt 信封 P0 Domain validateDeliveryMutationReceiptCoreV1：闭集恰好 { schemaVersion, snapshot, replayed }。必须抽出 SNAPSHOT 三键调用 validateDeliverySnapshotCoreV1，不得把 schemaVersion/replayed 喂给 SNAPSHOT。timed mutation receipt Domain validateDeliveryMutationReceiptTimedV1：闭集恰好 { schemaVersion, snapshot, replayed }。必须抽出 snapshot 调用 validateDeliverySnapshotTimedV1，抽出 MUTATION 三键时 snapshot 只含 SNAPSHOT 子集（envelope 为 ENVELOPE 子集，不含 createdAt/expiresAt）。禁止调用 SNAPSHOT/ENVELOPE/SEAL。commandFingerprint extra
   readonly commandFingerprint: string; // 001-MUTATION extra；公式未钉，禁止发明 digest
-  readonly beforeRevision?: number; // 001-MUTATION extra；禁止缺省退回 MUTATION
+  readonly beforeRevision?: number; // leftover 钉整数 1..2147483647 非 -0；timed mutation receipt CAS 信封 P0 Domain validateDeliveryMutationReceiptCasV1：闭集恰好 { schemaVersion, snapshot, replayed, beforeRevision }。必须抽出 APPLY 三键调用 validateDeliveryMutationReceiptTimedV1，不得把 beforeRevision 喂给 APPLY。禁止独立 { beforeRevision }。禁止缺 beforeRevision 缺省退回 APPLY。commandFingerprint extra
   readonly snapshot: DeliverySnapshot; // 必须抽出 SNAPSHOT 三键；dispatchAttempt / terminalReceiptRef extra
   readonly replayed: boolean; // leftover 钉 typeof boolean；0/1/"true" 非法
   readonly eventRefs: readonly ExactRef<"event">[]; // 001-MUTATION extra；数组长度未钉
@@ -425,6 +425,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID` 及 SPAN / MUTATION 原样码。本切片不发 `DELIVERY_RECEIPT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-025`。001-SPAN / 001-MUTATION 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / dispatchAttempt / 独立 `{ snapshot }` / 整包喂 SPAN/MUTATION / 调用 SNAPSHOT/ENVELOPE/SEAL / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-026 Delivery timed mutation receipt beforeRevision 信封 domain（001-CAS）
+
+`WO-ITEM-29-001-CAS` 冻结 `validateDeliveryMutationReceiptCasV1`：闭集 `{ schemaVersion, snapshot, replayed, beforeRevision }`。必须抽出 APPLY 三键。`beforeRevision` leftover 钉正整数非 `-0`。`commandFingerprint` extra。不解 Date / hop / persist。不调用 SPAN / MUTATION / SNAPSHOT / SEAL。不发明 `DELIVERY_CAS_INVALID`。
+
+- **Surface：** `packages/sdk/src/delivery/domain/mutation-receipt-cas.ts#validateDeliveryMutationReceiptCasV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen APPLY 三键 + `beforeRevision`。
+- **稳定错误：** `DELIVERY_INVALID` 及 APPLY 原样码。本切片不发 `DELIVERY_CAS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-026`。001-APPLY 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / 独立 `{ beforeRevision }` / 整包喂 APPLY / 缺 beforeRevision 缺省退回 APPLY / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 

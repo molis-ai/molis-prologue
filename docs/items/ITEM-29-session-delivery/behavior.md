@@ -36,6 +36,8 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-APPLY` 已验收 timed mutation receipt 信封：闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 `snapshot` 调用 SPAN。必须抽出 MUTATION 三键且 snapshot 只含 SNAPSHOT 子集。不得把 `createdAt`/`expiresAt` 喂给 MUTATION。MUTATION 合法三键（SNAPSHOT envelope）为本刀 `DELIVERY_INVALID`。SPAN 合法三键作为根为本刀 `DELIVERY_INVALID`。`commandFingerprint` extra。不解 Date / hop 派生 / persist。不调用 SNAPSHOT / ENVELOPE / SEAL。不发明 `DELIVERY_RECEIPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-025`。
 
+`WO-ITEM-29-001-CAS` 只证明 timed mutation receipt beforeRevision 信封：闭集 `{ schemaVersion, snapshot, replayed, beforeRevision }`。必须抽出 APPLY 三键。不得把 `beforeRevision` 喂给 APPLY。APPLY 合法三键缺 `beforeRevision` 为 `DELIVERY_INVALID`。`beforeRevision` leftover 钉正整数非 `-0`。`commandFingerprint` extra。不解 Date / hop 派生 / persist。不调用 SPAN / MUTATION / SNAPSHOT / SEAL。不发明 `DELIVERY_CAS_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-026`。
+
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
 发送前用 canonical envelope fingerprint 求值；deny 直接失败，ask 停在未 dispatch 的 prepared 边界。即使 source 可读某 ResultResource，recipient 无权读取时也不得把该 ref 投递为可访问 context。prompt、label 或 delivery kind 不能扩大 mode、sandbox、budget 或 Host capability。
