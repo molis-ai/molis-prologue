@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-022",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "revision": 1,
+        "createdAt": "created.1"
+      },
+      "expected": {
+        "status": "ok",
+        "checkpointId": "ckpt.1",
+        "sessionId": "sess.1",
+        "operationId": "op.1",
+        "rootId": "root.1",
+        "revision": 1,
+        "createdAt": "created.1"
+      }
+    },
+    {
+      "id": "extra-parent",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "revision": 1,
+        "createdAt": "created.1",
+        "parentCheckpointRef": { "kind": "checkpoint", "id": "ckpt.0", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-state",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "revision": 1,
+        "createdAt": "created.1",
+        "state": "ready"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "missing-created",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "revision": 1
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "missing-ref",
+      "input": {
+        "schemaVersion": 1,
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "revision": 1,
+        "createdAt": "created.1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "revision": 1,
+        "createdAt": "created.1",
+        "fingerprint": "hash.1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "revision": 1,
+        "createdAt": "created.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "empty-created",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "revision": 1,
+        "createdAt": ""
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    }
+  ]
+}

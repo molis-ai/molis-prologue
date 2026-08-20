@@ -30,7 +30,7 @@
 | 1PREVIEW | [WO-ITEM-16-001-PREVIEW](./work-orders/WO-ITEM-16-001-PREVIEW.md) | `ready` | `done` |
 | 1CONFIRM | [WO-ITEM-16-001-CONFIRM](./work-orders/WO-ITEM-16-001-CONFIRM.md) | `ready` | `done` |
 | 1SNAP | [WO-ITEM-16-001-SNAP](./work-orders/WO-ITEM-16-001-SNAP.md) | `ready` | `done` |
-| 1TIME | [WO-ITEM-16-001-TIME](./work-orders/WO-ITEM-16-001-TIME.md) | `ready` | `ready` |
+| 1TIME | [WO-ITEM-16-001-TIME](./work-orders/WO-ITEM-16-001-TIME.md) | `ready` | `done` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -75,4 +75,4 @@
 
 `WO-ITEM-16-001-SNAP` 已 `ready / done / accepted`：Domain `validateCheckpointSnapshotCoreV1`。闭集 `{ schemaVersion, ref, sessionRef, operationRef, rootRef, revision }`。`schemaVersion` leftover 钉数字 `1`。四枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `createdAt` extra。不解 persist / Host / digest。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_SNAPSHOT_INVALID`。CREATE 合法六键对本刀非法。focused 12/12，001-CREATE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-021` / `CTR-ITEM-16-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
 
-`WO-ITEM-16-001-TIME` 已 `ready / ready`：Domain `validateCheckpointSnapshotTimeV1`。闭集 SNAP 六键 + `createdAt`。必须抽出 SNAP 六键。`createdAt` leftover 钉 identity。`parentCheckpointRef` / `state` extra。不解 Date / persist / Host。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_TIME_INVALID`。SNAP 合法六键对本刀非法。缺 `createdAt` 不得退回 SNAP。fixture `FX-ITEM-16-022` / `CTR-ITEM-16-027`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
+`WO-ITEM-16-001-TIME` 已 `ready / done / accepted`：Domain `validateCheckpointSnapshotTimeV1`。闭集 SNAP 六键 + `createdAt`。必须抽出 SNAP 六键。`createdAt` leftover 钉 identity。`parentCheckpointRef` / `state` extra。不解 Date / persist / Host。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_TIME_INVALID`。SNAP 合法六键对本刀非法。缺 `createdAt` 不得退回 SNAP。focused 12/12，001-SNAP 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-022` / `CTR-ITEM-16-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
