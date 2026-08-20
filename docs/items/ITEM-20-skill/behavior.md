@@ -52,6 +52,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-HEAD` 只证明 SkillManifest head 信封：闭集 `{ schemaVersion, id, version, description, execution, idempotency, trigger }`。必须抽出 ID 四键与 BODY 三键。不得把同一根对象整包喂给 ID/BODY。BODY 合法三键缺身份为 `SKILL_INVALID_MANIFEST`。ID 合法四键缺 body 为 `SKILL_INVALID_MANIFEST`。`timeoutMs` / `requiredSecrets` extra。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-20-035`。
 
+`WO-ITEM-20-001-ENTRY` 只证明 SkillSourceEntry 信封：闭集 `{ entryRef, kind, ignored }`。必须抽出 `{ kind }` 调用 001-I。不得把 `entryRef` / `ignored` 喂给 001-I。001-I 合法一键缺 `entryRef`/`ignored` 为 `SKILL_INVALID_MANIFEST`。`entryRef` leftover 钉 ExactRef。`ignored` leftover 钉 boolean。`byteLength` / `contentHash` extra。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-20-036`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

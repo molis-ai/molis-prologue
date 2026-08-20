@@ -20,9 +20,9 @@ type SkillManifest = {
     | { kind: "INLINE"; contentRef: ResultResourceRef }
     | { kind: "FORK"; contentRef: ResultResourceRef };
   permissions: PermissionNarrowing;
-  allowedToolRefs: readonly ExactRef<"tool">[];
+  allowedToolRefs: readonly ExactRef<"tool">[]; // leftover 未钉数组长度；HEAD / ENTRY extra，禁止冻数组
   requiredSecrets?: readonly SkillSecretRequirement[];
-  resources?: readonly SkillResourceDeclaration[];
+  resources?: readonly SkillResourceDeclaration[]; // 成员 maxBytes leftover 未钉；禁止冻 resources 信封
   trigger: { userInvocable: boolean; autoInvocable: boolean }; // leftover 钉闭集恰好 { userInvocable, autoInvocable }；typeof boolean；0/1/"true" 非法；P0 Domain validateSkillTriggerV1。SkillManifest body 信封 P0 Domain validateSkillManifestBodyV1：闭集恰好 { execution, idempotency, trigger }；必须抽出 { trigger } 调 TRIGGER。SkillManifest head 信封 P0 Domain validateSkillManifestHeadV1：闭集恰好 { schemaVersion, id, version, description, execution, idempotency, trigger }
   timeoutMs: number; // leftover 未钉数值界；body / head 信封当 extra
   idempotency: "none" | "caller_key" | "pure"; // P0 Domain classifySkillIdempotencyV1({ idempotency })；未知字面 SKILL_INVALID_MANIFEST
@@ -40,7 +40,7 @@ type SkillResourceDeclaration = {
   id: string;
   relativePath: string;
   mediaType: string;
-  maxBytes: number;
+  maxBytes: number; // leftover 未钉数值界；不得挪用 discovery maxBytes 1..67108864；禁止冻本信封
   modelVisible: boolean;
 };
 
@@ -394,12 +394,12 @@ interface SkillSourceQuery {
   deadlineAt: string;
 }
 interface SkillSourceEntry {
-  entryRef: ExactRef<"skill-source-entry">;
-  kind: "regular-file" | "directory" | "symlink" | "device"; // P0 Domain classifySkillSourceEntryKindV1({ kind })；未知字面 SKILL_INVALID_MANIFEST
-  byteLength?: number;
-  contentHash?: string;
-  ignored: boolean;
-  rejectionCode?: string;
+  entryRef: ExactRef<"skill-source-entry">; // leftover 钉闭集 { kind, id, revision }；kind==="skill-source-entry"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；source-entry 信封 P0 Domain validateSkillSourceEntryV1。必须从三键根抽出 { kind } 调用 classifySkillSourceEntryKindV1，不得把 entryRef/ignored 喂给 001-I
+  kind: "regular-file" | "directory" | "symlink" | "device"; // P0 Domain classifySkillSourceEntryKindV1({ kind })；未知字面 SKILL_INVALID_MANIFEST。SkillSourceEntry 信封 P0 Domain validateSkillSourceEntryV1：闭集恰好 { entryRef, kind, ignored }
+  byteLength?: number; // leftover 未钉数值界；source-entry 信封当 extra；不得挪用 discovery maxBytes 1..67108864
+  contentHash?: string; // leftover 未钉 tag/FRAME；source-entry 信封当 extra
+  ignored: boolean; // leftover 钉 typeof boolean；0/1/"true" 非法；P0 Domain validateSkillSourceEntryV1
+  rejectionCode?: string; // leftover 未钉；source-entry 信封当 extra
 }
 interface SkillSourceRead {
   sourceRef: ExactRef<"skill-source">;
@@ -591,7 +591,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **Surface：** `packages/sdk/src/skill/domain/source-entry-kind.ts#classifySkillSourceEntryKindV1`。无 public export。
 - **输入 / 输出：** closed `{ kind }` → frozen `{ kind }`。
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
-- **Mock / 消费方：** focused `FX-ITEM-20-020`。后继 001 source walk。
+- **Mock / 消费方：** focused `FX-ITEM-20-020`。后继 001-ENTRY source-entry 信封。
 - **版本：** `1`。source I/O/fingerprint/001 整页进入本切片为 breaking。
 
 ## CTR-ITEM-20-023 Finite step binding-from domain（001-J）
@@ -743,3 +743,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。本切片不发 `SKILL_HEAD_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-035`。001-ID / 001-BODY 回归。不要冻 001 整页。
 - **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 整包喂 ID/BODY / 独立 ID wrap / 独立 BODY wrap / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-038 SkillSourceEntry 信封 domain（001-ENTRY）
+
+`WO-ITEM-20-001-ENTRY` 冻结 `validateSkillSourceEntryV1`：闭集 `{ entryRef, kind, ignored }`。必须抽出 `{ kind }` 调用 001-I。`entryRef` leftover 钉 ExactRef `"skill-source-entry"`。`ignored` leftover 钉 boolean。`byteLength` / `contentHash` / `rejectionCode` extra。不解 persist。不发明 `SKILL_SOURCE_ENTRY_INVALID`。
+
+- **Surface：** `packages/sdk/src/skill/domain/source-entry.ts#validateSkillSourceEntryV1`。无 public export。
+- **输入 / 输出：** closed `{ entryRef, kind, ignored }` → frozen `{ entryRef, kind, ignored }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_SOURCE_ENTRY_INVALID` / `SKILL_SOURCE_KIND_INVALID` / `SKILL_SOURCE_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-20-036`。001-I 回归。不要冻 001 整页。
+- **版本：** `1`。byteLength 数值界 / contentHash / SkillResourceDeclaration / allowedToolRefs 数组 / persist / 独立 `{ entryRef }` / 整包喂 001-I / 标 001 ready 为 breaking。
