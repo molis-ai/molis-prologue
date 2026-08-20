@@ -23,7 +23,7 @@
 | 1SNAPSHOT | [WO-ITEM-29-001-SNAPSHOT](./work-orders/WO-ITEM-29-001-SNAPSHOT.md) | `ready` | `done` |
 | 1MUTATION | [WO-ITEM-29-001-MUTATION](./work-orders/WO-ITEM-29-001-MUTATION.md) | `ready` | `done` |
 | 1TIME | [WO-ITEM-29-001-TIME](./work-orders/WO-ITEM-29-001-TIME.md) | `ready` | `done` |
-| 1TTL | [WO-ITEM-29-001-TTL](./work-orders/WO-ITEM-29-001-TTL.md) | `ready` | `ready` |
+| 1TTL | [WO-ITEM-29-001-TTL](./work-orders/WO-ITEM-29-001-TTL.md) | `ready` | `done` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -59,4 +59,4 @@
 
 `WO-ITEM-29-001-TIME` 已 `ready / done / accepted`：Domain `validateDeliveryEnvelopeTimeV1`。闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }`。必须抽出 CORE 六键。`createdAt` leftover 钉 identity。`expiresAt` / `hopCount` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE。不发明 `DELIVERY_TIME_INVALID`。focused 12/12，001-CORE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-021` / `CTR-ITEM-29-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
 
-`WO-ITEM-29-001-TTL` 已 `ready / ready`：Domain `validateDeliveryEnvelopeTtlV1`。闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt }`。必须抽出 TIME 七键。`expiresAt` leftover 钉 identity。`hopCount` extra。不解 Date / hop 派生 / persist。不调用 CORE / ENVELOPE。不发明 `DELIVERY_TTL_INVALID`。fixture `FX-ITEM-29-022` / `CTR-ITEM-29-022`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。
+`WO-ITEM-29-001-TTL` 已 `ready / done / accepted`：Domain `validateDeliveryEnvelopeTtlV1`。闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt }`。必须抽出 TIME 七键。`expiresAt` leftover 钉 identity。`hopCount` extra。不解 Date / hop 派生 / persist。不调用 CORE / ENVELOPE。不发明 `DELIVERY_TTL_INVALID`。focused 12/12，001-TIME 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-022` / `CTR-ITEM-29-022`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready。

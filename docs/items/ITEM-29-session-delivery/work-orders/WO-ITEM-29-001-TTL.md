@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-TTL` / `CTR-ITEM-29-022` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + TIME 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeTtlV1`。**不覆盖** Date 比较 / hop 派生 / kind/body / fingerprint / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-TIME` `done/accepted`。本刀必须调用 TIME。不得把 `expiresAt` 喂给 TIME。**禁止**调用 CORE / ENVELOPE / SNAPSHOT / MUTATION / ENDPOINT |
@@ -142,10 +143,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 TIME；抽出七键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_TTL_INVALID`；不解 hop
-- [ ] legal-min 合法；extra hop/kind/root/body；missing-expires / missing-created / empty-expires 为 `DELIVERY_INVALID`
-- [ ] 不改 TIME / CORE / ENVELOPE 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 TIME；抽出七键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_TTL_INVALID`；不解 hop
+- [x] legal-min 合法；extra hop/kind/root/body；missing-expires / missing-created / empty-expires 为 `DELIVERY_INVALID`
+- [x] 不改 TIME / CORE / ENVELOPE 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
