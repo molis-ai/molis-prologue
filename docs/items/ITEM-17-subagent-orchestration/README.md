@@ -30,7 +30,7 @@
 | 1RESULT | [WO-ITEM-17-001-RESULT](./work-orders/WO-ITEM-17-001-RESULT.md) | `ready` | `done` |
 | 1COMMIT | [WO-ITEM-17-001-COMMIT](./work-orders/WO-ITEM-17-001-COMMIT.md) | `ready` | `done` |
 | 1HANDLE | [WO-ITEM-17-001-HANDLE](./work-orders/WO-ITEM-17-001-HANDLE.md) | `ready` | `done` |
-| 1TONE | [WO-ITEM-17-001-TONE](./work-orders/WO-ITEM-17-001-TONE.md) | `ready` | `ready` |
+| 1TONE | [WO-ITEM-17-001-TONE](./work-orders/WO-ITEM-17-001-TONE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -82,4 +82,4 @@
 
 `WO-ITEM-17-001-HANDLE` 已 `ready / done / accepted`：Domain `validateSubagentHandleCoreV1`。闭集 `{ childRef, childSessionRef, assignmentRef, state, replayed }`。三枚 ExactRef leftover。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。不解 persist / tag / 转移表。不调用 COMMIT / RESULT / SPAWN / CHAR。不发明 `SUBAGENT_HANDLE_INVALID`。COMMIT 合法三键对本刀非法。focused 12/12，001-COMMIT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-027` / `CTR-ITEM-17-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
 
-`WO-ITEM-17-001-TONE` 已 `ready / ready`：Domain `validateSubagentSpawnToneV1`。闭集 SPAWN 五键 + `refinement`。必须抽出 SPAWN 五键。`refinement` leftover 钉字面 `off|on`。`characterRef` / `modelResolution` extra。不解 persist / tag / 016 编排。不调用 CHAR / LINK / BUDGET。不发明 `SUBAGENT_TONE_INVALID`。SPAWN 合法五键对本刀非法。CHAR 合法六键对本刀非法。缺 `refinement` 不得退回 SPAWN。fixture `FX-ITEM-17-028` / `CTR-ITEM-17-034`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
+`WO-ITEM-17-001-TONE` 已 `ready / done / accepted`：Domain `validateSubagentSpawnToneV1`。闭集 SPAWN 五键 + `refinement`。必须抽出 SPAWN 五键。`refinement` leftover 钉字面 `off|on`。`characterRef` / `modelResolution` extra。不解 persist / tag / 016 编排。不调用 CHAR / LINK / BUDGET。不发明 `SUBAGENT_TONE_INVALID`。SPAWN 合法五键对本刀非法。CHAR 合法六键对本刀非法。缺 `refinement` 不得退回 SPAWN。focused 12/12，001-SPAWN 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-028` / `CTR-ITEM-17-034`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
