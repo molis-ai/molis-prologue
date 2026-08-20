@@ -28,9 +28,9 @@ type UiAction =
 // P1 Domain classifyUiActionKindV1({ kind })；未知字面 UI_ACTION_INVALID。不读 point/url/condition。
 
 interface UiObserveInput {
-  targetRef: ExactRef<"ui-target">;
-  kinds: readonly UiObservationKind[];
-  bounds: UiObservationBounds;
+  targetRef: ExactRef<"ui-target">; // leftover 钉三键 kind==="ui-target"；P0 Domain validateUiObserveInputV1
+  kinds: readonly UiObservationKind[]; // P0 Domain validateUiObservationKindsV1({ kinds })；本刀 observe 信封必须调用 KINDS
+  bounds: UiObservationBounds; // leftover 数值界仍开；001-OBSERVE 当 extra
   abortSignal?: AbortSignal;
 }
 
@@ -192,6 +192,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-014`。001-B 回归。后继 wait / bounds。
 - **版本：** `1`。URL 解析器 / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-015 UI-control observe 信封 domain（001-OBSERVE）
+
+`WO-ITEM-31-001-OBSERVE` 冻结 `validateUiObserveInputV1`：闭集 `{ targetRef, kinds }`。必须调用 KINDS。`targetRef` leftover 钉 `ExactRef<"ui-target">`。不解 bounds / wait / Host。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/observe-input.ts#validateUiObserveInputV1`。无 public export。
+- **输入 / 输出：** closed `{ targetRef, kinds }` → frozen `{ targetRef, kinds }`。
+- **稳定错误：** `UI_OBSERVATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-015`。KINDS 回归。后继 bounds / wait。不要冻 001 整页。
+- **版本：** `1`。bounds 数值界 / wait / persist / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

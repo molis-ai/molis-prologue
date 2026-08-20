@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionNavigateV1`。**不覆盖** URL 文法、wait timeout、bounds、001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-B` `done/accepted`。本刀必须调用 001-B。不调用 001-A / 001-C / KINDS / TEXT / KEY / POINTER |
-| 直接后继 | leftover wait timeout / modifiers / bounds / Host 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-31-001-OBSERVE`](./WO-ITEM-31-001-OBSERVE.md) 已验收 observe 信封。leftover wait timeout / modifiers / bounds / Host 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-B kind + 31-001-KEY identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

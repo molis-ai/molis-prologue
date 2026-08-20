@@ -16,6 +16,8 @@
 
 `WO-ITEM-31-001-NAVIGATE` 只证明 `UiAction` navigate 变体：必须调用 001-B。`url` leftover 钉 identity UTF-8 `1..256`。不发明 URL 解析器。pointer / extra / 空 url 为 `UI_ACTION_INVALID`。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-014`。
 
+`WO-ITEM-31-001-OBSERVE` 已验收 observe 信封：必须调用 KINDS。`targetRef` leftover 钉 `ExactRef<"ui-target">`。`bounds` extra。不解 wait。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-015`。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |
