@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateConfirmRewindInputV1`。**不覆盖** persist / Host rewind / grant 复验 / digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-PREVIEW` `done/accepted`。本刀 **禁止** 调用 PREVIEW / CREATE / 001-D / 001-C / persist / 001-K（confirm 无 sessionRef / conflictPolicy） |
-| 直接后继 | leftover persist / Host / disk capture / list / ITEM-13 per-file 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
+| 直接后继 | leftover Checkpoint snapshot 核心信封已由 [`WO-ITEM-16-001-SNAP`](./WO-ITEM-16-001-SNAP.md) 领取。leftover persist / Host / disk capture / list / ITEM-13 per-file 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` PREVIEW ExactRef leftover + revision leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

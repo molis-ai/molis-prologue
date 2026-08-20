@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateCreateCheckpointInputV1`。**不覆盖** targetRefs / persist / Host snapshot / rewind / digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-D` `done/accepted`。本刀必须调用 001-D。不得把 refs / revision / key 喂给 001-D。**禁止**调用 001-E～K |
-| 直接后继 | leftover rewind preview 输入信封已由 [`WO-ITEM-16-001-PREVIEW`](./WO-ITEM-16-001-PREVIEW.md) 领取。leftover targetRefs Opaque 数组 / persist-intent / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 标 ready |
+| 直接后继 | leftover rewind preview 输入信封已由 [`WO-ITEM-16-001-PREVIEW`](./WO-ITEM-16-001-PREVIEW.md) 领取。leftover Checkpoint snapshot 核心信封已由 [`WO-ITEM-16-001-SNAP`](./WO-ITEM-16-001-SNAP.md) 领取。leftover targetRefs Opaque 数组 / persist-intent / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 标 ready |
 | 迁移分类 | `适配复用` 001-D + ExactRef leftover + revision leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

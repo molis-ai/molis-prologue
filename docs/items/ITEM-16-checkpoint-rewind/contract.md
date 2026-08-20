@@ -218,6 +218,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-020`。001-PREVIEW 回归。不要冻 001 整页。
 - **版本：** `1`。persist / Host / leftover 钉 abortSignal / 独立 `{ proposalRef }` / 调用 PREVIEW / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-026 Checkpoint snapshot 核心信封 domain（001-SNAP）
+
+`WO-ITEM-16-001-SNAP` 冻结 `validateCheckpointSnapshotCoreV1`：闭集 `{ schemaVersion, ref, sessionRef, operationRef, rootRef, revision }`。`schemaVersion` leftover 钉数字 `1`。四枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `createdAt` extra。不解 persist / Host / digest。不调用 CREATE / 001-D / PREVIEW / CONFIRM。不发明 `CHECKPOINT_SNAPSHOT_INVALID`。CREATE 合法六键对本刀非法。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-core.ts#validateCheckpointSnapshotCoreV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen 同六键。`schemaVersion` 为 `1`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`。本切片不发 `CHECKPOINT_SNAPSHOT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-021`。001-CREATE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / Host / leftover 钉 state / createdAt / 独立 `{ ref }` / 抽出 CREATE / 调用 001-D / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -296,13 +306,13 @@ type CheckpointExclusionCode =
   | "file-too-large" | "metadata-not-captured" | "external-side-effect";
 
 interface CheckpointSnapshot {
-  schemaVersion: 1;
-  ref: ExactRef<"checkpoint">;
+  schemaVersion: 1; // leftover 钉数字 1；snapshot 核心信封 P0 Domain validateCheckpointSnapshotCoreV1：闭集恰好 { schemaVersion, ref, sessionRef, operationRef, rootRef, revision }。禁止抽出 CREATE。禁止独立 { ref }。禁止 leftover 钉 state（001-B 是转移表）
+  ref: ExactRef<"checkpoint">; // leftover 钉闭集 { kind, id, revision }；kind==="checkpoint"
   state: CheckpointState;
-  revision: number;
-  sessionRef: ExactRef<"session">;
-  operationRef: ExactRef<"operation">;
-  rootRef: ExactRef<"authorized-root">;
+  revision: number; // leftover 钉整数 1..2147483647 非 -0；不要求等于 ref.revision
+  sessionRef: ExactRef<"session">; // leftover 钉同形；kind==="session"
+  operationRef: ExactRef<"operation">; // leftover 钉同形；kind==="operation"
+  rootRef: ExactRef<"authorized-root">; // leftover 钉同形；kind==="authorized-root"
   parentCheckpointRef?: ExactRef<"checkpoint">;
   manifestFingerprint?: string;
   coveredCount: number;
