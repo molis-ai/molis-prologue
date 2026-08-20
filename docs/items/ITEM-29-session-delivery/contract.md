@@ -79,7 +79,7 @@ export type DeliveryEnvelope = DeliveryEnvelopeBase &
         readonly body?: never;
         readonly injectedItems: readonly DeliveryInjectionItem[]; // runtime validator enforces 1..64
       }
-  ); // envelope draft Domain validateDeliveryEnvelopeDraftV1：根允许 CORE 六键 + kind + body + injectedItems。必须抽出 CORE 六键调用 validateDeliveryEnvelopeCoreV1，抽出 { kind, body? injectedItems? } 调用 validateDeliveryEnvelopeShapeV1，不得把 kind/body 喂给 CORE，不得把 owner 喂给 001-A。hopCount / createdAt / context / labels extra
+  ); // envelope draft Domain validateDeliveryEnvelopeDraftV1：根允许 CORE 六键 + kind + body + injectedItems。必须抽出 CORE 六键调用 validateDeliveryEnvelopeCoreV1，抽出 { kind, body? injectedItems? } 调用 validateDeliveryEnvelopeShapeV1，不得把 kind/body 喂给 CORE，不得把 owner 喂给 001-A。hopCount / createdAt / context / labels extra。timed shape Domain validateDeliveryEnvelopeSealV1：根允许 TTL 八键 + kind + body + injectedItems。必须抽出 TTL 八键调用 validateDeliveryEnvelopeTtlV1，抽出 { kind, body? injectedItems? } 调用 validateDeliveryEnvelopeShapeV1，不得把 kind/body 喂给 TTL，不得把 TTL 八键喂给 001-A。禁止调用 ENVELOPE。hopCount / context extra
 
 export interface DeliverySnapshot {
   readonly envelope: DeliveryEnvelope; // snapshot 核心信封 P0 Domain validateDeliverySnapshotCoreV1：闭集恰好 { envelope, state, revision }。必须抽出 envelope 调用 validateDeliveryEnvelopeDraftV1，不得把 state/revision 喂给 ENVELOPE
@@ -395,6 +395,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID` 及 TIME 原样码。本切片不发 `DELIVERY_TTL_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-022`。001-TIME 回归。不要冻 001 整页。
 - **版本：** `1`。Date 比较 / hop 派生 / persist / 独立 `{ expiresAt }` / 整包喂 TIME / 调用 CORE/ENVELOPE / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-023 Delivery timed shape 信封 domain（001-SEAL）
+
+`WO-ITEM-29-001-SEAL` 冻结 `validateDeliveryEnvelopeSealV1`：根允许 TTL 八键 + `kind` + `body` + `injectedItems`。必须抽出 TTL 八键。必须抽出 `{ kind, body? injectedItems? }` 调用 001-A。`hopCount` / `context` extra。不解 Date / hop / persist。不调用 ENVELOPE / CORE / TIME。不发明 `DELIVERY_ENVELOPE_INVALID`。
+
+- **Surface：** `packages/sdk/src/delivery/domain/envelope-seal.ts#validateDeliveryEnvelopeSealV1`。无 public export。
+- **输入 / 输出：** 根允许十一键 → frozen TTL 八键 + 001-A shape。
+- **稳定错误：** `DELIVERY_INVALID` 及 TTL / 001-A 原样码。本切片不发 `DELIVERY_ENVELOPE_INVALID` / `DELIVERY_TTL_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-023`。001-TTL / 001-A 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / context / 独立 TTL wrap / 整包喂 TTL/001-A / 调用 ENVELOPE / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 

@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `validateDeliveryEnvelopeShapeV1`：kind × body/inject 形状与字节界。**不覆盖** ExactRef、hop、TTL、journal、fingerprint |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-29-001/013 字面界限 |
-| 直接后继 | leftover envelope 核心已由 [`WO-ITEM-29-001-CORE`](./WO-ITEM-29-001-CORE.md) 关闭。leftover envelope draft 已由 [`WO-ITEM-29-001-ENVELOPE`](./WO-ITEM-29-001-ENVELOPE.md) 关闭。001 整页 / hop / journal 仍 blocked。不得把 29-001 整页 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover envelope 核心已由 [`WO-ITEM-29-001-CORE`](./WO-ITEM-29-001-CORE.md) 关闭。leftover envelope draft 已由 [`WO-ITEM-29-001-ENVELOPE`](./WO-ITEM-29-001-ENVELOPE.md) 关闭。leftover timed shape 信封已由 [`WO-ITEM-29-001-SEAL`](./WO-ITEM-29-001-SEAL.md) 领取。001 整页 / hop / journal 仍 blocked。不得把 29-001 整页 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` shape 分类；vendor copy=`0` |
 
 ## 0. Blockers
