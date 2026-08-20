@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | Domain `validateArtifactSnapshotCoreV1`。**不覆盖** 转移表 / fields / persist / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-23-001-C` `done/accepted`。本刀必须调用 001-C。不调用 type registry |
-| 直接后继 | leftover 转移表 / fields schema / persist 仍开。001-A / 001-B 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-23-001-REF`](./WO-ITEM-23-001-REF.md) 领取 leftover snapshot ref 信封。leftover 转移表 / fields schema / persist 仍开。001-A / 001-B 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-C publication + ExactRef leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

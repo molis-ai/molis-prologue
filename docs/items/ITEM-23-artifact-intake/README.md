@@ -18,6 +18,7 @@
 | 2 | [WO-ITEM-23-001-B](./work-orders/WO-ITEM-23-001-B.md) | `incomplete` | `blocked` |
 | 2C | [WO-ITEM-23-001-C](./work-orders/WO-ITEM-23-001-C.md) | `ready` | `done` |
 | 2CORE | [WO-ITEM-23-001-CORE](./work-orders/WO-ITEM-23-001-CORE.md) | `ready` | `done` |
+| 2REF | [WO-ITEM-23-001-REF](./work-orders/WO-ITEM-23-001-REF.md) | `ready` | `ready` |
 | 3 | [WO-ITEM-23-002-A](./work-orders/WO-ITEM-23-002-A.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-23-002-B](./work-orders/WO-ITEM-23-002-B.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-23-003](./work-orders/WO-ITEM-23-003.md) | `incomplete` | `blocked` |
@@ -34,3 +35,5 @@
 `WO-ITEM-23-001-C` 已 `ready / done / accepted`：纯 Domain `classifyArtifactPublicationV1`（`draft|published|archived`）。focused 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-23-014`。不得把 001-A / 001-B 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-23-001-CORE` 已 `ready / done / accepted`：Domain `validateArtifactSnapshotCoreV1`。必须调用 001-C。`typeRef` leftover 钉 ExactRef artifact-type。`title` leftover 钉 identity。`fields` extra。不解 persist。focused 11/11，001-C 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-015` / `CTR-ITEM-23-014`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页标 ready。
+
+`WO-ITEM-23-001-REF` 领取 leftover **snapshot ref 信封 Domain**：`validateArtifactSnapshotRefV1`。闭集 `{ typeRef, title, publication, ref }`。必须调用 CORE。`ref` leftover 钉 ExactRef `"artifact"`。`fields` / `contentRef` extra。不解转移 / persist / owner。不发明 `ARTIFACT_REF_INVALID`。fixture `FX-ITEM-23-016` / `CTR-ITEM-23-015`。不得把 001-A / 001-B 整页或 20-001 / 22-001-A / 28-001 / 31-001 标 ready。

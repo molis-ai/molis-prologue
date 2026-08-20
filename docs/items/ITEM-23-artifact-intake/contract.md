@@ -8,7 +8,7 @@ Contract version: 1.1.0-rc.1。公开 surface 位于 `@prologue/sdk/artifact`。
 
 ```ts
 type ArtifactSnapshot = {
-  ref: ExactRef<"artifact">;
+  ref: ExactRef<"artifact">; // leftover 钉闭集 { kind, id, revision }；kind==="artifact"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；snapshot ref 信封 P0 Domain validateArtifactSnapshotRefV1。必须从四键根抽出 CORE 三键调用 validateArtifactSnapshotCoreV1，不得把 ref 喂给 CORE
   owner: OwnerScope;
   typeRef: ExactRef<"artifact-type">;
   title: string;
@@ -126,6 +126,16 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-015`。001-C 回归。不要冻 001-A 整页。
 - **版本：** `1`。转移表 / fields / persist / 标 001-A ready 为 breaking。
+
+### CTR-ITEM-23-015 Artifact snapshot ref 信封 domain（001-REF）
+
+`WO-ITEM-23-001-REF` 领取 leftover `validateArtifactSnapshotRefV1`：闭集 `{ typeRef, title, publication, ref }`。必须调用 CORE。`ref` leftover 钉 ExactRef `"artifact"`。不解 fields / persist / owner / contentRef。不发明 `ARTIFACT_REF_INVALID`。
+
+- **Surface：** `packages/sdk/src/artifact/domain/snapshot-ref.ts#validateArtifactSnapshotRefV1`。无 public export。
+- **输入 / 输出：** closed `{ typeRef, title, publication, ref }` → frozen `{ typeRef, title, publication, ref }`。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_REF_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-23-016`。001-CORE 回归。不要冻 001-A 整页。
+- **版本：** `1`。转移表 / fields / persist / 独立 `{ ref }` / 标 001-A ready 为 breaking。
 
 ## Contract assurance catalog
 
