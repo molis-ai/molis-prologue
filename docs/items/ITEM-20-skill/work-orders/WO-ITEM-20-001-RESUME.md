@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateFiniteSkillResumeInputV1`。**不覆盖** abortSignal / persist / timeout 数值界 / digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-FETCH` `done/accepted`。本刀 **禁止** 调用 FETCH / EXACT / RESOLVE / PACK / META（resume 无 `exactCommit`/`packSourceRef`） |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度 / commitHash digest 公式仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready |
+| 直接后继 | leftover Skill intent 核心信封已由 [`WO-ITEM-20-001-INTENT`](./WO-ITEM-20-001-INTENT.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度 / commitHash digest 公式仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + revision leftover + identity leftover（COMMIT / UPDATE 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

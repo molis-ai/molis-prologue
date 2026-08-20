@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifySkillIntentStateV1`：闭集 `{ state }`。**不覆盖** prepare/accept/reject/expire 转移、fingerprint |
 | 已完成前置 | `WO-ITEM-20-001-A`～`001-G` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
+| 直接后继 | leftover Skill intent 核心信封已由 [`WO-ITEM-20-001-INTENT`](./WO-ITEM-20-001-INTENT.md) 领取（**禁止**调用本页：SkillIntent 无 `state`）。001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
 | 迁移分类 | `全新实现` intent state 分类；vendor copy=`0` |
 
 ## 0. Blockers

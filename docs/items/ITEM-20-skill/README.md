@@ -53,6 +53,7 @@
 | 1EXACT | [WO-ITEM-20-001-EXACT](./work-orders/WO-ITEM-20-001-EXACT.md) | `ready` | `done` |
 | 1FETCH | [WO-ITEM-20-001-FETCH](./work-orders/WO-ITEM-20-001-FETCH.md) | `ready` | `done` |
 | 1RESUME | [WO-ITEM-20-001-RESUME](./work-orders/WO-ITEM-20-001-RESUME.md) | `ready` | `done` |
+| 1INTENT | [WO-ITEM-20-001-INTENT](./work-orders/WO-ITEM-20-001-INTENT.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -145,3 +146,5 @@
 `WO-ITEM-20-001-FETCH` 已 `ready / done / accepted`：Domain `validateSkillPackFetchInputV1`。闭集 `{ exactCommit, deadlineAt, idempotencyKey }`。必须抽出 nested `exactCommit` 调用 EXACT。`deadlineAt` leftover 钉 identity。`idempotencyKey` leftover 钉 identity。`expectedDigest` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。focused 12/12，001-EXACT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-048` / `CTR-ITEM-20-050`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready。
 
 `WO-ITEM-20-001-RESUME` 已 `ready / done / accepted`：Domain `validateFiniteSkillResumeInputV1`。闭集 `{ runRef, expectedRevision, idempotencyKey }`。`runRef` leftover 钉 ExactRef `"finite-skill-run"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 persist / timeout / digest。不调用 FETCH / EXACT / PACK。不发明 `SKILL_RESUME_INVALID` / `prologue.skill.input.v1`。focused 12/12，001-FETCH 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-049` / `CTR-ITEM-20-051`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 标 ready。
+
+`WO-ITEM-20-001-INTENT` 已 `ready / ready`：Domain `validateSkillIntentCoreV1`。闭集 `{ ref, skillRef, expiresAt }`。`ref` leftover 钉 ExactRef `"skill-intent"`。`skillRef` leftover 钉 ExactRef `"skill"`。`expiresAt` leftover 钉 identity。`runRef` / hashes extra。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。缺 `expiresAt` 不得退回两键。fixture `FX-ITEM-20-050` / `CTR-ITEM-20-052`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 / 16-001 标 ready。

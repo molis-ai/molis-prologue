@@ -45,15 +45,15 @@ type SkillResourceDeclaration = {
 };
 
 type SkillIntent = {
-  ref: ExactRef<"skill-intent">;
-  skillRef: ExactRef<"skill">;
-  runRef?: ExactRef<"agent-run">;
-  turnRef?: ExactRef<"turn">;
-  ownerFingerprint: string;
-  argsHash: string;
-  contentHash: string;
-  effectivePermissionHash: string;
-  expiresAt: string;
+  ref: ExactRef<"skill-intent">; // leftover 钉闭集 { kind, id, revision }；kind==="skill-intent"；intent 核心信封 P0 Domain validateSkillIntentCoreV1：闭集恰好 { ref, skillRef, expiresAt }。不得调用 RESUME / 001-H。禁止独立 { ref }。禁止两键 { ref, skillRef }
+  skillRef: ExactRef<"skill">; // leftover 钉同形；kind==="skill"
+  runRef?: ExactRef<"agent-run">; // 001-INTENT extra
+  turnRef?: ExactRef<"turn">; // 001-INTENT extra
+  ownerFingerprint: string; // 001-INTENT extra；公式未钉，禁止 leftover 钉 hash identity
+  argsHash: string; // 001-INTENT extra
+  contentHash: string; // 001-INTENT extra
+  effectivePermissionHash: string; // 001-INTENT extra
+  expiresAt: string; // leftover 钉 identity UTF-8 1..256；不是 Date
 };
 ~~~
 
@@ -883,3 +883,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_RESUME_INVALID` / `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-049`。001-FETCH 回归。不要冻 001 整页。
 - **版本：** `1`。persist / timeout / digest / 独立 `{ runRef }` / 调用 FETCH / leftover 钉 hashes identity / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-052 Skill intent 核心信封 domain（001-INTENT）
+
+`WO-ITEM-20-001-INTENT` 冻结 `validateSkillIntentCoreV1`：闭集 `{ ref, skillRef, expiresAt }`。`ref` leftover 钉 ExactRef `"skill-intent"`。`skillRef` leftover 钉 ExactRef `"skill"`。`expiresAt` leftover 钉 identity。`runRef` / hashes extra。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。缺 `expiresAt` 不得退回两键。
+
+- **Surface：** `packages/sdk/src/skill/domain/intent-core.ts#validateSkillIntentCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_INTENT_INVALID` / `SKILL_INTENT_EXPIRED` / `SKILL_RESUME_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-050`。001-RESUME 回归。不要冻 001 整页。
+- **版本：** `1`。digest / persist / Date / leftover 钉 hashes identity / 独立 `{ ref }` / 两键 `{ ref, skillRef }` / 调用 RESUME/001-H / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
