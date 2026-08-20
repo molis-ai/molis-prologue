@@ -24,7 +24,7 @@
 
 `WO-ITEM-17-001-CHAR` 已验收 spawn characterRef 信封：闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键。不得把 `characterRef` 喂给 SPAWN。SPAWN 合法五键缺 `characterRef` 为 `SUBAGENT_ASSIGNMENT_INVALID`。本刀合法六键对 SPAWN 非法。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-024`。
 
-`WO-ITEM-17-001-RESULT` 设计闭合 result envelope 核心信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome }`。必须抽出 `{ outcome }` 调用 001-F。不得把 refs / schemaVersion 喂给 001-F。001-F 合法 `{ outcome }` 对本刀非法。本刀合法四键对 001-F 非法。`schemaVersion` leftover 钉数字 `1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`assignmentRef` leftover 钉 ExactRef `"task-assignment"`。`evidenceRefs` / `resourceRefs` / `usage` extra。不解 persist / tag / 数组界。不调用 SPAWN / CHAR / LINK / BUDGET。不发明 `SUBAGENT_RESULT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-025`。
+`WO-ITEM-17-001-RESULT` 已验收 result envelope 核心信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome }`。必须抽出 `{ outcome }` 调用 001-F。不得把 refs / schemaVersion 喂给 001-F。001-F 合法 `{ outcome }` 对本刀非法。本刀合法四键对 001-F 非法。`schemaVersion` leftover 钉数字 `1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`assignmentRef` leftover 钉 ExactRef `"task-assignment"`。`evidenceRefs` / `resourceRefs` / `usage` extra。不解 persist / tag / 数组界。不调用 SPAWN / CHAR / LINK / BUDGET。不发明 `SUBAGENT_RESULT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-025`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
