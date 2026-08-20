@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-31` / `ACT-ITEM-31-001` 切片 `31-001-SIGHT` / `CTR-ITEM-31-024` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + VIEW 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiObservationReceiptCoreV1`。**不覆盖** fingerprint digest / resourceRefs 数组 / wait / bounds / Host / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-VIEW` `done/accepted`。本刀 **禁止** 调用 VIEW / EFFECT / RECEIPT / OBSERVE（observation receipt 不是 action receipt） |
@@ -149,14 +150,12 @@ git diff --check -- packages/sdk/src/ui-control/domain/observation-receipt.ts pa
 node scripts/check-architecture.mjs --verify-only
 ```
 
-Wait I used vitest.globals instead of vitest/globals in the tsc command - need to fix to `--types node,vitest/globals` like all others.
-
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 VIEW / EFFECT / digest；不发明 `UI_SIGHT_INVALID`；不解 fingerprint / resourceRefs / wait
-- [ ] legal-min 合法；extra hash/refs/root；missing-ref / trusted-false / wrong-kind / zero-revision 为 `UI_ACTION_INVALID`
-- [ ] 不改 VIEW / EFFECT / RECEIPT 产品；31-001 / 20-001 / 22-001-A / 29-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 VIEW / EFFECT / digest；不发明 `UI_SIGHT_INVALID`；不解 fingerprint / resourceRefs / wait
+- [x] legal-min 合法；extra hash/refs/root；missing-ref / trusted-false / wrong-kind / zero-revision 为 `UI_ACTION_INVALID`
+- [x] 不改 VIEW / EFFECT / RECEIPT 产品；31-001 / 20-001 / 22-001-A / 29-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-31-024",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "ref": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "targetKind": "browser",
+        "targetRevision": 1,
+        "capturedAt": "captured.1",
+        "safeSummary": "obs.1",
+        "untrusted": true,
+        "redactionReceiptRef": { "kind": "redaction-receipt", "id": "redact.1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok",
+        "observationId": "ui.obs.1",
+        "targetId": "ui.target.1",
+        "targetKind": "browser",
+        "targetRevision": 1,
+        "capturedAt": "captured.1",
+        "safeSummary": "obs.1",
+        "redactionId": "redact.1"
+      }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "ref": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "targetKind": "browser",
+        "targetRevision": 1,
+        "capturedAt": "captured.1",
+        "safeSummary": "obs.1",
+        "untrusted": true,
+        "redactionReceiptRef": { "kind": "redaction-receipt", "id": "redact.1", "revision": 1 },
+        "fingerprint": "fp.1"
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-refs",
+      "input": {
+        "ref": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "targetKind": "browser",
+        "targetRevision": 1,
+        "capturedAt": "captured.1",
+        "safeSummary": "obs.1",
+        "untrusted": true,
+        "redactionReceiptRef": { "kind": "redaction-receipt", "id": "redact.1", "revision": 1 },
+        "resourceRefs": []
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "missing-ref",
+      "input": {
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "targetKind": "browser",
+        "targetRevision": 1,
+        "capturedAt": "captured.1",
+        "safeSummary": "obs.1",
+        "untrusted": true,
+        "redactionReceiptRef": { "kind": "redaction-receipt", "id": "redact.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "trusted-false",
+      "input": {
+        "ref": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "targetKind": "browser",
+        "targetRevision": 1,
+        "capturedAt": "captured.1",
+        "safeSummary": "obs.1",
+        "untrusted": false,
+        "redactionReceiptRef": { "kind": "redaction-receipt", "id": "redact.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "ref": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "targetKind": "mobile",
+        "targetRevision": 1,
+        "capturedAt": "captured.1",
+        "safeSummary": "obs.1",
+        "untrusted": true,
+        "redactionReceiptRef": { "kind": "redaction-receipt", "id": "redact.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "ref": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "targetKind": "browser",
+        "targetRevision": 1,
+        "capturedAt": "captured.1",
+        "safeSummary": "obs.1",
+        "untrusted": true,
+        "redactionReceiptRef": { "kind": "redaction-receipt", "id": "redact.1", "revision": 1 },
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "zero-revision",
+      "input": {
+        "ref": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "targetKind": "browser",
+        "targetRevision": 0,
+        "capturedAt": "captured.1",
+        "safeSummary": "obs.1",
+        "untrusted": true,
+        "redactionReceiptRef": { "kind": "redaction-receipt", "id": "redact.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    }
+  ]
+}
