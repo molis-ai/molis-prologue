@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-023",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-inline",
+      "input": {
+        "execution": {
+          "kind": "INLINE",
+          "contentRef": { "kind": "result-resource", "id": "res.skill.1", "revision": 1 }
+        }
+      },
+      "expected": { "status": "ok", "kind": "INLINE" }
+    },
+    {
+      "id": "legal-fork",
+      "input": {
+        "execution": {
+          "kind": "FORK",
+          "contentRef": { "kind": "result-resource", "id": "res.skill.1", "revision": 1 }
+        }
+      },
+      "expected": { "status": "ok", "kind": "FORK" }
+    },
+    {
+      "id": "finite-kind",
+      "input": {
+        "execution": {
+          "kind": "finite",
+          "contentRef": { "kind": "result-resource", "id": "res.skill.1", "revision": 1 }
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-steps",
+      "input": {
+        "execution": {
+          "kind": "INLINE",
+          "contentRef": { "kind": "result-resource", "id": "res.skill.1", "revision": 1 },
+          "steps": []
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-ref",
+      "input": {
+        "execution": { "kind": "INLINE" }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "bad-kind",
+      "input": {
+        "execution": {
+          "kind": "INLINE",
+          "contentRef": { "kind": "skill", "id": "res.skill.1", "revision": 1 }
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}

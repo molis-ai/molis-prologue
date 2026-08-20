@@ -613,3 +613,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-022`。后继 001 register / source。
 - **版本：** `1`。source I/O/git pack/001 整页进入本切片为 breaking。
+
+## CTR-ITEM-20-025 Skill INLINE/FORK content domain（001-INLINE）
+
+`WO-ITEM-20-001-INLINE` 冻结 `validateSkillInlineForkContentV1`：闭集 `{ execution:{ kind, contentRef } }`。必须调用 001-B。`contentRef` leftover 钉 `ExactRef<"result-resource">`。`finite` 非法。不读正文。不 persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/inline-fork-content.ts#validateSkillInlineForkContentV1`。无 public export。
+- **输入 / 输出：** closed `{ execution }` → frozen `{ kind:"INLINE"|"FORK", contentRef }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-023`。001-B 回归。不要冻 001 整页。
+- **版本：** `1`。DAG / 正文 / persist / 标 001 ready 为 breaking。

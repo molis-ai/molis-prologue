@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifySkillExecutionKindV1`：闭集 `{ kind }`。**不覆盖** steps/DAG、limits、contentRef、fingerprint |
 | 已完成前置 | `WO-ITEM-20-001-A` `done/accepted`。本刀不调用它 |
-| 直接后继 | 001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
+| 直接后继 | [`WO-ITEM-20-001-INLINE`](./WO-ITEM-20-001-INLINE.md) 领取 INLINE/FORK content。001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
 | 迁移分类 | `全新实现` kind 分类；vendor copy=`0` |
 
 ## 0. Blockers
