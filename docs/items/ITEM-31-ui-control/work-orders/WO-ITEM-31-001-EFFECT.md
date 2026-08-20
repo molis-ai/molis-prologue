@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-31` / `ACT-ITEM-31-001` 切片 `31-001-EFFECT` / `CTR-ITEM-31-022` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + RECEIPT 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionReceiptEffectV1`。**不覆盖** resultingObservationRef / wait / bounds / Host / persist / grant 复验 / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-RECEIPT` `done/accepted`。本刀必须调用 RECEIPT。不得把 `effectReceiptRef` 喂给 RECEIPT。**禁止**调用 COMMIT / PREPARE / ACTION / INTENT / EXPIRE / OBSERVE |
@@ -143,10 +144,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 RECEIPT；抽出子集，不整包喂；不 persist / digest / Date；不发明 `UI_EFFECT_INVALID`；缺 effectReceiptRef 不得退回 RECEIPT；不解 wait
-- [ ] legal-min 合法；extra observe/fingerprint/root；missing-effect / missing-ref / wrong-kind / empty-summary 为 `UI_ACTION_INVALID`
-- [ ] 不改 RECEIPT / COMMIT / INTENT / EXPIRE 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 RECEIPT；抽出子集，不整包喂；不 persist / digest / Date；不发明 `UI_EFFECT_INVALID`；缺 effectReceiptRef 不得退回 RECEIPT；不解 wait
+- [x] legal-min 合法；extra observe/fingerprint/root；missing-effect / missing-ref / wrong-kind / empty-summary 为 `UI_ACTION_INVALID`
+- [x] 不改 RECEIPT / COMMIT / INTENT / EXPIRE 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

@@ -30,7 +30,7 @@
 
 `WO-ITEM-31-001-EXPIRE` 已验收 action intent 过期串信封：闭集 `{ ref, effectClass, permissionInputRef, expiresAt }`。必须抽出 INTENT 三键。不得把 `expiresAt` 喂给 INTENT。INTENT 合法三键缺 `expiresAt` 为 `UI_ACTION_INVALID`。`expiresAt` leftover 钉 identity。`fingerprint` / `preview` extra。不解 Date / wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_EXPIRY_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-021`。
 
-`WO-ITEM-31-001-EFFECT` 设计闭合 action receipt effectReceiptRef 信封：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef }`。必须抽出 RECEIPT 六键。不得把 `effectReceiptRef` 喂给 RECEIPT。RECEIPT 合法六键缺 `effectReceiptRef` 为 `UI_ACTION_INVALID`。`effectReceiptRef` leftover 钉 ExactRef `"effect-receipt"`。`resultingObservationRef` extra。不解 wait / persist。不调用 COMMIT / INTENT。不发明 `UI_EFFECT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-022`。
+`WO-ITEM-31-001-EFFECT` 已验收 action receipt effectReceiptRef 信封：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef }`。必须抽出 RECEIPT 六键。不得把 `effectReceiptRef` 喂给 RECEIPT。RECEIPT 合法六键缺 `effectReceiptRef` 为 `UI_ACTION_INVALID`。`effectReceiptRef` leftover 钉 ExactRef `"effect-receipt"`。`resultingObservationRef` extra。不解 wait / persist。不调用 COMMIT / INTENT。不发明 `UI_EFFECT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-022`。
 
 ## 1. 行为矩阵
 
