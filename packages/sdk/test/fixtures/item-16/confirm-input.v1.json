@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-020",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "proposalRef": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "expectedRevision": 1,
+        "authorizationGrantRef": { "kind": "authorization-grant", "id": "grant.1", "revision": 1 },
+        "idempotencyKey": "rw.confirm.1"
+      },
+      "expected": {
+        "status": "ok",
+        "proposalId": "prop.1",
+        "grantId": "grant.1",
+        "expectedRevision": 1,
+        "idempotencyKey": "rw.confirm.1"
+      }
+    },
+    {
+      "id": "extra-abort",
+      "input": {
+        "proposalRef": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "expectedRevision": 1,
+        "authorizationGrantRef": { "kind": "authorization-grant", "id": "grant.1", "revision": 1 },
+        "idempotencyKey": "rw.confirm.1",
+        "abortSignal": true
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "proposalRef": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "expectedRevision": 1,
+        "authorizationGrantRef": { "kind": "authorization-grant", "id": "grant.1", "revision": 1 },
+        "idempotencyKey": "rw.confirm.1",
+        "fingerprint": "fp.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "missing-proposal",
+      "input": {
+        "expectedRevision": 1,
+        "authorizationGrantRef": { "kind": "authorization-grant", "id": "grant.1", "revision": 1 },
+        "idempotencyKey": "rw.confirm.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "missing-grant",
+      "input": {
+        "proposalRef": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "rw.confirm.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "proposalRef": { "kind": "checkpoint", "id": "prop.1", "revision": 1 },
+        "expectedRevision": 1,
+        "authorizationGrantRef": { "kind": "authorization-grant", "id": "grant.1", "revision": 1 },
+        "idempotencyKey": "rw.confirm.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "proposalRef": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "expectedRevision": 1,
+        "authorizationGrantRef": { "kind": "authorization-grant", "id": "grant.1", "revision": 1 },
+        "idempotencyKey": "rw.confirm.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "zero-revision",
+      "input": {
+        "proposalRef": { "kind": "rewind-proposal", "id": "prop.1", "revision": 1 },
+        "expectedRevision": 0,
+        "authorizationGrantRef": { "kind": "authorization-grant", "id": "grant.1", "revision": 1 },
+        "idempotencyKey": "rw.confirm.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    }
+  ]
+}

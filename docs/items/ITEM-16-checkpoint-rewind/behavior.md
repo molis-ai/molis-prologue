@@ -26,7 +26,7 @@
 
 `WO-ITEM-16-001-PREVIEW` 已验收 rewind preview 输入信封：闭集 `{ sessionRef, targetCheckpointRef, expectedSessionRevision, conflictPolicy, idempotencyKey }`。两枚 ExactRef leftover。`expectedSessionRevision` leftover 钉正整数非 `-0`。`conflictPolicy` leftover 钉字面 `"fail"`。`idempotencyKey` leftover 钉 identity。CREATE 合法六键对本刀非法。本刀合法五键对 CREATE 非法。不解 persist / Host / digest。不调用 CREATE / 001-D。不发明 `REWIND_PREVIEW_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-019`。
 
-`WO-ITEM-16-001-CONFIRM` 设计闭合 rewind confirm 输入信封：闭集 `{ proposalRef, expectedRevision, authorizationGrantRef, idempotencyKey }`。两枚 ExactRef leftover。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。PREVIEW 合法五键对本刀非法。本刀合法四键对 PREVIEW 非法。不解 persist / Host / digest。不调用 PREVIEW / CREATE。不发明 `REWIND_CONFIRM_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-020`。
+`WO-ITEM-16-001-CONFIRM` 已验收 rewind confirm 输入信封：闭集 `{ proposalRef, expectedRevision, authorizationGrantRef, idempotencyKey }`。两枚 ExactRef leftover。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。PREVIEW 合法五键对本刀非法。本刀合法四键对 PREVIEW 非法。不解 persist / Host / digest。不调用 PREVIEW / CREATE。不发明 `REWIND_CONFIRM_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-020`。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 

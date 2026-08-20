@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-CONFIRM` / `CTR-ITEM-16-025` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + PREVIEW 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateConfirmRewindInputV1`。**不覆盖** persist / Host rewind / grant 复验 / digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-PREVIEW` `done/accepted`。本刀 **禁止** 调用 PREVIEW / CREATE / 001-D / 001-C / persist / 001-K（confirm 无 sessionRef / conflictPolicy） |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 PREVIEW / CREATE / persist / digest；不发明 `REWIND_CONFIRM_INVALID`；不解 Host rewind
-- [ ] legal-min 合法；extra abort/hash/root；missing-proposal / missing-grant / wrong-kind / zero-revision 为 `REWIND_INPUT_INVALID`
-- [ ] 不改 PREVIEW / CREATE / 001-D 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 PREVIEW / CREATE / persist / digest；不发明 `REWIND_CONFIRM_INVALID`；不解 Host rewind
+- [x] legal-min 合法；extra abort/hash/root；missing-proposal / missing-grant / wrong-kind / zero-revision 为 `REWIND_INPUT_INVALID`
+- [x] 不改 PREVIEW / CREATE / 001-D 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

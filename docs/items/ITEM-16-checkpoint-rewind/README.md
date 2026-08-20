@@ -28,7 +28,7 @@
 | 1K | [WO-ITEM-16-001-K](./work-orders/WO-ITEM-16-001-K.md) | `ready` | `done` |
 | 1CREATE | [WO-ITEM-16-001-CREATE](./work-orders/WO-ITEM-16-001-CREATE.md) | `ready` | `done` |
 | 1PREVIEW | [WO-ITEM-16-001-PREVIEW](./work-orders/WO-ITEM-16-001-PREVIEW.md) | `ready` | `done` |
-| 1CONFIRM | [WO-ITEM-16-001-CONFIRM](./work-orders/WO-ITEM-16-001-CONFIRM.md) | `ready` | `ready` |
+| 1CONFIRM | [WO-ITEM-16-001-CONFIRM](./work-orders/WO-ITEM-16-001-CONFIRM.md) | `ready` | `done` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -69,4 +69,4 @@
 
 `WO-ITEM-16-001-PREVIEW` 已 `ready / done / accepted`：Domain `validatePreviewRewindInputV1`。闭集 `{ sessionRef, targetCheckpointRef, expectedSessionRevision, conflictPolicy, idempotencyKey }`。`sessionRef` leftover 钉 ExactRef `"session"`。`targetCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`expectedSessionRevision` leftover 钉正整数非 `-0`。`conflictPolicy` leftover 钉字面 `"fail"`。`idempotencyKey` leftover 钉 identity。不解 persist / Host / digest。不调用 CREATE / 001-D。不发明 `REWIND_PREVIEW_INVALID`。focused 12/12，001-CREATE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-019` / `CTR-ITEM-16-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 标 ready。
 
-`WO-ITEM-16-001-CONFIRM` 已 `ready / ready`：Domain `validateConfirmRewindInputV1`。闭集 `{ proposalRef, expectedRevision, authorizationGrantRef, idempotencyKey }`。`proposalRef` leftover 钉 ExactRef `"rewind-proposal"`。`authorizationGrantRef` leftover 钉 ExactRef `"authorization-grant"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 persist / Host / digest。不调用 PREVIEW / CREATE。不发明 `REWIND_CONFIRM_INVALID`。fixture `FX-ITEM-16-020` / `CTR-ITEM-16-025`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
+`WO-ITEM-16-001-CONFIRM` 已 `ready / done / accepted`：Domain `validateConfirmRewindInputV1`。闭集 `{ proposalRef, expectedRevision, authorizationGrantRef, idempotencyKey }`。`proposalRef` leftover 钉 ExactRef `"rewind-proposal"`。`authorizationGrantRef` leftover 钉 ExactRef `"authorization-grant"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 persist / Host / digest。不调用 PREVIEW / CREATE。不发明 `REWIND_CONFIRM_INVALID`。focused 12/12，001-PREVIEW 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-020` / `CTR-ITEM-16-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
