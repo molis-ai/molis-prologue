@@ -28,7 +28,7 @@ type ArtifactMutationIntent = {
   mutationHash: string; // 001-INTENT extra；公式未钉，禁止发明 digest
   previewRef: ResultResourceRef; // 001-INTENT extra；ResultResourceRef 键未钉
   policyRevision: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 number。policyRevision 信封 P0 Domain validateArtifactMutationIntentPolicyV1。必须从四键根抽出 INTENT 三键调用 validateArtifactMutationIntentCoreV1，不得把 policyRevision 喂给 INTENT
-  expiresAt: string; // 001-INTENT extra；无 Date
+  expiresAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。mutation intent expiresAt 信封 P0 Domain validateArtifactMutationIntentExpiryV1：闭集恰好 { ref, artifactRef, expectedRevision, policyRevision, expiresAt }。必须抽出 POLICY 四键调用 validateArtifactMutationIntentPolicyV1，不得把 expiresAt 喂给 POLICY。不解 Date 先后比较，不发明 ARTIFACT_INTENT_EXPIRED
 };
 ```
 
@@ -176,6 +176,16 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_STAMP_INVALID` / `ARTIFACT_OWNER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-020`。001-OWNER 回归。不要冻 001-A 整页。
 - **版本：** `1`。Date 解析 / fields / persist / 独立 `{ createdAt }` / 整包喂 OWNER / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-23-020 Artifact mutation intent expiresAt 信封 domain（001-EXPIRE）
+
+`WO-ITEM-23-001-EXPIRE` 冻结 `validateArtifactMutationIntentExpiryV1`：闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt }`。必须抽出 POLICY 四键。`expiresAt` leftover 钉 identity。`mutationHash` / `previewRef` extra。不解 Date / persist。不调用 INTENT / OWNER / STAMP。不发明 `ARTIFACT_INTENT_EXPIRED`。
+
+- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-expiry.ts#validateArtifactMutationIntentExpiryV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen 同五键。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 POLICY 原样码。本切片不发 `ARTIFACT_INTENT_EXPIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-23-021`。001-POLICY 回归。不要冻 001-A 整页。
+- **版本：** `1`。Date 比较 / mutationHash / persist / 独立 `{ expiresAt }` / 整包喂 POLICY / 调用 INTENT / 标 001-A ready 为 breaking。
 
 ## Contract assurance catalog
 
