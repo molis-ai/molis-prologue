@@ -47,7 +47,7 @@ type SkillResourceDeclaration = {
 type SkillIntent = {
   ref: ExactRef<"skill-intent">; // leftover 钉闭集 { kind, id, revision }；kind==="skill-intent"；intent 核心信封 P0 Domain validateSkillIntentCoreV1：闭集恰好 { ref, skillRef, expiresAt }。不得调用 RESUME / 001-H。禁止独立 { ref }。禁止两键 { ref, skillRef }
   skillRef: ExactRef<"skill">; // leftover 钉同形；kind==="skill"
-  runRef?: ExactRef<"agent-run">; // 001-INTENT extra
+  runRef?: ExactRef<"agent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-run"；intent run 信封 P0 Domain validateSkillIntentRunV1：闭集恰好 INTENT 三键 + runRef。必须抽出 INTENT 三键。不得把 runRef 喂给 INTENT。禁止独立 { runRef }。缺 runRef 不得退回 INTENT
   turnRef?: ExactRef<"turn">; // 001-INTENT extra
   ownerFingerprint: string; // 001-INTENT extra；公式未钉，禁止 leftover 钉 hash identity
   argsHash: string; // 001-INTENT extra
@@ -893,3 +893,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。本切片不发 `SKILL_INTENT_INVALID` / `SKILL_INTENT_EXPIRED` / `SKILL_RESUME_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-050`。001-RESUME 回归。不要冻 001 整页。
 - **版本：** `1`。digest / persist / Date / leftover 钉 hashes identity / 独立 `{ ref }` / 两键 `{ ref, skillRef }` / 调用 RESUME/001-H / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-053 Skill intent runRef 信封 domain（001-RUN）
+
+`WO-ITEM-20-001-RUN` 冻结 `validateSkillIntentRunV1`：闭集 INTENT 三键 + `runRef`。必须抽出 INTENT 三键调用 `validateSkillIntentCoreV1`。`runRef` leftover 钉 ExactRef `"agent-run"`。`turnRef` / hashes extra。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。缺 `runRef` 不得退回 INTENT。
+
+- **Surface：** `packages/sdk/src/skill/domain/intent-run.ts#validateSkillIntentRunV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen `{ ref, skillRef, expiresAt, runRef }`。前三键为 INTENT frozen 成功值。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 INTENT 原样码。本切片不发 `SKILL_INTENT_INVALID` / `SKILL_INTENT_EXPIRED`。
+- **Mock / 消费方：** focused `FX-ITEM-20-051`。001-INTENT 回归。不要冻 001 整页。
+- **版本：** `1`。digest / persist / Date / leftover 钉 hashes identity / 独立 `{ runRef }` / 整包喂 INTENT / 缺 runRef 退回 INTENT / 调用 RESUME/001-H / `prologue.skill.input.v1` / 标 001 ready 为 breaking。

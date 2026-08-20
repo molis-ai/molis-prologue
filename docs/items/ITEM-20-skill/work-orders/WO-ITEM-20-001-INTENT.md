@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillIntentCoreV1`。**不覆盖** hash digest / runRef / persist / Date / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-RESUME` `done/accepted`。本刀 **禁止** 调用 RESUME / FETCH / EXACT / PACK / 001-H / 001-G（intent 无 runRef / state） |
-| 直接后继 | leftover runRef/turnRef ExactRef / persist-intent / timeout 数值界 / hashes digest 公式仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 16-001 标 ready |
+| 直接后继 | leftover Skill intent runRef 信封已由 [`WO-ITEM-20-001-RUN`](./WO-ITEM-20-001-RUN.md) 领取。leftover turnRef ExactRef / persist-intent / timeout 数值界 / hashes digest 公式仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` TICKET 三键 leftover + ExactRef leftover + 时间串 identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

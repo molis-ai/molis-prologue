@@ -82,6 +82,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-INTENT` 已验收 Skill intent 核心信封：闭集 `{ ref, skillRef, expiresAt }`。`ref` leftover 钉 ExactRef `"skill-intent"`。`skillRef` leftover 钉 ExactRef `"skill"`。`expiresAt` leftover 钉 identity。`runRef` / hashes extra。RESUME 合法三键对本刀非法。本刀合法三键对 RESUME 非法。001-H 合法 `{ state }` 对本刀非法。缺 `expiresAt` 不得退回两键。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-050`。
 
+`WO-ITEM-20-001-RUN` 设计闭合 Skill intent runRef 信封：闭集 INTENT 三键 + `runRef`。必须抽出 INTENT 三键。不得把 `runRef` 喂给 INTENT。INTENT 合法三键缺 `runRef` 为 `SKILL_INVALID_MANIFEST`。本刀合法四键对 INTENT 非法。`runRef` leftover 钉 ExactRef `"agent-run"`。`turnRef` / hashes extra。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-051`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest
