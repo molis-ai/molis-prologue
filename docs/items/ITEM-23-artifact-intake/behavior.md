@@ -18,7 +18,7 @@ Artifact publication 为 `draft → published → archived`，只能由明确 mu
 
 `WO-ITEM-23-001-STAMP` 已验收 snapshot 时间戳信封：闭集 `{ typeRef, title, publication, ref, owner, createdAt, updatedAt }`。必须抽出 OWNER 五键。`createdAt` / `updatedAt` leftover 钉 identity。`fields` / `contentRef` extra。不解 Date / persist。不调用 REF / CORE。不发明 `ARTIFACT_STAMP_INVALID`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-020`。
 
-`WO-ITEM-23-001-EXPIRE` 只证明 mutation intent expiresAt 信封：闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt }`。必须抽出 POLICY 四键。不得把 `expiresAt` 喂给 POLICY。POLICY 合法四键缺 `expiresAt` 为 `ARTIFACT_SCHEMA_INVALID`。`expiresAt` leftover 钉 identity。`mutationHash` / `previewRef` extra。不解 Date / digest / persist。不调用 INTENT / OWNER / STAMP。不发明 `ARTIFACT_INTENT_EXPIRED`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-021`。
+`WO-ITEM-23-001-EXPIRE` 已验收 mutation intent expiresAt 信封：闭集 `{ ref, artifactRef, expectedRevision, policyRevision, expiresAt }`。必须抽出 POLICY 四键。不得把 `expiresAt` 喂给 POLICY。POLICY 合法四键缺 `expiresAt` 为 `ARTIFACT_SCHEMA_INVALID`。`expiresAt` leftover 钉 identity。`mutationHash` / `previewRef` extra。不解 Date / digest / persist。不调用 INTENT / OWNER / STAMP。不发明 `ARTIFACT_INTENT_EXPIRED`。不得把 001-A 整页标 ready。fixture `FX-ITEM-23-021`。
 
 ### BEH-ITEM-23-001 — happy path
 
