@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookFilterV1`。**不覆盖** timeout / id / bus / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-HANDLER` `done/accepted`。本刀不调用 001-A～G / HANDLER |
-| 直接后继 | leftover timeout / id / registry / bus 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-15-001-ID`](./WO-ITEM-15-001-ID.md) 领取 identity。leftover timeout / registry / bus 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 合同 filter 三可选数组 + 001-G 数组姿势；vendor copy=`0` |
 
 ## 0. Blockers

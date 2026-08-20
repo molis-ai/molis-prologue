@@ -22,6 +22,8 @@ Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability i
 
 `WO-ITEM-15-001-FILTER` 只证明 HookDefinition `filter` 三可选数组。空对象合法。extra / 空串 / 重复发 `HOOK_OUTPUT_INVALID`。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-15-019`。
 
+`WO-ITEM-15-001-ID` 只证明 HookDefinition identity 三键：`id`/`version` UTF-8 `1..256`，`priority` 安全整数禁 `-0`。不调 001-B。不解 timeout。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-15-020`。
+
 ## BEH-ITEM-15-003 Cancel 与 timeout
 
 Given pre Hook timeout 或 Operation cancel，Then中止剩余 pre chain并且目标 Tool 不执行。Given post Hook timeout，Then原 Tool terminal receipt 保持，另记 Hook failure。

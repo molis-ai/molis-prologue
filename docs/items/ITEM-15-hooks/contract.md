@@ -486,3 +486,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-019`。001-HANDLER 回归。后继 HookDefinition。不要冻 001 整页。
 - **版本：** `1`。bus / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-024 Hook identity domain（001-ID）
+
+`WO-ITEM-15-001-ID` 冻结 `validateHookIdentityV1`：闭集 `{ id, version, priority }`。`id`/`version` UTF-8 `1..256`；`priority` 安全整数禁 `-0`。不 persist。不调 001-B。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-identity.ts#validateHookIdentityV1`。无 public export。
+- **输入 / 输出：** closed `{ id, version, priority }` → frozen identity。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-020`。001-FILTER 回归。后继 HookDefinition。不要冻 001 整页。
+- **版本：** `1`。timeout / bus / persist / 标 001 ready 为 breaking。

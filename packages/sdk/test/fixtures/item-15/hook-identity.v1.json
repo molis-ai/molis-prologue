@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-15-020",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-identity",
+      "input": { "id": "hook.pre-tool", "version": "1.0.0", "priority": 10 },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "input": { "id": "hook.pre-tool", "version": "1.0.0", "priority": 10, "owner": "x" },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "empty-id",
+      "input": { "id": "", "version": "1.0.0", "priority": 10 },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "empty-version",
+      "input": { "id": "hook.pre-tool", "version": "", "priority": 10 },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "fraction-priority",
+      "input": { "id": "hook.pre-tool", "version": "1.0.0", "priority": 1.5 },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "timeout-key",
+      "input": { "id": "hook.pre-tool", "version": "1.0.0", "priority": 10, "timeoutMs": 1000 },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    }
+  ]
+}
