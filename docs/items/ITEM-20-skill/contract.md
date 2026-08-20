@@ -23,7 +23,7 @@ type SkillManifest = {
   allowedToolRefs: readonly ExactRef<"tool">[];
   requiredSecrets?: readonly SkillSecretRequirement[];
   resources?: readonly SkillResourceDeclaration[];
-  trigger: { userInvocable: boolean; autoInvocable: boolean };
+  trigger: { userInvocable: boolean; autoInvocable: boolean }; // leftover 钉闭集恰好 { userInvocable, autoInvocable }；typeof boolean；0/1/"true" 非法；P0 Domain validateSkillTriggerV1
   timeoutMs: number;
   idempotency: "none" | "caller_key" | "pure"; // P0 Domain classifySkillIdempotencyV1({ idempotency })；未知字面 SKILL_INVALID_MANIFEST
 };
@@ -703,3 +703,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-031`。CORE 回归。不要冻 001 整页。
 - **版本：** `1`。timeout / secrets / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-034 SkillManifest trigger 信封 domain（001-TRIGGER）
+
+`WO-ITEM-20-001-TRIGGER` 领取 leftover 并冻结 `validateSkillTriggerV1`：闭集 `{ trigger }`。`trigger` 闭集恰好 `{ userInvocable, autoInvocable }`。两键 leftover 钉 `typeof === "boolean"`。不解 timeout 数值界 / secrets 数组 / persist。不调用 CORE / ID / EXEC / 001-C。
+
+- **Surface：** `packages/sdk/src/skill/domain/trigger.ts#validateSkillTriggerV1`。无 public export。
+- **输入 / 输出：** closed `{ trigger }` → frozen `{ trigger:{ userInvocable, autoInvocable } }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`。
+- **Mock / 消费方：** focused `FX-ITEM-20-032`。001-ID 回归。不要冻 001 整页。
+- **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 调用 CORE/ID/EXEC / 标 001 ready 为 breaking。
