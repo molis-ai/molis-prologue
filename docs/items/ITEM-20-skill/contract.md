@@ -706,7 +706,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-034 SkillManifest trigger 信封 domain（001-TRIGGER）
 
-`WO-ITEM-20-001-TRIGGER` 领取 leftover 并冻结 `validateSkillTriggerV1`：闭集 `{ trigger }`。`trigger` 闭集恰好 `{ userInvocable, autoInvocable }`。两键 leftover 钉 `typeof === "boolean"`。不解 timeout 数值界 / secrets 数组 / persist。不调用 CORE / ID / EXEC / 001-C。
+`WO-ITEM-20-001-TRIGGER` 冻结 `validateSkillTriggerV1`：闭集 `{ trigger }`。`trigger` 闭集恰好 `{ userInvocable, autoInvocable }`。两键 leftover 钉 `typeof === "boolean"`。不解 timeout 数值界 / secrets 数组 / persist。不调用 CORE / ID / EXEC / 001-C。
 
 - **Surface：** `packages/sdk/src/skill/domain/trigger.ts#validateSkillTriggerV1`。无 public export。
 - **输入 / 输出：** closed `{ trigger }` → frozen `{ trigger:{ userInvocable, autoInvocable } }`。

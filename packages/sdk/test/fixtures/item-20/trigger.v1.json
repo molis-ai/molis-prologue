@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-032",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-both-true",
+      "input": {
+        "trigger": {
+          "userInvocable": true,
+          "autoInvocable": true
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "userInvocable": true,
+        "autoInvocable": true
+      }
+    },
+    {
+      "id": "legal-user-only",
+      "input": {
+        "trigger": {
+          "userInvocable": true,
+          "autoInvocable": false
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "userInvocable": true,
+        "autoInvocable": false
+      }
+    },
+    {
+      "id": "extra-timeout",
+      "input": {
+        "trigger": {
+          "userInvocable": true,
+          "autoInvocable": false
+        },
+        "timeoutMs": 1000
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-execution",
+      "input": {
+        "trigger": {
+          "userInvocable": true,
+          "autoInvocable": false
+        },
+        "execution": { "kind": "INLINE" }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-secrets",
+      "input": {
+        "trigger": {
+          "userInvocable": true,
+          "autoInvocable": false
+        },
+        "requiredSecrets": []
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "enabled-one",
+      "input": {
+        "trigger": {
+          "userInvocable": 1,
+          "autoInvocable": false
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-trigger",
+      "input": {
+        "trigger": {
+          "userInvocable": true,
+          "autoInvocable": false,
+          "schedule": "0 * * * *"
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "trigger": {
+          "userInvocable": true,
+          "autoInvocable": false
+        },
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}

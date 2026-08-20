@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-TRIGGER` / `CTR-ITEM-20-034` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 11/11 + 001-ID 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillTriggerV1`。**不覆盖** timeoutMs 数值界 / requiredSecrets 数组 / persist / CORE/ID/EXEC wrapping / 001 整页 |
 | 已完成前置 | 无产品函数前置。001-CORE / 001-ID / EXEC / 001-C `done/accepted` 但本刀 **禁止** 调用 |
@@ -133,10 +134,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 CORE / ID / EXEC / 001-C / digest
-- [ ] legal-both-true / legal-user-only 合法；timeout / execution / secrets extra；userInvocable=1 / trigger.schedule / fingerprint extra 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 CORE / ID / EXEC 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 CORE / ID / EXEC / 001-C / digest
+- [x] legal-both-true / legal-user-only 合法；timeout / execution / secrets extra；userInvocable=1 / trigger.schedule / fingerprint extra 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 CORE / ID / EXEC 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
