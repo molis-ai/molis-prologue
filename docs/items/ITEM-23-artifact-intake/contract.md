@@ -22,13 +22,13 @@ type ArtifactSnapshot = {
 };
 
 type ArtifactMutationIntent = {
-  ref: ExactRef<"artifact-mutation-intent">;
-  artifactRef: ExactRef<"artifact">;
-  expectedRevision: string;
-  mutationHash: string;
-  previewRef: ResultResourceRef;
-  policyRevision: string;
-  expiresAt: string;
+  ref: ExactRef<"artifact-mutation-intent">; // leftover 钉闭集 { kind, id, revision }；kind==="artifact-mutation-intent"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；mutation 核心信封 P0 Domain validateArtifactMutationIntentCoreV1：闭集恰好 { ref, artifactRef, expectedRevision }。不得调用 OWNER/REF/CORE。禁止独立 { ref }
+  artifactRef: ExactRef<"artifact">; // leftover 钉三键 kind==="artifact"；同一 id/revision leftover
+  expectedRevision: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 number；不是 ExactRef 正则。CAS 冲突码不属本刀
+  mutationHash: string; // 001-INTENT extra；公式未钉，禁止发明 digest
+  previewRef: ResultResourceRef; // 001-INTENT extra；ResultResourceRef 键未钉
+  policyRevision: string; // 001-INTENT extra
+  expiresAt: string; // 001-INTENT extra；无 Date
 };
 ```
 
@@ -146,6 +146,16 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_OWNER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-017`。001-REF 回归。不要冻 001-A 整页。
 - **版本：** `1`。转移表 / fields / persist / 独立 `{ owner }` / 整包喂 REF / 标 001-A ready 为 breaking。
+
+### CTR-ITEM-23-017 Artifact mutation intent 核心信封 domain（001-INTENT）
+
+`WO-ITEM-23-001-INTENT` 冻结 `validateArtifactMutationIntentCoreV1`：闭集 `{ ref, artifactRef, expectedRevision }`。`ref` leftover 钉 ExactRef `"artifact-mutation-intent"`。`artifactRef` leftover 钉 ExactRef `"artifact"`。`expectedRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `policyRevision` / `expiresAt` extra。不解 persist。不调用 OWNER。不发明 `ARTIFACT_INTENT_INVALID`。
+
+- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-core.ts#validateArtifactMutationIntentCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。本切片不发 `ARTIFACT_INTENT_INVALID` / `ARTIFACT_PREVIEW_STALE` / `ARTIFACT_INTENT_EXPIRED` / `ARTIFACT_REVISION_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-23-018`。001-OWNER 回归。不要冻 001-A 整页。
+- **版本：** `1`。mutationHash / persist / 独立 `{ ref }` / 调用 OWNER / 把 `expectedRevision` 改成 number / 标 001-A ready 为 breaking。
 
 ## Contract assurance catalog
 

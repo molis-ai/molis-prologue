@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | Domain `validateArtifactSnapshotOwnerV1`。**不覆盖** 转移表 / fields / persist / contentRef / 独立 `{ owner }` / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-23-001-REF` `done/accepted`。本刀必须调用 REF。不得把 `owner` 喂给 REF。不调用 type registry / CORE / 001-C |
-| 直接后继 | leftover 转移表 / fields schema / persist / contentRef 仍开。001-A / 001-B 整页仍 blocked。不得把 23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 标 ready |
+| 直接后继 | leftover mutation intent 核心已由 [`WO-ITEM-23-001-INTENT`](./WO-ITEM-23-001-INTENT.md) 领取。leftover 转移表 / fields schema / persist / contentRef / mutationHash 公式 / previewRef / expiresAt 仍开。001-A / 001-B 整页仍 blocked。不得把 23-001-A / 001-B / 20-001 / 22-001-A / 28-001 / 31-001 标 ready |
 | 迁移分类 | `适配复用` 001-REF + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers
