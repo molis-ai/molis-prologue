@@ -56,14 +56,14 @@ interface UiActionPrepareInput {
 }
 
 interface UiActionIntent {
-  ref: ExactRef<"ui-action-intent">;
-  fingerprint: string;
-  targetFingerprint: string;
-  observationFingerprint: string;
-  effectClass: "safe_read" | "mutating_local" | "mutating_external" | "user_visible_effect" | "unknown";
-  permissionInputRef: ExactRef<"permission-input">;
-  preview: UiActionPreview;
-  expiresAt: string;
+  ref: ExactRef<"ui-action-intent">; // leftover 钉闭集 { kind, id, revision }；kind==="ui-action-intent"；intent 核心信封 P0 Domain validateUiActionIntentCoreV1：闭集恰好 { ref, effectClass, permissionInputRef }。不得调用 RECEIPT / COMMIT。禁止独立 { ref }
+  fingerprint: string; // 001-INTENT extra；公式未钉，禁止发明 digest
+  targetFingerprint: string; // 001-INTENT extra
+  observationFingerprint: string; // 001-INTENT extra
+  effectClass: "safe_read" | "mutating_local" | "mutating_external" | "user_visible_effect" | "unknown"; // leftover 钉五字面；未知字面 UI_ACTION_INVALID。不另建 classifyUiActionEffectClassV1
+  permissionInputRef: ExactRef<"permission-input">; // leftover 钉三键 kind==="permission-input"
+  preview: UiActionPreview; // 001-INTENT extra；键未钉
+  expiresAt: string; // 001-INTENT extra；无 Date
 }
 
 interface UiActionCommitInput {
@@ -243,6 +243,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_RECEIPT_INVALID` / `UI_ACTION_GRANT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-019`。001-COMMIT 回归。不要冻 001 整页。
 - **版本：** `1`。wait / bounds / persist / 独立 `{ ref }` / 可选 refs 缺省退回 / 调用 COMMIT / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-020 UI-control action intent 核心信封 domain（001-INTENT）
+
+`WO-ITEM-31-001-INTENT` 冻结 `validateUiActionIntentCoreV1`：闭集 `{ ref, effectClass, permissionInputRef }`。两枚 ExactRef leftover。`effectClass` leftover 钉五字面。`fingerprint` / `preview` / `expiresAt` extra。不解 wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_INTENT_INVALID`。不另建 classify。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-intent.ts#validateUiActionIntentCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。
+- **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_INTENT_INVALID` / `UI_ACTION_GRANT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-020`。001-RECEIPT 回归。不要冻 001 整页。
+- **版本：** `1`。fingerprint digest / preview / wait / persist / 独立 `{ ref }` / 新建 classify / 调用 RECEIPT / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 
