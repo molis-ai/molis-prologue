@@ -35,9 +35,9 @@ child effective capability 必须满足 `childEffective ⊆ parentFrozen ∩ req
 ## CTR-ITEM-17-005 Parent result
 
     interface SubagentResultEnvelope {
-      schemaVersion: 1;
-      childRef: ExactRef<"subagent-run">;
-      assignmentRef: ExactRef<"task-assignment">;
+      schemaVersion: 1; // leftover 钉数字 1；result envelope P0 Domain validateSubagentResultEnvelopeCoreV1：闭集恰好 { schemaVersion, childRef, assignmentRef, outcome }。必须抽出 { outcome } 调用 classifySubagentResultOutcomeV1。不得把 refs / schemaVersion 喂给 001-F。禁止独立 { outcome }。001-F 合法 { outcome } 对本刀非法
+      childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"
+      assignmentRef: ExactRef<"task-assignment">; // leftover 钉闭集 { kind, id, revision }；kind==="task-assignment"
       outcome: "completed" | "failed" | "cancelled" | "reconciliation_required"; // P0 Domain classifySubagentResultOutcomeV1({ outcome })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
       summary?: string;
       structuredResultRef?: ExactRef<"result-resource">;
@@ -278,6 +278,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 SPAWN 原样码。本切片不发 `SUBAGENT_CHARACTER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-024`。001-SPAWN 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / 独立 `{ characterRef }` / 整包喂 SPAWN / 缺 characterRef 退回 SPAWN / 调用 LINK/BUDGET / 标 001 ready 为 breaking。
+
+## CTR-ITEM-17-031 result envelope 核心信封 domain（001-RESULT）
+
+`WO-ITEM-17-001-RESULT` 冻结 `validateSubagentResultEnvelopeCoreV1`：闭集 `{ schemaVersion, childRef, assignmentRef, outcome }`。必须抽出 `{ outcome }` 调用 `classifySubagentResultOutcomeV1`。`schemaVersion` leftover 钉数字 `1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`assignmentRef` leftover 钉 ExactRef `"task-assignment"`。`evidenceRefs` / `resourceRefs` / `usage` extra。不解 persist / tag / 数组界。不调用 SPAWN / CHAR / LINK / BUDGET。不发明 `SUBAGENT_RESULT_INVALID`。001-F 合法 `{ outcome }` 对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/result-envelope.ts#validateSubagentResultEnvelopeCoreV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen `{ schemaVersion, childRef, assignmentRef, outcome }`。`outcome` 为 001-F frozen value。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 001-F 原样码。本切片不发 `SUBAGENT_RESULT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-025`。001-F 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / 独立 `{ outcome }` / 整包喂 001-F / leftover 钉数组界 / 调用 SPAWN/CHAR / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 

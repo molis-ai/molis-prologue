@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `classifySubagentResultOutcomeV1`：闭集 `{ outcome }`。**不覆盖** envelope persist、redaction、001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-A`～`001-E` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001 整页仍 blocked。不得把 17-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover result envelope 核心信封已由 [`WO-ITEM-17-001-RESULT`](./WO-ITEM-17-001-RESULT.md) 领取。leftover evidenceRefs/resourceRefs 数组长度 / summary 字节界 / usage / persist 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `全新实现` result outcome 分类；vendor copy=`0` |
 
 ## 0. Blockers

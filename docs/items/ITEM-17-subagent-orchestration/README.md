@@ -27,6 +27,7 @@
 | 1BUDGET | [WO-ITEM-17-001-BUDGET](./work-orders/WO-ITEM-17-001-BUDGET.md) | `ready` | `done` |
 | 1SPAWN | [WO-ITEM-17-001-SPAWN](./work-orders/WO-ITEM-17-001-SPAWN.md) | `ready` | `done` |
 | 1CHAR | [WO-ITEM-17-001-CHAR](./work-orders/WO-ITEM-17-001-CHAR.md) | `ready` | `done` |
+| 1RESULT | [WO-ITEM-17-001-RESULT](./work-orders/WO-ITEM-17-001-RESULT.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -71,3 +72,5 @@
 `WO-ITEM-17-001-SPAWN` 已 `ready / done / accepted`：Domain `prepareSubagentSpawnV1`。CTR-001 必填五键信封，必须调用 LINK / BUDGET。不 persist。不发明 kind/codec/tag。focused 8/8，001-BUDGET 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-023` / `CTR-ITEM-17-029`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-17-001-CHAR` 已 `ready / done / accepted`：Domain `validateSubagentSpawnCharacterV1`。闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。缺 `characterRef` 不得退回 SPAWN。focused 12/12，001-SPAWN 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-024` / `CTR-ITEM-17-030`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
+
+`WO-ITEM-17-001-RESULT` 已 `ready / ready`：Domain `validateSubagentResultEnvelopeCoreV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome }`。必须抽出 `{ outcome }` 调用 001-F。`schemaVersion` leftover 钉数字 `1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`assignmentRef` leftover 钉 ExactRef `"task-assignment"`。`evidenceRefs` / `resourceRefs` / `usage` extra。不解 persist / tag / 数组界。不调用 SPAWN / CHAR / LINK / BUDGET。不发明 `SUBAGENT_RESULT_INVALID`。001-F 合法 `{ outcome }` 对本刀非法。fixture `FX-ITEM-17-025` / `CTR-ITEM-17-031`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
