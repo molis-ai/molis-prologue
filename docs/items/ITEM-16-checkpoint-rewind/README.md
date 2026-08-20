@@ -26,7 +26,7 @@
 | 1I | [WO-ITEM-16-001-I](./work-orders/WO-ITEM-16-001-I.md) | `ready` | `done` |
 | 1J | [WO-ITEM-16-001-J](./work-orders/WO-ITEM-16-001-J.md) | `ready` | `done` |
 | 1K | [WO-ITEM-16-001-K](./work-orders/WO-ITEM-16-001-K.md) | `ready` | `done` |
-| 1CREATE | [WO-ITEM-16-001-CREATE](./work-orders/WO-ITEM-16-001-CREATE.md) | `ready` | `ready` |
+| 1CREATE | [WO-ITEM-16-001-CREATE](./work-orders/WO-ITEM-16-001-CREATE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -63,4 +63,4 @@
 
 `WO-ITEM-16-001-K` 已 `ready / done / accepted`：Host-private `CheckpointSnapshotState`（注入 bytes，`#[path]`，不领写 command、不 list）。focused Rust 9/9，`COMMAND_NAMES.len()==34`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-017`。不得把 001 整页或 13-004 / 12-005 标 ready。不得把本表当 disk capture 或 13-004 `checkpointRef` ready。
 
-`WO-ITEM-16-001-CREATE` 已 `ready / ready`：Domain `validateCreateCheckpointInputV1`。闭集 `{ sessionRef, operationRef, rootRef, reason, expectedSessionRevision, idempotencyKey }`。必须抽出 `{ reason }` 调用 001-D。`sessionRef` leftover 钉 ExactRef `"session"`。`operationRef` leftover 钉 ExactRef `"operation"`。`rootRef` leftover 钉 ExactRef `"authorized-root"`。`expectedSessionRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`targetRefs` extra。不解 persist / Host / digest。不调用 001-E～K。不发明 `CHECKPOINT_CREATE_INVALID`。fixture `FX-ITEM-16-018` / `CTR-ITEM-16-023`。不得把 001 整页或 13-004 / 20-001 / 29-001 标 ready。
+`WO-ITEM-16-001-CREATE` 已 `ready / done / accepted`：Domain `validateCreateCheckpointInputV1`。闭集 `{ sessionRef, operationRef, rootRef, reason, expectedSessionRevision, idempotencyKey }`。必须抽出 `{ reason }` 调用 001-D。`sessionRef` leftover 钉 ExactRef `"session"`。`operationRef` leftover 钉 ExactRef `"operation"`。`rootRef` leftover 钉 ExactRef `"authorized-root"`。`expectedSessionRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`targetRefs` extra。不解 persist / Host / digest。不调用 001-E～K。不发明 `CHECKPOINT_CREATE_INVALID`。focused 12/12，001-D 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-018` / `CTR-ITEM-16-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 标 ready。

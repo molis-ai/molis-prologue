@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-CREATE` / `CTR-ITEM-16-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + 001-D 8/8；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateCreateCheckpointInputV1`。**不覆盖** targetRefs / persist / Host snapshot / rewind / digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-D` `done/accepted`。本刀必须调用 001-D。不得把 refs / revision / key 喂给 001-D。**禁止**调用 001-E～K |
@@ -148,10 +149,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 001-D；抽出 `{ reason }`，不整包喂；不 persist / Host / digest；不发明 `CHECKPOINT_CREATE_INVALID`；不解 targetRefs
-- [ ] legal-min 合法；extra targets/hash/root；missing-reason / missing-session / wrong-kind / zero-revision 为 `CHECKPOINT_INPUT_INVALID`
-- [ ] 不改 001-D / 001-E～K 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 001-D；抽出 `{ reason }`，不整包喂；不 persist / Host / digest；不发明 `CHECKPOINT_CREATE_INVALID`；不解 targetRefs
+- [x] legal-min 合法；extra targets/hash/root；missing-reason / missing-session / wrong-kind / zero-revision 为 `CHECKPOINT_INPUT_INVALID`
+- [x] 不改 001-D / 001-E～K 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
