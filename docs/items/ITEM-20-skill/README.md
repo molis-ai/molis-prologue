@@ -38,6 +38,7 @@
 | 1TRIGGER | [WO-ITEM-20-001-TRIGGER](./work-orders/WO-ITEM-20-001-TRIGGER.md) | `ready` | `done` |
 | 1REQ | [WO-ITEM-20-001-REQ](./work-orders/WO-ITEM-20-001-REQ.md) | `ready` | `done` |
 | 1BODY | [WO-ITEM-20-001-BODY](./work-orders/WO-ITEM-20-001-BODY.md) | `ready` | `done` |
+| 1HEAD | [WO-ITEM-20-001-HEAD](./work-orders/WO-ITEM-20-001-HEAD.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -100,3 +101,5 @@
 `WO-ITEM-20-001-REQ` 已 `ready / done / accepted`：Domain `validateSkillSecretRequirementV1`。闭集 `{ id, kind, injectionName, required, setupHintCode }`。`kind` leftover 钉 `environment|credential-file`。三串 leftover 钉 identity。`required` leftover 钉 boolean。`value` / `path` extra。不解数组冲突 / Host 注入 / persist。不调用 plugin Domain。focused 11/11，001-TRIGGER 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-033` / `CTR-ITEM-20-035`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
 
 `WO-ITEM-20-001-BODY` 已 `ready / done / accepted`：Domain `validateSkillManifestBodyV1`。闭集 `{ execution, idempotency, trigger }`。必须抽出 CORE 两键与 TRIGGER 一键。不得把 trigger 喂给 CORE。CORE 合法两键缺 trigger 为 `SKILL_INVALID_MANIFEST`。`timeoutMs` / `requiredSecrets` extra。不解 timeout 数值界 / secrets 数组 / persist。不调用 ID / REQ / plugin Domain。focused 11/11，CORE 回归 10/10，TRIGGER 回归 11/11，REQ 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-034` / `CTR-ITEM-20-036`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
+
+`WO-ITEM-20-001-HEAD` 已 `ready / ready`：Domain `validateSkillManifestHeadV1`。闭集 `{ schemaVersion, id, version, description, execution, idempotency, trigger }`。必须抽出 ID 四键与 BODY 三键。不得把 body 喂给 ID。不得把 identity 喂给 BODY。BODY 合法三键缺身份为 `SKILL_INVALID_MANIFEST`。ID 合法四键缺 body 为 `SKILL_INVALID_MANIFEST`。`timeoutMs` / `requiredSecrets` extra。不解 timeout 数值界 / secrets 数组 / persist。不发明 `SKILL_HEAD_INVALID`。不调用 CORE / TRIGGER / REQ 产品。fixture `FX-ITEM-20-035` / `CTR-ITEM-20-037`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。

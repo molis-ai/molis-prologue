@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillManifestBodyV1`。**不覆盖** timeoutMs 数值界 / requiredSecrets 数组 / persist / ID wrapping / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-CORE` / `WO-ITEM-20-001-TRIGGER` `done/accepted`。本刀必须调用 CORE / TRIGGER。不调用 ID / REQ / EXEC / INLINE / plugin Domain |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组冲突仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | [`WO-ITEM-20-001-HEAD`](./WO-ITEM-20-001-HEAD.md) 领取 leftover SkillManifest head 信封。leftover persist-intent / timeout 数值界 / secrets 数组冲突仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-CORE + 001-TRIGGER；vendor copy=`0` |
 
 ## 0. Blockers

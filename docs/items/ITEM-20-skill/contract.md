@@ -8,14 +8,14 @@ Contract version: 1.1.0-rc.1。公开 surface 位于 @prologue/sdk/skill；manif
 
 ~~~ts
 type SkillManifest = {
-  schemaVersion: "1"; // leftover 钉恰好 "1"；P0 Domain validateSkillManifestIdentityV1
+  schemaVersion: "1"; // leftover 钉恰好 "1"；P0 Domain validateSkillManifestIdentityV1。head 信封 P0 Domain validateSkillManifestHeadV1 抽出 { schemaVersion, id, version, description } 调 ID，不得把 execution/idempotency/trigger 喂给 ID
   id: string; // leftover 钉 identity UTF-8 1..256；P0 Domain validateSkillManifestIdentityV1
   version: string; // leftover 钉 identity UTF-8 1..256
   description: string; // leftover 钉 identity UTF-8 1..256，不发明 ExactRef 正则
   inputSchema: JsonSchema;
   outputSchema?: JsonSchema;
   execution:
-    | { kind: "finite"; steps: readonly FiniteSkillStep[]; // leftover 钉 dense 1..64、跨步 unique id、dependsOn/compensation exists、dependsOn DFS cycle；P0 Domain validateFiniteSkillDagV1；finite execution+DAG 信封 P0 Domain validateFiniteSkillExecutionV1；SkillManifest 核心信封 P0 Domain validateSkillManifestCoreV1；body 信封 P0 Domain validateSkillManifestBodyV1 抽出 { execution, idempotency } 调 CORE，不得把 trigger 喂给 CORE
+    | { kind: "finite"; steps: readonly FiniteSkillStep[]; // leftover 钉 dense 1..64、跨步 unique id、dependsOn/compensation exists、dependsOn DFS cycle；P0 Domain validateFiniteSkillDagV1；finite execution+DAG 信封 P0 Domain validateFiniteSkillExecutionV1；SkillManifest 核心信封 P0 Domain validateSkillManifestCoreV1；body 信封 P0 Domain validateSkillManifestBodyV1 抽出 { execution, idempotency } 调 CORE，不得把 trigger 喂给 CORE；head 信封 P0 Domain validateSkillManifestHeadV1 抽出 { execution, idempotency, trigger } 调 BODY，不得把 identity 四键喂给 BODY
         limits: { modelCalls: number; capabilityCalls: number; totalSteps: number } }
     | { kind: "INLINE"; contentRef: ResultResourceRef }
     | { kind: "FORK"; contentRef: ResultResourceRef };
@@ -23,8 +23,8 @@ type SkillManifest = {
   allowedToolRefs: readonly ExactRef<"tool">[];
   requiredSecrets?: readonly SkillSecretRequirement[];
   resources?: readonly SkillResourceDeclaration[];
-  trigger: { userInvocable: boolean; autoInvocable: boolean }; // leftover 钉闭集恰好 { userInvocable, autoInvocable }；typeof boolean；0/1/"true" 非法；P0 Domain validateSkillTriggerV1。SkillManifest body 信封 P0 Domain validateSkillManifestBodyV1：闭集恰好 { execution, idempotency, trigger }；必须抽出 { trigger } 调 TRIGGER
-  timeoutMs: number; // leftover 未钉数值界；body 信封当 extra
+  trigger: { userInvocable: boolean; autoInvocable: boolean }; // leftover 钉闭集恰好 { userInvocable, autoInvocable }；typeof boolean；0/1/"true" 非法；P0 Domain validateSkillTriggerV1。SkillManifest body 信封 P0 Domain validateSkillManifestBodyV1：闭集恰好 { execution, idempotency, trigger }；必须抽出 { trigger } 调 TRIGGER。SkillManifest head 信封 P0 Domain validateSkillManifestHeadV1：闭集恰好 { schemaVersion, id, version, description, execution, idempotency, trigger }
+  timeoutMs: number; // leftover 未钉数值界；body / head 信封当 extra
   idempotency: "none" | "caller_key" | "pure"; // P0 Domain classifySkillIdempotencyV1({ idempotency })；未知字面 SKILL_INVALID_MANIFEST
 };
 
@@ -733,3 +733,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-20-034`。001-CORE / 001-TRIGGER / 001-REQ 回归。不要冻 001 整页。
 - **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 整包喂 CORE / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-037 SkillManifest head 信封 domain（001-HEAD）
+
+`WO-ITEM-20-001-HEAD` 冻结 `validateSkillManifestHeadV1`：闭集 `{ schemaVersion, id, version, description, execution, idempotency, trigger }`。必须抽出 `{ schemaVersion, id, version, description }` 调用 ID；抽出 `{ execution, idempotency, trigger }` 调用 BODY。不得把 identity 喂给 BODY。不得把 body 喂给 ID。`timeoutMs` / `requiredSecrets` / `permissions` extra。不 persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/manifest-head.ts#validateSkillManifestHeadV1`。无 public export。
+- **输入 / 输出：** closed `{ schemaVersion, id, version, description, execution, idempotency, trigger }` → frozen `{ schemaVersion, id, version, description, execution, idempotency, trigger }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。本切片不发 `SKILL_HEAD_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-035`。001-ID / 001-BODY 回归。不要冻 001 整页。
+- **版本：** `1`。timeout 数值界 / secrets 数组 / persist / 整包喂 ID/BODY / 独立 ID wrap / 独立 BODY wrap / 标 001 ready 为 breaking。
