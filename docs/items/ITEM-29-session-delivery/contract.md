@@ -91,12 +91,12 @@ export interface DeliverySnapshot {
 }
 
 export interface DeliveryMutationReceipt {
-  readonly schemaVersion: 1;
-  readonly commandFingerprint: string;
-  readonly beforeRevision?: number;
-  readonly snapshot: DeliverySnapshot;
-  readonly replayed: boolean;
-  readonly eventRefs: readonly ExactRef<"event">[];
+  readonly schemaVersion: 1; // leftover 钉恰好数字 1；字符串 "1" 非法；mutation receipt 信封 P0 Domain validateDeliveryMutationReceiptCoreV1：闭集恰好 { schemaVersion, snapshot, replayed }。必须抽出 SNAPSHOT 三键调用 validateDeliverySnapshotCoreV1，不得把 schemaVersion/replayed 喂给 SNAPSHOT
+  readonly commandFingerprint: string; // 001-MUTATION extra；公式未钉，禁止发明 digest
+  readonly beforeRevision?: number; // 001-MUTATION extra；禁止缺省退回 MUTATION
+  readonly snapshot: DeliverySnapshot; // 必须抽出 SNAPSHOT 三键；dispatchAttempt / terminalReceiptRef extra
+  readonly replayed: boolean; // leftover 钉 typeof boolean；0/1/"true" 非法
+  readonly eventRefs: readonly ExactRef<"event">[]; // 001-MUTATION extra；数组长度未钉
 }
 
 export interface DeliveryCommandMeta {
@@ -302,6 +302,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 | `CTR-ITEM-29-017` | envelope core domain（001-CORE） | closed six-key envelope → frozen core | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID` | focused `FX-ITEM-29-017`；后继 hop/fingerprint | core `1` |
 | `CTR-ITEM-29-018` | envelope draft domain（001-ENVELOPE） | CORE 六键 + kind×body → frozen draft | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE` | focused `FX-ITEM-29-018`；后继 hop/fingerprint | draft `1` |
 | `CTR-ITEM-29-019` | snapshot core domain（001-SNAPSHOT） | envelope + state + revision → frozen snapshot core | `DELIVERY_INVALID` 及 ENVELOPE 原样码 | focused `FX-ITEM-29-019`；后继 hop/fingerprint | snapshot `1` |
+| `CTR-ITEM-29-020` | mutation receipt domain（001-MUTATION） | schemaVersion + snapshot + replayed → frozen receipt core | `DELIVERY_INVALID` 及 SNAPSHOT 原样码 | focused `FX-ITEM-29-020`；后继 hop/fingerprint | receipt `1` |
 
 `CTR-ITEM-29-001/002/003/004/005/006/009` 的 public 输入均遵守 Runtime-derived owner rule；测试必须对每个 command/query 注入伪造 `owner/appId/ownerSubjectId/principalId/subjectId` 并证明 schema validation 在 durable write/query 前拒绝。Internal repository/policy records 必须带 canonical `OwnerScope { appId, ownerSubjectId }`，且只能由 composition/application service 构造。
 
@@ -364,6 +365,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** ENVELOPE 错误原样，外加本刀 `DELIVERY_INVALID`。本切片不发 `DELIVERY_SNAPSHOT_INVALID` / `DELIVERY_HOP_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-29-019`。001-ENVELOPE 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / dispatchAttempt / 独立 `{ state }` / 整包喂 ENVELOPE / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-020 Delivery mutation receipt 信封 domain（001-MUTATION）
+
+`WO-ITEM-29-001-MUTATION` 冻结 `validateDeliveryMutationReceiptCoreV1`：闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 SNAPSHOT 三键。`schemaVersion` leftover 钉数字 `1`。`replayed` leftover 钉 boolean。`commandFingerprint` / `eventRefs` extra。不解 hop / persist。不调用 ENVELOPE / CORE。不发明 `DELIVERY_RECEIPT_INVALID`。
+
+- **Surface：** `packages/sdk/src/delivery/domain/mutation-receipt.ts#validateDeliveryMutationReceiptCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。`snapshot` 为 SNAPSHOT 三键。
+- **稳定错误：** SNAPSHOT 错误原样，外加本刀 `DELIVERY_INVALID`。本切片不发 `DELIVERY_RECEIPT_INVALID` / `DELIVERY_MUTATION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-020`。001-SNAPSHOT 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint digest / persist / 独立 `{ snapshot }` / 整包喂 SNAPSHOT / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 

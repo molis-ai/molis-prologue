@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliverySnapshotCoreV1`。**不覆盖** hopCount / dispatchAttempt / fingerprint / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-ENVELOPE` `done/accepted`。本刀必须调用 ENVELOPE。不得把 `state` / `revision` 喂给 ENVELOPE。不调用 001-B / ENDPOINT / CORE 产品 |
-| 直接后继 | leftover hop 派生 / fingerprint / TTL / persist / dispatchAttempt 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover mutation receipt 信封已由 [`WO-ITEM-29-001-MUTATION`](./WO-ITEM-29-001-MUTATION.md) 领取。leftover hop 派生 / fingerprint / TTL / persist / dispatchAttempt 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 001-ENVELOPE + DeliveryState 字面 leftover + ExactRef revision leftover；vendor copy=`0` |
 
 ## 0. Blockers
