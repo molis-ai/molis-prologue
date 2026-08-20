@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentBudgetV1`。**不覆盖** spawn persist、FANOUT、fingerprint、001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-FANOUT` `done/accepted`。本刀不调用 FANOUT / LINK |
-| 直接后继 | leftover spawn persist 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-17-001-SPAWN`](./WO-ITEM-17-001-SPAWN.md) 领取 spawn 必填信封。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 合同四键 + CTR-007 `SUBAGENT_BUDGET_INVALID`；vendor copy=`0` |
 
 ## 0. Blockers

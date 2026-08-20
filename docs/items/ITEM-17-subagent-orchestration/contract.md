@@ -259,6 +259,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-022`。001-FANOUT 回归。不要冻 001 整页。
 - **版本：** `1`。spawn persist / fingerprint / 标 001 ready 为 breaking。
 
+## CTR-ITEM-17-029 spawn 信封 domain（001-SPAWN）
+
+`WO-ITEM-17-001-SPAWN` 冻结 `prepareSubagentSpawnV1`：CTR-001 必填五键信封。必须调用 LINK / BUDGET。不 persist。不发明 kind/codec/tag。
+
+- **Surface：** `packages/sdk/src/subagent/domain/spawn.ts#prepareSubagentSpawnV1`。无 public export。
+- **输入 / 输出：** closed `{ parentSessionRef, parentOperationRef, assignmentRef, budget, idempotencyKey }` → frozen `{ parentLink, budget, idempotencyKey }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`、`SUBAGENT_BUDGET_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-023`。001-BUDGET 回归。后继 persist。不要冻 001 整页。
+- **版本：** `1`。persist / kind / codec / tag / journal / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
