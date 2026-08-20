@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-028",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-clear",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "clear-goal-1"
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "clear-goal-1",
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    },
+    {
+      "id": "goal-key",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": "clear-goal-1",
+        "goal": { "outcome": "Ship" }
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    },
+    {
+      "id": "empty-key",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 1,
+        "idempotencyKey": ""
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    },
+    {
+      "id": "zero-revision",
+      "input": {
+        "boardRef": { "kind": "task-board", "id": "b1", "revision": 1 },
+        "expectedRevision": 0,
+        "idempotencyKey": "clear-goal-1"
+      },
+      "expected": { "status": "error", "code": "GOAL_INVALID" }
+    }
+  ]
+}
