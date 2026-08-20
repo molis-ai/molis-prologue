@@ -25,12 +25,12 @@ type McpServerConfig = {
 };
 
 type McpToolSnapshot = {
-  ref: ExactRef<"tool">;
-  serverRef: ExactRef<"mcp-server">;
-  remoteName: string;
-  inputSchema: JsonSchema;
-  schemaFingerprint: string;
-  capabilityReceiptRef: ExactRef<"mcp-capability-receipt">;
+  ref: ExactRef<"tool">; // leftover 钉闭集 { kind, id, revision }；kind==="tool"；tool snapshot 核心信封 P0 Domain validateMcpToolSnapshotCoreV1：闭集恰好 { ref, serverRef, remoteName }。不得调用 CONFIG。不解 schemaFingerprint
+  serverRef: ExactRef<"mcp-server">; // leftover 钉三键 kind==="mcp-server"
+  remoteName: string; // leftover 钉 identity UTF-8 1..256
+  inputSchema: JsonSchema; // 001-TOOL extra
+  schemaFingerprint: string; // 001-TOOL extra；公式未钉，禁止发明 digest
+  capabilityReceiptRef: ExactRef<"mcp-capability-receipt">; // 001-TOOL extra
 };
 ~~~
 
@@ -252,3 +252,13 @@ process-local server不允许 `authRef`、raw header/env/path；需要外部 net
 - **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_CONFIG_INVALID` / `MCP_ATTACHMENT_MISSING`。
 - **Mock / 消费方：** focused `FX-ITEM-21-018`。001-CORE / 001-LOCAL 回归。不要冻 001-A / 001-B 整页。
 - **版本：** `1`。autoAllow / protocolRevisions / authRef / argv / fingerprint / snapshot / 独立 CORE wrap / 整包喂 CORE/LOCAL / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-21-023 MCP Tool snapshot 核心信封 domain（001-TOOL）
+
+`WO-ITEM-21-001-TOOL` 冻结 `validateMcpToolSnapshotCoreV1`：闭集 `{ ref, serverRef, remoteName }`。`ref` leftover 钉 ExactRef `"tool"`。`serverRef` leftover 钉 ExactRef `"mcp-server"`。`remoteName` leftover 钉 identity。`inputSchema` / `schemaFingerprint` extra。不解 persist。不调用 CONFIG。不发明 `MCP_SNAPSHOT_INVALID`。
+
+- **Surface：** `packages/sdk/src/mcp/domain/tool-snapshot-core.ts#validateMcpToolSnapshotCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen 同三键。
+- **稳定错误：** `MCP_INVALID_CONFIG`。本切片不发 `MCP_SNAPSHOT_INVALID` / `MCP_SCHEMA_DRIFT`。
+- **Mock / 消费方：** focused `FX-ITEM-21-019`。001-CONFIG 回归。不要冻 001-A 整页。
+- **版本：** `1`。schemaFingerprint / autoAllow / persist / 独立 `{ ref }` / 调用 CONFIG / 标 001-A ready 为 breaking。
