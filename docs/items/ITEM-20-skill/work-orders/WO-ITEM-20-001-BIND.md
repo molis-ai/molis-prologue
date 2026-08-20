@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateFiniteSkillBindingV1`。**不覆盖** JSON Pointer 文法、DAG / step id、persist、001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-J` `done/accepted`。本刀必须调用 001-J。不调用 CAP / EXEC / INLINE |
-| 直接后继 | leftover step id 文法 / persist-intent 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-20-001-STEP`](./WO-ITEM-20-001-STEP.md) 领取 FiniteSkillStep。leftover DAG cycle / persist-intent 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-J from + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

@@ -270,9 +270,9 @@ interface FiniteSkillBinding {
   targetPointer: string; // leftover 钉 identity UTF-8 1..256；不解 JSON Pointer
 }
 interface FiniteSkillStep {
-  id: string;
+  id: string; // leftover 钉 identity UTF-8 1..256；P0 Domain validateFiniteSkillStepV1；不 mint ExactRef
   capabilityRef: FiniteStepCapabilityRef;
-  dependsOn: readonly string[];
+  dependsOn: readonly string[]; // leftover 钉 dense unique 0..64
   inputBindings: readonly FiniteSkillBinding[];
   outputContractRef: ExactRef<"app-contract">;
   onError: FiniteStepOnError;
@@ -653,3 +653,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`。
 - **Mock / 消费方：** focused `FX-ITEM-20-026`。001-J 回归。后继 DAG 成员。
 - **版本：** `1`。JSON Pointer 解析器 / step id 文法 / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-029 FiniteSkillStep 信封 domain（001-STEP）
+
+`WO-ITEM-20-001-STEP` 冻结 `validateFiniteSkillStepV1`：闭集 `{ step }`。必须调用 001-D / 001-E / CAP / BIND。不解 DAG cycle。不 persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/finite-step.ts#validateFiniteSkillStepV1`。无 public export。
+- **输入 / 输出：** closed `{ step }` → frozen `FiniteSkillStep`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
+- **Mock / 消费方：** focused `FX-ITEM-20-027`。BIND / 001-E 回归。后继 DAG cycle。
+- **版本：** `1`。DAG cycle / persist / 标 001 ready 为 breaking。

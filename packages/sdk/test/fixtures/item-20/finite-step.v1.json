@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-027",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-stop",
+      "input": {
+        "step": {
+          "id": "step.1",
+          "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 },
+          "dependsOn": [],
+          "inputBindings": [
+            {
+              "from": { "kind": "args" },
+              "sourcePointer": "/args/0",
+              "targetPointer": "/input/query"
+            }
+          ],
+          "outputContractRef": { "kind": "app-contract", "id": "contract.output", "revision": 1 },
+          "onError": "stop",
+          "deadlineMs": 1000
+        }
+      },
+      "expected": { "status": "ok", "onError": "stop" }
+    },
+    {
+      "id": "deadline-exceeded",
+      "input": {
+        "step": {
+          "id": "step.1",
+          "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 },
+          "dependsOn": [],
+          "inputBindings": [
+            {
+              "from": { "kind": "args" },
+              "sourcePointer": "/args/0",
+              "targetPointer": "/input/query"
+            }
+          ],
+          "outputContractRef": { "kind": "app-contract", "id": "contract.output", "revision": 1 },
+          "onError": "stop",
+          "deadlineMs": 300001
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_LIMIT_EXCEEDED" }
+    },
+    {
+      "id": "unknown-onError",
+      "input": {
+        "step": {
+          "id": "step.1",
+          "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 },
+          "dependsOn": [],
+          "inputBindings": [
+            {
+              "from": { "kind": "args" },
+              "sourcePointer": "/args/0",
+              "targetPointer": "/input/query"
+            }
+          ],
+          "outputContractRef": { "kind": "app-contract", "id": "contract.output", "revision": 1 },
+          "onError": "retry",
+          "deadlineMs": 1000
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "step": {
+          "id": "",
+          "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 },
+          "dependsOn": [],
+          "inputBindings": [
+            {
+              "from": { "kind": "args" },
+              "sourcePointer": "/args/0",
+              "targetPointer": "/input/query"
+            }
+          ],
+          "outputContractRef": { "kind": "app-contract", "id": "contract.output", "revision": 1 },
+          "onError": "stop",
+          "deadlineMs": 1000
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-key",
+      "input": {
+        "step": {
+          "id": "step.1",
+          "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 },
+          "dependsOn": [],
+          "inputBindings": [
+            {
+              "from": { "kind": "args" },
+              "sourcePointer": "/args/0",
+              "targetPointer": "/input/query"
+            }
+          ],
+          "outputContractRef": { "kind": "app-contract", "id": "contract.output", "revision": 1 },
+          "onError": "stop",
+          "deadlineMs": 1000,
+          "execution": { "kind": "finite" }
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "duplicate-depends",
+      "input": {
+        "step": {
+          "id": "step.1",
+          "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 },
+          "dependsOn": ["step.0", "step.0"],
+          "inputBindings": [
+            {
+              "from": { "kind": "args" },
+              "sourcePointer": "/args/0",
+              "targetPointer": "/input/query"
+            }
+          ],
+          "outputContractRef": { "kind": "app-contract", "id": "contract.output", "revision": 1 },
+          "onError": "stop",
+          "deadlineMs": 1000
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "step": {
+          "id": "step.1",
+          "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 },
+          "dependsOn": [],
+          "inputBindings": [
+            {
+              "from": { "kind": "args" },
+              "sourcePointer": "/args/0",
+              "targetPointer": "/input/query"
+            }
+          ],
+          "outputContractRef": { "kind": "app-contract", "id": "contract.output", "revision": 1 },
+          "onError": "stop",
+          "deadlineMs": 1000
+        },
+        "id": "step.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "bad-binding",
+      "input": {
+        "step": {
+          "id": "step.1",
+          "capabilityRef": { "kind": "tool", "id": "tool.read", "revision": 1 },
+          "dependsOn": [],
+          "inputBindings": [
+            {
+              "from": { "kind": "args" }
+            }
+          ],
+          "outputContractRef": { "kind": "app-contract", "id": "contract.output", "revision": 1 },
+          "onError": "stop",
+          "deadlineMs": 1000
+        }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}
