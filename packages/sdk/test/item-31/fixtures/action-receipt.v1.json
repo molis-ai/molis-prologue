@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-31-019",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "ref": { "kind": "ui-action-receipt", "id": "ui.receipt.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "state": "succeeded",
+        "safeSummary": "clicked"
+      },
+      "expected": {
+        "status": "ok",
+        "receiptId": "ui.receipt.1",
+        "operationId": "op.1",
+        "attemptId": "att.1",
+        "targetId": "ui.target.1",
+        "state": "succeeded",
+        "safeSummary": "clicked"
+      }
+    },
+    {
+      "id": "extra-effect",
+      "input": {
+        "ref": { "kind": "ui-action-receipt", "id": "ui.receipt.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "state": "succeeded",
+        "safeSummary": "clicked",
+        "effectReceiptRef": { "kind": "effect-receipt", "id": "eff.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-observe",
+      "input": {
+        "ref": { "kind": "ui-action-receipt", "id": "ui.receipt.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "state": "succeeded",
+        "safeSummary": "clicked",
+        "resultingObservationRef": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "missing-ref",
+      "input": {
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "state": "succeeded",
+        "safeSummary": "clicked"
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "missing-summary",
+      "input": {
+        "ref": { "kind": "ui-action-receipt", "id": "ui.receipt.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "state": "succeeded"
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "ref": { "kind": "ui-action-intent", "id": "ui.receipt.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "state": "succeeded",
+        "safeSummary": "clicked"
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "ref": { "kind": "ui-action-receipt", "id": "ui.receipt.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "state": "succeeded",
+        "safeSummary": "clicked",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "empty-summary",
+      "input": {
+        "ref": { "kind": "ui-action-receipt", "id": "ui.receipt.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "attemptRef": { "kind": "attempt", "id": "att.1", "revision": 1 },
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "state": "succeeded",
+        "safeSummary": ""
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    }
+  ]
+}

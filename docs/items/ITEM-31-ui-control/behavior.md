@@ -24,7 +24,7 @@
 
 `WO-ITEM-31-001-COMMIT` 已验收 commit 信封：闭集 `{ intentRef, grantRef, expectedTargetRevision, idempotencyKey }`。`intentRef` leftover 钉 ExactRef `"ui-action-intent"`。`grantRef` leftover 钉 ExactRef `"effect-grant"`。`expectedTargetRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 wait / persist / grant 复验。不调用 PREPARE。不发明 `UI_COMMIT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-018`。
 
-`WO-ITEM-31-001-RECEIPT` 已 `ready / ready`：action receipt 信封。闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-019`。
+`WO-ITEM-31-001-RECEIPT` 已验收 action receipt 信封：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-019`。
 
 ## 1. 行为矩阵
 

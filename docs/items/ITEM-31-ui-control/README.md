@@ -27,7 +27,7 @@
 | 1ACTION | [WO-ITEM-31-001-ACTION](./work-orders/WO-ITEM-31-001-ACTION.md) | `ready` | `done` |
 | 1PREPARE | [WO-ITEM-31-001-PREPARE](./work-orders/WO-ITEM-31-001-PREPARE.md) | `ready` | `done` |
 | 1COMMIT | [WO-ITEM-31-001-COMMIT](./work-orders/WO-ITEM-31-001-COMMIT.md) | `ready` | `done` |
-| 1RECEIPT | [WO-ITEM-31-001-RECEIPT](./work-orders/WO-ITEM-31-001-RECEIPT.md) | `ready` | `ready` |
+| 1RECEIPT | [WO-ITEM-31-001-RECEIPT](./work-orders/WO-ITEM-31-001-RECEIPT.md) | `ready` | `done` |
 | 2 | [WO-ITEM-31-002](./work-orders/WO-ITEM-31-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-31-003](./work-orders/WO-ITEM-31-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-31-004](./work-orders/WO-ITEM-31-004.md) | `incomplete` | `blocked` |
@@ -60,4 +60,4 @@
 
 `WO-ITEM-31-001-COMMIT` 已 `ready / done / accepted`：Domain `validateUiActionCommitInputV1`。闭集 `{ intentRef, grantRef, expectedTargetRevision, idempotencyKey }`。`intentRef` leftover 钉 ExactRef `"ui-action-intent"`。`grantRef` leftover 钉 ExactRef `"effect-grant"`。`expectedTargetRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 wait / persist / grant 复验。不调用 PREPARE。不发明 `UI_COMMIT_INVALID`。focused 12/12，001-PREPARE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-018` / `CTR-ITEM-31-018`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready。
 
-`WO-ITEM-31-001-RECEIPT` 已 `ready / ready`：Domain `validateUiActionReceiptCoreV1`。闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。fixture `FX-ITEM-31-019` / `CTR-ITEM-31-019`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready。
+`WO-ITEM-31-001-RECEIPT` 已 `ready / done / accepted`：Domain `validateUiActionReceiptCoreV1`。闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。focused 12/12，001-COMMIT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-019` / `CTR-ITEM-31-019`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready。
