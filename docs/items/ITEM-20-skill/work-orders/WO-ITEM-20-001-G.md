@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifySkillStateV1`：闭集 `{ state }`。**不覆盖** enable/disable/tombstone 转移、fingerprint |
 | 已完成前置 | `WO-ITEM-20-001-A`～`001-F` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
+| 直接后继 | leftover Skill snapshot status 信封已由 [`WO-ITEM-20-001-STATUS`](./WO-ITEM-20-001-STATUS.md) 领取。001 整页仍 blocked。不得把 20-001 / 10-002 / 08-004 / 21-001-A / 29-001 标 ready |
 | 迁移分类 | `全新实现` state 分类；vendor copy=`0` |
 
 ## 0. Blockers

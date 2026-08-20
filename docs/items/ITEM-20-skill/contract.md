@@ -182,15 +182,15 @@ type FiniteStepState =
   | "reconciliation_required";
 
 interface SkillSnapshot {
-  schemaVersion: 1;
-  ref: ExactRef<"skill">;
-  state: SkillState;
-  registryRevision: number;
-  semanticVersion: string;
-  manifest: SkillManifest;
-  contentHash: string;
-  sourceFingerprint: string;
-  snapshotFingerprint: string;
+  schemaVersion: 1; // leftover 钉恰好数字 1；字符串 "1" 非法；snapshot status 信封 P0 Domain validateSkillSnapshotStatusV1：闭集恰好 { schemaVersion, ref, state, registryRevision, semanticVersion }。必须抽出 { state } 调用 classifySkillStateV1，不得把 ref/schemaVersion/registryRevision 喂给 001-G。不得调用 HEAD / PACK / UPDATE / META
+  ref: ExactRef<"skill">; // leftover 钉闭集 { kind, id, revision }；kind==="skill"；P0 Domain validateSkillSnapshotStatusV1
+  state: SkillState; // P0 Domain classifySkillStateV1({ state })；未知字面 SKILL_INVALID_MANIFEST。STATUS 必须抽出 { state }，禁止整包喂 001-G
+  registryRevision: number; // leftover 钉整数 1..2147483647 非 -0
+  semanticVersion: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不解 semver
+  manifest: SkillManifest; // 001-STATUS extra；禁止缺省退回 STATUS；digest/HEAD leftover 未钉
+  contentHash: string; // 001-STATUS extra；公式未钉，禁止发明 digest
+  sourceFingerprint: string; // 001-STATUS extra；公式未钉
+  snapshotFingerprint: string; // 001-STATUS extra；公式未钉
 }
 
 interface SkillFacade {
@@ -813,3 +813,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 HEAD 原样码。本切片不发 `SKILL_REWRITE_INVALID` / `SKILL_UPDATE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-042`。001-UPDATE / 001-HEAD 回归。不要冻 001 整页。
 - **版本：** `1`。persist / `prologue.skill.input.v1` / content fallback / 独立 `{ manifest }` / 整包喂 UPDATE/HEAD / 调用 PACK/META / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-045 Skill snapshot status 信封 domain（001-STATUS）
+
+`WO-ITEM-20-001-STATUS` 冻结 `validateSkillSnapshotStatusV1`：闭集 `{ schemaVersion, ref, state, registryRevision, semanticVersion }`。必须抽出 `{ state }` 调用 001-G。`manifest` / hashes extra。不解 persist / digest。不调用 HEAD / PACK / UPDATE / META。不发明 `SKILL_SNAPSHOT_INVALID` / `prologue.skill.input.v1`。
+
+- **Surface：** `packages/sdk/src/skill/domain/snapshot-status.ts#validateSkillSnapshotStatusV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen 同五键。`state` 为 001-G frozen value。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 001-G 原样码。本切片不发 `SKILL_SNAPSHOT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-043`。001-G 回归。不要冻 001 整页。
+- **版本：** `1`。persist / fingerprint digest / manifest fallback / 独立 `{ state }` / 整包喂 001-G / 调用 HEAD/PACK / 标 001 ready 为 breaking。

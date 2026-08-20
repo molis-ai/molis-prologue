@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillUpdatePackV1`。**不覆盖** persist / content / contentRef / origin / timeout 数值界 / secrets 数组 / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-UPDATE` / `WO-ITEM-20-001-HEAD` / `WO-ITEM-20-001-PACK` `done/accepted`。本刀必须调用 UPDATE / HEAD。不得把 `manifest` 喂给 UPDATE。不得把 UPDATE 五键喂给 HEAD。**禁止**调用 META / PACK（update 无 `origin`，不得发明 origin） |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover Skill snapshot status 信封已由 [`WO-ITEM-20-001-STATUS`](./WO-ITEM-20-001-STATUS.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度 / fingerprint digest 仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-UPDATE + 001-HEAD；vendor copy=`0` |
 
 ## 0. Blockers
