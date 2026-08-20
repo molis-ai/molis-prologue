@@ -248,6 +248,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-023`。001-TIME 回归。不要冻 001 整页。
 - **版本：** `1`。Date / persist / Host / leftover 钉 state / 独立 `{ parentCheckpointRef }` / 整包喂 TIME / 缺 parentCheckpointRef 退回 TIME / 抽出 SNAP / 调用 CREATE / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-029 Rewind proposal 核心信封 domain（001-PROPOSAL）
+
+`WO-ITEM-16-001-PROPOSAL` 冻结 `validateRewindProposalCoreV1`：闭集 `{ schemaVersion, ref, revision, sessionRef, targetCheckpointRef, expectedSessionRevision, expiresAt }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。两枚正整数 leftover。`expiresAt` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate，不解 Date / ISO。`entries` / `proposalFingerprint` extra。不解 persist / Host。不调用 PREVIEW / CONFIRM / CREATE。不发明 `REWIND_PROPOSAL_INVALID`。PREVIEW 合法五键对本刀非法。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/proposal-core.ts#validateRewindProposalCoreV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen 同七键。`schemaVersion` 为 `1`。
+- **稳定错误：** `REWIND_INPUT_INVALID`。本切片不发 `REWIND_PROPOSAL_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-024`。001-PREVIEW 回归。不要冻 001 整页。
+- **版本：** `1`。persist / Host / leftover 钉 entries / leftover 钉 proposalFingerprint identity / 独立 `{ ref }` / 抽出 PREVIEW / Date / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -352,15 +362,15 @@ interface RewindProposalEntry {
 }
 
 interface RewindProposal {
-  schemaVersion: 1;
-  ref: ExactRef<"rewind-proposal">;
-  revision: number;
-  sessionRef: ExactRef<"session">;
-  targetCheckpointRef: ExactRef<"checkpoint">;
-  expectedSessionRevision: number;
+  schemaVersion: 1; // leftover 钉数字 1；proposal 核心信封 P0 Domain validateRewindProposalCoreV1：闭集恰好 { schemaVersion, ref, revision, sessionRef, targetCheckpointRef, expectedSessionRevision, expiresAt }。禁止抽出 PREVIEW。禁止独立 { ref }。禁止 leftover 钉 entries / proposalFingerprint
+  ref: ExactRef<"rewind-proposal">; // leftover 钉闭集 { kind, id, revision }；kind==="rewind-proposal"
+  revision: number; // leftover 钉整数 1..2147483647 非 -0；不要求等于 ref.revision
+  sessionRef: ExactRef<"session">; // leftover 钉同形；kind==="session"
+  targetCheckpointRef: ExactRef<"checkpoint">; // leftover 钉同形；kind==="checkpoint"
+  expectedSessionRevision: number; // leftover 钉整数 1..2147483647 非 -0；不要求等于 sessionRef.revision
   entries: readonly RewindProposalEntry[];
   proposalFingerprint: string;
-  expiresAt: string;
+  expiresAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不解 Date / ISO
 }
 
 interface RewindFileReceipt {
