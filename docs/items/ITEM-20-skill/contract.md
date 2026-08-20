@@ -322,7 +322,7 @@ interface SkillDiscoveryInput {
   ignoreSnapshotRef: ExactRef<"ignore-snapshot">; // leftover 钉三键 kind==="ignore-snapshot"
   maxEntries: number; // leftover 钉 1..10000；P0 Domain validateSkillDiscoveryBudgetV1
   maxBytes: number; // leftover 钉 1..67108864
-  deadlineAt: string; // 001-DISCOVER extra；时间格式未钉
+  deadlineAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。discovery deadlineAt 信封 P0 Domain validateSkillDiscoveryDeadlineV1：闭集恰好 { sourceRef, ignoreSnapshotRef, maxEntries, maxBytes, deadlineAt }。必须抽出 DISCOVER 四键调用 validateSkillDiscoveryInputV1，不得把 deadlineAt 喂给 DISCOVER。不解 Date 先后比较，不发明 SKILL_DISCOVERY_INVALID / prologue.skill.input.v1
   abortSignal?: AbortSignal; // 001-DISCOVER extra
 }
 interface SkillDiscoveryCandidate {
@@ -833,3 +833,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 STATUS / HEAD 原样码。本切片不发 `SKILL_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-044`。001-STATUS / 001-HEAD 回归。不要冻 001 整页。
 - **版本：** `1`。persist / fingerprint digest / 独立 `{ manifest }` / 整包喂 STATUS/HEAD / 调用 PACK/001-G / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-047 Skill discovery deadlineAt 信封 domain（001-DEADLINE）
+
+`WO-ITEM-20-001-DEADLINE` 冻结 `validateSkillDiscoveryDeadlineV1`：闭集 `{ sourceRef, ignoreSnapshotRef, maxEntries, maxBytes, deadlineAt }`。必须抽出 DISCOVER 四键。`deadlineAt` leftover 钉 identity。`abortSignal` extra。不解 Date / persist。不调用 001-F。不发明 `SKILL_DISCOVERY_INVALID` / `prologue.skill.input.v1`。
+
+- **Surface：** `packages/sdk/src/skill/domain/discovery-deadline.ts#validateSkillDiscoveryDeadlineV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen 同五键。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 DISCOVER 原样码。本切片不发 `SKILL_DISCOVERY_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-045`。001-DISCOVER 回归。不要冻 001 整页。
+- **版本：** `1`。Date 比较 / persist / abortSignal / 独立 `{ deadlineAt }` / 整包喂 DISCOVER / 调用 001-F / `prologue.skill.input.v1` / 标 001 ready 为 breaking。

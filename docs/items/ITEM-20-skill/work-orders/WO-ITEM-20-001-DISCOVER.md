@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillDiscoveryInputV1`。**不覆盖** deadlineAt / abortSignal / source I/O / ignore 树 / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-F` `done/accepted`。本刀必须调用 001-F。不得把 `sourceRef` / `ignoreSnapshotRef` 喂给 001-F。不调用 UPDATE / META / HEAD |
-| 直接后继 | leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover discovery deadlineAt 信封已由 [`WO-ITEM-20-001-DEADLINE`](./WO-ITEM-20-001-DEADLINE.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-F budget + ExactRef leftover；vendor copy=`0` |
 
 ## 0. Blockers
