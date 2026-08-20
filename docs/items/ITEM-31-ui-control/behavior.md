@@ -28,7 +28,7 @@
 
 `WO-ITEM-31-001-INTENT` 已验收 action intent 核心信封：闭集 `{ ref, effectClass, permissionInputRef }`。`ref` leftover 钉 ExactRef `"ui-action-intent"`。`effectClass` leftover 钉五字面，不另建 classify。`permissionInputRef` leftover 钉 ExactRef `"permission-input"`。`fingerprint` / `preview` / `expiresAt` extra。不解 wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_INTENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-020`。
 
-`WO-ITEM-31-001-EXPIRE` 只证明 action intent 过期串信封：闭集 `{ ref, effectClass, permissionInputRef, expiresAt }`。必须抽出 INTENT 三键。不得把 `expiresAt` 喂给 INTENT。INTENT 合法三键缺 `expiresAt` 为 `UI_ACTION_INVALID`。`expiresAt` leftover 钉 identity。`fingerprint` / `preview` extra。不解 Date / wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_EXPIRY_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-021`。
+`WO-ITEM-31-001-EXPIRE` 已验收 action intent 过期串信封：闭集 `{ ref, effectClass, permissionInputRef, expiresAt }`。必须抽出 INTENT 三键。不得把 `expiresAt` 喂给 INTENT。INTENT 合法三键缺 `expiresAt` 为 `UI_ACTION_INVALID`。`expiresAt` leftover 钉 identity。`fingerprint` / `preview` extra。不解 Date / wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_EXPIRY_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-021`。
 
 ## 1. 行为矩阵
 

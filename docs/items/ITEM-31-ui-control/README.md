@@ -29,7 +29,7 @@
 | 1COMMIT | [WO-ITEM-31-001-COMMIT](./work-orders/WO-ITEM-31-001-COMMIT.md) | `ready` | `done` |
 | 1RECEIPT | [WO-ITEM-31-001-RECEIPT](./work-orders/WO-ITEM-31-001-RECEIPT.md) | `ready` | `done` |
 | 1INTENT | [WO-ITEM-31-001-INTENT](./work-orders/WO-ITEM-31-001-INTENT.md) | `ready` | `done` |
-| 1EXPIRE | [WO-ITEM-31-001-EXPIRE](./work-orders/WO-ITEM-31-001-EXPIRE.md) | `ready` | `ready` |
+| 1EXPIRE | [WO-ITEM-31-001-EXPIRE](./work-orders/WO-ITEM-31-001-EXPIRE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-31-002](./work-orders/WO-ITEM-31-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-31-003](./work-orders/WO-ITEM-31-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-31-004](./work-orders/WO-ITEM-31-004.md) | `incomplete` | `blocked` |
@@ -66,4 +66,4 @@
 
 `WO-ITEM-31-001-INTENT` 已 `ready / done / accepted`：Domain `validateUiActionIntentCoreV1`。闭集 `{ ref, effectClass, permissionInputRef }`。`ref` leftover 钉 ExactRef `"ui-action-intent"`。`effectClass` leftover 钉五字面，不另建 classify。`permissionInputRef` leftover 钉 ExactRef `"permission-input"`。`fingerprint` / `preview` / `expiresAt` extra。不解 wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_INTENT_INVALID`。focused 12/12，001-RECEIPT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-020` / `CTR-ITEM-31-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready。
 
-`WO-ITEM-31-001-EXPIRE` 已 `ready / ready`：Domain `validateUiActionIntentExpiryV1`。闭集 `{ ref, effectClass, permissionInputRef, expiresAt }`。必须抽出 INTENT 三键。`expiresAt` leftover 钉 identity。`fingerprint` / `preview` extra。不解 Date / wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_EXPIRY_INVALID`。fixture `FX-ITEM-31-021` / `CTR-ITEM-31-021`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready。
+`WO-ITEM-31-001-EXPIRE` 已 `ready / done / accepted`：Domain `validateUiActionIntentExpiryV1`。闭集 `{ ref, effectClass, permissionInputRef, expiresAt }`。必须抽出 INTENT 三键。`expiresAt` leftover 钉 identity。`fingerprint` / `preview` extra。不解 Date / wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_EXPIRY_INVALID`。focused 12/12，001-INTENT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-021` / `CTR-ITEM-31-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready。

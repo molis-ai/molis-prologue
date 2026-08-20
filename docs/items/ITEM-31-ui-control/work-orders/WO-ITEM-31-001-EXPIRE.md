@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-31` / `ACT-ITEM-31-001` 切片 `31-001-EXPIRE` / `CTR-ITEM-31-021` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + INTENT 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionIntentExpiryV1`。**不覆盖** Date / fingerprint digest / preview / wait / bounds / Host / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-INTENT` `done/accepted`。本刀必须调用 INTENT。不得把 `expiresAt` 喂给 INTENT。**禁止**调用 RECEIPT / COMMIT / PREPARE / ACTION |
@@ -142,10 +143,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 INTENT；抽出三键，不整包喂；不 persist / digest / Date；不发明 `UI_EXPIRY_INVALID`；不解 fingerprint / preview / wait
-- [ ] legal-min 合法；extra fingerprint/preview/root；missing-expiry / missing-ref / wrong-kind / empty-expiry 为 `UI_ACTION_INVALID`
-- [ ] 不改 INTENT / RECEIPT 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 INTENT；抽出三键，不整包喂；不 persist / digest / Date；不发明 `UI_EXPIRY_INVALID`；不解 fingerprint / preview / wait
+- [x] legal-min 合法；extra fingerprint/preview/root；missing-expiry / missing-ref / wrong-kind / empty-expiry 为 `UI_ACTION_INVALID`
+- [x] 不改 INTENT / RECEIPT 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
