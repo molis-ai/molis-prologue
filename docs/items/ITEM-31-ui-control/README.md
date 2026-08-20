@@ -28,7 +28,7 @@
 | 1PREPARE | [WO-ITEM-31-001-PREPARE](./work-orders/WO-ITEM-31-001-PREPARE.md) | `ready` | `done` |
 | 1COMMIT | [WO-ITEM-31-001-COMMIT](./work-orders/WO-ITEM-31-001-COMMIT.md) | `ready` | `done` |
 | 1RECEIPT | [WO-ITEM-31-001-RECEIPT](./work-orders/WO-ITEM-31-001-RECEIPT.md) | `ready` | `done` |
-| 1INTENT | [WO-ITEM-31-001-INTENT](./work-orders/WO-ITEM-31-001-INTENT.md) | `ready` | `ready` |
+| 1INTENT | [WO-ITEM-31-001-INTENT](./work-orders/WO-ITEM-31-001-INTENT.md) | `ready` | `done` |
 | 2 | [WO-ITEM-31-002](./work-orders/WO-ITEM-31-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-31-003](./work-orders/WO-ITEM-31-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-31-004](./work-orders/WO-ITEM-31-004.md) | `incomplete` | `blocked` |
@@ -63,4 +63,4 @@
 
 `WO-ITEM-31-001-RECEIPT` 已 `ready / done / accepted`：Domain `validateUiActionReceiptCoreV1`。闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。focused 12/12，001-COMMIT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-019` / `CTR-ITEM-31-019`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready。
 
-`WO-ITEM-31-001-INTENT` 已 `ready / ready`：Domain `validateUiActionIntentCoreV1`。闭集 `{ ref, effectClass, permissionInputRef }`。`ref` leftover 钉 ExactRef `"ui-action-intent"`。`effectClass` leftover 钉五字面，不另建 classify。`permissionInputRef` leftover 钉 ExactRef `"permission-input"`。`fingerprint` / `preview` / `expiresAt` extra。不解 wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_INTENT_INVALID`。fixture `FX-ITEM-31-020` / `CTR-ITEM-31-020`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready。
+`WO-ITEM-31-001-INTENT` 已 `ready / done / accepted`：Domain `validateUiActionIntentCoreV1`。闭集 `{ ref, effectClass, permissionInputRef }`。`ref` leftover 钉 ExactRef `"ui-action-intent"`。`effectClass` leftover 钉五字面，不另建 classify。`permissionInputRef` leftover 钉 ExactRef `"permission-input"`。`fingerprint` / `preview` / `expiresAt` extra。不解 wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_INTENT_INVALID`。focused 12/12，001-RECEIPT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-31-020` / `CTR-ITEM-31-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 20-001 / 22-001-A / 28-001 / 23-001-A 标 ready。

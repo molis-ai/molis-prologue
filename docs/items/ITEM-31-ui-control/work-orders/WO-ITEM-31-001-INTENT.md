@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-31` / `ACT-ITEM-31-001` 切片 `31-001-INTENT` / `CTR-ITEM-31-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + RECEIPT 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionIntentCoreV1`。**不覆盖** fingerprint digest / preview / expiresAt / wait / bounds / Host / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-RECEIPT` `done/accepted`。本刀 **禁止** 调用 RECEIPT / COMMIT / PREPARE / ACTION（intent 无 receipt/commit 键）。不另建 classify |
@@ -146,10 +147,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 RECEIPT / COMMIT / PREPARE / digest；不发明 `UI_INTENT_INVALID`；不解 fingerprint / preview / wait；不另建 classify
-- [ ] legal-min 合法；extra fingerprint/preview/root；missing-ref / missing-class / wrong-kind / unknown-class 为 `UI_ACTION_INVALID`
-- [ ] 不改 RECEIPT / COMMIT 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 RECEIPT / COMMIT / PREPARE / digest；不发明 `UI_INTENT_INVALID`；不解 fingerprint / preview / wait；不另建 classify
+- [x] legal-min 合法；extra fingerprint/preview/root；missing-ref / missing-class / wrong-kind / unknown-class 为 `UI_ACTION_INVALID`
+- [x] 不改 RECEIPT / COMMIT 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

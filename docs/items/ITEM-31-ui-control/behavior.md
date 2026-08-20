@@ -26,7 +26,7 @@
 
 `WO-ITEM-31-001-RECEIPT` 已验收 action receipt 信封：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-019`。
 
-`WO-ITEM-31-001-INTENT` 只证明 action intent 核心信封：闭集 `{ ref, effectClass, permissionInputRef }`。`ref` leftover 钉 ExactRef `"ui-action-intent"`。`effectClass` leftover 钉五字面，不另建 classify。`permissionInputRef` leftover 钉 ExactRef `"permission-input"`。`fingerprint` / `preview` / `expiresAt` extra。不解 wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_INTENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-020`。
+`WO-ITEM-31-001-INTENT` 已验收 action intent 核心信封：闭集 `{ ref, effectClass, permissionInputRef }`。`ref` leftover 钉 ExactRef `"ui-action-intent"`。`effectClass` leftover 钉五字面，不另建 classify。`permissionInputRef` leftover 钉 ExactRef `"permission-input"`。`fingerprint` / `preview` / `expiresAt` extra。不解 wait / persist / digest。不调用 RECEIPT / COMMIT。不发明 `UI_INTENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-020`。
 
 ## 1. 行为矩阵
 
