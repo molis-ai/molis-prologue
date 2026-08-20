@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-FETCH` / `CTR-ITEM-20-050` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + EXACT 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillPackFetchInputV1`。**不覆盖** digest / persist / Date / 读 pack / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-EXACT` `done/accepted`。本刀必须调用 EXACT。不得把 `deadlineAt`/`idempotencyKey` 喂给 EXACT。**禁止**调用 RESOLVE / PACK / META / DISCOVER / DEADLINE |
@@ -144,10 +145,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 EXACT；抽出 nested exactCommit，不整包喂；不 persist / digest / Date；不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`；不 leftover 钉 expectedDigest identity
-- [ ] legal-min 合法；extra digest/persist/root；missing-deadline / missing-commit / wrong-kind / empty-deadline 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 EXACT / RESOLVE / PACK 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 EXACT；抽出 nested exactCommit，不整包喂；不 persist / digest / Date；不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`；不 leftover 钉 expectedDigest identity
+- [x] legal-min 合法；extra digest/persist/root；missing-deadline / missing-commit / wrong-kind / empty-deadline 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 EXACT / RESOLVE / PACK 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

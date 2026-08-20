@@ -76,7 +76,7 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-EXACT` 已验收 Skill pack exact-commit 信封：闭集 `{ packSourceRef, provenance, licenseId }`。`packSourceRef` leftover 钉 ExactRef `"skill-pack-source"`。`provenance` leftover 钉 identity。`licenseId` leftover 钉 identity。`commitHash` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-047`。
 
-`WO-ITEM-20-001-FETCH` 只证明 Skill pack fetch 信封：闭集 `{ exactCommit, deadlineAt, idempotencyKey }`。必须抽出 nested `exactCommit` 调用 EXACT。不得把 `deadlineAt`/`idempotencyKey` 喂给 EXACT。EXACT 合法三键作为根为 `SKILL_INVALID_MANIFEST`。`deadlineAt` leftover 钉 identity。`idempotencyKey` leftover 钉 identity。`expectedDigest` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-048`。
+`WO-ITEM-20-001-FETCH` 已验收 Skill pack fetch 信封：闭集 `{ exactCommit, deadlineAt, idempotencyKey }`。必须抽出 nested `exactCommit` 调用 EXACT。不得把 `deadlineAt`/`idempotencyKey` 喂给 EXACT。EXACT 合法三键作为根为 `SKILL_INVALID_MANIFEST`。`deadlineAt` leftover 钉 identity。`idempotencyKey` leftover 钉 identity。`expectedDigest` extra。不解 Date / persist / digest。不调用 RESOLVE / PACK / META。不发明 `SKILL_PACK_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-048`。
 
 ### BEH-ITEM-20-001 — happy path
 
