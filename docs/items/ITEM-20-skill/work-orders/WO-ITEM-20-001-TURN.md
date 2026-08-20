@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-TURN` / `CTR-ITEM-20-054` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + RUN 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillIntentTurnV1`。**不覆盖** hash digest / persist / Date / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-RUN` `done/accepted`。本刀必须调用 RUN。不得把 `turnRef` 喂给 RUN。**禁止**调用 INTENT / RESUME / 001-H / FETCH |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 RUN；抽出四键，不整包喂；不 persist / digest / Date；不发明 `SKILL_INTENT_INVALID` / `SKILL_TURN_INVALID`；缺 turnRef 不得退回 RUN；不调用 INTENT / RESUME / 001-H
-- [ ] legal-min 合法；extra hash/owner/root/state；missing-turn / missing-run / wrong-kind 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 RUN / INTENT / RESUME / 001-H 产品；20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 16-001 / 17-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 RUN；抽出四键，不整包喂；不 persist / digest / Date；不发明 `SKILL_INTENT_INVALID` / `SKILL_TURN_INVALID`；缺 turnRef 不得退回 RUN；不调用 INTENT / RESUME / 001-H
+- [x] legal-min 合法；extra hash/owner/root/state；missing-turn / missing-run / wrong-kind 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 RUN / INTENT / RESUME / 001-H 产品；20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 16-001 / 17-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
