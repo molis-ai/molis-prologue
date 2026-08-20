@@ -34,6 +34,8 @@
 
 `WO-ITEM-31-001-VIEW` 已验收 action receipt resultingObservationRef 信封：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef, resultingObservationRef }`。必须抽出 EFFECT 七键。不得把 `resultingObservationRef` 喂给 EFFECT。EFFECT 合法七键缺 `resultingObservationRef` 为 `UI_ACTION_INVALID`。`resultingObservationRef` leftover 钉 ExactRef `"ui-observation"`。不解 wait / persist。不调用 RECEIPT / COMMIT / INTENT。不发明 `UI_VIEW_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-023`。
 
+`WO-ITEM-31-001-SIGHT` 设计闭合 observation receipt 核心信封：闭集 `{ ref, targetRef, targetKind, targetRevision, capturedAt, safeSummary, untrusted, redactionReceiptRef }`。三枚 ExactRef leftover。`targetKind` leftover 钉 `browser|desktop`。`targetRevision` leftover 钉正整数非 `-0`。`capturedAt` / `safeSummary` leftover 钉 identity。`untrusted` leftover 钉字面 `true`。`fingerprint` / `resourceRefs` extra。VIEW 合法八键对本刀非法。本刀合法八键对 VIEW 非法。不解 wait / bounds / digest。不调用 VIEW / EFFECT / RECEIPT / OBSERVE。不发明 `UI_SIGHT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-024`。
+
 ## 1. 行为矩阵
 
 | ID | 场景 | 触发 | 必须行为 |

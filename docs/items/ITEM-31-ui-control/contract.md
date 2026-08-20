@@ -36,16 +36,16 @@ interface UiObserveInput {
 }
 
 interface UiObservationReceipt {
-  ref: ExactRef<"ui-observation">;
-  targetRef: ExactRef<"ui-target">;
-  targetKind: UiControlTargetKind;
-  targetRevision: number;
-  fingerprint: string;
-  capturedAt: string;
-  safeSummary: string;
-  resourceRefs: readonly ResultResourceRef[];
-  untrusted: true;
-  redactionReceiptRef: ExactRef<"redaction-receipt">;
+  ref: ExactRef<"ui-observation">; // leftover 钉闭集 { kind, id, revision }；kind==="ui-observation"；observation receipt 核心信封 P0 Domain validateUiObservationReceiptCoreV1：闭集恰好 { ref, targetRef, targetKind, targetRevision, capturedAt, safeSummary, untrusted, redactionReceiptRef }。禁止独立 { ref }。禁止调用 VIEW/EFFECT/RECEIPT/OBSERVE
+  targetRef: ExactRef<"ui-target">; // leftover 钉闭集 { kind, id, revision }；kind==="ui-target"
+  targetKind: UiControlTargetKind; // leftover 钉 browser|desktop；未知字面 UI_ACTION_INVALID。不另建 classify
+  targetRevision: number; // leftover 钉整数 1..2147483647 非 -0
+  fingerprint: string; // 001-SIGHT extra；公式未钉，禁止 leftover 钉 identity
+  capturedAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date
+  safeSummary: string; // leftover 钉 identity UTF-8 1..256
+  resourceRefs: readonly ResultResourceRef[]; // 001-SIGHT extra；数组长度未钉
+  untrusted: true; // leftover 钉字面 true；false / 1 / "true" 非法
+  redactionReceiptRef: ExactRef<"redaction-receipt">; // leftover 钉闭集 { kind, id, revision }；kind==="redaction-receipt"
 }
 
 interface UiActionPrepareInput {
@@ -283,6 +283,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_VIEW_INVALID` / `UI_RECEIPT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-023`。001-EFFECT 回归。不要冻 001 整页。
 - **版本：** `1`。wait / bounds / persist / 独立 `{ resultingObservationRef }` / 整包喂 EFFECT / 缺 resultingObservationRef 缺省退回 EFFECT / 调用 RECEIPT / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-024 UI-control observation receipt 核心信封 domain（001-SIGHT）
+
+`WO-ITEM-31-001-SIGHT` 冻结 `validateUiObservationReceiptCoreV1`：闭集 `{ ref, targetRef, targetKind, targetRevision, capturedAt, safeSummary, untrusted, redactionReceiptRef }`。三枚 ExactRef leftover。`targetKind` leftover 钉 `browser|desktop`。`targetRevision` leftover 钉正整数非 `-0`。`capturedAt` / `safeSummary` leftover 钉 identity。`untrusted` leftover 钉字面 `true`。`fingerprint` / `resourceRefs` extra。不解 wait / bounds / digest。不调用 VIEW / EFFECT / RECEIPT / OBSERVE。不发明 `UI_SIGHT_INVALID`。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/observation-receipt.ts#validateUiObservationReceiptCoreV1`。无 public export。
+- **输入 / 输出：** closed 八键 → frozen 同八键。
+- **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_SIGHT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-024`。001-VIEW 回归。不要冻 001 整页。
+- **版本：** `1`。fingerprint digest / resourceRefs 数组 / wait / bounds / persist / 独立 `{ ref }` / 调用 VIEW / leftover 钉 fingerprint identity / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 

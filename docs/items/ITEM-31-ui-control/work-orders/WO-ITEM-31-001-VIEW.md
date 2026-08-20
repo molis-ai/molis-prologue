@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionReceiptViewV1`。**不覆盖** wait / bounds / Host / persist / grant 复验 / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-EFFECT` `done/accepted`。本刀必须调用 EFFECT。不得把 `resultingObservationRef` 喂给 EFFECT。**禁止**调用 RECEIPT / COMMIT / PREPARE / ACTION / INTENT / EXPIRE / OBSERVE |
-| 直接后继 | leftover wait timeout / modifiers / bounds / Host / grant 复验 / fingerprint digest 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 标 ready |
+| 直接后继 | leftover observation receipt 核心信封已由 [`WO-ITEM-31-001-SIGHT`](./WO-ITEM-31-001-SIGHT.md) 领取。leftover wait timeout / modifiers / bounds / Host / grant 复验 / fingerprint digest 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 标 ready |
 | 迁移分类 | `适配复用` 001-EFFECT + INLINE ExactRef leftover；vendor copy=`0` |
 
 ## 0. Blockers
