@@ -28,6 +28,8 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-TIME` 已验收 envelope createdAt 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }`。必须抽出 CORE 六键。不得把 `createdAt` 喂给 CORE。CORE 合法六键缺 `createdAt` 为 `DELIVERY_INVALID`。`createdAt` leftover 钉 identity。`expiresAt` / `hopCount` extra。不解 Date / hop 派生 / persist。不调用 ENVELOPE。不发明 `DELIVERY_TIME_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-021`。
 
+`WO-ITEM-29-001-TTL` 只证明 envelope expiresAt 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt }`。必须抽出 TIME 七键。不得把 `expiresAt` 喂给 TIME。TIME 合法七键缺 `expiresAt` 为 `DELIVERY_INVALID`。`expiresAt` leftover 钉 identity。`hopCount` extra。不解 Date / hop 派生 / persist。不调用 CORE / ENVELOPE。不发明 `DELIVERY_TTL_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-022`。
+
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
 发送前用 canonical envelope fingerprint 求值；deny 直接失败，ask 停在未 dispatch 的 prepared 边界。即使 source 可读某 ResultResource，recipient 无权读取时也不得把该 ref 投递为可访问 context。prompt、label 或 delivery kind 不能扩大 mode、sandbox、budget 或 Host capability。
