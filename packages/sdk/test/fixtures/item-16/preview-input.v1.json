@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-019",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "conflictPolicy": "fail",
+        "idempotencyKey": "rw.1"
+      },
+      "expected": {
+        "status": "ok",
+        "sessionId": "sess.1",
+        "checkpointId": "ckpt.1",
+        "expectedSessionRevision": 1,
+        "conflictPolicy": "fail",
+        "idempotencyKey": "rw.1"
+      }
+    },
+    {
+      "id": "extra-reason",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "conflictPolicy": "fail",
+        "idempotencyKey": "rw.1",
+        "reason": "manual"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "conflictPolicy": "fail",
+        "idempotencyKey": "rw.1",
+        "fingerprint": "fp.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "missing-target",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "conflictPolicy": "fail",
+        "idempotencyKey": "rw.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "force-policy",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "conflictPolicy": "force",
+        "idempotencyKey": "rw.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "sessionRef": { "kind": "delivery", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "conflictPolicy": "fail",
+        "idempotencyKey": "rw.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 1,
+        "conflictPolicy": "fail",
+        "idempotencyKey": "rw.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    },
+    {
+      "id": "zero-revision",
+      "input": {
+        "sessionRef": { "kind": "session", "id": "sess.1", "revision": 1 },
+        "targetCheckpointRef": { "kind": "checkpoint", "id": "ckpt.1", "revision": 1 },
+        "expectedSessionRevision": 0,
+        "conflictPolicy": "fail",
+        "idempotencyKey": "rw.1"
+      },
+      "expected": { "status": "error", "code": "REWIND_INPUT_INVALID" }
+    }
+  ]
+}
