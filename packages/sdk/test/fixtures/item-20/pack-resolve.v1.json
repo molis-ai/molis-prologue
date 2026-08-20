@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-046",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "requestedRef": "skill.1",
+        "deadlineAt": "due.1"
+      },
+      "expected": {
+        "status": "ok",
+        "packSourceId": "pack.src.1",
+        "requestedRef": "skill.1",
+        "deadlineAt": "due.1"
+      }
+    },
+    {
+      "id": "extra-digest",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "requestedRef": "skill.1",
+        "deadlineAt": "due.1",
+        "expectedDigest": "digest.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-persist",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "requestedRef": "skill.1",
+        "deadlineAt": "due.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-deadline",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "requestedRef": "skill.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-ref",
+      "input": {
+        "requestedRef": "skill.1",
+        "deadlineAt": "due.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "packSourceRef": { "kind": "skill-source", "id": "pack.src.1", "revision": 1 },
+        "requestedRef": "skill.1",
+        "deadlineAt": "due.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "requestedRef": "skill.1",
+        "deadlineAt": "due.1",
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "empty-deadline",
+      "input": {
+        "packSourceRef": { "kind": "skill-pack-source", "id": "pack.src.1", "revision": 1 },
+        "requestedRef": "skill.1",
+        "deadlineAt": ""
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}
