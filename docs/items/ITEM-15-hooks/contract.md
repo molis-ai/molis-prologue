@@ -496,3 +496,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-020`。001-FILTER 回归。后继 HookDefinition。不要冻 001 整页。
 - **版本：** `1`。timeout / bus / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-025 HookDefinition P0 信封 domain（001-DEF）
+
+`WO-ITEM-15-001-DEF` 冻结 `validateHookDefinitionP0V1`：P0 六/七键信封，必须调用 ID / G / HANDLER / E / FILTER。不解 `timeoutMs` / `capabilityIsland`。不 persist。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-definition.ts#validateHookDefinitionP0V1`。无 public export。
+- **输入 / 输出：** closed P0 字段 → frozen definition。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`、`HOOK_HANDLER_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-15-021`。001-ID 回归。不要冻 001 整页。
+- **版本：** `1`。timeout / bus / persist / 标 001 ready 为 breaking。

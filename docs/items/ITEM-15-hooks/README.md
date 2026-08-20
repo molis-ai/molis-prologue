@@ -25,6 +25,7 @@
 | 1HANDLER | [WO-ITEM-15-001-HANDLER](./work-orders/WO-ITEM-15-001-HANDLER.md) | `ready` | `done` |
 | 1FILTER | [WO-ITEM-15-001-FILTER](./work-orders/WO-ITEM-15-001-FILTER.md) | `ready` | `done` |
 | 1ID | [WO-ITEM-15-001-ID](./work-orders/WO-ITEM-15-001-ID.md) | `ready` | `done` |
+| 1DEF | [WO-ITEM-15-001-DEF](./work-orders/WO-ITEM-15-001-DEF.md) | `ready` | `done` |
 | 2 | [WO-ITEM-15-002](./work-orders/WO-ITEM-15-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-15-003](./work-orders/WO-ITEM-15-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-15-004](./work-orders/WO-ITEM-15-004.md) | `incomplete` | `blocked` |
@@ -62,3 +63,5 @@
 `WO-ITEM-15-001-FILTER` 已 `ready / done / accepted`：Domain `validateHookFilterV1`。闭集 `{ filter }` 三可选数组。空对象合法。extra / 空串 / 重复发 `HOOK_OUTPUT_INVALID`。不 persist。focused 8/8，HANDLER 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-019` / `CTR-ITEM-15-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-15-001-ID` 已 `ready / done / accepted`：Domain `validateHookIdentityV1`。闭集 `{ id, version, priority }`。id/version leftover 钉 UTF-8 `1..256`；priority leftover 钉安全整数禁 `-0`。不调 001-B。不解 timeout。focused 10/10，FILTER 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-020` / `CTR-ITEM-15-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-15-001-DEF` 已 `ready / done / accepted`：Domain `validateHookDefinitionP0V1`。必须调用 ID / G / HANDLER / E / FILTER。不解 timeout。focused 8/8，ID 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-021` / `CTR-ITEM-15-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。

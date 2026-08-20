@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-15-021",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-no-filter",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure"
+      },
+      "expected": { "status": "ok", "hasFilter": false }
+    },
+    {
+      "id": "legal-filter",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure",
+        "filter": {}
+      },
+      "expected": { "status": "ok", "hasFilter": true }
+    },
+    {
+      "id": "extra-timeout",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure",
+        "timeoutMs": 1000
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "p1-event",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["UserPromptSubmit"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure"
+      },
+      "expected": { "status": "error", "code": "HOOK_EVENT_UNSUPPORTED" }
+    },
+    {
+      "id": "http-handler",
+      "input": {
+        "id": "hook.pre-tool",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "http", "endpointRef": { "kind": "network-endpoint", "id": "ep.1", "revision": 1 } },
+        "retrySafety": "pure"
+      },
+      "expected": { "status": "error", "code": "HOOK_HANDLER_UNAVAILABLE" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "id": "",
+        "version": "1.0.0",
+        "priority": 10,
+        "events": ["PreToolUse"],
+        "handler": { "kind": "callback", "callbackId": "cb.1" },
+        "retrySafety": "pure"
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    }
+  ]
+}

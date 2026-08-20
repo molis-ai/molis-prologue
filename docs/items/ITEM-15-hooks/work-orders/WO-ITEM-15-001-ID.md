@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookIdentityV1`。**不覆盖** timeout / capabilityIsland / bus / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-FILTER` `done/accepted`。本刀不调用 001-A～G / HANDLER / FILTER / 001-B |
-| 直接后继 | leftover timeout / registry / bus 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-15-001-DEF`](./WO-ITEM-15-001-DEF.md) 领取 P0 信封。leftover timeout / registry / bus 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-B id/priority leftover + Item 字符串 leftover；vendor copy=`0` |
 
 ## 0. Blockers
