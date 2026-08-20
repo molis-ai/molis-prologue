@@ -33,6 +33,7 @@
 | 1STEP | [WO-ITEM-20-001-STEP](./work-orders/WO-ITEM-20-001-STEP.md) | `ready` | `done` |
 | 1DAG | [WO-ITEM-20-001-DAG](./work-orders/WO-ITEM-20-001-DAG.md) | `ready` | `done` |
 | 1FINITE | [WO-ITEM-20-001-FINITE](./work-orders/WO-ITEM-20-001-FINITE.md) | `ready` | `done` |
+| 1CORE | [WO-ITEM-20-001-CORE](./work-orders/WO-ITEM-20-001-CORE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -85,3 +86,5 @@
 `WO-ITEM-20-001-DAG` 已 `ready / done / accepted`：Domain `validateFiniteSkillDagV1`。必须调用 STEP。跨步 unique / exists leftover 钉。环为 `SKILL_DAG_CYCLE`。65 步为 `SKILL_LIMIT_EXCEEDED`。不解 persist。不调 EXEC。focused 12/12，STEP 回归 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-028` / `CTR-ITEM-20-030`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-20-001-FINITE` 已 `ready / done / accepted`：Domain `validateFiniteSkillExecutionV1`。必须调用 EXEC / DAG。INLINE extra。EXEC 合法 `{}` 成员仍为 `SKILL_INVALID_MANIFEST`。环为 `SKILL_DAG_CYCLE`。不解 persist。focused 10/10，EXEC 回归 8/8，DAG 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-029` / `CTR-ITEM-20-031`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-20-001-CORE` 已 `ready / done / accepted`：Domain `validateSkillManifestCoreV1`。必须调用 001-C / EXEC；finite 必须调用 FINITE。`timeoutMs` / `requiredSecrets` extra。不解 persist。focused 10/10，001-C 回归 8/8，EXEC 回归 8/8，FINITE 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-030` / `CTR-ITEM-20-032`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。

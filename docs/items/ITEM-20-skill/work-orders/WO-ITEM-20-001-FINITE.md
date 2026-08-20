@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateFiniteSkillExecutionV1`。**不覆盖** persist / INLINE/FORK 正文 / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-DAG` `done/accepted`。本刀必须调用 EXEC / DAG。不调用 INLINE / STEP / Board 001-D |
-| 直接后继 | leftover persist-intent 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-20-001-CORE`](./WO-ITEM-20-001-CORE.md) 领取 SkillManifest 核心信封。leftover persist-intent / timeout / secrets 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` EXEC 信封 + DAG 成员解码；vendor copy=`0` |
 
 ## 0. Blockers

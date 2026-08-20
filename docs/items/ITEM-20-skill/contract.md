@@ -15,7 +15,7 @@ type SkillManifest = {
   inputSchema: JsonSchema;
   outputSchema?: JsonSchema;
   execution:
-    | { kind: "finite"; steps: readonly FiniteSkillStep[]; // leftover 钉 dense 1..64、跨步 unique id、dependsOn/compensation exists、dependsOn DFS cycle；P0 Domain validateFiniteSkillDagV1；finite execution+DAG 信封 P0 Domain validateFiniteSkillExecutionV1
+    | { kind: "finite"; steps: readonly FiniteSkillStep[]; // leftover 钉 dense 1..64、跨步 unique id、dependsOn/compensation exists、dependsOn DFS cycle；P0 Domain validateFiniteSkillDagV1；finite execution+DAG 信封 P0 Domain validateFiniteSkillExecutionV1；SkillManifest 核心信封 P0 Domain validateSkillManifestCoreV1
         limits: { modelCalls: number; capabilityCalls: number; totalSteps: number } }
     | { kind: "INLINE"; contentRef: ResultResourceRef }
     | { kind: "FORK"; contentRef: ResultResourceRef };
@@ -683,3 +683,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
 - **Mock / 消费方：** focused `FX-ITEM-20-029`。EXEC / DAG 回归。不要冻 001 整页。
 - **版本：** `1`。persist / INLINE 正文 / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-032 SkillManifest 核心信封 domain（001-CORE）
+
+`WO-ITEM-20-001-CORE` 冻结 `validateSkillManifestCoreV1`：闭集 `{ execution, idempotency }`。必须调用 001-C / EXEC；finite 必须调用 FINITE。`timeoutMs` / `requiredSecrets` extra。不 persist。
+
+- **Surface：** `packages/sdk/src/skill/domain/manifest-core.ts#validateSkillManifestCoreV1`。无 public export。
+- **输入 / 输出：** closed `{ execution, idempotency }` → frozen `{ execution, idempotency }`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
+- **Mock / 消费方：** focused `FX-ITEM-20-030`。001-C / EXEC / FINITE 回归。不要冻 001 整页。
+- **版本：** `1`。timeout / secrets / persist / 标 001 ready 为 breaking。
