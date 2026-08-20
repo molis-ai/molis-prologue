@@ -13,7 +13,7 @@ Contract version：1。公开入口为 runtime.agent.spawnSubagent、listSubagen
       toolAllowlist?: readonly ExactRef<"tool">[];
       skillRefs?: readonly ExactRef<"skill">[];
       permissionProfile?: PermissionProfileRef;
-      refinement?: "off" | "on";
+      refinement?: "off" | "on"; // leftover 钉字面 off|on；spawn refinement 信封 P0 Domain validateSubagentSpawnToneV1：闭集恰好 SPAWN 五键 + refinement。必须抽出 SPAWN 五键。不得把 refinement 喂给 SPAWN。禁止独立 { refinement }。禁止抽出 CHAR。缺 refinement 不得退回 SPAWN。禁止实现 CTR-ITEM-17-016
       budget: SubagentBudget;
       idempotencyKey: string;
     }
@@ -308,6 +308,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_HANDLE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-027`。不要冻 001 整页。
 - **版本：** `1`。persist / tag / 独立 `{ childRef }` / 抽出 COMMIT / leftover 钉转移表 / 另建 classify / 标 001 ready 为 breaking。
+
+### CTR-ITEM-17-034 spawn refinement 信封 domain（001-TONE）
+
+`WO-ITEM-17-001-TONE` 冻结 `validateSubagentSpawnToneV1`：闭集 SPAWN 五键 + `refinement`。必须抽出 SPAWN 五键。`refinement` leftover 钉字面 `off|on`。`characterRef` / `modelResolution` extra。不解 persist / tag / 016 编排。不调用 CHAR / LINK / BUDGET。不发明 `SUBAGENT_TONE_INVALID`。SPAWN 合法五键对本刀非法。CHAR 合法六键对本刀非法。缺 `refinement` 不得退回 SPAWN。
+
+- **Surface：** `packages/sdk/src/subagent/domain/spawn-tone.ts#validateSubagentSpawnToneV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ parentLink, budget, idempotencyKey, refinement }`。`parentLink`/`budget`/`idempotencyKey` 为 SPAWN frozen 成功值。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 SPAWN 原样码。本切片不发 `SUBAGENT_TONE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-028`。001-SPAWN 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / 独立 `{ refinement }` / 整包喂 SPAWN / 缺 refinement 退回 SPAWN / 抽出 CHAR / 调用 LINK/BUDGET / 实现 016 / leftover 钉 modelResolution / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 

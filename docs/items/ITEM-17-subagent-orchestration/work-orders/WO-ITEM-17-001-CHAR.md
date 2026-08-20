@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSpawnCharacterV1`。**不覆盖** persist / tag / modelResolution / toolAllowlist / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-SPAWN` `done/accepted`。本刀必须调用 SPAWN。不得把 `characterRef` 喂给 SPAWN。**禁止**调用 LINK / BUDGET / FANOUT |
-| 直接后继 | leftover spawn persist / modelResolution / toolAllowlist / skillRefs 数组长度 / permissionProfile / refinement 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover spawn persist / modelResolution / toolAllowlist / skillRefs 数组长度 / permissionProfile 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` 001-SPAWN + ExactRef leftover 纪律；vendor copy=`0` |
 
 ## 0. Blockers

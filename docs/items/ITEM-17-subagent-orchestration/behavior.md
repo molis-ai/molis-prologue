@@ -30,6 +30,8 @@
 
 `WO-ITEM-17-001-HANDLE` 已验收 Subagent handle 核心信封：闭集 `{ childRef, childSessionRef, assignmentRef, state, replayed }`。三枚 ExactRef leftover。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。COMMIT 合法三键对本刀非法。本刀合法五键对 COMMIT 非法。不解 persist / tag / 转移表。不调用 COMMIT / RESULT / SPAWN / CHAR。不发明 `SUBAGENT_HANDLE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-027`。
 
+`WO-ITEM-17-001-TONE` 设计闭合 spawn refinement 信封：闭集 SPAWN 五键 + `refinement`。必须抽出 SPAWN 五键。`refinement` leftover 钉字面 `off|on`。`characterRef` / `modelResolution` extra。SPAWN 合法五键对本刀非法。本刀合法六键对 SPAWN 非法。CHAR 合法六键对本刀非法。本刀合法六键对 CHAR 非法。缺 `refinement` 不得退回 SPAWN。不解 persist / tag / 016 编排。不调用 CHAR / LINK / BUDGET。不发明 `SUBAGENT_TONE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-028`。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。
