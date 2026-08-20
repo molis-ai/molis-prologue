@@ -22,6 +22,8 @@
 
 `WO-ITEM-16-001-K` 已实现 Host-private snapshot 表：注入 bytes，不读盘，不领写 command，不 list。restart 清空。不得把 001 整页或 13-004 / 12-005 标 ready。本表不是 13-004 的 `checkpointRef` ready。
 
+`WO-ITEM-16-001-CREATE` 设计闭合 create 输入信封：闭集 `{ sessionRef, operationRef, rootRef, reason, expectedSessionRevision, idempotencyKey }`。必须抽出 `{ reason }` 调用 001-D。不得把 refs / revision / key 喂给 001-D。001-D 合法 `{ reason }` 缺五键为 `CHECKPOINT_INPUT_INVALID`。三枚 ExactRef leftover。`expectedSessionRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`targetRefs` extra。不解 persist / Host / digest。不调用 001-E～K。不发明 `CHECKPOINT_CREATE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-018`。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

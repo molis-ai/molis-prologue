@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | 纯 Domain `classifyCheckpointReasonV1`：闭集 `{ reason }`。**不覆盖** Host snapshot、rewind、ITEM-13 |
 | 已完成前置 | `WO-ITEM-16-001-A`～`001-C` `done/accepted`。本刀不调用它们 |
-| 直接后继 | 001 整页仍 blocked。不得把 16-001 / 13-004 / 10-002 / 12-005 标 ready |
+| 直接后继 | leftover create 输入信封已由 [`WO-ITEM-16-001-CREATE`](./WO-ITEM-16-001-CREATE.md) 领取。leftover targetRefs / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 13-004 / 10-002 / 12-005 标 ready |
 | 迁移分类 | `全新实现` reason 分类；vendor copy=`0` |
 
 ## 0. Blockers

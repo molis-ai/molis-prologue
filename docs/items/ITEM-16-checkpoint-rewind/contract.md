@@ -5,13 +5,13 @@ Contract version：1。公开入口为 runtime.agent.checkpoints。
 ## CTR-ITEM-16-001 创建输入
 
     interface CreateCheckpointInput {
-      sessionRef: ExactRef<"session">;
-      operationRef: ExactRef<"operation">;
-      rootRef: ExactRef<"authorized-root">;
+      sessionRef: ExactRef<"session">; // leftover 钉闭集 { kind, id, revision }；kind==="session"；create 信封 P0 Domain validateCreateCheckpointInputV1：闭集恰好 { sessionRef, operationRef, rootRef, reason, expectedSessionRevision, idempotencyKey }。必须抽出 { reason } 调用 classifyCheckpointReasonV1，不得把 refs/revision/key 喂给 001-D。禁止独立 { reason }
+      operationRef: ExactRef<"operation">; // leftover 钉闭集 { kind, id, revision }；kind==="operation"
+      rootRef: ExactRef<"authorized-root">; // leftover 钉闭集 { kind, id, revision }；kind==="authorized-root"
       reason: "before_mutation" | "after_batch" | "manual"; // P1 Domain classifyCheckpointReasonV1({ reason })；未知字面 CHECKPOINT_INPUT_INVALID
-      targetRefs?: readonly OpaquePathRef[];
-      expectedSessionRevision: number;
-      idempotencyKey: string;
+      targetRefs?: readonly OpaquePathRef[]; // 001-CREATE extra；Opaque 数组未钉
+      expectedSessionRevision: number; // leftover 钉整数 1..2147483647 非 -0；字符串 "1" 非法
+      idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
     }
 
 自动 before_mutation checkpoint 由 ITEM-13 mutation pipeline 创建；App 不能提交绝对路径。
@@ -187,6 +187,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_SNAPSHOT_NOT_FOUND`、`CHECKPOINT_SNAPSHOT_REVOKED`、`CHECKPOINT_ASSERT_MISMATCH`、`CHECKPOINT_AUTHORITY_INVALID`、`CHECKPOINT_IDEMPOTENCY_CONFLICT`、`CHECKPOINT_UNAVAILABLE`、`CHECKPOINT_PROTOCOL_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-017` + Rust `item_16_checkpoint_snapshot`。不要冻 001 整页。不要冻 list。
 - **版本：** `1`。改 34/11 / 加 JS command / 改 `lib.rs` / 读盘 / 001 整页进入本切片为 breaking。
+
+### CTR-ITEM-16-023 Checkpoint create 输入信封 domain（001-CREATE）
+
+`WO-ITEM-16-001-CREATE` 冻结 `validateCreateCheckpointInputV1`：闭集 `{ sessionRef, operationRef, rootRef, reason, expectedSessionRevision, idempotencyKey }`。必须抽出 `{ reason }` 调用 001-D。`sessionRef` leftover 钉 ExactRef `"session"`。`operationRef` leftover 钉 ExactRef `"operation"`。`rootRef` leftover 钉 ExactRef `"authorized-root"`。`expectedSessionRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`targetRefs` extra。不解 persist / Host / digest。不调用 001-E～K。不发明 `CHECKPOINT_CREATE_INVALID`。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/create-input.ts#validateCreateCheckpointInputV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen 同六键。`reason` 为 001-D frozen value。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 001-D 原样码。本切片不发 `CHECKPOINT_CREATE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-018`。001-D 回归。不要冻 001 整页。
+- **版本：** `1`。persist / Host / leftover 钉 targetRefs / 独立 `{ reason }` / 整包喂 001-D / 调用 001-E / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 
