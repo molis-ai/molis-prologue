@@ -476,3 +476,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_HANDLER_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-15-018`。001-G 回归。后继 HookDefinition。不要冻 001 整页。
 - **版本：** `1`。bus / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-023 HookFilter domain（001-FILTER）
+
+`WO-ITEM-15-001-FILTER` 冻结 `validateHookFilterV1`：闭集 `{ filter }` → 可选三数组。字符串 UTF-8 `1..256`，数组 `0..64`。不 persist。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-filter.ts#validateHookFilterV1`。无 public export。
+- **输入 / 输出：** closed `{ filter }` → frozen HookFilter。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-019`。001-HANDLER 回归。后继 HookDefinition。不要冻 001 整页。
+- **版本：** `1`。bus / persist / 标 001 ready 为 breaking。

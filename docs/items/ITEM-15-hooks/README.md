@@ -23,6 +23,7 @@
 | 1F | [WO-ITEM-15-001-F](./work-orders/WO-ITEM-15-001-F.md) | `ready` | `done` |
 | 1G | [WO-ITEM-15-001-G](./work-orders/WO-ITEM-15-001-G.md) | `ready` | `done` |
 | 1HANDLER | [WO-ITEM-15-001-HANDLER](./work-orders/WO-ITEM-15-001-HANDLER.md) | `ready` | `done` |
+| 1FILTER | [WO-ITEM-15-001-FILTER](./work-orders/WO-ITEM-15-001-FILTER.md) | `ready` | `done` |
 | 2 | [WO-ITEM-15-002](./work-orders/WO-ITEM-15-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-15-003](./work-orders/WO-ITEM-15-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-15-004](./work-orders/WO-ITEM-15-004.md) | `incomplete` | `blocked` |
@@ -56,3 +57,5 @@
 `WO-ITEM-15-001-G` 已 `ready / done / accepted`：Domain `validateHookEventsV1`。闭集 `{ events }` unique P0 数组。空 / extra / 重复发 `HOOK_OUTPUT_INVALID`。P1 发 `HOOK_EVENT_UNSUPPORTED`。不调 001-A。不 persist。focused 8/8，001-F 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-017` / `CTR-ITEM-15-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-15-001-HANDLER` 已 `ready / done / accepted`：Domain `validateHookHandlerV1`。闭集 `{ handler }` P0 callback/command。`http`/`prompt` 发 `HOOK_HANDLER_UNAVAILABLE`。不 persist。不调 001-G。focused 8/8，001-G 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-018` / `CTR-ITEM-15-022`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-15-001-FILTER` 已 `ready / done / accepted`：Domain `validateHookFilterV1`。闭集 `{ filter }` 三可选数组。空对象合法。extra / 空串 / 重复发 `HOOK_OUTPUT_INVALID`。不 persist。focused 8/8，HANDLER 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-019` / `CTR-ITEM-15-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookHandlerV1`。**不覆盖** events / timeout / bus / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-G` `done/accepted`。本刀不调用 001-A～G |
-| 直接后继 | leftover timeout / filter / id / registry / bus 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-15-001-FILTER`](./WO-ITEM-15-001-FILTER.md) 领取 filter。001 整页仍 blocked |
 | 迁移分类 | `适配复用` CTR-001 P0 handler 两变体 + ExactRef 姿势；vendor copy=`0` |
 
 ## 0. Blockers
