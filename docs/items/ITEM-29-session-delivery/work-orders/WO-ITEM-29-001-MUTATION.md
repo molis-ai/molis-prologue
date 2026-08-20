@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-MUTATION` / `CTR-ITEM-29-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + SNAPSHOT 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryMutationReceiptCoreV1`。**不覆盖** commandFingerprint / hop / eventRefs 数组 / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-SNAPSHOT` `done/accepted`。本刀必须调用 SNAPSHOT。不得把 `schemaVersion` / `replayed` 喂给 SNAPSHOT。**禁止**调用 ENVELOPE / CORE / ENDPOINT 产品 |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 SNAPSHOT；抽出子集，不整包喂；不 persist / digest；不发明 `DELIVERY_RECEIPT_INVALID`；不调 ENVELOPE / CORE
-- [ ] legal-min 合法；extra fingerprint/events/nested/root；missing-snapshot / missing-replayed / wrong-schema 为 `DELIVERY_INVALID`
-- [ ] 不改 SNAPSHOT / ENVELOPE 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 SNAPSHOT；抽出子集，不整包喂；不 persist / digest；不发明 `DELIVERY_RECEIPT_INVALID`；不调 ENVELOPE / CORE
+- [x] legal-min 合法；extra fingerprint/events/nested/root；missing-snapshot / missing-replayed / wrong-schema 为 `DELIVERY_INVALID`
+- [x] 不改 SNAPSHOT / ENVELOPE 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

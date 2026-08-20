@@ -24,7 +24,7 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-SNAPSHOT` 已验收 snapshot 核心信封：闭集 `{ envelope, state, revision }`。必须抽出 `envelope` 调用 ENVELOPE。不得把 `state`/`revision` 喂给 ENVELOPE。ENVELOPE 合法 draft 缺 `state` 为 `DELIVERY_INVALID`。`state` leftover 钉九字面。`revision` leftover 钉正整数非 `-0`。`dispatchAttempt` extra。不解 hop / fingerprint / persist。不发明 `DELIVERY_SNAPSHOT_INVALID`。不另建 classify。不得把 001 整页标 ready。fixture `FX-ITEM-29-019`。
 
-`WO-ITEM-29-001-MUTATION` 已 `ready / ready`：mutation receipt 信封。闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 SNAPSHOT 三键。`schemaVersion` leftover 钉数字 `1`。`replayed` leftover 钉 boolean。`commandFingerprint` / `eventRefs` extra。不解 hop / fingerprint digest / persist。不调用 ENVELOPE / CORE。不发明 `DELIVERY_RECEIPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-020`。
+`WO-ITEM-29-001-MUTATION` 已验收 mutation receipt 信封：闭集 `{ schemaVersion, snapshot, replayed }`。必须抽出 SNAPSHOT 三键。`schemaVersion` leftover 钉数字 `1`。`replayed` leftover 钉 boolean。`commandFingerprint` / `eventRefs` extra。不解 hop / fingerprint digest / persist。不调用 ENVELOPE / CORE。不发明 `DELIVERY_RECEIPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-020`。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
