@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-23-015",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-draft",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft"
+      },
+      "expected": { "status": "ok", "publication": "draft", "title": "Meeting notes" }
+    },
+    {
+      "id": "legal-archived",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Old note",
+        "publication": "archived"
+      },
+      "expected": { "status": "ok", "publication": "archived", "title": "Old note" }
+    },
+    {
+      "id": "unknown-publication",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "live"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "extra-fields",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "fields": {}
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "empty-title",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "",
+        "publication": "draft"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "typeRef": { "kind": "artifact", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "typeRef": { "kind": "artifact-type", "id": "type.note", "revision": 1 },
+        "title": "Meeting notes",
+        "publication": "draft",
+        "fingerprint": "abc"
+      },
+      "expected": { "status": "error", "code": "ARTIFACT_SCHEMA_INVALID" }
+    }
+  ]
+}

@@ -15,7 +15,7 @@ type ArtifactSnapshot = {
   contentRef?: ResultResourceRef;
   fields: JsonValue;
   relations: readonly ArtifactRelation[];
-  publication: "draft" | "published" | "archived"; // P0 Domain classifyArtifactPublicationV1({ publication })；未知字面 ARTIFACT_SCHEMA_INVALID
+  publication: "draft" | "published" | "archived"; // P0 Domain classifyArtifactPublicationV1({ publication })；未知字面 ARTIFACT_SCHEMA_INVALID。snapshot 核心信封 P0 Domain validateArtifactSnapshotCoreV1
   sourceTrace?: SourceTrace;
   createdAt: string;
   updatedAt: string;
@@ -116,6 +116,16 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-014`。后继 003 publication mutation。
 - **版本：** `1`。转移表/persist/001-A 整页进入本切片为 breaking。
+
+### CTR-ITEM-23-014 Artifact snapshot 核心信封 domain（001-CORE）
+
+`WO-ITEM-23-001-CORE` 冻结 `validateArtifactSnapshotCoreV1`：闭集 `{ typeRef, title, publication }`。必须调用 001-C。`typeRef` leftover 钉 ExactRef artifact-type。`title` leftover 钉 identity。不解 fields / persist。
+
+- **Surface：** `packages/sdk/src/artifact/domain/snapshot-core.ts#validateArtifactSnapshotCoreV1`。无 public export。
+- **输入 / 输出：** closed `{ typeRef, title, publication }` → frozen core。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-23-015`。001-C 回归。不要冻 001-A 整页。
+- **版本：** `1`。转移表 / fields / persist / 标 001-A ready 为 breaking。
 
 ## Contract assurance catalog
 

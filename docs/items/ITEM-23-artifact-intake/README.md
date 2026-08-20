@@ -17,6 +17,7 @@
 | 1 | [WO-ITEM-23-001-A](./work-orders/WO-ITEM-23-001-A.md) | `incomplete` | `blocked` |
 | 2 | [WO-ITEM-23-001-B](./work-orders/WO-ITEM-23-001-B.md) | `incomplete` | `blocked` |
 | 2C | [WO-ITEM-23-001-C](./work-orders/WO-ITEM-23-001-C.md) | `ready` | `done` |
+| 2CORE | [WO-ITEM-23-001-CORE](./work-orders/WO-ITEM-23-001-CORE.md) | `ready` | `done` |
 | 3 | [WO-ITEM-23-002-A](./work-orders/WO-ITEM-23-002-A.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-23-002-B](./work-orders/WO-ITEM-23-002-B.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-23-003](./work-orders/WO-ITEM-23-003.md) | `incomplete` | `blocked` |
@@ -31,3 +32,5 @@
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
 `WO-ITEM-23-001-C` 已 `ready / done / accepted`：纯 Domain `classifyArtifactPublicationV1`（`draft|published|archived`）。focused 8/8，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-23-014`。不得把 001-A / 001-B 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-23-001-CORE` 已 `ready / done / accepted`：Domain `validateArtifactSnapshotCoreV1`。必须调用 001-C。`typeRef` leftover 钉 ExactRef artifact-type。`title` leftover 钉 identity。`fields` extra。不解 persist。focused 11/11，001-C 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-23-015` / `CTR-ITEM-23-014`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001-A / 001-B 整页标 ready。

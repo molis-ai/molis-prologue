@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | 纯 Domain `classifyArtifactPublicationV1`：闭集 `{ publication }`。**不覆盖** `draft→published→archived` 转移、001-A registry、001-B type |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-23-003 错误表 |
-| 直接后继 | 001-A / 001-B 整页仍 blocked。不得把 23-001-A / 10-002 / 08-004 标 ready |
+| 直接后继 | [`WO-ITEM-23-001-CORE`](./WO-ITEM-23-001-CORE.md) 领取 snapshot 核心信封。001-A / 001-B 整页仍 blocked。不得把 23-001-A / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` publication 分类；vendor copy=`0` |
 
 ## 0. Blockers
