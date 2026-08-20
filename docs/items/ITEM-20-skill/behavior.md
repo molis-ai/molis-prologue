@@ -80,7 +80,7 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-RESUME` 已验收 finite skill resume 信封：闭集 `{ runRef, expectedRevision, idempotencyKey }`。`runRef` leftover 钉 ExactRef `"finite-skill-run"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。FETCH 合法三键对本刀非法。本刀合法三键对 FETCH 非法。不解 persist / timeout / digest。不调用 FETCH / EXACT / PACK。不发明 `SKILL_RESUME_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-049`。
 
-`WO-ITEM-20-001-INTENT` 设计闭合 Skill intent 核心信封：闭集 `{ ref, skillRef, expiresAt }`。`ref` leftover 钉 ExactRef `"skill-intent"`。`skillRef` leftover 钉 ExactRef `"skill"`。`expiresAt` leftover 钉 identity。`runRef` / hashes extra。RESUME 合法三键对本刀非法。本刀合法三键对 RESUME 非法。001-H 合法 `{ state }` 对本刀非法。缺 `expiresAt` 不得退回两键。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-050`。
+`WO-ITEM-20-001-INTENT` 已验收 Skill intent 核心信封：闭集 `{ ref, skillRef, expiresAt }`。`ref` leftover 钉 ExactRef `"skill-intent"`。`skillRef` leftover 钉 ExactRef `"skill"`。`expiresAt` leftover 钉 identity。`runRef` / hashes extra。RESUME 合法三键对本刀非法。本刀合法三键对 RESUME 非法。001-H 合法 `{ state }` 对本刀非法。缺 `expiresAt` 不得退回两键。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-050`。
 
 ### BEH-ITEM-20-001 — happy path
 
