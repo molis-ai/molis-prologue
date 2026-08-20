@@ -159,7 +159,7 @@ Public facade SemVer、driver protocol、dialect capability schema、schema snap
 
 ## CTR-ITEM-28-015 DataSource definition 核心信封 domain（001-CORE）
 
-`WO-ITEM-28-001-CORE` 领取 leftover 并冻结 `validateDataSourceDefinitionCoreV1`：闭集 `{ id, enabled, driverRef }`。不调用 001-A / 001-B classify。`id` leftover 钉 identity。`enabled` leftover 钉 boolean。`driverRef` leftover 钉 ExactRef data-source-driver。不解 QueryLimits 数值界 / persist。
+`WO-ITEM-28-001-CORE` 冻结 `validateDataSourceDefinitionCoreV1`：闭集 `{ id, enabled, driverRef }`。不调用 001-A / 001-B classify。`id` leftover 钉 identity。`enabled` leftover 钉 boolean。`driverRef` leftover 钉 ExactRef data-source-driver。不解 QueryLimits 数值界 / persist。
 
 - **Surface：** `packages/sdk/src/data-source/domain/definition-core.ts#validateDataSourceDefinitionCoreV1`。无 public export。
 - **输入 / 输出：** closed `{ id, enabled, driverRef }` → frozen core。

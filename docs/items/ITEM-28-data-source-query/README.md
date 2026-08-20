@@ -17,7 +17,7 @@
 | 1 | [WO-ITEM-28-001](./work-orders/WO-ITEM-28-001.md) | `incomplete` | `blocked` |
 | 1A | [WO-ITEM-28-001-A](./work-orders/WO-ITEM-28-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-28-001-B](./work-orders/WO-ITEM-28-001-B.md) | `ready` | `done` |
-| 1CORE | [WO-ITEM-28-001-CORE](./work-orders/WO-ITEM-28-001-CORE.md) | `ready` | `ready` |
+| 1CORE | [WO-ITEM-28-001-CORE](./work-orders/WO-ITEM-28-001-CORE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-28-002](./work-orders/WO-ITEM-28-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-28-003](./work-orders/WO-ITEM-28-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-28-004](./work-orders/WO-ITEM-28-004.md) | `incomplete` | `blocked` |
@@ -34,4 +34,4 @@
 
 `WO-ITEM-28-001-B` 已 `ready / done / accepted`：纯 Domain `classifyQueryStatementKindV1`（`read|mutation|unknown`）。`unknown` 合法。focused 8/8，001-A 回归 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-28-008`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
-`WO-ITEM-28-001-CORE` 领取 leftover **definition 核心信封 Domain**：`validateDataSourceDefinitionCoreV1`。闭集 `{ id, enabled, driverRef }`。`id` leftover 钉 identity。`enabled` leftover 钉 boolean。`driverRef` leftover 钉 ExactRef data-source-driver。`limits` / `connectionRef` extra。不解 QueryLimits 数值界 / persist。不调用 001-A / 001-B classify。fixture `FX-ITEM-28-009` / `CTR-ITEM-28-015`。不得把 001 整页或 20-001 / 31-001 / 23-001-A / 23-001-B 标 ready。
+`WO-ITEM-28-001-CORE` 已 `ready / done / accepted`：Domain `validateDataSourceDefinitionCoreV1`。闭集 `{ id, enabled, driverRef }`。`id` leftover 钉 identity。`enabled` leftover 钉 boolean。`driverRef` leftover 钉 ExactRef data-source-driver。`limits` / `connectionRef` extra。不解 QueryLimits 数值界。不调用 001-A / 001-B classify。focused 11/11，001-A 回归 10/10，001-B 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-28-009` / `CTR-ITEM-28-015`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
