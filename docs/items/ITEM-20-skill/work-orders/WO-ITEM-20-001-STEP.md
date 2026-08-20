@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateFiniteSkillStepV1`。**不覆盖** DAG cycle / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-BIND` `done/accepted`。本刀必须调用 001-D / 001-E / CAP / BIND。不调用 EXEC / INLINE |
-| 直接后继 | leftover DAG cycle / persist-intent 仍开。001 整页仍 blocked |
+| 直接后继 | [`WO-ITEM-20-001-DAG`](./WO-ITEM-20-001-DAG.md) 已验收 finite steps DAG。leftover persist-intent 仍开。001 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-D/E + CAP + BIND 组合成 FiniteSkillStep；vendor copy=`0` |
 
 ## 0. Blockers

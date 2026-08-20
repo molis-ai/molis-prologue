@@ -36,6 +36,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-STEP` 已验收 `FiniteSkillStep` 信封：必须调用 001-D / 001-E / CAP / BIND。deadline 越界为 `SKILL_LIMIT_EXCEEDED`。不解 DAG cycle。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-20-027`。
 
+`WO-ITEM-20-001-DAG` 已验收 finite `steps` DAG：必须调用 STEP。跨步 unique / exists leftover 钉。环为 `SKILL_DAG_CYCLE`。65 步为 `SKILL_LIMIT_EXCEEDED`。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-20-028`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest

@@ -31,6 +31,7 @@
 | 1CAP | [WO-ITEM-20-001-CAP](./work-orders/WO-ITEM-20-001-CAP.md) | `ready` | `done` |
 | 1BIND | [WO-ITEM-20-001-BIND](./work-orders/WO-ITEM-20-001-BIND.md) | `ready` | `done` |
 | 1STEP | [WO-ITEM-20-001-STEP](./work-orders/WO-ITEM-20-001-STEP.md) | `ready` | `done` |
+| 1DAG | [WO-ITEM-20-001-DAG](./work-orders/WO-ITEM-20-001-DAG.md) | `ready` | `done` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -79,3 +80,5 @@
 `WO-ITEM-20-001-BIND` 已 `ready / done / accepted`：Domain `validateFiniteSkillBindingV1`。必须调用 001-J。pointer leftover 钉 identity UTF-8 `1..256`。不解 JSON Pointer。focused 9/9，001-J 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-026` / `CTR-ITEM-20-028`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-20-001-STEP` 已 `ready / done / accepted`：Domain `validateFiniteSkillStepV1`。必须调用 001-D / 001-E / CAP / BIND。id leftover 钉 identity UTF-8 `1..256`，不 mint ExactRef。deadline 越界为 `SKILL_LIMIT_EXCEEDED`。不解 DAG cycle。不 persist。focused 14/14，BIND 回归 9/9，001-E 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-027` / `CTR-ITEM-20-029`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-20-001-DAG` 已 `ready / done / accepted`：Domain `validateFiniteSkillDagV1`。必须调用 STEP。跨步 unique / exists leftover 钉。环为 `SKILL_DAG_CYCLE`。65 步为 `SKILL_LIMIT_EXCEEDED`。不解 persist。不调 EXEC。focused 12/12，STEP 回归 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-028` / `CTR-ITEM-20-030`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。

@@ -15,7 +15,7 @@ type SkillManifest = {
   inputSchema: JsonSchema;
   outputSchema?: JsonSchema;
   execution:
-    | { kind: "finite"; steps: readonly FiniteSkillStep[];
+    | { kind: "finite"; steps: readonly FiniteSkillStep[]; // leftover 钉 dense 1..64、跨步 unique id、dependsOn/compensation exists、dependsOn DFS cycle；P0 Domain validateFiniteSkillDagV1
         limits: { modelCalls: number; capabilityCalls: number; totalSteps: number } }
     | { kind: "INLINE"; contentRef: ResultResourceRef }
     | { kind: "FORK"; contentRef: ResultResourceRef };
@@ -130,7 +130,7 @@ register、finite invocation 和 FORK 创建要求 idempotencyKey。INLINE 在 c
 
 ### CTR-ITEM-20-010 — finite Skill 与完整 Skill package 的边界
 
-`finite` 是 App-owned、静态有界的 exact step recipe；每步只能引用已冻结的 Product Function、Tool、MCP Tool 或 pure transform ref，并声明 typed input/output binding、onError=`stop | continue_with_error | compensate` 与单步 deadline。P0 Domain `classifyFiniteStepOnErrorV1({ onError })` 只接受这三个字面；缺字段、extra-key、未知字面一律 `SKILL_INVALID_MANIFEST`。不发明 `SKILL_ON_ERROR_INVALID`。本刀不读 DAG / `dependsOn` / `compensationStepId`。注册时 DAG 必须无环，`totalSteps/modelCalls/capabilityCalls` 有硬上限；运行时不得动态追加步骤、ReAct、自主发现新 Tool、spawn Subagent、提升权限或读取未声明上下文。完整 Skill package 使用 `INLINE/FORK`，可携带 instruction content、discovery/provenance 与权限岛，但仍不能绕过 Agent/Tool/Effect。两类拥有不同 snapshot fingerprint，互相转换必须创建新 version。P0 Domain `classifySkillExecutionKindV1({ kind })`：`kind ∈ finite | INLINE | FORK`。缺字段、extra-key、未知字面一律 `SKILL_INVALID_MANIFEST`。不发明 `SKILL_EXECUTION_KIND_INVALID`。本刀不读 steps/limits/contentRef。
+`finite` 是 App-owned、静态有界的 exact step recipe；每步只能引用已冻结的 Product Function、Tool、MCP Tool 或 pure transform ref，并声明 typed input/output binding、onError=`stop | continue_with_error | compensate` 与单步 deadline。P0 Domain `classifyFiniteStepOnErrorV1({ onError })` 只接受这三个字面；缺字段、extra-key、未知字面一律 `SKILL_INVALID_MANIFEST`。不发明 `SKILL_ON_ERROR_INVALID`。本刀不读 DAG / `dependsOn` / `compensationStepId`。注册时 DAG 必须无环，`totalSteps/modelCalls/capabilityCalls` 有硬上限；运行时不得动态追加步骤、ReAct、自主发现新 Tool、spawn Subagent、提升权限或读取未声明上下文。P0 Domain `validateFiniteSkillDagV1({ steps })` leftover 钉：dense `1..64`；每员必须调用 `validateFiniteSkillStepV1({ step })`；跨步 `id` unique；`dependsOn` 必须落在本图 id 集，自依赖 → `SKILL_INVALID_MANIFEST`；`compensationStepId` 若出现必须落在本图且 ≠ own id；dependsOn 图 leftover 钉 09-002-D `visiting`/`visited` DFS，长度≥2 环 → `SKILL_DAG_CYCLE`。`length>64` → `SKILL_LIMIT_EXCEEDED`。空数组 / extra / 非 dense / 重复 id / 悬空 → `SKILL_INVALID_MANIFEST`。不发明 `SKILL_DAG_INVALID`。不解 persist。不调用 EXEC / Board `reduceBoardDagV1`。完整 Skill package 使用 `INLINE/FORK`，可携带 instruction content、discovery/provenance 与权限岛，但仍不能绕过 Agent/Tool/Effect。两类拥有不同 snapshot fingerprint，互相转换必须创建新 version。P0 Domain `classifySkillExecutionKindV1({ kind })`：`kind ∈ finite | INLINE | FORK`。缺字段、extra-key、未知字面一律 `SKILL_INVALID_MANIFEST`。不发明 `SKILL_EXECUTION_KIND_INVALID`。本刀不读 steps/limits/contentRef。
 
 finite step 的 Tool/MCP 副作用仍逐步进入 Effect Ledger；`compensate` 只是显式调用另一个已声明 step，不声称事务回滚。输出包含每步 Operation/Effect/ResultResource refs、skipped/failed steps 和最终 typed result；任何 unknown Effect 立即停止并进入 `SKILL_RECONCILIATION_REQUIRED`。
 
@@ -272,11 +272,11 @@ interface FiniteSkillBinding {
 interface FiniteSkillStep {
   id: string; // leftover 钉 identity UTF-8 1..256；P0 Domain validateFiniteSkillStepV1；不 mint ExactRef
   capabilityRef: FiniteStepCapabilityRef;
-  dependsOn: readonly string[]; // leftover 钉 dense unique 0..64
+  dependsOn: readonly string[]; // leftover 钉 dense unique 0..64；跨步 exists / 自依赖 / DFS cycle 归 validateFiniteSkillDagV1
   inputBindings: readonly FiniteSkillBinding[];
   outputContractRef: ExactRef<"app-contract">;
   onError: FiniteStepOnError;
-  compensationStepId?: string;
+  compensationStepId?: string; // leftover 钉：若出现必须落在本图 id 集且 ≠ own id；不解 compensate 调度
   deadlineMs: number;
 }
 
@@ -663,3 +663,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`。
 - **Mock / 消费方：** focused `FX-ITEM-20-027`。BIND / 001-E 回归。后继 DAG cycle。
 - **版本：** `1`。DAG cycle / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-030 Finite steps DAG domain（001-DAG）
+
+`WO-ITEM-20-001-DAG` 冻结 `validateFiniteSkillDagV1`：闭集 `{ steps }`。必须调用 STEP。unique / exists / DFS leftover 钉。不 persist。不调用 EXEC。
+
+- **Surface：** `packages/sdk/src/skill/domain/finite-dag.ts#validateFiniteSkillDagV1`。无 public export。
+- **输入 / 输出：** closed `{ steps }` → frozen `FiniteSkillStep[]`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST`、`SKILL_LIMIT_EXCEEDED`、`SKILL_DAG_CYCLE`。
+- **Mock / 消费方：** focused `FX-ITEM-20-028`。STEP 回归。后继 persist。不要冻 001 整页。
+- **版本：** `1`。persist / EXEC 再包 / 标 001 ready 为 breaking。
