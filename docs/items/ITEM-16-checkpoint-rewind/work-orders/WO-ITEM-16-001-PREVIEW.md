@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validatePreviewRewindInputV1`。**不覆盖** persist / Host rewind / confirm grant / digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-CREATE` `done/accepted`。本刀 **禁止** 调用 CREATE / 001-D / 001-E～K（preview 无 reason / operationRef） |
-| 直接后继 | leftover ConfirmRewind / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 标 ready |
+| 直接后继 | leftover rewind confirm 输入信封已由 [`WO-ITEM-16-001-CONFIRM`](./WO-ITEM-16-001-CONFIRM.md) 领取。leftover persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 标 ready |
 | 迁移分类 | `适配复用` CREATE ExactRef leftover + revision leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

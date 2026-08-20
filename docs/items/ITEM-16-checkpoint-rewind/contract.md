@@ -208,6 +208,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-019`。001-CREATE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / Host / leftover 钉 force / 独立 `{ sessionRef }` / 调用 CREATE / 另建 classify / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-025 Rewind confirm 输入信封 domain（001-CONFIRM）
+
+`WO-ITEM-16-001-CONFIRM` 冻结 `validateConfirmRewindInputV1`：闭集 `{ proposalRef, expectedRevision, authorizationGrantRef, idempotencyKey }`。`proposalRef` leftover 钉 ExactRef `"rewind-proposal"`。`authorizationGrantRef` leftover 钉 ExactRef `"authorization-grant"`。`expectedRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`abortSignal` extra。不解 persist / Host / digest。不调用 PREVIEW / CREATE。不发明 `REWIND_CONFIRM_INVALID`。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/confirm-input.ts#validateConfirmRewindInputV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen 同四键。
+- **稳定错误：** `REWIND_INPUT_INVALID`。本切片不发 `REWIND_CONFIRM_INVALID` / `REWIND_PREVIEW_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-020`。001-PREVIEW 回归。不要冻 001 整页。
+- **版本：** `1`。persist / Host / leftover 钉 abortSignal / 独立 `{ proposalRef }` / 调用 PREVIEW / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -232,11 +242,11 @@ interface CheckpointFacade {
   }): Promise<{ items: readonly CheckpointSnapshot[]; nextCursor?: string }>;
   previewRewind(input: PreviewRewindInput): Promise<RewindProposal>;
   confirmRewind(input: {
-    proposalRef: ExactRef<"rewind-proposal">;
-    expectedRevision: number;
-    authorizationGrantRef: ExactRef<"authorization-grant">;
-    idempotencyKey: string;
-    abortSignal?: AbortSignal;
+    proposalRef: ExactRef<"rewind-proposal">; // leftover 钉闭集 { kind, id, revision }；kind==="rewind-proposal"；confirm 信封 P0 Domain validateConfirmRewindInputV1：闭集恰好 { proposalRef, expectedRevision, authorizationGrantRef, idempotencyKey }。禁止独立 { proposalRef }。禁止调用 PREVIEW/CREATE
+    expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0；字符串 "1" 非法。不要求等于 proposalRef.revision
+    authorizationGrantRef: ExactRef<"authorization-grant">; // leftover 钉同形；kind==="authorization-grant"
+    idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
+    abortSignal?: AbortSignal; // 001-CONFIRM extra
   }): Promise<RewindReceipt>;
   getRewind(ref: ExactRef<"rewind">): Promise<RewindSnapshot>;
 }
@@ -377,10 +387,10 @@ interface CheckpointRepositoryQuery {
 interface CheckpointRepositoryPage { items: readonly CheckpointSnapshot[]; nextCursor?: string; }
 
 interface RewindClaim {
-  proposalRef: ExactRef<"rewind-proposal">;
-  expectedRevision: number;
-  authorizationGrantRef: ExactRef<"authorization-grant">;
-  idempotencyKey: string;
+  proposalRef: ExactRef<"rewind-proposal">; // leftover 钉闭集 { kind, id, revision }；kind==="rewind-proposal"；与 confirmRewind 四必填键同形
+  expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0
+  authorizationGrantRef: ExactRef<"authorization-grant">; // leftover 钉同形；kind==="authorization-grant"
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256
 }
 interface RewindFileReceiptCommit {
   rewindRef: ExactRef<"rewind">;
