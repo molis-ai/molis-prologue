@@ -18,6 +18,8 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-ENDPOINT` 已验收 `DeliveryEndpoint` 信封：`session|agent-run` + ExactRef。未知 kind extra 为 `DELIVERY_INVALID`。坏 ref 为 `DELIVERY_REF_INVALID`。不解 hop / fingerprint。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-29-016`。
 
+`WO-ITEM-29-001-CORE` 只证明 envelope 核心信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId }`。必须抽出 `{ endpoint: source }` 与 `{ endpoint: recipient }` 调用 ENDPOINT。不得把 `owner` / `hopCount` 喂给 ENDPOINT。ENDPOINT 合法一键缺 CORE 为 `DELIVERY_INVALID`。`schemaVersion` leftover 钉数字 `1`。`deliveryRef` leftover 钉 ExactRef `"delivery"`。`owner` leftover 钉 identity `{ appId, ownerSubjectId }`。`correlationId` leftover 钉 identity。`hopCount` / `createdAt` / `kind` / `body` extra。不解 hop 派生 / fingerprint / persist。不发明 `DELIVERY_ENVELOPE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-017`。
+
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
 发送前用 canonical envelope fingerprint 求值；deny 直接失败，ask 停在未 dispatch 的 prepared 边界。即使 source 可读某 ResultResource，recipient 无权读取时也不得把该 ref 投递为可访问 context。prompt、label 或 delivery kind 不能扩大 mode、sandbox、budget 或 Host capability。

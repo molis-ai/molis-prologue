@@ -53,18 +53,18 @@ export type DeliveryInjectionItem =
   | { readonly kind: "resource"; readonly ref: ResultResourceRef; readonly provenanceCode: string; readonly instructionRole: "data" };
 
 export interface DeliveryEnvelopeBase {
-  readonly schemaVersion: 1;
-  readonly deliveryRef: ExactRef<"delivery">;
-  readonly owner: OwnerScope;
+  readonly schemaVersion: 1; // leftover 钉恰好数字 1；字符串 "1" 非法；envelope 核心信封 P0 Domain validateDeliveryEnvelopeCoreV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId }。必须抽出 { endpoint: source } 与 { endpoint: recipient } 调用 validateDeliveryEndpointV1，不得把 owner/hopCount 喂给 ENDPOINT
+  readonly deliveryRef: ExactRef<"delivery">; // leftover 钉闭集 { kind, id, revision }；kind==="delivery"
+  readonly owner: OwnerScope; // leftover 钉闭集 { appId, ownerSubjectId } identity UTF-8 1..256；不是 ExactRef。本刀只验形状，不做 Runtime 派生/跨 owner service 校验
   readonly source: DeliveryEndpoint;
   readonly recipient: DeliveryEndpoint;
-  readonly correlationId: string;
-  readonly replyTo?: ExactRef<"delivery">;
-  readonly parentDeliveryRef?: ExactRef<"delivery">;
-  readonly context: DeliveryContext;
-  readonly createdAt: string;
-  readonly expiresAt: string;
-  readonly hopCount: number;
+  readonly correlationId: string; // leftover 钉 identity UTF-8 1..256
+  readonly replyTo?: ExactRef<"delivery">; // 001-CORE extra
+  readonly parentDeliveryRef?: ExactRef<"delivery">; // 001-CORE extra
+  readonly context: DeliveryContext; // 001-CORE extra
+  readonly createdAt: string; // 001-CORE extra；时间格式未钉
+  readonly expiresAt: string; // 001-CORE extra
+  readonly hopCount: number; // 001-CORE extra；caller 不得提交；派生仍归 service
 }
 
 export type DeliveryEnvelope = DeliveryEnvelopeBase &
@@ -299,6 +299,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 | `CTR-ITEM-29-014` | envelope shape domain（001-A） | closed kind/body/inject draft → frozen shape | `DELIVERY_INVALID`、`DELIVERY_PAYLOAD_TOO_LARGE`、`DELIVERY_INJECTION_INVALID`、`DELIVERY_INJECTION_TOO_LARGE` | focused `FX-ITEM-29-014`；后继 001 fingerprint | shape `1` |
 | `CTR-ITEM-29-015` | state transition domain（001-B） | closed `{ from, to, kind }` → frozen edge | `DELIVERY_INVALID`、`DELIVERY_TRANSITION_INVALID` | focused `FX-ITEM-29-015`；后继 004 accept/reject | transition `1` |
 | `CTR-ITEM-29-016` | endpoint domain（001-ENDPOINT） | closed `{ endpoint }` → frozen DeliveryEndpoint | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID` | focused `FX-ITEM-29-016`；后继 fingerprint | endpoint `1` |
+| `CTR-ITEM-29-017` | envelope core domain（001-CORE） | closed six-key envelope → frozen core | `DELIVERY_INVALID`、`DELIVERY_REF_INVALID` | focused `FX-ITEM-29-017`；后继 hop/fingerprint | core `1` |
 
 `CTR-ITEM-29-001/002/003/004/005/006/009` 的 public 输入均遵守 Runtime-derived owner rule；测试必须对每个 command/query 注入伪造 `owner/appId/ownerSubjectId/principalId/subjectId` 并证明 schema validation 在 durable write/query 前拒绝。Internal repository/policy records 必须带 canonical `OwnerScope { appId, ownerSubjectId }`，且只能由 composition/application service 构造。
 
@@ -331,6 +332,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-016`。001-A 回归。后继 fingerprint。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-017 Delivery envelope core domain（001-CORE）
+
+`WO-ITEM-29-001-CORE` 冻结 `validateDeliveryEnvelopeCoreV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId }`。必须抽出 `{ endpoint: source }` 与 `{ endpoint: recipient }` 调用 ENDPOINT。`hopCount` / `createdAt` / `kind` / `body` extra。不解 hop 派生 / fingerprint / persist。不发明 `DELIVERY_ENVELOPE_INVALID`。
+
+- **Surface：** `packages/sdk/src/delivery/domain/envelope-core.ts#validateDeliveryEnvelopeCoreV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen 同六键。`source`/`recipient` 为 ENDPOINT frozen value。
+- **稳定错误：** `DELIVERY_INVALID`、`DELIVERY_REF_INVALID`。本切片不发 `DELIVERY_ENVELOPE_INVALID` / `DELIVERY_CROSS_OWNER_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-29-017`。001-ENDPOINT 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / TTL / body / persist / 独立 `{ owner }` / 整包喂 ENDPOINT / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 
