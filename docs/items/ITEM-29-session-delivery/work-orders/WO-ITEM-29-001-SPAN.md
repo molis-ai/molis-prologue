@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliverySnapshotTimedV1`。**不覆盖** hop 派生 / fingerprint / persist / dispatchAttempt 数值界 / Date 比较 / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-SEAL` / `WO-ITEM-29-001-SNAPSHOT` `done/accepted`。本刀必须调用 SEAL 与 SNAPSHOT。不得把 `createdAt`/`expiresAt` 喂给 SNAPSHOT。**禁止**调用 ENVELOPE / CORE / TIME / TTL / MUTATION / ENDPOINT |
-| 直接后继 | leftover timed mutation receipt 信封已由 [`WO-ITEM-29-001-APPLY`](./WO-ITEM-29-001-APPLY.md) 领取。leftover hop 派生 / fingerprint digest / persist / dispatchAttempt 数值界 / context 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
+| 直接后继 | leftover timed mutation receipt 信封已由 [`WO-ITEM-29-001-APPLY`](./WO-ITEM-29-001-APPLY.md) 领取。leftover timed snapshot terminalReceiptRef 信封已由 [`WO-ITEM-29-001-TERM`](./WO-ITEM-29-001-TERM.md) 领取。leftover hop 派生 / fingerprint digest / persist / dispatchAttempt 数值界 / context / responseRef 仍开。001 整页仍 blocked。不得把 31-001 / 20-001 / 22-001-A / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-SEAL + 001-SNAPSHOT；vendor copy=`0` |
 
 ## 0. Blockers

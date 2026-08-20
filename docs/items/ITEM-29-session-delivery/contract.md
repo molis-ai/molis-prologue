@@ -86,8 +86,8 @@ export interface DeliverySnapshot {
   readonly state: DeliveryState; // leftover 钉 queued|dispatching|delivered|accepted|rejected|responded|expired|cancelled|reconciliation_required；未知字面 DELIVERY_INVALID。不另建 classifyDeliveryStateV1
   readonly revision: number; // leftover 钉整数 1..2147483647 非 -0
   readonly dispatchAttempt: number; // 001-SNAPSHOT extra；数值界未钉
-  readonly terminalReceiptRef?: ExactRef<"delivery-receipt">; // 001-SNAPSHOT extra
-  readonly responseRef?: ExactRef<"delivery">; // 001-SNAPSHOT extra
+  readonly terminalReceiptRef?: ExactRef<"delivery-receipt">; // leftover 钉三键 kind==="delivery-receipt"；timed snapshot terminalReceiptRef 信封 P0 Domain validateDeliverySnapshotTerminalV1：闭集恰好 { envelope, state, revision, terminalReceiptRef }。必须抽出 SPAN 三键调用 validateDeliverySnapshotTimedV1，不得把 terminalReceiptRef 喂给 SPAN。禁止独立 { terminalReceiptRef }。禁止缺 terminalReceiptRef 缺省退回 SPAN。dispatchAttempt / responseRef extra
+  readonly responseRef?: ExactRef<"delivery">; // 001-SNAPSHOT / 001-TERM extra
 }
 
 export interface DeliveryMutationReceipt {
@@ -435,6 +435,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID` 及 APPLY 原样码。本切片不发 `DELIVERY_CAS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-026`。001-APPLY 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / 独立 `{ beforeRevision }` / 整包喂 APPLY / 缺 beforeRevision 缺省退回 APPLY / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-027 Delivery timed snapshot terminalReceiptRef 信封 domain（001-TERM）
+
+`WO-ITEM-29-001-TERM` 冻结 `validateDeliverySnapshotTerminalV1`：闭集 `{ envelope, state, revision, terminalReceiptRef }`。必须抽出 SPAN 三键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`dispatchAttempt` / `responseRef` extra。不解 Date / hop / persist / dispatchAttempt。不调用 SNAPSHOT / SEAL / APPLY / CAS。不发明 `DELIVERY_TERMINAL_INVALID`。缺 `terminalReceiptRef` 不得退回 SPAN。
+
+- **Surface：** `packages/sdk/src/delivery/domain/snapshot-terminal.ts#validateDeliverySnapshotTerminalV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen SPAN 三键 + `terminalReceiptRef`。
+- **稳定错误：** `DELIVERY_INVALID` 及 SPAN 原样码。本切片不发 `DELIVERY_TERMINAL_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-027`。001-SPAN 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / dispatchAttempt / 独立 `{ terminalReceiptRef }` / 整包喂 SPAN / 缺 terminalReceiptRef 缺省退回 SPAN / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 
