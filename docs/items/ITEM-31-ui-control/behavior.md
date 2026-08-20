@@ -20,7 +20,7 @@
 
 `WO-ITEM-31-001-ACTION` 只证明 `UiAction` 联合信封：必须调用 001-B 与四变体。`wait` extra。含 `modifiers` 非法。不解 bounds。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-31-016`。
 
-`WO-ITEM-31-001-PREPARE` 已 `ready / ready`：prepare 信封。闭集 `{ targetRef, observationRef, action, idempotencyKey }`。必须抽出 `{ action }` 调用 ACTION。不得把 targetRef 喂给 ACTION。`targetRef` leftover 钉 ExactRef `"ui-target"`。`observationRef` leftover 钉 ExactRef `"ui-observation"`。`idempotencyKey` leftover 钉 identity。`bounds` / `abortSignal` extra。不解 wait / persist。不调用 OBSERVE。不发明 `UI_PREPARE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-017`。
+`WO-ITEM-31-001-PREPARE` 已验收 prepare 信封：闭集 `{ targetRef, observationRef, action, idempotencyKey }`。必须抽出 `{ action }` 调用 ACTION。不得把 targetRef 喂给 ACTION。`targetRef` leftover 钉 ExactRef `"ui-target"`。`observationRef` leftover 钉 ExactRef `"ui-observation"`。`idempotencyKey` leftover 钉 identity。`bounds` / `abortSignal` extra。不解 wait / persist。不调用 OBSERVE。不发明 `UI_PREPARE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-31-017`。
 
 ## 1. 行为矩阵
 

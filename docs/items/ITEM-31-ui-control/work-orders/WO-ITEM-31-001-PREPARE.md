@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-31` / `ACT-ITEM-31-001` 切片 `31-001-PREPARE` / `CTR-ITEM-31-017` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + ACTION 10/10；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionPrepareInputV1`。**不覆盖** wait timeout / modifiers / bounds / Host / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-ACTION` `done/accepted`。本刀必须调用 ACTION。不得把 `targetRef`/`observationRef`/`idempotencyKey` 喂给 ACTION。**禁止**调用 OBSERVE（OBSERVE 要 `kinds`，错误码不同） |
@@ -147,10 +148,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 ACTION；抽出 `{ action }`，不整包喂；不调 OBSERVE / digest；不发明 `UI_PREPARE_INVALID`
-- [ ] legal-min 合法；extra bounds/abort/root；missing-target / missing-key / wait-action / empty-id 为 `UI_ACTION_INVALID`
-- [ ] 不改 ACTION / OBSERVE 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 ACTION；抽出 `{ action }`，不整包喂；不调 OBSERVE / digest；不发明 `UI_PREPARE_INVALID`
+- [x] legal-min 合法；extra bounds/abort/root；missing-target / missing-key / wait-action / empty-id 为 `UI_ACTION_INVALID`
+- [x] 不改 ACTION / OBSERVE 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

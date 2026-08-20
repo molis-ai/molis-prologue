@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-31-017",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "observationRef": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "action": { "kind": "navigate", "url": "https://example.invalid/page" },
+        "idempotencyKey": "prep.1"
+      },
+      "expected": {
+        "status": "ok",
+        "targetId": "ui.target.1",
+        "observationId": "ui.obs.1",
+        "actionKind": "navigate",
+        "idempotencyKey": "prep.1"
+      }
+    },
+    {
+      "id": "extra-bounds",
+      "input": {
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "observationRef": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "action": { "kind": "navigate", "url": "https://example.invalid/page" },
+        "idempotencyKey": "prep.1",
+        "bounds": { "x": 0, "y": 0, "width": 1, "height": 1 }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-abort",
+      "input": {
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "observationRef": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "action": { "kind": "navigate", "url": "https://example.invalid/page" },
+        "idempotencyKey": "prep.1",
+        "abortSignal": true
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "missing-target",
+      "input": {
+        "action": { "kind": "navigate", "url": "https://example.invalid/page" }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "missing-key",
+      "input": {
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "observationRef": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "action": { "kind": "navigate", "url": "https://example.invalid/page" }
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "wait-action",
+      "input": {
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "observationRef": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "action": { "kind": "wait", "condition": { "type": "idle" }, "timeoutMs": 1000 },
+        "idempotencyKey": "prep.1"
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "observationRef": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "action": { "kind": "navigate", "url": "https://example.invalid/page" },
+        "idempotencyKey": "prep.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    },
+    {
+      "id": "empty-id",
+      "input": {
+        "targetRef": { "kind": "ui-target", "id": "ui.target.1", "revision": 1 },
+        "observationRef": { "kind": "ui-observation", "id": "ui.obs.1", "revision": 1 },
+        "action": { "kind": "navigate", "url": "https://example.invalid/page" },
+        "idempotencyKey": ""
+      },
+      "expected": { "status": "error", "code": "UI_ACTION_INVALID" }
+    }
+  ]
+}
