@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-LEASE` / `CTR-ITEM-17-040` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 14/14 + 001-A 8/8；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateWorkerLeaseReceiptCoreV1`。**不覆盖** persist / tag / Renew / fingerprint digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-A` `done/accepted`。本刀必须调用 001-A。不得把 refs / fence / expiresAt / replayed 喂给 001-A。**禁止**调用 HANDLE / CURSOR / SPAWN / HOLD / QUOTA / TIE / SNAP / LINK / BUDGET |
@@ -154,10 +155,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 001-A；抽出 `{ state }`，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_LEASE_INVALID`；缺 fence 不得退回 001-A；不调用 HANDLE / CURSOR / SPAWN；`0` 合法
-- [ ] legal-min 合法；extra hash/ms/root/usage；missing-fence / missing-state / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 001-A / HANDLE / CURSOR 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 001-A；抽出 `{ state }`，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_LEASE_INVALID`；缺 fence 不得退回 001-A；不调用 HANDLE / CURSOR / SPAWN；`0` 合法
+- [x] legal-min 合法；extra hash/ms/root/usage；missing-fence / missing-state / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 001-A / HANDLE / CURSOR 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
