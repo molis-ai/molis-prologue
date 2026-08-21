@@ -36,7 +36,7 @@
 
 `WO-ITEM-16-001-PROPOSAL` 已验收 Rewind proposal 核心信封：闭集 `{ schemaVersion, ref, revision, sessionRef, targetCheckpointRef, expectedSessionRevision, expiresAt }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。两枚正整数 leftover。`expiresAt` leftover 钉 identity。`entries` / `proposalFingerprint` extra。PREVIEW 合法五键对本刀非法。本刀合法七键对 PREVIEW 非法。不解 persist / Host / digest / Date。不调用 PREVIEW / CONFIRM / CREATE。不发明 `REWIND_PROPOSAL_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-024`。
 
-`WO-ITEM-16-001-TRACE` 设计闭合 Rewind snapshot 核心信封：闭集 `{ schemaVersion, ref, revision, proposalRef, effectRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `fileReceipts` extra。PROPOSAL 合法七键对本刀非法。本刀合法五键对 PROPOSAL 非法。不解 persist / Host / digest / Date / 转移表。不调用 PROPOSAL / PREVIEW / CONFIRM。不发明 `REWIND_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-025`。
+`WO-ITEM-16-001-TRACE` 已验收 Rewind snapshot 核心信封：闭集 `{ schemaVersion, ref, revision, proposalRef, effectRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `fileReceipts` extra。PROPOSAL 合法七键对本刀非法。本刀合法五键对 PROPOSAL 非法。不解 persist / Host / digest / Date / 转移表。不调用 PROPOSAL / PREVIEW / CONFIRM。不发明 `REWIND_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-025`。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
