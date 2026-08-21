@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-15` / `ACT-ITEM-15-001` 切片 `15-001-ATTEMPT` / `CTR-ITEM-15-028` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + RCPT 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookReceiptAttemptV1`。**不覆盖** deliveryKey hash / outcome / timeout / bus / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-RCPT` `done/accepted`。本刀必须调用 RCPT。不得把 `handlerAttemptRef` 喂给 RCPT。**禁止**调用 SNAP / DEF / 001-F / 001-A / HANDLER / ID / G / FILTER / kernel `validateExactRef` |
@@ -146,10 +147,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 RCPT；抽出六键，不整包喂；不 persist / digest / Date；不发明 `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`；缺 handlerAttemptRef 不得退回 RCPT；不调用 SNAP / DEF / 001-F / 001-A / kernel `validateExactRef`；不钉 deliveryKey / outcome / timeoutMs / effectRef
-- [ ] legal-min 合法；extra hash/outcome/root/effect；missing-attempt / missing-replayed / wrong-kind 为 `HOOK_OUTPUT_INVALID`
-- [ ] 不改 RCPT / SNAP / DEF / 001-F 产品；15-001 / 10-002 / 08-004 / 18-001 / 20-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 RCPT；抽出六键，不整包喂；不 persist / digest / Date；不发明 `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`；缺 handlerAttemptRef 不得退回 RCPT；不调用 SNAP / DEF / 001-F / 001-A / kernel `validateExactRef`；不钉 deliveryKey / outcome / timeoutMs / effectRef
+- [x] legal-min 合法；extra hash/outcome/root/effect；missing-attempt / missing-replayed / wrong-kind 为 `HOOK_OUTPUT_INVALID`
+- [x] 不改 RCPT / SNAP / DEF / 001-F 产品；15-001 / 10-002 / 08-004 / 18-001 / 20-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -157,7 +158,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 15-001 / 10-002 / 08-004 / 18-001 / 20-001 页首为 ready。
+页首已 `ready / done`。001 整页保持 blocked。
