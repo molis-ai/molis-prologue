@@ -342,6 +342,15 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-032`。TIME 回归。不要冻 001 整页。
 - **版本：** `1`。Date / fingerprint / persist / leftover 钉 digest / 独立 `{ updatedAt }` / 整包喂 TIME / 缺 updatedAt 退回 TIME / 抽出 BIND/SNAP / 标 001 ready 为 breaking。
 
+## CTR-ITEM-18-039 CharacterSnapshot promptRef 信封 domain（001-PROMPT）
+
+`WO-ITEM-18-001-PROMPT` 冻结 `validateCharacterSnapshotPromptV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef }`。必须抽出 STAMP 十键。`promptRef` leftover 钉 ExactRef `"prompt-template"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_PROMPT_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。STAMP 合法十键对本刀非法。缺 `promptRef` 不得退回 STAMP。
+
+- **Surface：** `packages/sdk/src/character/domain/snapshot-prompt.ts#validateCharacterSnapshotPromptV1`。无 public export。
+- **输入 / 输出：** closed 十一键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef }`。前十键为 STAMP frozen 成功值。`promptRef` leftover ExactRef `"prompt-template"`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_PROMPT_INVALID` / `CHARACTER_STAMP_INVALID` / `CHARACTER_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。STAMP 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-18-033`。STAMP 回归。不要冻 001 整页。
+- **版本：** `1`。persist / leftover 钉 digest / leftover 钉 modelBinding / 独立 `{ promptRef }` / 整包喂 STAMP / 缺 promptRef 退回 STAMP / 抽出 TIME/BIND / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 
