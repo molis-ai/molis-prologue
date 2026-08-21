@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-KEEP` / `CTR-ITEM-19-036` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + BODY 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMemorySnapshotKeepV1`。**不覆盖** kind 上界 / fingerprint digest / retention.days max / persist / 001-K / 001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-BODY` `done/accepted`。本刀必须调用 BODY。不得把 `retention` 喂给 BODY。**禁止**调用 TAGS / STAMP / TIME / REFS / SNAP / OWNER / INPUT `validateMemoryContentV1` / `computeMemoryInputFingerprintV1` / kernel `validateExactRef` |
@@ -149,10 +150,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 BODY；抽出十键，抽出 nested `retention`，不整包喂；不 persist / digest / Date；不发明 `MEMORY_KEEP_INVALID` / `MEMORY_SNAPSHOT_INVALID`；缺 retention 不得退回 BODY；不调用 TAGS / STAMP / TIME / INPUT / `computeMemoryInputFingerprintV1` / kernel `validateExactRef`；不得 leftover 钉 days max；不得冻 001-K
-- [ ] legal-min 合法；extra hash/kind/owner/root；missing-retention / missing-content / unknown-state 为 `MEMORY_INVALID_INPUT`
-- [ ] 不改 BODY / TAGS / STAMP / INPUT 产品；19-001 / 19-003 / 10-002 / 08-004 / 18-001 / 20-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 BODY；抽出十键，抽出 nested `retention`，不整包喂；不 persist / digest / Date；不发明 `MEMORY_KEEP_INVALID` / `MEMORY_SNAPSHOT_INVALID`；缺 retention 不得退回 BODY；不调用 TAGS / STAMP / TIME / INPUT / `computeMemoryInputFingerprintV1` / kernel `validateExactRef`；不得 leftover 钉 days max；不得冻 001-K
+- [x] legal-min 合法；extra hash/kind/owner/root；missing-retention / missing-content / unknown-state 为 `MEMORY_INVALID_INPUT`
+- [x] 不改 BODY / TAGS / STAMP / INPUT 产品；19-001 / 19-003 / 10-002 / 08-004 / 18-001 / 20-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -160,7 +161,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready / ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 19-001 / 19-003 / 10-002 / 08-004 / 18-001 / 20-001 页首为 ready。不得冻 001-K。
+页首已 `ready / done`。001 整页保持 blocked。不得冻 001-K。
