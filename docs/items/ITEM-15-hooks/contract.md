@@ -202,17 +202,17 @@ interface HookEventEnvelope {
 }
 
 interface HookReceipt {
-  schemaVersion: 1;
-  ref: HookReceiptRef;
-  hookRef: HookRef;
-  sourceEventRef: ExactRef<"event">;
-  deliveryKey: string;
-  state: HookInvocationState;
+  schemaVersion: 1; // leftover 钉数字 1；receipt 核心信封 P0 Domain validateHookReceiptCoreV1：闭集恰好 { schemaVersion, ref, hookRef, sourceEventRef, state, replayed }。禁止抽出 SNAP。禁止独立 { ref }。禁止 leftover 钉 deliveryKey identity
+  ref: HookReceiptRef; // leftover 钉闭集 { kind, id, revision }；kind==="hook-receipt"
+  hookRef: HookRef; // leftover 钉同形；kind==="hook"
+  sourceEventRef: ExactRef<"event">; // leftover 钉同形；kind==="event"
+  deliveryKey: string; // extra；合同写 hash 公式，禁止 leftover 钉 identity
+  state: HookInvocationState; // leftover 钉六字面 prepared|running|continued|blocked|failed|reconciliation_required；未知字面 HOOK_OUTPUT_INVALID。不另建 classify
   outcome?: HookOutcome;
   errorCode?: string;
   handlerAttemptRef?: ExactRef<"attempt">;
   effectRef?: ExactRef<"effect">;
-  replayed: boolean;
+  replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 
 interface HookFacade {
@@ -516,4 +516,14 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`、`HOOK_HANDLER_UNAVAILABLE`。本切片不发 `HOOK_SNAPSHOT_INVALID`。001-F / DEF 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-15-022`。001-DEF 回归。不要冻 001 整页。
 - **版本：** `1`。timeout / bus / persist / leftover 钉 digest / leftover 钉 `revision === ref.revision` / 独立 `{ state }` / 整包喂 DEF / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-027 HookReceipt 核心信封 domain（001-RCPT）
+
+`WO-ITEM-15-001-RCPT` 冻结 `validateHookReceiptCoreV1`：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`state` leftover 钉六字面。`replayed` leftover 钉 boolean。`deliveryKey` extra。不解 persist / timeout / digest。不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。SNAP 合法六键对本刀非法。
+
+- **Surface：** `packages/sdk/src/hooks/domain/receipt-core.ts#validateHookReceiptCoreV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`。本切片不发 `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-023`。SNAP 回归。不要冻 001 整页。
+- **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / 独立 `{ ref }` / 抽出 SNAP / 另建 classify / 标 001 ready 为 breaking。
 

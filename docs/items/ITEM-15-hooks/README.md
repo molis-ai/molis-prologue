@@ -27,6 +27,7 @@
 | 1ID | [WO-ITEM-15-001-ID](./work-orders/WO-ITEM-15-001-ID.md) | `ready` | `done` |
 | 1DEF | [WO-ITEM-15-001-DEF](./work-orders/WO-ITEM-15-001-DEF.md) | `ready` | `done` |
 | 1SNAP | [WO-ITEM-15-001-SNAP](./work-orders/WO-ITEM-15-001-SNAP.md) | `ready` | `done` |
+| 1RCPT | [WO-ITEM-15-001-RCPT](./work-orders/WO-ITEM-15-001-RCPT.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-15-002](./work-orders/WO-ITEM-15-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-15-003](./work-orders/WO-ITEM-15-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-15-004](./work-orders/WO-ITEM-15-004.md) | `incomplete` | `blocked` |
@@ -68,3 +69,5 @@
 `WO-ITEM-15-001-DEF` 已 `ready / done / accepted`：Domain `validateHookDefinitionP0V1`。必须调用 ID / G / HANDLER / E / FILTER。不解 timeout。focused 8/8，ID 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-021` / `CTR-ITEM-15-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-15-001-SNAP` 已 `ready / done / accepted`：Domain `validateHookSnapshotCoreV1`。闭集 `{ schemaVersion, ref, state, revision, definition, registrationSequence }`。必须抽出 `{ state }` 调用 001-F。必须抽出 nested `definition` 调用 DEF。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"hook"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`registrationSequence` leftover 钉安全整数禁 `-0`（`0` 合法，不发明 `2147483647` 上界）。`definitionFingerprint` extra。不解 persist / timeout / digest / 001-B。不发明 `HOOK_SNAPSHOT_INVALID`。001-F 合法 `{ state }` 对本刀非法。focused 14/14，001-DEF 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-022` / `CTR-ITEM-15-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-15-001-RCPT` 已 `ready / ready`：Domain `validateHookReceiptCoreV1`。闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`state` leftover 钉六字面。`replayed` leftover 钉 boolean。`deliveryKey` extra。不解 persist / timeout / digest。不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。SNAP 合法六键对本刀非法。不得 leftover 钉 deliveryKey identity。不得把 001 整页或 10-002 / 08-004 / 18-001 标 ready。

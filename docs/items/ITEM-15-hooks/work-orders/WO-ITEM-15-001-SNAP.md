@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookSnapshotCoreV1`。**不覆盖** timeout / capabilityIsland / definitionFingerprint / bus / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-DEF` `done/accepted`、`WO-ITEM-15-001-F` `done/accepted`。本刀必须调用 001-F 与 DEF。不得把 SNAP 整包喂给 DEF / 001-F。**禁止**调用 001-B / 001-A / HANDLER / ID / G / FILTER 作为根校验 |
-| 直接后继 | leftover timeout / registry / bus / definitionFingerprint digest 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover HookReceipt 核心信封已由 [`WO-ITEM-15-001-RCPT`](./WO-ITEM-15-001-RCPT.md) 领取。leftover timeout / registry / bus / definitionFingerprint digest 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 001-F + DEF + ExactRef leftover + schemaVersion leftover + 正整数 leftover + 001-B 安全整数 leftover；vendor copy=`0` |
 
 ## 0. Blockers
