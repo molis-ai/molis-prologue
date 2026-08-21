@@ -346,8 +346,8 @@ interface SkillInvocationHandle {
   operationRef: ExactRef<"operation">; // leftover 钉同形；kind==="operation"
   state: SkillInvocationState; // leftover 钉七字面 prepared|running|waiting_child|completed|failed|cancelled|reconciliation_required；未知字面 SKILL_INVALID_MANIFEST。不另建 classify。不跑转移表。禁止调用 classifySkillIntentStateV1
   mode: "finite" | "INLINE" | "FORK"; // P0 Domain classifySkillExecutionKindV1({ kind })；本信封必须抽出 { kind: mode }。未知字面 SKILL_INVALID_MANIFEST
-  childRef?: ExactRef<"subagent-run">; // 001-INVOKE extra；禁止 leftover 钉 childRef 与 resultRef 双 NEW optional
-  resultRef?: ResultResourceRef; // 001-INVOKE extra
+  childRef?: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"；invocation handle childRef 信封 P0 Domain validateSkillInvocationHandleChildV1：闭集恰好 INVOKE 五键 + childRef。必须抽出 INVOKE 五键调用 validateSkillInvocationHandleCoreV1，不得把 childRef 喂给 INVOKE。禁止独立 { childRef }。缺 childRef 不得退回 INVOKE。resultRef extra，禁止 dual-required
+  resultRef?: ResultResourceRef; // 001-CHILD extra；禁止 leftover 钉 childRef 与 resultRef 双 NEW required；禁止 leftover 钉 ResultResource identity
   replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 
@@ -943,3 +943,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 001-B 原样码。本切片不发 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `SKILL_INVOKE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-055`。001-B 回归。不要冻 001 整页。
 - **版本：** `1`。persist / leftover 钉 hashes identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 childRef+resultRef 双 NEW optional / 独立 `{ kind }` / 整包喂 001-B / 缺 mode 退回 001-B / 调用 001-H/PATCH/TURN / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-058 SkillInvocationHandle childRef 信封 domain（001-CHILD）
+
+`WO-ITEM-20-001-CHILD` 冻结 `validateSkillInvocationHandleChildV1`：闭集 INVOKE 五键 + `childRef`。必须抽出 INVOKE 五键调用 `validateSkillInvocationHandleCoreV1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`resultRef` extra，禁止 dual-required。不解 persist / digest / timeout。不调用 001-B / 001-H / PATCH / TURN。不发明 `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `prologue.skill.input.v1`。缺 `childRef` 不得退回 INVOKE。INVOKE 合法五键对本刀非法。
+
+- **Surface：** `packages/sdk/src/skill/domain/invocation-handle-child.ts#validateSkillInvocationHandleChildV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ invocationRef, operationRef, state, mode, replayed, childRef }`。前五键为 INVOKE frozen 成功值。`childRef` leftover ExactRef `"subagent-run"`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 INVOKE 原样码。本切片不发 `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `SKILL_INVOKE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-056`。001-INVOKE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / leftover 钉 hashes identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 `content` identity / leftover 钉 `resultRef` / dual-required `childRef`+`resultRef` / 独立 `{ childRef }` / 整包喂 INVOKE / 缺 childRef 退回 INVOKE / 调用 001-B/001-H/PATCH/TURN / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
