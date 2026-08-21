@@ -567,6 +567,17 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-035`。不得当 pair / 10-006 整页已通。
 - **版本：** `1`。加 pair/list / 标 10-006 ready 为 breaking。
 
+### CTR-ITEM-10-059 PendingResponseReceipt 核心信封 domain（005-D）
+
+`WO-ITEM-10-005-D` 冻结 `validatePendingResponseReceiptCoreV1`：闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef }`。必须调用 `validateExactRef`。`responseRevision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`outcome` leftover 钉三字面 `accepted|rejected|deferred`。`fingerprint` / `respondedAt` extra。不解 persist / Clock / facade / digest。不发明 `PENDING_RECEIPT_INVALID`。不泄漏 `ADMIN_INPUT_INVALID`。
+
+- **Surface：** `packages/sdk/src/agent/domain/pending-response-receipt.ts#validatePendingResponseReceiptCoreV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen `{ ref, pendingRef, responseRevision, outcome, operationRef }`。
+- **稳定错误：** `PENDING_INVALID`。本切片不发 `PENDING_RECEIPT_INVALID` / `ADMIN_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-10-036`。005-C 回归。不要冻 10-005 整页。
+- **版本：** `1`。facade / Clock / persist / leftover 钉 digest / leftover 钉 `respondedAt` / leftover 钉 `responseRevision === ref.revision` / 独立 `{ outcome }` / 标 10-005 ready 为 breaking。
+
+
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
 `WO-ITEM-10-003-A` 写出 12-008 同构的 Host-private fence 目标：issue / inspect / revoke + private `assert_active`。第一刀只绑定 10-001 已有的 `effectRef` / `effectRevision` / `inputHash`。不 mint 进 Domain reducer。不发明 permission-snapshot digest。不把 AtomicStore 当权威。**本条未冻结，不可实现。** 页首保持 `incomplete/blocked`。详见 [`WO-ITEM-10-003-A`](./work-orders/WO-ITEM-10-003-A.md)。

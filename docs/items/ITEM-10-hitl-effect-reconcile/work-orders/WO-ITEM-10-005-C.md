@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application `getPendingRecoveryViewV1`。**不覆盖** public facade / expiry persist / pair / 10-005 整页 |
 | 已完成前置 | 005-A / 004-P / 005-B `done` |
-| 直接后继 | 10-005 整页仍 blocked |
+| 直接后继 | leftover PendingResponseReceipt 核心信封已由 [`WO-ITEM-10-005-D`](./WO-ITEM-10-005-D.md) 领取。leftover public facade / Clock / persist 仍开。10-005 整页仍 blocked。不得把 10-005 / 10-004 / 10-002 标 ready |
 | 迁移分类 | `适配复用` 005-A projector + 004-P class + 005-B 姿势；vendor copy=`0` |
 
 ## 0. Blockers
