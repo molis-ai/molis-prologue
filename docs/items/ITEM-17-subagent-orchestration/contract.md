@@ -399,6 +399,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-036`。001-RENEW 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 `terminalChildRevision` / 独立 `{ leaseRef }` / 抽出 RENEW/LEASE/001-A / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-043 Worker release terminalChildRevision 信封 domain（001-CHILD）
+
+`WO-ITEM-17-001-CHILD` 冻结 `validateWorkerReleaseChildV1`：闭集 RELEASE 三键 + `terminalChildRevision`。必须抽出 RELEASE 三键。`terminalChildRevision` leftover 钉整数 `1..2147483647` 非 `-0`。不解 persist / tag / digest / Date。不调用 RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_CHILD_INVALID`。RELEASE 合法三键对本刀非法。缺 `terminalChildRevision` 不得退回 RELEASE。
+
+- **Surface：** `packages/sdk/src/subagent/domain/lease-release-child.ts#validateWorkerReleaseChildV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen RELEASE 三键 + `terminalChildRevision`。前三键为 RELEASE frozen 成功值。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 RELEASE 原样码。本切片不发 `SUBAGENT_CHILD_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-037`。001-RELEASE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / 独立 `{ terminalChildRevision }` / 整包喂 RELEASE / 缺 terminalChildRevision 退回 RELEASE / 抽出 RENEW/LEASE/001-A / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -547,7 +557,7 @@ interface WorkerRenewCommand {
 interface WorkerReleaseCommand {
   leaseRef: ExactRef<"worker-lease">; // leftover 钉闭集 { kind, id, revision }；kind==="worker-lease"；release 信封 P0 Domain validateWorkerReleaseCommandV1：闭集恰好 { leaseRef, fence, idempotencyKey }。禁止独立 { leaseRef }。禁止抽出 RENEW/LEASE/001-A
   fence: number; // leftover 钉整数 0..2147483647 非 -0（0 合法）
-  terminalChildRevision?: number; // extra；本刀 FORBIDDEN。不得 leftover 钉为必填
+  terminalChildRevision?: number; // leftover 钉整数 1..2147483647 非 -0；0 非法。release terminalChildRevision 信封 P0 Domain validateWorkerReleaseChildV1：闭集恰好 RELEASE 三键 + terminalChildRevision。必须抽出 RELEASE 三键。禁止独立 { terminalChildRevision }。禁止抽出 RENEW/LEASE/001-A。缺 terminalChildRevision 不得退回 RELEASE
   idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 
