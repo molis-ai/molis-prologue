@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-15` / `ACT-ITEM-15-001` 切片 `15-001-EVENT` / `CTR-ITEM-15-030` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 15/15 + EFFECT 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookEventEnvelopeCoreV1`。**不覆盖** deliveryKey hash / sessionRef / resourceRefs 数组界 / timeout / bus / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-EFFECT` `done/accepted`。本刀 **禁止** 调用 EFFECT / ATTEMPT / RCPT / SNAP / DEF / 001-G / 001-A / HANDLER / ID / FILTER / kernel `validateExactRef` |
@@ -154,10 +155,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调用 EFFECT / ATTEMPT / RCPT / SNAP / DEF / 001-G / 001-A；不 persist / digest / Date；不发明 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_EFFECT_INVALID`；不 leftover 钉 deliveryKey / resourceRefs 数组 / timeoutMs / sessionRef；不另建 classify；不调用 kernel `validateExactRef`
-- [ ] legal-min 合法；extra hash/session/root；missing-type / missing-subject / wrong-kind 为 `HOOK_OUTPUT_INVALID`；p1-type 为 `HOOK_EVENT_UNSUPPORTED`
-- [ ] 不改 EFFECT / ATTEMPT / RCPT / SNAP / DEF / 001-G 产品；15-001 / 10-002 / 08-004 / 18-001 / 20-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调用 EFFECT / ATTEMPT / RCPT / SNAP / DEF / 001-G / 001-A；不 persist / digest / Date；不发明 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_EFFECT_INVALID`；不 leftover 钉 deliveryKey / resourceRefs 数组 / timeoutMs / sessionRef；不另建 classify；不调用 kernel `validateExactRef`
+- [x] legal-min 合法；extra hash/session/root；missing-type / missing-subject / wrong-kind 为 `HOOK_OUTPUT_INVALID`；p1-type 为 `HOOK_EVENT_UNSUPPORTED`
+- [x] 不改 EFFECT / ATTEMPT / RCPT / SNAP / DEF / 001-G 产品；15-001 / 10-002 / 08-004 / 18-001 / 20-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -165,4 +166,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。
