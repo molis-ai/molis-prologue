@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-INTERVENE` / `CTR-ITEM-17-047` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + CONTROL 14/14；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateInterventionPrepareCoreV1`。**不覆盖** persist / tag / action 联合 / CONTROL 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-CONTROL` `done/accepted`。本刀 **禁止** 调用 CONTROL / SHIFT / HANDLE / CLAIM / CHILD / RELEASE / RENEW / LEASE / 001-A / CURSOR / SPAWN |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不 persist / digest / Date / action；不发明 `SUBAGENT_INTERVENE_INVALID`；不调用 CONTROL / SHIFT / HANDLE / CLAIM / CHILD / RELEASE / RENEW / LEASE / 001-A；`expectedRevision=1` 合法
-- [ ] legal-min 合法；extra hash/action/root；missing-anchor / missing-key / wrong-kind / wrong-anchor 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 CONTROL / SHIFT / HANDLE / CLAIM 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不 persist / digest / Date / action；不发明 `SUBAGENT_INTERVENE_INVALID`；不调用 CONTROL / SHIFT / HANDLE / CLAIM / CHILD / RELEASE / RENEW / LEASE / 001-A；`expectedRevision=1` 合法
+- [x] legal-min 合法；extra hash/action/root；missing-anchor / missing-key / wrong-kind / wrong-anchor 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 CONTROL / SHIFT / HANDLE / CLAIM 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
