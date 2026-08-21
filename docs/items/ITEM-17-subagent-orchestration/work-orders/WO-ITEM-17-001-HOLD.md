@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-HOLD` / `CTR-ITEM-17-038` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + QUOTA 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSnapshotHoldV1`。**不覆盖** persist / tag / fingerprint digest / eventCursor / reservedUsage / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-QUOTA` `done/accepted`。本刀必须调用 QUOTA。不得把 `pendingRef` 喂给 QUOTA。**禁止**调用 TIE / SNAP / LINK / BUDGET / HANDLE / SPAWN / CHAR / TONE |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 QUOTA；抽出八键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_HOLD_INVALID`；缺 pendingRef 不得退回 QUOTA；不调用 TIE / SNAP / BUDGET / HANDLE / SPAWN
-- [ ] legal-min 合法；extra hash/cursor/root/usage；missing-pending / missing-budget / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 QUOTA / TIE / SNAP / BUDGET / HANDLE / SPAWN 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 QUOTA；抽出八键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_HOLD_INVALID`；缺 pendingRef 不得退回 QUOTA；不调用 TIE / SNAP / BUDGET / HANDLE / SPAWN
+- [x] legal-min 合法；extra hash/cursor/root/usage；missing-pending / missing-budget / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 QUOTA / TIE / SNAP / BUDGET / HANDLE / SPAWN 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

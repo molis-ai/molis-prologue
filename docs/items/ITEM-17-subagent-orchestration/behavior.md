@@ -38,7 +38,7 @@
 
 `WO-ITEM-17-001-QUOTA` 已验收 Subagent snapshot budget 信封：闭集 TIE 七键 + `budget`。必须抽出 TIE 七键。必须抽出 nested `budget` 调用 BUDGET。`reservedUsage` extra。TIE 合法七键对本刀非法。本刀合法八键对 TIE 非法。缺 `budget` 不得退回 TIE。不解 persist / tag / digest。不调用 SNAP / LINK / HANDLE / SPAWN。不发明 `SUBAGENT_QUOTA_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-031`。
 
-`WO-ITEM-17-001-HOLD` 设计闭合 Subagent snapshot pendingRef 信封：闭集 QUOTA 八键 + `pendingRef`。必须抽出 QUOTA 八键。`pendingRef` leftover 钉 ExactRef `"pending"`。`eventCursor` extra。QUOTA 合法八键对本刀非法。本刀合法九键对 QUOTA 非法。缺 `pendingRef` 不得退回 QUOTA。不解 persist / tag / digest。不调用 TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_HOLD_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-032`。
+`WO-ITEM-17-001-HOLD` 已验收 Subagent snapshot pendingRef 信封：闭集 QUOTA 八键 + `pendingRef`。必须抽出 QUOTA 八键。`pendingRef` leftover 钉 ExactRef `"pending"`。`eventCursor` extra。QUOTA 合法八键对本刀非法。本刀合法九键对 QUOTA 非法。缺 `pendingRef` 不得退回 QUOTA。不解 persist / tag / digest。不调用 TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_HOLD_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-032`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
