@@ -62,7 +62,7 @@
 
 `WO-ITEM-17-001-INTENT` 已验收 Intervention intent 核心信封：闭集 `{ ref, childRef, expectedRevision, anchorEventRef, permissionImpact, expiresAt }`。必须抽出 `{ permissionImpact }` 调用 001-D。`ref` leftover 钉 ExactRef `"intervention-intent"`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`anchorEventRef` leftover 钉 ExactRef `"event"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`expiresAt` leftover 钉 identity。`actionFingerprint` extra。001-D 合法 `{ permissionImpact }` 对本刀非法。本刀合法六键对 001-D 非法。INTERVENE 合法四键对本刀非法。RECEIPT 合法六键对本刀非法。缺 `permissionImpact` 不得退回 001-D。不解 persist / tag / digest / Date / action 联合。不调用 INTERVENE / RECEIPT / CONTROL。不发明 `SUBAGENT_INTENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-043`。
 
-`WO-ITEM-17-001-FORK` 领取 Session fork 核心信封：闭集 `{ sourceSessionRef, contextInheritance, idempotencyKey }`。`sourceSessionRef` leftover 钉 ExactRef `"session"`。`contextInheritance` leftover 钉字面 `"none"`。`idempotencyKey` leftover 钉 identity。`anchorEventRef` extra。`all` / `anchored` 非法。INTENT 合法六键对本刀非法。本刀合法三键对 INTENT 非法。缺 `contextInheritance` 不得退回其它 Domain。不解 persist / tag / digest / Date / P1 继承。不调用 INTENT / 001-D / INTERVENE。不发明 `SUBAGENT_FORK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-044`。
+`WO-ITEM-17-001-FORK` 已验收 Session fork 核心信封：闭集 `{ sourceSessionRef, contextInheritance, idempotencyKey }`。`sourceSessionRef` leftover 钉 ExactRef `"session"`。`contextInheritance` leftover 钉字面 `"none"`。`idempotencyKey` leftover 钉 identity。`anchorEventRef` extra。`all` / `anchored` 非法。INTENT 合法六键对本刀非法。本刀合法三键对 INTENT 非法。缺 `contextInheritance` 不得退回其它 Domain。不解 persist / tag / digest / Date / P1 继承。不调用 INTENT / 001-D / INTERVENE。不发明 `SUBAGENT_FORK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-044`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
