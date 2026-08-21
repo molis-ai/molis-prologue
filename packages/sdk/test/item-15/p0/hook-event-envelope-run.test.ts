@@ -1,0 +1,267 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { validateHookEventEnvelopeCoreV1 } from "../../../src/hooks/domain/event-envelope.js";
+import { validateHookEventEnvelopeRunV1 } from "../../../src/hooks/domain/event-envelope-run.js";
+import { validateHookEventEnvelopeSessionV1 } from "../../../src/hooks/domain/event-envelope-session.js";
+import { validateHookEventsV1 } from "../../../src/hooks/domain/hook-events.js";
+import { classifyHookRegistrationStateV1 } from "../../../src/hooks/domain/registration-state.js";
+import { validateHookReceiptAttemptV1 } from "../../../src/hooks/domain/receipt-attempt.js";
+import { validateHookReceiptCoreV1 } from "../../../src/hooks/domain/receipt-core.js";
+import { validateHookReceiptEffectV1 } from "../../../src/hooks/domain/receipt-effect.js";
+import { validateHookSnapshotCoreV1 } from "../../../src/hooks/domain/hook-snapshot.js";
+
+type Expected = Readonly<{
+  status: "ok" | "error";
+  eventId?: string;
+  type?: string;
+  subjectKind?: string;
+  subjectId?: string;
+  deadlineAt?: string;
+  sessionId?: string;
+  runId?: string;
+  code?: string;
+}>;
+
+type FixtureCase = Readonly<{
+  id: string;
+  input: Record<string, unknown>;
+  expected: Expected;
+}>;
+
+type Fixture = Readonly<{
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-15-028";
+  contractVersion: 1;
+  cases: readonly FixtureCase[];
+}>;
+
+const FIXTURE = JSON.parse(
+  readFileSync(new URL("../../fixtures/item-15/hook-event-envelope-run.v1.json", import.meta.url), "utf8"),
+) as Fixture;
+const SOURCE = readFileSync(
+  new URL("../../../src/hooks/domain/event-envelope-run.ts", import.meta.url),
+  "utf8",
+);
+const CASE_IDS = [
+  "legal-min",
+  "extra-hash",
+  "extra-turn",
+  "missing-run",
+  "missing-session",
+  "wrong-kind",
+  "extra-root",
+  "p1-type",
+] as const;
+
+const LEGAL_DEF = Object.freeze({
+  id: "hook.pre-tool",
+  version: "1.0.0",
+  priority: 10,
+  events: Object.freeze(["PreToolUse"]),
+  handler: Object.freeze({ kind: "callback", callbackId: "cb.1" }),
+  retrySafety: "pure",
+});
+
+const LEGAL_STATE = Object.freeze({ state: "active" });
+
+const LEGAL_SNAP = Object.freeze({
+  schemaVersion: 1,
+  ref: Object.freeze({ kind: "hook", id: "hook.1", revision: 1 }),
+  state: "active",
+  revision: 1,
+  definition: LEGAL_DEF,
+  registrationSequence: 0,
+});
+
+const LEGAL_RCPT = Object.freeze({
+  schemaVersion: 1,
+  ref: Object.freeze({ kind: "hook-receipt" as const, id: "hr.1", revision: 1 }),
+  hookRef: Object.freeze({ kind: "hook" as const, id: "hook.1", revision: 1 }),
+  sourceEventRef: Object.freeze({ kind: "event" as const, id: "ev.1", revision: 1 }),
+  state: "prepared",
+  replayed: false,
+});
+
+const LEGAL_ATTEMPT = Object.freeze({
+  ...LEGAL_RCPT,
+  handlerAttemptRef: Object.freeze({ kind: "attempt" as const, id: "att.1", revision: 1 }),
+});
+
+const LEGAL_EFFECT = Object.freeze({
+  ...LEGAL_ATTEMPT,
+  effectRef: Object.freeze({ kind: "effect" as const, id: "eff.1", revision: 1 }),
+});
+
+const LEGAL_EVENTS = Object.freeze({
+  events: Object.freeze(["PreToolUse"]),
+});
+
+const LEGAL_EVENT = Object.freeze({
+  schemaVersion: 1,
+  eventRef: Object.freeze({ kind: "event" as const, id: "ev.1", revision: 1 }),
+  type: "PreToolUse",
+  subjectRef: Object.freeze({ kind: "session" as const, id: "sess.1", revision: 1 }),
+  deadlineAt: "dl.1",
+});
+
+const LEGAL_SESSION_REF = Object.freeze({
+  kind: "session" as const,
+  id: "sess.1",
+  revision: 1,
+});
+
+const LEGAL_SESS = Object.freeze({
+  ...LEGAL_EVENT,
+  sessionRef: LEGAL_SESSION_REF,
+});
+
+const LEGAL_RUN_REF = Object.freeze({
+  kind: "agent-run" as const,
+  id: "run.1",
+  revision: 1,
+});
+
+const LEGAL_ARUN = Object.freeze({
+  ...LEGAL_SESS,
+  runRef: LEGAL_RUN_REF,
+});
+
+describe("FX-ITEM-15-028 HookEventEnvelope runRef envelope", () => {
+  it("fixture header and closed case order", () => {
+    expect(Object.keys(FIXTURE)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(FIXTURE.schemaVersion).toBe(1);
+    expect(FIXTURE.fixtureId).toBe("FX-ITEM-15-028");
+    expect(FIXTURE.contractVersion).toBe(1);
+    expect(FIXTURE.cases.map((row) => row.id)).toEqual([...CASE_IDS]);
+  });
+
+  it.each(FIXTURE.cases)("$id", (row) => {
+    const result = validateHookEventEnvelopeRunV1(row.input);
+    expect(result.status).toBe(row.expected.status);
+    if (row.expected.status === "error") {
+      expect(result.status === "error" && result.code).toBe(row.expected.code);
+      expect(result.status === "error" && result.code).not.toBe("HOOK_ARUN_INVALID");
+      expect(result.status === "error" && result.code).not.toBe("HOOK_RUN_INVALID");
+      expect(result.status === "error" && result.code).not.toBe("HOOK_EVENT_INVALID");
+      expect(result.status === "error" && result.code).not.toBe("HOOK_ENVELOPE_INVALID");
+      expect(result.status === "error" && result.code).not.toBe("HOOK_SESS_INVALID");
+      return;
+    }
+    if (result.status !== "ok") throw new Error("expected ok");
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.value)).toBe(true);
+    expect(Object.isFrozen(result.value.runRef)).toBe(true);
+    expect(Object.keys(result)).toEqual(["status", "value"]);
+    expect(Object.keys(result.value)).toEqual([
+      "schemaVersion",
+      "eventRef",
+      "type",
+      "subjectRef",
+      "deadlineAt",
+      "sessionRef",
+      "runRef",
+    ]);
+    expect(result.value.schemaVersion).toBe(1);
+    expect(result.value.eventRef.id).toBe(row.expected.eventId);
+    expect(result.value.type).toBe(row.expected.type);
+    expect(result.value.subjectRef).toEqual({
+      kind: row.expected.subjectKind,
+      id: row.expected.subjectId,
+      revision: 1,
+    });
+    expect(result.value.deadlineAt).toBe(row.expected.deadlineAt);
+    expect(result.value.sessionRef.id).toBe(row.expected.sessionId);
+    expect(result.value.runRef).toEqual({
+      kind: "agent-run",
+      id: row.expected.runId,
+      revision: 1,
+    });
+    expect(Object.prototype.hasOwnProperty.call(result.value, "deliveryKey")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(result.value, "turnRef")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(result.value, "resourceRefs")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(result.value, "timeoutMs")).toBe(false);
+  });
+
+  it("SESS six-key, EVENT five-key, EFFECT eight-key, 001-G, RCPT six-key, SNAP six-key and 001-F one-key envelopes are independently illegal here", () => {
+    expect(validateHookEventEnvelopeSessionV1(LEGAL_SESS).status).toBe("ok");
+    expect(validateHookEventEnvelopeCoreV1(LEGAL_EVENT).status).toBe("ok");
+    expect(validateHookReceiptEffectV1(LEGAL_EFFECT).status).toBe("ok");
+    expect(validateHookReceiptAttemptV1(LEGAL_ATTEMPT).status).toBe("ok");
+    expect(validateHookReceiptCoreV1(LEGAL_RCPT).status).toBe("ok");
+    expect(validateHookSnapshotCoreV1(LEGAL_SNAP).status).toBe("ok");
+    expect(classifyHookRegistrationStateV1(LEGAL_STATE).status).toBe("ok");
+    expect(validateHookEventsV1(LEGAL_EVENTS).status).toBe("ok");
+    expect(validateHookEventEnvelopeRunV1(LEGAL_SESS)).toEqual({
+      status: "error",
+      code: "HOOK_OUTPUT_INVALID",
+    });
+    expect(validateHookEventEnvelopeRunV1(LEGAL_EVENT)).toEqual({
+      status: "error",
+      code: "HOOK_OUTPUT_INVALID",
+    });
+    expect(validateHookEventEnvelopeRunV1(LEGAL_EFFECT)).toEqual({
+      status: "error",
+      code: "HOOK_OUTPUT_INVALID",
+    });
+    expect(validateHookEventEnvelopeRunV1(LEGAL_EVENTS)).toEqual({
+      status: "error",
+      code: "HOOK_OUTPUT_INVALID",
+    });
+    expect(validateHookEventEnvelopeRunV1(LEGAL_RCPT)).toEqual({
+      status: "error",
+      code: "HOOK_OUTPUT_INVALID",
+    });
+    expect(validateHookEventEnvelopeRunV1(LEGAL_SNAP)).toEqual({
+      status: "error",
+      code: "HOOK_OUTPUT_INVALID",
+    });
+    expect(validateHookEventEnvelopeRunV1(LEGAL_STATE)).toEqual({
+      status: "error",
+      code: "HOOK_OUTPUT_INVALID",
+    });
+    expect(validateHookEventEnvelopeSessionV1(LEGAL_ARUN)).toEqual({
+      status: "error",
+      code: "HOOK_OUTPUT_INVALID",
+    });
+    const result = validateHookEventEnvelopeRunV1(LEGAL_ARUN);
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") throw new Error("expected ok");
+    expect(result.value.runRef).toEqual(LEGAL_RUN_REF);
+    expect(result.value.sessionRef).toEqual(LEGAL_SESSION_REF);
+  });
+
+  it("runRef.revision=-0 is HOOK_OUTPUT_INVALID", () => {
+    expect(
+      validateHookEventEnvelopeRunV1({
+        ...LEGAL_ARUN,
+        runRef: { kind: "agent-run", id: "run.1", revision: -0 },
+      }),
+    ).toEqual({ status: "error", code: "HOOK_OUTPUT_INVALID" });
+  });
+
+  it("source extracts SESS and does not invent run codes", () => {
+    expect(SOURCE).toContain("validateHookEventEnvelopeSessionV1");
+    expect(SOURCE).not.toContain("validateHookEventEnvelopeCoreV1");
+    expect(SOURCE).not.toContain("validateHookReceiptEffectV1");
+    expect(SOURCE).not.toContain("validateHookReceiptAttemptV1");
+    expect(SOURCE).not.toContain("validateHookReceiptCoreV1");
+    expect(SOURCE).not.toContain("validateHookSnapshotCoreV1");
+    expect(SOURCE).not.toContain("validateHookDefinitionP0V1");
+    expect(SOURCE).not.toContain("validateHookEventsV1");
+    expect(SOURCE).not.toContain("classifyHookOutcomeV1");
+    expect(SOURCE).not.toContain("classifyHookRegistrationStateV1");
+    expect(SOURCE).not.toContain("validateExactRef");
+    expect(SOURCE).not.toContain("HOOK_ARUN_INVALID");
+    expect(SOURCE).not.toContain("HOOK_RUN_INVALID");
+    expect(SOURCE).not.toContain("HOOK_EVENT_INVALID");
+    expect(SOURCE).not.toContain("HOOK_ENVELOPE_INVALID");
+    expect(SOURCE).not.toContain("HOOK_SESS_INVALID");
+    expect(SOURCE).not.toContain("sha256Digest");
+    expect(SOURCE).not.toContain("new Date");
+    expect(SOURCE).not.toContain("from \"../../host");
+    expect(SOURCE).not.toContain("character/domain");
+    expect(SOURCE).not.toContain("session/domain");
+    expect(SOURCE).not.toContain("skill/domain");
+  });
+});
