@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-TAGS` / `CTR-ITEM-19-034` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + STAMP 12/12 + 001-A 8/8；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMemorySnapshotTagsV1`。**不覆盖** kind / unique / fingerprint / content / retention / persist / 001-K / 001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-STAMP` `done/accepted`。`WO-ITEM-19-001-A` `done/accepted`。本刀必须调用 STAMP 与 001-A。不得把 `tags` 喂给 STAMP。不得把九键整包喂给 001-A。**禁止**调用 TIME / REFS / SNAP / OWNER / DELETE / kernel `validateExactRef` |
@@ -148,10 +149,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 STAMP 与 001-A；抽出八键，抽出 nested `{ tags }`，不整包喂；不 persist / digest / Date；不发明 `MEMORY_TAGS_INVALID` / `MEMORY_SNAPSHOT_INVALID`；缺 tags 不得退回 STAMP；不调用 TIME / REFS / SNAP / OWNER / kernel `validateExactRef`；不内联 64×128；不得冻 001-K
-- [ ] legal-min 合法；extra hash/kind/root；missing-tags / missing-updated / too-many / unknown-state 为 `MEMORY_INVALID_INPUT`
-- [ ] 不改 STAMP / TIME / REFS / SNAP / 001-A 产品；19-001 / 19-003 / 10-002 / 08-004 / 18-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 STAMP 与 001-A；抽出八键，抽出 nested `{ tags }`，不整包喂；不 persist / digest / Date；不发明 `MEMORY_TAGS_INVALID` / `MEMORY_SNAPSHOT_INVALID`；缺 tags 不得退回 STAMP；不调用 TIME / REFS / SNAP / OWNER / kernel `validateExactRef`；不内联 64×128；不得冻 001-K
+- [x] legal-min 合法；extra hash/kind/root；missing-tags / missing-updated / too-many / unknown-state 为 `MEMORY_INVALID_INPUT`
+- [x] 不改 STAMP / TIME / REFS / SNAP / 001-A 产品；19-001 / 19-003 / 10-002 / 08-004 / 18-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -159,7 +160,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 19-001 / 19-003 / 10-002 / 08-004 / 18-001 页首为 ready。不得冻 001-K。
+页首已 `ready / done`。001 整页保持 blocked。不得冻 001-K。

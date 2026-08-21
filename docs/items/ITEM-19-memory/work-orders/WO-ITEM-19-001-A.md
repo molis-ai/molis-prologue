@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `validateMemoryTagsV1`：闭集 `{ tags }`。**不覆盖** content 16 KiB、scope、query limit、fingerprint |
 | 已完成前置 | 无产品代码前置。只读合同 tags 字面界 |
-| 直接后继 | leftover snapshot tags 已由 [`WO-ITEM-19-001-TAGS`](./WO-ITEM-19-001-TAGS.md) 领取。001 整页仍 blocked。不得把 19-001 / 10-002 / 08-004 / 20-001 / 21-001-A / 29-001 标 ready |
+| 直接后继 | leftover snapshot tags 已由 [`WO-ITEM-19-001-TAGS`](./WO-ITEM-19-001-TAGS.md) `done/accepted` 领取。001 整页仍 blocked。不得把 19-001 / 10-002 / 08-004 / 20-001 / 21-001-A / 29-001 标 ready |
 | 迁移分类 | `全新实现` tags 校验；vendor copy=`0` |
 
 ## 0. Blockers
