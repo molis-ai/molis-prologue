@@ -835,3 +835,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **Mock / 消费方：** focused `FX-ITEM-19-028`。REFS 回归。不要冻 001 整页。不得冻 001-K。
 - **版本：** `1`。Date / kind 上界 / persist / leftover 钉 digest / leftover 钉 `updatedAt` 双必填 / 独立 `{ createdAt }` / 整包喂 REFS / 缺 createdAt 退回 REFS / 冻 001-K / 标 001 ready 为 breaking。
 
+## CTR-ITEM-19-033 MemorySnapshot updatedAt 信封 domain（001-STAMP）
+
+`WO-ITEM-19-001-STAMP` 冻结 `validateMemorySnapshotStampV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt }`。必须抽出 TIME 七键。`updatedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`kind` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_STAMP_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。TIME 合法七键对本刀非法。缺 `updatedAt` 不得退回 TIME。
+
+- **Surface：** `packages/sdk/src/memory/domain/snapshot-stamp.ts#validateMemorySnapshotStampV1`。无 public export。
+- **输入 / 输出：** closed 八键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt }`。前七键为 TIME frozen 成功值。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_STAMP_INVALID` / `MEMORY_TIME_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。TIME 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-19-029`。TIME 回归。不要冻 001 整页。不得冻 001-K。
+- **版本：** `1`。Date / kind 上界 / persist / leftover 钉 digest / 独立 `{ updatedAt }` / 整包喂 TIME / 缺 updatedAt 退回 TIME / 抽出 REFS/SNAP / 冻 001-K / 标 001 ready 为 breaking。
+

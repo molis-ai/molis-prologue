@@ -44,6 +44,8 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-TIME` 已验收 MemorySnapshot createdAt 信封：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt }`。必须抽出 REFS 六键。`createdAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`kind` extra。REFS 合法六键对本刀非法。缺 `createdAt` 不得退回 REFS。不解 persist / digest / Date。不发明 `MEMORY_TIME_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-028`。
 
+`WO-ITEM-19-001-STAMP` 领取 MemorySnapshot updatedAt 信封：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt }`。必须抽出 TIME 七键。`updatedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`kind` extra。TIME 合法七键对本刀非法。缺 `updatedAt` 不得退回 TIME。不解 persist / digest / Date。不发明 `MEMORY_STAMP_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-029`。
+
 `WO-ITEM-19-003-D` 已验收：tombstone persist-intent 写入 AtomicStore。不 purge。不得把 003 整页标 ready。
 
 ### BEH-ITEM-19-001 — happy path
