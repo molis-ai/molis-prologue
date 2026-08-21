@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-15-022",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "hook", "id": "hook.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "definition": {
+          "id": "hook.pre-tool",
+          "version": "1.0.0",
+          "priority": 10,
+          "events": ["PreToolUse"],
+          "handler": { "kind": "callback", "callbackId": "cb.1" },
+          "retrySafety": "pure"
+        },
+        "registrationSequence": 0
+      },
+      "expected": {
+        "status": "ok",
+        "refId": "hook.1",
+        "state": "active",
+        "revision": 1,
+        "sequence": 0,
+        "definitionId": "hook.pre-tool"
+      }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "hook", "id": "hook.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "definition": {
+          "id": "hook.pre-tool",
+          "version": "1.0.0",
+          "priority": 10,
+          "events": ["PreToolUse"],
+          "handler": { "kind": "callback", "callbackId": "cb.1" },
+          "retrySafety": "pure"
+        },
+        "registrationSequence": 0,
+        "definitionFingerprint": "hash.1"
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "extra-timeout",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "hook", "id": "hook.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "definition": {
+          "id": "hook.pre-tool",
+          "version": "1.0.0",
+          "priority": 10,
+          "events": ["PreToolUse"],
+          "handler": { "kind": "callback", "callbackId": "cb.1" },
+          "retrySafety": "pure"
+        },
+        "registrationSequence": 0,
+        "timeoutMs": 1000
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "missing-state",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "hook", "id": "hook.1", "revision": 1 },
+        "revision": 1,
+        "definition": {
+          "id": "hook.pre-tool",
+          "version": "1.0.0",
+          "priority": 10,
+          "events": ["PreToolUse"],
+          "handler": { "kind": "callback", "callbackId": "cb.1" },
+          "retrySafety": "pure"
+        },
+        "registrationSequence": 0
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "missing-definition",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "hook", "id": "hook.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "registrationSequence": 0
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "session", "id": "hook.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "definition": {
+          "id": "hook.pre-tool",
+          "version": "1.0.0",
+          "priority": 10,
+          "events": ["PreToolUse"],
+          "handler": { "kind": "callback", "callbackId": "cb.1" },
+          "retrySafety": "pure"
+        },
+        "registrationSequence": 0
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "hook", "id": "hook.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "definition": {
+          "id": "hook.pre-tool",
+          "version": "1.0.0",
+          "priority": 10,
+          "events": ["PreToolUse"],
+          "handler": { "kind": "callback", "callbackId": "cb.1" },
+          "retrySafety": "pure"
+        },
+        "registrationSequence": 0,
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    },
+    {
+      "id": "unknown-state",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "hook", "id": "hook.1", "revision": 1 },
+        "state": "running",
+        "revision": 1,
+        "definition": {
+          "id": "hook.pre-tool",
+          "version": "1.0.0",
+          "priority": 10,
+          "events": ["PreToolUse"],
+          "handler": { "kind": "callback", "callbackId": "cb.1" },
+          "retrySafety": "pure"
+        },
+        "registrationSequence": 0
+      },
+      "expected": { "status": "error", "code": "HOOK_OUTPUT_INVALID" }
+    }
+  ]
+}

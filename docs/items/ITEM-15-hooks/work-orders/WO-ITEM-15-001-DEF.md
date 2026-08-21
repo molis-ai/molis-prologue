@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookDefinitionP0V1`。**不覆盖** timeout / capabilityIsland / bus / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-ID` `done/accepted`。本刀必须调用 ID / G / HANDLER / E / FILTER（filter 出现时） |
-| 直接后继 | leftover HookSnapshot 核心信封已由 [`WO-ITEM-15-001-SNAP`](./WO-ITEM-15-001-SNAP.md) 领取。leftover timeout / registry / bus / definitionFingerprint 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover HookSnapshot 核心信封已由 [`WO-ITEM-15-001-SNAP`](./WO-ITEM-15-001-SNAP.md) `done/accepted` 领取。leftover timeout / registry / bus / definitionFingerprint 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 五份已验收 Domain 组合成 P0 信封；vendor copy=`0` |
 
 ## 0. Blockers
