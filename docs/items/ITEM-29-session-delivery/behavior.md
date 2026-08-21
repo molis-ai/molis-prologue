@@ -46,7 +46,7 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-PARENT` 已验收 envelope parentDeliveryRef 信封：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, parentDeliveryRef }`。必须抽出 TTL 八键。不得把 `parentDeliveryRef` 喂给 TTL。TTL 合法八键缺 `parentDeliveryRef` 为 `DELIVERY_INVALID`。LINK 合法九键对本刀非法。本刀合法九键对 LINK 非法。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。`hopCount` / `replyTo` extra。不解 Date / hop 派生 / persist。不调用 LINK / TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_PARENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-030`。
 
-`WO-ITEM-29-001-ATTEMPT` 设计闭合 timed snapshot dispatchAttempt 信封：闭集 SPAN 三键 + `dispatchAttempt`。必须抽出 SPAN 三键。`dispatchAttempt` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`terminalReceiptRef` / `responseRef` extra。SPAN 合法三键对本刀非法。本刀合法四键对 SPAN 非法。TERM 合法四键对本刀非法。缺 `dispatchAttempt` 不得退回 SPAN。不解 Date / hop 派生 / persist。不调用 TERM / REPLY / SEAL / SNAPSHOT。不发明 `DELIVERY_ATTEMPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-031`。
+`WO-ITEM-29-001-ATTEMPT` 已验收 timed snapshot dispatchAttempt 信封：闭集 SPAN 三键 + `dispatchAttempt`。必须抽出 SPAN 三键。`dispatchAttempt` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`terminalReceiptRef` / `responseRef` extra。SPAN 合法三键对本刀非法。本刀合法四键对 SPAN 非法。TERM 合法四键对本刀非法。缺 `dispatchAttempt` 不得退回 SPAN。不解 Date / hop 派生 / persist。不调用 TERM / REPLY / SEAL / SNAPSHOT。不发明 `DELIVERY_ATTEMPT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-031`。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 
