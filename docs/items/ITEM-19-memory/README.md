@@ -32,7 +32,7 @@
 | 1INPUT | [WO-ITEM-19-001-INPUT](./work-orders/WO-ITEM-19-001-INPUT.md) | `ready` | `done` |
 | 1OWNER | [WO-ITEM-19-001-OWNER](./work-orders/WO-ITEM-19-001-OWNER.md) | `ready` | `done` |
 | 1DELETE | [WO-ITEM-19-001-DELETE](./work-orders/WO-ITEM-19-001-DELETE.md) | `ready` | `done` |
-| 1SNAP | [WO-ITEM-19-001-SNAP](./work-orders/WO-ITEM-19-001-SNAP.md) | `ready` | `ready` |
+| 1SNAP | [WO-ITEM-19-001-SNAP](./work-orders/WO-ITEM-19-001-SNAP.md) | `ready` | `done` |
 | 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-19-003-A](./work-orders/WO-ITEM-19-003-A.md) | `ready` | `done` |
@@ -80,7 +80,7 @@
 
 `WO-ITEM-19-001-DELETE` 已 `ready / done / accepted`：单条 delete fingerprint + CAS + `tombstoned` persist-intent。focused 7/7，001-OWNER 回归 9/9。不写 Host。不 purge。不得冻 001-K。不得把 001 / 003 整页标 ready。
 
-`WO-ITEM-19-001-SNAP` 已 `ready / ready`：Domain `validateMemorySnapshotCoreV1`。闭集 `{ schemaVersion, ref, state, revision, scope }`。必须抽出 `{ state }` 调用 001-E。必须抽出 nested `scope` 调用 001-J。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"memory"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`kind` / `artifactRefs` / `inputFingerprint` / `createdAt` extra。不解 persist / digest / Date。不发明 `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。001-E 合法 `{ state }` 对本刀非法。不得把 001 整页或 10-002 / 08-004 标 ready。
+`WO-ITEM-19-001-SNAP` 已 `ready / done / accepted`：Domain `validateMemorySnapshotCoreV1`。闭集 `{ schemaVersion, ref, state, revision, scope }`。必须抽出 `{ state }` 调用 001-E。必须抽出 nested `scope` 调用 001-J。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"memory"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`kind` / `artifactRefs` / `inputFingerprint` / `createdAt` extra。不解 persist / digest / Date。不发明 `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。001-E 合法 `{ state }` 对本刀非法。focused 13/13，001-J 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-19-026` / `CTR-ITEM-19-030`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 标 ready。不得冻 001-K。
 
 `WO-ITEM-19-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 7/7，001-OWNER 回归 9/9。不 purge。不得把 003 整页标 ready。
 
