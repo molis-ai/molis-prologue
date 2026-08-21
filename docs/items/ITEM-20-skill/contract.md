@@ -169,7 +169,7 @@ type SkillInvocationState =
   | "completed"
   | "failed"
   | "cancelled"
-  | "reconciliation_required";
+  | "reconciliation_required"; // leftover 钉七字面；未知字面 SKILL_INVALID_MANIFEST。invocation handle 核心信封 P0 Domain validateSkillInvocationHandleCoreV1 不另建 classify，不调用 classifySkillIntentStateV1
 type FiniteStepState =
   | "pending"
   | "ready"
@@ -342,13 +342,13 @@ interface SkillDiscoveryReport {
 }
 
 interface SkillInvocationHandle {
-  invocationRef: ExactRef<"skill-invocation">;
-  operationRef: ExactRef<"operation">;
-  state: SkillInvocationState;
-  mode: "finite" | "INLINE" | "FORK";
-  childRef?: ExactRef<"subagent-run">;
-  resultRef?: ResultResourceRef;
-  replayed: boolean;
+  invocationRef: ExactRef<"skill-invocation">; // leftover 钉闭集 { kind, id, revision }；kind==="skill-invocation"；invocation handle 核心信封 P0 Domain validateSkillInvocationHandleCoreV1：闭集恰好 { invocationRef, operationRef, state, mode, replayed }。必须抽出 { kind: mode } 调用 classifySkillExecutionKindV1，不得把 refs/state/replayed 喂给 001-B。禁止独立 { kind }。禁止调用 001-H。禁止 leftover 钉 childRef 与 resultRef 双 NEW optional
+  operationRef: ExactRef<"operation">; // leftover 钉同形；kind==="operation"
+  state: SkillInvocationState; // leftover 钉七字面 prepared|running|waiting_child|completed|failed|cancelled|reconciliation_required；未知字面 SKILL_INVALID_MANIFEST。不另建 classify。不跑转移表。禁止调用 classifySkillIntentStateV1
+  mode: "finite" | "INLINE" | "FORK"; // P0 Domain classifySkillExecutionKindV1({ kind })；本信封必须抽出 { kind: mode }。未知字面 SKILL_INVALID_MANIFEST
+  childRef?: ExactRef<"subagent-run">; // 001-INVOKE extra；禁止 leftover 钉 childRef 与 resultRef 双 NEW optional
+  resultRef?: ResultResourceRef; // 001-INVOKE extra
+  replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 
 interface SkillCreateRecord {
@@ -933,3 +933,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 REWRITE 原样码。本切片不发 `SKILL_PATCH_INVALID` / `SKILL_REWRITE_INVALID` / `SKILL_UPDATE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-054`。001-REWRITE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / leftover 钉 `content` identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 hashes / dual-required `content`+`contentRef` / 独立 `{ contentRef }` / 整包喂 REWRITE / 缺 contentRef 退回 REWRITE / 调用 PACK/BLOB/META/HEAD/INLINE / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-057 SkillInvocationHandle 核心信封 domain（001-INVOKE）
+
+`WO-ITEM-20-001-INVOKE` 冻结 `validateSkillInvocationHandleCoreV1`：闭集 `{ invocationRef, operationRef, state, mode, replayed }`。必须抽出 `{ kind: mode }` 调用 001-B。`invocationRef` leftover 钉 ExactRef `"skill-invocation"`。`operationRef` leftover 钉 ExactRef `"operation"`。`state` leftover 钉七字面。`replayed` leftover 钉 boolean。`childRef` / `resultRef` extra。不解 persist / digest / timeout。不调用 001-H / PATCH / TURN。不发明 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `prologue.skill.input.v1`。缺 `mode` 不得退回 001-B。001-B 合法 `{ kind:"INLINE" }` 对本刀非法。
+
+- **Surface：** `packages/sdk/src/skill/domain/invocation-handle.ts#validateSkillInvocationHandleCoreV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen `{ invocationRef, operationRef, state, mode, replayed }`。`mode` 为 001-B frozen `kind`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 001-B 原样码。本切片不发 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `SKILL_INVOKE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-055`。001-B 回归。不要冻 001 整页。
+- **版本：** `1`。persist / leftover 钉 hashes identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 childRef+resultRef 双 NEW optional / 独立 `{ kind }` / 整包喂 001-B / 缺 mode 退回 001-B / 调用 001-H/PATCH/TURN / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
