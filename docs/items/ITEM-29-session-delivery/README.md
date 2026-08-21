@@ -32,6 +32,8 @@
 | 1REPLY | [WO-ITEM-29-001-REPLY](./work-orders/WO-ITEM-29-001-REPLY.md) | `ready` | `done` |
 | 1LINK | [WO-ITEM-29-001-LINK](./work-orders/WO-ITEM-29-001-LINK.md) | `ready` | `done` |
 | 1PARENT | [WO-ITEM-29-001-PARENT](./work-orders/WO-ITEM-29-001-PARENT.md) | `ready` | `done` |
+| 1ATTEMPT | [WO-ITEM-29-001-ATTEMPT](./work-orders/WO-ITEM-29-001-ATTEMPT.md) | `ready` | `done` |
+| 1CLAIM | [WO-ITEM-29-001-CLAIM](./work-orders/WO-ITEM-29-001-CLAIM.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-29-002](./work-orders/WO-ITEM-29-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-29-003](./work-orders/WO-ITEM-29-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-29-004-A](./work-orders/WO-ITEM-29-004-A.md) | `incomplete` | `blocked` |
@@ -85,4 +87,6 @@
 
 `WO-ITEM-29-001-PARENT` 已 `ready / done / accepted`：Domain `validateDeliveryEnvelopeParentV1`。闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, parentDeliveryRef }`。必须抽出 TTL 八键。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。`hopCount` / `replyTo` extra。不解 Date / hop 派生 / persist。不调用 LINK / TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_PARENT_INVALID`。缺 `parentDeliveryRef` 不得退回 TTL。focused 13/13，001-TTL 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-030` / `CTR-ITEM-29-030`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A / 16-001 标 ready。
 
-`WO-ITEM-29-001-ATTEMPT` 已 `ready / done / accepted`：Domain `validateDeliverySnapshotAttemptV1`。闭集 SPAN 三键 + `dispatchAttempt`。必须抽出 SPAN 三键。`dispatchAttempt` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`terminalReceiptRef` / `responseRef` extra。不解 Date / hop 派生 / persist。不调用 TERM / REPLY / SEAL / SNAPSHOT。不发明 `DELIVERY_ATTEMPT_INVALID`。SPAN 合法三键对本刀非法。缺 `dispatchAttempt` 不得退回 SPAN。focused 13/13，001-SPAN 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-031` / `CTR-ITEM-29-031`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A / 17-001 标 ready。
+`WO-ITEM-29-001-ATTEMPT` 已 `ready / done / accepted`：Domain `validateDeliverySnapshotAttemptV1`。闭集 SPAN 三键 + `dispatchAttempt`。必须抽出 SPAN 三键。`dispatchAttempt` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`terminalReceiptRef` leftover 已由 001-CLAIM 领取。`responseRef` extra。不解 Date / hop 派生 / persist。不调用 TERM / REPLY / SEAL / SNAPSHOT。不发明 `DELIVERY_ATTEMPT_INVALID`。SPAN 合法三键对本刀非法。缺 `dispatchAttempt` 不得退回 SPAN。focused 13/13，001-SPAN 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-29-031` / `CTR-ITEM-29-031`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A / 17-001 标 ready。
+
+`WO-ITEM-29-001-CLAIM` 已 `ready / ready`：Domain `validateDeliverySnapshotClaimV1`。闭集 ATTEMPT 四键 + `terminalReceiptRef`。必须抽出 ATTEMPT 四键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`responseRef` extra。不解 Date / hop 派生 / persist。不调用 TERM / REPLY / SPAN / SEAL / SNAPSHOT。不发明 `DELIVERY_CLAIM_INVALID`。ATTEMPT 合法四键对本刀非法。缺 `terminalReceiptRef` 不得退回 ATTEMPT。fixture `FX-ITEM-29-032` / `CTR-ITEM-29-032`。不得把 001 整页或 31-001 / 20-001 / 22-001-A / 23-001-A / 17-001 / 16-001 标 ready。
