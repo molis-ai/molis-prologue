@@ -38,7 +38,7 @@
 
 `WO-ITEM-16-001-TRACE` 已验收 Rewind snapshot 核心信封：闭集 `{ schemaVersion, ref, revision, proposalRef, effectRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `fileReceipts` extra。PROPOSAL 合法七键对本刀非法。本刀合法五键对 PROPOSAL 非法。不解 persist / Host / digest / Date / 转移表。不调用 PROPOSAL / PREVIEW / CONFIRM。不发明 `REWIND_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-025`。
 
-`WO-ITEM-16-001-COVER` 设计闭合 Checkpoint snapshot coveredCount 信封：闭集 TIME 七键 + `coveredCount`。必须抽出 TIME 七键。`coveredCount` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`parentCheckpointRef` / `excludedCount` extra。TIME 合法七键对本刀非法。本刀合法八键对 TIME 非法。缺 `coveredCount` 不得退回 TIME。不解 Date / persist / Host。不调用 PARENT / SNAP / CREATE。不发明 `CHECKPOINT_COVER_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-026`。
+`WO-ITEM-16-001-COVER` 已验收 Checkpoint snapshot coveredCount 信封：闭集 TIME 七键 + `coveredCount`。必须抽出 TIME 七键。`coveredCount` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`parentCheckpointRef` / `excludedCount` extra。TIME 合法七键对本刀非法。本刀合法八键对 TIME 非法。缺 `coveredCount` 不得退回 TIME。不解 Date / persist / Host。不调用 PARENT / SNAP / CREATE。不发明 `CHECKPOINT_COVER_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-026`。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
