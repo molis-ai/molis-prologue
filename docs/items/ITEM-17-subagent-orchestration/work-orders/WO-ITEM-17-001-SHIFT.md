@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentMutationV1`。**不覆盖** persist / tag / 转移表 / HANDLE 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-CLAIM` `done/accepted`。本刀 **禁止** 调用 CLAIM / HANDLE / CHILD / RELEASE / RENEW / LEASE / 001-A / CURSOR / SPAWN |
-| 直接后继 | leftover ControlReceipt 数组 / InterventionPrepare / persist / fingerprint digest 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
+| 直接后继 | leftover Subagent control receipt 核心信封已由 [`WO-ITEM-17-001-CONTROL`](./WO-ITEM-17-001-CONTROL.md) 领取。leftover ControlReceipt 数组 / InterventionPrepare / persist / fingerprint digest 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + 整数 leftover + 九字面 leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

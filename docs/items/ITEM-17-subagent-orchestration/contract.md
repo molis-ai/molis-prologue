@@ -429,6 +429,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-039`。001-CLAIM 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉转移表 / 独立 `{ childRef }` / 抽出 CLAIM/HANDLE / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-046 Subagent control receipt 核心信封 domain（001-CONTROL）
+
+`WO-ITEM-17-001-CONTROL` 冻结 `validateSubagentControlReceiptCoreV1`：闭集 `{ childRef, previousState, state, revision, replayed }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`previousState`/`state` leftover 钉九字面。`revision` leftover 钉整数 `1..2147483647` 非 `-0`。`replayed` leftover 钉 boolean。数组 extra。不解 persist / tag / digest / Date / 数组界。不调用 SHIFT / HANDLE / CLAIM / CHILD / RELEASE / RENEW / LEASE / 001-A。不发明 `SUBAGENT_CONTROL_INVALID`。SHIFT 合法五键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/control-receipt.ts#validateSubagentControlReceiptCoreV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen `{ childRef, previousState, state, revision, replayed }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_CONTROL_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-040`。001-SHIFT 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉数组 / 独立 `{ childRef }` / 抽出 SHIFT/HANDLE / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -550,13 +560,13 @@ interface SubagentHandle {
   replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 interface SubagentControlReceipt {
-  childRef: ExactRef<"subagent-run">;
-  previousState: SubagentRunState;
-  state: SubagentRunState;
-  revision: number;
-  propagatedChildRefs: readonly ExactRef<"subagent-run">[];
-  gapChildRefs: readonly ExactRef<"subagent-run">[];
-  replayed: boolean;
+  childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"；control receipt 核心信封 P0 Domain validateSubagentControlReceiptCoreV1：闭集恰好 { childRef, previousState, state, revision, replayed }。禁止独立 { childRef }。禁止抽出 SHIFT/HANDLE。禁止 leftover 钉数组
+  previousState: SubagentRunState; // leftover 钉九字面 queued|claimed|running|waiting_input|paused|completed|failed|cancelled|reconciliation_required；未知字面 SUBAGENT_ASSIGNMENT_INVALID。不另建 classify。不跑转移表
+  state: SubagentRunState; // leftover 钉同一九字面；不要求 previousState !== state
+  revision: number; // leftover 钉整数 1..2147483647 非 -0；不要求等于 childRef.revision
+  propagatedChildRefs: readonly ExactRef<"subagent-run">[]; // extra；数组界未钉
+  gapChildRefs: readonly ExactRef<"subagent-run">[]; // extra；数组界未钉
+  replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 
 interface WorkerLeaseReceipt {
