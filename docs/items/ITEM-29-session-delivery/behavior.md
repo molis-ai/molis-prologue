@@ -50,7 +50,7 @@ unknown kind、非 exact ref、跨 owner、source/recipient 不存在、非法 T
 
 `WO-ITEM-29-001-CLAIM` 已验收 timed snapshot ATTEMPT+terminalReceiptRef 信封：闭集 ATTEMPT 四键 + `terminalReceiptRef`。必须抽出 ATTEMPT 四键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`responseRef` leftover 已由 001-ACK 领取。ATTEMPT 合法四键对本刀非法。本刀合法五键对 ATTEMPT 非法。TERM 合法四键对本刀非法。缺 `terminalReceiptRef` 不得退回 ATTEMPT。不解 Date / hop 派生 / persist。不调用 TERM / REPLY / SPAN / SEAL / SNAPSHOT。不发明 `DELIVERY_CLAIM_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-032`。
 
-`WO-ITEM-29-001-ACK` 设计闭合 timed snapshot CLAIM+responseRef 信封：闭集 CLAIM 五键 + `responseRef`。必须抽出 CLAIM 五键。`responseRef` leftover 钉 ExactRef `"delivery"`。CLAIM 合法五键对本刀非法。本刀合法六键对 CLAIM 非法。REPLY 合法五键对本刀非法。缺 `responseRef` 不得退回 CLAIM。不解 Date / hop 派生 / persist。不调用 REPLY / TERM / ATTEMPT / SPAN / SEAL / SNAPSHOT。不发明 `DELIVERY_ACK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-033`。
+`WO-ITEM-29-001-ACK` 已验收 timed snapshot CLAIM+responseRef 信封：闭集 CLAIM 五键 + `responseRef`。必须抽出 CLAIM 五键。`responseRef` leftover 钉 ExactRef `"delivery"`。CLAIM 合法五键对本刀非法。本刀合法六键对 CLAIM 非法。REPLY 合法五键对本刀非法。缺 `responseRef` 不得退回 CLAIM。不解 Date / hop 派生 / persist。不调用 REPLY / TERM / ATTEMPT / SPAN / SEAL / SNAPSHOT。不发明 `DELIVERY_ACK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-29-033`。
 
 ### BEH-ITEM-29-003 — 权限与 context narrowing
 

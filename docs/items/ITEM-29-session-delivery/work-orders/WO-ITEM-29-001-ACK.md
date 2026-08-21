@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-ACK` / `CTR-ITEM-29-033` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + CLAIM 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliverySnapshotAckV1`。**不覆盖** hop 派生 / fingerprint / persist / Date 比较 / REPLY 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-CLAIM` `done/accepted`。本刀必须调用 CLAIM。不得把 `responseRef` 喂给 CLAIM。**禁止**调用 REPLY / TERM / ATTEMPT / SPAN / SEAL / SNAPSHOT / ENVELOPE / APPLY / CAS / LINK / PARENT |
@@ -148,10 +149,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 CLAIM；抽出五键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_ACK_INVALID`；缺 responseRef 不得退回 CLAIM；不调用 REPLY / TERM / ATTEMPT / SPAN
-- [ ] legal-min 合法；extra hash/hop/root/context；missing-reply / missing-term / wrong-kind 为 `DELIVERY_INVALID`
-- [ ] 不改 CLAIM / REPLY / TERM / ATTEMPT / SPAN 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A / 17-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 CLAIM；抽出五键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_ACK_INVALID`；缺 responseRef 不得退回 CLAIM；不调用 REPLY / TERM / ATTEMPT / SPAN
+- [x] legal-min 合法；extra hash/hop/root/context；missing-reply / missing-term / wrong-kind 为 `DELIVERY_INVALID`
+- [x] 不改 CLAIM / REPLY / TERM / ATTEMPT / SPAN 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A / 17-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
