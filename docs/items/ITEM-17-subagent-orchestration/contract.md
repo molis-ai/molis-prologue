@@ -459,6 +459,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-042`。001-INTERVENE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 action 联合 / 独立 `{ ref }` / 抽出 INTERVENE/CONTROL / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-049 Intervention intent 核心信封 domain（001-INTENT）
+
+`WO-ITEM-17-001-INTENT` 冻结 `validateInterventionIntentCoreV1`：闭集 `{ ref, childRef, expectedRevision, anchorEventRef, permissionImpact, expiresAt }`。必须抽出 `{ permissionImpact }` 调用 001-D。`ref` leftover 钉 ExactRef `"intervention-intent"`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`anchorEventRef` leftover 钉 ExactRef `"event"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`expiresAt` leftover 钉 identity。`actionFingerprint` extra。不解 persist / tag / digest / Date / action 联合。不调用 INTERVENE / RECEIPT / CONTROL。不发明 `SUBAGENT_INTENT_INVALID`。001-D 合法 `{ permissionImpact }` 对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/intervene-intent.ts#validateInterventionIntentCoreV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ ref, childRef, expectedRevision, anchorEventRef, permissionImpact, expiresAt }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。001-D 错误原样。本切片不发 `SUBAGENT_INTENT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-043`。001-D 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 action 联合 / 独立 `{ permissionImpact }` / 抽出 INTERVENE/RECEIPT / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -629,13 +639,13 @@ interface InterventionPrepareCommand {
   idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 interface InterventionIntent {
-  ref: ExactRef<"intervention-intent">;
-  childRef: ExactRef<"subagent-run">;
-  expectedRevision: number;
-  anchorEventRef: ExactRef<"event">;
-  actionFingerprint: string;
-  permissionImpact: "none" | "narrowing"; // P1 Domain classifyInterventionPermissionImpactV1({ permissionImpact })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
-  expiresAt: string;
+  ref: ExactRef<"intervention-intent">; // leftover 钉闭集 { kind, id, revision }；kind==="intervention-intent"；Intervention intent 核心信封 P0 Domain validateInterventionIntentCoreV1：闭集恰好 { ref, childRef, expectedRevision, anchorEventRef, permissionImpact, expiresAt }。必须抽出 { permissionImpact } 调用 classifyInterventionPermissionImpactV1。禁止独立 { permissionImpact }。禁止抽出 INTERVENE/RECEIPT。禁止 leftover 钉 actionFingerprint
+  childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"
+  expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0；0 非法。不要求等于 ref.revision 或 childRef.revision
+  anchorEventRef: ExactRef<"event">; // leftover 钉闭集 { kind, id, revision }；kind==="event"
+  actionFingerprint: string; // extra；公式未钉，禁止 leftover 钉 identity
+  permissionImpact: "none" | "narrowing"; // P0 Domain classifyInterventionPermissionImpactV1({ permissionImpact })；未知字面 SUBAGENT_ASSIGNMENT_INVALID。intent 信封必须抽出 { permissionImpact }，不得把 refs/expiresAt 喂给 001-D
+  expiresAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date
 }
 interface InterventionReceipt {
   ref: ExactRef<"intervention-receipt">; // leftover 钉闭集 { kind, id, revision }；kind==="intervention-receipt"；Intervention receipt 核心信封 P0 Domain validateInterventionReceiptCoreV1：闭集恰好 { ref, intentRef, childRef, revision, state, replayed }。禁止独立 { ref }。禁止抽出 INTERVENE/CONTROL。禁止 leftover 钉 action 联合

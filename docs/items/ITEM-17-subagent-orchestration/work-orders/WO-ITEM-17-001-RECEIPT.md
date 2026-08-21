@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateInterventionReceiptCoreV1`。**不覆盖** persist / tag / action 联合 / INTERVENE 抽出 / CONTROL 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-INTERVENE` `done/accepted`。本刀 **禁止** 调用 INTERVENE / CONTROL / SHIFT / HANDLE / CLAIM / CHILD / RELEASE / RENEW / LEASE / 001-A / CURSOR / SPAWN |
-| 直接后继 | leftover `action` 联合 / InterventionIntent / persist / fingerprint digest / ControlReceipt 数组仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
+| 直接后继 | leftover Intervention intent 核心信封已由 [`WO-ITEM-17-001-INTENT`](./WO-ITEM-17-001-INTENT.md) 领取。leftover action 联合 / persist / fingerprint digest / ControlReceipt 数组仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + 九字面 leftover + 整数 leftover + boolean leftover；vendor copy=`0` |
 
 ## 0. Blockers
