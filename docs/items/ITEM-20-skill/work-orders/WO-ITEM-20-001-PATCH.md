@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-PATCH` / `CTR-ITEM-20-056` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + REWRITE 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillUpdatePackBlobV1`。**不覆盖** persist / content identity / timeout 数值界 / secrets 数组 / hashes / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-REWRITE` `done/accepted`。本刀必须调用 REWRITE。不得把 `contentRef` 喂给 REWRITE。**禁止**调用 PACK / BLOB / META / HEAD / INLINE / UPDATE |
@@ -151,10 +152,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 REWRITE；抽出六键，不整包喂；不 persist / digest / Date；不发明 `SKILL_PATCH_INVALID` / `SKILL_REWRITE_INVALID`；缺 contentRef 不得退回 REWRITE；不调用 PACK / BLOB / META / HEAD / INLINE / UPDATE / kernel `validateExactRef`；不钉 `content` / timeout / secrets / hashes；不 dual-required
-- [ ] legal-min 合法；extra content/origin/root/hash；missing-ref / missing-manifest / wrong-kind 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 REWRITE / PACK / BLOB / INLINE / META / HEAD 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 REWRITE；抽出六键，不整包喂；不 persist / digest / Date；不发明 `SKILL_PATCH_INVALID` / `SKILL_REWRITE_INVALID`；缺 contentRef 不得退回 REWRITE；不调用 PACK / BLOB / META / HEAD / INLINE / UPDATE / kernel `validateExactRef`；不钉 `content` / timeout / secrets / hashes；不 dual-required
+- [x] legal-min 合法；extra content/origin/root/hash；missing-ref / missing-manifest / wrong-kind 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 REWRITE / PACK / BLOB / INLINE / META / HEAD 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -162,7 +163,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 页首为 ready。
+页首已 `ready / done`。001 整页保持 blocked。
