@@ -40,7 +40,7 @@
 
 `WO-ITEM-17-001-HOLD` 已验收 Subagent snapshot pendingRef 信封：闭集 QUOTA 八键 + `pendingRef`。必须抽出 QUOTA 八键。`pendingRef` leftover 钉 ExactRef `"pending"`。`eventCursor` leftover 已由 001-CURSOR 领取。QUOTA 合法八键对本刀非法。本刀合法九键对 QUOTA 非法。缺 `pendingRef` 不得退回 QUOTA。不解 persist / tag / digest。不调用 TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_HOLD_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-032`。
 
-`WO-ITEM-17-001-CURSOR` 设计闭合 Subagent snapshot eventCursor 信封：闭集 HOLD 九键 + `eventCursor`。必须抽出 HOLD 九键。`eventCursor` leftover 钉 identity UTF-8 `1..256`。`reservedUsage` extra。HOLD 合法九键对本刀非法。本刀合法十键对 HOLD 非法。缺 `eventCursor` 不得退回 HOLD。不解 persist / tag / digest。不调用 QUOTA / TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_CURSOR_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-033`。
+`WO-ITEM-17-001-CURSOR` 已验收 Subagent snapshot eventCursor 信封：闭集 HOLD 九键 + `eventCursor`。必须抽出 HOLD 九键。`eventCursor` leftover 钉 identity UTF-8 `1..256`。`reservedUsage` extra。HOLD 合法九键对本刀非法。本刀合法十键对 HOLD 非法。缺 `eventCursor` 不得退回 HOLD。不解 persist / tag / digest。不调用 QUOTA / TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_CURSOR_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-033`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
