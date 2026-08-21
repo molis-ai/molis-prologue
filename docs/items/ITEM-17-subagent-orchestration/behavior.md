@@ -42,6 +42,8 @@
 
 `WO-ITEM-17-001-CURSOR` 已验收 Subagent snapshot eventCursor 信封：闭集 HOLD 九键 + `eventCursor`。必须抽出 HOLD 九键。`eventCursor` leftover 钉 identity UTF-8 `1..256`。`reservedUsage` extra。HOLD 合法九键对本刀非法。本刀合法十键对 HOLD 非法。缺 `eventCursor` 不得退回 HOLD。不解 persist / tag / digest。不调用 QUOTA / TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_CURSOR_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-033`。
 
+`WO-ITEM-17-001-LEASE` 设计闭合 Worker lease receipt 核心信封：闭集 `{ leaseRef, childRef, workerRef, fence, expiresAt, state, replayed }`。必须抽出 `{ state }` 调用 001-A。三枚 ExactRef leftover。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`expiresAt` leftover 钉 identity。`replayed` leftover 钉 boolean。`leaseMs` extra。001-A 合法 `{ state }` 对本刀非法。本刀合法七键对 001-A 非法。HANDLE 合法五键对本刀非法。缺 `fence` 不得退回 001-A。不解 persist / tag / digest / Date。不调用 HANDLE / CURSOR / SPAWN。不发明 `SUBAGENT_LEASE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-034`。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。

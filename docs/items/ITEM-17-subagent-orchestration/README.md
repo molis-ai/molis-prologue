@@ -32,6 +32,11 @@
 | 1HANDLE | [WO-ITEM-17-001-HANDLE](./work-orders/WO-ITEM-17-001-HANDLE.md) | `ready` | `done` |
 | 1TONE | [WO-ITEM-17-001-TONE](./work-orders/WO-ITEM-17-001-TONE.md) | `ready` | `done` |
 | 1SNAP | [WO-ITEM-17-001-SNAP](./work-orders/WO-ITEM-17-001-SNAP.md) | `ready` | `done` |
+| 1TIE | [WO-ITEM-17-001-TIE](./work-orders/WO-ITEM-17-001-TIE.md) | `ready` | `done` |
+| 1QUOTA | [WO-ITEM-17-001-QUOTA](./work-orders/WO-ITEM-17-001-QUOTA.md) | `ready` | `done` |
+| 1HOLD | [WO-ITEM-17-001-HOLD](./work-orders/WO-ITEM-17-001-HOLD.md) | `ready` | `done` |
+| 1CURSOR | [WO-ITEM-17-001-CURSOR](./work-orders/WO-ITEM-17-001-CURSOR.md) | `ready` | `done` |
+| 1LEASE | [WO-ITEM-17-001-LEASE](./work-orders/WO-ITEM-17-001-LEASE.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -94,3 +99,5 @@
 `WO-ITEM-17-001-HOLD` 已 `ready / done / accepted`：Domain `validateSubagentSnapshotHoldV1`。闭集 QUOTA 八键 + `pendingRef`。必须抽出 QUOTA 八键。`pendingRef` leftover 钉 ExactRef `"pending"`。`eventCursor` leftover 已由 001-CURSOR 领取。不解 persist / tag / digest。不调用 TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_HOLD_INVALID`。QUOTA 合法八键对本刀非法。缺 `pendingRef` 不得退回 QUOTA。focused 13/13，001-QUOTA 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-032` / `CTR-ITEM-17-038`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
 
 `WO-ITEM-17-001-CURSOR` 已 `ready / done / accepted`：Domain `validateSubagentSnapshotCursorV1`。闭集 HOLD 九键 + `eventCursor`。必须抽出 HOLD 九键。`eventCursor` leftover 钉 identity UTF-8 `1..256`。`reservedUsage` extra。不解 persist / tag / digest。不调用 QUOTA / TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_CURSOR_INVALID`。HOLD 合法九键对本刀非法。缺 `eventCursor` 不得退回 HOLD。focused 12/12，001-HOLD 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-033` / `CTR-ITEM-17-039`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
+
+`WO-ITEM-17-001-LEASE` 已 `ready / ready`：Domain `validateWorkerLeaseReceiptCoreV1`。闭集 `{ leaseRef, childRef, workerRef, fence, expiresAt, state, replayed }`。必须抽出 `{ state }` 调用 001-A。三枚 ExactRef leftover。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`expiresAt` leftover 钉 identity。`replayed` leftover 钉 boolean。`leaseMs` extra。不解 persist / tag / digest / Date。不调用 HANDLE / CURSOR / SPAWN。不发明 `SUBAGENT_LEASE_INVALID`。001-A 合法 `{ state }` 对本刀非法。缺 `fence` 不得退回 001-A。fixture `FX-ITEM-17-034` / `CTR-ITEM-17-040`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。

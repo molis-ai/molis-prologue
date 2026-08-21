@@ -369,6 +369,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-033`。001-HOLD 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / 独立 `{ eventCursor }` / 整包喂 HOLD / 缺 eventCursor 退回 HOLD / 抽出 QUOTA/TIE/SNAP/BUDGET/HANDLE / leftover 钉 digest / leftover 钉 reservedUsage / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-040 Worker lease receipt 核心信封 domain（001-LEASE）
+
+`WO-ITEM-17-001-LEASE` 冻结 `validateWorkerLeaseReceiptCoreV1`：闭集 `{ leaseRef, childRef, workerRef, fence, expiresAt, state, replayed }`。必须抽出 `{ state }` 调用 001-A。三枚 ExactRef leftover。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`expiresAt` leftover 钉 identity。`replayed` leftover 钉 boolean。`leaseMs` extra。不解 persist / tag / digest / Date。不调用 HANDLE / CURSOR / SPAWN。不发明 `SUBAGENT_LEASE_INVALID`。001-A 合法 `{ state }` 对本刀非法。缺 `fence` 不得退回 001-A。
+
+- **Surface：** `packages/sdk/src/subagent/domain/lease-receipt.ts#validateWorkerLeaseReceiptCoreV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen `{ leaseRef, childRef, workerRef, fence, expiresAt, state, replayed }`。`state` 为 001-A frozen 成功值。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 001-A 原样码。本切片不发 `SUBAGENT_LEASE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-034`。001-A 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 `leaseMs` / 独立 `{ state }` / 整包喂 001-A / 缺 fence 退回 001-A / 抽出 HANDLE/CURSOR / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -500,13 +510,13 @@ interface SubagentControlReceipt {
 }
 
 interface WorkerLeaseReceipt {
-  leaseRef: ExactRef<"worker-lease">;
-  childRef: ExactRef<"subagent-run">;
-  workerRef: ExactRef<"worker">;
-  fence: number;
-  expiresAt: string;
+  leaseRef: ExactRef<"worker-lease">; // leftover 钉闭集 { kind, id, revision }；kind==="worker-lease"；lease receipt 核心信封 P0 Domain validateWorkerLeaseReceiptCoreV1：闭集恰好 { leaseRef, childRef, workerRef, fence, expiresAt, state, replayed }。必须抽出 { state } 调用 classifyWorkerLeaseStateV1。禁止独立 { state }。禁止抽出 HANDLE/CURSOR。缺 fence 不得退回 001-A
+  childRef: ExactRef<"subagent-run">; // leftover 钉同形；kind==="subagent-run"
+  workerRef: ExactRef<"worker">; // leftover 钉同形；kind==="worker"
+  fence: number; // leftover 钉整数 0..2147483647 非 -0（0 合法）
+  expiresAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不解 Date
   state: "active" | "released" | "lost"; // P0 Domain classifyWorkerLeaseStateV1({ state })；未知字面 SUBAGENT_ASSIGNMENT_INVALID
-  replayed: boolean;
+  replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 interface WorkerRenewCommand {
   leaseRef: ExactRef<"worker-lease">;

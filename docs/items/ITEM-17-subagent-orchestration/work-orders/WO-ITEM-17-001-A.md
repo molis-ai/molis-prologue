@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | 纯 Domain `classifyWorkerLeaseStateV1`：闭集 `{ state }`。**不覆盖** lease persist、fence、001 整页 |
 | 已完成前置 | 无产品代码前置。只读 CTR-ITEM-17-007 错误表 |
-| 直接后继 | 001 整页仍 blocked。不得把 17-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover Worker lease receipt 核心信封已由 [`WO-ITEM-17-001-LEASE`](./WO-ITEM-17-001-LEASE.md) 领取。001 整页仍 blocked。不得把 17-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` lease state 分类；vendor copy=`0` |
 
 ## 0. Blockers
