@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateWorkerLeaseReceiptCoreV1`。**不覆盖** persist / tag / Renew / fingerprint digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-A` `done/accepted`。本刀必须调用 001-A。不得把 refs / fence / expiresAt / replayed 喂给 001-A。**禁止**调用 HANDLE / CURSOR / SPAWN / HOLD / QUOTA / TIE / SNAP / LINK / BUDGET |
-| 直接后继 | leftover Renew 四键 / ControlReceipt 数组 / persist / fingerprint digest 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
+| 直接后继 | leftover Worker renew command 信封已由 [`WO-ITEM-17-001-RENEW`](./WO-ITEM-17-001-RENEW.md) 领取。leftover ControlReceipt 数组 / persist / fingerprint digest 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
 | 迁移分类 | `适配复用` 001-A + ExactRef leftover + identity leftover + 整数 leftover（含 0）+ boolean leftover；vendor copy=`0` |
 
 ## 0. Blockers

@@ -379,6 +379,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-034`。001-A 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 `leaseMs` / 独立 `{ state }` / 整包喂 001-A / 缺 fence 退回 001-A / 抽出 HANDLE/CURSOR / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-041 Worker renew command 信封 domain（001-RENEW）
+
+`WO-ITEM-17-001-RENEW` 冻结 `validateWorkerRenewCommandV1`：闭集 `{ leaseRef, fence, leaseMs, idempotencyKey }`。`leaseRef` leftover 钉 ExactRef `"worker-lease"`。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`leaseMs` leftover 钉整数 `1000..300000` 非 `-0`。`idempotencyKey` leftover 钉 identity。不解 persist / tag / digest / Date。不调用 LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_RENEW_INVALID`。LEASE 合法七键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/lease-renew.ts#validateWorkerRenewCommandV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen `{ leaseRef, fence, leaseMs, idempotencyKey }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_RENEW_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-035`。001-LEASE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / 独立 `{ leaseRef }` / 抽出 LEASE/001-A / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -519,10 +529,10 @@ interface WorkerLeaseReceipt {
   replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 interface WorkerRenewCommand {
-  leaseRef: ExactRef<"worker-lease">;
-  fence: number;
-  leaseMs: number;
-  idempotencyKey: string;
+  leaseRef: ExactRef<"worker-lease">; // leftover 钉闭集 { kind, id, revision }；kind==="worker-lease"；renew 信封 P0 Domain validateWorkerRenewCommandV1：闭集恰好 { leaseRef, fence, leaseMs, idempotencyKey }。禁止独立 { leaseRef }。禁止抽出 LEASE/001-A
+  fence: number; // leftover 钉整数 0..2147483647 非 -0（0 合法）
+  leaseMs: number; // leftover 钉整数 1000..300000 非 -0；合同已写死该界
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 interface WorkerReleaseCommand {
   leaseRef: ExactRef<"worker-lease">;
