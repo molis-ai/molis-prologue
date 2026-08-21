@@ -349,6 +349,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-031`。001-TIE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / 独立 `{ budget }` / 整包喂 TIE / 缺 budget 退回 TIE / 抽出 SNAP/LINK/HANDLE/SPAWN / leftover 钉 digest / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-038 Subagent snapshot pendingRef 信封 domain（001-HOLD）
+
+`WO-ITEM-17-001-HOLD` 冻结 `validateSubagentSnapshotHoldV1`：闭集 QUOTA 八键 + `pendingRef`。必须抽出 QUOTA 八键。`pendingRef` leftover 钉 ExactRef `"pending"`。`eventCursor` extra。不解 persist / tag / digest。不调用 TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_HOLD_INVALID`。QUOTA 合法八键对本刀非法。缺 `pendingRef` 不得退回 QUOTA。
+
+- **Surface：** `packages/sdk/src/subagent/domain/snapshot-hold.ts#validateSubagentSnapshotHoldV1`。无 public export。
+- **输入 / 输出：** closed 九键 → frozen QUOTA 八键 + `pendingRef`。前八键为 QUOTA frozen 成功值。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 QUOTA 原样码（含 `SUBAGENT_BUDGET_INVALID`）。本切片不发 `SUBAGENT_HOLD_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-032`。001-QUOTA 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / 独立 `{ pendingRef }` / 整包喂 QUOTA / 缺 pendingRef 退回 QUOTA / 抽出 TIE/SNAP/BUDGET/HANDLE / leftover 钉 digest / leftover 钉 eventCursor / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -460,7 +470,7 @@ interface SubagentSnapshot {
   budget: SubagentBudget; // leftover 钉 nested SubagentBudget 四键；snapshot budget 信封 P0 Domain validateSubagentSnapshotQuotaV1：闭集恰好 TIE 七键 + budget。必须抽出 TIE 七键。必须抽出 nested budget 调用 BUDGET。禁止独立 { budget }。禁止抽出 SNAP/LINK/HANDLE/SPAWN。缺 budget 不得退回 TIE
   reservedUsage: UsageSummary;
   eventCursor?: string;
-  pendingRef?: ExactRef<"pending">;
+  pendingRef?: ExactRef<"pending">; // leftover 钉闭集 { kind, id, revision }；kind==="pending"；snapshot pendingRef 信封 P0 Domain validateSubagentSnapshotHoldV1：闭集恰好 QUOTA 八键 + pendingRef。必须抽出 QUOTA 八键。禁止独立 { pendingRef }。禁止抽出 TIE/SNAP/BUDGET。缺 pendingRef 不得退回 QUOTA。禁止 leftover 钉 eventCursor
 }
 interface SubagentHandle {
   childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"；handle 核心信封 P0 Domain validateSubagentHandleCoreV1：闭集恰好 { childRef, childSessionRef, assignmentRef, state, replayed }。禁止抽出 COMMIT。禁止独立 { childRef }

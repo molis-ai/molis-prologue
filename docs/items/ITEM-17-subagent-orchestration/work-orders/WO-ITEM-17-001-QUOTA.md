@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSnapshotQuotaV1`。**不覆盖** persist / tag / fingerprint digest / reservedUsage / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-TIE` `done/accepted`。`WO-ITEM-17-001-BUDGET` `done/accepted`。本刀必须调用 TIE 与 BUDGET。不得把 `budget` 喂给 TIE。**禁止**调用 SNAP / LINK / HANDLE / SPAWN / CHAR / TONE |
-| 直接后继 | leftover fingerprint digest / persist / reservedUsage 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover snapshot pendingRef 信封已由 [`WO-ITEM-17-001-HOLD`](./WO-ITEM-17-001-HOLD.md) 领取。leftover fingerprint digest / persist / reservedUsage / eventCursor 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` 001-TIE + 001-BUDGET leftover；vendor copy=`0` |
 
 ## 0. Blockers
