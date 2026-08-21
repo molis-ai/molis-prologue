@@ -372,6 +372,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-035`。INSTR 回归。不要冻 001 整页。
 - **版本：** `1`。persist / leftover 钉 digest / leftover 钉 modelBinding / leftover 钉 sandboxMode / leftover 钉 memoryPolicyRef / 独立 `{ permissionProfileRef }` / 整包喂 INSTR / 缺 permissionProfileRef 退回 INSTR / 抽出 PROMPT/STAMP/TIME / 标 001 ready 为 breaking。
 
+## CTR-ITEM-18-042 CharacterSnapshot memoryPolicyRef 信封 domain（001-MPOL）
+
+`WO-ITEM-18-001-MPOL` 冻结 `validateCharacterSnapshotMpolV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef, memoryPolicyRef }`。必须抽出 PERM 十三键。`memoryPolicyRef` leftover 钉 ExactRef `"memory-policy"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_MPOL_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。PERM 合法十三键对本刀非法。缺 `memoryPolicyRef` 不得退回 PERM。
+
+- **Surface：** `packages/sdk/src/character/domain/snapshot-mpol.ts#validateCharacterSnapshotMpolV1`。无 public export。
+- **输入 / 输出：** closed 十四键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef, memoryPolicyRef }`。前十三键为 PERM frozen 成功值。`memoryPolicyRef` leftover ExactRef `"memory-policy"`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_MPOL_INVALID` / `CHARACTER_PERM_INVALID` / `CHARACTER_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。PERM 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-18-036`。PERM 回归。不要冻 001 整页。
+- **版本：** `1`。persist / leftover 钉 digest / leftover 钉 modelBinding / leftover 钉 sandboxMode / 独立 `{ memoryPolicyRef }` / 整包喂 PERM / 缺 memoryPolicyRef 退回 PERM / 抽出 INSTR/PROMPT/STAMP / wrapping INSTR leftover-pin 两枚 NEW optional / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -393,7 +403,7 @@ interface CharacterSnapshot {
   skillRefs: readonly ExactRef<"skill">[];
   toolRefs: readonly ExactRef<"tool">[];
   mcpServerRefs: readonly ExactRef<"mcp-server">[];
-  memoryPolicyRef?: ExactRef<"memory-policy">;
+  memoryPolicyRef?: ExactRef<"memory-policy">; // leftover 钉 ExactRef<"memory-policy"> 三键；kind==="memory-policy"；snapshot memory-policy 信封 P0 Domain validateCharacterSnapshotMpolV1：闭集恰好 PERM 十三键 + memoryPolicyRef。必须抽出 PERM 十三键调用 validateCharacterSnapshotPermV1，不得把 memoryPolicyRef 喂给 PERM。禁止独立 { memoryPolicyRef }。禁止缺 memoryPolicyRef 退回 PERM。禁止 leftover 钉 sandboxMode / digest / modelBinding。禁止 wrapping INSTR leftover-pin permissionProfileRef 与 memoryPolicyRef 两枚 NEW optional
   integrityFingerprint: string;
   createdAt: string;
   updatedAt: string;

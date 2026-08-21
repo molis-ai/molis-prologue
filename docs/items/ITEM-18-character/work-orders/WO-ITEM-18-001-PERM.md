@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateCharacterSnapshotPermV1`。**不覆盖** fingerprint digest / modelBinding / sandboxMode / memoryPolicyRef / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-INSTR` `done/accepted`。本刀必须调用 INSTR。不得把 `permissionProfileRef` 喂给 INSTR。**禁止**调用 PROMPT / STAMP / TIME / BIND / SNAP / OWNER / BINDING / kernel `validateExactRef` |
-| 直接后继 | leftover integrityFingerprint digest / modelBinding / sandboxMode / memoryPolicyRef / persist 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 / 17-001 标 ready |
+| 直接后继 | leftover memoryPolicyRef 已由 [`WO-ITEM-18-001-MPOL`](./WO-ITEM-18-001-MPOL.md) 领取。leftover integrityFingerprint digest / modelBinding / sandboxMode / persist 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` INSTR + ExactRef leftover（17-CHAR / 18-INSTR 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

@@ -50,6 +50,8 @@
 
 `WO-ITEM-18-001-PERM` 已验收 CharacterSnapshot permissionProfileRef 信封：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef }`。必须抽出 INSTR 十二键。`permissionProfileRef` leftover 钉 ExactRef `"permission-profile"`。`integrityFingerprint` extra。INSTR 合法十二键对本刀非法。缺 `permissionProfileRef` 不得退回 INSTR。不解 persist / digest / Date。不发明 `CHARACTER_PERM_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。不得 leftover 钉 sandboxMode / memoryPolicyRef。不得把 001 整页标 ready。fixture `FX-ITEM-18-035`。
 
+`WO-ITEM-18-001-MPOL` 领取 CharacterSnapshot memoryPolicyRef 信封：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef, memoryPolicyRef }`。必须抽出 PERM 十三键。`memoryPolicyRef` leftover 钉 ExactRef `"memory-policy"`。`integrityFingerprint` extra。PERM 合法十三键对本刀非法。缺 `memoryPolicyRef` 不得退回 PERM。不解 persist / digest / Date。不发明 `CHARACTER_MPOL_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。不得 leftover 钉 sandboxMode / modelBinding。不得 wrapping INSTR leftover-pin 两枚 NEW optional。不得把 001 整页标 ready。fixture `FX-ITEM-18-036`。
+
 `WO-ITEM-18-003-G` 只证明 replaceBindings persist-intent 可 durable：Store 读 current → 001-BINDING → CAS。missing 目标写 0。不 live resolve。不得把 003 整页标 ready。fixture `FX-ITEM-18-026`。
 
 `WO-ITEM-18-008-A` 只证明 catalog install persist-intent：注入 catalog 条目，复验 digest/license/latest 后必须调用 001-OWNER `create`。不写 Host。不读 catalog Port。不计算 SHA。不得把 001 / 003 / 008 整页标 ready。fixture `FX-ITEM-18-027`。
