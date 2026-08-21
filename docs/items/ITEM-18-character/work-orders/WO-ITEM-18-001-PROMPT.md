@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateCharacterSnapshotPromptV1`。**不覆盖** fingerprint digest / modelBinding / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-STAMP` `done/accepted`。本刀必须调用 STAMP。不得把 `promptRef` 喂给 STAMP。**禁止**调用 TIME / BIND / SNAP / OWNER / BINDING / kernel `validateExactRef` |
-| 直接后继 | leftover integrityFingerprint digest / modelBinding / persist 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 / 17-001 标 ready |
+| 直接后继 | leftover developerInstructionsRef 已由 [`WO-ITEM-18-001-INSTR`](./WO-ITEM-18-001-INSTR.md) 领取。leftover integrityFingerprint digest / modelBinding / persist 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` STAMP + ExactRef leftover（17-CHAR / 16-LINE 纪律）；vendor copy=`0` |
 
 ## 0. Blockers
