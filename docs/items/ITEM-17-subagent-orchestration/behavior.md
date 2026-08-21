@@ -66,7 +66,7 @@
 
 `WO-ITEM-17-001-WAIT` 已验收 WaitInput targets 数组：闭集 `{ targets }`。`targets` leftover 钉 dense `1..8` unique ExactRef `"session"`。`timeoutMs` / `afterCursors` extra。001-B 合法 `{ state }` 对本刀非法。FORK 合法三键对本刀非法。缺 `targets` 不得退回 001-B。不解 persist / tag / digest / Date / wait I/O。不调用 FORK / 001-B。不发明 `SUBAGENT_WAIT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-045`。
 
-`WO-ITEM-17-001-EVIDENCE` 领取 result envelope evidenceRefs 信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs }`。必须抽出 RESULT 四键。`evidenceRefs` leftover 钉 dense `0..64` ExactRef `"evidence"`。空数组合法。不发明 unique。`resourceRefs` extra。RESULT 合法四键对本刀非法。缺 `evidenceRefs` 不得退回 RESULT。不解 persist / digest / Date。不发明 `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-046`。
+`WO-ITEM-17-001-EVIDENCE` 已验收 result envelope evidenceRefs 信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs }`。必须抽出 RESULT 四键。`evidenceRefs` leftover 钉 dense `0..64` ExactRef `"evidence"`。空数组合法。不发明 unique。`resourceRefs` extra。RESULT 合法四键对本刀非法。缺 `evidenceRefs` 不得退回 RESULT。不解 persist / digest / Date。不发明 `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-046`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 

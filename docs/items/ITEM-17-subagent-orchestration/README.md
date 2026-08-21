@@ -48,7 +48,7 @@
 | 1INTENT | [WO-ITEM-17-001-INTENT](./work-orders/WO-ITEM-17-001-INTENT.md) | `ready` | `done` |
 | 1FORK | [WO-ITEM-17-001-FORK](./work-orders/WO-ITEM-17-001-FORK.md) | `ready` | `done` |
 | 1WAIT | [WO-ITEM-17-001-WAIT](./work-orders/WO-ITEM-17-001-WAIT.md) | `ready` | `done` |
-| 1EVIDENCE | [WO-ITEM-17-001-EVIDENCE](./work-orders/WO-ITEM-17-001-EVIDENCE.md) | `ready` | `ready` |
+| 1EVIDENCE | [WO-ITEM-17-001-EVIDENCE](./work-orders/WO-ITEM-17-001-EVIDENCE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -136,4 +136,4 @@
 
 `WO-ITEM-17-001-WAIT` 已 `ready / done / accepted`：Domain `validateWaitInputTargetsV1`。闭集 `{ targets }`。`targets` leftover 钉 dense `1..8` unique ExactRef `"session"`。`timeoutMs` / `afterCursors` extra。不解 persist / tag / digest / Date / wait I/O。不调用 FORK / 001-B。不发明 `SUBAGENT_WAIT_INVALID`。FORK 合法三键对本刀非法。focused 13/13，001-FORK 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-045` / `CTR-ITEM-17-051`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
 
-`WO-ITEM-17-001-EVIDENCE` 已 `ready / ready`：Domain `validateSubagentResultEnvelopeEvidenceV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs }`。必须抽出 RESULT 四键。`evidenceRefs` leftover 钉 dense `0..64` ExactRef `"evidence"`。空数组合法。不发明 unique。`resourceRefs` / `usage` extra。不解 persist / digest。不发明 `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID`。RESULT 合法四键对本刀非法。缺 `evidenceRefs` 不得退回 RESULT。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
+`WO-ITEM-17-001-EVIDENCE` 已 `ready / done / accepted`：Domain `validateSubagentResultEnvelopeEvidenceV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs }`。必须抽出 RESULT 四键。`evidenceRefs` leftover 钉 dense `0..64` ExactRef `"evidence"`。空数组合法。不发明 unique。`resourceRefs` / `usage` extra。不解 persist / digest。不发明 `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID`。RESULT 合法四键对本刀非法。缺 `evidenceRefs` 不得退回 RESULT。focused 13/13，RESULT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-046` / `CTR-ITEM-17-052`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。

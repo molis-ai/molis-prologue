@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-EVIDENCE` / `CTR-ITEM-17-052` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + RESULT 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentResultEnvelopeEvidenceV1`。**不覆盖** resourceRefs / summary / usage / persist / unique / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-RESULT` `done/accepted`。本刀必须调用 RESULT。不得把 `evidenceRefs` 喂给 RESULT。**禁止**调用 COMMIT / 001-F / WAIT / SPAWN / CHAR / kernel `validateExactRef` |
@@ -148,10 +149,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 RESULT；抽出四键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID`；缺 evidenceRefs 不得退回 RESULT；不调用 COMMIT / 001-F / WAIT / SPAWN / kernel `validateExactRef`；不发明 unique；不钉 resourceRefs
-- [ ] legal-min 合法；extra usage/resource/root；missing-evidence / missing-outcome / too-many / unknown-outcome 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 RESULT / COMMIT / WAIT / 001-F 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 RESULT；抽出四键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID`；缺 evidenceRefs 不得退回 RESULT；不调用 COMMIT / 001-F / WAIT / SPAWN / kernel `validateExactRef`；不发明 unique；不钉 resourceRefs
+- [x] legal-min 合法；extra usage/resource/root；missing-evidence / missing-outcome / too-many / unknown-outcome 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 RESULT / COMMIT / WAIT / 001-F 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -159,7 +160,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 17-001 / 09-001 / 09-002 / 20-001 / 16-001 页首为 ready。
+页首已 `ready / done`。001 整页保持 blocked。

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentResultEnvelopeCoreV1`。**不覆盖** persist / tag / evidenceRefs 数组 / usage / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-F` `done/accepted`。本刀必须调用 001-F。不得把 refs / schemaVersion 喂给 001-F。**禁止**调用 SPAWN / CHAR / LINK / BUDGET |
-| 直接后继 | leftover result commit 信封已由 [`WO-ITEM-17-001-COMMIT`](./WO-ITEM-17-001-COMMIT.md) 领取。leftover evidenceRefs 已由 [`WO-ITEM-17-001-EVIDENCE`](./WO-ITEM-17-001-EVIDENCE.md) 领取。leftover resourceRefs 数组长度 / summary 字节界 / usage / persist 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover result commit 信封已由 [`WO-ITEM-17-001-COMMIT`](./WO-ITEM-17-001-COMMIT.md) 领取。leftover evidenceRefs 已由 [`WO-ITEM-17-001-EVIDENCE`](./WO-ITEM-17-001-EVIDENCE.md) `done/accepted` 领取。leftover resourceRefs 数组长度 / summary 字节界 / usage / persist 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` 001-F + ExactRef leftover + schemaVersion leftover；vendor copy=`0` |
 
 ## 0. Blockers
