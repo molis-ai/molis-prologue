@@ -36,6 +36,7 @@
 | 1REFS | [WO-ITEM-19-001-REFS](./work-orders/WO-ITEM-19-001-REFS.md) | `ready` | `done` |
 | 1TIME | [WO-ITEM-19-001-TIME](./work-orders/WO-ITEM-19-001-TIME.md) | `ready` | `done` |
 | 1STAMP | [WO-ITEM-19-001-STAMP](./work-orders/WO-ITEM-19-001-STAMP.md) | `ready` | `done` |
+| 1TAGS | [WO-ITEM-19-001-TAGS](./work-orders/WO-ITEM-19-001-TAGS.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-19-003-A](./work-orders/WO-ITEM-19-003-A.md) | `ready` | `done` |
@@ -90,6 +91,8 @@
 `WO-ITEM-19-001-TIME` 已 `ready / done / accepted`：Domain `validateMemorySnapshotTimeV1`。闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt }`。必须抽出 REFS 六键。`createdAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`kind` / `updatedAt` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_TIME_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。REFS 合法六键对本刀非法。缺 `createdAt` 不得退回 REFS。focused 12/12，REFS 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-19-028` / `CTR-ITEM-19-032`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 标 ready。不得冻 001-K。
 
 `WO-ITEM-19-001-STAMP` 已 `ready / done / accepted`：Domain `validateMemorySnapshotStampV1`。闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt }`。必须抽出 TIME 七键。`updatedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`kind` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_STAMP_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。TIME 合法七键对本刀非法。缺 `updatedAt` 不得退回 TIME。focused 12/12，TIME 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-19-029` / `CTR-ITEM-19-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 标 ready。不得冻 001-K。
+
+`WO-ITEM-19-001-TAGS` 已 `ready / ready`：Domain `validateMemorySnapshotTagsV1`。闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags }`。必须抽出 STAMP 八键。必须抽出 nested `{ tags }` 调用 001-A。不解 unique。`kind` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_TAGS_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。STAMP 合法八键对本刀非法。缺 `tags` 不得退回 STAMP。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-19-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 7/7，001-OWNER 回归 9/9。不 purge。不得把 003 整页标 ready。
 

@@ -845,3 +845,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **Mock / 消费方：** focused `FX-ITEM-19-029`。TIME 回归。不要冻 001 整页。不得冻 001-K。
 - **版本：** `1`。Date / kind 上界 / persist / leftover 钉 digest / 独立 `{ updatedAt }` / 整包喂 TIME / 缺 updatedAt 退回 TIME / 抽出 REFS/SNAP / 冻 001-K / 标 001 ready 为 breaking。
 
+## CTR-ITEM-19-034 MemorySnapshot tags 信封 domain（001-TAGS）
+
+`WO-ITEM-19-001-TAGS` 冻结 `validateMemorySnapshotTagsV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags }`。必须抽出 STAMP 八键。必须抽出 nested `{ tags }` 调用 001-A。不解 unique。`kind` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_TAGS_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。STAMP 合法八键对本刀非法。缺 `tags` 不得退回 STAMP。
+
+- **Surface：** `packages/sdk/src/memory/domain/snapshot-tags.ts#validateMemorySnapshotTagsV1`。无 public export。
+- **输入 / 输出：** closed 九键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags }`。前八键为 STAMP frozen 成功值。`tags` 为 001-A frozen 成功值。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_TAGS_INVALID` / `MEMORY_STAMP_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。STAMP / 001-A 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-19-030`。STAMP 回归。001-A 回归。不要冻 001 整页。不得冻 001-K。
+- **版本：** `1`。kind 上界 / unique / persist / leftover 钉 digest / 独立 `{ tags }` / 整包喂 STAMP / 整包喂 001-A / 缺 tags 退回 STAMP / 抽出 TIME/REFS/SNAP / 内联 64×128 / 冻 001-K / 标 001 ready 为 breaking。
+
