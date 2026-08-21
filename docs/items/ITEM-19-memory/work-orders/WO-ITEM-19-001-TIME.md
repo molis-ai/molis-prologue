@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-19` / `ACT-ITEM-19-001` 切片 `19-001-TIME` / `CTR-ITEM-19-032` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + REFS 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMemorySnapshotTimeV1`。**不覆盖** Date / kind / fingerprint / persist / 001-K / 001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-REFS` `done/accepted`。本刀必须调用 REFS。不得把 `createdAt` 喂给 REFS。**禁止**调用 SNAP / OWNER / DELETE / kernel `validateExactRef` |
@@ -144,10 +145,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 REFS；抽出六键，不整包喂；不 persist / digest / Date；不发明 `MEMORY_TIME_INVALID` / `MEMORY_SNAPSHOT_INVALID`；缺 createdAt 不得退回 REFS；不调用 SNAP / OWNER / kernel `validateExactRef`；不得冻 001-K
-- [ ] legal-min 合法；extra hash/kind/root；missing-time / missing-refs / empty-time / unknown-state 为 `MEMORY_INVALID_INPUT`
-- [ ] 不改 REFS / SNAP 产品；19-001 / 19-003 / 10-002 / 08-004 / 18-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 REFS；抽出六键，不整包喂；不 persist / digest / Date；不发明 `MEMORY_TIME_INVALID` / `MEMORY_SNAPSHOT_INVALID`；缺 createdAt 不得退回 REFS；不调用 SNAP / OWNER / kernel `validateExactRef`；不得冻 001-K
+- [x] legal-min 合法；extra hash/kind/root；missing-time / missing-refs / empty-time / unknown-state 为 `MEMORY_INVALID_INPUT`
+- [x] 不改 REFS / SNAP 产品；19-001 / 19-003 / 10-002 / 08-004 / 18-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -155,7 +156,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 19-001 / 19-003 / 10-002 / 08-004 / 18-001 页首为 ready。不得冻 001-K。
+页首已 `ready / done`。001 整页保持 blocked。不得冻 001-K。

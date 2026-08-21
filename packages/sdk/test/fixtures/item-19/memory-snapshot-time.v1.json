@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-19-028",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "memory", "id": "mem.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "scope": { "kind": "owner" },
+        "artifactRefs": [],
+        "createdAt": "created.1"
+      },
+      "expected": {
+        "status": "ok",
+        "refId": "mem.1",
+        "state": "active",
+        "revision": 1,
+        "scopeKind": "owner",
+        "createdAt": "created.1"
+      }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "memory", "id": "mem.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "scope": { "kind": "owner" },
+        "artifactRefs": [],
+        "createdAt": "created.1",
+        "inputFingerprint": "hash.1"
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "extra-kind",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "memory", "id": "mem.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "scope": { "kind": "owner" },
+        "artifactRefs": [],
+        "createdAt": "created.1",
+        "kind": "note"
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "missing-time",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "memory", "id": "mem.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "scope": { "kind": "owner" },
+        "artifactRefs": []
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "missing-refs",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "memory", "id": "mem.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "scope": { "kind": "owner" },
+        "createdAt": "created.1"
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "empty-time",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "memory", "id": "mem.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "scope": { "kind": "owner" },
+        "artifactRefs": [],
+        "createdAt": ""
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "memory", "id": "mem.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "scope": { "kind": "owner" },
+        "artifactRefs": [],
+        "createdAt": "created.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    },
+    {
+      "id": "unknown-state",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "memory", "id": "mem.1", "revision": 1 },
+        "state": "disabled",
+        "revision": 1,
+        "scope": { "kind": "owner" },
+        "artifactRefs": [],
+        "createdAt": "created.1"
+      },
+      "expected": { "status": "error", "code": "MEMORY_INVALID_INPUT" }
+    }
+  ]
+}
