@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-JOIN` / `CTR-ITEM-29-034` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + LINK 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeJoinV1`。**不覆盖** hop 派生 / fingerprint / persist / Date / wrapping SEAL / wrapping PARENT leftover-pin replyTo / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-LINK` `done/accepted`。本刀必须调用 LINK。不得把 `parentDeliveryRef` 喂给 LINK。**禁止**调用 PARENT / TTL / TIME / CORE / SEAL / ENVELOPE / SNAPSHOT / REPLY / kernel `validateExactRef` |
@@ -158,10 +159,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 LINK；抽出九键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_JOIN_INVALID` / `DELIVERY_PARENT_INVALID` / `DELIVERY_LINK_INVALID`；缺 parentDeliveryRef 不得退回 LINK；不调用 PARENT / TTL / TIME / CORE / SEAL / ENVELOPE / REPLY / SNAPSHOT / kernel `validateExactRef`；不钉 hopCount；不 wrapping SEAL leftover-pin parentDeliveryRef；不 wrapping PARENT leftover-pin replyTo；不 dual-required
-- [ ] legal-min 合法；extra hop/hash/root/kind；missing-parent / missing-reply / wrong-kind 为 `DELIVERY_INVALID`
-- [ ] 不改 LINK / PARENT / TTL / TIME / SEAL / ENVELOPE / REPLY 产品；29-001 / 31-001 / 20-001 / 22-001-A / 21-001-A / 23-001-A / 28-001 / 17-001 / 16-001 / 15-001 / 18-001 / 19-001 / 09-003 / 10-005 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 LINK；抽出九键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_JOIN_INVALID` / `DELIVERY_PARENT_INVALID` / `DELIVERY_LINK_INVALID`；缺 parentDeliveryRef 不得退回 LINK；不调用 PARENT / TTL / TIME / CORE / SEAL / ENVELOPE / REPLY / SNAPSHOT / kernel `validateExactRef`；不钉 hopCount；不 wrapping SEAL leftover-pin parentDeliveryRef；不 wrapping PARENT leftover-pin replyTo；不 dual-required
+- [x] legal-min 合法；extra hop/hash/root/kind；missing-parent / missing-reply / wrong-kind 为 `DELIVERY_INVALID`
+- [x] 不改 LINK / PARENT / TTL / TIME / SEAL / ENVELOPE / REPLY 产品；29-001 / 31-001 / 20-001 / 22-001-A / 21-001-A / 23-001-A / 28-001 / 17-001 / 16-001 / 15-001 / 18-001 / 19-001 / 09-003 / 10-005 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -169,7 +170,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 写 Domain + fixture + focused test。
