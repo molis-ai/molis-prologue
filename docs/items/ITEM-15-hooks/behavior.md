@@ -30,6 +30,8 @@ Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability i
 
 `WO-ITEM-15-001-RCPT` 已验收 HookReceipt 核心信封：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`state` leftover 钉六字面。`replayed` leftover 钉 boolean。`deliveryKey` extra。SNAP 合法六键对本刀非法。本刀合法六键对 SNAP 非法。001-F 合法 `{ state }` 对本刀非法。不解 persist / timeout / digest。不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。不得 leftover 钉 deliveryKey identity。不得把 001 整页标 ready。fixture `FX-ITEM-15-023`。
 
+`WO-ITEM-15-001-ATTEMPT` 冻结 HookReceipt handlerAttemptRef 信封：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef }`。必须抽出 RCPT 六键。`handlerAttemptRef` leftover 钉 ExactRef `"attempt"`。`deliveryKey` extra。RCPT 合法六键对本刀非法。本刀合法七键对 RCPT 非法。缺 `handlerAttemptRef` 不得退回 RCPT。SNAP 合法六键对本刀非法。不解 persist / timeout / digest。不发明 `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。不得 leftover 钉 deliveryKey identity / outcome / effectRef。不得把 001 整页标 ready。fixture `FX-ITEM-15-024`。
+
 ## BEH-ITEM-15-003 Cancel 与 timeout
 
 Given pre Hook timeout 或 Operation cancel，Then中止剩余 pre chain并且目标 Tool 不执行。Given post Hook timeout，Then原 Tool terminal receipt 保持，另记 Hook failure。
