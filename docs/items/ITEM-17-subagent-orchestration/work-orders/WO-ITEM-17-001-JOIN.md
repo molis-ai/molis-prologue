@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-JOIN` / `CTR-ITEM-17-057` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + TONE 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSpawnJoinV1`。**不覆盖** persist / tag / leftover 钉 modelResolution / leftover 钉 toolAllowlist / wrapping CHAR leftover-pin refinement / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-TONE` `done/accepted`。本刀必须调用 TONE。不得把 `characterRef` 喂给 TONE。**禁止**调用 CHAR / SPAWN / LINK / BUDGET / FANOUT / HANDLE / kernel `validateExactRef` |
@@ -160,10 +161,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 TONE；抽出六键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_JOIN_INVALID` / `SUBAGENT_CHARACTER_INVALID` / `SUBAGENT_TONE_INVALID`；缺 characterRef 不得退回 TONE；不调用 CHAR / SPAWN / LINK / BUDGET / FANOUT / HANDLE / kernel `validateExactRef`；不钉 modelResolution / toolAllowlist / skillRefs / hopCount；不 wrapping CHAR leftover-pin refinement；不 dual-required
-- [ ] legal-min 合法；extra model/hash/root/allowlist；missing-character / missing-refinement / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 TONE / CHAR / SPAWN / LINK / BUDGET 产品；17-001 / 15-001 / 29-001 / 20-001 / 31-001 / 22-001-A / 21-001-A / 23-001-A / 28-001 / 16-001 / 18-001 / 19-001 / 09-003 / 10-005 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 TONE；抽出六键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_JOIN_INVALID` / `SUBAGENT_CHARACTER_INVALID` / `SUBAGENT_TONE_INVALID`；缺 characterRef 不得退回 TONE；不调用 CHAR / SPAWN / LINK / BUDGET / FANOUT / HANDLE / kernel `validateExactRef`；不钉 modelResolution / toolAllowlist / skillRefs / hopCount；不 wrapping CHAR leftover-pin refinement；不 dual-required
+- [x] legal-min 合法；extra model/hash/root/allowlist；missing-character / missing-refinement / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 TONE / CHAR / SPAWN / LINK / BUDGET 产品；17-001 / 15-001 / 29-001 / 20-001 / 31-001 / 22-001-A / 21-001-A / 23-001-A / 28-001 / 16-001 / 18-001 / 19-001 / 09-003 / 10-005 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -171,7 +172,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 写 Domain + fixture + focused test。
