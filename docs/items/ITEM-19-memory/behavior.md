@@ -48,7 +48,7 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-TAGS` 已验收 MemorySnapshot tags 信封：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags }`。必须抽出 STAMP 八键。必须抽出 nested `{ tags }` 调用 001-A。不解 unique。`kind` extra。STAMP 合法八键对本刀非法。缺 `tags` 不得退回 STAMP。不解 persist / digest / Date。不发明 `MEMORY_TAGS_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-030`。
 
-`WO-ITEM-19-001-BODY` 领取 MemorySnapshot content 信封：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content }`。必须抽出 TAGS 九键。必须抽出 nested `content` 调用 INPUT `validateMemoryContentV1`。不解 digest。`kind` extra。TAGS 合法九键对本刀非法。缺 `content` 不得退回 TAGS。不解 persist / Date。不发明 `MEMORY_BODY_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-031`。
+`WO-ITEM-19-001-BODY` 已验收 MemorySnapshot content 信封：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content }`。必须抽出 TAGS 九键。必须抽出 nested `content` 调用 INPUT `validateMemoryContentV1`。不解 digest。`kind` extra。TAGS 合法九键对本刀非法。缺 `content` 不得退回 TAGS。不解 persist / Date。不发明 `MEMORY_BODY_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-031`。
 
 `WO-ITEM-19-003-D` 已验收：tombstone persist-intent 写入 AtomicStore。不 purge。不得把 003 整页标 ready。
 
