@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMemorySnapshotContentV1`。**不覆盖** kind / fingerprint digest / retention / persist / 001-K / 001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-TAGS` `done/accepted`。`WO-ITEM-19-001-INPUT` `done/accepted`。本刀必须调用 TAGS 与 `validateMemoryContentV1`。不得把 `content` 喂给 TAGS。不得把十键整包喂给 INPUT。**禁止**调用 STAMP / TIME / REFS / SNAP / OWNER / DELETE / `computeMemoryInputFingerprintV1` / kernel `validateExactRef` |
-| 直接后继 | leftover kind 上界 / retention / inputFingerprint digest / persist 仍开。001 整页仍 blocked。不得冻 001-K。不得把 19-001 / 19-003 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
+| 直接后继 | leftover retention 已由 [`WO-ITEM-19-001-KEEP`](./WO-ITEM-19-001-KEEP.md) 领取。leftover kind 上界 / inputFingerprint digest / persist 仍开。001 整页仍 blocked。不得冻 001-K。不得把 19-001 / 19-003 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
 | 迁移分类 | `适配复用` TAGS + INPUT content leftover；vendor copy=`0` |
 
 ## 0. Blockers

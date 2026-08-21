@@ -28,7 +28,7 @@ type MemorySnapshot = {
   content: MemoryContent;
   tags: readonly string[];
   artifactRefs: readonly ExactRef<"artifact">[];
-  retention: RetentionPolicy;
+  retention: RetentionPolicy; // leftover 钉 nested RetentionPolicy 三变体；snapshot retention 信封 P0 Domain validateMemorySnapshotKeepV1：闭集恰好 BODY 十键 + retention。必须抽出 BODY 十键调用 validateMemorySnapshotContentV1，不得把 retention 喂给 BODY。禁止独立 { retention }。禁止缺 retention 退回 BODY。kind / owner / inputFingerprint extra
   createdAt: string;
   updatedAt: string;
 };
@@ -268,9 +268,9 @@ interface MemoryCandidateRepositoryPort {
 
 ```ts
 type RetentionPolicy =
-  | { kind: "keep" }
-  | { kind: "expires-at"; expiresAt: string }
-  | { kind: "max-age-days"; days: number };
+  | { kind: "keep" } // leftover 钉闭集恰好 { kind }；kind==="keep"；snapshot retention 信封 P0 Domain validateMemorySnapshotKeepV1：闭集恰好 BODY 十键 + retention。必须抽出 BODY 十键。禁止独立 { retention }。禁止缺 retention 退回 BODY。禁止 leftover 钉 kind 上界 / days max
+  | { kind: "expires-at"; expiresAt: string } // leftover 钉闭集恰好两键；expiresAt leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不解 Date / ISO
+  | { kind: "max-age-days"; days: number }; // leftover 钉闭集恰好两键；days leftover 钉安全整数 Number.isInteger && Number.isSafeInteger && 非 -0；0 合法；负数合法；不发明 min；不发明 2147483647 上界
 
 interface MemoryCreateInput {
   scope: MemoryScope;
@@ -864,4 +864,14 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_BODY_INVALID` / `MEMORY_TAGS_INVALID` / `MEMORY_STAMP_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。TAGS / INPUT 错误原样（含 `MEMORY_CONTENT_TOO_LARGE`）。
 - **Mock / 消费方：** focused `FX-ITEM-19-031`。TAGS 回归。INPUT content 回归。不要冻 001 整页。不得冻 001-K。
 - **版本：** `1`。kind 上界 / persist / leftover 钉 digest / leftover 钉 retention.days max / 独立 `{ content }` / 整包喂 TAGS / 整包喂 INPUT / 把 nested content 再包成 `{ content }` / 缺 content 退回 TAGS / 抽出 STAMP/TIME/REFS/SNAP / 调用 `computeMemoryInputFingerprintV1` / 冻 001-K / 标 001 ready 为 breaking。
+
+## CTR-ITEM-19-036 MemorySnapshot retention 信封 domain（001-KEEP）
+
+`WO-ITEM-19-001-KEEP` 冻结 `validateMemorySnapshotKeepV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content, retention }`。必须抽出 BODY 十键。必须抽出 nested `retention` 走 `RetentionPolicy` 三变体。`kind` / `owner` / `inputFingerprint` extra。不解 persist / digest / Date。不发明 `MEMORY_KEEP_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得 leftover 钉 `retention.days` max。不得冻 001-K。BODY 合法十键对本刀非法。缺 `retention` 不得退回 BODY。
+
+- **Surface：** `packages/sdk/src/memory/domain/snapshot-keep.ts#validateMemorySnapshotKeepV1`。无 public export。
+- **输入 / 输出：** closed 十一键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content, retention }`。前十键为 BODY frozen 成功值。`retention` leftover RetentionPolicy 三变体。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_KEEP_INVALID` / `MEMORY_RETENTION_INVALID` / `MEMORY_BODY_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。BODY 错误原样（含 `MEMORY_CONTENT_TOO_LARGE`）。
+- **Mock / 消费方：** focused `FX-ITEM-19-032`。BODY 回归。不要冻 001 整页。不得冻 001-K。
+- **版本：** `1`。kind 上界 / persist / leftover 钉 digest / leftover 钉 retention.days max / 独立 `{ retention }` / 整包喂 BODY / 把 nested retention 再包成 `{ retention }` / 缺 retention 退回 BODY / 抽出 TAGS/STAMP/TIME/INPUT / 调用 `computeMemoryInputFingerprintV1` / 冻 001-K / 标 001 ready 为 breaking。
 

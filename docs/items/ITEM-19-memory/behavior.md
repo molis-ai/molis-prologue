@@ -50,6 +50,8 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-BODY` 已验收 MemorySnapshot content 信封：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content }`。必须抽出 TAGS 九键。必须抽出 nested `content` 调用 INPUT `validateMemoryContentV1`。不解 digest。`kind` extra。TAGS 合法九键对本刀非法。缺 `content` 不得退回 TAGS。不解 persist / Date。不发明 `MEMORY_BODY_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-031`。
 
+`WO-ITEM-19-001-KEEP` 领取 MemorySnapshot retention 信封：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content, retention }`。必须抽出 BODY 十键。必须抽出 nested `retention` 走 `RetentionPolicy` 三变体。`kind` extra。不解 Date。不发明 days max。BODY 合法十键对本刀非法。缺 `retention` 不得退回 BODY。不解 persist / digest。不发明 `MEMORY_KEEP_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-032`。
+
 `WO-ITEM-19-003-D` 已验收：tombstone persist-intent 写入 AtomicStore。不 purge。不得把 003 整页标 ready。
 
 ### BEH-ITEM-19-001 — happy path

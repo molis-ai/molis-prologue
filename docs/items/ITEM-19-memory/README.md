@@ -38,6 +38,7 @@
 | 1STAMP | [WO-ITEM-19-001-STAMP](./work-orders/WO-ITEM-19-001-STAMP.md) | `ready` | `done` |
 | 1TAGS | [WO-ITEM-19-001-TAGS](./work-orders/WO-ITEM-19-001-TAGS.md) | `ready` | `done` |
 | 1BODY | [WO-ITEM-19-001-BODY](./work-orders/WO-ITEM-19-001-BODY.md) | `ready` | `done` |
+| 1KEEP | [WO-ITEM-19-001-KEEP](./work-orders/WO-ITEM-19-001-KEEP.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-19-002](./work-orders/WO-ITEM-19-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-19-003](./work-orders/WO-ITEM-19-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-19-003-A](./work-orders/WO-ITEM-19-003-A.md) | `ready` | `done` |
@@ -96,6 +97,8 @@
 `WO-ITEM-19-001-TAGS` 已 `ready / done / accepted`：Domain `validateMemorySnapshotTagsV1`。闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags }`。必须抽出 STAMP 八键。必须抽出 nested `{ tags }` 调用 001-A。不解 unique。`kind` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_TAGS_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。STAMP 合法八键对本刀非法。缺 `tags` 不得退回 STAMP。focused 12/12，STAMP 回归 12/12，001-A 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-19-030` / `CTR-ITEM-19-034`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 标 ready。不得冻 001-K。
 
 `WO-ITEM-19-001-BODY` 已 `ready / done / accepted`：Domain `validateMemorySnapshotContentV1`。闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content }`。必须抽出 TAGS 九键。必须抽出 nested `content` 调用 INPUT `validateMemoryContentV1`。`kind` / `owner` / `retention` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_BODY_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。TAGS 合法九键对本刀非法。缺 `content` 不得退回 TAGS。focused 13/13，TAGS 回归 12/12，INPUT 回归 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-19-031` / `CTR-ITEM-19-035`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 / 20-001 标 ready。不得冻 001-K。
+
+`WO-ITEM-19-001-KEEP` 已 `ready / ready`：Domain `validateMemorySnapshotKeepV1`。闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content, retention }`。必须抽出 BODY 十键。必须抽出 nested `retention` 走 `RetentionPolicy` 三变体。`kind` / `owner` / `inputFingerprint` extra。不解 persist / digest / Date。不发明 `MEMORY_KEEP_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得 leftover 钉 `retention.days` max。不得冻 001-K。BODY 合法十键对本刀非法。缺 `retention` 不得退回 BODY。不得把 001 整页或 10-002 / 08-004 / 20-001 标 ready。
 
 `WO-ITEM-19-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 7/7，001-OWNER 回归 9/9。不 purge。不得把 003 整页标 ready。
 
