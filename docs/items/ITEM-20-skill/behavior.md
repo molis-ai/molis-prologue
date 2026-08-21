@@ -86,7 +86,7 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-TURN` 已验收 Skill intent turnRef 信封：闭集 RUN 四键 + `turnRef`。必须抽出 RUN 四键。不得把 `turnRef` 喂给 RUN。RUN 合法四键缺 `turnRef` 为 `SKILL_INVALID_MANIFEST`。本刀合法五键对 RUN 非法。`turnRef` leftover 钉 ExactRef `"turn"`。hashes extra。不解 Date / persist / digest。不调用 INTENT / RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `SKILL_TURN_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-052`。
 
-`WO-ITEM-20-001-BLOB` 领取 Skill register pack blob 信封：闭集 PACK 五键 + `contentRef`。必须抽出 PACK 五键。不得把 `contentRef` 喂给 PACK。PACK 合法五键缺 `contentRef` 为 `SKILL_INVALID_MANIFEST`。本刀合法六键对 PACK 非法。`contentRef` leftover 钉 ExactRef `"result-resource"`。`content` extra，禁止 dual-required。不解 persist / timeout 数值界 / secrets 数组 / hashes。不调用 INLINE / META / HEAD。不发明 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-053`。
+`WO-ITEM-20-001-BLOB` 已验收 Skill register pack blob 信封：闭集 PACK 五键 + `contentRef`。必须抽出 PACK 五键。不得把 `contentRef` 喂给 PACK。PACK 合法五键缺 `contentRef` 为 `SKILL_INVALID_MANIFEST`。本刀合法六键对 PACK 非法。`contentRef` leftover 钉 ExactRef `"result-resource"`。`content` extra，禁止 dual-required。不解 persist / timeout 数值界 / secrets 数组 / hashes。不调用 INLINE / META / HEAD。不发明 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-053`。
 
 ### BEH-ITEM-20-001 — happy path
 

@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-BLOB` / `CTR-ITEM-20-055` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + PACK 11/11；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillRegisterPackBlobV1`。**不覆盖** persist / content identity / timeout 数值界 / secrets 数组 / hashes / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-PACK` `done/accepted`。本刀必须调用 PACK。不得把 `contentRef` 喂给 PACK。**禁止**调用 INLINE / META / HEAD / REWRITE / UPDATE |
@@ -149,10 +150,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 PACK；抽出五键，不整包喂；不 persist / digest / Date；不发明 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID`；缺 contentRef 不得退回 PACK；不调用 INLINE / META / HEAD / kernel `validateExactRef`；不钉 `content` / timeout / secrets / hashes；不 dual-required
-- [ ] legal-min 合法；extra content/timeout/root/hash；missing-ref / missing-manifest / wrong-kind 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 PACK / INLINE / META / HEAD 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 PACK；抽出五键，不整包喂；不 persist / digest / Date；不发明 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID`；缺 contentRef 不得退回 PACK；不调用 INLINE / META / HEAD / kernel `validateExactRef`；不钉 `content` / timeout / secrets / hashes；不 dual-required
+- [x] legal-min 合法；extra content/timeout/root/hash；missing-ref / missing-manifest / wrong-kind 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 PACK / INLINE / META / HEAD 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -160,7 +161,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 20-001 / 18-001 / 15-001 / 31-001 / 22-001-A / 21-001-A / 29-001 / 28-001 / 16-001 / 17-001 / 19-001 / 10-005 / 23-001-A 页首为 ready。
+页首已 `ready / done`。001 整页保持 blocked。
