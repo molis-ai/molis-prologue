@@ -192,7 +192,7 @@ interface HookEventEnvelope {
   sessionRef?: ExactRef<"session">; // leftover 钉闭集 { kind, id, revision }；kind==="session"；event sessionRef 信封 P0 Domain validateHookEventEnvelopeSessionV1：闭集恰好 EVENT 五键 + sessionRef。必须抽出 EVENT 五键调用 validateHookEventEnvelopeCoreV1，不得把 sessionRef 喂给 EVENT。禁止独立 { sessionRef }。缺 sessionRef 不得退回 EVENT。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。runRef extra
   runRef?: ExactRef<"agent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-run"；event runRef 信封 P0 Domain validateHookEventEnvelopeRunV1：闭集恰好 SESS 六键 + runRef。必须抽出 SESS 六键调用 validateHookEventEnvelopeSessionV1，不得把 runRef 喂给 SESS。禁止独立 { runRef }。缺 runRef 不得退回 SESS。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。sessionRef 已由 SESS 收口。turnRef extra
   turnRef?: ExactRef<"turn">; // leftover 钉闭集 { kind, id, revision }；kind==="turn"；event turnRef 信封 P0 Domain validateHookEventEnvelopeTurnV1：闭集恰好 ARUN 七键 + turnRef。必须抽出 ARUN 七键调用 validateHookEventEnvelopeRunV1，不得把 turnRef 喂给 ARUN。禁止独立 { turnRef }。缺 turnRef 不得退回 ARUN。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。runRef 已由 ARUN 收口。iterationRef extra
-  iterationRef?: ExactRef<"agent-iteration">; // extra
+  iterationRef?: ExactRef<"agent-iteration">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-iteration"；event iterationRef 信封 P0 Domain validateHookEventEnvelopeIterationV1：闭集恰好 ATRN 八键 + iterationRef。必须抽出 ATRN 八键调用 validateHookEventEnvelopeTurnV1，不得把 iterationRef 喂给 ATRN。禁止独立 { iterationRef }。缺 iterationRef 不得退回 ATRN。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。turnRef 已由 ATRN 收口。modelCallRef extra
   modelCallRef?: ExactRef<"model-call">; // extra
   operationRef?: ExactRef<"operation">; // extra
   subjectRef: HookSubjectRef; // leftover 钉 ExactRef 三键；kind 十字面 tool|tool-receipt|session|agent-run|turn|agent-iteration|model-call|operation|task-assignment|subagent-run。未知 kind HOOK_OUTPUT_INVALID
@@ -586,4 +586,14 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 ARUN-SESS-EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_ARUN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-029`。ARUN 回归。不要冻 001 整页。
 - **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / leftover 钉 iterationRef / leftover 钉 modelCallRef / leftover 钉 operationRef / 独立 `{ turnRef }` / 整包喂 ARUN / 缺 turnRef 退回 ARUN / wrapping EFFECT leftover-pin / 调用 EVENT 产品 / 调用 SESS 产品 / 抽出 001-G / dual-required / 另建 classify / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-034 HookEventEnvelope iterationRef 信封 domain（001-ITER）
+
+`WO-ITEM-15-001-ITER` 冻结 `validateHookEventEnvelopeIterationV1`：闭集 ATRN 八键 + `iterationRef`。必须抽出 ATRN 八键调用 `validateHookEventEnvelopeTurnV1`。`iterationRef` leftover 钉 ExactRef `"agent-iteration"`。不解 persist / timeout / digest / Date。不发明 `HOOK_ITER_INVALID` / `HOOK_ITERATION_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。缺 `iterationRef` 不得退回 ATRN。ATRN 合法八键对本刀非法。本刀合法九键对 ATRN 非法。
+
+- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-iteration.ts#validateHookEventEnvelopeIterationV1`。无 public export。
+- **输入 / 输出：** closed 九键 → frozen ATRN 成功值 + `iterationRef`。`iterationRef` leftover ExactRef `"agent-iteration"`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID` 及 ATRN-ARUN-SESS-EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_ITER_INVALID` / `HOOK_ITERATION_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-030`。ATRN 回归。不要冻 001 整页。
+- **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / leftover 钉 modelCallRef / leftover 钉 operationRef / 独立 `{ iterationRef }` / 整包喂 ATRN / 缺 iterationRef 退回 ATRN / wrapping EFFECT leftover-pin / 调用 ARUN 产品 / 调用 EVENT 产品 / 调用 SESS 产品 / 抽出 001-G / dual-required / 另建 classify / 标 001 ready 为 breaking。
 
