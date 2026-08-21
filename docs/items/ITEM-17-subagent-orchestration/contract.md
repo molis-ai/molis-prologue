@@ -321,13 +321,23 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ### CTR-ITEM-17-035 Subagent snapshot 核心信封 domain（001-SNAP）
 
-`WO-ITEM-17-001-SNAP` 冻结 `validateSubagentSnapshotCoreV1`：闭集 `{ schemaVersion, ref, revision, state, childSessionRef, childOperationRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` leftover 钉九字面。`parentLink` / `budget` extra。不解 persist / tag / 转移表。不调用 HANDLE / LINK / BUDGET / SPAWN。不发明 `SUBAGENT_SNAPSHOT_INVALID`。HANDLE 合法五键对本刀非法。
+`WO-ITEM-17-001-SNAP` 冻结 `validateSubagentSnapshotCoreV1`：闭集 `{ schemaVersion, ref, revision, state, childSessionRef, childOperationRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` leftover 钉九字面。`parentLink` leftover 已由 001-TIE 领取。`budget` extra。不解 persist / tag / 转移表。不调用 HANDLE / LINK / BUDGET / SPAWN。不发明 `SUBAGENT_SNAPSHOT_INVALID`。HANDLE 合法五键对本刀非法。
 
 - **Surface：** `packages/sdk/src/subagent/domain/snapshot-core.ts#validateSubagentSnapshotCoreV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen 同六键。`schemaVersion` 为 `1`。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_SNAPSHOT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-029`。001-HANDLE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / 独立 `{ ref }` / 抽出 HANDLE / leftover 钉转移表 / leftover 钉 digest / 抽出 LINK/BUDGET / 标 001 ready 为 breaking。
+
+### CTR-ITEM-17-036 Subagent snapshot parentLink 信封 domain（001-TIE）
+
+`WO-ITEM-17-001-TIE` 冻结 `validateSubagentSnapshotTieV1`：闭集 SNAP 六键 + `parentLink`。必须抽出 SNAP 六键。必须抽出 nested `parentLink` 调用 LINK。`budget` extra。不解 persist / tag / digest。不调用 HANDLE / BUDGET / SPAWN。不发明 `SUBAGENT_TIE_INVALID`。SNAP 合法六键对本刀非法。缺 `parentLink` 不得退回 SNAP。
+
+- **Surface：** `packages/sdk/src/subagent/domain/snapshot-tie.ts#validateSubagentSnapshotTieV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen SNAP 六键 + `parentLink`。前六键为 SNAP frozen 成功值。`parentLink` 为 LINK frozen 成功值。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 SNAP / LINK 原样码。本切片不发 `SUBAGENT_TIE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-030`。001-SNAP 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / 独立 `{ parentLink }` / 整包喂 SNAP / 缺 parentLink 退回 SNAP / 抽出 HANDLE/BUDGET/SPAWN / leftover 钉 digest / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 
@@ -434,7 +444,7 @@ interface SubagentSnapshot {
   state: SubagentRunState; // leftover 钉九字面 queued|claimed|running|waiting_input|paused|completed|failed|cancelled|reconciliation_required；未知字面 SUBAGENT_ASSIGNMENT_INVALID。不另建 classify。不跑转移表
   childSessionRef: ExactRef<"session">; // leftover 钉同形；kind==="session"
   childOperationRef: ExactRef<"operation">; // leftover 钉同形；kind==="operation"
-  parentLink: ParentLink;
+  parentLink: ParentLink; // leftover 钉 nested ParentLink 三键；snapshot parentLink 信封 P0 Domain validateSubagentSnapshotTieV1：闭集恰好 SNAP 六键 + parentLink。必须抽出 SNAP 六键。必须抽出 nested parentLink 调用 LINK。禁止独立 { parentLink }。禁止抽出 HANDLE/BUDGET/SPAWN。缺 parentLink 不得退回 SNAP
   frozenResolutionFingerprint: string;
   effectiveCapabilityFingerprint: string;
   budget: SubagentBudget;

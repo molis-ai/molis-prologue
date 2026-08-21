@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSnapshotCoreV1`。**不覆盖** persist / tag / parentLink / budget / 转移表 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-HANDLE` `done/accepted`。本刀 **禁止** 调用 HANDLE / LINK / BUDGET / SPAWN / CHAR / RESULT / COMMIT / TONE |
-| 直接后继 | leftover parentLink 抽出 / budget 抽出 / fingerprint digest / persist 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover snapshot parentLink 信封已由 [`WO-ITEM-17-001-TIE`](./WO-ITEM-17-001-TIE.md) 领取。leftover budget 抽出 / fingerprint digest / persist 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + schemaVersion leftover + 正整数 leftover + HANDLE 九字面 leftover；vendor copy=`0` |
 
 ## 0. Blockers
