@@ -185,20 +185,20 @@ interface HookSnapshot {
 }
 
 interface HookEventEnvelope {
-  schemaVersion: 1;
-  eventRef: ExactRef<"event">;
-  deliveryKey: string;
-  type: HookEventType;
-  sessionRef?: ExactRef<"session">;
-  runRef?: ExactRef<"agent-run">;
-  turnRef?: ExactRef<"turn">;
-  iterationRef?: ExactRef<"agent-iteration">;
-  modelCallRef?: ExactRef<"model-call">;
-  operationRef?: ExactRef<"operation">;
-  subjectRef: HookSubjectRef;
-  safeSummary?: string;
-  resourceRefs: readonly ExactRef<"result-resource">[];
-  deadlineAt: string;
+  schemaVersion: 1; // leftover 钉数字 1；event 核心信封 P0 Domain validateHookEventEnvelopeCoreV1：闭集恰好 { schemaVersion, eventRef, type, subjectRef, deadlineAt }。禁止抽出 EFFECT。禁止抽出 001-G。禁止独立 { eventRef }。禁止 leftover 钉 deliveryKey identity
+  eventRef: ExactRef<"event">; // leftover 钉闭集 { kind, id, revision }；kind==="event"
+  deliveryKey: string; // extra；合同写 hash 公式，禁止 leftover 钉 identity
+  type: HookEventType; // leftover 钉 P0 七字面 PreToolUse|PostToolUse|PostToolUseFailure|SessionStart|SessionEnd|Stop|StopFailure。P1 八字面 HOOK_EVENT_UNSUPPORTED。未知字符串 HOOK_EVENT_UNSUPPORTED。非 string HOOK_OUTPUT_INVALID。不另建 classify。不调 001-G / 001-A
+  sessionRef?: ExactRef<"session">; // extra；下一枚 sequential optional ExactRef，本刀禁止 leftover 钉
+  runRef?: ExactRef<"agent-run">; // extra
+  turnRef?: ExactRef<"turn">; // extra
+  iterationRef?: ExactRef<"agent-iteration">; // extra
+  modelCallRef?: ExactRef<"model-call">; // extra
+  operationRef?: ExactRef<"operation">; // extra
+  subjectRef: HookSubjectRef; // leftover 钉 ExactRef 三键；kind 十字面 tool|tool-receipt|session|agent-run|turn|agent-iteration|model-call|operation|task-assignment|subagent-run。未知 kind HOOK_OUTPUT_INVALID
+  safeSummary?: string; // extra；P0 无字节界，禁止 leftover 钉 512
+  resourceRefs: readonly ExactRef<"result-resource">[]; // extra；P0 数组长度未钉，禁止 leftover 钉
+  deadlineAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不解 Date / ISO
 }
 
 interface HookReceipt {
@@ -279,12 +279,12 @@ type HookEventType =
   | "SessionStart" | "SessionEnd" | "Stop" | "StopFailure"
   | "UserPromptSubmit" | "PreCompact" | "PostCompact"
   | "SubagentStart" | "SubagentFinalize" | "SubagentStop"
-  | "TaskCreated" | "TaskCompleted";
+  | "TaskCreated" | "TaskCompleted"; // P0 七字面 leftover 钉于 event 核心信封 type 字段 validateHookEventEnvelopeCoreV1；P1 八字面 HOOK_EVENT_UNSUPPORTED。不另建 classifyHookEventTypeV1。001-G leftover 钉 events 数组，不得把单 type 包成 { events } 喂给 001-G
 type HookSubjectRef =
   | ExactRef<"tool"> | ExactRef<"tool-receipt"> | ExactRef<"session">
   | ExactRef<"agent-run"> | ExactRef<"turn"> | ExactRef<"agent-iteration">
   | ExactRef<"model-call"> | ExactRef<"operation"> | ExactRef<"task-assignment">
-  | ExactRef<"subagent-run">;
+  | ExactRef<"subagent-run">; // leftover 钉 ExactRef 三键；kind 十字面；event 核心信封 P0 Domain validateHookEventEnvelopeCoreV1。未知 kind HOOK_OUTPUT_INVALID
 
 interface HookFilter {
   subjectKinds?: readonly string[];
@@ -546,4 +546,14 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。本切片不发 `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。ATTEMPT 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-15-025`。ATTEMPT 回归。不要冻 001 整页。
 - **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 outcome / leftover 钉 errorCode / 独立 `{ effectRef }` / 整包喂 ATTEMPT / 缺 effectRef 退回 ATTEMPT / 抽出 RCPT / ATTEMPT 上双 NEW optional / 另建 classify / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-030 HookEventEnvelope 核心信封 domain（001-EVENT）
+
+`WO-ITEM-15-001-EVENT` 冻结 `validateHookEventEnvelopeCoreV1`：闭集 `{ schemaVersion, eventRef, type, subjectRef, deadlineAt }`。`schemaVersion` leftover 钉数字 `1`。`eventRef` leftover 钉 ExactRef `"event"`。`type` leftover 钉 P0 七字面。`subjectRef` leftover 钉十字面 ExactRef。`deadlineAt` leftover 钉 identity。`deliveryKey` extra。不解 persist / timeout / digest / Date。不发明 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。EFFECT 合法八键对本刀非法。001-G 合法 `{ events }` 对本刀非法。
+
+- **Surface：** `packages/sdk/src/hooks/domain/event-envelope.ts#validateHookEventEnvelopeCoreV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen `{ schemaVersion, eventRef, type, subjectRef, deadlineAt }`。`schemaVersion` leftover 数字 `1`。`eventRef` leftover ExactRef `"event"`。`type` leftover P0 七字面。`subjectRef` leftover 十字面 ExactRef。`deadlineAt` leftover identity UTF-8 `1..256`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-026`。EFFECT 回归。不要冻 001 整页。
+- **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 sessionRef / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / 独立 `{ eventRef }` / 抽出 EFFECT / wrapping 001-G leftover-pin 单 type / 另建 classify / 标 001 ready 为 breaking。
 

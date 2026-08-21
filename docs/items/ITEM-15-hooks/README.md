@@ -30,6 +30,7 @@
 | 1RCPT | [WO-ITEM-15-001-RCPT](./work-orders/WO-ITEM-15-001-RCPT.md) | `ready` | `done` |
 | 1ATTEMPT | [WO-ITEM-15-001-ATTEMPT](./work-orders/WO-ITEM-15-001-ATTEMPT.md) | `ready` | `done` |
 | 1EFFECT | [WO-ITEM-15-001-EFFECT](./work-orders/WO-ITEM-15-001-EFFECT.md) | `ready` | `done` |
+| 1EVENT | [WO-ITEM-15-001-EVENT](./work-orders/WO-ITEM-15-001-EVENT.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-15-002](./work-orders/WO-ITEM-15-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-15-003](./work-orders/WO-ITEM-15-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-15-004](./work-orders/WO-ITEM-15-004.md) | `incomplete` | `blocked` |
@@ -77,3 +78,5 @@
 `WO-ITEM-15-001-ATTEMPT` 已 `ready / done / accepted`：Domain `validateHookReceiptAttemptV1`。闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef }`。必须抽出 RCPT 六键。`handlerAttemptRef` leftover 钉 ExactRef `"attempt"`。`deliveryKey` / `outcome` / `effectRef` extra。不解 persist / timeout / digest。不发明 `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID`。RCPT 合法六键对本刀非法。缺 `handlerAttemptRef` 不得退回 RCPT。focused 12/12，001-RCPT 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-024` / `CTR-ITEM-15-028`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得 leftover 钉 deliveryKey identity / outcome / effectRef。不得把 001 整页或 10-002 / 08-004 / 18-001 / 20-001 标 ready。
 
 `WO-ITEM-15-001-EFFECT` 已 `ready / done / accepted`：Domain `validateHookReceiptEffectV1`。闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef, effectRef }`。必须抽出 ATTEMPT 七键。`effectRef` leftover 钉 ExactRef `"effect"`。`deliveryKey` / `outcome` extra。不解 persist / timeout / digest。不发明 `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID`。ATTEMPT 合法七键对本刀非法。缺 `effectRef` 不得退回 ATTEMPT。focused 12/12，001-ATTEMPT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-025` / `CTR-ITEM-15-029`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得 leftover 钉 deliveryKey identity / outcome / timeoutMs。不得 ATTEMPT 上双 NEW optional。不得把 001 整页或 10-002 / 08-004 / 18-001 / 20-001 标 ready。
+
+`WO-ITEM-15-001-EVENT` 已 `ready / ready`：Domain `validateHookEventEnvelopeCoreV1`。闭集 `{ schemaVersion, eventRef, type, subjectRef, deadlineAt }`。`schemaVersion` leftover 钉数字 `1`。`eventRef` leftover 钉 ExactRef `"event"`。`type` leftover 钉 P0 七字面；P1 发 `HOOK_EVENT_UNSUPPORTED`。`subjectRef` leftover 钉十字面 ExactRef。`deadlineAt` leftover 钉 identity UTF-8 `1..256`。`deliveryKey` / `sessionRef` / `resourceRefs` extra。不解 persist / timeout / digest / Date。不发明 `HOOK_EVENT_INVALID`。不调 EFFECT / 001-G。EFFECT 合法八键对本刀非法。001-G 合法 `{ events }` 对本刀非法。不得 leftover 钉 deliveryKey identity / sessionRef / resourceRefs 数组 / timeoutMs。不得把 001 整页或 10-002 / 08-004 / 18-001 / 20-001 标 ready。fixture `FX-ITEM-15-026` / `CTR-ITEM-15-030`。

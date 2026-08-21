@@ -34,6 +34,8 @@ Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability i
 
 `WO-ITEM-15-001-EFFECT` 已验收 HookReceipt effectRef 信封：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef, effectRef }`。必须抽出 ATTEMPT 七键。`effectRef` leftover 钉 ExactRef `"effect"`。`deliveryKey` extra。ATTEMPT 合法七键对本刀非法。本刀合法八键对 ATTEMPT 非法。缺 `effectRef` 不得退回 ATTEMPT。RCPT 合法六键对本刀非法。SNAP 合法六键对本刀非法。不解 persist / timeout / digest。不发明 `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。不得 leftover 钉 deliveryKey identity / outcome / timeoutMs。不得 ATTEMPT 上双 NEW optional。不得把 001 整页标 ready。fixture `FX-ITEM-15-025`。
 
+`WO-ITEM-15-001-EVENT` 已设计 HookEventEnvelope 核心信封：闭集 `{ schemaVersion, eventRef, type, subjectRef, deadlineAt }`。`schemaVersion` leftover 钉数字 `1`。`eventRef` leftover 钉 ExactRef `"event"`。`type` leftover 钉 P0 七字面；P1 发 `HOOK_EVENT_UNSUPPORTED`。`subjectRef` leftover 钉十字面 ExactRef。`deadlineAt` leftover 钉 identity。`deliveryKey` extra。EFFECT 合法八键对本刀非法。本刀合法五键对 EFFECT 非法。001-G 合法 `{ events }` 对本刀非法。RCPT 合法六键对本刀非法。SNAP 合法六键对本刀非法。不解 persist / timeout / digest / Date。不发明 `HOOK_EVENT_INVALID`。不得 leftover 钉 deliveryKey identity / sessionRef / resourceRefs 数组 / timeoutMs。不得 wrapping EFFECT leftover-pin。不得 wrapping 001-G leftover-pin 单 type。不得把 001 整页标 ready。fixture `FX-ITEM-15-026`。
+
 ## BEH-ITEM-15-003 Cancel 与 timeout
 
 Given pre Hook timeout 或 Operation cancel，Then中止剩余 pre chain并且目标 Tool 不执行。Given post Hook timeout，Then原 Tool terminal receipt 保持，另记 Hook failure。
