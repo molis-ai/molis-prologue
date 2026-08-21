@@ -38,6 +38,8 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-DELETE` 已验收：单条 delete 装配 `tombstoned` persist-intent。不 purge。不写 Store。不得把 001 / 003 整页标 ready。
 
+`WO-ITEM-19-001-SNAP` 领取 MemorySnapshot 核心信封：闭集 `{ schemaVersion, ref, state, revision, scope }`。必须抽出 `{ state }` 调用 001-E。必须抽出 nested `scope` 调用 001-J。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"memory"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`kind` / `artifactRefs` / `inputFingerprint` extra。001-E 合法 `{ state }` 对本刀非法。001-J 合法 `{ kind:"owner" }` 对本刀非法。缺 `scope` 不得退回 001-E。不解 persist / digest / Date。不发明 `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-026`。
+
 `WO-ITEM-19-003-D` 已验收：tombstone persist-intent 写入 AtomicStore。不 purge。不得把 003 整页标 ready。
 
 ### BEH-ITEM-19-001 — happy path

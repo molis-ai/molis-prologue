@@ -804,3 +804,14 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **稳定错误：** DELETE 码 + `MEMORY_INVALID_INPUT`。
 - **Mock / 消费方：** focused `FX-ITEM-19-025`。不要冻 003 整页。
 - **版本：** `1`。purge / 003 整页进入本切片为 breaking。
+
+## CTR-ITEM-19-030 MemorySnapshot 核心信封 domain（001-SNAP）
+
+`WO-ITEM-19-001-SNAP` 冻结 `validateMemorySnapshotCoreV1`：闭集 `{ schemaVersion, ref, state, revision, scope }`。必须抽出 `{ state }` 调用 001-E。必须抽出 nested `scope` 调用 001-J。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"memory"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`kind` / `artifactRefs` / `inputFingerprint` extra。不解 persist / digest / Date。不发明 `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。001-E 合法 `{ state }` 对本刀非法。
+
+- **Surface：** `packages/sdk/src/memory/domain/snapshot-core.ts#validateMemorySnapshotCoreV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen `{ schemaVersion, ref, state, revision, scope }`。`state` 为 001-E frozen 成功值。`scope` 为 001-J frozen 成功值。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。001-E / 001-J 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-19-026`。001-J 回归。不要冻 001 整页。不得冻 001-K。
+- **版本：** `1`。kind 上界 / 数组 / persist / leftover 钉 digest / leftover 钉 `revision === ref.revision` / 独立 `{ state }` / 整包喂 001-J / 冻 001-K / 标 001 ready 为 breaking。
+
