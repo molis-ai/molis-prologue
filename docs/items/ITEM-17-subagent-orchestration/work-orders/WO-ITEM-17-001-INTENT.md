@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-INTENT` / `CTR-ITEM-17-049` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + 001-D 7/7；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateInterventionIntentCoreV1`。**不覆盖** persist / tag / action 联合 / digest / INTERVENE 抽出 / RECEIPT 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-D` `done/accepted`。`WO-ITEM-17-001-RECEIPT` `done/accepted`。本刀必须调用 001-D。不得把 refs / expectedRevision / expiresAt 喂给 001-D。**禁止**调用 INTERVENE / RECEIPT / CONTROL / SHIFT / HANDLE / CLAIM |
@@ -151,10 +152,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须抽出 `{ permissionImpact }` 调 001-D；不 persist / digest / Date / action；不发明 `SUBAGENT_INTENT_INVALID`；不调用 INTERVENE / RECEIPT / CONTROL / SHIFT / HANDLE；`expectedRevision=1` 合法
-- [ ] legal-min 合法；extra hash/key/root；missing-impact / missing-expires / wrong-kind / unknown-impact 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 INTERVENE / RECEIPT / 001-D 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须抽出 `{ permissionImpact }` 调 001-D；不 persist / digest / Date / action；不发明 `SUBAGENT_INTENT_INVALID`；不调用 INTERVENE / RECEIPT / CONTROL / SHIFT / HANDLE；`expectedRevision=1` 合法
+- [x] legal-min 合法；extra hash/key/root；missing-impact / missing-expires / wrong-kind / unknown-impact 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 INTERVENE / RECEIPT / 001-D 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
