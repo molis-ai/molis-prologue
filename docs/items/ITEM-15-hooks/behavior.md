@@ -26,6 +26,8 @@ Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability i
 
 `WO-ITEM-15-001-DEF` 只证明 P0 HookDefinition 信封：必须调用 ID / G / HANDLER / E / FILTER。根含 `timeoutMs` 非法。不 persist。不得把 001 整页标 ready。fixture `FX-ITEM-15-021`。
 
+`WO-ITEM-15-001-SNAP` 领取 HookSnapshot 核心信封：闭集 `{ schemaVersion, ref, state, revision, definition, registrationSequence }`。必须抽出 `{ state }` 调用 001-F。必须抽出 nested `definition` 调用 DEF。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"hook"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`registrationSequence` leftover 钉安全整数禁 `-0`（`0` 合法）。`definitionFingerprint` extra。001-F 合法 `{ state }` 对本刀非法。本刀合法六键对 DEF 非法。缺 `definition` 不得退回 DEF。不解 persist / timeout / digest / 001-B。不发明 `HOOK_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-15-022`。
+
 ## BEH-ITEM-15-003 Cancel 与 timeout
 
 Given pre Hook timeout 或 Operation cancel，Then中止剩余 pre chain并且目标 Tool 不执行。Given post Hook timeout，Then原 Tool terminal receipt 保持，另记 Hook failure。

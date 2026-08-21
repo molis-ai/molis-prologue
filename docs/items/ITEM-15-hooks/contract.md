@@ -506,3 +506,14 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`、`HOOK_HANDLER_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-15-021`。001-ID 回归。不要冻 001 整页。
 - **版本：** `1`。timeout / bus / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-026 HookSnapshot 核心信封 domain（001-SNAP）
+
+`WO-ITEM-15-001-SNAP` 冻结 `validateHookSnapshotCoreV1`：闭集 `{ schemaVersion, ref, state, revision, definition, registrationSequence }`。必须抽出 `{ state }` 调用 001-F。必须抽出 nested `definition` 调用 DEF。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"hook"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`registrationSequence` leftover 钉安全整数禁 `-0`（`0` 合法，不发明 `2147483647` 上界）。`definitionFingerprint` extra。不解 persist / timeout / digest / 001-B。不发明 `HOOK_SNAPSHOT_INVALID`。001-F 合法 `{ state }` 对本刀非法。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-snapshot.ts#validateHookSnapshotCoreV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, ref, state, revision, definition, registrationSequence }`。`state` 为 001-F frozen 成功值。`definition` 为 DEF frozen 成功值。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`、`HOOK_HANDLER_UNAVAILABLE`。本切片不发 `HOOK_SNAPSHOT_INVALID`。001-F / DEF 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-15-022`。001-DEF 回归。不要冻 001 整页。
+- **版本：** `1`。timeout / bus / persist / leftover 钉 digest / leftover 钉 `revision === ref.revision` / 独立 `{ state }` / 整包喂 DEF / 标 001 ready 为 breaking。
+

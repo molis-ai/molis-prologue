@@ -26,6 +26,7 @@
 | 1FILTER | [WO-ITEM-15-001-FILTER](./work-orders/WO-ITEM-15-001-FILTER.md) | `ready` | `done` |
 | 1ID | [WO-ITEM-15-001-ID](./work-orders/WO-ITEM-15-001-ID.md) | `ready` | `done` |
 | 1DEF | [WO-ITEM-15-001-DEF](./work-orders/WO-ITEM-15-001-DEF.md) | `ready` | `done` |
+| 1SNAP | [WO-ITEM-15-001-SNAP](./work-orders/WO-ITEM-15-001-SNAP.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-15-002](./work-orders/WO-ITEM-15-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-15-003](./work-orders/WO-ITEM-15-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-15-004](./work-orders/WO-ITEM-15-004.md) | `incomplete` | `blocked` |
@@ -65,3 +66,5 @@
 `WO-ITEM-15-001-ID` 已 `ready / done / accepted`：Domain `validateHookIdentityV1`。闭集 `{ id, version, priority }`。id/version leftover 钉 UTF-8 `1..256`；priority leftover 钉安全整数禁 `-0`。不调 001-B。不解 timeout。focused 10/10，FILTER 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-020` / `CTR-ITEM-15-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
 
 `WO-ITEM-15-001-DEF` 已 `ready / done / accepted`：Domain `validateHookDefinitionP0V1`。必须调用 ID / G / HANDLER / E / FILTER。不解 timeout。focused 8/8，ID 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-021` / `CTR-ITEM-15-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页标 ready。
+
+`WO-ITEM-15-001-SNAP` 已 `ready / ready`：Domain `validateHookSnapshotCoreV1`。闭集 `{ schemaVersion, ref, state, revision, definition, registrationSequence }`。必须抽出 `{ state }` 调用 001-F。必须抽出 nested `definition` 调用 DEF。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"hook"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`registrationSequence` leftover 钉安全整数禁 `-0`（`0` 合法，不发明 `2147483647` 上界）。`definitionFingerprint` extra。不解 persist / timeout / digest / 001-B。不发明 `HOOK_SNAPSHOT_INVALID`。001-F 合法 `{ state }` 对本刀非法。不得把 001 整页或 10-002 / 08-004 标 ready。
