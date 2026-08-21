@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateCharacterSnapshotBindV1`。**不覆盖** fingerprint / unique / createdAt / persist / BINDING / 001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-SNAP` `done/accepted`。本刀必须调用 SNAP。不得把三数组喂给 SNAP。**禁止**调用 OWNER / BINDING / 008-A / 008-B / 001-C |
-| 直接后继 | leftover integrityFingerprint digest / createdAt 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 标 ready |
+| 直接后继 | leftover createdAt 已由 [`WO-ITEM-18-001-TIME`](./WO-ITEM-18-001-TIME.md) 领取。leftover integrityFingerprint digest / updatedAt 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 标 ready |
 | 迁移分类 | `适配复用` SNAP + dense ExactRef 数组 leftover；vendor copy=`0` |
 
 ## 0. Blockers

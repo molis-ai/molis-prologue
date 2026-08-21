@@ -322,6 +322,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-030`。SNAP 回归。不要冻 001 整页。
 - **版本：** `1`。fingerprint / unique / persist / leftover 钉 digest / leftover 钉 `createdAt` / 独立 `{ skillRefs }` / 整包喂 SNAP / 缺三数组退回 SNAP / 抽出 BINDING / 标 001 ready 为 breaking。
 
+## CTR-ITEM-18-037 CharacterSnapshot createdAt 信封 domain（001-TIME）
+
+`WO-ITEM-18-001-TIME` 冻结 `validateCharacterSnapshotTimeV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt }`。必须抽出 BIND 八键。`createdAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`updatedAt` / `integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_TIME_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。BIND 合法八键对本刀非法。缺 `createdAt` 不得退回 BIND。
+
+- **Surface：** `packages/sdk/src/character/domain/snapshot-time.ts#validateCharacterSnapshotTimeV1`。无 public export。
+- **输入 / 输出：** closed 九键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt }`。前八键为 BIND frozen 成功值。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_TIME_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。BIND 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-18-031`。BIND 回归。不要冻 001 整页。
+- **版本：** `1`。Date / fingerprint / persist / leftover 钉 digest / leftover 钉 `updatedAt` 双必填 / 独立 `{ createdAt }` / 整包喂 BIND / 缺 createdAt 退回 BIND / 标 001 ready 为 breaking。
+
 
 ## 完整 public / port signatures
 
