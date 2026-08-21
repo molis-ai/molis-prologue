@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-SNAP` / `CTR-ITEM-17-035` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + HANDLE 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSnapshotCoreV1`。**不覆盖** persist / tag / parentLink / budget / 转移表 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-HANDLE` `done/accepted`。本刀 **禁止** 调用 HANDLE / LINK / BUDGET / SPAWN / CHAR / RESULT / COMMIT / TONE |
@@ -148,10 +149,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调 HANDLE / LINK / BUDGET / SPAWN / persist / digest / Date；不发明 `SUBAGENT_SNAPSHOT_INVALID`；不解转移表
-- [ ] legal-min 合法；extra budget/hash/root；missing-ref / missing-state / wrong-kind / unknown-state 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 HANDLE / LINK / BUDGET / SPAWN / CHAR 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调 HANDLE / LINK / BUDGET / SPAWN / persist / digest / Date；不发明 `SUBAGENT_SNAPSHOT_INVALID`；不解转移表
+- [x] legal-min 合法；extra budget/hash/root；missing-ref / missing-state / wrong-kind / unknown-state 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 HANDLE / LINK / BUDGET / SPAWN / CHAR 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
