@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSpawnToneV1`。**不覆盖** persist / tag / modelResolution / CHAR / P1 016 编排 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-SPAWN` `done/accepted`。本刀必须调用 SPAWN。不得把 `refinement` 喂给 SPAWN。**禁止**调用 CHAR / LINK / BUDGET / FANOUT / HANDLE |
-| 直接后继 | leftover spawn persist / modelResolution / toolAllowlist / skillRefs 数组长度 / permissionProfile 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover spawn TONE+characterRef 信封已由 [`WO-ITEM-17-001-JOIN`](./WO-ITEM-17-001-JOIN.md) 领取。extra `characterRef` 仍为本刀 extra。CHAR leftover `refinement` 仍为 CHAR extra（JOIN 抽出 TONE，不是 wrapping CHAR leftover-pin refinement）。leftover spawn persist / modelResolution / toolAllowlist / skillRefs 数组长度 / permissionProfile 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` 001-SPAWN + 字面 leftover 纪律；vendor copy=`0` |
 
 ## 0. Blockers
@@ -26,7 +26,7 @@
 
 本页关闭 001 leftover 的 **spawn refinement 信封 Domain** 半边。不把 001 标 ready。persist / modelResolution 仍开。禁止独立 `{ refinement }` wrap。禁止可选缺省退回 SPAWN（缺 `refinement` 必须 `SUBAGENT_ASSIGNMENT_INVALID`，不得当 SPAWN 成功）。禁止发明 `SUBAGENT_TONE_INVALID`。禁止抽出 CHAR（会把 `characterRef` 与 `refinement` 绑成双必填，对公共类型不诚实：两枚彼此可选）。禁止抽出 LINK/BUDGET（走 SPAWN）。禁止 `new Date`。禁止实现 016 P1 编排。
 
-SPAWN 已收口五键，把 `refinement` 当 extra（FORBIDDEN 含 `refinement`）。公共类型写 `refinement?: "off" | "on"`。本刀 leftover 钉该字面为新信封必填键。CHAR 已收口 SPAWN 五键 + `characterRef`，把 `refinement` 当 extra。本刀独立可观察：SPAWN 合法五键对本刀非法。本刀合法六键对 SPAWN 非法。CHAR 合法六键对本刀非法。本刀合法六键对 CHAR 非法。
+SPAWN 已收口五键，把 `refinement` 当 extra（FORBIDDEN 含 `refinement`）。公共类型写 `refinement?: "off" | "on"`。本刀 leftover 钉该字面为新信封必填键。CHAR 已收口 SPAWN 五键 + `characterRef`，把 `refinement` 当 extra。`characterRef` extra 仍为本刀 extra；wrapping leftover 已由 JOIN 领取。本刀独立可观察：SPAWN 合法五键对本刀非法。本刀合法六键对 SPAWN 非法。CHAR 合法六键对本刀非法。本刀合法六键对 CHAR 非法。
 
 ## 1. 功能与目标
 
@@ -96,6 +96,7 @@ docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001.md
 docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001-SPAWN.md
 docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001-CHAR.md
 docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001-TONE.md
+docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001-JOIN.md
 docs/items/ITEM-01-repository-governance/roadmap.md
 packages/sdk/src/subagent/domain/spawn-tone.ts
 packages/sdk/test/fixtures/item-17/spawn-tone.v1.json
@@ -118,7 +119,7 @@ packages/sdk/test/item-17/p0/spawn-tone.test.ts
 
 **Mock / 消费方：** focused `FX-ITEM-17-028`。001-SPAWN 回归。不要冻 001 整页。
 
-**版本：** `1`。persist / tag / 独立 `{ refinement }` / 整包喂 SPAWN / 缺 refinement 退回 SPAWN / 抽出 CHAR / 调用 LINK/BUDGET / 实现 016 / leftover 钉 modelResolution / 标 001 ready 为 breaking。
+**版本：** `1`。persist / tag / 独立 `{ refinement }` / 整包喂 SPAWN / 缺 refinement 退回 SPAWN / 抽出 CHAR / leftover 钉 characterRef / 调用 LINK/BUDGET / 实现 016 / leftover 钉 modelResolution / 标 001 ready 为 breaking。
 
 ## 6. 行为与边界
 

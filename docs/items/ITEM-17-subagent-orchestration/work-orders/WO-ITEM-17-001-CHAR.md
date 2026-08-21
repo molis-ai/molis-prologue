@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSpawnCharacterV1`。**不覆盖** persist / tag / modelResolution / toolAllowlist / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-SPAWN` `done/accepted`。本刀必须调用 SPAWN。不得把 `characterRef` 喂给 SPAWN。**禁止**调用 LINK / BUDGET / FANOUT |
-| 直接后继 | leftover spawn persist / modelResolution / toolAllowlist / skillRefs 数组长度 / permissionProfile 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover `refinement` 仍为本刀 extra。spawn TONE+characterRef 信封已由 [`WO-ITEM-17-001-JOIN`](./WO-ITEM-17-001-JOIN.md) 领取（JOIN 抽出 TONE，不是 wrapping CHAR leftover-pin `refinement`）。leftover spawn persist / modelResolution / toolAllowlist / skillRefs 数组长度 / permissionProfile 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` 001-SPAWN + ExactRef leftover 纪律；vendor copy=`0` |
 
 ## 0. Blockers
@@ -25,7 +25,7 @@
 
 本页关闭 001 leftover 的 **spawn characterRef 信封 Domain** 半边。不把 001 标 ready。persist 仍开。禁止独立 `{ characterRef }` wrap。禁止可选缺省退回 SPAWN（缺 `characterRef` 必须 `SUBAGENT_ASSIGNMENT_INVALID`，不得当 SPAWN 成功）。禁止发明 `SUBAGENT_CHARACTER_INVALID`。禁止抽出 LINK/BUDGET（走 SPAWN）。禁止 `new Date`。
 
-SPAWN 已收口五键，把 `characterRef` 当 extra（FORBIDDEN 含 `characterRef`）。公共类型写 `characterRef?: ExactRef<"character">`。本刀 leftover 钉该 ExactRef 为新信封必填键。本刀独立可观察：SPAWN 合法五键对本刀非法。本刀合法六键对 SPAWN 非法。
+SPAWN 已收口五键，把 `characterRef` 当 extra（FORBIDDEN 含 `characterRef`）。公共类型写 `characterRef?: ExactRef<"character">`。本刀 leftover 钉该 ExactRef 为新信封必填键。`refinement` extra 仍为本刀 extra。JOIN 抽出 TONE leftover 钉 `characterRef`，不是 wrapping CHAR leftover-pin `refinement`。本刀独立可观察：SPAWN 合法五键对本刀非法。本刀合法六键对 SPAWN 非法。
 
 ## 1. 功能与目标
 
@@ -92,6 +92,7 @@ docs/items/ITEM-17-subagent-orchestration/README.md
 docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001.md
 docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001-SPAWN.md
 docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001-CHAR.md
+docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001-JOIN.md
 docs/items/ITEM-01-repository-governance/roadmap.md
 packages/sdk/src/subagent/domain/spawn-character.ts
 packages/sdk/test/fixtures/item-17/spawn-character.v1.json
@@ -114,7 +115,7 @@ packages/sdk/test/item-17/p0/spawn-character.test.ts
 
 **Mock / 消费方：** focused `FX-ITEM-17-024`。001-SPAWN 回归。不要冻 001 整页。
 
-**版本：** `1`。persist / tag / 独立 `{ characterRef }` / 整包喂 SPAWN / 缺 characterRef 退回 SPAWN / 调用 LINK/BUDGET / 标 001 ready 为 breaking。
+**版本：** `1`。persist / tag / 独立 `{ characterRef }` / 整包喂 SPAWN / 缺 characterRef 退回 SPAWN / leftover 钉 refinement / 调用 LINK/BUDGET / 标 001 ready 为 breaking。
 
 ## 6. 行为与边界
 

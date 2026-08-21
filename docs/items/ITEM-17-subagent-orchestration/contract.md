@@ -8,12 +8,12 @@ Contract version：1。公开入口为 runtime.agent.spawnSubagent、listSubagen
       parentSessionRef: ExactRef<"session">;
       parentOperationRef: ExactRef<"operation">;
       assignmentRef: ExactRef<"task-assignment">;
-      characterRef?: ExactRef<"character">; // leftover 钉闭集 { kind, id, revision }；kind==="character"；spawn character 信封 P0 Domain validateSubagentSpawnCharacterV1：闭集恰好 SPAWN 五键 + characterRef。必须抽出 SPAWN 五键。不得把 characterRef 喂给 SPAWN。禁止独立 { characterRef }。缺 characterRef 不得退回 SPAWN
-      modelResolution?: ExactModelSelection;
-      toolAllowlist?: readonly ExactRef<"tool">[];
-      skillRefs?: readonly ExactRef<"skill">[];
-      permissionProfile?: PermissionProfileRef;
-      refinement?: "off" | "on"; // leftover 钉字面 off|on；spawn refinement 信封 P0 Domain validateSubagentSpawnToneV1：闭集恰好 SPAWN 五键 + refinement。必须抽出 SPAWN 五键。不得把 refinement 喂给 SPAWN。禁止独立 { refinement }。禁止抽出 CHAR。缺 refinement 不得退回 SPAWN。禁止实现 CTR-ITEM-17-016
+      characterRef?: ExactRef<"character">; // leftover 钉闭集 { kind, id, revision }；kind==="character"；spawn character 信封 P0 Domain validateSubagentSpawnCharacterV1：闭集恰好 SPAWN 五键 + characterRef。必须抽出 SPAWN 五键。不得把 characterRef 喂给 SPAWN。禁止独立 { characterRef }。缺 characterRef 不得退回 SPAWN。refinement extra。TONE+characterRef 信封 P0 Domain validateSubagentSpawnJoinV1：闭集恰好 TONE 六键 + characterRef。JOIN 抽出 TONE，不是 wrapping CHAR leftover-pin refinement。必须抽出 TONE 六键调用 validateSubagentSpawnToneV1，不得把 characterRef 喂给 TONE。禁止独立 { characterRef }。禁止抽出 CHAR。禁止 wrapping CHAR leftover-pin refinement。禁止 dual-required。缺 characterRef 不得退回 TONE。modelResolution extra
+      modelResolution?: ExactModelSelection; // extra；ExactModelSelection 无 leftover 可钉闭集；禁止 leftover 钉
+      toolAllowlist?: readonly ExactRef<"tool">[]; // extra；数组界未写；禁止 leftover 钉
+      skillRefs?: readonly ExactRef<"skill">[]; // extra；数组界未写；禁止 leftover 钉
+      permissionProfile?: PermissionProfileRef; // extra
+      refinement?: "off" | "on"; // leftover 钉字面 off|on；spawn refinement 信封 P0 Domain validateSubagentSpawnToneV1：闭集恰好 SPAWN 五键 + refinement。必须抽出 SPAWN 五键。不得把 refinement 喂给 SPAWN。禁止独立 { refinement }。禁止抽出 CHAR。缺 refinement 不得退回 SPAWN。禁止实现 CTR-ITEM-17-016。characterRef extra 仍为 TONE extra；wrapping leftover 已由 001-JOIN 领取
       budget: SubagentBudget;
       idempotencyKey: string;
     }
@@ -271,13 +271,13 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ## CTR-ITEM-17-030 spawn characterRef 信封 domain（001-CHAR）
 
-`WO-ITEM-17-001-CHAR` 冻结 `validateSubagentSpawnCharacterV1`：闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键调用 `prepareSubagentSpawnV1`。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。缺 `characterRef` 不得退回 SPAWN。
+`WO-ITEM-17-001-CHAR` 冻结 `validateSubagentSpawnCharacterV1`：闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键调用 `prepareSubagentSpawnV1`。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。`refinement` extra 仍为本刀 extra。JOIN 抽出 TONE，不是 wrapping CHAR leftover-pin refinement。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。缺 `characterRef` 不得退回 SPAWN。
 
 - **Surface：** `packages/sdk/src/subagent/domain/spawn-character.ts#validateSubagentSpawnCharacterV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ parentLink, budget, idempotencyKey, characterRef }`。前三键为 SPAWN frozen 成功值。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 SPAWN 原样码。本切片不发 `SUBAGENT_CHARACTER_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-024`。001-SPAWN 回归。不要冻 001 整页。
-- **版本：** `1`。persist / tag / 独立 `{ characterRef }` / 整包喂 SPAWN / 缺 characterRef 退回 SPAWN / 调用 LINK/BUDGET / 标 001 ready 为 breaking。
+- **版本：** `1`。persist / tag / 独立 `{ characterRef }` / 整包喂 SPAWN / 缺 characterRef 退回 SPAWN / leftover 钉 refinement / 调用 LINK/BUDGET / 标 001 ready 为 breaking。
 
 ## CTR-ITEM-17-031 result envelope 核心信封 domain（001-RESULT）
 
@@ -311,13 +311,13 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ### CTR-ITEM-17-034 spawn refinement 信封 domain（001-TONE）
 
-`WO-ITEM-17-001-TONE` 冻结 `validateSubagentSpawnToneV1`：闭集 SPAWN 五键 + `refinement`。必须抽出 SPAWN 五键。`refinement` leftover 钉字面 `off|on`。`characterRef` / `modelResolution` extra。不解 persist / tag / 016 编排。不调用 CHAR / LINK / BUDGET。不发明 `SUBAGENT_TONE_INVALID`。SPAWN 合法五键对本刀非法。CHAR 合法六键对本刀非法。缺 `refinement` 不得退回 SPAWN。
+`WO-ITEM-17-001-TONE` 冻结 `validateSubagentSpawnToneV1`：闭集 SPAWN 五键 + `refinement`。必须抽出 SPAWN 五键。`refinement` leftover 钉字面 `off|on`。`characterRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。`modelResolution` extra。不解 persist / tag / 016 编排。不调用 CHAR / LINK / BUDGET。不发明 `SUBAGENT_TONE_INVALID`。SPAWN 合法五键对本刀非法。CHAR 合法六键对本刀非法。缺 `refinement` 不得退回 SPAWN。
 
 - **Surface：** `packages/sdk/src/subagent/domain/spawn-tone.ts#validateSubagentSpawnToneV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ parentLink, budget, idempotencyKey, refinement }`。`parentLink`/`budget`/`idempotencyKey` 为 SPAWN frozen 成功值。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 SPAWN 原样码。本切片不发 `SUBAGENT_TONE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-028`。001-SPAWN 回归。不要冻 001 整页。
-- **版本：** `1`。persist / tag / 独立 `{ refinement }` / 整包喂 SPAWN / 缺 refinement 退回 SPAWN / 抽出 CHAR / 调用 LINK/BUDGET / 实现 016 / leftover 钉 modelResolution / 标 001 ready 为 breaking。
+- **版本：** `1`。persist / tag / 独立 `{ refinement }` / 整包喂 SPAWN / 缺 refinement 退回 SPAWN / 抽出 CHAR / leftover 钉 characterRef / 调用 LINK/BUDGET / 实现 016 / leftover 钉 modelResolution / 标 001 ready 为 breaking。
 
 ### CTR-ITEM-17-035 Subagent snapshot 核心信封 domain（001-SNAP）
 
@@ -538,6 +538,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_ANCHOR_INVALID` / `SUBAGENT_FORK_INVALID` / `SUBAGENT_WAIT_INVALID` / `ADMIN_INPUT_INVALID`。FORK 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-17-050`。FORK 回归。不要冻 001 整页。
 - **版本：** `1`。persist / leftover 钉 digest / leftover 钉 `all|anchored` / leftover 钉 P1 继承 / leftover 钉 wait I/O / 独立 `{ anchorEventRef }` / 整包喂 FORK / 缺 anchorEventRef 退回 FORK / 抽出 WAIT/INTENT / 标 001 ready 为 breaking。
+
+## CTR-ITEM-17-057 spawn TONE+characterRef 信封 domain（001-JOIN）
+
+`WO-ITEM-17-001-JOIN` 冻结 `validateSubagentSpawnJoinV1`：闭集 TONE 六键 + `characterRef`。必须抽出 TONE 六键。`characterRef` leftover 钉 ExactRef `"character"`。CHAR 已 leftover 钉 SPAWN+characterRef 兄弟信封；JOIN 抽出 TONE，不是 wrapping CHAR leftover-pin refinement。不解 persist / leftover 钉 modelResolution / leftover 钉 toolAllowlist。不调用 CHAR / SPAWN / LINK / BUDGET / kernel `validateExactRef`。不发明 `SUBAGENT_JOIN_INVALID` / `SUBAGENT_CHARACTER_INVALID` / `SUBAGENT_TONE_INVALID`。缺 `characterRef` 不得退回 TONE。TONE 合法六键对本刀非法。本刀合法七键对 TONE 非法。CHAR 合法六键对本刀非法。SPAWN 合法五键对本刀非法。禁止 wrapping CHAR leftover-pin refinement。禁止 dual-required。
+
+- **Surface：** `packages/sdk/src/subagent/domain/spawn-join.ts#validateSubagentSpawnJoinV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen TONE 成功值 + `characterRef`。TONE 成功值是 `{ parentLink, budget, idempotencyKey, refinement }`。`characterRef` leftover ExactRef `"character"`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 TONE/SPAWN 原样码（含 `SUBAGENT_BUDGET_INVALID`）。本切片不发 `SUBAGENT_JOIN_INVALID` / `SUBAGENT_CHARACTER_INVALID` / `SUBAGENT_TONE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-051`。001-TONE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / Date / leftover 钉 hopCount / leftover 钉 digest / leftover 钉 modelResolution / leftover 钉 toolAllowlist / leftover 钉 skillRefs / wrapping CHAR leftover-pin refinement / 独立 `{ characterRef }` / 整包喂 TONE / 缺 characterRef 退回 TONE / 调用 CHAR/SPAWN/LINK/BUDGET / dual-required / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 

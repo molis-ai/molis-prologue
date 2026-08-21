@@ -22,7 +22,7 @@
 
 `WO-ITEM-17-001-SPAWN` 只证明 spawn 必填五键信封。必须调用 LINK / BUDGET。不 persist。不发明 kind/codec/tag。不得把 001 整页标 ready。fixture `FX-ITEM-17-023`。
 
-`WO-ITEM-17-001-CHAR` 已验收 spawn characterRef 信封：闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键。不得把 `characterRef` 喂给 SPAWN。SPAWN 合法五键缺 `characterRef` 为 `SUBAGENT_ASSIGNMENT_INVALID`。本刀合法六键对 SPAWN 非法。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-024`。
+`WO-ITEM-17-001-CHAR` 已验收 spawn characterRef 信封：闭集 SPAWN 五键 + `characterRef`。必须抽出 SPAWN 五键。不得把 `characterRef` 喂给 SPAWN。SPAWN 合法五键缺 `characterRef` 为 `SUBAGENT_ASSIGNMENT_INVALID`。本刀合法六键对 SPAWN 非法。`characterRef` leftover 钉 ExactRef `"character"`。`modelResolution` extra。`refinement` extra 仍为本刀 extra。JOIN 抽出 TONE，不是 wrapping CHAR leftover-pin refinement。不解 persist / tag。不调用 LINK / BUDGET。不发明 `SUBAGENT_CHARACTER_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-024`。
 
 `WO-ITEM-17-001-RESULT` 已验收 result envelope 核心信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome }`。必须抽出 `{ outcome }` 调用 001-F。不得把 refs / schemaVersion 喂给 001-F。001-F 合法 `{ outcome }` 对本刀非法。本刀合法四键对 001-F 非法。`schemaVersion` leftover 钉数字 `1`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`assignmentRef` leftover 钉 ExactRef `"task-assignment"`。`evidenceRefs` / `resourceRefs` / `usage` extra。不解 persist / tag / 数组界。不调用 SPAWN / CHAR / LINK / BUDGET。不发明 `SUBAGENT_RESULT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-025`。
 
@@ -30,7 +30,9 @@
 
 `WO-ITEM-17-001-HANDLE` 已验收 Subagent handle 核心信封：闭集 `{ childRef, childSessionRef, assignmentRef, state, replayed }`。三枚 ExactRef leftover。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。COMMIT 合法三键对本刀非法。本刀合法五键对 COMMIT 非法。不解 persist / tag / 转移表。不调用 COMMIT / RESULT / SPAWN / CHAR。不发明 `SUBAGENT_HANDLE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-027`。
 
-`WO-ITEM-17-001-TONE` 已验收 spawn refinement 信封：闭集 SPAWN 五键 + `refinement`。必须抽出 SPAWN 五键。`refinement` leftover 钉字面 `off|on`。`characterRef` / `modelResolution` extra。SPAWN 合法五键对本刀非法。本刀合法六键对 SPAWN 非法。CHAR 合法六键对本刀非法。本刀合法六键对 CHAR 非法。缺 `refinement` 不得退回 SPAWN。不解 persist / tag / 016 编排。不调用 CHAR / LINK / BUDGET。不发明 `SUBAGENT_TONE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-028`。
+`WO-ITEM-17-001-TONE` 已验收 spawn refinement 信封：闭集 SPAWN 五键 + `refinement`。必须抽出 SPAWN 五键。`refinement` leftover 钉字面 `off|on`。`characterRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。`modelResolution` extra。SPAWN 合法五键对本刀非法。本刀合法六键对 SPAWN 非法。CHAR 合法六键对本刀非法。本刀合法六键对 CHAR 非法。缺 `refinement` 不得退回 SPAWN。不解 persist / tag / 016 编排。不调用 CHAR / LINK / BUDGET。不发明 `SUBAGENT_TONE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-028`。
+
+`WO-ITEM-17-001-JOIN` 冻结 spawn TONE+characterRef 信封：闭集 TONE 六键 + `characterRef`。必须抽出 TONE 六键调用 `validateSubagentSpawnToneV1`。不得把 `characterRef` 喂给 TONE。TONE 合法六键缺 `characterRef` 为 `SUBAGENT_ASSIGNMENT_INVALID`。本刀合法七键对 TONE 非法。CHAR 合法六键对本刀非法。SPAWN 合法五键对本刀非法。`characterRef` leftover 钉 ExactRef `"character"`。CHAR 已 leftover 钉 SPAWN+characterRef 兄弟信封；JOIN 是 TONE 六键 + characterRef。`modelResolution` / `toolAllowlist` extra。缺 `characterRef` 不得退回 TONE。不解 persist / leftover 钉 modelResolution / leftover 钉 toolAllowlist。不调用 CHAR / SPAWN / LINK / BUDGET / kernel `validateExactRef`。不发明 `SUBAGENT_JOIN_INVALID` / `SUBAGENT_CHARACTER_INVALID` / `SUBAGENT_TONE_INVALID`。禁止 wrapping CHAR leftover-pin refinement。禁止 dual-required。不得 leftover 钉 hopCount / digest / Date / persist。不得把 001 整页标 ready。fixture `FX-ITEM-17-051`。
 
 `WO-ITEM-17-001-SNAP` 已验收 Subagent snapshot 核心信封：闭集 `{ schemaVersion, ref, revision, state, childSessionRef, childOperationRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` leftover 钉九字面。`parentLink` leftover 已由 001-TIE 领取。`budget` extra。HANDLE 合法五键对本刀非法。本刀合法六键对 HANDLE 非法。不解 persist / tag / 转移表。不调用 HANDLE / LINK / BUDGET / SPAWN。不发明 `SUBAGENT_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-029`。
 
