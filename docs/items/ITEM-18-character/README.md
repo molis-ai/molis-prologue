@@ -29,6 +29,7 @@
 | 1SNAP | [WO-ITEM-18-001-SNAP](./work-orders/WO-ITEM-18-001-SNAP.md) | `ready` | `done` |
 | 1BIND | [WO-ITEM-18-001-BIND](./work-orders/WO-ITEM-18-001-BIND.md) | `ready` | `done` |
 | 1TIME | [WO-ITEM-18-001-TIME](./work-orders/WO-ITEM-18-001-TIME.md) | `ready` | `done` |
+| 1STAMP | [WO-ITEM-18-001-STAMP](./work-orders/WO-ITEM-18-001-STAMP.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-18-002](./work-orders/WO-ITEM-18-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-18-003](./work-orders/WO-ITEM-18-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-18-003-A](./work-orders/WO-ITEM-18-003-A.md) | `ready` | `done` |
@@ -81,6 +82,8 @@
 `WO-ITEM-18-001-BIND` 已 `ready / done / accepted`：Domain `validateCharacterSnapshotBindV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs }`。必须抽出 SNAP 五键。三数组 leftover 钉 dense `0..128` ExactRef `"skill"` / `"tool"` / `"mcp-server"`。空数组合法。不发明 unique。`integrityFingerprint` / `createdAt` extra。不解 persist / digest / Date。不发明 `CHARACTER_SNAPSHOT_INVALID` / `CHARACTER_BIND_INVALID`。SNAP 合法五键对本刀非法。缺三数组不得退回 SNAP。focused 14/14，SNAP 回归 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-030` / `CTR-ITEM-18-036`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-18-001-TIME` 已 `ready / done / accepted`：Domain `validateCharacterSnapshotTimeV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt }`。必须抽出 BIND 八键。`createdAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`updatedAt` / `integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_TIME_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。BIND 合法八键对本刀非法。缺 `createdAt` 不得退回 BIND。focused 12/12，BIND 回归 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-031` / `CTR-ITEM-18-037`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-18-001-STAMP` 已 `ready / ready`：Domain `validateCharacterSnapshotStampV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt }`。必须抽出 TIME 九键。`updatedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_STAMP_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。TIME 合法九键对本刀非法。缺 `updatedAt` 不得退回 TIME。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-18-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 6/6，001-OWNER 回归 6/6。不解析 binding 存在性。不得把 003 整页标 ready。
 

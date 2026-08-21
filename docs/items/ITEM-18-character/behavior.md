@@ -42,6 +42,8 @@
 
 `WO-ITEM-18-001-TIME` 已验收 CharacterSnapshot createdAt 信封：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt }`。必须抽出 BIND 八键。`createdAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`updatedAt` extra。BIND 合法八键对本刀非法。缺 `createdAt` 不得退回 BIND。不解 persist / digest / Date。不发明 `CHARACTER_TIME_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-18-031`。
 
+`WO-ITEM-18-001-STAMP` 领取 CharacterSnapshot updatedAt 信封：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt }`。必须抽出 TIME 九键。`updatedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`integrityFingerprint` extra。TIME 合法九键对本刀非法。缺 `updatedAt` 不得退回 TIME。不解 persist / digest / Date。不发明 `CHARACTER_STAMP_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-18-032`。
+
 `WO-ITEM-18-003-G` 只证明 replaceBindings persist-intent 可 durable：Store 读 current → 001-BINDING → CAS。missing 目标写 0。不 live resolve。不得把 003 整页标 ready。fixture `FX-ITEM-18-026`。
 
 `WO-ITEM-18-008-A` 只证明 catalog install persist-intent：注入 catalog 条目，复验 digest/license/latest 后必须调用 001-OWNER `create`。不写 Host。不读 catalog Port。不计算 SHA。不得把 001 / 003 / 008 整页标 ready。fixture `FX-ITEM-18-027`。
