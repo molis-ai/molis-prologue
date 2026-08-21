@@ -359,6 +359,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-032`。001-QUOTA 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / 独立 `{ pendingRef }` / 整包喂 QUOTA / 缺 pendingRef 退回 QUOTA / 抽出 TIE/SNAP/BUDGET/HANDLE / leftover 钉 digest / leftover 钉 eventCursor / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-039 Subagent snapshot eventCursor 信封 domain（001-CURSOR）
+
+`WO-ITEM-17-001-CURSOR` 冻结 `validateSubagentSnapshotCursorV1`：闭集 HOLD 九键 + `eventCursor`。必须抽出 HOLD 九键。`eventCursor` leftover 钉 identity。`reservedUsage` extra。不解 persist / tag / digest。不调用 QUOTA / TIE / SNAP / BUDGET / HANDLE / SPAWN。不发明 `SUBAGENT_CURSOR_INVALID`。HOLD 合法九键对本刀非法。缺 `eventCursor` 不得退回 HOLD。
+
+- **Surface：** `packages/sdk/src/subagent/domain/snapshot-cursor.ts#validateSubagentSnapshotCursorV1`。无 public export。
+- **输入 / 输出：** closed 十键 → frozen HOLD 九键 + `eventCursor`。前九键为 HOLD frozen 成功值。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 HOLD 原样码（含 `SUBAGENT_BUDGET_INVALID`）。本切片不发 `SUBAGENT_CURSOR_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-033`。001-HOLD 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / 独立 `{ eventCursor }` / 整包喂 HOLD / 缺 eventCursor 退回 HOLD / 抽出 QUOTA/TIE/SNAP/BUDGET/HANDLE / leftover 钉 digest / leftover 钉 reservedUsage / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -469,8 +479,8 @@ interface SubagentSnapshot {
   effectiveCapabilityFingerprint: string;
   budget: SubagentBudget; // leftover 钉 nested SubagentBudget 四键；snapshot budget 信封 P0 Domain validateSubagentSnapshotQuotaV1：闭集恰好 TIE 七键 + budget。必须抽出 TIE 七键。必须抽出 nested budget 调用 BUDGET。禁止独立 { budget }。禁止抽出 SNAP/LINK/HANDLE/SPAWN。缺 budget 不得退回 TIE
   reservedUsage: UsageSummary;
-  eventCursor?: string;
-  pendingRef?: ExactRef<"pending">; // leftover 钉闭集 { kind, id, revision }；kind==="pending"；snapshot pendingRef 信封 P0 Domain validateSubagentSnapshotHoldV1：闭集恰好 QUOTA 八键 + pendingRef。必须抽出 QUOTA 八键。禁止独立 { pendingRef }。禁止抽出 TIE/SNAP/BUDGET。缺 pendingRef 不得退回 QUOTA。禁止 leftover 钉 eventCursor
+  eventCursor?: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。snapshot eventCursor 信封 P0 Domain validateSubagentSnapshotCursorV1：闭集恰好 HOLD 九键 + eventCursor。必须抽出 HOLD 九键。禁止独立 { eventCursor }。禁止抽出 QUOTA/TIE/SNAP/BUDGET。缺 eventCursor 不得退回 HOLD。禁止 leftover 钉 fingerprint digest
+  pendingRef?: ExactRef<"pending">; // leftover 钉闭集 { kind, id, revision }；kind==="pending"；snapshot pendingRef 信封 P0 Domain validateSubagentSnapshotHoldV1：闭集恰好 QUOTA 八键 + pendingRef。必须抽出 QUOTA 八键。禁止独立 { pendingRef }。禁止抽出 TIE/SNAP/BUDGET。缺 pendingRef 不得退回 QUOTA。eventCursor leftover 已由 001-CURSOR 领取
 }
 interface SubagentHandle {
   childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"；handle 核心信封 P0 Domain validateSubagentHandleCoreV1：闭集恰好 { childRef, childSessionRef, assignmentRef, state, replayed }。禁止抽出 COMMIT。禁止独立 { childRef }
