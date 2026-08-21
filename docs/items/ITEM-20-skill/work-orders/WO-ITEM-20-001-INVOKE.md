@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-INVOKE` / `CTR-ITEM-20-057` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + 001-B 8/8；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillInvocationHandleCoreV1`。**不覆盖** persist / childRef / resultRef / hashes / timeout / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-B` / `WO-ITEM-20-001-PATCH` `done/accepted`。本刀必须调用 001-B。不得把 refs / `state` / `replayed` 喂给 001-B。**禁止**调用 001-H / PATCH / TURN / BLOB / REWRITE / INTENT / RUN / kernel `validateExactRef` |
@@ -156,10 +157,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 001-B；抽出 `{ kind: mode }`，不整包喂；不 persist / digest / Date；不发明 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `prologue.skill.input.v1`；缺 mode 不得退回 001-B；不调用 001-H / PATCH / TURN / kernel `validateExactRef`；不钉 childRef / resultRef / hashes / timeoutMs
-- [ ] legal-min 合法；extra child/result/root；missing-mode / missing-replayed / wrong-kind / unknown-state 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 001-B / PATCH / TURN / 001-H 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 001-B；抽出 `{ kind: mode }`，不整包喂；不 persist / digest / Date；不发明 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `prologue.skill.input.v1`；缺 mode 不得退回 001-B；不调用 001-H / PATCH / TURN / kernel `validateExactRef`；不钉 childRef / resultRef / hashes / timeoutMs
+- [x] legal-min 合法；extra child/result/root；missing-mode / missing-replayed / wrong-kind / unknown-state 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 001-B / PATCH / TURN / 001-H 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -167,7 +168,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 16-001 / 17-001 / 15-001 页首为 ready。
+页首已 `ready / done`。001 整页保持 blocked。

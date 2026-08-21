@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-055",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false
+      },
+      "expected": {
+        "status": "ok",
+        "invocationId": "inv.1",
+        "operationId": "op.1",
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false
+      }
+    },
+    {
+      "id": "extra-child",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "childRef": { "kind": "subagent-run", "id": "child.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-result",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "resultRef": { "kind": "result-resource", "id": "res.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-mode",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "replayed": false
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-replayed",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "invocationRef": { "kind": "skill", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "unknown-state",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "accepted",
+        "mode": "INLINE",
+        "replayed": false
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}
