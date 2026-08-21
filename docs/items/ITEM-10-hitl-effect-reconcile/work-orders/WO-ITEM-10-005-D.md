@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-005` 切片 `10-005-D` / `CTR-ITEM-10-059` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + 005-C 5/5；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validatePendingResponseReceiptCoreV1`。**不覆盖** facade / Clock / persist / fingerprint / 10-005 整页 |
 | 已完成前置 | `WO-ITEM-10-005-C` `done/accepted`。本刀 **禁止** 调用 001 decoder / 004-D persist / 005-A projector / 005-C recovery。**必须**调用 ITEM-06 `validateExactRef` |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 `validateExactRef`；不 persist / digest / Date / facade；不发明 `PENDING_RECEIPT_INVALID`；不泄漏 `ADMIN_INPUT_INVALID`；不调用 001 / 004-D / 005-A / 005-C 产品；`responseRevision=1` 合法
-- [ ] legal-min 合法；extra hash/time/root；missing-outcome / missing-operation / wrong-kind / unknown-outcome 为 `PENDING_INVALID`
-- [ ] 不改 001 / 004-D / 005-A / 005-C 产品；10-005 / 10-004 / 10-002 / 15-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 `validateExactRef`；不 persist / digest / Date / facade；不发明 `PENDING_RECEIPT_INVALID`；不泄漏 `ADMIN_INPUT_INVALID`；不调用 001 / 004-D / 005-A / 005-C 产品；`responseRevision=1` 合法
+- [x] legal-min 合法；extra hash/time/root；missing-outcome / missing-operation / wrong-kind / unknown-outcome 为 `PENDING_INVALID`
+- [x] 不改 001 / 004-D / 005-A / 005-C 产品；10-005 / 10-004 / 10-002 / 15-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -156,7 +157,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 10-005 / 10-004 / 10-002 / 15-001 页首为 ready。
+页首已 `ready / done`。10-005 整页保持 blocked。
