@@ -293,8 +293,8 @@ interface SkillUpdateInput {
   skillRef: ExactRef<"skill">; // leftover 钉闭集 { kind, id, revision }；kind==="skill"；update meta 信封 P0 Domain validateSkillUpdateMetaV1：闭集恰好 { skillRef, expectedRevision, provenance, licenseId, idempotencyKey }。不得调用 META（无 origin）
   expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0
   manifest: SkillManifest; // update pack 信封 P0 Domain validateSkillUpdatePackV1：闭集恰好 { skillRef, expectedRevision, provenance, licenseId, idempotencyKey, manifest }。必须抽出 UPDATE 五键调用 validateSkillUpdateMetaV1，抽出 HEAD 七键调用 validateSkillManifestHeadV1，不得把 manifest 喂给 UPDATE，不得把 UPDATE 五键喂给 HEAD。不得调用 META / PACK
-  content?: SafeInlineText; // 001-REWRITE extra；禁止缺省退回 REWRITE
-  contentRef?: ResultResourceRef; // 001-REWRITE extra；禁止缺省退回 REWRITE
+  content?: SafeInlineText; // 001-REWRITE extra；001-PATCH extra；禁止 leftover 钉 SafeInlineText identity；禁止 dual-required content + contentRef；禁止缺省退回 REWRITE
+  contentRef?: ResultResourceRef; // leftover 钉闭集 { kind, id, revision }；kind==="result-resource"；update pack blob 信封 P0 Domain validateSkillUpdatePackBlobV1：闭集恰好 REWRITE 六键 + contentRef。必须抽出 REWRITE 六键调用 validateSkillUpdatePackV1，不得把 contentRef 喂给 REWRITE。禁止独立 { contentRef }。缺 contentRef 不得退回 REWRITE。content extra，禁止 dual-required
   provenance: string; // leftover 钉 identity UTF-8 1..256
   licenseId: string; // leftover 钉 identity UTF-8 1..256
   idempotencyKey: string; // leftover 钉 identity UTF-8 1..256
@@ -923,3 +923,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 PACK 原样码。本切片不发 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID` / `SKILL_PACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-053`。001-PACK 回归。不要冻 001 整页。
 - **版本：** `1`。persist / leftover 钉 `content` identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 hashes / dual-required `content`+`contentRef` / 独立 `{ contentRef }` / 整包喂 PACK / 缺 contentRef 退回 PACK / 调用 INLINE/META/HEAD / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-056 Skill update pack blob 信封 domain（001-PATCH）
+
+`WO-ITEM-20-001-PATCH` 冻结 `validateSkillUpdatePackBlobV1`：闭集 REWRITE 六键 + `contentRef`。必须抽出 REWRITE 六键调用 `validateSkillUpdatePackV1`。`contentRef` leftover 钉 ExactRef `"result-resource"`。`content` extra，禁止 dual-required。不解 persist / timeout 数值界 / secrets 数组 / hashes。不调用 PACK / BLOB / META / HEAD / INLINE。不发明 `SKILL_PATCH_INVALID` / `SKILL_REWRITE_INVALID` / `prologue.skill.input.v1`。缺 `contentRef` 不得退回 REWRITE。
+
+- **Surface：** `packages/sdk/src/skill/domain/update-pack-blob.ts#validateSkillUpdatePackBlobV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen `{ skillRef, expectedRevision, provenance, licenseId, idempotencyKey, manifest, contentRef }`。前六键为 REWRITE frozen 成功值。`contentRef` leftover ExactRef `"result-resource"`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 REWRITE 原样码。本切片不发 `SKILL_PATCH_INVALID` / `SKILL_REWRITE_INVALID` / `SKILL_UPDATE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-054`。001-REWRITE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / leftover 钉 `content` identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 hashes / dual-required `content`+`contentRef` / 独立 `{ contentRef }` / 整包喂 REWRITE / 缺 contentRef 退回 REWRITE / 调用 PACK/BLOB/META/HEAD/INLINE / `prologue.skill.input.v1` / 标 001 ready 为 breaking。

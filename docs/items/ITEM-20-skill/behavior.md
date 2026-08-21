@@ -88,6 +88,8 @@ SkillIntent 状态为 prepared → accepted | expired | rejected；accepted 后�
 
 `WO-ITEM-20-001-BLOB` 已验收 Skill register pack blob 信封：闭集 PACK 五键 + `contentRef`。必须抽出 PACK 五键。不得把 `contentRef` 喂给 PACK。PACK 合法五键缺 `contentRef` 为 `SKILL_INVALID_MANIFEST`。本刀合法六键对 PACK 非法。`contentRef` leftover 钉 ExactRef `"result-resource"`。`content` extra，禁止 dual-required。不解 persist / timeout 数值界 / secrets 数组 / hashes。不调用 INLINE / META / HEAD。不发明 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-053`。
 
+`WO-ITEM-20-001-PATCH` 只证明 Skill update pack blob 信封：闭集 REWRITE 六键 + `contentRef`。必须抽出 REWRITE 六键。不得把 `contentRef` 喂给 REWRITE。REWRITE 合法六键缺 `contentRef` 为 `SKILL_INVALID_MANIFEST`。本刀合法七键对 REWRITE 非法。`contentRef` leftover 钉 ExactRef `"result-resource"`。`content` extra，禁止 dual-required。不解 persist / timeout 数值界 / secrets 数组 / hashes。不调用 PACK / BLOB / META / HEAD / INLINE。不发明 `SKILL_PATCH_INVALID` / `SKILL_REWRITE_INVALID` / `prologue.skill.input.v1`。不得把 001 整页标 ready。fixture `FX-ITEM-20-054`。
+
 ### BEH-ITEM-20-001 — happy path
 
 Given 一个通过 discovery 得到的有效 Skill manifest
