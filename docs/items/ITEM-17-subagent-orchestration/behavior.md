@@ -70,6 +70,8 @@
 
 `WO-ITEM-17-001-RESOURCES` 已验收 result envelope resourceRefs 信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs }`。必须抽出 EVIDENCE 五键。`resourceRefs` leftover 钉 dense `0..64` ExactRef `"result-resource"`。空数组合法。不发明 unique。`summary` extra。EVIDENCE 合法五键对本刀非法。缺 `resourceRefs` 不得退回 EVIDENCE。不解 persist / digest / Date。不发明 `SUBAGENT_RESOURCES_INVALID` / `SUBAGENT_EVIDENCE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-047`。
 
+`WO-ITEM-17-001-SUMMARY` 领取 result envelope summary 信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary }`。必须抽出 RESOURCES 六键。`summary` leftover 钉 identity UTF-8 `0..8192`。空串合法。不解 Date。不做 redaction。`usage` extra。RESOURCES 合法六键对本刀非法。缺 `summary` 不得退回 RESOURCES。不解 persist / digest。不发明 `SUBAGENT_SUMMARY_INVALID` / `SUBAGENT_RESOURCES_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-048`。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。

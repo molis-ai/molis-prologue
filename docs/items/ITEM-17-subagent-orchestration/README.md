@@ -50,6 +50,7 @@
 | 1WAIT | [WO-ITEM-17-001-WAIT](./work-orders/WO-ITEM-17-001-WAIT.md) | `ready` | `done` |
 | 1EVIDENCE | [WO-ITEM-17-001-EVIDENCE](./work-orders/WO-ITEM-17-001-EVIDENCE.md) | `ready` | `done` |
 | 1RESOURCES | [WO-ITEM-17-001-RESOURCES](./work-orders/WO-ITEM-17-001-RESOURCES.md) | `ready` | `done` |
+| 1SUMMARY | [WO-ITEM-17-001-SUMMARY](./work-orders/WO-ITEM-17-001-SUMMARY.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -140,3 +141,5 @@
 `WO-ITEM-17-001-EVIDENCE` 已 `ready / done / accepted`：Domain `validateSubagentResultEnvelopeEvidenceV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs }`。必须抽出 RESULT 四键。`evidenceRefs` leftover 钉 dense `0..64` ExactRef `"evidence"`。空数组合法。不发明 unique。`resourceRefs` / `usage` extra。不解 persist / digest。不发明 `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID`。RESULT 合法四键对本刀非法。缺 `evidenceRefs` 不得退回 RESULT。focused 13/13，RESULT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-046` / `CTR-ITEM-17-052`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
 
 `WO-ITEM-17-001-RESOURCES` 已 `ready / done / accepted`：Domain `validateSubagentResultEnvelopeResourcesV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs }`。必须抽出 EVIDENCE 五键。`resourceRefs` leftover 钉 dense `0..64` ExactRef `"result-resource"`。空数组合法。不发明 unique。`summary` / `usage` extra。不解 persist / digest。不发明 `SUBAGENT_RESOURCES_INVALID` / `SUBAGENT_EVIDENCE_INVALID`。EVIDENCE 合法五键对本刀非法。缺 `resourceRefs` 不得退回 EVIDENCE。focused 13/13，EVIDENCE 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-047` / `CTR-ITEM-17-053`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 标 ready。
+
+`WO-ITEM-17-001-SUMMARY` 已 `ready / ready`：Domain `validateSubagentResultEnvelopeSummaryV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary }`。必须抽出 RESOURCES 六键。`summary` leftover 钉 identity UTF-8 `0..8192`。空串合法。不解 Date。不做 redaction。`usage` extra。不解 persist / digest。不发明 `SUBAGENT_SUMMARY_INVALID` / `SUBAGENT_RESOURCES_INVALID`。RESOURCES 合法六键对本刀非法。缺 `summary` 不得退回 RESOURCES。不得把 001 整页或 09-001 / 20-001 / 16-001 / 19-001 标 ready。

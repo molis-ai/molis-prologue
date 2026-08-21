@@ -509,6 +509,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-047`。EVIDENCE 回归。不要冻 001 整页。
 - **版本：** `1`。unique / persist / leftover 钉 digest / leftover 钉 summary / 独立 `{ resourceRefs }` / 整包喂 EVIDENCE / 缺 resourceRefs 退回 EVIDENCE / 抽出 RESULT / 标 001 ready 为 breaking。
 
+## CTR-ITEM-17-054 Subagent result envelope summary 信封 domain（001-SUMMARY）
+
+`WO-ITEM-17-001-SUMMARY` 冻结 `validateSubagentResultEnvelopeSummaryV1`：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary }`。必须抽出 RESOURCES 六键。`summary` leftover 钉 identity UTF-8 `0..8192`。空串合法。不解 Date。不做 redaction。`usage` extra。不解 persist / digest。不发明 `SUBAGENT_SUMMARY_INVALID` / `SUBAGENT_RESOURCES_INVALID`。RESOURCES 合法六键对本刀非法。缺 `summary` 不得退回 RESOURCES。
+
+- **Surface：** `packages/sdk/src/subagent/domain/result-envelope-summary.ts#validateSubagentResultEnvelopeSummaryV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary }`。前六键为 RESOURCES frozen 成功值。`summary` leftover identity UTF-8 `0..8192`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_SUMMARY_INVALID` / `SUBAGENT_RESOURCES_INVALID` / `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID` / `ADMIN_INPUT_INVALID`。RESOURCES 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-17-048`。RESOURCES 回归。不要冻 001 整页。
+- **版本：** `1`。usage / persist / leftover 钉 digest / leftover 钉 redaction / 独立 `{ summary }` / 整包喂 RESOURCES / 缺 summary 退回 RESOURCES / 抽出 EVIDENCE / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
