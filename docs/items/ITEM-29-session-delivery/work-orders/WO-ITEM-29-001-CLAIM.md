@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliverySnapshotClaimV1`。**不覆盖** hop 派生 / fingerprint / persist / Date 比较 / TERM 抽出 / REPLY / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-ATTEMPT` `done/accepted`。本刀必须调用 ATTEMPT。不得把 `terminalReceiptRef` 喂给 ATTEMPT。**禁止**调用 TERM / REPLY / SPAN / SEAL / SNAPSHOT / ENVELOPE / APPLY / CAS / LINK / PARENT |
-| 直接后继 | leftover hop 派生 / fingerprint digest / persist / context / responseRef 仍开。001 整页仍 blocked。不得把 29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A / 17-001 / 16-001 标 ready |
+| 直接后继 | leftover snapshot CLAIM+responseRef 信封已由 [`WO-ITEM-29-001-ACK`](./WO-ITEM-29-001-ACK.md) 领取。leftover hop 派生 / fingerprint digest / persist / context 仍开。001 整页仍 blocked。不得把 29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A / 17-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` 001-ATTEMPT + ExactRef leftover；vendor copy=`0` |
 
 ## 0. Blockers

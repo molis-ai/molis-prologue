@@ -86,8 +86,8 @@ export interface DeliverySnapshot {
   readonly state: DeliveryState; // leftover 钉 queued|dispatching|delivered|accepted|rejected|responded|expired|cancelled|reconciliation_required；未知字面 DELIVERY_INVALID。不另建 classifyDeliveryStateV1
   readonly revision: number; // leftover 钉整数 1..2147483647 非 -0
   readonly dispatchAttempt: number; // leftover 钉整数 0..2147483647 非 -0（0 合法）；timed snapshot dispatchAttempt 信封 P0 Domain validateDeliverySnapshotAttemptV1：闭集恰好 { envelope, state, revision, dispatchAttempt }。必须抽出 SPAN 三键调用 validateDeliverySnapshotTimedV1，不得把 dispatchAttempt 喂给 SPAN。禁止独立 { dispatchAttempt }。禁止抽出 TERM/REPLY。缺 dispatchAttempt 不得退回 SPAN。terminalReceiptRef leftover 已由 001-CLAIM 领取。responseRef extra
-  readonly terminalReceiptRef?: ExactRef<"delivery-receipt">; // leftover 钉三键 kind==="delivery-receipt"；timed snapshot terminalReceiptRef 信封 P0 Domain validateDeliverySnapshotTerminalV1：闭集恰好 { envelope, state, revision, terminalReceiptRef }。必须抽出 SPAN 三键调用 validateDeliverySnapshotTimedV1，不得把 terminalReceiptRef 喂给 SPAN。禁止独立 { terminalReceiptRef }。禁止缺 terminalReceiptRef 缺省退回 SPAN。dispatchAttempt / responseRef extra。ATTEMPT+terminal 信封 P0 Domain validateDeliverySnapshotClaimV1：闭集恰好 ATTEMPT 四键 + terminalReceiptRef。必须抽出 ATTEMPT 四键。禁止独立 { terminalReceiptRef }。禁止抽出 TERM/REPLY/SPAN。缺 terminalReceiptRef 不得退回 ATTEMPT。禁止 leftover 钉 hopCount / responseRef
-  readonly responseRef?: ExactRef<"delivery">; // leftover 钉三键 kind==="delivery"；timed snapshot responseRef 信封 P0 Domain validateDeliverySnapshotReplyV1：闭集恰好 { envelope, state, revision, terminalReceiptRef, responseRef }。必须抽出 TERM 四键调用 validateDeliverySnapshotTerminalV1，不得把 responseRef 喂给 TERM。禁止独立 { responseRef }。禁止缺 responseRef 缺省退回 TERM。dispatchAttempt extra
+  readonly terminalReceiptRef?: ExactRef<"delivery-receipt">; // leftover 钉三键 kind==="delivery-receipt"；timed snapshot terminalReceiptRef 信封 P0 Domain validateDeliverySnapshotTerminalV1：闭集恰好 { envelope, state, revision, terminalReceiptRef }。必须抽出 SPAN 三键调用 validateDeliverySnapshotTimedV1，不得把 terminalReceiptRef 喂给 SPAN。禁止独立 { terminalReceiptRef }。禁止缺 terminalReceiptRef 缺省退回 SPAN。dispatchAttempt extra。responseRef leftover 已由 001-ACK 领取。ATTEMPT+terminal 信封 P0 Domain validateDeliverySnapshotClaimV1：闭集恰好 ATTEMPT 四键 + terminalReceiptRef。必须抽出 ATTEMPT 四键。禁止独立 { terminalReceiptRef }。禁止抽出 TERM/REPLY/SPAN。缺 terminalReceiptRef 不得退回 ATTEMPT。禁止 leftover 钉 hopCount
+  readonly responseRef?: ExactRef<"delivery">; // leftover 钉三键 kind==="delivery"；timed snapshot responseRef 信封 P0 Domain validateDeliverySnapshotReplyV1：闭集恰好 { envelope, state, revision, terminalReceiptRef, responseRef }。必须抽出 TERM 四键调用 validateDeliverySnapshotTerminalV1，不得把 responseRef 喂给 TERM。禁止独立 { responseRef }。禁止缺 responseRef 缺省退回 TERM。dispatchAttempt extra。CLAIM+response 信封 P0 Domain validateDeliverySnapshotAckV1：闭集恰好 CLAIM 五键 + responseRef。必须抽出 CLAIM 五键。禁止独立 { responseRef }。禁止抽出 REPLY/TERM/ATTEMPT。缺 responseRef 不得退回 CLAIM。禁止 leftover 钉 hopCount
 }
 
 export interface DeliveryMutationReceipt {
@@ -488,13 +488,23 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 ## CTR-ITEM-29-032 Delivery timed snapshot ATTEMPT+terminalReceiptRef 信封 domain（001-CLAIM）
 
-`WO-ITEM-29-001-CLAIM` 冻结 `validateDeliverySnapshotClaimV1`：闭集 ATTEMPT 四键 + `terminalReceiptRef`。必须抽出 ATTEMPT 四键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`responseRef` extra。不解 Date / hop / persist。不调用 TERM / REPLY / SPAN / SEAL / SNAPSHOT。不发明 `DELIVERY_CLAIM_INVALID`。ATTEMPT 合法四键对本刀非法。缺 `terminalReceiptRef` 不得退回 ATTEMPT。
+`WO-ITEM-29-001-CLAIM` 冻结 `validateDeliverySnapshotClaimV1`：闭集 ATTEMPT 四键 + `terminalReceiptRef`。必须抽出 ATTEMPT 四键。`terminalReceiptRef` leftover 钉 ExactRef `"delivery-receipt"`。`responseRef` leftover 已由 001-ACK 领取。不解 Date / hop / persist。不调用 TERM / REPLY / SPAN / SEAL / SNAPSHOT。不发明 `DELIVERY_CLAIM_INVALID`。ATTEMPT 合法四键对本刀非法。缺 `terminalReceiptRef` 不得退回 ATTEMPT。
 
 - **Surface：** `packages/sdk/src/delivery/domain/snapshot-claim.ts#validateDeliverySnapshotClaimV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen ATTEMPT 四键 + `terminalReceiptRef`。前四键为 ATTEMPT frozen 成功值。
 - **稳定错误：** `DELIVERY_INVALID` 及 ATTEMPT 原样码。本切片不发 `DELIVERY_CLAIM_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-032`。001-ATTEMPT 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / Date / leftover 钉 hopCount / leftover 钉 responseRef / 独立 `{ terminalReceiptRef }` / 整包喂 ATTEMPT / 缺 terminalReceiptRef 退回 ATTEMPT / 抽出 TERM/REPLY/SPAN / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-033 Delivery timed snapshot CLAIM+responseRef 信封 domain（001-ACK）
+
+`WO-ITEM-29-001-ACK` 冻结 `validateDeliverySnapshotAckV1`：闭集 CLAIM 五键 + `responseRef`。必须抽出 CLAIM 五键。`responseRef` leftover 钉 ExactRef `"delivery"`。不解 Date / hop / persist。不调用 REPLY / TERM / ATTEMPT / SPAN / SEAL / SNAPSHOT。不发明 `DELIVERY_ACK_INVALID`。CLAIM 合法五键对本刀非法。缺 `responseRef` 不得退回 CLAIM。
+
+- **Surface：** `packages/sdk/src/delivery/domain/snapshot-ack.ts#validateDeliverySnapshotAckV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen CLAIM 五键 + `responseRef`。前五键为 CLAIM frozen 成功值。
+- **稳定错误：** `DELIVERY_INVALID` 及 CLAIM 原样码。本切片不发 `DELIVERY_ACK_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-033`。001-CLAIM 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / Date / leftover 钉 hopCount / 独立 `{ responseRef }` / 整包喂 CLAIM / 缺 responseRef 退回 CLAIM / 抽出 REPLY/TERM/ATTEMPT / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 
