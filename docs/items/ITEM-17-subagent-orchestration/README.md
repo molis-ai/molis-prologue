@@ -46,6 +46,7 @@
 | 1INTERVENE | [WO-ITEM-17-001-INTERVENE](./work-orders/WO-ITEM-17-001-INTERVENE.md) | `ready` | `done` |
 | 1RECEIPT | [WO-ITEM-17-001-RECEIPT](./work-orders/WO-ITEM-17-001-RECEIPT.md) | `ready` | `done` |
 | 1INTENT | [WO-ITEM-17-001-INTENT](./work-orders/WO-ITEM-17-001-INTENT.md) | `ready` | `done` |
+| 1FORK | [WO-ITEM-17-001-FORK](./work-orders/WO-ITEM-17-001-FORK.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -128,3 +129,5 @@
 `WO-ITEM-17-001-RECEIPT` 已 `ready / done / accepted`：Domain `validateInterventionReceiptCoreV1`。闭集 `{ ref, intentRef, childRef, revision, state, replayed }`。`ref` leftover 钉 ExactRef `"intervention-receipt"`。`intentRef` leftover 钉 ExactRef `"intervention-intent"`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。不解 persist / tag / digest / Date / action 联合。不调用 INTERVENE / CONTROL / SHIFT / HANDLE。不发明 `SUBAGENT_RECEIPT_INVALID`。INTERVENE 合法四键对本刀非法。focused 13/13，001-INTERVENE 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-042` / `CTR-ITEM-17-048`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
 
 `WO-ITEM-17-001-INTENT` 已 `ready / done / accepted`：Domain `validateInterventionIntentCoreV1`。闭集 `{ ref, childRef, expectedRevision, anchorEventRef, permissionImpact, expiresAt }`。必须抽出 `{ permissionImpact }` 调用 001-D。`ref` leftover 钉 ExactRef `"intervention-intent"`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`anchorEventRef` leftover 钉 ExactRef `"event"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`expiresAt` leftover 钉 identity。`actionFingerprint` extra。不解 persist / tag / digest / Date / action 联合。不调用 INTERVENE / RECEIPT / CONTROL。不发明 `SUBAGENT_INTENT_INVALID`。001-D 合法 `{ permissionImpact }` 对本刀非法。focused 13/13，001-D 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-043` / `CTR-ITEM-17-049`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
+
+`WO-ITEM-17-001-FORK` 已 `ready / ready`：Domain `validateSessionForkCommandCoreV1`。闭集 `{ sourceSessionRef, contextInheritance, idempotencyKey }`。`sourceSessionRef` leftover 钉 ExactRef `"session"`。`contextInheritance` leftover 钉字面 `"none"`。`idempotencyKey` leftover 钉 identity。`anchorEventRef` extra。`all` / `anchored` 非法。不解 persist / tag / digest / Date / P1 继承。不调用 INTENT / 001-D / INTERVENE。不发明 `SUBAGENT_FORK_INVALID`。INTENT 合法六键对本刀非法。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。

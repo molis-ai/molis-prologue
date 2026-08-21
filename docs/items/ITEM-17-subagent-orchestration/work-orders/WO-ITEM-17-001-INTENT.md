@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateInterventionIntentCoreV1`。**不覆盖** persist / tag / action 联合 / digest / INTERVENE 抽出 / RECEIPT 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-D` `done/accepted`。`WO-ITEM-17-001-RECEIPT` `done/accepted`。本刀必须调用 001-D。不得把 refs / expectedRevision / expiresAt 喂给 001-D。**禁止**调用 INTERVENE / RECEIPT / CONTROL / SHIFT / HANDLE / CLAIM |
-| 直接后继 | leftover `action` 联合 / persist / fingerprint digest / ControlReceipt 数组仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
+| 直接后继 | leftover Session fork 核心信封已由 [`WO-ITEM-17-001-FORK`](./WO-ITEM-17-001-FORK.md) 领取。leftover WaitInput targets / action 联合 / persist / fingerprint digest / ControlReceipt 数组仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
 | 迁移分类 | `适配复用` 001-D + ExactRef leftover + 整数 leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

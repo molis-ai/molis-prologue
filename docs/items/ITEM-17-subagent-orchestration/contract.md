@@ -128,10 +128,10 @@ P1 refinement 在一个已提交 candidate/evidence 之上创建独立、可审�
 ```ts
 type ContextInheritance = "none" | "all" | "anchored";
 interface SessionForkCommand {
-  sourceSessionRef: ExactRef<"session">;
-  anchorEventRef?: ExactRef<"event">;
-  contextInheritance: ContextInheritance;
-  idempotencyKey: string;
+  sourceSessionRef: ExactRef<"session">; // leftover 钉闭集 { kind, id, revision }；kind==="session"；Session fork 核心信封 P0 Domain validateSessionForkCommandCoreV1：闭集恰好 { sourceSessionRef, contextInheritance, idempotencyKey }。禁止独立 { sourceSessionRef }。禁止抽出 INTENT。禁止 leftover 钉 all|anchored / anchorEventRef
+  anchorEventRef?: ExactRef<"event">; // extra；P1 anchored leftover
+  contextInheritance: ContextInheritance; // leftover 钉字面 "none"；all / anchored / 未知字面 SUBAGENT_ASSIGNMENT_INVALID。不另建 classify。不解 P1 继承
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 interface SessionOrchestrationFacade {
   list(input: SessionOrchestrationQuery): Promise<SessionOrchestrationPage>;
@@ -468,6 +468,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。001-D 错误原样。本切片不发 `SUBAGENT_INTENT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-043`。001-D 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 action 联合 / 独立 `{ permissionImpact }` / 抽出 INTERVENE/RECEIPT / 标 001 ready 为 breaking。
+
+### CTR-ITEM-17-050 Session fork 核心信封 domain（001-FORK）
+
+`WO-ITEM-17-001-FORK` 冻结 `validateSessionForkCommandCoreV1`：闭集 `{ sourceSessionRef, contextInheritance, idempotencyKey }`。`sourceSessionRef` leftover 钉 ExactRef `"session"`。`contextInheritance` leftover 钉字面 `"none"`。`idempotencyKey` leftover 钉 identity。`anchorEventRef` extra。`all` / `anchored` 非法。不解 persist / tag / digest / Date / P1 继承。不调用 INTENT / 001-D / INTERVENE。不发明 `SUBAGENT_FORK_INVALID`。INTENT 合法六键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/fork-core.ts#validateSessionForkCommandCoreV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen `{ sourceSessionRef, contextInheritance:"none", idempotencyKey }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_FORK_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-044`。001-INTENT 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 `all|anchored` / leftover 钉 `anchorEventRef` / 独立 `{ sourceSessionRef }` / 抽出 INTENT / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 
