@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-WAIT` / `CTR-ITEM-17-051` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + FORK 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateWaitInputTargetsV1`。**不覆盖** timeoutMs / afterCursors / wait I/O / 001-B 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-FORK` `done/accepted`。本刀 **禁止** 调用 FORK / 001-B / INTENT / INTERVENE |
@@ -141,10 +142,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不 persist / digest / Date / timeout / I/O；不发明 `SUBAGENT_WAIT_INVALID`；不调用 FORK / 001-B；`targets` 长度 1 合法
-- [ ] legal-min 合法；extra hash/timeout/root；missing/empty/wrong-kind/duplicate-id 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 FORK / 001-B 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不 persist / digest / Date / timeout / I/O；不发明 `SUBAGENT_WAIT_INVALID`；不调用 FORK / 001-B；`targets` 长度 1 合法
+- [x] legal-min 合法；extra hash/timeout/root；missing/empty/wrong-kind/duplicate-id 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 FORK / 001-B 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -152,7 +153,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 页首为 ready。
+页首已 `ready / done`。001 整页保持 blocked。
