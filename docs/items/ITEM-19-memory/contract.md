@@ -815,3 +815,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **Mock / 消费方：** focused `FX-ITEM-19-026`。001-J 回归。不要冻 001 整页。不得冻 001-K。
 - **版本：** `1`。kind 上界 / 数组 / persist / leftover 钉 digest / leftover 钉 `revision === ref.revision` / 独立 `{ state }` / 整包喂 001-J / 冻 001-K / 标 001 ready 为 breaking。
 
+## CTR-ITEM-19-031 MemorySnapshot artifactRefs 信封 domain（001-REFS）
+
+`WO-ITEM-19-001-REFS` 冻结 `validateMemorySnapshotRefsV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs }`。必须抽出 SNAP 五键。`artifactRefs` leftover 钉 dense `0..128` ExactRef `"artifact"`。空数组合法。不发明 unique。`kind` / `inputFingerprint` / `createdAt` extra。不解 persist / digest / Date。不发明 `MEMORY_SNAPSHOT_INVALID` / `MEMORY_REFS_INVALID`。不得冻 001-K。SNAP 合法五键对本刀非法。缺 `artifactRefs` 不得退回 SNAP。
+
+- **Surface：** `packages/sdk/src/memory/domain/snapshot-refs.ts#validateMemorySnapshotRefsV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs }`。前五键为 SNAP frozen 成功值。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_SNAPSHOT_INVALID` / `MEMORY_REFS_INVALID` / `ADMIN_INPUT_INVALID`。SNAP 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-19-027`。SNAP 回归。不要冻 001 整页。不得冻 001-K。
+- **版本：** `1`。kind 上界 / unique / persist / leftover 钉 digest / leftover 钉 `createdAt` / 独立 `{ artifactRefs }` / 整包喂 SNAP / 缺 artifactRefs 退回 SNAP / 冻 001-K / 标 001 ready 为 breaking。
+

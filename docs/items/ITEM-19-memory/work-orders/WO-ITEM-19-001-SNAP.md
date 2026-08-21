@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMemorySnapshotCoreV1`。**不覆盖** kind / artifactRefs / fingerprint / createdAt / persist / 001-K / 001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-E` `done/accepted`、`WO-ITEM-19-001-J` `done/accepted`。本刀必须调用 001-E 与 001-J。不得把 SNAP 整包喂给 001-E / 001-J。**禁止**调用 OWNER / DELETE / INPUT 作为根校验 |
-| 直接后继 | leftover kind / artifactRefs / retention / createdAt / inputFingerprint 仍开。001 整页仍 blocked。不得冻 001-K。不得把 19-001 / 19-003 / 10-002 / 08-004 / 18-001 标 ready |
+| 直接后继 | leftover artifactRefs 已由 [`WO-ITEM-19-001-REFS`](./WO-ITEM-19-001-REFS.md) 领取。leftover kind / retention / createdAt / inputFingerprint 仍开。001 整页仍 blocked。不得冻 001-K。不得把 19-001 / 19-003 / 10-002 / 08-004 / 18-001 标 ready |
 | 迁移分类 | `适配复用` 001-E + 001-J + ExactRef leftover + schemaVersion leftover + 正整数 leftover；vendor copy=`0` |
 
 ## 0. Blockers
