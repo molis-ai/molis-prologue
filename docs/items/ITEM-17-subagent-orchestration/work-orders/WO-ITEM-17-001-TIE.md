@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-TIE` / `CTR-ITEM-17-036` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + SNAP 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSnapshotTieV1`。**不覆盖** persist / tag / budget 抽出 / fingerprint digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-SNAP` `done/accepted`。`WO-ITEM-17-001-LINK` `done/accepted`。本刀必须调用 SNAP 与 LINK。不得把 `parentLink` 喂给 SNAP。**禁止**调用 HANDLE / BUDGET / SPAWN / CHAR / TONE |
@@ -148,10 +149,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 SNAP 与 LINK；抽出 SNAP 六键与 nested parentLink，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_TIE_INVALID`；缺 parentLink 不得退回 SNAP；不调用 HANDLE / BUDGET / SPAWN
-- [ ] legal-min 合法；extra budget/hash/root/cursor；missing-link / missing-ref / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 SNAP / LINK / HANDLE / BUDGET / SPAWN 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 SNAP 与 LINK；抽出 SNAP 六键与 nested parentLink，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_TIE_INVALID`；缺 parentLink 不得退回 SNAP；不调用 HANDLE / BUDGET / SPAWN
+- [x] legal-min 合法；extra budget/hash/root/cursor；missing-link / missing-ref / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 SNAP / LINK / HANDLE / BUDGET / SPAWN 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

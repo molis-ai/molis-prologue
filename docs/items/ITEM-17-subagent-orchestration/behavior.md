@@ -34,7 +34,7 @@
 
 `WO-ITEM-17-001-SNAP` 已验收 Subagent snapshot 核心信封：闭集 `{ schemaVersion, ref, revision, state, childSessionRef, childOperationRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` leftover 钉九字面。`parentLink` leftover 已由 001-TIE 领取。`budget` extra。HANDLE 合法五键对本刀非法。本刀合法六键对 HANDLE 非法。不解 persist / tag / 转移表。不调用 HANDLE / LINK / BUDGET / SPAWN。不发明 `SUBAGENT_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-029`。
 
-`WO-ITEM-17-001-TIE` 设计闭合 Subagent snapshot parentLink 信封：闭集 SNAP 六键 + `parentLink`。必须抽出 SNAP 六键。必须抽出 nested `parentLink` 调用 LINK。`budget` extra。SNAP 合法六键对本刀非法。本刀合法七键对 SNAP 非法。缺 `parentLink` 不得退回 SNAP。不解 persist / tag / digest。不调用 HANDLE / BUDGET / SPAWN。不发明 `SUBAGENT_TIE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-030`。
+`WO-ITEM-17-001-TIE` 已验收 Subagent snapshot parentLink 信封：闭集 SNAP 六键 + `parentLink`。必须抽出 SNAP 六键。必须抽出 nested `parentLink` 调用 LINK。`budget` extra。SNAP 合法六键对本刀非法。本刀合法七键对 SNAP 非法。缺 `parentLink` 不得退回 SNAP。不解 persist / tag / digest。不调用 HANDLE / BUDGET / SPAWN。不发明 `SUBAGENT_TIE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-030`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
