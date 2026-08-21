@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | 纯 Domain `classifyCharacterStateV1`：闭集 `{ state }`。**不覆盖** active→disabled→tombstoned 转移、draft、binding |
 | 已完成前置 | `WO-ITEM-18-001-A` `done/accepted`。本刀不调用它 |
-| 直接后继 | leftover CharacterSnapshot 核心信封已由 [`WO-ITEM-18-001-SNAP`](./WO-ITEM-18-001-SNAP.md) 领取。leftover integrityFingerprint / binding 数组 / createdAt 仍开。001 整页仍 blocked。不得把 18-001 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover CharacterSnapshot 核心信封已由 [`WO-ITEM-18-001-SNAP`](./WO-ITEM-18-001-SNAP.md) `done/accepted` 领取。leftover integrityFingerprint / binding 数组 / createdAt 仍开。001 整页仍 blocked。不得把 18-001 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `全新实现` CharacterState 分类；vendor copy=`0` |
 
 ## 0. Blockers

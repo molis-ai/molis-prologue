@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-18` / `ACT-ITEM-18-001` 切片 `18-001-SNAP` / `CTR-ITEM-18-035` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 14/14 + 001-B 8/8；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateCharacterSnapshotCoreV1`。**不覆盖** fingerprint / binding 数组 / createdAt / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-B` `done/accepted`。本刀必须调用 001-B。不得把 SNAP 整包喂给 001-B。**禁止**调用 OWNER / BINDING / 008-A / 008-B |
@@ -152,10 +153,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 001-B；抽出 `{ state }`，不整包喂；不 persist / digest / Date；不发明 `CHARACTER_SNAPSHOT_INVALID`；缺 state 不得退回 001-B；不调用 OWNER / BINDING；`name=""` 合法
-- [ ] legal-min 合法；extra hash/skills/root；missing-metadata / missing-state / wrong-kind / unknown-state 为 `CHARACTER_INPUT_INVALID`
-- [ ] 不改 001-B / OWNER / BINDING 产品；18-001 / 18-003 / 18-008 / 10-002 / 08-004 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 001-B；抽出 `{ state }`，不整包喂；不 persist / digest / Date；不发明 `CHARACTER_SNAPSHOT_INVALID`；缺 state 不得退回 001-B；不调用 OWNER / BINDING；`name=""` 合法
+- [x] legal-min 合法；extra hash/skills/root；missing-metadata / missing-state / wrong-kind / unknown-state 为 `CHARACTER_INPUT_INVALID`
+- [x] 不改 001-B / OWNER / BINDING 产品；18-001 / 18-003 / 18-008 / 10-002 / 08-004 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -163,7 +164,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 10-005 页首为 ready。
+页首已 `ready / done`。001 整页保持 blocked。
