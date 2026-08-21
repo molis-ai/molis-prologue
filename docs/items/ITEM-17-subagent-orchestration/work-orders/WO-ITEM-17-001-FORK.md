@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSessionForkCommandCoreV1`。**不覆盖** persist / tag / all|anchored / wait I/O / INTENT 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-INTENT` `done/accepted`。本刀 **禁止** 调用 INTENT / 001-D / INTERVENE / RECEIPT / CONTROL / SHIFT / HANDLE / CLAIM |
-| 直接后继 | leftover WaitInput targets 已由 [`WO-ITEM-17-001-WAIT`](./WO-ITEM-17-001-WAIT.md) `done/accepted` 领取。leftover timeoutMs / afterCursors / action 联合 / persist / fingerprint digest / ControlReceipt 数组仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
+| 直接后继 | leftover WaitInput targets 已由 [`WO-ITEM-17-001-WAIT`](./WO-ITEM-17-001-WAIT.md) `done/accepted` 领取。leftover Session fork `anchorEventRef` 信封已由 [`WO-ITEM-17-001-ANCHOR`](./WO-ITEM-17-001-ANCHOR.md) 领取。leftover timeoutMs / afterCursors / action 联合 / persist / fingerprint digest / ControlReceipt 数组 / `all\|anchored` 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + 字面 leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers
