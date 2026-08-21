@@ -855,3 +855,13 @@ Entry/Candidate/Export manifest/Artifact relation、query ranking/cursor、injec
 - **Mock / 消费方：** focused `FX-ITEM-19-030`。STAMP 回归。001-A 回归。不要冻 001 整页。不得冻 001-K。
 - **版本：** `1`。kind 上界 / unique / persist / leftover 钉 digest / 独立 `{ tags }` / 整包喂 STAMP / 整包喂 001-A / 缺 tags 退回 STAMP / 抽出 TIME/REFS/SNAP / 内联 64×128 / 冻 001-K / 标 001 ready 为 breaking。
 
+## CTR-ITEM-19-035 MemorySnapshot content 信封 domain（001-BODY）
+
+`WO-ITEM-19-001-BODY` 冻结 `validateMemorySnapshotContentV1`：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content }`。必须抽出 TAGS 九键。必须抽出 nested `content` 调用 INPUT `validateMemoryContentV1`。`kind` / `owner` / `retention` / `inputFingerprint` extra。不解 persist / digest。不发明 `MEMORY_BODY_INVALID` / `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。TAGS 合法九键对本刀非法。缺 `content` 不得退回 TAGS。
+
+- **Surface：** `packages/sdk/src/memory/domain/snapshot-content.ts#validateMemorySnapshotContentV1`。无 public export。
+- **输入 / 输出：** closed 十键 → frozen `{ schemaVersion, ref, state, revision, scope, artifactRefs, createdAt, updatedAt, tags, content }`。前九键为 TAGS frozen 成功值。`content` 为 INPUT frozen 成功值。
+- **稳定错误：** `MEMORY_INVALID_INPUT`。本切片不发 `MEMORY_BODY_INVALID` / `MEMORY_TAGS_INVALID` / `MEMORY_STAMP_INVALID` / `MEMORY_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。TAGS / INPUT 错误原样（含 `MEMORY_CONTENT_TOO_LARGE`）。
+- **Mock / 消费方：** focused `FX-ITEM-19-031`。TAGS 回归。INPUT content 回归。不要冻 001 整页。不得冻 001-K。
+- **版本：** `1`。kind 上界 / persist / leftover 钉 digest / leftover 钉 retention.days max / 独立 `{ content }` / 整包喂 TAGS / 整包喂 INPUT / 把 nested content 再包成 `{ content }` / 缺 content 退回 TAGS / 抽出 STAMP/TIME/REFS/SNAP / 调用 `computeMemoryInputFingerprintV1` / 冻 001-K / 标 001 ready 为 breaking。
+

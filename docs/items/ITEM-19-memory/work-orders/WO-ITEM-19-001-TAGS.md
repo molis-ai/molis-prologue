@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateMemorySnapshotTagsV1`。**不覆盖** kind / unique / fingerprint / content / retention / persist / 001-K / 001 整页 |
 | 已完成前置 | `WO-ITEM-19-001-STAMP` `done/accepted`。`WO-ITEM-19-001-A` `done/accepted`。本刀必须调用 STAMP 与 001-A。不得把 `tags` 喂给 STAMP。不得把九键整包喂给 001-A。**禁止**调用 TIME / REFS / SNAP / OWNER / DELETE / kernel `validateExactRef` |
-| 直接后继 | leftover kind 上界 / retention / content / inputFingerprint 仍开。001 整页仍 blocked。不得冻 001-K。不得把 19-001 / 19-003 / 10-002 / 08-004 / 18-001 标 ready |
+| 直接后继 | leftover content 已由 [`WO-ITEM-19-001-BODY`](./WO-ITEM-19-001-BODY.md) 领取。leftover kind 上界 / retention / inputFingerprint 仍开。001 整页仍 blocked。不得冻 001-K。不得把 19-001 / 19-003 / 10-002 / 08-004 / 18-001 标 ready |
 | 迁移分类 | `适配复用` STAMP + 001-A tags leftover；vendor copy=`0` |
 
 ## 0. Blockers
