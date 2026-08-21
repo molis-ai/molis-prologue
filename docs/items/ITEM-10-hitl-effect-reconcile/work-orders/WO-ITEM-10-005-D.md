@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validatePendingResponseReceiptCoreV1`。**不覆盖** facade / Clock / persist / fingerprint / 10-005 整页 |
 | 已完成前置 | `WO-ITEM-10-005-C` `done/accepted`。本刀 **禁止** 调用 001 decoder / 004-D persist / 005-A projector / 005-C recovery。**必须**调用 ITEM-06 `validateExactRef` |
-| 直接后继 | leftover public facade / Clock / persist / fingerprint digest 仍开。001 整页已验收。10-005 整页仍 blocked。不得把 10-005 / 10-004 / 10-002 / 15-001 标 ready |
+| 直接后继 | leftover respondedAt 已由 [`WO-ITEM-10-005-TIME`](./WO-ITEM-10-005-TIME.md) 领取。leftover public facade / Clock / persist / fingerprint digest 仍开。001 整页已验收。10-005 整页仍 blocked。不得把 10-005 / 10-004 / 10-002 / 15-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover 走已验收 `validateExactRef` + revision leftover + 三字面 leftover；vendor copy=`0` |
 
 ## 0. Blockers

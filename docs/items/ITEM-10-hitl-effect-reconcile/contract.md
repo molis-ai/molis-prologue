@@ -577,6 +577,15 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Mock / 消费方：** focused `FX-ITEM-10-036`。005-C 回归。不要冻 10-005 整页。
 - **版本：** `1`。facade / Clock / persist / leftover 钉 digest / leftover 钉 `respondedAt` / leftover 钉 `responseRevision === ref.revision` / 独立 `{ outcome }` / 标 10-005 ready 为 breaking。
 
+## CTR-ITEM-10-060 PendingResponseReceipt respondedAt 信封 domain（005-TIME）
+
+`WO-ITEM-10-005-TIME` 冻结 `validatePendingResponseReceiptTimedV1`：闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef, respondedAt }`。必须抽出 005-D 五键。`respondedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`fingerprint` extra。不解 persist / Clock / facade / digest。不发明 `PENDING_RECEIPT_INVALID` / `PENDING_TIME_INVALID`。005-D 合法五键对本刀非法。缺 `respondedAt` 不得退回 005-D。
+
+- **Surface：** `packages/sdk/src/agent/domain/pending-response-receipt-timed.ts#validatePendingResponseReceiptTimedV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ ref, pendingRef, responseRevision, outcome, operationRef, respondedAt }`。前五键为 005-D frozen 成功值。`respondedAt` leftover identity。
+- **稳定错误：** `PENDING_INVALID`。本切片不发 `PENDING_RECEIPT_INVALID` / `PENDING_TIME_INVALID` / `ADMIN_INPUT_INVALID`。005-D 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-10-037`。005-D 回归。不要冻 10-005 整页。
+- **版本：** `1`。Date / facade / Clock / persist / leftover 钉 digest / 独立 `{ respondedAt }` / 整包喂 005-D / 缺 respondedAt 退回 005-D / 抽出 001 / 标 10-005 ready 为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
