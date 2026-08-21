@@ -1,0 +1,525 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-17-047",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": 1,
+        "childRef": {
+          "kind": "subagent-run",
+          "id": "child.1",
+          "revision": 1
+        },
+        "assignmentRef": {
+          "kind": "task-assignment",
+          "id": "as.1",
+          "revision": 1
+        },
+        "outcome": "completed",
+        "evidenceRefs": [],
+        "resourceRefs": []
+      },
+      "expected": {
+        "status": "ok",
+        "schemaVersion": 1,
+        "childId": "child.1",
+        "assignmentId": "as.1",
+        "outcome": "completed",
+        "evidenceCount": 0,
+        "resourceCount": 0
+      }
+    },
+    {
+      "id": "extra-usage",
+      "input": {
+        "schemaVersion": 1,
+        "childRef": {
+          "kind": "subagent-run",
+          "id": "child.1",
+          "revision": 1
+        },
+        "assignmentRef": {
+          "kind": "task-assignment",
+          "id": "as.1",
+          "revision": 1
+        },
+        "outcome": "completed",
+        "evidenceRefs": [],
+        "resourceRefs": [],
+        "usage": {
+          "modelTokens": 1
+        }
+      },
+      "expected": {
+        "status": "error",
+        "code": "SUBAGENT_ASSIGNMENT_INVALID"
+      }
+    },
+    {
+      "id": "extra-summary",
+      "input": {
+        "schemaVersion": 1,
+        "childRef": {
+          "kind": "subagent-run",
+          "id": "child.1",
+          "revision": 1
+        },
+        "assignmentRef": {
+          "kind": "task-assignment",
+          "id": "as.1",
+          "revision": 1
+        },
+        "outcome": "completed",
+        "evidenceRefs": [],
+        "resourceRefs": [],
+        "summary": "note"
+      },
+      "expected": {
+        "status": "error",
+        "code": "SUBAGENT_ASSIGNMENT_INVALID"
+      }
+    },
+    {
+      "id": "missing-resource",
+      "input": {
+        "schemaVersion": 1,
+        "childRef": {
+          "kind": "subagent-run",
+          "id": "child.1",
+          "revision": 1
+        },
+        "assignmentRef": {
+          "kind": "task-assignment",
+          "id": "as.1",
+          "revision": 1
+        },
+        "outcome": "completed",
+        "evidenceRefs": []
+      },
+      "expected": {
+        "status": "error",
+        "code": "SUBAGENT_ASSIGNMENT_INVALID"
+      }
+    },
+    {
+      "id": "missing-evidence",
+      "input": {
+        "schemaVersion": 1,
+        "childRef": {
+          "kind": "subagent-run",
+          "id": "child.1",
+          "revision": 1
+        },
+        "assignmentRef": {
+          "kind": "task-assignment",
+          "id": "as.1",
+          "revision": 1
+        },
+        "outcome": "completed",
+        "resourceRefs": []
+      },
+      "expected": {
+        "status": "error",
+        "code": "SUBAGENT_ASSIGNMENT_INVALID"
+      }
+    },
+    {
+      "id": "too-many",
+      "input": {
+        "schemaVersion": 1,
+        "childRef": {
+          "kind": "subagent-run",
+          "id": "child.1",
+          "revision": 1
+        },
+        "assignmentRef": {
+          "kind": "task-assignment",
+          "id": "as.1",
+          "revision": 1
+        },
+        "outcome": "completed",
+        "evidenceRefs": [],
+        "resourceRefs": [
+          {
+            "kind": "result-resource",
+            "id": "rr.0",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.1",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.2",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.3",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.4",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.5",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.6",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.7",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.8",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.9",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.10",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.11",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.12",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.13",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.14",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.15",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.16",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.17",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.18",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.19",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.20",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.21",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.22",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.23",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.24",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.25",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.26",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.27",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.28",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.29",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.30",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.31",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.32",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.33",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.34",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.35",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.36",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.37",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.38",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.39",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.40",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.41",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.42",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.43",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.44",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.45",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.46",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.47",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.48",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.49",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.50",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.51",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.52",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.53",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.54",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.55",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.56",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.57",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.58",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.59",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.60",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.61",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.62",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.63",
+            "revision": 1
+          },
+          {
+            "kind": "result-resource",
+            "id": "rr.64",
+            "revision": 1
+          }
+        ]
+      },
+      "expected": {
+        "status": "error",
+        "code": "SUBAGENT_ASSIGNMENT_INVALID"
+      }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "schemaVersion": 1,
+        "childRef": {
+          "kind": "subagent-run",
+          "id": "child.1",
+          "revision": 1
+        },
+        "assignmentRef": {
+          "kind": "task-assignment",
+          "id": "as.1",
+          "revision": 1
+        },
+        "outcome": "completed",
+        "evidenceRefs": [],
+        "resourceRefs": [],
+        "persist": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "SUBAGENT_ASSIGNMENT_INVALID"
+      }
+    },
+    {
+      "id": "unknown-outcome",
+      "input": {
+        "schemaVersion": 1,
+        "childRef": {
+          "kind": "subagent-run",
+          "id": "child.1",
+          "revision": 1
+        },
+        "assignmentRef": {
+          "kind": "task-assignment",
+          "id": "as.1",
+          "revision": 1
+        },
+        "outcome": "later",
+        "evidenceRefs": [],
+        "resourceRefs": []
+      },
+      "expected": {
+        "status": "error",
+        "code": "SUBAGENT_ASSIGNMENT_INVALID"
+      }
+    }
+  ]
+}

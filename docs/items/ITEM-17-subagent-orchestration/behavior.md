@@ -68,7 +68,7 @@
 
 `WO-ITEM-17-001-EVIDENCE` 已验收 result envelope evidenceRefs 信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs }`。必须抽出 RESULT 四键。`evidenceRefs` leftover 钉 dense `0..64` ExactRef `"evidence"`。空数组合法。不发明 unique。`resourceRefs` extra。RESULT 合法四键对本刀非法。缺 `evidenceRefs` 不得退回 RESULT。不解 persist / digest / Date。不发明 `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-046`。
 
-`WO-ITEM-17-001-RESOURCES` 领取 result envelope resourceRefs 信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs }`。必须抽出 EVIDENCE 五键。`resourceRefs` leftover 钉 dense `0..64` ExactRef `"result-resource"`。空数组合法。不发明 unique。`summary` extra。EVIDENCE 合法五键对本刀非法。缺 `resourceRefs` 不得退回 EVIDENCE。不解 persist / digest / Date。不发明 `SUBAGENT_RESOURCES_INVALID` / `SUBAGENT_EVIDENCE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-047`。
+`WO-ITEM-17-001-RESOURCES` 已验收 result envelope resourceRefs 信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs }`。必须抽出 EVIDENCE 五键。`resourceRefs` leftover 钉 dense `0..64` ExactRef `"result-resource"`。空数组合法。不发明 unique。`summary` extra。EVIDENCE 合法五键对本刀非法。缺 `resourceRefs` 不得退回 EVIDENCE。不解 persist / digest / Date。不发明 `SUBAGENT_RESOURCES_INVALID` / `SUBAGENT_EVIDENCE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-047`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
