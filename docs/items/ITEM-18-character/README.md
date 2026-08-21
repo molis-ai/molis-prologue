@@ -27,6 +27,7 @@
 | 1ENABLE | [WO-ITEM-18-001-ENABLE](./work-orders/WO-ITEM-18-001-ENABLE.md) | `ready` | `done` |
 | 1BINDING | [WO-ITEM-18-001-BINDING](./work-orders/WO-ITEM-18-001-BINDING.md) | `ready` | `done` |
 | 1SNAP | [WO-ITEM-18-001-SNAP](./work-orders/WO-ITEM-18-001-SNAP.md) | `ready` | `done` |
+| 1BIND | [WO-ITEM-18-001-BIND](./work-orders/WO-ITEM-18-001-BIND.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-18-002](./work-orders/WO-ITEM-18-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-18-003](./work-orders/WO-ITEM-18-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-18-003-A](./work-orders/WO-ITEM-18-003-A.md) | `ready` | `done` |
@@ -75,6 +76,8 @@
 `WO-ITEM-18-001-BINDING` 已 `ready / done / accepted`：Domain `intersectAndPrepareCharacterBindingWriteV1`。注入 `resolvedTargets`，必须调用 001-C；任一非 available 零 persist-intent。不写 Host。不解析 Skill/Tool/MCP 仓库。focused 11/11，001-C 回归 10/10，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-025` / `CTR-ITEM-18-031`。独立复核 ACCEPT-WITH-P2，Blocker/P1=`0/0`。不得把 001 / 003 整页标 ready。
 
 `WO-ITEM-18-001-SNAP` 已 `ready / done / accepted`：Domain `validateCharacterSnapshotCoreV1`。闭集 `{ schemaVersion, ref, state, revision, metadata }`。必须抽出 `{ state }` 调用 001-B。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"character"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`metadata` leftover 钉 `{ name }` UTF-8 `0..1024`。`integrityFingerprint` / 数组 / `createdAt` extra。不解 persist / digest / Date。不发明 `CHARACTER_SNAPSHOT_INVALID`。001-B 合法 `{ state }` 对本刀非法。focused 14/14，001-B 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-029` / `CTR-ITEM-18-035`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 标 ready。
+
+`WO-ITEM-18-001-BIND` 已 `ready / ready`：Domain `validateCharacterSnapshotBindV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs }`。必须抽出 SNAP 五键。三数组 leftover 钉 dense `0..128` ExactRef `"skill"` / `"tool"` / `"mcp-server"`。空数组合法。不发明 unique。`integrityFingerprint` / `createdAt` extra。不解 persist / digest / Date。不发明 `CHARACTER_SNAPSHOT_INVALID` / `CHARACTER_BIND_INVALID`。SNAP 合法五键对本刀非法。缺三数组不得退回 SNAP。不得把 001 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-18-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 6/6，001-OWNER 回归 6/6。不解析 binding 存在性。不得把 003 整页标 ready。
 

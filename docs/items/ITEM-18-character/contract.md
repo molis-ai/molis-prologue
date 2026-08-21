@@ -312,6 +312,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-029`。001-B 回归。不要冻 001 整页。
 - **版本：** `1`。fingerprint / 数组 / persist / leftover 钉 digest / leftover 钉 `revision === ref.revision` / 独立 `{ state }` / 整包喂 001-B / 标 001 ready 为 breaking。
 
+## CTR-ITEM-18-036 CharacterSnapshot binding 数组信封 domain（001-BIND）
+
+`WO-ITEM-18-001-BIND` 冻结 `validateCharacterSnapshotBindV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs }`。必须抽出 SNAP 五键。三数组 leftover 钉 dense `0..128` ExactRef `"skill"` / `"tool"` / `"mcp-server"`。空数组合法。不发明 unique。`integrityFingerprint` / `createdAt` extra。不解 persist / digest / Date。不发明 `CHARACTER_SNAPSHOT_INVALID` / `CHARACTER_BIND_INVALID`。SNAP 合法五键对本刀非法。缺三数组不得退回 SNAP。
+
+- **Surface：** `packages/sdk/src/character/domain/snapshot-bind.ts#validateCharacterSnapshotBindV1`。无 public export。
+- **输入 / 输出：** closed 八键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs }`。前五键为 SNAP frozen 成功值。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_SNAPSHOT_INVALID` / `CHARACTER_BIND_INVALID`。SNAP 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-18-030`。SNAP 回归。不要冻 001 整页。
+- **版本：** `1`。fingerprint / unique / persist / leftover 钉 digest / leftover 钉 `createdAt` / 独立 `{ skillRefs }` / 整包喂 SNAP / 缺三数组退回 SNAP / 抽出 BINDING / 标 001 ready 为 breaking。
+
 
 ## 完整 public / port signatures
 

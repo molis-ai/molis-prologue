@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateCharacterSnapshotCoreV1`。**不覆盖** fingerprint / binding 数组 / createdAt / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-B` `done/accepted`。本刀必须调用 001-B。不得把 SNAP 整包喂给 001-B。**禁止**调用 OWNER / BINDING / 008-A / 008-B |
-| 直接后继 | leftover skillRefs/toolRefs/mcpServerRefs 数组 / integrityFingerprint digest / createdAt 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 标 ready |
+| 直接后继 | leftover skillRefs/toolRefs/mcpServerRefs 数组已由 [`WO-ITEM-18-001-BIND`](./WO-ITEM-18-001-BIND.md) 领取。leftover integrityFingerprint digest / createdAt 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 标 ready |
 | 迁移分类 | `适配复用` 001-B + ExactRef leftover + schemaVersion leftover + 正整数 leftover + metadata leftover；vendor copy=`0` |
 
 ## 0. Blockers
