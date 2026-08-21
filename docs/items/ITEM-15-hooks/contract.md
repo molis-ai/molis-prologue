@@ -190,7 +190,7 @@ interface HookEventEnvelope {
   deliveryKey: string; // extra；合同写 hash 公式，禁止 leftover 钉 identity
   type: HookEventType; // leftover 钉 P0 七字面 PreToolUse|PostToolUse|PostToolUseFailure|SessionStart|SessionEnd|Stop|StopFailure。P1 八字面 HOOK_EVENT_UNSUPPORTED。未知字符串 HOOK_EVENT_UNSUPPORTED。非 string HOOK_OUTPUT_INVALID。不另建 classify。不调 001-G / 001-A
   sessionRef?: ExactRef<"session">; // leftover 钉闭集 { kind, id, revision }；kind==="session"；event sessionRef 信封 P0 Domain validateHookEventEnvelopeSessionV1：闭集恰好 EVENT 五键 + sessionRef。必须抽出 EVENT 五键调用 validateHookEventEnvelopeCoreV1，不得把 sessionRef 喂给 EVENT。禁止独立 { sessionRef }。缺 sessionRef 不得退回 EVENT。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。runRef extra
-  runRef?: ExactRef<"agent-run">; // extra
+  runRef?: ExactRef<"agent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-run"；event runRef 信封 P0 Domain validateHookEventEnvelopeRunV1：闭集恰好 SESS 六键 + runRef。必须抽出 SESS 六键调用 validateHookEventEnvelopeSessionV1，不得把 runRef 喂给 SESS。禁止独立 { runRef }。缺 runRef 不得退回 SESS。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。sessionRef 已由 SESS 收口。turnRef extra
   turnRef?: ExactRef<"turn">; // extra
   iterationRef?: ExactRef<"agent-iteration">; // extra
   modelCallRef?: ExactRef<"model-call">; // extra
@@ -566,4 +566,14 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_SESS_INVALID` / `HOOK_SESSION_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-027`。EVENT 回归。不要冻 001 整页。
 - **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / leftover 钉 runRef / leftover 钉 turnRef / leftover 钉 iterationRef / leftover 钉 modelCallRef / leftover 钉 operationRef / 独立 `{ sessionRef }` / 整包喂 EVENT / 缺 sessionRef 退回 EVENT / wrapping EFFECT leftover-pin / 抽出 001-G / 另建 classify / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-032 HookEventEnvelope runRef 信封 domain（001-ARUN）
+
+`WO-ITEM-15-001-ARUN` 冻结 `validateHookEventEnvelopeRunV1`：闭集 SESS 六键 + `runRef`。必须抽出 SESS 六键调用 `validateHookEventEnvelopeSessionV1`。`runRef` leftover 钉 ExactRef `"agent-run"`。不解 persist / timeout / digest / Date。不发明 `HOOK_ARUN_INVALID` / `HOOK_RUN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_SESS_INVALID`。缺 `runRef` 不得退回 SESS。SESS 合法六键对本刀非法。本刀合法七键对 SESS 非法。
+
+- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-run.ts#validateHookEventEnvelopeRunV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen SESS 成功值 + `runRef`。`runRef` leftover ExactRef `"agent-run"`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID` 及 SESS/EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_ARUN_INVALID` / `HOOK_RUN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_SESS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-028`。SESS 回归。不要冻 001 整页。
+- **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / leftover 钉 turnRef / leftover 钉 iterationRef / leftover 钉 modelCallRef / leftover 钉 operationRef / 独立 `{ runRef }` / 整包喂 SESS / 缺 runRef 退回 SESS / wrapping EFFECT leftover-pin / 调用 EVENT 产品 / 抽出 001-G / dual-required / 另建 classify / 标 001 ready 为 breaking。
 
