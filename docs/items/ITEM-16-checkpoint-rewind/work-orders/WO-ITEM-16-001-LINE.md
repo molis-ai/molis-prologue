@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-LINE` / `CTR-ITEM-16-033` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + SKIP 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateCheckpointSnapshotLineV1`。**不覆盖** Date / PARENT 抽出 / toolReceiptRefs / persist / Host / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-SKIP` `done/accepted`。本刀必须调用 SKIP。不得把 `parentCheckpointRef` 喂给 SKIP。**禁止**调用 PARENT / COVER / TIME / SNAP / CREATE / 001-D / PREVIEW / CONFIRM / TRACE |
@@ -146,10 +147,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 SKIP；抽出九键，不整包喂；不 persist / digest / Date；不发明 `CHECKPOINT_LINE_INVALID`；缺 parentCheckpointRef 不得退回 SKIP；不调用 PARENT / COVER / TIME / SNAP / CREATE
-- [ ] legal-min 合法；extra state/hash/root/tools；missing-parent / missing-excluded / wrong-kind 为 `CHECKPOINT_INPUT_INVALID`
-- [ ] 不改 SKIP / PARENT / COVER / TIME / SNAP 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 SKIP；抽出九键，不整包喂；不 persist / digest / Date；不发明 `CHECKPOINT_LINE_INVALID`；缺 parentCheckpointRef 不得退回 SKIP；不调用 PARENT / COVER / TIME / SNAP / CREATE
+- [x] legal-min 合法；extra state/hash/root/tools；missing-parent / missing-excluded / wrong-kind 为 `CHECKPOINT_INPUT_INVALID`
+- [x] 不改 SKIP / PARENT / COVER / TIME / SNAP 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

@@ -42,7 +42,7 @@
 
 `WO-ITEM-16-001-SKIP` 已验收 Checkpoint snapshot excludedCount 信封：闭集 COVER 八键 + `excludedCount`。必须抽出 COVER 八键。`excludedCount` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`parentCheckpointRef` leftover 已由 001-LINE 领取。COVER 合法八键对本刀非法。本刀合法九键对 COVER 非法。缺 `excludedCount` 不得退回 COVER。不解 Date / persist / Host。不调用 TIME / PARENT / SNAP / CREATE。不发明 `CHECKPOINT_SKIP_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-027`。
 
-`WO-ITEM-16-001-LINE` 设计闭合 Checkpoint snapshot SKIP+parentCheckpointRef 信封：闭集 SKIP 九键 + `parentCheckpointRef`。必须抽出 SKIP 九键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`toolReceiptRefs` extra。SKIP 合法九键对本刀非法。本刀合法十键对 SKIP 非法。PARENT 合法八键对本刀非法。缺 `parentCheckpointRef` 不得退回 SKIP。不解 Date / persist / Host。不调用 PARENT / COVER / TIME / SNAP / CREATE。不发明 `CHECKPOINT_LINE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-028`。
+`WO-ITEM-16-001-LINE` 已验收 Checkpoint snapshot SKIP+parentCheckpointRef 信封：闭集 SKIP 九键 + `parentCheckpointRef`。必须抽出 SKIP 九键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`toolReceiptRefs` extra。SKIP 合法九键对本刀非法。本刀合法十键对 SKIP 非法。PARENT 合法八键对本刀非法。缺 `parentCheckpointRef` 不得退回 SKIP。不解 Date / persist / Host。不调用 PARENT / COVER / TIME / SNAP / CREATE。不发明 `CHECKPOINT_LINE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-028`。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 

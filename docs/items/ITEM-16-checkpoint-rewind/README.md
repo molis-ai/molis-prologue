@@ -33,7 +33,10 @@
 | 1TIME | [WO-ITEM-16-001-TIME](./work-orders/WO-ITEM-16-001-TIME.md) | `ready` | `done` |
 | 1PARENT | [WO-ITEM-16-001-PARENT](./work-orders/WO-ITEM-16-001-PARENT.md) | `ready` | `done` |
 | 1PROPOSAL | [WO-ITEM-16-001-PROPOSAL](./work-orders/WO-ITEM-16-001-PROPOSAL.md) | `ready` | `done` |
-| 1TRACE | [WO-ITEM-16-001-TRACE](./work-orders/WO-ITEM-16-001-TRACE.md) | `ready` | `ready` |
+| 1TRACE | [WO-ITEM-16-001-TRACE](./work-orders/WO-ITEM-16-001-TRACE.md) | `ready` | `done` |
+| 1COVER | [WO-ITEM-16-001-COVER](./work-orders/WO-ITEM-16-001-COVER.md) | `ready` | `done` |
+| 1SKIP | [WO-ITEM-16-001-SKIP](./work-orders/WO-ITEM-16-001-SKIP.md) | `ready` | `done` |
+| 1LINE | [WO-ITEM-16-001-LINE](./work-orders/WO-ITEM-16-001-LINE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -90,4 +93,4 @@
 
 `WO-ITEM-16-001-SKIP` 已 `ready / done / accepted`：Domain `validateCheckpointSnapshotSkipV1`。闭集 COVER 八键 + `excludedCount`。必须抽出 COVER 八键。`excludedCount` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`parentCheckpointRef` leftover 已由 001-LINE 领取。不解 Date / persist / Host。不调用 TIME / PARENT / SNAP / CREATE。不发明 `CHECKPOINT_SKIP_INVALID`。COVER 合法八键对本刀非法。缺 `excludedCount` 不得退回 COVER。focused 13/13，001-COVER 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-027` / `CTR-ITEM-16-032`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
 
-`WO-ITEM-16-001-LINE` 已 `ready / ready`：Domain `validateCheckpointSnapshotLineV1`。闭集 SKIP 九键 + `parentCheckpointRef`。必须抽出 SKIP 九键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`toolReceiptRefs` extra。不解 Date / persist / Host。不调用 PARENT / COVER / TIME / SNAP / CREATE。不发明 `CHECKPOINT_LINE_INVALID`。SKIP 合法九键对本刀非法。缺 `parentCheckpointRef` 不得退回 SKIP。fixture `FX-ITEM-16-028` / `CTR-ITEM-16-033`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
+`WO-ITEM-16-001-LINE` 已 `ready / done / accepted`：Domain `validateCheckpointSnapshotLineV1`。闭集 SKIP 九键 + `parentCheckpointRef`。必须抽出 SKIP 九键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`toolReceiptRefs` extra。不解 Date / persist / Host。不调用 PARENT / COVER / TIME / SNAP / CREATE。不发明 `CHECKPOINT_LINE_INVALID`。SKIP 合法九键对本刀非法。缺 `parentCheckpointRef` 不得退回 SKIP。focused 12/12，001-SKIP 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-028` / `CTR-ITEM-16-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
