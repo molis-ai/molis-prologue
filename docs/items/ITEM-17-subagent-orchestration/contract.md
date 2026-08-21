@@ -519,6 +519,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-048`。RESOURCES 回归。不要冻 001 整页。
 - **版本：** `1`。usage / persist / leftover 钉 digest / leftover 钉 redaction / 独立 `{ summary }` / 整包喂 RESOURCES / 缺 summary 退回 RESOURCES / 抽出 EVIDENCE / 标 001 ready 为 breaking。
 
+## CTR-ITEM-17-055 Subagent result envelope structuredResultRef 信封 domain（001-STRUCT）
+
+`WO-ITEM-17-001-STRUCT` 冻结 `validateSubagentResultEnvelopeStructuredV1`：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary, structuredResultRef }`。必须抽出 SUMMARY 七键。`structuredResultRef` leftover 钉 ExactRef `"result-resource"`。`usage` extra。不解 persist / digest。不发明 `SUBAGENT_STRUCT_INVALID` / `SUBAGENT_SUMMARY_INVALID`。SUMMARY 合法七键对本刀非法。缺 `structuredResultRef` 不得退回 SUMMARY。
+
+- **Surface：** `packages/sdk/src/subagent/domain/result-envelope-structured.ts#validateSubagentResultEnvelopeStructuredV1`。无 public export。
+- **输入 / 输出：** closed 八键 → frozen `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary, structuredResultRef }`。前七键为 SUMMARY frozen 成功值。`structuredResultRef` leftover ExactRef `"result-resource"`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_STRUCT_INVALID` / `SUBAGENT_SUMMARY_INVALID` / `SUBAGENT_RESOURCES_INVALID` / `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID` / `ADMIN_INPUT_INVALID`。SUMMARY 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-17-049`。SUMMARY 回归。不要冻 001 整页。
+- **版本：** `1`。usage / persist / leftover 钉 digest / leftover 钉 redaction / 独立 `{ structuredResultRef }` / 整包喂 SUMMARY / 缺 structuredResultRef 退回 SUMMARY / 抽出 RESOURCES / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
