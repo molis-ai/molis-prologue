@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateWorkerRenewCommandV1`。**不覆盖** persist / tag / Receipt / 001-A 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-LEASE` `done/accepted`。本刀 **禁止** 调用 LEASE / 001-A / HANDLE / CURSOR / SPAWN |
-| 直接后继 | leftover Release 信封 / ControlReceipt 数组 / persist / fingerprint digest 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
+| 直接后继 | leftover Worker release command 信封已由 [`WO-ITEM-17-001-RELEASE`](./WO-ITEM-17-001-RELEASE.md) 领取。leftover `terminalChildRevision` / WorkerClaim / ControlReceipt 数组 / persist / fingerprint digest 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + 整数 leftover（含 0）+ 合同 `leaseMs` 界 + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers

@@ -389,6 +389,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-035`。001-LEASE 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / 独立 `{ leaseRef }` / 抽出 LEASE/001-A / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-042 Worker release command 信封 domain（001-RELEASE）
+
+`WO-ITEM-17-001-RELEASE` 冻结 `validateWorkerReleaseCommandV1`：闭集 `{ leaseRef, fence, idempotencyKey }`。`leaseRef` leftover 钉 ExactRef `"worker-lease"`。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`idempotencyKey` leftover 钉 identity。`terminalChildRevision` extra。不解 persist / tag / digest / Date。不调用 RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_RELEASE_INVALID`。RENEW 合法四键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/lease-release.ts#validateWorkerReleaseCommandV1`。无 public export。
+- **输入 / 输出：** closed 三键 → frozen `{ leaseRef, fence, idempotencyKey }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_RELEASE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-036`。001-RENEW 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 `terminalChildRevision` / 独立 `{ leaseRef }` / 抽出 RENEW/LEASE/001-A / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -535,10 +545,10 @@ interface WorkerRenewCommand {
   idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 interface WorkerReleaseCommand {
-  leaseRef: ExactRef<"worker-lease">;
-  fence: number;
-  terminalChildRevision?: number;
-  idempotencyKey: string;
+  leaseRef: ExactRef<"worker-lease">; // leftover 钉闭集 { kind, id, revision }；kind==="worker-lease"；release 信封 P0 Domain validateWorkerReleaseCommandV1：闭集恰好 { leaseRef, fence, idempotencyKey }。禁止独立 { leaseRef }。禁止抽出 RENEW/LEASE/001-A
+  fence: number; // leftover 钉整数 0..2147483647 非 -0（0 合法）
+  terminalChildRevision?: number; // extra；本刀 FORBIDDEN。不得 leftover 钉为必填
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 
 type InterventionAction =

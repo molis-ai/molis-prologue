@@ -46,6 +46,8 @@
 
 `WO-ITEM-17-001-RENEW` 已验收 Worker renew command 信封：闭集 `{ leaseRef, fence, leaseMs, idempotencyKey }`。`leaseRef` leftover 钉 ExactRef `"worker-lease"`。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`leaseMs` leftover 钉整数 `1000..300000` 非 `-0`。`idempotencyKey` leftover 钉 identity。LEASE 合法七键对本刀非法。本刀合法四键对 LEASE 非法。001-A 合法 `{ state }` 对本刀非法。不解 persist / tag / digest / Date。不调用 LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_RENEW_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-035`。
 
+`WO-ITEM-17-001-RELEASE` 设计闭合 Worker release command 信封：闭集 `{ leaseRef, fence, idempotencyKey }`。`leaseRef` leftover 钉 ExactRef `"worker-lease"`。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`idempotencyKey` leftover 钉 identity。`terminalChildRevision` extra。RENEW 合法四键对本刀非法。本刀合法三键对 RENEW 非法。LEASE 合法七键对本刀非法。001-A 合法 `{ state }` 对本刀非法。不解 persist / tag / digest / Date。不调用 RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_RELEASE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-036`。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。
