@@ -48,7 +48,7 @@
 
 `WO-ITEM-17-001-RELEASE` 已验收 Worker release command 信封：闭集 `{ leaseRef, fence, idempotencyKey }`。`leaseRef` leftover 钉 ExactRef `"worker-lease"`。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`idempotencyKey` leftover 钉 identity。`terminalChildRevision` leftover 已由 001-CHILD 领取。RENEW 合法四键对本刀非法。本刀合法三键对 RENEW 非法。LEASE 合法七键对本刀非法。001-A 合法 `{ state }` 对本刀非法。不解 persist / tag / digest / Date。不调用 RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_RELEASE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-036`。
 
-`WO-ITEM-17-001-CHILD` 设计闭合 Worker release terminalChildRevision 信封：闭集 RELEASE 三键 + `terminalChildRevision`。必须抽出 RELEASE 三键。`terminalChildRevision` leftover 钉整数 `1..2147483647` 非 `-0`。RELEASE 合法三键对本刀非法。本刀合法四键对 RELEASE 非法。RENEW 合法四键对本刀非法。缺 `terminalChildRevision` 不得退回 RELEASE。不解 persist / tag / digest / Date。不调用 RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_CHILD_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-037`。
+`WO-ITEM-17-001-CHILD` 已验收 Worker release terminalChildRevision 信封：闭集 RELEASE 三键 + `terminalChildRevision`。必须抽出 RELEASE 三键。`terminalChildRevision` leftover 钉整数 `1..2147483647` 非 `-0`。RELEASE 合法三键对本刀非法。本刀合法四键对 RELEASE 非法。RENEW 合法四键对本刀非法。缺 `terminalChildRevision` 不得退回 RELEASE。不解 persist / tag / digest / Date。不调用 RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_CHILD_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-037`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 

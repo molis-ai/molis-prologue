@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-CHILD` / `CTR-ITEM-17-043` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + RELEASE 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateWorkerReleaseChildV1`。**不覆盖** persist / tag / RENEW 抽出 / leftover 钉 digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-RELEASE` `done/accepted`。本刀必须调用 RELEASE。不得把 `terminalChildRevision` 喂给 RELEASE。**禁止**调用 RENEW / LEASE / 001-A / HANDLE / CURSOR / SPAWN |
@@ -143,10 +144,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 RELEASE；抽出三键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_CHILD_INVALID`；缺 terminalChildRevision 不得退回 RELEASE；不调用 RENEW / LEASE / 001-A / HANDLE / CURSOR；`terminalChildRevision=1` 合法
-- [ ] legal-min 合法；extra hash/ms/root/state；missing-term / missing-fence / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 RELEASE / RENEW / LEASE / 001-A / HANDLE 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 RELEASE；抽出三键，不整包喂；不 persist / digest / Date；不发明 `SUBAGENT_CHILD_INVALID`；缺 terminalChildRevision 不得退回 RELEASE；不调用 RENEW / LEASE / 001-A / HANDLE / CURSOR；`terminalChildRevision=1` 合法
+- [x] legal-min 合法；extra hash/ms/root/state；missing-term / missing-fence / wrong-kind 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 RELEASE / RENEW / LEASE / 001-A / HANDLE 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
