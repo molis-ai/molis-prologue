@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-15` / `ACT-ITEM-15-001` 切片 `15-001-RCPT` / `CTR-ITEM-15-027` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + SNAP 14/14；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookReceiptCoreV1`。**不覆盖** deliveryKey hash / timeout / bus / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-SNAP` `done/accepted`。本刀 **禁止** 调用 SNAP / DEF / 001-F / 001-A / HANDLER / ID / G / FILTER |
@@ -148,10 +149,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不调用 SNAP / DEF / 001-F；不 persist / digest / Date；不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`；不 leftover 钉 deliveryKey / timeoutMs；不另建 classify
-- [ ] legal-min 合法；extra hash/outcome/root；missing-replayed / missing-ref / wrong-kind / unknown-state 为 `HOOK_OUTPUT_INVALID`
-- [ ] 不改 SNAP / DEF / 001-F 产品；15-001 / 10-002 / 08-004 / 18-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不调用 SNAP / DEF / 001-F；不 persist / digest / Date；不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`；不 leftover 钉 deliveryKey / timeoutMs；不另建 classify
+- [x] legal-min 合法；extra hash/outcome/root；missing-replayed / missing-ref / wrong-kind / unknown-state 为 `HOOK_OUTPUT_INVALID`
+- [x] 不改 SNAP / DEF / 001-F 产品；15-001 / 10-002 / 08-004 / 18-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -159,7 +160,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready / ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 15-001 / 10-002 / 08-004 / 18-001 页首为 ready。
+页首已 `ready / done`。001 整页保持 blocked。
