@@ -211,7 +211,7 @@ interface HookReceipt {
   outcome?: HookOutcome; // extra；001-A 是 event×kind 判定，不是 receipt 字面，禁止 leftover 钉
   errorCode?: string; // extra；合同无 identity 上界，禁止 leftover 钉
   handlerAttemptRef?: ExactRef<"attempt">; // leftover 钉 ExactRef<"attempt"> 三键；kind==="attempt"；receipt handlerAttemptRef 信封 P0 Domain validateHookReceiptAttemptV1：闭集恰好 RCPT 六键 + handlerAttemptRef。必须抽出 RCPT 六键调用 validateHookReceiptCoreV1，不得把 handlerAttemptRef 喂给 RCPT。禁止独立 { handlerAttemptRef }。禁止缺 handlerAttemptRef 退回 RCPT。禁止 leftover 钉 deliveryKey identity / outcome / timeoutMs / effectRef
-  effectRef?: ExactRef<"effect">; // extra；禁止与 handlerAttemptRef 绑成双 NEW optional
+  effectRef?: ExactRef<"effect">; // leftover 钉 ExactRef<"effect"> 三键；kind==="effect"；receipt effectRef 信封 P0 Domain validateHookReceiptEffectV1：闭集恰好 ATTEMPT 七键 + effectRef。必须抽出 ATTEMPT 七键调用 validateHookReceiptAttemptV1，不得把 effectRef 喂给 ATTEMPT。禁止独立 { effectRef }。禁止缺 effectRef 退回 ATTEMPT。禁止 leftover 钉 deliveryKey identity / outcome / timeoutMs。禁止与 handlerAttemptRef 绑成双 NEW optional（handlerAttemptRef 已由 ATTEMPT 收口）
   replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 
@@ -536,4 +536,14 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`。本切片不发 `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。RCPT 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-15-024`。RCPT 回归。不要冻 001 整页。
 - **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 outcome / leftover 钉 effectRef / 独立 `{ handlerAttemptRef }` / 整包喂 RCPT / 缺 handlerAttemptRef 退回 RCPT / 抽出 SNAP / 另建 classify / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-029 HookReceipt effectRef 信封 domain（001-EFFECT）
+
+`WO-ITEM-15-001-EFFECT` 冻结 `validateHookReceiptEffectV1`：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef, effectRef }`。必须抽出 ATTEMPT 七键。`effectRef` leftover 钉 ExactRef `"effect"`。`deliveryKey` extra。不解 persist / timeout / digest。不发明 `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。ATTEMPT 合法七键对本刀非法。缺 `effectRef` 不得退回 ATTEMPT。
+
+- **Surface：** `packages/sdk/src/hooks/domain/receipt-effect.ts#validateHookReceiptEffectV1`。无 public export。
+- **输入 / 输出：** closed 八键 → frozen `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef, effectRef }`。前七键为 ATTEMPT frozen 成功值。`effectRef` leftover ExactRef `"effect"`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID`。本切片不发 `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。ATTEMPT 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-15-025`。ATTEMPT 回归。不要冻 001 整页。
+- **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 outcome / leftover 钉 errorCode / 独立 `{ effectRef }` / 整包喂 ATTEMPT / 缺 effectRef 退回 ATTEMPT / 抽出 RCPT / ATTEMPT 上双 NEW optional / 另建 classify / 标 001 ready 为 breaking。
 

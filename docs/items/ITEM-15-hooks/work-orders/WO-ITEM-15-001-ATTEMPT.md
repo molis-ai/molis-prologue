@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookReceiptAttemptV1`。**不覆盖** deliveryKey hash / outcome / timeout / bus / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-RCPT` `done/accepted`。本刀必须调用 RCPT。不得把 `handlerAttemptRef` 喂给 RCPT。**禁止**调用 SNAP / DEF / 001-F / 001-A / HANDLER / ID / G / FILTER / kernel `validateExactRef` |
-| 直接后继 | leftover deliveryKey digest / outcome / timeout / bus / persist / effectRef 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
+| 直接后继 | leftover effectRef 已由 [`WO-ITEM-15-001-EFFECT`](./WO-ITEM-15-001-EFFECT.md) 领取。leftover deliveryKey digest / outcome / timeout / bus / persist 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
 | 迁移分类 | `适配复用` RCPT + ExactRef leftover（18-PROMPT / 17-ANCHOR 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

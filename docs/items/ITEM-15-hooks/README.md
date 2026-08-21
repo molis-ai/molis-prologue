@@ -29,6 +29,7 @@
 | 1SNAP | [WO-ITEM-15-001-SNAP](./work-orders/WO-ITEM-15-001-SNAP.md) | `ready` | `done` |
 | 1RCPT | [WO-ITEM-15-001-RCPT](./work-orders/WO-ITEM-15-001-RCPT.md) | `ready` | `done` |
 | 1ATTEMPT | [WO-ITEM-15-001-ATTEMPT](./work-orders/WO-ITEM-15-001-ATTEMPT.md) | `ready` | `done` |
+| 1EFFECT | [WO-ITEM-15-001-EFFECT](./work-orders/WO-ITEM-15-001-EFFECT.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-15-002](./work-orders/WO-ITEM-15-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-15-003](./work-orders/WO-ITEM-15-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-15-004](./work-orders/WO-ITEM-15-004.md) | `incomplete` | `blocked` |
@@ -74,3 +75,5 @@
 `WO-ITEM-15-001-RCPT` 已 `ready / done / accepted`：Domain `validateHookReceiptCoreV1`。闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`state` leftover 钉六字面。`replayed` leftover 钉 boolean。`deliveryKey` extra。不解 persist / timeout / digest。不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。SNAP 合法六键对本刀非法。不得 leftover 钉 deliveryKey identity。focused 13/13，SNAP 回归 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-023` / `CTR-ITEM-15-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 / 18-001 标 ready。
 
 `WO-ITEM-15-001-ATTEMPT` 已 `ready / done / accepted`：Domain `validateHookReceiptAttemptV1`。闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef }`。必须抽出 RCPT 六键。`handlerAttemptRef` leftover 钉 ExactRef `"attempt"`。`deliveryKey` / `outcome` / `effectRef` extra。不解 persist / timeout / digest。不发明 `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID`。RCPT 合法六键对本刀非法。缺 `handlerAttemptRef` 不得退回 RCPT。focused 12/12，001-RCPT 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-15-024` / `CTR-ITEM-15-028`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得 leftover 钉 deliveryKey identity / outcome / effectRef。不得把 001 整页或 10-002 / 08-004 / 18-001 / 20-001 标 ready。
+
+`WO-ITEM-15-001-EFFECT` 页首 `ready / ready`：Domain `validateHookReceiptEffectV1`。闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed, handlerAttemptRef, effectRef }`。必须抽出 ATTEMPT 七键。`effectRef` leftover 钉 ExactRef `"effect"`。`deliveryKey` / `outcome` extra。不解 persist / timeout / digest。不发明 `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID`。ATTEMPT 合法七键对本刀非法。缺 `effectRef` 不得退回 ATTEMPT。fixture `FX-ITEM-15-025` / `CTR-ITEM-15-029`。不得 leftover 钉 deliveryKey identity / outcome / timeoutMs。不得 ATTEMPT 上双 NEW optional。不得把 001 整页或 10-002 / 08-004 / 18-001 / 20-001 标 ready。
