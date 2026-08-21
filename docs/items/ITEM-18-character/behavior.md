@@ -38,7 +38,7 @@
 
 `WO-ITEM-18-001-SNAP` 已验收 CharacterSnapshot 核心信封：闭集 `{ schemaVersion, ref, state, revision, metadata }`。必须抽出 `{ state }` 调用 001-B。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"character"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`metadata` leftover 钉 `{ name }` UTF-8 `0..1024`。`integrityFingerprint` extra。001-B 合法 `{ state }` 对本刀非法。缺 `state` 不得退回 001-B。不解 persist / digest / Date / 数组。不发明 `CHARACTER_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-18-029`。
 
-`WO-ITEM-18-001-BIND` 领取 CharacterSnapshot binding 数组信封：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs }`。必须抽出 SNAP 五键。三数组 leftover 钉 dense `0..128` ExactRef `"skill"` / `"tool"` / `"mcp-server"`。空数组合法。不发明 unique。`integrityFingerprint` extra。SNAP 合法五键对本刀非法。缺三数组不得退回 SNAP。不解 persist / digest / Date / unique。不发明 `CHARACTER_SNAPSHOT_INVALID` / `CHARACTER_BIND_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-18-030`。
+`WO-ITEM-18-001-BIND` 已验收 CharacterSnapshot binding 数组信封：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs }`。必须抽出 SNAP 五键。三数组 leftover 钉 dense `0..128` ExactRef `"skill"` / `"tool"` / `"mcp-server"`。空数组合法。不发明 unique。`integrityFingerprint` extra。SNAP 合法五键对本刀非法。缺三数组不得退回 SNAP。不解 persist / digest / Date / unique。不发明 `CHARACTER_SNAPSHOT_INVALID` / `CHARACTER_BIND_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-18-030`。
 
 `WO-ITEM-18-003-G` 只证明 replaceBindings persist-intent 可 durable：Store 读 current → 001-BINDING → CAS。missing 目标写 0。不 live resolve。不得把 003 整页标 ready。fixture `FX-ITEM-18-026`。
 
