@@ -95,7 +95,7 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-005-D` 已验收 PendingResponseReceipt 核心信封：闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef }`。必须调用 `validateExactRef`。`responseRevision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`outcome` leftover 钉三字面 `accepted|rejected|deferred`。`fingerprint` / `respondedAt` extra。001 合法 Pending record 对本刀非法。缺 `operationRef` 不得退回 001。不解 persist / Clock / facade / digest。不发明 `PENDING_RECEIPT_INVALID`。不得把 10-005 整页标 ready。fixture `FX-ITEM-10-036`。
 
-`WO-ITEM-10-005-TIME` 领取 PendingResponseReceipt respondedAt 信封：闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef, respondedAt }`。必须抽出 005-D 五键。`respondedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`fingerprint` extra。005-D 合法五键对本刀非法。缺 `respondedAt` 不得退回 005-D。不解 persist / Clock / facade / digest / Date。不发明 `PENDING_RECEIPT_INVALID` / `PENDING_TIME_INVALID`。不得把 10-005 整页标 ready。fixture `FX-ITEM-10-037`。
+`WO-ITEM-10-005-TIME` 已验收 PendingResponseReceipt respondedAt 信封：闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef, respondedAt }`。必须抽出 005-D 五键。`respondedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`fingerprint` extra。005-D 合法五键对本刀非法。缺 `respondedAt` 不得退回 005-D。不解 persist / Clock / facade / digest / Date。不发明 `PENDING_RECEIPT_INVALID` / `PENDING_TIME_INVALID`。不得把 10-005 整页标 ready。fixture `FX-ITEM-10-037`。
 
 `WO-ITEM-10-004-O` 已交付 dispatching 启动恢复 persist：只对 `dispatching` 调 004-I；prepared / authorized 写 0。不调 Host。不自动重放。
 

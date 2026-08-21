@@ -50,7 +50,7 @@
 | 5B | [WO-ITEM-10-005-B](./work-orders/WO-ITEM-10-005-B.md) | `ready` | `done` |
 | 5C | [WO-ITEM-10-005-C](./work-orders/WO-ITEM-10-005-C.md) | `ready` | `done` |
 | 5D | [WO-ITEM-10-005-D](./work-orders/WO-ITEM-10-005-D.md) | `ready` | `done` |
-| 5TIME | [WO-ITEM-10-005-TIME](./work-orders/WO-ITEM-10-005-TIME.md) | `ready` | `ready` |
+| 5TIME | [WO-ITEM-10-005-TIME](./work-orders/WO-ITEM-10-005-TIME.md) | `ready` | `done` |
 | 6 | [WO-ITEM-10-006](./work-orders/WO-ITEM-10-006.md) | `incomplete` | `blocked` |
 | 6A | [WO-ITEM-10-006-A](./work-orders/WO-ITEM-10-006-A.md) | `ready` | `done` |
 | 6B | [WO-ITEM-10-006-B](./work-orders/WO-ITEM-10-006-B.md) | `ready` | `done` |
@@ -124,7 +124,7 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-005-D` 已 `ready / done / accepted`：Domain `validatePendingResponseReceiptCoreV1`。闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef }`。必须调用 `validateExactRef`。`responseRevision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`outcome` leftover 钉三字面 `accepted|rejected|deferred`。`fingerprint` / `respondedAt` extra。不解 persist / Clock / facade / digest。不发明 `PENDING_RECEIPT_INVALID`。focused 13/13，005-C 回归 5/5，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-036` / `CTR-ITEM-10-059`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 10-005 整页或 10-004 / 10-002 / 15-001 标 ready。
 
-`WO-ITEM-10-005-TIME` 已 `ready / ready`：Domain `validatePendingResponseReceiptTimedV1`。闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef, respondedAt }`。必须抽出 005-D 五键。`respondedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`fingerprint` extra。不解 persist / Clock / facade / digest。不发明 `PENDING_RECEIPT_INVALID` / `PENDING_TIME_INVALID`。005-D 合法五键对本刀非法。缺 `respondedAt` 不得退回 005-D。不得把 10-005 整页或 10-004 / 10-002 / 15-001 标 ready。
+`WO-ITEM-10-005-TIME` 已 `ready / done / accepted`：Domain `validatePendingResponseReceiptTimedV1`。闭集 `{ ref, pendingRef, responseRevision, outcome, operationRef, respondedAt }`。必须抽出 005-D 五键。`respondedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`fingerprint` extra。不解 persist / Clock / facade / digest。不发明 `PENDING_RECEIPT_INVALID` / `PENDING_TIME_INVALID`。005-D 合法五键对本刀非法。缺 `respondedAt` 不得退回 005-D。focused 12/12，005-D 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-037` / `CTR-ITEM-10-060`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 10-005 整页或 10-004 / 10-002 / 15-001 标 ready。
 
 `WO-ITEM-10-004-O` 已 `ready / done / accepted`：dispatching 启动恢复 persist。focused 6/6，004-I 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-028`。不得把 10-004 整页标 ready。
 
