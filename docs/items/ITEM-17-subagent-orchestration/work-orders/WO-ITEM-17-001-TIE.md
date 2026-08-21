@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentSnapshotTieV1`。**不覆盖** persist / tag / budget 抽出 / fingerprint digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-SNAP` `done/accepted`。`WO-ITEM-17-001-LINK` `done/accepted`。本刀必须调用 SNAP 与 LINK。不得把 `parentLink` 喂给 SNAP。**禁止**调用 HANDLE / BUDGET / SPAWN / CHAR / TONE |
-| 直接后继 | leftover budget 抽出 / fingerprint digest / persist / reservedUsage 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover snapshot budget 信封已由 [`WO-ITEM-17-001-QUOTA`](./WO-ITEM-17-001-QUOTA.md) 领取。leftover fingerprint digest / persist / reservedUsage 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` 001-SNAP + 001-LINK leftover；vendor copy=`0` |
 
 ## 0. Blockers

@@ -331,13 +331,23 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ### CTR-ITEM-17-036 Subagent snapshot parentLink 信封 domain（001-TIE）
 
-`WO-ITEM-17-001-TIE` 冻结 `validateSubagentSnapshotTieV1`：闭集 SNAP 六键 + `parentLink`。必须抽出 SNAP 六键。必须抽出 nested `parentLink` 调用 LINK。`budget` extra。不解 persist / tag / digest。不调用 HANDLE / BUDGET / SPAWN。不发明 `SUBAGENT_TIE_INVALID`。SNAP 合法六键对本刀非法。缺 `parentLink` 不得退回 SNAP。
+`WO-ITEM-17-001-TIE` 冻结 `validateSubagentSnapshotTieV1`：闭集 SNAP 六键 + `parentLink`。必须抽出 SNAP 六键。必须抽出 nested `parentLink` 调用 LINK。`budget` leftover 已由 001-QUOTA 领取。不解 persist / tag / digest。不调用 HANDLE / BUDGET / SPAWN。不发明 `SUBAGENT_TIE_INVALID`。SNAP 合法六键对本刀非法。缺 `parentLink` 不得退回 SNAP。
 
 - **Surface：** `packages/sdk/src/subagent/domain/snapshot-tie.ts#validateSubagentSnapshotTieV1`。无 public export。
 - **输入 / 输出：** closed 七键 → frozen SNAP 六键 + `parentLink`。前六键为 SNAP frozen 成功值。`parentLink` 为 LINK frozen 成功值。
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 SNAP / LINK 原样码。本切片不发 `SUBAGENT_TIE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-030`。001-SNAP 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / 独立 `{ parentLink }` / 整包喂 SNAP / 缺 parentLink 退回 SNAP / 抽出 HANDLE/BUDGET/SPAWN / leftover 钉 digest / 标 001 ready 为 breaking。
+
+### CTR-ITEM-17-037 Subagent snapshot budget 信封 domain（001-QUOTA）
+
+`WO-ITEM-17-001-QUOTA` 冻结 `validateSubagentSnapshotQuotaV1`：闭集 TIE 七键 + `budget`。必须抽出 TIE 七键。必须抽出 nested `budget` 调用 BUDGET。`reservedUsage` extra。不解 persist / tag / digest。不调用 SNAP / LINK / HANDLE / SPAWN。不发明 `SUBAGENT_QUOTA_INVALID`。TIE 合法七键对本刀非法。缺 `budget` 不得退回 TIE。
+
+- **Surface：** `packages/sdk/src/subagent/domain/snapshot-quota.ts#validateSubagentSnapshotQuotaV1`。无 public export。
+- **输入 / 输出：** closed 八键 → frozen TIE 七键 + `budget`。前七键为 TIE frozen 成功值。`budget` 为 BUDGET frozen 成功值。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID` 及 TIE / BUDGET 原样码（含 `SUBAGENT_BUDGET_INVALID`）。本切片不发 `SUBAGENT_QUOTA_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-031`。001-TIE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / 独立 `{ budget }` / 整包喂 TIE / 缺 budget 退回 TIE / 抽出 SNAP/LINK/HANDLE/SPAWN / leftover 钉 digest / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 
@@ -447,7 +457,7 @@ interface SubagentSnapshot {
   parentLink: ParentLink; // leftover 钉 nested ParentLink 三键；snapshot parentLink 信封 P0 Domain validateSubagentSnapshotTieV1：闭集恰好 SNAP 六键 + parentLink。必须抽出 SNAP 六键。必须抽出 nested parentLink 调用 LINK。禁止独立 { parentLink }。禁止抽出 HANDLE/BUDGET/SPAWN。缺 parentLink 不得退回 SNAP
   frozenResolutionFingerprint: string;
   effectiveCapabilityFingerprint: string;
-  budget: SubagentBudget;
+  budget: SubagentBudget; // leftover 钉 nested SubagentBudget 四键；snapshot budget 信封 P0 Domain validateSubagentSnapshotQuotaV1：闭集恰好 TIE 七键 + budget。必须抽出 TIE 七键。必须抽出 nested budget 调用 BUDGET。禁止独立 { budget }。禁止抽出 SNAP/LINK/HANDLE/SPAWN。缺 budget 不得退回 TIE
   reservedUsage: UsageSummary;
   eventCursor?: string;
   pendingRef?: ExactRef<"pending">;
