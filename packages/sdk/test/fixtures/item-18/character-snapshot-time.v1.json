@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-18-031",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "character", "id": "char.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "metadata": { "name": "Ada" },
+        "skillRefs": [],
+        "toolRefs": [],
+        "mcpServerRefs": [],
+        "createdAt": "created.1"
+      },
+      "expected": {
+        "status": "ok",
+        "refId": "char.1",
+        "state": "active",
+        "revision": 1,
+        "name": "Ada",
+        "createdAt": "created.1"
+      }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "character", "id": "char.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "metadata": { "name": "Ada" },
+        "skillRefs": [],
+        "toolRefs": [],
+        "mcpServerRefs": [],
+        "createdAt": "created.1",
+        "integrityFingerprint": "hash.1"
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-updated",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "character", "id": "char.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "metadata": { "name": "Ada" },
+        "skillRefs": [],
+        "toolRefs": [],
+        "mcpServerRefs": [],
+        "createdAt": "created.1",
+        "updatedAt": "updated.1"
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    },
+    {
+      "id": "missing-time",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "character", "id": "char.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "metadata": { "name": "Ada" },
+        "skillRefs": [],
+        "toolRefs": [],
+        "mcpServerRefs": []
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    },
+    {
+      "id": "missing-skills",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "character", "id": "char.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "metadata": { "name": "Ada" },
+        "toolRefs": [],
+        "mcpServerRefs": [],
+        "createdAt": "created.1"
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    },
+    {
+      "id": "empty-time",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "character", "id": "char.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "metadata": { "name": "Ada" },
+        "skillRefs": [],
+        "toolRefs": [],
+        "mcpServerRefs": [],
+        "createdAt": ""
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "character", "id": "char.1", "revision": 1 },
+        "state": "active",
+        "revision": 1,
+        "metadata": { "name": "Ada" },
+        "skillRefs": [],
+        "toolRefs": [],
+        "mcpServerRefs": [],
+        "createdAt": "created.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    },
+    {
+      "id": "unknown-state",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "character", "id": "char.1", "revision": 1 },
+        "state": "archived",
+        "revision": 1,
+        "metadata": { "name": "Ada" },
+        "skillRefs": [],
+        "toolRefs": [],
+        "mcpServerRefs": [],
+        "createdAt": "created.1"
+      },
+      "expected": { "status": "error", "code": "CHARACTER_INPUT_INVALID" }
+    }
+  ]
+}

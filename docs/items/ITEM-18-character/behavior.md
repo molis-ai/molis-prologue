@@ -40,7 +40,7 @@
 
 `WO-ITEM-18-001-BIND` 已验收 CharacterSnapshot binding 数组信封：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs }`。必须抽出 SNAP 五键。三数组 leftover 钉 dense `0..128` ExactRef `"skill"` / `"tool"` / `"mcp-server"`。空数组合法。不发明 unique。`integrityFingerprint` extra。SNAP 合法五键对本刀非法。缺三数组不得退回 SNAP。不解 persist / digest / Date / unique。不发明 `CHARACTER_SNAPSHOT_INVALID` / `CHARACTER_BIND_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-18-030`。
 
-`WO-ITEM-18-001-TIME` 领取 CharacterSnapshot createdAt 信封：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt }`。必须抽出 BIND 八键。`createdAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`updatedAt` extra。BIND 合法八键对本刀非法。缺 `createdAt` 不得退回 BIND。不解 persist / digest / Date。不发明 `CHARACTER_TIME_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-18-031`。
+`WO-ITEM-18-001-TIME` 已验收 CharacterSnapshot createdAt 信封：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt }`。必须抽出 BIND 八键。`createdAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`updatedAt` extra。BIND 合法八键对本刀非法。缺 `createdAt` 不得退回 BIND。不解 persist / digest / Date。不发明 `CHARACTER_TIME_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-18-031`。
 
 `WO-ITEM-18-003-G` 只证明 replaceBindings persist-intent 可 durable：Store 读 current → 001-BINDING → CAS。missing 目标写 0。不 live resolve。不得把 003 整页标 ready。fixture `FX-ITEM-18-026`。
 
