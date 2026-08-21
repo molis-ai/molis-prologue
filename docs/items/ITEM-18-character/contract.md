@@ -362,6 +362,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-034`。PROMPT 回归。不要冻 001 整页。
 - **版本：** `1`。persist / leftover 钉 digest / leftover 钉 modelBinding / 独立 `{ developerInstructionsRef }` / 整包喂 PROMPT / 缺 developerInstructionsRef 退回 PROMPT / 抽出 STAMP/TIME / 标 001 ready 为 breaking。
 
+## CTR-ITEM-18-041 CharacterSnapshot permissionProfileRef 信封 domain（001-PERM）
+
+`WO-ITEM-18-001-PERM` 冻结 `validateCharacterSnapshotPermV1`：闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef }`。必须抽出 INSTR 十二键。`permissionProfileRef` leftover 钉 ExactRef `"permission-profile"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_PERM_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。INSTR 合法十二键对本刀非法。缺 `permissionProfileRef` 不得退回 INSTR。
+
+- **Surface：** `packages/sdk/src/character/domain/snapshot-perm.ts#validateCharacterSnapshotPermV1`。无 public export。
+- **输入 / 输出：** closed 十三键 → frozen `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef }`。前十二键为 INSTR frozen 成功值。`permissionProfileRef` leftover ExactRef `"permission-profile"`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_PERM_INVALID` / `CHARACTER_INSTR_INVALID` / `CHARACTER_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。INSTR 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-18-035`。INSTR 回归。不要冻 001 整页。
+- **版本：** `1`。persist / leftover 钉 digest / leftover 钉 modelBinding / leftover 钉 sandboxMode / leftover 钉 memoryPolicyRef / 独立 `{ permissionProfileRef }` / 整包喂 INSTR / 缺 permissionProfileRef 退回 INSTR / 抽出 PROMPT/STAMP/TIME / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -379,7 +389,7 @@ interface CharacterSnapshot {
   modelBinding?: ExactModelSelection;
   modelReasoningEffort?: ModelReasoningEffort;
   sandboxMode?: SandboxMode;
-  permissionProfileRef?: ExactRef<"permission-profile">;
+  permissionProfileRef?: ExactRef<"permission-profile">; // leftover 钉 ExactRef<"permission-profile"> 三键；kind==="permission-profile"；snapshot permission 信封 P0 Domain validateCharacterSnapshotPermV1：闭集恰好 INSTR 十二键 + permissionProfileRef。必须抽出 INSTR 十二键调用 validateCharacterSnapshotInstrV1，不得把 permissionProfileRef 喂给 INSTR。禁止独立 { permissionProfileRef }。禁止缺 permissionProfileRef 退回 INSTR。禁止 leftover 钉 sandboxMode / memoryPolicyRef / digest
   skillRefs: readonly ExactRef<"skill">[];
   toolRefs: readonly ExactRef<"tool">[];
   mcpServerRefs: readonly ExactRef<"mcp-server">[];
