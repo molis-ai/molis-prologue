@@ -36,7 +36,7 @@
 
 `WO-ITEM-17-001-TIE` 已验收 Subagent snapshot parentLink 信封：闭集 SNAP 六键 + `parentLink`。必须抽出 SNAP 六键。必须抽出 nested `parentLink` 调用 LINK。`budget` leftover 已由 001-QUOTA 领取。SNAP 合法六键对本刀非法。本刀合法七键对 SNAP 非法。缺 `parentLink` 不得退回 SNAP。不解 persist / tag / digest。不调用 HANDLE / BUDGET / SPAWN。不发明 `SUBAGENT_TIE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-030`。
 
-`WO-ITEM-17-001-QUOTA` 设计闭合 Subagent snapshot budget 信封：闭集 TIE 七键 + `budget`。必须抽出 TIE 七键。必须抽出 nested `budget` 调用 BUDGET。`reservedUsage` extra。TIE 合法七键对本刀非法。本刀合法八键对 TIE 非法。缺 `budget` 不得退回 TIE。不解 persist / tag / digest。不调用 SNAP / LINK / HANDLE / SPAWN。不发明 `SUBAGENT_QUOTA_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-031`。
+`WO-ITEM-17-001-QUOTA` 已验收 Subagent snapshot budget 信封：闭集 TIE 七键 + `budget`。必须抽出 TIE 七键。必须抽出 nested `budget` 调用 BUDGET。`reservedUsage` extra。TIE 合法七键对本刀非法。本刀合法八键对 TIE 非法。缺 `budget` 不得退回 TIE。不解 persist / tag / digest。不调用 SNAP / LINK / HANDLE / SPAWN。不发明 `SUBAGENT_QUOTA_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-031`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
