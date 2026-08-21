@@ -32,7 +32,7 @@
 | 1STAMP | [WO-ITEM-18-001-STAMP](./work-orders/WO-ITEM-18-001-STAMP.md) | `ready` | `done` |
 | 1PROMPT | [WO-ITEM-18-001-PROMPT](./work-orders/WO-ITEM-18-001-PROMPT.md) | `ready` | `done` |
 | 1INSTR | [WO-ITEM-18-001-INSTR](./work-orders/WO-ITEM-18-001-INSTR.md) | `ready` | `done` |
-| 1PERM | [WO-ITEM-18-001-PERM](./work-orders/WO-ITEM-18-001-PERM.md) | `ready` | `ready` |
+| 1PERM | [WO-ITEM-18-001-PERM](./work-orders/WO-ITEM-18-001-PERM.md) | `ready` | `done` |
 | 2 | [WO-ITEM-18-002](./work-orders/WO-ITEM-18-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-18-003](./work-orders/WO-ITEM-18-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-18-003-A](./work-orders/WO-ITEM-18-003-A.md) | `ready` | `done` |
@@ -92,7 +92,7 @@
 
 `WO-ITEM-18-001-INSTR` 已 `ready / done / accepted`：Domain `validateCharacterSnapshotInstrV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef }`。必须抽出 PROMPT 十一键。`developerInstructionsRef` leftover 钉 ExactRef `"result-resource"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_INSTR_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。PROMPT 合法十一键对本刀非法。缺 `developerInstructionsRef` 不得退回 PROMPT。focused 12/12，PROMPT 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-034` / `CTR-ITEM-18-040`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 / 17-001 标 ready。
 
-`WO-ITEM-18-001-PERM` 已 `ready / ready`：Domain `validateCharacterSnapshotPermV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef }`。必须抽出 INSTR 十二键。`permissionProfileRef` leftover 钉 ExactRef `"permission-profile"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_PERM_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。INSTR 合法十二键对本刀非法。缺 `permissionProfileRef` 不得退回 INSTR。不得 leftover 钉 sandboxMode / memoryPolicyRef。不得把 001 整页或 10-002 / 08-004 / 17-001 标 ready。
+`WO-ITEM-18-001-PERM` 已 `ready / done / accepted`：Domain `validateCharacterSnapshotPermV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef, developerInstructionsRef, permissionProfileRef }`。必须抽出 INSTR 十二键。`permissionProfileRef` leftover 钉 ExactRef `"permission-profile"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_PERM_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。INSTR 合法十二键对本刀非法。缺 `permissionProfileRef` 不得退回 INSTR。不得 leftover 钉 sandboxMode / memoryPolicyRef。focused 12/12，INSTR 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-035` / `CTR-ITEM-18-041`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 / 17-001 标 ready。
 
 `WO-ITEM-18-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 6/6，001-OWNER 回归 6/6。不解析 binding 存在性。不得把 003 整页标 ready。
 
