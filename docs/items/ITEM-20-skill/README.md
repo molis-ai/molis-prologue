@@ -56,6 +56,7 @@
 | 1INTENT | [WO-ITEM-20-001-INTENT](./work-orders/WO-ITEM-20-001-INTENT.md) | `ready` | `done` |
 | 1RUN | [WO-ITEM-20-001-RUN](./work-orders/WO-ITEM-20-001-RUN.md) | `ready` | `done` |
 | 1TURN | [WO-ITEM-20-001-TURN](./work-orders/WO-ITEM-20-001-TURN.md) | `ready` | `done` |
+| 1BLOB | [WO-ITEM-20-001-BLOB](./work-orders/WO-ITEM-20-001-BLOB.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -154,3 +155,5 @@
 `WO-ITEM-20-001-RUN` 已 `ready / done / accepted`：Domain `validateSkillIntentRunV1`。闭集 INTENT 三键 + `runRef`。必须抽出 INTENT 三键。`runRef` leftover 钉 ExactRef `"agent-run"`。`turnRef` / hashes extra。不解 Date / persist / digest。不调用 RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `prologue.skill.input.v1`。缺 `runRef` 不得退回 INTENT。focused 12/12，001-INTENT 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-051` / `CTR-ITEM-20-053`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 / 16-001 标 ready。
 
 `WO-ITEM-20-001-TURN` 已 `ready / done / accepted`：Domain `validateSkillIntentTurnV1`。闭集 RUN 四键 + `turnRef`。必须抽出 RUN 四键。`turnRef` leftover 钉 ExactRef `"turn"`。hashes extra。不解 Date / persist / digest。不调用 INTENT / RESUME / 001-H / FETCH。不发明 `SKILL_INTENT_INVALID` / `SKILL_TURN_INVALID` / `prologue.skill.input.v1`。缺 `turnRef` 不得退回 RUN。focused 12/12，001-RUN 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-052` / `CTR-ITEM-20-054`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 29-001 / 16-001 / 17-001 标 ready。
+
+`WO-ITEM-20-001-BLOB` 已 `ready / ready`：Domain `validateSkillRegisterPackBlobV1`。闭集 PACK 五键 + `contentRef`。必须抽出 PACK 五键。`contentRef` leftover 钉 ExactRef `"result-resource"`。`content` extra，禁止 dual-required。不解 persist / timeout 数值界 / secrets 数组 / hashes。不调用 INLINE / META / HEAD。不发明 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。缺 `contentRef` 不得退回 PACK。PACK 合法五键对本刀非法。本刀合法六键对 PACK 非法。fixture `FX-ITEM-20-053` / `CTR-ITEM-20-055`。不得把 20-001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。

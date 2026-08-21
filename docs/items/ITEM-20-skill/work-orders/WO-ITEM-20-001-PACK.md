@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillRegisterPackV1`。**不覆盖** persist / content / contentRef / timeout 数值界 / secrets 数组 / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-META` / `WO-ITEM-20-001-HEAD` `done/accepted`。本刀必须调用 META / HEAD。不得把 `manifest` 喂给 META。不得把 META 四键喂给 HEAD。不调用 UPDATE / UNREGISTER / DISCOVER |
-| 直接后继 | leftover Skill update pack 信封已由 [`WO-ITEM-20-001-REWRITE`](./WO-ITEM-20-001-REWRITE.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover Skill update pack 信封已由 [`WO-ITEM-20-001-REWRITE`](./WO-ITEM-20-001-REWRITE.md) 领取。leftover contentRef 已由 [`WO-ITEM-20-001-BLOB`](./WO-ITEM-20-001-BLOB.md) 领取。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度 / content identity 仍开。001 整页仍 blocked。不得把 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-META + 001-HEAD；vendor copy=`0` |
 
 ## 0. Blockers

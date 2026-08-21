@@ -282,8 +282,8 @@ interface FiniteSkillStep {
 
 interface SkillRegisterInput {
   manifest: SkillManifest; // register pack 信封 P0 Domain validateSkillRegisterPackV1：闭集恰好 { origin, provenance, licenseId, idempotencyKey, manifest }。必须抽出 META 四键调用 validateSkillRegisterMetaV1，抽出 HEAD 七键调用 validateSkillManifestHeadV1，不得把 manifest 喂给 META，不得把 origin 喂给 HEAD
-  content?: SafeInlineText; // 001-PACK extra；禁止缺省退回 PACK
-  contentRef?: ResultResourceRef; // 001-PACK extra；禁止缺省退回 PACK
+  content?: SafeInlineText; // 001-PACK extra；001-BLOB extra；禁止 leftover 钉 SafeInlineText identity；禁止 dual-required content + contentRef；禁止缺省退回 PACK
+  contentRef?: ResultResourceRef; // leftover 钉闭集 { kind, id, revision }；kind==="result-resource"；register pack blob 信封 P0 Domain validateSkillRegisterPackBlobV1：闭集恰好 PACK 五键 + contentRef。必须抽出 PACK 五键调用 validateSkillRegisterPackV1，不得把 contentRef 喂给 PACK。禁止独立 { contentRef }。缺 contentRef 不得退回 PACK。content extra，禁止 dual-required
   origin: "app" | "directory" | "git-pack"; // P0 Domain classifySkillOriginV1({ origin })；未知字面 SKILL_INVALID_MANIFEST。register meta 信封 P0 Domain validateSkillRegisterMetaV1：闭集恰好 { origin, provenance, licenseId, idempotencyKey }。必须抽出 { origin } 调用 classifySkillOriginV1，不得把三串喂给 001-K
   provenance: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；P0 Domain validateSkillRegisterMetaV1
   licenseId: string; // leftover 钉 identity UTF-8 1..256
@@ -913,3 +913,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 RUN 原样码。本切片不发 `SKILL_INTENT_INVALID` / `SKILL_INTENT_EXPIRED` / `SKILL_TURN_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-052`。001-RUN 回归。不要冻 001 整页。
 - **版本：** `1`。digest / persist / Date / leftover 钉 hashes identity / 独立 `{ turnRef }` / 整包喂 RUN / 抽出 INTENT / 缺 turnRef 退回 RUN / 调用 INTENT/RESUME/001-H / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-055 Skill register pack blob 信封 domain（001-BLOB）
+
+`WO-ITEM-20-001-BLOB` 冻结 `validateSkillRegisterPackBlobV1`：闭集 PACK 五键 + `contentRef`。必须抽出 PACK 五键调用 `validateSkillRegisterPackV1`。`contentRef` leftover 钉 ExactRef `"result-resource"`。`content` extra，禁止 dual-required。不解 persist / timeout 数值界 / secrets 数组 / hashes。不调用 INLINE / META / HEAD。不发明 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID` / `prologue.skill.input.v1`。缺 `contentRef` 不得退回 PACK。
+
+- **Surface：** `packages/sdk/src/skill/domain/register-pack-blob.ts#validateSkillRegisterPackBlobV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ origin, provenance, licenseId, idempotencyKey, manifest, contentRef }`。前五键为 PACK frozen 成功值。`contentRef` leftover ExactRef `"result-resource"`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 PACK 原样码。本切片不发 `SKILL_BLOB_INVALID` / `SKILL_REGISTER_INVALID` / `SKILL_PACK_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-053`。001-PACK 回归。不要冻 001 整页。
+- **版本：** `1`。persist / leftover 钉 `content` identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 hashes / dual-required `content`+`contentRef` / 独立 `{ contentRef }` / 整包喂 PACK / 缺 contentRef 退回 PACK / 调用 INLINE/META/HEAD / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
