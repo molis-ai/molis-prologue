@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateCheckpointSnapshotSkipV1`。**不覆盖** Date / PARENT / TIME 抽出 / toolReceiptRefs / persist / Host / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-COVER` `done/accepted`。本刀必须调用 COVER。不得把 `excludedCount` 喂给 COVER。**禁止**调用 TIME / PARENT / SNAP / CREATE / 001-D / PREVIEW / CONFIRM / TRACE |
-| 直接后继 | leftover toolReceiptRefs 数组 / effectRefs 数组 / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
+| 直接后继 | leftover snapshot SKIP+parentCheckpointRef 信封已由 [`WO-ITEM-16-001-LINE`](./WO-ITEM-16-001-LINE.md) 领取。leftover toolReceiptRefs 数组 / effectRefs 数组 / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` 001-COVER + 正整数 leftover（含 0）；vendor copy=`0` |
 
 ## 0. Blockers
