@@ -499,6 +499,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-046`。RESULT 回归。不要冻 001 整页。
 - **版本：** `1`。unique / persist / leftover 钉 digest / leftover 钉 resourceRefs / 独立 `{ evidenceRefs }` / 整包喂 RESULT / 缺 evidenceRefs 退回 RESULT / 抽出 COMMIT/001-F / 标 001 ready 为 breaking。
 
+## CTR-ITEM-17-053 Subagent result envelope resourceRefs 信封 domain（001-RESOURCES）
+
+`WO-ITEM-17-001-RESOURCES` 冻结 `validateSubagentResultEnvelopeResourcesV1`：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs }`。必须抽出 EVIDENCE 五键。`resourceRefs` leftover 钉 dense `0..64` ExactRef `"result-resource"`。空数组合法。不发明 unique。`summary` / `usage` extra。不解 persist / digest。不发明 `SUBAGENT_RESOURCES_INVALID` / `SUBAGENT_EVIDENCE_INVALID`。EVIDENCE 合法五键对本刀非法。缺 `resourceRefs` 不得退回 EVIDENCE。
+
+- **Surface：** `packages/sdk/src/subagent/domain/result-envelope-resources.ts#validateSubagentResultEnvelopeResourcesV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs }`。前五键为 EVIDENCE frozen 成功值。`resourceRefs` leftover dense `0..64` ExactRef `"result-resource"`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_RESOURCES_INVALID` / `SUBAGENT_EVIDENCE_INVALID` / `SUBAGENT_RESULT_INVALID` / `ADMIN_INPUT_INVALID`。EVIDENCE 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-17-047`。EVIDENCE 回归。不要冻 001 整页。
+- **版本：** `1`。unique / persist / leftover 钉 digest / leftover 钉 summary / 独立 `{ resourceRefs }` / 整包喂 EVIDENCE / 缺 resourceRefs 退回 EVIDENCE / 抽出 RESULT / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

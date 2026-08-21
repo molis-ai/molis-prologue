@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSubagentResultEnvelopeEvidenceV1`。**不覆盖** resourceRefs / summary / usage / persist / unique / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-RESULT` `done/accepted`。本刀必须调用 RESULT。不得把 `evidenceRefs` 喂给 RESULT。**禁止**调用 COMMIT / 001-F / WAIT / SPAWN / CHAR / kernel `validateExactRef` |
-| 直接后继 | leftover resourceRefs 数组长度 / summary 字节界 / usage / persist 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
+| 直接后继 | leftover resourceRefs 已由 [`WO-ITEM-17-001-RESOURCES`](./WO-ITEM-17-001-RESOURCES.md) 领取。leftover summary 字节界 / usage / persist 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 标 ready |
 | 迁移分类 | `适配复用` RESULT + dense ExactRef 数组 leftover（19-REFS 纪律）；vendor copy=`0` |
 
 ## 0. Blockers
