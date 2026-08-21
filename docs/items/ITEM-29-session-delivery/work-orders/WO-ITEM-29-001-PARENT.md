@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliveryEnvelopeParentV1`。**不覆盖** hop 派生 / fingerprint / persist / replyTo / Date / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-TTL` `done/accepted`。本刀必须调用 TTL。不得把 `parentDeliveryRef` 喂给 TTL。**禁止**调用 LINK / TIME / CORE / SEAL / ENVELOPE / SNAPSHOT / REPLY |
-| 直接后继 | leftover hop 派生 / fingerprint digest / persist / dispatchAttempt 数值界仍开。001 整页仍 blocked。不得把 29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A / 16-001 标 ready |
+| 直接后继 | leftover `replyTo` 仍为本刀 extra。envelope LINK+parentDeliveryRef 信封已由 [`WO-ITEM-29-001-JOIN`](./WO-ITEM-29-001-JOIN.md) 领取（JOIN 抽出 LINK，不是 wrapping PARENT leftover-pin `replyTo`）。leftover hop 派生 / fingerprint digest / persist 仍开。001 整页仍 blocked。不得把 29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A / 16-001 标 ready |
 | 迁移分类 | `适配复用` 001-TTL + LINK ExactRef leftover 纪律；vendor copy=`0` |
 
 ## 0. Blockers
@@ -25,7 +25,7 @@
 
 本页关闭 001 leftover 的 **envelope parentDeliveryRef 信封 Domain** 半边。不把 001 标 ready。hop / persist 仍开。禁止独立 `{ parentDeliveryRef }` wrap。禁止可选缺省退回 TTL（缺 `parentDeliveryRef` 必须 `DELIVERY_INVALID`，不得当 TTL 成功）。禁止发明 `DELIVERY_PARENT_INVALID`。禁止抽出 LINK（会同时要求 `replyTo`，对公共类型不诚实）。禁止 `new Date`。禁止调用 LINK / TIME / CORE / SEAL / ENVELOPE / REPLY。
 
-TTL 已收口八键，把 `parentDeliveryRef` 当 extra。LINK 是 TTL + `replyTo` 的兄弟信封，把 `parentDeliveryRef` 当 extra。公共类型写 `parentDeliveryRef?: ExactRef<"delivery">`。本刀 leftover 钉与 LINK 同形的 `ExactRef<"delivery">`。`replyTo` extra。本刀独立可观察：TTL 合法八键对本刀非法。本刀合法九键对 TTL 非法。LINK 合法九键对本刀非法。本刀合法九键对 LINK 非法。
+TTL 已收口八键，把 `parentDeliveryRef` 当 extra。LINK 是 TTL + `replyTo` 的兄弟信封，把 `parentDeliveryRef` 当 extra。公共类型写 `parentDeliveryRef?: ExactRef<"delivery">`。本刀 leftover 钉与 LINK 同形的 `ExactRef<"delivery">`。`replyTo` extra。JOIN 抽出 LINK leftover 钉 `parentDeliveryRef`，不是 wrapping PARENT leftover-pin `replyTo`。`replyTo` 仍为本刀 extra。本刀独立可观察：TTL 合法八键对本刀非法。本刀合法九键对 TTL 非法。LINK 合法九键对本刀非法。本刀合法九键对 LINK 非法。
 
 ## 1. 功能与目标
 

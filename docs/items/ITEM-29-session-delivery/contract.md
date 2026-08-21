@@ -60,7 +60,7 @@ export interface DeliveryEnvelopeBase {
   readonly recipient: DeliveryEndpoint;
   readonly correlationId: string; // leftover 钉 identity UTF-8 1..256
   readonly replyTo?: ExactRef<"delivery">; // leftover 钉三键 kind==="delivery"；envelope replyTo 信封 P0 Domain validateDeliveryEnvelopeLinkV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }。必须抽出 TTL 八键调用 validateDeliveryEnvelopeTtlV1，不得把 replyTo 喂给 TTL。禁止独立 { replyTo }。禁止缺 replyTo 缺省退回 TTL。parentDeliveryRef extra
-  readonly parentDeliveryRef?: ExactRef<"delivery">; // leftover 钉三键 kind==="delivery"；envelope parentDeliveryRef 信封 P0 Domain validateDeliveryEnvelopeParentV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, parentDeliveryRef }。必须抽出 TTL 八键调用 validateDeliveryEnvelopeTtlV1，不得把 parentDeliveryRef 喂给 TTL。禁止独立 { parentDeliveryRef }。禁止缺 parentDeliveryRef 缺省退回 TTL。禁止抽出 LINK。replyTo extra
+  readonly parentDeliveryRef?: ExactRef<"delivery">; // leftover 钉三键 kind==="delivery"；TTL+parentDeliveryRef 兄弟信封 P0 Domain validateDeliveryEnvelopeParentV1：闭集恰好 TTL 八键 + parentDeliveryRef。必须抽出 TTL 八键调用 validateDeliveryEnvelopeTtlV1，不得把 parentDeliveryRef 喂给 TTL。禁止独立 { parentDeliveryRef }。禁止缺 parentDeliveryRef 缺省退回 TTL。禁止抽出 LINK。replyTo extra。LINK+parentDeliveryRef 信封 P0 Domain validateDeliveryEnvelopeJoinV1：闭集恰好 LINK 九键 + parentDeliveryRef。JOIN 抽出 LINK，不是 wrapping PARENT leftover-pin replyTo。必须抽出 LINK 九键调用 validateDeliveryEnvelopeLinkV1，不得把 parentDeliveryRef 喂给 LINK。禁止独立 { parentDeliveryRef }。禁止抽出 PARENT。禁止 wrapping SEAL leftover-pin parentDeliveryRef。禁止 dual-required。缺 parentDeliveryRef 不得退回 LINK。hopCount extra
   readonly context: DeliveryContext; // 001-CORE extra
   readonly createdAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。envelope createdAt 信封 P0 Domain validateDeliveryEnvelopeTimeV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt }。必须抽出 CORE 六键调用 validateDeliveryEnvelopeCoreV1，不得把 createdAt 喂给 CORE
   readonly expiresAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。envelope expiresAt 信封 P0 Domain validateDeliveryEnvelopeTtlV1：闭集恰好 { schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt }。必须抽出 TIME 七键调用 validateDeliveryEnvelopeTimeV1，不得把 expiresAt 喂给 TIME。不解 Date 先后比较，不发明 DELIVERY_TTL_INVALID
@@ -458,7 +458,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 ## CTR-ITEM-29-029 Delivery envelope replyTo 信封 domain（001-LINK）
 
-`WO-ITEM-29-001-LINK` 冻结 `validateDeliveryEnvelopeLinkV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }`。必须抽出 TTL 八键。`replyTo` leftover 钉 ExactRef `"delivery"`。`hopCount` / `parentDeliveryRef` extra。不解 Date / hop / persist。不调用 TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_LINK_INVALID`。缺 `replyTo` 不得退回 TTL。
+`WO-ITEM-29-001-LINK` 冻结 `validateDeliveryEnvelopeLinkV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, replyTo }`。必须抽出 TTL 八键。`replyTo` leftover 钉 ExactRef `"delivery"`。`hopCount` extra。`parentDeliveryRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。不解 Date / hop / persist。不调用 TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_LINK_INVALID`。缺 `replyTo` 不得退回 TTL。
 
 - **Surface：** `packages/sdk/src/delivery/domain/envelope-link.ts#validateDeliveryEnvelopeLinkV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen TTL 八键 + `replyTo`。
@@ -468,7 +468,7 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 
 ## CTR-ITEM-29-030 Delivery envelope parentDeliveryRef 信封 domain（001-PARENT）
 
-`WO-ITEM-29-001-PARENT` 冻结 `validateDeliveryEnvelopeParentV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, parentDeliveryRef }`。必须抽出 TTL 八键。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。`hopCount` / `replyTo` extra。不解 Date / hop / persist。不调用 LINK / TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_PARENT_INVALID`。缺 `parentDeliveryRef` 不得退回 TTL。
+`WO-ITEM-29-001-PARENT` 冻结 `validateDeliveryEnvelopeParentV1`：闭集 `{ schemaVersion, deliveryRef, owner, source, recipient, correlationId, createdAt, expiresAt, parentDeliveryRef }`。必须抽出 TTL 八键。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。`hopCount` / `replyTo` extra。`replyTo` 仍为本刀 extra。JOIN 抽出 LINK，不是 wrapping PARENT leftover-pin replyTo。不解 Date / hop / persist。不调用 LINK / TIME / CORE / SEAL / ENVELOPE / REPLY。不发明 `DELIVERY_PARENT_INVALID`。缺 `parentDeliveryRef` 不得退回 TTL。
 
 - **Surface：** `packages/sdk/src/delivery/domain/envelope-parent.ts#validateDeliveryEnvelopeParentV1`。无 public export。
 - **输入 / 输出：** closed 九键 → frozen TTL 八键 + `parentDeliveryRef`。
@@ -505,6 +505,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID` 及 CLAIM 原样码。本切片不发 `DELIVERY_ACK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-033`。001-CLAIM 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / Date / leftover 钉 hopCount / 独立 `{ responseRef }` / 整包喂 CLAIM / 缺 responseRef 退回 CLAIM / 抽出 REPLY/TERM/ATTEMPT / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-034 Delivery envelope LINK+parentDeliveryRef 信封 domain（001-JOIN）
+
+`WO-ITEM-29-001-JOIN` 冻结 `validateDeliveryEnvelopeJoinV1`：闭集 LINK 九键 + `parentDeliveryRef`。必须抽出 LINK 九键。`parentDeliveryRef` leftover 钉 ExactRef `"delivery"`。PARENT 已 leftover 钉 TTL+parentDeliveryRef 兄弟信封；JOIN 是 LINK 九键 + parentDeliveryRef。不解 Date / hop / persist。不调用 PARENT / TTL / TIME / CORE / SEAL / ENVELOPE / REPLY / SNAPSHOT / kernel `validateExactRef`。不发明 `DELIVERY_JOIN_INVALID` / `DELIVERY_PARENT_INVALID` / `DELIVERY_LINK_INVALID`。缺 `parentDeliveryRef` 不得退回 LINK。LINK 合法九键对本刀非法。本刀合法十键对 LINK 非法。PARENT 合法九键对本刀非法。SEAL 合法 timed shape 对本刀非法。禁止 wrapping SEAL leftover-pin parentDeliveryRef。禁止 wrapping PARENT leftover-pin replyTo。禁止 dual-required。
+
+- **Surface：** `packages/sdk/src/delivery/domain/envelope-join.ts#validateDeliveryEnvelopeJoinV1`。无 public export。
+- **输入 / 输出：** closed 十键 → frozen LINK 九键 + `parentDeliveryRef`。前九键为 LINK frozen 成功值。
+- **稳定错误：** `DELIVERY_INVALID` 及 LINK/TTL 原样码。本切片不发 `DELIVERY_JOIN_INVALID` / `DELIVERY_PARENT_INVALID` / `DELIVERY_LINK_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-034`。001-LINK 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / Date / leftover 钉 hopCount / leftover 钉 digest / wrapping SEAL leftover-pin parentDeliveryRef / wrapping PARENT leftover-pin replyTo / 独立 `{ parentDeliveryRef }` / 整包喂 LINK / 缺 parentDeliveryRef 退回 LINK / 调用 PARENT/TTL/TIME/CORE/SEAL / dual-required / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 
