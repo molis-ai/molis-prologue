@@ -33,6 +33,7 @@
 | 1TIME | [WO-ITEM-16-001-TIME](./work-orders/WO-ITEM-16-001-TIME.md) | `ready` | `done` |
 | 1PARENT | [WO-ITEM-16-001-PARENT](./work-orders/WO-ITEM-16-001-PARENT.md) | `ready` | `done` |
 | 1PROPOSAL | [WO-ITEM-16-001-PROPOSAL](./work-orders/WO-ITEM-16-001-PROPOSAL.md) | `ready` | `done` |
+| 1TRACE | [WO-ITEM-16-001-TRACE](./work-orders/WO-ITEM-16-001-TRACE.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -82,3 +83,5 @@
 `WO-ITEM-16-001-PARENT` 已 `ready / done / accepted`：Domain `validateCheckpointSnapshotParentV1`。闭集 TIME 七键 + `parentCheckpointRef`。必须抽出 TIME 七键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`state` extra。不解 Date / persist / Host / state 转移。不调用 SNAP / CREATE。不发明 `CHECKPOINT_PARENT_INVALID`。TIME 合法七键对本刀非法。缺 `parentCheckpointRef` 不得退回 TIME。focused 12/12，001-TIME 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-023` / `CTR-ITEM-16-028`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
 
 `WO-ITEM-16-001-PROPOSAL` 已 `ready / done / accepted`：Domain `validateRewindProposalCoreV1`。闭集 `{ schemaVersion, ref, revision, sessionRef, targetCheckpointRef, expectedSessionRevision, expiresAt }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。两枚正整数 leftover。`expiresAt` leftover 钉 identity。`entries` / `proposalFingerprint` extra。不解 persist / Host / digest / Date。不调用 PREVIEW / CONFIRM / CREATE。不发明 `REWIND_PROPOSAL_INVALID`。PREVIEW 合法五键对本刀非法。focused 13/13，001-PREVIEW 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-024` / `CTR-ITEM-16-029`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
+
+`WO-ITEM-16-001-TRACE` 已 `ready / ready`：Domain `validateRewindSnapshotCoreV1`。闭集 `{ schemaVersion, ref, revision, proposalRef, effectRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `fileReceipts` extra。不解 persist / Host / digest / Date / 转移表。不调用 PROPOSAL / PREVIEW / CONFIRM。不发明 `REWIND_SNAPSHOT_INVALID`。PROPOSAL 合法七键对本刀非法。fixture `FX-ITEM-16-025` / `CTR-ITEM-16-030`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。

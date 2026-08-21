@@ -258,6 +258,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-024`。001-PREVIEW 回归。不要冻 001 整页。
 - **版本：** `1`。persist / Host / leftover 钉 entries / leftover 钉 proposalFingerprint identity / 独立 `{ ref }` / 抽出 PREVIEW / Date / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-030 Rewind snapshot 核心信封 domain（001-TRACE）
+
+`WO-ITEM-16-001-TRACE` 冻结 `validateRewindSnapshotCoreV1`：闭集 `{ schemaVersion, ref, revision, proposalRef, effectRef }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`revision` leftover 钉正整数非 `-0`。`state` / `fileReceipts` extra。不解 persist / Host / 转移表。不调用 PROPOSAL / PREVIEW / CONFIRM。不发明 `REWIND_SNAPSHOT_INVALID`。PROPOSAL 合法七键对本刀非法。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/rewind-snapshot.ts#validateRewindSnapshotCoreV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen 同五键。`schemaVersion` 为 `1`。
+- **稳定错误：** `REWIND_INPUT_INVALID`。本切片不发 `REWIND_SNAPSHOT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-025`。001-PROPOSAL 回归。不要冻 001 整页。
+- **版本：** `1`。persist / Host / leftover 钉 state / leftover 钉 fileReceipts / 独立 `{ ref }` / 抽出 PROPOSAL / 改 rewind.ts / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -382,12 +392,12 @@ interface RewindFileReceipt {
 }
 
 interface RewindSnapshot {
-  schemaVersion: 1;
-  ref: ExactRef<"rewind">;
-  revision: number;
+  schemaVersion: 1; // leftover 钉数字 1；snapshot 核心信封 P0 Domain validateRewindSnapshotCoreV1：闭集恰好 { schemaVersion, ref, revision, proposalRef, effectRef }。禁止抽出 PROPOSAL。禁止独立 { ref }。禁止 leftover 钉 state（rewind.ts 是转移表）
+  ref: ExactRef<"rewind">; // leftover 钉闭集 { kind, id, revision }；kind==="rewind"
+  revision: number; // leftover 钉整数 1..2147483647 非 -0；不要求等于 ref.revision
   state: RewindState;
-  proposalRef: ExactRef<"rewind-proposal">;
-  effectRef: ExactRef<"effect">;
+  proposalRef: ExactRef<"rewind-proposal">; // leftover 钉同形；kind==="rewind-proposal"
+  effectRef: ExactRef<"effect">; // leftover 钉同形；kind==="effect"
   fileReceipts: readonly RewindFileReceipt[];
   exclusionCodes: readonly CheckpointExclusionCode[];
 }

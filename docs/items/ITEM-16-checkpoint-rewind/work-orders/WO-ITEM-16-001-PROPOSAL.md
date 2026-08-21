@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateRewindProposalCoreV1`。**不覆盖** persist / Host / entries 数组 / fingerprint digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-CONFIRM` `done/accepted`。本刀 **禁止** 调用 PREVIEW / CONFIRM / CREATE / SNAP / TIME / PARENT |
-| 直接后继 | leftover entries 数组界 / proposalFingerprint digest / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
+| 直接后继 | leftover Rewind snapshot 核心信封已由 [`WO-ITEM-16-001-TRACE`](./WO-ITEM-16-001-TRACE.md) 领取。leftover entries 数组界 / proposalFingerprint digest / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` PREVIEW ExactRef leftover + schemaVersion leftover + 正整数 leftover + identity leftover；vendor copy=`0` |
 
 ## 0. Blockers
