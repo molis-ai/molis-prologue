@@ -128,7 +128,7 @@ P1 refinement 在一个已提交 candidate/evidence 之上创建独立、可审�
 ```ts
 type ContextInheritance = "none" | "all" | "anchored";
 interface SessionForkCommand {
-  sourceSessionRef: ExactRef<"session">; // leftover 钉闭集 { kind, id, revision }；kind==="session"；Session fork 核心信封 P0 Domain validateSessionForkCommandCoreV1：闭集恰好 { sourceSessionRef, contextInheritance, idempotencyKey }。禁止独立 { sourceSessionRef }。禁止抽出 INTENT。禁止 leftover 钉 all|anchored。anchorEventRef leftover 已由 001-ANCHOR 领取
+  sourceSessionRef: ExactRef<"session">; // leftover 钉闭集 { kind, id, revision }；kind==="session"；Session fork 核心信封 P0 Domain validateSessionForkCommandCoreV1：闭集恰好 { sourceSessionRef, contextInheritance, idempotencyKey }。禁止独立 { sourceSessionRef }。禁止抽出 INTENT。禁止 leftover 钉 all|anchored。anchorEventRef leftover 已由 001-ANCHOR 验收
   anchorEventRef?: ExactRef<"event">; // leftover 钉闭集 { kind, id, revision }；kind==="event"；Session fork anchorEventRef 信封 P0 Domain validateSessionForkCommandAnchorV1：闭集恰好 FORK 三键 + anchorEventRef。必须抽出 FORK 三键。不得把 anchorEventRef 喂给 FORK。禁止独立 { anchorEventRef }。缺 anchorEventRef 不得退回 FORK。禁止 leftover 钉 all|anchored。不解 P1 继承
   contextInheritance: ContextInheritance; // leftover 钉字面 "none"；all / anchored / 未知字面 SUBAGENT_ASSIGNMENT_INVALID。不另建 classify。不解 P1 继承
   idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
@@ -471,7 +471,7 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 
 ### CTR-ITEM-17-050 Session fork 核心信封 domain（001-FORK）
 
-`WO-ITEM-17-001-FORK` 冻结 `validateSessionForkCommandCoreV1`：闭集 `{ sourceSessionRef, contextInheritance, idempotencyKey }`。`sourceSessionRef` leftover 钉 ExactRef `"session"`。`contextInheritance` leftover 钉字面 `"none"`。`idempotencyKey` leftover 钉 identity。`anchorEventRef` leftover 已由 001-ANCHOR 领取。`all` / `anchored` 非法。不解 persist / tag / digest / Date / P1 继承。不调用 INTENT / 001-D / INTERVENE。不发明 `SUBAGENT_FORK_INVALID`。INTENT 合法六键对本刀非法。
+`WO-ITEM-17-001-FORK` 冻结 `validateSessionForkCommandCoreV1`：闭集 `{ sourceSessionRef, contextInheritance, idempotencyKey }`。`sourceSessionRef` leftover 钉 ExactRef `"session"`。`contextInheritance` leftover 钉字面 `"none"`。`idempotencyKey` leftover 钉 identity。`anchorEventRef` leftover 已由 001-ANCHOR 验收。`all` / `anchored` 非法。不解 persist / tag / digest / Date / P1 继承。不调用 INTENT / 001-D / INTERVENE。不发明 `SUBAGENT_FORK_INVALID`。INTENT 合法六键对本刀非法。
 
 - **Surface：** `packages/sdk/src/subagent/domain/fork-core.ts#validateSessionForkCommandCoreV1`。无 public export。
 - **输入 / 输出：** closed 三键 → frozen `{ sourceSessionRef, contextInheritance:"none", idempotencyKey }`。

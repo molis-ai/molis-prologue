@@ -62,7 +62,7 @@
 
 `WO-ITEM-17-001-INTENT` 已验收 Intervention intent 核心信封：闭集 `{ ref, childRef, expectedRevision, anchorEventRef, permissionImpact, expiresAt }`。必须抽出 `{ permissionImpact }` 调用 001-D。`ref` leftover 钉 ExactRef `"intervention-intent"`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`anchorEventRef` leftover 钉 ExactRef `"event"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`expiresAt` leftover 钉 identity。`actionFingerprint` extra。001-D 合法 `{ permissionImpact }` 对本刀非法。本刀合法六键对 001-D 非法。INTERVENE 合法四键对本刀非法。RECEIPT 合法六键对本刀非法。缺 `permissionImpact` 不得退回 001-D。不解 persist / tag / digest / Date / action 联合。不调用 INTERVENE / RECEIPT / CONTROL。不发明 `SUBAGENT_INTENT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-043`。
 
-`WO-ITEM-17-001-FORK` 已验收 Session fork 核心信封：闭集 `{ sourceSessionRef, contextInheritance, idempotencyKey }`。`sourceSessionRef` leftover 钉 ExactRef `"session"`。`contextInheritance` leftover 钉字面 `"none"`。`idempotencyKey` leftover 钉 identity。`anchorEventRef` leftover 已由 001-ANCHOR 领取。`all` / `anchored` 非法。INTENT 合法六键对本刀非法。本刀合法三键对 INTENT 非法。缺 `contextInheritance` 不得退回其它 Domain。不解 persist / tag / digest / Date / P1 继承。不调用 INTENT / 001-D / INTERVENE。不发明 `SUBAGENT_FORK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-044`。
+`WO-ITEM-17-001-FORK` 已验收 Session fork 核心信封：闭集 `{ sourceSessionRef, contextInheritance, idempotencyKey }`。`sourceSessionRef` leftover 钉 ExactRef `"session"`。`contextInheritance` leftover 钉字面 `"none"`。`idempotencyKey` leftover 钉 identity。`anchorEventRef` leftover 已由 001-ANCHOR 验收。`all` / `anchored` 非法。INTENT 合法六键对本刀非法。本刀合法三键对 INTENT 非法。缺 `contextInheritance` 不得退回其它 Domain。不解 persist / tag / digest / Date / P1 继承。不调用 INTENT / 001-D / INTERVENE。不发明 `SUBAGENT_FORK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-044`。
 
 `WO-ITEM-17-001-WAIT` 已验收 WaitInput targets 数组：闭集 `{ targets }`。`targets` leftover 钉 dense `1..8` unique ExactRef `"session"`。`timeoutMs` / `afterCursors` extra。001-B 合法 `{ state }` 对本刀非法。FORK 合法三键对本刀非法。缺 `targets` 不得退回 001-B。不解 persist / tag / digest / Date / wait I/O。不调用 FORK / 001-B。不发明 `SUBAGENT_WAIT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-045`。
 
@@ -74,7 +74,7 @@
 
 `WO-ITEM-17-001-STRUCT` 已验收 result envelope structuredResultRef 信封：闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary, structuredResultRef }`。必须抽出 SUMMARY 七键。`structuredResultRef` leftover 钉 ExactRef `"result-resource"`。`usage` extra。SUMMARY 合法七键对本刀非法。缺 `structuredResultRef` 不得退回 SUMMARY。不解 persist / digest。不发明 `SUBAGENT_STRUCT_INVALID` / `SUBAGENT_SUMMARY_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-049`。
 
-`WO-ITEM-17-001-ANCHOR` 本页 `ready / ready`：Session fork anchorEventRef 信封：闭集 FORK 三键 + `anchorEventRef`。必须抽出 FORK 三键。`anchorEventRef` leftover 钉 ExactRef `"event"`。`all` / `anchored` extra。FORK 合法三键对本刀非法。缺 `anchorEventRef` 不得退回 FORK。不解 persist / digest / Date / P1 继承。不调用 WAIT / INTENT / 001-D。不发明 `SUBAGENT_ANCHOR_INVALID` / `SUBAGENT_FORK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-050`。
+`WO-ITEM-17-001-ANCHOR` 已验收 Session fork anchorEventRef 信封：闭集 FORK 三键 + `anchorEventRef`。必须抽出 FORK 三键。`anchorEventRef` leftover 钉 ExactRef `"event"`。`all` / `anchored` extra。FORK 合法三键对本刀非法。缺 `anchorEventRef` 不得退回 FORK。不解 persist / digest / Date / P1 继承。不调用 WAIT / INTENT / 001-D。不发明 `SUBAGENT_ANCHOR_INVALID` / `SUBAGENT_FORK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-050`。
 
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 

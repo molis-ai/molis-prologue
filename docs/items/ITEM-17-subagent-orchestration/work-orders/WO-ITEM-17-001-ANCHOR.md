@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-ANCHOR` / `CTR-ITEM-17-056` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + FORK 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateSessionForkCommandAnchorV1`。**不覆盖** persist / all\|anchored / P1 继承 / wait I/O / digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-FORK` `done/accepted`。本刀必须调用 FORK。不得把 `anchorEventRef` 喂给 FORK。**禁止**调用 WAIT / INTENT / 001-D / INTERVENE / RECEIPT / CONTROL / kernel `validateExactRef` |
@@ -147,10 +148,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 FORK；抽出三键，不整包喂；不 persist / digest / Date / all|anchored / P1 继承；不发明 `SUBAGENT_ANCHOR_INVALID` / `SUBAGENT_FORK_INVALID`；缺 anchorEventRef 不得退回 FORK；不调用 WAIT / INTENT / 001-D / INTERVENE / kernel `validateExactRef`；不钉 wait I/O
-- [ ] legal-min 合法；extra hash/all/root；missing-anchor / missing-inherit / wrong-kind / unknown-inherit 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 FORK / WAIT / INTENT / INTERVENE 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 / 19-001 / 18-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 FORK；抽出三键，不整包喂；不 persist / digest / Date / all|anchored / P1 继承；不发明 `SUBAGENT_ANCHOR_INVALID` / `SUBAGENT_FORK_INVALID`；缺 anchorEventRef 不得退回 FORK；不调用 WAIT / INTENT / 001-D / INTERVENE / kernel `validateExactRef`；不钉 wait I/O
+- [x] legal-min 合法；extra hash/all/root；missing-anchor / missing-inherit / wrong-kind / unknown-inherit 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 FORK / WAIT / INTENT / INTERVENE 产品；17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 / 19-001 / 18-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -158,7 +159,4 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-1. 确认页首 `ready/ready`。
-2. 写 Domain + fixture + focused test。
-3. 跑 §7。
-4. 不得改 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 / 19-001 / 18-001 页首为 ready。
+页首已 `ready / done`。001 整页保持 blocked。
