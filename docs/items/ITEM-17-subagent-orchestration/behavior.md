@@ -64,6 +64,8 @@
 
 `WO-ITEM-17-001-FORK` 已验收 Session fork 核心信封：闭集 `{ sourceSessionRef, contextInheritance, idempotencyKey }`。`sourceSessionRef` leftover 钉 ExactRef `"session"`。`contextInheritance` leftover 钉字面 `"none"`。`idempotencyKey` leftover 钉 identity。`anchorEventRef` extra。`all` / `anchored` 非法。INTENT 合法六键对本刀非法。本刀合法三键对 INTENT 非法。缺 `contextInheritance` 不得退回其它 Domain。不解 persist / tag / digest / Date / P1 继承。不调用 INTENT / 001-D / INTERVENE。不发明 `SUBAGENT_FORK_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-044`。
 
+`WO-ITEM-17-001-WAIT` 领取 WaitInput targets 数组：闭集 `{ targets }`。`targets` leftover 钉 dense `1..8` unique ExactRef `"session"`。`timeoutMs` / `afterCursors` extra。001-B 合法 `{ state }` 对本刀非法。FORK 合法三键对本刀非法。缺 `targets` 不得退回 001-B。不解 persist / tag / digest / Date / wait I/O。不调用 FORK / 001-B。不发明 `SUBAGENT_WAIT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-045`。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。

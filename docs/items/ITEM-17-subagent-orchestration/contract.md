@@ -100,10 +100,10 @@ effective capability 必须满足 `externalGranted ⊆ childRequested ⊆ parent
 
 ```ts
 interface WaitInput {
-  targets: readonly ExactRef<"session">[]; // 1..8, unique
-  afterCursors: Readonly<Record<string, string | undefined>>;
-  timeoutMs: number; // 0 = immediate snapshot
-  signal?: AbortSignal;
+  targets: readonly ExactRef<"session">[]; // leftover 钉 dense 1..8 unique by id；每员 ExactRef session；WaitInput targets 数组 P0 Domain validateWaitInputTargetsV1：闭集恰好 { targets }。禁止抽出 001-B。禁止 leftover 钉 timeoutMs / afterCursors
+  afterCursors: Readonly<Record<string, string | undefined>>; // extra；Record 界未钉
+  timeoutMs: number; // extra；合同无 max，禁止 leftover 钉；0 = immediate snapshot 不解本刀
+  signal?: AbortSignal; // extra
 }
 interface WaitTargetSnapshot {
   sessionRef: ExactRef<"session">;
@@ -478,6 +478,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_FORK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-17-044`。001-INTENT 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 `all|anchored` / leftover 钉 `anchorEventRef` / 独立 `{ sourceSessionRef }` / 抽出 INTENT / 标 001 ready 为 breaking。
+
+### CTR-ITEM-17-051 WaitInput targets 数组 domain（001-WAIT）
+
+`WO-ITEM-17-001-WAIT` 冻结 `validateWaitInputTargetsV1`：闭集 `{ targets }`。`targets` leftover 钉 dense `1..8` unique ExactRef `"session"`。`timeoutMs` / `afterCursors` extra。不解 persist / tag / digest / Date / wait I/O。不调用 FORK / 001-B。不发明 `SUBAGENT_WAIT_INVALID`。FORK 合法三键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/wait-targets.ts#validateWaitInputTargetsV1`。无 public export。
+- **输入 / 输出：** closed `{ targets }` → frozen `{ targets }` dense `1..8` unique ExactRef `"session"`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_WAIT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-045`。001-FORK 回归。不要冻 001 整页。
+- **版本：** `1`。persist / leftover 钉 timeoutMs / leftover 钉 afterCursors / wait I/O / 抽出 001-B / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 
