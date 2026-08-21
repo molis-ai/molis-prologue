@@ -85,7 +85,7 @@ export interface DeliverySnapshot {
   readonly envelope: DeliveryEnvelope; // snapshot 核心信封 P0 Domain validateDeliverySnapshotCoreV1：闭集恰好 { envelope, state, revision }。必须抽出 envelope 调用 validateDeliveryEnvelopeDraftV1，不得把 state/revision 喂给 ENVELOPE。timed snapshot Domain validateDeliverySnapshotTimedV1：闭集恰好 { envelope, state, revision }。必须抽出 envelope 调用 validateDeliveryEnvelopeSealV1，抽出 SNAPSHOT 三键时 envelope 只含 ENVELOPE 子集（不含 createdAt/expiresAt）。禁止调用 ENVELOPE。dispatchAttempt extra
   readonly state: DeliveryState; // leftover 钉 queued|dispatching|delivered|accepted|rejected|responded|expired|cancelled|reconciliation_required；未知字面 DELIVERY_INVALID。不另建 classifyDeliveryStateV1
   readonly revision: number; // leftover 钉整数 1..2147483647 非 -0
-  readonly dispatchAttempt: number; // 001-SNAPSHOT extra；数值界未钉
+  readonly dispatchAttempt: number; // leftover 钉整数 0..2147483647 非 -0（0 合法）；timed snapshot dispatchAttempt 信封 P0 Domain validateDeliverySnapshotAttemptV1：闭集恰好 { envelope, state, revision, dispatchAttempt }。必须抽出 SPAN 三键调用 validateDeliverySnapshotTimedV1，不得把 dispatchAttempt 喂给 SPAN。禁止独立 { dispatchAttempt }。禁止抽出 TERM/REPLY。缺 dispatchAttempt 不得退回 SPAN。terminalReceiptRef / responseRef extra
   readonly terminalReceiptRef?: ExactRef<"delivery-receipt">; // leftover 钉三键 kind==="delivery-receipt"；timed snapshot terminalReceiptRef 信封 P0 Domain validateDeliverySnapshotTerminalV1：闭集恰好 { envelope, state, revision, terminalReceiptRef }。必须抽出 SPAN 三键调用 validateDeliverySnapshotTimedV1，不得把 terminalReceiptRef 喂给 SPAN。禁止独立 { terminalReceiptRef }。禁止缺 terminalReceiptRef 缺省退回 SPAN。dispatchAttempt / responseRef extra
   readonly responseRef?: ExactRef<"delivery">; // leftover 钉三键 kind==="delivery"；timed snapshot responseRef 信封 P0 Domain validateDeliverySnapshotReplyV1：闭集恰好 { envelope, state, revision, terminalReceiptRef, responseRef }。必须抽出 TERM 四键调用 validateDeliverySnapshotTerminalV1，不得把 responseRef 喂给 TERM。禁止独立 { responseRef }。禁止缺 responseRef 缺省退回 TERM。dispatchAttempt extra
 }
@@ -475,6 +475,16 @@ Repository 是 Delivery state 的唯一 writer；transport 只能返回 receipt�
 - **稳定错误：** `DELIVERY_INVALID` 及 TTL 原样码。本切片不发 `DELIVERY_PARENT_INVALID` / `DELIVERY_LINK_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-29-030`。001-TTL 回归。不要冻 001 整页。
 - **版本：** `1`。hop / fingerprint / persist / leftover 钉 replyTo / 独立 `{ parentDeliveryRef }` / 整包喂 TTL / 缺 parentDeliveryRef 缺省退回 TTL / 调用 LINK/TIME/SEAL/REPLY / 标 001 ready 为 breaking。
+
+## CTR-ITEM-29-031 Delivery timed snapshot dispatchAttempt 信封 domain（001-ATTEMPT）
+
+`WO-ITEM-29-001-ATTEMPT` 冻结 `validateDeliverySnapshotAttemptV1`：闭集 SPAN 三键 + `dispatchAttempt`。必须抽出 SPAN 三键。`dispatchAttempt` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`terminalReceiptRef` / `responseRef` extra。不解 Date / hop / persist。不调用 TERM / REPLY / SEAL / SNAPSHOT。不发明 `DELIVERY_ATTEMPT_INVALID`。SPAN 合法三键对本刀非法。缺 `dispatchAttempt` 不得退回 SPAN。
+
+- **Surface：** `packages/sdk/src/delivery/domain/snapshot-attempt.ts#validateDeliverySnapshotAttemptV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen SPAN 三键 + `dispatchAttempt`。前三键为 SPAN frozen 成功值。
+- **稳定错误：** `DELIVERY_INVALID` 及 SPAN 原样码。本切片不发 `DELIVERY_ATTEMPT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-29-031`。001-SPAN 回归。不要冻 001 整页。
+- **版本：** `1`。hop / fingerprint / persist / Date / leftover 钉 hopCount / 独立 `{ dispatchAttempt }` / 整包喂 SPAN / 缺 dispatchAttempt 退回 SPAN / 抽出 TERM/REPLY / 标 001 ready 为 breaking。
 
 ## 状态与种类约束
 
