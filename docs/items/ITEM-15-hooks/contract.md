@@ -189,7 +189,7 @@ interface HookEventEnvelope {
   eventRef: ExactRef<"event">; // leftover 钉闭集 { kind, id, revision }；kind==="event"
   deliveryKey: string; // extra；合同写 hash 公式，禁止 leftover 钉 identity
   type: HookEventType; // leftover 钉 P0 七字面 PreToolUse|PostToolUse|PostToolUseFailure|SessionStart|SessionEnd|Stop|StopFailure。P1 八字面 HOOK_EVENT_UNSUPPORTED。未知字符串 HOOK_EVENT_UNSUPPORTED。非 string HOOK_OUTPUT_INVALID。不另建 classify。不调 001-G / 001-A
-  sessionRef?: ExactRef<"session">; // extra；下一枚 sequential optional ExactRef，本刀禁止 leftover 钉
+  sessionRef?: ExactRef<"session">; // leftover 钉闭集 { kind, id, revision }；kind==="session"；event sessionRef 信封 P0 Domain validateHookEventEnvelopeSessionV1：闭集恰好 EVENT 五键 + sessionRef。必须抽出 EVENT 五键调用 validateHookEventEnvelopeCoreV1，不得把 sessionRef 喂给 EVENT。禁止独立 { sessionRef }。缺 sessionRef 不得退回 EVENT。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。runRef extra
   runRef?: ExactRef<"agent-run">; // extra
   turnRef?: ExactRef<"turn">; // extra
   iterationRef?: ExactRef<"agent-iteration">; // extra
@@ -556,4 +556,14 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID`、`HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID` / `ADMIN_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-026`。EFFECT 回归。不要冻 001 整页。
 - **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 sessionRef / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / 独立 `{ eventRef }` / 抽出 EFFECT / wrapping 001-G leftover-pin 单 type / 另建 classify / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-031 HookEventEnvelope sessionRef 信封 domain（001-SESS）
+
+`WO-ITEM-15-001-SESS` 冻结 `validateHookEventEnvelopeSessionV1`：闭集 EVENT 五键 + `sessionRef`。必须抽出 EVENT 五键调用 `validateHookEventEnvelopeCoreV1`。`sessionRef` leftover 钉 ExactRef `"session"`。不解 persist / timeout / digest / Date。不发明 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_SESS_INVALID` / `HOOK_SESSION_INVALID`。缺 `sessionRef` 不得退回 EVENT。EVENT 合法五键对本刀非法。本刀合法六键对 EVENT 非法。
+
+- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-session.ts#validateHookEventEnvelopeSessionV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, eventRef, type, subjectRef, deadlineAt, sessionRef }`。前五键为 EVENT frozen 成功值。`sessionRef` leftover ExactRef `"session"`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID` 及 EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID` / `HOOK_SESS_INVALID` / `HOOK_SESSION_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-027`。EVENT 回归。不要冻 001 整页。
+- **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / leftover 钉 runRef / leftover 钉 turnRef / leftover 钉 iterationRef / leftover 钉 modelCallRef / leftover 钉 operationRef / 独立 `{ sessionRef }` / 整包喂 EVENT / 缺 sessionRef 退回 EVENT / wrapping EFFECT leftover-pin / 抽出 001-G / 另建 classify / 标 001 ready 为 breaking。
 

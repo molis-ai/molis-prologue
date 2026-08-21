@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookEventEnvelopeCoreV1`。**不覆盖** deliveryKey hash / sessionRef / resourceRefs 数组界 / timeout / bus / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-EFFECT` `done/accepted`。本刀 **禁止** 调用 EFFECT / ATTEMPT / RCPT / SNAP / DEF / 001-G / 001-A / HANDLER / ID / FILTER / kernel `validateExactRef` |
-| 直接后继 | leftover `sessionRef` ExactRef / `runRef` / `turnRef` / `iterationRef` / `modelCallRef` / `operationRef` / `safeSummary` identity / `resourceRefs` 数组界 / deliveryKey digest / timeout / bus / persist 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
+| 直接后继 | leftover `sessionRef` 已由 [`WO-ITEM-15-001-SESS`](./WO-ITEM-15-001-SESS.md) 领取。extra-session 仍为本刀 extra。leftover `runRef` / `turnRef` / `iterationRef` / `modelCallRef` / `operationRef` / `safeSummary` identity / `resourceRefs` 数组界 / deliveryKey digest / timeout / bus / persist 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + schemaVersion leftover + P0 字面 leftover + identity leftover（RCPT / 001-G / 18-STAMP 纪律）；vendor copy=`0` |
 
 ## 0. Blockers
