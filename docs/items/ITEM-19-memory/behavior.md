@@ -40,7 +40,7 @@ Memory 写操作复用 Operation/Attempt 状态机。条目 revision 单调增�
 
 `WO-ITEM-19-001-SNAP` 已验收 MemorySnapshot 核心信封：闭集 `{ schemaVersion, ref, state, revision, scope }`。必须抽出 `{ state }` 调用 001-E。必须抽出 nested `scope` 调用 001-J。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"memory"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`kind` / `artifactRefs` / `inputFingerprint` extra。001-E 合法 `{ state }` 对本刀非法。001-J 合法 `{ kind:"owner" }` 对本刀非法。缺 `scope` 不得退回 001-E。不解 persist / digest / Date。不发明 `MEMORY_SNAPSHOT_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-026`。
 
-`WO-ITEM-19-001-REFS` 领取 MemorySnapshot artifactRefs 信封：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs }`。必须抽出 SNAP 五键。`artifactRefs` leftover 钉 dense `0..128` ExactRef `"artifact"`。空数组合法。不发明 unique。`kind` extra。SNAP 合法五键对本刀非法。缺 `artifactRefs` 不得退回 SNAP。不解 persist / digest / Date / unique。不发明 `MEMORY_SNAPSHOT_INVALID` / `MEMORY_REFS_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-027`。
+`WO-ITEM-19-001-REFS` 已验收 MemorySnapshot artifactRefs 信封：闭集 `{ schemaVersion, ref, state, revision, scope, artifactRefs }`。必须抽出 SNAP 五键。`artifactRefs` leftover 钉 dense `0..128` ExactRef `"artifact"`。空数组合法。不发明 unique。`kind` extra。SNAP 合法五键对本刀非法。缺 `artifactRefs` 不得退回 SNAP。不解 persist / digest / Date / unique。不发明 `MEMORY_SNAPSHOT_INVALID` / `MEMORY_REFS_INVALID`。不得冻 001-K。不得把 001 整页标 ready。fixture `FX-ITEM-19-027`。
 
 `WO-ITEM-19-003-D` 已验收：tombstone persist-intent 写入 AtomicStore。不 purge。不得把 003 整页标 ready。
 
