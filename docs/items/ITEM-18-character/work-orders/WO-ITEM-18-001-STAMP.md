@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateCharacterSnapshotStampV1`。**不覆盖** Date / fingerprint / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-TIME` `done/accepted`。本刀必须调用 TIME。不得把 `updatedAt` 喂给 TIME。**禁止**调用 BIND / SNAP / OWNER / BINDING / 001-C |
-| 直接后继 | leftover promptRef 已由 [`WO-ITEM-18-001-PROMPT`](./WO-ITEM-18-001-PROMPT.md) 领取。leftover integrityFingerprint digest 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 标 ready |
+| 直接后继 | leftover promptRef 已由 [`WO-ITEM-18-001-PROMPT`](./WO-ITEM-18-001-PROMPT.md) `done/accepted` 领取。leftover integrityFingerprint digest 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 标 ready |
 | 迁移分类 | `适配复用` TIME + identity leftover（16-TIME / 23-STAMP 时间串纪律）；vendor copy=`0` |
 
 ## 0. Blockers

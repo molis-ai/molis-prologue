@@ -30,7 +30,7 @@
 | 1BIND | [WO-ITEM-18-001-BIND](./work-orders/WO-ITEM-18-001-BIND.md) | `ready` | `done` |
 | 1TIME | [WO-ITEM-18-001-TIME](./work-orders/WO-ITEM-18-001-TIME.md) | `ready` | `done` |
 | 1STAMP | [WO-ITEM-18-001-STAMP](./work-orders/WO-ITEM-18-001-STAMP.md) | `ready` | `done` |
-| 1PROMPT | [WO-ITEM-18-001-PROMPT](./work-orders/WO-ITEM-18-001-PROMPT.md) | `ready` | `ready` |
+| 1PROMPT | [WO-ITEM-18-001-PROMPT](./work-orders/WO-ITEM-18-001-PROMPT.md) | `ready` | `done` |
 | 2 | [WO-ITEM-18-002](./work-orders/WO-ITEM-18-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-18-003](./work-orders/WO-ITEM-18-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-18-003-A](./work-orders/WO-ITEM-18-003-A.md) | `ready` | `done` |
@@ -86,7 +86,7 @@
 
 `WO-ITEM-18-001-STAMP` 已 `ready / done / accepted`：Domain `validateCharacterSnapshotStampV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt }`。必须抽出 TIME 九键。`updatedAt` leftover 钉 identity UTF-8 `1..256`。不解 Date。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_STAMP_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。TIME 合法九键对本刀非法。缺 `updatedAt` 不得退回 TIME。focused 12/12，TIME 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-032` / `CTR-ITEM-18-038`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 标 ready。
 
-`WO-ITEM-18-001-PROMPT` 已 `ready / ready`：Domain `validateCharacterSnapshotPromptV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef }`。必须抽出 STAMP 十键。`promptRef` leftover 钉 ExactRef `"prompt-template"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_PROMPT_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。STAMP 合法十键对本刀非法。缺 `promptRef` 不得退回 STAMP。不得把 001 整页或 10-002 / 08-004 / 17-001 标 ready。
+`WO-ITEM-18-001-PROMPT` 已 `ready / done / accepted`：Domain `validateCharacterSnapshotPromptV1`。闭集 `{ schemaVersion, ref, state, revision, metadata, skillRefs, toolRefs, mcpServerRefs, createdAt, updatedAt, promptRef }`。必须抽出 STAMP 十键。`promptRef` leftover 钉 ExactRef `"prompt-template"`。`integrityFingerprint` extra。不解 persist / digest。不发明 `CHARACTER_PROMPT_INVALID` / `CHARACTER_SNAPSHOT_INVALID`。STAMP 合法十键对本刀非法。缺 `promptRef` 不得退回 STAMP。focused 12/12，STAMP 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-18-033` / `CTR-ITEM-18-039`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 10-002 / 08-004 / 17-001 标 ready。
 
 `WO-ITEM-18-003-A` 已 `ready / done / accepted`：OWNER persist-intent 写入 AtomicStore。focused 6/6，001-OWNER 回归 6/6。不解析 binding 存在性。不得把 003 整页标 ready。
 
