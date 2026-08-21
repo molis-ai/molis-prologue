@@ -52,6 +52,8 @@
 
 `WO-ITEM-17-001-CLAIM` 已验收 Worker claim 信封：闭集 `{ childRef, expectedRevision, workerRef, leaseMs, idempotencyKey }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`workerRef` leftover 钉 ExactRef `"worker"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`leaseMs` leftover 钉整数 `1000..300000` 非 `-0`。`idempotencyKey` leftover 钉 identity。CHILD 合法四键对本刀非法。本刀合法五键对 CHILD 非法。RELEASE 合法三键对本刀非法。RENEW 合法四键对本刀非法。不解 persist / tag / digest / Date。不调用 CHILD / RELEASE / RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_CLAIM_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-038`。
 
+`WO-ITEM-17-001-SHIFT` 设计闭合 Subagent mutation 信封：闭集 `{ childRef, expectedRevision, from, to, reasonCode }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`from`/`to` leftover 钉九字面。`reasonCode` leftover 钉 identity。CLAIM 合法五键对本刀非法。本刀合法五键对 CLAIM 非法。HANDLE 合法五键对本刀非法。不解 persist / tag / digest / Date / 转移表。不调用 CLAIM / HANDLE / CHILD / RELEASE / RENEW / LEASE / 001-A。不发明 `SUBAGENT_SHIFT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-17-039`。
+
 ## BEH-ITEM-17-001 Happy path：子任务摘要回传
 
 Given 父 Run、Task assignment 和受限工具集，When spawn 并完成 child，Thenchild 使用独立 Session/Context/预算执行，父只收到有界 summary、structured/resource/evidence refs 和 usage。

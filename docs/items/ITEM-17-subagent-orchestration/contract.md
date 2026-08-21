@@ -419,6 +419,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-038`。001-CHILD 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / 独立 `{ childRef }` / 抽出 CHILD/RELEASE/RENEW/LEASE / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-045 Subagent mutation 信封 domain（001-SHIFT）
+
+`WO-ITEM-17-001-SHIFT` 冻结 `validateSubagentMutationV1`：闭集 `{ childRef, expectedRevision, from, to, reasonCode }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`from`/`to` leftover 钉九字面。`reasonCode` leftover 钉 identity。不解 persist / tag / digest / Date / 转移表。不调用 CLAIM / HANDLE / CHILD / RELEASE / RENEW / LEASE / 001-A。不发明 `SUBAGENT_SHIFT_INVALID`。CLAIM 合法五键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/mutation-core.ts#validateSubagentMutationV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen `{ childRef, expectedRevision, from, to, reasonCode }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_SHIFT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-039`。001-CLAIM 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉转移表 / 独立 `{ childRef }` / 抽出 CLAIM/HANDLE / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -664,11 +674,11 @@ interface PreparedSubagent {
   idempotencyKey: string;
 }
 interface SubagentMutation {
-  childRef: ExactRef<"subagent-run">;
-  expectedRevision: number;
-  from: SubagentRunState;
-  to: SubagentRunState;
-  reasonCode: string;
+  childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"；mutation 信封 P0 Domain validateSubagentMutationV1：闭集恰好 { childRef, expectedRevision, from, to, reasonCode }。禁止独立 { childRef }。禁止抽出 CLAIM/HANDLE。禁止 leftover 钉转移表
+  expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0
+  from: SubagentRunState; // leftover 钉九字面 queued|claimed|running|waiting_input|paused|completed|failed|cancelled|reconciliation_required；未知字面 SUBAGENT_ASSIGNMENT_INVALID。不另建 classify。不跑转移表
+  to: SubagentRunState; // leftover 钉同一九字面；不要求 from !== to
+  reasonCode: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 interface SubagentQuery {
   ownerFingerprint: string;

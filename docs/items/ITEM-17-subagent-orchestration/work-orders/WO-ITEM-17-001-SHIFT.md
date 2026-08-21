@@ -1,0 +1,164 @@
+# WO-ITEM-17-001-SHIFT Subagent mutation 信封 Domain（无 persist / 无转移表 / 无 HANDLE）
+
+> 本页是 ACT-ITEM-17-001 的 **001-SHIFT** 唯一开工入口。实现者只读本页、CTR-ITEM-17-045、公共类型 `SubagentMutation` 五必填键、已验收 [`001-CLAIM`](./WO-ITEM-17-001-CLAIM.md) 与 [`001-HANDLE`](./WO-ITEM-17-001-HANDLE.md) 兄弟信封。这是一份可独立观察的 **组合 Domain** 切片：闭集 `{ childRef, expectedRevision, from, to, reasonCode }`。**不是** HANDLE 再包一层 state。**不是** CLAIM 再包一层 expectedRevision。**不是** 独立 `{ childRef }` wrap。**不是** leftover 钉转移表。**不是** leftover 钉 fingerprint digest。**不是** persist。**不是** classify 微 WO。**不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 整页标 ready。** 不得改 LINK / FANOUT / BUDGET / SPAWN / CHAR / RESULT / COMMIT / HANDLE / TONE / SNAP / TIE / QUOTA / HOLD / CURSOR / LEASE / RENEW / RELEASE / CHILD / CLAIM / A～G 产品函数体。不得占用 `FX-ITEM-17-001`～`038`。字母名是 **`SHIFT`**。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-SHIFT` / `CTR-ITEM-17-045` |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
+| 优先级 / Milestone | `P0` / `M5` |
+| 覆盖 | Domain `validateSubagentMutationV1`。**不覆盖** persist / tag / 转移表 / HANDLE 抽出 / 001 整页 |
+| 已完成前置 | `WO-ITEM-17-001-CLAIM` `done/accepted`。本刀 **禁止** 调用 CLAIM / HANDLE / CHILD / RELEASE / RENEW / LEASE / 001-A / CURSOR / SPAWN |
+| 直接后继 | leftover ControlReceipt 数组 / InterventionPrepare / persist / fingerprint digest 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
+| 迁移分类 | `适配复用` ExactRef leftover + 整数 leftover + 九字面 leftover + identity leftover；vendor copy=`0` |
+
+## 0. Blockers
+
+| Blocker | 状态 |
+|---|---|
+| `01` 五键 `{ childRef, expectedRevision, from, to, reasonCode }` leftover | **closed**（本刀 leftover 钉） |
+| `02` persist / kind / codec / fingerprint tag | **out of scope** |
+| `03` 转移表 / ControlReceipt 数组 / digest | **out of scope** |
+| `04` 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 整页 | **out of scope** |
+
+本页关闭 001 leftover 的 **Subagent mutation 信封 Domain** 半边。不把 001 标 ready。persist / digest 仍开。禁止独立 `{ childRef }` wrap。禁止抽出 HANDLE。禁止抽出 CLAIM。禁止发明 `SUBAGENT_SHIFT_INVALID`。禁止 `new Date`。禁止 leftover 钉 fingerprint digest。禁止 leftover 钉转移表。抽出 HANDLE 会把 `childSessionRef`/`assignmentRef`/`replayed` 绑成必填。抽出 CLAIM 会把 `workerRef`/`leaseMs` 绑成必填。对公共类型不诚实。
+
+CLAIM 已收口五键 Worker claim。HANDLE 已收口五键含 `state` 九字面。公共类型 `SubagentMutation` 五 leftover 必填键已写死；`leaseMs` / `replayed` extra。本刀独立可观察：CLAIM 合法五键对本刀非法。本刀合法五键对 CLAIM 非法。HANDLE 合法五键对本刀非法。CHILD 合法四键对本刀非法。
+
+## 1. 功能与目标
+
+给 Subagent mutation 一条同步 Domain：closed 五键 → leftover 钉 ExactRef、`expectedRevision`、`from`/`to` 九字面与 identity，冻结五键或稳定错误。不 persist，不算 digest，不跑转移表。
+
+### 1.1 leftover 钉
+
+根闭集恰好五键：`childRef`、`expectedRevision`、`from`、`to`、`reasonCode`。
+
+优先级：根信封 → leftover 钉 ExactRef → leftover 钉 `expectedRevision` → leftover 钉 `from`/`to` 九字面 → leftover 钉 `reasonCode` identity。
+
+- **禁止**调用 `validateWorkerClaimV1` / `validateSubagentHandleCoreV1` / `validateWorkerReleaseChildV1` / `validateWorkerReleaseCommandV1` / `validateWorkerRenewCommandV1` / `validateWorkerLeaseReceiptCoreV1` / `classifyWorkerLeaseStateV1` / `validateSubagentSnapshotCursorV1` / `prepareSubagentSpawnV1`
+- `childRef` leftover 钉 `ExactRef<"subagent-run">` 三键 `{ kind, id, revision }`：`kind==="subagent-run"`；`id` UTF-8 `1..256` 且 `^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$`；`revision` 整数 `1..2147483647` 非 `-0`
+- 嵌套 ExactRef 读取走空 forbidden 集 `Object.freeze([])`，不得把根 FORBIDDEN 套到嵌套 `*.kind`
+- `expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`0` 非法。字符串 `"1"` 非法
+- `from` leftover 钉九字面 `queued|claimed|running|waiting_input|paused|completed|failed|cancelled|reconciliation_required`。未知字面 `SUBAGENT_ASSIGNMENT_INVALID`。不另建 classify。不跑转移表
+- `to` leftover 钉同一九字面。未知字面 `SUBAGENT_ASSIGNMENT_INVALID`。不要求 `from !== to`
+- `reasonCode` leftover 钉 identity UTF-8 `1..256`，无 NUL / unpaired surrogate
+- extra-key including `leaseMs` / `replayed` / `workerRef` / `fence` / `terminalChildRevision` / `fingerprint` / `persist` / `callback` / `execute` / `grant` / `path` → `SUBAGENT_ASSIGNMENT_INVALID`
+- CLAIM 合法五键出现在根 → 本刀 `SUBAGENT_ASSIGNMENT_INVALID`
+- HANDLE 合法五键出现在根 → 本刀 `SUBAGENT_ASSIGNMENT_INVALID`
+- 不发明 `SUBAGENT_SHIFT_INVALID` / `SUBAGENT_CLAIM_INVALID` / `SUBAGENT_HANDLE_INVALID`
+- **禁止** leftover 钉 persist / Date / fingerprint digest / 转移表
+- **禁止**调用 `sha256Digest` / `new Date` / persist
+- 无 `Date`；不 import `host/` / `session/**` / `agent/**` / `skill/domain` / `delivery/domain` / `checkpoint/domain`
+
+缺必填 → `SUBAGENT_ASSIGNMENT_INVALID`。
+
+成功 `{ status:"ok", value:{ childRef, expectedRevision, from, to, reasonCode } }`。成功值不得含 `leaseMs` / `replayed`。
+
+### 1.2 非目标
+
+persist；抽出 HANDLE；抽出 CLAIM；独立 `{ childRef }`；leftover 钉 digest；leftover 钉转移表；ControlReceipt；001 整页。
+
+## 2. 必要背景与系统边界
+
+公共类型已写死五必填键。`from`/`to` 是 HANDLE 已钉的同一九字面，本刀内联 leftover 钉，不抽出 HANDLE。架构 `classifyPath` 只认 `subagent/domain/`。合同转移表 `queued→claimed|cancelled` 等属 001 整页，本刀不跑。
+
+## 3. 架构位置与调用链
+
+```text
+validateSubagentMutationV1({ childRef, expectedRevision, from, to, reasonCode })
+→ 根五键
+→ ExactRef child
+→ integer expectedRevision 1..2147483647 非 -0
+→ from 九字面
+→ to 九字面
+→ identity reasonCode
+→ freeze 五键 或 SUBAGENT_ASSIGNMENT_INVALID
+```
+
+无 public facade。无 Promise。无 Port。
+
+### 3.1 只读 accepted source
+
+`SubagentMutation`；`SubagentRunState` 九字面；001-HANDLE 兄弟纪律；CTR-ITEM-17 `SUBAGENT_ASSIGNMENT_INVALID`。禁止发明 `SUBAGENT_SHIFT_INVALID`。禁止占用 `FX-ITEM-17-001`～`038`。禁止调用 CLAIM / HANDLE 产品。
+
+## 4. 技术逻辑
+
+允许修改：
+
+```text
+docs/items/ITEM-17-subagent-orchestration/contract.md
+docs/items/ITEM-17-subagent-orchestration/behavior.md
+docs/items/ITEM-17-subagent-orchestration/README.md
+docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001.md
+docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001-CLAIM.md
+docs/items/ITEM-17-subagent-orchestration/work-orders/WO-ITEM-17-001-SHIFT.md
+docs/items/ITEM-01-repository-governance/roadmap.md
+packages/sdk/src/subagent/domain/mutation-core.ts
+packages/sdk/test/fixtures/item-17/mutation-core.v1.json
+packages/sdk/test/item-17/p0/mutation-core.test.ts
+```
+
+禁止改 LINK / FANOUT / BUDGET / SPAWN / CHAR / RESULT / COMMIT / HANDLE / TONE / SNAP / TIE / QUOTA / HOLD / CURSOR / LEASE / RENEW / RELEASE / CHILD / CLAIM / A～G 产品函数体。禁止占用 `FX-ITEM-17-001`～`038`。禁止把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 整页标 ready。数字字面不得下划线。roadmap 只许追加本刀 ready 一句。禁止 import `skill/domain` / `delivery/domain` / `checkpoint/domain`。禁止改 ITEM-29 文档或 `delivery/domain` 产品。
+
+禁止键：`leaseMs` / `replayed` / `workerRef` / `fence` / `terminalChildRevision` / `fingerprint` / `persist` / `callback` / `execute` / `grant` / `path`。
+
+## 5. Contract
+
+### CTR-ITEM-17-045
+
+**Surface：** `packages/sdk/src/subagent/domain/mutation-core.ts#validateSubagentMutationV1`。无 public export。
+
+**输入 / 输出：** closed 五键 → frozen `{ childRef, expectedRevision, from, to, reasonCode }`。
+
+**稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_SHIFT_INVALID`。
+
+**Mock / 消费方：** focused `FX-ITEM-17-039`。001-CLAIM 回归。不要冻 001 整页。
+
+**版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉转移表 / 独立 `{ childRef }` / 抽出 CLAIM/HANDLE / 标 001 ready 为 breaking。
+
+## 6. 行为与边界
+
+N/A：Host、Store、Clock、network。无 `Date`。无 Promise。并发：纯函数。不 persist。不算 digest。不跑转移表。
+
+## 7. 验收
+
+`mutation-core.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-17-039",contractVersion:1,cases:[...]}`。至少（闭序）：
+
+| id | expected |
+|---|---|
+| `legal-min` | 五键 + `childRef.kind="subagent-run"` `id="child.1"` `expectedRevision=1` `from="running"` `to="paused"` `reasonCode="r.1"` → `ok` |
+| `extra-hash` | 根含 `fingerprint` → `SUBAGENT_ASSIGNMENT_INVALID` |
+| `extra-ms` | 根含 `leaseMs` → `SUBAGENT_ASSIGNMENT_INVALID` |
+| `missing-from` | 无 `from` → `SUBAGENT_ASSIGNMENT_INVALID` |
+| `missing-to` | 无 `to` → `SUBAGENT_ASSIGNMENT_INVALID` |
+| `wrong-kind` | `childRef.kind="session"` → `SUBAGENT_ASSIGNMENT_INVALID` |
+| `extra-root` | 根含 `persist` → `SUBAGENT_ASSIGNMENT_INVALID` |
+| `unknown-from` | `from="active"` → `SUBAGENT_ASSIGNMENT_INVALID` |
+
+另证：源码不得含 `validateWorkerClaimV1` / `validateSubagentHandleCoreV1` / `validateWorkerReleaseChildV1` / `validateWorkerReleaseCommandV1` / `validateWorkerRenewCommandV1` / `validateWorkerLeaseReceiptCoreV1` / `classifyWorkerLeaseStateV1` / `validateSubagentSnapshotCursorV1` / `SUBAGENT_SHIFT_INVALID` / `sha256Digest` / `new Date` / `from "../../host` / `skill/domain` / `delivery/domain` / `checkpoint/domain`。001-CLAIM 回归仍绿。CLAIM 合法五键对本刀非法。本刀合法五键对 CLAIM 非法。HANDLE 合法五键对本刀非法。`expectedRevision=-0` 在 focused TS 另证，不进 JSON。`expectedRevision=2` 另证合法。`from="queued"` `to="queued"` 另证合法。`to="active"` 非法。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-17/p0/mutation-core.test.ts packages/sdk/test/item-17/p0/lease-claim.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --strict --module NodeNext --moduleResolution NodeNext --target ES2024 --lib ES2024,DOM --verbatimModuleSyntax --exactOptionalPropertyTypes --noUncheckedIndexedAccess --types node,vitest/globals packages/sdk/src/subagent/domain/mutation-core.ts packages/sdk/test/item-17/p0/mutation-core.test.ts
+git diff --check -- packages/sdk/src/subagent/domain/mutation-core.ts packages/sdk/test/fixtures/item-17/mutation-core.v1.json packages/sdk/test/item-17/p0/mutation-core.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+### Definition of Done
+
+- [ ] 仅 Domain；不 persist / digest / Date / 转移表；不发明 `SUBAGENT_SHIFT_INVALID`；不调用 CLAIM / HANDLE / CHILD / RELEASE / RENEW / LEASE / 001-A；`from="running"` `to="paused"` 合法
+- [ ] legal-min 合法；extra hash/ms/root；missing-from / missing-to / wrong-kind / unknown-from 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [ ] 不改 CLAIM / HANDLE / CHILD / RELEASE 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
+- [ ] review Blocker/P1=0
+
+## 8. 失败与恢复
+
+需要 persist / leftover 钉 digest / leftover 钉转移表 / 独立 `{ childRef }` / 抽出 CLAIM 或 HANDLE / 把 17-001 标 ready 时停止 `contract_review`。
+
+## 9. 开工顺序
+
+1. 确认页首 `ready/ready`。
+2. 写 Domain + fixture + focused test。
+3. 跑 §7。
+4. 不得改 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 页首为 ready。
