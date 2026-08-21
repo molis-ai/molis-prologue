@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-17` / `ACT-ITEM-17-001` 切片 `17-001-RENEW` / `CTR-ITEM-17-041` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 13/13 + LEASE 14/14；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateWorkerRenewCommandV1`。**不覆盖** persist / tag / Receipt / 001-A 抽出 / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-LEASE` `done/accepted`。本刀 **禁止** 调用 LEASE / 001-A / HANDLE / CURSOR / SPAWN |
@@ -145,10 +146,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；不 persist / digest / Date；不发明 `SUBAGENT_RENEW_INVALID`；不调用 LEASE / 001-A / HANDLE / CURSOR；`fence=0` 合法；`leaseMs=1000` 合法
-- [ ] legal-min 合法；extra hash/state/root；missing-ms / missing-key / wrong-kind / low-ms 为 `SUBAGENT_ASSIGNMENT_INVALID`
-- [ ] 不改 LEASE / 001-A / HANDLE 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；不 persist / digest / Date；不发明 `SUBAGENT_RENEW_INVALID`；不调用 LEASE / 001-A / HANDLE / CURSOR；`fence=0` 合法；`leaseMs=1000` 合法
+- [x] legal-min 合法；extra hash/state/root；missing-ms / missing-key / wrong-kind / low-ms 为 `SUBAGENT_ASSIGNMENT_INVALID`
+- [x] 不改 LEASE / 001-A / HANDLE 产品；17-001 / 09-001 / 20-001 / 16-001 / 29-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 

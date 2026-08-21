@@ -37,7 +37,7 @@
 | 1HOLD | [WO-ITEM-17-001-HOLD](./work-orders/WO-ITEM-17-001-HOLD.md) | `ready` | `done` |
 | 1CURSOR | [WO-ITEM-17-001-CURSOR](./work-orders/WO-ITEM-17-001-CURSOR.md) | `ready` | `done` |
 | 1LEASE | [WO-ITEM-17-001-LEASE](./work-orders/WO-ITEM-17-001-LEASE.md) | `ready` | `done` |
-| 1RENEW | [WO-ITEM-17-001-RENEW](./work-orders/WO-ITEM-17-001-RENEW.md) | `ready` | `ready` |
+| 1RENEW | [WO-ITEM-17-001-RENEW](./work-orders/WO-ITEM-17-001-RENEW.md) | `ready` | `done` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -103,4 +103,4 @@
 
 `WO-ITEM-17-001-LEASE` 已 `ready / done / accepted`：Domain `validateWorkerLeaseReceiptCoreV1`。闭集 `{ leaseRef, childRef, workerRef, fence, expiresAt, state, replayed }`。必须抽出 `{ state }` 调用 001-A。三枚 ExactRef leftover。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`expiresAt` leftover 钉 identity。`replayed` leftover 钉 boolean。`leaseMs` leftover 已由 001-RENEW 领取。不解 persist / tag / digest / Date。不调用 HANDLE / CURSOR / SPAWN。不发明 `SUBAGENT_LEASE_INVALID`。001-A 合法 `{ state }` 对本刀非法。缺 `fence` 不得退回 001-A。focused 14/14，001-A 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-034` / `CTR-ITEM-17-040`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
 
-`WO-ITEM-17-001-RENEW` 已 `ready / ready`：Domain `validateWorkerRenewCommandV1`。闭集 `{ leaseRef, fence, leaseMs, idempotencyKey }`。`leaseRef` leftover 钉 ExactRef `"worker-lease"`。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`leaseMs` leftover 钉整数 `1000..300000` 非 `-0`。`idempotencyKey` leftover 钉 identity。不解 persist / tag / digest / Date。不调用 LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_RENEW_INVALID`。LEASE 合法七键对本刀非法。fixture `FX-ITEM-17-035` / `CTR-ITEM-17-041`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
+`WO-ITEM-17-001-RENEW` 已 `ready / done / accepted`：Domain `validateWorkerRenewCommandV1`。闭集 `{ leaseRef, fence, leaseMs, idempotencyKey }`。`leaseRef` leftover 钉 ExactRef `"worker-lease"`。`fence` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`leaseMs` leftover 钉整数 `1000..300000` 非 `-0`。`idempotencyKey` leftover 钉 identity。不解 persist / tag / digest / Date。不调用 LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_RENEW_INVALID`。LEASE 合法七键对本刀非法。focused 13/13，001-LEASE 回归 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-035` / `CTR-ITEM-17-041`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
