@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-CLAIM` / `CTR-ITEM-29-032` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + ATTEMPT 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliverySnapshotClaimV1`。**不覆盖** hop 派生 / fingerprint / persist / Date 比较 / TERM 抽出 / REPLY / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-ATTEMPT` `done/accepted`。本刀必须调用 ATTEMPT。不得把 `terminalReceiptRef` 喂给 ATTEMPT。**禁止**调用 TERM / REPLY / SPAN / SEAL / SNAPSHOT / ENVELOPE / APPLY / CAS / LINK / PARENT |
@@ -147,10 +148,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 ATTEMPT；抽出四键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_CLAIM_INVALID`；缺 terminalReceiptRef 不得退回 ATTEMPT；不调用 TERM / REPLY / SPAN / SEAL / SNAPSHOT
-- [ ] legal-min 合法；extra reply/hash/root/hop；missing-term / missing-attempt / wrong-kind 为 `DELIVERY_INVALID`
-- [ ] 不改 ATTEMPT / TERM / REPLY / SPAN / SEAL / SNAPSHOT 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A / 17-001 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 ATTEMPT；抽出四键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_CLAIM_INVALID`；缺 terminalReceiptRef 不得退回 ATTEMPT；不调用 TERM / REPLY / SPAN / SEAL / SNAPSHOT
+- [x] legal-min 合法；extra reply/hash/root/hop；missing-term / missing-attempt / wrong-kind 为 `DELIVERY_INVALID`
+- [x] 不改 ATTEMPT / TERM / REPLY / SPAN / SEAL / SNAPSHOT 产品；29-001 / 31-001 / 20-001 / 22-001-A / 23-001-A / 17-001 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
