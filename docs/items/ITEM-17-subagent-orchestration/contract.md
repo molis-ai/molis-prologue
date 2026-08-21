@@ -439,6 +439,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-040`。001-SHIFT 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉数组 / 独立 `{ childRef }` / 抽出 SHIFT/HANDLE / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-047 Intervention prepare 核心信封 domain（001-INTERVENE）
+
+`WO-ITEM-17-001-INTERVENE` 冻结 `validateInterventionPrepareCoreV1`：闭集 `{ childRef, anchorEventRef, expectedRevision, idempotencyKey }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`anchorEventRef` leftover 钉 ExactRef `"event"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`idempotencyKey` leftover 钉 identity。`action` extra。不解 persist / tag / digest / Date / action 联合。不调用 CONTROL / SHIFT / HANDLE / CLAIM。不发明 `SUBAGENT_INTERVENE_INVALID`。CONTROL 合法五键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/intervene-core.ts#validateInterventionPrepareCoreV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen `{ childRef, anchorEventRef, expectedRevision, idempotencyKey }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_INTERVENE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-041`。001-CONTROL 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 action 联合 / 独立 `{ childRef }` / 抽出 CONTROL/SHIFT / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -602,11 +612,11 @@ type SafeOrchestrationSourceRef =
   | ExactRef<"evidence"> | ExactRef<"artifact"> | ExactRef<"memory">
   | ExactRef<"context-fragment">;
 interface InterventionPrepareCommand {
-  childRef: ExactRef<"subagent-run">;
-  anchorEventRef: ExactRef<"event">;
-  expectedRevision: number;
-  action: InterventionAction;
-  idempotencyKey: string;
+  childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"；Intervention prepare 核心信封 P0 Domain validateInterventionPrepareCoreV1：闭集恰好 { childRef, anchorEventRef, expectedRevision, idempotencyKey }。禁止独立 { childRef }。禁止抽出 CONTROL/SHIFT。禁止 leftover 钉 action 联合
+  anchorEventRef: ExactRef<"event">; // leftover 钉闭集 { kind, id, revision }；kind==="event"
+  expectedRevision: number; // leftover 钉整数 1..2147483647 非 -0；0 非法。不要求等于 childRef.revision
+  action: InterventionAction; // extra；联合变体尚未 leftover 钉
+  idempotencyKey: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 interface InterventionIntent {
   ref: ExactRef<"intervention-intent">;

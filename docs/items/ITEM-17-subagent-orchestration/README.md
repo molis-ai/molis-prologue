@@ -43,6 +43,7 @@
 | 1CLAIM | [WO-ITEM-17-001-CLAIM](./work-orders/WO-ITEM-17-001-CLAIM.md) | `ready` | `done` |
 | 1SHIFT | [WO-ITEM-17-001-SHIFT](./work-orders/WO-ITEM-17-001-SHIFT.md) | `ready` | `done` |
 | 1CONTROL | [WO-ITEM-17-001-CONTROL](./work-orders/WO-ITEM-17-001-CONTROL.md) | `ready` | `done` |
+| 1INTERVENE | [WO-ITEM-17-001-INTERVENE](./work-orders/WO-ITEM-17-001-INTERVENE.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -119,3 +120,5 @@
 `WO-ITEM-17-001-SHIFT` 已 `ready / done / accepted`：Domain `validateSubagentMutationV1`。闭集 `{ childRef, expectedRevision, from, to, reasonCode }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`from`/`to` leftover 钉九字面。`reasonCode` leftover 钉 identity。不解 persist / tag / digest / Date / 转移表。不调用 CLAIM / HANDLE / CHILD / RELEASE / RENEW / LEASE / 001-A。不发明 `SUBAGENT_SHIFT_INVALID`。CLAIM 合法五键对本刀非法。focused 14/14，001-CLAIM 回归 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-039` / `CTR-ITEM-17-045`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
 
 `WO-ITEM-17-001-CONTROL` 已 `ready / done / accepted`：Domain `validateSubagentControlReceiptCoreV1`。闭集 `{ childRef, previousState, state, revision, replayed }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`previousState`/`state` leftover 钉九字面。`revision` leftover 钉整数 `1..2147483647` 非 `-0`。`replayed` leftover 钉 boolean。数组 extra。不解 persist / tag / digest / Date / 数组界。不调用 SHIFT / HANDLE / CLAIM / CHILD / RELEASE / RENEW / LEASE / 001-A。不发明 `SUBAGENT_CONTROL_INVALID`。SHIFT 合法五键对本刀非法。focused 14/14，001-SHIFT 回归 14/14，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-040` / `CTR-ITEM-17-046`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
+
+`WO-ITEM-17-001-INTERVENE` 已 `ready / ready`：Domain `validateInterventionPrepareCoreV1`。闭集 `{ childRef, anchorEventRef, expectedRevision, idempotencyKey }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`anchorEventRef` leftover 钉 ExactRef `"event"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`idempotencyKey` leftover 钉 identity。`action` extra（InterventionAction 联合变体尚未 leftover 钉）。不解 persist / tag / digest / Date / action 联合。不调用 CONTROL / SHIFT / HANDLE / CLAIM。不发明 `SUBAGENT_INTERVENE_INVALID`。CONTROL 合法五键对本刀非法。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
