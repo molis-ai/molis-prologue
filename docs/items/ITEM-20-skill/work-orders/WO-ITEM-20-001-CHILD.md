@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillInvocationHandleChildV1`。**不覆盖** persist / resultRef / hashes / timeout / content identity / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-INVOKE` `done/accepted`。本刀必须调用 INVOKE。不得把 `childRef` 喂给 INVOKE。**禁止**调用 001-B / 001-H / PATCH / TURN / BLOB / REWRITE / INTENT / RUN / kernel `validateExactRef` |
-| 直接后继 | leftover `resultRef` / persist-intent / timeout 数值界 / secrets 数组冲突 / hashes digest / `content` identity / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover `resultRef` 已由 [`WO-ITEM-20-001-YIELD`](./WO-ITEM-20-001-YIELD.md) 领取。extra-result 仍为本刀 extra。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / hashes digest / `content` identity / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` INVOKE + ExactRef leftover（PATCH / INLINE / 17-CLAIM 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

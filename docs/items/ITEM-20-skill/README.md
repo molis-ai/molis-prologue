@@ -60,6 +60,7 @@
 | 1PATCH | [WO-ITEM-20-001-PATCH](./work-orders/WO-ITEM-20-001-PATCH.md) | `ready` | `done` |
 | 1INVOKE | [WO-ITEM-20-001-INVOKE](./work-orders/WO-ITEM-20-001-INVOKE.md) | `ready` | `done` |
 | 1CHILD | [WO-ITEM-20-001-CHILD](./work-orders/WO-ITEM-20-001-CHILD.md) | `ready` | `done` |
+| 1YIELD | [WO-ITEM-20-001-YIELD](./work-orders/WO-ITEM-20-001-YIELD.md) | `ready` | `ready` |
 | 2 | [WO-ITEM-20-002](./work-orders/WO-ITEM-20-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-20-003](./work-orders/WO-ITEM-20-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-20-004](./work-orders/WO-ITEM-20-004.md) | `incomplete` | `blocked` |
@@ -166,3 +167,5 @@
 `WO-ITEM-20-001-INVOKE` 已 `ready / done / accepted`：Domain `validateSkillInvocationHandleCoreV1`。闭集 `{ invocationRef, operationRef, state, mode, replayed }`。必须抽出 `{ kind: mode }` 调用 001-B。`invocationRef` leftover 钉 ExactRef `"skill-invocation"`。`operationRef` leftover 钉 ExactRef `"operation"`。`state` leftover 钉七字面。`replayed` leftover 钉 boolean。`childRef` / `resultRef` extra。不解 persist / digest / timeout。不发明 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `prologue.skill.input.v1`。001-B 合法 `{ kind:"INLINE" }` 对本刀非法。缺 `mode` 不得退回 001-B。不得 leftover 钉 childRef+resultRef 双 NEW optional / hashes / timeoutMs。focused 12/12，001-B 回归 8/8，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-055` / `CTR-ITEM-20-057`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready。
 
 `WO-ITEM-20-001-CHILD` 已 `ready / done / accepted`：Domain `validateSkillInvocationHandleChildV1`。闭集 INVOKE 五键 + `childRef`。必须抽出 INVOKE 五键。`childRef` leftover 钉 ExactRef `"subagent-run"`。`resultRef` extra，禁止 dual-required。不解 persist / digest / timeout。不发明 `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `prologue.skill.input.v1`。INVOKE 合法五键对本刀非法。缺 `childRef` 不得退回 INVOKE。不得 leftover 钉 resultRef / hashes / timeoutMs / content identity。focused 12/12，001-INVOKE 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-20-056` / `CTR-ITEM-20-058`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 15-001 标 ready。
+
+`WO-ITEM-20-001-YIELD` 已 `ready / ready`：Domain `validateSkillInvocationHandleYieldV1`。闭集 CHILD 六键 + `resultRef`。必须抽出 CHILD 六键。`resultRef` leftover 钉 ExactRef `"result-resource"`。不解 persist / digest / timeout。不发明 `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `prologue.skill.input.v1`。CHILD 合法六键对本刀非法。缺 `resultRef` 不得退回 CHILD。不得 leftover 钉 hashes / timeoutMs / content identity。不得 dual-required。不得独立 `{ resultRef }` wrap。fixture `FX-ITEM-20-057` / `CTR-ITEM-20-059`。不得把 001 整页或 22-001-A / 28-001 / 31-001 / 23-001-A / 15-001 标 ready。
