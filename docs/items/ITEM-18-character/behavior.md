@@ -36,6 +36,8 @@
 
 `WO-ITEM-18-001-BINDING` 只证明 replaceBindings persist-intent：注入 resolvedTargets，必须调用 001-C。全 available 才出 persist-intent；missing/stale/denied/disabled 分别映射 CTR-007 binding 码。不写 Host。不读 Skill/Tool/MCP 仓库。不得把 001 / 003 整页标 ready。fixture `FX-ITEM-18-025`。
 
+`WO-ITEM-18-001-SNAP` 领取 CharacterSnapshot 核心信封：闭集 `{ schemaVersion, ref, state, revision, metadata }`。必须抽出 `{ state }` 调用 001-B。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"character"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`metadata` leftover 钉 `{ name }` UTF-8 `0..1024`。`integrityFingerprint` extra。001-B 合法 `{ state }` 对本刀非法。缺 `state` 不得退回 001-B。不解 persist / digest / Date / 数组。不发明 `CHARACTER_SNAPSHOT_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-18-029`。
+
 `WO-ITEM-18-003-G` 只证明 replaceBindings persist-intent 可 durable：Store 读 current → 001-BINDING → CAS。missing 目标写 0。不 live resolve。不得把 003 整页标 ready。fixture `FX-ITEM-18-026`。
 
 `WO-ITEM-18-008-A` 只证明 catalog install persist-intent：注入 catalog 条目，复验 digest/license/latest 后必须调用 001-OWNER `create`。不写 Host。不读 catalog Port。不计算 SHA。不得把 001 / 003 / 008 整页标 ready。fixture `FX-ITEM-18-027`。

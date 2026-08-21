@@ -302,6 +302,17 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-028`。001-A / 008-A 回归。不要冻 008 整页。
 - **版本：** `1`。live Port / cursor codec / 标 008 ready 为 breaking。
 
+## CTR-ITEM-18-035 CharacterSnapshot 核心信封 domain（001-SNAP）
+
+`WO-ITEM-18-001-SNAP` 冻结 `validateCharacterSnapshotCoreV1`：闭集 `{ schemaVersion, ref, state, revision, metadata }`。必须抽出 `{ state }` 调用 001-B。`schemaVersion` leftover 钉数字 `1`。`ref` leftover 钉 ExactRef `"character"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`，不要求等于 `ref.revision`。`metadata` leftover 钉 `{ name }` UTF-8 `0..1024`。`integrityFingerprint` / 数组 / `createdAt` extra。不解 persist / digest / Date。不发明 `CHARACTER_SNAPSHOT_INVALID`。001-B 合法 `{ state }` 对本刀非法。
+
+- **Surface：** `packages/sdk/src/character/domain/snapshot-core.ts#validateCharacterSnapshotCoreV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen `{ schemaVersion, ref, state, revision, metadata }`。`state` 为 001-B frozen 成功值。
+- **稳定错误：** `CHARACTER_INPUT_INVALID`。本切片不发 `CHARACTER_SNAPSHOT_INVALID`。001-B 错误原样。
+- **Mock / 消费方：** focused `FX-ITEM-18-029`。001-B 回归。不要冻 001 整页。
+- **版本：** `1`。fingerprint / 数组 / persist / leftover 钉 digest / leftover 钉 `revision === ref.revision` / 独立 `{ state }` / 整包喂 001-B / 标 001 ready 为 breaking。
+
+
 ## 完整 public / port signatures
 
 ```ts
