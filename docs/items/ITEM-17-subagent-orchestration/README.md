@@ -51,7 +51,7 @@
 | 1EVIDENCE | [WO-ITEM-17-001-EVIDENCE](./work-orders/WO-ITEM-17-001-EVIDENCE.md) | `ready` | `done` |
 | 1RESOURCES | [WO-ITEM-17-001-RESOURCES](./work-orders/WO-ITEM-17-001-RESOURCES.md) | `ready` | `done` |
 | 1SUMMARY | [WO-ITEM-17-001-SUMMARY](./work-orders/WO-ITEM-17-001-SUMMARY.md) | `ready` | `done` |
-| 1STRUCT | [WO-ITEM-17-001-STRUCT](./work-orders/WO-ITEM-17-001-STRUCT.md) | `ready` | `ready` |
+| 1STRUCT | [WO-ITEM-17-001-STRUCT](./work-orders/WO-ITEM-17-001-STRUCT.md) | `ready` | `done` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -145,4 +145,4 @@
 
 `WO-ITEM-17-001-SUMMARY` 已 `ready / done / accepted`：Domain `validateSubagentResultEnvelopeSummaryV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary }`。必须抽出 RESOURCES 六键。`summary` leftover 钉 identity UTF-8 `0..8192`。空串合法。不解 Date。不做 redaction。`usage` extra。不解 persist / digest。不发明 `SUBAGENT_SUMMARY_INVALID` / `SUBAGENT_RESOURCES_INVALID`。RESOURCES 合法六键对本刀非法。缺 `summary` 不得退回 RESOURCES。focused 13/13，RESOURCES 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-048` / `CTR-ITEM-17-054`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 19-001 标 ready。
 
-`WO-ITEM-17-001-STRUCT` 已 `ready / ready`：Domain `validateSubagentResultEnvelopeStructuredV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary, structuredResultRef }`。必须抽出 SUMMARY 七键。`structuredResultRef` leftover 钉 ExactRef `"result-resource"`。`usage` extra。不解 persist / digest。不发明 `SUBAGENT_STRUCT_INVALID` / `SUBAGENT_SUMMARY_INVALID`。SUMMARY 合法七键对本刀非法。缺 `structuredResultRef` 不得退回 SUMMARY。不得把 001 整页或 09-001 / 20-001 / 16-001 / 19-001 / 18-001 标 ready。
+`WO-ITEM-17-001-STRUCT` 已 `ready / done / accepted`：Domain `validateSubagentResultEnvelopeStructuredV1`。闭集 `{ schemaVersion, childRef, assignmentRef, outcome, evidenceRefs, resourceRefs, summary, structuredResultRef }`。必须抽出 SUMMARY 七键。`structuredResultRef` leftover 钉 ExactRef `"result-resource"`。`usage` extra。不解 persist / digest。不发明 `SUBAGENT_STRUCT_INVALID` / `SUBAGENT_SUMMARY_INVALID`。SUMMARY 合法七键对本刀非法。缺 `structuredResultRef` 不得退回 SUMMARY。focused 12/12，SUMMARY 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-049` / `CTR-ITEM-17-055`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 19-001 / 18-001 标 ready。
