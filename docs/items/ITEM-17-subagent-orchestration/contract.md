@@ -449,6 +449,16 @@ P0 `session-fork` 只支持 `contextInheritance="none"`；`all/anchored` 与 saf
 - **Mock / 消费方：** focused `FX-ITEM-17-041`。001-CONTROL 回归。不要冻 001 整页。
 - **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 action 联合 / 独立 `{ childRef }` / 抽出 CONTROL/SHIFT / 标 001 ready 为 breaking。
 
+### CTR-ITEM-17-048 Intervention receipt 核心信封 domain（001-RECEIPT）
+
+`WO-ITEM-17-001-RECEIPT` 冻结 `validateInterventionReceiptCoreV1`：闭集 `{ ref, intentRef, childRef, revision, state, replayed }`。`ref` leftover 钉 ExactRef `"intervention-receipt"`。`intentRef` leftover 钉 ExactRef `"intervention-intent"`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`revision` leftover 钉整数 `1..2147483647` 非 `-0`。`state` leftover 钉九字面。`replayed` leftover 钉 boolean。不解 persist / tag / digest / Date / action 联合。不调用 INTERVENE / CONTROL / SHIFT / HANDLE。不发明 `SUBAGENT_RECEIPT_INVALID`。INTERVENE 合法四键对本刀非法。
+
+- **Surface：** `packages/sdk/src/subagent/domain/intervene-receipt.ts#validateInterventionReceiptCoreV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen `{ ref, intentRef, childRef, revision, state, replayed }`。
+- **稳定错误：** `SUBAGENT_ASSIGNMENT_INVALID`。本切片不发 `SUBAGENT_RECEIPT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-17-042`。001-INTERVENE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / tag / leftover 钉 digest / leftover 钉 action 联合 / 独立 `{ ref }` / 抽出 INTERVENE/CONTROL / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -628,12 +638,12 @@ interface InterventionIntent {
   expiresAt: string;
 }
 interface InterventionReceipt {
-  ref: ExactRef<"intervention-receipt">;
-  intentRef: ExactRef<"intervention-intent">;
-  childRef: ExactRef<"subagent-run">;
-  revision: number;
-  state: SubagentRunState;
-  replayed: boolean;
+  ref: ExactRef<"intervention-receipt">; // leftover 钉闭集 { kind, id, revision }；kind==="intervention-receipt"；Intervention receipt 核心信封 P0 Domain validateInterventionReceiptCoreV1：闭集恰好 { ref, intentRef, childRef, revision, state, replayed }。禁止独立 { ref }。禁止抽出 INTERVENE/CONTROL。禁止 leftover 钉 action 联合
+  intentRef: ExactRef<"intervention-intent">; // leftover 钉闭集 { kind, id, revision }；kind==="intervention-intent"
+  childRef: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"
+  revision: number; // leftover 钉整数 1..2147483647 非 -0；不要求等于 ref.revision 或 childRef.revision
+  state: SubagentRunState; // leftover 钉九字面 queued|claimed|running|waiting_input|paused|completed|failed|cancelled|reconciliation_required；未知字面 SUBAGENT_ASSIGNMENT_INVALID。不另建 classify。不跑转移表
+  replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 
 interface BranchCreateCommand {
