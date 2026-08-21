@@ -40,7 +40,7 @@
 | 1RENEW | [WO-ITEM-17-001-RENEW](./work-orders/WO-ITEM-17-001-RENEW.md) | `ready` | `done` |
 | 1RELEASE | [WO-ITEM-17-001-RELEASE](./work-orders/WO-ITEM-17-001-RELEASE.md) | `ready` | `done` |
 | 1CHILD | [WO-ITEM-17-001-CHILD](./work-orders/WO-ITEM-17-001-CHILD.md) | `ready` | `done` |
-| 1CLAIM | [WO-ITEM-17-001-CLAIM](./work-orders/WO-ITEM-17-001-CLAIM.md) | `ready` | `ready` |
+| 1CLAIM | [WO-ITEM-17-001-CLAIM](./work-orders/WO-ITEM-17-001-CLAIM.md) | `ready` | `done` |
 | 2 | [WO-ITEM-17-002](./work-orders/WO-ITEM-17-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-17-003](./work-orders/WO-ITEM-17-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-17-004](./work-orders/WO-ITEM-17-004.md) | `incomplete` | `blocked` |
@@ -112,4 +112,4 @@
 
 `WO-ITEM-17-001-CHILD` 已 `ready / done / accepted`：Domain `validateWorkerReleaseChildV1`。闭集 RELEASE 三键 + `terminalChildRevision`。必须抽出 RELEASE 三键。`terminalChildRevision` leftover 钉整数 `1..2147483647` 非 `-0`。不解 persist / tag / digest / Date。不调用 RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_CHILD_INVALID`。RELEASE 合法三键对本刀非法。缺 `terminalChildRevision` 不得退回 RELEASE。focused 13/13，001-RELEASE 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-037` / `CTR-ITEM-17-043`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
 
-`WO-ITEM-17-001-CLAIM` 已 `ready / ready`：Domain `validateWorkerClaimV1`。闭集 `{ childRef, expectedRevision, workerRef, leaseMs, idempotencyKey }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`workerRef` leftover 钉 ExactRef `"worker"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`leaseMs` leftover 钉整数 `1000..300000` 非 `-0`。`idempotencyKey` leftover 钉 identity。不解 persist / tag / digest / Date。不调用 CHILD / RELEASE / RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_CLAIM_INVALID`。CHILD 合法四键对本刀非法。fixture `FX-ITEM-17-038` / `CTR-ITEM-17-044`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。
+`WO-ITEM-17-001-CLAIM` 已 `ready / done / accepted`：Domain `validateWorkerClaimV1`。闭集 `{ childRef, expectedRevision, workerRef, leaseMs, idempotencyKey }`。`childRef` leftover 钉 ExactRef `"subagent-run"`。`workerRef` leftover 钉 ExactRef `"worker"`。`expectedRevision` leftover 钉整数 `1..2147483647` 非 `-0`。`leaseMs` leftover 钉整数 `1000..300000` 非 `-0`。`idempotencyKey` leftover 钉 identity。不解 persist / tag / digest / Date。不调用 CHILD / RELEASE / RENEW / LEASE / 001-A / HANDLE / CURSOR。不发明 `SUBAGENT_CLAIM_INVALID`。CHILD 合法四键对本刀非法。focused 14/14，001-CHILD 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-17-038` / `CTR-ITEM-17-044`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 09-001 / 20-001 / 16-001 / 29-001 标 ready。

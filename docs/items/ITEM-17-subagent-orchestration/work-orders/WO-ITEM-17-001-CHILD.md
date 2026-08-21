@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateWorkerReleaseChildV1`。**不覆盖** persist / tag / RENEW 抽出 / leftover 钉 digest / 001 整页 |
 | 已完成前置 | `WO-ITEM-17-001-RELEASE` `done/accepted`。本刀必须调用 RELEASE。不得把 `terminalChildRevision` 喂给 RELEASE。**禁止**调用 RENEW / LEASE / 001-A / HANDLE / CURSOR / SPAWN |
-| 直接后继 | leftover Worker claim 信封已由 [`WO-ITEM-17-001-CLAIM`](./WO-ITEM-17-001-CLAIM.md) 领取。leftover ControlReceipt 数组 / persist / fingerprint digest 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
+| 直接后继 | leftover Worker claim 信封已由 [`WO-ITEM-17-001-CLAIM`](./WO-ITEM-17-001-CLAIM.md) `done/accepted` 领取。leftover ControlReceipt 数组 / persist / fingerprint digest 仍开。001 整页仍 blocked。不得把 17-001 / 09-001 / 09-002 / 20-001 / 16-001 / 29-001 标 ready |
 | 迁移分类 | `适配复用` 001-RELEASE + 整数 leftover（revision `1..`）；vendor copy=`0` |
 
 ## 0. Blockers
