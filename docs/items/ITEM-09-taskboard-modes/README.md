@@ -36,6 +36,7 @@
 | 3B | [WO-ITEM-09-003-B](./work-orders/WO-ITEM-09-003-B.md) | `ready` | `done` |
 | 3C | [WO-ITEM-09-003-C](./work-orders/WO-ITEM-09-003-C.md) | `ready` | `done` |
 | 3D | [WO-ITEM-09-003-D](./work-orders/WO-ITEM-09-003-D.md) | `ready` | `done` |
+| 3E | [WO-ITEM-09-003-E](./work-orders/WO-ITEM-09-003-E.md) | `ready` | `done` |
 | 4 | [WO-ITEM-09-004](./work-orders/WO-ITEM-09-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-09-005](./work-orders/WO-ITEM-09-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-09-006](./work-orders/WO-ITEM-09-006.md) | `incomplete` | `blocked` |
@@ -88,6 +89,8 @@
 `WO-ITEM-09-003-B` 已 `ready / done / accepted`：Domain `validatePlanGraphDraftsV1`。必须调用 003-A / 002-B / 002-C。超长仍 `PLAN_TOO_LARGE`。环为 `BOARD_CYCLE`。不解 ingest 整命令。不 persist。focused 11/11，003-A 回归 8/8，002-B 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-032` / `CTR-ITEM-09-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 003 整页标 ready。
 
 `WO-ITEM-09-003-D` 已 `ready / done / accepted`：Domain `validatePlanIngestTurnV1`。闭集 003-C 三键 + `turnRef`。必须抽出 003-C 三键。`turnRef` leftover 钉 ExactRef `"agent-turn"`。`planResourceRef` extra。不解 persist / digest / Policy。不调用 003-B / 002-A / kernel `validateExactRef`。不发明 `PLAN_INGEST_INVALID` / `PLAN_TURN_INVALID`。缺 `turnRef` 不得退回 003-C。003-C 合法三键对本刀非法。本刀合法四键对 003-C 非法。禁止 wrapping 003-B leftover-pin turnRef。字母是 **`D`**。focused 12/12，003-C 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-034` / `CTR-ITEM-09-035`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 003 整页标 ready。
+
+`WO-ITEM-09-003-E` 已 `ready / done / accepted`：Domain `validatePlanIngestResourceV1`。闭集 003-D 四键 + `planResourceRef`。必须抽出 003-D 四键。`planResourceRef` leftover 钉 ExactRef `"result-resource"`。`planHash` extra。不解 persist / digest / Policy。不调用 003-C / 003-B / 002-A / kernel `validateExactRef`。不发明 `PLAN_INGEST_INVALID` / `PLAN_RESOURCE_INVALID`。缺 `planResourceRef` 不得退回 003-D。003-D 合法四键对本刀非法。本刀合法五键对 003-D 非法。禁止 wrapping 003-C leftover-pin planResourceRef。字母是 **`E`**。focused 12/12，003-D 回归 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-035` / `CTR-ITEM-09-036`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 003 整页标 ready。
 
 `WO-ITEM-09-003-C` 已 `ready / done / accepted`：Domain `validatePlanIngestRunV1`。闭集 003-B 两键 + `runRef`。必须抽出 003-B 两键。`runRef` leftover 钉 ExactRef `"agent-run"`。002-A 已 leftover 钉 CreateBoard `runRef` 兄弟信封；本刀抽出 003-B，不是 wrapping 002-A leftover-pin nodes。`turnRef` extra。不解 persist / digest / Policy。不调用 002-A / 003-A / 001-A / 001-D / kernel `validateExactRef`。不发明 `PLAN_INGEST_INVALID` / `PLAN_RUN_INVALID`。缺 `runRef` 不得退回 003-B。003-B 合法两键对本刀非法。本刀合法三键对 003-B 非法。002-A 合法 create 对本刀非法。禁止 wrapping 002-A leftover-pin nodes。禁止 dual-required。不得 leftover 钉 turnRef / planHash / budget / failurePolicy / persist。字母是 **`C`**。focused 12/12，003-B 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-033` / `CTR-ITEM-09-034`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 003 整页标 ready。
 

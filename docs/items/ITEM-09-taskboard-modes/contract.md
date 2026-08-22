@@ -100,7 +100,7 @@ interface IngestPlanCommand {
   expectedBoardRevision?: number;
   nodes: readonly TaskNodeDraft[];
   dependencies: readonly DependencyDraft[];
-  planResourceRef: ExactRef<"result-resource">;
+  planResourceRef: ExactRef<"result-resource">; // leftover 钉闭集 { kind, id, revision }；kind==="result-resource"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest planResourceRef 信封 P0 Domain validatePlanIngestResourceV1：闭集恰好 003-D 四键 + planResourceRef。必须抽出 003-D 四键调用 validatePlanIngestTurnV1，不得把 planResourceRef 喂给 003-D。禁止独立 { planResourceRef }。禁止抽出 003-C。禁止 wrapping 003-C leftover-pin planResourceRef。禁止 dual-required。缺 planResourceRef 不得退回 003-D。planHash extra
   planHash: string;
   failurePolicy: DependencyFailurePolicy;
   budget: AgentBudget;
@@ -410,6 +410,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-034`。003-C 回归。不要冻 003 整页。
 - **版本：** `1`。planResourceRef / planHash / budget / Policy / persist / wrapping 003-B leftover-pin turnRef / 标 003 ready 为 breaking。
 
+## CTR-ITEM-09-036 Plan ingest planResourceRef domain（003-E）
+
+`WO-ITEM-09-003-E` 冻结 `validatePlanIngestResourceV1`：闭集 003-D 四键 + `planResourceRef`。必须抽出 003-D 四键。`planResourceRef` leftover 钉 ExactRef `"result-resource"`。不解 planHash / budget / Policy / persist。不发明 `PLAN_INGEST_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/plan-ingest-resource.ts#validatePlanIngestResourceV1`。无 public export。
+- **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef }` → frozen 003-D 成功值 + `planResourceRef`。
+- **稳定错误：** `PLAN_INVALID` 及 003-D 原样码。
+- **Mock / 消费方：** focused `FX-ITEM-09-035`。003-D 回归。不要冻 003 整页。
+- **版本：** `1`。planHash / budget / Policy / persist / wrapping 003-C leftover-pin planResourceRef / 标 003 ready 为 breaking。
+
 ## CTR-ITEM-09-034 Plan ingest runRef domain（003-C）
 
 `WO-ITEM-09-003-C` 冻结 `validatePlanIngestRunV1`：闭集 003-B 两键 + `runRef`。必须抽出 003-B 两键。`runRef` leftover 钉 ExactRef `"agent-run"`。不解 turnRef / planHash / budget / Policy / persist。不发明 `PLAN_INGEST_INVALID`。
@@ -459,6 +469,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-033 | plan graph drafts domain（003-B） | closed `{ nodes, dependencies }` → frozen draft 图 | `PLAN_TOO_LARGE`、`PLAN_INVALID`、`DEPENDENCY_INVALID`、`BOARD_CYCLE` | focused `FX-ITEM-09-032`；后继 ingest runRef | drafts `1` |
 | CTR-ITEM-09-034 | plan ingest runRef domain（003-C） | closed `{ nodes, dependencies, runRef }` → frozen 图 + runRef | `PLAN_INVALID` 及 003-B 原样码 | focused `FX-ITEM-09-033`；后继 turnRef | ingest-run `1` |
 | CTR-ITEM-09-035 | plan ingest turnRef domain（003-D） | closed `{ nodes, dependencies, runRef, turnRef }` → frozen 图 + runRef + turnRef | `PLAN_INVALID` 及 003-C 原样码 | focused `FX-ITEM-09-034`；后继 planResourceRef | ingest-turn `1` |
+| CTR-ITEM-09-036 | plan ingest planResourceRef domain（003-E） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef }` → frozen 图 + runRef + turnRef + planResourceRef | `PLAN_INVALID` 及 003-D 原样码 | focused `FX-ITEM-09-035`；后继 planHash | ingest-resource `1` |
 
 ## 3. DAG and failure algorithm
 
