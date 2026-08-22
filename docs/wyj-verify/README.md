@@ -482,3 +482,323 @@
 
 1. 是否按“API 兼容性检查本身通过，测试修订和历史快照差异属于记录问题”确认？
 2. 确认后下一份进入 `WO-ITEM-01-004-A`，它专门处理这份 API 测试自身的临时目录、子进程和恢复边界。
+
+---
+
+## WO-ITEM-01-004-A：API 报告测试的清理与恢复修正
+
+### 人工对齐状态
+
+`初审完成，004-A 本身通过；保留回归阻塞，待一骏确认`
+
+仓库原状态：`设计状态 = ready`，`执行状态 = done`。这份 WO 只允许修改 `packages/sdk/test/governance/api-report.test.ts`；当前 API 测试文件、API 报告生产脚本、兼容性脚本和 baseline 的工作树范围没有发现混入改动。
+
+### 一句话业务说明
+
+它不是给用户增加功能，而是把“测试结束后的保洁和救援”补完整：即使测试子进程超时、崩溃或输出损坏，也要能找到并清掉自己创建的临时目录，并且不能把清理失败伪装成测试通过。
+
+### 它解决什么问题
+
+API 报告测试会启动子进程，并在临时目录里生成 runner、probe、声明文件和若干 API 临时目录。原来的测试在正常返回时比较容易清理，但如果子进程被 SIGKILL、超时、返回非零、输出格式损坏，父进程可能还不知道子进程创建了哪些目录；另外，清理失败可能被吞掉，导致测试表面成功、机器上却留下垃圾。
+
+这份 WO 还修正了一个测试可信度问题：`transitive-signature` 的 string 和 number 变体不能在同一个子进程里一起跑，否则参数看似生效，实际没有证明两次独立执行真的走了不同的模块图。
+
+### 白话业务逻辑
+
+1. 测试先给每个临时沙箱发一个唯一标记，并建立一个有大小上限的记录本。
+2. 子进程每创建一个测试目录或别名，就先把它记下来，再把结果交给 API 测试逻辑。
+3. 不管子进程是正常结束、报业务错误、超时、被杀掉，还是输出损坏，父进程都走同一套回收流程。
+4. 回收时逐个删除，并用 `lstat=ENOENT` 再确认“确实不存在”；删除失败或无法确认时，清理失败要覆盖原来的成功结果。
+5. string 和 number 两种传递性签名分别创建新的沙箱、子进程和模块图，分别核对结果。
+
+所以它保护的是“测试是否可信、失败后环境是否干净”，不是 API 报告的产品业务逻辑本身。
+
+### 代码实现是否合理
+
+#### 合理的部分
+
+- **修改范围很窄。** 只改 API 测试文件，没有改 API 报告生成器、兼容性分类器、baseline、fixture 或公开 Contract。
+- **子进程边界更清楚。** runner 使用固定的静态字面量 import，输入输出都有大小限制和固定格式；异常只暴露稳定的测试错误码，不把原始 stack、绝对路径或子进程输出带出来。
+- **回收不依赖“成功结果”。** 记录本和唯一 token 让父进程即使拿不到正常 envelope，也能定位自己拥有的目录；正常结果、业务失败、超时、signal、非零退出和格式错误都走统一清理。
+- **清理结果有证据。** 每次删除后都再次检查，只有 `ENOENT` 才算真正消失；清理未知会覆盖之前的成功，避免“测试通过但临时目录残留”。
+- **变体测试没有偷懒。** `transitive-signature` 的 string/number 两种情况分别在 fresh child 中执行，保留原有 18 个 API 业务 CASE 和 oracle。
+
+#### 需要保留的风险
+
+这份 WO 自身的 API 测试已经通过，但它要求一并保留的包完整性回归没有全绿，因此暂时不能把整个 WO 链条标成无阻塞。这个失败不在本 WO 的修改文件中，且相关生产脚本和包完整性测试相对当前工作树没有 diff；它仍然需要单独修正或确认后，才能解除后继 `WO-ITEM-01-005` 的执行门。
+
+### 当前验证结果
+
+| 检查 | 结果 |
+|---|---|
+| API focused test | 通过：`18/18` |
+| API 测试内 source-conformance | 通过：静态依赖、无动态 import/require 的 AST 断言随测试通过；runner 为 6 个固定 imports |
+| API 严格 TypeScript / CLI / baseline / compatibility | 通过；前置验证结果未因本轮文档记录发生变化 |
+| API 生产范围洁净度 | 通过：生产脚本、兼容性脚本、baseline 无工作树 diff |
+| Architecture preserved gate | 通过：`21/21` |
+| Package-integrity preserved gate | 未通过：`21/22`；仅 `PI2-LIFE-001` 失败 |
+| Package-integrity 严格 TypeScript | 通过 |
+
+失败的具体表现是：`PI2-LIFE-001` 期待注入的扫描器崩溃被父进程识别为 `SCANNER_CHILD_TRANSPORT_FAILURE`，实际收到的是 `{ ok: false, error: { code: "SCANNER_UNAVAILABLE", causeRef: "input-window", retryable: false } }`。这说明包完整性测试与崩溃/输入窗口边界当前存在真实不一致，但证据不能把它归因给 004-A 的 API 测试修改。
+
+### 本轮结论
+
+004-A 的核心实现是合理的，且它实际要修的测试问题已经被 18/18 API 用例覆盖通过。它没有改变产品 API Report 行为；但是，按 WO 自己的验收要求，保留的包完整性回归仍是 `21/22`，所以当前应记为“本 WO 代码通过、整条验收暂被前置/保留回归阻塞”，不能直接宣告完全 accepted。
+
+### 待一骏确认
+
+1. 是否按“004-A 测试修正本身通过，但 `PI2-LIFE-001` 作为独立回归阻塞保留”记录？
+2. 确认后再处理/复核该回归，再进入 `WO-ITEM-01-005`。
+
+---
+
+## WO-ITEM-01-005：发布包完整性检查
+
+### 人工对齐状态
+
+`初审完成，生产实现基本合理；并发/恢复验收存在真实测试阻塞，文档状态与实测不一致，待一骏确认`
+
+仓库文档当前标记为 `设计状态 = ready`、`执行状态 = done`，并声称 `22/22`；但本次实际运行是 `21/22`。另外，前置 `WO-ITEM-01-004-A` 自身的保留回归也尚未完全收口，因此当前不能把 005 视为无条件 accepted。
+
+### 一句话业务说明
+
+它像发布前的“拆包验货”：不相信源码目录或一份描述文件，而是拿用户真正会安装的 `.tgz` 包，确认里面没有错误依赖、未登记代码、密钥或不该发布的文件。
+
+### 它解决什么问题
+
+如果只检查源码，可能漏掉打包阶段混入的文件；如果只相信一个 JSON 配方，配方本身也可能和实际包不一致。005 直接读取真实 npm gzip tarball，在内存中拆解并检查：
+
+- 包内 `package.json` 是否和当前包真相一致；
+- 依赖是否是允许的精确版本；
+- 是否混入 Adeptify 依赖、未登记 vendor 内容或 secret；
+- 是否混入测试、源码、锁文件、UI 内容等不应进入发布包的内容；
+- gzip、tar、PAX、路径、重复文件和大小边界是否可信。
+
+检查结果会被后续 RC builder、CI 和发布门禁消费。它不实现 Agent 或 Runtime 能力，但会决定“这个 SDK 包能不能进入后续发布流程”。
+
+### 白话业务逻辑
+
+1. 只接受仓库外真实存在的、不可疑的 `.tgz` 文件，不接受目录、虚拟 bundle 或 fixture 配方代替它。
+2. 读取当前 `package.json`、固定依赖策略和 VENDOR 登记表，并确认这些输入在检查期间没有被替换。
+3. 严格验证 gzip 只有一个成员，再验证 USTAR/local PAX tar 结构、路径、类型、重复项和终止块。
+4. 把包内文件逐个检查，收集四类问题：错误依赖、未登记 vendor、secret、不应发布的内容。
+5. 先收集全部问题，再去重、排序、最多保留 200 条，生成稳定且不泄露正文/路径细节的报告。
+6. 最后重新读取输入，确认检查过程中输入没有变化；确认通过后才返回报告或写 CLI 输出。
+
+### 代码实现是否合理
+
+#### 生产实现中合理的部分
+
+- **边界单一。** `scripts/check-package-integrity.mjs` 对外只提供 `IntegrityError` 和 `inspectPackage`，不引入 package manager、网络、系统 tar 或解包落盘。
+- **信任链清楚。** 真实 tarball、当前 package truth、精确 policy 和 VENDOR ledger 各自有明确 owner，不靠第二份 package/export 真相。
+- **失败默认关闭。** 输入、路径、gzip、tar、PAX、JSON、策略、VENDOR 和最终重读失败都归一成固定的 `SCANNER_UNAVAILABLE`，不会把不确定状态当成通过。
+- **报告适合下游消费。** 结果是 deterministic、bounded、deep-frozen 的报告；finding 只带 rule、包内相对引用和内容 digest，不携带 secret、正文、绝对路径或原生异常。
+- **扫描顺序正确。** 先完整收集，再排序和截断；没有“发现第一条就返回”或“先截断再排序”的明显绕过。
+- **测试覆盖面很强。** 22 个场景、真实 gzip/tar/PAX writer、四类 finding、边界矩阵和 13 个 semantic mutant 加 shallow-tar mutant 都已经写入测试；本次失败发生在最后的生命周期场景，而不是普通规则场景。
+
+#### 已真实发生的问题
+
+`PI2-LIFE-001` 的并发验收脚手架有边界冲突：
+
+```text
+同一个 scanner sandbox 根目录
+├── scanner 记录 root 的 mtime/ctime 作为 input window
+└── 并发 runAsync 把 input-1.json、input-2.json…写进这个根目录
+```
+
+测试在 `Promise.all` 中同时启动 16 次 `runAsync`，而 `prepareInput` 把输入文件写到同一个 `root` 下。这样并发准备输入本身就会改变 scanner 正在保护的根目录状态，子进程返回 `SCANNER_UNAVAILABLE/input-window` 是符合生产实现保护逻辑的；测试却要求所有 envelope 都是 `ok=true`，因此在 `PI2-LIFE-001` 失败。
+
+这不是“测试太严格”这么简单：它导致并发一致性、四个崩溃锚点、重启和最终清理在当前运行中没有被完整证明。需要把测试输入放到不会改变 scanner root 元数据的位置，或在并发执行前完成所有输入文件准备，再重新跑完整生命周期场景。
+
+### 当前验证结果
+
+| 检查 | 结果 |
+|---|---|
+| Package-integrity focused test | 未完全通过：`21/22`；`PI2-LIFE-001` 稳定失败 |
+| `PI2-LIFE-001` 单独重跑 | 仍失败；并发批次收到 `input-window` unavailable |
+| 严格 TypeScript | 通过 |
+| 直接 import surface | 通过：只有 `IntegrityError,inspectPackage` |
+| 无参数 CLI | 通过：exit `2`，stderr 为 `SCANNER_UNAVAILABLE` |
+| Architecture text/JSON | 通过：`ARCHITECTURE_VALID`、`totalFindingCount=0` |
+| scoped `git diff --check` | 通过；005 四文件没有工作树 diff |
+| `check-docs` | 失败，但输出是全仓既有文档问题，未发现它由 005 四文件引起 |
+
+其余 21 个测试场景均通过，包含真实包解析、四类 finding、策略/VENDOR/package binding、边界、CLI 和 semantic mutant gates；但不能用这些通过项替代生命周期场景的失败。
+
+### 本轮结论
+
+005 的生产 scanner 设计和实现质量整体较高，已经具备作为发布包完整性门禁的主体能力；但当前“已 done/accepted、22/22”的文档结论被真实测试结果推翻。问题集中在测试脚手架把并发输入写进被 scanner 保护的 root，属于必须修正的验收阻塞，不应直接进入后续依赖它的 WO-ITEM-01-006。
+
+### 待一骏确认
+
+1. 是否按“生产 scanner 基本通过，但 `PI2-LIFE-001` 并发测试脚手架存在真实边界错误，005 暂不 accepted”记录？
+2. 确认后先修正/复核该测试边界，再继续下一份 WO。
+
+---
+
+## WO-ITEM-01-006：RC 构建与发布暂存
+
+### 人工对齐状态
+
+`初审完成；当前 006 与后续 006-A 的合并实现自身通过，但主链仍受 005 前置回归和全局文档门阻塞`
+
+仓库文档把 006 标为 `done/accepted`。当前工作树中的实现已经包含后续 006-A 对 durable handoff 的扩展，所以本轮测试结果代表的是“006 + 006-A 当前合并态”，不能反过来当成只验证了 006 原始五文件版本。
+
+### 一句话业务说明
+
+它把已经通过编译、API 检查和包完整性检查的代码，做成一个可以交给后续验收流程的真实发布候选包；它负责“准备并验货”，不负责真正发布上线。
+
+### 它解决什么问题
+
+如果后续发布流程重新编译、重新列入口、重新生成 API 报告，前后可能不是同一个候选包；如果只留下一个“看起来成功”的标记，崩溃、篡改或并发竞争后也可能误把半成品当成可发布版本。
+
+006 固定了一条完整链路：
+
+```text
+当前仓库和唯一配置
+→ 当前入口计划/API 报告
+→ 在仓库外临时目录实际编译
+→ 生成真实 npm .tgz
+→ 对真实 tarball 做包完整性扫描
+→ 生成 SBOM、BuildManifest、CleanConsumerRecipe
+→ 写入外部 staging
+→ 最后才写 VERIFIED
+→ 后续 inspector / lease / CAS 再次确认是否允许授权
+```
+
+白话说，后续流程拿到的不是“某个 Agent 说做完了”，而是一套能重新打开、重新核对、发现不一致就拒绝的候选包材料。lease/CAS 只表示“谁可以推进授权、旧状态不能被覆盖”，仍然没有执行 npm publish、安装或联网。
+
+### 它和业务开发的关系
+
+它不实现 Agent、Session、Model 或 Host 能力，也不直接改变用户调用 SDK 的业务逻辑。它属于业务开发的发布底座：未来每个真正的功能 WO 交付后，都要靠这条链路确认“交出去的包就是刚刚验收过的那一份”。
+
+因此，如果 006 出问题，影响不是某个业务接口立刻不可用，而是后续功能即使写完，也不能可信地打成 RC、交给 clean consumer 验收或进入发布授权。
+
+### 代码实现是否合理
+
+#### 合理的部分
+
+- **确实处理真实产物。** builder 使用当前安装的 TypeScript 生成声明和 JavaScript，再实际打出 gzip tarball；不是拿 fixture 或源码目录冒充发布包。
+- **没有重新维护第二套入口真相。** 它消费现有的 21-entry plan、API report 和 005 的完整性扫描结果，并把它们交叉绑定到同一个候选包。
+- **发布前置顺序正确。** 先写 `INCOMPLETE`，逐个写入并复核产物，所有边界检查通过后才出现 `VERIFIED`；失败、取消、超时、崩溃、篡改、租约竞争和 CAS 冲突都默认不可授权。
+- **隔离边界清楚。** 产物写在仓库外的 scratch/staging，builder 不修改仓库源码、API baseline、lockfile 或 `node_modules`，也不联网、不安装、不发布。
+- **结果可重复。** 同样的入口、编译器和输入锚点会生成 byte-identical tarball 与相关报告；后续 inspector 不是只信 builder 返回的内存对象，而是重新读取外部文件确认。
+- **错误信息有收敛。** 对外返回稳定错误码，不把绝对路径、源码正文或原始异常直接泄漏出去。
+
+#### 当前需要明确的边界
+
+- **当前测试已经包含 006-A。** 原始 006 设计使用 `release-crash-v1.json` 和五个成功文件；当前实现和测试使用已存在且已跟踪的 `release-crash-v2.json`，并验证八文件 durable handoff。这是后续 correction 的合并结果，不是“v2 fixture 缺失”；本轮已核实该文件存在。
+- **代码量偏大但暂未构成缺陷。** builder、release staging 和行为测试分别约千行，主要原因是把输入窗口、文件身份、崩溃恢复、篡改和 lease/CAS 都写成了可验证边界。主链稳定后可以做职责内的简化和拆分，但不能在当前收口阶段为了变短而削弱这些边界。
+- **006 依赖 005 的真实通过。** 006 的 RC2-06 已经能把当前 scanner 接到真实 tarball 上，但 005 当前仍是 `21/22`，`PI2-LIFE-001` 没有收口。因此“006 自己的 focused test 通过”不等于“从 005 到 006 的发布链已经整体 accepted”。
+
+### 当前验证结果
+
+| 检查 | 结果 |
+|---|---|
+| RC focused test | 通过：`14/14`；当前覆盖的是 `006 + 006-A` 合并态 |
+| 严格 TypeScript | 通过：builder、release staging、reproducible-build test |
+| API baseline | 通过：candidate 与 baseline digest 完全一致 |
+| scoped `git diff --check` | 通过：006 相关实现范围无 whitespace error |
+| `check-docs` | 失败：全仓仍有大量既有缺失章节、非法文件名、无效链接等问题，未定位为 006 五个原始实现文件引起 |
+| 前置 package-integrity gate | 未收口：`21/22`，`PI2-LIFE-001` 仍失败 |
+
+当前 `14/14` 的关键场景包括真实 tarball、确定性重建、scanner 绑定、半成品不可发布、所有 crash window、artifact tamper、并发 lease、CAS fence、clean-consumer handoff 和错误脱敏。没有发现 006 当前构建/暂存主链的实际功能失败；阻塞来自前置验收和全局文档状态，而不是本轮新增的构建错误。
+
+### 本轮结论
+
+006 的生产实现方向和代码质量整体较高，已经形成了一个真实、可重复、失败默认关闭的 RC 构建与暂存闭环。它对后续业务开发的价值是保证“开发完成的代码能被可信地交付”，不是增加业务能力。
+
+但当前不能把它标成“整条链无阻塞完成”：一方面 005 的生命周期测试仍有真实失败，另一方面 `check-docs` 还没有全仓通过。更准确的记录是：**006 当前实现验证通过，006+006-A 合并态验证通过；等待前置 005 和全局文档门收口后，才能对发布主链做最终 accepted 判断。**
+
+### 下一步
+
+按依赖顺序，下一份人工对齐是 `WO-ITEM-01-006-A`。它不再重新讨论编译器、scanner 或 lease，而是单独确认：RC 成功后，入口计划和 API 报告是否真的被持久化，后面的 clean consumer 能否只拿一个 locator 找到同一份候选包，而不用重新跑上游生产者。
+
+---
+
+## WO-ITEM-01-006-A：RC 的持久化交接与候选包定位
+
+### 人工对齐状态
+
+`初审完成；durable handoff 实现和当前 focused 验证通过，但任务书声称的 docs 全绿不成立，后续 clean consumer 的端到端消费仍属于 WO-ITEM-01-007`
+
+这是一份位于 006 和 007 之间的 correction。它不重新设计编译、包完整性扫描、租约或 CAS，只补齐“RC 做好以后，后续流程如何准确找到它”的交接材料。
+
+### 一句话业务说明
+
+它给 RC 包附上一份不可随意改写的“目录和身份证”：后续验收者拿着外部目录、buildId 和 locator digest，就能找到同一份候选包及其 plan/API 报告，不需要重新跑一遍上游生产流程。
+
+### 它解决什么问题
+
+006 原本已经能生成 tarball、SBOM、BuildManifest、Recipe 和 VERIFIED，但入口计划、API 报告仍主要存在于当次构建的内存结果里。若 007 为了继续验收而重新调用 planner、API producer 或 builder，就可能出现下面的问题：
+
+```text
+第一次生成的 RC       → 计划/API 报告 A
+后续 clean consumer    → 重新生成计划/API 报告 B
+```
+
+即使两份内容看起来一样，也不能证明消费者验收的是刚刚生成的那一份；如果仓库中间发生变化，甚至可能验收了不同候选。006-A 把这条交接关系固定下来：
+
+```text
+同一次 RC 构建
+→ 持久化 entrypoint-plan.json
+→ 持久化 api-surface-report.json
+→ 生成 rc-candidate-locator.json
+→ VERIFIED/2 绑定这些文件的字节 digest
+→ 007 只用 caller 持有的 external root + buildId + locatorRef 读取
+```
+
+### 它和业务开发的关系
+
+它仍然不实现 Agent、Session、Model 或 Host 能力，也不新增 `@prologue/sdk` 的公开 API。它解决的是“开发结果如何被后续验收准确接住”的工程问题。
+
+对后续业务开发的影响是：如果这份交接做错，业务代码可能已经编译成功，但 clean consumer 验收的不是同一个候选包；如果交接正确，后续每个业务 WO 都能沿用同一套可追溯的 RC 输入。
+
+### 代码具体做了什么
+
+1. 在外部 staging 中新增两个真实文件：`entrypoint-plan.json` 和 `api-surface-report.json`。
+2. 新增 `rc-candidate-locator.json`，只记录固定文件名和 byte digest，不记录仓库绝对路径、scratch root、PID、时间、源码正文或 secret。
+3. 将成功 staging 从 5 个文件升级为 8 个文件，并把三个新文件的引用写进 `VERIFIED/2`。
+4. 同时保存两类身份：文件本身的 byte digest，以及 plan/API 报告内部的 semantic digest；两者不能混用。
+5. builder 在写出 VERIFIED 前复核一次，release inspector 读取后再复核一次，并重新确认当前仓库重建出的候选与外部文件一致。
+6. 如果是旧的 schema 1、旧的 5 文件布局、缺文件、混合候选、非规范 JSON、路径被替换或同字节 inode 被替换，都只能判定为不可授权，不能自动升级或继续发布。
+
+### 代码实现是否合理
+
+#### 合理的部分
+
+- **交接对象足够窄。** locator 只是资源索引，不把发布系统、仓库路径或运行环境塞进 artifact，后续消费者只依赖固定相对文件名。
+- **身份绑定完整。** plan、API report、manifest、recipe、SBOM、tarball 和 locator 之间既有 semantic digest 关系，也有实际文件 byte digest 关系；只改其中一份，整条链就会失效。
+- **持久化时机正确。** 先写 `INCOMPLETE`，逐项写入并做文件句柄、文件身份、父目录组件和字节复核，最后才提交 `VERIFIED/2`；失败不会留下可授权成功态。
+- **旧格式处理安全。** 旧 marker 和旧布局不会被原地迁移或覆盖，而是稳定判定为不可授权，避免把两个版本的 staging 混在一起。
+- **没有扩大公共 API。** API baseline 保持一致，新增内容只属于 ITEM-01 内部 staging wire。
+- **测试不是只检查 JSON 形状。** 当前 14 个 RC 场景实际覆盖了两棵 external root 的字节一致性、10 个 crash point、8 类 tamper、unexpected leaf、同字节 inode 替换、lease/CAS 以及错误脱敏。
+
+#### 需要明确的边界和小问题
+
+- **006-A 自己没有完成 clean consumer 端到端验收。** 它证明了“交接材料真实存在且可重验”；真正让 007 只通过 locator 读取、离线安装、做 21 项 resolution/typecheck 的行为，仍应由 WO-ITEM-01-007 单独证明。这是职责边界，不应把 006-A 的 14/14 误报成 007 已完成。
+- **任务书中的 docs 结果与当前事实不一致。** 当前 `node scripts/check-docs.mjs` 仍因全仓大量缺失章节、非法文件名和无效链接退出 1；所以 006-A 的实现测试通过，但不能说它的全部 DoD（尤其 docs gate）都通过。
+- **当前历史提交是 006～007 的合并提交。** 006-A 任务书要求 exact 四文件，但现有 `5c8abc8a` 同时包含 006、006-A、007 及其文档/测试，单看该提交无法形成严格的单 WO diff 审计。这是 checkpoint 归属问题，不是 locator 运行逻辑错误；后续 accepted WO 应恢复按 WO 独立 checkpoint 的证据边界。
+- **有一个非阻塞的简化候选。** `deriveRcArtifacts` 对 plan/report 连续做两次相同对象的 canonical serialize 再比较，能表达“构造两次”的意图，但两次输入没有经过独立变化，证明力有限；主链稳定后可以在不削弱跨 root byte-identical 测试的前提下简化，当前不应为此改动范围。
+
+### 当前验证结果
+
+| 检查 | 结果 |
+|---|---|
+| RC focused test | 通过：`14/14`；包含 006-A 的 10 个 crash point、8 个 tamper target 和 8-file layout |
+| 严格 TypeScript | 通过：builder、release staging、reproducible-build test |
+| API baseline | 通过：candidate 与 baseline digest 完全一致，未新增 public API |
+| 006-A fixture | 通过：current `release-crash-v2.json` 存在且被当前测试使用；旧 v1 保留未改 |
+| locator / marker wire | 通过：canonical bytes、fixed paths、byte refs 和 cross-binding 均由 focused test 覆盖 |
+| `check-docs` | 未通过：全仓既有文档结构问题；任务书写的“docs exit 0”不能按现状确认 |
+| 前置 package-integrity gate | 未收口：`21/22`，`PI2-LIFE-001` 仍失败 |
+
+### 本轮结论
+
+006-A 的核心实现是合理的，真实文件交接、digest 绑定、崩溃/篡改拒绝和旧格式隔离都已经通过当前 focused 验证。它把“RC 在哪里、它是不是那一份 RC”从内存约定变成了后续流程可以读取和复核的事实。
+
+更准确的状态是：**006-A 代码级实现通过，006-A focused/strict/API 通过；docs gate 和前置 005 尚未收口，007 的 clean consumer 端到端消费尚未由本 WO证明。**
+
+### 下一步
+
+下一份按依赖顺序是 `WO-ITEM-01-007`：它会实际使用这份 locator，验证 clean consumer 不调用上游 builder/planner/API producer，也不依赖仓库源码或临时目录猜测，而是从这套 8-file handoff 完成离线验收。
