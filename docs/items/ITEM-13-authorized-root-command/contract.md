@@ -406,6 +406,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-024`。不要冻 13-005 / 13-004。
 - **版本：** `1`。durable / started / MATCH wrap / 两枚 fingerprint 互比 / 标 005 ready 为 breaking。
 
+## CTR-ITEM-13-031 Host assert_head 四键 Domain（005-PEAK）
+
+`WO-ITEM-13-005-PEAK` 已验收 Domain `validateFileMutationQueueHeadFactV1`：闭集四键 005-A `assert_head` 信封。`status` 仅 `"queued"`。不是 LOOK wrap。不是 MATCH。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/mutation-queue-head-fact.ts#validateFileMutationQueueHeadFactV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, queueVersion, ref, status}` → frozen `{schemaVersion:1, queueVersion:"file-mutation-queue-v1", ref, status:"queued"}` 或 `QUEUE_INPUT_INVALID`。
+- **稳定错误：** `QUEUE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-025`。不要冻 13-005 / 13-004。
+- **版本：** `1`。LOOK wrap / MATCH wrap / durable / started / 标 005 ready 为 breaking。
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
