@@ -476,6 +476,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-032`。不要冻 13-004 / 12-005。不是 `checkpointRef` ready。
 - **版本：** `1`。STAGE wrap / 两枚 fingerprint 互比 / `004-C` / 标 004 ready 为 breaking。
 
+## CTR-ITEM-13-039 Host STAGE 输入四键 Domain（004-LACE）
+
+`WO-ITEM-13-004-LACE` 已验收 Domain `validateStagedPatchInputV1`：闭集四键 STAGE/RESULT 输入信封。不是 STAGE wrap。不是 TIE wrap。不是 `004-C`。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/staged-patch-input.ts#validateStagedPatchInputV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, proposalRef, snapshotRef, idempotencyKey}` → frozen 同四键或 `PATCH_INVALID`。
+- **稳定错误：** `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-033`。不要冻 13-004 / 12-005。不是 `checkpointRef` ready。
+- **版本：** `1`。STAGE wrap / TIE wrap / `004-C` / 标 004 ready 为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
