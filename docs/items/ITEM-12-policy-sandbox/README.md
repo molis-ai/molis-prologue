@@ -94,7 +94,7 @@ WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host
 
 `WO-ITEM-12-005-D` 已 `ready / done`：lease 产品接线。`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。02-016 §4.3 已领取并落地。产品测试拓扑 38/12；正式 accepted 投影待主 Session。fixture `FX-ITEM-12-019`。不得占用 `FX-ITEM-12-003` / `017`。不解 `BLOCK-03-012-02` 整行。12-005 / 03-012 / 13-004 / 10-003 / 27-008 整页仍 blocked。
 
-WO-ITEM-12-005 已完成current-byte readiness审计，但诚实终态仍为`incomplete/blocked`，不能开发整页：authorized-root lifecycle与PolicyReceipt authority现均已accepted；WO-ITEM-02-016 已冻 sandbox capability/command/ACL/factory（`BLOCK-12-005-03` 登记半边）。apply 信封 Domain 半边已由 `WO-ITEM-12-005-A` 冻结。revoke / 收窄 assert Domain 半边已由 `WO-ITEM-12-005-B` 冻结。Host-private 表半边由 `WO-ITEM-12-005-C` 领取。`BLOCK-12-005-04` 已由 `10-003-A-E`（表 + private assert）与 `10-003-A-F`（JS Port / 34/11）关闭。lease 产品接线由 `WO-ITEM-12-005-D` 领取 §4.3，整页仍 blocked（OS / same-command / digest 预像仍开）。不得把本页标 ready，不得发明 execute / digest / origin / path，不得占用 `FX-ITEM-12-003` / `012-G`。
+WO-ITEM-12-005 已完成current-byte readiness审计，诚实终态仍为`incomplete/blocked`。005-A/B/C/D/LIVE 均 accepted。13-004 / 03-012 已消费 same-command `assert_active`。2026-08-23 leftover 仍否决 `005-E`、OS `sandbox-exec`、digest 预像与父页 ready。Turn lease activate（08-004 leftover）不消费 sandbox lease，不得倒逼本页 ready。不得占用 `FX-ITEM-12-003` / `012-G`。
 
 `WO-ITEM-12-007-A` 已 `ready / done`：ACT-007 的 MockPolicyEvaluator 半边。`bindMockPolicyEvaluatorV1` 调用生产 `evaluatePolicy`，与 `FX-ITEM-12-001` 矩阵同形。不写 `mock-sandbox-host`、不建 `crates/prologue-sandbox`、不声称 OS isolation。fixture `FX-ITEM-12-020`。focused `10/10` + parity `17/17` + 002 回归 `29/29`，`ARCHITECTURE_VALID`。007-B / 12-005 整页仍 blocked。不得把 12-005 / 03-012 / Host execute / 10-002 整页标 ready。
 

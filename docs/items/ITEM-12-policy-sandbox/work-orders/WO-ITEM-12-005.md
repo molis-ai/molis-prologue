@@ -108,6 +108,21 @@ Effect prepare → accepted ITEM-12 logical decision → frozen PolicyReceipt ow
 
 本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
 
+### 3.4 2026-08-23 leftover 核对（本轮；不冻）
+
+对照 13-004 父页 `ready/done`、03-012 planted live send `ready/done`、005-A/B/C/D/LIVE 均 `ready/done`：**仍否决 `005-E`。字母 E 仍空。不要用 G。** 不解 blocker，不把页首改为 ready。不得再切同构 Host-private 表，不得再领 §4.3，不得实现 OS `sandbox-exec`，不得发明 digest 预像。
+
+过期事实（关不了本 leftover，只纠正下游引用）：13-004 same-command `assert_active`+SWAP 已关；03-012 same-command `assert_active`+planted send 已关。08-004 leftover 原文「12-005 挡住 loop activate」过期半边：Turn lease activate 不消费 sandbox lease。真 12 剩余仍是 OS isolation（007-B P1）/ digest 预像 / FX-ITEM-12-003 物理 ASSERT-*。三者都不能在本 leftover 诚实冻成独立 12 产品。
+
+| 候选半边 | 裁决 | 理由 |
+|---|---|---|
+| 零 touch same-command 再 assert | **过薄；005-E 仍否决** | 005-C/D 已可达。13-004/03-012 已是 consumer |
+| 父页标 ready（P0 lease 已接线） | **不能冻** | FX-ITEM-12-003 / OS isolation / digest 预像仍开。不得把 `osAdapter="none"` 写成 isolation |
+| OS `sandbox-exec` / `prologue-sandbox` | **不能冻** | 007-B P1。本 leftover 禁止发明 |
+| `expectedCapabilityDigest` 预像 | **不能冻** | 无公式。005-A 原样绑定 |
+
+本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。不得把 12-005 / 007-B / 08-004 整页因本核对标 ready。
+
 ## 4. 技术逻辑
 
 ### 4.1 解锁后必须冻结的最小数据
