@@ -102,7 +102,7 @@ interface IngestPlanCommand {
   dependencies: readonly DependencyDraft[];
   planResourceRef: ExactRef<"result-resource">; // leftover 钉闭集 { kind, id, revision }；kind==="result-resource"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest planResourceRef 信封 P0 Domain validatePlanIngestResourceV1：闭集恰好 003-D 四键 + planResourceRef。必须抽出 003-D 四键调用 validatePlanIngestTurnV1，不得把 planResourceRef 喂给 003-D。禁止独立 { planResourceRef }。禁止抽出 003-C。禁止 wrapping 003-C leftover-pin planResourceRef。禁止 dual-required。缺 planResourceRef 不得退回 003-D。planHash extra
   planHash: string;
-  failurePolicy: DependencyFailurePolicy;
+  failurePolicy: DependencyFailurePolicy; // leftover 钉 closed-literal fail-dependents | cancel-dependents | block-dependents；分类只走 classifyBoardFailurePolicyV1；ingest failurePolicy 信封 P0 Domain validatePlanIngestPolicyV1：闭集恰好 003-E 五键 + failurePolicy。必须抽出 003-E 五键调用 validatePlanIngestResourceV1，不得把 failurePolicy 喂给 003-E。只把 { failurePolicy } 交给 classifyBoardFailurePolicyV1。禁止独立 { failurePolicy }。禁止抽出 003-D。禁止 wrapping 003-D leftover-pin failurePolicy。禁止 wrapping 002-A leftover-pin failurePolicy。禁止 dual-required。缺 failurePolicy 不得退回 003-E。planHash extra
   budget: AgentBudget;
   idempotencyKey: string;
 }
@@ -417,8 +417,18 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Surface：** `packages/sdk/src/taskboard/domain/plan-ingest-resource.ts#validatePlanIngestResourceV1`。无 public export。
 - **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef }` → frozen 003-D 成功值 + `planResourceRef`。
 - **稳定错误：** `PLAN_INVALID` 及 003-D 原样码。
-- **Mock / 消费方：** focused `FX-ITEM-09-035`。003-D 回归。不要冻 003 整页。
+- **Mock / 消费方：** focused `FX-ITEM-09-035`。003-D 回归。后继 failurePolicy / 003-F。不要冻 003 整页。
 - **版本：** `1`。planHash / budget / Policy / persist / wrapping 003-C leftover-pin planResourceRef / 标 003 ready 为 breaking。
+
+## CTR-ITEM-09-037 Plan ingest failurePolicy domain（003-F）
+
+`WO-ITEM-09-003-F` 冻结 `validatePlanIngestPolicyV1`：闭集 003-E 五键 + `failurePolicy`。必须抽出 003-E 五键。`failurePolicy` leftover 钉 `DependencyFailurePolicy` 三字面，分类走 001-A。不解 planHash / budget / persist / idempotencyKey。不发明 `PLAN_INGEST_INVALID` / `PLAN_POLICY_INVALID` / `PLAN_POLICY_DENIED`。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/plan-ingest-policy.ts#validatePlanIngestPolicyV1`。无 public export。
+- **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy }` → frozen 003-E 成功值 + `failurePolicy`。
+- **稳定错误：** `PLAN_INVALID`、`FAILURE_POLICY_INVALID` 及 003-E 原样码。本切片不发 `PLAN_INGEST_INVALID` / `PLAN_POLICY_INVALID` / `PLAN_POLICY_DENIED`。
+- **Mock / 消费方：** focused `FX-ITEM-09-036`。003-E 回归。001-A 回归。不要冻 003 整页。
+- **版本：** `1`。planHash digest / budget / persist / leftover 钉 idempotencyKey / wrapping 003-D leftover-pin failurePolicy / wrapping 002-A leftover-pin failurePolicy / 独立 `{ failurePolicy }` / 整包喂 003-E 或 001-A / 缺 failurePolicy 退回 003-E / 标 003 ready 为 breaking。
 
 ## CTR-ITEM-09-034 Plan ingest runRef domain（003-C）
 
@@ -469,7 +479,8 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-033 | plan graph drafts domain（003-B） | closed `{ nodes, dependencies }` → frozen draft 图 | `PLAN_TOO_LARGE`、`PLAN_INVALID`、`DEPENDENCY_INVALID`、`BOARD_CYCLE` | focused `FX-ITEM-09-032`；后继 ingest runRef | drafts `1` |
 | CTR-ITEM-09-034 | plan ingest runRef domain（003-C） | closed `{ nodes, dependencies, runRef }` → frozen 图 + runRef | `PLAN_INVALID` 及 003-B 原样码 | focused `FX-ITEM-09-033`；后继 turnRef | ingest-run `1` |
 | CTR-ITEM-09-035 | plan ingest turnRef domain（003-D） | closed `{ nodes, dependencies, runRef, turnRef }` → frozen 图 + runRef + turnRef | `PLAN_INVALID` 及 003-C 原样码 | focused `FX-ITEM-09-034`；后继 planResourceRef | ingest-turn `1` |
-| CTR-ITEM-09-036 | plan ingest planResourceRef domain（003-E） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef }` → frozen 图 + runRef + turnRef + planResourceRef | `PLAN_INVALID` 及 003-D 原样码 | focused `FX-ITEM-09-035`；后继 planHash | ingest-resource `1` |
+| CTR-ITEM-09-036 | plan ingest planResourceRef domain（003-E） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef }` → frozen 图 + runRef + turnRef + planResourceRef | `PLAN_INVALID` 及 003-D 原样码 | focused `FX-ITEM-09-035`；后继 failurePolicy / 003-F | ingest-resource `1` |
+| CTR-ITEM-09-037 | plan ingest failurePolicy domain（003-F） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy }` → frozen 图 + runRef + turnRef + planResourceRef + failurePolicy | `PLAN_INVALID`、`FAILURE_POLICY_INVALID` 及 003-E 原样码 | focused `FX-ITEM-09-036`；后继 idempotencyKey | ingest-policy `1` |
 
 ## 3. DAG and failure algorithm
 
