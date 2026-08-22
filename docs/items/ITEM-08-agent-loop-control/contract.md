@@ -337,6 +337,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-023`。后继 008 scripted-loop。不得占用 `FX-ITEM-08-002`。
 - **版本：** `1`。model/broker/14 dispatch / CTR-006 四向 / `004-B` / public facade 进入本切片为 breaking。
 
+### CTR-ITEM-08-026 Scripted single-turn driver（008 leftover）
+
+`WO-ITEM-08-008` 剩余唯一产品：Application `driveScriptedAgentTurnV1`。activate-turn 后 duck-type `model.complete` → `terminal | wait-input | reconcile`。禁止 Host execute、14 dispatch、`008-A`。
+
+- **Surface：** `packages/sdk/src/agent/application/scripted-agent-turn.ts#driveScriptedAgentTurnV1`。无 public export。
+- **输入 / 输出：** closed `{ store, clock, owner, model, command:{ runRef, idempotencyKey } }` → `{ status:"terminal"|"wait-input"|"reconcile", handle }`。
+- **稳定错误：** `LOOP_PROTOCOL_VIOLATION`、`MODEL_CALL_FAILED`、`AGENT_INPUT_INVALID`、`PERMISSION_CURRENT_NOT_FOUND`。
+- **Mock / 消费方：** focused `FX-ITEM-08-024`。不得占用 `FX-ITEM-08-002`。
+- **版本：** `1`。Host / 14 dispatch / crash-fence / `008-A` 进入本切片为 breaking。
+
 ### CTR-ITEM-08-023 Root permission contextRef kind（011-CUR）
 
 `WO-ITEM-08-011-CUR` 已验收 Domain `validateRootPermissionContextRefV1`：闭集两键 `{schemaVersion,contextRef}` → leftover 钉数字 `1` + ExactRef `"agent-run"`。不是 inspect Port。不是 leftover 钉 `relationRevision`。不是 `currentRef` 双必填。inspect/attach 见 CTR-ITEM-08-009。禁止 `011-A`。

@@ -28,7 +28,7 @@
 | 7 | [WO-ITEM-08-007](./work-orders/WO-ITEM-08-007.md) | `incomplete` | `blocked` |
 | 7A | [WO-ITEM-08-007-A](./work-orders/WO-ITEM-08-007-A.md) | `ready` | `done` |
 | 7B | [WO-ITEM-08-007-B](./work-orders/WO-ITEM-08-007-B.md) | `ready` | `done` |
-| 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `ready` | `ready` |
 | 9 | [WO-ITEM-08-009](./work-orders/WO-ITEM-08-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-08-009-A](./work-orders/WO-ITEM-08-009-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-08-009-B](./work-orders/WO-ITEM-08-009-B.md) | `ready` | `done` |
@@ -79,3 +79,5 @@ WO-ITEM-08-004 leftover 现为 `ready / done`：Application `activateAgentTurnV1
 WO-ITEM-08-011 现 `ready / done`：root `agent-run` 是 current permission binding 的唯一 writer。initial attach 与 prepared Run + turn-1 同一 CAS（envelope sibling `currentBinding`，不改 001 Run 闭集）。replace winner 线性化独立 `relationRevision`（起始 `1`、上限 `2147483647`）。inspect 只返回 `{contextRef,currentRef,relationRevision}`，供 ITEM-12 只读。candidate get 失败 fail-closed。不覆盖 child/Skill；不给 ITEM-12/10/07/04 第二 current mapping。不得把 08-004 / 12-009 / 10-002 / 07-010 整页标 ready。禁止 `011-A`。fixture `FX-ITEM-08-022` / `CTR-ITEM-08-009` + `CTR-ITEM-08-024`。
 
 `WO-ITEM-08-011-CUR` 已 `ready / done / accepted`：Domain `validateRootPermissionContextRefV1`，闭集两键 `{schemaVersion,contextRef}`，leftover 钉 kind=`agent-run`。focused 12/12，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-021` / `CTR-ITEM-08-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 inspect。不得用 `011-A`。不得把 12-009 / 10-002 整页标 ready。
+
+WO-ITEM-08-008 leftover 现为 `ready / ready`：Application `driveScriptedAgentTurnV1`。activate-turn 后 duck-type `model.complete` → `terminal | wait-input | reconcile`。禁止 Host execute、14 dispatch、`008-A`。fixture `FX-ITEM-08-024` / `CTR-ITEM-08-026`。不得占用 `FX-ITEM-08-002`。不得把 12-005 / 14-004 整页标 ready。
