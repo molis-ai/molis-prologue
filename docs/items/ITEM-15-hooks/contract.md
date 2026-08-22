@@ -194,7 +194,7 @@ interface HookEventEnvelope {
   turnRef?: ExactRef<"turn">; // leftover 钉闭集 { kind, id, revision }；kind==="turn"；event turnRef 信封 P0 Domain validateHookEventEnvelopeTurnV1：闭集恰好 ARUN 七键 + turnRef。必须抽出 ARUN 七键调用 validateHookEventEnvelopeRunV1，不得把 turnRef 喂给 ARUN。禁止独立 { turnRef }。缺 turnRef 不得退回 ARUN。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。runRef 已由 ARUN 收口。iterationRef extra
   iterationRef?: ExactRef<"agent-iteration">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-iteration"；event iterationRef 信封 P0 Domain validateHookEventEnvelopeIterationV1：闭集恰好 ATRN 八键 + iterationRef。必须抽出 ATRN 八键调用 validateHookEventEnvelopeTurnV1，不得把 iterationRef 喂给 ATRN。禁止独立 { iterationRef }。缺 iterationRef 不得退回 ATRN。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。turnRef 已由 ATRN 收口。modelCallRef extra
   modelCallRef?: ExactRef<"model-call">; // leftover 钉闭集 { kind, id, revision }；kind==="model-call"；event modelCallRef 信封 P0 Domain validateHookEventEnvelopeCallV1：闭集恰好 ITER 九键 + modelCallRef。必须抽出 ITER 九键调用 validateHookEventEnvelopeIterationV1，不得把 modelCallRef 喂给 ITER。禁止独立 { modelCallRef }。缺 modelCallRef 不得退回 ITER。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。iterationRef 已由 ITER 收口。operationRef extra
-  operationRef?: ExactRef<"operation">; // extra
+  operationRef?: ExactRef<"operation">; // leftover 钉闭集 { kind, id, revision }；kind==="operation"；event operationRef 信封 P0 Domain validateHookEventEnvelopeOperationV1：闭集恰好 CALL 十键 + operationRef。必须抽出 CALL 十键调用 validateHookEventEnvelopeCallV1，不得把 operationRef 喂给 CALL。禁止独立 { operationRef }。缺 operationRef 不得退回 CALL。禁止 leftover 钉 deliveryKey identity / resourceRefs 数组 / timeoutMs / safeSummary 上界。禁止 dual-required。modelCallRef 已由 CALL 收口。deliveryKey extra
   subjectRef: HookSubjectRef; // leftover 钉 ExactRef 三键；kind 十字面 tool|tool-receipt|session|agent-run|turn|agent-iteration|model-call|operation|task-assignment|subagent-run。未知 kind HOOK_OUTPUT_INVALID
   safeSummary?: string; // extra；P0 无字节界，禁止 leftover 钉 512
   resourceRefs: readonly ExactRef<"result-resource">[]; // extra；P0 数组长度未钉，禁止 leftover 钉
@@ -606,4 +606,14 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 ITER-ATRN-ARUN-SESS-EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_CALL_INVALID` / `HOOK_MODEL_INVALID` / `HOOK_ITER_INVALID` / `HOOK_ITERATION_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-031`。ITER 回归。不要冻 001 整页。
 - **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / leftover 钉 operationRef / 独立 `{ modelCallRef }` / 整包喂 ITER / 缺 modelCallRef 退回 ITER / wrapping EFFECT leftover-pin / 调用 ATRN 产品 / 调用 ARUN 产品 / 调用 EVENT 产品 / 调用 SESS 产品 / 抽出 001-G / dual-required / 另建 classify / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-036 HookEventEnvelope operationRef 信封 domain（001-OPER）
+
+`WO-ITEM-15-001-OPER` 冻结 `validateHookEventEnvelopeOperationV1`：闭集 CALL 十键 + `operationRef`。必须抽出 CALL 十键调用 `validateHookEventEnvelopeCallV1`。`operationRef` leftover 钉 ExactRef `"operation"`。不解 persist / timeout / digest / Date。不发明 `HOOK_OPER_INVALID` / `HOOK_OPERATION_INVALID` / `HOOK_CALL_INVALID` / `HOOK_ITER_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。缺 `operationRef` 不得退回 CALL。CALL 合法十键对本刀非法。本刀合法十一键对 CALL 非法。
+
+- **Surface：** `packages/sdk/src/hooks/domain/event-envelope-operation.ts#validateHookEventEnvelopeOperationV1`。无 public export。
+- **输入 / 输出：** closed 十一键 → frozen CALL 成功值 + `operationRef`。`operationRef` leftover ExactRef `"operation"`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID` 及 CALL-ITER-ATRN-ARUN-SESS-EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_OPER_INVALID` / `HOOK_OPERATION_INVALID` / `HOOK_CALL_INVALID` / `HOOK_MODEL_INVALID` / `HOOK_ITER_INVALID` / `HOOK_ITERATION_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-032`。CALL 回归。不要冻 001 整页。
+- **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / 独立 `{ operationRef }` / 整包喂 CALL / 缺 operationRef 退回 CALL / wrapping EFFECT leftover-pin / 调用 ITER 产品 / 调用 ATRN 产品 / 调用 ARUN 产品 / 调用 EVENT 产品 / 调用 SESS 产品 / 抽出 001-G / dual-required / 另建 classify / 标 001 ready 为 breaking。
 
