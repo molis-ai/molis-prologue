@@ -1,19 +1,19 @@
 # WO-ITEM-10-003 Effect application service
 
-> 本文件是 ACT-ITEM-10-003 的唯一父页。prepare / adjust / expiry / unknown 控制顺序已写；10-002 verified identity 可消费；Architecture §9「响应通道真实性」闭集 type/check 已冻在 Grant 行上；Grant mint 已按 [`WO-ITEM-02-029`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-029.md) IDs 写清。页首 `ready / blocked`：设计完整，执行仍锁 10-004 pair persist（prepare / adjust / allow 一次 CAS）。不得 `ready/ready`。不得新建 `003-D`。不得把 12-005 / 03-012 / 13-004 / 10-004 整页标 ready。不得发明 `ExactRef<"response-channel">`。不得改已验收 10-002 产品。
+> 本文件是 ACT-ITEM-10-003 的唯一父页。prepare / adjust / expiry / unknown 控制顺序已写；10-002 verified identity 可消费；Architecture §9「响应通道真实性」闭集 type/check 已冻在 Grant 行上；Grant mint 已按 [`WO-ITEM-02-029`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-029.md) IDs 写清。页首 `ready / ready`：10-004 pair persist 已 accepted，本页可一次领取 §6 allowlist。不得新建 `003-D`。不得把 12-005 / 03-012 / 13-004 / 003-A 整页标 ready。不得发明 `ExactRef<"response-channel">`。不得改已验收 10-002 / 10-004 产品。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-10` / `ACT-ITEM-10-003` |
 | 设计状态 | `ready` |
-| 执行状态 | `blocked` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-**设计完整，不可编码。** 完整 ACT-003 是 Effect application service：`prepare` → policy/approval → `authorize` → `beginDispatch` → receipt / reconcile。Grant 行与通道证明不占用 10-004 pair persist，但本页产品含 prepare / adjust / allow 的跨 record CAS，AtomicStore 只能单行，**不得**另建第二 ledger。故页首 `ready/blocked`，不是 `ready/ready`。
+**设计完整，可编码。** 完整 ACT-003 是 Effect application service：`prepare` → policy/approval → `authorize` → `beginDispatch` → receipt / reconcile。Grant 行与通道证明不占用 10-004 pair persist；prepare / adjust / allow 跨 record CAS 走已验收 10-004。**不得**另建第二 ledger。页首 `ready/ready`。
 
-`BLOCK-10-003-01` **closed**。`BLOCK-10-003-02` **closed**（本页拥有 Grant-bound 通道证明；02-029 已登记 durable `authorization-grant@1` 表许可与三 command）。`BLOCK-10-003-04` 仍是执行锁。003-A 整页仍 blocked。accepted 拓扑仍 **44/14**，直至本页产品 accepted 才得写 47/15。
+`BLOCK-10-003-01` **closed**。`BLOCK-10-003-02` **closed**（本页拥有 Grant-bound 通道证明；02-029 已登记 durable `authorization-grant@1` 表许可与三 command）。`BLOCK-10-003-04` **closed**（10-004 pair persist accepted）。003-A 整页仍 blocked。accepted 拓扑仍 **44/14**，直至本页产品 accepted 才得写 47/15。
 
 ## 0. Blockers
 
@@ -22,7 +22,7 @@
 | `BLOCK-10-003-01` | 10-002 identity | 10-002 | **closed**。prepare/adjust 只许 CTR-061 `compute` |
 | `BLOCK-10-003-02` | Grant mint / nonce / 通道证明 | 本页 Grant 半边 | **closed**。证明 = Grant 行闭集 digest+check，不是新 ExactRef kind。拓扑+表许可 = 02-029 |
 | `BLOCK-10-003-03` | fence 产品 | [`003-A`](./WO-ITEM-10-003-A.md) | **JS 产品已由 003-A-F 关闭**。003-A 整页仍 blocked。不得把 003-A 标 ready |
-| `BLOCK-10-003-04` | pair persist / ledger | 10-004 | **执行锁**。prepare / adjust / allow 一次 CAS 归 10-004。Grant nonce **不得**占用该 ledger |
+| `BLOCK-10-003-04` | pair persist / ledger | 10-004 | **closed**。[`WO-ITEM-10-004`](./WO-ITEM-10-004.md) `ready/done/accepted`。Grant nonce **不得**占用该 ledger |
 | `BLOCK-10-003-05` | Host execute / lease | 12-005 / 03-012 | **out of scope**。不得把那些整页标 ready |
 
 ### 0.1 Grant inventory（`BLOCK-10-003-02` 已关）
@@ -242,18 +242,18 @@ crates/prologue-storage/src/authorization_grant.rs
 
 ## 7. 验收
 
-本页通过标准是设计完整且 **仍然 blocked**：
+本页通过标准是设计完整且 **可编码**：
 
 - [x] prepare / adjust / expiry / unknown 控制顺序已写
 - [x] `BLOCK-10-003-01` 关闭
 - [x] `BLOCK-10-003-02` 关闭：通道证明闭集 type/check 已冻；Grant mint 经 02-029 IDs；nonce consume crate-internal
 - [x] 未发明 `ExactRef<"response-channel">`；005-D/TIME / Pending event / App callback 已点名排除
-- [x] 页首 `ready/blocked`（pair persist 仍开，不另建 ledger）
-- [ ] 不得 `ready/ready`，直至 10-004 pair persist **accepted**
-- [ ] 不得把 003-A / 12-005 / 03-012 / 13-004 / 10-004 整页标 ready
-- [ ] 不得占用 `FX-ITEM-10-002` / `FX-ITEM-10-003`
+- [x] `BLOCK-10-003-04` 关闭：10-004 pair persist accepted
+- [x] 页首 `ready/ready`（不另建 ledger）
+- [x] 不得把 003-A / 12-005 / 03-012 / 13-004 整页标 ready
+- [x] 不得占用 `FX-ITEM-10-002` / `FX-ITEM-10-003`
 
-页首仍 blocked 时 **禁止**跑产品测试。未来 `ready/ready` 后 focused：
+focused：
 
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-10/p0/grant-response-channel.test.ts packages/sdk/test/item-10/p0/authorization-grant-port.test.ts
@@ -265,12 +265,11 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 8. 失败与恢复
 
-需要改 10-001 edge、发明 `response-channel` kind、把 005 receipt 当证明、用 Grant 表冒充 pair persist、自动 replay、把 10-003 / 12-005 / 03-012 / 13-004 / 10-004 整页标 ready、改已验收 10-002 产品、或在本页仍 blocked 时写 Host 产品时停止 `contract_review`。
+需要改 10-001 edge、发明 `response-channel` kind、把 005 receipt 当证明、用 Grant 表冒充 pair persist、自动 replay、把 003-A / 12-005 / 03-012 / 13-004 整页标 ready、改已验收 10-002 / 10-004 产品时停止 `contract_review`。
 
 ## 9. 开工顺序
 
-1. 本页保持 `ready / blocked`。不得 `ready/ready`。不得新建 `003-D`。
-2. `BLOCK-10-003-02` 已关。通道证明与 Grant 列以本节为准。
-3. 10-004 pair persist **accepted** 之前，执行状态保持 `blocked`；产品 allowlist 写次数 = 0。
-4. 10-004 pair persist accepted 后，主 Session 才得把执行状态改为 `ready`，一次领取 §6 allowlist。
-5. 不得占用 `010-H` / `004-AO` / `012-G`。不得占用 `FX-ITEM-10-002`、`FX-ITEM-10-003`、已验收 003-A～C / 004-A～P / 005-A～C / `FX-ITEM-10-038` fixture。
+1. 本页 `ready / ready`。不得新建 `003-D`。
+2. `BLOCK-10-003-02` / `BLOCK-10-003-04` 已关。通道证明与 Grant 列以本节为准。pair CAS 走 10-004。
+3. 一次领取 §6 allowlist。
+4. 不得占用 `010-H` / `004-AO` / `012-G`。不得占用 `FX-ITEM-10-002`、`FX-ITEM-10-003`、已验收 003-A～C / 004-A～P / 005-A～C / `FX-ITEM-10-038` / `FX-ITEM-10-040` / `FX-ITEM-10-041` fixture。

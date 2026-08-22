@@ -18,7 +18,7 @@
 | 2 | [WO-ITEM-10-002](./work-orders/WO-ITEM-10-002.md) | `ready` | `done` |
 | 2A | [WO-ITEM-10-002-A](./work-orders/WO-ITEM-10-002-A.md) | `ready` | `done` |
 | 2B | [WO-ITEM-10-002-B](./work-orders/WO-ITEM-10-002-B.md) | `ready` | `done` |
-| 3 | [WO-ITEM-10-003](./work-orders/WO-ITEM-10-003.md) | `ready` | `blocked` |
+| 3 | [WO-ITEM-10-003](./work-orders/WO-ITEM-10-003.md) | `ready` | `ready` |
 | 3A | [WO-ITEM-10-003-A](./work-orders/WO-ITEM-10-003-A.md) | `incomplete` | `blocked` |
 | 3AA | [WO-ITEM-10-003-A-A](./work-orders/WO-ITEM-10-003-A-A.md) | `ready` | `done` |
 | 3AB | [WO-ITEM-10-003-A-B](./work-orders/WO-ITEM-10-003-A-B.md) | `incomplete` | `blocked` |
@@ -86,7 +86,7 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-003-A-F` 已 `ready / done / accepted`：`createTauriDispatchFencePort` + 三 command。focused 9/9，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-011`。accepted 拓扑现为 34/11。不得把 003-A / 10-003 / 12-005 整页标 ready。
 
-`WO-ITEM-10-003` 现为 `ready / blocked`：prepare / adjust / expiry / unknown 控制顺序已写；`BLOCK-10-003-01` 已关；`BLOCK-10-003-02` 已关（CTR-062 通道证明闭集 digest+check 冻在 Grant 行，CTR-063 mint 走 02-029 IDs）。不是 `ExactRef<"response-channel">`，不是 005-D/TIME receipt。执行锁 10-004 pair persist **accepted**，不得把 10-003 标 `ready/ready`，不得另建第二 ledger。fence **产品**已由 `003-A-F` 验收。003-A 整页仍 blocked。10-004 父页 pair 规格已 `ready/ready`。不得把 12-005 / 03-012 / 13-004 标 ready。不得新建 `003-D`。
+`WO-ITEM-10-003` 现为 `ready / ready`：prepare / adjust / expiry / unknown 控制顺序已写；`BLOCK-10-003-01` / `02` / `04` 已关（10-004 pair persist accepted）。CTR-062 通道证明闭集 digest+check 冻在 Grant 行，CTR-063 mint 走 02-029 IDs。不是 `ExactRef<"response-channel">`，不是 005-D/TIME receipt。不得另建第二 ledger。fence **产品**已由 `003-A-F` 验收。003-A 整页仍 blocked。不得把 12-005 / 03-012 / 13-004 标 ready。不得新建 `003-D`。
 
 `WO-ITEM-10-004-A` 已 `ready / done / accepted`：prepared Effect persist + exact-ref get。focused 4/4，003-C 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-012`。不得把 10-004 / 10-003 整页标 ready。
 

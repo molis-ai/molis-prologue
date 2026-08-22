@@ -624,7 +624,7 @@ interface GrantResponseChannelProofV1 {
 
 ### CTR-ITEM-10-063 AuthorizationGrant mint（003）
 
-`WO-ITEM-10-003` 冻结 Grant 行、issue/inspect/revoke（02-029 字面）、crate-internal `consume_authorization_grant_nonce`、lookup 复算通道证明。permission snapshot hash 只许 CTR-061。nonce 非 JS。accepted 仍 44/14。页首 `ready/blocked`（10-004 pair persist）。
+`WO-ITEM-10-003` 冻结 Grant 行、issue/inspect/revoke（02-029 字面）、crate-internal `consume_authorization_grant_nonce`、lookup 复算通道证明。permission snapshot hash 只许 CTR-061。nonce 非 JS。accepted 仍 44/14。页首 `ready/ready`（10-004 pair persist accepted）。
 
 - **Surface：** `AuthorizationGrantPort` + `createTauriAuthorizationGrantPort` + 三 command + `prologue-storage` `authorization_grants` + `consume_authorization_grant_nonce` + `lookup_authorization_grant(grant_id, revision)`。无 public export。无 `PrologueHost` field。
 - **输入 / 输出：** issue 十三键 / inspect 两键 / revoke 三键 → 十八键 snapshot。consume 原子 nonce `0→1`。lookup 失败 `FILE_POLICY_DENIED`。
@@ -746,7 +746,7 @@ Command 不得包含 app/owner/principal。响应 union 必须与已冻结 `Pend
 
 Grant绑定 Runtime-derived owner、session、operation、Effect ref/revision、canonical Effect class、capability、exact implementation ref、input hash、permission snapshot hash、expiry、single-use nonce与response-channel proof。
 
-permission snapshot hash 现只许来自 CTR-ITEM-10-061 `compute`（12-009 `revalidate` HAND `hash`）。response-channel proof owner/type 已由 CTR-ITEM-10-062 冻在 Grant 行上：闭集 digest+check，Host 从 durable 行重算；**不是** `ExactRef<"response-channel">`，**不是** 005-D/TIME `PendingResponseReceipt`，**不是** Pending event，**不是** ITEM-25 App callback。Grant mint / issue/inspect/revoke / crate-internal nonce consume 见 CTR-ITEM-10-063（02-029 IDs；accepted 拓扑仍 44/14）。`WO-ITEM-10-003` 现 `ready/blocked`：设计完整，执行锁 10-004 pair persist；不得 `ready/ready`，不得新建 `003-D`，不得把 12-005 / 03-012 / 13-004 / 10-004 整页标 ready。不得用 003-A-E/12-008 空表或 JS Map/AtomicStore 冒充跨重启 nonce。13-004 `lookup_authorization_grant` 在缺核实行时仍 `FILE_POLICY_DENIED`。
+permission snapshot hash 现只许来自 CTR-ITEM-10-061 `compute`（12-009 `revalidate` HAND `hash`）。response-channel proof owner/type 已由 CTR-ITEM-10-062 冻在 Grant 行上：闭集 digest+check，Host 从 durable 行重算；**不是** `ExactRef<"response-channel">`，**不是** 005-D/TIME `PendingResponseReceipt`，**不是** Pending event，**不是** ITEM-25 App callback。Grant mint / issue/inspect/revoke / crate-internal nonce consume 见 CTR-ITEM-10-063（02-029 IDs；accepted 拓扑仍 44/14）。`WO-ITEM-10-003` 现 `ready/ready`：设计完整，10-004 pair persist accepted；不得新建 `003-D`，不得把 003-A / 12-005 / 03-012 / 13-004 整页标 ready。不得用 003-A-E/12-008 空表或 JS Map/AtomicStore 冒充跨重启 nonce。13-004 `lookup_authorization_grant` 在缺核实行时仍 `FILE_POLICY_DENIED`。
 
 ## CTR-ITEM-10-004 EffectPipeline
 
