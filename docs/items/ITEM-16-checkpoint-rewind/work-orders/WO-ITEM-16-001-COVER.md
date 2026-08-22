@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateCheckpointSnapshotCoverV1`。**不覆盖** Date / PARENT / excludedCount / persist / Host / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-TIME` `done/accepted`。本刀必须调用 TIME。不得把 `coveredCount` 喂给 TIME。**禁止**调用 PARENT / SNAP / CREATE / 001-D / PREVIEW / CONFIRM / TRACE |
-| 直接后继 | leftover excludedCount 信封已由 [`WO-ITEM-16-001-SKIP`](./WO-ITEM-16-001-SKIP.md) 领取。leftover toolReceiptRefs 数组 / effectRefs 数组 / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
+| 直接后继 | leftover snapshot COVER+parentCheckpointRef 信封已由 [`WO-ITEM-16-001-JOIN`](./WO-ITEM-16-001-JOIN.md) 领取。extra `parentCheckpointRef` 仍为本刀 extra。extra-parent 仍为本刀 extra。leftover excludedCount 信封已由 [`WO-ITEM-16-001-SKIP`](./WO-ITEM-16-001-SKIP.md) 领取。leftover toolReceiptRefs 数组 / effectRefs 数组 / persist / Host / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` 001-TIME + 正整数 leftover（含 0）；vendor copy=`0` |
 
 ## 0. Blockers
@@ -62,7 +62,7 @@ persist；Host；抽出 PARENT；抽出 SNAP；独立 `{ coveredCount }`；整�
 
 ## 2. 必要背景与系统边界
 
-公共类型已写死必填 `coveredCount: number`。TIME FORBIDDEN 含 `coveredCount`。`parentCheckpointRef?` 仍 extra。架构 `classifyPath` 只认 `checkpoint/domain/`。不 import PARENT / SNAP 产品。
+公共类型已写死必填 `coveredCount: number`。TIME FORBIDDEN 含 `coveredCount`。`parentCheckpointRef?` 仍 extra；wrapping leftover 已由 JOIN 领取。extra-parent 仍为本刀 extra。架构 `classifyPath` 只认 `checkpoint/domain/`。不 import PARENT / SNAP 产品。
 
 ## 3. 架构位置与调用链
 

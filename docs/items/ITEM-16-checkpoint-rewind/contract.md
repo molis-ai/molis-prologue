@@ -270,7 +270,7 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 
 ### CTR-ITEM-16-031 Checkpoint snapshot coveredCount 信封 domain（001-COVER）
 
-`WO-ITEM-16-001-COVER` 冻结 `validateCheckpointSnapshotCoverV1`：闭集 TIME 七键 + `coveredCount`。必须抽出 TIME 七键。`coveredCount` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`parentCheckpointRef` extra。`excludedCount` leftover 已由 001-SKIP 领取。不解 Date / persist / Host。不调用 PARENT / SNAP / CREATE。不发明 `CHECKPOINT_COVER_INVALID`。TIME 合法七键对本刀非法。缺 `coveredCount` 不得退回 TIME。
+`WO-ITEM-16-001-COVER` 冻结 `validateCheckpointSnapshotCoverV1`：闭集 TIME 七键 + `coveredCount`。必须抽出 TIME 七键。`coveredCount` leftover 钉整数 `0..2147483647` 非 `-0`（`0` 合法）。`parentCheckpointRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。extra-parent 仍为本刀 extra。`excludedCount` leftover 已由 001-SKIP 领取。不解 Date / persist / Host。不调用 PARENT / SNAP / CREATE。不发明 `CHECKPOINT_COVER_INVALID`。TIME 合法七键对本刀非法。缺 `coveredCount` 不得退回 TIME。
 
 - **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-cover.ts#validateCheckpointSnapshotCoverV1`。无 public export。
 - **输入 / 输出：** closed 八键 → frozen TIME 七键 + `coveredCount`。前七键为 TIME frozen 成功值。
@@ -297,6 +297,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 SKIP 原样码。本切片不发 `CHECKPOINT_LINE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-16-028`。001-SKIP 回归。不要冻 001 整页。
 - **版本：** `1`。Date / persist / Host / leftover 钉 state / leftover 钉数组 / 独立 `{ parentCheckpointRef }` / 整包喂 SKIP / 缺 parentCheckpointRef 退回 SKIP / 抽出 PARENT/COVER/TIME / 标 001 ready 为 breaking。
+
+### CTR-ITEM-16-034 Checkpoint snapshot COVER+parentCheckpointRef 信封 domain（001-JOIN）
+
+`WO-ITEM-16-001-JOIN` 冻结 `validateCheckpointSnapshotJoinV1`：闭集 COVER 八键 + `parentCheckpointRef`。必须抽出 COVER 八键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。PARENT 已 leftover 钉 TIME+parentCheckpointRef 兄弟信封；JOIN 抽出 COVER，不是 wrapping PARENT leftover-pin coveredCount。不解 Date / persist / Host。不调用 PARENT / SKIP / LINE / TIME / SNAP / CREATE / PREVIEW / CONFIRM / TRACE / kernel `validateExactRef`。不发明 `CHECKPOINT_JOIN_INVALID` / `CHECKPOINT_PARENT_INVALID` / `CHECKPOINT_COVER_INVALID`。缺 `parentCheckpointRef` 不得退回 COVER。COVER 合法八键对本刀非法。本刀合法九键对 COVER 非法。PARENT 合法八键对本刀非法。LINE 合法十键对本刀非法。SKIP 合法九键对本刀非法。禁止 wrapping PARENT leftover-pin coveredCount。禁止 dual-required。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/snapshot-join.ts#validateCheckpointSnapshotJoinV1`。无 public export。
+- **输入 / 输出：** closed 九键 → frozen COVER 八键 + `parentCheckpointRef`。前八键为 COVER frozen 成功值。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID` 及 COVER/TIME 原样码。本切片不发 `CHECKPOINT_JOIN_INVALID` / `CHECKPOINT_PARENT_INVALID` / `CHECKPOINT_COVER_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-029`。001-COVER 回归。不要冻 001 整页。
+- **版本：** `1`。Date / persist / Host / leftover 钉 state / leftover 钉数组 / leftover 钉 hashes / leftover 钉 excludedCount / wrapping PARENT leftover-pin coveredCount / 独立 `{ parentCheckpointRef }` / 整包喂 COVER / 缺 parentCheckpointRef 退回 COVER / 抽出 PARENT/SKIP/LINE/TIME / dual-required / 重冻 LINE / 标 001 ready 为 breaking。
 
 ## 完整 public / port signatures
 
@@ -383,7 +393,7 @@ interface CheckpointSnapshot {
   sessionRef: ExactRef<"session">; // leftover 钉同形；kind==="session"
   operationRef: ExactRef<"operation">; // leftover 钉同形；kind==="operation"
   rootRef: ExactRef<"authorized-root">; // leftover 钉同形；kind==="authorized-root"
-  parentCheckpointRef?: ExactRef<"checkpoint">; // leftover 钉闭集 { kind, id, revision }；kind==="checkpoint"；snapshot parent 信封 P0 Domain validateCheckpointSnapshotParentV1：闭集恰好 TIME 七键 + parentCheckpointRef。必须抽出 TIME 七键。禁止独立 { parentCheckpointRef }。禁止抽出 SNAP。缺 parentCheckpointRef 不得退回 TIME。禁止 leftover 钉 state。SKIP+parent 信封 P0 Domain validateCheckpointSnapshotLineV1：闭集恰好 SKIP 九键 + parentCheckpointRef。必须抽出 SKIP 九键。禁止独立 { parentCheckpointRef }。禁止抽出 PARENT/COVER/TIME。缺 parentCheckpointRef 不得退回 SKIP。禁止 leftover 钉数组 / state
+  parentCheckpointRef?: ExactRef<"checkpoint">; // leftover 钉闭集 { kind, id, revision }；kind==="checkpoint"；snapshot parent 信封 P0 Domain validateCheckpointSnapshotParentV1：闭集恰好 TIME 七键 + parentCheckpointRef。必须抽出 TIME 七键。禁止独立 { parentCheckpointRef }。禁止抽出 SNAP。缺 parentCheckpointRef 不得退回 TIME。禁止 leftover 钉 state。SKIP+parent 信封 P0 Domain validateCheckpointSnapshotLineV1：闭集恰好 SKIP 九键 + parentCheckpointRef。必须抽出 SKIP 九键。禁止独立 { parentCheckpointRef }。禁止抽出 PARENT/COVER/TIME。缺 parentCheckpointRef 不得退回 SKIP。禁止 leftover 钉数组 / state。COVER+parent 信封 P0 Domain validateCheckpointSnapshotJoinV1：闭集恰好 COVER 八键 + parentCheckpointRef。JOIN 抽出 COVER，不是 wrapping PARENT leftover-pin coveredCount。必须抽出 COVER 八键调用 validateCheckpointSnapshotCoverV1，不得把 parentCheckpointRef 喂给 COVER。禁止独立 { parentCheckpointRef }。禁止抽出 PARENT/SKIP/LINE/TIME。禁止 wrapping PARENT leftover-pin coveredCount。禁止 dual-required。缺 parentCheckpointRef 不得退回 COVER。excludedCount extra
   manifestFingerprint?: string;
   coveredCount: number; // leftover 钉整数 0..2147483647 非 -0（0 合法）；snapshot coveredCount 信封 P0 Domain validateCheckpointSnapshotCoverV1：闭集恰好 TIME 七键 + coveredCount。必须抽出 TIME 七键。禁止独立 { coveredCount }。禁止抽出 PARENT/SNAP。缺 coveredCount 不得退回 TIME。禁止 leftover 钉 excludedCount / state
   excludedCount: number; // leftover 钉整数 0..2147483647 非 -0（0 合法）；snapshot excludedCount 信封 P0 Domain validateCheckpointSnapshotSkipV1：闭集恰好 COVER 八键 + excludedCount。必须抽出 COVER 八键。禁止独立 { excludedCount }。禁止抽出 TIME/PARENT。缺 excludedCount 不得退回 COVER。禁止 leftover 钉数组 / state
