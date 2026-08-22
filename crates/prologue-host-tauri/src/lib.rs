@@ -2,6 +2,7 @@
 //! decoder and delegates durable facts to `prologue-storage`; there is no
 //! generic business-command dispatcher or application-owned storage fallback.
 
+mod authorization_grant;
 mod authorized_root;
 mod checkpoint;
 #[allow(dead_code)]
@@ -69,6 +70,7 @@ use tauri::{ipc::Channel, Manager, State, Webview};
 use zeroize::Zeroize;
 
 use self::{
+    authorization_grant::AuthorizationGrantState,
     authorized_root::{AuthorizedRootState, RootAuthority, RootFault},
     checkpoint::CheckpointSnapshotState,
     clock::HostClock,
@@ -92,6 +94,7 @@ pub(crate) struct HostState {
     pub(crate) roots: AuthorizedRootState,
     pub(crate) policy_receipts: PolicyReceiptState,
     pub(crate) dispatch_fences: DispatchFenceState,
+    pub(crate) authorization_grants: AuthorizationGrantState,
     pub(crate) sandbox: SandboxLeaseState,
     pub(crate) checkpoints: CheckpointSnapshotState,
     pub(crate) proposals: PatchProposalState,
@@ -112,6 +115,7 @@ impl HostState {
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
             dispatch_fences: DispatchFenceState::new(),
+            authorization_grants: AuthorizationGrantState::new(),
             sandbox: SandboxLeaseState::new(),
             checkpoints: CheckpointSnapshotState::new(),
             proposals: PatchProposalState::new(),
@@ -131,6 +135,7 @@ impl HostState {
             roots: AuthorizedRootState::production(),
             policy_receipts: PolicyReceiptState::new(),
             dispatch_fences: DispatchFenceState::new(),
+            authorization_grants: AuthorizationGrantState::new(),
             sandbox: SandboxLeaseState::new(),
             checkpoints: CheckpointSnapshotState::new(),
             proposals: PatchProposalState::new(),
@@ -203,6 +208,9 @@ where
             atomic_commit_v1,
             atomic_get_v1,
             atomic_list_v1,
+            authorization_grant_inspect_v1,
+            authorization_grant_issue_v1,
+            authorization_grant_revoke_v1,
             journal_append_v1,
             journal_read_v1,
             lease_acquire_v1,
@@ -431,6 +439,14 @@ fn handshake_v1<R: tauri::Runtime>(
         state.dispatch_fences.bind_transport(
             webview.label(),
             dispatch_fence::FenceAuthority {
+                owner_digest: attested_owner.clone(),
+                runtime_instance: runtime_instance_id.to_owned(),
+                host_instance_epoch: host_epoch.clone(),
+            },
+        );
+        state.authorization_grants.bind_transport(
+            webview.label(),
+            authorization_grant::GrantAuthority {
                 owner_digest: attested_owner.clone(),
                 runtime_instance: runtime_instance_id.to_owned(),
                 host_instance_epoch: host_epoch.clone(),
@@ -829,6 +845,45 @@ fn dispatch_fence_revoke_v1<R: tauri::Runtime>(
 }
 
 #[tauri::command]
+fn authorization_grant_inspect_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_authorization_grant(&state, webview.label(), &payload, "inspect"),
+    )
+}
+
+#[tauri::command]
+fn authorization_grant_issue_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_authorization_grant(&state, webview.label(), &payload, "issue"),
+    )
+}
+
+#[tauri::command]
+fn authorization_grant_revoke_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        handle_authorization_grant(&state, webview.label(), &payload, "revoke"),
+    )
+}
+
+#[tauri::command]
 fn host_sandbox_apply_v1<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, HostState>,
@@ -993,6 +1048,15 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         | "FENCE_IDEMPOTENCY_CONFLICT" => ("never", "fix_input"),
         "FENCE_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
         "FENCE_UNAVAILABLE" | "FENCE_PROTOCOL_INVALID" => ("after_restart", "reopen_runtime"),
+        "GRANT_INPUT_INVALID"
+        | "GRANT_NOT_FOUND"
+        | "GRANT_REVOKED"
+        | "GRANT_MISMATCH"
+        | "GRANT_EXPIRED"
+        | "GRANT_NONCE_CONSUMED"
+        | "GRANT_IDEMPOTENCY_CONFLICT" => ("never", "fix_input"),
+        "GRANT_STALE" | "GRANT_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
+        "GRANT_UNAVAILABLE" | "GRANT_PROTOCOL_INVALID" => ("after_restart", "reopen_runtime"),
         "SANDBOX_INPUT_INVALID"
         | "SANDBOX_LEASE_NOT_FOUND"
         | "SANDBOX_LEASE_EXPIRED"
@@ -1084,6 +1148,10 @@ fn receipt_fault(fault: policy_receipt::ReceiptFault) -> WireFault {
 }
 
 fn fence_fault(fault: dispatch_fence::FenceFault) -> WireFault {
+    WireFault::new(fault.code)
+}
+
+fn grant_fault(fault: prologue_storage::authorization_grant::GrantFault) -> WireFault {
     WireFault::new(fault.code)
 }
 
@@ -1270,6 +1338,22 @@ fn handle_dispatch_fence(
         _ => Err(dispatch_fence::FenceFault::new("FENCE_PROTOCOL_INVALID")),
     }
     .map_err(fence_fault)
+}
+
+fn handle_authorization_grant(
+    state: &HostState,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+) -> Result<Value, WireFault> {
+    authorization_grant::handle(
+        &state.authorization_grants,
+        &state.store,
+        transport_id,
+        payload,
+        operation,
+    )
+    .map_err(grant_fault)
 }
 
 fn handle_policy_receipt(

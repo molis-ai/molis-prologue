@@ -424,7 +424,7 @@ fn scan(
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 44);
+    assert_eq!(COMMAND_NAMES.len(), 47);
     assert!(!COMMAND_NAMES
         .iter()
         .any(|name| { name.contains("patch_scan") || name.contains("preflight_held_capture") }));

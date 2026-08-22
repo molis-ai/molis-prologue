@@ -10,6 +10,19 @@
 <tr>
 <td>
 
+`prologue-host:authorization-grant`
+
+</td>
+<td>
+
+Explicit authorization-grant issue/inspect/revoke commands
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:authorized-root`
 
 </td>
@@ -94,6 +107,84 @@ Enables the atomic_list_v1 command without any pre-configured scope.
 <td>
 
 Denies the atomic_list_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-authorization-grant-inspect-v1`
+
+</td>
+<td>
+
+Enables the authorization_grant_inspect_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-authorization-grant-inspect-v1`
+
+</td>
+<td>
+
+Denies the authorization_grant_inspect_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-authorization-grant-issue-v1`
+
+</td>
+<td>
+
+Enables the authorization_grant_issue_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-authorization-grant-issue-v1`
+
+</td>
+<td>
+
+Denies the authorization_grant_issue_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-authorization-grant-revoke-v1`
+
+</td>
+<td>
+
+Enables the authorization_grant_revoke_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-authorization-grant-revoke-v1`
+
+</td>
+<td>
+
+Denies the authorization_grant_revoke_v1 command without any pre-configured scope.
 
 </td>
 </tr>

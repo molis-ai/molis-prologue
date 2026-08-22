@@ -49,7 +49,7 @@ fn lease_id(snapshot: &Value) -> String {
 
 #[test]
 fn accepted_command_count_is_thirty_eight() {
-    assert_eq!(COMMAND_NAMES.len(), 44);
+    assert_eq!(COMMAND_NAMES.len(), 47);
     assert!(COMMAND_NAMES.contains(&"host_sandbox_apply_v1"));
     assert!(COMMAND_NAMES.contains(&"host_sandbox_assert_v1"));
     assert!(COMMAND_NAMES.contains(&"host_sandbox_capabilities_v1"));

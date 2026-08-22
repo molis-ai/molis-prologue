@@ -205,8 +205,8 @@ fn source_scan(expected: &Value) {
         expected.get("capabilityCount").and_then(Value::as_u64),
         Some(13)
     );
-    assert_eq!(COMMAND_NAMES.len(), 44);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 14);
+    assert_eq!(COMMAND_NAMES.len(), 47);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 15);
     assert!(
         !COMMAND_NAMES
             .iter()

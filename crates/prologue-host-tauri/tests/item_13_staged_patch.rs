@@ -265,7 +265,7 @@ fn stage(
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 44);
+    assert_eq!(COMMAND_NAMES.len(), 47);
     assert!(!COMMAND_NAMES
         .iter()
         .any(|name| { name.contains("staged_patch") || name.contains("stage_proposal") }));

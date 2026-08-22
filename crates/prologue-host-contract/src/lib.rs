@@ -15,10 +15,13 @@ pub const WIRE_SCHEMA_VERSION: u8 = 1;
 
 /// The closed command set. The names are intentionally sorted by Unicode code
 /// unit (equivalent to byte order for this ASCII-only set).
-pub const COMMAND_NAMES: [&str; 44] = [
+pub const COMMAND_NAMES: [&str; 47] = [
     "atomic_commit_v1",
     "atomic_get_v1",
     "atomic_list_v1",
+    "authorization_grant_inspect_v1",
+    "authorization_grant_issue_v1",
+    "authorization_grant_revoke_v1",
     "clock_sample_v1",
     "dispatch_fence_inspect_v1",
     "dispatch_fence_issue_v1",
@@ -62,10 +65,13 @@ pub const COMMAND_NAMES: [&str; 44] = [
     "secure_write_v1",
 ];
 
-pub const FULL_COMMAND_IDS: [&str; 44] = [
+pub const FULL_COMMAND_IDS: [&str; 47] = [
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",
+    "plugin:prologue-host|authorization_grant_inspect_v1",
+    "plugin:prologue-host|authorization_grant_issue_v1",
+    "plugin:prologue-host|authorization_grant_revoke_v1",
     "plugin:prologue-host|clock_sample_v1",
     "plugin:prologue-host|dispatch_fence_inspect_v1",
     "plugin:prologue-host|dispatch_fence_issue_v1",
@@ -128,7 +134,15 @@ pub const DEFAULT_COMMAND_NAMES: [&str; 16] = [
     "secure_write_v1",
 ];
 
-pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 14] = [
+pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 15] = [
+    (
+        "authorization-grant@1",
+        &[
+            "plugin:prologue-host|authorization_grant_inspect_v1",
+            "plugin:prologue-host|authorization_grant_issue_v1",
+            "plugin:prologue-host|authorization_grant_revoke_v1",
+        ],
+    ),
     (
         "authorized-root@1",
         &[

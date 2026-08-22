@@ -59,6 +59,7 @@ import type {
 } from "./bridge.js";
 
 const COMMAND_BY_CAPABILITY = Object.freeze({
+  "authorization-grant@1": "plugin:prologue-host|authorization_grant_issue_v1",
   "authorized-root@1": "plugin:prologue-host|root_request_v1",
   "clock.monotonic@1": "plugin:prologue-host|clock_sample_v1",
   "dispatch-fence@1": "plugin:prologue-host|dispatch_fence_issue_v1",
@@ -110,6 +111,9 @@ const COMMANDS = Object.freeze({
   dispatchFenceInspect: "plugin:prologue-host|dispatch_fence_inspect_v1",
   dispatchFenceIssue: "plugin:prologue-host|dispatch_fence_issue_v1",
   dispatchFenceRevoke: "plugin:prologue-host|dispatch_fence_revoke_v1",
+  authorizationGrantInspect: "plugin:prologue-host|authorization_grant_inspect_v1",
+  authorizationGrantIssue: "plugin:prologue-host|authorization_grant_issue_v1",
+  authorizationGrantRevoke: "plugin:prologue-host|authorization_grant_revoke_v1",
   hostSandboxApply: "plugin:prologue-host|host_sandbox_apply_v1",
   hostSandboxAssert: "plugin:prologue-host|host_sandbox_assert_v1",
   hostSandboxCapabilities: "plugin:prologue-host|host_sandbox_capabilities_v1",

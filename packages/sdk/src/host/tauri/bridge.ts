@@ -4,6 +4,7 @@ import type { OwnerScope, ExactRef } from "../contract.js";
 import { decodeAuthorizedRootTransport } from "./authorized-root.js";
 import { decodeFileReadTransport } from "./files.js";
 import { decodeFileWriteTransport } from "./file-write.js";
+import { decodeAuthorizationGrantTransport } from "./authorization-grant.js";
 import { decodeDispatchFenceTransport } from "./dispatch-fence.js";
 import { decodeHostSandboxTransport } from "./host-sandbox.js";
 import { decodeModelNetworkTransport } from "./model-network.js";
@@ -46,6 +47,9 @@ const FILE_COMMIT_PATCH_COMMAND = "plugin:prologue-host|file_commit_patch_v1";
 const DISPATCH_FENCE_INSPECT_COMMAND = "plugin:prologue-host|dispatch_fence_inspect_v1";
 const DISPATCH_FENCE_ISSUE_COMMAND = "plugin:prologue-host|dispatch_fence_issue_v1";
 const DISPATCH_FENCE_REVOKE_COMMAND = "plugin:prologue-host|dispatch_fence_revoke_v1";
+const AUTHORIZATION_GRANT_INSPECT_COMMAND = "plugin:prologue-host|authorization_grant_inspect_v1";
+const AUTHORIZATION_GRANT_ISSUE_COMMAND = "plugin:prologue-host|authorization_grant_issue_v1";
+const AUTHORIZATION_GRANT_REVOKE_COMMAND = "plugin:prologue-host|authorization_grant_revoke_v1";
 const HOST_SANDBOX_APPLY_COMMAND = "plugin:prologue-host|host_sandbox_apply_v1";
 const HOST_SANDBOX_ASSERT_COMMAND = "plugin:prologue-host|host_sandbox_assert_v1";
 const HOST_SANDBOX_CAPABILITIES_COMMAND = "plugin:prologue-host|host_sandbox_capabilities_v1";
@@ -120,6 +124,9 @@ export type TauriBridge = Readonly<{
   dispatchFenceInspect(input: unknown): Promise<unknown>;
   dispatchFenceIssue(input: unknown): Promise<unknown>;
   dispatchFenceRevoke(input: unknown): Promise<unknown>;
+  authorizationGrantInspect(input: unknown): Promise<unknown>;
+  authorizationGrantIssue(input: unknown): Promise<unknown>;
+  authorizationGrantRevoke(input: unknown): Promise<unknown>;
   hostSandboxApply(input: unknown): Promise<unknown>;
   hostSandboxAssert(input: unknown): Promise<unknown>;
   hostSandboxCapabilities(input: unknown): Promise<unknown>;
@@ -167,6 +174,9 @@ type TauriBridgeTransport = Readonly<{
   dispatchFenceInspect(payload: unknown): Promise<unknown>;
   dispatchFenceIssue(payload: unknown): Promise<unknown>;
   dispatchFenceRevoke(payload: unknown): Promise<unknown>;
+  authorizationGrantInspect(payload: unknown): Promise<unknown>;
+  authorizationGrantIssue(payload: unknown): Promise<unknown>;
+  authorizationGrantRevoke(payload: unknown): Promise<unknown>;
   hostSandboxApply(payload: unknown): Promise<unknown>;
   hostSandboxAssert(payload: unknown): Promise<unknown>;
   hostSandboxCapabilities(payload: unknown): Promise<unknown>;
@@ -188,6 +198,7 @@ const BRIDGE_METHOD_NAMES = [
   "fileList", "fileFind", "fileGrep", "fileReadText",
   "filePreparePatch", "fileCommitPatch",
   "dispatchFenceInspect", "dispatchFenceIssue", "dispatchFenceRevoke",
+  "authorizationGrantInspect", "authorizationGrantIssue", "authorizationGrantRevoke",
   "hostSandboxApply", "hostSandboxAssert", "hostSandboxCapabilities", "hostSandboxRevoke",
   "modelNetworkCancel", "modelNetworkExecute", "modelNetworkInspect", "modelNetworkPrepare",
 ] as const;
@@ -461,14 +472,17 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     dispatchFenceInspect: values[33] as TauriBridgeTransport["dispatchFenceInspect"],
     dispatchFenceIssue: values[34] as TauriBridgeTransport["dispatchFenceIssue"],
     dispatchFenceRevoke: values[35] as TauriBridgeTransport["dispatchFenceRevoke"],
-    hostSandboxApply: values[36] as TauriBridgeTransport["hostSandboxApply"],
-    hostSandboxAssert: values[37] as TauriBridgeTransport["hostSandboxAssert"],
-    hostSandboxCapabilities: values[38] as TauriBridgeTransport["hostSandboxCapabilities"],
-    hostSandboxRevoke: values[39] as TauriBridgeTransport["hostSandboxRevoke"],
-    modelNetworkCancel: values[40] as TauriBridgeTransport["modelNetworkCancel"],
-    modelNetworkExecute: values[41] as TauriBridgeTransport["modelNetworkExecute"],
-    modelNetworkInspect: values[42] as TauriBridgeTransport["modelNetworkInspect"],
-    modelNetworkPrepare: values[43] as TauriBridgeTransport["modelNetworkPrepare"],
+    authorizationGrantInspect: values[36] as TauriBridgeTransport["authorizationGrantInspect"],
+    authorizationGrantIssue: values[37] as TauriBridgeTransport["authorizationGrantIssue"],
+    authorizationGrantRevoke: values[38] as TauriBridgeTransport["authorizationGrantRevoke"],
+    hostSandboxApply: values[39] as TauriBridgeTransport["hostSandboxApply"],
+    hostSandboxAssert: values[40] as TauriBridgeTransport["hostSandboxAssert"],
+    hostSandboxCapabilities: values[41] as TauriBridgeTransport["hostSandboxCapabilities"],
+    hostSandboxRevoke: values[42] as TauriBridgeTransport["hostSandboxRevoke"],
+    modelNetworkCancel: values[43] as TauriBridgeTransport["modelNetworkCancel"],
+    modelNetworkExecute: values[44] as TauriBridgeTransport["modelNetworkExecute"],
+    modelNetworkInspect: values[45] as TauriBridgeTransport["modelNetworkInspect"],
+    modelNetworkPrepare: values[46] as TauriBridgeTransport["modelNetworkPrepare"],
   });
   return Object.freeze({
     handshake: async (payload) => decodeTransport(transport.handshake(makeWireEnvelope(payload))),
@@ -507,6 +521,9 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     dispatchFenceInspect: async (payload) => decodeDispatchFenceTransport(transport.dispatchFenceInspect(makeWireEnvelope(payload)), "inspect"),
     dispatchFenceIssue: async (payload) => decodeDispatchFenceTransport(transport.dispatchFenceIssue(makeWireEnvelope(payload)), "issue"),
     dispatchFenceRevoke: async (payload) => decodeDispatchFenceTransport(transport.dispatchFenceRevoke(makeWireEnvelope(payload)), "revoke"),
+    authorizationGrantInspect: async (payload) => decodeAuthorizationGrantTransport(transport.authorizationGrantInspect(makeWireEnvelope(payload)), "inspect"),
+    authorizationGrantIssue: async (payload) => decodeAuthorizationGrantTransport(transport.authorizationGrantIssue(makeWireEnvelope(payload)), "issue"),
+    authorizationGrantRevoke: async (payload) => decodeAuthorizationGrantTransport(transport.authorizationGrantRevoke(makeWireEnvelope(payload)), "revoke"),
     hostSandboxApply: async (payload) => decodeHostSandboxTransport(transport.hostSandboxApply(makeWireEnvelope(payload)), "apply"),
     hostSandboxAssert: async (payload) => decodeHostSandboxTransport(transport.hostSandboxAssert(makeWireEnvelope(payload)), "assert"),
     hostSandboxCapabilities: async (payload) => decodeHostSandboxTransport(transport.hostSandboxCapabilities(makeWireEnvelope(payload)), "capabilities"),
@@ -634,6 +651,15 @@ async function invokeDispatchFenceIssue(payload: unknown): Promise<unknown> {
 async function invokeDispatchFenceRevoke(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(DISPATCH_FENCE_REVOKE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
+async function invokeAuthorizationGrantInspect(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(AUTHORIZATION_GRANT_INSPECT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeAuthorizationGrantIssue(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(AUTHORIZATION_GRANT_ISSUE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
+async function invokeAuthorizationGrantRevoke(payload: unknown): Promise<unknown> {
+  try { return await (await tauriInvoke())(AUTHORIZATION_GRANT_REVOKE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+}
 async function invokeHostSandboxApply(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(HOST_SANDBOX_APPLY_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
@@ -715,6 +741,9 @@ export function createDefaultTauriBridge(): TauriBridge {
     dispatchFenceInspect: invokeDispatchFenceInspect,
     dispatchFenceIssue: invokeDispatchFenceIssue,
     dispatchFenceRevoke: invokeDispatchFenceRevoke,
+    authorizationGrantInspect: invokeAuthorizationGrantInspect,
+    authorizationGrantIssue: invokeAuthorizationGrantIssue,
+    authorizationGrantRevoke: invokeAuthorizationGrantRevoke,
     hostSandboxApply: invokeHostSandboxApply,
     hostSandboxAssert: invokeHostSandboxAssert,
     hostSandboxCapabilities: invokeHostSandboxCapabilities,

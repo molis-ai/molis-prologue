@@ -1,19 +1,19 @@
 # WO-ITEM-10-003 Effect application service
 
-> 本文件是 ACT-ITEM-10-003 的唯一父页。prepare / adjust / expiry / unknown 控制顺序已写；10-002 verified identity 可消费；Architecture §9「响应通道真实性」闭集 type/check 已冻在 Grant 行上；Grant mint 已按 [`WO-ITEM-02-029`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-029.md) IDs 写清。页首 `ready / ready`：10-004 pair persist 已 accepted，本页可一次领取 §6 allowlist。不得新建 `003-D`。不得把 12-005 / 03-012 / 13-004 / 003-A 整页标 ready。不得发明 `ExactRef<"response-channel">`。不得改已验收 10-002 / 10-004 产品。
+> 本文件是 ACT-ITEM-10-003 的唯一父页。prepare / adjust / expiry / unknown 控制顺序已写；10-002 verified identity 可消费；Architecture §9「响应通道真实性」闭集 type/check 已冻在 Grant 行上；Grant mint 已按 [`WO-ITEM-02-029`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-029.md) IDs 写清。页首 `ready / done`：Grant mint 产品已验收。不得新建 `003-D`。不得把 12-005 / 03-012 / 13-004 / 003-A 整页标 ready。不得发明 `ExactRef<"response-channel">`。不得改已验收 10-002 / 10-004 产品。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-10` / `ACT-ITEM-10-003` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-**设计完整，可编码。** 完整 ACT-003 是 Effect application service：`prepare` → policy/approval → `authorize` → `beginDispatch` → receipt / reconcile。Grant 行与通道证明不占用 10-004 pair persist；prepare / adjust / allow 跨 record CAS 走已验收 10-004。**不得**另建第二 ledger。页首 `ready/ready`。
+**产品已验收。** 完整 ACT-003 Grant 半边：CTR-062 通道证明 compute/check、CTR-063 issue/inspect/revoke + durable `authorization_grants` + crate-internal `consume_authorization_grant_nonce` / `lookup_authorization_grant`。prepare / adjust / allow 跨 record CAS 仍走已验收 10-004。**不得**另建第二 ledger。页首 `ready/done`。accepted 拓扑现为 **47/15**。
 
-`BLOCK-10-003-01` **closed**。`BLOCK-10-003-02` **closed**（本页拥有 Grant-bound 通道证明；02-029 已登记 durable `authorization-grant@1` 表许可与三 command）。`BLOCK-10-003-04` **closed**（10-004 pair persist accepted）。003-A 整页仍 blocked。accepted 拓扑仍 **44/14**，直至本页产品 accepted 才得写 47/15。
+`BLOCK-10-003-01` **closed**。`BLOCK-10-003-02` **closed**。`BLOCK-10-003-04` **closed**。003-A 整页仍 blocked。不得把 003-A / 12-005 / 13-004 标 ready。
 
 ## 0. Blockers
 
@@ -191,7 +191,7 @@ JS Map / AtomicStore 当 Grant 表；005 receipt / Pending event / App callback 
 
 **稳定错误：** §4.3 十一码 + 003-A-D 同形 retry 表 + existing `HOST_*`。13-004 只见 `FILE_POLICY_DENIED`。
 
-**Mock / 消费方：** focused `FX-ITEM-10-039` + future plugin 47/15（accepted 仍 44/14）。13-004 只消费 lookup。Mock 不能证明 ACL / 跨重启 / epoch。不要冻 10-004 / 12-005 / 03-012 / 13-004。
+**Mock / 消费方：** focused `FX-ITEM-10-039` + plugin **47/15**。13-004 只消费 lookup。Mock 不能证明 ACL / 跨重启 / epoch。不要冻 10-004 / 12-005 / 03-012 / 13-004。
 
 **版本：** `1`。第四 command / Host field / JS consume / 绑 10-004 pair 表 / process-private Grant 表为 breaking。本页产品 accepted 前不得把 47/15 写成 accepted。
 

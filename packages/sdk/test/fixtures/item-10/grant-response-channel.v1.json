@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-039",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-allow-channel",
+      "operation": "compute",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+        "pendingIssuanceRef": { "kind": "pending", "id": "pending-1", "revision": 1 },
+        "respondedPendingRevision": 1
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "pending-revision-not-one",
+      "operation": "compute",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+        "pendingIssuanceRef": { "kind": "pending", "id": "pending-1", "revision": 2 },
+        "respondedPendingRevision": 1
+      },
+      "expected": { "status": "error", "code": "GRANT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-callback",
+      "operation": "compute",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+        "pendingIssuanceRef": { "kind": "pending", "id": "pending-1", "revision": 1 },
+        "respondedPendingRevision": 1,
+        "callback": "https://example.invalid"
+      },
+      "expected": { "status": "error", "code": "GRANT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-receipt",
+      "operation": "compute",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+        "pendingIssuanceRef": { "kind": "pending", "id": "pending-1", "revision": 1 },
+        "respondedPendingRevision": 1,
+        "receipt": { "kind": "pending-response-receipt", "id": "receipt-1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "GRANT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-event",
+      "operation": "compute",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+        "pendingIssuanceRef": { "kind": "pending", "id": "pending-1", "revision": 1 },
+        "respondedPendingRevision": 1,
+        "event": { "kind": "pending-event" }
+      },
+      "expected": { "status": "error", "code": "GRANT_INPUT_INVALID" }
+    },
+    {
+      "id": "caller-digest-extra",
+      "operation": "compute",
+      "input": {
+        "schemaVersion": 1,
+        "ownerNamespaceDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sessionRef": { "kind": "session", "id": "session-1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 },
+        "pendingIssuanceRef": { "kind": "pending", "id": "pending-1", "revision": 1 },
+        "respondedPendingRevision": 1,
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "status": "error", "code": "GRANT_INPUT_INVALID" }
+    },
+    {
+      "id": "check-session-mismatch",
+      "operation": "check",
+      "input": {
+        "schemaVersion": 1,
+        "mutatedSessionId": "session-other"
+      },
+      "expected": { "status": "error", "code": "GRANT_MISMATCH" }
+    },
+    {
+      "id": "five-key-receipt-illegal",
+      "operation": "compute",
+      "input": {
+        "ref": { "kind": "pending-response-receipt", "id": "receipt-1", "revision": 1 },
+        "pendingRef": { "kind": "pending", "id": "pending-1", "revision": 1 },
+        "responseRevision": 1,
+        "outcome": "accepted",
+        "operationRef": { "kind": "operation", "id": "operation-1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "GRANT_INPUT_INVALID" }
+    }
+  ]
+}

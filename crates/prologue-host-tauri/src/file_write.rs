@@ -158,11 +158,12 @@ fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Valu
         .map_err(|_| FileWriteFault::new("FILE_POLICY_DENIED"))?;
     let fence_authority = fence_authority(state, transport_id)?;
     let checkpoint_authority = checkpoint_authority(state, transport_id)?;
-    let now_ms = state
+    let clock = state
         .clock
         .sample()
-        .map_err(|_| FileWriteFault::new("CLOCK_UNSAFE"))?
-        .monotonic_ms;
+        .map_err(|_| FileWriteFault::new("CLOCK_UNSAFE"))?;
+    let now_ms = clock.monotonic_ms;
+    let wall_ms = clock.wall_time_ms;
 
     let inspect = state
         .proposals
@@ -299,7 +300,13 @@ fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Valu
         )
         .map_err(|_| FileWriteFault::new("FILE_POLICY_DENIED"))?;
 
-    lookup_authorization_grant(&facts.grant_id, facts.grant_revision)?;
+    lookup_authorization_grant(
+        state,
+        &fence_authority,
+        &facts.grant_id,
+        facts.grant_revision,
+        wall_ms,
+    )?;
     lookup_secret_scan_allow(&facts.secret_id, facts.secret_revision)?;
     lookup_checkpoint_ready(&facts.checkpoint_id, facts.checkpoint_revision)?;
     let written = apply_held_text_atomically(
@@ -324,8 +331,22 @@ fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Valu
     Ok(commit_receipt(&written)?)
 }
 
-fn lookup_authorization_grant(_grant_id: &str, _revision: u32) -> Result<(), FileWriteFault> {
-    Err(FileWriteFault::new("FILE_POLICY_DENIED"))
+fn lookup_authorization_grant(
+    state: &HostState,
+    authority: &FenceAuthority,
+    grant_id: &str,
+    revision: u32,
+    now_wall_ms: u64,
+) -> Result<(), FileWriteFault> {
+    super::authorization_grant::lookup_for_file_write(
+        &state.store,
+        &authority.owner_digest,
+        &authority.host_instance_epoch,
+        grant_id,
+        revision,
+        now_wall_ms,
+    )
+    .map_err(|_| FileWriteFault::new("FILE_POLICY_DENIED"))
 }
 
 fn lookup_secret_scan_allow(_decision_id: &str, _revision: u32) -> Result<(), FileWriteFault> {

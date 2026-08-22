@@ -181,7 +181,7 @@ fn assert_held_fact(value: &Value) {
 
 #[test]
 fn accepted_command_count_is_forty_four() {
-    assert_eq!(COMMAND_NAMES.len(), 44);
+    assert_eq!(COMMAND_NAMES.len(), 47);
     assert!(!COMMAND_NAMES
         .iter()
         .any(|name| name.contains("patch_proposal")));

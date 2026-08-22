@@ -295,6 +295,12 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Explicit authorization-grant issue/inspect/revoke commands\n#### This permission set includes:\n\n- `allow-authorization-grant-issue-v1`\n- `allow-authorization-grant-inspect-v1`\n- `allow-authorization-grant-revoke-v1`",
+          "type": "string",
+          "const": "authorization-grant",
+          "markdownDescription": "Explicit authorization-grant issue/inspect/revoke commands\n#### This permission set includes:\n\n- `allow-authorization-grant-issue-v1`\n- `allow-authorization-grant-inspect-v1`\n- `allow-authorization-grant-revoke-v1`"
+        },
+        {
           "description": "Explicit authorized-root lifecycle commands\n#### This permission set includes:\n\n- `allow-root-inspect-v1`\n- `allow-root-reauthorize-v1`\n- `allow-root-request-v1`\n- `allow-root-revoke-v1`",
           "type": "string",
           "const": "authorized-root",
@@ -335,6 +341,42 @@
           "type": "string",
           "const": "deny-atomic-list-v1",
           "markdownDescription": "Denies the atomic_list_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the authorization_grant_inspect_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-authorization-grant-inspect-v1",
+          "markdownDescription": "Enables the authorization_grant_inspect_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the authorization_grant_inspect_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-authorization-grant-inspect-v1",
+          "markdownDescription": "Denies the authorization_grant_inspect_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the authorization_grant_issue_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-authorization-grant-issue-v1",
+          "markdownDescription": "Enables the authorization_grant_issue_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the authorization_grant_issue_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-authorization-grant-issue-v1",
+          "markdownDescription": "Denies the authorization_grant_issue_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the authorization_grant_revoke_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-authorization-grant-revoke-v1",
+          "markdownDescription": "Enables the authorization_grant_revoke_v1 command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the authorization_grant_revoke_v1 command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-authorization-grant-revoke-v1",
+          "markdownDescription": "Denies the authorization_grant_revoke_v1 command without any pre-configured scope."
         },
         {
           "description": "Enables the clock_sample_v1 command without any pre-configured scope.",

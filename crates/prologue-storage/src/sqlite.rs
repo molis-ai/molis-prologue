@@ -269,6 +269,44 @@ impl SqliteStore {
                     dispatch_fingerprint TEXT NOT NULL,
                     status TEXT NOT NULL,
                     PRIMARY KEY (owner_digest, runtime_instance, attempt_id, attempt_revision)
+                 );
+                 CREATE TABLE IF NOT EXISTS authorization_grants (
+                    owner_digest TEXT NOT NULL,
+                    grant_id TEXT NOT NULL,
+                    runtime_instance TEXT NOT NULL,
+                    host_instance_epoch TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    session_revision INTEGER NOT NULL,
+                    operation_id TEXT NOT NULL,
+                    operation_revision INTEGER NOT NULL,
+                    effect_id TEXT NOT NULL,
+                    effect_revision INTEGER NOT NULL,
+                    effect_class TEXT NOT NULL,
+                    capability_kind TEXT NOT NULL,
+                    capability_operation TEXT NOT NULL,
+                    implementation_kind TEXT NOT NULL,
+                    implementation_id TEXT NOT NULL,
+                    implementation_revision INTEGER NOT NULL,
+                    input_hash TEXT NOT NULL,
+                    permission_snapshot_hash TEXT NOT NULL,
+                    pending_id TEXT NOT NULL,
+                    pending_revision INTEGER NOT NULL,
+                    responded_pending_revision INTEGER NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    channel_proof_digest TEXT NOT NULL,
+                    nonce_digest TEXT NOT NULL,
+                    nonce_consumed INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    issue_idempotency_key TEXT NOT NULL,
+                    PRIMARY KEY (owner_digest, grant_id)
+                 );
+                 CREATE UNIQUE INDEX IF NOT EXISTS authorization_grants_issue_key
+                    ON authorization_grants (owner_digest, issue_idempotency_key);
+                 CREATE TABLE IF NOT EXISTS authorization_grant_revoke_keys (
+                    owner_digest TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    grant_id TEXT NOT NULL,
+                    PRIMARY KEY (owner_digest, idempotency_key)
                  );",
             )
             .map_err(|_| StorageError::Unavailable)?;
