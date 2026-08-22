@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-035",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "tread-legal-min",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "legal-absent-leaf",
+      "operation": "tread-legal-absent-leaf",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-kind",
+      "operation": "tread-missing-kind",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "extra-checkpoint-id",
+      "operation": "tread-extra-checkpoint-id",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "walk-five-keys",
+      "operation": "tread-walk-five",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "gate-ten-keys",
+      "operation": "tread-gate-ten",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "lace-four-keys",
+      "operation": "tread-lace-four",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "kind-directory",
+      "operation": "tread-kind-directory",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "relative-segments-dot",
+      "operation": "tread-relative-segments-dot",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "schema-version-string",
+      "operation": "tread-schema-string",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "root-revision-zero",
+      "operation": "tread-root-revision-zero",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    }
+  ]
+}

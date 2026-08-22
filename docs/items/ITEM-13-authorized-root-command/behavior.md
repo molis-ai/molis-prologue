@@ -47,6 +47,8 @@ ACT-004-TIE Host STAGE 八键 fact Domain：`validateStagedPatchFactV1` 只编�
 
 ACT-004-LACE Host STAGE 输入四键 Domain：`validateStagedPatchInputV1` 只编译 `{schemaVersion, proposalRef, snapshotRef, idempotencyKey}`。TIE 八键 / MARK 四键对本刀非法。不是 STAGE wrap，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。
 
+ACT-004-TREAD Host PATH 输入九键 Domain：`validateWritePathInputV1` 只编译 `{schemaVersion, rootRef, relativeSegments, targetFingerprint, leaseRef, mode, expectedCapabilityDigest, kind, idempotencyKey}`。`kind` 仅 `file|absent-leaf`。WALK 五键 / GATE 十键 / LACE 四键对本刀非法。不是 PATH wrap，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。
+
 
 
 ACT-004-GATE same-command lease 读触点：`capture_with_lease` 先 `assert_active` 再 `capture_from_path`。lease 失败则读盘=0。不是 `005-E`（有真实读）。零写。不得 atomic replace。不得把 13-004 / 12-005 整页标 ready。
@@ -62,7 +64,6 @@ ACT-005-PEAK Host `assert_head` 四键 Domain：`validateFileMutationQueueHeadFa
 ACT-005-MARK Host MATCH 输入四键 Domain：`validateFileMutationQueueMatchInputV1` 只编译 `{schemaVersion, queueRef, proposalRef, idempotencyKey}`。PEAK 四键 / LOOK 九键 / MATCH 六键输出对本刀非法。不是 MATCH Host wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
 
 ACT-005-DOCK Host MATCH 六键 fact Domain：`validateQueueProposalMatchFactV1` 只编译 `{schemaVersion, snapshotVersion, queueRef, proposalRef, baseFingerprint, status}`，`snapshotVersion="queue-proposal-match-v1"`，`status` 仅 `matched`。MARK 四键 / PEAK 四键对本刀非法。不是 MATCH wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
-
 
 
 ACT-004-PATH same-command Write 路径权威：`assert_write_path_with_lease` 先 `assert_active` 再 `assert_path(Write)`。`kind=file` 走 Existing；`kind=absent-leaf` 走 CreateLeaf 且不创建叶。lease 失败则 walk=0。只读 grant 失败。目标 bytes 不变。不是 `005-E`。不是 atomic replace。不是 GATE 读盘。不得把 13-004 / 12-005 整页标 ready。
