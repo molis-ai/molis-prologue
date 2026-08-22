@@ -6,8 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-18` / `ACT-ITEM-18-001` 切片 `18-001-JOIN` / `CTR-ITEM-18-043` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收结论 | 待执行 |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + INSTR 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateCharacterSnapshotJoinV1`。**不覆盖** digest / modelBinding / sandboxMode / persist / wrapping INSTR leftover-pin permissionProfileRef / wrapping PERM leftover-pin memoryPolicyRef / wrapping MPOL leftover-pin digest/modelBinding/sandboxMode / wrapping PROMPT leftover-pin memoryPolicyRef / leftover 钉 permissionProfileRef / 001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-INSTR` `done/accepted`。本刀必须调用 INSTR。不得把 `memoryPolicyRef` 喂给 INSTR。**禁止**调用 PERM / MPOL / PROMPT / STAMP / TIME / BIND / SNAP / kernel `validateExactRef` / `classifySandboxModeV1` |
@@ -165,10 +165,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 INSTR；抽出十二键，不整包喂；不 persist / digest / Date；不发明 `CHARACTER_JOIN_INVALID` / `CHARACTER_MPOL_INVALID` / `CHARACTER_PERM_INVALID` / `CHARACTER_SNAPSHOT_INVALID`；缺 memoryPolicyRef 不得退回 INSTR；不调用 PERM / MPOL / PROMPT / STAMP / kernel `validateExactRef` / `classifySandboxModeV1`；不钉 digest / modelBinding / sandboxMode / persist / permissionProfileRef；不 wrapping INSTR leftover-pin permissionProfileRef；不 wrapping PERM leftover-pin memoryPolicyRef；不 wrapping MPOL leftover-pin digest/modelBinding/sandboxMode；不 wrapping PROMPT leftover-pin memoryPolicyRef；不 dual-required；不重冻 PERM；不重冻 MPOL
-- [ ] legal-min 合法；extra perm/hash/root/persist；missing-mpol / missing-instr / wrong-kind 为 `CHARACTER_INPUT_INVALID`
-- [ ] 不改 INSTR / PERM / MPOL / PROMPT 产品；18-001 / 18-003 / 18-008 / 20-001 / 22-001-A / 21-001-A / 28-001 / 31-001 / 29-001 / 16-001 / 15-001 / 17-001 / 19-001 / 23-001-A / 10-005 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 INSTR；抽出十二键，不整包喂；不 persist / digest / Date；不发明 `CHARACTER_JOIN_INVALID` / `CHARACTER_MPOL_INVALID` / `CHARACTER_PERM_INVALID` / `CHARACTER_SNAPSHOT_INVALID`；缺 memoryPolicyRef 不得退回 INSTR；不调用 PERM / MPOL / PROMPT / STAMP / kernel `validateExactRef` / `classifySandboxModeV1`；不钉 digest / modelBinding / sandboxMode / persist / permissionProfileRef；不 wrapping INSTR leftover-pin permissionProfileRef；不 wrapping PERM leftover-pin memoryPolicyRef；不 wrapping MPOL leftover-pin digest/modelBinding/sandboxMode；不 wrapping PROMPT leftover-pin memoryPolicyRef；不 dual-required；不重冻 PERM；不重冻 MPOL
+- [x] legal-min 合法；extra perm/hash/root/persist；missing-mpol / missing-instr / wrong-kind 为 `CHARACTER_INPUT_INVALID`
+- [x] 不改 INSTR / PERM / MPOL / PROMPT 产品；18-001 / 18-003 / 18-008 / 20-001 / 22-001-A / 21-001-A / 28-001 / 31-001 / 29-001 / 16-001 / 15-001 / 17-001 / 19-001 / 23-001-A / 10-005 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -176,7 +176,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 本刀设计关闭不写产品、不 commit、不改 roadmap。
