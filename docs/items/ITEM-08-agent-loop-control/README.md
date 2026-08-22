@@ -29,7 +29,7 @@
 | 7A | [WO-ITEM-08-007-A](./work-orders/WO-ITEM-08-007-A.md) | `ready` | `done` |
 | 7B | [WO-ITEM-08-007-B](./work-orders/WO-ITEM-08-007-B.md) | `ready` | `done` |
 | 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `ready` | `done` |
-| 9 | [WO-ITEM-08-009](./work-orders/WO-ITEM-08-009.md) | `incomplete` | `blocked` |
+| 9 | [WO-ITEM-08-009](./work-orders/WO-ITEM-08-009.md) | `ready` | `ready` |
 | 9A | [WO-ITEM-08-009-A](./work-orders/WO-ITEM-08-009-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-08-009-B](./work-orders/WO-ITEM-08-009-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-08-009-C](./work-orders/WO-ITEM-08-009-C.md) | `ready` | `done` |
@@ -70,7 +70,9 @@ WO-ITEM-08-005 leftover 现为 `ready / done`：同一 `controlAgentRunV1` persi
 
 `WO-ITEM-08-009-B` 已 `ready / done`：Application `persistAgentSteerV1`（第二 Atomic kind CAS）。focused 17/17，009-A 回归 11/11，002 回归 16/16，`ARCHITECTURE_VALID`。replay 原样交出 lastCommand.receipt。不读 Run state。不 loop。fixture `FX-ITEM-08-015`。不得把 009 / 004 整页标 ready。
 
-`WO-ITEM-08-009-C` 已 `ready / done / accepted`：Application `getAgentSteerV1`（exact runRef → 009-B queue）。focused 6/6，009-B 回归 17/17，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-019`。不得把 009 / 004 整页或 loop 标 ready。
+`WO-ITEM-08-009-C` 已 `ready / done / accepted`：Application `getAgentSteerV1`（exact runRef → 009-B queue）。focused 6/6，009-B 回归 17/17，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-019`。
+
+WO-ITEM-08-009 leftover 现为 `ready / ready`：`consumeAgentSteerAtBoundaryV1` 读 002 Run 派生 facts 再调用 shipped persist consume。fixture `FX-ITEM-08-026` / `CTR-ITEM-08-028`。禁止 `009-D`。不得占用 `FX-ITEM-08-002`。不得把 12-005 / 04-011 整页标 ready。这不是 public steer。
 
 `WO-ITEM-08-010-A` 已 `ready / done / accepted`：纯 Domain `transitionVerificationV1`（on/off skip/pass/fail/repair/budget）。focused 11/11，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-08-013`。不得把 010 整页或 004 标 ready。
 

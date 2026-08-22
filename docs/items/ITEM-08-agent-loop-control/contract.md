@@ -216,6 +216,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-025`。005-A `FX-ITEM-08-009` 回归。不得占用 `FX-ITEM-08-002`。
 - **版本：** `1`。public retry / loop / `005-B` / 006 ledger 进入本切片为 breaking。
 
+### CTR-ITEM-08-028 Steer consume at Run boundary（009 leftover）
+
+`WO-ITEM-08-009` 剩余唯一产品：Application `consumeAgentSteerAtBoundaryV1`。读 002 Run 派生 `{ runState, turnState }`，必须调用 shipped `persistAgentSteerV1` consume。009-B 仍不自己读 Run。禁止 `009-D`、public `steer()`。
+
+- **Surface：** `packages/sdk/src/agent/application/consume-agent-steer.ts#consumeAgentSteerAtBoundaryV1`。无 public export。
+- **输入 / 输出：** closed `{ store, owner, runRef, idempotencyKey }` → persist consume 结果。
+- **稳定错误：** `STEER_INPUT_INVALID`、`RUN_NOT_RUNNING`、`TURN_NOT_ACTIVE`、`STEER_QUEUE_EMPTY`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`。`origin` / `path` / `fetch` / `message` / `text` / `prompt` extra 非法。
+- **Mock / 消费方：** focused `FX-ITEM-08-026`。009-B 回归。不得占用 `FX-ITEM-08-002`。
+- **版本：** `1`。public steer / model Host / `009-D` 进入本切片为 breaking。
+
 ### CTR-ITEM-08-011 Budget domain（006-A）
 
 `WO-ITEM-08-006-A` 已验收 `transitionAgentBudgetV1` 的 reserve/commit/release Domain。不实现 persist、loop 或 03-017 public。
