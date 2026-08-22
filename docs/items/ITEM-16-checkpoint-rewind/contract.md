@@ -338,6 +338,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-032`。不要冻 16-001 / 13-004。
 - **版本：** `1`。SHOT wrap / CAPTURE / persist / 16-003 / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-038 Host CAPTURE 输入七键 Domain（001-DRAW）
+
+`WO-ITEM-16-001-DRAW` 已验收 Domain `validateCheckpointCaptureInputV1`：闭集七键 CAPTURE 输入信封。不是 CAPTURE wrap。不是 SHOT wrap。不是 leftover 钉 `state`。不要冻 16-001 整页。13-004 不得把本刀当 `checkpointRef` ready。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/capture-input.ts#validateCheckpointCaptureInputV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, checkpointId, rootRef, pathRef, relativeSegments, targetFingerprint, idempotencyKey}` → frozen 同七键或 `CHECKPOINT_INPUT_INVALID`。`rootRef`/`pathRef` 为 owner_part + revision `1..2147483647`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-033`。不要冻 16-001 / 13-004。
+- **版本：** `1`。CAPTURE wrap / SHOT wrap / leftover 钉 `state` / 16-003 / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
