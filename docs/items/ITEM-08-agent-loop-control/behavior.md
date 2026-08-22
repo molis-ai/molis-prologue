@@ -19,7 +19,9 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 **WO-002 start 切片。** BEH-001/006/007 在本切片只证明 start-creation：committed receipt → 恰好一个 prepared Run + turn-1；同 key 同 input replay 原 handle；异 input `IDEMPOTENCY_CONFLICT`；start-commit / response-loss 后显式 retry 可恢复且不自动第二 commit。不证明 model final text、Provider dispatch=1、continue/control 幂等或 loop/tool/terminal crash fence（归 003/004/008）。activate-turn、lease 调用次数必须为 0。002 `startAgentRunV1` 仍不写 current；011 attach 是另一入口、同一 CAS。
 
-`WO-ITEM-08-005-A` 已验收 stop/pause/resume persist。retry / loop 仍归 005/004 整页。
+`WO-ITEM-08-005-A` 已验收 stop/pause/resume persist。
+
+`WO-ITEM-08-005` leftover 额外证明：`kind:"retry"` 在 failed + 三枚 001 safety facts 全 true 时 persist 新 prepared Turn；缺 fact / `retryEligible===false` → `RETRY_NOT_SAFE` 且 commit=0；`reconciliation-required` → `RETRY_RECONCILIATION_REQUIRED`。public retry / loop 仍 out of scope。
 
 `WO-ITEM-08-006-A` 已验收 Domain reserve/commit/release。persist / loop / 03-017 仍归 006/004/017。
 

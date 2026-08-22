@@ -19,7 +19,7 @@
 | 3 | [WO-ITEM-08-003](./work-orders/WO-ITEM-08-003.md) | `ready` | `done` |
 | 4 | [WO-ITEM-08-004](./work-orders/WO-ITEM-08-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-08-004-A](./work-orders/WO-ITEM-08-004-A.md) | `ready` | `done` |
-| 5 | [WO-ITEM-08-005](./work-orders/WO-ITEM-08-005.md) | `incomplete` | `blocked` |
+| 5 | [WO-ITEM-08-005](./work-orders/WO-ITEM-08-005.md) | `ready` | `ready` |
 | 5A | [WO-ITEM-08-005-A](./work-orders/WO-ITEM-08-005-A.md) | `ready` | `done` |
 | 6 | [WO-ITEM-08-006](./work-orders/WO-ITEM-08-006.md) | `incomplete` | `blocked` |
 | 6A | [WO-ITEM-08-006-A](./work-orders/WO-ITEM-08-006-A.md) | `ready` | `done` |
@@ -52,7 +52,9 @@ WO-ITEM-08-003 已 `ready / done / accepted`：`continueAgentRunV1` 消费 001 `
 
 WO-ITEM-08-004 leftover 现为 `ready / done`：Application `activateAgentTurnV1`。002 同行 + 011 `currentBinding` → 001 `activate-turn` → 同 codec CAS。缺 sibling → `PERMISSION_CURRENT_NOT_FOUND`。focused 11/11，001 回归 50/50，011 回归 22/22，002/003/005-A 回归 45/45，isolated tsc 0，`ARCHITECTURE_VALID`。不覆盖 CTR-006 / model / broker / 14 dispatch。fixture `FX-ITEM-08-023` / `CTR-ITEM-08-025`。禁止 `004-B`。不得把 12-005 / 14-004 / 05-007 整页标 ready。这不是完整 loop orchestrator。
 
-`WO-ITEM-08-005-A` 已 `ready / done / accepted`：`controlAgentRunV1` 读 002 同行 → 001 `transitionAgentV1` → 同 codec CAS。只 persist `stop` / `pause` / `resume`。focused 8/8，001/002/003 回归 87/87，allowlist tsc 0。review Blocker/P1=`0/0`。retry / loop / public=0。fixture `FX-ITEM-08-009`。不得把 005 整页或 004 标 ready。
+`WO-ITEM-08-005-A` 已 `ready / done / accepted`：`controlAgentRunV1` 读 002 同行 → 001 `transitionAgentV1` → 同 codec CAS。只 persist `stop` / `pause` / `resume`。focused 8/8，001/002/003 回归 87/87，allowlist tsc 0。review Blocker/P1=`0/0`。retry / loop / public=0。fixture `FX-ITEM-08-009`。
+
+WO-ITEM-08-005 leftover 现为 `ready / ready`：同一 `controlAgentRunV1` persist 001 `kind:"retry"`。duck-type 三枚 001 facts；`RETRY_NOT_SAFE` / `RETRY_RECONCILIATION_REQUIRED` 原样。fixture `FX-ITEM-08-025` / `CTR-ITEM-08-027`。禁止 `005-B`。不得占用 `FX-ITEM-08-002`。不得把 12-005 / 04-011 / 16-001 整页标 ready。这不是 public retry，也不是 loop。
 
 `WO-ITEM-08-006-A` 已 `ready / done / accepted`：纯 Domain `transitionAgentBudgetV1`（reserve/commit/release）。focused 10/10，001 回归 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。unknown 吃满 reservation 且 `accounting=uncertain`。fixture `FX-ITEM-08-010`。不得把 006 整页或 004 标 ready。
 

@@ -204,7 +204,17 @@ continueAgentRunV1(input: unknown): Promise<
 - **输入 / 输出：** closed command → frozen control receipt。委托 001 `transitionAgentV1` + 002 codec。
 - **稳定错误：** `AGENT_INPUT_INVALID`；其余保持 001。
 - **Mock / 消费方：** focused `FX-ITEM-08-009`。后继 005 retry。
-- **版本：** `1`。retry/loop 进入本切片为 breaking。
+- **版本：** `1`。retry persist 归 CTR-ITEM-08-027；loop / public 进入本切片为 breaking。
+
+### CTR-ITEM-08-027 Retry persist（005 leftover）
+
+`WO-ITEM-08-005` 剩余唯一产品：扩展已验收 `controlAgentRunV1`，persist 001 `kind:"retry"`。005-A stop/pause/resume 保持。禁止 `005-B`、public facade、`narrowerOverrides`。
+
+- **Surface：** `packages/sdk/src/agent/application/control-agent.ts#controlAgentRunV1`。无 public export。
+- **输入 / 输出：** retry 时 closed `{ store, clock, owner, command:{ kind:"retry", runRef, idempotencyKey, failedTurnRef, turnId, reasonCode? }, facts:{ retryable, allEffectsKnownTerminal, budgetReservable } }` → `{ status:"applied", receipt:{ previousState, state, runRevision } }`。成功 `state:"prepared"`。stop/pause/resume 无 `facts` 仍合法。
+- **稳定错误：** `AGENT_INPUT_INVALID`、`INVALID_RUN_TRANSITION`、`RETRY_NOT_SAFE`、`RETRY_RECONCILIATION_REQUIRED`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`。`origin` / `path` / `fetch` / `execute` / `narrowerOverrides` extra 非法。
+- **Mock / 消费方：** focused `FX-ITEM-08-025`。005-A `FX-ITEM-08-009` 回归。不得占用 `FX-ITEM-08-002`。
+- **版本：** `1`。public retry / loop / `005-B` / 006 ledger 进入本切片为 breaking。
 
 ### CTR-ITEM-08-011 Budget domain（006-A）
 

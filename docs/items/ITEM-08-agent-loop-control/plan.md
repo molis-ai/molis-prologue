@@ -75,6 +75,7 @@ Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM
 | FX-ITEM-08-022 | `packages/sdk/test/fixtures/item-08/permission-current.v1.json` | 011：attach 同 CAS；get 失败 fail-closed；replace winner/loser；inspect 四键；continue round-trip；response-loss replay；in-process restart inspect |
 | FX-ITEM-08-023 | `packages/sdk/test/fixtures/item-08/activate-agent-turn.v1.json` | 004 leftover：prepared+binding → running lease；缺 currentBinding 拒绝；relationRevision 不推进；零 model/Tool |
 | FX-ITEM-08-024 | `packages/sdk/test/fixtures/item-08/scripted-agent-turn.v1.json` | 008 leftover：scripted complete → terminal/wait-input/reconcile；14 invoke=0；不得占用 FX-002 |
+| FX-ITEM-08-025 | `packages/sdk/test/fixtures/item-08/retry-agent.v1.json` | 005 leftover：retry persist 001 applyRetry；RETRY_NOT_SAFE 零写；不得占用 FX-002 |
 
 全部 hand-authored/generated、无真实 prompt/secret/path，schema `item-08-fixture/1`；oracle 更新必须说明 Contract version 影响。
 
