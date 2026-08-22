@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-053",
+  "positiveCases": [
+    { "caseId": "NET-POS-openai-planted-public", "family": "route", "schedule": ["prepare", "execute"], "expected": { "status": "dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-POS-anthropic-planted-public", "family": "route", "schedule": ["prepare", "execute"], "expected": { "status": "dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-POS-same-fingerprint-replay-zero-second", "family": "concurrency", "schedule": ["prepare", "execute", "execute"], "expected": { "status": "dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-POS-header-names-no-auth-value", "family": "route", "schedule": ["prepare", "execute"], "expected": { "status": "dispatched", "secondRequestCount": 0 } }
+  ],
+  "negativeCases": [
+    { "caseId": "NET-NEG-eight-key-invalid", "family": "route", "schedule": ["execute"], "expected": { "status": "error", "secondRequestCount": 0 } },
+    { "caseId": "NET-NEG-lease-missing", "family": "policy", "schedule": ["prepare", "execute"], "expected": { "status": "known_not_dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-NEG-policy-missing", "family": "policy", "schedule": ["prepare", "execute"], "expected": { "status": "known_not_dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-NEG-fence-missing", "family": "policy", "schedule": ["prepare", "execute"], "expected": { "status": "known_not_dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-NEG-empty-dns", "family": "dns", "schedule": ["prepare", "execute"], "expected": { "status": "known_not_dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-NEG-loopback-planted", "family": "dns", "schedule": ["prepare", "execute"], "expected": { "status": "known_not_dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-NEG-mixed-public-private", "family": "dns", "schedule": ["prepare", "execute"], "expected": { "status": "known_not_dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-NEG-body-digest-mismatch", "family": "route", "schedule": ["execute"], "expected": { "status": "error", "secondRequestCount": 0 } },
+    { "caseId": "NET-NEG-extra-authorization-header", "family": "route", "schedule": ["execute"], "expected": { "status": "error", "secondRequestCount": 0 } },
+    { "caseId": "NET-NEG-compatible-route", "family": "route", "schedule": ["execute"], "expected": { "status": "error", "secondRequestCount": 0 } }
+  ],
+  "recoveryCases": [
+    { "caseId": "NET-REC-assert-fail-zero-write", "family": "policy", "schedule": ["prepare", "execute"], "expected": { "status": "known_not_dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-REC-cancel-before-write", "family": "timeout", "schedule": ["prepare", "cancel"], "expected": { "status": "known_not_dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-REC-cancel-after-frame-inspect-wins", "family": "crash", "schedule": ["prepare", "execute", "cancel", "inspect"], "expected": { "status": "dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-REC-channel-end-without-response-end", "family": "stream", "schedule": ["prepare", "execute"], "expected": { "status": "unknown", "secondRequestCount": 0 } },
+    { "caseId": "NET-REC-late-frame-ignored", "family": "stream", "schedule": ["prepare", "execute"], "expected": { "status": "dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-REC-restart-after-promote-unknown", "family": "crash", "schedule": ["prepare", "execute", "restart", "inspect"], "expected": { "status": "unknown", "secondRequestCount": 0 } }
+  ],
+  "concurrencyCases": [
+    { "caseId": "NET-CON-two-execute-one-winner", "family": "concurrency", "schedule": ["prepare", "execute", "execute"], "expected": { "status": "dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-CON-idle-vs-frame", "family": "timeout", "schedule": ["prepare", "execute"], "expected": { "status": "dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-CON-cancel-vs-terminal-inspect", "family": "concurrency", "schedule": ["prepare", "execute", "cancel", "inspect"], "expected": { "status": "dispatched", "secondRequestCount": 0 } },
+    { "caseId": "NET-CON-outstanding-unsent-at-most-one", "family": "stream", "schedule": ["prepare", "execute"], "expected": { "status": "dispatched", "secondRequestCount": 0 } }
+  ]
+}

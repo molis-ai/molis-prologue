@@ -242,6 +242,18 @@ function makeWireEnvelope(payload: unknown): Readonly<{ schemaVersion: 1; payloa
   return Object.freeze({ schemaVersion: WIRE_SCHEMA_VERSION, payload });
 }
 
+function makeExecuteEnvelope(payload: unknown): Readonly<{
+  schemaVersion: 1;
+  payload: unknown;
+  frames: Readonly<{ kind: "frames" }>;
+}> {
+  return Object.freeze({
+    schemaVersion: WIRE_SCHEMA_VERSION,
+    payload,
+    frames: Object.freeze({ kind: "frames" as const }),
+  });
+}
+
 function parseWireError(input: unknown): RuntimeHostError {
   const optional = readWireErrorOptional(input);
   if (!optional || !isRuntimeCode(optional.code) || !matchesErrorPolicy(optional.code, optional.retry, optional.recovery)) {
@@ -500,7 +512,7 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     hostSandboxCapabilities: async (payload) => decodeHostSandboxTransport(transport.hostSandboxCapabilities(makeWireEnvelope(payload)), "capabilities"),
     hostSandboxRevoke: async (payload) => decodeHostSandboxTransport(transport.hostSandboxRevoke(makeWireEnvelope(payload)), "revoke"),
     modelNetworkCancel: async (payload) => decodeModelNetworkTransport(transport.modelNetworkCancel(makeWireEnvelope(payload)), "cancel"),
-    modelNetworkExecute: async (payload) => decodeModelNetworkTransport(transport.modelNetworkExecute(makeWireEnvelope(payload)), "execute"),
+    modelNetworkExecute: async (payload) => decodeModelNetworkTransport(transport.modelNetworkExecute(makeExecuteEnvelope(payload)), "execute"),
     modelNetworkInspect: async (payload) => decodeModelNetworkTransport(transport.modelNetworkInspect(makeWireEnvelope(payload)), "inspect"),
     modelNetworkPrepare: async (payload) => decodeModelNetworkTransport(transport.modelNetworkPrepare(makeWireEnvelope(payload)), "prepare"),
   });
@@ -638,7 +650,25 @@ async function invokeModelNetworkCancel(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(MODEL_NETWORK_CANCEL_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
 async function invokeModelNetworkExecute(payload: unknown): Promise<unknown> {
-  try { return await (await tauriInvoke())(MODEL_NETWORK_EXECUTE_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
+  try {
+    const core: unknown = await import("@tauri-apps/api/core");
+    const channelCtor = typeof core === "object" && core !== null && "Channel" in core
+      ? (core as { Channel?: unknown }).Channel
+      : undefined;
+    const frames = typeof channelCtor === "function"
+      ? new (channelCtor as new () => unknown)()
+      : Object.freeze({ kind: "frames" as const });
+    const envelope = typeof payload === "object" && payload !== null ? payload : {};
+    const schemaVersion = Object.getOwnPropertyDescriptor(envelope, "schemaVersion")?.value;
+    const inner = Object.getOwnPropertyDescriptor(envelope, "payload")?.value;
+    return await (await tauriInvoke())(MODEL_NETWORK_EXECUTE_COMMAND, Object.freeze({
+      schemaVersion: schemaVersion === 1 ? 1 : WIRE_SCHEMA_VERSION,
+      payload: inner ?? payload,
+      frames,
+    }));
+  } catch {
+    throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE");
+  }
 }
 async function invokeModelNetworkInspect(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(MODEL_NETWORK_INSPECT_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }

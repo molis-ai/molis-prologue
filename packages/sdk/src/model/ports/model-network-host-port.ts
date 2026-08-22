@@ -18,9 +18,15 @@ export type ModelNetworkPreparationSnapshotV1 = Readonly<{
   readonly receiptDigest: `sha256:${string}`;
 }>;
 
+export type ModelNetworkOpenResultV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly status: "known_not_dispatched" | "dispatched" | "unknown";
+  readonly dispatchReceiptRef?: ExactRef<"model-network-dispatch">;
+}>;
+
 export interface ModelNetworkHostPort {
   prepare(input: unknown): Promise<ModelNetworkPreparationSnapshotV1>;
-  execute(input: unknown): Promise<never>;
+  execute(input: unknown): Promise<ModelNetworkOpenResultV1>;
   inspect(input: unknown): Promise<ModelNetworkPreparationSnapshotV1>;
   cancel(input: unknown): Promise<ModelNetworkPreparationSnapshotV1>;
 }

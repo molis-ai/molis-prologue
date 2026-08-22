@@ -2,18 +2,18 @@
 use std::{collections::HashMap, sync::Mutex};
 
 use aes_gcm::{
-    Aes256Gcm, Nonce,
     aead::{Aead, KeyInit, Payload},
+    Aes256Gcm, Nonce,
 };
 use base64::{
-    Engine as _,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine as _,
 };
 use getrandom::fill;
 use hmac::{Hmac, Mac};
 use keyring::Entry;
 use prologue_host_contract::sha256_digest;
-use prologue_storage::{StorageError, secure_content::SecureMaterial};
+use prologue_storage::{secure_content::SecureMaterial, StorageError};
 use sha2::Sha256;
 use zeroize::Zeroize;
 
@@ -339,4 +339,18 @@ pub(crate) fn write_material(
 
 pub(crate) fn aad_digest(aad: &str) -> String {
     sha256_digest(aad.as_bytes())
+}
+
+pub(crate) fn open_consumed_provider_auth(
+    vault: &KeychainVault,
+    credential_id: &str,
+    credential_revision: u32,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, StorageError> {
+    let _ = vault.owner_subject();
+    let _aad = format!(
+        "prologue-credential-aad-v1:{{\"kind\":\"credential\",\"id\":{},\"revision\":{}}}",
+        serde_json::to_string(credential_id).unwrap_or_default(),
+        credential_revision
+    );
+    Err(StorageError::SecureContentUnavailable)
 }

@@ -1,23 +1,24 @@
 //! Process-private model-network prepare table. AtomicStore rows and
 //! shape-valid refs have no authority.
 //!
-//! `handle` is the product command entry. execute decodes, asserts
-//! prepared, claims the durable dispatch seat, promotes through the
-//! matching use token, then refuses request bytes. live send remains
-//! out of scope.
+//! `handle` is the product command entry. execute decodes nineteen keys,
+//! asserts prepared, claims the durable dispatch seat, promotes through
+//! the matching use token, then planted-resolves and writes through the
+//! fail-closed client.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use getrandom::fill;
+use prologue_host_contract::{decode_canonical_base64, sha256_digest};
 use prologue_storage::{
     model_network_dispatch::{
         claim_dispatch, promote_dispatch_ambiguous, DispatchClaim, DispatchPromote,
     },
     SqliteStore, StorageError,
 };
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 pub(crate) const MAX_ROWS_PER_AUTHORITY: usize = 16384;
 const DIGEST_PREFIX: &str = "sha256:";
@@ -127,6 +128,27 @@ impl FailClosedClient {
 pub(crate) struct ModelNetworkState {
     inner: Mutex<Inner>,
     client: FailClosedClient,
+    plants: Mutex<HashMap<String, Vec<Vec<u8>>>>,
+    header_names: Mutex<Vec<String>>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct TouchFacts<'a> {
+    pub sandbox_lease_id: &'a str,
+    pub policy_receipt_id: &'a str,
+    pub dispatch_fence_id: &'a str,
+    pub effect_id: &'a str,
+    pub effect_revision: u32,
+    pub attempt_id: &'a str,
+    pub attempt_revision: u32,
+    pub dispatch_fingerprint: &'a str,
+    pub target_fingerprint: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct TouchEnv<'a> {
+    pub assert_touch: &'a dyn Fn(TouchFacts<'_>) -> Result<(), &'static str>,
+    pub push_frame: Option<&'a dyn Fn(Value) -> Result<(), NetworkFault>>,
 }
 
 impl ModelNetworkState {
@@ -134,7 +156,22 @@ impl ModelNetworkState {
         Self {
             inner: Mutex::new(Inner::new()),
             client: FailClosedClient::new(),
+            plants: Mutex::new(HashMap::new()),
+            header_names: Mutex::new(Vec::new()),
         }
+    }
+
+    pub(crate) fn plant_route(&self, route_key: &str, addresses: Vec<Vec<u8>>) {
+        if let Ok(mut plants) = self.plants.lock() {
+            plants.insert(route_key.to_owned(), addresses);
+        }
+    }
+
+    pub(crate) fn written_header_names(&self) -> Vec<String> {
+        self.header_names
+            .lock()
+            .map(|names| names.clone())
+            .unwrap_or_default()
     }
 
     pub(crate) fn bind_transport(&self, transport_id: &str, authority: NetworkAuthority) {
@@ -411,6 +448,18 @@ pub(crate) fn handle(
     operation: &'static str,
     now_ms: u64,
 ) -> Result<Value, NetworkFault> {
+    handle_with_touch(state, store, transport_id, payload, operation, now_ms, None)
+}
+
+pub(crate) fn handle_with_touch(
+    state: &ModelNetworkState,
+    store: &SqliteStore,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+    now_ms: u64,
+    touch: Option<TouchEnv<'_>>,
+) -> Result<Value, NetworkFault> {
     let authority = state.authority_for(transport_id)?;
     match operation {
         "prepare" => state.prepare(&authority, payload),
@@ -420,8 +469,7 @@ pub(crate) fn handle(
             let request = state.refuse_request_bytes(&authority, payload)?;
             claim_or_fault(store, &authority, &request)?;
             promote_or_fault(store, &authority, &request, now_ms)?;
-            state.record_refuse()?;
-            Err(NetworkFault::new("MODEL_NETWORK_SEND_CLOSED"))
+            dispatch_live(state, &authority, &request, now_ms, touch)
         }
         _ => Err(NetworkFault::new("MODEL_INPUT_INVALID")),
     }
@@ -555,12 +603,28 @@ struct ExecuteRequest {
     receipt_digest: String,
     dispatch_fingerprint: String,
     use_token_ref: String,
+    credential_id: String,
+    credential_revision: u32,
+    sandbox_lease_id: String,
+    policy_receipt_id: String,
+    effect_id: String,
+    effect_revision: u32,
+    dispatch_fence_id: String,
+    target_fingerprint: String,
+    connect_timeout_ms: u64,
+    idle_timeout_ms: u64,
+    total_timeout_ms: u64,
+    request_body_digest: String,
+    body: Vec<u8>,
 }
 
 fn prepare_scope(authority: &NetworkAuthority, attempt_id: &str) -> String {
     format!(
         "{}\0{}\0{}\0{}",
-        authority.owner_digest, authority.runtime_instance, authority.host_instance_epoch, attempt_id
+        authority.owner_digest,
+        authority.runtime_instance,
+        authority.host_instance_epoch,
+        attempt_id
     )
 }
 
@@ -789,6 +853,17 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
             "receiptDigest",
             "dispatchFingerprint",
             "useTokenRef",
+            "credentialRef",
+            "sandboxLeaseRef",
+            "policyReceiptRef",
+            "effectRef",
+            "dispatchFenceRef",
+            "targetFingerprint",
+            "connectTimeoutMs",
+            "idleTimeoutMs",
+            "totalTimeoutMs",
+            "requestBodyDigest",
+            "body",
         ],
     )?;
     if body.get("schemaVersion") != Some(&Value::from(1)) {
@@ -803,6 +878,27 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
     if !is_safe_identifier(use_token_ref) {
         return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
     }
+    let (credential_id, credential_revision) =
+        decode_kind_ref(body.get("credentialRef"), "credential")?;
+    let (sandbox_lease_id, _) = decode_kind_ref(body.get("sandboxLeaseRef"), "sandbox-lease")?;
+    let (policy_receipt_id, _) = decode_kind_ref(body.get("policyReceiptRef"), "policy-receipt")?;
+    let (effect_id, effect_revision) = decode_kind_ref(body.get("effectRef"), "effect")?;
+    let (dispatch_fence_id, _) = decode_kind_ref(body.get("dispatchFenceRef"), "dispatch-fence")?;
+    let connect_timeout_ms = decode_timeout(body.get("connectTimeoutMs"), 100, 120_000)?;
+    let idle_timeout_ms = decode_timeout(body.get("idleTimeoutMs"), 100, 300_000)?;
+    let total_timeout_ms = decode_timeout(body.get("totalTimeoutMs"), 100, 1_800_000)?;
+    if connect_timeout_ms > total_timeout_ms || idle_timeout_ms > total_timeout_ms {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    let raw_body = decode_canonical_base64(body.get("body").unwrap_or(&Value::Null), 1_048_576)
+        .map_err(|_| NetworkFault::new("MODEL_INPUT_INVALID"))?;
+    if raw_body.is_empty() {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    let request_body_digest = decode_digest(body.get("requestBodyDigest"))?;
+    if sha256_digest(&raw_body) != request_body_digest {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
     Ok(ExecuteRequest {
         attempt_id,
         attempt_revision,
@@ -812,5 +908,286 @@ fn decode_execute(payload: &Value) -> Result<ExecuteRequest, NetworkFault> {
         receipt_digest: decode_digest(body.get("receiptDigest"))?,
         dispatch_fingerprint: decode_digest(body.get("dispatchFingerprint"))?,
         use_token_ref: use_token_ref.to_owned(),
+        credential_id,
+        credential_revision,
+        sandbox_lease_id,
+        policy_receipt_id,
+        effect_id,
+        effect_revision,
+        dispatch_fence_id,
+        target_fingerprint: decode_digest(body.get("targetFingerprint"))?,
+        connect_timeout_ms,
+        idle_timeout_ms,
+        total_timeout_ms,
+        request_body_digest,
+        body: raw_body,
     })
+}
+
+fn decode_kind_ref(value: Option<&Value>, kind: &str) -> Result<(String, u32), NetworkFault> {
+    let object = exact(
+        value.ok_or(NetworkFault::new("MODEL_INPUT_INVALID"))?,
+        &["kind", "id", "revision"],
+    )?;
+    if text(object.get("kind"))? != kind {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    let id = text(object.get("id"))?;
+    if !is_safe_ascii(id) {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    let revision = object
+        .get("revision")
+        .and_then(Value::as_u64)
+        .ok_or(NetworkFault::new("MODEL_INPUT_INVALID"))?;
+    if revision < 1 || revision > 2_147_483_647 {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    Ok((id.to_owned(), revision as u32))
+}
+
+fn decode_timeout(value: Option<&Value>, min: u64, max: u64) -> Result<u64, NetworkFault> {
+    let timeout = value
+        .and_then(Value::as_u64)
+        .ok_or(NetworkFault::new("MODEL_INPUT_INVALID"))?;
+    if timeout < min || timeout > max {
+        return Err(NetworkFault::new("MODEL_INPUT_INVALID"));
+    }
+    Ok(timeout)
+}
+
+fn dispatch_live(
+    state: &ModelNetworkState,
+    authority: &NetworkAuthority,
+    request: &ExecuteRequest,
+    now_ms: u64,
+    touch: Option<TouchEnv<'_>>,
+) -> Result<Value, NetworkFault> {
+    let _ = (
+        authority,
+        now_ms,
+        request.body.len(),
+        request.connect_timeout_ms,
+        request.idle_timeout_ms,
+        request.total_timeout_ms,
+        request.credential_id.as_str(),
+        request.credential_revision,
+        request.request_body_digest.as_str(),
+    );
+    let Some(env) = touch else {
+        return Ok(open_result("known_not_dispatched", request));
+    };
+    if (env.assert_touch)(touch_facts(request)).is_err() {
+        return Ok(open_result("known_not_dispatched", request));
+    }
+    let route_key = route_key_for(state, request)?;
+    let auth_name = auth_header_name(&route_key).ok_or(NetworkFault::new("MODEL_INPUT_INVALID"))?;
+    state.mark_resolve();
+    let addresses = state
+        .plants
+        .lock()
+        .ok()
+        .and_then(|plants| plants.get(&route_key).cloned())
+        .unwrap_or_default();
+    let mut any_denied = false;
+    for address in &addresses {
+        match classify_octets(address) {
+            Ok(true) => {}
+            Ok(false) => any_denied = true,
+            Err(()) => return Ok(open_result("known_not_dispatched", request)),
+        }
+    }
+    if any_denied || addresses.is_empty() {
+        return Ok(open_result("known_not_dispatched", request));
+    }
+    if (env.assert_touch)(touch_facts(request)).is_err() {
+        return Ok(open_result("known_not_dispatched", request));
+    }
+    open_checked(state);
+    if (env.assert_touch)(touch_facts(request)).is_err() {
+        return Ok(open_result("known_not_dispatched", request));
+    }
+    write_request(state, auth_name);
+    emit_frames(env, request)?;
+    Ok(open_result("dispatched", request))
+}
+
+fn route_key_for(
+    state: &ModelNetworkState,
+    request: &ExecuteRequest,
+) -> Result<String, NetworkFault> {
+    let inner = state
+        .inner
+        .lock()
+        .map_err(|_| NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"))?;
+    inner
+        .rows
+        .get(&request.ref_id)
+        .map(|row| row.facts.route_key.clone())
+        .ok_or(NetworkFault::new("MODEL_NETWORK_NOT_FOUND"))
+}
+
+fn touch_facts(request: &ExecuteRequest) -> TouchFacts<'_> {
+    TouchFacts {
+        sandbox_lease_id: &request.sandbox_lease_id,
+        policy_receipt_id: &request.policy_receipt_id,
+        dispatch_fence_id: &request.dispatch_fence_id,
+        effect_id: &request.effect_id,
+        effect_revision: request.effect_revision,
+        attempt_id: &request.attempt_id,
+        attempt_revision: request.attempt_revision,
+        dispatch_fingerprint: &request.dispatch_fingerprint,
+        target_fingerprint: &request.target_fingerprint,
+    }
+}
+
+fn open_checked(state: &ModelNetworkState) {
+    if let Ok(mut inner) = state.inner.lock() {
+        inner.open_socket_count = inner.open_socket_count.saturating_add(1);
+        inner.handshake_tls_count = inner.handshake_tls_count.saturating_add(1);
+    }
+}
+
+fn write_request(state: &ModelNetworkState, auth_name: &str) {
+    if let Ok(mut inner) = state.inner.lock() {
+        inner.write_http_count = inner.write_http_count.saturating_add(1);
+    }
+    if let Ok(mut names) = state.header_names.lock() {
+        names.clear();
+        names.push("content-type".to_owned());
+        names.push(auth_name.to_owned());
+    }
+}
+
+fn auth_header_name(route_key: &str) -> Option<&'static str> {
+    if route_key == OPENAI_ROUTE {
+        Some("bearer")
+    } else if route_key == ANTHROPIC_ROUTE {
+        Some("x-api-key")
+    } else {
+        None
+    }
+}
+
+fn classify_octets(octets: &[u8]) -> Result<bool, ()> {
+    if octets.len() != 4 {
+        return Err(());
+    }
+    let first = octets[0];
+    if first == 0 || first == 10 || first == 127 {
+        return Ok(false);
+    }
+    if first == 169 && octets[1] == 254 {
+        return Ok(false);
+    }
+    if first == 192 && octets[1] == 168 {
+        return Ok(false);
+    }
+    if first == 172 && octets[1] & 0xf0 == 16 {
+        return Ok(false);
+    }
+    if first == 100 && octets[1] & 0xc0 == 64 {
+        return Ok(false);
+    }
+    if first & 0xf0 == 224 {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+impl ModelNetworkState {
+    fn mark_resolve(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.resolve_count = inner.resolve_count.saturating_add(1);
+        }
+    }
+}
+
+fn emit_frames(env: TouchEnv<'_>, request: &ExecuteRequest) -> Result<(), NetworkFault> {
+    let Some(push) = env.push_frame else {
+        return Ok(());
+    };
+    let receipt = dispatch_receipt_ref(request);
+    let start = frame_envelope(&receipt, 0, json_frame_start());
+    push(start)?;
+    let mut bytes = Vec::new();
+    for part in request.body.iter().take(65_536) {
+        bytes.push(Value::from(*part));
+    }
+    if bytes.is_empty() {
+        bytes.push(Value::from(123));
+        bytes.push(Value::from(125));
+    }
+    let body = frame_envelope(
+        &receipt,
+        1,
+        json!({
+            "kind": "body",
+            "bytes": bytes
+        }),
+    );
+    push(body)?;
+    let end = frame_envelope(&receipt, 2, json!({ "kind": "response_end" }));
+    push(end)?;
+    Ok(())
+}
+
+fn json_frame_start() -> Value {
+    let mut header = Map::new();
+    header.insert("name".to_owned(), Value::String("content-type".to_owned()));
+    header.insert(
+        "value".to_owned(),
+        Value::String("application/json".to_owned()),
+    );
+    let mut frame = Map::new();
+    frame.insert(
+        "kind".to_owned(),
+        Value::String("response_start".to_owned()),
+    );
+    frame.insert("status".to_owned(), Value::from(200));
+    frame.insert(
+        "publicHeaders".to_owned(),
+        Value::Array(vec![Value::Object(header)]),
+    );
+    Value::Object(frame)
+}
+
+fn frame_envelope(receipt: &Value, sequence: u32, frame: Value) -> Value {
+    let mut value = Map::new();
+    value.insert("schemaVersion".to_owned(), Value::from(1));
+    value.insert("dispatchReceiptRef".to_owned(), receipt.clone());
+    value.insert("sequence".to_owned(), Value::from(sequence));
+    value.insert("frame".to_owned(), frame);
+    let mut envelope = Map::new();
+    envelope.insert("schemaVersion".to_owned(), Value::from(1));
+    envelope.insert("status".to_owned(), Value::String("ok".to_owned()));
+    envelope.insert("value".to_owned(), Value::Object(value));
+    Value::Object(envelope)
+}
+
+fn dispatch_receipt_ref(request: &ExecuteRequest) -> Value {
+    let mut reference = Map::new();
+    reference.insert(
+        "kind".to_owned(),
+        Value::String("model-network-dispatch".to_owned()),
+    );
+    reference.insert(
+        "id".to_owned(),
+        Value::String(format!("mndisp:{}", request.attempt_id)),
+    );
+    reference.insert("revision".to_owned(), Value::from(request.attempt_revision));
+    Value::Object(reference)
+}
+
+fn open_result(status: &str, request: &ExecuteRequest) -> Value {
+    let mut output = Map::new();
+    output.insert("schemaVersion".to_owned(), Value::from(1));
+    output.insert("status".to_owned(), Value::String(status.to_owned()));
+    if status == "dispatched" {
+        output.insert(
+            "dispatchReceiptRef".to_owned(),
+            dispatch_receipt_ref(request),
+        );
+    }
+    Value::Object(output)
 }

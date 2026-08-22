@@ -134,7 +134,7 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-012-Y` 已交付 Host-private `origin_host` + `PlantedResolver`（CTR-ITEM-03-051）：种植全 Public 按序返回；empty / Denied / mixed fail-closed。不查 live DNS、不接线 execute。当前 accepted 为 **44/14**。fixture `FX-ITEM-03-043`。不得 live send。不得把 012 整页标 ready。
 
-`WO-ITEM-03-012` 父页现 `ready/ready`（CTR-ITEM-03-061）：same-command execute 十九键 + Channel frames。per-touch `assert_active` 在 DNS 前。测试 planted DNS；生产 live DNS。012-W 分类后 TLS/HTTP write。after-dispatch cancel inspect-wins（02-030 drop + 已冻 cancel command）。fixture `FX-ITEM-03-053`。拓扑 **44/14**。不得 `012-Z`。不得第五 command。不得占用 `FX-ITEM-03-022`。不得把 12-005 / 10-003 / 04-011 / 05-008 / 03-010 标 ready。`osAdapter="none"`。012-H 脚本化 execute 仍不可达。
+`WO-ITEM-03-012` 父页现 `ready/done`（CTR-ITEM-03-061）：same-command execute 十九键 + Channel frames。八键 invoke=0。per-touch `assert_active` 在 DNS 前。planted Public → `dispatched` + fake write；empty/denied/missing touch → `known_not_dispatched`、0 write。合法十九键不再 `SEND_CLOSED`。after-dispatch cancel inspect-wins。fixture `FX-ITEM-03-053`。拓扑 **44/14**。不得 `012-Z`。不得第五 command。不得占用 `FX-ITEM-03-022`。不得把 12-005 / 04-011 / 05-008 / 03-010 标 ready。`osAdapter="none"`。012-H 脚本化 execute 仍不可达。
 
 `WO-ITEM-03-010-F` 已验收：010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。[`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。
 

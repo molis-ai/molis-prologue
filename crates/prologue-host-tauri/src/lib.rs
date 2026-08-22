@@ -40,16 +40,15 @@ mod staged_patch;
 use std::{fs, sync::Mutex};
 
 use base64::{
-    Engine as _,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine as _,
 };
 use getrandom::fill;
 use prologue_host_contract::{
-    WIRE_SCHEMA_VERSION, decode_canonical_base64, parse_canonical_u64, sha256_digest, success,
-    typed_error,
+    decode_canonical_base64, parse_canonical_u64, sha256_digest, success, typed_error,
+    WIRE_SCHEMA_VERSION,
 };
 use prologue_storage::{
-    SqliteStore, StorageError,
     atomic::{
         self, AtomicCommit, AtomicCommitInspection, AtomicCommitRecoveryInspection, AtomicLease,
         AtomicTargetFact,
@@ -62,10 +61,11 @@ use prologue_storage::{
         SecureDestroyRecoveryInspection,
     },
     sqlite::MutationClock,
+    SqliteStore, StorageError,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
-use tauri::{Manager, State, Webview};
+use serde_json::{json, Map, Value};
+use tauri::{ipc::Channel, Manager, State, Webview};
 use zeroize::Zeroize;
 
 use self::{
@@ -79,8 +79,8 @@ use self::{
     policy_receipt::PolicyReceiptState,
     sandbox::SandboxLeaseState,
     secure_content::{
-        KeychainVault, aad_digest, owner_digest, provision_fingerprint, provision_material,
-        secure_reference, write_material,
+        aad_digest, owner_digest, provision_fingerprint, provision_material, secure_reference,
+        write_material, KeychainVault,
     },
 };
 
@@ -889,7 +889,7 @@ fn model_network_cancel_v1<R: tauri::Runtime>(
 ) -> Value {
     command(
         schema_version,
-        handle_model_network(&state, webview.label(), &payload, "cancel"),
+        handle_model_network(&state, webview.label(), &payload, "cancel", None),
     )
 }
 
@@ -899,10 +899,11 @@ fn model_network_execute_v1<R: tauri::Runtime>(
     state: State<'_, HostState>,
     schema_version: u8,
     payload: Value,
+    frames: Channel<Value>,
 ) -> Value {
     command(
         schema_version,
-        handle_model_network(&state, webview.label(), &payload, "execute"),
+        handle_model_network(&state, webview.label(), &payload, "execute", Some(&frames)),
     )
 }
 
@@ -915,7 +916,7 @@ fn model_network_inspect_v1<R: tauri::Runtime>(
 ) -> Value {
     command(
         schema_version,
-        handle_model_network(&state, webview.label(), &payload, "inspect"),
+        handle_model_network(&state, webview.label(), &payload, "inspect", None),
     )
 }
 
@@ -928,7 +929,7 @@ fn model_network_prepare_v1<R: tauri::Runtime>(
 ) -> Value {
     command(
         schema_version,
-        handle_model_network(&state, webview.label(), &payload, "prepare"),
+        handle_model_network(&state, webview.label(), &payload, "prepare", None),
     )
 }
 
@@ -1007,7 +1008,9 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         | "MODEL_NETWORK_REVOKED" => ("never", "fix_input"),
         "MODEL_NETWORK_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
         "MODEL_NETWORK_UNAVAILABLE" => ("after_restart", "reopen_runtime"),
-        "MODEL_NETWORK_SEND_CLOSED" => ("never", "fix_input"),
+        "MODEL_NETWORK_SEND_CLOSED" | "MODEL_NETWORK_TIMEOUT" | "MODEL_NETWORK_CANCELLED" => {
+            ("never", "fix_input")
+        }
         "FILE_INPUT_INVALID" | "FILE_CURSOR_INVALID" => ("never", "fix_input"),
         "FILE_POLICY_DENIED"
         | "FILE_TOO_LARGE"
@@ -1097,21 +1100,143 @@ fn handle_model_network(
     transport_id: &str,
     payload: &Value,
     operation: &'static str,
+    frames: Option<&Channel<Value>>,
 ) -> Result<Value, WireFault> {
     let now_ms = state
         .clock
         .sample()
         .map(|reading| reading.monotonic_ms)
         .map_err(|_| WireFault::new("CLOCK_UNSAFE"))?;
-    model_network::handle(
+    if operation != "execute" {
+        return model_network::handle(
+            &state.model_network,
+            &state.store,
+            transport_id,
+            payload,
+            operation,
+            now_ms,
+        )
+        .map_err(network_fault);
+    }
+    let _ = &state.vault;
+    let assert_touch = |facts: model_network::TouchFacts<'_>| {
+        assert_model_network_touch(state, transport_id, facts, now_ms)
+    };
+    let push = |value: Value| {
+        if let Some(channel) = frames {
+            channel
+                .send(value)
+                .map_err(|_| model_network::NetworkFault::new("MODEL_NETWORK_UNAVAILABLE"))?;
+        }
+        Ok(())
+    };
+    let env = model_network::TouchEnv {
+        assert_touch: &assert_touch,
+        push_frame: Some(&push),
+    };
+    model_network::handle_with_touch(
         &state.model_network,
         &state.store,
         transport_id,
         payload,
         operation,
         now_ms,
+        Some(env),
     )
     .map_err(network_fault)
+}
+
+fn assert_model_network_touch(
+    state: &HostState,
+    transport_id: &str,
+    facts: model_network::TouchFacts<'_>,
+    now_ms: u64,
+) -> Result<(), &'static str> {
+    let sandbox_authority = state
+        .sandbox
+        .authority_for(transport_id)
+        .map_err(|fault| fault.code)?;
+    let mut reference = serde_json::Map::new();
+    reference.insert("kind".to_owned(), Value::String("sandbox-lease".to_owned()));
+    reference.insert(
+        "id".to_owned(),
+        Value::String(facts.sandbox_lease_id.to_owned()),
+    );
+    reference.insert("revision".to_owned(), Value::from(1));
+    let mut inspect = serde_json::Map::new();
+    inspect.insert("schemaVersion".to_owned(), Value::from(1));
+    inspect.insert("ref".to_owned(), Value::Object(reference));
+    let lease = state
+        .sandbox
+        .inspect(&sandbox_authority, &Value::Object(inspect), now_ms)
+        .map_err(|fault| fault.code)?;
+    let root_id = lease
+        .pointer("/rootRef/id")
+        .and_then(Value::as_str)
+        .ok_or("SANDBOX_PROTOCOL_INVALID")?;
+    let root_revision = lease
+        .pointer("/rootRef/revision")
+        .and_then(Value::as_u64)
+        .ok_or("SANDBOX_PROTOCOL_INVALID")?;
+    let mode = lease
+        .get("mode")
+        .and_then(Value::as_str)
+        .ok_or("SANDBOX_PROTOCOL_INVALID")?;
+    let digest = lease
+        .get("expectedCapabilityDigest")
+        .and_then(Value::as_str)
+        .ok_or("SANDBOX_PROTOCOL_INVALID")?;
+    state
+        .sandbox
+        .assert_active(
+            &sandbox_authority,
+            facts.sandbox_lease_id,
+            root_id,
+            root_revision as u32,
+            mode,
+            digest,
+            now_ms,
+        )
+        .map_err(|fault| fault.code)?;
+    let policy_authority = state
+        .policy_receipts
+        .authority_for(transport_id)
+        .map_err(|fault| fault.code)?;
+    state
+        .policy_receipts
+        .assert_active(
+            &policy_authority,
+            facts.policy_receipt_id,
+            &policy_receipt::ReceiptCapability {
+                kind: "network".to_owned(),
+                operation: "connect".to_owned(),
+            },
+            facts.target_fingerprint,
+            now_ms,
+        )
+        .map_err(|fault| fault.code)?;
+    let fence_authority = state
+        .dispatch_fences
+        .authority_for(transport_id)
+        .map_err(|fault| fault.code)?;
+    let fence_hash = sha256_digest(
+        format!(
+            "prologue-model-network-execute-v1\0{}\0{}\0{}",
+            facts.attempt_id, facts.attempt_revision, facts.dispatch_fingerprint
+        )
+        .as_bytes(),
+    );
+    state
+        .dispatch_fences
+        .assert_active(
+            &fence_authority,
+            facts.dispatch_fence_id,
+            facts.effect_id,
+            facts.effect_revision,
+            &fence_hash,
+        )
+        .map_err(|fault| fault.code)?;
+    Ok(())
 }
 
 fn handle_sandbox(

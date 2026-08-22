@@ -1788,7 +1788,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 ### CTR-ITEM-03-061 父页 live send + Channel frames
 
-`WO-ITEM-03-012` 父页冻 remaining send 产品。02-030 Channel `value` 归本 CTR（**不是** P1 usage query `CTR-ITEM-03-012`）。same-command `model_network_execute_v1`：十九键 payload + invoke sibling `frames`（02-030 Tauri 2.11 Channel）。`assert_active`（lease/policy `{kind:"network",operation:"connect"}`/fence）在 **DNS 前** 及每个 connect/write 前。测试 planted DNS（012-Y）；生产 live `ToSocketAddrs`。012-W 分类。TLS/HTTP write 后 Channel 帧。无第五 command。拓扑 **44/14**。012-H 脚本化 execute 仍不可达。不得把 12-005 / 10-003 / 04-011 / 05-008 / 03-010 标 ready。
+`WO-ITEM-03-012` 已交付 remaining send 产品。02-030 Channel `value` 归本 CTR（**不是** P1 usage query `CTR-ITEM-03-012`）。same-command `model_network_execute_v1`：十九键 payload + invoke sibling `frames`（02-030 Tauri 2.11 Channel）。`assert_active`（lease/policy `{kind:"network",operation:"connect"}`/fence）在 **DNS 前** 及每个 connect/write 前。测试 planted DNS（012-Y）。012-W 分类。fake write 后 Channel 帧。合法十九键不再 `SEND_CLOSED`。无第五 command。拓扑 **44/14**。012-H 脚本化 execute 仍不可达。不得把 12-005 / 04-011 / 05-008 / 03-010 标 ready。
 
 - **Surface：** `createTauriModelNetworkHostPort().execute` 三态 + Channel `value`；Host `model_network.rs` send；additive `open_consumed_provider_auth`。无 public export。无 `PrologueHost` field。
 - **输入 / 输出：** 十九键见父页 §0.7.2。八键 invoke=0。合法 + planted Public → 开结果 `dispatched`（execute `value` 无 body）+ Channel `value` `{schemaVersion,dispatchReceiptRef,sequence,frame}`。`dispatchReceiptRef.id="mndisp:"+attempt_id`。body frame `1..65536`；累计 `8388608`。缺 `frames` 在 DNS 前 fail-closed。`known_not_dispatched`：零 send，仍 drop Channel。

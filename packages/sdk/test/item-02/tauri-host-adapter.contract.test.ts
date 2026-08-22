@@ -706,7 +706,11 @@ describe("ITEM-02 Tauri Host adapter", () => {
     expect([...new Set(calls.map((call) => call.command))].sort()).toEqual([...COMMANDS]);
     expect(calls).toHaveLength(44);
     for (const call of calls) {
-      expect(exact(call.payload, ["schemaVersion", "payload"])?.[0]).toBe(1);
+      if (call.command === "plugin:prologue-host|model_network_execute_v1") {
+        expect(exact(call.payload, ["schemaVersion", "payload", "frames"])?.[0]).toBe(1);
+      } else {
+        expect(exact(call.payload, ["schemaVersion", "payload"])?.[0]).toBe(1);
+      }
     }
   });
 

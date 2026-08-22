@@ -81,7 +81,18 @@
         "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "useTokenRef": "tok:legal-1"
+        "useTokenRef": "tok:legal-1",
+        "credentialRef": { "kind": "credential", "id": "cred:1", "revision": 1 },
+        "sandboxLeaseRef": { "kind": "sandbox-lease", "id": "lease:1", "revision": 1 },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "pr:1", "revision": 1 },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "dispatchFenceRef": { "kind": "dispatch-fence", "id": "fence:1", "revision": 1 },
+        "targetFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "connectTimeoutMs": 1000,
+        "idleTimeoutMs": 1000,
+        "totalTimeoutMs": 5000,
+        "requestBodyDigest": "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+        "body": "eA=="
       },
       "wire": {
         "schemaVersion": 1,
@@ -101,7 +112,18 @@
         "guardDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "receiptDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "dispatchFingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "useTokenRef": "tok:legal-1"
+        "useTokenRef": "tok:legal-1",
+        "credentialRef": { "kind": "credential", "id": "cred:1", "revision": 1 },
+        "sandboxLeaseRef": { "kind": "sandbox-lease", "id": "lease:1", "revision": 1 },
+        "policyReceiptRef": { "kind": "policy-receipt", "id": "pr:1", "revision": 1 },
+        "effectRef": { "kind": "effect", "id": "effect-1", "revision": 1 },
+        "dispatchFenceRef": { "kind": "dispatch-fence", "id": "fence:1", "revision": 1 },
+        "targetFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "connectTimeoutMs": 1000,
+        "idleTimeoutMs": 1000,
+        "totalTimeoutMs": 5000,
+        "requestBodyDigest": "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+        "body": "eA=="
       },
       "wire": {
         "schemaVersion": 1,

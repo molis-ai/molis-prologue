@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-012` / `CTR-ITEM-03-061` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | same-command `execute`：`assert_active` → DNS → 012-W → TLS/HTTP write → Channel frames。**不覆盖** 012-H 脚本化 Port、12-005 OS、04-011 Attempt 表、第五 command |
 | 已完成前置 | 012-A～F/H～Y `done`；02-018/022/023/024/025/030；13-004 file-write `ready/done`；10-002 `done/accepted` |

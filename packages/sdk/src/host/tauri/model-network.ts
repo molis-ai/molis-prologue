@@ -5,6 +5,7 @@ import type { ExactRef } from "../../kernel/identity.js";
 import type {
   ModelNetworkHostOperationV1,
   ModelNetworkHostPort,
+  ModelNetworkOpenResultV1,
   ModelNetworkPreparationSnapshotV1,
   ModelNetworkRouteKeyV1,
 } from "../../model/ports/model-network-host-port.js";
@@ -28,7 +29,9 @@ export type ModelNetworkPortErrorCodeV1 =
   | "MODEL_NETWORK_REVOKED"
   | "MODEL_NETWORK_AUTHORITY_INVALID"
   | "MODEL_NETWORK_UNAVAILABLE"
-  | "MODEL_NETWORK_SEND_CLOSED";
+  | "MODEL_NETWORK_SEND_CLOSED"
+  | "MODEL_NETWORK_TIMEOUT"
+  | "MODEL_NETWORK_CANCELLED";
 
 export type ModelNetworkPortErrorV1 = Readonly<{
   readonly code: ModelNetworkPortErrorCodeV1;
@@ -72,6 +75,17 @@ const EXECUTE_KEYS = Object.freeze([
   "receiptDigest",
   "dispatchFingerprint",
   "useTokenRef",
+  "credentialRef",
+  "sandboxLeaseRef",
+  "policyReceiptRef",
+  "effectRef",
+  "dispatchFenceRef",
+  "targetFingerprint",
+  "connectTimeoutMs",
+  "idleTimeoutMs",
+  "totalTimeoutMs",
+  "requestBodyDigest",
+  "body",
 ] as const);
 
 const MODEL_NETWORK_POLICY = Object.freeze({
@@ -83,6 +97,8 @@ const MODEL_NETWORK_POLICY = Object.freeze({
   MODEL_NETWORK_AUTHORITY_INVALID: Object.freeze({ retry: "never", recovery: "reopen_runtime" }),
   MODEL_NETWORK_UNAVAILABLE: Object.freeze({ retry: "after_restart", recovery: "reopen_runtime" }),
   MODEL_NETWORK_SEND_CLOSED: Object.freeze({ retry: "never", recovery: "fix_input" }),
+  MODEL_NETWORK_TIMEOUT: Object.freeze({ retry: "never", recovery: "fix_input" }),
+  MODEL_NETWORK_CANCELLED: Object.freeze({ retry: "never", recovery: "fix_input" }),
 } as const);
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -228,6 +244,7 @@ function isSafeIdentifier(value: unknown): value is string {
   const bytes = new TextEncoder().encode(value);
   if (bytes.byteLength < 1 || bytes.byteLength > 256) return false;
   const first = bytes[0];
+  if (first === undefined) return false;
   if (
     !((first >= 65 && first <= 90)
       || (first >= 97 && first <= 122)
@@ -381,10 +398,23 @@ function compileInspect(input: unknown): unknown {
   });
 }
 
+function isTimeout(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number"
+    && Number.isInteger(value)
+    && !Object.is(value, -0)
+    && value >= min
+    && value <= max;
+}
+
 function compileExecute(input: unknown): unknown {
   const values = readExact(input, EXECUTE_KEYS);
   const attemptRef = values ? copyRef(values[1], "attempt") : undefined;
   const ref = values ? copyRef(values[2], "model-network-preparation") : undefined;
+  const credentialRef = values ? copyRef(values[8], "credential") : undefined;
+  const sandboxLeaseRef = values ? copyRef(values[9], "sandbox-lease") : undefined;
+  const policyReceiptRef = values ? copyRef(values[10], "policy-receipt") : undefined;
+  const effectRef = values ? copyRef(values[11], "effect") : undefined;
+  const dispatchFenceRef = values ? copyRef(values[12], "dispatch-fence") : undefined;
   if (
     !values
     || values[0] !== 1
@@ -397,6 +427,20 @@ function compileExecute(input: unknown): unknown {
     || !isDigest(values[5])
     || !isDigest(values[6])
     || !isSafeIdentifier(values[7])
+    || !credentialRef
+    || !sandboxLeaseRef
+    || !policyReceiptRef
+    || !effectRef
+    || !dispatchFenceRef
+    || !isDigest(values[13])
+    || !isTimeout(values[14], 100, 120000)
+    || !isTimeout(values[15], 100, 300000)
+    || !isTimeout(values[16], 100, 1800000)
+    || values[14] > values[16]
+    || values[15] > values[16]
+    || !isDigest(values[17])
+    || typeof values[18] !== "string"
+    || values[18].length < 1
   ) {
     return undefined;
   }
@@ -409,6 +453,42 @@ function compileExecute(input: unknown): unknown {
     receiptDigest: values[5],
     dispatchFingerprint: values[6],
     useTokenRef: values[7],
+    credentialRef,
+    sandboxLeaseRef,
+    policyReceiptRef,
+    effectRef,
+    dispatchFenceRef,
+    targetFingerprint: values[13],
+    connectTimeoutMs: values[14],
+    idleTimeoutMs: values[15],
+    totalTimeoutMs: values[16],
+    requestBodyDigest: values[17],
+    body: values[18],
+  });
+}
+
+function copyOpenResult(input: unknown): ModelNetworkOpenResultV1 | undefined {
+  const dispatched = readExact(input, ["schemaVersion", "status", "dispatchReceiptRef"]);
+  if (dispatched && dispatched[0] === 1 && dispatched[1] === "dispatched") {
+    const receipt = copyRef(dispatched[2], "model-network-dispatch");
+    if (!receipt || !receipt.id.startsWith("mndisp:")) return undefined;
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      status: "dispatched" as const,
+      dispatchReceiptRef: receipt,
+    });
+  }
+  const values = readExact(input, ["schemaVersion", "status"]);
+  if (
+    !values
+    || values[0] !== 1
+    || (values[1] !== "known_not_dispatched" && values[1] !== "unknown")
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    status: values[1] as "known_not_dispatched" | "unknown",
   });
 }
 
@@ -462,15 +542,17 @@ export function createTauriModelNetworkHostPort(input: unknown): ModelNetworkHos
       if (!compiled) throw createNetworkError("MODEL_INPUT_INVALID", "prepare");
       return invoke("prepare", (bridge) => bridge.modelNetworkPrepare(compiled));
     },
-    async execute(rawInput: unknown): Promise<never> {
+    async execute(rawInput: unknown): Promise<ModelNetworkOpenResultV1> {
       const compiled = compileExecute(rawInput);
       if (!compiled) throw createNetworkError("MODEL_INPUT_INVALID", "execute");
       try {
         const bridge = dependencies.getBridge();
-        await decodeModelNetworkTransport(
-          bridge.modelNetworkExecute(compiled),
-          "execute",
-        );
+        const raw = await bridge.modelNetworkExecute(compiled);
+        const opened = copyOpenResult(raw);
+        if (opened) return opened;
+        const decoded = await decodeModelNetworkTransport(Promise.resolve(raw), "execute");
+        const nested = copyOpenResult(decoded);
+        if (nested) return nested;
         throw createNetworkError("MODEL_NETWORK_UNAVAILABLE", "execute");
       } catch (error) {
         return project(error, "execute");

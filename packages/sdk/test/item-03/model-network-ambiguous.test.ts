@@ -74,6 +74,17 @@ const LEGAL_EXECUTE = Object.freeze({
   receiptDigest: RECEIPT,
   dispatchFingerprint: FINGERPRINT,
   useTokenRef: "tok:legal-1",
+  credentialRef: Object.freeze({ kind: "credential", id: "cred:1", revision: 1 }),
+  sandboxLeaseRef: Object.freeze({ kind: "sandbox-lease", id: "lease:1", revision: 1 }),
+  policyReceiptRef: Object.freeze({ kind: "policy-receipt", id: "pr:1", revision: 1 }),
+  effectRef: Object.freeze({ kind: "effect", id: "effect-1", revision: 1 }),
+  dispatchFenceRef: Object.freeze({ kind: "dispatch-fence", id: "fence:1", revision: 1 }),
+  targetFingerprint: REQUEST,
+  connectTimeoutMs: 1000,
+  idleTimeoutMs: 1000,
+  totalTimeoutMs: 5000,
+  requestBodyDigest: "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+  body: "eA==",
 });
 
 const SEVEN_KEY_EXECUTE = Object.freeze({
