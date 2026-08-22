@@ -441,3 +441,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `TOOL_SCHEDULE_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-14-015`。后继 004 scheduler。
 - **版本：** `1`。dispatch/ClockPort/journal/fingerprint/004 整页进入本切片为 breaking。
+
+### CTR-ITEM-14-022 First-wave read-only dispatch（004 leftover）
+
+`WO-ITEM-14-004` 剩余唯一产品：Application `dispatchToolWaveV1`。只 dispatch `waves[0]` 且 builtin ∈ `{read-file,search-files}`。write/command/script/web-fetch → `TOOL_DISPATCH_UNAVAILABLE`。004-B 只吃当前波。004-C 消费 invoke 交回的 `occurredAtMs`。不写 journal，不调 ClockPort，不调 13-004。
+
+- **Surface：** `packages/sdk/src/tool/application/tool-wave.ts#dispatchToolWaveV1`。无 public export。
+- **输入 / 输出：** closed `{ calls, siblingFailurePolicy, invoke }`。`calls[]` 闭集 `logicalIndex, concurrency, lockKeys, ref, builtinId`；`payload` 可选。成功 `{ status:"dispatched", waves, dispatchRefs, cancelRefs, commitRefs }`。
+- **稳定错误：** `TOOL_SCHEDULE_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`。
+- **Mock / 消费方：** focused `FX-ITEM-14-016`。duck-type `invoke`。不得占用 `FX-ITEM-14-003`。
+- **版本：** `1`。第二波 / journal / write Host / `004-D` / public 进入本切片为 breaking。

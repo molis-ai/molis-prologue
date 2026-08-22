@@ -18,7 +18,7 @@
 | 2 | [WO-ITEM-14-002](./work-orders/WO-ITEM-14-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-14-003](./work-orders/WO-ITEM-14-003.md) | `ready` | `done` |
 | 3B | [WO-ITEM-14-003-B](./work-orders/WO-ITEM-14-003-B.md) | `ready` | `done` |
-| 4 | [WO-ITEM-14-004](./work-orders/WO-ITEM-14-004.md) | `incomplete` | `blocked` |
+| 4 | [WO-ITEM-14-004](./work-orders/WO-ITEM-14-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-14-004-A](./work-orders/WO-ITEM-14-004-A.md) | `ready` | `done` |
 | 4B | [WO-ITEM-14-004-B](./work-orders/WO-ITEM-14-004-B.md) | `ready` | `done` |
 | 4C | [WO-ITEM-14-004-C](./work-orders/WO-ITEM-14-004-C.md) | `ready` | `done` |
@@ -50,7 +50,9 @@ WO-ITEM-14-003（003-A）已 `ready / done / accepted`：prepare → Policy → 
 
 `WO-ITEM-14-004-B` 已 `ready / done / accepted`：纯 Domain `classifyToolSiblingCancelV1`（`continue|cancel-siblings`）。focused 8/8，004-A 回归 11/11，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-013`。不得把 004 整页或 13-004 / 10-002 / 12-005 / 08-004 标 ready。
 
-`WO-ITEM-14-004-C` 已 `ready / done`：纯 Domain `classifyToolCompletionOrderV1`（`commitRefs` 只按 `logicalIndex`；`occurredAtMs` 是已复制墙钟事实，不调 ClockPort）。focused 10/10，004-B 回归 8/8。fixture `FX-ITEM-14-015`。不得实现 dispatch / journal persist / fingerprint。不得把 004 整页或 13-004 / 10-002 / 12-005 / 08-004 标 ready。
+`WO-ITEM-14-004-C` 已 `ready / done`：纯 Domain `classifyToolCompletionOrderV1`（`commitRefs` 只按 `logicalIndex`；`occurredAtMs` 是已复制墙钟事实，不调 ClockPort）。focused 10/10，004-B 回归 8/8。fixture `FX-ITEM-14-015`。不得实现 journal persist / fingerprint。
+
+WO-ITEM-14-004 leftover 现为 `ready / done`：Application `dispatchToolWaveV1`。第一波只读 `read-file`/`search-files` 才 invoke；write/command/script/web-fetch → `TOOL_DISPATCH_UNAVAILABLE`。focused 10/10，004-A 回归 11/11，`ARCHITECTURE_VALID`。fixture `FX-ITEM-14-016` / `CTR-ITEM-14-022`。禁止 `004-D`。不得把 12-005 / 14-006 整页标 ready。这不是写/命令 Host execute。
 
 `WO-ITEM-14-007-A` 已 `ready / done / accepted`：纯 Domain `classifyToolOutputPlacementV1`（32KiB inline / resource）。focused 9/9，004-A 回归 11/11，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-011`。不得把 007 整页或 10-002 / 13-004 标 ready。
 
