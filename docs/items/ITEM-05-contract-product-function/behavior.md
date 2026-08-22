@@ -2,6 +2,8 @@
 
 Behavior version：`1.0.0-rc.13`。
 
+`WO-ITEM-05-008` 父页剩余：已 BOUND `run.executeIntent` 上一次 Host execute 交出三态 `open`。合法十九键不是 `SEND_CLOSED`。未 BOUND / extra-key / mismatch 时 Host execute=0。不发明 sink。不得把 007 / 12-005 / 03-012 整页标 ready。
+
 `WO-ITEM-05-001-B` 已验收 Domain `direction`：`input|output`。未知字面为 `CONTRACT_DIRECTION_INVALID`。compiler / fingerprint 仍归 001。不得把 007 整页标 ready。
 
 `WO-ITEM-05-006-D` 已验收 Domain retry override：`timeouts|budget|model_selection`。未知字面为 `FUNCTION_RETRY_OVERRIDE_INVALID`。数组 / 顺序 / digest 仍归 006。不得把 007 整页标 ready。

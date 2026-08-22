@@ -994,6 +994,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-168 | run existing-attempt official write and execute-intent close（008-APPLY） | ATTEST → ADMIT | extra-key / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / persist execute-intent / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-169 | run existing-attempt execute-intent persist consume（008-BOUND） | APPLY → 004-AP | extra-key / timeout / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-170 | run existing-attempt execute-intent inspect（008-READ） | PEEK → run.executeIntent | extra-key / 未 BOUND | 组合测试 | `1`；execute 三态 / persist / 008 整页进入本切片为 breaking |
+| CTR-ITEM-05-171 | run existing-attempt Host execute compose（008 父页剩余） | READ → Host 十九键 execute → 三态 `open` | extra-key / 未 BOUND / mismatch | `FX-ITEM-05-171` | `1`；sink / Function 发网 / 标 03-012 ready 为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2302,6 +2303,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 BOUND `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** 组合测试。不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / persist / origin 进入 JS / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-171 run existing-attempt Host execute compose（008 父页剩余）
+
+`WO-ITEM-05-008` 冻结 Function 对已 BOUND `run.executeIntent` 编排一次 ITEM-03 Host `execute`。三态 owner 仍是 03-012。本条不发明 sink。无 public export。无 `fetch`。
+
+- **Surface：** `packages/sdk/src/function/application/run-function.ts#createProductFunctionRun`。
+- **输入 / 输出：** factory `{operation, modelNetwork}`；`run` 闭集 `{schemaVersion, operationRef, execute}`（`execute` 为 03-012 十九键）→ READ handle + `open` 三态。
+- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 BOUND `RECONCILIATION_REQUIRED`；attempt/timeout mismatch `FUNCTION_NOT_EXECUTABLE`。Host execute=0。
+- **Mock / 消费方：** focused `FX-ITEM-05-171`。recording Host Port。不要冻 007 / 12-005 / 04-011 / sink。
+- **版本：** `1`。第四态 / Function 发网 / ResultResource sink / 标 03-012 ready 为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
 

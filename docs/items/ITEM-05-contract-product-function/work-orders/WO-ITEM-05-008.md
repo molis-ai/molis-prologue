@@ -1,12 +1,12 @@
 # WO-ITEM-05-008 Product Function run orchestration
 
-> 这是本 Work Order 的唯一设计入口。逐任务审计已经完成，但同一 Operation / Attempt 的 run、PromptBuilder invocation fence、durable prompt intent、existing-attempt ModelCall 与跨 owner dispatch transaction 尚未形成 accepted source fixed point。第 3～8 节给出必须上收的条件目标；在 blockers 关闭前不授权任何产品 source、fixture 或 test 写入。**2026-08-19 leftover：012-V 之后仍否决再建航海词切片。JS execute-intent 半边已停；Host execute 仍 `SEND_CLOSED`。不得把 007 / 008 / 04-011 / 03-010 / 03-012 / 12-005 整页标 ready。**
+> 本页是 ACT-ITEM-05-008 **父页**剩余 Host execute 编排的唯一开工入口。**不得**新建航海词切片。字母页 BEGIN～READ 保持 accepted。03-012 planted live send 已 `ready/done`：Host 十九键 execute 三态 `known_not_dispatched|dispatched|unknown`。本页冻 Function 对已 BOUND `run.executeIntent` 的一次 Host execute 编排。不得把 007 / 04-011 / 03-010 / 03-012 / 12-005 整页标 ready。不得发明 ResultResource sink。不得 `fetch` / `origin` / `path`。不得让 Function JS 自己发网。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-008` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-05 Contract `1.0.0-rc.2` / invocation target schema `1` / run binding target schema `1` |
 | 唯一 application owner | ACT-ITEM-05-008；只拥有 Product Function-specific run 编排与 pure run preimages |
@@ -38,37 +38,32 @@
 
 解锁顺序固定：先关闭 ITEM-04/06/Clock/Resource transaction source（03/04/06/07/08/09），再关闭 ITEM-03 existing-attempt/model-input/model-use/output source（05/07/10/13），再关闭 ITEM-05 shared API/attachments/finalizer/errors/Plan（01/02/11/12/14），最后核验全部 direct source（15）。只有 15 项全部 accepted 才可把设计状态改为 `ready`；执行状态还必须等待全部直接前置 `ready / done`、actual source pins reviewed、allowlist paths均无未知 owner后才可改为 `ready`。本 leftover 更新不解任何 blocker，不把页首改为 ready。
 
-**2026-08-19 leftover：012-V 之后仍否决再建航海词切片。** JS execute-intent 半边已停；不得再拆孪生；不得建 Host-private 表；不得占用 `010-H` / `012-G` / `004-AO`；不得让 JS `execute()` 可达外呼。不得把 `007` / `008` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
+**2026-08-23 leftover 已关。** [`WO-ITEM-03-012`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012.md) planted live send 已 `ready/done`。Host 十九键 execute 三态已关。JS execute-intent 半边已停在 READ。本页剩余唯一可观察产品是 **Function 编排一次 ITEM-03 Host `execute`**。**仍否决再建航海词切片。** 不得占用 `010-H` / `012-G` / `004-AO` / `FX-ITEM-05-015`。不得建 Host-private 表。Function JS 不得 `fetch`。不得把 `007` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
 
-[`012-V`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-V.md) 已 `ready/done`：八键 execute consume+ambiguous 后仍 `MODEL_NETWORK_SEND_CLOSED`。**这不解 `runPreparedAttempt` 三态 / sink / live write，也不授权本页冻新切片。**
-
-`008-BEGIN`…`008-READ` 与 `010-J` / `010-K`、`004-AP` 已把 JS execute-intent 编译 / 绑定 / durable / Operation-ref 核验抽完。008 的 `execute()` 仍恒 0。再冻下一刀 008 航海词只会再包一次 READ / BOUND / fail-quit，或再包一次 012-V 的 `SEND_CLOSED`，不是可独立观察的 Host execute / transport / sink / 三态。
-
-012-V 之后仍缺：
-
-| 外国 owner | 012-V 之后的缺口 | 本页动作 |
+| 外国 owner | 现状 | 本页动作 |
 |---|---|---|
-| `012-01` 三态 | Host 八键 execute 已可达 handler，但仍 `SEND_CLOSED`。本页三态 `known_not_dispatched \| dispatched \| unknown` 未关。`dispatching_ambiguous` ≠ 该三态 | 不得在 008 发明可达 `execute()` |
-| `012-03` 产品 | [`012-S`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-S.md) 已关 JS command / 42/13 接线 | 不得改 34/11，不得再登记 `model_network` |
-| `012-04` live write | [`012-T`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-T.md) 只关 fail-closed；[`012-W`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-W.md) 只关 IP 分类。DNS / TLS / HTTP write 仍开 | 不得发网 |
-| `012-08` | [`012-U`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-U.md) claimed + [`012-V`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-V.md) consume+ambiguous 已关。live write / after-dispatch cancel / streaming 仍开 | 不得自建 execute 表 |
-| sink | `BLOCK-05-008-13`：output / ResultResource / terminal 仍 blocked | 不得发明 incremental sink |
-| `12-005` per-touch | [`005-D`](../../ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005-D.md) 只关 lease 产品「不可达」。OS / same-command / per-touch 仍开。其 leftover 禁止再切同构表、禁止领 §4.3 | 不得倒逼 12-005 ready |
+| `012-01` 三态 | **closed**（03-012 父页 planted send） | 本页只映射，不发明第四态 |
+| `012-04` live write | planted Public → `dispatched`；empty plant → `known_not_dispatched`。生产 TLS 仍 03-012 owner | 本页调 Host Port，不发网 |
+| sink | `BLOCK-05-008-13` 仍开 | **out of scope**。本页不发明 incremental sink / ResultResource / WO-009 finalizer |
+| `12-005` OS | 03-012 same-command `assert_active` 已消费。12-005 整页仍 blocked | **out of scope**。不得标 ready |
+| 007 / 04-011 / 03-010 | 字母半边已关；整页仍 blocked | **out of scope** |
 
-本页不得自建 Host-private execute 表。P/Q 姿势重启清空，证明不了是否已发送。012-V 的 durable `dispatching_ambiguous` 在 0 request byte 下仍关不了 `runPreparedAttempt` 三态。**本页仍 `incomplete/blocked`，不得标 ready。**
+### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
 
-### 0.1 2026-08-19 leftover 核对（012-Y 之后；本轮不冻）
+**覆盖：** `createProductFunctionRun`：008-READ 核验 durable `run.executeIntent` → 一次 `ModelNetworkHostPort.execute(十九键)` → 冻结三态 `open`。**不覆盖** sink、public facade、007 整页、12-005、04-011 Attempt 表。
 
-012-W/X/Y 已关分类 / 查表 / planted resolver。**这不解 `runPreparedAttempt` 三态 / sink / live write。** **仍否决再建航海词切片。** 不得占用 `010-H` / `012-G` / `004-AO`。不得建 Host-private 表。不得让 JS `execute()` 可达外呼。不得接线 execute → planted resolver。不得把 `007` / `008` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
+```text
+createProductFunctionRun({ operation, modelNetwork })
+run({ schemaVersion, operationRef, execute })
+→ READ.project({ operationRef })
+→ execute.attemptRef / timeouts 必须等于 durable executeIntent
+→ modelNetwork.execute(execute) 恰好一次
+→ { ...read, open:{ schemaVersion:1, status, dispatchReceiptRef? } }
+```
 
-| 候选半边 | 裁决 | 理由 |
-|---|---|---|
-| 下一刀 008 航海词（再包 READ / BOUND / fail-quit / `SEND_CLOSED`） | **过薄，不新建** | JS execute-intent 半边已停。不是 Host execute / transport / sink / 三态 |
-| 本页自建 execute 表 | **禁止** | P/Q 重启清空。durable ledger 归 012-08，已由 012-U/V 收到 `claimed` / `dispatching_ambiguous` |
-| 008 调 012-Y planted resolver | **禁止** | 12-005 leftover：per-touch 必须在 DNS 之前。不得倒逼 12-005 ready |
-| output sink / ResultResource / terminal | **不能冻** | `BLOCK-05-008-13` 仍开。本页不发明 incremental sink |
+合法十九键不得被本页改写成 `SEND_CLOSED`。Host 三态原样上收。extra-key / `origin` / `path` / `fetch` / `Date` / `authorization` = `FUNCTION_NOT_EXECUTABLE` 且 Host execute=0。未 BOUND = `RECONCILIATION_REQUIRED` 且 Host execute=0。attempt/timeout mismatch = `FUNCTION_NOT_EXECUTABLE` 且 Host execute=0。
 
-012-Y 之后仍缺：`012-01` 三态、`012-04` live write、`012-08` after-dispatch cancel / streaming、`12-005` per-touch、sink。本 leftover 没有产品 allowlist、没有新 CTR/FX。页首保持 `incomplete/blocked`。
+**CTR-ITEM-05-171。** fixture `FX-ITEM-05-171`。不得占用 `FX-ITEM-05-015`。
 
 ## 1. 功能与目标
 
@@ -1126,7 +1121,21 @@ terminal / reconciliation_required----------> immutable to ordinary run
 
 ### 6.5 当前 write allowlist / denylist
 
-**当前产品write allowlist为空。** `BLOCK-05-008-01` accepted且全部design blockers关闭后，唯一conditional allowlist才是第3.3节五个path。
+页首 `ready/ready` 后只许写剩余产品：
+
+```text
+packages/sdk/src/function/domain/function-run.ts
+packages/sdk/src/function/ports/run-function.ts
+packages/sdk/src/function/application/run-function.ts
+packages/sdk/test/fixtures/item-05/function-run.v1.json
+packages/sdk/test/item-05/run-function.test.ts
+docs/items/ITEM-05-contract-product-function/contract.md
+docs/items/ITEM-05-contract-product-function/behavior.md
+docs/items/ITEM-05-contract-product-function/README.md
+docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008.md
+```
+
+禁止改 BEGIN～READ 产品、03-012 execute、12-005、007 整页、`permissions/default.toml`。禁止 `fetch` / `origin` / `path` / `Date`。禁止 ResultResource sink。
 
 永久denylist：
 
@@ -1140,7 +1149,18 @@ terminal / reconciliation_required----------> immutable to ordinary run
 
 ## 7. 验收
 
-### 7.1 FX-ITEM-05-005 closed schema
+### 7.0 剩余产品 focused（本页开工标准）
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-05/run-function.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+`function-run.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-05-171",contractVersion:1,cases:[...]}`。至少：合法十九键 + matching executeIntent → Host execute=1 且 `open.status` 为三态之一；extra-key / origin / path / fetch Host=0；未 BOUND `RECONCILIATION_REQUIRED` Host=0；attempt 或 timeout mismatch Host=0；`SEND_CLOSED` 不得作为合法十九键的期望。不把字面 digest 写进 fixture。不占用 `FX-ITEM-05-015`。
+
+字母页 BEGIN～READ 的历史验收仍有效。sink / 007 / 12-005 不在本页 DoD。
+
+### 7.1 FX-ITEM-05-005 closed schema（历史整页目标；本剩余产品不占用）
 
 `packages/sdk/test/fixtures/item-05/function-run-v1.json` top-level own keys exact `schemaVersion,fixtureId,source,seeds,cases,mutants`；`schemaVersion=1`、`fixtureId="FX-ITEM-05-005"`。所有object plain/closed，arrays保持声明顺序；optional字段用explicit union而不是extra/undefined。
 

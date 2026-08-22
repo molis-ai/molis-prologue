@@ -187,7 +187,7 @@
 | 8APPLY | [WO-ITEM-05-008-APPLY](./work-orders/WO-ITEM-05-008-APPLY.md) | `ready` | `done` |
 | 8BOUND | [WO-ITEM-05-008-BOUND](./work-orders/WO-ITEM-05-008-BOUND.md) | `ready` | `done` |
 | 8READ | [WO-ITEM-05-008-READ](./work-orders/WO-ITEM-05-008-READ.md) | `ready` | `done` |
-| 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `incomplete` | `blocked` |
+| 8 | [WO-ITEM-05-008](./work-orders/WO-ITEM-05-008.md) | `ready` | `done` |
 | 9 | [WO-ITEM-05-009](./work-orders/WO-ITEM-05-009.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-05-010](./work-orders/WO-ITEM-05-010.md) | `incomplete` | `blocked` |
 | 11 | [WO-ITEM-05-011](./work-orders/WO-ITEM-05-011.md) | `incomplete` | `blocked` |

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-05-171",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-nineteen-key-dispatched",
+      "operation": "run",
+      "expected": { "status": "ok", "open": "dispatched", "hostExecute": 1 }
+    },
+    {
+      "id": "legal-nineteen-key-known-not-dispatched",
+      "operation": "run",
+      "expected": { "status": "ok", "open": "known_not_dispatched", "hostExecute": 1 }
+    },
+    {
+      "id": "extra-origin",
+      "operation": "run",
+      "expected": { "status": "error", "code": "FUNCTION_NOT_EXECUTABLE", "hostExecute": 0 }
+    },
+    {
+      "id": "unbound-reconcile",
+      "operation": "run",
+      "expected": { "status": "error", "code": "RECONCILIATION_REQUIRED", "hostExecute": 0 }
+    },
+    {
+      "id": "timeout-mismatch",
+      "operation": "run",
+      "expected": { "status": "error", "code": "FUNCTION_NOT_EXECUTABLE", "hostExecute": 0 }
+    }
+  ]
+}
