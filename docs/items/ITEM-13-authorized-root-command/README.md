@@ -27,8 +27,10 @@
 | 4PATH | [WO-ITEM-13-004-PATH](./work-orders/WO-ITEM-13-004-PATH.md) | `ready` | `done` |
 | 4PAIR | [WO-ITEM-13-004-PAIR](./work-orders/WO-ITEM-13-004-PAIR.md) | `ready` | `done` |
 | 4HELD | [WO-ITEM-13-004-HELD](./work-orders/WO-ITEM-13-004-HELD.md) | `ready` | `done` |
+| 4SCAN | [WO-ITEM-13-004-SCAN](./work-orders/WO-ITEM-13-004-SCAN.md) | `ready` | `done` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
+| 5MATCH | [WO-ITEM-13-005-MATCH](./work-orders/WO-ITEM-13-005-MATCH.md) | `ready` | `done` |
 | 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-13-007](./work-orders/WO-ITEM-13-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-13-008-A](./work-orders/WO-ITEM-13-008-A.md) | `incomplete` | `blocked` |
@@ -64,8 +66,12 @@ WO-ITEM-13-004-PAIR 已 `ready / done / accepted`：一次 `assert_active` 后 W
 
 WO-ITEM-13-004-HELD 已 `ready / done / accepted`：inspect HOLD `held` 然后调用 PATH。零内容写。focused Rust 6/6，HOLD 9/9，PATH 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-017` / `CTR-ITEM-13-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。revoked 不 walk。不是 STAGE。不得把 13-004 / 12-005 整页标 ready。
 
+WO-ITEM-13-004-SCAN 已 `ready / done / accepted`：inspect HOLD `held` 然后调用 PAIR（Write 路径 + CAPTURE）。零内容写。focused Rust 6/6，PAIR 7/7，HOLD 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-018` / `CTR-ITEM-13-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。revoked 不加 snapshot。不得二次 `assert_active`。不得把 13-004 / 12-005 整页标 ready。
+
 WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）；产品半边仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
 
 WO-ITEM-13-005-A 已 `ready / done / accepted`：Host-private FIFO 表 `FileMutationQueueState`（apply/inspect/revoke + `assert_head`）。focused Rust 11/11，`COMMAND_NAMES.len()==34`，`ARCHITECTURE_VALID`。shape-only `pathIdentityFingerprint`，不 touch，不 lookup lease / Grant / proposal。fixture `FX-ITEM-13-010`。不得占用 `FX-ITEM-13-003` / `008` / `009`。不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。
+
+WO-ITEM-13-005-MATCH 已 `ready / done / accepted`：queue `assert_head` × HOLD held，`expectedTargetFingerprint == baseFingerprint`。零写、非 durable。focused Rust 10/10，queue 11/11，HOLD 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-019` / `CTR-ITEM-13-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 `005-B`。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
 
 WO-ITEM-13-010已`ready/done/accepted`：ACT-001的最小source-owner与descriptor-safe grammar correction把request/reauthorize/inspect/revoke canonical input grammar从Tauri adapter私有实现上提为ITEM-13 neutral Port-input parser；Tauri与后续MemoryHost/Mock只能消费四个throwing-free seam并映射各自错误，不复制grammar。新owner有意移除旧Tauri array validator的`input.length` property get：own prototype/keys/data descriptors/canonical values均合法的Array Proxy即使`get` trap会throw也会accepted，且trap调用数为0；throwing structural trap与revoked Proxy仍返回`undefined`。Exact3交付通过focused `15/15`、strict TypeScript、docs/diff/status gates，fresh scoped review Blocker/P1/P2=`0/0/0`；public schema/error/authority/wire/output/state、Rust与package/API surface均不变。它已解除ITEM-02 WO-009的root parser owner blocker。

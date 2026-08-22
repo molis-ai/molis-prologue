@@ -342,6 +342,24 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock：** focused `FX-ITEM-13-017`。不要冻 13-004 / 12-005。
 - **版本：** `1`。atomic replace / 改 PATH 函数体 / 新 command / 标 13-004 ready 为 breaking。
 
+## CTR-ITEM-13-024 held then PAIR capture（004-SCAN）
+
+`WO-ITEM-13-004-SCAN` 冻结 `preflight_held_capture`：inspect HOLD 且 `held`，立刻调用 PAIR。零内容写。revoked 不加 snapshot。不得二次 `assert_active`。
+
+- **Surface：** `crates/prologue-host-tauri/src/patch_scan.rs#preflight_held_capture`。无 public export。无 Tauri command。
+- **输入 / 输出：** PAIR 十键 + `proposalRef` → CAPTURE 九键或 `PATCH_*` / PAIR 原样码。必须调用 `preflight_capture_with_write_lease`。
+- **Mock：** focused `FX-ITEM-13-018`。不要冻 13-004 / 12-005。
+- **版本：** `1`。atomic replace / 二次 `assert_active` / 改 PAIR 函数体 / 标 13-004 ready 为 breaking。
+
+## CTR-ITEM-13-025 queue head × held proposal（005-MATCH）
+
+`WO-ITEM-13-005-MATCH` 冻结 `assert_head_held_proposal`：inspect queue + inspect HOLD，CAS fingerprint/root/operation，调用 `assert_head`。零写。不是 durable。不是 `005-B`。
+
+- **Surface：** `crates/prologue-host-tauri/src/patch_queue_match.rs#assert_head_held_proposal`。无 public export。无 Tauri command。
+- **输入 / 输出：** closed 四键 → 六键 fact 或 `PATCH_*` / `QUEUE_*`。`expectedTargetFingerprint` leftover 钉等于 HOLD `baseFingerprint`。
+- **Mock：** focused `FX-ITEM-13-019`。不要冻 13-005 / 13-004。
+- **版本：** `1`。durable / started / touch / `005-B` / 标 13-005 ready 为 breaking。
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
@@ -499,7 +517,7 @@ App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports
 
 ## CTR-ITEM-13-012 Versioning
 
-Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。process-private queue 表六键改键、把 TTL/claim/started/touch 或 `lib.rs` command 塞进 CTR-ITEM-13-016 亦属 breaking。staged-patch 四键改键、把 stored_text / 001-K apply / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-019 亦属 breaking。result-snapshot 四键改键、改 HOLD 四函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-020 亦属 breaking。write-path 九键改键、把 atomic replace / 内容写 / `lib.rs` 塞进 CTR-ITEM-13-021 亦属 breaking。preflight 十键改键、二次 `assert_active` / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-022 亦属 breaking。held-path 十键改键、改 PATH 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-023 亦属 breaking。
+Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。process-private queue 表六键改键、把 TTL/claim/started/touch 或 `lib.rs` command 塞进 CTR-ITEM-13-016 亦属 breaking。staged-patch 四键改键、把 stored_text / 001-K apply / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-019 亦属 breaking。result-snapshot 四键改键、改 HOLD 四函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-020 亦属 breaking。write-path 九键改键、把 atomic replace / 内容写 / `lib.rs` 塞进 CTR-ITEM-13-021 亦属 breaking。preflight 十键改键、二次 `assert_active` / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-022 亦属 breaking。held-path 十键改键、改 PATH 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-023 亦属 breaking。scan 十一键改键、二次 `assert_active` / 改 PAIR 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-024 亦属 breaking。queue-match 四键改键、durable / started / touch / `005-B` / `lib.rs` 塞进 CTR-ITEM-13-025 亦属 breaking。
 
 ## CTR-ITEM-13-013 Opaque native file source streaming（M-07 / P0）
 

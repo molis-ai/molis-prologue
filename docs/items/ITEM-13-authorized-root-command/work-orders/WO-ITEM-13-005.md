@@ -23,7 +23,7 @@
 |---|---|---|---|
 | `BLOCK-13-005-01` Host-private FIFO 表 | apply/inspect/revoke + `assert_head`；shape-only path identity；无 touch | ITEM-13 / [`005-A`](./WO-ITEM-13-005-A.md) | **closed**（005-A `ready/done`）。整页仍 blocked |
 | `BLOCK-13-005-02` durable storage + cross-process lease/journal | plan 唯一产品文件 `crates/prologue-storage/src/file_mutation_queue.rs`；CTR-008 expiry/heartbeat/journal | ITEM-13 后继；durable primitive 消费 ITEM-02 | **open。** 005-A `restart()` 清空，不能冒充跨进程 reclaim |
-| `BLOCK-13-005-03` claim 前复验 proposal/fingerprint | CTR-008 Claim 前复验；需要 13-004 Host persist 的 `patch-proposal` | ITEM-13 / 004 Host | **open。** 005-A 的 `expectedTargetFingerprint` 只是原样绑定 |
+| `BLOCK-13-005-03` claim 前复验 proposal/fingerprint | CTR-008 Claim 前复验；HOLD persist 已验收。process-private 复验半边 closed by [`005-MATCH`](./WO-ITEM-13-005-MATCH.md) | ITEM-13 / 005-MATCH | **open（durable claim 仍开）。** MATCH 只关 process-private head×held CAS。不得 durable / started |
 | `BLOCK-13-005-04` started 无 receipt reconcile | BEH-009；holder crash 后 started≠unstarted | ITEM-13 后继 | **open。** 005-A 无 `started` 态。对照 03-012-R：不得把 process-private 行写成 durable crash ledger |
 | `BLOCK-13-005-05` 12-005 lease 产品 + 13-004 Host commit + 10-003 Grant | 真实写链仍开 | ITEM-12 / 13-004 / ITEM-10 | **open。** 本页不得发明 lease Host，不得把外国整页标 ready |
 | `BLOCK-13-005-06` file-write Host topology | 无 008-D 对等的 write capability/command/ACL 委托 | ITEM-02 | **登记半边 closed**（[`WO-ITEM-02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) `ready/done`：`file-write@1`、两 command/method、`prologue-host:file-write`、internal `createTauriFileWritePort`）。产品半边仍开。本页不得发明第五/第六 Host command，不得把本页标 ready |
