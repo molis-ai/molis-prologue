@@ -18,6 +18,7 @@ import {
   type AgentResolutionReasonCode,
   type AgentResolveStartResultV1,
 } from "../domain/resolution-receipt.js";
+import { projectPermissionCompositionSlotsV1 } from "../domain/permission-composition-slots.js";
 import {
   resolveDefaultExecutorV1,
   type AgentResolverPortsV1,
@@ -542,12 +543,24 @@ async function resolveInner(raw: unknown): Promise<AgentResolveStartResultV1> {
   }
 
   envelope.clock.now();
+  const projected = projectPermissionCompositionSlotsV1(Object.freeze({
+    schemaVersion: 1 as const,
+    compositionRef: nextReceipt.ref,
+  }));
+  if (projected.status !== "ok") {
+    return rejected(createAgentResolutionError({
+      code: "AGENT_INPUT_INVALID",
+      reasonCode: "invalid_shape",
+      field: "/input",
+    }));
+  }
   const durable: AgentResolutionDurableRecordV1 = Object.freeze({
     schemaVersion: 1,
     receipt: nextReceipt,
     bundles: frozen.bundles,
     artifactRefs: merged.artifactRefs,
     collaboratorCharacterRefs: merged.collaboratorCharacterRefs,
+    permissionComposition: projected.value,
   });
   const commitInput = Object.freeze({
     owner: envelope.owner,

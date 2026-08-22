@@ -12,7 +12,7 @@ validating → freezing → committed
 
 permission链路固定为：`committed AgentResolutionReceipt.ref`（composition locator）→ ITEM-12 published candidate → ITEM-08 root Run create/state-lineage同一CAS initial attach。receipt不携带candidate/current；publication不等于attach；attach前不存在verified current handoff。
 
-Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM-07-001 closed decode。唯一 result 是 `{status:"valid", value, inputFingerprint}` 或 `{status:"invalid", error}`；fingerprint 不进 command。error 由 `createAgentStartInputError` 生成 frozen POJO，不 throw。first-error 是全序，冻结在 `contract.md` §1.1.3：先 context 树 23 步（一律 `context_invalid` 与表内 field/limit），再 input；嵌套声明序与 `prompt`/`modelResolution`/`continuation` 的 `kind` → 未知键 → 缺变体字段见 §1.1.3.2–1.1.3.3。ExactRef 带 `owner` 且该对象已被访问时赢家是 `OWNER_MISMATCH`；list 已 overflow 则不访问 items。`expiresAt` 不得走 `new Date(raw).toISOString()`。schema 层拒绝 owner 覆盖和任何 permission-snapshot / composition / caller-hash 键；这不等于 current relation 已实现。canonical command 与 002 executor/policySource 之后，WO-003 纯 merge 先求出 effective set，再交给后继 freeze。current attach/replace/read 仍由 WO-010 指向的 ITEM-08 owner 负责，且尚未 implementation-ready。
+Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM-07-001 closed decode。唯一 result 是 `{status:"valid", value, inputFingerprint}` 或 `{status:"invalid", error}`；fingerprint 不进 command。error 由 `createAgentStartInputError` 生成 frozen POJO，不 throw。first-error 是全序，冻结在 `contract.md` §1.1.3：先 context 树 23 步（一律 `context_invalid` 与表内 field/limit），再 input；嵌套声明序与 `prompt`/`modelResolution`/`continuation` 的 `kind` → 未知键 → 缺变体字段见 §1.1.3.2–1.1.3.3。ExactRef 带 `owner` 且该对象已被访问时赢家是 `OWNER_MISMATCH`；list 已 overflow 则不访问 items。`expiresAt` 不得走 `new Date(raw).toISOString()`。schema 层拒绝 owner 覆盖和任何 permission-snapshot / composition / caller-hash 键；这不等于 current relation 已实现。canonical command 与 002 executor/policySource 之后，WO-003 纯 merge 先求出 effective set，再交给后继 freeze。WO-010 冻结 composition slot record（canonical absent = JSON `null`）。current attach/replace/read 仍由 ITEM-08 `agent-run` owner 负责，且尚未 implementation-ready。
 
 ## 2. Behavior matrix
 
@@ -32,9 +32,9 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 | BEH-ITEM-07-012 | 同 fixture 在 production pure resolver 与 Mock | receipt fingerprint、effective refs、error code/reason/order byte-equivalent；Host capability 必须显式注入 |
 | BEH-ITEM-07-013 | Start 未指定 refinement，或显式指定 `on/off` | 缺省为 `on` 且冻结 `standard` strategy exact ref/fingerprint；`off` 仅使 ITEM-08 的同 Run verification 不调度，其他安全门不变 |
 | BEH-ITEM-07-014 | Character/Start/spawn 指定 model effort、sandbox、permission 或 strategy，而 parent/Host/Policy 不支持或更窄 | 不支持值返回稳定 error 且 Run/model dispatch=0；可收窄的值生成唯一 effective profile，receipt 可说明每个排除层 |
-| BEH-ITEM-07-015 | ITEM-12解析permission composition | 只exact-get committed `AgentResolutionReceipt.ref`的closed slot record；Runtime/Character/Start/parent/Skill每个适用slot为exact selection或canonical absent；inline object/caller digest/latest lookup次数为0 |
-| BEH-ITEM-07-016 | resolution committed、ITEM-12 candidate published、root Run initial attach | receipt中permission-snapshot ref字段数=0；ITEM-12 candidate身份数=1；ITEM-08在root Run create/state-lineage同一owner CAS中attach后current数=1；publication后attach前crash时current/handoff均为0 |
-| BEH-ITEM-07-017 | default executor、root parent absent、Skill不同execution mode或caller提交hash/ref | default无synthetic Character，root parent必absent；Skill slot只按ITEM-20 accepted mode适用；caller composition/candidate/hash/digest全部拒绝且ITEM-12 publish、Run create、current attach为0 |
+| BEH-ITEM-07-015 | ITEM-12解析permission composition | 只exact-get committed `AgentResolutionReceipt.ref` 的七键 slot record；键永不省略；Runtime 为 `runtime-permission-source` ExactRef；Character/Start/parent/Skill 本切片均为 JSON `null`（不是 `"absent"`、不是缺键、Skill 不是 `[]`）；inline object/caller digest/latest lookup次数为0 |
+| BEH-ITEM-07-016 | resolution committed、ITEM-12 candidate published、root Run initial attach | receipt 中 `permissionSnapshotRef`/`executionPermissionSnapshotRef`/任何 permission-snapshot ref 字段数=0；ITEM-12 candidate身份数=1；ITEM-08在root Run create/state-lineage同一owner CAS中attach后current数=1；publication后attach前crash时current/handoff均为0。本 Item 不实现 attach |
+| BEH-ITEM-07-017 | default 或 Character executor、root parent、Skill refs、caller hash | 本切片 Character/Skill/Start 仍 `null`（executor.character 与 receipt `skillRefs` 都不自动变成 island）；root `parent` 必须 `Object.is(null)`；非 `null` parent / `"absent"` / 省略键 / extra snapshot 键 → `RESOLUTION_RECEIPT_INVALID`；caller composition/candidate/hash/digest 全部拒绝且本切片不 publish snapshot、不 create Run、不 attach |
 
 `WO-ITEM-07-009-A` 已验收：闭集四键算出 `profileFingerprint`。`on` 编码 `strategy="standard"`，`off` 省略该键。不含 permission snapshot。不得把 009 整页标 ready。
 
@@ -48,7 +48,9 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 
 `WO-ITEM-07-009-F` 已验收：Application 把 009-B→009-E 收成 receipt 片段。`on` 写 `strategy:"standard"`，`off` 省略。不查 live registry。不得把 009 整页标 ready。
 
-`WO-ITEM-07-010-COMP` 冻结 Domain 两键 composition locator：`schemaVersion=1` + `compositionRef` kind=`agent-resolution-receipt`。不是 07-004 wrap，不是 slot DTO，不是 12 `issue`。不得把 07-010 / 12-009 整页标 ready。fixture `FX-ITEM-07-014`。
+`WO-ITEM-07-010-COMP` 已验收 Domain 两键 composition locator：`schemaVersion=1` + `compositionRef` kind=`agent-resolution-receipt`。fixture `FX-ITEM-07-014`。
+
+`WO-ITEM-07-010` 冻结七键 slot DTO、canonical absent=`null`、Runtime singleton mint、durable `permissionComposition` 与 get-by-`compositionRef`。Character/Start/Skill 本切片 explicit `null`，使 12 可对空 island 消费而不等待 18/20 CRUD；以后填充同名字段，不改 locator kind。不是 12 `issue`，不是 08 attach。不得把 12-009 / 08-011 / 10-002 整页标 ready。fixture `FX-ITEM-07-015`。
 
 ## 3. Failure, concurrency and recovery rules
 

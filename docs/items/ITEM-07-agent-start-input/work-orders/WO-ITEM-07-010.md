@@ -1,130 +1,150 @@
-# WO-ITEM-07-010 Permission composition / single candidate owner correction
+# WO-ITEM-07-010 Permission composition slot record
 
-> 本文件是 BLOCK-12-009-01/06 的 ITEM-07 半边设计门。跨owner source与ITEM-08 exact surface尚未accepted，当前不能用于开发。
+> 本页是 ACT-ITEM-07-010 的唯一开工入口。实现者只读本页、CTR-ITEM-07-007 / §3.1、已验收 [`010-COMP`](./WO-ITEM-07-010-COMP.md) 两键 locator、已验收 [`007-004`](./WO-ITEM-07-004.md) `receipt.ref`。剩余 ITEM-07 函数拆分全部留在本父页：七键 slot DTO、canonical absent、Runtime mint、durable persist、get-by-`compositionRef`。**不是** 12 `issue`。**不是** 08 attach/current。**不得**再拆字母 WO。**不得**把 12-009 / 08-011 / 10-002 / 13-004 整页标 ready。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-07` / `ACT-ITEM-07-010` / `CTR-ITEM-07-007` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
-| 覆盖 | `P-01/P-06/P-07/A-17/C-09/SEC-10/SEC-15`；不新增requirement ID |
-| 迁移分类 | `借鉴`；借Adeptify owner-derived locator、immutable write/replay与只读revalidate姿势，不复制源码或其TaskContext身份模型 |
+| 覆盖 | `P-01/P-06/P-07/A-17/C-09/SEC-10/SEC-15`；BEH-ITEM-07-015～017；不新增 requirement ID |
+| 已完成前置 | `WO-ITEM-07-004` `done`。`WO-ITEM-07-010-COMP` `done/accepted`（locator kind=`agent-resolution-receipt`） |
+| 直接后继 | ITEM-12 `issue({compositionRef})` consume-side（12-009 仍 blocked）。ITEM-08 attach 仍 blocked |
+| 迁移分类 | `借鉴`；借 Adeptify owner-derived locator、immutable write/replay 与只读 revalidate 姿势。vendor copy=`0` |
 
-## 当前结论
-
-**不可开始开发。** WO-ITEM-07-001 现已冻结 Start/Continue closed values，并禁止 public input 携带 owner、composition locator、permission-snapshot candidate/current 或 caller hash。本 WO 仍只拥有 composition locator / single-candidate / root current-ref owner correction。已裁决 `AgentResolutionReceipt.ref` 是ITEM-07唯一authoritative permission composition exact locator；`permissionSnapshotRef`与`executionPermissionSnapshotRef`都必须从receipt移除。ITEM-12基于该locator另行发布且只发布一个candidate identity，ITEM-08 `agent-run` owner再把candidate挂成root current。receipt、candidate content与current relation是三个不同owner事实，不能互相冒充。exact attach/replace/read Port 仍未冻结。
-
-当前能冻结owner与控制边界，但不能冻结composition persisted DTO、source-ref kind/cardinality、ITEM-08 attach/read Port、stable errors、fixture、实现文件或产品验收命令。原因是ITEM-18尚无canonical Character permission contribution，ITEM-20尚未按finite/INLINE/FORK裁决Skill slot/context locator，ITEM-08 CTR-009也明确只冻结root owner responsibility而未冻结exact surface。
-
-**本页仍 `incomplete/blocked`，不得标 ready。** leftover 半边 [`WO-ITEM-07-010-COMP`](./WO-ITEM-07-010-COMP.md) 只钉 composition locator kind，不解 slot DTO。
+## 0. Blockers
 
 | ID | 事实 | 状态 |
 |---|---|---|
-| `BLOCK-07-010-01` | composition locator kind=`agent-resolution-receipt` | **closed**（[`010-COMP`](./WO-ITEM-07-010-COMP.md) `done/accepted`）。slot record 仍开 |
-| `BLOCK-07-010-02` | persisted slot DTO / Runtime·Character·Start·Skill source-ref kind/cardinality | **open**。不得发明 field 名或 canonical absent 编码（`absent` vs `null` 未写死） |
-| `BLOCK-07-010-03` | 12 `issue` / 08 attach / parent 整页 | **open**。COMP 不是 issue 授权 |
+| `BLOCK-07-010-01` | composition locator kind=`agent-resolution-receipt` | **closed**（[`010-COMP`](./WO-ITEM-07-010-COMP.md)） |
+| `BLOCK-07-010-02` | persisted slot DTO / Runtime·Character·Start·Skill kind/cardinality / canonical absent | **closed**（本页 CTR-007 / §3.1：absent=`null`） |
+| `BLOCK-07-010-03` | 12 `issue` 实现 / 08 attach Port | **out of scope**（外国 owner；不挡本页 ready） |
+
+18/20 canonical contribution 未就绪：**本切片 Character/Start/Skill 写 JSON `null`**（explicit absent，不是 fail-closed 等 CRUD）。12 可将 island 映射为空/`startInputOverride=null`。以后 18/20/07 填同一七键，不改 `compositionRef.kind`。
 
 ## 1. 功能与目标
 
-用户发起root Agent start时只提交既有`AgentStartInput`。Runtime自行解析并提交一个immutable resolution/composition receipt；调用方不交owner、composition locator、candidate ref、hash或source digest。ITEM-12只能按receipt exact ref读取每个适用slot，发布一个immutable permission candidate。只有ITEM-08在创建root Run的同一owner CAS里attach后，该candidate才是current；重启、并发或丢响应都不会产生第二permission identity。
+committed `AgentResolutionReceipt.ref` 已是唯一 composition locator。本页把 ITEM-12 将 exact-get 的 **七键 slot record** 写成 durable 事实：
 
-## 2. 必要背景与系统边界
+- public receipt **零** `permissionSnapshotRef` / `executionPermissionSnapshotRef` / 任何 `permission-snapshot` ref。
+- durable `permissionComposition` 七键全部出现。Runtime 必有 `ExactRef<"runtime-permission-source">`。Character / Start / parent / Skill 本切片均为 `null`。
+- `get({schemaVersion:1, compositionRef})` 只按 receipt exact ref 读该 record。inline object、fingerprint、profile 名、caller hash、latest = `RESOLUTION_RECEIPT_INVALID`。
 
-现有`AgentResolutionReceipt`同时出现`permissionSnapshotRef`与`executionPermissionSnapshotRef`，但Architecture与CTR-ITEM-12-011都只允许一个context current permission identity。ITEM-08 CTR-009已经裁决root current state owner是`agent-run`；ITEM-12只拥有candidate content。因此ITEM-07不能保留任一snapshot ref并让下游选择，也不能自己宣布current。
+用户结果：root Start 仍只交既有 `AgentStartInput`。ITEM-12 凭 `receipt.ref` 读到闭集 slots，可对空 island 消费。重启只 replay 同一 receipt row，不 mint 第二 composition 身份。
 
-- ITEM-07只写resolution/composition receipt，不发布permission content、不写context current。
-- ITEM-12只写immutable candidate content；content row/edge/latest均不声明current。
-- ITEM-08既有root `ExactRef<"agent-run">` owner唯一写current relation；ITEM-04 Operation只供single-owner CAS/replay参考，不是shadow current。
-- ITEM-18/20只生产各自canonical source contribution；不能持root current或把caller hash当authority。
+### 1.1 非目标
 
-### 2.1 Adeptify两轮窄查与迁移分类
+修改 requirements / architecture / roadmap / 其他 Item。实现 12 `issue` / snapshot preimage / Host digest。冻结 08 attach/replace/read Port、relation revision、inspect。裁决 child/Skill context owner。复制 Adeptify 源码。占用 `FX-ITEM-07-001`～`014`。发明 `COMPOSITION_SLOTS_INVALID`。
 
-Grok CLI xhigh第一轮定位source/test，第二轮按Prologue边界核对差异。可借鉴：
+## 2. 必要背景
 
-- `adeptify-next/client-core/ts/ai/execution-store/task-context-snapshot-store.ts` 的same-content replay / different-content conflict；
-- `adeptify-next/client-core/ts/ai/task-board/run-records.ts#bindTaskBoardRunRecoverySnapshot` 的Run-owned locator与冲突检查；
-- `adeptify-next/client-core/ts/ai/task-command/stored-run-retry-authority.ts` 的exact snapshot读取、current source只读复验与fail-closed；
-- `adeptify-next/contracts/client/ai/session-task/execution-snapshot-persist-request.schema.json` 与 `client-core/ts/public-api/runtime/execution-snapshot.ts` 的caller只交scope、owner自行读取/计算/持久化。
+Owner 边界已冻结：ITEM-07 只写 composition receipt；ITEM-12 只写 candidate content；ITEM-08 `agent-run` 只写 current。receipt / candidate / current 不得互相冒充。
 
-对应测试证据集中在`adeptify-next/client-core/ts/tests/ai/execution-store-path-integrity.test.ts`、`stored-run-retry-authority.test.ts`、`task-command-retry-lineage.test.ts`与`task-command-capability-profile.test.ts`；它们证明TaskContext immutable/retry行为与closed capability gate，不证明permission aggregate/current relation。
+Adeptify 无 durable permission composition。只借鉴 `task-context-snapshot-store.ts` same-content replay、`run-records.ts` Run-owned locator、`stored-run-retry-authority.ts` exact 读取 + fail-closed。禁止迁 TaskContext：snapshot id 从 `runId` 派生、caller `argsHash`、无 canonical absent。分类=`借鉴`，vendor copy=`0`。
 
-不能迁移其TaskContext模型：它没有durable permission composition/snapshot/current；`persistAcceptedTask`先建Run，`runtime-node-execution`后写TaskContext并补绑；snapshot id从`runId`派生；retry会把parent recovery snapshot复制给新Run；asset resolver没有显式slot/canonical absent；部分intent允许caller传`argsHash`。这些都违反ITEM-07/12/08单owner边界。因此整体分类为`借鉴`，无vendor copy。
+`kind:"absent"` 是 002/003 `policySource` 判别器，**禁止**进入本 DTO。ITEM-12 snapshot 用 `parent=null` / `startInputOverride=null` / 空 island 列表；本页 singular/list 缺席一律 `null`，12 再映射成空列表。
 
-## 3. 架构位置与调用链
+## 3. 架构与文件
 
 ```text
-AgentStartInput
-→ ITEM-07 resolve/freeze closed composition slots
-→ committed AgentResolutionReceipt.ref        # authoritative composition locator
-→ ITEM-12 issue(composition locator)
-→ one PublishedPermissionSnapshot candidate   # immutable content, not current
-→ ITEM-08 root Run owner create/state-lineage CAS
-   └─ attach candidate as the only current ref
-→ ITEM-12 read-only current/source revalidate
-→ ITEM-10 verified hash consumer
+AgentStartInput → resolveStart（004）commit receipt
+                 └─ durable.permissionComposition = project(receipt.ref)
+→ ITEM-12 issue({compositionRef})        # 非本页
+   └─ getPermissionCompositionSlotsV1    # 本页 consume
+→ ITEM-08 attach current                 # 非本页
 ```
+
+允许修改：
+
+```text
+docs/items/ITEM-07-agent-start-input/work-orders/WO-ITEM-07-010.md
+packages/sdk/src/agent/domain/permission-composition-slots.ts
+packages/sdk/src/agent/application/get-permission-composition-slots.ts
+packages/sdk/src/agent/domain/resolution-receipt.ts
+packages/sdk/src/agent/application/resolve-start-input.ts
+packages/sdk/test/fixtures/item-07/permission-composition-slots.v1.json
+packages/sdk/test/item-07/p0/permission-composition-slots.test.ts
+```
+
+`resolution-receipt.ts` 只给 `AgentResolutionDurableRecordV1` **新增** required `permissionComposition`。`receiptFingerprint` 预像与 public receipt 键 **不得**加入 slots / snapshot ref。`resolve-start-input.ts` 在构造 durable 时写入 `projectPermissionCompositionSlotsV1({schemaVersion:1, compositionRef: nextReceipt.ref})`；project 失败 → `AGENT_INPUT_INVALID` / `invalid_shape` / `/input`（自产 ref 必须合法）。
+
+禁止：`public/`、package export、`policy/**`、`character/**`、`host/`、`composition/`、roadmap、ITEM-08/12/18/20 文档与产品。禁止 `validateExactRef` / `issue(` / `attach` / `revalidate` / `new Date`（**仅**新 Domain/Application 两文件；004 既有源码不回溯删词）。数字字面不得下划线。
 
 ## 4. 技术逻辑
 
-### 4.1 Receipt 与single candidate
+类型、kind、cardinality、mint、digest、12 映射以 CTR-007 / `contract.md` §3.1 为唯一全文。本页只钉控制顺序。
 
-permission candidate完全移出`AgentResolutionReceipt`。receipt中`permission-snapshot` ref字段数固定为零；其exact `ref`定位owner-scoped immutable composition record。ITEM-12的published result是唯一candidate ref来源，candidate identity不得从Run/Operation/Character/Skill id派生。ITEM-08 attach后仍只有同一个ref成为current，不mint“execution snapshot”别名。
+### 4.1 Domain
 
-该拆分避免循环依赖：composition receipt先提交，ITEM-12才能按exact locator签发candidate；若把candidate塞回content-addressed receipt，就会要求receipt与candidate互相先存在。
+`permission-composition-slots.ts`。无 I/O。可 import 019 `validatePermissionCompositionLocatorV1`、`encodeCanonicalJsonValueV1`、`sha256Hex` / `sha256Digest`。禁止 import `policy/` `character/` `model/domain` `host/` `composition/`。
 
-### 4.2 Slot selection
+1. `validatePermissionCompositionSlotsV1(input)`  
+   根闭集恰好七键。`schemaVersion` `Object.is(..., 1)`。`compositionRef` leftover 钉 019 同形 `agent-resolution-receipt` ExactRef。`runtime` 必为 `runtime-permission-source` ExactRef，禁止 `null`。`character` = `null` 或 `character` ExactRef。`start` = `null` 或 `agent-start-permission-source` ExactRef。`parent` leftover 钉 `Object.is(..., null)`。`skill` = `null` 或 dense `1..64` `skill` ExactRef（排序/去重/同 id 多 revision 见 §3.1）。缺键 / extra（含 `permissionSnapshotRef` `executionPermissionSnapshotRef` `current` `subagent` `islands` `ref` `absent` `[]` 冒充 Skill）→ `RESOLUTION_RECEIPT_INVALID`。
 
-root composition record必须显式覆盖Runtime、Character、Start、parent、Skill五类slot。Runtime必有exact immutable source；Character是selected exact revision或default-executor canonical absent；Start是ITEM-07 owner生成的immutable contribution locator或canonical absent；root parent固定absent；Skill只按ITEM-20 accepted execution-mode规则选择exact contribution或absent。Canonical absent是identity事实，不能省字段后让ITEM-12从live latest、raw StartInput或registry猜。
+2. `projectPermissionCompositionSlotsV1(input)`  
+   先 019 校验两键 `{schemaVersion,compositionRef}`。成功则七键：`runtime` = §3.1 singleton mint（`selected:"runtime-default"`，`revision:1`）；`character`/`start`/`parent`/`skill` = `null`。**不**抄 `executor.ref` / `skillRefs` / `permissionProfile`。
 
-Host physical fact、hard-deny、rule layer aggregate/hash不属于该slot record的owner范围，仍由ITEM-12及对应source owner现验。本WO不冻结它们。
+3. `digestPermissionCompositionSlotsV1(input)`  
+   先 validate；成功 `sha256:` + 64 hex，公式见 §3.1。测试独立复算，禁止 candidate 回填。
 
-### 4.3 Root initial attach输入边界
+### 4.2 Application get
 
-public caller不能分别传composition/candidate。ITEM-08 internal start chain只能消费已committed resolution locator，以及ITEM-12针对同一locator返回的published candidate；root Run ref由ITEM-08在自身mutation中分配。candidate parent必须为absent，Run create/state-lineage/current attach同一CAS提交。publication成功但attach前崩溃只留下unattached historical candidate；receipt或Operation不能补挂。Exact handoff DTO、revision字段和stable error由ITEM-08 owner后续冻结。
+`getPermissionCompositionSlotsV1({schemaVersion, compositionRef, owner, store})`。不 throw。
+
+1. 019 校验 `{schemaVersion, compositionRef}`。  
+2. `store.get({owner, kind:"agent-resolution-receipt", id:compositionRef.id, codec: AGENT_RESOLUTION_RECEIPT_CODEC})`。  
+3. `null` / 无 `permissionComposition` / validate 失败 / `permissionComposition.compositionRef` 与请求三键不全等 / `compositionRef.revision !== receipt.ref.revision` → `{status:"error", code:"RESOLUTION_RECEIPT_INVALID"}`。  
+4. 成功 deep-freeze slots。Store throw 保持 Runtime owner。
+
+### 4.3 Persist
+
+004 控制顺序不重排。Clock 之后、commit 之前把 `permissionComposition` 写入 durable。同 fingerprint replay **不**重算 slots（读既有 row）。新 commit 的 row 必须带七键；无 slot 的历史 row 只允许 public receipt replay，12 get fail closed。
 
 ## 5. Contract
 
-CTR-ITEM-07-007当前只冻结第2～4节的owner、single-candidate、composition locator、slot applicability与root attach输入边界。Exact persisted DTO、source-ref kind/cardinality、internal Port、stable error、Mock/version均未冻结；当前文字不能反向生成实现API。
+CTR-ITEM-07-007。Mock=`FX-ITEM-07-015`。版本 `1`。
 
-| Owner | 当前缺口 | 本WO转ready前必须accepted的最小事实 |
-|---|---|---|
-| Runtime / profile composition | ITEM-12 named profile只有pure projection，无current/default exact locator；Runtime preset也未冻结permission source identity | 一个可exact-get、可revalidate的immutable Runtime permission contribution locator及唯一precedence；不得是名称/latest/digest |
-| ITEM-18 | Character exact ref存在，但permission profile/current/content contribution未冻结；旧`ResolveExecutorInput.permissionSnapshotRef`反向要求预先snapshot | Character selected/absent语义、canonical permission contribution及exact source revalidation；Character不接收或写current snapshot |
-| ITEM-20 | `effectivePermissionHash`无authority provenance，finite/INLINE/FORK的root/child/invocation locator未统一 | 逐mode冻结Skill slot是否适用于root、exact contribution locator、parent/context owner；caller/live latest hash不得成为authority |
-| ITEM-08 | root `agent-run` owner responsibility已明确，exact initial attach/read surface仍blocked | 接受“internal committed resolution locator + matching ITEM-12 candidate”边界，并冻结同Run create/state-lineage CAS、relation revision/replay/restart与ITEM-12只读view |
+## 6. 行为
 
-上述事实全部accepted后，fresh designer重读current source，只补exact persisted slot DTO、kind/cardinality、internal Ports/errors、文件范围、fixtures与validation；不得改变本WO已冻结的owner或把candidate放回receipt。
-
-## 6. 行为与边界
-
-明确非目标：修改requirements/architecture/roadmap或其他Item；设计ITEM-12 aggregate hash/Host fact；实现product/tests；冻结fixture、argv、file allowlist、stable error或Port version；裁决child/Skill context owner；复制Adeptify源码。
-
-所有正常、失败、并发与恢复路径都保持同一分层：receipt只说明composition；candidate publication不说明current；root owner CAS是current唯一线性化点。任何reader都不能从receipt、Operation、content edge/hash或latest推导current。
+N/A：Host、secret、Date。同输入两次 Domain 输出逐字段相同。get 不声明 current，不发布 candidate。error 无绝对路径、prompt、secret。`parent` 非 `null` 不得当成 12 snapshot integrity corruption（那是 12 的码）；本页只发 `RESOLUTION_RECEIPT_INVALID`。
 
 ## 7. 验收
 
-当前只验收以下设计事实：
+`permission-composition-slots.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-07-015",contractVersion:1,cases:[...]}`。至少：
 
-1. ITEM-07 receipt中permission candidate/current ref为零，receipt ref唯一定位composition；
-2. ITEM-12 candidate identity恰好一个，publication不等于current；
-3. Runtime/Character/Start/parent/Skill slot必须selected或canonical absent，caller digest与latest lookup均禁止；
-4. root parent absent，ITEM-08同Run-owner CAS才可initial attach；
-5. ITEM-04 Operation、receipt、content edge/hash均非shadow current。
+1. `legal-min`：019 合法两键 → project 七键；`runtime` id 按 §3.1 独立复算；其余四槽 `null`；digest 独立复算  
+2. 缺 `character` 键非法  
+3. `character:"absent"` 非法  
+4. `skill:[]` 非法  
+5. `parent` 为 `permission-snapshot` ExactRef 非法  
+6. extra `permissionSnapshotRef` 非法  
+7. extra `executionPermissionSnapshotRef` 非法  
+8. extra `current` 非法  
+9. `runtime:null` 非法  
+10. validate 接受非 singleton 的合法 `runtime-permission-source`（未来 fill）  
+11. validate 接受 `character` ExactRef（未来 18 fill）；project **仍**写 `null`  
+12. 源码（新 Domain/Application）不得含 `validateExactRef` / `issue(` / `attach` / `revalidate` / `policy/` / `new Date`
 
-本WO保持blocked时没有implementation fixture、allowlist、test argv或Definition of Done产品声明。仓库文档结构检查只能证明文档可被治理门读取，不能解除blocker。
+test-local：Memory AtomicStore commit 带 `permissionComposition` 的 durable → get 逐字段相同；缺该字段 get error；`compositionRef.revision` 与 `receipt.ref.revision` 不同 get error。004 `resolve-start.test.ts` 回归仍绿。010-COMP locator 回归仍绿。
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-07/p0/permission-composition-slots.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-07/p0/resolve-start.test.ts packages/sdk/test/item-07/p0/permission-composition-locator.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+### Definition of Done
+
+- [ ] 七键 slot DTO；absent=`null`；Runtime singleton mint；receipt 零 snapshot ref
+- [ ] durable `permissionComposition` + get-by-`compositionRef`；不是 12 `issue` / 08 attach
+- [ ] 不改 12-009 / 08-011 / 10-002 / 13-004 页首
+- [ ] focused + 004/COMP 回归绿；`ARCHITECTURE_VALID`；review Blocker/P1=0
 
 ## 8. 失败与恢复
 
-- composition commit前失败不发布receipt/candidate/Run；commit后response loss只inspect/replay同一receipt。
-- candidate publish后attach前失败允许留下unattached historical content，current与verified handoff为零。
-- attach commit后response loss/restart只由ITEM-08 exact Run owner恢复；ITEM-07 receipt和ITEM-12 latest都不能推断current。
-- 任一依赖只能提供mutable latest、caller hash、synthetic Character、双candidate或顺序双写Run/current时，本WO保持blocked；不增加兼容mapping。
-- 达到上述owner correction后停止，不提前猜实现surface。
+composition commit 前失败不发布 receipt。commit 后 response-loss 只 replay 同一 row。需要 12 `issue`、08 attach、把 12-009 标 ready、或把 candidate 写回 receipt 时停止 `contract_review`。
 
 ## 9. 开工顺序
 
-1. Runtime/profile、ITEM-18、ITEM-20按第5节接受各自source contribution与slot事实。
-2. ITEM-08基于本WO已冻结输出边界接受root initial attach/read owner Contract。
-3. fresh ITEM-07 designer重读current contracts，JIT补齐exact surface、文件范围、fixture与validation。
-4. 只有本页同时改为`ready / ready`后，writer才可实现；不得用现有receipt shape或Mock替代前置。
+页首已 `ready / ready`。只改第 3 节 allowlist。独立复核后再 `done`。

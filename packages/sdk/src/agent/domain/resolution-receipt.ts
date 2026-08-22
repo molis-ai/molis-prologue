@@ -4,6 +4,7 @@ import { deriveOwnerNamespaceDigest } from "../../kernel/identity.js";
 import { sha256Digest, sha256Hex } from "../../kernel/sha256.js";
 import type { AgentBudget } from "./budget.js";
 import type { AgentExecutionMode } from "./execution-mode.js";
+import type { PermissionCompositionSlotsV1 } from "./permission-composition-slots.js";
 
 const UTF8 = new TextEncoder();
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
@@ -110,6 +111,7 @@ export type AgentResolutionDurableRecordV1 = Readonly<{
   }>;
   artifactRefs: readonly ExactRef<"artifact">[];
   collaboratorCharacterRefs: readonly ExactRef<"character">[];
+  permissionComposition: PermissionCompositionSlotsV1;
 }>;
 
 const CATEGORY_BY_CODE: Readonly<Record<AgentResolutionErrorCode, AgentResolutionErrorCategory>> = Object.freeze({

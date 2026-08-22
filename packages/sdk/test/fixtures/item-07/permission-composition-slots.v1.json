@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-07-015",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "project-legal",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-character",
+      "operation": "validate-missing-character",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "character-absent",
+      "operation": "validate-character-absent",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "skill-empty",
+      "operation": "validate-skill-empty",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "parent-permission-snapshot",
+      "operation": "validate-parent-permission-snapshot",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "extra-permission-snapshot-ref",
+      "operation": "validate-extra-permission-snapshot-ref",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "extra-execution-permission-snapshot-ref",
+      "operation": "validate-extra-execution-permission-snapshot-ref",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "extra-current",
+      "operation": "validate-extra-current",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "runtime-null",
+      "operation": "validate-runtime-null",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "validate-runtime-nonsingleton",
+      "operation": "validate-runtime-nonsingleton",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "validate-character-ref-project-null",
+      "operation": "validate-character-ref-project-null",
+      "expected": { "status": "ok" }
+    }
+  ]
+}

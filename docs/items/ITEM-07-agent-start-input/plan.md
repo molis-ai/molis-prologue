@@ -19,8 +19,8 @@ Nexus capability disposition：`NXC-003 exact-agent-start-and-control = reshape`
 | CTR-ITEM-06-001/005/006 | 1 | exact registry snapshot、delete/freeze 语义 | 冻结 Character/Skill/Tool/MCP refs |
 | CTR-ITEM-12-001～005 | 1 | Policy input/decision、profile projection、Host ceiling | override 只能收紧；ITEM-07只冻结source selection，不生成aggregate hash |
 | CTR-ITEM-12-011 | candidate / blocked | publication candidate ≠ context current ≠ verified handoff | ITEM-12只以`AgentResolutionReceipt.ref`解析composition并发布candidate；不把candidate写回receipt |
-| CTR-ITEM-08-009 | responsibility frozen / surface blocked | root `agent-run` 是current binding唯一owner | ITEM-08 exact internal attach/read surface accepted前，ACT-010保持blocked |
-| CTR-ITEM-18-012、CTR-ITEM-20-004/010/011 | incomplete | Character与各Skill mode的canonical permission contribution | exact source locator/cardinality/applicability accepted前不猜slot DTO |
+| CTR-ITEM-08-009 | responsibility frozen / surface blocked | root `agent-run` 是current binding唯一owner | ACT-010 不实现 attach；08 exact attach/read surface 仍 blocked |
+| CTR-ITEM-18-012、CTR-ITEM-20-004/010/011 | incomplete | Character与各Skill mode的canonical permission contribution | 07-010 已冻同槽 consume 为 canonical `null`；18/20 以后填同一字段，不改 locator kind |
 | Architecture §5.1 / X-06 | 1 | lower-kebab `ExactRef.kind`；Runtime-derived owner | 禁止 underscore alias 与 public owner override |
 
 ITEM-18～21 未装配时 resolver 必须返回 `CAPABILITY_UNAVAILABLE`，不能构造假 Character/Skill/MCP/Memory。任何前置 Contract 改签名、owner 或 exact-ref 语义时，本 Item 停止并进入 `contract_review`。
@@ -38,9 +38,9 @@ ITEM-18～21 未装配时 resolver 必须返回 `CAPABILITY_UNAVAILABLE`，不�
 | ACT-ITEM-07-007 | committed receipt、requesting Runtime identity、redaction policy | bounded explanation projector；AC-14 capability removal reason 可机器断言 | CTR-ITEM-04-005 | BEH-ITEM-07-004、BEH-ITEM-07-011 |
 | ACT-ITEM-07-008 | FX-ITEM-07-001～FX-ITEM-07-004、生产纯 reducers | 写 `packages/sdk/src/testing/agent-input-builder.ts`、`packages/sdk/src/testing/resolution-fixtures.ts`、`packages/sdk/test/item-07/resolution-conformance.test.ts`、`packages/sdk/test/item-07/mock-parity.test.ts`；Mock/production fingerprint 与 reason 相同；禁止目录 glob | CTR-ITEM-07-001～CTR-ITEM-07-005 | BEH-ITEM-07-001～BEH-ITEM-07-012 |
 | ACT-ITEM-07-009 | A-42/C-09/R-10；CTR-ITEM-18-012、CTR-ITEM-01-010；FX-ITEM-07-005 | 新增 `refinement?: off|on`、Character execution profile 与 Runtime strategy defaults 解析；冻结 `AgentExecutionResolutionReceipt` fragment | CTR-ITEM-01-010、CTR-ITEM-18-012、CTR-ITEM-12-002 | BEH-ITEM-07-013、BEH-ITEM-07-014 |
-| ACT-ITEM-07-010 | BLOCK-12-009-01/06；current ITEM-07/08/12/18/20 Contract；Adeptify两轮窄查 | 收敛composition locator、single candidate与root initial attach边界；当前只冻结owner/退出条件，exact surface仍blocked | CTR-ITEM-12-011 candidate；CTR-ITEM-08-009 responsibility；ITEM-18/20 source correction未accepted | BEH-ITEM-07-015～BEH-ITEM-07-017 |
+| ACT-ITEM-07-010 | BLOCK-12-009-01 的 ITEM-07 半边；CTR-007 slot record | 七键 slot DTO + durable `permissionComposition` + get-by-`compositionRef`。Character/Start/Skill 本切片 `null`。不实现 12 `issue` / 08 attach | CTR-ITEM-07-007；CTR-ITEM-07-019；CTR-ITEM-07-008 `receipt.ref` | BEH-ITEM-07-015～BEH-ITEM-07-017 |
 
-Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并行生成，因为它们只形成一个 resolver boundary，且不得写其他 Action owner 文件。ACT-001～005 已 `done/accepted`。ACT-006 是主链路下一份 continue merge 切片（纯 reducer，不 persist）。public `resolveContinue` / turn receipt 仍归 ITEM-08。ACT-010 当前是阻断 composition/current-ref exact surface 的设计纠偏门，不是可越过前置提前编码的实现切片；它不阻断 ACT-001～006 的 locator/`receipt.ref`/continue merge。
+Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并行生成，因为它们只形成一个 resolver boundary，且不得写其他 Action owner 文件。ACT-001～005 已 `done/accepted`。ACT-006 是主链路下一份 continue merge 切片（纯 reducer，不 persist）。public `resolveContinue` / turn receipt 仍归 ITEM-08。ACT-010 现为 composition slot record 实现切片（`ready / ready`）；不阻断 ACT-001～006，也不授权 12 `issue` 或 08 attach。
 
 ## 4. 唯一 future file owner
 
@@ -56,7 +56,7 @@ Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并
 | 008 | `packages/sdk/src/testing/agent-input-builder.ts`、`resolution-fixtures.ts`、`packages/sdk/test/item-07/**` |
 | 009 | `packages/sdk/src/agent/domain/execution-profile-resolution.ts`、`packages/sdk/src/agent/application/resolve-execution-profile.ts`、`packages/sdk/test/item-07/execution-profile.test.ts` |
 | 010-COMP | `packages/sdk/src/agent/domain/permission-composition-locator.ts`、`packages/sdk/test/fixtures/item-07/permission-composition-locator.v1.json`、`packages/sdk/test/item-07/p0/permission-composition-locator.test.ts`。不实现 issue / slot DTO / attach |
-| 010 | `N/A`：WO-010 整页保持 `incomplete/blocked`；ITEM-18/20 source contribution 与 ITEM-08 exact attach surface accepted 前不冻结 slot DTO / Port allowlist |
+| 010 | `packages/sdk/src/agent/domain/permission-composition-slots.ts`、`packages/sdk/src/agent/application/get-permission-composition-slots.ts`、`packages/sdk/src/agent/domain/resolution-receipt.ts`（只加 `permissionComposition`）、`packages/sdk/src/agent/application/resolve-start-input.ts`（commit 写入 slots）、`packages/sdk/test/fixtures/item-07/permission-composition-slots.v1.json`、`packages/sdk/test/item-07/p0/permission-composition-slots.test.ts`。不实现 issue / attach |
 
 Read allowlist 为本 Item 三文件、上述前置 Contract/architecture、以及前置导出的 public types。所有 Action deny：`docs/product/requirements.md`、`docs/product/architecture.md`、`docs/items/ITEM-01-repository-governance/roadmap.md`、其他 Item 文档、`packages/sdk/src/agent/application/agent-loop.ts`、registry repository、Host/Provider adapters、任何 Adeptify path 或未登记 vendor 文件。Composition/public export 汇总留在共享集成边界，本 Item Action 不顺带修改共享 barrel。
 
@@ -73,10 +73,11 @@ Read allowlist 为本 Item 三文件、上述前置 Contract/architecture、以�
 | FX-ITEM-07-004 | `packages/sdk/test/fixtures/item-07/freeze-races.v1.json` | deterministic revision schedule；public | receipt 要么使用一个完整 revision set，要么整体 conflict；不混版 |
 | FX-ITEM-07-005 | `packages/sdk/test/fixtures/item-07/execution-profile-refinement.v1.json` | Character/StartInput/Runtime/parent/Host/Policy 组合向量；public | Character → explicit StartInput/spawn → Runtime standard → parent 优先级与 parent∩Host∩Policy 上限精确；默认 refinement=on |
 | FX-ITEM-07-014 | `packages/sdk/test/fixtures/item-07/permission-composition-locator.v1.json` | hand-authored；无正文/secret | 010-COMP：两键 locator kind=`agent-resolution-receipt`；extra snapshot/current/receipt 键拒绝；不证明 issue / slot DTO |
+| FX-ITEM-07-015 | `packages/sdk/test/fixtures/item-07/permission-composition-slots.v1.json` | hand-authored；无正文/secret | 010：七键 slot DTO；absent=`null`；Runtime mint 独立复算；extra snapshot/current/`absent`/`[]` 拒绝；不证明 issue / attach |
 
 Fixture schema 为 `item-07-fixture/1`；修改 input 或 oracle 必须同提交更新 fixture version/reason，禁止录制 secret、prompt 正文或真实路径。
 
-ACT-010 整页当前不另增 fixture。010-COMP 只登记 `FX-ITEM-07-014`。composition slot DTO/source kinds与root attach exact surface accepted后，才按当时真实source JIT冻结composition replay、candidate mix-up、publication-before-attach crash与root-parent拒绝场景；不得用ITEM-12 content fixture或ITEM-04 Operation fixture替代。
+ACT-010 登记 `FX-ITEM-07-015`。010-COMP 只登记 `FX-ITEM-07-014`。candidate mix-up、publication-before-attach crash 仍归 12/08；不得用 ITEM-12 content fixture 或 ITEM-04 Operation fixture 替代 slot DTO。
 
 ## 6. Exact validation
 
@@ -90,8 +91,7 @@ ACT-010 整页当前不另增 fixture。010-COMP 只登记 `FX-ITEM-07-014`。co
 | VAL-ITEM-07-001 | `pnpm --filter @prologue/sdk test -- item-07` | 120s | CTR-ITEM-07-001～CTR-ITEM-07-006；BEH-ITEM-07-001～BEH-ITEM-07-014 | Git/CI test result |
 | VAL-ITEM-07-002 | `pnpm --filter @prologue/sdk test:contract -- agent-resolution` | 120s | Runtime/Mock parity、exact refs、owner derivation | Git/CI test result |
 | VAL-ITEM-07-003 | `pnpm --filter @prologue/sdk api-report` | 120s | public input/receipt surface v1 | Git/CI test result |
-
-ACT-010 当前没有implementation validation argv；现有三条命令通过也不能证明composition locator或root current attachment已交付。
+| VAL-ITEM-07-010 | 见 WO-ITEM-07-010 §7 三条 argv | 120s | 仅 CTR-ITEM-07-007 slot DTO + get；004/COMP 回归；不证明 12 `issue` / 08 attach | Git/CI test result |
 
 ## 7. Action 失败、回滚与交接
 

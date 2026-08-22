@@ -4,7 +4,7 @@ Contract version `1`. 未来 public types 从 `@prologue/sdk/agent` 导出；WO-
 
 `AgentResolutionReceipt.ref` 是 ITEM-07 唯一 authoritative permission composition exact locator。它定位owner-scoped immutable resolution/composition record，但receipt/public projection不携带任何 `permission-snapshot` candidate/current ref。ITEM-12以该ref exact-get closed slot selection并另行发布唯一candidate；root current relation只由ITEM-08 `agent-run` owner写入。public caller不能提交composition ref、candidate ref、hash或source digest。
 
-Start/Continue closed values 由 CTR-ITEM-07-001 / WO-ITEM-07-001 冻结并可实现。Resolver ports 与 default-executor 由 CTR-ITEM-07-002 / WO-ITEM-07-002 冻结并可实现。纯 `mergeResolution` 由 CTR-ITEM-07-003 / WO-ITEM-07-003 冻结并可实现。`resolveStart` / committed receipt / same-kind freeze 由 CTR-ITEM-07-008 / WO-ITEM-07-004 冻结；本条不交付 `resolveContinue`、intent、explain、`operationRef` 或 current-ref。Continue override **pure merge** 由 CTR-ITEM-07-009 / WO-ITEM-07-006 冻结；本条不 persist turn receipt，不实现 public `AgentResolutionService.resolveContinue`。composition locator 的 **ref 身份**由 008 的 `receipt.ref` 交付；slot DTO / current-ref 仍由 CTR-ITEM-07-007 / WO-ITEM-07-010 拥有，exact attach/replace/read Port 保持 blocked。
+Start/Continue closed values 由 CTR-ITEM-07-001 / WO-ITEM-07-001 冻结并可实现。Resolver ports 与 default-executor 由 CTR-ITEM-07-002 / WO-ITEM-07-002 冻结并可实现。纯 `mergeResolution` 由 CTR-ITEM-07-003 / WO-ITEM-07-003 冻结并可实现。`resolveStart` / committed receipt / same-kind freeze 由 CTR-ITEM-07-008 / WO-ITEM-07-004 冻结；本条不交付 `resolveContinue`、intent、explain、`operationRef` 或 current-ref。Continue override **pure merge** 由 CTR-ITEM-07-009 / WO-ITEM-07-006 冻结；本条不 persist turn receipt，不实现 public `AgentResolutionService.resolveContinue`。composition locator 的 **ref 身份**由 008 的 `receipt.ref` 交付；slot DTO / canonical absent 由 CTR-ITEM-07-007 / WO-ITEM-07-010 冻结。ITEM-08 exact attach/replace/read Port 仍 blocked，不在 007 实现面。
 
 ## 1. Types and methods
 
@@ -1055,8 +1055,8 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 | CTR-ITEM-07-012 | Execution-profile merge（009-B） | `{character?,start?,runtime}` | 009-A `{profile,profileFingerprint}` | `EXECUTION_PROFILE_INVALID` | focused `FX-ITEM-07-007`；009 求交；schema `1` |
 | CTR-ITEM-07-013 | Execution-profile ceiling deny（009-C） | `{profile, parent?, host?, policy?}` | 009-A `{profile,profileFingerprint}` | `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED` | focused `FX-ITEM-07-008`；009 clip/receipt；schema `1` |
 | CTR-ITEM-07-014 | Execution-profile merge then deny（009-D） | `{runtime, character?, start?, parent?, host?, policy?}` | 009-A `{profile,profileFingerprint}` | `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED` | focused `FX-ITEM-07-009`；009 clip/receipt；schema `1` |
-| CTR-ITEM-07-007 | permission composition → candidate → root attach owner boundary；exact surface blocked | committed resolution ref、ITEM-12 published candidate、ITEM-08 root owner chain（exact handoff DTO未冻结） | one composition locator；one ITEM-12 candidate；one ITEM-08-owned root current binding | exact lifecycle errors未冻结；mix-up/missing/change必须fail closed且不能伪装content corruption | ITEM-12/08 internal consumers；ITEM-18/20/08 accepted前无Mock/Port version |
-| CTR-ITEM-07-019 | composition locator kind leftover（010-COMP；整页仍 blocked） | `{schemaVersion, compositionRef}` | frozen `{schemaVersion:1, compositionRef: ExactRef<"agent-resolution-receipt">}` | `RESOLUTION_RECEIPT_INVALID` | focused `FX-ITEM-07-014`；不要冻 07-010 / 12-009；schema `1` |
+| CTR-ITEM-07-007 | permission composition slot record（WO-010）；locator kind 已由 019 交付 | 已 committed `AgentResolutionReceipt.ref`；Domain 七键 slot DTO；durable `permissionComposition` | 闭集 slot record：Runtime 必有；Character/Start/parent/Skill 本切片 canonical `null`；receipt 零 snapshot ref | `RESOLUTION_RECEIPT_INVALID`；08 attach lifecycle 码不在本条 | focused `FX-ITEM-07-015`；ITEM-12 `issue` consume-side；不要冻 12-009 / 08-011；schema `1` |
+| CTR-ITEM-07-019 | composition locator kind leftover（010-COMP） | `{schemaVersion, compositionRef}` | frozen `{schemaVersion:1, compositionRef: ExactRef<"agent-resolution-receipt">}` | `RESOLUTION_RECEIPT_INVALID` | focused `FX-ITEM-07-014`；不要冻 12-009；schema `1` |
 | CTR-ITEM-07-008 | `resolveStart` + same-kind freeze + committed receipt（WO-004） | public Start + Runtime owner + 002 ports + 003 layers + Session get + snapshot lookup + 06-005 freeze + AtomicStore + Clock | `{status:"committed", receipt}` 或 `{status:"rejected", error}`；receipt 必有 `ref/sessionRef/state/executor/skillRefs/toolRefs/mcpServerRefs/contextMountRefs/mode/inputFingerprint/receiptFingerprint/schemaVersion`；无 `operationRef` / model/strategy/sandbox / permission-snapshot。`receiptRowId` / `receiptFingerprint` 预像与 `createAgentResolutionError` 以 WO-004 §4.4 / §5.2 为唯一算法 | 投影 001/002/003 码（只换 name）；本页另发 `SESSION_REF_STALE`、`IDEMPOTENCY_CONFLICT`、`REF_STALE`、`RESOLUTION_TIMEOUT`；06-005 **throw** 按 WO-004 §5.2 映射 | literal `FX-ITEM-07-001`；scripted ports/store；schema `agent-start-resolution-v1` / fixture `item-07-start-resolution/1` |
 | CTR-ITEM-07-009 | Continue override 纯 merge（WO-006） | canonical Continue command + 注入 ceiling（004 lists/mode + optional memory/model allow）+ `remainingBudget` | `{status:"merged", effectiveSkillRefs, effectiveToolRefs, effectiveMcpServerRefs, effectiveContextSourceRefs, effectiveMode, remainingBudgetCeiling, ...optional}` 或 `{status:"rejected", error}`；error 为 `createAgentContinueError` 的 frozen POJO；无 persist / `operationRef` / fingerprint | 本切片发射 `AGENT_INPUT_INVALID`、`OVERRIDE_NOT_ALLOWED`、`MODE_TRANSITION_REQUIRED`；`plan→build` 只验 `modeTransitionReceiptRef` own-key + kind，不读 ITEM-09 | literal `FX-ITEM-07-003`；ITEM-08 persist；schema `agent-continue-merge-v1` / fixture `item-07-continue-overrides/1` |
 
@@ -1142,13 +1142,23 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 
 ### CTR-ITEM-07-019 Permission composition locator kind（010-COMP）
 
-`WO-ITEM-07-010-COMP` 已验收 Domain `validatePermissionCompositionLocatorV1`：闭集两键 `{schemaVersion,compositionRef}` → leftover 钉数字 `1` + ExactRef `"agent-resolution-receipt"`。不是 07-004 receipt wrap。不是 slot DTO。不是 12 `issue`。不要冻 07-010 整页。
+`WO-ITEM-07-010-COMP` 已验收 Domain `validatePermissionCompositionLocatorV1`：闭集两键 `{schemaVersion,compositionRef}` → leftover 钉数字 `1` + ExactRef `"agent-resolution-receipt"`。不是 07-004 receipt wrap。不是 slot DTO。不是 12 `issue`。
 
 - **Surface：** `packages/sdk/src/agent/domain/permission-composition-locator.ts#validatePermissionCompositionLocatorV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, compositionRef}` → `{schemaVersion:1, compositionRef}` 或 `RESOLUTION_RECEIPT_INVALID`。
 - **稳定错误：** `RESOLUTION_RECEIPT_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-07-014`。不要冻 07-010 / 12-009 / 10-002。12 不得把本刀当 issue 授权。
-- **版本：** `1`。slot DTO / absent 编码 / issue / attach / 07-010 整页进入本切片为 breaking。
+- **Mock / 消费方：** focused `FX-ITEM-07-014`。不要冻 12-009 / 10-002。12 不得把本刀当 issue 授权。
+- **版本：** `1`。locator 两键/kind 变化为 breaking。slot DTO 归 CTR-ITEM-07-007，不进入本切片。
+
+### CTR-ITEM-07-007 Permission composition slot record（WO-010）
+
+`WO-ITEM-07-010` 冻结 ITEM-12 `issue({compositionRef})` 将 exact-get 的 root composition **slot record**。locator kind 已由 CTR-019 / 07-004 `receipt.ref` 交付。本条不发布 permission content，不写 context current，不实现 12 `issue`，不冻结 08 attach/replace/read Port。
+
+- **Surface：** `packages/sdk/src/agent/domain/permission-composition-slots.ts` 的 `validatePermissionCompositionSlotsV1` / `projectPermissionCompositionSlotsV1` / `digestPermissionCompositionSlotsV1`；`packages/sdk/src/agent/application/get-permission-composition-slots.ts#getPermissionCompositionSlotsV1`。无 public export。
+- **输入 / 输出：** 见 §3.1 七键闭集。project 只接受 019 两键。get 按 `compositionRef` 读 owner-scoped receipt row 的 `permissionComposition`。成功 deep-frozen slot record；失败 `{status:"error", code:"RESOLUTION_RECEIPT_INVALID"}`。
+- **稳定错误：** `RESOLUTION_RECEIPT_INVALID`。禁止发明 `COMPOSITION_SLOTS_INVALID` / `COMPOSITION_NOT_FOUND`。Store/Clock 保持 Runtime owner，不洗成该码。
+- **Mock / 消费方：** focused `FX-ITEM-07-015`；ITEM-12 `issue` consume-side。不要冻 12-009 / 08-011 / 10-002。
+- **版本：** `1`。七键、kind、`null` absent、Runtime mint、durable 字段名变化为 breaking。向 receipt 加回 snapshot ref 为 security-breaking。
 
 ## 3. Receipt schema and resolution state
 
@@ -1220,25 +1230,72 @@ interface ResolutionExplanation {
 
 `validating/freezing/rejected` 只作为内部 recovery facts；只有 `committed` receipt 可交给 ITEM-08。一次 resolution transaction 要么提交所有 exact refs/fingerprints，要么不发布任何 receipt；禁止 partial receipt。
 
-上面的public/downstream projection刻意没有permission candidate/current字段。owner-scoped durable receipt record还必须保存ITEM-12可exact-get的closed composition slot selection，但其exact persisted DTO、source-ref kind matrix与cardinality受CTR-ITEM-07-007 blocker约束，当前不能由实现者从本projection、raw `AgentStartInput`或ITEM-12 aggregate shape反推。
+上面的public/downstream projection刻意没有permission candidate/current字段。`permissionSnapshotRef` 与 `executionPermissionSnapshotRef` 已从 receipt 移除，不得写回。owner-scoped durable receipt record 另存 ITEM-12 可 exact-get 的 closed `permissionComposition`（CTR-ITEM-07-007 / §3.1）。不得从本 projection、raw `AgentStartInput` 或 ITEM-12 aggregate 反推 slot。
 
-### 3.1 Authoritative composition locator 与 slot selection（CTR-ITEM-07-007，`incomplete/blocked`）
+### 3.1 Authoritative composition locator 与 slot record（CTR-ITEM-07-007）
 
-唯一locator固定为committed `AgentResolutionReceipt.ref`，不另建第二composition receipt、mutable latest profile或caller digest。ITEM-12 composition resolver只能用该exact ref读取owner-scoped immutable record；不能接受inline slot object、receipt fingerprint、profile name、permission hash或raw StartInput来补齐source。
+唯一 locator 固定为 committed `AgentResolutionReceipt.ref`（kind=`agent-resolution-receipt`，CTR-019）。不另建第二 composition receipt、mutable latest profile 或 caller digest。ITEM-12 composition resolver 只能用该 exact ref 读取 owner-scoped immutable slot record；不能接受 inline slot object、receipt fingerprint、profile 名称、permission hash 或 raw StartInput 来补齐 source。
 
-root start的slot适用语义已冻结如下；exact字段名、source-ref kind、cardinality与resolver Port等实现surface未冻结：
+**Canonical absent：** JSON `null`。七键全部 required，禁止省略。禁止字符串 `"absent"`、`{kind:"absent"}`、`undefined`、缺键。Skill 缺席也是 `null`，禁止用 `[]` 冒充 absent。`Object.is(value, null)` 为唯一合法缺席判定。
 
-| Slot | root selection | canonical absent / 禁止替代 | 待accepted owner fact |
-|---|---|---|---|
-| Runtime | 必有一个Runtime composition owner给出的exact immutable source locator | 不能用mutable default、profile名称、strategy registry latest或digest替代 | Runtime/profile current与precedence owner冻结exact locator及canonical contribution |
-| Character | 显式Character执行时绑定该exact Character revision；default executor时为canonical absent | absent不得生成synthetic Character或复用Runtime locator | ITEM-18冻结Character permission contribution、content identity与exact revalidation |
-| Start | 有permission相关override时绑定ITEM-07从validated canonical input产生的immutable source locator；否则canonical absent | public caller不提交该locator或digest；raw input不能成为ITEM-12 source | ITEM-07后继slice在上游shape稳定后冻结locator kind/record与replay |
-| parent | root必须canonical absent | `permission-snapshot` candidate/current、Operation或Session都不能伪造parent；child另由ITEM-17冻结lineage | root语义已足够；child不在本root correction范围 |
-| Skill | 只按ITEM-20 accepted execution-mode applicability绑定selected exact Skill contribution；不适用时canonical absent | `skillRefs`存在不自动等于整个root Run的active permission island；caller `effectivePermissionHash`、live latest与manifest摘要均非authority | ITEM-20逐finite/INLINE/FORK冻结context locator、source contribution、owner与parent关系 |
+```ts
+interface PermissionCompositionSlotsV1 {
+  readonly schemaVersion: 1;
+  readonly compositionRef: ExactRef<"agent-resolution-receipt">;
+  readonly runtime: ExactRef<"runtime-permission-source">;
+  readonly character: ExactRef<"character"> | null;
+  readonly start: ExactRef<"agent-start-permission-source"> | null;
+  readonly parent: null;
+  readonly skill: readonly ExactRef<"skill">[] | null;
+}
+```
 
-Slot applicability由ITEM-07 composition record显式声明，ITEM-12只解析，不猜；canonical absent是身份事实，不允许省字段后fallback。Host physical fact、hard-deny、rule layer aggregate bytes/hash仍归ITEM-12及其source owners，本Contract不定义或复制。
+根闭集恰好七键，声明序=`schemaVersion,compositionRef,runtime,character,start,parent,skill`（canonical JSON 仍按 code-unit 排序后再编码）。`schemaVersion` leftover 钉数字 `1`（`Object.is(..., 1)`；拒绝 `"1"` 与 `-0`）。每个 present ExactRef 三键 `{kind,id,revision}`：`id` UTF-8 `1..256` 且 `^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$`；`revision` 整数 `1..2147483647` 非 `-0`。禁止调用 `validateExactRef`。
 
-permission candidate完全移出 `AgentResolutionReceipt`：ITEM-12只接受上述composition locator并返回自己的published candidate；candidate只有一个`ExactRef<"permission-snapshot">`身份。ITEM-08 root start只能从同一internal owner control flow取得“committed resolution locator + 与其对应的published candidate”，再以自身新建root Run的同一create/state-lineage CAS完成initial attach。public input、receipt caller projection或ITEM-04 Operation不得分别提供/替换这两个事实；root candidate parent必须为absent。exact internal handoff DTO、Run/relation revisions、stable errors与Port version仍由ITEM-08在owner Contract accepted后冻结。
+| Slot | kind | cardinality | 本切片 project 值 | 以后填充（不改 locator kind / 不改七键名） |
+|---|---|---|---|---|
+| Runtime | `runtime-permission-source` | 1；禁止 `null` | leftover 钉 singleton mint（§下） | Runtime/profile current 可换同一 kind 的不同 `id`，字段名/kind 不变 |
+| Character | `character` | 0..1 | 恒 `null`（含 `executor.kind==="character"`） | ITEM-18 contribution 就绪后可写 selected Character revision；不得 synthetic |
+| Start | `agent-start-permission-source` | 0..1 | 恒 `null` | 有 Start permission override 时由 ITEM-07 mint 同 kind locator；caller 不交 digest |
+| parent | 无 | 0 | leftover 钉 JSON `null` | root 永远 `null`；非 `null` 一律非法。child lineage 归 ITEM-17，不是本 DTO |
+| Skill | `skill` | 0 或 1..64 | 恒 `null` | ITEM-20 mode contribution 就绪后写 dense `1..64` ExactRef 列表；`skillRefs` ≠ island |
+
+**Runtime singleton mint（project leftover 钉；validate 接受任意合法 `runtime-permission-source` ExactRef）：**
+
+```text
+limits = RESOLUTION_RECEIPT_FINGERPRINT_LIMITS
+bytes = encodeCanonicalJsonValueV1({
+  schemaVersion: 1,
+  value: { schemaVersion: 1, selected: "runtime-default" },
+  limits
+}).bytes
+runtime = {
+  kind: "runtime-permission-source",
+  id: sha256Hex(UTF8("prologue-runtime-permission-source-v1\0") || bytes),
+  revision: 1
+}
+```
+
+`selected` 只出现在 mint 预像，不出现在七键 DTO。不得用 profile 名称、registry latest、caller digest 或 `runtime-instance` 代替。`runtime-permission-source` 与 `agent-start-permission-source` 不是 Admin kind、不另开 AtomicStore row；身份只活在本 composition record（owner-derived）。
+
+**Skill 若 present：** dense `1..64`；每员 kind=`skill`；按 `(kind,id code-unit,revision numeric)` 升序；同 triple 重复或同 id 不同 revision → `RESOLUTION_RECEIPT_INVALID`。空数组非法。
+
+**Digest（给 ITEM-12 composition binding 的 contentDigest，不写进 public receipt）：**
+
+```text
+digest = sha256Digest(
+  UTF8("prologue-permission-composition-slots-v1\0")
+  || encodeCanonicalJsonValueV1({ schemaVersion: 1, value: slots, limits }).bytes
+)
+```
+
+`sourceVersion` 字面 `permission-composition-slots-v1` 供 12 consume；本条不实现 12 snapshot preimage。
+
+**Persist / get：** durable `AgentResolutionDurableRecordV1.permissionComposition` 必填。`receiptFingerprint` 与 public receipt **不含** slots / snapshot ref。`getPermissionCompositionSlotsV1`：先 019 校验 `{schemaVersion,compositionRef}` → AtomicStore `kind="agent-resolution-receipt"` `id=compositionRef.id` → Domain 校验 `permissionComposition` → 记录内 `compositionRef` 必须与请求三键全等，且 `compositionRef.revision === receipt.ref.revision`。缺字段 / 缺 row / 不匹配 → `RESOLUTION_RECEIPT_INVALID`。旧无 slot 的 row fail closed，不迁移。
+
+**12 consume 映射（只冻读入形状；禁止本条实现 `issue`）：** `character/skill === null` → `islands.character/skill = []`；`start === null` → `startInputOverride = null`；`parent === null` → snapshot `parent = null`；无 `subagent` 键 → `islands.subagent = []`。extra `subagent` / `islands` / snapshot 键非法。18/20 以后填充同名字段时，12 再 exact-get contribution；本切片 explicit absent，使 12 可对空 island 签发 candidate，而不等待 Character/Skill CRUD。
+
+Host physical fact、hard-deny、rule layer bytes/hash 仍归 ITEM-12 及其 source owners。permission candidate 完全移出 `AgentResolutionReceipt`：ITEM-12 只接受 composition locator 并返回一个 `ExactRef<"permission-snapshot">` candidate。ITEM-08 仍是 root current 唯一 writer；exact attach/replace/read Port 不在本条。root candidate parent 必须 absent。public input / receipt projection / Operation 不得提供 composition 或 candidate。
 
 ## 4. Deterministic merge
 
