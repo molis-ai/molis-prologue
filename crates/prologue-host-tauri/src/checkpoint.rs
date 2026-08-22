@@ -1,8 +1,10 @@
 //! Process-private checkpoint snapshot table. AtomicStore rows and
 //! shape-valid refs have no authority.
 //!
-//! This module is compiled into focused tests via `#[path]`. It is not
-//! registered on `HostState` or as a Tauri command.
+//! Registered on `HostState` as `checkpoints`. Not exposed as a Tauri
+//! command.
+
+#![allow(dead_code)]
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -74,6 +76,7 @@ struct SnapshotRow {
 }
 
 struct Inner {
+    transports: HashMap<String, CheckpointAuthority>,
     rows: HashMap<String, SnapshotRow>,
     apply_keys: HashMap<String, String>,
     revoke_keys: HashMap<String, String>,
@@ -83,6 +86,7 @@ struct Inner {
 impl Inner {
     fn new() -> Self {
         Self {
+            transports: HashMap::new(),
             rows: HashMap::new(),
             apply_keys: HashMap::new(),
             revoke_keys: HashMap::new(),
@@ -100,6 +104,27 @@ impl CheckpointSnapshotState {
         Self {
             inner: Mutex::new(Inner::new()),
         }
+    }
+
+    pub(crate) fn bind_transport(&self, transport_id: &str, authority: CheckpointAuthority) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.transports.insert(transport_id.to_owned(), authority);
+        }
+    }
+
+    pub(crate) fn authority_for(
+        &self,
+        transport_id: &str,
+    ) -> Result<CheckpointAuthority, CheckpointFault> {
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| CheckpointFault::new("CHECKPOINT_UNAVAILABLE"))?;
+        inner
+            .transports
+            .get(transport_id)
+            .cloned()
+            .ok_or(CheckpointFault::new("CHECKPOINT_AUTHORITY_INVALID"))
     }
 
     pub(crate) fn restart(&self) {

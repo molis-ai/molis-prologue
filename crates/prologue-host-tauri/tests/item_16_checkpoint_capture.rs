@@ -278,9 +278,10 @@ fn accepted_command_count_is_forty_two() {
 
 #[test]
 fn lib_does_not_register_capture() {
-    assert!(!LIB.contains("checkpoint_capture"));
-    assert!(!LIB.contains("mod checkpoint;"));
-    assert!(!LIB.contains("mod checkpoint_capture"));
+    assert!(LIB.contains("mod checkpoint;"));
+    assert!(LIB.contains("mod checkpoint_capture;"));
+    assert_eq!(COMMAND_NAMES.len(), 42);
+    assert!(!COMMAND_NAMES.iter().any(|name| name.contains("checkpoint")));
 }
 
 #[test]

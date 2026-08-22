@@ -14,7 +14,7 @@
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
-| 1 | [WO-ITEM-16-001](./work-orders/WO-ITEM-16-001.md) | `incomplete` | `blocked` |
+| 1 | [WO-ITEM-16-001](./work-orders/WO-ITEM-16-001.md) | `ready` | `done` |
 | 1A | [WO-ITEM-16-001-A](./work-orders/WO-ITEM-16-001-A.md) | `ready` | `done` |
 | 1B | [WO-ITEM-16-001-B](./work-orders/WO-ITEM-16-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-16-001-C](./work-orders/WO-ITEM-16-001-C.md) | `ready` | `done` |
@@ -58,6 +58,8 @@
 | 12 | [WO-ITEM-16-011](./work-orders/WO-ITEM-16-011.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-16-001` 页首 `ready / done`：Host `checkpointRef` 查找缝已落地；整页 rewind/list/durable 仍后继。查找缝（`HostState.checkpoints` + pub(crate) `inspect`/`assert_ready`，CAPTURE 后 ready fact）。不是 rewind confirm、list/cursor、per-file 五态、public facade、`sandbox-exec` 或 16-003 durable。字母切片不得再拆。实现本页 **不得**把 13-004 / 12-005 / 16-003 标 ready。
 
 `WO-ITEM-16-001-A` 已 `ready / done / accepted`：纯 Domain `classifyCheckpointFileSupportV1`（P0 regular ≤16 MiB vs exclusions）。focused 10/10，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-16-007`。不得把 001 整页或 13-004 / 12-005 标 ready。
 
@@ -117,4 +119,6 @@
 
 `WO-ITEM-16-001-REEF` 已 `ready / done / accepted`：Domain `validateCheckpointRevokeInputV1`，闭集三键 001-K revoke 输入信封。focused 16/16，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-035` / `CTR-ITEM-16-040`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 001-K wrap，不是 SHOT wrap，不是 leftover 钉 `state`，不是 16-003。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。
 
-`WO-ITEM-16-001-PEER` 已 `ready / done / accepted`：Domain `validateCheckpointInspectInputV1`，闭集两键 001-K inspect 输入信封。focused 15/15，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-036` / `CTR-ITEM-16-041`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 001-K wrap，不是 SHOT wrap，不是 leftover 钉 `state`，不是 16-003。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。不解 secret-scan / Grant / Host commit。
+`WO-ITEM-16-001-PEER` 已 `ready / done / accepted`：Domain `validateCheckpointInspectInputV1`，闭集两键 001-K inspect 输入信封。focused 15/15，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-036` / `CTR-ITEM-16-041`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 001-K wrap，不是 SHOT wrap，不是 leftover 钉 `state`，不是 16-003。不得把 13-004 整页标 ready。不是 `checkpointRef` ready。不解 secret-scan / Grant / Host commit。
+
+`WO-ITEM-16-001` parent 已 `ready / done`：Host inspect/assert_ready 产品缝，`CTR-ITEM-16-042` / `BEH-ITEM-16-015` / `FX-ITEM-16-037`。挂 `HostState.checkpoints`，handshake bind，无新 command，42/13 不变。Domain `kind="checkpoint"` 不是 inspect 键；`checkpointRef.id` 只绑 `assert_ready.checkpointId`。process-private，restart fail-closed。不是 rewind / list / 16-003 / public facade。不得把 13-004 / 12-005 / 16-003 标 ready。

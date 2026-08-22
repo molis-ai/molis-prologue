@@ -3,6 +3,9 @@
 //! generic business-command dispatcher or application-owned storage fallback.
 
 mod authorized_root;
+mod checkpoint;
+#[allow(dead_code)]
+mod checkpoint_capture;
 mod clock;
 mod dispatch_fence;
 mod files;
@@ -50,6 +53,7 @@ use zeroize::Zeroize;
 
 use self::{
     authorized_root::{AuthorizedRootState, RootAuthority, RootFault},
+    checkpoint::CheckpointSnapshotState,
     clock::HostClock,
     dispatch_fence::DispatchFenceState,
     handshake::HandshakeState,
@@ -71,6 +75,7 @@ pub(crate) struct HostState {
     pub(crate) policy_receipts: PolicyReceiptState,
     pub(crate) dispatch_fences: DispatchFenceState,
     pub(crate) sandbox: SandboxLeaseState,
+    pub(crate) checkpoints: CheckpointSnapshotState,
     pub(crate) model_network: ModelNetworkState,
     pub(crate) files: files::FileReadState,
 }
@@ -89,6 +94,7 @@ impl HostState {
             policy_receipts: PolicyReceiptState::new(),
             dispatch_fences: DispatchFenceState::new(),
             sandbox: SandboxLeaseState::new(),
+            checkpoints: CheckpointSnapshotState::new(),
             model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
         })
@@ -106,6 +112,7 @@ impl HostState {
             policy_receipts: PolicyReceiptState::new(),
             dispatch_fences: DispatchFenceState::new(),
             sandbox: SandboxLeaseState::new(),
+            checkpoints: CheckpointSnapshotState::new(),
             model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
         })
@@ -295,6 +302,18 @@ pub(crate) fn test_restart_file_cursors<R: tauri::Runtime>(app: &tauri::AppHandl
 
 #[cfg(test)]
 #[allow(dead_code)]
+pub(crate) fn test_checkpoint_row_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> usize {
+    app.state::<HostState>().checkpoints.row_count()
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_restart_checkpoints<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    app.state::<HostState>().checkpoints.restart();
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn test_insert_workspace_grant<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     owner_digest: &str,
@@ -385,6 +404,14 @@ fn handshake_v1<R: tauri::Runtime>(
         state.sandbox.bind_transport(
             webview.label(),
             sandbox::SandboxAuthority {
+                owner_digest: attested_owner.clone(),
+                runtime_instance: runtime_instance_id.to_owned(),
+                host_instance_epoch: host_epoch.clone(),
+            },
+        );
+        state.checkpoints.bind_transport(
+            webview.label(),
+            checkpoint::CheckpointAuthority {
                 owner_digest: attested_owner.clone(),
                 runtime_instance: runtime_instance_id.to_owned(),
                 host_instance_epoch: host_epoch.clone(),

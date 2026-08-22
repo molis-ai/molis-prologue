@@ -1,6 +1,6 @@
 # ITEM-16 Checkpoint 与 Rewind 行为
 
-`WO-ITEM-16-001-A` 已验收 P0 file-support 分类。Host snapshot / rewind / ITEM-13 mutation 仍归 001 整页与后继 WO。
+`WO-ITEM-16-001-A` 已验收 P0 file-support 分类。Host inspect/assert_ready 产品缝归 parent `CTR-ITEM-16-042`。rewind / list / 16-003 / ITEM-13 mutation 仍归后继 WO。
 
 `WO-ITEM-16-001-B` 已验收 Checkpoint 三态。rewind apply / Host 仍归后继。
 
@@ -20,7 +20,7 @@
 
 `WO-ITEM-16-001-J` 已验收：rewind session/target 索引 persist。不 list。不 Host。不得把 001 整页标 ready。
 
-`WO-ITEM-16-001-K` 已实现 Host-private snapshot 表：注入 bytes，不读盘，不领写 command，不 list。restart 清空。不得把 001 整页或 13-004 / 12-005 标 ready。本表不是 13-004 的 `checkpointRef` ready。
+`WO-ITEM-16-001-K` 已实现 Host-private snapshot 表：注入 bytes，不读盘，不领写 command，不 list。restart 清空。crate 图 / `HostState.checkpoints` 归 parent `CTR-ITEM-16-042`。不得把 13-004 / 12-005 标 ready。
 
 `WO-ITEM-16-001-CREATE` 已验收 create 输入信封：闭集 `{ sessionRef, operationRef, rootRef, reason, expectedSessionRevision, idempotencyKey }`。必须抽出 `{ reason }` 调用 001-D。不得把 refs / revision / key 喂给 001-D。001-D 合法 `{ reason }` 缺五键为 `CHECKPOINT_INPUT_INVALID`。三枚 ExactRef leftover。`expectedSessionRevision` leftover 钉正整数非 `-0`。`idempotencyKey` leftover 钉 identity。`targetRefs` extra。不解 persist / Host / digest。不调用 001-E～K。不发明 `CHECKPOINT_CREATE_INVALID`。不得把 001 整页标 ready。fixture `FX-ITEM-16-018`。
 
@@ -46,7 +46,7 @@
 
 `WO-ITEM-16-001-JOIN` 冻结 Checkpoint snapshot COVER+parentCheckpointRef 信封：闭集 COVER 八键 + `parentCheckpointRef`。必须抽出 COVER 八键调用 `validateCheckpointSnapshotCoverV1`。不得把 `parentCheckpointRef` 喂给 COVER。COVER 合法八键缺 `parentCheckpointRef` 为 `CHECKPOINT_INPUT_INVALID`。本刀合法九键对 COVER 非法。PARENT 合法八键对本刀非法。LINE 合法十键对本刀非法。SKIP 合法九键对本刀非法。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。PARENT 已 leftover 钉 TIME+parentCheckpointRef 兄弟信封；JOIN 是 COVER 八键 + parentCheckpointRef。`excludedCount` extra。缺 `parentCheckpointRef` 不得退回 COVER。不解 Date / persist / Host。不调用 PARENT / SKIP / LINE / TIME / SNAP / CREATE / PREVIEW / CONFIRM / TRACE / kernel `validateExactRef`。不发明 `CHECKPOINT_JOIN_INVALID` / `CHECKPOINT_PARENT_INVALID` / `CHECKPOINT_COVER_INVALID`。禁止 wrapping PARENT leftover-pin coveredCount。禁止 dual-required。不得 leftover 钉 toolReceiptRefs/effectRefs 数组 / state 转移表 / hashes / persist / Host / Date / excludedCount。不得把 001 整页标 ready。fixture `FX-ITEM-16-029`。
 
-`WO-ITEM-16-001-CAPTURE` 已实现 Host-internal disk capture：闭集七键 + attested grant → 同一函数内 `assert_path`（Existing / Read）→ no-follow 读盘 → 001-K `apply`（磁盘计算 `bytesHash` / `logicalSize`）。无新 Tauri command。不调 `SandboxLeaseState.assert_active`。不改 `files.rs` / `lib.rs` / 42/13。001-K 对不存在 path 的注入仍成功；本刀对缺文件失败。capture 后原文件 bytes 不变。不得把 001 整页或 13-004 / 12-005 标 ready。fixture `FX-ITEM-16-030`。
+`WO-ITEM-16-001-CAPTURE` 已实现 Host-internal disk capture：闭集七键 + attested grant → 同一函数内 `assert_path`（Existing / Read）→ no-follow 读盘 → 001-K `apply`（磁盘计算 `bytesHash` / `logicalSize`）。无新 Tauri command。不调 `SandboxLeaseState.assert_active`。不改 `files.rs` / 42/13。`lib.rs` `mod checkpoint_capture` 归 parent 16-042。001-K 对不存在 path 的注入仍成功；本刀对缺文件失败。capture 后原文件 bytes 不变。不得把 13-004 / 12-005 标 ready。fixture `FX-ITEM-16-030`。
 
 `WO-ITEM-16-001-SHOT` 冻结 Domain 九键 Host inspect 信封：`schemaVersion=1` + `snapshotVersion="checkpoint-snapshot-v1"` + `ref.kind="checkpoint-snapshot"`。不是 SNAP，不是 CAPTURE。不得把 16-001 / 13-004 整页标 ready。fixture `FX-ITEM-16-031`。
 
@@ -59,6 +59,8 @@
 `WO-ITEM-16-001-REEF` leftover-pin Domain 三键 001-K revoke 输入信封：`validateCheckpointRevokeInputV1` 只编译 `{schemaVersion, ref, idempotencyKey}`。`ref.kind` 仅 `checkpoint-snapshot`，id 以 `snapshot:` 开头，`revision` 仅 `1`。`idempotencyKey` 为 owner_part。FURL 三键 / SEEK 两键 / SHOT 九键对本刀非法。不是 001-K wrap，不是 leftover 钉 `state`。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。fixture `FX-ITEM-16-035`。
 
 `WO-ITEM-16-001-PEER` leftover-pin Domain 两键 001-K inspect 输入信封：`validateCheckpointInspectInputV1` 只编译 `{schemaVersion, ref}`。`ref.kind` 仅 `checkpoint-snapshot`，id 以 `snapshot:` 开头，`revision` 仅 `1`。REEF 三键 / SEEK 两键 / SHOT 九键对本刀非法。不是 001-K wrap，不是 SHOT wrap，不是 leftover 钉 `state`。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。fixture `FX-ITEM-16-036`。
+
+`WO-ITEM-16-001` parent 冻结 Host inspect/assert_ready 产品缝：`HostState.checkpoints` + handshake bind；CAPTURE 后 `inspect` 九键 `status=ready`，`assert_ready` 四键 `status=ready`。Domain `kind="checkpoint"` 不是 inspect 键。process-private；restart 后 `CHECKPOINT_SNAPSHOT_NOT_FOUND`。无新 command。不是 rewind / list / 16-003 durable / public facade。不得把 13-004 / 12-005 / 16-003 标 ready。fixture `FX-ITEM-16-037`。
 
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
@@ -115,3 +117,9 @@ Given 同一 manifest、fingerprint、preflight、crash schedule fixture 进入 
 ## BEH-ITEM-16-014 From-middle / replay / retry identity
 
 Given Session read-only replay 选择中间 canonical event 对应的 ready checkpoint，When preview/confirm restore，Then生成新 Rewind Operation、逐文件 receipts 与新 checkpoint lineage；历史 event、旧 Operation/Turn/Attempt 永不改写。Given restore 后 retry，Then必须经 ITEM-04/08 新 retry/Turn linkage，不能跨轮复用旧 grant/idempotency key；event gap/partial replay 时 confirm 写入为零。
+
+## BEH-ITEM-16-015 Host checkpointRef 查找缝
+
+Given 同一 Host process 内 CAPTURE 已把 regular file 读进 `HostState.checkpoints`，When 同一 attested authority 调用 `inspect`（PEER 两键）再 `assert_ready`（binding 的 `checkpointId` = 未来 13-004 `checkpointRef.id`），Then inspect 为 SHOT 九键 `status=ready` 且无 bytes，assert_ready 为 FACT 四键 `status=ready`。该 fact 不授权写盘。
+
+Given 缺行、revoked、`restart()` / 新 `HostState` / 进程退出、authority mismatch、binding 的 `checkpointId` 或 hash 不符、或 inspect `ref.kind="checkpoint"`，Then 返回稳定 `CHECKPOINT_*`（`NOT_FOUND` / `REVOKED` / `AUTHORITY_INVALID` / `ASSERT_MISMATCH` / `INPUT_INVALID`），不得把写盘当成功。13-004 必须 fail-closed（write=0）。旧 snapshot 永不从 durable 自动恢复；16-003 仍开。
