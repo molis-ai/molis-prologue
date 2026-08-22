@@ -35,6 +35,8 @@ ACT-004-HOLD Host-private PatchProposal 表：`PatchProposalState` 只 persist 0
 
 ACT-004-NOTE Host HOLD inspect 九键 Domain：`validatePatchProposalSnapshotV1` 只编译 HOLD inspect 闭集，无 text。`status=held|revoked`。`textLength` 为 `0..1048576`。两枚 fingerprint 不得互比。004-A 七键对本刀非法。不是 `004-C`，不是 GRIP wrap。不得把 13-004 / 12-005 整页标 ready。
 
+ACT-004-GRIP Host `assert_held` 四键 Domain：`validatePatchProposalHeldFactV1` 只编译 `{schemaVersion, snapshotVersion, ref, status}`，`status` 仅 `held`。NOTE 九键对本刀非法。不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。
+
 
 ACT-004-GATE same-command lease 读触点：`capture_with_lease` 先 `assert_active` 再 `capture_from_path`。lease 失败则读盘=0。不是 `005-E`（有真实读）。零写。不得 atomic replace。不得把 13-004 / 12-005 整页标 ready。
 

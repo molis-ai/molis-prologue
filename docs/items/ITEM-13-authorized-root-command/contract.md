@@ -426,6 +426,15 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-026`。不要冻 13-004 / 12-005。
 - **版本：** `1`。`004-C` / 004-A wrap / GRIP wrap / 两枚 fingerprint 互比 / 标 004 ready 为 breaking。
 
+## CTR-ITEM-13-033 Host assert_held 四键 Domain（004-GRIP）
+
+`WO-ITEM-13-004-GRIP` 已验收 Domain `validatePatchProposalHeldFactV1`：闭集四键 HOLD `assert_held` 信封。`status` 仅 `"held"`。不是 NOTE wrap。不是 `004-C`。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/patch-proposal-held-fact.ts#validatePatchProposalHeldFactV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, snapshotVersion, ref, status}` → frozen `{schemaVersion:1, snapshotVersion:"patch-proposal-v1", ref, status:"held"}` 或 `PATCH_INVALID`。
+- **稳定错误：** `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-027`。不要冻 13-004 / 12-005。
+- **版本：** `1`。NOTE wrap / `004-C` / leftover 钉 `revoked` / 标 004 ready 为 breaking。
 
 ## CTR-ITEM-13-005 CommandPort
 

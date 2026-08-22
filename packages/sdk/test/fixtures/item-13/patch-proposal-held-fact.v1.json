@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-027",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "grip-legal-held",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-snapshot-version",
+      "operation": "grip-missing-snapshot-version",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "status-revoked",
+      "operation": "grip-status-revoked",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "extra-text-hash",
+      "operation": "grip-extra-text-hash",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "extra-root-ref",
+      "operation": "grip-extra-root-ref",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "note-nine-keys",
+      "operation": "grip-note-nine",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "prepare-seven-keys",
+      "operation": "grip-prepare-seven",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "fact-four-keys",
+      "operation": "grip-fact-four",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "peak-four-keys",
+      "operation": "grip-peak-four",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "match-four-keys",
+      "operation": "grip-match-four",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "kind-not-patch-proposal",
+      "operation": "grip-wrong-kind",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "schema-version-string",
+      "operation": "grip-schema-string",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "revision-not-one",
+      "operation": "grip-revision-not-one",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "id-not-proposal-prefix",
+      "operation": "grip-id-not-proposal",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    }
+  ]
+}
