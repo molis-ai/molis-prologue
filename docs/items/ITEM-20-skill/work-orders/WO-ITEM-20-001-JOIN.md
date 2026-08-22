@@ -6,8 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-20` / `ACT-ITEM-20-001` 切片 `20-001-JOIN` / `CTR-ITEM-20-060` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收结论 | 待执行 |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + INVOKE 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillInvocationHandleJoinV1`。**不覆盖** persist / hashes / timeout / content identity / wrapping INVOKE leftover-pin childRef / wrapping CHILD leftover-pin resultRef / wrapping YIELD leftover-pin hashes / leftover 钉 childRef / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-INVOKE` `done/accepted`。本刀必须调用 INVOKE。不得把 `resultRef` 喂给 INVOKE。**禁止**调用 CHILD / YIELD / 001-B / 001-H / PATCH / TURN / kernel `validateExactRef` |
@@ -163,10 +163,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 INVOKE；抽出五键，不整包喂；不 persist / digest / Date；不发明 `SKILL_JOIN_INVALID` / `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `prologue.skill.input.v1`；缺 resultRef 不得退回 INVOKE；不调用 CHILD / YIELD / 001-B / 001-H / PATCH / TURN / kernel `validateExactRef`；不钉 hashes / timeoutMs / content identity / childRef / persist；不 wrapping INVOKE leftover-pin childRef；不 wrapping CHILD leftover-pin resultRef；不 wrapping YIELD leftover-pin hashes/timeoutMs/content identity；不 dual-required；不重冻 CHILD；不重冻 YIELD
-- [ ] legal-min 合法；extra hash/content/root/child；missing-result / missing-mode / wrong-kind 为 `SKILL_INVALID_MANIFEST`
-- [ ] 不改 INVOKE / CHILD / YIELD / 001-B / PATCH / TURN / 001-H 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 15-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 INVOKE；抽出五键，不整包喂；不 persist / digest / Date；不发明 `SKILL_JOIN_INVALID` / `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `prologue.skill.input.v1`；缺 resultRef 不得退回 INVOKE；不调用 CHILD / YIELD / 001-B / 001-H / PATCH / TURN / kernel `validateExactRef`；不钉 hashes / timeoutMs / content identity / childRef / persist；不 wrapping INVOKE leftover-pin childRef；不 wrapping CHILD leftover-pin resultRef；不 wrapping YIELD leftover-pin hashes/timeoutMs/content identity；不 dual-required；不重冻 CHILD；不重冻 YIELD
+- [x] legal-min 合法；extra hash/content/root/child；missing-result / missing-mode / wrong-kind 为 `SKILL_INVALID_MANIFEST`
+- [x] 不改 INVOKE / CHILD / YIELD / 001-B / PATCH / TURN / 001-H 产品；20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A / 15-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -174,7 +174,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 本刀设计关闭不写产品、不 commit、不改 roadmap。

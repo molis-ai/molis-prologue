@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-20-058",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "resultRef": { "kind": "result-resource", "id": "res.1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok",
+        "invocationId": "inv.1",
+        "operationId": "op.1",
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "resultId": "res.1"
+      }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "resultRef": { "kind": "result-resource", "id": "res.1", "revision": 1 },
+        "argsHash": "hash.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-content",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "resultRef": { "kind": "result-resource", "id": "res.1", "revision": 1 },
+        "content": "body.1"
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-result",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "missing-mode",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "replayed": false,
+        "resultRef": { "kind": "result-resource", "id": "res.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "resultRef": { "kind": "skill", "id": "res.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "resultRef": { "kind": "result-resource", "id": "res.1", "revision": 1 },
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    },
+    {
+      "id": "extra-child",
+      "input": {
+        "invocationRef": { "kind": "skill-invocation", "id": "inv.1", "revision": 1 },
+        "operationRef": { "kind": "operation", "id": "op.1", "revision": 1 },
+        "state": "prepared",
+        "mode": "INLINE",
+        "replayed": false,
+        "resultRef": { "kind": "result-resource", "id": "res.1", "revision": 1 },
+        "childRef": { "kind": "subagent-run", "id": "child.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "SKILL_INVALID_MANIFEST" }
+    }
+  ]
+}
