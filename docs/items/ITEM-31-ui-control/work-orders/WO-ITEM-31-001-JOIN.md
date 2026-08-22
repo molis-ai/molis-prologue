@@ -6,8 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-31` / `ACT-ITEM-31-001` 切片 `31-001-JOIN` / `CTR-ITEM-31-025` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收结论 | 待执行 |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + RECEIPT 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Domain `validateUiActionReceiptJoinV1`。**不覆盖** wait / bounds / Host / persist / wrapping RECEIPT leftover-pin effectReceiptRef / wrapping EFFECT leftover-pin resultingObservationRef / wrapping VIEW leftover-pin wait/bounds/fingerprint / wrapping SIGHT leftover-pin resourceRefs/fingerprint / leftover 钉 effectReceiptRef / 001 整页 |
 | 已完成前置 | `WO-ITEM-31-001-RECEIPT` `done/accepted`。本刀必须调用 RECEIPT。不得把 `resultingObservationRef` 喂给 RECEIPT。**禁止**调用 EFFECT / VIEW / SIGHT / COMMIT / PREPARE / ACTION / INTENT / EXPIRE / OBSERVE / kernel `validateExactRef` |
@@ -164,10 +164,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 RECEIPT；抽出六键，不整包喂；不 persist / digest / Date；不发明 `UI_JOIN_INVALID` / `UI_VIEW_INVALID` / `UI_EFFECT_INVALID` / `UI_RECEIPT_INVALID`；缺 resultingObservationRef 不得退回 RECEIPT；不调用 EFFECT / VIEW / SIGHT / COMMIT / PREPARE / ACTION / INTENT / EXPIRE / OBSERVE / kernel `validateExactRef`；不钉 wait / bounds / modifiers / fingerprint / persist / effectReceiptRef；不 wrapping RECEIPT leftover-pin effectReceiptRef；不 wrapping EFFECT leftover-pin resultingObservationRef；不 wrapping VIEW leftover-pin wait/bounds/fingerprint；不 wrapping SIGHT leftover-pin resourceRefs/fingerprint；不 dual-required；不重冻 EFFECT；不重冻 VIEW
-- [ ] legal-min 合法；extra effect/hash/root/wait；missing-observe / missing-summary / wrong-kind 为 `UI_ACTION_INVALID`
-- [ ] 不改 RECEIPT / EFFECT / VIEW / SIGHT / COMMIT 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 / 16-001 / 15-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 RECEIPT；抽出六键，不整包喂；不 persist / digest / Date；不发明 `UI_JOIN_INVALID` / `UI_VIEW_INVALID` / `UI_EFFECT_INVALID` / `UI_RECEIPT_INVALID`；缺 resultingObservationRef 不得退回 RECEIPT；不调用 EFFECT / VIEW / SIGHT / COMMIT / PREPARE / ACTION / INTENT / EXPIRE / OBSERVE / kernel `validateExactRef`；不钉 wait / bounds / modifiers / fingerprint / persist / effectReceiptRef；不 wrapping RECEIPT leftover-pin effectReceiptRef；不 wrapping EFFECT leftover-pin resultingObservationRef；不 wrapping VIEW leftover-pin wait/bounds/fingerprint；不 wrapping SIGHT leftover-pin resourceRefs/fingerprint；不 dual-required；不重冻 EFFECT；不重冻 VIEW
+- [x] legal-min 合法；extra effect/hash/root/wait；missing-observe / missing-summary / wrong-kind 为 `UI_ACTION_INVALID`
+- [x] 不改 RECEIPT / EFFECT / VIEW / SIGHT / COMMIT 产品；31-001 / 20-001 / 22-001-A / 28-001 / 23-001-A / 29-001 / 16-001 / 15-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -175,7 +175,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 本刀设计关闭不写产品、不 commit、不改 roadmap。
