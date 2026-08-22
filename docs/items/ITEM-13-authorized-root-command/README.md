@@ -124,7 +124,7 @@ WO-ITEM-13-004-NEXT 已 `ready / done / accepted`：SCAN capture 然后 RESULT �
 
 `WO-ITEM-13-004-YAW` 已 `ready / done / accepted`：Domain `validateHeldResultInputV1`，闭集十二键 NEXT 输入信封。focused 11/11，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-045` / `CTR-ITEM-13-051`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 NEXT wrap，不是 CLEAT wrap，不是 BOLT 十二键，不是 `004-C`。不得把 13-004 / 12-005 / 16-001 整页标 ready。不是 `checkpointRef` ready。禁止占用 `FX-ITEM-13-005`。
 
-`WO-ITEM-13-004-SPAR` 现为 `ready / ready`：Domain `validateHeldWritePathInputV1`，闭集十键 HELD 输入信封（PATH 九键 + `proposalRef`）。fixture `FX-ITEM-13-047` / `CTR-ITEM-13-053`。不是 HELD wrap，不是 TREAD wrap，不是 HATCH 十键，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。禁止占用 `FX-ITEM-13-005`。
+`WO-ITEM-13-004-SPAR` 现为 `ready / done`：Domain `validateHeldWritePathInputV1`，闭集十键 HELD 输入信封（PATH 九键 + `proposalRef`）。fixture `FX-ITEM-13-047` / `CTR-ITEM-13-053`。不是 HELD wrap，不是 TREAD wrap，不是 HATCH 十键，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。禁止占用 `FX-ITEM-13-005`。
 
 WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭；13-004 Host 两 command 产品由父页领取。不得把本页或 12-005 / 03-012 标 ready。不得把 HEAVE 冒充 `FilePort.commitPatch`。
 
