@@ -456,6 +456,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-030`。不要冻 13-004 / 12-005 / 16-001。不是 `checkpointRef` ready。
 - **版本：** `1`。跳过 LOCK / 新 command / 标 004 ready / 把本刀当 commit command 为 breaking。
 
+## CTR-ITEM-13-037 Host SWAP 五键 fact Domain（004-INK）
+
+`WO-ITEM-13-004-INK` 已验收 Domain `validateHeldTextWriteFactV1`：闭集五键 SWAP 成功 fact。`status` 仅 `"written"`。不是 SWAP wrap。不是 WALK wrap。不是 `004-C`。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/held-text-write-fact.ts#validateHeldTextWriteFactV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, snapshotVersion, proposalRef, snapshotRef, status}` → frozen `{schemaVersion:1, snapshotVersion:"held-text-write-v1", proposalRef, snapshotRef, status:"written"}` 或 `PATCH_INVALID`。
+- **稳定错误：** `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-031`。不要冻 13-004 / 12-005。不是 `checkpointRef` ready。
+- **版本：** `1`。SWAP wrap / `004-C` / leftover 钉非 `written` / 标 004 ready 为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。

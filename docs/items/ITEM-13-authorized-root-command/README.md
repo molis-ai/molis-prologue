@@ -34,6 +34,7 @@
 | 4GRIP | [WO-ITEM-13-004-GRIP](./work-orders/WO-ITEM-13-004-GRIP.md) | `ready` | `done` |
 | 4WALK | [WO-ITEM-13-004-WALK](./work-orders/WO-ITEM-13-004-WALK.md) | `ready` | `done` |
 | 4SWAP | [WO-ITEM-13-004-SWAP](./work-orders/WO-ITEM-13-004-SWAP.md) | `ready` | `done` |
+| 4INK | [WO-ITEM-13-004-INK](./work-orders/WO-ITEM-13-004-INK.md) | `ready` | `done` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
 | 5MATCH | [WO-ITEM-13-005-MATCH](./work-orders/WO-ITEM-13-005-MATCH.md) | `ready` | `done` |
@@ -90,6 +91,8 @@ WO-ITEM-13-004-NEXT 已 `ready / done / accepted`：SCAN capture 然后 RESULT �
 `WO-ITEM-13-004-WALK` 已 `ready / done / accepted`：Domain `validateWritePathFactV1`，闭集五键 PATH 成功 fact，`status` 仅 `asserted`。focused 13/13，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-028` / `CTR-ITEM-13-034`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 PATH wrap，不是 NOTE wrap，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。
 
 `WO-ITEM-13-004-SWAP` 已 `ready / done / accepted`：Host-internal LOCK 后再 atomic replace `stored_text`。focused Rust 10/10，LOCK 6/6，HOLD 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-030` / `CTR-ITEM-13-036`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 `FilePort.commitPatch`，不是新 command，不是 `005-E`，不是 `004-C`。不得把 13-004 / 12-005 / 16-001 整页标 ready。不是 `checkpointRef` ready，不是 secret-scan 写闸。
+
+`WO-ITEM-13-004-INK` 已 `ready / done / accepted`：Domain `validateHeldTextWriteFactV1`，闭集五键 SWAP 成功 fact，`status` 仅 `written`。focused 15/15，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-031` / `CTR-ITEM-13-037`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 SWAP wrap，不是 WALK wrap，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。
 
 WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）；产品半边仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
 
