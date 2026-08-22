@@ -36,6 +36,7 @@
 | 9B | [WO-ITEM-12-005-B](./work-orders/WO-ITEM-12-005-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-12-005-C](./work-orders/WO-ITEM-12-005-C.md) | `ready` | `done` |
 | 9D | [WO-ITEM-12-005-D](./work-orders/WO-ITEM-12-005-D.md) | `ready` | `done` |
+| 9LIVE | [WO-ITEM-12-005-LIVE](./work-orders/WO-ITEM-12-005-LIVE.md) | `ready` | `ready` |
 | 9 | [WO-ITEM-12-005](./work-orders/WO-ITEM-12-005.md) | `incomplete` | `blocked` |
 | 10 | [WO-ITEM-12-006](./work-orders/WO-ITEM-12-006.md) | `ready` | `done` |
 | 11 | [WO-ITEM-12-007-A](./work-orders/WO-ITEM-12-007-A.md) | `ready` | `done` |
@@ -88,6 +89,8 @@ WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host
 `WO-ITEM-12-005-C` 已 `ready / done / accepted`：Host-private lease 表 + private `assert_active`。focused Rust 8/8，当时 `COMMAND_NAMES.len()==34`，`ARCHITECTURE_VALID`。不注册 JS command，不改 `lib.rs` / 34/11，不领 02-016 §4.3。fixture `FX-ITEM-12-017`。不得把 12-005 / 007 / 008 / 03-012 整页标 ready。
 
 `WO-ITEM-12-005-D` 已 `ready / done / accepted`：lease 产品接线。`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。focused TS 14/14，005-A/B 18/18，adapter 14/14，Rust 10/10，plugin 8/8，protocol 3/3，`ARCHITECTURE_VALID`。accepted 拓扑现为 **38/12**。`osAdapter="none"`，无 path，无 OS isolation。不解 `BLOCK-03-012-02` 整行。不得把 12-005 / 03-012 / 13-004 / 10-003 / 27-008 整页标 ready。
+
+`WO-ITEM-12-005-LIVE` 现为 `ready / ready`：Domain `validateSandboxLeaseActiveFactV1`，闭集四键 `assert_active` fact，`status` 仅 `active`。fixture `FX-ITEM-12-026` / `CTR-ITEM-12-030`。不是 005-C wrap，不是 inspect 九键，不是 `005-E`，不是 `009-C`。不得把 12-005 / 12-009 / 13-004 整页标 ready。禁止占用 `FX-ITEM-12-003`。
 
 `WO-ITEM-12-005-D` 已 `ready / done`：lease 产品接线。`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。02-016 §4.3 已领取并落地。产品测试拓扑 38/12；正式 accepted 投影待主 Session。fixture `FX-ITEM-12-019`。不得占用 `FX-ITEM-12-003` / `017`。不解 `BLOCK-03-012-02` 整行。12-005 / 03-012 / 13-004 / 10-003 / 27-008 整页仍 blocked。
 

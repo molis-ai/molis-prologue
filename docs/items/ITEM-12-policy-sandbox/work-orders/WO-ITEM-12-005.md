@@ -1,6 +1,6 @@
 # WO-ITEM-12-005 Host Sandbox Lease Readiness Audit
 
-> 本文件是本 Work Order 的唯一技术需求书。Current-byte audit 已把已知边界、候选最小切片和真实前置写清，但四个 authority/source seam 尚未全部由各自 owner 接受，因此仍不可开发整页。独立切片 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 已验收：只编译 §4.1 apply 五键信封。独立切片 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 已验收：只编译 revoke 三键 + 收窄 assert 五键。独立切片 [`WO-ITEM-12-005-C`](./WO-ITEM-12-005-C.md) 已验收 Host-private lease 表 + private `assert_active` 半边；不挂 `lib.rs`，不改 34/11。**表半边已抽完，不得再切同构表。** lease **产品接线**已由独立切片 [`WO-ITEM-12-005-D`](./WO-ITEM-12-005-D.md) 领取并落地 02-016 §4.3。**2026-08-19 leftover 否决新建 `WO-ITEM-12-005-E`**（字母 E 空闲；不要用 G）：per-touch / same-command assert 不是可独立观察的零 touch 半边。本页页首仍 `incomplete/blocked`，**不得把本页标 ready。**
+> 本文件是本 Work Order 的唯一技术需求书。Current-byte audit 已把已知边界、候选最小切片和真实前置写清，但四个 authority/source seam 尚未全部由各自 owner 接受，因此仍不可开发整页。独立切片 [`WO-ITEM-12-005-A`](./WO-ITEM-12-005-A.md) 已验收：只编译 §4.1 apply 五键信封。独立切片 [`WO-ITEM-12-005-B`](./WO-ITEM-12-005-B.md) 已验收：只编译 revoke 三键 + 收窄 assert 五键。独立切片 [`WO-ITEM-12-005-C`](./WO-ITEM-12-005-C.md) 已验收 Host-private lease 表 + private `assert_active` 半边；不挂 `lib.rs`，不改 34/11。**表半边已抽完，不得再切同构表。** lease **产品接线**已由独立切片 [`WO-ITEM-12-005-D`](./WO-ITEM-12-005-D.md) 领取并落地 02-016 §4.3。**2026-08-19 leftover 否决新建 `WO-ITEM-12-005-E`**（字母 E 空闲；不要用 G）：per-touch / same-command assert 不是可独立观察的零 touch 半边。独立切片 [`WO-ITEM-12-005-LIVE`](./WO-ITEM-12-005-LIVE.md) 领取 leftover **`assert_active` 成功四键 Domain** 半边（不是 005-C wrap，不是 inspect 九键，不是 `005-E`）。本页页首仍 `incomplete/blocked`，**不得把本页标 ready。**
 
 | 项目 | 值 |
 |---|---|

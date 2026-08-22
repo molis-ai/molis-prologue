@@ -812,6 +812,16 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 - **Mock / 消费方：** focused `FX-ITEM-12-019` + plugin 38/12。不要冻 12-005 整页。不要关 `BLOCK-03-012-02` 整行。
 - **版本：** `1`。第五 command / Host field / 改 default16 / 发明 digest / 非空 `provenBoundaries` / 12-005 整页进入本切片为 breaking。本页 accepted 后 accepted 拓扑是 38/12。
 
+## CTR-ITEM-12-030 Host lease `assert_active` 四键 fact Domain（005-LIVE）
+
+`WO-ITEM-12-005-LIVE` 冻结 Domain `validateSandboxLeaseActiveFactV1`：闭集四键 `assert_active` fact。`status` 仅 `"active"`。不是 005-C wrap。不是 inspect 九键。不是 `005-E`。不要冻 12-005 整页。禁止占用 `FX-ITEM-12-003`。
+
+- **Surface：** `packages/sdk/src/policy/domain/sandbox-lease-active-fact.ts#validateSandboxLeaseActiveFactV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, leaseVersion, ref, status}` → frozen `{schemaVersion:1, leaseVersion:"sandbox-lease-v1", ref, status:"active"}` 或 `SANDBOX_INPUT_INVALID`。
+- **稳定错误：** `SANDBOX_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-12-026`。不要冻 12-005 / 12-009 / 13-004。
+- **版本：** `1`。005-C wrap / 005-E / leftover 钉非 `active` / 标 005 ready 为 breaking。
+
 ## CTR-ITEM-12-020 permission-snapshot content hash（009-B）
 
 `WO-ITEM-12-009-B` 已验收：`computePermissionSnapshotContentHashV1`。按 CTR-ITEM-12-011 已写死 preimage。不 issue / current / revalidate。
