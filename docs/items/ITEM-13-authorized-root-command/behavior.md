@@ -39,6 +39,8 @@ ACT-004-STAGE next-content identity bind：`stage_proposal` 先 inspect HOLD 再
 
 ACT-004-RESULT replace-text-v1 内存注入：crate-internal `stored_text` 后 001-K `apply` 下一份 snapshot。新 `bytesHash` 等于 proposal `textHash`。原 base snapshot 与磁盘 bytes 不变。CAS 失败不得读 text、不得 apply。不是 atomic replace，不是 `checkpointRef` ready。不得把 13-004 / 12-005 / 16-001 整页标 ready。
 
+ACT-004-PATH same-command Write 路径权威：`assert_write_path_with_lease` 先 `assert_active` 再 `assert_path(Write)`。`kind=file` 走 Existing；`kind=absent-leaf` 走 CreateLeaf 且不创建叶。lease 失败则 walk=0。只读 grant 失败。目标 bytes 不变。不是 `005-E`。不是 atomic replace。不是 GATE 读盘。不得把 13-004 / 12-005 整页标 ready。
+
 ACT-005-A Host-private queue 表：`FileMutationQueueState` 只做 process-private apply/inspect/revoke + `assert_head`。同 `pathIdentityFingerprint` FIFO；不同 identity 可同时为 head。cancel 把 `queued` 推 `cancelled` 并退出 live FIFO，write=0。`restart()` 清空，旧 ref `QUEUE_ITEM_NOT_FOUND`，不得冒充 BEH-009 reclaim。不调 12 lease、不 lookup 004 Host、不 touch、不登记 command。shape-only identity 不是 path authority。不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。
 
 ACT-001 neutral input owner correction：request/reauthorize/inspect/revoke均先调用ITEM-13四个pure parser；invalid无论发生在plain shape、own descriptor、array密度、ExactRef、surrogate、canonical tuple、idempotency或revision binding，均返回`undefined`且authority/bridge/Clock/storage/picker/secret/IPC/state调用数为0。Tauri四个operation还必须逐一证明该`undefined`映射为对应operation的stackless `ROOT_INPUT_INVALID`，每例`getAuthority/getBridge/transport=0`。新owner从`../../kernel/admin/exact-ref.js`导入accepted `validateExactRef`，catch其Admin error并同样返回`undefined`。MemoryHost/Mock只能在同一parse结果上应用自身error与lifecycle/capability precedence。

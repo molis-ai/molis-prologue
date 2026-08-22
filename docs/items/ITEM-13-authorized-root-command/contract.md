@@ -315,6 +315,15 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock：** focused `FX-ITEM-13-014`。不要冻 13-004 / 16-001。
 - **版本：** `1`。atomic replace / 新 command / 改 HOLD 四函数体 / 标 13-004 ready 为 breaking。
 
+## CTR-ITEM-13-021 same-command lease assert + Write path（004-PATH）
+
+`WO-ITEM-13-004-PATH` 冻结 `assert_write_path_with_lease`：先 `SandboxLeaseState.assert_active`，立刻 `assert_path(Write, Existing|CreateLeaf)`。零内容写。不是 `005-E`。不是 atomic replace。不是 GATE 读盘。
+
+- **Surface：** `crates/prologue-host-tauri/src/patch_write_path.rs#assert_write_path_with_lease`。无 public export。无 Tauri command。
+- **输入 / 输出：** 闭集九键 `schemaVersion, rootRef, relativeSegments, targetFingerprint, leaseRef, mode, expectedCapabilityDigest, kind, idempotencyKey` + grant + now_ms → 五键 fact 或 `SANDBOX_*` / `ROOT_*` / `PATH_*` / `PATCH_INVALID`。`kind` leftover 钉 `"file"` / `"absent-leaf"`。
+- **Mock：** focused `FX-ITEM-13-015`。不要冻 13-004 / 12-005。
+- **版本：** `1`。atomic replace / 内容写 / 新 command / `005-E` / 标 13-004 ready 为 breaking。
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
@@ -472,7 +481,7 @@ App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports
 
 ## CTR-ITEM-13-012 Versioning
 
-Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。process-private queue 表六键改键、把 TTL/claim/started/touch 或 `lib.rs` command 塞进 CTR-ITEM-13-016 亦属 breaking。staged-patch 四键改键、把 stored_text / 001-K apply / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-019 亦属 breaking。result-snapshot 四键改键、改 HOLD 四函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-020 亦属 breaking。
+Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。process-private queue 表六键改键、把 TTL/claim/started/touch 或 `lib.rs` command 塞进 CTR-ITEM-13-016 亦属 breaking。staged-patch 四键改键、把 stored_text / 001-K apply / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-019 亦属 breaking。result-snapshot 四键改键、改 HOLD 四函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-020 亦属 breaking。write-path 九键改键、把 atomic replace / 内容写 / `lib.rs` 塞进 CTR-ITEM-13-021 亦属 breaking。
 
 ## CTR-ITEM-13-013 Opaque native file source streaming（M-07 / P0）
 
