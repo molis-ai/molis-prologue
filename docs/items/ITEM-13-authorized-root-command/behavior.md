@@ -102,6 +102,8 @@ ACT-005-TOW Host HEAVE 输入十三键 Domain：`validateHeadHeldTextWriteInputV
 
 ACT-005-BEND Host BIND 输入十二键 Domain：`validateHeadLockInputV1` 只编译 SCAN 十一键 + `queueRef`。CLEAT 十一键 / TOW 十三键 / BOLT 十二键对本刀非法。不是 BIND wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
 
+ACT-005-MOOR Host SEAL 输入十三键 Domain：`validateHeadResultInputV1` 只编译 NEXT 十二键 + `queueRef`。`resultIdempotencyKey` 为 Host safe-ASCII。两把 key 允许相等。YAW 十二键 / TOW 十三键 / BEND 十二键对本刀非法。不是 SEAL wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 / 16-001 整页标 ready。不是 `checkpointRef` ready。
+
 ACT-005-SEAL MATCH 然后再 NEXT：先 `assert_head_held_proposal`，立刻 `preflight_held_capture_then_result`。非 head 不 inject。零盘写。base 与 next 两行。不是 durable。不是 `checkpointRef` ready。不得把 13-005 / 13-004 / 16-001 整页标 ready。
 
 ACT-005-A Host-private queue 表：`FileMutationQueueState` 只做 process-private apply/inspect/revoke + `assert_head`。同 `pathIdentityFingerprint` FIFO；不同 identity 可同时为 head。cancel 把 `queued` 推 `cancelled` 并退出 live FIFO，write=0。`restart()` 清空，旧 ref `QUEUE_ITEM_NOT_FOUND`，不得冒充 BEH-009 reclaim。不调 12 lease、不 lookup 004 Host、不 touch、不登记 command。shape-only identity 不是 path authority。不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。

@@ -606,6 +606,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-045`。不要冻 13-004 / 12-005 / 16-001。不是 `checkpointRef` ready。
 - **版本：** `1`。NEXT wrap / CLEAT wrap / `004-C` / 把两把 key 相等钉成 `PATCH_INVALID` / 标 004 ready 为 breaking。
 
+## CTR-ITEM-13-052 Host SEAL 输入十三键 Domain（005-MOOR）
+
+`WO-ITEM-13-005-MOOR` 已验收 Domain `validateHeadResultInputV1`：闭集十三键 SEAL 输入信封。`resultIdempotencyKey` Host safe-ASCII。两把 key 允许相等。不是 SEAL wrap。不是 YAW wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/head-result-input.ts#validateHeadResultInputV1`。无 public export。
+- **输入 / 输出：** closed NEXT 十二键 + `queueRef` → frozen 同十三键或 `PATCH_INVALID`。
+- **稳定错误：** `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-046`。不要冻 13-005 / 13-004 / 16-001。不是 `checkpointRef` ready。
+- **版本：** `1`。SEAL wrap / YAW wrap / durable / `005-B` / 把两把 key 相等钉成 `PATCH_INVALID` / 标 005 ready 为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
