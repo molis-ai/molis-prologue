@@ -1718,13 +1718,13 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 ### CTR-ITEM-03-045 JS command 产品接线（012-S）
 
-`WO-ITEM-03-012-S` 已领取并实现 02-018 §4.3：`createTauriModelNetworkHostPort` + 四 typed command + `HostState.model_network`。prepare/inspect/cancel 到达已验收 012-P/Q 表。`execute` command 1:1 登记，任意输入 `MODEL_INPUT_INVALID`，零 HTTP。handshake bind 已存在，不改 bind 语义。accepted 拓扑现为 **42/13**。不解 HTTP / ledger / 三态 / 012 整页。不得改 012-H 产品语义。execute 任意恒拒已由 [`012-T`](./work-orders/WO-ITEM-03-012-T.md) 收窄，见 CTR-ITEM-03-046。
+`WO-ITEM-03-012-S` 已领取并实现 02-018 §4.3：`createTauriModelNetworkHostPort` + 四 typed command + `HostState.model_network`。prepare/inspect/cancel 到达已验收 012-P/Q 表。`execute` command 1:1 登记；当时任意输入 `MODEL_INPUT_INVALID`。handshake bind 已存在，不改 bind 语义。012-S 当时拓扑 **42/13**。**13-004 后当前 accepted 为 44/14**。不解 012 整页。不得改 012-H 产品语义。execute 任意恒拒已由 [`012-T`](./work-orders/WO-ITEM-03-012-T.md) 收窄，见 CTR-ITEM-03-046。
 
 - **Surface：** `ModelNetworkHostPort` + `createTauriModelNetworkHostPort` + 四 Tauri command + `HostState.model_network`。无 public export。无 `PrologueHost` field。
 - **输入 / 输出：** prepare=012-P 七键 → 九键 snapshot；inspect=两键 → 九键；cancel=012-Q 三键 → 九键 `status=revoked`；execute=任意 → `MODEL_INPUT_INVALID`。JS 无 origin/path。
 - **稳定错误：** `MODEL_INPUT_INVALID`、`MODEL_NETWORK_IDEMPOTENCY_CONFLICT`、`MODEL_NETWORK_NOT_FOUND`、`MODEL_NETWORK_AUTHORITY_INVALID`、`MODEL_NETWORK_UNAVAILABLE`、`MODEL_NETWORK_MISMATCH`、`MODEL_NETWORK_REVOKED` + existing `HOST_*`。
-- **Mock / 消费方：** focused `FX-ITEM-03-037` + plugin 42/13。Mock 不能证明 ACL 或发网。012-04/08 不得把本页当 execute 已通。
-- **版本：** `1`。第五 command / Host field / 改 default16 / 发网 / execute 可达外呼 / 012 整页进入本切片为 breaking。本切片 accepted 后 accepted 拓扑是 42/13。
+- **Mock / 消费方：** focused `FX-ITEM-03-037` + plugin 当时 42/13。Mock 不能证明 ACL 或发网。012-04/08 不得把本页当 execute 已通。
+- **版本：** `1`。第五 command / Host field / 改 default16 / 发网 / execute 可达外呼 / 012 整页进入本切片为 breaking。本切片 accepted 当时拓扑是 42/13；当前 accepted 为 44/14。
 
 ### CTR-ITEM-03-046 fail-closed HTTP/TLS client（012-T）
 
@@ -1738,7 +1738,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 ### CTR-ITEM-03-047 execute 接到 durable claimed（012-U）
 
-`WO-ITEM-03-012-U` 已交付 execute 七键 + Host `claim_dispatch` + 仍 `MODEL_NETWORK_SEND_CLOSED`。合法输入已由 [`012-V`](./work-orders/WO-ITEM-03-012-V.md) 收窄为八键，见 CTR-ITEM-03-048；七键现为 `MODEL_INPUT_INVALID` invoke=0。P/Q 仍 `prepared|revoked`。不解 live send / 012 整页。不得改 012-H 产品语义。不得改 42/13。
+`WO-ITEM-03-012-U` 已交付 execute 七键 + Host `claim_dispatch` + 仍 `MODEL_NETWORK_SEND_CLOSED`。合法输入已由 [`012-V`](./work-orders/WO-ITEM-03-012-V.md) 收窄为八键，见 CTR-ITEM-03-048；七键现为 `MODEL_INPUT_INVALID` invoke=0。P/Q 仍 `prepared|revoked`。不解 live send / 012 整页。不得改 012-H 产品语义。本切片未改拓扑；当前 accepted 为 44/14。
 
 - **Surface：** 七键 execute + `prologue_storage::model_network_dispatch::{claim_dispatch,inspect_dispatch,DispatchClaim}`。无 public export。无新 command。
 - **输入 / 输出：** 012-U 当时七键 + prepared → `SEND_CLOSED` 且 durable `claimed`。012-V 后七键 invoke=0。六键 / 形错 invoke=0。同 attempt 异 fingerprint → `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。缺行 / revoked / mismatch 用 012-P/Q 码且不写 claim。
@@ -1748,7 +1748,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 ### CTR-ITEM-03-048 execute 接到 consume + dispatching_ambiguous（012-V）
 
-`WO-ITEM-03-012-V` 已交付 execute 八键 + `claim_dispatch` + `promote_dispatch_ambiguous` + 仍 `MODEL_NETWORK_SEND_CLOSED`。合法八键 + prepared + matching token：invoke=1 → `authority_for` → decode → `assert_prepared` → `claim_dispatch` → `promote_dispatch_ambiguous`（`request_digest=networkRequestDigest`，`now` 来自 HostClock）→ `SEND_CLOSED`。token `consumed=1`。0 request byte。P/Q 仍 `prepared|revoked`。不解 live send / streaming / 012 整页。不得改 012-H 产品语义。不得改 42/13。
+`WO-ITEM-03-012-V` 已交付 execute 八键 + `claim_dispatch` + `promote_dispatch_ambiguous` + 仍 `MODEL_NETWORK_SEND_CLOSED`。合法八键 + prepared + matching token：invoke=1 → `authority_for` → decode → `assert_prepared` → `claim_dispatch` → `promote_dispatch_ambiguous`（`request_digest=networkRequestDigest`，`now` 来自 HostClock）→ `SEND_CLOSED`。token `consumed=1`。0 request byte。P/Q 仍 `prepared|revoked`。不解 live send / streaming / 012 整页。不得改 012-H 产品语义。本切片未改拓扑；当前 accepted 为 44/14。
 
 - **Surface：** 八键 execute + `prologue_storage::model_network_dispatch::{claim_dispatch,promote_dispatch_ambiguous,inspect_dispatch}`。无 public export。无新 command。
 - **输入 / 输出：** `schemaVersion, attemptRef, ref, networkRequestDigest, guardDigest, receiptDigest, dispatchFingerprint, useTokenRef` + prepared + matching token → `SEND_CLOSED` 且 durable `dispatching_ambiguous`。七键 / 六键 / `{schemaVersion:1}` invoke=0。同八键 replay 不再二次 consume。错 token / 过期 = `MODEL_INPUT_INVALID`（`KEY_NOT_FOUND` / `NotFound`），行仍 `claimed`（若 claim 已成功），token 未烧。同 attempt 异 fingerprint → `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。
@@ -1758,7 +1758,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 ### CTR-ITEM-03-049 Host IP hard-deny 分类（012-W）
 
-`WO-ITEM-03-012-W` 已交付 Host-private `classify_network_address`。只吃 4 或 16 字节 octet 数组。IPv4-mapped 先抽出 v4 再按 v4 规则。十个 deny class 先匹配先赢：`metadata | unspecified | loopback | private | link_local | carrier_nat | multicast | documentation | benchmark | reserved`。其余 `Public`。其它长度 `MODEL_INPUT_INVALID`。无 JS。无新 command。不解 DNS / connect / send。不得改 012-H / 012-V 产品语义。不得改 42/13。
+`WO-ITEM-03-012-W` 已交付 Host-private `classify_network_address`。只吃 4 或 16 字节 octet 数组。IPv4-mapped 先抽出 v4 再按 v4 规则。十个 deny class 先匹配先赢：`metadata | unspecified | loopback | private | link_local | carrier_nat | multicast | documentation | benchmark | reserved`。其余 `Public`。其它长度 `MODEL_INPUT_INVALID`。无 JS。无新 command。不解 DNS / connect / send。不得改 012-H / 012-V 产品语义。本切片未改拓扑；当前 accepted 为 44/14。
 
 - **Surface：** Host-private `crates/prologue-host-tauri/src/network_address.rs#classify_network_address`。无 public export。无新 command。
 - **输入 / 输出：** 4 或 16 字节 → `Public` | `Denied(class)`。其它长度 → `MODEL_INPUT_INVALID`。
@@ -1768,7 +1768,7 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 ### CTR-ITEM-03-050 Host-private P0 route profile 表（012-X）
 
-`WO-ITEM-03-012-X` 已交付 Host-private `lookup_route_profile`。两行 P0 routeKey → origin/path/method/auth/extra/redirect 字面。`openai-compatible.chat-completions.v1` 与其它字符串 `MODEL_INPUT_INVALID`。无 JS。无新 command。不查 DNS / 不装配 Authorization / 不接线 execute / 不发网。不得改 012-H / 012-V / 012-W 产品语义。不得改 42/13。
+`WO-ITEM-03-012-X` 已交付 Host-private `lookup_route_profile`。两行 P0 routeKey → origin/path/method/auth/extra/redirect 字面。`openai-compatible.chat-completions.v1` 与其它字符串 `MODEL_INPUT_INVALID`。无 JS。无新 command。不查 DNS / 不装配 Authorization / 不接线 execute / 不发网。不得改 012-H / 012-V / 012-W 产品语义。本切片未改拓扑；当前 accepted 为 44/14。
 
 - **Surface：** Host-private `crates/prologue-host-tauri/src/route_profile.rs#lookup_route_profile`。无 public export。无新 command。
 - **输入 / 输出：** `openai.chat-completions.v1` / `anthropic.messages.v1` → 表内字面；`profile_id` 恒 `mnrp:<routeKey>`；`redirect_policy` 恒 `deny`。其它 → `MODEL_INPUT_INVALID`。
@@ -1778,13 +1778,15 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 
 ### CTR-ITEM-03-051 Host-private planted resolver（012-Y）
 
-`WO-ITEM-03-012-Y` 已交付 Host-private `origin_host` + `PlantedResolver`。先 `lookup_route_profile` 再从 origin 抽 host。两 P0 host：`api.openai.com` / `api.anthropic.com`。种植全 Public → 原序 octet。空 / 任一 Denied / 混合 → `MODEL_NETWORK_TARGET_DENIED`。非法 routeKey / 非法 origin 形 / 非法 octet 长度 → `MODEL_INPUT_INVALID`。无 JS。无新 command。不查 live DNS / 不接线 execute / 不发网。不得改 012-H / 012-V / 012-W / 012-X 产品语义。不得改 42/13。
+`WO-ITEM-03-012-Y` 已交付 Host-private `origin_host` + `PlantedResolver`。先 `lookup_route_profile` 再从 origin 抽 host。两 P0 host：`api.openai.com` / `api.anthropic.com`。种植全 Public → 原序 octet。空 / 任一 Denied / 混合 → `MODEL_NETWORK_TARGET_DENIED`。非法 routeKey / 非法 origin 形 / 非法 octet 长度 → `MODEL_INPUT_INVALID`。无 JS。无新 command。不查 live DNS / 不接线 execute / 不发网。不得改 012-H / 012-V / 012-W / 012-X 产品语义。本切片未改拓扑；当前 accepted 为 44/14。
 
 - **Surface：** Host-private `crates/prologue-host-tauri/src/planted_resolver.rs#origin_host` 与 `PlantedResolver`。无 public export。无新 command。
 - **输入 / 输出：** `openai.chat-completions.v1` → `api.openai.com`；`anthropic.messages.v1` → `api.anthropic.com`。种植全 Public → 原序 octet。空 / 任一 Denied / 混合 → `MODEL_NETWORK_TARGET_DENIED`。非法 routeKey / 非法 origin 形 / 非法 octet 长度 → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID` | `MODEL_NETWORK_TARGET_DENIED`。
 - **Mock / 消费方：** crate fixture `FX-ITEM-03-043`。后继 execute 接线。不得当 live DNS/send 已通。
 - **版本：** `1`。改 host 抽取 / 改 empty-mixed 语义 / 调用 getaddrinfo / execute 发网 / 标 012 ready 为 breaking。
+
+2026-08-23 leftover（父页 `WO-ITEM-03-012`，无新 CTR）：13-004 file-write 后当前 accepted 拓扑 **44/14**。10-002 `done/accepted`。剩余 live send 不得冻成父页 `ready/ready`：ITEM-02 无 accepted open/channel wire（`BLOCK-03-012-09`）；after-dispatch cancel 不可独立观察。AbortSignal 不进 wire。ITEM-04 fence Host 复验按 13-004 姿势 fail-closed 消费 `DispatchFenceState.assert_active`，不是开工门。`FX-ITEM-03-022` 归 ACT-019，本页不得占用。不得 `012-Z`。不得第五 command。`osAdapter="none"`。012 整页仍 `incomplete/blocked`。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 

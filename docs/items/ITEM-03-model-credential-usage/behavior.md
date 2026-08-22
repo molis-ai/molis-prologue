@@ -120,19 +120,21 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-012-Q` 已验收 Host-private `revoke`：`prepared` → `revoked`。inspect 仍两键可读 revoked。`assert_prepared` 遇 revoked = `MODEL_NETWORK_REVOKED`。不重做 inspect。不登记 JS command。34/11 不变。`execute` 不可达。零 HTTP。不得领取 02-018 十六文件。不得把 012 / 010 / 008 / 04-011 / 12-005 整页标 ready。不得占用 `012-G`。after-dispatch Host cancel 仍开。后继 [`WO-ITEM-03-012-S`](./work-orders/WO-ITEM-03-012-S.md) 领取 02-018 §4.3 JS command 产品接线。
 
-`WO-ITEM-03-012-S` 已交付 JS command 产品接线（CTR-ITEM-03-045）：`createTauriModelNetworkHostPort` + 四 command + `HostState.model_network`。prepare=012-P 七键 → 九键；inspect=两键 → 九键；cancel=012-Q 三键 → revoke。`execute` 任意输入 `MODEL_INPUT_INVALID`，invoke=0，零 HTTP。`prologue-host:model-network` explicit-only；default16 不变。accepted 拓扑现为 **42/13**。不解 HTTP / ledger / 三态 / 012 整页。不得改 012-H 产品语义。不得占用 `012-G` / `012-R` / `FX-ITEM-03-022` / `035` / `036`。fixture `FX-ITEM-03-037`。后继 [`WO-ITEM-03-012-T`](./work-orders/WO-ITEM-03-012-T.md) 领取 fail-closed HTTP/TLS client。
+`WO-ITEM-03-012-S` 已交付 JS command 产品接线（CTR-ITEM-03-045）：`createTauriModelNetworkHostPort` + 四 command + `HostState.model_network`。prepare/inspect/cancel 到达 P/Q 表。`execute` 当时任意输入 `MODEL_INPUT_INVALID`。012-S 当时拓扑 **42/13**。**13-004 后当前 accepted 为 44/14**。`prologue-host:model-network` explicit-only；default16 不变。fixture `FX-ITEM-03-037`。不得第五 command。不得占用 `FX-ITEM-03-022`。
 
-`WO-ITEM-03-012-T` 已交付 HTTP/TLS crate + fail-closed client（CTR-ITEM-03-046）：`http`/`rustls` 直接依赖。factory `execute` 当时六键 decode 后 `MODEL_NETWORK_SEND_CLOSED`。012-U 后六键 invoke=0。mint/行不变。resolve/open/tls/write 计数恒 0。不得 live send。不得写 P/Q 为 `dispatching_ambiguous` / `streaming` / `ended`。不得改 012-H 产品语义。fixture `FX-ITEM-03-038`。不得占用 `012-G` / `012-R` / `012-S` / `FX-ITEM-03-022` / `035` / `036` / `037`。
+`WO-ITEM-03-012-T` 已交付 HTTP/TLS crate + fail-closed client（CTR-ITEM-03-046）：`http`/`rustls` 直接依赖。当时六键 decode 后 `SEND_CLOSED`；012-U 后六键 invoke=0。resolve/open/tls/write 计数恒 0。P/Q 仍 `prepared|revoked`（durable `dispatching_ambiguous` 归 012-V 表，不写 P/Q）。fixture `FX-ITEM-03-038`。不得 live send。
 
-`WO-ITEM-03-012-U` 已交付 execute 七键 + durable `claimed`（CTR-ITEM-03-047）：012-U 当时合法七键 + prepared → `claim_dispatch` 后仍 `MODEL_NETWORK_SEND_CLOSED`。012-V 后七键 invoke=0。六键 / `{schemaVersion:1}` invoke=0。缺行 / revoked 不写 claim。P/Q 仍 `prepared|revoked`。42/13 不变。不得 live send。不得把 012 整页标 ready。fixture `FX-ITEM-03-039`。不得占用 `012-G` / `012-R` / `012-S` / `012-T` / `FX-ITEM-03-022` / `035`～`038`。
+`WO-ITEM-03-012-U` 已交付 execute 七键 + durable `claimed`（CTR-ITEM-03-047）：当时七键 + prepared → `claim_dispatch` 后仍 `SEND_CLOSED`。012-V 后七键 invoke=0。P/Q 仍 `prepared|revoked`。当前 accepted 为 **44/14**。不得 live send。不得把 012 整页标 ready。fixture `FX-ITEM-03-039`。
 
-`WO-ITEM-03-012-V` 已交付 execute 八键 + claim + promote（CTR-ITEM-03-048）：合法八键 + prepared + matching token → `claim_dispatch` 后 `promote_dispatch_ambiguous`，仍 `MODEL_NETWORK_SEND_CLOSED`。`inspect_dispatch=dispatching_ambiguous`。token `consumed=1`。同八键 replay 不再二次 consume。七键 / 六键 / `{schemaVersion:1}` invoke=0。错 token / 过期 = `MODEL_INPUT_INVALID`，行仍 `claimed`（若 claim 已成功），token 未烧。异 fingerprint = `MODEL_NETWORK_IDEMPOTENCY_CONFLICT`。关库后再开同一 sqlite，inspect 仍 `dispatching_ambiguous`。四 I/O 计数=0。P/Q 仍 `prepared|revoked`。42/13 不变。不得 live send。不得写 streaming。不得把 012 整页标 ready。fixture `FX-ITEM-03-040`。不得占用 `012-G` / `012-R` / `012-S` / `012-T` / `012-U` / `FX-ITEM-03-022` / `035`～`039`。
+`WO-ITEM-03-012-V` 已交付 execute 八键 + claim + promote（CTR-ITEM-03-048）：matching token → `dispatching_ambiguous` + `consumed=1`，仍 `SEND_CLOSED`。四 I/O=0。当前 accepted 为 **44/14**。不得 live send。不得写 streaming。不得把 012 整页标 ready。fixture `FX-ITEM-03-040`。
 
-`WO-ITEM-03-012-W` 已交付 Host-private `classify_network_address`（CTR-ITEM-03-049）：4/16 字节 → `Public` 或十个 deny class；其它长度 `MODEL_INPUT_INVALID`。IPv4-mapped 先抽出 v4。先匹配先赢。不查 DNS、不 connect、不改 execute。42/13 不变。不得 live send。不得把 012 整页标 ready。fixture `FX-ITEM-03-041`。不得占用 `012-G` / `012-R` / `012-S`～`V` / `FX-ITEM-03-022` / `035`～`040`。
+`WO-ITEM-03-012-W` 已交付 Host-private `classify_network_address`（CTR-ITEM-03-049）：4/16 字节 → `Public` 或十个 deny class。不查 DNS、不 connect。当前 accepted 为 **44/14**。fixture `FX-ITEM-03-041`。不得 live send。不得把 012 整页标 ready。
 
-`WO-ITEM-03-012-X` 已交付 Host-private `lookup_route_profile`（CTR-ITEM-03-050），两行 P0 + compatible 拒绝。不查 DNS、不接线 execute。42/13 不变。fixture `FX-ITEM-03-042`。不得占用 `012-G`/`R`/`S`～`W`。不得 live send。不得把 012 整页标 ready。
+`WO-ITEM-03-012-X` 已交付 Host-private `lookup_route_profile`（CTR-ITEM-03-050），两行 P0 + compatible 拒绝。不查 DNS、不接线 execute。当前 accepted 为 **44/14**。fixture `FX-ITEM-03-042`。不得 live send。不得把 012 整页标 ready。
 
-`WO-ITEM-03-012-Y` 已交付 Host-private `origin_host` + `PlantedResolver`（CTR-ITEM-03-051）：先查 012-X origin 再抽 host；种植全 Public 按序返回；empty / Denied / mixed fail-closed。不查 live DNS、不接线 execute。42/13 不变。fixture `FX-ITEM-03-043`。不得占用 `012-G`/`R`/`S`～`X`。不得 live send。不得把 012 整页标 ready。
+`WO-ITEM-03-012-Y` 已交付 Host-private `origin_host` + `PlantedResolver`（CTR-ITEM-03-051）：种植全 Public 按序返回；empty / Denied / mixed fail-closed。不查 live DNS、不接线 execute。当前 accepted 为 **44/14**。fixture `FX-ITEM-03-043`。不得 live send。不得把 012 整页标 ready。
+
+2026-08-23 leftover（父页）：13-004 file-write 已关；拓扑 **44/14**。10-002 `done/accepted`。per-touch 归 `execute` 调已有 `assert_active`，不是 `005-E`。剩余 live send 不得 `ready/ready`：ITEM-02 无 open/channel；after-dispatch cancel 不可独立观察。AbortSignal 不进 wire。`FX-ITEM-03-022` 归 ACT-019。不得 `012-Z`。不得第五 command。`osAdapter="none"`。012 整页仍 `incomplete/blocked`。
 
 `WO-ITEM-03-010-F` 已验收：010-E 后再 012-H。一次 prepare 交出 `request + requestBodyDigest + profileRef`。`execute` 不可达。不得 Host / 发网 / 三态。不得把 010 / 012 / 008 整页标 ready。[`WO-ITEM-05-008-SPLICE`](../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。
 

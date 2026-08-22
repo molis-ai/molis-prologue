@@ -11,26 +11,26 @@
 
 ## 0. Source audit 与阻塞结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-03-012-A`](./WO-ITEM-03-012-A.md) 只编译 prepare 阶段 intent，Provider effect=0。独立切片 [`WO-ITEM-03-012-B`](./WO-ITEM-03-012-B.md) 只交付不调 Host 的 prepare Port。独立切片 [`WO-ITEM-03-012-C`](./WO-ITEM-03-012-C.md) 只收已冻结 P0 `routeKey`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-D`](./WO-ITEM-03-012-D.md) 只收已冻 `method=POST` 与 P0 `authScheme`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-E`](./WO-ITEM-03-012-E.md) 只收已冻唯一 public header `content-type: application/json`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-F`](./WO-ITEM-03-012-F.md) 冻 Host-owned P0 origin/path 表，JS 只交不透明 `profileRef`。独立切片 [`WO-ITEM-03-012-H`](./WO-ITEM-03-012-H.md) 用两阶段 Port 替换一阶段 `dispatch()`，`execute` 不可达。独立切片 [`WO-ITEM-03-012-I`](./WO-ITEM-03-012-I.md) 已验收：JS `inspect` 只投影脚本化 native 事实。独立切片 [`WO-ITEM-03-012-J`](./WO-ITEM-03-012-J.md) 已验收：JS `cancel` 只投影脚本化 native 事实。独立切片 [`WO-ITEM-03-012-K`](./WO-ITEM-03-012-K.md) 已验收：只按 §4.3 已写死 tag 计算 `networkRequestDigest`。独立切片 [`WO-ITEM-03-012-L`](./WO-ITEM-03-012-L.md) 已验收：只按 §4.3 已写死 tag 计算 `guardDigest`。独立切片 [`WO-ITEM-03-012-M`](./WO-ITEM-03-012-M.md) 已验收：只按 §4.3 已写死 tag 计算 `dispatchFingerprint`。独立切片 [`WO-ITEM-03-012-N`](./WO-ITEM-03-012-N.md) 已验收：只按 §4.3 已写死 tag 计算 `preparationReceiptDigest`。独立切片 [`WO-ITEM-03-012-O`](./WO-ITEM-03-012-O.md) 已验收：012-K → 012-L → 012-N 一次收口三 digest。独立切片 [`WO-ITEM-03-012-P`](./WO-ITEM-03-012-P.md) 已验收：Host-private prepare 表 + private assert 半边（方案 A）：不注册 JS command，34/11 不变，`execute` 不可达，零 HTTP。独立切片 [`WO-ITEM-03-012-Q`](./WO-ITEM-03-012-Q.md) 已验收：Host-private revoke 把 prepared 行推成 revoked；inspect 仍两键可读 revoked；`assert_prepared` 遇 revoked = `MODEL_NETWORK_REVOKED`。独立切片 [`WO-ITEM-03-012-S`](./WO-ITEM-03-012-S.md) 已关闭 02-018 §4.3 JS command 产品接线半边：`createTauriModelNetworkHostPort` + 四 command 到达 P/Q 表；`execute` handler 任意输入 `MODEL_INPUT_INVALID`，零 HTTP。独立切片 [`WO-ITEM-03-012-T`](./WO-ITEM-03-012-T.md) 已关闭 012-04 crate + fail-closed client：execute 可 decode 后 `MODEL_NETWORK_SEND_CLOSED`，仍 0 request byte。独立切片 [`WO-ITEM-03-012-U`](./WO-ITEM-03-012-U.md) 已关闭 execute → durable `claimed`：七键 + `claim_dispatch` 后仍拒 send。独立切片 [`WO-ITEM-03-012-V`](./WO-ITEM-03-012-V.md) 已关闭 execute → consume+ambiguous：八键 + `promote_dispatch_ambiguous` 后仍拒 send。独立切片 [`WO-ITEM-03-012-W`](./WO-ITEM-03-012-W.md) 已关闭 IP hard-deny 分类半边：只判 octet 数组，0 DNS / 0 connect。live send 见本节 leftover。本 WO 的目标是唯一真实 Model Provider 网络执行边界，不是普通 HTTP helper。它必须把 accepted Credential use token、ITEM-12 Policy/Effect/sandbox enforcement、ITEM-04 Attempt dispatch fence、固定 Provider route 和原生 at-most-once dispatch truth 收敛为同一 Host 调用。当前 source 不能让任一 runtime 在不补猜 HTTP、ledger 或 crash outcome 的情况下完成该链。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-03-012-A`](./WO-ITEM-03-012-A.md) 只编译 prepare 阶段 intent，Provider effect=0。独立切片 [`WO-ITEM-03-012-B`](./WO-ITEM-03-012-B.md) 只交付不调 Host 的 prepare Port。独立切片 [`WO-ITEM-03-012-C`](./WO-ITEM-03-012-C.md) 只收已冻结 P0 `routeKey`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-D`](./WO-ITEM-03-012-D.md) 只收已冻 `method=POST` 与 P0 `authScheme`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-E`](./WO-ITEM-03-012-E.md) 只收已冻唯一 public header `content-type: application/json`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-03-012-F`](./WO-ITEM-03-012-F.md) 冻 Host-owned P0 origin/path 表，JS 只交不透明 `profileRef`。独立切片 [`WO-ITEM-03-012-H`](./WO-ITEM-03-012-H.md) 用两阶段 Port 替换一阶段 `dispatch()`，`execute` 不可达。独立切片 [`WO-ITEM-03-012-I`](./WO-ITEM-03-012-I.md) 已验收：JS `inspect` 只投影脚本化 native 事实。独立切片 [`WO-ITEM-03-012-J`](./WO-ITEM-03-012-J.md) 已验收：JS `cancel` 只投影脚本化 native 事实。独立切片 [`WO-ITEM-03-012-K`](./WO-ITEM-03-012-K.md) 已验收：只按 §4.3 已写死 tag 计算 `networkRequestDigest`。独立切片 [`WO-ITEM-03-012-L`](./WO-ITEM-03-012-L.md) 已验收：只按 §4.3 已写死 tag 计算 `guardDigest`。独立切片 [`WO-ITEM-03-012-M`](./WO-ITEM-03-012-M.md) 已验收：只按 §4.3 已写死 tag 计算 `dispatchFingerprint`。独立切片 [`WO-ITEM-03-012-N`](./WO-ITEM-03-012-N.md) 已验收：只按 §4.3 已写死 tag 计算 `preparationReceiptDigest`。独立切片 [`WO-ITEM-03-012-O`](./WO-ITEM-03-012-O.md) 已验收：012-K → 012-L → 012-N 一次收口三 digest。独立切片 [`WO-ITEM-03-012-P`](./WO-ITEM-03-012-P.md) 已验收：Host-private prepare 表 + private assert 半边（方案 A）：不注册 JS command，34/11 不变，`execute` 不可达，零 HTTP。独立切片 [`WO-ITEM-03-012-Q`](./WO-ITEM-03-012-Q.md) 已验收：Host-private revoke 把 prepared 行推成 revoked；inspect 仍两键可读 revoked；`assert_prepared` 遇 revoked = `MODEL_NETWORK_REVOKED`。独立切片 [`WO-ITEM-03-012-S`](./WO-ITEM-03-012-S.md) 已关闭 02-018 §4.3 JS command 产品接线半边：`createTauriModelNetworkHostPort` + 四 command 到达 P/Q 表；`execute` handler 任意输入 `MODEL_INPUT_INVALID`，零 HTTP。独立切片 [`WO-ITEM-03-012-T`](./WO-ITEM-03-012-T.md) 已关闭 012-04 crate + fail-closed client：execute 可 decode 后 `MODEL_NETWORK_SEND_CLOSED`，仍 0 request byte。独立切片 [`WO-ITEM-03-012-U`](./WO-ITEM-03-012-U.md) 已关闭 execute → durable `claimed`：七键 + `claim_dispatch` 后仍拒 send。独立切片 [`WO-ITEM-03-012-V`](./WO-ITEM-03-012-V.md) 已关闭 execute → consume+ambiguous：八键 + `promote_dispatch_ambiguous` 后仍拒 send。独立切片 [`WO-ITEM-03-012-W`](./WO-ITEM-03-012-W.md) 已关闭 IP hard-deny 分类半边：只判 octet 数组，0 DNS / 0 connect。live send 见本节 leftover。本 WO 的目标是唯一真实 Model Provider 网络执行边界，不是普通 HTTP helper。它必须把 accepted Credential use token、ITEM-12 Policy/Effect/sandbox enforcement、ITEM-04 Attempt dispatch fence、固定 Provider route 和原生 at-most-once dispatch truth 收敛为同一 Host 调用。HTTP crate / claimed / consume+ambiguous 已关。当前不能让任一 runtime 在不猜 ITEM-02 open/channel topology 的情况下完成 `dispatched.frames` 链。
 
 | Blocker | 当前缺口 | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|
 | `BLOCK-03-012-01` | CTR-ITEM-03-004 只有一阶段 `ModelNetworkHostPort.dispatch(): AsyncIterable`；它既无零 Provider effect 的 prepare，也不能在 invoke pending/response loss 时区分 `known_not_dispatched | dispatched | unknown` | ITEM-03 Contract；ACT-012 producer，ACT-010 consumer | **Contract prepare 半边已由 `WO-ITEM-03-012-H` 关闭**。**JS inspect 投影半边已由 `WO-ITEM-03-012-I` 关闭**。**JS cancel 投影半边已由 `WO-ITEM-03-012-J` 关闭**：cancel 只消费脚本化 native 事实，永不重发。**Host-private cancel-prepared（revoke prepared 行）半边已由 `WO-ITEM-03-012-Q` 关闭**。**JS command 产品接线半边已由 `WO-ITEM-03-012-S` 关闭**：prepare/inspect/cancel 到达 P/Q 表；`execute` command 1:1 登记但任意输入 `MODEL_INPUT_INVALID`。**012-04 fail-closed 半边已由 `012-T` 关闭**：decode 后仍拒 send。真实三态 / after-dispatch Host cancel 仍依赖 Host ledger / 012-08。不得占用 `012-G` / `012-R`，不得把 012 整页标 ready |
-| `BLOCK-03-012-02` | 直接前置 `WO-ITEM-12-005` 仍为 `incomplete / blocked`；CTR-ITEM-12-005 只给 generic lease/assert，未冻结 network target、DNS/IP、redirect、capability-loss、per-touch assert 与实际 executor 的组合 | ITEM-12 ACT-005/006 | **IP 分类闭集半边已由 [`012-W`](./WO-ITEM-03-012-W.md) 关闭**。**in-memory planted resolver 半边已由 [`012-Y`](./WO-ITEM-03-012-Y.md) 关闭**。WO12-005/006 accepted；冻结 origin/IP hard-deny、每次 DNS/connect/send assert、P0 redirect posture、Host capability truth和错误投影；ACT-012只消费，不复制 evaluator/hard-deny owner。不解 live DNS / per-touch。不得把 012 整页标 ready |
-| `BLOCK-03-012-03` | ITEM-02 Host protocol固定16个业务 command，manifest/bridge/build.rs/default ACL均明确不含 network；`network-host.ts`不得 direct `invoke`，单独新增 `model_network.rs`不会被注册、不可达且不能证明ACL | ITEM-02 Host protocol/manifest/bridge/ACL owner | **登记半边已由 `WO-ITEM-02-018` 冻结**：`model.network@1` 与四 command/method/ACL/factory 字面量已钉死。**Host-private prepare 表半边已由 `WO-ITEM-03-012-P` 关闭**。**JS command 产品接线半边已由 [`012-S`](./WO-ITEM-03-012-S.md) 关闭**。本页页首保持 `incomplete/blocked`，**不得领 §4.3 以外范围**；012-S accepted 后 accepted 拓扑为 **42/13**。不得把 03-012 标 ready |
-| `BLOCK-03-012-04` | 原文过期：02-008 已 `done`，三 crate workspace 已存在。剩余是 HTTP/TLS 直接依赖 + fail-closed client。Cargo/lock 长期 owner 仍是 ITEM-02 | ITEM-02 crate 登记 + ACT-012 窄 network service | **crate 登记半边已由 [`WO-ITEM-02-022`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-022.md) 关闭**。**fail-closed client / 0 request byte 半边已由 [`012-T`](./WO-ITEM-03-012-T.md) 关闭**：execute decode 后仍拒 send。live DNS/TLS/HTTP write 仍开，且必须在 012-08 durable ledger 之后。不得把 012 整页标 ready |
+| `BLOCK-03-012-02` | 直接前置 `WO-ITEM-12-005` 仍为 `incomplete / blocked`；CTR-ITEM-12-005 只给 generic lease/assert，未冻结 network target、DNS/IP、redirect、capability-loss、per-touch assert 与实际 executor 的组合 | ITEM-12 ACT-005/006；per-touch 归本页 `execute` | **IP 分类闭集半边已由 [`012-W`](./WO-ITEM-03-012-W.md) 关闭**。**in-memory planted resolver 半边已由 [`012-Y`](./WO-ITEM-03-012-Y.md) 关闭**。**13-004 Host file-write 已 `ready/done`**（same-command `assert_active` 后 SWAP）。12-005 leftover 否决 `005-E`：per-touch 不是 12 字母，lease+Policy+fence assert 在本页 native `execute` 内调已有 `assert_active`。12-005 整页 / OS 仍开，**不是**本页 send 开工门。`osAdapter="none"` 仍诚实。不解 live DNS（须 per-touch 在 DNS 前，且绑 `BLOCK-03-012-09`）。不得把 012 / 12-005 整页标 ready |
+| `BLOCK-03-012-03` | ITEM-02 Host protocol固定16个业务 command，manifest/bridge/build.rs/default ACL均明确不含 network；`network-host.ts`不得 direct `invoke`，单独新增 `model_network.rs`不会被注册、不可达且不能证明ACL | ITEM-02 Host protocol/manifest/bridge/ACL owner | **登记半边已由 `WO-ITEM-02-018` 冻结**：`model.network@1` 与四 command/method/ACL/factory 字面量已钉死。**Host-private prepare 表半边已由 `WO-ITEM-03-012-P` 关闭**。**JS command 产品接线半边已由 [`012-S`](./WO-ITEM-03-012-S.md) 关闭**。012-S 当时拓扑 **42/13**。**13-004 file-write 后当前 accepted 为 44/14**。无第五 model-network command。无 accepted Channel/event/open。本页页首保持 `incomplete/blocked`。不得把 03-012 标 ready |
+| `BLOCK-03-012-04` | 原文过期：02-008 已 `done`，三 crate workspace 已存在。剩余是 HTTP/TLS 直接依赖 + fail-closed client。Cargo/lock 长期 owner 仍是 ITEM-02 | ITEM-02 crate 登记 + ACT-012 窄 network service | **crate 登记半边已由 [`WO-ITEM-02-022`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-022.md) 关闭**。**fail-closed client / 0 request byte 半边已由 [`012-T`](./WO-ITEM-03-012-T.md) 关闭**。**012-08 claimed + consume+ambiguous 已由 012-U/V 关闭**。live DNS/TLS/HTTP write 仍开，但不得在 `BLOCK-03-012-09` 前冻成父页产品。不得把 012 整页标 ready |
 | `BLOCK-03-012-05` | 三个 `routeKey` 没有 Host-owned exact route/auth profile。OpenAI/Anthropic固定origin/path/auth header未冻结；`openai-compatible` endpoint又明确归P1 ACT-022，无法从D-07自行推导一个P0 locator | ITEM-03 route Contract；P1 custom endpoint仍归ACT-022 | **Contract 半边已由 `WO-ITEM-03-012-F` 关闭**：P0 Host 表已冻；JS 只传 `routeKey` / opaque `profileRef`；compatible 保持 P0 unavailable（ACT-022）。**Host 查表半边已由 [`012-X`](./WO-ITEM-03-012-X.md) 关闭**。**in-memory planted resolver 半边已由 [`012-Y`](./WO-ITEM-03-012-Y.md) 关闭**。live DNS / execute 发网仍开。不得把 012 整页标 ready |
 | `BLOCK-03-012-06` | accepted `SecureContentHostPort.authorizeUse` token只绑定`purpose + requestDigest`；现有source未冻结requestDigest是否包含runtime/attempt/provider/route/body，也未给native consumer exact provider/auth binding与single-use consume顺序 | ITEM-02 SecureContent + ITEM-03 Credential binding | **networkRequestDigest 公式半边已由 `WO-ITEM-03-012-K` 关闭**。**guardDigest 公式半边已由 `WO-ITEM-03-012-L` 关闭**。**preparationReceiptDigest 公式半边已由 `WO-ITEM-03-012-N` 关闭**。**prepare 三 digest 收口半边已由 `WO-ITEM-03-012-O` 关闭**：012-K → 012-L → 012-N。`targetFingerprint` 只原样绑定。Host 原子比较 / single-use consume 仍开；不得把 012 整页标 ready |
-| `BLOCK-03-012-07` | ITEM-04 dispatch fence ref/revision/inspect source与WO03-010 consumer Port均未accepted；Host不能验证fence属于同一Attempt，也不能让Application对响应丢失做唯一终态裁决 | ITEM-04 Attempt/Operation owner；ITEM-03只消费 | **dispatchFingerprint 公式半边已由 `WO-ITEM-03-012-M` 关闭**：§4.3 tag + FRAME 链可复算；`dispatchFenceRef` 只校验形。Host 复验 / fence 产品 / loser=0 仍开；不得把 012 整页标 ready |
+| `BLOCK-03-012-07` | ITEM-04 dispatch fence ref/revision/inspect source与WO03-010 consumer Port均未accepted；Host不能验证fence属于同一Attempt，也不能让Application对响应丢失做唯一终态裁决 | ITEM-04 Attempt/Operation owner；ITEM-03只消费 ITEM-10 `DispatchFenceState` | **dispatchFingerprint 公式半边已由 `WO-ITEM-03-012-M` 关闭**。**Host 复验不是本页开工门**：13-004 姿势，same-command 调已验收 `DispatchFenceState.assert_active`；缺/不匹配 fail-closed。04-011 仍 `incomplete/blocked`，不得等、不得发明 Attempt 表。loser=0 仍归 ITEM-04。本页不 ready 是因为 `BLOCK-03-012-09`，不是因为 04-011 |
 | `BLOCK-03-012-08` | 无native **durable** dispatch ledger、execute CAS、inspect/cancel与stream replay边界；进程/IPC崩溃后无法证明是否开始发送。012-P/Q 只是 process-private `prepared\|revoked` 表，**不是** 08 ledger | ITEM-03 ACT-012，durable primitive消费ITEM-02；token consume 归 ITEM-02 SecureContent；lease 归 12-005 产品 | **2026-08-19 主 Session 选定方案 1**：§4.4/§6.2 正式插入 durable `claimed`（先 CAS、不 consume、0 request byte）。**execute → durable `claimed` 半边已由 [`012-U`](./WO-ITEM-03-012-U.md) 关闭**。**execute → consume+ambiguous 半边已由 [`012-V`](./WO-ITEM-03-012-V.md) 关闭**。live write / after-dispatch cancel 仍开。否决方案 2/3。不得占用 `012-R`。不得把 P/Q 写成 `claimed` / `dispatching_ambiguous` |
-| `BLOCK-03-012-09` | AbortSignal不能过Tauri wire；未冻结stream channel sequence、backpressure、timeout clock、response header/body limits、late frame/cancel precedence | ITEM-03 ACT-012；Host Clock源归ITEM-02 | accepted command-specific open/channel/inspect/cancel wire；Host monotonic clock执行connect/idle/total；Application只做terminal CAS；所有late frame被native state拒绝 |
-| `BLOCK-03-012-10` | `ModelDomainError`没有closed native transport/route/contract-violation映射；ITEM-12与Host safe error也未定义本consumer如何投影 | ITEM-03 error policy，消费ITEM-02/12 stable code | 接受第5节映射；raw Rust/HTTP/DNS/TLS/error body不跨IPC；unknown/shape contradiction只能`RECONCILIATION_REQUIRED` |
-| `BLOCK-03-012-11` | ACT-012复用FX-006 ModelCall race fixture，但没有独立Host network oracle；Plan四文件allowlist也未包含本页要求的FX-022 | ITEM-03 Plan/ACT-012 | 新增并冻结 `FX-ITEM-03-022` 与五文件allowlist；fixture只含synthetic route/ref/schedule/safe verdict，普通测试零外网/真实key |
+| `BLOCK-03-012-09` | AbortSignal不能过Tauri wire；未冻结stream channel sequence、backpressure、timeout clock、response header/body limits、late frame/cancel precedence | ITEM-02 open/channel wire owner；ITEM-03 只消费四 command；Clock 源归 ITEM-02 | **仍开，且是本页不得 ready 的硬缺口。** 02-018 只冻 prepare/execute/inspect/cancel。仓库无 accepted Channel/event/open。012-H `dispatched.frames: AsyncIterable` 与 §4.4/§4.5.7 sequence / 64KiB / backpressure / late-frame 不能靠一次 invoke 缓冲伪造。AbortSignal 已规定不进 wire、只译一次 `cancel`（012-J）。Host monotonic clock 已可消费。不得猜 ITEM-02 topology，不得第五 command |
+| `BLOCK-03-012-10` | `ModelDomainError`没有closed native transport/route/contract-violation映射；ITEM-12与Host safe error也未定义本consumer如何投影 | ITEM-03 error policy，消费ITEM-02/12 stable code | 接受第5节映射；raw Rust/HTTP/DNS/TLS/error body不跨IPC；unknown/shape contradiction只能`RECONCILIATION_REQUIRED`。本轮不冻；绑 `BLOCK-03-012-09` |
+| `BLOCK-03-012-11` | ACT-012复用FX-006 ModelCall race fixture，但没有独立Host network oracle；Plan四文件allowlist也未包含本页要求的FX-022 | ITEM-03 Plan/ACT-019 拥有 `FX-ITEM-03-022` | **`FX-ITEM-03-022` 不是本页 reserved。** Plan ACT-019 指向 `model-public-p0-v1.json`。§7.1 61-case 候选未冻。字母切片占用禁令仍有效。本轮无新 FX。不得把 022 写成 network-host oracle |
 | `BLOCK-03-012-12` | Item Plan的Rust命令使用package名`prologue-host-tauri`，而ITEM-02冻结真实Cargo package为`tauri-plugin-prologue-host`；focused argv会零漂移失败 | ITEM-03 Plan validation row | Plan新增ACT-012 focused validation IDs并使用第7.3节exact argv；accepted Cargo package/source存在后再解锁 |
 
 **2026-08-18 leftover：不能再冻 `012-R`（ledger 占用语义已否决；不得占用该字母）。** 012-Q 已关 cancel-prepared Host-private 半边。对 08 的 Host-private 表半边逐项否决仍生效：进程内 CAS 写成 `dispatching_ambiguous`、durable persist CAS、不改 status 的 mutex claim、after-dispatch Host cancel 均不是可独立观察的半边。012-R 否决的是 ledger 表，不是 JS command 接线。
 
-**2026-08-19 leftover：012-03 JS command 产品接线半边已由 [`012-S`](./WO-ITEM-03-012-S.md) 关闭。** 与 005-D 同一裁决：01～04 登记半边已关；lease 产品半边已由 005-D 关「不可达」；页首不 ready 只因 HTTP / ledger / 三态。整页仍 `incomplete/blocked`。012-S accepted 后 accepted 拓扑为 **42/13**。`execute` command 已 1:1 登记，handler 任意输入 `MODEL_INPUT_INVALID`，行不变，零 HTTP。不得再切 Host-private 表。不得占用 `012-G` / `012-R` / `010-H` / `004-AO` / `FX-ITEM-03-022` / `035` / `036`。
+**2026-08-19 leftover：012-03 JS command 产品接线半边已由 [`012-S`](./WO-ITEM-03-012-S.md) 关闭。** 与 005-D 同一裁决：01～04 登记半边已关；lease 产品半边已由 005-D 关「不可达」。012-S accepted 当时拓扑为 **42/13**。**13-004 后当前 accepted 为 44/14。** `execute` command 已 1:1 登记；后继 T/U/V 已收窄到八键 + consume+ambiguous，仍 `SEND_CLOSED`。不得再切 Host-private 表。不得占用 `012-G` / `012-R` / `010-H` / `004-AO` / `FX-ITEM-03-022` / `035` / `036`。
 
 **2026-08-19 leftover：012-04 crate + fail-closed client 半边已由 [`012-T`](./WO-ITEM-03-012-T.md) 关闭（`ready/done`）。** Cargo 字面由 [`02-022`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-022.md) 委托并写入。execute 已从「任意输入恒拒」收窄为「六键 decode + `assert_prepared` 后 `MODEL_NETWORK_SEND_CLOSED`」；invoke 可达 handler；mint/行不变；0 request byte。不得 live send。不得写 P/Q 为 `dispatching_ambiguous` / `streaming` / `ended`。不得占用 `012-G` / `012-R` / `012-S` / `FX-ITEM-03-022` / `035` / `036` / `037`。
 
@@ -57,11 +57,11 @@
 
 **2026-08-19 leftover：012-Y 已关闭 planted resolver 半边。** [`WO-ITEM-03-012-Y.md`](./WO-ITEM-03-012-Y.md) `ready/done`。012-X origin host + 012-W 分类；empty/denied/mixed fail-closed。不查 live DNS、不发网。不得占用 `012-G` / `012-R` / `012-S`～`X` / `FX-ITEM-03-022` / `035`～`042`。12-005 per-touch / live write / after-dispatch cancel 仍开。不得把本页标 ready。
 
-M2 主链路在 012-Y 之后仍开：12-005 per-touch、live write、after-dispatch cancel。**不得**先把 execute 接到 planted resolver：§5.2.4 要求 per-touch 在 DNS 之前。12-005 leftover 已否决再切零 touch 字母页。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 012 / 010 / 008 / 04-011 / 12-005 / 10-003 整页标 ready。
+M2 主链路在 012-Y 之后：13-004 file-write 已关；剩余是本页 live send。**不得**先把 execute 接到 planted resolver：§5.2.4 要求 per-touch 在 DNS 之前。12-005 leftover 已否决再切零 touch 字母页。**本页仍 `incomplete/blocked`，不得标 ready。** 不得把 012 / 010 / 008 / 04-011 / 12-005 / 10-003 整页标 ready。
 
-### 0.5 2026-08-19 leftover 核对（本轮；不冻）
+### 0.5 2026-08-19 leftover 核对（历史；不冻）
 
-对照 012-Y accepted + 12-005 leftover 否决 005-E：本 leftover **没有**可独立观察、能关 live write / per-touch / after-dispatch cancel、且不解 send 的半边。**不新建 `012-Z` / 不占用 `012-G` / `012-R`。** 不解 blocker，不把页首改为 ready。不得 live send。不得改 42/13。不得发明第五 model-network command。
+对照当时 012-Y accepted + 12-005 leftover 否决 005-E：该 leftover **没有**可独立观察、能关 live write / per-touch / after-dispatch cancel、且不解 send 的半边。**不新建 `012-Z` / 不占用 `012-G` / `012-R`。** 不解 blocker，不把页首改为 ready。不得 live send。当时不得改 42/13。不得发明第五 model-network command。当前拓扑见 §0.6。
 
 | 候选半边 | 裁决 | 理由 |
 |---|---|---|
@@ -74,7 +74,30 @@ M2 主链路在 012-Y 之后仍开：12-005 per-touch、live write、after-dispa
 
 本 leftover 没有产品 allowlist、没有新 CTR/FX。占用禁止：`FX-ITEM-03-022` / `035`～`042`。页首保持 `incomplete/blocked`。
 
-设计解锁必须同时满足：十二项Blocker关闭、Item三文档与WO03-010/012 byte-equivalent、直接producer source accepted。Contract足够只会把本页改为`ready / blocked`；所有真实前置accepted后才允许`ready / ready`。
+### 0.6 2026-08-23 leftover：父页 live send 仍不得 ready（无 `012-Z`）
+
+对照 012-S～Y accepted、13-004 Host file-write `ready/done`、10-002 `done/accepted`、12-005 leftover 否决 `005-E`：本轮尝试把剩余 live send 收进父页，作为 same-command `execute` 产品。**不新建 `012-Z` / 不占用 `012-G` / `012-R`。** 不得 live send。不得发明第五 model-network command。不得把 12-005 / 10-003 / 04-011 / 05-008 标 ready。`osAdapter="none"` 仍诚实。不得发明 `prologue-sandbox` / `sandbox-exec`。
+
+**过期事实（关不了 send，只纠正引用）：**
+
+- 「13-004 write waiting」→ **已关**。[`WO-ITEM-13-004`](../../ITEM-13-authorized-root-command/work-orders/WO-ITEM-13-004.md) `ready/done`：same-command `assert_active` 后 SWAP；Grant / secret-scan / checkpoint 无表则 fail-closed、write=0。accepted 拓扑现为 **44/14**。012-S～Y 当时写的 **42/13** 是切片当时数字。
+- 「12+13 写闸未关前不得开放 send」→ 写闸已关。下一产品是本页 send。per-touch **不是** 12 字母；lease+Policy+fence assert 归本页 `execute` 调已有 `SandboxLeaseState.assert_active` / `PolicyReceiptState.assert_active`（capability `{kind:"network",operation:"connect"}` 已在 ITEM-12 Domain）/ `DispatchFenceState.assert_active`。不得等 12-005 整页 ready。
+- [`WO-ITEM-10-002`](../../ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-002.md) 现 `done/accepted`。
+
+**为何仍不得 `ready/ready`：** 剩余 live send（`assert_active` → DNS → 012-W classify → TLS/HTTP write → stream/cancel/error map）**不能**在不猜 ITEM-02 stream-channel topology 的情况下冻成父页产品。012-H Port 的 `dispatched.frames: AsyncIterable<ProviderWireFrame>` 与 §4.4 / §4.5.7 要求 sequence、1..65536 字节 frame、严格 backpressure、late-frame 拒绝。02-018 只冻四 command；ITEM-02 无 accepted Channel / event / open wire。把整段 HTTP 缓冲进一次 invoke 会破坏 backpressure 与 idle-vs-frame。禁止第五 command。因此页首保持 `incomplete/blocked`。
+
+| 剩余 blocker | 唯一 owner | 现状 | 本页动作 |
+|---|---|---|---|
+| ITEM-02 open/channel wire（`BLOCK-03-012-09`） | ITEM-02 Host protocol | **开。** 无 accepted Channel/event/open。四 command 闭集 | **不得猜。** 父页不 ready |
+| after-dispatch Host cancel | 本页；依赖 live engine + channel | **开。** 012-Q 只 revoke prepared。无 stream 则 cancel-vs-terminal 不可独立观察 | 不得再切字母半边 |
+| AbortSignal-over-Tauri | 本页 JS 翻译 | **非外国缺口。** `signal` 不序列化、不进 preimage；已 abort 则不发 execute；只译一次 `model_network_cancel_v1`。中流 abort 投递仍绑 channel | 不得发明 AbortSignal 过 Tauri |
+| ITEM-04 fence Host revalidate | 消费 ITEM-10 `DispatchFenceState.assert_active` | **非开工门。** 13-004 姿势：缺/不匹配 fail-closed。04-011 仍 blocked | 不得等 04-011；不得发明 Attempt 表 |
+| 12-005 OS / 整页 ready | ITEM-12 | **非本页 send 开工门。** per-touch 在 `execute` 内调已有 `assert_active`。`osAdapter="none"` | 不得标 12-005 ready |
+| `FX-ITEM-03-022` | Plan ACT-019 | **不是本页 reserved。** 指向 `model-public-p0-v1.json`。§7.1 候选未冻 | **不得占用 022。** 本轮无新 CTR/FX |
+
+仍禁止：接线 execute → planted resolver 而不先 `assert_active`；把 012-V 八键当最终 execute DTO；写 P/Q 为 `streaming` / `ended`。本 leftover 没有产品 allowlist。
+
+设计解锁必须同时满足：`BLOCK-03-012-09` 由 ITEM-02 冻出 command-specific open/channel（仍四 command，无第五条）或等价 accepted wire；本页再把 remaining send 收成父页产品；Item 三文档与 WO03-010/012 无漂移。仅 Contract 草稿只会把本页改为 `ready / blocked`。当前不得 `ready / ready`。
 
 ## 1. 功能与目标
 
@@ -456,9 +479,11 @@ dispatching_ambiguous | streaming → unknown
 
 ## 7. 验收
 
-### 7.1 FX-ITEM-03-022 independent oracle
+### 7.1 Host network oracle（候选；未冻 ID）
 
-目标新增：`packages/sdk/test/fixtures/item-03/model-network-host-v1.json`。顶层exact：
+**不得占用 `FX-ITEM-03-022`。** 该 ID 由 Plan ACT-019 保留给 `packages/sdk/test/fixtures/item-03/model-public-p0-v1.json`。本页 61-case oracle 路径候选仍是 `packages/sdk/test/fixtures/item-03/model-network-host-v1.json`，fixture ID **未分配**（不得用 022 / 035～052）。`BLOCK-03-012-09` 关闭前不得冻 exact case 数或 ID。
+
+候选顶层（仅草案，非 accepted source）：
 
 ```ts
 interface ModelNetworkHostFixtureV1 {
@@ -500,11 +525,11 @@ Oracle必须独立计算network/guard/dispatch/receipt digests，并以fake reso
 
 若accepted upstream没有为上述五文件提供可达的typed bridge、registered service和依赖，执行者必须报告`BLOCK-03-012-03/04`，不能扩大allowlist。
 
-### 7.3 Zero-drift direct argv
+### 7.3 Zero-drift direct argv（候选；`BLOCK-03-012-09` 关闭前非 accepted gate）
 
-所有命令：`cwd=/Users/yijunwang/code/prologue`、environment exact `CI=1`与`NO_COLOR=1`、expected exit `0`。这些argv在Plan分配focused validation IDs后才成为accepted gate。
+所有命令：`cwd=/Users/oreal/adeptify-home/repos/prologue`、environment exact `CI=1`与`NO_COLOR=1`、expected exit `0`。这些argv在Plan分配focused validation IDs且本页 `ready/ready` 后才成为accepted gate。
 
-FX-022 closed fixture gate，timeout 60s：
+候选 fixture 路径 gate（**不得**写成 `FX-ITEM-03-022`），timeout 60s：
 
 ```json
 ["node","--input-type=module","--eval","import fs from 'node:fs';const p='packages/sdk/test/fixtures/item-03/model-network-host-v1.json';const x=JSON.parse(fs.readFileSync(p,'utf8'));const g=[['positiveCases',8],['negativeCases',28],['recoveryCases',15],['concurrencyCases',10]];if(x.schemaVersion!==1||Object.keys(x).sort().join(',')!=='concurrencyCases,negativeCases,positiveCases,recoveryCases,schemaVersion')process.exit(1);const r=g.flatMap(([k,n])=>{if(!Array.isArray(x[k])||x[k].length!==n)process.exit(1);return x[k]});const ids=r.map(v=>v.caseId);if(new Set(ids).size!==ids.length||/authorization|bearer |x-api-key|api[_-]?key|secret|tokenValue|prompt|responseBody|https?:\\/\\/|\/Users\//i.test(JSON.stringify(x)))process.exit(1);for(const v of r){if(!v||typeof v!=='object'||Object.keys(v).sort().join(',')!=='caseId,expected,family,schedule'||!Array.isArray(v.schedule)||!v.expected||v.expected.secondRequestCount!==0)process.exit(1);}"]
@@ -548,7 +573,7 @@ Allowlist whitespace gate，timeout 60s：
 
 1. 第0节十二项Blocker全部由对应唯一owner关闭；本页、Item Contract/Behavior/Plan/README、WO03-010、ITEM-02/04/12 accepted source无API/preimage/command/error/state/argv漂移。
 2. 五个allowlist文件是全部产品diff；denylist零修改；无generic invoke/fetch/URL/header/secret read、无第二registry/ledger/evaluator。
-3. FX-022 exact 61 cases全部通过，独立oracle不import candidate preimage helper；positive/negative/recovery/concurrency与mutation kill逐项命中。
+3. 独立 Host network oracle（**不得**占用 `FX-ITEM-03-022`）exact 61 cases全部通过，独立oracle不import candidate preimage helper；positive/negative/recovery/concurrency与mutation kill逐项命中。`BLOCK-03-012-09` 关闭前本条不是开工门。
 4. prepare Provider effect=0；fence loser=0；same attempt/fingerprint Provider request至多1；所有replay/inspect/cancel/restart second request=0。
 5. credential token、policy/effect/lease/target/fence/route/body/timeouts使用同一request/guard chain；Host每次真实network touch重新assert。
 6. DNS/TLS/header/redirect/timeout/backpressure/limit均native fail closed；普通测试没有外网、监听端口、env credential或真实Keychain依赖。
@@ -564,7 +589,7 @@ Handoff只包含scoped Git diff、六个命令结果和未决问题清单；不�
 ## 9. 开工顺序
 
 1. ITEM-02 accepted additive Host amendment，交付typed `model.network@1` bridge/command/ACL/registration/dependency seam，且不开放generic invoke。
-2. ITEM-12关闭WO-005/006并冻结network target/DNS/redirect/per-touch assert与capability truth。
+2. ITEM-02 冻出 model-network open/channel wire（仍四 command，无第五条）。12-005 整页 / OS **不必** ready：per-touch 在本页 `execute` 内调已有 `assert_active`。不得等 12-005 ready，不得 `sandbox-exec`。
 3. ITEM-03/02关闭route/auth profile与Credential token binding；requirements owner裁决P0 compatible locator姿态。
 4. ITEM-04与WO03-008/010关闭Attempt fence、resolution guard和two-stage consumer source。
 5. ITEM-03维护者上收本页第4～7节，修改Plan为五文件/FX-022/focused validation IDs；Sol复审byte-equivalent后只把设计改为`ready / blocked`。
