@@ -28,7 +28,7 @@
 | 7 | [WO-ITEM-08-007](./work-orders/WO-ITEM-08-007.md) | `incomplete` | `blocked` |
 | 7A | [WO-ITEM-08-007-A](./work-orders/WO-ITEM-08-007-A.md) | `ready` | `done` |
 | 7B | [WO-ITEM-08-007-B](./work-orders/WO-ITEM-08-007-B.md) | `ready` | `done` |
-| 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `ready` | `ready` |
+| 8 | [WO-ITEM-08-008](./work-orders/WO-ITEM-08-008.md) | `ready` | `done` |
 | 9 | [WO-ITEM-08-009](./work-orders/WO-ITEM-08-009.md) | `incomplete` | `blocked` |
 | 9A | [WO-ITEM-08-009-A](./work-orders/WO-ITEM-08-009-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-08-009-B](./work-orders/WO-ITEM-08-009-B.md) | `ready` | `done` |
@@ -80,4 +80,4 @@ WO-ITEM-08-011 现 `ready / done`：root `agent-run` 是 current permission bind
 
 `WO-ITEM-08-011-CUR` 已 `ready / done / accepted`：Domain `validateRootPermissionContextRefV1`，闭集两键 `{schemaVersion,contextRef}`，leftover 钉 kind=`agent-run`。focused 12/12，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-021` / `CTR-ITEM-08-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 inspect。不得用 `011-A`。不得把 12-009 / 10-002 整页标 ready。
 
-WO-ITEM-08-008 leftover 现为 `ready / ready`：Application `driveScriptedAgentTurnV1`。activate-turn 后 duck-type `model.complete` → `terminal | wait-input | reconcile`。禁止 Host execute、14 dispatch、`008-A`。fixture `FX-ITEM-08-024` / `CTR-ITEM-08-026`。不得占用 `FX-ITEM-08-002`。不得把 12-005 / 14-004 整页标 ready。
+WO-ITEM-08-008 leftover 现为 `ready / done`：Application `driveScriptedAgentTurnV1`。activate-turn 后 duck-type `model.complete` → `terminal | wait-input | reconcile`。text 走 001 mark→settle completed；tools 走 awaiting-tools + enter-waiting-input（14 invoke=0）；fail 走 mark-unknown。focused 10/10，004 leftover 回归 11/11，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-024` / `CTR-ITEM-08-026`。禁止 `008-A`。不得占用 `FX-ITEM-08-002`。不得把 12-005 / 14-004 整页标 ready。这不是 Host model execute，也不是完整 crash-fence。

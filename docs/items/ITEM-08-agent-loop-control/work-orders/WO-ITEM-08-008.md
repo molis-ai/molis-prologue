@@ -6,7 +6,7 @@
 |---|---|
 | Item / Action | `ITEM-08` / `ACT-ITEM-08-008` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
@@ -94,6 +94,6 @@ DoD：text → settle；tools → wait-input 且 14 invoke=0；fail → reconcil
 
 ## 9. 开工顺序
 
-1. 只实现 §0.7 allowlist。
-2. focused `FX-ITEM-08-024` + 004 leftover 回归 + `ARCHITECTURE_VALID`。
-3. 不得新建 `008-A`。不得占用 `FX-ITEM-08-002`。
+1. 页首已 `ready / done`。
+2. focused `FX-ITEM-08-024` 10/10；004 leftover 回归 11/11；`ARCHITECTURE_VALID`。
+3. 不得新建 `008-A`。不得占用 `FX-ITEM-08-002`。Host / 14 dispatch 仍 out of scope。
