@@ -28,6 +28,8 @@
 | 4PAIR | [WO-ITEM-13-004-PAIR](./work-orders/WO-ITEM-13-004-PAIR.md) | `ready` | `done` |
 | 4HELD | [WO-ITEM-13-004-HELD](./work-orders/WO-ITEM-13-004-HELD.md) | `ready` | `done` |
 | 4SCAN | [WO-ITEM-13-004-SCAN](./work-orders/WO-ITEM-13-004-SCAN.md) | `ready` | `done` |
+| 4LOCK | [WO-ITEM-13-004-LOCK](./work-orders/WO-ITEM-13-004-LOCK.md) | `ready` | `done` |
+| 4NEXT | [WO-ITEM-13-004-NEXT](./work-orders/WO-ITEM-13-004-NEXT.md) | `ready` | `done` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
 | 5MATCH | [WO-ITEM-13-005-MATCH](./work-orders/WO-ITEM-13-005-MATCH.md) | `ready` | `done` |
@@ -67,6 +69,10 @@ WO-ITEM-13-004-PAIR 已 `ready / done / accepted`：一次 `assert_active` 后 W
 WO-ITEM-13-004-HELD 已 `ready / done / accepted`：inspect HOLD `held` 然后调用 PATH。零内容写。focused Rust 6/6，HOLD 9/9，PATH 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-017` / `CTR-ITEM-13-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。revoked 不 walk。不是 STAGE。不得把 13-004 / 12-005 整页标 ready。
 
 WO-ITEM-13-004-SCAN 已 `ready / done / accepted`：inspect HOLD `held` 然后调用 PAIR（Write 路径 + CAPTURE）。零内容写。focused Rust 6/6，PAIR 7/7，HOLD 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-018` / `CTR-ITEM-13-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。revoked 不加 snapshot。不得二次 `assert_active`。不得把 13-004 / 12-005 整页标 ready。
+
+WO-ITEM-13-004-LOCK 已 `ready / done / accepted`：SCAN capture 然后 STAGE CAS。零内容写。focused Rust 6/6，SCAN 6/6，STAGE 12/12，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-020` / `CTR-ITEM-13-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。mismatch 不写内容。不得二次 `assert_active`。不得把 13-004 / 12-005 整页标 ready。
+
+WO-ITEM-13-004-NEXT 已 `ready / done / accepted`：SCAN capture 然后 RESULT 注入下一份 snapshot。零盘写。focused Rust 8/8，SCAN 6/6，RESULT 15/15，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-021` / `CTR-ITEM-13-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。与 LOCK 正交。不是 `checkpointRef` ready。不得把 13-004 / 12-005 / 16-001 整页标 ready。
 
 WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）；产品半边仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
 

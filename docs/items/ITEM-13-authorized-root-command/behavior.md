@@ -47,6 +47,10 @@ ACT-004-HELD held proposal 再 PATH：inspect HOLD 且 `held`，立刻调用 PAT
 
 ACT-004-SCAN held 后再 PAIR：inspect HOLD 且 `held`，立刻调用 PAIR。revoked 不加 snapshot。零内容写。本文件不得二次 `assert_active`。不得把 13-004 / 12-005 整页标 ready。
 
+ACT-004-LOCK capture 后再 STAGE：先 SCAN，立刻 `stage_proposal`。`baseFingerprint != bytesHash` 则 `PATCH_ASSERT_MISMATCH`，内容写=0。零内容写。不得二次 `assert_active`。不得把 13-004 / 12-005 整页标 ready。
+
+ACT-004-NEXT capture 后再 RESULT：先 SCAN，立刻注入下一份 001-K snapshot。磁盘 bytes 不变。base 与 next 两行。不是 `checkpointRef` ready。不得把 13-004 / 12-005 / 16-001 整页标 ready。
+
 ACT-005-MATCH queue head × held proposal：inspect queue 与 HOLD，`expectedTargetFingerprint == baseFingerprint`，调用 `assert_head`。零写。不是 durable。不是 `005-B`。不得把 13-005 / 13-004 整页标 ready。
 
 ACT-005-A Host-private queue 表：`FileMutationQueueState` 只做 process-private apply/inspect/revoke + `assert_head`。同 `pathIdentityFingerprint` FIFO；不同 identity 可同时为 head。cancel 把 `queued` 推 `cancelled` 并退出 live FIFO，write=0。`restart()` 清空，旧 ref `QUEUE_ITEM_NOT_FOUND`，不得冒充 BEH-009 reclaim。不调 12 lease、不 lookup 004 Host、不 touch、不登记 command。shape-only identity 不是 path authority。不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。
