@@ -49,6 +49,7 @@
 | 5MARK | [WO-ITEM-13-005-MARK](./work-orders/WO-ITEM-13-005-MARK.md) | `ready` | `done` |
 | 5DOCK | [WO-ITEM-13-005-DOCK](./work-orders/WO-ITEM-13-005-DOCK.md) | `ready` | `done` |
 | 5ENQ | [WO-ITEM-13-005-ENQ](./work-orders/WO-ITEM-13-005-ENQ.md) | `ready` | `done` |
+| 5FURL | [WO-ITEM-13-005-FURL](./work-orders/WO-ITEM-13-005-FURL.md) | `ready` | `done` |
 | 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `incomplete` | `blocked` |
 | 7 | [WO-ITEM-13-007](./work-orders/WO-ITEM-13-007.md) | `incomplete` | `blocked` |
 | 8 | [WO-ITEM-13-008-A](./work-orders/WO-ITEM-13-008-A.md) | `incomplete` | `blocked` |
@@ -127,5 +128,7 @@ WO-ITEM-13-005-SEAL 已 `ready / done / accepted`：MATCH 然后 NEXT capture+RE
 `WO-ITEM-13-005-DOCK` 已 `ready / done / accepted`：Domain `validateQueueProposalMatchFactV1`，闭集六键 MATCH 成功 fact，`status` 仅 `matched`。focused 14/14，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-034` / `CTR-ITEM-13-040`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 MATCH wrap，不是 MARK wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
 
 `WO-ITEM-13-005-ENQ` 已 `ready / done / accepted`：Domain `validateFileMutationQueueApplyInputV1`，闭集六键 005-A apply 输入信封。focused 13/13，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-036` / `CTR-ITEM-13-042`。独立复核 ACCEPT，Blocker/P1=`0/0`。两枚 fingerprint 不得互比。不是 005-A wrap，不是 LOOK wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
+
+`WO-ITEM-13-005-FURL` 已 `ready / done / accepted`：Domain `validateFileMutationQueueRevokeInputV1`，闭集三键 005-A revoke 输入信封。focused 12/12，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-038` / `CTR-ITEM-13-044`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 005-A wrap，不是 PEAK wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
 
 WO-ITEM-13-010已`ready/done/accepted`：ACT-001的最小source-owner与descriptor-safe grammar correction把request/reauthorize/inspect/revoke canonical input grammar从Tauri adapter私有实现上提为ITEM-13 neutral Port-input parser；Tauri与后续MemoryHost/Mock只能消费四个throwing-free seam并映射各自错误，不复制grammar。新owner有意移除旧Tauri array validator的`input.length` property get：own prototype/keys/data descriptors/canonical values均合法的Array Proxy即使`get` trap会throw也会accepted，且trap调用数为0；throwing structural trap与revoked Proxy仍返回`undefined`。Exact3交付通过focused `15/15`、strict TypeScript、docs/diff/status gates，fresh scoped review Blocker/P1/P2=`0/0/0`；public schema/error/authority/wire/output/state、Rust与package/API surface均不变。它已解除ITEM-02 WO-009的root parser owner blocker。

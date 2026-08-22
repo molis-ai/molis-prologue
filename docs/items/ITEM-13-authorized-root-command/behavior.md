@@ -69,6 +69,8 @@ ACT-005-DOCK Host MATCH 六键 fact Domain：`validateQueueProposalMatchFactV1` 
 
 ACT-005-ENQ Host queue apply 六键 Domain：`validateFileMutationQueueApplyInputV1` 只编译 `{schemaVersion, rootRef, pathIdentityFingerprint, operationRef, expectedTargetFingerprint, idempotencyKey}`。两枚 fingerprint 不得互比。LOOK 九键 / PEAK 四键 / MARK 四键 / DOCK 六键对本刀非法。不是 005-A wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
 
+ACT-005-FURL Host queue revoke 三键 Domain：`validateFileMutationQueueRevokeInputV1` 只编译 `{schemaVersion, ref, idempotencyKey}`。`ref.kind` 仅 `file-mutation-queue-item`，id 以 `qitem:` 开头，`revision` 仅 `1`。PEAK 四键 / LOOK 九键 / ENQ 六键 / MARK 四键对本刀非法。不是 005-A wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
+
 
 ACT-004-PATH same-command Write 路径权威：`assert_write_path_with_lease` 先 `assert_active` 再 `assert_path(Write)`。`kind=file` 走 Existing；`kind=absent-leaf` 走 CreateLeaf 且不创建叶。lease 失败则 walk=0。只读 grant 失败。目标 bytes 不变。不是 `005-E`。不是 atomic replace。不是 GATE 读盘。不得把 13-004 / 12-005 整页标 ready。
 

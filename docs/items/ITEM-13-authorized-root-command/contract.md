@@ -526,6 +526,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-036`。不要冻 13-005 / 13-004。
 - **版本：** `1`。005-A wrap / LOOK wrap / durable / started / 标 005 ready 为 breaking。
 
+## CTR-ITEM-13-044 Host queue revoke 三键 Domain（005-FURL）
+
+`WO-ITEM-13-005-FURL` 已验收 Domain `validateFileMutationQueueRevokeInputV1`：闭集三键 005-A revoke 输入信封。不是 005-A wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/mutation-queue-revoke-input.ts#validateFileMutationQueueRevokeInputV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, ref, idempotencyKey}` → frozen 同三键或 `QUEUE_INPUT_INVALID`。`ref.kind` 为 `"file-mutation-queue-item"`；id 以 `"qitem:"` 开头；`revision` 仅 `1`。
+- **稳定错误：** `QUEUE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-038`。不要冻 13-005 / 13-004。
+- **版本：** `1`。005-A wrap / LOOK wrap / durable / started / 标 005 ready 为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-038",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "furl-legal-min",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-idempotency-key",
+      "operation": "furl-missing-idempotency-key",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-status",
+      "operation": "furl-extra-status",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "peak-four-keys",
+      "operation": "furl-peak-four",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "look-nine-keys",
+      "operation": "furl-look-nine",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "enq-six-keys",
+      "operation": "furl-enq-six",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "mark-four-keys",
+      "operation": "furl-mark-four",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "id-not-qitem-prefix",
+      "operation": "furl-id-not-qitem",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "schema-version-string",
+      "operation": "furl-schema-string",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "revision-not-one",
+      "operation": "furl-revision-not-one",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    }
+  ]
+}
