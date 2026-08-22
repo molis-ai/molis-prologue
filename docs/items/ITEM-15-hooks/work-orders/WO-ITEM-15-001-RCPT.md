@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookReceiptCoreV1`。**不覆盖** deliveryKey hash / timeout / bus / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-SNAP` `done/accepted`。本刀 **禁止** 调用 SNAP / DEF / 001-F / 001-A / HANDLER / ID / G / FILTER |
-| 直接后继 | leftover handlerAttemptRef 已由 [`WO-ITEM-15-001-ATTEMPT`](./WO-ITEM-15-001-ATTEMPT.md) 验收。leftover effectRef wrapping 已由 [`WO-ITEM-15-001-JOIN`](./WO-ITEM-15-001-JOIN.md) 领取。extra `effectRef` 仍为本刀 extra。leftover deliveryKey digest / outcome / timeout / bus / persist 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
+| 直接后继 | leftover handlerAttemptRef 已由 [`WO-ITEM-15-001-ATTEMPT`](./WO-ITEM-15-001-ATTEMPT.md) 验收。leftover effectRef wrapping 已由 [`WO-ITEM-15-001-JOIN`](./WO-ITEM-15-001-JOIN.md) 验收。extra `effectRef` 仍为本刀 extra。leftover deliveryKey digest / outcome / timeout / bus / persist 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + schemaVersion leftover + 字面 leftover + boolean leftover（HANDLE / SNAP 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

@@ -6,8 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-15` / `ACT-ITEM-15-001` 切片 `15-001-JOIN` / `CTR-ITEM-15-037` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收结论 | 待执行 |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + RCPT 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookReceiptJoinV1`。**不覆盖** deliveryKey hash / outcome / timeout / bus / persist / wrapping RCPT leftover-pin handlerAttemptRef / wrapping ATTEMPT leftover-pin effectRef / wrapping EFFECT leftover-pin / wrapping OPER leftover-pin / leftover 钉 handlerAttemptRef / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-RCPT` `done/accepted`。本刀必须调用 RCPT。不得把 `effectRef` 喂给 RCPT。**禁止**调用 ATTEMPT / EFFECT / SNAP / DEF / EVENT / 001-G / 001-A / HANDLER / ID / FILTER / kernel `validateExactRef` |
@@ -164,10 +164,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 RCPT；抽出六键，不整包喂；不 persist / digest / Date；不发明 `HOOK_JOIN_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID`；缺 effectRef 不得退回 RCPT；不调用 ATTEMPT / EFFECT / SNAP / DEF / EVENT / 001-G / 001-A / kernel `validateExactRef`；不钉 deliveryKey identity / timeoutMs / outcome / handlerAttemptRef；不 wrapping RCPT leftover-pin handlerAttemptRef；不 wrapping ATTEMPT leftover-pin effectRef；不 wrapping EFFECT leftover-pin deliveryKey/outcome/timeoutMs；不 wrapping OPER leftover-pin timeout/deliveryKey/resourceRefs/safeSummary；不 dual-required；不重冻 ATTEMPT；不重冻 EFFECT
-- [ ] legal-min 合法；extra attempt/hash/root/outcome；missing-effect / missing-replayed / wrong-kind 为 `HOOK_OUTPUT_INVALID`
-- [ ] 不改 RCPT / ATTEMPT / EFFECT / SNAP / DEF / EVENT / OPER / CALL 产品；15-001 / 20-001 / 17-001 / 18-001 / 19-001 / 16-001 / 31-001 / 22-001-A / 21-001-A / 29-001 / 09-003 / 23-001-A / 28-001 / 10-005 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 RCPT；抽出六键，不整包喂；不 persist / digest / Date；不发明 `HOOK_JOIN_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID`；缺 effectRef 不得退回 RCPT；不调用 ATTEMPT / EFFECT / SNAP / DEF / EVENT / 001-G / 001-A / kernel `validateExactRef`；不钉 deliveryKey identity / timeoutMs / outcome / handlerAttemptRef；不 wrapping RCPT leftover-pin handlerAttemptRef；不 wrapping ATTEMPT leftover-pin effectRef；不 wrapping EFFECT leftover-pin deliveryKey/outcome/timeoutMs；不 wrapping OPER leftover-pin timeout/deliveryKey/resourceRefs/safeSummary；不 dual-required；不重冻 ATTEMPT；不重冻 EFFECT
+- [x] legal-min 合法；extra attempt/hash/root/outcome；missing-effect / missing-replayed / wrong-kind 为 `HOOK_OUTPUT_INVALID`
+- [x] 不改 RCPT / ATTEMPT / EFFECT / SNAP / DEF / EVENT / OPER / CALL 产品；15-001 / 20-001 / 17-001 / 18-001 / 19-001 / 16-001 / 31-001 / 22-001-A / 21-001-A / 29-001 / 09-003 / 23-001-A / 28-001 / 10-005 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -175,7 +175,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 本刀设计关闭不写产品、不 commit、不改 roadmap。

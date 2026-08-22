@@ -202,7 +202,7 @@ interface HookEventEnvelope {
 }
 
 interface HookReceipt {
-  schemaVersion: 1; // leftover 钉数字 1；receipt 核心信封 P0 Domain validateHookReceiptCoreV1：闭集恰好 { schemaVersion, ref, hookRef, sourceEventRef, state, replayed }。禁止抽出 SNAP。禁止独立 { ref }。禁止 leftover 钉 deliveryKey identity。effectRef extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取
+  schemaVersion: 1; // leftover 钉数字 1；receipt 核心信封 P0 Domain validateHookReceiptCoreV1：闭集恰好 { schemaVersion, ref, hookRef, sourceEventRef, state, replayed }。禁止抽出 SNAP。禁止独立 { ref }。禁止 leftover 钉 deliveryKey identity。effectRef extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 验收
   ref: HookReceiptRef; // leftover 钉闭集 { kind, id, revision }；kind==="hook-receipt"
   hookRef: HookRef; // leftover 钉同形；kind==="hook"
   sourceEventRef: ExactRef<"event">; // leftover 钉同形；kind==="event"
@@ -519,7 +519,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 ## CTR-ITEM-15-027 HookReceipt 核心信封 domain（001-RCPT）
 
-`WO-ITEM-15-001-RCPT` 冻结 `validateHookReceiptCoreV1`：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`state` leftover 钉六字面。`replayed` leftover 钉 boolean。`deliveryKey` extra。`effectRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。extra-effect 仍为本刀 extra。不解 persist / timeout / digest。不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。SNAP 合法六键对本刀非法。
+`WO-ITEM-15-001-RCPT` 冻结 `validateHookReceiptCoreV1`：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`state` leftover 钉六字面。`replayed` leftover 钉 boolean。`deliveryKey` extra。`effectRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 验收。extra-effect 仍为本刀 extra。不解 persist / timeout / digest。不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。SNAP 合法六键对本刀非法。
 
 - **Surface：** `packages/sdk/src/hooks/domain/receipt-core.ts#validateHookReceiptCoreV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。
