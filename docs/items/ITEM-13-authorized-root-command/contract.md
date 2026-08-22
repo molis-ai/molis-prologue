@@ -546,6 +546,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-039`。不要冻 13-005 / 13-004。
 - **版本：** `1`。005-A wrap / LOOK wrap / FURL wrap / durable / started / 标 005 ready 为 breaking。
 
+## CTR-ITEM-13-046 MATCH then SWAP atomic replace（005-HEAVE）
+
+`WO-ITEM-13-005-HEAVE` 已验收 `assert_head_then_swap`：先 MATCH，立刻 SWAP LOCK+stored_text+atomic replace。有内容写。不是 durable。不是 `005-B`。不是 BIND wrap。不是 `FilePort.commitPatch`。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `crates/prologue-host-tauri/src/patch_heave.rs#assert_head_then_swap`。无 public export。无 Tauri command。
+- **输入 / 输出：** SWAP 十二键 + `queueRef` → 五键 `{schemaVersion:1, snapshotVersion:"held-text-write-v1", proposalRef, snapshotRef, status:"written"}` 或 MATCH/SWAP 原样码。必须调用 `assert_head_held_proposal` 与 `apply_held_text_atomically`。成功路径目标 bytes 全等 stored_text。
+- **稳定错误：** `PATCH_INVALID` 以及 MATCH / SWAP / LOCK / HOLD / PATH 原样码。
+- **Mock：** focused `FX-ITEM-13-040`。不要冻 13-005 / 13-004 / 12-005 / 16-001。不是 `checkpointRef` ready。
+- **版本：** `1`。durable / started / BIND wrap / 新 command / 标 005 ready / 把本刀当 commit command 为 breaking。
+
 ## CTR-ITEM-13-047 Host SWAP 输入十二键 Domain（004-BOLT）
 
 `WO-ITEM-13-004-BOLT` 已验收 Domain `validateHeldTextWriteInputV1`：闭集十二键 SWAP 输入信封。`writeIdempotencyKey` Host safe-ASCII 且 ≠ SCAN `idempotencyKey`。不是 SWAP wrap。不是 INK wrap。不是 `004-C`。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。
