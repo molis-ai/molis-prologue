@@ -71,6 +71,7 @@ ACT-001 独占上表四路径；后继不得改它们的 decode 语义。ACT-002
 | FX-ITEM-14-008 | `packages/sdk/test/fixtures/item-14/tool-registry-catalog.v1.json` | register/get/list/unregister、restart missing→unavailable、idempotency/CAS、catalog 无 callback；expected 无 hex |
 | FX-ITEM-14-009 | `packages/sdk/test/fixtures/item-14/builtin-read.v1.json` | 006-A `read-file` / `search-files` 与 scripted FileReadPort 的 call count / `TOOL_INPUT_INVALID` / `FILE_POLICY_DENIED`；expected 无 hex |
 | FX-ITEM-14-016 | `packages/sdk/test/fixtures/item-14/tool-wave.v1.json` | 004 leftover：第一波只读 invoke；write/command unavailable；B 只本波；C 按 logicalIndex；不得占用 FX-003 |
+| FX-ITEM-14-017 | `packages/sdk/test/fixtures/item-14/builtin-write.v1.json` | 006 leftover：write-file prepare→commit；CHECKPOINT_REQUIRED 原样；edit/command invoke=0；不得占用 FX-003/005 |
 
 Hand-authored/generated，web transcript不含live credentials；license `generated/CC0`，schema `item-14-fixture/1`。ACT-001 只写 FX-ITEM-14-001。ACT-002 只写 FX-ITEM-14-008。
 

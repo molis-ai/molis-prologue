@@ -1,21 +1,59 @@
 # WO-ITEM-14-006 技术任务书
 
-> 本文件是这个 Work Order 的唯一入口，但当前逐任务设计尚未完成，不能用于开发。
+> 本页是 ACT-ITEM-14-006 **父页**剩余 write-file Port 编排的唯一开工入口。**不得**新建 `006-B`。实现者只读本页 §0.7、CTR-ITEM-14-023、已验收 006-A、13-004 `FileWritePort`。不得把 12-005 / 13-005 / 16-001 整页标 ready。不得开放 edit-file hunk / run-command / script。不得占用 `FX-ITEM-14-003` / `FX-ITEM-14-005`。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-14` / `ACT-ITEM-14-006` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-**不可开始开发。** 不得标 `ready/ready`。Plan `ACT-006` 的单一 outcome 是 read/write/edit/search/command/script 全套 adapter，write/edit 前置含 checkpoint 与 13-004。
+006-A 已交付只读 `read-file` / `search-files`。13-004 父页 `ready/done`：`preparePatch` / `commitPatch` 在 Host 内 same-command `assert_active`。12-005 leftover 仍 blocked（OS）；本页不消费 Seatbelt。16-001 checkpoint 无 ready 表时 13-004 已 fail-closed `CHECKPOINT_REQUIRED`——本页不得发明 checkpoint mint。
 
-独立切片 [`WO-ITEM-14-006-A`](./WO-ITEM-14-006-A.md) 只做 `read-file` / `search-files`（scripted `FileReadPort`）。**本页仍 `incomplete/blocked`，不得标 ready。** 10-002 / 12-005 / 13-004 / 08-004 不得借本页标 ready。
+本页领取 **`createWriteFileBuiltin`**：duck-type `FileWritePort`，先 `preparePatch` 再 `commitPatch`。edit-file / run-command / script / web-fetch → `TOOL_DISPATCH_UNAVAILABLE` 且 Port=0。
 
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+## leftover（006 剩余唯一产品）
+
+**已关闭：** 006-A 只读 builtin。
+
+**本轮明确不另冻：**
+
+- **edit-file hunk grammar**：13-004 P0 只 `replace-text-v1`。hunk 后继。
+- **run-command / script**：无 CommandPort/ScriptPort 本页不得发明。
+- **12-005 OS isolation**：007-B P1。13-004 已消费 `assert_active`。
+- **durable 13-005 queue / 16-001 checkpoint mint / Grant 表**：Host 缺表 fail-closed，本页不得造表。
+- **006-B 字母页**：禁止。
+
+### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
+
+```text
+createWriteFileBuiltin({ files })
+  builtinId="write-file"
+  invoke({ prepare, commit })
+→ duck-type files.preparePatch(prepare)
+→ duck-type files.commitPatch(commit)
+→ 原样抛 FILE_* / PATCH_* / CHECKPOINT_REQUIRED / SECRET_SCAN_REQUIRED / SANDBOX_LEASE_*
+```
+
+factory 闭集键仅 `files`。`prepare`/`commit` 是 13-004 已冻信封，本页不发明第三 grammar。extra `origin`/`path`/`fetch`/`hunk` 非法。architecture：adapter 只 import `agent/ports`；禁止 `policy/**` / `host/**`。
+
+**CTR-ITEM-14-023。** fixture `FX-ITEM-14-017`。不得占用 `FX-ITEM-14-003` / `005`。
+
+允许修改：
+
+```text
+packages/sdk/src/tool/adapters/builtin/write-file.ts
+packages/sdk/test/fixtures/item-14/builtin-write.v1.json
+packages/sdk/test/item-14/p0/builtin-write.test.ts
+docs/items/ITEM-14-tool-runtime/work-orders/WO-ITEM-14-006.md
+docs/items/ITEM-14-tool-runtime/contract.md
+docs/items/ITEM-14-tool-runtime/behavior.md
+docs/items/ITEM-14-tool-runtime/README.md
+docs/items/ITEM-14-tool-runtime/plan.md
+```
 
 ## 1. 功能与目标
 
@@ -39,7 +77,7 @@ Deliver Authorized-root file, command and script builtin adapters with exact ref
 
 待设计：逐项写出本任务消费或产出的 Contract，包括 input、output、stable error、Mock、consumer 和 versioning。
 
-Contract 未完成前不得编码；实现者不能自行补猜公共 API 或 Port 语义。
+本 leftover 冻结 CTR-ITEM-14-023。edit-file hunk / command / OS Seatbelt 不得由执行者补猜。
 
 ## 6. 行为与边界
 
@@ -47,16 +85,21 @@ Contract 未完成前不得编码；实现者不能自行补猜公共 API 或 Po
 
 ## 7. 验收
 
-待设计：至少提供正向、负向、边界、恢复和并发案例，以及可直接运行的 typecheck/lint/test 命令与 Definition of Done。
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-14/p0/builtin-write.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-14/p0/builtin-read.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：write-file 先 prepare 再 commit；缺 Port 方法 invoke=0；CHECKPOINT_REQUIRED 原样上抛；edit/command invoke=0；无 `006-B`。
 
 ## 8. 失败与恢复
 
-- 当前状态下任何产品写入都属于越界。
-- 若已有试验代码，只能作为设计输入，不能用它反向替代 Contract 或验收标准。
-- 设计完成后将本页更新为 `设计状态=ready`；前置完成后再将执行状态更新为 `ready`。
+- 越出 §0.7 的 edit-file hunk / run-command / 12-005 OS / `006-B` 属于越界。
+- 不得借本页把 12-005 / 13-005 / 16-001 标 ready。
 
 ## 9. 开工顺序
 
-1. 维护者补齐第 1～8 节，并确认前置 Work Order。
-2. 评审功能目标、技术逻辑、Contract、边界、文件清单和验收案例。
-3. 只有页首同时为 `ready / ready` 时，执行者才开始修改代码。
+1. 只实现 §0.7 allowlist。
+2. focused `FX-ITEM-14-017` + 006-A 回归 + `ARCHITECTURE_VALID`。
+3. 不得新建 `006-B`。
