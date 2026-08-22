@@ -171,9 +171,9 @@ Stable pure-domain codes are `PENDING_INVALID`、`PENDING_NOT_FOUND`、`PENDING_
 
 Error precedence exact：Pending先preflight/decode record，再preflight/decode command；outer只确认`boundEffect`键是否存在，不先读取其nested value。随后依次检查command ref id/revision、open、kind compatibility与response bounds/issued option；只有这些通过后，存在的boundEffect才调用Effect decoder，hostile或invalid值固定`EFFECT_INVALID`，再检查binding relation。`effect_approval`缺boundEffect、ordinary Pending带valid boundEffect、或identity/issuance不匹配均`PENDING_EFFECT_MISMATCH`。因此Pending semantic precedence为`PENDING_NOT_FOUND/PENDING_STALE_REVISION → PENDING_NOT_OPEN → PENDING_KIND_MISMATCH → PENDING_RESPONSE_INVALID → EFFECT_INVALID → PENDING_EFFECT_MISMATCH`。Effect随后查state/command edge (`EFFECT_INVALID_TRANSITION`)；最后在applied前检查revision exhaustion。任何较早失败后续validator/reducer调用数为0。
 
-### CTR-ITEM-10-000-A Effect identity candidate extension（ACT-002，非冻结Contract）
+### CTR-ITEM-10-000-A Effect identity（ACT-002；公式 CTR-027/054，verified consume CTR-061）
 
-ACT-002的候选internal surface只能落在`packages/sdk/src/kernel/effect-identity.ts`，不新增package/public export，不修改CTR-ITEM-10-001～010。`inputHash` 公式已由 CTR-ITEM-10-027 冻结；identity/request **公式**已由 CTR-ITEM-10-054 冻结。本 000-A 仍是整页 candidate：不构成 verified handoff，也不构成 10-002 整页开工。`BLOCK-10-002-02` 仍开。
+ACT-002 internal surface：公式半边只落在`packages/sdk/src/kernel/effect-identity.ts`（002-A/B，不得改函数体）；verified consume 落在`packages/sdk/src/agent/application/effect-identity-binding.ts`（本整页）。不新增package/public export，不修改CTR-ITEM-10-001～010。`inputHash` 公式已由 CTR-ITEM-10-027 冻结；identity/request **公式**已由 CTR-ITEM-10-054 冻结。生产路径 **禁止** 把 caller `permissionSnapshotHash` 当 current：必须经 CTR-ITEM-10-061 调 12-009 `revalidate`，只把 HAND `hash` 喂给 002-B。`BLOCK-10-002-01` / `BLOCK-10-002-02` 均已关闭。
 
 ```ts
 interface ComputeEffectIdentityInputV1 {
@@ -247,16 +247,16 @@ requestFingerprint = sha256Digest(
 )
 ```
 
-`FRAME` 是4-byte unsigned big-endian length + exact bytes。SHA只调用ITEM-02 accepted `sha256Digest`；owner只经ITEM-02 accepted `deriveOwnerNamespaceDigest`；refs只经ITEM-06 accepted `validateExactRef`/`canonicalExactRefBytes`；canonical input/capability bytes只经ITEM-05 owner待accepted的单一JCS seam。Permission snapshot必须是语义owner签发的exact lowercase digest，`permissionSnapshotRef`、PolicyReceipt digest或ITEM-10自行hash均不能替代。
+`FRAME` 是4-byte unsigned big-endian length + exact bytes。SHA只调用ITEM-02 accepted `sha256Digest`；owner只经ITEM-02 accepted `deriveOwnerNamespaceDigest`；refs只经ITEM-06 accepted `validateExactRef`/`canonicalExactRefBytes`；canonical input/capability bytes只经ITEM-05 owner待accepted的单一JCS seam。Permission snapshot必须是 ITEM-12 `revalidate` 成功 HAND 四键的 exact lowercase `hash`（`hash===ref.id`）。`permissionSnapshotRef`、PolicyReceipt digest、009-C/D `publication`/`candidateRef`/`contentHash`、HAND 四键单独出现、或 ITEM-10 自行 hash 均不能替代。002-B 仍只绑 `sha256:` 形；生产路径只许 CTR-ITEM-10-061 把 verified `hash` 填入该键。
 
-候选函数均同步接受`unknown`，返回fresh recursively frozen closed result；malformed/extra/missing/symbol/inherited/accessor/class/null-prototype/sparse/cycle/throwing/revoked Proxy、unsafe Unicode/number/ref/digest/UTC string、depth `>64`、nodes `>100000`或canonical bytes `>1048576`均是safe invalid，getter读取0，dependency throw/raw cause/input/body/path/owner不进error。它不读Clock/random/env/path，不做I/O/CAS/Host/Policy求值/authority assert/ref mint，Mock与production必须调用同一函数。
+002-A/B 公式函数均同步接受`unknown`，返回fresh recursively frozen closed result；malformed/extra/missing/symbol/inherited/accessor/class/null-prototype/sparse/cycle/throwing/revoked Proxy、unsafe Unicode/number/ref/digest/UTC string、depth `>64`、nodes `>100000`或canonical bytes `>1048576`均是safe invalid，getter读取0，dependency throw/raw cause/input/body/path/owner不进error。它们不读Clock/random/env/path，不做I/O/CAS/Host/Policy求值/authority assert/ref mint。CTR-ITEM-10-061 `compute` 为 async：只增加一次捕获的 12 `revalidate` I/O，公式仍只调 002-A/B。Mock与production必须调用同一公式函数；生产 identity 不得绕过 061 把 caller hash 当 current。
 
 Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input重算identity，把新`inputHash`交给`commit-adjusted-prepared`，再以next Effect exact revision重算request fingerprint并做relation recheck + atomic commit。即使canonical input hash不变，next revision也使request fingerprint变化；旧grant不得复活。
 
 当前blocker exact为：
 
-1. `BLOCK-10-002-01`（已关闭）：ITEM-05 WO-002-A已`done/accepted`，唯一source为`packages/sdk/src/kernel/canonical-json.ts#encodeCanonicalJsonValueV1`，冻结path/signature/version/bounds/descriptor behavior并通过fresh scoped review；ITEM-10只消费，不得复制recursive sort/`JSON.stringify`实现。
-2. `BLOCK-10-002-02`：`WO-ITEM-12-009-B` 已关闭 content hash 公式可调用半边（`computePermissionSnapshotContentHashV1`）。`WO-ITEM-12-009-C` 已关闭 persist-intent + exact-ref get 半边，输出只是 `PublishedPermissionSnapshotV1` candidate。`WO-ITEM-10-002-B` 只关 identity/request 公式，caller `permissionSnapshotHash` 原样绑定，**不**关闭本 blocker，也不得把该 hash 写成 current binding。仍缺 ITEM-12 current-binding `revalidate` 与 verified `{ref,hash}` handoff。解锁必须由 ITEM-12 在 01/06 解除后交付 Application 可 relation 复验的 current digest；ITEM-10不得以ref/digest shape自证authority，也不得把 009-C `publication` 当 identity fact。
+1. `BLOCK-10-002-01`（已关闭）：ITEM-05 WO-002-A已`done/accepted`，唯一source为`packages/sdk/src/kernel/canonical-json.ts#encodeCanonicalJsonValueV1`；ITEM-10只消费，不得复制recursive sort/`JSON.stringify`实现。
+2. `BLOCK-10-002-02`（已关闭）：`WO-ITEM-12-009` parent `done/accepted`。content hash 公式归 009-B；candidate persist/get 归 009-C/D；HAND 四键归 009-HAND；current 写入归 08-011；ITEM-10 只经 `bindPermissionSnapshotServiceV1().revalidate({contextRef,ref})` 收 verified `{ref,hash}`。unattached/replace leftover 钉 12 `PERMISSION_SNAPSHOT_SOURCE_STALE`，本刀映射 `EFFECT_PERMISSION_SNAPSHOT_STALE`。ITEM-10不得以ref/digest shape自证authority，不得把 009-C `publication` 当 identity fact，不得再发明第二 snapshot hash。
 
 ### CTR-ITEM-10-027 Effect canonical inputHash（002-A）
 
@@ -265,8 +265,8 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **Surface：** `packages/sdk/src/kernel/effect-identity.ts#computeEffectCanonicalInputHashV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion,canonicalInput}` → `{schemaVersion:1,inputHash}`。
 - **稳定错误：** `EFFECT_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-10-005`。不要冻 10-002 整页。
-- **版本：** `1`。改 tag / 002-A 函数体 / 10-002 整页进入本切片为 breaking。
+- **Mock / 消费方：** focused `FX-ITEM-10-005`。不要改 002-A 函数体来接 revalidate。
+- **版本：** `1`。改 tag / 002-A 函数体为 breaking。
 
 ### CTR-ITEM-10-028 prepare 信封 + inputHash（003-B）
 
@@ -519,13 +519,13 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 
 ### CTR-ITEM-10-054 identity / request fingerprint 公式（002-B）
 
-`WO-ITEM-10-002-B` 冻结 kernel `computeEffectIdentityFingerprintV1` 与 `computeEffectRequestFingerprintV1`：按 10-002 §4.2 已写死 tag 计算 identity/request fingerprint。`inputHash` 只调 002-A。caller `permissionSnapshotHash` / request `identityFingerprint` 只验 `sha256:` 形并原样绑定。**不**关闭 `BLOCK-10-002-02`。不得声称该 hash 是 current binding。不得把 009-C `publication` / `permissionSnapshotRef` / PolicyReceipt digest 当 identity fact。
+`WO-ITEM-10-002-B` 冻结 kernel `computeEffectIdentityFingerprintV1` 与 `computeEffectRequestFingerprintV1`：按 10-002 §4.2 已写死 tag 计算 identity/request fingerprint。`inputHash` 只调 002-A。caller `permissionSnapshotHash` / request `identityFingerprint` 只验 `sha256:` 形并原样绑定。本切片仍不是 current binding。生产 verified consume 见 CTR-ITEM-10-061。不得把 009-C `publication` / `permissionSnapshotRef` / PolicyReceipt digest 当 identity fact。
 
 - **Surface：** `packages/sdk/src/kernel/effect-identity.ts#computeEffectIdentityFingerprintV1` 与 `#computeEffectRequestFingerprintV1`。无 public export。
 - **输入 / 输出：** identity 8 键 → 冻结 identity 值（含 `fingerprint`，不回显 raw owner / `canonicalInput`）；request 4/5 键 → 冻结 request 值（缺省 `expiresAt=null`）。
 - **稳定错误：** `EFFECT_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-10-031`。不要冻 10-002 整页。不要占用 `FX-ITEM-10-002`。
-- **版本：** `1`。改 tag / FRAME / OPTIONAL_UTF8 / 把 caller hash 当 current / 10-002 整页进入本切片为 breaking。
+- **Mock / 消费方：** focused `FX-ITEM-10-031`。不要占用 `FX-ITEM-10-002`。不要改本切片函数体来接 revalidate。
+- **版本：** `1`。改 tag / FRAME / OPTIONAL_UTF8 / 把本切片 caller hash 写成 current 为 breaking。
 
 ### CTR-ITEM-10-055 MockEffectLedger persist/get（006-A）
 
@@ -586,6 +586,16 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **稳定错误：** `PENDING_INVALID`。本切片不发 `PENDING_RECEIPT_INVALID` / `PENDING_TIME_INVALID` / `ADMIN_INPUT_INVALID`。005-D 错误原样。
 - **Mock / 消费方：** focused `FX-ITEM-10-037`。005-D 回归。不要冻 10-005 整页。
 - **版本：** `1`。Date / facade / Clock / persist / leftover 钉 digest / 独立 `{ respondedAt }` / 整包喂 005-D / 缺 respondedAt 退回 005-D / 抽出 001 / 标 10-005 ready 为 breaking。
+
+### CTR-ITEM-10-061 verified Effect identity binding（002）
+
+`WO-ITEM-10-002` 冻结 application `bindVerifiedEffectIdentityV1`：捕获 12-009 `revalidate`，成功 HAND `hash` 只喂已验收 002-B。不发明第二 snapshot hash。不 import `policy/**`。不改 002-A/B 函数体。unattached/replace leftover 钉 `EFFECT_PERMISSION_SNAPSHOT_STALE`。不得把 10-003 / 12-005 整页标 ready。
+
+- **Surface：** `packages/sdk/src/agent/application/effect-identity-binding.ts#bindVerifiedEffectIdentityV1`。无 public export。
+- **输入 / 输出：** factory `{schemaVersion,revalidate}` → `{compute}`。`compute` 闭集 `schemaVersion,owner,sessionRef,operationRef,capability,implementationRef,canonicalInput,contextRef,permissionSnapshotRef,effectRef,effectClass`（可选 `expiresAt`）→ `{schemaVersion:1,identity,request}`。`contextRef.kind` leftover 钉 `agent-run`。`permissionSnapshotRef.kind` leftover 钉 `permission-snapshot` 且 `revision=1`。`revalidate` 实参 leftover 钉 `{schemaVersion:1,contextRef,ref}`。
+- **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`。方法 `EFFECT_INVALID`、`EFFECT_PERMISSION_SNAPSHOT_STALE`、`EFFECT_PERMISSION_SNAPSHOT_UNAVAILABLE`。12 `SOURCE_STALE` / `NOT_FOUND` → `STALE`。caller `permissionSnapshotHash` / `publication` extra → `EFFECT_INVALID` 且 revalidate=0。
+- **Mock / 消费方：** focused `FX-ITEM-10-038`。脚本 `revalidate`。002-A / 002-B 回归。不要冻 10-003 / 12-005。不要占用 `FX-ITEM-10-002`。
+- **版本：** `1`。自签 digest / 收 caller hash / import `policy/**` / 调 009-B / `002-C` / 标 10-003 ready 为 breaking。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 

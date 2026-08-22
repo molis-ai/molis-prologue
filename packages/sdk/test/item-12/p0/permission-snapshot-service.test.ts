@@ -46,13 +46,6 @@ const PORTS_SOURCE = readFileSync(
   new URL("../../../src/policy/ports/permission-snapshot-sources.ts", import.meta.url),
   "utf8",
 );
-const TEN_TWO = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-002.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
 const TWELVE_FIVE = readFileSync(
   new URL(
     "../../../../../docs/items/ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005.md",
@@ -655,10 +648,7 @@ describe("WO-ITEM-12-009 permission-snapshot issue/get/revalidate", () => {
     });
   });
 
-  it("keeps 10-002 / 12-005 pages blocked and BLOCK-10-002-02 open", () => {
-    expect(TEN_TWO).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TEN_TWO).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(TEN_TWO).toContain("BLOCK-10-002-02");
+  it("keeps 12-005 page blocked", () => {
     expect(TWELVE_FIVE).toMatch(/\| 设计状态 \| `incomplete` \|/);
     expect(TWELVE_FIVE).toMatch(/\| 执行状态 \| `blocked` \|/);
   });

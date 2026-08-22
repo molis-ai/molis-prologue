@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-038",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-verified",
+      "operation": "compute-legal",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "legal-with-expiry",
+      "operation": "compute-expiry",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-caller-hash",
+      "operation": "compute-extra-hash",
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "extra-publication",
+      "operation": "compute-extra-publication",
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "revalidate-unattached",
+      "operation": "compute-stale",
+      "expected": { "status": "error", "code": "EFFECT_PERMISSION_SNAPSHOT_STALE" }
+    },
+    {
+      "id": "revalidate-replaced",
+      "operation": "compute-replaced",
+      "expected": { "status": "error", "code": "EFFECT_PERMISSION_SNAPSHOT_STALE" }
+    },
+    {
+      "id": "revalidate-publication-shape",
+      "operation": "compute-publication-hand",
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "handoff-hash-ne-ref",
+      "operation": "compute-hash-ne-ref",
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "context-kind-not-agent-run",
+      "operation": "compute-bad-context",
+      "expected": { "status": "error", "code": "EFFECT_INVALID" }
+    },
+    {
+      "id": "factory-extra-issue",
+      "operation": "factory-extra",
+      "expected": { "status": "error", "code": "RUNTIME_OPTIONS_INVALID" }
+    },
+    {
+      "id": "bind-capture",
+      "operation": "factory-capture",
+      "expected": { "status": "ok" }
+    }
+  ]
+}

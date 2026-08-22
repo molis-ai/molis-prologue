@@ -15,7 +15,7 @@
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-10-001](./work-orders/WO-ITEM-10-001.md) | `ready` | `done` |
-| 2 | [WO-ITEM-10-002](./work-orders/WO-ITEM-10-002.md) | `incomplete` | `blocked` |
+| 2 | [WO-ITEM-10-002](./work-orders/WO-ITEM-10-002.md) | `ready` | `done` |
 | 2A | [WO-ITEM-10-002-A](./work-orders/WO-ITEM-10-002-A.md) | `ready` | `done` |
 | 2B | [WO-ITEM-10-002-B](./work-orders/WO-ITEM-10-002-B.md) | `ready` | `done` |
 | 3 | [WO-ITEM-10-003](./work-orders/WO-ITEM-10-003.md) | `incomplete` | `blocked` |
@@ -62,11 +62,11 @@
 
 WO-001已`ready/done/accepted`：exact四文件交付两个internal records、closed descriptor-safe decoder/safe projection、唯一Effect edge table、exhaustive pure proposal reducer与247-row literal oracle；adjust只产出non-committable intent，Effect optional expiry逐值保留且不进入public projection。最终focused 263/263、accepted predecessor 208/208、strict TypeScript、architecture与diff/no-index whitespace全绿，fresh Terra review Blocker/P1/必要P2=`0/0/0`。它不提交CAS、不读Clock、不mint ref/hash/Grant/Fence/Receipt，也不声称证明持久化、并发winner、崩溃恢复或executor安全；这些仍按WO-002～004顺序补齐。
 
-`WO-ITEM-10-002-A` 已 `ready / done / accepted`：只按 §4.2 已写死 tag 计算 `inputHash`。不读 permission snapshot hash，不算 identity/request fingerprint。focused 6/6，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-005`。不得占用 `FX-ITEM-10-002`。10-002 整页仍 blocked。
+`WO-ITEM-10-002-A` 已 `ready / done / accepted`：只按 §4.2 已写死 tag 计算 `inputHash`。不读 permission snapshot hash，不算 identity/request fingerprint。focused 6/6，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-005`。不得占用 `FX-ITEM-10-002`。不得改本切片函数体。
 
-`WO-ITEM-10-002-B` 已 `ready / done / accepted`：只按 §4.2 已写死 tag 计算 identity/request fingerprint。focused 10/10，002-A 6/6，10-001 263/263，`ARCHITECTURE_VALID`。caller `permissionSnapshotHash` 只做 `sha256:` 原样绑定。**不**关 `BLOCK-10-002-02`，不得声称该 hash 是 current binding。fixture `FX-ITEM-10-031`。不得占用 `FX-ITEM-10-002`。不得把 10-002 / 10-003 / 12-005 / 12-009 / 03-012 整页标 ready。
+`WO-ITEM-10-002-B` 已 `ready / done / accepted`：只按 §4.2 已写死 tag 计算 identity/request fingerprint。focused 10/10，002-A 6/6，10-001 263/263，`ARCHITECTURE_VALID`。caller `permissionSnapshotHash` 只做 `sha256:` 原样绑定。本切片不是 current binding。fixture `FX-ITEM-10-031`。不得占用 `FX-ITEM-10-002`。不得改本切片函数体。
 
-WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO-002-A已`done/accepted`，交付唯一callable descriptor-safe canonical bytes seam，故`BLOCK-10-002-01`关闭；**inputHash 公式半边已由 `WO-ITEM-10-002-A` 关闭**；**identity/request 公式半边已由 `WO-ITEM-10-002-B` 冻结**。`WO-ITEM-12-009-B` / `009-C` 已验收 hash 公式与 persist-intent/exact-ref get；输出 candidate 不是 identity fact，`BLOCK-10-002-02` 仍开。迁移分类=`借鉴`、vendor copy=`0`；ITEM-12 verified handoff accepted前不得把 caller hash / 009-C `publication` 当 current。不得把 10-002 整页标 ready。
+`WO-ITEM-10-002` 整页现为 `ready / done`：application `bindVerifiedEffectIdentityV1` 捕获 12-009 `revalidate`，把 verified HAND `hash` 喂给 002-B。focused 12/12，002-B 回归 10/10，002-A 回归 6/6，10-001 回归 263/263，`ARCHITECTURE_VALID`。`BLOCK-10-002-01` / `BLOCK-10-002-02` 均已关。ITEM-10 不发明第二 snapshot hash，不 import `policy/**`，不把 009-C `publication` / caller `sha256:` / `permissionSnapshotRef` 当 identity fact。unattached/replace leftover 钉 `EFFECT_PERMISSION_SNAPSHOT_STALE`。fixture `FX-ITEM-10-038` / `CTR-ITEM-10-061`。不得占用 `FX-ITEM-10-002`。不得新建 `002-C`。不得把 10-003 / 12-005 整页标 ready。10-003 Grant mint 仍开，可作下一设计。
 
 `WO-ITEM-10-003-B` 已 `ready / done / accepted`：只编译 PrepareEffectInput 信封并调 002-A 出 `inputHash`。不吐 `policyRequestFingerprint`，不算 identity/request，不 persist。focused 8/8，002-A 回归 6/6，10-001 回归 263/263，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-006`。不得占用 `FX-ITEM-10-002`。10-003 整页仍 blocked。
 
@@ -86,7 +86,7 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-003-A-F` 已 `ready / done / accepted`：`createTauriDispatchFencePort` + 三 command。focused 9/9，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-011`。accepted 拓扑现为 34/11。不得把 003-A / 10-003 / 12-005 整页标 ready。
 
-`WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：identity/request、Grant 与 10-004 整页 ledger 仍开。fence **产品**已由 `003-A-F` 验收。不得把本页标 ready。
+`WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：10-002 verified identity 现可消费，但 Grant mint（nonce / response-channel / 跨重启权威）与 10-004 整页 ledger 仍开。fence **产品**已由 `003-A-F` 验收。不得把本页标 ready。
 
 `WO-ITEM-10-004-A` 已 `ready / done / accepted`：prepared Effect persist + exact-ref get。focused 4/4，003-C 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-012`。不得把 10-004 / 10-003 整页标 ready。
 
@@ -138,6 +138,6 @@ WO-002 readiness preflight已完成，但仍为`incomplete/blocked`：ITEM-05 WO
 
 `WO-ITEM-10-006-D` 已 `ready / done / accepted`：ACT-006 的 MockHitlTerminal 普通 cancel/expire 半边。`bindMockHitlTerminalV1` 调用 004-C/E，不重写 CAS。不 pair / later / list / Grant。fixture `FX-ITEM-10-035`。focused `9/9` + 004-C 回归 `5/5` + 004-E 回归 `5/5`，`ARCHITECTURE_VALID`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
 
-12-009-01/06 `inspect` 仍不能冻：`contextRef` kind / write CAS / restart 属 07/08/17/18/20。`authorize-by-policy` persist / `later` / pair 仍开。不得发明第二 receipt ledger。
+08-011 inspect/attach 与 12-009 `revalidate` 已验收；ITEM-10 只经 CTR-061 消费 verified `{ref,hash}`。`authorize-by-policy` persist / `later` / pair / Grant mint 仍开（10-003 leftover）。不得发明第二 receipt ledger。不得把 10-003 / 12-005 标 ready。
 
-`WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 10-002 / 12-005 整页标 ready。
+`WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 12-005 整页标 ready。

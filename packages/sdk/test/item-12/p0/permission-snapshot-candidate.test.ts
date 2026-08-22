@@ -41,13 +41,6 @@ const TWELVE_NINE = readFileSync(
   ),
   "utf8",
 );
-const TEN_TWO = readFileSync(
-  new URL(
-    "../../../../../docs/items/ITEM-10-hitl-effect-reconcile/work-orders/WO-ITEM-10-002.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
 const TWELVE_FIVE = readFileSync(
   new URL(
     "../../../../../docs/items/ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005.md",
@@ -463,12 +456,9 @@ describe("WO-ITEM-12-009-D permission-snapshot candidate persist/get", () => {
     }))).toEqual(INVALID);
   });
 
-  it("keeps 12-009 / 10-002 / 12-005 / 03-012 / 05-008 pages blocked", () => {
+  it("keeps 12-005 / 03-012 / 05-008 pages blocked after 12-009 accepted", () => {
     expect(TWELVE_NINE).toMatch(/\| 设计状态 \| `ready` \|/);
     expect(TWELVE_NINE).toMatch(/\| 执行状态 \| `done` \|/);
-    expect(TEN_TWO).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TEN_TWO).toMatch(/\| 执行状态 \| `blocked` \|/);
-    expect(TEN_TWO).toContain("BLOCK-10-002-02");
     expect(TWELVE_FIVE).toMatch(/\| 设计状态 \| `incomplete` \|/);
     expect(TWELVE_FIVE).toMatch(/\| 执行状态 \| `blocked` \|/);
     expect(THREE_TWELVE).toMatch(/\| 设计状态 \| `incomplete` \|/);
