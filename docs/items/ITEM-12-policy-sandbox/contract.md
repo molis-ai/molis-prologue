@@ -842,6 +842,24 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 - **Mock / 消费方：** focused `FX-ITEM-12-023`。不得当 current / verified / 10-002 整页已通。
 - **版本：** `1`。加 issue/attach / 标 12-009 / 10-002 ready 为 breaking。
 
+## CTR-ITEM-12-028 verified `{ref,hash}` 信封（009-HAND）
+
+`WO-ITEM-12-009-HAND` 冻结 `validateVerifiedPermissionSnapshotV1`：闭集四键 `VerifiedPermissionSnapshotV1`。`hash` leftover 钉等于 `ref.id`。不是 revalidate。不是 current。不关 `BLOCK-10-002-02`。ITEM-10 不得把本刀当 identity fact。
+
+- **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-handoff.ts#validateVerifiedPermissionSnapshotV1`。无 public export。
+- **输入 / 输出：** closed 四键 → frozen 四键或 `SNAPSHOT_INVALID`。
+- **Mock：** focused `FX-ITEM-12-024`。不要冻 12-009 / 10-002。
+- **版本：** `1`。revalidate / current / `009-E` / 标 12-009 ready 为 breaking。
+
+## CTR-ITEM-12-029 PermissionSnapshot 自洽信封（009-VIEW）
+
+`WO-ITEM-12-009-VIEW` 冻结 `validatePermissionSnapshotV1`：闭集五键，必须调用 009-B CAS `ref/hash`。不是 HAND。不是 009-C get。不是 revalidate。不关 `BLOCK-10-002-02`。
+
+- **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-view.ts#validatePermissionSnapshotV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen `PermissionSnapshotV1` 或 `SNAPSHOT_INVALID`。必须调用 `computePermissionSnapshotContentHashV1`。
+- **Mock：** focused `FX-ITEM-12-025`。不要冻 12-009 / 10-002。
+- **版本：** `1`。revalidate / current / 改 009-B 函数体 / 标 12-009 ready 为 breaking。
+
 ## CTR-ITEM-12-010 Versioning
 
-`policy-domain-v1`已冻结ACT-001 rule/target schema、canonical bytes、matcher与specificity；放宽输入、改变preimage/wildcard/ordering/error均breaking review。`policy-v1`已冻结ACT-002 pure evaluator outer shape、1024 rule bound、dedupe/collision、precedence/default、never transform和bounded winner。`hard-deny-corpus-v1`由ACT-006-A冻结exact semantic entries、canonical frame、digest、required singleton current/query与safe error；任何entry增删、frame/order变化均发布新source version并security review，不能被Admin/姿态减少。它不冻结ACT-006-B Host fact projection。`policy-receipt-v1`已由ACT-008交付并冻结Host process-private binding、rules/receipt preimage、TTL/revoke/restart/idempotency/capacity与exact optional topology。`permission-profile-v1`已冻结ACT-003三组mapping、64 refs bound、exact ref canonicalization与safe error。`permission-rule-set-admin-v1`冻结ACT-004 single-row aggregate definition/ref alignment、1024 bound、canonical order/bytes、direct content digest、Runtime-derived owner、CAS/idempotency/delete/query surface；registration/stored-record仍为`1/1`，WO-009-A已把factory改为required typed `referenceTruth`并保留closed legacy replay，不升版、不迁移。`permission-snapshot-relation@1`已按accepted 008-C交付exact4/27·9、typed marker get、reserved-kind fence、single transaction、guard/replay/legacy/error语义与public-unavailable边界。Candidate `permission-snapshot-v1`仍只冻结ACT-009单一identity、outer value/member顺序、domain frame，以及“publication candidate ≠ context current ≠ verified handoff”的aggregate语义。ITEM-12 已冻结 rule-set/hard-deny consume Port 与 current-binding `inspect` consume shape；source kind/cardinality、context locator/current relation write owner、lineage bound/error class与aggregate implementation files仍受WO-009剩余 `01/02/04/06` 约束。Profile current/precedence、public/evaluate/explain、sandbox Host exact含义/lease binding与ACT-006-B由后续WO逐项冻结。
+`policy-domain-v1`已冻结ACT-001 rule/target schema、canonical bytes、matcher与specificity；放宽输入、改变preimage/wildcard/ordering/error均breaking review。`policy-v1`已冻结ACT-002 pure evaluator outer shape、1024 rule bound、dedupe/collision、precedence/default、never transform和bounded winner。`hard-deny-corpus-v1`由ACT-006-A冻结exact semantic entries、canonical frame、digest、required singleton current/query与safe error；任何entry增删、frame/order变化均发布新source version并security review，不能被Admin/姿态减少。它不冻结ACT-006-B Host fact projection。`policy-receipt-v1`已由ACT-008交付并冻结Host process-private binding、rules/receipt preimage、TTL/revoke/restart/idempotency/capacity与exact optional topology。`permission-profile-v1`已冻结ACT-003三组mapping、64 refs bound、exact ref canonicalization与safe error。`permission-rule-set-admin-v1`冻结ACT-004 single-row aggregate definition/ref alignment、1024 bound、canonical order/bytes、direct content digest、Runtime-derived owner、CAS/idempotency/delete/query surface；registration/stored-record仍为`1/1`，WO-009-A已把factory改为required typed `referenceTruth`并保留closed legacy replay，不升版、不迁移。`permission-snapshot-relation@1`已按accepted 008-C交付exact4/27·9、typed marker get、reserved-kind fence、single transaction、guard/replay/legacy/error语义与public-unavailable边界。Candidate `permission-snapshot-v1`仍只冻结ACT-009单一identity、outer value/member顺序、domain frame，以及“publication candidate ≠ context current ≠ verified handoff”的aggregate语义。verified 四键改键、把 current/revalidate/`009-E` 塞进 CTR-ITEM-12-028 亦属 breaking。PermissionSnapshot 五键改键、不调用 009-B / 把 current 塞进 CTR-ITEM-12-029 亦属 breaking。ITEM-12 已冻结 rule-set/hard-deny consume Port 与 current-binding `inspect` consume shape；source kind/cardinality、context locator/current relation write owner、lineage bound/error class与aggregate implementation files仍受WO-009剩余 `01/02/04/06` 约束。Profile current/precedence、public/evaluate/explain、sandbox Host exact含义/lease binding与ACT-006-B由后续WO逐项冻结。

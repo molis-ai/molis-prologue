@@ -14,7 +14,7 @@
 
 ## 当前结论
 
-**整页不可开始开发。** `WO-ITEM-10-002-A` 已关 `inputHash` 公式。`WO-ITEM-10-002-B` 已冻 identity/request **公式**（caller `permissionSnapshotHash` 只做 `sha256:` 原样绑定，类似 13-004-B fingerprint）。二者都**不**关闭 `BLOCK-10-002-02`：仍缺 ITEM-12 current-binding revalidate / verified `{ref,hash}` handoff。ITEM-10 不得声称 002-B 绑的 hash 是 current binding，不得自签 permission digest，不得把 009-C `publication` / 009-D candidate row / `permissionSnapshotRef` / PolicyReceipt digest 当 identity fact。不要再切公式孪生。`WO-ITEM-12-009-D` 已交付 candidate persist/get，不解本 blocker。
+**整页不可开始开发。** `WO-ITEM-10-002-A` 已关 `inputHash` 公式。`WO-ITEM-10-002-B` 已冻 identity/request **公式**（caller `permissionSnapshotHash` 只做 `sha256:` 原样绑定，类似 13-004-B fingerprint）。二者都**不**关闭 `BLOCK-10-002-02`：仍缺 ITEM-12 current-binding revalidate / verified `{ref,hash}` handoff。ITEM-10 不得声称 002-B 绑的 hash 是 current binding，不得自签 permission digest，不得把 009-C `publication` / 009-D candidate row / `permissionSnapshotRef` / PolicyReceipt digest 当 identity fact。不要再切公式孪生。`WO-ITEM-12-009-D` 已交付 candidate persist/get，不解本 blocker。[`WO-ITEM-12-009-HAND`](../../ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-009-HAND.md) 只冻 verified 四键值形状；[`WO-ITEM-12-009-VIEW`](../../ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-009-VIEW.md) 只冻五键自洽。二者都**不**关闭本 blocker，ITEM-10 不得把它们当 current identity。
 
 ## 1. 功能与目标
 

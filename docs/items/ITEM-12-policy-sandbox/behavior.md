@@ -26,6 +26,10 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-005-D` 已落地 lease 产品接线（CTR-ITEM-12-023）：`createTauriHostSandboxPort` + 四 command + `HostState` 挂 005-C 表。JS 只见 ExactRef / bounded snapshot，无 path。capabilities 诚实 `osAdapter="none"`。产品测试拓扑 38/12；正式 accepted 投影待主 Session。不解 `BLOCK-03-012-02` 整行。12-005 整页仍 blocked。
 
+`WO-ITEM-12-009-HAND` 已冻 Domain verified `{ref,hash}` 信封：闭集四键。`hash` 必须等于 `ref.id`。带 `value` / `candidateRef` / `contextRef` 非法。不是 revalidate，不是 current。不关 `BLOCK-10-002-02`。ITEM-10 不得把本刀当 identity fact。不得把 12-009 / 10-002 整页标 ready。fixture `FX-ITEM-12-024`。
+
+`WO-ITEM-12-009-VIEW` 已冻 Domain PermissionSnapshot 自洽信封：闭集五键，必须调用 009-B CAS `ref/hash`。HAND 四键非法。不是 009-C get，不是 revalidate。不关 `BLOCK-10-002-02`。不得把 12-009 / 10-002 整页标 ready。fixture `FX-ITEM-12-025`。
+
 ### 1.1r ACT-ITEM-12-009-B snapshot content hash（已验收）
 
 `WO-ITEM-12-009-B` 已交付按 CTR-ITEM-12-011 已写死 frame 计算 content hash 与 `ref.id=hash`。不 issue，不 attach current，不关 `BLOCK-10-002-02`。12-009 / 10-002 整页仍 blocked。

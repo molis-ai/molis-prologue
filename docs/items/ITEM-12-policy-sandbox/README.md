@@ -30,6 +30,8 @@
 | 8B | [WO-ITEM-12-009-B](./work-orders/WO-ITEM-12-009-B.md) | `ready` | `done` |
 | 8C | [WO-ITEM-12-009-C](./work-orders/WO-ITEM-12-009-C.md) | `ready` | `done` |
 | 8D | [WO-ITEM-12-009-D](./work-orders/WO-ITEM-12-009-D.md) | `ready` | `done` |
+| 8HAND | [WO-ITEM-12-009-HAND](./work-orders/WO-ITEM-12-009-HAND.md) | `ready` | `done` |
+| 8VIEW | [WO-ITEM-12-009-VIEW](./work-orders/WO-ITEM-12-009-VIEW.md) | `ready` | `done` |
 | 9A | [WO-ITEM-12-005-A](./work-orders/WO-ITEM-12-005-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-12-005-B](./work-orders/WO-ITEM-12-005-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-12-005-C](./work-orders/WO-ITEM-12-005-C.md) | `ready` | `done` |
@@ -74,6 +76,10 @@ WO-ITEM-12-009-A已`done/accepted`：它把accepted 008-C的optional exact4 Host
 `WO-ITEM-12-009-C` 已 `ready / done`：Domain persist-intent + exact-ref get。输出 `PublishedPermissionSnapshotV1` candidate，不 attach current，不调 Host，不关 `BLOCK-10-002-02`。focused 7/7，009-B 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-018`。不得占用 `FX-ITEM-12-003` / `FX-ITEM-12-017` / `CTR-ITEM-12-021`。不得把 12-009 / 10-002 / 12-005 / 07-009 整页标 ready。
 
 `WO-ITEM-12-009-D` 已 `ready / done / accepted`：candidate persist/get。`bindPermissionSnapshotCandidateStoreV1` 调用 009-C compile/read + 009-A 形 Port，不 issue / attach。focused 9/9，009-C 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-023`。不关 `BLOCK-10-002-02`。不得把 12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页标 ready。
+
+`WO-ITEM-12-009-HAND` 已 `ready / done / accepted`：Domain `validateVerifiedPermissionSnapshotV1`，闭集四键 `{schemaVersion,snapshotVersion,ref,hash}`。`hash` leftover 钉等于 `ref.id`，`ref.revision` leftover 钉 `1`。focused 11/11，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-024` / `CTR-ITEM-12-028`。独立复核 P1 已修。不是 revalidate，不是 current，不是 `009-E`。不关 `BLOCK-10-002-02`。ITEM-10 不得把本刀当 identity fact。不得把 12-009 / 10-002 整页标 ready。
+
+`WO-ITEM-12-009-VIEW` 已 `ready / done / accepted`：Domain `validatePermissionSnapshotV1`，闭集五键，必须调用 009-B CAS `ref/hash`。focused 6/6，009-B 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-025` / `CTR-ITEM-12-029`。独立复核 ACCEPT，Blocker/P1=`0/0`。与 HAND 正交。不是 009-C get，不是 revalidate。不关 `BLOCK-10-002-02`。不得把 12-009 / 10-002 整页标 ready。
 
 `WO-ITEM-12-005-A` 已 `ready / done / accepted`：`BLOCK-12-005` apply 信封 Domain 半边。Domain 只编译 §4.1 五键闭集，不签发 lease，不发网。focused 8/8，12-001-A 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-12-014`。不得占用 `FX-ITEM-12-003`。12-005 整页仍 blocked。
 

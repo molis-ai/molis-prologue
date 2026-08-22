@@ -184,6 +184,8 @@ git diff --no-index --check /dev/null docs/items/ITEM-12-policy-sandbox/work-ord
 | revalidate 纯函数 | **不能冻** | 若收“当前 source digest”会提前冻 01/02/04 exact fixture；若读 current 则属 01/06 |
 | rule-layer digest 单函数 / HardDeny resolver 再包 `getCurrentHardDenyCorpus` | **微 WO，不新建** | 009-B 已编外层 preimage；inner formula 不解 issue。再包 006-A 过薄 |
 | 把 009-D `publication` 当 10-002 identity | **禁止** | `BLOCK-10-002-02` 仍要 current-binding revalidate + verified hash。candidate row ≠ current ≠ handoff |
+| verified 四键值形状 | **closed** by [`009-HAND`](./WO-ITEM-12-009-HAND.md) | 只编译 `VerifiedPermissionSnapshotV1`。不读 current。不关 `BLOCK-10-002-02` |
+| PermissionSnapshot 五键自洽 | **closed** by [`009-VIEW`](./WO-ITEM-12-009-VIEW.md) | 必须调用 009-B CAS。不读 current。不关 `BLOCK-10-002-02` |
 
 外国事实仍缺：
 

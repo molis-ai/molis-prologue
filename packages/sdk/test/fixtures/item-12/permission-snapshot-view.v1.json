@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-025",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "view-legal",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "hand-four",
+      "operation": "view-hand",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "hash-two-key",
+      "operation": "view-two-key",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "flipped-hash",
+      "operation": "view-flipped",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "extra-current",
+      "operation": "view-extra",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    }
+  ]
+}
