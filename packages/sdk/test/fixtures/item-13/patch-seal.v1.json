@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-023",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "assert-head-then-result",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "scan-hello",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "resultIdempotencyKey": "result-hello",
+        "queueRef": { "kind": "file-mutation-queue-item", "id": "qitem:placeholder", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok",
+        "logicalSize": 4
+      }
+    },
+    {
+      "id": "missing-proposal",
+      "operation": "assert-head-then-result",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.missing",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "scan-missing",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:missing", "revision": 1 },
+        "resultIdempotencyKey": "result-missing",
+        "queueRef": { "kind": "file-mutation-queue-item", "id": "qitem:placeholder", "revision": 1 }
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_PROPOSAL_NOT_FOUND"
+      }
+    },
+    {
+      "id": "extra-bytes",
+      "operation": "assert-head-then-result",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.extra-bytes",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "scan-extra-bytes",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "resultIdempotencyKey": "result-extra-bytes",
+        "queueRef": { "kind": "file-mutation-queue-item", "id": "qitem:placeholder", "revision": 1 },
+        "bytes": "hello"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    },
+    {
+      "id": "extra-kind",
+      "operation": "assert-head-then-result",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.extra-kind",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "scan-extra-kind",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "resultIdempotencyKey": "result-extra-kind",
+        "queueRef": { "kind": "file-mutation-queue-item", "id": "qitem:placeholder", "revision": 1 },
+        "kind": "file"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    },
+    {
+      "id": "extra-text",
+      "operation": "assert-head-then-result",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.extra-text",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "scan-extra-text",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "resultIdempotencyKey": "result-extra-text",
+        "queueRef": { "kind": "file-mutation-queue-item", "id": "qitem:placeholder", "revision": 1 },
+        "text": "x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    },
+    {
+      "id": "extra-path",
+      "operation": "assert-head-then-result",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.extra-path",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "scan-extra-path",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "resultIdempotencyKey": "result-extra-path",
+        "queueRef": { "kind": "file-mutation-queue-item", "id": "qitem:placeholder", "revision": 1 },
+        "path": "x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    }
+  ]
+}
