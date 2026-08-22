@@ -6,18 +6,18 @@
 |---|---|
 | Item / Action | `ITEM-14` / `ACT-ITEM-14-006` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
 006-A 已交付只读 `read-file` / `search-files`。13-004 父页 `ready/done`：`preparePatch` / `commitPatch` 在 Host 内 same-command `assert_active`。12-005 leftover 仍 blocked（OS）；本页不消费 Seatbelt。16-001 checkpoint 无 ready 表时 13-004 已 fail-closed `CHECKPOINT_REQUIRED`——本页不得发明 checkpoint mint。
 
-本页领取 **`createWriteFileBuiltin`**：duck-type `FileWritePort`，先 `preparePatch` 再 `commitPatch`。edit-file / run-command / script / web-fetch → `TOOL_DISPATCH_UNAVAILABLE` 且 Port=0。
+本页 leftover 剩余唯一产品已交付 **`createWriteFileBuiltin`**：duck-type `FileWritePort`，先 `preparePatch` 再 `commitPatch`。edit-file / run-command / script / web-fetch → `TOOL_DISPATCH_UNAVAILABLE` 且 Port=0。这不是 edit hunk / command Host / checkpoint mint。
 
-## leftover（006 剩余唯一产品）
+## leftover（006 剩余唯一产品，已交付）
 
-**已关闭：** 006-A 只读 builtin。
+**已关闭：** 006-A 只读 builtin。本页 leftover `createWriteFileBuiltin`。
 
 **本轮明确不另冻：**
 

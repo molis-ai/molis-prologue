@@ -454,7 +454,7 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ### CTR-ITEM-14-023 write-file builtin（006 leftover）
 
-`WO-ITEM-14-006` 剩余唯一产品：`createWriteFileBuiltin`。duck-type `FileWritePort.preparePatch` 然后 `commitPatch`。edit-file hunk / run-command / script out of scope。12-005 OS 与 16-001 checkpoint mint 不得由本页发明；Host 缺表码原样上抛。
+`WO-ITEM-14-006` leftover 剩余唯一产品已交付：`createWriteFileBuiltin`。duck-type `FileWritePort.preparePatch` 然后 `commitPatch`。edit-file hunk / run-command / script out of scope。12-005 OS 与 16-001 checkpoint mint 不得由本页发明；Host 缺表码原样上抛。
 
 - **Surface：** `packages/sdk/src/tool/adapters/builtin/write-file.ts#createWriteFileBuiltin`。无 public export。
 - **输入 / 输出：** factory `{ files }`；`invoke({ prepare, commit })` → `FileCommitReceiptV1` 或 Host/Port 稳定码。

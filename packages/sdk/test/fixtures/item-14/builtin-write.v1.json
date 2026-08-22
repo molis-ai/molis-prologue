@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-017",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "write-ok",
+      "operation": "write-file",
+      "input": {
+        "kind": "write-file"
+      },
+      "expected": {
+        "kind": "receipt",
+        "calls": { "preparePatch": 1, "commitPatch": 1 }
+      }
+    },
+    {
+      "id": "extra-key",
+      "operation": "write-file",
+      "input": {
+        "kind": "write-file",
+        "extra": true
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "preparePatch": 0, "commitPatch": 0 }
+      }
+    },
+    {
+      "id": "origin-forbidden",
+      "operation": "write-file",
+      "input": {
+        "kind": "write-file",
+        "origin": "https://example.invalid"
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "preparePatch": 0, "commitPatch": 0 }
+      }
+    },
+    {
+      "id": "hunk-forbidden",
+      "operation": "write-file",
+      "input": {
+        "kind": "write-file",
+        "hunk": { "grammar": "hunk-v1" }
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "preparePatch": 0, "commitPatch": 0 }
+      }
+    },
+    {
+      "id": "edit-file-blocked",
+      "operation": "write-file",
+      "input": {
+        "kind": "edit-file"
+      },
+      "expected": {
+        "code": "TOOL_DISPATCH_UNAVAILABLE",
+        "calls": { "preparePatch": 0, "commitPatch": 0 }
+      }
+    },
+    {
+      "id": "run-command-blocked",
+      "operation": "write-file",
+      "input": {
+        "kind": "run-command"
+      },
+      "expected": {
+        "code": "TOOL_DISPATCH_UNAVAILABLE",
+        "calls": { "preparePatch": 0, "commitPatch": 0 }
+      }
+    },
+    {
+      "id": "checkpoint-required",
+      "operation": "write-file",
+      "input": {
+        "kind": "write-file",
+        "portError": "CHECKPOINT_REQUIRED"
+      },
+      "expected": {
+        "code": "CHECKPOINT_REQUIRED",
+        "calls": { "preparePatch": 1, "commitPatch": 1 }
+      }
+    },
+    {
+      "id": "file-policy-denied",
+      "operation": "write-file",
+      "input": {
+        "kind": "write-file",
+        "portError": "FILE_POLICY_DENIED"
+      },
+      "expected": {
+        "code": "FILE_POLICY_DENIED",
+        "calls": { "preparePatch": 1, "commitPatch": 1 }
+      }
+    },
+    {
+      "id": "factory-missing-files",
+      "operation": "factory",
+      "input": {},
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "preparePatch": 0, "commitPatch": 0 }
+      }
+    },
+    {
+      "id": "factory-missing-commit",
+      "operation": "factory",
+      "input": {
+        "missingCommit": true
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": { "preparePatch": 0, "commitPatch": 0 }
+      }
+    }
+  ]
+}

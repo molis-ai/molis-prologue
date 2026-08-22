@@ -20,7 +20,9 @@
 
 ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-mismatch（本切片无 executor，Host/execute count 恒 0）；BEH-ITEM-14-004 的 registry same-key replay 与 `IDEMPOTENCY_CONFLICT`（不是 Effect idempotency）；BEH-ITEM-14-007 的 catalog/error 无 attachment/callback/title 泄漏。Policy deny、broker cancel、Effect replay、restart-after-dispatch 仍归 003+。
 
-`WO-ITEM-14-006-A` 额外证明：只读 builtin 的 schema-invalid / 未知 mode / fingerprint mismatch 使 `FileReadPort` 调用次数 = 0；`mode` 与 `list|find|grep|readText` 一一对应；scripted `FILE_POLICY_DENIED` 原样抛出；error/output 无绝对路径。write/command/execute 仍归 006 整页。
+`WO-ITEM-14-006-A` 额外证明：只读 builtin 的 schema-invalid / 未知 mode / fingerprint mismatch 使 `FileReadPort` 调用次数 = 0；`mode` 与 `list|find|grep|readText` 一一对应；scripted `FILE_POLICY_DENIED` 原样抛出；error/output 无绝对路径。write/command/execute 仍归 006 leftover。
+
+`WO-ITEM-14-006` leftover 额外证明：`write-file` 先 `preparePatch` 再 `commitPatch`；缺 Port 方法 / extra `origin`/`path`/`fetch`/`hunk` 使 Port=0；`CHECKPOINT_REQUIRED` / `FILE_POLICY_DENIED` / `SECRET_SCAN_REQUIRED` / `SANDBOX_LEASE_*` 原样上抛；`edit-file` / `run-command` / `script` / `web-fetch` → `TOOL_DISPATCH_UNAVAILABLE` 且 Port=0。edit hunk / command Host / 16-001 mint 仍 out of scope。
 
 `WO-ITEM-14-004-A` 已验收 Domain 波次分类：两读可并行、同 lock / serial FIFO、不回填更早波次。dispatch / fingerprint 复验仍归 004 整页。
 
