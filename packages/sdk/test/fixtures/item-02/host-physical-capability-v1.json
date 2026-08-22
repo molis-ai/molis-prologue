@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-02-021",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "current-legal",
+      "operation": "current",
+      "expected": {
+        "status": "ok",
+        "contentDigest": "sha256:819ceee6c41bee7866884abd72b5fb1b1180af0920a75ad03b372c679cc04185"
+      }
+    },
+    {
+      "id": "current-instance-stable",
+      "operation": "current-instance-stable",
+      "expected": {
+        "status": "ok",
+        "contentDigest": "sha256:819ceee6c41bee7866884abd72b5fb1b1180af0920a75ad03b372c679cc04185"
+      }
+    },
+    {
+      "id": "current-root-id",
+      "operation": "current-root-id",
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "current-root-revision",
+      "operation": "current-root-revision",
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "current-extra-key",
+      "operation": "current-invalid",
+      "expected": {
+        "status": "error",
+        "code": "RUNTIME_OPTIONS_INVALID"
+      }
+    },
+    {
+      "id": "current-path",
+      "operation": "current-invalid",
+      "expected": {
+        "status": "error",
+        "code": "RUNTIME_OPTIONS_INVALID"
+      }
+    },
+    {
+      "id": "current-grant",
+      "operation": "current-invalid",
+      "expected": {
+        "status": "error",
+        "code": "RUNTIME_OPTIONS_INVALID"
+      }
+    },
+    {
+      "id": "current-instance-fields",
+      "operation": "current-invalid",
+      "expected": {
+        "status": "error",
+        "code": "RUNTIME_OPTIONS_INVALID"
+      }
+    },
+    {
+      "id": "current-wrong-kind",
+      "operation": "current-invalid",
+      "expected": {
+        "status": "error",
+        "code": "RUNTIME_OPTIONS_INVALID"
+      }
+    }
+  ]
+}

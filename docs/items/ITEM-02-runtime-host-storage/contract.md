@@ -1,6 +1,6 @@
 # ITEM-02 Runtime Host Storage Contracts
 
-Contract version：`1.0.0-rc.38`；Host protocol：`1.0`；manifest schema：`1`。
+Contract version：`1.0.0-rc.39`；Host protocol：`1.0`；manifest schema：`1`。
 
 ## 核心 public types
 
@@ -1875,6 +1875,7 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 | CTR-ITEM-02-017 | Host-internal `claim_dispatch`（024） | `{owner_digest,runtime_instance,attempt_id,attempt_revision,dispatch_fingerprint}` → `{status:"claimed"|"dispatching_ambiguous",...}`；本页只 INSERT `claimed`；generic atomic 拒 `model-network-dispatch`；JS/command=0 | `RUNTIME_OPTIONS_INVALID`、`IDEMPOTENCY_CONFLICT`、`STORAGE_UNAVAILABLE`、`STORAGE_CORRUPT` | focused `FX-ITEM-02-019` + reopen；后继 `012-U`。不得当 execute 已通 | `1`；加 JS command / 写 streaming / 把 03-012 标 ready 为 breaking |
 | CTR-ITEM-02-018 | Host-internal `promote_dispatch_ambiguous`（025） | 已 commit 的 `claimed` + token → 同事务 consume 且 `status=dispatching_ambiguous`；replay 不再 consume | `RUNTIME_OPTIONS_INVALID`、`NOT_FOUND`、`IDEMPOTENCY_CONFLICT`、`KEY_NOT_FOUND`、`STORAGE_UNAVAILABLE`、`STORAGE_CORRUPT` | focused `FX-ITEM-02-020`；后继 `012-V`。不得当 live send 已通 | `1`；加 JS command / 写 streaming / 标 03-012 ready 为 breaking |
 | CTR-ITEM-02-019 | ExactRef 单一 owner + Host type-only 拓扑（026） | `ExactRef`/`OwnerScope` 只在 `kernel/identity.ts` 声明；Host 一条 identity re-export + 五条已验收 Port type-only import | oracle `declaration-count` / `type-import` / `type-export` | focused CASE-02/03 + 005 freeze 回归 | `1`；再声明 ExactRef / 未知 specifier / 标 03-012 ready 为 breaking |
+| CTR-ITEM-02-020 | Host permission-ceiling semantic digest（028） | `createHostPhysicalCapabilitySourceV1({schemaVersion:1,selectedAuthorizedRoot})` → `{current()}`；binding `{schemaVersion:1,sourceVersion:"host-physical-capability-v1",sourceRef,contentDigest}`；preimage 只绑 opaque authorized-root exact revision 与诚实 file-read proven / file-write closed / sandbox `none` / network send closed / process exec none；排除 instance/attestation/clock/path/grant/`manifestDigest` | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-02-021`；ITEM-12 `issue` 消费 `current()` 当 `hostPhysicalCapability`。Memory ≠ OS/send | `1`；改 tag/诚实字面、复用 `manifestDigest`、加 Host field、标 12-009 / 13-004 / 03-012 ready 为 breaking |
 
 ## State、error 与版本不变量
 
@@ -1939,3 +1940,28 @@ SecureContent token consume additive projection：WO-ITEM-02-023 冻结 `prologu
 - **稳定错误：** 形错=`RUNTIME_OPTIONS_INVALID`；无 claim=`NOT_FOUND`；consume 失败=`KEY_NOT_FOUND`。
 - **Mock / 消费方：** `FX-ITEM-02-020`。后继 `012-V`。
 - **版本：** `1`。live send 或标 03-012 ready 为 breaking。
+
+### CTR-ITEM-02-020 Host permission-ceiling semantic digest（028）
+
+`WO-ITEM-02-028` 交付跨 Host instance 稳定的 `hostPhysicalCapability` producer。关闭 `BLOCK-12-009-02` 的 ITEM-02 半边。不实现 12-009 `issue`、OS sandbox-exec、live send 或 file-write 产品。不得把 `HostCapabilityManifest.manifestDigest` 代入 snapshot。
+
+- **Surface：** `packages/sdk/src/host/physical-capability.ts#createHostPhysicalCapabilitySourceV1`。`current()` 是 ITEM-12 的 consume 方法。无 public export。无 `PrologueHost` field。42/13 不变。
+- **输入 / 输出：** closed `{schemaVersion:1,selectedAuthorizedRoot:ExactRef<"authorized-root">}` → `{current(): HostPhysicalCapabilityBindingV1}`。binding 四键与 CTR-ITEM-12-011 `PermissionSourceBindingV1` 同构；`sourceRef` 为所选 root，不是 `null`。`contentDigest=sha256Digest(preimage)`，preimage exact：
+
+```text
+UTF8("prologue-host-physical-capability-v1\0")
+|| U32(1)
+|| T("host-physical-capability-v1")
+|| X(selectedAuthorizedRoot)
+|| T("proven")
+|| T("closed")
+|| T("none")
+|| U32(0)
+|| T("closed")
+|| T("none")
+```
+
+`U32`/`F`/`T`/`X` 与 ITEM-12 snapshot 同形（`X` 固定 `canonicalExactRefBytes(ref,"authorized-root")`）。诚实字面顺序：fileRead proven、fileWrite closed、sandboxOsAdapter none、empty provenBoundaries、networkSend closed、processExec none。排除 host instance、attestation、nonce、clock、platform、raw path、grant、PolicyReceipt、`manifestDigest`。
+- **稳定错误：** 非法输入=`RUNTIME_OPTIONS_INVALID`。不发明新 code。不回显 path/root/grant/instance。
+- **Mock / 消费方：** focused `FX-ITEM-02-021`。ITEM-12 `issue` 后继只读 `current()`。不得当 OS isolation / live send / file-write 已通。
+- **版本：** `1`。改 tag/顺序/诚实字面、把 write/send/exec 标 proven、加 Host field、复用 `manifestDigest`、或把 12-009 / 13-004 / 03-012 整页标 ready 为 breaking。

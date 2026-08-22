@@ -56,6 +56,7 @@
 | 40 | [WO-ITEM-02-025](./work-orders/WO-ITEM-02-025.md) | `ready` | `done` |
 | 41 | [WO-ITEM-02-026](./work-orders/WO-ITEM-02-026.md) | `ready` | `done` |
 | 42 | [WO-ITEM-02-027](./work-orders/WO-ITEM-02-027.md) | `ready` | `done` |
+| 43 | [WO-ITEM-02-028](./work-orders/WO-ITEM-02-028.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
@@ -74,6 +75,8 @@
 `WO-ITEM-02-026` 已 `ready / done`：ExactRef 单一 owner 纠偏。owner 3/3，freeze 8/8 + 5/5。Function prepare-freeze 去掉 local `type ExactRef`；CASE-02 Host oracle 收纳已验收五条 type-only Port import。002-D revision 2 原文由本页 supersede。不得把 02-011 / 03-012 / 05-007 / 12-005 整页标 ready。
 
 `WO-ITEM-02-027` 已 `ready / done / accepted`：docs-only file-write topology 登记。冻结 `file-write@1`、两 command/method（`file_prepare_patch_v1` / `file_commit_patch_v1`）、`prologue-host:file-write`、internal `createTauriFileWritePort`。产品 allowlist 为空。accepted topology 仍 **42/13**。只关 `BLOCK-13-004-07` 登记半边，不得把 13-004 / 12-005 / 03-012 标 ready。不得冻 touch。不是 `004-C`。
+
+`WO-ITEM-02-028` 现为 `ready / done`：Host permission-ceiling semantic digest。`createHostPhysicalCapabilitySourceV1` → `current()` 返回与 `PermissionSourceBindingV1` 同构的 binding。跨 instance 稳定；绑 opaque authorized-root exact revision 与诚实 file-read proven / file-write closed / sandbox `osAdapter=none` / network send closed / process exec none。排除 instance/attestation/clock/path/grant/`manifestDigest`。关闭 `BLOCK-12-009-02` 的 ITEM-02 producer 半边。不得把 12-009 / 12-005 / 03-012 / 13-004 整页标 ready。fixture `FX-ITEM-02-021`。42/13 不变。无 public facade。
 
 `WO-ITEM-02-019` 已 `ready / done / accepted`：docs-only dispatch-fence topology 登记。冻结 `dispatch-fence@1`、三 command/method、`prologue-host:dispatch-fence`、internal `createTauriDispatchFencePort`。产品 allowlist 为空。accepted topology 仍 31/10。`ARCHITECTURE_VALID`。只关 `BLOCK-10-003-A-01` 登记半边，不得把 10-003-A / 12-005 标 ready。
 

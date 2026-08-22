@@ -1,10 +1,12 @@
 # ITEM-02 Runtime Host Storage Behavior
 
-Behavior version：`1.0.0-rc.34`。
+Behavior version：`1.0.0-rc.35`。
 
 `WO-ITEM-02-017` 已验收 kernel `canonicalSafeIntegerDecimalBytes`：`0..9007199254740991` 整数编成无前导零十进制 UTF-8；非法返回 `undefined`。007 deadline / Host Clock 仍归后继。不得把 02-011 / 05-007 整页标 ready。
 
 `WO-ITEM-02-026` 已交付 ExactRef 单一 owner 纠偏（CTR-ITEM-02-019）：Function prepare-freeze 不再声明 `ExactRef`；Host CASE-02 收纳已验收五条 type-only Port import。不得把 02-011 / 03-012 / 05-007 整页标 ready。
+
+`WO-ITEM-02-028` 交付 Host permission-ceiling semantic digest（CTR-ITEM-02-020）：`createHostPhysicalCapabilitySourceV1` → `current()`。跨 instance 稳定；绑 opaque authorized-root exact revision 与诚实 file-read proven / file-write closed / sandbox `osAdapter=none` / network send closed / process exec none。排除 instance/attestation/clock/path/grant/`manifestDigest`。不得把 12-009 / 12-005 / 03-012 / 13-004 整页标 ready。fixture `FX-ITEM-02-021`。
 
 ## Runtime 与 migration 状态
 
@@ -57,6 +59,7 @@ Resource content authority: absent → active → destroyed (cleanup pending|com
 | BEH-ITEM-02-020 | SecureContent token consume（023 已验收） | 合法 `consume_use_token`；再 consume；过期/错 purpose/错 digest/错 owner/缺行/destroy 后；两线程同 token；commit 后 reopen；in-tx rollback | 首次 matching=`Ok` 且 `consumed=1`。其余业务失败一律 `KEY_NOT_FOUND` 同形。失败不烧未消费 token。恰好一个并发 winner。reopen 仍 consumed。rollback 后仍可消费。JS/command=0；无 plaintext/key |
 | BEH-ITEM-02-021 | model-network durable `claimed`（024） | 首次 claim；同 fingerprint replay；异 fingerprint；inspect 缺行；reopen；两线程；in-tx rollback；generic atomic reserved kind | 首次=`claimed`。replay 同行。异 fingerprint=`IDEMPOTENCY_CONFLICT`。缺行 inspect=`None`。reopen 仍 claimed。rollback 未落行。generic commit/list=`RUNTIME_OPTIONS_INVALID`。不 consume、不 send |
 | BEH-ITEM-02-022 | claimed→ambiguous 同事务 consume（025） | claimed + matching token promote；再 promote；无 claim；错 token；reopen；rollback；claim 已 ambiguous | winner=`dispatching_ambiguous` 且 consumed=1。replay 不再 consume。无 claim=`NOT_FOUND`。consume 失败仍 claimed。reopen 仍 ambiguous。rollback 未烧 token。claim 同 fingerprint 返回 ambiguous。0 HTTP |
+| BEH-ITEM-02-023 | Host permission ceiling digest（028） | 同 opaque authorized-root 建两个 source 并 `current()`；换 root id/revision；input 含 path/grant/instance/attestation/clock/extra-key/错 kind；把 binding 写入 snapshot `hostPhysicalCapability` | 两实例 digest 相同且 `sourceRef` 为该 root。换 id 或 revision digest 变。非法=`RUNTIME_OPTIONS_INVALID` 且无 binding。snapshot hash 随 Host digest 变。无 path/grant/`manifestDigest`。42/13 不变 |
 
 ## AtomicStore immutable window / cursor behavior matrix
 
