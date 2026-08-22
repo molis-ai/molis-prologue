@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validateBoardNodeStatesFilterV1`。**不覆盖** afterCursor、limit、boardRef、Store、002 整页 |
 | 已完成前置 | `WO-ITEM-09-003-A` `done/accepted`。本刀不调用 003-A / 001-D / 001-B |
-| 直接后继 | leftover persist / journal / subscribe / afterCursor 仍开。001 / 002 整页仍 blocked |
+| 直接后继 | leftover listNodes 002-K+boardRef 信封已由 [`WO-ITEM-09-002-L`](./WO-ITEM-09-002-L.md) 领取。extra `boardRef` 仍为本刀 extra。leftover limit / afterCursor / persist 仍开。001 / 002 整页仍 blocked |
 | 迁移分类 | `适配复用` CTR-002 `LIMIT_INVALID` + 合同 / 001-D `NodeState` 十一字面；vendor copy=`0` |
 
 ## 0. Blockers

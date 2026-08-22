@@ -48,6 +48,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-002-K` 只证明 listNodes `states` 是 unique `NodeState` 十一字面。未知 / 重复 / extra → `LIMIT_INVALID`。不发明 `STATES_INVALID`。不解 afterCursor。不写 Store。不得把 002 整页标 ready。fixture `FX-ITEM-09-024`。
 
+`WO-ITEM-09-002-L` 冻结 listNodes 002-K+boardRef 信封：闭集 002-K 一键 + `boardRef`。必须抽出 `{ states }` 调用 `validateBoardNodeStatesFilterV1`。不得把 `boardRef` 喂给 002-K。002-K 合法一键缺 `boardRef` 为 `LIMIT_INVALID`。本刀合法两键对 002-K 非法。`boardRef` leftover 钉 ExactRef `"task-board"`。`limit` / `afterCursor` extra。缺 `boardRef` 不得退回 002-K。不解 persist / limit / afterCursor。不调用 001-B / kernel `validateExactRef`。不发明 `BOARD_REF_INVALID` / `STATES_INVALID`。不发 `BOARD_NOT_FOUND`。禁止 wrapping 001-B leftover-pin boardRef。禁止 wrapping 002-K leftover-pin boardRef。禁止 dual-required。不得 leftover 钉 limit / afterCursor / persist。不得把 002 整页标 ready。fixture `FX-ITEM-09-038`。
+
 `WO-ITEM-09-011-A` 只证明 Goal `outcome` 有界摘要 UTF-8 `1..1024`。非法为 `GOAL_INVALID`。不发明 constraint 结构。不写 Store。不得把 011 整页标 ready。fixture `FX-ITEM-09-025`。
 
 `WO-ITEM-09-011-B` 只证明剩余 Goal 闭集：`constraints` `0..32` × `{ summary }`、`verification.algorithm="goal-v1"`、可选 `GoalBudgetCeiling` 维界。错误映射 `GOAL_CONSTRAINT_INVALID` / `GOAL_INVALID` / `GOAL_BUDGET_INVALID`。不 persist。不调用 011-A。不得把 011 整页标 ready。fixture `FX-ITEM-09-026`。

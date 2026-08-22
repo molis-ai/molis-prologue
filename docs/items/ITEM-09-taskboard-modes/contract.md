@@ -147,7 +147,12 @@ interface PlanSnapshot {
   failurePolicy: DependencyFailurePolicy;
   nodeRefs: readonly ExactRef<"task-node">[];
 }
-interface ListBoardNodesInput { boardRef: ExactRef<"task-board">; states?: readonly NodeState[]; afterCursor?: string; limit: number }
+interface ListBoardNodesInput {
+  boardRef: ExactRef<"task-board">; // leftover 钉闭集 { kind, id, revision }；kind==="task-board"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；listNodes 002-K+boardRef 信封 P0 Domain validateBoardListBoardRefV1：闭集恰好 002-K 一键 + boardRef。必须抽出 { states } 调用 validateBoardNodeStatesFilterV1，不得把 boardRef 喂给 002-K。禁止独立 { boardRef }。禁止抽出 001-B。禁止 wrapping 001-B leftover-pin boardRef。禁止 wrapping 002-K leftover-pin boardRef。禁止 dual-required。缺 boardRef 不得退回 002-K。limit / afterCursor extra
+  states?: readonly NodeState[];
+  afterCursor?: string;
+  limit: number;
+}
 interface NodePage { items: readonly TaskNodeSnapshot[]; nextCursor?: string; snapshotRevision: number }
 interface BoardSubscriptionInput { boardRef: ExactRef<"task-board">; afterCursor?: string; bufferSize: number; signal?: AbortSignal }
 type BoardEvent = EventEnvelope<{ kind: "board-state" | "node-state" | "plan-ingested" | "mode-transition"; boardRef: ExactRef<"task-board">; nodeRef?: ExactRef<"task-node">; revision: number; safeReasonCode?: string }>;
@@ -317,8 +322,8 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Surface：** `packages/sdk/src/taskboard/domain/node-states-filter.ts#validateBoardNodeStatesFilterV1`。无 public export。
 - **输入 / 输出：** closed `{ states }` → frozen unique `NodeState[]`。
 - **稳定错误：** `LIMIT_INVALID`。不发 `CURSOR_INVALID` / `DEPENDENCY_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-09-024`。001-B 回归。后继 002 list service。
-- **版本：** `1`。Store / afterCursor / 标 002 ready 为 breaking。
+- **Mock / 消费方：** focused `FX-ITEM-09-024`。001-B 回归。后继 002-L。不要冻 002 整页。
+- **版本：** `1`。Store / afterCursor / leftover 钉 limit / leftover 钉 afterCursor / 标 002 ready 为 breaking。
 
 ## CTR-ITEM-09-026 Goal outcome domain（011-A）
 
@@ -450,6 +455,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-033`。003-B 回归。不要冻 003 整页。
 - **版本：** `1`。turnRef / planHash / budget / Policy / persist / wrapping 002-A leftover-pin nodes / 标 003 ready 为 breaking。
 
+## CTR-ITEM-09-039 Board listNodes 002-K+boardRef domain（002-L）
+
+`WO-ITEM-09-002-L` 冻结 `validateBoardListBoardRefV1`：闭集 002-K 一键 + `boardRef`。必须抽出 `{ states }`。`boardRef` leftover 钉 ExactRef `"task-board"`。不解 limit / afterCursor / persist。不发明 `BOARD_REF_INVALID` / `STATES_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/list-nodes-board-ref.ts#validateBoardListBoardRefV1`。无 public export。
+- **输入 / 输出：** closed `{ states, boardRef }` → frozen 002-K 成功值 + `boardRef`。
+- **稳定错误：** `LIMIT_INVALID` 及 002-K 原样码。本切片不发 `BOARD_NOT_FOUND` / `BOARD_REF_INVALID` / `STATES_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-038`。002-K 回归。不要冻 002 整页。
+- **版本：** `1`。limit / afterCursor / persist / 独立 `{ boardRef }` / 整包喂 002-K / 缺 boardRef 退回 002-K / wrapping 001-B leftover-pin boardRef / wrapping 002-K leftover-pin boardRef / leftover 钉 limit / leftover 钉 afterCursor / 标 002 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -478,7 +493,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-022 | cancel-node command domain（002-I） | closed cancel-node 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-021`；后继 cancel-board / persist | cancel-node `1` |
 | CTR-ITEM-09-023 | cancel-board command domain（002-J） | closed cancel-board 命令 → frozen 命令 | `DEPENDENCY_INVALID` | focused `FX-ITEM-09-022`；后继 002 persist | cancel-board `1` |
 | CTR-ITEM-09-024 | plan graph size domain（003-A） | closed `{ nodes, dependencies }` → frozen counts | `PLAN_TOO_LARGE`、`PLAN_INVALID` | focused `FX-ITEM-09-023`；后继 003 ingest | size `1` |
-| CTR-ITEM-09-025 | listNodes states filter domain（002-K） | closed `{ states }` → unique NodeState[] | `LIMIT_INVALID` | focused `FX-ITEM-09-024`；后继 002 list | states `1` |
+| CTR-ITEM-09-025 | listNodes states filter domain（002-K） | closed `{ states }` → unique NodeState[] | `LIMIT_INVALID` | focused `FX-ITEM-09-024`；后继 002-L | states `1` |
 | CTR-ITEM-09-026 | Goal outcome domain（011-A） | closed `{ outcome }` → frozen outcome | `GOAL_INVALID` | focused `FX-ITEM-09-025`；后继 011 setGoal | outcome `1` |
 | CTR-ITEM-09-027 | Goal closed types domain（011-B） | closed `{ constraints, verification, budgetCeiling? }` | `GOAL_CONSTRAINT_INVALID`、`GOAL_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-026`；后继 011 setGoal | closed-types `1` |
 | CTR-ITEM-09-028 | setGoal 信封 domain（011-C） | closed SetGoalCommand → frozen 信封 | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-027`；后继 persist | setGoal `1` |
@@ -492,6 +507,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-036 | plan ingest planResourceRef domain（003-E） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef }` → frozen 图 + runRef + turnRef + planResourceRef | `PLAN_INVALID` 及 003-D 原样码 | focused `FX-ITEM-09-035`；后继 failurePolicy / 003-F | ingest-resource `1` |
 | CTR-ITEM-09-037 | plan ingest failurePolicy domain（003-F） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy }` → frozen 图 + runRef + turnRef + planResourceRef + failurePolicy | `PLAN_INVALID`、`FAILURE_POLICY_INVALID` 及 003-E 原样码 | focused `FX-ITEM-09-036`；后继 003-G | ingest-policy `1` |
 | CTR-ITEM-09-038 | plan ingest idempotencyKey domain（003-G） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey }` → frozen 图 + runRef + turnRef + planResourceRef + failurePolicy + idempotencyKey | `PLAN_INVALID` 及 003-F 原样码 | focused `FX-ITEM-09-037`；后继 planHash / budget / persist | ingest-idempotency `1` |
+| CTR-ITEM-09-039 | listNodes 002-K+boardRef domain（002-L） | closed `{ states, boardRef }` → frozen 002-K 成功值 + ExactRef `"task-board"` | `LIMIT_INVALID` 及 002-K 原样码 | focused `FX-ITEM-09-038`；后继 limit / afterCursor / persist | list-board-ref `1` |
 
 ## 3. DAG and failure algorithm
 
