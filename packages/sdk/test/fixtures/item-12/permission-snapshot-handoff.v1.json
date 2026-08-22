@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-12-024",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "handoff-legal",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-snapshot-version",
+      "operation": "handoff-missing-snapshot-version",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "extra-value",
+      "operation": "handoff-extra-value",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "extra-candidate",
+      "operation": "handoff-extra-candidate",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "extra-current",
+      "operation": "handoff-extra-current",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "hash-mismatch",
+      "operation": "handoff-hash-mismatch",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "digest-not-sha256",
+      "operation": "handoff-digest-not-sha256",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "hash-root-two-key",
+      "operation": "handoff-hash-root",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    },
+    {
+      "id": "revision-not-one",
+      "operation": "handoff-revision-not-one",
+      "expected": { "status": "error", "code": "SNAPSHOT_INVALID" }
+    }
+  ]
+}
