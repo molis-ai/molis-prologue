@@ -464,8 +464,8 @@ describe("WO-ITEM-12-009-D permission-snapshot candidate persist/get", () => {
   });
 
   it("keeps 12-009 / 10-002 / 12-005 / 03-012 / 05-008 pages blocked", () => {
-    expect(TWELVE_NINE).toMatch(/\| 设计状态 \| `incomplete` \|/);
-    expect(TWELVE_NINE).toMatch(/\| 执行状态 \| `blocked` \|/);
+    expect(TWELVE_NINE).toMatch(/\| 设计状态 \| `ready` \|/);
+    expect(TWELVE_NINE).toMatch(/\| 执行状态 \| `done` \|/);
     expect(TEN_TWO).toMatch(/\| 设计状态 \| `incomplete` \|/);
     expect(TEN_TWO).toMatch(/\| 执行状态 \| `blocked` \|/);
     expect(TEN_TWO).toContain("BLOCK-10-002-02");

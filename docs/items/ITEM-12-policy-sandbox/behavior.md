@@ -1,6 +1,6 @@
 # ITEM-12 Policy 与 Sandbox Behavior
 
-ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-12-003 named-profile projection、ACT-ITEM-12-004 internal permission-rule-set aggregate Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny canonical source与ACT-ITEM-12-009-A relation transaction均已 `done/accepted`。Profile current/precedence、approval ledger、public、sandbox Host与ACT-006-B fact integration仍由后续WO及外部owner逐项细化；后续consumer不得反向扩大已accepted slice的输入或让它们承担未声明I/O/authority。
+ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-12-003 named-profile projection、ACT-ITEM-12-004 internal permission-rule-set aggregate Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny canonical source与ACT-ITEM-12-009-A relation transaction均已 `done/accepted`。ACT-ITEM-12-009 parent 现 `ready/ready`（root issue/revalidate）。Profile current/precedence、approval ledger、public、sandbox Host与ACT-006-B fact integration仍由后续WO及外部owner逐项细化；后续consumer不得反向扩大已accepted slice的输入或让它们承担未声明I/O/authority。不得把 10-002 / 12-005 / 13-004 整页标 ready。
 
 `WO-ITEM-12-001-A` 已验收 Domain `sandboxMode`：`read_only|workspace_write|danger_full_access`。未知字面为 `POLICY_INPUT_INVALID`。posture 映射仍归 003；Host lease 仍归 005。
 
@@ -28,21 +28,23 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 
 `WO-ITEM-12-005-LIVE` 冻结 Domain `validateSandboxLeaseActiveFactV1`：闭集四键 `assert_active` fact，`leaseVersion="sandbox-lease-v1"`，`status` 仅 `"active"`。不是 005-C wrap，不是 inspect 九键，不是 `005-E`。不得把 12-005 整页标 ready。
 
-`WO-ITEM-12-009-HAND` 已冻 Domain verified `{ref,hash}` 信封：闭集四键。`hash` 必须等于 `ref.id`。带 `value` / `candidateRef` / `contextRef` 非法。不是 revalidate，不是 current。不关 `BLOCK-10-002-02`。ITEM-10 不得把本刀当 identity fact。不得把 12-009 / 10-002 整页标 ready。fixture `FX-ITEM-12-024`。
+`WO-ITEM-12-009-HAND` 已冻 Domain verified `{ref,hash}` 信封：闭集四键。`hash` 必须等于 `ref.id`。带 `value` / `candidateRef` / `contextRef` 非法。不是 revalidate，不是 current。revalidate 必须调用本刀。fixture `FX-ITEM-12-024`。
 
-`WO-ITEM-12-009-VIEW` 已冻 Domain PermissionSnapshot 自洽信封：闭集五键，必须调用 009-B CAS `ref/hash`。HAND 四键非法。不是 009-C get，不是 revalidate。不关 `BLOCK-10-002-02`。不得把 12-009 / 10-002 整页标 ready。fixture `FX-ITEM-12-025`。
+`WO-ITEM-12-009-VIEW` 已冻 Domain PermissionSnapshot 自洽信封：闭集五键，必须调用 009-B CAS `ref/hash`。HAND 四键非法。不是 009-C get，不是 revalidate。fixture `FX-ITEM-12-025`。
+
+`WO-ITEM-12-009` parent 现 `ready/ready`：root `issue` 读 07-010 七键 slots（`null` island = 空列表，不等 18/20 CRUD）、Host 读 02-028 `current()`、persist/get 走 009-D；`revalidate` 只读 08-011 inspect。不 attach。unattached/replace leftover 钉 `PERMISSION_SNAPSHOT_SOURCE_STALE`。不得把 10-002 / 12-005 / 13-004 整页标 ready。fixture `FX-ITEM-12-027`。
 
 ### 1.1r ACT-ITEM-12-009-B snapshot content hash（已验收）
 
-`WO-ITEM-12-009-B` 已交付按 CTR-ITEM-12-011 已写死 frame 计算 content hash 与 `ref.id=hash`。不 issue，不 attach current，不关 `BLOCK-10-002-02`。12-009 / 10-002 整页仍 blocked。
+`WO-ITEM-12-009-B` 已交付按 CTR-ITEM-12-011 已写死 frame 计算 content hash 与 `ref.id=hash`。parent issue 必须调用本刀。不 attach current。
 
 ### 1.1s ACT-ITEM-12-009-C persist-intent + exact-ref get（已验收）
 
-`WO-ITEM-12-009-C` 已交付 Domain persist-intent + exact-ref get。成功只出 `PublishedPermissionSnapshotV1` candidate 或 `PermissionSnapshotV1`。不 attach current，不调 Host，不关 `BLOCK-10-002-02`。ITEM-10 不得把 candidate 当 identity fact。12-009 / 10-002 整页仍 blocked。
+`WO-ITEM-12-009-C` 已交付 Domain persist-intent + exact-ref get。成功只出 `PublishedPermissionSnapshotV1` candidate 或 `PermissionSnapshotV1`。不 attach current。ITEM-10 不得把 candidate 当 identity fact。
 
 ### 1.1t ACT-ITEM-12-009-D candidate persist/get（已交付）
 
-`WO-ITEM-12-009-D` 已交付 application candidate persist/get（CTR-ITEM-12-027）：捕获 009-A 形 Port，调用 009-C compile/read。不 issue / attach。不关 `BLOCK-10-002-02`。fixture `FX-ITEM-12-023`。12-009 / 10-002 / 12-005 / 03-012 / 05-008 整页仍 blocked。
+`WO-ITEM-12-009-D` 已交付 application candidate persist/get（CTR-ITEM-12-027）：捕获 009-A 形 Port，调用 009-C compile/read。parent issue/get 必须经本刀。不 attach。fixture `FX-ITEM-12-023`。
 
 ## ACT-ITEM-12-001 focused behavior
 
@@ -136,9 +138,9 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 | `BEH-ITEM-12-052` | Runtime/Host restart、package downgrade读取future permission snapshot hardDeny binding | 同package restart重算同digest且不恢复任何authority；旧package无法提供future sourceVersion时version-unavailable，不以v1静默替代 |
 | `BEH-ITEM-12-053` | getter/accessor/throwing Proxy与source/error/hit安全审计 | property getter调用0；reflective trap exception只映射`HARD_DENY_INPUT_INVALID/invalid_shape`且raw exception泄漏0；raw path/command/URL/IP等泄漏0；普通inline code/recursive delete/pipe-to-shell不误命中hard floor；source无regex/path prefix/network/Rust/public/PolicyReceipt/Effect引用 |
 
-## ACT-ITEM-12-009 permission snapshot design behavior
+## ACT-ITEM-12-009 permission snapshot issue / revalidate behavior
 
-以下行为已冻结为WO-009退出目标，但因剩余 `BLOCK-12-009-01/02/04/06` 尚未accepted而不是可执行fixture/oracle；03/05 已由 accepted ITEM-12 source 解除。009-B/009-C 只关 hash 与 persist-intent/exact-ref get 半边。blocker解除后只能补真实source symbols、bounds、allowlist与commands，不能弱化这些结果。
+以下行为现为 WO-009 parent focused oracle（`FX-ITEM-12-027`）。`BLOCK-12-009-01/02/03/04/05/06` 已按 canonical absent / 07-010 / 08-011 / 02-028 收口。本表不得弱化。child/Skill current、18/20 contribution CRUD、12-005 / 13-004 / 10-002 整页仍不是本表。
 
 | Behavior ID | 场景 | exact结果 |
 |---|---|---|
@@ -151,6 +153,9 @@ ACT-ITEM-12-001 pure domain、ACT-ITEM-12-002 pure logical evaluator、ACT-ITEM-
 | `BEH-ITEM-12-044` | source在resolve与publication间漂移、两个issuer并发同facts/不同facts、content row+rule-set active-reference edges发布crash，或两个candidate并发attach/replace同一context | pre-publication二次复验使mixed candidate不commit；同factscreate-or-verify同row+全体dependency edges，不同facts产生可并存content id；content recovery只见all-or-none，且edges不声明current。Context owner CAS只允许一个attach/replace winner；loser与publication后attach前crash row保持unattached/historical，verified handoff为0，无last-write-wins/shadow current index |
 | `BEH-ITEM-12-045` | rule-set tombstone、composition revision失效、hard-deny升级、Host semantic capability loss、parent不再可复验，或context current已replace | 旧snapshot仍可`get`审计但`revalidate(contextRef,oldRef)`失败；未dispatch Effect不继续。已dispatch uncertain effect只进入ITEM-10 receipt/reconcile，不由snapshot自动重放或回滚 |
 | `BEH-ITEM-12-046` | ITEM-10准备Effect、revalidate期间current replace、crash后恢复、最终reference-aware GC | ITEM-12在source复验前后读取同一authoritative current relation，只有exact context→ref及relation revision未变才交deep-frozen `{schemaVersion,snapshotVersion,ref,hash}`；Domain不读source。恢复后重新revalidate；仍被context/Run/Effect/reconcile/audit引用时不得GC，missing row或binding mismatch fail closed且不重建旧authority |
+| `BEH-ITEM-12-085` | 07-010 七键 `character/skill/start/parent === null` 的 root issue | `islands.character/skill/subagent=[]`；`startInputOverride=null`；`parent=null`；inspect/attach 调用=0；publication 可 get；revalidate 在脚本 inspect 匹配前 = `PERMISSION_SNAPSHOT_SOURCE_STALE` |
+| `BEH-ITEM-12-086` | present Character/Skill/Start locator 或 `skill:[]` | present 非 null → `PERMISSION_SNAPSHOT_SOURCE_UNAVAILABLE`；`skill:[]` fail closed；persist=0。不得把 present 静默写成空 island |
+| `BEH-ITEM-12-087` | 08 inspect `PERMISSION_CURRENT_NOT_FOUND` / 其它 `currentRef` / 前后 `relationRevision` 不同 | 一律 `PERMISSION_SNAPSHOT_SOURCE_STALE`；成功 HAND=0；**不是** `PERMISSION_SNAPSHOT_INTEGRITY_INVALID` |
 
 ## ACT-ITEM-12-005-C Host-private lease 表（切片冻结；整页仍 candidate）
 

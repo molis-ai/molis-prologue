@@ -1,8 +1,8 @@
 # ITEM-12 Policy 与 Sandbox Contract
 
-Contract version `1.0.0-rc.8`；domain schema=`policy-domain-v1`；pure evaluator=`policy-v1`；hard-deny source=`hard-deny-corpus-v1`；Host authority schema=`policy-receipt-v1`；named profile resolver=`permission-profile-v1`；internal rule-set Admin=`permission-rule-set-admin-v1`。Future public facade=`runtime.permissions`; internal composition receives Runtime-derived owner. Candidate Host boundary is named `HostSandboxPort` but is not frozen or implemented. Candidate durable permission aggregate=`permission-snapshot-v1`，由ACT-ITEM-12-009 / CTR-ITEM-12-011唯一拥有但尚未implementation-ready；其content relation transaction前置已由ACT-ITEM-12-009-A交付并`done/accepted`。Canonical Effect class is exactly `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`。
+Contract version `1.0.0-rc.9`；domain schema=`policy-domain-v1`；pure evaluator=`policy-v1`；hard-deny source=`hard-deny-corpus-v1`；Host authority schema=`policy-receipt-v1`；named profile resolver=`permission-profile-v1`；internal rule-set Admin=`permission-rule-set-admin-v1`。Future public facade=`runtime.permissions`; internal composition receives Runtime-derived owner. Candidate Host boundary is named `HostSandboxPort` but is not frozen or implemented. Durable permission aggregate=`permission-snapshot-v1`，由ACT-ITEM-12-009 / CTR-ITEM-12-011 + CTR-ITEM-12-031唯一拥有，现为implementation-ready root `issue`/`get`/`revalidate`；content relation transaction前置已由ACT-ITEM-12-009-A交付并`done/accepted`。Canonical Effect class is exactly `safe_read | mutating_local | mutating_external | user_visible_effect | unknown`。
 
-当前冻结范围：ACT-ITEM-12-001 domain、ACT-ITEM-12-002 pure evaluator、ACT-ITEM-12-003 named posture projection、ACT-ITEM-12-004 immutable permission-rule-set Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny pure source与ACT-ITEM-12-009-A relation transaction均已 `done/accepted`。ACT-ITEM-12-009因source/context owner未闭合仍保持`incomplete/blocked`；不得据此实现aggregate composition、context current或handoff。ACT-ITEM-12-009-A只交付accepted WO-ITEM-02-008-C的permission snapshot↔permission-rule-set relation transaction与CTR-006 injection correction，不扩大原aggregate。Profile current/precedence、public/evaluate/explain、rule-set resolution、approval ledger、sandbox/ceiling/island及ACT-006-B Host fact integration仍由后续WO逐项细化，不能反向阻塞已accepted slice。Adeptify disposition：ACT-001/002/006-A=`借鉴`，ACT-003/004/004-A/005/008/009/009-A=`全新实现`；均不复制vendor代码。
+当前冻结范围：ACT-ITEM-12-001 domain、ACT-ITEM-12-002 pure evaluator、ACT-ITEM-12-003 named posture projection、ACT-ITEM-12-004 immutable permission-rule-set Admin、ACT-ITEM-12-004-A canonical definition bytes/content digest、ACT-ITEM-12-008 PolicyReceipt authority、ACT-ITEM-12-006-A hard-deny pure source、ACT-ITEM-12-009-A relation transaction与009-B/C/D/HAND/VIEW字母切片均已 `done/accepted`。ACT-ITEM-12-009 parent 现 `ready/ready`：root issue 读 07-010 slots、Host 读 02-028 `current()`、revalidate 只读 08-011 inspect；current attach 仍是 ITEM-08 唯一写入。不得把 10-002 / 12-005 / 13-004 整页标 ready。ACT-ITEM-12-009-A只交付accepted WO-ITEM-02-008-C的permission snapshot↔permission-rule-set relation transaction与CTR-006 injection correction，不扩大原aggregate。Profile current/precedence、public/evaluate/explain、approval ledger、sandbox Host 与ACT-006-B仍由后续WO逐项细化，不能反向阻塞已accepted slice。Adeptify disposition：ACT-001/002/006-A=`借鉴`，ACT-003/004/004-A/005/008/009/009-A=`全新实现`；均不复制vendor代码。
 
 ## ACT-ITEM-12-001 frozen domain surface
 
@@ -419,7 +419,7 @@ Future Host fact owner只有在证明对应整句semantic guarantee时才可投�
 
 **迁移：** `借鉴`，vendor copy=`0`。Adeptify shell regex/raw checker/path prefix不可迁；authorized-root sensitive truth继续由ITEM-13唯一拥有；IP/DNS/redirect只借鉴fail-closed方向且继续由Host owner分类。既有P-04c/P-06/T-20/SCEN-05/SEC-02/03/04/10与Architecture §9/§10已足够，无新增requirement/architecture owner。
 
-## ACT-ITEM-12-009 permission snapshot aggregate（design frozen；implementation blocked）
+## ACT-ITEM-12-009 permission snapshot aggregate（implementation-ready root issue / revalidate）
 
 ### CTR-ITEM-12-011
 
@@ -493,9 +493,11 @@ interface VerifiedPermissionSnapshotV1 {
 }
 ```
 
-所有`sourceVersion`必须是1..64 UTF-8 bytes、lower-kebab并以`-v<positive integer>`结尾；所有digest必须是lowercase `sha256:<64hex>`。`composition` 是profile current/precedence、Runtime/Character/Start/parent选择结果的authoritative immutable source binding，且`sourceRef`必填；它不能是caller拼装的摘要。`hostPhysicalCapability`必须是跨Host instance稳定、只覆盖真实可证明permission ceiling的semantic digest；它至少随所选opaque authorized-root exact revision、root read/write boundary、process/network/sandbox capability semantics变化，但不携带raw path或可执行grant。Current `HostCapabilityManifest.manifestDigest` 在证明排除host instance/attestation/clock、绑定上述context ceiling且覆盖physical truth前不能直接代入；root grant/lease仍须Host live reissue/assert。`ruleSets`每项必须有`permission-rule-set` exact ref，`contentDigest = sha256Digest(canonical permission-rule-set definition bytes)`；canonical definition bytes沿用ACT-004已accepted `prologue-permission-rule-set-definition-v1\0` + fixed-key definition，不得使用含owner/state/timestamps的Admin snapshot fingerprint。`ruleLayers`分别对resolved rules按source分桶；raw rule/path/argv/origin不进入snapshot preimage。Plugin建议权限只能进入runtime rules，Skill manifest ceiling只能进入skill island，不能悄悄增加第七authority layer。
+所有`sourceVersion`必须是1..64 UTF-8 bytes、lower-kebab并以`-v<positive integer>`结尾；所有digest必须是lowercase `sha256:<64hex>`。`composition` 是profile current/precedence、Runtime/Character/Start/parent选择结果的authoritative immutable source binding，且`sourceRef`必填；它不能是caller拼装的摘要。`hostPhysicalCapability`必须是跨Host instance稳定、只覆盖真实可证明permission ceiling的semantic digest；它至少随所选opaque authorized-root exact revision、root read/write boundary、process/network/sandbox capability semantics变化，但不携带raw path或可执行grant。Current `HostCapabilityManifest.manifestDigest` 不得代入。v1 消费 CTR-ITEM-02-020 `createHostPhysicalCapabilitySourceV1().current()`；诚实表 file-write/network/process 仍为 closed/none，不解 13-004 / 12-005 / ACT-006-B。root grant/lease仍须Host live reissue/assert。`ruleSets`每项必须有`permission-rule-set` exact ref，`contentDigest = sha256Digest(canonical permission-rule-set definition bytes)`；canonical definition bytes沿用ACT-004已accepted `prologue-permission-rule-set-definition-v1\0` + fixed-key definition，不得使用含owner/state/timestamps的Admin snapshot fingerprint。`ruleLayers`分别对resolved rules按source分桶；raw rule/path/argv/origin不进入snapshot preimage。Plugin建议权限只能进入runtime rules，Skill manifest ceiling只能进入skill island，不能悄悄增加第七authority layer。
 
-`islands.character/skill/subagent`与`startInputOverride`的空列表/null是有意义的canonical absent，不允许直接省字段；list member和present Start binding都必须带source owner可复验的exact locator，null `sourceRef`只可由Host/hard-deny singleton source Contract显式允许。`hardDeny`永远必填，exact消费CTR-ITEM-12-012 current `{sourceVersion:"hard-deny-corpus-v1",sourceRef:null,contentDigest}`；Dangerous/never/allow不能令它absent或减少entry。该binding只证明catalog identity，不证明ACT-006-B Host classification/enforcement已完成。`parent=null`只允许root context；child/Skill/Subagent context必须绑定parent ref+hash并在签发时证明`childEffective ⊆ parentFrozen ∩ requested ∩ Host ∩ Policy`。相等可接受，扩大拒绝。Exact source-ref kind、island/Start cardinality、lineage bound与transient subset representation由列出的blocker owner先冻结；在此之前ACT-009不能ready。
+`islands.character/skill/subagent`与`startInputOverride`的空列表/null是有意义的canonical absent，不允许直接省字段；list member和present Start binding都必须带source owner可复验的exact locator，null `sourceRef`只可由Host/hard-deny singleton source Contract显式允许。`hardDeny`永远必填，exact消费CTR-ITEM-12-012 current `{sourceVersion:"hard-deny-corpus-v1",sourceRef:null,contentDigest}`；Dangerous/never/allow不能令它absent或减少entry。该binding只证明catalog identity，不证明ACT-006-B Host classification/enforcement已完成。`parent=null`只允许root context；child/Skill/Subagent context必须绑定parent ref+hash并在签发时证明`childEffective ⊆ parentFrozen ∩ requested ∩ Host ∩ Policy`。相等可接受，扩大拒绝。
+
+**Root v1 consume（本页 ready）：** `compositionRef.kind` leftover 钉 `agent-resolution-receipt`（CTR-ITEM-07-019 / 07-010）。七键 slots canonical absent=`null`（CTR-ITEM-07-007）：`character/skill === null` → `islands.character/skill = []`；`start === null` → `startInputOverride = null`；`parent === null` → snapshot `parent = null`；无 `subagent` 键 → `islands.subagent = []`。ITEM-18/20 contribution 未就绪时 **不得等待 CRUD**：只消费 `null` 为空 island。present 非 `null` 的 Character/Skill/Start locator 本切片 `PERMISSION_SNAPSHOT_SOURCE_UNAVAILABLE`，禁止静默映射成空列表。`contextRef.kind` leftover 钉 `agent-run`（CTR-ITEM-08-023 / 08-011）。`hostPhysicalCapability` leftover 钉消费 `createHostPhysicalCapabilitySourceV1({schemaVersion:1,selectedAuthorizedRoot}).current()`（CTR-ITEM-02-020）；七键 slots 无 authorized-root 槽，factory 捕获已绑定的 `current()`，本页不发明 path、不复用 `manifestDigest`。v1 无 posture 槽：`sandboxMode="read_only"`、`approvalPolicy="untrusted"`、`ruleSets=[]`、四 `ruleLayers` 用 empty-layer digest。child/Skill current 与 child subset 不在本页。
 
 **Canonical bytes与ref↔hash：** 不依赖ITEM-05 JCS。`U32(n)`是四字节big-endian unsigned integer；`F(bytes)=U32(bytes.byteLength)||bytes`；`T(s)=F(UTF8(s))`；`X(ref)=F(canonicalExactRefBytes(ref, ref.kind))`；`O(null)=0x00`，`O(value)=0x01||value`；`L(items)=U32(items.length)||Σ(F(itemBytes))`；`D`只接受lowercase 71-byte `sha256:<64hex>`并按`T`编码。`B(binding)=U32(1)||T(sourceVersion)||O(X(sourceRef))||D(contentDigest)`；`P(parent)=O(X(ref)||D(hash))`。所有list先按exact ref tuple排序；same exact ref + same sourceVersion + same digest collapse，same exact ref但任一binding fact不同为integrity failure。
 
@@ -575,16 +577,16 @@ Semantic `publish` input exact keys为`snapshotCommit,ruleSetBindings`，`get`�
 
 Native target proof只decode accepted outer stored-record `FRAME` → `admin-snapshot-permission-rule-set/1` fixed-key JSON → embedded `PermissionRuleSetDefinitionV1` fixed-key JSON，再按ACT-004-A exact `UTF8("prologue-permission-rule-set-definition-v1\0") || compact fixed-key definition JSON`重算direct SHA-256；Rust不得复制rule validator、fingerprint、sort或dedupe canonicalizer。Caller/wire/base64/bounds/order/duplicate与caller binding digest mismatch统一`RUNTIME_OPTIONS_INVALID`且DB 0；durable frame/JSON/codec/ref/digest malformed、unmarked collision及任一row/marker/edge/head/receipt half state统一`STORAGE_CORRUPT`；typed marker miss/initial missing-or-tombstoned target=`NOT_FOUND`，target race=`REVISION_CONFLICT(currentRevision)`，same-key drift=`IDEMPOTENCY_CONFLICT`，SQLite failure=`STORAGE_UNAVAILABLE`。Transport只沿用existing Host errors；ITEM-06 tombstone closed outcomes不改成异常。
 
-Context-current attachment是content publication之后的另一条authoritative relation：context owner只能把已published且通过integrity/source preflight的candidate attach到其exact context locator，并以同一context revision/CAS线性化initial attach或replace；一个CAS winner产生唯一current ref，loser不得覆盖。replace不改写或删除旧content row，旧row转为historical；publication后attach前crash只留下unattached candidate，current和verified handoff均为0。ITEM-12只通过context owner提供的窄 `PermissionSnapshotCurrentBindingReadPort.inspect` 核对relation，不创建shadow mapping、latest index或第二writer。该Port的exact owner、locator kind、relation schema、attach/replace transaction及restart restore仍分别属于BLOCK-12-009-01/06，当前段落不把 candidate write API 冒充accepted source。
+Context-current attachment是content publication之后的另一条authoritative relation：context owner只能把已published且通过integrity/source preflight的candidate attach到其exact context locator，并以同一context revision/CAS线性化initial attach或replace；一个CAS winner产生唯一current ref，loser不得覆盖。replace不改写或删除旧content row，旧row转为historical；publication后attach前crash只留下unattached candidate，current和verified handoff均为0。ITEM-12只通过context owner提供的窄 `PermissionSnapshotCurrentBindingReadPort.inspect` 核对relation，不创建shadow mapping、latest index或第二writer。root write owner 已由 `WO-ITEM-08-011` / CTR-ITEM-08-009 accepted：`startAgentRunWithPermissionCurrentV1` / `replaceRootPermissionCurrentV1` 唯一写入；`inspect` 只读 `{schemaVersion,contextRef,currentRef,relationRevision}`，`contextRef.kind="agent-run"`，`relationRevision` 整数 `1..2147483647`。本页 **禁止** attach/replace。
 
-Port不提供public list/update/delete。Snapshot至少保留到所有Run/Effect/reconcile/audit引用退出retention；未来GC只能由同一reference-aware lifecycle/transaction owner撤销edges并删除unreferenced row，ACT-009-A不创建public delete或第二retention ledger。Runtime/Host restart后typed `get(ref)`仍返回同一published bytes/edge proof；这只证明durable integrity，不恢复live Host authority。BLOCK-12-009-05的relation design/owner gap已由accepted 008-C与done/accepted 009-A关闭；原WO-009仍等待其他source/context blockers。
+Port不提供public list/update/delete。Snapshot至少保留到所有Run/Effect/reconcile/audit引用退出retention；未来GC只能由同一reference-aware lifecycle/transaction owner撤销edges并删除unreferenced row，ACT-009-A不创建public delete或第二retention ledger。Runtime/Host restart后typed `get(ref)`仍返回同一published bytes/edge proof；这只证明durable integrity，不恢复live Host authority。BLOCK-12-009-05的relation design/owner gap已由accepted 008-C与done/accepted 009-A关闭。root issue/revalidate 现由 parent 009 实现；current 仍只由 08-011 写入。
 
-**签发、get、复验与handoff：** internal `PermissionSnapshotService`提供以下语义command shape；Service从Runtime identity闭包派生owner，public input没有owner/hash/source digest。`contextRef`只表示BLOCK-01/06必须提供的exact locator，具体kind/owner尚未accepted，故当前shape不可实现；`PublishedPermissionSnapshotV1`故意使用`candidateRef/contentHash`，不与ITEM-10消费的`VerifiedPermissionSnapshotV1.ref/hash`结构兼容，也不是validation receipt或authority token。
+**签发、get、复验与handoff：** internal `PermissionSnapshotService`提供以下语义command shape；Service从捕获 Port 派生，public input没有owner/hash/source digest。`compositionRef.kind` leftover 钉 `agent-resolution-receipt`；`contextRef.kind` leftover 钉 `agent-run`。`PublishedPermissionSnapshotV1`故意使用`candidateRef/contentHash`，不与ITEM-10消费的`VerifiedPermissionSnapshotV1.ref/hash`结构兼容，也不是validation receipt或authority token。
 
 ```ts
 interface IssuePermissionSnapshotInputV1 {
   readonly schemaVersion: 1;
-  readonly compositionRef: ExactRef<string>;
+  readonly compositionRef: ExactRef<"agent-resolution-receipt">;
 }
 interface GetPermissionSnapshotInputV1 {
   readonly schemaVersion: 1;
@@ -592,7 +594,7 @@ interface GetPermissionSnapshotInputV1 {
 }
 interface RevalidatePermissionSnapshotInputV1 {
   readonly schemaVersion: 1;
-  readonly contextRef: ExactRef<string>;
+  readonly contextRef: ExactRef<"agent-run">;
   readonly ref: ExactRef<"permission-snapshot">;
 }
 
@@ -603,7 +605,7 @@ interface PermissionSnapshotService {
 }
 ```
 
-Source Port按authority拆成五类。ITEM-12 已有 accepted source 的两项冻结 exact consume shape；其余只冻结 ITEM-12 将读取的字段，不把 01/02/04/06 的 write API、locator kind 或 digest 算法冒充 accepted。
+Source Port按authority拆成五类。ITEM-12 已有 accepted source 的 exact consume shape：rule-set、hard-deny、composition slots（07-010）、Host `current()`（02-028）、current-binding inspect（08-011）。本页不冻结 08 attach write API。
 
 ```ts
 interface PermissionRuleSetExactContent {
@@ -625,7 +627,7 @@ interface HardDenyCurrentResolver {
 
 interface PermissionSnapshotCurrentBindingViewV1 {
   readonly schemaVersion: 1;
-  readonly contextRef: ExactRef<string>;
+  readonly contextRef: ExactRef<"agent-run">;
   readonly currentRef: ExactRef<"permission-snapshot">;
   readonly relationRevision: number;
 }
@@ -633,8 +635,32 @@ interface PermissionSnapshotCurrentBindingViewV1 {
 interface PermissionSnapshotCurrentBindingReadPort {
   inspect(input: Readonly<{
     schemaVersion: 1;
-    contextRef: ExactRef<string>;
+    contextRef: ExactRef<"agent-run">;
   }>): Promise<PermissionSnapshotCurrentBindingViewV1>;
+}
+
+interface PermissionCompositionIssueViewV1 {
+  readonly schemaVersion: 1;
+  readonly compositionRef: ExactRef<"agent-resolution-receipt">;
+  readonly binding: PermissionSourceBindingV1;
+  readonly character: ExactRef<"character"> | null;
+  readonly skill: readonly ExactRef<"skill">[] | null;
+  readonly start: ExactRef<"agent-start-permission-source"> | null;
+  readonly parent: null;
+}
+
+interface PermissionCompositionSlotsReadPort {
+  get(input: Readonly<{
+    schemaVersion: 1;
+    compositionRef: ExactRef<"agent-resolution-receipt">;
+  }>): Promise<
+    | { readonly status: "ok"; readonly value: PermissionCompositionIssueViewV1 }
+    | { readonly status: "error"; readonly code: "RESOLUTION_RECEIPT_INVALID" }
+  >;
+}
+
+interface HostPhysicalCapabilityCurrentPort {
+  current(): PermissionSourceBindingV1;
 }
 ```
 
@@ -642,19 +668,19 @@ interface PermissionSnapshotCurrentBindingReadPort {
 
 `HardDenyCurrentResolver.current()` exact 返回 CTR-ITEM-12-012 current `{schemaVersion:1,sourceVersion:"hard-deny-corpus-v1",sourceRef:null,contentDigest}`；不把 corpus `value` 写入 snapshot。Dangerous/never 不能使其 absent。
 
-`PermissionSnapshotCurrentBindingReadPort.inspect` 是 ITEM-12 对 context owner 的只读 consume 合同：before/after 必须同一 `contextRef/currentRef/relationRevision`；无 attach/replace/list/latest/owner override。`contextRef` kind、write CAS、restart restore 与 lifecycle stale code 仍属 BLOCK-01/06，本 shape 不构成那些 owner 的实现授权。
+`PermissionSnapshotCurrentBindingReadPort.inspect` 是 ITEM-12 对 08-011 Port 的只读 consume 合同：before/after 必须同一 `contextRef/currentRef/relationRevision`；无 attach/replace/list/latest/owner override。成功直接返回四键 view；08 reject 的 `PERMISSION_CURRENT_NOT_FOUND` / `CONFLICT` / `INVALID` 映射为 `PERMISSION_SNAPSHOT_SOURCE_STALE`（lifecycle stale），**禁止**映射为 `PERMISSION_SNAPSHOT_INTEGRITY_INVALID`。
 
-其余 consume-side 不另发明 DTO：composition exact resolver 唯一决定适用 slots/axes/refs，并返回 immutable composition binding（`sourceRef` 必填）加每个适用 slot 的 selected-or-canonical-absent；Host current resolver 返回跨 instance 稳定的 `PermissionSourceBindingV1` 与 transient ceiling；island/Start exact resolver 按固定 slot 返回 source-owner canonical contribution 或 canonical absent。第六个`PermissionSnapshotRelationPort`只接受typed candidate publish/get并维护rule-set dependency；它不把generic Atomic get/commit/list暴露给content service。Port返回的raw canonical permission bodies仅在issue/revalidate内用于intersection/subset，绝不落snapshot store、Effect record、event或error；snapshot owner只冻结binding/digest，不成为这些source或context relation的第二writer。
+`PermissionCompositionSlotsReadPort.get` 包装 07-010 `getPermissionCompositionSlotsV1` + `digestPermissionCompositionSlotsV1`：`binding.sourceVersion="permission-composition-slots-v1"`，`binding.sourceRef=compositionRef`，`contentDigest` 归 07 公式。Host `current()` 包装 02-028；不得把 `HostCapabilityManifest.manifestDigest` 代入。island/Start present 非 null 本切片不 exact-get 18/20 body。第六个`PermissionSnapshotRelationPort`只接受typed candidate publish/get并维护rule-set dependency；root issue 经 009-D 调用它。Port返回的raw canonical permission bodies仅在issue/revalidate内用于完整性核对，绝不落snapshot store、Effect record、event或error；snapshot owner只冻结binding/digest，不成为这些source或context relation的第二writer。
 
-`issue`固定执行：source composition exact resolve → 自动加入current Host physical fact与current hard-deny fact → exact-get rule sets/islands/Start/parent并重算全部content/layer digest → transient materialize完整ceiling并做intersection/subset → 二次复验所有source未漂移 → 算value/hash/ref → 调用typed relation `publish`一次性CAS create-or-verify row+marker+edges → 调用typed relation `get`重做integrity/source复验 → 只返回`PublishedPermissionSnapshotV1`。它不得调用generic Atomic、读写context-current relation，或把post-publication复验解释为“candidate已current”。任一适用slot缺失、source change、content publication不确定或subset不成立均不产生usable handoff；已经COMMIT但尚未attach的candidate仍可作为historical content存在。
+`issue`固定执行：`composition.get` → `hostPhysical.current()` + `getCurrentHardDenyCorpus()` 四键 binding → 把 `null` island/Start/parent 映射为空列表/`null` → Domain project（v1 两轴 leftover 钉 `read_only`/`untrusted`，`ruleSets=[]`，empty-layer digest）→ 二次复验 composition/host/hard-deny digest 未漂移 → 009-D persist → 009-D get 重做 integrity → 只返回`PublishedPermissionSnapshotV1`。它不得调用generic Atomic、读写context-current relation，或把post-publication复验解释为“candidate已current”。present island、source change、content publication不确定均不产生usable handoff；已经COMMIT但尚未attach的candidate仍可作为historical content存在。
 
-`get`只经typed relation owner-scoped durable read，核对publication marker/full edges，strict codec/value validation、重算hash以及`ref.id===hash && ref.revision===1`后返回full internal snapshot；它不调用generic Atomic，不声称source仍current，更不声称row已attach。Context owner在自己的transaction内完成initial attach/replace后，caller才可调用`revalidate({contextRef,ref})`。`revalidate`先typed get并linearizable读取authoritative current binding，要求exact `contextRef → ref`匹配；再由各source owner按stored exact binding重算composition/Host/rule-set/rule-layer/island/Start/hard-deny，递归复验parent并重做subset；返回前再次读取同一current relation并要求ref/relation revision均未变化。任一unattached/replaced/relation change/revoked/tombstoned/missing/version/digest/capability mismatch都fail closed。成功只返回上述四字段deep-frozen handoff，不产生可持久化validation receipt、TTL、authority token或cache；该handoff只证明其最终current-read线性化点，不把current relation复制进ITEM-12。ITEM-10 application在prepare Effect同一控制流消费该handoff；crash/restart或下一次use重新调用revalidate，ITEM-10 Domain只接收已复验hash。
+`get`只经 009-D / typed relation owner-scoped durable read，核对publication marker/full edges，strict codec/value validation、重算hash以及`ref.id===hash && ref.revision===1`后返回full internal snapshot；它不调用generic Atomic，不声称source仍current，更不声称row已attach。Context owner（08-011）在自己的transaction内完成initial attach/replace后，caller才可调用`revalidate({contextRef,ref})`。`revalidate`先 009-D get并读取 08 inspect，要求exact `contextRef → ref`匹配；再按 stored composition binding 重读 07 slots、02-028 `current()` 与 hard-deny current，重跑 Domain project + 009-B；root stored `parent !== null` → `PERMISSION_SNAPSHOT_NOT_SUBSET`。返回前再次 inspect 并要求三事实未变化。unattached/replaced/relation change leftover 钉 `SOURCE_STALE`。成功只返回 HAND 四字段deep-frozen handoff，不产生可持久化validation receipt、TTL、authority token或cache。ITEM-10 application在prepare Effect同一控制流消费该handoff；crash/restart或下一次use重新调用revalidate，ITEM-10 Domain只接收已复验hash。本页 `done/accepted` 前不得关闭 `BLOCK-10-002-02`。
 
 **并发与恢复：** 跨source owner没有伪造的全局transaction。Issuer使用“resolve完整immutable refs → pre-commit二次复验 → typed relation transaction内content-addressed publish → post-publication integrity/source revalidate”；漂移时从current source显式重签，禁止混合半新半旧成员。COMMIT前不存在external staging；response loss后same fingerprint先replay并核对同一published truth，facts已变则产生新ref/operation。不同facts的多个published rows可合法并存；context owner另以其CAS决定唯一attach winner，response loss只inspect/replay同一context mutation，不用content latest猜current。replace后旧snapshot仍可typed `get`做审计，但用旧ref做current revalidate必须失败；source tombstone、hard-deny升级或Host semantic capability loss也使revalidate失败。已进入dispatching的Effect沿ITEM-10 receipt/reconcile处理，未dispatch不得继续。
 
-**稳定错误：** `PERMISSION_SNAPSHOT_INPUT_INVALID/never/fix_input`、`PERMISSION_SNAPSHOT_NOT_FOUND/never/re_evaluate`、`PERMISSION_SNAPSHOT_SOURCE_STALE/never/re_evaluate`、`PERMISSION_SNAPSHOT_SOURCE_UNAVAILABLE/after_restart/re_evaluate`、`PERMISSION_SNAPSHOT_NOT_SUBSET/never/fix_input`、`PERMISSION_SNAPSHOT_INTEGRITY_INVALID/never/reopen_runtime`、`PERMISSION_SNAPSHOT_PERSISTENCE_UNAVAILABLE/after_restart/reopen_runtime`。Unattached、replace loser或relation revision change是expected lifecycle stale，不是content integrity corruption；其exact stable code需随BLOCK-12-009-01/06的current-relation Contract一次锁定，当前不能借`INTEGRITY_INVALID`掩盖。Error只含operation、source slot enum、safe ref/digest prefix或count；不含owner、raw source、rule/target/body或dependency cause。Exact error class、category mapping与source-slot vocabulary须在blocker解除后的同一Contract review锁定；目前不得实现候选错误shape。
+**稳定错误：** `PERMISSION_SNAPSHOT_INPUT_INVALID/never/fix_input`、`PERMISSION_SNAPSHOT_NOT_FOUND/never/re_evaluate`、`PERMISSION_SNAPSHOT_SOURCE_STALE/never/re_evaluate`、`PERMISSION_SNAPSHOT_SOURCE_UNAVAILABLE/after_restart/re_evaluate`、`PERMISSION_SNAPSHOT_NOT_SUBSET/never/fix_input`、`PERMISSION_SNAPSHOT_INTEGRITY_INVALID/never/reopen_runtime`、`PERMISSION_SNAPSHOT_PERSISTENCE_UNAVAILABLE/after_restart/reopen_runtime`。Unattached、replace loser或relation revision change leftover 钉 `PERMISSION_SNAPSHOT_SOURCE_STALE`，不是content integrity corruption，禁止借`INTEGRITY_INVALID`掩盖。Error只含`operation`、source slot enum（`composition` / `hostPhysicalCapability` / `hardDeny` / `islands.character` / `islands.skill` / `islands.subagent` / `startInputOverride` / `ruleSets` / `parent` / `currentBinding`）、safe ref/digest prefix或count；不含owner、raw source、rule/target/body、path或dependency cause。Application `name:"PermissionSnapshotError"`。
 
-**Blockers / consumers：** WO-ITEM-12-009在以下未解决owner accepted前保持`incomplete/blocked`：(1) profile current/precedence、authoritative composition exact locator，以及该context locator的existing owner/current-relation write ownership；该owner必须冻结随context state/lineage原子initial attach的durable CAS语义，并实现 `PermissionSnapshotCurrentBindingReadPort.inspect`；(2)稳定Host permission-capability semantic digest，并包含ACT-006-B仍缺失的command/path/network enforcement truth；(3)已解除：WO-006-A按CTR-ITEM-12-012 `done/accepted`，owner=`packages/sdk/src/policy/domain/hard-deny.ts`；(4)ITEM-07/18/20的Character/Skill/Subagent/Start source locator、canonical contribution与subset representation；(5)已解除：definition digest owner=`packages/sdk/src/policy/domain/rule-set.ts`（WO-004-A），relation Port=`packages/sdk/src/policy/ports/permission-snapshot-relation-port.ts` + `packages/sdk/src/host/tauri/permission-snapshot-relation.ts` + `crates/prologue-storage/src/permission_relation.rs`（WO-ITEM-02-008-C + WO-009-A `done/accepted`）；这些edges不得冒充context current；(6)ITEM-07双snapshot field收敛为单authoritative current ref，并冻结replace CAS、relation revision/restart restore、before/after `inspect` 与lineage bound。ITEM-10/07/18/20只做后继consumer correction，不在本Action写范围。现有`P-01/P-06/P-07/A-17/C-09/SEC-10`与Architecture §9/§10已覆盖，无需新增requirement ID。
+**Blockers / consumers：** `BLOCK-12-009-01/02/04/06` 已由 07-010 / 08-011 / 02-028 以 canonical absent 收口；03/05 早已解除。WO-ITEM-12-009 parent 现 `ready/ready`。ITEM-10 在本页 `done/accepted` 之前不得关闭 `BLOCK-10-002-02`，也不得把 009-C/D `publication` 当 identity fact。child/Skill current、18/20 contribution CRUD、12-005 lease、13-004 file-write、ACT-006-B physical class 仍 out of scope，**不得**把那些整页标 ready。现有`P-01/P-06/P-07/A-17/C-09/SEC-10`与Architecture §9/§10已覆盖，无需新增requirement ID。
 
 ## CTR-ITEM-12-007 Errors
 
@@ -677,6 +703,13 @@ Policy/Admin已accepted code按各自frozen Contract解释；下表`SANDBOX_*`�
 | `POLICY_RECEIPT_PROTOCOL_INVALID` | unavailable | true | reopen_runtime |
 | `HARD_DENY_INPUT_INVALID` | validation | false | none |
 | `HARD_DENY_VERSION_UNAVAILABLE` | unavailable | false | upgrade_runtime |
+| `PERMISSION_SNAPSHOT_INPUT_INVALID` | validation | false | fix_input |
+| `PERMISSION_SNAPSHOT_NOT_FOUND` | policy | false | re_evaluate |
+| `PERMISSION_SNAPSHOT_SOURCE_STALE` | policy | false | re_evaluate |
+| `PERMISSION_SNAPSHOT_SOURCE_UNAVAILABLE` | unavailable | true | re_evaluate |
+| `PERMISSION_SNAPSHOT_NOT_SUBSET` | policy | false | fix_input |
+| `PERMISSION_SNAPSHOT_INTEGRITY_INVALID` | policy | false | reopen_runtime |
+| `PERMISSION_SNAPSHOT_PERSISTENCE_UNAVAILABLE` | unavailable | true | reopen_runtime |
 | `SANDBOX_MODE_UNSUPPORTED` | unavailable | false | none |
 | `SANDBOX_APPLY_FAILED` | unavailable | true | retry |
 | `SANDBOX_LEASE_EXPIRED` | policy | true | resume |
@@ -849,8 +882,8 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 - **Surface：** `packages/sdk/src/policy/application/permission-snapshot-candidate.ts#bindPermissionSnapshotCandidateStoreV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, port}` → `{ persist, get }`。persist `{schemaVersion,value}` → `{publication, storeReceipt}`。get `{schemaVersion,ref,codec}` → `PermissionSnapshotV1`。
 - **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`；方法 `SNAPSHOT_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-12-023`。不得当 current / verified / 10-002 整页已通。
-- **版本：** `1`。加 issue/attach / 标 12-009 / 10-002 ready 为 breaking。
+- **Mock / 消费方：** focused `FX-ITEM-12-023`。009 parent issue 经本刀 persist/get。不得当 current / verified / 10-002 整页已通。
+- **版本：** `1`。把 candidate 当 current / 标 10-002 ready 为 breaking。
 
 ## CTR-ITEM-12-028 verified `{ref,hash}` 信封（009-HAND）
 
@@ -859,7 +892,7 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 - **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-handoff.ts#validateVerifiedPermissionSnapshotV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 四键或 `SNAPSHOT_INVALID`。
 - **Mock：** focused `FX-ITEM-12-024`。不要冻 12-009 / 10-002。
-- **版本：** `1`。revalidate / current / `009-E` / 标 12-009 ready 为 breaking。
+- **版本：** `1`。把 HAND 四键当 revalidate / current / `009-E` 为 breaking。
 
 ## CTR-ITEM-12-029 PermissionSnapshot 自洽信封（009-VIEW）
 
@@ -868,8 +901,18 @@ Consumer选择profile、管理允许的user/project/runtime rules并显示safe s
 - **Surface：** `packages/sdk/src/policy/domain/permission-snapshot-view.ts#validatePermissionSnapshotV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `PermissionSnapshotV1` 或 `SNAPSHOT_INVALID`。必须调用 `computePermissionSnapshotContentHashV1`。
 - **Mock：** focused `FX-ITEM-12-025`。不要冻 12-009 / 10-002。
-- **版本：** `1`。revalidate / current / 改 009-B 函数体 / 标 12-009 ready 为 breaking。
+- **版本：** `1`。revalidate / current / 改 009-B 函数体 / 把 attach 塞进 VIEW 为 breaking。
+
+## CTR-ITEM-12-031 root permission-snapshot issue / revalidate（009）
+
+`WO-ITEM-12-009` 冻结 root Application `bindPermissionSnapshotServiceV1`：`issue` 读 07-010 slots（null island = 空列表）、Host 读 02-028 `current()`、persist/get 走 009-D；`revalidate` 只读 08-011 inspect，成功 HAND 四键。不 attach。不等 18/20 CRUD。不得把 10-002 / 12-005 / 13-004 整页标 ready。
+
+- **Surface：** `packages/sdk/src/policy/application/permission-snapshot-service.ts#bindPermissionSnapshotServiceV1`；`packages/sdk/src/policy/domain/permission-snapshot-project.ts`；`packages/sdk/src/policy/ports/permission-snapshot-sources.ts`。无 public export。
+- **输入 / 输出：** factory `{schemaVersion,composition,hostPhysical,candidates,currentBinding,codec}` → `{issue,get,revalidate}`。issue `{schemaVersion,compositionRef}` → `PublishedPermissionSnapshotV1`。get `{schemaVersion,ref}` → `PermissionSnapshotV1`。revalidate `{schemaVersion,contextRef,ref}` → `VerifiedPermissionSnapshotV1`。
+- **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`。方法 CTR-ITEM-12-011 七码。unattached/replace=`PERMISSION_SNAPSHOT_SOURCE_STALE`。
+- **Mock / 消费方：** focused `FX-ITEM-12-027`。ITEM-10 只在本页 `done/accepted` 后接 verified hash。不要冻 10-002 / 12-005 / 13-004。
+- **版本：** `1`。加 attach / `009-E` / 标 10-002 ready 为 breaking。
 
 ## CTR-ITEM-12-010 Versioning
 
-`policy-domain-v1`已冻结ACT-001 rule/target schema、canonical bytes、matcher与specificity；放宽输入、改变preimage/wildcard/ordering/error均breaking review。`policy-v1`已冻结ACT-002 pure evaluator outer shape、1024 rule bound、dedupe/collision、precedence/default、never transform和bounded winner。`hard-deny-corpus-v1`由ACT-006-A冻结exact semantic entries、canonical frame、digest、required singleton current/query与safe error；任何entry增删、frame/order变化均发布新source version并security review，不能被Admin/姿态减少。它不冻结ACT-006-B Host fact projection。`policy-receipt-v1`已由ACT-008交付并冻结Host process-private binding、rules/receipt preimage、TTL/revoke/restart/idempotency/capacity与exact optional topology。`permission-profile-v1`已冻结ACT-003三组mapping、64 refs bound、exact ref canonicalization与safe error。`permission-rule-set-admin-v1`冻结ACT-004 single-row aggregate definition/ref alignment、1024 bound、canonical order/bytes、direct content digest、Runtime-derived owner、CAS/idempotency/delete/query surface；registration/stored-record仍为`1/1`，WO-009-A已把factory改为required typed `referenceTruth`并保留closed legacy replay，不升版、不迁移。`permission-snapshot-relation@1`已按accepted 008-C交付exact4/27·9、typed marker get、reserved-kind fence、single transaction、guard/replay/legacy/error语义与public-unavailable边界。Candidate `permission-snapshot-v1`仍只冻结ACT-009单一identity、outer value/member顺序、domain frame，以及“publication candidate ≠ context current ≠ verified handoff”的aggregate语义。verified 四键改键、把 current/revalidate/`009-E` 塞进 CTR-ITEM-12-028 亦属 breaking。PermissionSnapshot 五键改键、不调用 009-B / 把 current 塞进 CTR-ITEM-12-029 亦属 breaking。ITEM-12 已冻结 rule-set/hard-deny consume Port 与 current-binding `inspect` consume shape；source kind/cardinality、context locator/current relation write owner、lineage bound/error class与aggregate implementation files仍受WO-009剩余 `01/02/04/06` 约束。Profile current/precedence、public/evaluate/explain、sandbox Host exact含义/lease binding与ACT-006-B由后续WO逐项冻结。
+`policy-domain-v1`已冻结ACT-001 rule/target schema、canonical bytes、matcher与specificity；放宽输入、改变preimage/wildcard/ordering/error均breaking review。`policy-v1`已冻结ACT-002 pure evaluator outer shape、1024 rule bound、dedupe/collision、precedence/default、never transform和bounded winner。`hard-deny-corpus-v1`由ACT-006-A冻结exact semantic entries、canonical frame、digest、required singleton current/query与safe error；任何entry增删、frame/order变化均发布新source version并security review，不能被Admin/姿态减少。它不冻结ACT-006-B Host fact projection。`policy-receipt-v1`已由ACT-008交付并冻结Host process-private binding、rules/receipt preimage、TTL/revoke/restart/idempotency/capacity与exact optional topology。`permission-profile-v1`已冻结ACT-003三组mapping、64 refs bound、exact ref canonicalization与safe error。`permission-rule-set-admin-v1`冻结ACT-004 single-row aggregate definition/ref alignment、1024 bound、canonical order/bytes、direct content digest、Runtime-derived owner、CAS/idempotency/delete/query surface；registration/stored-record仍为`1/1`，WO-009-A已把factory改为required typed `referenceTruth`并保留closed legacy replay，不升版、不迁移。`permission-snapshot-relation@1`已按accepted 008-C交付exact4/27·9、typed marker get、reserved-kind fence、single transaction、guard/replay/legacy/error语义与public-unavailable边界。`permission-snapshot-v1` 现冻结 ACT-009 单一 identity、outer value/member 顺序、domain frame、root `issue`/`get`/`revalidate` 与“publication candidate ≠ context current ≠ verified handoff”。`compositionRef.kind="agent-resolution-receipt"`、`contextRef.kind="agent-run"`、null island 映射与 Host `current()` 消费现已 leftover 钉。verified 四键改键、把 current/revalidate/`009-E` 塞进 CTR-ITEM-12-028 亦属 breaking。PermissionSnapshot 五键改键、不调用 009-B / 把 current 塞进 CTR-ITEM-12-029 亦属 breaking。把 attach 写进 ITEM-12、把 08 lifecycle stale 标成 `INTEGRITY_INVALID`、或把 10-002 / 12-005 / 13-004 整页标 ready 亦属 breaking。Profile current/precedence、public/evaluate/explain、sandbox Host exact含义/lease binding与ACT-006-B由后续WO逐项冻结。
