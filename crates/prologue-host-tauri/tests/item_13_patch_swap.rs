@@ -503,17 +503,16 @@ fn swap(
 }
 
 #[test]
-fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 42);
+fn accepted_command_count_is_forty_four() {
+    assert_eq!(COMMAND_NAMES.len(), 44);
     assert!(!COMMAND_NAMES.iter().any(|name| {
         name.contains("patch_swap") || name.contains("apply_held_text_atomically")
     }));
 }
 
 #[test]
-fn lib_does_not_register_patch_swap() {
-    assert!(!LIB.contains("patch_swap"));
-    assert!(!LIB.contains("mod patch_swap"));
+fn lib_registers_patch_swap_module() {
+    assert!(LIB.contains("mod patch_swap"));
     assert!(!LIB.contains("apply_held_text_atomically"));
 }
 

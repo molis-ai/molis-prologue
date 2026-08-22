@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-048",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-prepare",
+      "operation": "preparePatch",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "prepare-extra-key",
+      "operation": "preparePatch",
+      "expected": { "status": "error", "code": "PATCH_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "prepare-directory",
+      "operation": "preparePatch",
+      "expected": { "status": "error", "code": "PATCH_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "commit-extra-key",
+      "operation": "commitPatch",
+      "expected": { "status": "error", "code": "PATCH_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "commit-malformed-keys",
+      "operation": "commitPatch",
+      "expected": { "status": "error", "code": "PATCH_INVALID", "retry": "never", "recovery": "fix_input" }
+    },
+    {
+      "id": "file-policy-denied-wire",
+      "operation": "commitPatch",
+      "wire": {
+        "schemaVersion": 1,
+        "status": "error",
+        "error": { "code": "FILE_POLICY_DENIED", "retry": "never", "recovery": "none" }
+      },
+      "expected": { "status": "error", "code": "FILE_POLICY_DENIED", "retry": "never", "recovery": "none" }
+    },
+    {
+      "id": "secret-scan-required-wire",
+      "operation": "commitPatch",
+      "wire": {
+        "schemaVersion": 1,
+        "status": "error",
+        "error": { "code": "SECRET_SCAN_REQUIRED", "retry": "never", "recovery": "none" }
+      },
+      "expected": { "status": "error", "code": "SECRET_SCAN_REQUIRED", "retry": "never", "recovery": "none" }
+    },
+    {
+      "id": "checkpoint-required-wire",
+      "operation": "commitPatch",
+      "wire": {
+        "schemaVersion": 1,
+        "status": "error",
+        "error": { "code": "CHECKPOINT_REQUIRED", "retry": "never", "recovery": "none" }
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_REQUIRED", "retry": "never", "recovery": "none" }
+    }
+  ]
+}

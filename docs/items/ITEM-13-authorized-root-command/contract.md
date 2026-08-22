@@ -179,11 +179,14 @@ interface FilePort {
   grep(input: GrepFilesInput): Promise<GrepResultPage>;
   readText(input: ReadTextInput): Promise<BoundedTextOrResource>;
   preparePatch(input: PreparePatchInput): Promise<PatchProposal>;
-  commitPatch(input: CommitPatchInput): Promise<HostExecutionReceipt>;
+  commitPatch(input: CommitPatchInput): Promise<FileCommitReceiptV1>;
 }
 
 type FileReadPort = Pick<FilePort, "list" | "find" | "grep" | "readText">;
 function createTauriFileReadPort(input: unknown): FileReadPort;
+
+type FileWritePort = Pick<FilePort, "preparePatch" | "commitPatch">;
+function createTauriFileWritePort(input: unknown): FileWritePort;
 ```
 
 **Exact keys：** 上列 required key 必须全部作为 own enumerable data 出现；`expectedFingerprint` 是唯一 optional。list 禁止 `query`；readText 禁止 `query` / `limit` / `cursor`。missing/extra/symbol/accessor/inherited/explicit `undefined`=`FILE_INPUT_INVALID`，Host/I/O=0。
@@ -216,36 +219,54 @@ shape-only receipt 无 authority。expired/revoked/mismatch/not-found/unavailabl
 
 **错误：** 输入/closed shape=`FILE_INPUT_INVALID`；坏 cursor=`FILE_CURSOR_INVALID`；policy=`FILE_POLICY_DENIED`；path/grant 用已有 `ROOT_*` / `PATH_*`；过大=`FILE_TOO_LARGE`。error/log 无绝对路径、inode、OS cause、secret。
 
-接线必须消费 `WO-ITEM-02-008-D` 已冻的 `file-read@1` 与四 command/method/ACL。accepted Host 在 13-003 产品 accepted 前仍为 27/9。禁止发明未登记 command，禁止把 file 写入 default16/root4/receipt3/relation4。
+接线必须消费 `WO-ITEM-02-008-D` 已冻的 `file-read@1` 与四 command/method/ACL。accepted Host 在 13-003 产品 accepted 前仍为 27/9。禁止发明未登记 command，禁止把 file 写入 default16/root4/receipt3/relation4。`preparePatch` / `commitPatch` 归 CTR-ITEM-13-004 / CTR-ITEM-13-054 与 `file-write@1`；禁止塞进 `file-read@1`。
 
 ## CTR-ITEM-13-004 Patch prepare/commit and checkpoint
 
 ```ts
 interface PreparePatchInput {
-  rootRef: ExactRef<"authorized-root">;
-  targetRef: OpaquePathRef;
-  baseFingerprint: string;
-  patch: UnifiedPatch;
-  operationRef: ExactRef<"operation">;
-  idempotencyKey: string;
+  readonly schemaVersion: 1;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly targetRef: OpaquePathRef;
+  readonly baseFingerprint: `sha256:${string}`;
+  readonly patch: UnifiedPatch;
+  readonly operationRef: ExactRef<"operation">;
+  readonly idempotencyKey: string;
 }
 interface CommitPatchInput {
-  proposalRef: ExactRef<"patch-proposal">;
-  expectedProposalRevision: number;
-  expectedTargetFingerprint: string;
-  effectRef: ExactRef<"effect">;
-  authorizationGrantRef: ExactRef<"authorization-grant">;
-  policyReceiptRef: ExactRef<"policy-receipt">;
-  sandboxLeaseRef: ExactRef<"sandbox-lease">;
-  dispatchFenceRef: ExactRef<"dispatch-fence">;
-  checkpointRef: ExactRef<"checkpoint">; // required P0
-  secretScanDecisionRef: ExactRef<"secret-scan-decision">; // required P0
+  readonly schemaVersion: 1;
+  readonly proposalRef: ExactRef<"patch-proposal">;
+  readonly expectedProposalRevision: number;
+  readonly expectedTargetFingerprint: `sha256:${string}`;
+  readonly effectRef: ExactRef<"effect">;
+  readonly authorizationGrantRef: ExactRef<"authorization-grant">;
+  readonly policyReceiptRef: ExactRef<"policy-receipt">;
+  readonly sandboxLeaseRef: ExactRef<"sandbox-lease">;
+  readonly dispatchFenceRef: ExactRef<"dispatch-fence">;
+  readonly checkpointRef: ExactRef<"checkpoint">; // required P0；不得删键
+  readonly secretScanDecisionRef: ExactRef<"secret-scan-decision">; // required P0；不得删键
 }
+type PatchProposal = Readonly<{
+  readonly schemaVersion: 1;
+  readonly snapshotVersion: "patch-proposal-v1";
+  readonly ref: ExactRef<"patch-proposal">;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly operationRef: ExactRef<"operation">;
+  readonly baseFingerprint: `sha256:${string}`;
+  readonly textHash: `sha256:${string}`;
+  readonly textLength: number;
+  readonly status: "held" | "revoked";
+}>;
+type FileCommitReceiptV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly classification: "succeeded" | "failed" | "unknown";
+  readonly proposalRef: ExactRef<"patch-proposal">;
+  readonly snapshotRef: ExactRef<"checkpoint-snapshot"> | null;
+  readonly writeCount: 0 | 1;
+}>;
 ```
 
-Prepare produces normalized diff summary/new fingerprint/effectRef and no target write。Commit验证checkpoint=`ready`且same Runtime-derived owner/session/root/proposal/target base fingerprint；同时读取 ITEM-24 owner 签发的 `SecretScanDecisionReceipt`，要求 decision=`allow`、未过期，且 exact owner/proposal/content fingerprint/policy version 全部匹配，再通过 mutation queue + atomic replace。Checkpoint 或 secret-scan decision missing/stale/blocked/mismatch、queue取消、fingerprint变化时file write=0。多file每个target独立proposal/checkpoint/secret-scan decision/receipt，不宣称transaction atomic。
-
-Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Domain 半边见 CTR-ITEM-13-015。整页 prepare/commit Host 仍 blocked，不得把本条当开工授权。
+Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返回无 text 的 `PatchProposal`。Commit 消费 CTR-ITEM-13-015 十一键；不得删除 `checkpointRef` / `secretScanDecisionRef` / `authorizationGrantRef` / `dispatchFenceRef` / `effectRef` / `sandboxLeaseRef`。同一 native `file_commit_patch_v1` 内、第一次内容写之前：Host-known lookup（lease inspect + SWAP 内 `assert_active`、no-follow `assert_path`、Policy `path/write`、fence `assert_active`、Grant/secret-scan/checkpoint adapters）全部通过后才调用已验收 `apply_held_text_atomically`。生产者表不存在或不核实 → write=0，稳定码，不假装成功。Durable queue 与 command-stream `HostExecutionReceipt` 不在本条；commit 输出是 `FileCommitReceiptV1`。多 file 不宣称 cross-target atomic。Host 产品切片见 CTR-ITEM-13-054。
 
 ## CTR-ITEM-13-014 PreparePatch Domain envelope（004-A）
 
@@ -626,6 +647,17 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-047`。不要冻 13-004 / 12-005。
 - **版本：** `1`。HELD wrap / TREAD wrap / `004-C` / `005-E` / 标 004 ready 为 breaking。
 
+## CTR-ITEM-13-054 Host file-write prepare/commit commands（13-004）
+
+`WO-ITEM-13-004` 冻结 internal `FileWritePort`：02-027 两 typed command + HOLD persist + same-command fail-closed lookup + SWAP。不是 durable queue。不是 public `@prologue/sdk` export。不是 `005-E`。不是第三 command。本切片 accepted 前文档 accepted 拓扑仍写 42/13；本 diff 产品登记后长度为 44/14。
+
+- **Surface：** `createTauriFileWritePort`（`packages/sdk/src/host/tauri/file-write.ts`）+ `crates/prologue-host-tauri/src/file_write.rs`。capability `file-write@1`。commands `plugin:prologue-host|file_prepare_patch_v1` / `file_commit_patch_v1`。methods `filePreparePatch` / `fileCommitPatch`。ACL `prologue-host:file-write`。`FileWritePort = Pick<FilePort, "preparePatch" | "commitPatch">`。不加 `PrologueHost` field。
+- **输入 / 输出：** prepare 闭集七键（CTR-ITEM-13-014）→ `PatchProposal` 九键、write=0。commit 闭集十一键（CTR-ITEM-13-015）→ `FileCommitReceiptV1` 或稳定错误。Host 独立 decode，不信 JS。
+- **Fail-closed lookup（commit，第一次内容写之前，顺序固定）：** HOLD held + revision/fingerprint CAS → lease inspect（mode/digest 仅 Host 行）且 SWAP 内一次 `assert_active` → no-follow Write `assert_path`（SWAP Existing）→ Policy `path/write` `assert_active`（失败投影 `FILE_POLICY_DENIED`）→ fence `assert_active`（input hash 预像 `prologue-file-commit-v1\0{proposal id}\0{revision}\0{expectedTargetFingerprint}`，失败投影 `FILE_POLICY_DENIED`）→ Grant adapter（无表=`FILE_POLICY_DENIED`）→ secret-scan adapter（无表=`SECRET_SCAN_REQUIRED`）→ checkpoint adapter（无 `kind=checkpoint` ready 表=`CHECKPOINT_REQUIRED`；禁止 001-K `assert_ready` 冒充）→ 仅此时 `apply_held_text_atomically`。不得删 004-B 键。不得把未核实当成功。001-K capture id 由 Host mint，≠ `checkpointRef.id`。
+- **稳定错误：** `PATCH_INVALID` / `PATCH_CONFLICT` / CTR-ITEM-13-017 `PATCH_*` / `ROOT_*` / `PATH_*` / `SANDBOX_LEASE_*` / `SANDBOX_ASSERT_MISMATCH` / `FILE_POLICY_DENIED` / `CHECKPOINT_REQUIRED` / `SECRET_SCAN_REQUIRED`。ACL 未授：既有 Host transport，handler/touch=0。error 无绝对路径、text、secret。
+- **Mock / 消费方：** focused `FX-ITEM-13-048`。禁止占用 `FX-ITEM-13-003` / `005` / `008` / `009`。不得把 12-005 / 13-005 / 03-012 / 16-001 整页标 ready。
+- **版本：** `1`。合并 prepare/commit、第五 command、write 写入 default16/file-read4、`PrologueHost` field、把 001-K 当 `checkpointRef` ready、跳过 Grant/secret-scan/checkpoint lookup、durable queue 进本 command、public Tool export 均为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
@@ -743,6 +775,13 @@ Host-private process-private 表半边见 CTR-ITEM-13-016。该半边不是本�
 | `FILE_POLICY_DENIED` | policy | false | none |
 | `PATCH_INVALID` | validation | false | none |
 | `PATCH_CONFLICT` | conflict | true | resume |
+| `PATCH_PROPOSAL_NOT_FOUND` | validation | false | none |
+| `PATCH_PROPOSAL_REVOKED` | policy | false | none |
+| `PATCH_IDEMPOTENCY_CONFLICT` | conflict | false | new key |
+| `PATCH_UNAVAILABLE` | unavailable | true | retry |
+| `PATCH_AUTHORITY_INVALID` | unavailable | true | reopen |
+| `PATCH_PROTOCOL_INVALID` | validation | false | none |
+| `PATCH_ASSERT_MISMATCH` | validation | false | none |
 | `QUEUE_INPUT_INVALID` | validation | false | none |
 | `QUEUE_ITEM_NOT_FOUND` | validation | false | none |
 | `QUEUE_ITEM_CANCELLED` | validation | false | none |
@@ -793,7 +832,7 @@ App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports
 
 ## CTR-ITEM-13-012 Versioning
 
-Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。process-private queue 表六键改键、把 TTL/claim/started/touch 或 `lib.rs` command 塞进 CTR-ITEM-13-016 亦属 breaking。staged-patch 四键改键、把 stored_text / 001-K apply / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-019 亦属 breaking。result-snapshot 四键改键、改 HOLD 四函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-020 亦属 breaking。write-path 九键改键、把 atomic replace / 内容写 / `lib.rs` 塞进 CTR-ITEM-13-021 亦属 breaking。preflight 十键改键、二次 `assert_active` / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-022 亦属 breaking。held-path 十键改键、改 PATH 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-023 亦属 breaking。scan 十一键改键、二次 `assert_active` / 改 PAIR 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-024 亦属 breaking。queue-match 四键改键、durable / started / touch / `005-B` / `lib.rs` 塞进 CTR-ITEM-13-025 亦属 breaking。lock 十一键改键、二次 `assert_active` / 改 SCAN/STAGE 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-026 亦属 breaking。next 十二键改键、改 SCAN/RESULT 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-027 亦属 breaking。bind 十二键改键、durable / started / touch / `005-B` / `lib.rs` 塞进 CTR-ITEM-13-028 亦属 breaking。seal 十三键改键、durable / started / touch / `005-B` / `lib.rs` 塞进 CTR-ITEM-13-029 亦属 breaking。
+Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds、file-write `file-write@1` 两 command/ACL 分离与 commit fail-closed lookup 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。process-private queue 表六键改键、把 TTL/claim/started/touch 或 `lib.rs` command 塞进 CTR-ITEM-13-016 亦属 breaking。staged-patch 四键改键、把 stored_text / 001-K apply / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-019 亦属 breaking。result-snapshot 四键改键、改 HOLD 四函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-020 亦属 breaking。write-path 九键改键、把 atomic replace / 内容写 / `lib.rs` 塞进 CTR-ITEM-13-021 亦属 breaking。preflight 十键改键、二次 `assert_active` / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-022 亦属 breaking。held-path 十键改键、改 PATH 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-023 亦属 breaking。scan 十一键改键、二次 `assert_active` / 改 PAIR 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-024 亦属 breaking。queue-match 四键改键、durable / started / touch / `005-B` / `lib.rs` 塞进 CTR-ITEM-13-025 亦属 breaking。lock 十一键改键、二次 `assert_active` / 改 SCAN/STAGE 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-026 亦属 breaking。next 十二键改键、改 SCAN/RESULT 函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-027 亦属 breaking。bind 十二键改键、durable / started / touch / `005-B` / `lib.rs` 塞进 CTR-ITEM-13-028 亦属 breaking。seal 十三键改键、durable / started / touch / `005-B` / `lib.rs` 塞进 CTR-ITEM-13-029 亦属 breaking。
 
 ## CTR-ITEM-13-013 Opaque native file source streaming（M-07 / P0）
 

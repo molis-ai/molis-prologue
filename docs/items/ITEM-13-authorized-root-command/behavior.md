@@ -59,7 +59,7 @@ ACT-004-YAW Host NEXT 输入十二键 Domain：`validateHeldResultInputV1` 只�
 
 ACT-004-SPAR Host HELD 输入十键 Domain：`validateHeldWritePathInputV1` 只编译 PATH 九键 + `proposalRef`。`kind` 仅 `file|absent-leaf`。TREAD 九键 / HATCH 十键 / CLEAT 十一键对本刀非法。不是 HELD wrap，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。
 
-
+ACT-004-HOST file-write commands：`createTauriFileWritePort` 只暴露 `preparePatch`/`commitPatch`。未授 `prologue-host:file-write` → handler/touch=0。prepare：004-A 七键 → HOLD persist，目标 bytes 不变；只读 grant=`ROOT_GRANT_REQUIRED`；不 `assert_active`、不 SWAP。commit：同一 `file_commit_patch_v1` 内、第一次内容写之前按 CTR-ITEM-13-054 顺序 lookup。lease 缺/过期/撤销 → `SANDBOX_LEASE_*` 且 write=0。path stale/symlink/敏感前缀 → `PATH_*` 且 write=0。Policy/fence 失败 → `FILE_POLICY_DENIED`。Grant 无 Host 表 → `FILE_POLICY_DENIED`。secret-scan 无 Host 表 → `SECRET_SCAN_REQUIRED`。`checkpointRef` 无 `kind=checkpoint` ready 表 → `CHECKPOINT_REQUIRED`。禁止 001-K `assert_ready` 冒充 `checkpointRef`。禁止二次 `assert_active`。仅 lookup 全过才调用 `apply_held_text_atomically`；成功磁盘 bytes 全等 `stored_text`，`writeCount=1`。rename 前 crash 保持旧文件；rename 后回执丢失 → `classification=unknown`，不得自动再写。restart 清空 HOLD；旧 `proposalRef`=`PATCH_PROPOSAL_NOT_FOUND`。error/log 无绝对路径、text、secret。不得把 12-005 / 13-005 / 03-012 整页标 ready。不得开放 command Tool / live send。
 
 ACT-004-GATE same-command lease 读触点：`capture_with_lease` 先 `assert_active` 再 `capture_from_path`。lease 失败则读盘=0。不是 `005-E`（有真实读）。零写。不得 atomic replace。不得把 13-004 / 12-005 整页标 ready。
 
@@ -123,7 +123,7 @@ Array grammar有意移除旧Tauri的`input.length` property get，只从own `len
 
 ## Checkpoint and non-rollbackable rules
 
-Checkpoint create/ready/scope/fingerprint验证是file mutation dispatch前硬门；missing/stale/mismatch均无写。Atomic replace完成后checkpoint可用于后续rewind，但command/network/external process effects永不由checkpoint回滚。Command/script unknown属于不可回滚fact，由ITEM-10 reconcile。
+Checkpoint create/ready/scope/fingerprint验证是file mutation dispatch前硬门；missing/stale/mismatch均无写。本切片 Host 若尚无 `ExactRef<"checkpoint">` ready 生产者，commit 必须 `CHECKPOINT_REQUIRED` 且 write=0，不得把 001-K snapshot 或 SWAP 内部 capture id 写成该键已核实。Atomic replace完成后checkpoint可用于后续rewind，但command/network/external process effects永不由checkpoint回滚。Command/script unknown属于不可回滚fact，由ITEM-10 reconcile。rename 后 file-commit 回执丢失同属 unknown：不重放写。
 
 Command inspect/replay 只读 journal terminal fact：同一 operation 若 input 或 registry fingerprint 不同必须 conflict；`running|interrupted|unknown` 不能推导成功，也不能触发第二个 process。任何 Host/TS decoder 对 byte count、truncate、UTF-8 loss、timestamp、exit-code/status 或 operation identity 校验失败都返回 `COMMAND_PROTOCOL_INVALID`，不得把 malformed frame 投影成普通 command failure。
 

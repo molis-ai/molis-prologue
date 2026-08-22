@@ -1,0 +1,7 @@
+[[set]]
+identifier = "file-write"
+description = "Explicit file-write prepare/commit commands"
+permissions = [
+  "allow-file-prepare-patch-v1",
+  "allow-file-commit-patch-v1",
+]

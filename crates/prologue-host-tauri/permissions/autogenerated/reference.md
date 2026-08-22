@@ -205,6 +205,32 @@ Denies the dispatch_fence_revoke_v1 command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host:allow-file-commit-patch-v1`
+
+</td>
+<td>
+
+Enables the file_commit_patch_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-file-commit-patch-v1`
+
+</td>
+<td>
+
+Denies the file_commit_patch_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host:allow-file-find-v1`
 
 </td>
@@ -276,6 +302,32 @@ Enables the file_list_v1 command without any pre-configured scope.
 <td>
 
 Denies the file_list_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:allow-file-prepare-patch-v1`
+
+</td>
+<td>
+
+Enables the file_prepare_patch_v1 command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:deny-file-prepare-patch-v1`
+
+</td>
+<td>
+
+Denies the file_prepare_patch_v1 command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1147,6 +1199,19 @@ Explicit dispatch-fence issue/inspect/revoke commands
 <td>
 
 Explicit file-read list/find/grep/readText commands
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host:file-write`
+
+</td>
+<td>
+
+Explicit file-write prepare/commit commands
 
 </td>
 </tr>

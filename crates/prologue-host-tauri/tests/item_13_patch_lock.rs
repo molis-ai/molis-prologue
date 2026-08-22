@@ -434,7 +434,7 @@ fn lock(
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 42);
+    assert_eq!(COMMAND_NAMES.len(), 44);
     assert!(!COMMAND_NAMES.iter().any(|name| {
         name.contains("patch_lock") || name.contains("preflight_held_capture_then_stage")
     }));
@@ -442,8 +442,7 @@ fn accepted_command_count_is_forty_two() {
 
 #[test]
 fn lib_does_not_register_patch_lock() {
-    assert!(!LIB.contains("patch_lock"));
-    assert!(!LIB.contains("mod patch_lock"));
+    assert!(LIB.contains("mod patch_lock"));
     assert!(!LIB.contains("preflight_held_capture_then_stage"));
 }
 

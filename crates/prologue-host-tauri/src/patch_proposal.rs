@@ -61,6 +61,15 @@ enum TargetKind {
     AbsentLeaf,
 }
 
+impl TargetKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::AbsentLeaf => "absent-leaf",
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SizeClass {
     Empty,
@@ -293,6 +302,48 @@ impl PatchProposalState {
         }
         Ok(row.text.clone())
     }
+
+    pub(crate) fn binding(
+        &self,
+        authority: &PatchProposalAuthority,
+        proposal_id: &str,
+    ) -> Result<HeldProposalBinding, PatchProposalFault> {
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| PatchProposalFault::new("PATCH_UNAVAILABLE"))?;
+        let row = inner
+            .rows
+            .get(proposal_id)
+            .ok_or(PatchProposalFault::new("PATCH_PROPOSAL_NOT_FOUND"))?;
+        if row.authority != *authority {
+            return Err(PatchProposalFault::new("PATCH_AUTHORITY_INVALID"));
+        }
+        Ok(HeldProposalBinding {
+            root_id: row.binding.root_id.clone(),
+            root_revision: row.binding.root_revision,
+            path_id: row.binding.path_id.clone(),
+            path_revision: row.binding.path_revision,
+            kind: row.binding.target_kind.as_str(),
+            identity_fingerprint: row.binding.identity_fingerprint.clone(),
+            safe_relative_display: row.binding.safe_relative_display.clone(),
+            base_fingerprint: row.binding.base_fingerprint.clone(),
+            status: row.status.as_str(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HeldProposalBinding {
+    pub root_id: String,
+    pub root_revision: u32,
+    pub path_id: String,
+    pub path_revision: u32,
+    pub kind: &'static str,
+    pub identity_fingerprint: String,
+    pub safe_relative_display: String,
+    pub base_fingerprint: String,
+    pub status: &'static str,
 }
 
 struct ApplyFacts {

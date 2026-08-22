@@ -15,7 +15,7 @@ pub const WIRE_SCHEMA_VERSION: u8 = 1;
 
 /// The closed command set. The names are intentionally sorted by Unicode code
 /// unit (equivalent to byte order for this ASCII-only set).
-pub const COMMAND_NAMES: [&str; 42] = [
+pub const COMMAND_NAMES: [&str; 44] = [
     "atomic_commit_v1",
     "atomic_get_v1",
     "atomic_list_v1",
@@ -23,9 +23,11 @@ pub const COMMAND_NAMES: [&str; 42] = [
     "dispatch_fence_inspect_v1",
     "dispatch_fence_issue_v1",
     "dispatch_fence_revoke_v1",
+    "file_commit_patch_v1",
     "file_find_v1",
     "file_grep_v1",
     "file_list_v1",
+    "file_prepare_patch_v1",
     "file_read_text_v1",
     "handshake_v1",
     "host_sandbox_apply_v1",
@@ -60,7 +62,7 @@ pub const COMMAND_NAMES: [&str; 42] = [
     "secure_write_v1",
 ];
 
-pub const FULL_COMMAND_IDS: [&str; 42] = [
+pub const FULL_COMMAND_IDS: [&str; 44] = [
     "plugin:prologue-host|atomic_commit_v1",
     "plugin:prologue-host|atomic_get_v1",
     "plugin:prologue-host|atomic_list_v1",
@@ -68,9 +70,11 @@ pub const FULL_COMMAND_IDS: [&str; 42] = [
     "plugin:prologue-host|dispatch_fence_inspect_v1",
     "plugin:prologue-host|dispatch_fence_issue_v1",
     "plugin:prologue-host|dispatch_fence_revoke_v1",
+    "plugin:prologue-host|file_commit_patch_v1",
     "plugin:prologue-host|file_find_v1",
     "plugin:prologue-host|file_grep_v1",
     "plugin:prologue-host|file_list_v1",
+    "plugin:prologue-host|file_prepare_patch_v1",
     "plugin:prologue-host|file_read_text_v1",
     "plugin:prologue-host|handshake_v1",
     "plugin:prologue-host|host_sandbox_apply_v1",
@@ -124,7 +128,7 @@ pub const DEFAULT_COMMAND_NAMES: [&str; 16] = [
     "secure_write_v1",
 ];
 
-pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 13] = [
+pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 14] = [
     (
         "authorized-root@1",
         &[
@@ -153,6 +157,13 @@ pub const CAPABILITY_COMMANDS: [(&str, &[&str]); 13] = [
             "plugin:prologue-host|file_grep_v1",
             "plugin:prologue-host|file_list_v1",
             "plugin:prologue-host|file_read_text_v1",
+        ],
+    ),
+    (
+        "file-write@1",
+        &[
+            "plugin:prologue-host|file_commit_patch_v1",
+            "plugin:prologue-host|file_prepare_patch_v1",
         ],
     ),
     (

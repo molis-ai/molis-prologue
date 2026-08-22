@@ -332,8 +332,8 @@ fn assert_closed_snapshot(
 
 #[test]
 fn accepted_command_count_is_thirty_four() {
-    assert_eq!(COMMAND_NAMES.len(), 42);
-    assert_eq!(CAPABILITY_COMMANDS.len(), 13);
+    assert_eq!(COMMAND_NAMES.len(), 44);
+    assert_eq!(CAPABILITY_COMMANDS.len(), 14);
     assert!(COMMAND_NAMES.contains(&"model_network_cancel_v1"));
     assert!(COMMAND_NAMES.contains(&"model_network_execute_v1"));
     assert!(COMMAND_NAMES.contains(&"model_network_inspect_v1"));

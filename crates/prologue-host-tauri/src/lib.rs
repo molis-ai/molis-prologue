@@ -8,10 +8,25 @@ mod checkpoint;
 mod checkpoint_capture;
 mod clock;
 mod dispatch_fence;
+mod file_write;
 mod files;
 mod handshake;
 mod model_network;
 mod network_address;
+#[allow(dead_code)]
+mod patch_lease_capture;
+#[allow(dead_code)]
+mod patch_lock;
+#[allow(dead_code)]
+mod patch_preflight;
+#[allow(dead_code)]
+mod patch_proposal;
+#[allow(dead_code)]
+mod patch_scan;
+#[allow(dead_code)]
+mod patch_swap;
+#[allow(dead_code)]
+mod patch_write_path;
 mod permission_snapshot_relation;
 mod planted_resolver;
 mod policy_receipt;
@@ -19,6 +34,8 @@ mod root_guard;
 mod route_profile;
 mod sandbox;
 mod secure_content;
+#[allow(dead_code)]
+mod staged_patch;
 
 use std::{fs, sync::Mutex};
 
@@ -58,6 +75,7 @@ use self::{
     dispatch_fence::DispatchFenceState,
     handshake::HandshakeState,
     model_network::ModelNetworkState,
+    patch_proposal::PatchProposalState,
     policy_receipt::PolicyReceiptState,
     sandbox::SandboxLeaseState,
     secure_content::{
@@ -76,6 +94,7 @@ pub(crate) struct HostState {
     pub(crate) dispatch_fences: DispatchFenceState,
     pub(crate) sandbox: SandboxLeaseState,
     pub(crate) checkpoints: CheckpointSnapshotState,
+    pub(crate) proposals: PatchProposalState,
     pub(crate) model_network: ModelNetworkState,
     pub(crate) files: files::FileReadState,
 }
@@ -95,6 +114,7 @@ impl HostState {
             dispatch_fences: DispatchFenceState::new(),
             sandbox: SandboxLeaseState::new(),
             checkpoints: CheckpointSnapshotState::new(),
+            proposals: PatchProposalState::new(),
             model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
         })
@@ -113,6 +133,7 @@ impl HostState {
             dispatch_fences: DispatchFenceState::new(),
             sandbox: SandboxLeaseState::new(),
             checkpoints: CheckpointSnapshotState::new(),
+            proposals: PatchProposalState::new(),
             model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
         })
@@ -208,6 +229,8 @@ where
             file_find_v1,
             file_grep_v1,
             file_read_text_v1,
+            file_prepare_patch_v1,
+            file_commit_patch_v1,
             dispatch_fence_inspect_v1,
             dispatch_fence_issue_v1,
             dispatch_fence_revoke_v1,
@@ -310,6 +333,18 @@ pub(crate) fn test_checkpoint_row_count<R: tauri::Runtime>(app: &tauri::AppHandl
 #[allow(dead_code)]
 pub(crate) fn test_restart_checkpoints<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     app.state::<HostState>().checkpoints.restart();
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_proposal_row_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> usize {
+    app.state::<HostState>().proposals.row_count()
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_restart_proposals<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    app.state::<HostState>().proposals.restart();
 }
 
 #[cfg(test)]
@@ -729,6 +764,32 @@ fn file_read_text_v1<R: tauri::Runtime>(
 }
 
 #[tauri::command]
+fn file_prepare_patch_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        file_write::handle(&state, webview.label(), &payload, "prepare"),
+    )
+}
+
+#[tauri::command]
+fn file_commit_patch_v1<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, HostState>,
+    schema_version: u8,
+    payload: Value,
+) -> Value {
+    command(
+        schema_version,
+        file_write::handle(&state, webview.label(), &payload, "commit"),
+    )
+}
+
+#[tauri::command]
 fn dispatch_fence_inspect_v1<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, HostState>,
@@ -924,7 +985,10 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         "POLICY_RECEIPT_UNAVAILABLE" | "POLICY_RECEIPT_PROTOCOL_INVALID" => {
             ("after_restart", "reopen_runtime")
         }
-        "FENCE_INPUT_INVALID" | "FENCE_NOT_FOUND" | "FENCE_REVOKED" | "FENCE_MISMATCH"
+        "FENCE_INPUT_INVALID"
+        | "FENCE_NOT_FOUND"
+        | "FENCE_REVOKED"
+        | "FENCE_MISMATCH"
         | "FENCE_IDEMPOTENCY_CONFLICT" => ("never", "fix_input"),
         "FENCE_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
         "FENCE_UNAVAILABLE" | "FENCE_PROTOCOL_INVALID" => ("after_restart", "reopen_runtime"),
@@ -945,10 +1009,21 @@ fn policy(code: &str) -> (&'static str, &'static str) {
         "MODEL_NETWORK_UNAVAILABLE" => ("after_restart", "reopen_runtime"),
         "MODEL_NETWORK_SEND_CLOSED" => ("never", "fix_input"),
         "FILE_INPUT_INVALID" | "FILE_CURSOR_INVALID" => ("never", "fix_input"),
-        "FILE_POLICY_DENIED" | "FILE_TOO_LARGE" | "PATH_OUTSIDE_ROOT" | "PATH_UNSUPPORTED_TYPE" => {
-            ("never", "none")
-        }
-        "PATH_STALE" => ("same_input", "resume"),
+        "FILE_POLICY_DENIED"
+        | "FILE_TOO_LARGE"
+        | "PATH_OUTSIDE_ROOT"
+        | "PATH_UNSUPPORTED_TYPE"
+        | "PATCH_PROPOSAL_REVOKED"
+        | "CHECKPOINT_REQUIRED"
+        | "SECRET_SCAN_REQUIRED" => ("never", "none"),
+        "PATH_STALE" | "PATCH_CONFLICT" => ("same_input", "resume"),
+        "PATCH_INVALID"
+        | "PATCH_PROPOSAL_NOT_FOUND"
+        | "PATCH_IDEMPOTENCY_CONFLICT"
+        | "PATCH_PROTOCOL_INVALID"
+        | "PATCH_ASSERT_MISMATCH" => ("never", "fix_input"),
+        "PATCH_UNAVAILABLE" => ("after_restart", "reopen_runtime"),
+        "PATCH_AUTHORITY_INVALID" => ("never", "reopen_runtime"),
         _ => ("after_restart", "reopen_runtime"),
     }
 }
@@ -1050,8 +1125,7 @@ fn handle_sandbox(
         .sample()
         .map(|reading| reading.monotonic_ms)
         .map_err(|_| sandbox::SandboxFault::new("CLOCK_UNSAFE"));
-    sandbox::handle(&state.sandbox, transport_id, payload, operation, now_ms)
-        .map_err(sandbox_fault)
+    sandbox::handle(&state.sandbox, transport_id, payload, operation, now_ms).map_err(sandbox_fault)
 }
 
 fn handle_dispatch_fence(

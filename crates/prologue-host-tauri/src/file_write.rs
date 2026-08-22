@@ -1,0 +1,711 @@
+//! Host file-write prepare/commit commands. Prepare persists HOLD with
+//! write=0. Commit fail-closed lookups 7–9, then SWAP.
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use getrandom::fill;
+use prologue_host_contract::sha256_digest;
+use serde_json::{Map, Value, json};
+
+use super::{
+    HostState, WireFault,
+    authorized_root::{GrantSnapshot, RootAuthority},
+    checkpoint::CheckpointAuthority,
+    dispatch_fence::FenceAuthority,
+    patch_proposal::{HeldProposalBinding, PatchProposalAuthority},
+    patch_swap::apply_held_text_atomically,
+    policy_receipt::ReceiptCapability,
+    root_guard::{
+        CallbackGrantSnapshot, HostPrivateGrant, PathAssertMode, RootCapability, RootPurpose,
+        assert_path,
+    },
+    sandbox::SandboxAuthority,
+};
+
+const PREPARE_KEYS: [&str; 7] = [
+    "schemaVersion",
+    "rootRef",
+    "targetRef",
+    "baseFingerprint",
+    "patch",
+    "operationRef",
+    "idempotencyKey",
+];
+const COMMIT_KEYS: [&str; 11] = [
+    "schemaVersion",
+    "proposalRef",
+    "expectedProposalRevision",
+    "expectedTargetFingerprint",
+    "effectRef",
+    "authorizationGrantRef",
+    "policyReceiptRef",
+    "sandboxLeaseRef",
+    "dispatchFenceRef",
+    "checkpointRef",
+    "secretScanDecisionRef",
+];
+const SNAPSHOT_KEYS: [&str; 9] = [
+    "schemaVersion",
+    "snapshotVersion",
+    "ref",
+    "rootRef",
+    "operationRef",
+    "baseFingerprint",
+    "textHash",
+    "textLength",
+    "status",
+];
+const POLICY_TARGET_PREFIX: &str = "prologue-policy-target-v1\0";
+const FENCE_PREIMAGE_PREFIX: &str = "prologue-file-commit-v1";
+const MAX_REVISION: u64 = 2147483647;
+const MAX_SEGMENTS: usize = 256;
+const MAX_SEGMENT_BYTES: usize = 255;
+const MAX_SEGMENT_TOTAL_BYTES: usize = 4096;
+const PROPOSAL_PREFIX: &str = "proposal:";
+const DIGEST_PREFIX: &str = "sha256:";
+
+struct FileWriteFault {
+    code: &'static str,
+    current_revision: Option<u32>,
+}
+
+impl FileWriteFault {
+    const fn new(code: &'static str) -> Self {
+        Self {
+            code,
+            current_revision: None,
+        }
+    }
+
+    fn revision(current_revision: u32) -> Self {
+        Self {
+            code: "ROOT_REVISION_CONFLICT",
+            current_revision: Some(current_revision),
+        }
+    }
+}
+
+struct CommitFacts {
+    proposal_id: String,
+    proposal_revision: u32,
+    expected_target_fingerprint: String,
+    effect_id: String,
+    effect_revision: u32,
+    grant_id: String,
+    grant_revision: u32,
+    receipt_id: String,
+    lease_id: String,
+    fence_id: String,
+    checkpoint_id: String,
+    checkpoint_revision: u32,
+    secret_id: String,
+    secret_revision: u32,
+}
+
+pub(crate) fn handle(
+    state: &HostState,
+    transport_id: &str,
+    payload: &Value,
+    operation: &'static str,
+) -> Result<Value, WireFault> {
+    match operation {
+        "prepare" => prepare(state, transport_id, payload).map_err(to_wire),
+        "commit" => commit(state, transport_id, payload).map_err(to_wire),
+        _ => Err(to_wire(FileWriteFault::new("PATCH_PROTOCOL_INVALID"))),
+    }
+}
+
+fn prepare(
+    state: &HostState,
+    transport_id: &str,
+    payload: &Value,
+) -> Result<Value, FileWriteFault> {
+    let body = exact(payload, &PREPARE_KEYS)?;
+    if body.get("schemaVersion") != Some(&Value::from(1)) {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    let (root_id, root_revision) = decode_shape_ref(body.get("rootRef"), "authorized-root")?;
+    let proposal_authority = proposal_authority(state, transport_id)?;
+    let root_authority = state
+        .roots
+        .authority_for_transport(transport_id)
+        .map_err(root_to_write)?;
+    let grant = host_grant(
+        state
+            .roots
+            .current_grant(&root_authority, &root_id)
+            .map_err(root_to_write)?,
+    );
+    verify_grant(&grant, root_revision, RootCapability::Write)?;
+    let snapshot = state
+        .proposals
+        .apply(&proposal_authority, payload)
+        .map_err(proposal_to_write)?;
+    assert_prepare_snapshot(&snapshot)?;
+    Ok(snapshot)
+}
+
+fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Value, FileWriteFault> {
+    let facts = decode_commit(payload)?;
+    let root_authority = state
+        .roots
+        .authority_for_transport(transport_id)
+        .map_err(root_to_write)?;
+    let proposal_authority = proposal_authority(state, transport_id)?;
+    let lease_authority = sandbox_authority(state, transport_id)?;
+    let receipt_authority = state
+        .policy_receipts
+        .authority_for(transport_id)
+        .map_err(|_| FileWriteFault::new("FILE_POLICY_DENIED"))?;
+    let fence_authority = fence_authority(state, transport_id)?;
+    let checkpoint_authority = checkpoint_authority(state, transport_id)?;
+    let now_ms = state
+        .clock
+        .sample()
+        .map_err(|_| FileWriteFault::new("CLOCK_UNSAFE"))?
+        .monotonic_ms;
+
+    let inspect = state
+        .proposals
+        .inspect(
+            &proposal_authority,
+            &json!({
+                "schemaVersion": 1,
+                "ref": {
+                    "kind": "patch-proposal",
+                    "id": facts.proposal_id,
+                    "revision": facts.proposal_revision
+                }
+            }),
+        )
+        .map_err(proposal_to_write)?;
+    let status = inspect
+        .get("status")
+        .and_then(Value::as_str)
+        .ok_or(FileWriteFault::new("PATCH_PROTOCOL_INVALID"))?;
+    if status != "held" {
+        return Err(FileWriteFault::new("PATCH_PROPOSAL_REVOKED"));
+    }
+    let live_revision = inspect
+        .pointer("/ref/revision")
+        .and_then(Value::as_u64)
+        .ok_or(FileWriteFault::new("PATCH_PROTOCOL_INVALID"))?;
+    if live_revision != u64::from(facts.proposal_revision) {
+        return Err(FileWriteFault::new("PATCH_CONFLICT"));
+    }
+    let held = state
+        .proposals
+        .binding(&proposal_authority, &facts.proposal_id)
+        .map_err(proposal_to_write)?;
+    if held.identity_fingerprint != facts.expected_target_fingerprint {
+        return Err(FileWriteFault::new("PATCH_CONFLICT"));
+    }
+    let relative_segments = split_display(&held.safe_relative_display)?;
+    let grant = host_grant(
+        state
+            .roots
+            .current_grant(&root_authority, &held.root_id)
+            .map_err(root_to_write)?,
+    );
+    verify_grant(&grant, held.root_revision, RootCapability::Write)?;
+
+    let lease = state
+        .sandbox
+        .inspect(
+            &lease_authority,
+            &json!({
+                "schemaVersion": 1,
+                "ref": {
+                    "kind": "sandbox-lease",
+                    "id": facts.lease_id,
+                    "revision": 1
+                }
+            }),
+            now_ms,
+        )
+        .map_err(sandbox_to_write)?;
+    let lease_status = lease
+        .get("status")
+        .and_then(Value::as_str)
+        .ok_or(FileWriteFault::new("SANDBOX_PROTOCOL_INVALID"))?;
+    match lease_status {
+        "expired" => return Err(FileWriteFault::new("SANDBOX_LEASE_EXPIRED")),
+        "revoked" => return Err(FileWriteFault::new("SANDBOX_LEASE_REVOKED")),
+        "active" => {}
+        _ => return Err(FileWriteFault::new("SANDBOX_PROTOCOL_INVALID")),
+    }
+    let lease_root_id = lease
+        .pointer("/rootRef/id")
+        .and_then(Value::as_str)
+        .ok_or(FileWriteFault::new("SANDBOX_PROTOCOL_INVALID"))?;
+    let lease_root_revision = lease
+        .pointer("/rootRef/revision")
+        .and_then(Value::as_u64)
+        .ok_or(FileWriteFault::new("SANDBOX_PROTOCOL_INVALID"))?;
+    if lease_root_id != held.root_id || lease_root_revision != u64::from(held.root_revision) {
+        return Err(FileWriteFault::new("SANDBOX_ASSERT_MISMATCH"));
+    }
+    let mode = lease
+        .get("mode")
+        .and_then(Value::as_str)
+        .ok_or(FileWriteFault::new("SANDBOX_PROTOCOL_INVALID"))?
+        .to_owned();
+    let digest = lease
+        .get("expectedCapabilityDigest")
+        .and_then(Value::as_str)
+        .ok_or(FileWriteFault::new("SANDBOX_PROTOCOL_INVALID"))?
+        .to_owned();
+
+    let path_fingerprint =
+        policy_target_fingerprint(&held.root_id, held.root_revision, &relative_segments)?;
+    let live = live_provider(state, &root_authority, &held.root_id);
+    assert_path(
+        Some(&grant),
+        grant.revision,
+        RootCapability::Write,
+        &relative_segments,
+        &path_fingerprint,
+        PathAssertMode::Existing,
+        &live,
+    )
+    .map_err(path_to_write)?;
+
+    state
+        .policy_receipts
+        .assert_active(
+            &receipt_authority,
+            &facts.receipt_id,
+            &ReceiptCapability {
+                kind: "path".to_owned(),
+                operation: "write".to_owned(),
+            },
+            &held.identity_fingerprint,
+            now_ms,
+        )
+        .map_err(|_| FileWriteFault::new("FILE_POLICY_DENIED"))?;
+
+    let fence_input_hash = fence_input_hash(
+        &facts.proposal_id,
+        facts.proposal_revision,
+        &facts.expected_target_fingerprint,
+    );
+    state
+        .dispatch_fences
+        .assert_active(
+            &fence_authority,
+            &facts.fence_id,
+            &facts.effect_id,
+            facts.effect_revision,
+            &fence_input_hash,
+        )
+        .map_err(|_| FileWriteFault::new("FILE_POLICY_DENIED"))?;
+
+    lookup_authorization_grant(&facts.grant_id, facts.grant_revision)?;
+    lookup_secret_scan_allow(&facts.secret_id, facts.secret_revision)?;
+    lookup_checkpoint_ready(&facts.checkpoint_id, facts.checkpoint_revision)?;
+    let written = apply_held_text_atomically(
+        &state.proposals,
+        &state.sandbox,
+        &state.checkpoints,
+        &proposal_authority,
+        &lease_authority,
+        &checkpoint_authority,
+        &grant,
+        now_ms,
+        &swap_payload(
+            &held,
+            &relative_segments,
+            &path_fingerprint,
+            &facts,
+            &mode,
+            &digest,
+        )?,
+    )
+    .map_err(|error| FileWriteFault::new(error.code))?;
+    Ok(commit_receipt(&written)?)
+}
+
+fn lookup_authorization_grant(_grant_id: &str, _revision: u32) -> Result<(), FileWriteFault> {
+    Err(FileWriteFault::new("FILE_POLICY_DENIED"))
+}
+
+fn lookup_secret_scan_allow(_decision_id: &str, _revision: u32) -> Result<(), FileWriteFault> {
+    Err(FileWriteFault::new("SECRET_SCAN_REQUIRED"))
+}
+
+fn lookup_checkpoint_ready(_checkpoint_id: &str, _revision: u32) -> Result<(), FileWriteFault> {
+    Err(FileWriteFault::new("CHECKPOINT_REQUIRED"))
+}
+
+fn swap_payload(
+    held: &HeldProposalBinding,
+    relative_segments: &[String],
+    path_fingerprint: &str,
+    facts: &CommitFacts,
+    mode: &str,
+    digest: &str,
+) -> Result<Value, FileWriteFault> {
+    let capture_id = mint_capture_id(&facts.checkpoint_id)?;
+    let scan_key = format!("scan:{}", facts.proposal_id);
+    let write_key = format!("write:{}", facts.proposal_id);
+    if scan_key == write_key {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    Ok(json!({
+        "schemaVersion": 1,
+        "checkpointId": capture_id,
+        "rootRef": {
+            "kind": "authorized-root",
+            "id": held.root_id,
+            "revision": held.root_revision
+        },
+        "pathRef": {
+            "kind": "opaque-path",
+            "id": held.path_id,
+            "revision": held.path_revision
+        },
+        "relativeSegments": relative_segments,
+        "targetFingerprint": path_fingerprint,
+        "idempotencyKey": scan_key,
+        "leaseRef": {
+            "kind": "sandbox-lease",
+            "id": facts.lease_id,
+            "revision": 1
+        },
+        "mode": mode,
+        "expectedCapabilityDigest": digest,
+        "proposalRef": {
+            "kind": "patch-proposal",
+            "id": facts.proposal_id,
+            "revision": facts.proposal_revision
+        },
+        "writeIdempotencyKey": write_key
+    }))
+}
+
+fn commit_receipt(written: &Value) -> Result<Value, FileWriteFault> {
+    let proposal_ref = written
+        .get("proposalRef")
+        .cloned()
+        .ok_or(FileWriteFault::new("PATCH_UNAVAILABLE"))?;
+    let snapshot_ref = written
+        .get("snapshotRef")
+        .cloned()
+        .ok_or(FileWriteFault::new("PATCH_UNAVAILABLE"))?;
+    Ok(json!({
+        "schemaVersion": 1,
+        "classification": "succeeded",
+        "proposalRef": proposal_ref,
+        "snapshotRef": snapshot_ref,
+        "writeCount": 1
+    }))
+}
+
+fn mint_capture_id(caller_checkpoint_id: &str) -> Result<String, FileWriteFault> {
+    for _ in 0..8 {
+        let mut bytes = [0u8; 32];
+        fill(&mut bytes).map_err(|_| FileWriteFault::new("PATCH_UNAVAILABLE"))?;
+        let candidate = format!("checkpoint:{}", URL_SAFE_NO_PAD.encode(bytes));
+        if candidate != caller_checkpoint_id {
+            return Ok(candidate);
+        }
+    }
+    Err(FileWriteFault::new("PATCH_UNAVAILABLE"))
+}
+
+fn fence_input_hash(proposal_id: &str, revision: u32, fingerprint: &str) -> String {
+    sha256_digest(
+        format!("{FENCE_PREIMAGE_PREFIX}\0{proposal_id}\0{revision}\0{fingerprint}").as_bytes(),
+    )
+}
+
+fn proposal_authority(
+    state: &HostState,
+    transport_id: &str,
+) -> Result<PatchProposalAuthority, FileWriteFault> {
+    let sandbox = sandbox_authority(state, transport_id)?;
+    Ok(PatchProposalAuthority {
+        owner_digest: sandbox.owner_digest,
+        runtime_instance: sandbox.runtime_instance,
+        host_instance_epoch: sandbox.host_instance_epoch,
+    })
+}
+
+fn sandbox_authority(
+    state: &HostState,
+    transport_id: &str,
+) -> Result<SandboxAuthority, FileWriteFault> {
+    state
+        .sandbox
+        .authority_for(transport_id)
+        .map_err(sandbox_to_write)
+}
+
+fn fence_authority(
+    state: &HostState,
+    transport_id: &str,
+) -> Result<FenceAuthority, FileWriteFault> {
+    state
+        .dispatch_fences
+        .authority_for(transport_id)
+        .map_err(|_| FileWriteFault::new("FILE_POLICY_DENIED"))
+}
+
+fn checkpoint_authority(
+    state: &HostState,
+    transport_id: &str,
+) -> Result<CheckpointAuthority, FileWriteFault> {
+    state
+        .checkpoints
+        .authority_for(transport_id)
+        .map_err(|_| FileWriteFault::new("CHECKPOINT_REQUIRED"))
+}
+
+fn verify_grant(
+    grant: &HostPrivateGrant,
+    expected_revision: u32,
+    required: RootCapability,
+) -> Result<(), FileWriteFault> {
+    if grant.revoked {
+        return Err(FileWriteFault::new("ROOT_GRANT_REVOKED"));
+    }
+    if grant.revision != expected_revision {
+        return Err(FileWriteFault::revision(grant.revision));
+    }
+    if !grant.capabilities.contains(&required) {
+        return Err(FileWriteFault::new("ROOT_GRANT_REQUIRED"));
+    }
+    Ok(())
+}
+
+fn host_grant(snapshot: GrantSnapshot) -> HostPrivateGrant {
+    let purpose = if snapshot.capabilities.iter().any(|value| value == "write") {
+        RootPurpose::AgentWorkspace
+    } else {
+        RootPurpose::ReadContext
+    };
+    HostPrivateGrant {
+        id: snapshot.id,
+        revision: snapshot.revision,
+        purpose,
+        capabilities: snapshot
+            .capabilities
+            .iter()
+            .filter_map(|value| match value.as_str() {
+                "read" => Some(RootCapability::Read),
+                "write" => Some(RootCapability::Write),
+                "execute" => Some(RootCapability::Execute),
+                _ => None,
+            })
+            .collect(),
+        canonical_root: snapshot.canonical_root,
+        revoked: snapshot.revoked,
+    }
+}
+
+fn live_provider<'a>(
+    state: &'a HostState,
+    authority: &'a RootAuthority,
+    root_id: &'a str,
+) -> CallbackGrantSnapshot<impl Fn() -> Option<HostPrivateGrant> + 'a> {
+    CallbackGrantSnapshot::new(move || {
+        state
+            .roots
+            .current_grant(authority, root_id)
+            .ok()
+            .map(host_grant)
+    })
+}
+
+fn decode_commit(payload: &Value) -> Result<CommitFacts, FileWriteFault> {
+    let body = exact(payload, &COMMIT_KEYS)?;
+    if body.get("schemaVersion") != Some(&Value::from(1)) {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    let (proposal_id, proposal_revision) =
+        decode_shape_ref(body.get("proposalRef"), "patch-proposal")?;
+    if !proposal_id.starts_with(PROPOSAL_PREFIX) || proposal_revision != 1 {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    let expected_revision = decode_revision(body.get("expectedProposalRevision"))?;
+    if expected_revision != proposal_revision {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    let expected_target_fingerprint = owner_part(body.get("expectedTargetFingerprint"))?;
+    if !is_digest(expected_target_fingerprint) {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    let (effect_id, effect_revision) = decode_shape_ref(body.get("effectRef"), "effect")?;
+    let (grant_id, grant_revision) =
+        decode_shape_ref(body.get("authorizationGrantRef"), "authorization-grant")?;
+    let (receipt_id, _) = decode_shape_ref(body.get("policyReceiptRef"), "policy-receipt")?;
+    let (lease_id, _) = decode_shape_ref(body.get("sandboxLeaseRef"), "sandbox-lease")?;
+    let (fence_id, _) = decode_shape_ref(body.get("dispatchFenceRef"), "dispatch-fence")?;
+    let (checkpoint_id, checkpoint_revision) =
+        decode_shape_ref(body.get("checkpointRef"), "checkpoint")?;
+    let (secret_id, secret_revision) =
+        decode_shape_ref(body.get("secretScanDecisionRef"), "secret-scan-decision")?;
+    Ok(CommitFacts {
+        proposal_id,
+        proposal_revision,
+        expected_target_fingerprint: expected_target_fingerprint.to_owned(),
+        effect_id,
+        effect_revision,
+        grant_id,
+        grant_revision,
+        receipt_id,
+        lease_id,
+        fence_id,
+        checkpoint_id,
+        checkpoint_revision,
+        secret_id,
+        secret_revision,
+    })
+}
+
+fn assert_prepare_snapshot(value: &Value) -> Result<(), FileWriteFault> {
+    let object = exact(value, &SNAPSHOT_KEYS)?;
+    if object.get("schemaVersion") != Some(&Value::from(1))
+        || object.get("snapshotVersion") != Some(&Value::String("patch-proposal-v1".to_owned()))
+        || object.get("text").is_some()
+        || object.get("patch").is_some()
+    {
+        return Err(FileWriteFault::new("PATCH_PROTOCOL_INVALID"));
+    }
+    Ok(())
+}
+
+fn split_display(display: &str) -> Result<Vec<String>, FileWriteFault> {
+    if display.is_empty() || display.starts_with('/') || display.ends_with('/') {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    let mut segments = Vec::new();
+    let mut total = 0usize;
+    for part in display.split('/') {
+        if part.is_empty()
+            || part == "."
+            || part == ".."
+            || part.as_bytes().len() > MAX_SEGMENT_BYTES
+            || part.contains('\0')
+        {
+            return Err(FileWriteFault::new("PATCH_INVALID"));
+        }
+        total = total
+            .checked_add(part.len())
+            .ok_or(FileWriteFault::new("PATCH_INVALID"))?;
+        if total > MAX_SEGMENT_TOTAL_BYTES {
+            return Err(FileWriteFault::new("PATCH_INVALID"));
+        }
+        segments.push(part.to_owned());
+    }
+    if !(1..=MAX_SEGMENTS).contains(&segments.len()) {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    Ok(segments)
+}
+
+fn policy_target_fingerprint(
+    root_id: &str,
+    revision: u32,
+    segments: &[String],
+) -> Result<String, FileWriteFault> {
+    let id_json =
+        serde_json::to_string(root_id).map_err(|_| FileWriteFault::new("PATCH_INVALID"))?;
+    let segments_json =
+        serde_json::to_string(segments).map_err(|_| FileWriteFault::new("PATCH_INVALID"))?;
+    let json = format!(
+        "{{\"kind\":\"path\",\"rootRef\":{{\"kind\":\"authorized-root\",\"id\":{id_json},\"revision\":{revision}}},\"relativeSegments\":{segments_json}}}"
+    );
+    let mut preimage = Vec::with_capacity(POLICY_TARGET_PREFIX.len() + json.len());
+    preimage.extend_from_slice(POLICY_TARGET_PREFIX.as_bytes());
+    preimage.extend_from_slice(json.as_bytes());
+    Ok(sha256_digest(&preimage))
+}
+
+fn exact<'a>(value: &'a Value, keys: &[&str]) -> Result<&'a Map<String, Value>, FileWriteFault> {
+    let object = value
+        .as_object()
+        .ok_or(FileWriteFault::new("PATCH_INVALID"))?;
+    if object.len() != keys.len()
+        || keys.iter().any(|key| !object.contains_key(*key))
+        || object.keys().any(|key| !keys.contains(&key.as_str()))
+    {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    Ok(object)
+}
+
+fn owner_part<'a>(value: Option<&'a Value>) -> Result<&'a str, FileWriteFault> {
+    let text = value
+        .and_then(Value::as_str)
+        .ok_or(FileWriteFault::new("PATCH_INVALID"))?;
+    if text.contains('\0') || text.is_empty() || text.len() > 256 {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    Ok(text)
+}
+
+fn is_digest(value: &str) -> bool {
+    value.len() == 71
+        && value.starts_with(DIGEST_PREFIX)
+        && value[DIGEST_PREFIX.len()..]
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+fn decode_u64(value: Option<&Value>) -> Result<u64, FileWriteFault> {
+    let value = value.ok_or(FileWriteFault::new("PATCH_INVALID"))?;
+    if value.to_string() == "-0" {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    value.as_u64().ok_or(FileWriteFault::new("PATCH_INVALID"))
+}
+
+fn decode_revision(value: Option<&Value>) -> Result<u32, FileWriteFault> {
+    let revision = decode_u64(value)?;
+    if revision < 1 || revision > MAX_REVISION {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    Ok(revision as u32)
+}
+
+fn decode_shape_ref(value: Option<&Value>, kind: &str) -> Result<(String, u32), FileWriteFault> {
+    let object = exact(
+        value.ok_or(FileWriteFault::new("PATCH_INVALID"))?,
+        &["kind", "id", "revision"],
+    )?;
+    if owner_part(object.get("kind"))? != kind {
+        return Err(FileWriteFault::new("PATCH_INVALID"));
+    }
+    let id = owner_part(object.get("id"))?;
+    let revision = decode_revision(object.get("revision"))?;
+    Ok((id.to_owned(), revision))
+}
+
+fn to_wire(fault: FileWriteFault) -> WireFault {
+    WireFault {
+        code: fault.code,
+        current_revision: fault.current_revision,
+    }
+}
+
+fn root_to_write(fault: super::authorized_root::RootFault) -> FileWriteFault {
+    FileWriteFault {
+        code: fault.code,
+        current_revision: fault.current_revision,
+    }
+}
+
+fn proposal_to_write(fault: super::patch_proposal::PatchProposalFault) -> FileWriteFault {
+    FileWriteFault::new(fault.code)
+}
+
+fn sandbox_to_write(fault: super::sandbox::SandboxFault) -> FileWriteFault {
+    FileWriteFault::new(fault.code)
+}
+
+fn path_to_write(error: super::root_guard::PathGuardError) -> FileWriteFault {
+    FileWriteFault {
+        code: error.code,
+        current_revision: error.actual_revision,
+    }
+}

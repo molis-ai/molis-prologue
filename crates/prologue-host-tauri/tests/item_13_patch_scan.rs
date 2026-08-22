@@ -424,7 +424,7 @@ fn scan(
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 42);
+    assert_eq!(COMMAND_NAMES.len(), 44);
     assert!(!COMMAND_NAMES
         .iter()
         .any(|name| { name.contains("patch_scan") || name.contains("preflight_held_capture") }));
@@ -432,8 +432,7 @@ fn accepted_command_count_is_forty_two() {
 
 #[test]
 fn lib_does_not_register_patch_scan() {
-    assert!(!LIB.contains("patch_scan"));
-    assert!(!LIB.contains("mod patch_scan"));
+    assert!(LIB.contains("mod patch_scan"));
     assert!(!LIB.contains("preflight_held_capture"));
 }
 

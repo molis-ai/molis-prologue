@@ -265,7 +265,7 @@ fn stage(
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 42);
+    assert_eq!(COMMAND_NAMES.len(), 44);
     assert!(!COMMAND_NAMES
         .iter()
         .any(|name| { name.contains("staged_patch") || name.contains("stage_proposal") }));
@@ -273,8 +273,7 @@ fn accepted_command_count_is_forty_two() {
 
 #[test]
 fn lib_does_not_register_staged_patch() {
-    assert!(!LIB.contains("staged_patch"));
-    assert!(!LIB.contains("mod staged_patch"));
+    assert!(LIB.contains("mod staged_patch"));
     assert!(!LIB.contains("stage_proposal"));
 }
 

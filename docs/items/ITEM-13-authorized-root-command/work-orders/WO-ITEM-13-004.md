@@ -1,90 +1,184 @@
-# WO-ITEM-13-004 技术任务书
+# WO-ITEM-13-004 — Host file-write prepare/commit
 
-> 本文件是 ACT-ITEM-13-004 的唯一父页，但整页逐任务设计尚未完成，不能用于开发。**不得把本页标 ready。** 独立切片 [`WO-ITEM-13-004-A`](./WO-ITEM-13-004-A.md) 只关闭 prepare 信封 Domain 半边。独立切片 [`WO-ITEM-13-004-B`](./WO-ITEM-13-004-B.md) 只关闭 commit 信封 Domain 半边。
+> 本文件是 ACT-ITEM-13-004 的唯一父页与本切片开工入口。交付 02-027 已冻的两 typed Host command：prepare 零写 persist，commit 在同一 native command 内 fail-closed lookup 后走已验收 SWAP。**不得**再拆 `004-*` 字母微 WO。历史 Domain / crate-internal 半边保持 accepted。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-004` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
-
-## 当前结论
-
-**不可开始开发整页。** 完整 ACT-004 是 checkpointed、secret-scanned 的 prepare/commit + mutation queue + atomic replace。12-005 lease 产品、16-001 Host checkpoint、24-009 写闸 receipt、10-003 整页、13-005 queue 与 ITEM-02 file-write topology 仍开；12+13 未通过前禁止真实 touch / 开放写或 command Tool。
-
-独立切片 [`WO-ITEM-13-004-A`](./WO-ITEM-13-004-A.md) 已验收 **不依赖 lease** 的 prepare Domain 信封：闭集七键 + `replace-text-v1` + shape-only `OpaquePathRef`。它不实现 Host prepare、不 persist proposal、不 touch。
-
-独立切片 [`WO-ITEM-13-004-B`](./WO-ITEM-13-004-B.md) 已实现 **不依赖 lease** 的 commit Domain 信封：闭集十一键 + shape-only 八枚 ExactRef。它不实现 Host commit、不 persist proposal、不 lookup lease、不 touch。独立切片 [`WO-ITEM-13-004-HOLD`](./WO-ITEM-13-004-HOLD.md) 已验收 leftover **Host-private PatchProposal 表** 半边（004-A 七键 persist，零写，无 touch，不是 `004-C`）。独立切片 [`WO-ITEM-13-004-GATE`](./WO-ITEM-13-004-GATE.md) 已验收 leftover **same-command lease `assert_active` + CAPTURE 读触点** 半边（零写，不是 `005-E`）。独立切片 [`WO-ITEM-13-004-STAGE`](./WO-ITEM-13-004-STAGE.md) 已验收 leftover **next-content identity bind** 半边（inspect HOLD × inspect 001-K）。独立切片 [`WO-ITEM-13-004-RESULT`](./WO-ITEM-13-004-RESULT.md) 已验收 leftover **replace-text-v1 内存注入下一份 001-K** 半边（零盘写）。独立切片 [`WO-ITEM-13-004-PATH`](./WO-ITEM-13-004-PATH.md) 已验收 leftover **same-command Write `assert_path`** 半边（零内容写，不是 atomic replace）。独立切片 [`WO-ITEM-13-004-PAIR`](./WO-ITEM-13-004-PAIR.md) 已验收 leftover **Write 路径后再 CAPTURE** 半边。独立切片 [`WO-ITEM-13-004-HELD`](./WO-ITEM-13-004-HELD.md) 已验收 leftover **held proposal 再 PATH** 半边。独立切片 [`WO-ITEM-13-004-SCAN`](./WO-ITEM-13-004-SCAN.md) 已验收 leftover **held 后再 PAIR capture** 半边。独立切片 [`WO-ITEM-13-004-LOCK`](./WO-ITEM-13-004-LOCK.md) 已验收 leftover **capture 后再 STAGE CAS** 半边。独立切片 [`WO-ITEM-13-004-NEXT`](./WO-ITEM-13-004-NEXT.md) 已验收 leftover **capture 后再 RESULT 注入** 半边。独立切片 [`WO-ITEM-13-004-NOTE`](./WO-ITEM-13-004-NOTE.md) 已验收 leftover **HOLD inspect 九键 Domain** 半边（无 text，不是 `004-C`）。独立切片 [`WO-ITEM-13-004-GRIP`](./WO-ITEM-13-004-GRIP.md) 已验收 leftover **Host `assert_held` 四键 Domain** 半边（`status` 仅 `held`，不是 NOTE wrap）。独立切片 [`WO-ITEM-13-004-WALK`](./WO-ITEM-13-004-WALK.md) 已验收 leftover **PATH 成功五键 Domain** 半边（`status` 仅 `asserted`，不是 PATH wrap）。独立切片 [`WO-ITEM-13-004-SWAP`](./WO-ITEM-13-004-SWAP.md) 已验收 leftover **Host-internal LOCK 后再 atomic replace** 半边（有内容写，无 command，不是 `FilePort.commitPatch`）。独立切片 [`WO-ITEM-13-004-INK`](./WO-ITEM-13-004-INK.md) 已验收 leftover **SWAP 成功五键 Domain** 半边。独立切片 [`WO-ITEM-13-004-TIE`](./WO-ITEM-13-004-TIE.md) 已验收 leftover **STAGE 成功八键 Domain** 半边。独立切片 [`WO-ITEM-13-004-LACE`](./WO-ITEM-13-004-LACE.md) 已验收 leftover **STAGE/RESULT 输入四键 Domain** 半边。独立切片 [`WO-ITEM-13-004-TREAD`](./WO-ITEM-13-004-TREAD.md) 已验收 leftover **PATH 输入九键 Domain** 半边（不是 PATH wrap，不是 WALK wrap，不是 `004-C`）。独立切片 [`WO-ITEM-13-004-HATCH`](./WO-ITEM-13-004-HATCH.md) 已验收 leftover **GATE 输入十键 Domain** 半边（不是 GATE wrap，不是 TREAD wrap，不是 `004-C`）。独立切片 [`WO-ITEM-13-004-BOLT`](./WO-ITEM-13-004-BOLT.md) 已验收 leftover **SWAP 输入十二键 Domain** 半边（不是 SWAP wrap，不是 INK wrap，不是 `004-C`）。独立切片 [`WO-ITEM-13-004-CLEAT`](./WO-ITEM-13-004-CLEAT.md) 已验收 leftover **SCAN/LOCK 输入十一键 Domain** 半边（不是 SCAN wrap，不是 HATCH wrap，不是 `004-C`）。独立切片 [`WO-ITEM-13-004-YAW`](./WO-ITEM-13-004-YAW.md) 已验收 leftover **NEXT 输入十二键 Domain** 半边（不是 NEXT wrap，不是 CLEAT wrap，不是 `004-C`）。独立切片 [`WO-ITEM-13-004-SPAR`](./WO-ITEM-13-004-SPAR.md) 领取 leftover **HELD 输入十键 Domain** 半边（不是 HELD wrap，不是 TREAD wrap，不是 `004-C`）。整页仍 `incomplete/blocked`。
-
-**本页仍 `incomplete/blocked`。** 不得借 004-A / 004-B、004-TREAD、16-001 字母切片或 24-009-A/B 把本页标 ready。
+| Contract / Behavior | CTR-ITEM-13-004 / CTR-ITEM-13-054；BEH-ITEM-13-001～008 的写切片 + 本页 ACT-004-HOST |
+| 前置 | `13-001`/`002`/`003`/`010` `done`；`02-027` 登记 `done`（IDs 冻，产品 empty）；`12-005-D` lease 表+接线 `done`；`004-HOLD`/`GATE`/`PATH`/`PAIR`/`SCAN`/`LOCK`/`SWAP` accepted |
+| 迁移分类 | `适配复用` Adeptify `write_text`（同一 command 内 assert 后 replace）+ 已验收 SWAP。禁止复制 Adeptify 源码。禁止把 prepare/commit 合成一 command |
 
 ## 0. Leftover / blocker
 
-| Blocker | 当前缺口 | 唯一 owner | 本页状态 |
-|---|---|---|---|
-| `BLOCK-13-004-01` prepare 信封 Domain | 七键 + `UnifiedPatch` 闭集 + `OpaquePathRef` 九键拷贝 | ITEM-13 / [`004-A`](./WO-ITEM-13-004-A.md) | **closed**（004-A accepted）。shape-only `targetRef` 不是 path authority |
-| `BLOCK-13-004-02` 12-005 lease 产品 + same-command assert+touch | apply/revoke Domain 已由 005-A/B 关；005-C 表已验收；**lease 产品已由 [`005-D`](../../ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005-D.md) 领取 02-016 §4.3**。读触点半边 claimed by [`004-GATE`](./WO-ITEM-13-004-GATE.md)。Write 路径权威半边 closed by [`004-PATH`](./WO-ITEM-13-004-PATH.md)。Write 后再 CAPTURE closed by [`004-PAIR`](./WO-ITEM-13-004-PAIR.md)。held 后再 PAIR closed by [`004-SCAN`](./WO-ITEM-13-004-SCAN.md)。Host-internal 内容写 claimed by [`004-SWAP`](./WO-ITEM-13-004-SWAP.md)。12-005 leftover 否决 `005-E` | ITEM-12 / PATH/PAIR/SCAN/SWAP closed；commit command 仍开 | **open（Host commit command 半边）。** GATE 关读盘。PATH 关 Write `assert_path`。PAIR 关 Write 后再读盘。SCAN 关 held 后再 PAIR。SWAP 关 LOCK 后再 atomic replace。本页不得发明 lease Host，不得把 12-005 标 ready，不得把 SWAP 冒充 `FilePort.commitPatch` |
-| `BLOCK-13-004-03` checkpoint Host ready | 16-001-A..J Domain/persist 已验收；001 整页与 Host snapshot/`ready` 仍开。写路径 capture+CAS 半边 closed by LOCK；写前 bind 半边 claimed by [`004-SWAP`](./WO-ITEM-13-004-SWAP.md)（必须先 LOCK） | ITEM-16 / WO-ITEM-16-001 | **open（durable / 整页 `checkpointRef`）。** SWAP 不是 `checkpointRef` ready。004-B 不解本行 |
-| `BLOCK-13-004-04` secret-scan 写闸 receipt | 009-A 只 classify；009-B 只 Memory receipt；009 整页 `SecretScanDecisionReceipt` 写闸仍开 | ITEM-24 / WO-ITEM-24-009 | **open。** 本页不得调 `classifySecretScanV1` 当写闸。004-B 不解本行 |
-| `BLOCK-13-004-05` Effect / fence / grant 产品 | 003-A-E/F 与 JS Port 已关；003-A 整页与 Grant mint 仍开 | ITEM-10 / WO-ITEM-10-003 | **open。** commit 的 `effectRef` / `authorizationGrantRef` / `dispatchFenceRef` 无整页 source。004-B 不解本行 |
-| `BLOCK-13-004-06` mutation queue | [`WO-ITEM-13-005`](./WO-ITEM-13-005.md) 仍是 stub | ITEM-13 / ACT-005 | **open。** 不得在本页冻 queue 表或 FIFO lease |
-| `BLOCK-13-004-07` file-write Host topology | 无 008-D 对等的 write capability/command/ACL 委托 | ITEM-02 | **登记半边 closed**（[`WO-ITEM-02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) `ready/ready`：`file-write@1`、两 command/method、`prologue-host:file-write`、internal `createTauriFileWritePort`）。产品半边仍开。本页不得发明第五/第六 Host command，不得改 default16/root4/file-read4，不得把本页标 ready |
-| `BLOCK-13-004-08` 真实 atomic replace / 内容写 | Host-internal same-command 半边 claimed by [`004-SWAP`](./WO-ITEM-13-004-SWAP.md)。`FilePort.commitPatch` / 新 command 仍开 | ITEM-13 / SWAP closed；commit command 仍开 | **open（public commit）。** SWAP 只关 crate-internal atomic replace。不得把 SWAP 冒充 commit command，不得改 42/13 |
-| `BLOCK-13-004-09` commit 信封 / hunk apply / PatchProposal persist | commit 十一键 Domain 已由 [`004-B`](./WO-ITEM-13-004-B.md) 实现。proposal persist 表 claimed by [`004-HOLD`](./WO-ITEM-13-004-HOLD.md)。next-content identity bind closed by [`004-STAGE`](./WO-ITEM-13-004-STAGE.md)。replace-text-v1 内存注入 closed by [`004-RESULT`](./WO-ITEM-13-004-RESULT.md)。held 再 PATH closed by [`004-HELD`](./WO-ITEM-13-004-HELD.md)。capture 后再 STAGE closed by [`004-LOCK`](./WO-ITEM-13-004-LOCK.md)。capture 后再 RESULT closed by [`004-NEXT`](./WO-ITEM-13-004-NEXT.md) | ITEM-13 / LOCK closed；NEXT closed | **Domain closed。persist 表 claimed。bind closed。inject closed。held-path closed。capture-then-stage/result closed。Host-internal atomic replace claimed by SWAP。** unified-diff hunk 仍开（P0 grammar 不是 hunk）。Host commit command 仍开。不要假装 SWAP 就是 Host commit。整页仍 blocked |
+字母 Domain 与 crate-internal 半边（A/B/HOLD/GATE/PATH/PAIR/SCAN/LOCK/SWAP 及 NOTE…SPAR）均为 **accepted**。本页领取 **Host command 产品**。外国 Grant mint / 24-009 写闸体 / 16-001 `checkpointRef` ready / 13-005 durable queue **不必** `done` 才能本页 `ready/ready`：commit 对 004-B 键做 Host-known lookup，生产者不存在或不核实则 write=0。
 
-`BLOCK-13-004-02` 的 **lease 产品不可达** 与 **Host-internal assert+touch** 半边已关（GATE/PATH/PAIR/SCAN/SWAP）。仍卡住整页 ready 的是 secret-scan 写闸、Grant、durable queue、Host commit command、16-001 整页 `checkpointRef`。不要用 fixture/Mock/JS 签名绕过。
+| Blocker | 本切片 | 状态 |
+|---|---|---|
+| `BLOCK-13-004-01` prepare Domain | 004-A | **closed** |
+| `BLOCK-13-004-02` same-command assert+touch | 消费已有 `SandboxLeaseState.assert_active` + `assert_path` + SWAP。禁止 `005-E`。禁止把 12-005 整页标 ready | **closed（本页产品）** |
+| `BLOCK-13-004-03` 16-001 `checkpointRef` ready | 键保留。Host 无 `ExactRef<"checkpoint">` ready 表 → `CHECKPOINT_REQUIRED`。禁止把 001-K `assert_ready` 冒充该键 | **fail-closed leftover；非本页 ready blocker** |
+| `BLOCK-13-004-04` 24-009 写闸 | 键保留。Host 无 decision 表 → `SECRET_SCAN_REQUIRED`。禁止调 JS `issueSecretScanDecisionV1` | **fail-closed leftover** |
+| `BLOCK-13-004-05` Grant / Effect 产品 | 键保留。Grant 无 Host 表 → `FILE_POLICY_DENIED`。fence **有** `DispatchFenceState.assert_active`，必须真查 | **fail-closed leftover**（fence 可核实） |
+| `BLOCK-13-004-06` durable queue | 13-005 后继。禁止 `FileMutationQueueState` / HEAVE / 冻 queue 表 | **open / 非本页** |
+| `BLOCK-13-004-07` file-write topology | 02-027 字面量。本页登记两 command 后本 diff 内 42→**44** / 13→**14**。accepted 数字在本页 accepted 前仍写 42/13 | **本页产品半边** |
+| `BLOCK-13-004-08` public commit / 内容写 | commit handler 必须调用 `apply_held_text_atomically`。禁止重写 tempfile/rename。禁止第三 command | **本页产品** |
+| `BLOCK-13-004-09` persist / hunk | HOLD persist closed。P0 grammar 仍只 `replace-text-v1`。hunk 后继 | **persist closed；hunk 后继** |
 
-### 0.1 2026-08-22 leftover 核对
+历史：`004-C` / `005-E` / leftover-pin 微 WO **禁止再开**。SWAP 不是 `FilePort.commitPatch`；本页才是。12-005 leftover：下一产品即本页 same-command `assert_active` 后 atomic replace。不得开放 live network send。不得改 default16 / root4 / file-read4。
 
-004-A / 004-B 已抽完不依赖 lease 的 apply/commit Domain 信封。**不得新建 `004-C`（004-A 七键 persist 双胞胎）。** HOLD inspect 九键 Domain leftover-pin claimed by [`004-NOTE`](./WO-ITEM-13-004-NOTE.md)。HOLD `assert_held` 四键 Domain leftover-pin claimed by [`004-GRIP`](./WO-ITEM-13-004-GRIP.md)。PATH 成功五键 Domain leftover-pin claimed by [`004-WALK`](./WO-ITEM-13-004-WALK.md)。NOTE/GRIP/WALK 不是 `004-C`：inspect 无 text，assert 仅 `held`，PATH fact 仅 `asserted`，与 004-A 七键独立可观察。HOLD 领取 proposal persist 表；GATE 领取 assert_active+读盘；STAGE 领取 inspect-only next-content identity bind；RESULT 领取 replace-text-v1 内存注入；PATH 领取 same-command Write `assert_path`（零内容写；不是 GATE+STAGE+RESULT 包）；PAIR 领取 Write 路径后再 CAPTURE；HELD 领取 held proposal 再 PATH；LOCK 关闭 capture 后再 STAGE；NEXT 关闭 capture 后再 RESULT。[`02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 已冻 `file-write@1` 登记半边；accepted 仍 42/13。12-005 leftover 否决 `005-E`。卡住整页 ready 的是 **secret-scan 写闸**、Grant、durable queue、Host commit command、16-001 整页 `checkpointRef`。SWAP 关闭 Host-internal LOCK 后再 atomic replace，仍不是 `FilePort.commitPatch`，也不是 `checkpointRef` ready。INK leftover 钉 SWAP 五键 fact。TIE leftover 钉 STAGE 八键 fact。PATH 输入九键 Domain leftover-pin claimed by [`004-TREAD`](./WO-ITEM-13-004-TREAD.md)。GATE 输入十键 Domain leftover-pin claimed by [`004-HATCH`](./WO-ITEM-13-004-HATCH.md)。SWAP 输入十二键 Domain leftover-pin claimed by [`004-BOLT`](./WO-ITEM-13-004-BOLT.md)。SCAN/LOCK 输入十一键 Domain leftover-pin claimed by [`004-CLEAT`](./WO-ITEM-13-004-CLEAT.md)。NEXT 输入十二键 Domain leftover-pin claimed by [`004-YAW`](./WO-ITEM-13-004-YAW.md)。HELD 输入十键 Domain leftover-pin claimed by [`004-SPAR`](./WO-ITEM-13-004-SPAR.md)。STAGE/RESULT/PATH/NOTE/GRIP/WALK/INK/TIE/LACE/TREAD/HATCH/BOLT/CLEAT/YAW/SPAR 都不是 `checkpointRef` ready。
+## 1. 功能与目标
 
-不得开放 command Tool / 新 Tauri command。不得把本页标 ready。SWAP 只允许 crate-internal atomic replace，不得冒充 `FilePort.commitPatch`。
+用户在已授权 workspace root 上：`preparePatch` 把 `replace-text-v1` 提案打入 process-private HOLD（目标 bytes **不变**）；`commitPatch` 在同一 native command、第一次内容写之前完成 fail-closed lookup，再走 SWAP（LOCK-then-atomic-replace）。缺 ACL、lease 过期/撤销、path stale、外国 ref 无法核实 → write=0、稳定机器码、无路径泄漏。
 
-### 为何不能把整页标 ready
-
-1. Commit 输入显式要求 `sandboxLeaseRef` / `checkpointRef` / `secretScanDecisionRef` / `dispatchFenceRef` / `effectRef`。004-B 只校验 kind，对应外国页均未整页 accepted。
-2. Plan 的 004 产品文件是 `file-mutation-service.ts` + `file_mutation.rs`，那是 Host apply，不是 Domain 信封。
-3. Adeptify write_text 是同一 command 内 assert 后立刻 replace；Prologue 把 prepare/commit 拆开，且 X-08 要求 checkpoint。不能把 Adeptify 单命令 touch 搬进来。
-4. 用户硬规则：12-005 lease 产品仍开时，不得把 13-004 / 12-005 / 10-003 整页标 ready。
-5. 004-A / 004-B 之后，不依赖 lease 的 apply/commit Domain 信封已抽完。禁止 `004-C`。Host-internal 内容写由 SWAP 领取（LOCK 后再 atomic replace），不解 public commit / secret-scan / Grant。
-
-## 1. 功能与目标（整页候选，未冻）
-
-Deliver Checkpointed and secret-scanned patch prepare/commit with exact refs, bounded outputs, stable errors and evidence for the frozen ACT-ITEM-13-004 boundary.
-
-> 004-A 只冻 prepare Domain 信封。004-B 只冻 commit Domain 信封。上句仍是整页候选，不代表 Contract 已冻结。
+明确非目标：command Tool；OS `sandbox-exec` / `prologue-sandbox`；live send；Grant mint 表；durable 13-005 queue；public `@prologue/sdk` / `host/tauri.ts` / Tool export；`PrologueHost` field；第五/第六 Host command；hunk grammar；把 prepare/commit 合成一 command。
 
 ## 2. 必要背景与系统边界
 
-整页仍待设计。已冻结的半边只在 [`004-A`](./WO-ITEM-13-004-A.md) 与 [`004-B`](./WO-ITEM-13-004-B.md)。明确整页不做：开放 builtin Tool、shell/eval、把 checkpoint/secret-scan 改可选、领取 12-005 Host plugin、改 roadmap。
+02-027 已冻（照抄，禁止发明）：
+
+| 项 | 字面量 |
+|---|---|
+| capability | `file-write@1` |
+| commands | `plugin:prologue-host\|file_prepare_patch_v1` / `plugin:prologue-host\|file_commit_patch_v1` |
+| methods | `filePreparePatch` / `fileCommitPatch` |
+| factory | `createTauriFileWritePort` |
+| ACL | `prologue-host:file-write` = `allow-file-prepare-patch-v1` + `allow-file-commit-patch-v1` |
+| composition | internal factory；**不加** `PrologueHost` field；`FileWritePort = Pick<FilePort, "preparePatch" \| "commitPatch">` |
+
+消费、禁止改函数体：`sandbox.rs` `assert_active`；`root_guard.rs` no-follow `assert_path`；`patch_swap.rs` `apply_held_text_atomically`；HOLD `apply`/`inspect`/`revoke`/`assert_held`。SWAP 已是 Existing 叶；`absent-leaf` commit 本切片允许 PATH 失败，不改 SWAP。
+
+Adeptify `write_text` 只借鉴「同一 command 内 assert 后立刻 replace」。Prologue 数字、ExactRef、prepare/commit 分相、fail-closed 外国键是本 Contract。vendor copy=`0`。
 
 ## 3. 架构位置与调用链
 
-整页目标链仍是 Item `plan.md` ACT-004：prepare 零写 → commit 前 same-command 复验 lease/Policy/fence/checkpoint/secret-scan → queue → atomic replace。004-A / 004-B 只覆盖链首两条 Domain compile。后续链未冻。
+```text
+createTauriFileWritePort({ getBridge }).preparePatch|commitPatch
+→ compilePreparePatchIntentV1 | compileCommitPatchIntentV1（非法 invoke=0）
+→ typed bridge filePreparePatch|fileCommitPatch
+→ plugin:prologue-host|file_prepare_patch_v1|file_commit_patch_v1
+→ ACL prologue-host:file-write（未授则 handler/touch=0）
+→ file_write.rs
+   prepare: attested session + Write grant + HOLD.apply → 九键 snapshot；I/O=0
+   commit: 见 §4.2 → apply_held_text_atomically → FileCommitReceiptV1
+```
+
+无 public facade。ITEM-14 后继才消费。durable queue 不在链上。
 
 ## 4. 技术逻辑
 
-整页未冻。禁止实现者补猜 Host command、queue schema 或 hunk apply。
+### 4.1 prepare（write=0）
+
+1. Host 独立闭集 decode 004-A 七键；非法 `PATCH_INVALID`。
+2. attested transport；current grant 含 Write；只读 grant=`ROOT_GRANT_REQUIRED`。
+3. `PatchProposalState.apply`。不 `assert_active`、不 `assert_path`、不 SWAP。
+4. 返回 HOLD 九键（无 text）。同 key 同绑定 replay 原 snapshot；换绑定=`PATCH_IDEMPOTENCY_CONFLICT`。
+5. extra `lease`/`fence`/`checkpoint`/`path`/`touch`=`PATCH_INVALID`。
+
+### 4.2 commit（same-command；SWAP 前 lookup）
+
+Host 独立闭集 decode 004-B 十一键。**不得删键。不得把未核实当成功。** 控制顺序：
+
+1. attested session + Write grant。
+2. HOLD inspect；非 `held` → `PATCH_PROPOSAL_REVOKED`；`expectedProposalRevision` 冲突 → `PATCH_CONFLICT`。
+3. `expectedTargetFingerprint` 必须等于 HOLD 私有 `identityFingerprint`；否则 `PATCH_CONFLICT`。相对段由 `safeRelativeDisplay` 按 `/` 拆（段文法禁 `/`）。
+4. `sandbox.inspect(sandboxLeaseRef)` 再让 SWAP 内 `assert_active`（mode/digest **只**来自 Host 行，不信 JS）。缺/过期/撤销 → `SANDBOX_LEASE_*`。lease.root ≠ HOLD.root → `SANDBOX_ASSERT_MISMATCH`。禁止二次 `assert_active`。
+5. `PolicyReceiptState.assert_active(..., {kind:"path", operation:"write"}, identityFingerprint)`。失败投影 `FILE_POLICY_DENIED`（不漏 `POLICY_RECEIPT_*`）。
+6. `DispatchFenceState.assert_active(fence, effectRef.id, effectRef.revision, fenceInputHash)`。失败投影 `FILE_POLICY_DENIED`。`fenceInputHash` 预像冻结为 UTF-8 `prologue-file-commit-v1\0{proposalRef.id}\0{decimal revision}\0{expectedTargetFingerprint}` 的 `sha256:`+64 hex。
+7. `lookup_authorization_grant`：HostState **无** Grant 表 → `FILE_POLICY_DENIED`。禁止造表。
+8. `lookup_secret_scan_allow`：HostState **无** decision 表 → `SECRET_SCAN_REQUIRED`。禁止 JS 扫描器。
+9. `lookup_checkpoint_ready`：HostState **无** `kind=checkpoint` ready 表 → `CHECKPOINT_REQUIRED`。禁止 001-K `assert_ready` 冒充。SWAP 内部 001-K `checkpointId` 由 Host 另 mint，≠ `checkpointRef.id`。
+10. 以上皆过才 `apply_held_text_atomically`。成功目标 bytes 全等 `stored_text`。返回 `FileCommitReceiptV1`。`file_write.rs` 必须出现且仅一次 `apply_held_text_atomically(`，且在 7–9 之后。
+
+7–9 本切片恒失败时，**不要求**公共 commit 成功写盘。DoD 用 fail-closed + 源码 oracle + 已验收 SWAP 回归证明写原语。后续外国页只改 lookup 体，不改 command ID。
+
+### 4.3 HostState / mods
+
+`lib.rs` additive：`mod file_write` + 两 handler；为 SWAP 链 additive `mod` 已有 crate 文件（`checkpoint`、`checkpoint_capture`、`patch_proposal`、`patch_write_path`、`patch_lease_capture`、`patch_preflight`、`patch_scan`、`staged_patch`、`patch_lock`、`patch_swap`）。`HostState` 增 `proposals: PatchProposalState`，并复用 ITEM-16 已冻结的唯一表 `checkpoints: CheckpointSnapshotState`（**禁止**第二字段 `snapshots`）。authority 三元组从已 bind 的 sandbox/roots 拷贝，不给 HOLD/001-K 新 JS command。
+
+允许 `PatchProposalState` **新增**一个 `pub(crate)` binding reader（root/pathRef/display/kind/identity/base）。**禁止**改 HOLD 四函数体、SWAP 函数体、`default.toml`、`file-read.toml`。
+
+重启清空 HOLD/001-K/lease。rename 前 crash → 旧文件；rename 后回执丢失 → `unknown`，禁止自动再写。并发同 path 不宣称 queue FIFO（13-005）。error/log 无绝对路径、text、secret、inode。
 
 ## 5. Contract
 
-整页仍消费草稿 CTR-ITEM-13-004。已冻子集见 CTR-ITEM-13-014 / CTR-ITEM-13-015。执行者不得自行补 `FilePort.preparePatch` / `commitPatch` 产品语义。
+消费 CTR-ITEM-13-054 + 02-027 IDs + 004-A/B 键 + CTR-ITEM-13-009/017 码。
 
-## 6. 行为与边界
+**Surface：** `FileWritePort` + `createTauriFileWritePort`。不进 public barrel。
 
-整页未冻。004-A / 004-B 产品 allowlist 不得被本页扩大到 Host/crate。
+**输入：** prepare=004-A 七键；commit=004-B 十一键 + `schemaVersion:1`。
+
+**输出：** prepare=HOLD 九键；commit=`FileCommitReceiptV1` `{schemaVersion:1, classification:"succeeded"|"failed"|"unknown", proposalRef, snapshotRef, writeCount:0|1}`。成功 `classification=succeeded` 且 `writeCount=1`。本切片公共 commit 在 7–9 fail-closed 时不得 `writeCount=1`。
+
+**稳定错误：** `PATCH_INVALID` / `PATCH_CONFLICT` / CTR-017 `PATCH_*` / `ROOT_*` / `PATH_*` / `SANDBOX_LEASE_*` / `SANDBOX_ASSERT_MISMATCH` / `FILE_POLICY_DENIED` / `CHECKPOINT_REQUIRED` / `SECRET_SCAN_REQUIRED`。ACL 拒绝为既有 Host transport，handler=0。
+
+**Mock：** 不能证明 ACL、symlink、OS replace。
+
+## 6. 行为与允许文件
+
+Shared Host/plugin（对标 008-D §4.3；零 `PrologueHost` field）：
+
+1. `packages/sdk/src/host/contract.ts`
+2. `packages/sdk/src/host/manifest.ts`
+3. `packages/sdk/src/host/tauri/bridge.ts`
+4. `packages/sdk/src/host/tauri/adapter.ts`
+5. `packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts`
+6. `crates/prologue-host-contract/src/lib.rs`
+7. `crates/prologue-host-contract/tests/fixtures/protocol-v1.bundle.json`
+8. `crates/prologue-host-contract/tests/protocol_v1.rs`
+9. `crates/prologue-host-tauri/build.rs`
+10. `crates/prologue-host-tauri/permissions/file-write.toml`
+11. `crates/prologue-host-tauri/permissions/autogenerated/commands/file_prepare_patch_v1.toml`
+12. `crates/prologue-host-tauri/permissions/autogenerated/commands/file_commit_patch_v1.toml`
+13. `crates/prologue-host-tauri/permissions/autogenerated/reference.md`
+14. `crates/prologue-host-tauri/src/lib.rs`（additive mods/handlers/HostState/handshake 拷贝 authority/`policy()` 臂）
+15. `crates/prologue-host-tauri/tests/plugin_contract.rs`
+16. `crates/prologue-host-tauri/permissions/schemas/schema.json`（生成）
+17. 既有 `COMMAND_NAMES.len()==42` / `CAPABILITY_COMMANDS.len()==13` **仅长度字面量** 42→44 / 13→14
+
+ITEM-13 语义：
+
+18. `packages/sdk/src/agent/ports/file-port.ts`（`FileWritePort` + prepare/commit 类型）
+19. `packages/sdk/src/host/tauri/file-write.ts`
+20. `crates/prologue-host-tauri/src/file_write.rs`
+21. `crates/prologue-host-tauri/src/patch_proposal.rs`（仅 additive reader）
+22. `packages/sdk/test/item-13/p0/file-write.test.ts`
+23. `crates/prologue-host-tauri/tests/item_13_file_write.rs`
+24. `packages/sdk/test/fixtures/item-13/file-write.v1.json`（`FX-ITEM-13-048`）
+
+禁止：`files.rs`/`files.ts` 塞 mutation；`permissions/default.toml`；`file-read.toml`；public `host/tauri.ts`；API Report；`tool/adapters/builtin/**`；roadmap；12-005/13-005/03-012/16-001 页首；占用 `FX-ITEM-13-003`/`005`/`008`/`009`；改 SWAP/PATH/GATE 函数体。
+
+覆盖：合法 prepare persist；default ACL deny；malformed 十一键；lease 缺/过期；path stale/symlink；policy/fence 失败；Grant/secret-scan/checkpoint lookup 恒 fail-closed；error 无 path。BEH-003 queue cancel、BEH-009 durable reclaim 不在本页。
 
 ## 7. 验收
 
-整页无开工命令。004-A / 004-B 的门只证明 Domain 信封，不能当本页 DoD。
+`cwd=/Users/oreal/adeptify-home/repos/prologue`，exit 0：
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-13/p0/file-write.test.ts packages/sdk/test/item-02/tauri-host-adapter.contract.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --noEmitOnError --forceConsistentCasingInFileNames --skipLibCheck false --target ES2024 --module NodeNext --moduleResolution NodeNext --lib ES2024,DOM,DOM.Iterable --types node,vitest packages/sdk/src/agent/ports/file-port.ts packages/sdk/src/host/tauri/file-write.ts packages/sdk/test/item-13/p0/file-write.test.ts
+cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_13_file_write -- --test-threads=1
+cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test item_13_patch_swap -- --test-threads=1
+cargo test --locked --manifest-path crates/Cargo.toml -p tauri-plugin-prologue-host --test plugin_contract -- --test-threads=1
+cargo test --locked --manifest-path crates/Cargo.toml -p prologue-host-contract --test protocol_v1 -- --test-threads=1
+node scripts/check-docs.mjs
+```
+
+正向：prepare 九键、目标 bytes 不变、同 key replay。负向：无 `prologue-host:file-write` 则 handler=0；extra-key=`PATCH_INVALID`；lease 过期 write=0；`PATH_STALE` write=0；policy/fence mismatch=`FILE_POLICY_DENIED`；`authorizationGrantRef`→`FILE_POLICY_DENIED`；`secretScanDecisionRef`→`SECRET_SCAN_REQUIRED`；`checkpointRef`→`CHECKPOINT_REQUIRED`；源码 `apply_held_text_atomically(` 恰好 1 次且在三 lookup 之后。边界：`kind=directory` prepare 拒。恢复：restart 后旧 proposal `PATCH_PROPOSAL_NOT_FOUND`。并发：两 prepare 不同 path 皆可 held。
+
+DoD：上列门 0；本 diff `COMMAND_NAMES.len()==44` 且含两 file-write command；`CAPABILITY_COMMANDS` 含 `file-write@1`；`default.toml` 仍 16；无 `PrologueHost` field；无 vendor copy；无第五 command；12-005/13-005/03-012 页首未改；fresh review Blocker/P1=0。本页 accepted 前文档仍写 accepted 42/13；accepted 后才写 44/14。
 
 ## 8. 失败与恢复
 
-当前任何整页产品写入都属于越界。需要真实 write touch / 开放 command Tool / 绕过 12-005 时停止。
+改 02-027 IDs、把 write 写入 default16/file-read4、用 001-K 冒充 `checkpointRef`、跳过 7–9 lookup、发明 Grant/secret-scan Host 表、把 queue 塞进本 command、开放 Tool/send：停止并 `contract_review`。本 WO 不改 roadmap、不 stage/commit。
 
 ## 9. 开工顺序
 
-1. 004-A 已 `ready / done`。004-B 已实现 commit Domain 信封。整页仍 `incomplete/blocked`。
-2. 外国 02～08 关闭前，本页保持 `incomplete/blocked`。
-3. 只有本页页首同时为 `ready / ready` 时，才允许领取 Host prepare/commit 产品。
+1. 02-027 shared 接线（manifest/bridge/adapter/protocol/ACL/`mod file_write`）。`default.toml` 不动。
+2. `file-write.ts` 消费 004-A/B Domain → `file_write.rs` HOLD + lookups + SWAP。
+3. `FX-ITEM-13-048` + focused TS/Rust；SWAP 回归仍绿。
+4. 长度字面量 42→44 / 13→14 同一 diff。
+5. 页首已 `ready/ready`，执行者可编码。

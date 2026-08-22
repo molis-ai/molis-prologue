@@ -180,13 +180,14 @@ fn assert_held_fact(value: &Value) {
 }
 
 #[test]
-fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 42);
+fn accepted_command_count_is_forty_four() {
+    assert_eq!(COMMAND_NAMES.len(), 44);
     assert!(!COMMAND_NAMES
         .iter()
-        .any(|name| name.contains("patch_proposal") || name.contains("prepare_patch")));
-    assert!(!LIB.contains("patch_proposal"));
-    assert!(!LIB.contains("PatchProposalState"));
+        .any(|name| name.contains("patch_proposal")));
+    assert!(COMMAND_NAMES.contains(&"file_prepare_patch_v1"));
+    assert!(LIB.contains("mod patch_proposal"));
+    assert!(LIB.contains("PatchProposalState"));
 }
 
 #[test]

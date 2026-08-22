@@ -272,7 +272,7 @@ fn snapshot_bytes(path: &Path) -> Vec<u8> {
 
 #[test]
 fn accepted_command_count_is_forty_two() {
-    assert_eq!(COMMAND_NAMES.len(), 42);
+    assert_eq!(COMMAND_NAMES.len(), 44);
     assert!(!COMMAND_NAMES.iter().any(|name| name.contains("checkpoint")));
 }
 
@@ -280,7 +280,7 @@ fn accepted_command_count_is_forty_two() {
 fn lib_does_not_register_capture() {
     assert!(LIB.contains("mod checkpoint;"));
     assert!(LIB.contains("mod checkpoint_capture;"));
-    assert_eq!(COMMAND_NAMES.len(), 42);
+    assert_eq!(COMMAND_NAMES.len(), 44);
     assert!(!COMMAND_NAMES.iter().any(|name| name.contains("checkpoint")));
 }
 

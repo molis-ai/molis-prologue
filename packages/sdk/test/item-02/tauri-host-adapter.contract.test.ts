@@ -35,9 +35,11 @@ const COMMANDS = Object.freeze([
   "plugin:prologue-host|dispatch_fence_inspect_v1",
   "plugin:prologue-host|dispatch_fence_issue_v1",
   "plugin:prologue-host|dispatch_fence_revoke_v1",
+  "plugin:prologue-host|file_commit_patch_v1",
   "plugin:prologue-host|file_find_v1",
   "plugin:prologue-host|file_grep_v1",
   "plugin:prologue-host|file_list_v1",
+  "plugin:prologue-host|file_prepare_patch_v1",
   "plugin:prologue-host|file_read_text_v1",
   "plugin:prologue-host|handshake_v1",
   "plugin:prologue-host|host_sandbox_apply_v1",
@@ -123,6 +125,7 @@ function manifest() {
     Object.freeze({ id: "clock.monotonic@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|clock_sample_v1"]) }),
     Object.freeze({ id: "dispatch-fence@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|dispatch_fence_inspect_v1", "plugin:prologue-host|dispatch_fence_issue_v1", "plugin:prologue-host|dispatch_fence_revoke_v1"]) }),
     Object.freeze({ id: "file-read@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|file_find_v1", "plugin:prologue-host|file_grep_v1", "plugin:prologue-host|file_list_v1", "plugin:prologue-host|file_read_text_v1"]) }),
+    Object.freeze({ id: "file-write@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|file_commit_patch_v1", "plugin:prologue-host|file_prepare_patch_v1"]) }),
     Object.freeze({ id: "host-sandbox@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|host_sandbox_apply_v1", "plugin:prologue-host|host_sandbox_assert_v1", "plugin:prologue-host|host_sandbox_capabilities_v1", "plugin:prologue-host|host_sandbox_revoke_v1"]) }),
     Object.freeze({ id: "model.network@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|model_network_cancel_v1", "plugin:prologue-host|model_network_execute_v1", "plugin:prologue-host|model_network_inspect_v1", "plugin:prologue-host|model_network_prepare_v1"]) }),
     Object.freeze({ id: "permission-snapshot-relation@1", major: 1, minor: 0, commandIds: Object.freeze(["plugin:prologue-host|permission_rule_set_reference_inspect_v1", "plugin:prologue-host|permission_rule_set_tombstone_v1", "plugin:prologue-host|permission_snapshot_get_v1", "plugin:prologue-host|permission_snapshot_publish_v1"]) }),
@@ -230,6 +233,8 @@ function fakeBridge(
     fileFind: unavailable,
     fileGrep: unavailable,
     fileReadText: unavailable,
+    filePreparePatch: unavailable,
+    fileCommitPatch: unavailable,
     dispatchFenceInspect: unavailable,
     dispatchFenceIssue: unavailable,
     dispatchFenceRevoke: unavailable,
@@ -318,6 +323,8 @@ function dataBridge(
     fileFind: unavailable,
     fileGrep: unavailable,
     fileReadText: unavailable,
+    filePreparePatch: unavailable,
+    fileCommitPatch: unavailable,
     dispatchFenceInspect: unavailable,
     dispatchFenceIssue: unavailable,
     dispatchFenceRevoke: unavailable,
@@ -469,7 +476,7 @@ describe("ITEM-02 Tauri Host adapter", () => {
     const revokedTransportError = Proxy.revocable({ code: "HOST_RESPONSE_INVALID" }, {});
     revokedTransportError.revoke();
     const bridgeMethods = Object.fromEntries(COMMANDS.map((_, index) => [
-      ["handshake", "clockSample", "atomicCommit", "atomicGet", "atomicList", "journalAppend", "journalRead", "leaseAcquire", "leaseRelease", "leaseRenew", "secureAuthorizeUse", "secureDestroy", "secureProvisionKeyScope", "secureWrite", "schemaApply", "schemaInspect", "rootInspect", "rootReauthorize", "rootRequest", "rootRevoke", "policyReceiptInspect", "policyReceiptIssue", "policyReceiptRevoke", "permissionRuleSetReferenceInspect", "permissionRuleSetTombstone", "permissionSnapshotGet", "permissionSnapshotPublish", "fileList", "fileFind", "fileGrep", "fileReadText", "dispatchFenceInspect", "dispatchFenceIssue", "dispatchFenceRevoke", "hostSandboxApply", "hostSandboxAssert", "hostSandboxCapabilities", "hostSandboxRevoke", "modelNetworkCancel", "modelNetworkExecute", "modelNetworkInspect", "modelNetworkPrepare"][index],
+      ["handshake", "clockSample", "atomicCommit", "atomicGet", "atomicList", "journalAppend", "journalRead", "leaseAcquire", "leaseRelease", "leaseRenew", "secureAuthorizeUse", "secureDestroy", "secureProvisionKeyScope", "secureWrite", "schemaApply", "schemaInspect", "rootInspect", "rootReauthorize", "rootRequest", "rootRevoke", "policyReceiptInspect", "policyReceiptIssue", "policyReceiptRevoke", "permissionRuleSetReferenceInspect", "permissionRuleSetTombstone", "permissionSnapshotGet", "permissionSnapshotPublish", "fileList", "fileFind", "fileGrep", "fileReadText", "filePreparePatch", "fileCommitPatch", "dispatchFenceInspect", "dispatchFenceIssue", "dispatchFenceRevoke", "hostSandboxApply", "hostSandboxAssert", "hostSandboxCapabilities", "hostSandboxRevoke", "modelNetworkCancel", "modelNetworkExecute", "modelNetworkInspect", "modelNetworkPrepare"][index],
       async () => { throw revokedTransportError.proxy; },
     ]));
     const revokedBridge = createTauriBridge(bridgeMethods as never);
@@ -622,7 +629,7 @@ describe("ITEM-02 Tauri Host adapter", () => {
     expect(malformedCounts.allCalls).toBe(callsAtQuarantine);
   });
 
-  it("CASE-06 keeps all 42 bridge methods bound to their one exact command", async () => {
+  it("CASE-06 keeps all 44 bridge methods bound to their one exact command", async () => {
     const calls: Array<Readonly<{ command: string; payload: unknown }>> = [];
     const response = Object.freeze({ schemaVersion: 1, status: "ok", value: Object.freeze({}) });
     const bridge = createTauriBridge({
@@ -657,6 +664,8 @@ describe("ITEM-02 Tauri Host adapter", () => {
       async fileFind(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|file_find_v1", payload })); return response; },
       async fileGrep(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|file_grep_v1", payload })); return response; },
       async fileReadText(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|file_read_text_v1", payload })); return response; },
+      async filePreparePatch(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|file_prepare_patch_v1", payload })); return response; },
+      async fileCommitPatch(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|file_commit_patch_v1", payload })); return response; },
       async dispatchFenceInspect(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|dispatch_fence_inspect_v1", payload })); return response; },
       async dispatchFenceIssue(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|dispatch_fence_issue_v1", payload })); return response; },
       async dispatchFenceRevoke(payload) { calls.push(Object.freeze({ command: "plugin:prologue-host|dispatch_fence_revoke_v1", payload })); return response; },
@@ -686,6 +695,7 @@ describe("ITEM-02 Tauri Host adapter", () => {
       bridge.permissionSnapshotGet(Object.freeze({})), bridge.permissionSnapshotPublish(Object.freeze({})),
       bridge.fileList(Object.freeze({})), bridge.fileFind(Object.freeze({})),
       bridge.fileGrep(Object.freeze({})), bridge.fileReadText(Object.freeze({})),
+      bridge.filePreparePatch(Object.freeze({})), bridge.fileCommitPatch(Object.freeze({})),
       bridge.dispatchFenceInspect(Object.freeze({})), bridge.dispatchFenceIssue(Object.freeze({})),
       bridge.dispatchFenceRevoke(Object.freeze({})),
       bridge.hostSandboxApply(Object.freeze({})), bridge.hostSandboxAssert(Object.freeze({})),
@@ -694,7 +704,7 @@ describe("ITEM-02 Tauri Host adapter", () => {
       bridge.modelNetworkInspect(Object.freeze({})), bridge.modelNetworkPrepare(Object.freeze({})),
     ]);
     expect([...new Set(calls.map((call) => call.command))].sort()).toEqual([...COMMANDS]);
-    expect(calls).toHaveLength(42);
+    expect(calls).toHaveLength(44);
     for (const call of calls) {
       expect(exact(call.payload, ["schemaVersion", "payload"])?.[0]).toBe(1);
     }
@@ -1192,6 +1202,10 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
     "plugin:prologue-host|file_list_v1",
     "plugin:prologue-host|file_read_text_v1",
   ]);
+  const fileWriteCommands = Object.freeze([
+    "plugin:prologue-host|file_commit_patch_v1",
+    "plugin:prologue-host|file_prepare_patch_v1",
+  ]);
 
   function capabilityPreimage(includeRoot: boolean, commandIds = rootCommands) {
     const capabilityRows = [
@@ -1228,9 +1242,9 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
       "plugin:prologue-host|permission_snapshot_get_v1",
       "plugin:prologue-host|permission_snapshot_publish_v1",
     ]);
-    expect(rows).toHaveLength(13);
+    expect(rows).toHaveLength(14);
     expect(rows.map((row) => row.id)).toEqual([
-      "authorized-root@1", "clock.monotonic@1", "dispatch-fence@1", "file-read@1", "host-sandbox@1", "model.network@1", "permission-snapshot-relation@1", "policy-receipt@1",
+      "authorized-root@1", "clock.monotonic@1", "dispatch-fence@1", "file-read@1", "file-write@1", "host-sandbox@1", "model.network@1", "permission-snapshot-relation@1", "policy-receipt@1",
       "secure-content@1", "storage.atomic@1", "storage.journal@1", "storage.lease@1",
       "storage.schema-migration@1",
     ]);
@@ -1241,11 +1255,13 @@ describe("ITEM-13 authorized-root shared Host topology", () => {
     expect(rows.find((row) => row.id === "policy-receipt@1")?.commandIds).toEqual([...receiptCommands]);
     expect(rows.find((row) => row.id === "permission-snapshot-relation@1")?.commandIds).toEqual([...relationCommands]);
     expect(rows.find((row) => row.id === "file-read@1")?.commandIds).toEqual([...fileReadCommands]);
-    expect(COMMANDS).toHaveLength(42);
+    expect(rows.find((row) => row.id === "file-write@1")?.commandIds).toEqual([...fileWriteCommands]);
+    expect(COMMANDS).toHaveLength(44);
     expect(COMMANDS.filter((command) => command.includes("root_"))).toEqual([...rootCommands]);
     expect(COMMANDS.filter((command) => command.includes("policy_receipt_"))).toEqual([...receiptCommands]);
     expect(COMMANDS.filter((command) => command.includes("permission_"))).toEqual([...relationCommands]);
-    expect(COMMANDS.filter((command) => command.includes("file_"))).toEqual([...fileReadCommands]);
+    expect(COMMANDS.filter((command) => command.includes("file_find") || command.includes("file_grep") || command.includes("file_list") || command.includes("file_read_text"))).toEqual([...fileReadCommands]);
+    expect(COMMANDS.filter((command) => command.includes("file_prepare") || command.includes("file_commit"))).toEqual([...fileWriteCommands]);
     expect(COMMANDS.filter((command) => command.includes("dispatch_fence_"))).toEqual([
       "plugin:prologue-host|dispatch_fence_inspect_v1",
       "plugin:prologue-host|dispatch_fence_issue_v1",

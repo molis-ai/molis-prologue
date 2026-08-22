@@ -17,7 +17,7 @@
 | 1 | [WO-ITEM-13-001](./work-orders/WO-ITEM-13-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-13-002](./work-orders/WO-ITEM-13-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-13-003](./work-orders/WO-ITEM-13-003.md) | `ready` | `done` |
-| 4 | [WO-ITEM-13-004](./work-orders/WO-ITEM-13-004.md) | `incomplete` | `blocked` |
+| 4 | [WO-ITEM-13-004](./work-orders/WO-ITEM-13-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-13-004-A](./work-orders/WO-ITEM-13-004-A.md) | `ready` | `done` |
 | 4B | [WO-ITEM-13-004-B](./work-orders/WO-ITEM-13-004-B.md) | `ready` | `done` |
 | 4HOLD | [WO-ITEM-13-004-HOLD](./work-orders/WO-ITEM-13-004-HOLD.md) | `ready` | `done` |
@@ -42,7 +42,7 @@
 | 4BOLT | [WO-ITEM-13-004-BOLT](./work-orders/WO-ITEM-13-004-BOLT.md) | `ready` | `done` |
 | 4CLEAT | [WO-ITEM-13-004-CLEAT](./work-orders/WO-ITEM-13-004-CLEAT.md) | `ready` | `done` |
 | 4YAW | [WO-ITEM-13-004-YAW](./work-orders/WO-ITEM-13-004-YAW.md) | `ready` | `done` |
-| 4SPAR | [WO-ITEM-13-004-SPAR](./work-orders/WO-ITEM-13-004-SPAR.md) | `ready` | `ready` |
+| 4SPAR | [WO-ITEM-13-004-SPAR](./work-orders/WO-ITEM-13-004-SPAR.md) | `ready` | `done` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
 | 5MATCH | [WO-ITEM-13-005-MATCH](./work-orders/WO-ITEM-13-005-MATCH.md) | `ready` | `done` |
@@ -74,7 +74,7 @@ WO-ITEM-13-002已`ready/done/accepted`：exact3交付产品private `root_guard`�
 
 WO-ITEM-13-003现为`ready/done`：`BLOCK-13-003-02/03`已关闭。008-D 已冻 `file-read@1` 与四只读 command/method/ACL；CTR-ITEM-13-003 已冻 exact keys/bounds/cursor/`literal-utf8-v1`。12-005 仍只收成 lease own-key + `assert_active` + 每次 `assert_path`。accepted Host 数字在本 WO 产品 accepted 前仍为 27/9。不得发明第五 command，不得实现 patch。
 
-WO-ITEM-13-004 整页仍 `incomplete/blocked`：commit/touch 仍等 12-005 same-command assert+touch、16-001 Host checkpoint、24-009 写闸 receipt、10-003 整页、13-005 queue。`BLOCK-13-004-07` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）。不得把本页或 12-005 / 10-003 标 ready。不依赖 lease 的 apply/commit Domain 信封已由 004-A / 004-B 抽完。不得新建 `004-C`。HOLD inspect/`assert_held` leftover-pin 见 [`004-NOTE`](./work-orders/WO-ITEM-13-004-NOTE.md) / [`004-GRIP`](./work-orders/WO-ITEM-13-004-GRIP.md)；二者不是 `004-C`。
+WO-ITEM-13-004 现为 `ready / done`：Host file-write 产品（`file-write@1` 两 command、internal `createTauriFileWritePort`、prepare HOLD persist write=0、commit same-command fail-closed lookup 后 SWAP）。accepted 拓扑现为 **44/14**。Grant / 24-009 写闸体 / Domain `checkpointRef` ready / 13-005 durable queue 仍开时 lookup 失败则 write=0。不得把 12-005 / 13-005 / 03-012 标 ready。不得新建 `004-C` / `005-E`。不得开放 command Tool / live send。
 
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
@@ -126,7 +126,7 @@ WO-ITEM-13-004-NEXT 已 `ready / done / accepted`：SCAN capture 然后 RESULT �
 
 `WO-ITEM-13-004-SPAR` 现为 `ready / ready`：Domain `validateHeldWritePathInputV1`，闭集十键 HELD 输入信封（PATH 九键 + `proposalRef`）。fixture `FX-ITEM-13-047` / `CTR-ITEM-13-053`。不是 HELD wrap，不是 TREAD wrap，不是 HATCH 十键，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。禁止占用 `FX-ITEM-13-005`。
 
-WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）；产品半边仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
+WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭；13-004 Host 两 command 产品由父页领取。不得把本页或 12-005 / 03-012 标 ready。不得把 HEAVE 冒充 `FilePort.commitPatch`。
 
 WO-ITEM-13-005-A 已 `ready / done / accepted`：Host-private FIFO 表 `FileMutationQueueState`（apply/inspect/revoke + `assert_head`）。focused Rust 11/11，`COMMAND_NAMES.len()==34`，`ARCHITECTURE_VALID`。shape-only `pathIdentityFingerprint`，不 touch，不 lookup lease / Grant / proposal。fixture `FX-ITEM-13-010`。不得占用 `FX-ITEM-13-003` / `008` / `009`。不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。
 
