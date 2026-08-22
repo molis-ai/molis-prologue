@@ -48,6 +48,8 @@ Start/Continue public-shaped input 在进入该链路前必须先通过 CTR-ITEM
 
 `WO-ITEM-07-009-F` 已验收：Application 把 009-B→009-E 收成 receipt 片段。`on` 写 `strategy:"standard"`，`off` 省略。不查 live registry。不得把 009 整页标 ready。
 
+`WO-ITEM-07-010-COMP` 冻结 Domain 两键 composition locator：`schemaVersion=1` + `compositionRef` kind=`agent-resolution-receipt`。不是 07-004 wrap，不是 slot DTO，不是 12 `issue`。不得把 07-010 / 12-009 整页标 ready。fixture `FX-ITEM-07-014`。
+
 ## 3. Failure, concurrency and recovery rules
 
 - Resolution 不执行外部副作用，失败补偿仅为丢弃未提交 freeze transaction；不得创建“部分可用”receipt。ITEM-12已发布但ITEM-08尚未attach的candidate只是unattached historical content，不由ITEM-07删除、设current或补偿。

@@ -55,7 +55,8 @@ Action 按编号串行；仅 002 的三个 port 文件可在同一 Action 内并
 | 007 | `packages/sdk/src/agent/application/project-resolution-explanation.ts`、`packages/sdk/src/public/agent/resolution.ts` |
 | 008 | `packages/sdk/src/testing/agent-input-builder.ts`、`resolution-fixtures.ts`、`packages/sdk/test/item-07/**` |
 | 009 | `packages/sdk/src/agent/domain/execution-profile-resolution.ts`、`packages/sdk/src/agent/application/resolve-execution-profile.ts`、`packages/sdk/test/item-07/execution-profile.test.ts` |
-| 010 | `N/A`：WO-010 保持 `incomplete/blocked`；ITEM-18/20 source contribution 与 ITEM-08 exact attach surface accepted 前不冻结 product/test allowlist |
+| 010-COMP | `packages/sdk/src/agent/domain/permission-composition-locator.ts`、`packages/sdk/test/fixtures/item-07/permission-composition-locator.v1.json`、`packages/sdk/test/item-07/p0/permission-composition-locator.test.ts`。不实现 issue / slot DTO / attach |
+| 010 | `N/A`：WO-010 整页保持 `incomplete/blocked`；ITEM-18/20 source contribution 与 ITEM-08 exact attach surface accepted 前不冻结 slot DTO / Port allowlist |
 
 Read allowlist 为本 Item 三文件、上述前置 Contract/architecture、以及前置导出的 public types。所有 Action deny：`docs/product/requirements.md`、`docs/product/architecture.md`、`docs/items/ITEM-01-repository-governance/roadmap.md`、其他 Item 文档、`packages/sdk/src/agent/application/agent-loop.ts`、registry repository、Host/Provider adapters、任何 Adeptify path 或未登记 vendor 文件。Composition/public export 汇总留在共享集成边界，本 Item Action 不顺带修改共享 barrel。
 
@@ -71,10 +72,11 @@ Read allowlist 为本 Item 三文件、上述前置 Contract/architecture、以�
 | FX-ITEM-07-003 | `packages/sdk/test/fixtures/item-07/continue-overrides.v1.json` | hand-authored；public | allow/deny 字段矩阵、budget 不增、plan→build 无 receipt 必拒绝 |
 | FX-ITEM-07-004 | `packages/sdk/test/fixtures/item-07/freeze-races.v1.json` | deterministic revision schedule；public | receipt 要么使用一个完整 revision set，要么整体 conflict；不混版 |
 | FX-ITEM-07-005 | `packages/sdk/test/fixtures/item-07/execution-profile-refinement.v1.json` | Character/StartInput/Runtime/parent/Host/Policy 组合向量；public | Character → explicit StartInput/spawn → Runtime standard → parent 优先级与 parent∩Host∩Policy 上限精确；默认 refinement=on |
+| FX-ITEM-07-014 | `packages/sdk/test/fixtures/item-07/permission-composition-locator.v1.json` | hand-authored；无正文/secret | 010-COMP：两键 locator kind=`agent-resolution-receipt`；extra snapshot/current/receipt 键拒绝；不证明 issue / slot DTO |
 
 Fixture schema 为 `item-07-fixture/1`；修改 input 或 oracle 必须同提交更新 fixture version/reason，禁止录制 secret、prompt 正文或真实路径。
 
-ACT-010 当前不新增 fixture。composition slot DTO/source kinds与root attach exact surface accepted后，才按当时真实source JIT冻结composition replay、candidate mix-up、publication-before-attach crash与root-parent拒绝场景；不得用ITEM-12 content fixture或ITEM-04 Operation fixture替代。
+ACT-010 整页当前不另增 fixture。010-COMP 只登记 `FX-ITEM-07-014`。composition slot DTO/source kinds与root attach exact surface accepted后，才按当时真实source JIT冻结composition replay、candidate mix-up、publication-before-attach crash与root-parent拒绝场景；不得用ITEM-12 content fixture或ITEM-04 Operation fixture替代。
 
 ## 6. Exact validation
 

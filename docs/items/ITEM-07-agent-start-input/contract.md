@@ -1056,6 +1056,7 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 | CTR-ITEM-07-013 | Execution-profile ceiling deny（009-C） | `{profile, parent?, host?, policy?}` | 009-A `{profile,profileFingerprint}` | `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED` | focused `FX-ITEM-07-008`；009 clip/receipt；schema `1` |
 | CTR-ITEM-07-014 | Execution-profile merge then deny（009-D） | `{runtime, character?, start?, parent?, host?, policy?}` | 009-A `{profile,profileFingerprint}` | `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED` | focused `FX-ITEM-07-009`；009 clip/receipt；schema `1` |
 | CTR-ITEM-07-007 | permission composition → candidate → root attach owner boundary；exact surface blocked | committed resolution ref、ITEM-12 published candidate、ITEM-08 root owner chain（exact handoff DTO未冻结） | one composition locator；one ITEM-12 candidate；one ITEM-08-owned root current binding | exact lifecycle errors未冻结；mix-up/missing/change必须fail closed且不能伪装content corruption | ITEM-12/08 internal consumers；ITEM-18/20/08 accepted前无Mock/Port version |
+| CTR-ITEM-07-019 | composition locator kind leftover（010-COMP；整页仍 blocked） | `{schemaVersion, compositionRef}` | frozen `{schemaVersion:1, compositionRef: ExactRef<"agent-resolution-receipt">}` | `RESOLUTION_RECEIPT_INVALID` | focused `FX-ITEM-07-014`；不要冻 07-010 / 12-009；schema `1` |
 | CTR-ITEM-07-008 | `resolveStart` + same-kind freeze + committed receipt（WO-004） | public Start + Runtime owner + 002 ports + 003 layers + Session get + snapshot lookup + 06-005 freeze + AtomicStore + Clock | `{status:"committed", receipt}` 或 `{status:"rejected", error}`；receipt 必有 `ref/sessionRef/state/executor/skillRefs/toolRefs/mcpServerRefs/contextMountRefs/mode/inputFingerprint/receiptFingerprint/schemaVersion`；无 `operationRef` / model/strategy/sandbox / permission-snapshot。`receiptRowId` / `receiptFingerprint` 预像与 `createAgentResolutionError` 以 WO-004 §4.4 / §5.2 为唯一算法 | 投影 001/002/003 码（只换 name）；本页另发 `SESSION_REF_STALE`、`IDEMPOTENCY_CONFLICT`、`REF_STALE`、`RESOLUTION_TIMEOUT`；06-005 **throw** 按 WO-004 §5.2 映射 | literal `FX-ITEM-07-001`；scripted ports/store；schema `agent-start-resolution-v1` / fixture `item-07-start-resolution/1` |
 | CTR-ITEM-07-009 | Continue override 纯 merge（WO-006） | canonical Continue command + 注入 ceiling（004 lists/mode + optional memory/model allow）+ `remainingBudget` | `{status:"merged", effectiveSkillRefs, effectiveToolRefs, effectiveMcpServerRefs, effectiveContextSourceRefs, effectiveMode, remainingBudgetCeiling, ...optional}` 或 `{status:"rejected", error}`；error 为 `createAgentContinueError` 的 frozen POJO；无 persist / `operationRef` / fingerprint | 本切片发射 `AGENT_INPUT_INVALID`、`OVERRIDE_NOT_ALLOWED`、`MODE_TRANSITION_REQUIRED`；`plan→build` 只验 `modeTransitionReceiptRef` own-key + kind，不读 ITEM-09 | literal `FX-ITEM-07-003`；ITEM-08 persist；schema `agent-continue-merge-v1` / fixture `item-07-continue-overrides/1` |
 
@@ -1138,6 +1139,16 @@ Character / permission profile / collaborators / artifact / refinement 不在 Co
 - **稳定错误：** `EXECUTION_PROFILE_INVALID`、`POLICY_ESCALATION_DENIED`、`MODEL_REASONING_EFFORT_UNSUPPORTED`、`REFINEMENT_STRATEGY_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-07-013`。009-G 回归。不要冻 009 整页。
 - **版本：** `1`。createRuntime 接线 / 009 整页进入本切片为 breaking。
+
+### CTR-ITEM-07-019 Permission composition locator kind（010-COMP）
+
+`WO-ITEM-07-010-COMP` 已验收 Domain `validatePermissionCompositionLocatorV1`：闭集两键 `{schemaVersion,compositionRef}` → leftover 钉数字 `1` + ExactRef `"agent-resolution-receipt"`。不是 07-004 receipt wrap。不是 slot DTO。不是 12 `issue`。不要冻 07-010 整页。
+
+- **Surface：** `packages/sdk/src/agent/domain/permission-composition-locator.ts#validatePermissionCompositionLocatorV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion, compositionRef}` → `{schemaVersion:1, compositionRef}` 或 `RESOLUTION_RECEIPT_INVALID`。
+- **稳定错误：** `RESOLUTION_RECEIPT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-07-014`。不要冻 07-010 / 12-009 / 10-002。12 不得把本刀当 issue 授权。
+- **版本：** `1`。slot DTO / absent 编码 / issue / attach / 07-010 整页进入本切片为 breaking。
 
 ## 3. Receipt schema and resolution state
 

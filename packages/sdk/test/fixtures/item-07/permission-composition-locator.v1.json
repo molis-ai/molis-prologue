@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-07-014",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "locator-legal",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-composition-ref",
+      "operation": "locator-missing-composition-ref",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "extra-permission-snapshot-ref",
+      "operation": "locator-extra-permission-snapshot-ref",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "extra-execution-permission-snapshot-ref",
+      "operation": "locator-extra-execution-permission-snapshot-ref",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "extra-current",
+      "operation": "locator-extra-current",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "extra-ref",
+      "operation": "locator-extra-ref",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "kind-agent-run",
+      "operation": "locator-kind-agent-run",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "kind-permission-snapshot",
+      "operation": "locator-kind-permission-snapshot",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "schema-version-string",
+      "operation": "locator-schema-version-string",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    },
+    {
+      "id": "receipt-shaped",
+      "operation": "locator-receipt-shaped",
+      "expected": { "status": "error", "code": "RESOLUTION_RECEIPT_INVALID" }
+    }
+  ]
+}

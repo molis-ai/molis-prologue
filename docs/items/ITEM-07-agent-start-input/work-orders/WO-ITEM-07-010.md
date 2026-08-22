@@ -17,6 +17,14 @@
 
 当前能冻结owner与控制边界，但不能冻结composition persisted DTO、source-ref kind/cardinality、ITEM-08 attach/read Port、stable errors、fixture、实现文件或产品验收命令。原因是ITEM-18尚无canonical Character permission contribution，ITEM-20尚未按finite/INLINE/FORK裁决Skill slot/context locator，ITEM-08 CTR-009也明确只冻结root owner responsibility而未冻结exact surface。
 
+**本页仍 `incomplete/blocked`，不得标 ready。** leftover 半边 [`WO-ITEM-07-010-COMP`](./WO-ITEM-07-010-COMP.md) 只钉 composition locator kind，不解 slot DTO。
+
+| ID | 事实 | 状态 |
+|---|---|---|
+| `BLOCK-07-010-01` | composition locator kind=`agent-resolution-receipt` | **closed**（[`010-COMP`](./WO-ITEM-07-010-COMP.md) `done/accepted`）。slot record 仍开 |
+| `BLOCK-07-010-02` | persisted slot DTO / Runtime·Character·Start·Skill source-ref kind/cardinality | **open**。不得发明 field 名或 canonical absent 编码（`absent` vs `null` 未写死） |
+| `BLOCK-07-010-03` | 12 `issue` / 08 attach / parent 整页 | **open**。COMP 不是 issue 授权 |
+
 ## 1. 功能与目标
 
 用户发起root Agent start时只提交既有`AgentStartInput`。Runtime自行解析并提交一个immutable resolution/composition receipt；调用方不交owner、composition locator、candidate ref、hash或source digest。ITEM-12只能按receipt exact ref读取每个适用slot，发布一个immutable permission candidate。只有ITEM-08在创建root Run的同一owner CAS里attach后，该candidate才是current；重启、并发或丢响应都不会产生第二permission identity。
