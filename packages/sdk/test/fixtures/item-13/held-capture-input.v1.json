@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-043",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "cleat-legal-min",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-proposal-ref",
+      "operation": "cleat-missing-proposal-ref",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "extra-write-idempotency-key",
+      "operation": "cleat-extra-write-idempotency-key",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "hatch-ten-keys",
+      "operation": "cleat-hatch-ten",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "bolt-twelve-keys",
+      "operation": "cleat-bolt-twelve",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "bind-twelve-keys",
+      "operation": "cleat-bind-twelve",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "tread-nine-keys",
+      "operation": "cleat-tread-nine",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "walk-five-keys",
+      "operation": "cleat-walk-five",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "proposal-revision-not-one",
+      "operation": "cleat-proposal-revision-not-one",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "proposal-id-not-prefix",
+      "operation": "cleat-proposal-id-not-prefix",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    }
+  ]
+}

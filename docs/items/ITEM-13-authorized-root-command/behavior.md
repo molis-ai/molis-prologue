@@ -53,6 +53,8 @@ ACT-004-HATCH Host GATE 输入十键 Domain：`validateLeaseCaptureInputV1` 只�
 
 ACT-004-BOLT Host SWAP 输入十二键 Domain：`validateHeldTextWriteInputV1` 只编译 SCAN 十一键 + `writeIdempotencyKey`。`writeIdempotencyKey` 为 Host safe-ASCII 且 ≠ SCAN `idempotencyKey`。INK 五键 / HATCH 十键 / BIND 十二键 / extra `queueRef` 对本刀非法。不是 SWAP wrap，不是 `004-C`。不得把 13-004 / 12-005 / 16-001 整页标 ready。不是 `checkpointRef` ready。
 
+ACT-004-CLEAT Host SCAN 输入十一键 Domain：`validateHeldCaptureInputV1` 只编译 GATE 十键 + `proposalRef`。HATCH 十键 / BOLT 十二键 / BIND 十二键对本刀非法。不是 SCAN wrap，不是 LOCK wrap，不是 `004-C`。不得把 13-004 / 12-005 / 16-001 整页标 ready。
+
 
 
 ACT-004-GATE same-command lease 读触点：`capture_with_lease` 先 `assert_active` 再 `capture_from_path`。lease 失败则读盘=0。不是 `005-E`（有真实读）。零写。不得 atomic replace。不得把 13-004 / 12-005 整页标 ready。

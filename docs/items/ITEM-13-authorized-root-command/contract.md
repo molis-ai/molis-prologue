@@ -566,6 +566,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-041`。不要冻 13-004 / 12-005 / 16-001。不是 `checkpointRef` ready。
 - **版本：** `1`。SWAP wrap / INK wrap / `004-C` / `005-E` / 标 004 ready 为 breaking。
 
+## CTR-ITEM-13-049 Host SCAN 输入十一键 Domain（004-CLEAT）
+
+`WO-ITEM-13-004-CLEAT` 已验收 Domain `validateHeldCaptureInputV1`：闭集十一键 SCAN/LOCK 输入信封。不是 SCAN wrap。不是 LOCK wrap。不是 HATCH wrap。不是 `004-C`。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/held-capture-input.ts#validateHeldCaptureInputV1`。无 public export。
+- **输入 / 输出：** closed GATE 十键 + `proposalRef` → frozen 同十一键或 `PATCH_INVALID`。
+- **稳定错误：** `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-043`。不要冻 13-004 / 12-005 / 16-001。
+- **版本：** `1`。SCAN wrap / HATCH wrap / `004-C` / 标 004 ready 为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
