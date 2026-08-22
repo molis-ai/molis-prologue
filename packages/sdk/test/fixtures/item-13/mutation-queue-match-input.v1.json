@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-029",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "mark-legal-min",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-idempotency-key",
+      "operation": "mark-missing-idempotency-key",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "extra-status",
+      "operation": "mark-extra-status",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "peak-four-keys",
+      "operation": "mark-peak-four",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "look-nine-keys",
+      "operation": "mark-look-nine",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "match-six-key-output",
+      "operation": "mark-match-six",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "grip-four-keys",
+      "operation": "mark-grip-four",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "kind-not-queue-item",
+      "operation": "mark-wrong-kind",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "proposal-id-not-prefix",
+      "operation": "mark-proposal-id-not-prefix",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "schema-version-string",
+      "operation": "mark-schema-string",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "queue-revision-not-one",
+      "operation": "mark-queue-revision-not-one",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "id-not-qitem-prefix",
+      "operation": "mark-id-not-qitem",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "idempotency-key-space",
+      "operation": "mark-idempotency-space",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    }
+  ]
+}

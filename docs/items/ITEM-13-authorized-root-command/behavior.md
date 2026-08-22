@@ -50,6 +50,8 @@ ACT-005-LOOK Host queue inspect 九键 Domain：`validateFileMutationQueueSnapsh
 
 ACT-005-PEAK Host `assert_head` 四键 Domain：`validateFileMutationQueueHeadFactV1` 只编译 `{schemaVersion, queueVersion, ref, status}`，`status` 仅 `queued`。LOOK 九键对本刀非法。不是 MATCH wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
 
+ACT-005-MARK Host MATCH 输入四键 Domain：`validateFileMutationQueueMatchInputV1` 只编译 `{schemaVersion, queueRef, proposalRef, idempotencyKey}`。PEAK 四键 / LOOK 九键 / MATCH 六键输出对本刀非法。不是 MATCH Host wrap，不是 durable。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
+
 
 ACT-004-PATH same-command Write 路径权威：`assert_write_path_with_lease` 先 `assert_active` 再 `assert_path(Write)`。`kind=file` 走 Existing；`kind=absent-leaf` 走 CreateLeaf 且不创建叶。lease 失败则 walk=0。只读 grant 失败。目标 bytes 不变。不是 `005-E`。不是 atomic replace。不是 GATE 读盘。不得把 13-004 / 12-005 整页标 ready。
 
