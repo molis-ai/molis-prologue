@@ -28,7 +28,7 @@
 | 3AF | [WO-ITEM-10-003-A-F](./work-orders/WO-ITEM-10-003-A-F.md) | `ready` | `done` |
 | 3B | [WO-ITEM-10-003-B](./work-orders/WO-ITEM-10-003-B.md) | `ready` | `done` |
 | 3C | [WO-ITEM-10-003-C](./work-orders/WO-ITEM-10-003-C.md) | `ready` | `done` |
-| 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `incomplete` | `blocked` |
+| 4 | [WO-ITEM-10-004](./work-orders/WO-ITEM-10-004.md) | `ready` | `ready` |
 | 4A | [WO-ITEM-10-004-A](./work-orders/WO-ITEM-10-004-A.md) | `ready` | `done` |
 | 4B | [WO-ITEM-10-004-B](./work-orders/WO-ITEM-10-004-B.md) | `ready` | `done` |
 | 4C | [WO-ITEM-10-004-C](./work-orders/WO-ITEM-10-004-C.md) | `ready` | `done` |
@@ -86,7 +86,7 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-003-A-F` 已 `ready / done / accepted`：`createTauriDispatchFencePort` + 三 command。focused 9/9，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-011`。accepted 拓扑现为 34/11。不得把 003-A / 10-003 / 12-005 整页标 ready。
 
-`WO-ITEM-10-003` 现为 `ready / blocked`：prepare / adjust / expiry / unknown 控制顺序已写；`BLOCK-10-003-01` 已关；`BLOCK-10-003-02` 已关（CTR-062 通道证明闭集 digest+check 冻在 Grant 行，CTR-063 mint 走 02-029 IDs）。不是 `ExactRef<"response-channel">`，不是 005-D/TIME receipt。执行锁 10-004 pair persist，不得 `ready/ready`，不得另建第二 ledger。fence **产品**已由 `003-A-F` 验收。003-A 整页仍 blocked。不得把 12-005 / 03-012 / 13-004 / 10-004 标 ready。不得新建 `003-D`。
+`WO-ITEM-10-003` 现为 `ready / blocked`：prepare / adjust / expiry / unknown 控制顺序已写；`BLOCK-10-003-01` 已关；`BLOCK-10-003-02` 已关（CTR-062 通道证明闭集 digest+check 冻在 Grant 行，CTR-063 mint 走 02-029 IDs）。不是 `ExactRef<"response-channel">`，不是 005-D/TIME receipt。执行锁 10-004 pair persist **accepted**，不得把 10-003 标 `ready/ready`，不得另建第二 ledger。fence **产品**已由 `003-A-F` 验收。003-A 整页仍 blocked。10-004 父页 pair 规格已 `ready/ready`。不得把 12-005 / 03-012 / 13-004 标 ready。不得新建 `003-D`。
 
 `WO-ITEM-10-004-A` 已 `ready / done / accepted`：prepared Effect persist + exact-ref get。focused 4/4，003-C 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-012`。不得把 10-004 / 10-003 整页标 ready。
 
@@ -130,14 +130,16 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-004-P` 已 `ready / done / accepted`：Pending 启动 class。focused 5/5，004-C 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-029`。不读 Clock。不得把 10-004 整页标 ready。
 
-`WO-ITEM-10-006-A` 已 `ready / done`：ACT-006 的 MockEffectLedger persist/get 半边。`bindMockEffectLedgerV1` 调用 004-A，不重写 CAS。不 pair / list / Grant。fixture `FX-ITEM-10-032`。focused `9/9` + 004-A 回归 `4/4`，`ARCHITECTURE_VALID`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
+`WO-ITEM-10-004` 整页现为 `ready / ready`：pair persist / effect_approval respond / `later` / adjust persist / identity 消费边界 / index list 已冻。一次 `effect-record` CAS 为 pair 权威；`pending-record` 只 materialize。`grantRef` citation。不调 061 / Grant Port。无 `004-Q`。fixture `FX-ITEM-10-040` / `FX-ITEM-10-041`。字母切片保持 accepted。不得把 10-003 标 `ready/ready`（执行锁本页 **accepted** 后由主 Session 串行改）。不得把 12-005 / 03-012 / 10-005 / 10-006 整页标 ready。
 
-`WO-ITEM-10-006-B` 已 `ready / done / accepted`：ACT-006 的 MockHitlController 普通 Pending 半边。`bindMockHitlControllerV1` 调用 004-C/D，不重写 reducer。不 pair / list / Grant。fixture `FX-ITEM-10-033`。focused `9/9` + 004-C 回归 `5/5` + 004-D 回归 `6/6`，`ARCHITECTURE_VALID`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
+`WO-ITEM-10-006-A` 已 `ready / done`：ACT-006 的 MockEffectLedger persist/get 半边。`bindMockEffectLedgerV1` 调用 004-A，不重写 CAS。不 pair / list / Grant。fixture `FX-ITEM-10-032`。focused `9/9` + 004-A 回归 `4/4`，`ARCHITECTURE_VALID`。10-006 / 005 / 003 / 12-005 整页仍 blocked。
 
-`WO-ITEM-10-006-C` 已 `ready / done / accepted`：ACT-006 的 MockHitlKit 组合半边。`bindMockHitlKitV1` 一次 bind 调用 006-A + 006-B，不重写 persist/respond。不 pair / list / Grant。fixture `FX-ITEM-10-034`。focused `8/8` + 006-A 回归 `9/9` + 006-B 回归 `9/9`，`ARCHITECTURE_VALID`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
+`WO-ITEM-10-006-B` 已 `ready / done / accepted`：ACT-006 的 MockHitlController 普通 Pending 半边。`bindMockHitlControllerV1` 调用 004-C/D，不重写 reducer。不 pair / list / Grant。fixture `FX-ITEM-10-033`。focused `9/9` + 004-C 回归 `5/5` + 004-D 回归 `6/6`，`ARCHITECTURE_VALID`。10-006 / 005 / 003 / 12-005 整页仍 blocked。
 
-`WO-ITEM-10-006-D` 已 `ready / done / accepted`：ACT-006 的 MockHitlTerminal 普通 cancel/expire 半边。`bindMockHitlTerminalV1` 调用 004-C/E，不重写 CAS。不 pair / later / list / Grant。fixture `FX-ITEM-10-035`。focused `9/9` + 004-C 回归 `5/5` + 004-E 回归 `5/5`，`ARCHITECTURE_VALID`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
+`WO-ITEM-10-006-C` 已 `ready / done / accepted`：ACT-006 的 MockHitlKit 组合半边。`bindMockHitlKitV1` 一次 bind 调用 006-A + 006-B，不重写 persist/respond。不 pair / list / Grant。fixture `FX-ITEM-10-034`。focused `8/8` + 006-A 回归 `9/9` + 006-B 回归 `9/9`，`ARCHITECTURE_VALID`。10-006 / 005 / 003 / 12-005 整页仍 blocked。
 
-08-011 inspect/attach 与 12-009 `revalidate` 已验收；ITEM-10 只经 CTR-061 消费 verified `{ref,hash}`。`authorize-by-policy` persist / `later` / pair 仍开（10-004）。Grant 通道证明 / mint 设计已冻在 10-003（`ready/blocked`；执行锁 pair persist）。不得发明第二 receipt ledger。不得把 10-003 标 `ready/ready`。不得把 12-005 / 10-004 标 ready。
+`WO-ITEM-10-006-D` 已 `ready / done / accepted`：ACT-006 的 MockHitlTerminal 普通 cancel/expire 半边。`bindMockHitlTerminalV1` 调用 004-C/E，不重写 CAS。不 pair / later / list / Grant。fixture `FX-ITEM-10-035`。focused `9/9` + 004-C 回归 `5/5` + 004-E 回归 `5/5`，`ARCHITECTURE_VALID`。10-006 / 005 / 003 / 12-005 整页仍 blocked。
+
+08-011 inspect/attach 与 12-009 `revalidate` 已验收；ITEM-10 只经 CTR-061 消费 verified `{ref,hash}`。`authorize-by-policy` persist 已由 004-J 关；`later` / pair / adjust / list 已由 10-004 父页冻成 `ready/ready`。Grant 通道证明 / mint 设计已冻在 10-003（`ready/blocked`；执行锁 10-004 pair persist **accepted**）。不得发明第二 receipt ledger。不得把 10-003 标 `ready/ready`。不得把 12-005 / 03-012 标 ready。
 
 `WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 12-005 整页标 ready。

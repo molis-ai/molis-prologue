@@ -37,7 +37,7 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 ### 1.1c ACT-ITEM-10-003 prepare/adjust/expiry + Grant mint（当前`ready/blocked`）
 
-`WO-ITEM-10-003` 父页设计已完整：prepare/adjust 的 `inputHash` / identity / request 必须经 CTR-061 `compute`（`BLOCK-10-003-01` 已关）；adjust 必须把 10-001 intent 与新 hash 一次 atomic commit，旧 grant 失效；awaiting expiry 固定 Pending=`expired` + Effect=`denied(approval-expired)`，不得自动 reprepare；unknown 固定 `reconciliation-required` 且 executor=0。`BLOCK-10-003-02` 已关：响应通道真实性是 Grant 行闭集 digest+check（CTR-062；tag `prologue-grant-response-channel-v1\0`；constituents = ownerNamespaceDigest + session + operation + pendingIssuance revision-1 + respondedPendingRevision + `"allow"`）。不是 `ExactRef<"response-channel">`，不是 005-D/TIME receipt，不是 Pending event，不是 ITEM-25 callback。Grant mint 走 02-029 三 command；nonce consume 名 `consume_authorization_grant_nonce`（crate-internal）；lookup 复算 digest 且须 nonce 已消费。重启后仍能从 durable 行重算 digest；`authorized` 无 fence 仍 004-H `re-evaluate`，consume/lookup=`GRANT_STALE`。执行锁 10-004 pair persist，页首不得 `ready/ready`。不实现 service。不得把 003-A / 12-005 / 03-012 / 13-004 / 10-004 标 ready。不得新建 `003-D`。
+`WO-ITEM-10-003` 父页设计已完整：prepare/adjust 的 `inputHash` / identity / request 必须经 CTR-061 `compute`（`BLOCK-10-003-01` 已关）；adjust 必须把 10-001 intent 与新 hash 一次 atomic commit，旧 grant 失效；awaiting expiry 固定 Pending=`expired` + Effect=`denied(approval-expired)`，不得自动 reprepare；unknown 固定 `reconciliation-required` 且 executor=0。`BLOCK-10-003-02` 已关：响应通道真实性是 Grant 行闭集 digest+check（CTR-062；tag `prologue-grant-response-channel-v1\0`；constituents = ownerNamespaceDigest + session + operation + pendingIssuance revision-1 + respondedPendingRevision + `"allow"`）。不是 `ExactRef<"response-channel">`，不是 005-D/TIME receipt，不是 Pending event，不是 ITEM-25 callback。Grant mint 走 02-029 三 command；nonce consume 名 `consume_authorization_grant_nonce`（crate-internal）；lookup 复算 digest 且须 nonce 已消费。重启后仍能从 durable 行重算 digest；`authorized` 无 fence 仍 004-H `re-evaluate`，consume/lookup=`GRANT_STALE`。执行锁 10-004 pair persist **accepted**，10-003 页首不得 `ready/ready`。不实现 service。10-004 父页 pair 规格已 `ready/ready`。不得把 003-A / 12-005 / 03-012 / 13-004 标 ready。不得新建 `003-D`。
 
 ### 1.1d ACT-ITEM-10-003-B prepare 信封半边（已验收）
 
@@ -75,7 +75,7 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-G` 已交付 prepared Effect standalone cancel/deny CAS + exact after-ref get。信封可选 `terminal`。不 authorize-by-policy。10-004 / 10-003 整页仍 blocked。
 
-`WO-ITEM-10-004-H` 交付单条 Effect startup class：`authorized` 一律 `re-evaluate`，不把 `policyReceiptRef` 当跨重启权威。不 inspect Host，不改 record。`authorize-by-policy` persist / pair / `later` 仍不可冻。
+`WO-ITEM-10-004-H` 交付单条 Effect startup class：`authorized` 一律 `re-evaluate`，不把 `policyReceiptRef` 当跨重启权威。不 inspect Host，不改 record。`authorize-by-policy` persist 已由 004-J 关；pair / `later` 见 1.1t。
 
 `WO-ITEM-10-004-I` 交付 dispatching `require-reconciliation` CAS。不写 terminal，不证明 Host receipt。10-004 整页仍 blocked。
 
@@ -101,6 +101,10 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-P` 已交付 Pending 启动 class：`open`=`recoverable-wait`；`resolved`/`cancelled`/`expired`=`local-replay`。不读 Clock。不 persist。
 
+### 1.1t ACT-ITEM-10-004 整页剩余（`ready/ready`）
+
+`WO-ITEM-10-004` 父页领取 leftover：pair persist、effect_approval respond、`later`、adjust persist、identity 消费边界、index list。AtomicStore 单行，pair 权威 = 一次 `effect-record` CAS，信封 `pair` 持 after-pending；`pending-record` 只 materialize，不是第二 ledger。Grant nonce 不进本行；`grantRef` 只 citation。adjust 收 caller `inputHash`，不调 061。list 只扫 004-B/F。无 `004-Q`。不得把 10-003 / 12-005 / 03-012 标 ready。10-003 执行锁保持到本页 **accepted**。
+
 `WO-ITEM-10-006-A` 已验收 testing MockEffectLedger persist/get（CTR-ITEM-10-055）：捕获 store，调用 004-A。不 pair / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-032`。
 
 `WO-ITEM-10-006-B` 已验收 testing MockHitlController 普通 Pending（CTR-ITEM-10-056）：捕获 store，调用 004-C/D。不 pair / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-033`。
@@ -111,7 +115,7 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 ### 1.1s ACT-ITEM-10-005-A safe snapshot get（已验收）
 
-`WO-ITEM-10-005-A` 已交付 exact-ref get + 10-001 projector。不回显正文。不 public facade。10-005 / 10-004 整页仍 blocked。
+`WO-ITEM-10-005-A` 已交付 exact-ref get + 10-001 projector。不回显正文。不 public facade。10-005 整页仍 blocked。
 
 ### 1.1b ACT-ITEM-10-003-A Host-private fence candidate（当前`incomplete/blocked`）
 
