@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-021",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "context-legal",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-context-ref",
+      "operation": "context-missing-context-ref",
+      "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-current-ref",
+      "operation": "context-extra-current-ref",
+      "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-relation-revision",
+      "operation": "context-extra-relation-revision",
+      "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-run-ref",
+      "operation": "context-extra-run-ref",
+      "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-permission-snapshot-ref",
+      "operation": "context-extra-permission-snapshot-ref",
+      "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" }
+    },
+    {
+      "id": "kind-agent-resolution-receipt",
+      "operation": "context-kind-agent-resolution-receipt",
+      "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" }
+    },
+    {
+      "id": "kind-permission-snapshot",
+      "operation": "context-kind-permission-snapshot",
+      "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" }
+    },
+    {
+      "id": "schema-version-string",
+      "operation": "context-schema-version-string",
+      "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" }
+    },
+    {
+      "id": "inspect-view-shaped",
+      "operation": "context-inspect-view-shaped",
+      "expected": { "status": "error", "code": "AGENT_INPUT_INVALID" }
+    }
+  ]
+}

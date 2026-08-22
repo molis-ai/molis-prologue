@@ -54,7 +54,8 @@ ACT-001 只消费 ITEM-04 Operation/Attempt **词表**（CTR-ITEM-04-002）。�
 | 008 | `packages/sdk/src/agent/application/recover-agent.ts`、`packages/sdk/src/testing/scripted-agent-driver.ts`、`loop-fixtures.ts`、`packages/sdk/test/item-08/**`、`examples/minimal-agent/basic-loop.ts` |
 | 009 | `packages/sdk/src/agent/domain/steer.ts`、`packages/sdk/src/agent/application/steer-agent.ts`、`packages/sdk/test/item-08/steer.test.ts` |
 | 010 | `packages/sdk/src/agent/domain/refinement.ts`、`packages/sdk/src/agent/application/run-verification.ts`、`packages/sdk/test/item-08/refinement.test.ts` |
-| 011 | `N/A`：WO-011 保持 `incomplete/blocked`；ITEM-07/17/20 三项 owner Contract accepted 前不冻结实现 allowlist |
+| 011-CUR | `packages/sdk/src/agent/domain/permission-current-context.ts`、`packages/sdk/test/fixtures/item-08/permission-current-context.v1.json`、`packages/sdk/test/item-08/p0/permission-current-context.test.ts`。不实现 inspect / attach / leftover 钉 relationRevision |
+| 011 | `N/A`：WO-011 整页保持 `incomplete/blocked`；ITEM-07/17/20 三项 owner Contract accepted 前不冻结 inspect Port / write CAS allowlist |
 
 Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM-10 Effect、ITEM-14 executor/scheduler、Host/provider adapters 为 deny scope。全部 Action还禁止修改 requirements/architecture/SSOT/其他 Item docs、未登记 vendor 或 Adeptify path。
 
@@ -70,10 +71,11 @@ Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM
 | FX-ITEM-08-006 | `packages/sdk/test/fixtures/item-08/refinement.v1.json` | on/off、verification pass/fail/repair-budget-exhausted/crash 的唯一同 Run 结果 |
 | FX-ITEM-08-007 | `packages/sdk/test/fixtures/item-08/start-agent.v1.json` | committed receipt → 一个 prepared Run/turn-1；同 key replay；异 input conflict；start-commit response-loss；零 activate-turn |
 | FX-ITEM-08-008 | `packages/sdk/test/fixtures/item-08/continue-agent.v1.json` | prepared → `RUN_NOT_CONTINUABLE`；continuable → 新 prepared `turn-N` 无 lease；pending 同 Turn 无伪 user message；同 key replay；CAS 一个 winner |
+| FX-ITEM-08-021 | `packages/sdk/test/fixtures/item-08/permission-current-context.v1.json` | 011-CUR：两键 contextRef kind=`agent-run`；extra currentRef/relationRevision/runRef 拒绝；不证明 inspect / attach |
 
 全部 hand-authored/generated、无真实 prompt/secret/path，schema `item-08-fixture/1`；oracle 更新必须说明 Contract version 影响。
 
-ACT-011 不在当前表新增 fixture。root binding surface、稳定错误和三项跨 owner Contract accepted 后，才按当时真实风险 JIT 冻结正向、并发、response-loss、restart、before/after revalidate 与 historical-retention fixture；不得以现有 Run transition 或 ITEM-12 content fixture代替。
+ACT-011 整页不在当前表另增 fixture。011-CUR 只登记 `FX-ITEM-08-021`。root binding surface、稳定错误和三项跨 owner Contract accepted 后，才按当时真实风险 JIT 冻结正向、并发、response-loss、restart、before/after revalidate 与 historical-retention fixture；不得以现有 Run transition 或 ITEM-12 content fixture代替。
 
 ## 6. Exact validation
 

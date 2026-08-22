@@ -327,6 +327,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-020`。后继 004 loop。Memory ≠ Host。
 - **版本：** `1`。loop/Host/broker/004 整页进入本切片为 breaking。
 
+### CTR-ITEM-08-023 Root permission contextRef kind（011-CUR）
+
+`WO-ITEM-08-011-CUR` 已验收 Domain `validateRootPermissionContextRefV1`：闭集两键 `{schemaVersion,contextRef}` → leftover 钉数字 `1` + ExactRef `"agent-run"`。不是 inspect Port。不是 leftover 钉 `relationRevision`。不是 `currentRef` 双必填。不要冻 08-011 整页。禁止 `011-A`。
+
+- **Surface：** `packages/sdk/src/agent/domain/permission-current-context.ts#validateRootPermissionContextRefV1`。无 public export。
+- **输入 / 输出：** `{schemaVersion, contextRef}` → `{schemaVersion:1, contextRef}` 或 `AGENT_INPUT_INVALID`。
+- **稳定错误：** `AGENT_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-08-021`。不要冻 08-011 / 12-009 / 10-002。12 不得把本刀当 inspect 授权。ITEM-10 不得把本刀当 current identity。
+- **版本：** `1`。relationRevision leftover 钉 / currentRef 双必填 / inspect Port / attach / 08-011 整页进入本切片为 breaking。
+
 ### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
 
 本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。
@@ -379,6 +389,7 @@ continueAgentRunV1(input: unknown): Promise<
 | CTR-ITEM-08-007 | `steer` queue | running Run/active Turn exact refs、expectedRevision、bounded message/ref、key | durable ordinal receipt consumed at next safe model boundary in the same Turn | `RUN_NOT_RUNNING`、`TURN_NOT_ACTIVE`、`STEER_TOO_LARGE`、`STEER_QUEUE_FULL`、`RUN_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | virtual-boundary queue；App/session-steer Tool；command `1` |
 | CTR-ITEM-08-008 | same-Run verification | candidate result/evidence refs、frozen refinement mode/strategy、remaining budget | pass receipt、bounded repair continuation或 terminal verification failure；Run identity 不变 | `VERIFICATION_INPUT_INVALID`、`REFINEMENT_STRATEGY_UNAVAILABLE`、`REFINEMENT_BUDGET_EXHAUSTED`、`VERIFICATION_FAILED` | scripted verifier；Goal/Runtime；strategy contract `1` |
 | CTR-ITEM-08-009 | root Run current permission owner responsibility；exact surface仍blocked | exact root Run、published candidate、observed Run/relation revisions、idempotency binding（shape未冻结） | single current binding / read-only relation view（shape未冻结） | stable codes未冻结；missing/change/loser必须是lifecycle stale而非content corruption | ITEM-12 read-only consumer；ITEM-07/17/20 accepted前无Mock/Port version |
+| CTR-ITEM-08-023 | root current contextRef kind leftover（011-CUR；整页仍 blocked） | `{schemaVersion, contextRef}` | frozen `{schemaVersion:1, contextRef: ExactRef<"agent-run">}` | `AGENT_INPUT_INVALID` | focused `FX-ITEM-08-021`；不要冻 08-011 / 12-009；schema `1` |
 
 ## 4. Budget accounting rule `budget-v1`
 

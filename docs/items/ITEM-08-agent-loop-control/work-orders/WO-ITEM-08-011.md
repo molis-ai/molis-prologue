@@ -17,6 +17,14 @@
 
 本WO只把BLOCK-12-009-01/06从“owner未知”缩到三个精确owner action；不宣称两项blocker已解除，也不把CTR-ITEM-12-011 candidate shape冒充accepted implementation source。
 
+**本页仍 `incomplete/blocked`，不得标 ready。** leftover 半边 [`WO-ITEM-08-011-CUR`](./WO-ITEM-08-011-CUR.md) 只钉 inspect 输入的 `contextRef` kind，不解 relationRevision / inspect Port / write CAS。禁止 `011-A`。
+
+| ID | 事实 | 状态 |
+|---|---|---|
+| `BLOCK-08-011-01` | root context locator kind=`agent-run` | **closed**（[`011-CUR`](./WO-ITEM-08-011-CUR.md) `done/accepted`）。view/Port 仍开 |
+| `BLOCK-08-011-02` | relationRevision 起始值/上限/codec | **open**。不得 leftover 钉整数界 |
+| `BLOCK-08-011-03` | inspect view `{contextRef,currentRef,relationRevision}` / attach CAS / parent 整页 | **open**。CUR 不是 inspect 授权；不得把 `currentRef` 与 `contextRef` 绑成双必填 |
+
 ## 1. 功能与目标
 
 为root Agent Run建立唯一可解释的current permission identity：每个可执行`agent-run`恰有一个由其既有Run owner持有的current `permission-snapshot` exact ref。initial attach、后续显式narrowing replace、并发winner、response-loss、restart与ITEM-12 revalidate都围绕同一owner state运行；用户不会因重启、竞态或live latest变化而在同一Run上获得另一套“当前权限”。

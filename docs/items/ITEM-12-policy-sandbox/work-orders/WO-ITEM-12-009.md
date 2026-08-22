@@ -179,8 +179,8 @@ git diff --no-index --check /dev/null docs/items/ITEM-12-policy-sandbox/work-ord
 | 候选半边 | 裁决 | 理由 |
 |---|---|---|
 | 再包 009-D persist/get | **过薄，不新建** | 009-D 已把 009-C intent 交给 009-A 形 Port。再包一层 kit / 改名 factory 无新可观察行为 |
-| `issue({compositionRef})` | **不能冻** | 07-004 虽有 `kind="agent-resolution-receipt"`，07-010 仍 `incomplete/blocked`：slot DTO、source-ref kind/cardinality、ITEM-18 Character contribution、ITEM-20 Skill slot 未冻。issue 不能把这些诚实标 out of scope 还声称读 composition |
-| `inspect` 微 WO / current-binding Domain | **否决** | `contextRef` kind、write CAS、restart restore、stale code 仍归 01/06。CTR-011 inspect 形不是实现授权 |
+| `issue({compositionRef})` | **不能冻** | compositionRef **kind** 由 [`07-010-COMP`](../../ITEM-07-agent-start-input/work-orders/WO-ITEM-07-010-COMP.md) leftover 钉。07-010 整页仍 `incomplete/blocked`：slot DTO、source-ref kind/cardinality、ITEM-18 Character contribution、ITEM-20 Skill slot 未冻。issue 不能把这些诚实标 out of scope 还声称读 composition。**禁止** 12 实现 issue |
+| `inspect` 微 WO / current-binding Domain | **否决** | inspect **输入** `contextRef` kind 由 [`08-011-CUR`](../../ITEM-08-agent-loop-control/work-orders/WO-ITEM-08-011-CUR.md) leftover 钉。write CAS、restart restore、`relationRevision` bound、stale code 仍归 01/06。CTR-011 inspect **view** 不是实现授权。**禁止** 12 另开 inspect 微 WO |
 | revalidate 纯函数 | **不能冻** | 若收“当前 source digest”会提前冻 01/02/04 exact fixture；若读 current 则属 01/06 |
 | rule-layer digest 单函数 / HardDeny resolver 再包 `getCurrentHardDenyCorpus` | **微 WO，不新建** | 009-B 已编外层 preimage；inner formula 不解 issue。再包 006-A 过薄 |
 | 把 009-D `publication` 当 10-002 identity | **禁止** | `BLOCK-10-002-02` 仍要 current-binding revalidate + verified hash。candidate row ≠ current ≠ handoff |
@@ -191,8 +191,8 @@ git diff --no-index --check /dev/null docs/items/ITEM-12-policy-sandbox/work-ord
 
 | 缺口 | 唯一 owner | 当前事实 |
 |---|---|---|
-| composition locator + slot DTO | [`WO-ITEM-07-010`](../../ITEM-07-agent-start-input/work-orders/WO-ITEM-07-010.md) | locator 概念已写 `AgentResolutionReceipt.ref`；实现 API / fixture / allowlist 明确未冻 |
-| root current attach surface | [`WO-ITEM-08-011`](../../ITEM-08-agent-loop-control/work-orders/WO-ITEM-08-011.md) | 只冻 owner 责任，不冻 DTO / Port / 错误 / argv |
+| composition locator + slot DTO | [`WO-ITEM-07-010`](../../ITEM-07-agent-start-input/work-orders/WO-ITEM-07-010.md) | locator **kind** 由 [`07-010-COMP`](../../ITEM-07-agent-start-input/work-orders/WO-ITEM-07-010-COMP.md) leftover 钉；slot DTO / source-ref kind/cardinality 明确未冻。不解 `issue` |
+| root current attach surface | [`WO-ITEM-08-011`](../../ITEM-08-agent-loop-control/work-orders/WO-ITEM-08-011.md) | inspect 输入 `contextRef` **kind** 由 [`08-011-CUR`](../../ITEM-08-agent-loop-control/work-orders/WO-ITEM-08-011-CUR.md) leftover 钉；relationRevision bound / write CAS / inspect Port 明确未冻。不解 `inspect` |
 | Host semantic ceiling digest | ITEM-02/13 | manifest 含 instance/attestation；authorized-root 无跨 instance semantic digest。不得用 005-D lease 或 PolicyReceipt 替代 |
 | island/Start/subset | ITEM-07/18/20 | 只有 refs/hash shape，无 canonical contribution owner |
 

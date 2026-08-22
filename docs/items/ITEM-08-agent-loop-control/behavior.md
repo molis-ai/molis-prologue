@@ -47,6 +47,8 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 `WO-ITEM-08-004-A` 已交付：observation→next-turn 信封 Domain 编译。BEH-002/003 在本切片只证明 logicalIndex 提交序与 call/observation mismatch。`reconciliation-required` 先于 bijection。model→broker、Host/broker execute、wait-input/terminal 仍归 004 整页。不得把 004 / 03-012 / 14-004 / 10-002 / 12-005 整页标 ready。
 
+`WO-ITEM-08-011-CUR` 冻结 Domain 两键 root context locator：`schemaVersion=1` + `contextRef` kind=`agent-run`。不是 inspect，不是 leftover 钉 `relationRevision`，不是 attach。BEH-017～022 仍只属于 WO-011 整页。不得把 08-011 / 12-009 / 10-002 整页标 ready。fixture `FX-ITEM-08-021`。
+
 ## 2. Behavior matrix
 
 | Behavior ID | 场景 | 验收测试 |
