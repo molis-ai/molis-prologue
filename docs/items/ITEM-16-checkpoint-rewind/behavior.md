@@ -48,6 +48,8 @@
 
 `WO-ITEM-16-001-CAPTURE` 已实现 Host-internal disk capture：闭集七键 + attested grant → 同一函数内 `assert_path`（Existing / Read）→ no-follow 读盘 → 001-K `apply`（磁盘计算 `bytesHash` / `logicalSize`）。无新 Tauri command。不调 `SandboxLeaseState.assert_active`。不改 `files.rs` / `lib.rs` / 42/13。001-K 对不存在 path 的注入仍成功；本刀对缺文件失败。capture 后原文件 bytes 不变。不得把 001 整页或 13-004 / 12-005 标 ready。fixture `FX-ITEM-16-030`。
 
+`WO-ITEM-16-001-SHOT` 冻结 Domain 九键 Host inspect 信封：`schemaVersion=1` + `snapshotVersion="checkpoint-snapshot-v1"` + `ref.kind="checkpoint-snapshot"`。不是 SNAP，不是 CAPTURE。不得把 16-001 / 13-004 整页标 ready。fixture `FX-ITEM-16-031`。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

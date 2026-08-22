@@ -318,6 +318,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-030` + Rust `item_16_checkpoint_capture`。001-K 回归。不要冻 001 整页。不要冻 13-004。
 - **版本：** `1`。加 JS command / 改 `lib.rs` / 改 42/13 / `SandboxLeaseState.assert_active` / 标 001 或 13-004 ready 为 breaking。
 
+### CTR-ITEM-16-036 Host checkpoint inspect 九键 Domain（001-SHOT）
+
+`WO-ITEM-16-001-SHOT` 已验收 Domain `validateCheckpointHostSnapshotV1`：闭集九键 001-K inspect 信封。不是 SNAP。不是 CAPTURE。不要冻 16-001 整页。13-004 不得把本刀当 `checkpointRef` ready。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/host-snapshot.ts#validateCheckpointHostSnapshotV1`。无 public export。
+- **输入 / 输出：** closed 九键 `{schemaVersion, snapshotVersion, ref, checkpointId, rootRef, pathRef, bytesHash, logicalSize, status}` → frozen 同九键或 `CHECKPOINT_INPUT_INVALID`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-031`。不要冻 16-001 / 13-004。
+- **版本：** `1`。CAPTURE wrap / persist / leftover 钉数组 / 新 command / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
