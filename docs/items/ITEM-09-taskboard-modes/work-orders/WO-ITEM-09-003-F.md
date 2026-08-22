@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validatePlanIngestPolicyV1`。**不覆盖** planHash digest / budget / idempotencyKey / persist / wrapping 003-D leftover-pin failurePolicy / wrapping 002-A leftover-pin failurePolicy / 003 整页 |
 | 已完成前置 | `WO-ITEM-09-003-E` `done/accepted`。`WO-ITEM-09-001-A` `done/accepted`。本刀必须调用 003-E 与 001-A。不得把 `failurePolicy` 喂给 003-E。不得把整包喂给 001-A。**禁止**调用 003-D / 003-C / 003-B / 002-A / 003-A / 001-D / kernel `validateExactRef` |
-| 直接后继 | leftover planHash digest / budget / persist / idempotencyKey 仍开。003 整页仍 blocked。不得把 003 / 002 / 001 / 20-001 / 31-001 标 ready |
+| 直接后继 | leftover ingest 003-F+idempotencyKey 信封已由 [`WO-ITEM-09-003-G`](./WO-ITEM-09-003-G.md) 领取。extra `idempotencyKey` 仍为本刀 extra。leftover planHash digest / budget / persist 仍开。003 整页仍 blocked。不得把 003 / 002 / 001 / 20-001 / 31-001 标 ready |
 | 迁移分类 | `适配复用` 003-E 抽出纪律 + 001-A 三字面 leftover（002-A 抽出 `{ failurePolicy }` 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

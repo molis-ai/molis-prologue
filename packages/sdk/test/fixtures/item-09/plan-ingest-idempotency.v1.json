@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-037",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1"
+      },
+      "expected": {
+        "status": "ok",
+        "nodeCount": 1,
+        "dependencyCount": 0,
+        "runId": "run.1",
+        "turnId": "turn.1",
+        "resourceId": "rr.1",
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1"
+      }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "planHash": "hash.1"
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "extra-budget",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "budget": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "missing-key",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents"
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "missing-policy",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "idempotencyKey": "key.1"
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "empty-key",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": ""
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "extra-persist",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 },
+        "planResourceRef": { "kind": "result-resource", "id": "rr.1", "revision": 1 },
+        "failurePolicy": "fail-dependents",
+        "idempotencyKey": "key.1",
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    }
+  ]
+}
