@@ -347,7 +347,7 @@ interface SkillInvocationHandle {
   state: SkillInvocationState; // leftover 钉七字面 prepared|running|waiting_child|completed|failed|cancelled|reconciliation_required；未知字面 SKILL_INVALID_MANIFEST。不另建 classify。不跑转移表。禁止调用 classifySkillIntentStateV1
   mode: "finite" | "INLINE" | "FORK"; // P0 Domain classifySkillExecutionKindV1({ kind })；本信封必须抽出 { kind: mode }。未知字面 SKILL_INVALID_MANIFEST
   childRef?: ExactRef<"subagent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="subagent-run"；invocation handle childRef 信封 P0 Domain validateSkillInvocationHandleChildV1：闭集恰好 INVOKE 五键 + childRef。必须抽出 INVOKE 五键调用 validateSkillInvocationHandleCoreV1，不得把 childRef 喂给 INVOKE。禁止独立 { childRef }。缺 childRef 不得退回 INVOKE。resultRef extra，禁止 dual-required
-  resultRef?: ResultResourceRef; // leftover 钉闭集 { kind, id, revision }；kind==="result-resource"；invocation handle resultRef 信封 P0 Domain validateSkillInvocationHandleYieldV1：闭集恰好 CHILD 六键 + resultRef。必须抽出 CHILD 六键调用 validateSkillInvocationHandleChildV1，不得把 resultRef 喂给 CHILD。禁止独立 { resultRef }。缺 resultRef 不得退回 CHILD。禁止 leftover 钉 ResultResource identity。禁止 dual-required
+  resultRef?: ResultResourceRef; // leftover 钉闭集 { kind, id, revision }；kind==="result-resource"；invocation handle resultRef 信封 P0 Domain validateSkillInvocationHandleYieldV1：闭集恰好 CHILD 六键 + resultRef。必须抽出 CHILD 六键调用 validateSkillInvocationHandleChildV1，不得把 resultRef 喂给 CHILD。禁止独立 { resultRef }。缺 resultRef 不得退回 CHILD。禁止 leftover 钉 ResultResource identity。禁止 dual-required。INVOKE+resultRef 信封 P0 Domain validateSkillInvocationHandleJoinV1：闭集恰好 INVOKE 五键 + resultRef。JOIN 抽出 INVOKE，不是 wrapping INVOKE leftover-pin childRef。必须抽出 INVOKE 五键调用 validateSkillInvocationHandleCoreV1，不得把 resultRef 喂给 INVOKE。禁止独立 { resultRef }。禁止抽出 CHILD/YIELD。禁止 wrapping INVOKE leftover-pin childRef。禁止 wrapping CHILD leftover-pin resultRef。禁止 wrapping YIELD leftover-pin hashes/timeoutMs/content identity。禁止 dual-required。缺 resultRef 不得退回 INVOKE。childRef extra
   replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 
@@ -936,7 +936,7 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 
 ## CTR-ITEM-20-057 SkillInvocationHandle 核心信封 domain（001-INVOKE）
 
-`WO-ITEM-20-001-INVOKE` 冻结 `validateSkillInvocationHandleCoreV1`：闭集 `{ invocationRef, operationRef, state, mode, replayed }`。必须抽出 `{ kind: mode }` 调用 001-B。`invocationRef` leftover 钉 ExactRef `"skill-invocation"`。`operationRef` leftover 钉 ExactRef `"operation"`。`state` leftover 钉七字面。`replayed` leftover 钉 boolean。`childRef` / `resultRef` extra。不解 persist / digest / timeout。不调用 001-H / PATCH / TURN。不发明 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `prologue.skill.input.v1`。缺 `mode` 不得退回 001-B。001-B 合法 `{ kind:"INLINE" }` 对本刀非法。
+`WO-ITEM-20-001-INVOKE` 冻结 `validateSkillInvocationHandleCoreV1`：闭集 `{ invocationRef, operationRef, state, mode, replayed }`。必须抽出 `{ kind: mode }` 调用 001-B。`invocationRef` leftover 钉 ExactRef `"skill-invocation"`。`operationRef` leftover 钉 ExactRef `"operation"`。`state` leftover 钉七字面。`replayed` leftover 钉 boolean。`childRef` extra。`resultRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。extra-result 仍为本刀 extra。不解 persist / digest / timeout。不调用 001-H / PATCH / TURN。不发明 `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `prologue.skill.input.v1`。缺 `mode` 不得退回 001-B。001-B 合法 `{ kind:"INLINE" }` 对本刀非法。
 
 - **Surface：** `packages/sdk/src/skill/domain/invocation-handle.ts#validateSkillInvocationHandleCoreV1`。无 public export。
 - **输入 / 输出：** closed 五键 → frozen `{ invocationRef, operationRef, state, mode, replayed }`。`mode` 为 001-B frozen `kind`。
@@ -963,3 +963,13 @@ Manifest/snapshot、intent、invocation、finite step/receipt、discovery/source
 - **稳定错误：** `SKILL_INVALID_MANIFEST` 及 CHILD / INVOKE 原样码。本切片不发 `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID` / `SKILL_INVOKE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-20-057`。001-CHILD 回归。不要冻 001 整页。
 - **版本：** `1`。persist / leftover 钉 hashes identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 `content` identity / dual-required / 独立 `{ resultRef }` / 整包喂 CHILD / 缺 resultRef 退回 CHILD / 调用 INVOKE/001-B/001-H/PATCH/TURN / `prologue.skill.input.v1` / 标 001 ready 为 breaking。
+
+## CTR-ITEM-20-060 SkillInvocationHandle INVOKE+resultRef 信封 domain（001-JOIN）
+
+`WO-ITEM-20-001-JOIN` 冻结 `validateSkillInvocationHandleJoinV1`：闭集 INVOKE 五键 + `resultRef`。必须抽出 INVOKE 五键调用 `validateSkillInvocationHandleCoreV1`。`resultRef` leftover 钉 ExactRef `"result-resource"`。CHILD 已 leftover 钉 INVOKE+childRef 兄弟信封；JOIN 抽出 INVOKE，不是 wrapping INVOKE leftover-pin childRef。YIELD wrapping CHILD leftover-pin resultRef 是另一闭集，不得重冻。不解 persist / digest / timeout。不调用 CHILD / YIELD / 001-B / 001-H / PATCH / TURN / kernel `validateExactRef`。不发明 `SKILL_JOIN_INVALID` / `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `prologue.skill.input.v1`。缺 `resultRef` 不得退回 INVOKE。INVOKE 合法五键对本刀非法。本刀合法六键对 INVOKE 非法。CHILD 合法六键对本刀非法。YIELD 合法七键对本刀非法。禁止 wrapping INVOKE leftover-pin childRef。禁止 wrapping CHILD leftover-pin resultRef。禁止 wrapping YIELD leftover-pin hashes/timeoutMs/content identity。禁止 dual-required。
+
+- **Surface：** `packages/sdk/src/skill/domain/invocation-handle-join.ts#validateSkillInvocationHandleJoinV1`。无 public export。
+- **输入 / 输出：** closed 六键 → frozen INVOKE 五键 + `resultRef`。前五键为 INVOKE frozen 成功值。`resultRef` leftover ExactRef `"result-resource"`。
+- **稳定错误：** `SKILL_INVALID_MANIFEST` 及 INVOKE/001-B 原样码。本切片不发 `SKILL_JOIN_INVALID` / `SKILL_YIELD_INVALID` / `SKILL_CHILD_INVALID` / `SKILL_INVOCATION_INVALID` / `SKILL_HANDLE_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-20-058`。001-INVOKE 回归。不要冻 001 整页。
+- **版本：** `1`。persist / leftover 钉 hashes identity / leftover 钉 timeout / leftover 钉 secrets 数组 / leftover 钉 `content` identity / leftover 钉 childRef / wrapping INVOKE leftover-pin childRef / wrapping CHILD leftover-pin resultRef / wrapping YIELD leftover-pin hashes/timeoutMs/content identity / 独立 `{ resultRef }` / 整包喂 INVOKE / 缺 resultRef 退回 INVOKE / 抽出 CHILD/YIELD / dual-required / 重冻 CHILD / 重冻 YIELD / `prologue.skill.input.v1` / 标 001 ready 为 breaking。

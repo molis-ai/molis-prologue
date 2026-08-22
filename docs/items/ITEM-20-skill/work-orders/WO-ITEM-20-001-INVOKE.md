@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateSkillInvocationHandleCoreV1`。**不覆盖** persist / childRef / resultRef / hashes / timeout / 001 整页 |
 | 已完成前置 | `WO-ITEM-20-001-B` / `WO-ITEM-20-001-PATCH` `done/accepted`。本刀必须调用 001-B。不得把 refs / `state` / `replayed` 喂给 001-B。**禁止**调用 001-H / PATCH / TURN / BLOB / REWRITE / INTENT / RUN / kernel `validateExactRef` |
-| 直接后继 | leftover childRef 已由 [`WO-ITEM-20-001-CHILD`](./WO-ITEM-20-001-CHILD.md) 验收。leftover resultRef / persist-intent / timeout 数值界 / secrets 数组冲突 / hashes digest / `content` identity / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
+| 直接后继 | leftover childRef 已由 [`WO-ITEM-20-001-CHILD`](./WO-ITEM-20-001-CHILD.md) 验收。leftover resultRef wrapping 已由 [`WO-ITEM-20-001-JOIN`](./WO-ITEM-20-001-JOIN.md) 领取。extra `resultRef` 仍为本刀 extra。leftover persist-intent / timeout 数值界 / secrets 数组冲突 / hashes digest / `content` identity / SkillResourceDeclaration.maxBytes / allowedToolRefs 数组长度仍开。001 整页仍 blocked。不得把 20-001 / 22-001-A / 28-001 / 31-001 / 23-001-A 标 ready |
 | 迁移分类 | `适配复用` 001-B + ExactRef leftover + 七字面 leftover + boolean leftover；vendor copy=`0` |
 
 ## 0. Blockers
