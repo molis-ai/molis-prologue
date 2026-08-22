@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-026",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "note-legal-min",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "legal-revoked",
+      "operation": "note-legal-revoked",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-snapshot-version",
+      "operation": "note-missing-snapshot-version",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "extra-patch",
+      "operation": "note-extra-patch",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "extra-text",
+      "operation": "note-extra-text",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "prepare-seven-keys",
+      "operation": "note-prepare-seven",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "grip-four-keys",
+      "operation": "note-grip-four",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "match-four-keys",
+      "operation": "note-match-four",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "fingerprints-unequal",
+      "operation": "note-fingerprints-unequal",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "schema-version-string",
+      "operation": "note-schema-string",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "kind-not-patch-proposal",
+      "operation": "note-wrong-kind",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "revision-not-one",
+      "operation": "note-revision-not-one",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "id-not-proposal-prefix",
+      "operation": "note-id-not-proposal",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "text-length-string-zero",
+      "operation": "note-text-length-string",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "text-length-over-max",
+      "operation": "note-text-length-over-max",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    }
+  ]
+}

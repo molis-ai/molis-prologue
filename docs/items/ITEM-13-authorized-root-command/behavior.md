@@ -33,6 +33,9 @@ ACT-004-B commit 信封 Domain：`compileCommitPatchIntentV1` 只编译闭集十
 
 ACT-004-HOLD Host-private PatchProposal 表：`PatchProposalState` 只 persist 004-A 七键，inspect 不含 text，零写、无 touch。不是 `004-C`，不登记 command。restart 清空。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
+ACT-004-NOTE Host HOLD inspect 九键 Domain：`validatePatchProposalSnapshotV1` 只编译 HOLD inspect 闭集，无 text。`status=held|revoked`。`textLength` 为 `0..1048576`。两枚 fingerprint 不得互比。004-A 七键对本刀非法。不是 `004-C`，不是 GRIP wrap。不得把 13-004 / 12-005 整页标 ready。
+
+
 ACT-004-GATE same-command lease 读触点：`capture_with_lease` 先 `assert_active` 再 `capture_from_path`。lease 失败则读盘=0。不是 `005-E`（有真实读）。零写。不得 atomic replace。不得把 13-004 / 12-005 整页标 ready。
 
 ACT-004-STAGE next-content identity bind：`stage_proposal` 先 inspect HOLD 再 inspect 001-K。`baseFingerprint != bytesHash` 或 root 不等则 `PATCH_ASSERT_MISMATCH` 且 001-K 不加行。成功八键 `nextFingerprint=textHash`、`nextLogicalSize=textLength`、`status=staged`。零 apply、零写。不是 `004-C`。不得把 13-004 / 12-005 / 16-001 整页标 ready。

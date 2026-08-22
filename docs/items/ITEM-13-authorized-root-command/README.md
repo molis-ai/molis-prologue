@@ -30,6 +30,7 @@
 | 4SCAN | [WO-ITEM-13-004-SCAN](./work-orders/WO-ITEM-13-004-SCAN.md) | `ready` | `done` |
 | 4LOCK | [WO-ITEM-13-004-LOCK](./work-orders/WO-ITEM-13-004-LOCK.md) | `ready` | `done` |
 | 4NEXT | [WO-ITEM-13-004-NEXT](./work-orders/WO-ITEM-13-004-NEXT.md) | `ready` | `done` |
+| 4NOTE | [WO-ITEM-13-004-NOTE](./work-orders/WO-ITEM-13-004-NOTE.md) | `ready` | `done` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
 | 5MATCH | [WO-ITEM-13-005-MATCH](./work-orders/WO-ITEM-13-005-MATCH.md) | `ready` | `done` |
@@ -52,7 +53,7 @@ WO-ITEM-13-002已`ready/done/accepted`：exact3交付产品private `root_guard`�
 
 WO-ITEM-13-003现为`ready/done`：`BLOCK-13-003-02/03`已关闭。008-D 已冻 `file-read@1` 与四只读 command/method/ACL；CTR-ITEM-13-003 已冻 exact keys/bounds/cursor/`literal-utf8-v1`。12-005 仍只收成 lease own-key + `assert_active` + 每次 `assert_path`。accepted Host 数字在本 WO 产品 accepted 前仍为 27/9。不得发明第五 command，不得实现 patch。
 
-WO-ITEM-13-004 整页仍 `incomplete/blocked`：commit/touch 仍等 12-005 same-command assert+touch、16-001 Host checkpoint、24-009 写闸 receipt、10-003 整页、13-005 queue。`BLOCK-13-004-07` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）。不得把本页或 12-005 / 10-003 标 ready。不依赖 lease 的 Domain 信封已由 004-A / 004-B 抽完。不得新建 `004-C`。
+WO-ITEM-13-004 整页仍 `incomplete/blocked`：commit/touch 仍等 12-005 same-command assert+touch、16-001 Host checkpoint、24-009 写闸 receipt、10-003 整页、13-005 queue。`BLOCK-13-004-07` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）。不得把本页或 12-005 / 10-003 标 ready。不依赖 lease 的 apply/commit Domain 信封已由 004-A / 004-B 抽完。不得新建 `004-C`。HOLD inspect leftover-pin 见 [`004-NOTE`](./work-orders/WO-ITEM-13-004-NOTE.md)；不是 `004-C`。
 
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
@@ -77,6 +78,8 @@ WO-ITEM-13-004-SCAN 已 `ready / done / accepted`：inspect HOLD `held` 然后�
 WO-ITEM-13-004-LOCK 已 `ready / done / accepted`：SCAN capture 然后 STAGE CAS。零内容写。focused Rust 6/6，SCAN 6/6，STAGE 12/12，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-020` / `CTR-ITEM-13-026`。独立复核 ACCEPT，Blocker/P1=`0/0`。mismatch 不写内容。不得二次 `assert_active`。不得把 13-004 / 12-005 整页标 ready。
 
 WO-ITEM-13-004-NEXT 已 `ready / done / accepted`：SCAN capture 然后 RESULT 注入下一份 snapshot。零盘写。focused Rust 8/8，SCAN 6/6，RESULT 15/15，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-021` / `CTR-ITEM-13-027`。独立复核 ACCEPT，Blocker/P1=`0/0`。与 LOCK 正交。不是 `checkpointRef` ready。不得把 13-004 / 12-005 / 16-001 整页标 ready。
+
+`WO-ITEM-13-004-NOTE` 已 `ready / done / accepted`：Domain `validatePatchProposalSnapshotV1`，闭集九键 HOLD inspect 信封，无 text。focused 17/17，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-026` / `CTR-ITEM-13-032`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 `004-C`，不是 004-A wrap，不是 GRIP wrap。不得把 13-004 / 12-005 整页标 ready。
 
 WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）；产品半边仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
 

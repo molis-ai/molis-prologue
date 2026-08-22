@@ -416,6 +416,17 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-025`。不要冻 13-005 / 13-004。
 - **版本：** `1`。LOOK wrap / MATCH wrap / durable / started / 标 005 ready 为 breaking。
 
+## CTR-ITEM-13-032 Host HOLD inspect 九键 Domain（004-NOTE）
+
+`WO-ITEM-13-004-NOTE` 已验收 Domain `validatePatchProposalSnapshotV1`：闭集九键 HOLD inspect 信封。无 text。不是 `004-C`。不是 004-A wrap。不是 GRIP wrap。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/patch-proposal-snapshot.ts#validatePatchProposalSnapshotV1`。无 public export。
+- **输入 / 输出：** closed 九键 `{schemaVersion, snapshotVersion, ref, rootRef, operationRef, baseFingerprint, textHash, textLength, status}` → frozen 同九键或 `PATCH_INVALID`。`status` 为 `held|revoked`。`textLength` 为整数 `0..1048576`。
+- **稳定错误：** `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-026`。不要冻 13-004 / 12-005。
+- **版本：** `1`。`004-C` / 004-A wrap / GRIP wrap / 两枚 fingerprint 互比 / 标 004 ready 为 breaking。
+
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
