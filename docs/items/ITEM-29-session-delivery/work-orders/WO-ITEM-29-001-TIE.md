@@ -6,8 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-29` / `ACT-ITEM-29-001` 切片 `29-001-TIE` / `CTR-ITEM-29-035` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收结论 | 待执行 |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + ATTEMPT 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateDeliverySnapshotTieV1`。**不覆盖** hop 派生 / fingerprint / persist / Date / wrapping ATTEMPT leftover-pin terminalReceiptRef / wrapping CLAIM leftover-pin responseRef / leftover 钉 hopCount / leftover 钉 terminalReceiptRef / 001 整页 |
 | 已完成前置 | `WO-ITEM-29-001-ATTEMPT` `done/accepted`。本刀必须调用 ATTEMPT。不得把 `responseRef` 喂给 ATTEMPT。**禁止**调用 ACK / CLAIM / REPLY / TERM / SPAN / TIME / CORE / JOIN envelope / kernel `validateExactRef` |
@@ -164,10 +164,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 ATTEMPT；抽出四键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_TIE_INVALID` / `DELIVERY_ACK_INVALID` / `DELIVERY_CLAIM_INVALID` / `DELIVERY_REPLY_INVALID`；缺 responseRef 不得退回 ATTEMPT；不调用 ACK / CLAIM / REPLY / TERM / SPAN / TIME / CORE / JOIN envelope / kernel `validateExactRef`；不钉 hopCount / digest / Date / persist / context / labels / terminalReceiptRef；不 wrapping ATTEMPT leftover-pin terminalReceiptRef；不 wrapping CLAIM leftover-pin responseRef；不 dual-required；不重冻 ACK；不重冻 CLAIM
-- [ ] legal-min 合法；extra term/hash/root/hop；missing-reply / missing-attempt / wrong-kind 为 `DELIVERY_INVALID`
-- [ ] 不改 ATTEMPT / ACK / CLAIM / REPLY / TERM / SPAN / JOIN 产品；29-001 / 31-001 / 20-001 / 22-001-A / 21-001-A / 23-001-A / 28-001 / 17-001 / 16-001 / 15-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 ATTEMPT；抽出四键，不整包喂；不 persist / digest / Date；不发明 `DELIVERY_TIE_INVALID` / `DELIVERY_ACK_INVALID` / `DELIVERY_CLAIM_INVALID` / `DELIVERY_REPLY_INVALID`；缺 responseRef 不得退回 ATTEMPT；不调用 ACK / CLAIM / REPLY / TERM / SPAN / TIME / CORE / JOIN envelope / kernel `validateExactRef`；不钉 hopCount / digest / Date / persist / context / labels / terminalReceiptRef；不 wrapping ATTEMPT leftover-pin terminalReceiptRef；不 wrapping CLAIM leftover-pin responseRef；不 dual-required；不重冻 ACK；不重冻 CLAIM
+- [x] legal-min 合法；extra term/hash/root/hop；missing-reply / missing-attempt / wrong-kind 为 `DELIVERY_INVALID`
+- [x] 不改 ATTEMPT / ACK / CLAIM / REPLY / TERM / SPAN / JOIN 产品；29-001 / 31-001 / 20-001 / 22-001-A / 21-001-A / 23-001-A / 28-001 / 17-001 / 16-001 / 15-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -175,7 +175,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001 整页保持 blocked。产品尚未写。
+页首已 `ready / done`。001 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 本刀设计关闭不写产品、不 commit、不改 roadmap。
