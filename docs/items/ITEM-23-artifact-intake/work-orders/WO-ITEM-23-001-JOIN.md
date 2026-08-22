@@ -6,8 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-23` / `ACT-ITEM-23-001` 切片 `23-001-JOIN` / `CTR-ITEM-23-023` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收结论 | 待执行 |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + POLICY 12/12；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M7` |
 | 覆盖 | Domain `validateArtifactMutationIntentJoinV1`。**不覆盖** mutationHash 公式 / persist / 转移表 / fields / wrapping POLICY leftover-pin expiresAt / wrapping EXPIRE leftover-pin previewRef / wrapping PREVIEW leftover-pin mutationHash / wrapping INTENT leftover-pin policyRevision / wrapping INTENT leftover-pin previewRef / leftover 钉 expiresAt / 001-A 整页 |
 | 已完成前置 | `WO-ITEM-23-001-POLICY` `done/accepted`。本刀必须调用 POLICY。不得把 `previewRef` 喂给 POLICY。**禁止**调用 EXPIRE / PREVIEW / INTENT / OWNER / STAMP / ASSET / REF / CORE / 001-C / kernel `validateExactRef` |
@@ -165,10 +165,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 POLICY；抽出四键，不整包喂；不 persist / digest / Date；不发明 `ARTIFACT_JOIN_INVALID` / `ARTIFACT_PREVIEW_INVALID` / `ARTIFACT_POLICY_INVALID` / `ARTIFACT_INTENT_INVALID` / `ARTIFACT_INTENT_EXPIRED`；缺 previewRef 不得退回 POLICY；不调用 EXPIRE / PREVIEW / INTENT / OWNER / STAMP / ASSET / kernel `validateExactRef`；不钉 mutationHash / expiresAt / fields / persist；不 wrapping POLICY leftover-pin expiresAt；不 wrapping EXPIRE leftover-pin previewRef；不 wrapping PREVIEW leftover-pin mutationHash；不 wrapping INTENT leftover-pin policyRevision；不 wrapping INTENT leftover-pin previewRef；不 wrapping STAMP leftover-pin contentRef；不 dual-required；不重冻 EXPIRE；不重冻 PREVIEW
-- [ ] legal-min 合法；extra expire/hash/root/persist；missing-preview / missing-policy / wrong-kind 为 `ARTIFACT_SCHEMA_INVALID`
-- [ ] 不改 POLICY / EXPIRE / PREVIEW / INTENT / ASSET 产品；23-001-A / 001-B / 20-001 / 22-001-A / 21-001-A / 28-001 / 31-001 / 29-001 / 16-001 / 15-001 / 17-001 / 18-001 / 19-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 POLICY；抽出四键，不整包喂；不 persist / digest / Date；不发明 `ARTIFACT_JOIN_INVALID` / `ARTIFACT_PREVIEW_INVALID` / `ARTIFACT_POLICY_INVALID` / `ARTIFACT_INTENT_INVALID` / `ARTIFACT_INTENT_EXPIRED`；缺 previewRef 不得退回 POLICY；不调用 EXPIRE / PREVIEW / INTENT / OWNER / STAMP / ASSET / kernel `validateExactRef`；不钉 mutationHash / expiresAt / fields / persist；不 wrapping POLICY leftover-pin expiresAt；不 wrapping EXPIRE leftover-pin previewRef；不 wrapping PREVIEW leftover-pin mutationHash；不 wrapping INTENT leftover-pin policyRevision；不 wrapping INTENT leftover-pin previewRef；不 wrapping STAMP leftover-pin contentRef；不 dual-required；不重冻 EXPIRE；不重冻 PREVIEW
+- [x] legal-min 合法；extra expire/hash/root/persist；missing-preview / missing-policy / wrong-kind 为 `ARTIFACT_SCHEMA_INVALID`
+- [x] 不改 POLICY / EXPIRE / PREVIEW / INTENT / ASSET 产品；23-001-A / 001-B / 20-001 / 22-001-A / 21-001-A / 28-001 / 31-001 / 29-001 / 16-001 / 15-001 / 17-001 / 18-001 / 19-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -176,7 +176,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首已 `ready / ready`。001-A 整页保持 blocked。
+页首已 `ready / done`。001-A 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 本刀设计关闭不写产品、不 commit、不改 roadmap。
