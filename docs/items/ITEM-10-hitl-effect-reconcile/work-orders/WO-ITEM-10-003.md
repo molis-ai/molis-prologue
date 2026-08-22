@@ -22,7 +22,7 @@
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
 | `BLOCK-10-003-01` | 10-002 `inputHash` / identity / request fingerprint 无 accepted 实现 | 10-002 | **closed**（`WO-ITEM-10-002` `done/accepted`；CTR-061 `bindVerifiedEffectIdentityV1`；`BLOCK-10-002-02` 已关）。prepare/adjust 只许调 `compute`，不得自签 hash |
-| `BLOCK-10-003-02` | Grant mint / single-use nonce 无 accepted source | 本页 Grant 半边；不在 003-A；外国 producer 如下 | **open，不得另冻字母页**。hash 不再缺。仍缺：ITEM-02 grant command/ACL/factory（44/14 无 `authorization-grant@1`）、response-channel proof owner/type、跨重启可验证的 nonce 权威（不得绑 10-004 pair persist；不得用 Host-private 空表）。ask→authorized 不能产品化 |
+| `BLOCK-10-003-02` | Grant mint / single-use nonce 无 accepted source | 本页 Grant 半边；不在 003-A；外国 producer 如下 | **open，不得另冻字母页**。hash 不再缺。ITEM-02 拓扑 + durable reserved-kind 表登记已由 [`WO-ITEM-02-029`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-029.md) `done`（`authorization-grant@1` / 三 command / ACL / factory / kind / crate-internal lookup；accepted 仍 44/14；产品仍委托本页）。**仍缺** response-channel proof owner/type。ask→authorized 不能产品化 |
 | `BLOCK-10-003-03` | fence 产品未交付 | [`003-A`](./WO-ITEM-10-003-A.md) + 02-019 产品委托 | **JS 产品已由 003-A-F 关闭**（当时 34/11；现 accepted 拓扑 44/14 仍无 grant capability）。003-A 整页仍 blocked（`executorRef` / `grantNonceConsumed`）。不得把 003-A 标 ready |
 | `BLOCK-10-003-04` | durable ledger / startup classifier / pair persist | 10-004 | **out of scope**。Grant nonce **不得**占用未验收 pair persist |
 | `BLOCK-10-003-05` | Host execute / 12-005 lease / 03-012 | 12-005 / 03-012 | **out of scope**。不得把那些整页标 ready |
@@ -31,9 +31,9 @@
 
 | 缺口 | 已验收事实 | 本页不得做 |
 |---|---|---|
-| ITEM-02 grant 拓扑 | `COMMAND_NAMES.len()==44`、`CAPABILITY_COMMANDS.len()==14`。闭集无 `authorization-grant@1`、无 `grant_*` command/ACL/`createTauri*Grant*` factory。fence=`dispatch-fence@1`；13-004=`file-write@1` 两 command。13-004 `lookup_authorization_grant` 恒 `FILE_POLICY_DENIED`，禁止造表 | 发明第 15 capability / 第 45 command；把 lookup fail-close 当 mint |
-| response-channel proof owner/type | Architecture §9 点名「响应通道真实性」。无 `ExactRef<"response-channel">`。005-D/TIME 是 PendingResponseReceipt outcome 信封（`accepted\|rejected\|deferred` + 可选 `respondedAt`），不解 persist/Host/digest，不是 Grant 通道证明 | 把 005 receipt / Pending event / App callback 猜成 channel proof |
-| 跨重启 nonce 权威 | §9：transport 跨重启仍能验证；`authorized` 无 fence → grant 失效、重新求值。003-A-E / 12-008 表 restart 清空。10-004 整页 / pair persist 仍 `incomplete/blocked`。004-H `authorized` 一律 `re-evaluate` | 绑 10-004 pair persist；用 JS Map / AtomicStore / Host-private 空表冒充跨重启 transport；把 process-private 表当可验证 approval transport |
+| ITEM-02 grant 拓扑 | [`WO-ITEM-02-029`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-029.md) `ready/done`：docs-only 冻结 `authorization-grant@1`、三 command/method、`prologue-host:authorization-grant`、`createTauriAuthorizationGrantPort`、reserved kind、crate-internal `lookup_authorization_grant`。accepted 仍 44/14。产品委托本父页 | 本页在页首仍 blocked 时领取产品 write；发明第四 JS command / Host field |
+| response-channel proof owner/type | Architecture §9 点名「响应通道真实性」。无 `ExactRef<"response-channel">`。005-D/TIME 是 PendingResponseReceipt outcome 信封，不是 Grant 通道证明。**仍开，且是 `BLOCK-10-003-02` 仅余外国事实** | 把 005 receipt / Pending event / App callback 猜成 channel proof；发明 `response-channel` kind |
+| 跨重启 nonce 权威 | 02-029 已登记 durable reserved-kind SQLite 表（禁止 HashMap / 003-A-E 空表）。列与 mint 仍归本页产品。004-H `authorized` 一律 `re-evaluate` | 绑 10-004 pair persist；用 JS Map / AtomicStore / process-private 表冒充 transport |
 
 关闭 `BLOCK-10-003-02` 的前置是上表三行各自 owner **accepted**，不是再写 Domain 编译或字母页。
 
