@@ -6,8 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-16` / `ACT-ITEM-16-001` 切片 `16-001-JOIN` / `CTR-ITEM-16-034` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
-| 验收结论 | 待执行 |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused 12/12 + COVER 13/13；isolated tsc 0；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateCheckpointSnapshotJoinV1`。**不覆盖** Date / persist / Host / wrapping PARENT leftover-pin coveredCount / leftover 钉数组 / leftover 钉 state / leftover 钉 hashes / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-COVER` `done/accepted`。本刀必须调用 COVER。不得把 `parentCheckpointRef` 喂给 COVER。**禁止**调用 PARENT / SKIP / LINE / TIME / SNAP / CREATE / 001-D / PREVIEW / CONFIRM / TRACE / kernel `validateExactRef` |
@@ -157,10 +157,10 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 仅 Domain；必须调用 COVER；抽出八键，不整包喂；不 persist / digest / Date；不发明 `CHECKPOINT_JOIN_INVALID` / `CHECKPOINT_PARENT_INVALID` / `CHECKPOINT_COVER_INVALID`；缺 parentCheckpointRef 不得退回 COVER；不调用 PARENT / SKIP / LINE / TIME / SNAP / CREATE / PREVIEW / CONFIRM / TRACE / kernel `validateExactRef`；不钉 excludedCount / 数组 / state / hashes；不 wrapping PARENT leftover-pin coveredCount；不 dual-required；不重冻 LINE
-- [ ] legal-min 合法；extra refs/hash/root/excluded；missing-parent / missing-count / wrong-kind 为 `CHECKPOINT_INPUT_INVALID`
-- [ ] 不改 COVER / PARENT / SKIP / LINE / TIME / SNAP 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] 仅 Domain；必须调用 COVER；抽出八键，不整包喂；不 persist / digest / Date；不发明 `CHECKPOINT_JOIN_INVALID` / `CHECKPOINT_PARENT_INVALID` / `CHECKPOINT_COVER_INVALID`；缺 parentCheckpointRef 不得退回 COVER；不调用 PARENT / SKIP / LINE / TIME / SNAP / CREATE / PREVIEW / CONFIRM / TRACE / kernel `validateExactRef`；不钉 excludedCount / 数组 / state / hashes；不 wrapping PARENT leftover-pin coveredCount；不 dual-required；不重冻 LINE
+- [x] legal-min 合法；extra refs/hash/root/excluded；missing-parent / missing-count / wrong-kind 为 `CHECKPOINT_INPUT_INVALID`
+- [x] 不改 COVER / PARENT / SKIP / LINE / TIME / SNAP 产品；16-001 / 20-001 / 22-001-A / 31-001 / 29-001 / 23-001-A / 17-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8. 失败与恢复
 
@@ -168,7 +168,7 @@ node scripts/check-architecture.mjs --verify-only
 
 ## 9. 开工顺序
 
-页首 `ready / ready`。本刀设计关闭不写产品、不 commit、不改 roadmap。001 整页保持 blocked。
+页首已 `ready / done`。001 整页保持 blocked。
 
 1. 确认页首 `ready/ready`。
 2. 本刀设计关闭不写产品、不 commit、不改 roadmap。
