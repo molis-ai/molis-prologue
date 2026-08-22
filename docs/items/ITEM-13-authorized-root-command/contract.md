@@ -586,6 +586,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-043`。不要冻 13-004 / 12-005 / 16-001。
 - **版本：** `1`。SCAN wrap / HATCH wrap / `004-C` / 标 004 ready 为 breaking。
 
+## CTR-ITEM-13-050 Host BIND 输入十二键 Domain（005-BEND）
+
+`WO-ITEM-13-005-BEND` 已验收 Domain `validateHeadLockInputV1`：闭集十二键 BIND 输入信封。不是 BIND wrap。不是 CLEAT wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/head-lock-input.ts#validateHeadLockInputV1`。无 public export。
+- **输入 / 输出：** closed SCAN 十一键 + `queueRef` → frozen 同十二键或 `PATCH_INVALID`。
+- **稳定错误：** `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-044`。不要冻 13-005 / 13-004。
+- **版本：** `1`。BIND wrap / CLEAT wrap / durable / `005-B` / 标 005 ready 为 breaking。
+
 ## CTR-ITEM-13-051 Host NEXT 输入十二键 Domain（004-YAW）
 
 `WO-ITEM-13-004-YAW` 已验收 Domain `validateHeldResultInputV1`：闭集十二键 NEXT 输入信封。`resultIdempotencyKey` Host safe-ASCII。两把 key 允许相等。不是 NEXT wrap。不是 CLEAT wrap。不是 `004-C`。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-044",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "bend-legal-min",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-queue-ref",
+      "operation": "bend-missing-queue-ref",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "extra-write-idempotency-key",
+      "operation": "bend-extra-write-idempotency-key",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "cleat-eleven-keys",
+      "operation": "bend-cleat-eleven",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "tow-thirteen-keys",
+      "operation": "bend-tow-thirteen",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "bolt-twelve-keys",
+      "operation": "bend-bolt-twelve",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "hatch-ten-keys",
+      "operation": "bend-hatch-ten",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "queue-revision-not-one",
+      "operation": "bend-queue-revision-not-one",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    },
+    {
+      "id": "id-not-qitem-prefix",
+      "operation": "bend-id-not-qitem",
+      "expected": { "status": "error", "code": "PATCH_INVALID" }
+    }
+  ]
+}
