@@ -42,6 +42,7 @@
 | 4BOLT | [WO-ITEM-13-004-BOLT](./work-orders/WO-ITEM-13-004-BOLT.md) | `ready` | `done` |
 | 4CLEAT | [WO-ITEM-13-004-CLEAT](./work-orders/WO-ITEM-13-004-CLEAT.md) | `ready` | `done` |
 | 4YAW | [WO-ITEM-13-004-YAW](./work-orders/WO-ITEM-13-004-YAW.md) | `ready` | `done` |
+| 4SPAR | [WO-ITEM-13-004-SPAR](./work-orders/WO-ITEM-13-004-SPAR.md) | `ready` | `ready` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
 | 5MATCH | [WO-ITEM-13-005-MATCH](./work-orders/WO-ITEM-13-005-MATCH.md) | `ready` | `done` |
@@ -122,6 +123,8 @@ WO-ITEM-13-004-NEXT 已 `ready / done / accepted`：SCAN capture 然后 RESULT �
 `WO-ITEM-13-004-CLEAT` 已 `ready / done / accepted`：Domain `validateHeldCaptureInputV1`，闭集十一键 SCAN/LOCK 输入信封。focused 12/12，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-043` / `CTR-ITEM-13-049`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 SCAN wrap，不是 LOCK wrap，不是 HATCH wrap，不是 `004-C`。不得把 13-004 / 12-005 / 16-001 整页标 ready。禁止占用 `FX-ITEM-13-005`。
 
 `WO-ITEM-13-004-YAW` 已 `ready / done / accepted`：Domain `validateHeldResultInputV1`，闭集十二键 NEXT 输入信封。focused 11/11，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-045` / `CTR-ITEM-13-051`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 NEXT wrap，不是 CLEAT wrap，不是 BOLT 十二键，不是 `004-C`。不得把 13-004 / 12-005 / 16-001 整页标 ready。不是 `checkpointRef` ready。禁止占用 `FX-ITEM-13-005`。
+
+`WO-ITEM-13-004-SPAR` 现为 `ready / ready`：Domain `validateHeldWritePathInputV1`，闭集十键 HELD 输入信封（PATH 九键 + `proposalRef`）。fixture `FX-ITEM-13-047` / `CTR-ITEM-13-053`。不是 HELD wrap，不是 TREAD wrap，不是 HATCH 十键，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。禁止占用 `FX-ITEM-13-005`。
 
 WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）；产品半边仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
 
