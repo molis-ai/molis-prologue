@@ -81,7 +81,7 @@ interface UiActionReceipt {
   targetRef: ExactRef<"ui-target">; // leftover 钉三键 kind==="ui-target"
   state: "succeeded" | "failed" | "cancelled" | "reconciliation-required"; // leftover 钉四字面；未知字面 UI_ACTION_INVALID。不另建 classify
   effectReceiptRef?: ExactRef<"effect-receipt">; // leftover 钉三键 kind==="effect-receipt"；action receipt effectReceiptRef 信封 P0 Domain validateUiActionReceiptEffectV1：闭集恰好 { ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef }。必须抽出 RECEIPT 六键调用 validateUiActionReceiptCoreV1，不得把 effectReceiptRef 喂给 RECEIPT。禁止独立 { effectReceiptRef }。禁止缺 effectReceiptRef 缺省退回 RECEIPT。resultingObservationRef extra
-  resultingObservationRef?: ExactRef<"ui-observation">; // leftover 钉三键 kind==="ui-observation"；action receipt resultingObservationRef 信封 P0 Domain validateUiActionReceiptViewV1：闭集恰好 { ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef, resultingObservationRef }。必须抽出 EFFECT 七键调用 validateUiActionReceiptEffectV1，不得把 resultingObservationRef 喂给 EFFECT。禁止独立 { resultingObservationRef }。禁止缺 resultingObservationRef 缺省退回 EFFECT
+  resultingObservationRef?: ExactRef<"ui-observation">; // leftover 钉三键 kind==="ui-observation"；action receipt resultingObservationRef 信封 P0 Domain validateUiActionReceiptViewV1：闭集恰好 { ref, operationRef, attemptRef, targetRef, state, safeSummary, effectReceiptRef, resultingObservationRef }。必须抽出 EFFECT 七键调用 validateUiActionReceiptEffectV1，不得把 resultingObservationRef 喂给 EFFECT。禁止独立 { resultingObservationRef }。禁止缺 resultingObservationRef 缺省退回 EFFECT。RECEIPT+resultingObservationRef 信封 P0 Domain validateUiActionReceiptJoinV1：闭集恰好 RECEIPT 六键 + resultingObservationRef。JOIN 抽出 RECEIPT，不是 wrapping RECEIPT leftover-pin effectReceiptRef。必须抽出 RECEIPT 六键调用 validateUiActionReceiptCoreV1，不得把 resultingObservationRef 喂给 RECEIPT。禁止独立 { resultingObservationRef }。禁止抽出 EFFECT/VIEW。禁止 wrapping RECEIPT leftover-pin effectReceiptRef。禁止 wrapping EFFECT leftover-pin resultingObservationRef。禁止 wrapping VIEW leftover-pin wait/bounds/fingerprint。禁止 wrapping SIGHT leftover-pin resourceRefs/fingerprint。禁止 dual-required。缺 resultingObservationRef 不得退回 RECEIPT。effectReceiptRef extra
   safeSummary: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate
 }
 
@@ -236,7 +236,7 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 
 ## CTR-ITEM-31-019 UI-control action receipt 信封 domain（001-RECEIPT）
 
-`WO-ITEM-31-001-RECEIPT` 冻结 `validateUiActionReceiptCoreV1`：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。
+`WO-ITEM-31-001-RECEIPT` 冻结 `validateUiActionReceiptCoreV1`：闭集 `{ ref, operationRef, attemptRef, targetRef, state, safeSummary }`。四枚 ExactRef leftover。`state` leftover 钉四字面。`safeSummary` leftover 钉 identity。`effectReceiptRef` extra。`resultingObservationRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。extra-observe 仍为本刀 extra。不解 wait / persist。不调用 COMMIT。不发明 `UI_RECEIPT_INVALID`。
 
 - **Surface：** `packages/sdk/src/ui-control/domain/action-receipt.ts#validateUiActionReceiptCoreV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen 同六键。
@@ -293,6 +293,16 @@ Desktop adapter 可以使用 `DesktopTargetDescriptor{applicationRef, windowRef?
 - **稳定错误：** `UI_ACTION_INVALID`。本切片不发 `UI_SIGHT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-31-024`。001-VIEW 回归。不要冻 001 整页。
 - **版本：** `1`。fingerprint digest / resourceRefs 数组 / wait / bounds / persist / 独立 `{ ref }` / 调用 VIEW / leftover 钉 fingerprint identity / 标 001 ready 为 breaking。
+
+## CTR-ITEM-31-025 UI-control action receipt RECEIPT+resultingObservationRef 信封 domain（001-JOIN）
+
+`WO-ITEM-31-001-JOIN` 冻结 `validateUiActionReceiptJoinV1`：闭集 RECEIPT 六键 + `resultingObservationRef`。必须抽出 RECEIPT 六键调用 `validateUiActionReceiptCoreV1`。`resultingObservationRef` leftover 钉 ExactRef `"ui-observation"`。EFFECT 已 leftover 钉 RECEIPT+effectReceiptRef 兄弟信封；JOIN 抽出 RECEIPT，不是 wrapping RECEIPT leftover-pin effectReceiptRef。VIEW wrapping EFFECT leftover-pin resultingObservationRef 是另一闭集，不得重冻。不解 wait / bounds / persist。不调用 EFFECT / VIEW / SIGHT / COMMIT / PREPARE / ACTION / INTENT / EXPIRE / OBSERVE / kernel `validateExactRef`。不发明 `UI_JOIN_INVALID` / `UI_VIEW_INVALID` / `UI_EFFECT_INVALID` / `UI_RECEIPT_INVALID`。缺 `resultingObservationRef` 不得退回 RECEIPT。RECEIPT 合法六键对本刀非法。本刀合法七键对 RECEIPT 非法。EFFECT 合法七键对本刀非法。VIEW 合法八键对本刀非法。禁止 wrapping RECEIPT leftover-pin effectReceiptRef。禁止 wrapping EFFECT leftover-pin resultingObservationRef。禁止 wrapping VIEW leftover-pin wait/bounds/fingerprint。禁止 wrapping SIGHT leftover-pin resourceRefs/fingerprint。禁止 dual-required。
+
+- **Surface：** `packages/sdk/src/ui-control/domain/action-receipt-join.ts#validateUiActionReceiptJoinV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen RECEIPT 六键 + `resultingObservationRef`。前六键为 RECEIPT frozen 成功值。`resultingObservationRef` leftover ExactRef `"ui-observation"`。
+- **稳定错误：** `UI_ACTION_INVALID` 及 RECEIPT 原样码。本切片不发 `UI_JOIN_INVALID` / `UI_VIEW_INVALID` / `UI_EFFECT_INVALID` / `UI_RECEIPT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-31-025`。001-RECEIPT 回归。不要冻 001 整页。
+- **版本：** `1`。wait / bounds / persist / leftover 钉 modifiers / leftover 钉 fingerprint / leftover 钉 effectReceiptRef / wrapping RECEIPT leftover-pin effectReceiptRef / wrapping EFFECT leftover-pin resultingObservationRef / wrapping VIEW leftover-pin wait/bounds/fingerprint / wrapping SIGHT leftover-pin resourceRefs/fingerprint / 独立 `{ resultingObservationRef }` / 整包喂 RECEIPT / 缺 resultingObservationRef 退回 RECEIPT / 抽出 EFFECT/VIEW / dual-required / 重冻 EFFECT / 重冻 VIEW / 标 001 ready 为 breaking。
 
 ## 5. 安全与资源上限
 
