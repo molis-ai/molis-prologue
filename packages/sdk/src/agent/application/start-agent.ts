@@ -7,10 +7,22 @@ import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
 import type { SessionSnapshot } from "../../session/public/session.js";
 import { isAgentExecutionMode, type AgentExecutionMode } from "../domain/execution-mode.js";
 import {
+  assembleAttachedAgentRunStoreEnvelopeV1,
+  compileStoredRootPermissionCurrentViewV1,
+  copyAgentRunStoreEnvelopeV1,
+  decodeAgentRunStoreEnvelopeV1,
+  decodePermissionSnapshotRefV1,
+  decodeRootPermissionCandidateIdentityV1,
+  readAttachedBindingV1,
+  transitionRootPermissionCurrentV1,
+  type AgentRunStoreEnvelopeV1 as AgentRunStoreEnvelopeRecordV1,
+  type PermissionSnapshotRefV1,
+  type RootPermissionCurrentViewV1,
+} from "../domain/permission-current.js";
+import {
   copyExactRefArrayForAgent,
   copyExactRefForAgent,
   createAgentRunV1,
-  decodeAgentRunRecordV1,
   freezeDeep,
   isDomainFingerprint,
   isDomainId,
@@ -18,6 +30,10 @@ import {
   type AgentRunRecordV1,
   type CommandFingerprintV1,
 } from "../domain/run.js";
+import {
+  createPermissionCurrentError,
+  type PermissionCurrentError,
+} from "../ports/permission-current-binding-read.js";
 
 export const AGENT_START_ERROR_CODES = Object.freeze([
   "AGENT_INPUT_INVALID",
@@ -63,10 +79,15 @@ export type AgentStartResultV1 =
   | Readonly<{ status: "started"; handle: AgentStartHandleV1 }>
   | Readonly<{ status: "rejected"; error: AgentStartError }>;
 
-export type AgentRunStoreEnvelopeV1 = Readonly<{
-  schemaVersion: 1;
-  run: AgentRunRecordV1;
-}>;
+export type AgentStartWithPermissionCurrentResultV1 =
+  | Readonly<{
+    status: "started";
+    handle: AgentStartHandleV1;
+    current: RootPermissionCurrentViewV1;
+  }>
+  | Readonly<{ status: "rejected"; error: AgentStartError | PermissionCurrentError }>;
+
+export type AgentRunStoreEnvelopeV1 = AgentRunStoreEnvelopeRecordV1;
 
 const UTF8 = new TextEncoder();
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
@@ -74,6 +95,7 @@ const RUN_KIND = "agent-run";
 const RUN_ID_PREFIX = "prologue-agent-run-id-v1\0";
 const OPERATION_ID_PREFIX = "prologue-agent-start-operation-id-v1\0";
 const COMMAND_PREFIX = "prologue-agent-start-v1\0";
+const ATTACH_PREFIX = "prologue-agent-run-permission-current-attach-v1\0";
 const FIELD_PATTERN = /^\/input(?:\/[A-Za-z0-9._:-]+)*$/;
 const REASON_PATTERN = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const FINGERPRINT_LIMITS = Object.freeze({
@@ -105,6 +127,16 @@ const ENVELOPE_REQUIRED = Object.freeze([
   "store",
   "clock",
   "idempotencyKey",
+]);
+const ATTACH_ENVELOPE_ALLOWLIST = Object.freeze([
+  ...ENVELOPE_ALLOWLIST,
+  "snapshots",
+  "candidateRef",
+]);
+const ATTACH_ENVELOPE_REQUIRED = Object.freeze([
+  ...ENVELOPE_REQUIRED,
+  "snapshots",
+  "candidateRef",
 ]);
 const RECEIPT_ALLOWLIST = Object.freeze([
   "ref",
@@ -179,9 +211,29 @@ type DecodedEnvelope = Readonly<{
   signal?: AbortSignal;
 }>;
 
+type DecodedAttachEnvelope = Readonly<{
+  receipt: unknown;
+  owner: OwnerScope;
+  session: { get(ref: ExactRef<"session">): Promise<SessionSnapshot> };
+  operations: { prepare(input: PrepareOperationInput): Promise<OperationMutationReceipt> };
+  store: AtomicStorePort;
+  clock: ClockPort;
+  idempotencyKey: string;
+  snapshots: { get(input: unknown): Promise<unknown> };
+  candidateRef: PermissionSnapshotRefV1;
+  signal?: AbortSignal;
+}>;
+
 class DecodeFailure {
   readonly error: AgentStartError;
   constructor(error: AgentStartError) {
+    this.error = error;
+  }
+}
+
+class PermissionFailure {
+  readonly error: PermissionCurrentError;
+  constructor(error: PermissionCurrentError) {
     this.error = error;
   }
 }
@@ -708,13 +760,14 @@ export function computeAgentStartCommandFingerprint(input: unknown): CommandFing
 }
 
 function readStoreEnvelope(value: unknown): AgentRunStoreEnvelopeV1 | undefined {
-  const object = readClosedObject(value);
-  if (!object) return undefined;
-  if (extraKey(object.keys, new Set(["schemaVersion", "run"])) !== undefined) return undefined;
-  if (object.values.get("schemaVersion") !== 1) return undefined;
-  const decoded = decodeAgentRunRecordV1(object.values.get("run"));
-  if (decoded.status !== "ok") return undefined;
-  return Object.freeze({ schemaVersion: 1 as const, run: decoded.value });
+  return decodeAgentRunStoreEnvelopeV1(value);
+}
+
+export function copyAgentRunStoreValueV1(
+  row: StoredEnvelope<AgentRunStoreEnvelopeV1>,
+  after: AgentRunRecordV1,
+): AgentRunStoreEnvelopeV1 {
+  return copyAgentRunStoreEnvelopeV1(row.value, after);
 }
 
 export const AGENT_RUN_STORE_CODEC: CanonicalStoreCodec<AgentRunStoreEnvelopeV1> = Object.freeze({
@@ -788,17 +841,25 @@ function isReplayMatch(
     refsEqual(run.sessionRef, input.sessionRef);
 }
 
-async function loadRun(
+async function loadRow(
   store: AtomicStorePort,
   owner: OwnerScope,
   runId: string,
-): Promise<AgentRunRecordV1 | null> {
-  const row: StoredEnvelope<AgentRunStoreEnvelopeV1> | null = await store.get({
+): Promise<StoredEnvelope<AgentRunStoreEnvelopeV1> | null> {
+  return store.get({
     owner,
     kind: RUN_KIND,
     id: runId,
     codec: AGENT_RUN_STORE_CODEC,
   });
+}
+
+async function loadRun(
+  store: AtomicStorePort,
+  owner: OwnerScope,
+  runId: string,
+): Promise<AgentRunRecordV1 | null> {
+  const row = await loadRow(store, owner, runId);
   return row === null ? null : row.value.run;
 }
 
@@ -997,6 +1058,358 @@ async function startInner(raw: unknown): Promise<AgentStartResultV1> {
     idempotencyKey: envelope.idempotencyKey,
     match,
   }));
+}
+
+function permissionFail(
+  code: PermissionCurrentError["code"],
+  reasonCode: PermissionCurrentError["safeContext"]["reasonCode"],
+  field: string,
+): never {
+  throw new PermissionFailure(createPermissionCurrentError({ code, reasonCode, field }));
+}
+
+function decodeSnapshots(value: unknown): DecodedAttachEnvelope["snapshots"] {
+  const get = requireMethod(value, "get", "/input/snapshots");
+  return Object.freeze({
+    get(input: unknown): Promise<unknown> {
+      return get(input) as Promise<unknown>;
+    },
+  });
+}
+
+function decodeAttachEnvelope(value: unknown): DecodedAttachEnvelope {
+  const object = requireObject(value, "/input");
+  const unknown = extraKey(object.keys, new Set(ATTACH_ENVELOPE_ALLOWLIST));
+  if (unknown !== undefined) {
+    fail("AGENT_INPUT_INVALID", "unknown_key", childPointer("/input", unknown));
+  }
+  const missing = firstMissing(object.values, ATTACH_ENVELOPE_REQUIRED);
+  if (missing !== undefined) {
+    fail("AGENT_INPUT_INVALID", "missing_field", childPointer("/input", missing));
+  }
+  if (object.values.get("schemaVersion") !== 1) {
+    failShape("/input/schemaVersion");
+  }
+  const idempotencyKey = object.values.get("idempotencyKey");
+  if (!isDomainId(idempotencyKey)) {
+    failShape("/input/idempotencyKey");
+  }
+  const candidateRef = decodePermissionSnapshotRefV1(object.values.get("candidateRef"));
+  if (!candidateRef) failShape("/input/candidateRef");
+  const decoded: {
+    receipt: unknown;
+    owner: OwnerScope;
+    session: DecodedEnvelope["session"];
+    operations: DecodedEnvelope["operations"];
+    store: AtomicStorePort;
+    clock: ClockPort;
+    idempotencyKey: string;
+    snapshots: DecodedAttachEnvelope["snapshots"];
+    candidateRef: PermissionSnapshotRefV1;
+    signal?: AbortSignal;
+  } = {
+    receipt: object.values.get("receipt"),
+    owner: decodeRuntime(object.values.get("runtime")),
+    session: decodeSession(object.values.get("session")),
+    operations: decodeOperations(object.values.get("operations")),
+    store: decodeStore(object.values.get("store")),
+    clock: decodeClock(object.values.get("clock")),
+    idempotencyKey,
+    snapshots: decodeSnapshots(object.values.get("snapshots")),
+    candidateRef,
+  };
+  if (object.values.has("signal")) {
+    const signal = decodeSignal(object.values.get("signal"));
+    if (signal.aborted === true) {
+      fail("AGENT_START_TIMEOUT", "cancelled", "/input");
+    }
+    decoded.signal = signal;
+  }
+  return Object.freeze(decoded);
+}
+
+type AttachFactsInput = Readonly<{
+  schemaVersion: 1;
+  compositionRef: ExactRef<"agent-resolution-receipt">;
+  candidateRef: PermissionSnapshotRefV1;
+  parent: null;
+}>;
+
+function decodeAttachFacts(input: unknown): AttachFactsInput {
+  const object = requireObject(input, "/input");
+  const extra = extraKey(object.keys, new Set([
+    "schemaVersion",
+    "compositionRef",
+    "candidateRef",
+    "parent",
+  ]));
+  if (extra !== undefined) fail("AGENT_INPUT_INVALID", "unknown_key", childPointer("/input", extra));
+  const missing = firstMissing(object.values, [
+    "schemaVersion",
+    "compositionRef",
+    "candidateRef",
+    "parent",
+  ]);
+  if (missing !== undefined) fail("AGENT_INPUT_INVALID", "missing_field", childPointer("/input", missing));
+  if (object.values.get("schemaVersion") !== 1) failShape("/input/schemaVersion");
+  if (object.values.get("parent") !== null) failShape("/input/parent");
+  const compositionRef = copyExactRefForAgent(object.values.get("compositionRef"), "agent-resolution-receipt");
+  const candidateRef = decodePermissionSnapshotRefV1(object.values.get("candidateRef"));
+  if (!compositionRef || !candidateRef) failShape("/input");
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    compositionRef,
+    candidateRef,
+    parent: null,
+  });
+}
+
+export function computeRootPermissionAttachFingerprintV1(input: unknown): CommandFingerprintV1 {
+  const facts = decodeAttachFacts(input);
+  return prefixedDigest(ATTACH_PREFIX, encodeFacts({
+    schemaVersion: 1,
+    compositionRef: cloneRef(facts.compositionRef),
+    candidateRef: cloneRef(facts.candidateRef),
+    parent: null,
+  }));
+}
+
+async function requirePublishedCandidate(
+  snapshots: DecodedAttachEnvelope["snapshots"],
+  candidateRef: PermissionSnapshotRefV1,
+): Promise<void> {
+  let raw: unknown;
+  try {
+    raw = await snapshots.get(Object.freeze({
+      schemaVersion: 1 as const,
+      ref: cloneRef(candidateRef),
+    }));
+  } catch {
+    permissionFail("PERMISSION_CURRENT_UNPUBLISHED", "unpublished", "/input/candidateRef");
+  }
+  const decoded = decodeRootPermissionCandidateIdentityV1(raw, candidateRef);
+  if (decoded.status !== "ok") {
+    if (decoded.code === "PERMISSION_CURRENT_MISMATCH") {
+      permissionFail("PERMISSION_CURRENT_MISMATCH", "mismatch", "/input/candidateRef");
+    }
+    if (decoded.code === "PERMISSION_CURRENT_INVALID") {
+      permissionFail("PERMISSION_CURRENT_INVALID", "invalid", "/input/snapshots");
+    }
+    permissionFail("PERMISSION_CURRENT_UNPUBLISHED", "unpublished", "/input/candidateRef");
+  }
+}
+
+function currentFrom(
+  run: AgentRunRecordV1,
+  binding: NonNullable<ReturnType<typeof readAttachedBindingV1>>,
+): RootPermissionCurrentViewV1 {
+  const view = compileStoredRootPermissionCurrentViewV1(run.ref, binding);
+  if (view.status !== "ok") {
+    permissionFail("PERMISSION_CURRENT_INVALID", "invalid", "/input");
+  }
+  return view.value;
+}
+
+function startedWithCurrent(
+  handle: AgentStartHandleV1,
+  current: RootPermissionCurrentViewV1,
+): AgentStartWithPermissionCurrentResultV1 {
+  return freezeDeep({ status: "started" as const, handle, current });
+}
+
+function replayAttachedRow(
+  row: StoredEnvelope<AgentRunStoreEnvelopeV1>,
+  match: Readonly<{
+    idempotencyKey: string;
+    commandFingerprint: CommandFingerprintV1;
+    receiptRef: ExactRef<"agent-resolution-receipt">;
+    sessionRef: ExactRef<"session">;
+  }>,
+  attachFingerprint: CommandFingerprintV1,
+  candidateRef: PermissionSnapshotRefV1,
+): AgentStartWithPermissionCurrentResultV1 {
+  const binding = readAttachedBindingV1(row.value);
+  if (binding === undefined) {
+    permissionFail("PERMISSION_CURRENT_NOT_FOUND", "not_found", "/input");
+  }
+  if (!isReplayMatch(row.value.run, match)) {
+    fail("IDEMPOTENCY_CONFLICT", "idempotency_conflict", "/input/idempotencyKey");
+  }
+  const transition = transitionRootPermissionCurrentV1(Object.freeze({
+    schemaVersion: 1,
+    binding,
+    command: Object.freeze({
+      kind: "attach" as const,
+      idempotencyKey: match.idempotencyKey,
+      commandFingerprint: attachFingerprint,
+      compositionRef: cloneRef(match.receiptRef),
+      candidateRef: cloneRef(candidateRef),
+    }),
+    facts: Object.freeze({ parent: null }),
+  }));
+  if (transition.status === "replay") {
+    return startedWithCurrent(handleFromRecord(row.value.run), currentFrom(row.value.run, binding));
+  }
+  if (transition.status === "error" && transition.code === "IDEMPOTENCY_CONFLICT") {
+    permissionFail("IDEMPOTENCY_CONFLICT", "idempotency_conflict", "/input/idempotencyKey");
+  }
+  permissionFail("PERMISSION_CURRENT_INVALID", "invalid", "/input");
+}
+
+async function commitAttachedRun(input: Readonly<{
+  store: AtomicStorePort;
+  owner: OwnerScope;
+  runId: string;
+  record: AgentRunRecordV1;
+  binding: NonNullable<ReturnType<typeof readAttachedBindingV1>>;
+  idempotencyKey: string;
+  match: Readonly<{
+    idempotencyKey: string;
+    commandFingerprint: CommandFingerprintV1;
+    receiptRef: ExactRef<"agent-resolution-receipt">;
+    sessionRef: ExactRef<"session">;
+  }>;
+  attachFingerprint: CommandFingerprintV1;
+}>): Promise<AgentStartWithPermissionCurrentResultV1> {
+  const value = assembleAttachedAgentRunStoreEnvelopeV1(input.record, input.binding);
+  const commitInput = Object.freeze({
+    owner: input.owner,
+    kind: RUN_KIND,
+    id: input.runId,
+    expectedRevision: 0,
+    value,
+    codec: AGENT_RUN_STORE_CODEC,
+  });
+  try {
+    await input.store.commit(Object.freeze({
+      ...commitInput,
+      idempotencyKey: input.idempotencyKey,
+      inputFingerprint: computeAtomicCommitFingerprint(commitInput),
+    }));
+  } catch (error) {
+    const code = readErrorCode(error);
+    if (code === "REVISION_CONFLICT") {
+      const winner = await loadRow(input.store, input.owner, input.runId);
+      if (winner !== null) {
+        return replayAttachedRow(
+          winner,
+          input.match,
+          input.attachFingerprint,
+          input.binding.lastCommand.candidateRef,
+        );
+      }
+    }
+    throw error;
+  }
+  return startedWithCurrent(handleFromRecord(input.record), currentFrom(input.record, input.binding));
+}
+
+function rejectedPermission(error: PermissionCurrentError): AgentStartWithPermissionCurrentResultV1 {
+  return freezeDeep({ status: "rejected" as const, error });
+}
+
+function rejectedStartAsAttach(error: AgentStartError): AgentStartWithPermissionCurrentResultV1 {
+  return freezeDeep({ status: "rejected" as const, error });
+}
+
+async function startWithPermissionInner(raw: unknown): Promise<AgentStartWithPermissionCurrentResultV1> {
+  const envelope = decodeAttachEnvelope(raw);
+  const receipt = decodeReceipt(envelope.receipt);
+  const identity = Object.freeze({
+    owner: envelope.owner,
+    sessionRef: receipt.sessionRef,
+    idempotencyKey: envelope.idempotencyKey,
+  });
+  const runId = computeAgentStartRunId(identity);
+  const operationId = computeAgentStartOperationId(identity);
+  const commandFingerprint = computeAgentStartCommandFingerprint(Object.freeze({
+    receiptRef: receipt.ref,
+    receiptFingerprint: receipt.receiptFingerprint,
+    sessionRef: receipt.sessionRef,
+    mode: receipt.mode,
+    inputFingerprint: receipt.inputFingerprint,
+  }));
+  const attachFingerprint = computeRootPermissionAttachFingerprintV1(Object.freeze({
+    schemaVersion: 1,
+    compositionRef: receipt.ref,
+    candidateRef: envelope.candidateRef,
+    parent: null,
+  }));
+  const match = Object.freeze({
+    idempotencyKey: envelope.idempotencyKey,
+    commandFingerprint,
+    receiptRef: receipt.ref,
+    sessionRef: receipt.sessionRef,
+  });
+  await requirePublishedCandidate(envelope.snapshots, envelope.candidateRef);
+  const existing = await loadRow(envelope.store, envelope.owner, runId);
+  if (existing !== null) {
+    return replayAttachedRow(existing, match, attachFingerprint, envelope.candidateRef);
+  }
+  const created = transitionRootPermissionCurrentV1(Object.freeze({
+    schemaVersion: 1,
+    binding: null,
+    command: Object.freeze({
+      kind: "attach" as const,
+      idempotencyKey: envelope.idempotencyKey,
+      commandFingerprint: attachFingerprint,
+      compositionRef: cloneRef(receipt.ref),
+      candidateRef: cloneRef(envelope.candidateRef),
+    }),
+    facts: Object.freeze({ parent: null }),
+  }));
+  if (created.status !== "applied") {
+    if (created.status === "error" && created.code === "PERMISSION_CURRENT_INVALID") {
+      permissionFail("PERMISSION_CURRENT_INVALID", "invalid", "/input");
+    }
+    permissionFail("AGENT_INPUT_INVALID", "invalid_shape", "/input");
+  }
+  await requireActiveSession(envelope.session, receipt.sessionRef);
+  const operationRef = await prepareOperation(envelope.operations, Object.freeze({
+    kind: "agent_run",
+    sessionRef: cloneRef(receipt.sessionRef),
+    operationId,
+    inputFingerprint: commandFingerprint,
+    idempotencyKey: envelope.idempotencyKey,
+  }));
+  const afterPrepare = await loadRow(envelope.store, envelope.owner, runId);
+  if (afterPrepare !== null) {
+    return replayAttachedRow(afterPrepare, match, attachFingerprint, envelope.candidateRef);
+  }
+  const clock = validateClockReading(envelope.clock.now());
+  const record = createPreparedRun({
+    runId,
+    sessionRef: receipt.sessionRef,
+    operationRef,
+    resolutionReceiptRef: receipt.ref,
+    mode: receipt.mode,
+    nowMs: clock.wallTimeMs,
+    idempotencyKey: envelope.idempotencyKey,
+    commandFingerprint,
+  });
+  return commitAttachedRun({
+    store: envelope.store,
+    owner: envelope.owner,
+    runId,
+    record,
+    binding: created.binding,
+    idempotencyKey: envelope.idempotencyKey,
+    match,
+    attachFingerprint,
+  });
+}
+
+export async function startAgentRunWithPermissionCurrentV1(
+  input: unknown,
+): Promise<AgentStartWithPermissionCurrentResultV1> {
+  try {
+    return await startWithPermissionInner(input);
+  } catch (caught) {
+    if (caught instanceof DecodeFailure) return rejectedStartAsAttach(caught.error);
+    if (caught instanceof PermissionFailure) return rejectedPermission(caught.error);
+    if (isAgentStartError(caught)) return rejectedStartAsAttach(caught);
+    throw caught;
+  }
 }
 
 export async function startAgentRunV1(input: unknown): Promise<AgentStartResultV1> {

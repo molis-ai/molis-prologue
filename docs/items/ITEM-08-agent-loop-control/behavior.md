@@ -15,9 +15,9 @@ Turn: prepared → model-dispatched → receiving
 
 Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新的 Turn。`waiting-input` 只能由 ITEM-10 open request/gate fact产生；其 resolved fact 经 `continue` 后回 running。
 
-**WO-001 Domain 切片。** BEH-003/004/006/008/010 在本切片只证明：current aggregate + closed command + scripted facts → next state/error 唯一，且外部 dispatch=0。CAS/lease/persist/restart/Host 再验证分别归 WO-002/003/005。脚本事实不得伪装成 ITEM-07 persist 或 ITEM-10/14 production。BEH-017～022 仍只属于 WO-011。
+**WO-001 Domain 切片。** BEH-003/004/006/008/010 在本切片只证明：current aggregate + closed command + scripted facts → next state/error 唯一，且外部 dispatch=0。CAS/lease/persist/restart/Host 再验证分别归 WO-002/003/005。脚本事实不得伪装成 ITEM-07 persist 或 ITEM-10/14 production。BEH-017～022 由 WO-011 整页交付（envelope sibling `currentBinding` + inspect）。CAS/restart 在 011 用同一 `agent-run` codec 证明；activate-turn / loop 仍归 004。
 
-**WO-002 start 切片。** BEH-001/006/007 在本切片只证明 start-creation：committed receipt → 恰好一个 prepared Run + turn-1；同 key 同 input replay 原 handle；异 input `IDEMPOTENCY_CONFLICT`；start-commit / response-loss 后显式 retry 可恢复且不自动第二 commit。不证明 model final text、Provider dispatch=1、continue/control 幂等或 loop/tool/terminal crash fence（归 003/004/008）。activate-turn、lease、WO-011 attach 调用次数必须为 0。
+**WO-002 start 切片。** BEH-001/006/007 在本切片只证明 start-creation：committed receipt → 恰好一个 prepared Run + turn-1；同 key 同 input replay 原 handle；异 input `IDEMPOTENCY_CONFLICT`；start-commit / response-loss 后显式 retry 可恢复且不自动第二 commit。不证明 model final text、Provider dispatch=1、continue/control 幂等或 loop/tool/terminal crash fence（归 003/004/008）。activate-turn、lease 调用次数必须为 0。002 `startAgentRunV1` 仍不写 current；011 attach 是另一入口、同一 CAS。
 
 `WO-ITEM-08-005-A` 已验收 stop/pause/resume persist。retry / loop 仍归 005/004 整页。
 
@@ -47,7 +47,9 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 `WO-ITEM-08-004-A` 已交付：observation→next-turn 信封 Domain 编译。BEH-002/003 在本切片只证明 logicalIndex 提交序与 call/observation mismatch。`reconciliation-required` 先于 bijection。model→broker、Host/broker execute、wait-input/terminal 仍归 004 整页。不得把 004 / 03-012 / 14-004 / 10-002 / 12-005 整页标 ready。
 
-`WO-ITEM-08-011-CUR` 冻结 Domain 两键 root context locator：`schemaVersion=1` + `contextRef` kind=`agent-run`。不是 inspect，不是 leftover 钉 `relationRevision`，不是 attach。BEH-017～022 仍只属于 WO-011 整页。不得把 08-011 / 12-009 / 10-002 整页标 ready。fixture `FX-ITEM-08-021`。
+`WO-ITEM-08-011-CUR` 冻结 Domain 两键 root context locator：`schemaVersion=1` + `contextRef` kind=`agent-run`。不是 inspect。fixture `FX-ITEM-08-021`。
+
+`WO-ITEM-08-011` 冻结 root attach/replace/inspect：同一 `agent-run` CAS 写入 sibling `currentBinding`；inspect 四键 `{schemaVersion,contextRef,currentRef,relationRevision}`；`relationRevision` 起始 `1`、上限 `2147483647`。BEH-017～022 为本页 oracle。不得把 08-004 / 12-009 / 10-002 整页标 ready。fixture `FX-ITEM-08-022`。
 
 ## 2. Behavior matrix
 
@@ -80,7 +82,7 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 - `stop(prepared|waiting-input|paused)` 直接 CAS 到 cancelled，并取消未消费 ITEM-10 request；`stop(running)` 发 control signal，到下一 safe boundary提交。无法证明外部结果则 reconcile。
 - `pause(running)` 不打断已 dispatch effect；在模型/Tool/commit 边界暂停。`pause(waiting-input)` 记录 paused，但 request 保持未消费；resume 后仍需该 response。
-- `resume(paused)` 必须重新验证 ITEM-07 frozen ceiling、当前 attachment 与 ITEM-12 Host facts；更窄只有经ITEM-12发布新candidate并由ITEM-08 owner CAS replace后才可应用，更宽绝不自动获得。WO-011未ready前不得以live重算或receipt字段静默换current。
+- `resume(paused)` 必须重新验证 ITEM-07 frozen ceiling、当前 attachment 与 ITEM-12 Host facts；更窄只有经ITEM-12发布新candidate并由ITEM-08 owner CAS replace后才可应用，更宽绝不自动获得。不得以live重算或receipt字段静默换current；replace 走 CTR-ITEM-08-009。
 - `retry(failed)` 只在 error `retryable=true`、所有 Effect known-terminal、预算可 reserve 时创建新 Attempt/Turn；保留原失败 facts/resolution。
 - `reconciliation-required` 只能由 ITEM-10 reconcile 事实解除，普通 retry/resume/continue 全拒绝。
 
@@ -88,4 +90,4 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 Provider/Tool cancel 若 executor 明确返回 `not-dispatched` 可 failed/cancelled；`dispatched` 后无 receipt 一律 reconcile。Budget unknown 消耗 full reservation，属于不可回滚 accounting fact。Event projection失败不回滚已提交业务 state；依据 ITEM-04 outbox/cursor补发。任何实现需要伪造 user message、独立 event sequence、自动 replay unknown、退款 unknown usage 或在 terminal Run 创建 Turn 时必须 `contract_review`。
 
-Root permission binding恢复与source复验必须分开：restart先从ITEM-08 exact owner state恢复current identity，再由ITEM-12按stored exact bindings复验当前source/Host；后者失败只能拒绝下一次use或触发显式narrowing流程，不能改写current、挑content latest或把historical row重新激活。BEH-017～022当前是WO-011的blocked设计oracle；三项跨owner Contract accepted前不得据此生成实现fixture或声称通过。
+Root permission binding恢复与source复验必须分开：restart先从ITEM-08 exact owner state恢复current identity，再由ITEM-12按stored exact bindings复验当前source/Host；后者失败只能拒绝下一次use或触发显式narrowing流程，不能改写current、挑content latest或把historical row重新激活。BEH-017～022 由 WO-011 `FX-ITEM-08-022` 证明 attach/replace/inspect；ITEM-12 `revalidate` 与 08-004 activate-turn 仍 blocked。

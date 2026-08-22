@@ -37,12 +37,12 @@
 | 10A | [WO-ITEM-08-010-A](./work-orders/WO-ITEM-08-010-A.md) | `ready` | `done` |
 | 10B | [WO-ITEM-08-010-B](./work-orders/WO-ITEM-08-010-B.md) | `ready` | `done` |
 | 10C | [WO-ITEM-08-010-C](./work-orders/WO-ITEM-08-010-C.md) | `ready` | `done` |
-| 11 | [WO-ITEM-08-011](./work-orders/WO-ITEM-08-011.md) | `incomplete` | `blocked` |
+| 11 | [WO-ITEM-08-011](./work-orders/WO-ITEM-08-011.md) | `ready` | `done` |
 | 11CUR | [WO-ITEM-08-011-CUR](./work-orders/WO-ITEM-08-011-CUR.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
-WO-ITEM-08-001 已 `done / accepted`：纯 Run/Turn/control reducer + exhaustive oracle。focused 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。不启动 loop、不 persist、不调 Tool/Model。WO-011 仍 blocked，不并进 001。
+WO-ITEM-08-001 已 `done / accepted`：纯 Run/Turn/control reducer + exhaustive oracle。focused 50/50，allowlist tsc 0。review Blocker/P1=`0/0`。不启动 loop、不 persist、不调 Tool/Model。011 current 不写入 001 Run 闭集。
 
 WO-ITEM-08-002 已 `ready / done / accepted`：`startAgentRunV1` 消费 07-004 committed receipt + 04-004 `prepare(kind=agent_run)`，只 persist prepared Run + `turn-1`。focused 16/16，allowlist tsc 0，08-001 回归 50/50。review Blocker/P1=`0/0`。无 activate-turn、无 public facade、无 WO-011 attach、无 loop/Tool。fixture `FX-ITEM-08-007`。
 
@@ -74,6 +74,6 @@ WO-ITEM-08-003 已 `ready / done / accepted`：`continueAgentRunV1` 消费 001 `
 
 `WO-ITEM-08-010-C` 已 `ready / done / accepted`：Application `getAgentVerificationV1`（exact runRef → 010-B record）。focused 6/6，010-B 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-017`。不得把 010 / 004 整页或 Host verifier 标 ready。
 
-WO-ITEM-08-011 只冻结 root `agent-run` 是其 current permission binding 的既有状态 owner，并记录 BLOCK-12-009-01/06 的最小跨 owner 解锁条件。它不覆盖 child/Subagent/Skill context，不给 ITEM-12、ITEM-10、ITEM-07 receipt 或 ITEM-04 Operation 新建 current mapping；ITEM-07/17/20 的 owner Contract 尚未 accepted 前，**整页** surface、relationRevision bound、inspect Port 与 write CAS 保持未冻结。
+WO-ITEM-08-011 现 `ready / done`：root `agent-run` 是 current permission binding 的唯一 writer。initial attach 与 prepared Run + turn-1 同一 CAS（envelope sibling `currentBinding`，不改 001 Run 闭集）。replace winner 线性化独立 `relationRevision`（起始 `1`、上限 `2147483647`）。inspect 只返回 `{contextRef,currentRef,relationRevision}`，供 ITEM-12 只读。candidate get 失败 fail-closed。不覆盖 child/Skill；不给 ITEM-12/10/07/04 第二 current mapping。不得把 08-004 / 12-009 / 10-002 / 07-010 整页标 ready。禁止 `011-A`。fixture `FX-ITEM-08-022` / `CTR-ITEM-08-009` + `CTR-ITEM-08-024`。
 
-`WO-ITEM-08-011-CUR` 已 `ready / done / accepted`：Domain `validateRootPermissionContextRefV1`，闭集两键 `{schemaVersion,contextRef}`，leftover 钉 kind=`agent-run`。focused 12/12，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-021` / `CTR-ITEM-08-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 inspect，不是 leftover 钉 `relationRevision`，不是 `currentRef` 双必填，不是 attach。不得把 08-011 / 12-009 / 10-002 整页标 ready。不得用 `011-A`。
+`WO-ITEM-08-011-CUR` 已 `ready / done / accepted`：Domain `validateRootPermissionContextRefV1`，闭集两键 `{schemaVersion,contextRef}`，leftover 钉 kind=`agent-run`。focused 12/12，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-021` / `CTR-ITEM-08-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 inspect。不得用 `011-A`。不得把 12-009 / 10-002 整页标 ready。

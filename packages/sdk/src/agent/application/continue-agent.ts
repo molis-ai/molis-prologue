@@ -7,6 +7,7 @@ import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
 import { mergeContinueResolutionV1 } from "./resolution-continue.js";
 import {
   AGENT_RUN_STORE_CODEC,
+  copyAgentRunStoreValueV1,
   type AgentRunStoreEnvelopeV1,
 } from "./start-agent.js";
 import { decodeAgentDomainCommandV1 } from "../domain/control-command.js";
@@ -1261,7 +1262,7 @@ async function commitAfter(
   key: string,
   fingerprint: CommandFingerprintV1,
 ): Promise<AgentContinueHandleV1> {
-  const value = Object.freeze({ schemaVersion: 1 as const, run: after });
+  const value = copyAgentRunStoreValueV1(row, after);
   const commitInput = Object.freeze({
     owner: envelope.owner,
     kind: RUN_KIND,

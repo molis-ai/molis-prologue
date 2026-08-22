@@ -1,6 +1,6 @@
 # ITEM-08 Agent Loop Control Contracts
 
-Contract version `1`. Public surface is `runtime.agent` / `@prologue/sdk/agent`. ITEM-04 remains the only Operation/Attempt/event journal owner; ITEM-08 stores Agent Run/Turn projections and commands，并唯一拥有 root `agent-run` aggregate 内的 current permission binding。后者当前只冻结 owner responsibility，exact surface仍受CTR-ITEM-08-009 blocker约束。
+Contract version `1`. Public surface is `runtime.agent` / `@prologue/sdk/agent`. ITEM-04 remains the only Operation/Attempt/event journal owner; ITEM-08 stores Agent Run/Turn projections and commands，并唯一拥有 root `agent-run` aggregate 内的 current permission binding。CTR-ITEM-08-009 冻结 root attach/replace/inspect 的 exact surface；`contextRef` kind 由 CTR-ITEM-08-023 leftover 钉 `agent-run`。public `AgentRunSnapshot` / facade 仍不含 current 字段。
 
 ## 1. States and public commands
 
@@ -136,7 +136,7 @@ transitionAgentV1(input: unknown): AgentLoopDomainResultV1<
 >;
 ```
 
-**Run 闭集键：** `schemaVersion, ref, sessionRef, operationRef, resolutionReceiptRef, mode, state, revision, turns, activeTurnId?, controlRequest?, waitingInputKey?, lastCommand?, createdAtMs, updatedAtMs`。禁止 `pendingRefs`、`budgetReceiptRef`、`terminalResultRef`、任何 `permission*` / `current` / `relationRevision`。
+**Run 闭集键：** `schemaVersion, ref, sessionRef, operationRef, resolutionReceiptRef, mode, state, revision, turns, activeTurnId?, controlRequest?, waitingInputKey?, lastCommand?, createdAtMs, updatedAtMs`。禁止 `pendingRefs`、`budgetReceiptRef`、`terminalResultRef`、任何 `permission*` / `current` / `relationRevision`。root current binding 是 002 store envelope 的 optional sibling `currentBinding`（CTR-ITEM-08-009），不是本条 Domain 键。
 
 **Turn 闭集键（embedded）：** `schemaVersion, id, revision, ordinal, state, resolutionCommitted, retryEligible?, createdAtMs, updatedAtMs`。
 
@@ -156,7 +156,7 @@ transitionAgentV1(input: unknown): AgentLoopDomainResultV1<
 
 ### 1.2 CTR-ITEM-08-001 Application start（WO-002）
 
-WO-ITEM-08-002 实现本条的 Application 切片。纯编排：不进 `@prologue/sdk/agent`、不改 public `AgentRuntimeFacade` / `AgentRunHandle` 字段。create-run 语义以 §1.1 为准，本切片 **只 persist prepared**，不调用 `activate-turn`，不 `prepareAttempt`，不写 WO-011 current binding。
+WO-ITEM-08-002 实现本条的 Application 切片。纯编排：不进 `@prologue/sdk/agent`、不改 public `AgentRuntimeFacade` / `AgentRunHandle` 字段。create-run 语义以 §1.1 为准，本切片 **只 persist prepared**，不调用 `activate-turn`，不 `prepareAttempt`。本切片 `startAgentRunV1` 仍写两键 `{schemaVersion,run}`。root current 由 CTR-ITEM-08-009 以 **同一 kind/codec 的 sibling** `currentBinding` 写入，不改本条 Domain record。
 
 ```ts
 startAgentRunV1(input: unknown): Promise<
@@ -167,9 +167,9 @@ startAgentRunV1(input: unknown): Promise<
 
 **输入：** 已 committed 的 CTR-ITEM-07-008 `AgentResolutionReceipt` envelope（`receipt.ref` 是 composition locator），外加 Runtime owner、Session `get`、ITEM-04 `prepare`、AtomicStore、Clock、start `idempotencyKey`。不是 public `AgentStartInput`，不重跑 `resolveStartInputV1`。
 
-**出生：** `createAgentRunV1` 是唯一 Run birth。`resolutionCommitted=true` → Run=`prepared` + turn-1=`prepared`，无 lease、无 `activeTurnRef`。`turnId` 固定 `turn-1`。禁止手写 record 或第三条 birth 路径。
+**出生：** `createAgentRunV1` 是唯一 Run birth。`resolutionCommitted=true` → Run=`prepared` + turn-1=`prepared`，无 lease、无 `activeTurnRef`。`turnId` 固定 `turn-1`。禁止手写 record。CTR-ITEM-08-009 的 attach 入口必须调用本函数，不得另开 Domain birth。
 
-**持久化：** ITEM-04 `prepare({kind:"agent_run"})` 是 durable 幂等篱笆。ITEM-08 把 `{schemaVersion:1,run:AgentRunRecordV1}` 写到 generic AtomicStore `kind="agent-run"` / `codecId="agent-run-v1"`。不发明 Host command 或 reserved kind。同 key + 同 canonical start input 返原 handle；异 input → `IDEMPOTENCY_CONFLICT`。
+**持久化：** ITEM-04 `prepare({kind:"agent_run"})` 是 durable 幂等篱笆。ITEM-08 把 `{schemaVersion:1,run:AgentRunRecordV1}` 写到 generic AtomicStore `kind="agent-run"` / `codecId="agent-run-v1"`。CTR-ITEM-08-009 可在同一 codec 增加 optional sibling `currentBinding`；`startAgentRunV1` 仍写两键。不发明 Host command 或 reserved kind。同 key + 同 canonical start input 返原 handle；异 input → `IDEMPOTENCY_CONFLICT`。
 
 **本切片错误：** `AGENT_INPUT_INVALID`、`AGENT_START_DENIED`、`AGENT_START_TIMEOUT`、`IDEMPOTENCY_CONFLICT`。
 
@@ -329,37 +329,82 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-023 Root permission contextRef kind（011-CUR）
 
-`WO-ITEM-08-011-CUR` 已验收 Domain `validateRootPermissionContextRefV1`：闭集两键 `{schemaVersion,contextRef}` → leftover 钉数字 `1` + ExactRef `"agent-run"`。不是 inspect Port。不是 leftover 钉 `relationRevision`。不是 `currentRef` 双必填。不要冻 08-011 整页。禁止 `011-A`。
+`WO-ITEM-08-011-CUR` 已验收 Domain `validateRootPermissionContextRefV1`：闭集两键 `{schemaVersion,contextRef}` → leftover 钉数字 `1` + ExactRef `"agent-run"`。不是 inspect Port。不是 leftover 钉 `relationRevision`。不是 `currentRef` 双必填。inspect/attach 见 CTR-ITEM-08-009。禁止 `011-A`。
 
 - **Surface：** `packages/sdk/src/agent/domain/permission-current-context.ts#validateRootPermissionContextRefV1`。无 public export。
 - **输入 / 输出：** `{schemaVersion, contextRef}` → `{schemaVersion:1, contextRef}` 或 `AGENT_INPUT_INVALID`。
 - **稳定错误：** `AGENT_INPUT_INVALID`。
-- **Mock / 消费方：** focused `FX-ITEM-08-021`。不要冻 08-011 / 12-009 / 10-002。12 不得把本刀当 inspect 授权。ITEM-10 不得把本刀当 current identity。
+- **Mock / 消费方：** focused `FX-ITEM-08-021`。12 不得把本刀当 inspect 授权。ITEM-10 不得把本刀当 current identity。attach/inspect 见 CTR-009。不要冻 12-009 / 10-002。
 - **版本：** `1`。relationRevision leftover 钉 / currentRef 双必填 / inspect Port / attach / 08-011 整页进入本切片为 breaking。
 
-### CTR-ITEM-08-009 — root Run current permission binding owner（`incomplete/blocked`）
+### CTR-ITEM-08-024 Root permission current Domain（011）
 
-本条只裁决责任和不变量，不是可实现的exact API。WO-ITEM-08-011解除前，不得给`AgentRunSnapshot`、public facade、internal Port、稳定错误、codec、fixture或文件位置补猜字段。
+`WO-ITEM-08-011` Domain：`compileRootPermissionCurrentViewV1` 与 `transitionRootPermissionCurrentV1`。无 I/O。不是 011-CUR 两键编译器。不要冻 08-004 / 12-009。
 
-**唯一事实源。** root执行context的exact locator固定为既有`ExactRef<"agent-run">`；ITEM-08的Run aggregate/mutation owner必须在同一durable owner state内持有且只持有一个authoritative current `ExactRef<"permission-snapshot">`。binding带独立的monotonic relation revision：它只在initial attach或replace winner提交时推进，无关Run/Turn/control mutation保持不变；它不由Run ref revision、permission ref/hash、ITEM-12 content edge、ITEM-07 receipt字段、ITEM-04 Operation revision或event cursor推导。relation revision的起始值、上限、codec和公开投影尚未冻结。
+- **Surface：** `packages/sdk/src/agent/domain/permission-current.ts`。无 public export。
+- **输入 / 输出：** 四键 view `{schemaVersion,contextRef,currentRef,relationRevision}` → frozen view 或 `AGENT_INPUT_INVALID`。transition 闭集 `{schemaVersion,binding,command,facts}` → `applied` / `replay` / `no_change` 或 PERMISSION_* / `IDEMPOTENCY_CONFLICT`。`relationRevision` 整数 `1..2147483647`，拒 `"1"` 与 `-0`；attach 起始 `1`；replace winner `observed+1`。
+- **稳定错误：** `AGENT_INPUT_INVALID`、`PERMISSION_CURRENT_UNPUBLISHED`、`PERMISSION_CURRENT_MISMATCH`、`PERMISSION_CURRENT_NOT_FOUND`、`PERMISSION_CURRENT_CONFLICT`、`PERMISSION_CURRENT_INVALID`、`IDEMPOTENCY_CONFLICT`。
+- **Mock / 消费方：** focused `FX-ITEM-08-022`。Application 必须调用；禁止 Application 重写 revision 算术。
+- **版本：** `1`。无关 command 推进 relationRevision 为 breaking。
 
-**生产与消费边界。** ITEM-07最终accepted `AgentResolutionReceipt`必须只保留一个permission candidate fact与一个authoritative composition exact locator，并且绝不写或宣称current relation。ITEM-12唯一签发并发布immutable candidate；ITEM-08在自己的root Run mutation中attach/replace；ITEM-12只消费ITEM-08提供的窄read-only current-binding view做before/after复验；ITEM-10只消费复验后的hash。ITEM-04 Operation可供single-aggregate CAS、embedded command fact、response-loss replay与restart inspection借鉴，但`operationRef`只是Run关联，不是permission-current owner或fallback lookup key。
+### CTR-ITEM-08-009 Root permission current attach / replace / inspect
 
-**initial attach。** published candidate通过owner/integrity/source preflight后，root candidate的permission parent必须为null；root Run creation/state-lineage与current binding必须由同一ITEM-08 CAS mutation线性化。可dispatch的root Run不可观察到零个或多个current refs；content publish成功但attach未提交时，candidate保持unattached historical content，Run current与verified handoff均为零。caller、receipt、ITEM-12 content/latest scan都不能补写关系。
+WO-ITEM-08-011 实现本条。ITEM-08 是 root `context → current ExactRef<"permission-snapshot">` 的**唯一 writer**。ITEM-12 只经 inspect 只读；ITEM-07 只提供 `ExactRef<"agent-resolution-receipt">` composition locator；ITEM-10 不读本条。child/Skill current 仍归 ITEM-17/20，本条 root-only。
 
-**replace。** 只有未来accepted owner Contract枚举的安全narrowing/recomposition boundary才可尝试replace。mutation必须同时比较owner-observed Run revision与relation revision；一个winner原子提交Run state/lineage、new current ref与next relation revision，loser零写且不得silent rebase。exact command shape和允许的Run state暂不冻结。replace不改写、tombstone或删除old ITEM-12 content row；旧ref只可作为historical command/audit/reference fact存在，不能成为第二current。
+**唯一事实源。** locator 固定 `ExactRef<"agent-run">`（CTR-ITEM-08-023）。authoritative current 与独立 monotonic `relationRevision` 存在同一 `kind="agent-run"` / `codecId="agent-run-v1"` store envelope 的 sibling `currentBinding` 内，**不**写入 `AgentRunRecordV1`，**不**复制 snapshot `value`/`hash`。`relationRevision` 只在 initial attach 或 replace winner 推进；continue/control 必须 `copyAgentRunStoreValueV1` round-trip，不得推进它。它不由 Run revision、permission ref/hash、12 content edge、07 receipt、04 Operation revision 或 event cursor 推导。
 
-**幂等、丢响应与重启。** binding mutation的idempotency事实必须内嵌在同一Run owner aggregate或其同transaction owner facts中。same key + same canonical input只返回原winner；same key + changed input稳定冲突。commit后response loss只按exact Run locator inspect/replay原mutation，不重新publish/attach或查content latest。restart只读取exact `agent-run` owner state恢复current ref与relation revision；ITEM-12随后仍按stored exact bindings重验source与Host事实，但这次revalidate不得改变或重算current identity。receipt、Operation、journal、Character/Skill live latest、content row/edge与directory scan都不是恢复源。
+```ts
+type RootPermissionCurrentViewV1 = Readonly<{
+  schemaVersion: 1;
+  contextRef: ExactRef<"agent-run">;
+  currentRef: ExactRef<"permission-snapshot">;
+  relationRevision: number; // 1..2147483647
+}>;
 
-**ITEM-12只读复验。** ITEM-08未来提供的internal Port只能对exact root Run做linearizable current-binding read；无attach、replace、list、latest、repository或owner override能力。每次read至少证明同一context locator、current permission ref与relation revision；是否携带最小Run-state/lineage eligibility及其exact closed shape待owner Contract冻结。ITEM-12在source复验前后各读一次，只有current ref和relation revision仍exact一致才可返回verified handoff；change/missing/replaced是expected stale lifecycle，不得伪装content corruption或由ITEM-12修复。
+type RootPermissionCurrentBindingV1 = Readonly<{
+  schemaVersion: 1;
+  currentRef: ExactRef<"permission-snapshot">;
+  relationRevision: number;
+  lastCommand: Readonly<{
+    kind: "attach" | "replace";
+    idempotencyKey: string;
+    commandFingerprint: `sha256:${string}`;
+    compositionRef: ExactRef<"agent-resolution-receipt">;
+    candidateRef: ExactRef<"permission-snapshot">;
+  }>;
+}>;
 
-**root-only边界与blockers。** 本条不裁决child或Skill locator。进入implementation-ready前必须同时获得三项accepted owner Contract：
+type AgentRunStoreEnvelopeV1 =
+  | Readonly<{ schemaVersion: 1; run: AgentRunRecordV1 }>
+  | Readonly<{ schemaVersion: 1; run: AgentRunRecordV1; currentBinding: RootPermissionCurrentBindingV1 }>;
 
-1. ITEM-07收敛`permissionSnapshotRef/executionPermissionSnapshotRef`双字段，冻结单candidate + authoritative composition locator及precedence，receipt不写current；
-2. ITEM-17冻结child `ParentLink`、`subagent-run`与可能的child `agent-run`之间唯一exact locator/owner映射、parent snapshot lineage输入和有限遍历上限；不得让两个aggregate各持一个current；
-3. ITEM-20逐mode冻结INLINE继承、FORK经ITEM-17、finite/standalone invocation的exact context locator与状态owner，移除caller/live-latest `effectivePermissionHash`成为authority的可能。
+interface RootPermissionCandidateIdentityV1 {
+  readonly schemaVersion: 1;
+  readonly candidateRef: ExactRef<"permission-snapshot">;
+  readonly parent: null;
+}
 
-这三项未accepted时，CTR-ITEM-08-009的public/internal surface、stable errors、Mock/production Port version、fixture、implementation allowlist和validation argv全部未冻结。改变root current owner、允许第二mapping、让relation revision随无关Run mutation推进、replace删除历史content或允许latest恢复均属于security-breaking Contract变更。
+interface RootPermissionCurrentBindingReadPort {
+  inspect(input: Readonly<{
+    schemaVersion: 1;
+    contextRef: ExactRef<"agent-run">;
+  }>): Promise<RootPermissionCurrentViewV1>;
+}
+```
+
+`currentRef.kind` leftover 钉 `"permission-snapshot"`，`currentRef.revision` leftover 钉数字 `1`。inspect 输出不得含 hash/value/parent/compositionRef/lastCommand。Port 无 attach/replace/list/latest/owner override。`inspectRootPermissionCurrentV1` 返 status 信封；`Port.inspect` 成功直接返 view，失败 reject `PermissionCurrentError`。
+
+**initial attach。** `startAgentRunWithPermissionCurrentV1` 与 prepared Run + turn-1 **同一** `commit expectedRevision=0`。candidate 先经注入 `snapshots.get({schemaVersion:1,ref})`；未发布/throw → `PERMISSION_CURRENT_UNPUBLISHED`，prepare/commit=0。ref 三键不匹配 → `PERMISSION_CURRENT_MISMATCH`。`parent!==null` → `PERMISSION_CURRENT_INVALID`。`compositionRef=receipt.ref`。成功 `relationRevision=1`。禁止先 `startAgentRunV1` 再第二 commit 补挂。002 两键行对 011 attach 入口是 `PERMISSION_CURRENT_NOT_FOUND`，不得冒充 attached。content publish 成功但本页 commit 前：无 Run、无 current、handoff=0。
+
+**replace。** 内部 Application，非 public。允许 `run.state ∈ {prepared,running,waiting-input,paused}`。必须同时比较 `expectedRunRevision` 与 `expectedRelationRevision`；winner 写新 `currentRef` 与 `next relationRevision`，**Run Domain 记录不变**。loser 零写、`PERMISSION_CURRENT_CONFLICT`，禁止 silent rebase。同 `currentRef` → `no_change` 写 0。`compositionRef` 必须等于 stored `run.resolutionReceiptRef`。不删、不改 12 content row。
+
+**幂等、丢响应、重启。** same key + same fingerprint replay；异 input `IDEMPOTENCY_CONFLICT`。commit 后 response-loss 只 inspect/replay 该 row。restart 只 `store.get` 同 kind/id/codec。receipt / Operation / 12 latest / journal / live registry 读取次数必须为 0。
+
+**ITEM-12 只读。** before/after 两次 `inspect` 必须同一 `contextRef/currentRef/relationRevision` 才可继续；change/missing/loser 是 lifecycle stale，禁止当 content integrity。本条不实现 `revalidate`。
+
+**稳定错误。** `AGENT_INPUT_INVALID`、`PERMISSION_CURRENT_UNPUBLISHED`、`PERMISSION_CURRENT_MISMATCH`、`PERMISSION_CURRENT_NOT_FOUND`、`PERMISSION_CURRENT_CONFLICT`、`PERMISSION_CURRENT_INVALID`、`IDEMPOTENCY_CONFLICT`；attach 另发 `AGENT_START_DENIED` / `AGENT_START_TIMEOUT`。禁止 `PERMISSION_CONTEXT_INVALID` 与 `PERMISSION_SNAPSHOT_INTEGRITY_INVALID`。
+
+改变 root current owner、第二 mapping、无关 mutation 推进 relationRevision、replace 删除 historical content、latest 恢复、或把 current 写入 `AgentRunRecordV1`，均属 security-breaking。
 
 ## 2. Transition table
 
@@ -388,8 +433,9 @@ continueAgentRunV1(input: unknown): Promise<
 | CTR-ITEM-08-006 | Loop driver port | exact Turn context、canonical model events、Tool observations、control signal | `continue | wait-input | terminal | reconcile` decision + refs | `LOOP_PROTOCOL_VIOLATION`、`MAX_ITERATIONS_REACHED`、`MODEL_CALL_FAILED`、`TOOL_OBSERVATION_INVALID` | deterministic scripted loop；application service；port `1` |
 | CTR-ITEM-08-007 | `steer` queue | running Run/active Turn exact refs、expectedRevision、bounded message/ref、key | durable ordinal receipt consumed at next safe model boundary in the same Turn | `RUN_NOT_RUNNING`、`TURN_NOT_ACTIVE`、`STEER_TOO_LARGE`、`STEER_QUEUE_FULL`、`RUN_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | virtual-boundary queue；App/session-steer Tool；command `1` |
 | CTR-ITEM-08-008 | same-Run verification | candidate result/evidence refs、frozen refinement mode/strategy、remaining budget | pass receipt、bounded repair continuation或 terminal verification failure；Run identity 不变 | `VERIFICATION_INPUT_INVALID`、`REFINEMENT_STRATEGY_UNAVAILABLE`、`REFINEMENT_BUDGET_EXHAUSTED`、`VERIFICATION_FAILED` | scripted verifier；Goal/Runtime；strategy contract `1` |
-| CTR-ITEM-08-009 | root Run current permission owner responsibility；exact surface仍blocked | exact root Run、published candidate、observed Run/relation revisions、idempotency binding（shape未冻结） | single current binding / read-only relation view（shape未冻结） | stable codes未冻结；missing/change/loser必须是lifecycle stale而非content corruption | ITEM-12 read-only consumer；ITEM-07/17/20 accepted前无Mock/Port version |
-| CTR-ITEM-08-023 | root current contextRef kind leftover（011-CUR；整页仍 blocked） | `{schemaVersion, contextRef}` | frozen `{schemaVersion:1, contextRef: ExactRef<"agent-run">}` | `AGENT_INPUT_INVALID` | focused `FX-ITEM-08-021`；不要冻 08-011 / 12-009；schema `1` |
+| CTR-ITEM-08-009 | root attach/replace/inspect；envelope sibling `currentBinding` | attach：002 信封 + `snapshots`+`candidateRef`；replace：contextRef+candidateRef+双 expected revision；inspect：`{schemaVersion,contextRef}` | `{handle,current}` / replace current / 四键 view `{contextRef,currentRef,relationRevision}` | `AGENT_INPUT_INVALID`、`PERMISSION_CURRENT_UNPUBLISHED`、`PERMISSION_CURRENT_MISMATCH`、`PERMISSION_CURRENT_NOT_FOUND`、`PERMISSION_CURRENT_CONFLICT`、`PERMISSION_CURRENT_INVALID`、`IDEMPOTENCY_CONFLICT`；attach 另发 002 start 码 | focused `FX-ITEM-08-022`；ITEM-12 只读 inspect；不要冻 08-004 / 12-009；schema `1` |
+| CTR-ITEM-08-023 | root current contextRef kind leftover（011-CUR） | `{schemaVersion, contextRef}` | frozen `{schemaVersion:1, contextRef: ExactRef<"agent-run">}` | `AGENT_INPUT_INVALID` | focused `FX-ITEM-08-021`；kind 钉 `agent-run`；inspect/attach 见 CTR-009 |
+| CTR-ITEM-08-024 | root current Domain view/transition（011） | 四键 view 或 `{binding,command,facts}` | frozen view / `applied|replay|no_change` | 同 009 减 start-only | focused `FX-ITEM-08-022`；schema `1` |
 
 ## 4. Budget accounting rule `budget-v1`
 

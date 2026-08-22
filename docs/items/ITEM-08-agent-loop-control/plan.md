@@ -36,7 +36,7 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 | ACT-ITEM-08-008 | FX-ITEM-08-001～FX-ITEM-08-004、production reducers/ports | 写 `packages/sdk/src/agent/application/recover-agent.ts`、`packages/sdk/src/testing/scripted-agent-driver.ts`、`packages/sdk/src/testing/loop-fixtures.ts`、`packages/sdk/test/item-08/recovery.test.ts`、`packages/sdk/test/item-08/scripted-conformance.test.ts`、`examples/minimal-agent/basic-loop.ts`；terminal/reconcile 不重放；禁止目录 glob | CTR-ITEM-08-001～CTR-ITEM-08-006 | BEH-ITEM-08-001～BEH-ITEM-08-012 |
 | ACT-ITEM-08-009 | A-02b、active Turn frozen resolution、safe-boundary cursor、ITEM-04 journal | durable bounded steer queue + `steer` command；不新建 Turn、不重解析当前 Turn | CTR-ITEM-07-002/006；CTR-ITEM-04-004/005 | BEH-ITEM-08-013、BEH-ITEM-08-014 |
 | ACT-ITEM-08-010 | A-42、committed candidate result/evidence、frozen refinement strategy | 同 Run verification phase；默认 `standard`，可确定跳过或返回修复 continuation | CTR-ITEM-07-006；CTR-ITEM-01-010；CTR-ITEM-09-008/009 | BEH-ITEM-08-015、BEH-ITEM-08-016 |
-| ACT-ITEM-08-011 | root `agent-run`、published permission candidate、authoritative composition locator、observed Run/relation revisions与幂等绑定 | root Run owner 内嵌唯一 current binding；initial attach/replace CAS、独立 relation revision、response-loss replay、restart exact restore、ITEM-12 before/after read-only view；当前只冻结责任，surface仍blocked | CTR-ITEM-12-011 candidate；ITEM-07/17/20 owner correction尚未accepted | BEH-ITEM-08-017～BEH-ITEM-08-022 |
+| ACT-ITEM-08-011 | root `agent-run`、published candidate get、`ExactRef<"agent-resolution-receipt">` composition locator、observed Run/relation revisions、idempotency key | root owner 同一 `agent-run` CAS 写入 sibling `currentBinding`；attach/replace/inspect；独立 `relationRevision` `1..2147483647`；response-loss replay；restart `store.get`；ITEM-12 只读四键 view | CTR-ITEM-08-009；CTR-ITEM-08-024；CTR-ITEM-08-023 kind；CTR-ITEM-07-019 locator；CTR-ITEM-12-011 inspect consume | BEH-ITEM-08-017～BEH-ITEM-08-022 |
 
 ACT-001 只消费 ITEM-04 Operation/Attempt **词表**（CTR-ITEM-04-002）。不要把 ITEM-07-006 persist、ITEM-09、ITEM-10 production、ITEM-14 broker、CTR-ITEM-04-004 subscription 做成 001 执行前置。
 
@@ -55,7 +55,7 @@ ACT-001 只消费 ITEM-04 Operation/Attempt **词表**（CTR-ITEM-04-002）。�
 | 009 | `packages/sdk/src/agent/domain/steer.ts`、`packages/sdk/src/agent/application/steer-agent.ts`、`packages/sdk/test/item-08/steer.test.ts` |
 | 010 | `packages/sdk/src/agent/domain/refinement.ts`、`packages/sdk/src/agent/application/run-verification.ts`、`packages/sdk/test/item-08/refinement.test.ts` |
 | 011-CUR | `packages/sdk/src/agent/domain/permission-current-context.ts`、`packages/sdk/test/fixtures/item-08/permission-current-context.v1.json`、`packages/sdk/test/item-08/p0/permission-current-context.test.ts`。不实现 inspect / attach / leftover 钉 relationRevision |
-| 011 | `N/A`：WO-011 整页保持 `incomplete/blocked`；ITEM-07/17/20 三项 owner Contract accepted 前不冻结 inspect Port / write CAS allowlist |
+| 011 | `packages/sdk/src/agent/domain/permission-current.ts`、`packages/sdk/src/agent/application/permission-current.ts`、`packages/sdk/src/agent/ports/permission-current-binding-read.ts`、`packages/sdk/src/agent/application/start-agent.ts`（3-key codec + `startAgentRunWithPermissionCurrentV1` + `copyAgentRunStoreValueV1`）、`packages/sdk/src/agent/application/continue-agent.ts` 与 `control-agent.ts`（只 round-trip `currentBinding`）、`packages/sdk/test/fixtures/item-08/permission-current.v1.json`、`packages/sdk/test/item-08/p0/permission-current.test.ts`。禁止改 `run.ts` 闭集。禁止 `011-A` |
 
 Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM-10 Effect、ITEM-14 executor/scheduler、Host/provider adapters 为 deny scope。全部 Action还禁止修改 requirements/architecture/SSOT/其他 Item docs、未登记 vendor 或 Adeptify path。
 
@@ -72,10 +72,11 @@ Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM
 | FX-ITEM-08-007 | `packages/sdk/test/fixtures/item-08/start-agent.v1.json` | committed receipt → 一个 prepared Run/turn-1；同 key replay；异 input conflict；start-commit response-loss；零 activate-turn |
 | FX-ITEM-08-008 | `packages/sdk/test/fixtures/item-08/continue-agent.v1.json` | prepared → `RUN_NOT_CONTINUABLE`；continuable → 新 prepared `turn-N` 无 lease；pending 同 Turn 无伪 user message；同 key replay；CAS 一个 winner |
 | FX-ITEM-08-021 | `packages/sdk/test/fixtures/item-08/permission-current-context.v1.json` | 011-CUR：两键 contextRef kind=`agent-run`；extra currentRef/relationRevision/runRef 拒绝；不证明 inspect / attach |
+| FX-ITEM-08-022 | `packages/sdk/test/fixtures/item-08/permission-current.v1.json` | 011：attach 同 CAS；get 失败 fail-closed；replace winner/loser；inspect 四键；continue round-trip；response-loss replay；in-process restart inspect |
 
 全部 hand-authored/generated、无真实 prompt/secret/path，schema `item-08-fixture/1`；oracle 更新必须说明 Contract version 影响。
 
-ACT-011 整页不在当前表另增 fixture。011-CUR 只登记 `FX-ITEM-08-021`。root binding surface、稳定错误和三项跨 owner Contract accepted 后，才按当时真实风险 JIT 冻结正向、并发、response-loss、restart、before/after revalidate 与 historical-retention fixture；不得以现有 Run transition 或 ITEM-12 content fixture代替。
+011-CUR 登记 `FX-ITEM-08-021`。011 整页登记 `FX-ITEM-08-022`。不得以 Run transition 或 ITEM-12 content fixture 代替 current-binding oracle。
 
 ## 6. Exact validation
 
@@ -87,7 +88,7 @@ ACT-011 整页不在当前表另增 fixture。011-CUR 只登记 `FX-ITEM-08-021`
 | VAL-ITEM-08-002 | `pnpm --filter @prologue/sdk test:contract -- agent-loop` | 180s | scripted port/Mock parity、recovery | Git/CI test result |
 | VAL-ITEM-08-003 | `pnpm --filter @prologue/sdk api-report` | 120s | start/continue/control/event API v1 | Git/CI test result |
 
-ACT-011 当前没有 implementation validation argv；在 owner Contract accepted 前，只允许文档结构检查，不得把 VAL-ITEM-08-001～003 的通过解释为 permission-current attachment 已交付。
+ACT-011 实现门见 `WO-ITEM-08-011` §7 focused + 001/002/003/005-A/CUR 回归 + `ARCHITECTURE_VALID`。不得把 VAL-ITEM-08-001～003 或 12-009 通过解释为 loop / `revalidate` 已交付。
 
 ## 7. 失败、partial、crash、rollback、handoff
 
@@ -100,4 +101,4 @@ ACT-011 当前没有 implementation validation argv；在 owner Contract accepte
 
 ## 8. 退出门
 
-一个 Run 同时最多一个 active Turn lease；全部 control transition 唯一；continuePending 不插伪 user message；steer 只在当前 Turn 的下一安全模型边界消费且不改变冻结解析；refinement=on 默认执行同 Run standard verification；预算默认有界且 unknown 不退款；stop/retry 不重放未知副作用；public events 只投影 ITEM-04 canonical facts；Mock 不冒充 Provider/Host 安全。root `agent-run` 还必须只有一个 owner-held current permission ref；relation revision不随无关Run变化推进，replace不删除旧ITEM-12 content，ITEM-12只有before/after只读复验权。该退出门在WO-011仍blocked期间不宣称达成。
+一个 Run 同时最多一个 active Turn lease；全部 control transition 唯一；continuePending 不插伪 user message；steer 只在当前 Turn 的下一安全模型边界消费且不改变冻结解析；refinement=on 默认执行同 Run standard verification；预算默认有界且 unknown 不退款；stop/retry 不重放未知副作用；public events 只投影 ITEM-04 canonical facts；Mock 不冒充 Provider/Host 安全。root `agent-run` 还必须只有一个 owner-held current permission ref；relation revision不随无关Run变化推进，replace不删除旧ITEM-12 content，ITEM-12只有before/after只读复验权。WO-011 ready 后该 attach/inspect 退出门才可在实现验收后宣称；loop activate 仍归 004。
