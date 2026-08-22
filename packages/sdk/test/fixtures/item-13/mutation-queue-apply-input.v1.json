@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-036",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "enq-legal-min",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "missing-idempotency-key",
+      "operation": "enq-missing-idempotency-key",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-status",
+      "operation": "enq-extra-status",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "look-nine-keys",
+      "operation": "enq-look-nine",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "peak-four-keys",
+      "operation": "enq-peak-four",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "mark-four-keys",
+      "operation": "enq-mark-four",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "dock-six-keys",
+      "operation": "enq-dock-six",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "fingerprints-unequal",
+      "operation": "enq-fingerprints-unequal",
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "schema-version-string",
+      "operation": "enq-schema-string",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "root-revision-zero",
+      "operation": "enq-root-revision-zero",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    },
+    {
+      "id": "idempotency-key-space",
+      "operation": "enq-idempotency-space",
+      "expected": { "status": "error", "code": "QUEUE_INPUT_INVALID" }
+    }
+  ]
+}
