@@ -86,7 +86,7 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-003-A-F` 已 `ready / done / accepted`：`createTauriDispatchFencePort` + 三 command。focused 9/9，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-011`。accepted 拓扑现为 34/11。不得把 003-A / 10-003 / 12-005 整页标 ready。
 
-`WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`：10-002 verified identity 现可消费，但 Grant mint（nonce / response-channel / 跨重启权威）与 10-004 整页 ledger 仍开。fence **产品**已由 `003-A-F` 验收。不得把本页标 ready。
+`WO-ITEM-10-003` 已写出 prepare / adjust / expiry / unknown 的 application 控制顺序，仍为 `incomplete / blocked`。`BLOCK-10-003-01` 已关（10-002 `bindVerifiedEffectIdentityV1` / CTR-061 可消费）。Grant mint 仍开：ITEM-02 44/14 无 grant command/ACL/factory、response-channel proof 无 owner/type、跨重启 nonce 权威未定（不得绑未验收 10-004 pair persist）。fence **产品**已由 `003-A-F` 验收。003-A 整页仍 blocked。不得把本页标 ready。不得新建 `003-D`。
 
 `WO-ITEM-10-004-A` 已 `ready / done / accepted`：prepared Effect persist + exact-ref get。focused 4/4，003-C 回归 8/8，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-012`。不得把 10-004 / 10-003 整页标 ready。
 
@@ -138,6 +138,6 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-006-D` 已 `ready / done / accepted`：ACT-006 的 MockHitlTerminal 普通 cancel/expire 半边。`bindMockHitlTerminalV1` 调用 004-C/E，不重写 CAS。不 pair / later / list / Grant。fixture `FX-ITEM-10-035`。focused `9/9` + 004-C 回归 `5/5` + 004-E 回归 `5/5`，`ARCHITECTURE_VALID`。10-006 / 004 / 005 / 003 / 002 / 12-005 整页仍 blocked。
 
-08-011 inspect/attach 与 12-009 `revalidate` 已验收；ITEM-10 只经 CTR-061 消费 verified `{ref,hash}`。`authorize-by-policy` persist / `later` / pair / Grant mint 仍开（10-003 leftover）。不得发明第二 receipt ledger。不得把 10-003 / 12-005 标 ready。
+08-011 inspect/attach 与 12-009 `revalidate` 已验收；ITEM-10 只经 CTR-061 消费 verified `{ref,hash}`。`authorize-by-policy` persist / `later` / pair 仍开（10-004）。Grant mint 仍开（10-003 leftover：缺 ITEM-02 grant 拓扑 / channel owner / 跨重启 nonce 权威；identity 不再缺）。不得发明第二 receipt ledger。不得把 10-003 / 12-005 标 ready。
 
 `WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 12-005 整页标 ready。

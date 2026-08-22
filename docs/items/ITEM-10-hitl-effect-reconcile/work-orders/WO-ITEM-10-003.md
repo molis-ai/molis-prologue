@@ -1,6 +1,6 @@
 # WO-ITEM-10-003 Effect application service
 
-> 本文件是 ACT-ITEM-10-003 的唯一父页。当前逐任务设计已把 prepare / adjust / expiry / unknown 的控制顺序和 blocker 写清，但 10-002 hash、Grant mint 与 durable ledger 仍开，**不能开发整页。** 页首保持 `incomplete / blocked`。不得把 10-003 / 10-002 / 12-005 / 03-012 / 10-004 / 13-004 整页标 ready。不得新建 Grant 字母页。
+> 本文件是 ACT-ITEM-10-003 的唯一父页。prepare / adjust / expiry / unknown 控制顺序已写；10-002 verified identity 现可消费。Grant mint（nonce / response-channel / Host 表或跨重启权威）仍缺外国事实，**不能开发整页。** 页首保持 `incomplete / blocked`。不得把 10-003 / 12-005 / 03-012 / 10-004 整页标 ready。不得新建 Grant 字母页（`003-D` 及后续否决）。不得改已验收 10-002 产品。
 
 | 项目 | 值 |
 |---|---|
@@ -11,33 +11,43 @@
 
 ## 当前结论
 
-**不可开始开发整页。** 完整 ACT-003 是 Effect application service：`prepare` → policy/approval → `authorize` → `beginDispatch` → receipt / reconcile。本页只收敛 **prepare / adjust / expiry** 三条应用控制顺序，以及 unknown 固定 reconcile。
+**不可开始开发整页。** 完整 ACT-003 是 Effect application service：`prepare` → policy/approval → `authorize` → `beginDispatch` → receipt / reconcile。本页收敛 **prepare / adjust / expiry**、unknown 固定 reconcile，以及剩余 **Grant mint**（禁止再拆字母页）。Grant 不能从已验收源收成父页产品，故整页不得 `ready/ready`。
 
-独立切片 [`WO-ITEM-10-003-A`](./WO-ITEM-10-003-A.md) 已写出 Host-private fence 目标，页首仍 `incomplete/blocked`。`WO-ITEM-02-019` 已关 fence **登记**半边。独立切片 [`WO-ITEM-10-003-B`](./WO-ITEM-10-003-B.md) 已验收 prepare 信封 + 002-A `inputHash` 消费半边。独立切片 [`WO-ITEM-10-003-C`](./WO-ITEM-10-003-C.md) 已验收 prepared record 组装半边。fence **产品**已由 [`003-A-F`](./WO-ITEM-10-003-A-F.md) 验收。Grant mint、10-002 snapshot hash、10-004 整页仍开。12-008 PolicyReceipt **source** 已闭合，但 ITEM-10 **消费**不可冻：`authorize-by-policy` persist 会把重启清空的 receipt 写成 durable 权威，Architecture §9 要求 `authorized` 未进 fence 时重启后重新求值；只 inspect 映射不是可观察产品。
+独立切片 [`WO-ITEM-10-003-A`](./WO-ITEM-10-003-A.md) 已写出 Host-private fence 目标，页首仍 `incomplete/blocked`。`WO-ITEM-02-019` 已关 fence **登记**半边。独立切片 [`WO-ITEM-10-003-B`](./WO-ITEM-10-003-B.md) 已验收 prepare 信封 + 002-A `inputHash` 消费半边。独立切片 [`WO-ITEM-10-003-C`](./WO-ITEM-10-003-C.md) 已验收 prepared record 组装半边。fence **产品**已由 [`003-A-F`](./WO-ITEM-10-003-A-F.md) 验收。[`WO-ITEM-10-002`](./WO-ITEM-10-002.md) 已 `done/accepted`（`6a0f6f4e`）：`bindVerifiedEffectIdentityV1` 捕获 12-009 `revalidate`，HAND `hash` 喂 002-B。10-004 整页 ledger / pair persist 仍开。12-008 PolicyReceipt **source** 已闭合，但 ITEM-10 **不得**把重启清空的 receipt 写成 durable 权威：Architecture §9 要求 `authorized` 未进 fence 时重启后重新求值（[`004-H`](./WO-ITEM-10-004-H.md) `authorized` 一律 `re-evaluate`）；只 inspect 映射不是可观察产品。
 
-**2026-08-18 leftover：不能再冻 Grant mint 字母页（`003-D` 及后续空字母均否决）。** CTR-ITEM-10-003 写死 Grant 必须绑 Runtime-derived owner、session、operation、Effect ref/revision、effect class、capability、implementation ref、`inputHash`、**permission snapshot hash**、expiry、single-use nonce 与 response-channel proof。Architecture §9/§10 还要求 approval transport **跨进程重启仍能验证**，同时 `authorized` 未进 fence 时 grant 只失效、须重新求值。`BLOCK-10-002-02` 仍开：`12-009-B/C` 只给 content hash 与未 attach 的 `publication`，缺 ITEM-12 current-binding `revalidate` 与 verified `{ref,hash}` handoff。ITEM-10 不得以 `permissionSnapshotRef`、PolicyReceipt digest、caller `sha256:` 或 Grant 行自证该 hash。没有 verified hash 就不能 mint 合同 Grant；省略 hash 或只验 `authorization-grant` kind 关不了 `BLOCK-10-003-02`。Host-private 表（003-A-E 姿势）重启清空，满足不了「跨重启仍能验证」；ITEM-02 无 grant command/ACL/factory；response-channel proof 无 owner/type；nonce 持久化权威未定（不得绑未验收 10-004 pair persist）。Domain 闭集编译 / 只 inspect 映射 / 航海词孪生过薄，不建字母页。**本页仍 `incomplete/blocked`，不得标 ready。**
+**2026-08-23 leftover：仍 `incomplete/blocked`，不得标 ready，不得新建 Grant 字母页。** `BLOCK-10-003-01` **closed**。`BLOCK-10-002-02` **closed**。ITEM-10 必须消费 CTR-061 `compute`，不得用 caller `sha256:` / `publication` / `permissionSnapshotRef` / PolicyReceipt digest / Grant 行自证 snapshot hash。hash 半边现可消费，**仍不够** mint 合同 Grant。CTR-ITEM-10-003 写死 Grant 必须绑 Runtime-derived owner、session、operation、Effect ref/revision、effect class、capability、implementation ref、`inputHash`、**permission snapshot hash**、expiry、single-use nonce 与 response-channel proof。Architecture §9/§10 要求 approval transport **跨进程重启仍能验证**，同时 `authorized` 未进 fence 时 grant 只失效、须重新求值。本轮核过、**不能**写进父页产品的路径：Domain 闭集编译 / 只验 `authorization-grant` kind / 005-D·TIME receipt 当 channel proof（过薄）；003-A-E / 12-008 Host-private 表（重启清空，不满足 transport 验证）；JS Map / AtomicStore / 未验收 10-004 pair persist（禁止冒充跨重启 nonce 权威）；13-004 `lookup_authorization_grant` 恒 `FILE_POLICY_DENIED` 且禁止造表（fail-close ≠ mint）；新 `authorization-grant@1` command/ACL/factory（accepted 拓扑 **44/14**，14 个 capability 无 grant，本页不得发明第 15）。`BLOCK-10-003-02` 剩下三件外国事实，owner 未 accepted 前 ask→authorized 不能产品化。
 
 ## 0. Blockers
 
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
-| `BLOCK-10-003-01` | 10-002 `inputHash` / identity / request fingerprint 无 accepted 实现 | 10-002 / `BLOCK-10-002-02` | **inputHash 公式已由 002-A 关**。[`003-B`](./WO-ITEM-10-003-B.md) 已关 prepare 信封消费半边。identity/request 仍开。整页 prepare 不得自签 hash |
-| `BLOCK-10-003-02` | Grant mint / single-use nonce 无 accepted source | 本页后继 Grant 半边；不在 003-A | **open，且本轮不得另冻字母页**。缺外国事实：ITEM-12 verified `{ref,hash}`（`BLOCK-10-002-02`）、response-channel proof owner、跨重启可验证的 nonce 权威、ITEM-02 grant 拓扑。ask→authorized 不能产品化 |
-| `BLOCK-10-003-03` | fence 产品未交付 | [`003-A`](./WO-ITEM-10-003-A.md) + 02-019 产品委托 | **登记 + JS 产品已由 003-A-F 关闭（34/11）**。003-A 整页仍 blocked |
-| `BLOCK-10-003-04` | durable ledger / startup classifier | 10-004 | **out of scope** |
-| `BLOCK-10-003-05` | Host execute / 12-005 lease / 03-012 | 12-005 / 03-012 | **out of scope** |
+| `BLOCK-10-003-01` | 10-002 `inputHash` / identity / request fingerprint 无 accepted 实现 | 10-002 | **closed**（`WO-ITEM-10-002` `done/accepted`；CTR-061 `bindVerifiedEffectIdentityV1`；`BLOCK-10-002-02` 已关）。prepare/adjust 只许调 `compute`，不得自签 hash |
+| `BLOCK-10-003-02` | Grant mint / single-use nonce 无 accepted source | 本页 Grant 半边；不在 003-A；外国 producer 如下 | **open，不得另冻字母页**。hash 不再缺。仍缺：ITEM-02 grant command/ACL/factory（44/14 无 `authorization-grant@1`）、response-channel proof owner/type、跨重启可验证的 nonce 权威（不得绑 10-004 pair persist；不得用 Host-private 空表）。ask→authorized 不能产品化 |
+| `BLOCK-10-003-03` | fence 产品未交付 | [`003-A`](./WO-ITEM-10-003-A.md) + 02-019 产品委托 | **JS 产品已由 003-A-F 关闭**（当时 34/11；现 accepted 拓扑 44/14 仍无 grant capability）。003-A 整页仍 blocked（`executorRef` / `grantNonceConsumed`）。不得把 003-A 标 ready |
+| `BLOCK-10-003-04` | durable ledger / startup classifier / pair persist | 10-004 | **out of scope**。Grant nonce **不得**占用未验收 pair persist |
+| `BLOCK-10-003-05` | Host execute / 12-005 lease / 03-012 | 12-005 / 03-012 | **out of scope**。不得把那些整页标 ready |
+
+### 0.1 Grant leftover inventory（`BLOCK-10-003-02` 仅此三件）
+
+| 缺口 | 已验收事实 | 本页不得做 |
+|---|---|---|
+| ITEM-02 grant 拓扑 | `COMMAND_NAMES.len()==44`、`CAPABILITY_COMMANDS.len()==14`。闭集无 `authorization-grant@1`、无 `grant_*` command/ACL/`createTauri*Grant*` factory。fence=`dispatch-fence@1`；13-004=`file-write@1` 两 command。13-004 `lookup_authorization_grant` 恒 `FILE_POLICY_DENIED`，禁止造表 | 发明第 15 capability / 第 45 command；把 lookup fail-close 当 mint |
+| response-channel proof owner/type | Architecture §9 点名「响应通道真实性」。无 `ExactRef<"response-channel">`。005-D/TIME 是 PendingResponseReceipt outcome 信封（`accepted\|rejected\|deferred` + 可选 `respondedAt`），不解 persist/Host/digest，不是 Grant 通道证明 | 把 005 receipt / Pending event / App callback 猜成 channel proof |
+| 跨重启 nonce 权威 | §9：transport 跨重启仍能验证；`authorized` 无 fence → grant 失效、重新求值。003-A-E / 12-008 表 restart 清空。10-004 整页 / pair persist 仍 `incomplete/blocked`。004-H `authorized` 一律 `re-evaluate` | 绑 10-004 pair persist；用 JS Map / AtomicStore / Host-private 空表冒充跨重启 transport；把 process-private 表当可验证 approval transport |
+
+关闭 `BLOCK-10-003-02` 的前置是上表三行各自 owner **accepted**，不是再写 Domain 编译或字母页。
 
 ## 1. 功能与目标
 
 application 把 10-001 已验收的 pair proposal **提交成 durable Effect/Pending**，并按已写死语义处理三条时间/修订边：
 
-1. **prepare**：`PrepareEffectInput` → 调 10-002 算 `inputHash`（blocker）→ 10-001 create prepared → 一次 atomic commit。
-2. **adjust**：消费 10-001 non-committable adjustment intent → 10-002 对 detached canonical input 重算 hash → `commit-adjusted-prepared` + 旧 Pending resolved **一次** atomic commit。旧 grant / request fingerprint 全部失效。不得对旧 Effect 原地改 hash。
+1. **prepare**：`PrepareEffectInput` → CTR-061 `compute`（`inputHash` / identity / request）→ 10-001 create prepared → 一次 atomic commit（CAS 归 10-004，out of scope）。
+2. **adjust**：消费 10-001 non-committable adjustment intent → CTR-061 对 detached canonical input 重算 → `commit-adjusted-prepared` + 旧 Pending resolved **一次** atomic commit。旧 grant / request fingerprint 全部失效。不得对旧 Effect 原地改 hash。
 3. **expiry**：awaiting-approval 上 Clock expiry → Pending=`expired`、Effect=`denied(reason=approval-expired)`。**不得自动 reprepare。** 普通 Pending expiry 只改 Pending。
 
 **unknown**：dispatching 后无法证明 dispatched/not-dispatched 时，Effect 保持 `reconciliation-required`，executor replay=0，不得自动重放。
 
-明确非目标：改 10-001 reducer；实现 10-002 hash；mint Grant/Fence；12-005 lease；012 execute；public facade（10-005）；10-004 repository。
+明确非目标：改 10-001 reducer；重写 10-002 公式/绑定；发明 ITEM-02 grant 拓扑；12-005 lease；012 execute；public facade（10-005）；10-004 repository；新建 Grant 字母页。
 
 ## 2. 必要背景与系统边界
 
@@ -51,14 +61,14 @@ ITEM-10 独占 `agent/application` 的 Effect/Pending service。不 import `poli
 
 ```text
 PrepareEffectInput
-→ 10-002 compute inputHash / identity（当前 blocked）
+→ 10-002 CTR-061 `compute`（identity/request；路径内调 002-A。不得 caller `sha256:`）
 → 10-001 create prepared proposal
-→ 10-004 repository 一次 CAS（当前 blocked）
+→ 10-004 repository 一次 CAS（仍 blocked / out of scope）
 → PreparedEffect { effect, policyRequestFingerprint }
 
 respondPending(adjust)
 → 10-001 adjustment intent（不产出 Effect/hash）
-→ 10-002 重算 inputHash + next-revision request fingerprint
+→ CTR-061 重算 inputHash / identity + next-revision request fingerprint
 → commit-adjusted-prepared + resolve Pending 一次 atomic
 → 旧 grant 失效
 
@@ -76,16 +86,16 @@ unknown
 
 ### 4.1 prepare
 
-候选输入即 CTR-ITEM-10-004 `PrepareEffectInput`。Application 不得自己 SHA。`expiresAt` 若出现必须是 10-001 canonical UTC string。`idempotencyKey` 复用 Host safe-ASCII `1..256`。同 key 同 fingerprint replay；同 key 异 fingerprint `IDEMPOTENCY_CONFLICT`。
+候选输入即 CTR-ITEM-10-004 `PrepareEffectInput`。Application 不得自己 SHA。`inputHash` / identity / request 只来自 CTR-061 `compute`（内部 002-A/B；hash 只来自 12 `revalidate` HAND）。`expiresAt` 若出现必须是 10-001 canonical UTC string。`idempotencyKey` 复用 Host safe-ASCII `1..256`。同 key 同 fingerprint replay；同 key 异 fingerprint `IDEMPOTENCY_CONFLICT`。
 
-policy 求值不在本页：prepare 只产生 prepared + `policyRequestFingerprint`（fingerprint 公式归 10-002）。
+policy 求值不在本页：prepare 只产生 prepared + `policyRequestFingerprint`（= 061 `request` fingerprint）。003-B/C 不吐该 fingerprint，整页 service 仍不可编码。
 
 ### 4.2 adjust
 
 只接受 10-001 已验收的 adjustment intent。必须：
 
 1. 旧 Pending → resolved（10-001 已写）。
-2. 新 `inputHash` 只来自 10-002 对 detached canonical input 的复算。
+2. 新 `inputHash` / identity / request 只来自 CTR-061 对 detached canonical input 的复算（禁止 caller `sha256:`）。
 3. 下一 Effect revision 进入 request fingerprint；即使 canonical input 不变，revision 变也使旧 grant 不可用。
 4. `commit-adjusted-prepared` 与 Pending resolve 同一 CAS。中途失败零写入。
 
@@ -139,18 +149,20 @@ N/A：secret。不 persist 本页自己的第二 ledger。无 `Date` 构造。
 
 - [x] prepare / adjust / expiry / unknown 控制顺序已写
 - [x] 与 10-001 pair / 10-002 hash / 003-A fence 的边界已切开
+- [x] `BLOCK-10-003-01` 关闭（10-002 verified identity 可消费）
 - [x] 页首保持 `incomplete/blocked`
-- [ ] `BLOCK-10-003-01/02/03` 关闭后才能考虑 `ready/blocked`
-- [ ] 10-004 accepted 前不得 `ready/ready`
+- [ ] `BLOCK-10-003-02` Grant mint / nonce / response-channel / ITEM-02 grant 拓扑仍开 → 不得 `ready/ready`
+- [ ] 不得把 003-A / 12-005 / 03-012 整页标 ready
+- [ ] 不得占用 `FX-ITEM-10-002` / `FX-ITEM-10-003`
 
 ## 8. 失败与恢复
 
-需要改 10-001 edge、发明 snapshot digest、自动 replay、把 10-003 / 10-002 / 12-005 / 03-012 整页标 ready、或写 Host 产品时停止 `contract_review`。试验代码不能反向冻结本节。
+需要改 10-001 edge、发明 snapshot digest、自动 replay、把 10-003 / 12-005 / 03-012 整页标 ready、改已验收 10-002 产品、或写 Host 产品时停止 `contract_review`。试验代码不能反向冻结本节。
 
 ## 9. 开工顺序
 
-1. 本页保持 `incomplete / blocked`。
-2. 先关 10-002（`BLOCK-10-002-02`）才能产品化 prepare/adjust hash，也才能绑 Grant 所需 verified snapshot hash。
-3. fence 产品已由 003-A-F 关。Grant mint **不要**再建 `003-D` 一类字母页，直到 §0 `BLOCK-10-003-02` 列出的外国事实被各自 owner accepted。
-4. 10-004 pair persist / durable CAS 仍开；Grant 不得提前占用该 ledger，也不得用 JS Map / AtomicStore / Host-private 空表冒充跨重启 transport。
-5. 不得占用 `010-H` / `004-AO` / `012-G`。不得占用 `FX-ITEM-10-002`、`FX-ITEM-10-030`、已验收 003-A～C / 004-A～P / 005-A～C fixture。
+1. 本页保持 `incomplete / blocked`。不得 `ready/ready`。不得新建 `003-D`。
+2. `BLOCK-10-003-01` / 10-002 / `BLOCK-10-002-02` 已关。prepare/adjust 的 identity/request 只许调 CTR-061 `compute`。
+3. Grant mint 停在 `BLOCK-10-003-02`：ITEM-02 须先有 accepted grant command/ACL/factory（当前 44/14 无）；response-channel proof 须有 accepted owner/type；跨重启 nonce 权威须有 accepted 表且不得绑 10-004 pair persist。
+4. 10-004 pair persist 仍开且 out of scope。Grant 不得占用该 ledger，也不得用 JS Map / AtomicStore / Host-private 空表冒充跨重启 transport。
+5. 不得占用 `010-H` / `004-AO` / `012-G`。不得占用 `FX-ITEM-10-002`、`FX-ITEM-10-003`、已验收 003-A～C / 004-A～P / 005-A～C / `FX-ITEM-10-038` fixture。

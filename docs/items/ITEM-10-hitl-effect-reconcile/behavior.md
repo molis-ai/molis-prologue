@@ -37,7 +37,7 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 ### 1.1c ACT-ITEM-10-003 prepare/adjust/expiry candidate（当前`incomplete/blocked`）
 
-`WO-ITEM-10-003` 父页只设计 application 控制顺序：prepare 必须经 10-002 算 `inputHash`；adjust 必须把 10-001 intent 与新 hash 一次 atomic commit，旧 grant 失效；awaiting expiry 固定 Pending=`expired` + Effect=`denied(approval-expired)`，不得自动 reprepare；unknown 固定 `reconciliation-required` 且 executor=0。不实现 service，不关 10-002 / 003-A 产品。
+`WO-ITEM-10-003` 父页只设计 application 控制顺序：prepare/adjust 的 `inputHash` / identity / request 必须经 CTR-061 `compute`（`BLOCK-10-003-01` 已关）；adjust 必须把 10-001 intent 与新 hash 一次 atomic commit，旧 grant 失效；awaiting expiry 固定 Pending=`expired` + Effect=`denied(approval-expired)`，不得自动 reprepare；unknown 固定 `reconciliation-required` 且 executor=0。Grant mint 仍开（`BLOCK-10-003-02`：ITEM-02 无 grant 拓扑、response-channel 无 owner、跨重启 nonce 权威未定）。不实现 service。不得把 003-A / 12-005 / 03-012 标 ready。不得新建 `003-D`。
 
 ### 1.1d ACT-ITEM-10-003-B prepare 信封半边（已验收）
 

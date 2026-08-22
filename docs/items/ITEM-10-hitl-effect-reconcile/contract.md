@@ -595,7 +595,7 @@ Adjust时WO-003必须对WO-001 adjustment intent中的detached canonical input�
 - **输入 / 输出：** factory `{schemaVersion,revalidate}` → `{compute}`。`compute` 闭集 `schemaVersion,owner,sessionRef,operationRef,capability,implementationRef,canonicalInput,contextRef,permissionSnapshotRef,effectRef,effectClass`（可选 `expiresAt`）→ `{schemaVersion:1,identity,request}`。`contextRef.kind` leftover 钉 `agent-run`。`permissionSnapshotRef.kind` leftover 钉 `permission-snapshot` 且 `revision=1`。`revalidate` 实参 leftover 钉 `{schemaVersion:1,contextRef,ref}`。
 - **稳定错误：** factory `RUNTIME_OPTIONS_INVALID`。方法 `EFFECT_INVALID`、`EFFECT_PERMISSION_SNAPSHOT_STALE`、`EFFECT_PERMISSION_SNAPSHOT_UNAVAILABLE`。12 `SOURCE_STALE` / `NOT_FOUND` → `STALE`。caller `permissionSnapshotHash` / `publication` extra → `EFFECT_INVALID` 且 revalidate=0。
 - **Mock / 消费方：** focused `FX-ITEM-10-038`。脚本 `revalidate`。002-A / 002-B 回归。不要冻 10-003 / 12-005。不要占用 `FX-ITEM-10-002`。
-- **版本：** `1`。自签 digest / 收 caller hash / import `policy/**` / 调 009-B / `002-C` / 标 10-003 ready 为 breaking。
+- **版本：** `1`。自签 digest / 收 caller hash / import `policy/**` / 调 009-B / `002-C` / 标 10-003 ready 为 breaking。10-003 Grant mint 仍开（缺 ITEM-02 grant 拓扑 / response-channel owner / 跨重启 nonce 权威）；本条关闭的是 identity 消费，不是 Grant。
 
 ### CTR-ITEM-10-026 Host-private dispatch fence（003-A，candidate）
 
@@ -680,6 +680,8 @@ Command 不得包含 app/owner/principal。响应 union 必须与已冻结 `Pend
 - approval expiry：Pending=`expired`、Effect=`denied(reason=approval-expired)`；**不得自动 reprepare**。
 
 Grant绑定 Runtime-derived owner、session、operation、Effect ref/revision、canonical Effect class、capability、exact implementation ref、input hash、permission snapshot hash、expiry、single-use nonce与response-channel proof。
+
+permission snapshot hash 现只许来自 CTR-ITEM-10-061 `compute`（12-009 `revalidate` HAND `hash`）。`WO-ITEM-10-003` 父页仍 `incomplete/blocked`：Grant mint / single-use nonce / response-channel proof 无 accepted source。ITEM-02 accepted 拓扑 44/14 无 `authorization-grant@1` command/ACL/factory。response-channel proof 无 owner/type（005-D/TIME receipt 不是该证明）。nonce 跨重启权威未定，不得绑未验收 10-004 pair persist，不得用 003-A-E/12-008 重启清空表或 JS Map/AtomicStore 冒充。13-004 `lookup_authorization_grant` fail-close 不是 mint。不得新建 `003-D`，不得把本 CTR 的 Grant 句当成已冻 Host 产品。
 
 ## CTR-ITEM-10-004 EffectPipeline
 
