@@ -18,6 +18,14 @@
 
 独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 已验收 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。独立切片 [`WO-ITEM-03-010-C`](./WO-ITEM-03-010-C.md) 已验收 timeout 三整数界。独立切片 [`WO-ITEM-03-010-D`](./WO-ITEM-03-010-D.md) 只编译 existing-attempt intent，不调 transport。独立切片 [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md) 注入 adapter.prepare 且 Provider effect=0。独立切片 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已验收：010-E 后再 012-H，一次 prepare 交出 `request + requestBodyDigest + profileRef`，`execute` 不可达。[`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。独立切片 [`WO-ITEM-03-010-G`](./WO-ITEM-03-010-G.md) 已验收：010-D 后再整把 010-F，一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`，`execute` 不可达。独立切片 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已验收：010-G 后再外层 012-H，一次 prepare 交出 `profile` 七键。字母跳过 `010-H`。独立切片 [`WO-ITEM-03-010-J`](./WO-ITEM-03-010-J.md) 已验收：只编译 existing-attempt execute-intent 闭集。独立切片 [`WO-ITEM-03-010-K`](./WO-ITEM-03-010-K.md) 已验收：绑定 timeout 三界与 Attempt 身份。[`WO-ITEM-05-008-ADMIT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ADMIT.md) 已验收：008 注入 010-J。[`WO-ITEM-04-004-AP`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已验收：五键 durable。[`WO-ITEM-05-008-BOUND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BOUND.md) / [`WO-ITEM-05-008-READ`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-READ.md) 已验收：008 persist + Operation-ref 核验。[`012-V`](./WO-ITEM-03-012-V.md) 已关 execute → consume+ambiguous，仍 `SEND_CLOSED`。**JS execute-intent 半边已停。012-V 不解 `05` / `07`。本轮不冻新字母切片。本页仍 `incomplete/blocked`，不得标 ready。**
 
+### 2026-08-23 leftover 核对（本轮；不冻）
+
+03-012 planted live send 与 05-008 Function Host-execute compose 已 `ready/done`：Host 十九键三态已被 Function leftover 消费。本轮核对：
+
+- **不能冻本页 ready。** 剩余 03-owned unique 仍是非空 Tool freeze（`BLOCK-03-010-05` / ITEM-14+06）与 output sink / ResultResource（`BLOCK-03-010-07` 消费裁决不等于 ACT-011/04-011 已关）。再冻「再调一次 03-012 execute」过薄，05-008 leftover 已做。
+- **不得新建 `010-H`。** 字母 H 跳过仍生效。
+- **不得占用** `FX-ITEM-03-022`。不得把 12-005 / 04-011 / 14-007 整页标 ready。
+
 ### 0.1 已关闭（本页不再当作开工缺口）
 
 | ID | 原 gap | 裁决 | 本页消费的 accepted 事实 |

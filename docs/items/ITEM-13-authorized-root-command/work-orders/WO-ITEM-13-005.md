@@ -17,6 +17,15 @@
 
 **本页仍 `incomplete/blocked`。** 不得借 005-A、005-MATCH、005-BIND、005-SEAL、005-LOOK、005-PEAK、005-MARK、005-DOCK、005-ENQ、005-FURL、005-SEEK、005-HEAVE、005-TOW、005-BEND、005-MOOR、004-A/B、12-005-C 或 16-001-K 把本页标 ready。
 
+### 2026-08-23 leftover 核对（本轮；不冻）
+
+13-004 Host file-write 与 10-003 Grant mint 已 `ready/done`：原文「13-004 Host commit / 10-003 Grant 仍开」产品半边已过期，但 **durable queue / started 无 receipt / OS isolation** 仍开。本轮核对：
+
+- **不能冻本页 ready。** 剩余 13-owned unique 仍是 `prologue-storage` durable mutation queue、started≠unstarted reclaim、`FX-ITEM-13-005` crash windows。不得发明 `sandbox-exec`、第五 Host command、或把 process-private 行写成跨进程 ledger。
+- **不得新建字母页。** HEAVE/TOW/BEND/MOOR 已关 process-private 写 prep；再切 `005-Z` 过薄。
+- **不得占用** `FX-ITEM-13-003` / `008` / `009` / `005`。
+- 12-005 leftover 仍 blocked（OS / digest 预像）。本页不消费 Seatbelt。
+
 ## 0. Leftover / blocker
 
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
