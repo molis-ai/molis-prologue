@@ -35,9 +35,9 @@ prepared Effect进入awaiting时，Application提供revision-1 open effect_appro
 
 decoder/projector先做plain closed descriptor preflight，再调用accepted ref validator；capability/effect-class按CTR-004/X-01冻结literal做本record closed membership，不import Policy Domain或复制classifier。extra/missing/symbol/inherited/accessor/class/null-prototype/sparse array/throwing或revoked Proxy均closed error，getter读取0次。输出fresh recursively frozen且不alias input；Pending projection只有optionIds和原expiresAt string，不含selectedValue/text/adjust canonical input；Effect record逐值保留optional expiresAt，projection仍不增加CTR-004字段；safe output也不含raw option label、path、secret或dependency cause。
 
-### 1.1c ACT-ITEM-10-003 prepare/adjust/expiry candidate（当前`incomplete/blocked`）
+### 1.1c ACT-ITEM-10-003 prepare/adjust/expiry + Grant mint（当前`ready/blocked`）
 
-`WO-ITEM-10-003` 父页只设计 application 控制顺序：prepare/adjust 的 `inputHash` / identity / request 必须经 CTR-061 `compute`（`BLOCK-10-003-01` 已关）；adjust 必须把 10-001 intent 与新 hash 一次 atomic commit，旧 grant 失效；awaiting expiry 固定 Pending=`expired` + Effect=`denied(approval-expired)`，不得自动 reprepare；unknown 固定 `reconciliation-required` 且 executor=0。Grant mint 仍开（`BLOCK-10-003-02`：ITEM-02 无 grant 拓扑、response-channel 无 owner、跨重启 nonce 权威未定）。不实现 service。不得把 003-A / 12-005 / 03-012 标 ready。不得新建 `003-D`。
+`WO-ITEM-10-003` 父页设计已完整：prepare/adjust 的 `inputHash` / identity / request 必须经 CTR-061 `compute`（`BLOCK-10-003-01` 已关）；adjust 必须把 10-001 intent 与新 hash 一次 atomic commit，旧 grant 失效；awaiting expiry 固定 Pending=`expired` + Effect=`denied(approval-expired)`，不得自动 reprepare；unknown 固定 `reconciliation-required` 且 executor=0。`BLOCK-10-003-02` 已关：响应通道真实性是 Grant 行闭集 digest+check（CTR-062；tag `prologue-grant-response-channel-v1\0`；constituents = ownerNamespaceDigest + session + operation + pendingIssuance revision-1 + respondedPendingRevision + `"allow"`）。不是 `ExactRef<"response-channel">`，不是 005-D/TIME receipt，不是 Pending event，不是 ITEM-25 callback。Grant mint 走 02-029 三 command；nonce consume 名 `consume_authorization_grant_nonce`（crate-internal）；lookup 复算 digest 且须 nonce 已消费。重启后仍能从 durable 行重算 digest；`authorized` 无 fence 仍 004-H `re-evaluate`，consume/lookup=`GRANT_STALE`。执行锁 10-004 pair persist，页首不得 `ready/ready`。不实现 service。不得把 003-A / 12-005 / 03-012 / 13-004 / 10-004 标 ready。不得新建 `003-D`。
 
 ### 1.1d ACT-ITEM-10-003-B prepare 信封半边（已验收）
 
