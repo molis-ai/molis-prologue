@@ -17,7 +17,7 @@
 | 1 | [WO-ITEM-08-001](./work-orders/WO-ITEM-08-001.md) | `ready` | `done` |
 | 2 | [WO-ITEM-08-002](./work-orders/WO-ITEM-08-002.md) | `ready` | `done` |
 | 3 | [WO-ITEM-08-003](./work-orders/WO-ITEM-08-003.md) | `ready` | `done` |
-| 4 | [WO-ITEM-08-004](./work-orders/WO-ITEM-08-004.md) | `incomplete` | `blocked` |
+| 4 | [WO-ITEM-08-004](./work-orders/WO-ITEM-08-004.md) | `ready` | `done` |
 | 4A | [WO-ITEM-08-004-A](./work-orders/WO-ITEM-08-004-A.md) | `ready` | `done` |
 | 5 | [WO-ITEM-08-005](./work-orders/WO-ITEM-08-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-08-005-A](./work-orders/WO-ITEM-08-005-A.md) | `ready` | `done` |
@@ -48,7 +48,9 @@ WO-ITEM-08-002 已 `ready / done / accepted`：`startAgentRunV1` 消费 07-004 c
 
 WO-ITEM-08-003 已 `ready / done / accepted`：`continueAgentRunV1` 消费 001 `transitionAgentV1` + 002 同一 `AGENT_RUN_STORE_CODEC` + 07-006 `mergeContinueResolutionV1`。prepared 上 continue=`RUN_NOT_CONTINUABLE`（start-service-only，零 activate-turn）。continuable running 才新 `turn-N`（prepared、无 lease）。`continue-pending` 同 Turn 保 lease，ITEM-10 只脚本 fact，禁止伪 user message。focused 21/21，001/002 回归 66/66，allowlist tsc 0，fresh review Blocker/P1=`0/0`。不 persist turn-receipt，不发明第二 store。fixture `FX-ITEM-08-008`。
 
-`WO-ITEM-08-004-A` 已 `ready / done / accepted`：纯 Domain `compileNextTurnObservationEnvelopeV1`（observation→next-turn 信封）。focused 17/17，001 回归 50/50，allowlist tsc 0。不调 Host / broker，不发网，不开放写/命令 Tool。fixture `FX-ITEM-08-020`。不得把 004 整页或 03-012 / 14-004 / 10-002 / 12-005 标 ready。
+`WO-ITEM-08-004-A` 已 `ready / done / accepted`：纯 Domain `compileNextTurnObservationEnvelopeV1`（observation→next-turn 信封）。focused 17/17，001 回归 50/50，allowlist tsc 0。不调 Host / broker，不发网，不开放写/命令 Tool。fixture `FX-ITEM-08-020`。不得把 12-005 / 14-004 整页标 ready。
+
+WO-ITEM-08-004 leftover 现为 `ready / done`：Application `activateAgentTurnV1`。002 同行 + 011 `currentBinding` → 001 `activate-turn` → 同 codec CAS。缺 sibling → `PERMISSION_CURRENT_NOT_FOUND`。focused 11/11，001 回归 50/50，011 回归 22/22，002/003/005-A 回归 45/45，isolated tsc 0，`ARCHITECTURE_VALID`。不覆盖 CTR-006 / model / broker / 14 dispatch。fixture `FX-ITEM-08-023` / `CTR-ITEM-08-025`。禁止 `004-B`。不得把 12-005 / 14-004 / 05-007 整页标 ready。这不是完整 loop orchestrator。
 
 `WO-ITEM-08-005-A` 已 `ready / done / accepted`：`controlAgentRunV1` 读 002 同行 → 001 `transitionAgentV1` → 同 codec CAS。只 persist `stop` / `pause` / `resume`。focused 8/8，001/002/003 回归 87/87，allowlist tsc 0。review Blocker/P1=`0/0`。retry / loop / public=0。fixture `FX-ITEM-08-009`。不得把 005 整页或 004 标 ready。
 

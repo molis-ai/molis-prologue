@@ -90,4 +90,4 @@ Run 同时最多一个 active Turn lease；Run terminal/reconcile 时没有新�
 
 Provider/Tool cancel 若 executor 明确返回 `not-dispatched` 可 failed/cancelled；`dispatched` 后无 receipt 一律 reconcile。Budget unknown 消耗 full reservation，属于不可回滚 accounting fact。Event projection失败不回滚已提交业务 state；依据 ITEM-04 outbox/cursor补发。任何实现需要伪造 user message、独立 event sequence、自动 replay unknown、退款 unknown usage 或在 terminal Run 创建 Turn 时必须 `contract_review`。
 
-Root permission binding恢复与source复验必须分开：restart先从ITEM-08 exact owner state恢复current identity，再由ITEM-12按stored exact bindings复验当前source/Host；后者失败只能拒绝下一次use或触发显式narrowing流程，不能改写current、挑content latest或把historical row重新激活。BEH-017～022 由 WO-011 `FX-ITEM-08-022` 证明 attach/replace/inspect；ITEM-12 `revalidate` 与 08-004 activate-turn 仍 blocked。
+Root permission binding恢复与source复验必须分开：restart先从ITEM-08 exact owner state恢复current identity，再由ITEM-12按stored exact bindings复验当前source/Host；后者失败只能拒绝下一次use或触发显式narrowing流程，不能改写current、挑content latest或把historical row重新激活。BEH-017～022 由 WO-011 `FX-ITEM-08-022` 证明 attach/replace/inspect。08-004 leftover `activateAgentTurnV1` 只证明：缺 `currentBinding` → 零 CAS；有 sibling 才 001 `activate-turn` 持 lease。ITEM-12 `revalidate` 仍不由本切片调用。

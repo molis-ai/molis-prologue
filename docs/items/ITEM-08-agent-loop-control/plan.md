@@ -73,6 +73,7 @@ Shared public runtime facade/barrel、composition、ITEM-04 event journal、ITEM
 | FX-ITEM-08-008 | `packages/sdk/test/fixtures/item-08/continue-agent.v1.json` | prepared → `RUN_NOT_CONTINUABLE`；continuable → 新 prepared `turn-N` 无 lease；pending 同 Turn 无伪 user message；同 key replay；CAS 一个 winner |
 | FX-ITEM-08-021 | `packages/sdk/test/fixtures/item-08/permission-current-context.v1.json` | 011-CUR：两键 contextRef kind=`agent-run`；extra currentRef/relationRevision/runRef 拒绝；不证明 inspect / attach |
 | FX-ITEM-08-022 | `packages/sdk/test/fixtures/item-08/permission-current.v1.json` | 011：attach 同 CAS；get 失败 fail-closed；replace winner/loser；inspect 四键；continue round-trip；response-loss replay；in-process restart inspect |
+| FX-ITEM-08-023 | `packages/sdk/test/fixtures/item-08/activate-agent-turn.v1.json` | 004 leftover：prepared+binding → running lease；缺 currentBinding 拒绝；relationRevision 不推进；零 model/Tool |
 
 全部 hand-authored/generated、无真实 prompt/secret/path，schema `item-08-fixture/1`；oracle 更新必须说明 Contract version 影响。
 

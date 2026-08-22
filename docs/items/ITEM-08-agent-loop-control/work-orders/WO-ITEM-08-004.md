@@ -1,43 +1,66 @@
 # WO-ITEM-08-004 技术任务书
 
-> 本文件是这个 Work Order 的唯一入口，但当前逐任务设计尚未完成，不能用于开发整页。
+> 本页是 ACT-ITEM-08-004 **父页**剩余 activate-turn persist 的唯一开工入口。**不得**新建 `004-B`。实现者只读本页 §0.7、CTR-ITEM-08-025、已验收 001 `activate-turn`、002 codec、011 `currentBinding`。004-A 信封保持 accepted。不得把 12-005 / 14-004 / 03-010 / 05-007 / 05-009 整页标 ready。不得发明 `005-E`。不得 `fetch` / `origin` / `path`。不得开放写/命令 Tool dispatch。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-08` / `ACT-ITEM-08-004` |
-| 设计状态 | `incomplete` |
-| 执行状态 | `blocked` |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-**不可开始开发整页。** 不得标 `ready/ready`。完整 ACT-004 仍含 model→broker 真调度、Loop driver port、Host/broker execute 与 scripted-loop 整表。
+独立切片 [`WO-ITEM-08-004-A`](./WO-ITEM-08-004-A.md) 已 `done`：observation→next-turn 信封 Domain。002/003 生产源 `activate-turn` 次数必须为 0。011 已写：activate-turn 无 `currentBinding` 必须拒绝。本页领取 **Application `activateAgentTurnV1`**：读 002 同行 → 要求 sibling `currentBinding` → 001 `activate-turn` → 同 codec CAS，Turn lease 诞生。
 
-独立切片 [`WO-ITEM-08-004-A`](./WO-ITEM-08-004-A.md) 已 `done`：只交付 observation→next-turn 信封 Domain 编译。**本页仍 `incomplete/blocked`，不得标 ready。** 03-012 / 14-004 / 10-002 / 12-005 不得借本页标 ready。
+**仍否决：** CTR-006 整表、`agent-loop.ts`、model/broker、14 真实 dispatch、001 classify 孪生、`004-B`。12-005 leftover 仍 blocked（OS / digest 预像）；本页不消费 sandbox lease。
 
-## leftover（004 整页仍开）
+03-012 planted send 与 13-004 file-write 已 `ready/done`：08-004 leftover 原文「03-012 execute 不可达 / 13-004 写闸开」已过期。本页仍不因此开放 model/Tool execute。
 
-**本轮已交付的 Domain 半边：**
+## leftover（004 剩余唯一产品）
 
-- 004-A：`compileNextTurnObservationEnvelopeV1` 已 `done`。闭集 calls+observations → `continue` 信封或 `reconcile`。fixture `FX-ITEM-08-020`。不调 Host / broker。
+**已关闭的半边：**
+
+- 004-A：`compileNextTurnObservationEnvelopeV1` 已 `done`。fixture `FX-ITEM-08-020`。不调 Host / broker。
 
 **本轮明确不另冻：**
 
-- **model→broker / Loop driver port（CTR-ITEM-08-006 整表）**：`wait-input|terminal`、`MAX_ITERATIONS_REACHED`、`MODEL_CALL_FAILED` 绑 03-012 execute（不可达）、006 迭代记账接线与 10 Pending。冻整表会提前冻不稳定后继。
+- **model→broker / Loop driver port（CTR-ITEM-08-006 整表）**：`wait-input|terminal`、`MAX_ITERATIONS_REACHED`、`MODEL_CALL_FAILED` 仍绑 14 dispatch / output sink。冻整表会提前冻不稳定后继。归 008 scripted-loop。
 - **001 lifecycle 航海词孪生 / 空 classify**：`mark-awaiting-tools` / `observationsCommitted` 布尔已在 001。再切一层 turn 状态 classify 不关 leftover。
-- **14-004-C 提交序孪生**：004-C 已按 `logicalIndex` 排序。本刀只做集合级 bijection / cancelled 规则，不得再切一个只 sort 的微函数。
-- **14 真实 dispatch / observation persist**：被 12-005 / 13-004 / 14-003 leftover 挡住。规则禁止在此开放写/命令 Tool dispatch。
-- **10-002 verified hash**：不得假装可冻。
+- **14 真实 dispatch / observation persist**：被 12-005 leftover / 14-004 leftover 挡住。本页禁止开放写/命令 Tool dispatch。
+- **12-009 revalidate**：architecture 禁止 `agent/application` import `policy/**`。本页只读 08-owned `currentBinding` sibling；不调 ITEM-12。
 
-**整页仍开、不得标 ready：**
+### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
 
-- `agent-loop.ts` Application orchestrator
-- `model-caller.ts` / `tool-broker.ts` / `pending-owner.ts`
-- 发网、Host execute、14 真实 dispatch
-- `FX-ITEM-08-002` scripted-loop / `FX-ITEM-08-004` crash fences（归 008）
-- CTR-006 `continue|wait-input|terminal|reconcile` 全决策
+**覆盖：** `activateAgentTurnV1`：002 同行 + 011 sibling → 001 `kind=activate-turn` → 同 codec CAS。prepared → `running` 且持 `activeTurnRef`。缺 `currentBinding` → `PERMISSION_CURRENT_NOT_FOUND` 且 commit=0。**不覆盖** model、broker、14 dispatch、CTR-006 四向、public facade。
 
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。A 切片不替代本页。
+```text
+activateAgentTurnV1({ store, clock, owner, command:{ runRef, idempotencyKey, turnId? } })
+→ get AGENT_RUN_STORE_CODEC
+→ readAttachedBindingV1 缺 → PERMISSION_CURRENT_NOT_FOUND（clock=0, commit=0）
+→ transitionAgentV1({ record, command:{ kind:"activate-turn", turnId? }, facts })
+→ copyAgentRunStoreValueV1 保 relationRevision
+→ { status:"activated", handle:{ state:"running", activeTurnRef } }
+```
+
+**CTR-ITEM-08-025。** fixture `FX-ITEM-08-023`。不得占用 `FX-ITEM-08-002`。不得新建 `004-B`。
+
+允许修改：
+
+```text
+packages/sdk/src/agent/application/activate-agent-turn.ts
+packages/sdk/test/fixtures/item-08/activate-agent-turn.v1.json
+packages/sdk/test/item-08/p0/activate-agent-turn.test.ts
+docs/items/ITEM-08-agent-loop-control/work-orders/WO-ITEM-08-004.md
+docs/items/ITEM-08-agent-loop-control/contract.md
+docs/items/ITEM-08-agent-loop-control/behavior.md
+docs/items/ITEM-08-agent-loop-control/README.md
+docs/items/ITEM-08-agent-loop-control/plan.md
+```
+
+禁止改 001/002/003 产品文件、`permissions/default.toml`、public `@prologue/sdk/agent`、12-005 / 14-004 页首。
+
+A 切片不替代本页。本页剩余唯一产品见 §0.7；CTR-006 整表 / model / 14 仍 out of scope。
 
 ## 1. 功能与目标
 
@@ -69,17 +92,28 @@ Contract 未完成前不得编码整页；实现者不能自行补猜公共 API 
 
 ## 7. 验收
 
-待设计：至少提供正向、负向、边界、恢复和并发案例，以及可直接运行的 typecheck/lint/test 命令与 Definition of Done。
+§0.7 leftover 验收：
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/activate-agent-turn.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/run-transitions.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/permission-current.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/start-agent.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/continue-agent.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-08/p0/agent-control.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+DoD：prepared+binding → running lease；缺 currentBinding 写 0；relationRevision 不推进；无 `004-B`；无 model/broker/14 dispatch；12-005 整页仍 blocked。
 
 ## 8. 失败与恢复
 
-- 当前状态下除已 ready 的 004-A 外，任何整页产品写入都属于越界。
-- 若已有试验代码，只能作为设计输入，不能用它反向替代 Contract 或验收标准。
-- 不得借 004-A 把本页标 ready。
+- 越出 §0.7 allowlist 的 model/broker/14 dispatch / `agent-loop.ts` 属于越界。
+- 缺 `currentBinding` 不得 CAS。不得 import `policy/**`。
+- 不得借本页把 12-005 / 14-004 标 ready。
 
 ## 9. 开工顺序
 
-1. 维护者补齐第 1～8 节，并确认前置 Work Order。
-2. 评审功能目标、技术逻辑、Contract、边界、文件清单和验收案例。
-3. 只有页首同时为 `ready / ready` 时，执行者才开始修改整页代码。
-4. `WO-ITEM-08-004-A` 只领自己的 allowlist，不得改本页页首。
+1. 页首已 `ready / done`。
+2. focused `FX-ITEM-08-023` 11/11；001 回归 50/50；`ARCHITECTURE_VALID`。
+3. 不得新建 `004-B`。CTR-006 / model / 14 仍 out of scope。12-005 整页仍 blocked。

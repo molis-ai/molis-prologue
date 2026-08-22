@@ -327,6 +327,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-020`。后继 004 loop。Memory ≠ Host。
 - **版本：** `1`。loop/Host/broker/004 整页进入本切片为 breaking。
 
+### CTR-ITEM-08-025 Activate-turn persist（004 leftover）
+
+`WO-ITEM-08-004` 剩余唯一产品：Application `activateAgentTurnV1`。002/003 不调用 `activate-turn`。011：无 `currentBinding` 必须拒绝。本条不实现 CTR-006 整表、model/broker、14 dispatch。
+
+- **Surface：** `packages/sdk/src/agent/application/activate-agent-turn.ts#activateAgentTurnV1`。无 public export。
+- **输入 / 输出：** closed `{ store, clock, owner, command:{ runRef, idempotencyKey, turnId? } }` → `{ status:"activated", handle }`；`handle` 闭集 `runRef, sessionRef, operationRef, state:"running", revision, activeTurnRef`。`copyAgentRunStoreValueV1` 必须 round-trip `currentBinding.relationRevision`。
+- **稳定错误：** `AGENT_INPUT_INVALID`、`INVALID_RUN_TRANSITION`、`PERMISSION_CURRENT_NOT_FOUND`、`RESOLUTION_DENIED`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`。缺 sibling `currentBinding` 在 clock/commit 前拒绝。`origin` / `path` / `fetch` / `execute` / `kind` extra 非法。
+- **Mock / 消费方：** focused `FX-ITEM-08-023`。后继 008 scripted-loop。不得占用 `FX-ITEM-08-002`。
+- **版本：** `1`。model/broker/14 dispatch / CTR-006 四向 / `004-B` / public facade 进入本切片为 breaking。
+
 ### CTR-ITEM-08-023 Root permission contextRef kind（011-CUR）
 
 `WO-ITEM-08-011-CUR` 已验收 Domain `validateRootPermissionContextRefV1`：闭集两键 `{schemaVersion,contextRef}` → leftover 钉数字 `1` + ExactRef `"agent-run"`。不是 inspect Port。不是 leftover 钉 `relationRevision`。不是 `currentRef` 双必填。inspect/attach 见 CTR-ITEM-08-009。禁止 `011-A`。
