@@ -39,6 +39,8 @@ ACT-004-GRIP Host `assert_held` 四键 Domain：`validatePatchProposalHeldFactV1
 
 ACT-004-WALK Host PATH 五键 fact Domain：`validateWritePathFactV1` 只编译 `{schemaVersion, snapshotVersion, rootRef, kind, status}`，`snapshotVersion="write-path-v1"`，`kind` 仅 `file|absent-leaf`，`status` 仅 `asserted`。PATH 九键对本刀非法。不是 NOTE wrap，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。
 
+ACT-004-SWAP Host-internal 内容写：`apply_held_text_atomically` 先 LOCK（capture+CAS），立刻 `stored_text`，立刻 Write `assert_path`，立刻同目录 tempfile+fsync+rename。成功磁盘 bytes 全等 proposal text。不是 `FilePort.commitPatch`，不是新 command，不是 `005-E`。不得把 13-004 / 12-005 / 16-001 整页标 ready。不是 `checkpointRef` ready。
+
 
 ACT-004-GATE same-command lease 读触点：`capture_with_lease` 先 `assert_active` 再 `capture_from_path`。lease 失败则读盘=0。不是 `005-E`（有真实读）。零写。不得 atomic replace。不得把 13-004 / 12-005 整页标 ready。
 

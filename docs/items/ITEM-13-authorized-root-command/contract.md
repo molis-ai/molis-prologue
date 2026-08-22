@@ -446,6 +446,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-028`。不要冻 13-004 / 12-005。
 - **版本：** `1`。PATH wrap / `004-C` / leftover 钉非 `asserted` / 标 004 ready 为 breaking。
 
+## CTR-ITEM-13-036 Host LOCK 后再 atomic replace（004-SWAP）
+
+`WO-ITEM-13-004-SWAP` 已验收 `apply_held_text_atomically`：先 LOCK capture+CAS，立刻 `stored_text`，立刻 Write `assert_path`，立刻同目录 atomic replace。不是 `FilePort.commitPatch`。不是新 command。不是 `005-E`。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `crates/prologue-host-tauri/src/patch_swap.rs#apply_held_text_atomically`。无 public export。无 Tauri command。
+- **输入 / 输出：** SCAN 十一键 + `writeIdempotencyKey` → 五键 `{schemaVersion:1, snapshotVersion:"held-text-write-v1", proposalRef, snapshotRef, status:"written"}` 或 LOCK/HOLD/PATH 原样码。成功路径目标 bytes 全等 stored_text。
+- **稳定错误：** `PATCH_INVALID` 以及 LOCK / HOLD / PATH 原样码。
+- **Mock / 消费方：** focused `FX-ITEM-13-030`。不要冻 13-004 / 12-005 / 16-001。不是 `checkpointRef` ready。
+- **版本：** `1`。跳过 LOCK / 新 command / 标 004 ready / 把本刀当 commit command 为 breaking。
+
 ## CTR-ITEM-13-035 Host MATCH 输入四键 Domain（005-MARK）
 
 `WO-ITEM-13-005-MARK` 已验收 Domain `validateFileMutationQueueMatchInputV1`：闭集四键 MATCH 输入信封。不是 MATCH Host wrap。不是 PEAK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
