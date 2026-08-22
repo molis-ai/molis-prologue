@@ -15,7 +15,7 @@
 
 独立切片 [`WO-ITEM-13-004-A`](./WO-ITEM-13-004-A.md) 已验收 **不依赖 lease** 的 prepare Domain 信封：闭集七键 + `replace-text-v1` + shape-only `OpaquePathRef`。它不实现 Host prepare、不 persist proposal、不 touch。
 
-独立切片 [`WO-ITEM-13-004-B`](./WO-ITEM-13-004-B.md) 已实现 **不依赖 lease** 的 commit Domain 信封：闭集十一键 + shape-only 八枚 ExactRef。它不实现 Host commit、不 persist proposal、不 lookup lease、不 touch。整页仍 `incomplete/blocked`。
+独立切片 [`WO-ITEM-13-004-B`](./WO-ITEM-13-004-B.md) 已实现 **不依赖 lease** 的 commit Domain 信封：闭集十一键 + shape-only 八枚 ExactRef。它不实现 Host commit、不 persist proposal、不 lookup lease、不 touch。独立切片 [`WO-ITEM-13-004-HOLD`](./WO-ITEM-13-004-HOLD.md) 已验收 leftover **Host-private PatchProposal 表** 半边（004-A 七键 persist，零写，无 touch，不是 `004-C`）。独立切片 [`WO-ITEM-13-004-GATE`](./WO-ITEM-13-004-GATE.md) 已验收 leftover **same-command lease `assert_active` + CAPTURE 读触点** 半边（零写，不是 `005-E`）。整页仍 `incomplete/blocked`。
 
 **本页仍 `incomplete/blocked`。** 不得借 004-A / 004-B、16-001 字母切片或 24-009-A/B 把本页标 ready。
 
@@ -24,20 +24,20 @@
 | Blocker | 当前缺口 | 唯一 owner | 本页状态 |
 |---|---|---|---|
 | `BLOCK-13-004-01` prepare 信封 Domain | 七键 + `UnifiedPatch` 闭集 + `OpaquePathRef` 九键拷贝 | ITEM-13 / [`004-A`](./WO-ITEM-13-004-A.md) | **closed**（004-A accepted）。shape-only `targetRef` 不是 path authority |
-| `BLOCK-13-004-02` 12-005 lease 产品 + same-command assert+touch | apply/revoke Domain 已由 005-A/B 关；005-C 表已验收；**lease 产品已由 [`005-D`](../../ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005-D.md) 领取 02-016 §4.3**（过期「未领」已纠正）。剩余是 same-command assert+touch；12-005 leftover 否决 `005-E` | ITEM-12 / WO-ITEM-12-005 | **open（touch 半边）。** 本页不得发明 lease Host，不得把 12-005 标 ready。004-B 的 `sandboxLeaseRef` 只是 kind，不解本行 |
+| `BLOCK-13-004-02` 12-005 lease 产品 + same-command assert+touch | apply/revoke Domain 已由 005-A/B 关；005-C 表已验收；**lease 产品已由 [`005-D`](../../ITEM-12-policy-sandbox/work-orders/WO-ITEM-12-005-D.md) 领取 02-016 §4.3**。剩余是 same-command assert+**write** touch；12-005 leftover 否决 `005-E`。读触点半边 claimed by [`004-GATE`](./WO-ITEM-13-004-GATE.md) | ITEM-12 / 13-004-GATE 读半边；write 仍开 | **open（write touch 半边）。** GATE 只关 assert_active+读盘。本页不得发明 lease Host，不得冻 atomic replace，不得把 12-005 标 ready |
 | `BLOCK-13-004-03` checkpoint Host ready | 16-001-A..J Domain/persist 已验收；001 整页与 Host snapshot/`ready` 仍开 | ITEM-16 / WO-ITEM-16-001 | **open。** commit 的 `checkpointRef` 不能在本页冒充 ready。004-B 不解本行 |
 | `BLOCK-13-004-04` secret-scan 写闸 receipt | 009-A 只 classify；009-B 只 Memory receipt；009 整页 `SecretScanDecisionReceipt` 写闸仍开 | ITEM-24 / WO-ITEM-24-009 | **open。** 本页不得调 `classifySecretScanV1` 当写闸。004-B 不解本行 |
 | `BLOCK-13-004-05` Effect / fence / grant 产品 | 003-A-E/F 与 JS Port 已关；003-A 整页与 Grant mint 仍开 | ITEM-10 / WO-ITEM-10-003 | **open。** commit 的 `effectRef` / `authorizationGrantRef` / `dispatchFenceRef` 无整页 source。004-B 不解本行 |
 | `BLOCK-13-004-06` mutation queue | [`WO-ITEM-13-005`](./WO-ITEM-13-005.md) 仍是 stub | ITEM-13 / ACT-005 | **open。** 不得在本页冻 queue 表或 FIFO lease |
 | `BLOCK-13-004-07` file-write Host topology | 无 008-D 对等的 write capability/command/ACL 委托 | ITEM-02 | **登记半边 closed**（[`WO-ITEM-02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) `ready/ready`：`file-write@1`、两 command/method、`prologue-host:file-write`、internal `createTauriFileWritePort`）。产品半边仍开。本页不得发明第五/第六 Host command，不得改 default16/root4/file-read4，不得把本页标 ready |
-| `BLOCK-13-004-08` 真实 atomic replace / touch | 12+13 未通过前禁止 | ITEM-13 后继 | **forbidden。** 004-A / 004-B 已写明；本页不得冻 touch |
-| `BLOCK-13-004-09` commit 信封 / hunk apply / PatchProposal persist | commit 十一键 Domain 已由 [`004-B`](./WO-ITEM-13-004-B.md) 实现 | ITEM-13 / 004-B | **Domain 半边 closed（已实现）。** hunk apply、proposal persist、Host commit 仍开，仍绑 02～08。不要假装可实现 Host commit。整页仍 blocked |
+| `BLOCK-13-004-08` 真实 atomic replace / write touch | 12+13 未通过前禁止 | ITEM-13 后继 | **forbidden（write）。** GATE 只允许 lease 后读盘。本页不得冻 atomic replace |
+| `BLOCK-13-004-09` commit 信封 / hunk apply / PatchProposal persist | commit 十一键 Domain 已由 [`004-B`](./WO-ITEM-13-004-B.md) 实现。proposal persist 表 claimed by [`004-HOLD`](./WO-ITEM-13-004-HOLD.md) | ITEM-13 / 004-HOLD 表半边 | **Domain closed。persist 表 claimed。** hunk apply、Host commit command 仍开。不要假装可实现 Host commit。整页仍 blocked |
 
 `BLOCK-13-004-02` 的 **lease 产品不可达** 半边已关；仍把 **真实写** 卡住的是 same-command assert+touch。其余 03～08 也足以阻止整页 ready。不要用 fixture/Mock/JS 签名绕过。
 
 ### 0.1 2026-08-22 leftover 核对
 
-004-A / 004-B 已抽完不依赖 lease 的 Domain 信封。**不得再切微 Domain。不得新建 `004-C`。** [`02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 已冻 `file-write@1` 两 command 登记半边；accepted 仍 42/13。12-005 leftover 否决 `005-E`；本页不得代写 12 Host，不得冻 touch。lease 产品不可达半边已由 005-D 关。卡住整页 ready 的是 same-command assert+touch、checkpoint Host ready、secret-scan 写闸、Grant、queue，不是再切 Domain。
+004-A / 004-B 已抽完不依赖 lease 的 Domain 信封。**不得再切微 Domain。不得新建 `004-C`。** HOLD 领取 proposal persist 表；GATE 领取 assert_active+读盘。[`02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 已冻 `file-write@1` 登记半边；accepted 仍 42/13。12-005 leftover 否决 `005-E`。卡住整页 ready 的是 same-command **write** touch、checkpointRef 写路径绑定、secret-scan 写闸、Grant、queue / Host commit command。
 
 不得开放写 / 命令 Tool。不得把本页标 ready。
 

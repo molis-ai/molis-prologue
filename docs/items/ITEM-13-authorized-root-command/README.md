@@ -20,6 +20,8 @@
 | 4 | [WO-ITEM-13-004](./work-orders/WO-ITEM-13-004.md) | `incomplete` | `blocked` |
 | 4A | [WO-ITEM-13-004-A](./work-orders/WO-ITEM-13-004-A.md) | `ready` | `done` |
 | 4B | [WO-ITEM-13-004-B](./work-orders/WO-ITEM-13-004-B.md) | `ready` | `done` |
+| 4HOLD | [WO-ITEM-13-004-HOLD](./work-orders/WO-ITEM-13-004-HOLD.md) | `ready` | `done` |
+| 4GATE | [WO-ITEM-13-004-GATE](./work-orders/WO-ITEM-13-004-GATE.md) | `ready` | `done` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
 | 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `incomplete` | `blocked` |
@@ -42,6 +44,10 @@ WO-ITEM-13-004 整页仍 `incomplete/blocked`：commit/touch 仍等 12-005 same-
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
 WO-ITEM-13-004-B 已 `ready / done / accepted`：commit 信封 Domain `compileCommitPatchIntentV1`。focused 13/13，004-A 回归 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。闭集十一键 + shape-only 八枚 ExactRef。不 lookup lease / checkpoint / secret-scan，不 persist proposal，不 touch。fixture `FX-ITEM-13-009`。不得把 13-004 / 12-005 / 10-003 整页标 ready。
+
+WO-ITEM-13-004-HOLD 已 `ready / done / accepted`：Host-private `PatchProposalState`（004-A 七键 persist，inspect 无 text，`#[path]`，无 command）。focused Rust 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-011` / `CTR-ITEM-13-017`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 `004-C`。不得把 13-004 / 12-005 / 10-003 整页标 ready。
+
+WO-ITEM-13-004-GATE 已 `ready / done / accepted`：`capture_with_lease`（先 `assert_active` 再 CAPTURE，零写）。focused Rust 6/6，CAPTURE 回归 7/7，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-012` / `CTR-ITEM-13-018`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 `005-E`。不得 atomic replace。不得把 13-004 / 12-005 整页标 ready。
 
 WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）；产品半边仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
 

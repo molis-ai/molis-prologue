@@ -277,6 +277,25 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-010`。不要冻 13-005 整页。
 - **版本：** `1`。durable persist、TTL/claim/started、Host commit/touch、改 `lib.rs` 进入本切片为 breaking。
 
+## CTR-ITEM-13-017 Host-private PatchProposal 表（004-HOLD）
+
+`WO-ITEM-13-004-HOLD` 冻结 `PatchProposalState`：004-A 七键 persist，inspect 不含 text。不实现 `FilePort.preparePatch`、不 touch、不是 `004-C`。
+
+- **Surface：** `crates/prologue-host-tauri/src/patch_proposal.rs#PatchProposalState`。无 public export。无 Tauri command。
+- **输入 / 输出：** apply 七键 → 九键 snapshot（无 text）；inspect 两键；revoke 三键；`assert_held` 四键 fact。
+- **稳定错误：** `PATCH_INVALID`、`PATCH_PROPOSAL_NOT_FOUND`、`PATCH_PROPOSAL_REVOKED`、`PATCH_IDEMPOTENCY_CONFLICT`、`PATCH_UNAVAILABLE`、`PATCH_AUTHORITY_INVALID`、`PATCH_PROTOCOL_INVALID`、`PATCH_ASSERT_MISMATCH`。
+- **Mock：** focused `FX-ITEM-13-011`。不要冻 13-004 整页。
+- **版本：** `1`。command / touch / `lib.rs` / 标 13-004 ready 为 breaking。
+
+## CTR-ITEM-13-018 same-command lease assert + CAPTURE（004-GATE）
+
+`WO-ITEM-13-004-GATE` 冻结 `capture_with_lease`：先 `SandboxLeaseState.assert_active`，立刻 `capture_from_path`。零写。不是 `005-E`。
+
+- **Surface：** `crates/prologue-host-tauri/src/patch_lease_capture.rs#capture_with_lease`。无 public export。无 Tauri command。
+- **输入 / 输出：** closed 十键 + grant + now_ms → CAPTURE 九键 snapshot 或 `SANDBOX_*` / CAPTURE / `PATCH_INVALID`。
+- **Mock：** focused `FX-ITEM-13-012`。不要冻 13-004 / 12-005。
+- **版本：** `1`。atomic replace / 新 command / `005-E` / 标 13-004 ready 为 breaking。
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
