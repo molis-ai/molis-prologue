@@ -150,10 +150,9 @@ docs/items/ITEM-xx-name/
 参考优先级：
 
 1. `/Users/yijunwang/code/adeptify`：主要替换目标和行为基线。
-2. Adeptify Nexus：通用 runtime/domain capability 来源；产品 UI/Shell 不直接迁入。
-3. `/Users/yijunwang/reference/CodePilot`：产品与行为参考；BUSL-1.1，禁止复制代码。
-4. `/Users/yijunwang/code/reference/pi`、`qm`：补充实现参考；复制 MIT 代码前仍需登记来源。
-5. 官方产品文档与协议规范。
+2. `pi`、`qm`、`OpenCode`、`Claude Code`、`Codex`、`Hermes Agent`、`CodePilot`：补充实现参考；复制 MIT 代码前仍需登记来源。
+3. Adeptify Nexus：通用 runtime/domain capability 来源；产品 UI/Shell 不直接迁入。
+4. 官方产品文档与协议规范。
 
 每份 WO 在设计或实现前先标记迁移分类：`直接迁移 | 部分直接迁移 | 借鉴 | 适配复用 | 全新实现`。优先查找 Adeptify 已有 source、测试和行为，避免重复设计与开发；只有确认没有可复用基础或现有行为不满足 Prologue Contract 时才全新实现。
 
