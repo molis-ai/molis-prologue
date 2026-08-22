@@ -36,6 +36,8 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-003-B` 已验收 Plan 图成员解码：必须调用 003-A / 002-B / 002-C。超长仍 `PLAN_TOO_LARGE`。环为 `BOARD_CYCLE`。不解 ingest 整命令。不 persist。不得把 003 整页标 ready。fixture `FX-ITEM-09-032`。
 
+`WO-ITEM-09-003-C` 冻结 Plan ingest 003-B+runRef 信封：闭集 003-B 两键 + `runRef`。必须抽出 003-B 两键调用 `validatePlanGraphDraftsV1`。不得把 `runRef` 喂给 003-B。003-B 合法两键缺 `runRef` 为 `PLAN_INVALID`。本刀合法三键对 003-B 非法。002-A 合法 create 对本刀非法。`runRef` leftover 钉 ExactRef `"agent-run"`。002-A 已 leftover 钉 CreateBoard `runRef` 兄弟信封；本刀抽出 003-B，不是 wrapping 002-A leftover-pin nodes。`turnRef` extra。缺 `runRef` 不得退回 003-B。不解 persist / digest / Policy。不调用 002-A / 003-A / 001-A / 001-D / kernel `validateExactRef`。不发明 `PLAN_INGEST_INVALID` / `PLAN_RUN_INVALID`。禁止 wrapping 002-A leftover-pin nodes。禁止 dual-required。不得 leftover 钉 turnRef / planHash / budget / failurePolicy / persist。不得把 003 整页标 ready。fixture `FX-ITEM-09-033`。
+
 `WO-ITEM-09-002-K` 只证明 listNodes `states` 是 unique `NodeState` 十一字面。未知 / 重复 / extra → `LIMIT_INVALID`。不发明 `STATES_INVALID`。不解 afterCursor。不写 Store。不得把 002 整页标 ready。fixture `FX-ITEM-09-024`。
 
 `WO-ITEM-09-011-A` 只证明 Goal `outcome` 有界摘要 UTF-8 `1..1024`。非法为 `GOAL_INVALID`。不发明 constraint 结构。不写 Store。不得把 011 整页标 ready。fixture `FX-ITEM-09-025`。

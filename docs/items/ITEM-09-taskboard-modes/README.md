@@ -34,6 +34,7 @@
 | 3 | [WO-ITEM-09-003](./work-orders/WO-ITEM-09-003.md) | `incomplete` | `blocked` |
 | 3A | [WO-ITEM-09-003-A](./work-orders/WO-ITEM-09-003-A.md) | `ready` | `done` |
 | 3B | [WO-ITEM-09-003-B](./work-orders/WO-ITEM-09-003-B.md) | `ready` | `done` |
+| 3C | [WO-ITEM-09-003-C](./work-orders/WO-ITEM-09-003-C.md) | `ready` | `done` |
 | 4 | [WO-ITEM-09-004](./work-orders/WO-ITEM-09-004.md) | `incomplete` | `blocked` |
 | 5 | [WO-ITEM-09-005](./work-orders/WO-ITEM-09-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-09-006](./work-orders/WO-ITEM-09-006.md) | `incomplete` | `blocked` |
@@ -84,6 +85,8 @@
 `WO-ITEM-09-003-A` 已 `ready / done / accepted`：Domain `validatePlanGraphSizeV1`。`PLAN_TOO_LARGE` 量纲 = `nodes>32` 或 `deps>64`。不验成员 draft。不 persist。focused 8/8，001-D 回归 15/15，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-023` / `CTR-ITEM-09-024`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 003 整页标 ready。
 
 `WO-ITEM-09-003-B` 已 `ready / done / accepted`：Domain `validatePlanGraphDraftsV1`。必须调用 003-A / 002-B / 002-C。超长仍 `PLAN_TOO_LARGE`。环为 `BOARD_CYCLE`。不解 ingest 整命令。不 persist。focused 11/11，003-A 回归 8/8，002-B 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-032` / `CTR-ITEM-09-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 003 整页标 ready。
+
+`WO-ITEM-09-003-C` 已 `ready / done / accepted`：Domain `validatePlanIngestRunV1`。闭集 003-B 两键 + `runRef`。必须抽出 003-B 两键。`runRef` leftover 钉 ExactRef `"agent-run"`。002-A 已 leftover 钉 CreateBoard `runRef` 兄弟信封；本刀抽出 003-B，不是 wrapping 002-A leftover-pin nodes。`turnRef` extra。不解 persist / digest / Policy。不调用 002-A / 003-A / 001-A / 001-D / kernel `validateExactRef`。不发明 `PLAN_INGEST_INVALID` / `PLAN_RUN_INVALID`。缺 `runRef` 不得退回 003-B。003-B 合法两键对本刀非法。本刀合法三键对 003-B 非法。002-A 合法 create 对本刀非法。禁止 wrapping 002-A leftover-pin nodes。禁止 dual-required。不得 leftover 钉 turnRef / planHash / budget / failurePolicy / persist。字母是 **`C`**。focused 12/12，003-B 回归 11/11，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-033` / `CTR-ITEM-09-034`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 003 整页标 ready。
 
 `WO-ITEM-09-002-K` 已 `ready / done / accepted`：Domain `validateBoardNodeStatesFilterV1`。listNodes `states` unique NodeState 十一字面。未知 / 重复 / extra 发 `LIMIT_INVALID`。不发明 `STATES_INVALID`。不解 afterCursor。focused 8/8，001-B 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-024` / `CTR-ITEM-09-025`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validatePlanGraphDraftsV1`。**不覆盖** ingest 整信封 / Policy / persist / 003 整页 |
 | 已完成前置 | `WO-ITEM-09-003-A` `done/accepted`。本刀必须调用 003-A / 002-B / 002-C。不调用 002-D / 001-D |
-| 直接后继 | leftover ingest 整命令 / Policy / persist 仍开。003 整页仍 blocked |
+| 直接后继 | leftover ingest 003-B+runRef 信封已由 [`WO-ITEM-09-003-C`](./WO-ITEM-09-003-C.md) 领取。extra `runRef` 仍为本刀 extra。leftover turnRef / planHash digest / budget / Policy / persist 仍开。003 整页仍 blocked |
 | 迁移分类 | `适配复用` 003-A 个数门 + 002-B/C 成员 + 002-D unique/exists/cycle leftover；vendor copy=`0` |
 
 ## 0. Blockers

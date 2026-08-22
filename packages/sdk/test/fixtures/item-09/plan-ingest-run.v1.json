@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-033",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok",
+        "nodeCount": 1,
+        "dependencyCount": 0,
+        "runId": "run.1"
+      }
+    },
+    {
+      "id": "extra-turn",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "turnRef": { "kind": "agent-turn", "id": "turn.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "extra-hash",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "planHash": "hash.1"
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "missing-run",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": []
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "missing-nodes",
+      "input": {
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "wrong-kind",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "task-board", "id": "run.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    },
+    {
+      "id": "extra-persist",
+      "input": {
+        "nodes": [
+          {
+            "clientNodeKey": "n1",
+            "kind": "agent",
+            "titleSummary": "Draft the next node",
+            "optional": false,
+            "inputResourceRefs": []
+          }
+        ],
+        "dependencies": [],
+        "runRef": { "kind": "agent-run", "id": "run.1", "revision": 1 },
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "PLAN_INVALID" }
+    }
+  ]
+}

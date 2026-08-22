@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-09-003-A`](./WO-ITEM-09-003-A.md) 已验收 leftover **`PLAN_TOO_LARGE` 量纲 Domain** 半边（`nodes 0..32` / `deps 0..64`，不 persist、不验成员 draft、不标本页 ready）。独立切片 [`WO-ITEM-09-003-B`](./WO-ITEM-09-003-B.md) 已验收 leftover **graph 成员解码 Domain** 半边（必须调用 003-A / 002-B / 002-C；不解 ingest 整命令 / Policy / persist）。**本页仍 `incomplete/blocked`，不得标 ready。** ingest 整命令 / Policy / persist 仍开。不得把 001 / 002 / 20-001 / 31-001 整页标 ready。
+**不可开始开发整页。** 独立切片 [`WO-ITEM-09-003-A`](./WO-ITEM-09-003-A.md) 已验收 leftover **`PLAN_TOO_LARGE` 量纲 Domain** 半边（`nodes 0..32` / `deps 0..64`，不 persist、不验成员 draft、不标本页 ready）。独立切片 [`WO-ITEM-09-003-B`](./WO-ITEM-09-003-B.md) 已验收 leftover **graph 成员解码 Domain** 半边（必须调用 003-A / 002-B / 002-C；不解 ingest 整命令 / Policy / persist）。独立切片 [`WO-ITEM-09-003-C`](./WO-ITEM-09-003-C.md) 已闭合 leftover **ingest 003-B+runRef 信封 Domain** 半边（必须抽出 003-B 两键；`runRef` leftover 钉 ExactRef `"agent-run"`；不解 turnRef / planHash / budget / Policy / persist）。**本页仍 `incomplete/blocked`，不得标 ready。** ingest 整命令（turnRef / planHash / budget / Policy）/ persist 仍开。不得把 001 / 002 / 20-001 / 31-001 整页标 ready。
 
 开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
 
