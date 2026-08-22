@@ -11,7 +11,7 @@
 
 ## 当前结论
 
-**不可开始开发整页。** 完整 ACT-005 是 per-path FIFO mutation queue + cross-process lease/journal + crash reclaim。12-005 lease 产品、13-004 Host commit、10-003 Grant、ITEM-02 file-write topology 与 durable `prologue-storage` 表仍开；12+13 未通过前禁止真实 touch / 开放写或 command Tool。
+**不可开始开发整页。** 完整 ACT-005 是 per-path FIFO mutation queue + cross-process lease/journal + crash reclaim。12-005 lease 产品、13-004 Host commit、10-003 Grant 与 durable `prologue-storage` 表仍开。ITEM-02 file-write topology **登记半边**已由 [`WO-ITEM-02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭；产品半边仍开。12+13 未通过前禁止真实 touch / 开放写或 command Tool。
 
 独立切片 [`WO-ITEM-13-005-A`](./WO-ITEM-13-005-A.md) 已交付 **不依赖 lease / Host commit / Grant** 的 process-private FIFO 表：shape-only `pathIdentityFingerprint` 入队、cancel tombstone、`assert_head`。它不 persist、不 claim、不 reclaim、不 touch。整页仍 `incomplete/blocked`。
 
@@ -26,7 +26,7 @@
 | `BLOCK-13-005-03` claim 前复验 proposal/fingerprint | CTR-008 Claim 前复验；需要 13-004 Host persist 的 `patch-proposal` | ITEM-13 / 004 Host | **open。** 005-A 的 `expectedTargetFingerprint` 只是原样绑定 |
 | `BLOCK-13-005-04` started 无 receipt reconcile | BEH-009；holder crash 后 started≠unstarted | ITEM-13 后继 | **open。** 005-A 无 `started` 态。对照 03-012-R：不得把 process-private 行写成 durable crash ledger |
 | `BLOCK-13-005-05` 12-005 lease 产品 + 13-004 Host commit + 10-003 Grant | 真实写链仍开 | ITEM-12 / 13-004 / ITEM-10 | **open。** 本页不得发明 lease Host，不得把外国整页标 ready |
-| `BLOCK-13-005-06` file-write Host topology | 无 008-D 对等的 write capability/command/ACL 委托 | ITEM-02 | **open。** 本页不得发明第五/第六 Host command |
+| `BLOCK-13-005-06` file-write Host topology | 无 008-D 对等的 write capability/command/ACL 委托 | ITEM-02 | **登记半边 closed**（[`WO-ITEM-02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) `ready/done`：`file-write@1`、两 command/method、`prologue-host:file-write`、internal `createTauriFileWritePort`）。产品半边仍开。本页不得发明第五/第六 Host command，不得把本页标 ready |
 | `BLOCK-13-005-07` 真实 touch / `FX-ITEM-13-005` crash-queue | replace/fence/receipt/queue lease kill windows | ITEM-13 后继 | **forbidden** 直至 12+13 写闸关闭。禁止占用 `FX-ITEM-13-003` / `008` / `009` / `005` |
 
 ### 为何不能把整页标 ready

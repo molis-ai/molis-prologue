@@ -27,8 +27,8 @@
 | `BLOCK-16-001-04` per-file planned/started | rewind dispatch 五态矩阵 | ITEM-16 后继 | **open。** 001-K 单条 snapshot handle 不是 per-file |
 | `BLOCK-16-001-05` list / cursor | session 过滤、cursor 编解码、public snapshot 投影 | ITEM-16 / 003·005 | **open。** 001-I/J 索引不是 list |
 | `BLOCK-16-001-06` 16-003 durable blob | `prologue-storage/src/checkpoint/` 持久化 | ITEM-16 / 16-003 | **open。** 001-K restart 清空，不是权威 |
-| `BLOCK-16-001-07` 13-004 / 12-005 整页 | 写拓扑、lease 产品接线仍开 | ITEM-13 / ITEM-12 | **open。** 本页不得标它们 ready |
-| `BLOCK-16-001-08` 写 command / 02 write topology | 无 checkpoint/write Host command | ITEM-02 | **open。** 001-K 不领、不改 34/11 |
+| `BLOCK-16-001-07` 13-004 / 12-005 整页 | 写拓扑、lease 产品接线仍开 | ITEM-13 / ITEM-12 | **open。** file-write **登记**半边已由 [`WO-ITEM-02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭；产品/touch/lease 仍开。本页不得标它们 ready |
+| `BLOCK-16-001-08` 写 command / 02 write topology | 无 checkpoint/write Host command | ITEM-02 | **write 登记半边 closed**（[`WO-ITEM-02-027`](../../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) `file-write@1` 两 command；accepted 仍 42/13）。checkpoint Host command 仍开。001-K 不领、不改 42/13，不得发明读盘 command |
 
 `BLOCK-16-001-02` 只关 Host-private 表半边。03～08 足以阻止整页 ready。不要用 fixture/Mock/注入 bytes 冒充 disk / write / lease。
 

@@ -43,7 +43,7 @@ WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compileP
 
 WO-ITEM-13-004-B 已 `ready / done / accepted`：commit 信封 Domain `compileCommitPatchIntentV1`。focused 13/13，004-A 回归 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。闭集十一键 + shape-only 八枚 ExactRef。不 lookup lease / checkpoint / secret-scan，不 persist proposal，不 touch。fixture `FX-ITEM-13-009`。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
-WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
+WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）；产品半边仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
 
 WO-ITEM-13-005-A 已 `ready / done / accepted`：Host-private FIFO 表 `FileMutationQueueState`（apply/inspect/revoke + `assert_head`）。focused Rust 11/11，`COMMAND_NAMES.len()==34`，`ARCHITECTURE_VALID`。shape-only `pathIdentityFingerprint`，不 touch，不 lookup lease / Grant / proposal。fixture `FX-ITEM-13-010`。不得占用 `FX-ITEM-13-003` / `008` / `009`。不得把 13-005 / 13-004 / 12-005 / 10-003 整页标 ready。
 
