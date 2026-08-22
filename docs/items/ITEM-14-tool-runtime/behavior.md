@@ -30,7 +30,9 @@ ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-misma
 
 `WO-ITEM-14-004-C` 已交付 Domain completion 提交序：`commitRefs` 只按 `logicalIndex`；`occurredAtMs` 是已复制墙钟事实，倒序不得改提交序。不调 ClockPort，不写 journal。dispatch / fingerprint 复验 / journal persist 仍归 004 整页。
 
-`WO-ITEM-14-007-A` 已验收 Domain 输出放置：32KiB inline、超限/binary 进 resource、schema/redaction 失败不 inline。AskUser / persist 仍归 007 整页。
+`WO-ITEM-14-007-A` 已验收 Domain 输出放置：32KiB inline、超限/binary 进 resource、schema/redaction 失败不 inline。AskUser leftover 见下。
+
+`WO-ITEM-14-007` leftover 额外证明：`ask-user` 对普通 Pending 恰好一次 `persistOpenPending`；`effect_approval` / extra `origin` persist=0。observation persist / waiting-input 仍 out of scope。
 
 `WO-ITEM-14-003-B` 已验收 Domain execute 状态：authorized→dispatching→observing→终态；未 dispatch 可 cancel/fail；unknown 进 reconciliation-required。Host execute / fence persist 仍归 003 余页。
 

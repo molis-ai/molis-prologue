@@ -461,3 +461,13 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 - **稳定错误：** `TOOL_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`；Host `PATCH_*` / `CHECKPOINT_REQUIRED` / `SECRET_SCAN_REQUIRED` / `SANDBOX_LEASE_*` / `FILE_POLICY_DENIED` 原样抛出。
 - **Mock / 消费方：** focused `FX-ITEM-14-017`。scripted Port ≠ Host 安全。不得占用 `FX-ITEM-14-003` / `005`。
 - **版本：** `1`。edit hunk / command / `006-B` / public 进入本切片为 breaking。
+
+### CTR-ITEM-14-024 AskUser builtin（007 leftover）
+
+`WO-ITEM-14-007` leftover 剩余唯一产品已交付：`createAskUserBuiltin`。duck-type `pending.persistOpenPending` 恰好一次，只开普通 `text|single_choice|confirmation` Pending。effect_approval / observation persist / ResultResource out of scope。
+
+- **Surface：** `packages/sdk/src/tool/adapters/builtin/ask-user.ts#createAskUserBuiltin`。无 public export。
+- **输入 / 输出：** factory `{ pending }`；`invoke({ store, runtimeOwner, record, idempotencyKey })` → persist 结果或 `TOOL_INPUT_INVALID` / `TOOL_DISPATCH_UNAVAILABLE`。
+- **稳定错误：** `TOOL_INPUT_INVALID`、`TOOL_DISPATCH_UNAVAILABLE`；persist `PENDING_*` 原样交回。
+- **Mock / 消费方：** focused `FX-ITEM-14-018`。测试必须接线 shipped `persistOpenPendingV1`。不得占用 `FX-ITEM-14-003` / `005`。
+- **版本：** `1`。observation persist / `007-B` / public / Effect pair 进入本切片为 breaking。

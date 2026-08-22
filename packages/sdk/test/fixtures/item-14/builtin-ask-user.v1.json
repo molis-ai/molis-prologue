@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-14-018",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "text-ok",
+      "operation": "ask-user",
+      "input": {
+        "kind": "text"
+      },
+      "expected": {
+        "status": "ok",
+        "pendingKind": "text",
+        "calls": 1
+      }
+    },
+    {
+      "id": "confirmation-ok",
+      "operation": "ask-user",
+      "input": {
+        "kind": "confirmation"
+      },
+      "expected": {
+        "status": "ok",
+        "pendingKind": "confirmation",
+        "calls": 1
+      }
+    },
+    {
+      "id": "single-choice-ok",
+      "operation": "ask-user",
+      "input": {
+        "kind": "single_choice"
+      },
+      "expected": {
+        "status": "ok",
+        "pendingKind": "single_choice",
+        "calls": 1
+      }
+    },
+    {
+      "id": "effect-approval-blocked",
+      "operation": "ask-user",
+      "input": {
+        "kind": "effect_approval"
+      },
+      "expected": {
+        "code": "TOOL_DISPATCH_UNAVAILABLE",
+        "calls": 0
+      }
+    },
+    {
+      "id": "run-command-blocked",
+      "operation": "ask-user",
+      "input": {
+        "envelopeKind": "run-command"
+      },
+      "expected": {
+        "code": "TOOL_DISPATCH_UNAVAILABLE",
+        "calls": 0
+      }
+    },
+    {
+      "id": "origin-forbidden",
+      "operation": "ask-user",
+      "input": {
+        "kind": "text",
+        "origin": true
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": 0
+      }
+    },
+    {
+      "id": "hunk-forbidden",
+      "operation": "ask-user",
+      "input": {
+        "kind": "text",
+        "hunk": true
+      },
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": 0
+      }
+    },
+    {
+      "id": "factory-missing-pending",
+      "operation": "factory",
+      "input": {},
+      "expected": {
+        "code": "TOOL_INPUT_INVALID",
+        "calls": 0
+      }
+    }
+  ]
+}

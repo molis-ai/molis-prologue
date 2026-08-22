@@ -25,7 +25,7 @@
 | 5 | [WO-ITEM-14-005](./work-orders/WO-ITEM-14-005.md) | `incomplete` | `blocked` |
 | 6 | [WO-ITEM-14-006](./work-orders/WO-ITEM-14-006.md) | `ready` | `done` |
 | 6A | [WO-ITEM-14-006-A](./work-orders/WO-ITEM-14-006-A.md) | `ready` | `done` |
-| 7 | [WO-ITEM-14-007](./work-orders/WO-ITEM-14-007.md) | `incomplete` | `blocked` |
+| 7 | [WO-ITEM-14-007](./work-orders/WO-ITEM-14-007.md) | `ready` | `done` |
 | 7A | [WO-ITEM-14-007-A](./work-orders/WO-ITEM-14-007-A.md) | `ready` | `done` |
 | 8 | [WO-ITEM-14-008](./work-orders/WO-ITEM-14-008.md) | `incomplete` | `blocked` |
 | 8A | [WO-ITEM-14-008-A](./work-orders/WO-ITEM-14-008-A.md) | `ready` | `done` |
@@ -56,6 +56,8 @@ WO-ITEM-14-006 leftover 现为 `ready / done`：`createWriteFileBuiltin` duck-ty
 
 WO-ITEM-14-004 leftover 现为 `ready / done`：Application `dispatchToolWaveV1`。第一波只读 `read-file`/`search-files` 才 invoke；write/command/script/web-fetch → `TOOL_DISPATCH_UNAVAILABLE`。focused 10/10，004-A 回归 11/11，`ARCHITECTURE_VALID`。fixture `FX-ITEM-14-016` / `CTR-ITEM-14-022`。禁止 `004-D`。不得把 12-005 整页标 ready。这不是写/命令 Host execute。
 
-`WO-ITEM-14-007-A` 已 `ready / done / accepted`：纯 Domain `classifyToolOutputPlacementV1`（32KiB inline / resource）。focused 9/9，004-A 回归 11/11，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-011`。不得把 007 整页或 10-002 / 13-004 标 ready。
+`WO-ITEM-14-007-A` 已 `ready / done / accepted`：纯 Domain `classifyToolOutputPlacementV1`（32KiB inline / resource）。focused 9/9，004-A 回归 11/11，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-011`。
+
+WO-ITEM-14-007 leftover 现为 `ready / done`：`createAskUserBuiltin` duck-type 10-004-C `persistOpenPendingV1`，只开普通 Pending。focused 11/11，007-A 回归 9/9，`ARCHITECTURE_VALID`。fixture `FX-ITEM-14-018` / `CTR-ITEM-14-024`。禁止 `007-B`。不得把 12-005 / 04-011 整页标 ready。这不是 observation persist。
 
 `WO-ITEM-14-008-A` 已 `ready / done / accepted`：纯 Domain `classifyWebSearchFreshnessV1`（`day|week|month|year`）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-14-014`。不得把 008 整页或 14-004 / 14-007 / 10-002 / 08-004 标 ready。
