@@ -436,6 +436,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-027`。不要冻 13-004 / 12-005。
 - **版本：** `1`。NOTE wrap / `004-C` / leftover 钉 `revoked` / 标 004 ready 为 breaking。
 
+## CTR-ITEM-13-034 Host PATH 五键 fact Domain（004-WALK）
+
+`WO-ITEM-13-004-WALK` 已验收 Domain `validateWritePathFactV1`：闭集五键 PATH 成功 fact。`status` 仅 `"asserted"`。不是 PATH wrap。不是 NOTE wrap。不是 `004-C`。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/write-path-fact.ts#validateWritePathFactV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, snapshotVersion, rootRef, kind, status}` → frozen `{schemaVersion:1, snapshotVersion:"write-path-v1", rootRef, kind, status:"asserted"}` 或 `PATCH_INVALID`。`kind` 为 `"file"` / `"absent-leaf"`。
+- **稳定错误：** `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-028`。不要冻 13-004 / 12-005。
+- **版本：** `1`。PATH wrap / `004-C` / leftover 钉非 `asserted` / 标 004 ready 为 breaking。
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
