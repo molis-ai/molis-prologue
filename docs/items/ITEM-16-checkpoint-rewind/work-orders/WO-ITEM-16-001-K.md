@@ -10,7 +10,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Rust `CheckpointSnapshotState` apply/inspect/revoke + private `assert_ready` + focused Rust 测试。**不覆盖** disk capture、per-file、list、写 command、001 整页 |
 | 已完成前置 | 001-A～J `done/accepted`；12-005-C / 10-003-A-E / 12-008 表姿势 `done`；13-001 root 形已验收。**不**等 13-004 写拓扑 / 12-005 lease 产品 |
-| 直接后继 | 001 / 002 / 003 整页仍 blocked。不得把 13-004 / 12-005 / 10-002 标 ready |
+| 直接后继 | leftover Host-internal disk capture 已由 [`WO-ITEM-16-001-CAPTURE`](./WO-ITEM-16-001-CAPTURE.md) 实现。本刀仍不读盘。001 / 002 / 003 整页仍 blocked。不得把 13-004 / 12-005 / 10-002 标 ready |
 | 迁移分类 | `适配复用` 12-005-C mutex/CSPRNG/16384/restart/`#[path]` + 001-A 16 MiB + 001-E id 文法；vendor copy=`0` |
 
 ## 0. Blockers

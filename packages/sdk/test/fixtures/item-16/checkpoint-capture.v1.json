@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-030",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "capture",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "capture-hello"
+      },
+      "expected": {
+        "status": "ok",
+        "logicalSize": 5
+      }
+    },
+    {
+      "id": "missing-file",
+      "operation": "capture",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.missing",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.missing", "revision": 1 },
+        "relativeSegments": ["missing.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "capture-missing"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATH_STALE"
+      }
+    },
+    {
+      "id": "symlink",
+      "operation": "capture",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.link",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.link", "revision": 1 },
+        "relativeSegments": ["link.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "capture-link"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATH_OUTSIDE_ROOT"
+      }
+    },
+    {
+      "id": "extra-hash",
+      "operation": "capture",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.extra-hash",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "capture-extra-hash",
+        "bytesHash": "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "extra-bytes",
+      "operation": "capture",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.extra-bytes",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "capture-extra-bytes",
+        "bytes": "hello"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "too-large",
+      "operation": "capture",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.huge",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.huge", "revision": 1 },
+        "relativeSegments": ["huge.bin"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "capture-huge"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "extra-path",
+      "operation": "capture",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.extra-path",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "capture-extra-path",
+        "path": "/tmp/x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    },
+    {
+      "id": "extra-lease",
+      "operation": "capture",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.extra-lease",
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "idempotencyKey": "capture-extra-lease",
+        "lease": "lease:1"
+      },
+      "expected": {
+        "status": "error",
+        "code": "CHECKPOINT_INPUT_INVALID"
+      }
+    }
+  ]
+}

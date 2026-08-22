@@ -308,6 +308,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-029`。001-COVER 回归。不要冻 001 整页。
 - **版本：** `1`。Date / persist / Host / leftover 钉 state / leftover 钉数组 / leftover 钉 hashes / leftover 钉 excludedCount / wrapping PARENT leftover-pin coveredCount / 独立 `{ parentCheckpointRef }` / 整包喂 COVER / 缺 parentCheckpointRef 退回 COVER / 抽出 PARENT/SKIP/LINE/TIME / dual-required / 重冻 LINE / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-035 Host-internal disk capture（001-CAPTURE）
+
+`WO-ITEM-16-001-CAPTURE` 已实现、尚未独立验收：`capture_from_path` 在同一 native 调用内 `assert_path`（Existing / Read）→ no-follow 读盘 → 001-K `apply`。注入 bytes 仍归 001-K。无 public JS export。无 Tauri command。`#[path]` 测试，不挂 `lib.rs` / `HostState`。不得把 001 整页或 13-004 / 12-005 标 ready。
+
+- **Surface：** `crates/prologue-host-tauri/src/checkpoint_capture.rs#capture_from_path`。无 public JS export。无 Tauri command。无 `HostState` 字段。
+- **输入 / 输出：** closed 七键 `{ schemaVersion, checkpointId, rootRef, pathRef, relativeSegments, targetFingerprint, idempotencyKey }` + attested `HostPrivateGrant` 参数 + authority → 001-K 九键 snapshot。`bytesHash` / `logicalSize` 由磁盘计算，不进输入闭集。`schemaVersion` leftover 钉数字 `1`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`、`CHECKPOINT_*`（001-K 原样）及 `assert_path` 原样 path 码。本切片不发 `CAPTURE_INVALID` / `SANDBOX_*` / `REWIND_*`。
+- **Mock / 消费方：** focused `FX-ITEM-16-030` + Rust `item_16_checkpoint_capture`。001-K 回归。不要冻 001 整页。不要冻 13-004。
+- **版本：** `1`。加 JS command / 改 `lib.rs` / 改 42/13 / `SandboxLeaseState.assert_active` / 标 001 或 13-004 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

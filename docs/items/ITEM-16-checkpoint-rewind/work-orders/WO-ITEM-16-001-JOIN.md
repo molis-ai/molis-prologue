@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateCheckpointSnapshotJoinV1`。**不覆盖** Date / persist / Host / wrapping PARENT leftover-pin coveredCount / leftover 钉数组 / leftover 钉 state / leftover 钉 hashes / 001 整页 |
 | 已完成前置 | `WO-ITEM-16-001-COVER` `done/accepted`。本刀必须调用 COVER。不得把 `parentCheckpointRef` 喂给 COVER。**禁止**调用 PARENT / SKIP / LINE / TIME / SNAP / CREATE / 001-D / PREVIEW / CONFIRM / TRACE / kernel `validateExactRef` |
-| 直接后继 | leftover toolReceiptRefs 数组 / effectRefs 数组 / persist / Host / state 转移表 / disk capture / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
+| 直接后继 | leftover Host-internal disk capture 已由 [`WO-ITEM-16-001-CAPTURE`](./WO-ITEM-16-001-CAPTURE.md) 实现。leftover toolReceiptRefs 数组 / effectRefs 数组 / persist / state 转移表 / list 仍开。001 整页仍 blocked。不得把 16-001 / 20-001 / 22-001-A / 21-001-A / 31-001 / 29-001 / 23-001-A / 28-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` 001-COVER + ExactRef leftover（29-JOIN wrapping LINK leftover-pin parentDeliveryRef / 17-JOIN wrapping TONE leftover-pin characterRef 纪律）；vendor copy=`0` |
 
 ## 0. Blockers

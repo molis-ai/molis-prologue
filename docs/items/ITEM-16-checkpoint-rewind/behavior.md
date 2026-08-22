@@ -46,6 +46,8 @@
 
 `WO-ITEM-16-001-JOIN` 冻结 Checkpoint snapshot COVER+parentCheckpointRef 信封：闭集 COVER 八键 + `parentCheckpointRef`。必须抽出 COVER 八键调用 `validateCheckpointSnapshotCoverV1`。不得把 `parentCheckpointRef` 喂给 COVER。COVER 合法八键缺 `parentCheckpointRef` 为 `CHECKPOINT_INPUT_INVALID`。本刀合法九键对 COVER 非法。PARENT 合法八键对本刀非法。LINE 合法十键对本刀非法。SKIP 合法九键对本刀非法。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。PARENT 已 leftover 钉 TIME+parentCheckpointRef 兄弟信封；JOIN 是 COVER 八键 + parentCheckpointRef。`excludedCount` extra。缺 `parentCheckpointRef` 不得退回 COVER。不解 Date / persist / Host。不调用 PARENT / SKIP / LINE / TIME / SNAP / CREATE / PREVIEW / CONFIRM / TRACE / kernel `validateExactRef`。不发明 `CHECKPOINT_JOIN_INVALID` / `CHECKPOINT_PARENT_INVALID` / `CHECKPOINT_COVER_INVALID`。禁止 wrapping PARENT leftover-pin coveredCount。禁止 dual-required。不得 leftover 钉 toolReceiptRefs/effectRefs 数组 / state 转移表 / hashes / persist / Host / Date / excludedCount。不得把 001 整页标 ready。fixture `FX-ITEM-16-029`。
 
+`WO-ITEM-16-001-CAPTURE` 已实现 Host-internal disk capture：闭集七键 + attested grant → 同一函数内 `assert_path`（Existing / Read）→ no-follow 读盘 → 001-K `apply`（磁盘计算 `bytesHash` / `logicalSize`）。无新 Tauri command。不调 `SandboxLeaseState.assert_active`。不改 `files.rs` / `lib.rs` / 42/13。001-K 对不存在 path 的注入仍成功；本刀对缺文件失败。capture 后原文件 bytes 不变。不得把 001 整页或 13-004 / 12-005 标 ready。fixture `FX-ITEM-16-030`。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

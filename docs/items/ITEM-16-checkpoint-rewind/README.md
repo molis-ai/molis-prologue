@@ -38,6 +38,7 @@
 | 1SKIP | [WO-ITEM-16-001-SKIP](./work-orders/WO-ITEM-16-001-SKIP.md) | `ready` | `done` |
 | 1LINE | [WO-ITEM-16-001-LINE](./work-orders/WO-ITEM-16-001-LINE.md) | `ready` | `done` |
 | 1JOIN | [WO-ITEM-16-001-JOIN](./work-orders/WO-ITEM-16-001-JOIN.md) | `ready` | `done` |
+| 1CAPTURE | [WO-ITEM-16-001-CAPTURE](./work-orders/WO-ITEM-16-001-CAPTURE.md) | `ready` | `done` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -97,3 +98,5 @@
 `WO-ITEM-16-001-LINE` 已 `ready / done / accepted`：Domain `validateCheckpointSnapshotLineV1`。闭集 SKIP 九键 + `parentCheckpointRef`。必须抽出 SKIP 九键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。`toolReceiptRefs` extra。不解 Date / persist / Host。不调用 PARENT / COVER / TIME / SNAP / CREATE。不发明 `CHECKPOINT_LINE_INVALID`。SKIP 合法九键对本刀非法。缺 `parentCheckpointRef` 不得退回 SKIP。focused 12/12，001-SKIP 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-028` / `CTR-ITEM-16-033`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
 
 `WO-ITEM-16-001-JOIN` 已 `ready / done / accepted`：Domain `validateCheckpointSnapshotJoinV1`。闭集 COVER 八键 + `parentCheckpointRef`。必须抽出 COVER 八键。`parentCheckpointRef` leftover 钉 ExactRef `"checkpoint"`。PARENT 已 leftover 钉 TIME+parentCheckpointRef 兄弟信封；JOIN 抽出 COVER，不是 wrapping PARENT leftover-pin coveredCount。`excludedCount` extra。不解 Date / persist / Host。不调用 PARENT / SKIP / LINE / TIME / SNAP / CREATE / PREVIEW / CONFIRM / TRACE / kernel `validateExactRef`。不发明 `CHECKPOINT_JOIN_INVALID` / `CHECKPOINT_PARENT_INVALID` / `CHECKPOINT_COVER_INVALID`。缺 `parentCheckpointRef` 不得退回 COVER。COVER 合法八键对本刀非法。本刀合法九键对 COVER 非法。PARENT 合法八键对本刀非法。LINE 合法十键对本刀非法。SKIP 合法九键对本刀非法。禁止 wrapping PARENT leftover-pin coveredCount。禁止 dual-required。不得 leftover 钉 toolReceiptRefs/effectRefs 数组 / state 转移表 / hashes / persist / Host / Date / excludedCount。字母名是 **`JOIN`**。focused 12/12，001-COVER 回归 13/13，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-029` / `CTR-ITEM-16-034`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 20-001 / 29-001 / 17-001 标 ready。
+
+`WO-ITEM-16-001-CAPTURE` 已 `ready / done / accepted`：Host-internal `capture_from_path`（`assert_path` + no-follow 读盘 + 001-K `apply`，`#[path]`，无新 command）。focused Rust 7/7，001-K 回归 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-030` / `CTR-ITEM-16-035`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 12-005 / 10-003 标 ready。不得把本刀当 13-004 `checkpointRef` ready。
