@@ -44,6 +44,7 @@
 | 1DRAW | [WO-ITEM-16-001-DRAW](./work-orders/WO-ITEM-16-001-DRAW.md) | `ready` | `done` |
 | 1PACK | [WO-ITEM-16-001-PACK](./work-orders/WO-ITEM-16-001-PACK.md) | `ready` | `done` |
 | 1REEF | [WO-ITEM-16-001-REEF](./work-orders/WO-ITEM-16-001-REEF.md) | `ready` | `done` |
+| 1PEER | [WO-ITEM-16-001-PEER](./work-orders/WO-ITEM-16-001-PEER.md) | `ready` | `done` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -115,3 +116,5 @@
 `WO-ITEM-16-001-PACK` 已 `ready / done / accepted`：Domain `validateCheckpointApplyInputV1`，闭集七键 001-K apply 输入信封。focused 16/16，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-034` / `CTR-ITEM-16-039`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 001-K wrap，不是 DRAW wrap，不是 leftover 钉 `state`，不是 16-003。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。
 
 `WO-ITEM-16-001-REEF` 已 `ready / done / accepted`：Domain `validateCheckpointRevokeInputV1`，闭集三键 001-K revoke 输入信封。focused 16/16，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-035` / `CTR-ITEM-16-040`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 001-K wrap，不是 SHOT wrap，不是 leftover 钉 `state`，不是 16-003。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。
+
+`WO-ITEM-16-001-PEER` 已 `ready / done / accepted`：Domain `validateCheckpointInspectInputV1`，闭集两键 001-K inspect 输入信封。focused 15/15，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-036` / `CTR-ITEM-16-041`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 001-K wrap，不是 SHOT wrap，不是 leftover 钉 `state`，不是 16-003。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。不解 secret-scan / Grant / Host commit。
