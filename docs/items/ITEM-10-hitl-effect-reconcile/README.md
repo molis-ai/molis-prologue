@@ -130,7 +130,7 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-004-P` 已 `ready / done / accepted`：Pending 启动 class。focused 5/5，004-C 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-10-029`。不读 Clock。不得把 10-004 整页标 ready。
 
-`WO-ITEM-10-004` 整页现为 `ready / ready`：pair persist / effect_approval respond / `later` / adjust persist / identity 消费边界 / index list 已冻。一次 `effect-record` CAS 为 pair 权威；`pending-record` 只 materialize。`grantRef` citation。不调 061 / Grant Port。无 `004-Q`。fixture `FX-ITEM-10-040` / `FX-ITEM-10-041`。字母切片保持 accepted。不得把 10-003 标 `ready/ready`（执行锁本页 **accepted** 后由主 Session 串行改）。不得把 12-005 / 03-012 / 10-005 / 10-006 整页标 ready。
+`WO-ITEM-10-004` 整页现为 `ready / done / accepted`：pair persist / effect_approval respond / `later` / adjust persist / identity 消费边界 / index list。一次 `effect-record` CAS 为 pair 权威；`pending-record` 只 materialize。`grantRef` citation。不调 061 / Grant Port。无 `004-Q`。fixture `FX-ITEM-10-040` / `FX-ITEM-10-041`。focused 15/15 + list 7/7 + 004-A/C/B/F/P 回归，`ARCHITECTURE_VALID`。字母切片保持 accepted。10-003 执行锁已关，由主 Session 串行改其页首。不得把 12-005 / 03-012 / 10-005 / 10-006 整页标 ready。
 
 `WO-ITEM-10-006-A` 已 `ready / done`：ACT-006 的 MockEffectLedger persist/get 半边。`bindMockEffectLedgerV1` 调用 004-A，不重写 CAS。不 pair / list / Grant。fixture `FX-ITEM-10-032`。focused `9/9` + 004-A 回归 `4/4`，`ARCHITECTURE_VALID`。10-006 / 005 / 003 / 12-005 整页仍 blocked。
 
@@ -140,6 +140,6 @@ WO-001已`ready/done/accepted`：exact四文件交付两个internal records、cl
 
 `WO-ITEM-10-006-D` 已 `ready / done / accepted`：ACT-006 的 MockHitlTerminal 普通 cancel/expire 半边。`bindMockHitlTerminalV1` 调用 004-C/E，不重写 CAS。不 pair / later / list / Grant。fixture `FX-ITEM-10-035`。focused `9/9` + 004-C 回归 `5/5` + 004-E 回归 `5/5`，`ARCHITECTURE_VALID`。10-006 / 005 / 003 / 12-005 整页仍 blocked。
 
-08-011 inspect/attach 与 12-009 `revalidate` 已验收；ITEM-10 只经 CTR-061 消费 verified `{ref,hash}`。`authorize-by-policy` persist 已由 004-J 关；`later` / pair / adjust / list 已由 10-004 父页冻成 `ready/ready`。Grant 通道证明 / mint 设计已冻在 10-003（`ready/blocked`；执行锁 10-004 pair persist **accepted**）。不得发明第二 receipt ledger。不得把 10-003 标 `ready/ready`。不得把 12-005 / 03-012 标 ready。
+08-011 inspect/attach 与 12-009 `revalidate` 已验收；ITEM-10 只经 CTR-061 消费 verified `{ref,hash}`。`authorize-by-policy` persist 已由 004-J 关；`later` / pair / adjust / list 已由 10-004 父页交付（`ready/done/accepted`）。Grant 通道证明 / mint 设计已冻在 10-003（执行锁 10-004 已关）。不得发明第二 receipt ledger。不得把 12-005 / 03-012 标 ready。
 
 `WO-ITEM-10-003-A` 已写出 Host-private dispatch fence readiness（12-008 同构 mint/lookup/persist/assert），仍为 `incomplete / blocked`：`02-019` 已关登记半边，§5 已填 command / ACL；Host 表 I/O 见 `003-A-B`，产品仍开。不关 `BLOCK-12-005-04`。不得把 10-003 / 12-005 整页标 ready。

@@ -6,6 +6,7 @@ import type { EffectRecordV1 } from "../domain/effect.js";
 import {
   EFFECT_RECORD_KIND,
   EFFECT_RECORD_STORE_CODEC,
+  type EffectPairEnvelopeV1,
   type EffectRecordStoreEnvelopeV1,
   type PersistPreparedEffectValueV1,
   type PreparedEffectTerminalV1,
@@ -23,6 +24,7 @@ export type GetEffectRecordValueV1 = Readonly<{
   readonly effectRef: ExactRef<"effect">;
   readonly storeRevision: number;
   readonly terminal?: PreparedEffectTerminalV1;
+  readonly pair?: EffectPairEnvelopeV1;
 }>;
 
 export type GetEffectRecordResultV1 =
@@ -203,6 +205,7 @@ export async function getEffectRecordV1(input: unknown): Promise<GetEffectRecord
       effectRef: row.value.record.ref,
       storeRevision: row.ref.revision,
       ...(row.value.terminal ? { terminal: row.value.terminal } : {}),
+      ...(row.value.pair ? { pair: row.value.pair } : {}),
     }),
   });
 }

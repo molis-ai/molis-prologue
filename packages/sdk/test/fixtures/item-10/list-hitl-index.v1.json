@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-10-041",
+  "contractVersion": 1,
+  "cases": [
+    { "id": "empty-page", "operation": "empty", "expected": { "status": "ok" } },
+    { "id": "extra-key", "operation": "extra-key", "expected": { "status": "error", "code": "EFFECT_INVALID" } },
+    { "id": "bad-limit", "operation": "bad-limit", "expected": { "status": "error", "code": "EFFECT_INVALID" } },
+    { "id": "two-page", "operation": "two-page", "expected": { "status": "ok" } },
+    { "id": "cursor-replay", "operation": "cursor-replay", "expected": { "status": "error", "code": "EFFECT_CURSOR_INVALID" } }
+  ]
+}

@@ -101,9 +101,9 @@ decoder/projector先做plain closed descriptor preflight，再调用accepted ref
 
 `WO-ITEM-10-004-P` 已交付 Pending 启动 class：`open`=`recoverable-wait`；`resolved`/`cancelled`/`expired`=`local-replay`。不读 Clock。不 persist。
 
-### 1.1t ACT-ITEM-10-004 整页剩余（`ready/ready`）
+### 1.1t ACT-ITEM-10-004 整页剩余（`ready/done/accepted`）
 
-`WO-ITEM-10-004` 父页领取 leftover：pair persist、effect_approval respond、`later`、adjust persist、identity 消费边界、index list。AtomicStore 单行，pair 权威 = 一次 `effect-record` CAS，信封 `pair` 持 after-pending；`pending-record` 只 materialize，不是第二 ledger。Grant nonce 不进本行；`grantRef` 只 citation。adjust 收 caller `inputHash`，不调 061。list 只扫 004-B/F。无 `004-Q`。不得把 10-003 / 12-005 / 03-012 标 ready。10-003 执行锁保持到本页 **accepted**。
+`WO-ITEM-10-004` 父页已交付 pair persist、effect_approval respond、`later`、adjust persist、identity 消费边界、index list。AtomicStore 单行，pair 权威 = 一次 `effect-record` CAS，信封 `pair` 持 after-pending；`pending-record` 只 materialize，不是第二 ledger。Grant nonce 不进本行；`grantRef` 只 citation。adjust 收 caller `inputHash`，不调 061。list 只扫 004-B/F。无 `004-Q`。不得把 12-005 / 03-012 标 ready。
 
 `WO-ITEM-10-006-A` 已验收 testing MockEffectLedger persist/get（CTR-ITEM-10-055）：捕获 store，调用 004-A。不 pair / list。10-006 整页仍 blocked。fixture `FX-ITEM-10-032`。
 

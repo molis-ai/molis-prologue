@@ -8,6 +8,7 @@ import type {
 } from "../../kernel/store.js";
 import { computeAtomicCommitFingerprint } from "../../kernel/store.js";
 import { decodeEffectRecordV1, type EffectRecordV1 } from "../domain/effect.js";
+import { decodePendingRecordV1, type PendingRecordV1 } from "../domain/pending.js";
 import { assemblePreparedEffectRecordV1 } from "../domain/prepare-effect-record.js";
 
 export type PersistPreparedEffectErrorCodeV1 =
@@ -31,6 +32,23 @@ export type PreparedEffectTerminalV1 = Readonly<{
   readonly reasonCode?: string;
 }>;
 
+export type EffectPairAcceptedResponseV1 =
+  | Readonly<{ readonly kind: "allow" }>
+  | Readonly<{ readonly kind: "adjust"; readonly canonicalInput: unknown }>
+  | Readonly<{ readonly kind: "deny"; readonly reasonCode?: string }>
+  | Readonly<{ readonly kind: "later" }>;
+
+export type EffectPairPendingTerminalV1 =
+  | Readonly<{ readonly kind: "cancel"; readonly reasonCode?: string }>
+  | Readonly<{ readonly kind: "expire" }>;
+
+export type EffectPairEnvelopeV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly pendingRecord: PendingRecordV1;
+  readonly acceptedResponse?: EffectPairAcceptedResponseV1;
+  readonly terminal?: EffectPairPendingTerminalV1;
+}>;
+
 export type EffectRecordStoreEnvelopeV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly owner: OwnerScope;
@@ -40,6 +58,7 @@ export type EffectRecordStoreEnvelopeV1 = Readonly<{
     readonly idempotencyKey: string;
   }>;
   readonly terminal?: PreparedEffectTerminalV1;
+  readonly pair?: EffectPairEnvelopeV1;
 }>;
 
 const ROOT_KEYS = Object.freeze([
@@ -68,7 +87,16 @@ const ENVELOPE_KEYS = Object.freeze([
   "record",
   "lastCommand",
   "terminal",
+  "pair",
 ] as const);
+const PAIR_KEYS = Object.freeze([
+  "schemaVersion",
+  "pendingRecord",
+  "acceptedResponse",
+  "terminal",
+] as const);
+const PAIR_ACCEPTED_KEYS = Object.freeze(["kind", "canonicalInput", "reasonCode"] as const);
+const PAIR_TERMINAL_KEYS = Object.freeze(["kind", "reasonCode"] as const);
 const TERMINAL_KEYS = Object.freeze(["kind", "reasonCode"] as const);
 const LAST_COMMAND_KEYS = Object.freeze(["idempotencyKey"] as const);
 export const EFFECT_RECORD_KIND = "effect-record";
@@ -185,6 +213,81 @@ function decodeRecord(value: unknown): EffectRecordV1 | undefined {
   return decoded.status === "ok" ? decoded.value : undefined;
 }
 
+function decodePairAcceptedResponse(
+  value: unknown,
+): EffectPairAcceptedResponseV1 | undefined {
+  const values = readClosed(value, PAIR_ACCEPTED_KEYS, []);
+  if (!values) return undefined;
+  const kind = values.get("kind");
+  if (kind === "allow") {
+    if (values.size !== 1) return undefined;
+    return Object.freeze({ kind: "allow" as const });
+  }
+  if (kind === "later") {
+    if (values.size !== 1) return undefined;
+    return Object.freeze({ kind: "later" as const });
+  }
+  if (kind === "deny") {
+    if (values.size === 1) return Object.freeze({ kind: "deny" as const });
+    if (values.size !== 2) return undefined;
+    const reasonCode = values.get("reasonCode");
+    if (typeof reasonCode !== "string") return undefined;
+    return Object.freeze({ kind: "deny" as const, reasonCode });
+  }
+  if (kind === "adjust") {
+    if (values.size !== 2) return undefined;
+    return Object.freeze({
+      kind: "adjust" as const,
+      canonicalInput: values.get("canonicalInput"),
+    });
+  }
+  return undefined;
+}
+
+function decodePairTerminal(
+  value: unknown,
+): EffectPairPendingTerminalV1 | undefined {
+  const values = readClosed(value, PAIR_TERMINAL_KEYS, []);
+  if (!values) return undefined;
+  const kind = values.get("kind");
+  if (kind === "expire") {
+    if (values.size !== 1) return undefined;
+    return Object.freeze({ kind: "expire" as const });
+  }
+  if (kind !== "cancel") return undefined;
+  if (values.size === 1) return Object.freeze({ kind: "cancel" as const });
+  if (values.size !== 2) return undefined;
+  const reasonCode = values.get("reasonCode");
+  if (typeof reasonCode !== "string") return undefined;
+  return Object.freeze({ kind: "cancel" as const, reasonCode });
+}
+
+export function decodeEffectPairEnvelopeV1(
+  value: unknown,
+): EffectPairEnvelopeV1 | undefined {
+  const values = readClosed(value, PAIR_KEYS, []);
+  if (!values || values.get("schemaVersion") !== 1) return undefined;
+  if (values.size !== 2 && values.size !== 3 && values.size !== 4) return undefined;
+  const pendingDecoded = decodePendingRecordV1(values.get("pendingRecord"));
+  if (pendingDecoded.status !== "ok") return undefined;
+  const acceptedRaw = values.get("acceptedResponse");
+  const acceptedResponse = acceptedRaw === undefined
+    ? undefined
+    : decodePairAcceptedResponse(acceptedRaw);
+  if (acceptedRaw !== undefined && !acceptedResponse) return undefined;
+  const terminalRaw = values.get("terminal");
+  const terminal = terminalRaw === undefined
+    ? undefined
+    : decodePairTerminal(terminalRaw);
+  if (terminalRaw !== undefined && !terminal) return undefined;
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    pendingRecord: pendingDecoded.value,
+    ...(acceptedResponse ? { acceptedResponse } : {}),
+    ...(terminal ? { terminal } : {}),
+  });
+}
+
 export function decodePreparedEffectTerminalV1(
   value: unknown,
 ): PreparedEffectTerminalV1 | undefined {
@@ -214,6 +317,9 @@ function readEnvelope(value: unknown): EffectRecordStoreEnvelopeV1 | undefined {
     ? undefined
     : decodePreparedEffectTerminalV1(terminalRaw);
   if (terminalRaw !== undefined && !terminal) return undefined;
+  const pairRaw = values.get("pair");
+  const pair = pairRaw === undefined ? undefined : decodeEffectPairEnvelopeV1(pairRaw);
+  if (pairRaw !== undefined && !pair) return undefined;
   return Object.freeze({
     schemaVersion: 1 as const,
     owner,
@@ -221,6 +327,7 @@ function readEnvelope(value: unknown): EffectRecordStoreEnvelopeV1 | undefined {
     record,
     lastCommand: Object.freeze({ idempotencyKey }),
     ...(terminal ? { terminal } : {}),
+    ...(pair ? { pair } : {}),
   });
 }
 

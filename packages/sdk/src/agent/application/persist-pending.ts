@@ -1,3 +1,4 @@
+import type { CanonicalJson } from "../../kernel/contract-schema.js";
 import type { ExactRef, OwnerScope } from "../../kernel/identity.js";
 import { deriveOwnerNamespaceDigest } from "../../kernel/identity.js";
 import type {
@@ -36,7 +37,11 @@ export type OrdinaryAcceptedPendingResponseV1 =
       readonly optionId: string;
       readonly selectedValue: string;
     }>
-  | Readonly<{ readonly kind: "confirmation"; readonly confirmed: boolean }>;
+  | Readonly<{ readonly kind: "confirmation"; readonly confirmed: boolean }>
+  | Readonly<{ readonly kind: "allow" }>
+  | Readonly<{ readonly kind: "adjust"; readonly canonicalInput: CanonicalJson }>
+  | Readonly<{ readonly kind: "deny"; readonly reasonCode?: string }>
+  | Readonly<{ readonly kind: "later" }>;
 
 export type OrdinaryPendingTerminalV1 =
   | Readonly<{ readonly kind: "cancel"; readonly reasonCode?: string }>
@@ -85,6 +90,8 @@ const ACCEPTED_KEYS = Object.freeze([
   "optionId",
   "selectedValue",
   "confirmed",
+  "canonicalInput",
+  "reasonCode",
 ] as const);
 const TERMINAL_KEYS = Object.freeze(["kind", "reasonCode"] as const);
 const LAST_COMMAND_KEYS = Object.freeze(["idempotencyKey"] as const);
@@ -213,6 +220,28 @@ export function decodeOrdinaryAcceptedPendingResponseV1(
     const confirmed = values.get("confirmed");
     if (typeof confirmed !== "boolean") return undefined;
     return Object.freeze({ kind: "confirmation" as const, confirmed });
+  }
+  if (kind === "allow") {
+    if (values.size !== 1) return undefined;
+    return Object.freeze({ kind: "allow" as const });
+  }
+  if (kind === "later") {
+    if (values.size !== 1) return undefined;
+    return Object.freeze({ kind: "later" as const });
+  }
+  if (kind === "deny") {
+    if (values.size === 1) return Object.freeze({ kind: "deny" as const });
+    if (values.size !== 2) return undefined;
+    const reasonCode = values.get("reasonCode");
+    if (typeof reasonCode !== "string") return undefined;
+    return Object.freeze({ kind: "deny" as const, reasonCode });
+  }
+  if (kind === "adjust") {
+    if (values.size !== 2) return undefined;
+    return Object.freeze({
+      kind: "adjust" as const,
+      canonicalInput: values.get("canonicalInput") as CanonicalJson,
+    });
   }
   return undefined;
 }

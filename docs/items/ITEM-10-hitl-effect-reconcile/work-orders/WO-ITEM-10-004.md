@@ -6,11 +6,11 @@
 |---|---|
 | Item / Action / Contract | `ITEM-10` / `ACT-ITEM-10-004` / `CTR-ITEM-10-064`～`066` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | Application pair CAS + adjust compose + torn recover + index list。**不覆盖** Grant mint/nonce、061 compute、12-008 inspect、Clock、public facade、outbox |
 | 已完成前置 | `004-A`～`004-P` / `10-001` / `10-002` `done/accepted`。10-003 Grant 规格 `ready/blocked`：本页只收 `grantRef` citation |
-| 直接后继 | `WO-ITEM-10-003` 保持 `ready/blocked` 直至本页 **accepted** 后由主 Session 串行改其执行状态。不得本页改 10-003 页首。不得标 12-005 / 03-012 ready |
+| 直接后继 | 本页 accepted。主 Session 串行改 `WO-ITEM-10-003` 执行状态。不得本页改 10-003 页首。不得标 12-005 / 03-012 ready |
 | 迁移分类 | `适配复用` 10-001 pair + 004 CAS 姿势 + 19-003-C list；vendor copy=`0` |
 
 ## 0. Blockers
@@ -212,12 +212,12 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 一次 Effect CAS 为 pair 权威；pending 只 materialize；无新 kind / Grant 行 / `004-Q`
-- [ ] adjust 组合 intent+`commit-adjusted-prepared`；不调 061；identity extra 写 0
-- [ ] later 在 durable awaiting 上工作；004-C bootstrap 不是 later 前置
-- [ ] list 只扫 004-B/F；cursor 原样往返
-- [ ] `10-003` / `12-005` / `03-012` 页首未被本页改成 ready
-- [ ] §7 命令通过
+- [x] 一次 Effect CAS 为 pair 权威；pending 只 materialize；无新 kind / Grant 行 / `004-Q`
+- [x] adjust 组合 intent+`commit-adjusted-prepared`；不调 061；identity extra 写 0
+- [x] later 在 durable awaiting 上工作；004-C bootstrap 不是 later 前置
+- [x] list 只扫 004-B/F；cursor 原样往返
+- [x] `10-003` / `12-005` / `03-012` 页首未被本页改成 ready
+- [x] §7 命令通过
 
 ## 8. 失败与恢复
 

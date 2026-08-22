@@ -634,17 +634,17 @@ interface GrantResponseChannelProofV1 {
 
 ### CTR-ITEM-10-064 HITL pair persist + torn recover（004）
 
-`WO-ITEM-10-004` 整页领取 pair：`request-approval` / allow / deny / later / cancel / expire。AtomicStore 单行，故 **一次** `effect-record` commit 为 pair 权威；信封可选 `pair` 持 after-pending。`pending-record` 同 codec materialize，不是第二 ledger，不得走 `persistOpenPendingV1`（after 已非 prepared）。`grantRef` / `policyReceiptRef` / `denialReceiptRef` 只 citation。Grant nonce **不得**进本行。`later` 要求 durable `awaiting-approval`；004-C bootstrap 不是前置。无 `004-Q`。不得把 10-003 / 12-005 / 03-012 标 ready。
+`WO-ITEM-10-004` 已验收 pair：`request-approval` / allow / deny / later / cancel / expire。AtomicStore 单行，故 **一次** `effect-record` commit 为 pair 权威；信封可选 `pair` 持 after-pending。`pending-record` 同 codec materialize，不是第二 ledger，不得走 `persistOpenPendingV1`（after 已非 prepared）。`grantRef` / `policyReceiptRef` / `denialReceiptRef` 只 citation。Grant nonce **不得**进本行。`later` 要求 durable `awaiting-approval`；004-C bootstrap 不是前置。无 `004-Q`。不得把 12-005 / 03-012 标 ready。
 
 - **Surface：** `packages/sdk/src/agent/application/persist-hitl-pair.ts#persistHitlPairV1` 与 `recover-hitl-pair.ts#recoverHitlPairAtStartupV1`。无 public export。
 - **输入 / 输出：** pair `{store,runtimeOwner,command,idempotencyKey}`（create 另 `pendingCreate`）→ `{effectRecord, effectRef, effectStoreRevision, pendingRecord, pendingRef, pendingStoreRevision, acceptedResponse?, terminal?}`。recover `{store,runtimeOwner,effectRef}` → `{effectRecord, effectRef, effectStoreRevision, pendingRecord?, pendingRef?, pendingStoreRevision?}`。
 - **稳定错误：** `PENDING_INVALID`、`PENDING_NOT_FOUND`、`PENDING_NOT_OPEN`、`PENDING_KIND_MISMATCH`、`PENDING_RESPONSE_INVALID`、`PENDING_EFFECT_MISMATCH`、`PENDING_ALREADY_EXISTS`、`PENDING_STALE_REVISION`、`PENDING_REVISION_EXHAUSTED`、`EFFECT_INVALID`、`EFFECT_NOT_FOUND`、`EFFECT_INVALID_TRANSITION`、`EFFECT_STALE_REVISION`、`EFFECT_REVISION_EXHAUSTED`、`IDEMPOTENCY_CONFLICT`。
-- **Mock / 消费方：** focused `FX-ITEM-10-040`。Memory AtomicStore。禁止 Grant Port / 061。不要冻 10-003 `ready/ready`。
+- **Mock / 消费方：** focused `FX-ITEM-10-040`。Memory AtomicStore。禁止 Grant Port / 061。
 - **版本：** `1`。第二 ledger / nonce 行 / Host 新 command / `004-Q` 为 breaking。
 
 ### CTR-ITEM-10-065 HITL adjust persist（004）
 
-`WO-ITEM-10-004` 领取 adjust：10-001 `adjustment-intent` 不可单独 commit；本条调 standalone `commit-adjusted-prepared(inputHash)`，relation 复验后一次 Effect CAS + pending materialize。`inputHash` leftover 钉 `sha256:`+64 小写 hex，由 10-003 经 CTR-061 计算后传入；本条 **不**调 061/002。根上 `identityFingerprint` / `requestFingerprint` / `permissionSnapshotHash` extra 非法。after 保留 session/operation/capability/implementationRef/permissionSnapshotRef/expiresAt，清旧 authority。intent 不落盘。
+`WO-ITEM-10-004` 已验收 adjust：10-001 `adjustment-intent` 不可单独 commit；本条调 standalone `commit-adjusted-prepared(inputHash)`，relation 复验后一次 Effect CAS + pending materialize。`inputHash` leftover 钉 `sha256:`+64 小写 hex，由 10-003 经 CTR-061 计算后传入；本条 **不**调 061/002。根上 `identityFingerprint` / `requestFingerprint` / `permissionSnapshotHash` extra 非法。after 保留 session/operation/capability/implementationRef/permissionSnapshotRef/expiresAt，清旧 authority。intent 不落盘。
 
 - **Surface：** `packages/sdk/src/agent/application/persist-hitl-adjust.ts#persistHitlAdjustV1`。无 public export。
 - **输入 / 输出：** `{store,runtimeOwner,command,inputHash,idempotencyKey}` → `{effectRecord, effectRef, effectStoreRevision, pendingRecord, pendingRef, pendingStoreRevision, acceptedResponse}`，`effectRecord.state=prepared`，`pendingRecord.state=resolved`。
@@ -654,7 +654,7 @@ interface GrantResponseChannelProofV1 {
 
 ### CTR-ITEM-10-066 Effect/Pending session-index list（004）
 
-`WO-ITEM-10-004` 领取 004-B/F 索引 kind 的 owner 窗口 list。caller 不得交 `queryFingerprint`。不 session/states 过滤。不编解码 cursor。limit leftover 钉整数 `1..200` 非 `-0`。空页合法。
+`WO-ITEM-10-004` 已验收 004-B/F 索引 kind 的 owner 窗口 list。caller 不得交 `queryFingerprint`。不 session/states 过滤。不编解码 cursor。limit leftover 钉整数 `1..200` 非 `-0`。空页合法。
 
 - **Surface：** `packages/sdk/src/agent/application/list-effect-session-index.ts#listEffectSessionIndexV1` 与 `list-pending-session-index.ts#listPendingSessionIndexV1`。无 public export。
 - **输入 / 输出：** `{store,runtimeOwner,limit,cursor?}` → `{items, nextCursor?}`。每项 `{effectId|pendingId, sessionRef, operationRef, storeRevision}`。
