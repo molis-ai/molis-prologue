@@ -382,6 +382,16 @@ P0 Domain `classifyExecutionProfilePresetV1({ preset })` 只分类该三字面�
 - **Mock / 消费方：** focused `FX-ITEM-18-036`。PERM 回归。不要冻 001 整页。
 - **版本：** `1`。persist / leftover 钉 digest / leftover 钉 modelBinding / leftover 钉 sandboxMode / 独立 `{ memoryPolicyRef }` / 整包喂 PERM / 缺 memoryPolicyRef 退回 PERM / 抽出 INSTR/PROMPT/STAMP / wrapping INSTR leftover-pin 两枚 NEW optional / 标 001 ready 为 breaking。
 
+## CTR-ITEM-18-043 CharacterSnapshot INSTR+memoryPolicyRef 信封 domain（001-JOIN）
+
+`WO-ITEM-18-001-JOIN` 冻结 `validateCharacterSnapshotJoinV1`：闭集 INSTR 十二键 + `memoryPolicyRef`。必须抽出 INSTR 十二键调用 `validateCharacterSnapshotInstrV1`。`memoryPolicyRef` leftover 钉 ExactRef `"memory-policy"`。PERM 已 leftover 钉 INSTR+permissionProfileRef 兄弟信封；JOIN 抽出 INSTR，不是 wrapping INSTR leftover-pin permissionProfileRef。MPOL wrapping PERM leftover-pin memoryPolicyRef 是另一闭集，不得重冻。不解 persist / Date / digest。不调用 PERM / MPOL / PROMPT / STAMP / kernel `validateExactRef`。不发明 `CHARACTER_JOIN_INVALID` / `CHARACTER_MPOL_INVALID` / `CHARACTER_PERM_INVALID`。缺 `memoryPolicyRef` 不得退回 INSTR。INSTR 合法十二键对本刀非法。本刀合法十三键对 INSTR 非法。PERM 合法十三键对本刀非法。MPOL 合法十四键对本刀非法。禁止 wrapping INSTR leftover-pin permissionProfileRef。禁止 wrapping PERM leftover-pin memoryPolicyRef。禁止 wrapping MPOL leftover-pin digest/modelBinding/sandboxMode。禁止 wrapping PROMPT leftover-pin memoryPolicyRef。禁止 dual-required。
+
+- **Surface：** `packages/sdk/src/character/domain/snapshot-join.ts#validateCharacterSnapshotJoinV1`。无 public export。
+- **输入 / 输出：** closed 十三键 → frozen INSTR 成功值 + `memoryPolicyRef`。
+- **稳定错误：** `CHARACTER_INPUT_INVALID` 及 INSTR 原样码。本切片不发 `CHARACTER_JOIN_INVALID` / `CHARACTER_MPOL_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-18-037`。001-INSTR 回归。不要冻 001 整页。
+- **版本：** `1`。digest / persist / Date / leftover 钉 modelBinding / leftover 钉 sandboxMode / wrapping INSTR leftover-pin permissionProfileRef / wrapping PERM leftover-pin memoryPolicyRef / wrapping MPOL leftover-pin digest/modelBinding/sandboxMode / wrapping PROMPT leftover-pin memoryPolicyRef / 独立 `{ memoryPolicyRef }` / 整包喂 INSTR / 缺 memoryPolicyRef 退回 INSTR / 抽出 PERM/MPOL / dual-required / 重冻 PERM / 重冻 MPOL / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
@@ -403,7 +413,7 @@ interface CharacterSnapshot {
   skillRefs: readonly ExactRef<"skill">[];
   toolRefs: readonly ExactRef<"tool">[];
   mcpServerRefs: readonly ExactRef<"mcp-server">[];
-  memoryPolicyRef?: ExactRef<"memory-policy">; // leftover 钉 ExactRef<"memory-policy"> 三键；kind==="memory-policy"；snapshot memory-policy 信封 P0 Domain validateCharacterSnapshotMpolV1：闭集恰好 PERM 十三键 + memoryPolicyRef。必须抽出 PERM 十三键调用 validateCharacterSnapshotPermV1，不得把 memoryPolicyRef 喂给 PERM。禁止独立 { memoryPolicyRef }。禁止缺 memoryPolicyRef 退回 PERM。禁止 leftover 钉 sandboxMode / digest / modelBinding。禁止 wrapping INSTR leftover-pin permissionProfileRef 与 memoryPolicyRef 两枚 NEW optional
+  memoryPolicyRef?: ExactRef<"memory-policy">; // leftover 钉 ExactRef<"memory-policy"> 三键；kind==="memory-policy"；snapshot memory-policy 信封 P0 Domain validateCharacterSnapshotMpolV1：闭集恰好 PERM 十三键 + memoryPolicyRef。必须抽出 PERM 十三键调用 validateCharacterSnapshotPermV1，不得把 memoryPolicyRef 喂给 PERM。禁止独立 { memoryPolicyRef }。禁止缺 memoryPolicyRef 退回 PERM。禁止 leftover 钉 sandboxMode / digest / modelBinding。禁止 wrapping INSTR leftover-pin permissionProfileRef 与 memoryPolicyRef 两枚 NEW optional。INSTR+memoryPolicyRef 信封 P0 Domain validateCharacterSnapshotJoinV1：闭集恰好 INSTR 十二键 + memoryPolicyRef。JOIN 抽出 INSTR，不是 wrapping INSTR leftover-pin permissionProfileRef。必须抽出 INSTR 十二键调用 validateCharacterSnapshotInstrV1，不得把 memoryPolicyRef 喂给 INSTR。禁止独立 { memoryPolicyRef }。禁止抽出 PERM/MPOL。禁止 wrapping INSTR leftover-pin permissionProfileRef。禁止 wrapping PERM leftover-pin memoryPolicyRef。禁止 wrapping MPOL leftover-pin digest/modelBinding/sandboxMode。禁止 wrapping PROMPT leftover-pin memoryPolicyRef。禁止 dual-required。缺 memoryPolicyRef 不得退回 INSTR。permissionProfileRef extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取
   integrityFingerprint: string;
   createdAt: string;
   updatedAt: string;

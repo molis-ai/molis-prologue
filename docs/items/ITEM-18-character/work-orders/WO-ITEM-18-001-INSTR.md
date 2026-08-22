@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M6` |
 | 覆盖 | Domain `validateCharacterSnapshotInstrV1`。**不覆盖** fingerprint digest / modelBinding / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-18-001-PROMPT` `done/accepted`。本刀必须调用 PROMPT。不得把 `developerInstructionsRef` 喂给 PROMPT。**禁止**调用 STAMP / TIME / BIND / SNAP / OWNER / BINDING / kernel `validateExactRef` |
-| 直接后继 | leftover permissionProfileRef 已由 [`WO-ITEM-18-001-PERM`](./WO-ITEM-18-001-PERM.md) 领取。leftover integrityFingerprint digest / modelBinding / sandboxMode / memoryPolicyRef / persist 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 / 17-001 标 ready |
+| 直接后继 | leftover permissionProfileRef 已由 [`WO-ITEM-18-001-PERM`](./WO-ITEM-18-001-PERM.md) 领取。leftover memoryPolicyRef wrapping 已由 [`WO-ITEM-18-001-JOIN`](./WO-ITEM-18-001-JOIN.md) 领取。extra `memoryPolicyRef` 仍为本刀 extra。leftover integrityFingerprint digest / modelBinding / sandboxMode / persist 仍开。001 整页仍 blocked。不得把 18-001 / 18-003 / 18-008 / 10-002 / 08-004 / 19-001 / 17-001 标 ready |
 | 迁移分类 | `适配复用` PROMPT + ExactRef leftover（17-CHAR / 17-STRUCT 纪律）；vendor copy=`0` |
 
 ## 0. Blockers
