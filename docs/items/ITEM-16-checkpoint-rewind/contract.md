@@ -328,6 +328,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-031`。不要冻 16-001 / 13-004。
 - **版本：** `1`。CAPTURE wrap / persist / leftover 钉数组 / 新 command / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-037 Host assert_ready 四键 Domain（001-FACT）
+
+`WO-ITEM-16-001-FACT` 已验收 Domain `validateCheckpointReadyFactV1`：闭集四键 001-K `assert_ready` 信封。`status` 仅 `"ready"`。不是 SHOT wrap。不是 CAPTURE。不要冻 16-001 整页。13-004 不得把本刀当 `checkpointRef` ready。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/ready-fact.ts#validateCheckpointReadyFactV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, snapshotVersion, ref, status}` → frozen `{schemaVersion:1, snapshotVersion:"checkpoint-snapshot-v1", ref, status:"ready"}` 或 `CHECKPOINT_INPUT_INVALID`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-032`。不要冻 16-001 / 13-004。
+- **版本：** `1`。SHOT wrap / CAPTURE / persist / 16-003 / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

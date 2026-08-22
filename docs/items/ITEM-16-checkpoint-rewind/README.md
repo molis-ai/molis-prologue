@@ -40,6 +40,7 @@
 | 1JOIN | [WO-ITEM-16-001-JOIN](./work-orders/WO-ITEM-16-001-JOIN.md) | `ready` | `done` |
 | 1CAPTURE | [WO-ITEM-16-001-CAPTURE](./work-orders/WO-ITEM-16-001-CAPTURE.md) | `ready` | `done` |
 | 1SHOT | [WO-ITEM-16-001-SHOT](./work-orders/WO-ITEM-16-001-SHOT.md) | `ready` | `done` |
+| 1FACT | [WO-ITEM-16-001-FACT](./work-orders/WO-ITEM-16-001-FACT.md) | `ready` | `done` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -103,3 +104,5 @@
 `WO-ITEM-16-001-CAPTURE` 已 `ready / done / accepted`：Host-internal `capture_from_path`（`assert_path` + no-follow 读盘 + 001-K `apply`，`#[path]`，无新 command）。focused Rust 7/7，001-K 回归 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-030` / `CTR-ITEM-16-035`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 001 整页或 13-004 / 12-005 / 10-003 标 ready。不得把本刀当 13-004 `checkpointRef` ready。
 
 `WO-ITEM-16-001-SHOT` 已 `ready / done / accepted`：Domain `validateCheckpointHostSnapshotV1`，闭集九键 001-K inspect 信封。focused 17/17，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-031` / `CTR-ITEM-16-036`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 SNAP，不是 CAPTURE，不是 13-004 `checkpointRef` ready。不得把 16-001 / 13-004 整页标 ready。
+
+`WO-ITEM-16-001-FACT` 已 `ready / done / accepted`：Domain `validateCheckpointReadyFactV1`，闭集四键 001-K `assert_ready` 信封，`status` 仅 `ready`。focused 16/16，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-032` / `CTR-ITEM-16-037`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 SHOT wrap，不是 CAPTURE。不得把 16-001 / 13-004 整页标 ready。

@@ -50,6 +50,8 @@
 
 `WO-ITEM-16-001-SHOT` 冻结 Domain 九键 Host inspect 信封：`schemaVersion=1` + `snapshotVersion="checkpoint-snapshot-v1"` + `ref.kind="checkpoint-snapshot"`。不是 SNAP，不是 CAPTURE。不得把 16-001 / 13-004 整页标 ready。fixture `FX-ITEM-16-031`。
 
+`WO-ITEM-16-001-FACT` 冻结 Domain 四键 `assert_ready` 信封：`status` 仅 `ready`。SHOT 九键对本刀非法。不得把 16-001 / 13-004 整页标 ready。fixture `FX-ITEM-16-032`。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。
