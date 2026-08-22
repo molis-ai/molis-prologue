@@ -296,6 +296,25 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock：** focused `FX-ITEM-13-012`。不要冻 13-004 / 12-005。
 - **版本：** `1`。atomic replace / 新 command / `005-E` / 标 13-004 ready 为 breaking。
 
+## CTR-ITEM-13-019 staged proposal × snapshot bind（004-STAGE）
+
+`WO-ITEM-13-004-STAGE` 冻结 `stage_proposal`：inspect HOLD 然后 inspect 001-K，CAS `baseFingerprint == bytesHash`，交出 `nextFingerprint=textHash`。零 apply。不是 `004-C`。不是 `005-E`。
+
+- **Surface：** `crates/prologue-host-tauri/src/staged_patch.rs#stage_proposal`。无 public export。无 Tauri command。无新表。
+- **输入 / 输出：** 闭集四键 `schemaVersion, proposalRef, snapshotRef, idempotencyKey` → 八键 staged fact 或 `PATCH_*` / `CHECKPOINT_*`。`nextFingerprint` leftover 钉 HOLD `textHash`；`nextLogicalSize` leftover 钉 HOLD `textLength`。
+- **稳定错误：** `PATCH_INVALID`、`PATCH_PROPOSAL_NOT_FOUND`、`PATCH_PROPOSAL_REVOKED`、`PATCH_AUTHORITY_INVALID`、`PATCH_UNAVAILABLE`、`PATCH_ASSERT_MISMATCH`、以及 001-K inspect 原样码。
+- **Mock：** focused `FX-ITEM-13-013`。不要冻 13-004 / 12-005 / 16-001。
+- **版本：** `1`。stored_text / 001-K apply / atomic replace / 新 command / 标 13-004 ready 为 breaking。
+
+## CTR-ITEM-13-020 replace-text-v1 result snapshot inject（004-RESULT）
+
+`WO-ITEM-13-004-RESULT` 冻结 crate-internal `stored_text` + `materialize_result_snapshot`：CAS 后把 HOLD 私有 UTF-8 text 注入 001-K `apply`。零盘写。不是 atomic replace。不是 `checkpointRef` ready。
+
+- **Surface：** `PatchProposalState.stored_text` 与 `crates/prologue-host-tauri/src/patch_result_snapshot.rs#materialize_result_snapshot`。无 public export。无 Tauri command。
+- **输入 / 输出：** 闭集四键 → 001-K 九键 snapshot 或 `PATCH_*` / `CHECKPOINT_*`。禁止改 HOLD `apply`/`inspect`/`revoke`/`assert_held` 函数体。
+- **Mock：** focused `FX-ITEM-13-014`。不要冻 13-004 / 16-001。
+- **版本：** `1`。atomic replace / 新 command / 改 HOLD 四函数体 / 标 13-004 ready 为 breaking。
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
@@ -453,7 +472,7 @@ App仅触发native root flow/display safe summary。Agent/Tool通过narrow ports
 
 ## CTR-ITEM-13-012 Versioning
 
-Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。process-private queue 表六键改键、把 TTL/claim/started/touch 或 `lib.rs` command 塞进 CTR-ITEM-13-016 亦属 breaking。
+Host protocol、opaque ref、fingerprint、patch、Command/ScriptSpec、HostSecretInjectionPlan、queue、三层 byte truth、journal/protocol error、receipt、supported interpreter/file/secret injection kinds、file-read cursor/grep `literal-utf8-v1` grammar 与 list/find/grep/readText bounds 均 versioned。允许 shell/eval、把 checkpoint 或 secret scan decision 改为可选、让 SDK/Skill 读取 secret、继承父进程环境、删除/改写 observed-retained-returned 关系、改变 atomicity/cancel/root lifecycle、把 grep 扩成 regex 或把 Adeptify 合并 search 收回四方法 均属 breaking/security review；新增只读 metadata 可兼容。prepare Domain envelope `replace-text-v1` 改 grammar、把 Host prepare/commit/touch 塞进 CTR-ITEM-13-014 亦属 breaking。commit Domain envelope 十一键改键、把 Host prepare/commit/touch 或 lease lookup 塞进 CTR-ITEM-13-015 亦属 breaking。process-private queue 表六键改键、把 TTL/claim/started/touch 或 `lib.rs` command 塞进 CTR-ITEM-13-016 亦属 breaking。staged-patch 四键改键、把 stored_text / 001-K apply / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-019 亦属 breaking。result-snapshot 四键改键、改 HOLD 四函数体 / atomic replace / `lib.rs` 塞进 CTR-ITEM-13-020 亦属 breaking。
 
 ## CTR-ITEM-13-013 Opaque native file source streaming（M-07 / P0）
 

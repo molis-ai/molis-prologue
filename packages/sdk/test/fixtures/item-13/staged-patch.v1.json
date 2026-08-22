@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-013",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "stage-proposal",
+      "input": {
+        "schemaVersion": 1,
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "snapshotRef": { "kind": "checkpoint-snapshot", "id": "snapshot:placeholder", "revision": 1 },
+        "idempotencyKey": "stage-legal-min"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "fingerprint-mismatch",
+      "operation": "stage-proposal",
+      "input": {
+        "schemaVersion": 1,
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "snapshotRef": { "kind": "checkpoint-snapshot", "id": "snapshot:placeholder", "revision": 1 },
+        "idempotencyKey": "stage-fingerprint-mismatch"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_ASSERT_MISMATCH"
+      }
+    },
+    {
+      "id": "missing-proposal",
+      "operation": "stage-proposal",
+      "input": {
+        "schemaVersion": 1,
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:missing", "revision": 1 },
+        "snapshotRef": { "kind": "checkpoint-snapshot", "id": "snapshot:missing", "revision": 1 },
+        "idempotencyKey": "stage-missing-proposal"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_PROPOSAL_NOT_FOUND"
+      }
+    },
+    {
+      "id": "extra-text",
+      "operation": "stage-proposal",
+      "input": {
+        "schemaVersion": 1,
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "snapshotRef": { "kind": "checkpoint-snapshot", "id": "snapshot:placeholder", "revision": 1 },
+        "idempotencyKey": "stage-extra-text",
+        "text": "x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    },
+    {
+      "id": "extra-bytes",
+      "operation": "stage-proposal",
+      "input": {
+        "schemaVersion": 1,
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "snapshotRef": { "kind": "checkpoint-snapshot", "id": "snapshot:placeholder", "revision": 1 },
+        "idempotencyKey": "stage-extra-bytes",
+        "bytes": "x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    },
+    {
+      "id": "extra-path",
+      "operation": "stage-proposal",
+      "input": {
+        "schemaVersion": 1,
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "snapshotRef": { "kind": "checkpoint-snapshot", "id": "snapshot:placeholder", "revision": 1 },
+        "idempotencyKey": "stage-extra-path",
+        "path": "x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    }
+  ]
+}
