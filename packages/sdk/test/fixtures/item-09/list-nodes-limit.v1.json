@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-09-039",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "states": [],
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "limit": 1
+      },
+      "expected": { "status": "ok" }
+    },
+    {
+      "id": "extra-cursor",
+      "input": {
+        "states": [],
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "limit": 1,
+        "afterCursor": "cursor.1"
+      },
+      "expected": { "status": "error", "code": "LIMIT_INVALID" }
+    },
+    {
+      "id": "missing-limit",
+      "input": {
+        "states": [],
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "LIMIT_INVALID" }
+    },
+    {
+      "id": "limit-zero",
+      "input": {
+        "states": [],
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "limit": 0
+      },
+      "expected": { "status": "error", "code": "LIMIT_INVALID" }
+    },
+    {
+      "id": "limit-too-big",
+      "input": {
+        "states": [],
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "limit": 501
+      },
+      "expected": { "status": "error", "code": "LIMIT_INVALID" }
+    },
+    {
+      "id": "missing-ref",
+      "input": {
+        "states": [],
+        "limit": 1
+      },
+      "expected": { "status": "error", "code": "LIMIT_INVALID" }
+    },
+    {
+      "id": "extra-persist",
+      "input": {
+        "states": [],
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "limit": 1,
+        "persist": true
+      },
+      "expected": { "status": "error", "code": "LIMIT_INVALID" }
+    },
+    {
+      "id": "extra-root",
+      "input": {
+        "states": [],
+        "boardRef": { "kind": "task-board", "id": "board.1", "revision": 1 },
+        "limit": 1,
+        "fingerprint": true
+      },
+      "expected": { "status": "error", "code": "LIMIT_INVALID" }
+    }
+  ]
+}

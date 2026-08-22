@@ -151,7 +151,7 @@ interface ListBoardNodesInput {
   boardRef: ExactRef<"task-board">; // leftover 钉闭集 { kind, id, revision }；kind==="task-board"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；listNodes 002-K+boardRef 信封 P0 Domain validateBoardListBoardRefV1：闭集恰好 002-K 一键 + boardRef。必须抽出 { states } 调用 validateBoardNodeStatesFilterV1，不得把 boardRef 喂给 002-K。禁止独立 { boardRef }。禁止抽出 001-B。禁止 wrapping 001-B leftover-pin boardRef。禁止 wrapping 002-K leftover-pin boardRef。禁止 dual-required。缺 boardRef 不得退回 002-K。limit / afterCursor extra
   states?: readonly NodeState[];
   afterCursor?: string;
-  limit: number;
+  limit: number; // leftover 钉 1..500；分类只走 validateBoardQueryLimitV1；listNodes 002-L+limit 信封 P0 Domain validateBoardListLimitV1：闭集恰好 002-L 两键 + limit。必须抽出 { states, boardRef } 调用 validateBoardListBoardRefV1，不得把 limit 喂给 002-L。只把 { limit } 交给 validateBoardQueryLimitV1。禁止独立 { limit }。禁止抽出 002-K。禁止 wrapping 001-B leftover-pin limit。禁止 wrapping 002-L leftover-pin limit。禁止 dual-required。缺 limit 不得退回 002-L。afterCursor extra
 }
 interface NodePage { items: readonly TaskNodeSnapshot[]; nextCursor?: string; snapshotRevision: number }
 interface BoardSubscriptionInput { boardRef: ExactRef<"task-board">; afterCursor?: string; bufferSize: number; signal?: AbortSignal }
@@ -465,6 +465,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-038`。002-K 回归。不要冻 002 整页。
 - **版本：** `1`。limit / afterCursor / persist / 独立 `{ boardRef }` / 整包喂 002-K / 缺 boardRef 退回 002-K / wrapping 001-B leftover-pin boardRef / wrapping 002-K leftover-pin boardRef / leftover 钉 limit / leftover 钉 afterCursor / 标 002 ready 为 breaking。
 
+## CTR-ITEM-09-040 Board listNodes 002-L+limit domain（002-M）
+
+`WO-ITEM-09-002-M` 冻结 `validateBoardListLimitV1`：闭集 002-L 两键 + `limit`。必须抽出 `{ states, boardRef }`。只把 `{ limit }` 交给 `validateBoardQueryLimitV1`。`limit` leftover 钉 `1..500`，走 001-B。不解 afterCursor / persist。不发明 `LIST_LIMIT_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/list-nodes-limit.ts#validateBoardListLimitV1`。无 public export。
+- **输入 / 输出：** closed `{ states, boardRef, limit }` → frozen 002-L 成功值 + `limit`。
+- **稳定错误：** `LIMIT_INVALID` 及 002-L / 001-B 原样码。本切片不发 `LIST_LIMIT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-09-039`。002-L 回归。001-B 回归。不要冻 002 整页。
+- **版本：** `1`。afterCursor / persist / 独立 `{ limit }` / 整包喂 002-L 或 001-B / 缺 limit 退回 002-L / leftover 钉 afterCursor / wrapping 001-B leftover-pin limit / wrapping 002-L leftover-pin limit / 标 002 ready 为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -507,7 +517,8 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-036 | plan ingest planResourceRef domain（003-E） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef }` → frozen 图 + runRef + turnRef + planResourceRef | `PLAN_INVALID` 及 003-D 原样码 | focused `FX-ITEM-09-035`；后继 failurePolicy / 003-F | ingest-resource `1` |
 | CTR-ITEM-09-037 | plan ingest failurePolicy domain（003-F） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy }` → frozen 图 + runRef + turnRef + planResourceRef + failurePolicy | `PLAN_INVALID`、`FAILURE_POLICY_INVALID` 及 003-E 原样码 | focused `FX-ITEM-09-036`；后继 003-G | ingest-policy `1` |
 | CTR-ITEM-09-038 | plan ingest idempotencyKey domain（003-G） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey }` → frozen 图 + runRef + turnRef + planResourceRef + failurePolicy + idempotencyKey | `PLAN_INVALID` 及 003-F 原样码 | focused `FX-ITEM-09-037`；后继 planHash / budget / persist | ingest-idempotency `1` |
-| CTR-ITEM-09-039 | listNodes 002-K+boardRef domain（002-L） | closed `{ states, boardRef }` → frozen 002-K 成功值 + ExactRef `"task-board"` | `LIMIT_INVALID` 及 002-K 原样码 | focused `FX-ITEM-09-038`；后继 limit / afterCursor / persist | list-board-ref `1` |
+| CTR-ITEM-09-039 | listNodes 002-K+boardRef domain（002-L） | closed `{ states, boardRef }` → frozen 002-K 成功值 + ExactRef `"task-board"` | `LIMIT_INVALID` 及 002-K 原样码 | focused `FX-ITEM-09-038`；后继 002-M / afterCursor / persist | list-board-ref `1` |
+| CTR-ITEM-09-040 | listNodes 002-L+limit domain（002-M） | closed `{ states, boardRef, limit }` → frozen 002-L 成功值 + `limit` | `LIMIT_INVALID` 及 002-L / 001-B 原样码 | focused `FX-ITEM-09-039`；后继 afterCursor / persist | list-limit `1` |
 
 ## 3. DAG and failure algorithm
 

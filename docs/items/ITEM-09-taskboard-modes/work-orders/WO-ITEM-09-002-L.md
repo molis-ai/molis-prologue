@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validateBoardListBoardRefV1`。**不覆盖** limit / afterCursor / persist / 002 整页 |
 | 已完成前置 | `WO-ITEM-09-002-K` `done/accepted`。本刀必须调用 002-K。不得把 `boardRef` 喂给 002-K。**禁止**调用 001-B / 001-D / 002-A / kernel `validateExactRef` |
-| 直接后继 | leftover limit / afterCursor / persist 仍开。002 整页仍 blocked。不得把 002 / 001 / 003 标 ready |
+| 直接后继 | leftover listNodes 002-L+limit 信封已由 [`WO-ITEM-09-002-M`](./WO-ITEM-09-002-M.md) 领取。extra `limit` 仍为本刀 extra。leftover afterCursor / persist 仍开。002 整页仍 blocked。不得把 002 / 001 / 003 标 ready |
 | 迁移分类 | `适配复用` 002-K 抽出纪律 + ExactRef leftover（003-C `runRef` 纪律）；vendor copy=`0` |
 
 ## 0. Blockers
