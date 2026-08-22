@@ -39,6 +39,8 @@ ACT-004-STAGE next-content identity bind：`stage_proposal` 先 inspect HOLD 再
 
 ACT-004-RESULT replace-text-v1 内存注入：crate-internal `stored_text` 后 001-K `apply` 下一份 snapshot。新 `bytesHash` 等于 proposal `textHash`。原 base snapshot 与磁盘 bytes 不变。CAS 失败不得读 text、不得 apply。不是 atomic replace，不是 `checkpointRef` ready。不得把 13-004 / 12-005 / 16-001 整页标 ready。
 
+ACT-005-LOOK Host queue inspect 九键 Domain：`validateFileMutationQueueSnapshotV1` 只编译 005-A inspect 闭集。queued 的 `queuePosition` 为 `1..16384`；cancelled 为 `null`。两枚 fingerprint 不得互比。不是 MATCH wrap，不是 durable，不是 leftover 钉 `started`。不得占用 `FX-ITEM-13-005`。不得把 13-005 / 13-004 整页标 ready。
+
 ACT-004-PATH same-command Write 路径权威：`assert_write_path_with_lease` 先 `assert_active` 再 `assert_path(Write)`。`kind=file` 走 Existing；`kind=absent-leaf` 走 CreateLeaf 且不创建叶。lease 失败则 walk=0。只读 grant 失败。目标 bytes 不变。不是 `005-E`。不是 atomic replace。不是 GATE 读盘。不得把 13-004 / 12-005 整页标 ready。
 
 ACT-004-PAIR Write 路径后再 CAPTURE：一次 `assert_active`，立刻 Write Existing `assert_path`，立刻 `capture_from_path`。只读 grant 在 capture 前失败且 001-K 不加行。零内容写。不得二次 `assert_active`。不得把 13-004 / 12-005 整页标 ready。

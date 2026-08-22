@@ -396,6 +396,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock：** focused `FX-ITEM-13-023`。不要冻 13-005 / 13-004 / 16-001。
 - **版本：** `1`。durable / started / touch / `005-B` / 标 13-005 ready 为 breaking。
 
+## CTR-ITEM-13-030 Host queue inspect 九键 Domain（005-LOOK）
+
+`WO-ITEM-13-005-LOOK` 已验收 Domain `validateFileMutationQueueSnapshotV1`：闭集九键 005-A inspect 信封。不是 MATCH wrap。不是 durable。不是 leftover 钉 `started`。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/mutation-queue-snapshot.ts#validateFileMutationQueueSnapshotV1`。无 public export。
+- **输入 / 输出：** closed 九键 `{schemaVersion, queueVersion, ref, rootRef, pathIdentityFingerprint, operationRef, expectedTargetFingerprint, queuePosition, status}` → frozen 同九键或 `QUEUE_INPUT_INVALID`。cancelled 的 `queuePosition` 为 `null`。
+- **稳定错误：** `QUEUE_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-024`。不要冻 13-005 / 13-004。
+- **版本：** `1`。durable / started / MATCH wrap / 两枚 fingerprint 互比 / 标 005 ready 为 breaking。
+
 ## CTR-ITEM-13-005 CommandPort
 
 ```ts
