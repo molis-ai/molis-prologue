@@ -63,6 +63,6 @@ OBS-M2 第一份纯 Domain 切片 `WO-ITEM-24-001-A` 已 `done / accepted`：Saf
 
 `WO-ITEM-24-002-C` 已 `done/accepted`：SecretScanner Port 包装 009-B issuer。focused 3/3，009-B/002-A 回归 16/16。review Blocker/P1=`0/0`。不实现 002-B Eval，不把 009 整页标 ready。
 
-写前扫描 Memory 纵切已闭合（classify → receipt → Port）。下一主链是 ITEM-13 消费 receipt，精确 blocker 仍是 13-004 / 10 / 16 / 12-005。不得把 13-004 或 009 整页标 ready。
+写前扫描 Memory 纵切已闭合（classify → receipt → Port）。`WO-ITEM-13-004` 已 `ready/done`：Host commit 对 `secretScanDecisionRef` fail-closed lookup（无 decision 表 → `SECRET_SCAN_REQUIRED`，writeCount=0，拓扑 44/14）。这不解 009 写闸体。009 整页仍 `incomplete/blocked`：精确剩余是 ResultResource pending（ITEM-04）、warn/override Grant（10-003）、Host-known receipt 表与生产 plant（ITEM-02 / 24-008 leftover）。不得新建 `009-C`。不得把 Memory receipt 当 Host journal。不得把 009 / 010-B / 12-005 / 03-012 / 10-003 标 ready。
 
 `WO-ITEM-24-010-A` 已 `done/accepted`：Memory 五键装配。focused 7/7。不把 009 整页或 010-B 标 ready。

@@ -74,6 +74,8 @@ ACT-ITEM-24-009-B 在 classify 之后签发 Memory receipt：三 fingerprint、�
 
 ACT-ITEM-24-002-C 用 `createMemorySecretScanner().scan` 包装 009-B issuer。不读文件系统，不实现 ITEM-13。
 
+`WO-ITEM-13-004` 已 `ready/done`：Host commit 对缺失 decision 表 fail-closed（`SECRET_SCAN_REQUIRED`，writeCount=0，44/14）。这是消费 stub，不是 receipt 体复验，也不是 Memory receipt 当写闸。009 整页仍 blocked。
+
 ### BEH-ITEM-24-010 — requirement-aware release gate
 
 Given 任一 P0 只有 plan 范围、缺 owner/CTR/BEH/非 `incomplete` WO/implementation/passed 必跑命令，或 Mock 被用来替代真实 Host，When 运行 M8 direct release check，Then 稳定 fail 并列出 exact gap。Given P1/P2 明确 gated/deferred/not_required，Then 保留 disposition 而不误报 implemented；相同 current docs/code/test/Git inputs 重复运行产生 byte-stable rows/digest。
@@ -81,6 +83,8 @@ Given 任一 P0 只有 plan 范围、缺 owner/CTR/BEH/非 `incomplete` WO/imple
 ### BEH-ITEM-24-011 — scanner receipt/ITEM-13 pre-write gate
 
 Given `secret-scan-decision` missing/expired/block/unavailable、warn无same-hash override，或 pending content/target/ruleset任一 fingerprint漂移，When ITEM-13 file commit，Then mutation queue保持未写、Host write count=0并发出无secret原文的deny audit。Given allow或有效warn override，Then同 receipt只能授权绑定的exact pending bytes/target一次，不授权其他patch/path。
+
+当前：13-004 只证明 **无 Host decision 表** → `SECRET_SCAN_REQUIRED` 且 writeCount=0。expired/block/drift/allow 的 Host 复验、warn override 与 ResultResource pending 仍未交付。Memory receipt 不能替代 Host-known 行。
 
 ### BEH-ITEM-24-012 — audit before/after commit crash windows
 

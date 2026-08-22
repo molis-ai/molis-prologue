@@ -197,6 +197,10 @@ CompletionEvidence 只能引用实际生成的 test/change/operation receipts；
 | `NEG-02-extra-key` | extra | `OBS_EVENT_INVALID` |
 | `NEG-03-block-no-plaintext` | PEM | `block`；JSON 无 PEM 原文 |
 
+#### CTR-ITEM-24-010.3 ACT-ITEM-24-009 leftover（未冻）
+
+`WO-ITEM-13-004` 已 `ready/done`：Host `file_commit_patch_v1` 对 `secretScanDecisionRef` fail-closed lookup。HostState 无 decision 表 → `SECRET_SCAN_REQUIRED`，公共 `writeCount=0`，拓扑 44/14。ITEM-13 只消费，不发明 scanner，不调 JS issuer。这不是 receipt 体复验，也不是 Memory receipt 当 Host 证据。lookup 体、Host-known 表与生产 plant、ResultResource `pendingContentRef`、`warn` / `overrideApprovalRef` 仍未冻。ITEM-02 无 secret-scan command。禁止把 009 整页标 ready。
+
 ### CTR-ITEM-24-011 — direct requirement release check
 
 release checker 每行固定 requirement ID/priority、owner Item、exact CTR/BEH、current Work Order id+revision/status、implementation refs、同一 Git revision 的 validation command/state，以及 required consumer/Host gate 与 disposition。P0 缺任一 CTR、BEH、非 `incomplete` WO、实现路径、`passed` 必跑命令或 required real consumer/Host gate 时 verdict=`fail`；P1/P2 只能是具名 gate、`not_required` 或 deferred，不能空缺。checker 直接读取当前 truth 并输出 stdout/CI summary，不生成第二份完成清单，也不修改 roadmap/Item 状态。
@@ -252,6 +256,8 @@ type SecretScanDecisionReceipt = {
 ```
 
 ITEM-24 是 scanner、ruleset 与 decision receipt 唯一 owner；ITEM-13 是唯一 P0 file commit consumer。commit 必须在 mutation queue 内、写入前验证 owner/target/pending bytes/ruleset/expiresAt fingerprints；receipt missing、expired、`block|unavailable`、target/content/ruleset drift 或 warn 缺 same-hash one-shot override 时文件 write count=0。scanner 不获得 arbitrary filesystem read：只读取已授权 pending ResultResource；locations 为 field/path-class + bounded range，永不含匹配原文。
+
+当前落地：009-B Memory 半边无 `pendingContentRef` / `warn` / `overrideApprovalRef`。13-004 消费 stub 在 Host 无 decision 表时发 `SECRET_SCAN_REQUIRED` 且 write=0；lookup 体与 Host-known plant 仍归 009 leftover / ITEM-02，不得把 Memory 行写成 Host journal。
 
 ### CTR-ITEM-24-014 — audit gate、privacy 与 failure ownership
 
