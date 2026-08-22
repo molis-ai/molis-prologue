@@ -26,7 +26,7 @@ type ArtifactMutationIntent = {
   artifactRef: ExactRef<"artifact">; // leftover 钉三键 kind==="artifact"；同一 id/revision leftover
   expectedRevision: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 number；不是 ExactRef 正则。CAS 冲突码不属本刀
   mutationHash: string; // 001-INTENT extra；公式未钉，禁止发明 digest
-  previewRef: ResultResourceRef; // leftover 钉 ExactRef<"result-resource"> 三键；kind==="result-resource"；mutation intent previewRef 信封 P0 Domain validateArtifactMutationIntentPreviewV1：闭集恰好 { ref, artifactRef, expectedRevision, policyRevision, expiresAt, previewRef }。必须抽出 EXPIRE 五键调用 validateArtifactMutationIntentExpiryV1，不得把 previewRef 喂给 EXPIRE。禁止独立 { previewRef }。禁止缺 previewRef 缺省退回 EXPIRE。mutationHash extra
+  previewRef: ResultResourceRef; // leftover 钉 ExactRef<"result-resource"> 三键；kind==="result-resource"；mutation intent previewRef 信封 P0 Domain validateArtifactMutationIntentPreviewV1：闭集恰好 { ref, artifactRef, expectedRevision, policyRevision, expiresAt, previewRef }。必须抽出 EXPIRE 五键调用 validateArtifactMutationIntentExpiryV1，不得把 previewRef 喂给 EXPIRE。禁止独立 { previewRef }。禁止缺 previewRef 缺省退回 EXPIRE。mutationHash extra。POLICY+previewRef 信封 P0 Domain validateArtifactMutationIntentJoinV1：闭集恰好 POLICY 四键 + previewRef。JOIN 抽出 POLICY，不是 wrapping POLICY leftover-pin expiresAt。必须抽出 POLICY 四键调用 validateArtifactMutationIntentPolicyV1，不得把 previewRef 喂给 POLICY。禁止独立 { previewRef }。禁止抽出 EXPIRE/PREVIEW。禁止 wrapping POLICY leftover-pin expiresAt。禁止 wrapping EXPIRE leftover-pin previewRef。禁止 wrapping PREVIEW leftover-pin mutationHash。禁止 wrapping INTENT leftover-pin policyRevision。禁止 wrapping INTENT leftover-pin previewRef。禁止 dual-required。缺 previewRef 不得退回 POLICY。expiresAt extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取
   policyRevision: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 number。policyRevision 信封 P0 Domain validateArtifactMutationIntentPolicyV1。必须从四键根抽出 INTENT 三键调用 validateArtifactMutationIntentCoreV1，不得把 policyRevision 喂给 INTENT
   expiresAt: string; // leftover 钉 identity UTF-8 1..256，无 NUL / unpaired surrogate；不是 Date。mutation intent expiresAt 信封 P0 Domain validateArtifactMutationIntentExpiryV1：闭集恰好 { ref, artifactRef, expectedRevision, policyRevision, expiresAt }。必须抽出 POLICY 四键调用 validateArtifactMutationIntentPolicyV1，不得把 expiresAt 喂给 POLICY。不解 Date 先后比较，不发明 ARTIFACT_INTENT_EXPIRED
 };
@@ -159,7 +159,7 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 
 ### CTR-ITEM-23-018 Artifact mutation intent policyRevision 信封 domain（001-POLICY）
 
-`WO-ITEM-23-001-POLICY` 冻结 `validateArtifactMutationIntentPolicyV1`：闭集 `{ ref, artifactRef, expectedRevision, policyRevision }`。必须抽出 INTENT 三键。`policyRevision` leftover 钉 identity string。`mutationHash` / `previewRef` / `expiresAt` extra。不解 persist。不调用 OWNER。不发明 `ARTIFACT_POLICY_INVALID`。
+`WO-ITEM-23-001-POLICY` 冻结 `validateArtifactMutationIntentPolicyV1`：闭集 `{ ref, artifactRef, expectedRevision, policyRevision }`。必须抽出 INTENT 三键。`policyRevision` leftover 钉 identity string。`mutationHash` / `expiresAt` extra。`previewRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。extra-preview 仍为本刀 extra。不解 persist。不调用 OWNER。不发明 `ARTIFACT_POLICY_INVALID`。
 
 - **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-policy.ts#validateArtifactMutationIntentPolicyV1`。无 public export。
 - **输入 / 输出：** closed 四键 → frozen 同四键。
@@ -206,6 +206,16 @@ Public command 不接受 owner/app/principal、repository、credential、raw pat
 - **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 EXPIRE 原样码。本切片不发 `ARTIFACT_PREVIEW_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-23-023`。001-EXPIRE 回归。不要冻 001-A 整页。
 - **版本：** `1`。mutationHash / persist / Date / 独立 `{ previewRef }` / 整包喂 EXPIRE / 缺 previewRef 缺省退回 EXPIRE / 标 001-A ready 为 breaking。
+
+## CTR-ITEM-23-023 Artifact mutation intent POLICY+previewRef 信封 domain（001-JOIN）
+
+`WO-ITEM-23-001-JOIN` 冻结 `validateArtifactMutationIntentJoinV1`：闭集 POLICY 四键 + `previewRef`。必须抽出 POLICY 四键调用 `validateArtifactMutationIntentPolicyV1`。`previewRef` leftover 钉 ExactRef `"result-resource"`。EXPIRE 已 leftover 钉 POLICY+expiresAt 兄弟信封；JOIN 抽出 POLICY，不是 wrapping POLICY leftover-pin expiresAt。PREVIEW wrapping EXPIRE leftover-pin previewRef 是另一闭集，不得重冻。不解 persist / Date / digest。不调用 EXPIRE / PREVIEW / INTENT / OWNER / STAMP / ASSET / kernel `validateExactRef`。不发明 `ARTIFACT_JOIN_INVALID` / `ARTIFACT_PREVIEW_INVALID` / `ARTIFACT_POLICY_INVALID`。缺 `previewRef` 不得退回 POLICY。POLICY 合法四键对本刀非法。本刀合法五键对 POLICY 非法。EXPIRE 合法五键对本刀非法。PREVIEW 合法六键对本刀非法。禁止 wrapping POLICY leftover-pin expiresAt。禁止 wrapping EXPIRE leftover-pin previewRef。禁止 wrapping PREVIEW leftover-pin mutationHash。禁止 wrapping INTENT leftover-pin policyRevision。禁止 wrapping INTENT leftover-pin previewRef。禁止 dual-required。
+
+- **Surface：** `packages/sdk/src/artifact/domain/mutation-intent-join.ts#validateArtifactMutationIntentJoinV1`。无 public export。
+- **输入 / 输出：** closed 五键 → frozen POLICY 成功值 + `previewRef`。
+- **稳定错误：** `ARTIFACT_SCHEMA_INVALID` 及 POLICY 原样码。本切片不发 `ARTIFACT_JOIN_INVALID` / `ARTIFACT_PREVIEW_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-23-024`。001-POLICY 回归。不要冻 001-A 整页。
+- **版本：** `1`。mutationHash / persist / Date / leftover 钉 expiresAt / wrapping POLICY leftover-pin expiresAt / wrapping EXPIRE leftover-pin previewRef / wrapping PREVIEW leftover-pin mutationHash / wrapping INTENT leftover-pin previewRef / 独立 `{ previewRef }` / 整包喂 POLICY / 缺 previewRef 退回 POLICY / 抽出 EXPIRE/PREVIEW / dual-required / 重冻 EXPIRE / 重冻 PREVIEW / 标 001-A ready 为 breaking。
 
 ## Contract assurance catalog
 
