@@ -496,6 +496,16 @@ Prepare 输入信封 Domain 半边见 CTR-ITEM-13-014。Commit 输入信封 Doma
 - **Mock / 消费方：** focused `FX-ITEM-13-035`。不要冻 13-004 / 12-005。
 - **版本：** `1`。PATH wrap / WALK wrap / `004-C` / `005-E` / 标 004 ready 为 breaking。
 
+## CTR-ITEM-13-043 Host GATE 输入十键 Domain（004-HATCH）
+
+`WO-ITEM-13-004-HATCH` 已验收 Domain `validateLeaseCaptureInputV1`：闭集十键 GATE 输入信封。不是 GATE wrap。不是 TREAD wrap。不是 CAPTURE 七键。不是 `004-C`。不要冻 13-004 整页。禁止占用 `FX-ITEM-13-005`。
+
+- **Surface：** `packages/sdk/src/agent/domain/lease-capture-input.ts#validateLeaseCaptureInputV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, checkpointId, rootRef, pathRef, relativeSegments, targetFingerprint, idempotencyKey, leaseRef, mode, expectedCapabilityDigest}` → frozen 同十键或 `PATCH_INVALID`。`rootRef`/`pathRef`/`leaseRef` 为 owner_part + revision `1..2147483647`。
+- **稳定错误：** `PATCH_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-13-037`。不要冻 13-004 / 12-005 / 16-001。不是 `checkpointRef` ready。
+- **版本：** `1`。GATE wrap / TREAD wrap / `004-C` / `005-E` / 标 004 ready 为 breaking。
+
 ## CTR-ITEM-13-040 Host MATCH 六键 fact Domain（005-DOCK）
 
 `WO-ITEM-13-005-DOCK` 已验收 Domain `validateQueueProposalMatchFactV1`：闭集六键 MATCH 成功 fact。`status` 仅 `"matched"`。不是 MATCH wrap。不是 MARK wrap。不是 durable。不要冻 13-005 整页。禁止占用 `FX-ITEM-13-005`。
