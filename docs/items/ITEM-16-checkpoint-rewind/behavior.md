@@ -56,6 +56,8 @@
 
 `WO-ITEM-16-001-PACK` leftover-pin Domain 七键 001-K apply 输入信封：`validateCheckpointApplyInputV1` 只编译 `{schemaVersion, checkpointId, rootRef, pathRef, bytesHash, logicalSize, idempotencyKey}`。`logicalSize` 为 `0..16777216`。DRAW 七键 / SHOT 九键对本刀非法。不是 001-K wrap，不是 leftover 钉 `state`。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。fixture `FX-ITEM-16-034`。
 
+`WO-ITEM-16-001-REEF` leftover-pin Domain 三键 001-K revoke 输入信封：`validateCheckpointRevokeInputV1` 只编译 `{schemaVersion, ref, idempotencyKey}`。`ref.kind` 仅 `checkpoint-snapshot`，id 以 `snapshot:` 开头，`revision` 仅 `1`。`idempotencyKey` 为 owner_part。FURL 三键 / SEEK 两键 / SHOT 九键对本刀非法。不是 001-K wrap，不是 leftover 钉 `state`。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。fixture `FX-ITEM-16-035`。
+
 ## BEH-ITEM-16-001 Happy path：回到中间点
 
 Given 同一 Session 对文件完成两次已记录编辑并各有 checkpoint，When preview/confirm 回到中间 checkpoint，Then磁盘内容与中间 fingerprint 一致，产生逐文件 receipt 和新的当前 checkpoint。

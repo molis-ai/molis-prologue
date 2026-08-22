@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-035",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint-snapshot", "id": "snapshot:abc1", "revision": 1 },
+        "idempotencyKey": "revoke-1"
+      },
+      "expected": {
+        "status": "ok",
+        "id": "snapshot:abc1",
+        "revision": 1,
+        "idempotencyKey": "revoke-1"
+      }
+    },
+    {
+      "id": "missing-idempotency-key",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint-snapshot", "id": "snapshot:abc1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-status",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint-snapshot", "id": "snapshot:abc1", "revision": 1 },
+        "idempotencyKey": "revoke-1",
+        "status": "ready"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "furl-three-keys",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "file-mutation-queue-item", "id": "qitem:abc1", "revision": 1 },
+        "idempotencyKey": "revoke-1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "seek-two-keys",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "file-mutation-queue-item", "id": "qitem:abc1", "revision": 1 }
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "shot-nine-keys",
+      "input": {
+        "schemaVersion": 1,
+        "snapshotVersion": "checkpoint-snapshot-v1",
+        "ref": { "kind": "checkpoint-snapshot", "id": "snapshot:abc1", "revision": 1 },
+        "checkpointId": "ckpt.1",
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.1", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 1,
+        "status": "ready"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "pack-seven-keys",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 0,
+        "idempotencyKey": "apply-1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "id-not-snapshot-prefix",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint-snapshot", "id": "abc1", "revision": 1 },
+        "idempotencyKey": "revoke-1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "schema-version-string",
+      "input": {
+        "schemaVersion": "1",
+        "ref": { "kind": "checkpoint-snapshot", "id": "snapshot:abc1", "revision": 1 },
+        "idempotencyKey": "revoke-1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "revision-not-one",
+      "input": {
+        "schemaVersion": 1,
+        "ref": { "kind": "checkpoint-snapshot", "id": "snapshot:abc1", "revision": 2 },
+        "idempotencyKey": "revoke-1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    }
+  ]
+}

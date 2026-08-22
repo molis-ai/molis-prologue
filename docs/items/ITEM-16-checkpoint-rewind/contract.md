@@ -358,6 +358,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-034`。不要冻 16-001 / 13-004。
 - **版本：** `1`。001-K wrap / DRAW wrap / leftover 钉 `state` / 16-003 / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-040 Host 001-K revoke 输入三键 Domain（001-REEF）
+
+`WO-ITEM-16-001-REEF` 已验收 Domain `validateCheckpointRevokeInputV1`：闭集三键 001-K revoke 输入信封。不是 001-K wrap。不是 SHOT wrap。不是 leftover 钉 `state`。不要冻 16-001 整页。13-004 不得把本刀当 `checkpointRef` ready。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/revoke-input.ts#validateCheckpointRevokeInputV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, ref, idempotencyKey}` → frozen 同三键或 `CHECKPOINT_INPUT_INVALID`。`ref.kind` 为 `"checkpoint-snapshot"`；id 以 `"snapshot:"` 开头；`revision` 仅 `1`。`idempotencyKey` 为 owner_part。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-035`。不要冻 16-001 / 13-004。
+- **版本：** `1`。001-K wrap / SHOT wrap / leftover 钉 `state` / 16-003 / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts
