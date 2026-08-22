@@ -1786,7 +1786,17 @@ encode 两次 stored decimal 字符串必须 `===`。decode 不得把 `"01"` / `
 - **Mock / 消费方：** crate fixture `FX-ITEM-03-043`。后继 execute 接线。不得当 live DNS/send 已通。
 - **版本：** `1`。改 host 抽取 / 改 empty-mixed 语义 / 调用 getaddrinfo / execute 发网 / 标 012 ready 为 breaking。
 
-2026-08-23 leftover（父页 `WO-ITEM-03-012`，无新 CTR）：13-004 file-write 后当前 accepted 拓扑 **44/14**。10-002 `done/accepted`。剩余 live send 不得冻成父页 `ready/ready`：ITEM-02 无 accepted open/channel wire（`BLOCK-03-012-09`）；after-dispatch cancel 不可独立观察。AbortSignal 不进 wire。ITEM-04 fence Host 复验按 13-004 姿势 fail-closed 消费 `DispatchFenceState.assert_active`，不是开工门。`FX-ITEM-03-022` 归 ACT-019，本页不得占用。不得 `012-Z`。不得第五 command。`osAdapter="none"`。012 整页仍 `incomplete/blocked`。
+### CTR-ITEM-03-061 父页 live send + Channel frames
+
+`WO-ITEM-03-012` 父页冻 remaining send 产品。02-030 Channel `value` 归本 CTR（**不是** P1 usage query `CTR-ITEM-03-012`）。same-command `model_network_execute_v1`：十九键 payload + invoke sibling `frames`（02-030 Tauri 2.11 Channel）。`assert_active`（lease/policy `{kind:"network",operation:"connect"}`/fence）在 **DNS 前** 及每个 connect/write 前。测试 planted DNS（012-Y）；生产 live `ToSocketAddrs`。012-W 分类。TLS/HTTP write 后 Channel 帧。无第五 command。拓扑 **44/14**。012-H 脚本化 execute 仍不可达。不得把 12-005 / 10-003 / 04-011 / 05-008 / 03-010 标 ready。
+
+- **Surface：** `createTauriModelNetworkHostPort().execute` 三态 + Channel `value`；Host `model_network.rs` send；additive `open_consumed_provider_auth`。无 public export。无 `PrologueHost` field。
+- **输入 / 输出：** 十九键见父页 §0.7.2。八键 invoke=0。合法 + planted Public → 开结果 `dispatched`（execute `value` 无 body）+ Channel `value` `{schemaVersion,dispatchReceiptRef,sequence,frame}`。`dispatchReceiptRef.id="mndisp:"+attempt_id`。body frame `1..65536`；累计 `8388608`。缺 `frames` 在 DNS 前 fail-closed。`known_not_dispatched`：零 send，仍 drop Channel。
+- **稳定错误：** 012-V 码 + `MODEL_NETWORK_TARGET_DENIED` + `SANDBOX_LEASE_*` / `SANDBOX_ASSERT_MISMATCH` + `NETWORK_DENIED` / `NETWORK_ENFORCEMENT_UNAVAILABLE` 投影 + `MODEL_NETWORK_TIMEOUT` / `MODEL_NETWORK_CANCELLED` + existing `HOST_*`。合法十九键不再 `SEND_CLOSED`。raw DNS/TLS/Authorization 不进 error。
+- **Mock / 消费方：** `FX-ITEM-03-053`（24 case）。Mock 不能证明 ACL / 外网 / Keychain。after-dispatch cancel inspect-wins（02-030 drop + `model_network_cancel_v1`）。
+- **版本：** `1`。第五 command / plugin event / 把 Channel 塞进 payload / 标 12-005 ready / 占用 `FX-ITEM-03-022` 为 breaking。
+
+2026-08-23 leftover（已关）：02-030 已关 ITEM-02 Channel 半边。父页现 `ready/ready`。`FX-ITEM-03-022` 仍归 ACT-019。不得 `012-Z`。不得第五 command。`osAdapter="none"`。
 
 ### CTR-ITEM-03-026 dispatch P0 routeKey（012-C）
 
@@ -2401,6 +2411,7 @@ export interface ModelDomainError extends Error {
 | CTR-ITEM-03-013 | internal OpenAI Chat Completions adapter | exact canonical request + text/tool/native-structured capability receipt → deterministic route/body/state；strict SSE→canonical delta/usage/terminal + safe status/error mapping | `PROVIDER_INVALID`、`PROVIDER_CAPABILITY_INVALID` and closed `ProviderFailure` codes including `CONTENT_FILTER|PROTOCOL` | focused fixture regression + strict TypeScript/scoped whitespace；scripted frames、ModelCall composition | provider `openai` adapter `1.0.0`；Responses API/多模态须新version |
 | CTR-ITEM-03-014 | internal Anthropic Messages adapter | exact canonical text/client-tool/native-structured request + required max tokens → deterministic route/body/state；strict named SSE/content-block/cumulative usage/terminal + bounded unknown-event/error mapping | `PROVIDER_INVALID`、`PROVIDER_CAPABILITY_INVALID` and closed `ProviderFailure` codes including `CONTENT_FILTER|PROTOCOL|UNKNOWN` | focused fixture regression + strict TypeScript/scoped whitespace；scripted frames、ModelCall composition | provider `anthropic` adapter `1.0.0`；thinking/server Tool/resource须新version |
 | CTR-ITEM-03-015 | internal portable OpenAI-compatible Chat Completions adapter | exact canonical text/tool/validated-json request + conservative capability receipt → deterministic legacy-compatible route/body over accepted shared core；strict reasoning/text/tool/usage/SSE→canonical events and safe failure | `PROVIDER_INVALID`、`PROVIDER_CAPABILITY_INVALID` and closed `ProviderFailure` codes including `CONTENT_FILTER|UNAVAILABLE|PROTOCOL` | focused fixture regression + strict TypeScript/scoped whitespace；complete DeepSeek-shaped fixture、ModelCall/custom endpoint composition | provider `openai-compatible` adapter `1.0.0`；native schema/reasoning control/provider extensions须新version |
+| CTR-ITEM-03-061 | Tauri factory `execute` live send + Channel frames（ACT-012 父页） | 十九键 payload + invoke `schemaVersion`/`payload`/`frames`；assert_active 在 DNS 前；planted 或 live DNS；012-W 分类；TLS/HTTP write；Channel `value` `{schemaVersion,dispatchReceiptRef,sequence,frame}`；body 1..65536、累计 8388608 | `MODEL_INPUT_INVALID`、`NETWORK_DENIED`、`NETWORK_ENFORCEMENT_UNAVAILABLE`、`MODEL_TIMEOUT`、`MODEL_CANCELLED`、`MODEL_NETWORK_TIMEOUT`、`MODEL_NETWORK_CANCELLED`、`RECONCILIATION_REQUIRED`、012-V/`HOST_*` | `FX-ITEM-03-053` planted/fake I/O；不得当 012-H 脚本化 execute 已通 | send schema 1；无第五 command；44/14；`FX-ITEM-03-022` 禁止占用 |
 
 ## Model Call ownership 与状态
 

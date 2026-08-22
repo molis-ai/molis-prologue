@@ -71,7 +71,7 @@
 | 16W | [WO-ITEM-03-012-W](./work-orders/WO-ITEM-03-012-W.md) | `ready` | `done` |
 | 16X | [WO-ITEM-03-012-X](./work-orders/WO-ITEM-03-012-X.md) | `ready` | `done` |
 | 16Y | [WO-ITEM-03-012-Y](./work-orders/WO-ITEM-03-012-Y.md) | `ready` | `done` |
-| 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `incomplete` | `blocked` |
+| 16 | [WO-ITEM-03-012](./work-orders/WO-ITEM-03-012.md) | `ready` | `ready` |
 | 17 | [WO-ITEM-03-013](./work-orders/WO-ITEM-03-013.md) | `incomplete` | `blocked` |
 | 17A | [WO-ITEM-03-013-A](./work-orders/WO-ITEM-03-013-A.md) | `ready` | `done` |
 | 17B | [WO-ITEM-03-013-B](./work-orders/WO-ITEM-03-013-B.md) | `ready` | `done` |
@@ -128,7 +128,7 @@
 
 `WO-ITEM-03-009-D` 已 `ready / done / accepted`：Domain compile/parse `ModelMessageInputV1` durable JSON + codec fingerprint。focused 6/6，009 resolve 18/18。不调用 `bindForUse`，不改 kernel 三 type。009 / 010 / 007 / 008 / 04-011 整页保持原状态。
 
-`WO-ITEM-03-010` 已按 accepted WO-008、WO-009 与 ITEM-04 `WO-004/005/007/004-B` 收口消费缝：只走 `prepare` / `prepareAttempt` / `markDispatched`，不发明 `beginAttempt`/`recordGuardDigest`/incremental sink；options/output-mode/Clock/FX 与 `VAL-ITEM-03-041～045` 已上收。仍为 `incomplete / blocked`：ITEM-14 Tool freeze、ACT-012 两阶段 streaming transport 无 producer。不得在本WO创建第二Operation/Event/Resource/Tool owner、直接联网或用JS latch/Map补持久化语义。
+`WO-ITEM-03-010` 已按 accepted WO-008、WO-009 与 ITEM-04 `WO-004/005/007/004-B` 收口消费缝：只走 `prepare` / `prepareAttempt` / `markDispatched`，不发明 `beginAttempt`/`recordGuardDigest`/incremental sink；options/output-mode/Clock/FX 与 `VAL-ITEM-03-041～045` 已上收。仍为 `incomplete / blocked`：ITEM-14 Tool freeze；010 leftover `05`/`07`。012 父页 Host send 已 `ready/ready`，010 不领取、不得把 010 标 ready。不得在本WO创建第二Operation/Event/Resource/Tool owner、直接联网或用JS latch/Map补持久化语义。
 
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 
@@ -198,9 +198,9 @@
 
 `WO-ITEM-03-012-Y` 已 `ready / done`：`BLOCK-03-012-02` 的 in-memory planted resolver 半边已关闭。`origin_host` + `PlantedResolver`；empty / Denied / mixed fail-closed。不查 live DNS、不接线 execute。当前 accepted 为 **44/14**。fixture `FX-ITEM-03-043`。不得 live send。不得把 012 整页标 ready。
 
-2026-08-19 主 Session 选定 012.md §4.4/§6.2 **方案 1**：durable `claimed` 在 consume 之前。012-U / 012-V 已接线。012-W～Y 已关。13-004 file-write 已 `ready/done`；当前 accepted 拓扑 **44/14**。10-002 `done/accepted`。12-005 leftover 否决 `005-E`：per-touch 归本页 `execute`，不是 12 字母。2026-08-23 leftover：剩余 live send **不能**冻成父页 `ready/ready`——ITEM-02 无 accepted open/channel wire，012-H `dispatched.frames` 不能靠一次 invoke 缓冲伪造；after-dispatch cancel 仍不可独立观察。`FX-ITEM-03-022` 归 ACT-019，本页不得占用。不得 `012-Z`。不得第五 command。`osAdapter="none"`。012 整页仍 `incomplete/blocked`。
+2026-08-19 主 Session 选定 012.md §4.4/§6.2 **方案 1**：durable `claimed` 在 consume 之前。012-U / 012-V 已接线。012-W～Y 已关。13-004 file-write 已 `ready/done`；当前 accepted 拓扑 **44/14**。10-002 `done/accepted`。12-005 leftover 否决 `005-E`：per-touch 归本页 `execute`，不是 12 字母。`WO-ITEM-02-030` 已关 `BLOCK-03-012-09` 的 ITEM-02 Channel 登记半边。
 
-`WO-ITEM-03-012` 仍为 `incomplete / blocked`。字母半边 012-A～F/H～Y 已关。13-004 写闸已关。`WO-ITEM-02-030` 已关 `BLOCK-03-012-09` 的 ITEM-02 开 channel 登记半边（execute `frames` = Tauri 2.11 Channel，无第五 command）。剩余是本页 live DNS/TLS/HTTP write + Channel frames + after-dispatch cancel 产品。不得占用 `FX-ITEM-03-022`。不得把 12-005 / 04-011 / 05-008 / 10-003 标 ready。
+`WO-ITEM-03-012` 现为 `ready / ready`：剩余 live send 收进父页（无 `012-Z`）。same-command execute：`assert_active` 在 DNS 前 → planted 或 live DNS → 012-W → TLS/HTTP write → Channel frames（02-030 运输；ITEM-03 冻 `value`/sequence/64KiB/late-frame）。after-dispatch cancel inspect-wins。fixture `FX-ITEM-03-053`。不得占用 `FX-ITEM-03-022`。不得第五 command。不得把 12-005 / 04-011 / 05-008 / 10-003 / 03-010 标 ready。`osAdapter="none"`。012-H 脚本化 execute 仍不可达。
 
 `WO-ITEM-03-013` 已完成P0 immutable usage/cost逐任务审计并写出token与cost分离的closed receipt、frozen pricing与bigint half-up算法、append-once repository/codec、deterministic ref/preimage、terminal binding顺序、crash/response-loss矩阵、FX-008与focused命令，但仍为 `incomplete / blocked`：当前Plan把terminal后append与ITEM-04 terminal原子usage refs写成循环，WO04-004未冻结revision/terminal source，WO06-003只读Admin query不是usage append owner，CTR-005缺time/digest/pricing/codec，WO008无frozen price，ITEM11 estimated observation和one-Attempt ledger也未形成accepted source fixed point。不得把Usage注册成Admin资源、Application direct Store、读取current Model价格、以float/0表示unknown、terminal后回写Attempt或让未绑定receipt进入Budget/query。
 
