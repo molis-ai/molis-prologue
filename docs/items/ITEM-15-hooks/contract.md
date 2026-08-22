@@ -202,7 +202,7 @@ interface HookEventEnvelope {
 }
 
 interface HookReceipt {
-  schemaVersion: 1; // leftover 钉数字 1；receipt 核心信封 P0 Domain validateHookReceiptCoreV1：闭集恰好 { schemaVersion, ref, hookRef, sourceEventRef, state, replayed }。禁止抽出 SNAP。禁止独立 { ref }。禁止 leftover 钉 deliveryKey identity
+  schemaVersion: 1; // leftover 钉数字 1；receipt 核心信封 P0 Domain validateHookReceiptCoreV1：闭集恰好 { schemaVersion, ref, hookRef, sourceEventRef, state, replayed }。禁止抽出 SNAP。禁止独立 { ref }。禁止 leftover 钉 deliveryKey identity。effectRef extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取
   ref: HookReceiptRef; // leftover 钉闭集 { kind, id, revision }；kind==="hook-receipt"
   hookRef: HookRef; // leftover 钉同形；kind==="hook"
   sourceEventRef: ExactRef<"event">; // leftover 钉同形；kind==="event"
@@ -211,7 +211,7 @@ interface HookReceipt {
   outcome?: HookOutcome; // extra；001-A 是 event×kind 判定，不是 receipt 字面，禁止 leftover 钉
   errorCode?: string; // extra；合同无 identity 上界，禁止 leftover 钉
   handlerAttemptRef?: ExactRef<"attempt">; // leftover 钉 ExactRef<"attempt"> 三键；kind==="attempt"；receipt handlerAttemptRef 信封 P0 Domain validateHookReceiptAttemptV1：闭集恰好 RCPT 六键 + handlerAttemptRef。必须抽出 RCPT 六键调用 validateHookReceiptCoreV1，不得把 handlerAttemptRef 喂给 RCPT。禁止独立 { handlerAttemptRef }。禁止缺 handlerAttemptRef 退回 RCPT。禁止 leftover 钉 deliveryKey identity / outcome / timeoutMs / effectRef
-  effectRef?: ExactRef<"effect">; // leftover 钉 ExactRef<"effect"> 三键；kind==="effect"；receipt effectRef 信封 P0 Domain validateHookReceiptEffectV1：闭集恰好 ATTEMPT 七键 + effectRef。必须抽出 ATTEMPT 七键调用 validateHookReceiptAttemptV1，不得把 effectRef 喂给 ATTEMPT。禁止独立 { effectRef }。禁止缺 effectRef 退回 ATTEMPT。禁止 leftover 钉 deliveryKey identity / outcome / timeoutMs。禁止与 handlerAttemptRef 绑成双 NEW optional（handlerAttemptRef 已由 ATTEMPT 收口）
+  effectRef?: ExactRef<"effect">; // leftover 钉 ExactRef<"effect"> 三键；kind==="effect"；receipt effectRef 信封 P0 Domain validateHookReceiptEffectV1：闭集恰好 ATTEMPT 七键 + effectRef。必须抽出 ATTEMPT 七键调用 validateHookReceiptAttemptV1，不得把 effectRef 喂给 ATTEMPT。禁止独立 { effectRef }。禁止缺 effectRef 退回 ATTEMPT。禁止 leftover 钉 deliveryKey identity / outcome / timeoutMs。禁止与 handlerAttemptRef 绑成双 NEW optional（handlerAttemptRef 已由 ATTEMPT 收口）。RCPT+effectRef 信封 P0 Domain validateHookReceiptJoinV1：闭集恰好 RCPT 六键 + effectRef。JOIN 抽出 RCPT，不是 wrapping RCPT leftover-pin handlerAttemptRef。必须抽出 RCPT 六键调用 validateHookReceiptCoreV1，不得把 effectRef 喂给 RCPT。禁止独立 { effectRef }。禁止抽出 ATTEMPT/EFFECT。禁止 wrapping RCPT leftover-pin handlerAttemptRef。禁止 wrapping ATTEMPT leftover-pin effectRef。禁止 wrapping EFFECT leftover-pin deliveryKey/outcome/timeoutMs。禁止 wrapping OPER leftover-pin timeout/deliveryKey/resourceRefs/safeSummary。禁止 dual-required。缺 effectRef 不得退回 RCPT。handlerAttemptRef extra
   replayed: boolean; // leftover 钉 typeof boolean；true 与 false 均合法
 }
 
@@ -519,7 +519,7 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 
 ## CTR-ITEM-15-027 HookReceipt 核心信封 domain（001-RCPT）
 
-`WO-ITEM-15-001-RCPT` 冻结 `validateHookReceiptCoreV1`：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`state` leftover 钉六字面。`replayed` leftover 钉 boolean。`deliveryKey` extra。不解 persist / timeout / digest。不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。SNAP 合法六键对本刀非法。
+`WO-ITEM-15-001-RCPT` 冻结 `validateHookReceiptCoreV1`：闭集 `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。`schemaVersion` leftover 钉数字 `1`。三枚 ExactRef leftover。`state` leftover 钉六字面。`replayed` leftover 钉 boolean。`deliveryKey` extra。`effectRef` extra 仍为本刀 extra；wrapping leftover 已由 001-JOIN 领取。extra-effect 仍为本刀 extra。不解 persist / timeout / digest。不发明 `HOOK_RECEIPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。SNAP 合法六键对本刀非法。
 
 - **Surface：** `packages/sdk/src/hooks/domain/receipt-core.ts#validateHookReceiptCoreV1`。无 public export。
 - **输入 / 输出：** closed 六键 → frozen `{ schemaVersion, ref, hookRef, sourceEventRef, state, replayed }`。
@@ -616,4 +616,14 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **稳定错误：** `HOOK_OUTPUT_INVALID` 及 CALL-ITER-ATRN-ARUN-SESS-EVENT 原样 `HOOK_EVENT_UNSUPPORTED`。本切片不发 `HOOK_OPER_INVALID` / `HOOK_OPERATION_INVALID` / `HOOK_CALL_INVALID` / `HOOK_MODEL_INVALID` / `HOOK_ITER_INVALID` / `HOOK_ITERATION_INVALID` / `HOOK_ATRN_INVALID` / `HOOK_TURN_INVALID` / `HOOK_EVENT_INVALID` / `HOOK_ENVELOPE_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-15-032`。CALL 回归。不要冻 001 整页。
 - **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 resourceRefs 数组 / leftover 钉 safeSummary 上界 / 独立 `{ operationRef }` / 整包喂 CALL / 缺 operationRef 退回 CALL / wrapping EFFECT leftover-pin / 调用 ITER 产品 / 调用 ATRN 产品 / 调用 ARUN 产品 / 调用 EVENT 产品 / 调用 SESS 产品 / 抽出 001-G / dual-required / 另建 classify / 标 001 ready 为 breaking。
+
+## CTR-ITEM-15-037 HookReceipt RCPT+effectRef 信封 domain（001-JOIN）
+
+`WO-ITEM-15-001-JOIN` 冻结 `validateHookReceiptJoinV1`：闭集 RCPT 六键 + `effectRef`。必须抽出 RCPT 六键调用 `validateHookReceiptCoreV1`。`effectRef` leftover 钉 ExactRef `"effect"`。ATTEMPT 已 leftover 钉 RCPT+handlerAttemptRef 兄弟信封；JOIN 抽出 RCPT，不是 wrapping RCPT leftover-pin handlerAttemptRef。EFFECT wrapping ATTEMPT leftover-pin effectRef 是另一闭集，不得重冻。不解 persist / timeout / digest。不调用 ATTEMPT / EFFECT / SNAP / DEF / EVENT / 001-G / kernel `validateExactRef`。不发明 `HOOK_JOIN_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID`。缺 `effectRef` 不得退回 RCPT。RCPT 合法六键对本刀非法。本刀合法七键对 RCPT 非法。ATTEMPT 合法七键对本刀非法。EFFECT 合法八键对本刀非法。禁止 wrapping RCPT leftover-pin handlerAttemptRef。禁止 wrapping ATTEMPT leftover-pin effectRef。禁止 wrapping EFFECT leftover-pin deliveryKey/outcome/timeoutMs。禁止 wrapping OPER leftover-pin timeout/deliveryKey/resourceRefs/safeSummary。禁止 dual-required。
+
+- **Surface：** `packages/sdk/src/hooks/domain/receipt-join.ts#validateHookReceiptJoinV1`。无 public export。
+- **输入 / 输出：** closed 七键 → frozen RCPT 六键 + `effectRef`。前六键为 RCPT frozen 成功值。`effectRef` leftover ExactRef `"effect"`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID` 及 RCPT 原样码。本切片不发 `HOOK_JOIN_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-033`。RCPT 回归。不要冻 001 整页。
+- **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 outcome / leftover 钉 handlerAttemptRef / wrapping RCPT leftover-pin handlerAttemptRef / wrapping ATTEMPT leftover-pin effectRef / wrapping EFFECT leftover-pin deliveryKey/outcome/timeoutMs / wrapping OPER leftover-pin timeout/deliveryKey/resourceRefs/safeSummary / 独立 `{ effectRef }` / 整包喂 RCPT / 缺 effectRef 退回 RCPT / 抽出 ATTEMPT/EFFECT / dual-required / 重冻 ATTEMPT / 重冻 EFFECT / 另建 classify / 标 001 ready 为 breaking。
 

@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `validateHookReceiptCoreV1`。**不覆盖** deliveryKey hash / timeout / bus / persist / 001 整页 |
 | 已完成前置 | `WO-ITEM-15-001-SNAP` `done/accepted`。本刀 **禁止** 调用 SNAP / DEF / 001-F / 001-A / HANDLER / ID / G / FILTER |
-| 直接后继 | leftover handlerAttemptRef 已由 [`WO-ITEM-15-001-ATTEMPT`](./WO-ITEM-15-001-ATTEMPT.md) 验收。leftover deliveryKey digest / outcome / timeout / bus / persist / effectRef 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
+| 直接后继 | leftover handlerAttemptRef 已由 [`WO-ITEM-15-001-ATTEMPT`](./WO-ITEM-15-001-ATTEMPT.md) 验收。leftover effectRef wrapping 已由 [`WO-ITEM-15-001-JOIN`](./WO-ITEM-15-001-JOIN.md) 领取。extra `effectRef` 仍为本刀 extra。leftover deliveryKey digest / outcome / timeout / bus / persist 仍开。001 整页仍 blocked。不得把 15-001 / 10-002 / 08-004 / 18-001 / 20-001 标 ready |
 | 迁移分类 | `适配复用` ExactRef leftover + schemaVersion leftover + 字面 leftover + boolean leftover（HANDLE / SNAP 纪律）；vendor copy=`0` |
 
 ## 0. Blockers
@@ -25,7 +25,7 @@
 
 本页关闭 001 leftover 的 **HookReceipt 核心信封 Domain** 半边。不把 001 标 ready。timeout / bus / persist 仍开。禁止独立 `{ ref }` wrap。禁止抽出 SNAP。禁止发明 `HOOK_RECEIPT_INVALID` / `HOOK_RCPT_INVALID` / `HOOK_SNAPSHOT_INVALID`。禁止 leftover 钉 `deliveryKey` identity。禁止 leftover 钉 `timeoutMs`。禁止另建 `classifyHookInvocationStateV1`。禁止 `new Date`。
 
-SNAP 已收口六键 `HookSnapshot`。公共类型 `HookReceipt` 六 leftover 必填键已写死；`deliveryKey` 是 hash 公式 extra；`outcome` / `errorCode` / `handlerAttemptRef` / `effectRef` extra。本刀独立可观察：SNAP 合法六键对本刀非法。本刀合法六键对 SNAP 非法。001-F 合法 `{ state }` 对本刀非法。
+SNAP 已收口六键 `HookSnapshot`。公共类型 `HookReceipt` 六 leftover 必填键已写死；`deliveryKey` 是 hash 公式 extra，禁止 leftover 钉 identity；`outcome` / `errorCode` / `handlerAttemptRef` extra。`effectRef` extra 仍为本刀 extra；wrapping leftover 已由 JOIN 领取。extra-effect 仍为本刀 extra。本刀独立可观察：SNAP 合法六键对本刀非法。本刀合法六键对 SNAP 非法。001-F 合法 `{ state }` 对本刀非法。
 
 ## 1. 功能与目标
 
