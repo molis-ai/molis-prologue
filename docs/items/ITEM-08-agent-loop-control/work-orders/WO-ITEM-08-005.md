@@ -6,14 +6,14 @@
 |---|---|
 | Item / Action | `ITEM-08` / `ACT-ITEM-08-005` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-005-A 已交付 stop/pause/resume persist。001 `applyRetry` 与 Domain `kind:"retry"` 信封已验收。`controlAgentRunV1` 现把 `kind:"retry"` 拒为 `retry_not_in_scope`。本页领取 **同一** `controlAgentRunV1` 的 retry persist：解码 001 retry 闭集 → duck-type 001 三枚 safety facts → `transitionAgentV1` → 同 codec CAS。loop / public / `narrowerOverrides` / crash-fence **out of scope**。
+005-A 已交付 stop/pause/resume persist。001 `applyRetry` 与 Domain `kind:"retry"` 信封已验收。`controlAgentRunV1` 现把 `kind:"retry"` 拒为 `retry_not_in_scope`。本页 leftover 剩余唯一产品已交付 **同一** `controlAgentRunV1` 的 retry persist：解码 001 retry 闭集 → duck-type 001 三枚 safety facts → `transitionAgentV1` → 同 codec CAS。loop / public / `narrowerOverrides` / crash-fence **out of scope**。无 `facts` 的 retry 仍 `retry_not_in_scope`（005-A `FX-ITEM-08-009` 回归）。
 
-## leftover（005 剩余唯一产品）
+## leftover（005 剩余唯一产品，已交付）
 
 **已关闭：** 005-A stop/pause/resume persist。fixture `FX-ITEM-08-009`。
 

@@ -208,7 +208,7 @@ continueAgentRunV1(input: unknown): Promise<
 
 ### CTR-ITEM-08-027 Retry persist（005 leftover）
 
-`WO-ITEM-08-005` 剩余唯一产品：扩展已验收 `controlAgentRunV1`，persist 001 `kind:"retry"`。005-A stop/pause/resume 保持。禁止 `005-B`、public facade、`narrowerOverrides`。
+`WO-ITEM-08-005` leftover 剩余唯一产品已交付：扩展已验收 `controlAgentRunV1`，persist 001 `kind:"retry"`。005-A stop/pause/resume 保持。禁止 `005-B`、public facade、`narrowerOverrides`。
 
 - **Surface：** `packages/sdk/src/agent/application/control-agent.ts#controlAgentRunV1`。无 public export。
 - **输入 / 输出：** retry 时 closed `{ store, clock, owner, command:{ kind:"retry", runRef, idempotencyKey, failedTurnRef, turnId, reasonCode? }, facts:{ retryable, allEffectsKnownTerminal, budgetReservable } }` → `{ status:"applied", receipt:{ previousState, state, runRevision } }`。成功 `state:"prepared"`。stop/pause/resume 无 `facts` 仍合法。

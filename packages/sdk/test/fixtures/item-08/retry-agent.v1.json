@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-025",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "failed-retry-ok",
+      "operation": "retry-agent",
+      "input": {
+        "variant": "failed",
+        "runId": "run.retry.ok",
+        "key": "retry-ok-key"
+      },
+      "expected": {
+        "status": "applied",
+        "previousState": "failed",
+        "state": "prepared",
+        "runRevision": 3,
+        "commitCalls": 1,
+        "clockCalls": 1,
+        "getCalls": 1,
+        "turnCount": 2
+      }
+    },
+    {
+      "id": "unsafe-facts",
+      "operation": "retry-agent",
+      "input": {
+        "variant": "failed",
+        "runId": "run.retry.unsafe",
+        "key": "retry-unsafe-key",
+        "retryable": false
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "RETRY_NOT_SAFE",
+        "reasonCode": "retry_not_safe",
+        "field": "/input/facts",
+        "commitCalls": 0,
+        "clockCalls": 1,
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "retry-eligible-false",
+      "operation": "retry-agent",
+      "input": {
+        "variant": "failed-ineligible",
+        "runId": "run.retry.ineligible",
+        "key": "retry-ineligible-key"
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "RETRY_NOT_SAFE",
+        "reasonCode": "retry_not_safe",
+        "field": "/input/facts",
+        "commitCalls": 0,
+        "clockCalls": 1,
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "reconciliation-denied",
+      "operation": "retry-agent",
+      "input": {
+        "variant": "reconciliation",
+        "runId": "run.retry.reconcile",
+        "key": "retry-reconcile-key"
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "RETRY_RECONCILIATION_REQUIRED",
+        "reasonCode": "retry_reconciliation_required",
+        "field": "/input/command",
+        "commitCalls": 0,
+        "clockCalls": 1,
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "running-invalid",
+      "operation": "retry-agent",
+      "input": {
+        "variant": "running",
+        "runId": "run.retry.running",
+        "key": "retry-running-key"
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "INVALID_RUN_TRANSITION",
+        "reasonCode": "invalid_run_transition",
+        "field": "/input/command",
+        "commitCalls": 0,
+        "clockCalls": 1,
+        "getCalls": 1
+      }
+    },
+    {
+      "id": "missing-facts",
+      "operation": "retry-agent",
+      "input": {
+        "variant": "failed",
+        "runId": "run.retry.nofacts",
+        "key": "retry-nofacts-key",
+        "omitFacts": true
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_INPUT_INVALID",
+        "reasonCode": "retry_not_in_scope",
+        "field": "/input/command/kind",
+        "commitCalls": 0,
+        "clockCalls": 0,
+        "getCalls": 0
+      }
+    },
+    {
+      "id": "origin-forbidden",
+      "operation": "retry-agent",
+      "input": {
+        "variant": "failed",
+        "runId": "run.retry.origin",
+        "key": "retry-origin-key",
+        "origin": true
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_INPUT_INVALID",
+        "reasonCode": "unknown_key",
+        "field": "/input/origin",
+        "commitCalls": 0,
+        "clockCalls": 0,
+        "getCalls": 0
+      }
+    },
+    {
+      "id": "narrower-overrides-forbidden",
+      "operation": "retry-agent",
+      "input": {
+        "variant": "failed",
+        "runId": "run.retry.overrides",
+        "key": "retry-overrides-key",
+        "overrides": true
+      },
+      "expected": {
+        "status": "rejected",
+        "code": "AGENT_INPUT_INVALID",
+        "reasonCode": "unknown_key",
+        "field": "/input/command/narrowerOverrides",
+        "commitCalls": 0,
+        "clockCalls": 0,
+        "getCalls": 0
+      }
+    },
+    {
+      "id": "replay-same",
+      "operation": "retry-agent",
+      "input": {
+        "variant": "failed",
+        "runId": "run.retry.replay",
+        "key": "retry-replay-key",
+        "replay": true
+      },
+      "expected": {
+        "status": "applied",
+        "previousState": "prepared",
+        "state": "prepared",
+        "runRevision": 3,
+        "commitCalls": 0,
+        "clockCalls": 0,
+        "getCalls": 1,
+        "replay": true
+      }
+    }
+  ]
+}

@@ -29,6 +29,8 @@ export const AGENT_CONTROL_ERROR_CODES = Object.freeze([
   "RESOLUTION_DENIED",
   "IDEMPOTENCY_CONFLICT",
   "RUN_REVISION_CONFLICT",
+  "RETRY_NOT_SAFE",
+  "RETRY_RECONCILIATION_REQUIRED",
 ] as const);
 
 export type AgentControlErrorCode = (typeof AGENT_CONTROL_ERROR_CODES)[number];
@@ -38,6 +40,8 @@ export type AgentControlReasonCode =
   | "missing_field"
   | "invalid_shape"
   | "retry_not_in_scope"
+  | "retry_not_safe"
+  | "retry_reconciliation_required"
   | "invalid_run_transition"
   | "resolution_denied"
   | "idempotency_conflict"
@@ -82,12 +86,32 @@ const FINGERPRINT_LIMITS = Object.freeze({
   maxCanonicalBytes: 262144,
 });
 
-const ENVELOPE_ALLOWLIST = Object.freeze(["store", "clock", "owner", "command"]);
-const ENVELOPE_REQUIRED = ENVELOPE_ALLOWLIST;
+const ENVELOPE_ALLOWLIST = Object.freeze(["store", "clock", "owner", "command", "facts"]);
+const ENVELOPE_REQUIRED = Object.freeze(["store", "clock", "owner", "command"]);
 const OWNER_ALLOWLIST = Object.freeze(["appId", "ownerSubjectId"]);
 const COMMAND_ALLOWLIST = Object.freeze(["kind", "runRef", "idempotencyKey", "reasonCode"]);
 const COMMAND_REQUIRED = Object.freeze(["kind", "runRef", "idempotencyKey"]);
-const CONTROL_KINDS = Object.freeze(["stop", "pause", "resume"]);
+const RETRY_COMMAND_ALLOWLIST = Object.freeze([
+  "kind",
+  "runRef",
+  "idempotencyKey",
+  "failedTurnRef",
+  "turnId",
+  "reasonCode",
+]);
+const RETRY_COMMAND_REQUIRED = Object.freeze([
+  "kind",
+  "runRef",
+  "idempotencyKey",
+  "failedTurnRef",
+  "turnId",
+]);
+const RETRY_FACTS_KEYS = Object.freeze([
+  "retryable",
+  "allEffectsKnownTerminal",
+  "budgetReservable",
+]);
+const CONTROL_KINDS = Object.freeze(["stop", "pause", "resume", "retry"]);
 
 const CATEGORY_BY_CODE: Readonly<Record<AgentControlErrorCode, AgentControlErrorCategory>> = Object.freeze({
   AGENT_INPUT_INVALID: "validation",
@@ -96,6 +120,8 @@ const CATEGORY_BY_CODE: Readonly<Record<AgentControlErrorCode, AgentControlError
   RESOLUTION_DENIED: "policy",
   IDEMPOTENCY_CONFLICT: "conflict",
   RUN_REVISION_CONFLICT: "conflict",
+  RETRY_NOT_SAFE: "policy",
+  RETRY_RECONCILIATION_REQUIRED: "policy",
 });
 
 const REASON_BY_CODE: Readonly<Record<AgentControlErrorCode, AgentControlReasonCode>> = Object.freeze({
@@ -105,6 +131,8 @@ const REASON_BY_CODE: Readonly<Record<AgentControlErrorCode, AgentControlReasonC
   RESOLUTION_DENIED: "resolution_denied",
   IDEMPOTENCY_CONFLICT: "idempotency_conflict",
   RUN_REVISION_CONFLICT: "revision_conflict",
+  RETRY_NOT_SAFE: "retry_not_safe",
+  RETRY_RECONCILIATION_REQUIRED: "retry_reconciliation_required",
 });
 
 type ClosedObject = Readonly<{
@@ -112,13 +140,21 @@ type ClosedObject = Readonly<{
   values: ReadonlyMap<string, unknown>;
 }>;
 
-type ControlKind = "stop" | "pause" | "resume";
+type ControlKind = "stop" | "pause" | "resume" | "retry";
+
+type RetrySafetyFacts = Readonly<{
+  retryable: boolean;
+  allEffectsKnownTerminal: boolean;
+  budgetReservable: boolean;
+}>;
 
 type DecodedCommand = Readonly<{
   kind: ControlKind;
   runRef: ExactRef<"agent-run">;
   idempotencyKey: string;
   reasonCode?: string;
+  failedTurnRef?: ExactRef<"agent-turn">;
+  turnId?: string;
 }>;
 
 type DecodedEnvelope = Readonly<{
@@ -126,6 +162,7 @@ type DecodedEnvelope = Readonly<{
   store: AtomicStorePort;
   clock: ClockPort;
   command: DecodedCommand;
+  retryFacts?: RetrySafetyFacts;
 }>;
 
 class DecodeFailure {
@@ -421,17 +458,38 @@ function isControlKind(value: unknown): value is ControlKind {
   return typeof value === "string" && (CONTROL_KINDS as readonly string[]).includes(value);
 }
 
+function decodeRetryFacts(value: unknown): RetrySafetyFacts {
+  const object = requireObject(value, "/input/facts");
+  const extra = extraKey(object.keys, new Set(RETRY_FACTS_KEYS));
+  if (extra !== undefined) {
+    fail("AGENT_INPUT_INVALID", "unknown_key", childPointer("/input/facts", extra));
+  }
+  const missing = firstMissing(object.values, RETRY_FACTS_KEYS);
+  if (missing !== undefined) {
+    fail("AGENT_INPUT_INVALID", "missing_field", childPointer("/input/facts", missing));
+  }
+  const retryable = object.values.get("retryable");
+  const allEffectsKnownTerminal = object.values.get("allEffectsKnownTerminal");
+  const budgetReservable = object.values.get("budgetReservable");
+  if (
+    typeof retryable !== "boolean" ||
+    typeof allEffectsKnownTerminal !== "boolean" ||
+    typeof budgetReservable !== "boolean"
+  ) {
+    failShape("/input/facts");
+  }
+  return Object.freeze({ retryable, allEffectsKnownTerminal, budgetReservable });
+}
+
 function decodeCommand(value: unknown): DecodedCommand {
   const object = requireObject(value, "/input/command");
   const kind = object.values.get("kind");
-  if (kind === "retry") {
-    fail("AGENT_INPUT_INVALID", "retry_not_in_scope", "/input/command/kind");
-  }
-  const extra = extraKey(object.keys, new Set(COMMAND_ALLOWLIST));
+  const retry = kind === "retry";
+  const extra = extraKey(object.keys, new Set(retry ? RETRY_COMMAND_ALLOWLIST : COMMAND_ALLOWLIST));
   if (extra !== undefined) {
     fail("AGENT_INPUT_INVALID", "unknown_key", childPointer("/input/command", extra));
   }
-  const missing = firstMissing(object.values, COMMAND_REQUIRED);
+  const missing = firstMissing(object.values, retry ? RETRY_COMMAND_REQUIRED : COMMAND_REQUIRED);
   if (missing !== undefined) {
     fail("AGENT_INPUT_INVALID", "missing_field", childPointer("/input/command", missing));
   }
@@ -452,9 +510,15 @@ function decodeCommand(value: unknown): DecodedCommand {
     runRef: ExactRef<"agent-run">;
     idempotencyKey: string;
     reasonCode?: string;
+    failedTurnRef?: ExactRef<"agent-turn">;
+    turnId?: string;
   } = { kind, runRef, idempotencyKey };
   if (object.values.has("reasonCode") && "reasonCode" in decoded.value) {
     command.reasonCode = decoded.value.reasonCode;
+  }
+  if (retry && decoded.value.kind === "retry") {
+    command.failedTurnRef = cloneRef(decoded.value.failedTurnRef);
+    command.turnId = decoded.value.turnId;
   }
   return Object.freeze(command);
 }
@@ -469,12 +533,31 @@ function decodeEnvelope(value: unknown): DecodedEnvelope {
   if (missing !== undefined) {
     fail("AGENT_INPUT_INVALID", "missing_field", childPointer("/input", missing));
   }
-  return Object.freeze({
+  const commandObject = requireObject(object.values.get("command"), "/input/command");
+  const kind = commandObject.values.get("kind");
+  if (kind === "retry" && !object.values.has("facts")) {
+    fail("AGENT_INPUT_INVALID", "retry_not_in_scope", "/input/command/kind");
+  }
+  if (kind !== "retry" && object.values.has("facts")) {
+    fail("AGENT_INPUT_INVALID", "unknown_key", "/input/facts");
+  }
+  const command = decodeCommand(object.values.get("command"));
+  const envelope: {
+    owner: OwnerScope;
+    store: AtomicStorePort;
+    clock: ClockPort;
+    command: DecodedCommand;
+    retryFacts?: RetrySafetyFacts;
+  } = {
     owner: decodeOwner(object.values.get("owner")),
     store: decodeStore(object.values.get("store")),
     clock: decodeClock(object.values.get("clock")),
-    command: decodeCommand(object.values.get("command")),
-  });
+    command,
+  };
+  if (command.kind === "retry") {
+    envelope.retryFacts = decodeRetryFacts(object.values.get("facts"));
+  }
+  return Object.freeze(envelope);
 }
 
 type FingerprintFacts = Readonly<{
@@ -484,6 +567,9 @@ type FingerprintFacts = Readonly<{
   runId: string;
   idempotencyKey: string;
   reasonCode?: string;
+  failedTurnId?: string;
+  failedTurnRevision?: number;
+  turnId?: string;
 }>;
 
 function decodeFingerprintFacts(input: unknown): FingerprintFacts {
@@ -495,6 +581,9 @@ function decodeFingerprintFacts(input: unknown): FingerprintFacts {
     "runId",
     "idempotencyKey",
     "reasonCode",
+    "failedTurnId",
+    "failedTurnRevision",
+    "turnId",
   ]));
   if (extra !== undefined) {
     fail("AGENT_INPUT_INVALID", "unknown_key", childPointer("/input", extra));
@@ -519,11 +608,25 @@ function decodeFingerprintFacts(input: unknown): FingerprintFacts {
     runId: string;
     idempotencyKey: string;
     reasonCode?: string;
+    failedTurnId?: string;
+    failedTurnRevision?: number;
+    turnId?: string;
   } = { schemaVersion: 1, op: "control", kind, runId, idempotencyKey };
   if (object.values.has("reasonCode")) {
     const reasonCode = object.values.get("reasonCode");
     if (typeof reasonCode !== "string") failShape("/input/reasonCode");
     facts.reasonCode = reasonCode;
+  }
+  if (kind === "retry") {
+    const failedTurnId = object.values.get("failedTurnId");
+    const failedTurnRevision = object.values.get("failedTurnRevision");
+    const turnId = object.values.get("turnId");
+    if (!isDomainId(failedTurnId) || !isDomainRevision(failedTurnRevision) || !isDomainId(turnId)) {
+      failShape("/input");
+    }
+    facts.failedTurnId = failedTurnId;
+    facts.failedTurnRevision = failedTurnRevision;
+    facts.turnId = turnId;
   }
   return Object.freeze(facts);
 }
@@ -537,6 +640,9 @@ function fingerprintBytes(facts: FingerprintFacts): Uint8Array {
     idempotencyKey: facts.idempotencyKey,
   };
   if (facts.reasonCode !== undefined) value.reasonCode = facts.reasonCode;
+  if (facts.failedTurnId !== undefined) value.failedTurnId = facts.failedTurnId;
+  if (facts.failedTurnRevision !== undefined) value.failedTurnRevision = facts.failedTurnRevision;
+  if (facts.turnId !== undefined) value.turnId = facts.turnId;
   return encodeFacts(value);
 }
 
@@ -552,6 +658,9 @@ function commandFingerprintFrom(command: DecodedCommand): CommandFingerprintV1 {
     runId: string;
     idempotencyKey: string;
     reasonCode?: string;
+    failedTurnId?: string;
+    failedTurnRevision?: number;
+    turnId?: string;
   } = {
     schemaVersion: 1,
     op: "control",
@@ -560,6 +669,11 @@ function commandFingerprintFrom(command: DecodedCommand): CommandFingerprintV1 {
     idempotencyKey: command.idempotencyKey,
   };
   if (command.reasonCode !== undefined) facts.reasonCode = command.reasonCode;
+  if (command.kind === "retry" && command.failedTurnRef && command.turnId) {
+    facts.failedTurnId = command.failedTurnRef.id;
+    facts.failedTurnRevision = command.failedTurnRef.revision;
+    facts.turnId = command.turnId;
+  }
   return prefixedDigest(COMMAND_PREFIX, fingerprintBytes(Object.freeze(facts)));
 }
 
@@ -569,12 +683,18 @@ function domainCommand(command: DecodedCommand): unknown {
     runRef: ExactRef<"agent-run">;
     idempotencyKey: string;
     reasonCode?: string;
+    failedTurnRef?: ExactRef<"agent-turn">;
+    turnId?: string;
   } = {
     kind: command.kind,
     runRef: cloneRef(command.runRef),
     idempotencyKey: command.idempotencyKey,
   };
   if (command.reasonCode !== undefined) value.reasonCode = command.reasonCode;
+  if (command.kind === "retry" && command.failedTurnRef && command.turnId) {
+    value.failedTurnRef = cloneRef(command.failedTurnRef);
+    value.turnId = command.turnId;
+  }
   return Object.freeze(value);
 }
 
@@ -583,6 +703,7 @@ function domainFacts(
   command: DecodedCommand,
   fingerprint: CommandFingerprintV1,
   nowMs: number,
+  retryFacts: RetrySafetyFacts | undefined,
 ): object {
   const facts: {
     nowMs: number;
@@ -591,6 +712,9 @@ function domainFacts(
     resolutionCommitted: true;
     externalOutcome: "none";
     revalidationPassed?: true;
+    retryable?: boolean;
+    allEffectsKnownTerminal?: boolean;
+    budgetReservable?: boolean;
   } = {
     nowMs,
     commandFingerprint: fingerprint,
@@ -599,6 +723,11 @@ function domainFacts(
     externalOutcome: "none",
   };
   if (command.kind === "resume") facts.revalidationPassed = true;
+  if (command.kind === "retry" && retryFacts) {
+    facts.retryable = retryFacts.retryable;
+    facts.allEffectsKnownTerminal = retryFacts.allEffectsKnownTerminal;
+    facts.budgetReservable = retryFacts.budgetReservable;
+  }
   return Object.freeze(facts);
 }
 
@@ -684,7 +813,7 @@ function mapDomainCode(code: AgentLoopDomainErrorCodeV1, currentRevision?: numbe
     fail(
       code,
       REASON_BY_CODE[code],
-      "/input/command",
+      code === "RETRY_NOT_SAFE" ? "/input/facts" : "/input/command",
       code === "RUN_REVISION_CONFLICT" ? currentRevision : undefined,
     );
   }
@@ -716,7 +845,13 @@ async function controlInner(raw: unknown): Promise<AgentControlResultV1> {
   const transition = transitionAgentV1(Object.freeze({
     record,
     command: decodedCommand.value,
-    facts: domainFacts(record, envelope.command, fingerprint, clock.wallTimeMs),
+    facts: domainFacts(
+      record,
+      envelope.command,
+      fingerprint,
+      clock.wallTimeMs,
+      envelope.retryFacts,
+    ),
   }));
   if (transition.status !== "ok") {
     mapDomainCode(
