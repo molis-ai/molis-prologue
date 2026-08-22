@@ -43,6 +43,8 @@ ACT-004-SWAP Host-internal 内容写：`apply_held_text_atomically` 先 LOCK（c
 
 ACT-004-INK Host SWAP 五键 fact Domain：`validateHeldTextWriteFactV1` 只编译 `{schemaVersion, snapshotVersion, proposalRef, snapshotRef, status}`，`snapshotVersion="held-text-write-v1"`，`status` 仅 `written`。WALK 五键 / STAGE 八键对本刀非法。不是 SWAP wrap，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。
 
+ACT-004-TIE Host STAGE 八键 fact Domain：`validateStagedPatchFactV1` 只编译 STAGE 成功八键，`snapshotVersion="staged-patch-v1"`，`status` 仅 `staged`。两枚 fingerprint 不得互比。INK 五键对本刀非法。不是 STAGE wrap，不是 `004-C`。不得把 13-004 / 12-005 整页标 ready。
+
 
 
 ACT-004-GATE same-command lease 读触点：`capture_with_lease` 先 `assert_active` 再 `capture_from_path`。lease 失败则读盘=0。不是 `005-E`（有真实读）。零写。不得 atomic replace。不得把 13-004 / 12-005 整页标 ready。
