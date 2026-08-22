@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-13-017",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "operation": "assert-held-write-path",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "file",
+        "idempotencyKey": "held-path-hello",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 }
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "missing-proposal",
+      "operation": "assert-held-write-path",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "file",
+        "idempotencyKey": "held-path-missing",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:missing", "revision": 1 }
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_PROPOSAL_NOT_FOUND"
+      }
+    },
+    {
+      "id": "extra-bytes",
+      "operation": "assert-held-write-path",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "file",
+        "idempotencyKey": "held-path-extra-bytes",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "bytes": "hello"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    },
+    {
+      "id": "extra-checkpointId",
+      "operation": "assert-held-write-path",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "file",
+        "idempotencyKey": "held-path-extra-checkpointId",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "checkpointId": "cp.extra"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    },
+    {
+      "id": "extra-text",
+      "operation": "assert-held-write-path",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "file",
+        "idempotencyKey": "held-path-extra-text",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "text": "x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    },
+    {
+      "id": "extra-path",
+      "operation": "assert-held-write-path",
+      "input": {
+        "schemaVersion": 1,
+        "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+        "relativeSegments": ["hello.txt"],
+        "targetFingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease:placeholder", "revision": 1 },
+        "mode": "workspace_write",
+        "expectedCapabilityDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "file",
+        "idempotencyKey": "held-path-extra-path",
+        "proposalRef": { "kind": "patch-proposal", "id": "proposal:placeholder", "revision": 1 },
+        "path": "x"
+      },
+      "expected": {
+        "status": "error",
+        "code": "PATCH_INVALID"
+      }
+    }
+  ]
+}

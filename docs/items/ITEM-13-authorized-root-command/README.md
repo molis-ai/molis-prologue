@@ -25,6 +25,8 @@
 | 4STAGE | [WO-ITEM-13-004-STAGE](./work-orders/WO-ITEM-13-004-STAGE.md) | `ready` | `done` |
 | 4RESULT | [WO-ITEM-13-004-RESULT](./work-orders/WO-ITEM-13-004-RESULT.md) | `ready` | `done` |
 | 4PATH | [WO-ITEM-13-004-PATH](./work-orders/WO-ITEM-13-004-PATH.md) | `ready` | `done` |
+| 4PAIR | [WO-ITEM-13-004-PAIR](./work-orders/WO-ITEM-13-004-PAIR.md) | `ready` | `done` |
+| 4HELD | [WO-ITEM-13-004-HELD](./work-orders/WO-ITEM-13-004-HELD.md) | `ready` | `done` |
 | 5 | [WO-ITEM-13-005](./work-orders/WO-ITEM-13-005.md) | `incomplete` | `blocked` |
 | 5A | [WO-ITEM-13-005-A](./work-orders/WO-ITEM-13-005-A.md) | `ready` | `done` |
 | 6 | [WO-ITEM-13-006](./work-orders/WO-ITEM-13-006.md) | `incomplete` | `blocked` |
@@ -57,6 +59,10 @@ WO-ITEM-13-004-STAGE 已 `ready / done / accepted`：Host-internal `stage_propos
 WO-ITEM-13-004-RESULT 已 `ready / done / accepted`：HOLD 追加 `stored_text` + 内存注入下一份 001-K snapshot（`replace-text-v1` 新内容 IS `patch.text`）。零盘写。focused Rust 15/15，HOLD 9/9，001-K 9/9，STAGE 回归 12/12，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-014` / `CTR-ITEM-13-020`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 atomic replace。不是 `checkpointRef` ready。不得把 13-004 / 12-005 / 16-001 整页标 ready。
 
 WO-ITEM-13-004-PATH 已 `ready / done / accepted`：same-command `assert_active` 然后 Write `assert_path`（`kind=file|absent-leaf`）。零内容写。focused Rust 9/9，GATE 回归 6/6，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-015` / `CTR-ITEM-13-021`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 atomic replace。不是 `005-E`。不是 GATE 读盘。不是 GATE+STAGE+RESULT 包。不得把 13-004 / 12-005 整页标 ready。
+
+WO-ITEM-13-004-PAIR 已 `ready / done / accepted`：一次 `assert_active` 后 Write Existing `assert_path` 再 CAPTURE。零内容写。focused Rust 7/7，GATE 6/6，PATH 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-016` / `CTR-ITEM-13-022`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 atomic replace。不是 `005-E`。不得二次 `assert_active`。不得把 13-004 / 12-005 整页标 ready。
+
+WO-ITEM-13-004-HELD 已 `ready / done / accepted`：inspect HOLD `held` 然后调用 PATH。零内容写。focused Rust 6/6，HOLD 9/9，PATH 9/9，`COMMAND_NAMES.len()==42`，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-017` / `CTR-ITEM-13-023`。独立复核 ACCEPT，Blocker/P1=`0/0`。revoked 不 walk。不是 STAGE。不得把 13-004 / 12-005 整页标 ready。
 
 WO-ITEM-13-005 整页仍 `incomplete/blocked`：durable storage、claim 复验 proposal、started reconcile、12-005 lease 产品、004 Host commit 与 touch 仍开。`BLOCK-13-005-06` 登记半边已由 [`WO-ITEM-02-027`](../ITEM-02-runtime-host-storage/work-orders/WO-ITEM-02-027.md) 关闭（`file-write@1` 两 command；accepted 仍 42/13）；产品半边仍开。不得把本页或 13-004 / 12-005 / 10-003 标 ready。
 
