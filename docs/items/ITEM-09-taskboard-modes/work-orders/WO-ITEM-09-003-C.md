@@ -11,7 +11,7 @@
 | 优先级 / Milestone | `P0` / `M4` |
 | 覆盖 | Domain `validatePlanIngestRunV1`。**不覆盖** turnRef / planHash digest / budget / Policy / persist / wrapping 002-A leftover-pin nodes / leftover 钉 failurePolicy / leftover 钉 idempotencyKey / 003 整页 |
 | 已完成前置 | `WO-ITEM-09-003-B` `done/accepted`。本刀必须调用 003-B。不得把 `runRef` 喂给 003-B。**禁止**调用 002-A / 003-A / 001-A / 001-D / kernel `validateExactRef` |
-| 直接后继 | leftover turnRef / planResourceRef / planHash digest / budget / Policy / persist 仍开。003 整页仍 blocked。不得把 003 / 002 / 001 / 20-001 / 31-001 标 ready |
+| 直接后继 | leftover ingest 003-C+turnRef 信封已由 [`WO-ITEM-09-003-D`](./WO-ITEM-09-003-D.md) 领取。extra `turnRef` 仍为本刀 extra。leftover planResourceRef / planHash digest / budget / Policy / persist 仍开。003 整页仍 blocked。不得把 003 / 002 / 001 / 20-001 / 31-001 标 ready |
 | 迁移分类 | `适配复用` 003-B + ExactRef leftover（002-A `runRef` 纪律 / 16-JOIN wrapping COVER leftover-pin parentCheckpointRef）；vendor copy=`0` |
 
 ## 0. Blockers

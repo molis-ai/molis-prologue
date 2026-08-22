@@ -95,7 +95,7 @@ type BoardCommand = {
 );
 interface IngestPlanCommand {
   runRef: ExactRef<"agent-run">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-run"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest runRef 信封 P0 Domain validatePlanIngestRunV1：闭集恰好 003-B 两键 + runRef。必须抽出 003-B 两键调用 validatePlanGraphDraftsV1，不得把 runRef 喂给 003-B。禁止独立 { runRef }。禁止抽出 002-A。禁止 wrapping 002-A leftover-pin nodes。禁止 dual-required。缺 runRef 不得退回 003-B。turnRef extra
-  turnRef: ExactRef<"agent-turn">;
+  turnRef: ExactRef<"agent-turn">; // leftover 钉闭集 { kind, id, revision }；kind==="agent-turn"；id UTF-8 1..256 且 ^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$；revision 1..2147483647 非 -0；ingest turnRef 信封 P0 Domain validatePlanIngestTurnV1：闭集恰好 003-C 三键 + turnRef。必须抽出 003-C 三键调用 validatePlanIngestRunV1，不得把 turnRef 喂给 003-C。禁止独立 { turnRef }。禁止抽出 003-B。禁止 wrapping 003-B leftover-pin turnRef。禁止 dual-required。缺 turnRef 不得退回 003-C。planResourceRef extra
   boardRef?: ExactRef<"task-board">;
   expectedBoardRevision?: number;
   nodes: readonly TaskNodeDraft[];
@@ -400,6 +400,16 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-032`。003-A / 002-B 回归。后继 ingest runRef。不要冻 003 整页。
 - **版本：** `1`。Policy / persist / 标 003 ready 为 breaking。
 
+## CTR-ITEM-09-035 Plan ingest turnRef domain（003-D）
+
+`WO-ITEM-09-003-D` 冻结 `validatePlanIngestTurnV1`：闭集 003-C 三键 + `turnRef`。必须抽出 003-C 三键。`turnRef` leftover 钉 ExactRef `"agent-turn"`。不解 planResourceRef / planHash / budget / Policy / persist。不发明 `PLAN_INGEST_INVALID`。
+
+- **Surface：** `packages/sdk/src/taskboard/domain/plan-ingest-turn.ts#validatePlanIngestTurnV1`。无 public export。
+- **输入 / 输出：** closed `{ nodes, dependencies, runRef, turnRef }` → frozen 003-C 成功值 + `turnRef`。
+- **稳定错误：** `PLAN_INVALID` 及 003-C 原样码。
+- **Mock / 消费方：** focused `FX-ITEM-09-034`。003-C 回归。不要冻 003 整页。
+- **版本：** `1`。planResourceRef / planHash / budget / Policy / persist / wrapping 003-B leftover-pin turnRef / 标 003 ready 为 breaking。
+
 ## CTR-ITEM-09-034 Plan ingest runRef domain（003-C）
 
 `WO-ITEM-09-003-C` 冻结 `validatePlanIngestRunV1`：闭集 003-B 两键 + `runRef`。必须抽出 003-B 两键。`runRef` leftover 钉 ExactRef `"agent-run"`。不解 turnRef / planHash / budget / Policy / persist。不发明 `PLAN_INGEST_INVALID`。
@@ -448,6 +458,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-032 | Goal persist-intent get（011-G） | store + owner + exact boardRef → persistIntent | `GOAL_INVALID`、`BOARD_NOT_FOUND` | focused `FX-ITEM-09-031`；后继 journal | get `1` |
 | CTR-ITEM-09-033 | plan graph drafts domain（003-B） | closed `{ nodes, dependencies }` → frozen draft 图 | `PLAN_TOO_LARGE`、`PLAN_INVALID`、`DEPENDENCY_INVALID`、`BOARD_CYCLE` | focused `FX-ITEM-09-032`；后继 ingest runRef | drafts `1` |
 | CTR-ITEM-09-034 | plan ingest runRef domain（003-C） | closed `{ nodes, dependencies, runRef }` → frozen 图 + runRef | `PLAN_INVALID` 及 003-B 原样码 | focused `FX-ITEM-09-033`；后继 turnRef | ingest-run `1` |
+| CTR-ITEM-09-035 | plan ingest turnRef domain（003-D） | closed `{ nodes, dependencies, runRef, turnRef }` → frozen 图 + runRef + turnRef | `PLAN_INVALID` 及 003-C 原样码 | focused `FX-ITEM-09-034`；后继 planResourceRef | ingest-turn `1` |
 
 ## 3. DAG and failure algorithm
 
