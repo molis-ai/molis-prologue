@@ -90,7 +90,6 @@ struct ProposalRow {
     ref_id: String,
     authority: PatchProposalAuthority,
     binding: ProposalBinding,
-    #[allow(dead_code)]
     text: String,
     status: LiveStatus,
 }
@@ -271,6 +270,28 @@ impl PatchProposalState {
             return Err(PatchProposalFault::new("PATCH_ASSERT_MISMATCH"));
         }
         Ok(assert_fact(&row.ref_id))
+    }
+
+    pub(crate) fn stored_text(
+        &self,
+        authority: &PatchProposalAuthority,
+        proposal_id: &str,
+    ) -> Result<String, PatchProposalFault> {
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| PatchProposalFault::new("PATCH_UNAVAILABLE"))?;
+        let row = inner
+            .rows
+            .get(proposal_id)
+            .ok_or(PatchProposalFault::new("PATCH_PROPOSAL_NOT_FOUND"))?;
+        if row.authority != *authority {
+            return Err(PatchProposalFault::new("PATCH_AUTHORITY_INVALID"));
+        }
+        if row.status == LiveStatus::Revoked {
+            return Err(PatchProposalFault::new("PATCH_PROPOSAL_REVOKED"));
+        }
+        Ok(row.text.clone())
     }
 }
 

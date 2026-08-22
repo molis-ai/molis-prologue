@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-13` / `ACT-ITEM-13-004` 切片 `13-004-RESULT` / `CTR-ITEM-13-020` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | final review：`ACCEPT`；Blocker/P1/P2=`0/0/0`；focused Rust 15/15；HOLD 9/9；001-K 9/9；STAGE 回归 12/12；`COMMAND_NAMES.len()==42`；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | HOLD 追加 `stored_text` + `materialize_result_snapshot` 注入 001-K。**不覆盖** atomic replace、`FilePort.commitPatch`、STAGE 表、`004-C`、`005-E`、004 整页 |
 | 已完成前置 | `004-HOLD` / `16-001-K` `done`。**不**等 STAGE 产品、12-005 整页、写触点、24 写闸、10 Grant |
@@ -130,12 +131,14 @@ cargo test --manifest-path crates/prologue-host-tauri/Cargo.toml --test item_13_
 node scripts/check-architecture.mjs --verify-only
 ```
 
+**执行结果：** focused Rust 15/15；`item_13_patch_proposal` 9/9；`item_16_checkpoint_snapshot` 9/9；`item_13_staged_patch` 12/12；`COMMAND_NAMES.len()==42`；`lib.rs` 不含 `patch_result_snapshot` / `stored_text`；`ARCHITECTURE_VALID`。独立复核 ACCEPT，Blocker/P1/P2=`0/0/0`。
+
 ### Definition of Done
 
-- [ ] `stored_text` 追加且 HOLD 四函数体不变；同一函数 CAS 后注入 001-K；零盘写
-- [ ] 不是 atomic replace / `004-C` / `005-E`；不改 42/13
-- [ ] 13-004 / 12-005 / 16-001 整页仍 blocked
-- [ ] review Blocker/P1=0
+- [x] `stored_text` 追加且 HOLD 四函数体不变；同一函数 CAS 后注入 001-K；零盘写
+- [x] 不是 atomic replace / `004-C` / `005-E`；不改 42/13
+- [x] 13-004 / 12-005 / 16-001 整页仍 blocked
+- [x] review Blocker/P1=0
 
 ## 8–9
 
