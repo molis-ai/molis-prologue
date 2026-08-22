@@ -348,6 +348,16 @@ P0 `supported` 只包括 authorized root 内、单文件逻辑大小不超过 16
 - **Mock / 消费方：** focused `FX-ITEM-16-033`。不要冻 16-001 / 13-004。
 - **版本：** `1`。CAPTURE wrap / SHOT wrap / leftover 钉 `state` / 16-003 / 标 001 ready 为 breaking。
 
+### CTR-ITEM-16-039 Host 001-K apply 输入七键 Domain（001-PACK）
+
+`WO-ITEM-16-001-PACK` 已验收 Domain `validateCheckpointApplyInputV1`：闭集七键 001-K apply 输入信封。不是 001-K wrap。不是 DRAW wrap。不是 leftover 钉 `state`。不要冻 16-001 整页。13-004 不得把本刀当 `checkpointRef` ready。
+
+- **Surface：** `packages/sdk/src/checkpoint/domain/apply-input.ts#validateCheckpointApplyInputV1`。无 public export。
+- **输入 / 输出：** closed `{schemaVersion, checkpointId, rootRef, pathRef, bytesHash, logicalSize, idempotencyKey}` → frozen 同七键或 `CHECKPOINT_INPUT_INVALID`。`logicalSize` 为 `0..16777216`。`rootRef`/`pathRef` 为 owner_part + revision `1..2147483647`。
+- **稳定错误：** `CHECKPOINT_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-16-034`。不要冻 16-001 / 13-004。
+- **版本：** `1`。001-K wrap / DRAW wrap / leftover 钉 `state` / 16-003 / 标 001 ready 为 breaking。
+
 ## 完整 public / port signatures
 
 ```ts

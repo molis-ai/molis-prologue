@@ -42,6 +42,7 @@
 | 1SHOT | [WO-ITEM-16-001-SHOT](./work-orders/WO-ITEM-16-001-SHOT.md) | `ready` | `done` |
 | 1FACT | [WO-ITEM-16-001-FACT](./work-orders/WO-ITEM-16-001-FACT.md) | `ready` | `done` |
 | 1DRAW | [WO-ITEM-16-001-DRAW](./work-orders/WO-ITEM-16-001-DRAW.md) | `ready` | `done` |
+| 1PACK | [WO-ITEM-16-001-PACK](./work-orders/WO-ITEM-16-001-PACK.md) | `ready` | `done` |
 | 2 | [WO-ITEM-16-002](./work-orders/WO-ITEM-16-002.md) | `incomplete` | `blocked` |
 | 3 | [WO-ITEM-16-003](./work-orders/WO-ITEM-16-003.md) | `incomplete` | `blocked` |
 | 4 | [WO-ITEM-16-004](./work-orders/WO-ITEM-16-004.md) | `incomplete` | `blocked` |
@@ -109,3 +110,5 @@
 `WO-ITEM-16-001-FACT` 已 `ready / done / accepted`：Domain `validateCheckpointReadyFactV1`，闭集四键 001-K `assert_ready` 信封，`status` 仅 `ready`。focused 16/16，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-032` / `CTR-ITEM-16-037`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 SHOT wrap，不是 CAPTURE。不得把 16-001 / 13-004 整页标 ready。
 
 `WO-ITEM-16-001-DRAW` 已 `ready / done / accepted`：Domain `validateCheckpointCaptureInputV1`，闭集七键 CAPTURE 输入信封。focused 16/16，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-033` / `CTR-ITEM-16-038`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 CAPTURE wrap，不是 SHOT wrap，不是 leftover 钉 `state`，不是 16-003。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。
+
+`WO-ITEM-16-001-PACK` 已 `ready / done / accepted`：Domain `validateCheckpointApplyInputV1`，闭集七键 001-K apply 输入信封。focused 16/16，`ARCHITECTURE_VALID`。fixture `FX-ITEM-16-034` / `CTR-ITEM-16-039`。独立复核 ACCEPT，Blocker/P1=`0/0`。不是 001-K wrap，不是 DRAW wrap，不是 leftover 钉 `state`，不是 16-003。不得把 16-001 / 13-004 整页标 ready。不是 `checkpointRef` ready。

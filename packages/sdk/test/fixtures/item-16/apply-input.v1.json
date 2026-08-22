@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-16-034",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "legal-min",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 0,
+        "idempotencyKey": "apply-1"
+      },
+      "expected": {
+        "status": "ok",
+        "checkpointId": "cp.hello",
+        "rootId": "root-1",
+        "pathId": "path.hello",
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 0,
+        "idempotencyKey": "apply-1"
+      }
+    },
+    {
+      "id": "missing-idempotency-key",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 0
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "extra-relative-segments",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 0,
+        "idempotencyKey": "apply-1",
+        "relativeSegments": ["a"]
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "draw-seven-keys",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["a"],
+        "targetFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "idempotencyKey": "capture-1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "shot-nine-keys",
+      "input": {
+        "schemaVersion": 1,
+        "snapshotVersion": "checkpoint-snapshot-v1",
+        "ref": { "kind": "checkpoint-snapshot", "id": "snapshot:abc1", "revision": 1 },
+        "checkpointId": "ckpt.1",
+        "rootRef": { "kind": "authorized-root", "id": "root.1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.1", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 1,
+        "status": "ready"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "fact-four-keys",
+      "input": {
+        "schemaVersion": 1,
+        "snapshotVersion": "checkpoint-snapshot-v1",
+        "ref": { "kind": "checkpoint-snapshot", "id": "snapshot:abc1", "revision": 1 },
+        "status": "ready"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "gate-ten-keys",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "relativeSegments": ["a"],
+        "targetFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "idempotencyKey": "capture-1",
+        "leaseRef": { "kind": "sandbox-lease", "id": "lease-1", "revision": 1 },
+        "mode": "write",
+        "expectedCapabilityDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "logical-size-negative-zero",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": -0,
+        "idempotencyKey": "apply-1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "schema-version-string",
+      "input": {
+        "schemaVersion": "1",
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 1 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 0,
+        "idempotencyKey": "apply-1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    },
+    {
+      "id": "root-revision-zero",
+      "input": {
+        "schemaVersion": 1,
+        "checkpointId": "cp.hello",
+        "rootRef": { "kind": "authorized-root", "id": "root-1", "revision": 0 },
+        "pathRef": { "kind": "opaque-path", "id": "path.hello", "revision": 1 },
+        "bytesHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logicalSize": 0,
+        "idempotencyKey": "apply-1"
+      },
+      "expected": { "status": "error", "code": "CHECKPOINT_INPUT_INVALID" }
+    }
+  ]
+}
