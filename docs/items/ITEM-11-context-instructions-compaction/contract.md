@@ -155,6 +155,7 @@ interface ContextSwitchReceipt {
 
 | code | category | retryable | recovery |
 |---|---|---:|---|
+| `CONTEXT_PACK_INPUT_INVALID` | validation | false | none |
 | `CONTEXT_SOURCE_DENIED` | policy | false | none |
 | `CONTEXT_SOURCE_STALE` | conflict | true | resume |
 | `CONTEXT_BUDGET_INVALID` | validation | false | none |
@@ -282,3 +283,44 @@ Mock 使用同一 production Port contract 和 frozen tokenizer fixture；消费
 - **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`、`TOKEN_COUNT_OVERFLOW`。不发 `TOKENIZER_UNAVAILABLE`、`TOKENIZER_FINGERPRINT_MISMATCH`。
 - **Mock / 消费方：** focused `FX-ITEM-11-012`。001-C 回归。后继 Port。不要冻 001 / 009 整页。
 - **版本：** `1`。Port / persist / 标 001 ready 为 breaking。
+
+## CTR-ITEM-11-018 Prepared ContextPack builder core（001-E）
+
+本 Contract 只拥有 pre-authorized / pre-counted metadata 的确定性组装，不产生最终 `ContextPackSnapshot`，不证明 owner/Policy/revision freshness，不读正文、不调 Port、不 persist。
+
+```ts
+interface PreparedContextPackCandidateV1 {
+  sourceRef: ExactRef<"context-source">;
+  resourceRef: ExactRef<"result-resource">;
+  tier: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  required: boolean;
+  priority: number;
+  provenanceKind: "explicit-resource" | "authorized-root" | "memory" | "transcript" | "rule";
+  provenanceCode: string;
+  classification: "system" | "private" | "untrusted" | "public";
+  tokenCount: TokenCountResult;
+}
+interface PreparedContextPackEntryV1 extends PreparedContextPackCandidateV1 {
+  ref: ExactRef<"context-entry">;
+}
+interface PreparedContextPackV1 {
+  schemaVersion: 1;
+  entries: readonly PreparedContextPackEntryV1[];
+  omitted: readonly { tier: 1 | 2 | 3 | 4 | 5 | 6 | 7; reasonCode: "budget"; count: number; tokens: number }[];
+  totalTokens: number;
+  inputFingerprint: `sha256:${string}`;
+  preparedPackFingerprint: `sha256:${string}`;
+}
+```
+
+`buildPreparedContextPackV1` 输入闭集为 `{schemaVersion:1,candidates,budget}`。Candidates 是 dense `Array.prototype` 数组、长度 `0..512`；每项、budget、nested refs/tokenCount 均为 exact own enumerable data-property closed graph。`provenanceCode` 为 UTF-8 `1..256` bytes，无 NUL/unpaired surrogate。ExactRef 复用 accepted validator；classification/provenance/tokenCount 必须真实调用 CTR-015/016/017，packing 必须调用一次 CTR-013。重复 candidate / derived entry ref fail closed。
+
+确定性 encoding 使用 `frame(x)=uint32-be(byteLength(x))||x`；整数为无前导零十进制 UTF-8，boolean 为 `true|false`，ref 为 accepted `canonicalExactRefBytes`。每条 candidate 的固定字段序列为 `sourceRef,resourceRef,tier,required,priority,provenanceKind,provenanceCode,classification,tokens,quality,tokenizerFingerprint`，preimage tag=`prologue-context-pack-prepared-entry-v1\0`；其 sha256 hex 派生 `{kind:"context-entry",id:"entry:"+hex,revision:1}`。
+
+`inputFingerprint` tag=`prologue-context-pack-prepared-input-v1\0`，依次绑定 budget 与按 derived entry id 升序的 candidate bytes；因此仅输入排列变化不改变结果。`preparedPackFingerprint` tag=`prologue-context-pack-prepared-output-v1\0`，依次绑定 input fingerprint、按 accepted reducer 顺序的 entry exact refs、按 reducer 顺序的 omission 四元组和 totalTokens。完整 byte formula 与控制顺序由 `WO-ITEM-11-001-E` 冻结。此处不派生 final `context-pack` ref 或最终 `packFingerprint`。
+
+- **Surface：** `packages/sdk/src/agent/application/context-pack-builder.ts#buildPreparedContextPackV1`；internal only。
+- **输入 / 输出：** closed candidates + budget → detached frozen ordered `PreparedContextPackV1`；输入数组重排 exact-equal。
+- **稳定错误：** `CONTEXT_PACK_INPUT_INVALID`、`CONTEXT_BUDGET_INVALID`、`CONTEXT_REQUIRED_ENTRY_TOO_LARGE`、`TOKEN_COUNT_OVERFLOW`。
+- **Mock / 消费方：** `FX-ITEM-11-013`；future source/tokenizer orchestration 与 final builder；Mock 不获得 Host/Policy 证明。
+- **版本：** schema/cap/canonical preimage/entry identity/reducer mapping=`1`；改变需新版本或 contract review。

@@ -10,6 +10,8 @@
 
 `WO-ITEM-11-001-D` 只证明 TokenCountResult 三键。负数 / 溢出发 `TOKEN_COUNT_OVERFLOW`。未知 quality / extra-key 发 `CONTEXT_PACK_INPUT_INVALID`。不调 Port。不得把 001 / 009 整页标 ready。fixture `FX-ITEM-11-012`。
 
+`WO-ITEM-11-001-E` 冻结 prepared builder core：只消费 pre-authorized/pre-counted metadata，调用 accepted 001-A/B/C/D，输出确定性 prepared entries/omissions/fingerprints。它不读 source/path/body、不调 TokenizerPort、不写 Session，不把 structural ExactRef 当授权，也不把 prepared fingerprint 冒充最终 `packFingerprint`。
+
 | BEH-ITEM-11-001 | valid refs/revision/budget构建pack | entries按冻结tiers/order；fingerprint确定；optional omissions安全有界；正文resource-only |
 | BEH-ITEM-11-002 | invalid rule、越root glob、stale/unauthorized ref、manual未请求 | fail closed且unauthorized content read=0；manual不注入；Policy hard deny不受影响 |
 | BEH-ITEM-11-003 | discovery/summarizer timeout/cancel | 停止后续read/model；pack/compaction commit=0；旧Session可用；已发生model usage保留receipt |
@@ -23,6 +25,7 @@
 | BEH-ITEM-11-011 | Agent recipe 组装、Plugin/material/rule overlay 或 compaction | 输出 pack 恒有唯一 `system-tooling` atom exact ref/fingerprint；overlay 试图删除/替换时整体 fail closed |
 | BEH-ITEM-11-012 | Tool module 未装配、Run 中 registry 变更或 prompt 预算紧张 | atom 只投影 frozen Tool snapshot 与 unavailable facts；新 Tool 不进入当前 Run；atom 不被 compaction/预算裁剪 |
 | BEH-ITEM-11-013 | Tokenizer exact/estimated/unavailable | 同一 model resolution、messages 与 Tool definitions 由 Runtime/Mock 计数；adapter 漂移、溢出或 unavailable | exact/estimated 值与 tokenizer fingerprint 进入 pack receipt；estimated 不冒充 reported usage；漂移/异常时 pack/provider dispatch=0；同 input fingerprint 重放返回同 count |
+| BEH-ITEM-11-014 | prepared candidates 有效、重排、重复、超界或 nested invalid | descriptor-safe 校验 refs/classification/provenance/count，派生 entry refs，调用 accepted reducer，再计算 prepared fingerprints | 相同集合重排 exact-equal；invalid/duplicate/513/required overflow 返回稳定错误且 partial/Port/read/write=0；返回值 detached deep-frozen |
 
 ## Required-over-budget rule
 

@@ -10,6 +10,8 @@
 
 Nexus capability disposition：`NXC-007 context-instructions-compaction = reshape`；保留 ContextPack/source exact refs/rule precedence/compaction，排除 workspace UI、产品 prompt/source wording、Shell composition 与产品 DTO。
 
+当前 JIT 复杂度结论：必须先把 accepted reduce/classification/provenance/token-count validators 接成一个无 I/O 的 prepared builder core；source discovery、Tokenizer、rule/ignore/system-tooling producer、Session CAS、public/composition 延后到各自 foreign Contract 闭合后；删除本阶段的 Store、Clock、第二 ledger/packing reducer与 provisional public API。对应 `WO-ITEM-11-001-E` 为 `ready/ready`，父 ACT-001 仍 incomplete。
+
 ## 2. 冻结前置
 
 | 前置 | Version | 使用 |
@@ -24,7 +26,7 @@ Nexus capability disposition：`NXC-007 context-instructions-compaction = reshap
 
 | Action | 精确输入 | 唯一输出 / 完成条件 | 前置 CTR | BEH |
 |---|---|---|---|---|
-| ACT-ITEM-11-001 | ContextEntry/provenance/classification/budget schema | pack reducer + receipt；required-entry overflow确定失败 | CTR-ITEM-04-002；CTR-ITEM-08-005 | BEH-ITEM-11-001、BEH-ITEM-11-003、BEH-ITEM-11-004、BEH-ITEM-11-007 |
+| ACT-ITEM-11-001 | ContextEntry/provenance/classification/budget schema | accepted reducer/validators + prepared builder core；final snapshot/receipt后置；required-entry overflow确定失败 | prepared core无foreign hard prerequisite；final writer再消费CTR-ITEM-04-002、CTR-ITEM-08-005 | BEH-ITEM-11-001、BEH-ITEM-11-003、BEH-ITEM-11-004、BEH-ITEM-11-007、BEH-ITEM-11-014 |
 | ACT-ITEM-11-002 | nested instruction/rule source snapshots、target opaque paths | instruction/rule resolver；完整precedence与same-level conflict | CTR-ITEM-13-002；CTR-ITEM-13-003 | BEH-ITEM-11-002、BEH-ITEM-11-006、BEH-ITEM-11-008 |
 | ACT-ITEM-11-003 | configured/project ignore snapshots、target opaque path | ignore matcher；source/depth/last-match算法冻结 | CTR-ITEM-13-002；CTR-ITEM-13-003 | BEH-ITEM-11-002、BEH-ITEM-11-008 |
 | ACT-ITEM-11-004 | Session revision、cut cursor、budget、summarizer、optional hook port | compaction service；old-or-new atomic snapshot、required refs preserved | CTR-ITEM-03-004；CTR-ITEM-04-004；CTR-ITEM-08-005 | BEH-ITEM-11-003～BEH-ITEM-11-007 |
@@ -63,12 +65,13 @@ Deny：Host files/root implementation、ITEM-03 provider adapter、ITEM-04 journ
 | FX-ITEM-11-005 | `packages/sdk/test/fixtures/item-11/portability.v1.json` | P1 roundtrip/integrity/owner remap；secret/path/reasoning matches=0 |
 | FX-ITEM-11-006 | `packages/sdk/test/fixtures/item-11/system-tooling-atom.v1.json` | enabled/unavailable Tool、mode、Pending/Effect、overlay remove、compaction 的 exact atom/fingerprint 与 fail-closed oracle |
 | FX-ITEM-11-007 | `packages/sdk/test/fixtures/item-11/tokenizer-count.v1.json` | exact/estimated model counters、messages+Tool schema、overflow/unavailable/fingerprint drift；Runtime/Mock exact oracle |
+| FX-ITEM-11-013 | `packages/sdk/test/fixtures/item-11/context-pack-builder.v1.json` | prepared builder golden、input reorder、derived entry refs/fingerprints、invalid/overflow/boundary；无 I/O/persist |
 
 本地synthetic fixtures，无真实repo/secret；tree fixture许可`generated/CC0`，schema `item-11-fixture/1`。
 
 ## 6. Exact validation
 
-`cwd=/Users/yijunwang/code/prologue`，expected exit `[0]`。
+`cwd=当前 Prologue 仓库根目录`，expected exit `[0]`。以下是对应完整 Action 的里程碑门；单份 JIT WO 只运行自己列出的 focused/regression/typecheck/architecture/diff 命令。
 
 | ID | argv | Timeout | Proves | Evidence |
 |---|---|---:|---|---|
@@ -84,7 +87,7 @@ Deny：Host files/root implementation、ITEM-03 provider adapter、ITEM-04 journ
 - Required safety/HITL/Effect/Task ref超预算时整个build/compact失败；不得裁掉required entry换成功。
 - Import原子失败不产生Session；export本身不改变Session。Root/model switch只写receipt，不创建grant。
 - 需改变precedence、ignore semantics、required facts、pack idempotency、redaction或P0/P1边界时`contract_review`。
-- Handoff：Action diff、3 validation receipts、5 fixture digests、pack/precedence/ignore golden、crash external-call counters、API Report与ITEM-09/15/17 consumer symbols；未决项为空。
+- Handoff：相关 Action diff、focused/related gate 实际结果、pack/precedence/ignore golden、crash external-call counters、API Report 与真实 consumer symbol；不生成独立 receipt/digest/evidence 目录，未运行与未决项如实列出。
 
 ## 8. 退出门
 
