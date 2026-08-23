@@ -26,6 +26,14 @@
 - **不得新建 `010-H`。** 字母 H 跳过仍生效。
 - **不得占用** `FX-ITEM-03-022`。不得把 12-005 / 04-011 / 14-007 整页标 ready。
 
+### 2026-08-23 leftover 核对（14-002 freeze 之后；不冻）
+
+`WO-ITEM-14-002` leftover `FrozenModelToolBundleV1` 已 `ready/done`：ITEM-14+06 freeze **producer** 半边已关。本页仍只投影。本轮再核：
+
+- **不能冻本页 ready。** wrapping `freezeModelToolBundleV1` 作 ModelCall preflight 过薄（14 已交付 bundle；本页再包一层不解 sink / 三态 / `markDispatched`）。wrapping `ResultResourceApi.create` 过薄（04-007 已交付；`BLOCK-03-010-08` 已关「不发明 incremental writer」）。再调 03-012 execute 过薄，05-008 leftover 已做。
+- **`BLOCK-03-010-05` producer 已关；consume/投影与 `07` sink 仍开。** typed `T` 仍归 ACT-011。
+- **不得新建 `010-H` / `010-L`。** 不得占用 `FX-ITEM-03-022`。不得把 03-010 / 03-011 / 04-011 / 12-005 整页标 ready。
+
 ### 0.1 已关闭（本页不再当作开工缺口）
 
 | ID | 原 gap | 裁决 | 本页消费的 accepted 事实 |
