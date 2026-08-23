@@ -36,7 +36,7 @@
 | 12C | [WO-ITEM-03-009-C](./work-orders/WO-ITEM-03-009-C.md) | `ready` | `done` |
 | 13 | [WO-ITEM-03-009](./work-orders/WO-ITEM-03-009.md) | `ready` | `done` |
 | 13D | [WO-ITEM-03-009-D](./work-orders/WO-ITEM-03-009-D.md) | `ready` | `done` |
-| 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `ready` | `done` |
+| 14 | [WO-ITEM-03-010](./work-orders/WO-ITEM-03-010.md) | `ready` | `ready` |
 | 14A | [WO-ITEM-03-010-A](./work-orders/WO-ITEM-03-010-A.md) | `ready` | `done` |
 | 14B | [WO-ITEM-03-010-B](./work-orders/WO-ITEM-03-010-B.md) | `ready` | `done` |
 | 14C | [WO-ITEM-03-010-C](./work-orders/WO-ITEM-03-010-C.md) | `ready` | `done` |
@@ -130,7 +130,9 @@
 
 `WO-ITEM-03-010` leftover consume 已 `ready / done`：`projectFrozenModelToolsForCallV1`。fixture `FX-ITEM-03-054` / `CTR-ITEM-03-062`。
 
-`WO-ITEM-03-010` leftover remaining unique 现为 `ready / done`：`createModelCallV1` duck-type `prepare(kind=model_call)` → `markDispatched` → 一次 Host `execute`。focused 10/10，consume 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。sink / typed `T` / 12-005 仍 out of scope。禁止 `010-H` / `010-L`。fixture `FX-ITEM-03-055` / `CTR-ITEM-03-063`。不得占用 `FX-ITEM-03-022`。不得把 12-005 / 04-011 / 05-007 / 03-011 整页标 ready。这不是 Function 008 execute。
+`WO-ITEM-03-010` leftover dispatch 已 `ready / done`：`createModelCallV1` prepare→markDispatched→execute。fixture `FX-ITEM-03-055` / `CTR-ITEM-03-063`。
+
+`WO-ITEM-03-010` leftover remaining unique 现为 `ready / ready`：dispatched 后一次 `resources.create` + `settleAttempt`。typed `T` / incremental writer / 12-005 仍 out of scope。禁止 `010-H` / `010-L`。fixture `FX-ITEM-03-056` / `CTR-ITEM-03-064`。不得占用 `FX-ITEM-03-022`。不得把 12-005 / 04-011 / 05-007 / 03-011 整页标 ready。这不是 typed output。
 
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 

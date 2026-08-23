@@ -46,7 +46,9 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-010` leftover consume 已证明：`projectFrozenModelToolsForCallV1` duck-type 已冻 bundle；schema/ref mismatch 发 `MODEL_TOOL_DEFINITION_STALE` 且 freeze/execute=0。
 
-`WO-ITEM-03-010` leftover remaining unique 证明：`createModelCallV1` 先 `prepare(kind=model_call)` 再 `markDispatched` 才 `execute`；非 applied 时 execute=0；extra `origin`/`fetch`/`sink` 使 prepare/execute=0。ResultResource sink / typed `T` 仍 out of scope。
+`WO-ITEM-03-010` leftover dispatch 已证明：`createModelCallV1` 先 `prepare(kind=model_call)` 再 `markDispatched` 才 `execute`；非 applied 时 execute=0。
+
+`WO-ITEM-03-010` leftover remaining unique 证明：`open.status=dispatched` 时 `resources.create` 恰好一次再 `settleAttempt` completed；`unknown` 时 create=0 且 `markAttemptUnknown`；`known_not_dispatched` 时 create=0。typed `T` / incremental writer 仍 out of scope。
 
 `WO-ITEM-03-010-B` 已验收 Domain reasoning `effort`：`minimal|low|medium|high|xhigh`。未知字面为 `MODEL_INPUT_INVALID`。adapter 求交 / `MODEL_OPTION_UNSUPPORTED` 仍归 010-A。
 

@@ -1,13 +1,12 @@
 # WO-ITEM-03-010 技术任务书
 
-> 本页是 ACT-ITEM-03-010 **父页**剩余 `call-model.ts` **prepare → markDispatched → execute** 的唯一开工入口。**不得**新建 `010-H` / `010-L`。实现者只读本页 §0.7、CTR-ITEM-03-063、已验收 OperationCommandPort `prepare`/`prepareAttempt`/`markDispatched`、03-012 `ModelNetworkHostPort.execute`。不得把 12-005 / 04-011 / 03-011 / 05-007 整页标 ready。不得发明 ResultResource sink / typed `T`。不得占用 `FX-ITEM-03-022`。第 4～8 节仍是整页目标；sink / usage **本 leftover 不得领取**。
+> 本页是 ACT-ITEM-03-010 **父页**剩余 **dispatched 后一次 ResultResource create + settleAttempt** 的唯一开工入口。**不得**新建 `010-H` / `010-L`。实现者只读本页 §0.7、CTR-ITEM-03-064、已验收 leftover dispatch、04-007 `ResultResourceApi.create`、OperationCommandPort `settleAttempt`/`markAttemptUnknown`。不得把 12-005 / 04-011 / 03-011 / 05-007 整页标 ready。不得发明 incremental writer / typed `T`。不得占用 `FX-ITEM-03-022`。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-010` |
 | 设计状态 | `ready` |
-| 执行状态 | `done` |
-| 验收结论 | leftover `createModelCallV1` prepare→markDispatched→execute；focused 10/10；consume 12/12；isolated tsc 0；ARCHITECTURE_VALID；无 sink；无 `010-H`/`010-L` |
+| 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.20` / Behavior `1.0.0-rc.18` / call-options schema `1` / model-call schema `1` |
 | 迁移分类 | Adeptify call loop=`借鉴`；ITEM-04 prepare/prepareAttempt/markDispatched/settle=`适配复用`；options/preimage/reducer=`全新实现`。不复制 Adeptify 源码，不发明 `beginAttempt`/`recordGuardDigest` |
@@ -15,7 +14,7 @@
 
 ## 0. 当前裁决与精确 blockers
 
-`ResolvedModelInputV1` 与 leftover consume 已关。**本 leftover 领取 ModelCall Application：`prepare(kind=model_call)` → `markDispatched` → 一次 Host `execute`。** wrapping 05-008 Function execute **过薄**（008 不 `prepare` 新 `model_call`）。`07` sink / typed `T` / 12-005 **诚实 out of scope**。不得把整页标为已完成 ModelCall。
+`ResolvedModelInputV1`、leftover consume 与 leftover dispatch 已关。**本 leftover 领取 dispatched 后一次 `resources.create` + `settleAttempt`。** wrapping `ResultResourceApi.create` 当 typed `T` **过薄**。typed `T` / incremental writer / 12-005 **诚实 out of scope**。不得把整页标为已完成 ModelCall。
 
 独立切片 [`WO-ITEM-03-010-A`](./WO-ITEM-03-010-A.md) 已验收空 tools 的 Domain options 预检。独立切片 [`WO-ITEM-03-010-B`](./WO-ITEM-03-010-B.md) 已验收 reasoning `effort` 的 `minimal|low|medium|high|xhigh`。独立切片 [`WO-ITEM-03-010-C`](./WO-ITEM-03-010-C.md) 已验收 timeout 三整数界。独立切片 [`WO-ITEM-03-010-D`](./WO-ITEM-03-010-D.md) 只编译 existing-attempt intent，不调 transport。独立切片 [`WO-ITEM-03-010-E`](./WO-ITEM-03-010-E.md) 注入 adapter.prepare 且 Provider effect=0。独立切片 [`WO-ITEM-03-010-F`](./WO-ITEM-03-010-F.md) 已验收：010-E 后再 012-H，一次 prepare 交出 `request + requestBodyDigest + profileRef`，`execute` 不可达。[`WO-ITEM-05-008-SPLICE`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-SPLICE.md) 已验收。独立切片 [`WO-ITEM-03-010-G`](./WO-ITEM-03-010-G.md) 已验收：010-D 后再整把 010-F，一次 prepare 交出 `intent + request + requestBodyDigest + profileRef`，`execute` 不可达。独立切片 [`WO-ITEM-03-010-I`](./WO-ITEM-03-010-I.md) 已验收：010-G 后再外层 012-H，一次 prepare 交出 `profile` 七键。字母跳过 `010-H`。独立切片 [`WO-ITEM-03-010-J`](./WO-ITEM-03-010-J.md) 已验收：只编译 existing-attempt execute-intent 闭集。独立切片 [`WO-ITEM-03-010-K`](./WO-ITEM-03-010-K.md) 已验收：绑定 timeout 三界与 Attempt 身份。[`WO-ITEM-05-008-ADMIT`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-ADMIT.md) 已验收：008 注入 010-J。[`WO-ITEM-04-004-AP`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已验收：五键 durable。[`WO-ITEM-05-008-BOUND`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-BOUND.md) / [`WO-ITEM-05-008-READ`](../../ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008-READ.md) 已验收：008 persist + Operation-ref 核验。[`012-V`](./WO-ITEM-03-012-V.md) 已关 execute → consume+ambiguous，仍 `SEND_CLOSED`。**JS execute-intent 半边已停。012-V 不解 `05` / `07`。本轮不冻新字母切片。本页仍 `incomplete/blocked`，不得标 ready。**
 
@@ -49,40 +48,41 @@
 
 ## leftover（010 剩余 consume/投影）
 
-**已关闭：** 010-A 空 tools；14-002 leftover freeze producer；leftover consume `projectFrozenModelToolsForCallV1`。
+**已关闭：** leftover consume；leftover dispatch prepare→markDispatched→execute。
 
-**本轮已交付：** `createModelCallV1`（`packages/sdk/src/model/application/call-model.ts`）。
+**本轮领取：** dispatched 后一次 duck-type `resources.create` + `settleAttempt`。
 
 **本轮明确不另冻：**
 
-- wrapping 05-008 Function `createProductFunctionRun`（不 `prepare` `model_call`）
-- output sink / ResultResource / ACT-011 typed `T` / usage ledger
-- 12-005 per-touch / live TLS beyond scripted Port
+- wrapping `ResultResourceApi.create` 当 typed `T`（ACT-011）
+- incremental writer / journal 正文
+- usage ledger / ACT-013
+- 12-005 per-touch
 - `010-H` / `010-L` 字母页
 
 ### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
 
 ```text
-createModelCallV1({ operations, modelNetwork })
-start({ schemaVersion:1, sessionRef, operationId, attemptId, inputFingerprint, idempotencyKey, dispatchFingerprint, execute })
-→ duck-type operations.prepare({ kind:"model_call", sessionRef, operationId, inputFingerprint, idempotencyKey })
-→ disposition!==applied → execute=0
-→ duck-type operations.prepareAttempt({ operationRef, attemptId, idempotencyKey })
-→ duck-type operations.markDispatched({ operationRef, attemptRef, dispatchFingerprint, idempotencyKey })
-→ markDispatched.disposition!==applied → execute=0
-→ duck-type modelNetwork.execute(execute) 恰好一次
-→ freeze { schemaVersion, operationRef, attemptRef, open }
+createModelCallV1({ operations, modelNetwork, resources })
+start({ ..., execute, finalize, terminalFingerprint })
+→ leftover dispatch 顺序不变
+→ open.status=dispatched → resources.create(finalize) 恰好一次
+   → settleAttempt({ completed, terminalResultRef, resultResourceRefs:[ref], usageReceiptRefs:[], terminalFingerprint })
+→ open.status=unknown → markAttemptUnknown，create=0
+→ open.status=known_not_dispatched → settleAttempt failed，create=0
+→ freeze { schemaVersion, operationRef, attemptRef, open, resultRef? }
 ```
 
-factory 闭集 `{ operations, modelNetwork }`。`operations.prepare` / `prepareAttempt` / `markDispatched` 与 `modelNetwork.execute` 必须是 function。invoke 闭集上列八键。extra `origin` / `path` / `fetch` / `Date` / `authorization` / `sink` / `callback` → `MODEL_INPUT_INVALID` 且 prepare/execute=0。architecture：application 只 duck-type Port；禁止 `host/**` / `policy/**` / `function/**`。禁止 `Date.now`。禁止 `ResultResourceApi.create`。scripted Port ≠ Host 安全。
+factory 闭集 `{ operations, modelNetwork, resources }`。`resources.create` 必须是 function。`operations` 另须 `settleAttempt` / `markAttemptUnknown`。invoke 在 leftover dispatch 八键上增加 `finalize` + `terminalFingerprint`。extra `sink` / `origin` / `fetch` 仍非法。禁止 `Date.now`。禁止 import `session/application/resource-service` 实现体；只 duck-type `create`。scripted Port ≠ Host 安全。不得发明 incremental writer。
 
-**CTR-ITEM-03-063。** fixture `FX-ITEM-03-055`。不得占用 `FX-ITEM-03-022`。
+**CTR-ITEM-03-064。** fixture `FX-ITEM-03-056`。`FX-ITEM-03-055` 随 factory 增键回归。不得占用 `FX-ITEM-03-022`。
 
 允许修改：
 
 ```text
 packages/sdk/src/model/application/call-model.ts
 packages/sdk/test/fixtures/item-03/model-call-dispatch.v1.json
+packages/sdk/test/fixtures/item-03/model-call-settle.v1.json
 packages/sdk/test/item-03/model-call-dispatch.test.ts
 docs/items/ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010.md
 docs/items/ITEM-03-model-credential-usage/contract.md
@@ -91,7 +91,7 @@ docs/items/ITEM-03-model-credential-usage/README.md
 docs/items/ITEM-03-model-credential-usage/plan.md
 ```
 
-禁止改 010-A / leftover consume 产品、05-008 `run-function.ts`、Host crate、public facade。不得新建 `010-H` / `010-L`。
+禁止改 010-A / leftover consume、05-008、Host crate、public facade。不得新建 `010-H` / `010-L`。
 
 ### leftover 验收
 
@@ -104,7 +104,7 @@ node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --t
 node scripts/check-architecture.mjs --verify-only
 ```
 
-DoD：`prepare(kind=model_call)` 后才 `markDispatched`；`disposition!==applied` 时 execute=0；合法路径 execute=1 且 `open` 三态；无 sink / `ResultResourceApi.create`；无 `010-H`/`010-L`；无 `FX-ITEM-03-022`。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。
+DoD：dispatched 时 create=1 且 settle completed；unknown 时 create=0 且 markAttemptUnknown=1；known_not_dispatched 时 create=0；无 incremental writer；无 `010-H`/`010-L`；无 `FX-ITEM-03-022`。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。
 
 ### 0.1 已关闭（本页不再当作开工缺口）
 
