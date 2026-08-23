@@ -43,6 +43,7 @@ const FIXED_INPUT_PATHS = Object.freeze({
 });
 const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
+const SESSION_P0_PATH = "packages/sdk/src/session-p0.ts";
 const SOURCE_EXTENSIONS = Object.freeze([".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"]);
 const SOURCE_EXTENSION_SET = new Set(SOURCE_EXTENSIONS);
 const DEPENDENCY_FORMS = Object.freeze(["import-declaration", "export-declaration", "import-equals", "import-type", "dynamic-import", "commonjs-require"]);
@@ -329,8 +330,9 @@ function validateFixture(bytes) {
  * @param {Uint8Array} packageInfoBytes
  * @param {Uint8Array} functionP0Bytes
  * @param {Uint8Array} modelP0Bytes
+ * @param {Uint8Array} sessionP0Bytes
  */
-function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoBytes, functionP0Bytes, modelP0Bytes) {
+function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoBytes, functionP0Bytes, modelP0Bytes, sessionP0Bytes) {
   if (ts.version !== "5.9.3") fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
   let plan;
   try {
@@ -356,6 +358,12 @@ function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoByte
           path: "packages/sdk/src/model-p0.ts",
           sourceBytes: new Uint8Array(modelP0Bytes),
         },
+        {
+          specifier: "@prologue/sdk/session",
+          ownerItem: "ITEM-04",
+          path: "packages/sdk/src/session-p0.ts",
+          sourceBytes: new Uint8Array(sessionP0Bytes),
+        },
       ],
     });
   } catch {
@@ -371,6 +379,8 @@ function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoByte
     const functionSourceRef = functionEntry?.sourceRefs[0];
     const modelEntry = plan.entries.find((entry) => entry.specifier === "@prologue/sdk/model");
     const modelSourceRef = modelEntry?.sourceRefs[0];
+    const sessionEntry = plan.entries.find((entry) => entry.specifier === "@prologue/sdk/session");
+    const sessionSourceRef = sessionEntry?.sourceRefs[0];
     if (rootSourceRef === undefined || rootSourceRef.ownerItem !== "ITEM-01" ||
       rootSourceRef.path !== "packages/sdk/src/package-info.ts" || rootSourceRef.digest !== sha256(packageInfoBytes)) {
       fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
@@ -383,6 +393,11 @@ function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoByte
     if (modelSourceRef === undefined || modelSourceRef.ownerItem !== "ITEM-03" ||
       modelSourceRef.path !== "packages/sdk/src/model-p0.ts" || modelSourceRef.digest !== sha256(modelP0Bytes) ||
       modelEntry?.state !== "implemented") {
+      fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
+    }
+    if (sessionSourceRef === undefined || sessionSourceRef.ownerItem !== "ITEM-04" ||
+      sessionSourceRef.path !== "packages/sdk/src/session-p0.ts" || sessionSourceRef.digest !== sha256(sessionP0Bytes) ||
+      sessionEntry?.state !== "implemented") {
       fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
     }
     const sourceBindingSetDigest = taggedDigest("prologue-entrypoint-source-bindings-v1", [
@@ -404,6 +419,12 @@ function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoByte
         path: modelSourceRef.path,
         digest: modelSourceRef.digest,
       },
+      {
+        specifier: "@prologue/sdk/session",
+        ownerItem: sessionSourceRef.ownerItem,
+        path: sessionSourceRef.path,
+        digest: sessionSourceRef.digest,
+      },
     ]);
     if (sourceBindingSetDigest !== plan.sourceBindingSetDigest) fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
     const identityEntries = plan.entries.map((entry) => ({
@@ -422,7 +443,9 @@ function acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoByte
           ? "function-p0-types-reexport-v1"
           : entry.specifier === "@prologue/sdk/model"
             ? "model-p0-types-reexport-v1"
-            : "unavailable-empty-module-v1",
+            : entry.specifier === "@prologue/sdk/session"
+              ? "session-p0-types-reexport-v1"
+              : "unavailable-empty-module-v1",
     }));
     const identity = {
       schemaVersion: 1,
@@ -934,14 +957,15 @@ async function readFixedTruthFile(path, causeRef) {
 /** @returns {Promise<ReturnType<typeof createEntrypointPlan>>} */
 async function repositoryPlan() {
   if (ts.version !== "5.9.3") fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
-  const [manifest, packageManifest, packageInfo, functionP0, modelP0] = await Promise.all([
+  const [manifest, packageManifest, packageInfo, functionP0, modelP0, sessionP0] = await Promise.all([
     readFixedTruthFile(join(PRODUCTION_ROOT, FIXED_INPUT_PATHS.exportManifest), "export-manifest"),
     readFixedTruthFile(join(PRODUCTION_ROOT, FIXED_INPUT_PATHS.packageManifest), "package-manifest"),
     readFixedTruthFile(join(PRODUCTION_ROOT, FIXED_INPUT_PATHS.packageInfo), "package-info"),
     readFixedTruthFile(join(PRODUCTION_ROOT, FUNCTION_P0_PATH), "entrypoint-plan"),
     readFixedTruthFile(join(PRODUCTION_ROOT, MODEL_P0_PATH), "entrypoint-plan"),
+    readFixedTruthFile(join(PRODUCTION_ROOT, SESSION_P0_PATH), "entrypoint-plan"),
   ]);
-  return acceptedPlan(manifest, packageManifest, packageInfo, functionP0, modelP0);
+  return acceptedPlan(manifest, packageManifest, packageInfo, functionP0, modelP0, sessionP0);
 }
 
 /**
@@ -1039,7 +1063,17 @@ async function checkArchitectureUnchecked(input) {
   const modelP0Source = ts.createSourceFile(MODEL_P0_PATH, modelP0Text, ts.ScriptTarget.ES2024, true, ts.ScriptKind.TS);
   const modelP0Diagnostics = /** @type {{ readonly parseDiagnostics: readonly import("typescript").Diagnostic[] }} */ (/** @type {unknown} */ (modelP0Source)).parseDiagnostics;
   if (modelP0Diagnostics.length !== 0) fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
-  const plan = acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoBytes, functionP0Bytes, modelP0Bytes);
+  const sessionP0Bytes = await exactFile(
+    snapshot,
+    join(root, SESSION_P0_PATH),
+    "ARCHITECTURE_PACKAGE_TRUTH_INVALID",
+    "entrypoint-plan",
+  );
+  const sessionP0Text = decodeExactText(sessionP0Bytes, LIMITS.maxFileBytes, "ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
+  const sessionP0Source = ts.createSourceFile(SESSION_P0_PATH, sessionP0Text, ts.ScriptTarget.ES2024, true, ts.ScriptKind.TS);
+  const sessionP0Diagnostics = /** @type {{ readonly parseDiagnostics: readonly import("typescript").Diagnostic[] }} */ (/** @type {unknown} */ (sessionP0Source)).parseDiagnostics;
+  if (sessionP0Diagnostics.length !== 0) fail("ARCHITECTURE_PACKAGE_TRUTH_INVALID", "entrypoint-plan");
+  const plan = acceptedPlan(exportManifestBytes, packageManifestBytes, packageInfoBytes, functionP0Bytes, modelP0Bytes, sessionP0Bytes);
   const allowedPublicSpecifiers = /** @type {unknown[]} */ (fixture.allowedPublicSpecifiers);
   if (allowedPublicSpecifiers.length !== plan.entries.length ||
     allowedPublicSpecifiers.some((specifier, index) => specifier !== plan.entries[index]?.specifier)) {

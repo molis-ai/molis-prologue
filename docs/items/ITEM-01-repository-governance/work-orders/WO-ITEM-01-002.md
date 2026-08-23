@@ -2,6 +2,89 @@
 
 > 这是本 Work Order 的唯一技术需求书。实现者只需读本页和第 2.2 节列出的 accepted source；不得从旧 generator、历史 17-entry 清单、相邻 WO 或聊天猜 Contract。
 
+## leftover（002 剩余 unique：`@prologue/sdk/session` type-only source-binding）
+
+**2026-08-23 leftover 核对（002 leftover `/function` type source-binding 已 done；冻 `/session` 类型 source-binding）：** wrapping leftover-pin AtomicStore reopen / native ledger / `projectModule` 当 `@prologue/sdk/session` **过薄**。空 `export {}` 标 implemented **过薄**。directory/list/purge/P1 `update` / factory / `runtime.sessions` **诚实 out of scope**。**剩余 unique 现可独立观察：** 04-014-A leftover 已验收 type-only `SessionP0ApiV1` 三方法；ITEM-01 generator 仍只绑 package-info + function-p0 + model-p0，`/session` 仍 `export {}` / unavailable。本 leftover 领取闭集 type-only source-binding。禁止 `002-B`。不得 value barrel。不得改 inspect / registry getter。
+
+```text
+packages/sdk/src/session-p0.ts
+→ type exports exact: SessionP0ApiV1
+→ value=[]
+→ 零 import
+→ 04-014-A leftover SessionP0ApiV1 assignable → 本文件 SessionP0ApiV1
+→ createSessionApplicationService / projectModule / inspectAssembledModuleV1 / runtime.sessions exact-absent
+
+createEntrypointPlan sourceBindings length=4
+→ @prologue/sdk ITEM-01 packages/sdk/src/package-info.ts
+→ @prologue/sdk/function ITEM-05 packages/sdk/src/function-p0.ts
+→ @prologue/sdk/model ITEM-03 packages/sdk/src/model-p0.ts
+→ @prologue/sdk/session ITEM-04 packages/sdk/src/session-p0.ts
+→ /session state=implemented reasonCode=null
+→ generated payload exact: export * from "./session-p0.js";
+→ generatedBodyKind=session-p0-types-reexport-v1
+```
+
+- 不 wrapping leftover-pin 为 value。不发明 facade / factory / native ledger。
+- current registry `session` 行仍 unavailable；`inspectAssembledModuleV1({module:"session"})` 仍 `CAPABILITY_UNAVAILABLE`。
+- 禁止改 Host / capability-presets getter / 04-014-A leftover 产品文件。
+- 禁止 `002-B`。数字字面不得下划线。
+
+**CTR-ITEM-01-030。** fixture `FX-ITEM-01-024`。不得占用 `FX-ITEM-01-001`～`023` 除 `FX-ITEM-01-004` BREAK-04 expected.changes / fixtureDigest 与 `FX-ITEM-01-006` `files["src/index.ts"]` + `/session` plannedState。
+
+允许修改：
+
+```text
+packages/sdk/src/session-p0.ts
+packages/sdk/test/governance/session-p0-surface.test.ts
+packages/sdk/test/fixtures/item-01/session-p0-surface-v1.json
+scripts/generate-entrypoints.mjs
+scripts/generate-api-report.mjs
+scripts/check-architecture.mjs
+scripts/build-sdk-rc.mjs
+packages/sdk/test/governance/entrypoint-generation.test.ts
+packages/sdk/test/governance/api-report.test.ts
+packages/sdk/test/governance/architecture.test.ts
+packages/sdk/test/governance/reproducible-build.test.ts
+scripts/test-clean-consumer.mjs
+packages/sdk/test/governance/clean-consumer.test.ts
+api-report/@prologue-sdk.api.md
+examples/clean-consumer/src/index.ts
+packages/sdk/test/fixtures/item-01/clean-consumer-v1.bundle.json
+packages/sdk/test/fixtures/item-01/api-breaking-v2.bundle.json
+docs/items/ITEM-01-repository-governance/work-orders/WO-ITEM-01-002.md
+docs/items/ITEM-01-repository-governance/contract.md
+docs/items/ITEM-01-repository-governance/behavior.md
+docs/items/ITEM-01-repository-governance/README.md
+```
+
+禁止改 04-014-A leftover 产品、inspect 行为、Host crate、`/session` 以外 subpath body。不得新建 `002-B`。整页 002 字母 v4 与 inspect / `/model` / `/function` leftover 仍 `ready/done`。
+
+### leftover 验收
+
+`session-p0-surface-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-01-024",contractVersion:1,cases:[...]}`。至少：
+
+1. type exports exact `SessionP0ApiV1`
+2. value=[]
+3. methods exact create / get / setArchiveState
+4. 04-014-A leftover assignable → 本表面
+5. extra list/update/beginPurge/runtime.sessions exact-absent
+6. plan `/session` implemented；root inspect 仍 CAPABILITY_UNAVAILABLE
+
+VAL：focused `session-p0-surface.test.ts` + `entrypoint-generation.test.ts` CASE-001；isolated tsc 本 allowlist；`ARCHITECTURE_VALID`；API `/session` implemented additive。
+
+---
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `@prologue/sdk/session` type-only source-binding |
+| 设计修订 | `4` + leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `ready` |
+| 优先级 / Milestone | `governance` / `M2` + session P0 type source-binding |
+| 迁移分类 | `全新实现`；不复制 Adeptify 源码；vendor copy=`0` |
+
+---
+
 ## leftover（002 剩余 unique：`@prologue/sdk/function` type-only source-binding）
 
 **2026-08-23 leftover 核对（002 leftover `/model` type source-binding 已 done；冻 `/function` 类型 source-binding）：** wrapping leftover-pin PIPE / Host execute / command 当 `@prologue/sdk/function` **过薄**。空 `export {}` 标 implemented **过薄**。typed `T` / replay / retry / factory / `runtime.functions` **诚实 out of scope**。**剩余 unique 现可独立观察：** 05-012 leftover 已验收 type-only `ProductFunctionP0PartialV1` 两键；ITEM-01 generator 仍只绑 package-info + model-p0，`/function` 仍 `export {}` / unavailable。本 leftover 领取闭集 type-only source-binding。禁止 `002-B`。不得 value barrel。不得改 inspect / registry getter。

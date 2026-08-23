@@ -53,12 +53,12 @@ const GENERATOR_PATH = `${ROOT}/scripts/generate-api-report.mjs`;
 const COMPAT_PATH = `${ROOT}/scripts/check-api-compat.mjs`;
 const ADDITIVE_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-additive-v2.bundle.json`;
 const BREAKING_PATH = `${ROOT}/packages/sdk/test/fixtures/item-01/api-breaking-v2.bundle.json`;
-const REPORT_DIGEST = "sha256:71c85bc77ad619a05e2351ece392593b1a93cd840f5fd4b64857bd1007ea95dd" as const;
-const COMPAT_DIGEST = "sha256:441d6cb012208b8db306ef3234861670cd67fedd161675398091adca35eb7ce1" as const;
-const GRAPH_DIGEST = "sha256:6c21c4ea36f7e818947d79479be9850d7890e9b75100d259d8104b2362531c3e" as const;
-const PLAN_DIGEST = "sha256:a692635d6aeeda7108fb809f539a7df82b3f2d56703138a6de7f14d729456566" as const;
-const IDENTITY_DIGEST = "sha256:5e277ef32a5cbfcffecf3954d39a2226008e2af92265b16cf2f27f4586813f31" as const;
-const SOURCE_BINDING_DIGEST = "sha256:497fbc967d5d6f956bbaa39d85dc5a7afcf0a52381d31a24b4c8a76014c9867c" as const;
+const REPORT_DIGEST = "sha256:8b57adba020dad4f550069689600735bc85cf2a4e801ec0cef6764ef27db4317" as const;
+const COMPAT_DIGEST = "sha256:1194e995dca0f86c74c2d5341744fba6b6baafb7436a5975dc1bda4a8e70ccc5" as const;
+const GRAPH_DIGEST = "sha256:2cb3e476d495445a995f62d421132ba0484940457b75b13a1931cd69cb19a5a4" as const;
+const PLAN_DIGEST = "sha256:ce38fe341155e6e1eb7a11e7f259721062adc72f74e58ed0cd835c87c1460848" as const;
+const IDENTITY_DIGEST = "sha256:e792a0d6c1914c3a9fb367e26d64ad0b8f97b502af95c640ee666e1052bd2d73" as const;
+const SOURCE_BINDING_DIGEST = "sha256:cc0bb42f4020bfc6f6ade3bbda076d0d37f7037b0ded49a10c98745208c41ef2" as const;
 
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -1553,6 +1553,7 @@ async function materializeProbedSandbox(
       "packages/sdk/src/package-info.ts",
       "packages/sdk/src/function-p0.ts",
       "packages/sdk/src/model-p0.ts",
+      "packages/sdk/src/session-p0.ts",
       "api-report/@prologue-sdk.api.md",
     ];
     for (const relativePath of copied) {
@@ -2394,7 +2395,7 @@ function boundedMember(index: number): any {
 function memberRows(report: Report, count: number, rehash = true): Report {
   const candidate = clone(report);
   const extraMembers = report.members.filter((member: any) =>
-    member.specifier === "@prologue/sdk/function" || member.specifier === "@prologue/sdk/model");
+    member.specifier === "@prologue/sdk/function" || member.specifier === "@prologue/sdk/model" || member.specifier === "@prologue/sdk/session");
   const rootCount = count - extraMembers.length;
   candidate.members = [
     ...Array.from({ length: rootCount }, (_, index) => boundedMember(index)),
@@ -2425,7 +2426,7 @@ function paddedSignature(targetBytes: number): string {
 function signatureBoundReport(report: Report, targetBytes: number, rehash = true): Report {
   const candidate = clone(report);
   const extraMembers = report.members.filter((member: any) =>
-    member.specifier === "@prologue/sdk/function" || member.specifier === "@prologue/sdk/model");
+    member.specifier === "@prologue/sdk/function" || member.specifier === "@prologue/sdk/model" || member.specifier === "@prologue/sdk/session");
   candidate.members = [{
     specifier: "@prologue/sdk",
     declarationPath: "dist/index.d.ts",
@@ -2491,6 +2492,7 @@ test("CASE-002 current planner to surface identity", async () => {
   const packageInfo = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/package-info.ts"));
   const functionP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/function-p0.ts"));
   const modelP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/model-p0.ts"));
+  const sessionP0 = new Uint8Array(await readFile(ROOT + "/packages/sdk/src/session-p0.ts"));
   const plan = createEntrypointPlan({
     exportManifestBytes: manifest,
     packageManifestBytes: packageManifest,
@@ -2498,6 +2500,7 @@ test("CASE-002 current planner to surface identity", async () => {
       { specifier: "@prologue/sdk", ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", sourceBytes: packageInfo },
       { specifier: "@prologue/sdk/function", ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", sourceBytes: functionP0 },
       { specifier: "@prologue/sdk/model", ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", sourceBytes: modelP0 },
+      { specifier: "@prologue/sdk/session", ownerItem: "ITEM-04", path: "packages/sdk/src/session-p0.ts", sourceBytes: sessionP0 },
     ],
   });
   const report = await currentReport();
@@ -2506,8 +2509,8 @@ test("CASE-002 current planner to surface identity", async () => {
   expect(plan.generationIdentityDigest).toBe(IDENTITY_DIGEST);
   expect(plan.sourceBindingSetDigest).toBe(SOURCE_BINDING_DIGEST);
   expect(report.entrypoints).toHaveLength(21);
-  expect(report.entrypoints.filter((entry: any) => entry.state === "implemented")).toHaveLength(3);
-  expect(report.entrypoints.filter((entry: any) => entry.state === "unavailable")).toHaveLength(18);
+  expect(report.entrypoints.filter((entry: any) => entry.state === "implemented")).toHaveLength(4);
+  expect(report.entrypoints.filter((entry: any) => entry.state === "unavailable")).toHaveLength(17);
 
   const acceptedEmitterBefore = createHash("sha256").update(await readFile(ROOT + "/scripts/generate-entrypoints.mjs")).digest("hex");
   const projection = projectionOf(await runProbedScenario(makeProbedScenario("current-root-pause", {})));
@@ -2527,10 +2530,11 @@ test("CASE-002 current planner to surface identity", async () => {
 test("CASE-003 two-phase TypeScript declaration graph", async () => {
   const report = await currentReport();
   expect(ts.version).toBe("5.9.3");
-  expect(report.declarations).toHaveLength(24);
+  expect(report.declarations).toHaveLength(25);
   expect(report.declarations.map((row: any) => row.path)).toContain("dist/package-info.d.ts");
   expect(report.declarations.map((row: any) => row.path)).toContain("dist/function-p0.d.ts");
   expect(report.declarations.map((row: any) => row.path)).toContain("dist/model-p0.d.ts");
+  expect(report.declarations.map((row: any) => row.path)).toContain("dist/session-p0.d.ts");
   expect(report.declarationGraphDigest).toBe(GRAPH_DIGEST);
   expect(report.members.filter((member: any) => member.specifier === "@prologue/sdk")
     .every((member: any) => member.signature.includes("dist/package-info.d.ts"))).toBe(true);
@@ -2538,6 +2542,8 @@ test("CASE-003 two-phase TypeScript declaration graph", async () => {
     .every((member: any) => member.signature.includes("dist/function-p0.d.ts"))).toBe(true);
   expect(report.members.filter((member: any) => member.specifier === "@prologue/sdk/model")
     .every((member: any) => member.signature.includes("dist/model-p0.d.ts"))).toBe(true);
+  expect(report.members.filter((member: any) => member.specifier === "@prologue/sdk/session")
+    .every((member: any) => member.signature.includes("dist/session-p0.d.ts"))).toBe(true);
 
   const original = projectionOf(await runProbedScenario(
     makeProbedScenario("synthetic-declaration", { variant: "original" }),

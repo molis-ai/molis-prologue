@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** @typedef {"node" | "browser" | "tauri"} EntrypointEnvironment */
 /** @typedef {"implemented" | "unavailable"} EntrypointState */
 /** @typedef {"ENTRYPOINT_SOURCE_UNAVAILABLE" | null} EntrypointReasonCode */
-/** @typedef {"root-package-info-reexport-v1" | "model-p0-types-reexport-v1" | "function-p0-types-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
+/** @typedef {"root-package-info-reexport-v1" | "model-p0-types-reexport-v1" | "function-p0-types-reexport-v1" | "session-p0-types-reexport-v1" | "unavailable-empty-module-v1"} GeneratedBodyKind */
 /**
  * @typedef {
  *   | "ENTRYPOINT_INPUT_INVALID"
@@ -140,6 +140,8 @@ const MODEL_SPECIFIER = "@prologue/sdk/model";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
 const FUNCTION_SPECIFIER = "@prologue/sdk/function";
 const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
+const SESSION_SPECIFIER = "@prologue/sdk/session";
+const SESSION_P0_PATH = "packages/sdk/src/session-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const MAX_INPUT_BYTES = 1_048_576;
 const EXPECTED_MANIFEST_DIGEST =
@@ -147,6 +149,7 @@ const EXPECTED_MANIFEST_DIGEST =
 const EXPECTED_PACKAGE_INFO = "export const PACKAGE_NAME = \"@prologue/sdk\";\nexport const SDK_VERSION = \"1.0.0-rc.3\";\n\nexport type AssembledModuleIdV1 =\n  | \"agent\"\n  | \"app-data\"\n  | \"artifact\"\n  | \"character\"\n  | \"function\"\n  | \"hooks\"\n  | \"mcp\"\n  | \"memory\"\n  | \"model\"\n  | \"permissions\"\n  | \"plugin\"\n  | \"session\"\n  | \"skill\"\n  | \"tool\"\n  | \"ui-control\";\n\nexport type AssembledModuleInspectReceiptV1 = Readonly<{\n  readonly schemaVersion: 1;\n  readonly module: AssembledModuleIdV1;\n  readonly status: \"unavailable\";\n  readonly code: \"CAPABILITY_UNAVAILABLE\";\n}>;\n\nexport type AssembledModuleInspectResultV1 =\n  | Readonly<{\n      readonly status: \"ok\";\n      readonly value: AssembledModuleInspectReceiptV1;\n    }>\n  | Readonly<{\n      readonly status: \"error\";\n      readonly code: \"CAPABILITY_MODULE_UNKNOWN\";\n    }>;\n\nconst MODULES = Object.freeze([\n  \"agent\",\n  \"app-data\",\n  \"artifact\",\n  \"character\",\n  \"function\",\n  \"hooks\",\n  \"mcp\",\n  \"memory\",\n  \"model\",\n  \"permissions\",\n  \"plugin\",\n  \"session\",\n  \"skill\",\n  \"tool\",\n  \"ui-control\",\n] as const satisfies readonly AssembledModuleIdV1[]);\nconst INPUT_KEYS = [\"schemaVersion\", \"module\"] as const;\n\nfunction inspectInvalid(): AssembledModuleInspectResultV1 {\n  return Object.freeze({\n    status: \"error\" as const,\n    code: \"CAPABILITY_MODULE_UNKNOWN\" as const,\n  });\n}\n\nfunction isDataDescriptor(descriptor: PropertyDescriptor): boolean {\n  return (\n    Object.prototype.hasOwnProperty.call(descriptor, \"value\") &&\n    typeof descriptor.get !== \"function\" &&\n    typeof descriptor.set !== \"function\"\n  );\n}\n\nfunction readClosedOwn(\n  input: unknown,\n  allow: readonly string[],\n): ReadonlyMap<string, unknown> | undefined {\n  if (typeof input !== \"object\" || input === null || Array.isArray(input)) return undefined;\n  try {\n    if (Object.getPrototypeOf(input) !== Object.prototype) return undefined;\n    const allowSet = new Set<string>(allow);\n    const values = new Map<string, unknown>();\n    for (const key of Reflect.ownKeys(input)) {\n      if (typeof key !== \"string\" || !allowSet.has(key)) return undefined;\n      const descriptor = Object.getOwnPropertyDescriptor(input, key);\n      if (\n        descriptor === undefined ||\n        !isDataDescriptor(descriptor) ||\n        descriptor.enumerable !== true\n      ) {\n        return undefined;\n      }\n      values.set(key, descriptor.value);\n    }\n    if (values.size !== allow.length) return undefined;\n    return values;\n  } catch {\n    return undefined;\n  }\n}\n\nexport function inspectAssembledModuleV1(input: unknown): AssembledModuleInspectResultV1 {\n  const values = readClosedOwn(input, INPUT_KEYS);\n  if (values === undefined) return inspectInvalid();\n  const schemaVersion = values.get(\"schemaVersion\");\n  const module = values.get(\"module\");\n  if (schemaVersion !== 1 || Object.is(schemaVersion, -0)) return inspectInvalid();\n  if (typeof module !== \"string\") return inspectInvalid();\n  if (!(MODULES as readonly string[]).includes(module)) return inspectInvalid();\n  return Object.freeze({\n    status: \"ok\" as const,\n    value: Object.freeze({\n      schemaVersion: 1 as const,\n      module: module as AssembledModuleIdV1,\n      status: \"unavailable\" as const,\n      code: \"CAPABILITY_UNAVAILABLE\" as const,\n    }),\n  });\n}\n";
 const EXPECTED_MODEL_P0 = "export interface CredentialP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  replace(input: unknown): Promise<unknown>;\n  inspect(ref: unknown): Promise<unknown>;\n  delete(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelCatalogP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  update(input: unknown): Promise<unknown>;\n  delete(input: unknown): Promise<unknown>;\n  get(ref: unknown): Promise<unknown>;\n  list(input: unknown): unknown;\n  getPurposeBinding(purpose: unknown): Promise<unknown>;\n  bindPurpose(input: unknown): Promise<unknown>;\n  clearPurposeBinding(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelCallP0ApiV1 {\n  start(input: unknown): Promise<unknown>;\n}\n\nexport interface ModelRuntimeP0PartialV1 {\n  readonly credentials: CredentialP0ApiV1;\n  readonly models: ModelCatalogP0ApiV1;\n  readonly modelCalls: ModelCallP0ApiV1;\n}\n";
 const EXPECTED_FUNCTION_P0 = "export interface ProductFunctionPrepareP0ApiV1 {\n  prepare(input: unknown): Promise<unknown>;\n}\n\nexport interface ProductFunctionRunP0ApiV1 {\n  run(input: unknown): Promise<unknown>;\n}\n\nexport interface ProductFunctionP0PartialV1 {\n  readonly prepare: ProductFunctionPrepareP0ApiV1;\n  readonly run: ProductFunctionRunP0ApiV1;\n}\n";
+const EXPECTED_SESSION_P0 = "export interface SessionP0ApiV1 {\n  create(input: unknown): Promise<unknown>;\n  get(ref: unknown): Promise<unknown>;\n  setArchiveState(input: unknown): Promise<unknown>;\n}\n";
 const EXPECTED_SPECIFIERS = Object.freeze([
   "@prologue/sdk",
   "@prologue/sdk/agent",
@@ -560,7 +563,7 @@ function generatedSourcePath(importPath) {
 
 /** @param {string} specifier @returns {boolean} */
 function isImplementedSpecifier(specifier) {
-  return specifier === PACKAGE_NAME || specifier === MODEL_SPECIFIER || specifier === FUNCTION_SPECIFIER;
+  return specifier === PACKAGE_NAME || specifier === MODEL_SPECIFIER || specifier === FUNCTION_SPECIFIER || specifier === SESSION_SPECIFIER;
 }
 
 /** @param {string} specifier @returns {GeneratedBodyKind} */
@@ -568,6 +571,7 @@ function generatedBodyKind(specifier) {
   if (specifier === PACKAGE_NAME) return "root-package-info-reexport-v1";
   if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
   if (specifier === FUNCTION_SPECIFIER) return "function-p0-types-reexport-v1";
+  if (specifier === SESSION_SPECIFIER) return "session-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
@@ -576,6 +580,7 @@ function generatedPayload(specifier) {
   if (specifier === PACKAGE_NAME) return 'export * from "./package-info.js";\n';
   if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
   if (specifier === FUNCTION_SPECIFIER) return 'export * from "./function-p0.js";\n';
+  if (specifier === SESSION_SPECIFIER) return 'export * from "./session-p0.js";\n';
   return "export {};\n";
 }
 
@@ -677,7 +682,7 @@ function isEmptyImplementation(source) {
  * @param {string} modelP0Digest
  * @returns {SourceRef[]}
  */
-function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, functionP0Digest) {
+function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, functionP0Digest, sessionP0Digest) {
   if (specifier === PACKAGE_NAME) {
     return [{ ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: packageInfoDigest }];
   }
@@ -686,6 +691,9 @@ function sourceRefsForSpecifier(specifier, packageInfoDigest, modelP0Digest, fun
   }
   if (specifier === MODEL_SPECIFIER) {
     return [{ ownerItem: "ITEM-03", path: MODEL_P0_PATH, digest: modelP0Digest }];
+  }
+  if (specifier === SESSION_SPECIFIER) {
+    return [{ ownerItem: "ITEM-04", path: SESSION_P0_PATH, digest: sessionP0Digest }];
   }
   return [];
 }
@@ -705,6 +713,7 @@ function buildPlan(
   packageInfoDigest,
   modelP0Digest,
   functionP0Digest,
+  sessionP0Digest,
 ) {
   const sourceBindingRows = [
     {
@@ -724,6 +733,12 @@ function buildPlan(
       ownerItem: "ITEM-03",
       path: MODEL_P0_PATH,
       digest: modelP0Digest,
+    },
+    {
+      specifier: SESSION_SPECIFIER,
+      ownerItem: "ITEM-04",
+      path: SESSION_P0_PATH,
+      digest: sessionP0Digest,
     },
   ];
   const sourceBindingSetDigest = taggedDigest(
@@ -747,6 +762,7 @@ function buildPlan(
           packageInfoDigest,
           modelP0Digest,
           functionP0Digest,
+          sessionP0Digest,
         ),
         generatedSourcePath: generatedSourcePath(entry.importPath),
         generatedBodyKind: generatedBodyKind(entry.specifier),
@@ -829,7 +845,7 @@ function createEntrypointPlanUnchecked(input) {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
-  if (bindingValues.length !== 3) {
+  if (bindingValues.length !== 4) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
   const rootBindingRecord = closedRecord(
@@ -850,9 +866,16 @@ function createEntrypointPlanUnchecked(input) {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
+  const sessionBindingRecord = closedRecord(
+    bindingValues[3],
+    ["specifier", "ownerItem", "path", "sourceBytes"],
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
   const packageInfoBytes = copyInputBytes(rootBindingRecord.sourceBytes, "package-info");
   const functionP0Bytes = copyInputBytes(functionBindingRecord.sourceBytes, "source-binding");
   const modelP0Bytes = copyInputBytes(modelBindingRecord.sourceBytes, "source-binding");
+  const sessionP0Bytes = copyInputBytes(sessionBindingRecord.sourceBytes, "source-binding");
 
   const manifestText = decodeInput(
     exportManifestBytes,
@@ -876,6 +899,11 @@ function createEntrypointPlanUnchecked(input) {
   );
   const modelP0Text = decodeInput(
     modelP0Bytes,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
+  const sessionP0Text = decodeInput(
+    sessionP0Bytes,
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
@@ -917,9 +945,17 @@ function createEntrypointPlanUnchecked(input) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
   if (
+    sessionBindingRecord.specifier !== SESSION_SPECIFIER ||
+    sessionBindingRecord.ownerItem !== "ITEM-04" ||
+    sessionBindingRecord.path !== SESSION_P0_PATH
+  ) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+  }
+  if (
     isEmptyImplementation(packageInfoText) ||
     isEmptyImplementation(functionP0Text) ||
-    isEmptyImplementation(modelP0Text)
+    isEmptyImplementation(modelP0Text) ||
+    isEmptyImplementation(sessionP0Text)
   ) {
     fail("ENTRYPOINT_EMPTY_IMPLEMENTATION", "source-binding");
   }
@@ -932,6 +968,9 @@ function createEntrypointPlanUnchecked(input) {
   if (modelP0Text !== EXPECTED_MODEL_P0) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
+  if (sessionP0Text !== EXPECTED_SESSION_P0) {
+    fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
+  }
 
   const first = buildPlan(
     manifestEntries,
@@ -940,6 +979,7 @@ function createEntrypointPlanUnchecked(input) {
     sha256(packageInfoBytes),
     sha256(modelP0Bytes),
     sha256(functionP0Bytes),
+    sha256(sessionP0Bytes),
   );
   const second = buildPlan(
     manifestEntries.map((entry) => ({ ...entry, environments: [...entry.environments] })),
@@ -948,6 +988,7 @@ function createEntrypointPlanUnchecked(input) {
     sha256(packageInfoBytes),
     sha256(modelP0Bytes),
     sha256(functionP0Bytes),
+    sha256(sessionP0Bytes),
   );
   if (canonicalJson(first) !== canonicalJson(second)) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
@@ -1114,6 +1155,26 @@ function validateAndCopyPlan(inputPlan) {
         path: MODEL_P0_PATH,
         digest: sourceRef.digest,
       });
+    } else if (specifier === SESSION_SPECIFIER) {
+      if (rawSourceRefs.length !== 1) fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      const sourceRef = closedRecord(
+        rawSourceRefs[0],
+        ["ownerItem", "path", "digest"],
+        "ENTRYPOINT_PLAN_INVALID",
+        "plan",
+      );
+      if (
+        sourceRef.ownerItem !== "ITEM-04" ||
+        sourceRef.path !== SESSION_P0_PATH ||
+        !isDigest(sourceRef.digest)
+      ) {
+        fail("ENTRYPOINT_PLAN_INVALID", "plan");
+      }
+      sourceRefs.push({
+        ownerItem: "ITEM-04",
+        path: SESSION_P0_PATH,
+        digest: sourceRef.digest,
+      });
     } else if (rawSourceRefs.length !== 0) {
       fail("ENTRYPOINT_PLAN_INVALID", "plan");
     }
@@ -1146,7 +1207,8 @@ function validateAndCopyPlan(inputPlan) {
   const rootSourceRef = entries.find((entry) => entry.specifier === PACKAGE_NAME)?.sourceRefs[0];
   const functionSourceRef = entries.find((entry) => entry.specifier === FUNCTION_SPECIFIER)?.sourceRefs[0];
   const modelSourceRef = entries.find((entry) => entry.specifier === MODEL_SPECIFIER)?.sourceRefs[0];
-  if (rootSourceRef === undefined || functionSourceRef === undefined || modelSourceRef === undefined) {
+  const sessionSourceRef = entries.find((entry) => entry.specifier === SESSION_SPECIFIER)?.sourceRefs[0];
+  if (rootSourceRef === undefined || functionSourceRef === undefined || modelSourceRef === undefined || sessionSourceRef === undefined) {
     fail("ENTRYPOINT_PLAN_INVALID", "plan");
   }
   const expectedSourceBindingSetDigest = taggedDigest(
@@ -1155,6 +1217,7 @@ function validateAndCopyPlan(inputPlan) {
       { specifier: PACKAGE_NAME, ...rootSourceRef },
       { specifier: FUNCTION_SPECIFIER, ...functionSourceRef },
       { specifier: MODEL_SPECIFIER, ...modelSourceRef },
+      { specifier: SESSION_SPECIFIER, ...sessionSourceRef },
     ],
   );
   if (plan.sourceBindingSetDigest !== expectedSourceBindingSetDigest) {
@@ -1949,6 +2012,12 @@ async function runCli() {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
+  const sessionP0 = await readCliInput(
+    configuredReal,
+    SESSION_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
   const plan = createEntrypointPlan({
     exportManifestBytes: manifest.bytes,
     packageManifestBytes: packageManifest.bytes,
@@ -1970,6 +2039,12 @@ async function runCli() {
         ownerItem: "ITEM-03",
         path: MODEL_P0_PATH,
         sourceBytes: modelP0.bytes,
+      },
+      {
+        specifier: SESSION_SPECIFIER,
+        ownerItem: "ITEM-04",
+        path: SESSION_P0_PATH,
+        sourceBytes: sessionP0.bytes,
       },
     ],
   });
@@ -2003,6 +2078,12 @@ async function runCli() {
     "ENTRYPOINT_SOURCE_BINDING_INVALID",
     "source-binding",
   );
+  const sessionP0After = await readCliInput(
+    configuredReal,
+    SESSION_P0_PATH,
+    "ENTRYPOINT_SOURCE_BINDING_INVALID",
+    "source-binding",
+  );
   if (!sameCliRead(manifest, manifestAfter)) fail("ENTRYPOINT_MANIFEST_INVALID", "export-manifest");
   if (!sameCliRead(packageManifest, packageAfter)) {
     fail("ENTRYPOINT_PACKAGE_METADATA_INVALID", "package-manifest");
@@ -2010,7 +2091,7 @@ async function runCli() {
   if (!sameCliRead(packageInfo, packageInfoAfter)) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "package-info");
   }
-  if (!sameCliRead(functionP0, functionP0After) || !sameCliRead(modelP0, modelP0After)) {
+  if (!sameCliRead(functionP0, functionP0After) || !sameCliRead(modelP0, modelP0After) || !sameCliRead(sessionP0, sessionP0After)) {
     fail("ENTRYPOINT_SOURCE_BINDING_INVALID", "source-binding");
   }
   if (configuredSnapshot === undefined || cwdSnapshot === undefined) {

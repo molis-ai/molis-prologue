@@ -30,6 +30,10 @@ type ModelPartial = Model.ModelRuntimeP0PartialV1;
 type ModelKey = keyof ModelPartial;
 const MODEL_KEYS: readonly ModelKey[] = ["credentials", "models", "modelCalls"];
 void MODEL_KEYS;
+type SessionPartial = Session.SessionP0ApiV1;
+type SessionKey = keyof SessionPartial;
+const SESSION_KEYS: readonly SessionKey[] = ["create", "get", "setArchiveState"];
+void SESSION_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

@@ -56,6 +56,7 @@ const PACKAGE_PATH = join(ROOT, "packages/sdk/package.json");
 const PACKAGE_INFO_PATH = join(ROOT, "packages/sdk/src/package-info.ts");
 const FUNCTION_P0_PATH = join(ROOT, "packages/sdk/src/function-p0.ts");
 const MODEL_P0_PATH = join(ROOT, "packages/sdk/src/model-p0.ts");
+const SESSION_P0_PATH = join(ROOT, "packages/sdk/src/session-p0.ts");
 const LOCK_PATH = join(ROOT, "pnpm-lock.yaml");
 const NODE_MODULES_PATH = join(ROOT, "node_modules");
 const SOURCE_EXTENSIONS = new Set([".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"]);
@@ -69,8 +70,8 @@ const REDACTION_SECRET = "architecture-secret-never-report";
 const PINS = Object.freeze({
   fixture: "sha256:30b4faeee75d0abeb304de99fd75505d7f9e6c0b5dfac678c9f0b981aa27ad09",
   exportManifest: "sha256:2b898d6c7ecb4ce94f5415dec7a55c1fa91f2b4e21d08bd0e7891edb6653298b",
-  generationIdentity: "sha256:5e277ef32a5cbfcffecf3954d39a2226008e2af92265b16cf2f27f4586813f31",
-  plan: "sha256:a692635d6aeeda7108fb809f539a7df82b3f2d56703138a6de7f14d729456566",
+  generationIdentity: "sha256:e792a0d6c1914c3a9fb367e26d64ad0b8f97b502af95c640ee666e1052bd2d73",
+  plan: "sha256:ce38fe341155e6e1eb7a11e7f259721062adc72f74e58ed0cd835c87c1460848",
 });
 
 const SHARED = ["node", "browser", "tauri"] as const;
@@ -250,13 +251,14 @@ async function createFixtureRoot(options: Readonly<{
   rootPackage?: Readonly<Record<string, unknown>>;
 }> = {}): Promise<string> {
   const root = await newTemporaryRoot();
-  const [fixture, manifest, sdkPackage, packageInfo, functionP0, modelP0] = await Promise.all([
+  const [fixture, manifest, sdkPackage, packageInfo, functionP0, modelP0, sessionP0] = await Promise.all([
     readFile(FIXTURE_PATH),
     readFile(EXPORT_MANIFEST_PATH),
     readFile(PACKAGE_PATH),
     readFile(PACKAGE_INFO_PATH),
     readFile(FUNCTION_P0_PATH),
     readFile(MODEL_P0_PATH),
+    readFile(SESSION_P0_PATH),
   ]);
   await Promise.all([
     writeRelative(root, "packages/sdk/test/fixtures/item-01/illegal-imports.v2.json", options.fixtureBytes ?? fixture),
@@ -265,6 +267,7 @@ async function createFixtureRoot(options: Readonly<{
     writeRelative(root, "packages/sdk/src/package-info.ts", packageInfo),
     writeRelative(root, "packages/sdk/src/function-p0.ts", functionP0),
     writeRelative(root, "packages/sdk/src/model-p0.ts", modelP0),
+    writeRelative(root, "packages/sdk/src/session-p0.ts", sessionP0),
     writeRelative(root, "scripts/generate-entrypoints.mjs", "export {};\n"),
     writeRelative(root, "package.json", `${JSON.stringify(options.rootPackage ?? { name: "architecture-fixture", private: true }, null, 2)}\n`),
   ]);

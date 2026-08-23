@@ -85,6 +85,7 @@ function generatedPayload(specifier: string) {
   if (specifier === "@prologue/sdk") return 'export * from "./package-info.js";\n';
   if (specifier === "@prologue/sdk/function") return 'export * from "./function-p0.js";\n';
   if (specifier === "@prologue/sdk/model") return 'export * from "./model-p0.js";\n';
+  if (specifier === "@prologue/sdk/session") return 'export * from "./session-p0.js";\n';
   return "export {};\n";
 }
 
@@ -101,14 +102,16 @@ async function syntheticCandidate() {
   const rootSourceRef = { ownerItem: "ITEM-01", path: "packages/sdk/src/package-info.ts", digest: DIGEST_A };
   const functionSourceRef = { ownerItem: "ITEM-05", path: "packages/sdk/src/function-p0.ts", digest: DIGEST_A };
   const modelSourceRef = { ownerItem: "ITEM-03", path: "packages/sdk/src/model-p0.ts", digest: DIGEST_A };
+  const sessionSourceRef = { ownerItem: "ITEM-04", path: "packages/sdk/src/session-p0.ts", digest: DIGEST_A };
   const sourceBindingSetDigest = taggedDigest("prologue-entrypoint-source-bindings-v1", [
     { specifier: "@prologue/sdk", ...rootSourceRef },
     { specifier: "@prologue/sdk/function", ...functionSourceRef },
     { specifier: "@prologue/sdk/model", ...modelSourceRef },
+    { specifier: "@prologue/sdk/session", ...sessionSourceRef },
   ]);
   const identityEntries = SPECIFIERS.map((specifier) => {
     const paths = targets(specifier);
-    const implemented = specifier === "@prologue/sdk" || specifier === "@prologue/sdk/function" || specifier === "@prologue/sdk/model";
+    const implemented = specifier === "@prologue/sdk" || specifier === "@prologue/sdk/function" || specifier === "@prologue/sdk/model" || specifier === "@prologue/sdk/session";
     return {
       specifier,
       exportKey: specifier === "@prologue/sdk" ? "." : `.${specifier.slice("@prologue/sdk".length)}`,
@@ -123,7 +126,9 @@ async function syntheticCandidate() {
           ? [functionSourceRef]
           : specifier === "@prologue/sdk/model"
             ? [modelSourceRef]
-            : [],
+            : specifier === "@prologue/sdk/session"
+              ? [sessionSourceRef]
+              : [],
       generatedSourcePath: `packages/sdk/src/${paths.importPath.slice("./dist/".length, -".js".length)}.ts`,
       generatedBodyKind: specifier === "@prologue/sdk"
         ? "root-package-info-reexport-v1"
@@ -131,7 +136,9 @@ async function syntheticCandidate() {
           ? "function-p0-types-reexport-v1"
           : specifier === "@prologue/sdk/model"
             ? "model-p0-types-reexport-v1"
-            : "unavailable-empty-module-v1",
+            : specifier === "@prologue/sdk/session"
+              ? "session-p0-types-reexport-v1"
+              : "unavailable-empty-module-v1",
     };
   });
   const generationIdentityDigest = taggedDigest("prologue-entrypoint-generation-identity-v1", {
@@ -167,6 +174,7 @@ async function syntheticCandidate() {
     "dist/package-info.d.ts",
     "dist/function-p0.d.ts",
     "dist/model-p0.d.ts",
+    "dist/session-p0.d.ts",
   ].sort(compareText);
   const declarations = declarationPaths.map((path) => ({ path, byteLength: 32, digest: sha256(`declaration:${path}`) }));
   const declarationByPath = new Map(declarations.map((row) => [row.path, row]));
@@ -176,7 +184,7 @@ async function syntheticCandidate() {
     importPath: entry.importPath,
     typesPath: entry.typesPath,
     declarationDigest: declarationByPath.get(entry.typesPath.slice(2))!.digest,
-    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 4 : 0,
+    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 4 : entry.specifier === "@prologue/sdk/session" ? 1 : 0,
   }));
   const members = [
     {
@@ -235,6 +243,13 @@ async function syntheticCandidate() {
       kind: "type",
       signature: "export interface ModelRuntimeP0PartialV1 { readonly credentials: CredentialP0ApiV1; }",
     },
+    {
+      specifier: "@prologue/sdk/session",
+      declarationPath: "dist/session.d.ts",
+      symbol: "SessionP0ApiV1",
+      kind: "type",
+      signature: "export interface SessionP0ApiV1 { create(input: unknown): Promise<unknown>; }",
+    },
   ];
   const reportWithoutDigest = {
     schemaVersion: 2,
@@ -282,7 +297,7 @@ async function syntheticCandidate() {
     files,
     entries: entrypoints.map((entry, index) => {
       const planEntry = planEntries[index]!;
-      const implemented = entry.specifier === "@prologue/sdk" || entry.specifier === "@prologue/sdk/function" || entry.specifier === "@prologue/sdk/model";
+      const implemented = entry.specifier === "@prologue/sdk" || entry.specifier === "@prologue/sdk/function" || entry.specifier === "@prologue/sdk/model" || entry.specifier === "@prologue/sdk/session";
       return {
         specifier: entry.specifier,
         plannedState: entry.state,
@@ -403,8 +418,9 @@ describe("clean consumer pure durable-handoff seams", () => {
       "@prologue/sdk",
       "@prologue/sdk/function",
       "@prologue/sdk/model",
+      "@prologue/sdk/session",
     ]);
-    expect(plan.rows.filter((row) => row.state === "unavailable")).toHaveLength(18);
+    expect(plan.rows.filter((row) => row.state === "unavailable")).toHaveLength(17);
     expect(plan.rows.find((row) => row.specifier === "@prologue/sdk/host/tauri")).toMatchObject({
       environments: ["tauri"], expectedExecution: "not_applicable", expectedCapabilityEvidence: "unavailable",
     });
@@ -459,6 +475,7 @@ describe("clean consumer pure durable-handoff seams", () => {
       "@prologue/sdk",
       "@prologue/sdk/function",
       "@prologue/sdk/model",
+      "@prologue/sdk/session",
     ]);
     expect(receipt.receiptDigest).toBe(taggedDigest("prologue-clean-consumer-receipt-v1", (({ receiptDigest: _receiptDigest, ...rest }) => rest)(receipt)));
     expect(Object.isFrozen(receipt.rows[0])).toBe(true);

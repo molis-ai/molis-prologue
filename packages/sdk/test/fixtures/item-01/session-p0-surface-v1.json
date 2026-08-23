@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-024",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-exact",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "SessionP0ApiV1"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "method-set-exact",
+      "operation": "method-set",
+      "expected": {
+        "methods": ["create", "get", "setArchiveState"]
+      }
+    },
+    {
+      "id": "assignable-from-producers",
+      "operation": "type-relation",
+      "expected": {
+        "assignable": true
+      }
+    },
+    {
+      "id": "absent-directory-purge-runtime",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["list", "update", "beginPurge", "runtime.sessions", "projectModule"]
+      }
+    }
+  ]
+}

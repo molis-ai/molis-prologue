@@ -25,6 +25,8 @@ const FUNCTION_SPECIFIER = "@prologue/sdk/function";
 const FUNCTION_P0_PATH = "packages/sdk/src/function-p0.ts";
 const MODEL_SPECIFIER = "@prologue/sdk/model";
 const MODEL_P0_PATH = "packages/sdk/src/model-p0.ts";
+const SESSION_SPECIFIER = "@prologue/sdk/session";
+const SESSION_P0_PATH = "packages/sdk/src/session-p0.ts";
 const PACKAGE_VERSION = "1.0.0-rc.3";
 const TYPESCRIPT_VERSION = "5.9.3";
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
@@ -236,7 +238,7 @@ function generatedSourcePath(importPath) {
 
 /** @param {string} specifier */
 function isImplementedSpecifier(specifier) {
-  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER;
+  return specifier === PACKAGE_NAME || specifier === FUNCTION_SPECIFIER || specifier === MODEL_SPECIFIER || specifier === SESSION_SPECIFIER;
 }
 
 /** @param {string} specifier */
@@ -244,6 +246,7 @@ function generatedBodyKind(specifier) {
   if (specifier === PACKAGE_NAME) return "root-package-info-reexport-v1";
   if (specifier === FUNCTION_SPECIFIER) return "function-p0-types-reexport-v1";
   if (specifier === MODEL_SPECIFIER) return "model-p0-types-reexport-v1";
+  if (specifier === SESSION_SPECIFIER) return "session-p0-types-reexport-v1";
   return "unavailable-empty-module-v1";
 }
 
@@ -252,6 +255,7 @@ function generatedPayload(specifier) {
   if (specifier === PACKAGE_NAME) return 'export * from "./package-info.js";\n';
   if (specifier === FUNCTION_SPECIFIER) return 'export * from "./function-p0.js";\n';
   if (specifier === MODEL_SPECIFIER) return 'export * from "./model-p0.js";\n';
+  if (specifier === SESSION_SPECIFIER) return 'export * from "./session-p0.js";\n';
   return "export {};\n";
 }
 
@@ -435,6 +439,11 @@ function validatePlan(input) {
       const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
       if (sourceRef.ownerItem !== "ITEM-03" || sourceRef.path !== MODEL_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
       normalizedSourceRefs = [{ ownerItem: "ITEM-03", path: MODEL_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
+    } else if (specifier === SESSION_SPECIFIER) {
+      if (sourceRefs.length !== 1) fail(code);
+      const sourceRef = closedRecord(sourceRefs[0], ["ownerItem", "path", "digest"], code);
+      if (sourceRef.ownerItem !== "ITEM-04" || sourceRef.path !== SESSION_P0_PATH || !isDigest(sourceRef.digest)) fail(code);
+      normalizedSourceRefs = [{ ownerItem: "ITEM-04", path: SESSION_P0_PATH, digest: /** @type {string} */ (sourceRef.digest) }];
     } else {
       if (sourceRefs.length !== 0) fail(code);
       normalizedSourceRefs = [];
@@ -460,10 +469,12 @@ function validatePlan(input) {
   const rootSourceRef = entries.find((entry) => entry.specifier === PACKAGE_NAME)?.sourceRefs[0];
   const functionSourceRef = entries.find((entry) => entry.specifier === FUNCTION_SPECIFIER)?.sourceRefs[0];
   const modelSourceRef = entries.find((entry) => entry.specifier === MODEL_SPECIFIER)?.sourceRefs[0];
-  if (!rootSourceRef || !functionSourceRef || !modelSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
+  const sessionSourceRef = entries.find((entry) => entry.specifier === SESSION_SPECIFIER)?.sourceRefs[0];
+  if (!rootSourceRef || !functionSourceRef || !modelSourceRef || !sessionSourceRef || plan.sourceBindingSetDigest !== taggedDigest("prologue-entrypoint-source-bindings-v1", [
     { specifier: PACKAGE_NAME, ...rootSourceRef },
     { specifier: FUNCTION_SPECIFIER, ...functionSourceRef },
     { specifier: MODEL_SPECIFIER, ...modelSourceRef },
+    { specifier: SESSION_SPECIFIER, ...sessionSourceRef },
   ])) fail(code);
   const identity = {
     schemaVersion: 1,
@@ -651,7 +662,7 @@ function deriveCleanConsumerExecutionPlanUnchecked(input) {
     };
   });
   if (rows.filter((row) => row.expectedExecution === "passed").map((row) => row.specifier).join("\0") !==
-    `${PACKAGE_NAME}\0${FUNCTION_SPECIFIER}\0${MODEL_SPECIFIER}`) {
+    `${PACKAGE_NAME}\0${FUNCTION_SPECIFIER}\0${MODEL_SPECIFIER}\0${SESSION_SPECIFIER}`) {
     fail("CLEAN_CONSUMER_EXECUTION_SET_MISMATCH");
   }
   const withoutDigest = {
