@@ -138,7 +138,9 @@
 
 `WO-ITEM-03-010` leftover usage.commit 已 `ready / done`：factory duck-type `usage.commit`；dispatched commit=1。fixture `FX-ITEM-03-059` / `CTR-ITEM-03-067` / `BEH-ITEM-03-037`。
 
-`WO-ITEM-03-010` leftover remaining unique 现为 `ready / done`：dispatched commit 输出 leftover-pin `{ref}` 后 `usageReceiptRefs` 恰好一枚。focused 33/33，consume 12/12，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-060` / `CTR-ITEM-03-068` / `BEH-ITEM-03-038`。typed `T` / public / digest pairing 仍后继。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。不得把 03-013 / 03-019 / 04-011 / 03-011 整页标 ready。
+`WO-ITEM-03-010` leftover-pin `{ref}` 已 `ready / done`：dispatched `usageReceiptRefs` 恰好一枚。fixture `FX-ITEM-03-060` / `CTR-ITEM-03-068` / `BEH-ITEM-03-038`。
+
+`WO-ITEM-03-010` leftover remaining unique 现为 `ready / ready`：dispatched commit 输出 leftover-pin `{ref, receiptDigest}` 后 `usageReceiptDigests` 与 refs 同长度 1（CTR-ITEM-03-069 / FX-ITEM-03-061 / BEH-ITEM-03-039）。typed `T` / public / Clock / 004-AT get 仍后继。禁止 `010-H` / `010-L` / `013-F`。不得占用 `FX-ITEM-03-022`。不得把 03-013 / 03-019 / 04-011 / 03-011 整页标 ready。
 
 `WO-ITEM-03-010-A` 已 `done/accepted`：空 tools Domain `preflightModelCallOptionsV1`。focused 12/12。不把 010 整页标 ready。
 

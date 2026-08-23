@@ -72,6 +72,16 @@ Given `open.status=known_not_dispatched`，When start，Then settleAttempt `usag
 
 Given commit 无 `ref`，When dispatched start，Then `MODEL_INPUT_INVALID` 且 settleAttempt=0。production 源码不得 import `commit-usage`。不得构造 013-B source。
 
+### BEH-ITEM-03-039 leftover usageReceiptDigests pairing
+
+Given dispatched `usage.commit` 返回 leftover-pin `{ref, receiptDigest}`，When `createModelCallV1.start`，Then `settleAttempt.usageReceiptDigests` 恰好 `[receiptDigest]` 且与 `usageReceiptRefs` 同长度 1。
+
+Given `open.status=unknown`，When start，Then commit=0 且不写 digests。
+
+Given `open.status=known_not_dispatched`，When start，Then settleAttempt 无非空 `usageReceiptDigests`。
+
+Given commit 无 `receiptDigest` 或形非法，When dispatched start，Then `MODEL_INPUT_INVALID` 且 settleAttempt=0。production 源码不得 import `commit-usage`。不得构造 013-B FRAME。不得读 Clock。
+
 `WO-ITEM-03-012` leftover remaining unique（JS Channel 译帧 / CTR-ITEM-03-066）已证明：dispatched 开结果含 `frames` AsyncIterable；sequence 上收进 ProviderWireFrame；gap/reorder 停 iterate 且不改开结果三态；known_not_dispatched 无 frames。012-H 脚本化 execute 仍不可达。禁止 `012-Z`。
 
 `WO-ITEM-03-010-B` 已验收 Domain reasoning `effort`：`minimal|low|medium|high|xhigh`。未知字面为 `MODEL_INPUT_INVALID`。adapter 求交 / `MODEL_OPTION_UNSUPPORTED` 仍归 010-A。

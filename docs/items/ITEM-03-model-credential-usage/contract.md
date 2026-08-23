@@ -1468,7 +1468,17 @@ export interface UsageSummary {
 - **输入 / 输出：** commit 输出 duck-type `{ref}`。dispatched settle `usageReceiptRefs:[ref]`；缺 ref → `MODEL_INPUT_INVALID`。
 - **稳定错误：** `MODEL_INPUT_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-03-060`。`FX-ITEM-03-055` / `056` / `057` / `059` 回归。不得占用 `FX-ITEM-03-022`。
-- **版本：** `1`。013-B source / Clock / digest pairing / typed `T` / `010-H` / `010-L` / `013-F` / public 进入本切片为 breaking。
+- **版本：** `1`。013-B source / Clock / digest pairing / typed `T` / `010-H` / `010-L` / `013-F` / public 进入本切片为 breaking。usageReceiptDigests leftover 由 CTR-ITEM-03-069 领取。
+
+### CTR-ITEM-03-069 ModelCall leftover-pin usageReceiptDigests pairing（010 leftover remaining）
+
+`WO-ITEM-03-010` leftover 剩余唯一产品：dispatched commit 输出 leftover-pin `{ref, receiptDigest}` 后 `settleAttempt.usageReceiptDigests` 与 refs 同长度 1。unknown 不写；known_not_dispatched 不传非空 digests。缺 / 非法 digest → `MODEL_INPUT_INVALID` settle=0。不构造 013-B FRAME。不调 004-AT get。production 不得 import `commit-usage`。禁止 `010-H` / `010-L` / `013-F`。
+
+- **Surface：** `packages/sdk/src/model/application/call-model.ts#createModelCallV1`。无 public export。
+- **输入 / 输出：** commit 输出 duck-type `{ref, receiptDigest}`。`receiptDigest` 为 `sha256:`+64 小写 hex。dispatched settle 同长度 pairing；缺 digest → `MODEL_INPUT_INVALID`。
+- **稳定错误：** `MODEL_INPUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-03-061`。`FX-ITEM-03-055` / `056` / `057` / `059` / `060` 回归。不得占用 `FX-ITEM-03-022`。
+- **版本：** `1`。013-B FRAME / Clock / 004-AT get / typed `T` / `010-H` / `010-L` / `013-F` / public 进入本切片为 breaking。
 
 ### CTR-ITEM-03-017 Usage cost Domain（013-A）
 
