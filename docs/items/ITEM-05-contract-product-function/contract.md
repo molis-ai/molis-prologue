@@ -995,6 +995,7 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 | CTR-ITEM-05-169 | run existing-attempt execute-intent persist consume（008-BOUND） | APPLY → 004-AP | extra-key / timeout / reconcile | 组合测试 | `1`；execute 三态 / persist profileRef / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-170 | run existing-attempt execute-intent inspect（008-READ） | PEEK → run.executeIntent | extra-key / 未 BOUND | 组合测试 | `1`；execute 三态 / persist / 008 整页进入本切片为 breaking |
 | CTR-ITEM-05-171 | run existing-attempt Host execute compose（008 父页剩余） | READ → Host 十九键 execute → 三态 `open` | extra-key / 未 BOUND / mismatch | `FX-ITEM-05-171` | `1`；sink / Function 发网 / 标 03-012 ready 为 breaking |
+| CTR-ITEM-05-172 | type-only ProductFunctionP0PartialV1（012 leftover） | prepare+run P0 types | extra replay/retry/commands/typed T | `FX-ITEM-05-172` | `1`；command / public barrel / generic T / 标 012 整页 ready 为 breaking |
 
 ## Invocation algorithm 与 limits
 
@@ -2303,6 +2304,16 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 BOUND `RECONCILIATION_REQUIRED`。
 - **Mock / 消费方：** 组合测试。不要冻 Host execute / 004-AO。
 - **版本：** `1`。execute 三态 / persist / origin 进入 JS / 008 整页进入本切片为 breaking。
+
+### CTR-ITEM-05-172 type-only ProductFunctionP0PartialV1（012 leftover）
+
+`WO-ITEM-05-012` leftover remaining unique 交付 type-only `ProductFunctionP0PartialV1`。producer 为已验收 `ProductFunctionPreparePort.prepare(unknown)` 与 `ProductFunctionRunPort.run(unknown)`。不 wrapping PIPE / leftover-pin finalize / Host execute 当 command 或 `@prologue/sdk/function`。typed `T` / replay / retry / `requiredCapabilities` 诚实 out of scope。禁止 `007-PUBLIC`。
+
+- **Surface：** `packages/sdk/src/function/public/product-function-p0-partial.ts`。type-only；value=[]。
+- **输入 / 输出：** keys exact `prepare` / `run`。两 producer assignable → 本表面。
+- **稳定错误：** N/A（无 runtime value）。
+- **Mock / 消费方：** focused `FX-ITEM-05-172`。不要冻 command / public barrel / generic T。
+- **版本：** `1`。command / `@prologue/sdk/function` implemented cut / typed `T` / 标 012 整页 ready 为 breaking。
 
 ### CTR-ITEM-05-171 run existing-attempt Host execute compose（008 父页剩余）
 

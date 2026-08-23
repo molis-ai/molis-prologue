@@ -16,7 +16,7 @@
 
 **2026-08-19 leftover：Function persist / public prepare 不能再冻 ready/ready 字母页。** persist 半边已由 `007-G` / `007-H` + `007-PUT` + `007-PIPE` + parent pipeline 收口。把 PIPE 再包一层 public 过薄。四键 public prepare 仍缺 `requiredCapabilities` 抽取、BEH-002、CTR-005 public 类型、metadata Port；`FX-ITEM-05-015` 44 cases 仍绑未验收外国 owner，不得冻整表。不得新建 `007-PUBLIC`。详见 [`WO-ITEM-05-007.md`](./work-orders/WO-ITEM-05-007.md) §0.1。
 
-**2026-08-23 leftover remaining unique（05-012）：KEEP_BLOCKED。** wrapping PIPE / leftover-pin finalize / Host execute 当 command **过薄**。envelope-only unknown action/version deny **微 WO**。public barrel / typed `T` / `requiredCapabilities` 仍外国。05-008 leftover Host execute 已 `ready/done`；`copyOpen` leftover-pin 忽略 extra `frames`。ITEM-02 leftover `projectModule` 在飞，无 `runtime.functions`。`@prologue/sdk/function` ITEM-01 unavailable。禁止 `007-PUBLIC` / 航海词。不得占用 `FX-ITEM-05-015`。页首仍 `incomplete/blocked`。详见 [`WO-ITEM-05-012.md`](./work-orders/WO-ITEM-05-012.md) §0。
+**2026-08-23 leftover remaining unique（05-012）：KEEP_BLOCKED wrapping leftover-pin 当 command / public barrel / typed T。** 本 leftover 领取闭集 type-only `ProductFunctionP0PartialV1`（prepare+run）。详见 [`WO-ITEM-05-012.md`](./work-orders/WO-ITEM-05-012.md) leftover remaining unique。禁止 `007-PUBLIC`。不得占用 `FX-ITEM-05-015`。页首仍 `incomplete/blocked`。
 
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
@@ -316,7 +316,7 @@
 
 `WO-ITEM-05-007` 2026-08-19 leftover：Function persist / public prepare **不能冻** `ready/ready` 字母页。persist 已关；再包 PIPE 过薄；四键 public prepare 与 FX-015 整表仍缺外国事实。007 整页保持 `incomplete/blocked`。不得新建 `007-PUBLIC`。
 
-`WO-ITEM-05-012` leftover remaining unique 2026-08-23 leftover-check：**KEEP_BLOCKED**。wrapping PIPE / leftover-pin finalize / Host execute 当 command **过薄**。envelope-only **微 WO**。public barrel / typed `T` / `requiredCapabilities` 仍外国。禁止 `007-PUBLIC` / 航海词。页首仍 `incomplete/blocked`。不得占用 `FX-ITEM-05-015`。不得把本页标 ready。
+`WO-ITEM-05-012` leftover remaining unique 现为 `ready / done`：type-only `ProductFunctionP0PartialV1`（prepare+run）来自已验收 `ProductFunctionPreparePort` / `ProductFunctionRunPort`。focused 6/6，isolated tsc allowlist，`ARCHITECTURE_VALID`。不 wrapping leftover-pin 为 command / `@prologue/sdk/function` / typed `T`。fixture `FX-ITEM-05-172` / `CTR-ITEM-05-172` / `BEH-ITEM-05-017`。禁止 `007-PUBLIC`。不得占用 `FX-ITEM-05-015`。012 整页仍 `incomplete / blocked`。不得把 007 / 008 / 009 / 010 / 013 / 04-011 整页标 ready。
 
 `WO-ITEM-05-008-BEGIN` 已 `ready / done / accepted`：05 编排 004-AD/AE begin/release。focused 5/5，004-AE 6/6，PIPE 5/5。execute / join / resume 可观察。007 / 008 / 04-011 整页仍 blocked。不得占用 `FX-ITEM-05-015`。
 

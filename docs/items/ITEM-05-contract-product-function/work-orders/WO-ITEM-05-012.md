@@ -1,6 +1,68 @@
 # WO-ITEM-05-012 技术任务书
 
-> 本页是 ACT-ITEM-05-012 **父页**剩余 typed command leftover remaining unique 的唯一设计入口。**不得**新建航海词 / `007-PUBLIC`。字母页不存在。05-008 leftover Host execute 已 `ready/done`；`copyOpen` leftover-pin 忽略 extra `frames`。本 leftover **KEEP_BLOCKED**。不得把 007 / 008 / 009 / 010 / 013 / 04-011 / 03-010 / 03-012 / 12-005 整页标 ready。不得占用 `FX-ITEM-05-015`。不得改 package.json / API Report / Runtime。
+> 这是本 Work Order leftover remaining unique 的唯一技术需求书。实现者只需读本 leftover 与第 2.2 节列出的 accepted source。禁止 `007-PUBLIC`。不得 wrapping leftover-pin。
+
+## leftover（012 剩余 unique：type-only ProductFunctionP0PartialV1）
+
+**2026-08-23 leftover 核对（05-008 leftover Host execute 已 done；ITEM-01 `/model` type source-binding 已 done；冻 prepare+run P0 types）：** wrapping PIPE / leftover-pin finalize / Host execute 当 command 或 `@prologue/sdk/function` **过薄**。envelope-only unknown action/version deny **微 WO**。typed `T` / `requiredCapabilities` / replay/retry **诚实 out of scope**。**剩余 unique 现可独立观察：** 已验收 `ProductFunctionPreparePort.prepare(unknown)` 与 `ProductFunctionRunPort.run(unknown)`；public type 缺。本 leftover 领取闭集 type-only `ProductFunctionP0PartialV1`。禁止 `007-PUBLIC`。不得 command。不得 factory。不得改 package.json / API Report / Runtime。
+
+```text
+packages/sdk/src/function/public/product-function-p0-partial.ts
+→ type exports exact: ProductFunctionP0PartialV1, ProductFunctionPrepareP0ApiV1, ProductFunctionRunP0ApiV1
+→ value=[]
+→ keys exact: prepare, run
+→ ProductFunctionPreparePort assignable → ProductFunctionPrepareP0ApiV1
+→ ProductFunctionRunPort assignable → ProductFunctionRunP0ApiV1
+→ replay / retry / commands / create / attachPromptBuilder / ProductFunctionResult / OperationHandle / generic T exact-absent
+```
+
+- prepare 输入 type-import 自 accepted `ProductFunctionPreparePort`（`Parameters<Service>`）。run 闭集 `unknown`，与 accepted `ProductFunctionRunPort.run` 同形；public 不得 import ports。不 re-export Port / PIPE handle / Host execute factory。
+- leftover exact-absent：`requiredCapabilities`、`modelOverride`、`runtime.functions`、`createProductFunctionRun`、`project`。
+- 不得 value factory、WeakMap、command router、`export *` / default / namespace。
+- 不得改 007 leftover 产品、008 leftover Host execute 产品、Host crate、package、API Report、Runtime。
+
+**CTR-ITEM-05-172。** fixture `FX-ITEM-05-172`。不得占用 `FX-ITEM-05-015` / `009` / `171`。
+
+允许修改：
+
+```text
+packages/sdk/src/function/public/product-function-p0-partial.ts
+packages/sdk/test/item-05/product-function-p0-partial.test.ts
+packages/sdk/test/fixtures/item-05/product-function-p0-partial-v1.json
+docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-012.md
+docs/items/ITEM-05-contract-product-function/README.md
+docs/items/ITEM-05-contract-product-function/contract.md
+docs/items/ITEM-05-contract-product-function/behavior.md
+```
+
+禁止改 Host / Runtime / package.json / API Report / 007 leftover 产品 / 008 leftover Host execute 产品。不得新建 `007-PUBLIC`。数字字面不得下划线。整页 012 仍 `incomplete/blocked`。
+
+### leftover 验收
+
+`product-function-p0-partial-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-05-172",contractVersion:1,cases:[...]}`。至少：
+
+1. type exports exact 三名；value=[]
+2. keys exact prepare / run
+3. 两 producer assignable → 本表面
+4. extra replay/retry/commands/typed T exact-absent
+
+VAL：focused `product-function-p0-partial.test.ts`；isolated tsc 本 allowlist；`ARCHITECTURE_VALID`。
+
+---
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-05` / `ACT-ITEM-05-012` leftover type-only `ProductFunctionP0PartialV1` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover type-only ProductFunctionP0PartialV1：三 type export、value=[]、keys prepare/run、两 Port assignable；focused 6/6；ARCHITECTURE_VALID；无 `007-PUBLIC`；未占用 `FX-ITEM-05-015` |
+| 优先级 / Milestone | `P0` / `M2` + Function P0 type surface |
+| 迁移分类 | `全新实现`；不复制 Adeptify 源码；vendor copy=`0` |
+
+---
+
+> 本页是 ACT-ITEM-05-012 **父页**剩余 typed command leftover remaining unique 的唯一设计入口。**不得**新建航海词 / `007-PUBLIC`。字母页不存在。05-008 leftover Host execute 已 `ready/done`；`copyOpen` leftover-pin 忽略 extra `frames`。command / public barrel / typed `T` leftover **KEEP_BLOCKED**。不得把 007 / 008 / 009 / 010 / 013 / 04-011 / 03-010 / 03-012 / 12-005 整页标 ready。不得占用 `FX-ITEM-05-015`。不得改 package.json / API Report / Runtime。
 
 | 项目 | 值 |
 |---|---|
