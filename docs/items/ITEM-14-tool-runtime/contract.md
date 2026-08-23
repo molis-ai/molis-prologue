@@ -504,10 +504,20 @@ function createSearchFilesBuiltin(input: Readonly<{ files: FileReadPort }>): Sea
 
 ### CTR-ITEM-14-026 Tool mock runtime bind（009 leftover）
 
-`WO-ITEM-14-009-A` leftover 剩余唯一产品已交付：testing `bindMockToolRuntimeV1`。必须调用 shipped 五个 `create*Builtin`。edit-file / run-command / script / public TestKit / contract 整表 out of scope。禁止 `009-C`。
+`WO-ITEM-14-009-A` leftover 五 factory bind 已交付：testing `bindMockToolRuntimeV1`。必须调用 shipped 五个 `create*Builtin`。edit-file / script / public TestKit / contract 整表 out of scope。禁止 `009-C`。CTR-ITEM-14-029 领取 leftover `run-command` factory。
 
 - **Surface：** `packages/sdk/src/testing/mock-tool-runtime.ts#bindMockToolRuntimeV1`。无 public export。
 - **输入 / 输出：** closed `{ schemaVersion:1, files, pending, web }` → `{ readFile, searchFiles, writeFile, askUser, webFetch }`。
 - **稳定错误：** `RUNTIME_OPTIONS_INVALID`。
 - **Mock / 消费方：** focused `FX-ITEM-14-020`。006-A 回归。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
-- **版本：** `1`。public TestKit / contract 整表 / `009-C` 进入本切片为 breaking。
+- **版本：** `1`。public TestKit / contract 整表 / `009-C` 进入本切片为 breaking。CTR-ITEM-14-029 领取第六 factory。
+
+### CTR-ITEM-14-029 Tool mock runtime bind run-command（009 leftover remaining）
+
+`WO-ITEM-14-009-A` leftover 剩余唯一产品：`bindMockToolRuntimeV1` 必须再调 shipped `createRunCommandBuiltin`。edit-file / script / 14-004 第一波 / public TestKit out of scope。禁止 `009-C`。
+
+- **Surface：** `packages/sdk/src/testing/mock-tool-runtime.ts#bindMockToolRuntimeV1`。无 public export。
+- **输入 / 输出：** closed `{ schemaVersion:1, files, pending, web, commands }` → `{ readFile, searchFiles, writeFile, askUser, webFetch, runCommand }`。
+- **稳定错误：** `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-14-023`。`FX-ITEM-14-020` 随闭集增键回归。不得占用 `FX-ITEM-14-001` / `003` / `004` / `005`。
+- **版本：** `1`。public TestKit / contract 整表 / `009-C` / edit-file / script / 第一波 write 进入本切片为 breaking。

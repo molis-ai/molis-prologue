@@ -38,7 +38,9 @@ ACT-002 只证明：BEH-ITEM-14-002 的 unknown / schema-invalid / missing-misma
 
 `WO-ITEM-14-005` leftover 额外证明：`web-fetch` 恰好一次 duck-type `fetch`；`http://` / userinfo / extra `origin`/`cookies` fetch=0；write/command kind → `TOOL_DISPATCH_UNAVAILABLE`。Host DNS / redirect 仍 out of scope。
 
-`WO-ITEM-14-009` leftover 已交付：testing `bindMockToolRuntimeV1` 必须调用 shipped 五个 create factory。edit-file / run-command / script / public TestKit 仍 out of scope。
+`WO-ITEM-14-009` leftover 已交付：testing `bindMockToolRuntimeV1` 必须调用 shipped 五个 create factory。
+
+`WO-ITEM-14-009` leftover remaining unique 证明：一次 bind 必须再调 shipped `createRunCommandBuiltin`；缺 `commands` / extra `shell` bind 失败且 factory=0；edit-file / script / public TestKit / 14-004 第一波仍 out of scope。
 
 `WO-ITEM-14-002` leftover 额外证明：已登记 Tool 经 `createToolFreezeService` + `freezeModelToolBundleV1` 交出 metadata-only `FrozenModelToolBundleV1`；extra `origin`/`callback`/`execute` freeze=0；fingerprint/tombstone drift 发 `MODEL_TOOL_DEFINITION_STALE` 且不得含 attachment。Host execute / 03-010 整页仍 out of scope。
 
