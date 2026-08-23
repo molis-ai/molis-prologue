@@ -105,6 +105,8 @@
 
 2026-08-24 ITEM-10 Host topology correction：`WO-ITEM-10-008` 已 `done/accepted`。Authorization Grant focused gate改用三元组相邻/相对顺序、全局严格排序与capability exact binding，不再冻结其他owner新增命令后的历史下标；fresh review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 ITEM-04 facade oracle correction：`WO-ITEM-04-002-B` 已 `done/accepted`。Session Application source gate接受合法`SessionSnapshot` type-only facade，并以全AST exact oracle拒绝任意额外/local/nested/default export；focused 18/18，fresh review Blocker/P1/P2=`0/0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |

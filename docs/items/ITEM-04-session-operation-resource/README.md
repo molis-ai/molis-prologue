@@ -19,6 +19,7 @@
 | 3 | [WO-ITEM-04-001-A](./work-orders/WO-ITEM-04-001-A.md) | `ready` | `done` |
 | 4 | [WO-ITEM-04-002-A](./work-orders/WO-ITEM-04-002-A.md) | `ready` | `done` |
 | 5 | [WO-ITEM-04-002](./work-orders/WO-ITEM-04-002.md) | `ready` | `done` |
+| 5B | [WO-ITEM-04-002-B](./work-orders/WO-ITEM-04-002-B.md) | `ready` | `done` |
 | 6 | [WO-ITEM-04-003](./work-orders/WO-ITEM-04-003.md) | `ready` | `done` |
 | 6B | [WO-ITEM-04-003-B](./work-orders/WO-ITEM-04-003-B.md) | `ready` | `done` |
 | 6C | [WO-ITEM-04-003-C](./work-orders/WO-ITEM-04-003-C.md) | `ready` | `done` |
@@ -128,6 +129,8 @@
 | 24 | [WO-ITEM-04-016](./work-orders/WO-ITEM-04-016.md) | `incomplete` | `blocked` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-04-002-B` 已 `ready / done / accepted`：CASE-002接受current合法`SessionSnapshot` type-only facade，同时以全AST exact oracle拒绝alias/star/额外binding、local/nested export与export assignment。focused 18/18、strict TypeScript、fresh review Blocker/P1/P2=`0/0/0`；production零改动。
 
 WO-ITEM-04-002 revision 5、WO-ITEM-04-003、WO-ITEM-04-001-B、WO-ITEM-04-004、WO-ITEM-04-005、WO-ITEM-04-006、WO-ITEM-04-007 与 WO-ITEM-04-008 均已 `done/accepted`：Session durable claim、pure Operation/Attempt aggregate、Domain inventory correction、durable Operation application/repository、canonical event journal、subscription/backpressure、ResultResource semantic lifecycle 与 retention/purge/GC 均已闭合。
 
