@@ -27,6 +27,7 @@
 | 6 | [WO-ITEM-12-008](./work-orders/WO-ITEM-12-008.md) | `ready` | `done` |
 | 7 | [WO-ITEM-12-009](./work-orders/WO-ITEM-12-009.md) | `ready` | `done` |
 | 8 | [WO-ITEM-12-009-A](./work-orders/WO-ITEM-12-009-A.md) | `ready` | `done` |
+| 8T | [WO-ITEM-12-009-A-TOPOLOGY](./work-orders/WO-ITEM-12-009-A-TOPOLOGY.md) | `ready` | `done` |
 | 8B | [WO-ITEM-12-009-B](./work-orders/WO-ITEM-12-009-B.md) | `ready` | `done` |
 | 8C | [WO-ITEM-12-009-C](./work-orders/WO-ITEM-12-009-C.md) | `ready` | `done` |
 | 8D | [WO-ITEM-12-009-D](./work-orders/WO-ITEM-12-009-D.md) | `ready` | `done` |
@@ -45,6 +46,8 @@
 | 12D | [WO-ITEM-12-007-D](./work-orders/WO-ITEM-12-007-D.md) | `ready` | `done` |
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
+
+`WO-ITEM-12-009-A-TOPOLOGY` 已 `ready / done / accepted`：relation与PolicyReceipt Rust topology gate只验证各自唯一capability、exact-four/exact-three、registry/full-ID配对及default ACL隔离，不再冻结外国owner增长后的全局计数；focused 20/20、workspace全绿（原有macOS Keychain 1项ignored）、fresh review Blocker/P1/P2=`0/0/0`，production零改动。
 
 WO-ITEM-12-001 已 `done/accepted`：`policy-domain-v1` 五个pure domain module、`FX-ITEM-12-002` 24个closed case/8 mutants与exact七文件均已交付；最终focused 41/41、strict TypeScript、accepted owner regression 140/140及scoped diff全绿，复审Blocker/P1/P2为0。它只交付typed target/rule/matcher/total ordering，不交付最终allow/ask/deny、PolicyReceipt、Admin、Effect ledger或Host sandbox。Adeptify disposition为`借鉴`，本WO未复制vendor代码。
 

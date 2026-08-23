@@ -107,6 +107,8 @@
 
 2026-08-24 ITEM-04 facade oracle correction：`WO-ITEM-04-002-B` 已 `done/accepted`。Session Application source gate接受合法`SessionSnapshot` type-only facade，并以全AST exact oracle拒绝任意额外/local/nested/default export；focused 18/18，fresh review Blocker/P1/P2=`0/0/0`。
 
+2026-08-24 ITEM-12 Host topology correction：`WO-ITEM-12-009-A-TOPOLOGY` 已 `done/accepted`。relation与PolicyReceipt gates改用owner exact commands、唯一capability、registry/full-ID配对及default ACL隔离，不再冻结全局历史计数；focused 20/20、Rust workspace全绿，fresh review Blocker/P1/P2=`0/0/0`。
+
 ### 3.1 跨 Item 集成的唯一 primary owner
 
 | Integration / AC | Primary owner | Consumer-only Items | 唯一关闭规则 |

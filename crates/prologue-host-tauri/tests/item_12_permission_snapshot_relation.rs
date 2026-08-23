@@ -1,4 +1,6 @@
-use prologue_host_contract::{COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS};
+use prologue_host_contract::{
+    CAPABILITY_COMMANDS, COMMAND_NAMES, DEFAULT_COMMAND_NAMES, FULL_COMMAND_IDS,
+};
 use prologue_storage::permission_relation::{
     SNAPSHOT_KIND, definition_content_digest_from_stored_record,
 };
@@ -91,18 +93,46 @@ fn app_with(commands: &[&str]) -> (tauri::App<MockRuntime>, tauri::WebviewWindow
 }
 
 #[test]
-fn topology_is_exact_27_9_and_relation_acl_is_disjoint() {
-    assert_eq!(COMMAND_NAMES.len(), 49);
-    assert_eq!(FULL_COMMAND_IDS.len(), 42);
-    assert_eq!(DEFAULT_COMMAND_NAMES.len(), 16);
-    for command in RELATION_COMMANDS {
-        assert!(FULL_COMMAND_IDS.contains(&command));
-        assert!(
-            !DEFAULT_COMMAND_NAMES
-                .iter()
-                .any(|name| command.ends_with(name))
+fn relation_owner_commands_are_ordered_and_excluded_from_default_acl() {
+    let mut relation_capabilities = CAPABILITY_COMMANDS
+        .iter()
+        .filter(|(capability, _)| *capability == "permission-snapshot-relation@1");
+    let capability_commands = relation_capabilities
+        .next()
+        .map(|(_, commands)| *commands)
+        .expect("permission snapshot relation capability");
+    assert!(
+        relation_capabilities.next().is_none(),
+        "relation capability owner must be unique"
+    );
+    assert_eq!(capability_commands, RELATION_COMMANDS.as_slice());
+
+    let mut command_positions = Vec::with_capacity(RELATION_COMMANDS.len());
+    for full_command_id in RELATION_COMMANDS {
+        let command_name = full_command_id
+            .strip_prefix("plugin:prologue-host|")
+            .expect("relation command uses the plugin namespace");
+        let command_position = COMMAND_NAMES
+            .iter()
+            .position(|candidate| *candidate == command_name)
+            .expect("relation command is registered");
+        assert_eq!(
+            FULL_COMMAND_IDS.get(command_position),
+            Some(&full_command_id),
+            "command name and full id must stay paired"
         );
+        assert!(
+            !DEFAULT_COMMAND_NAMES.contains(&command_name),
+            "relation authority must remain explicit"
+        );
+        command_positions.push(command_position);
     }
+    assert!(
+        command_positions
+            .windows(2)
+            .all(|positions| positions[0] < positions[1]),
+        "relation commands must retain canonical command order"
+    );
 }
 
 #[test]
