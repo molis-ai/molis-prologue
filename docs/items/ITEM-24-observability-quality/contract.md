@@ -197,9 +197,19 @@ CompletionEvidence 只能引用实际生成的 test/change/operation receipts；
 | `NEG-02-extra-key` | extra | `OBS_EVENT_INVALID` |
 | `NEG-03-block-no-plaintext` | PEM | `block`；JSON 无 PEM 原文 |
 
-#### CTR-ITEM-24-010.3 ACT-ITEM-24-009 leftover（未冻）
+#### CTR-ITEM-24-010.3 ACT-ITEM-24-009 leftover Host-known 表
 
-`WO-ITEM-13-004` 已 `ready/done`：Host `file_commit_patch_v1` 对 `secretScanDecisionRef` fail-closed lookup。HostState 无 decision 表 → `SECRET_SCAN_REQUIRED`，公共 `writeCount=0`，拓扑 44/14。ITEM-13 只消费，不发明 scanner，不调 JS issuer。这不是 receipt 体复验，也不是 Memory receipt 当 Host 证据。lookup 体、Host-known 表与生产 plant、ResultResource `pendingContentRef`、`warn` / `overrideApprovalRef` 仍未冻。ITEM-02 无 secret-scan command。禁止把 009 整页标 ready。
+`WO-ITEM-24-009` leftover 领取 crate-internal Host-known decision 表（`CTR-ITEM-24-017`）。13-004 consume stub 仍 fail-closed 直到后继 leftover 接线 `lookup_secret_scan_allow`。生产 plant command / ResultResource pending / `warn` override **诚实 out of scope**。ITEM-02 无 secret-scan command。禁止把 009 整页标为已完成写闸。禁止 `009-C`。
+
+### CTR-ITEM-24-017 leftover Host-known secret-scan decision 表（24-009 leftover）
+
+`WO-ITEM-24-009` leftover 剩余唯一产品：process-private `SecretScanDecisionState` + `lookup_allow`。无 Tauri command。无 JS Port。Memory `issueSecretScanDecisionV1` 不是 Host 行。13-004 `file_write.rs` 不在本页。禁止 `009-C`。
+
+- **Surface：** `crates/prologue-host-tauri/src/secret_scan.rs` 的 `SecretScanDecisionState`（`apply` / `lookup_allow` / `bind_transport` / `authority_for`）；`lib.rs` `mod secret_scan;` + `HostState.secret_scans` + handshake bind。无 public JS export。无 Tauri command。
+- **输入 / 输出：** apply 闭集六键 `{schemaVersion:1, decisionId, revision, decision, expiresAtMs, idempotencyKey}` → 六键 snapshot `{schemaVersion, ref, decision, expiresAtMs, status}`（`status` 仅 `ready`）。`lookup_allow(authority, decisionId, revision, nowMs)`：恰好一行 `decision="allow"` 且 `nowMs < expiresAtMs` → Ok；否则 `SECRET_SCAN_REQUIRED`。illegal apply → `SECRET_SCAN_INPUT_INVALID` 且 persist=0。error/snapshot 无 content / PEM / token 原文。
+- **稳定错误：** `SECRET_SCAN_REQUIRED` / `SECRET_SCAN_INPUT_INVALID` / `SECRET_SCAN_AUTHORITY_INVALID` / `SECRET_SCAN_UNAVAILABLE` / `SECRET_SCAN_IDEMPOTENCY_CONFLICT`。本缝不发 `SECRET_SCAN_BLOCKED` / `OBS_*`。
+- **Mock / 消费方：** focused `FX-ITEM-24-015` + Rust `item_24_secret_scan`。真实消费者为后继 13-004 leftover；本页不改 `file_write.rs`。
+- **版本：** `1`。新 command / 把 Memory receipt 当 Host 行 / `009-C` / 改 49/16 / 标 13-004 整页 ready 为 breaking。
 
 ### CTR-ITEM-24-011 — direct requirement release check
 

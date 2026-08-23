@@ -84,7 +84,17 @@ Given 任一 P0 只有 plan 范围、缺 owner/CTR/BEH/非 `incomplete` WO/imple
 
 Given `secret-scan-decision` missing/expired/block/unavailable、warn无same-hash override，或 pending content/target/ruleset任一 fingerprint漂移，When ITEM-13 file commit，Then mutation queue保持未写、Host write count=0并发出无secret原文的deny audit。Given allow或有效warn override，Then同 receipt只能授权绑定的exact pending bytes/target一次，不授权其他patch/path。
 
-当前：13-004 只证明 **无 Host decision 表** → `SECRET_SCAN_REQUIRED` 且 writeCount=0。expired/block/drift/allow 的 Host 复验、warn override 与 ResultResource pending 仍未交付。Memory receipt 不能替代 Host-known 行。
+当前：13-004 consume stub 仍对无接线 fail-closed。`CTR-ITEM-24-017` leftover 交付 Host-known 表 + `lookup_allow`（crate-internal apply，无 command）。13-004 `lookup_secret_scan_allow` 接线仍后继。warn override 与 ResultResource pending 仍未交付。Memory receipt 不能替代 Host-known 行。
+
+### BEH-ITEM-24-015 leftover Host-known secret-scan 表
+
+Given 同一 Host process 内 attested authority 已 `apply` 一行 `decision="allow"` 且 `nowMs < expiresAtMs`，When `lookup_allow(decisionId, revision, nowMs)`，Then Ok，无 content 原文。
+
+Given 缺行、`restart()`、`decision="block"|"unavailable"`、或 `nowMs >= expiresAtMs`，When lookup_allow，Then `SECRET_SCAN_REQUIRED`。
+
+Given apply extra `origin` / 空 `decisionId` / 非整数 `expiresAtMs`，When apply，Then `SECRET_SCAN_INPUT_INVALID` 且 persist=0。
+
+Given 未 bind 的 transport，When authority_for / apply，Then `SECRET_SCAN_AUTHORITY_INVALID`。禁止 list。禁止新 command。13-004 commit 不在本行为。
 
 ### BEH-ITEM-24-012 — audit before/after commit crash windows
 

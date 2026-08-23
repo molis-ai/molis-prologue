@@ -51,6 +51,10 @@
 
 16-001 leftover remaining unique 已冻 `lookup_ready_by_checkpoint_id`（CTR-ITEM-16-043）。本页剩余 unique 是 **commit 调该 shipped 函数**，secret-scan 仍 fail-closed 诚实 out of scope。**等 16-001 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 16-001 / 24-009 / 12-005 整页标 ready。
 
+### 2026-08-23 leftover 核对（24-009 leftover Host-known 表设计冻结之后；等 producer）
+
+24-009 leftover remaining unique 已冻 crate-internal `lookup_allow`（CTR-ITEM-24-017）。本页剩余 unique 是 **`lookup_secret_scan_allow` 调用该 shipped 函数**。fingerprint-vs-HOLD / warn override / 生产 plant **诚实 out of scope**。**等 24-009 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 24-009 整页 / 12-005 标 ready。
+
 ### leftover（004 剩余 unique：消费 16-001 checkpointId 点查）
 
 16-001 leftover `lookup_ready_by_checkpoint_id` 已 `ready/done`。上一轮把 wrapping `assert_ready` 当本页 leftover **过薄**是对的：004-B 没有 `snapshot_id`。本轮 **Contract/owner 纠偏**：producer 已关；剩余 13-owned unique 是 **`lookup_checkpoint_ready` 调用 shipped `lookup_ready_by_checkpoint_id`**。secret-scan / Grant mint / writeCount=1 **诚实 out of scope**。禁止 `004-*`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052`。
