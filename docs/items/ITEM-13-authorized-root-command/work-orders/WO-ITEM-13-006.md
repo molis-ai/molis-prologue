@@ -6,16 +6,16 @@
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-006` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
 
 ## 当前结论
 
-13-004 leftover 已关 file-write Host。13-005 leftover 仍 blocked（durable queue）。本页 leftover 剩余唯一产品是 **Domain `compileExecuteProgramIntentV1`**：闭集 `execute-program` + `CommandSpec` 六键 → 冻结 intent，供后继 Host `CommandPort.execute` 原样消费。Host process / argv 真跑 / secret injection / 14 run-command builtin **out of scope**。
+13-004 leftover 已关 file-write Host。13-005 leftover 仍 blocked（durable queue）。本页 leftover 剩余唯一产品已交付 **Domain `compileExecuteProgramIntentV1`**：闭集 `execute-program` + `CommandSpec` 六键 → 冻结 intent，供后继 Host `CommandPort.execute` 原样消费。Host process / argv 真跑 / secret injection / 14 run-command builtin **out of scope**。
 
 **不得**新建 `006-A`。不得领取 `FX-ITEM-13-005` crash-queue。
 
-## leftover（006 剩余唯一产品）
+## leftover（006 剩余唯一产品，已交付）
 
 **已关闭：** 无字母切片。本页领取 Domain 编译半边。
 

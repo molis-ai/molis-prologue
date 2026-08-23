@@ -21,7 +21,7 @@
 | BEH-ITEM-13-017 | Host process restart | old path/grant/idempotency不恢复；inspect=`host-restarted-or-unknown`；reauth必须native picker且成功后new random id revision1；无automatic reopen/replay |
 | BEH-ITEM-13-018 | malformed closed input/wire、throwing structural Proxy trap、revoked Proxy、accessor/raw Rust error；以及 descriptor-safe canonical Array Proxy的throwing `get` trap | malformed/structural trap/revoked/accessor均fail closed，chooser/state=0；合法Array Proxy accepted且`get` trap count=0；不暴露absolute path/native handle/raw cause，返回bounded stable code |
 
-`WO-ITEM-13-006` leftover 现为 `ready / ready`：Domain `compileExecuteProgramIntentV1` 只编译 execute-program 信封。Host process / secret injection / 14 run-command 仍 out of scope。
+`WO-ITEM-13-006` leftover 已交付：Domain `compileExecuteProgramIntentV1` 只编译 execute-program 信封。Host process / secret injection / 14 run-command 仍 out of scope。
 
 WO-001 topology delegation behavior：同一implementation diff必须同时闭合semantic6与shared16（含`permissions/default.toml`，它是`prologue-host:default` exact16的唯一事实源，不得留在union外）；manifest/bridge/Rust protocol/plugin/ACL exact为20 commands / 7 capabilities，accepted existing16/6逐项不变，`prologue-host:default`仍exact16且新`prologue-host:authorized-root`必须consumer显式授予、只含root4。未显式授权时ACL在handler/chooser前拒绝且chooser/state=0；不得通过generic invoke、public export或第二registration owner补接。普通VAL-ITEM-13-007 / WO-001 Gate2只跑既有lifecycle文件的14 literal+6 mutation且native picker=0。rfd 0.17.2 macOS sync picker不得走Cargo `#[test]` worker；真实selected/cancel只由同一`item_13_authorized_root_lifecycle.rs`的`[[test]] harness=false` main-thread runner在exact smoke过滤参数与既有`PROLOGUE_RUN_REAL_ROOT_PICKER_SMOKE=1`同时满足时执行，可人工操作，不以mock替代、不新增文件、不跳过真实UI。
 

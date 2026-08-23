@@ -660,7 +660,7 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 
 ### CTR-ITEM-13-055 execute-program intent Domain（006 leftover）
 
-`WO-ITEM-13-006` leftover 剩余唯一产品：Domain `compileExecuteProgramIntentV1`。闭集 `kind="execute-program"` + `CommandSpec` 六键。Host execute / secret injection / 14 run-command out of scope。禁止 `006-A`。
+`WO-ITEM-13-006` leftover 剩余唯一产品已交付：Domain `compileExecuteProgramIntentV1`。闭集 `kind="execute-program"` + `CommandSpec` 六键。Host execute / secret injection / 14 run-command out of scope。禁止 `006-A`。
 
 - **Surface：** `packages/sdk/src/agent/domain/execute-program-intent.ts#compileExecuteProgramIntentV1`。无 public export。
 - **输入 / 输出：** closed `{ kind, spec }` → frozen `{ kind, spec }`。`cwdRef` 本地九键 OpaquePathRef，`kind` 仅 `"directory"`。
