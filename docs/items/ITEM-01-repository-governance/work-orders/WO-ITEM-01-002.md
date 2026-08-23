@@ -443,7 +443,8 @@ VAL：focused `model-resolution-p0-surface.test.ts` + `model-p0-surface.test.ts`
 | Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `/model` additive `ModelResolutionP0ApiV1` |
 | 设计修订 | `4` + leftover remaining unique |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `/model` additive `ModelResolutionP0ApiV1` 已由 `4ddc3aca` 交付；type export 五名、Partial 三键不变；focused 7/7，本轮三份表面合计 21/21；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `governance` / `M2` + model resolution P0 type |
 | 迁移分类 | `全新实现`；不复制 Adeptify 源码；vendor copy=`0` |
 
@@ -526,7 +527,8 @@ VAL：focused `session-p0-surface.test.ts` + `entrypoint-generation.test.ts` CAS
 | Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `@prologue/sdk/session` type-only source-binding |
 | 设计修订 | `4` + leftover remaining unique |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `@prologue/sdk/session` type-only source-binding 已由 `dd727913` 交付；type export 与 create/get/setArchiveState 闭集不变；focused 7/7，本轮三份表面合计 21/21；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `governance` / `M2` + session P0 type source-binding |
 | 迁移分类 | `全新实现`；不复制 Adeptify 源码；vendor copy=`0` |
 
@@ -608,7 +610,8 @@ VAL：focused `function-p0-surface.test.ts` + `entrypoint-generation.test.ts` CA
 | Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `@prologue/sdk/function` type-only source-binding |
 | 设计修订 | `4` + leftover remaining unique |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `@prologue/sdk/function` type-only source-binding 已由 `ab5e1a3b` 交付；三 type export 与 prepare/run 两键闭集不变；focused 7/7，本轮三份表面合计 21/21；`ARCHITECTURE_VALID` |
 | 优先级 / Milestone | `governance` / `M2` + function P0 type source-binding |
 | 迁移分类 | `全新实现`；不复制 Adeptify 源码；vendor copy=`0` |
 
