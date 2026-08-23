@@ -106,6 +106,7 @@ ITEM-15 独占 `packages/sdk/src/hooks/**`、`packages/sdk/src/public/hooks.ts`�
 | `FX-ITEM-15-008` | `packages/sdk/test/item-15/fixtures/p1-lifecycle-v1.json` | synthetic exact Turn/compaction/child/task refs；无敏感；project-owned | P1 event catalog、causal order、delivery replay、redaction、source unavailable closed matrix |
 | `FX-ITEM-15-009` | `packages/sdk/test/item-15/fixtures/http-prompt-handler-v1.json` | synthetic endpoint/model/config refs + secret/cookie canary + crash schedule；sensitive-test；project-owned | exact handler selection、Effect/Policy/Approval、cancel/reconcile、redaction、unavailable/no-fallback |
 | `FX-ITEM-15-010` | `packages/sdk/test/item-15/fixtures/subagent-finalize-v1.json` | synthetic child/candidate/evidence refs + crash schedule；project-owned | pre-terminal continue/block/timeout/crash/replay；terminal success gate；SubagentStop 仍 post-only |
+| `FX-ITEM-15-034` | `packages/sdk/test/fixtures/item-15/hook-definition-timed.v1.json` | 001 leftover ready：DEF 抽出后再钉 timeoutMs 1..120000；不得占用 FX-001～010 / 033 |
 
 Fixture 语义变化必须新增版本文件；不得原地更新 oracle 来适配失败实现。
 

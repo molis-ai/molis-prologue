@@ -50,6 +50,8 @@ Given Hook 输出 schema 非法、对 post event 返回 rewrite 或 capability i
 
 `WO-ITEM-15-001-JOIN` 已验收 HookReceipt RCPT+effectRef 信封：闭集 RCPT 六键 + `effectRef`。必须抽出 RCPT 六键调用 `validateHookReceiptCoreV1`。不得把 `effectRef` 喂给 RCPT。RCPT 合法六键缺 `effectRef` 为 `HOOK_OUTPUT_INVALID`。本刀合法七键对 RCPT 非法。ATTEMPT 合法七键对本刀非法。EFFECT 合法八键对本刀非法。`effectRef` leftover 钉 ExactRef `"effect"`。ATTEMPT 已 leftover 钉 RCPT+handlerAttemptRef 兄弟信封；JOIN 是 RCPT 六键 + effectRef。EFFECT wrapping ATTEMPT leftover-pin effectRef 是另一闭集，不得重冻。缺 `effectRef` 不得退回 RCPT。不解 persist / timeout / digest / Date。不调用 ATTEMPT / EFFECT / SNAP / DEF / EVENT / 001-G / kernel `validateExactRef`。不发明 `HOOK_JOIN_INVALID` / `HOOK_EFFECT_INVALID` / `HOOK_ATTEMPT_INVALID` / `HOOK_RECEIPT_INVALID`。禁止 wrapping RCPT leftover-pin handlerAttemptRef。禁止 wrapping ATTEMPT leftover-pin effectRef。禁止 wrapping EFFECT leftover-pin deliveryKey/outcome/timeoutMs。禁止 wrapping OPER leftover-pin timeout/deliveryKey/resourceRefs/safeSummary。禁止 dual-required。不得 leftover 钉 deliveryKey identity / timeoutMs / outcome / handlerAttemptRef。不得把 001 整页标 ready。fixture `FX-ITEM-15-033`。产品未写。
 
+`WO-ITEM-15-001` leftover 现为 `ready / ready`：HookDefinition timeout 信封必须抽出 DEF 键调用 shipped DEF；`timeoutMs` leftover 钉 `1..120000` 非 `-0`。registry / bus 仍 out of scope。
+
 ## BEH-ITEM-15-003 Cancel 与 timeout
 
 Given pre Hook timeout 或 Operation cancel，Then中止剩余 pre chain并且目标 Tool 不执行。Given post Hook timeout，Then原 Tool terminal receipt 保持，另记 Hook failure。

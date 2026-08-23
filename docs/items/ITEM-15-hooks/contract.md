@@ -627,3 +627,13 @@ Hook snapshot schema、P0/P1 event payload schema、handler attachment protocol�
 - **Mock / 消费方：** focused `FX-ITEM-15-033`。RCPT 回归。不要冻 001 整页。
 - **版本：** `1`。deliveryKey hash / timeout / bus / persist / leftover 钉 digest / leftover 钉 timeoutMs / leftover 钉 outcome / leftover 钉 handlerAttemptRef / wrapping RCPT leftover-pin handlerAttemptRef / wrapping ATTEMPT leftover-pin effectRef / wrapping EFFECT leftover-pin deliveryKey/outcome/timeoutMs / wrapping OPER leftover-pin timeout/deliveryKey/resourceRefs/safeSummary / 独立 `{ effectRef }` / 整包喂 RCPT / 缺 effectRef 退回 RCPT / 抽出 ATTEMPT/EFFECT / dual-required / 重冻 ATTEMPT / 重冻 EFFECT / 另建 classify / 标 001 ready 为 breaking。
 
+### CTR-ITEM-15-038 HookDefinition timeout 信封 domain（001 leftover）
+
+`WO-ITEM-15-001` leftover 剩余唯一产品：Domain `validateHookDefinitionTimedV1`。必须抽出 DEF 键调用 shipped `validateHookDefinitionP0V1`。`timeoutMs` leftover 钉整数 `1..120000` 非 `-0`。registry / bus / digest / `capabilityIsland` out of scope。禁止 `001-TIMEOUT`。
+
+- **Surface：** `packages/sdk/src/hooks/domain/hook-definition-timed.ts#validateHookDefinitionTimedV1`。无 public export。
+- **输入 / 输出：** closed DEF 六/七键 + `timeoutMs` → frozen definition + `timeoutMs`。
+- **稳定错误：** `HOOK_OUTPUT_INVALID` 及 DEF 原样码。不发明 `HOOK_TIMEOUT_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-15-034`。DEF 回归。不得占用 `FX-ITEM-15-001`～`010` / `033`。
+- **版本：** `1`。registry / bus / `001-TIMEOUT` / public / 标 001 整页含 bus 为 breaking。
+
