@@ -58,6 +58,10 @@ type SessionDirectory = Session.SessionDirectoryP0ApiV1;
 type SessionDirectoryKey = keyof SessionDirectory;
 const SESSION_DIRECTORY_KEYS: readonly SessionDirectoryKey[] = ["getDirectoryEntry"];
 void SESSION_DIRECTORY_KEYS;
+type SessionRuntimePartial = Session.SessionP0PartialV1;
+type SessionRuntimePartialKey = keyof SessionRuntimePartial;
+const SESSION_RUNTIME_PARTIAL_KEYS: readonly SessionRuntimePartialKey[] = ["sessions", "operations", "resultResources"];
+void SESSION_RUNTIME_PARTIAL_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

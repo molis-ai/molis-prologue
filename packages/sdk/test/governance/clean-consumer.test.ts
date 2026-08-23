@@ -184,7 +184,7 @@ async function syntheticCandidate() {
     importPath: entry.importPath,
     typesPath: entry.typesPath,
     declarationDigest: declarationByPath.get(entry.typesPath.slice(2))!.digest,
-    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 5 : entry.specifier === "@prologue/sdk/session" ? 6 : 0,
+    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 5 : entry.specifier === "@prologue/sdk/session" ? 7 : 0,
   }));
   const members = [
     {
@@ -291,6 +291,13 @@ async function syntheticCandidate() {
       symbol: "SessionP0ApiV1",
       kind: "type",
       signature: "export interface SessionP0ApiV1 { create(input: unknown): Promise<unknown>; }",
+    },
+    {
+      specifier: "@prologue/sdk/session",
+      declarationPath: "dist/session.d.ts",
+      symbol: "SessionP0PartialV1",
+      kind: "type",
+      signature: "export interface SessionP0PartialV1 { readonly sessions: SessionP0ApiV1; }",
     },
   ];
   const reportWithoutDigest = {

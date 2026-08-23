@@ -2,6 +2,57 @@
 
 > 这是本 Work Order 的唯一技术需求书。实现者只需读本页和第 2.2 节列出的 accepted source；不得从旧 generator、历史 17-entry 清单、相邻 WO 或聊天猜 Contract。
 
+## leftover（002 剩余 unique：`/session` additive `SessionP0PartialV1`）
+
+**2026-08-24 leftover 核对（002 leftover `/session` additive `SessionDirectoryP0ApiV1` 已 done；冻 three-key Partial sibling）：** wrapping leftover-pin handle 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping leftover-pin 当 command / five-key / `runtime.sessions` value **过薄**。把 Recovery/Event/Directory 加成 Partial 第四键 **过薄**。**剩余 unique 现可独立观察：** 04-014-A leftover 已验收 type-only `SessionP0PartialV1`（sessions/operations/resultResources）；ITEM-01 `/session` closed projection 仍无 Partial sibling，clean consumer 不能 `Session.SessionP0PartialV1`。本 leftover 领取闭集 sibling type 加到现有 `session-p0.ts`。禁止 `002-B` / `04-011-A` / `014-C`。不得 value barrel。不得改 inspect 行为 / 既有六接口方法。不得把 04-014-A 整页标 ready。
+
+```text
+packages/sdk/src/session-p0.ts
+→ type exports exact 七名（code-unit 排序）:
+   EventP0ApiV1
+   OperationP0ApiV1
+   RecoveryStatusP0ApiV1
+   ResultResourceP0ApiV1
+   SessionDirectoryP0ApiV1
+   SessionP0ApiV1
+   SessionP0PartialV1
+→ SessionP0PartialV1 keys exact: sessions, operations, resultResources
+→ 既有 Session / Operation / ResultResource / Recovery / Event / Directory 方法不变
+→ value=[]
+→ 零 import
+→ 04-014-A leftover SessionP0PartialV1 assignable → 本文件 SessionP0PartialV1
+→ events / recovery / directory / runtime.sessions exact-absent as Partial keys
+```
+
+**CTR-ITEM-01-037。** fixture `FX-ITEM-01-031`。不得占用 `FX-ITEM-01-001`～`030` 除 `FX-ITEM-01-004` BREAK-04、`FX-ITEM-01-006` `files["src/index.ts"]`、与 `FX-ITEM-01-024` / `026` / `027` / `028` / `029` / `030` type-exports-exact additive `SessionP0PartialV1`。
+
+允许修改：与 `/session` additive Directory leftover 同一治理 allowlist，另加 `session-p0-partial-surface.test.ts` 与 `session-p0-partial-surface-v1.json`。
+
+禁止改 04-014-A leftover 产品、inspect 行为、Host crate、既有六接口方法、`/session` 以外 subpath body。不得新建 `002-B`。不得把 04-014-A 整页标 ready。
+
+### leftover 验收
+
+1. type exports 含 exact `SessionP0PartialV1`
+2. value=[]
+3. 既有六接口方法不变
+4. 04-014-A leftover assignable → 本表面
+5. Partial keys exact sessions / operations / resultResources
+6. events / recovery / directory / runtime.sessions exact-absent as Partial keys
+7. inspect `{module:"session"}` 仍 CAPABILITY_UNAVAILABLE
+
+VAL：focused `session-p0-partial-surface.test.ts` + 既有 session-p0 表面测试 + `entrypoint-generation.test.ts` CASE-001；isolated tsc `session-p0.ts`；`ARCHITECTURE_VALID`；API `/session` additive `SessionP0PartialV1`。
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-01` / `ACT-ITEM-01-002` leftover `/session` additive `SessionP0PartialV1` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover `/session` additive SessionP0PartialV1：type export 七名；既有六接口方法不变；Partial keys sessions/operations/resultResources；focused 7/7；entrypoint 18/18；api-report 18/18；clean-consumer 10/10；architecture 21/21；isolated tsc 0；ARCHITECTURE_VALID；inspect session 仍 CAPABILITY_UNAVAILABLE；04-014-A 整页仍 blocked |
+| 优先级 / Milestone | `P0` / `M2` |
+
+---
+
 ## leftover（002 剩余 unique：`/session` additive `SessionDirectoryP0ApiV1`）
 
 **2026-08-24 leftover 核对（002 leftover `/session` additive `EventP0ApiV1` 已 done；冻 Directory sibling）：** wrapping leftover-pin `markDispatched` 当 directory **过薄**。wrapping leftover-pin handle 当 native Session ledger **过薄**（04-011 KEEP_BLOCKED）。wrapping list / HMAC / purge 当 public **过薄**。**剩余 unique 现可独立观察：** 04-014-A leftover 已验收 type-only `SessionDirectoryP0ApiV1`（getDirectoryEntry）；ITEM-01 `/session` closed projection 仍无 Directory sibling，clean consumer 不能 `Session.SessionDirectoryP0ApiV1`。本 leftover 领取闭集 sibling type 加到现有 `session-p0.ts`。禁止 `002-B` / `04-011-A` / `014-C`。不得 value barrel。不得改 inspect 行为 / 既有五接口方法。

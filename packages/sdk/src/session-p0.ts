@@ -27,3 +27,9 @@ export interface SessionP0ApiV1 {
   get(ref: unknown): Promise<unknown>;
   setArchiveState(input: unknown): Promise<unknown>;
 }
+
+export interface SessionP0PartialV1 {
+  readonly sessions: SessionP0ApiV1;
+  readonly operations: OperationP0ApiV1;
+  readonly resultResources: ResultResourceP0ApiV1;
+}
