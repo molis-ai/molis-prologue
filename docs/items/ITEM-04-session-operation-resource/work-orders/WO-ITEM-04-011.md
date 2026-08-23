@@ -1,6 +1,85 @@
 # WO-ITEM-04-011 技术任务书
 
-> 本页已完成逐任务 source 审计。**过期事实已纠正：** `crates/` 三成员 workspace 与 `WO-ITEM-02-008` 已 `ready/done`；WO-003～010 均 `done/accepted`。**仍缺** ITEM-04 可复用的 opaque transaction handle、ITEM-04 semantic Host command/bridge、cross-process wake，以及 dedicated native Session/Operation 多表原子。第 4～7 节仍是闭环目标，不是本 leftover 授权。页首保持 `incomplete / blocked`。不得把本页标 ready。不得新建 `WO-ITEM-04-011-A`。**2026-08-23 leftover-check（03-010 leftover `structuredOutput.finalize` 之后）：KEEP_BLOCKED。**
+> 本页是 ACT-ITEM-04-011 **父页**剩余 **`Item04Storage::attach` + `item04-storage-v1` schema gate** 的唯一开工入口。**不得**新建 `04-011-A`。父页 native Session ledger / Host ITEM-04 command / 多表 txn 保持 `incomplete / blocked`。实现者只读本 leftover remaining unique、CTR-ITEM-04-111、已验收 `StorageTransactionHandle` / `schema::inspect` / `schema::apply`。不得 wrapping leftover-pin handle 当 native Session ledger。不得 wrapping AtomicStore reopen。不得 `commitMany`。不得写 Session/Operation/Event 表。不得 Host ITEM-04 command。不得向 JS 暴露 connection/SQL/path。不得把 04-011 整页、014-A / 03-019 / 05-012 整页标 ready。
+
+## leftover（011 剩余 unique：Item04Storage::attach）
+
+**2026-08-24 leftover 核对（014-A leftover `SessionRecoverP0PartialV1` 已 done；冻 attach 而不是 type-only leftover）：** wrapping leftover-pin handle 当 native Session ledger **过薄**。wrapping AtomicStore reopen **过薄**。codec-only `session.rs` **微 WO**。dedicated 多表 txn / Host ITEM-04 command **仍不能冻**。Host-private `item04_*` Session 表 **禁止**。**剩余 unique 现可独立观察：** ITEM-02 leftover 已交付 handle；`schema::apply` 可写任意 namespace step；仓库无 `Item04Storage`；无 `item04-storage-v1` gate。本 leftover 领取 crate-internal `Item04Storage::attach`：必须先对 namespace `item04-storage` 应用 step `item04-storage-v1`，再消费 handle。禁止 `04-011-A`。不得 Session 行、不得 JS command。
+
+```text
+SqliteStore + StorageTransactionHandle
+→ schema::inspect(owner, "item04-storage")
+→ current_version==1 且 integrity==sha256("item04-storage-v1") 才 attach
+→ Item04Storage（opaque；不 Clone；不 Serialize；Debug 无 path/SQL）
+→ 无 schema / 错 step / 他 owner = RUNTIME_OPTIONS_INVALID
+→ JS/command=0；sqlite.rs 无 item04_sessions / item04_operations / session.core 表
+```
+
+- attach 消费 leftover-pin handle 的 owner digest，**不是** Session ledger，**不是** 多表 txn，**不是** Host command。
+- schema gate 走已验收 `schema::apply`；本 leftover 不改 `schema.rs` 既有 migration bytes，不新增 item04 Session 表。
+- 禁止 JS Port / Tauri command / `PrologueHost` field / package / API Report。
+- 禁止 `04-011-A`。不得占用 `FX-ITEM-04-021` / `113`～`120`。
+
+**CTR-ITEM-04-111。** fixture `FX-ITEM-04-121`。不得占用 `FX-ITEM-04-021` / `113`～`120`。
+
+允许修改：
+
+```text
+crates/prologue-storage/src/lib.rs
+crates/prologue-storage/src/item04.rs
+crates/prologue-storage/tests/item04_storage_attach.rs
+packages/sdk/test/fixtures/item-04/item04-storage-attach-v1.json
+docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-011.md
+docs/items/ITEM-04-session-operation-resource/contract.md
+docs/items/ITEM-04-session-operation-resource/behavior.md
+docs/items/ITEM-04-session-operation-resource/README.md
+docs/product/architecture.md
+```
+
+禁止改 host-tauri、JS Port、package.json、API Report、Runtime、handle 产品、`immediate` 签名、`schema.rs` 既有 bytes。不得新建 `04-011-A` / `014-C`。数字字面不得下划线。
+
+### leftover 验收
+
+`item04-storage-attach-v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-04-121",contractVersion:1,cases:[...]}`。至少：
+
+1. `attach-ok`：apply `item04-storage-v1` 后 attach 成功；namespace/step/schemaVersion exact
+2. `attach-without-schema`：未 apply → `RUNTIME_OPTIONS_INVALID`
+3. `attach-wrong-step`：apply 其它 step → `RUNTIME_OPTIONS_INVALID`
+4. `reopen`：`open(path)` 后 attach 仍成功
+5. `cross-owner`：owner A schema 对 owner B attach=`RUNTIME_OPTIONS_INVALID`；A 仍成功
+6. `js-no-command`：JS/host 无 `Item04Storage` / `item04-storage` / `attach_item04` command；`COMMAND_NAMES.len()==49`
+7. `no-session-table`：`sqlite.rs` / `item04.rs` 无 `item04_sessions` / `item04_operations` / `session.core` 表
+
+```bash
+cargo test --locked --manifest-path crates/Cargo.toml -p prologue-storage --test item04_storage_attach -- --test-threads=1
+cargo test --locked --manifest-path crates/Cargo.toml -p prologue-storage --test storage_transaction_handle -- --test-threads=1
+node scripts/check-architecture.mjs --verify-only
+git diff --check -- crates/prologue-storage/src/lib.rs crates/prologue-storage/src/item04.rs crates/prologue-storage/tests/item04_storage_attach.rs packages/sdk/test/fixtures/item-04/item04-storage-attach-v1.json docs/items/ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-011.md docs/items/ITEM-04-session-operation-resource/contract.md docs/items/ITEM-04-session-operation-resource/behavior.md docs/items/ITEM-04-session-operation-resource/README.md docs/product/architecture.md
+```
+
+### leftover DoD
+
+- [x] crate-internal `Item04Storage::attach`；不 wrapping handle 当 Session ledger / Host command / 多表 txn
+- [x] 无 schema / 错 step / 他 owner fail-closed；reopen 仍 attached
+- [x] JS/command=0；无 item04 Session 表
+- [x] `FX-ITEM-04-121` / `CTR-ITEM-04-111`；未占用 `FX-ITEM-04-021` / `113`～`120`
+- [x] 04-011 整页仍 `incomplete / blocked`；无 `04-011-A`
+
+| 项目 | 值 |
+|---|---|
+| Item / Action | `ITEM-04` / `ACT-ITEM-04-011` leftover `Item04Storage::attach` |
+| 设计修订 | leftover remaining unique |
+| 设计状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover attach：apply `item04-storage-v1` 后 attach 成功；无 schema / 错 step / 他 owner fail-closed；reopen 仍 attached；JS/command=0；无 item04 Session 表；focused 1/1；handle 1/1；ARCHITECTURE_VALID；无 `04-011-A`；未占用 `FX-ITEM-04-021` / `113`～`120` |
+| 优先级 / Milestone | `P0` / `M2` + native attach schema gate |
+| 覆盖 | crate-internal `Item04Storage::attach` + `item04-storage-v1` schema gate。**不覆盖** Session ledger、Host ITEM-04 command、多表 txn、codec-only `session.rs` |
+| 当前唯一 owner | ITEM-04 leftover native attach；不拥有 Host command / JS / package |
+| canonical split | 011 leftover 只新增 attach gate；禁止 `04-011-A`；父页仍 blocked |
+
+---
+
+> 本页已完成逐任务 source 审计。**过期事实已纠正：** `crates/` 三成员 workspace 与 `WO-ITEM-02-008` 已 `ready/done`；WO-003～010 均 `done/accepted`。**仍缺** ITEM-04 semantic Host command/bridge、cross-process wake，以及 dedicated native Session/Operation 多表原子。`Item04Storage::attach` leftover 见上。第 4～7 节仍是闭环目标，不是本 leftover 授权。页首保持 `incomplete / blocked`。不得把本页标 ready。不得新建 `WO-ITEM-04-011-A`。**2026-08-23 leftover-check（03-010 leftover `structuredOutput.finalize` 之后）：KEEP_BLOCKED wrapping leftover-pin 当 native Session ledger。**
 
 | 项目 | 值 |
 |---|---|
@@ -30,7 +109,7 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 | `BLOCK-04-011-04` | Plan漏列ACT-006，但native event subscription需要ACT-006的cursor-aware compare-and-arm wake语义 | ITEM-04 Plan / ACT-011 dependency owner | 增加ACT-006/CTR-ITEM-04-004；冻结native wake producer与Host cancellation handoff |
 | `BLOCK-04-011-05` | 原文过期：ACT-009 已 accepted 并生产 `FX-ITEM-04-007` / `FX-ITEM-04-011`。Plan 仍漏列 ACT-009 为 ACT-011 predecessor | ITEM-04 Plan / ACT-009 fixture owner | **fixture 半边已关**。将 ACT-009 列为 direct predecessor；ACT-011 不得成为第二 fixture producer。本 leftover 不改 Plan |
 | `BLOCK-04-011-06` | 原文过期：ACT-010 已 `done/accepted` 并生产 `FX-ITEM-04-018`。剩余是 native 不得引用 Memory digest 声称 durability/encryption | ACT-010 / ACT-011 consumer mapping owner | **Memory suite 半边已关**。只消费其 schema/source pins；Memory capability不得当作native durability或encryption结论 |
-| `BLOCK-04-011-07` | generic Atomic/Journal/Lease/Schema/SecureContent 与 `02-013` resource-ref typed txn 已 accepted。ITEM-02 leftover 已交付 opaque `StorageTransactionHandle` + BEGIN IMMEDIATE / read-snapshot hooks（`CTR-ITEM-02-022`）。**仍缺** ITEM-04 `Item04Storage::attach` 与 Session/Operation native 多表 mapping：handle 不是 Session ledger | ITEM-02 handle producer **已关**；ITEM-04 native attach/mapping 仍开 | 不得把 013 或 handle 冒充 011 Session ledger。不得向 JS 暴露 connection/SQL/path |
+| `BLOCK-04-011-07` | generic Atomic/Journal/Lease/Schema/SecureContent 与 `02-013` resource-ref typed txn 已 accepted。ITEM-02 leftover 已交付 opaque `StorageTransactionHandle`（`CTR-ITEM-02-022`）。ITEM-04 leftover 已交付 `Item04Storage::attach` + `item04-storage-v1` schema gate（`CTR-ITEM-04-111`）。**仍缺** Session/Operation native 多表 mapping / Host ITEM-04 command：attach 不是 Session ledger | ITEM-02 handle producer **已关**；ITEM-04 attach producer **已关**；native mapping / Host command 仍开 | 不得把 attach / handle 冒充 011 Session ledger。不得向 JS 暴露 connection/SQL/path |
 | `BLOCK-04-011-08` | current AtomicStore只能一次提交一个logical record。`004-B`+`013` 只闭合 Operation+use 这一子集；Session dedicated txn、Event command+head、Resource publish 多表、purge+command 仍无法用多个generic calls原子完成 | ITEM-02 transaction owner + ITEM-04 semantic Port owner | 冻结第5节native transaction methods与TS semantic Port→Host mapping；禁止顺序双写或第二补偿ledger |
 | `BLOCK-04-011-09` | current Journal没有full-lifetime event idempotency、logical sequence/prevDigest/head/command fact同事务 | ACT-005 + ITEM-02/ACT-011 event transaction owner | accepted event store Contract；在一个native transaction比较command、tail、append frame、更新head并保留command fact |
 | `BLOCK-04-011-10` | current Journal没有跨Runtime/process wake；process-local notify会漏另一个进程append，read-end→arm存在lost wake | ACT-006 + ITEM-02 Host/plugin owner | 接受compare-head-and-arm协议、commit wake hook、spurious wake与reconnect/cancel semantics；durable page reader仍是真相 |
@@ -45,7 +124,7 @@ ACT-011 **不拥有** Session、Operation/Attempt、Event、ResultResource、ret
 | `BLOCK-04-011-19` | consistent recovery window硬塞`operation.rs`会把read-only cross-store projection变成Operation第二owner | ITEM-04 Plan / ACT-009 source Port owner | 增加`recovery_window.rs`，只在一个SQLite read transaction返回accepted bounded canonical rows |
 | `BLOCK-04-011-20` | Plan没有native closed fixture output；测试若只从candidate生成expected会假绿 | ITEM-04 Plan / ACT-011 fixture owner | 接受`FX-ITEM-04-019`及第7.1节literal schema；ACT-011唯一生产local 240 rows，不复制upstream fixtures |
 | `BLOCK-04-011-21` | `prologue-storage/Cargo.toml`未来dependency是否足够未知；本WO禁止改manifest | ITEM-02 WO-008 dependency owner | WO-008在accepted lock中预先提供SQLite/crypto/zeroize/serde/test所需依赖；缺失时回ITEM-02，不由ACT-011加包 |
-| `BLOCK-04-011-22` | 没有exact Rust attach constructor或opaque owner/transaction/key handles | ITEM-02 Rust API owner + ACT-011 | 接受第5.1节三个source-owned handle名/语义及ACT-011 constructor；不得接收raw DB path/connection/key provider callback |
+| `BLOCK-04-011-22` | **attach constructor 半边已由本页 leftover `Item04Storage::attach` 关闭**（schema gate `item04-storage-v1`）。仍缺 resource key authority handle 与 Host generation/quarantine 校验 | ITEM-02 key handle + ACT-011 | leftover 只消费 transaction handle + schema inspect。key authority / Host generation 仍后继。不得接收raw DB path/connection/key provider callback |
 | `BLOCK-04-011-23` | **TS 三 codec 半边已由 ACT-002 关闭**。ACT-011 仍无 native codec registry / bounds / byte parity。单独冻 native decode→encode 是微 WO，本 leftover 否决 | ACT-002 accepted source + ACT-011 codec owner | pin `session.core`/`session.command`/`session.create-claim` schema1 literal bytes与1MiB bound，Rust只验证/round-trip不重写state transition。不得单独开 codec 字母页 |
 | `BLOCK-04-011-24` | **TS aggregate/proposal 半边已由 ACT-003/004 关闭**。native 一次 transaction 落 aggregate+command+references 仍缺 handle（见 07/08） | ACT-003/004 + ITEM-02 transaction | freeze exact codec/preimage/write-set；native commit只验证proposal preimage并一次transaction落aggregate+command+references。不得再切 004 单 CAS 包一层 |
 | `BLOCK-04-011-25` | **TS event codec/journal 半边已由 ACT-005 关闭**。native command+head 同事务与 wake 仍开 | ACT-005 + ITEM-02/ACT-011 event transaction | freeze exact canonical frame bytes、stream key、head rules、inspect result；cursor仍由TS source owner mint/verify |
@@ -115,8 +194,19 @@ ITEM-02 leftover 已关 `BLOCK-04-011-07` producer：opaque `StorageTransactionH
 
 - wrapping leftover-pin handle 当 native Session ledger **过薄**。handle 是 ITEM-02 attach 缝，不是 Session/Operation 表或 Host ITEM-04 command。
 - wrapping AtomicStore reopen / 002→008 `atomic::commit` **过薄**（2026-08-19 已否决）。
-- Dedicated Session / Operation native 多表事务 **不能冻**。仍无 `Item04Storage::attach` / item04 表 / Host ITEM-04 command。
-- **KEEP_BLOCKED。** 禁止 `04-011-A`。字母 **A 仍空**。不得把本页标 ready。
+- Dedicated Session / Operation native 多表事务 **不能冻**。当时仍无 `Item04Storage::attach` / item04 表 / Host ITEM-04 command。
+- **当时 KEEP_BLOCKED。** 禁止 `04-011-A`。字母 **A 仍空**。不得把本页标 ready。
+
+### 0.6 2026-08-24 leftover 核对（014-A leftover SessionRecoverP0PartialV1 之后；冻 attach）
+
+014-A leftover type-only persist+recover Partial 已关。本轮再核 04-owned native attach：
+
+- wrapping leftover-pin handle 当 native Session ledger **过薄**。
+- wrapping leftover-pin type-only Partial 当 attach **过薄**。
+- codec-only `session.rs` **微 WO**。
+- Dedicated 多表 txn / Host ITEM-04 command **仍不能冻**。
+- **剩余 unique 现可独立观察：** handle 已在；schema apply 已在；无 `Item04Storage`；无 `item04-storage-v1` gate。本 leftover 领取 attach。禁止 `04-011-A`。
+- 本 leftover **不**关闭 native Session ledger。页首保持 `incomplete / blocked`。
 
 ## 1. 功能与目标
 

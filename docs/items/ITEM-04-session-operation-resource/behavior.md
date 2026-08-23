@@ -2,6 +2,8 @@
 
 Behavior version：`1.0.0-rc.16`。
 
+`WO-ITEM-04-011` leftover `Item04Storage::attach`（CTR-ITEM-04-111 / `FX-ITEM-04-121` / `BEH-ITEM-04-032`）：crate-internal attach 消费 leftover-pin handle；namespace `item04-storage` 必须已 apply `item04-storage-v1`；无 schema / 错 step / 他 owner = `RUNTIME_OPTIONS_INVALID`；reopen 仍 attached；JS/command=0；无 item04 Session 表。不 wrapping handle 当 native Session ledger。04-011 整页仍 blocked。禁止 `04-011-A`。不得占用 `FX-ITEM-04-021` / `113`～`120`。
+
 `WO-ITEM-04-014-A` leftover type-only `SessionP0ApiV1`（CTR-ITEM-04-103 / `FX-ITEM-04-113`）：source-internal 五 type / 零 value；methods exact `create,get,setArchiveState`；`SessionApplicationService` assignable；internal purge/recovery 与 directory/list/preview/purge/P1 `update` exact absent。不 wrapping `projectModule`，不加 `runtime.sessions`，不绑定 `@prologue/sdk/session`。014-A 整页仍 blocked。禁止 `014-C`。不得占用 `FX-ITEM-04-021`。
 
 `WO-ITEM-04-014-A` leftover type-only `OperationP0ApiV1`（CTR-ITEM-04-104 / `FX-ITEM-04-114`）：source-internal 五 type / 零 value；methods exact `prepare,get,cancel`；`OperationApplicationService` assignable；leftover-pin `markDispatched` / list / replay / retry / settle / ProductFunction begin exact-absent。不 wrapping AtomicStore 当 native ledger，不加 `runtime.operations`，不绑定 `@prologue/sdk/session` value barrel。014-A 整页仍 blocked。禁止 `014-C` / `04-011-A`。不得占用 `FX-ITEM-04-021` / `113`。

@@ -1526,6 +1526,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-108 | type-only SessionDirectoryP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `getDirectoryEntry`；`SessionDirectoryOwnerBoundGetApiV1` assignable；list / purge / HMAC / leftover-pin `markDispatched` exact-absent | 无 runtime error | focused `FX-ITEM-04-118`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping list HMAC / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-109 | type-only SessionP0PartialV1（014-A leftover） | source-internal 四 type / 零 value；keys exact `sessions` / `operations` / `resultResources`；三 014-A leftover producer assignable；events / recovery / directory / five-key / `runtime.sessions` value exact-absent | 无 runtime error | focused `FX-ITEM-04-119`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / wrapping five-key / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-110 | type-only SessionRecoverP0PartialV1（014-A leftover） | source-internal 四 type / 零 value；keys exact `sessions` / `operations` / `recovery`；三 014-A leftover producer assignable；resume / retry / reconcile / resultResources / native ledger exact-absent | 无 runtime error | focused `FX-ITEM-04-120`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping native ledger / wrapping resume / wrapping ITEM-01 barrel / wrapping 04-011 / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
+| CTR-ITEM-04-111 | `Item04Storage::attach`（011 leftover） | crate-internal attach 消费 leftover-pin handle；namespace `item04-storage` 必须已 apply step `item04-storage-v1`；opaque；Debug 无 path/SQL；JS/command=0；无 item04 Session 表 | `RUNTIME_OPTIONS_INVALID` | focused `FX-ITEM-04-121`；不得当 native Session ledger / Host ITEM-04 command / 多表 txn 已通 | `1`；加 JS command / Session 表 / wrapping handle 当 ledger / 标 04-011 整页 ready 为 breaking |
 | CTR-ITEM-04-070 | Session purge-preview digest（012-C） | 14 键闭集 → `{ schemaVersion:1, impactDigest }` | `SESSION_INVALID` | focused `FX-ITEM-04-080` | `1`；改 preimage / list/purge / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-071 | Session purge-preview TTL / stale（012-D） | `nowMs + 300000`；`now >= expires` → stale | `SESSION_INVALID`、`SESSION_PURGE_PREVIEW_STALE` | focused `FX-ITEM-04-081` | `1`；改 TTL / Date.now / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-072 | Session directory operation 分桶 / 计数（012-E） | 六字面 → 三桶；`states` → 三计数 | `SESSION_INVALID` | focused `FX-ITEM-04-082` | `1`；改分桶 / clamp overflow / 标 012-A ready 为 breaking |
@@ -2362,6 +2363,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** 本刀新增 settle 路径仅 `OPERATION_INVALID`（Clock/commit=`0`）。factory 非法 `usageReceipts` = `RUNTIME_OPTIONS_INVALID`。不得泄漏 `USAGE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-04-112`。测试注入 fake get。不得当 013 store 已接到产品 / 004 或 011 整页 ready。
 - **版本：** `1`。再包一层 CAS / import `model/**` / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking。
+
+### CTR-ITEM-04-111 Item04Storage::attach（011 leftover）
+
+`WO-ITEM-04-011` leftover remaining unique 交付 crate-internal `Item04Storage::attach`。producer 为已验收 `StorageTransactionHandle` 与 `schema::inspect`/`apply`。不 wrapping leftover-pin handle 当 native Session ledger。不 wrapping AtomicStore reopen。不 wrapping 05-012 command。不 Host ITEM-04 command。不写 Session/Operation 表。禁止 `04-011-A`。不得把 04-011 整页标 ready。
+
+- **Surface：** `prologue_storage::item04::{attach,Item04Storage}`。无 public SDK export。无 `PrologueHost` field。
+- **输入 / 输出：** `schema::inspect(owner,"item04-storage")` 必须 `current_version==1` 且 integrity=`sha256("item04-storage-v1")`；成功返回 opaque `Item04Storage`（namespace/step/schemaVersion 只读）。永无 SQL / path / connection。
+- **稳定错误：** 无 schema / 错 step / 他 owner = `RUNTIME_OPTIONS_INVALID`。
+- **Mock / 消费方：** focused `FX-ITEM-04-121`。不得当 native Session ledger / Host ITEM-04 command / 多表 txn / 04-011 整页已通。不得占用 `FX-ITEM-04-021` / `113`～`120`。
+- **版本：** `1`。加 JS command / Session 表 / wrapping handle 当 ledger / 标 04-011 整页 ready 为 breaking。
 
 ### CTR-ITEM-04-110 type-only SessionRecoverP0PartialV1（014-A leftover）
 
