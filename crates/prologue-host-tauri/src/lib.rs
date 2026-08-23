@@ -388,14 +388,26 @@ pub(crate) fn test_lookup_secret_scan_allow<R: tauri::Runtime>(
     decision_id: &str,
     revision: u32,
     now_ms: u64,
+    content_fingerprint: &str,
+    target_fingerprint: &str,
+    ruleset_fingerprint: &str,
 ) -> Result<(), &'static str> {
     let state = app.state::<HostState>();
     let authority = state
         .secret_scans
         .authority_for(transport_id)
         .map_err(|error| error.code)?;
-    file_write::lookup_secret_scan_allow(&state, &authority, decision_id, revision, now_ms)
-        .map_err(|error| error.code)
+    file_write::lookup_secret_scan_allow(
+        &state,
+        &authority,
+        decision_id,
+        revision,
+        now_ms,
+        content_fingerprint,
+        target_fingerprint,
+        ruleset_fingerprint,
+    )
+    .map_err(|error| error.code)
 }
 
 #[cfg(test)]

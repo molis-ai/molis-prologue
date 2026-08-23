@@ -6,13 +6,13 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use prologue_host_contract::{CAPABILITY_COMMANDS, COMMAND_NAMES, sha256_digest};
-use serde_json::{Value, json};
+use prologue_host_contract::{sha256_digest, CAPABILITY_COMMANDS, COMMAND_NAMES};
+use serde_json::{json, Value};
 use tauri::{
-    Manager, WebviewWindowBuilder,
     ipc::{CallbackFn, InvokeBody},
-    test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets},
+    test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY},
     webview::InvokeRequest,
+    Manager, WebviewWindowBuilder,
 };
 
 #[allow(dead_code)]
@@ -23,13 +23,17 @@ use plugin_under_test::HostState;
 
 const SOURCE: &str = include_str!("../src/file_write.rs");
 const LIB: &str = include_str!("../src/lib.rs");
-const LEFTOVER_FIXTURE: &str =
-    include_str!("../../../packages/sdk/test/fixtures/item-13/file-write-checkpoint-lookup.v1.json");
+const LEFTOVER_FIXTURE: &str = include_str!(
+    "../../../packages/sdk/test/fixtures/item-13/file-write-checkpoint-lookup.v1.json"
+);
 const SECRET_SCAN_FIXTURE: &str = include_str!(
     "../../../packages/sdk/test/fixtures/item-13/file-write-secret-scan-lookup.v1.json"
 );
 const SWAP_FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-13/file-write-commit-swap.v1.json");
+const BOUND_FIXTURE: &str = include_str!(
+    "../../../packages/sdk/test/fixtures/item-13/file-write-secret-scan-bound.v1.json"
+);
 const DEFAULT_TOML: &str = include_str!("../permissions/default.toml");
 const DIGEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -388,13 +392,11 @@ fn command_topology_registers_file_write() {
     assert_eq!(COMMAND_NAMES.len(), 49);
     assert!(COMMAND_NAMES.contains(&"file_prepare_patch_v1"));
     assert!(COMMAND_NAMES.contains(&"file_commit_patch_v1"));
-    assert!(
-        CAPABILITY_COMMANDS
-            .iter()
-            .any(|(id, commands)| *id == "file-write@1"
-                && commands.contains(&"plugin:prologue-host|file_prepare_patch_v1")
-                && commands.contains(&"plugin:prologue-host|file_commit_patch_v1"))
-    );
+    assert!(CAPABILITY_COMMANDS
+        .iter()
+        .any(|(id, commands)| *id == "file-write@1"
+            && commands.contains(&"plugin:prologue-host|file_prepare_patch_v1")
+            && commands.contains(&"plugin:prologue-host|file_commit_patch_v1")));
     assert_eq!(CAPABILITY_COMMANDS.len(), 16);
     assert!(LIB.contains("mod file_write"));
     assert!(LIB.contains("proposals:"));
@@ -416,6 +418,9 @@ fn source_oracle_swap_after_fail_closed_lookups() {
     assert_eq!(SOURCE.matches("lookup_secret_scan_allow(").count(), 2);
     assert_eq!(SOURCE.matches("lookup_checkpoint_ready(").count(), 2);
     assert!(SOURCE.contains("lookup_allow"));
+    assert!(SOURCE.contains("lookup_allow_bound"));
+    assert!(SOURCE.contains("stored_text"));
+    assert!(SOURCE.contains("secret-scan-ruleset.v1"));
     let grant = SOURCE.find("lookup_authorization_grant(").expect("grant");
     let secret = SOURCE.find("lookup_secret_scan_allow(").expect("secret");
     let checkpoint = SOURCE.find("lookup_checkpoint_ready(").expect("checkpoint");
@@ -536,6 +541,7 @@ fn leftover_secret_scan_lookup_consumes_shipped_allow() {
         .secret_scans
         .authority_for(webview.label())
         .expect("secret-scan authority");
+    let ruleset = sha256_digest(b"secret-scan-ruleset.v1");
     app.state::<HostState>()
         .secret_scans
         .apply(
@@ -546,7 +552,10 @@ fn leftover_secret_scan_lookup_consumes_shipped_allow() {
                 "revision": 1,
                 "decision": "allow",
                 "expiresAtMs": 9007199254740991_u64,
-                "idempotencyKey": "file-write-secret-scan-lookup"
+                "idempotencyKey": "file-write-secret-scan-lookup",
+                "contentFingerprint": DIGEST,
+                "targetFingerprint": IDENTITY,
+                "rulesetFingerprint": ruleset
             }),
         )
         .expect("apply allow");
@@ -569,6 +578,9 @@ fn leftover_secret_scan_lookup_consumes_shipped_allow() {
             decision_id,
             revision,
             now_ms,
+            DIGEST,
+            IDENTITY,
+            &ruleset,
         );
         match id {
             "legal-allow" => {
@@ -624,7 +636,12 @@ fn leftover_public_commit_swap_write_count_one() {
     let prepared = invoke(
         &webview,
         "plugin:prologue-host|file_prepare_patch_v1",
-        prepare_payload_base(display, held_text, "swap-prep-1", &sha256_digest(base.as_bytes())),
+        prepare_payload_base(
+            display,
+            held_text,
+            "swap-prep-1",
+            &sha256_digest(base.as_bytes()),
+        ),
     )
     .expect("prepare");
     assert_eq!(prepared.get("status"), Some(&json!("ok")), "{prepared}");
@@ -638,8 +655,9 @@ fn leftover_public_commit_swap_write_count_one() {
         &fence_hash(&proposal),
         "fence-swap",
     );
-    let grant_id = plugin_under_test::test_plant_consumed_grant(app.handle(), webview.label(), DIGEST)
-        .expect("plant grant");
+    let grant_id =
+        plugin_under_test::test_plant_consumed_grant(app.handle(), webview.label(), DIGEST)
+            .expect("plant grant");
     let scan_authority = app
         .state::<HostState>()
         .secret_scans
@@ -655,7 +673,10 @@ fn leftover_public_commit_swap_write_count_one() {
                 "revision": 1,
                 "decision": "allow",
                 "expiresAtMs": 9007199254740991_u64,
-                "idempotencyKey": "swap-secret-allow"
+                "idempotencyKey": "swap-secret-allow",
+                "contentFingerprint": sha256_digest(held_text.as_bytes()),
+                "targetFingerprint": IDENTITY,
+                "rulesetFingerprint": sha256_digest(b"secret-scan-ruleset.v1")
             }),
         )
         .expect("plant allow");
@@ -690,12 +711,17 @@ fn leftover_public_commit_swap_write_count_one() {
     .expect("commit envelope");
     assert_eq!(committed.get("status"), Some(&json!("ok")), "{committed}");
     assert_eq!(
-        committed.pointer("/value/classification").and_then(Value::as_str),
+        committed
+            .pointer("/value/classification")
+            .and_then(Value::as_str),
         expected.get("classification").and_then(Value::as_str)
     );
     assert_eq!(
         committed.pointer("/value/writeCount"),
-        Some(&json!(expected.get("writeCount").and_then(Value::as_u64).expect("count")))
+        Some(&json!(expected
+            .get("writeCount")
+            .and_then(Value::as_u64)
+            .expect("count")))
     );
     let disk = fs::read(workspace.root.join(display)).expect("disk");
     assert_eq!(
@@ -707,6 +733,165 @@ fn leftover_public_commit_swap_write_count_one() {
             .as_bytes()
     );
     assert_no_path_leak(&committed, &workspace.canary);
+}
+
+#[test]
+fn leftover_secret_scan_bound_hold_hash() {
+    let fixture: Value = serde_json::from_str(BOUND_FIXTURE).expect("fixture");
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-13-057")
+    );
+    let cases = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("cases");
+    let ids: Vec<&str> = cases
+        .iter()
+        .map(|row| row.get("id").and_then(Value::as_str).expect("id"))
+        .collect();
+    assert_eq!(ids, ["legal-commit-bound", "mismatch-commit"]);
+
+    for row in cases {
+        let id = row.get("id").and_then(Value::as_str).expect("id");
+        let display = row
+            .pointer("/input/relativeDisplay")
+            .and_then(Value::as_str)
+            .expect("display");
+        let held_text = row
+            .pointer("/input/heldText")
+            .and_then(Value::as_str)
+            .expect("held");
+        let base = row
+            .pointer("/input/baseBytes")
+            .and_then(Value::as_str)
+            .expect("base");
+        let expected = row.get("expected").expect("expected");
+        let workspace = TempWorkspace::new();
+        workspace.write(display, base.as_bytes());
+        let (app, webview) = app_with(&write_commands());
+        seed_grant(&app, &webview, &workspace);
+        let prepared = invoke(
+            &webview,
+            "plugin:prologue-host|file_prepare_patch_v1",
+            prepare_payload_base(
+                display,
+                held_text,
+                &format!("bound-prep-{id}"),
+                &sha256_digest(base.as_bytes()),
+            ),
+        )
+        .expect("prepare");
+        assert_eq!(prepared.get("status"), Some(&json!("ok")), "{prepared}");
+        let proposal = proposal_id(&prepared);
+        let lease = mint_lease(&app, &webview, 60_000, &format!("lease-{id}"));
+        let receipt = mint_receipt(&app, &webview, IDENTITY, "write", &format!("receipt-{id}"));
+        let fence = mint_fence(
+            &app,
+            &webview,
+            &proposal,
+            &fence_hash(&proposal),
+            &format!("fence-{id}"),
+        );
+        let grant_id =
+            plugin_under_test::test_plant_consumed_grant(app.handle(), webview.label(), DIGEST)
+                .expect("plant grant");
+        let content_fp = match id {
+            "legal-commit-bound" => sha256_digest(held_text.as_bytes()),
+            "mismatch-commit" => OTHER.to_owned(),
+            other => panic!("case {other}"),
+        };
+        let scan_authority = app
+            .state::<HostState>()
+            .secret_scans
+            .authority_for(webview.label())
+            .expect("secret-scan authority");
+        app.state::<HostState>()
+            .secret_scans
+            .apply(
+                &scan_authority,
+                &json!({
+                    "schemaVersion": 1,
+                    "decisionId": "secret-1",
+                    "revision": 1,
+                    "decision": "allow",
+                    "expiresAtMs": 9007199254740991_u64,
+                    "idempotencyKey": format!("bound-secret-{id}"),
+                    "contentFingerprint": content_fp,
+                    "targetFingerprint": IDENTITY,
+                    "rulesetFingerprint": sha256_digest(b"secret-scan-ruleset.v1")
+                }),
+            )
+            .expect("plant allow");
+        let checkpoint_authority = app
+            .state::<HostState>()
+            .checkpoints
+            .authority_for(webview.label())
+            .expect("checkpoint authority");
+        let bytes = base.as_bytes();
+        app.state::<HostState>()
+            .checkpoints
+            .apply(
+                &checkpoint_authority,
+                &json!({
+                    "schemaVersion": 1,
+                    "checkpointId": "checkpoint-1",
+                    "rootRef": { "kind": "authorized-root", "id": "root.workspace", "revision": 1 },
+                    "pathRef": { "kind": "opaque-path", "id": "path-1", "revision": 1 },
+                    "bytesHash": sha256_digest(bytes),
+                    "logicalSize": bytes.len() as u64,
+                    "idempotencyKey": format!("bound-checkpoint-{id}")
+                }),
+                bytes,
+            )
+            .expect("plant checkpoint");
+        let committed = invoke(
+            &webview,
+            "plugin:prologue-host|file_commit_patch_v1",
+            commit_payload_grant(&proposal, &lease, &receipt, &fence, &grant_id),
+        );
+        match id {
+            "legal-commit-bound" => {
+                let committed = committed.expect("commit envelope");
+                assert_eq!(committed.get("status"), Some(&json!("ok")), "{committed}");
+                assert_eq!(
+                    committed
+                        .pointer("/value/classification")
+                        .and_then(Value::as_str),
+                    expected.get("classification").and_then(Value::as_str)
+                );
+                assert_eq!(
+                    committed.pointer("/value/writeCount"),
+                    Some(&json!(expected
+                        .get("writeCount")
+                        .and_then(Value::as_u64)
+                        .expect("count")))
+                );
+                let disk = fs::read(workspace.root.join(display)).expect("disk");
+                assert_eq!(
+                    disk,
+                    expected
+                        .get("diskBytes")
+                        .and_then(Value::as_str)
+                        .expect("diskBytes")
+                        .as_bytes()
+                );
+                assert_no_path_leak(&committed, &workspace.canary);
+            }
+            "mismatch-commit" => {
+                let error = committed.expect("commit envelope");
+                assert_eq!(
+                    envelope_code(&error),
+                    expected.get("code").and_then(Value::as_str)
+                );
+                assert_eq!(error.pointer("/value/writeCount"), None);
+                let disk = fs::read(workspace.root.join(display)).expect("disk");
+                assert_eq!(disk, base.as_bytes());
+                assert_no_path_leak(&error, &workspace.canary);
+            }
+            other => panic!("case {other}"),
+        }
+    }
 }
 
 #[test]

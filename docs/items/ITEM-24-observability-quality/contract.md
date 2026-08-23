@@ -277,7 +277,7 @@ type SecretScanDecisionReceipt = {
 
 ITEM-24 是 scanner、ruleset 与 decision receipt 唯一 owner；ITEM-13 是唯一 P0 file commit consumer。commit 必须在 mutation queue 内、写入前验证 owner/target/pending bytes/ruleset/expiresAt fingerprints；receipt missing、expired、`block|unavailable`、target/content/ruleset drift 或 warn 缺 same-hash one-shot override 时文件 write count=0。scanner 不获得 arbitrary filesystem read：只读取已授权 pending ResultResource；locations 为 field/path-class + bounded range，永不含匹配原文。
 
-当前落地：009-B Memory 半边无 `pendingContentRef` / `warn` / `overrideApprovalRef`。Host-known 表 + unbound `lookup_allow` 已交付。三 fingerprint 绑定见 `CTR-ITEM-24-020`。13-004 公共路径仍走 unbound `lookup_allow`（HOLD hash 后继）。生产 plant / warn override 仍开。不得把 Memory 行写成 Host journal。
+当前落地：009-B Memory 半边无 `pendingContentRef` / `warn` / `overrideApprovalRef`。Host-known 表 + unbound `lookup_allow` 已交付。三 fingerprint 绑定见 `CTR-ITEM-24-020`。13-004 leftover 已消费 HOLD `stored_text` hash（`CTR-ITEM-13-063`）。生产 plant / warn override 仍开。不得把 Memory 行写成 Host journal。
 
 ### CTR-ITEM-24-014 — audit gate、privacy 与 failure ownership
 

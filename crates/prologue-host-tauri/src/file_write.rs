@@ -63,6 +63,7 @@ const MAX_SEGMENT_BYTES: usize = 255;
 const MAX_SEGMENT_TOTAL_BYTES: usize = 4096;
 const PROPOSAL_PREFIX: &str = "proposal:";
 const DIGEST_PREFIX: &str = "sha256:";
+const RULESET_ID: &[u8] = b"secret-scan-ruleset.v1";
 
 pub(crate) struct FileWriteFault {
     pub(crate) code: &'static str,
@@ -309,12 +310,19 @@ fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Valu
         facts.grant_revision,
         wall_ms,
     )?;
+    let stored = state
+        .proposals
+        .stored_text(&proposal_authority, &facts.proposal_id)
+        .map_err(proposal_to_write)?;
     lookup_secret_scan_allow(
         state,
         &secret_scan_authority,
         &facts.secret_id,
         facts.secret_revision,
         wall_ms,
+        &sha256_digest(stored.as_bytes()),
+        &facts.expected_target_fingerprint,
+        &sha256_digest(RULESET_ID),
     )?;
     lookup_checkpoint_ready(
         state,
@@ -368,10 +376,21 @@ pub(crate) fn lookup_secret_scan_allow(
     decision_id: &str,
     revision: u32,
     now_ms: u64,
+    content_fingerprint: &str,
+    target_fingerprint: &str,
+    ruleset_fingerprint: &str,
 ) -> Result<(), FileWriteFault> {
     state
         .secret_scans
-        .lookup_allow(authority, decision_id, revision, now_ms)
+        .lookup_allow_bound(
+            authority,
+            decision_id,
+            revision,
+            now_ms,
+            content_fingerprint,
+            target_fingerprint,
+            ruleset_fingerprint,
+        )
         .map_err(|_| FileWriteFault::new("SECRET_SCAN_REQUIRED"))
 }
 

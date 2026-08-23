@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-004` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover commit `lookup_allow_bound` + HOLD hash；matching writeCount=1；mismatch=`SECRET_SCAN_REQUIRED`；focused 12/12；ARCHITECTURE_VALID；无 `004-*`；未改 49/16 / SWAP 函数体 |
 | 优先级 / Milestone | `P0` / `M3` |
 | Contract / Behavior | CTR-ITEM-13-004 / CTR-ITEM-13-054；BEH-ITEM-13-001～008 的写切片 + 本页 ACT-004-HOST |
 | 前置 | `13-001`/`002`/`003`/`010` `done`；`02-027` 登记 `done`（IDs 冻，产品 empty）；`12-005-D` lease 表+接线 `done`；`004-HOLD`/`GATE`/`PATH`/`PAIR`/`SCAN`/`LOCK`/`SWAP` accepted |
@@ -21,7 +22,7 @@
 | `BLOCK-13-004-01` prepare Domain | 004-A | **closed** |
 | `BLOCK-13-004-02` same-command assert+touch | 消费已有 `SandboxLeaseState.assert_active` + `assert_path` + SWAP。禁止 `005-E`。禁止把 12-005 整页标 ready | **closed（本页产品）** |
 | `BLOCK-13-004-03` 16-001 `checkpointRef` ready | 键保留。本 leftover 调用 shipped `lookup_ready_by_checkpoint_id`；失败投影 `CHECKPOINT_REQUIRED`。禁止 `assert_ready(` | **closed（本 leftover）** |
-| `BLOCK-13-004-04` 24-009 写闸 | 表半边 closed。unbound lookup + writeCount=1 closed。本 leftover 调 `lookup_allow_bound` + HOLD hash | **本 leftover remaining unique（ready/ready）** |
+| `BLOCK-13-004-04` 24-009 写闸 | 表半边 closed。unbound lookup + writeCount=1 closed。本 leftover 调 `lookup_allow_bound` + HOLD hash | **closed（本 leftover）** |
 | `BLOCK-13-004-05` Grant / Effect 产品 | Grant lookup 已真查。本 leftover 种 consumed grant 后公共 commit writeCount=1 | **closed（本 leftover）** |
 | `BLOCK-13-004-06` durable queue | 13-005 后继。禁止 `FileMutationQueueState` / HEAVE / 冻 queue 表 | **open / 非本页** |
 | `BLOCK-13-004-07` file-write topology | 02-027 字面量。本页登记两 command 后本 diff 内 42→**44** / 13→**14**。accepted 数字在本页 accepted 前仍写 42/13 | **本页产品半边** |
@@ -114,6 +115,15 @@ node scripts/check-architecture.mjs --verify-only
 ```
 
 DoD：上列门 0；无新 command；不改 SWAP 函数体；12-005 / 24-009 页首未改成整页 ready；无 `004-*`。
+
+### 2026-08-23 leftover 核对（HOLD hash bind 产品之后；不冻）
+
+leftover `lookup_allow_bound` + HOLD hash 已交付。本轮再核 warn / plant / hunk：
+
+- wrapping HOLD hash 当 warn override **过薄**。009-A/B 不产出 `warn`。Grant mint 仍开。
+- wrapping 九键 plant 当生产 plant command **过薄**。ITEM-02 无 secret-scan command。
+- hunk grammar 仍后继。P0 仍只 `replace-text-v1`。
+- **不能冻本页再开 leftover ready。** 禁止 `004-*`。不得把 12-005 / 24-009 整页标 ready。
 
 ### leftover（004 已关闭 unique：公共 commit writeCount=1 SWAP）
 

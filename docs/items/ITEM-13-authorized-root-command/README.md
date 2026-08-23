@@ -74,7 +74,7 @@ WO-ITEM-13-002已`ready/done/accepted`：exact3交付产品private `root_guard`�
 
 WO-ITEM-13-003现为`ready/done`：`BLOCK-13-003-02/03`已关闭。008-D 已冻 `file-read@1` 与四只读 command/method/ACL；CTR-ITEM-13-003 已冻 exact keys/bounds/cursor/`literal-utf8-v1`。12-005 仍只收成 lease own-key + `assert_active` + 每次 `assert_path`。accepted Host 数字在本 WO 产品 accepted 前仍为 27/9。不得发明第五 command，不得实现 patch。
 
-WO-ITEM-13-004 leftover 公共 SWAP `writeCount=1` 已 `ready / done`（CTR-ITEM-13-062 / FX-ITEM-13-056）。本页 leftover remaining unique 现为 `ready / ready`：commit 调 shipped `lookup_allow_bound` 并传入 HOLD `stored_text` hash（CTR-ITEM-13-063 / FX-ITEM-13-057）。warn override / 生产 plant / hunk 仍后继。禁止 `004-*`。不得把 12-005 / 24-009 整页标 ready。
+WO-ITEM-13-004 leftover remaining unique 已 `ready / done`：commit 调 shipped `lookup_allow_bound` 并传入 HOLD `stored_text` hash（CTR-ITEM-13-063 / FX-ITEM-13-057）。focused 12/12，`ARCHITECTURE_VALID`。公共 SWAP `writeCount=1`（CTR-ITEM-13-062 / FX-ITEM-13-056）仍绿。warn override / 生产 plant / hunk 仍后继。禁止 `004-*`。不得把 12-005 / 24-009 整页标 ready。
 
 WO-ITEM-13-004-A 已 `ready / done / accepted`：prepare 信封 Domain `compilePreparePatchIntentV1`。focused 11/11，010 回归 10/10，allowlist tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-13-008`。不调 Host，不 touch。不得把 13-004 / 12-005 / 10-003 整页标 ready。
 
