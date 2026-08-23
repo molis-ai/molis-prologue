@@ -9,6 +9,7 @@
       "expected": {
         "typeNames": [
           "OperationP0ApiV1",
+          "RecoveryStatusP0ApiV1",
           "ResultResourceP0ApiV1",
           "SessionP0ApiV1"
         ],

@@ -46,6 +46,10 @@ type SessionResultResource = Session.ResultResourceP0ApiV1;
 type SessionResultResourceKey = keyof SessionResultResource;
 const SESSION_RESULT_RESOURCE_KEYS: readonly SessionResultResourceKey[] = ["create", "get", "read"];
 void SESSION_RESULT_RESOURCE_KEYS;
+type SessionRecovery = Session.RecoveryStatusP0ApiV1;
+type SessionRecoveryKey = keyof SessionRecovery;
+const SESSION_RECOVERY_KEYS: readonly SessionRecoveryKey[] = ["inspect"];
+void SESSION_RECOVERY_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

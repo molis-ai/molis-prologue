@@ -184,7 +184,7 @@ async function syntheticCandidate() {
     importPath: entry.importPath,
     typesPath: entry.typesPath,
     declarationDigest: declarationByPath.get(entry.typesPath.slice(2))!.digest,
-    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 5 : entry.specifier === "@prologue/sdk/session" ? 3 : 0,
+    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 5 : entry.specifier === "@prologue/sdk/session" ? 4 : 0,
   }));
   const members = [
     {
@@ -256,6 +256,13 @@ async function syntheticCandidate() {
       symbol: "OperationP0ApiV1",
       kind: "type",
       signature: "export interface OperationP0ApiV1 { prepare(input: unknown): Promise<unknown>; }",
+    },
+    {
+      specifier: "@prologue/sdk/session",
+      declarationPath: "dist/session.d.ts",
+      symbol: "RecoveryStatusP0ApiV1",
+      kind: "type",
+      signature: "export interface RecoveryStatusP0ApiV1 { inspect(input: unknown): Promise<unknown>; }",
     },
     {
       specifier: "@prologue/sdk/session",

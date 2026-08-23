@@ -4,6 +4,10 @@ export interface OperationP0ApiV1 {
   cancel(input: unknown): Promise<unknown>;
 }
 
+export interface RecoveryStatusP0ApiV1 {
+  inspect(input: unknown): Promise<unknown>;
+}
+
 export interface ResultResourceP0ApiV1 {
   create(input: unknown): Promise<unknown>;
   get(ref: unknown): Promise<unknown>;
