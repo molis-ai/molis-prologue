@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-08-027",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "skip-off-ok",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "running",
+        "kind": "skip",
+        "runId": "run.verify.skip",
+        "key": "verify-skip-key"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "skipped",
+        "mode": "off",
+        "commitCalls": 1,
+        "verifyCalls": 1
+      }
+    },
+    {
+      "id": "pass-ok",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "running",
+        "kind": "pass",
+        "runId": "run.verify.pass",
+        "key": "verify-pass-key"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "passed",
+        "mode": "on",
+        "commitCalls": 2,
+        "verifyCalls": 1
+      }
+    },
+    {
+      "id": "fail-repair",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "running",
+        "kind": "fail",
+        "runId": "run.verify.repair",
+        "key": "verify-repair-key",
+        "budgetReservable": true
+      },
+      "expected": {
+        "status": "ok",
+        "state": "repair-available",
+        "mode": "on",
+        "commitCalls": 2,
+        "verifyCalls": 1
+      }
+    },
+    {
+      "id": "fail-terminal",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "running",
+        "kind": "fail",
+        "runId": "run.verify.fail",
+        "key": "verify-fail-key",
+        "budgetReservable": false
+      },
+      "expected": {
+        "status": "ok",
+        "state": "failed",
+        "mode": "on",
+        "commitCalls": 2,
+        "verifyCalls": 1
+      }
+    },
+    {
+      "id": "exhaust-ok",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "running",
+        "kind": "exhaust",
+        "runId": "run.verify.exhaust",
+        "key": "verify-exhaust-key"
+      },
+      "expected": {
+        "status": "ok",
+        "state": "budget-exhausted",
+        "mode": "on",
+        "commitCalls": 2,
+        "verifyCalls": 1
+      }
+    },
+    {
+      "id": "prepared-no-active",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "prepared",
+        "kind": "pass",
+        "runId": "run.verify.prepared",
+        "key": "verify-prepared-key"
+      },
+      "expected": {
+        "status": "error",
+        "code": "TURN_NOT_ACTIVE",
+        "commitCalls": 0,
+        "verifyCalls": 0
+      }
+    },
+    {
+      "id": "missing-run",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "missing-run",
+        "kind": "pass",
+        "runId": "run.verify.missing",
+        "key": "verify-missing-key"
+      },
+      "expected": {
+        "status": "error",
+        "code": "TURN_NOT_ACTIVE",
+        "commitCalls": 0,
+        "verifyCalls": 0
+      }
+    },
+    {
+      "id": "origin-forbidden",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "running",
+        "kind": "pass",
+        "runId": "run.verify.origin",
+        "key": "verify-origin-key",
+        "origin": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "VERIFICATION_INPUT_INVALID",
+        "commitCalls": 0,
+        "verifyCalls": 0
+      }
+    },
+    {
+      "id": "message-forbidden",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "running",
+        "kind": "pass",
+        "runId": "run.verify.message",
+        "key": "verify-message-key",
+        "message": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "VERIFICATION_INPUT_INVALID",
+        "commitCalls": 0,
+        "verifyCalls": 1
+      }
+    },
+    {
+      "id": "verifier-throws",
+      "operation": "verify-agent-boundary",
+      "input": {
+        "variant": "running",
+        "kind": "pass",
+        "runId": "run.verify.throws",
+        "key": "verify-throws-key",
+        "throws": true
+      },
+      "expected": {
+        "status": "error",
+        "code": "VERIFICATION_INPUT_INVALID",
+        "commitCalls": 0,
+        "verifyCalls": 1
+      }
+    }
+  ]
+}

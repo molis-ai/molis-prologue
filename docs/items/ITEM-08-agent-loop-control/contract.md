@@ -306,6 +306,16 @@ continueAgentRunV1(input: unknown): Promise<
 - **Mock / 消费方：** focused `FX-ITEM-08-017`。不要冻 010 整页。
 - **版本：** `1`。Host verifier / list / 010 整页进入本切片为 breaking。
 
+### CTR-ITEM-08-029 Verification at Run boundary（010 leftover）
+
+`WO-ITEM-08-010` leftover 剩余唯一产品：Application `verifyAgentAtBoundaryV1`。读 002 Run 确认 active Turn，duck-type `verifier.verify`，必须调用 shipped `persistAgentVerificationV1` begin 再 settle。010-B 仍不自己读 Run state。禁止 `010-D`、Host verifier、evidence、public facade。
+
+- **Surface：** `packages/sdk/src/agent/application/verify-agent-boundary.ts#verifyAgentAtBoundaryV1`。无 public export。
+- **输入 / 输出：** closed `{ store, owner, runRef, verifier, idempotencyKey }` → persist begin/settle 结果。`verify` 结果闭集 `{ kind:"pass"|"skip"|"exhaust" }` 或 `{ kind:"fail", budgetReservable:boolean }`。skip → `skipped`；pass → `passed`；fail+budget 真 → `repair-available`；fail+budget 假 → `failed`；exhaust → `budget-exhausted`。
+- **稳定错误：** `VERIFICATION_INPUT_INVALID`、`TURN_NOT_ACTIVE`、`VERIFICATION_INVALID_TRANSITION`、`IDEMPOTENCY_CONFLICT`、`RUN_REVISION_CONFLICT`。`origin` / `path` / `fetch` / `hunk` / `message` / `text` / `prompt` / `execute` extra 非法。缺 Run / 无 activeTurn → `TURN_NOT_ACTIVE` 且 persist=0。
+- **Mock / 消费方：** focused `FX-ITEM-08-027`。010-A/B/C 回归。不得占用 `FX-ITEM-08-002` / `FX-ITEM-08-006`。
+- **版本：** `1`。Host verifier / evidence / public / `010-D` 进入本切片为 breaking。
+
 ### CTR-ITEM-08-016 Budget ledger persist（006-B）
 
 `WO-ITEM-08-006-B` 已交付 `persistAgentBudgetV1`：第二 Atomic kind 的 reserve/commit/release CAS。不实现 loop 或 03-017。

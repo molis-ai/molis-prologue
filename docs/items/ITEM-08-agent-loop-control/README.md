@@ -33,7 +33,7 @@
 | 9A | [WO-ITEM-08-009-A](./work-orders/WO-ITEM-08-009-A.md) | `ready` | `done` |
 | 9B | [WO-ITEM-08-009-B](./work-orders/WO-ITEM-08-009-B.md) | `ready` | `done` |
 | 9C | [WO-ITEM-08-009-C](./work-orders/WO-ITEM-08-009-C.md) | `ready` | `done` |
-| 10 | [WO-ITEM-08-010](./work-orders/WO-ITEM-08-010.md) | `incomplete` | `blocked` |
+| 10 | [WO-ITEM-08-010](./work-orders/WO-ITEM-08-010.md) | `ready` | `done` |
 | 10A | [WO-ITEM-08-010-A](./work-orders/WO-ITEM-08-010-A.md) | `ready` | `done` |
 | 10B | [WO-ITEM-08-010-B](./work-orders/WO-ITEM-08-010-B.md) | `ready` | `done` |
 | 10C | [WO-ITEM-08-010-C](./work-orders/WO-ITEM-08-010-C.md) | `ready` | `done` |
@@ -79,6 +79,8 @@ WO-ITEM-08-009 leftover 现为 `ready / done`：`consumeAgentSteerAtBoundaryV1` 
 `WO-ITEM-08-010-B` 已 `ready / done / accepted`：verification record AtomicStore CAS。focused 5/5，010-A 回归 11/11。不 Host verifier。不得把 010 / 004 整页标 ready。
 
 `WO-ITEM-08-010-C` 已 `ready / done / accepted`：Application `getAgentVerificationV1`（exact runRef → 010-B record）。focused 6/6，010-B 回归 5/5，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-017`。不得把 010 / 004 整页或 Host verifier 标 ready。
+
+WO-ITEM-08-010 leftover 现为 `ready / done`：`verifyAgentAtBoundaryV1` 读 002 Run 确认 active Turn，duck-type `verifier.verify`，再调用 shipped persist begin/settle。focused 12/12，010-A 11/11，010-B 5/5，010-C 6/6，`ARCHITECTURE_VALID`。fixture `FX-ITEM-08-027` / `CTR-ITEM-08-029`。禁止 `010-D`。不得占用 `FX-ITEM-08-002` / `FX-ITEM-08-006`。不得把 12-005 / 04-011 整页标 ready。这不是 Host verifier。
 
 WO-ITEM-08-011 现 `ready / done`：root `agent-run` 是 current permission binding 的唯一 writer。initial attach 与 prepared Run + turn-1 同一 CAS（envelope sibling `currentBinding`，不改 001 Run 闭集）。replace winner 线性化独立 `relationRevision`（起始 `1`、上限 `2147483647`）。inspect 只返回 `{contextRef,currentRef,relationRevision}`，供 ITEM-12 只读。candidate get 失败 fail-closed。不覆盖 child/Skill；不给 ITEM-12/10/07/04 第二 current mapping。不得把 08-004 / 12-009 / 10-002 / 07-010 整页标 ready。禁止 `011-A`。fixture `FX-ITEM-08-022` / `CTR-ITEM-08-009` + `CTR-ITEM-08-024`。
 
