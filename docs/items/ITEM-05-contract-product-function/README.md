@@ -18,6 +18,8 @@
 
 **2026-08-23 leftover remaining unique（05-012）：KEEP_BLOCKED wrapping leftover-pin 当 command / public barrel / typed T。** 本 leftover 领取闭集 type-only `ProductFunctionP0PartialV1`（prepare+run）。详见 [`WO-ITEM-05-012.md`](./work-orders/WO-ITEM-05-012.md) leftover remaining unique。禁止 `007-PUBLIC`。不得占用 `FX-ITEM-05-015`。页首仍 `incomplete/blocked`。
 
+**2026-08-24 `WO-ITEM-05-008` 状态分层：** 历史完整父 Action 仍 `incomplete/blocked`；commit `0ad6f3f9` 的 Host execute leftover 与本轮 detached execute snapshot 安全 correction 均已 `ready/done/accepted`。correction scoped allowlist 仅 `run-function.ts`、既有 focused test 与本 Item 四份文档；不改 domain / Port / public / error / state / Effect，不新增 wrapper、ledger、sink 或 WO。focused 10/10、ITEM-03 Host 20/20、architecture/diff green；strict TypeScript 相对 pre-correction HEAD 新增诊断为 0，但全仓历史 strict/docs debt 仍未关闭。
+
 | 顺序 | Work Order | 设计 | 执行 |
 |---:|---|---|---|
 | 1 | [WO-ITEM-05-001](./work-orders/WO-ITEM-05-001.md) | `ready` | `done` |
@@ -494,9 +496,9 @@
 
 `WO-ITEM-05-008-CLEAT` 已 `ready / done / accepted`：MOOR 后再 QUIT。focused 4/4，MOOR 4/4，QUIT 4/4。一次 persist 交出 cancelled handle。execute=0。不把 origin / path 放进 JS。不调 Host。007 / 008 / 04-011 / 03-012 整页仍 blocked。JS 侧两阶段 prepare 失败/取消孪生已收口。
 
-`WO-ITEM-05-008-SPLICE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方两阶段 prepare 消费半边。CONFIRM 后再注入整把 010-F。focused 7/7，CONFIRM 4/4，010-F 8/8。一次 prepare 交出 handle + `request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-G`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-G.md) 已 `done`。
+`WO-ITEM-05-008-SPLICE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方两阶段 prepare 消费半边。CONFIRM 后再注入整把 010-F。focused 7/7，CONFIRM 4/4，010-F 8/8。一次 prepare 交出 handle + `request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-G`](../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-G.md) 已 `done`。
 
-`WO-ITEM-05-008-FUSE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 010 Port 消费半边。CONFIRM 后再注入整把 010-G。focused 8/8，CONFIRM 4/4，010-G 7/7，SPLICE 7/7。一次 prepare 交出 handle + `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-I`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-I.md) 已 `done`。
+`WO-ITEM-05-008-FUSE` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 010 Port 消费半边。CONFIRM 后再注入整把 010-G。focused 8/8，CONFIRM 4/4，010-G 7/7，SPLICE 7/7。一次 prepare 交出 handle + `intent + request + requestBodyDigest + profileRef`。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。[`WO-ITEM-03-010-I`](../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-I.md) 已 `done`。
 
 `WO-ITEM-05-008-WELD` 已 `ready / done / accepted`：`BLOCK-05-008-05` 官方 010 Port 012-E 闭集消费半边。CONFIRM 后再注入整把 010-I。focused 8/8，CONFIRM 4/4，010-I 7/7，FUSE 8/8。一次 prepare 交出 handle + `profile` 七键。`execute` 不可达。不调 Host / 发网。007 / 008 / 04-011 / 03-012 整页仍 blocked。
 

@@ -1,22 +1,25 @@
 # WO-ITEM-05-008 Product Function run orchestration
 
-> 本页是 ACT-ITEM-05-008 **父页**剩余 Host execute 编排的唯一开工入口。**不得**新建航海词切片。字母页 BEGIN～READ 保持 accepted。03-012 planted live send 已 `ready/done`：Host 十九键 execute 三态 `known_not_dispatched|dispatched|unknown`。本页冻 Function 对已 BOUND `run.executeIntent` 的一次 Host execute 编排。不得把 007 / 04-011 / 03-010 / 03-012 / 12-005 整页标 ready。不得发明 ResultResource sink。不得 `fetch` / `origin` / `path`。不得让 Function JS 自己发网。
+> 本页同时保留 ACT-ITEM-05-008 历史父 Action 设计和已验收的最小安全纠偏。历史完整 run 目标仍为 `incomplete/blocked`；字母页 BEGIN～READ、Host execute leftover 与 detached execute snapshot correction 均保持 accepted。**不得**借本次验收新建航海词切片、wrapper、ledger、sink 或新状态，不得改变 public/Port/error/Effect 语义。
 
 | 项目 | 值 |
 |---|---|
 | Item / Action | `ITEM-05` / `ACT-ITEM-05-008` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
+| 当前 correction 验收 | `accepted`；fresh review Blocker/P1/P2=`0/0/0` |
 | 优先级 / Milestone | `P0` / `M2` |
-| 当前基线 | ITEM-05 Contract `1.0.0-rc.2` / invocation target schema `1` / run binding target schema `1` |
+| 当前基线 | ITEM-05 Contract / Behavior `1.0.0-rc.13` / CTR-ITEM-05-171 version `1` / 03-012十九键 Host execute Contract |
 | 唯一 application owner | ACT-ITEM-05-008；只拥有 Product Function-specific run 编排与 pure run preimages |
-| 直接前置 | WO-ITEM-05-003/005/006/007、ITEM-03 WO-008/009/010、ITEM-04 WO-004/007、ITEM-06 WO-005/006；当前未全部 accepted |
+| 当前领取范围 | detached execute snapshot 安全 correction；迁移分类 `借鉴`，Adeptify vendor copy `0` |
+| 历史父 Action 状态 | `incomplete / blocked`；原完整 run、sink、finalizer、public 与 60/30 历史目标不因本 correction 解锁 |
+| 已验收基线 | Host execute leftover `ready / done / accepted`（`0ad6f3f9`）；直接消费 008-READ 与 03-012 Host execute，均 `ready / done / accepted` |
 
 ## 0. 当前裁决与精确 blockers
 
 **不可开始开发整页。** 独立切片 [`WO-ITEM-05-008-BEGIN`](./WO-ITEM-05-008-BEGIN.md) 只编排 004-AD/AE begin/release。独立切片 [`WO-ITEM-05-008-FENCE`](./WO-ITEM-05-008-FENCE.md) 只编排 004-AF fence。独立切片 [`WO-ITEM-05-008-PROMPT`](./WO-ITEM-05-008-PROMPT.md) 只编排 004-AG recordPrompt。独立切片 [`WO-ITEM-05-008-WRITE`](./WO-ITEM-05-008-WRITE.md) 编排 007-K 正文 write 再 record。独立切片 [`WO-ITEM-05-008-RECOVER`](./WO-ITEM-05-008-RECOVER.md) 只恢复已提交正文。独立切片 [`WO-ITEM-05-008-PARSE`](./WO-ITEM-05-008-PARSE.md) 把正文 parse 成 009-A messages。独立切片 [`WO-ITEM-05-008-ENCODE`](./WO-ITEM-05-008-ENCODE.md) 把 messages compile 后再 write。独立切片 [`WO-ITEM-05-008-BUILD`](./WO-ITEM-05-008-BUILD.md) 在 fence 后至多调用一次 builder。独立切片 [`WO-ITEM-05-008-ASSEMBLE`](./WO-ITEM-05-008-ASSEMBLE.md) 把 build 和 encode 编成一次 persist。独立切片 [`WO-ITEM-05-008-RESOLVE`](./WO-ITEM-05-008-RESOLVE.md) 在 `prompt_persisted` 后 PARSE 再注入 009 resolve。独立切片 [`WO-ITEM-05-008-RECEIPT`](./WO-ITEM-05-008-RECEIPT.md) 按 008 已写死预像算 `receiptDigest`。独立切片 [`WO-ITEM-05-008-FACT`](./WO-ITEM-05-008-FACT.md) 按 008 已写死预像算 `promptFactDigest`。独立切片 [`WO-ITEM-05-008-PACKAGE`](./WO-ITEM-05-008-PACKAGE.md) 把 assemble/resolve/receipt/fact 收成一次 persist。独立切片 [`WO-ITEM-05-008-POLICY`](./WO-ITEM-05-008-POLICY.md) 用 010-C 三整数交出空 tools policy。独立切片 [`WO-ITEM-05-008-PREFLIGHT`](./WO-ITEM-05-008-PREFLIGHT.md) 把 PACKAGE 和 POLICY 编成一次 persist。独立切片 [`WO-ITEM-05-008-HANDLE`](./WO-ITEM-05-008-HANDLE.md) 投影 same handle。独立切片 [`WO-ITEM-03-010-D`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-D.md) 编译 existing-attempt intent。独立切片 [`WO-ITEM-05-008-ATTEMPT`](./WO-ITEM-05-008-ATTEMPT.md) 在 `prompt_persisted` 后注入 010-D。独立切片 [`WO-ITEM-05-008-READY`](./WO-ITEM-05-008-READY.md) 把 PREFLIGHT 和 ATTEMPT 编成一次 persist。独立切片 [`WO-ITEM-04-004-AH`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AH.md) 记下 existing-attempt 三键。独立切片 [`WO-ITEM-05-008-RECORD`](./WO-ITEM-05-008-RECORD.md) 编排 004-AH 把 existing-attempt 三键写成 durable fact。独立切片 [`WO-ITEM-05-008-CONFIRM`](./WO-ITEM-05-008-CONFIRM.md) 投影 handle 且必须带 `run.attempt`。独立切片 [`WO-ITEM-05-008-SEAL`](./WO-ITEM-05-008-SEAL.md) 把 RECORD 和 CONFIRM 编成一次 persist。独立切片 [`WO-ITEM-03-010-E`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-E.md) 注入 adapter.prepare 且 Provider effect=0。独立切片 [`WO-ITEM-05-008-WIRE`](./WO-ITEM-05-008-WIRE.md) 编排 010-E。独立切片 [`WO-ITEM-04-004-AI`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AI.md) 记下 `requestBodyDigest`。独立切片 [`WO-ITEM-05-008-STORE`](./WO-ITEM-05-008-STORE.md) 编排 004-AI。独立切片 [`WO-ITEM-05-008-PROOF`](./WO-ITEM-05-008-PROOF.md) 投影 handle 且必须带 `run.request`。独立切片 [`WO-ITEM-05-008-CLOSE`](./WO-ITEM-05-008-CLOSE.md) 把 STORE 和 PROOF 编成一次 persist。独立切片 [`WO-ITEM-03-012-A`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-A.md) 编译 prepare 阶段 intent。独立切片 [`WO-ITEM-05-008-PREP`](./WO-ITEM-05-008-PREP.md) 编排 012-A。独立切片 [`WO-ITEM-05-008-PRIME`](./WO-ITEM-05-008-PRIME.md) 把 CLOSE 和 PREP 编成一次 persist。独立切片 [`WO-ITEM-04-004-AJ`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AJ.md) 记下 dispatch-prepare 两键。独立切片 [`WO-ITEM-05-008-STAMP`](./WO-ITEM-05-008-STAMP.md) 编排 004-AJ。独立切片 [`WO-ITEM-05-008-SIGHT`](./WO-ITEM-05-008-SIGHT.md) 投影 handle 且必须带 `run.prepare`。独立切片 [`WO-ITEM-05-008-LOCK`](./WO-ITEM-05-008-LOCK.md) 把 STAMP 和 SIGHT 编成一次 persist。独立切片 [`WO-ITEM-03-012-B`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-B.md) 交付不调 Host 的 prepare Port。独立切片 [`WO-ITEM-05-008-HOOK`](./WO-ITEM-05-008-HOOK.md) 编排 012-B。独立切片 [`WO-ITEM-05-008-TIE`](./WO-ITEM-05-008-TIE.md) 把 LOCK 和 HOOK 编成一次 persist。独立切片 [`WO-ITEM-05-008-QUIT`](./WO-ITEM-05-008-QUIT.md) 在 durable prepare 后走已有 cancel。独立切片 [`WO-ITEM-05-008-STOP`](./WO-ITEM-05-008-STOP.md) 把 TIE 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-05-008-FAIL`](./WO-ITEM-05-008-FAIL.md) 在 durable prepare 后走已有 fail-preparation。独立切片 [`WO-ITEM-05-008-HALT`](./WO-ITEM-05-008-HALT.md) 把 TIE 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-03-012-C`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-C.md) 只收 P0 `routeKey`，不发明 origin / digest / Host。独立切片 [`WO-ITEM-05-008-ROUTE`](./WO-ITEM-05-008-ROUTE.md) 编排 012-C。独立切片 [`WO-ITEM-04-004-AK`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AK.md) 记下 P0 routeKey。独立切片 [`WO-ITEM-05-008-SEAT`](./WO-ITEM-05-008-SEAT.md) 编排 004-AK。独立切片 [`WO-ITEM-05-008-VIEW`](./WO-ITEM-05-008-VIEW.md) 投影 handle 且必须带 `run.route`。独立切片 [`WO-ITEM-05-008-HOLD`](./WO-ITEM-05-008-HOLD.md) 把 SEAT 和 VIEW 编成一次 persist。独立切片 [`WO-ITEM-05-008-PIN`](./WO-ITEM-05-008-PIN.md) 编排 012-C 用 durable routeKey。独立切片 [`WO-ITEM-05-008-TACK`](./WO-ITEM-05-008-TACK.md) 把 HOLD 和 PIN 编成一次 persist。独立切片 [`WO-ITEM-05-008-DROP`](./WO-ITEM-05-008-DROP.md) 把 TACK 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-05-008-SLIP`](./WO-ITEM-05-008-SLIP.md) 把 TACK 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-03-012-D`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-D.md) 只收已冻 method/authScheme。独立切片 [`WO-ITEM-05-008-AUTH`](./WO-ITEM-05-008-AUTH.md) 编排 012-D。独立切片 [`WO-ITEM-04-004-AL`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AL.md) 记下 P0 method/authScheme。独立切片 [`WO-ITEM-05-008-CLAMP`](./WO-ITEM-05-008-CLAMP.md) 编排 004-AL。独立切片 [`WO-ITEM-05-008-LOOK`](./WO-ITEM-05-008-LOOK.md) 投影 handle 且必须带 `run.auth`。独立切片 [`WO-ITEM-05-008-GRIP`](./WO-ITEM-05-008-GRIP.md) 把 CLAMP 和 LOOK 编成一次 persist。独立切片 [`WO-ITEM-05-008-SNAP`](./WO-ITEM-05-008-SNAP.md) 把 GRIP 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-05-008-SLIDE`](./WO-ITEM-05-008-SLIDE.md) 把 GRIP 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-05-008-PEG`](./WO-ITEM-05-008-PEG.md) 编排 012-D 且必须匹配 durable `run.auth`。独立切片 [`WO-ITEM-05-008-RIVET`](./WO-ITEM-05-008-RIVET.md) 把 GRIP 和 PEG 编成一次 persist。独立切片 [`WO-ITEM-05-008-CRACK`](./WO-ITEM-05-008-CRACK.md) 把 RIVET 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-05-008-SPLIT`](./WO-ITEM-05-008-SPLIT.md) 把 RIVET 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-03-012-E`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-E.md) 只收已冻 content-type。独立切片 [`WO-ITEM-05-008-BAND`](./WO-ITEM-05-008-BAND.md) 编排 012-E。独立切片 [`WO-ITEM-04-004-AM`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AM.md) 记下 P0 content-type。独立切片 [`WO-ITEM-05-008-WRAP`](./WO-ITEM-05-008-WRAP.md) 编排 004-AM。独立切片 [`WO-ITEM-05-008-FACE`](./WO-ITEM-05-008-FACE.md) 投影 handle 且必须带 `run.header`。独立切片 [`WO-ITEM-05-008-FOLD`](./WO-ITEM-05-008-FOLD.md) 把 WRAP 和 FACE 编成一次 persist。独立切片 [`WO-ITEM-05-008-TEAR`](./WO-ITEM-05-008-TEAR.md) 把 FOLD 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-05-008-RIP`](./WO-ITEM-05-008-RIP.md) 把 FOLD 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-05-008-HEM`](./WO-ITEM-05-008-HEM.md) 编排 012-E 且必须匹配 durable `run.header`。独立切片 [`WO-ITEM-05-008-SEAM`](./WO-ITEM-05-008-SEAM.md) 把 FOLD 和 HEM 编成一次 persist。独立切片 [`WO-ITEM-05-008-FRAY`](./WO-ITEM-05-008-FRAY.md) 把 SEAM 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-05-008-SNAG`](./WO-ITEM-05-008-SNAG.md) 把 SEAM 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-04-004-AN`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AN.md) 记下官方 012-E 闭集。独立切片 [`WO-ITEM-05-008-CITE`](./WO-ITEM-05-008-CITE.md) 编排 004-AN。独立切片 [`WO-ITEM-05-008-PEEK`](./WO-ITEM-05-008-PEEK.md) 投影 handle 且必须带 `run.profile`。独立切片 [`WO-ITEM-05-008-NOTE`](./WO-ITEM-05-008-NOTE.md) 把 CITE 和 PEEK 编成一次 persist。独立切片 [`WO-ITEM-05-008-SCAN`](./WO-ITEM-05-008-SCAN.md) 把 NOTE 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-05-008-CAST`](./WO-ITEM-05-008-CAST.md) 把 NOTE 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-05-008-LACE`](./WO-ITEM-05-008-LACE.md) 编排 012-E 且必须匹配 durable `run.profile`。独立切片 [`WO-ITEM-05-008-STITCH`](./WO-ITEM-05-008-STITCH.md) 把 NOTE 和 LACE 编成一次 persist。独立切片 [`WO-ITEM-05-008-REND`](./WO-ITEM-05-008-REND.md) 把 STITCH 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-05-008-YANK`](./WO-ITEM-05-008-YANK.md) 把 STITCH 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-03-012-F`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012-F.md) 冻 Host-owned P0 profileRef。独立切片 [`WO-ITEM-05-008-BIND`](./WO-ITEM-05-008-BIND.md) 编排 012-F 且必须匹配 opaque `profileRef`。独立切片 [`WO-ITEM-05-008-KNOT`](./WO-ITEM-05-008-KNOT.md) 把 NOTE 和 BIND 编成一次 persist。独立切片 [`WO-ITEM-05-008-SLASH`](./WO-ITEM-05-008-SLASH.md) 把 KNOT 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-05-008-LOOSE`](./WO-ITEM-05-008-LOOSE.md) 把 KNOT 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-05-008-DOCK`](./WO-ITEM-05-008-DOCK.md) 编排 012-H 且必须匹配 opaque `profileRef`。独立切片 [`WO-ITEM-05-008-MOOR`](./WO-ITEM-05-008-MOOR.md) 把 NOTE 和 DOCK 编成一次 persist。独立切片 [`WO-ITEM-05-008-TWINE`](./WO-ITEM-05-008-TWINE.md) 把 MOOR 和 FAIL 编成一次 persist。独立切片 [`WO-ITEM-05-008-CLEAT`](./WO-ITEM-05-008-CLEAT.md) 把 MOOR 和 QUIT 编成一次 persist。独立切片 [`WO-ITEM-05-008-SPLICE`](./WO-ITEM-05-008-SPLICE.md) 已验收：CONFIRM 后再注入整把 010-F。独立切片 [`WO-ITEM-03-010-G`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-G.md) 已验收：010-D 后再整把 010-F。独立切片 [`WO-ITEM-05-008-FUSE`](./WO-ITEM-05-008-FUSE.md) 已验收：CONFIRM 后再注入整把 010-G。独立切片 [`WO-ITEM-03-010-I`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-I.md) 已验收：010-G 后再外层 012-H。独立切片 [`WO-ITEM-05-008-WELD`](./WO-ITEM-05-008-WELD.md) 已验收：CONFIRM 后再注入整把 010-I。独立切片 [`WO-ITEM-05-008-SEIZE`](./WO-ITEM-05-008-SEIZE.md) 已验收：PEEK 后再注入整把 010-I 并对账 durable。独立切片 [`WO-ITEM-05-008-BELAY`](./WO-ITEM-05-008-BELAY.md) 已验收：SEAL 后只 prepare 一次官方 010-I，再用它的 digest 和七键走已有 004-AI…004-AN。独立切片 [`WO-ITEM-05-008-ATTEST`](./WO-ITEM-05-008-ATTEST.md) 已验收：BELAY 后再 PEEK，只凭 Operation ref 核验官方写入。独立切片 [`WO-ITEM-03-010-J`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-J.md) 已验收：只编译 existing-attempt execute-intent 闭集。独立切片 [`WO-ITEM-05-008-ADMIT`](./WO-ITEM-05-008-ADMIT.md) 已验收：PEEK 后再注入 010-J compile。独立切片 [`WO-ITEM-05-008-APPLY`](./WO-ITEM-05-008-APPLY.md) 已验收：ATTEST 后再 ADMIT，SEAL 一次 persist 交出 `phase=execute`。独立切片 [`WO-ITEM-03-010-K`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-010-K.md) 已验收：execute-intent 绑定 timeout 三界与 Attempt 身份。独立切片 [`WO-ITEM-04-004-AP`](../../ITEM-04-session-operation-resource/work-orders/WO-ITEM-04-004-AP.md) 已验收：010-K 五键写成 durable `run.executeIntent`。独立切片 [`WO-ITEM-05-008-BOUND`](./WO-ITEM-05-008-BOUND.md) 已验收：APPLY 后再 004-AP。独立切片 [`WO-ITEM-05-008-READ`](./WO-ITEM-05-008-READ.md) 已验收：只凭 Operation ref 核验 durable `run.executeIntent`。本 Action 不是“再创建一次 ModelCall”。它必须消费 WO-007 已经持久化的同一 Product Function Operation、同一 prepared Attempt 与 exact preparation binding，完成一次 run command、PromptBuilder、canonical Model input、既有 Attempt 的 ModelCall dispatch、output finalization 与同一 handle handoff。任何新建 ModelCall Operation / Attempt 的实现都会破坏 F-02、BEH-001、BEH-005 与 ITEM-04 single-writer 边界。
 
-当前 blockers 均为 source Contract 缺口；实现者不得在 `run-function.ts` 用 local Map、cast、callback retry、第二 resource row 或近似 Port 补猜。
+下列 blockers 只描述历史完整父 Action 的 source / Contract 缺口；实现者不得用 cast、callback retry、第二 resource row 或近似 Port 补猜。`run-function.ts` 的 closed parser 可继续使用不跨调用保存状态的短生命周期 `Map` / `Set`；禁止的是 retained process state、第二事实源与跨调用缓存，不是解析容器本身。
 
 | ID | exact gap | 唯一 owner | 最小上游修订与 exact unlock |
 |---|---|---|---|
@@ -36,9 +39,9 @@
 | `BLOCK-05-008-14` | upstream errors没有 Product Function run-specific一一映射、retry/recovery、安全own-key shape与 fixed precedence；`FUNCTION_NOT_EXECUTABLE`当前混合prepared state、attachment、model与guard deny | ITEM-05 shared error owner；source owners保留原code | 接受第 5.3/5.4 表；每个source code唯一映射；begin前 reject、begin后 terminal、post-dispatch reconcile分开；unknown/foreign throw不按message猜 |
 | `BLOCK-05-008-15` | 所有直接产品 source均不存在：当前只有 host/kernel/storage/session基础文件；ITEM-05 function、ITEM-03 model-call、ITEM-04 Operation/Resource、ITEM-06 freeze/attachment source与本fixture全缺 | 各 predecessor WO唯一 source owner | 各自只完成 accepted allowlist/tests并达到 `ready / done`；在本页 2.3 替换 actual source pins。source不存在是 execution blocker，不替代以上 design blockers |
 
-解锁顺序固定：先关闭 ITEM-04/06/Clock/Resource transaction source（03/04/06/07/08/09），再关闭 ITEM-03 existing-attempt/model-input/model-use/output source（05/07/10/13），再关闭 ITEM-05 shared API/attachments/finalizer/errors/Plan（01/02/11/12/14），最后核验全部 direct source（15）。只有 15 项全部 accepted 才可把设计状态改为 `ready`；执行状态还必须等待全部直接前置 `ready / done`、actual source pins reviewed、allowlist paths均无未知 owner后才可改为 `ready`。本 leftover 更新不解任何 blocker，不把页首改为 ready。
+解锁顺序固定：先关闭 ITEM-04/06/Clock/Resource transaction source（03/04/06/07/08/09），再关闭 ITEM-03 existing-attempt/model-input/model-use/output source（05/07/10/13），再关闭 ITEM-05 shared API/attachments/finalizer/errors/Plan（01/02/11/12/14），最后核验全部 direct source（15）。这 15 项只约束历史完整父 Action；它们未全部关闭，所以历史父 Action保持 `incomplete/blocked`。页首 `ready/done/accepted` 只表示第 0.8 节 detached snapshot correction 已验收，不表示完整父 Action 解锁。
 
-**2026-08-23 leftover 已关。** [`WO-ITEM-03-012`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012.md) planted live send 已 `ready/done`。Host 十九键 execute 三态已关。JS execute-intent 半边已停在 READ。本页剩余唯一可观察产品是 **Function 编排一次 ITEM-03 Host `execute`**。**仍否决再建航海词切片。** 不得占用 `010-H` / `012-G` / `004-AO` / `FX-ITEM-05-015`。不得建 Host-private 表。Function JS 不得 `fetch`。不得把 `007` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
+**2026-08-23 Host execute leftover 已关。** [`WO-ITEM-03-012`](../../ITEM-03-model-credential-usage/work-orders/WO-ITEM-03-012.md) planted live send 与本页 Host compose 均已 `ready/done/accepted`。当前 correction 只修复 caller-owned十九键对象在校验与 Host 调用之间跨 `await` 可变的问题。**仍否决再建航海词切片。** 不得占用 `010-H` / `012-G` / `004-AO` / `FX-ITEM-05-015`。不得建 Host-private 表。Function JS 不得 `fetch`。不得把 `007` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
 
 | 外国 owner | 现状 | 本页动作 |
 |---|---|---|
@@ -48,7 +51,7 @@
 | `12-005` OS | 03-012 same-command `assert_active` 已消费。12-005 整页仍 blocked | **out of scope**。不得标 ready |
 | 007 / 04-011 / 03-010 | 字母半边已关；整页仍 blocked | **out of scope** |
 
-### 0.7 剩余产品（本页 `ready/ready` 唯一 allowlist）
+### 0.7 已验收 Host execute leftover
 
 **覆盖：** `createProductFunctionRun`：008-READ 核验 durable `run.executeIntent` → 一次 `ModelNetworkHostPort.execute(十九键)` → 冻结三态 `open`。**不覆盖** sink、public facade、007 整页、12-005、04-011 Attempt 表。
 
@@ -65,6 +68,37 @@ run({ schemaVersion, operationRef, execute })
 
 **CTR-ITEM-05-171。** fixture `FX-ITEM-05-171`。不得占用 `FX-ITEM-05-015`。
 
+### 0.8 detached execute snapshot correction（`ready/done/accepted`）
+
+#### 复杂度必要性
+
+- **当前必须：** 在 `run-function.ts` 首次接受 closed 十九键时，按 `PRODUCT_FUNCTION_RUN_EXECUTE_KEYS` 声明顺序完成 03-012 Host execute Contract 的调用前闭集结构 consumer admission，并同时构造 snapshot：`schemaVersion=1`；七个 ExactRef（`attemptRef`、`ref`、`credentialRef`、`sandboxLeaseRef`、`policyReceiptRef`、`effectRef`、`dispatchFenceRef`）通过既有 `validateExactRef` 复制为 fresh frozen ref，其中 preparation `ref.revision=1` 且 id 以 `mnprep:` 开头；六个 digest 为 lowercase `sha256:` + 64 hex；`useTokenRef` 为 1～256 UTF-8 bytes、首字节 ASCII alphanumeric、后续只允许 alphanumeric / `.` / `_` / `:` / `@` / `-` 的 string；`connectTimeoutMs` 100～120000、`idleTimeoutMs` 100～300000、`totalTimeoutMs` 100～1800000，且 connect/idle 均不大于 total；`body` 为非空 string。所有 primitive 按值进入 fresh outer object，再冻结 outer。`read.project`、attempt/timeout 对账和 Host 调用只消费该 snapshot；caller 在任意 `await` 窗口修改、删除或增加原对象字段，都不能改变 Host input。Rust Host 仍唯一负责 canonical-base64 解码、正文 digest 对账与执行前安全复验，本 correction 不复制这些逻辑。
+- **可以延后：** 第 0 节 15 个历史父 Action blocker、ResultResource sink、output finalizer、public facade、60 cases/30 mutants，继续按原 DAG 与各自 owner 关闭；本 correction 不替它们补实现或改状态。
+- **应当删除：** 新微 WO、新 wrapper/Port、第二 Contract/validation owner、ledger/journal/cache、重新定义十九键、以及为通过 grep 而禁止所有短生命周期 `Map`/`Set`。03-012 仍是十九键语义和 Host 最终安全复验 owner；Function 这里只做同一稳定 Contract 的调用前结构 admission 与 detached snapshot，不建立第二 body/digest 验证器。解析函数内部不跨调用保存状态的 `Map`/`Set` 不是 process state；guard 只禁止持久化或跨调用的第二事实源。
+
+#### 固定控制顺序与安全边界
+
+```text
+run(raw)
+→ closed-read root + execute
+→ validate all nineteen execute fields
+→ construct one fresh closed detached frozen executeSnapshot
+→ READ.project({ operationRef })
+→ compare durable attemptRef/timeouts against executeSnapshot
+→ modelNetwork.execute(executeSnapshot) exactly once
+→ copy/freeze the existing three-state open projection
+```
+
+- 校验失败、missing/extra/symbol/inherited/accessor/class/array/Proxy trap、`origin`、`path`、`fetch`、`Date`、`authorization` 仍在 Function 层返回 `FUNCTION_NOT_EXECUTABLE`，Host execute=0。
+- caller 在 `READ.project` pending 时修改原十九键对象，不得改变 `executeSnapshot`，不得让 mutation 后对象进入 Host，也不得依赖 Host/Tauri 再次拒绝。
+- snapshot 必须保持 accepted十九键与每个 accepted nested value 的语义和值；七个 ref 为 fresh frozen copies，string/number primitive 按值复制；不改写 digest、ref、body、timeout，不加字段，不删除字段，不创建新 fingerprint。现有 focused helper 的 `useTokenRef: ExactRef` 与 `body: {}` 不是 03-012 Host-valid 输入，必须在同一 test allowlist 内分别改成 `"tok:legal-1"` 与非空 canonical body string（例如空 JSON object 的 base64 `"e30="`）；不得把旧 fake shape 当成要保留的行为。
+- 不改变 `ProductFunctionRunPort`、`ProductFunctionRunResultV1`、`ProductFunctionRunOpenV1`、stable error、Operation state、Effect 或三态语义。现有 domain/port source无需修改。
+- factory、READ、Host owner不变；无持久化、无 rollback。snapshot 只活在单次调用中，调用失败后由普通 JS 生命周期释放。
+
+#### 迁移分类
+
+`借鉴`，Adeptify vendor copy=`0`。窄域基线为 Adeptify commit `e5de83932891b4cde9c8a8bb3c416081090390ac` 的 `adeptify-next/client-core/ts/ai/provider-call-lifecycle/owner.ts`、`types.ts` 与 `tests/ai/provider-call-lifecycle.test.ts`；只借鉴 fail-closed / reconciliation / no-redispatch 行为。Adeptify 没有 Prologue closed十九键、ExactRef 或同一 TOCTOU surface，故不直接迁移 source/test，不登记 VENDOR copy。
+
 ### 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）
 
 03-010 leftover remaining unique 已关：`createModelCallV1` dispatched `resources.create` 后 duck-type `structuredOutput.finalize` leftover-pin `{schemaVersion, resultRef}`。本页 leftover Host execute 已 `ready/done`。`copyOpen` leftover-pin 忽略 extra `frames`。factory 仍 `{operation, modelNetwork}`。本轮再核：
@@ -75,7 +109,7 @@ run({ schemaVersion, operationRef, execute })
 - wrapping leftover-pin extra frames 当 iterate **过薄**。03-010 leftover consume 已在 ModelCall 上收 frames。
 - wrapping leftover-pin 当 `resources.create` / ResultResource sink **过薄**。本页 leftover Host execute 已 **禁止 ResultResource sink**。`BLOCK-05-008-13` 仍开。
 - wrapping leftover-pin 当 `structuredOutput.finalize` 且无 Function-owned `resultRef` from Function-owned create **过薄**。这是 wrapping 03-010 leftover unique。今天 Function factory 无 `resources` / `structuredOutput`。
-- **KEEP_BLOCKED。** **仍否决再建航海词切片。** 不得新建 `007-PUBLIC`。不得占用 `FX-ITEM-05-015`。不解 blocker。页首保持 leftover Host execute `ready/done`。不得把 `007` / `008` / `009` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
+- **KEEP_BLOCKED。** **仍否决再建航海词切片。** 不得新建 `007-PUBLIC`。不得占用 `FX-ITEM-05-015`。不解历史 blocker。Host execute leftover 与第 0.8 节安全 correction 均保持 `ready/done/accepted`；历史完整父 Action不因此解锁。不得把 `007` / `008` / `009` / `04-011` / `03-010` / `03-012` / `12-005` 整页标 ready。
 
 ## 1. 功能与目标
 
@@ -118,9 +152,9 @@ App adapter
 
 Domain无I/O；Application只编排；Port定义owner边界；Adapter/Host实现外部交互。Operation/Attempt/Event/ResultResource只有ITEM-04可写，Model/Provider只由ITEM-03解释，Admin/freeze/attachment slots只有ITEM-06及其domain projection可写。
 
-### 2.2 设计/source审计 pins
+### 2.2 历史完整父 Action 的设计/source审计 pins
 
-下表是本轮设计输入，不是产品 source acceptance。任一SHA变化都必须逐字段review；不能只更新字符串。`roadmap.md`是当前 Item/milestone/status source，禁止引入已废弃的第二SSOT文件。
+下表是历史完整父 Action draft 当时的设计快照，不是当前 correction 输入、source acceptance 或 mutable gate；本 correction 不更新、消费或新增这些 SHA。未来父 Action 重开时应直接复核当时 current docs/source，而不是只更新字符串。`roadmap.md`仍是 Item/milestone/status source，禁止引入第二 SSOT。
 
 | Source | 本任务消费事实 | SHA-256 |
 |---|---|---|
@@ -134,9 +168,9 @@ Domain无I/O；Application只编排；Port定义owner边界；Adapter/Host实现
 | ITEM-04 WO-004 / 007 | Operation aggregate/fence/handle；ResultResource lifecycle/use guards | `43cbcecad9ea25b94d00a1991c43ad21de785043f7c718743e1a89be6ce33928` / `4a6d4d5ade89fd1deeddc91c6fca61b44a0a9ddd9ef65958a9e07d88a2fe51d6` |
 | ITEM-06 WO-005 / 006 | frozen use decision/current row guard；process-local attachment lease | `fa8b4a7a8653919178d1e387dff843ef01f7cf94502249674cd0b7465ec4911f` / `2840c13a18b876ffaebcbb81a11d022d1161fb9185d1bfb64139c14b7ac8644c` |
 
-### 2.3 真实 source truth 与 consumer审计
+### 2.3 历史完整父 Action 的 source truth 与 consumer审计
 
-当前 `packages/sdk/src` 只有 host/kernel/storage/session基础实现；不存在以下任何目标或直接producer：
+以下“source 不存在”清单是历史父 Action draft 当时的快照，**不代表当前仓库**；当前 correction 的真实 source/test 已存在，并由第 6.5 节 exact allowlist 与第 7.0.1 节 gates直接核对：
 
 ```text
 packages/sdk/src/function/**
@@ -149,7 +183,7 @@ packages/sdk/test/fixtures/item-05/function-run-v1.json
 packages/sdk/test/item-05/run-function.test.ts
 ```
 
-因此本页只有design pins，没有actual source pins。关闭 `BLOCK-05-008-15` 时必须在这里加入每个直接import文件的actual SHA；不得用WO Markdown SHA冒充source acceptance。
+因此下面的 historical parent consumer/owner 设计只在未来完整父 Action 重开时复核。当前 correction 不创建 source pins，也不得用 WO Markdown SHA 冒充 source acceptance。
 
 真实直接consumer：
 
@@ -226,7 +260,7 @@ run begin outcome
                           builder and new Provider execute 0
 ```
 
-### 3.3 Conditional execution files and responsibilities
+### 3.3 历史完整父 Action conditional execution files and responsibilities
 
 只有 `BLOCK-05-008-01` 的 Plan修订accepted后，owner才恰好为：
 
@@ -234,11 +268,11 @@ run begin outcome
 |---|---|---|
 | `packages/sdk/src/function/domain/function-run.ts` | closed public/run values、run/prompt/dispatch/result preimages、safe compilers | I/O、callback、timer、Operation state implementation |
 | `packages/sdk/src/function/ports/run-function.ts` | 本页窄 consumer Ports/type imports | Store/Host/provider implementation、state、casts |
-| `packages/sdk/src/function/application/run-function.ts` | fixed control order、source error mapping、call-count checks | repository/Map/Clock/network/schema/registry implementation |
+| `packages/sdk/src/function/application/run-function.ts` | fixed control order、source error mapping、call-count checks | repository/retained process state/Clock/network/schema/registry implementation；短生命周期 closed parser Map/Set 允许 |
 | `packages/sdk/test/fixtures/item-05/function-run-v1.json` | closed literal preimage/state/race/crash/mutation oracle | body/prompt/output/secret/path/callback、production-derived expected |
 | `packages/sdk/test/item-05/run-function.test.ts` | recording Port orchestration、independent hash/state/mutation tests | second production state machine、real Host claim、upstream source edits |
 
-当前 design incomplete 时产品 write allowlist为空；上述只是 conditional allowlist，不是开工授权。
+历史完整父 Action 仍 design incomplete，所以本表只是未来 conditional allowlist，不是当前开工授权；当前 correction 只使用第 6.5 节六个 exact paths。
 
 ### 3.4 Operation run consumer Port target
 
@@ -928,6 +962,14 @@ Inline value bytes不进入Operation/Event/result digest第二次；`valueFinger
 
 ## 5. Contract
 
+### CTR-ITEM-05-171
+
+- **Surface：** internal `packages/sdk/src/function/application/run-function.ts#createProductFunctionRun`；无 public export，factory 与 `ProductFunctionRunPort` 形状不变。
+- **输入 / 输出：** `run({schemaVersion:1,operationRef,execute})` 的 execute 必须是 03-012 exact十九键；Function 按第 0.8 节全部校验，并在第一次 closed read 同步构造 detached frozen snapshot；`read.project` await 后只凭 snapshot 对账并调用一次 Host，返回既有 READ value + 三态 `open`。
+- **稳定错误：** canonical invalid、extra / `origin` / `path`、attempt/timeout mismatch 为既有 `FUNCTION_NOT_EXECUTABLE` 且 Host=0；未 BOUND 为既有 `RECONCILIATION_REQUIRED` 且 Host=0；不新增或改写错误。
+- **Mock / 消费方：** 既有 `FX-ITEM-05-171` / `run-function.test.ts` recording Host；helper 先改成 Host-valid string token/body，再用 deferred `read.project` mutation red/green；ITEM-03 `model-network-host-port.test.ts` 为真实十九键 Host regression。
+- **版本：** `1`。security-conforming correction；public / Port / error / Operation state / Effect / open三态版本不变。
+
 ### 5.1 CTR-ITEM-05-005 run slice六要素
 
 | 要素 | Conditional fixed target |
@@ -1133,13 +1175,10 @@ terminal / reconciliation_required----------> immutable to ordinary run
 
 ### 6.5 当前 write allowlist / denylist
 
-页首 `ready/ready` 后只许写剩余产品：
+页首 `ready/ready` 只授权 detached execute snapshot correction，exact allowlist 为：
 
 ```text
-packages/sdk/src/function/domain/function-run.ts
-packages/sdk/src/function/ports/run-function.ts
 packages/sdk/src/function/application/run-function.ts
-packages/sdk/test/fixtures/item-05/function-run.v1.json
 packages/sdk/test/item-05/run-function.test.ts
 docs/items/ITEM-05-contract-product-function/contract.md
 docs/items/ITEM-05-contract-product-function/behavior.md
@@ -1147,7 +1186,7 @@ docs/items/ITEM-05-contract-product-function/README.md
 docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008.md
 ```
 
-禁止改 BEGIN～READ 产品、03-012 execute、12-005、007 整页、`permissions/default.toml`。禁止 `fetch` / `origin` / `path` / `Date`。禁止 ResultResource sink。
+`function-run.ts` domain 与 `run-function.ts` Port 的十九键、三态和公开类型已经足够；本 correction 不需要也不允许修改 domain / Port。若实现必须改它们，说明 correction 已越过稳定 Contract，应停止并回到设计复核。禁止改 BEGIN～READ 产品、03-012 execute、12-005、007 整页、`permissions/default.toml`。禁止 `fetch` / `origin` / `path` / `Date`。禁止 ResultResource sink。
 
 永久denylist：
 
@@ -1155,22 +1194,52 @@ docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008.md
 - ITEM-02/03/04/06 source；缺symbol必须回唯一owner修订，不能复制到Function目录。
 - package/lock/tsconfig/export/generated bundle/coverage/cache/node_modules。
 - Rust/Tauri/Host/Store/Provider/Credential/Policy/Tool/Agent source或raw repository。
-- second Operation/Attempt/Event/Resource/Usage writer、second attachment registry/freeze truth、Map/WeakMap/mutex/ledger/journal/terminal latch。
+- second Operation/Attempt/Event/Resource/Usage writer、second attachment registry/freeze truth、retained `Map`/`WeakMap`/mutex/ledger/journal/terminal latch。closed parser 内不跨调用保存状态的局部 `Map` / `Set` 允许继续使用。
 - raw `fetch`/network/fs/path/env/secret、ambient Clock/random、automatic retry/failover、latest/name-only lookup、callback serialization/wrapper。
 - schema/message/resource/provider parser、output validation engine或Function/Contract Admin mutation。
 
 ## 7. 验收
 
-### 7.0 剩余产品 focused（本页开工标准）
+### 7.0 已验收 Host execute leftover baseline
 
 ```bash
 node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-05/run-function.test.ts
 node scripts/check-architecture.mjs --verify-only
 ```
 
-`function-run.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-05-171",contractVersion:1,cases:[...]}`。至少：合法十九键 + matching executeIntent → Host execute=1 且 `open.status` 为三态之一；extra-key / origin / path / fetch Host=0；未 BOUND `RECONCILIATION_REQUIRED` Host=0；attempt 或 timeout mismatch Host=0；`SEND_CLOSED` 不得作为合法十九键的期望。不把字面 digest 写进 fixture。不占用 `FX-ITEM-05-015`。
+现有 focused baseline 必须保持：合法十九键 + matching executeIntent → Host execute=1 且 `open.status` 为三态之一；extra-key / origin / path / fetch Host=0；未 BOUND `RECONCILIATION_REQUIRED` Host=0；attempt 或 timeout mismatch Host=0；`SEND_CLOSED` 不得作为合法十九键的期望。不占用 `FX-ITEM-05-015`。
 
 字母页 BEGIN～READ 的历史验收仍有效。sink / 007 / 12-005 不在本页 DoD。
+
+### 7.0.1 当前 correction 的首个红灯与 direct gates
+
+先把既有 `legalExecute` 对齐真实 Host Contract：`useTokenRef="tok:legal-1"`，`body="e30="`；其余十九键保持 03-012 Host-valid。首个红灯必须加在同一 `packages/sdk/test/item-05/run-function.test.ts`：用 deferred barrier 让 `operation.inspectProductFunctionPreparation`（即 `read.project` 的 await 窗口）保持 pending；调用 `run` 时传入由该 helper 值构造但 outer 与 `attemptRef` 可变的合法十九键 execute；确认校验已经发生且 Host 尚未调用后，修改原 outer 与 nested ref（至少修改 `attemptRef.revision`，并新增 `origin` 或把 `body` 改为另一 string），再释放 barrier。当前实现应使该测试失败；修复后必须同时证明：
+
+1. Host 收到的不是 caller 原对象，而是校验时值构造的 fresh closed snapshot；
+2. snapshot outer 与七个 nested ExactRef 均 frozen，十九键顺序和值等于 mutation 前输入；`body` 是 immutable string primitive；
+3. caller mutation 不改变 durable 对账或 Host input，Host execute 仍恰好一次；
+4. mutation 前就带 extra / `origin` / `path` 的输入仍在 Function 层拒绝，Host execute=0；不得把安全责任下推给 Host 二次拒绝。
+5. focused 还必须按 03-012 分组覆盖 consumer admission：wrong-kind/非 closed ref、preparation ref revision/prefix、bad digest、invalid safe identifier、三个 timeout 的各自边界及 connect/idle>total、empty/non-string body；每组 canonical invalid 都是 `FUNCTION_NOT_EXECUTABLE` 且 Host execute=0。无需机械复制 19 个 case，但十九键必须全部由 snapshot oracle逐键核对，不能把未解释 object 原样透传。
+
+当前 correction 的 absolute gates 固定为：
+
+```bash
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-05/run-function.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-03/model-network-host-port.test.ts
+node scripts/check-architecture.mjs --verify-only
+git diff --check
+```
+
+下列两条全仓可见性命令继续运行，但当前基线不是 green，不能伪报 exit 0：
+
+```bash
+node node_modules/typescript/bin/tsc --noEmit --pretty false --strict --target ES2024 --module NodeNext --moduleResolution NodeNext --lib ES2024,DOM,DOM.Iterable --types node --skipLibCheck false packages/sdk/src/function/application/run-function.ts packages/sdk/test/item-05/run-function.test.ts
+node scripts/check-docs.mjs
+```
+
+本 correction 开工前，上述 strict TypeScript 命令已有 `54` 条诊断、`check-docs` 也被仓库历史 WO 文件名/章节债阻塞；两者不属于本次六文件安全修复的产品范围。验收不得把它们删除或称为通过，而是由 fresh scoped reviewer 在同一 compiler config 下比较 pre-correction HEAD 与候选的 `file + TS code + message` 诊断多重集，要求新增诊断为 `0`；同时要求六个 allowlist path 没有新增 `DOCS_INVALID`。历史 `54` 条 TypeScript debt 与全仓 docs debt 仍保留为后续 owner closure，不能因本 correction accepted 而关闭。
+
+最后核对实际 diff 只含第 6.5 节六个 allowlist path。focused 必须先见到上述 mutation 红灯，再实现转绿；其余 gate 只在 correction 候选稳定后运行一次。不创建 baseline 文件、evidence artifact、checksum 或专用比较 runner。
 
 ### 7.1 FX-ITEM-05-005 closed schema（历史整页目标；本剩余产品不占用）
 
@@ -1400,14 +1469,14 @@ Oracle independence要求：
 5. focused test除fixture驱动外，必须用source mutation harness或test-local strategy injection真实证明mutant改变会失败；仅grep source字符串不算mutation kill。
 6. preimage oracle对每个ref revision、field order、optional absence、lease/decision/guard/message/result digest一位变化敏感；hash equality不替代canonical bytes equality。
 
-### 7.4 Exact direct argv
+### 7.4 历史完整父 Action 的 Exact direct argv（当前不运行）
 
-全部`cwd=/Users/yijunwang/code/prologue`。不得通过包管理器wrapper。当前design incomplete时只运行docs/argv/snippet/scoped检查；下面product gate第1条预期抛`DESIGN_NOT_ACCEPTED`，后续product命令不得执行。Blockers accepted后，页首/Plan/source pins更新且第1条exit0，随后第2～6条都必须exit0。
+本节只保留历史完整父 Action 的未完成验收目标，不属于第 0.8 节 correction DoD。历史父 Action 仍 `incomplete/blocked` 时，第 1 条必须抛 `HISTORICAL_PARENT_NOT_ACCEPTED`，后续第 2～6 条不得执行；不能因为页首当前 correction 为 `ready/ready` 而误跑。未来 15 个 blockers 全部关闭后，先把“历史父 Action 状态”更新为 `ready / ready` 并重新逐字段设计这些命令。
 
 1. Design/source gate：
 
 ```json
-["node","--input-type=module","--eval","import{existsSync,readFileSync}from'node:fs';import{createHash}from'node:crypto';const w=readFileSync('docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008.md','utf8'),h=w.slice(0,w.indexOf('## 0.'));if(!h.includes('| 设计状态 | `ready` |')||!h.includes('| 执行状态 | `ready` |'))throw new Error('DESIGN_NOT_ACCEPTED');const fs=['packages/sdk/src/function/domain/function-run.ts','packages/sdk/src/function/ports/run-function.ts','packages/sdk/src/function/application/run-function.ts','packages/sdk/test/fixtures/item-05/function-run-v1.json','packages/sdk/test/item-05/run-function.test.ts'];for(const p of fs)if(!existsSync(p))throw new Error('SOURCE_MISSING:'+p);const sha=p=>createHash('sha256').update(readFileSync(p)).digest('hex');for(const p of fs)if(!/^[a-f0-9]{64}$/.test(sha(p)))throw new Error('SOURCE_SHA:'+p)"]
+["node","--input-type=module","--eval","import{existsSync,readFileSync}from'node:fs';import{createHash}from'node:crypto';const w=readFileSync('docs/items/ITEM-05-contract-product-function/work-orders/WO-ITEM-05-008.md','utf8'),h=w.slice(0,w.indexOf('## 0.'));if(!h.includes('| 历史父 Action 状态 | `ready / ready`'))throw new Error('HISTORICAL_PARENT_NOT_ACCEPTED');const fs=['packages/sdk/src/function/domain/function-run.ts','packages/sdk/src/function/ports/run-function.ts','packages/sdk/src/function/application/run-function.ts','packages/sdk/test/fixtures/item-05/function-run-v1.json','packages/sdk/test/item-05/run-function.test.ts'];for(const p of fs)if(!existsSync(p))throw new Error('SOURCE_MISSING:'+p);const sha=p=>createHash('sha256').update(readFileSync(p)).digest('hex');for(const p of fs)if(!/^[a-f0-9]{64}$/.test(sha(p)))throw new Error('SOURCE_SHA:'+p)"]
 ```
 
 2. Closed fixture shape/order/sensitive scan：
@@ -1437,7 +1506,7 @@ Oracle independence要求：
 6. Architecture/source guard：
 
 ```json
-["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const fs=['packages/sdk/src/function/domain/function-run.ts','packages/sdk/src/function/ports/run-function.ts','packages/sdk/src/function/application/run-function.ts'],s=fs.map(p=>readFileSync(p,'utf8')).join('\\n');for(const[x,r]of[['node crypto',/node:crypto|createHash\\s*\\(/],['ambient time',/Date\\.now|performance\\.now|setTimeout|setInterval/],['dynamic effect',/\\beval\\s*\\(|new Function|\\bfetch\\s*\\(|import\\s*\\(/],['process state',/\\b(?:Weak)?Map\\s*[<(]|mutex|latest/i],['generic bag',/Record\\s*<\\s*string\\s*,\\s*unknown\\s*>/],['raw repository',/OperationRepository|ResourceStore|AtomicStorePort|JournalStorePort|LeaseStorePort/],['unsafe cast',/\\bas any\\b|as unknown as/]])if(r.test(s))throw new Error('FORBIDDEN:'+x);const a=readFileSync(fs[2],'utf8');for(const q of ['prepareOrReplay','reserveAttempt','createOperation','resolvePurpose','JSON.stringify'])if(a.includes(q))throw new Error('FORBIDDEN_APPLICATION:'+q)"]
+["node","--input-type=module","--eval","import{readFileSync}from'node:fs';const fs=['packages/sdk/src/function/domain/function-run.ts','packages/sdk/src/function/ports/run-function.ts','packages/sdk/src/function/application/run-function.ts'],s=fs.map(p=>readFileSync(p,'utf8')).join('\\n');for(const[x,r]of[['node crypto',/node:crypto|createHash\\s*\\(/],['ambient time',/Date\\.now|performance\\.now|setTimeout|setInterval/],['dynamic effect',/\\beval\\s*\\(|new Function|\\bfetch\\s*\\(|import\\s*\\(/],['retained process state',/WeakMap|mutex|ledger|journal|terminal latch|latest/i],['generic bag',/Record\\s*<\\s*string\\s*,\\s*unknown\\s*>/],['raw repository',/OperationRepository|ResourceStore|AtomicStorePort|JournalStorePort|LeaseStorePort/],['unsafe cast',/\\bas any\\b|as unknown as/]])if(r.test(s))throw new Error('FORBIDDEN:'+x);const a=readFileSync(fs[2],'utf8');for(const q of ['prepareOrReplay','reserveAttempt','createOperation','resolvePurpose','JSON.stringify'])if(a.includes(q))throw new Error('FORBIDDEN_APPLICATION:'+q)"]
 ```
 
 ### 7.5 Acceptance matrix
@@ -1455,7 +1524,7 @@ Oracle independence要求：
 
 ## 8. 失败与恢复
 
-### 8.1 Definition of Done
+### 8.1 历史完整父 Action Definition of Done（仍 blocked）
 
 - [ ] `DOD-01` `BLOCK-05-008-01`～`15`全部关闭；Plan/Contract/Behavior/README及affected upstream/downstream WO逐字段一致，设计状态`ready`。
 - [ ] `DOD-02` 全部direct predecessors `ready / done`；第2.3节actual source pins齐全且reviewed，执行状态才可`ready`。
@@ -1470,9 +1539,20 @@ Oracle independence要求：
 - [ ] `DOD-11` 第7.4节六条direct argv全部exit0；`node scripts/check-docs.mjs` exit0；focused no-index whitespace/diff只含allowlist。
 - [ ] `DOD-12` public API/type review完成；breaking changes有explicit version/security review，WO-009/010/012/013 handoff accepted。
 
+以上十二项只定义历史完整父 Action 的退出门，不是当前 correction 的混合 DoD，也不得因 correction 完成而勾选。
+
+### 8.1.1 当前 detached snapshot correction Definition of Done
+
+- [x] `CORR-DOD-01` 首个 `read.project` await-window caller-mutation 测试在旧实现真实红灯，再在修复后转绿；不是 source grep 或 Host 自拒绝。
+- [x] `CORR-DOD-02` 校验完成即构造十九键 fresh closed frozen snapshot；七个 ExactRef 为 fresh frozen copies，其余 primitive 按值复制；await 后只把 snapshot 交给 Host。
+- [x] `CORR-DOD-03` caller 在 pending 窗口修改 outer、nested ref 或 `body` 均不改变 durable 对账与 Host input；Host execute 恰好一次。
+- [x] `CORR-DOD-04` extra / symbol / inherited / accessor / `origin` / `path` 等 canonical invalid 仍在 Function 层 fail closed，Host execute=0；不依赖 Host 二次拒绝。
+- [x] `CORR-DOD-05` correction scoped diff 只含第 6.5 节六个 path；domain / Port / public API / stable error / Operation state / Effect / 三态零变化；无 wrapper、ledger、sink、新状态或新 WO。主 Session 的 roadmap accepted 投影不属于 writer allowlist。
+- [x] `CORR-DOD-06` 第 7.0.1 节 focused、ITEM-03 Host regression、architecture、diff absolute gates 全部通过；strict TypeScript 相对 pre-correction HEAD 新增诊断为 `0`，六个 allowlist path 新增 docs 诊断为 `0`；全仓 strict/docs 未伪报 green；fresh scoped review Blocker/P1/P2=`0/0/0`。
+
 ### 8.2 Handoff content
 
-完成实现时只报告：
+当前 correction 完成实现时只报告：第 6.5 节实际 diff、红灯到绿灯、absolute gates、TypeScript/docs differential 结论、fresh review 与未决问题。下面七项只保留给未来历史完整父 Action，不得混入本 correction 的完成声明：
 
 1. 五个allowlist文件及actual SHA；
 2. six direct argv、docs与scoped check结果；
@@ -1482,7 +1562,7 @@ Oracle independence要求：
 6. public API report/compatibility review；
 7. unresolved items（必须为`无`）。
 
-不生成artifact/evidence/manifest目录，不修改package/lock，不把Mock结果表述成Host/network/crash证据。任一blocker、source pin drift、transaction只由Memory/JS lock模拟、fixture expected来自production helper、或实现需要第六产品文件时立即停止，状态保持`incomplete / blocked`或回到contract review。
+不生成artifact/evidence/manifest目录，不修改package/lock，不把Mock结果表述成Host/network/crash证据。任一历史 blocker、source pin drift、transaction只由Memory/JS lock模拟、fixture expected来自production helper，均使历史父 Action 保持 `incomplete / blocked`。当前 correction 若需要第 6.5 节之外的文件，立即停止并回到 contract review，不能扩 allowlist。
 
 ### 8.3 Rollback与不可回滚事实
 
@@ -1495,9 +1575,10 @@ Oracle independence要求：
 
 ## 9. 开工顺序
 
-1. Source owners按第0节顺序上收ITEM-04/06/Clock/Resource、ITEM-03 existing-attempt/input/model/output、ITEM-05 API/attachment/finalizer/error/Plan修订；本WO当前只允许文档review。
-2. Reviewer逐symbol核对第3节Ports与第4节preimages/state/control；重点拒绝new ModelCall Operation、callback replay、memory-only prompt、non-atomic guard和ambient timeout。
-3. `BLOCK-05-008-01`～`15`全关后更新pins；运行第7.4节design/source gate。只有页首`ready / ready`且direct predecessors `done`才领取任务。
-4. 实现顺序固定为 pure run compiler/preimages → type-only Ports → application begin/use/builder fence → prompt recovery → existing-attempt handoff → focused fixture/tests；不先写application猜source。
-5. 每完成一层即运行fixture schema/semantic、strict TS与focused Vitest；任何Contract drift停止并回唯一owner，不扩大allowlist。
-6. 最后运行architecture guard、`node scripts/check-docs.mjs`、scoped/no-index whitespace/diff和public API review；逐项满足第8.1节后handoff。
+当前 correction 按以下顺序执行：
+
+1. 只改既有 `run-function.test.ts`，用 deferred `inspectProductFunctionPreparation` 制造 `read.project` await 窗口，修改 caller-owned execute，先确认旧实现红灯。
+2. 只改 `run-function.ts`：十九键首次校验时完成 exact ref copies 与 closed frozen snapshot；后续 durable 对账和 `modelNetwork.execute` 只消费 snapshot。
+3. 运行第 7.0.1 节 absolute + differential gates 与 exact allowlist diff；fresh scoped review Blocker/P1=`0/0` 后，才可把当前 correction 标 `done/accepted`。历史父 Action状态不变。
+
+未来历史完整父 Action 仍按原顺序：source owners关闭第 0 节 blockers → reviewer逐 symbol 核对第 3～5 节 → 全关后重新冻结 source pins、allowlist 和第 7.4 节 gates → 实现完整 run/output 链。不得借当前页首 `ready/ready` 提前执行该历史顺序。

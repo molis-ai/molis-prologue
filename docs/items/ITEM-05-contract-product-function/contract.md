@@ -2315,15 +2315,15 @@ WO-ITEM-05-004 唯一拥有 Contract Admin/CAS/persistence 编排。
 - **Mock / 消费方：** focused `FX-ITEM-05-172`。不要冻 command / public barrel / generic T。
 - **版本：** `1`。command / `@prologue/sdk/function` implemented cut / typed `T` / 标 012 整页 ready 为 breaking。
 
-### CTR-ITEM-05-171 run existing-attempt Host execute compose（008 父页剩余）
+### CTR-ITEM-05-171 run existing-attempt Host execute compose（accepted baseline + detached snapshot correction）
 
-`WO-ITEM-05-008` 冻结 Function 对已 BOUND `run.executeIntent` 编排一次 ITEM-03 Host `execute`。三态 owner 仍是 03-012。本条不发明 sink。无 public export。无 `fetch`。
+`WO-ITEM-05-008` 的 Host execute leftover 与 detached snapshot correction 均已验收：Function 对已 BOUND `run.executeIntent` 编排一次 ITEM-03 Host `execute`，并闭合 caller-owned execute 在校验与 `read.project` await 之间的 TOCTOU；十九键首次校验即形成 detached frozen snapshot，后续 durable 对账与 Host 调用只消费该 snapshot。历史完整父 Action仍 `incomplete/blocked`。三态 owner 仍是 03-012。本条不发明 sink。无 public export。无 `fetch`。
 
 - **Surface：** `packages/sdk/src/function/application/run-function.ts#createProductFunctionRun`。
-- **输入 / 输出：** factory `{operation, modelNetwork}`；`run` 闭集 `{schemaVersion, operationRef, execute}`（`execute` 为 03-012 十九键）→ READ handle + `open` 三态。
-- **稳定错误：** extra-key `FUNCTION_NOT_EXECUTABLE`；未 BOUND `RECONCILIATION_REQUIRED`；attempt/timeout mismatch `FUNCTION_NOT_EXECUTABLE`。Host execute=0。
-- **Mock / 消费方：** focused `FX-ITEM-05-171`。recording Host Port。不要冻 007 / 12-005 / 04-011 / sink。
-- **版本：** `1`。第四态 / Function 发网 / ResultResource sink / 标 03-012 ready 为 breaking。
+- **输入 / 输出：** factory `{operation, modelNetwork}`；`run` 闭集 `{schemaVersion, operationRef, execute}`（`execute` 为 03-012 十九键）→ READ handle + `open` 三态。Function 按 03-012 同一稳定 Contract 做调用前闭集结构校验并构造 fresh outer：`schemaVersion=1`；七个 ExactRef（`attemptRef`、`ref`、`credentialRef`、`sandboxLeaseRef`、`policyReceiptRef`、`effectRef`、`dispatchFenceRef`）复制为 fresh frozen refs，preparation ref 还要求 revision=1 与 `mnprep:` id；六个 lowercase sha256 digest；safe-identifier string `useTokenRef`；三 timeout 使用 03-012 exact ranges 且 connect/idle<=total；非空 string `body`；最后冻结 outer。caller 后续修改原 outer、nested ref 或 `body` 不得改变 durable 对账或 Host input。03-012 仍是十九键语义 owner；Rust Host 仍唯一负责 canonical-base64 解码、正文 digest 对账和执行前安全复验，Function 不复制这些逻辑。
+- **稳定错误：** extra-key / `origin` / `path` / symbol / inherited / accessor 在 Function 层为 `FUNCTION_NOT_EXECUTABLE`，Host execute=0；未 BOUND `RECONCILIATION_REQUIRED`，Host execute=0；attempt/timeout mismatch `FUNCTION_NOT_EXECUTABLE`，Host execute=0。不得依赖 Host 二次拒绝来补 detached snapshot。
+- **Mock / 消费方：** focused `FX-ITEM-05-171` 与 recording Host Port；既有 helper 必须先把假 `useTokenRef: ExactRef` / `body: {}` 改为 Host-valid `"tok:legal-1"` / `"e30="`，再增加 `read.project` pending 窗口的 caller-mutation red/green 测试，并跑 ITEM-03 `model-network-host-port.test.ts` 回归。不要冻 007 / 12-005 / 04-011 / sink。
+- **版本：** `1`。本 correction 是既有 closed-input 安全语义的 conforming fix，不改 public / Port / error / state / Effect / 三态 Contract。第四态 / Function 发网 / ResultResource sink / 标 03-012 ready 为 breaking。
 
 ### CTR-ITEM-05-104 run existing-attempt request close（008-CLOSE）
 

@@ -26,6 +26,28 @@ const FORBIDDEN = Object.freeze([
 ] as const);
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 
+type ProductFunctionRunExecuteSnapshotV1 = Readonly<{
+  readonly schemaVersion: 1;
+  readonly attemptRef: ExactRef<"attempt">;
+  readonly ref: ExactRef<"model-network-preparation">;
+  readonly networkRequestDigest: `sha256:${string}`;
+  readonly guardDigest: `sha256:${string}`;
+  readonly receiptDigest: `sha256:${string}`;
+  readonly dispatchFingerprint: `sha256:${string}`;
+  readonly useTokenRef: string;
+  readonly credentialRef: ExactRef<"credential">;
+  readonly sandboxLeaseRef: ExactRef<"sandbox-lease">;
+  readonly policyReceiptRef: ExactRef<"policy-receipt">;
+  readonly effectRef: ExactRef<"effect">;
+  readonly dispatchFenceRef: ExactRef<"dispatch-fence">;
+  readonly targetFingerprint: `sha256:${string}`;
+  readonly connectTimeoutMs: number;
+  readonly idleTimeoutMs: number;
+  readonly totalTimeoutMs: number;
+  readonly requestBodyDigest: `sha256:${string}`;
+  readonly body: string;
+}>;
+
 function invalid(): ProductFunctionRunResultV1 {
   const mapped = mapProductFunctionPrepareSourceErrorV1(Object.freeze({
     sourceCode: "FUNCTION_PREPARE_INPUT_INVALID",
@@ -119,15 +141,51 @@ function isDigest(value: unknown): value is `sha256:${string}` {
   return typeof value === "string" && DIGEST_PATTERN.test(value);
 }
 
-function isTimeout(value: unknown): value is number {
+function isTimeout(value: unknown, minimum: number, maximum: number): value is number {
   return (
     typeof value === "number"
     && Number.isInteger(value)
     && Number.isSafeInteger(value)
     && !Object.is(value, -0)
-    && value >= 1
-    && value <= 2147483647
+    && value >= minimum
+    && value <= maximum
   );
+}
+
+function isSafeIdentifier(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const bytes = new TextEncoder().encode(value);
+  if (bytes.byteLength < 1 || bytes.byteLength > 256) return false;
+  const first = bytes[0];
+  if (
+    first === undefined
+    || !(
+      (first >= 65 && first <= 90)
+      || (first >= 97 && first <= 122)
+      || (first >= 48 && first <= 57)
+    )
+  ) {
+    return false;
+  }
+  return bytes.every((byte, index) => {
+    if (
+      (byte >= 65 && byte <= 90)
+      || (byte >= 97 && byte <= 122)
+      || (byte >= 48 && byte <= 57)
+    ) {
+      return true;
+    }
+    return (
+      index > 0
+      && (
+        byte === 46
+        || byte === 95
+        || byte === 58
+        || byte === 64
+        || byte === 45
+      )
+    );
+  });
 }
 
 function copyRef<K extends string>(input: unknown, kind: K): ExactRef<K> | undefined {
@@ -153,8 +211,75 @@ function isHostPort(value: unknown): value is Readonly<{
   }
 }
 
-function readExecute(input: unknown): ReadonlyMap<string, unknown> | undefined {
-  return readClosed(input, PRODUCT_FUNCTION_RUN_EXECUTE_KEYS);
+function readExecuteSnapshot(input: unknown): ProductFunctionRunExecuteSnapshotV1 | undefined {
+  const execute = readClosed(input, PRODUCT_FUNCTION_RUN_EXECUTE_KEYS);
+  if (!execute || execute.get("schemaVersion") !== 1) return undefined;
+  const attemptRef = copyRef(execute.get("attemptRef"), "attempt");
+  const ref = copyRef(execute.get("ref"), "model-network-preparation");
+  const networkRequestDigest = execute.get("networkRequestDigest");
+  const guardDigest = execute.get("guardDigest");
+  const receiptDigest = execute.get("receiptDigest");
+  const dispatchFingerprint = execute.get("dispatchFingerprint");
+  const useTokenRef = execute.get("useTokenRef");
+  const credentialRef = copyRef(execute.get("credentialRef"), "credential");
+  const sandboxLeaseRef = copyRef(execute.get("sandboxLeaseRef"), "sandbox-lease");
+  const policyReceiptRef = copyRef(execute.get("policyReceiptRef"), "policy-receipt");
+  const effectRef = copyRef(execute.get("effectRef"), "effect");
+  const dispatchFenceRef = copyRef(execute.get("dispatchFenceRef"), "dispatch-fence");
+  const targetFingerprint = execute.get("targetFingerprint");
+  const connectTimeoutMs = execute.get("connectTimeoutMs");
+  const idleTimeoutMs = execute.get("idleTimeoutMs");
+  const totalTimeoutMs = execute.get("totalTimeoutMs");
+  const requestBodyDigest = execute.get("requestBodyDigest");
+  const body = execute.get("body");
+  if (
+    !attemptRef
+    || !ref
+    || ref.revision !== 1
+    || !ref.id.startsWith("mnprep:")
+    || !isDigest(networkRequestDigest)
+    || !isDigest(guardDigest)
+    || !isDigest(receiptDigest)
+    || !isDigest(dispatchFingerprint)
+    || !isSafeIdentifier(useTokenRef)
+    || !credentialRef
+    || !sandboxLeaseRef
+    || !policyReceiptRef
+    || !effectRef
+    || !dispatchFenceRef
+    || !isDigest(targetFingerprint)
+    || !isTimeout(connectTimeoutMs, 100, 120000)
+    || !isTimeout(idleTimeoutMs, 100, 300000)
+    || !isTimeout(totalTimeoutMs, 100, 1800000)
+    || connectTimeoutMs > totalTimeoutMs
+    || idleTimeoutMs > totalTimeoutMs
+    || !isDigest(requestBodyDigest)
+    || typeof body !== "string"
+    || body.length < 1
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    attemptRef,
+    ref,
+    networkRequestDigest,
+    guardDigest,
+    receiptDigest,
+    dispatchFingerprint,
+    useTokenRef,
+    credentialRef,
+    sandboxLeaseRef,
+    policyReceiptRef,
+    effectRef,
+    dispatchFenceRef,
+    targetFingerprint,
+    connectTimeoutMs,
+    idleTimeoutMs,
+    totalTimeoutMs,
+    requestBodyDigest,
+    body,
+  });
 }
 
 function copyOpen(input: unknown): Readonly<{
@@ -202,40 +327,21 @@ export function createProductFunctionRun(input: unknown): ProductFunctionRunPort
       const root = readClosed(raw, RUN_KEYS);
       if (!root || root.get("schemaVersion") !== 1) return invalid();
       const operationRef = copyRef(root.get("operationRef"), "operation");
-      const execute = readExecute(root.get("execute"));
-      if (!operationRef || !execute) return invalid();
-      if (execute.get("schemaVersion") !== 1) return invalid();
-      const attemptRef = copyRef(execute.get("attemptRef"), "attempt");
-      const connectTimeoutMs = execute.get("connectTimeoutMs");
-      const idleTimeoutMs = execute.get("idleTimeoutMs");
-      const totalTimeoutMs = execute.get("totalTimeoutMs");
-      if (
-        !attemptRef
-        || !isTimeout(connectTimeoutMs)
-        || !isTimeout(idleTimeoutMs)
-        || !isTimeout(totalTimeoutMs)
-        || !isDigest(execute.get("networkRequestDigest"))
-        || !isDigest(execute.get("guardDigest"))
-        || !isDigest(execute.get("receiptDigest"))
-        || !isDigest(execute.get("dispatchFingerprint"))
-        || !isDigest(execute.get("targetFingerprint"))
-        || !isDigest(execute.get("requestBodyDigest"))
-      ) {
-        return invalid();
-      }
+      const executeSnapshot = readExecuteSnapshot(root.get("execute"));
+      if (!operationRef || !executeSnapshot) return invalid();
       const projected = await read.project(Object.freeze({ operationRef }));
       if (projected.status !== "ok") return projected;
       const intent = projected.value.executeIntent;
       if (
-        !sameRef(intent.attemptRef, attemptRef)
-        || intent.connectTimeoutMs !== connectTimeoutMs
-        || intent.idleTimeoutMs !== idleTimeoutMs
-        || intent.totalTimeoutMs !== totalTimeoutMs
+        !sameRef(intent.attemptRef, executeSnapshot.attemptRef)
+        || intent.connectTimeoutMs !== executeSnapshot.connectTimeoutMs
+        || intent.idleTimeoutMs !== executeSnapshot.idleTimeoutMs
+        || intent.totalTimeoutMs !== executeSnapshot.totalTimeoutMs
       ) {
         return invalid();
       }
       try {
-        const open = copyOpen(await modelNetwork.execute(root.get("execute")));
+        const open = copyOpen(await modelNetwork.execute(executeSnapshot));
         if (!open) return mapCode("RECONCILIATION_REQUIRED");
         return Object.freeze({
           status: "ok" as const,

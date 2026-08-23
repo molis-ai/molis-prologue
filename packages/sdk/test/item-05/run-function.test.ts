@@ -12,6 +12,7 @@ import type {
   StoreList,
   StoredEnvelope,
 } from "../../src/host/contract.js";
+import { validateExactRef } from "../../src/kernel/admin/exact-ref.js";
 import { deriveOwnerNamespaceDigest, type ExactRef, type OwnerScope, type RuntimeIdentity } from "../../src/kernel/identity.js";
 import { sha256Digest } from "../../src/kernel/sha256.js";
 import { createProductFunctionRunBegin } from "../../src/function/application/run-product-function-begin.js";
@@ -696,6 +697,19 @@ function makeHarness() {
       },
     ),
   });
+  const modelNetwork = Object.freeze({
+    async execute(input: unknown) {
+      hostExecuteInputs.push(input);
+      return hostOpen;
+    },
+    async prepare() { throw Object.freeze({ code: "MODEL_INPUT_INVALID" }); },
+    async inspect() { throw Object.freeze({ code: "MODEL_INPUT_INVALID" }); },
+    async cancel() { throw Object.freeze({ code: "MODEL_INPUT_INVALID" }); },
+  });
+  const makeRunner = (operation: unknown) => createProductFunctionRun({
+    operation,
+    modelNetwork,
+  });
   return Object.freeze({
     begin: createProductFunctionRunBegin({ operation: operations }),
     fence: createProductFunctionRunFence({ operation: operations }),
@@ -726,18 +740,8 @@ function makeHarness() {
     anotherRead: () => createProductFunctionRunPreparedAttemptRead({
       operation: operations,
     }),
-    runner: createProductFunctionRun({
-      operation: operations,
-      modelNetwork: Object.freeze({
-        async execute(input: unknown) {
-          hostExecuteInputs.push(input);
-          return hostOpen;
-        },
-        async prepare() { throw Object.freeze({ code: "MODEL_INPUT_INVALID" }); },
-        async inspect() { throw Object.freeze({ code: "MODEL_INPUT_INVALID" }); },
-        async cancel() { throw Object.freeze({ code: "MODEL_INPUT_INVALID" }); },
-      }),
-    }),
+    runner: makeRunner(operations),
+    makeRunner,
     setHostOpen: (value: typeof hostOpen) => {
       hostOpen = value;
     },
@@ -865,7 +869,7 @@ function legalExecute(attemptRef: { kind: "attempt"; id: string; revision: numbe
     guardDigest: HASH,
     receiptDigest: HASH,
     dispatchFingerprint: HASH,
-    useTokenRef: Object.freeze({ kind: "secure-content" as const, id: "sct:1", revision: 1 }),
+    useTokenRef: "tok:legal-1",
     credentialRef: Object.freeze({ kind: "credential" as const, id: "cred:1", revision: 1 }),
     sandboxLeaseRef: Object.freeze({ kind: "sandbox-lease" as const, id: "sbl:1", revision: 1 }),
     policyReceiptRef: Object.freeze({ kind: "policy-receipt" as const, id: "pr:1", revision: 1 }),
@@ -876,7 +880,30 @@ function legalExecute(attemptRef: { kind: "attempt"; id: string; revision: numbe
     idleTimeoutMs: 2000,
     totalTimeoutMs: 30000,
     requestBodyDigest: HASH,
-    body: Object.freeze({}),
+    body: "e30=",
+  });
+}
+
+function readOwnData(input: unknown, key: string): unknown {
+  if (typeof input !== "object" || input === null) {
+    throw new Error(`expected object containing ${key}`);
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(input, key);
+  if (!descriptor || !("value" in descriptor)) {
+    throw new Error(`expected data property ${key}`);
+  }
+  return descriptor.value;
+}
+
+function readBoundRunRefs(input: unknown): Readonly<{
+  operationRef: ExactRef<"operation">;
+  attemptRef: ExactRef<"attempt">;
+}> {
+  const value = readOwnData(input, "value");
+  const executeIntent = readOwnData(value, "executeIntent");
+  return Object.freeze({
+    operationRef: validateExactRef(readOwnData(value, "operationRef"), "operation"),
+    attemptRef: validateExactRef(readOwnData(executeIntent, "attemptRef"), "attempt"),
   });
 }
 
@@ -954,6 +981,194 @@ describe("WO-ITEM-05-008 createProductFunctionRun Host execute", () => {
     expect(result.value.executeIntent.phase).toBe("execute");
     expect(harness.hostExecuteInputs()).toHaveLength(1);
     expect(harness.hostExecuteInputs()[0]).toEqual(execute);
+  });
+
+  it("detaches and freezes all nineteen execute fields before the inspection await", async () => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    const sealed = await harness.persist.persist({
+      operationRef: fenced.operationRef,
+      ...ASSEMBLE,
+    });
+    expect(sealed.status).toBe("ok");
+    if (sealed.status !== "ok") return;
+    const bound = await harness.apply.persist(attestInput(sealed.value.operationRef, OPENAI));
+    expect(bound.status).toBe("ok");
+    if (bound.status !== "ok") return;
+    const boundRefs = readBoundRunRefs(bound);
+
+    let releaseInspection!: () => void;
+    const inspectionGate = new Promise<void>((resolve) => {
+      releaseInspection = resolve;
+    });
+    let markInspectionStarted!: () => void;
+    const inspectionStarted = new Promise<void>((resolve) => {
+      markInspectionStarted = resolve;
+    });
+    let blocked = false;
+    const operation = Object.freeze({
+      ...harness.operations,
+      async inspectProductFunctionPreparation(
+        input: Parameters<typeof harness.operations.inspectProductFunctionPreparation>[0],
+      ) {
+        if (!blocked) {
+          blocked = true;
+          markInspectionStarted();
+          await inspectionGate;
+        }
+        return harness.operations.inspectProductFunctionPreparation(input);
+      },
+    });
+    const attemptRef = {
+      kind: "attempt" as const,
+      id: boundRefs.attemptRef.id,
+      revision: boundRefs.attemptRef.revision,
+    };
+    const initialBody: string = "e30=";
+    const execute = {
+      ...legalExecute(attemptRef),
+      attemptRef,
+      body: initialBody,
+    };
+    const expected = {
+      ...execute,
+      attemptRef: { ...attemptRef },
+    };
+    const callerRefs = [
+      execute.attemptRef,
+      execute.ref,
+      execute.credentialRef,
+      execute.sandboxLeaseRef,
+      execute.policyReceiptRef,
+      execute.effectRef,
+      execute.dispatchFenceRef,
+    ];
+
+    const pending = harness.makeRunner(operation).run({
+      schemaVersion: 1,
+      operationRef: boundRefs.operationRef,
+      execute,
+    });
+    await inspectionStarted;
+    expect(harness.hostExecuteInputs()).toHaveLength(0);
+    execute.attemptRef.revision += 1;
+    execute.body = "e31=";
+    Object.defineProperty(execute, "origin", {
+      configurable: true,
+      enumerable: true,
+      value: "https://mutated.invalid",
+    });
+    releaseInspection();
+
+    const result = await pending;
+    expect(result.status).toBe("ok");
+    expect(harness.hostExecuteInputs()).toHaveLength(1);
+    const hostInput = harness.hostExecuteInputs()[0];
+    if (typeof hostInput !== "object" || hostInput === null) {
+      throw new Error("expected detached execute object");
+    }
+    expect(hostInput).not.toBe(execute);
+    expect(Reflect.ownKeys(hostInput)).toEqual([
+      "schemaVersion",
+      "attemptRef",
+      "ref",
+      "networkRequestDigest",
+      "guardDigest",
+      "receiptDigest",
+      "dispatchFingerprint",
+      "useTokenRef",
+      "credentialRef",
+      "sandboxLeaseRef",
+      "policyReceiptRef",
+      "effectRef",
+      "dispatchFenceRef",
+      "targetFingerprint",
+      "connectTimeoutMs",
+      "idleTimeoutMs",
+      "totalTimeoutMs",
+      "requestBodyDigest",
+      "body",
+    ]);
+    expect(hostInput).toEqual(expected);
+    expect(Object.isFrozen(hostInput)).toBe(true);
+    expect(typeof Reflect.get(hostInput, "body")).toBe("string");
+    const refKeys = [
+      "attemptRef",
+      "ref",
+      "credentialRef",
+      "sandboxLeaseRef",
+      "policyReceiptRef",
+      "effectRef",
+      "dispatchFenceRef",
+    ] as const;
+    const hostRefs = refKeys.map((key) => Reflect.get(hostInput, key));
+    expect(hostRefs.every((ref) => Object.isFrozen(ref))).toBe(true);
+    for (let index = 0; index < hostRefs.length; index += 1) {
+      expect(hostRefs[index]).not.toBe(callerRefs[index]);
+    }
+  });
+
+  it("rejects canonical-invalid execute groups before Host execution", async () => {
+    const harness = makeHarness();
+    const fenced = await seedFenced(harness);
+    const sealed = await harness.persist.persist({
+      operationRef: fenced.operationRef,
+      ...ASSEMBLE,
+    });
+    expect(sealed.status).toBe("ok");
+    if (sealed.status !== "ok") return;
+    const bound = await harness.apply.persist(attestInput(sealed.value.operationRef, OPENAI));
+    expect(bound.status).toBe("ok");
+    if (bound.status !== "ok") return;
+    const boundRefs = readBoundRunRefs(bound);
+    const legal = legalExecute(boundRefs.attemptRef);
+    const symbolExecute = { ...legal };
+    Object.defineProperty(symbolExecute, Symbol("extra"), { enumerable: true, value: true });
+    const inheritedExecute = Object.assign(Object.create({ inherited: true }), legal);
+    const accessorExecute = { ...legal };
+    Object.defineProperty(accessorExecute, "body", { enumerable: true, get: () => "e30=" });
+    const trappedExecute = new Proxy({ ...legal }, {
+      ownKeys() {
+        throw new Error("caller trap");
+      },
+    });
+    const cases: readonly (readonly [string, unknown])[] = [
+      ["schema version", { ...legal, schemaVersion: 2 }],
+      ["execute extra", { ...legal, origin: "https://invalid" }],
+      ["execute path", { ...legal, path: "/v1" }],
+      ["symbol extra", symbolExecute],
+      ["inherited object", inheritedExecute],
+      ["accessor field", accessorExecute],
+      ["proxy trap", trappedExecute],
+      ["wrong ref kind", { ...legal, credentialRef: { kind: "effect", id: "cred:1", revision: 1 } }],
+      ["non-closed ref", { ...legal, effectRef: { ...legal.effectRef, extra: true } }],
+      ["preparation revision", { ...legal, ref: { ...legal.ref, revision: 2 } }],
+      ["preparation prefix", { ...legal, ref: { ...legal.ref, id: "other:1" } }],
+      ["bad digest", { ...legal, targetFingerprint: "sha256:ABC" }],
+      ["bad token", { ...legal, useTokenRef: " bad-token" }],
+      ["oversize token", { ...legal, useTokenRef: `a${"b".repeat(256)}` }],
+      ["connect below minimum", { ...legal, connectTimeoutMs: 99 }],
+      ["connect above maximum", { ...legal, connectTimeoutMs: 120001 }],
+      ["idle below minimum", { ...legal, idleTimeoutMs: 99 }],
+      ["idle above maximum", { ...legal, idleTimeoutMs: 300001 }],
+      ["total below minimum", { ...legal, totalTimeoutMs: 99 }],
+      ["total above maximum", { ...legal, totalTimeoutMs: 1800001 }],
+      ["connect exceeds total", { ...legal, connectTimeoutMs: 30001 }],
+      ["idle exceeds total", { ...legal, idleTimeoutMs: 30001 }],
+      ["empty body", { ...legal, body: "" }],
+      ["non-string body", { ...legal, body: Object.freeze({}) }],
+    ];
+    for (const [caseId, execute] of cases) {
+      expect(
+        await harness.runner.run({
+          schemaVersion: 1,
+          operationRef: boundRefs.operationRef,
+          execute,
+        }),
+        caseId,
+      ).toEqual(NOT_EXECUTABLE);
+      expect(harness.hostExecuteInputs(), caseId).toHaveLength(0);
+    }
   });
 
   it("known_not_dispatched is a legal three-state and not SEND_CLOSED", async () => {
