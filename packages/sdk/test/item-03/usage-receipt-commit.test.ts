@@ -57,6 +57,7 @@ const OWNER = Object.freeze({
 });
 const STORE_EPOCH = `sha256:${"ef".repeat(32)}` as const;
 const TEXT_ENCODER = new TextEncoder();
+const EMPTY = new Uint8Array(0);
 
 function makeKernel() {
   return createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
@@ -157,6 +158,22 @@ function pricingDigest(pricing: {
   ]));
 }
 
+function completeTokenUsage(raw: Record<string, unknown>): Record<string, unknown> {
+  const provenance = raw.provenance as "reported" | "estimated" | "unknown";
+  const inputTokens = raw.inputTokens as number | null;
+  const outputTokens = raw.outputTokens as number | null;
+  const digest = sha(concat([
+    utf8("prologue-model-token-usage-observation-v1\0"),
+    frame(utf8(provenance)),
+    frame(inputTokens === null ? EMPTY : utf8(String(inputTokens))),
+    frame(outputTokens === null ? EMPTY : utf8(String(outputTokens))),
+    frame(provenance === "estimated" ? utf8(raw.estimateRuleVersion as string) : EMPTY),
+    frame(provenance === "estimated" ? utf8(raw.estimatorFingerprint as string) : EMPTY),
+    frame(provenance === "unknown" ? utf8(raw.reasonCode as string) : EMPTY),
+  ]));
+  return { ...raw, observationDigest: digest };
+}
+
 function completeSource(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null) {
     throw new Error("missing commit input");
@@ -168,9 +185,13 @@ function completeSource(raw: unknown): unknown {
     throw new Error("missing source object");
   }
   const pricing = source.pricing as Record<string, unknown> | undefined;
-  if (pricing === undefined) return source;
-  return {
+  const completed = {
     ...source,
+    tokenUsage: completeTokenUsage(source.tokenUsage as Record<string, unknown>),
+  };
+  if (pricing === undefined) return completed;
+  return {
+    ...completed,
     pricing: {
       ...pricing,
       pricingSnapshotDigest: pricingDigest({
@@ -354,6 +375,25 @@ describe("FX-ITEM-03-047 usage receipt commit", () => {
       expect(wrapped.counts().list).toBe(0);
       expect(wrapped.counts().settle).toBe(0);
     }
+  });
+
+  it("rejects an observationDigest mismatch before persistence", async () => {
+    const wrapped = wrapStore(makeKernel());
+    const bound = bindCommit(wrapped.store);
+    const source = completeSource(FIXTURE.cases[0]!.input) as Record<string, unknown>;
+    const tokenUsage = source.tokenUsage as Record<string, unknown>;
+    await expectCode(
+      () => bound.commit({
+        schemaVersion: 1,
+        source: {
+          ...source,
+          tokenUsage: { ...tokenUsage, observationDigest: `sha256:${"00".repeat(32)}` },
+        },
+        idempotencyKey: "usage-observation-digest-mismatch",
+      }),
+      "MODEL_INPUT_INVALID",
+    );
+    expect(wrapped.counts()).toEqual({ get: 0, commit: 0, list: 0, settle: 0 });
   });
 
   it("source stays application prepare-then-persist", () => {

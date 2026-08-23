@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Behavior
 
-Behavior version：`1.0.0-rc.19`。
+Behavior version：`1.0.0-rc.20`。
 
 `WO-ITEM-03-019` leftover `ModelCatalogP0ApiV1` / `ModelCallP0ApiV1`（CTR-ITEM-03-074 / 075）：type-only catalog+purpose 八方法，`resolve` exact-absent；`start(unknown)` 对齐 shipped ModelCall，无 generic `T` / `OperationHandle`。`@prologue/sdk/model` / `runtime.models` 仍后继。不得把 019 整页标 ready。
 
@@ -97,6 +97,12 @@ Given `open.status=unknown` 或 `known_not_dispatched`，When start，Then struc
 Given 缺 `structuredOutput`，When factory，Then `MODEL_INPUT_INVALID` 且 execute=0。
 
 Given `structuredOutput.finalize` throw，When dispatched start，Then `MODEL_INPUT_INVALID` 且 usage commit=0 settle=0。production 源码不得 import `structured-output-service`。不得 iterate 正文。不得占用 `FX-ITEM-03-007`。
+
+### BEH-ITEM-03-043 Token usage observation digest binding
+
+Given reported、estimated 或 unknown `TokenUsageObservationV1` 的字段与 `observationDigest` 匹配 canonical tag + FRAME，When `prepareUsageCostV1` / `prepareUsageReceiptV1`，Then 原字段与 digest 保持不变并进入既有 cost/receipt 语义。
+
+Given任一variant的`observationDigest`只满足sha256字面形状、但不等于同一observation字段的canonical digest，When cost、receipt或013-E commit入口，Then `MODEL_INPUT_INVALID`，无 cost/receipt，且013-E Store get/commit与settle均为0。不得canonical replace、不得把矛盾digest复制进stored receipt。pricing digest、half-up算法、price unknown原因不受此行为影响。
 
 2026-08-23 leftover 核对（03-010 leftover structuredOutput.finalize 之后；不冻）：wrapping leftover-pin finalize 当 typed `T` / iterate / public / Clock / `013-F` / 014 probe / 017 reserve **过薄**。KEEP_BLOCKED 011 / 013 / 014 / 017 / 019 再开 leftover remaining unique。禁止 `010-H` / `010-L` / `011-A` / `013-F`。
 

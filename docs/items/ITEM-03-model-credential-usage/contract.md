@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Contracts
 
-Contract version：`1.0.0-rc.21`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
+Contract version：`1.0.0-rc.22`；credential record schema：`1`；model catalog schema：`1`；resolution receipt schema：`1`；model-message input declaration schema：`1`；StructuredMode declaration schema：`1`；resolved model input schema：`1`；canonical call protocol：`1`；usage receipt schema：`1`。
 
 ## Public types 与 methods
 
@@ -1578,6 +1578,16 @@ export interface UsageSummary {
 - **版本：** `1`。改 identity / receipt tag / 字段序 / Store / settle / 标 013 ready 为 breaking。
 
 `receiptDigest` FRAME 已从已列字段闭合，见 [`WO-ITEM-03-013-B`](./work-orders/WO-ITEM-03-013-B.md) §4.3：tag `prologue-model-usage-receipt-v1`；字段序取 013 §4.5；`canonicalCostBytes` 为 `UsageCostV1` 七槽；不含 `receiptDigest` 自身、HMAC、queryDigest、012 网络 digest。
+
+### CTR-ITEM-03-078 Token usage observation digest binding correction（013-I）
+
+`WO-ITEM-03-013-I` 收紧 013-A/B 共用的 `TokenUsageObservationV1` closed-copy：reported / estimated / unknown 的 caller `observationDigest` 必须逐字等于按已冻结 tag `prologue-model-token-usage-observation-v1` 与六个 FRAME（provenance、inputTokens、outputTokens、estimateRuleVersion、estimatorFingerprint、reasonCode；tag 不计入槽）从同一 observation 字段复算的 canonical digest。mismatch 在 cost、receipt 与 Store I/O 前 fail closed 为既有 `MODEL_INPUT_INVALID`；不得 canonical replace。
+
+- **Surface：** 仍为 `packages/sdk/src/model/domain/usage.ts#prepareUsageCostV1` / `#prepareUsageReceiptV1`；无新 export、Port 或 schema 字段。
+- **输入 / 输出：** canonical observation 保持原字段与 digest；矛盾 observation 无输出。receipt identity、receipt FRAME、pricing digest、cost half-up 与 unknown policy不变。
+- **稳定错误：** digest 形状非法或内容 mismatch均为 `MODEL_INPUT_INVALID`（`retry="never"`、`recovery="fix_input"`）。013-E 必须在 persist 前原样传播，Store调用数为0。
+- **Mock / 消费方：** focused ITEM-03 usage Domain/identity/store/commit regressions；后继 Budget/query只可能消费已绑定 observation。
+- **版本：** validation correction，usage schema仍为`1`；合法canonical输入兼容。若允许consumer重签或静默替换，必须Contract/version review。
 
 ### CTR-ITEM-03-053 Usage cost stored-record decimal Domain（013-C）
 

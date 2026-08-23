@@ -332,13 +332,15 @@ function copyObservation(input: unknown): TokenUsageObservationV1 {
       if (!isClosedInteger(inputTokens, 0, Number.MAX_SAFE_INTEGER)) return invalid();
       if (!isClosedInteger(outputTokens, 0, Number.MAX_SAFE_INTEGER)) return invalid();
       if (!isDigest(observationDigest)) return invalid();
-      return Object.freeze({
+      const observation = Object.freeze({
         schemaVersion: 1 as const,
         provenance: "reported" as const,
         inputTokens,
         outputTokens,
         observationDigest,
       });
+      if (tokenObservationDigest(observation) !== observationDigest) return invalid();
+      return observation;
     }
     if (provenance === "estimated") {
       const values = readClosedObject(input, ESTIMATED_KEYS, ESTIMATED_KEYS);
@@ -352,7 +354,7 @@ function copyObservation(input: unknown): TokenUsageObservationV1 {
       if (!isClosedInteger(outputTokens, 0, Number.MAX_SAFE_INTEGER)) return invalid();
       if (!isPriceVersion(estimateRuleVersion)) return invalid();
       if (!isDigest(estimatorFingerprint) || !isDigest(observationDigest)) return invalid();
-      return Object.freeze({
+      const observation = Object.freeze({
         schemaVersion: 1 as const,
         provenance: "estimated" as const,
         inputTokens,
@@ -361,6 +363,8 @@ function copyObservation(input: unknown): TokenUsageObservationV1 {
         estimatorFingerprint,
         observationDigest,
       });
+      if (tokenObservationDigest(observation) !== observationDigest) return invalid();
+      return observation;
     }
     if (provenance === "unknown") {
       const values = readClosedObject(input, UNKNOWN_OBS_KEYS, UNKNOWN_OBS_KEYS);
@@ -372,7 +376,7 @@ function copyObservation(input: unknown): TokenUsageObservationV1 {
         return invalid();
       }
       if (!isDigest(observationDigest)) return invalid();
-      return Object.freeze({
+      const observation = Object.freeze({
         schemaVersion: 1 as const,
         provenance: "unknown" as const,
         inputTokens: null,
@@ -380,6 +384,8 @@ function copyObservation(input: unknown): TokenUsageObservationV1 {
         reasonCode: reasonCode as TokenUsageUnknownReason,
         observationDigest,
       });
+      if (tokenObservationDigest(observation) !== observationDigest) return invalid();
+      return observation;
     }
     return invalid();
   } catch {

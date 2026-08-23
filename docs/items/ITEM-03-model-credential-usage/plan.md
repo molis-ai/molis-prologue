@@ -1,6 +1,6 @@
 # ITEM-03 Model Credential Usage Plan
 
-规格版本：`1.0.0-rc.19`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
+规格版本：`1.0.0-rc.20`。本文冻结实现规格，不是 Work Order；P1 failover 与真实 Provider smoke 不属于 P0 completion。
 
 ## 目标与 owner 边界
 
@@ -62,6 +62,8 @@ P0 覆盖 `M-01～M-08/M-10b`、`ADM-07`、`SEC-01/04`；P1 独立覆盖 `M-09/M
 | ACT-ITEM-03-020 | P1；ACT-ITEM-03-015、ACT-ITEM-03-016、ACT-ITEM-03-018、ACT-ITEM-03-019、ACT-ITEM-03-021、ACT-ITEM-03-022；CTR-ITEM-03-006、CTR-ITEM-03-008、CTR-ITEM-03-010、CTR-ITEM-03-011、CTR-ITEM-03-012；BEH-ITEM-03-016、BEH-ITEM-03-017、BEH-ITEM-03-019、BEH-ITEM-03-020 | accepted `FX-ITEM-03-009/011/012/014/015` receipts + frozen P0 facade + contract-frozen `FX-ITEM-03-023` P1 export matrix | 写 `packages/sdk/src/model/public-p1.ts`、`packages/sdk/src/testing/model-p1.ts`、`packages/sdk/test/fixtures/item-03/model-public-p1-v1.json`、`packages/sdk/test/item-03/public-p1-contract.test.ts`；owner ITEM-03；ITEM-01 汇总 additive P1 export | P1 不修改 P0 facade 来绕过单一优先级；不成为 M2/M8 P0 前置 |
 | ACT-ITEM-03-021 | P1；WO-ITEM-02-003；ACT-ITEM-03-013；CTR-ITEM-02-003、CTR-ITEM-03-005、CTR-ITEM-03-012；BEH-ITEM-03-010、BEH-ITEM-03-020 | immutable receipt projection + time/model/provider query + contract-frozen `FX-ITEM-03-015` | 写 `packages/sdk/src/model/application/query-usage.ts`、`packages/sdk/test/fixtures/item-03/usage-query-v1.json`、`packages/sdk/test/item-03/usage-query.test.ts`；owner ITEM-03；关闭 U-01 | read-only projection；不修改 receipt/Attempt/budget；cursor drift不silent reopen；不成为P0前置 |
 | ACT-ITEM-03-022 | P1；WO-ITEM-06-006、WO-ITEM-12-007-A；ACT-ITEM-03-001、ACT-ITEM-03-004、ACT-ITEM-03-007、ACT-ITEM-03-012；CTR-ITEM-06-001、CTR-ITEM-06-002、CTR-ITEM-06-003、CTR-ITEM-06-004、CTR-ITEM-06-005、CTR-ITEM-06-006；CTR-ITEM-12-001、CTR-ITEM-12-002、CTR-ITEM-12-004、CTR-ITEM-12-005、CTR-ITEM-12-008；CTR-ITEM-03-011；BEH-ITEM-03-003、BEH-ITEM-03-011、BEH-ITEM-03-019 | typed locator + exact adapter/model + Host URL policy/opaque endpoint + contract-frozen `FX-ITEM-03-014` | 写 `packages/sdk/src/model/domain/model-endpoint.ts`、`packages/sdk/src/model/application/model-endpoint-admin.ts`、`packages/sdk/src/model/ports/model-endpoint-host.ts`、`crates/prologue-host-tauri/src/model_endpoint.rs`、`packages/sdk/test/fixtures/item-03/model-endpoint-v1.json`、`packages/sdk/test/item-03/model-endpoint.test.ts`、`crates/prologue-host-tauri/tests/item_03_model_endpoint.rs`；owner ITEM-03；关闭 M-09 | 禁 raw header/credential/userinfo/private non-loopback；loopback connect-time复验；无silent provider-default fallback；不成为P0前置 |
+
+`WO-ITEM-03-013-I` 是 ACT-ITEM-03-013 的 accepted validation correction：它只在既有 `copyObservation` owner 绑定 caller `observationDigest` 与 canonical token observation，mismatch 在 cost/receipt/Store 前 fail closed；不改变 ACT-013 的整体 blocker、schema、pricing 或 Budget owner。
 
 `WO-ITEM-03-001` accepted 后，`WO-ITEM-03-002` 与 `WO-ITEM-03-003` 的allowlist互不重叠，可并行执行。`WO-ITEM-03-004` 的三文件allowlist虽也不重叠，但其type/runtime都直接消费`WO-ITEM-03-002`唯一拥有的shared core，因此必须等`WO-ITEM-03-002` accepted后才能解锁并独立验收；在此之前只能准备调度，不得写产品文件或虚报通过。
 

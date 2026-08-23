@@ -54,7 +54,6 @@ const CASE_IDS = [
   "unknown-with-zero-string",
   "encode-extra-key",
 ] as const;
-const OBS_DIGEST = `sha256:${"ab".repeat(32)}` as const;
 
 function sha(bytes: Uint8Array): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -98,6 +97,18 @@ function pricingDigest(pricing: {
     frame(utf8(String(pricing.inputUsdMicrosPerMillion))),
     frame(utf8(String(pricing.outputUsdMicrosPerMillion))),
     frame(utf8(pricing.priceVersion)),
+  ]));
+}
+
+function reportedObservationDigest(inputTokens: number, outputTokens: number): `sha256:${string}` {
+  return sha(concat([
+    utf8("prologue-model-token-usage-observation-v1\0"),
+    frame(utf8("reported")),
+    frame(utf8(String(inputTokens))),
+    frame(utf8(String(outputTokens))),
+    frame(new Uint8Array(0)),
+    frame(new Uint8Array(0)),
+    frame(new Uint8Array(0)),
   ]));
 }
 
@@ -224,7 +235,7 @@ describe("FX-ITEM-03-045 usage cost stored-record", () => {
         provenance: "reported" as const,
         inputTokens: 1_000_000,
         outputTokens: 2_000_000,
-        observationDigest: OBS_DIGEST,
+        observationDigest: reportedObservationDigest(1_000_000, 2_000_000),
       },
       pricing: {
         ...pricingFields,

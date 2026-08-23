@@ -176,7 +176,7 @@ function asRef(raw: unknown): ExactRefLike {
 
 function completeObservation(raw: Record<string, unknown>): TokenUsageObservationV1 {
   if (raw.provenance === "estimated") {
-    return Object.freeze({
+    const observation = {
       schemaVersion: 1 as const,
       provenance: "estimated" as const,
       inputTokens: raw.inputTokens as number,
@@ -184,25 +184,28 @@ function completeObservation(raw: Record<string, unknown>): TokenUsageObservatio
       estimateRuleVersion: raw.estimateRuleVersion as string,
       estimatorFingerprint: raw.estimatorFingerprint as `sha256:${string}`,
       observationDigest: raw.observationDigest as `sha256:${string}`,
-    });
+    };
+    return Object.freeze({ ...observation, observationDigest: oracleObservationDigest(observation) });
   }
   if (raw.provenance === "unknown") {
-    return Object.freeze({
+    const observation = {
       schemaVersion: 1 as const,
       provenance: "unknown" as const,
       inputTokens: null,
       outputTokens: null,
       reasonCode: raw.reasonCode as TokenUsageObservationV1 extends { reasonCode: infer R } ? R : never,
       observationDigest: raw.observationDigest as `sha256:${string}`,
-    });
+    };
+    return Object.freeze({ ...observation, observationDigest: oracleObservationDigest(observation) });
   }
-  return Object.freeze({
+  const observation = {
     schemaVersion: 1 as const,
     provenance: "reported" as const,
     inputTokens: raw.inputTokens as number,
     outputTokens: raw.outputTokens as number,
     observationDigest: raw.observationDigest as `sha256:${string}`,
-  });
+  };
+  return Object.freeze({ ...observation, observationDigest: oracleObservationDigest(observation) });
 }
 
 function completePricing(raw: Record<string, unknown>): FrozenUsagePricingV1 {
@@ -464,6 +467,36 @@ describe("FX-ITEM-03-044 usage receipt identity", () => {
     const base = buildInput(FIXTURE.cases[0]!.input);
     expectInvalid(() => prepareUsageReceiptV1(Object.assign(Object.create(null), base)));
   });
+
+  it.each(["reported", "estimated", "unknown"] as const)(
+    "rejects %s observationDigest mismatch before receipt creation",
+    (provenance) => {
+      const base = buildInput(FIXTURE.cases[0]!.input);
+      const tokenUsage =
+        provenance === "estimated"
+          ? completeObservation({
+              provenance,
+              inputTokens: 2,
+              outputTokens: 3,
+              estimateRuleVersion: "estimate-v1",
+              estimatorFingerprint: `sha256:${"cd".repeat(32)}`,
+              observationDigest: `sha256:${"00".repeat(32)}`,
+            })
+          : provenance === "unknown"
+            ? completeObservation({
+                provenance,
+                reasonCode: "provider_missing",
+                observationDigest: `sha256:${"00".repeat(32)}`,
+              })
+            : base.tokenUsage;
+      expectInvalid(() =>
+        prepareUsageReceiptV1({
+          ...base,
+          tokenUsage: { ...tokenUsage, observationDigest: `sha256:${"00".repeat(32)}` },
+        }),
+      );
+    },
+  );
 
   it("source stays domain-only", () => {
     expect(SOURCE).toContain("prepareUsageCostV1(");
