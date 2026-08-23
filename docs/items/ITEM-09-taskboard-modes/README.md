@@ -19,7 +19,7 @@
 | 1B | [WO-ITEM-09-001-B](./work-orders/WO-ITEM-09-001-B.md) | `ready` | `done` |
 | 1C | [WO-ITEM-09-001-C](./work-orders/WO-ITEM-09-001-C.md) | `ready` | `done` |
 | 1D | [WO-ITEM-09-001-D](./work-orders/WO-ITEM-09-001-D.md) | `ready` | `done` |
-| 2 | [WO-ITEM-09-002](./work-orders/WO-ITEM-09-002.md) | `incomplete` | `blocked` |
+| 2 | [WO-ITEM-09-002](./work-orders/WO-ITEM-09-002.md) | `ready` | `ready` |
 | 2A | [WO-ITEM-09-002-A](./work-orders/WO-ITEM-09-002-A.md) | `ready` | `done` |
 | 2B | [WO-ITEM-09-002-B](./work-orders/WO-ITEM-09-002-B.md) | `ready` | `done` |
 | 2C | [WO-ITEM-09-002-C](./work-orders/WO-ITEM-09-002-C.md) | `ready` | `done` |
@@ -60,13 +60,15 @@
 
 如果某行是 `incomplete`，打开对应 WO 会直接看到缺失的设计项；不要用实现代码替它补设计。
 
+`WO-ITEM-09-002` 已 `ready / ready`（尚未实现/accepted）：`CTR-ITEM-09-041` 在一份父 WO 内冻结唯一 strict-union codec、authoritative frozen status-union Board application、`clientNodeKey↔ref` reducer编译、完整状态/revision写回、可容纳 accepted worst-case `596864 bytes / 4618 nodes` 的 parent canonical limits，以及 `32 nodes/64 dependencies/1MiB combined wire/16KiB payload`统一 preflight；合法 Domain maxima组合仍可能因wire超限稳定返回 `BOARD_LIMIT_EXCEEDED`。Board只持有 local `BoardEventIntentV1`与 verified opaque receipt；`subscribe`同步只验 closed input/真实 live `AbortSignal`并返回 frozen lazy iterator，首次 `next()`才按read→retained drain→Port open执行。`BLOCK-09-002-01～03` 已由 ITEM-08-012、ITEM-04-005-A及本父 WO owner裁决关闭。TaskBoard不解 ITEM-04 cursor/filter/digest，真实 foreign adapter/public composition仍不在 002 allowlist；002-A～M/011-E～G历史页的防抢跑护栏不改写 accepted 历史。
+
 `WO-ITEM-09-001-A` 已 `ready / done / accepted`：纯 Domain `classifyBoardFailurePolicyV1`（三字面）。focused 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-009`。不得借本刀把 10-002 / 08-004 标 ready。
 
 `WO-ITEM-09-001-B` 已 `ready / done / accepted`：纯 Domain `validateBoardQueryLimitV1`（`limit 1..500`）。focused 7/7，001-A 回归 9/9，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-010`。不得把 002 整页或 10-002 / 08-004 标 ready。
 
 `WO-ITEM-09-001-C` 已 `ready / done / accepted`：纯 Domain `classifyP0ExecutionModeV1`（`plan|build`）。focused 8/8，001-A/B 回归 16/16，allowlist tsc 0。review Blocker/P1=`0/0`。fixture `FX-ITEM-09-011`。不得借本刀把 10-002 / 08-004 标 ready。
 
-`WO-ITEM-09-001-D` 已 `ready / done / accepted`：Domain `reduceBoardDagV1`（cycle / readiness / terminal propagation）。调用 001-A，不重写政策分类体。focused 15/15，001-A/B/C 回归 24/24，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-012` / `CTR-ITEM-09-013`。独立复核 ACCEPT，Blocker/P1=`0/0`。这已经关闭 ACT-001 的 pure DAG reducer；001 父页现同步为 `ready / done / accepted`。persist / Board service / query / event 只归 002，不再是 001 leftover。001-A～D 历史页中的“不得把 001 整页标 ready”是当时的防抢跑护栏，现由本入口与 001 父页的 accepted 投影取代；002 仍 blocked。
+`WO-ITEM-09-001-D` 已 `ready / done / accepted`：Domain `reduceBoardDagV1`（cycle / readiness / terminal propagation）。调用 001-A，不重写政策分类体。focused 15/15，001-A/B/C 回归 24/24，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-012` / `CTR-ITEM-09-013`。独立复核 ACCEPT，Blocker/P1=`0/0`。这已经关闭 ACT-001 的 pure DAG reducer；001 父页现同步为 `ready / done / accepted`。persist / Board service / query / event 只归 002，不再是 001 leftover。001-A～D 历史页中的“不得把 001 整页标 ready”是当时的防抢跑护栏，现由本入口与 001 父页的 accepted 投影取代。
 
 `WO-ITEM-09-002-A` 已 `ready / done / accepted`：Domain `prepareBoardCreateV1`。CreateBoard 闭集，必须调用 001-A，不调用 001-D。成功 `boardState=created` `revision=1`。不写 Host。不发明 fingerprint tag。focused 8/8，001-A 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-013` / `CTR-ITEM-09-014`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 002 整页标 ready。
 
@@ -118,6 +120,6 @@
 
 `WO-ITEM-09-011-E` 已 `ready / done / accepted`：Domain `prepareBoardGoalPersistIntentV1`。leftover 钉 `kind=task-board-entry`、`codecId=task-board-entry-v1`、tag=`prologue.taskboard.goal.v1\0`。必须调用 011-C/D。不写 Store。focused 9/9，011-D 回归 7/7，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-029` / `CTR-ITEM-09-030`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。
 
-`WO-ITEM-09-011-F` 已 `ready / done / accepted`：Application `persistBoardGoalWriteV1`。必须调用 011-E。kind/codec 用 011-E leftover。无行 CAS `expectedRevision=0`，首次 `storeRevision=1`。同 key 同 fingerprint replay 写 0。不 journal。不发明 `goal-entry`。focused 6/6，011-E 回归 9/9，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-030` / `CTR-ITEM-09-031`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。
+`WO-ITEM-09-011-F` 已 `ready / done / accepted`：历史上证明 Goal-only CAS/replay；`CTR-ITEM-09-041` 实现时在同一 allowlist内改为 011-E validator + authoritative Board mutation consumer，不再接收 Store/owner或拥有 codec。原 focused `FX-ITEM-09-030` 保留为 legacy evidence，新 consumer由 `FX-ITEM-09-040`回归。011 父页仍 blocked于其完整 Goal public/verification范围。
 
-`WO-ITEM-09-011-G` 已 `ready / done / accepted`：Application `getBoardGoalWriteV1`。复用 011-F codec。按 exact `boardRef` 读回 persist-intent。revision 对不上发 `BOARD_NOT_FOUND`，禁止 silent latest。不 journal。不发明 `goal-entry`。focused 7/7，011-F 回归 6/6，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-09-031` / `CTR-ITEM-09-032`。独立复核 ACCEPT，Blocker/P1=`0/0`。不得把 011 整页标 ready。
+`WO-ITEM-09-011-G` 已 `ready / done / accepted`：历史上证明且继续保留合法 legacy exact-ref read；`CTR-ITEM-09-041` 实现时改为 Board query/Goal projection consumer，不再导入 codec。合法 legacy exact row仍返回原 persistIntent、write=0；普通 Board query/mutation legacy才是 `BOARD_MIGRATION_REQUIRED`。原 `FX-ITEM-09-031` 与新 `FX-ITEM-09-040`共同回归；继续禁止 silent latest。

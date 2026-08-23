@@ -15,7 +15,7 @@ Nexus capability disposition：`NXC-004 plan-mode-taskboard-progress = reshape`�
 | CTR-ITEM-02-003 | 1 | Board authoritative snapshot 的 owner-bound AtomicStore CAS/list primitive |
 | CTR-ITEM-04-003/004 | 1 | canonical event writer/page-reader 与 subscription/cursor；不拥有 Board snapshot |
 | CTR-ITEM-07-002/003 | 1 | frozen mode/ceiling 与 continue transition receipt |
-| CTR-ITEM-08-001～004 | 1 | Run/Turn/control/event projection；002 只消费 CTR-004 的 exact Run get 半边，不消费 WO-08-004 activate-turn 实现 |
+| CTR-ITEM-08-001～004、CTR-ITEM-08-033 | 1 | Run/Turn/control/event projection；002 只消费 injected、owner-bound ITEM-08-012 exact Run-root read source，不消费或 deep import activate-turn/application codec |
 | CTR-ITEM-10-001～005 | 2 | Exit Plan `Pending(kind=confirmation)`/one-shot consume/expiry |
 | CTR-ITEM-12-001～004 | 1 | ModeProfile 与 policy ceiling |
 | X-07 | resolved | Provider transport 与 Agent network effect 计数/权限分离 |
@@ -25,7 +25,7 @@ Nexus capability disposition：`NXC-004 plan-mode-taskboard-progress = reshape`�
 | Action | 精确输入 | 唯一输出 / 完成条件 | 前置 CTR | BEH |
 |---|---|---|---|---|
 | ACT-ITEM-09-001 | frozen Board/Node/state/failure policy schema | pure DAG reducer；cycle/readiness/terminal propagation exhaustive；已由 001-D `done/accepted` | CTR-ITEM-09-010 | BEH-ITEM-09-001、BEH-ITEM-09-002、BEH-ITEM-09-009、BEH-ITEM-09-010 |
-| ACT-ITEM-09-002 | accepted reducer/command validators、exact Run-root read、AtomicStore、canonical Board-event producer/subscriber | 唯一 Board authoritative codec + command/query service；stable snapshot/page/events | CTR-ITEM-02-003；CTR-ITEM-04-003/004；CTR-ITEM-08-004 的 get 半边；CTR-ITEM-09-013～023/025/039/040 | BEH-ITEM-09-001、BEH-ITEM-09-007、BEH-ITEM-09-008、BEH-ITEM-09-009、BEH-ITEM-09-012 |
+| ACT-ITEM-09-002 | accepted reducer/command/Goal validators、injected exact Run-root read、AtomicStore、injected local verified-event structural seam | `CTR-ITEM-09-041`：唯一 strict-union codec + frozen status-union Board application；client-key reducer mapping、完整state/revision writeback、596864B/4618-node parent canonical admission、32/64 aggregate + 1MiB combined wire + 16KiB publish cap、local retained intent、CAS后append/opaque cursor、lazy subscription/真实 live AbortSignal、exact legacy adoption及legacy Goal exact read；foreign adapter独占ITEM-04 cursor/filter/digest验证且仍未交付 | CTR-ITEM-02-003；CTR-ITEM-04-003/004；CTR-ITEM-08-033；CTR-ITEM-09-013～023/025/028～030/039/040 | BEH-ITEM-09-001、BEH-ITEM-09-007、BEH-ITEM-09-008、BEH-ITEM-09-009、BEH-ITEM-09-012、BEH-ITEM-09-016/017 |
 | ACT-ITEM-09-003 | typed PlanProposal、plan resource/hash/budget | atomic Plan ingestion；invalid graph leaves zero nodes | CTR-ITEM-08-001；CTR-ITEM-09-002；仅在消费 Plan ResultResource 时依赖 CTR-ITEM-04-005 | BEH-ITEM-09-001、BEH-ITEM-09-002、BEH-ITEM-09-006 |
 | ACT-ITEM-09-004 | P0 `plan/build`、Host/Policy/Run ceilings、Effect class vocabulary | deterministic P0 ModeProfile resolver + dispatch-counter categories；ask/debug unknown pre-write deny | CTR-ITEM-07-002；CTR-ITEM-12-001、CTR-ITEM-12-002、CTR-ITEM-12-003、CTR-ITEM-12-004；CTR-ITEM-09-004 | BEH-ITEM-09-003、BEH-ITEM-09-011、BEH-ITEM-09-013、BEH-ITEM-09-015 |
 | ACT-ITEM-09-005 | current Plan hash/policy hash、ITEM-10 response receipt | prepare/commit Exit Plan service；one-shot atomic transition | CTR-ITEM-10-001～CTR-ITEM-10-005；CTR-ITEM-08-003 | BEH-ITEM-09-004、BEH-ITEM-09-005、BEH-ITEM-09-006、BEH-ITEM-09-008 |
@@ -42,7 +42,7 @@ Nexus capability disposition：`NXC-004 plan-mode-taskboard-progress = reshape`�
 | Action | write allowlist |
 |---|---|
 | 001 | accepted `packages/sdk/src/taskboard/domain/failure-policy.ts`、`dag-reduce.ts`；不得拥有 application/Store/journal/public |
-| 002 | TaskBoard-owned application / ports / public surface 中唯一 Board store/service/query/event 组合；exact files 只在 `BLOCK-09-002-01～03` 关闭后由 WO-002 冻结。`task-board-entry-v1` authoritative codec/snapshot 必须归 002；011 Goal 只能消费，不能创建第二 codec/Store owner |
+| 002 | WO-002 exact allowlist内 `taskboard/application/{board-codec,board-service}.ts`、`taskboard/ports/{run-root-read,board-events}.ts`、011-F/G consumer改造与三份 focused tests/一份 FX-040；唯一 `task-board-entry-v1` codec/snapshot/CAS/event-fact/migration owner。无 public/barrel/API report、真实 ITEM-04 composition adapter、第二 codec/journal |
 | 003 | `packages/sdk/src/agent/taskboard/application/plan-service.ts` |
 | 004 | `packages/sdk/src/agent/mode/profile.ts`、`dispatch-counters.ts` |
 | 005 | `packages/sdk/src/agent/mode/exit-plan.ts`、`transition.ts`、`packages/sdk/src/public/agent/mode.ts` |
@@ -68,12 +68,13 @@ Deny：ITEM-03 Provider adapter、ITEM-04 journal/sequence、ITEM-10 Effect/Pend
 | FX-ITEM-09-006 | `packages/sdk/test/fixtures/item-09/ask-debug-mode-matrix.v1.json` | P0 unknown deny；P1 ask safe-read only、debug exact diagnostics only、all mutation/network/root counters 0 |
 | FX-ITEM-09-007 | `packages/sdk/test/fixtures/item-09/goal-matrix.v1.json` | Goal CAS、required Task terminal、verification pass/fail、repair budget、Pending/blocked 结果 |
 | FX-ITEM-09-008 | `packages/sdk/test/item-09/fixtures/goal-verification.v1.json` | committed Goal + required-node facts + verifier receipt；失败只追加有界 repair Task 或进入 Pending/blocked，terminal 永不等价于 correct |
+| FX-ITEM-09-040 | `packages/sdk/test/fixtures/item-09/board-service.v1.json` | strict codec两wire、client-key reducer mapping与state/revision writeback、deterministic create/adoption/legacy Goal exact-read、Store/local event visible relation、accepted worst-case 596864B/4618-node canonical admission、32/64及combined wire exact 1048575/1048576/1048577边界、all-max 1112402B稳定拒绝、16KiB payload、七mutation+Goal/query/lazy subscribe frozen status surface、真实 Signal/Clock/CAS/replay/race/kill/response-loss/migration-required/old-writer fail-closed |
 
 Fixtures 为 hand-authored/generative、无正文/路径/secret，schema `item-09-fixture/1`。
 
 ## 6. Exact validation
 
-`cwd=/Users/yijunwang/code/prologue`，expected exit `[0]`。
+`cwd=/Users/oreal/adeptify-home/repos/prologue`，expected exit `[0]`。
 
 | ID | argv | Timeout | Proves | Evidence |
 |---|---|---:|---|---|

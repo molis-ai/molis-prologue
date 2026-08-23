@@ -11,9 +11,11 @@
 
 ## 当前结论
 
-**不可开始开发整页。** 独立切片 [`WO-ITEM-09-011-A`](./WO-ITEM-09-011-A.md) 已验收 leftover **Goal `outcome` 有界摘要 Domain** 半边。独立切片 [`WO-ITEM-09-011-B`](./WO-ITEM-09-011-B.md) 已验收 leftover **GoalConstraint / verification / budgetCeiling 闭集 Domain** 半边。独立切片 [`WO-ITEM-09-011-C`](./WO-ITEM-09-011-C.md) 已验收 leftover **setGoal 信封 Domain** 半边。独立切片 [`WO-ITEM-09-011-D`](./WO-ITEM-09-011-D.md) 已验收 leftover **clearGoal 信封 Domain** 半边。独立切片 [`WO-ITEM-09-011-E`](./WO-ITEM-09-011-E.md) 已验收 leftover **Goal persist-intent Domain** 半边。独立切片 [`WO-ITEM-09-011-F`](./WO-ITEM-09-011-F.md) 已验收 leftover **persist-intent AtomicStore CAS** 半边。独立切片 [`WO-ITEM-09-011-G`](./WO-ITEM-09-011-G.md) 已验收 leftover **exact-ref get persist-intent** 半边。**本页仍 `incomplete/blocked`，不得标 ready。** journal 仍开。不得把 001 / 002 整页标 ready。
+**不可开始开发整页。** 011-A～E 已验收 Goal closed validators/legacy persist-intent；011-F的 Goal-only CAS只保留为 legacy wire/回归证据，011-G的合法 legacy exact-read仍是必须兼容行为。`CTR-ITEM-09-041` / WO-002 已把 sole codec、authoritative snapshot/CAS/idempotency/event/migration归 ACT-002，并在其 exact allowlist内把 F/G 改为 frozen status-union Board mutation/query consumer：F恰调用011-E一次，G合法 legacy行返回原persistIntent。ACT-011 不再拥有 journal、codec、Store、cursor/digest验证或 recovery，也不得另建 011-H/第二事实源。
 
-开工前必须补齐：必要背景、架构调用链、模块职责、控制逻辑、精确 Contract/Behavior、文件范围、前置任务、验收案例与测试命令。
+**唯一精确 blocker `BLOCK-09-011-01`：** 先等待 WO-002 `done/accepted` 提供稳定的内部 Goal mutation/query application；之后本父页仍需另行冻结 Goal public facade/真实 composition 与 `getGoal` projection的 exact owner/allowlist/验收。本页因此保持 `incomplete/blocked`；这不影响 WO-002 已 `ready/ready`。
+
+开工前必须关闭 `BLOCK-09-011-01` 并补齐 parent Goal facade 的必要背景、架构调用链、文件范围、组合验收与测试命令；不得重复 WO-002 已冻结的持久化/事件/迁移设计。
 
 ## 1. 功能与目标
 
@@ -49,7 +51,7 @@ Contract 未完成前不得编码；实现者不能自行补猜公共 API 或 Po
 
 ## 8. 失败与恢复
 
-- 当前状态下任何产品写入都属于越界。
+- 当前状态下任何 011 parent/public 产品写入都属于越界；WO-002 writer只按其自身 allowlist改 F/G consumer。
 - 若已有试验代码，只能作为设计输入，不能用它反向替代 Contract 或验收标准。
 - 设计完成后将本页更新为 `设计状态=ready`；前置完成后再将执行状态更新为 `ready`。
 

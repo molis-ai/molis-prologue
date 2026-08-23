@@ -2,6 +2,8 @@
 
 > 本页是 ACT-ITEM-09-011 的 **011-E** 唯一开工入口。实现者只读本页、CTR-ITEM-09-030、CTR-008、BEH-016、A-40、已验收 [`011-C`](./WO-ITEM-09-011-C.md) / [`011-D`](./WO-ITEM-09-011-D.md)、18-001-OWNER fingerprint 姿势。这是一份可独立观察的 **Domain** 切片：leftover 钉 AtomicStore kind/codec/fingerprint → 冻结 persist-intent。**必须调用** 011-C（set/update）或 011-D（clear）。**不是** AtomicStore CAS。**不是** 第二 Goal repository。**不是** 发明 `goal-entry`。**不得把 011 / 002 / 001 整页标 ready。** 不得改 011-A～D 产品函数体。不得占用 `FX-ITEM-09-001`～`028`。字母是 **`E`**。
 
+> 后继 owner 裁决（不改写本页 accepted 历史）：本页的 kind/codec/tag 只描述 legacy Goal wire与 **唯一** closed Goal validator evidence。`CTR-ITEM-09-041` 的 authoritative mutation id/fingerprint、sole codec/CAS/migration归 ACT-002；011-F consumer每次恰调用本 validator一次，再把 frozen `persistIntent` 交给 Board application，Board service不得重复调用 011-C/D/E，也不能把 legacy tag当第二幂等 owner。下方旧 allowlist/“不得标002 ready”均是本切片实施时护栏，现由 WO-002 的 `ready/ready` 与 exact allowlist取代。
+
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-09` / `ACT-ITEM-09-011` 切片 `09-011-E` / `CTR-ITEM-09-030` |
@@ -11,7 +13,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Domain `prepareBoardGoalPersistIntentV1`。**不覆盖** Store 写入、replay CAS、011 整页 |
 | 已完成前置 | `WO-ITEM-09-011-D` `done/accepted`。必须调用 011-C 或 011-D |
-| 直接后继 | [`WO-ITEM-09-011-F`](./WO-ITEM-09-011-F.md) 领取 Store CAS。011 整页仍 blocked |
+| 直接后继 | `WO-ITEM-09-002` 复用本 validator并拥有 sole Store CAS；011-F改为 consumer。011 整页仍 blocked |
 | 迁移分类 | `适配复用` 001-OWNER fingerprint + A-40 Board 单仓 + 011-C/D 信封；vendor copy=`0` |
 
 ## 0. Blockers
@@ -39,10 +41,10 @@ fingerprintTag = "prologue.taskboard.goal.v1\0"
 
 - kind 跟 Character `*-entry` leftover，实体是 Board（ExactRef `"task-board"`），**不是** `goal-entry`
 - codec 同构 `character-entry-v1`
-- tag 是 BEH-016 Goal fingerprint leftover；002 命令信封仍不得发明别的 `prologue.taskboard.*` tag
+- tag 是 legacy BEH-016 Goal fingerprint；authoritative Board mutation tags由 CTR-ITEM-09-041 单独冻结，不复用本 tag作为第二幂等身份
 - 公式同 19-001-INPUT / 18-001-OWNER：`encodeCanonicalJsonValueV1({schemaVersion:1,value,limits})`；`sha256Digest(UTF8(tag)||FRAME(bytes))`；输出 `sha256:` + 64 lowercase hex
 - `FRAME` = 4-byte unsigned big-endian length + exact bytes
-- limits leftover：`maxDepth=16` `maxNodes=4096` `maxObjectProperties=32` `maxArrayItems=128` `maxStringUtf8Bytes=16384` `maxCanonicalBytes=65536`
+- limits leftover：`maxDepth=16` `maxNodes=4096` `maxObjectProperties=32` `maxArrayItems=128` `maxStringUtf8Bytes=16384` `maxCanonicalBytes=65536`。这是已验收 legacy Goal intent fingerprint的历史公式，不是 CTR-041 parent Board canonical limits；002只消费本函数 frozen persistIntent/digest，parent另固定 `8192/1048576`，不得借实现002静默改写本 accepted source。
 - value **不含** `idempotencyKey` / `expectedRevision`
 - set/update value=`{command,boardRef:{kind,id,revision},goal}`（goal 取 011-C 冻结值；budgetCeiling 仅在出现时写入）
 - clear value=`{command:"clear",boardRef:{kind,id,revision}}`

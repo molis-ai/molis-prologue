@@ -2,6 +2,22 @@
 
 > 本页是 ACT-ITEM-09-011 的 **011-G** 唯一开工入口。实现者只读本页、CTR-ITEM-09-032、已验收 [`011-F`](./WO-ITEM-09-011-F.md)、18-003-B exact-ref get 姿势、CTR-002 `BOARD_NOT_FOUND`。这是一份可独立观察的 **Application** 切片：按 exact `boardRef` 从 AtomicStore 读回 011-F persist-intent。**必须复用** `TASK_BOARD_ENTRY_STORE_CODEC`。**不是** journal。**不是** 发明 `goal-entry`。**不是** silent latest。**不是** Host 发网。**不得把 011 / 002 / 001 整页标 ready。** 不得改 011-A～F 产品函数体。不得占用 `FX-ITEM-09-001`～`030`。字母是 **`G`**。
 
+> 后继 owner 裁决（不改写本页 accepted 历史）：下文证明的 legacy exact-ref read继续是兼容行为。实现 `CTR-ITEM-09-041` 时，本文件在 WO-002 exact allowlist内重构为 injected Board query/Goal projection consumer；不再接收 Store/owner或导入 codec。合法 legacy exact row仍返回原 persistIntent、write=0；只有普通 Board get/list/mutate/subscribe与Goal write在无可信 create/Run seed时返回 `BOARD_MIGRATION_REQUIRED`。继续禁止 silent latest。
+
+### CTR-ITEM-09-041 consumer replacement（实现 002 时生效）
+
+```ts
+type GetBoardGoalValueV1 =
+  | Readonly<{goal:GoalSpec;boardRef:ExactRef<"task-board">;storeRevision:number}>
+  | Readonly<{persistIntent:BoardGoalPersistIntentV1;boardRef:ExactRef<"task-board">;storeRevision:number}>;
+interface BoardGoalQueryPort {getGoal(input:Readonly<{boardRef:ExactRef<"task-board">}>):
+  Promise<TaskBoardResultV1<GetBoardGoalValueV1>>}
+function getBoardGoalWriteV1(input: Readonly<{application:BoardGoalQueryPort;
+  boardRef:ExactRef<"task-board">}>): ReturnType<BoardGoalQueryPort["getGoal"]>;
+```
+
+root closed keys只有 `application/boardRef`。root/application method/boardRef malformed、extra或accessor=`GOAL_INVALID`，application调用0；合法输入只委托一次且不读 Store，consumer不得改写application返回的closed status或让raw rejection越界。authoritative行无 goal=`GOAL_NOT_SET`；有Goal时返回 logical boardRef和 `storeRevision=StoredEnvelope.ref.revision`。合法 legacy行要求请求ref与顶层/intent逻辑 boardRef逐字段相等，返回 accepted原 `{persistIntent,boardRef,storeRevision:physicalRevision}`、write=0；请求逻辑revision不得被物理revision替代。missing/stale仍 `BOARD_NOT_FOUND`，不得 silent latest。
+
 | 项目 | 值 |
 |---|---|
 | Item / Action / Contract | `ITEM-09` / `ACT-ITEM-09-011` 切片 `09-011-G` / `CTR-ITEM-09-032` |
@@ -11,7 +27,7 @@
 | 优先级 / Milestone | `P0` / `M5` |
 | 覆盖 | Application `getBoardGoalWriteV1`。**不覆盖** journal、list、Goal 投影、011 整页 |
 | 已完成前置 | `WO-ITEM-09-011-F` `done/accepted`。必须复用 011-F codec |
-| 直接后继 | leftover journal 仍开。011 整页仍 blocked |
+| 直接后继 | `WO-ITEM-09-002` 收口 authoritative query；Goal public/composition另由 011 parent后继设计，011 整页仍 blocked |
 | 迁移分类 | `适配复用` 011-F codec + 18-003-B exact-ref get；vendor copy=`0` |
 
 ## 0. Blockers

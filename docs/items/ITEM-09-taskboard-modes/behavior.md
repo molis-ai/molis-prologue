@@ -2,7 +2,7 @@
 
 ## 1. Board readiness
 
-Readiness 与 failure propagation 只由 committed Plan snapshot中的 `DependencyFailurePolicy` 决定。Runtime 不能根据 prompt、worker数或错误文案选策略。Board business fact 由 ACT-002 以一个 authoritative AtomicStore CAS 提交，并在同一 Board envelope 保留有界 event intent；canonical event append/sequence/cursor/subscription 只经 ITEM-04 journal drain。两者不是同一个物理 transaction；commit 后 append 前崩溃必须从 retained intent 幂等补发，不能重做 Board mutation，也不能建立第二 outbox/journal。
+Readiness 与 failure propagation 只由 committed Plan snapshot中的 `DependencyFailurePolicy` 决定。Runtime 不能根据 prompt、worker数或错误文案选策略。Board business fact 由 ACT-002 以一个 authoritative AtomicStore CAS 提交，并在同一 Board envelope 保留有界 event intent；journal append/sequence/cursor/filter/digest/subscription完整性只经 ITEM-04 foreign adapter。TaskBoard只消费 verified opaque receipt/event，不复制或解码 foreign cursor/digest。两者不是同一个物理 transaction；commit 后 append 前崩溃必须从 retained intent 幂等补发，不能重做 Board mutation，也不能建立第二 outbox/journal。
 
 `WO-ITEM-09-001-A` 已验收 Domain 三字面：`fail-dependents` / `cancel-dependents` / `block-dependents`。persist / event 组合只归 002。
 
@@ -12,7 +12,19 @@ Readiness 与 failure propagation 只由 committed Plan snapshot中的 `Dependen
 
 `WO-ITEM-09-001-D` 已验收 Domain `reduceBoardDagV1`（cycle / readiness / 三政策传播）。调用 001-A，不重写字面分类。running-node cancel 仍归 ITEM-08。它已关闭 pure ACT-001；persist / Board service / query / event 只归 002，不再是 001 leftover。
 
-ACT-002 当前仍 blocked：08 的 `activateAgentTurnV1` 完成不等于 Run-root `get` seam 可用；04-003 canonical event source 仍只接受 `operation-command-fact`；011-F/G 的 Goal-only `task-board-entry-v1` 也尚未让位于 authoritative Board codec。三项退出条件见 Contract 的“ACT-001 / ACT-002 owner 与当前冻结门”和 WO-002。关闭前不得 deep import agent/session application、伪造 Operation source、复制 codec 或新增 journal。
+ACT-002 的三项 owner blocker 已关闭：Run root只经注入的 ITEM-08-012 exact read seam；Board source只经 ITEM-04-005-A accepted generic seam；codec/snapshot/CAS/migration只归 002，011-F/G降为 Goal consumer。`WO-ITEM-09-002` 已 `ready/ready`，但 public export和真实 ITEM-04 composition adapter不在本刀，不能把 scripted Port测试报告成 production binding。
+
+authoritative row每次只保留当前 revision的 `lastMutation` full intent。CAS成功后必须同步幂等 append；foreign adapter验证 stream/event/digest/sequence/cursor后只返回 opaque cursor，TaskBoard只校验 closed visible shape和Board business relation。same retry及任意后继 mutation先重放该 intent。append失败时 Board不回滚，稳定 `RECONCILIATION_REQUIRED`；没有 projected marker、第二 outbox或第二 journal。Application只在aggregate/canonical/payload/wire cap通过、真正尝试新CAS前采 exact `ClockReading` 一次，caller不能传 acceptedAt或随机 identity；VirtualClock fingerprint是 `virtual-clock:...` 字符串，不是 Digest。
+
+legacy Goal wire 与 `recordType="board-snapshot"` wire由同一 strict codec互斥识别，decode不升级。create先 validation→derive boardId→Store get；authoritative replay/drain不读 Run source，只有 absent/adoption才经 accepted Run read取得 seed。deterministic board id与物理/legacy row id exact相等时才原行 lazy CAS adoption；物理 revision只供 Store CAS，新 snapshot/ref独立从1开始且不保存 migration metadata。Goal-only/mutate/普通 Board query无 runRef不得猜，`BOARD_MIGRATION_REQUIRED`、write=0；但合法 legacy Goal exact-read继续返回 accepted原 persistIntent。旧 writer见新 envelope因 extra `recordType` fail closed。
+
+node ref使用 `node_`+64hex且不会直接传给 accepted reducer；application以唯一 `clientNodeKey↔node ref id` 双向 map编译 dependency，再把 reducer输出反向写回。图编辑先将无 incoming的 not-started node规范为ready；direct与reducer同轮修改revision只+1。terminal Board拒绝所有新 mutation；Goal存在且 reducer raw result为succeeded时精确保持waiting，由ACT-012后续验证，ACT-002不写Goal verification投影。
+
+canonical Board event kind/payload kind固定 `taskboard.board_mutation`。cancel reasonCode是bounded任意文本，只留在snapshot/fingerprint，不进入safe payload。parent canonical limits为 `8192 nodes/1MiB`，完整容纳 accepted worst-case `596864 bytes / 4618 nodes`进入 combined cap评估；这不保证所有 Domain maxima组合落盘，all-max `1112402`-byte envelope必须拒绝。Board总量 `32 nodes/64 dependencies`、new envelope combined wire `1MiB`、payload `16KiB`，超限统一 `BOARD_LIMIT_EXCEEDED` 且新 Clock/CAS/append为0。Store wire retained fact只含 TaskBoard-owned `BoardEventIntentV1`，不含 foreign canonical intent。Store commit固定 `idempotencyKey=mutationId`，commit fingerprint只由`computeAtomicCommitFingerprint(core)`产生。
+
+`subscribe`同步只验closed input、真实 live `AbortSignal` brand和already-aborted，并返回 frozen lazy AsyncIterable；首次`next()`才执行authoritative read→retained drain→Port open。read/drain/open的稳定或unknown失败只产一个frozen error item后永久done；concurrent `next`、`return`、abort只允许首个terminal cause生效，Store/drain迟到结果不发event，Port open调用栈内或after-open终止只cleanup inner一次。Signal保留exact identity，不freeze/copy/read reason。`listNodes.states`缺省规范为frozen `[]`并用accepted validator的exact `{states,boardRef,limit}`三键调用；`get/getGoal/listNodes`的malformed、Store known/unknown、legacy和Goal absent均走WO-002 §4.6 closed mapping，不throw/reject raw cause。
+
+以下 002-A～M 的“不得把002整页标ready”逐句保留各子切片验收时语境；当前由上述父 WO `ready/ready` 结论取代，不再是状态 blocker。
 
 `WO-ITEM-09-002-A` 只证明 CreateBoard 命令闭集 Domain：必须调用 001-A；成功 `boardState=created` 且 `revision=1`。不写 Store。不调用 001-D。不发明 fingerprint tag。不得把 002 整页标 ready。fixture `FX-ITEM-09-013`。
 
@@ -62,11 +74,11 @@ ACT-002 当前仍 blocked：08 的 `activateAgentTurnV1` 完成不等于 Run-roo
 
 `WO-ITEM-09-011-D` 只证明 clearGoal 信封三键。根带 `goal` 非法。不 persist。不调用 011-C。`UpdateGoalCommand` 与 set 同形，Domain 复用 011-C。不得把 011 整页标 ready。fixture `FX-ITEM-09-028`。
 
-`WO-ITEM-09-011-E` 只证明 Goal persist-intent：`kind=task-board-entry`、`codecId=task-board-entry-v1`、tag=`prologue.taskboard.goal.v1\0`。必须调用 011-C/D。不写 Store。不得把 011 整页标 ready。fixture `FX-ITEM-09-029`。
+`WO-ITEM-09-011-E` 只证明 legacy Goal persist-intent：`kind=task-board-entry`、`codecId=task-board-entry-v1`、tag=`prologue.taskboard.goal.v1\0`。必须调用 011-C/D。不写 Store；该 fingerprint不拥有 authoritative mutation identity。fixture `FX-ITEM-09-029`。
 
-`WO-ITEM-09-011-F` 只证明 persist-intent AtomicStore CAS。必须调用 011-E。同 key 同 fingerprint replay 写 0。不 journal。不得把 011 整页标 ready。fixture `FX-ITEM-09-030`。
+`WO-ITEM-09-011-F` 的 accepted legacy CAS只作历史证据；实现 002 时改为调用同一 Board mutation application，仍必须走 011-E validation，但不再接收 Store/owner、拥有 codec或直接 CAS。fixture `FX-ITEM-09-030` + `FX-ITEM-09-040`。
 
-`WO-ITEM-09-011-G` 只证明按 exact `boardRef` 读回 persist-intent。复用 011-F codec。revision 对不上发 `BOARD_NOT_FOUND`，禁止 silent latest。不 journal。不得把 011 整页标 ready。fixture `FX-ITEM-09-031`。
+`WO-ITEM-09-011-G` 的 accepted legacy exact-read继续作为兼容行为；实现 002 时改为调用同一 Board query application且不再导入 codec。authoritative Goal absent=`GOAL_NOT_SET`；合法 legacy exact row返回原 persistIntent、write=0；普通 Board read/mutate legacy仍 `BOARD_MIGRATION_REQUIRED`。继续禁止 silent latest。fixture `FX-ITEM-09-031` + `FX-ITEM-09-040`。
 
 ## 2. Behavior matrix
 
@@ -78,8 +90,8 @@ ACT-002 当前仍 blocked：08 的 `activateAgentTurnV1` 完成不等于 Run-roo
 | BEH-ITEM-09-004 | valid current confirmation commit Exit Plan | response consume、Run build mode与可恢复 transition fact在同一 authoritative commit 成功；canonical event 后置幂等补齐；之后每个Effect仍独立求值 |
 | BEH-ITEM-09-005 | old plan/policy、other owner/run、expired/consumed/denied response | transition error；Run仍plan；mode receipt count=0；旧grant不可复用 |
 | BEH-ITEM-09-006 | Plan生成/approval等待/transition cancel或timeout | 未提交Plan无partial Board；request expired/cancelled；不自动build |
-| BEH-ITEM-09-007 | 重复 mutation/ingestion/transition；同key异input | 同输入原receipt；异输入 conflict；node/transition不重复 |
-| BEH-ITEM-09-008 | snapshot/retained event fact/response-consume/mode-commit任一kill window | restart得到唯一graph/mode；已commit只补event；不能出现approval consumed但mode未知 |
+| BEH-ITEM-09-007 | 重复 mutation/ingestion/transition；同key异input | 当前revision同输入先幂等append并恢复原receipt/cursor；异输入 conflict；后继revision后旧ref稳定revision conflict；node/transition不重复 |
+| BEH-ITEM-09-008 | snapshot/retained event fact/response-consume/mode-commit任一kill window | restart得到唯一graph/mode；Board CAS后只补同一retained intent，补投成功才允许下一mutation；不能出现approval consumed但mode未知 |
 | BEH-ITEM-09-009 | 两worker更新Node或两个transition | expectedRevision只允许一个；失败者稳定 conflict；terminal state不覆盖 |
 | BEH-ITEM-09-010 | dependency failed/cancelled | 按 frozen fail/cancel/block policy产生精确传递 states；不调度不满足dependency节点 |
 | BEH-ITEM-09-011 | mode切换时Host/parent ceiling更窄 | effective仍是交集；mode名称不增加root/network/tool；不允许silent profile fallback |
@@ -87,7 +99,7 @@ ACT-002 当前仍 blocked：08 的 `activateAgentTurnV1` 完成不等于 Run-roo
 | BEH-ITEM-09-013 | 同 fixture production domain 与Mock | snapshots/events/errors/receipts/counters一致；真实Host另证dispatch=0 |
 | BEH-ITEM-09-014 | Ask/Debug extension（P1） | P1 ask请求write/network；P1 debug请求非allowlist诊断或任意mutation；Host/parent更窄 | ask仅safe_read；debug仅exact diagnostic allowlist；所有write/network/root counters=0；ceiling仍取交集；experimental Mock parity不进入P0 Gate |
 | BEH-ITEM-09-015 | P0 experimental-mode deny | P0 resolver收到ask/debug/其他unknown discriminant | schema boundary零写/dispatch且无fallback；P0 API/types/report不出现experimental union member |
-| BEH-ITEM-09-016 | set/update/clear Goal 或重复 command | 与 Board revision 同一 CAS；同 key+同 fingerprint replay；异输入 conflict；无 `goal` repository/ref/event cursor |
+| BEH-ITEM-09-016 | set/update/clear Goal 或重复 command | 与 Board revision 同一 CAS；同 key+同 authoritative fingerprint replay；异输入 conflict；无 Goal 专属 repository/ref/cursor，成功沿用普通 Board receipt/event cursor |
 | BEH-ITEM-09-017 | Goal 约束或预算非法，或试图绑定其他 owner/Run | Board/Node/Goal write=0；稳定 `GOAL_*`错误；安全摘要不包含原始 outcome/constraint 正文 |
 | BEH-ITEM-09-018 | 所有 required Task terminal 且 Goal verification pass/fail | pass 才使 Board succeeded；fail 且预算允许时通过同一 Board command 追加有界 repair Task，不直改 Run 事实 |
 | BEH-ITEM-09-019 | verification 失败且无预算/无可行 repair，或 verifier 结果不可证明 | Board 进入 `blocked`，需人选择时只创建 ITEM-10 Pending；不自动标 success，不创建 detached Run |

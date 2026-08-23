@@ -126,7 +126,6 @@ interface TaskBoardSnapshot {
   nodeRefs: readonly ExactRef<"task-node">[];
   currentPlanRef?: ExactRef<"plan-snapshot">;
   goal?: GoalSpec;
-  goalVerification?: GoalVerificationProjection;
   revision: number;
 }
 interface BoardMutationReceipt {
@@ -165,15 +164,15 @@ Owner 从 Runtime/Run 派生；所有 create/mutate/transition 有 idempotency k
 
 Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可 CAS 修改的控制字段；Todo 仅是 Board Node 的 P1 兼容投影。
 
-### ACT-001 / ACT-002 owner 与当前冻结门
+### ACT-001 / ACT-002 owner 与冻结门
 
 - `ACT-ITEM-09-001` 只拥有 pure `reduceBoardDagV1`，已由 001-D `done/accepted`。persist、Board service、query、retained event fact/drain、journal、public facade 均不是 001 leftover。
 - `ACT-ITEM-09-002` 是 `task-board-entry` authoritative snapshot/codec、CAS/idempotency、Board command/query service 与 Board event producer/subscriber 组合的唯一 owner。它消费 ITEM-02 AtomicStore；ITEM-04 仍唯一拥有 canonical event writer/sequence/cursor/subscription；ITEM-08 仍唯一拥有 Run root。
-- 已验收 011-F/G 当前只证明 Goal persist-intent 的窄 CAS/read 机制；其中 `TASK_BOARD_ENTRY_STORE_CODEC` 只编码 Goal intent，**不能**作为 authoritative Board snapshot，也不能与 002 并存为同一 kind/codec 的第二定义。002 冻结前必须由主 Session 串行把 authoritative codec owner 归给 002，并把 011 改为消费同一 Board mutation surface。
-- `WO-ITEM-08-004` 的 `activateAgentTurnV1` 已 `ready/done`，但尚无 accepted 结论；无论其后是否 accepted，它都不是 `CTR-ITEM-08-004` 的 Run `get` surface。当前源码没有 002 可合法消费的 exact Run-root read Port/public seam；taskboard application 也不得 deep import agent application codec。
-- ITEM-04 CTR-003 当前 `CanonicalEventIntentV1.source.kind` 只接受 `operation-command-fact`。Board CAS 不是该事实，002 不得伪造 Operation source 或建立第二 event journal。冻结 002 前，ITEM-04 必须提供 additive Board-mutation producer/source seam，并保留 retained append identity 与 payload registry；不得把 Board aggregate 绑定或伪装为既有 Operation fact。
+- 已验收 011-F/G 是 legacy Goal persist-intent 窄 CAS/read 证据，不再拥有 codec/Store。ACT-002 的单 codec严格读取 legacy wire 与 `recordType="board-snapshot"` authoritative wire；011-F/G 在 002 实现时改为同一 Board mutation/query surface 的 consumer。
+- ITEM-08-012 已 accepted owner-bound exact Run-root read source。002 只定义并消费结构等价、由 composition 注入的 `RunRootReadPort`；不得 deep import agent application/codec，也不得把 `activateAgentTurnV1` 当 read seam。
+- ITEM-04-005-A 已 accepted additive `board-mutation-fact` generic source seam与 retained append identity。Board business fingerprint、payload descriptor、Run→Session stream relation与 full retained business intent归 ACT-002；ITEM-04 仍唯一拥有 journal/sequence/cursor/filter/digest/subscription完整性。TaskBoard只消费 injected local structural trusted seam返回的 verified opaque receipt/event，不解 foreign cursor/filter/digest，也不得 deep import session application；真实 adapter/composition未由 002 交付。
 
-因此 002 当前保持 `incomplete/blocked`。以上 owner 出口关闭后，002 在同一正常 WO 内冻结 Board identity、authoritative envelope、node-page cursor、retained event intent/replay、service/public allowlist 与组合验收；不再拆 002-N 或其他微 WO。
+因此 `BLOCK-09-002-01～03` 已关闭，002 的 exact Board identity、authoritative envelope、Clock、node-page cursor、retained event replay、migration、application allowlist 与组合验收统一冻结在 `CTR-ITEM-09-041` / WO-002；不拆 002-N。public export与真实 ITEM-04 composition adapter另由其 owner交付，不冒充本 application 已绑定。
 
 ## CTR-ITEM-09-010 Board failure policy domain（001-A）
 
@@ -377,33 +376,33 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 
 ## CTR-ITEM-09-030 Goal persist-intent domain（011-E）
 
-`WO-ITEM-09-011-E` 冻结 `prepareBoardGoalPersistIntentV1`：leftover 钉 `kind="task-board-entry"`、`codecId="task-board-entry-v1"`、tag=`prologue.taskboard.goal.v1\0`。必须调用 011-C 或 011-D。不写 Store。不发明 `goal-entry`。
+`WO-ITEM-09-011-E` 冻结 `prepareBoardGoalPersistIntentV1`：leftover 钉 legacy `kind="task-board-entry"`、`codecId="task-board-entry-v1"`、tag=`prologue.taskboard.goal.v1\0`。必须调用 011-C 或 011-D。不写 Store。该 fingerprint 只供 legacy decode/adoption 与 Goal closed validation，不拥有 authoritative Board mutation identity。
 
 - **Surface：** `packages/sdk/src/taskboard/domain/goal-persist-intent.ts#prepareBoardGoalPersistIntentV1`。无 public export。
 - **输入 / 输出：** closed `{ command, envelope }` → frozen persist-intent。
 - **稳定错误：** `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID`。不发 `BOARD_REVISION_CONFLICT`。
-- **Mock / 消费方：** focused `FX-ITEM-09-029`。011-D 回归。后继 Store CAS。
-- **版本：** `1`。Store commit / `goal-entry` / 标 011 ready 为 breaking。
+- **Mock / 消费方：** focused `FX-ITEM-09-029`。011-D 回归。CTR-ITEM-09-041 Goal consumer/legacy adoption。
+- **版本：** `1`。改变 legacy bytes/fingerprint 为 breaking；authoritative Store/CAS 不在本 Contract。
 
 ## CTR-ITEM-09-031 Goal persist-intent store（011-F）
 
-`WO-ITEM-09-011-F` 冻结 `persistBoardGoalWriteV1`：011-E 后再 AtomicStore CAS。kind/codec 用 011-E leftover。不发明 `goal-entry`。不 journal。
+`WO-ITEM-09-011-F` 的 accepted 实现证明 legacy Goal-only CAS；CTR-ITEM-09-041 实现时保留其调用 011-E 的唯一验证责任，但将 surface 重构为注入 Board mutation application 的 consumer。它不再接收 Store/owner，不导出 codec，不直接 CAS，不 journal；Board service不得再次调用 011-C/D/E。
 
 - **Surface：** `packages/sdk/src/taskboard/application/persist-goal.ts#persistBoardGoalWriteV1`。无 public export。
-- **输入 / 输出：** store + owner + `{ command, envelope }` → persistIntent + boardRef + storeRevision。
-- **稳定错误：** 011-E 码、`GOAL_INVALID`、`BOARD_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT`。
-- **Mock / 消费方：** focused `FX-ITEM-09-030`。011-E 回归。后继 get/journal。
-- **版本：** `1`。journal / `goal-entry` / 标 011 ready 为 breaking。
+- **输入 / 输出：** closed `{application,command,envelope}`；consumer恰调用一次 011-E，再调用 `application.mutateGoal({schemaVersion:1,command,idempotencyKey,expectedRevision,persistIntent})` → `TaskBoardResultV1<BoardMutationReceipt>`。legacy row无 trusted create seed时 `BOARD_MIGRATION_REQUIRED`、write=0。exact TS union见 WO-002 §3.1/§4.5。
+- **稳定错误：** 011-E 与 CTR-ITEM-09-041 mutation 码。
+- **Mock / 消费方：** focused `FX-ITEM-09-030` 历史回归 + `FX-ITEM-09-040` authoritative consumer regression。
+- **版本：** legacy evidence `1`；consumer `1`。恢复独立 Store/codec/journal 为 breaking owner冲突。
 
 ## CTR-ITEM-09-032 Goal persist-intent get（011-G）
 
-`WO-ITEM-09-011-G` 冻结 `getBoardGoalWriteV1`：按 exact `boardRef` 读回 011-F persist-intent。复用 011-F codec。禁止 silent latest。不发明 `goal-entry`。不 journal。
+`WO-ITEM-09-011-G` 的 accepted 实现证明 legacy exact-ref read；CTR-ITEM-09-041 实现时重构为注入 Board query application 的 Goal projection consumer。它不再接收 Store/owner或导入 codec；禁止 silent latest。
 
 - **Surface：** `packages/sdk/src/taskboard/application/get-goal.ts#getBoardGoalWriteV1`。无 public export。
-- **输入 / 输出：** store + owner + exact boardRef → persistIntent + boardRef + storeRevision。
-- **稳定错误：** `GOAL_INVALID`、`BOARD_NOT_FOUND`。不发 `BOARD_REVISION_CONFLICT`、`GOAL_NOT_SET`、`GOAL_NOT_FOUND`。
-- **Mock / 消费方：** focused `FX-ITEM-09-031`。011-F 回归。后继 journal。不要冻 011 整页。
-- **版本：** `1`。journal / `goal-entry` / silent latest / 标 011 ready 为 breaking。
+- **输入 / 输出：** closed `{application,boardRef}` → `application.getGoal({boardRef})`。authoritative行返回 `{goal,boardRef,storeRevision}`；合法 legacy exact行保持 accepted `{persistIntent,boardRef,storeRevision}`、write=0；Goal absent=`GOAL_NOT_SET`。exact TS union见 WO-002 §6。
+- **稳定错误：** `GOAL_INVALID`、`GOAL_NOT_SET`、`BOARD_NOT_FOUND`及 CTR-ITEM-09-041 read 码；普通 Board read/mutate的 legacy `BOARD_MIGRATION_REQUIRED` 不得覆盖本 exact Goal read兼容分支。
+- **Mock / 消费方：** focused `FX-ITEM-09-031` 历史回归 + `FX-ITEM-09-040` authoritative consumer regression。
+- **版本：** legacy evidence `1`；consumer `1`。恢复独立 codec/latest read为 breaking。
 
 ## CTR-ITEM-09-033 Plan graph drafts domain（003-B）
 
@@ -485,6 +484,17 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 - **Mock / 消费方：** focused `FX-ITEM-09-039`。002-L 回归。001-B 回归。不要冻 002 整页。
 - **版本：** `1`。afterCursor / persist / 独立 `{ limit }` / 整包喂 002-L 或 001-B / 缺 limit 退回 002-L / leftover 钉 afterCursor / wrapping 001-B leftover-pin limit / wrapping 002-L leftover-pin limit / 标 002 ready 为 breaking。
 
+## CTR-ITEM-09-041 Board authoritative application（002）
+
+`WO-ITEM-09-002` 冻结唯一 `task-board-entry-v1` strict-union codec、authoritative Board snapshot、owner-bound CAS/application、last-mutation replay、Board event fact/intent、node cursor与 exact-row legacy adoption。legacy wire没有 `recordType`；新 wire必须且仅可为 `recordType="board-snapshot"`，decoder只分类不升级。new wire不含尚未定义的 Goal verification projection；ACT-012后续拥有它。Application依赖真实 `OwnerScope`、`AtomicStorePort`、`ClockPort`与两个注入 structural Port；caller不传 Clock/identity。新 mutation一次 Clock/一次 CAS，Store `idempotencyKey=mutationId` 且 fingerprint只走 `computeAtomicCommitFingerprint(core)`；CAS后同步幂等 append取得 opaque cursor才返回，same retry和下一 mutation先 drain retained intent，不建 projected marker或第二 outbox。Store wire retained fact只含 TaskBoard-owned `BoardEventIntentV1`，属性声明及递归子对象声明顺序是sole codec JSON key order；foreign adapter后续才编译 ITEM-04 canonical intent。parent canonical limits固定 `maxNodes=8192/maxCanonicalBytes=1048576`，可完整编码 accepted worst-case `596864 bytes / 4618 nodes`并进入cap评估，但不承诺所有Domain maxima组合可持久化；Board aggregate `nodes<=32/dependencies<=64`、new envelope combined wire `<=1048576`、event payload `<=16384`，超限在Clock/CAS/append前发 `BOARD_LIMIT_EXCEEDED`，all-max `1112402` bytes应拒绝。reducer只接收≤64的 `clientNodeKey`并与 stored node ref作一一映射；69字符 deterministic node ref不得直接传 reducer。全部 wire、canonical limits/preimage、状态字段/revision、调用顺序、Port receipt relation、迁移门与 allowlist以 WO-002 §2～9 为准。
+
+- **Surface：** internal `packages/sdk/src/taskboard/application/board-service.ts#createTaskBoardApplicationV1`；sole codec `application/board-codec.ts`；structural `ports/run-root-read.ts` / `ports/board-events.ts`。无 public export。
+- **输入 / 输出：** closed factory deps → recursively frozen `create/mutate/mutateGoal/getGoal/get/listNodes/subscribe` application与统一 status union。`subscribe`同步只做closed input、真实 AbortSignal brand及already-aborted校验并返回 frozen lazy AsyncIterable；Store/read/drain/open均为0，首次 `next()`才按authoritative read→retained drain→Port open执行。read/drain/open失败只产一个 frozen terminal error item后永久done；并发`next`、`return`、Store/drain期间abort、Port open调用栈内/after-open abort与cleanup以WO §4.6为准，Signal是有意 live identity例外，不freeze/copy/read reason。输出 `BoardMutationReceipt` / `TaskBoardSnapshot` / `NodePage` / `BoardEvent`。011-F/G分别是 exact prepared mutation/query consumer，不拥有 validator/Store/codec。create先 derive boardId并读 Store；只有 absent/adoption才读 injected Run source。legacy Goal-only无 runRef不可写，但合法 legacy Goal exact read保持原 persistIntent。
+- **查询闭集：** `get/getGoal`各只收`{boardRef}`；`listNodes`只收`{boardRef,states?,afterCursor?,limit}`，states缺省规范成frozen `[]`并恰调用一次`validateBoardListLimitV1({states,boardRef,limit})`，不得把afterCursor传入validator。malformed/Store/legacy/Goal absent映射及零raw throw以WO §4.6为唯一事实。
+- **稳定错误：** accepted Domain codes；`BOARD_LIMIT_EXCEEDED`、`BOARD_NOT_FOUND`、`BOARD_REVISION_CONFLICT`、`NODE_TRANSITION_INVALID`、`IDEMPOTENCY_CONFLICT`、`BOARD_SNAPSHOT_CORRUPT`、`BOARD_MIGRATION_REQUIRED`、`GOAL_NOT_SET`、`CURSOR_INVALID`、`EVENT_INVALID`、`EVENT_SEQUENCE_CONFLICT`、`RECONCILIATION_REQUIRED`、`HOST_RESPONSE_INVALID`、`CLOCK_UNSAFE`、`STORAGE_CORRUPT`、`STORAGE_UNAVAILABLE`、`LEASE_HELD`、`LEASE_LOST`；Run source四码和 subscription八码。absent create Run malformed=`HOST_RESPONSE_INVALID`、throw=`STORAGE_UNAVAILABLE`；legacy同类失败仍 `BOARD_MIGRATION_REQUIRED`。unknown Store/Event错误按 WO-002 closed mapping，不透 raw cause。
+- **Mock / 消费方：** `FX-ITEM-09-040` scripted Ports（不冒充真实 canonical adapter）；011-F/G authoritative consumer；后继 Plan/Recovery/public composition。
+- **版本：** application/codec/snapshot/fact/cursor/payload `1`。tags/preimage、wire branch、owner/Run/Session relation、Clock/CAS/drain顺序、migration gate、revision/idempotency或error family变化为 breaking。
+
 ## 2. Contract table
 
 | Contract ID | Surface | Input | Output | Errors | Mock / Consumer / Version |
@@ -518,9 +528,9 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-027 | Goal closed types domain（011-B） | closed `{ constraints, verification, budgetCeiling? }` | `GOAL_CONSTRAINT_INVALID`、`GOAL_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-026`；后继 011 setGoal | closed-types `1` |
 | CTR-ITEM-09-028 | setGoal 信封 domain（011-C） | closed SetGoalCommand → frozen 信封 | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-027`；后继 persist | setGoal `1` |
 | CTR-ITEM-09-029 | clearGoal 信封 domain（011-D） | closed ClearGoalCommand → frozen 信封 | `GOAL_INVALID` | focused `FX-ITEM-09-028`；后继 persist | clearGoal `1` |
-| CTR-ITEM-09-030 | Goal persist-intent domain（011-E） | closed `{ command, envelope }` → kind/codec/fingerprint | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-029`；后继 Store CAS | persist-intent `1` |
-| CTR-ITEM-09-031 | Goal persist-intent store（011-F） | store + owner + 011-E 输入 → CAS persistIntent | 011-E 码、`GOAL_INVALID`、`BOARD_REVISION_CONFLICT`、`IDEMPOTENCY_CONFLICT` | focused `FX-ITEM-09-030`；后继 get/journal | store `1` |
-| CTR-ITEM-09-032 | Goal persist-intent get（011-G） | store + owner + exact boardRef → persistIntent | `GOAL_INVALID`、`BOARD_NOT_FOUND` | focused `FX-ITEM-09-031`；后继 journal | get `1` |
+| CTR-ITEM-09-030 | Goal legacy persist-intent validator（011-E） | closed `{ command, envelope }` | kind/codec/legacy fingerprint + frozen persistIntent | `GOAL_INVALID`、`GOAL_CONSTRAINT_INVALID`、`GOAL_BUDGET_INVALID` | focused `FX-ITEM-09-029`；CTR-041 consumer/adoption；persist-intent `1` |
+| CTR-ITEM-09-031 | Goal mutation consumer（011-F；legacy CAS evidence retained） | injected Board application + 011-E 输入 | authoritative `BoardMutationReceipt` | 011-E + CTR-041 mutation codes | `FX-ITEM-09-030/040`；consumer `1` |
+| CTR-ITEM-09-032 | Goal query consumer（011-G；legacy exact-read retained） | closed injected Board query + exact boardRef | authoritative Goal或原 legacy persistIntent，均write=0 | `GOAL_INVALID`、`GOAL_NOT_SET`、`BOARD_NOT_FOUND`及CTR-041 safe read codes | `FX-ITEM-09-031/040`；consumer `1` |
 | CTR-ITEM-09-033 | plan graph drafts domain（003-B） | closed `{ nodes, dependencies }` → frozen draft 图 | `PLAN_TOO_LARGE`、`PLAN_INVALID`、`DEPENDENCY_INVALID`、`BOARD_CYCLE` | focused `FX-ITEM-09-032`；后继 ingest runRef | drafts `1` |
 | CTR-ITEM-09-034 | plan ingest runRef domain（003-C） | closed `{ nodes, dependencies, runRef }` → frozen 图 + runRef | `PLAN_INVALID` 及 003-B 原样码 | focused `FX-ITEM-09-033`；后继 turnRef | ingest-run `1` |
 | CTR-ITEM-09-035 | plan ingest turnRef domain（003-D） | closed `{ nodes, dependencies, runRef, turnRef }` → frozen 图 + runRef + turnRef | `PLAN_INVALID` 及 003-C 原样码 | focused `FX-ITEM-09-034`；后继 planResourceRef | ingest-turn `1` |
@@ -529,6 +539,7 @@ Goal 与 Todo 均不引入第二持久化边界：Goal 是 Board snapshot 中可
 | CTR-ITEM-09-038 | plan ingest idempotencyKey domain（003-G） | closed `{ nodes, dependencies, runRef, turnRef, planResourceRef, failurePolicy, idempotencyKey }` → frozen 图 + runRef + turnRef + planResourceRef + failurePolicy + idempotencyKey | `PLAN_INVALID` 及 003-F 原样码 | focused `FX-ITEM-09-037`；后继 planHash / budget / persist | ingest-idempotency `1` |
 | CTR-ITEM-09-039 | listNodes 002-K+boardRef domain（002-L） | closed `{ states, boardRef }` → frozen 002-K 成功值 + ExactRef `"task-board"` | `LIMIT_INVALID` 及 002-K 原样码 | focused `FX-ITEM-09-038`；后继 002-M / afterCursor / persist | list-board-ref `1` |
 | CTR-ITEM-09-040 | listNodes 002-L+limit domain（002-M） | closed `{ states, boardRef, limit }` → frozen 002-L 成功值 + `limit` | `LIMIT_INVALID` 及 002-L / 001-B 原样码 | focused `FX-ITEM-09-039`；后继 afterCursor / persist | list-limit `1` |
+| CTR-ITEM-09-041 | internal `createTaskBoardApplicationV1` + sole codec + Run read / local verified-event structural Ports | owner-bound deps + frozen status-union create/mutate/mutateGoal/query/subscribe；32/64 aggregate、1MiB wire、16KiB payload | one authoritative snapshot CAS + retained fact；post-CAS opaque cursor；snapshot/page/events | Domain codes、`BOARD_LIMIT_EXCEEDED`、Board revision/migration/corrupt、idempotency、cursor/event/reconcile/Clock及注入Port safe codes | `FX-ITEM-09-040`；011-F/G、后继 Plan/Recovery/foreign adapter composition；application/codec/snapshot/fact/node-page-cursor/payload/local seam `1` |
 
 ## 3. DAG and failure algorithm
 
