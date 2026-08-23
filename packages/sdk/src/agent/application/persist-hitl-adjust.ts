@@ -10,9 +10,9 @@ import {
 import { getEffectRecordV1 } from "./get-effect.js";
 import { getPendingRecordV1 } from "./get-pending.js";
 import {
+  decodeEffectPairEnvelopeV1,
   EFFECT_RECORD_KIND,
   EFFECT_RECORD_STORE_CODEC,
-  type EffectPairEnvelopeV1,
   type EffectRecordStoreEnvelopeV1,
 } from "./persist-effect.js";
 import {
@@ -268,12 +268,13 @@ export async function persistHitlAdjustV1(
   ) {
     return fail("PENDING_EFFECT_MISMATCH");
   }
-  const acceptedResponse = intent.value.acceptedResponse as OrdinaryAcceptedPendingResponseV1;
-  const pair: EffectPairEnvelopeV1 = Object.freeze({
+  const acceptedResponse = intent.value.acceptedResponse;
+  const pair = decodeEffectPairEnvelopeV1(Object.freeze({
     schemaVersion: 1 as const,
     pendingRecord: afterPending,
     acceptedResponse,
-  });
+  }));
+  if (!pair) return fail("PENDING_INVALID");
   const effectEnvelope: EffectRecordStoreEnvelopeV1 = Object.freeze({
     schemaVersion: 1 as const,
     owner,

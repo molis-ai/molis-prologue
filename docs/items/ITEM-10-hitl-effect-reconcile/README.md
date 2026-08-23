@@ -134,6 +134,8 @@ WO-ITEM-10-005 leftover 现为 `ready / done`：`persistPendingResponseReceiptV1
 
 `WO-ITEM-10-004` 整页现为 `ready / done / accepted`：pair persist / effect_approval respond / `later` / adjust persist / identity 消费边界 / index list。一次 `effect-record` CAS 为 pair 权威；`pending-record` 只 materialize。`grantRef` citation。不调 061 / Grant Port。无 `004-Q`。fixture `FX-ITEM-10-040` / `FX-ITEM-10-041`。focused 15/15 + list 7/7 + 004-A/C/B/F/P 回归，`ARCHITECTURE_VALID`。字母切片保持 accepted。10-003 执行锁已关，由主 Session 串行改其页首。不得把 12-005 / 03-012 / 10-005 / 10-006 整页标 ready。
 
+`WO-ITEM-10-004` 的最小 type-soundness correction 已 `ready / done / accepted`：`persist-hitl-pair.ts` / `persist-hitl-adjust.ts` 已删除广义 response 强转，并复用现有 `decodeEffectPairEnvelopeV1` 闭合 approval-only pair。CTR-064/065、CAS、schema、stable error 与字母切片均不变；decoder 拒绝在 commit 前返回 `PENDING_INVALID`。exact source strict TypeScript、10-004 46 tests、10-007 focused/tsc 与 architecture 全绿，fresh review Blocker/P1/P2=`0/0/0`。
+
 `WO-ITEM-10-006-A` 已 `ready / done`：ACT-006 的 MockEffectLedger persist/get 半边。`bindMockEffectLedgerV1` 调用 004-A，不重写 CAS。不 pair / list / Grant。fixture `FX-ITEM-10-032`。focused `9/9` + 004-A 回归 `4/4`，`ARCHITECTURE_VALID`。10-006 / 005 / 003 / 12-005 整页仍 blocked。
 
 `WO-ITEM-10-006-B` 已 `ready / done / accepted`：ACT-006 的 MockHitlController 普通 Pending 半边。`bindMockHitlControllerV1` 调用 004-C/D，不重写 reducer。不 pair / list / Grant。fixture `FX-ITEM-10-033`。focused `9/9` + 004-C 回归 `5/5` + 004-D 回归 `6/6`，`ARCHITECTURE_VALID`。10-006 / 005 / 003 / 12-005 整页仍 blocked。

@@ -11,6 +11,7 @@ import {
   type PendingRecordV1,
 } from "../domain/pending.js";
 import {
+  decodeEffectPairEnvelopeV1,
   EFFECT_RECORD_KIND,
   EFFECT_RECORD_STORE_CODEC,
   type EffectPairEnvelopeV1,
@@ -223,13 +224,13 @@ function pairFrom(
   pendingRecord: PendingRecordV1,
   acceptedResponse?: AcceptedPendingResponseV1,
   terminal?: OrdinaryPendingTerminalV1,
-): EffectPairEnvelopeV1 {
-  return Object.freeze({
+): EffectPairEnvelopeV1 | undefined {
+  return decodeEffectPairEnvelopeV1(Object.freeze({
     schemaVersion: 1 as const,
     pendingRecord,
-    ...(acceptedResponse ? { acceptedResponse: acceptedResponse as OrdinaryAcceptedPendingResponseV1 } : {}),
+    ...(acceptedResponse ? { acceptedResponse } : {}),
     ...(terminal ? { terminal } : {}),
-  });
+  }));
 }
 
 function okValue(
@@ -584,6 +585,7 @@ export async function persistHitlPairV1(
     const afterPending = proposed.value.pendingCreate;
     const afterEffect = proposed.value.afterEffect;
     const pair = pairFrom(afterPending);
+    if (!pair) return fail("PENDING_INVALID");
     const nextEffect = effectEnvelope(owner, afterEffect, idempotencyKey, pair);
     const effectCommit = await commitEffect(
       store,
@@ -648,13 +650,14 @@ export async function persistHitlPairV1(
     return fail("PENDING_INVALID");
   }
   const afterPending = proposed.value.afterPending;
-  const acceptedResponse = proposed.value.acceptedResponse as OrdinaryAcceptedPendingResponseV1 | undefined;
+  const acceptedResponse = proposed.value.acceptedResponse;
   const terminal = terminalFromCommand(kind, command);
   const afterEffect = proposed.value.effectMutation?.afterEffect ?? effectRow.value.record;
   if (kind === "later" && afterEffect.ref.revision !== effectRow.value.record.ref.revision) {
     return fail("EFFECT_INVALID");
   }
   const pair = pairFrom(afterPending, acceptedResponse, terminal);
+  if (!pair) return fail("PENDING_INVALID");
   const nextEffect = effectEnvelope(owner, afterEffect, idempotencyKey, pair);
   const effectCommit = await commitEffect(
     store,

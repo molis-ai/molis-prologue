@@ -1,6 +1,6 @@
 # WO-ITEM-10-004 HITL pair persist / adjust / list
 
-> 本页是 ACT-ITEM-10-004 的**整页**开工入口。实现者只读本页、CTR-ITEM-10-064 / 065 / 066、已验收 [`004-A`](./WO-ITEM-10-004-A.md)～[`004-P`](./WO-ITEM-10-004-P.md)、10-001 pair reducer、10-003 Grant **citation** 规格。字母切片保持 accepted，**不得**新建 `004-Q`。本刀收剩余：pair persist、effect_approval respond、`later`、adjust persist、identity 消费边界、index list。**不得**发明第二 ledger / Grant Host command / nonce 行。**不得**把 `10-003` / `12-005` / `03-012` 整页标 ready。
+> 本页历史主体已 `done/accepted`；当前唯一可执行内容是 §0.1 的最小 type-soundness correction。实现者只读本页、CTR-ITEM-10-064 / 065、现有 `decodeEffectPairEnvelopeV1` 与 §0.1 验收命令。字母切片保持 accepted，**不得**新建 `004-Q`，不得重开历史产品范围。
 
 | 项目 | 值 |
 |---|---|
@@ -8,10 +8,10 @@
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
 | 优先级 / Milestone | `P0` / `M3` |
-| 覆盖 | Application pair CAS + adjust compose + torn recover + index list。**不覆盖** Grant mint/nonce、061 compute、12-008 inspect、Clock、public facade、outbox |
+| 覆盖 | 当前 correction 只闭合 pair accepted-response 内部类型与 strict TypeScript；历史 Application pair CAS + adjust compose + torn recover + index list 行为不变 |
 | 已完成前置 | `004-A`～`004-P` / `10-001` / `10-002` `done/accepted`。10-003 Grant 规格 `ready/blocked`：本页只收 `grantRef` citation |
-| 直接后继 | 本页 accepted。主 Session 串行改 `WO-ITEM-10-003` 执行状态。不得本页改 10-003 页首。不得标 12-005 / 03-012 ready |
-| 迁移分类 | `适配复用` 10-001 pair + 004 CAS 姿势 + 19-003-C list；vendor copy=`0` |
+| 直接后继 | correction accepted 后解除 `WO-ITEM-10-007` strict TypeScript 验收 blocker；不得本页改 10-003 / 12-005 / 03-012 页首 |
+| 迁移分类 | `适配复用`：直接复用现有 `decodeEffectPairEnvelopeV1`；vendor copy=`0` |
 
 ## 0. Blockers
 
@@ -23,8 +23,46 @@
 | `04` 10-003 Grant mint / nonce / 通道证明 | **citation only**。`grantRef` 同 004-J `policyReceiptRef`。nonce **不得**进本 ledger |
 | `05` Host multi-row Port / `commitMany` / 新 Grant command | **out of scope**。不得发明 |
 | `06` 12-005 / 03-012 / 10-003 / 10-005 / 10-006 整页 | **out of scope**。不得标 ready |
+| `07` 广义 `AcceptedPendingResponseV1` / `OrdinaryAcceptedPendingResponseV1` 强转后写 approval-only `EffectPairAcceptedResponseV1` | **closed**。复用 `decodeEffectPairEnvelopeV1`，移除两个强转；exact source与10-007 isolated strict tsc全绿；CTR-064/065未变 |
 
-无剩余外国 producer 挡本页 `ready/ready`。`004-Q` 不存在。
+无外国 producer、Contract 或状态机 blocker 挡当前 correction `ready/ready`。`004-Q` 不存在。
+
+### 0.1 当前 correction：内部类型闭合
+
+#### 复杂度必要性审查
+
+- **当前必须：** 在两个 10-004 Application source 内去掉把 Domain 广义 accepted-response 联合强转成 Ordinary 广义联合再写入 approval-only pair 的路径；复用现有 `decodeEffectPairEnvelopeV1` 做唯一窄化/闭集校验，并让 isolated strict TypeScript 与相关行为回归通过。
+- **可以延后：** Domain / pending-store / effect-pair 三层联合类型的跨层统一。当前 Contract 与运行时状态机已闭合，不为只消除两个不安全强转扩大公共类型重构。
+- **应当删除：** 新 WO、新 decoder、新状态、新错误码、新 schema、第二事实源或兼容层。现有 pair decoder 已拥有 closed-shape 与 approval-only variant 校验职责。
+
+#### 精确实现边界
+
+仅允许修改：
+
+```text
+packages/sdk/src/agent/application/persist-hitl-pair.ts
+packages/sdk/src/agent/application/persist-hitl-adjust.ts
+```
+
+控制顺序冻结为：Domain proposal 产出广义 accepted response → 组装内部 pair candidate → 调用 `decodeEffectPairEnvelopeV1(candidate)` → decoder 成功后才把其窄化结果写入 Effect pair，同时将该 approval 子集作为 Pending envelope / result 的合法 Ordinary 子集。decoder 返回 `undefined` 时统一返回已有 `PENDING_INVALID`，所有 Store 写入为 0。不得新增第二个 accepted-response decoder、type guard 或 `as OrdinaryAcceptedPendingResponseV1` / `as EffectPairAcceptedResponseV1` 绕过窄化。
+
+合法 `open-effect-approval`、`allow`、`deny`、`later`、`adjust`、`cancel`、`expire` 的输出、一次 Effect CAS 权威、Pending materialization、幂等/replay、revision、citation、codec 与 envelope schema 全部不变。CTR-ITEM-10-064 / 065 和 stable error 集不变；本 correction 不改 public/port surface，不做数据迁移。
+
+#### 先红后绿与验收
+
+红态必须先由下列 exact source tsc 复现 `persist-hitl-pair.ts` `TS2375` 与 `persist-hitl-adjust.ts` `TS2322`，绿态用同一命令确认退出码 0：
+
+```bash
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/src/agent/application/persist-hitl-pair.ts packages/sdk/src/agent/application/persist-hitl-adjust.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-10/p0/persist-hitl-pair.test.ts packages/sdk/test/item-10/p0/list-hitl-index.test.ts packages/sdk/test/item-10/p0/persist-effect.test.ts packages/sdk/test/item-10/p0/persist-pending.test.ts packages/sdk/test/item-10/p0/persist-effect-session-index.test.ts packages/sdk/test/item-10/p0/persist-pending-session-index.test.ts packages/sdk/test/item-10/p0/pending-startup.test.ts
+node node_modules/vitest/vitest.mjs run --no-cache packages/sdk/test/item-10/security/redaction.test.ts packages/sdk/test/item-10/security/hard-deny.test.ts packages/sdk/test/item-10/concurrency/cas-race.test.ts packages/sdk/test/item-10/concurrency/expiry-race.test.ts
+node node_modules/typescript/bin/tsc --noEmit --pretty false --noEmitOnError --target ES2024 --lib ES2024,DOM --module NodeNext --moduleResolution NodeNext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --useUnknownInCatchVariables --verbatimModuleSyntax --isolatedModules --forceConsistentCasingInFileNames --resolveJsonModule --skipLibCheck false --types node,vitest/globals packages/sdk/test/item-10/security/redaction.test.ts packages/sdk/test/item-10/security/hard-deny.test.ts packages/sdk/test/item-10/concurrency/cas-race.test.ts packages/sdk/test/item-10/concurrency/expiry-race.test.ts
+node scripts/check-architecture.mjs --verify-only
+```
+
+Definition of Done：两个 exact source 之外产品 diff 为 0，测试 diff 为 0；上述 exact source tsc、10-004 原回归、10-007 focused + isolated tsc 与 architecture 全绿；decoder rejection 路径映射 `PENDING_INVALID` 且位于任何 commit 之前；合法行为/CAS/schema snapshot 无变化；fresh scoped review Blocker/P1 为 0。
+
+**验收结论（2026-08-24）：** correction `ready/done/accepted`。exact source strict TypeScript、10-004 7 files / 46 tests、10-007 4 files / 6 tests与isolated strict TypeScript、architecture全绿；fresh scoped review Blocker/P1/P2=`0/0/0`。不改变 public/Port Contract、错误码、状态机、CAS、schema或恢复语义。
 
 ## 1. 功能与目标
 
@@ -74,7 +112,9 @@ listEffectSessionIndexV1 / listPendingSessionIndexV1
 
 无 public export。不 import `policy/**`、`host/`、`composition/`、`model/domain`。
 
-## 4. 技术逻辑
+## 4. 历史主体技术逻辑（已 accepted）
+
+本节保留历史主体的实现边界作为行为背景；当前 correction **不得**使用下列旧 allowlist，只能使用 §0.1 两个 exact source。
 
 允许修改：
 
@@ -199,7 +239,7 @@ JS Map / 新 kind / Grant 表 / generic `commitMany` / 先 awaiting 再单写悬
 - 安全：error/list 无 canonical input、owner 正文、path、nonce。`acceptedResponse.adjust.canonicalInput` 只在 envelope，005-A projector 仍不输出。
 - 同 key 重放写 0。Grant 行 0。fence/receipt 0。
 
-## 7. 验收
+## 7. 历史主体验收（已完成）
 
 `persist-hitl-pair.v1.json` root `{schemaVersion:1,fixtureId:"FX-ITEM-10-040",contractVersion:1,cases:[...]}`。至少：prepared `open-effect-approval` 后 Effect `awaiting-approval` 且 pending get 命中；extra-key 写 0；缺 prepared `EFFECT_NOT_FOUND`；allow+citation `grantRef` → authorized(approval)；later Effect revision 不变、Pending +1；deny/cancel/expire 各一条；adjust 后 prepared 新 revision 且 `inputHash` 为 caller 值、旧 grant 键缺席；同 key replay；同 key 异 grant `IDEMPOTENCY_CONFLICT`；kill 在 Effect commit 后 recover 补 pending；`identityFingerprint` extra 写 0；普通 text 不走本刀。不把字面 digest 写进 fixture。不调 Grant Port / 061。
 
@@ -223,7 +263,7 @@ node scripts/check-architecture.mjs --verify-only
 
 需要第二 ledger、Grant nonce 进本信封、Host 新 command、调 061/Grant Port、读 Clock、自动 replay、新建 `004-Q`、或把 `10-003` / `12-005` / `03-012` 标 ready 时停止 `contract_review`。回滚仅 §4 allowlist。
 
-## 9. 开工顺序
+## 9. 历史主体开工顺序（已完成）
 
 1. envelope 可选 `pair` / approval `acceptedResponse` 解码，不改 004-A/C/D 写路径。
 2. `persistHitlPairV1` create → recover 半边 → allow/deny/later/cancel/expire。
