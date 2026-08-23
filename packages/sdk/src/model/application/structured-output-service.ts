@@ -19,7 +19,7 @@ export interface StructuredOutputServiceV1 {
   finalize(input: unknown): Promise<StructuredOutputFinalizeResultV1>;
 }
 
-const FACTORY_KEYS = Object.freeze(["contracts"] as const);
+const FACTORY_KEYS = Object.freeze(["contracts", "resources"] as const);
 const FINALIZE_KEYS = Object.freeze(["schemaVersion", "resultRef"] as const);
 
 type ClosedValues = ReadonlyMap<string, unknown>;
@@ -93,25 +93,47 @@ function isContracts(value: unknown): value is Readonly<{
   }
 }
 
+function isResources(value: unknown): value is Readonly<{
+  readBounded(input: unknown): Promise<unknown>;
+}> {
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    return typeof Reflect.get(value, "readBounded") === "function";
+  } catch {
+    return false;
+  }
+}
+
 export function createStructuredOutputServiceV1(input: unknown): StructuredOutputServiceV1 {
   const factory = readClosed(input, FACTORY_KEYS);
   if (!factory) return invalid();
   const contracts = factory.get("contracts");
-  if (!isContracts(contracts)) return invalid();
+  const resources = factory.get("resources");
+  if (!isContracts(contracts) || !isResources(resources)) return invalid();
   return Object.freeze({
     async finalize(raw: unknown): Promise<StructuredOutputFinalizeResultV1> {
       const root = readClosed(raw, FINALIZE_KEYS);
       if (!root || root.get("schemaVersion") !== 1) return invalid();
       const resultRef = copyRef(root.get("resultRef"), "result-resource");
+      const pin = Object.freeze({
+        kind: resultRef.kind,
+        id: resultRef.id,
+        revision: resultRef.revision,
+      });
+      try {
+        await resources.readBounded(Object.freeze({
+          schemaVersion: 1 as const,
+          kind: "validation-read" as const,
+          resultRef: pin,
+        }));
+      } catch {
+        return invalid();
+      }
       try {
         await contracts.validate(Object.freeze({
           schemaVersion: 1 as const,
           kind: "output-contract" as const,
-          resultRef: Object.freeze({
-            kind: resultRef.kind,
-            id: resultRef.id,
-            revision: resultRef.revision,
-          }),
+          resultRef: pin,
         }));
       } catch {
         return invalid();

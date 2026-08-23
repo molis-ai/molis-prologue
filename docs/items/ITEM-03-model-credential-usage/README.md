@@ -164,7 +164,7 @@
 
 `WO-ITEM-03-011` leftover contracts.validate 已 `ready / done`：factory duck-type `contracts.validate`；finalize leftover-pin `resultRef` 后 validate=1。fixture `FX-ITEM-03-062` / `CTR-ITEM-03-070` / `BEH-ITEM-03-040`。
 
-`WO-ITEM-03-011` leftover remaining unique 现为 `ready / ready`：finalize 先 duck-type `resources.readBounded` 再 leftover validate（CTR-ITEM-03-071 / FX-ITEM-03-063 / BEH-ITEM-03-041）。不 iterate 正文。iterate / semantic / public 仍后继。禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。整页仍不得标为完整 typed `T`。
+`WO-ITEM-03-011` leftover remaining unique 现为 `ready / done`：finalize 先 duck-type `resources.readBounded` 再 leftover validate。focused 11/11，dispatch 38/38，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-063` / `CTR-ITEM-03-071` / `BEH-ITEM-03-041`。不 iterate 正文。iterate / semantic / public 仍后继。禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。整页仍不得标为完整 typed `T`。
 
 `WO-ITEM-03-011` 已完成structured-output逐任务审计并写出ModelCall output plan/receipt、native-required与validated-json encoding、syntax→schema→semantic顺序、Contract/attachment/resource guards、invalid-body retention、crash/restart矩阵、FX-007与focused命令，但仍为 `incomplete / blocked`：OutputContractValidationPort invoke、ITEM-04 validation-read、semantic at-most-once 与 public typed `T` 仍开。不得在ITEM-03创建第二schema engine/validator registry、直接读Resource repository或把未验证值cast为typed result。
 

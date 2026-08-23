@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-03` / `ACT-ITEM-03-011` leftover resources.readBounded |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover resources.readBounded：readBounded=1 再 validate=1；缺 resources MODEL_INPUT_INVALID；read throw validate=0；focused 11/11；dispatch 38/38；isolated tsc 0；ARCHITECTURE_VALID；无 `011-A`；未占用 `FX-ITEM-03-007` |
 | 优先级 / Milestone | `P0` / `M2` |
 | 当前基线 | ITEM-03 Contract `1.0.0-rc.10` / ITEM-05 Contract `1.0.0-rc.1` / structured-output target schema `1` |
 
@@ -174,6 +175,16 @@ node scripts/check-architecture.mjs --verify-only
 ```
 
 DoD：readBounded=1 且仍不 iterate 正文；无 `011-A`；无 `FX-ITEM-03-007`；05-009 / 03-019 / 04-011 页首未改成整页 ready。越界则 `contract_review`。本 WO 不改 roadmap、不 push origin。整页仍不得标为完整 typed `T`。
+
+### 2026-08-23 leftover 核对（resources.readBounded 产品之后；不冻）
+
+leftover `resources.readBounded` 已交付。本轮再核 iterate 正文 / semantic / public：
+
+- wrapping leftover-pin readBounded 当 iterate 正文 **过薄**。04-007 `read` 实现体仍不由本页 import。
+- wrapping readBounded 当 OutputContractValidationPort 整表 **过薄**。`WO-ITEM-05-009` 仍开。
+- wrapping readBounded 当 semantic invoke **过薄**。
+- wrapping readBounded 当 public typed `T` **过薄**。`WO-ITEM-03-019` 仍开。
+- **KEEP_BLOCKED。** 禁止 `011-A`。不得占用 `FX-ITEM-03-007` / `FX-ITEM-03-022`。不得把 05-009 / 03-019 / 04-011 整页标 ready。
 
 | ID | exact gap | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|

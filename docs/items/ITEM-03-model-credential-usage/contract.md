@@ -1492,7 +1492,7 @@ export interface UsageSummary {
 
 ### CTR-ITEM-03-071 ModelCall leftover resources.readBounded（011 leftover remaining）
 
-`WO-ITEM-03-011` leftover 剩余唯一产品：factory duck-type `resources.readBounded`。finalize 先 leftover-pin `{schemaVersion, kind:"validation-read", resultRef}` 恰好一次，再 leftover `contracts.validate`。缺 resources → `MODEL_INPUT_INVALID`。不 iterate 正文。production 不得 import `resource-service`。禁止 `011-A`。不得占用 `FX-ITEM-03-007`。
+`WO-ITEM-03-011` leftover 剩余唯一产品已交付：factory duck-type `resources.readBounded`。finalize 先 leftover-pin `{schemaVersion, kind:"validation-read", resultRef}` 恰好一次，再 leftover `contracts.validate`。缺 resources → `MODEL_INPUT_INVALID`。不 iterate 正文。production 不得 import `resource-service`。禁止 `011-A`。不得占用 `FX-ITEM-03-007`。
 
 - **Surface：** `packages/sdk/src/model/application/structured-output-service.ts#createStructuredOutputServiceV1`。无 public export。
 - **输入 / 输出：** factory 闭集加 `resources.readBounded`。finalize 闭集不变。readBounded throw → `MODEL_INPUT_INVALID` validate=0。
