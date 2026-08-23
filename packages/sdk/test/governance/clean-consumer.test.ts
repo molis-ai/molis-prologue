@@ -184,7 +184,7 @@ async function syntheticCandidate() {
     importPath: entry.importPath,
     typesPath: entry.typesPath,
     declarationDigest: declarationByPath.get(entry.typesPath.slice(2))!.digest,
-    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 5 : entry.specifier === "@prologue/sdk/session" ? 4 : 0,
+    memberCount: entry.specifier === "@prologue/sdk" ? 1 : entry.specifier === "@prologue/sdk/function" ? 3 : entry.specifier === "@prologue/sdk/model" ? 5 : entry.specifier === "@prologue/sdk/session" ? 5 : 0,
   }));
   const members = [
     {
@@ -249,6 +249,13 @@ async function syntheticCandidate() {
       symbol: "ModelRuntimeP0PartialV1",
       kind: "type",
       signature: "export interface ModelRuntimeP0PartialV1 { readonly credentials: CredentialP0ApiV1; }",
+    },
+    {
+      specifier: "@prologue/sdk/session",
+      declarationPath: "dist/session.d.ts",
+      symbol: "EventP0ApiV1",
+      kind: "type",
+      signature: "export interface EventP0ApiV1 { subscribe(input: unknown): unknown; }",
     },
     {
       specifier: "@prologue/sdk/session",

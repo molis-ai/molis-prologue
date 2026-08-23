@@ -50,6 +50,10 @@ type SessionRecovery = Session.RecoveryStatusP0ApiV1;
 type SessionRecoveryKey = keyof SessionRecovery;
 const SESSION_RECOVERY_KEYS: readonly SessionRecoveryKey[] = ["inspect"];
 void SESSION_RECOVERY_KEYS;
+type SessionEvent = Session.EventP0ApiV1;
+type SessionEventKey = keyof SessionEvent;
+const SESSION_EVENT_KEYS: readonly SessionEventKey[] = ["subscribe"];
+void SESSION_EVENT_KEYS;
 const inspected = inspectAssembledModuleV1({ schemaVersion: 1, module: "model" });
 if (
   inspected.status !== "ok" ||

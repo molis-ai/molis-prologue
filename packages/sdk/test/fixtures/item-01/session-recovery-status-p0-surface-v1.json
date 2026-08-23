@@ -8,6 +8,7 @@
       "operation": "export-manifest",
       "expected": {
         "typeNames": [
+          "EventP0ApiV1",
           "OperationP0ApiV1",
           "RecoveryStatusP0ApiV1",
           "ResultResourceP0ApiV1",

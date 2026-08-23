@@ -1,3 +1,7 @@
+export interface EventP0ApiV1 {
+  subscribe(input: unknown): unknown;
+}
+
 export interface OperationP0ApiV1 {
   prepare(input: unknown): Promise<unknown>;
   get(ref: unknown): Promise<unknown>;

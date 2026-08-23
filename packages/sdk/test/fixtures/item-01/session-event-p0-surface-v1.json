@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-01-029",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "type-exports-contains-event",
+      "operation": "export-manifest",
+      "expected": {
+        "typeNames": [
+          "EventP0ApiV1",
+          "OperationP0ApiV1",
+          "RecoveryStatusP0ApiV1",
+          "ResultResourceP0ApiV1",
+          "SessionP0ApiV1"
+        ],
+        "valueNames": []
+      }
+    },
+    {
+      "id": "session-methods-unchanged",
+      "operation": "method-set",
+      "expected": {
+        "methods": ["create", "get", "setArchiveState"]
+      }
+    },
+    {
+      "id": "assignable-from-producers",
+      "operation": "type-relation",
+      "expected": {
+        "assignable": true
+      }
+    },
+    {
+      "id": "absent-append-runtime",
+      "operation": "exact-absent",
+      "expected": {
+        "names": ["append", "markDispatched", "runtime.sessions"]
+      }
+    }
+  ]
+}
