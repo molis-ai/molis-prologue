@@ -7,7 +7,7 @@
 | Item / Action | `ITEM-13` / `ACT-ITEM-13-004` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
-| 验收结论 | leftover `lookup_checkpoint_ready` 调 shipped `lookup_ready_by_checkpoint_id`；缺行=`CHECKPOINT_REQUIRED`；file-write 9/9；lookup 6/6；ARCHITECTURE_VALID；无 `004-*`；未改 49/16 / secret-scan stub |
+| 验收结论 | leftover `lookup_secret_scan_allow` 调 shipped `lookup_allow`；缺行=`SECRET_SCAN_REQUIRED`；file-write 10/10；item_24_secret_scan 4/4；ARCHITECTURE_VALID；无 command；无 `004-*` |
 | 优先级 / Milestone | `P0` / `M3` |
 | Contract / Behavior | CTR-ITEM-13-004 / CTR-ITEM-13-054；BEH-ITEM-13-001～008 的写切片 + 本页 ACT-004-HOST |
 | 前置 | `13-001`/`002`/`003`/`010` `done`；`02-027` 登记 `done`（IDs 冻，产品 empty）；`12-005-D` lease 表+接线 `done`；`004-HOLD`/`GATE`/`PATH`/`PAIR`/`SCAN`/`LOCK`/`SWAP` accepted |
@@ -51,9 +51,25 @@
 
 16-001 leftover remaining unique 已冻 `lookup_ready_by_checkpoint_id`（CTR-ITEM-16-043）。本页剩余 unique 是 **commit 调该 shipped 函数**，secret-scan 仍 fail-closed 诚实 out of scope。**等 16-001 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 16-001 / 24-009 / 12-005 整页标 ready。
 
-### 2026-08-23 leftover 核对（24-009 leftover Host-known 表设计冻结之后；等 producer）
+### leftover（004 剩余 unique：消费 24-009 Host-known lookup_allow）
 
-24-009 leftover remaining unique 已冻 crate-internal `lookup_allow`（CTR-ITEM-24-017）。本页剩余 unique 是 **`lookup_secret_scan_allow` 调用该 shipped 函数**。fingerprint-vs-HOLD / warn override / 生产 plant **诚实 out of scope**。**等 24-009 leftover 产品 accepted 后再冻本页 leftover ready。** 禁止 `004-*`。不得把 24-009 整页 / 12-005 标 ready。
+24-009 leftover `lookup_allow` 已 `ready/done`。checkpoint leftover 已关。本轮 **Contract/owner 纠偏**：剩余 13-owned unique 是 **`lookup_secret_scan_allow` 调用 shipped `secret_scans.lookup_allow`**。fingerprint-vs-HOLD / warn override / 生产 plant command **诚实 out of scope**。禁止 `004-*`。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052` / `054`。
+
+**本轮领取：**
+
+```text
+lookup_secret_scan_allow(state, secret_scan_authority, decisionId, revision, nowMs)
+→ secret_scans.lookup_allow(authority, decisionId, revision, nowMs)
+→ Ok(_) → 继续 checkpoint lookup
+→ Err(_) → SECRET_SCAN_REQUIRED，writeCount=0，SWAP=0
+```
+
+- SOURCE 必须含 `lookup_allow`；不得发明 secret-scan command。
+- `nowMs` leftover 钉 Host `wall_ms`。禁止 `Date`。
+- 不得改 lookup 顺序（Grant → secret-scan → checkpoint）。
+- 不得改 49/16、`default.toml`、SWAP 函数体。
+
+**CTR-ITEM-13-061。** fixture `FX-ITEM-13-055`。FX-048 / FX-054 必须仍绿。
 
 ### leftover（004 剩余 unique：消费 16-001 checkpointId 点查）
 

@@ -382,6 +382,24 @@ pub(crate) fn test_lookup_checkpoint_ready<R: tauri::Runtime>(
 
 #[cfg(test)]
 #[allow(dead_code)]
+pub(crate) fn test_lookup_secret_scan_allow<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    transport_id: &str,
+    decision_id: &str,
+    revision: u32,
+    now_ms: u64,
+) -> Result<(), &'static str> {
+    let state = app.state::<HostState>();
+    let authority = state
+        .secret_scans
+        .authority_for(transport_id)
+        .map_err(|error| error.code)?;
+    file_write::lookup_secret_scan_allow(&state, &authority, decision_id, revision, now_ms)
+        .map_err(|error| error.code)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn test_proposal_row_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> usize {
     app.state::<HostState>().proposals.row_count()
 }

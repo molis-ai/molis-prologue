@@ -25,6 +25,9 @@ const SOURCE: &str = include_str!("../src/file_write.rs");
 const LIB: &str = include_str!("../src/lib.rs");
 const LEFTOVER_FIXTURE: &str =
     include_str!("../../../packages/sdk/test/fixtures/item-13/file-write-checkpoint-lookup.v1.json");
+const SECRET_SCAN_FIXTURE: &str = include_str!(
+    "../../../packages/sdk/test/fixtures/item-13/file-write-secret-scan-lookup.v1.json"
+);
 const DEFAULT_TOML: &str = include_str!("../permissions/default.toml");
 const DIGEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -396,6 +399,7 @@ fn source_oracle_swap_after_fail_closed_lookups() {
     assert_eq!(SOURCE.matches("lookup_authorization_grant(").count(), 2);
     assert_eq!(SOURCE.matches("lookup_secret_scan_allow(").count(), 2);
     assert_eq!(SOURCE.matches("lookup_checkpoint_ready(").count(), 2);
+    assert!(SOURCE.contains("lookup_allow"));
     let grant = SOURCE.find("lookup_authorization_grant(").expect("grant");
     let secret = SOURCE.find("lookup_secret_scan_allow(").expect("secret");
     let checkpoint = SOURCE.find("lookup_checkpoint_ready(").expect("checkpoint");
@@ -476,6 +480,86 @@ fn leftover_checkpoint_id_lookup_consumes_shipped_point_lookup() {
                 result.expect("ready lookup");
             }
             "missing-lookup" => {
+                let code = result.expect_err("missing");
+                assert_eq!(
+                    code,
+                    expected.get("code").and_then(Value::as_str).expect("code")
+                );
+            }
+            other => panic!("case {other}"),
+        }
+    }
+}
+
+#[test]
+fn leftover_secret_scan_lookup_consumes_shipped_allow() {
+    let fixture: Value = serde_json::from_str(SECRET_SCAN_FIXTURE).expect("fixture");
+    assert_eq!(
+        fixture.get("fixtureId").and_then(Value::as_str),
+        Some("FX-ITEM-13-055")
+    );
+    let cases = fixture
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("cases");
+    let ids: Vec<&str> = cases
+        .iter()
+        .map(|row| row.get("id").and_then(Value::as_str).expect("id"))
+        .collect();
+    assert_eq!(ids, ["legal-allow", "missing-allow"]);
+
+    let (app, webview) = app_with(&["plugin:prologue-host|handshake_v1"]);
+    invoke(
+        &webview,
+        "plugin:prologue-host|handshake_v1",
+        handshake_request(),
+    )
+    .expect("handshake");
+    let authority = app
+        .state::<HostState>()
+        .secret_scans
+        .authority_for(webview.label())
+        .expect("secret-scan authority");
+    app.state::<HostState>()
+        .secret_scans
+        .apply(
+            &authority,
+            &json!({
+                "schemaVersion": 1,
+                "decisionId": "secret-1",
+                "revision": 1,
+                "decision": "allow",
+                "expiresAtMs": 9007199254740991_u64,
+                "idempotencyKey": "file-write-secret-scan-lookup"
+            }),
+        )
+        .expect("apply allow");
+
+    for row in cases {
+        let id = row.get("id").and_then(Value::as_str).expect("id");
+        let expected = row.get("expected").expect("expected");
+        let decision_id = row
+            .pointer("/input/decisionId")
+            .and_then(Value::as_str)
+            .expect("decisionId");
+        let revision = row
+            .pointer("/input/revision")
+            .and_then(Value::as_u64)
+            .expect("revision") as u32;
+        let now_ms = row.get("nowMs").and_then(Value::as_u64).expect("nowMs");
+        let result = plugin_under_test::test_lookup_secret_scan_allow(
+            app.handle(),
+            webview.label(),
+            decision_id,
+            revision,
+            now_ms,
+        );
+        match id {
+            "legal-allow" => {
+                assert_eq!(expected.get("status").and_then(Value::as_str), Some("ok"));
+                result.expect("allow lookup");
+            }
+            "missing-allow" => {
                 let code = result.expect_err("missing");
                 assert_eq!(
                     code,

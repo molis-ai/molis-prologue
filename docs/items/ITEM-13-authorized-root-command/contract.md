@@ -699,6 +699,16 @@ Prepare 消费 CTR-ITEM-13-014 七键，HOLD persist，**目标 write=0**，返�
 - **Mock / 消费方：** focused `FX-ITEM-13-054` + Rust `item_13_file_write`。FX-048 回归。不得占用 `FX-ITEM-13-003` / `005` / `008` / `009` / `049` / `052`。
 - **版本：** `1`。改 lookup 顺序 / `assert_ready(` / `004-*` / 标 24-009 ready 为 breaking。
 
+### CTR-ITEM-13-061 leftover commit secret-scan lookup_allow（13-004 leftover）
+
+`WO-ITEM-13-004` leftover 剩余 unique：`lookup_secret_scan_allow` 调用 shipped `secret_scans.lookup_allow`。fingerprint-vs-HOLD / warn override / 生产 plant **out of scope**。禁止 `004-*`。禁止发明 secret-scan command。
+
+- **Surface：** `crates/prologue-host-tauri/src/file_write.rs#lookup_secret_scan_allow`。不改 command ID / 49/16。
+- **输入 / 输出：** attested `SecretScanAuthority` + `secretScanDecisionRef.id/revision` + Host `wall_ms`。Ok → 继续 checkpoint lookup。Err → `SECRET_SCAN_REQUIRED`，write=0。
+- **稳定错误：** `SECRET_SCAN_REQUIRED`。不把 `SECRET_SCAN_INPUT_INVALID` 泄漏到公共 commit。
+- **Mock / 消费方：** focused `FX-ITEM-13-055` + Rust `item_13_file_write`。FX-048 / FX-054 回归。
+- **版本：** `1`。改 lookup 顺序 / 新 command / `004-*` 为 breaking。
+
 ### CTR-ITEM-13-056 ScriptExecutionSpec Domain（007 leftover）
 
 `WO-ITEM-13-007` leftover 剩余唯一产品已交付：Domain `compileScriptExecutionSpecV1`。闭集九键。Host script execute / 14 script out of scope。禁止 `007-A`。

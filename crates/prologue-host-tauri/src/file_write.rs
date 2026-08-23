@@ -11,6 +11,7 @@ use super::{
     authorized_root::{GrantSnapshot, RootAuthority},
     checkpoint::CheckpointAuthority,
     dispatch_fence::FenceAuthority,
+    secret_scan::SecretScanAuthority,
     patch_proposal::{HeldProposalBinding, PatchProposalAuthority},
     patch_swap::apply_held_text_atomically,
     policy_receipt::ReceiptCapability,
@@ -158,6 +159,7 @@ fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Valu
         .map_err(|_| FileWriteFault::new("FILE_POLICY_DENIED"))?;
     let fence_authority = fence_authority(state, transport_id)?;
     let checkpoint_authority = checkpoint_authority(state, transport_id)?;
+    let secret_scan_authority = secret_scan_authority(state, transport_id)?;
     let clock = state
         .clock
         .sample()
@@ -307,7 +309,13 @@ fn commit(state: &HostState, transport_id: &str, payload: &Value) -> Result<Valu
         facts.grant_revision,
         wall_ms,
     )?;
-    lookup_secret_scan_allow(&facts.secret_id, facts.secret_revision)?;
+    lookup_secret_scan_allow(
+        state,
+        &secret_scan_authority,
+        &facts.secret_id,
+        facts.secret_revision,
+        wall_ms,
+    )?;
     lookup_checkpoint_ready(
         state,
         &checkpoint_authority,
@@ -354,8 +362,17 @@ fn lookup_authorization_grant(
     .map_err(|_| FileWriteFault::new("FILE_POLICY_DENIED"))
 }
 
-fn lookup_secret_scan_allow(_decision_id: &str, _revision: u32) -> Result<(), FileWriteFault> {
-    Err(FileWriteFault::new("SECRET_SCAN_REQUIRED"))
+pub(crate) fn lookup_secret_scan_allow(
+    state: &HostState,
+    authority: &SecretScanAuthority,
+    decision_id: &str,
+    revision: u32,
+    now_ms: u64,
+) -> Result<(), FileWriteFault> {
+    state
+        .secret_scans
+        .lookup_allow(authority, decision_id, revision, now_ms)
+        .map_err(|_| FileWriteFault::new("SECRET_SCAN_REQUIRED"))
 }
 
 pub(crate) fn lookup_checkpoint_ready(
@@ -493,6 +510,16 @@ fn checkpoint_authority(
         .checkpoints
         .authority_for(transport_id)
         .map_err(|_| FileWriteFault::new("CHECKPOINT_REQUIRED"))
+}
+
+fn secret_scan_authority(
+    state: &HostState,
+    transport_id: &str,
+) -> Result<SecretScanAuthority, FileWriteFault> {
+    state
+        .secret_scans
+        .authority_for(transport_id)
+        .map_err(|_| FileWriteFault::new("SECRET_SCAN_REQUIRED"))
 }
 
 fn verify_grant(
