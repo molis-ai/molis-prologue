@@ -52,7 +52,7 @@ Behavior version：`1.0.0-rc.19`。
 
 `WO-ITEM-03-010` leftover remaining unique（adapter.finalize / CTR-ITEM-03-065 / BEH-ITEM-03-036）证明：factory duck-type `adapter.finalize`；dispatched 后 finalize=1 且 create 吃 finalize 输出；unknown / known_not_dispatched finalize=0。typed `T` / Host Channel 译帧仍 out of scope。
 
-`WO-ITEM-03-012` leftover remaining unique（JS Channel 译帧 / CTR-ITEM-03-066）尚未交付：Host 已 send；JS factory dispatched 开结果今天无 `frames`。012-H 脚本化 execute 仍不可达。禁止 `012-Z`。
+`WO-ITEM-03-012` leftover remaining unique（JS Channel 译帧 / CTR-ITEM-03-066）已证明：dispatched 开结果含 `frames` AsyncIterable；sequence 上收进 ProviderWireFrame；gap/reorder 停 iterate 且不改开结果三态；known_not_dispatched 无 frames。012-H 脚本化 execute 仍不可达。禁止 `012-Z`。
 
 `WO-ITEM-03-010-B` 已验收 Domain reasoning `effort`：`minimal|low|medium|high|xhigh`。未知字面为 `MODEL_INPUT_INVALID`。adapter 求交 / `MODEL_OPTION_UNSUPPORTED` 仍归 010-A。
 

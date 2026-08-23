@@ -135,7 +135,7 @@ export type TauriBridge = Readonly<{
   hostSandboxCapabilities(input: unknown): Promise<unknown>;
   hostSandboxRevoke(input: unknown): Promise<unknown>;
   modelNetworkCancel(input: unknown): Promise<unknown>;
-  modelNetworkExecute(input: unknown): Promise<unknown>;
+  modelNetworkExecute(input: unknown, frames?: unknown): Promise<unknown>;
   modelNetworkInspect(input: unknown): Promise<unknown>;
   modelNetworkPrepare(input: unknown): Promise<unknown>;
   executeProgram(input: unknown): Promise<unknown>;
@@ -261,15 +261,15 @@ function makeWireEnvelope(payload: unknown): Readonly<{ schemaVersion: 1; payloa
   return Object.freeze({ schemaVersion: WIRE_SCHEMA_VERSION, payload });
 }
 
-function makeExecuteEnvelope(payload: unknown): Readonly<{
+function makeExecuteEnvelope(payload: unknown, frames?: unknown): Readonly<{
   schemaVersion: 1;
   payload: unknown;
-  frames: Readonly<{ kind: "frames" }>;
+  frames: unknown;
 }> {
   return Object.freeze({
     schemaVersion: WIRE_SCHEMA_VERSION,
     payload,
-    frames: Object.freeze({ kind: "frames" as const }),
+    frames: frames ?? Object.freeze({ kind: "frames" as const }),
   });
 }
 
@@ -539,7 +539,7 @@ export function createTauriBridge(input: TauriBridgeTransport): TauriBridge {
     hostSandboxCapabilities: async (payload) => decodeHostSandboxTransport(transport.hostSandboxCapabilities(makeWireEnvelope(payload)), "capabilities"),
     hostSandboxRevoke: async (payload) => decodeHostSandboxTransport(transport.hostSandboxRevoke(makeWireEnvelope(payload)), "revoke"),
     modelNetworkCancel: async (payload) => decodeModelNetworkTransport(transport.modelNetworkCancel(makeWireEnvelope(payload)), "cancel"),
-    modelNetworkExecute: async (payload) => decodeModelNetworkTransport(transport.modelNetworkExecute(makeExecuteEnvelope(payload)), "execute"),
+    modelNetworkExecute: async (payload, frames?) => decodeModelNetworkTransport(transport.modelNetworkExecute(makeExecuteEnvelope(payload, frames)), "execute"),
     modelNetworkInspect: async (payload) => decodeModelNetworkTransport(transport.modelNetworkInspect(makeWireEnvelope(payload)), "inspect"),
     modelNetworkPrepare: async (payload) => decodeModelNetworkTransport(transport.modelNetworkPrepare(makeWireEnvelope(payload)), "prepare"),
     executeProgram: async (payload) => decodeCommandTransport(transport.executeProgram(makeWireEnvelope(payload)), "execute"),
@@ -687,22 +687,39 @@ async function invokeHostSandboxRevoke(payload: unknown): Promise<unknown> {
 async function invokeModelNetworkCancel(payload: unknown): Promise<unknown> {
   try { return await (await tauriInvoke())(MODEL_NETWORK_CANCEL_COMMAND, payload); } catch { throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE"); }
 }
+function isChannelLike(input: unknown): input is { onmessage(message: unknown): void } {
+  if (typeof input !== "object" || input === null) return false;
+  try {
+    return typeof Reflect.get(input, "onmessage") === "function";
+  } catch {
+    return false;
+  }
+}
+
 async function invokeModelNetworkExecute(payload: unknown): Promise<unknown> {
   try {
     const core: unknown = await import("@tauri-apps/api/core");
     const channelCtor = typeof core === "object" && core !== null && "Channel" in core
       ? (core as { Channel?: unknown }).Channel
       : undefined;
-    const frames = typeof channelCtor === "function"
-      ? new (channelCtor as new () => unknown)()
-      : Object.freeze({ kind: "frames" as const });
     const envelope = typeof payload === "object" && payload !== null ? payload : {};
     const schemaVersion = Object.getOwnPropertyDescriptor(envelope, "schemaVersion")?.value;
     const inner = Object.getOwnPropertyDescriptor(envelope, "payload")?.value;
+    const provided = Object.getOwnPropertyDescriptor(envelope, "frames")?.value;
+    const ipc = typeof channelCtor === "function"
+      ? new (channelCtor as new () => { onmessage: ((message: unknown) => void) | null })()
+      : isChannelLike(provided)
+        ? provided
+        : Object.freeze({ kind: "frames" as const });
+    if (typeof channelCtor === "function" && isChannelLike(provided) && ipc !== provided) {
+      (ipc as { onmessage: ((message: unknown) => void) | null }).onmessage = (message: unknown) => {
+        provided.onmessage(message);
+      };
+    }
     return await (await tauriInvoke())(MODEL_NETWORK_EXECUTE_COMMAND, Object.freeze({
       schemaVersion: schemaVersion === 1 ? 1 : WIRE_SCHEMA_VERSION,
       payload: inner ?? payload,
-      frames,
+      frames: ipc,
     }));
   } catch {
     throw createRuntimeHostError("HOST_TRANSPORT_UNAVAILABLE");

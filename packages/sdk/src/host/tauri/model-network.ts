@@ -12,7 +12,7 @@ import type {
 
 export type ModelNetworkBridge = Readonly<{
   modelNetworkPrepare(input: unknown): Promise<unknown>;
-  modelNetworkExecute(input: unknown): Promise<unknown>;
+  modelNetworkExecute(input: unknown, frames?: unknown): Promise<unknown>;
   modelNetworkInspect(input: unknown): Promise<unknown>;
   modelNetworkCancel(input: unknown): Promise<unknown>;
 }>;
@@ -467,6 +467,189 @@ function compileExecute(input: unknown): unknown {
   });
 }
 
+function ownData(input: object, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(input, key);
+  if (!descriptor || !("value" in descriptor) || descriptor.enumerable !== true) return undefined;
+  return descriptor.value;
+}
+
+function isEndMessage(input: unknown): boolean {
+  if (typeof input !== "object" || input === null) return false;
+  return ownData(input, "end") === true;
+}
+
+function copyHeader(input: unknown): Readonly<{ name: string; value: string }> | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  const name = ownData(input, "name");
+  const value = ownData(input, "value");
+  if (typeof name !== "string" || typeof value !== "string") return undefined;
+  return Object.freeze({ name, value });
+}
+
+function copyBodyBytes(input: unknown): Uint8Array | undefined {
+  if (input instanceof Uint8Array) {
+    if (input.byteLength < 1 || input.byteLength > 65536) return undefined;
+    return input;
+  }
+  if (!Array.isArray(input) || input.length < 1 || input.length > 65536) return undefined;
+  const bytes = new Uint8Array(input.length);
+  for (let index = 0; index < input.length; index += 1) {
+    const item = input[index];
+    if (typeof item !== "number" || !Number.isInteger(item) || item < 0 || item > 255) {
+      return undefined;
+    }
+    bytes[index] = item;
+  }
+  return bytes;
+}
+
+function decodeWireFrame(sequence: number, frame: unknown): unknown {
+  if (typeof frame !== "object" || frame === null) return undefined;
+  const kind = ownData(frame, "kind");
+  if (kind === "response_start") {
+    const status = ownData(frame, "status");
+    const headers = ownData(frame, "publicHeaders");
+    if (typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 599) {
+      return undefined;
+    }
+    if (!Array.isArray(headers)) return undefined;
+    const publicHeaders = [];
+    for (const header of headers) {
+      const copied = copyHeader(header);
+      if (!copied) return undefined;
+      publicHeaders.push(copied);
+    }
+    return Object.freeze({
+      sequence,
+      kind: "response_start" as const,
+      status,
+      publicHeaders: Object.freeze(publicHeaders),
+    });
+  }
+  if (kind === "body") {
+    const bytes = copyBodyBytes(ownData(frame, "bytes"));
+    if (!bytes) return undefined;
+    return Object.freeze({
+      sequence,
+      kind: "body" as const,
+      bytes,
+    });
+  }
+  if (kind === "response_end") {
+    return Object.freeze({
+      sequence,
+      kind: "response_end" as const,
+    });
+  }
+  return undefined;
+}
+
+function decodeChannelValue(input: unknown): Readonly<{ sequence: number; wire: unknown }> | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  const status = ownData(input, "status");
+  const nested = status === "ok" ? ownData(input, "value") : input;
+  if (typeof nested !== "object" || nested === null) return undefined;
+  const sequence = ownData(nested, "sequence");
+  const frame = ownData(nested, "frame");
+  if (typeof sequence !== "number" || !Number.isInteger(sequence) || sequence < 0) return undefined;
+  const wire = decodeWireFrame(sequence, frame);
+  if (wire === undefined) return undefined;
+  return Object.freeze({ sequence, wire });
+}
+
+function bindChannel(): Readonly<{
+  channel: { onmessage(message: unknown): void };
+  frames: AsyncIterable<unknown>;
+}> {
+  const buffer: unknown[] = [];
+  const waiters: Array<{
+    resolve: (result: IteratorResult<unknown>) => void;
+    reject: (error: unknown) => void;
+  }> = [];
+  let nextSequence = 0;
+  let closed = false;
+  let failed: unknown;
+
+  function settle(result: IteratorResult<unknown>): void {
+    const waiter = waiters.shift();
+    if (waiter) {
+      waiter.resolve(result);
+      return;
+    }
+    if (!result.done) buffer.push(result.value);
+  }
+
+  function fail(): void {
+    failed = Object.freeze({ code: "MODEL_NETWORK_UNAVAILABLE" as const });
+    closed = true;
+    while (waiters.length > 0) {
+      const waiter = waiters.shift();
+      if (waiter) waiter.reject(failed);
+    }
+  }
+
+  const channel = {
+    onmessage(message: unknown): void {
+      if (closed) return;
+      if (isEndMessage(message)) {
+        closed = true;
+        settle(Object.freeze({ done: true, value: undefined }));
+        return;
+      }
+      const decoded = decodeChannelValue(message);
+      if (!decoded || decoded.sequence !== nextSequence) {
+        fail();
+        return;
+      }
+      nextSequence += 1;
+      settle(Object.freeze({ done: false, value: decoded.wire }));
+    },
+  };
+
+  const frames = {
+    [Symbol.asyncIterator](): AsyncIterator<unknown> {
+      return {
+        next(): Promise<IteratorResult<unknown>> {
+          if (buffer.length > 0) {
+            return Promise.resolve(Object.freeze({ done: false, value: buffer.shift() }));
+          }
+          if (failed !== undefined) {
+            return Promise.reject(failed);
+          }
+          if (closed) {
+            return Promise.resolve(Object.freeze({ done: true, value: undefined }));
+          }
+          return new Promise((resolve, reject) => {
+            waiters.push({ resolve, reject });
+          });
+        },
+      };
+    },
+  };
+
+  return Object.freeze({ channel, frames });
+}
+
+function attachFrames(
+  opened: ModelNetworkOpenResultV1,
+  frames: AsyncIterable<unknown>,
+): ModelNetworkOpenResultV1 {
+  if (opened.status !== "dispatched") return opened;
+  if (opened.dispatchReceiptRef !== undefined) {
+    return Object.freeze({
+      schemaVersion: 1 as const,
+      status: "dispatched" as const,
+      dispatchReceiptRef: opened.dispatchReceiptRef,
+      frames,
+    });
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    status: "dispatched" as const,
+    frames,
+  });
+}
+
 function copyOpenResult(input: unknown): ModelNetworkOpenResultV1 | undefined {
   const dispatched = readExact(input, ["schemaVersion", "status", "dispatchReceiptRef"]);
   if (dispatched && dispatched[0] === 1 && dispatched[1] === "dispatched") {
@@ -545,14 +728,15 @@ export function createTauriModelNetworkHostPort(input: unknown): ModelNetworkHos
     async execute(rawInput: unknown): Promise<ModelNetworkOpenResultV1> {
       const compiled = compileExecute(rawInput);
       if (!compiled) throw createNetworkError("MODEL_INPUT_INVALID", "execute");
+      const bound = bindChannel();
       try {
         const bridge = dependencies.getBridge();
-        const raw = await bridge.modelNetworkExecute(compiled);
+        const raw = await bridge.modelNetworkExecute(compiled, bound.channel);
         const opened = copyOpenResult(raw);
-        if (opened) return opened;
+        if (opened) return opened.status === "dispatched" ? attachFrames(opened, bound.frames) : opened;
         const decoded = await decodeModelNetworkTransport(Promise.resolve(raw), "execute");
         const nested = copyOpenResult(decoded);
-        if (nested) return nested;
+        if (nested) return nested.status === "dispatched" ? attachFrames(nested, bound.frames) : nested;
         throw createNetworkError("MODEL_NETWORK_UNAVAILABLE", "execute");
       } catch (error) {
         return project(error, "execute");

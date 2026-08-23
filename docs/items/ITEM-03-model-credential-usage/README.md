@@ -208,7 +208,7 @@
 
 `WO-ITEM-03-012` live send 已 `ready / done`：same-command execute 十九键；八键 invoke=0。`assert_active` 在 DNS 前。planted Public → `dispatched` + fake write header names；empty/loopback/missing touch → `known_not_dispatched`、0 write。Channel `frames` 挂在 `model_network_execute_v1`。fixture `FX-ITEM-03-053`。`osAdapter="none"`。012-H 脚本化 execute 仍不可达。拓扑 live send 当时 **44/14**；当前 accepted **49/16**。
 
-`WO-ITEM-03-012` leftover remaining unique 现为 `ready / ready`：JS factory 把 Channel 译成 `AsyncIterable<ProviderWireFrame>`。fixture `FX-ITEM-03-058` / `CTR-ITEM-03-066`。禁止 `012-Z`。不得占用 `FX-ITEM-03-022` / `035`～`057`。05-008 copyOpen leftover-pin 忽略 extra `frames`。不得把 12-005 / 03-010 / 03-019 整页标 ready。
+`WO-ITEM-03-012` leftover remaining unique 现为 `ready / done`：JS factory 把 Channel 译成 `AsyncIterable`；dispatched yield=3；known_not_dispatched 无 frames；gap 停 iterate。focused 20/20，FX-053/037/008 回归，isolated tsc 0，`ARCHITECTURE_VALID`。fixture `FX-ITEM-03-058` / `CTR-ITEM-03-066`。禁止 `012-Z`。05-008 copyOpen leftover-pin 忽略 extra `frames`。不得把 12-005 / 03-010 / 03-019 整页标 ready。
 
 `WO-ITEM-03-013` 已完成P0 immutable usage/cost逐任务审计并写出token与cost分离的closed receipt、frozen pricing与bigint half-up算法、append-once repository/codec、deterministic ref/preimage、terminal binding顺序、crash/response-loss矩阵、FX-008与focused命令，但仍为 `incomplete / blocked`：当前Plan把terminal后append与ITEM-04 terminal原子usage refs写成循环，WO04-004未冻结revision/terminal source，WO06-003只读Admin query不是usage append owner，CTR-005缺time/digest/pricing/codec，WO008无frozen price，ITEM11 estimated observation和one-Attempt ledger也未形成accepted source fixed point。不得把Usage注册成Admin资源、Application direct Store、读取current Model价格、以float/0表示unknown、terminal后回写Attempt或让未绑定receipt进入Budget/query。
 

@@ -90,6 +90,14 @@ leftover `tools.dispatch` 已交付。本轮再核 observation persist / Host mo
 - wrapping duck-type complete 当 Host model execute **过薄**。03-010 / 03-012 整页仍开。
 - **不能冻本页再开 leftover ready。** 禁止 `008-A`。不得占用 `FX-ITEM-08-002`。不得把 12-005 / 03-010 整页标 ready。
 
+### 2026-08-23 leftover 核对（03-012 leftover Channel 译帧之后；不冻）
+
+03-012 leftover JS Channel 译帧已关。03-010 leftover adapter.finalize 已关。本轮再核 observation persist：
+
+- wrapping wait-input 当 observation persist **过薄**。ITEM-04 journal 仍开。
+- wrapping duck-type complete 当 Host Channel 译帧 **过薄**。03-012 leftover 已做。
+- **KEEP_BLOCKED。** 禁止 `008-A`。不得占用 `FX-ITEM-08-002`。
+
 ## leftover（008 已关闭 unique：scripted single-turn driver）
 
 **本轮明确不另冻：**

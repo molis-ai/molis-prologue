@@ -22,6 +22,7 @@ export type ModelNetworkOpenResultV1 = Readonly<{
   readonly schemaVersion: 1;
   readonly status: "known_not_dispatched" | "dispatched" | "unknown";
   readonly dispatchReceiptRef?: ExactRef<"model-network-dispatch">;
+  readonly frames?: AsyncIterable<unknown>;
 }>;
 
 export interface ModelNetworkHostPort {

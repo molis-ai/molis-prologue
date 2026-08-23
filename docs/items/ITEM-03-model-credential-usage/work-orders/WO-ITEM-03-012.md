@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action / Contract | `ITEM-03` / `ACT-ITEM-03-012` / `CTR-ITEM-03-061` |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover JS Channel 译帧：dispatched yield=3；known_not_dispatched 无 frames；gap 停 iterate 仍 dispatched；extra origin invoke=0；Function leftover-pin 不 iterate；focused 20/20；FX-053/037/008 回归；isolated tsc 0；ARCHITECTURE_VALID；无 `012-Z`；49/16 不变 |
 | 优先级 / Milestone | `P0` / `M2` |
 | 覆盖 | same-command `execute`：`assert_active` → DNS → 012-W → TLS/HTTP write → Channel frames。**不覆盖** 012-H 脚本化 Port、12-005 OS、04-011 Attempt 表、第五 command |
 | 已完成前置 | 012-A～F/H～Y `done`；02-018/022/023/024/025/030；13-004 file-write `ready/done`；10-002 `done/accepted` |
@@ -95,6 +96,15 @@ node scripts/check-architecture.mjs --verify-only
 ```
 
 DoD：dispatched yield≥1；known_not_dispatched 无 frames；Function leftover-pin 不 iterate；无 `012-Z`；49/16 不变。本 WO 不 push origin。
+
+### 2026-08-23 leftover 核对（JS Channel 译帧产品之后；不冻）
+
+leftover JS Channel → AsyncIterable 已交付。本轮再核 012-H / TLS / public：
+
+- wrapping 012-H 脚本化 `execute` 当 Host 十九键三态 **过薄**。Tauri factory 已消费三态+frames。012-H 仍 `MODEL_INPUT_INVALID`。
+- wrapping Channel 译帧当 typed `T` / usage / public **过薄**。ACT-011/013/019 仍开。
+- wrapping Channel 当 observation persist **过薄**。ITEM-04 journal 仍开。
+- **不能冻本页再开 leftover ready。** 禁止 `012-Z`。不得第五 command。不得把 12-005 / 03-010 / 03-019 整页标 ready。
 
 | Blocker | 当前缺口 | 唯一 owner | 最小修订与解锁条件 |
 |---|---|---|---|

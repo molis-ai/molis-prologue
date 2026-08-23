@@ -199,6 +199,15 @@ leftover `adapter.finalize` 已交付。本轮再核 typed T / usage / public / 
 - wrapping 012-H 脚本化 execute 当 Host Channel **过薄**。JS Channel 译帧归 03-012 leftover remaining unique。
 - **不能冻本页再开 leftover ready。** 禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。不得把 03-011 / 03-012 / 03-019 整页标 ready。
 
+### 2026-08-23 leftover 核对（03-012 leftover Channel 译帧之后；不冻）
+
+03-012 leftover JS Channel 译帧已关。本轮再核 typed T / usage / public：
+
+- wrapping finalize + Channel frames 当 typed `T` **过薄**。ITEM-05 validator 仍开。
+- wrapping 013-E persist 当 usage **过薄**。
+- wrapping public barrel **过薄**。ACT-019 仍开。
+- **KEEP_BLOCKED。** 禁止 `010-H` / `010-L`。不得占用 `FX-ITEM-03-022`。
+
 ### 0.1 已关闭（本页不再当作开工缺口）
 
 | ID | 原 gap | 裁决 | 本页消费的 accepted 事实 |

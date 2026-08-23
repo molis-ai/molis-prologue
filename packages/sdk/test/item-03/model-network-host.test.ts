@@ -197,7 +197,8 @@ describe("WO-ITEM-03-012 live send host oracle", () => {
         async modelNetworkCancel() { return {}; },
       }),
     }));
-    await expect(port.execute(NINETEEN_KEY)).resolves.toEqual({
+    const opened = await port.execute(NINETEEN_KEY);
+    expect(opened).toMatchObject({
       schemaVersion: 1,
       status: "dispatched",
       dispatchReceiptRef: {
@@ -206,5 +207,6 @@ describe("WO-ITEM-03-012 live send host oracle", () => {
         revision: 1,
       },
     });
+    expect(Object.prototype.hasOwnProperty.call(opened, "frames")).toBe(true);
   });
 });

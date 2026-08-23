@@ -6,6 +6,7 @@ import {
   createTauriModelNetworkHostPort,
   decodeModelNetworkTransport,
 } from "../../src/host/tauri/model-network.js";
+import { createProductFunctionRun } from "../../src/function/application/run-function.js";
 
 type Expected = Readonly<{
   status: "ok" | "error";
@@ -362,5 +363,300 @@ describe("WO-ITEM-03-012-S model network Port", () => {
       retry: "after_capability_change",
       recovery: "upgrade_host",
     });
+  });
+});
+
+const FRAMES = JSON.parse(
+  readFileSync(
+    new URL("../fixtures/item-03/model-network-frames.v1.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  schemaVersion: 1;
+  fixtureId: "FX-ITEM-03-058";
+  contractVersion: 1;
+  cases: readonly { id: string }[];
+};
+const BRIDGE_SOURCE = readFileSync(
+  new URL("../../src/host/tauri/bridge.ts", import.meta.url),
+  "utf8",
+);
+const FUNCTION_SOURCE = readFileSync(
+  new URL("../../src/function/application/run-function.ts", import.meta.url),
+  "utf8",
+);
+const NINETEEN_KEY = Object.freeze({
+  schemaVersion: 1,
+  attemptRef: Object.freeze({ kind: "attempt", id: "att-1", revision: 1 }),
+  ref: Object.freeze({
+    kind: "model-network-preparation",
+    id: "mnprep:issued",
+    revision: 1,
+  }),
+  networkRequestDigest: REQUEST,
+  guardDigest: GUARD,
+  receiptDigest: RECEIPT,
+  dispatchFingerprint: REQUEST,
+  useTokenRef: "tok:legal-1",
+  credentialRef: Object.freeze({ kind: "credential", id: "cred:1", revision: 1 }),
+  sandboxLeaseRef: Object.freeze({ kind: "sandbox-lease", id: "lease:1", revision: 1 }),
+  policyReceiptRef: Object.freeze({ kind: "policy-receipt", id: "pr:1", revision: 1 }),
+  effectRef: Object.freeze({ kind: "effect", id: "effect-1", revision: 1 }),
+  dispatchFenceRef: Object.freeze({ kind: "dispatch-fence", id: "fence:1", revision: 1 }),
+  targetFingerprint: REQUEST,
+  connectTimeoutMs: 1000,
+  idleTimeoutMs: 1000,
+  totalTimeoutMs: 5000,
+  requestBodyDigest: "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+  body: "eA==",
+});
+
+const DISPATCH_RECEIPT = Object.freeze({
+  kind: "model-network-dispatch" as const,
+  id: "mndisp:att-1",
+  revision: 1,
+});
+
+function channelValue(sequence: number, frame: object): object {
+  return Object.freeze({
+    schemaVersion: 1,
+    status: "ok",
+    value: Object.freeze({
+      schemaVersion: 1,
+      dispatchReceiptRef: DISPATCH_RECEIPT,
+      sequence,
+      frame: Object.freeze(frame),
+    }),
+  });
+}
+
+function fireChannel(
+  channel: unknown,
+  messages: readonly unknown[],
+): void {
+  if (typeof channel !== "object" || channel === null) return;
+  const onmessage = Reflect.get(channel, "onmessage");
+  if (typeof onmessage !== "function") return;
+  for (const message of messages) {
+    onmessage.call(channel, message);
+  }
+}
+
+async function collectFrames(frames: unknown): Promise<unknown[]> {
+  if (typeof frames !== "object" || frames === null) return [];
+  const received: unknown[] = [];
+  try {
+    for await (const frame of frames as AsyncIterable<unknown>) {
+      received.push(frame);
+    }
+  } catch {
+    return received;
+  }
+  return received;
+}
+
+describe("FX-ITEM-03-058 JS Channel frames leftover", () => {
+  it("fixture header and closed case order", () => {
+    expect(Object.keys(FRAMES)).toEqual(["schemaVersion", "fixtureId", "contractVersion", "cases"]);
+    expect(FRAMES.schemaVersion).toBe(1);
+    expect(FRAMES.fixtureId).toBe("FX-ITEM-03-058");
+    expect(FRAMES.contractVersion).toBe(1);
+    expect(FRAMES.cases.map((row) => row.id)).toEqual([
+      "dispatched-frames",
+      "known-not-dispatched-no-frames",
+      "gap-stops",
+      "extra-payload-key",
+      "function-ignores-frames",
+    ]);
+    expect(SOURCE).toContain("onmessage");
+    expect(SOURCE).toContain("bindChannel");
+    expect(SOURCE).not.toContain("012-Z");
+    expect(SOURCE).not.toContain("sandbox-exec");
+    expect(SOURCE).not.toMatch(/\bfetch\s*\(/);
+    expect(BRIDGE_SOURCE).toContain("onmessage");
+    expect(BRIDGE_SOURCE).toContain("Channel");
+    expect(FUNCTION_SOURCE).toContain('key !== "frames"');
+    expect(FUNCTION_SOURCE).not.toContain("Symbol.asyncIterator");
+    const methodBlock = BRIDGE_SOURCE.slice(
+      BRIDGE_SOURCE.indexOf("const BRIDGE_METHOD_NAMES"),
+      BRIDGE_SOURCE.indexOf("] as const"),
+    );
+    expect(methodBlock.split(",").filter((part) => part.includes("\"")).length).toBe(49);
+  });
+
+  it("dispatched-frames yields start body end", async () => {
+    const calls: unknown[] = [];
+    const port = createTauriModelNetworkHostPort(Object.freeze({
+      getBridge: () => Object.freeze({
+        async modelNetworkPrepare() { return SNAPSHOT; },
+        async modelNetworkExecute(input: unknown, channel?: unknown) {
+          calls.push(input);
+          fireChannel(channel, [
+            channelValue(0, {
+              kind: "response_start",
+              status: 200,
+              publicHeaders: [{ name: "content-type", value: "application/json" }],
+            }),
+            channelValue(1, { kind: "body", bytes: [123] }),
+            channelValue(2, { kind: "response_end" }),
+            Object.freeze({ end: true }),
+          ]);
+          return Object.freeze({
+            schemaVersion: 1,
+            status: "dispatched",
+            dispatchReceiptRef: DISPATCH_RECEIPT,
+          });
+        },
+        async modelNetworkInspect() { return SNAPSHOT; },
+        async modelNetworkCancel() { return SNAPSHOT; },
+      }),
+    }));
+    const opened = await port.execute(NINETEEN_KEY);
+    expect(opened.status).toBe("dispatched");
+    expect(Object.prototype.hasOwnProperty.call(opened, "frames")).toBe(true);
+    const received = await collectFrames(opened.frames);
+    expect(received).toHaveLength(3);
+    expect(received[0]).toMatchObject({ sequence: 0, kind: "response_start", status: 200 });
+    expect(received[1]).toMatchObject({ sequence: 1, kind: "body" });
+    expect(received[2]).toMatchObject({ sequence: 2, kind: "response_end" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual(NINETEEN_KEY);
+    expect(JSON.stringify(opened)).not.toContain("authorization");
+  });
+
+  it("known-not-dispatched-no-frames omits frames", async () => {
+    const calls: unknown[] = [];
+    const port = createTauriModelNetworkHostPort(Object.freeze({
+      getBridge: () => Object.freeze({
+        async modelNetworkPrepare() { return SNAPSHOT; },
+        async modelNetworkExecute(input: unknown) {
+          calls.push(input);
+          return Object.freeze({
+            schemaVersion: 1,
+            status: "known_not_dispatched",
+          });
+        },
+        async modelNetworkInspect() { return SNAPSHOT; },
+        async modelNetworkCancel() { return SNAPSHOT; },
+      }),
+    }));
+    const opened = await port.execute(NINETEEN_KEY);
+    expect(opened).toEqual({
+      schemaVersion: 1,
+      status: "known_not_dispatched",
+    });
+    expect(Object.prototype.hasOwnProperty.call(opened, "frames")).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("gap-stops after the first frame and keeps dispatched", async () => {
+    const port = createTauriModelNetworkHostPort(Object.freeze({
+      getBridge: () => Object.freeze({
+        async modelNetworkPrepare() { return SNAPSHOT; },
+        async modelNetworkExecute(_input: unknown, channel?: unknown) {
+          fireChannel(channel, [
+            channelValue(0, { kind: "response_end" }),
+            channelValue(2, { kind: "response_end" }),
+            Object.freeze({ end: true }),
+          ]);
+          return Object.freeze({
+            schemaVersion: 1,
+            status: "dispatched",
+            dispatchReceiptRef: DISPATCH_RECEIPT,
+          });
+        },
+        async modelNetworkInspect() { return SNAPSHOT; },
+        async modelNetworkCancel() { return SNAPSHOT; },
+      }),
+    }));
+    const opened = await port.execute(NINETEEN_KEY);
+    expect(opened.status).toBe("dispatched");
+    const received = await collectFrames(opened.frames);
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({ sequence: 0, kind: "response_end" });
+  });
+
+  it("extra-payload-key does not create a Channel", async () => {
+    const calls: unknown[] = [];
+    const port = createTauriModelNetworkHostPort(Object.freeze({
+      getBridge: () => Object.freeze({
+        async modelNetworkPrepare() { return SNAPSHOT; },
+        async modelNetworkExecute(input: unknown) {
+          calls.push(input);
+          return SNAPSHOT;
+        },
+        async modelNetworkInspect() { return SNAPSHOT; },
+        async modelNetworkCancel() { return SNAPSHOT; },
+      }),
+    }));
+    await expect(port.execute(Object.freeze({
+      ...NINETEEN_KEY,
+      [locatorField()]: true,
+    }))).rejects.toMatchObject({
+      code: "MODEL_INPUT_INVALID",
+      operation: "execute",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("function leftover-pin ignores extra frames without iterating", async () => {
+    let iterated = 0;
+    const frames = {
+      async *[Symbol.asyncIterator]() {
+        iterated += 1;
+        yield Object.freeze({ sequence: 0, kind: "response_end" as const });
+      },
+    };
+    const operationRef = Object.freeze({ kind: "operation" as const, id: "op:fn", revision: 1 });
+    const attemptRef = Object.freeze({ kind: "attempt" as const, id: "att-1", revision: 1 });
+    const runner = createProductFunctionRun(Object.freeze({
+      operation: Object.freeze({
+        async inspectProductFunctionPreparation() {
+          return Object.freeze({
+            run: Object.freeze({
+              profile: Object.freeze({
+                schemaVersion: 1,
+                routeKey: "openai.chat-completions.v1",
+                method: "POST",
+                authScheme: "bearer",
+                headerName: "content-type",
+                headerValue: "application/json",
+                profileRef: Object.freeze({
+                  kind: "model-network-route-profile",
+                  id: "mnrp:openai.chat-completions.v1",
+                  revision: 1,
+                }),
+                providerEffect: 0,
+              }),
+              executeIntent: Object.freeze({
+                phase: "execute",
+                operationRef,
+                attemptRef,
+                connectTimeoutMs: 1000,
+                idleTimeoutMs: 1000,
+                totalTimeoutMs: 5000,
+              }),
+            }),
+          });
+        },
+      }),
+      modelNetwork: Object.freeze({
+        async execute() {
+          return Object.freeze({
+            schemaVersion: 1 as const,
+            status: "dispatched" as const,
+            dispatchReceiptRef: DISPATCH_RECEIPT,
+            frames,
+          });
+        },
+      }),
+    }));
+    await runner.run(Object.freeze({
+      schemaVersion: 1,
+      operationRef,
+      execute: NINETEEN_KEY,
+    }));
+    expect(iterated).toBe(0);
+    expect(FUNCTION_SOURCE).toContain('key !== "frames"');
   });
 });

@@ -171,7 +171,7 @@ function copyOpen(input: unknown): Readonly<{
   const schemaVersion = ownValue(input, "schemaVersion");
   const status = ownValue(input, "status");
   if (schemaVersion !== 1 || !isProductFunctionRunOpenStatusV1(status)) return undefined;
-  const keys = Reflect.ownKeys(input);
+  const keys = Reflect.ownKeys(input).filter((key) => key !== "frames");
   if (keys.length === 2) {
     return Object.freeze({ schemaVersion: 1 as const, status });
   }

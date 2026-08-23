@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "FX-ITEM-03-058",
+  "contractVersion": 1,
+  "cases": [
+    {
+      "id": "dispatched-frames",
+      "operation": "execute",
+      "input": { "kind": "dispatched" },
+      "expected": {
+        "status": "dispatched",
+        "yieldCount": 3,
+        "invoke": 1
+      }
+    },
+    {
+      "id": "known-not-dispatched-no-frames",
+      "operation": "execute",
+      "input": { "kind": "known_not_dispatched" },
+      "expected": {
+        "status": "known_not_dispatched",
+        "yieldCount": 0,
+        "invoke": 1
+      }
+    },
+    {
+      "id": "gap-stops",
+      "operation": "execute",
+      "input": { "kind": "gap" },
+      "expected": {
+        "status": "dispatched",
+        "yieldCount": 1,
+        "invoke": 1
+      }
+    },
+    {
+      "id": "extra-payload-key",
+      "operation": "execute",
+      "input": { "kind": "extra-origin" },
+      "expected": {
+        "code": "MODEL_INPUT_INVALID",
+        "yieldCount": 0,
+        "invoke": 0
+      }
+    },
+    {
+      "id": "function-ignores-frames",
+      "operation": "function",
+      "input": { "kind": "function" },
+      "expected": {
+        "status": "dispatched",
+        "yieldCount": 0,
+        "invoke": 1
+      }
+    }
+  ]
+}
