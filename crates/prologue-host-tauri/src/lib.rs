@@ -36,6 +36,7 @@ mod policy_receipt;
 mod root_guard;
 mod route_profile;
 mod sandbox;
+mod secret_scan;
 mod secure_content;
 #[allow(dead_code)]
 mod staged_patch;
@@ -82,6 +83,7 @@ use self::{
     patch_proposal::PatchProposalState,
     policy_receipt::PolicyReceiptState,
     sandbox::SandboxLeaseState,
+    secret_scan::SecretScanDecisionState,
     secure_content::{
         KeychainVault, aad_digest, owner_digest, provision_fingerprint, provision_material,
         secure_reference, write_material,
@@ -99,6 +101,7 @@ pub(crate) struct HostState {
     pub(crate) authorization_grants: AuthorizationGrantState,
     pub(crate) sandbox: SandboxLeaseState,
     pub(crate) checkpoints: CheckpointSnapshotState,
+    pub(crate) secret_scans: SecretScanDecisionState,
     pub(crate) proposals: PatchProposalState,
     pub(crate) model_network: ModelNetworkState,
     pub(crate) files: files::FileReadState,
@@ -120,6 +123,7 @@ impl HostState {
             authorization_grants: AuthorizationGrantState::new(),
             sandbox: SandboxLeaseState::new(),
             checkpoints: CheckpointSnapshotState::new(),
+            secret_scans: SecretScanDecisionState::new(),
             proposals: PatchProposalState::new(),
             model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
@@ -140,6 +144,7 @@ impl HostState {
             authorization_grants: AuthorizationGrantState::new(),
             sandbox: SandboxLeaseState::new(),
             checkpoints: CheckpointSnapshotState::new(),
+            secret_scans: SecretScanDecisionState::new(),
             proposals: PatchProposalState::new(),
             model_network: ModelNetworkState::new(),
             files: files::FileReadState::new(),
@@ -349,6 +354,18 @@ pub(crate) fn test_restart_checkpoints<R: tauri::Runtime>(app: &tauri::AppHandle
 
 #[cfg(test)]
 #[allow(dead_code)]
+pub(crate) fn test_secret_scan_row_count<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> usize {
+    app.state::<HostState>().secret_scans.row_count()
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn test_restart_secret_scans<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    app.state::<HostState>().secret_scans.restart();
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn test_lookup_checkpoint_ready<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     transport_id: &str,
@@ -483,6 +500,14 @@ fn handshake_v1<R: tauri::Runtime>(
         state.checkpoints.bind_transport(
             webview.label(),
             checkpoint::CheckpointAuthority {
+                owner_digest: attested_owner.clone(),
+                runtime_instance: runtime_instance_id.to_owned(),
+                host_instance_epoch: host_epoch.clone(),
+            },
+        );
+        state.secret_scans.bind_transport(
+            webview.label(),
+            secret_scan::SecretScanAuthority {
                 owner_digest: attested_owner.clone(),
                 runtime_instance: runtime_instance_id.to_owned(),
                 host_instance_epoch: host_epoch.clone(),

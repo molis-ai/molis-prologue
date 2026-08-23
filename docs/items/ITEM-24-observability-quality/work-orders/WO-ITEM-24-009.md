@@ -6,7 +6,8 @@
 |---|---|
 | Item / Action | `ITEM-24` / `ACT-ITEM-24-009` leftover Host-known table |
 | 设计状态 | `ready` |
-| 执行状态 | `ready` |
+| 执行状态 | `done` |
+| 验收结论 | leftover Host-known `lookup_allow`：allow Ok；missing/block/expired=`SECRET_SCAN_REQUIRED`；focused 4/4；file-write 9/9；ARCHITECTURE_VALID；无 command；无 `009-C`；未改 `file_write.rs` / 49/16 |
 | 优先级 / Milestone | `P0` / `M8` |
 | Contract / Behavior | CTR-ITEM-24-017；BEH-ITEM-24-015 |
 | 前置 | 009-A / 009-B / 002-C `done`；13-004 consume stub `done`；16-001 leftover checkpoint 表姿势 `done` |
@@ -101,7 +102,7 @@ lookup 体（`decision=allow`、未过期、fingerprint 对 HOLD）要 **Host-kn
 | `BLOCK-24-009-04` ITEM-13 写闸消费 stub | commit 键保留 `secretScanDecisionRef`；生产者不核实则 write=0 | ITEM-13 / [`WO-ITEM-13-004`](../../ITEM-13-authorized-root-command/work-orders/WO-ITEM-13-004.md) | **consume stub closed。** 13-004 `ready/done`：`lookup_secret_scan_allow` 无表 → `SECRET_SCAN_REQUIRED`；writeCount=0；44/14。004-B 仍不读 receipt 体。**lookup 体仍开，绑 07。** 本页不得调 classify 当写闸，不得把 13-004 页首改回 |
 | `BLOCK-24-009-05` ResultResource pending | CTR-013 要 `pendingContentRef`；scanner 只读已授权 pending bytes，禁止任意文件系统 | ITEM-04 / 后继 ResultResource | **open。** 009-B / 002-C 明确禁止 ResultResource / `/session/`。本页不得发明第四资源权威 |
 | `BLOCK-24-009-06` warn / one-shot override | `warn` + same-hash `overrideApprovalRef`；Grant mint 仍开 | ITEM-10 / WO-ITEM-10-003 | **open。** 009-A/B 不产出 `warn`。不得把 block 改写成可 override。不得把 10-003 标 ready |
-| `BLOCK-24-009-07` Host-known durable receipt | Memory receipt ≠ Host 安全证据；lookup 体需要 Host-known 表 + 生产 plant | ITEM-24 leftover 表 / ITEM-02 plant | **表半边本 leftover 领取。** 生产 plant command 仍诚实 out of scope。008 已声明 Host journal 后置。不得发明 Host command，不得把 009-B / 002-C 成功称为 Host 写闸 |
+| `BLOCK-24-009-07` Host-known durable receipt | Memory receipt ≠ Host 安全证据；lookup 体需要 Host-known 表 + 生产 plant | ITEM-24 leftover 表 / ITEM-02 plant | **表半边 closed（本 leftover）。** 生产 plant command 仍诚实 out of scope。008 已声明 Host journal 后置。不得发明 Host command，不得把 009-B / 002-C 成功称为 Host 写闸 |
 
 12-005 lease 接线、16-001 `HostState.checkpoints` 缝、13-005 queue、ITEM-02 file-write 拓扑 **不是**本页 ready blocker。13-004 已 fail-closed 消费那些外国键；本页不得猜它们的后继表形，也不得把它们标 ready。
 
