@@ -1524,6 +1524,7 @@ Owner 由 Runtime 注入。Consumers 不能持有 repository/writer，只能获�
 | CTR-ITEM-04-106 | type-only RecoveryStatusP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `inspect`；`RecoveryStatusApi` assignable；resume / retry / reconcile / cleanup / GC / leftover-pin `markDispatched` exact-absent | 无 runtime error | focused `FX-ITEM-04-116`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-107 | type-only EventP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `subscribe`；`CanonicalEventSubscriber` assignable；leftover-pin `append` / page `read` / `markDispatched` exact-absent | 无 runtime error | focused `FX-ITEM-04-117`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping leftover-pin `append` / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-108 | type-only SessionDirectoryP0ApiV1（014-A leftover） | source-internal 五 type / 零 value；methods exact `getDirectoryEntry`；`SessionDirectoryOwnerBoundGetApiV1` assignable；list / purge / HMAC / leftover-pin `markDispatched` exact-absent | 无 runtime error | focused `FX-ITEM-04-118`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping list HMAC / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
+| CTR-ITEM-04-109 | type-only SessionP0PartialV1（014-A leftover） | source-internal 四 type / 零 value；keys exact `sessions` / `operations` / `resultResources`；三 014-A leftover producer assignable；events / recovery / directory / five-key / `runtime.sessions` value exact-absent | 无 runtime error | focused `FX-ITEM-04-119`；后继 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 | `1`；加 factory / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / wrapping five-key / 占用 `FX-ITEM-04-021` / 标 014-A 整页 ready 为 breaking |
 | CTR-ITEM-04-070 | Session purge-preview digest（012-C） | 14 键闭集 → `{ schemaVersion:1, impactDigest }` | `SESSION_INVALID` | focused `FX-ITEM-04-080` | `1`；改 preimage / list/purge / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-071 | Session purge-preview TTL / stale（012-D） | `nowMs + 300000`；`now >= expires` → stale | `SESSION_INVALID`、`SESSION_PURGE_PREVIEW_STALE` | focused `FX-ITEM-04-081` | `1`；改 TTL / Date.now / 标 012-A ready 为 breaking |
 | CTR-ITEM-04-072 | Session directory operation 分桶 / 计数（012-E） | 六字面 → 三桶；`states` → 三计数 | `SESSION_INVALID` | focused `FX-ITEM-04-082` | `1`；改分桶 / clamp overflow / 标 012-A ready 为 breaking |
@@ -2360,6 +2361,16 @@ capability / controller / 16 point 表与 WO-ITEM-04-010 §5.1～5.5 同文。in
 - **稳定错误：** 本刀新增 settle 路径仅 `OPERATION_INVALID`（Clock/commit=`0`）。factory 非法 `usageReceipts` = `RUNTIME_OPTIONS_INVALID`。不得泄漏 `USAGE_UNAVAILABLE`。
 - **Mock / 消费方：** focused `FX-ITEM-04-112`。测试注入 fake get。不得当 013 store 已接到产品 / 004 或 011 整页 ready。
 - **版本：** `1`。再包一层 CAS / import `model/**` / 发明 FRAME / 标 004 或 011 整页 ready 为 breaking。
+
+### CTR-ITEM-04-109 type-only SessionP0PartialV1（014-A leftover）
+
+`WO-ITEM-04-014-A` leftover remaining unique 交付 source-internal type-only `SessionP0PartialV1`。producer 为已验收 014-A leftover `SessionP0ApiV1` / `OperationP0ApiV1` / `ResultResourceP0ApiV1`。不 wrapping leftover-pin handle 当 native Session ledger。不 wrapping 05-012 command。不 wrapping five-key / `runtime.sessions` value。不激活 ITEM-01 barrel。22-method / TestKit 诚实 out of scope。禁止 `014-C` / `04-011-A`。
+
+- **Surface：** `packages/sdk/src/session/public/session-p0-partial.ts`。无 package / API Report export。
+- **输入 / 输出：** compile-time consumer 看见四 named type；value export 空集；三键 closed unknown；三 producer assignable。
+- **稳定错误：** 无 runtime error。多余 Partial key / 缺 `sessions`/`operations`/`resultResources` 由 strict tsc 拒绝。
+- **Mock / 消费方：** focused `FX-ITEM-04-119`。不得当 native ledger / 05-012 command / ITEM-01 barrel / 014-A 整页 / TestKit 已通。不得占用 `FX-ITEM-04-021` / `113`～`118`。
+- **版本：** `1`。加 factory / WeakMap / wrapping native ledger / wrapping 05-012 command / wrapping ITEM-01 barrel / wrapping five-key / 标 014-A 整页 ready 为 breaking。
 
 ### CTR-ITEM-04-108 type-only SessionDirectoryP0ApiV1（014-A leftover）
 

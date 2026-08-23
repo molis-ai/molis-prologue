@@ -14,6 +14,8 @@ Behavior version：`1.0.0-rc.16`。
 
 `WO-ITEM-04-014-A` leftover type-only `SessionDirectoryP0ApiV1`（CTR-ITEM-04-108 / `FX-ITEM-04-118`）：source-internal 五 type / 零 value；methods exact `getDirectoryEntry`；`SessionDirectoryOwnerBoundGetApiV1` assignable；list / purge / HMAC / leftover-pin `markDispatched` exact-absent。不 wrapping AtomicStore 当 native ledger，不 wrapping 05-012 command，不激活 ITEM-01 barrel。014-A 整页仍 blocked。禁止 `014-C` / `04-011-A` / `012-K`。不得占用 `FX-ITEM-04-021` / `113`～`117`。
 
+`WO-ITEM-04-014-A` leftover type-only `SessionP0PartialV1`（CTR-ITEM-04-109 / `FX-ITEM-04-119`）：source-internal 四 type / 零 value；keys exact `sessions` / `operations` / `resultResources`；三 014-A leftover producer assignable；events / recovery / directory / five-key / `runtime.sessions` value exact-absent。不 wrapping AtomicStore 当 native ledger，不 wrapping 05-012 command，不激活 ITEM-01 barrel。014-A 整页仍 blocked。禁止 `014-C` / `04-011-A`。不得占用 `FX-ITEM-04-021` / `113`～`118`。
+
 `WO-ITEM-04-001-C` 已验收 Domain `persistence`：`ephemeral|encrypted`。未知字面为 `SESSION_INVALID`。key destroy / Host 仍归 001 / 011。不得把 011 整页标 ready。
 
 `WO-ITEM-04-001-D` 已验收 Domain `state`：`active|archived|purging|purged`。未知字面为 `SESSION_INVALID`。转移表 / purge 仍归 001。
@@ -219,6 +221,7 @@ Behavior version：`1.0.0-rc.16`。
 | BEH-ITEM-04-027 | Public RecoveryStatus P0 type-only persist-recover facade（014-A leftover） | compile-time consumer 只 type-import `recovery-status-p0-api.ts`；accepted RecoveryStatusApi 可赋给 `RecoveryStatusP0ApiV1`；resume / retry / reconcile 出现在 object literal | 五 named type、零 value、一方法 inspect；assignable；tsc 拒绝 `resume`/`retry`/`reconcile`；无 native ledger、无 05-012 command、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
 | BEH-ITEM-04-028 | Public Event P0 type-only Handle.events facade（014-A leftover） | compile-time consumer 只 type-import `event-p0-api.ts`；accepted CanonicalEventSubscriber 可赋给 `EventP0ApiV1`；leftover-pin `append` / page `read` 出现在 object literal | 五 named type、零 value、一方法 subscribe；assignable；tsc 拒绝 `append`/`read`；无 native ledger、无 05-012 command、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
 | BEH-ITEM-04-029 | Public Session directory P0 type-only get facade（014-A leftover） | compile-time consumer 只 type-import `session-directory-p0-api.ts`；accepted owner-bound get 可赋给 `SessionDirectoryP0ApiV1`；list / purge 出现在 object literal | 五 named type、零 value、一方法 getDirectoryEntry；assignable；tsc 拒绝 `list`/`purge`；无 native ledger、无 05-012 command、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
+| BEH-ITEM-04-030 | Public Session P0 type-only three-key persist partial（014-A leftover） | compile-time consumer 只 type-import `session-p0-partial.ts`；accepted Session/Operation/ResultResource P0 可赋给 Partial 对应 key；events / recovery / directory 出现在 object literal | 四 named type、零 value、三键 sessions/operations/resultResources；assignable；tsc 拒绝 `events`/`recovery`/`directory`；无 native ledger、无 05-012 command、无 ITEM-01 barrel、无 factory/WeakMap；014-A 整页仍 blocked |
 
 ## 实现期 failure 与 handoff 行为
 
