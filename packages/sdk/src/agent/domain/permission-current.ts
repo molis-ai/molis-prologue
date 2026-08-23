@@ -230,7 +230,14 @@ export function decodeRootPermissionCurrentBindingV1(
   const currentRef = decodePermissionSnapshotRefV1(snapshotValue(snapshot, "currentRef"));
   const relationRevision = snapshotValue(snapshot, "relationRevision");
   const lastCommand = decodeLastCommand(snapshotValue(snapshot, "lastCommand"));
-  if (!currentRef || !isRelationRevision(relationRevision) || !lastCommand) return undefined;
+  if (
+    !currentRef ||
+    !isRelationRevision(relationRevision) ||
+    !lastCommand ||
+    !refsEqual(currentRef, lastCommand.candidateRef)
+  ) {
+    return undefined;
+  }
   return Object.freeze({
     schemaVersion: 1 as const,
     currentRef,
@@ -388,9 +395,6 @@ function lastCommandMatch(
   const last = binding.lastCommand;
   if (last.idempotencyKey !== command.idempotencyKey) return "fresh";
   if (last.kind === command.kind && last.commandFingerprint === command.commandFingerprint) {
-    return "replay";
-  }
-  if (last.kind === command.kind && refsEqual(last.candidateRef, command.candidateRef)) {
     return "replay";
   }
   return "conflict";

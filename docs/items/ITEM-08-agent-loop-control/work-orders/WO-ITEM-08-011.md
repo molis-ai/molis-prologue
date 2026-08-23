@@ -7,6 +7,7 @@
 | Item / Action / Contract | `ITEM-08` / `ACT-ITEM-08-011` / `CTR-ITEM-08-009` + `CTR-ITEM-08-024` |
 | 设计状态 | `ready` |
 | 执行状态 | `done` |
+| 验收结论 | `ACCEPT`；final fresh review Blocker/P1/P2=`0/0/0`；五组相关回归 `85/85`；isolated strict TypeScript、architecture、scoped diff-check 通过 |
 | 优先级 / Milestone | `P0` / `M3` |
 | 覆盖 | `BEH-ITEM-08-017`～`022` 的 **root attach / replace / inspect**。不覆盖 loop、child/Skill current、ITEM-12 `issue`/`revalidate` |
 | 已完成前置 | `WO-ITEM-08-002` `done`。`WO-ITEM-08-011-CUR` `done/accepted`（`contextRef` kind=`agent-run`）。07-010-COMP leftover 钉 composition locator=`ExactRef<"agent-resolution-receipt">`。ITEM-12 只读 consume：`inspect` view `{contextRef,currentRef,relationRevision}`；`get({schemaVersion,ref})` 失败则本页 fail-closed |
@@ -102,7 +103,7 @@ continue/control **只**把 commit value 改为 `copyAgentRunStoreValueV1(row, a
 | `contextRef` | 只走 CUR；kind=`agent-run`。**不**漂移 |
 | `parent` | candidate identity leftover 钉 JSON `null`（root）。非 null → `PERMISSION_CURRENT_INVALID`。禁止 `"absent"` |
 
-`lastCommand` 闭集 `{kind:"attach"|"replace", idempotencyKey, commandFingerprint, compositionRef, candidateRef}`。inspect **不**返回它。
+`lastCommand` 闭集 `{kind:"attach"|"replace", idempotencyKey, commandFingerprint, compositionRef, candidateRef}`。attached binding 的 cross-field invariant 恒为 `currentRef === lastCommand.candidateRef`；shared Domain decode/transition 必须统一拒绝不一致行，attach existing-row replay 与 replace 都 fail-closed 为 `PERMISSION_CURRENT_INVALID`，不得由各 Application 入口各写一份校验。inspect **不**返回它。
 
 `copyAgentRunStoreValueV1`：row 有 `currentBinding` 则原样拷进下一 commit（continue/control 必用）；无则两键。
 
@@ -138,12 +139,13 @@ attach fingerprint 前缀 `prologue-agent-run-permission-current-attach-v1\0`；
 1. CUR 校验 `contextRef`。get row；缺行或缺 `currentBinding` → `PERMISSION_CURRENT_NOT_FOUND`。
 2. `contextRef` 三键必须等于 `run.ref`，否则 `PERMISSION_CURRENT_CONFLICT`（stale locator）。
 3. `run.state ∈ {prepared,running,waiting-input,paused}`；终态 / `reconciliation-required` → `PERMISSION_CURRENT_INVALID`。
-4. `expectedRunRevision===run.revision` 且 `expectedRelationRevision===currentBinding.relationRevision`，否则 `PERMISSION_CURRENT_CONFLICT`。
-5. 同 key 同 fingerprint → replay，写 0。同 key 异 fp → `IDEMPOTENCY_CONFLICT`。
-6. 新 `candidateRef` 三键等于旧 `currentRef` → `no_change`，写 0，不推进 revision。
-7. 再 `snapshots.get`；失败码同 attach。
-8. winner：`currentRef=new`，`relationRevision=observed+1`，**Run Domain 记录逐字段不变**（含 `run.revision`）。Atomic `expectedRevision=row.ref.revision`。loser 零写，`PERMISSION_CURRENT_CONFLICT`，禁止 silent rebase。
-9. 不调 12 publish/delete/list。旧 ref 只不再出现在 inspect。
+4. Application 先识别唯一 response-loss post-state：stored `lastCommand.kind="replace"`，其 `idempotencyKey`、`candidateRef`、`compositionRef` 与本次外部输入/authoritative Run exact 相等，且 `expectedRunRevision===run.revision`、`expectedRelationRevision+1===currentBinding.relationRevision`。只有这组 external binding exact 时，Application 才把 stored original `lastCommand.commandFingerprint` 交给 Domain，Domain 仍以 fingerprint 全等返回 replay；`snapshots.get` / commit=0。不得在 Domain 用 candidate/composition/revision 猜 fingerprint replay。
+5. 除第 4 步 exact post-state 外，Application 按 observed preimage 计算本次 fingerprint。Domain 对同 key 同 fingerprint才 replay；同 key 任意异 fingerprint（即使 candidate/composition/revision relation看似相同）固定 `IDEMPOTENCY_CONFLICT`。Domain direct caller 也遵守该规则。
+6. 对新 key/fresh command，`expectedRunRevision===run.revision` 且 `expectedRelationRevision===currentBinding.relationRevision`；否则 `PERMISSION_CURRENT_CONFLICT`。
+7. fresh `candidateRef` 三键等于旧 `currentRef` → `no_change`，写 0，不推进 revision。
+8. 再 `snapshots.get`；失败码同 attach。
+9. winner：`currentRef=new`，`relationRevision=observed+1`，**Run Domain 记录逐字段不变**（含 `run.revision`）。Atomic `expectedRevision=row.ref.revision`。loser 零写，`PERMISSION_CURRENT_CONFLICT`，禁止 silent rebase。
+10. 不调 12 publish/delete/list。旧 ref 只不再出现在 inspect。
 
 replace fingerprint 前缀 `prologue-agent-run-permission-current-replace-v1\0`；facts 键序 `schemaVersion,compositionRef,previousCurrentRef,candidateRef,expectedRunRevision,expectedRelationRevision`。导出 `computeRootPermissionReplaceFingerprintV1`。
 
@@ -213,7 +215,7 @@ ITEM-12 before/after 自己比三事实；本页测：无 mutation 两次 inspec
 14. 两次 inspect 无 mutation 逐字段相同
 15. 源码不得 `policy/` / `new Date` / `issue(` / `revalidate(` / `validateExactRef`
 16. attach commit 后 response-loss，重试注入会 throw 的 `snapshots.get` / `session.get` / `operations.prepare` / Clock：仍从 exact existing row replay 原 `{handle,current}`；这些调用与 commit 均为 `0`，owner row get 恰好 `1`
-17. replace 首次 `A → B` 成功后，以同一 replace `idempotencyKey` + 同一 `candidateRef=B`，但改变 `expectedRunRevision` 或 `expectedRelationRevision` 使 replace `commandFingerprint` 与 stored binding 不同：Application 必须 `IDEMPOTENCY_CONFLICT`，`snapshots.get` / commit 均为 `0`；同案另直接断言 Domain `transitionRootPermissionCurrentV1` 不得以 candidate 相同替代 fingerprint 全等
+17. replace 首次 `A → B` 成功后，以同一 replace `idempotencyKey` + 同一 `candidateRef=B`，但改变 `expectedRunRevision` 或 `expectedRelationRevision` 使本次 external binding 不再等于 accepted post-state：Application 必须 `IDEMPOTENCY_CONFLICT`，`snapshots.get` / commit 均为 `0`。另以 original facts/revisions + 相同 candidate/composition 但任意不同合法 `commandFingerprint` 直接调用 Domain，必须 `IDEMPOTENCY_CONFLICT`，证明 Domain 不以关系字段替代 fingerprint 全等
 
 focused test 必须把 16、17 写成独立对抗案例；不得只靠 fixture `expected` 反向配置 fake。另须断言已有 row 的 replay/conflict 判定发生在任何 candidate/session/prepare/Clock side effect 之前。
 
@@ -228,11 +230,11 @@ node scripts/check-architecture.mjs --verify-only
 
 ### Definition of Done
 
-- [ ] 同一 CAS attach；codec 2/3-key；continue/control round-trip；inspect 四键
-- [ ] 未发布 / mismatch / loser fail-closed；lifecycle stale ≠ integrity
-- [ ] 不改 `run.ts` 闭集；不 import `policy/**`；无 public export；无 `011-A`
-- [ ] 08-004 / 12-009 / 10-002 / 07-010 整页仍 blocked
-- [ ] §7 命令通过；review Blocker/P1=0
+- [x] 同一 CAS attach；codec 2/3-key；continue/control round-trip；inspect 四键
+- [x] 未发布 / mismatch / loser fail-closed；lifecycle stale ≠ integrity
+- [x] 不改 `run.ts` 闭集；不 import `policy/**`；无 public export；无 `011-A`
+- [x] 08-004 / 12-009 / 10-002 / 07-010 整页仍 blocked
+- [x] §7 命令通过；review Blocker/P1=0
 
 ## 8. 失败与恢复
 

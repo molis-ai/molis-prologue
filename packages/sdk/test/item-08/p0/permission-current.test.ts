@@ -785,6 +785,238 @@ describe("WO-ITEM-08-011 root permission current", () => {
     }
   });
 
+  it("replace rejects the same key and candidate when either expected revision changes", async () => {
+    const counts = { prepare: 0, commit: 0, get: 0, clock: 0 };
+    const inner = createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
+    const store = wrapStore(inner, counts);
+    const started = await startAgentRunWithPermissionCurrentV1(attachEnvelope({
+      store,
+      clock: createClock(counts),
+      operations: createOperations(counts),
+      snapshots: createSnapshots({ get: 0, delete: 0, publish: 0 }, "ok"),
+      idempotencyKey: "expected-revision-start",
+    }));
+    expect(started.status).toBe("started");
+    if (started.status !== "started") return;
+
+    const first = await replaceRootPermissionCurrentV1({
+      schemaVersion: 1,
+      runtime: { schemaVersion: 1, owner: OWNER },
+      store,
+      snapshots: createSnapshots({ get: 0, delete: 0, publish: 0 }, "ok", SNAP_B),
+      contextRef: started.handle.runRef,
+      candidateRef: SNAP_B,
+      expectedRunRevision: started.handle.revision,
+      expectedRelationRevision: 1,
+      idempotencyKey: "expected-revision-replace",
+    });
+    expect(first.status).toBe("replaced");
+    if (first.status !== "replaced") return;
+
+    const stored = await inner.get({
+      owner: OWNER,
+      kind: "agent-run",
+      id: started.handle.runRef.id,
+      codec: AGENT_RUN_STORE_CODEC,
+    });
+    const binding = stored === null ? undefined : readAttachedBindingV1(stored.value);
+    expect(binding).toBeDefined();
+    if (binding === undefined) return;
+
+    for (const changed of [
+      { expectedRunRevision: 2, expectedRelationRevision: 1 },
+      { expectedRunRevision: 1, expectedRelationRevision: 2 },
+    ] as const) {
+      const retryCounts = { get: 0, delete: 0, publish: 0 };
+      const beforeCommit = counts.commit;
+      const retried = await replaceRootPermissionCurrentV1({
+        schemaVersion: 1,
+        runtime: { schemaVersion: 1, owner: OWNER },
+        store,
+        snapshots: createSnapshots(retryCounts, "throw", SNAP_B),
+        contextRef: started.handle.runRef,
+        candidateRef: SNAP_B,
+        expectedRunRevision: changed.expectedRunRevision,
+        expectedRelationRevision: changed.expectedRelationRevision,
+        idempotencyKey: "expected-revision-replace",
+      });
+      expect(retried.status).toBe("rejected");
+      if (retried.status === "rejected") {
+        expect(retried.error.code).toBe("IDEMPOTENCY_CONFLICT");
+      }
+      expect(retryCounts.get).toBe(0);
+      expect(counts.commit).toBe(beforeCommit);
+
+      const direct = transitionRootPermissionCurrentV1({
+        schemaVersion: 1,
+        binding,
+        command: {
+          kind: "replace",
+          idempotencyKey: "expected-revision-replace",
+          commandFingerprint: independentReplaceFingerprint({
+            compositionRef: minReceipt().ref as { kind: string; id: string; revision: number },
+            previousCurrentRef: SNAP_B,
+            candidateRef: SNAP_B,
+            expectedRunRevision: changed.expectedRunRevision,
+            expectedRelationRevision: changed.expectedRelationRevision,
+          }),
+          compositionRef: minReceipt().ref,
+          candidateRef: SNAP_B,
+        },
+        facts: {
+          runState: "prepared",
+          runRevision: started.handle.revision,
+          runRef: started.handle.runRef,
+          contextRef: started.handle.runRef,
+          expectedRunRevision: changed.expectedRunRevision,
+          expectedRelationRevision: changed.expectedRelationRevision,
+          storedCompositionRef: minReceipt().ref,
+        },
+      });
+      expect(direct).toEqual({ status: "error", code: "IDEMPOTENCY_CONFLICT" });
+    }
+  });
+
+  it("domain rejects an arbitrary fingerprint even when replace post-state facts match", () => {
+    const compositionRef = Object.freeze({
+      kind: "agent-resolution-receipt" as const,
+      id: "receipt.example",
+      revision: 1,
+    });
+    const runRef = Object.freeze({ kind: "agent-run" as const, id: "run.example", revision: 1 });
+    const originalFingerprint = independentReplaceFingerprint({
+      compositionRef,
+      previousCurrentRef: SNAP_A,
+      candidateRef: SNAP_B,
+      expectedRunRevision: 1,
+      expectedRelationRevision: 1,
+    });
+    const result = transitionRootPermissionCurrentV1({
+      schemaVersion: 1,
+      binding: {
+        schemaVersion: 1,
+        currentRef: SNAP_B,
+        relationRevision: 2,
+        lastCommand: {
+          kind: "replace",
+          idempotencyKey: "domain-fingerprint-key",
+          commandFingerprint: originalFingerprint,
+          compositionRef,
+          candidateRef: SNAP_B,
+        },
+      },
+      command: {
+        kind: "replace",
+        idempotencyKey: "domain-fingerprint-key",
+        commandFingerprint: `sha256:${"fe".repeat(32)}`,
+        compositionRef,
+        candidateRef: SNAP_B,
+      },
+      facts: {
+        runState: "prepared",
+        runRevision: 1,
+        runRef,
+        contextRef: runRef,
+        expectedRunRevision: 1,
+        expectedRelationRevision: 1,
+        storedCompositionRef: compositionRef,
+      },
+    });
+    expect(result).toEqual({ status: "error", code: "IDEMPOTENCY_CONFLICT" });
+  });
+
+  it.each(["attach", "replace"] as const)(
+    "replace rejects a malformed %s binding whose current ref differs from its last candidate",
+    async (lastKind) => {
+    const counts = { prepare: 0, commit: 0, get: 0, clock: 0 };
+    const store = createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
+    const started = await startAgentRunWithPermissionCurrentV1(attachEnvelope({
+      store: wrapStore(store, counts),
+      clock: createClock(counts),
+      operations: createOperations(counts),
+      snapshots: createSnapshots({ get: 0, delete: 0, publish: 0 }, "ok"),
+      idempotencyKey: `malformed-${lastKind}-binding-start`,
+    }));
+    expect(started.status).toBe("started");
+    if (started.status !== "started") return;
+
+    const row = await store.get({
+      owner: OWNER,
+      kind: "agent-run",
+      id: started.handle.runRef.id,
+      codec: AGENT_RUN_STORE_CODEC,
+    });
+    expect(row).not.toBeNull();
+    if (row === null) return;
+    const lastIdempotencyKey = `malformed-${lastKind}-binding-command`;
+    const lastCommand = lastKind === "attach"
+      ? Object.freeze({
+        kind: "attach" as const,
+        idempotencyKey: lastIdempotencyKey,
+        commandFingerprint: independentAttachFingerprint({
+          compositionRef: row.value.run.resolutionReceiptRef,
+          candidateRef: SNAP_B,
+        }),
+        compositionRef: row.value.run.resolutionReceiptRef,
+        candidateRef: SNAP_B,
+      })
+      : Object.freeze({
+        kind: "replace" as const,
+        idempotencyKey: lastIdempotencyKey,
+        commandFingerprint: independentReplaceFingerprint({
+          compositionRef: row.value.run.resolutionReceiptRef,
+          previousCurrentRef: SNAP_A,
+          candidateRef: SNAP_B,
+          expectedRunRevision: started.handle.revision,
+          expectedRelationRevision: 1,
+        }),
+        compositionRef: row.value.run.resolutionReceiptRef,
+        candidateRef: SNAP_B,
+      });
+    const malformedValue = Object.freeze({
+      schemaVersion: 1 as const,
+      run: row.value.run,
+      currentBinding: Object.freeze({
+        schemaVersion: 1 as const,
+        currentRef: SNAP_A,
+        relationRevision: lastKind === "attach" ? 1 : 2,
+        lastCommand,
+      }),
+    });
+    const malformedRow = Object.freeze({ ...row, value: malformedValue });
+    let malformedCommitCalls = 0;
+    const malformedStore = {
+      async get() {
+        return malformedRow;
+      },
+      async commit() {
+        malformedCommitCalls += 1;
+        throw new Error("commit must not be called for a malformed binding");
+      },
+    };
+    const snapshotCounts = { get: 0, delete: 0, publish: 0 };
+    const result = await replaceRootPermissionCurrentV1({
+      schemaVersion: 1,
+      runtime: { schemaVersion: 1, owner: OWNER },
+      store: malformedStore,
+      snapshots: createSnapshots(snapshotCounts, "throw", SNAP_B),
+      contextRef: started.handle.runRef,
+      candidateRef: SNAP_B,
+      expectedRunRevision: started.handle.revision,
+      expectedRelationRevision: 1,
+      idempotencyKey: lastKind === "replace"
+        ? lastIdempotencyKey
+        : "fresh-after-malformed-attach",
+    });
+    expect(result.status).toBe("rejected");
+    if (result.status === "rejected") {
+      expect(result.error.code).toBe("PERMISSION_CURRENT_INVALID");
+    }
+    expect(snapshotCounts.get).toBe(0);
+    expect(malformedCommitCalls).toBe(0);
+    },
+  );
+
   it("continue after attach keeps currentBinding and relationRevision", async () => {
     const counts = { prepare: 0, commit: 0, get: 0, clock: 0 };
     const store = createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
@@ -940,6 +1172,159 @@ describe("WO-ITEM-08-011 root permission current", () => {
     if (second.status === "started") {
       expect(second.current.relationRevision).toBe(1);
     }
+  });
+
+  it("attach response-loss replays the exact row before any throwing dependency is invoked", async () => {
+    const inner = createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
+    let commits = 0;
+    let storeGets = 0;
+    const store = {
+      async get(request: Parameters<typeof inner.get>[0]) {
+        storeGets += 1;
+        return inner.get(request);
+      },
+      list: inner.list.bind(inner),
+      async commit(request: Parameters<typeof inner.commit>[0]) {
+        const receipt = await inner.commit(request);
+        commits += 1;
+        if (commits === 1) {
+          throw Object.freeze({ code: "HOST_TRANSPORT_UNAVAILABLE" });
+        }
+        return receipt;
+      },
+    };
+    const envelope = attachEnvelope({
+      store: store as never,
+      clock: createClock({ clock: 0 }),
+      operations: createOperations({ prepare: 0 }),
+      snapshots: createSnapshots({ get: 0, delete: 0, publish: 0 }, "ok"),
+      idempotencyKey: "loss-before-dependencies",
+    });
+    const first = await startAgentRunWithPermissionCurrentV1(envelope).catch((error: unknown) => error);
+    expect(first).toEqual(expect.objectContaining({ code: "HOST_TRANSPORT_UNAVAILABLE" }));
+    expect(commits).toBe(1);
+
+    const dependencyCalls = { snapshots: 0, session: 0, prepare: 0, clock: 0 };
+    const before = { commits, storeGets };
+    const replayed = await startAgentRunWithPermissionCurrentV1({
+      ...envelope,
+      snapshots: {
+        async get() {
+          dependencyCalls.snapshots += 1;
+          throw new Error("snapshots must not be called on exact replay");
+        },
+      },
+      session: {
+        async get() {
+          dependencyCalls.session += 1;
+          throw new Error("session must not be called on exact replay");
+        },
+      },
+      operations: {
+        async prepare() {
+          dependencyCalls.prepare += 1;
+          throw new Error("prepare must not be called on exact replay");
+        },
+      },
+      clock: {
+        now() {
+          dependencyCalls.clock += 1;
+          throw new Error("clock must not be called on exact replay");
+        },
+      },
+    });
+    expect(replayed.status).toBe("started");
+    expect(dependencyCalls).toEqual({ snapshots: 0, session: 0, prepare: 0, clock: 0 });
+    expect(storeGets - before.storeGets).toBe(1);
+    expect(commits - before.commits).toBe(0);
+  });
+
+  it("attach existing-row replay rejects a malformed binding before any dependency or commit", async () => {
+    const inner = createAtomicStoreKernel({ cursorEpoch: STORE_EPOCH });
+    const first = await startAgentRunWithPermissionCurrentV1(attachEnvelope({
+      store: wrapStore(inner, { commit: 0, get: 0 }),
+      clock: createClock({ clock: 0 }),
+      operations: createOperations({ prepare: 0 }),
+      snapshots: createSnapshots({ get: 0, delete: 0, publish: 0 }, "ok", SNAP_B),
+      candidateRef: SNAP_B,
+      idempotencyKey: "malformed-attach-existing-row",
+    }));
+    expect(first.status).toBe("started");
+    if (first.status !== "started") return;
+    const validRow = await inner.get({
+      owner: OWNER,
+      kind: "agent-run",
+      id: first.handle.runRef.id,
+      codec: AGENT_RUN_STORE_CODEC,
+    });
+    expect(validRow).not.toBeNull();
+    if (validRow === null) return;
+    const validBinding = readAttachedBindingV1(validRow.value);
+    expect(validBinding).toBeDefined();
+    if (validBinding === undefined) return;
+    const malformedRow = Object.freeze({
+      ...validRow,
+      value: Object.freeze({
+        ...validRow.value,
+        currentBinding: Object.freeze({
+          ...validBinding,
+          currentRef: SNAP_A,
+        }),
+      }),
+    });
+    const calls = { storeGet: 0, commit: 0, snapshots: 0, session: 0, prepare: 0, clock: 0 };
+    const malformedStore = {
+      async get() {
+        calls.storeGet += 1;
+        return malformedRow;
+      },
+      async list() {
+        throw new Error("list must not be called on exact replay");
+      },
+      async commit() {
+        calls.commit += 1;
+        throw new Error("commit must not be called on malformed replay");
+      },
+    };
+    const retried = await startAgentRunWithPermissionCurrentV1({
+      ...attachEnvelope({
+        store: malformedStore as never,
+        clock: createClock({ clock: 0 }),
+        operations: createOperations({ prepare: 0 }),
+        snapshots: createSnapshots({ get: 0, delete: 0, publish: 0 }, "ok", SNAP_B),
+        candidateRef: SNAP_B,
+        idempotencyKey: "malformed-attach-existing-row",
+      }),
+      snapshots: {
+        async get() {
+          calls.snapshots += 1;
+          throw new Error("snapshots must not be called on malformed replay");
+        },
+      },
+      session: {
+        async get() {
+          calls.session += 1;
+          throw new Error("session must not be called on malformed replay");
+        },
+      },
+      operations: {
+        async prepare() {
+          calls.prepare += 1;
+          throw new Error("prepare must not be called on malformed replay");
+        },
+      },
+      clock: {
+        now() {
+          calls.clock += 1;
+          throw new Error("clock must not be called on malformed replay");
+        },
+      },
+    });
+    expect(retried.status).toBe("rejected");
+    if (retried.status === "rejected") {
+      expect(retried.error.code).toBe("PERMISSION_CURRENT_INVALID");
+    }
+    expect(calls).toEqual({ storeGet: 1, commit: 0, snapshots: 0, session: 0, prepare: 0, clock: 0 });
   });
 
   it("new inspect bind plus same store restores the view", async () => {

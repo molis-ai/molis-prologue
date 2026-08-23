@@ -126,7 +126,7 @@ Given 缺 `journal`，When drive，Then `AGENT_INPUT_INVALID` 且 dispatch=0。p
 
 ### BEH-ITEM-08-025 exact Run-root read（WO-ITEM-08-012）
 
-Given Runtime owner 下存在 decoded Run 与输入 `runRef` kind/id/revision 全等且 relation 合法的 `agent-run-v1` row，When source get，Then 只返回 deep-frozen `{schemaVersion,runRef,sessionRef,operationRef,state}`，store get=1，其余 durable/external call=0。若 row 含 current codec 定义的 optional `currentBinding` sibling，合法 sibling-only mutation可只推进 physical row revision；只要 physical revision 不小于 Run domain revision且 decoded Run exact match，读取仍成功，不把它误判 stale，也不据此宣称 WO-011 accepted。
+Given Runtime owner 下存在 decoded Run 与输入 `runRef` kind/id/revision 全等且 relation 合法的 `agent-run-v1` row，When source get，Then 只返回 deep-frozen `{schemaVersion,runRef,sessionRef,operationRef,state}`，store get=1，其余 durable/external call=0。若 row 含 accepted 011 optional `currentBinding` sibling，合法 sibling-only mutation可只推进 physical row revision；只要 physical revision不小于 Run domain revision且 decoded Run exact match，读取仍成功，不把它误判 stale；本 source仍不消费 permission current 的 attach/replace/inspect 行为。
 
 Given row absent、属于 foreign owner 或同 ID 已推进到另一 revision，When get，Then 都只返回 `RUN_NOT_FOUND`；不得泄露 current revision、扫描 latest/history 或尝试修复。Given codec/ref relation corrupt，Then `STORAGE_CORRUPT` 且 mutation=0。
 

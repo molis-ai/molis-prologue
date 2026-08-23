@@ -1341,11 +1341,11 @@ async function startWithPermissionInner(raw: unknown): Promise<AgentStartWithPer
     receiptRef: receipt.ref,
     sessionRef: receipt.sessionRef,
   });
-  await requirePublishedCandidate(envelope.snapshots, envelope.candidateRef);
   const existing = await loadRow(envelope.store, envelope.owner, runId);
   if (existing !== null) {
     return replayAttachedRow(existing, match, attachFingerprint, envelope.candidateRef);
   }
+  await requirePublishedCandidate(envelope.snapshots, envelope.candidateRef);
   const created = transitionRootPermissionCurrentV1(Object.freeze({
     schemaVersion: 1,
     binding: null,

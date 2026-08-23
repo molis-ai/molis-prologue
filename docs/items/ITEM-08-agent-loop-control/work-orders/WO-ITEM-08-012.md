@@ -8,7 +8,7 @@
 | 设计状态 | `ready` |
 | 执行状态 | `ready` |
 | 优先级 / Milestone | `P0` / `M3` |
-| 已完成前置 | accepted ITEM-02 owner-bound AtomicStore；`WO-ITEM-08-002` accepted `AGENT_RUN_STORE_CODEC`。`WO-ITEM-08-011` 当前为 `ready/done`、尚未 accepted；其 optional `currentBinding` 是本 WO 只读兼容输入而非直接前置，本 WO 不消费或声明其 attach/replace/inspect 行为 |
+| 已完成前置 | accepted ITEM-02 owner-bound AtomicStore；`WO-ITEM-08-002` accepted `AGENT_RUN_STORE_CODEC`；`WO-ITEM-08-011` accepted optional `currentBinding` codec shape。该 sibling 只是只读兼容输入而非直接行为前置，本 WO 不消费其 attach/replace/inspect 行为 |
 | 直接后继 | ITEM-09-owned `RunRootReadPort` adapter；只有本 source accepted 后才可关闭 `BLOCK-09-002-01` 的 implementation 前置 |
 | 迁移分类 | `适配复用`；复用 Prologue 现有 codec / envelope / AtomicStore / RuntimeIdentity；vendor copy=`0` |
 
@@ -98,7 +98,7 @@ Factory 的前置是 composition 已交入 verified `RuntimeIdentity`；它不�
 ## 6. 行为与边界
 
 - 单次 get 只观察一个完整 preimage 或 postimage；并发 Run-domain mutation 推进 decoded Run revision 后，旧 exact ref 返 `RUN_NOT_FOUND`。
-- 若 row 含 current codec 定义的 optional `currentBinding` sibling，合法 sibling-only CAS 可以只推进 physical `row.ref.revision`。当 physical revision **大于** Run domain revision 且 decoded Run exact match 时，原 `runRef` 仍必须成功。禁止要求两个 revision 相等；本兼容断言不宣称 WO-011 accepted。
+- 若 row 含 accepted 011 optional `currentBinding` sibling，合法 sibling-only CAS 可以只推进 physical `row.ref.revision`。当 physical revision **大于** Run domain revision 且 decoded Run exact match 时，原 `runRef` 仍必须成功。禁止要求两个 revision 相等；本 source不消费 permission current 行为。
 - 只读切片；idempotency/CAS/rollback=`N/A`。重复 get 无 mutation、逐字段相同。
 - restart 新建 factory 后按同一 owner/exact ref 重读；不扫历史、不修复 row、不激活 Turn。
 - 输出/错误不含 secret、正文、绝对路径、owner digest 或 revision hint。RuntimeIdentity 不进入 get input。
@@ -152,7 +152,7 @@ git diff --check -- packages/sdk/src/agent/ports/run-root-read-source.ts package
 - [ ] factory 从 verified RuntimeIdentity 复制 owner 并捕获 get；`get` input 没有 owner。
 - [ ] 单次 owner-bound exact read；五键 fresh/deep-frozen view；closed union 只有四码。
 - [ ] absent/foreign/stale 统一 `RUN_NOT_FOUND`；corrupt/unavailable 按 Contract 归一；无 undocumented throw。
-- [ ] optional `currentBinding` sibling 使 physical revision > Run domain revision 时仍成功；Run-domain stale 不 silent rebase；不宣称 WO-011 accepted。
+- [ ] optional `currentBinding` sibling使 physical revision > Run domain revision时仍成功；Run-domain stale不 silent rebase；不消费 permission current 行为。
 - [ ] §7.1 全部通过；fresh scoped review Blocker/P1=`0/0`。
 - [ ] 主 Session 验收后再串行更新 WO/README/roadmap 并建立本地 checkpoint；本页未 accepted 前不关 `BLOCK-09-002-01`。
 

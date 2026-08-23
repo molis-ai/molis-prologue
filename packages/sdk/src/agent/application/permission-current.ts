@@ -219,6 +219,10 @@ function cloneRef<K extends string>(ref: ExactRef<K>): ExactRef<K> {
   return Object.freeze({ kind: ref.kind, id: ref.id, revision: ref.revision });
 }
 
+function refsEqual<K extends string>(left: ExactRef<K>, right: ExactRef<K>): boolean {
+  return left.kind === right.kind && left.id === right.id && left.revision === right.revision;
+}
+
 function encodeFacts(value: object): Uint8Array {
   const encoded = encodeCanonicalJsonValueV1({
     schemaVersion: 1,
@@ -535,16 +539,28 @@ async function replaceInner(raw: unknown): Promise<ReplaceRootPermissionCurrentR
   const row = await loadRow(envelope.store, envelope.owner, envelope.contextRef.id);
   if (row === null) fail("PERMISSION_CURRENT_NOT_FOUND", "not_found", "/input/contextRef");
   const binding = readAttachedBindingV1(row.value);
-  const replaceFingerprint = computeRootPermissionReplaceFingerprintV1(Object.freeze({
-    schemaVersion: 1,
-    compositionRef: cloneRef(row.value.run.resolutionReceiptRef),
-    previousCurrentRef: cloneRef(binding === undefined
-      ? envelope.candidateRef
-      : binding.currentRef),
-    candidateRef: cloneRef(envelope.candidateRef),
-    expectedRunRevision: envelope.expectedRunRevision,
-    expectedRelationRevision: envelope.expectedRelationRevision,
-  }));
+  const last = binding?.lastCommand;
+  const isAcceptedPostState =
+    binding !== undefined &&
+    last?.kind === "replace" &&
+    last.idempotencyKey === envelope.idempotencyKey &&
+    refsEqual(last.candidateRef, envelope.candidateRef) &&
+    refsEqual(binding.currentRef, envelope.candidateRef) &&
+    refsEqual(last.compositionRef, row.value.run.resolutionReceiptRef) &&
+    envelope.expectedRunRevision === row.value.run.revision &&
+    envelope.expectedRelationRevision + 1 === binding.relationRevision;
+  const replaceFingerprint = isAcceptedPostState
+    ? last.commandFingerprint
+    : computeRootPermissionReplaceFingerprintV1(Object.freeze({
+      schemaVersion: 1,
+      compositionRef: cloneRef(row.value.run.resolutionReceiptRef),
+      previousCurrentRef: cloneRef(binding === undefined
+        ? envelope.candidateRef
+        : binding.currentRef),
+      candidateRef: cloneRef(envelope.candidateRef),
+      expectedRunRevision: envelope.expectedRunRevision,
+      expectedRelationRevision: envelope.expectedRelationRevision,
+    }));
   const transition = transitionRootPermissionCurrentV1(Object.freeze({
     schemaVersion: 1,
     binding: binding === undefined ? null : binding,
@@ -566,6 +582,9 @@ async function replaceInner(raw: unknown): Promise<ReplaceRootPermissionCurrentR
     }),
   }));
   if (transition.status === "error") {
+    if (binding !== undefined && transition.code === "AGENT_INPUT_INVALID") {
+      fail("PERMISSION_CURRENT_INVALID", "invalid", "/input");
+    }
     mapDomainCode(transition.code, transition.code === "PERMISSION_CURRENT_CONFLICT"
       ? "/input/contextRef"
       : "/input");

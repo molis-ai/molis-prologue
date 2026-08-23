@@ -37,7 +37,7 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 
 依赖顺序遵循 X-05：ITEM-10 先于 ITEM-14，二者 production contract 未就绪时只能注入 scripted ports，不能发布 production Tool path。
 
-`CTR-ITEM-08-033` 只依赖 accepted ITEM-02 owner-bound AtomicStore与 accepted 002 `agent-run-v1` codec；current `WO-ITEM-08-011` `ready/done` optional sibling shape 仅作兼容输入、不是直接前置，也不因此宣称 011 accepted。`ACT/WO-ITEM-08-012` 已冻结 owner / allowlist / `FX-ITEM-08-031` 并进入 ready 缓冲。Lifecycle production source 已有 ITEM-04 additive target 设计，但该 source implementation 尚未 accepted，且 ITEM-08 exact fact envelope/capacity/read-drain/writer mapping 未冻；当前保持 `BLOCK-ITEM-08-LIFECYCLE-01`，不把 002/005/008 历史完成态解释为该前置已完成。
+`CTR-ITEM-08-033` 只依赖 accepted ITEM-02 owner-bound AtomicStore与 accepted 002 `agent-run-v1` codec；`WO-ITEM-08-011` 现已 accepted，其 optional sibling shape 是兼容输入、仍不是本 source 的直接行为前置。`ACT/WO-ITEM-08-012` 已冻结 owner / allowlist / `FX-ITEM-08-031` 并进入 ready 缓冲。Lifecycle production source 已有 ITEM-04 additive target 设计，但该 source implementation 尚未 accepted，且 ITEM-08 exact fact envelope/capacity/read-drain/writer mapping 未冻；当前保持 `BLOCK-ITEM-08-LIFECYCLE-01`，不把 002/005/008 历史完成态解释为该前置已完成。
 
 ## 3. 原子 Actions
 
@@ -54,7 +54,7 @@ Nexus capability disposition：`NXC-001/NXC-003 = reshape`；保留 typed TaskCo
 | ACT-ITEM-08-009 | A-02b、active Turn frozen resolution、safe-boundary cursor、ITEM-04 journal | durable bounded steer queue + `steer` command；不新建 Turn、不重解析当前 Turn | CTR-ITEM-07-002/006；CTR-ITEM-04-004/005 | BEH-ITEM-08-013、BEH-ITEM-08-014 |
 | ACT-ITEM-08-010 | A-42、committed candidate result/evidence、frozen refinement strategy | 同 Run verification phase；默认 `standard`，可确定跳过或返回修复 continuation | CTR-ITEM-07-006；CTR-ITEM-01-010；CTR-ITEM-09-008/009 | BEH-ITEM-08-015、BEH-ITEM-08-016 |
 | ACT-ITEM-08-011 | root `agent-run`、published candidate get、`ExactRef<"agent-resolution-receipt">` composition locator、observed Run/relation revisions、idempotency key | root owner 同一 `agent-run` CAS 写入 sibling `currentBinding`；attach/replace/inspect；独立 `relationRevision` `1..2147483647`；response-loss replay；restart `store.get`；ITEM-12 只读四键 view | CTR-ITEM-08-009；CTR-ITEM-08-024；CTR-ITEM-08-023 kind；CTR-ITEM-07-019 locator；CTR-ITEM-12-011 inspect consume | BEH-ITEM-08-017～BEH-ITEM-08-022 |
-| ACT-ITEM-08-012 | verified `RuntimeIdentity`、owner-bound AtomicStore、exact `runRef` | `bindAgentRunRootReadSourceV1` 捕获 owner；单次 exact get 返回 frozen 五键 Run-root view 或四码闭集；无 public/TaskBoard adapter | CTR-ITEM-08-033；accepted ITEM-02 AtomicStore；accepted 002 `AGENT_RUN_STORE_CODEC`；011 optional sibling 只作兼容输入、非直接前置且不宣称其 accepted | BEH-ITEM-08-025 |
+| ACT-ITEM-08-012 | verified `RuntimeIdentity`、owner-bound AtomicStore、exact `runRef` | `bindAgentRunRootReadSourceV1` 捕获 owner；单次 exact get 返回 frozen 五键 Run-root view 或四码闭集；无 public/TaskBoard adapter | CTR-ITEM-08-033；accepted ITEM-02 AtomicStore；accepted 002 `AGENT_RUN_STORE_CODEC`；accepted 011 optional sibling只作兼容输入、非直接行为前置 | BEH-ITEM-08-025 |
 
 ACT-001 只消费 ITEM-04 Operation/Attempt **词表**（CTR-ITEM-04-002）。不要把 ITEM-07-006 persist、ITEM-09、ITEM-10 production、ITEM-14 broker、CTR-ITEM-04-004 subscription 做成 001 执行前置。
 
